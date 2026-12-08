@@ -5,12 +5,17 @@
  */
 
 #include <QColor>
+#include <QFrame>
+#include <QImage>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPalette>
 #include <QPushButton>
 #include <QSet>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QToolButton>
 #include <QtTest/QtTest>
 
 #include <cstring>
@@ -532,6 +537,84 @@ class TestUiModelsAndTeardown : public QObject {
     QVERIFY(lineRect.height() >= 0);
     view.ensureCursorVisible();
     view.centerCursor();
+  }
+
+  void testWcagContrastHighContrastCatalogAndLiveChromeRefresh() {
+    using TM = gridlock::core::managers::ThemeManager;
+    using TP = TM::ThemePalette;
+    auto& tm = TM::instance();
+    const QString prevTheme = tm.activeThemeId().isEmpty() ? QStringLiteral("gridlock_slate") : tm.activeThemeId();
+    struct ThemeRestoreGuard {
+      QString saved;
+      ~ThemeRestoreGuard() {
+        TM::instance().applyTheme(saved, false);
+      }
+    } restoreGuard{prevTheme};
+
+    const QStringList catalogIds = tm.availableThemeIds();
+    QVERIFY(catalogIds.contains(QStringLiteral("high_contrast_dark")));
+    QVERIFY(catalogIds.contains(QStringLiteral("high_contrast_light")));
+
+    const TP slatePal = TM::paletteForTheme(QStringLiteral("gridlock_slate"));
+    for (const char* accent : {"#fabd2f", "#ffb000", "#00d2b4", "#ffd866", "#528bff", "#5e81ac", "#0969da", "#005fb8"}) {
+      const QString bgHex = QString::fromLatin1(accent);
+      const QString fgHex = slatePal.contrastTextFor(bgHex);
+      QVERIFY2(TP::wcagContrastRatio(QColor(bgHex), QColor(fgHex)) >= 4.5,
+               qPrintable(QStringLiteral("Accent %1 -> %2 failed WCAG 4.5:1").arg(bgHex, fgHex)));
+    }
+
+    QStringList allAuditIds = catalogIds;
+    for (const char* extra : {"gridlock_obsidian", "gridlock_cobalt", "monokai_pro", "solarized_dark", "terminal_amber", "github_light", "paper_nord"}) {
+      const QString id = QString::fromLatin1(extra);
+      if (!allAuditIds.contains(id)) allAuditIds.append(id);
+    }
+    for (const QString& tid : allAuditIds) {
+      const TP p = TM::paletteForTheme(tid);
+      QVERIFY2(TP::wcagContrastRatio(QColor(p.textHex), QColor(p.canvasHex)) >= 4.5, qPrintable(tid + QStringLiteral(" text/canvas")));
+      QVERIFY2(TP::wcagContrastRatio(QColor(p.textHex), QColor(p.headerHex)) >= 4.5, qPrintable(tid + QStringLiteral(" text/header")));
+      QVERIFY2(TP::wcagContrastRatio(QColor(p.mutedTextHex), QColor(p.canvasHex)) >= 4.5, qPrintable(tid + QStringLiteral(" muted/canvas")));
+      QVERIFY2(TP::wcagContrastRatio(QColor(p.mutedTextHex), QColor(p.headerHex)) >= 4.5, qPrintable(tid + QStringLiteral(" muted/header")));
+      QVERIFY2(TP::wcagContrastRatio(QColor(p.selectionTextHex), QColor(p.selectionBgHex)) >= 4.5, qPrintable(tid + QStringLiteral(" selection")));
+      QVERIFY2(TP::wcagContrastRatio(QColor(p.accentTextHex), QColor(p.accentHex)) >= 4.5, qPrintable(tid + QStringLiteral(" accent")));
+    }
+
+    tm.applyTheme(QStringLiteral("gruvbox_dark"), false);
+    const TP gruvboxPal = TM::paletteForTheme(QStringLiteral("gruvbox_dark"));
+    QCOMPARE(qApp->palette().color(QPalette::HighlightedText), QColor(gruvboxPal.accentTextHex));
+    QVERIFY(TP::wcagContrastRatio(QColor(gruvboxPal.accentHex), qApp->palette().color(QPalette::HighlightedText)) >= 4.5);
+
+    tm.applyTheme(QStringLiteral("gridlock_slate"), false);
+    gridlock::ui::MainWindow mw;
+    mw.resize(1280, 800);
+    auto* debugRailBtn = mw.findChild<QToolButton*>(QStringLiteral("bottomRailBtn_Debug"));
+    auto* launchPanel = mw.findChild<QWidget*>(QStringLiteral("toolbarLaunchOptionsPanel"));
+    auto* restartBanner = mw.findChild<QFrame*>(QStringLiteral("mainWindowPluginRestartBanner"));
+    auto* asmBadge = mw.findChild<QLabel*>(QStringLiteral("toolbarAsmStepBadge"));
+    auto* hoverTip = mw.findChild<QLabel*>(QStringLiteral("plainJaneTooltip"));
+    QVERIFY(debugRailBtn && launchPanel && restartBanner && asmBadge && hoverTip);
+
+    const QImage darkRailImg = debugRailBtn->icon().pixmap(QSize(16, 16), 2.0).toImage();
+    QCOMPARE(darkRailImg.size(), QSize(32, 32));
+
+    tm.applyTheme(QStringLiteral("daylight_light"), false);
+    QApplication::processEvents();
+    const TP lightPal = TM::paletteForTheme(QStringLiteral("daylight_light"));
+    const QImage lightRailImg = debugRailBtn->icon().pixmap(QSize(16, 16), 2.0).toImage();
+    QCOMPARE(lightRailImg.size(), QSize(32, 32));
+    QVERIFY(lightRailImg != darkRailImg);
+    QVERIFY(launchPanel->styleSheet().contains(lightPal.headerHex, Qt::CaseInsensitive));
+    QVERIFY(restartBanner->styleSheet().contains(lightPal.warningBgHex, Qt::CaseInsensitive));
+    QVERIFY(asmBadge->styleSheet().contains(lightPal.surfaceHex, Qt::CaseInsensitive));
+
+    gridlock::GdbRankCoordinator coord;
+    mw.setCoordinator(&coord);
+    emit coord.hoverEvaluationComplete(QStringLiteral("vec"), QString(220, QLatin1Char('x')), QPoint(120, 120));
+    QVERIFY(hoverTip->wordWrap());
+    QCOMPARE(hoverTip->maximumWidth(), 480);
+    QVERIFY(hoverTip->width() <= 480);
+    QVERIFY(hoverTip->styleSheet().contains(lightPal.surfaceHex, Qt::CaseInsensitive));
+    hoverTip->hide();
+    mw.setCoordinator(nullptr);
   }
 };
 

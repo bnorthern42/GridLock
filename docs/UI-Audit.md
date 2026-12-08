@@ -10,25 +10,25 @@
 
 | Batch | Subsystem Scope | Severity Mix | Status | Progress |
 | :--- | :--- | :---: | :--- | :---: |
-| **UX Batch 1** | MainWindow, Toolbars, StatusBar & Theme System (`UX-001` - `UX-018`) | `10 P1`, `6 P2`, `2 P3` | Pending | `0 / 18` |
+| **UX Batch 1** | MainWindow, Toolbars, StatusBar & Theme System (`UX-001` - `UX-018`) | `10 P1`, `6 P2`, `2 P3` | In Progress | `5 / 18` |
 | **UX Batch 2** | Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (`UX-019` - `UX-048`) | `12 P1`, `13 P2`, `5 P3` | Pending | `0 / 30` |
 | **UX Batch 3** | Docks, Execution Control & Build/Diagnostics Views (`UX-049` - `UX-052`, `UX-060`, `UX-063`, `UX-065` - `UX-069`, `UX-073`, `UX-075` - `UX-077`, `UX-080`, `UX-082`) | `5 P1`, `8 P2`, `4 P3` | Pending | `0 / 17` |
 | **UX Batch 4** | MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (`UX-053` - `UX-059`, `UX-061` - `UX-062`, `UX-064`, `UX-070` - `UX-072`, `UX-074`, `UX-078` - `UX-079`, `UX-081`) | `7 P1`, `7 P2`, `3 P3` | Pending | `0 / 17` |
 | **UX Batch 5** | Preferences, Project & Debugger Dialogs (`UX-083` - `UX-093`, `UX-103` - `UX-107`, `UX-115` - `UX-116`) | `11 P1`, `5 P2`, `2 P3` | Pending | `0 / 18` |
 | **UX Batch 6** | Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (`UX-094` - `UX-102`, `UX-108` - `UX-114`) | `9 P1`, `7 P2`, `0 P3` | Pending | `0 / 16` |
-| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **Pending** | **`0 / 116` (`0%`)** |
+| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`5 / 116` (`4.3%`)** |
 
 ---
 
 <details open>
-<summary><strong>UX Batch 1: MainWindow, Toolbars, StatusBar & Theme System (0 / 18 Complete)</strong></summary>
+<summary><strong>UX Batch 1: MainWindow, Toolbars, StatusBar & Theme System (5 / 18 Complete)</strong></summary>
 
-- [ ] **UX-001** (`P1` | Theme/Contrast) - `ThemePalette::contrastTextFor()` luminance formula & hardcoded white `QPalette::HighlightedText` (`src/core/managers/ThemeManager.hpp:149-151`, `src/core/managers/ThemePalettes.cpp:326-327, 364`)
-  - **Problem:** `contrastTextFor()` checks HSL `QColor::lightness() < 165` instead of WCAG 2.1 relative luminance, putting white text onto bright saturated accents (`gruvbox_dark` 1.70:1, `terminal_amber` 1.83:1, `gridlock_obsidian` 1.93:1), while `applyApplicationPalette()` hardcodes `#ffffff` for `QPalette::HighlightedText` across all themes (`monokai_pro` 1.38:1, `nord_dark` 2.00:1, `catppuccin_mocha` 2.11:1).
-  - **Planned Fix:** Compute linearized sRGB WCAG luminance (`0.2126*R + 0.7152*G + 0.0722*B`, threshold `> 0.179`) in `contrastTextFor()`, use `QColor(tp.accentTextHex)` for `QPalette::HighlightedText`, and use `menuPal.contrastTextFor(sw[3])` at `ThemePalettes.cpp:364`.
-- [ ] **UX-002** (`P1` | Theme/Contrast) - Hidden High Contrast themes, light/dark WCAG AA failures & hardcoded Slate hex leaks (`src/core/managers/ThemePalettes.cpp:126, 347-354, 535-544, 632-636`)
-  - **Problem:** `high_contrast_dark` and `high_contrast_light` have `inCatalog = false`, hiding both from Preferences and Command Palette; `solarized_light` body text (4.39:1), light-theme selection text (3.23:1-4.32:1), and `nord_dark` muted text (3.27:1) fail WCAG AA 4.5:1; `buildDynamicWorkstationQss()` leaves 5 hardcoded Slate hex colors unsubstituted across non-Slate dark themes.
-  - **Planned Fix:** Set `inCatalog = true` for both High Contrast themes, substitute all button/header/border/muted/disabled tokens from `ThemePalette`, and darken `solarized_light` text and light-theme selection text to `>= 4.5:1`.
+- [x] **UX-001** (`P1` | Theme/Contrast) - `ThemePalette::contrastTextFor()` luminance formula & hardcoded white `QPalette::HighlightedText` (`src/core/managers/ThemeManager.hpp:149-151`, `src/core/managers/ThemePalettes.cpp:326-327, 364`)
+  - **Problem:** `contrastTextFor()` checked HSL `QColor::lightness() < 165` instead of WCAG 2.1 relative luminance, putting white text onto bright saturated accents (`gruvbox_dark` 1.70:1, `terminal_amber` 1.83:1, `gridlock_obsidian` 1.93:1), while `applyApplicationPalette()` hardcoded `#ffffff` for `QPalette::HighlightedText` across all themes (`monokai_pro` 1.38:1, `nord_dark` 2.00:1, `catppuccin_mocha` 2.11:1).
+  - **Solution:** Implemented linearized sRGB WCAG 2.1 relative luminance and contrast helpers (`wcagRelativeLuminance()`, `wcagContrastRatio()`) on `ThemePalette`, updated `contrastTextFor()` to enforce `>= 4.5:1` contrast (with `#000000`/`#ffffff` fallback around the `0.179` luminance crossover), bound `QPalette::HighlightedText` to `QColor(tp.accentTextHex)`, and routed light-theme QSS selection foregrounds through `menuPal.contrastTextFor(sw[3])`.
+- [x] **UX-002** (`P1` | Theme/Contrast) - Hidden High Contrast themes, light/dark WCAG AA failures & hardcoded Slate hex leaks (`src/core/managers/ThemePalettes.cpp:126, 347-354, 535-544, 632-636`)
+  - **Problem:** `high_contrast_dark` and `high_contrast_light` had `inCatalog = false`, hiding both from Preferences and Command Palette; `solarized_light` body text (4.39:1), light-theme selection text (3.23:1-4.32:1), and `nord_dark` muted text (3.27:1) failed WCAG AA 4.5:1; `buildDynamicWorkstationQss()` left hardcoded Slate hex colors unsubstituted across non-Slate dark themes.
+  - **Solution:** Enabled `inCatalog = true` for `high_contrast_dark` and `high_contrast_light`, replaced sequential QSS hex replacements in `buildDynamicWorkstationQss()` with a single-pass collision-free `ThemePalette` token mapper covering all button, surface, input, border, hover, selection, muted, and disabled tokens, updated `solarized_light` (`#3f5359`) and `solarized_dark` (`#93a1a1`) text swatches, and enforced `>= 4.5:1` WCAG contrast for `textHex`, `mutedTextHex`, and `selectionTextHex` in `paletteForTheme()`.
 - [ ] **UX-003** (`P1` | Affordance/Feedback) - Permanent stretch-1 telemetry label hides `statusBar()->showMessage()` & crowds right-side pills (`src/ui/mainwindow/MainWindowDocks.cpp:437-438`, `src/ui/mainwindow/MainWindowPerspectives.cpp:405-412`)
   - **Problem:** Adding `m_statusTelemetryLabel` via `addPermanentWidget(..., 1)` claims the entire `QStatusBar` width permanently, making all ~18 `statusBar()->showMessage(...)` notifications invisible while long un-elided telemetry crowds Vim/Git/restart pills and resists window narrowing.
   - **Planned Fix:** Mount `m_statusTelemetryLabel` with `bar->addWidget(m_statusTelemetryLabel, 1)`, set `QSizePolicy::Ignored` + `setMinimumWidth(0)`, elide text on resize with `Qt::ElideRight`, and expose the full telemetry string as its tooltip.
@@ -59,12 +59,12 @@
 - [ ] **UX-012** (`P2` | Keyboard/Focus) - Top-level menus omit `&` mnemonics (`src/ui/mainwindow/MainWindow.cpp:414, 500, 522, 530, 574`, `src/ui/mainwindow/MainWindowDebugger.cpp:200`)
   - **Problem:** None of the 6 top-level menus (`File`, `Edit`, `View`, `Debug`, `Tools`, `Help`) include `&` accelerators, blocking `Alt+F/E/V/D/T/H` keyboard access despite `WorkstationProxyStyle` Alt-underline support.
   - **Planned Fix:** Prefix top-level menu titles with `&` (`&File`, `&Edit`, `&View`, `&Debug`, `&Tools`, `&Help`).
-- [ ] **UX-013** (`P2` | Theme/Contrast) - Bottom rail icons use 1x DPR dark pastels (1.41:1-2.53:1 on Light themes) and never refresh (`src/ui/mainwindow/MainWindowCohesion.cpp:170-192`)
-  - **Problem:** Bottom rail icons (`Debug`, `MPI`, `Terminal`, `Docs`) are painted once at `1x` DPR with hardcoded dark pastels and `#181a1f` fills, dropping to 1.41:1-2.53:1 contrast on Light themes and blurring on HiDPI displays.
-  - **Planned Fix:** Render rail icons at `2.0` DPR using polarity-aware `ThemePalette` colors and regenerate them in `propagateThemeToAllWidgets()`.
-- [ ] **UX-014** (`P2` | Theme/Contrast) - Persistent chrome surfaces freeze polarity on live theme switch (`src/ui/mainwindow/MainWindowToolbar.cpp:232-239, 428`, `src/ui/mainwindow/MainWindowPlugins.cpp:514-519`, `src/ui/mainwindow/MainWindowToolbarLayout.cpp:152-154, 572-589`, `src/ui/mainwindow/MainWindowPluginSurfaces.cpp:269-292, 580-585`)
-  - **Problem:** Launch Options popover, Plugin Restart banner, Vim mode status pill, and floating plugin panel headers retain old-polarity styles on live theme switches; `#toolbarAsmStepBadge` hardcodes `10px`; light-theme close hover puts dark X over dark red (`2.47:1`).
-  - **Planned Fix:** Refresh all four surfaces on `themeModeChanged`/`propagateThemeToAllWidgets()`, scale `#toolbarAsmStepBadge` from `uiPt`, and tint `m_windowCloseBtn` hover icon with `pal.contrastTextFor(pal.errorHex)`.
+- [x] **UX-013** (`P2` | Theme/Contrast) - Bottom rail icons use 1x DPR dark pastels (1.41:1-2.53:1 on Light themes) and never refresh (`src/ui/mainwindow/MainWindowCohesion.cpp:170-192`)
+  - **Problem:** Bottom rail icons (`Debug`, `MPI`, `Terminal`, `Docs`) were painted once at `1x` DPR with hardcoded dark pastels and `#181a1f` fills, dropping to 1.41:1-2.53:1 contrast on Light themes and blurring on HiDPI displays.
+  - **Solution:** Added `MainWindow::refreshBottomRailIcons()` rendering `32x32` (`2.0` DPR) vector icons with contrast-reinforced `ThemePalette` strokes and `pal.headerHex` node centers, and invoked it during setup and inside `propagateThemeToAllWidgets()`.
+- [x] **UX-014** (`P2` | Theme/Contrast) - Persistent chrome surfaces freeze polarity on live theme switch (`src/ui/mainwindow/MainWindowToolbar.cpp:232-239, 428`, `src/ui/mainwindow/MainWindowPlugins.cpp:514-519`, `src/ui/mainwindow/MainWindowToolbarLayout.cpp:152-154, 572-589`, `src/ui/mainwindow/MainWindowPluginSurfaces.cpp:269-292, 580-585`)
+  - **Problem:** Launch Options popover, Plugin Restart banner, Vim mode status pill, and floating plugin panel headers retained old-polarity styles on live theme switches; `#toolbarAsmStepBadge` hardcoded `10px`; light-theme close hover put a dark X over dark red (`2.47:1`).
+  - **Solution:** Refreshed `#toolbarLaunchOptionsPanel`, `#mainWindowPluginRestartBanner`, `updateVimStatusIndicator()`, and `applyFloatingPanelChromeStyle()` across live theme switches, scaled `#toolbarAsmStepBadge` from `uiPt` with `ThemePalette` tokens, and installed a hover icon filter on `m_windowCloseBtn` tinting the close glyph with `pal.contrastTextFor(pal.errorHex)`.
 - [ ] **UX-015** (`P2` | Layout/Clipping) - Fixed `18x18` dock header buttons, monotonic dock `minimumWidth` ratchet & uncapped combo popup width (`src/ui/mainwindow/MainWindowDockHeaders.cpp:144-145, 183`, `src/ui/mainwindow/MainWindowPerspectives.cpp:611, 623`, `src/ui/style/WorkstationProxyStyle.cpp:312-333`)
   - **Problem:** Dock header float/close buttons stay `18x18px` as font size grows; `dock->setMinimumWidth(max(...))` never shrinks when decreasing UI font size; `syncComboBoxPopupMetrics()` disables elision with no screen-width cap.
   - **Planned Fix:** Size dock header buttons from `qRound(uiPt) + 8`, assign `dock->setMinimumWidth(minHeaderWidth)` directly, and cap combo popup width to 60% of available screen width with `Qt::ElideMiddle`.
@@ -74,9 +74,9 @@
 - [ ] **UX-017** (`P3` | Affordance/Feedback) - Inconsistent ALL-CAPS/ambiguous `COPY`/`CLEAR` buttons & missing tooltips (`src/ui/mainwindow/MainWindowDocks.cpp:728-736`, `src/ui/mainwindow/MainWindowToolbar.cpp:252-254`, `src/ui/mainwindow/MainWindowWorkspace.cpp:251-257`)
   - **Problem:** Program Output uses ALL-CAPS `"COPY"`/`"CLEAR"` without tooltips and `"COPY"` copies the launch command rather than stdout; Launch Options browse (`"..."`) and Watch controls lack tooltips.
   - **Planned Fix:** Rename to Title Case `"Copy Cmd"` / `"Clear"` and add concise tooltips to all five controls.
-- [ ] **UX-018** (`P3` | Theme/Contrast) - `PlainJaneTooltip` hover popover lacks theme styling & word-wrap (`src/ui/mainwindow/MainWindow.cpp:76-102`)
-  - **Problem:** `PlainJaneTooltip` subclasses `QLabel` instead of `QToolTip`, skipping global `QToolTip` QSS and stretching long hovered values off-screen without word-wrap.
-  - **Planned Fix:** Style `PlainJaneTooltip` from `ThemeManager::activePalette()` inside `showTooltip()` and enable `setWordWrap(true)` with `setMaximumWidth(480)`.
+- [x] **UX-018** (`P3` | Theme/Contrast) - `PlainJaneTooltip` hover popover lacks theme styling & word-wrap (`src/ui/mainwindow/MainWindow.cpp:76-102`)
+  - **Problem:** `PlainJaneTooltip` subclassed `QLabel` instead of `QToolTip`, skipping global `QToolTip` QSS and stretching long hovered values off-screen without word-wrap.
+  - **Solution:** Styled `PlainJaneTooltip` (`#plainJaneTooltip`) from `ThemeManager::activePalette()` and `ThemeManager::uiFont()` on every `showTooltip()` invocation and enabled `setWordWrap(true)` with `setMaximumWidth(480)`.
 
 </details>
 

@@ -515,8 +515,10 @@ void MainWindow::initializePluginSubsystem() {
     restartNotice = new QFrame(bar);
     restartNotice->setObjectName(QStringLiteral("mainWindowPluginRestartBanner"));
     restartNotice->setStyleSheet(QStringLiteral(
-        "QFrame#mainWindowPluginRestartBanner { background-color: %1; border: 1px solid %2; border-radius: 4px; }")
-                                     .arg(noticePal.warningBgHex, noticePal.warningHex));
+        "QFrame#mainWindowPluginRestartBanner { background-color: %1; border: 1px solid %2; border-radius: 4px; } "
+        "QFrame#mainWindowPluginRestartBanner QLabel { color: %3; background: transparent; font-weight: 600; } "
+        "QFrame#mainWindowPluginRestartBanner QPushButton { background-color: %4; color: %3; border: 1px solid %5; border-radius: 3px; padding: 0px 8px; }")
+                                     .arg(noticePal.warningBgHex, noticePal.warningHex, noticePal.textHex, noticePal.surfaceHex, noticePal.borderHex));
     auto* noticeLay = new QHBoxLayout(restartNotice);
     noticeLay->setContentsMargins(8, 1, 6, 1); noticeLay->setSpacing(8);
     noticeLbl = new QLabel(tr("Plugin changes require restart"), restartNotice);

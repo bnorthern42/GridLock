@@ -70,23 +70,36 @@ QColor resolveSurfaceColorToken(const QString& colorToken,
 }
 
 QString buildPopupStyleSheet(const gridlock::core::ThemeManager::ThemePalette& pal, bool border) {
-  const QString borderRule = border
-                                 ? QStringLiteral("1px solid %1").arg(pal.borderHex)
-                                 : QStringLiteral("none");
-  return QStringLiteral(
-             "QFrame { background-color: %1; border: %2; border-radius: 4px; }"
-             "QLabel { color: %3; background: transparent; border: none; font-size: 9pt; }")
-      .arg(pal.surfaceHex, borderRule, pal.textHex);
+  const QString bdr = border ? QStringLiteral("1px solid %1").arg(pal.borderHex) : QStringLiteral("none");
+  return QStringLiteral("QFrame { background-color: %1; border: %2; border-radius: 4px; }"
+                        "QLabel { color: %3; background: transparent; border: none; font-size: 9pt; }")
+      .arg(pal.surfaceHex, bdr, pal.textHex);
 }
 
-QString buildStatusSegmentStyleSheet(const gridlock::core::ThemeManager::ThemePalette& pal,
-                                     const QString& colorToken) {
-  const QColor fg = resolveSurfaceColorToken(colorToken, pal);
-  return QStringLiteral(
-             "QToolButton { color: %1; background: transparent; border: 1px solid %2;"
-             " border-radius: 3px; padding: 1px 6px; font-size: 8.5pt; }"
-             "QToolButton:hover { background-color: %3; }")
-      .arg(fg.name(), pal.borderHex, pal.hoverHex);
+QString buildStatusSegmentStyleSheet(const gridlock::core::ThemeManager::ThemePalette& pal, const QString& colorToken) {
+  return QStringLiteral("QToolButton { color: %1; background: transparent; border: 1px solid %2; border-radius: 3px; padding: 1px 6px; font-size: 8.5pt; }"
+                        "QToolButton:hover { background-color: %3; }")
+      .arg(resolveSurfaceColorToken(colorToken, pal).name(), pal.borderHex, pal.hoverHex);
+}
+
+void applyFloatingPanelChromeStyle(QDialog* dlg, const gridlock::core::ThemeManager::ThemePalette& pal) {
+  if (!dlg) return;
+  const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
+  const qreal uiPt = gridlock::core::ThemeManager::uiFont().pointSizeF();
+  const QString uiPtStr = QString::number(uiPt, 'g', 4), closePtStr = QString::number(uiPt + 1.5, 'g', 4);
+  dlg->setStyleSheet(QStringLiteral("QDialog { background-color: %1; color: %2; border: 1px solid %3; }")
+                         .arg(pal.surfaceHex, pal.textHex, pal.borderHex));
+  if (auto* hdr = dlg->findChild<QWidget*>(QStringLiteral("floatingPanelHeaderBar"))) {
+    hdr->setStyleSheet(QStringLiteral("QWidget#floatingPanelHeaderBar { background-color: %1; border-bottom: 1px solid %2; }").arg(pal.headerHex, pal.borderHex));
+  }
+  if (auto* title = dlg->findChild<QLabel*>(QStringLiteral("floatingPanelTitleLabel"))) {
+    title->setStyleSheet(QStringLiteral("color: %1; font-family: %2; font-size: %3pt; font-weight: 600; background: transparent;").arg(pal.textHex, uiStack, uiPtStr));
+  }
+  if (auto* closeBtn = dlg->findChild<QToolButton*>(QStringLiteral("floatingPanelCloseButton"))) {
+    closeBtn->setStyleSheet(QStringLiteral("QToolButton { color: %1; font-family: %4; font-size: %5pt; font-weight: 700; padding: 0px; margin: 0px; border: none; }"
+                                           "QToolButton:hover { color: %2; background-color: %3; border-radius: 3px; }")
+                                .arg(pal.mutedTextHex, pal.contrastTextFor(pal.errorHex), pal.errorHex, uiStack, closePtStr));
+  }
 }
 
 struct DeclarativeSurfaceState {
@@ -258,25 +271,18 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
       dlg->setModal(false);
       dlg->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
       const auto pal = gridlock::core::ThemeManager::activePalette();
-      dlg->setStyleSheet(QStringLiteral("QDialog { background-color: %1; color: %2; border: 1px solid %3; }")
-                             .arg(pal.surfaceHex, pal.textHex, pal.borderHex));
       auto* dlgLayout = new QVBoxLayout(dlg);
       dlgLayout->setContentsMargins(0, 0, 0, 0);
       dlgLayout->setSpacing(0);
 
       auto* hdrBar = new DraggableHeaderBar(dlg);
       hdrBar->setObjectName(QStringLiteral("floatingPanelHeaderBar"));
-      hdrBar->setStyleSheet(
-          QStringLiteral("QWidget#floatingPanelHeaderBar { background-color: %1; border-bottom: 1px solid %2; }")
-              .arg(pal.hoverHex, pal.borderHex));
       auto* hdrLayout = new QHBoxLayout(hdrBar);
       hdrLayout->setContentsMargins(10, 4, 10, 4);
       hdrLayout->setSpacing(8);
       auto* hdrTitle = new QLabel(tabTitle, hdrBar);
       hdrTitle->setObjectName(QStringLiteral("floatingPanelTitleLabel"));
       hdrTitle->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-      hdrTitle->setStyleSheet(
-          QStringLiteral("color: %1; font-size: 9pt; font-weight: 600; background: transparent;").arg(pal.textHex));
       hdrLayout->addWidget(hdrTitle, 1);
       auto* closeBtn = new QToolButton(hdrBar);
       closeBtn->setObjectName(QStringLiteral("floatingPanelCloseButton"));
@@ -285,13 +291,10 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
       closeBtn->setAutoRaise(true);
       closeBtn->setFixedSize(24, 24);
       closeBtn->setCursor(Qt::PointingHandCursor);
-      closeBtn->setStyleSheet(
-          QStringLiteral("QToolButton { color: %1; font-size: 11pt; font-weight: 700; padding: 0px; margin: 0px; border: none; }"
-                         "QToolButton:hover { color: %2; background-color: %3; border-radius: 3px; }")
-              .arg(pal.mutedTextHex, pal.textHex, pal.borderHex));
       connect(closeBtn, &QToolButton::clicked, dlg, &QDialog::reject);
       hdrLayout->addWidget(closeBtn, 0);
       dlgLayout->addWidget(hdrBar, 0);
+      applyFloatingPanelChromeStyle(dlg, pal);
 
       panelWidget->setParent(dlg);
       panelWidget->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
@@ -579,8 +582,7 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
             }
             for (auto it = state->floatingPanelDialogs.cbegin(); it != state->floatingPanelDialogs.cend(); ++it) {
               if (QDialog* dlg = it.value().data()) {
-                dlg->setStyleSheet(QStringLiteral("QDialog { background-color: %1; color: %2; }")
-                                       .arg(pal.surfaceHex, pal.textHex));
+                applyFloatingPanelChromeStyle(dlg, pal);
               }
             }
             for (auto it = state->popupFrames.cbegin(); it != state->popupFrames.cend(); ++it) {

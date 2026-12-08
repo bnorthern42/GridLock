@@ -230,13 +230,18 @@ void MainWindow::setupToolbar() {
   auto* launchOptMenu = new QMenu(m_launchOptionsBtn);
   launchOptMenu->setObjectName(QStringLiteral("toolbarLaunchOptionsMenu"));
   const auto lpPal = core::ThemeManager::activePalette();
-  auto* launchPanel = new QWidget(launchOptMenu); launchPanel->setMinimumWidth(320);
+  const QString lpPtStr = QString::number(core::ThemeManager::uiFont().pointSizeF(), 'g', 4);
+  auto* launchPanel = new QWidget(launchOptMenu);
+  launchPanel->setObjectName(QStringLiteral("toolbarLaunchOptionsPanel"));
+  launchPanel->setMinimumWidth(320);
   launchPanel->setStyleSheet(QStringLiteral(
-      "QWidget { background: %1; color: %2; font-family: %6; } "
-      "QLineEdit { background: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 6px; min-height: 22px; } "
-      "QPushButton { background: %5; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 8px; min-height: 22px; } "
-      "QCheckBox { spacing: 6px; }")
-      .arg(lpPal.headerHex, lpPal.textHex, lpPal.inputHex, lpPal.borderHex, lpPal.surfaceHex, core::ThemeManager::uiFontCssStack()));
+      "QWidget#toolbarLaunchOptionsPanel, QWidget#toolbarLaunchOptionsPanel QLabel, "
+      "QWidget#toolbarLaunchOptionsPanel QCheckBox { background: %1; color: %2; font-family: %6; font-size: %7pt; } "
+      "QWidget#toolbarLaunchOptionsPanel QLineEdit { background: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 6px; min-height: 22px; font-family: %6; font-size: %7pt; } "
+      "QWidget#toolbarLaunchOptionsPanel QPushButton { background: %5; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 8px; min-height: 22px; font-family: %6; font-size: %7pt; } "
+      "QWidget#toolbarLaunchOptionsPanel QCheckBox { spacing: 6px; }")
+      .arg(lpPal.headerHex, lpPal.textHex, lpPal.inputHex, lpPal.borderHex, lpPal.surfaceHex,
+           core::ThemeManager::uiFontCssStack(), lpPtStr));
   auto* lpForm = new QFormLayout(launchPanel);
   lpForm->setContentsMargins(10, 8, 10, 8); lpForm->setSpacing(6);
   m_launchOptionsArgsEdit = new QLineEdit(launchPanel);
@@ -425,7 +430,12 @@ void MainWindow::setupToolbar() {
   m_stepOutTbAct = wrapIconToolBtn(m_stepOutAction, QStringLiteral("toolbarStepOutBtn"), QStringLiteral("actionToolbarStepOut"));
   m_asmStepBadge = new QLabel(tr("[ASM STEP]"), toolbar);
   m_asmStepBadge->setObjectName(QStringLiteral("toolbarAsmStepBadge"));
-  m_asmStepBadge->setStyleSheet(QStringLiteral("QLabel#toolbarAsmStepBadge { font-family: monospace; font-size: 10px; font-weight: 600; padding: 1px 5px; border-radius: 3px; border: 1px solid palette(mid); color: palette(highlight); }"));
+  const qreal asmBadgePt = (std::max)(8.5, core::ThemeManager::uiFont().pointSizeF() - 1.0);
+  m_asmStepBadge->setStyleSheet(QStringLiteral(
+      "QLabel#toolbarAsmStepBadge { background-color: %1; color: %2; border: 1px solid %3; "
+      "border-radius: 3px; padding: 1px 5px; font-family: %4; font-size: %5pt; font-weight: 700; }")
+      .arg(lpPal.surfaceHex, lpPal.infoHex, lpPal.borderHex,
+           core::ThemeManager::codeFontCssStack(), QString::number(asmBadgePt, 'g', 4)));
   m_asmStepBadge->setToolTip(tr("Auto-Assembly Step Mode: sourceless frame detected. F11 routes to stepi (-exec-step-instruction) and F10 routes to nexti (-exec-next-instruction)."));
   m_asmStepBadgeAct = wrapToolbarWidget(m_asmStepBadge, QStringLiteral("actionToolbarAsmStepBadge"));
   m_asmStepBadgeAct->setVisible(false);

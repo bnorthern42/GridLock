@@ -7,6 +7,8 @@
 
 #include <algorithm>
 #include <array>
+#include <initializer_list>
+#include <utility>
 
 #include <QApplication>
 #include <QColor>
@@ -324,9 +326,39 @@ void applyApplicationPalette(const ThemeManager::ThemePalette& tp) {
     pal.setColor(QPalette::Button, headerCol);
     pal.setColor(QPalette::ButtonText, textCol);
     pal.setColor(QPalette::All, QPalette::Highlight, accentCol);
-    pal.setColor(QPalette::All, QPalette::HighlightedText, QColor(0xff, 0xff, 0xff));
+    pal.setColor(QPalette::All, QPalette::HighlightedText, QColor(tp.accentTextHex));
     qApp->setPalette(pal);
 }
+
+namespace {
+
+QString replaceHexTokensSinglePass(
+    const QString& input,
+    std::initializer_list<std::pair<QLatin1StringView, QString>> mappings) {
+    static const QRegularExpression kHexTokenRe(QStringLiteral("#[0-9a-fA-F]{6}\\b"));
+    QString out;
+    out.reserve(input.size() + 64);
+    qsizetype lastPos = 0;
+    auto it = kHexTokenRe.globalMatch(input);
+    while (it.hasNext()) {
+        const QRegularExpressionMatch m = it.next();
+        out.append(QStringView(input).mid(lastPos, m.capturedStart() - lastPos));
+        const QString tok = m.captured(0).toLower();
+        QString replacement = m.captured(0);
+        for (const auto& [src, dst] : mappings) {
+            if (tok == src) {
+                replacement = dst;
+                break;
+            }
+        }
+        out.append(replacement);
+        lastPos = m.capturedEnd();
+    }
+    out.append(QStringView(input).mid(lastPos));
+    return out;
+}
+
+}  // namespace
 
 QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFontSize,
                                    const QString& uiFontStack, const QString& codeFontStack,
@@ -344,24 +376,67 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
 
     const QString id = themeId.trimmed().toLower();
     const QStringList sw = ThemeManager::themeSwatchColors(id);
+    const ThemeManager::ThemePalette menuPal = ThemeManager::paletteForTheme(themeId);
+    if (isDark) {
+        overlay.replace(QStringLiteral("background: #528bff; color: #ffffff;"),
+                        QStringLiteral("background: %1; color: %2;").arg(menuPal.accentHex, menuPal.accentTextHex),
+                        Qt::CaseInsensitive);
+    } else {
+        overlay.replace(
+            QStringLiteral("selection-background-color: #ddf4ff; selection-color: #0969da;"),
+            QStringLiteral("selection-background-color: %1; selection-color: %2;")
+                .arg(menuPal.selectionBgHex, menuPal.selectionTextHex),
+            Qt::CaseInsensitive);
+    }
     if (isDark && sw.size() >= 5 && id != QStringLiteral("gridlock_slate")) {
-        overlay.replace(QStringLiteral("#16181d"), sw[0], Qt::CaseInsensitive);
-        overlay.replace(QStringLiteral("#21252b"), sw[1], Qt::CaseInsensitive);
-        overlay.replace(QStringLiteral("#181a1f"), sw[1], Qt::CaseInsensitive);
-        overlay.replace(QStringLiteral("#282c34"), sw[2], Qt::CaseInsensitive);
-        overlay.replace(QStringLiteral("#2c313a"), sw[2], Qt::CaseInsensitive);
-        overlay.replace(QStringLiteral("#528bff"), sw[3], Qt::CaseInsensitive);
-        overlay.replace(QStringLiteral("#d7dae0"), sw[4], Qt::CaseInsensitive);
+        overlay = replaceHexTokensSinglePass(
+            overlay,
+            {
+                {QLatin1StringView("#16181d"), menuPal.canvasHex},
+                {QLatin1StringView("#21252b"), menuPal.headerHex},
+                {QLatin1StringView("#181a1f"), menuPal.headerHex},
+                {QLatin1StringView("#1e2228"), menuPal.headerHex},
+                {QLatin1StringView("#1e222a"), menuPal.headerHex},
+                {QLatin1StringView("#1b1e24"), menuPal.headerHex},
+                {QLatin1StringView("#1e2128"), menuPal.headerHex},
+                {QLatin1StringView("#252932"), menuPal.surfaceHex},
+                {QLatin1StringView("#282c34"), menuPal.borderHex},
+                {QLatin1StringView("#2c313a"), menuPal.borderHex},
+                {QLatin1StringView("#323844"), menuPal.borderHex},
+                {QLatin1StringView("#3e4452"), menuPal.borderHex},
+                {QLatin1StringView("#2c323d"), menuPal.hoverHex},
+                {QLatin1StringView("#2c323c"), menuPal.hoverHex},
+                {QLatin1StringView("#2c3444"), menuPal.hoverHex},
+                {QLatin1StringView("#141619"), menuPal.inputHex},
+                {QLatin1StringView("#14161b"), menuPal.disabledBgHex},
+                {QLatin1StringView("#454c59"), menuPal.disabledTextHex},
+                {QLatin1StringView("#5c6370"), menuPal.disabledTextHex},
+                {QLatin1StringView("#181b20"), menuPal.altRowHex},
+                {QLatin1StringView("#264f78"), menuPal.selectionBgHex},
+                {QLatin1StringView("#528bff"), menuPal.accentHex},
+                {QLatin1StringView("#61afef"), menuPal.infoHex},
+                {QLatin1StringView("#d7dae0"), menuPal.textHex},
+                {QLatin1StringView("#abb2bf"), menuPal.mutedTextHex},
+                {QLatin1StringView("#9da5b4"), menuPal.mutedTextHex},
+                {QLatin1StringView("#7f848e"), menuPal.mutedTextHex},
+            });
     } else if (!isDark && sw.size() >= 5 && !id.contains(QStringLiteral("daylight"))) {
-        overlay.replace(QStringLiteral("#ffffff"), sw[0], Qt::CaseInsensitive);
-        overlay.replace(QStringLiteral("#f6f8fa"), sw[0], Qt::CaseInsensitive);
-        overlay.replace(QStringLiteral("#eaeef2"), sw[1], Qt::CaseInsensitive);
-        overlay.replace(QStringLiteral("#d0d7de"), sw[2], Qt::CaseInsensitive);
-        overlay.replace(QStringLiteral("#0969da"), sw[3], Qt::CaseInsensitive);
-        overlay.replace(QStringLiteral("#1f2328"), sw[4], Qt::CaseInsensitive);
+        overlay = replaceHexTokensSinglePass(
+            overlay,
+            {
+                {QLatin1StringView("#ffffff"), menuPal.canvasHex},
+                {QLatin1StringView("#f6f8fa"), menuPal.canvasHex},
+                {QLatin1StringView("#eaeef2"), menuPal.headerHex},
+                {QLatin1StringView("#d0d7de"), menuPal.borderHex},
+                {QLatin1StringView("#d8dee4"), menuPal.borderHex},
+                {QLatin1StringView("#0969da"), menuPal.accentHex},
+                {QLatin1StringView("#1f2328"), menuPal.textHex},
+                {QLatin1StringView("#57606a"), menuPal.mutedTextHex},
+                {QLatin1StringView("#8c959f"), menuPal.disabledTextHex},
+            });
     }
     if (!isDark && sw.size() >= 4) {
-        const QString selFg = (QColor(sw[3]).lightness() < 165) ? QStringLiteral("#ffffff") : QStringLiteral("#16181d");
+        const QString selFg = menuPal.contrastTextFor(sw[3]);
         overlay += QStringLiteral(
             "\nQTableView, QTableWidget, QTreeView { selection-background-color: %1; selection-color: %2; }\n"
             "QListView::item:selected, QListView::item:selected:focus, QListWidget::item:selected, QListWidget::item:selected:focus, QListWidget::item:selected:active, QListWidget::item:selected:!active, "
@@ -378,10 +453,9 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
     // Unified two-tier workstation typography: proportional UI sans at the single active uiPt baseline
     // for all shell chrome, menus, toolbars, tabs, docks, tables, trees, and status bar; monospace code
     // font strictly for code/disassembly/hex/registers/terminals/raw build log.
-    const QString tabBg = (sw.size() >= 5) ? sw[1] : (isDark ? QStringLiteral("#181a1f") : QStringLiteral("#eaeef2"));
-    const QString tabBdr = (sw.size() >= 5) ? sw[2] : (isDark ? QStringLiteral("#2c313a") : QStringLiteral("#d0d7de"));
-    const QString tabFg = (sw.size() >= 5) ? sw[4] : (isDark ? QStringLiteral("#d7dae0") : QStringLiteral("#1f2328"));
-    const ThemeManager::ThemePalette menuPal = ThemeManager::paletteForTheme(themeId);
+    const QString tabBg = menuPal.headerHex;
+    const QString tabBdr = menuPal.borderHex;
+    const QString tabFg = menuPal.textHex;
     const QString menuBg = isDark ? menuPal.headerHex : menuPal.canvasHex;
     const QColor surfCol(isDark ? menuPal.surfaceHex : menuPal.canvasHex);
     const QColor accCol(menuPal.accentHex);
@@ -484,7 +558,7 @@ struct ThemeDescriptor {
 };
 
 constexpr ThemeDescriptor kThemeCatalog[] = {
-    // Curated catalog themes (13 dark, 6 light) + full BuiltinThemeId coverage
+    // Curated catalog themes (14 dark, 7 light) + full BuiltinThemeId coverage
     {QLatin1StringView("gridlock_slate"), {}, QLatin1StringView("GridLock Slate"), ThemePolarity::Dark, true,
      {QLatin1StringView("#16181d"), QLatin1StringView("#21252b"), QLatin1StringView("#282c34"), QLatin1StringView("#528bff"), QLatin1StringView("#d7dae0")}},
     {QLatin1StringView("dark_teal"), QLatin1StringView("obsidian_teal"), QLatin1StringView("Obsidian Teal"), ThemePolarity::Dark, true,
@@ -514,7 +588,7 @@ constexpr ThemeDescriptor kThemeCatalog[] = {
     {QLatin1StringView("daylight_light"), {}, QLatin1StringView("Daylight Paper (Light)"), ThemePolarity::Light, true,
      {QLatin1StringView("#ffffff"), QLatin1StringView("#eaeef2"), QLatin1StringView("#d0d7de"), QLatin1StringView("#0969da"), QLatin1StringView("#1f2328")}},
     {QLatin1StringView("solarized_light"), {}, QLatin1StringView("Solarized Warm (Light)"), ThemePolarity::Light, true,
-     {QLatin1StringView("#fdf6e3"), QLatin1StringView("#eee8d5"), QLatin1StringView("#d3cbb7"), QLatin1StringView("#268bd2"), QLatin1StringView("#586e75")}},
+     {QLatin1StringView("#fdf6e3"), QLatin1StringView("#eee8d5"), QLatin1StringView("#d3cbb7"), QLatin1StringView("#268bd2"), QLatin1StringView("#3f5359")}},
     {QLatin1StringView("catppuccin_latte"), {}, QLatin1StringView("Catppuccin Latte (Light)"), ThemePolarity::Light, true,
      {QLatin1StringView("#eff1f5"), QLatin1StringView("#e6e9ef"), QLatin1StringView("#ccd0da"), QLatin1StringView("#1e66f5"), QLatin1StringView("#4c4f69")}},
     {QLatin1StringView("one_light"), {}, QLatin1StringView("One Light (Light)"), ThemePolarity::Light, true,
@@ -531,8 +605,8 @@ constexpr ThemeDescriptor kThemeCatalog[] = {
     {QLatin1StringView("monokai_pro"), {}, QLatin1StringView("Monokai Pro"), ThemePolarity::Dark, false,
      {QLatin1StringView("#2d2a2e"), QLatin1StringView("#221f22"), QLatin1StringView("#403e41"), QLatin1StringView("#ffd866"), QLatin1StringView("#fcfcfa")}},
     {QLatin1StringView("solarized_dark"), {}, QLatin1StringView("Solarized Dark"), ThemePolarity::Dark, false,
-     {QLatin1StringView("#002b36"), QLatin1StringView("#073642"), QLatin1StringView("#586e75"), QLatin1StringView("#268bd2"), QLatin1StringView("#839496")}},
-    {QLatin1StringView("high_contrast_dark"), {}, QLatin1StringView("High Contrast Dark"), ThemePolarity::Dark, false,
+     {QLatin1StringView("#002b36"), QLatin1StringView("#073642"), QLatin1StringView("#586e75"), QLatin1StringView("#268bd2"), QLatin1StringView("#93a1a1")}},
+    {QLatin1StringView("high_contrast_dark"), {}, QLatin1StringView("High Contrast Dark"), ThemePolarity::Dark, true,
      {QLatin1StringView("#000000"), QLatin1StringView("#121212"), QLatin1StringView("#6fc3df"), QLatin1StringView("#3794ff"), QLatin1StringView("#ffffff")}},
     {QLatin1StringView("terminal_amber"), {}, QLatin1StringView("Terminal Amber"), ThemePolarity::Dark, false,
      {QLatin1StringView("#17120a"), QLatin1StringView("#221a0f"), QLatin1StringView("#47351d"), QLatin1StringView("#ffb000"), QLatin1StringView("#f5d79b")}},
@@ -540,7 +614,7 @@ constexpr ThemeDescriptor kThemeCatalog[] = {
      {QLatin1StringView("#ffffff"), QLatin1StringView("#f6f8fa"), QLatin1StringView("#d0d7de"), QLatin1StringView("#0969da"), QLatin1StringView("#1f2328")}},
     {QLatin1StringView("paper_nord"), {}, QLatin1StringView("Paper Nord (Light)"), ThemePolarity::Light, false,
      {QLatin1StringView("#f8f9fb"), QLatin1StringView("#eceff4"), QLatin1StringView("#d8dee9"), QLatin1StringView("#5e81ac"), QLatin1StringView("#2e3440")}},
-    {QLatin1StringView("high_contrast_light"), {}, QLatin1StringView("High Contrast Light (Light)"), ThemePolarity::Light, false,
+    {QLatin1StringView("high_contrast_light"), {}, QLatin1StringView("High Contrast Light (Light)"), ThemePolarity::Light, true,
      {QLatin1StringView("#ffffff"), QLatin1StringView("#f3f3f3"), QLatin1StringView("#0f4a85"), QLatin1StringView("#005fb8"), QLatin1StringView("#000000")}},
 };
 
@@ -641,8 +715,48 @@ ThemeManager::ThemePalette ThemeManager::paletteForTheme(const QString& themeId)
     p.errorHex = p.isDark ? QStringLiteral("#ff4d4f") : QStringLiteral("#b42318");
     p.errorBgHex = p.isDark ? QStringLiteral("#331c1f") : QStringLiteral("#feeceb");
     p.infoHex = p.isDark ? QStringLiteral("#61afef") : QStringLiteral("#0969da");
-    p.contrastDarkTextHex = QStringLiteral("#16181d");
+    p.contrastDarkTextHex = (id == QStringLiteral("high_contrast_dark"))
+                                ? QStringLiteral("#000000")
+                                : QStringLiteral("#16181d");
     p.contrastLightTextHex = QStringLiteral("#ffffff");
+    if (id == QStringLiteral("high_contrast_dark")) {
+        p.surfaceHex = QStringLiteral("#1a1a1a");
+        p.hoverHex = QStringLiteral("#262626");
+        p.mutedTextHex = QStringLiteral("#d4d4d4");
+        p.disabledTextHex = QStringLiteral("#8a8a8a");
+    } else if (id == QStringLiteral("high_contrast_light")) {
+        p.mutedTextHex = QStringLiteral("#1f2328");
+        p.selectionBgHex = QStringLiteral("#cce5ff");
+        p.selectionTextHex = QStringLiteral("#000000");
+    }
+    auto ensureContrast = [](const QColor& fg, const QColor& bgA, const QColor& bgB,
+                             double minRatio, bool towardLight) -> QString {
+        auto ok = [&](const QColor& c) noexcept {
+            return ThemePalette::wcagContrastRatio(c, bgA) >= minRatio &&
+                   ThemePalette::wcagContrastRatio(c, bgB) >= minRatio;
+        };
+        if (ok(fg)) return fg.name();
+        const QColor target = towardLight ? QColor(0xff, 0xff, 0xff) : QColor(0x00, 0x00, 0x00);
+        for (int step = 1; step <= 32; ++step) {
+            const double t = static_cast<double>(step) / 32.0;
+            const QColor cand = QColor::fromRgbF(
+                fg.redF() * (1.0 - t) + target.redF() * t,
+                fg.greenF() * (1.0 - t) + target.greenF() * t,
+                fg.blueF() * (1.0 - t) + target.blueF() * t);
+            if (ok(cand)) return cand.name();
+        }
+        return target.name();
+    };
+    const QColor canvasCol(p.canvasHex);
+    const QColor headerCol(p.headerHex);
+    const QColor surfaceCol(p.surfaceHex);
+    const QColor selBgCol(p.selectionBgHex);
+    p.textHex = ensureContrast(QColor(p.textHex), canvasCol, headerCol, 4.6, p.isDark);
+    p.textHex = ensureContrast(QColor(p.textHex), surfaceCol, headerCol, 4.6, p.isDark);
+    p.mutedTextHex = ensureContrast(QColor(p.mutedTextHex), canvasCol, headerCol, 4.6, p.isDark);
+    p.mutedTextHex = ensureContrast(QColor(p.mutedTextHex), surfaceCol, headerCol, 4.6, p.isDark);
+    const bool selTowardLight = ThemePalette::wcagRelativeLuminance(selBgCol) <= 0.179;
+    p.selectionTextHex = ensureContrast(QColor(p.selectionTextHex), selBgCol, selBgCol, 4.55, selTowardLight);
     p.altRowHex = p.isDark ? QColor(p.canvasHex).lighter(115).name() : QColor(p.canvasHex).darker(104).name();
     p.accentTextHex = p.contrastTextFor(p.accentHex);
     return p;

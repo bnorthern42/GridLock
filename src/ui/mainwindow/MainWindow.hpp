@@ -577,6 +577,7 @@ private:
     void recordRecentWorkspace(const QString& path);
     void setupToolbar();
     void refreshToolbarIcons();
+    void refreshBottomRailIcons();
     void wireTemporaryBreakpointHit();
     void applyPreviewStopState(int rank, uint64_t addr, const QString& status);
     void setupDocks();

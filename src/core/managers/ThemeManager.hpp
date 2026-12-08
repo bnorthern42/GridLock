@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <memory>
 #include <optional>
 
@@ -145,9 +146,41 @@ public:
         QString accentTextHex;
         bool isDark = true;
 
-        /** @brief Returns a high-contrast foreground hex for an arbitrary background hex. */
+        /** @brief Computes WCAG 2.1 linearized sRGB relative luminance in [0.0, 1.0]. */
+        static double wcagRelativeLuminance(const QColor& color) noexcept {
+            if (!color.isValid()) return 0.0;
+            auto linearize = [](double c) noexcept -> double {
+                return (c <= 0.04045) ? (c / 12.92) : std::pow((c + 0.055) / 1.055, 2.4);
+            };
+            return 0.2126 * linearize(color.redF()) +
+                   0.7152 * linearize(color.greenF()) +
+                   0.0722 * linearize(color.blueF());
+        }
+
+        /** @brief Computes WCAG 2.1 contrast ratio (>= 1.0) between two colors. */
+        static double wcagContrastRatio(const QColor& a, const QColor& b) noexcept {
+            const double l1 = wcagRelativeLuminance(a);
+            const double l2 = wcagRelativeLuminance(b);
+            const double hi = (std::max)(l1, l2);
+            const double lo = (std::min)(l1, l2);
+            return (hi + 0.05) / (lo + 0.05);
+        }
+
+        /** @brief Returns a WCAG 2.1 >= 4.5:1 foreground hex for an arbitrary background hex. */
         QString contrastTextFor(const QString& bgHex) const {
-            return (QColor(bgHex).lightness() < 165) ? contrastLightTextHex : contrastDarkTextHex;
+            const QColor bg(bgHex);
+            if (wcagRelativeLuminance(bg) > 0.179) {
+                const QColor darkCandidate(contrastDarkTextHex);
+                if (darkCandidate.isValid() && wcagContrastRatio(bg, darkCandidate) >= 4.5) {
+                    return contrastDarkTextHex;
+                }
+                return QStringLiteral("#000000");
+            }
+            const QColor lightCandidate(contrastLightTextHex);
+            if (lightCandidate.isValid() && wcagContrastRatio(bg, lightCandidate) >= 4.5) {
+                return contrastLightTextHex;
+            }
+            return QStringLiteral("#ffffff");
         }
     };
 

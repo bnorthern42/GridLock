@@ -167,48 +167,25 @@ void MainWindow::harmonizeBottomConsoleTabs() {
         auto* railLayout = new QVBoxLayout(m_bottomToolRail);
         railLayout->setContentsMargins(3, 4, 3, 4); railLayout->setSpacing(4);
 
-        auto makeRailIcon = [](int kind) -> QIcon {
-            QPixmap px(16, 16); px.fill(Qt::transparent);
-            QPainter p(&px); p.setRenderHint(QPainter::Antialiasing, true);
-            QPen pen(QColor(0xd7, 0xda, 0xe0), 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-            if (kind == 0) {
-                pen.setColor(QColor(0x61, 0xaf, 0xef)); p.setPen(pen); p.drawEllipse(QRectF(3.0, 3.0, 10.0, 10.0));
-                p.drawLine(QPointF(8.0, 1.0), QPointF(8.0, 3.5)); p.drawLine(QPointF(8.0, 12.5), QPointF(8.0, 15.0));
-                p.setBrush(QColor(0x61, 0xaf, 0xef)); p.drawEllipse(QPointF(8.0, 8.0), 1.5, 1.5);
-            } else if (kind == 1) {
-                pen.setColor(QColor(0x4e, 0xc9, 0xb0)); p.setPen(pen);
-                p.drawLine(QPointF(8.0, 4.0), QPointF(3.5, 12.0)); p.drawLine(QPointF(8.0, 4.0), QPointF(12.5, 12.0)); p.drawLine(QPointF(3.5, 12.0), QPointF(12.5, 12.0));
-                p.setBrush(QColor(0x18, 0x1a, 0x1f));
-                p.drawEllipse(QPointF(8.0, 4.0), 2.2, 2.2); p.drawEllipse(QPointF(3.5, 12.0), 2.2, 2.2); p.drawEllipse(QPointF(12.5, 12.0), 2.2, 2.2);
-            } else if (kind == 2) {
-                pen.setColor(QColor(0xe5, 0xc0, 0x7b)); p.setPen(pen);
-                p.drawLine(QPointF(3.0, 4.5), QPointF(7.5, 8.0)); p.drawLine(QPointF(7.5, 8.0), QPointF(3.0, 11.5));
-                p.drawLine(QPointF(9.0, 11.5), QPointF(13.5, 11.5));
-            } else {
-                pen.setColor(QColor(0xc6, 0x78, 0xdd)); p.setPen(pen);
-                p.drawRoundedRect(QRectF(2.5, 3.0, 11.0, 10.0), 1.5, 1.5); p.drawLine(QPointF(8.0, 3.2), QPointF(8.0, 12.8));
-            }
-            return QIcon(px);
-        };
-
-        struct RailSpec { const char* id; const char* tip; Qt::Key key; int iconKind; };
+        struct RailSpec { const char* id; const char* tip; Qt::Key key; };
         static const RailSpec kSpecs[] = {
-            {"Debug", "Build, Debug & Search: Build, Program Output, Find in Files, GDB Console, Memory View & Evaluator (Alt+4)", Qt::Key_4, 0},
-            {"MPI", "MPI Telemetry: Deadlock Analyzer, OpenMP Inspector & Network Log (Alt+5)", Qt::Key_5, 1},
-            {"Terminal", "Interactive Shell Terminal (Alt+6)", Qt::Key_6, 2},
-            {"Docs", "Offline Reference Manual & Package Manager (Alt+7)", Qt::Key_7, 3},
+            {"Debug", "Build, Debug & Search: Build, Program Output, Find in Files, GDB Console, Memory View & Evaluator (Alt+4)", Qt::Key_4},
+            {"MPI", "MPI Telemetry: Deadlock Analyzer, OpenMP Inspector & Network Log (Alt+5)", Qt::Key_5},
+            {"Terminal", "Interactive Shell Terminal (Alt+6)", Qt::Key_6},
+            {"Docs", "Offline Reference Manual & Package Manager (Alt+7)", Qt::Key_7},
         };
         for (const auto& sp : kSpecs) {
             const QString groupId = QString::fromLatin1(sp.id);
             auto* btn = new QToolButton(m_bottomToolRail);
             btn->setObjectName(QStringLiteral("bottomRailBtn_") + groupId);
-            btn->setCheckable(true); btn->setIcon(makeRailIcon(sp.iconKind)); btn->setIconSize(QSize(16, 16));
+            btn->setCheckable(true); btn->setIconSize(QSize(16, 16));
             btn->setToolTip(QString::fromLatin1(sp.tip));
             connect(btn, &QToolButton::clicked, this, [this, groupId]() { selectBottomToolGroup(groupId); });
             m_bottomRailButtons.insert(groupId, btn);
             railLayout->addWidget(btn, 0, Qt::AlignHCenter);
         }
         railLayout->addStretch(1);
+        refreshBottomRailIcons();
     }
 
     connect(m_bottomTabs, &QTabWidget::currentChanged, this, [this](int index) {
@@ -217,6 +194,77 @@ void MainWindow::harmonizeBottomConsoleTabs() {
         if (!grp.isEmpty() && grp != m_activeBottomToolGroup) selectBottomToolGroup(grp);
     });
     selectBottomToolGroup(QStringLiteral("Debug"));
+}
+
+/** @brief Renders 2x HiDPI bottom rail icons using polarity-aware active ThemePalette tokens. */
+void MainWindow::refreshBottomRailIcons() {
+    if (m_bottomRailButtons.isEmpty()) return;
+    const auto pal = core::ThemeManager::activePalette();
+    const QColor railBg(pal.headerHex);
+    auto contrastStroke = [&](const QString& rawHex) -> QColor {
+        QColor col(rawHex);
+        if (core::ThemeManager::ThemePalette::wcagContrastRatio(col, railBg) >= 3.2) return col;
+        const QColor target = pal.isDark ? QColor(0xff, 0xff, 0xff) : QColor(0x00, 0x00, 0x00);
+        for (int step = 1; step <= 24; ++step) {
+            const double t = static_cast<double>(step) / 24.0;
+            const QColor cand = QColor::fromRgbF(
+                col.redF() * (1.0 - t) + target.redF() * t,
+                col.greenF() * (1.0 - t) + target.greenF() * t,
+                col.blueF() * (1.0 - t) + target.blueF() * t);
+            if (core::ThemeManager::ThemePalette::wcagContrastRatio(cand, railBg) >= 3.2) return cand;
+        }
+        return QColor(pal.textHex);
+    };
+    const QColor debugCol = contrastStroke(pal.infoHex);
+    const QColor mpiCol = contrastStroke(pal.successHex);
+    const QColor termCol = contrastStroke(pal.warningHex);
+    const QColor docsCol = contrastStroke(pal.isDark ? QStringLiteral("#c678dd") : QStringLiteral("#8250df"));
+
+    auto makeRailIcon = [&](int kind) -> QIcon {
+        QPixmap px(32, 32);
+        px.setDevicePixelRatio(2.0);
+        px.fill(Qt::transparent);
+        QPainter p(&px);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        QPen pen(QColor(pal.textHex), 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+        if (kind == 0) {
+            pen.setColor(debugCol); p.setPen(pen); p.drawEllipse(QRectF(3.0, 3.0, 10.0, 10.0));
+            p.drawLine(QPointF(8.0, 1.0), QPointF(8.0, 3.5)); p.drawLine(QPointF(8.0, 12.5), QPointF(8.0, 15.0));
+            p.setBrush(debugCol); p.drawEllipse(QPointF(8.0, 8.0), 1.5, 1.5);
+        } else if (kind == 1) {
+            pen.setColor(mpiCol); p.setPen(pen);
+            p.drawLine(QPointF(8.0, 4.0), QPointF(3.5, 12.0));
+            p.drawLine(QPointF(8.0, 4.0), QPointF(12.5, 12.0));
+            p.drawLine(QPointF(3.5, 12.0), QPointF(12.5, 12.0));
+            p.setBrush(railBg);
+            p.drawEllipse(QPointF(8.0, 4.0), 2.2, 2.2);
+            p.drawEllipse(QPointF(3.5, 12.0), 2.2, 2.2);
+            p.drawEllipse(QPointF(12.5, 12.0), 2.2, 2.2);
+        } else if (kind == 2) {
+            pen.setColor(termCol); p.setPen(pen);
+            p.drawLine(QPointF(3.0, 4.5), QPointF(7.5, 8.0));
+            p.drawLine(QPointF(7.5, 8.0), QPointF(3.0, 11.5));
+            p.drawLine(QPointF(9.0, 11.5), QPointF(13.5, 11.5));
+        } else {
+            pen.setColor(docsCol); p.setPen(pen);
+            p.drawRoundedRect(QRectF(2.5, 3.0, 11.0, 10.0), 1.5, 1.5);
+            p.drawLine(QPointF(8.0, 3.2), QPointF(8.0, 12.8));
+        }
+        return QIcon(px);
+    };
+
+    static const std::pair<QLatin1StringView, int> kGroups[] = {
+        {QLatin1StringView("Debug"), 0},
+        {QLatin1StringView("MPI"), 1},
+        {QLatin1StringView("Terminal"), 2},
+        {QLatin1StringView("Docs"), 3},
+    };
+    for (const auto& [id, kind] : kGroups) {
+        if (QToolButton* btn = m_bottomRailButtons.value(QString::fromLatin1(id.data(), id.size()))) {
+            btn->setIcon(makeRailIcon(kind));
+            btn->setIconSize(QSize(16, 16));
+        }
+    }
 }
 
 /** @brief Resolves symbol documentation (stripping @plt/@got suffixes) and activates Reference Manual. */

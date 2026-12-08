@@ -79,6 +79,26 @@ QString canonicalToolbarItemId(const QString& raw) {
   return low;
 }
 
+class WindowCloseHoverFilter final : public QObject {
+ public:
+  explicit WindowCloseHoverFilter(QToolButton* btn) : QObject(btn), m_btn(btn) {}
+  bool eventFilter(QObject* watched, QEvent* event) override {
+    if (watched == m_btn && m_btn) {
+      if (event->type() == QEvent::Enter) {
+        const QColor hfg(m_btn->property("gl_hover_fg").toString());
+        m_btn->setIcon(makeToolbarVectorIcon(u"win_close", hfg.isValid() ? hfg : QColor(Qt::white)));
+      } else if (event->type() == QEvent::Leave) {
+        const QColor nfg(m_btn->property("gl_normal_fg").toString());
+        if (nfg.isValid()) m_btn->setIcon(makeToolbarVectorIcon(u"win_close", nfg));
+      }
+    }
+    return QObject::eventFilter(watched, event);
+  }
+
+ private:
+  QToolButton* m_btn = nullptr;
+};
+
 }  // namespace
 
 /**
@@ -165,8 +185,16 @@ void MainWindow::refreshToolbarIcons() {
     m_windowMaximizeBtn->setStyleSheet(winBtnStyle);
   }
   if (m_windowCloseBtn) {
+    const QColor closeHoverFg(pal.contrastTextFor(pal.errorHex));
+    m_windowCloseBtn->setProperty("gl_normal_fg", fg.name());
+    m_windowCloseBtn->setProperty("gl_hover_fg", closeHoverFg.name());
+    if (!m_windowCloseBtn->property("gl_hover_filter_installed").toBool()) {
+      m_windowCloseBtn->setProperty("gl_hover_filter_installed", true);
+      m_windowCloseBtn->installEventFilter(new WindowCloseHoverFilter(m_windowCloseBtn));
+    }
     m_windowCloseBtn->setText(QString());
-    m_windowCloseBtn->setIcon(makeToolbarVectorIcon(u"win_close", fg));
+    m_windowCloseBtn->setIcon(
+        makeToolbarVectorIcon(u"win_close", m_windowCloseBtn->underMouse() ? closeHoverFg : fg));
     m_windowCloseBtn->setIconSize(QSize(12, 12));
     m_windowCloseBtn->setStyleSheet(closeBtnStyle);
   }
@@ -570,22 +598,28 @@ void MainWindow::updateVimStatusIndicator() {
   }
 
   const auto pal = gridlock::core::ThemeManager::activePalette();
-  const QString fg = (mode == core::editor::VimMode::Insert)   ? pal.successHex
-                     : (mode == core::editor::VimMode::Normal) ? pal.accentHex
-                                                               : pal.warningHex;
+  const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
+  const QString uiPtStr = QString::number(gridlock::core::ThemeManager::uiFont().pointSizeF(), 'g', 4);
   const QString bg = (mode == core::editor::VimMode::Insert)   ? pal.successBgHex
                      : (mode == core::editor::VimMode::Normal) ? pal.headerHex
                                                                : pal.warningBgHex;
+  QString fg = (mode == core::editor::VimMode::Insert)   ? pal.successHex
+               : (mode == core::editor::VimMode::Normal) ? pal.accentHex
+                                                         : pal.warningHex;
+  if (gridlock::core::ThemeManager::ThemePalette::wcagContrastRatio(QColor(fg), QColor(bg)) < 4.5) {
+    fg = pal.contrastTextFor(bg);
+  }
   m_statusVimModeLabel->setText(modeText);
   m_statusVimModeLabel->setStyleSheet(
       QStringLiteral("color: %1; background: %2; border: 1px solid %1; border-radius: 3px; "
-                     "padding: 1px 8px; font-weight: 700; margin-right: 4px;")
-          .arg(fg, bg));
+                     "padding: 1px 8px; font-family: %3; font-size: %4pt; font-weight: 700; margin-right: 4px;")
+          .arg(fg, bg, uiStack, uiPtStr));
   m_statusVimModeLabel->setVisible(true);
 
   m_statusVimPendingLabel->setText(pendingText);
   m_statusVimPendingLabel->setStyleSheet(
-      QStringLiteral("color: %1; font-weight: 700; padding: 1px 6px;").arg(pal.textHex));
+      QStringLiteral("color: %1; font-family: %2; font-size: %3pt; font-weight: 700; padding: 1px 6px;")
+          .arg(pal.textHex, uiStack, uiPtStr));
   m_statusVimPendingLabel->setVisible(!pendingText.isEmpty());
 }
 

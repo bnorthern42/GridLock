@@ -1,10 +1,6 @@
 /**
  * @file MainWindow.cpp
- * @brief Core construction, subview accessors, and menu bar setup for GridLock's MainWindow.
- *
- * Implements primary workstation initialization, persisted desktop geometry/splitter
- * restoration, live theme/font signal bindings, hover tooltip display, and the
- * application menu bar (File, Edit, View, Tools, Help).
+ * @brief Core construction, subview accessors, hover tooltip, and menu bar setup for MainWindow.
  */
 
 #include "MainWindow.hpp"
@@ -78,26 +74,29 @@ public:
     explicit PlainJaneTooltip(QWidget* parent = nullptr)
         : QLabel(parent, Qt::ToolTip | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint |
                              Qt::WindowTransparentForInput | Qt::WindowDoesNotAcceptFocus) {
-        setStyleSheet("padding: 4px;");
-        setTextFormat(Qt::RichText);
+        setObjectName(QStringLiteral("plainJaneTooltip"));
+        setTextFormat(Qt::RichText); setWordWrap(true); setMaximumWidth(480);
         setAttribute(Qt::WA_ShowWithoutActivating);
     }
 
     void showTooltip(const QPoint& globalPos, const QString& text) {
-        setText(text);
-        adjustSize();
+        const auto pal = core::ThemeManager::activePalette();
+        const qreal tipPt = (std::max)(8.5, core::ThemeManager::uiFont().pointSizeF() - 0.5);
+        setStyleSheet(QStringLiteral(
+            "QLabel#plainJaneTooltip { background-color: %1; color: %2; border: 1px solid %3; "
+            "border-radius: 4px; padding: 5px 8px; font-family: %4; font-size: %5pt; }")
+                          .arg(pal.surfaceHex, pal.textHex, pal.borderHex,
+                               core::ThemeManager::uiFontCssStack(), QString::number(tipPt, 'g', 4)));
+        setWordWrap(true); setMaximumWidth(480); setText(text); adjustSize();
         QPoint pos = globalPos + QPoint(10, 10);
         if (QScreen* screen = QGuiApplication::screenAt(globalPos)) {
             const QRect avail = screen->availableGeometry();
             if (pos.x() + width() > avail.right()) pos.setX(globalPos.x() - width() - 10);
             if (pos.y() + height() > avail.bottom()) pos.setY(globalPos.y() - height() - 10);
-            pos.setX((std::max)(pos.x(), avail.left()));
-            pos.setY((std::max)(pos.y(), avail.top()));
+            pos.setX((std::max)(pos.x(), avail.left())); pos.setY((std::max)(pos.y(), avail.top()));
         }
-        move(pos);
-        show();
+        move(pos); show();
     }
-
     void hideTooltip() { hide(); }
 };
 }  // namespace gridlock
