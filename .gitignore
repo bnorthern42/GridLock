@@ -68,3 +68,12 @@ external/packagecache/capstone-*.tar.gz
 
 # Local developer scripts
 scripts/bump_version.sh
+
+# Local agent/scratch/tutorial artifacts
+.agents/
+scratch.lua
+skills-lock.json
+tetris.lua
+tutorial/mpi_mm
+tutorial/simd_struct_watch
+wiki_tmp/
