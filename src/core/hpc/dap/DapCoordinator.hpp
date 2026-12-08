@@ -452,6 +452,8 @@ class DapCoordinator : public IBackendCoordinator {
   void bindProcessSignals();
   /** @brief Clears all pending outbound request tracking maps and stops the timeout sweep timer. */
   void clearPendingRequests();
+  /** @brief Resets all per-session runtime state (Slurm job ID, PIDs, frames, watchpoints, pending requests). */
+  void resetSessionState();
   /** @brief Transmits the consolidated `setDataBreakpoints` array to the active DAP adapter. */
   void syncDataBreakpoints();
   /** @brief Serializes and transmits all enabled breakpoints for @p filePath with condition, hitCondition, and logMessage. */
@@ -486,6 +488,7 @@ class DapCoordinator : public IBackendCoordinator {
   QHash<int, PendingSetVariable> m_setVariableRequests; ///< Maps `request_seq` to pending `setVariable` mutation.
   QHash<int, int> m_activeFrameIds;                   ///< Maps `rankId` to active stack `frameId`.
   QHash<int, int> m_activeThreadIds;                  ///< Maps `rankId` to active 1-based DAP `threadId`.
+  QHash<int, int> m_pendingFrameSelect;               ///< Maps `rankId` to pending frame level after thread switch.
   QHash<int, QVector<StackFrameEntry>> m_rankFrames;  ///< Cached 64-frame call stack per rank.
   QHash<int, QVector<ThreadEntry>> m_rankThreads;     ///< Cached thread descriptors per rank.
   QHash<int, std::pair<int, QString>> m_evaluateRequests; ///< Maps `request_seq` to `(rankId, expr)`.

@@ -41,6 +41,9 @@ struct MockMqsState {
   int opCursor = 0;
   uint64_t resolvedSymAddr = 0;
   uint64_t fetchedWord = 0;
+  bool nullAddrProbeOk = false;
+  bool missingSymFailed = false;
+  bool badFetchFailed = false;
 };
 
 MockMqsState g_mockMqs;
@@ -51,8 +54,11 @@ int mockMqsSetupImage(mqs_image* img, const mqs_image_callbacks* cb) {
   g_mockMqs.imgCb = cb;
   mqs_taddr_t symAddr = 0;
   char symName[] = "MPIR_proctable";
-  if (cb && cb->mqs_find_symbol_fp && cb->mqs_find_symbol_fp(img, symName, &symAddr) == 1) {
-    g_mockMqs.resolvedSymAddr = symAddr;
+  if (cb && cb->mqs_find_symbol_fp) {
+    if (cb->mqs_find_symbol_fp(img, symName, &symAddr) == MQS_OK) g_mockMqs.resolvedSymAddr = symAddr;
+    g_mockMqs.nullAddrProbeOk = (cb->mqs_find_symbol_fp(img, symName, nullptr) == MQS_OK);
+    char missing[] = "MPIR_does_not_exist";
+    g_mockMqs.missingSymFailed = (cb->mqs_find_symbol_fp(img, missing, &symAddr) != MQS_OK);
   }
   return MQS_OK;
 }
@@ -61,11 +67,13 @@ int mockMqsSetupProcess(mqs_process* proc, const mqs_process_callbacks* cb) {
   g_mockMqs.procCb = cb;
   if (cb && cb->mqs_fetch_data_fp && g_mockMqs.resolvedSymAddr != 0) {
     uint64_t raw = 0;
-    if (cb->mqs_fetch_data_fp(proc, g_mockMqs.resolvedSymAddr, sizeof(raw), &raw) == 1) {
+    if (cb->mqs_fetch_data_fp(proc, g_mockMqs.resolvedSymAddr, sizeof(raw), &raw) == MQS_OK) {
       uint64_t hostWord = 0;
       cb->mqs_target_to_host_fp(proc, &raw, &hostWord, sizeof(raw));
       g_mockMqs.fetchedWord = hostWord;
     }
+    uint64_t bad = 0;
+    g_mockMqs.badFetchFailed = (cb->mqs_fetch_data_fp(proc, 0xDEADULL, sizeof(bad), &bad) != MQS_OK);
   }
   return MQS_OK;
 }
@@ -345,9 +353,15 @@ class TestRegisterSimdAndMpir : public QObject {
     ep.setup_operation_iterator = &mockMqsSetupOpIter;
     ep.next_operation = &mockMqsNextOp;
 
+    QCOMPARE(static_cast<int>(mqs_pending_receives), 0);
+    QCOMPARE(static_cast<int>(mqs_unexpected_messages), 1);
+    QCOMPARE(static_cast<int>(mqs_pending_sends), 2);
     const MpiQueueSnapshot snap = adapter.collectFromEntrypoints(ep, {0, 1, 2});
     QCOMPARE(g_mockMqs.resolvedSymAddr, kSentinelAddr);
     QCOMPARE(g_mockMqs.fetchedWord, kSentinelWord);
+    QVERIFY(g_mockMqs.nullAddrProbeOk);
+    QVERIFY(g_mockMqs.missingSymFailed);
+    QVERIFY(g_mockMqs.badFetchFailed);
     QCOMPARE(snap.postedReceives.size(), 1);
     QCOMPARE(snap.activeSends.size(), 1);
     QCOMPARE(snap.unexpectedMessages.size(), 1);

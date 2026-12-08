@@ -79,6 +79,9 @@ class LocalSlurmBackend : public HpcBackend {
    */
   static int pruneOldStagingDirectories(const QString& stagingRoot, int keepNewest = 10);
 
+  /** @brief Returns `true` when @p token is non-empty and free of leading `'-'`, whitespace, and control characters. */
+  static bool isSafeSshOrSlurmToken(const QString& token);
+
   /**
    * @brief Probes @p count distinct free ephemeral TCP ports on `127.0.0.1` via simultaneous `QTcpServer` binds.
    * @return Vector of @p count unique local TCP ports, or empty on bind failure.

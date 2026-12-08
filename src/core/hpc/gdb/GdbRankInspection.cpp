@@ -631,6 +631,7 @@ void GdbRankCoordinator::failAllPendingCommandsForRank(int rankId, const QString
 
 void GdbRankCoordinator::onRankProcessCrashed(int rankId, const QString& reason) {
   if (m_shuttingDown || rankId < 0 || rankId >= static_cast<int>(m_processes.size()) || !m_processes[rankId]) return;
+  const uint64_t sessionGen = m_sessionGeneration;
   auto& rp = m_processes[rankId];
   if (rp->crashed) return;
   rp->crashed = true;
@@ -645,13 +646,15 @@ void GdbRankCoordinator::onRankProcessCrashed(int rankId, const QString& reason)
   if (rp->fifoOutFd >= 0) { ::close(rp->fifoOutFd); rp->fifoOutFd = -1; }
 
   const QString msg = reason.trimmed().isEmpty() ? QStringLiteral("GDB process terminated unexpectedly") : reason.trimmed();
-  failAllPendingCommandsForRank(rankId, msg);
-
   rp->inferiorPid = 0;
   m_rankPids.remove(rankId);
   rp->state.setExecutionState(RankExecutionState::Exited);
   rp->state.currentFunction = QStringLiteral("CRASHED");
   rp->state.lastFiredTimestamp = QStringLiteral("crashed");
+  const RankState finalState = rp->state;
+
+  failAllPendingCommandsForRank(rankId, msg);
+  if (!isRankValidForGen(rankId, sessionGen)) return;
 
   bool anyActive = false;
   for (int i = 0; i < static_cast<int>(m_processes.size()); ++i) {
@@ -662,8 +665,10 @@ void GdbRankCoordinator::onRankProcessCrashed(int rankId, const QString& reason)
   }
 
   emit debuggerConsoleOutput(rankId, QStringLiteral("[Rank %1] %2").arg(rankId).arg(msg), true);
+  if (!isRankValidForGen(rankId, sessionGen)) return;
   emit rankProcessCrashed(rankId, msg);
-  emit rankStateChanged(rankId, rp->state);
+  if (!isRankValidForGen(rankId, sessionGen)) return;
+  emit rankStateChanged(rankId, finalState);
 }
 
 void GdbRankCoordinator::pollFifoWorkerHealth() {

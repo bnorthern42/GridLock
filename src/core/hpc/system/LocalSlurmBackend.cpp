@@ -394,7 +394,10 @@ void LocalSlurmBackend::pollActiveJobState() {
   m_pollInFlight = true;
   const int polledJobId = m_activeJobId;
   auto* proc = new QProcess(this);
-  connect(proc, &QProcess::errorOccurred, this, [this, proc, polledJobId](QProcess::ProcessError) {
+  auto handled = std::make_shared<bool>(false);
+  connect(proc, &QProcess::errorOccurred, this, [this, proc, polledJobId, handled](QProcess::ProcessError) {
+    if (*handled) return;
+    *handled = true;
     m_pollInFlight = false;
     const QString msg = QStringLiteral("Slurm squeue error: %1").arg(proc->errorString());
     proc->deleteLater();
@@ -405,7 +408,9 @@ void LocalSlurmBackend::pollActiveJobState() {
     emit jobFailed(polledJobId, msg);
   });
   connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
-          [this, proc, polledJobId](int exitCode, QProcess::ExitStatus exitStatus) {
+          [this, proc, polledJobId, handled](int exitCode, QProcess::ExitStatus exitStatus) {
+            if (*handled) return;
+            *handled = true;
             m_pollInFlight = false;
             const QString out = QString::fromUtf8(proc->readAllStandardOutput()).trimmed();
             const QString err = QString::fromUtf8(proc->readAllStandardError()).trimmed();
@@ -528,11 +533,19 @@ void LocalSlurmBackend::runScontrolShowHostnames(int jobId, const QString& nodel
   }
 
   auto launchHostnames = [this, scontrolExe, jobId](const QString& expr) {
+    if (!expr.isEmpty() && !isSafeSshOrSlurmToken(expr)) {
+      m_activeJobId = -1;
+      const QString msg = QStringLiteral("Rejected unsafe Slurm nodelist expression '%1'.").arg(expr);
+      emit statusMessage(msg, true); emit jobFailed(jobId, msg); return;
+    }
     auto* proc = new QProcess(this);
+    auto handled = std::make_shared<bool>(false);
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     if (!expr.isEmpty()) env.insert(QStringLiteral("SLURM_NODELIST"), expr);
     proc->setProcessEnvironment(env);
-    connect(proc, &QProcess::errorOccurred, this, [this, proc, jobId](QProcess::ProcessError) {
+    connect(proc, &QProcess::errorOccurred, this, [this, proc, jobId, handled](QProcess::ProcessError) {
+      if (*handled) return;
+      *handled = true;
       const QString msg = QStringLiteral("Slurm scontrol error: %1").arg(proc->errorString());
       proc->deleteLater();
       if (m_activeJobId != jobId) return;
@@ -541,7 +554,9 @@ void LocalSlurmBackend::runScontrolShowHostnames(int jobId, const QString& nodel
       emit jobFailed(jobId, msg);
     });
     connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
-            [this, proc, jobId](int exitCode, QProcess::ExitStatus exitStatus) {
+            [this, proc, jobId, handled](int exitCode, QProcess::ExitStatus exitStatus) {
+              if (*handled) return;
+              *handled = true;
               const QString out = QString::fromUtf8(proc->readAllStandardOutput());
               const QString err = QString::fromUtf8(proc->readAllStandardError()).trimmed();
               proc->deleteLater();
@@ -573,7 +588,10 @@ void LocalSlurmBackend::runScontrolShowHostnames(int jobId, const QString& nodel
   }
 
   auto* jobProc = new QProcess(this);
-  connect(jobProc, &QProcess::errorOccurred, this, [this, jobProc, jobId](QProcess::ProcessError) {
+  auto jobHandled = std::make_shared<bool>(false);
+  connect(jobProc, &QProcess::errorOccurred, this, [this, jobProc, jobId, jobHandled](QProcess::ProcessError) {
+    if (*jobHandled) return;
+    *jobHandled = true;
     const QString msg = QStringLiteral("Slurm scontrol show job error: %1").arg(jobProc->errorString());
     jobProc->deleteLater();
     if (m_activeJobId != jobId) return;
@@ -582,7 +600,9 @@ void LocalSlurmBackend::runScontrolShowHostnames(int jobId, const QString& nodel
     emit jobFailed(jobId, msg);
   });
   connect(jobProc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
-          [this, jobProc, jobId, launchHostnames](int, QProcess::ExitStatus) {
+          [this, jobProc, jobId, launchHostnames, jobHandled](int, QProcess::ExitStatus) {
+            if (*jobHandled) return;
+            *jobHandled = true;
             const QString out = QString::fromUtf8(jobProc->readAllStandardOutput());
             jobProc->deleteLater();
             if (m_activeJobId != jobId) return;
@@ -632,23 +652,37 @@ void LocalSlurmBackend::finalizeAttachTargets(int jobId, const QStringList& host
       emit jobFailed(jobId, err);
       return;
     }
+    const QString sshHost = ssh.host.trimmed(), sshUser = ssh.user.trimmed();
+    const QString targetLogin = sshUser.isEmpty() ? sshHost : QStringLiteral("%1@%2").arg(sshUser, sshHost);
+    if (!isSafeSshOrSlurmToken(sshHost) || (!sshUser.isEmpty() && !isSafeSshOrSlurmToken(sshUser)) ||
+        !isSafeSshOrSlurmToken(targetLogin)) {
+      m_activeJobId = -1;
+      const QString err = QStringLiteral("Rejected unsafe SSH login target '%1'.").arg(targetLogin);
+      emit statusMessage(err, true); emit jobFailed(jobId, err); return;
+    }
     QStringList sshArgs = {QStringLiteral("-N"),
                         QStringLiteral("-o"), QStringLiteral("ExitOnForwardFailure=yes"),
                         QStringLiteral("-o"), QStringLiteral("BatchMode=yes")};
     if (!ssh.keyPath.trimmed().isEmpty()) {
       QString kp = ssh.keyPath.trimmed();
       if (kp.startsWith(QStringLiteral("~/"))) kp = QDir::homePath() + kp.mid(1);
+      if (kp.startsWith(QLatin1Char('-')) || kp.contains(QChar('\0')) || kp.contains(QLatin1Char('\n')) || kp.contains(QLatin1Char('\r'))) {
+        m_activeJobId = -1;
+        const QString err = QStringLiteral("Rejected unsafe SSH identity file path.");
+        emit statusMessage(err, true); emit jobFailed(jobId, err); return;
+      }
       sshArgs << QStringLiteral("-i") << kp;
     }
     for (int r = 0; r < m_resolvedComputeEndpoints.size(); ++r) {
-      const int localPort = localForwardPorts[r];
+      if (!isSafeSshOrSlurmToken(m_resolvedComputeEndpoints[r])) {
+        m_activeJobId = -1;
+        const QString err = QStringLiteral("Rejected unsafe compute forward endpoint '%1'.").arg(m_resolvedComputeEndpoints[r]);
+        emit statusMessage(err, true); emit jobFailed(jobId, err); return;
+      }
       sshArgs << QStringLiteral("-L")
-              << QStringLiteral("127.0.0.1:%1:%2").arg(localPort).arg(m_resolvedComputeEndpoints[r]);
+              << QStringLiteral("127.0.0.1:%1:%2").arg(localForwardPorts[r]).arg(m_resolvedComputeEndpoints[r]);
     }
-    const QString targetLogin = ssh.user.trimmed().isEmpty()
-                                    ? ssh.host.trimmed()
-                                    : QStringLiteral("%1@%2").arg(ssh.user.trimmed(), ssh.host.trimmed());
-    sshArgs << targetLogin;
+    sshArgs << QStringLiteral("--") << targetLogin;
 
     m_sshTunnelProcess = std::make_unique<QProcess>();
     connect(m_sshTunnelProcess.get(), &QProcess::errorOccurred, this, [this, targetLogin](QProcess::ProcessError) {
@@ -660,7 +694,7 @@ void LocalSlurmBackend::finalizeAttachTargets(int jobId, const QStringList& host
     if (!m_sshTunnelProcess->waitForStarted(2500)) {
       const QString err = QStringLiteral("Failed to start SSH port-forwarding tunnel to '%1': %2")
                               .arg(targetLogin, m_sshTunnelProcess->errorString());
-      m_sshTunnelProcess.reset();
+      stopSshTunnel();
       m_activeJobId = -1;
       emit statusMessage(err, true);
       emit jobFailed(jobId, err);
@@ -690,16 +724,19 @@ void LocalSlurmBackend::finalizeAttachTargets(int jobId, const QStringList& host
   emit attachTargetsReady(jobId, specs, m_resolvedComputeEndpoints);
 }
 
+bool LocalSlurmBackend::isSafeSshOrSlurmToken(const QString& token) {
+  if (token.isEmpty() || token.startsWith(QLatin1Char('-'))) return false;
+  for (const QChar ch : token) if (ch.isSpace() || ch.unicode() < 0x20 || ch.unicode() == 0x7F) return false;
+  return true;
+}
+
 void LocalSlurmBackend::stopSshTunnel() {
   if (!m_sshTunnelProcess) return;
   m_sshTunnelProcess->disconnect(this);
   m_sshTunnelProcess->disconnect();
   if (m_sshTunnelProcess->state() != QProcess::NotRunning) {
     m_sshTunnelProcess->terminate();
-    if (!m_sshTunnelProcess->waitForFinished(300)) {
-      m_sshTunnelProcess->kill();
-      m_sshTunnelProcess->waitForFinished(200);
-    }
+    if (!m_sshTunnelProcess->waitForFinished(300)) { m_sshTunnelProcess->kill(); m_sshTunnelProcess->waitForFinished(200); }
   }
   m_sshTunnelProcess.reset();
 }
@@ -707,31 +744,19 @@ void LocalSlurmBackend::stopSshTunnel() {
 void LocalSlurmBackend::cancelActiveJob() {
   if (m_pollTimer) m_pollTimer->stop();
   stopSshTunnel();
-  if (m_activeJobId > 0) {
-    const int id = m_activeJobId;
-    m_activeJobId = -1;
-    cancelSlurmJob(id);
-  }
+  if (m_activeJobId > 0) { const int id = m_activeJobId; m_activeJobId = -1; cancelSlurmJob(id); }
 }
 
 void LocalSlurmBackend::cancelSlurmJob(int jobId) {
   if (jobId <= 0) return;
-  if (m_activeJobId == jobId) {
-    if (m_pollTimer) m_pollTimer->stop();
-    m_activeJobId = -1;
-    stopSshTunnel();
-  }
+  if (m_activeJobId == jobId) { if (m_pollTimer) m_pollTimer->stop(); m_activeJobId = -1; stopSshTunnel(); }
   const auto sl = ConfigManager::instance().slurmSettings();
   QString sibDir = m_activeSiblingBinDir;
-  if (sibDir.isEmpty() && sl.sbatchPath.contains(QLatin1Char('/'))) {
-    sibDir = QFileInfo(sl.sbatchPath.trimmed()).absolutePath();
-  }
+  if (sibDir.isEmpty() && sl.sbatchPath.contains(QLatin1Char('/'))) sibDir = QFileInfo(sl.sbatchPath.trimmed()).absolutePath();
   const QString scancelExe = resolveSlurmExecutable(QStringLiteral("scancel"), QStringLiteral("scancel"), sibDir);
   if (scancelExe.isEmpty()) {
     HpcResult r{false, QString(), QStringLiteral("Slurm 'scancel' executable not found for job %1.").arg(jobId)};
-    emit statusMessage(r.errorOutput, true);
-    emit commandFinished(QStringLiteral("scancel"), r);
-    return;
+    emit statusMessage(r.errorOutput, true); emit commandFinished(QStringLiteral("scancel"), r); return;
   }
 
   auto* proc = new QProcess(this);
@@ -741,21 +766,17 @@ void LocalSlurmBackend::cancelSlurmJob(int jobId) {
     *handled = true;
     const QString err = QStringLiteral("Slurm scancel error for job %1: %2").arg(jobId).arg(proc->errorString());
     proc->deleteLater();
-    HpcResult r = {false, QString(), err};
-    emit statusMessage(err, true);
-    emit commandFinished(QStringLiteral("scancel"), r);
+    emit statusMessage(err, true); emit commandFinished(QStringLiteral("scancel"), {false, QString(), err});
   });
   connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
           [this, proc, jobId, handled](int exitCode, QProcess::ExitStatus exitStatus) {
             if (*handled) return;
             *handled = true;
-            HpcResult r;
             const QString out = QString::fromUtf8(proc->readAllStandardOutput()).trimmed();
             const QString err = QString::fromUtf8(proc->readAllStandardError()).trimmed();
             proc->deleteLater();
-            r.success = (exitStatus == QProcess::NormalExit && exitCode == 0);
-            r.output = out.isEmpty() ? QStringLiteral("Cancelled Slurm job %1 (scancel)").arg(jobId) : out;
-            r.errorOutput = err;
+            HpcResult r{exitStatus == QProcess::NormalExit && exitCode == 0,
+                        out.isEmpty() ? QStringLiteral("Cancelled Slurm job %1 (scancel)").arg(jobId) : out, err};
             emit statusMessage(r.success ? r.output : (err.isEmpty() ? QStringLiteral("scancel %1 failed").arg(jobId) : err), !r.success);
             emit commandFinished(QStringLiteral("scancel"), r);
           });

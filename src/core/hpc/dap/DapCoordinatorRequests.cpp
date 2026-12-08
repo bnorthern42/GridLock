@@ -106,6 +106,7 @@ void DapCoordinator::launchParallelSession(const QString& binaryPath, int ranks)
 void DapCoordinator::launchParallelSession(const QString& binaryPath, int ranks, const QString& mpiArgs) {
   Q_UNUSED(mpiArgs);
   if (m_state != SessionState::Disconnected) terminateSession();
+  else resetSessionState();
   QString err;
   const QString adapterProgram = resolveAdapterExecutable(QString(), &err);
   if (adapterProgram.isEmpty()) {
@@ -129,6 +130,7 @@ void DapCoordinator::launchParallelSession(const QString& binaryPath, int ranks,
 bool DapCoordinator::attachToProcess(qint64 pid) {
   if (pid <= 0 || !QFileInfo::exists(QStringLiteral("/proc/%1/status").arg(pid))) return false;
   if (m_state != SessionState::Disconnected) terminateSession();
+  else resetSessionState();
 
   QString err;
   const QString adapterProgram = resolveAdapterExecutable(QString(), &err);
@@ -281,6 +283,7 @@ void DapCoordinator::selectStackFrame(int rank, int threadId, int frameLevel) {
   const int prevThread = m_activeThreadIds.value(rank, rank + 1);
   if (threadId > 0 && threadId != prevThread) {
     m_activeThreadIds[rank] = threadId;
+    m_pendingFrameSelect[rank] = (std::max)(0, frameLevel);
     if (m_rankThreads.contains(rank)) {
       auto& list = m_rankThreads[rank];
       for (auto& th : list) th.isCurrent = (th.threadId == threadId);
@@ -289,6 +292,7 @@ void DapCoordinator::selectStackFrame(int rank, int threadId, int frameLevel) {
     QJsonObject args = {{"threadId", threadId}, {"levels", 64}};
     const int seq = sendRequest("stackTrace", args);
     if (seq > 0) m_stackTraceRequests[seq] = rank;
+    return;
   }
   const auto frames = m_rankFrames.value(rank);
   for (const auto& f : frames) {

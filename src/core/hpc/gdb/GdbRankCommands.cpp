@@ -211,20 +211,6 @@ void GdbRankCoordinator::setBreakpointCommands(const QString& filePath, int line
   }
 }
 
-void GdbRankCoordinator::clearBreakpoints() {
-  m_pendingBreakpoints.clear();
-  m_pendingRegexBreakpoints.clear();
-  m_regexCreatedBreakpoints.clear();
-  m_rankTemporaryBkptIds.clear();
-  m_breakpointExtras.clear();
-  m_breakpointsCleared = true;
-  const uint64_t sessionGen = m_sessionGeneration;
-  for (size_t i = 0; i < m_processes.size(); ++i) {
-    if (m_sessionGeneration != sessionGen) return;
-    if (m_processes[i]) { m_processes[i]->state.breakpoints.clear(); queueOrWriteCmd(static_cast<int>(i), "-break-delete\n"); }
-  }
-}
-
 void GdbRankCoordinator::registerWatchVariable(const QString& name) {
   static constexpr size_t kMaxWatchVariables = 512;
   const QString cleanName = name.trimmed();
@@ -233,8 +219,6 @@ void GdbRankCoordinator::registerWatchVariable(const QString& name) {
     if (m_watchVariables.size() >= kMaxWatchVariables) return;
     m_watchVariables.push_back(cleanName);
   }
-  const int varIdx = static_cast<int>(std::distance(
-      m_watchVariables.begin(), std::find(m_watchVariables.begin(), m_watchVariables.end(), cleanName)));
   const QString quotedName = detail::escapeGdbMiString(cleanName);
   const uint64_t sessionGen = m_sessionGeneration;
   for (size_t i = 0; i < m_processes.size(); ++i) {
@@ -243,7 +227,8 @@ void GdbRankCoordinator::registerWatchVariable(const QString& name) {
     const bool stoppedActive = rp && rp->state.isStopped() &&
                                ((rp->fifoInFd >= 0) || !rp->process || rp->process->state() == QProcess::Running);
     if (stoppedActive && !m_varNameMap[static_cast<int>(i)].contains(cleanName)) {
-      writeCmd(static_cast<int>(i), QStringLiteral("30%1-var-create - * %2\n").arg(varIdx).arg(quotedName));
+      const int tok = allocateWatchCreateToken(cleanName);
+      writeCmd(static_cast<int>(i), QStringLiteral("%1-var-create - * %2\n").arg(tok).arg(quotedName));
     }
   }
 }

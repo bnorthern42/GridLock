@@ -54,11 +54,11 @@ void cbGetTypeSizes(mqs_process*, mqs_target_type_sizes* sizes) {
 }
 
 int cbFindSymbol(mqs_image* image, char* name, mqs_taddr_t* addr) {
-  if (!image || !name || !addr || !image->symbolLookup) return 0;
+  if (!image || !name || !image->symbolLookup) return MQS_FIRST_USER_CODE;
   const auto resolved = image->symbolLookup(QString::fromUtf8(name));
-  if (!resolved.has_value()) return 0;
-  *addr = *resolved;
-  return 1;
+  if (!resolved.has_value()) return MQS_FIRST_USER_CODE;
+  if (addr) *addr = *resolved;
+  return MQS_OK;
 }
 
 int cbFindFunction(mqs_image* image, char* name, int, mqs_taddr_t* addr) {
@@ -73,11 +73,13 @@ int cbGetGlobalRank(mqs_process* proc) { return proc ? proc->globalRank : 0; }
 mqs_image* cbGetImage(mqs_process* proc) { return proc ? proc->image : nullptr; }
 
 int cbFetchData(mqs_process* proc, mqs_taddr_t addr, int asize, void* data) {
-  if (!proc || !data || asize <= 0 || !proc->memoryReader) return 0;
+  if (!proc || asize < 0 || !proc->memoryReader) return MQS_FIRST_USER_CODE;
+  if (asize == 0) return MQS_OK;
+  if (!data) return MQS_FIRST_USER_CODE;
   const QByteArray bytes = proc->memoryReader(proc->globalRank, addr, static_cast<size_t>(asize));
-  if (bytes.size() < asize) return 0;
+  if (bytes.size() < asize) return MQS_FIRST_USER_CODE;
   std::memcpy(data, bytes.constData(), static_cast<size_t>(asize));
-  return 1;
+  return MQS_OK;
 }
 
 void cbTargetToHost(mqs_process*, const void* inData, void* outData, int asize) {

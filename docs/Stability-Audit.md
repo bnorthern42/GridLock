@@ -12,7 +12,7 @@
 | :--- | :--- | :--- | :---: |
 | **Prior Baseline (`v0.10.0` - `v0.14.1`)** | Architecture partitioning, scoped enums, `const` accessors, UTC timestamps, WCAG 2.2 DPI polish | Completed | `26 / 26` |
 | **Wave 1 (`v0.15.0-stability-run`, Batches 1 - 14 + `v0.14.2` Hotfixes)** | P0 memory/thread safety, P1 correctness/security, P2 performance/caps, P3 deterministic lint sweeps (`1,535` -> `0` actionable) | Completed | `100%` (`14 / 14` batches + `2` hotfixes) |
-| **Wave 2 (Post-Remediation Deep Audit, `120` Deep + `6` Investigate)** | Second-order regressions, thread races, GDB/DAP lifetimes, MPIR ABI, Slurm/SSH security, plugin/UI/dialog polish | In Progress | `20 / 120` deep (`1 / 7` batches) |
+| **Wave 2 (Post-Remediation Deep Audit, `120` Deep + `6` Investigate)** | Second-order regressions, thread races, GDB/DAP lifetimes, MPIR ABI, Slurm/SSH security, plugin/UI/dialog polish | In Progress | `36 / 120` deep, `1 / 6` investigate (`2 / 7` batches) |
 | **Release Gates (`v0.15.0`)** | Full headless suite, ASan/UBSan/TSan soak, `< 800`-line ceiling, DPI/contrast screenshots | Pending | `1 / 4` |
 
 ---
@@ -205,7 +205,7 @@ All remediation work on `v0.15.0-stability-run` enforces two explicit architectu
 ---
 
 <details open>
-<summary><strong>Wave 2: Post-Remediation Deep Audit Remediation (20 / 120 Deep Findings Completed - 6 Batches Remaining)</strong></summary>
+<summary><strong>Wave 2: Post-Remediation Deep Audit Remediation (36 / 120 Deep + 1 / 6 Investigate Completed - 5 Batches Remaining)</strong></summary>
 
 ### Wave 2 - Batch 15: Critical Regressions, `std::clamp` Abort, Thread Races & Split-Pane Editor Core (`1cd7f85` - Completed)
 
@@ -260,64 +260,64 @@ All remediation work on `v0.15.0-stability-run` enforces two explicit architectu
 
 ---
 
-### Wave 2 - Batch 16 (Pending): GDB/DAP Coordinator Lifetimes, Catchpoints & Watch Variables (`12` Items)
+### Wave 2 - Batch 16: GDB/DAP Coordinator Lifetimes, Symbolic Breakpoints, Watch Tokens & Watchpoints (Completed)
 
-- [ ] **`D-002` - Use-after-free of `m_processes[rankId]` in `GdbRankCoordinator::onRankProcessCrashed()`** (`src/core/hpc/gdb/GdbRankInspection.cpp:634`)
-  - **Problem:** `onRankProcessCrashed()` holds `auto& rp = m_processes[rankId]` across `failAllPendingCommandsForRank()` and synchronous crash signals that can re-enter `stopAll()` and clear `m_processes`.
-  - **Planned Fix:** Capture `m_sessionGeneration`, snapshot `RankState` before emitting signals, and re-check `isRankValidForGen()` after `failAllPendingCommandsForRank()`.
-- [ ] **`D-003` - Dangling `QHash` reference across `queueOrWriteCmd()` in `deleteCheckpoint()`** (`src/core/hpc/gdb/GdbRankCoordinator.hpp:198`)
-  - **Problem:** `auto& list = m_rankCheckpoints[r]` is held across `queueOrWriteCmd()` before emitting `checkpointsReady(r, list)`.
-  - **Planned Fix:** Copy `list` by value before calling `queueOrWriteCmd()`, or re-check `isRankValidForGen()` and emit `m_rankCheckpoints.value(r)`.
-- [ ] **`D-004` - `QHash` iterator invalidation across `writeCmd()` in `unregisterWatchVariable()`** (`src/core/hpc/gdb/GdbRankCoordinator.hpp:269`)
-  - **Problem:** Live iteration over `m_varNameMap` calls `writeCmd()`, which can trigger synchronous teardown or rehash.
-  - **Planned Fix:** Collect `(rankId, varobjName)` entries while erasing from `m_varNameMap`/`m_varNameRevMap` first, then dispatch `writeCmd()` in a second guarded loop.
-- [ ] **`D-005` - Unguarded `m_processes[r]` dereferences & live container iteration during GDB bootstrap/attach** (`src/core/hpc/gdb/GdbRankCoordinator.cpp:258, 303, 576, 659, 761`)
-  - **Problem:** Post-`writeCmd()` accesses index `m_processes[r]` without `isRankValidForGen()`, and `bootstrapRankGdb()`/`attachToRemoteTargets()` iterate live member vectors across `writeCmd()`.
-  - **Planned Fix:** Guard all post-`writeCmd()` accesses with `isRankValidForGen()` and iterate local copies of disposition/breakpoint/catchpoint lists.
-- [ ] **`D-006` - `DapCoordinator` leaks Slurm job ID, data breakpoints & reverse-recording ranks across normal exit** (`src/core/hpc/dap/DapCoordinator.cpp:688, 709`)
-  - **Problem:** Normal exit (`terminated`/`exited`/`handleProcessFinished`) transitions to `Disconnected` without clearing session state, leaking prior Slurm job IDs and watchpoint `dataId`s into the next session.
-  - **Planned Fix:** Extract `resetSessionState()` and call it from `stopSession()`, `terminated`/`exited`, `handleProcessFinished()`, and `handleProcessError()`.
-- [ ] **`D-046` - Symbolic breakpoints never keyed by symbol in `RankState::breakpoints`** (`src/core/hpc/gdb/GdbRankCoordinator.hpp:378`)
-  - **Problem:** `handleBreakpointMiRecord()` never records symbolic names into `rp->state.breakpoints`, causing symbolic removal, enable/disable, and deduplication to silently no-op.
-  - **Planned Fix:** Track symbolic breakpoint IDs per rank in a dedicated map (or parse `pending=`/`original-location=` stripping quotes).
-- [ ] **`D-054` - Watch variable MI token parser drops `varIdx >= 100` & misbinds on removal** (`src/core/hpc/gdb/GdbMiParser.cpp:505`)
-  - **Problem:** Tokens `"30" + varIdx` for `varIdx >= 100` fail `lineTok < 4000`, and erasing watches shifts vector indices while replies are in flight.
-  - **Planned Fix:** Allocate monotonic per-request tokens mapped in `QHash<int, QString> m_pendingWatchCreateTokenToName`.
-- [ ] **`D-062` - `DapCoordinator::selectStackFrame()` falls through to stale thread frames & skips scope refresh** (`src/core/hpc/dap/DapCoordinatorRequests.cpp:280`)
-  - **Problem:** Switching threads requests `stackTrace` without returning early, immediately reading old-thread frames and leaving Locals/Registers bound to the previous thread.
-  - **Planned Fix:** Store `m_pendingFrameSelect[rank] = frameLevel`, return early, and select the frame + call `requestScopes()` when `stackTrace` completes.
-- [ ] **`D-063` - `DapCoordinator` `process` event creates a phantom rank on PID attach** (`src/core/hpc/dap/DapCoordinator.cpp:687`)
-  - **Problem:** Handling `process` events appends an already-registered attached PID at `m_rankToPid[size()]`, creating a non-existent extra rank.
-  - **Planned Fix:** Skip insertion if `pid` is already present in `m_rankToPid` and enforce `< m_processCount`.
-- [ ] **`D-066` - `GdbRankCoordinator::clearBreakpoints()` sends bare `-break-delete` without clearing watchpoint/catchpoint state** (`src/core/hpc/gdb/GdbRankCommands.cpp:224`)
-  - **Problem:** Bare `-break-delete` deletes GDB watchpoints and catchpoints too, leaving stale IDs in coordinator maps that can later delete recycled breakpoints.
-  - **Planned Fix:** Delete only tracked source/regex breakpoint IDs, or clear watchpoint/catchpoint maps and emit `catchpointsUpdated({})`.
-- [ ] **`D-087` - `DapCoordinator::sweepExpiredRequests()` emits phantom empty-command timeouts after teardown** (`src/core/hpc/dap/DapCoordinator.cpp:215`)
-  - **Problem:** Continuing to iterate `expiredSeqs` after an earlier timeout triggered `stopSession()` calls `take(seq)` on an empty hash and emits bogus empty-command errors.
-  - **Planned Fix:** Guard with `QPointer<DapCoordinator>`, abort when `m_shuttingDown`, and check `m_pendingRequests.contains(seq)`.
-- [ ] **`D-100` - `GdbRankCoordinator::m_pendingWatchpoints` is never read, replayed, or cleared** (`src/core/hpc/gdb/GdbRankCoordinator.hpp:532`)
-  - **Problem:** Pre-launch watchpoints stored in `m_pendingWatchpoints` are never replayed or cleared on `stopAll()`.
-  - **Planned Fix:** Replay pending watchpoints on initial stop/bootstrap and clear them on `stopAll()` (or remove the dead member if ephemeral).
+- [x] **`D-002` - Use-after-free of `m_processes[rankId]` in `GdbRankCoordinator::onRankProcessCrashed()`** (`src/core/hpc/gdb/GdbRankInspection.cpp:632`)
+  - **Problem:** `onRankProcessCrashed()` held `auto& rp = m_processes[rankId]` across `failAllPendingCommandsForRank()` and synchronous crash signals that could re-enter `stopAll()` and clear `m_processes`.
+  - **Solution:** Captured `m_sessionGeneration`, updated and snapshotted `RankState finalState` before `failAllPendingCommandsForRank()`, and re-checked `isRankValidForGen()` before every subsequent signal emission.
+- [x] **`D-003` - Dangling `QHash` reference across `queueOrWriteCmd()` in `deleteCheckpoint()`** (`src/core/hpc/gdb/GdbRankCoordinator.hpp:195`)
+  - **Problem:** `auto& list = m_rankCheckpoints[r]` was held across `queueOrWriteCmd()` before emitting `checkpointsReady(r, list)`.
+  - **Solution:** Snapshotted `const QVector<ProcessCheckpoint> updated = list` before calling `queueOrWriteCmd()`, re-checked `isRankValidForGen()`, and emitted the snapshot.
+- [x] **`D-004` - `QHash` iterator invalidation across `writeCmd()` in `unregisterWatchVariable()`** (`src/core/hpc/gdb/GdbRankCoordinator.hpp:268`)
+  - **Problem:** Iterating live over `m_varNameMap` while calling `writeCmd()` could invalidate iterators on synchronous teardown or rehash.
+  - **Solution:** Collected matching `(rankId, varobjName)` pairs into a local list while updating `m_varNameMap`/`m_varNameRevMap` and pending watch tokens first, then dispatched `-var-delete` commands in a second `isRankValidForGen()`-guarded loop.
+- [x] **`D-005` - Unguarded `m_processes[r]` dereferences & live container iteration during GDB bootstrap/attach** (`src/core/hpc/gdb/GdbRankCoordinator.cpp:258, 303, 576, 659, 761`)
+  - **Problem:** Post-`writeCmd()` accesses indexed `m_processes[r]` without `isRankValidForGen()`, and `bootstrapRankGdb()`/`attachToRemoteTargets()` iterated live member containers across `writeCmd()`.
+  - **Solution:** Guarded post-`writeCmd()` and post-bootstrap `m_processes` accesses with `isRankValidForGen()` and iterated local snapshots of signal dispositions, pending breakpoints, regex breakpoints, and tracked catchpoints.
+- [x] **`D-006` - `DapCoordinator` leaks Slurm job ID, data breakpoints & reverse-recording ranks across normal exit** (`src/core/hpc/dap/DapCoordinator.cpp:357, 738`)
+  - **Problem:** Normal exit (`terminated`/`exited`/`handleProcessFinished`) transitioned to `Disconnected` without clearing session state, leaking prior Slurm job IDs and watchpoint `dataId`s into the next session.
+  - **Solution:** Extracted `resetSessionState()` clearing `m_slurmJobId`, `m_activeDataBreakpoints`, `m_dataBpIdToExpr`, `m_reverseRecordingRanks`, and pending state, and invoked it from `stopSession()`, `terminated`/`exited`, `handleProcessFinished()`, `handleProcessError()`, and session launch.
+- [x] **`D-046` - Symbolic breakpoints never keyed by symbol in `RankState::breakpoints`** (`src/core/hpc/gdb/GdbRankCoordinator.hpp:388`, `GdbRankSymbolicBreakpoints.cpp:43`)
+  - **Problem:** `handleBreakpointMiRecord()` did not track symbolic names per rank or strip quotes from `pending=`/`original-location=`, causing symbolic removal, enable/disable, and deduplication to silently no-op.
+  - **Solution:** Added per-rank `m_symbolicBreakpointIds` tracking with quote-stripped `pending=`/`original-location=` and `func=` matching, cleaned it up on `=breakpoint-deleted`/`clearBreakpoints()`/`stopAll()`, and wired it into `setSymbolicBreakpoint()`, `removeSymbolicBreakpoint()`, `setSymbolicBreakpointEnabled()`, and `flushCachedBreakpoints()`.
+- [x] **`D-054` - Watch variable MI token parser drops `varIdx >= 100` & misbinds on removal** (`src/core/hpc/gdb/GdbRankCommands.cpp:228`, `GdbMiParser.cpp:409, 515`)
+  - **Problem:** Tokens formatted as `"30" + varIdx` for `varIdx >= 100` failed `lineTok < 4000`, and erasing watches shifted vector indices while replies were in flight.
+  - **Solution:** Added monotonic per-request token allocation (`300000+`) mapped in `QHash<int, QString> m_pendingWatchCreateTokenToName` (cleared on `unregisterWatchVariable()` and `stopAll()`), supporting all 512 watch variables without index drift.
+- [x] **`D-062` - `DapCoordinator::selectStackFrame()` falls through to stale thread frames & skips scope refresh** (`src/core/hpc/dap/DapCoordinatorRequests.cpp:280`, `DapCoordinator.cpp:551`)
+  - **Problem:** Switching threads requested `stackTrace` without returning early, immediately reading old-thread frames and leaving Locals/Registers bound to the previous thread.
+  - **Solution:** Recorded `m_pendingFrameSelect[rank] = frameLevel` and returned early after requesting `stackTrace`, then selected the requested frame and called `requestScopes()` when the new thread's `stackTrace` response arrived.
+- [x] **`D-063` - `DapCoordinator` `process` event creates a phantom rank on PID attach** (`src/core/hpc/dap/DapCoordinator.cpp:723`)
+  - **Problem:** Handling `process` events appended an already-registered attached PID at `m_rankToPid[size()]`, creating a non-existent extra rank.
+  - **Solution:** Skipped insertion whenever `systemProcessId` is already present in `m_rankToPid` and enforced `m_rankToPid.size() < max(1, m_processCount)`.
+- [x] **`D-066` - `GdbRankCoordinator::clearBreakpoints()` sends bare `-break-delete` without clearing watchpoint/catchpoint state** (`src/core/hpc/gdb/GdbRankSymbolicBreakpoints.cpp:21`)
+  - **Problem:** Bare `-break-delete` deleted GDB watchpoints and catchpoints too, leaving stale IDs in coordinator maps that could later delete recycled breakpoints.
+  - **Solution:** Collected only tracked source, symbolic, and temporary breakpoint IDs (excluding watchpoint and catchpoint IDs) and sent explicit `-break-delete <ids...>` per rank.
+- [x] **`D-087` - `DapCoordinator::sweepExpiredRequests()` emits phantom empty-command timeouts after teardown** (`src/core/hpc/dap/DapCoordinator.cpp:205`)
+  - **Problem:** Continuing to iterate `expiredSeqs` after an earlier timeout triggered `stopSession()` called `take(seq)` on an empty hash and emitted bogus empty-command errors.
+  - **Solution:** Guarded the sweep loop with `QPointer<DapCoordinator>`, exited early when `m_shuttingDown`, and checked `m_pendingRequests.contains(seq)` before taking or emitting timeouts.
+- [x] **`D-100` - `GdbRankCoordinator::m_pendingWatchpoints` is never read, replayed, or cleared** (`src/core/hpc/gdb/GdbMiParser.cpp:419`, `GdbRankCoordinator.cpp:455`)
+  - **Problem:** Pending watchpoints stored in `m_pendingWatchpoints` were never replayed on stop or cleared on `stopAll()`.
+  - **Solution:** Replayed `m_pendingWatchpoints` per rank when stopped if not yet installed in `m_watchpointIds[rankId]`, and cleared `m_pendingWatchpoints` in `stopAll()`.
 
 ---
 
 ### Wave 2 - Batch 17 (Pending): MPIR ABI, Slurm/SSH Security, DWARF/ELF Bounds & `/tmp` Hardening (`12` Items)
 
-- [ ] **`D-041` - Inverted MPIR `mqs_find_symbol` / `mqs_fetch_data` return codes** (`src/core/hpc/mpir/MpirMessageQueueAdapter.cpp:56`)
-  - **Problem:** Host callbacks return `1` on success and `0` on failure/null `addr`, inverting the real MPIR ABI (`mqs_ok == 0`, non-zero == error, `addr == NULL` existence probe) used by OpenMPI/MPICH DLLs.
-  - **Planned Fix:** Return `MQS_OK` (`0`) on success, non-zero on failure, allow `addr == nullptr` in symbol probes, and align mock unit tests.
-- [ ] **`D-042` - Permuted `mqs_op_class` enum values in `mpi_interface.h`** (`src/core/hpc/mpir/mpi_interface.h:36`)
-  - **Problem:** Enum values (`sends=0, receives=1, unexpected=2`) do not match the standard MPIR ABI (`receives=0, unexpected=1, sends=2`), scrambling all three MPI queue tabs against real vendor DLLs.
-  - **Planned Fix:** Reorder `mqs_op_class` to `mqs_pending_receives = 0`, `mqs_unexpected_messages = 1`, `mqs_pending_sends = 2`.
+- [x] **`D-041` - Inverted MPIR `mqs_find_symbol` / `mqs_fetch_data` return codes** (`src/core/hpc/mpir/MpirMessageQueueAdapter.cpp:56`)
+  - **Problem:** Host callbacks returned `1` on success and `0` on failure/null `addr`, inverting the real MPIR ABI (`MQS_OK == 0`, non-zero == error, `addr == NULL` existence probe) used by OpenMPI/MPICH DLLs.
+  - **Solution:** Returned `MQS_OK` (`0`) on success and `MQS_FIRST_USER_CODE` on failure, allowed `addr == nullptr` in symbol probes, and updated mock unit tests to assert standard MPIR return semantics.
+- [x] **`D-042` - Permuted `mqs_op_class` enum values in `mpi_interface.h`** (`src/core/hpc/mpir/mpi_interface.h:36`)
+  - **Problem:** Enum values (`sends=0, receives=1, unexpected=2`) did not match the standard MPIR ABI (`receives=0, unexpected=1, sends=2`), scrambling all three MPI queue tabs against real vendor DLLs.
+  - **Solution:** Reordered `mqs_op_class` to `mqs_pending_receives = 0`, `mqs_unexpected_messages = 1`, `mqs_pending_sends = 2` and added unit test assertions.
 - [ ] **`D-055` - `DwarfStructLayoutAnalyzer::decodeFieldValue()` misdecodes `bool` bitfields & `bitOffset` bounds** (`src/core/hpc/dwarf/DwarfStructLayoutAnalyzer.cpp:328`)
   - **Problem:** The `bool` branch runs before the `isBitfield` branch (reading the whole byte), and `bitOffset` is bounded by `64` instead of `field.byteSize * 8`.
   - **Planned Fix:** Handle `isBitfield` before `bool` and validate `0 <= bitOffset < field.byteSize * 8`.
 - [ ] **`D-057` - `ElfBinaryInspector::disassembleSymbol() const` mutates non-`mutable` member via `const_cast`** (`src/core/binary/ElfBinaryInspector.cpp:100`)
   - **Problem:** Casting away `const` to mutate `m_sourceFileFilter` is UB on `const` objects and violates `const` semantics.
   - **Planned Fix:** Pass effective `sourceFilter` down into `disassembleRange()` without mutating `m_sourceFileFilter`, or make `disassembleSymbol()` non-`const`.
-- [ ] **`D-060` - `noexcept` `SysVAmd64AbiDecoder::isStrippedOrSourcelessFrame()` calls allocating `QString::trimmed()`** (`src/core/hpc/analysis/SysVAmd64AbiDecoder.cpp:160`)
-  - **Problem:** Calling `QString::trimmed()` inside a `noexcept` function can throw `std::bad_alloc` and abort via `std::terminate()`.
-  - **Planned Fix:** Use zero-allocation `QStringView(filePath).trimmed()`.
+- [x] **`D-060` - `noexcept` `SysVAmd64AbiDecoder::isStrippedOrSourcelessFrame()` calls allocating `QString::trimmed()`** (`src/core/hpc/analysis/SysVAmd64AbiDecoder.cpp:160`)
+  - **Problem:** Calling `QString::trimmed()` inside a `noexcept` function could throw `std::bad_alloc` and abort via `std::terminate()`.
+  - **Solution:** Replaced `filePath.trimmed()` with zero-allocation `QStringView(filePath).trimmed()`.
 - [ ] **`D-069` - Unvalidated `SHT_NULL` section headers in `ElfBinaryParser` allow `uint64_t` wrap-around OOB reads/writes** (`src/core/binary/ElfBinaryParser.cpp:156`)
   - **Problem:** `SHT_NULL` entries skip offset/size validation yet enter `m_sections`, allowing `UINT64_MAX` wrap-around in `extractStrings()`, `readVirtualMemory()`, and `writeVirtualMemory()`.
   - **Planned Fix:** Skip `SHT_NULL` when populating `m_sections` and replace additive bounds checks with `__builtin_add_overflow`.
@@ -327,9 +327,9 @@ All remediation work on `v0.15.0-stability-run` enforces two explicit architectu
 - [ ] **`D-074` - Shell command injection in generated Slurm `.sbatch` scripts** (`src/core/hpc/system/SlurmScriptBuilder.cpp:170`)
   - **Problem:** `stagingDir`, `targetArgs`, and `#SBATCH` header fields (`jobName`, `partition`, `mpiLauncher`) are interpolated without full shell escaping or newline rejection.
   - **Planned Fix:** Escape `stagingDir` and tokenized `targetArgs` via `escapeShellArg()` and strip/reject newlines and metacharacters in `#SBATCH` directives.
-- [ ] **`D-082` - SSH option injection (`targetLogin` without `--`), unsafe `m_sshTunnelProcess.reset()` & missing `handled` guard in `LocalSlurmBackend`** (`src/core/hpc/system/LocalSlurmBackend.cpp:397, 566, 635`)
-  - **Problem:** Leading `-` in SSH/Slurm args allows option injection (`-oProxyCommand=...`), timeout `reset()` destroys a live `QProcess`, and `pollActiveJobState()` lacks a one-shot `handled` guard.
-  - **Planned Fix:** Validate args against leading `-`/whitespace, insert `--`, route teardown through `stopSshTunnel()`, and add shared `handled` guards.
+- [x] **`D-082` - SSH option injection (`targetLogin` without `--`), unsafe `m_sshTunnelProcess.reset()` & missing `handled` guard in `LocalSlurmBackend`** (`src/core/hpc/system/LocalSlurmBackend.cpp:394, 535, 655`)
+  - **Problem:** Leading `-` in SSH/Slurm args allowed option injection (`-oProxyCommand=...`), timeout `reset()` destroyed a live `QProcess`, and `pollActiveJobState()`/`runScontrolShowHostnames()` lacked one-shot `handled` guards.
+  - **Solution:** Added `LocalSlurmBackend::isSafeSshOrSlurmToken()` rejecting leading `-`/whitespace/control chars, inserted `--` before `targetLogin`, routed `waitForStarted` timeout cleanup through `stopSshTunnel()`, and added shared one-shot `handled` guards across `squeue` and `scontrol` signal pairs.
 - [ ] **`D-089` - Unverified world-writable `/tmp/gridlock_mem_<pid>.tsv` IPC & missing `addr2line` timeout kill** (`src/core/hpc/analysis/ProcSmapsCollector.cpp:229`, `GridlockMemtrackSource.hpp:105`)
   - **Problem:** Preload memory tracker writes predictable `/tmp` files without `O_NOFOLLOW`/`O_EXCL`, reader skips symlink/UID checks and `--`, and timed-out `addr2line` is not killed/reaped.
   - **Planned Fix:** Use a `0700` per-user runtime dir with `O_CREAT|O_EXCL|O_NOFOLLOW`, verify UID/symlink and hex offsets with `--`, and kill/reap `a2l` on timeout.
@@ -595,9 +595,9 @@ All remediation work on `v0.15.0-stability-run` enforces two explicit architectu
 - [ ] **`I-001` - Dual `changes` + `documentChanges` in `ClangdLspClient::renameSymbol()`** (`src/core/lsp/ClangdLspNavigation.cpp:650`)
   - **Problem:** Appending edits from both keys would duplicate replacements if an LSP server emits both in one `WorkspaceEdit`.
   - **Planned Fix:** Prefer `documentChanges` over `changes` per LSP 3.17 and add a dual-key unit test.
-- [ ] **`I-002` - Hash-randomized ordering in `MpiCollectiveAnalyzer::rankStates()` & `OmpdInspector`** (`src/core/hpc/analysis/MpiCollectiveAnalyzer.cpp:460`, `OmpdInspector.cpp:421`)
-  - **Problem:** Both iterate `QHash` without sorting despite documented rank-ID ordering.
-  - **Planned Fix:** Verify UI callers and sort by `rank` / `teamId` for deterministic row and `regionId` order.
+- [x] **`I-002` - Hash-randomized ordering in `MpiCollectiveAnalyzer::rankStates()` & `OmpdInspector`** (`src/core/hpc/analysis/MpiCollectiveAnalyzer.cpp:460`, `OmpdInspector.cpp:490`)
+  - **Problem:** Both iterated `QHash` without sorting despite documented rank-ID ordering.
+  - **Solution:** Sorted `MpiCollectiveAnalyzer::rankStates()` by ascending `rank` and `OmpdInspector::buildFallbackSnapshot()` teams by ascending `teamId` before assigning `regionId`.
 - [ ] **`I-003` - `CheckpointManager` ascending-ID correlation with manual checkpoints** (`src/core/execution_control/CheckpointManager.cpp:58`)
   - **Problem:** Mixing manual `CheckpointDialog` checkpoints with `ActionPipeline` checkpoints on the same rank could evict a manual checkpoint.
   - **Planned Fix:** Match `cp.note` or track owned checkpoint IDs explicitly and add a mixed-checkpoint test.

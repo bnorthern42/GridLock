@@ -465,6 +465,9 @@ QVector<RankCollectiveState> MpiCollectiveAnalyzer::rankStates() const {
       out.append(it.value());
     }
   }
+  std::sort(out.begin(), out.end(), [](const RankCollectiveState& a, const RankCollectiveState& b) {
+    return a.rank < b.rank;
+  });
   return out;
 }
 

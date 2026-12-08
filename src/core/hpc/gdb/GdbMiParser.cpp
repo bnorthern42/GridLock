@@ -406,14 +406,24 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
         }
         writeCmd(rankId, QStringLiteral("215-gdb-show language\n"));
         writeCmd(rankId, stopEval.threadId > 0 ? QString("-thread-select %1\n").arg(stopEval.threadId) : QStringLiteral("-thread-info\n"));
-        for (int varIdx = 0; varIdx < static_cast<int>(m_watchVariables.size()); ++varIdx) {
-          const QString& varName = m_watchVariables[varIdx];
+        const auto watchVarsCopy = m_watchVariables;
+        for (const QString& varName : watchVarsCopy) {
           if (!m_varNameMap[rankId].contains(varName) && detail::validateSafeDebuggerInput(varName)) {
-            writeCmd(rankId, QStringLiteral("30%1-var-create - * %2\n")
-                                 .arg(varIdx)
+            const int tok = allocateWatchCreateToken(varName);
+            writeCmd(rankId, QStringLiteral("%1-var-create - * %2\n")
+                                 .arg(tok)
                                  .arg(detail::escapeGdbMiString(varName.trimmed())));
           }
           if (!currentRp()) return;
+        }
+        const auto pendingWpsCopy = m_pendingWatchpoints;
+        for (const auto& wp : pendingWpsCopy) {
+          if ((wp.rankFilter == -1 || wp.rankFilter == rankId) && !m_watchpointIds[rankId].contains(wp.expression)) {
+            const QString modeFlag = (wp.mode == WatchpointAccessMode::Read) ? QStringLiteral("-r ")
+                                     : (wp.mode == WatchpointAccessMode::ReadWrite ? QStringLiteral("-a ") : QString());
+            writeCmd(rankId, QStringLiteral("206-break-watch %1%2\n").arg(modeFlag, wp.expression));
+            if (!currentRp()) return;
+          }
         }
         const int stopTid = stopEval.threadId > 0 ? stopEval.threadId : m_activeThreadIds.value(rankId, rankId + 1);
         if (stopEval.threadId > 0) m_activeThreadIds[rankId] = stopTid;
@@ -502,29 +512,31 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
       const auto lm = langValRe.match(line);
       const QString rawVal = lm.hasMatch() ? mi::unescapeMiString(lm.captured(1)) : QString();
       updateRankLanguage(rankId, detectSourceLanguageFromGdbShow(rawVal, rp->state.currentFile));
-    } else if (caretPos >= 3 && line.startsWith(QLatin1String("30")) && lineTok >= 300 && lineTok < 4000) {
-      if (restAfterCaret.startsWith(QLatin1String("done"))) {
-        static const QRegularExpression evalRe("30(\\d+)\\^done,name=\"([^\"]+)\".*?value=\"((?:\\\\.|[^\"])*)\"");
-        if (const auto match = evalRe.match(line); match.hasMatch()) {
-          const int varIdx = match.captured(1).toInt();
-          if (varIdx >= 0 && varIdx < static_cast<int>(m_watchVariables.size())) {
-            const QString& varName = m_watchVariables[varIdx];
-            const QString varId = match.captured(2);
-            m_varNameMap[rankId][varName] = varId; m_varNameRevMap[rankId][varId] = varName;
-            rp->state.variableWatches[varName] = mi::unescapeMiString(match.captured(3));
-            emit rankStateChanged(rankId, rp->state);
-          }
+    } else if (m_pendingWatchCreateTokenToName.contains(lineTok) ||
+               (caretPos >= 3 && line.startsWith(QLatin1String("30")) && lineTok >= 300 && lineTok < 4000)) {
+      QString varName;
+      if (m_pendingWatchCreateTokenToName.contains(lineTok)) {
+        varName = m_pendingWatchCreateTokenToName.take(lineTok);
+      } else {
+        static const QRegularExpression legacyIdxRe(QStringLiteral("^30(\\d+)\\^"));
+        if (const auto im = legacyIdxRe.match(line); im.hasMatch()) {
+          const int varIdx = im.captured(1).toInt();
+          if (varIdx >= 0 && varIdx < static_cast<int>(m_watchVariables.size())) varName = m_watchVariables[varIdx];
         }
-      } else if (restAfterCaret.startsWith(QLatin1String("error"))) {
-        static const QRegularExpression errRe("30(\\d+)\\^error");
-        if (const auto match = errRe.match(line); match.hasMatch()) {
-          const int varIdx = match.captured(1).toInt();
-          if (varIdx >= 0 && varIdx < static_cast<int>(m_watchVariables.size())) {
-            const QString& varName = m_watchVariables[varIdx];
-            rp->state.variableWatches[varName] = "<Out of Scope>";
-            m_varNameMap[rankId].remove(varName);
+      }
+      if (!varName.isEmpty()) {
+        if (restAfterCaret.startsWith(QLatin1String("done"))) {
+          static const QRegularExpression evalRe(QStringLiteral("name=\"([^\"]+)\".*?value=\"((?:\\\\.|[^\"])*)\""));
+          if (const auto match = evalRe.match(restAfterCaret); match.hasMatch()) {
+            const QString varId = match.captured(1);
+            m_varNameMap[rankId][varName] = varId; m_varNameRevMap[rankId][varId] = varName;
+            rp->state.variableWatches[varName] = mi::unescapeMiString(match.captured(2));
             emit rankStateChanged(rankId, rp->state);
           }
+        } else if (restAfterCaret.startsWith(QLatin1String("error"))) {
+          rp->state.variableWatches[varName] = "<Out of Scope>";
+          m_varNameMap[rankId].remove(varName);
+          emit rankStateChanged(rankId, rp->state);
         }
       }
     } else if (line.contains("^done,changelist=")) {

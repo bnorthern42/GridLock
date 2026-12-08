@@ -197,8 +197,11 @@ class GdbRankCoordinator : public IBackendCoordinator {
     if (checkpointId <= 0 || r >= static_cast<int>(m_processes.size()) || !m_processes[r]) return;
     auto& list = m_rankCheckpoints[r];
     for (int i = list.size() - 1; i >= 0; --i) if (list[i].id == checkpointId) list.removeAt(i);
+    const QVector<ProcessCheckpoint> updated = list;
+    const uint64_t sessionGen = m_sessionGeneration;
     queueOrWriteCmd(r, QStringLiteral("-interpreter-exec console \"delete checkpoint %1\"\n").arg(checkpointId));
-    emit checkpointsReady(r, list);
+    if (!isRankValidForGen(r, sessionGen)) return;
+    emit checkpointsReady(r, updated);
   }
   void requestCheckpoints(int rank) override {
     const int r = (std::max)(0, rank);
@@ -266,20 +269,27 @@ class GdbRankCoordinator : public IBackendCoordinator {
     const QString clean = varName.trimmed();
     if (clean.isEmpty()) return;
     m_watchVariables.erase(std::remove(m_watchVariables.begin(), m_watchVariables.end(), clean), m_watchVariables.end());
+    for (auto tokIt = m_pendingWatchCreateTokenToName.begin(); tokIt != m_pendingWatchCreateTokenToName.end();) {
+      if (tokIt.value() == clean) tokIt = m_pendingWatchCreateTokenToName.erase(tokIt);
+      else ++tokIt;
+    }
+    QList<QPair<int, QString>> deletes;
     for (auto it = m_varNameMap.begin(); it != m_varNameMap.end(); ++it) {
       if (it.value().contains(clean)) {
         const int rankId = it.key();
         const QString vo = it.value().take(clean);
         if (m_varNameRevMap.contains(rankId)) m_varNameRevMap[rankId].remove(vo);
-        if (!vo.isEmpty()) {
-          const QString cmd = QStringLiteral("-var-delete \"%1\"\n").arg(vo);
-          if (rankId >= 0 && rankId < static_cast<int>(m_processes.size()) &&
-              m_processes[rankId] && m_processes[rankId]->state.isRunning()) {
-            m_processes[rankId]->deferredVarDeletes.append(cmd);
-          } else {
-            writeCmd(rankId, cmd);
-          }
-        }
+        if (!vo.isEmpty()) deletes.append({rankId, vo});
+      }
+    }
+    const uint64_t sessionGen = m_sessionGeneration;
+    for (const auto& [rankId, vo] : deletes) {
+      if (!isRankValidForGen(rankId, sessionGen)) continue;
+      const QString cmd = QStringLiteral("-var-delete \"%1\"\n").arg(vo);
+      if (m_processes[rankId]->state.isRunning()) {
+        m_processes[rankId]->deferredVarDeletes.append(cmd);
+      } else {
+        writeCmd(rankId, cmd);
       }
     }
   }
@@ -375,13 +385,35 @@ class GdbRankCoordinator : public IBackendCoordinator {
             return true;
           }
         }
-        const auto fM = fileRe.match(line), lM = lnRe.match(line);
+        const auto fM = fileRe.match(line), lM = lnRe.match(line), fnM = fnRe.match(line), pM = pendRe.match(line);
         QString fPath = fM.hasMatch() ? fM.captured(1) : QString();
         int bkptLn = lM.hasMatch() ? lM.captured(1).toInt() : 0;
-        if (fPath.isEmpty() || bkptLn <= 0) if (const auto pM = pendRe.match(line); pM.hasMatch()) parsePendingLoc(pM.captured(1), &fPath, &bkptLn);
+        QString pendingRaw = pM.hasMatch() ? pM.captured(1) : QString();
+        if (!pendingRaw.isEmpty()) {
+          pendingRaw.replace(QStringLiteral("\\\""), QStringLiteral("\"")).replace(QStringLiteral("\\\\"), QStringLiteral("\\"));
+          pendingRaw = pendingRaw.trimmed();
+          if (pendingRaw.size() >= 2 &&
+              ((pendingRaw.startsWith(QLatin1Char('"')) && pendingRaw.endsWith(QLatin1Char('"'))) ||
+               (pendingRaw.startsWith(QLatin1Char('\'')) && pendingRaw.endsWith(QLatin1Char('\''))))) {
+            pendingRaw = pendingRaw.mid(1, pendingRaw.size() - 2).trimmed();
+          }
+        }
+        if ((fPath.isEmpty() || bkptLn <= 0) && !pendingRaw.isEmpty()) parsePendingLoc(pendingRaw, &fPath, &bkptLn);
         const bool isModified = line.startsWith("=breakpoint-modified"), isTemp = line.contains(QStringLiteral("disp=\"del\"")), isCreated = line.startsWith("=breakpoint-created");
         if (!fPath.isEmpty() && bkptLn > 0) rp->state.breakpoints[bkptId] = QString("%1:%2").arg(fPath).arg(bkptLn);
-        else if (const auto fnM = fnRe.match(line); fnM.hasMatch()) rp->state.breakpoints[bkptId] = fnM.captured(1);
+        else if (fnM.hasMatch()) rp->state.breakpoints[bkptId] = fnM.captured(1);
+        else if (!pendingRaw.isEmpty()) rp->state.breakpoints[bkptId] = pendingRaw;
+        const QString fnName = fnM.hasMatch() ? fnM.captured(1).trimmed() : QString();
+        for (const auto& pb : m_pendingBreakpoints) {
+          if (pb.symbol.trimmed().isEmpty()) continue;
+          const QString sym = pb.symbol.trimmed();
+          if ((!pendingRaw.isEmpty() && pendingRaw == sym) || (!fnName.isEmpty() && fnName == sym)) {
+            m_symbolicBreakpointIds[rankId][sym].insert(bkptId);
+          }
+        }
+        if ((fPath.isEmpty() || bkptLn <= 0) && !pendingRaw.isEmpty()) {
+          m_symbolicBreakpointIds[rankId][pendingRaw].insert(bkptId);
+        }
         if (isTemp) {
           m_rankTemporaryBkptIds[rankId].insert(bkptId);
           const QString bkptBaseTmp = QFileInfo(fPath).fileName();
@@ -429,6 +461,14 @@ class GdbRankCoordinator : public IBackendCoordinator {
       if (const auto dm = delRe.match(line); dm.hasMatch()) {
         const int delId = dm.captured(1).toInt();
         const bool wasTempOnRank = m_rankTemporaryBkptIds[rankId].remove(delId);
+        if (m_symbolicBreakpointIds.contains(rankId)) {
+          auto& symMap = m_symbolicBreakpointIds[rankId];
+          for (auto sIt = symMap.begin(); sIt != symMap.end();) {
+            sIt.value().remove(delId);
+            if (sIt.value().isEmpty()) sIt = symMap.erase(sIt);
+            else ++sIt;
+          }
+        }
         const QString loc = rp->state.breakpoints.take(delId);
         if (!loc.isEmpty()) {
           const QString f = loc.section(QLatin1Char(':'), 0, -2);
@@ -548,9 +588,18 @@ class GdbRankCoordinator : public IBackendCoordinator {
   QHash<int, QString> m_evalTokenExprs;
   int m_evalSeq = 0;
   uint64_t m_sessionGeneration = 0;
+  int allocateWatchCreateToken(const QString& varName) {
+    if (m_nextWatchCreateToken >= 399999) m_nextWatchCreateToken = 300000;
+    const int tok = m_nextWatchCreateToken++;
+    m_pendingWatchCreateTokenToName.insert(tok, varName);
+    return tok;
+  }
+
   int m_nextVarQueryId = 1, m_nextVarQueryToken = 4000, m_nextPluginMiToken = 500000;
-  int m_nextCatchpointHandleId = 1, m_nextCatchpointMiToken = 600000;
+  int m_nextCatchpointHandleId = 1, m_nextCatchpointMiToken = 600000, m_nextWatchCreateToken = 300000;
   std::vector<QString> m_watchVariables;
+  QHash<int, QString> m_pendingWatchCreateTokenToName;
+  QHash<int, QHash<QString, QSet<int>>> m_symbolicBreakpointIds;
   bool m_breakpointsCleared = false, m_shuttingDown = false, m_inDestructor = false;
   QHash<QString, SignalDisposition> m_signalDispositions;
   QVector<TrackedCatchpoint> m_trackedCatchpoints;

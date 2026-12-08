@@ -207,13 +207,18 @@ int DapCoordinator::sweepExpiredRequests() {
     if (m_requestTimeoutTimer && m_pendingRequests.isEmpty()) m_requestTimeoutTimer->stop();
     return 0;
   }
+  const QPointer<DapCoordinator> self(this);
   const qint64 nowMs = m_requestClock.isValid() ? m_requestClock.elapsed() : 0;
   QList<int> expiredSeqs;
   for (auto it = m_pendingRequests.constBegin(); it != m_pendingRequests.constEnd(); ++it) {
     if (nowMs >= it.value().deadlineMs) expiredSeqs.append(it.key());
   }
+  int expiredCount = 0;
   for (int seq : expiredSeqs) {
+    if (!self || m_shuttingDown) break;
+    if (!m_pendingRequests.contains(seq)) continue;
     const PendingDapRequest req = m_pendingRequests.take(seq);
+    ++expiredCount;
     const QString errMsg = QStringLiteral("DAP request '%1' (seq %2) timed out after %3 ms.")
                                .arg(req.command, QString::number(seq),
                                     QString::number(static_cast<qint64>(m_requestTimeout / std::chrono::milliseconds(1))));
@@ -229,23 +234,33 @@ int DapCoordinator::sweepExpiredRequests() {
     if (m_varChildRequests.contains(seq)) {
       const auto cr = m_varChildRequests.take(seq);
       emit variableChildrenUpdated(cr.first, cr.second, {});
+      if (!self || m_shuttingDown) break;
     }
-    if (m_replRequests.contains(seq)) emit debuggerConsoleOutput(m_replRequests.take(seq), errMsg, true);
+    if (m_replRequests.contains(seq)) {
+      emit debuggerConsoleOutput(m_replRequests.take(seq), errMsg, true);
+      if (!self || m_shuttingDown) break;
+    }
     if (m_evaluateRequests.contains(seq)) {
       const auto pair = m_evaluateRequests.take(seq);
       emit expressionEvaluated(pair.first, pair.second, QStringLiteral("Error: ") + errMsg);
+      if (!self || m_shuttingDown) break;
     }
     qWarning() << "[DAP]" << errMsg;
-    if (req.onTimeout) req.onTimeout(errMsg);
+    if (req.onTimeout) {
+      req.onTimeout(errMsg);
+      if (!self || m_shuttingDown) break;
+    }
     emit requestTimedOut(seq, req.command, errMsg);
+    if (!self || m_shuttingDown) break;
     emit errorOccurred(errMsg);
+    if (!self || m_shuttingDown) break;
     if (req.command == QLatin1String("initialize") || req.command == QLatin1String("launch") ||
         req.command == QLatin1String("attach")) {
       emit sessionErrorOccurred(errMsg);
     }
   }
-  if (m_pendingRequests.isEmpty() && m_requestTimeoutTimer) m_requestTimeoutTimer->stop();
-  return expiredSeqs.size();
+  if (self && m_pendingRequests.isEmpty() && m_requestTimeoutTimer) m_requestTimeoutTimer->stop();
+  return expiredCount;
 }
 
 namespace {
@@ -339,6 +354,23 @@ void DapCoordinator::transitionToRunningState(int rankId) {
   }
 }
 
+void DapCoordinator::resetSessionState() {
+  m_slurmJobId = -1;
+  m_processCount = 0;
+  m_pendingAttachPid = 0;
+  m_isAttachedSession = false;
+  m_framer.clear();
+  clearPendingRequests();
+  m_rankToPid.clear();
+  invalidateActiveFrames(-1);
+  m_activeThreadIds.clear();
+  m_pendingFrameSelect.clear();
+  m_rankThreads.clear();
+  m_reverseRecordingRanks.clear();
+  m_activeDataBreakpoints.clear();
+  m_dataBpIdToExpr.clear();
+}
+
 void DapCoordinator::stopSession(bool silentShutdown) {
   m_shuttingDown = true;
   const bool wasAttached = m_isAttachedSession;
@@ -360,11 +392,7 @@ void DapCoordinator::stopSession(bool silentShutdown) {
     for (auto it = m_rankToPid.constBegin(); it != m_rankToPid.constEnd(); ++it)
       if (it.value() > 0 && it.value() != selfPid && ::kill(it.value(), 0) == 0) ::kill(it.value(), SIGTERM);
   }
-  m_slurmJobId = -1; m_processCount = 0; m_pendingAttachPid = 0; m_isAttachedSession = false; m_framer.clear();
-  clearPendingRequests();
-  m_rankToPid.clear(); m_activeFrameIds.clear(); m_activeThreadIds.clear();
-  m_rankFrames.clear(); m_rankThreads.clear(); m_reverseRecordingRanks.clear();
-  m_activeDataBreakpoints.clear(); m_dataBpIdToExpr.clear();
+  resetSessionState();
   m_state = SessionState::Disconnected;
   if (!silentShutdown) {
     m_shuttingDown = false;
@@ -521,13 +549,23 @@ void DapCoordinator::handleMessage(const QJsonObject& message) {
           frames.append(entry);
         }
         m_rankFrames[rankId] = frames;
+        const bool hadPendingSelect = m_pendingFrameSelect.contains(rankId);
+        const int targetLevel = hadPendingSelect ? m_pendingFrameSelect.take(rankId) : 0;
+        const StackFrameEntry* chosen = nullptr;
         if (!frames.isEmpty()) {
-          m_activeFrameIds[rankId] = frames.front().frameId;
+          for (const auto& f : frames) {
+            if (f.level == targetLevel) { chosen = &f; break; }
+          }
+          if (!chosen) chosen = &frames.front();
+          m_activeFrameIds[rankId] = chosen->frameId;
         } else {
           m_activeFrameIds.remove(rankId);
         }
         emit stackTraceUpdated(rankId, frames);
-        if (!frames.isEmpty()) emit locationChanged(rankId, frames.front().file, frames.front().line);
+        if (chosen) {
+          if (!chosen->file.isEmpty() && chosen->line > 0) emit locationChanged(rankId, chosen->file, chosen->line);
+          if (hadPendingSelect) requestScopes(chosen->frameId, rankId);
+        }
       }
     } else if (command == "threads") {
       const QJsonArray rawThreads = message["body"].toObject()["threads"].toArray();
@@ -684,11 +722,19 @@ void DapCoordinator::handleMessage(const QJsonObject& message) {
       }
     } else if (event == "process") {
       const qint64 pid = message["body"].toObject()["systemProcessId"].toVariant().toLongLong();
-      if (pid > 0) m_rankToPid[m_rankToPid.isEmpty() ? 0 : m_rankToPid.size()] = static_cast<pid_t>(pid);
+      if (pid > 0) {
+        const pid_t targetPid = static_cast<pid_t>(pid);
+        bool alreadyMapped = false;
+        for (auto it = m_rankToPid.constBegin(); it != m_rankToPid.constEnd(); ++it) {
+          if (it.value() == targetPid) { alreadyMapped = true; break; }
+        }
+        const int maxRanks = (std::max)(1, m_processCount);
+        if (!alreadyMapped && m_rankToPid.size() < maxRanks) {
+          m_rankToPid[m_rankToPid.size()] = targetPid;
+        }
+      }
     } else if (event == "terminated" || event == "exited") {
-      clearPendingRequests();
-      m_rankToPid.clear(); invalidateActiveFrames(-1); m_rankThreads.clear(); m_activeThreadIds.clear();
-      m_isAttachedSession = false;
+      resetSessionState();
       m_state = SessionState::Disconnected;
       emit stateChanged(m_state);
     }
@@ -698,20 +744,16 @@ void DapCoordinator::handleMessage(const QJsonObject& message) {
 
 void DapCoordinator::handleProcessError(QProcess::ProcessError error) {
   if (m_shuttingDown) return;
-  clearPendingRequests();
-  invalidateActiveFrames(-1);
-  m_isAttachedSession = false;
-  qWarning() << "[DAP] Adapter process error:" << error << "-" << m_process->errorString();
-  emit errorOccurred(m_process->errorString());
-  m_processCount = 0; m_state = SessionState::Disconnected; emit stateChanged(m_state);
+  resetSessionState();
+  const QString errStr = m_process ? m_process->errorString() : QStringLiteral("DAP adapter process error");
+  qWarning() << "[DAP] Adapter process error:" << error << "-" << errStr;
+  emit errorOccurred(errStr);
+  m_state = SessionState::Disconnected; emit stateChanged(m_state);
 }
 
 void DapCoordinator::handleProcessFinished(int exitCode, QProcess::ExitStatus exitStatus) {
   if (m_shuttingDown) return;
-  clearPendingRequests();
-  m_processCount = 0;
-  m_isAttachedSession = false;
-  m_rankToPid.clear(); invalidateActiveFrames(-1); m_rankThreads.clear(); m_activeThreadIds.clear();
+  resetSessionState();
   emit adapterExited(exitCode, exitStatus);
   m_state = SessionState::Disconnected; emit stateChanged(m_state);
 }

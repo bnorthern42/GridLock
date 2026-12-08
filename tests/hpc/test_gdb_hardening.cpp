@@ -291,7 +291,7 @@ void TestGdbCoordinator::testMiArgumentQuotingAndInjectionRejection() {
 
   sent.clear();
   coord.registerWatchVariable(QStringLiteral("my_struct.field"));
-  QVERIFY(sent.contains(QStringLiteral("300-var-create - * \"my_struct.field\"")));
+  QVERIFY(sent.contains(QStringLiteral("300000-var-create - * \"my_struct.field\"")));
 
   sent.clear();
   coord.insertTemporaryBreakpoint(QStringLiteral("/tmp/my path/app.cpp"), 15, QStringLiteral("a == 1"), 0);

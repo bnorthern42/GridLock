@@ -252,9 +252,11 @@ bool GdbRankCoordinator::attachToPids(const QList<qint64>& pids) {
     const bool started = rp->process->waitForStarted(2000);
     m_processes.push_back(std::move(rp));
     if (!started) { terminateAllSessions(); return false; }
-    attachRankProcessCrashHandlers(r, m_sessionGeneration);
+    const uint64_t sessionGen = m_sessionGeneration;
+    attachRankProcessCrashHandlers(r, sessionGen);
     writeCmd(r, "-gdb-set pagination off\n"); writeCmd(r, "-gdb-set confirm off\n");
     writeCmd(r, QStringLiteral("-target-attach %1\n").arg(pid)); writeCmd(r, "-list-thread-groups\n");
+    if (!isRankValidForGen(r, sessionGen)) return false;
     emit rankStateChanged(r, m_processes[r]->state);
   }
   return true;
@@ -281,7 +283,8 @@ bool GdbRankCoordinator::attachToRemoteTargets(const QList<RemoteTargetSpec>& ta
     const bool started = rp->process->waitForStarted(2000);
     m_processes.push_back(std::move(rp));
     if (!started) { terminateAllSessions(); return false; }
-    attachRankProcessCrashHandlers(r, m_sessionGeneration);
+    const uint64_t sessionGen = m_sessionGeneration;
+    attachRankProcessCrashHandlers(r, sessionGen);
     writeCmd(r, "-gdb-set pagination off\n"); writeCmd(r, "-gdb-set confirm off\n");
     for (const auto& [fromPrefix, toPrefix] : t.pathSubstitutions) {
       if (!fromPrefix.trimmed().isEmpty() && !toPrefix.trimmed().isEmpty()) {
@@ -300,18 +303,22 @@ bool GdbRankCoordinator::attachToRemoteTargets(const QList<RemoteTargetSpec>& ta
     const QString targetSelectCmd = QStringLiteral("-target-select %1 %2\n")
                                         .arg(t.extendedRemote ? QStringLiteral("extended-remote") : QStringLiteral("remote"),
                                              cleanEndpoint);
+    if (!isRankValidForGen(r, sessionGen)) return false;
     m_processes[r]->remoteTargetSelectCmd = targetSelectCmd;
     writeCmd(r, targetSelectCmd);
-    for (const auto& bp : m_pendingBreakpoints) {
+    const auto pendingBpsCopy = m_pendingBreakpoints;
+    for (const auto& bp : pendingBpsCopy) {
+      if (!isRankValidForGen(r, sessionGen)) return false;
       if (bp.rankFilter < 0 || bp.rankFilter == r)
         writeCmd(r, detail::buildBreakInsertCmd(bp.file, bp.line, bp.condition, bp.ignoreCount, (bp.temporary ? core::BreakInsertFlag::Temporary : core::BreakInsertFlag::None) | (bp.enabled ? core::BreakInsertFlag::None : core::BreakInsertFlag::Disabled)));
     }
     if (!m_currentBinaryPath.isEmpty()) {
       const auto cachedBps = core::ConfigManager::instance().breakpoints(m_currentBinaryPath);
       for (auto it = cachedBps.constBegin(); it != cachedBps.constEnd(); ++it) {
-        for (int line : *it) writeCmd(r, detail::buildBreakInsertCmd(it.key(), line, QString()));
+        for (int line : *it) { if (!isRankValidForGen(r, sessionGen)) return false; writeCmd(r, detail::buildBreakInsertCmd(it.key(), line, QString())); }
       }
     }
+    if (!isRankValidForGen(r, sessionGen)) return false;
     emit rankStateChanged(r, m_processes[r]->state);
   }
   return true;
@@ -445,7 +452,8 @@ void GdbRankCoordinator::stopAll(bool silentShutdown) {
   m_rankFrames.clear(); m_rankThreads.clear(); m_activeThreadIds.clear(); m_pendingFrameSelect.clear();
   m_rankArch.clear(); m_activeLaneIds.clear(); m_pendingPluginMemReads.clear(); m_pendingPluginMemWrites.clear(); m_pendingPluginEvals.clear(); m_pendingPluginTypeVars.clear();
   m_evalTokenExprs.clear();
-  m_pendingConsoleCmdCount.clear(); m_consoleReplyBuffer.clear(); m_watchpointIds.clear();
+  m_pendingConsoleCmdCount.clear(); m_consoleReplyBuffer.clear(); m_watchpointIds.clear(); m_pendingWatchpoints.clear();
+  m_pendingWatchCreateTokenToName.clear(); m_symbolicBreakpointIds.clear();
   m_pendingInfoHandle.clear(); m_infoHandleBuffer.clear();
   m_pendingCompletePrefix.clear(); m_completeBuffer.clear();
   m_pendingCheckpointCreate.clear(); m_checkpointCreateBuffer.clear(); m_pendingCheckpointNote.clear();
@@ -471,32 +479,21 @@ void GdbRankCoordinator::stopAll(bool silentShutdown) {
   }
 }
 
-QString GdbRankCoordinator::resolveMpiLdLibraryPath(const QProcessEnvironment& env,
-                                                    const QString& mpiBinPath,
-                                                    const QStringList& systemOpenMpiLibCandidates) {
+QString GdbRankCoordinator::resolveMpiLdLibraryPath(const QProcessEnvironment& env, const QString& mpiBinPath, const QStringList& systemOpenMpiLibCandidates) {
   const QString existingLd = env.value(QStringLiteral("LD_LIBRARY_PATH"));
-  for (const char* varName : {"MPI_ROOT", "I_MPI_ROOT", "MPICH_DIR", "OPENMPI_DIR", "CRAY_MPICH_DIR"}) {
+  for (const char* varName : {"MPI_ROOT", "I_MPI_ROOT", "MPICH_DIR", "OPENMPI_DIR", "CRAY_MPICH_DIR"})
     if (!env.value(QLatin1String(varName)).trimmed().isEmpty()) return existingLd;
-  }
   const QString lowerLd = existingLd.toLower();
-  if (lowerLd.contains(QLatin1String("mpi")) || lowerLd.contains(QLatin1String("spack"))) {
-    return existingLd;
-  }
-  const QString cleanBin = mpiBinPath.trimmed();
-  if (cleanBin.isEmpty()) return existingLd;
-  const QString lowerBin = cleanBin.toLower();
-  const bool isSystemOpenMpi =
-      lowerBin.startsWith(QLatin1String("/usr/lib64/openmpi/")) ||
+  if (lowerLd.contains(QLatin1String("mpi")) || lowerLd.contains(QLatin1String("spack"))) return existingLd;
+  const QString lowerBin = mpiBinPath.trimmed().toLower();
+  if (lowerBin.isEmpty()) return existingLd;
+  const bool isSystemOpenMpi = lowerBin.startsWith(QLatin1String("/usr/lib64/openmpi/")) ||
       lowerBin.startsWith(QLatin1String("/usr/lib/openmpi/")) ||
-      (lowerBin == QLatin1String("/usr/bin/mpirun") || lowerBin == QLatin1String("/usr/bin/mpiexec"));
+      lowerBin == QLatin1String("/usr/bin/mpirun") || lowerBin == QLatin1String("/usr/bin/mpiexec");
   if (!isSystemOpenMpi) return existingLd;
-
   QStringList parts = existingLd.split(QLatin1Char(':'), Qt::SkipEmptyParts);
   for (const QString& cand : systemOpenMpiLibCandidates) {
-    const QString trimmedCand = cand.trimmed();
-    if (!trimmedCand.isEmpty() && QDir(trimmedCand).exists() && !parts.contains(trimmedCand)) {
-      parts.append(trimmedCand);
-    }
+    if (const QString t = cand.trimmed(); !t.isEmpty() && QDir(t).exists() && !parts.contains(t)) parts.append(t);
   }
   return parts.join(QLatin1Char(':'));
 }
@@ -573,7 +570,8 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
     writeCmd(id, "-gdb-set non-stop off\n"); writeCmd(id, "-gdb-set breakpoint pending on\n");
     for (const char* sig : {"SIGPIPE", "SIGUSR1", "SIGUSR2", "SIG32", "SIG33", "SIG34"})
       writeCmd(id, QString("-interpreter-exec console \"handle %1 nostop noprint pass\"\n").arg(sig));
-    for (auto it = m_signalDispositions.constBegin(); it != m_signalDispositions.constEnd(); ++it)
+    const auto sigDisps = m_signalDispositions;
+    for (auto it = sigDisps.constBegin(); it != sigDisps.constEnd(); ++it)
       writeCmd(id, QStringLiteral("-interpreter-exec console \"handle %1 %2 %3 %4\"\n")
                        .arg(it.value().signal, it.value().stop ? QStringLiteral("stop") : QStringLiteral("nostop"),
                             it.value().print ? QStringLiteral("print") : QStringLiteral("noprint"),
@@ -603,16 +601,16 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
         !execArgs.contains(QLatin1Char('\r')) && !execArgs.contains(QChar('\0'))) {
       writeCmd(id, QStringLiteral("-exec-arguments %1\n").arg(execArgs));
     }
-    if (!m_pendingBreakpoints.empty()) {
-      for (const auto& bp : m_pendingBreakpoints) {
+    const auto pendingBps = m_pendingBreakpoints;
+    if (!pendingBps.empty()) {
+      for (const auto& bp : pendingBps) {
+        if (!isRankValidForGen(id, sessionGen)) return;
         if (bp.rankFilter >= 0 && bp.rankFilter != id) continue;
         const core::BreakInsertFlags bpFlags = (bp.temporary ? core::BreakInsertFlag::Temporary : core::BreakInsertFlag::None) | (bp.enabled ? core::BreakInsertFlag::None : core::BreakInsertFlag::Disabled) | (bp.pending ? core::BreakInsertFlag::Pending : core::BreakInsertFlag::None);
         if (!bp.symbol.trimmed().isEmpty()) {
           const QString cmd = core::BreakpointManager::formatSymbolicBreakInsertMi(bp.symbol, bp.condition, bp.ignoreCount, bpFlags);
           if (!cmd.isEmpty()) writeCmd(id, cmd);
-        } else {
-          writeCmd(id, detail::buildBreakInsertCmd(bp.file, bp.line, bp.condition, bp.ignoreCount, bpFlags));
-        }
+        } else { writeCmd(id, detail::buildBreakInsertCmd(bp.file, bp.line, bp.condition, bp.ignoreCount, bpFlags)); }
       }
     } else if (!m_breakpointsCleared) {
       const auto persisted = core::ConfigManager::instance().breakpoints(m_currentBinaryPath);
@@ -620,17 +618,19 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
       for (const auto& bc : core::ConfigManager::instance().breakpointConfigs(m_currentBinaryPath)) {
         if (bc.symbol.trimmed().isEmpty() || (bc.rankFilter >= 0 && bc.rankFilter != id)) continue;
         const core::BreakInsertFlags bcFlags = (bc.enabled ? core::BreakInsertFlag::None : core::BreakInsertFlag::Disabled) | (bc.pending ? core::BreakInsertFlag::Pending : core::BreakInsertFlag::None);
-        const QString cmd = core::BreakpointManager::formatSymbolicBreakInsertMi(bc.symbol, bc.condition, bc.ignoreCount, bcFlags);
-        if (!cmd.isEmpty()) writeCmd(id, cmd);
+        if (const QString cmd = core::BreakpointManager::formatSymbolicBreakInsertMi(bc.symbol, bc.condition, bc.ignoreCount, bcFlags); !cmd.isEmpty()) writeCmd(id, cmd);
       }
     }
-    for (const QString& rx : m_pendingRegexBreakpoints) {
+    const QStringList pendingRegex = m_pendingRegexBreakpoints;
+    for (const QString& rx : pendingRegex) {
+      if (!isRankValidForGen(id, sessionGen)) return;
       const QString pat = rx.trimmed();
       if (pat.isEmpty() || pat.contains(QLatin1Char('\n')) || pat.contains(QLatin1Char('\r')) || pat.contains(QChar('\0'))) continue;
       QString esc = pat; esc.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('"'), QStringLiteral("\\\""));
       writeCmd(id, QStringLiteral("-interpreter-exec console \"rbreak %1\"\n").arg(esc));
     }
-    for (const auto& tc : m_trackedCatchpoints) {
+    const auto trackedCatches = m_trackedCatchpoints;
+    for (const auto& tc : trackedCatches) {
       if (!tc.spec.enabled) continue;
       if (!isRankValidForGen(id, sessionGen) || m_processes[id]->crashed || m_processes[id]->state.isExited()) return;
       const QString cmd = buildSanitizedCatchpointCommand(tc.spec);
@@ -655,8 +655,8 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
     QStringList gdbArgs = buildGdbBaseArgs(ds.loadUserGdbInit);
     if (!splitExecArgs.isEmpty()) gdbArgs << QStringLiteral("--args") << executable << splitExecArgs; else gdbArgs << executable;
     rp->process->start(gdbPath, gdbArgs); m_processes.push_back(std::move(rp));
-    attachRankProcessCrashHandlers(0, m_sessionGeneration);
-    bootstrapRankGdb(0); emit rankStateChanged(0, m_processes[0]->state); return;
+    attachRankProcessCrashHandlers(0, sessionGen);
+    bootstrapRankGdb(0); if (isRankValidForGen(0, sessionGen)) emit rankStateChanged(0, m_processes[0]->state); return;
   }
 
   const auto configuredFamily = core::mpiLauncherFamilyFromKey(ds.mpiLauncherFamily);
@@ -758,7 +758,7 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
     connect(m_workerWatchdog, &QTimer::timeout, this, &GdbRankCoordinator::pollFifoWorkerHealth);
   }
   m_workerWatchdog->start();
-  for (int i = 0; i < rankCount; ++i) { bootstrapRankGdb(i); emit rankStateChanged(i, m_processes[i]->state); }
+  for (int i = 0; i < rankCount; ++i) { bootstrapRankGdb(i); if (isRankValidForGen(i, sessionGen)) emit rankStateChanged(i, m_processes[i]->state); }
 }
 
 void GdbRankCoordinator::attachRankProcessCrashHandlers(int rankId, uint64_t sessionGen) {

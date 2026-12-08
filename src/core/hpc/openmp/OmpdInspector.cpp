@@ -487,13 +487,20 @@ OmpdSnapshot OmpdInspector::inspectFromDebuggerThreads(
         team.threads.append(std::move(info));
     }
 
-    uint64_t nextRegId = 1;
+    QVector<OmpTeamInfo> orderedTeams;
+    orderedTeams.reserve(teamsByRegion.size());
     for (auto it = teamsByRegion.constBegin(); it != teamsByRegion.constEnd(); ++it) {
+        orderedTeams.append(it.value());
+    }
+    std::sort(orderedTeams.begin(), orderedTeams.end(),
+              [](const OmpTeamInfo& a, const OmpTeamInfo& b) { return a.teamId < b.teamId; });
+    uint64_t nextRegId = 1;
+    for (const OmpTeamInfo& team : orderedTeams) {
         OmpParallelRegion reg;
         reg.regionId = nextRegId++;
-        reg.name = it.key();
-        reg.location = it.value().sourceLocation;
-        reg.teams.append(it.value());
+        reg.name = team.regionName;
+        reg.location = team.sourceLocation;
+        reg.teams.append(team);
         snap.regions.append(std::move(reg));
     }
     return snap;

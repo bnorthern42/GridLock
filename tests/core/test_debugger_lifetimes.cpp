@@ -21,6 +21,7 @@
 #include "core/hpc/analysis/DeadlockAnalyzer.hpp"
 #include "core/hpc/analysis/MpiCollectiveAnalyzer.hpp"
 #include "core/hpc/analysis/MpiQueueAnalyzer.hpp"
+#include "core/hpc/dap/DapCoordinator.hpp"
 #include "core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "core/hpc/system/LocalSlurmBackend.hpp"
 #include "core/managers/BreakpointManager.hpp"
@@ -233,6 +234,56 @@ class TestDebuggerLifetimes : public QObject {
       QVERIFY(childProc->waitForStarted(2000));
     }
     QCOMPARE(statusEmissions, 0);
+  }
+
+  void testDapNormalExitClearsStateAndProcessEventDeduplicatesPids() {
+    class TestableDapCoordinator final : public ::DapCoordinator {
+     public:
+      using ::DapCoordinator::handleMessage;
+      void setProcessCountForTest(int count) { m_processCount = count; }
+      int mappedPidCount() const { return m_rankToPid.size(); }
+      ::SessionState currentState() const { return m_state; }
+    };
+
+    TestableDapCoordinator dap;
+    dap.setProcessCountForTest(2);
+    dap.handleMessage(QJsonObject{
+        {QStringLiteral("type"), QStringLiteral("event")},
+        {QStringLiteral("event"), QStringLiteral("output")},
+        {QStringLiteral("body"), QJsonObject{{QStringLiteral("category"), QStringLiteral("console")},
+                                             {QStringLiteral("output"), QStringLiteral("Submitted batch job 98765\n")}}},
+    });
+    const QJsonObject procEvt{
+        {QStringLiteral("type"), QStringLiteral("event")},
+        {QStringLiteral("event"), QStringLiteral("process")},
+        {QStringLiteral("body"), QJsonObject{{QStringLiteral("systemProcessId"), 4242}}},
+    };
+    dap.handleMessage(procEvt);
+    dap.handleMessage(procEvt);  // Duplicate PID must be ignored.
+    QCOMPARE(dap.mappedPidCount(), 1);
+    QCOMPARE(dap.pidForRank(0), static_cast<qint64>(4242));
+
+    // Normal exit must reset session state cleanly.
+    dap.handleMessage(QJsonObject{
+        {QStringLiteral("type"), QStringLiteral("event")},
+        {QStringLiteral("event"), QStringLiteral("exited")},
+        {QStringLiteral("body"), QJsonObject{{QStringLiteral("exitCode"), 0}}},
+    });
+    QCOMPARE(dap.mappedPidCount(), 0);
+    QCOMPARE(dap.currentState(), ::SessionState::Disconnected);
+    QCOMPARE(dap.processCount(), 0);
+  }
+
+  void testSlurmBackendRejectsOptionInjectionTokens() {
+    using gridlock::core::LocalSlurmBackend;
+    QVERIFY(!LocalSlurmBackend::isSafeSshOrSlurmToken(QString()));
+    QVERIFY(!LocalSlurmBackend::isSafeSshOrSlurmToken(QStringLiteral("-oProxyCommand=id")));
+    QVERIFY(!LocalSlurmBackend::isSafeSshOrSlurmToken(QStringLiteral("--evil")));
+    QVERIFY(!LocalSlurmBackend::isSafeSshOrSlurmToken(QStringLiteral("user -oFoo@host")));
+    QVERIFY(!LocalSlurmBackend::isSafeSshOrSlurmToken(QStringLiteral("host\nline")));
+    QVERIFY(LocalSlurmBackend::isSafeSshOrSlurmToken(QStringLiteral("alice@login.hpc.edu")));
+    QVERIFY(LocalSlurmBackend::isSafeSshOrSlurmToken(QStringLiteral("node[01-04]")));
+    QVERIFY(LocalSlurmBackend::isSafeSshOrSlurmToken(QStringLiteral("10.0.0.1:2345")));
   }
 };
 

@@ -103,6 +103,73 @@ class TestSymbolicBreakpoints : public QObject {
     }
   }
 
+  void testSymbolicBreakpointPerRankTrackingToggleAndRemoval() {
+    gridlock::GdbRankCoordinator coord;
+    coord.initializeMockSession(2);
+    coord.processGdbOutput(
+        0, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x401000\",func=\"main\",fullname=\"/tmp/a.cpp\",line=\"10\",args=[]}\n"));
+    coord.processGdbOutput(
+        1, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x401000\",func=\"main\",fullname=\"/tmp/a.cpp\",line=\"10\",args=[]}\n"));
+
+    QStringList sent;
+    connect(&coord, &gridlock::GdbRankCoordinator::commandSentToGdb,
+            [&](int rank, const QString& cmd) { sent.append(QStringLiteral("R%1:%2").arg(rank).arg(cmd.trimmed())); });
+
+    const QString sym = QStringLiteral("mfem::Solver::Solve");
+    coord.setSymbolicBreakpoint(sym, QString(), -1, true);
+    coord.processGdbOutput(
+        0, QStringLiteral("=breakpoint-created,bkpt={number=\"7\",type=\"breakpoint\",pending=\"\\\"mfem::Solver::Solve\\\"\"}\n"));
+    coord.processGdbOutput(
+        1, QStringLiteral("=breakpoint-created,bkpt={number=\"11\",type=\"breakpoint\",func=\"mfem::Solver::Solve\",fullname=\"/tmp/s.cpp\",line=\"42\"}\n"));
+
+    sent.clear();
+    coord.setSymbolicBreakpointEnabled(sym, false);
+    QVERIFY(sent.contains(QStringLiteral("R0:-break-disable 7")));
+    QVERIFY(sent.contains(QStringLiteral("R1:-break-disable 11")));
+
+    sent.clear();
+    coord.removeSymbolicBreakpoint(sym);
+    QVERIFY(sent.contains(QStringLiteral("R0:-break-delete 7")));
+    QVERIFY(sent.contains(QStringLiteral("R1:-break-delete 11")));
+  }
+
+  void testWatchCreationMonotonicTokensPastIndex100AndClearPreservesWatchpoints() {
+    gridlock::GdbRankCoordinator coord;
+    coord.initializeMockSession(1);
+    coord.processGdbOutput(
+        0, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x401000\",func=\"main\",fullname=\"/tmp/a.cpp\",line=\"10\",args=[]}\n"));
+
+    int lastTok = -1;
+    QStringList sent;
+    connect(&coord, &gridlock::GdbRankCoordinator::commandSentToGdb,
+            [&](int, const QString& cmd) {
+              const QString t = cmd.trimmed();
+              sent.append(t);
+              static const QRegularExpression re(QStringLiteral("^(\\d+)-var-create - \\* \"w104\"$"));
+              if (const auto m = re.match(t); m.hasMatch()) lastTok = m.captured(1).toInt();
+            });
+
+    for (int i = 0; i <= 104; ++i) {
+      coord.registerWatchVariable(QStringLiteral("w%1").arg(i));
+    }
+    QVERIFY2(lastTok >= 300000, qPrintable(QStringLiteral("Expected monotonic token >= 300000, got %1").arg(lastTok)));
+
+    // Unregister earlier watches to shift m_watchVariables indices before w104's response arrives.
+    for (int i = 0; i < 6; ++i) coord.unregisterWatchVariable(QStringLiteral("w%1").arg(i));
+    coord.processGdbOutput(0, QStringLiteral("%1^done,name=\"var104\",numchild=\"0\",value=\"999\",type=\"int\"\n").arg(lastTok));
+    QCOMPARE(coord.getRankState(0).variableWatches.value(QStringLiteral("w104")), QStringLiteral("999"));
+
+    // clearBreakpoints() must delete tracked source breakpoints explicitly without wiping watchpoints.
+    coord.processGdbOutput(
+        0, QStringLiteral("=breakpoint-created,bkpt={number=\"3\",type=\"breakpoint\",fullname=\"/tmp/a.cpp\",line=\"20\"}\n"));
+    coord.processGdbOutput(
+        0, QStringLiteral("206^done,wpt={number=\"4\",exp=\"x\"}\n"));
+    sent.clear();
+    coord.clearBreakpoints();
+    QVERIFY(sent.contains(QStringLiteral("-break-delete 3")));
+    QVERIFY(!sent.contains(QStringLiteral("-break-delete")));
+  }
+
 #ifdef GRIDLOCK_LUA_PLUGIN_SO
   void testLuaDbgEvalAndAddBreakpointBindings() {
     QTemporaryDir cfgDir;

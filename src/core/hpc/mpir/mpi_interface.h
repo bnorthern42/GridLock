@@ -34,9 +34,9 @@ typedef struct mqs_image_info_t mqs_image_info;
 typedef struct mqs_process_info_t mqs_process_info;
 
 typedef enum {
-  mqs_pending_sends = 0,
-  mqs_pending_receives = 1,
-  mqs_unexpected_messages = 2
+  mqs_pending_receives = 0,
+  mqs_unexpected_messages = 1,
+  mqs_pending_sends = 2
 } mqs_op_class;
 
 typedef enum {
