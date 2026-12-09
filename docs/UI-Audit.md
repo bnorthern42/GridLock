@@ -11,12 +11,12 @@
 | Batch | Subsystem Scope | Severity Mix | Status | Progress |
 | :--- | :--- | :---: | :--- | :---: |
 | **UX Batch 1** | MainWindow, Toolbars, StatusBar & Theme System (`UX-001` - `UX-018`) | `10 P1`, `6 P2`, `2 P3` | Complete | `18 / 18` |
-| **UX Batch 2** | Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (`UX-019` - `UX-048`) | `12 P1`, `13 P2`, `5 P3` | In Progress | `10 / 30` |
+| **UX Batch 2** | Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (`UX-019` - `UX-048`) | `12 P1`, `13 P2`, `5 P3` | In Progress | `15 / 30` |
 | **UX Batch 3** | Docks, Execution Control & Build/Diagnostics Views (`UX-049` - `UX-052`, `UX-060`, `UX-063`, `UX-065` - `UX-069`, `UX-073`, `UX-075` - `UX-077`, `UX-080`, `UX-082`) | `5 P1`, `8 P2`, `4 P3` | Pending | `0 / 17` |
 | **UX Batch 4** | MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (`UX-053` - `UX-059`, `UX-061` - `UX-062`, `UX-064`, `UX-070` - `UX-072`, `UX-074`, `UX-078` - `UX-079`, `UX-081`) | `7 P1`, `7 P2`, `3 P3` | Pending | `0 / 17` |
 | **UX Batch 5** | Preferences, Project & Debugger Dialogs (`UX-083` - `UX-093`, `UX-103` - `UX-107`, `UX-115` - `UX-116`) | `11 P1`, `5 P2`, `2 P3` | Pending | `0 / 18` |
 | **UX Batch 6** | Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (`UX-094` - `UX-102`, `UX-108` - `UX-114`) | `9 P1`, `7 P2`, `0 P3` | Pending | `0 / 16` |
-| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`28 / 116` (`24.1%`)** |
+| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`33 / 116` (`28.4%`)** |
 
 ---
 
@@ -83,26 +83,26 @@
 ---
 
 <details open>
-<summary><strong>UX Batch 2: Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (10 / 30 Complete)</strong></summary>
+<summary><strong>UX Batch 2: Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (15 / 30 Complete)</strong></summary>
 
 - [x] **UX-019** (`P1` | Layout/Clipping) - Sticky scope headers occlude primary caret when scrolling upward (`src/ui/editor/EditorViewport.cpp:199-221`)
   - **Problem:** When Sticky Scroll was enabled, navigating upward (Up Arrow, PageUp, Find Previous) into lines covered by pinned scope headers left the active line and caret hidden behind the opaque sticky header overlay.
   - **Solution:** Refreshed sticky headers inside `EditorViewport::ensure_primary_caret_visible()` and offset both the top visibility boundary and upward scroll target by `sticky_header_height_px()` (including a post-scroll pass for jumps from unindented regions into deeply nested scopes).
-- [ ] **UX-020** (`P1` | Keyboard/Focus) - `InlineFindBar` ignores `Escape` once focus moves to any button or toggle (`src/ui/widgets/explorer/InlineFindBar.cpp:65, 139, 377-392`)
+- [x] **UX-020** (`P1` | Keyboard/Focus) - `InlineFindBar` ignores `Escape` once focus moves to any button or toggle (`src/ui/widgets/explorer/InlineFindBar.cpp:65, 139, 377-392`)
   - **Problem:** Tabbing from the find input onto `Prev`, `Next`, `Aa`, `W`, `.*`, or `Replace` and pressing `Escape` fails to close `InlineFindBar` because the event filter only watches `m_findEdit` and `m_replaceEdit`.
-  - **Planned Fix:** Override `InlineFindBar::keyPressEvent()` or install a `Qt::WidgetWithChildrenShortcut` for `Qt::Key_Escape` calling `closeBar()`.
-- [ ] **UX-021** (`P1` | Layout/Clipping) - `InlineFindBar` clips rightmost controls in narrow splits and clips vertically at larger fonts (`src/ui/widgets/explorer/InlineFindBar.cpp:55-151, 347-352`)
+  - **Solution:** Installed a `Qt::WidgetWithChildrenShortcut` for `Qt::Key_Escape` on `InlineFindBar` and overrode `InlineFindBar::keyPressEvent()` so pressing `Escape` closes the bar regardless of which child button, checkbox, or toggle holds focus.
+- [x] **UX-021** (`P1` | Layout/Clipping) - `InlineFindBar` clips rightmost controls in narrow splits and clips vertically at larger fonts (`src/ui/widgets/explorer/InlineFindBar.cpp:55-151, 347-352`)
   - **Problem:** Ten horizontal controls (`~470px` min width) clip `W`, `.*`, and the close button in split panes, while fixed `22px`/`24px` heights clip text vertically at 13-16pt UI fonts.
-  - **Planned Fix:** Compute minimum heights from `QFontMetrics(uiFont)` and wrap secondary toggles onto a compact second row when `availW < sizeHint().width()`.
+  - **Solution:** Added `syncControlMetrics()` deriving button and input heights from `QFontMetrics(ThemeManager::uiFont())` and added a collapsible `#inlineFindOptionsRow` that wraps `All`, `Aa`, `W`, and `.*` onto a compact second row whenever available host width is narrower than the single-row `sizeHint()`.
 - [ ] **UX-022** (`P1` | Keyboard/Focus) - `DisassemblyView` `Space` shortcut hijacks child button and checkbox activation (`src/ui/views/disassembly/DisassemblyView.cpp:449-451`)
   - **Problem:** `spaceShortcut` uses `Qt::WidgetWithChildrenShortcut` on `DisassemblyView`, intercepting `Space` on focused child checkboxes/buttons/combos (`Auto`, `Stepi`, `Nexti`, `Minimap`) and toggling Linear/CFG mode instead.
   - **Planned Fix:** Scope `spaceShortcut` to `m_linearEdit` or bypass when `QApplication::focusWidget()` is a `QAbstractButton` or `QComboBox`.
-- [ ] **UX-023** (`P1` | Keyboard/Focus) - Project Explorer `QTreeView` ignores `Enter`/`Return` (`src/ui/widgets/explorer/ProjectExplorerWidget.cpp:228`)
+- [x] **UX-023** (`P1` | Keyboard/Focus) - Project Explorer `QTreeView` ignores `Enter`/`Return` (`src/ui/widgets/explorer/ProjectExplorerWidget.cpp:228`)
   - **Problem:** `m_treeView` connects only `doubleClicked` (not `activated`), so keyboard users navigating files with arrow keys cannot open files with `Enter`.
-  - **Planned Fix:** Connect `QTreeView::activated` to open files and toggle directory expansion.
-- [ ] **UX-024** (`P1` | Affordance/Feedback) - Synchronous recursive file indexing (up to 25,000 files) freezes GUI thread on first filter keystroke (`src/ui/widgets/explorer/ProjectExplorerActions.cpp:226-251, 274`)
+  - **Solution:** Connected `QTreeView::activated` to `ProjectExplorerWidget::onItemActivated()`, opening files on `Enter`/`Return` (and double-click) while toggling directory expansion on keyboard activation without double-toggling on mouse double-clicks.
+- [x] **UX-024** (`P1` | Affordance/Feedback) - Synchronous recursive file indexing (up to 25,000 files) freezes GUI thread on first filter keystroke (`src/ui/widgets/explorer/ProjectExplorerActions.cpp:226-251, 274`)
   - **Problem:** Typing the first character into `m_explorerFilterEdit` runs `rebuildProjectFileIndex()` synchronously on the main thread, freezing the IDE on large HPC repositories or network filesystems.
-  - **Planned Fix:** Offload directory traversal to `QtConcurrent::run` with a generation token and show a subtle `"Indexing..."` placeholder until results arrive.
+  - **Solution:** Offloaded `collectProjectFiles()` to `QtConcurrent::run` with a generation counter (`m_indexGeneration`) and `QPointer` lifetime guard, displaying a non-interactive muted `"Indexing..."` placeholder row in the filtered tree until the background scan finishes and re-applies the active query.
 - [x] **UX-025** (`P1` | Affordance/Feedback) - Full-width breakpoint, plugin annotation & extmark line highlights are dropped during paint (`src/ui/views/editor/SourceCodeViewOverlays.cpp:73-109, 321-322`)
   - **Problem:** `highlightCurrentLine()` built `fullWidth = true` spans for breakpoints, plugin annotations, and extmarks, but `paintViewportOverlays()` unconditionally skipped every `span.fullWidth` entry.
   - **Solution:** Tagged the active caret line span with `SourceOverlaySpan::isCurrentLine = true` (already drawn behind text by `EditorViewport`) and added a full-width translucent background pass at the start of `SourceCodeView::paintViewportOverlays()` rendering all non-current-line `fullWidth` breakpoint, execution-line, plugin annotation, and extmark line highlights before inline spans and badges.
@@ -148,9 +148,9 @@
 - [ ] **UX-039** (`P2` | Layout/Clipping) - `DisassemblyView` header overflows narrow panes, hardcodes `9pt` CFG font, uses dark-only token highlight & lacks empty states (`src/ui/views/disassembly/DisassemblyView.cpp:135-192`, `src/ui/views/disassembly/DisassemblyViewActions.cpp:285-286`, `src/ui/views/disassembly/DisassemblyAnalysis.cpp:309-311`)
   - **Problem:** `#cutterDisasmHeader` (`~430px+` min width, `30px` fixed height) crushes badge/stats in narrow splits; linear token highlight hardcodes dark `#3a4454`/`#ffd700` on Light themes; CFG cards hardcode `9pt`; idle Linear/CFG/Decompiler views render blank.
   - **Planned Fix:** Collapse secondary mode buttons with font-metric bar heights, branch token highlight colors on `isDark`, use `ThemeManager::codeFont()` in CFG, and add empty-state placeholders across all three views.
-- [ ] **UX-040** (`P2` | Affordance/Feedback) - `InlineFindBar` keeps Replace enabled on read-only buffers and hides regex errors behind bare `"err"` (`src/ui/widgets/explorer/InlineFindBar.cpp:142-155`, `src/ui/widgets/explorer/InlineFindBarSearch.cpp:211, 457-464`)
+- [x] **UX-040** (`P2` | Affordance/Feedback) - `InlineFindBar` keeps Replace enabled on read-only buffers and hides regex errors behind bare `"err"` (`src/ui/widgets/explorer/InlineFindBar.cpp:142-155`, `src/ui/widgets/explorer/InlineFindBarSearch.cpp:211, 457-464`)
   - **Problem:** Replace controls stay enabled on read-only documents and silently do nothing; invalid regex patterns show only `"err"` without `errorString()` tooltip or error border.
-  - **Planned Fix:** Disable Replace controls with tooltip `"Buffer is read-only"` when `hostIsReadOnly()`, and expose `re.errorString()` in tooltip + `pal.errorHex` border.
+  - **Solution:** Added `syncReadOnlyState()` disabling Replace input and buttons with `"Buffer is read-only"` tooltips (plus `:disabled` palette styling) whenever `hostIsReadOnly()` is true, and populated `m_regexErrorString` on invalid regular expressions to display `re.errorString()` in tooltips alongside a `pal.errorHex` `gl_invalid_regex` border on `#inlineFindEdit`.
 - [x] **UX-041** (`P2` | Affordance/Feedback) - `VimExCommandBar` swallows failed Ex commands and stays open on `Tab` (`src/ui/widgets/editor/VimExCommandBar.cpp:24, 88-137`, `src/ui/views/editor/SourceCodeView.cpp:93-95`)
   - **Problem:** Failed/unknown Ex commands close silently with zero feedback, `Tab` moves focus away leaving the bar floating open, and fixed `28px` height clips enlarged fonts.
   - **Solution:** Added an inline `#vimExErrorLabel` (`showError()` / `clearError()`) to `VimExCommandBar` that keeps the bar open with `E492: Not an editor command` feedback whenever `SourceCodeView::executeExCommand()` returns `false` (clearing automatically on text edits), consumed `Tab`/`Shift+Tab` while closing on `QEvent::FocusOut`, derived bar height from `QFontMetrics(ThemeManager::codeFont())`, and guarded `updatePositionAndStyle()` against re-entrant `QEvent::FontChange` recursion.

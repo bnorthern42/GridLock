@@ -11,6 +11,7 @@
 
 #include <algorithm>
 
+#include <QApplication>
 #include <QBrush>
 #include <QDir>
 #include <QDirIterator>
@@ -22,10 +23,13 @@
 #include <QInputDialog>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMetaObject>
+#include <QPointer>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSettings>
 #include <QStandardItem>
+#include <QtConcurrent/QtConcurrentRun>
 
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
@@ -223,16 +227,15 @@ QFileInfo ProjectExplorerWidget::fileInfoForIndex(const QModelIndex& index) cons
   return m_fileSystemModel ? m_fileSystemModel->fileInfo(index) : QFileInfo();
 }
 
-void ProjectExplorerWidget::rebuildProjectFileIndex() {
-  m_indexedFiles.clear();
-  m_fileIndexDirty = false;
-  if (m_rootPath.isEmpty()) return;
-  const QDir rootDir(m_rootPath);
-  if (!rootDir.exists()) return;
+QVector<std::pair<QString, QString>> ProjectExplorerWidget::collectProjectFiles(const QString& rootPath) {
+  QVector<std::pair<QString, QString>> result;
+  if (rootPath.isEmpty()) return result;
+  const QDir rootDir(rootPath);
+  if (!rootDir.exists()) return result;
 
   constexpr int kMaxIndexedFiles = 25000;
-  QStringList pendingDirs = {m_rootPath};
-  while (!pendingDirs.isEmpty() && m_indexedFiles.size() < kMaxIndexedFiles) {
+  QStringList pendingDirs = {rootPath};
+  while (!pendingDirs.isEmpty() && result.size() < kMaxIndexedFiles) {
     const QString curPath = pendingDirs.takeFirst();
     const QDir curDir(curPath);
     const QFileInfoList entries = curDir.entryInfoList(
@@ -243,11 +246,42 @@ void ProjectExplorerWidget::rebuildProjectFileIndex() {
       if (fi.isDir()) {
         if (!isIgnoredDirectoryName(fi.fileName())) pendingDirs.append(fi.absoluteFilePath());
       } else {
-        m_indexedFiles.append({rootDir.relativeFilePath(fi.absoluteFilePath()), fi.absoluteFilePath()});
-        if (m_indexedFiles.size() >= kMaxIndexedFiles) break;
+        result.append({rootDir.relativeFilePath(fi.absoluteFilePath()), fi.absoluteFilePath()});
+        if (result.size() >= kMaxIndexedFiles) break;
       }
     }
   }
+  return result;
+}
+
+void ProjectExplorerWidget::rebuildProjectFileIndex() {
+  ++m_indexGeneration;
+  m_indexedFiles.clear();
+  m_fileIndexDirty = false;
+  if (m_rootPath.isEmpty() || !QDir(m_rootPath).exists()) {
+    m_indexingInProgress = false;
+    return;
+  }
+  m_indexingInProgress = true;
+  const uint64_t gen = m_indexGeneration;
+  const QString root = m_rootPath;
+  QPointer<ProjectExplorerWidget> self(this);
+  (void)QtConcurrent::run([self, gen, root]() {
+    auto files = collectProjectFiles(root);
+    if (!self) return;
+    QMetaObject::invokeMethod(
+        self,
+        [self, gen, files = std::move(files)]() mutable {
+          if (!self || self->m_indexGeneration != gen) return;
+          self->m_indexedFiles = std::move(files);
+          self->m_indexingInProgress = false;
+          if (self->m_explorerFilterEdit && !self->m_explorerFilterEdit->text().trimmed().isEmpty() &&
+              !self->isSymbolsMode() && !self->isStringsMode()) {
+            self->applyExplorerFilter(self->m_explorerFilterEdit->text());
+          }
+        },
+        Qt::QueuedConnection);
+  });
 }
 
 /** @brief Applies the unified explorer filter bar query to whichever page is active. */
@@ -271,7 +305,18 @@ void ProjectExplorerWidget::applyExplorerFilter(const QString& filterText) {
     return;
   }
 
-  if (m_fileIndexDirty) rebuildProjectFileIndex();
+  if (m_fileIndexDirty && !m_indexingInProgress) rebuildProjectFileIndex();
+  if (m_indexingInProgress) {
+    m_filteredFileModel->clear();
+    m_filteredFileModel->setHorizontalHeaderLabels({QStringLiteral("Name")});
+    auto* placeholder = new QStandardItem(tr("Indexing..."));
+    placeholder->setFlags(Qt::NoItemFlags);
+    const auto pal = gridlock::core::ThemeManager::activePalette();
+    placeholder->setForeground(QBrush(QColor(pal.mutedTextHex)));
+    m_filteredFileModel->invisibleRootItem()->appendRow(placeholder);
+    if (m_treeView->model() != m_filteredFileModel) m_treeView->setModel(m_filteredFileModel);
+    return;
+  }
 
   struct ScoredMatch {
     int score = 0;
@@ -460,6 +505,8 @@ void ProjectExplorerWidget::setRootPath(const QString& path) {
   const QString resolvedDir =
       !dirInfo.canonicalFilePath().isEmpty() ? dirInfo.canonicalFilePath() : QDir::cleanPath(dirInfo.absoluteFilePath());
   m_rootPath = resolvedDir;
+  ++m_indexGeneration;
+  m_indexingInProgress = false;
   m_fileIndexDirty = true;
 
   if (m_fileSystemModel && m_treeView) {
@@ -484,8 +531,20 @@ void ProjectExplorerWidget::onDoubleClicked(const QModelIndex& index) {
   if (info.isFile()) emit fileDoubleClicked(info.absoluteFilePath());
 }
 
+void ProjectExplorerWidget::onItemActivated(const QModelIndex& index) {
+  if (!index.isValid()) return;
+  const QFileInfo info = fileInfoForIndex(index);
+  if (info.isFile()) {
+    emit fileDoubleClicked(info.absoluteFilePath());
+  } else if (info.isDir() && m_treeView && QApplication::mouseButtons() == Qt::NoButton) {
+    m_treeView->setExpanded(index, !m_treeView->isExpanded(index));
+  }
+}
+
 void ProjectExplorerWidget::refreshTreeViewPath(const QString& focusPath) {
   if (!m_fileSystemModel || !m_treeView) return;
+  ++m_indexGeneration;
+  m_indexingInProgress = false;
   m_fileIndexDirty = true;
   const QString root = !m_rootPath.isEmpty() ? m_rootPath : m_fileSystemModel->rootPath();
   m_fileSystemModel->setRootPath(QString());

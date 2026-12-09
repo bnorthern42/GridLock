@@ -9,11 +9,14 @@
 
 #include <QColor>
 #include <QEvent>
+#include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QPalette>
 #include <QRegularExpression>
 #include <QScrollBar>
+#include <QShortcut>
+#include <QStyle>
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QVBoxLayout>
@@ -43,7 +46,8 @@ void InlineFindBar::initUi() {
     rootLayout->setSpacing(4);
 
     auto* findRow = new QWidget(this);
-    auto* layout = new QHBoxLayout(findRow);
+    m_findRowLayout = new QHBoxLayout(findRow);
+    auto* layout = m_findRowLayout;
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(4);
 
@@ -52,7 +56,6 @@ void InlineFindBar::initUi() {
     m_toggleReplaceBtn->setText(QStringLiteral(">"));
     m_toggleReplaceBtn->setToolTip(tr("Toggle Replace (Ctrl+H)"));
     m_toggleReplaceBtn->setCheckable(true);
-    m_toggleReplaceBtn->setFixedSize(20, 24);
     m_toggleReplaceBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
     layout->addWidget(m_toggleReplaceBtn);
 
@@ -60,8 +63,7 @@ void InlineFindBar::initUi() {
     m_findEdit->setObjectName(QStringLiteral("inlineFindEdit"));
     m_findEdit->setPlaceholderText(tr("Find..."));
     m_findEdit->setClearButtonEnabled(true);
-    m_findEdit->setMinimumWidth(145);
-    m_findEdit->setFixedHeight(24);
+    m_findEdit->setMinimumWidth(110);
     m_findEdit->installEventFilter(this);
     layout->addWidget(m_findEdit, 1);
 
@@ -74,20 +76,17 @@ void InlineFindBar::initUi() {
     m_prevBtn = new QPushButton(tr("Prev"), findRow);
     m_prevBtn->setObjectName(QStringLiteral("inlineFindPrevBtn"));
     m_prevBtn->setToolTip(tr("Previous Match (Shift+Enter)"));
-    m_prevBtn->setFixedHeight(24);
     layout->addWidget(m_prevBtn);
 
     m_nextBtn = new QPushButton(tr("Next"), findRow);
     m_nextBtn->setObjectName(QStringLiteral("inlineFindNextBtn"));
     m_nextBtn->setToolTip(tr("Next Match (Enter)"));
-    m_nextBtn->setFixedHeight(24);
     layout->addWidget(m_nextBtn);
 
     if (m_sourceView) {
         m_selectAllBtn = new QPushButton(tr("All"), findRow);
         m_selectAllBtn->setObjectName(QStringLiteral("inlineFindSelectAllBtn"));
         m_selectAllBtn->setToolTip(tr("Select All Matches into Multi-Cursor SelectionSet"));
-        m_selectAllBtn->setFixedHeight(24);
         layout->addWidget(m_selectAllBtn);
         connect(m_selectAllBtn, &QPushButton::clicked, this, &InlineFindBar::selectAllMatches);
     }
@@ -103,7 +102,6 @@ void InlineFindBar::initUi() {
     m_wholeWordBtn->setText(QStringLiteral("W"));
     m_wholeWordBtn->setToolTip(tr("Match Whole Word"));
     m_wholeWordBtn->setCheckable(true);
-    m_wholeWordBtn->setFixedHeight(22);
     m_wholeWordBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
     layout->addWidget(m_wholeWordBtn);
 
@@ -113,16 +111,23 @@ void InlineFindBar::initUi() {
     m_regexBtn->setText(QStringLiteral(".*"));
     m_regexBtn->setToolTip(tr("Use Regular Expression"));
     m_regexBtn->setCheckable(true);
-    m_regexBtn->setFixedHeight(22);
     m_regexBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
     layout->addWidget(m_regexBtn);
 
     m_closeBtn = new QPushButton(QStringLiteral("×"), findRow);
     m_closeBtn->setObjectName(QStringLiteral("inlineFindCloseBtn"));
     m_closeBtn->setToolTip(tr("Close Find Bar (Esc)"));
-    m_closeBtn->setFixedSize(24, 24);
     layout->addWidget(m_closeBtn);
     rootLayout->addWidget(findRow);
+
+    m_optionsRow = new QWidget(this);
+    m_optionsRow->setObjectName(QStringLiteral("inlineFindOptionsRow"));
+    m_optionsLayout = new QHBoxLayout(m_optionsRow);
+    m_optionsLayout->setContentsMargins(24, 0, 0, 0);
+    m_optionsLayout->setSpacing(4);
+    m_optionsLayout->addStretch(1);
+    m_optionsRow->hide();
+    rootLayout->addWidget(m_optionsRow);
 
     m_replaceRow = new QWidget(this);
     m_replaceRow->setObjectName(QStringLiteral("inlineReplaceRow"));
@@ -134,25 +139,29 @@ void InlineFindBar::initUi() {
     m_replaceEdit->setObjectName(QStringLiteral("inlineReplaceEdit"));
     m_replaceEdit->setPlaceholderText(tr("Replace..."));
     m_replaceEdit->setClearButtonEnabled(true);
-    m_replaceEdit->setMinimumWidth(145);
-    m_replaceEdit->setFixedHeight(24);
+    m_replaceEdit->setMinimumWidth(110);
     m_replaceEdit->installEventFilter(this);
     replaceLayout->addWidget(m_replaceEdit, 1);
 
     m_replaceOneBtn = new QPushButton(tr("Replace"), m_replaceRow);
     m_replaceOneBtn->setObjectName(QStringLiteral("inlineReplaceOneBtn"));
     m_replaceOneBtn->setToolTip(tr("Replace Current Match"));
-    m_replaceOneBtn->setFixedHeight(24);
     replaceLayout->addWidget(m_replaceOneBtn);
 
     m_replaceAllBtn = new QPushButton(tr("Replace All"), m_replaceRow);
     m_replaceAllBtn->setObjectName(QStringLiteral("inlineReplaceAllBtn"));
     m_replaceAllBtn->setToolTip(tr("Replace All Matches"));
-    m_replaceAllBtn->setFixedHeight(24);
     replaceLayout->addWidget(m_replaceAllBtn);
 
     m_replaceRow->hide();
     rootLayout->addWidget(m_replaceRow);
+
+    auto* escShortcut = new QShortcut(QKeySequence(Qt::Key_Escape), this);
+    escShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(escShortcut, &QShortcut::activated, this, &InlineFindBar::closeBar);
+
+    syncControlMetrics();
+    syncReadOnlyState();
 
     connect(m_toggleReplaceBtn, &QToolButton::toggled, this, &InlineFindBar::setReplaceVisible);
     connect(m_findEdit, &QLineEdit::textChanged, this, [this]() { recomputeMatches(true); });
@@ -220,6 +229,7 @@ void InlineFindBar::openAndFocus() {
     if (!selected.isEmpty() && !selected.contains(QChar(0x2029)) && !selected.contains(QLatin1Char('\n'))) {
         if (m_findEdit->text() != selected) m_findEdit->setText(selected);
     }
+    syncReadOnlyState();
     updatePositionAndStyle();
     show();
     raise();
@@ -241,7 +251,69 @@ void InlineFindBar::setReplaceVisible(bool visible) {
     }
     if (m_toggleReplaceBtn) m_toggleReplaceBtn->setText(visible ? QStringLiteral("v") : QStringLiteral(">"));
     if (m_replaceRow) m_replaceRow->setVisible(visible);
+    syncReadOnlyState();
     if (isVisible()) updatePositionAndStyle();
+}
+
+void InlineFindBar::syncReadOnlyState() {
+    const bool ro = hostIsReadOnly();
+    const QString roTip = tr("Buffer is read-only");
+    if (m_replaceEdit) {
+        m_replaceEdit->setEnabled(!ro);
+        m_replaceEdit->setToolTip(ro ? roTip : tr("Replacement text"));
+    }
+    if (m_replaceOneBtn) {
+        m_replaceOneBtn->setEnabled(!ro);
+        m_replaceOneBtn->setToolTip(ro ? roTip : tr("Replace Current Match"));
+    }
+    if (m_replaceAllBtn) {
+        m_replaceAllBtn->setEnabled(!ro);
+        m_replaceAllBtn->setToolTip(ro ? roTip : tr("Replace All Matches"));
+    }
+}
+
+void InlineFindBar::syncControlMetrics() {
+    const QFont uiF = gridlock::core::ThemeManager::uiFont();
+    const int fmH = QFontMetrics(uiF).height();
+    const int ctrlH = (std::max)(24, fmH + 8);
+    const int pillH = (std::max)(22, fmH + 6);
+    if (m_toggleReplaceBtn) m_toggleReplaceBtn->setFixedSize((std::max)(20, ctrlH - 4), ctrlH);
+    if (m_findEdit) m_findEdit->setMinimumHeight(ctrlH);
+    if (m_replaceEdit) m_replaceEdit->setMinimumHeight(ctrlH);
+    if (m_prevBtn) m_prevBtn->setMinimumHeight(ctrlH);
+    if (m_nextBtn) m_nextBtn->setMinimumHeight(ctrlH);
+    if (m_selectAllBtn) m_selectAllBtn->setMinimumHeight(ctrlH);
+    if (m_replaceOneBtn) m_replaceOneBtn->setMinimumHeight(ctrlH);
+    if (m_replaceAllBtn) m_replaceAllBtn->setMinimumHeight(ctrlH);
+    if (m_wholeWordBtn) m_wholeWordBtn->setMinimumHeight(pillH);
+    if (m_regexBtn) m_regexBtn->setMinimumHeight(pillH);
+    if (m_closeBtn) m_closeBtn->setFixedSize(ctrlH, ctrlH);
+}
+
+void InlineFindBar::setOptionsWrapped(bool wrapped) {
+    if (m_optionsWrapped == wrapped || !m_findRowLayout || !m_optionsLayout || !m_optionsRow) return;
+    m_optionsWrapped = wrapped;
+    QVector<QWidget*> optWidgets;
+    if (m_selectAllBtn) optWidgets.append(m_selectAllBtn);
+    if (m_caseCheck) optWidgets.append(m_caseCheck);
+    if (m_wholeWordBtn) optWidgets.append(m_wholeWordBtn);
+    if (m_regexBtn) optWidgets.append(m_regexBtn);
+    if (wrapped) {
+        int insertAt = 0;
+        for (QWidget* w : optWidgets) {
+            m_findRowLayout->removeWidget(w);
+            m_optionsLayout->insertWidget(insertAt++, w);
+        }
+        m_optionsRow->show();
+    } else {
+        int closeIdx = m_findRowLayout->indexOf(m_closeBtn);
+        if (closeIdx < 0) closeIdx = m_findRowLayout->count();
+        for (QWidget* w : optWidgets) {
+            m_optionsLayout->removeWidget(w);
+            m_findRowLayout->insertWidget(closeIdx++, w);
+        }
+        m_optionsRow->hide();
+    }
 }
 
 bool InlineFindBar::isReplaceVisible() const { return m_replaceRow && !m_replaceRow->isHidden(); }
@@ -318,6 +390,8 @@ void InlineFindBar::updatePositionAndStyle() {
 
     const QFont uiF = gridlock::core::ThemeManager::uiFont();
     setFont(uiF);
+    syncControlMetrics();
+    syncReadOnlyState();
     const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
     const qreal uiPt = (std::max)(8.5, uiF.pointSizeF() - 1.0);
     const QString accentHoverHex =
@@ -326,6 +400,8 @@ void InlineFindBar::updatePositionAndStyle() {
     setStyleSheet(QStringLiteral(
         "QWidget#InlineFindBar { background-color: %1; border: 1px solid %4; border-radius: 4px; font-family: %8; }"
         "QWidget#InlineFindBar QLineEdit { background-color: %2; color: %3; border: 1px solid %4; border-radius: 3px; padding: 1px 6px; font-size: %9pt; font-family: %8; }"
+        "QWidget#InlineFindBar QLineEdit[gl_invalid_regex=\"true\"] { border: 1.5px solid %11; }"
+        "QWidget#InlineFindBar QLineEdit:disabled, QWidget#InlineFindBar QPushButton:disabled { background-color: %12; color: %13; border: 1px solid %4; }"
         "QWidget#InlineFindBar QPushButton { background-color: %2; color: %3; border: 1px solid %4; border-radius: 3px; padding: 1px 6px; font-size: %9pt; font-family: %8; text-transform: none; }"
         "QWidget#InlineFindBar QToolButton[gl_search_filter_pill=\"true\"], QWidget#InlineFindBar QToolButton#inlineFindToggleReplaceBtn {"
         "  background-color: %2; color: %3; border: 1px solid %4; border-radius: 3px; padding: 1px 5px; font-size: %9pt; font-weight: 600; font-family: %8; text-transform: none; }"
@@ -338,18 +414,34 @@ void InlineFindBar::updatePositionAndStyle() {
                       .arg(pal.headerHex, pal.inputHex, pal.textHex, pal.borderHex,
                            pal.accentHex, pal.accentTextHex, pal.hoverHex, uiStack)
                       .arg(uiPt, 0, 'f', 1)
-                      .arg(accentHoverHex));
+                      .arg(accentHoverHex, pal.errorHex, pal.disabledBgHex, pal.disabledTextHex));
 
     QScrollBar* vsb = m_sourceView ? m_sourceView->verticalScrollBar() : (m_editor ? m_editor->verticalScrollBar() : nullptr);
     QWidget* vp = m_sourceView ? m_sourceView->viewport() : (m_editor ? m_editor->viewport() : nullptr);
     const int sbW = (vsb && vsb->isVisible()) ? vsb->width() : 14;
     const int leftInset = vp ? vp->geometry().left() : 0;
     const int availW = (std::max)(220, hw->width() - leftInset - sbW - 12);
-    const int barW = std::clamp(sizeHint().width(), 240, (std::min)(510, availW));
+
+    setOptionsWrapped(false);
+    const int singleRowW = sizeHint().width();
+    if (availW < singleRowW) {
+        setOptionsWrapped(true);
+    }
+
+    const int barW = std::clamp(sizeHint().width(), 220, (std::min)(520, availW));
     const int barH = (std::max)(32, sizeHint().height());
     const int x = (std::max)(leftInset + 4, hw->width() - sbW - barW - 8);
     const int y = hw->contentsRect().top() + 6;
     setGeometry(x, y, barW, barH);
+}
+
+void InlineFindBar::keyPressEvent(QKeyEvent* event) {
+    if (event && event->key() == Qt::Key_Escape) {
+        closeBar();
+        event->accept();
+        return;
+    }
+    QWidget::keyPressEvent(event);
 }
 
 bool InlineFindBar::eventFilter(QObject* watched, QEvent* event) {

@@ -225,7 +225,7 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
 
   connect(m_openFolderBtn, &QPushButton::clicked, this, &ProjectExplorerWidget::onOpenFolder);
   connect(m_collapseAllBtn, &QPushButton::clicked, m_treeView, &QTreeView::collapseAll);
-  connect(m_treeView, &QTreeView::doubleClicked, this, &ProjectExplorerWidget::onDoubleClicked);
+  connect(m_treeView, &QTreeView::activated, this, &ProjectExplorerWidget::onItemActivated);
   connect(m_treeView, &QTreeView::customContextMenuRequested, this, &ProjectExplorerWidget::onTreeCustomContextMenu);
 
   auto* renameShortcut = new QShortcut(QKeySequence(Qt::Key_F2), m_treeView);
@@ -256,6 +256,8 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
 }
 
 ProjectExplorerWidget::~ProjectExplorerWidget() {
+  ++m_indexGeneration;
+  m_indexingInProgress = false;
   if (m_treeView) m_treeView->setModel(nullptr);
   if (m_fileSystemModel) {
     m_fileSystemModel->setIconProvider(nullptr);

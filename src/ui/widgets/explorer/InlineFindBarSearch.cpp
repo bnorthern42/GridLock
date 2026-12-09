@@ -10,6 +10,7 @@
 
 #include <QRegularExpression>
 #include <QScopedValueRollback>
+#include <QStyle>
 #include <QTextCursor>
 #include <QTextDocument>
 
@@ -355,11 +356,14 @@ void InlineFindBar::recomputeMatches(bool preserveNearestToCursor) {
     }
 
     if (m_sourceView) {
+        m_regexErrorString.clear();
         bool valid = true;
         m_byteMatches = findAll(m_sourceView->bufferEngine().piece_table(), query,
                                 isCaseSensitive(), isWholeWord(), isRegex(), &valid);
         if (!valid) {
             m_invalidRegex = true;
+            const QRegularExpression re = buildInlineRegex(query, isCaseSensitive(), isWholeWord(), isRegex());
+            m_regexErrorString = re.errorString();
             updateMatchLabel();
             emit matchesUpdated();
             return;
@@ -382,12 +386,14 @@ void InlineFindBar::recomputeMatches(bool preserveNearestToCursor) {
         return;
     }
 
+    m_regexErrorString.clear();
     const QString docText = hostPlainText();
     if (isWholeWord() || isRegex()) {
         bool valid = false;
         const QRegularExpression re = buildInlineRegex(query, isCaseSensitive(), isWholeWord(), isRegex(), &valid);
         if (!valid || !re.isValid()) {
             m_invalidRegex = true;
+            m_regexErrorString = re.errorString();
             updateMatchLabel();
             if (m_editor && !m_externalSelectionSync && isVisible()) m_editor->setExtraSelections({});
             emit matchesUpdated();
@@ -455,8 +461,20 @@ void InlineFindBar::focusActiveMatch(bool moveEditorCursor) {
 }
 
 void InlineFindBar::updateMatchLabel() {
+    if (m_findEdit) {
+        const bool wasInvalid = m_findEdit->property("gl_invalid_regex").toBool();
+        if (wasInvalid != m_invalidRegex) {
+            m_findEdit->setProperty("gl_invalid_regex", m_invalidRegex);
+            if (m_findEdit->style()) {
+                m_findEdit->style()->unpolish(m_findEdit);
+                m_findEdit->style()->polish(m_findEdit);
+            }
+        }
+        m_findEdit->setToolTip(m_invalidRegex ? tr("Invalid regular expression: %1").arg(m_regexErrorString) : QString());
+    }
     if (!m_matchLabel) return;
     const int total = matchCount();
+    m_matchLabel->setToolTip(m_invalidRegex ? m_regexErrorString : QString());
     if (m_invalidRegex) m_matchLabel->setText(tr("err"));
     else if (searchText().isEmpty()) m_matchLabel->setText(QString());
     else if (total == 0 || m_activeMatchIndex < 0) m_matchLabel->setText(QStringLiteral("0/0"));

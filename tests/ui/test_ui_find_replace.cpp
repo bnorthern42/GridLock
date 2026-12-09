@@ -18,6 +18,7 @@
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QToolButton>
+#include <QTreeView>
 #include <QTreeWidget>
 #include <QtTest/QtTest>
 
@@ -30,6 +31,7 @@
 #include "ui/mainwindow/MainWindow.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
 #include "ui/widgets/explorer/InlineFindBar.hpp"
+#include "ui/widgets/explorer/ProjectExplorerWidget.hpp"
 
 void TestMainWindowUI::testInlineFindReplaceAndFindInFilesDockSync() {
   QTemporaryDir cfgDir;
@@ -252,6 +254,78 @@ void TestMainWindowUI::testInlineFindReplaceAndFindInFilesDockSync() {
   QFile feCheck(excludedFile);
   QVERIFY(feCheck.open(QIODevice::ReadOnly | QIODevice::Text));
   QCOMPARE(QString::fromUtf8(feCheck.readAll()), QStringLiteral("int foo = 999;\n"));
+
+  // 3. UX-020/021/040: InlineFindBar Escape from focused toggle button, responsive options wrap,
+  //    read-only Replace disabling + tooltip, and invalid regex error tooltip + border property.
+  {
+    gridlock::ui::SourceCodeView roView;
+    roView.resize(300, 260);
+    roView.setPlainText(QStringLiteral("alpha beta gamma\n"));
+    roView.setReadOnly(true);
+    roView.show();
+    auto* roFind = roView.findBar();
+    QVERIFY(roFind != nullptr);
+    roFind->openReplaceAndFocus();
+    QApplication::processEvents();
+    QVERIFY(roFind->isVisible());
+    QVERIFY(roFind->isOptionsRowWrapped());
+
+    auto* roReplEdit = roFind->findChild<QLineEdit*>(QStringLiteral("inlineReplaceEdit"));
+    auto* roReplOne = roFind->findChild<QPushButton*>(QStringLiteral("inlineReplaceOneBtn"));
+    auto* roReplAll = roFind->findChild<QPushButton*>(QStringLiteral("inlineReplaceAllBtn"));
+    QVERIFY(roReplEdit && roReplOne && roReplAll);
+    QVERIFY(!roReplEdit->isEnabled() && !roReplOne->isEnabled() && !roReplAll->isEnabled());
+    QVERIFY(roReplOne->toolTip().contains(QStringLiteral("read-only"), Qt::CaseInsensitive));
+
+    roFind->setRegex(true);
+    roFind->setSearchText(QStringLiteral("[unclosed"));
+    QApplication::processEvents();
+    QVERIFY(roFind->findEdit()->property("gl_invalid_regex").toBool());
+    QVERIFY(!roFind->findEdit()->toolTip().isEmpty());
+    QVERIFY(!roFind->regexErrorString().isEmpty());
+
+    roView.resize(900, 260);
+    QApplication::processEvents();
+    QVERIFY(!roFind->isOptionsRowWrapped());
+
+    // Pressing Escape while focus is on the Regex toggle button must close InlineFindBar.
+    roFind->regexButton()->setFocus();
+    QTest::keyClick(roFind->regexButton(), Qt::Key_Escape);
+    QApplication::processEvents();
+    QVERIFY(!roFind->isVisible());
+  }
+
+  // 4. UX-023/024: ProjectExplorerWidget Enter (activated) file opening and async file filter indexing.
+  {
+    gridlock::ui::ProjectExplorerWidget explorer;
+    explorer.resize(320, 480);
+    explorer.show();
+    explorer.setRootPath(wsDir.path());
+    QApplication::processEvents();
+
+    auto* filterEdit = explorer.findChild<QLineEdit*>(QStringLiteral("explorerFilterEdit"));
+    auto* treeView = explorer.findChild<QTreeView*>();
+    QVERIFY(filterEdit != nullptr && treeView != nullptr);
+
+    QSignalSpy openSpy(&explorer, &gridlock::ui::ProjectExplorerWidget::fileDoubleClicked);
+    filterEdit->setText(QStringLiteral("alpha.cpp"));
+    QTRY_VERIFY_WITH_TIMEOUT(treeView->model() != nullptr && treeView->model()->rowCount() >= 1 &&
+                                 treeView->model()->index(0, 0).data().toString() != QStringLiteral("Indexing..."),
+                             3000);
+
+    // Locate the leaf item for alpha.cpp in the filtered model and activate via Enter/Return.
+    QModelIndex targetIdx = treeView->model()->index(0, 0);
+    while (treeView->model()->rowCount(targetIdx) > 0) {
+      targetIdx = treeView->model()->index(0, 0, targetIdx);
+    }
+    QVERIFY(targetIdx.isValid());
+    treeView->setCurrentIndex(targetIdx);
+    treeView->setFocus();
+    QTest::keyClick(treeView, Qt::Key_Return);
+    QApplication::processEvents();
+    QCOMPARE(openSpy.count(), 1);
+    QVERIFY(openSpy.at(0).at(0).toString().endsWith(QStringLiteral("alpha.cpp")));
+  }
 
   mw.hide();
 }
