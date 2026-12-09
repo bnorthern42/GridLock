@@ -386,6 +386,7 @@ void MainWindow::ensureTargetBinaryCompiledAsync(std::function<void(bool)> onCom
     updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("COMPILING..."));
     timeoutTimer->start();
     m_buildDiagnosticsDock->startBuildCommand(spec, QStringLiteral("COMPILING..."));
+    updateDebugToolbarState();
 }
 
 /** @brief Compiles the active C/C++ MPI target on-demand while keeping the Qt event loop responsive. */
@@ -411,6 +412,7 @@ bool MainWindow::ensureTargetBinaryCompiled() {
     });
     if (!state->finished) loop.exec();
     if (self && self->m_activeCompileLoop == &loop) self->m_activeCompileLoop.clear();
+    if (self && !self->m_isShuttingDown && !self->m_isClosing) self->updateDebugToolbarState();
     disconnect(destroyConn);
     if (quitConn) disconnect(quitConn);
     if (!self || self->m_isShuttingDown || self->m_isClosing) {
@@ -611,6 +613,7 @@ bool MainWindow::buildTargetWorkflow() {
     const QString sysName = gridlock::core::BuildProfileManager::buildSystemName(spec.buildSystem);
     activateBottomTab(m_buildDiagnosticsDock);
     m_buildDiagnosticsDock->startBuildCommand(spec, QStringLiteral("BUILDING [%1]").arg(sysName));
+    updateDebugToolbarState();
     updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("BUILDING [%1]").arg(sysName));
     return true;
 }
@@ -625,6 +628,7 @@ bool MainWindow::cleanTargetWorkflow() {
     const QString sysName = gridlock::core::BuildProfileManager::buildSystemName(spec.buildSystem);
     activateBottomTab(m_buildDiagnosticsDock);
     m_buildDiagnosticsDock->startBuildCommand(spec, QStringLiteral("CLEANING [%1]").arg(sysName));
+    updateDebugToolbarState();
     updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("CLEANING [%1]").arg(sysName));
     return true;
 }
@@ -645,6 +649,7 @@ bool MainWindow::rebuildTargetWorkflow() {
     const QString sysName = gridlock::core::BuildProfileManager::buildSystemName(buildSpec.buildSystem);
     activateBottomTab(m_buildDiagnosticsDock);
     m_buildDiagnosticsDock->startBuildCommand(chained, QStringLiteral("REBUILDING [%1]").arg(sysName));
+    updateDebugToolbarState();
     updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("BUILDING [%1]").arg(sysName));
     return true;
 }
@@ -666,6 +671,7 @@ bool MainWindow::reconfigureTargetWorkflow() {
     const auto kind = gridlock::core::BuildProfileManager::detectBuildSystem(probe, wsRoot);
     const QString sysName = gridlock::core::BuildProfileManager::buildSystemName(kind);
     const bool ok = m_buildDiagnosticsDock->reconfigureProject(probe);
+    if (ok) updateDebugToolbarState();
     updateStatusTelemetry(m_currentSeekOrPc,
                           ok ? QStringLiteral("RECONFIGURING [%1]").arg(sysName)
                              : QStringLiteral("RECONFIGURE UNAVAILABLE"));

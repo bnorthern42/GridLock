@@ -168,6 +168,7 @@ void MainWindow::openPreferences() {
     connect(&dlg, &PreferencesDialog::preferencesChanged, this, [this]() {
         if (m_projectExplorerWidget) m_projectExplorerWidget->reloadStyle();
         gridlock::core::managers::ThemeManager::instance().applyThemeAndFonts();
+        propagateThemeToAllWidgets();
         if (m_terminalDock) {
             const auto ts = gridlock::core::ConfigManager::instance().terminalSettings();
             m_terminalDock->setCustomFont(ts.fontFamily, ts.fontSize);
@@ -258,24 +259,30 @@ void MainWindow::openStructLayoutInspector(const QString& initialStruct) {
         });
     }
     m_structLayoutDialog->reloadStyle();
-    QStringList availableTypes;
-    if (!m_activeWorkspaceDir.isEmpty()) {
-        gridlock::core::utils::SearchEverywhereEngine symEngine;
-        auto* sv = m_editorTabManager ? m_editorTabManager->currentSourceCodeView() : nullptr;
-        const QString activeFile = sv ? sv->currentFile() : QString();
-        const QString activeText = sv ? sv->toPlainText() : QString();
-        const auto syms = symEngine.collectSymbols(m_activeWorkspaceDir, activeFile, activeText);
-        for (const auto& sym : syms) {
-            if (sym.kind == QLatin1String("struct") || sym.kind == QLatin1String("class") ||
-                sym.kind == QLatin1String("union")) {
-                availableTypes.append(sym.name);
+    {
+        struct ScopedWaitCursor {
+            ScopedWaitCursor() { QApplication::setOverrideCursor(Qt::WaitCursor); }
+            ~ScopedWaitCursor() { QApplication::restoreOverrideCursor(); }
+        } const waitCursor;
+        QStringList availableTypes;
+        if (!m_activeWorkspaceDir.isEmpty()) {
+            gridlock::core::utils::SearchEverywhereEngine symEngine;
+            auto* sv = m_editorTabManager ? m_editorTabManager->currentSourceCodeView() : nullptr;
+            const QString activeFile = sv ? sv->currentFile() : QString();
+            const QString activeText = sv ? sv->toPlainText() : QString();
+            const auto syms = symEngine.collectSymbols(m_activeWorkspaceDir, activeFile, activeText);
+            for (const auto& sym : syms) {
+                if (sym.kind == QLatin1String("struct") || sym.kind == QLatin1String("class") ||
+                    sym.kind == QLatin1String("union")) {
+                    availableTypes.append(sym.name);
+                }
             }
         }
-    }
-    if (!initialStruct.trimmed().isEmpty()) availableTypes.append(initialStruct.trimmed());
-    m_structLayoutDialog->setAvailableTypes(availableTypes);
-    if (!initialStruct.trimmed().isEmpty()) {
-        (void)m_structLayoutDialog->inspectStruct(initialStruct.trimmed());
+        if (!initialStruct.trimmed().isEmpty()) availableTypes.append(initialStruct.trimmed());
+        m_structLayoutDialog->setAvailableTypes(availableTypes);
+        if (!initialStruct.trimmed().isEmpty()) {
+            (void)m_structLayoutDialog->inspectStruct(initialStruct.trimmed());
+        }
     }
     m_structLayoutDialog->show();
     m_structLayoutDialog->raise();
@@ -528,7 +535,7 @@ void MainWindow::onTutorialLaunchRequested(const QString& absoluteFilePath) {
         isFort ? SrcLang::Fortran : (isC ? SrcLang::C : SrcLang::Cxx));
     const QString compiler = resolvedCc.isEmpty() ? (isFort ? QStringLiteral("mpifort") : (isC ? QStringLiteral("mpicc") : QStringLiteral("mpic++"))) : resolvedCc;
     const QString outBin = ensureWritableTutorialBinaryPath(absoluteFilePath);
-    if (outBin.isEmpty()) return;
+    if (outBin.isEmpty()) { updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("TUTORIAL BUILD FAILED")); return; }
     const QString baseName = fi.baseName();
 
     if (m_tutorialCompileProcess) {
@@ -564,9 +571,14 @@ void MainWindow::onTutorialLaunchRequested(const QString& absoluteFilePath) {
             self->loadBreakpointMetadataFromConfig();
             const int ranks = (baseName == QLatin1String("deadlock_demo")) ? 2 : 3;
             self->startDebuggingSession(outBin, ranks);
-        } else if (self->networkLog()) {
+        } else {
+            self->updateStatusTelemetry(self->m_currentSeekOrPc, QStringLiteral("TUTORIAL BUILD FAILED"));
             const QString detail = outputBuf->trimmed().isEmpty() ? errStr : outputBuf->trimmed();
-            self->networkLog()->appendError(QStringLiteral("Tutorial compilation failed:\n") + detail);
+            const QString errMsg = QStringLiteral("Tutorial compilation failed:\n") + detail;
+            self->appendProgramOutput(-1, errMsg, true);
+            self->flushProgramOutputBatch();
+            if (self->networkLog()) self->networkLog()->appendError(errMsg);
+            if (auto* po = self->findChild<QWidget*>(QStringLiteral("ProgramOutputDock"))) self->activateBottomTab(po);
         }
     };
 

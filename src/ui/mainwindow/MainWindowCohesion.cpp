@@ -306,6 +306,10 @@ void MainWindow::setElfInspector(std::unique_ptr<gridlock::core::ElfBinaryInspec
 
 /** @brief Loads a 64-bit ELF binary executable or shared object for static inspection. */
 bool MainWindow::loadBinaryTarget(const QString& binaryPath) {
+    struct ScopedWaitCursor {
+        ScopedWaitCursor() { QApplication::setOverrideCursor(Qt::WaitCursor); }
+        ~ScopedWaitCursor() { QApplication::restoreOverrideCursor(); }
+    } const waitCursor;
     auto inspector = std::make_unique<gridlock::core::ElfBinaryInspector>();
     if (!inspector->loadFile(binaryPath)) return false;
 

@@ -251,9 +251,11 @@ void MainWindow::setupDocks() {
   auto* watchInput = new QLineEdit(watchToolbar);
   watchInput->setObjectName("watchExpressionInput");
   watchInput->setPlaceholderText("New watch expression...");
+  watchInput->setToolTip(tr("Enter a C/C++ expression to evaluate across all MPI ranks (press Enter to add)"));
   watchInput->setFixedHeight(22);
   auto* addWatchBtn = new QPushButton("+ Watch", watchToolbar);
   addWatchBtn->setObjectName("addWatchBtn");
+  addWatchBtn->setToolTip(tr("Add watch expression column to the MPI Watch table"));
   addWatchBtn->setFixedHeight(22);
   auto submitWatch = [this, watchInput]() {
     if (const QString expr = watchInput->text().trimmed(); !expr.isEmpty() && m_differentialGrid) {
@@ -645,7 +647,7 @@ void MainWindow::setupDocks() {
     }
   });
   connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::buildFinished, this, [this](bool ok, int exitCode, const gridlock::core::BuildCommandSpec& spec) {
-    updateBuildTabTitle();
+    updateBuildTabTitle(); updateDebugToolbarState();
     updateStatusTelemetry(m_currentSeekOrPc, ok ? QStringLiteral("BUILD SUCCEEDED [%1]").arg(gridlock::core::BuildProfileManager::buildSystemName(spec.buildSystem))
                                                 : QStringLiteral("BUILD FAILED [%1]").arg(gridlock::core::BuildProfileManager::buildSystemName(spec.buildSystem)));
     if (m_pluginManager && m_pluginManager->hostBridge()) {

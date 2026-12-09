@@ -45,6 +45,7 @@
 #include "../../core/hpc/system/LocalSlurmBackend.hpp"
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
+#include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/TerminalDockWidget.hpp"
 #include "../style/WorkstationProxyStyle.hpp"
 #include "../utils/FileDialogHelper.hpp"
@@ -264,6 +265,7 @@ void MainWindow::setupToolbar() {
   m_launchOptionsWorkDirEdit->setPlaceholderText(tr("Workspace root (default)"));
   auto* wdBrowseBtn = new QPushButton(tr("..."), wdRow);
   wdBrowseBtn->setObjectName(QStringLiteral("launchOptionsWorkDirBrowseBtn"));
+  wdBrowseBtn->setToolTip(tr("Browse for working directory..."));
   wdBrowseBtn->setMinimumWidth((std::max)(28, wdBrowseBtn->sizeHint().width() + 8));
   wdHb->addWidget(m_launchOptionsWorkDirEdit, 1); wdHb->addWidget(wdBrowseBtn);
   lpForm->addRow(tr("Working Directory:"), wdRow);
@@ -353,12 +355,10 @@ void MainWindow::setupToolbar() {
   m_runAction = makeDbgAct(tr("Run Target"), QStringLiteral("actionRunTarget"), tr("Run"), QKeySequence(), [this]() {
     const QPointer<MainWindow> self(this);
     if (!self || self->m_isShuttingDown || self->m_isClosing) return;
-    self->m_sessionRestoredEmptyBps = false;
-    if (!self->m_previewFixtureOnly) {
-      const bool compiled = self->ensureTargetBinaryCompiled();
-      if (!self || self->m_isShuttingDown || self->m_isClosing) return;
-      if (!compiled) { self->updateDebugToolbarState(); return; }
+    if (self->m_debugSessionActive || (self->m_buildDiagnosticsDock && self->m_buildDiagnosticsDock->isBuildRunning())) {
+      return;
     }
+    self->m_sessionRestoredEmptyBps = false;
     self->startTargetWorkflow();
     if (self && !self->m_isShuttingDown && !self->m_isClosing) self->updateDebugToolbarState();
   });
@@ -539,8 +539,10 @@ void MainWindow::setupToolbar() {
   navToolbar->setObjectName(QStringLiteral("AddressNavToolbar"));
   navToolbar->setMovable(true); navToolbar->setFloatable(false);
   navToolbar->setAllowedAreas(Qt::TopToolBarArea | Qt::BottomToolBarArea);
-  navToolbar->setMinimumHeight(22); navToolbar->setMaximumHeight(22); navToolbar->setContentsMargins(0, 0, 0, 0);
+  const int navBarH = DynamicAddressRibbonFilter::ribbonBarHeight();
+  navToolbar->setMinimumHeight(navBarH + 2); navToolbar->setMaximumHeight(QWIDGETSIZE_MAX); navToolbar->setContentsMargins(0, 0, 0, 0);
   m_addressNavBar = createAddressSpaceNavBar(this, navToolbar);
+  m_addressNavBar->setFixedHeight(navBarH);
   m_addressNavBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
   new DynamicAddressRibbonFilter(m_addressNavBar, [this](uint64_t addr) { seekToAddressOrExpression(QStringLiteral("0x%1").arg(addr, 8, 16, QChar('0'))); });
   navToolbar->addWidget(m_addressNavBar);
@@ -550,13 +552,17 @@ void MainWindow::setupToolbar() {
 /** @brief Synchronizes #MainToolbar action enablement, state-aware tooltips, and reverse-debug controls. */
 void MainWindow::updateDebugToolbarState() {
   const bool active = m_debugSessionActive;
+  const bool compiling = !active && m_buildDiagnosticsDock && m_buildDiagnosticsDock->isBuildRunning();
   const QString idleWhy = tr(" - unavailable while idle (click Run first)");
   if (m_runAction) {
-    m_runAction->setEnabled(true); m_runAction->setCheckable(false); m_runAction->setProperty("gl_latched", active);
-    m_runAction->setText(active ? tr("Running") : tr("Run Target"));
-    m_runAction->setIconText(active ? tr("Running") : tr("Run"));
+    m_runAction->setEnabled(!active && !compiling);
+    m_runAction->setCheckable(false);
+    m_runAction->setProperty("gl_latched", active);
+    m_runAction->setText(active ? tr("Running") : (compiling ? tr("Compiling...") : tr("Run Target")));
+    m_runAction->setIconText(active ? tr("Running") : (compiling ? tr("Compiling...") : tr("Run")));
     m_runAction->setToolTip(active ? tr("Target Session Active - click Stop (Shift+F5) to end session")
-                                   : tr("Run Target (Alt+R) - compile if needed and launch MPI debug session"));
+                                   : (compiling ? tr("Compilation in progress - please wait for build to finish")
+                                                : tr("Run Target (Alt+R) - compile if needed and launch MPI debug session")));
   }
   auto syncAct = [&](QAction* a, const QString& onTip, const QString& name) { if (a) { a->setEnabled(active); a->setToolTip(active ? onTip : (name + idleWhy)); } };
   syncAct(m_continueAction, tr("Continue Execution (F5) - resume suspended ranks until the next breakpoint"), tr("Continue Execution (F5)"));

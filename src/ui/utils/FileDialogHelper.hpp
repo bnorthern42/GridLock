@@ -22,13 +22,17 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFont>
+#include <QFontMetrics>
 #include <QHeaderView>
+#include <QHelpEvent>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPolygon>
 #include <QSet>
 #include <QStandardPaths>
+#include <QToolTip>
 #include <QTreeView>
 #include <QUrl>
 #include <QVariant>
@@ -235,10 +239,30 @@ public:
         bool visible = true;
     };
 
+    static QFont ribbonFont() {
+        QFont f = gridlock::core::ThemeManager::codeFont();
+        f.setPointSizeF((std::max)(8.0, f.pointSizeF() - 1.5));
+        f.setWeight(QFont::DemiBold);
+        f.setStyleHint(QFont::Monospace);
+        return f;
+    }
+
+    static int ribbonBarHeight() {
+        return (std::max)(20, QFontMetrics(ribbonFont()).height() + 6);
+    }
+
+    static QString formatSegmentTooltip(const SegEntry& seg) {
+        if (seg.base == 0ULL) return seg.label;
+        return QStringLiteral("%1 [0x%2 - 0x%3]")
+            .arg(seg.label)
+            .arg(seg.base, 8, 16, QChar('0'))
+            .arg(seg.end, 8, 16, QChar('0'));
+    }
+
     /**
      * @brief Constructs and attaches the dynamic section ribbon controller to #addressNavBar.
      * @param navBar Target #addressNavBar widget.
-     * @param onSeek Callback invoked when a user clicks a section pill on the ribbon.
+     * @param onSeek Callback invoked when a user clicks or activates a section pill on the ribbon.
      */
     explicit DynamicAddressRibbonFilter(QWidget* navBar,
                                         std::function<void(uint64_t)> onSeek)
@@ -246,14 +270,17 @@ public:
         setObjectName(QStringLiteral("dynamicAddressRibbonFilter"));
         // Initialize ribbon segments in idle 'No ELF loaded' state with zero fabricated addresses.
         m_segments = {
-            {QStringLiteral("plt"), QStringLiteral(".plt"), 0ULL, 0ULL, 14, "#2c2238", "#c586c0", "#b42318", false},
+            {QStringLiteral("plt"), QStringLiteral(".plt"), 0ULL, 0ULL, 14, "#2c2238", "#c586c0", "#9b1c1c", false},
             {QStringLiteral("text"), QStringLiteral("No ELF loaded"), 0ULL, 0ULL, 34, "#1e3038", "#4ec9b0", "#1d4ed8", true},
             {QStringLiteral("rodata"), QStringLiteral(".rodata"), 0ULL, 0ULL, 18, "#1e2836", "#569cd6", "#0f766e", false},
             {QStringLiteral("data"), QStringLiteral(".data"), 0ULL, 0ULL, 16, "#2f291e", "#dcdcaa", "#15803d", false},
-            {QStringLiteral("stack"), QStringLiteral("stack"), 0ULL, 0ULL, 18, "#332222", "#ce9178", "#b45309", false},
+            {QStringLiteral("stack"), QStringLiteral("stack"), 0ULL, 0ULL, 18, "#332222", "#ce9178", "#9a3412", false},
         };
         if (m_navBar) {
             m_navBar->setProperty("gl_ribbon_filter", true);
+            m_navBar->setFocusPolicy(Qt::StrongFocus);
+            m_navBar->setMouseTracking(true);
+            m_navBar->setFixedHeight(ribbonBarHeight());
             for (const auto& seg : m_segments) {
                 auto* lbl = new QLabel(seg.label, m_navBar);
                 lbl->setObjectName(QStringLiteral("ribbonSeg_") + seg.key);
@@ -263,6 +290,7 @@ public:
                 m_labels.push_back(lbl);
             }
             m_navBar->installEventFilter(this);
+            ensureValidFocusedSegment();
             syncChildWidgets();
         }
     }
@@ -327,73 +355,132 @@ public:
         } else {
             m_segments[4].base = 0ULL; m_segments[4].end = 0ULL; m_segments[4].label = QStringLiteral("stack");
         }
+        ensureValidFocusedSegment();
         syncChildWidgets();
     }
 
 protected:
     /**
-     * @brief Renders visible ELF section segments and dispatches segment click-to-seek events.
+     * @brief Renders visible ELF section segments and dispatches mouse, tooltip, and keyboard navigation events.
      * @param watched Watched widget (#addressNavBar or child segment QLabel).
-     * @param event Incoming paint, resize, or mouse press event.
-     * @return True when custom painting or mouse handling consumed the event.
+     * @param event Incoming paint, resize, mouse, tooltip, focus, or key event.
+     * @return True when custom painting or input handling consumed the event.
      */
     bool eventFilter(QObject* watched, QEvent* event) override {
         auto isLastVisibleSeg = [&](size_t idx) {
             for (size_t j = idx + 1; j < m_segments.size(); ++j) if (m_segments[j].visible) return false;
             return true;
         };
-        // Suppress child QLabel native text painting so custom ribbon painter renders crisp single-pass labels.
         if (watched != m_navBar) {
             return (event->type() == QEvent::Paint) ? true : QObject::eventFilter(watched, event);
         }
-        // Recompute child QLabel geometries whenever the ribbon bar resizes.
+        if (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange) {
+            m_navBar->setFixedHeight(ribbonBarHeight());
+            syncChildWidgets();
+            return false;
+        }
         if (event->type() == QEvent::Resize) {
             syncChildWidgets();
             return false;
         }
-        // Map horizontal click position to the clicked visible ELF section and seek to its base address.
+        if (event->type() == QEvent::FocusIn || event->type() == QEvent::FocusOut) {
+            ensureValidFocusedSegment();
+            m_navBar->update();
+            return false;
+        }
+        if (event->type() == QEvent::ToolTip) {
+            auto* he = static_cast<QHelpEvent*>(event);
+            QRect segRect;
+            const int idx = visibleSegmentAtX(he->pos().x(), &segRect);
+            if (idx >= 0) {
+                const QString tip = formatSegmentTooltip(m_segments[static_cast<size_t>(idx)]);
+                m_navBar->setToolTip(tip);
+                QToolTip::showText(he->globalPos(), tip, m_navBar, segRect);
+            } else {
+                QToolTip::hideText();
+            }
+            return true;
+        }
+        if (event->type() == QEvent::MouseMove) {
+            auto* me = static_cast<QMouseEvent*>(event);
+            const int idx = visibleSegmentAtX(static_cast<int>(me->position().x()), nullptr);
+            if (idx >= 0) m_navBar->setToolTip(formatSegmentTooltip(m_segments[static_cast<size_t>(idx)]));
+            return false;
+        }
+        if (event->type() == QEvent::KeyPress) {
+            auto* ke = static_cast<QKeyEvent*>(event);
+            std::vector<int> vis;
+            for (size_t i = 0; i < m_segments.size(); ++i) {
+                if (m_segments[i].visible) vis.push_back(static_cast<int>(i));
+            }
+            if (vis.empty()) return false;
+            auto it = std::find(vis.begin(), vis.end(), m_focusedSegIdx);
+            int pos = (it != vis.end()) ? static_cast<int>(std::distance(vis.begin(), it)) : 0;
+            const int n = static_cast<int>(vis.size());
+            if (ke->key() == Qt::Key_Left) {
+                setFocusedSegment(vis[static_cast<size_t>((pos + n - 1) % n)]);
+                m_navBar->update();
+                return true;
+            }
+            if (ke->key() == Qt::Key_Right) {
+                setFocusedSegment(vis[static_cast<size_t>((pos + 1) % n)]);
+                m_navBar->update();
+                return true;
+            }
+            if (ke->key() == Qt::Key_Home) {
+                setFocusedSegment(vis.front());
+                m_navBar->update();
+                return true;
+            }
+            if (ke->key() == Qt::Key_End) {
+                setFocusedSegment(vis.back());
+                m_navBar->update();
+                return true;
+            }
+            if (ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter || ke->key() == Qt::Key_Space) {
+                const int targetIdx = vis[static_cast<size_t>(pos)];
+                setFocusedSegment(targetIdx);
+                const uint64_t addr = m_segments[static_cast<size_t>(targetIdx)].base;
+                if (addr != 0ULL) {
+                    m_navBar->setProperty("currentAddress", QVariant::fromValue<qulonglong>(addr));
+                    if (m_onSeek) m_onSeek(addr);
+                    m_navBar->update();
+                }
+                return true;
+            }
+            return false;
+        }
         if (event->type() == QEvent::MouseButtonPress) {
             auto* me = static_cast<QMouseEvent*>(event);
-            int totalWeight = 0;
-            for (const auto& s : m_segments) if (s.visible) totalWeight += s.weight;
-            if (totalWeight <= 0) return true;
-            const int w = (std::max)(1, m_navBar->width());
-            int x = 0;
-            for (size_t i = 0; i < m_segments.size(); ++i) {
-                if (!m_segments[i].visible) continue;
-                const int segW = isLastVisibleSeg(i) ? (w - x) : (w * m_segments[i].weight) / totalWeight;
-                if (me->position().x() >= x && me->position().x() <= x + segW && m_segments[i].base != 0ULL) {
-                    m_navBar->setProperty("currentAddress", QVariant::fromValue<qulonglong>(m_segments[i].base));
-                    if (m_onSeek) m_onSeek(m_segments[i].base);
+            const int idx = visibleSegmentAtX(static_cast<int>(me->position().x()), nullptr);
+            if (idx >= 0) {
+                setFocusedSegment(idx);
+                const uint64_t addr = m_segments[static_cast<size_t>(idx)].base;
+                if (addr != 0ULL) {
+                    m_navBar->setProperty("currentAddress", QVariant::fromValue<qulonglong>(addr));
+                    if (m_onSeek) m_onSeek(addr);
                     m_navBar->update();
-                    break;
                 }
-                x += segW;
             }
             return true;
         }
         if (event->type() != QEvent::Paint) return QObject::eventFilter(watched, event);
 
-        // Query active theme palette and current seek address property from #addressNavBar.
-        const auto& tm = gridlock::core::ThemeManager::instance();
-        const auto pal = tm.paletteForTheme(tm.activeThemeId());
+        const auto pal = gridlock::core::ThemeManager::activePalette();
         uint64_t curAddr = m_segments[1].base;
         const QVariant prop = m_navBar->property("currentAddress");
         if (prop.isValid() && prop.toULongLong() != 0ULL) curAddr = prop.toULongLong();
 
-        // Initialize non-antialiased monospace painter for crisp pixel-aligned section blocks.
         QPainter p(m_navBar);
         p.setRenderHint(QPainter::Antialiasing, false);
         p.fillRect(m_navBar->rect(), QColor(pal.isDark ? pal.canvasHex : pal.headerHex));
-        QFont segFont(QStringLiteral("JetBrains Mono"), 8, QFont::DemiBold);
-        segFont.setStyleHint(QFont::Monospace);
-        p.setFont(segFont);
+        p.setFont(ribbonFont());
+        const QFontMetrics fm(p.font());
 
         int totalWeight = 0;
         for (const auto& s : m_segments) if (s.visible) totalWeight += s.weight;
         if (totalWeight <= 0) return true;
 
-        // Paint each visible ELF section pill and compute the proportional cursor needle offset.
         const int w = m_navBar->width(), h = m_navBar->height();
         int x = 0, activeCursorX = -1;
         for (size_t i = 0; i < m_segments.size(); ++i) {
@@ -408,7 +495,21 @@ protected:
             p.fillRect(segRect, fill);
             if (!pal.isDark) p.fillRect(QRect(segRect.left(), segRect.bottom() - 1, segRect.width(), 2), fg);
             p.setPen(QColor(pal.borderHex)); p.drawRect(segRect.adjusted(0, 0, -1, -1));
-            p.setPen(fg); p.drawText(segRect.adjusted(6, 0, -6, -1), Qt::AlignVCenter | Qt::AlignLeft, seg.label);
+            const QRect textRect = segRect.adjusted(6, 0, -6, -1);
+            if (textRect.width() > 4) {
+                p.setPen(fg);
+                p.drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft,
+                           fm.elidedText(seg.label, Qt::ElideRight, textRect.width()));
+            }
+            if (m_navBar->hasFocus() && static_cast<int>(i) == m_focusedSegIdx) {
+                p.save();
+                QPen focusPen(QColor(pal.accentHex));
+                focusPen.setWidthF(1.5);
+                p.setPen(focusPen);
+                p.setBrush(Qt::NoBrush);
+                p.drawRect(segRect.adjusted(1, 1, -2, -2));
+                p.restore();
+            }
             if (inSeg && seg.end > seg.base) {
                 const double ratio = std::clamp(static_cast<double>(curAddr - seg.base) /
                                                     static_cast<double>((std::min<uint64_t>)(0x200ULL, seg.end - seg.base)),
@@ -417,7 +518,6 @@ protected:
             }
             x += segW;
         }
-        // Render top and bottom triangular address indicator needles when a valid binary address is active.
         if (curAddr != 0ULL && activeCursorX >= 0) {
             const QColor needle = pal.isDark ? QColor(QStringLiteral("#ffcc00")) : QColor(pal.accentHex);
             p.setPen(QPen(needle, 1));
@@ -430,8 +530,65 @@ protected:
     }
 
 private:
+    int visibleSegmentAtX(int px, QRect* outRect) const {
+        if (!m_navBar) return -1;
+        int totalWeight = 0;
+        for (const auto& s : m_segments) if (s.visible) totalWeight += s.weight;
+        if (totalWeight <= 0) return -1;
+        const int w = (std::max)(1, m_navBar->width()), h = m_navBar->height();
+        int x = 0;
+        for (size_t i = 0; i < m_segments.size(); ++i) {
+            if (!m_segments[i].visible) continue;
+            bool lastVis = true;
+            for (size_t j = i + 1; j < m_segments.size(); ++j) if (m_segments[j].visible) { lastVis = false; break; }
+            const int segW = lastVis ? (w - x) : (w * m_segments[i].weight) / totalWeight;
+            if (px >= x && px <= x + segW) {
+                if (outRect) *outRect = QRect(x, 0, segW, h);
+                return static_cast<int>(i);
+            }
+            x += segW;
+        }
+        return -1;
+    }
+
+    void setFocusedSegment(int idx) {
+        if (idx < 0 || idx >= static_cast<int>(m_segments.size())) return;
+        m_focusedSegIdx = idx;
+        if (m_navBar) {
+            const auto& seg = m_segments[static_cast<size_t>(idx)];
+            m_navBar->setProperty("focusedSegmentIndex", m_focusedSegIdx);
+            m_navBar->setProperty("focusedSegmentName", seg.label);
+            m_navBar->setToolTip(formatSegmentTooltip(seg));
+        }
+    }
+
+    void ensureValidFocusedSegment() {
+        if (m_focusedSegIdx >= 0 && m_focusedSegIdx < static_cast<int>(m_segments.size()) &&
+            m_segments[static_cast<size_t>(m_focusedSegIdx)].visible) {
+            setFocusedSegment(m_focusedSegIdx);
+            return;
+        }
+        const uint64_t curAddr = m_navBar ? m_navBar->property("currentAddress").toULongLong() : 0ULL;
+        for (size_t i = 0; i < m_segments.size(); ++i) {
+            if (m_segments[i].visible && curAddr != 0ULL && curAddr >= m_segments[i].base && curAddr <= m_segments[i].end) {
+                setFocusedSegment(static_cast<int>(i));
+                return;
+            }
+        }
+        if (m_segments.size() > 1 && m_segments[1].visible) {
+            setFocusedSegment(1);
+            return;
+        }
+        for (size_t i = 0; i < m_segments.size(); ++i) {
+            if (m_segments[i].visible) {
+                setFocusedSegment(static_cast<int>(i));
+                return;
+            }
+        }
+    }
+
     /**
-     * @brief Synchronizes child QLabel text, visibility, and bounding geometry with active segment states.
+     * @brief Synchronizes child QLabel text, tooltip, visibility, and bounding geometry with active segment states.
      */
     void syncChildWidgets() {
         if (!m_navBar || m_labels.size() != m_segments.size()) return;
@@ -443,10 +600,10 @@ private:
             for (size_t j = idx + 1; j < m_segments.size(); ++j) if (m_segments[j].visible) return false;
             return true;
         };
-        // Update each child QLabel's text, visibility flag, and proportional horizontal geometry.
         for (size_t i = 0; i < m_segments.size(); ++i) {
             QLabel* lbl = m_labels[i];
             lbl->setText(m_segments[i].label);
+            lbl->setToolTip(formatSegmentTooltip(m_segments[i]));
             lbl->setVisible(m_segments[i].visible);
             if (m_segments[i].visible && totalWeight > 0) {
                 const int segW = isLastVisible(i) ? (w - x) : (w * m_segments[i].weight) / totalWeight;
@@ -460,6 +617,7 @@ private:
     QWidget* m_navBar = nullptr;                 ///< Watched #addressNavBar container widget.
     std::vector<SegEntry> m_segments;            ///< Ordered ELF section segment descriptors.
     std::vector<QLabel*> m_labels;               ///< Child QLabel widgets representing each segment.
+    int m_focusedSegIdx = 1;                     ///< Active keyboard-focused visible segment index.
     std::function<void(uint64_t)> m_onSeek;      ///< Callback invoked on segment click-to-seek.
 };
 

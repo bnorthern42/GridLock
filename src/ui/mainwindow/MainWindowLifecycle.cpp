@@ -558,6 +558,7 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
         else if (dp->propertyName() == QByteArrayLiteral("gridlock_disasm_prefs_rev")) syncDisassemblyDecompilerVisibility(true);
         else if (dp->propertyName() == QByteArrayLiteral("gridlock_editor_highlight_rev") && m_editorTabManager) m_editorTabManager->rehighlightAllTabs();
         else if (dp->propertyName() == QByteArrayLiteral("gridlock_vim_mode_rev")) syncVimModeAcrossWorkspace();
+        else if (dp->propertyName() == QByteArrayLiteral("gridlock_reduced_motion_rev")) propagateThemeToAllWidgets();
     }
     if (event->type() == QEvent::Show || event->type() == QEvent::Polish) {
         if (auto* sv = qobject_cast<SourceCodeView*>(watched)) bindSourceViewGraphSignals(this, sv);
@@ -589,6 +590,7 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
             if (auto* prefs = qobject_cast<PreferencesDialog*>(watched)) {
                 gridlock::core::ShortcutManager::instance().syncMenuActionsFromMainWindow();
                 if (prefs->keybindingsPage()) prefs->keybindingsPage()->refreshBindings();
+                connect(prefs, &PreferencesDialog::preferencesChanged, this, &MainWindow::propagateThemeToAllWidgets, Qt::UniqueConnection);
                 connect(prefs, &PreferencesDialog::preferencesChanged, this, &MainWindow::syncCoordinatorWithConfig, Qt::UniqueConnection);
                 connect(prefs, &PreferencesDialog::preferencesChanged, this, &MainWindow::syncVcsStatusConfig, Qt::UniqueConnection);
                 connect(prefs, &PreferencesDialog::preferencesChanged, this, qOverload<>(&MainWindow::syncDisassemblyDecompilerVisibility), Qt::UniqueConnection);

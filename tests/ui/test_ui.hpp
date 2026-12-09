@@ -183,6 +183,9 @@ private slots:
 
     /** @brief Verifies modal/dialog shortcut isolation, focused QLineEdit Edit-menu routing, Go-to-Line prompt, menu mnemonics, and focus rings. */
     void testModalShortcutIsolationEditRoutingMnemonicsAndFocusRings();
+
+    /** @brief Verifies AddressSpaceNavBar Qt::StrongFocus + Left/Right/Enter navigation, live Reduced Motion propagation, Run state, and tooltips. */
+    void testAddressSpaceNavBarReducedMotionAndRunFeedback();
 };
 
 namespace gridlock::tests {

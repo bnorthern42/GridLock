@@ -126,7 +126,7 @@ void syncMainToolbarButtonMetrics(QToolBar* toolbar) {
 /** @brief Re-renders all `#MainToolbar` HiDPI vector icons using the active theme's contrast tokens. */
 void MainWindow::refreshToolbarIcons() {
   const auto pal = gridlock::core::ThemeManager::activePalette();
-  const QColor fg(pal.textHex), runFg(pal.accentTextHex), recFg(pal.errorHex);
+  const QColor fg(pal.textHex), runFg(m_runAction && !m_runAction->isEnabled() ? pal.disabledTextHex : pal.accentTextHex), recFg(pal.errorHex);
   if (m_runAction) m_runAction->setIcon(makeToolbarVectorIcon(m_debugSessionActive ? u"running" : u"run", runFg));
   if (m_continueAction) m_continueAction->setIcon(makeToolbarVectorIcon(u"continue", fg));
   if (m_stepOverAction) m_stepOverAction->setIcon(makeToolbarVectorIcon(u"step_over", fg));

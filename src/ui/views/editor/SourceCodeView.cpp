@@ -83,6 +83,7 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
         QSettings(core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat)
             .value(QStringLiteral("editor.sticky_scroll"), true)
             .toBool());
+    m_editorViewport->set_reduced_motion(core::ConfigManager::instance().reducedMotion());
 
     m_engineListenerId = m_engine.add_change_listener(
         [this](const core::editor::BufferChangeEvent& ev) { handleEngineChange(ev); });

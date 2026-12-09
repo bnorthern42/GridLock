@@ -39,6 +39,8 @@
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
 #include "../EditorTabManager.hpp"
+#include "../editor/EditorViewport.hpp"
+#include "../utils/FileDialogHelper.hpp"
 #include "../widgets/console/GdbConsoleWidget.hpp"
 #include "../dialogs/debugger/AttachProcessDialog.hpp"
 #include "../dialogs/debugger/ConditionalBreakpointDialog.hpp"
@@ -489,6 +491,14 @@ void MainWindow::propagateThemeToAllWidgets() {
   const auto pal = tm.paletteForTheme(tm.activeThemeId());
   const bool isDark = pal.isDark;
   const bool reducedMotion = core::ConfigManager::instance().reducedMotion();
+  static const int defaultFlashMs = []() {
+    const int cur = QApplication::cursorFlashTime();
+    return cur > 0 ? cur : 1000;
+  }();
+  QApplication::setCursorFlashTime(reducedMotion ? 0 : defaultFlashMs);
+  for (auto* vp : findChildren<editor::EditorViewport*>()) {
+    if (vp) vp->set_reduced_motion(reducedMotion);
+  }
   setDockOptions(reducedMotion ? (dockOptions() & ~QMainWindow::AnimatedDocks)
                                : (dockOptions() | QMainWindow::AnimatedDocks));
   for (Qt::UIEffect eff : {Qt::UI_AnimateMenu, Qt::UI_FadeMenu, Qt::UI_AnimateCombo,
@@ -592,17 +602,21 @@ void MainWindow::propagateThemeToAllWidgets() {
     if (QLayout* tbLay = mainToolBar->layout()) { tbLay->invalidate(); tbLay->activate(); }
   }
 
+  const int navBarH = DynamicAddressRibbonFilter::ribbonBarHeight();
   if (auto* navToolBar = findChild<QToolBar*>(QStringLiteral("AddressNavToolbar"))) {
     navToolBar->setMovable(true);
+    navToolBar->setMinimumHeight(navBarH + 2);
+    navToolBar->setMaximumHeight(QWIDGETSIZE_MAX);
     navToolBar->setStyleSheet(QStringLiteral("QToolBar#AddressNavToolbar { background-color: %1; border-bottom: 1px solid %2; padding: 0px; margin: 0px; } QToolBar#AddressNavToolbar::handle { background-color: %2; width: 4px; margin: 3px 2px; border-radius: 1px; }").arg(pal.headerHex, pal.borderHex));
   }
   if (m_addressNavBar) {
+    m_addressNavBar->setFixedHeight(navBarH);
     QPalette np = m_addressNavBar->palette();
     np.setColor(QPalette::Window, QColor(pal.headerHex));
     np.setColor(QPalette::Base, QColor(pal.canvasHex));
     np.setColor(QPalette::WindowText, QColor(pal.textHex));
     m_addressNavBar->setPalette(np);
-    m_addressNavBar->setStyleSheet(QStringLiteral("#addressNavBar { background-color: %1; color: %2; border-bottom: 1px solid %3; }").arg(pal.headerHex, pal.textHex, pal.borderHex));
+    m_addressNavBar->setStyleSheet(QStringLiteral("#addressNavBar { background-color: %1; color: %2; border-bottom: 1px solid %3; } #addressNavBar:focus { border: 1.5px solid %4; outline: none; }").arg(pal.headerHex, pal.textHex, pal.borderHex, pal.accentHex));
     m_addressNavBar->update();
   }
 
