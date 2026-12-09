@@ -118,14 +118,11 @@ void ActionPipelineEditorWidget::buildUi() {
   memH->addWidget(m_memBytesSpin);
   makeParamRow(EventActionKind::CaptureMemory, tr("Capture memory:"), memBox);
 
-  // Execute Lua script (Script File + Browse... | Inline Code)
+  // Execute Lua script (mode selector stacked above Script File + Browse... | Inline Code)
   auto* luaHost = new QWidget(this);
   auto* luaV = new QVBoxLayout(luaHost);
   luaV->setContentsMargins(0, 0, 0, 0);
   luaV->setSpacing(4);
-  auto* luaTop = new QHBoxLayout();
-  luaTop->setContentsMargins(0, 0, 0, 0);
-  luaTop->setSpacing(6);
   m_luaModeCombo = new QComboBox(luaHost);
   m_luaModeCombo->addItem(tr("Script File"), static_cast<int>(LuaExecutionMode::ScriptFile));
   m_luaModeCombo->addItem(tr("Inline Code"), static_cast<int>(LuaExecutionMode::InlineSnippet));
@@ -136,7 +133,7 @@ void ActionPipelineEditorWidget::buildUi() {
       emit layoutHeightChanged();
     }
   });
-  luaTop->addWidget(m_luaModeCombo);
+  luaV->addWidget(m_luaModeCombo);
 
   m_luaFileHost = new QWidget(luaHost);
   auto* fileH = new QHBoxLayout(m_luaFileHost);
@@ -154,15 +151,14 @@ void ActionPipelineEditorWidget::buildUi() {
           &ActionPipelineEditorWidget::browseForLuaScript);
   fileH->addWidget(m_luaPathEdit, 1);
   fileH->addWidget(m_luaBrowseBtn);
-  luaTop->addWidget(m_luaFileHost, 1);
+  luaV->addWidget(m_luaFileHost);
 
   m_luaInlineEdit = new QLineEdit(luaHost);
   m_luaInlineEdit->setPlaceholderText(QStringLiteral("gl.api.log('event hit')"));
   connect(m_luaInlineEdit, &QLineEdit::editingFinished, this, [this]() {
     if (!m_updatingUi) emit actionsChanged();
   });
-  luaTop->addWidget(m_luaInlineEdit, 1);
-  luaV->addLayout(luaTop);
+  luaV->addWidget(m_luaInlineEdit);
   makeParamRow(EventActionKind::ExecuteLua, tr("Lua script:"), luaHost);
 
   // Run debugger commands

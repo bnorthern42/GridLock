@@ -261,6 +261,7 @@ void MainWindow::toggleDockFloating(QDockWidget* dock) {
  */
 void MainWindow::redockWidget(QDockWidget* dock) {
   if (!dock) return;
+  if (dock->objectName() == QLatin1String("ExecutionControlDock")) dock->setMinimumSize(320, 260);
   if (m_dockHomeSlots.contains(dock)) {
     const auto slot = m_dockHomeSlots.value(dock);
     dock->setWindowFlags(Qt::Widget);

@@ -227,6 +227,7 @@ class ExecutionControlDock : public QDockWidget {
   void applySignalDispositions(const QVector<SignalDisposition>& dispositions);
   void flushFloatingSizePersistence();
   void refreshSecondaryPages();
+  void syncActionCapabilities();
   void updateFooterLabels();
 
   [[nodiscard]] bool matchesActiveCategory(const core::execution::EventPointSpec& spec) const;

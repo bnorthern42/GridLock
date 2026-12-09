@@ -15,6 +15,8 @@
 #include <QColor>
 #include <QFileInfo>
 #include <QHeaderView>
+#include <QScrollArea>
+#include <QStyle>
 #include <QVBoxLayout>
 
 namespace gridlock::ui {
@@ -74,12 +76,14 @@ ExecutionControlDock::ExecutionControlDock(
   setAllowedAreas(Qt::AllDockWidgetAreas);
   setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable |
               QDockWidget::DockWidgetFloatable);
-  setMinimumSize(760, 520);
+  setMinimumSize(320, 260);
   setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
   setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
   connect(this, &QDockWidget::topLevelChanged, this, [this](bool floating) {
     setMinimumSize(floating ? QSize(760, 520) : QSize(320, 260));
     setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+    if (m_table) m_table->setMinimumHeight(floating ? 150 : 88);
+    if (m_detailCard) m_detailCard->setMinimumHeight(floating ? 200 : 120);
     if (m_sizeGrip) m_sizeGrip->setVisible(floating);
   });
 
@@ -125,6 +129,8 @@ void ExecutionControlDock::buildUi() {
 
   m_contentStack = new QStackedWidget(root);
   m_contentStack->setObjectName(QStringLiteral("executionControlStack"));
+  m_contentStack->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+  m_contentStack->setMinimumSize(120, 180);
   m_eventPointsPage = buildEventPointsPage(m_contentStack);
   m_contentStack->addWidget(m_eventPointsPage);
   buildSecondaryPages();
@@ -157,9 +163,14 @@ void ExecutionControlDock::buildUi() {
 }
 
 QWidget* ExecutionControlDock::buildSidebar(QWidget* parent) {
-  auto* sidebar = new QFrame(parent);
+  auto* scroll = new QScrollArea(parent);
+  scroll->setObjectName(QStringLiteral("executionControlSidebarScroll"));
+  scroll->setWidgetResizable(true);
+  scroll->setFrameShape(QFrame::NoFrame);
+  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  scroll->setFixedWidth(198);
+  auto* sidebar = new QFrame(scroll);
   sidebar->setObjectName(QStringLiteral("executionControlSidebar"));
-  sidebar->setFixedWidth(198);
   auto* v = new QVBoxLayout(sidebar);
   v->setContentsMargins(8, 10, 8, 10);
   v->setSpacing(2);
@@ -229,7 +240,8 @@ QWidget* ExecutionControlDock::buildSidebar(QWidget* parent) {
   addNavItem(SidebarCategory::Defaults, QStringLiteral("⚙"), false);
 
   v->addStretch(1);
-  return sidebar;
+  scroll->setWidget(sidebar);
+  return scroll;
 }
 
 QWidget* ExecutionControlDock::buildEventPointsPage(QWidget* parent) {
@@ -275,7 +287,7 @@ QWidget* ExecutionControlDock::buildEventPointsPage(QWidget* parent) {
   m_table->verticalHeader()->setVisible(false);
   m_table->verticalHeader()->setDefaultSectionSize(28);
   m_table->verticalHeader()->setMinimumSectionSize(26);
-  m_table->setMinimumHeight(150);
+  m_table->setMinimumHeight(isFloating() ? 150 : 88);
   m_table->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
   auto* hh = m_table->horizontalHeader();
   hh->setSectionResizeMode(0, QHeaderView::Fixed);
@@ -381,9 +393,12 @@ void ExecutionControlDock::selectCategory(SidebarCategory category) {
   m_activeCategory = category;
   for (auto it = m_navRows.begin(); it != m_navRows.end(); ++it) {
     const bool active = (it.key() == static_cast<int>(category));
-    if (it.value().button) it.value().button->setProperty("gl_active", active);
+    if (QPushButton* btn = it.value().button; btn && btn->property("gl_active").toBool() != active) {
+      btn->setProperty("gl_active", active);
+      if (btn->style()) { btn->style()->unpolish(btn); btn->style()->polish(btn); }
+      btn->update();
+    }
   }
-  reloadStyle();
 
   if (isEventPointsCategory(category)) {
     if (m_contentStack && m_eventPointsPage) m_contentStack->setCurrentWidget(m_eventPointsPage);
@@ -456,12 +471,12 @@ bool ExecutionControlDock::focusSourceLocation(const QString& filePath, int line
 void ExecutionControlDock::setBackendAndRankSummary(DebuggerBackendKind backend, int activeRanks) {
   m_backendKind = backend;
   m_activeRankCount = (std::max)(0, activeRanks);
-  if (m_uiBuilt) updateFooterLabels();
+  if (m_uiBuilt) { updateFooterLabels(); syncActionCapabilities(); }
 }
 
 void ExecutionControlDock::setCoordinator(IBackendCoordinator* coordinator) {
   if (m_coordinator == coordinator) {
-    if (m_uiBuilt) refreshSecondaryPages();
+    if (m_uiBuilt) { refreshSecondaryPages(); syncActionCapabilities(); }
     return;
   }
   if (m_coordinator) disconnect(m_coordinator, nullptr, this, nullptr);
@@ -472,7 +487,7 @@ void ExecutionControlDock::setCoordinator(IBackendCoordinator* coordinator) {
               if (m_uiBuilt) applySignalDispositions(dispositions);
             });
   }
-  if (m_uiBuilt) refreshSecondaryPages();
+  if (m_uiBuilt) { refreshSecondaryPages(); syncActionCapabilities(); }
 }
 
 void ExecutionControlDock::setCheckpointManager(core::execution::CheckpointManager* manager) {
@@ -725,68 +740,44 @@ QString ExecutionControlDock::activePageHeading() const {
   return categoryTitle(m_activeCategory);
 }
 
-QString ExecutionControlDock::detailTargetText() const {
-  ensureUiBuilt();
-  return m_detailTargetLabel ? m_detailTargetLabel->text() : QString();
-}
-
-QString ExecutionControlDock::detailDisplayCode() const {
-  ensureUiBuilt();
-  return m_detailCodeLabel ? m_detailCodeLabel->text() : QString();
-}
-
-QString ExecutionControlDock::detailConditionText() const {
-  ensureUiBuilt();
-  return m_generalConditionEdit ? m_generalConditionEdit->text() : QString();
-}
-
-QStringList ExecutionControlDock::configuredActionLabels() const {
-  ensureUiBuilt();
-  return m_currentActionPills;
-}
-
-QString ExecutionControlDock::footerBackendText() const {
-  ensureUiBuilt();
-  return m_backendLabel ? m_backendLabel->text() : QString();
-}
-
-QString ExecutionControlDock::footerSummaryText() const {
-  ensureUiBuilt();
-  return m_summaryStatsLabel ? m_summaryStatsLabel->text() : QString();
-}
+QString ExecutionControlDock::detailTargetText() const { ensureUiBuilt(); return m_detailTargetLabel ? m_detailTargetLabel->text() : QString(); }
+QString ExecutionControlDock::detailDisplayCode() const { ensureUiBuilt(); return m_detailCodeLabel ? m_detailCodeLabel->text() : QString(); }
+QString ExecutionControlDock::detailConditionText() const { ensureUiBuilt(); return m_generalConditionEdit ? m_generalConditionEdit->text() : QString(); }
+QStringList ExecutionControlDock::configuredActionLabels() const { ensureUiBuilt(); return m_currentActionPills; }
+QString ExecutionControlDock::footerBackendText() const { ensureUiBuilt(); return m_backendLabel ? m_backendLabel->text() : QString(); }
+QString ExecutionControlDock::footerSummaryText() const { ensureUiBuilt(); return m_summaryStatsLabel ? m_summaryStatsLabel->text() : QString(); }
 
 void ExecutionControlDock::reloadStyle() {
   const auto p = core::managers::ThemeManager::activePalette();
+  const qreal basePt = (std::max)(8.5, core::ThemeManager::uiFont().pointSizeF());
+  const QString smallPt = QString::number((std::max)(7.5, basePt - 1.5), 'f', 1);
+  const QString bodyPt = QString::number((std::max)(8.5, basePt - 0.5), 'f', 1);
+  const QString headPt = QString::number(basePt + 1.0, 'f', 1);
   const QString qss = QStringLiteral(
       "QWidget#ExecutionControlRoot { background: %1; color: %2; }\n"
       "QFrame#executionControlSidebar { background: %3; border-right: 1px solid %4; }\n"
       "QFrame#execNavDivider { background: %4; border: none; }\n"
-      "QLabel#execNavSectionHeader { color: %5; font-size: 7.5pt; font-weight: 700; padding: 2px 6px; }\n"
+      "QLabel#execNavSectionHeader { color: %5; font-size: %13pt; font-weight: 700; padding: 2px 6px; }\n"
       "QPushButton[execNavBtn=\"true\"] { text-align: left; background: transparent; color: %2; "
-      "border: 1px solid transparent; border-radius: 5px; padding: 5px 8px; font-size: 8.5pt; }\n"
+      "border: 1px solid transparent; border-radius: 5px; padding: 5px 8px; font-size: %14pt; }\n"
       "QPushButton[execNavBtn=\"true\"]:hover { background: %6; }\n"
-      "QPushButton[execNavBtn=\"true\"][gl_active=\"true\"] { background: %7; color: %8; "
-      "border-color: %4; font-weight: 600; }\n"
-      "QLabel#execPageHeading, QLabel#secondaryPageHeading { color: %2; font-size: 10.5pt; font-weight: 700; }\n"
-      "QPushButton#newEventPointBtn { background: %9; color: %10; border: 1px solid %9; "
-      "border-radius: 5px; padding: 4px 12px; font-size: 8.5pt; font-weight: 600; }\n"
-      "QLineEdit#eventPointsFilterEdit { background: %11; color: %2; border: 1px solid %4; "
-      "border-radius: 6px; padding: 4px 8px; min-height: 24px; }\n"
-      "QTableWidget { background: %1; color: %2; border: 1px solid %4; border-radius: 6px; "
-      "selection-background-color: %7; selection-color: %8; }\n"
-      "QHeaderView::section { background: %3; color: %5; border: none; border-bottom: 1px solid %4; "
-      "padding: 4px 6px; font-size: 8pt; font-weight: 600; }\n"
+      "QPushButton[execNavBtn=\"true\"][gl_active=\"true\"] { background: %7; color: %8; border-color: %4; font-weight: 600; }\n"
+      "QLabel#execPageHeading, QLabel#secondaryPageHeading { color: %2; font-size: %15pt; font-weight: 700; }\n"
+      "QPushButton#newEventPointBtn { background: %9; color: %10; border: 1px solid %9; border-radius: 5px; padding: 4px 12px; font-size: %14pt; font-weight: 600; }\n"
+      "QLineEdit#eventPointsFilterEdit { background: %11; color: %2; border: 1px solid %4; border-radius: 6px; padding: 4px 8px; min-height: 24px; }\n"
+      "QTableWidget { background: %1; color: %2; border: 1px solid %4; border-radius: 6px; selection-background-color: %7; selection-color: %8; }\n"
+      "QHeaderView::section { background: %3; color: %5; border: none; border-bottom: 1px solid %4; padding: 4px 6px; font-size: %13pt; font-weight: 600; }\n"
       "QFrame#eventPointDetailsCard { background: %12; border: 1px solid %4; border-radius: 8px; }\n"
       "QSplitter#eventPointsVerticalSplitter::handle { background: %4; height: 4px; margin: 2px 0; border-radius: 2px; }\n"
-      "QLabel#detailTargetTitle { color: %2; font-size: 9.5pt; font-weight: 700; }\n"
-      "QLabel#detailDisplayCode { color: %5; font-family: monospace; font-size: 8.5pt; }\n"
-      "QLabel[gl_action_pill=\"true\"] { background: %11; color: %2; border: 1px solid %4; "
-      "border-radius: 4px; padding: 2px 8px; font-size: 8pt; }\n"
+      "QLabel#detailTargetTitle { color: %2; font-size: %15pt; font-weight: 700; }\n"
+      "QLabel#detailDisplayCode { color: %5; font-family: monospace; font-size: %14pt; }\n"
+      "QLabel[gl_action_pill=\"true\"] { background: %11; color: %2; border: 1px solid %4; border-radius: 4px; padding: 2px 8px; font-size: %13pt; }\n"
       "QFrame#executionControlFooter { background: %3; border-top: 1px solid %4; }\n"
-      "QLabel#executionControlBackendLabel, QLabel#executionControlSummaryLabel { color: %5; font-size: 8pt; }\n")
+      "QLabel#executionControlBackendLabel, QLabel#executionControlSummaryLabel { color: %5; font-size: %13pt; }\n")
       .arg(p.canvasHex, p.textHex, p.headerHex, p.borderHex, p.mutedTextHex, p.hoverHex,
            p.selectionBgHex, p.selectionTextHex, p.accentHex, p.accentTextHex, p.inputHex,
-           p.surfaceHex);
+           p.surfaceHex)
+      .arg(smallPt, bodyPt, headPt);
   if (widget()) widget()->setStyleSheet(qss);
 }
 

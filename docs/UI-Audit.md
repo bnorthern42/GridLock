@@ -12,11 +12,11 @@
 | :--- | :--- | :---: | :--- | :---: |
 | **UX Batch 1** | MainWindow, Toolbars, StatusBar & Theme System (`UX-001` - `UX-018`) | `10 P1`, `6 P2`, `2 P3` | Complete | `18 / 18` |
 | **UX Batch 2** | Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (`UX-019` - `UX-048`) | `12 P1`, `13 P2`, `5 P3` | Complete | `30 / 30` |
-| **UX Batch 3** | Docks, Execution Control & Build/Diagnostics Views (`UX-049` - `UX-052`, `UX-060`, `UX-063`, `UX-065` - `UX-069`, `UX-073`, `UX-075` - `UX-077`, `UX-080`, `UX-082`) | `5 P1`, `8 P2`, `4 P3` | Pending | `0 / 17` |
+| **UX Batch 3** | Docks, Execution Control & Build/Diagnostics Views (`UX-049` - `UX-052`, `UX-060`, `UX-063`, `UX-065` - `UX-069`, `UX-073`, `UX-075` - `UX-077`, `UX-080`, `UX-082`) | `5 P1`, `8 P2`, `4 P3` | In Progress | `5 / 17` |
 | **UX Batch 4** | MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (`UX-053` - `UX-059`, `UX-061` - `UX-062`, `UX-064`, `UX-070` - `UX-072`, `UX-074`, `UX-078` - `UX-079`, `UX-081`) | `7 P1`, `7 P2`, `3 P3` | Pending | `0 / 17` |
 | **UX Batch 5** | Preferences, Project & Debugger Dialogs (`UX-083` - `UX-093`, `UX-103` - `UX-107`, `UX-115` - `UX-116`) | `11 P1`, `5 P2`, `2 P3` | Pending | `0 / 18` |
 | **UX Batch 6** | Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (`UX-094` - `UX-102`, `UX-108` - `UX-114`) | `9 P1`, `7 P2`, `0 P3` | Pending | `0 / 16` |
-| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`48 / 116` (`41.4%`)** |
+| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`53 / 116` (`45.7%`)** |
 
 ---
 
@@ -181,11 +181,11 @@
 ---
 
 <details open>
-<summary><strong>UX Batch 3: Docks, Execution Control & Build/Diagnostics Views (0 / 17 Complete)</strong></summary>
+<summary><strong>UX Batch 3: Docks, Execution Control & Build/Diagnostics Views (5 / 17 Complete)</strong></summary>
 
-- [ ] **UX-049** (`P1` | Layout/Clipping) - `ExecutionControlDock` locks `760x520` docked minimum & clips 14-item sidebar and `generalTab` without `QScrollArea` (`src/ui/docks/ExecutionControlDock.cpp:77-84, 160-233`, `src/ui/docks/ExecutionControlDockPages.cpp:114-223, 319`, `src/ui/mainwindow/MainWindowDockHeaders.cpp:468`)
+- [x] **UX-049** (`P1` | Layout/Clipping) - `ExecutionControlDock` locks `760x520` docked minimum & clips 14-item sidebar and `generalTab` without `QScrollArea` (`src/ui/docks/ExecutionControlDock.cpp:77-84, 160-233`, `src/ui/docks/ExecutionControlDockPages.cpp:114-223, 319`, `src/ui/mainwindow/MainWindowDockHeaders.cpp:468`)
   - **Problem:** Initial docked and redocked states enforce `760x520` minimum size (crushing the central editor on 1080p); its fixed `198px` sidebar stacks 14 categories (`~530px` tall) with no `QScrollArea`, clipping bottom categories, and `generalTab` also lacks scrolling.
-  - **Planned Fix:** Default docked minimum size to `320x260` (resetting in `redockWidget()`), wrap both the sidebar and `generalTab` in `QScrollArea`, and relax `m_table`/`m_detailCard` minimum heights when docked.
+  - **Solution:** Lowered `ExecutionControlDock`'s docked minimum size to `320x260` (and reset it inside `MainWindow::redockWidget()`), set `QSizePolicy::Ignored` with a `120x180` minimum on `#executionControlStack`, relaxed docked `m_table` (`88px`) and `m_detailCard` (`120px`) minimum heights, and wrapped both the 14-item category sidebar (`#executionControlSidebarScroll`) and detail General tab (`#detailGeneralScroll`) in `QScrollArea(widgetResizable=true)`.
 - [ ] **UX-050** (`P1` | Layout/Clipping) - `MpiDiagnosticsWidget` single-row `26px` header bar overflows ~1,200px horizontally (`src/ui/widgets/mpi/MpiDiagnosticsWidget.cpp:37-103`)
   - **Problem:** One fixed-`26px` non-wrapping row packs a long title (`"MPI COLLECTIVE & WAIT-FOR GRAPH TELEMETRY"`), 5 ALL-CAPS mode buttons, status badge, and filter box, overflowing 1080p/split-screen layouts.
   - **Planned Fix:** Remove the redundant static title label, split into a concise mode-tab bar plus a compact status/filter row, and remove the `26px` height cap.
@@ -195,9 +195,9 @@
 - [ ] **UX-052** (`P1` | Affordance/Feedback) - `FindInFilesDockWidget::executeReplace()` runs destructive Replace All synchronously without confirmation or busy state (`src/ui/docks/FindInFilesDockWidget.cpp:288-328`)
   - **Problem:** Clicking `Replace All` or `Replace Checked` executes `WorkspaceReplaceEngine::apply()` synchronously on the GUI thread, irreversibly rewriting workspace files on a single click with no confirmation dialog or progress feedback.
   - **Planned Fix:** Confirm `Replace All` with file/occurrence counts, disable Replace buttons with `"Replacing..."` feedback, and execute `apply()` via `QtConcurrent::run`.
-- [ ] **UX-060** (`P1` | Affordance/Feedback) - `ExecutionControlDock` secondary tables permit accidental in-place cell editing (`src/ui/docks/ExecutionControlDockPages.cpp:566-597, 659-680`)
+- [x] **UX-060** (`P1` | Affordance/Feedback) - `ExecutionControlDock` secondary tables permit accidental in-place cell editing (`src/ui/docks/ExecutionControlDockPages.cpp:566-597, 659-680`)
   - **Problem:** `m_signalTable`, `m_checkpointsTable`, and `m_snapshotsTable` omit `NoEditTriggers`, so double-clicking read-only cells opens an inline editor and allows corrupting signal names or checkpoint/snapshot data.
-  - **Planned Fix:** Set `QAbstractItemView::NoEditTriggers` and `QAbstractItemView::SelectRows` on all three tables.
+  - **Solution:** Configured `QAbstractItemView::NoEditTriggers` and `QAbstractItemView::SelectRows` on `m_signalTable` (`#execSignalDispositionTable`), `m_checkpointsTable` (`#execCheckpointsTable`), and `m_snapshotsTable` (`#execSnapshotsTable`).
 - [ ] **UX-063** (`P2` | Layout/Clipping) - `PluginReportDockWidget` disables both tab scrolling and tab elision (`src/ui/docks/PluginReportDockWidget.cpp:86-90, 391-397`)
   - **Problem:** `setUsesScrollButtons(false)` plus `Qt::ElideNone` forces the tab bar wider than the dock once 3-5 plugin reports open, clipping close buttons off-screen.
   - **Planned Fix:** Enable `setUsesScrollButtons(true)` and `Qt::ElideRight`, and replace hardcoded `24px`/`9pt` QSS with `ThemeManager::uiFont()`.
@@ -216,21 +216,21 @@
 - [ ] **UX-069** (`P2` | Keyboard/Focus) - Missing keyboard `Enter` activation across 7 debugger/MPI tables & duplicate double-click signals (`src/ui/docks/ExecutionControlDock.cpp:307`, `src/ui/widgets/mpi/DifferentialGrid.cpp:123`, `src/ui/widgets/mpi/CollectiveAlignmentWidget.cpp:59`, `src/ui/widgets/mpi/MpiDiagnosticsWidget.cpp:188-199`, `src/ui/widgets/mpi/MpiMessageQueueWidget.cpp:218-231`, `src/ui/widgets/OpenMpInspectorWidget.cpp:138-150`, `src/ui/widgets/plugins/PluginPlaygroundSidebarWidget.cpp:266`)
   - **Problem:** Keyboard users cannot press `Enter` (`cellActivated`/`itemActivated`) to jump or inspect rows across these 7 tables/lists (nor press `Delete` in `ExecutionControlDock`), while `MpiDiagnosticsWidget` and `MpiMessageQueueWidget` emit duplicate jump signals on double-click.
   - **Planned Fix:** Connect `cellActivated`/`itemActivated`, remove redundant single+double click dual wiring, and bind `Qt::Key_Delete` in `ExecutionControlDock`.
-- [ ] **UX-073** (`P2` | Layout/Clipping) - `ActionPipelineEditorWidget` cramps Lua path input & `ExecutionControlDock` never calls `applyCapabilities()` (`src/ui/widgets/debugger/ActionPipelineEditorWidget.cpp:76-78, 126-165, 375-391`, `src/ui/docks/ExecutionControlDockPages.cpp:293-299`)
+- [x] **UX-073** (`P2` | Layout/Clipping) - `ActionPipelineEditorWidget` cramps Lua path input & `ExecutionControlDock` never calls `applyCapabilities()` (`src/ui/widgets/debugger/ActionPipelineEditorWidget.cpp:76-78, 126-165, 375-391`, `src/ui/docks/ExecutionControlDockPages.cpp:293-299`)
   - **Problem:** The Lua script path input is squeezed to a narrow slit in docked layouts, and backend-unsupported actions (such as Linux CoW checkpoints on LLDB) appear enabled with no explanatory tooltip in `ExecutionControlDock`.
-  - **Planned Fix:** Stack the Lua mode combo above the path+browse row and invoke `m_actionPipelineEditor->applyCapabilities(...)` on coordinator/backend updates.
+  - **Solution:** Stacked `m_luaModeCombo` above `m_luaFileHost` (`m_luaPathEdit` + `m_luaBrowseBtn`) and `m_luaInlineEdit` inside `ActionPipelineEditorWidget`, and added `ExecutionControlDock::syncActionCapabilities()` invoking `m_actionPipelineEditor->applyCapabilities(ctx)` on build, `setBackendAndRankSummary()`, and `setCoordinator()`.
 - [ ] **UX-075** (`P2` | Affordance/Feedback) - Missing empty-state guidance across primary debugger/diagnostic tables & `VariablesDockWidget` idle rank-selector bug (`src/ui/docks/BreakpointsDockWidget.cpp:136-172`, `src/ui/docks/BuildDiagnosticsDockWidget.cpp:494-524`, `src/ui/docks/CallStackDockWidget.cpp:265-338`, `src/ui/docks/VariablesDockWidget.cpp:549, 579`, `src/ui/widgets/mpi/MpiNetworkLogWidget.cpp:78-111`)
   - **Problem:** Idle or zero-match tables render completely blank without guidance; Build Diagnostics Severity cells lack error/warning colors; `VariablesDockWidget` shows `"Scope: Rank 0 (Master)"` when idle (`count == 0` via `count != 1`).
   - **Planned Fix:** Paint centered muted empty-state hints on all five views, color Build Diagnostics severity cells, and standardize `VariablesDockWidget` rank-selector visibility to `count > 1`.
-- [ ] **UX-076** (`P3` | Theme/Contrast) - `ExecutionControlDock` re-applies full dock QSS on every category click/row selection (`src/ui/docks/ExecutionControlDock.cpp:382-386, 758-791`)
+- [x] **UX-076** (`P3` | Theme/Contrast) - `ExecutionControlDock` re-applies full dock QSS on every category click/row selection (`src/ui/docks/ExecutionControlDock.cpp:382-386, 758-791`)
   - **Problem:** Every sidebar click or table selection rebuilds and calls `setStyleSheet()` on the entire dock while hardcoding `7.5pt-10.5pt` font sizes.
-  - **Planned Fix:** Repolish only the toggled nav buttons (`unpolish`/`polish`) and derive QSS font sizes from `ThemeManager::uiFont()`.
+  - **Solution:** Replaced the full `reloadStyle()` call inside `ExecutionControlDock::selectCategory()` with targeted `style()->unpolish()` / `style()->polish()` repolishing on only the toggled navigation buttons, and derived QSS font sizes (`smallPt`, `bodyPt`, `headPt`) from `ThemeManager::uiFont().pointSizeF()`.
 - [ ] **UX-077** (`P3` | Theme/Contrast) - `BreakpointsDockWidget::reloadStyle()` incomplete & `BuildDiagnosticsDockWidget::reloadStyle()` not `Q_INVOKABLE` (`src/ui/docks/BreakpointsDockWidget.cpp:200-208`, `src/ui/docks/BuildDiagnosticsDockWidget.hpp:60`)
   - **Problem:** `BreakpointsDockWidget` omits alternating-row, selection, header, and button-state QSS; `BuildDiagnosticsDockWidget::reloadStyle()` is skipped by `ThemeManager`'s reflective `reloadStyle()` broadcast.
   - **Planned Fix:** Complete `BreakpointsDockWidget` QSS with full palette tokens and mark `BuildDiagnosticsDockWidget::reloadStyle()` as `Q_INVOKABLE` (or `public slots:`).
-- [ ] **UX-080** (`P3` | Layout/Clipping) - `ExecutionControlDock` action pills overflow horizontally without wrapping (`src/ui/docks/ExecutionControlDockPages.cpp:217-222, 323-345`)
+- [x] **UX-080** (`P3` | Layout/Clipping) - `ExecutionControlDock` action pills overflow horizontally without wrapping (`src/ui/docks/ExecutionControlDockPages.cpp:217-222, 323-345`)
   - **Problem:** Non-wrapping `m_actionPillsLayout` widens the detail card horizontally when 4 or more actions are attached.
-  - **Planned Fix:** Use a wrapping/flow layout (or horizontal scroll strip) for `m_actionPillsHost`.
+  - **Solution:** Wrapped `m_actionPillsHost` inside a compact horizontal `QScrollArea` (`#detailActionPillsScroll`, `ScrollBarAlwaysOff` vertically, `ScrollBarAsNeeded` horizontally, `36px` max height) so attaching 4 or more actions never widens `m_detailCard`.
 - [ ] **UX-082** (`P3` | Affordance/Feedback) - `BuildDiagnosticsDockWidget` & `GdbConsoleWidget` toolbar buttons lack tooltips (`src/ui/docks/BuildDiagnosticsDockWidget.cpp:74-90`, `src/ui/widgets/console/GdbConsoleWidget.cpp:98-114, 176-178`)
   - **Problem:** Build/Cancel/Raw Log and GDB Console buttons lack tooltips (including why `Cancel` is disabled), and `GdbConsoleWidget`'s filter lacks `setClearButtonEnabled(true)`.
   - **Planned Fix:** Add concise tooltips with disabled-state explanations and enable the clear button on `m_filterEdit`.
