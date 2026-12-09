@@ -31,39 +31,42 @@ namespace {
 
 [[nodiscard]] QColor resolve_virt_hl_color(const std::string& hl_group,
                                            const EditorViewportPalette& palette) {
-  QColor fg = palette.virtual_text_fg;
-  if (!hl_group.empty()) {
-    const QString key =
-        QString::fromUtf8(hl_group.data(), static_cast<qsizetype>(hl_group.size()));
-    const QColor parsed(key);
-    if (parsed.isValid()) {
-      fg = parsed;
-    } else if (key.compare(QLatin1String("Keyword"), Qt::CaseInsensitive) == 0 ||
-               key.compare(QLatin1String("Statement"), Qt::CaseInsensitive) == 0) {
-      fg = QColor(QStringLiteral("#cba6f7"));
-    } else if (key.compare(QLatin1String("String"), Qt::CaseInsensitive) == 0) {
-      fg = QColor(QStringLiteral("#a6e3a1"));
-    } else if (key.compare(QLatin1String("Number"), Qt::CaseInsensitive) == 0 ||
-               key.compare(QLatin1String("Constant"), Qt::CaseInsensitive) == 0) {
-      fg = QColor(QStringLiteral("#fab387"));
-    } else if (key.compare(QLatin1String("Function"), Qt::CaseInsensitive) == 0 ||
-               key.compare(QLatin1String("Identifier"), Qt::CaseInsensitive) == 0) {
-      fg = QColor(QStringLiteral("#89b4fa"));
-    } else if (key.compare(QLatin1String("Type"), Qt::CaseInsensitive) == 0) {
-      fg = QColor(QStringLiteral("#f9e2af"));
-    } else if (key.compare(QLatin1String("Error"), Qt::CaseInsensitive) == 0 ||
-               key.compare(QLatin1String("DiagnosticError"), Qt::CaseInsensitive) == 0) {
-      fg = QColor(QStringLiteral("#f38ba8"));
-    } else if (key.compare(QLatin1String("Warning"), Qt::CaseInsensitive) == 0 ||
-               key.compare(QLatin1String("DiagnosticWarn"), Qt::CaseInsensitive) == 0) {
-      fg = QColor(QStringLiteral("#f9e2af"));
-    } else if (key.compare(QLatin1String("Info"), Qt::CaseInsensitive) == 0 ||
-               key.compare(QLatin1String("Hint"), Qt::CaseInsensitive) == 0) {
-      fg = QColor(QStringLiteral("#94e2d5"));
-    }
+  const bool is_dark = palette.background.lightness() < 128;
+  auto pick = [](const QColor& custom, const char* dark_hex, const char* light_hex, bool dark) {
+    return custom.isValid() ? custom : QColor(QLatin1String(dark ? dark_hex : light_hex));
+  };
+  if (hl_group.empty()) {
+    return (!is_dark && palette.virtual_text_fg == QColor(0x94, 0xA3, 0xB8))
+               ? QColor(QStringLiteral("#475569"))
+               : palette.virtual_text_fg;
   }
-  fg.setAlpha((std::min)(fg.alpha(), 190));
-  return fg;
+  const QString key = QString::fromUtf8(hl_group.data(), static_cast<qsizetype>(hl_group.size()));
+  if (const QColor parsed(key); parsed.isValid()) return parsed;
+  if (key.compare(QLatin1String("Keyword"), Qt::CaseInsensitive) == 0 ||
+      key.compare(QLatin1String("Statement"), Qt::CaseInsensitive) == 0)
+    return pick(palette.virt_keyword_fg, "#c4b5fd", "#6d28d9", is_dark);
+  if (key.compare(QLatin1String("String"), Qt::CaseInsensitive) == 0)
+    return pick(palette.virt_string_fg, "#86efac", "#15803d", is_dark);
+  if (key.compare(QLatin1String("Number"), Qt::CaseInsensitive) == 0 ||
+      key.compare(QLatin1String("Constant"), Qt::CaseInsensitive) == 0)
+    return pick(palette.virt_number_fg, "#fdba74", "#b45309", is_dark);
+  if (key.compare(QLatin1String("Function"), Qt::CaseInsensitive) == 0 ||
+      key.compare(QLatin1String("Identifier"), Qt::CaseInsensitive) == 0)
+    return pick(palette.virt_function_fg, "#93c5fd", "#1d4ed8", is_dark);
+  if (key.compare(QLatin1String("Type"), Qt::CaseInsensitive) == 0)
+    return pick(palette.virt_type_fg, "#fde047", "#92400e", is_dark);
+  if (key.compare(QLatin1String("Error"), Qt::CaseInsensitive) == 0 ||
+      key.compare(QLatin1String("DiagnosticError"), Qt::CaseInsensitive) == 0)
+    return pick(palette.virt_error_fg, "#fca5a5", "#b91c1c", is_dark);
+  if (key.compare(QLatin1String("Warning"), Qt::CaseInsensitive) == 0 ||
+      key.compare(QLatin1String("DiagnosticWarn"), Qt::CaseInsensitive) == 0)
+    return pick(palette.virt_warning_fg, "#fcd34d", "#92400e", is_dark);
+  if (key.compare(QLatin1String("Info"), Qt::CaseInsensitive) == 0 ||
+      key.compare(QLatin1String("Hint"), Qt::CaseInsensitive) == 0)
+    return pick(palette.virt_info_fg, "#67e8f9", "#0e7490", is_dark);
+  return (!is_dark && palette.virtual_text_fg == QColor(0x94, 0xA3, 0xB8))
+             ? QColor(QStringLiteral("#475569"))
+             : palette.virtual_text_fg;
 }
 
 }  // namespace
@@ -197,10 +200,9 @@ QRect EditorViewport::byte_to_cursor_rect(size_t byte_offset) const {
 }
 
 void EditorViewport::ensure_primary_caret_visible() {
-  if (m_buffer == nullptr) {
-    return;
-  }
+  if (m_buffer == nullptr) return;
   update_scrollbars();
+  refresh_sticky_headers();
 
   const size_t caret_byte = active_selections().primary().active_byte;
   const core::editor::TextPoint pt = m_buffer->offset_to_point(caret_byte);
@@ -212,8 +214,18 @@ void EditorViewport::ensure_primary_caret_visible() {
 
   const int cur_v = verticalScrollBar()->value();
   const int vp_h = (std::max)(1, viewport()->height());
-  if (caret_top < static_cast<qreal>(cur_v)) {
-    verticalScrollBar()->setValue((std::max)(0, static_cast<int>(std::floor(caret_top))));
+  auto clamped_sticky_h = [&]() {
+    return (std::min)(sticky_header_height_px(),
+                      (std::max)(0, vp_h - static_cast<int>(std::ceil(line_h))));
+  };
+  const int sticky_h = clamped_sticky_h();
+  if (caret_top < static_cast<qreal>(cur_v + sticky_h)) {
+    verticalScrollBar()->setValue((std::max)(0, static_cast<int>(std::floor(caret_top)) - sticky_h));
+    const int post_sticky_h = clamped_sticky_h();
+    if (caret_top < static_cast<qreal>(verticalScrollBar()->value() + post_sticky_h)) {
+      verticalScrollBar()->setValue(
+          (std::max)(0, static_cast<int>(std::floor(caret_top)) - post_sticky_h));
+    }
   } else if (caret_bottom > static_cast<qreal>(cur_v + vp_h)) {
     verticalScrollBar()->setValue(
         std::clamp(static_cast<int>(std::ceil(caret_bottom)) - vp_h, 0,
@@ -234,32 +246,23 @@ void EditorViewport::ensure_primary_caret_visible() {
 }
 
 size_t EditorViewport::first_visible_line() const {
-  if (m_buffer == nullptr || m_buffer->line_count() == 0) {
-    return 0;
-  }
+  if (m_buffer == nullptr || m_buffer->line_count() == 0) return 0;
   const qreal line_h = m_layoutCache.line_height();
   const qreal top_doc =
       std::max<qreal>(0.0, static_cast<qreal>(verticalScrollBar()->value()) - m_topPaddingPx);
-  const size_t vis_row = static_cast<size_t>(std::floor(top_doc / line_h));
-  return visual_row_to_buffer_line(vis_row);
+  return visual_row_to_buffer_line(static_cast<size_t>(std::floor(top_doc / line_h)));
 }
 
 size_t EditorViewport::last_visible_line() const {
-  if (m_buffer == nullptr || m_buffer->line_count() == 0) {
-    return 0;
-  }
+  if (m_buffer == nullptr || m_buffer->line_count() == 0) return 0;
   const qreal line_h = m_layoutCache.line_height();
   const qreal bottom_doc = std::max<qreal>(
       0.0, static_cast<qreal>(verticalScrollBar()->value() + viewport()->height()) - m_topPaddingPx);
-  const size_t vis_row = static_cast<size_t>(std::floor(bottom_doc / line_h));
-  return visual_row_to_buffer_line(vis_row);
+  return visual_row_to_buffer_line(static_cast<size_t>(std::floor(bottom_doc / line_h)));
 }
 
 size_t EditorViewport::buffer_line_to_visual_row(size_t zero_based_line) const {
-  if (m_buffer == nullptr) {
-    return zero_based_line;
-  }
-  return m_buffer->buffer_line_to_visual_row(zero_based_line);
+  return (m_buffer == nullptr) ? zero_based_line : m_buffer->buffer_line_to_visual_row(zero_based_line);
 }
 
 size_t EditorViewport::visual_row_to_buffer_line(size_t visual_row,
@@ -280,9 +283,7 @@ size_t EditorViewport::total_visual_rows() const noexcept {
 void EditorViewport::refresh_virtual_layout() {
   update_scrollbars();
   refresh_sticky_headers();
-  if (viewport() != nullptr) {
-    viewport()->update();
-  }
+  if (viewport() != nullptr) viewport()->update();
 }
 
 void EditorViewport::paintEvent(QPaintEvent* event) {
@@ -590,10 +591,8 @@ void EditorViewport::paint_sticky_headers(QPainter& painter) {
 }
 
 void EditorViewport::mousePressEvent(QMouseEvent* event) {
-  if (event != nullptr && event->button() == Qt::LeftButton &&
-      handle_sticky_header_click(event->position().toPoint())) {
-    event->accept();
-    return;
+  if (event != nullptr && event->button() == Qt::LeftButton && handle_sticky_header_click(event->position().toPoint())) {
+    event->accept(); return;
   }
   QAbstractScrollArea::mousePressEvent(event);
 }

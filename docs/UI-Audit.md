@@ -11,12 +11,12 @@
 | Batch | Subsystem Scope | Severity Mix | Status | Progress |
 | :--- | :--- | :---: | :--- | :---: |
 | **UX Batch 1** | MainWindow, Toolbars, StatusBar & Theme System (`UX-001` - `UX-018`) | `10 P1`, `6 P2`, `2 P3` | Complete | `18 / 18` |
-| **UX Batch 2** | Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (`UX-019` - `UX-048`) | `12 P1`, `13 P2`, `5 P3` | Pending | `0 / 30` |
+| **UX Batch 2** | Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (`UX-019` - `UX-048`) | `12 P1`, `13 P2`, `5 P3` | In Progress | `5 / 30` |
 | **UX Batch 3** | Docks, Execution Control & Build/Diagnostics Views (`UX-049` - `UX-052`, `UX-060`, `UX-063`, `UX-065` - `UX-069`, `UX-073`, `UX-075` - `UX-077`, `UX-080`, `UX-082`) | `5 P1`, `8 P2`, `4 P3` | Pending | `0 / 17` |
 | **UX Batch 4** | MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (`UX-053` - `UX-059`, `UX-061` - `UX-062`, `UX-064`, `UX-070` - `UX-072`, `UX-074`, `UX-078` - `UX-079`, `UX-081`) | `7 P1`, `7 P2`, `3 P3` | Pending | `0 / 17` |
 | **UX Batch 5** | Preferences, Project & Debugger Dialogs (`UX-083` - `UX-093`, `UX-103` - `UX-107`, `UX-115` - `UX-116`) | `11 P1`, `5 P2`, `2 P3` | Pending | `0 / 18` |
 | **UX Batch 6** | Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (`UX-094` - `UX-102`, `UX-108` - `UX-114`) | `9 P1`, `7 P2`, `0 P3` | Pending | `0 / 16` |
-| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`18 / 116` (`15.5%`)** |
+| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`23 / 116` (`19.8%`)** |
 
 ---
 
@@ -83,11 +83,11 @@
 ---
 
 <details open>
-<summary><strong>UX Batch 2: Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (0 / 30 Complete)</strong></summary>
+<summary><strong>UX Batch 2: Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (5 / 30 Complete)</strong></summary>
 
-- [ ] **UX-019** (`P1` | Layout/Clipping) - Sticky scope headers occlude primary caret when scrolling upward (`src/ui/editor/EditorViewport.cpp:199-221`)
-  - **Problem:** When Sticky Scroll is enabled, navigating upward (Up Arrow, PageUp, Find Previous) into lines covered by pinned scope headers leaves the active line and caret hidden behind the opaque sticky header overlay.
-  - **Planned Fix:** Offset the top visibility check and scroll target in `ensure_primary_caret_visible()` by `sticky_header_height_px()`.
+- [x] **UX-019** (`P1` | Layout/Clipping) - Sticky scope headers occlude primary caret when scrolling upward (`src/ui/editor/EditorViewport.cpp:199-221`)
+  - **Problem:** When Sticky Scroll was enabled, navigating upward (Up Arrow, PageUp, Find Previous) into lines covered by pinned scope headers left the active line and caret hidden behind the opaque sticky header overlay.
+  - **Solution:** Refreshed sticky headers inside `EditorViewport::ensure_primary_caret_visible()` and offset both the top visibility boundary and upward scroll target by `sticky_header_height_px()` (including a post-scroll pass for jumps from unindented regions into deeply nested scopes).
 - [ ] **UX-020** (`P1` | Keyboard/Focus) - `InlineFindBar` ignores `Escape` once focus moves to any button or toggle (`src/ui/widgets/explorer/InlineFindBar.cpp:65, 139, 377-392`)
   - **Problem:** Tabbing from the find input onto `Prev`, `Next`, `Aa`, `W`, `.*`, or `Replace` and pressing `Escape` fails to close `InlineFindBar` because the event filter only watches `m_findEdit` and `m_replaceEdit`.
   - **Planned Fix:** Override `InlineFindBar::keyPressEvent()` or install a `Qt::WidgetWithChildrenShortcut` for `Qt::Key_Escape` calling `closeBar()`.
@@ -103,27 +103,27 @@
 - [ ] **UX-024** (`P1` | Affordance/Feedback) - Synchronous recursive file indexing (up to 25,000 files) freezes GUI thread on first filter keystroke (`src/ui/widgets/explorer/ProjectExplorerActions.cpp:226-251, 274`)
   - **Problem:** Typing the first character into `m_explorerFilterEdit` runs `rebuildProjectFileIndex()` synchronously on the main thread, freezing the IDE on large HPC repositories or network filesystems.
   - **Planned Fix:** Offload directory traversal to `QtConcurrent::run` with a generation token and show a subtle `"Indexing..."` placeholder until results arrive.
-- [ ] **UX-025** (`P1` | Affordance/Feedback) - Full-width breakpoint, plugin annotation & extmark line highlights are dropped during paint (`src/ui/views/editor/SourceCodeViewOverlays.cpp:73-109, 321-322`)
-  - **Problem:** `highlightCurrentLine()` builds `fullWidth = true` spans for breakpoints, plugin annotations, and extmarks, but `paintViewportOverlays()` unconditionally skips every `span.fullWidth` entry.
-  - **Planned Fix:** Paint non-current-line `fullWidth` spans in a pre-text background pass (or translucent overlay fill) inside `paintViewportOverlays()`.
+- [x] **UX-025** (`P1` | Affordance/Feedback) - Full-width breakpoint, plugin annotation & extmark line highlights are dropped during paint (`src/ui/views/editor/SourceCodeViewOverlays.cpp:73-109, 321-322`)
+  - **Problem:** `highlightCurrentLine()` built `fullWidth = true` spans for breakpoints, plugin annotations, and extmarks, but `paintViewportOverlays()` unconditionally skipped every `span.fullWidth` entry.
+  - **Solution:** Tagged the active caret line span with `SourceOverlaySpan::isCurrentLine = true` (already drawn behind text by `EditorViewport`) and added a full-width translucent background pass at the start of `SourceCodeView::paintViewportOverlays()` rendering all non-current-line `fullWidth` breakpoint, execution-line, plugin annotation, and extmark line highlights before inline spans and badges.
 - [ ] **UX-026** (`P1` | Layout/Clipping) - `MemView` hex toolbar overflows ~700px and misses theme styling due to dead CSS selectors (`src/ui/views/memory/MemView.cpp:107-153`, `src/ui/views/memory/MemViewRender.cpp:366-378`)
   - **Problem:** `#cutterMemHexToolbar` packs 14 controls into one fixed-`26px` row (`~700px+` min width) clipping `Target`/`Diff Ranks`, and `reloadStyle()` targets `#cutterMemHeader` instead of `#cutterMemHexToolbar` so inputs stay unstyled across theme switches.
   - **Planned Fix:** Split `#cutterMemHexToolbar` into two compact rows (Read/Export + Rank Diff) with font-metric heights and fix QSS selectors to target `#cutterMemHexToolbar`.
-- [ ] **UX-027** (`P1` | Keyboard/Focus) - `EditorBreadcrumbBar` uses `Qt::NoFocus`, fixed `26px` height & clips long paths/scopes (`src/ui/views/editor/EditorBreadcrumbBar.cpp:26, 158-216`)
-  - **Problem:** All breadcrumb buttons set `Qt::NoFocus` (unreachable via keyboard, no `:focus` ring or tooltips), fixed `26px` height clips larger fonts, and long paths clip horizontally without elision or collapse.
-  - **Planned Fix:** Use `Qt::TabFocus` with `:focus` styling and tooltips, compute height from `QFontMetrics`, and collapse leading directories into an ellipsis dropdown (`...`) when overflowing.
-- [ ] **UX-028** (`P1` | Keyboard/Focus) - Read-only `EditorController` traps `Tab`/`Shift+Tab` focus and always swallows `Escape` (`src/ui/editor/EditorController.cpp:317-325`)
-  - **Problem:** In read-only buffers, `Tab`/`Shift+Tab` are marked handled without moving focus (creating a keyboard focus trap), and `Escape` is consumed even with a single cursor.
-  - **Planned Fix:** Set `handled = false` for `Key_Tab`/`Key_Backtab` when `m_readOnly` is true, and for `Key_Escape` when `eng->selections().size() <= 1`.
+- [x] **UX-027** (`P1` | Keyboard/Focus) - `EditorBreadcrumbBar` uses `Qt::NoFocus`, fixed `26px` height & clips long paths/scopes (`src/ui/views/editor/EditorBreadcrumbBar.cpp:26, 158-216`)
+  - **Problem:** All breadcrumb buttons set `Qt::NoFocus` (unreachable via keyboard, no `:focus` ring or tooltips), fixed `26px` height clipped larger fonts, and long paths clipped horizontally without elision or collapse.
+  - **Solution:** Switched breadcrumb segment buttons to `Qt::TabFocus` with a `1.5px` accent `:focus` ring and full path/symbol tooltips, derived bar height dynamically from `QFontMetrics(ThemeManager::uiFont())`, and collapsed overflowing leading directory segments into a keyboard-focusable `...` ellipsis dropdown menu (`#editorBreadcrumbEllipsisBtn`) that expands back out on widen.
+- [x] **UX-028** (`P1` | Keyboard/Focus) - Read-only `EditorController` traps `Tab`/`Shift+Tab` focus and always swallows `Escape` (`src/ui/editor/EditorController.cpp:317-325`)
+  - **Problem:** In read-only buffers, `Tab`/`Shift+Tab` were marked handled without moving focus (creating a keyboard focus trap), and `Escape` was consumed even with a single cursor.
+  - **Solution:** Left `handled = false` in `EditorController::handle_key_press()` for `Qt::Key_Tab`/`Qt::Key_Backtab` when `m_readOnly` is true (and avoided duplicate `TabFocus` on `SourceCodeView` alongside its `focusProxy`) so Qt focus traversal exits read-only editors cleanly, and for `Qt::Key_Escape` whenever `eng->selections().size() <= 1`.
 - [ ] **UX-029** (`P1` | Theme/Contrast) - `AsmSyntaxHighlighter` hardcodes dark-theme pastels invisible on Light themes (`src/ui/views/disassembly/DisassemblyViewActions.cpp:48-88`)
   - **Problem:** Branch (`#dcdcaa`, ~1.4:1 on white), call (`#4ec9b0`, ~2.1:1), return, and comment formats hardcode VS Code Dark+ colors without checking theme polarity.
   - **Planned Fix:** Resolve dark/light syntax colors from `ThemeManager::activePalette()` and rehighlight on theme changes.
 - [ ] **UX-030** (`P1` | Layout/Clipping) - `MemoryProfilerWidget` control bar overflows ~780px, `refreshForPid()` blocks GUI & treemap lacks keyboard access (`src/ui/views/memory/MemoryProfilerWidget.cpp:33-90`, `src/ui/views/memory/MemoryProfilerChart.cpp:72-77, 154-244, 258-264`)
   - **Problem:** `#memProfileControlBar` forces 6 controls into a fixed `28px` row (`~780px` min width); single-rank `refreshForPid()` reads `/proc/<pid>/smaps` + `addr2line` synchronously on the GUI thread; `MemoryTreemapCanvas` has `Qt::NoFocus` and no keyboard navigation.
   - **Planned Fix:** Split control bar into 2 rows with font-metric heights, run `refreshForPid()` via `QtConcurrent::run`, and give `MemoryTreemapCanvas` `Qt::StrongFocus`, arrow-key selection, `Enter`/`Space` activation, and a focus ring.
-- [ ] **UX-031** (`P2` | Theme/Contrast) - `EditorViewport` virtual text highlight groups hardcode dark Catppuccin pastels (`src/ui/editor/EditorViewport.cpp:32-67`)
-  - **Problem:** Named highlight groups (`Keyword`, `String`, `Number`, `Type`, `Error`, `Warning`) hardcode Catppuccin Mocha pastels at `alpha <= 190`, washing out on Light themes.
-  - **Planned Fix:** Branch on background lightness (`< 128`) or derive colors from `ThemeManager::activePalette()`.
+- [x] **UX-031** (`P2` | Theme/Contrast) - `EditorViewport` virtual text highlight groups hardcode dark Catppuccin pastels (`src/ui/editor/EditorViewport.cpp:32-67`)
+  - **Problem:** Named highlight groups (`Keyword`, `String`, `Number`, `Type`, `Error`, `Warning`) hardcoded Catppuccin Mocha pastels at `alpha <= 190`, washing out on Light themes.
+  - **Solution:** Added polarity-aware virtual-text highlight tokens (`virt_keyword_fg`, `virt_string_fg`, `virt_number_fg`, `virt_function_fg`, `virt_type_fg`, `virt_error_fg`, `virt_warning_fg`, `virt_info_fg`) to `EditorViewportPalette` populated from `ThemeManager::activePalette()` in `SourceCodeView::reloadStyle()`, removed the `alpha <= 190` washout clamp, and provided WCAG AA (`>= 4.5:1`) Light/Dark fallback pairs in `resolve_virt_hl_color()`.
 - [ ] **UX-032** (`P2` | Theme/Contrast) - `SourceCodeView`, Gutter & Overlays hardcode dark-theme colors ignoring polarity (`src/ui/views/editor/SourceCodeView.cpp:614-617`, `src/ui/views/editor/SourceCodeViewGutter.cpp:621, 648-658`, `src/ui/views/editor/SourceCodeViewOverlays.cpp:139`)
   - **Problem:** Hardcoded `#1e222a` current-line fill clashes with non-Slate dark themes; gutter line numbers hardcode `#4ec9b0`/`#61afef`/`#6b7280` and near-white hover outline invisible on Light gutters; LSP warning squiggles hardcode `#e0af68` (~1.9:1 on white).
   - **Planned Fix:** Replace hardcoded hex literals with `ThemeManager::activePalette()` semantic tokens.

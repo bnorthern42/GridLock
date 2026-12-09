@@ -8,20 +8,27 @@
 #include <cmath>
 
 #include <QApplication>
+#include <QDialog>
 #include <QDir>
 #include <QFile>
 #include <QFontInfo>
+#include <QImage>
 #include <QMenu>
 #include <QPushButton>
+#include <QScrollBar>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTextCursor>
 #include <QToolButton>
+#include <QVBoxLayout>
 #include <QtTest/QtTest>
 
 #include "core/managers/ConfigManager.hpp"
 #include "core/managers/ThemeManager.hpp"
 #include "ui/EditorTabManager.hpp"
+#include "ui/editor/EditorController.hpp"
+#include "ui/editor/EditorViewport.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
 #include "ui/views/editor/EditorBreadcrumbBar.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
@@ -213,6 +220,150 @@ void TestMainWindowUI::testEditorAutoIndentBracketCloseAndBreadcrumbNavigation()
   helperAct->trigger();
   QApplication::processEvents();
   QVERIFY(tabMgr->activeFilePath().endsWith(QStringLiteral("solver_helper.hpp")));
+
+  // 4. UX-019: Sticky Scroll upward caret navigation offsets scroll target by sticky_header_height_px().
+  {
+    std::string nestedSrc = "namespace hpc {\nclass Solver {\nvoid step() {\n";
+    for (int i = 0; i < 40; ++i) nestedSrc += "  int v" + std::to_string(i) + " = " + std::to_string(i) + ";\n";
+    nestedSrc += "}\n};\n}\nfor_tail_outside_scopes();\n";
+    gridlock::core::editor::BufferEngine stickyBuf(nestedSrc);
+    gridlock::ui::editor::EditorViewport stickyVp(&stickyBuf);
+    stickyVp.set_sticky_scroll_enabled(true);
+    stickyVp.resize(600, 200);
+    stickyVp.show();
+    QApplication::processEvents();
+
+    const qreal lh = stickyVp.layout_cache().line_height();
+    stickyVp.verticalScrollBar()->setValue(static_cast<int>(std::ceil(lh * 18.0)));
+    stickyVp.viewport()->repaint();
+    QVERIFY(stickyVp.sticky_header_height_px() >= static_cast<int>(lh * 2.5));
+
+    // Move caret onto a line occluded by the pinned sticky header band -> scrolls cleanly below headers.
+    const size_t occludedLine = stickyVp.first_visible_line() + 1;
+    const size_t occludedByte = stickyBuf.line_range(occludedLine).start_byte;
+    stickyBuf.set_cursor(occludedByte);
+    stickyVp.ensure_primary_caret_visible();
+    QVERIFY2(stickyVp.byte_to_cursor_rect(occludedByte).top() >= stickyVp.sticky_header_height_px(),
+             qPrintable(QStringLiteral("Caret top %1 < sticky header height %2")
+                            .arg(stickyVp.byte_to_cursor_rect(occludedByte).top())
+                            .arg(stickyVp.sticky_header_height_px())));
+
+    // Jump upward from unindented tail (0 sticky headers) directly into 3-deep line 15 -> clears newly pinned headers.
+    stickyVp.verticalScrollBar()->setValue(stickyVp.verticalScrollBar()->maximum());
+    stickyVp.viewport()->repaint();
+    const size_t deepByte = stickyBuf.line_range(15).start_byte;
+    stickyBuf.set_cursor(deepByte);
+    stickyVp.ensure_primary_caret_visible();
+    QVERIFY(stickyVp.byte_to_cursor_rect(deepByte).top() >= stickyVp.sticky_header_height_px());
+  }
+
+  // 5. UX-028: Read-only EditorController lets Tab/Shift+Tab move focus and ignores Escape with 1 cursor.
+  {
+    QDialog hostDlg;
+    auto* lay = new QVBoxLayout(&hostDlg);
+    auto* roView = new gridlock::ui::SourceCodeView(&hostDlg);
+    roView->setPlainText(QStringLiteral("const int kReadOnly = 1;\nconst int kTwo = 2;\n"));
+    roView->setReadOnly(true);
+    auto* nextBtn = new QPushButton(QStringLiteral("Next Focus Stop"), &hostDlg);
+    lay->addWidget(roView);
+    lay->addWidget(nextBtn);
+    hostDlg.resize(480, 240);
+    hostDlg.show();
+    hostDlg.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&hostDlg));
+    roView->editorViewport()->setFocus();
+    QApplication::processEvents();
+    QCOMPARE(QApplication::focusWidget(), roView->editorViewport());
+
+    QVERIFY(hostDlg.windowHandle() != nullptr);
+    QTest::keyClick(hostDlg.windowHandle(), Qt::Key_Tab);
+    QApplication::processEvents();
+    QCOMPARE(QApplication::focusWidget(), nextBtn);
+
+    QTest::keyClick(hostDlg.windowHandle(), Qt::Key_Tab, Qt::ShiftModifier);
+    QApplication::processEvents();
+    QCOMPARE(QApplication::focusWidget(), roView->editorViewport());
+
+    QKeyEvent singleEsc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QVERIFY(!roView->editorController()->dispatch_key_press(&singleEsc));
+
+    roView->bufferEngine().add_cursor(roView->bufferEngine().line_range(1).start_byte);
+    QCOMPARE(roView->bufferEngine().selections().size(), size_t{2});
+    QKeyEvent multiEsc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QVERIFY(roView->editorController()->dispatch_key_press(&multiEsc));
+    QCOMPARE(roView->bufferEngine().selections().size(), size_t{1});
+  }
+
+  // 6. UX-025 & UX-031: Non-current-line fullWidth breakpoint tint renders & Light-theme virtual-text contrast >= 4.5:1.
+  {
+    gridlock::ui::SourceCodeView hlView;
+    hlView.resize(400, 180);
+    hlView.setPlainText(QStringLiteral("int a = 1;\nint b = 2;\nint c = 3;\nint d = 4;\nint e = 5;\n"));
+    hlView.setCursorPosition(1, 0);
+    hlView.toggleBreakpoint(4);
+    hlView.show();
+    QApplication::processEvents();
+    const QImage shot = hlView.editorViewport()->viewport()->grab().toImage();
+    QVERIFY(!shot.isNull());
+    const qreal lh = hlView.editorViewport()->layout_cache().line_height();
+    const qreal topPad = hlView.editorViewport()->top_padding_px();
+    const int sampleX = hlView.editorViewport()->viewport()->width() - 18;
+    const int yPlain = static_cast<int>(topPad + 2.5 * lh);
+    const int yBp = static_cast<int>(topPad + 3.5 * lh);
+    QVERIFY2(shot.pixel(sampleX, yBp) != shot.pixel(sampleX, yPlain),
+             "Non-current-line fullWidth breakpoint highlight must paint across viewport width");
+
+    auto& tm = gridlock::core::ThemeManager::instance();
+    const QString savedTheme = tm.activeThemeId();
+    tm.applyTheme(QStringLiteral("solarized_light"), false);
+    hlView.reloadStyle();
+    const auto& vpPal = hlView.editorViewport()->palette_colors();
+    QVERIFY(gridlock::core::ThemeManager::ThemePalette::wcagContrastRatio(vpPal.virt_keyword_fg, vpPal.background) >= 4.5);
+    QVERIFY(gridlock::core::ThemeManager::ThemePalette::wcagContrastRatio(vpPal.virt_error_fg, vpPal.background) >= 4.5);
+    QVERIFY(gridlock::core::ThemeManager::ThemePalette::wcagContrastRatio(vpPal.virt_warning_fg, vpPal.background) >= 4.5);
+    tm.applyTheme(savedTheme, false);
+    hlView.reloadStyle();
+  }
+
+  // 7. UX-027: EditorBreadcrumbBar Qt::TabFocus, :focus ring, font-scaled height, tooltips, and '...' ellipsis collapse.
+  {
+    for (QToolButton* btn : breadcrumb->findChildren<QToolButton*>()) {
+      if (btn->property("gl_breadcrumb_segment").toBool()) {
+        QCOMPARE(btn->focusPolicy(), Qt::TabFocus);
+        QVERIFY(!btn->toolTip().isEmpty());
+      }
+    }
+    QVERIFY(breadcrumb->styleSheet().contains(QStringLiteral(":focus")));
+
+    gridlock::ui::EditorBreadcrumbBar narrowBar;
+    narrowBar.resize(210, 28);
+    narrowBar.show();
+    narrowBar.setContext(QStringLiteral("/ws"),
+                         QStringLiteral("/ws/src/core/hpc/analysis/deep/Solver.cpp"),
+                         QStringLiteral("Solver.cpp > Solver > compute"),
+                         QStringLiteral("class Solver { void compute() {} };"));
+    QVERIFY2(!narrowBar.segmentTexts().isEmpty() && narrowBar.segmentTexts().first() == QStringLiteral("..."),
+             qPrintable(narrowBar.segmentTexts().join(QStringLiteral(" > "))));
+    auto* ellBtn = narrowBar.findChild<QToolButton*>(QStringLiteral("editorBreadcrumbEllipsisBtn"));
+    QVERIFY(ellBtn != nullptr && ellBtn->focusPolicy() == Qt::TabFocus && !ellBtn->toolTip().isEmpty());
+
+    narrowBar.resize(960, 28);
+    QApplication::processEvents();
+    QVERIFY2(!narrowBar.segmentTexts().contains(QStringLiteral("...")) &&
+                 narrowBar.segmentTexts().first() == QStringLiteral("src"),
+             qPrintable(narrowBar.segmentTexts().join(QStringLiteral(" > "))));
+
+    QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+    const int prevUiPt = s.value(QStringLiteral("appearance/ui_font_size"), 10).toInt();
+    s.setValue(QStringLiteral("appearance/ui_font_size"), 18);
+    s.sync();
+    gridlock::core::ThemeManager::instance().applyThemeAndFonts();
+    narrowBar.reloadStyle();
+    QVERIFY(narrowBar.height() > 26);
+    s.setValue(QStringLiteral("appearance/ui_font_size"), prevUiPt);
+    s.sync();
+    gridlock::core::ThemeManager::instance().applyThemeAndFonts();
+  }
 
   mw.hide();
 }

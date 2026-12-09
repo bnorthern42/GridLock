@@ -320,9 +320,18 @@ bool EditorController::handle_key_press(QKeyEvent* event) {
     case Qt::Key_Enter: if (!m_readOnly) eng->newline_with_autoindent(); break;
     case Qt::Key_Backspace: if (!m_readOnly) eng->backspace(); break;
     case Qt::Key_Delete: if (!m_readOnly) eng->delete_forward(); break;
-    case Qt::Key_Tab: if (!m_readOnly) indent_selections(shift); break;
-    case Qt::Key_Backtab: if (!m_readOnly) indent_selections(true); break;
-    case Qt::Key_Escape: eng->clear_secondary_cursors(); break;
+    case Qt::Key_Tab:
+      if (!m_readOnly) indent_selections(shift);
+      else handled = false;
+      break;
+    case Qt::Key_Backtab:
+      if (!m_readOnly) indent_selections(true);
+      else handled = false;
+      break;
+    case Qt::Key_Escape:
+      if (eng->selections().size() > 1) eng->clear_secondary_cursors();
+      else handled = false;
+      break;
     case Qt::Key_Left: eng->move_left(shift); break;
     case Qt::Key_Right: eng->move_right(shift); break;
     case Qt::Key_Up: eng->move_up(shift); break;

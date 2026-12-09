@@ -70,7 +70,7 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
     m_treeSitter = new services::editor::TreeSitterService(this);
     m_treeSitter->attach(&m_engine, m_editorViewport);
 
-    setFocusPolicy(Qt::StrongFocus);
+    setFocusPolicy(Qt::ClickFocus);
     setFocusProxy(m_editorViewport);
     setMouseTracking(true);
     m_editorViewport->viewport()->setMouseTracking(true);
@@ -616,6 +616,15 @@ void SourceCodeView::reloadStyle() {
         vpPal.selection_bg = isDark ? QColor(43, 76, 126, 184) : QColor(59, 130, 246, 84);
         vpPal.primary_caret = QColor(fallbackPal.accentHex);
         vpPal.secondary_caret = QColor(fallbackPal.successHex);
+        vpPal.virtual_text_fg = QColor(fallbackPal.mutedTextHex);
+        vpPal.virt_keyword_fg = QColor(isDark ? QStringLiteral("#c4b5fd") : QStringLiteral("#6d28d9"));
+        vpPal.virt_string_fg = QColor(isDark ? QStringLiteral("#86efac") : QStringLiteral("#15803d"));
+        vpPal.virt_number_fg = QColor(isDark ? QStringLiteral("#fdba74") : QStringLiteral("#b45309"));
+        vpPal.virt_function_fg = QColor(isDark ? QStringLiteral("#93c5fd") : QStringLiteral("#1d4ed8"));
+        vpPal.virt_type_fg = QColor(isDark ? QStringLiteral("#fde047") : QStringLiteral("#92400e"));
+        vpPal.virt_error_fg = QColor(isDark ? fallbackPal.errorHex : QStringLiteral("#b91c1c"));
+        vpPal.virt_warning_fg = QColor(isDark ? fallbackPal.warningHex : QStringLiteral("#92400e"));
+        vpPal.virt_info_fg = QColor(isDark ? fallbackPal.infoHex : QStringLiteral("#0e7490"));
         m_editorViewport->set_palette_colors(vpPal);
     }
     if (m_treeSitter) {

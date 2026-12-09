@@ -6,10 +6,14 @@
 #include "EditorBreadcrumbBar.hpp"
 
 #include <algorithm>
+#include <utility>
 
 #include <QDir>
+#include <QEvent>
 #include <QFileInfo>
+#include <QFontMetrics>
 #include <QLabel>
+#include <QResizeEvent>
 
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../../core/utils/SearchEverywhereEngine.hpp"
@@ -19,11 +23,18 @@ namespace gridlock::ui {
 using core::managers::ThemeManager;
 using core::utils::SearchEverywhereEngine;
 
+namespace {
+QString stripMnemonics(QString s) {
+  s.replace(QLatin1Char('&'), QString());
+  return s;
+}
+}  // namespace
+
 EditorBreadcrumbBar::EditorBreadcrumbBar(QWidget* parent)
     : QWidget(parent) {
   setObjectName(QStringLiteral("EditorBreadcrumbBar"));
   setAttribute(Qt::WA_StyledBackground, true);
-  setFixedHeight(26);
+  setFixedHeight(computeBarHeight());
 
   m_layout = new QHBoxLayout(this);
   m_layout->setContentsMargins(8, 2, 8, 2);
@@ -31,6 +42,48 @@ EditorBreadcrumbBar::EditorBreadcrumbBar(QWidget* parent)
   m_layout->addStretch(1);
 
   reloadStyle();
+}
+
+int EditorBreadcrumbBar::computeBarHeight() const {
+  return (std::max)(26, QFontMetrics(ThemeManager::uiFont()).height() + 10);
+}
+
+QSize EditorBreadcrumbBar::sizeHint() const {
+  return {320, computeBarHeight()};
+}
+
+QSize EditorBreadcrumbBar::minimumSizeHint() const {
+  return {96, computeBarHeight()};
+}
+
+void EditorBreadcrumbBar::changeEvent(QEvent* event) {
+  if (event && (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange)) {
+    setFixedHeight(computeBarHeight());
+    updateGeometry();
+  }
+  QWidget::changeEvent(event);
+}
+
+void EditorBreadcrumbBar::resizeEvent(QResizeEvent* event) {
+  QWidget::resizeEvent(event);
+  if (m_filePath.trimmed().isEmpty()) return;
+  const QFileInfo fi(m_filePath);
+  const QString absPath = fi.canonicalFilePath().isEmpty() ? fi.absoluteFilePath() : fi.canonicalFilePath();
+  QString relPath = absPath;
+  if (!m_workspaceRoot.trimmed().isEmpty()) {
+    const QString cand = QDir(m_workspaceRoot).relativeFilePath(absPath);
+    if (!cand.startsWith(QStringLiteral(".."))) relPath = cand;
+  } else {
+    relPath = fi.fileName();
+  }
+  const QStringList pathParts = QDir::fromNativeSeparators(relPath).split(QLatin1Char('/'), Qt::SkipEmptyParts);
+  const QStringList dirNames = pathParts.size() > 1 ? pathParts.mid(0, pathParts.size() - 1) : QStringList{};
+  const QString fileName = pathParts.isEmpty() ? QString() : pathParts.back();
+  const QStringList scopeParts = m_scopeBreadcrumb.split(QStringLiteral(" > "), Qt::SkipEmptyParts);
+  const QStringList symNames = scopeParts.size() > 1 ? scopeParts.mid(1) : QStringList{};
+  if (computeCollapsedDirectoryCount(dirNames, fileName, symNames) != m_collapsedDirCount) {
+    rebuildSegments();
+  }
 }
 
 void EditorBreadcrumbBar::setContext(const QString& workspaceRoot,
@@ -112,6 +165,39 @@ QMenu* EditorBreadcrumbBar::createSymbolMenuForTesting(QWidget* parent) {
   return menu;
 }
 
+int EditorBreadcrumbBar::computeCollapsedDirectoryCount(const QStringList& dirNames,
+                                                        const QString& fileName,
+                                                        const QStringList& symbolNames) const {
+  if (dirNames.isEmpty() || (!isVisible() && !testAttribute(Qt::WA_Resized)) || width() <= 0) {
+    return 0;
+  }
+  QFont segFont = ThemeManager::uiFont();
+  segFont.setPointSizeF((std::max)(8.5, segFont.pointSizeF() - 0.5));
+  const QFontMetrics fm(segFont);
+  const int sepW = fm.horizontalAdvance(QStringLiteral(">")) + 10;
+  auto btnW = [&](const QString& raw) {
+    return fm.horizontalAdvance(stripMnemonics(raw)) + 16;
+  };
+  const int availW = (std::max)(48, width() - 16);
+  const int k = static_cast<int>(dirNames.size());
+
+  for (int collapsed = 0; collapsed <= k; ++collapsed) {
+    int totalW = 0;
+    int count = 0;
+    auto appendEst = [&](const QString& text) {
+      if (count > 0) totalW += sepW;
+      totalW += btnW(text);
+      ++count;
+    };
+    if (collapsed > 0) appendEst(QStringLiteral("..."));
+    for (int i = collapsed; i < k; ++i) appendEst(dirNames[i]);
+    if (!fileName.isEmpty()) appendEst(fileName);
+    for (const QString& sym : symbolNames) appendEst(sym);
+    if (totalW <= availW) return collapsed;
+  }
+  return k;
+}
+
 void EditorBreadcrumbBar::rebuildSegments() {
   if (!m_layout) return;
   while (m_layout->count() > 0) {
@@ -124,6 +210,7 @@ void EditorBreadcrumbBar::rebuildSegments() {
     delete item;
   }
   m_segmentTexts.clear();
+  m_collapsedDirCount = 0;
 
   if (m_filePath.trimmed().isEmpty()) {
     auto* emptyLbl = new QLabel(tr("No file open"), this);
@@ -155,28 +242,78 @@ void EditorBreadcrumbBar::rebuildSegments() {
     accumDir = QStringLiteral("/");
   }
 
-  for (int i = 0; i < pathParts.size(); ++i) {
-    const bool isLastFile = (i == pathParts.size() - 1);
-    if (i > 0) {
+  QVector<std::pair<QString, QString>> dirEntries;
+  for (int i = 0; i + 1 < pathParts.size(); ++i) {
+    accumDir = accumDir.isEmpty() ? pathParts[i] : QDir(accumDir).filePath(pathParts[i]);
+    dirEntries.append({pathParts[i], accumDir});
+  }
+  const QString fileName = pathParts.isEmpty() ? fi.fileName() : pathParts.back();
+  const QStringList scopeParts = m_scopeBreadcrumb.split(QStringLiteral(" > "), Qt::SkipEmptyParts);
+  const QStringList symNames = scopeParts.size() > 1 ? scopeParts.mid(1) : QStringList{};
+  QStringList dirNames;
+  dirNames.reserve(dirEntries.size());
+  for (const auto& de : dirEntries) dirNames.append(de.first);
+
+  m_collapsedDirCount = computeCollapsedDirectoryCount(dirNames, fileName, symNames);
+  bool anyAdded = false;
+  auto addSepIfNeeded = [&]() {
+    if (anyAdded) {
       auto* sep = new QLabel(QStringLiteral(">"), this);
       sep->setProperty("gl_breadcrumb_sep", true);
       m_layout->addWidget(sep);
     }
-    if (!isLastFile) {
-      accumDir = accumDir.isEmpty() ? pathParts[i] : QDir(accumDir).filePath(pathParts[i]);
-      addSegmentButton(pathParts[i], accumDir, SegmentKind::Directory);
-    } else {
-      addSegmentButton(pathParts[i], fi.absolutePath(), SegmentKind::Directory);
+    anyAdded = true;
+  };
+
+  if (m_collapsedDirCount > 0) {
+    addSepIfNeeded();
+    m_segmentTexts.append(QStringLiteral("..."));
+    QVector<std::pair<QString, QString>> collapsedDirs;
+    QStringList collapsedLabels;
+    for (int i = 0; i < m_collapsedDirCount && i < dirEntries.size(); ++i) {
+      collapsedDirs.append(dirEntries[i]);
+      collapsedLabels.append(stripMnemonics(dirEntries[i].first));
     }
+    auto* ellipsisBtn = new QToolButton(this);
+    ellipsisBtn->setObjectName(QStringLiteral("editorBreadcrumbEllipsisBtn"));
+    ellipsisBtn->setProperty("gl_breadcrumb_segment", true);
+    ellipsisBtn->setProperty("gl_breadcrumb_ellipsis", true);
+    ellipsisBtn->setText(QStringLiteral("..."));
+    ellipsisBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    ellipsisBtn->setCursor(Qt::PointingHandCursor);
+    ellipsisBtn->setFocusPolicy(Qt::TabFocus);
+    ellipsisBtn->setAutoRaise(true);
+    ellipsisBtn->setToolTip(tr("Collapsed folders: %1").arg(collapsedLabels.join(QLatin1Char('/'))));
+    connect(ellipsisBtn, &QToolButton::clicked, this, [this, ellipsisBtn, collapsedDirs]() {
+      auto* menu = new QMenu(ellipsisBtn);
+      menu->setFont(ThemeManager::uiFont());
+      for (const auto& [dName, dPath] : collapsedDirs) {
+        QMenu* sub = createSiblingFilesMenuForTesting(dPath, menu);
+        sub->setTitle(stripMnemonics(dName));
+        if (sub->actions().isEmpty()) {
+          QAction* emptyAct = sub->addAction(dPath);
+          emptyAct->setEnabled(false);
+        }
+        menu->addMenu(sub);
+      }
+      menu->setAttribute(Qt::WA_DeleteOnClose, true);
+      menu->popup(ellipsisBtn->mapToGlobal(QPoint(0, ellipsisBtn->height())));
+    });
+    m_layout->addWidget(ellipsisBtn);
   }
 
-  // Append symbol scope segments from SourceCodeView::currentScopeBreadcrumb() ("file > type > func").
-  const QStringList scopeParts = m_scopeBreadcrumb.split(QStringLiteral(" > "), Qt::SkipEmptyParts);
-  for (int i = 1; i < scopeParts.size(); ++i) {
-    auto* sep = new QLabel(QStringLiteral(">"), this);
-    sep->setProperty("gl_breadcrumb_sep", true);
-    m_layout->addWidget(sep);
-    addSegmentButton(scopeParts[i], m_filePath, SegmentKind::Symbol);
+  for (int i = m_collapsedDirCount; i < dirEntries.size(); ++i) {
+    addSepIfNeeded();
+    addSegmentButton(dirEntries[i].first, dirEntries[i].second, dirEntries[i].second, SegmentKind::Directory);
+  }
+  if (!fileName.isEmpty()) {
+    addSepIfNeeded();
+    addSegmentButton(fileName, fi.absolutePath(), absPath, SegmentKind::Directory);
+  }
+  for (const QString& sym : symNames) {
+    addSepIfNeeded();
+    addSegmentButton(sym, m_filePath, tr("Symbol scope: %1 (click to jump to symbol)").arg(stripMnemonics(sym)),
+                     SegmentKind::Symbol);
   }
 
   m_layout->addStretch(1);
@@ -184,18 +321,19 @@ void EditorBreadcrumbBar::rebuildSegments() {
 
 void EditorBreadcrumbBar::addSegmentButton(const QString& label,
                                            const QString& fullTarget,
+                                           const QString& tooltipText,
                                            SegmentKind kind) {
-  QString cleanLabel = label;
-  cleanLabel.replace(QLatin1Char('&'), QString());
+  const QString cleanLabel = stripMnemonics(label);
   m_segmentTexts.append(cleanLabel);
 
   auto* btn = new QToolButton(this);
   btn->setProperty("gl_breadcrumb_segment", true);
   btn->setProperty("gl_breadcrumb_target", fullTarget);
   btn->setText(cleanLabel);
+  btn->setToolTip(tooltipText);
   btn->setToolButtonStyle(Qt::ToolButtonTextOnly);
   btn->setCursor(Qt::PointingHandCursor);
-  btn->setFocusPolicy(Qt::NoFocus);
+  btn->setFocusPolicy(Qt::TabFocus);
   btn->setAutoRaise(true);
 
   connect(btn, &QToolButton::clicked, this, [this, btn, fullTarget, kind]() {
@@ -223,17 +361,20 @@ void EditorBreadcrumbBar::reloadStyle() {
   const qreal uiPt = (std::max)(8.5, uiF.pointSizeF() - 0.5);
 
   setFont(uiF);
+  setFixedHeight(computeBarHeight());
   const QString qss = QStringLiteral(
       "QWidget#EditorBreadcrumbBar { background-color: %1; border-bottom: 1px solid %3; font-family: %5; font-size: %6pt; }"
       "QWidget#EditorBreadcrumbBar QToolButton[gl_breadcrumb_segment=\"true\"] {"
-      "  background: transparent; color: %2; border: none; border-radius: 3px; padding: 1px 5px; font-family: %5; font-size: %6pt; text-transform: none; }"
+      "  background: transparent; color: %2; border: 1.5px solid transparent; border-radius: 3px; padding: 1px 5px; font-family: %5; font-size: %6pt; text-transform: none; }"
       "QWidget#EditorBreadcrumbBar QToolButton[gl_breadcrumb_segment=\"true\"]:hover {"
       "  background-color: %4; color: %2; }"
+      "QWidget#EditorBreadcrumbBar QToolButton[gl_breadcrumb_segment=\"true\"]:focus {"
+      "  border: 1.5px solid %8; outline: none; }"
       "QWidget#EditorBreadcrumbBar QLabel[gl_breadcrumb_sep=\"true\"], QWidget#EditorBreadcrumbBar QLabel#editorBreadcrumbEmptyLabel {"
       "  color: %7; background: transparent; border: none; font-family: %5; font-size: %6pt; padding: 0px 2px; }")
                           .arg(pal.headerHex, pal.textHex, pal.borderHex, pal.hoverHex, uiStack)
                           .arg(uiPt, 0, 'f', 1)
-                          .arg(pal.mutedTextHex);
+                          .arg(pal.mutedTextHex, pal.accentHex);
   if (styleSheet() != qss) {
     setStyleSheet(qss);
   }

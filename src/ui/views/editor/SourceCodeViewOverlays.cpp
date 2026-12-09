@@ -70,16 +70,17 @@ void SourceCodeView::highlightCurrentLine() {
     QVector<SourceOverlaySpan> spans;
     const bool isDark = isOverlayDarkTheme();
     const int totalLines = blockCount();
-    auto addFullLine = [&](int lineOneBased, const QColor& bg) {
+    auto addFullLine = [&](int lineOneBased, const QColor& bg, bool currentLineBg = false) {
         if (lineOneBased <= 0 || lineOneBased > totalLines) return;
         SourceOverlaySpan s;
         s.lineOneBased = lineOneBased;
         s.fullWidth = true;
+        s.isCurrentLine = currentLineBg;
         s.background = bg;
         spans.append(s);
     };
 
-    addFullLine(currentLineNumber(), isDark ? QColor("#1e222a") : activeCanvasBackgroundColor().darker(104));
+    addFullLine(currentLineNumber(), isDark ? QColor("#1e222a") : activeCanvasBackgroundColor().darker(104), true);
     for (const auto& bp : m_anchoredBreakpoints) {
         const int bpLine = resolvedBreakpointLine(bp);
         if (bpLine <= 0 || bpLine == m_executionLine) continue;
@@ -88,7 +89,7 @@ void SourceCodeView::highlightCurrentLine() {
         addFullLine(bpLine, tint);
     }
     if (m_executionLine > 0) {
-        addFullLine(m_executionLine, isDark ? QColor("#20342c") : QColor(46, 160, 67, 45));
+        addFullLine(m_executionLine, QColor(46, 160, 67, isDark ? 36 : 45));
     }
     for (const auto& ann : m_pluginAnnotations) {
         if (ann.line <= 0) continue;
@@ -304,9 +305,13 @@ void SourceCodeView::paintViewportOverlays(QPainter& painter, const QRect&) {
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing, true);
 
-    if (m_executionLine > 0) {
-        const size_t el = static_cast<size_t>(m_executionLine - 1);
-        if (el >= firstLn && el <= lastLn) painter.fillRect(QRectF(0.0, lineTop(el), vpW, lh), QColor(46, 160, 67, 36));
+    for (const auto& span : m_overlaySpans) {
+        if (!span.fullWidth || span.isCurrentLine || span.lineOneBased <= 0 || !span.background.isValid()) continue;
+        const size_t ln = static_cast<size_t>(span.lineOneBased - 1);
+        if (ln < firstLn || ln > lastLn || ln >= m_engine.line_count()) continue;
+        QColor bg = span.background;
+        bg.setAlpha((std::min)(bg.alpha(), 56));
+        painter.fillRect(QRectF(0.0, lineTop(ln), static_cast<qreal>(vpW), lh), bg);
     }
     if (m_draggingExecutionPc && m_dragTargetLine > 0) {
         const size_t dl = static_cast<size_t>(m_dragTargetLine - 1);

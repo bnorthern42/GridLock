@@ -115,6 +115,7 @@ struct SourceOverlaySpan {
     int startCol = 0;        ///< 0-based UTF-8 byte column within `lineOneBased`.
     int endCol = 0;          ///< 0-based exclusive UTF-8 byte column within `lineOneBased`.
     bool fullWidth = false;
+    bool isCurrentLine = false;
     bool waveUnderline = false;
     QColor background;
     QColor underlineColor;
