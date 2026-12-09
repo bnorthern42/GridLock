@@ -50,6 +50,7 @@ void DisassemblyView::setupDecompilerUi(QSplitter* splitSplitter, const QFont& f
   m_decompilerEdit->setLineWrapMode(QPlainTextEdit::NoWrap);
   m_decompilerEdit->setFont(font);
   m_decompilerEdit->setMinimumWidth(180);
+  m_decompilerEdit->setPlaceholderText(QObject::tr("No decompiled output. Select a function or pause execution to decompile."));
 
   connect(m_decompilerEdit, &QPlainTextEdit::cursorPositionChanged, this, [this]() {
     if (m_updatingDecompilerCursor || !m_decompilerEdit) return;

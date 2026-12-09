@@ -149,10 +149,13 @@ QString MemView::formatHexDumpHtml(uint64_t startAddress, const QByteArray& curr
     const QString asciiColor = isDark ? pal.successHex : pal.textHex;
     const QString patchColor = pal.warningHex;
 
+    const QFont codeFont = gridlock::core::ThemeManager::codeFont();
+    const QString codeStack = gridlock::core::ThemeManager::codeFontCssStack();
+    const QString codePtStr = QString::number((std::max)(8.0, codeFont.pointSizeF()), 'f', 1);
     QString html = QStringLiteral(
-        "<pre style=\"font-family: 'JetBrains Mono', monospace; font-size: 10pt; margin: 4px;\">"
+        "<pre style=\"font-family: %2; font-size: %3pt; margin: 4px;\">"
         "<span style=\"color: %1;\">- offset -         00 01 02 03 04 05 06 07  08 09 0A 0B 0C 0D 0E 0F  |0123456789ABCDEF|</span>\n")
-        .arg(headerColor);
+        .arg(headerColor, codeStack, codePtStr);
 
     const int byteCount = currentData.size();
     for (int i = 0; i < byteCount; i += 16) {
@@ -363,18 +366,29 @@ void MemView::reloadStyle() {
             m_dumpEdit->setHtml(formatHexDumpHtml(m_currentBaseAddress, m_lastRawData, m_previousRawData));
         }
     }
+    if (m_dumpEdit) m_dumpEdit->setFont(gridlock::core::ThemeManager::codeFont());
+    const QFont uiF = gridlock::core::ThemeManager::uiFont();
+    const int ctrlH = (std::max)(22, QFontMetrics(uiF).height() + 6);
+    const QString uiPtStr = QString::number((std::max)(8.5, uiF.pointSizeF()), 'f', 1);
+    const QString barQss = QStringLiteral(
+        "#cutterMemHeader, #cutterMemHexToolbar { background-color: %1; border-bottom: 1px solid %2; } "
+        "#cutterMemHeader QLabel, #cutterMemHexToolbar QLabel { color: %3; font-size: %8pt; font-weight: 600; } "
+        "#cutterMemHeader QLineEdit, #cutterMemHeader QSpinBox, #cutterMemHeader QComboBox, "
+        "#cutterMemHexToolbar QLineEdit, #cutterMemHexToolbar QSpinBox, #cutterMemHexToolbar QComboBox { "
+        "min-height: %7px; padding: 1px 4px; margin: 0px; background-color: %4; color: %3; "
+        "border: 1px solid %2; border-radius: 2px; font-size: %8pt; } "
+        "#cutterMemHeader QPushButton, #cutterMemHexToolbar QPushButton { padding: 1px 8px; min-height: %7px; "
+        "background-color: %1; color: %3; border: 1px solid %2; border-radius: 2px; font-size: %8pt; font-weight: 600; } "
+        "#cutterMemHeader QPushButton:hover, #cutterMemHexToolbar QPushButton:hover { background-color: %9; color: %3; } "
+        "#cutterMemHeader QPushButton:checked, #cutterMemHexToolbar QPushButton:checked { background-color: %5; color: %6; border: 1px solid %5; }")
+        .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex, pal.accentTextHex)
+        .arg(ctrlH - 2)
+        .arg(uiPtStr, pal.hoverHex);
     if (QWidget* headerBar = m_headerBar ? m_headerBar : findChild<QWidget*>(QStringLiteral("cutterMemHeader"))) {
-        headerBar->setStyleSheet(QStringLiteral(
-            "#cutterMemHeader { background-color: %1; border-bottom: 1px solid %2; } "
-            "#cutterMemHeader QLabel { color: %3; font-size: 8.5pt; font-weight: 600; } "
-            "#cutterMemHeader QLineEdit, #cutterMemHeader QSpinBox, #cutterMemHeader QComboBox { "
-            "min-height: 20px; max-height: 22px; padding: 0px 4px; margin: 0px; background-color: %4; color: %3; "
-            "border: 1px solid %2; border-radius: 2px; } "
-            "#cutterMemHeader QPushButton { padding: 1px 8px; min-height: 20px; max-height: 22px; "
-            "background-color: %1; color: %3; border: 1px solid %2; border-radius: 2px; font-size: 8pt; font-weight: 600; } "
-            "#cutterMemHeader QPushButton:hover { background-color: %2; color: %3; } "
-            "#cutterMemHeader QPushButton:checked { background-color: %5; color: %6; border: 1px solid %5; }")
-            .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex, pal.accentTextHex));
+        headerBar->setStyleSheet(barQss);
+    }
+    if (QWidget* hexBar = findChild<QWidget*>(QStringLiteral("cutterMemHexToolbar"))) {
+        hexBar->setStyleSheet(barQss);
     }
     if (m_sourceBadge) setSourceModeLabel(m_sourceBadge->text());
     if (m_profilerWidget) m_profilerWidget->reloadStyle();

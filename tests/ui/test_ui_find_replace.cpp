@@ -13,10 +13,16 @@
 #include <QFontInfo>
 #include <QLabel>
 #include <QLineEdit>
+#include <QGraphicsScene>
+#include <QGraphicsView>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QStandardPaths>
 #include <QTabWidget>
 #include <QTemporaryDir>
+#include <QTextBlock>
+#include <QTextEdit>
+#include <QTextLayout>
 #include <QToolButton>
 #include <QTreeView>
 #include <QTreeWidget>
@@ -30,8 +36,10 @@
 #include "ui/docks/FindInFilesDockWidget.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
 #include "ui/editor/EditorGutter.hpp"
+#include "ui/views/disassembly/DisassemblyView.hpp"
 #include "ui/views/editor/EditorBreadcrumbBar.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
+#include "ui/views/memory/MemView.hpp"
 #include "ui/widgets/explorer/FileIconProvider.hpp"
 #include "ui/widgets/explorer/InlineFindBar.hpp"
 #include "ui/widgets/explorer/ProjectExplorerWidget.hpp"
@@ -373,6 +381,69 @@ void TestMainWindowUI::testInlineFindReplaceAndFindInFilesDockSync() {
     auto* gutter = pcView.findChild<gridlock::ui::editor::EditorGutter*>();
     QVERIFY(gutter != nullptr);
     QCOMPARE(gutter->cursor().shape(), Qt::OpenHandCursor);
+  }
+
+  // 6. UX-022/026/029/037/039: DisassemblyView Space scoping, light-theme AsmSyntaxHighlighter,
+  //    empty-state placeholders, and MemView two-row themed hex toolbar + empty placeholder.
+  {
+    auto& tm = gridlock::core::ThemeManager::instance();
+    const QString savedTheme = tm.activeThemeId();
+    tm.applyTheme(QStringLiteral("daylight_light"), false);
+
+    gridlock::ui::DisassemblyView disasm;
+    disasm.resize(640, 420);
+    disasm.show();
+    disasm.reloadStyle();
+
+    auto* linearEdit = disasm.findChild<QPlainTextEdit*>(QStringLiteral("cutterLinearDisasm"));
+    auto* decompEdit = disasm.findChild<QPlainTextEdit*>(QStringLiteral("cutterDecompilerView"));
+    auto* cfgView = disasm.findChild<QGraphicsView*>(QStringLiteral("cutterCfgGraphView"));
+    auto* stepiBtn = disasm.findChild<QPushButton*>(QStringLiteral("disasmStepiBtn"));
+    QVERIFY(linearEdit && decompEdit && cfgView && stepiBtn);
+    QVERIFY(!linearEdit->placeholderText().isEmpty());
+    QVERIFY(!decompEdit->placeholderText().isEmpty());
+    QVERIFY(cfgView->scene() != nullptr && !cfgView->scene()->items().isEmpty());
+
+    // Pressing Space while a header button has focus must trigger the button, NOT toggle CFG mode.
+    QSignalSpy stepiSpy(&disasm, &gridlock::ui::DisassemblyView::stepInstructionRequested);
+    QVERIFY(!disasm.isGraphMode());
+    stepiBtn->setFocus();
+    QTest::keyClick(stepiBtn, Qt::Key_Space);
+    QApplication::processEvents();
+    QCOMPARE(stepiSpy.count(), 1);
+    QVERIFY(!disasm.isGraphMode());
+
+    // Light-theme AsmSyntaxHighlighter branch/call/comment colors must pass WCAG AA (>= 4.5:1) on light canvas.
+    disasm.updateDisassembly(QStringLiteral("0x00401000 <main>: jmp 0x00401010 ; branch\n0x00401010 <main+16>: call 0x00401050\n"));
+    QApplication::processEvents();
+    const QColor lightBg(tm.activePalette().canvasHex);
+    const QTextBlock b0 = disasm.document()->findBlockByNumber(0);
+    QVERIFY(b0.isValid() && b0.layout() != nullptr);
+    bool checkedBranch = false;
+    for (const auto& fmtRange : b0.layout()->formats()) {
+      const QString slice = b0.text().mid(fmtRange.start, fmtRange.length);
+      if (slice == QStringLiteral("jmp")) {
+        const double ratio = gridlock::core::ThemeManager::ThemePalette::wcagContrastRatio(
+            fmtRange.format.foreground().color(), lightBg);
+        QVERIFY2(ratio >= 4.5, qPrintable(QStringLiteral("jmp contrast=%1").arg(ratio)));
+        checkedBranch = true;
+      }
+    }
+    QVERIFY(checkedBranch);
+
+    gridlock::ui::MemView memView;
+    memView.resize(520, 380);
+    memView.show();
+    memView.reloadStyle();
+    auto* hexBar = memView.findChild<QWidget*>(QStringLiteral("cutterMemHexToolbar"));
+    auto* row1 = memView.findChild<QWidget*>(QStringLiteral("cutterMemHexRow1"));
+    auto* row2 = memView.findChild<QWidget*>(QStringLiteral("cutterMemHexRow2"));
+    auto* dumpEdit = memView.findChild<QTextEdit*>(QStringLiteral("cutterHexDumpEdit"));
+    QVERIFY(hexBar && row1 && row2 && dumpEdit);
+    QVERIFY(hexBar->styleSheet().contains(QStringLiteral("#cutterMemHexToolbar")));
+    QVERIFY(!dumpEdit->placeholderText().isEmpty());
+
+    tm.applyTheme(savedTheme, false);
   }
 
   mw.hide();

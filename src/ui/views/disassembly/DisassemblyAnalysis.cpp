@@ -306,9 +306,17 @@ void DisassemblyView::rebuildCfgScene() {
   m_cfgScene->clear();
   m_activeCfgBlockRect = QRectF();
   m_activeCfgInstY = -1.0;
-  if (m_basicBlocks.isEmpty()) return;
+  if (m_basicBlocks.isEmpty()) {
+    const auto emptyPal = gridlock::core::ThemeManager::activePalette();
+    auto* hintItem = m_cfgScene->addSimpleText(
+        tr("No control-flow graph available. Load a binary or select a function."),
+        gridlock::core::ThemeManager::uiFont());
+    hintItem->setBrush(QColor(emptyPal.mutedTextHex));
+    hintItem->setPos(24.0, 24.0);
+    return;
+  }
 
-  QFont monoFont("JetBrains Mono", 9);
+  QFont monoFont = gridlock::core::ThemeManager::codeFont();
   monoFont.setStyleHint(QFont::Monospace);
   QFontMetrics fm(monoFont);
   QHash<uint64_t, QRectF> nodeGeoms;

@@ -20,7 +20,9 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMetaObject>
 #include <QPalette>
+#include <QPointer>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -106,50 +108,63 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
 
     auto* hexBar = new QWidget(m_contentContainer);
     hexBar->setObjectName(QStringLiteral("cutterMemHexToolbar"));
-    hexBar->setFixedHeight(26);
-    auto* hexLayout = new QHBoxLayout(hexBar);
-    hexLayout->setContentsMargins(6, 2, 6, 2);
-    hexLayout->setSpacing(4);
+    auto* hexVBox = new QVBoxLayout(hexBar);
+    hexVBox->setContentsMargins(6, 3, 6, 3);
+    hexVBox->setSpacing(3);
     m_hexOnlyWidgets.append(hexBar);
 
-    hexLayout->addWidget(new QLabel("Addr:", hexBar));
-    m_addressEdit = new QLineEdit(hexBar);
+    auto* row1 = new QWidget(hexBar);
+    row1->setObjectName(QStringLiteral("cutterMemHexRow1"));
+    auto* row1Layout = new QHBoxLayout(row1);
+    row1Layout->setContentsMargins(0, 0, 0, 0);
+    row1Layout->setSpacing(4);
+
+    row1Layout->addWidget(new QLabel("Addr:", row1));
+    m_addressEdit = new QLineEdit(row1);
     m_addressEdit->setObjectName("cutterMemAddressEdit");
-    m_addressEdit->setMinimumWidth(105); m_addressEdit->setFixedHeight(22);
+    m_addressEdit->setMinimumWidth(105);
     m_addressEdit->setPlaceholderText(tr("0x00000000"));
-    hexLayout->addWidget(m_addressEdit);
+    row1Layout->addWidget(m_addressEdit, 1);
 
-    hexLayout->addWidget(new QLabel("Bytes:", hexBar));
-    m_lengthBox = new QSpinBox(hexBar);
+    row1Layout->addWidget(new QLabel("Bytes:", row1));
+    m_lengthBox = new QSpinBox(row1);
     m_lengthBox->setRange(1, 4096); m_lengthBox->setValue(256);
-    m_lengthBox->setMinimumWidth(68); m_lengthBox->setFixedHeight(22);
-    hexLayout->addWidget(m_lengthBox);
+    m_lengthBox->setMinimumWidth(68);
+    row1Layout->addWidget(m_lengthBox);
 
-    hexLayout->addWidget(new QLabel("Type:", hexBar));
-    m_typeBox = new QComboBox(hexBar);
+    row1Layout->addWidget(new QLabel("Type:", row1));
+    m_typeBox = new QComboBox(row1);
     m_typeBox->addItems({"Int32", "Float", "Double", "Hex64", "Bytes"});
-    m_typeBox->setMinimumWidth(74); m_typeBox->setFixedHeight(22);
-    hexLayout->addWidget(m_typeBox);
+    m_typeBox->setMinimumWidth(74);
+    row1Layout->addWidget(m_typeBox);
 
-    m_readBtn = new QPushButton("Read", hexBar); configureToolbarButton(m_readBtn); hexLayout->addWidget(m_readBtn);
-    m_exportBtn = new QPushButton("Export", hexBar); configureToolbarButton(m_exportBtn); hexLayout->addWidget(m_exportBtn);
+    m_readBtn = new QPushButton("Read", row1); configureToolbarButton(m_readBtn); row1Layout->addWidget(m_readBtn);
+    m_exportBtn = new QPushButton("Export", row1); configureToolbarButton(m_exportBtn); row1Layout->addWidget(m_exportBtn);
+    hexVBox->addWidget(row1);
 
-    hexLayout->addWidget(new QLabel("Base:", hexBar));
-    m_baselineRankBox = new QSpinBox(hexBar); m_baselineRankBox->setObjectName(QStringLiteral("memBaselineRankSpin"));
-    m_baselineRankBox->setRange(0, 1000); m_baselineRankBox->setMinimumWidth(56); m_baselineRankBox->setFixedHeight(22);
-    hexLayout->addWidget(m_baselineRankBox);
-    m_pinRankBtn = new QPushButton(tr("Pin Rank"), hexBar); m_pinRankBtn->setObjectName(QStringLiteral("memPinRankBtn"));
+    auto* row2 = new QWidget(hexBar);
+    row2->setObjectName(QStringLiteral("cutterMemHexRow2"));
+    auto* row2Layout = new QHBoxLayout(row2);
+    row2Layout->setContentsMargins(0, 0, 0, 0);
+    row2Layout->setSpacing(4);
+
+    row2Layout->addWidget(new QLabel("Base:", row2));
+    m_baselineRankBox = new QSpinBox(row2); m_baselineRankBox->setObjectName(QStringLiteral("memBaselineRankSpin"));
+    m_baselineRankBox->setRange(0, 1000); m_baselineRankBox->setMinimumWidth(56);
+    row2Layout->addWidget(m_baselineRankBox);
+    m_pinRankBtn = new QPushButton(tr("Pin Rank"), row2); m_pinRankBtn->setObjectName(QStringLiteral("memPinRankBtn"));
     m_pinRankBtn->setCheckable(true); m_pinRankBtn->setChecked(false);
     m_pinRankBtn->setToolTip(tr("Pin MemView to the selected Base rank instead of following global rank focus"));
-    configureToolbarButton(m_pinRankBtn); hexLayout->addWidget(m_pinRankBtn);
+    configureToolbarButton(m_pinRankBtn); row2Layout->addWidget(m_pinRankBtn);
 
-    hexLayout->addWidget(new QLabel("Target:", hexBar));
-    m_targetRankBox = new QSpinBox(hexBar);
-    m_targetRankBox->setRange(0, 1000); m_targetRankBox->setMinimumWidth(56); m_targetRankBox->setFixedHeight(22);
-    hexLayout->addWidget(m_targetRankBox);
+    row2Layout->addWidget(new QLabel("Target:", row2));
+    m_targetRankBox = new QSpinBox(row2);
+    m_targetRankBox->setRange(0, 1000); m_targetRankBox->setMinimumWidth(56);
+    row2Layout->addWidget(m_targetRankBox);
 
-    m_diffBtn = new QPushButton("Diff Ranks", hexBar); configureToolbarButton(m_diffBtn); hexLayout->addWidget(m_diffBtn);
-    hexLayout->addStretch(1);
+    m_diffBtn = new QPushButton("Diff Ranks", row2); configureToolbarButton(m_diffBtn); row2Layout->addWidget(m_diffBtn);
+    row2Layout->addStretch(1);
+    hexVBox->addWidget(row2);
     containerLayout->addWidget(hexBar);
 
     m_viewStack = new QStackedWidget(m_contentContainer);
@@ -157,7 +172,8 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
     m_dumpEdit->setObjectName("cutterHexDumpEdit");
     m_dumpEdit->setReadOnly(true);
     m_dumpEdit->setFrameShape(QFrame::NoFrame);
-    QFont font("JetBrains Mono"); font.setStyleHint(QFont::Monospace); font.setPointSize(10); m_dumpEdit->setFont(font);
+    m_dumpEdit->setFont(gridlock::core::ThemeManager::codeFont());
+    m_dumpEdit->setPlaceholderText(tr("No memory loaded. Enter an address (e.g. 0x401000) and click Read, or pause execution to inspect memory."));
     m_dumpEdit->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_dumpEdit, &QTextEdit::customContextMenuRequested, this, [this](const QPoint& pos) {
         QPointer<QMenu> menu(m_dumpEdit->createStandardContextMenu());
@@ -451,17 +467,35 @@ void MemView::onExportMatrixClicked() {
 
     std::vector<uint8_t> buffer(m_lastRawData.begin(), m_lastRawData.end());
     const int typeIndex = m_typeBox->currentIndex();
-    (void)QtConcurrent::run([buffer, fileName, typeIndex]() {
+    if (m_exportBtn) { m_exportBtn->setEnabled(false); m_exportBtn->setText(tr("Exporting...")); }
+    QPointer<MemView> self(this);
+    (void)QtConcurrent::run([self, buffer = std::move(buffer), fileName, typeIndex]() {
+        bool ok = false;
         if (fileName.endsWith(".csv", Qt::CaseInsensitive)) {
             gridlock::core::hpc::DataType type = gridlock::core::hpc::DataType::Int32;
             int typeSize = sizeof(int32_t);
             if (typeIndex == 1) { type = gridlock::core::hpc::DataType::Float; typeSize = sizeof(float); }
             else if (typeIndex == 2) { type = gridlock::core::hpc::DataType::Double; typeSize = sizeof(double); }
             const int cols = (std::max)(1, static_cast<int>(buffer.size()) / typeSize);
-            gridlock::core::hpc::MemoryExporter::exportToCsv(fileName.toStdString(), buffer, 1, cols, type);
+            ok = gridlock::core::hpc::MemoryExporter::exportToCsv(fileName.toStdString(), buffer, 1, cols, type);
         } else {
-            gridlock::core::hpc::MemoryExporter::exportToBinary(fileName.toStdString(), buffer);
+            ok = gridlock::core::hpc::MemoryExporter::exportToBinary(fileName.toStdString(), buffer);
         }
+        if (!self) return;
+        QMetaObject::invokeMethod(
+            self,
+            [self, ok, fileName]() {
+                if (!self) return;
+                if (self->m_exportBtn) { self->m_exportBtn->setEnabled(true); self->m_exportBtn->setText(tr("Export")); }
+                if (ok) {
+                    QMessageBox::information(self, tr("Export Complete"),
+                                             tr("Exported memory buffer to:\n%1").arg(fileName));
+                } else {
+                    QMessageBox::warning(self, tr("Export Failed"),
+                                         tr("Could not write memory buffer to:\n%1").arg(fileName));
+                }
+            },
+            Qt::QueuedConnection);
     });
 }
 

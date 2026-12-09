@@ -33,6 +33,8 @@ AsmSyntaxHighlighter::AsmSyntaxHighlighter(QTextDocument* parent) : QSyntaxHighl
 void AsmSyntaxHighlighter::reloadRules() {
   highlightingRules.clear();
   HighlightingRule rule;
+  const auto pal = gridlock::core::ThemeManager::activePalette();
+  const bool isDark = pal.isDark;
 
   QTextCharFormat opcodeFormat;
   opcodeFormat.setForeground(QColor(gridlock::core::ConfigManager::instance().assemblyOpcode()));
@@ -46,7 +48,7 @@ void AsmSyntaxHighlighter::reloadRules() {
   }
 
   QTextCharFormat branchFormat;
-  branchFormat.setForeground(QColor("#dcdcaa"));
+  branchFormat.setForeground(isDark ? QColor(QStringLiteral("#dcdcaa")) : QColor(QStringLiteral("#9a3412")));
   branchFormat.setFontWeight(QFont::Bold);
   static const char* const kBranches[] = {
       "jmp", "je", "jz", "jne", "jnz", "jg", "jge", "jl", "jle", "ja", "jae", "jb", "jbe"};
@@ -55,14 +57,14 @@ void AsmSyntaxHighlighter::reloadRules() {
   }
 
   QTextCharFormat callFormat;
-  callFormat.setForeground(QColor("#4ec9b0"));
+  callFormat.setForeground(isDark ? QColor(QStringLiteral("#4ec9b0")) : QColor(QStringLiteral("#0f766e")));
   callFormat.setFontWeight(QFont::Bold);
   rule.pattern = QRegularExpression(QStringLiteral("\\b(call|callq)\\b"));
   rule.format = callFormat;
   highlightingRules.append(rule);
 
   QTextCharFormat retFormat;
-  retFormat.setForeground(QColor("#f44747"));
+  retFormat.setForeground(isDark ? QColor(pal.errorHex) : QColor(QStringLiteral("#b91c1c")));
   retFormat.setFontWeight(QFont::Bold);
   rule.pattern = QRegularExpression(QStringLiteral("\\b(ret|retq|leave|leaveq)\\b"));
   rule.format = retFormat;
@@ -82,7 +84,7 @@ void AsmSyntaxHighlighter::reloadRules() {
   highlightingRules.append(rule);
 
   QTextCharFormat commentFormat;
-  commentFormat.setForeground(QColor("#6a9955"));
+  commentFormat.setForeground(isDark ? QColor(QStringLiteral("#6a9955")) : QColor(QStringLiteral("#15803d")));
   rule.pattern = QRegularExpression(QStringLiteral("(?:;.*$|<[^>]+>)"));
   rule.format = commentFormat;
   highlightingRules.append(rule);
@@ -281,9 +283,11 @@ void DisassemblyView::highlightActiveInstruction() {
   }
   if (!m_highlightedToken.isEmpty() && m_linearEdit->document()) {
     QTextCursor tc(m_linearEdit->document());
+    const QColor tokBg = isDark ? QColor(0x3a, 0x44, 0x54) : QColor(0xfe, 0xf0, 0x8a);
+    const QColor tokFg = isDark ? QColor(0xff, 0xd7, 0x00) : QColor(0x71, 0x3f, 0x12);
     while (!(tc = m_linearEdit->document()->find(m_highlightedToken, tc)).isNull()) {
-      QTextEdit::ExtraSelection tokSel; tokSel.format.setBackground(QColor(0x3a, 0x44, 0x54));
-      tokSel.format.setForeground(QColor(0xff, 0xd7, 0x00)); tokSel.cursor = tc; selections.append(tokSel);
+      QTextEdit::ExtraSelection tokSel; tokSel.format.setBackground(tokBg);
+      tokSel.format.setForeground(tokFg); tokSel.cursor = tc; selections.append(tokSel);
     }
   }
   m_linearEdit->setExtraSelections(selections); m_linearEdit->updateGutter();
@@ -366,9 +370,24 @@ void DisassemblyView::reloadStyle() {
   applyEditorPalette(m_linearEdit);
   if (m_linearEdit) m_linearEdit->updateGutter();
   applyEditorPalette(m_decompilerEdit);
+  const QFont uiF = gridlock::core::ThemeManager::uiFont();
+  const int hdrCtrlH = (std::max)(24, QFontMetrics(uiF).height() + 6);
+  const QString uiPtStr = QString::number((std::max)(8.5, uiF.pointSizeF()), 'f', 1);
   if (auto* hdr = findChild<QWidget*>(QStringLiteral("cutterDisasmHeader"))) {
-    hdr->setStyleSheet(QStringLiteral("#cutterDisasmHeader { background-color: %1; border-bottom: 1px solid %2; } #disasmModeBadge { background-color: %2; color: %3; border: 1px solid %2; border-radius: 3px; padding: 1px 5px; font-size: 8.5pt; font-weight: 700; } #cutterDisasmBadge { color: %3; font-size: 9pt; font-weight: 600; } #cutterDisasmStats { color: %3; font-size: 9pt; } #disasmStepiBtn, #disasmNextiBtn, #cutterCfgToggleBtn, #cutterDecompilerBtn, #cutterSplitViewBtn { background-color: %1; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px 6px; min-height: 24px; max-height: 24px; font-size: 9pt; font-weight: 600; } #cutterDisasmCloseBtn { background-color: %1; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px; min-width: 24px; max-width: 24px; min-height: 24px; max-height: 24px; font-size: 10pt; font-weight: 700; } #disasmStepiBtn:hover, #disasmNextiBtn:hover, #cutterCfgToggleBtn:hover, #cutterDecompilerBtn:hover, #cutterSplitViewBtn:hover, #cutterDisasmCloseBtn:hover { background-color: %2; border: 1px solid %4; color: %3; } #cutterCfgToggleBtn:checked, #cutterDecompilerBtn:checked, #cutterSplitViewBtn:checked { background-color: %4; color: %5; border: 1px solid %4; }").arg(pal.headerHex, pal.borderHex, pal.textHex, pal.accentHex, pal.accentTextHex));
+    hdr->setStyleSheet(QStringLiteral(
+        "#cutterDisasmHeader { background-color: %1; border-bottom: 1px solid %2; } "
+        "#disasmModeBadge { background-color: %2; color: %3; border: 1px solid %2; border-radius: 3px; padding: 1px 5px; font-size: %7pt; font-weight: 700; } "
+        "#cutterDisasmBadge { color: %3; font-size: %7pt; font-weight: 600; } "
+        "#cutterDisasmStats { color: %3; font-size: %7pt; } "
+        "#disasmStepiBtn, #disasmNextiBtn, #cutterCfgToggleBtn, #cutterDecompilerBtn, #cutterSplitViewBtn { background-color: %1; color: %3; border: 1px solid %2; border-radius: 3px; padding: 2px 6px; min-height: %6px; font-size: %7pt; font-weight: 600; } "
+        "#cutterDisasmCloseBtn { background-color: %1; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px; font-size: %7pt; font-weight: 700; } "
+        "#disasmStepiBtn:hover, #disasmNextiBtn:hover, #cutterCfgToggleBtn:hover, #cutterDecompilerBtn:hover, #cutterSplitViewBtn:hover, #cutterDisasmCloseBtn:hover { background-color: %8; border: 1px solid %4; color: %3; } "
+        "#cutterCfgToggleBtn:checked, #cutterDecompilerBtn:checked, #cutterSplitViewBtn:checked { background-color: %4; color: %5; border: 1px solid %4; }")
+        .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.accentHex, pal.accentTextHex)
+        .arg(hdrCtrlH - 4)
+        .arg(uiPtStr, pal.hoverHex));
   }
+  if (m_closeBtn) m_closeBtn->setFixedSize(hdrCtrlH, hdrCtrlH);
   syncModeBadge();
   if (m_minimapToggleBtn) {
     m_minimapToggleBtn->setStyleSheet(QStringLiteral(

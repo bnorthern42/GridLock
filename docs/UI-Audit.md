@@ -11,12 +11,12 @@
 | Batch | Subsystem Scope | Severity Mix | Status | Progress |
 | :--- | :--- | :---: | :--- | :---: |
 | **UX Batch 1** | MainWindow, Toolbars, StatusBar & Theme System (`UX-001` - `UX-018`) | `10 P1`, `6 P2`, `2 P3` | Complete | `18 / 18` |
-| **UX Batch 2** | Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (`UX-019` - `UX-048`) | `12 P1`, `13 P2`, `5 P3` | In Progress | `20 / 30` |
+| **UX Batch 2** | Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (`UX-019` - `UX-048`) | `12 P1`, `13 P2`, `5 P3` | In Progress | `25 / 30` |
 | **UX Batch 3** | Docks, Execution Control & Build/Diagnostics Views (`UX-049` - `UX-052`, `UX-060`, `UX-063`, `UX-065` - `UX-069`, `UX-073`, `UX-075` - `UX-077`, `UX-080`, `UX-082`) | `5 P1`, `8 P2`, `4 P3` | Pending | `0 / 17` |
 | **UX Batch 4** | MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (`UX-053` - `UX-059`, `UX-061` - `UX-062`, `UX-064`, `UX-070` - `UX-072`, `UX-074`, `UX-078` - `UX-079`, `UX-081`) | `7 P1`, `7 P2`, `3 P3` | Pending | `0 / 17` |
 | **UX Batch 5** | Preferences, Project & Debugger Dialogs (`UX-083` - `UX-093`, `UX-103` - `UX-107`, `UX-115` - `UX-116`) | `11 P1`, `5 P2`, `2 P3` | Pending | `0 / 18` |
 | **UX Batch 6** | Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (`UX-094` - `UX-102`, `UX-108` - `UX-114`) | `9 P1`, `7 P2`, `0 P3` | Pending | `0 / 16` |
-| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`38 / 116` (`32.8%`)** |
+| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`43 / 116` (`37.1%`)** |
 
 ---
 
@@ -83,7 +83,7 @@
 ---
 
 <details open>
-<summary><strong>UX Batch 2: Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (20 / 30 Complete)</strong></summary>
+<summary><strong>UX Batch 2: Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (25 / 30 Complete)</strong></summary>
 
 - [x] **UX-019** (`P1` | Layout/Clipping) - Sticky scope headers occlude primary caret when scrolling upward (`src/ui/editor/EditorViewport.cpp:199-221`)
   - **Problem:** When Sticky Scroll was enabled, navigating upward (Up Arrow, PageUp, Find Previous) into lines covered by pinned scope headers left the active line and caret hidden behind the opaque sticky header overlay.
@@ -94,9 +94,9 @@
 - [x] **UX-021** (`P1` | Layout/Clipping) - `InlineFindBar` clips rightmost controls in narrow splits and clips vertically at larger fonts (`src/ui/widgets/explorer/InlineFindBar.cpp:55-151, 347-352`)
   - **Problem:** Ten horizontal controls (`~470px` min width) clip `W`, `.*`, and the close button in split panes, while fixed `22px`/`24px` heights clip text vertically at 13-16pt UI fonts.
   - **Solution:** Added `syncControlMetrics()` deriving button and input heights from `QFontMetrics(ThemeManager::uiFont())` and added a collapsible `#inlineFindOptionsRow` that wraps `All`, `Aa`, `W`, and `.*` onto a compact second row whenever available host width is narrower than the single-row `sizeHint()`.
-- [ ] **UX-022** (`P1` | Keyboard/Focus) - `DisassemblyView` `Space` shortcut hijacks child button and checkbox activation (`src/ui/views/disassembly/DisassemblyView.cpp:449-451`)
+- [x] **UX-022** (`P1` | Keyboard/Focus) - `DisassemblyView` `Space` shortcut hijacks child button and checkbox activation (`src/ui/views/disassembly/DisassemblyView.cpp:449-451`)
   - **Problem:** `spaceShortcut` uses `Qt::WidgetWithChildrenShortcut` on `DisassemblyView`, intercepting `Space` on focused child checkboxes/buttons/combos (`Auto`, `Stepi`, `Nexti`, `Minimap`) and toggling Linear/CFG mode instead.
-  - **Planned Fix:** Scope `spaceShortcut` to `m_linearEdit` or bypass when `QApplication::focusWidget()` is a `QAbstractButton` or `QComboBox`.
+  - **Solution:** Scoped the `Space` toggle shortcut specifically to `m_linearEdit` (`Qt::WidgetWithChildrenShortcut`) and `m_cfgView`/`m_cfgView->viewport()` (`Qt::WidgetShortcut`) so pressing `Space` on focused header/footer buttons, checkboxes, or combo boxes activates those controls normally.
 - [x] **UX-023** (`P1` | Keyboard/Focus) - Project Explorer `QTreeView` ignores `Enter`/`Return` (`src/ui/widgets/explorer/ProjectExplorerWidget.cpp:228`)
   - **Problem:** `m_treeView` connects only `doubleClicked` (not `activated`), so keyboard users navigating files with arrow keys cannot open files with `Enter`.
   - **Solution:** Connected `QTreeView::activated` to `ProjectExplorerWidget::onItemActivated()`, opening files on `Enter`/`Return` (and double-click) while toggling directory expansion on keyboard activation without double-toggling on mouse double-clicks.
@@ -106,18 +106,18 @@
 - [x] **UX-025** (`P1` | Affordance/Feedback) - Full-width breakpoint, plugin annotation & extmark line highlights are dropped during paint (`src/ui/views/editor/SourceCodeViewOverlays.cpp:73-109, 321-322`)
   - **Problem:** `highlightCurrentLine()` built `fullWidth = true` spans for breakpoints, plugin annotations, and extmarks, but `paintViewportOverlays()` unconditionally skipped every `span.fullWidth` entry.
   - **Solution:** Tagged the active caret line span with `SourceOverlaySpan::isCurrentLine = true` (already drawn behind text by `EditorViewport`) and added a full-width translucent background pass at the start of `SourceCodeView::paintViewportOverlays()` rendering all non-current-line `fullWidth` breakpoint, execution-line, plugin annotation, and extmark line highlights before inline spans and badges.
-- [ ] **UX-026** (`P1` | Layout/Clipping) - `MemView` hex toolbar overflows ~700px and misses theme styling due to dead CSS selectors (`src/ui/views/memory/MemView.cpp:107-153`, `src/ui/views/memory/MemViewRender.cpp:366-378`)
+- [x] **UX-026** (`P1` | Layout/Clipping) - `MemView` hex toolbar overflows ~700px and misses theme styling due to dead CSS selectors (`src/ui/views/memory/MemView.cpp:107-153`, `src/ui/views/memory/MemViewRender.cpp:366-378`)
   - **Problem:** `#cutterMemHexToolbar` packs 14 controls into one fixed-`26px` row (`~700px+` min width) clipping `Target`/`Diff Ranks`, and `reloadStyle()` targets `#cutterMemHeader` instead of `#cutterMemHexToolbar` so inputs stay unstyled across theme switches.
-  - **Planned Fix:** Split `#cutterMemHexToolbar` into two compact rows (Read/Export + Rank Diff) with font-metric heights and fix QSS selectors to target `#cutterMemHexToolbar`.
+  - **Solution:** Split `#cutterMemHexToolbar` into two compact rows (`#cutterMemHexRow1` for Addr/Bytes/Type/Read/Export and `#cutterMemHexRow2` for Base/Pin Rank/Target/Diff Ranks) with `QFontMetrics(ThemeManager::uiFont())`-scaled heights and updated `MemView::reloadStyle()` to style both `#cutterMemHeader` and `#cutterMemHexToolbar`.
 - [x] **UX-027** (`P1` | Keyboard/Focus) - `EditorBreadcrumbBar` uses `Qt::NoFocus`, fixed `26px` height & clips long paths/scopes (`src/ui/views/editor/EditorBreadcrumbBar.cpp:26, 158-216`)
   - **Problem:** All breadcrumb buttons set `Qt::NoFocus` (unreachable via keyboard, no `:focus` ring or tooltips), fixed `26px` height clipped larger fonts, and long paths clipped horizontally without elision or collapse.
   - **Solution:** Switched breadcrumb segment buttons to `Qt::TabFocus` with a `1.5px` accent `:focus` ring and full path/symbol tooltips, derived bar height dynamically from `QFontMetrics(ThemeManager::uiFont())`, and collapsed overflowing leading directory segments into a keyboard-focusable `...` ellipsis dropdown menu (`#editorBreadcrumbEllipsisBtn`) that expands back out on widen.
 - [x] **UX-028** (`P1` | Keyboard/Focus) - Read-only `EditorController` traps `Tab`/`Shift+Tab` focus and always swallows `Escape` (`src/ui/editor/EditorController.cpp:317-325`)
   - **Problem:** In read-only buffers, `Tab`/`Shift+Tab` were marked handled without moving focus (creating a keyboard focus trap), and `Escape` was consumed even with a single cursor.
   - **Solution:** Left `handled = false` in `EditorController::handle_key_press()` for `Qt::Key_Tab`/`Qt::Key_Backtab` when `m_readOnly` is true (and avoided duplicate `TabFocus` on `SourceCodeView` alongside its `focusProxy`) so Qt focus traversal exits read-only editors cleanly, and for `Qt::Key_Escape` whenever `eng->selections().size() <= 1`.
-- [ ] **UX-029** (`P1` | Theme/Contrast) - `AsmSyntaxHighlighter` hardcodes dark-theme pastels invisible on Light themes (`src/ui/views/disassembly/DisassemblyViewActions.cpp:48-88`)
+- [x] **UX-029** (`P1` | Theme/Contrast) - `AsmSyntaxHighlighter` hardcodes dark-theme pastels invisible on Light themes (`src/ui/views/disassembly/DisassemblyViewActions.cpp:48-88`)
   - **Problem:** Branch (`#dcdcaa`, ~1.4:1 on white), call (`#4ec9b0`, ~2.1:1), return, and comment formats hardcode VS Code Dark+ colors without checking theme polarity.
-  - **Planned Fix:** Resolve dark/light syntax colors from `ThemeManager::activePalette()` and rehighlight on theme changes.
+  - **Solution:** Updated `AsmSyntaxHighlighter::reloadRules()` to select WCAG AA (`>= 4.5:1`) Light/Dark polarity colors from `ThemeManager::activePalette()` for branches (`#9a3412` light), calls (`#0f766e` light), returns (`#b91c1c` light), and comments (`#15803d` light), rehighlighting on theme switches.
 - [ ] **UX-030** (`P1` | Layout/Clipping) - `MemoryProfilerWidget` control bar overflows ~780px, `refreshForPid()` blocks GUI & treemap lacks keyboard access (`src/ui/views/memory/MemoryProfilerWidget.cpp:33-90`, `src/ui/views/memory/MemoryProfilerChart.cpp:72-77, 154-244, 258-264`)
   - **Problem:** `#memProfileControlBar` forces 6 controls into a fixed `28px` row (`~780px` min width); single-rank `refreshForPid()` reads `/proc/<pid>/smaps` + `addr2line` synchronously on the GUI thread; `MemoryTreemapCanvas` has `Qt::NoFocus` and no keyboard navigation.
   - **Planned Fix:** Split control bar into 2 rows with font-metric heights, run `refreshForPid()` via `QtConcurrent::run`, and give `MemoryTreemapCanvas` `Qt::StrongFocus`, arrow-key selection, `Enter`/`Space` activation, and a focus ring.
@@ -139,15 +139,15 @@
 - [ ] **UX-036** (`P2` | Theme/Contrast) - `RegisterView` misses SIMD tree/ABI on theme switch, clips `18px`/`20px` rows, lacks keyboard mask toggle & uses color-only SIMD diffs (`src/ui/views/memory/RegisterView.cpp:102-182, 274-314, 644-671`, `src/ui/views/memory/RegisterViewSimdTree.cpp:62-100, 276-281`)
   - **Problem:** `themeModeChanged` skips `m_tree` and `m_abiSection` (leaving `#382216` dark diffs on Light themes); empty ABI table stays visible when idle (and shows `"SysV AMD64"` on ARM64); fixed `18px`/`20px` rows clip larger fonts; AVX-512 opmask bits ignore keyboard `itemActivated`; SIMD tree diffs rely on color alone.
   - **Planned Fix:** Refresh SIMD tree and ABI table on `themeModeChanged`, hide empty/non-AMD64 ABI section, size rows via `QFontMetrics`, connect `itemActivated`, add bold + `Delta` cue in `m_tree`, and add empty-state hints.
-- [ ] **UX-037** (`P2` | Affordance/Feedback) - `MemView` hardcodes `10pt` inline HTML font, lacks empty state & discards async export status (`src/ui/views/memory/MemView.cpp:156-160, 444-466`, `src/ui/views/memory/MemViewRender.cpp:152-154`)
+- [x] **UX-037** (`P2` | Affordance/Feedback) - `MemView` hardcodes `10pt` inline HTML font, lacks empty state & discards async export status (`src/ui/views/memory/MemView.cpp:156-160, 444-466`, `src/ui/views/memory/MemViewRender.cpp:152-154`)
   - **Problem:** `<pre>` HTML hardcodes `10pt` `'JetBrains Mono'` ignoring `ThemeManager::codeFont()`, `m_dumpEdit` has no placeholder when idle, and `onExportMatrixClicked()` discards export success/error results.
-  - **Planned Fix:** Interpolate `ThemeManager::codeFont()` into `<pre>`, add placeholder guidance, and marshal export completion/errors back to the GUI thread.
+  - **Solution:** Interpolated `ThemeManager::codeFontCssStack()` and `ThemeManager::codeFont().pointSizeF()` into `<pre>` HTML rendering and `m_dumpEdit`, added an idle placeholder message to `m_dumpEdit`, and marshaled `MemoryExporter` export completion/failure back to the GUI thread with busy button state and confirmation/warning dialogs.
 - [ ] **UX-038** (`P2` | Theme/Contrast) - `MemoryTreemapCanvas` clips unwrapped empty text, uses low-contrast Light borders/table text & silently ignores idle Refresh (`src/ui/views/memory/MemoryProfilerChart.cpp:160-187, 323, 371-392`, `src/ui/views/memory/MemoryProfilerWidget.cpp:174-182`)
   - **Problem:** Unwrapped empty-state text clips in narrow panes; selected tiles hardcode white borders invisible on bright yellow/Light tiles; table col 0 yellow text yields ~1.7:1 in Light mode and `reloadStyle()` skips `reapplyColors()`; clicking `"Refresh Now"` with no live PID fails silently.
   - **Planned Fix:** Add `Qt::TextWordWrap` + margins, draw dual-stroke selection borders, enforce luminance contrast in col 0 and call `reapplyColors()` in `reloadStyle()`, and disable/explain `"Refresh Now"` when idle.
-- [ ] **UX-039** (`P2` | Layout/Clipping) - `DisassemblyView` header overflows narrow panes, hardcodes `9pt` CFG font, uses dark-only token highlight & lacks empty states (`src/ui/views/disassembly/DisassemblyView.cpp:135-192`, `src/ui/views/disassembly/DisassemblyViewActions.cpp:285-286`, `src/ui/views/disassembly/DisassemblyAnalysis.cpp:309-311`)
+- [x] **UX-039** (`P2` | Layout/Clipping) - `DisassemblyView` header overflows narrow panes, hardcodes `9pt` CFG font, uses dark-only token highlight & lacks empty states (`src/ui/views/disassembly/DisassemblyView.cpp:135-192`, `src/ui/views/disassembly/DisassemblyViewActions.cpp:285-286`, `src/ui/views/disassembly/DisassemblyAnalysis.cpp:309-311`)
   - **Problem:** `#cutterDisasmHeader` (`~430px+` min width, `30px` fixed height) crushes badge/stats in narrow splits; linear token highlight hardcodes dark `#3a4454`/`#ffd700` on Light themes; CFG cards hardcode `9pt`; idle Linear/CFG/Decompiler views render blank.
-  - **Planned Fix:** Collapse secondary mode buttons with font-metric bar heights, branch token highlight colors on `isDark`, use `ThemeManager::codeFont()` in CFG, and add empty-state placeholders across all three views.
+  - **Solution:** Removed fixed header/signature-bar height caps and scaled `#cutterDisasmHeader` controls from `QFontMetrics(ThemeManager::uiFont())`, branched linear token highlight colors on `isDark`, switched CFG card fonts to `ThemeManager::codeFont()`, and added idle empty-state placeholders across Linear, CFG, and Decompiler views.
 - [x] **UX-040** (`P2` | Affordance/Feedback) - `InlineFindBar` keeps Replace enabled on read-only buffers and hides regex errors behind bare `"err"` (`src/ui/widgets/explorer/InlineFindBar.cpp:142-155`, `src/ui/widgets/explorer/InlineFindBarSearch.cpp:211, 457-464`)
   - **Problem:** Replace controls stay enabled on read-only documents and silently do nothing; invalid regex patterns show only `"err"` without `errorString()` tooltip or error border.
   - **Solution:** Added `syncReadOnlyState()` disabling Replace input and buttons with `"Buffer is read-only"` tooltips (plus `:disabled` palette styling) whenever `hostIsReadOnly()` is true, and populated `m_regexErrorString` on invalid regular expressions to display `re.errorString()` in tooltips alongside a `pal.errorHex` `gl_invalid_regex` border on `#inlineFindEdit`.
