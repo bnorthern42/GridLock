@@ -81,19 +81,14 @@ void removeGutterBpFromRegistry(const QString& filePath, int lineOneBased) {
     }
 }
 
-bool isGutterDarkTheme() {
-    return (qApp && qApp->property("gridlock_dark_mode").isValid())
-               ? qApp->property("gridlock_dark_mode").toBool()
-               : true;
-}
+bool isGutterDarkTheme() { return (qApp && qApp->property("gridlock_dark_mode").isValid()) ? qApp->property("gridlock_dark_mode").toBool() : true; }
 
 QStringList activeGutterSwatches() {
     if (qApp && qApp->property("gridlock_swatch_colors").isValid()) {
         const QStringList sw = qApp->property("gridlock_swatch_colors").toStringList();
         if (sw.size() >= 5) return sw;
     }
-    return core::ThemeManager::themeSwatchColors(
-        isGutterDarkTheme() ? QStringLiteral("gridlock_slate") : QStringLiteral("daylight_light"));
+    return core::ThemeManager::themeSwatchColors(isGutterDarkTheme() ? QStringLiteral("gridlock_slate") : QStringLiteral("daylight_light"));
 }
 
 QColor resolveSignTokenColor(const QString& rawToken, const core::ThemeManager::ThemePalette& pal) {
@@ -103,8 +98,27 @@ QColor resolveSignTokenColor(const QString& rawToken, const core::ThemeManager::
     if (tok == QStringLiteral("success") || tok == QStringLiteral("ok")) return QColor(pal.successHex);
     if (tok == QStringLiteral("info")) return QColor(pal.infoHex);
     if (tok == QStringLiteral("muted") || tok == QStringLiteral("comment")) return QColor(pal.mutedTextHex);
-    if (!rawToken.isEmpty() && QColor::isValidColorName(rawToken)) return QColor(rawToken);
-    return QColor(pal.accentHex);
+    return (!rawToken.isEmpty() && QColor::isValidColorName(rawToken)) ? QColor(rawToken) : QColor(pal.accentHex);
+}
+struct RankBadgeMetrics { int laneW = 0; qreal pillH = 13.0; QFont font; };
+RankBadgeMetrics computeRankBadgeMetrics(const QFont& baseFont, const std::vector<editor::RankLocation>& locs) {
+    RankBadgeMetrics m; m.font = baseFont; m.font.setBold(true);
+    if (baseFont.pointSizeF() > 0.0) m.font.setPointSizeF((std::max)(7.0, baseFont.pointSizeF() * 0.72));
+    else if (baseFont.pixelSize() > 0) m.font.setPixelSize((std::max)(8, static_cast<int>(std::round(baseFont.pixelSize() * 0.72))));
+    if (locs.empty()) return m;
+    std::map<size_t, std::pair<int, int>> byLine;
+    for (const auto& rl : locs) {
+        auto [it, ins] = byLine.try_emplace(rl.line, std::make_pair(rl.rank_id, 1));
+        if (!ins) { it->second.first = (std::min)(it->second.first, rl.rank_id); ++it->second.second; }
+    }
+    const QFontMetricsF fm(m.font); qreal maxW = 0.0;
+    for (const auto& [ln, st] : byLine) {
+        const QString lbl = (st.second > 1) ? QStringLiteral("R%1+%2").arg(st.first).arg(st.second - 1) : QStringLiteral("R%1").arg(st.first);
+        maxW = (std::max)(maxW, fm.horizontalAdvance(lbl));
+    }
+    m.laneW = (std::max)(28, static_cast<int>(std::ceil(maxW)) + 10);
+    m.pillH = (std::max)(12.0, std::ceil(fm.height()) + 2.0);
+    return m;
 }
 }  // namespace
 
@@ -132,29 +146,12 @@ bool LineNumberArea::event(QEvent* event) {
     return editor::EditorGutter::event(event);
 }
 
-void LineNumberArea::paintEvent(QPaintEvent* event) {
-    if (sourceCodeView) sourceCodeView->lineNumberAreaPaintEvent(event);
-}
-
-void LineNumberArea::mousePressEvent(QMouseEvent* event) {
-    if (sourceCodeView) sourceCodeView->lineNumberAreaMousePressEvent(event);
-}
-
-void LineNumberArea::mouseReleaseEvent(QMouseEvent* event) {
-    if (sourceCodeView) sourceCodeView->lineNumberAreaMouseReleaseEvent(event);
-}
-
-void LineNumberArea::mouseMoveEvent(QMouseEvent* event) {
-    if (sourceCodeView) sourceCodeView->lineNumberAreaMouseMoveEvent(event);
-}
-
-void LineNumberArea::leaveEvent(QEvent* event) {
-    if (sourceCodeView) sourceCodeView->lineNumberAreaLeaveEvent(event);
-}
-
-void LineNumberArea::contextMenuEvent(QContextMenuEvent* event) {
-    if (event) event->accept();
-}
+void LineNumberArea::paintEvent(QPaintEvent* event) { if (sourceCodeView) sourceCodeView->lineNumberAreaPaintEvent(event); }
+void LineNumberArea::mousePressEvent(QMouseEvent* event) { if (sourceCodeView) sourceCodeView->lineNumberAreaMousePressEvent(event); }
+void LineNumberArea::mouseReleaseEvent(QMouseEvent* event) { if (sourceCodeView) sourceCodeView->lineNumberAreaMouseReleaseEvent(event); }
+void LineNumberArea::mouseMoveEvent(QMouseEvent* event) { if (sourceCodeView) sourceCodeView->lineNumberAreaMouseMoveEvent(event); }
+void LineNumberArea::leaveEvent(QEvent* event) { if (sourceCodeView) sourceCodeView->lineNumberAreaLeaveEvent(event); }
+void LineNumberArea::contextMenuEvent(QContextMenuEvent* event) { if (event) event->accept(); }
 
 QPointF SourceCodeView::contentOffset() const {
     const qreal sx = horizontalScrollBar() ? static_cast<qreal>(horizontalScrollBar()->value()) : 0.0;
@@ -172,7 +169,7 @@ int SourceCodeView::gutterIconLaneWidth() const {
 int SourceCodeView::lineNumberAreaWidth() const {
     int digits = 3, maxBlocks = (std::max)(1, blockCount());
     while (maxBlocks >= 1000) { maxBlocks /= 10; ++digits; }
-    const int rankW = (m_lineNumberArea && !m_lineNumberArea->rank_locations().empty()) ? 36 : 0;
+    const int rankW = m_lineNumberArea ? computeRankBadgeMetrics(font(), m_lineNumberArea->rank_locations()).laneW : 0;
     return (std::max)(60, gutterIconLaneWidth() + rankW + fontMetrics().horizontalAdvance(QLatin1Char('9')) * digits + gutterFoldLaneWidth() + 14);
 }
 
@@ -560,16 +557,14 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
 
     struct RankSummary { int lead = 0; int count = 0; bool active = false; };
     std::map<int, RankSummary> ranksByLine;
-    for (const auto& rl : rank_locations()) {
+    const auto rankLocs = rank_locations();
+    for (const auto& rl : rankLocs) {
         const int ln1 = static_cast<int>(rl.line) + 1;
         auto [it, inserted] = ranksByLine.try_emplace(ln1, RankSummary{rl.rank_id, 1, rl.is_active_rank});
-        if (!inserted) {
-            it->second.lead = (std::min)(it->second.lead, rl.rank_id);
-            ++it->second.count;
-            it->second.active = it->second.active || rl.is_active_rank;
-        }
+        if (!inserted) { it->second.lead = (std::min)(it->second.lead, rl.rank_id); ++it->second.count; it->second.active = it->second.active || rl.is_active_rank; }
     }
-    const int rankLaneW = ranksByLine.empty() ? 0 : 36;
+    const RankBadgeMetrics rankMetrics = computeRankBadgeMetrics(baseGutterFont, rankLocs);
+    const int rankLaneW = rankMetrics.laneW;
     const int foldLaneW = gutterFoldLaneWidth();
     const int firstLineOne = static_cast<int>(firstLn) + 1;
     const int lastLineOne = static_cast<int>((std::min)(lastLn, m_engine.line_count() > 0 ? m_engine.line_count() - 1 : 0)) + 1;
@@ -610,22 +605,26 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
         } else if (!lineMarkers.isEmpty()) {
             (void)paintGutterEventMarkerRow(painter, lineMarkers, iconLaneW, cy, baseGutterFont);
             if (lineOneBased == m_executionLine) {
-                painter.fillRect(QRect(gutterW - 3, top, 2, rowH), QColor("#4ec9b0"));
+                painter.fillRect(QRect(gutterW - 3, top, 2, rowH), QColor(gutterThemePal.successHex));
             }
         } else {
             const GutterMarkerState markerKind = (lineOneBased == m_executionLine)
                 ? GutterMarkerState::ExecutionPc
                 : (isHovered ? GutterMarkerState::HoverPreview : GutterMarkerState::None);
             switch (markerKind) {
-                case GutterMarkerState::HoverPreview:
-                    painter.setPen(QPen(QColor(248, 250, 252, 160), 1.0));
-                    painter.setBrush(QColor(56, 189, 248, 96));
+                case GutterMarkerState::HoverPreview: {
+                    QColor ring(gutterThemePal.isDark ? QStringLiteral("#F8FAFC") : QStringLiteral("#1E293B"));
+                    ring.setAlpha(160);
+                    QColor fill(gutterThemePal.accentHex); fill.setAlpha(96);
+                    painter.setPen(QPen(ring, 1.0)); painter.setBrush(fill);
                     painter.drawEllipse(QPointF(cx, cy), 4.8, 4.8);
                     break;
+                }
                 case GutterMarkerState::ExecutionPc: {
                     QPainterPath chev; chev.moveTo(cx - 3.6, cy - 4.5); chev.lineTo(cx + 4.6, cy); chev.lineTo(cx - 3.6, cy + 4.5); chev.lineTo(cx - 1.7, cy); chev.closeSubpath();
-                    painter.setPen(QPen(QColor("#98c379"), 1.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); painter.setBrush(QColor("#4ec9b0")); painter.drawPath(chev);
-                    painter.fillRect(QRect(gutterW - 3, top, 2, rowH), QColor("#4ec9b0"));
+                    const QColor pcCol(gutterThemePal.successHex);
+                    painter.setPen(QPen(pcCol.darker(gutterThemePal.isDark ? 85 : 120), 1.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); painter.setBrush(pcCol); painter.drawPath(chev);
+                    painter.fillRect(QRect(gutterW - 3, top, 2, rowH), pcCol);
                     break;
                 }
                 default:
@@ -643,19 +642,17 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
         }
 
         if (const auto rit = ranksByLine.find(lineOneBased); rit != ranksByLine.end()) {
-            const QString label = (rit->second.count > 1) ? QStringLiteral("R%1+%2").arg(rit->second.lead).arg(rit->second.count - 1)
-                                                          : QStringLiteral("R%1").arg(rit->second.lead);
-            const QRectF pillRect(iconLaneW + 1.0, cy - 6.5, rankLaneW - 3.0, 13.0);
-            painter.setPen(Qt::NoPen);
-            painter.setBrush(rit->second.active ? QColor("#e5c07b") : QColor("#2c425e"));
-            painter.drawRoundedRect(pillRect, 3.0, 3.0);
-            QFont rf = baseGutterFont; rf.setBold(true); rf.setPixelSize(8); painter.setFont(rf);
-            painter.setPen(rit->second.active ? QColor("#14171f") : QColor("#d6e2f0"));
+            const QString label = (rit->second.count > 1) ? QStringLiteral("R%1+%2").arg(rit->second.lead).arg(rit->second.count - 1) : QStringLiteral("R%1").arg(rit->second.lead);
+            const qreal pillH = (std::min)(static_cast<qreal>(rowH) - 2.0, rankMetrics.pillH);
+            const QRectF pillRect(iconLaneW + 1.0, cy - pillH * 0.5, rankLaneW - 3.0, pillH);
+            const QString bgHex = rit->second.active ? gutterThemePal.warningHex : gutterThemePal.surfaceHex;
+            painter.setPen(Qt::NoPen); painter.setBrush(QColor(bgHex)); painter.drawRoundedRect(pillRect, 3.0, 3.0);
+            painter.setFont(rankMetrics.font); painter.setPen(QColor(gutterThemePal.contrastTextFor(bgHex)));
             painter.drawText(pillRect, Qt::AlignCenter, label);
         }
 
         QFont rowFont = baseGutterFont; rowFont.setBold(isHovered || lineOneBased == m_executionLine); painter.setFont(rowFont);
-        painter.setPen((lineOneBased == m_executionLine) ? QColor("#4ec9b0") : hasTp ? QColor("#10B981") : isHovered ? QColor("#61afef") : hasBreakpoint(lineOneBased) ? bpColor : QColor("#6b7280"));
+        painter.setPen((lineOneBased == m_executionLine) ? QColor(gutterThemePal.successHex) : hasTp ? QColor(gutterThemePal.accentHex) : isHovered ? QColor(gutterThemePal.accentHex) : hasBreakpoint(lineOneBased) ? bpColor : QColor(gutterThemePal.mutedTextHex));
         const int numLeft = iconLaneW + rankLaneW + 2, numWidth = (std::max)(12, gutterW - numLeft - foldLaneW - 6);
         painter.drawText(numLeft, top, numWidth, rowH, Qt::AlignRight | Qt::AlignVCenter, QString::number(lineOneBased));
 
@@ -729,9 +726,8 @@ bool SourceCodeView::isLineFolded(int lineOneBased) const { return m_foldedStart
 bool SourceCodeView::foldBlockAtLine(int lineOneBased) {
     if (lineOneBased <= 0) return false;
     int targetStart = -1;
-    if (m_foldRegionEndByStart.contains(lineOneBased) && !m_foldedStartLines.contains(lineOneBased)) {
-        targetStart = lineOneBased;
-    } else {
+    if (m_foldRegionEndByStart.contains(lineOneBased) && !m_foldedStartLines.contains(lineOneBased)) targetStart = lineOneBased;
+    else {
         int bestSpan = (std::numeric_limits<int>::max)();
         for (const auto& r : std::as_const(m_foldRegions)) {
             if (r.startLine <= lineOneBased && lineOneBased <= r.endLine && !m_foldedStartLines.contains(r.startLine)) {
@@ -744,9 +740,7 @@ bool SourceCodeView::foldBlockAtLine(int lineOneBased) {
     m_foldedStartLines.insert(targetStart);
     applyFoldVisibility();
     const int curLine = currentLineNumber();
-    if (curLine > targetStart && curLine <= m_foldRegionEndByStart.value(targetStart, 0)) {
-        setCursorPosition(targetStart, 0);
-    }
+    if (curLine > targetStart && curLine <= m_foldRegionEndByStart.value(targetStart, 0)) setCursorPosition(targetStart, 0);
     return true;
 }
 
@@ -777,19 +771,11 @@ void SourceCodeView::foldAll() {
     for (auto it = m_foldRegionEndByStart.constBegin(); it != m_foldRegionEndByStart.constEnd(); ++it) m_foldedStartLines.insert(it.key());
     applyFoldVisibility();
 }
-
-void SourceCodeView::unfoldAll() {
-    if (m_foldedStartLines.isEmpty()) return;
-    m_foldedStartLines.clear();
-    applyFoldVisibility();
-}
-
+void SourceCodeView::unfoldAll() { if (m_foldedStartLines.isEmpty()) return; m_foldedStartLines.clear(); applyFoldVisibility(); }
 void SourceCodeView::unfoldEnclosingLine(int lineOneBased) {
     if (lineOneBased <= 0 || m_foldedStartLines.isEmpty()) return;
     QVector<int> toUnfold;
-    for (int startLn : m_foldedStartLines) {
-        if (startLn < lineOneBased && lineOneBased <= m_foldRegionEndByStart.value(startLn, 0)) toUnfold.append(startLn);
-    }
+    for (int startLn : m_foldedStartLines) if (startLn < lineOneBased && lineOneBased <= m_foldRegionEndByStart.value(startLn, 0)) toUnfold.append(startLn);
     for (int startLn : toUnfold) m_foldedStartLines.remove(startLn);
     if (!toUnfold.isEmpty()) applyFoldVisibility();
 }

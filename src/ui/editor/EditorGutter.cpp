@@ -26,7 +26,7 @@ namespace gridlock::ui::editor {
 namespace {
 
 constexpr int kBreakpointLaneWidthPx = 20;
-constexpr int kRankLaneWidthPx = 40;
+constexpr int kMinRankLaneWidthPx = 28;
 constexpr int kNumberPaddingPx = 12;
 
 [[nodiscard]] int count_base10_digits(size_t value) noexcept {
@@ -321,13 +321,14 @@ void EditorGutter::paintEvent(QPaintEvent* event) {
     }
     std::sort(active_lines.begin(), active_lines.end());
 
-    const int rank_lane_w = m_rankEntries.empty() ? 0 : kRankLaneWidthPx;
+    const int rank_lane_w = compute_rank_lane_width();
     const qreal num_left = static_cast<qreal>(kBreakpointLaneWidthPx + rank_lane_w);
     const qreal num_w = std::max<qreal>(8.0, static_cast<qreal>(width()) - num_left - 6.0);
 
-    QFont pill_font = font();
-    pill_font.setPointSizeF(std::max<qreal>(7.0, font().pointSizeF() * 0.8));
-    pill_font.setBold(true);
+    const QFont pill_font = rank_pill_font();
+    const qreal pill_h = std::min<qreal>(
+        std::max<qreal>(10.0, line_h - 2.0),
+        std::max<qreal>(12.0, std::ceil(QFontMetricsF(pill_font).height()) + 2.0));
 
     for (size_t ln = first_line; ln <= last_line; ++ln) {
       const size_t vis_row = m_buffer->buffer_line_to_visual_row(ln);
@@ -369,8 +370,9 @@ void EditorGutter::paintEvent(QPaintEvent* event) {
         const QString badge = (g.count == 1)
                                   ? QStringLiteral("R%1").arg(g.lead_rank)
                                   : QStringLiteral("R%1+%2").arg(g.lead_rank).arg(g.count - 1);
-        const QRectF pill_rect(kBreakpointLaneWidthPx + 1.0, y + 2.0, rank_lane_w - 4.0,
-                               std::max<qreal>(10.0, line_h - 4.0));
+        const QRectF pill_rect(kBreakpointLaneWidthPx + 1.0,
+                               y + std::max<qreal>(1.0, (line_h - pill_h) * 0.5),
+                               rank_lane_w - 4.0, pill_h);
         painter.save();
         painter.setRenderHint(QPainter::Antialiasing, true);
         painter.setPen(Qt::NoPen);
@@ -430,11 +432,43 @@ void EditorGutter::handle_buffer_change(const core::editor::BufferChangeEvent&) 
   update();
 }
 
+QFont EditorGutter::rank_pill_font() const {
+  QFont pill_font = font();
+  pill_font.setBold(true);
+  if (font().pointSizeF() > 0.0) {
+    pill_font.setPointSizeF(std::max<qreal>(7.0, font().pointSizeF() * 0.8));
+  } else if (font().pixelSize() > 0) {
+    pill_font.setPixelSize(std::max(8, static_cast<int>(std::round(font().pixelSize() * 0.8))));
+  }
+  return pill_font;
+}
+
+int EditorGutter::compute_rank_lane_width() const {
+  if (m_rankEntries.empty()) return 0;
+  std::map<size_t, std::pair<int, int>> groups;
+  for (const auto& loc : rank_locations()) {
+    auto [it, inserted] = groups.try_emplace(loc.line, std::make_pair(loc.rank_id, 1));
+    if (!inserted) {
+      it->second.first = std::min(it->second.first, loc.rank_id);
+      ++it->second.second;
+    }
+  }
+  const QFontMetricsF fm(rank_pill_font());
+  qreal max_w = 0.0;
+  for (const auto& [ln, st] : groups) {
+    const QString badge = (st.second == 1)
+                              ? QStringLiteral("R%1").arg(st.first)
+                              : QStringLiteral("R%1+%2").arg(st.first).arg(st.second - 1);
+    max_w = std::max(max_w, fm.horizontalAdvance(badge));
+  }
+  return std::max(kMinRankLaneWidthPx, static_cast<int>(std::ceil(max_w)) + 10);
+}
+
 int EditorGutter::compute_gutter_width() const {
   const size_t lines = (m_buffer != nullptr) ? std::max<size_t>(1, m_buffer->line_count()) : 1;
   const int digits = count_base10_digits(lines);
   const qreal digit_adv = std::max<qreal>(7.0, std::ceil(QFontMetricsF(font()).horizontalAdvance(QLatin1Char('9'))));
-  const int rank_w = m_rankEntries.empty() ? 0 : kRankLaneWidthPx;
+  const int rank_w = compute_rank_lane_width();
   return kBreakpointLaneWidthPx + rank_w + digits * static_cast<int>(digit_adv) + kNumberPaddingPx;
 }
 

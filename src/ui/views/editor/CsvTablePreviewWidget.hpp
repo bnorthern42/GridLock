@@ -128,7 +128,11 @@ signals:
     /** @brief Emitted when the user clicks "View Raw Text (First 2 MB)" to open the raw buffer. */
     void openRawTextRequested(const QString& filePath);
 
+protected:
+    void changeEvent(QEvent* event) override;
+
 private:
+    void syncRowHeight();
     static QString formatFileSize(qint64 bytes);
 
     QString m_filePath;

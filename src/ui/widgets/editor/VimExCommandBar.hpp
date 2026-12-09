@@ -34,6 +34,9 @@ class VimExCommandBar : public QWidget {
   [[nodiscard]] QString commandText() const;
   void setCommandText(const QString& text);
   void submitCurrentCommand();
+  void showError(const QString& message);
+  void clearError();
+  [[nodiscard]] QString errorText() const;
 
   [[nodiscard]] const QStringList& history() const noexcept { return m_history; }
   [[nodiscard]] QLineEdit* lineEdit() const noexcept { return m_edit; }
@@ -44,14 +47,17 @@ class VimExCommandBar : public QWidget {
 
  protected:
   bool eventFilter(QObject* watched, QEvent* event) override;
+  void changeEvent(QEvent* event) override;
 
  private:
   SourceCodeView* m_hostView = nullptr;
   QLabel* m_colonLabel = nullptr;
   QLineEdit* m_edit = nullptr;
+  QLabel* m_errorLabel = nullptr;
   QStringList m_history;
   int m_historyIndex = -1;
   QString m_draftText;
+  bool m_updatingStyle = false;
 };
 
 }  // namespace gridlock::ui

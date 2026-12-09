@@ -92,7 +92,9 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
     connect(m_findBar, &InlineFindBar::matchesUpdated, this, qOverload<>(&SourceCodeView::highlightCurrentLine));
     m_exCommandBar = new VimExCommandBar(this);
     connect(m_exCommandBar, &VimExCommandBar::commandSubmitted, this, [this](const QString& cmd) {
-        (void)executeExCommand(cmd);
+        if (!executeExCommand(cmd) && m_exCommandBar) {
+            m_exCommandBar->showError(tr("E492: Not an editor command: %1").arg(cmd));
+        }
     });
     if (m_editorController) {
         m_editorController->vim_handler().set_ex_open_callback(
@@ -612,7 +614,7 @@ void SourceCodeView::reloadStyle() {
         editor::EditorViewportPalette vpPal;
         vpPal.background = canvasCol;
         vpPal.foreground = textCol;
-        vpPal.current_line_bg = isDark ? QColor("#1e222a") : canvasCol.darker(104);
+        vpPal.current_line_bg = isDark ? QColor(fallbackPal.surfaceHex) : canvasCol.darker(104);
         vpPal.selection_bg = isDark ? QColor(43, 76, 126, 184) : QColor(59, 130, 246, 84);
         vpPal.primary_caret = QColor(fallbackPal.accentHex);
         vpPal.secondary_caret = QColor(fallbackPal.successHex);

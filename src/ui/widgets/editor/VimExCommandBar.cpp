@@ -9,8 +9,10 @@
 #include "../../../core/managers/ThemeManager.hpp"
 
 #include <QEvent>
+#include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QKeyEvent>
+#include <QScopedValueRollback>
 
 #include <algorithm>
 
@@ -21,7 +23,8 @@ VimExCommandBar::VimExCommandBar(SourceCodeView* hostView)
   setObjectName(QStringLiteral("VimExCommandBar"));
   setAttribute(Qt::WA_StyledBackground, true);
   setAutoFillBackground(true);
-  setFixedHeight(28);
+  const QFont codeFont = core::ThemeManager::codeFont();
+  setFixedHeight((std::max)(28, QFontMetrics(codeFont).height() + 10));
 
   auto* layout = new QHBoxLayout(this);
   layout->setContentsMargins(8, 2, 8, 2);
@@ -36,13 +39,20 @@ VimExCommandBar::VimExCommandBar(SourceCodeView* hostView)
   m_edit->setFrame(false);
   m_edit->setPlaceholderText(tr("w, q, wq, <line>, %s/pat/rep/g, noh, set vim/novim"));
   m_edit->installEventFilter(this);
+  connect(m_edit, &QLineEdit::textChanged, this, [this]() { clearError(); });
   layout->addWidget(m_edit, 1);
+
+  m_errorLabel = new QLabel(this);
+  m_errorLabel->setObjectName(QStringLiteral("vimExErrorLabel"));
+  m_errorLabel->hide();
+  layout->addWidget(m_errorLabel);
   hide();
 }
 
 void VimExCommandBar::openAndFocus(const QString& initialText) {
   m_historyIndex = m_history.size();
   m_draftText = initialText;
+  clearError();
   m_edit->setText(initialText);
   updatePositionAndStyle();
   show();
@@ -52,6 +62,7 @@ void VimExCommandBar::openAndFocus(const QString& initialText) {
 }
 
 void VimExCommandBar::closeBar() {
+  clearError();
   if (!isVisible()) return;
   hide();
   if (m_hostView && m_hostView->editorViewport()) {
@@ -60,21 +71,30 @@ void VimExCommandBar::closeBar() {
 }
 
 void VimExCommandBar::updatePositionAndStyle() {
-  if (!m_hostView) return;
+  if (!m_hostView || m_updatingStyle) return;
+  QScopedValueRollback<bool> guard(m_updatingStyle, true);
   const auto pal = core::ThemeManager::activePalette();
-  const QString bg = pal.isDark ? QStringLiteral("#1c2028") : QStringLiteral("#eef1f6");
+  const QFont codeFont = core::ThemeManager::codeFont();
+  const int barH = (std::max)(28, QFontMetrics(codeFont).height() + 10);
+  setFixedHeight(barH);
+  if (m_colonLabel) m_colonLabel->setFont(codeFont);
+  if (m_edit) m_edit->setFont(codeFont);
+  if (m_errorLabel) m_errorLabel->setFont(codeFont);
+
+  const QString bg = pal.surfaceHex;
   const QString border = pal.borderHex;
   const QString fg = pal.textHex;
   const QString accent = pal.accentHex;
+  const QString err = pal.errorHex;
   setStyleSheet(QStringLiteral(
       "#VimExCommandBar { background: %1; border-top: 1px solid %2; }"
-      "#vimExColonLabel { color: %3; font-family: monospace; font-weight: bold; }"
-      "#vimExLineEdit { background: transparent; color: %4; font-family: monospace; border: none; }")
-                    .arg(bg, border, accent, fg));
+      "#vimExColonLabel { color: %3; font-weight: bold; }"
+      "#vimExLineEdit { background: transparent; color: %4; border: none; }"
+      "#vimExErrorLabel { color: %5; font-weight: 600; padding-left: 8px; }")
+                    .arg(bg, border, accent, fg, err));
 
   const QRect cr = m_hostView->contentsRect();
-  const int h = height();
-  setGeometry(cr.left(), (std::max)(cr.top(), cr.bottom() - h + 1), cr.width(), h);
+  setGeometry(cr.left(), (std::max)(cr.top(), cr.bottom() - barH + 1), cr.width(), barH);
 }
 
 QString VimExCommandBar::commandText() const {
@@ -85,22 +105,59 @@ void VimExCommandBar::setCommandText(const QString& text) {
   if (m_edit) m_edit->setText(text);
 }
 
+void VimExCommandBar::showError(const QString& message) {
+  if (!m_errorLabel) return;
+  m_errorLabel->setText(message);
+  m_errorLabel->setVisible(!message.isEmpty());
+}
+
+void VimExCommandBar::clearError() {
+  if (!m_errorLabel) return;
+  m_errorLabel->clear();
+  m_errorLabel->hide();
+}
+
+QString VimExCommandBar::errorText() const {
+  return m_errorLabel ? m_errorLabel->text() : QString();
+}
+
 void VimExCommandBar::submitCurrentCommand() {
   const QString cmd = commandText().trimmed();
-  closeBar();
-  if (cmd.isEmpty()) return;
+  if (cmd.isEmpty()) {
+    closeBar();
+    return;
+  }
   if (m_history.isEmpty() || m_history.back() != cmd) {
     m_history.append(cmd);
     if (m_history.size() > 100) m_history.removeFirst();
   }
   m_historyIndex = m_history.size();
+  clearError();
   emit commandSubmitted(cmd);
+  if (errorText().isEmpty()) {
+    closeBar();
+  }
+}
+
+void VimExCommandBar::changeEvent(QEvent* event) {
+  QWidget::changeEvent(event);
+  if (event && event->type() == QEvent::FontChange) {
+    updatePositionAndStyle();
+  }
 }
 
 bool VimExCommandBar::eventFilter(QObject* watched, QEvent* event) {
+  if (watched == m_edit && event && event->type() == QEvent::FocusOut) {
+    closeBar();
+    return false;
+  }
   if (watched == m_edit && event && event->type() == QEvent::KeyPress) {
     auto* ke = static_cast<QKeyEvent*>(event);
     const bool ctrl = ke->modifiers().testFlag(Qt::ControlModifier);
+    if (ke->key() == Qt::Key_Tab || ke->key() == Qt::Key_Backtab) {
+      ke->accept();
+      return true;
+    }
     if (ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter) {
       submitCurrentCommand();
       ke->accept();

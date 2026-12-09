@@ -4,6 +4,7 @@
  */
 
 #include "EventPointVisuals.hpp"
+#include "../../../core/managers/ThemeManager.hpp"
 
 #include <QPen>
 #include <QPolygonF>
@@ -83,7 +84,8 @@ QColor allRanksColor() noexcept {
 
 EventPointColorStyle colorStyleForScope(const TriggerScope& scope) {
   EventPointColorStyle style;
-  style.border = QColor(QStringLiteral("#F8FAFC"));
+  const auto& pal = core::ThemeManager::activePalette();
+  style.border = pal.isDark ? QColor(QStringLiteral("#F8FAFC")) : QColor(QStringLiteral("#1E293B"));
   switch (scope.kind) {
     case TriggerScopeKind::AllRanks:
       style.fill = allRanksColor();

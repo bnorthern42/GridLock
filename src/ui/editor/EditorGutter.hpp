@@ -112,6 +112,8 @@ class EditorGutter : public QWidget {
   void detach_buffer_listener();
   void handle_buffer_change(const core::editor::BufferChangeEvent& event);
   [[nodiscard]] int compute_gutter_width() const;
+  [[nodiscard]] int compute_rank_lane_width() const;
+  [[nodiscard]] QFont rank_pill_font() const;
   void sync_geometry_and_margins();
   [[nodiscard]] qreal line_height_px() const;
   [[nodiscard]] qreal top_padding_px() const;

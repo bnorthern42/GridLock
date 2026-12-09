@@ -11,12 +11,12 @@
 | Batch | Subsystem Scope | Severity Mix | Status | Progress |
 | :--- | :--- | :---: | :--- | :---: |
 | **UX Batch 1** | MainWindow, Toolbars, StatusBar & Theme System (`UX-001` - `UX-018`) | `10 P1`, `6 P2`, `2 P3` | Complete | `18 / 18` |
-| **UX Batch 2** | Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (`UX-019` - `UX-048`) | `12 P1`, `13 P2`, `5 P3` | In Progress | `5 / 30` |
+| **UX Batch 2** | Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (`UX-019` - `UX-048`) | `12 P1`, `13 P2`, `5 P3` | In Progress | `10 / 30` |
 | **UX Batch 3** | Docks, Execution Control & Build/Diagnostics Views (`UX-049` - `UX-052`, `UX-060`, `UX-063`, `UX-065` - `UX-069`, `UX-073`, `UX-075` - `UX-077`, `UX-080`, `UX-082`) | `5 P1`, `8 P2`, `4 P3` | Pending | `0 / 17` |
 | **UX Batch 4** | MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (`UX-053` - `UX-059`, `UX-061` - `UX-062`, `UX-064`, `UX-070` - `UX-072`, `UX-074`, `UX-078` - `UX-079`, `UX-081`) | `7 P1`, `7 P2`, `3 P3` | Pending | `0 / 17` |
 | **UX Batch 5** | Preferences, Project & Debugger Dialogs (`UX-083` - `UX-093`, `UX-103` - `UX-107`, `UX-115` - `UX-116`) | `11 P1`, `5 P2`, `2 P3` | Pending | `0 / 18` |
 | **UX Batch 6** | Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (`UX-094` - `UX-102`, `UX-108` - `UX-114`) | `9 P1`, `7 P2`, `0 P3` | Pending | `0 / 16` |
-| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`23 / 116` (`19.8%`)** |
+| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`28 / 116` (`24.1%`)** |
 
 ---
 
@@ -83,7 +83,7 @@
 ---
 
 <details open>
-<summary><strong>UX Batch 2: Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (5 / 30 Complete)</strong></summary>
+<summary><strong>UX Batch 2: Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (10 / 30 Complete)</strong></summary>
 
 - [x] **UX-019** (`P1` | Layout/Clipping) - Sticky scope headers occlude primary caret when scrolling upward (`src/ui/editor/EditorViewport.cpp:199-221`)
   - **Problem:** When Sticky Scroll was enabled, navigating upward (Up Arrow, PageUp, Find Previous) into lines covered by pinned scope headers left the active line and caret hidden behind the opaque sticky header overlay.
@@ -124,15 +124,15 @@
 - [x] **UX-031** (`P2` | Theme/Contrast) - `EditorViewport` virtual text highlight groups hardcode dark Catppuccin pastels (`src/ui/editor/EditorViewport.cpp:32-67`)
   - **Problem:** Named highlight groups (`Keyword`, `String`, `Number`, `Type`, `Error`, `Warning`) hardcoded Catppuccin Mocha pastels at `alpha <= 190`, washing out on Light themes.
   - **Solution:** Added polarity-aware virtual-text highlight tokens (`virt_keyword_fg`, `virt_string_fg`, `virt_number_fg`, `virt_function_fg`, `virt_type_fg`, `virt_error_fg`, `virt_warning_fg`, `virt_info_fg`) to `EditorViewportPalette` populated from `ThemeManager::activePalette()` in `SourceCodeView::reloadStyle()`, removed the `alpha <= 190` washout clamp, and provided WCAG AA (`>= 4.5:1`) Light/Dark fallback pairs in `resolve_virt_hl_color()`.
-- [ ] **UX-032** (`P2` | Theme/Contrast) - `SourceCodeView`, Gutter & Overlays hardcode dark-theme colors ignoring polarity (`src/ui/views/editor/SourceCodeView.cpp:614-617`, `src/ui/views/editor/SourceCodeViewGutter.cpp:621, 648-658`, `src/ui/views/editor/SourceCodeViewOverlays.cpp:139`)
+- [x] **UX-032** (`P2` | Theme/Contrast) - `SourceCodeView`, Gutter & Overlays hardcode dark-theme colors ignoring polarity (`src/ui/views/editor/SourceCodeView.cpp:614-617`, `src/ui/views/editor/SourceCodeViewGutter.cpp:621, 648-658`, `src/ui/views/editor/SourceCodeViewOverlays.cpp:139`)
   - **Problem:** Hardcoded `#1e222a` current-line fill clashes with non-Slate dark themes; gutter line numbers hardcode `#4ec9b0`/`#61afef`/`#6b7280` and near-white hover outline invisible on Light gutters; LSP warning squiggles hardcode `#e0af68` (~1.9:1 on white).
-  - **Planned Fix:** Replace hardcoded hex literals with `ThemeManager::activePalette()` semantic tokens.
-- [ ] **UX-033** (`P2` | Theme/Contrast) - `EventPointVisuals` hardcodes `#F8FAFC` white glyph border and subset halo (`src/ui/views/editor/EventPointVisuals.cpp:86, 189-194`)
+  - **Solution:** Replaced hardcoded `#1e222a` current-line highlights, `#4ec9b0`/`#61afef`/`#6b7280`/white gutter indicators and rank pill fills, and `#f7768e`/`#e0af68` diagnostic squiggle colors across `SourceCodeView`, `SourceCodeViewGutter`, and `SourceCodeViewOverlays` with `ThemeManager::activePalette()` semantic tokens (`surfaceHex`, `successHex`, `accentHex`, `warningHex`, `errorHex`, `mutedTextHex`, and `contrastTextFor()`).
+- [x] **UX-033** (`P2` | Theme/Contrast) - `EventPointVisuals` hardcodes `#F8FAFC` white glyph border and subset halo (`src/ui/views/editor/EventPointVisuals.cpp:86, 189-194`)
   - **Problem:** White `#F8FAFC` glyph outline and multi-rank subset outer halo vanish into Light gutter backgrounds.
-  - **Planned Fix:** Derive `style.border` from `pal.isDark ? QColor("#F8FAFC") : QColor("#1E293B")`.
-- [ ] **UX-034** (`P2` | Layout/Clipping) - Hardcoded `36px`/`40px` MPI rank gutter lanes and `8px` pixel font clip multi-digit rank badges (`src/ui/editor/EditorGutter.cpp:29, 369-382`, `src/ui/views/editor/SourceCodeViewGutter.cpp:572, 645-655`)
+  - **Solution:** Derived `EventPointColorStyle::border` in `colorStyleForScope()` from `ThemeManager::activePalette().isDark ? QColor("#F8FAFC") : QColor("#1E293B")` so both eventpoint glyph borders and multi-rank subset outer halos keep crisp contrast on Dark and Light gutters.
+- [x] **UX-034** (`P2` | Layout/Clipping) - Hardcoded `36px`/`40px` MPI rank gutter lanes and `8px` pixel font clip multi-digit rank badges (`src/ui/editor/EditorGutter.cpp:29, 369-382`, `src/ui/views/editor/SourceCodeViewGutter.cpp:572, 645-655`)
   - **Problem:** Fixed `36px`/`40px` rank lanes, `13px` pill height, and `8px` pixel font clip badges like `R128+15` and ignore font scaling.
-  - **Planned Fix:** Compute rank lane width and pill height dynamically from `QFontMetricsF` of the widest active badge.
+  - **Solution:** Replaced fixed rank lane widths, `13px` pill heights, and `8px` pixel fonts in `EditorGutter` and `SourceCodeViewGutter` with `QFontMetricsF`-driven helpers (`compute_rank_lane_width()` / `computeRankBadgeMetrics()`) measuring the widest active rank badge (`R<lead>` or `R<lead>+<count-1>`) and scaling both pill width and height from the active editor font.
 - [ ] **UX-035** (`P2` | Layout/Clipping) - `ServerRackView` fixed `136x34` cards clip PC strings, lack focus ring & empty state, and use low-contrast Light badges (`src/ui/views/mpi/ServerRackView.cpp:55-56, 83-99, 118-170, 430-443, 581-593`)
   - **Problem:** Fixed `136x34` cards clip PC/source strings mid-character without elision or tooltips, use `#f1c40f`/`#2ecc71` text on Light cards (`1.6:1`/`2.1:1`), draw no `State_HasFocus` ring, and render blank when filtered to 0 ranks.
   - **Planned Fix:** Scale `sizeHint()` from `QFontMetrics`, elide PC text with `Qt::ElideMiddle` + full tooltips, use palette badge colors, paint a focus ring, and render a centered empty-state hint.
@@ -151,9 +151,9 @@
 - [ ] **UX-040** (`P2` | Affordance/Feedback) - `InlineFindBar` keeps Replace enabled on read-only buffers and hides regex errors behind bare `"err"` (`src/ui/widgets/explorer/InlineFindBar.cpp:142-155`, `src/ui/widgets/explorer/InlineFindBarSearch.cpp:211, 457-464`)
   - **Problem:** Replace controls stay enabled on read-only documents and silently do nothing; invalid regex patterns show only `"err"` without `errorString()` tooltip or error border.
   - **Planned Fix:** Disable Replace controls with tooltip `"Buffer is read-only"` when `hostIsReadOnly()`, and expose `re.errorString()` in tooltip + `pal.errorHex` border.
-- [ ] **UX-041** (`P2` | Affordance/Feedback) - `VimExCommandBar` swallows failed Ex commands and stays open on `Tab` (`src/ui/widgets/editor/VimExCommandBar.cpp:24, 88-137`, `src/ui/views/editor/SourceCodeView.cpp:93-95`)
+- [x] **UX-041** (`P2` | Affordance/Feedback) - `VimExCommandBar` swallows failed Ex commands and stays open on `Tab` (`src/ui/widgets/editor/VimExCommandBar.cpp:24, 88-137`, `src/ui/views/editor/SourceCodeView.cpp:93-95`)
   - **Problem:** Failed/unknown Ex commands close silently with zero feedback, `Tab` moves focus away leaving the bar floating open, and fixed `28px` height clips enlarged fonts.
-  - **Planned Fix:** Surface error feedback when `executeExCommand()` returns `false`, close on `FocusOut` (or consume `Tab`), and derive height from `QFontMetrics`.
+  - **Solution:** Added an inline `#vimExErrorLabel` (`showError()` / `clearError()`) to `VimExCommandBar` that keeps the bar open with `E492: Not an editor command` feedback whenever `SourceCodeView::executeExCommand()` returns `false` (clearing automatically on text edits), consumed `Tab`/`Shift+Tab` while closing on `QEvent::FocusOut`, derived bar height from `QFontMetrics(ThemeManager::codeFont())`, and guarded `updatePositionAndStyle()` against re-entrant `QEvent::FontChange` recursion.
 - [ ] **UX-042** (`P2` | Affordance/Feedback) - `ProjectExplorerWidget` uses Nerd Font PUA glyph without tooltip, clips mode buttons, swallows CRUD errors & lacks table empty states (`src/ui/widgets/explorer/ProjectExplorerWidget.cpp:63-94, 125-128, 188-200`, `src/ui/widgets/explorer/ProjectExplorerActions.cpp:371, 668-686`)
   - **Problem:** `m_collapseAllBtn` renders Nerd Font PUA `U+F192` (missing-glyph box without Nerd Fonts) with no tooltip; mode buttons clip in narrow sidebars; file create/rename/delete errors fail silently; `SYMBOLS`/`STRINGS` tables have no empty states.
   - **Planned Fix:** Use a drawn/standard icon + `"Collapse All Folders"` tooltip, compact mode labels with font-metric heights, show `QMessageBox::warning` on CRUD errors, and render empty-state labels.
@@ -163,9 +163,9 @@
 - [ ] **UX-044** (`P3` | Affordance/Feedback) - `SpackManager` keeps Refresh enabled without backend, lacks placeholder & hardcodes `10pt` monospace (`src/ui/widgets/explorer/SpackManager.cpp:38-66, 116-125`)
   - **Problem:** Clicking Refresh when `m_backend == nullptr` silently no-ops, console has no placeholder text, and `10pt` monospace ignores `ThemeManager::codeFont()`.
   - **Planned Fix:** Gate `m_fetchButton` on `m_backend != nullptr` with tooltip, add placeholder text, and sync `ThemeManager::codeFont()`.
-- [ ] **UX-045** (`P3` | Layout/Clipping) - `CsvTablePreviewWidget` hardcodes fixed `24px` table row height (`src/ui/views/editor/CsvTablePreviewWidget.cpp:230-231`)
+- [x] **UX-045** (`P3` | Layout/Clipping) - `CsvTablePreviewWidget` hardcodes fixed `24px` table row height (`src/ui/views/editor/CsvTablePreviewWidget.cpp:230-231`)
   - **Problem:** Fixed `24px` row height clips enlarged UI/code fonts.
-  - **Planned Fix:** Compute `defaultSectionSize` from `fontMetrics().height() + 8` and update on `QEvent::FontChange`.
+  - **Solution:** Added `CsvTablePreviewWidget::syncRowHeight()` computing `(std::max)(24, fontMetrics().height() + 8)` across both the widget and table view, and refreshed vertical header `defaultSectionSize` in `changeEvent()` on `QEvent::FontChange`, `QEvent::ApplicationFontChange`, and `QEvent::StyleChange`.
 - [ ] **UX-046** (`P3` | Theme/Contrast) - `FileIconProvider` re-reads `QSettings` on every `icon()` call and has sub-AA badge contrast (`src/ui/widgets/explorer/FileIconProvider.cpp:28-35, 261-264, 281-295`)
   - **Problem:** `icon()` opens two `QSettings` INI files from disk on every GUI-thread item lookup; white text on yellow/lime/amber fills (`PY` ~2.9:1, `CU` ~3.1:1, `build` ~3.2:1) fails WCAG AA 4.5:1.
   - **Planned Fix:** Cache `m_colorize` (refreshing on preference changes) and use dark ink or darker badge fills for `PY`, `CU`, and `build`.

@@ -7,6 +7,7 @@
 
 #include <cstring>
 
+#include <QEvent>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -228,8 +229,24 @@ CsvTablePreviewWidget::CsvTablePreviewWidget(QWidget* parent) : QWidget(parent) 
     m_tableView->horizontalHeader()->setDefaultSectionSize(130);
     m_tableView->horizontalHeader()->setStretchLastSection(true);
     m_tableView->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
-    m_tableView->verticalHeader()->setDefaultSectionSize(24);
+    syncRowHeight();
     layout->addWidget(m_tableView, 1);
+}
+
+void CsvTablePreviewWidget::changeEvent(QEvent* event) {
+    QWidget::changeEvent(event);
+    if (event && (event->type() == QEvent::FontChange ||
+                  event->type() == QEvent::ApplicationFontChange ||
+                  event->type() == QEvent::StyleChange)) {
+        syncRowHeight();
+    }
+}
+
+void CsvTablePreviewWidget::syncRowHeight() {
+    if (!m_tableView || !m_tableView->verticalHeader()) return;
+    const int fmH = (std::max)(fontMetrics().height(), m_tableView->fontMetrics().height());
+    const int rowH = (std::max)(24, fmH + 8);
+    m_tableView->verticalHeader()->setDefaultSectionSize(rowH);
 }
 
 bool CsvTablePreviewWidget::loadFile(const QString& filePath) {

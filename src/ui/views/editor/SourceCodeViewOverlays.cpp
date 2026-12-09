@@ -68,6 +68,7 @@ void drawWaveLine(QPainter& p, qreal x0, qreal x1, qreal yBase, const QColor& co
 
 void SourceCodeView::highlightCurrentLine() {
     QVector<SourceOverlaySpan> spans;
+    const auto pal = core::ThemeManager::activePalette();
     const bool isDark = isOverlayDarkTheme();
     const int totalLines = blockCount();
     auto addFullLine = [&](int lineOneBased, const QColor& bg, bool currentLineBg = false) {
@@ -80,7 +81,7 @@ void SourceCodeView::highlightCurrentLine() {
         spans.append(s);
     };
 
-    addFullLine(currentLineNumber(), isDark ? QColor("#1e222a") : activeCanvasBackgroundColor().darker(104), true);
+    addFullLine(currentLineNumber(), isDark ? QColor(pal.surfaceHex) : activeCanvasBackgroundColor().darker(104), true);
     for (const auto& bp : m_anchoredBreakpoints) {
         const int bpLine = resolvedBreakpointLine(bp);
         if (bpLine <= 0 || bpLine == m_executionLine) continue;
@@ -101,7 +102,6 @@ void SourceCodeView::highlightCurrentLine() {
         addFullLine(ann.line, c);
     }
     if (m_pluginBridge && m_bufferId != 0u) {
-        const auto pal = core::ThemeManager::activePalette();
         for (const auto& ext : m_pluginBridge->bufferStore()->extmarksInRange(m_bufferId, 1u, static_cast<uint32_t>((std::max)(1, totalLines)))) {
             if (ext.lineHlToken.isEmpty() || ext.line == 0u) continue;
             QColor hl = resolveExtmarkColor(ext.lineHlToken, pal);
@@ -137,7 +137,7 @@ void SourceCodeView::highlightCurrentLine() {
         s.startCol = sCol;
         s.endCol = eCol;
         s.waveUnderline = true;
-        s.underlineColor = (diag.severity == 1) ? QColor("#f7768e") : QColor("#e0af68");
+        s.underlineColor = (diag.severity == 1) ? QColor(pal.errorHex) : QColor(pal.warningHex);
         s.toolTip = diag.message;
         spans.append(s);
     }

@@ -19,6 +19,9 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QFocusEvent>
+#include <QHeaderView>
+#include <QTableView>
 #include <QTextCursor>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -30,8 +33,11 @@
 #include "ui/editor/EditorController.hpp"
 #include "ui/editor/EditorViewport.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
+#include "ui/views/editor/CsvTablePreviewWidget.hpp"
 #include "ui/views/editor/EditorBreadcrumbBar.hpp"
+#include "ui/views/editor/EventPointVisuals.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
+#include "ui/widgets/editor/VimExCommandBar.hpp"
 
 void TestMainWindowUI::testEditorAutoIndentBracketCloseAndBreadcrumbNavigation() {
   QTemporaryDir cfgDir;
@@ -363,6 +369,85 @@ void TestMainWindowUI::testEditorAutoIndentBracketCloseAndBreadcrumbNavigation()
     s.setValue(QStringLiteral("appearance/ui_font_size"), prevUiPt);
     s.sync();
     gridlock::core::ThemeManager::instance().applyThemeAndFonts();
+  }
+
+  // 8. UX-032/033/034/041/045: Polarity-aware EventPointVisuals borders, font-scaled MPI rank gutter width,
+  //    VimExCommandBar inline error feedback & code-font height, and CsvTablePreviewWidget row-height scaling.
+  {
+    auto& tm = gridlock::core::ThemeManager::instance();
+    const QString savedTheme = tm.activeThemeId();
+    const gridlock::core::execution::TriggerScope subsetScope =
+        gridlock::core::execution::TriggerScope::rankList({0, 2});
+
+    tm.applyTheme(QStringLiteral("gridlock_slate"), false);
+    QCOMPARE(gridlock::ui::colorStyleForScope(subsetScope).border, QColor(QStringLiteral("#F8FAFC")));
+
+    tm.applyTheme(QStringLiteral("daylight_light"), false);
+    QCOMPARE(gridlock::ui::colorStyleForScope(subsetScope).border, QColor(QStringLiteral("#1E293B")));
+
+    gridlock::ui::SourceCodeView gutterView;
+    gutterView.resize(640, 260);
+    gutterView.setPlainText(QStringLiteral("int a = 0;\nint b = 1;\nint c = 2;\n"));
+    gutterView.show();
+    gutterView.reloadStyle();
+    const int widthNoRanks = gutterView.lineNumberAreaWidth();
+    std::vector<gridlock::ui::editor::RankLocation> narrowRanks = {{0, 0u, true}};
+    gutterView.set_rank_locations(narrowRanks);
+    const int widthNarrowRank = gutterView.lineNumberAreaWidth();
+    QVERIFY(widthNarrowRank > widthNoRanks);
+
+    std::vector<gridlock::ui::editor::RankLocation> wideRanks;
+    for (int r = 128; r < 144; ++r) {
+      wideRanks.push_back({r, 1u, r == 128});
+    }
+    gutterView.set_rank_locations(wideRanks);
+    const int widthWideRank = gutterView.lineNumberAreaWidth();
+    QVERIFY2(widthWideRank > widthNarrowRank,
+             qPrintable(QStringLiteral("wide=%1 narrow=%2").arg(widthWideRank).arg(widthNarrowRank)));
+
+    // UX-041: Unknown Ex command stays open with inline error, clears on text edit, closes on FocusOut, and scales height.
+    gutterView.setVimModeEnabled(true);
+    gutterView.openExCommandBar(QStringLiteral("not_a_real_ex_cmd"));
+    QVERIFY(gutterView.exCommandBar() != nullptr && gutterView.exCommandBar()->isVisible());
+    gutterView.exCommandBar()->submitCurrentCommand();
+    QVERIFY2(gutterView.exCommandBar()->isVisible(),
+             "VimExCommandBar must remain visible to display inline error feedback");
+    QVERIFY(!gutterView.exCommandBar()->errorText().isEmpty());
+    gutterView.exCommandBar()->setCommandText(QStringLiteral("1"));
+    QVERIFY(gutterView.exCommandBar()->errorText().isEmpty());
+
+    QFocusEvent focusOutEv(QEvent::FocusOut, Qt::OtherFocusReason);
+    QCoreApplication::sendEvent(gutterView.exCommandBar()->lineEdit(), &focusOutEv);
+    QVERIFY(!gutterView.exCommandBar()->isVisible());
+
+    QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+    const int prevCodePt = s.value(QStringLiteral("appearance/code_font_size"), 11).toInt();
+    s.setValue(QStringLiteral("appearance/code_font_size"), 20);
+    s.sync();
+    tm.applyThemeAndFonts();
+    gutterView.openExCommandBar();
+    QVERIFY(gutterView.exCommandBar()->height() > 30);
+    gutterView.closeExCommandBar();
+    s.setValue(QStringLiteral("appearance/code_font_size"), prevCodePt);
+    s.sync();
+    tm.applyTheme(savedTheme, false);
+    tm.applyThemeAndFonts();
+
+    // UX-045: CsvTablePreviewWidget row height updates dynamically on font/style changes.
+    gridlock::ui::CsvTablePreviewWidget csvPreview;
+    csvPreview.show();
+    const int defaultRowH = csvPreview.tableView()->verticalHeader()->defaultSectionSize();
+    const int prevUiPt2 = s.value(QStringLiteral("appearance/ui_font_size"), 10).toInt();
+    s.setValue(QStringLiteral("appearance/ui_font_size"), 20);
+    s.sync();
+    tm.applyThemeAndFonts();
+    QApplication::processEvents();
+    const int scaledRowH = csvPreview.tableView()->verticalHeader()->defaultSectionSize();
+    s.setValue(QStringLiteral("appearance/ui_font_size"), prevUiPt2);
+    s.sync();
+    tm.applyThemeAndFonts();
+    QVERIFY2(scaledRowH > defaultRowH,
+             qPrintable(QStringLiteral("scaled=%1 default=%2").arg(scaledRowH).arg(defaultRowH)));
   }
 
   mw.hide();
