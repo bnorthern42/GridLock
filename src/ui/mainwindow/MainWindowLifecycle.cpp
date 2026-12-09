@@ -615,23 +615,24 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
         }
     }
     if (event->type() == QEvent::KeyPress) {
+        auto* watchedWidget = qobject_cast<QWidget*>(watched);
+        if (QApplication::activeModalWidget() != nullptr || !watchedWidget || watchedWidget->window() != this) {
+            m_bareShiftArmed = false; m_lastBareShiftReleaseMs = 0;
+            return QMainWindow::eventFilter(watched, event);
+        }
         auto* ke = static_cast<QKeyEvent*>(event);
         const auto mods = ke->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
-        if (watched && watched->isWidgetType() && !ke->isAutoRepeat()) {
+        if (!ke->isAutoRepeat()) {
             if (ke->key() == Qt::Key_Shift && (mods & ~Qt::ShiftModifier) == 0) m_bareShiftArmed = true;
             else { m_bareShiftArmed = false; m_lastBareShiftReleaseMs = 0; }
         }
-        const bool inTerminal = m_terminalDock && watched &&
-                                (watched == m_terminalDock || m_terminalDock->isAncestorOf(qobject_cast<QWidget*>(watched)));
-        if (inTerminal && mods == Qt::ControlModifier && ke->key() >= Qt::Key_A && ke->key() <= Qt::Key_Z) {
+        const bool inTerminal = m_terminalDock && (watchedWidget == m_terminalDock || m_terminalDock->isAncestorOf(watchedWidget));
+        if (inTerminal && mods == Qt::ControlModifier && ke->key() >= Qt::Key_A && ke->key() <= Qt::Key_Z)
             return QMainWindow::eventFilter(watched, event);
-        }
         const auto isRecorder = [](const QObject* obj) {
-            return obj && (obj->inherits("QKeySequenceEdit") ||
-                           obj->inherits("KeySequenceRecorderWidget") ||
-                           obj->inherits("gridlock::ui::KeySequenceRecorderWidget"));
+            return obj && (obj->inherits("QKeySequenceEdit") || obj->inherits("KeySequenceRecorderWidget") || obj->inherits("gridlock::ui::KeySequenceRecorderWidget"));
         };
-        if (isRecorder(watched) || (watched && isRecorder(watched->parent()))) return false;
+        if (isRecorder(watched) || isRecorder(watchedWidget->parent())) return false;
         const QKeySequence pressed(ke->key() | mods);
         auto matchesAct = [this, &pressed](const QString& objName, const QKeySequence& fallback) {
             if (pressed.isEmpty()) return false;

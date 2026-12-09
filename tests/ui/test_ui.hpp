@@ -180,6 +180,9 @@ private slots:
 
     /** @brief Verifies StructLayoutDialog standard window chrome, clickable Close button, and case-insensitive QCompleter type autocomplete. */
     void testStructLayoutDialogChromeCloseAndAutocomplete();
+
+    /** @brief Verifies modal/dialog shortcut isolation, focused QLineEdit Edit-menu routing, Go-to-Line prompt, menu mnemonics, and focus rings. */
+    void testModalShortcutIsolationEditRoutingMnemonicsAndFocusRings();
 };
 
 namespace gridlock::tests {

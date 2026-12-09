@@ -45,7 +45,7 @@ void PluginPlaygroundSidebarWidget::seedTemplates() {
               "-- Blank Lua Playground Scratchpad\n"
               "-- APIs: gl.api (log, defer), gl.buf (open_buffer, set_lines, set_extmark),\n"
               "--       gl.keymap (register_command, set), gl.ui (create_canvas, open_popup)\n"
-              "-- Press Ctrl+Shift+R to run, Ctrl+S to save to disk.\n\n"
+              "-- Press Ctrl+Alt+Shift+R to run, Ctrl+S to save to disk.\n\n"
               "gl.api.log('info', 'Lua scratchpad ready')\n"),
       },
       {
@@ -83,7 +83,7 @@ void PluginPlaygroundSidebarWidget::seedTemplates() {
           QStringLiteral("playground://stack_popup.lua"),
           QStringLiteral(
               "-- Live Stack Memory Popup (Lua Playground)\n"
-              "-- Press Ctrl+Shift+R or right-click this tab -> Reload Playground Plugin.\n"
+              "-- Press Ctrl+Alt+Shift+R or right-click this tab -> Reload Playground Plugin.\n"
               "local buf = gl.buf.open_buffer('gridlock://pg-stack-mem', 'Stack Memory Notes', { readonly = true, scratch = true })\n"
               "gl.buf.set_lines(buf, 0, -1, {\n"
               "  'Rank 0 Stack Snapshot',\n"
@@ -209,7 +209,7 @@ void PluginPlaygroundSidebarWidget::setupUi() {
   m_openBtn->setObjectName(QStringLiteral("playgroundOpenBtn"));
   m_reloadBtn = new QPushButton(tr("Run / Reload"), this);
   m_reloadBtn->setObjectName(QStringLiteral("playgroundReloadBtn"));
-  m_reloadBtn->setToolTip(tr("Reload active Playground buffer (Ctrl+Shift+R)"));
+  m_reloadBtn->setToolTip(tr("Reload active Playground buffer (Ctrl+Alt+Shift+R)"));
   row1->addWidget(m_openBtn, 1);
   row1->addWidget(m_reloadBtn, 1);
   root->addLayout(row1);

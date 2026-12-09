@@ -168,10 +168,12 @@ void MainWindow::refreshToolbarIcons() {
   }
   const QString winBtnStyle = QStringLiteral(
       "QToolButton { background: transparent; border: none; border-radius: 3px; padding: 0px; } "
-      "QToolButton:hover { background: %1; }").arg(pal.hoverHex);
+      "QToolButton:hover { background: %1; } "
+      "QToolButton:focus { border: 1.5px solid %2; outline: none; }").arg(pal.hoverHex, pal.accentHex);
   const QString closeBtnStyle = QStringLiteral(
       "QToolButton { background: transparent; border: none; border-radius: 3px; padding: 0px; } "
-      "QToolButton:hover { background: %1; }").arg(pal.errorHex);
+      "QToolButton:hover { background: %1; } "
+      "QToolButton:focus { border: 1.5px solid %2; outline: none; }").arg(pal.errorHex, pal.accentHex);
   if (m_windowMinimizeBtn) {
     m_windowMinimizeBtn->setText(QString());
     m_windowMinimizeBtn->setIcon(makeToolbarVectorIcon(u"win_minimize", fg));
@@ -548,6 +550,7 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
     });
     viewMenu->addSeparator();
     auto* redockAct = viewMenu->addAction(tr("Redock All Floating Panels"), this, &MainWindow::redockAllFloatingPanels);
+    redockAct->setObjectName(QStringLiteral("actionRedockAllFloatingPanels"));
     redockAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R));
   }
   for (auto* dock : findChildren<QDockWidget*>()) {

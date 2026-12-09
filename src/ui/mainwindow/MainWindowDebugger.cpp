@@ -197,7 +197,7 @@ void MainWindow::rebuildDynamicSourceLineMap() {
             else if (topAct->text().contains(QStringLiteral("Tools"), Qt::CaseInsensitive)) toolsTopAct = topAct;
         }
         if (!debugMenu) {
-            debugMenu = new QMenu(tr("Debug"), menuBar());
+            debugMenu = new QMenu(tr("&Debug"), menuBar());
             debugMenu->setObjectName(QStringLiteral("menuDebug"));
             if (toolsTopAct) menuBar()->insertMenu(toolsTopAct, debugMenu); else menuBar()->addMenu(debugMenu);
         }

@@ -20,6 +20,7 @@
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QFrame>
+#include <QInputDialog>
 #include <QKeySequence>
 #include <QLabel>
 #include <QLayout>
@@ -158,7 +159,8 @@ void MainWindow::harmonizeBottomConsoleTabs() {
             "#bottomToolWindowRail { background: %1; border-right: 1px solid %2; }"
             "#bottomToolWindowRail QToolButton { background: transparent; color: %3; border: 1px solid transparent; border-radius: 4px; min-width: 28px; max-width: 28px; min-height: 28px; max-height: 28px; padding: 2px; margin: 0px; }"
             "#bottomToolWindowRail QToolButton:hover { background: %4; color: %5; border: 1px solid %2; }"
-            "#bottomToolWindowRail QToolButton:checked { background: %4; color: %6; border: 1px solid %6; border-left: 2px solid %6; }")
+            "#bottomToolWindowRail QToolButton:checked { background: %4; color: %6; border: 1px solid %6; border-left: 2px solid %6; }"
+            "#bottomToolWindowRail QToolButton:focus { border: 1.5px solid %6; outline: none; }")
                 .arg(pal.headerHex, pal.borderHex, pal.mutedTextHex, pal.canvasHex, pal.textHex, pal.accentHex));
         auto* railLayout = new QVBoxLayout(m_bottomToolRail);
         railLayout->setContentsMargins(3, 4, 3, 4); railLayout->setSpacing(4);
@@ -465,40 +467,70 @@ bool MainWindow::triggerEditMenuAction(const QString& actionName) {
     if (act.contains(QStringLiteral("Preferences"), Qt::CaseInsensitive)) { openPreferences(); return true; }
 
     SourceCodeView* srcView = sourceCodeView();
-    QPlainTextEdit* plainEdit = qobject_cast<QPlainTextEdit*>(QApplication::focusWidget());
+    QWidget* fw = QApplication::focusWidget();
+    for (QWidget* p = fw; p; p = p->parentWidget()) {
+        if (auto* focusedSv = qobject_cast<SourceCodeView*>(p)) { srcView = focusedSv; break; }
+    }
+    auto* lineEdit = qobject_cast<QLineEdit*>(fw);
+    auto* textEdit = qobject_cast<QTextEdit*>(fw);
+    auto* plainEdit = qobject_cast<QPlainTextEdit*>(fw);
 
     if (act.contains(QStringLiteral("Undo"), Qt::CaseInsensitive)) {
-        if (plainEdit) { plainEdit->undo(); return true; }
+        if (lineEdit) { if (!lineEdit->isReadOnly()) lineEdit->undo(); return true; }
+        if (textEdit) { if (!textEdit->isReadOnly()) textEdit->undo(); return true; }
+        if (plainEdit) { if (!plainEdit->isReadOnly()) plainEdit->undo(); return true; }
         if (srcView) { srcView->undo(); return true; }
         return false;
     }
     if (act.contains(QStringLiteral("Redo"), Qt::CaseInsensitive)) {
-        if (plainEdit) { plainEdit->redo(); return true; }
+        if (lineEdit) { if (!lineEdit->isReadOnly()) lineEdit->redo(); return true; }
+        if (textEdit) { if (!textEdit->isReadOnly()) textEdit->redo(); return true; }
+        if (plainEdit) { if (!plainEdit->isReadOnly()) plainEdit->redo(); return true; }
         if (srcView) { srcView->redo(); return true; }
         return false;
     }
     if (act.contains(QStringLiteral("Cut"), Qt::CaseInsensitive)) {
-        if (plainEdit) { plainEdit->cut(); return true; }
+        if (lineEdit) { if (!lineEdit->isReadOnly()) lineEdit->cut(); return true; }
+        if (textEdit) { if (!textEdit->isReadOnly()) textEdit->cut(); return true; }
+        if (plainEdit) { if (!plainEdit->isReadOnly()) plainEdit->cut(); return true; }
         if (srcView) { srcView->cut(); return true; }
         return false;
     }
     if (act.contains(QStringLiteral("Copy"), Qt::CaseInsensitive)) {
+        if (lineEdit) { lineEdit->copy(); return true; }
+        if (textEdit) { textEdit->copy(); return true; }
         if (plainEdit) { plainEdit->copy(); return true; }
         if (srcView) { srcView->copy(); return true; }
         return false;
     }
     if (act.contains(QStringLiteral("Paste"), Qt::CaseInsensitive)) {
-        if (plainEdit) { plainEdit->paste(); return true; }
+        if (lineEdit) { if (!lineEdit->isReadOnly()) lineEdit->paste(); return true; }
+        if (textEdit) { if (!textEdit->isReadOnly()) textEdit->paste(); return true; }
+        if (plainEdit) { if (!plainEdit->isReadOnly()) plainEdit->paste(); return true; }
         if (srcView) { srcView->paste(); return true; }
         return false;
     }
     if (act.contains(QStringLiteral("Select All"), Qt::CaseInsensitive)) {
+        if (lineEdit) { lineEdit->selectAll(); return true; }
+        if (textEdit) { textEdit->selectAll(); return true; }
         if (plainEdit) { plainEdit->selectAll(); return true; }
         if (srcView) { srcView->selectAll(); return true; }
         return false;
     }
     if (act.contains(QStringLiteral("Comment"), Qt::CaseInsensitive)) { if (!srcView) return false; srcView->toggleLineComment(); return true; }
-    if (act.contains(QStringLiteral("Go to Line"), Qt::CaseInsensitive)) { if (!srcView) return false; srcView->selectSourceLine(1); return true; }
+    if (act.contains(QStringLiteral("Go to Line"), Qt::CaseInsensitive)) {
+        if (!srcView) return false;
+        const int maxLine = (std::max)(1, srcView->blockCount());
+        const int curLine = std::clamp(srcView->currentLineNumber(), 1, maxLine);
+        bool ok = false;
+        const int targetLine = QInputDialog::getInt(
+            this, tr("Go to Line"), tr("Line number (1 - %1):").arg(maxLine),
+            curLine, 1, maxLine, 1, &ok);
+        if (!ok) return false;
+        srcView->goToLine(targetLine);
+        srcView->setFocus();
+        return true;
+    }
     if (act.contains(QStringLiteral("Go to Address"), Qt::CaseInsensitive) && m_seekBar) {
         if (auto* sbAct = findChild<QAction*>(QStringLiteral("actionToolbarSeekBar"))) sbAct->setVisible(true);
         if (!m_seekBar->isVisible()) m_seekBar->show();

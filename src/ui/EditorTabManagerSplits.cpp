@@ -613,7 +613,7 @@ void EditorTabManager::populateTabBarContextMenu(QMenu* menu, QTabWidget* tabWid
         if (auto* pgView = qobject_cast<SourceCodeView*>(tabWidget->widget(effectiveIdx));
             pgView && pgView->property("isPlaygroundTab").toBool()) {
             QAction* reloadPgAct = menu->addAction(
-                tr("Reload Playground Plugin (Ctrl+Shift+R)"), this, [this, pgView]() {
+                tr("Reload Playground Plugin (Ctrl+Alt+Shift+R)"), this, [this, pgView]() {
                     emit playgroundReloadRequested(pgView);
                 });
             reloadPgAct->setObjectName(QStringLiteral("tabActionReloadPlaygroundPlugin"));

@@ -145,9 +145,10 @@ QWidget* MainWindow::setupDockTitleBar(QDockWidget* dock, const QString& titleTe
       "#customDockHeader QLabel { color: %3; font-family: %4; font-size: %5pt; font-weight: 700; padding-left: 4px; } "
       "#dockFloatBtn, #dockCloseBtn { background: transparent; color: %3; border: none; font-family: %4; font-size: %5pt; "
       "font-weight: 700; min-width: %6px; max-width: %6px; min-height: %6px; max-height: %6px; padding: 0px; } "
-      "#dockFloatBtn:hover, #dockCloseBtn:hover { background: %2; color: %3; border-radius: 2px; }")
+      "#dockFloatBtn:hover, #dockCloseBtn:hover { background: %2; color: %3; border-radius: 2px; } "
+      "#dockFloatBtn:focus, #dockCloseBtn:focus { border: 1.5px solid %7; outline: none; border-radius: 2px; }")
       .arg(pal.headerHex, pal.borderHex, pal.textHex, uiStack, uiPtStr)
-      .arg(hdrBtnPx));
+      .arg(hdrBtnPx).arg(pal.accentHex));
 
   auto* hLayout = new QHBoxLayout(header);
   hLayout->setContentsMargins(4, 2, 2, 2);

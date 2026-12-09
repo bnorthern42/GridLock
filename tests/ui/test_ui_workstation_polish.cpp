@@ -6,18 +6,29 @@
 #include "test_ui.hpp"
 
 #include <QApplication>
+#include <QClipboard>
+#include <QDialog>
+#include <QDockWidget>
 #include <QFile>
 #include <QFileInfo>
+#include <QInputDialog>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QMenuBar>
 #include <QProcess>
 #include <QPushButton>
+#include <QShortcut>
+#include <QSpinBox>
 #include <QSplitter>
 #include <QStandardPaths>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTemporaryDir>
+#include <QTimer>
+#include <QToolBar>
+#include <QToolButton>
 #include <cmath>
 
 #include "RankState.hpp"
@@ -421,6 +432,125 @@ void TestMainWindowUI::testMpiFinalizeBadgeAndDiagnosticsTable() {
   if (mw.disassemblyView()) {
     QCOMPARE(mw.disassemblyView()->currentAddress(), static_cast<uint64_t>(0x004012a8ULL));
   }
+  mw.hide();
+}
+
+void TestMainWindowUI::testModalShortcutIsolationEditRoutingMnemonicsAndFocusRings() {
+  auto& mw = gridlock::tests::acquireSharedMainWindow(1440, 900);
+  mw.show();
+  QApplication::processEvents();
+
+  // 1. UX-012: All 6 top-level menus expose '&' keyboard mnemonics.
+  QVERIFY(mw.menuBar() != nullptr);
+  QStringList topMenuTitles;
+  for (QAction* act : mw.menuBar()->actions()) {
+    if (act && act->menu()) topMenuTitles.append(act->menu()->title());
+  }
+  for (const char* expected : {"&File", "&Edit", "&View", "&Debug", "&Tools", "&Help"}) {
+    QVERIFY2(topMenuTitles.contains(QString::fromLatin1(expected)),
+             qPrintable(QStringLiteral("Missing mnemonic menu '%1' in [%2]")
+                            .arg(QString::fromLatin1(expected), topMenuTitles.join(QStringLiteral(", ")))));
+  }
+
+  // 2. UX-004: Zero Ctrl+Shift+R collision between Redock All Floating Panels and Playground Reload.
+  auto* redockAct = mw.findChild<QAction*>(QStringLiteral("actionRedockAllFloatingPanels"));
+  QVERIFY(redockAct != nullptr);
+  QCOMPARE(redockAct->shortcut(), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R));
+#ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
+  if (auto* pgShort = mw.findChild<QShortcut*>(QStringLiteral("shortcutReloadPlaygroundPlugin"))) {
+    QCOMPARE(pgShort->key(), QKeySequence(QStringLiteral("Ctrl+Alt+Shift+R")));
+  }
+#endif
+
+  // 3. UX-005: MainWindow::eventFilter() ignores shortcuts when focus is in another window or modal dialog is active.
+  if (auto* existingPal = mw.findChild<gridlock::ui::CommandPaletteDialog*>(QStringLiteral("CommandPaletteDialog"))) {
+    existingPal->hide();
+  }
+  {
+    QDialog externalDlg(&mw);
+    auto* dlgEdit = new QLineEdit(&externalDlg);
+    externalDlg.show();
+    dlgEdit->setFocus();
+    QApplication::processEvents();
+    QTest::keyClick(dlgEdit, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+    QApplication::processEvents();
+    auto* palAfterExternal = mw.findChild<gridlock::ui::CommandPaletteDialog*>(QStringLiteral("CommandPaletteDialog"));
+    QVERIFY(!palAfterExternal || !palAfterExternal->isVisible());
+    externalDlg.close();
+  }
+  {
+    QDialog modalDlg(&mw);
+    modalDlg.setModal(true);
+    modalDlg.open();
+    QApplication::processEvents();
+    QCOMPARE(QApplication::activeModalWidget(), &modalDlg);
+    QTest::keyClick(&mw, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+    QApplication::processEvents();
+    auto* palAfterModal = mw.findChild<gridlock::ui::CommandPaletteDialog*>(QStringLiteral("CommandPaletteDialog"));
+    QVERIFY(!palAfterModal || !palAfterModal->isVisible());
+    modalDlg.close();
+    QApplication::processEvents();
+  }
+
+  // 4. UX-006: Edit -> Copy/Paste routes to focused QLineEdit without mutating background SourceCodeView,
+  //            and Edit -> Go to Line... prompts for a target line via QInputDialog.
+  auto* sv = mw.sourceCodeView();
+  QVERIFY(sv != nullptr);
+  const QString originalCode = QStringLiteral("int l1 = 1;\nint l2 = 2;\nint l3 = 3;\nint l4 = 4;\nint l5 = 5;\n");
+  sv->setPlainText(originalCode);
+  sv->goToLine(1);
+
+  QLineEdit childInput(&mw);
+  childInput.show();
+  mw.activateWindow();
+  QVERIFY(QTest::qWaitForWindowActive(&mw));
+  childInput.setFocus();
+  QApplication::processEvents();
+  QCOMPARE(QApplication::focusWidget(), &childInput);
+  childInput.setText(QStringLiteral("rank_payload"));
+  childInput.selectAll();
+  QVERIFY(mw.triggerEditMenuAction(QStringLiteral("Copy")));
+  QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("rank_payload"));
+
+  childInput.setText(QStringLiteral("prefix_"));
+  childInput.setCursorPosition(childInput.text().size());
+  QVERIFY(mw.triggerEditMenuAction(QStringLiteral("Paste")));
+  QCOMPARE(childInput.text(), QStringLiteral("prefix_rank_payload"));
+  QCOMPARE(sv->toPlainText(), originalCode);
+  childInput.hide();
+
+  bool sawInputDialog = false;
+  QTimer::singleShot(0, [&sawInputDialog]() {
+    if (auto* inputDlg = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+      sawInputDialog = true;
+      inputDlg->setIntValue(4);
+      inputDlg->accept();
+    }
+  });
+  QVERIFY(mw.triggerEditMenuAction(QStringLiteral("Go to Line...")));
+  QVERIFY(sawInputDialog);
+  QCOMPARE(sv->currentLineNumber(), 4);
+
+  // 5. UX-011: Widget-local chrome stylesheets preserve explicit :focus rings.
+  auto* mainTb = mw.findChild<QToolBar*>(QStringLiteral("MainToolbar"));
+  auto* seekBar = mw.findChild<QLineEdit*>(QStringLiteral("cutterSeekBar"));
+  auto* rail = mw.findChild<QWidget*>(QStringLiteral("bottomToolWindowRail"));
+  auto* closeBtn = mw.findChild<QToolButton*>(QStringLiteral("windowCloseBtn"));
+  QWidget* customHdr = nullptr;
+  for (auto* d : mw.findChildren<QDockWidget*>()) {
+    if (d && d->titleBarWidget() && d->titleBarWidget()->objectName() == QLatin1String("customDockHeader")) {
+      customHdr = d->titleBarWidget();
+      break;
+    }
+  }
+  QVERIFY(mainTb && seekBar && rail && closeBtn && customHdr);
+  for (QWidget* w : {static_cast<QWidget*>(mainTb), static_cast<QWidget*>(seekBar),
+                     rail, static_cast<QWidget*>(closeBtn), customHdr}) {
+    QVERIFY2(w->styleSheet().contains(QStringLiteral(":focus")) &&
+                 w->styleSheet().contains(QStringLiteral("1.5px solid")),
+             qPrintable(QStringLiteral("Widget '%1' missing 1.5px :focus rule").arg(w->objectName())));
+  }
+
   mw.hide();
 }
 

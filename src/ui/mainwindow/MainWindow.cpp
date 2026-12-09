@@ -410,7 +410,7 @@ void MainWindow::setupMenu() {
     refreshToolbarIcons();
 
     // Construct File menu with workspace, project wizard, session, and SLURM triggers.
-    QMenu* fileMenu = menuBar->addMenu(tr("File"));
+    QMenu* fileMenu = menuBar->addMenu(tr("&File"));
     fileMenu->setObjectName(QStringLiteral("menuFile"));
 
     QAction* newAction = fileMenu->addAction(tr("New Project..."));
@@ -496,7 +496,7 @@ void MainWindow::setupMenu() {
     fileMenu->addAction("Exit", this, &MainWindow::close);
 
     // Construct Edit menu with focus-aware editor operations and Preferences dialog trigger.
-    QMenu* editMenu = menuBar->addMenu(tr("Edit"));
+    QMenu* editMenu = menuBar->addMenu(tr("&Edit"));
     editMenu->setObjectName(QStringLiteral("menuEdit"));
     const QList<std::pair<QString, QKeySequence>> editActions = {
         {QStringLiteral("Undo"), QKeySequence::Undo}, {QStringLiteral("Redo"), QKeySequence::Redo}, {QStringLiteral("Cut"), QKeySequence::Cut},
@@ -518,7 +518,7 @@ void MainWindow::setupMenu() {
     prefAction->setShortcut(QKeySequence::Preferences);
     connect(prefAction, &QAction::triggered, this, &MainWindow::openPreferences);
 
-    m_viewMenu = menuBar->addMenu(tr("View"));
+    m_viewMenu = menuBar->addMenu(tr("&View"));
     m_viewMenu->setObjectName(QStringLiteral("menuView"));
     QAction* cmdPaletteAction = m_viewMenu->addAction(tr("Command Palette..."));
     cmdPaletteAction->setObjectName(QStringLiteral("actionCommandPalette"));
@@ -526,7 +526,7 @@ void MainWindow::setupMenu() {
     connect(cmdPaletteAction, &QAction::triggered, this, [this]() { openCommandPalette(QStringLiteral(">")); });
 
     // Construct Tools menu for smart build system compilation, cleaning, rebuilding, and unit tests.
-    QMenu* toolsMenu = menuBar->addMenu(tr("Tools"));
+    QMenu* toolsMenu = menuBar->addMenu(tr("&Tools"));
     toolsMenu->setObjectName(QStringLiteral("menuTools"));
     QAction* buildAction = toolsMenu->addAction("Build Target");
     buildAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_B));
@@ -570,7 +570,7 @@ void MainWindow::setupMenu() {
     connect(uiShowcaseAct, &QAction::triggered, this, &MainWindow::openUiControlShowcase);
 
     // Construct Help menu with About dialog and attribution metadata.
-    QMenu* helpMenu = menuBar->addMenu(tr("Help"));
+    QMenu* helpMenu = menuBar->addMenu(tr("&Help"));
     helpMenu->setObjectName(QStringLiteral("menuHelp"));
     QAction* aboutAction = helpMenu->addAction("About GridLock");
     aboutAction->setObjectName(QStringLiteral("actionAboutGridLock"));

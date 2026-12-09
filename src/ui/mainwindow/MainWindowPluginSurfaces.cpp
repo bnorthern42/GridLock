@@ -729,7 +729,8 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
               });
     }
 
-    auto* reloadShortcut = new QShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+R")), this);
+    auto* reloadShortcut = new QShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+Shift+R")), this);
+    reloadShortcut->setObjectName(QStringLiteral("shortcutReloadPlaygroundPlugin"));
     reloadShortcut->setContext(Qt::WindowShortcut);
     connect(reloadShortcut, &QShortcut::activated, this,
             [triggerReloadOnView]() { triggerReloadOnView(nullptr); });

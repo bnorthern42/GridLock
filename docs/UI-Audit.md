@@ -10,18 +10,18 @@
 
 | Batch | Subsystem Scope | Severity Mix | Status | Progress |
 | :--- | :--- | :---: | :--- | :---: |
-| **UX Batch 1** | MainWindow, Toolbars, StatusBar & Theme System (`UX-001` - `UX-018`) | `10 P1`, `6 P2`, `2 P3` | In Progress | `9 / 18` |
+| **UX Batch 1** | MainWindow, Toolbars, StatusBar & Theme System (`UX-001` - `UX-018`) | `10 P1`, `6 P2`, `2 P3` | In Progress | `14 / 18` |
 | **UX Batch 2** | Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (`UX-019` - `UX-048`) | `12 P1`, `13 P2`, `5 P3` | Pending | `0 / 30` |
 | **UX Batch 3** | Docks, Execution Control & Build/Diagnostics Views (`UX-049` - `UX-052`, `UX-060`, `UX-063`, `UX-065` - `UX-069`, `UX-073`, `UX-075` - `UX-077`, `UX-080`, `UX-082`) | `5 P1`, `8 P2`, `4 P3` | Pending | `0 / 17` |
 | **UX Batch 4** | MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (`UX-053` - `UX-059`, `UX-061` - `UX-062`, `UX-064`, `UX-070` - `UX-072`, `UX-074`, `UX-078` - `UX-079`, `UX-081`) | `7 P1`, `7 P2`, `3 P3` | Pending | `0 / 17` |
 | **UX Batch 5** | Preferences, Project & Debugger Dialogs (`UX-083` - `UX-093`, `UX-103` - `UX-107`, `UX-115` - `UX-116`) | `11 P1`, `5 P2`, `2 P3` | Pending | `0 / 18` |
 | **UX Batch 6** | Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (`UX-094` - `UX-102`, `UX-108` - `UX-114`) | `9 P1`, `7 P2`, `0 P3` | Pending | `0 / 16` |
-| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`9 / 116` (`7.8%`)** |
+| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`14 / 116` (`12.1%`)** |
 
 ---
 
 <details open>
-<summary><strong>UX Batch 1: MainWindow, Toolbars, StatusBar & Theme System (9 / 18 Complete)</strong></summary>
+<summary><strong>UX Batch 1: MainWindow, Toolbars, StatusBar & Theme System (14 / 18 Complete)</strong></summary>
 
 - [x] **UX-001** (`P1` | Theme/Contrast) - `ThemePalette::contrastTextFor()` luminance formula & hardcoded white `QPalette::HighlightedText` (`src/core/managers/ThemeManager.hpp:149-151`, `src/core/managers/ThemePalettes.cpp:326-327, 364`)
   - **Problem:** `contrastTextFor()` checked HSL `QColor::lightness() < 165` instead of WCAG 2.1 relative luminance, putting white text onto bright saturated accents (`gruvbox_dark` 1.70:1, `terminal_amber` 1.83:1, `gridlock_obsidian` 1.93:1), while `applyApplicationPalette()` hardcoded `#ffffff` for `QPalette::HighlightedText` across all themes (`monokai_pro` 1.38:1, `nord_dark` 2.00:1, `catppuccin_mocha` 2.11:1).
@@ -32,15 +32,15 @@
 - [x] **UX-003** (`P1` | Affordance/Feedback) - Permanent stretch-1 telemetry label hides `statusBar()->showMessage()` & crowds right-side pills (`src/ui/mainwindow/MainWindowDocks.cpp:437-438`, `src/ui/mainwindow/MainWindowPerspectives.cpp:405-412`)
   - **Problem:** Adding `m_statusTelemetryLabel` via `addPermanentWidget(..., 1)` claimed the entire `QStatusBar` width permanently, hiding `statusBar()->showMessage(...)` confirmations while un-elided telemetry crowded Vim/Git/restart pills and resisted window narrowing.
   - **Solution:** Mounted `m_statusTelemetryLabel` via `bar->addWidget(m_statusTelemetryLabel, 1)` using `ElidingStatusLabel` (`QSizePolicy::Ignored`, `0px` minimum width, `Qt::ElideRight` resize/paint elision while preserving full `QLabel::text()`) and synchronized the full telemetry string in `setToolTip()`.
-- [ ] **UX-004** (`P1` | Keyboard/Focus) - Ambiguous `Ctrl+Shift+R` `Qt::WindowShortcut` collision on `MainWindow` (`src/ui/mainwindow/MainWindowToolbarLayout.cpp:520-521`, `src/ui/mainwindow/MainWindowPluginSurfaces.cpp:730-733`)
-  - **Problem:** Both `View -> Redock All Floating Panels` and Plugin Playground Reload register `Ctrl+Shift+R` as a `Qt::WindowShortcut` on `MainWindow`, causing an ambiguous shortcut conflict where neither action fires.
-  - **Planned Fix:** Rebind Plugin Playground Reload to a non-colliding chord (such as `Ctrl+Alt+Shift+R`) via `ShortcutManager` or scope it with `Qt::WidgetWithChildrenShortcut` on playground tabs.
-- [ ] **UX-005** (`P1` | Keyboard/Focus) - Global `qApp` `KeyPress` event filter fires `MainWindow` shortcuts inside active dialogs (`src/ui/mainwindow/MainWindowLifecycle.cpp:617-653`)
-  - **Problem:** `MainWindow::eventFilter()` intercepts `Ctrl+F`, `Ctrl+P`, `Ctrl+Shift+P`, `F5`/`F6`/`F10`/`F11`, `Alt+1..7`, and `Ctrl+W` even when a modal or modeless dialog has focus, triggering MainWindow actions behind or over the dialog.
-  - **Planned Fix:** Return `QMainWindow::eventFilter(watched, event)` immediately at the top of the `QEvent::KeyPress` branch whenever `QApplication::activeModalWidget() != nullptr` or `qobject_cast<QWidget*>(watched)->window() != this`.
-- [ ] **UX-006** (`P1` | Affordance/Feedback) - `Edit -> Go to Line...` highlights Line 1 & Edit clipboard/undo actions ignore focused `QLineEdit`/`QTextEdit` (`src/ui/mainwindow/MainWindowCohesion.cpp:424-457`, `src/ui/mainwindow/MainWindow.cpp:502-513`)
-  - **Problem:** `Edit -> Go to Line...` (`Ctrl+L`) calls `srcView->selectSourceLine(1)` instead of prompting for a line number; `triggerEditMenuAction()` skips focused `QLineEdit` and `QTextEdit` widgets and mutates the background source editor instead.
-  - **Planned Fix:** Prompt for a line number via `QInputDialog::getInt` (or inline palette) and call `srcView->goToLine(line)`; dispatch Undo/Redo/Cut/Copy/Paste/Select All to focused `QLineEdit*`/`QTextEdit*` before falling back to `srcView`.
+- [x] **UX-004** (`P1` | Keyboard/Focus) - Ambiguous `Ctrl+Shift+R` `Qt::WindowShortcut` collision on `MainWindow` (`src/ui/mainwindow/MainWindowToolbarLayout.cpp:520-521`, `src/ui/mainwindow/MainWindowPluginSurfaces.cpp:730-733`)
+  - **Problem:** Both `View -> Redock All Floating Panels` and Plugin Playground Reload registered `Ctrl+Shift+R` as a `Qt::WindowShortcut` on `MainWindow`, causing an ambiguous shortcut conflict where neither action fired.
+  - **Solution:** Rebound Plugin Playground Reload (`#shortcutReloadPlaygroundPlugin`) and its tab/sidebar tooltips to `Ctrl+Alt+Shift+R` so `View -> Redock All Floating Panels` (`#actionRedockAllFloatingPanels`) owns `Ctrl+Shift+R` exclusively.
+- [x] **UX-005** (`P1` | Keyboard/Focus) - Global `qApp` `KeyPress` event filter fires `MainWindow` shortcuts inside active dialogs (`src/ui/mainwindow/MainWindowLifecycle.cpp:617-653`)
+  - **Problem:** `MainWindow::eventFilter()` intercepted `Ctrl+F`, `Ctrl+P`, `Ctrl+Shift+P`, `F5`/`F6`/`F10`/`F11`, `Alt+1..7`, and `Ctrl+W` even when a modal or modeless dialog had focus, triggering MainWindow actions behind or over the dialog.
+  - **Solution:** Added an early return at the top of the `QEvent::KeyPress` branch in `MainWindow::eventFilter()` whenever `QApplication::activeModalWidget() != nullptr` or the watched widget's top-level `window()` is not `this`.
+- [x] **UX-006** (`P1` | Affordance/Feedback) - `Edit -> Go to Line...` highlights Line 1 & Edit clipboard/undo actions ignore focused `QLineEdit`/`QTextEdit` (`src/ui/mainwindow/MainWindowCohesion.cpp:424-457`, `src/ui/mainwindow/MainWindow.cpp:502-513`)
+  - **Problem:** `Edit -> Go to Line...` (`Ctrl+L`) called `srcView->selectSourceLine(1)` instead of prompting for a line number; `triggerEditMenuAction()` skipped focused `QLineEdit` and `QTextEdit` widgets and mutated the background source editor instead.
+  - **Solution:** Updated `Edit -> Go to Line...` to prompt for a 1-based line number via `QInputDialog::getInt` and invoke `srcView->goToLine(targetLine)`, and routed `Undo`, `Redo`, `Cut`, `Copy`, `Paste`, and `Select All` to focused `QLineEdit*` and `QTextEdit*` widgets before falling back to `SourceCodeView`.
 - [x] **UX-007** (`P1` | Layout/Clipping) - Hardcoded pixel height caps clip controls at UI font sizes above `11pt` (`src/core/managers/ThemePalettes.cpp:285, 340-343, 405, 413`, `src/ui/mainwindow/MainWindowToolbar.cpp:164`, `src/ui/mainwindow/MainWindowCohesion.cpp:110-113`)
   - **Problem:** `QDialogButtonBox QPushButton` `max-height: 18px`, `QMenu::item`/`QComboBox::item` fixed `22px`/`24px` heights, `toolbar->setMaximumHeight(32)`, and `setFixedHeight(22)` stamped across all bottom console tabs vertically clipped text at larger UI fonts.
   - **Solution:** Removed fixed `max-height` and `height` QSS pixel caps, derived control, menu, combo, tab, and toolbar minimum heights from `QFontMetrics(ThemeManager::uiFont()).height() + padding`, removed the bottom-console `setFixedHeight(22)` stamp loop, and uncapped `#MainToolbar` with `setMaximumHeight(QWIDGETSIZE_MAX)`.
@@ -53,12 +53,12 @@
 - [ ] **UX-010** (`P1` | Affordance/Feedback) - Reduced Motion preference does not apply live and never stops cursor blinking (`src/ui/mainwindow/MainWindowLifecycle.cpp:555-561`, `src/ui/mainwindow/MainWindowNavigation.cpp:168-183`, `src/ui/mainwindow/MainWindowPerspectives.cpp:485-494`)
   - **Problem:** Toggling Reduced Motion does not trigger `propagateThemeToAllWidgets()` until restart when theme/font are unchanged, and neither `EditorViewport::set_reduced_motion()` nor `QApplication::setCursorFlashTime(0)` is ever called.
   - **Planned Fix:** Handle `gridlock_reduced_motion_rev` in `MainWindow::eventFilter()`, call `propagateThemeToAllWidgets()` in `openPreferences()`, propagate `set_reduced_motion(reducedMotion)` to all `EditorViewport`s, and toggle `QApplication::setCursorFlashTime()`.
-- [ ] **UX-011** (`P2` | Keyboard/Focus) - Widget-local stylesheets erase `:focus` rings across toolbars, rails & dock headers (`src/ui/mainwindow/MainWindowPerspectives.cpp:522-547, 592-611`, `src/ui/mainwindow/MainWindowDockHeaders.cpp:144-146`, `src/ui/mainwindow/MainWindowToolbarLayout.cpp:149-154`)
-  - **Problem:** Local `setStyleSheet()` blocks re-declare `border:` without `:focus` rules on `#MainToolbar`, `#bottomToolWindowRail`, `#customDockHeader`, bottom-tab buttons, and window controls, hiding keyboard focus.
-  - **Planned Fix:** Add explicit `:focus { border: 1.5px solid %accent; outline: none; }` rules to each widget-local stylesheet.
-- [ ] **UX-012** (`P2` | Keyboard/Focus) - Top-level menus omit `&` mnemonics (`src/ui/mainwindow/MainWindow.cpp:414, 500, 522, 530, 574`, `src/ui/mainwindow/MainWindowDebugger.cpp:200`)
-  - **Problem:** None of the 6 top-level menus (`File`, `Edit`, `View`, `Debug`, `Tools`, `Help`) include `&` accelerators, blocking `Alt+F/E/V/D/T/H` keyboard access despite `WorkstationProxyStyle` Alt-underline support.
-  - **Planned Fix:** Prefix top-level menu titles with `&` (`&File`, `&Edit`, `&View`, `&Debug`, `&Tools`, `&Help`).
+- [x] **UX-011** (`P2` | Keyboard/Focus) - Widget-local stylesheets erase `:focus` rings across toolbars, rails & dock headers (`src/ui/mainwindow/MainWindowPerspectives.cpp:522-547, 592-611`, `src/ui/mainwindow/MainWindowDockHeaders.cpp:144-146`, `src/ui/mainwindow/MainWindowToolbarLayout.cpp:149-154`)
+  - **Problem:** Local `setStyleSheet()` blocks re-declared `border:` without `:focus` rules on `#MainToolbar`, `#bottomToolWindowRail`, `#customDockHeader`, bottom-tab buttons, and window controls, hiding keyboard focus.
+  - **Solution:** Added explicit `:focus { border: 1.5px solid %accent; outline: none; }` rules across `#MainToolbar`, `#cutterSeekBar`, `#bottomToolWindowRail`, `#customDockHeader`, bottom-tab buttons/inputs, and menu-bar window controls.
+- [x] **UX-012** (`P2` | Keyboard/Focus) - Top-level menus omit `&` mnemonics (`src/ui/mainwindow/MainWindow.cpp:414, 500, 522, 530, 574`, `src/ui/mainwindow/MainWindowDebugger.cpp:200`)
+  - **Problem:** None of the 6 top-level menus (`File`, `Edit`, `View`, `Debug`, `Tools`, `Help`) included `&` accelerators, blocking `Alt+F/E/V/D/T/H` keyboard access despite `WorkstationProxyStyle` Alt-underline support.
+  - **Solution:** Prefixed all 6 top-level menu titles with `&` mnemonics (`&File`, `&Edit`, `&View`, `&Debug`, `&Tools`, `&Help`).
 - [x] **UX-013** (`P2` | Theme/Contrast) - Bottom rail icons use 1x DPR dark pastels (1.41:1-2.53:1 on Light themes) and never refresh (`src/ui/mainwindow/MainWindowCohesion.cpp:170-192`)
   - **Problem:** Bottom rail icons (`Debug`, `MPI`, `Terminal`, `Docs`) were painted once at `1x` DPR with hardcoded dark pastels and `#181a1f` fills, dropping to 1.41:1-2.53:1 contrast on Light themes and blurring on HiDPI displays.
   - **Solution:** Added `MainWindow::refreshBottomRailIcons()` rendering `32x32` (`2.0` DPR) vector icons with contrast-reinforced `ThemePalette` strokes and `pal.headerHex` node centers, and invoked it during setup and inside `propagateThemeToAllWidgets()`.
