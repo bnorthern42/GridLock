@@ -58,6 +58,9 @@ class MemoryTreemapCanvas : public QWidget {
   /// Highlights the tile corresponding to `entryIndex` (`-1` clears selection).
   void setSelectedEntryIndex(int entryIndex);
 
+  /// Returns the currently selected entry index (`-1` if none).
+  int selectedEntryIndex() const noexcept { return m_selectedEntry; }
+
  signals:
   /// Emitted when the user single-clicks a tile to focus/filter the breakdown table.
   void entryClicked(const QString& entryName, uint64_t startAddress);
@@ -77,6 +80,8 @@ class MemoryTreemapCanvas : public QWidget {
   void mousePressEvent(QMouseEvent* event) override;
   /// Activates hex-dump navigation at the clicked tile's start address.
   void mouseDoubleClickEvent(QMouseEvent* event) override;
+  /// Enables arrow-key tile navigation and Enter/Space address activation.
+  void keyPressEvent(QKeyEvent* event) override;
 
  private:
   void rebuildLayout();
@@ -150,6 +155,7 @@ class MemoryProfilerWidget : public QWidget {
   static QString formatMegabytes(uint64_t bytes);
   void populateFromEntries(const QVector<MemoryProfileEntry>& rawEntries, const QString& contextLabel);
   void reapplyColors();
+  void syncRefreshButtonState();
 
   QComboBox* m_rankCombo = nullptr;
   QPushButton* m_refreshBtn = nullptr;

@@ -177,6 +177,8 @@ public:
 protected:
     /** @brief Opens the rank context menu on right-click over a server-rack blade item. */
     void contextMenuEvent(QContextMenuEvent* event) override;
+    /** @brief Renders centered empty-state hint when no rank cards are visible. */
+    void paintEvent(QPaintEvent* event) override;
 
 signals:
     /**

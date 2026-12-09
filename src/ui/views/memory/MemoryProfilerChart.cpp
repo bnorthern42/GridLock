@@ -15,6 +15,8 @@
 #include <QCoreApplication>
 #include <QDynamicPropertyChangeEvent>
 #include <QFontMetrics>
+#include <QKeyEvent>
+#include <QFontMetrics>
 #include <QHash>
 #include <QHeaderView>
 #include <QMouseEvent>
@@ -67,10 +69,21 @@ QColor colorForEntryImpl(int index, int totalCount, const MemoryProfileEntry& en
   return shift >= 0 ? base.lighter(100 + shift) : base.darker(100 - shift);
 }
 
+QColor contrastingTableFg(const QColor& base, const gridlock::core::ThemeManager::ThemePalette& pal) {
+  const QColor bg(pal.canvasHex);
+  QColor c = base;
+  for (int step = 0; step < 8; ++step) {
+    if (gridlock::core::ThemeManager::ThemePalette::wcagContrastRatio(c, bg) >= 4.5) return c;
+    c = pal.isDark ? c.lighter(118) : c.darker(122);
+  }
+  return QColor(pal.textHex);
+}
+
 }  // namespace
 
 MemoryTreemapCanvas::MemoryTreemapCanvas(QWidget* parent) : QWidget(parent) {
   setObjectName(QStringLiteral("memoryTreemapCanvas"));
+  setFocusPolicy(Qt::StrongFocus);
   setMouseTracking(true);
   setMinimumHeight(175);
   setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -158,11 +171,15 @@ void MemoryTreemapCanvas::paintEvent(QPaintEvent* /*event*/) {
   p.fillRect(rect(), QColor(pal.canvasHex));
 
   if (m_entries.isEmpty() || m_totalBytes == 0) {
-    QColor mutedText(pal.textHex); mutedText.setAlpha(165);
-    p.setPen(mutedText);
-    QFont emptyFont = font(); emptyFont.setPixelSize(12); p.setFont(emptyFont);
-    p.drawText(rect(), Qt::AlignCenter,
+    p.setPen(QColor(pal.mutedTextHex));
+    p.setFont(gridlock::core::ThemeManager::uiFont());
+    p.drawText(rect().adjusted(16, 12, -16, -12), Qt::AlignCenter | Qt::TextWordWrap,
                QStringLiteral("No live rank memory sampled yet — pause a rank or click 'Refresh Now' to inspect library & heap usage."));
+    if (hasFocus()) {
+      p.setBrush(Qt::NoBrush);
+      p.setPen(QPen(QColor(pal.accentHex), 1.5));
+      p.drawRect(rect().adjusted(1, 1, -2, -2));
+    }
     return;
   }
 
@@ -184,8 +201,15 @@ void MemoryTreemapCanvas::paintEvent(QPaintEvent* /*event*/) {
     const bool hovered = (tile.entryIndex == m_hoveredEntry), selected = (tile.entryIndex == m_selectedEntry);
 
     p.setBrush(hovered ? e.color.lighter(114) : e.color);
-    p.setPen(QPen(selected ? QColor("#ffffff") : QColor(pal.borderHex), selected ? 2.0 : 1.0));
+    p.setPen(QPen(QColor(pal.borderHex), 1.0));
     p.drawRoundedRect(tile.rect, 3.0, 3.0);
+    if (selected) {
+      p.setBrush(Qt::NoBrush);
+      p.setPen(QPen(QColor(QStringLiteral("#0f172a")), 2.6));
+      p.drawRoundedRect(tile.rect.adjusted(0.5, 0.5, -0.5, -0.5), 3.0, 3.0);
+      p.setPen(QPen(QColor(QStringLiteral("#ffffff")), 1.4));
+      p.drawRoundedRect(tile.rect.adjusted(1.5, 1.5, -1.5, -1.5), 2.5, 2.5);
+    }
 
     if (tile.rect.width() >= 48.0 && tile.rect.height() >= 22.0) {
       const QRectF textBox = tile.rect.adjusted(5.0, 3.0, -5.0, -3.0);
@@ -204,6 +228,47 @@ void MemoryTreemapCanvas::paintEvent(QPaintEvent* /*event*/) {
       }
     }
   }
+  if (hasFocus()) {
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(QColor(pal.accentHex), 1.5));
+    p.drawRect(rect().adjusted(1, 1, -2, -2));
+  }
+}
+
+void MemoryTreemapCanvas::keyPressEvent(QKeyEvent* event) {
+  if (!event || m_entries.isEmpty()) { QWidget::keyPressEvent(event); return; }
+  const int n = static_cast<int>(m_entries.size());
+  int next = m_selectedEntry;
+  switch (event->key()) {
+    case Qt::Key_Right:
+    case Qt::Key_Down:
+      next = (m_selectedEntry < 0) ? 0 : (m_selectedEntry + 1) % n;
+      break;
+    case Qt::Key_Left:
+    case Qt::Key_Up:
+      next = (m_selectedEntry <= 0) ? (n - 1) : (m_selectedEntry - 1);
+      break;
+    case Qt::Key_Home:
+      next = 0;
+      break;
+    case Qt::Key_End:
+      next = n - 1;
+      break;
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
+    case Qt::Key_Space:
+      if (m_selectedEntry >= 0 && m_selectedEntry < n && m_entries[m_selectedEntry].startAddress != 0ULL) {
+        emit addressActivated(m_entries[m_selectedEntry].startAddress);
+      }
+      event->accept();
+      return;
+    default:
+      QWidget::keyPressEvent(event);
+      return;
+  }
+  setSelectedEntryIndex(next);
+  emit entryClicked(m_entries[next].name, m_entries[next].startAddress);
+  event->accept();
 }
 
 void MemoryTreemapCanvas::resizeEvent(QResizeEvent* event) { QWidget::resizeEvent(event); rebuildLayout(); }
@@ -253,14 +318,29 @@ void MemoryProfilerWidget::clear() {
   if (m_table) m_table->setRowCount(0);
   if (m_searchEdit) m_searchEdit->clear();
   if (m_summaryLabel) m_summaryLabel->setText(QStringLiteral("TOTAL: 0.00 MB"));
+  syncRefreshButtonState();
 }
 
 void MemoryProfilerWidget::refreshForPid(qint64 pid) {
   if (pid <= 0) return;
-  ++m_refreshGeneration;
-  m_asyncRefreshInFlight = false;
+  const quint64 token = ++m_refreshGeneration;
+  m_asyncRefreshInFlight = true;
   m_lastPid = pid;
-  populateFromEntries(collectEntriesForPid(pid), QStringLiteral("PID %1").arg(pid));
+  syncRefreshButtonState();
+  QPointer<MemoryProfilerWidget> self(this);
+  (void)QtConcurrent::run([self, token, pid]() {
+    QVector<MemoryProfileEntry> collected = collectEntriesForPid(pid);
+    if (QCoreApplication* app = QCoreApplication::instance()) {
+      QMetaObject::invokeMethod(
+          app,
+          [self, token, pid, collected = std::move(collected)]() {
+            if (!self || token != self->m_refreshGeneration) return;
+            self->m_asyncRefreshInFlight = false;
+            self->populateFromEntries(collected, QStringLiteral("PID %1").arg(pid));
+          },
+          Qt::QueuedConnection);
+    }
+  });
 }
 
 void MemoryProfilerWidget::refreshAllRanks() {
@@ -296,7 +376,6 @@ void MemoryProfilerWidget::refreshAllRanks() {
 void MemoryProfilerWidget::populateFromEntries(const QVector<MemoryProfileEntry>& rawEntries, const QString& contextLabel) {
   m_entries = rawEntries;
   std::sort(m_entries.begin(), m_entries.end(), [](const MemoryProfileEntry& a, const MemoryProfileEntry& b) { return a.liveBytes > b.liveBytes; });
-  const bool isDark = gridlock::core::ThemeManager::instance().isDarkMode();
   const QString scheme = m_schemeCombo ? m_schemeCombo->currentData().toString() : gridlock::core::ConfigManager::instance().memoryMapColorScheme();
   uint64_t totalBytes = 0;
   for (int i = 0; i < m_entries.size(); ++i) {
@@ -319,8 +398,9 @@ void MemoryProfilerWidget::populateFromEntries(const QVector<MemoryProfileEntry>
     const double mb = static_cast<double>(e.liveBytes) / (1024.0 * 1024.0), dirtyMb = static_cast<double>(e.dirtyBytes) / (1024.0 * 1024.0);
     const double pct = totalBytes > 0 ? (100.0 * static_cast<double>(e.liveBytes)) / static_cast<double>(totalBytes) : 0.0;
 
+    const auto activePal = gridlock::core::ThemeManager::activePalette();
     auto* nameItem = new QTableWidgetItem(e.name);
-    nameItem->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(e.startAddress)); nameItem->setForeground(e.color.lighter(isDark ? 130 : 85));
+    nameItem->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(e.startAddress)); nameItem->setForeground(contrastingTableFg(e.color, activePal));
     auto* catItem = new QTableWidgetItem(e.category);
     auto* rssItem = new NumericMegabyteItem(QStringLiteral("%1 MB").arg(mb, 0, 'f', 2)); rssItem->setData(Qt::UserRole, mb); rssItem->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
     auto* dirtyItem = new NumericMegabyteItem(QStringLiteral("%1 MB").arg(dirtyMb, 0, 'f', 2)); dirtyItem->setData(Qt::UserRole, dirtyMb); dirtyItem->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
@@ -353,10 +433,10 @@ QColor MemoryProfilerWidget::colorForEntry(int index, int totalCount, const Memo
 
 void MemoryProfilerWidget::reapplyColors() {
   const QString scheme = m_schemeCombo ? m_schemeCombo->currentData().toString() : gridlock::core::ConfigManager::instance().memoryMapColorScheme();
-  const bool isDark = gridlock::core::ThemeManager::instance().isDarkMode(); uint64_t totalBytes = 0;
+  const auto activePal = gridlock::core::ThemeManager::activePalette(); uint64_t totalBytes = 0;
   for (int i = 0; i < m_entries.size(); ++i) { m_entries[i].color = colorForEntry(i, m_entries.size(), m_entries[i], scheme); totalBytes += m_entries[i].liveBytes; }
   if (m_canvas) m_canvas->setEntries(m_entries, totalBytes);
-  if (m_table) for (int r = 0; r < m_table->rowCount(); ++r) if (auto* it = m_table->item(r, 0)) for (const auto& e : std::as_const(m_entries)) if (e.name == it->text()) { it->setForeground(e.color.lighter(isDark ? 130 : 85)); break; }
+  if (m_table) for (int r = 0; r < m_table->rowCount(); ++r) if (auto* it = m_table->item(r, 0)) for (const auto& e : std::as_const(m_entries)) if (e.name == it->text()) { it->setForeground(contrastingTableFg(e.color, activePal)); break; }
 }
 
 bool MemoryProfilerWidget::eventFilter(QObject* watched, QEvent* event) {
@@ -372,15 +452,20 @@ void MemoryProfilerWidget::reloadStyle() {
   auto& tm = gridlock::core::ThemeManager::instance();
   const auto pal = tm.paletteForTheme(tm.activeThemeId());
   const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
-  const QString uiPtStr = QString::number(gridlock::core::ThemeManager::uiFont().pointSizeF(), 'g', 4);
+  const QFont uiF = gridlock::core::ThemeManager::uiFont();
+  const int ctrlH = (std::max)(22, QFontMetrics(uiF).height() + 6);
+  const QString uiPtStr = QString::number(uiF.pointSizeF(), 'g', 4);
   if (auto* bar = findChild<QWidget*>(QStringLiteral("memProfileControlBar"))) {
     bar->setStyleSheet(QStringLiteral(
         "#memProfileControlBar { background-color: %1; border-bottom: 1px solid %2; font-family: %5; } "
         "#memProfileControlBar QLabel, #memProfileControlBar QCheckBox { color: %3; font-family: %5; font-size: %6pt; font-weight: 600; } "
-        "#memProfileControlBar QLineEdit, #memProfileControlBar QComboBox { background-color: %4; color: %3; border: 1px solid %2; border-radius: 2px; padding: 0px 5px; font-family: %5; font-size: %6pt; } "
-        "#memProfileControlBar QPushButton { background-color: %1; color: %3; border: 1px solid %2; border-radius: 2px; padding: 1px 8px; font-family: %5; font-size: %6pt; font-weight: 600; text-transform: none; } "
-        "#memProfileControlBar QPushButton:hover { background-color: %2; }")
-        .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, uiStack, uiPtStr));
+        "#memProfileControlBar QLineEdit, #memProfileControlBar QComboBox { background-color: %4; color: %3; border: 1px solid %2; border-radius: 2px; padding: 1px 5px; min-height: %7px; font-family: %5; font-size: %6pt; } "
+        "#memProfileControlBar QPushButton { background-color: %1; color: %3; border: 1px solid %2; border-radius: 2px; padding: 1px 8px; min-height: %7px; font-family: %5; font-size: %6pt; font-weight: 600; text-transform: none; } "
+        "#memProfileControlBar QPushButton:hover { background-color: %8; } "
+        "#memProfileControlBar QPushButton:disabled { background-color: %9; color: %10; border: 1px solid %2; }")
+        .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, uiStack, uiPtStr)
+        .arg(ctrlH - 2)
+        .arg(pal.hoverHex, pal.disabledBgHex, pal.disabledTextHex));
   }
   if (m_table) {
     m_table->setStyleSheet(QStringLiteral(
@@ -388,6 +473,7 @@ void MemoryProfilerWidget::reloadStyle() {
         "QHeaderView::section { background-color: %4; color: %2; border: 1px solid %3; padding: 2px 5px; font-family: %5; font-size: %6pt; font-weight: 600; }")
         .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.headerHex, uiStack, uiPtStr));
   }
+  reapplyColors();
   if (m_canvas) m_canvas->update();
 }
 

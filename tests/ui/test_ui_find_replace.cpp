@@ -40,9 +40,13 @@
 #include "ui/views/editor/EditorBreadcrumbBar.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
 #include "ui/views/memory/MemView.hpp"
+#include "ui/views/memory/MemoryProfilerWidget.hpp"
+#include "ui/views/memory/RegisterView.hpp"
+#include "ui/views/mpi/ServerRackView.hpp"
 #include "ui/widgets/explorer/FileIconProvider.hpp"
 #include "ui/widgets/explorer/InlineFindBar.hpp"
 #include "ui/widgets/explorer/ProjectExplorerWidget.hpp"
+#include "ui/widgets/explorer/SpackManager.hpp"
 
 void TestMainWindowUI::testInlineFindReplaceAndFindInFilesDockSync() {
   QTemporaryDir cfgDir;
@@ -442,6 +446,74 @@ void TestMainWindowUI::testInlineFindReplaceAndFindInFilesDockSync() {
     QVERIFY(hexBar && row1 && row2 && dumpEdit);
     QVERIFY(hexBar->styleSheet().contains(QStringLiteral("#cutterMemHexToolbar")));
     QVERIFY(!dumpEdit->placeholderText().isEmpty());
+
+    tm.applyTheme(savedTheme, false);
+  }
+
+  // 7. UX-030/035/036/038/044: MemoryTreemapCanvas StrongFocus keyboard nav + idle Refresh gating,
+  //    ServerRackView light-theme badge polarity, RegisterView idle ABI hiding + theme refresh,
+  //    and SpackManager backend button gating + placeholder.
+  {
+    auto& tm = gridlock::core::ThemeManager::instance();
+    const QString savedTheme = tm.activeThemeId();
+
+    gridlock::ui::MemoryProfilerWidget profiler;
+    profiler.resize(560, 420);
+    profiler.show();
+    auto* refreshBtn = profiler.findChild<QPushButton*>(QStringLiteral("memProfileRefreshBtn"));
+    auto* canvas = profiler.findChild<gridlock::ui::MemoryTreemapCanvas*>(QStringLiteral("memoryTreemapCanvas"));
+    auto* row1 = profiler.findChild<QWidget*>(QStringLiteral("memProfileControlRow1"));
+    auto* row2 = profiler.findChild<QWidget*>(QStringLiteral("memProfileControlRow2"));
+    QVERIFY(refreshBtn && canvas && row1 && row2);
+    QVERIFY(!refreshBtn->isEnabled());
+    QVERIFY(!refreshBtn->toolTip().isEmpty());
+    QCOMPARE(canvas->focusPolicy(), Qt::StrongFocus);
+
+    QVector<gridlock::ui::MemoryProfileEntry> fakeEntries;
+    gridlock::ui::MemoryProfileEntry e0;
+    e0.name = QStringLiteral("libc.so.6"); e0.liveBytes = 4096 * 1024; e0.startAddress = 0x7f000000ULL; e0.color = QColor("#0284c7");
+    gridlock::ui::MemoryProfileEntry e1;
+    e1.name = QStringLiteral("libmpi.so"); e1.liveBytes = 2048 * 1024; e1.startAddress = 0x7f400000ULL; e1.color = QColor("#059669");
+    fakeEntries << e0 << e1;
+    canvas->setEntries(fakeEntries, e0.liveBytes + e1.liveBytes);
+    QSignalSpy actSpy(canvas, &gridlock::ui::MemoryTreemapCanvas::addressActivated);
+    canvas->setFocus();
+    QTest::keyClick(canvas, Qt::Key_Right);
+    QCOMPARE(canvas->selectedEntryIndex(), 0);
+    QTest::keyClick(canvas, Qt::Key_Right);
+    QCOMPARE(canvas->selectedEntryIndex(), 1);
+    QTest::keyClick(canvas, Qt::Key_Return);
+    QCOMPARE(actSpy.count(), 1);
+    QCOMPARE(actSpy.at(0).at(0).toULongLong(), 0x7f400000ULL);
+
+    // UX-035: Light-theme ServerRackView badge colors meet WCAG AA (>= 4.5:1) against light card fill.
+    tm.applyTheme(QStringLiteral("daylight_light"), false);
+    const QColor lightCard(tm.activePalette().headerHex);
+    QVERIFY(gridlock::core::ThemeManager::ThemePalette::wcagContrastRatio(
+                gridlock::ui::ServerRackView::badgeColorForState(QStringLiteral("running")), lightCard) >= 4.5);
+    QVERIFY(gridlock::core::ThemeManager::ThemePalette::wcagContrastRatio(
+                gridlock::ui::ServerRackView::badgeColorForState(QStringLiteral("stopped")), lightCard) >= 4.5);
+
+    // UX-036: RegisterView hides ABI section when idle and refreshes SIMD tree on theme switch.
+    gridlock::ui::RegisterView regView;
+    regView.resize(420, 480);
+    regView.show();
+    auto* abiSection = regView.findChild<QWidget*>(QStringLiteral("abiArgsSection"));
+    QVERIFY(abiSection != nullptr);
+    QVERIFY(!abiSection->isVisible());
+    regView.updateRegisters({{QStringLiteral("rdi"), QStringLiteral("0x00007fffffff1000")},
+                             {QStringLiteral("rax"), QStringLiteral("0x1")}});
+    QApplication::processEvents();
+    QVERIFY(abiSection->isVisible());
+
+    // UX-044: SpackManager disables fetch button when backend is null and sets console placeholder.
+    gridlock::ui::SpackManager spack(nullptr);
+    auto* fetchBtn = spack.findChild<QPushButton*>(QStringLiteral("spackFetchButton"));
+    auto* spackConsole = spack.findChild<QPlainTextEdit*>(QStringLiteral("spackConsoleEdit"));
+    QVERIFY(fetchBtn && spackConsole);
+    QVERIFY(!fetchBtn->isEnabled());
+    QVERIFY(!fetchBtn->toolTip().isEmpty());
+    QVERIFY(!spackConsole->placeholderText().isEmpty());
 
     tm.applyTheme(savedTheme, false);
   }

@@ -95,7 +95,6 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
     m_searchEdit->setObjectName(QStringLiteral("registerSearchEdit"));
     m_searchEdit->setPlaceholderText(tr("Filter registers by name or hex/dec value..."));
     m_searchEdit->setClearButtonEnabled(true);
-    m_searchEdit->setFixedHeight(24);
     layout->addWidget(m_searchEdit);
 
     // System V AMD64 ABI Entry Arguments section (auto-highlighted on stripped/sourceless frames).
@@ -112,7 +111,6 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
     abiHdrRow->addWidget(m_abiHeaderLabel, 1);
     m_castTypeBtn = new QPushButton(tr("Cast Address as Type..."), m_abiSection);
     m_castTypeBtn->setObjectName(QStringLiteral("castRegisterTypeBtn"));
-    m_castTypeBtn->setFixedHeight(20);
     connect(m_castTypeBtn, &QPushButton::clicked, this, [this]() {
         const QString reg = selectedGprRegisterName();
         promptCastRegisterAsType(reg.isEmpty() ? QStringLiteral("rdi") : reg);
@@ -120,6 +118,7 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
     abiHdrRow->addWidget(m_castTypeBtn);
     abiLay->addLayout(abiHdrRow);
 
+    const int rowH = (std::max)(20, QFontMetrics(core::ThemeManager::codeFont()).height() + 6);
     m_abiTable = new QTableWidget(m_abiSection);
     m_abiTable->setObjectName(QStringLiteral("abiArgsTable"));
     m_abiTable->setFrameShape(QFrame::NoFrame);
@@ -129,7 +128,7 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
     m_abiTable->horizontalHeader()->setStretchLastSection(true);
     m_abiTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     m_abiTable->verticalHeader()->setVisible(false);
-    m_abiTable->verticalHeader()->setDefaultSectionSize(18);
+    m_abiTable->verticalHeader()->setDefaultSectionSize(rowH);
     m_abiTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_abiTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_abiTable->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -179,7 +178,7 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
     m_table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Interactive);
     m_table->setColumnWidth(0, 84);
     m_table->verticalHeader()->setVisible(false);
-    m_table->verticalHeader()->setDefaultSectionSize(20);
+    m_table->verticalHeader()->setDefaultSectionSize(rowH);
     m_table->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed);
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_table->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -311,6 +310,12 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
                     }
                 }
                 m_updatingTable = prevUpdating;
+                const int rh = (std::max)(20, QFontMetrics(core::ThemeManager::codeFont()).height() + 6);
+                m_table->verticalHeader()->setDefaultSectionSize(rh);
+                if (m_abiTable) m_abiTable->verticalHeader()->setDefaultSectionSize(rh);
+                updateAbiSectionHighlightStyle();
+                refreshAbiArgumentsTable();
+                rebuildRegisterTree(m_lastOrderedRegs);
             });
 }
 
@@ -661,12 +666,9 @@ void RegisterView::clearRegisters() {
         m_opmaskCombo->setVisible(false);
         m_opmaskCombo->blockSignals(false);
     }
-    if (m_table) {
-        m_table->setRowCount(0);
-    }
-    if (m_abiTable) {
-        m_abiTable->setRowCount(0);
-    }
+    if (m_table) m_table->setRowCount(0);
+    if (m_abiTable) m_abiTable->setRowCount(0);
+    if (m_abiSection) m_abiSection->setVisible(false);
     setFrameHasSourceInfo(true);
 }
 
@@ -692,8 +694,11 @@ void RegisterView::updateAbiSectionHighlightStyle() {
 
 void RegisterView::refreshAbiArgumentsTable() {
     if (!m_abiTable) return;
-    const auto abiSlots = core::hpc::SysVAmd64AbiDecoder::decodeArguments(m_currentRegisters);
+    const bool isAmd64 = (m_detectedArch == core::hpc::CpuArch::X86_64 || m_detectedArch == core::hpc::CpuArch::Unknown);
+    const auto abiSlots = isAmd64 ? core::hpc::SysVAmd64AbiDecoder::decodeArguments(m_currentRegisters)
+                                  : QVector<core::hpc::AbiArgumentSlot>{};
     m_abiTable->setRowCount(abiSlots.size());
+    if (m_abiSection) m_abiSection->setVisible(!abiSlots.isEmpty());
     const auto pal = core::managers::ThemeManager::instance().paletteForTheme(
         core::managers::ThemeManager::instance().activeThemeId());
     for (int i = 0; i < abiSlots.size(); ++i) {

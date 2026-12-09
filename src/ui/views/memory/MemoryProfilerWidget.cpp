@@ -32,33 +32,47 @@ MemoryProfilerWidget::MemoryProfilerWidget(QWidget* parent) : QWidget(parent) {
 
   auto* ctrlBar = new QWidget(this);
   ctrlBar->setObjectName(QStringLiteral("memProfileControlBar"));
-  ctrlBar->setFixedHeight(28);
-  auto* ctrlLayout = new QHBoxLayout(ctrlBar);
-  ctrlLayout->setContentsMargins(6, 2, 6, 2);
-  ctrlLayout->setSpacing(6);
+  auto* ctrlVBox = new QVBoxLayout(ctrlBar);
+  ctrlVBox->setContentsMargins(6, 3, 6, 3);
+  ctrlVBox->setSpacing(3);
 
-  m_rankCombo = new QComboBox(ctrlBar);
+  auto* row1 = new QWidget(ctrlBar);
+  row1->setObjectName(QStringLiteral("memProfileControlRow1"));
+  auto* row1Layout = new QHBoxLayout(row1);
+  row1Layout->setContentsMargins(0, 0, 0, 0);
+  row1Layout->setSpacing(6);
+
+  m_rankCombo = new QComboBox(row1);
   m_rankCombo->setObjectName(QStringLiteral("memProfileRankCombo"));
-  m_rankCombo->setFixedHeight(22);
   m_rankCombo->setMinimumWidth(118);
   m_rankCombo->addItem(QStringLiteral("Rank 0"), 0);
   m_rankCombo->addItem(QStringLiteral("All Ranks Overview"), -1);
-  ctrlLayout->addWidget(m_rankCombo);
+  row1Layout->addWidget(m_rankCombo);
 
-  m_refreshBtn = new QPushButton(tr("Refresh Now"), ctrlBar);
+  m_refreshBtn = new QPushButton(tr("Refresh Now"), row1);
   m_refreshBtn->setObjectName(QStringLiteral("memProfileRefreshBtn"));
-  m_refreshBtn->setFixedHeight(22);
-  ctrlLayout->addWidget(m_refreshBtn);
+  row1Layout->addWidget(m_refreshBtn);
 
-  m_preloadCheck = new QCheckBox(tr("Track Heap Callers (LD_PRELOAD)"), ctrlBar);
+  m_preloadCheck = new QCheckBox(tr("Track Heap Callers (LD_PRELOAD)"), row1);
   m_preloadCheck->setObjectName(QStringLiteral("memTrackPreloadCheck"));
   m_preloadCheck->setChecked(true);
   m_preloadCheck->setToolTip(tr("Preload lightweight >=4 KB malloc/new caller tracker into newly launched MPI ranks"));
-  ctrlLayout->addWidget(m_preloadCheck);
+  row1Layout->addWidget(m_preloadCheck);
+  row1Layout->addStretch(1);
 
-  m_schemeCombo = new QComboBox(ctrlBar);
+  m_summaryLabel = new QLabel(tr("TOTAL: 0.00 MB"), row1);
+  m_summaryLabel->setObjectName(QStringLiteral("memProfileSummaryLabel"));
+  row1Layout->addWidget(m_summaryLabel);
+  ctrlVBox->addWidget(row1);
+
+  auto* row2 = new QWidget(ctrlBar);
+  row2->setObjectName(QStringLiteral("memProfileControlRow2"));
+  auto* row2Layout = new QHBoxLayout(row2);
+  row2Layout->setContentsMargins(0, 0, 0, 0);
+  row2Layout->setSpacing(6);
+
+  m_schemeCombo = new QComboBox(row2);
   m_schemeCombo->setObjectName(QStringLiteral("memProfileColorSchemeCombo"));
-  m_schemeCombo->setFixedHeight(22);
   for (const auto& opt : {std::pair<QString, QString>{QStringLiteral("Distinct"), QStringLiteral("Distinct")},
                           {QStringLiteral("Viridis"), QStringLiteral("Viridis")},
                           {QStringLiteral("Plasma"), QStringLiteral("Plasma")},
@@ -73,20 +87,16 @@ MemoryProfilerWidget::MemoryProfilerWidget(QWidget* parent) : QWidget(parent) {
     gridlock::core::ConfigManager::instance().setMemoryMapColorScheme(m_schemeCombo->currentData().toString());
     reapplyColors();
   });
-  ctrlLayout->addWidget(m_schemeCombo);
+  row2Layout->addWidget(m_schemeCombo);
   if (auto* app = QCoreApplication::instance()) app->installEventFilter(this);
 
-  m_searchEdit = new QLineEdit(ctrlBar);
+  m_searchEdit = new QLineEdit(row2);
   m_searchEdit->setObjectName(QStringLiteral("memProfileSearchEdit"));
   m_searchEdit->setPlaceholderText(tr("Filter libraries, symbols, or categories..."));
   m_searchEdit->setClearButtonEnabled(true);
-  m_searchEdit->setFixedHeight(22);
-  m_searchEdit->setMinimumWidth(180);
-  ctrlLayout->addWidget(m_searchEdit, 1);
-
-  m_summaryLabel = new QLabel(tr("TOTAL: 0.00 MB"), ctrlBar);
-  m_summaryLabel->setObjectName(QStringLiteral("memProfileSummaryLabel"));
-  ctrlLayout->addWidget(m_summaryLabel);
+  m_searchEdit->setMinimumWidth(140);
+  row2Layout->addWidget(m_searchEdit, 1);
+  ctrlVBox->addWidget(row2);
   rootLayout->addWidget(ctrlBar);
 
   auto* splitter = new QSplitter(Qt::Vertical, this);
@@ -148,6 +158,21 @@ MemoryProfilerWidget::MemoryProfilerWidget(QWidget* parent) : QWidget(parent) {
     }
   });
   reloadStyle();
+  syncRefreshButtonState();
+}
+
+void MemoryProfilerWidget::syncRefreshButtonState() {
+  if (!m_refreshBtn) return;
+  bool hasLive = (m_lastPid > 0);
+  if (!hasLive && m_pidGetter) {
+    for (int r = 0; r < m_rankCount; ++r) {
+      if (m_pidGetter(r) > 0) { hasLive = true; break; }
+    }
+  }
+  m_refreshBtn->setEnabled(hasLive);
+  m_refreshBtn->setToolTip(hasLive
+                               ? tr("Refresh live memory map from /proc/<pid>/smaps")
+                               : tr("No live rank PID attached — start or pause a debug session to sample memory"));
 }
 
 QString MemoryProfilerWidget::syncPreloadTrackerEnvironment(bool enabled) {
@@ -169,6 +194,7 @@ void MemoryProfilerWidget::setAvailableRanks(int rankCount, int focusedRank, Ran
   const int targetVal = (prevData == -1 && m_rankCount > 1) ? -1 : std::clamp(focusedRank, 0, m_rankCount - 1);
   if (const int idx = m_rankCombo->findData(targetVal); idx >= 0) m_rankCombo->setCurrentIndex(idx);
   m_rankCombo->blockSignals(blocked);
+  syncRefreshButtonState();
 }
 
 void MemoryProfilerWidget::onRefreshClicked() {

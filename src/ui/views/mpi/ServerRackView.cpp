@@ -54,6 +54,7 @@ public:
         QRect rect = option.rect.adjusted(2, 2, -2, -2);
         bool isSelected = option.state & QStyle::State_Selected;
         bool isHovered = option.state & QStyle::State_MouseOver;
+        bool hasFocus = option.state & QStyle::State_HasFocus;
 
         const QString status = state.isUnknown() ? QStringLiteral("idle") : state.stateString();
         const bool isDeadlock = (state.currentState == RankExecutionState::Deadlock ||
@@ -107,6 +108,11 @@ public:
         painter->setPen(borderPen);
         painter->setBrush(Qt::NoBrush);
         painter->drawPath(path);
+        if (hasFocus) {
+            QPen focusPen(QColor(pal.accentHex), 1.5, Qt::DashLine);
+            painter->setPen(focusPen);
+            painter->drawRoundedRect(rect.adjusted(2, 2, -2, -2), 2, 2);
+        }
 
         // Map execution state or plugin rank-badge override to LED status and pill badge color
         const QColor ledColor = m_view ? m_view->effectiveBadgeColorForRank(rankId)
@@ -146,27 +152,33 @@ public:
         painter->setFont(badgeFont);
         painter->drawText(badgeRect, Qt::AlignCenter, badgeText);
 
-        // Bottom row: Program counter instruction pointer address
-        QFont pcFont("JetBrains Mono", 8);
-        pcFont.setStyleHint(QFont::Monospace);
+        // Bottom row: Program counter instruction pointer address (elided to fit card width)
+        QFont pcFont = gridlock::core::ThemeManager::codeFont();
+        pcFont.setPointSizeF((std::max)(8.0, pcFont.pointSizeF() - 1.5));
         painter->setFont(pcFont);
-        painter->setPen(isIdleOrExited ? QColor("#64748b")
-                                       : (isDeadlock ? QColor("#f87171")
+        painter->setPen(isIdleOrExited ? QColor(pal.mutedTextHex)
+                                       : (isDeadlock ? QColor(pal.errorHex)
                                                      : (isFinalizing ? ledColor
-                                                                     : (pal.isDark ? QColor("#4ec9b0") : QColor(pal.accentHex)))));
-        painter->drawText(QRect(rect.left() + 6, rect.top() + 18, rect.width() - 12, 14),
-                          Qt::AlignLeft | Qt::AlignVCenter,
-                          pcStr);
+                                                                     : (pal.isDark ? QColor(pal.successHex) : QColor(pal.accentHex)))));
+        const QRect pcRect(rect.left() + 6, rect.bottom() - QFontMetrics(pcFont).height() - 2, rect.width() - 12, QFontMetrics(pcFont).height() + 2);
+        const QString elidedPc = QFontMetrics(pcFont).elidedText(pcStr, Qt::ElideMiddle, pcRect.width());
+        painter->drawText(pcRect, Qt::AlignLeft | Qt::AlignVCenter, elidedPc);
 
         painter->restore();
     }
 
     /**
-     * @brief Computes the fixed card size hint for each rank blade item.
-     * @return Blade node dimensions (136 x 34 px).
+     * @brief Computes font-metric scaled card size hint for each rank blade item.
      */
     QSize sizeHint(const QStyleOptionViewItem &/*option*/, const QModelIndex &/*index*/) const override {
-        return QSize(136, 34);
+        QFont rankFont = gridlock::core::ThemeManager::uiFont();
+        rankFont.setPointSizeF((std::max)(8.0, rankFont.pointSizeF() - 1.0));
+        rankFont.setBold(true);
+        QFont pcFont = gridlock::core::ThemeManager::codeFont();
+        pcFont.setPointSizeF((std::max)(8.0, pcFont.pointSizeF() - 1.5));
+        const int w = (std::max)(136, QFontMetrics(pcFont).horizontalAdvance(QStringLiteral("0x00007fff123456")) + 16);
+        const int h = (std::max)(34, QFontMetrics(rankFont).height() + QFontMetrics(pcFont).height() + 12);
+        return QSize(w, h);
     }
 
 private:
@@ -428,18 +440,19 @@ QString ServerRackView::badgeTextForState(const QString& state) {
 }
 
 QColor ServerRackView::badgeColorForState(const QString& state) {
+    const auto pal = gridlock::core::ThemeManager::activePalette();
     const QString s = state.trimmed().toLower();
-    if (s == QStringLiteral("running")) return QColor(QStringLiteral("#2ecc71"));
+    if (s == QStringLiteral("running")) return pal.isDark ? QColor(QStringLiteral("#2ecc71")) : QColor(QStringLiteral("#166534"));
     if (s == QStringLiteral("finalizing")) {
-        const auto pal = gridlock::core::ThemeManager::activePalette();
         const QColor infoCol(pal.infoHex);
         return pal.isDark ? infoCol.lighter(108) : infoCol.darker(130);
     }
-    if (s == QStringLiteral("stopped") || s == QStringLiteral("paused")) return QColor(QStringLiteral("#f1c40f"));
+    if (s == QStringLiteral("stopped") || s == QStringLiteral("paused"))
+        return pal.isDark ? QColor(QStringLiteral("#f1c40f")) : QColor(QStringLiteral("#92400e"));
     if (s == QStringLiteral("deadlock") || s == QStringLiteral("deadlocked") || s == QStringLiteral("diverged"))
-        return QColor(QStringLiteral("#f44747"));
-    if (s == QStringLiteral("exited")) return QColor(QStringLiteral("#64748b"));
-    return QColor(QStringLiteral("#7f8c8d"));
+        return pal.isDark ? QColor(QStringLiteral("#f44747")) : QColor(QStringLiteral("#991b1b"));
+    if (s == QStringLiteral("exited")) return pal.isDark ? QColor(QStringLiteral("#64748b")) : QColor(QStringLiteral("#475569"));
+    return QColor(pal.mutedTextHex);
 }
 
 void ServerRackView::setPluginHostBridge(gridlock::core::plugins::PluginHostBridge* bridge) {
@@ -586,10 +599,28 @@ void ServerRackView::applyStateFilter() {
             const bool stateOk = stateMatchesFilter(st.stateString(), m_stateFilter);
             const bool subsetOk = !m_hasRankSubsetFilter || m_rankSubsetFilter.contains(rankId);
             it->setHidden(!(stateOk && subsetOk));
+            const QString pc = st.registers.value(16);
+            it->setToolTip(QStringLiteral("Rank %1 (%2)%3")
+                               .arg(rankId)
+                               .arg(badgeTextForState(st.stateString()))
+                               .arg(pc.isEmpty() ? QString() : QStringLiteral("\nPC: %1").arg(pc)));
         }
     }
     doItemsLayout();
     viewport()->update();
+}
+
+void ServerRackView::paintEvent(QPaintEvent* event) {
+    QListWidget::paintEvent(event);
+    if (visibleRankCount() > 0 || !viewport()) return;
+    QPainter p(viewport());
+    const auto pal = gridlock::core::ThemeManager::activePalette();
+    p.setPen(QColor(pal.mutedTextHex));
+    p.setFont(gridlock::core::ThemeManager::uiFont());
+    const QString hint = (count() == 0)
+                             ? tr("No active MPI ranks.\nStart a debug session to populate the server rack.")
+                             : tr("No ranks match the current filter.");
+    p.drawText(viewport()->rect().adjusted(12, 12, -12, -12), Qt::AlignCenter | Qt::TextWordWrap, hint);
 }
 
 /**

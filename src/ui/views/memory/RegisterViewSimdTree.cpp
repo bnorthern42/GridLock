@@ -17,6 +17,7 @@
 #include <QHeaderView>
 #include <QMenu>
 #include <QMetaObject>
+#include <QPainter>
 #include <QTabWidget>
 #include <QVBoxLayout>
 
@@ -34,6 +35,23 @@ constexpr int kRoleEffectiveAddr = Qt::UserRole + 1;
 constexpr int kRoleHasAddr = Qt::UserRole + 2;
 constexpr int kRoleMaskReg = Qt::UserRole + 3;
 constexpr int kRoleMaskBit = Qt::UserRole + 4;
+
+class EmptyHintRegisterTree final : public QTreeWidget {
+ public:
+  explicit EmptyHintRegisterTree(QWidget* parent = nullptr) : QTreeWidget(parent) {}
+
+ protected:
+  void paintEvent(QPaintEvent* event) override {
+    QTreeWidget::paintEvent(event);
+    if (topLevelItemCount() > 0 || !viewport()) return;
+    QPainter p(viewport());
+    const auto pal = core::ThemeManager::activePalette();
+    p.setPen(QColor(pal.mutedTextHex));
+    p.setFont(core::ThemeManager::uiFont());
+    p.drawText(viewport()->rect().adjusted(12, 12, -12, -12), Qt::AlignCenter | Qt::TextWordWrap,
+               tr("No registers loaded.\nPause a debug session to inspect CPU and SIMD registers."));
+  }
+};
 
 }  // namespace
 
@@ -79,7 +97,7 @@ void RegisterView::buildSimdTreeToolbarAndTabs(QWidget* layoutHost) {
   hb->addStretch(1);
   mainLayout->addWidget(bar);
 
-  m_tree = new QTreeWidget(this);
+  m_tree = new EmptyHintRegisterTree(this);
   m_tree->setObjectName(QStringLiteral("registerTreeWidget"));
   m_tree->setColumnCount(2);
   m_tree->setHeaderLabels({tr("REGISTER / LANE"), tr("VALUE / DECODED")});
@@ -90,17 +108,22 @@ void RegisterView::buildSimdTreeToolbarAndTabs(QWidget* layoutHost) {
   m_tree->setColumnWidth(0, 136);
   m_tree->setContextMenuPolicy(Qt::CustomContextMenu);
 
-  connect(m_tree, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* item, int) {
-    if (!item) return;
+  auto toggleMaskIfApplicable = [this](QTreeWidgetItem* item) {
+    if (!item) return false;
     const QString maskReg = item->data(0, kRoleMaskReg).toString();
     const int maskBit = item->data(0, kRoleMaskBit).toInt();
     if (!maskReg.isEmpty() && maskBit >= 0) {
       (void)toggleOpmaskBit(maskReg, maskBit);
+      return true;
     }
+    return false;
+  };
+  connect(m_tree, &QTreeWidget::itemClicked, this, [toggleMaskIfApplicable](QTreeWidgetItem* item, int) {
+    (void)toggleMaskIfApplicable(item);
   });
-
-  connect(m_tree, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* item, int) {
+  connect(m_tree, &QTreeWidget::itemActivated, this, [this, toggleMaskIfApplicable](QTreeWidgetItem* item, int) {
     if (!item) return;
+    if (toggleMaskIfApplicable(item)) return;
     if (item->data(0, kRoleHasAddr).toBool()) {
       const uint64_t addr = item->data(0, kRoleEffectiveAddr).toULongLong();
       if (addr != 0ULL) emit addressActivated(addr);
@@ -274,6 +297,11 @@ void RegisterView::rebuildRegisterTree(const QList<std::pair<QString, QString>>&
     item->setData(0, kRoleEffectiveAddr, QVariant::fromValue<qulonglong>(scalarAddr));
 
     if (m_modifiedRegisters.contains(key)) {
+      QFont boldF = m_tree->font();
+      boldF.setBold(true);
+      item->setFont(0, boldF);
+      item->setFont(1, boldF);
+      item->setText(1, val + QStringLiteral("  [Delta]"));
       item->setForeground(0, QBrush(diffFg));
       item->setForeground(1, QBrush(diffFg));
       item->setBackground(0, QBrush(diffBg));

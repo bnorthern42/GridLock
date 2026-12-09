@@ -8,6 +8,7 @@
  */
 
 #include "SpackManager.hpp"
+#include "../../../core/managers/ThemeManager.hpp"
 
 #include <algorithm>
 
@@ -57,18 +58,20 @@ SpackManager::SpackManager(gridlock::core::HpcBackend* backend, QWidget* parent)
     m_console = new QPlainTextEdit(this);
     m_console->setObjectName(QStringLiteral("spackConsoleEdit"));
     m_console->setReadOnly(true);
+    m_console->setPlaceholderText(tr("No Spack output yet. Connect an HPC backend and click 'Refresh Packages' to query installed packages."));
     m_console->setTextInteractionFlags(Qt::TextBrowserInteraction | Qt::TextSelectableByKeyboard);
     m_console->setMaximumBlockCount(5000);
-    QFont mono("Monospace");
-    mono.setStyleHint(QFont::TypeWriter);
-    mono.setPointSize(10);
-    m_console->setFont(mono);
+    m_console->setFont(gridlock::core::ThemeManager::codeFont());
     vbox->addWidget(m_console, 1);
 
     // Wire toolbar button clicks and live filter text changes.
     connect(m_fetchButton, &QPushButton::clicked, this, &SpackManager::onFetchPackages);
     connect(m_clearButton, &QPushButton::clicked, this, &SpackManager::onClearClicked);
     connect(m_filterEdit, &QLineEdit::textChanged, this, &SpackManager::onFilterChanged);
+    connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeModeChanged,
+            this, [this](bool) {
+                if (m_console) m_console->setFont(gridlock::core::ThemeManager::codeFont());
+            });
 
     setBackend(backend);
 }
@@ -81,6 +84,12 @@ void SpackManager::setBackend(gridlock::core::HpcBackend* backend) {
         disconnect(m_backend, nullptr, this, nullptr);
     }
     m_backend = backend;
+    if (m_fetchButton) {
+        m_fetchButton->setEnabled(m_backend != nullptr);
+        m_fetchButton->setToolTip(
+            m_backend ? tr("Run 'spack find' on the remote host.")
+                      : tr("No HPC backend connected — configure an HPC cluster in Preferences to query Spack packages."));
+    }
     if (m_backend) {
         reconnectBackend();
     }

@@ -11,12 +11,12 @@
 | Batch | Subsystem Scope | Severity Mix | Status | Progress |
 | :--- | :--- | :---: | :--- | :---: |
 | **UX Batch 1** | MainWindow, Toolbars, StatusBar & Theme System (`UX-001` - `UX-018`) | `10 P1`, `6 P2`, `2 P3` | Complete | `18 / 18` |
-| **UX Batch 2** | Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (`UX-019` - `UX-048`) | `12 P1`, `13 P2`, `5 P3` | In Progress | `25 / 30` |
+| **UX Batch 2** | Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (`UX-019` - `UX-048`) | `12 P1`, `13 P2`, `5 P3` | Complete | `30 / 30` |
 | **UX Batch 3** | Docks, Execution Control & Build/Diagnostics Views (`UX-049` - `UX-052`, `UX-060`, `UX-063`, `UX-065` - `UX-069`, `UX-073`, `UX-075` - `UX-077`, `UX-080`, `UX-082`) | `5 P1`, `8 P2`, `4 P3` | Pending | `0 / 17` |
 | **UX Batch 4** | MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (`UX-053` - `UX-059`, `UX-061` - `UX-062`, `UX-064`, `UX-070` - `UX-072`, `UX-074`, `UX-078` - `UX-079`, `UX-081`) | `7 P1`, `7 P2`, `3 P3` | Pending | `0 / 17` |
 | **UX Batch 5** | Preferences, Project & Debugger Dialogs (`UX-083` - `UX-093`, `UX-103` - `UX-107`, `UX-115` - `UX-116`) | `11 P1`, `5 P2`, `2 P3` | Pending | `0 / 18` |
 | **UX Batch 6** | Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (`UX-094` - `UX-102`, `UX-108` - `UX-114`) | `9 P1`, `7 P2`, `0 P3` | Pending | `0 / 16` |
-| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`43 / 116` (`37.1%`)** |
+| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`48 / 116` (`41.4%`)** |
 
 ---
 
@@ -83,7 +83,7 @@
 ---
 
 <details open>
-<summary><strong>UX Batch 2: Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (25 / 30 Complete)</strong></summary>
+<summary><strong>UX Batch 2: Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (30 / 30 Complete)</strong></summary>
 
 - [x] **UX-019** (`P1` | Layout/Clipping) - Sticky scope headers occlude primary caret when scrolling upward (`src/ui/editor/EditorViewport.cpp:199-221`)
   - **Problem:** When Sticky Scroll was enabled, navigating upward (Up Arrow, PageUp, Find Previous) into lines covered by pinned scope headers left the active line and caret hidden behind the opaque sticky header overlay.
@@ -118,9 +118,9 @@
 - [x] **UX-029** (`P1` | Theme/Contrast) - `AsmSyntaxHighlighter` hardcodes dark-theme pastels invisible on Light themes (`src/ui/views/disassembly/DisassemblyViewActions.cpp:48-88`)
   - **Problem:** Branch (`#dcdcaa`, ~1.4:1 on white), call (`#4ec9b0`, ~2.1:1), return, and comment formats hardcode VS Code Dark+ colors without checking theme polarity.
   - **Solution:** Updated `AsmSyntaxHighlighter::reloadRules()` to select WCAG AA (`>= 4.5:1`) Light/Dark polarity colors from `ThemeManager::activePalette()` for branches (`#9a3412` light), calls (`#0f766e` light), returns (`#b91c1c` light), and comments (`#15803d` light), rehighlighting on theme switches.
-- [ ] **UX-030** (`P1` | Layout/Clipping) - `MemoryProfilerWidget` control bar overflows ~780px, `refreshForPid()` blocks GUI & treemap lacks keyboard access (`src/ui/views/memory/MemoryProfilerWidget.cpp:33-90`, `src/ui/views/memory/MemoryProfilerChart.cpp:72-77, 154-244, 258-264`)
+- [x] **UX-030** (`P1` | Layout/Clipping) - `MemoryProfilerWidget` control bar overflows ~780px, `refreshForPid()` blocks GUI & treemap lacks keyboard access (`src/ui/views/memory/MemoryProfilerWidget.cpp:33-90`, `src/ui/views/memory/MemoryProfilerChart.cpp:72-77, 154-244, 258-264`)
   - **Problem:** `#memProfileControlBar` forces 6 controls into a fixed `28px` row (`~780px` min width); single-rank `refreshForPid()` reads `/proc/<pid>/smaps` + `addr2line` synchronously on the GUI thread; `MemoryTreemapCanvas` has `Qt::NoFocus` and no keyboard navigation.
-  - **Planned Fix:** Split control bar into 2 rows with font-metric heights, run `refreshForPid()` via `QtConcurrent::run`, and give `MemoryTreemapCanvas` `Qt::StrongFocus`, arrow-key selection, `Enter`/`Space` activation, and a focus ring.
+  - **Solution:** Split `#memProfileControlBar` into two compact rows (`#memProfileControlRow1` and `#memProfileControlRow2`) with `QFontMetrics(ThemeManager::uiFont())`-scaled heights, offloaded `refreshForPid()` to `QtConcurrent::run` with a generation token, and enabled `Qt::StrongFocus` on `MemoryTreemapCanvas` with Left/Right/Up/Down/Home/End tile navigation, Enter/Space address activation, and an accent focus ring.
 - [x] **UX-031** (`P2` | Theme/Contrast) - `EditorViewport` virtual text highlight groups hardcode dark Catppuccin pastels (`src/ui/editor/EditorViewport.cpp:32-67`)
   - **Problem:** Named highlight groups (`Keyword`, `String`, `Number`, `Type`, `Error`, `Warning`) hardcoded Catppuccin Mocha pastels at `alpha <= 190`, washing out on Light themes.
   - **Solution:** Added polarity-aware virtual-text highlight tokens (`virt_keyword_fg`, `virt_string_fg`, `virt_number_fg`, `virt_function_fg`, `virt_type_fg`, `virt_error_fg`, `virt_warning_fg`, `virt_info_fg`) to `EditorViewportPalette` populated from `ThemeManager::activePalette()` in `SourceCodeView::reloadStyle()`, removed the `alpha <= 190` washout clamp, and provided WCAG AA (`>= 4.5:1`) Light/Dark fallback pairs in `resolve_virt_hl_color()`.
@@ -133,18 +133,18 @@
 - [x] **UX-034** (`P2` | Layout/Clipping) - Hardcoded `36px`/`40px` MPI rank gutter lanes and `8px` pixel font clip multi-digit rank badges (`src/ui/editor/EditorGutter.cpp:29, 369-382`, `src/ui/views/editor/SourceCodeViewGutter.cpp:572, 645-655`)
   - **Problem:** Fixed `36px`/`40px` rank lanes, `13px` pill height, and `8px` pixel font clip badges like `R128+15` and ignore font scaling.
   - **Solution:** Replaced fixed rank lane widths, `13px` pill heights, and `8px` pixel fonts in `EditorGutter` and `SourceCodeViewGutter` with `QFontMetricsF`-driven helpers (`compute_rank_lane_width()` / `computeRankBadgeMetrics()`) measuring the widest active rank badge (`R<lead>` or `R<lead>+<count-1>`) and scaling both pill width and height from the active editor font.
-- [ ] **UX-035** (`P2` | Layout/Clipping) - `ServerRackView` fixed `136x34` cards clip PC strings, lack focus ring & empty state, and use low-contrast Light badges (`src/ui/views/mpi/ServerRackView.cpp:55-56, 83-99, 118-170, 430-443, 581-593`)
+- [x] **UX-035** (`P2` | Layout/Clipping) - `ServerRackView` fixed `136x34` cards clip PC strings, lack focus ring & empty state, and use low-contrast Light badges (`src/ui/views/mpi/ServerRackView.cpp:55-56, 83-99, 118-170, 430-443, 581-593`)
   - **Problem:** Fixed `136x34` cards clip PC/source strings mid-character without elision or tooltips, use `#f1c40f`/`#2ecc71` text on Light cards (`1.6:1`/`2.1:1`), draw no `State_HasFocus` ring, and render blank when filtered to 0 ranks.
-  - **Planned Fix:** Scale `sizeHint()` from `QFontMetrics`, elide PC text with `Qt::ElideMiddle` + full tooltips, use palette badge colors, paint a focus ring, and render a centered empty-state hint.
-- [ ] **UX-036** (`P2` | Theme/Contrast) - `RegisterView` misses SIMD tree/ABI on theme switch, clips `18px`/`20px` rows, lacks keyboard mask toggle & uses color-only SIMD diffs (`src/ui/views/memory/RegisterView.cpp:102-182, 274-314, 644-671`, `src/ui/views/memory/RegisterViewSimdTree.cpp:62-100, 276-281`)
+  - **Solution:** Scaled rank card `sizeHint()` from `QFontMetrics`, elided PC/source text with `Qt::ElideMiddle` plus full tooltips, added Light-theme WCAG AA badge colors (`#166534`, `#92400e`, `#991b1b`, `#475569`), painted a `State_HasFocus` accent ring, and rendered a centered muted empty-state hint in `ServerRackView::paintEvent()`.
+- [x] **UX-036** (`P2` | Theme/Contrast) - `RegisterView` misses SIMD tree/ABI on theme switch, clips `18px`/`20px` rows, lacks keyboard mask toggle & uses color-only SIMD diffs (`src/ui/views/memory/RegisterView.cpp:102-182, 274-314, 644-671`, `src/ui/views/memory/RegisterViewSimdTree.cpp:62-100, 276-281`)
   - **Problem:** `themeModeChanged` skips `m_tree` and `m_abiSection` (leaving `#382216` dark diffs on Light themes); empty ABI table stays visible when idle (and shows `"SysV AMD64"` on ARM64); fixed `18px`/`20px` rows clip larger fonts; AVX-512 opmask bits ignore keyboard `itemActivated`; SIMD tree diffs rely on color alone.
-  - **Planned Fix:** Refresh SIMD tree and ABI table on `themeModeChanged`, hide empty/non-AMD64 ABI section, size rows via `QFontMetrics`, connect `itemActivated`, add bold + `Delta` cue in `m_tree`, and add empty-state hints.
+  - **Solution:** Refreshed `m_abiSection` and `m_tree` inside `themeModeChanged`, hid `m_abiSection` when empty or non-AMD64, scaled row heights from `QFontMetrics(ThemeManager::codeFont())`, connected `QTreeWidget::itemActivated` for keyboard AVX-512 opmask toggles and register jumps, added bold + `[Delta]` text cues on modified SIMD rows, and painted a centered empty-state hint in `m_tree`.
 - [x] **UX-037** (`P2` | Affordance/Feedback) - `MemView` hardcodes `10pt` inline HTML font, lacks empty state & discards async export status (`src/ui/views/memory/MemView.cpp:156-160, 444-466`, `src/ui/views/memory/MemViewRender.cpp:152-154`)
   - **Problem:** `<pre>` HTML hardcodes `10pt` `'JetBrains Mono'` ignoring `ThemeManager::codeFont()`, `m_dumpEdit` has no placeholder when idle, and `onExportMatrixClicked()` discards export success/error results.
   - **Solution:** Interpolated `ThemeManager::codeFontCssStack()` and `ThemeManager::codeFont().pointSizeF()` into `<pre>` HTML rendering and `m_dumpEdit`, added an idle placeholder message to `m_dumpEdit`, and marshaled `MemoryExporter` export completion/failure back to the GUI thread with busy button state and confirmation/warning dialogs.
-- [ ] **UX-038** (`P2` | Theme/Contrast) - `MemoryTreemapCanvas` clips unwrapped empty text, uses low-contrast Light borders/table text & silently ignores idle Refresh (`src/ui/views/memory/MemoryProfilerChart.cpp:160-187, 323, 371-392`, `src/ui/views/memory/MemoryProfilerWidget.cpp:174-182`)
+- [x] **UX-038** (`P2` | Theme/Contrast) - `MemoryTreemapCanvas` clips unwrapped empty text, uses low-contrast Light borders/table text & silently ignores idle Refresh (`src/ui/views/memory/MemoryProfilerChart.cpp:160-187, 323, 371-392`, `src/ui/views/memory/MemoryProfilerWidget.cpp:174-182`)
   - **Problem:** Unwrapped empty-state text clips in narrow panes; selected tiles hardcode white borders invisible on bright yellow/Light tiles; table col 0 yellow text yields ~1.7:1 in Light mode and `reloadStyle()` skips `reapplyColors()`; clicking `"Refresh Now"` with no live PID fails silently.
-  - **Planned Fix:** Add `Qt::TextWordWrap` + margins, draw dual-stroke selection borders, enforce luminance contrast in col 0 and call `reapplyColors()` in `reloadStyle()`, and disable/explain `"Refresh Now"` when idle.
+  - **Solution:** Wrapped empty-state text with `Qt::TextWordWrap` + padding, painted dual-stroke (`#0f172a` + `#ffffff`) selection borders on treemap tiles, enforced WCAG AA (`>= 4.5:1`) contrast in table column 0 via `contrastingTableFg()`, called `reapplyColors()` in `reloadStyle()`, and disabled `"Refresh Now"` with an explanatory tooltip when no live PID is attached.
 - [x] **UX-039** (`P2` | Layout/Clipping) - `DisassemblyView` header overflows narrow panes, hardcodes `9pt` CFG font, uses dark-only token highlight & lacks empty states (`src/ui/views/disassembly/DisassemblyView.cpp:135-192`, `src/ui/views/disassembly/DisassemblyViewActions.cpp:285-286`, `src/ui/views/disassembly/DisassemblyAnalysis.cpp:309-311`)
   - **Problem:** `#cutterDisasmHeader` (`~430px+` min width, `30px` fixed height) crushes badge/stats in narrow splits; linear token highlight hardcodes dark `#3a4454`/`#ffd700` on Light themes; CFG cards hardcode `9pt`; idle Linear/CFG/Decompiler views render blank.
   - **Solution:** Removed fixed header/signature-bar height caps and scaled `#cutterDisasmHeader` controls from `QFontMetrics(ThemeManager::uiFont())`, branched linear token highlight colors on `isDark`, switched CFG card fonts to `ThemeManager::codeFont()`, and added idle empty-state placeholders across Linear, CFG, and Decompiler views.
@@ -160,9 +160,9 @@
 - [x] **UX-043** (`P2` | Affordance/Feedback) - `EditorTabManager` breadcrumb shows `"No file open"` for large CSV/TSV preview tabs (`src/ui/EditorTabManagerSplits.cpp:79-95`)
   - **Problem:** `refreshBreadcrumbBar()` only checks `currentSourceCodeView()`, resetting the breadcrumb to `"No file open"` when a `CsvTablePreviewWidget` tab is active.
   - **Solution:** Updated `EditorTabManager::refreshBreadcrumbBar()` to fall back to `activeFilePath()` when `currentSourceCodeView()` is null so non-text preview tabs such as `CsvTablePreviewWidget` display their workspace-relative path in `EditorBreadcrumbBar`.
-- [ ] **UX-044** (`P3` | Affordance/Feedback) - `SpackManager` keeps Refresh enabled without backend, lacks placeholder & hardcodes `10pt` monospace (`src/ui/widgets/explorer/SpackManager.cpp:38-66, 116-125`)
+- [x] **UX-044** (`P3` | Affordance/Feedback) - `SpackManager` keeps Refresh enabled without backend, lacks placeholder & hardcodes `10pt` monospace (`src/ui/widgets/explorer/SpackManager.cpp:38-66, 116-125`)
   - **Problem:** Clicking Refresh when `m_backend == nullptr` silently no-ops, console has no placeholder text, and `10pt` monospace ignores `ThemeManager::codeFont()`.
-  - **Planned Fix:** Gate `m_fetchButton` on `m_backend != nullptr` with tooltip, add placeholder text, and sync `ThemeManager::codeFont()`.
+  - **Solution:** Gated `m_fetchButton` on `m_backend != nullptr` with an explanatory tooltip in `setBackend()`, added idle placeholder text to `#spackConsoleEdit`, and synced its font with `ThemeManager::codeFont()` including live updates on `themeModeChanged`.
 - [x] **UX-045** (`P3` | Layout/Clipping) - `CsvTablePreviewWidget` hardcodes fixed `24px` table row height (`src/ui/views/editor/CsvTablePreviewWidget.cpp:230-231`)
   - **Problem:** Fixed `24px` row height clips enlarged UI/code fonts.
   - **Solution:** Added `CsvTablePreviewWidget::syncRowHeight()` computing `(std::max)(24, fontMetrics().height() + 8)` across both the widget and table view, and refreshed vertical header `defaultSectionSize` in `changeEvent()` on `QEvent::FontChange`, `QEvent::ApplicationFontChange`, and `QEvent::StyleChange`.
