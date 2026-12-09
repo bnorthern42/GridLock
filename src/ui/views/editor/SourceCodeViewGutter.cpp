@@ -473,7 +473,10 @@ void SourceCodeView::setHoveredGutterLine(int lineOneBased) {
     if (m_hoveredGutterLine == normalized) return;
     m_hoveredGutterLine = normalized;
     if (m_lineNumberArea) {
-        m_lineNumberArea->setCursor(normalized > 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        const Qt::CursorShape shape = (m_executionLine > 0 && normalized == m_executionLine)
+                                          ? Qt::OpenHandCursor
+                                          : (normalized > 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        m_lineNumberArea->setCursor(shape);
         m_lineNumberArea->setToolTip(normalized > 0 ? breakpointTooltipForLine(normalized) : QString());
         m_lineNumberArea->update();
     }

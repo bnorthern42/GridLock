@@ -16,6 +16,8 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
+#include <QMessageBox>
+#include <QPainter>
 #include <QPalette>
 #include <QShortcut>
 #include <QTableWidgetItem>
@@ -47,6 +49,26 @@ public:
         return QTableWidgetItem::operator<(other);
     }
 };
+class EmptyHintTableWidget final : public QTableWidget {
+public:
+  explicit EmptyHintTableWidget(QString emptyHint, QWidget* parent = nullptr)
+      : QTableWidget(0, 3, parent), m_emptyHint(std::move(emptyHint)) {}
+
+protected:
+  void paintEvent(QPaintEvent* event) override {
+    QTableWidget::paintEvent(event);
+    if (rowCount() > 0 || !viewport()) return;
+    QPainter p(viewport());
+    const auto pal = gridlock::core::ThemeManager::activePalette();
+    p.setPen(QColor(pal.mutedTextHex));
+    p.setFont(gridlock::core::ThemeManager::uiFont());
+    p.drawText(viewport()->rect().adjusted(12, 12, -12, -12), Qt::AlignCenter | Qt::TextWordWrap, m_emptyHint);
+  }
+
+private:
+  QString m_emptyHint;
+};
+
 }  // namespace
 
 /** @brief Constructs a new ProjectExplorerWidget dock panel. */
@@ -60,23 +82,25 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
 
   auto* modeBar = new QWidget(content);
   modeBar->setObjectName("projectModeBar");
-  modeBar->setFixedHeight(30);
   auto* modeLayout = new QHBoxLayout(modeBar);
-  modeLayout->setContentsMargins(4, 2, 4, 2);
+  modeLayout->setContentsMargins(4, 3, 4, 3);
   modeLayout->setSpacing(3);
 
-  m_filesModeBtn = new QPushButton("FILES", modeBar);
+  m_filesModeBtn = new QPushButton(tr("Files"), modeBar);
   m_filesModeBtn->setObjectName("explorerFilesModeBtn");
+  m_filesModeBtn->setToolTip(tr("Project Files"));
   m_filesModeBtn->setCheckable(true);
   m_filesModeBtn->setChecked(true);
 
-  m_symbolsModeBtn = new QPushButton("SYMBOLS", modeBar);
+  m_symbolsModeBtn = new QPushButton(tr("Symbols"), modeBar);
   m_symbolsModeBtn->setObjectName("explorerSymbolsModeBtn");
+  m_symbolsModeBtn->setToolTip(tr("Binary Symbols"));
   m_symbolsModeBtn->setCheckable(true);
   m_symbolsModeBtn->setChecked(false);
 
-  m_stringsModeBtn = new QPushButton("STRINGS", modeBar);
+  m_stringsModeBtn = new QPushButton(tr("Strings"), modeBar);
   m_stringsModeBtn->setObjectName("explorerStringsModeBtn");
+  m_stringsModeBtn->setToolTip(tr("Binary Strings"));
   m_stringsModeBtn->setCheckable(true);
   m_stringsModeBtn->setChecked(false);
 
@@ -86,6 +110,7 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
 #ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
   m_playgroundModeBtn = new QPushButton(QStringLiteral("PLAYGROUND"), modeBar);
   m_playgroundModeBtn->setObjectName(QStringLiteral("explorerPlaygroundModeBtn"));
+  m_playgroundModeBtn->setToolTip(tr("Plugin Playground"));
   m_playgroundModeBtn->setCheckable(true);
   m_playgroundModeBtn->setChecked(false);
   modeLayout->addWidget(m_playgroundModeBtn, 1);
@@ -95,15 +120,13 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
 
   auto* explorerFilterBar = new QWidget(content);
   explorerFilterBar->setObjectName(QStringLiteral("explorerFilterBar"));
-  explorerFilterBar->setFixedHeight(28);
   auto* explorerFilterLayout = new QHBoxLayout(explorerFilterBar);
-  explorerFilterLayout->setContentsMargins(4, 2, 4, 2);
+  explorerFilterLayout->setContentsMargins(4, 3, 4, 3);
   explorerFilterLayout->setSpacing(2);
   m_explorerFilterEdit = new QLineEdit(explorerFilterBar);
   m_explorerFilterEdit->setObjectName(QStringLiteral("explorerFilterEdit"));
   m_explorerFilterEdit->setPlaceholderText(tr("Filter files..."));
   m_explorerFilterEdit->setClearButtonEnabled(true);
-  m_explorerFilterEdit->setFixedHeight(24);
   explorerFilterLayout->addWidget(m_explorerFilterEdit);
   mainLayout->addWidget(explorerFilterBar);
 
@@ -116,15 +139,15 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
 
   auto* topBar = new QWidget(filesPage);
   topBar->setObjectName(QStringLiteral("explorerFilesTopBar"));
-  topBar->setFixedHeight(30);
   auto* topLayout = new QHBoxLayout(topBar);
-  topLayout->setContentsMargins(4, 2, 4, 2);
+  topLayout->setContentsMargins(4, 3, 4, 3);
   topLayout->setSpacing(4);
 
-  m_openFolderBtn = new QPushButton("Open Folder", topBar);
+  m_openFolderBtn = new QPushButton(tr("Open Folder"), topBar);
+  m_openFolderBtn->setToolTip(tr("Open Workspace Folder"));
   m_collapseAllBtn = new QPushButton(topBar);
-  m_collapseAllBtn->setText(QString::fromUtf8("\xEF\x86\x92"));
-  m_collapseAllBtn->setFixedSize(24, 24);
+  m_collapseAllBtn->setObjectName(QStringLiteral("explorerCollapseAllBtn"));
+  m_collapseAllBtn->setToolTip(tr("Collapse All Folders"));
   m_collapseAllBtn->setFlat(true);
 
   topLayout->addWidget(m_openFolderBtn);
@@ -185,7 +208,7 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
   auto* symbolsLayout = new QVBoxLayout(symbolsPage);
   symbolsLayout->setContentsMargins(0, 0, 0, 0);
   symbolsLayout->setSpacing(0);
-  m_symbolsTable = new QTableWidget(0, 3, symbolsPage);
+  m_symbolsTable = new EmptyHintTableWidget(tr("No symbols loaded.\nOpen or build a binary target to inspect symbols."), symbolsPage);
   configureSortableTable(m_symbolsTable, QStringLiteral("symbolsTable"), {QStringLiteral("SYMBOL"), QStringLiteral("ADDRESS"), QStringLiteral("SIZE")}, {130, 88, 56});
   symbolsLayout->addWidget(m_symbolsTable, 1);
   m_stack->addWidget(symbolsPage);
@@ -194,7 +217,7 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
   auto* stringsLayout = new QVBoxLayout(stringsPage);
   stringsLayout->setContentsMargins(0, 0, 0, 0);
   stringsLayout->setSpacing(0);
-  m_stringsTable = new QTableWidget(0, 3, stringsPage);
+  m_stringsTable = new EmptyHintTableWidget(tr("No strings loaded.\nOpen or build a binary target to inspect strings."), stringsPage);
   configureSortableTable(m_stringsTable, QStringLiteral("stringsTable"), {QStringLiteral("ADDRESS"), QStringLiteral("SECTION"), QStringLiteral("STRING")}, {88, 68, 120});
   stringsLayout->addWidget(m_stringsTable, 1);
   m_stack->addWidget(stringsPage);
@@ -236,7 +259,9 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
     if (!fi.exists()) return;
     bool ok = false;
     const QString newName = QInputDialog::getText(this, tr("Rename Entry"), tr("New name:"), QLineEdit::Normal, fi.fileName(), &ok);
-    if (ok && !newName.trimmed().isEmpty()) renameEntry(fi.absoluteFilePath(), newName.trimmed());
+    if (ok && !newName.trimmed().isEmpty() && !renameEntry(fi.absoluteFilePath(), newName.trimmed())) {
+      QMessageBox::warning(this, tr("Rename Failed"), tr("Could not rename '%1' to '%2'.").arg(fi.fileName(), newName.trimmed()));
+    }
   });
 
   this->setObjectName("ProjectExplorerWidget");
@@ -244,9 +269,6 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
   titleFont.setPointSizeF(9.0);
   titleFont.setWeight(QFont::Bold);
   setMinimumWidth((std::max)(150, QFontMetrics(titleFont).horizontalAdvance(QStringLiteral("PROJECT / SYMBOLS")) + 56));
-  this->setStyleSheet(
-      "#ProjectExplorerWidget::close-button, #ProjectExplorerWidget::float-button { icon-size: 14px; width: 20px; height: 20px; }"
-      "#ProjectExplorerWidget::close-button:hover, #ProjectExplorerWidget::float-button:hover { background: rgba(255, 255, 255, 0.1); border-radius: 3px; }");
 
   setSymbolsMode(false);
   reloadStyle();

@@ -19,11 +19,14 @@
 #include <QFileInfo>
 #include <QFont>
 #include <QFontInfo>
+#include <QFontMetrics>
 #include <QHash>
 #include <QInputDialog>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMetaObject>
+#include <QPainter>
+#include <QPixmap>
 #include <QPointer>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -411,12 +414,21 @@ void ProjectExplorerWidget::reloadStyle() {
   else if (style == QLatin1String("Large")) { padding = 4; treePt = uiPt + 1.0; }
   const QString treePtStr = QString::number(treePt, 'g', 4);
 
+  if (m_iconProvider) m_iconProvider->refreshColorizeSetting();
+  this->setStyleSheet(QStringLiteral(
+      "#ProjectExplorerWidget::close-button, #ProjectExplorerWidget::float-button { icon-size: 14px; width: 20px; height: 20px; }"
+      "#ProjectExplorerWidget::close-button:hover, #ProjectExplorerWidget::float-button:hover { background: %1; border-radius: 3px; }")
+      .arg(pal.hoverHex));
+
+  const int ctrlH = (std::max)(24, QFontMetrics(gridlock::core::ThemeManager::uiFont()).height() + 8);
   const QString btnStyle = QStringLiteral(
       "QPushButton { background-color: %1; color: %2; border: 1px solid %3; "
-      "border-radius: 3px; padding: 0px 5px; font-family: %6; font-size: %7pt; font-weight: 600; min-height: 24px; max-height: 24px; }"
-      "QPushButton:hover { background-color: %3; border: 1px solid %4; color: %2; }"
+      "border-radius: 3px; padding: 2px 4px; font-family: %6; font-size: %7pt; font-weight: 600; min-height: %8px; }"
+      "QPushButton:hover { background-color: %9; border: 1px solid %4; color: %2; }"
       "QPushButton:checked { background-color: %4; color: %5; border: 1px solid %4; }")
-      .arg(pal.headerHex, pal.textHex, pal.borderHex, pal.accentHex, pal.accentTextHex, uiStack, uiPtStr);
+      .arg(pal.headerHex, pal.textHex, pal.borderHex, pal.accentHex, pal.accentTextHex, uiStack, uiPtStr)
+      .arg(ctrlH - 4)
+      .arg(pal.hoverHex);
 
   if (auto* modeBar = findChild<QWidget*>(QStringLiteral("projectModeBar"))) {
     modeBar->setStyleSheet(QStringLiteral("QWidget#projectModeBar { background-color: %1; border-bottom: 1px solid %2; } ").arg(pal.headerHex, pal.borderHex) + btnStyle);
@@ -430,14 +442,25 @@ void ProjectExplorerWidget::reloadStyle() {
   if (m_openFolderBtn) {
     m_openFolderBtn->setStyleSheet(QStringLiteral(
         "QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 3px; "
-        "padding: 0px 10px; font-family: %5; font-size: %6pt; font-weight: 600; min-height: 22px; max-height: 24px; }"
-        "QPushButton:hover { background-color: %3; border: 1px solid %4; color: %2; }")
-        .arg(pal.headerHex, pal.textHex, pal.borderHex, pal.accentHex, uiStack, uiPtStr));
+        "padding: 2px 8px; font-family: %5; font-size: %6pt; font-weight: 600; min-height: %7px; }"
+        "QPushButton:hover { background-color: %8; border: 1px solid %4; color: %2; }")
+        .arg(pal.headerHex, pal.textHex, pal.borderHex, pal.accentHex, uiStack, uiPtStr)
+        .arg(ctrlH - 4)
+        .arg(pal.hoverHex));
   }
   if (m_collapseAllBtn) {
+    QPixmap pix(32, 32); pix.setDevicePixelRatio(2.0); pix.fill(Qt::transparent);
+    QPainter p(&pix); p.setRenderHint(QPainter::Antialiasing, true);
+    p.setPen(QPen(QColor(pal.textHex), 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.drawLine(QPointF(4.0, 5.5), QPointF(8.0, 2.5)); p.drawLine(QPointF(8.0, 2.5), QPointF(12.0, 5.5));
+    p.drawLine(QPointF(4.0, 10.5), QPointF(8.0, 7.5)); p.drawLine(QPointF(8.0, 7.5), QPointF(12.0, 10.5));
+    p.drawLine(QPointF(3.5, 13.5), QPointF(12.5, 13.5));
+    m_collapseAllBtn->setIcon(QIcon(pix));
+    m_collapseAllBtn->setIconSize(QSize(14, 14));
+    m_collapseAllBtn->setFixedSize(ctrlH, ctrlH);
     m_collapseAllBtn->setStyleSheet(QStringLiteral(
-        "QPushButton { background-color: transparent; color: %1; border: none; font-family: 'Symbols Nerd Font'; font-size: 10.5pt; }"
-        "QPushButton:hover { background-color: %2; border-radius: 3px; }").arg(pal.textHex, pal.borderHex));
+        "QPushButton { background-color: transparent; border: none; border-radius: 3px; }"
+        "QPushButton:hover { background-color: %1; }").arg(pal.hoverHex));
   }
 
   const QString filterStyle = QStringLiteral(
@@ -726,22 +749,24 @@ void ProjectExplorerWidget::populateTreeContextMenu(QMenu* menu, const QModelInd
 
   connect(newCppAct, &QAction::triggered, this, [this, targetDir]() {
     bool ok = false; const QString n = QInputDialog::getText(this, tr("New Source File"), tr("File name:"), QLineEdit::Normal, QStringLiteral("new_kernel.cpp"), &ok);
-    if (ok && !n.trimmed().isEmpty()) createNewFile(targetDir, n.trimmed());
+    if (ok && !n.trimmed().isEmpty() && !createNewFile(targetDir, n.trimmed())) QMessageBox::warning(this, tr("Create File Failed"), tr("Could not create '%1'.").arg(n.trimmed()));
   });
   connect(newHppAct, &QAction::triggered, this, [this, targetDir]() {
     bool ok = false; const QString n = QInputDialog::getText(this, tr("New Header File"), tr("Header name:"), QLineEdit::Normal, QStringLiteral("new_kernel.hpp"), &ok);
-    if (ok && !n.trimmed().isEmpty()) createNewFile(targetDir, n.trimmed());
+    if (ok && !n.trimmed().isEmpty() && !createNewFile(targetDir, n.trimmed())) QMessageBox::warning(this, tr("Create Header Failed"), tr("Could not create '%1'.").arg(n.trimmed()));
   });
   connect(newFolderAct, &QAction::triggered, this, [this, targetDir]() {
     bool ok = false; const QString n = QInputDialog::getText(this, tr("New Folder"), tr("Folder name:"), QLineEdit::Normal, QStringLiteral("kernels"), &ok);
-    if (ok && !n.trimmed().isEmpty()) createNewFolder(targetDir, n.trimmed());
+    if (ok && !n.trimmed().isEmpty() && !createNewFolder(targetDir, n.trimmed())) QMessageBox::warning(this, tr("Create Folder Failed"), tr("Could not create folder '%1'.").arg(n.trimmed()));
   });
   connect(renameAct, &QAction::triggered, this, [this, selInfo]() {
     bool ok = false; const QString n = QInputDialog::getText(this, tr("Rename Entry"), tr("New name:"), QLineEdit::Normal, selInfo.fileName(), &ok);
-    if (ok && !n.trimmed().isEmpty()) renameEntry(selInfo.absoluteFilePath(), n.trimmed());
+    if (ok && !n.trimmed().isEmpty() && !renameEntry(selInfo.absoluteFilePath(), n.trimmed())) QMessageBox::warning(this, tr("Rename Failed"), tr("Could not rename '%1' to '%2'.").arg(selInfo.fileName(), n.trimmed()));
   });
   connect(deleteAct, &QAction::triggered, this, [this, selInfo]() {
-    if (QMessageBox::question(this, tr("Delete Entry"), tr("Delete '%1' from disk?").arg(selInfo.fileName())) == QMessageBox::Yes) deleteEntry(selInfo.absoluteFilePath());
+    if (QMessageBox::question(this, tr("Delete Entry"), tr("Delete '%1' from disk?").arg(selInfo.fileName())) == QMessageBox::Yes && !deleteEntry(selInfo.absoluteFilePath())) {
+      QMessageBox::warning(this, tr("Delete Failed"), tr("Could not delete '%1'.").arg(selInfo.fileName()));
+    }
   });
 
   menu->addSeparator();

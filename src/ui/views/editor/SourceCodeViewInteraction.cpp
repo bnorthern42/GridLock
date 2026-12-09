@@ -331,8 +331,11 @@ void SourceCodeView::lineNumberAreaMouseMoveEvent(QMouseEvent* event) {
         }
         return;
     }
-    if (m_lineNumberArea) m_lineNumberArea->setCursor((m_executionLine > 0 && hoveredLine == m_executionLine) ? Qt::OpenHandCursor : Qt::ArrowCursor);
     setHoveredGutterLine(hoveredLine);
+    if (m_lineNumberArea) {
+        const Qt::CursorShape shape = (m_executionLine > 0 && hoveredLine == m_executionLine) ? Qt::OpenHandCursor : (hoveredLine > 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        if (m_lineNumberArea->cursor().shape() != shape) m_lineNumberArea->setCursor(shape);
+    }
 }
 
 void SourceCodeView::lineNumberAreaMouseReleaseEvent(QMouseEvent* event) {

@@ -29,7 +29,10 @@
 #include "ui/dialogs/search/CommandPaletteDialog.hpp"
 #include "ui/docks/FindInFilesDockWidget.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
+#include "ui/editor/EditorGutter.hpp"
+#include "ui/views/editor/EditorBreadcrumbBar.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
+#include "ui/widgets/explorer/FileIconProvider.hpp"
 #include "ui/widgets/explorer/InlineFindBar.hpp"
 #include "ui/widgets/explorer/ProjectExplorerWidget.hpp"
 
@@ -325,6 +328,51 @@ void TestMainWindowUI::testInlineFindReplaceAndFindInFilesDockSync() {
     QApplication::processEvents();
     QCOMPARE(openSpy.count(), 1);
     QVERIFY(openSpy.at(0).at(0).toString().endsWith(QStringLiteral("alpha.cpp")));
+
+    // UX-042/048: Collapse-all button uses drawn vector icon + tooltip (no PUA glyph),
+    // and dock header hover uses ThemePalette::hoverHex instead of hardcoded rgba(255,255,255,0.1).
+    auto* collapseBtn = explorer.findChild<QPushButton*>(QStringLiteral("explorerCollapseAllBtn"));
+    QVERIFY(collapseBtn != nullptr);
+    QVERIFY(collapseBtn->text().isEmpty());
+    QVERIFY(!collapseBtn->icon().isNull());
+    QCOMPARE(collapseBtn->toolTip(), QStringLiteral("Collapse All Folders"));
+    QVERIFY(!explorer.styleSheet().contains(QStringLiteral("rgba(255, 255, 255")));
+    const auto activePal = gridlock::core::ThemeManager::activePalette();
+    QVERIFY(explorer.styleSheet().contains(activePal.hoverHex, Qt::CaseInsensitive));
+  }
+
+  // 5. UX-043/046/047: CSV preview tab populates EditorBreadcrumbBar (not "No file open"),
+  //    FileIconProvider caches colorize setting, and gutter hover on PC line uses OpenHandCursor.
+  {
+    const QString csvPath = wsDir.filePath(QStringLiteral("src/metrics.csv"));
+    {
+      QFile csvFile(csvPath);
+      QVERIFY(csvFile.open(QIODevice::WriteOnly | QIODevice::Text));
+      csvFile.write("rank,step,residual\n");
+      const QByteArray row("0,1,0.0001234567890123456789\n");
+      for (int i = 0; i < 11000; ++i) csvFile.write(row);
+    }
+    tabMgr->openFile(csvPath);
+    QApplication::processEvents();
+    QVERIFY(tabMgr->currentSourceCodeView() == nullptr);
+    QVERIFY(tabMgr->breadcrumbBar() != nullptr);
+    const QStringList segs = tabMgr->breadcrumbBar()->segmentTexts();
+    QVERIFY2(segs.contains(QStringLiteral("metrics.csv")),
+             qPrintable(segs.join(QStringLiteral(" > "))));
+
+    gridlock::ui::FileIconProvider iconProvider;
+    QVERIFY(!iconProvider.icon(QFileInfo(QStringLiteral("kernel.cu"))).isNull());
+    QVERIFY(!iconProvider.icon(QFileInfo(QStringLiteral("script.py"))).isNull());
+    QVERIFY(!iconProvider.icon(QFileInfo(QStringLiteral("meson.build"))).isNull());
+
+    gridlock::ui::SourceCodeView pcView;
+    pcView.resize(500, 240);
+    pcView.setPlainText(QStringLiteral("line1\nline2\nline3\n"));
+    pcView.setExecutionLine(2);
+    pcView.setHoveredGutterLine(2);
+    auto* gutter = pcView.findChild<gridlock::ui::editor::EditorGutter*>();
+    QVERIFY(gutter != nullptr);
+    QCOMPARE(gutter->cursor().shape(), Qt::OpenHandCursor);
   }
 
   mw.hide();

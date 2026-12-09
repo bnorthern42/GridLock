@@ -16,6 +16,7 @@
 #include <QIcon>
 #include <QString>
 
+#include <atomic>
 #include <mutex>
 
 namespace gridlock::ui {
@@ -41,11 +42,17 @@ public:
     /** @brief Returns true when @p info is a build/object/dependency artifact (.o, .d, .lo, .a). */
     static bool isBuildArtifactFile(const QFileInfo &info);
 
+    /** @brief Refreshes the cached colorize-icons setting from QSettings. */
+    void refreshColorizeSetting();
+
+    /** @brief Returns the cached colorize-icons preference without disk I/O. */
+    bool isColorizeEnabledCached() const noexcept { return m_colorize.load(std::memory_order_relaxed); }
+
 private:
     QIcon renderIconForKey(const QString &key, bool colorize) const;
     mutable std::mutex m_cacheMutex;
     mutable QHash<QString, QIcon> m_cache;
-    bool m_defaultColorize = true;
+    std::atomic<bool> m_colorize{true};
 };
 
 }  // namespace gridlock::ui

@@ -80,17 +80,20 @@ void EditorTabManager::refreshBreadcrumbBar() {
     if (!m_breadcrumbBar) return;
     auto* sv = currentSourceCodeView();
     if (!sv) {
-        if (m_lastBreadcrumbValid && m_lastBreadcrumbView.isNull() && m_lastBreadcrumbFile.isEmpty()) {
+        const QString fallbackPath = activeFilePath();
+        const QString wsRoot = fallbackPath.isEmpty() ? QString() : core::ConfigManager::instance().workspacePath();
+        if (m_lastBreadcrumbValid && m_lastBreadcrumbView.isNull() &&
+            m_lastBreadcrumbWsRoot == wsRoot && m_lastBreadcrumbFile == fallbackPath) {
             return;
         }
         m_lastBreadcrumbView.clear();
-        m_lastBreadcrumbWsRoot.clear();
-        m_lastBreadcrumbFile.clear();
+        m_lastBreadcrumbWsRoot = wsRoot;
+        m_lastBreadcrumbFile = fallbackPath;
         m_lastBreadcrumbLine = -1;
         m_lastBreadcrumbRevision = 0;
         m_lastBreadcrumbLarge = false;
         m_lastBreadcrumbValid = true;
-        m_breadcrumbBar->setContext(QString(), QString(), QString(), QString(), false);
+        m_breadcrumbBar->setContext(wsRoot, fallbackPath, QString(), QString(), false);
         return;
     }
     const QString wsRoot = core::ConfigManager::instance().workspacePath();

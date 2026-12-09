@@ -11,12 +11,12 @@
 | Batch | Subsystem Scope | Severity Mix | Status | Progress |
 | :--- | :--- | :---: | :--- | :---: |
 | **UX Batch 1** | MainWindow, Toolbars, StatusBar & Theme System (`UX-001` - `UX-018`) | `10 P1`, `6 P2`, `2 P3` | Complete | `18 / 18` |
-| **UX Batch 2** | Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (`UX-019` - `UX-048`) | `12 P1`, `13 P2`, `5 P3` | In Progress | `15 / 30` |
+| **UX Batch 2** | Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (`UX-019` - `UX-048`) | `12 P1`, `13 P2`, `5 P3` | In Progress | `20 / 30` |
 | **UX Batch 3** | Docks, Execution Control & Build/Diagnostics Views (`UX-049` - `UX-052`, `UX-060`, `UX-063`, `UX-065` - `UX-069`, `UX-073`, `UX-075` - `UX-077`, `UX-080`, `UX-082`) | `5 P1`, `8 P2`, `4 P3` | Pending | `0 / 17` |
 | **UX Batch 4** | MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (`UX-053` - `UX-059`, `UX-061` - `UX-062`, `UX-064`, `UX-070` - `UX-072`, `UX-074`, `UX-078` - `UX-079`, `UX-081`) | `7 P1`, `7 P2`, `3 P3` | Pending | `0 / 17` |
 | **UX Batch 5** | Preferences, Project & Debugger Dialogs (`UX-083` - `UX-093`, `UX-103` - `UX-107`, `UX-115` - `UX-116`) | `11 P1`, `5 P2`, `2 P3` | Pending | `0 / 18` |
 | **UX Batch 6** | Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (`UX-094` - `UX-102`, `UX-108` - `UX-114`) | `9 P1`, `7 P2`, `0 P3` | Pending | `0 / 16` |
-| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`33 / 116` (`28.4%`)** |
+| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`38 / 116` (`32.8%`)** |
 
 ---
 
@@ -83,7 +83,7 @@
 ---
 
 <details open>
-<summary><strong>UX Batch 2: Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (15 / 30 Complete)</strong></summary>
+<summary><strong>UX Batch 2: Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (20 / 30 Complete)</strong></summary>
 
 - [x] **UX-019** (`P1` | Layout/Clipping) - Sticky scope headers occlude primary caret when scrolling upward (`src/ui/editor/EditorViewport.cpp:199-221`)
   - **Problem:** When Sticky Scroll was enabled, navigating upward (Up Arrow, PageUp, Find Previous) into lines covered by pinned scope headers left the active line and caret hidden behind the opaque sticky header overlay.
@@ -154,27 +154,27 @@
 - [x] **UX-041** (`P2` | Affordance/Feedback) - `VimExCommandBar` swallows failed Ex commands and stays open on `Tab` (`src/ui/widgets/editor/VimExCommandBar.cpp:24, 88-137`, `src/ui/views/editor/SourceCodeView.cpp:93-95`)
   - **Problem:** Failed/unknown Ex commands close silently with zero feedback, `Tab` moves focus away leaving the bar floating open, and fixed `28px` height clips enlarged fonts.
   - **Solution:** Added an inline `#vimExErrorLabel` (`showError()` / `clearError()`) to `VimExCommandBar` that keeps the bar open with `E492: Not an editor command` feedback whenever `SourceCodeView::executeExCommand()` returns `false` (clearing automatically on text edits), consumed `Tab`/`Shift+Tab` while closing on `QEvent::FocusOut`, derived bar height from `QFontMetrics(ThemeManager::codeFont())`, and guarded `updatePositionAndStyle()` against re-entrant `QEvent::FontChange` recursion.
-- [ ] **UX-042** (`P2` | Affordance/Feedback) - `ProjectExplorerWidget` uses Nerd Font PUA glyph without tooltip, clips mode buttons, swallows CRUD errors & lacks table empty states (`src/ui/widgets/explorer/ProjectExplorerWidget.cpp:63-94, 125-128, 188-200`, `src/ui/widgets/explorer/ProjectExplorerActions.cpp:371, 668-686`)
+- [x] **UX-042** (`P2` | Affordance/Feedback) - `ProjectExplorerWidget` uses Nerd Font PUA glyph without tooltip, clips mode buttons, swallows CRUD errors & lacks table empty states (`src/ui/widgets/explorer/ProjectExplorerWidget.cpp:63-94, 125-128, 188-200`, `src/ui/widgets/explorer/ProjectExplorerActions.cpp:371, 668-686`)
   - **Problem:** `m_collapseAllBtn` renders Nerd Font PUA `U+F192` (missing-glyph box without Nerd Fonts) with no tooltip; mode buttons clip in narrow sidebars; file create/rename/delete errors fail silently; `SYMBOLS`/`STRINGS` tables have no empty states.
-  - **Planned Fix:** Use a drawn/standard icon + `"Collapse All Folders"` tooltip, compact mode labels with font-metric heights, show `QMessageBox::warning` on CRUD errors, and render empty-state labels.
-- [ ] **UX-043** (`P2` | Affordance/Feedback) - `EditorTabManager` breadcrumb shows `"No file open"` for large CSV/TSV preview tabs (`src/ui/EditorTabManagerSplits.cpp:79-95`)
+  - **Solution:** Replaced the PUA glyph on `#explorerCollapseAllBtn` with a `@2x` theme-aware drawn vector icon and `"Collapse All Folders"` tooltip, sized mode/filter/top-bar controls from `QFontMetrics(ThemeManager::uiFont())` with tooltips and no fixed `24px` cap, surfaced `QMessageBox::warning` when create/rename/delete fails, and painted centered muted empty-state hints in both `SYMBOLS` and `STRINGS` tables.
+- [x] **UX-043** (`P2` | Affordance/Feedback) - `EditorTabManager` breadcrumb shows `"No file open"` for large CSV/TSV preview tabs (`src/ui/EditorTabManagerSplits.cpp:79-95`)
   - **Problem:** `refreshBreadcrumbBar()` only checks `currentSourceCodeView()`, resetting the breadcrumb to `"No file open"` when a `CsvTablePreviewWidget` tab is active.
-  - **Planned Fix:** Fall back to `activeFilePath()` when `currentSourceCodeView()` is null.
+  - **Solution:** Updated `EditorTabManager::refreshBreadcrumbBar()` to fall back to `activeFilePath()` when `currentSourceCodeView()` is null so non-text preview tabs such as `CsvTablePreviewWidget` display their workspace-relative path in `EditorBreadcrumbBar`.
 - [ ] **UX-044** (`P3` | Affordance/Feedback) - `SpackManager` keeps Refresh enabled without backend, lacks placeholder & hardcodes `10pt` monospace (`src/ui/widgets/explorer/SpackManager.cpp:38-66, 116-125`)
   - **Problem:** Clicking Refresh when `m_backend == nullptr` silently no-ops, console has no placeholder text, and `10pt` monospace ignores `ThemeManager::codeFont()`.
   - **Planned Fix:** Gate `m_fetchButton` on `m_backend != nullptr` with tooltip, add placeholder text, and sync `ThemeManager::codeFont()`.
 - [x] **UX-045** (`P3` | Layout/Clipping) - `CsvTablePreviewWidget` hardcodes fixed `24px` table row height (`src/ui/views/editor/CsvTablePreviewWidget.cpp:230-231`)
   - **Problem:** Fixed `24px` row height clips enlarged UI/code fonts.
   - **Solution:** Added `CsvTablePreviewWidget::syncRowHeight()` computing `(std::max)(24, fontMetrics().height() + 8)` across both the widget and table view, and refreshed vertical header `defaultSectionSize` in `changeEvent()` on `QEvent::FontChange`, `QEvent::ApplicationFontChange`, and `QEvent::StyleChange`.
-- [ ] **UX-046** (`P3` | Theme/Contrast) - `FileIconProvider` re-reads `QSettings` on every `icon()` call and has sub-AA badge contrast (`src/ui/widgets/explorer/FileIconProvider.cpp:28-35, 261-264, 281-295`)
+- [x] **UX-046** (`P3` | Theme/Contrast) - `FileIconProvider` re-reads `QSettings` on every `icon()` call and has sub-AA badge contrast (`src/ui/widgets/explorer/FileIconProvider.cpp:28-35, 261-264, 281-295`)
   - **Problem:** `icon()` opens two `QSettings` INI files from disk on every GUI-thread item lookup; white text on yellow/lime/amber fills (`PY` ~2.9:1, `CU` ~3.1:1, `build` ~3.2:1) fails WCAG AA 4.5:1.
-  - **Planned Fix:** Cache `m_colorize` (refreshing on preference changes) and use dark ink or darker badge fills for `PY`, `CU`, and `build`.
-- [ ] **UX-047** (`P3` | Affordance/Feedback) - `SourceCodeView` gutter cursor flickers on execution PC line (`src/ui/views/editor/SourceCodeViewInteraction.cpp:334-335`, `src/ui/views/editor/SourceCodeViewGutter.cpp:478-479`)
+  - **Solution:** Cached the colorize-icons flag in an atomic `FileIconProvider::m_colorize` refreshed via `refreshColorizeSetting()` on construction and `ProjectExplorerWidget::reloadStyle()`, and upgraded `build` (`#b45309` with white), `PY` (`#eab308` with `#0f172a`), and `CU` (`#84cc16` with `#0f172a`) badges to exceed WCAG AA 4.5:1 contrast.
+- [x] **UX-047** (`P3` | Affordance/Feedback) - `SourceCodeView` gutter cursor flickers on execution PC line (`src/ui/views/editor/SourceCodeViewInteraction.cpp:334-335`, `src/ui/views/editor/SourceCodeViewGutter.cpp:478-479`)
   - **Problem:** `lineNumberAreaMouseMoveEvent()` sets `OpenHandCursor`, then `setHoveredGutterLine()` immediately overwrites it with `PointingHandCursor`.
-  - **Planned Fix:** Call `setHoveredGutterLine()` before setting `OpenHandCursor` (or unify cursor selection inside `setHoveredGutterLine()`).
-- [ ] **UX-048** (`P3` | Theme/Contrast) - `ProjectExplorerWidget` dock close/float hover hardcodes translucent white (`src/ui/widgets/explorer/ProjectExplorerWidget.cpp:248-249`)
+  - **Solution:** Unified gutter hover cursor selection inside `SourceCodeView::setHoveredGutterLine()` (picking `Qt::OpenHandCursor` on `m_executionLine`) and called `setHoveredGutterLine()` before updating the cursor in `lineNumberAreaMouseMoveEvent()`.
+- [x] **UX-048** (`P3` | Theme/Contrast) - `ProjectExplorerWidget` dock close/float hover hardcodes translucent white (`src/ui/widgets/explorer/ProjectExplorerWidget.cpp:248-249`)
   - **Problem:** Hovering close/float buttons paints `rgba(255, 255, 255, 0.1)`, invisible on Light themes.
-  - **Planned Fix:** Move hover rule into `reloadStyle()` using `pal.hoverHex`.
+  - **Solution:** Moved `#ProjectExplorerWidget::close-button:hover` and `::float-button:hover` styling into `ProjectExplorerWidget::reloadStyle()` using `ThemePalette::hoverHex`.
 
 </details>
 
