@@ -28,7 +28,11 @@ GridLock is designed to adapt to your workstation: switch between 19 dark and li
 3. Click **`Move Up`** / **`Move Down`** to reorder items, or insert **`Add Spacer (24px)`**, **`Add Flex Spring`**, or **`Add Separator`**.
 4. Click **`Reset Default`** anytime to restore the standard workstation layout.
 
-![Preferences Appearance -> Toolbar layout and spacing editor](screenshots/v088_preferences_toolbar.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/v088_preferences_toolbar-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/v088_preferences_toolbar-light.png">
+  <img alt="Preferences Appearance -> Toolbar layout and spacing editor" src="screenshots/v088_preferences_toolbar-dark.png">
+</picture>
 
 ---
 
@@ -117,9 +121,9 @@ GridLock is designed to adapt to your workstation: switch between 19 dark and li
 | :---: | :---: |
 | ![Catppuccin Latte Light Theme](screenshots/theme_catppuccin_latte.png) | ![Bluloco Light Theme](screenshots/theme_bluloco_light.png) |
 
-| Adwaita Light (`adwaita_light`) | |
+| Adwaita Light (`adwaita_light`) | One Light (`one_light`) |
 | :---: | :---: |
-| ![Adwaita Light Theme](screenshots/theme_adwaita_light.png) | Clean GNOME HIG neutral light palette with `>= 4.5:1` WCAG AA contrast across inline values, Variables, and MPI Diagnostics. |
+| ![Adwaita Light Theme](screenshots/theme_adwaita_light.png) | ![One Light Theme](screenshots/theme_one_light.png) |
 
 | UI Controls & Form Styling (Dark) | UI Controls & Form Styling (Light) |
 | :---: | :---: |

@@ -43,7 +43,11 @@ Open the **`Memory View`** tab in the bottom dock (`Alt+4` -> `Memory View`). En
 
 Inside **`Memory View`**, click **`LIBRARY MEMORY MAP`** in the top bar to switch from the hex dump to the virtual memory profiler.
 
-![Library and Heap Memory Map Profiler showing VMA treemap and breakdown table](screenshots/memory_profiler.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/memory_profiler-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/memory_profiler-light.png">
+  <img alt="Library and Heap Memory Map Profiler showing VMA treemap and breakdown table" src="screenshots/memory_profiler-dark.png">
+</picture>
 
 ### How Memory Attribution Works
 
@@ -77,7 +81,11 @@ Inside **`Memory View`**, click **`LIBRARY MEMORY MAP`** in the top bar to switc
 
 Open **`Tools -> Pointer & Struct Graph Visualizer...`** from the menu bar, or right-click any struct/pointer variable in **`SourceCodeView`** or **`Variables`** and select **`Visualize in Pointer / Struct Graph...`**.
 
-![Pointer and Struct Graph Visualizer showing expanded-width MeshDomain, full-value hover tooltip, mutation diffs, and minimap](screenshots/pointer_graph.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/pointer_graph-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/pointer_graph-light.png">
+  <img alt="Pointer and Struct Graph Visualizer showing expanded-width MeshDomain, full-value hover tooltip, mutation diffs, and minimap" src="screenshots/pointer_graph-dark.png">
+</picture>
 
 ### Operating the Graph Canvas
 
@@ -98,7 +106,11 @@ Open **`Tools -> Pointer & Struct Graph Visualizer...`** from the menu bar, or r
 
 Open **`Tools -> Array & Field Plotter...`** (`Ctrl+Alt+G`) or right-click an array/pointer expression in **`Variables`** to plot live numerical arrays, multi-rank overlays, 2D matrices, and 3D tensors directly from inferior memory.
 
-![Live 1D/2D Array and Field Plotter with previous-stop ghost curve and NaN anomaly marker](screenshots/v087_array_plotter_1d_2d.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/v087_array_plotter_1d_2d-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/v087_array_plotter_1d_2d-light.png">
+  <img alt="Live 1D/2D Array and Field Plotter with previous-stop ghost curve and NaN anomaly marker" src="screenshots/v087_array_plotter_1d_2d-dark.png">
+</picture>
 
 * **Data Types, Slicing & Multi-Rank Overlays**:
   * Supports `double`, `float`, `int32_t`, `int64_t`, `uint8_t`, **`Complex64`**, and **`Complex128`** (`Magnitude`, `Phase`, `Real`, `Imaginary`) with C/C++ `start:end:stride` / `start..end` and Fortran 1-based `(start:end)` / `(r1:r2, c1:c2)` slice notation.
@@ -114,7 +126,11 @@ Open **`Tools -> Array & Field Plotter...`** (`Ctrl+Alt+G`) or right-click an ar
 
 Open **`Tools -> Programmer's Calculator...`** (`Ctrl+Alt+C`), launch `> Programmer's Calculator` from Search Everywhere, or right-click any value/address/byte offset in **`SourceCodeView`**, **`Variables`**, **`Registers`**, **`Memory View`** (using the exact byte under the hex cursor), or **`DisassemblyView`** and select **`Open in Programmer's Calculator`**.
 
-![Floating Programmer's Calculator showing synchronized bases, IEEE-754 float, 64-bit grid, and keypad](screenshots/v087_programmer_calculator.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/v087_programmer_calculator-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/v087_programmer_calculator-light.png">
+  <img alt="Floating Programmer's Calculator showing synchronized bases, IEEE-754 float, 64-bit grid, and keypad" src="screenshots/v087_programmer_calculator-dark.png">
+</picture>
 
 * **Synchronized Multi-Base Readouts**: Edit **`HEX`**, **`DEC`** (signed or unsigned), **`OCT`**, or **`BIN`** and watch all four bases update immediately, alongside live **IEEE-754 `float`/`double`** hex bit-pattern decoding and **ASCII** byte readout.
 * **Word Width, Endianness & Bit Grid**:
@@ -129,7 +145,11 @@ Open **`Tools -> Programmer's Calculator...`** (`Ctrl+Alt+C`), launch `> Program
 
 Switch to the **`BINARY`** perspective (`Alt+3`), press **`Ctrl+Alt+D`** to toggle the side-by-side Source + Disassembly split, or use **`Ctrl+Shift+Alt+3`** (`CFG / ASM Only`) and **`Ctrl+Shift+Alt+4`** (`Decompiler Only`). For the complete central workspace state matrix, see [View Modes and Central Workspace Layout](View-Modes-and-Layout).
 
-![Binary Perspective showing 2D Control Flow Graph with rank badges paired with the Decompiler](screenshots/cfg_decompiler_split.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/cfg_decompiler_split-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/cfg_decompiler_split-light.png">
+  <img alt="Binary Perspective showing 2D Control Flow Graph with rank badges paired with the Decompiler" src="screenshots/cfg_decompiler_split-dark.png">
+</picture>
 
 ### Modes and Navigation (`DisassemblyView`)
 

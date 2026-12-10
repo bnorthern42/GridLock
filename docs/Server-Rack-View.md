@@ -2,7 +2,11 @@
 
 When an 8-rank or 64-rank MPI job stalls, you need to see at a glance which ranks are still running, which stopped at a breakpoint, and which are stuck in a deadlock without switching between terminals one by one. The **Server Rack** panel (in the right-hand dock alongside **Variables**, **Call Stack**, **Registers**, and **Watch**) displays every MPI rank as a compact blade card showing its status badge and live instruction address.
 
-![Server Rack View populated with 8 MPI ranks across execution states](screenshots/server_rack_view_overview.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/server_rack_view_overview-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/server_rack_view_overview-light.png">
+  <img alt="Server Rack View populated with 8 MPI ranks across execution states" src="screenshots/server_rack_view_overview-dark.png">
+</picture>
 
 ---
 
@@ -56,7 +60,11 @@ Right-click any rank card to act directly on that process:
 2. If you have native plugins installed that target the rank list, open the **`Plugin Actions`** submenu to run custom per-rank diagnostics directly against the clicked rank.
 3. Once a rank is focused, toolbar controls (**Continue**, **Step Over**, **Step Into**, **Pause**), **Memory** (`Diff Ranks`), **Array & Field Plotter** (`Ctrl+Alt+G`), and **Pointer Graph** operate directly on that rank.
 
-![Server Rack View filtered to deadlocked and diverged ranks with per-rank context menu](screenshots/server_rack_view_filtered_context.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/server_rack_view_filtered_context-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/server_rack_view_filtered_context-light.png">
+  <img alt="Server Rack View filtered to deadlocked and diverged ranks with per-rank context menu" src="screenshots/server_rack_view_filtered_context-dark.png">
+</picture>
 
 ---
 

@@ -2,7 +2,11 @@
 
 When debugging hybrid MPI + OpenMP scientific applications, raw OS thread IDs (`LWP` numbers) rarely match OpenMP's logical `omp_get_thread_num()` execution hierarchy, and internal OpenMP runtime functions (`GOMP_*`, `__kmp_*`) bury user code deep inside call stacks. GridLock's **OpenMP Inspector** reveals logical parallel regions, teams, barrier waits, and originating `omp task` creation backtraces, backed automatically by `libompd.so` when present on your system and degrading cleanly to GDB/LLDB symbol analysis when `libompd` is unavailable.
 
-![OpenMP Logical Region, Team, Task, and Barrier Inspector paired with collapsed OpenMP runtime frames in Call Stack](screenshots/openmp_ompd_inspector.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/openmp_ompd_inspector-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/openmp_ompd_inspector-light.png">
+  <img alt="OpenMP Logical Region, Team, Task, and Barrier Inspector paired with collapsed OpenMP runtime frames in Call Stack" src="screenshots/openmp_ompd_inspector-dark.png">
+</picture>
 
 ---
 

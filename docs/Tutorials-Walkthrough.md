@@ -11,7 +11,11 @@ This hands-on guide walks you through finding, inspecting, and fixing real paral
 
 If you have never used a multi-process debugger before, start here. Unlike a single-process program, an MPI job runs multiple copies of your binary at the same time, numbered **`Rank 0`**, **`Rank 1`**, **`Rank 2`**, and so on. GridLock lets you pause all of them (or just one rank), compare their variables side by side, and step line by line.
 
-![GridLock top execution toolbar and rank rack](screenshots/tutorial_launch_toolbar.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/tutorial_launch_toolbar-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/tutorial_launch_toolbar-light.png">
+  <img alt="GridLock top execution toolbar and rank rack" src="screenshots/tutorial_launch_toolbar-dark.png">
+</picture>
 
 ### Step 1: Select or Build a Target Binary
 Look at the top-left of the main toolbar (outlined in cyan above):
@@ -138,7 +142,11 @@ In `tutorial/deadlock_ring.cpp`, every rank tries to pass a 64 KB `std::vector<i
    * Click the second icon on the bottom-left vertical tool rail (or press **`Alt+5`**) and select the **`MPI Diagnostics`** tab.
    * Make sure **`DEADLOCK ANALYZER`** is selected in the panel header.
 
-![Deadlock Analyzer wait-for cycle on deadlock_ring.cpp](screenshots/tutorial_deadlock_analyzer.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/tutorial_deadlock_analyzer-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/tutorial_deadlock_analyzer-light.png">
+  <img alt="Deadlock Analyzer wait-for cycle on deadlock_ring.cpp" src="screenshots/tutorial_deadlock_analyzer-dark.png">
+</picture>
 
 5. Read what GridLock found:
    * The status pill turns red: **`STATUS: CYCLE DETECTED`**.
@@ -245,7 +253,11 @@ Not all MPI bugs hang; silent numerical corruption is often harder to catch. `tu
    * Add `step`, `send_right`, `left_ghost`, and `stencil_center` one by one in **`New watch expression...`** (`+ Watch`).
 4. Click **`▶ Run Target`**. All 4 ranks run steps 0, 1, and 2 at full speed and pause together at line 69 on `step == 3`.
 
-![Differential Grid highlighting divergent ghost cell rank](screenshots/tutorial_differential_grid.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/tutorial_differential_grid-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/tutorial_differential_grid-light.png">
+  <img alt="Differential Grid highlighting divergent ghost cell rank" src="screenshots/tutorial_differential_grid-dark.png">
+</picture>
 
 5. Pinpoint the exact origin and spread of the `NaN`:
    * In **`WATCH`**, look at `Rank 2`: `send_right` is **`nan`**, while `left_ghost` on `Rank 2` is still a valid number (`110.0`).
@@ -406,7 +418,11 @@ struct alignas(16) SimdMatrixPacket {
 1. Select **`simd_struct_watch (MPI)`** in **`TARGET:`**, set **`RANKS (-np):`** to **`4`**, and **left-click** the gutter at **line `62`** (`MPI_Allreduce(...)`) and **line `64`** (`std::printf(...)`).
 2. Click **`▶ Run Target`** to pause at line `62` right after `packet` and `local_trace` are computed.
 
-![Registers dock inspecting SIMD vector lanes](screenshots/tutorial_register_simd.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/tutorial_register_simd-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/tutorial_register_simd-light.png">
+  <img alt="Registers dock inspecting SIMD vector lanes" src="screenshots/tutorial_register_simd-dark.png">
+</picture>
 
 3. Inspect CPU & SIMD registers (`RegisterView`):
    * Click the **`REGISTERS`** tab in the top-right dock.
@@ -483,7 +499,11 @@ void performCoordinatorSyscallAndSignalProbe(int rank) {
 1. Open **`tutorial/catchpoint_exceptions.cpp`** (`File -> Open Source File` or `Ctrl+P` -> `catchpoint_exceptions.cpp`), set **`RANKS (-np):`** to **`4`**, and press **`Ctrl+B`** (`Tools -> Build Target`) if not yet compiled.
 2. Press **`Ctrl+Alt+S`** (or choose **`Debug -> Signals & Catchpoints...`**) to open `SignalCatchpointDialog`.
 
-![Signals and Catchpoints dialog configured for Tutorial 8](screenshots/v087_signals_and_catchpoints.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/v087_signals_and_catchpoints-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/v087_signals_and_catchpoints-light.png">
+  <img alt="Signals and Catchpoints dialog configured for Tutorial 8" src="screenshots/v087_signals_and_catchpoints-dark.png">
+</picture>
 
 3. Configure **`SIGUSR1`** in the **`Signal Disposition Matrix`** tab:
    * Type `SIGUSR1` in the filter box and uncheck **`Stop`** while leaving **`Print`** and **`Pass`** checked (or click **`HPC Quiet Defaults`** to quiet `SIGUSR1`, `SIGUSR2`, and `SIGPIPE` in one click).

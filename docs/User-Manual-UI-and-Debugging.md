@@ -2,7 +2,11 @@
 
 This manual documents every workspace perspective, central view mode, menu action, customizable toolbar control, native editor capability, execution control, breakpoint/tracepoint feature, signal/catchpoint manager, copy-on-write checkpoint tool, and inspection dock in GridLock. For a compact lookup table, see [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Reference) and [View Modes and Central Workspace Layout](View-Modes-and-Layout).
 
-![GridLock Debug Perspective Overview](screenshots/workspace_overview.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/workspace_overview-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/workspace_overview-light.png">
+  <img alt="GridLock Debug Perspective Overview" src="screenshots/workspace_overview-dark.png">
+</picture>
 
 ---
 
@@ -12,7 +16,11 @@ Switch perspectives non-destructively from the right side of the main toolbar (`
 
 * **`SOURCE` (`Alt+1`)**: Full-width source editing layout maximizing `EditorTabManager` / `SourceCodeView` (`100%` width, collapsing `DisassemblyView` completely unless toggled via `Ctrl+Alt+D`).
 
-![GridLock Source Perspective with Split PieceTable Editor](screenshots/source_editor_workspace.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/source_editor_workspace-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/source_editor_workspace-light.png">
+  <img alt="GridLock Source Perspective with Split PieceTable Editor" src="screenshots/source_editor_workspace-dark.png">
+</picture>
 * **`DEBUG` (`Alt+2`)**: Side-by-side **Source + Assembly (`DisassemblyView`) split** synchronized to the focused rank's current PC (keeping `#decompilerPageContainer` collapsed unless `showDecompilerWithSource()` is enabled), paired with `Variables`, `CALL STACK`, `SERVER RACK`, `WATCH`, `REGISTERS`, and the active bottom console dock.
 * **`BINARY` (`Alt+3`)**: Full-width binary reverse-engineering layout hiding `EditorTabManager` and exposing `AddressNavToolbar` + `DisassemblyView` in 50/50 **`SPLIT (CFG+DECOMP)`** mode (2D basic-block Control Flow Graph paired with the pseudo-C/C++ decompiler). Inside `DisassemblyView`, switch sub-modes anytime via **`SPLIT`** (`Ctrl+Alt+D`), **`CFG / ASM`** (`Ctrl+Shift+Alt+3`), or **`DECOMPILER`** (`Ctrl+Shift+Alt+4`).
 * **MPI Docks (`Alt+5` & Dock Tabs)**: **Server Rack**, **Collective Alignment**, **Message Queues**, and **MPI Diagnostics** stay directly accessible from the right/bottom dock tabs (`Alt+5` for bottom **MPI Diagnostics**) and the `View` menu across all three perspectives.
@@ -22,11 +30,15 @@ For the complete state-sync matrix, splitter ratio persistence, and automatic so
 
 ### Multi-Scope Search Everywhere (`CommandPaletteDialog`)
 
-![Search Everywhere showing tabbed scopes, 2-line rows, S/M/L/XL size toggle, and 35-line numbered context preview](screenshots/v088_search_everywhere.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/v088_search_everywhere-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/v088_search_everywhere-light.png">
+  <img alt="Search Everywhere showing tabbed scopes, 2-line rows, S/M/L/XL size toggle, and 35-line numbered context preview" src="screenshots/v088_search_everywhere-dark.png">
+</picture>
 
-| Search Everywhere (Dark Theme) | Scope Filter Chips (`All / Files / Symbols / Text / Actions / Ranks`) |
+| Standalone Scoped Search (`All` / `Symbols`) | Regex & Case Filter Chips (`Aa` / `W` / `.*`) |
 | :---: | :---: |
-| ![Search Everywhere Dark Theme](screenshots/search_everywhere_dark.png) | ![Search Everywhere Scope Filters](screenshots/search_everywhere_filters.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/search_everywhere-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/search_everywhere-light.png"><img alt="Search Everywhere Standalone Scopes" src="screenshots/search_everywhere-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/search_everywhere_filters-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/search_everywhere_filters-light.png"><img alt="Search Everywhere Scope Filters" src="screenshots/search_everywhere_filters-dark.png"></picture> |
 
 * **`Double Shift`** (or the toolbar magnifying-glass button): Opens **Search Everywhere** in **`All`** scope across workspace files, AST/`clangd`/ELF symbols, live source line grep matches, menu/shortcut actions, themes, and MPI ranks.
 * **`Ctrl+P`** (`File -> Quick Open`): Opens Search Everywhere pre-filtered to **`Files`**.
@@ -142,7 +154,11 @@ When an MPI rank pauses inside an external library without local DWARF line info
   * When paused, `InlineRankLensService` (`View -> Inline Rank Value Lenses`) renders compact per-rank variable summaries (`// r0: norm=3.2e-9 | r1..3: norm=3.4e-9`) as end-of-line `AnchorStore` virtual text, collapsing identical rank values into range notation.
   * `ClangdLspClient` provides wavy diagnostic underlines, `Ctrl+Space` autocomplete (`LspCompletionPopup`), `400 ms` Doxygen/type hover cards, **`F12`** Go to Definition, `findReferences`, and cross-file `renameSymbol`.
 
-![clangd LSP Autocomplete Popup inside SourceCodeView](screenshots/lsp_autocomplete_popup.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/lsp_autocomplete_popup-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/lsp_autocomplete_popup-light.png">
+  <img alt="clangd LSP Autocomplete Popup inside SourceCodeView" src="screenshots/lsp_autocomplete_popup-dark.png">
+</picture>
 
 ---
 
@@ -150,15 +166,27 @@ When an MPI rank pauses inside an external library without local DWARF line info
 
 ### Gutter Interactions, `BreakpointsDockWidget` & `ConditionalBreakpointDialog`
 
-![Cursor-Anchored Conditional Breakpoint Popover at line 34 of deadlock_ring.cpp](screenshots/breakpoint_popover.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/breakpoint_popover-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/breakpoint_popover-light.png">
+  <img alt="Cursor-Anchored Conditional Breakpoint Popover at line 34 of deadlock_ring.cpp" src="screenshots/breakpoint_popover-dark.png">
+</picture>
 
 * **Line, Conditional, Rank-Scoped & Temporary Breakpoints**: Left-click the editor gutter (or press `F9`) to toggle a breakpoint; right-click to open **`ConditionalBreakpointDialog`** for non-destructive **`Enabled`** toggles (`-break-enable`/`-break-disable`), **`Temporary (one-shot tbreak)`** (`-break-insert -t`), **`Suspend: All | Rank / Thread`**, **`Condition:`**, **`Ignore:`**, **`GDB Commands on Hit`**, and **`Execution Control Center...`** (which commits quick edits and opens **`ExecutionControlDock`** pre-focused on that event point).
 * **Unified Execution Control Center (`ExecutionControlDock`, `Ctrl+Shift+B`)**: Open via **`View -> Execution Control Center`**, Command Palette (`View: Execution Control Center`), or the gutter popover to inspect and filter **Breakpoints**, **Watchpoints**, **Catchpoints**, **Tracepoints**, **MPI Events**, and **Dependencies** with live category badge counts, a 4-column `Type | Target | Scope | Hits` table, a 5-tab detail card (`General`, `Conditions`, `Scope`, `Actions`, `Dependencies`) with action pills, and dedicated views for **Signal Disposition**, **Execution Scope**, **Checkpoints**, **Snapshots**, **Hit History**, **Groups & Presets**, and **Defaults**.
 * **Universal Create Event Point Dialog (`EventPointEditorDialog`)**: Click **`+ New Event Point`** inside `ExecutionControlDock` (or run **`Debug: Create Event Point...`** in the Command Palette) to create source breakpoints, pending symbolic breakpoints, hardware data watchpoints (`Write`, `Read`, `Read/Write`), catchpoints (`C++ throw`, `C++ catch`, `syscall`, `fork`, `exec`), non-stopping tracepoints/logpoints, and MPI event points in one unified workflow with rank/thread trigger scopes, a 10-action on-hit checklist gated by `BackendCapabilities`, a live **Configuration preview** card, and one-click **Copy example configuration** TOML export.
 
-![Unified Execution Control Center](screenshots/execution_control_center.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/execution_control_center-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/execution_control_center-light.png">
+  <img alt="Unified Execution Control Center" src="screenshots/execution_control_center-dark.png">
+</picture>
 
-![Universal Create Event Point Dialog](screenshots/create_event_point_dialog.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/create_event_point_dialog-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/create_event_point_dialog-light.png">
+  <img alt="Universal Create Event Point Dialog" src="screenshots/create_event_point_dialog-dark.png">
+</picture>
 
 ### Action Pipelines & Event-Point Hit Actions
 

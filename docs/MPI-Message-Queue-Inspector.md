@@ -2,6 +2,12 @@
 
 GridLock's **MPI Message Queue Inspector** (`MpirMessageQueueAdapter` + `MpiMessageQueueWidget`) diagnoses point-to-point stalls, tag mismatches, off-by-one partner ranks, and unexpected message backlogs using the standard **`MPIR` / `mqs_`** debugger queue interface (`libompi_dbg_msgq.so` for OpenMPI and `libtvmpich.so` for MPICH/MVAPICH/Intel MPI), alongside GridLock's optional `libgridlock_pmpi.so` shared-memory sidecar.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/mpi_message_queue_inspector-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/mpi_message_queue_inspector-light.png">
+  <img alt="MPI Message Queue Inspector showing posted receives, pending sends, unexpected messages, and tag mismatch diagnostics" src="screenshots/mpi_message_queue_inspector-dark.png">
+</picture>
+
 ---
 
 ## Standard `MPIR` / `mqs_` Architecture

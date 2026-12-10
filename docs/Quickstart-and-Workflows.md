@@ -39,7 +39,11 @@ This guide covers the five main workflows in GridLock (`v0.14.2`): local MPI deb
 * **`File -> New Project...` (`Ctrl+Shift+N`):** Single-screen split-pane dialog (`1040x760`) that scaffolds ready-to-debug HPC workspaces (`MPI C++23`, `MPI C17`, `MPI + OpenMP Hybrid`, `Fortran MPI`, `Import Existing Source Tree`, and `Existing Binary / Slurm Target`) across `CMake` (`CMAKE_EXPORT_COMPILE_COMMANDS ON`), `Meson`, `Makefile`, or `Single-File` compilation. Synthesizes `<BaseLocation>/<ProjectName>` live, probes host compilers/debuggers, configures MPI launcher dialect (`Auto`, `OpenMPI`, `MPICH / Hydra`, `Custom`), rank count (`-np` spinbox with one-click `2` / `4` / `8` / `16` / `32` presets), and topology/binding flags in a collapsible drawer, writes `.gridlock/settings.toml` and `.gridlock/workspace.toml`, opens the primary source file with a starter breakpoint, and leaves the workspace ready to build and debug with `F5`.
 * **`File -> Project Settings`:** Edits `Target Binary`, per-target `Program Arguments`, `Working Directory`, `MPI Ranks (-np)` (`1..1024`), and extra `MPI Args` for the current workspace.
 
-![New Project Dialog](screenshots/new_project_dialog.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/new_project_dialog-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/new_project_dialog-light.png">
+  <img alt="New Project Dialog" src="screenshots/new_project_dialog-dark.png">
+</picture>
 
 ### Save and Restore Named Session Snapshots (`File -> Session Snapshots`)
 
@@ -73,7 +77,11 @@ All automation flags are validated up front (`--ranks` / `-np` in `1..4096`, pos
 
 Open **`File -> Attach to Process...`** (or press **`Ctrl+Alt+P`**) and stay on the first tab: **`Local Processes (/proc)`**.
 
-![Attach to Running Process Dialog showing MPI Job grouping and ptrace_scope banner](screenshots/attach_process.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/attach_process-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/attach_process-light.png">
+  <img alt="Attach to Running Process Dialog showing MPI Job grouping and ptrace_scope banner" src="screenshots/attach_process-dark.png">
+</picture>
 
 ### How `/proc` MPI Job Grouping Works
 
@@ -113,7 +121,11 @@ All sibling ranks belonging to the same job appear under an expandable **`MPI Jo
 
 Open **`File -> Attach to Process...`** (`Ctrl+Alt+P`) and switch to Tab 2: **`Remote Target (gdbserver / QEMU)`**.
 
-![Attach to Remote Target Dialog showing multi-rank localhost port range and gdb-multiarch](screenshots/attach_remote.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/attach_remote-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/attach_remote-light.png">
+  <img alt="Attach to Remote Target Dialog showing multi-rank localhost port range and gdb-multiarch" src="screenshots/attach_remote-dark.png">
+</picture>
 
 ### Endpoint Syntax
 
@@ -159,7 +171,11 @@ The **`Endpoint(s):`** field accepts three forms (ports must satisfy `1 <= start
 
 Open **`Edit -> Preferences`** (`Ctrl+,`) to configure MPI hostfiles, environment variables, SSH credentials, and SLURM batch scripts.
 
-![Preferences Dialog showing 16-directive SLURM batch script auto-detection](screenshots/preferences_slurm_autodetect.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/preferences_slurm_autodetect-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/preferences_slurm_autodetect-light.png">
+  <img alt="Preferences Dialog showing 16-directive SLURM batch script auto-detection" src="screenshots/preferences_slurm_autodetect-dark.png">
+</picture>
 
 ### `HPC / Cluster` Page (Local & Multi-Node `mpirun`)
 

@@ -18,7 +18,11 @@
 
 ---
 
-![GridLock workspace overview](docs/screenshots/workspace_overview.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/workspace_overview-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/workspace_overview-light.png">
+  <img alt="GridLock workspace overview" src="docs/screenshots/workspace_overview-dark.png">
+</picture>
 
 ---
 
@@ -82,34 +86,34 @@ nix develop
 
 | Unified Execution Control Center | Universal Create Event Point Dialog |
 | :---: | :---: |
-| ![Unified Execution Control Center](docs/screenshots/execution_control_center.png) | ![Universal Create Event Point Dialog](docs/screenshots/create_event_point_dialog.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/execution_control_center-dark.png"><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/execution_control_center-light.png"><img alt="Unified Execution Control Center" src="docs/screenshots/execution_control_center-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/create_event_point_dialog-dark.png"><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/create_event_point_dialog-light.png"><img alt="Universal Create Event Point Dialog" src="docs/screenshots/create_event_point_dialog-dark.png"></picture> |
 
 | MPI Deadlock & Collective Analyzer | Scientific Array Visualization |
 | :---: | :---: |
-| ![MPI Deadlock Analyzer](docs/screenshots/mpi_diagnostics_docsets.png) | ![Scientific Array Visualization](docs/screenshots/v087_array_plotter_1d_2d.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/mpi_diagnostics_docsets-dark.png"><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/mpi_diagnostics_docsets-light.png"><img alt="MPI Deadlock Analyzer" src="docs/screenshots/mpi_diagnostics_docsets-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/v087_array_plotter_1d_2d-dark.png"><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/v087_array_plotter_1d_2d-light.png"><img alt="Scientific Array Visualization" src="docs/screenshots/v087_array_plotter_1d_2d-dark.png"></picture> |
 
 | Pointer Graph Visualizer | Control Flow Graph & Decompiler |
 | :---: | :---: |
-| ![Pointer Graph Visualizer](docs/screenshots/pointer_graph.png) | ![Control Flow Graph and Decompiler](docs/screenshots/cfg_decompiler_split.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/pointer_graph-dark.png"><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/pointer_graph-light.png"><img alt="Pointer Graph Visualizer" src="docs/screenshots/pointer_graph-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/cfg_decompiler_split-dark.png"><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/cfg_decompiler_split-light.png"><img alt="Control Flow Graph and Decompiler" src="docs/screenshots/cfg_decompiler_split-dark.png"></picture> |
 
 <details>
 <summary><strong>More Screenshots</strong></summary>
 
 | Memory Profiler | Attach to Running MPI Job |
 | :---: | :---: |
-| ![Memory Profiler](docs/screenshots/memory_profiler.png) | ![Attach to Running MPI Job](docs/screenshots/attach_process.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/memory_profiler-dark.png"><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/memory_profiler-light.png"><img alt="Memory Profiler" src="docs/screenshots/memory_profiler-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/attach_process-dark.png"><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/attach_process-light.png"><img alt="Attach to Running MPI Job" src="docs/screenshots/attach_process-dark.png"></picture> |
 
 | Search Everywhere (`Double Shift` / `Ctrl+P`) | Conditional Breakpoint Popover |
 | :---: | :---: |
-| ![Search Everywhere](docs/screenshots/v088_search_everywhere.png) | ![Conditional Breakpoint Popover](docs/screenshots/breakpoint_popover.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/v088_search_everywhere-dark.png"><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/v088_search_everywhere-light.png"><img alt="Search Everywhere" src="docs/screenshots/v088_search_everywhere-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/breakpoint_popover-dark.png"><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/breakpoint_popover-light.png"><img alt="Conditional Breakpoint Popover" src="docs/screenshots/breakpoint_popover-dark.png"></picture> |
 
 | DWARF Struct Layout & Cache-Line Inspector | Typed `(StructType*)0x...` Memory Overlay |
 | :---: | :---: |
-| ![DWARF Struct Layout and Cache-Line Inspector](docs/screenshots/dwarf_struct_layout_inspector.png) | ![Typed Struct Memory Overlay](docs/screenshots/memview_typed_struct_overlay.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dwarf_struct_layout_inspector-dark.png"><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/dwarf_struct_layout_inspector-light.png"><img alt="DWARF Struct Layout and Cache-Line Inspector" src="docs/screenshots/dwarf_struct_layout_inspector-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/memview_typed_struct_overlay-dark.png"><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/memview_typed_struct_overlay-light.png"><img alt="Typed Struct Memory Overlay" src="docs/screenshots/memview_typed_struct_overlay-dark.png"></picture> |
 
 | Merged Parallel Stack Tree & Rank Sub-Groups | OpenMP Logical Region & Barrier Inspector (OMPD) |
 | :---: | :---: |
-| ![Merged Parallel Stack Tree](docs/screenshots/merged_parallel_stack_tree.png) | ![OpenMP OMPD Inspector](docs/screenshots/openmp_ompd_inspector.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/merged_parallel_stack_tree-dark.png"><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/merged_parallel_stack_tree-light.png"><img alt="Merged Parallel Stack Tree" src="docs/screenshots/merged_parallel_stack_tree-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/openmp_ompd_inspector-dark.png"><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/openmp_ompd_inspector-light.png"><img alt="OpenMP OMPD Inspector" src="docs/screenshots/openmp_ompd_inspector-dark.png"></picture> |
 
 Browse the full [Screenshot Gallery](docs/Gallery.md) for checkpoints, signals, calculator, remote target dialogs, and all 19 themes.
 

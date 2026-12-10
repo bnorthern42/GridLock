@@ -2,6 +2,12 @@
 
 A concise command reference and curated learning directory for GNU GDB (`GDB/MI3`), mapped to GridLock's graphical debugging workstation and built-in **GDB Console**.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/gdb_mi_console-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/gdb_mi_console-light.png">
+  <img alt="Interactive multi-rank GDB/MI console tab inside GridLock" src="screenshots/gdb_mi_console-dark.png">
+</picture>
+
 ---
 
 ## 1. Quick-Start & Compilation Flags

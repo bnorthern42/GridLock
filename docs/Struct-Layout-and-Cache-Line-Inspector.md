@@ -2,7 +2,11 @@
 
 Compiler alignment rules can silently bloat C and C++ data structures with hidden padding bytes, and a single hot scalar straddling a 64-byte L1 cache-line boundary can trigger false sharing across OpenMP worker threads. GridLock pairs a built-in DWARF struct layout and cache-line analyzer with live typed memory overlays so you can spot wasted padding, eliminate cache-line splits, and inspect raw heap buffers using real struct field names and values.
 
-![Struct Layout and 64-Byte Cache-Line Inspector analyzing HaloParticle](screenshots/dwarf_struct_layout_inspector.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/dwarf_struct_layout_inspector-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/dwarf_struct_layout_inspector-light.png">
+  <img alt="Struct Layout and 64-Byte Cache-Line Inspector analyzing HaloParticle" src="screenshots/dwarf_struct_layout_inspector-dark.png">
+</picture>
 
 ---
 
@@ -29,7 +33,11 @@ Compiler alignment rules can silently bloat C and C++ data structures with hidde
 
 **Why use it:** Replace raw hexadecimal bytes in **Memory View** with decoded field names, types, live values, and padding holes in one step.
 
-![Memory View displaying a live typed (Particle*)0x00404000 overlay alongside hex and ASCII rows](screenshots/memview_typed_struct_overlay.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/memview_typed_struct_overlay-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/memview_typed_struct_overlay-light.png">
+  <img alt="Memory View displaying a live typed (Particle*)0x00404000 overlay alongside hex and ASCII rows" src="screenshots/memview_typed_struct_overlay-dark.png">
+</picture>
 
 1. Open the **Memory View** tab under **Debug** in the bottom tool rail and select **HEX DUMP**.
 2. In the **Addr:** box, type a C-style typed pointer cast around a target hex address or expression, for example:

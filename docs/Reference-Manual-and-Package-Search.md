@@ -16,7 +16,11 @@ When you are paused inside an unfamiliar MPI collective, x86-64 instruction, or 
 > [!TIP]
 > Right-clicking a symbol in the **Source Editor** or **Disassembly** view and looking up its documentation automatically strips dynamic-linker suffixes like `@plt` and `@got` before opening the matching manual card.
 
-![Reference Manual Docsets Tab showing MPI_Send documentation](screenshots/reference_manual_docsets.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/reference_manual_docsets-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/reference_manual_docsets-light.png">
+  <img alt="Reference Manual Docsets Tab showing MPI_Send documentation" src="screenshots/reference_manual_docsets-dark.png">
+</picture>
 
 ---
 
@@ -39,7 +43,11 @@ GridLock ships with built-in offline reference cards for MPI-3.1, x86-64 instruc
 2. Type a function or section query (for example, `pthread_create`, `MPI_Init`, `printf`, or `3 malloc`) and press **Enter**.
 3. GridLock runs `man -Thtml` asynchronously and styles the output to match your active dark or light theme. If a host `man` page is not installed, GridLock automatically falls back to its built-in offline reference card when available.
 
-![Reference Manual Man Pages Tab rendering pthread_create](screenshots/reference_manual_manpage.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/reference_manual_manpage-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/reference_manual_manpage-light.png">
+  <img alt="Reference Manual Man Pages Tab rendering pthread_create" src="screenshots/reference_manual_manpage-dark.png">
+</picture>
 
 ---
 
@@ -56,7 +64,11 @@ GridLock ships with built-in offline reference cards for MPI-3.1, x86-64 instruc
 4. Type a query (such as `mpi` or `fftw`) and click **`Search`** (or press **Enter**) to run the local + asynchronous repository search without mid-keystroke queries.
 5. Switch output layouts anytime using **`Table`** (structured columns), **`List`** (compact scannable rows), or **`Raw`** (full backend CLI transcript). Click **`Refresh`** after installing new packages or Spack specs to re-index the local cache.
 
-![HPC Package Manager Search in Table View](screenshots/hpc_package_manager_search.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/hpc_package_manager_search-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/hpc_package_manager_search-light.png">
+  <img alt="HPC Package Manager Search in Table View" src="screenshots/hpc_package_manager_search-dark.png">
+</picture>
 
 ---
 

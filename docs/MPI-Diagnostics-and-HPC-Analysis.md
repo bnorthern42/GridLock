@@ -2,7 +2,11 @@
 
 Parallel MPI bugs rarely fail on a single process in isolation: one rank blocks inside `MPI_Bcast` while another waits in `MPI_Barrier`, or a boundary-halo bug corrupts values on Rank 3 alone. GridLock brings multi-rank process control, automated deadlock and collective-divergence detection, and cross-rank variable diffing together so you can diagnose parallel stalls in minutes.
 
-![MPI Diagnostics Panel highlighting a 4-rank circular wait cycle](screenshots/mpi_diagnostics_docsets.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/mpi_diagnostics_docsets-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/mpi_diagnostics_docsets-light.png">
+  <img alt="MPI Diagnostics Panel highlighting a 4-rank circular wait cycle" src="screenshots/mpi_diagnostics_docsets-dark.png">
+</picture>
 
 ---
 
@@ -19,9 +23,17 @@ Parallel MPI bugs rarely fail on a single process in isolation: one rank blocks 
 4. Inspect the **`DEADLOCK ANALYZER`** table to see each rank's OS PID, state, active MPI routine, peer/target, communicator, and `file:line` caller location. Use the filter box in the header bar to narrow large runs by rank ID, primitive, or communicator.
 5. **Double-click** any stalled row (or alert entry at the bottom) to focus that rank and jump both the **Source Editor** and **Disassembly** view directly to your caller line (skipping internal `MPI_*` / `PMPI_*` library frames automatically).
 
-![Bottom Tool Rail in MPI Diagnostics Mode](screenshots/tool_rail_mpi_diagnostics.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/tool_rail_mpi_diagnostics-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/tool_rail_mpi_diagnostics-light.png">
+  <img alt="Bottom Tool Rail in MPI Diagnostics Mode" src="screenshots/tool_rail_mpi_diagnostics-dark.png">
+</picture>
 
-![MPI Collective Alignment Matrix](screenshots/mpi_collective_queue_inspector.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/mpi_collective_queue_inspector-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/mpi_collective_queue_inspector-light.png">
+  <img alt="MPI Collective Alignment Matrix" src="screenshots/mpi_collective_queue_inspector-dark.png">
+</picture>
 
 ### How Deadlock Detection Works
 
@@ -40,7 +52,11 @@ flowchart LR
 
 When 8 or 64 ranks stop in different functions, stepping through call stacks one rank at a time is slow. Use the STAT-style **Merged Tree** mode inside the **Call Stack** dock to compare all active ranks in a single prefix trie:
 
-![Call Stack dock in Merged Tree mode isolating straggler ranks alongside Diverged execution scope](screenshots/merged_parallel_stack_tree.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/merged_parallel_stack_tree-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/merged_parallel_stack_tree-light.png">
+  <img alt="Call Stack dock in Merged Tree mode isolating straggler ranks alongside Diverged execution scope" src="screenshots/merged_parallel_stack_tree-dark.png">
+</picture>
 
 1. Pause the cluster (`F6` or **Debug -> Pause All Ranks**).
 2. In the **Call Stack** dock header bar, click **`Merged Tree`** (next to **`Single`**).

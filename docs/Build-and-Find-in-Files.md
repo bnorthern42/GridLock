@@ -8,7 +8,11 @@ GridLock integrates both **compiler build diagnostics** and **workspace-wide Fin
 
 All build triggers in GridLock—toolbar **`Build`** (`Ctrl+B`), the toolbar **Build** dropdown menu, **`Tools -> Build Target / Clean Target / Rebuild Target / Reconfigure Build Directory`**, and pre-launch compilation when clicking **`Run`**—route exclusively into the **`Build`** tab inside `#BottomConsoleTabs`.
 
-![Unified Build tab showing side-by-side diagnostics table, raw compiler log, and active checked filter toggles](screenshots/build_diagnostics_splitter.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/build_diagnostics_splitter-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/build_diagnostics_splitter-light.png">
+  <img alt="Unified Build tab showing side-by-side diagnostics table, raw compiler log, and active checked filter toggles" src="screenshots/build_diagnostics_splitter-dark.png">
+</picture>
 
 ### Key Capabilities
 
@@ -21,7 +25,11 @@ All build triggers in GridLock—toolbar **`Build`** (`Ctrl+B`), the toolbar **B
 * **Source Navigation & Squiggles:** Double-clicking any diagnostic row jumps straight to the file, line, and column in `SourceCodeView` alongside inline diagnostic squiggles.
 * **Toolbar Build Dropdown:** Click the dropdown arrow next to **`Build`** on the main toolbar for one-click access to **`Build Target (Ctrl+B)`**, **`Clean Target`**, **`Rebuild Target`**, and **`Reconfigure Build Directory`**.
 
-![Toolbar Build split-button menu open above the unified Build tab](screenshots/build_menu.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/build_menu-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/build_menu-light.png">
+  <img alt="Toolbar Build split-button menu open above the unified Build tab" src="screenshots/build_menu-dark.png">
+</picture>
 
 ---
 
@@ -29,7 +37,11 @@ All build triggers in GridLock—toolbar **`Build`** (`Ctrl+B`), the toolbar **B
 
 **`Find in Files`** lives natively inside `#BottomConsoleTabs` alongside `Build`, `Program Output`, `GDB Console`, `Memory View`, and `Evaluator`.
 
-![Find in Files tab inside the unified bottom panel with grouped matches, Replace input, and active Aa toggle](screenshots/find_in_files_bottom_tab.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/find_in_files_bottom_tab-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/find_in_files_bottom_tab-light.png">
+  <img alt="Find in Files tab inside the unified bottom panel with grouped matches, Replace input, and active Aa toggle" src="screenshots/find_in_files_bottom_tab-dark.png">
+</picture>
 
 ### Opening Find in Files
 

@@ -1,6 +1,6 @@
 # GridLock Screenshot Gallery
 
-Extended visual tour of GridLock's workstation tools, preferences, remote debugging dialogs, and themes. See the [README](https://github.com/bnorthern42/GridLock#screenshot-gallery) for the primary parallel debugging and analysis highlights.
+Extended visual tour of GridLock's workstation tools, preferences, remote debugging dialogs, and themes. Every feature preview adapts automatically to Light and Dark mode. See the [README](https://github.com/bnorthern42/GridLock#screenshot-gallery) for the primary parallel debugging and analysis highlights.
 
 ---
 
@@ -8,52 +8,54 @@ Extended visual tour of GridLock's workstation tools, preferences, remote debugg
 
 | Search Everywhere (`Double Shift` / `Ctrl+P`) | Customizable Toolbar Layout (`Appearance -> Toolbar`) |
 | :---: | :---: |
-| ![Search Everywhere showing tabbed scopes, 2-line rows, S/M/L/XL size toggle, and 35-line numbered context preview](screenshots/v088_search_everywhere.png) | ![Preferences Appearance -> Toolbar showing item reordering, 24px spacers, flex springs, and separators](screenshots/v088_preferences_toolbar.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/v088_search_everywhere-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/v088_search_everywhere-light.png"><img alt="Search Everywhere showing tabbed scopes, 2-line rows, S/M/L/XL size toggle, and 35-line numbered context preview" src="screenshots/v088_search_everywhere-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/v088_preferences_toolbar-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/v088_preferences_toolbar-light.png"><img alt="Preferences Appearance -> Toolbar showing item reordering, 24px spacers, flex springs, and separators" src="screenshots/v088_preferences_toolbar-dark.png"></picture> |
 
 | Line-Anchored Conditional Breakpoint & Logpoint Popover | Bottom Tool-Window Rail (`Debug` Mode) |
 | :---: | :---: |
-| ![Conditional Breakpoint Popover anchored to line 34 of deadlock_ring.cpp](screenshots/breakpoint_popover.png) | ![Bottom Tool Rail in Debug mode showing Build, Program Output, Find in Files, GDB Console, Memory View, and Evaluator](screenshots/tool_rail_debug_tabs.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/breakpoint_popover-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/breakpoint_popover-light.png"><img alt="Conditional Breakpoint Popover anchored to line 34 of deadlock_ring.cpp" src="screenshots/breakpoint_popover-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/tool_rail_debug_tabs-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/tool_rail_debug_tabs-light.png"><img alt="Bottom Tool Rail in Debug mode showing Build, Program Output, Find in Files, GDB Console, Memory View, and Evaluator" src="screenshots/tool_rail_debug_tabs-dark.png"></picture> |
 
 | Unified Build Diagnostics & Side-by-Side Splitter | Find in Files (`Ctrl+Shift+F` / `Ctrl+Shift+H`) |
 | :---: | :---: |
-| ![Build tab inside BottomConsoleTabs with side-by-side diagnostics table, raw compiler log, and checked filter toggles](screenshots/build_diagnostics_splitter.png) | ![Find in Files tab inside BottomConsoleTabs with grouped matches, Replace input, and active Aa toggle](screenshots/find_in_files_bottom_tab.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/build_diagnostics_splitter-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/build_diagnostics_splitter-light.png"><img alt="Build tab inside BottomConsoleTabs with side-by-side diagnostics table, raw compiler log, and checked filter toggles" src="screenshots/build_diagnostics_splitter-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/find_in_files_bottom_tab-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/find_in_files_bottom_tab-light.png"><img alt="Find in Files tab inside BottomConsoleTabs with grouped matches, Replace input, and active Aa toggle" src="screenshots/find_in_files_bottom_tab-dark.png"></picture> |
 
-| Toolbar Build Dropdown Menu | Bottom Tool Rail (`MPI` / OpenMP OMPD Mode) |
+| Toolbar Build Dropdown Menu | Interactive Multi-Rank GDB/MI Console |
 | :---: | :---: |
-| ![Toolbar Build split-button menu open above the unified Build tab](screenshots/build_menu.png) | ![OpenMP Logical Region, Team, Task, and Barrier Inspector paired with collapsed OpenMP runtime frames in Call Stack](screenshots/openmp_ompd_inspector.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/build_menu-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/build_menu-light.png"><img alt="Toolbar Build split-button menu open above the unified Build tab" src="screenshots/build_menu-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/gdb_mi_console-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/gdb_mi_console-light.png"><img alt="Interactive multi-rank GDB/MI console tab with broadcast command history" src="screenshots/gdb_mi_console-dark.png"></picture> |
 
 | Merged Parallel Stack Tree & Sub-Groups | DWARF Struct Layout & 64-Byte Cache-Line Inspector |
 | :---: | :---: |
-| ![Call Stack dock in Merged Tree mode isolating straggler ranks alongside Diverged execution scope](screenshots/merged_parallel_stack_tree.png) | ![Struct Layout and 64-Byte Cache-Line Inspector analyzing HaloParticle](screenshots/dwarf_struct_layout_inspector.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/merged_parallel_stack_tree-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/merged_parallel_stack_tree-light.png"><img alt="Call Stack dock in Merged Tree mode isolating straggler ranks alongside Diverged execution scope" src="screenshots/merged_parallel_stack_tree-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/dwarf_struct_layout_inspector-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/dwarf_struct_layout_inspector-light.png"><img alt="Struct Layout and 64-Byte Cache-Line Inspector analyzing HaloParticle" src="screenshots/dwarf_struct_layout_inspector-dark.png"></picture> |
 
-| Typed Struct Memory Overlay in `Memory View` | |
+| Typed Struct Memory Overlay in `Memory View` | OpenMP Logical Region & Barrier Inspector (OMPD) |
 | :---: | :---: |
-| ![Memory View displaying a live typed (Particle*)0x00404000 overlay alongside hex and ASCII rows](screenshots/memview_typed_struct_overlay.png) | Typed struct overlays decode DWARF field offsets, padding holes, and live values directly beside hex and ASCII rows. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/memview_typed_struct_overlay-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/memview_typed_struct_overlay-light.png"><img alt="Memory View displaying a live typed (Particle*)0x00404000 overlay alongside hex and ASCII rows" src="screenshots/memview_typed_struct_overlay-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/openmp_ompd_inspector-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/openmp_ompd_inspector-light.png"><img alt="OpenMP Logical Region, Team, Task, and Barrier Inspector paired with collapsed OpenMP runtime frames in Call Stack" src="screenshots/openmp_ompd_inspector-dark.png"></picture> |
 
 ---
 
-## Remote Targets, Slurm & HPC Package Discovery
+## Remote Targets, MPI Queues, Slurm & HPC Package Discovery
 
 | Remote GDB Target (`qemu-user -g` / `gdbserver`) | 16-Directive `#SBATCH` Batch Script Importer (Experimental / Untested) |
 | :---: | :---: |
-| ![Remote Target dialog expanding localhost:1234..1237 with gdb-multiarch](screenshots/attach_remote.png) | ![Preferences dialog showing 16 auto-detected SLURM batch directives](screenshots/preferences_slurm_autodetect.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/attach_remote-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/attach_remote-light.png"><img alt="Remote Target dialog expanding localhost:1234..1237 with gdb-multiarch" src="screenshots/attach_remote-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/preferences_slurm_autodetect-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/preferences_slurm_autodetect-light.png"><img alt="Preferences dialog showing 16 auto-detected SLURM batch directives" src="screenshots/preferences_slurm_autodetect-dark.png"></picture> |
 
-| System & HPC Package Search (`spack`, `dnf`, `pacman`, `apt`) | Cross-Rank Variable Comparison Grid |
+| MPI Message Queue (`MPIR` / `mqs_`) Inspector | Cross-Rank Variable Comparison Grid |
 | :---: | :---: |
-| ![Package Manager showing MPI package search results in Table mode](screenshots/package_manager_mpi_search.png) | ![Differential variable comparison highlighting divergent values across MPI ranks](screenshots/tutorial_differential_grid.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/mpi_message_queue_inspector-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/mpi_message_queue_inspector-light.png"><img alt="MPI Message Queue Inspector showing posted receives, active sends, unexpected messages, and tag mismatch diagnostics" src="screenshots/mpi_message_queue_inspector-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/tutorial_differential_grid-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/tutorial_differential_grid-light.png"><img alt="Differential variable comparison highlighting divergent values across MPI ranks" src="screenshots/tutorial_differential_grid-dark.png"></picture> |
+
+| System & HPC Package Search (`Table` View) | Package Manager (`List` View) |
+| :---: | :---: |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/package_manager_mpi_search-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/package_manager_mpi_search-light.png"><img alt="Package Manager showing MPI package search results in Table mode" src="screenshots/package_manager_mpi_search-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/package_manager_list_view-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/package_manager_list_view-light.png"><img alt="Package Manager displaying installed and available packages in List View" src="screenshots/package_manager_list_view-dark.png"></picture> |
 
 ---
 
-## Checkpoints, Signals, Calculator & Themes
+## Checkpoints, Signals, Calculator & Scoped Search
 
 | Copy-on-Write Fork Checkpoints (`Ctrl+Alt+K`) | Signal Disposition Matrix & Catchpoints (`Ctrl+Alt+S`) |
 | :---: | :---: |
-| ![Checkpoints dialog listing saved process snapshots with pre-fork safety checks](screenshots/v087_cow_checkpoints.png) | ![Signals and Catchpoints dialog showing Stop/Print/Pass matrix and C++/syscall catchpoints](screenshots/v087_signals_and_catchpoints.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/v087_cow_checkpoints-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/v087_cow_checkpoints-light.png"><img alt="Checkpoints dialog listing saved process snapshots with pre-fork safety checks" src="screenshots/v087_cow_checkpoints-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/v087_signals_and_catchpoints-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/v087_signals_and_catchpoints-light.png"><img alt="Signals and Catchpoints dialog showing Stop/Print/Pass matrix and C++/syscall catchpoints" src="screenshots/v087_signals_and_catchpoints-dark.png"></picture> |
 
-| Programmer's Calculator (`Ctrl+Alt+C`) | Daylight Paper Light Theme |
+| Programmer's Calculator (`Ctrl+Alt+C`) | Standalone Scoped Search (`All` / `Symbols`) |
 | :---: | :---: |
-| ![Programmer Calculator showing hex, decimal, octal, binary, IEEE-754 floats, and 64-bit interactive grid](screenshots/v087_programmer_calculator.png) | ![GridLock workstation rendered in the Daylight Paper light theme](screenshots/theme_daylight_light.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/v087_programmer_calculator-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/v087_programmer_calculator-light.png"><img alt="Programmer Calculator showing hex, decimal, octal, binary, IEEE-754 floats, and 64-bit interactive grid" src="screenshots/v087_programmer_calculator-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/search_everywhere-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/search_everywhere-light.png"><img alt="Search Everywhere standalone dialog across All and Symbols scopes" src="screenshots/search_everywhere-dark.png"></picture> |
 
-| Search Everywhere (Light Theme) | Package Manager List View |
-| :---: | :---: |
-| ![Search Everywhere rendered in Light Theme](screenshots/search_everywhere_light.png) | ![Package Manager displaying installed and available packages in List View](screenshots/package_manager_list_view.png) |
+See [Configuration and Customization](Configuration-and-Customization#theme-gallery-previews) for all 19 curated dark and light theme previews.
