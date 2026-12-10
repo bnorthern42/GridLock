@@ -1,0 +1,399 @@
+/**
+ * @file MainWindowDocCaptureDialogs.hpp
+ * @brief Standalone dialog, MPI, OpenMP, and tutorial documentation screenshot capture helpers.
+ */
+
+#pragma once
+
+#include "MainWindow.hpp"
+#include "MainWindowDocCaptureHelpers.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+#include <QApplication>
+#include <QCoreApplication>
+#include <QDir>
+#include <QDockWidget>
+#include <QElapsedTimer>
+#include <QFileInfo>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QTabWidget>
+#include <QToolBar>
+
+#include "../../core/hpc/analysis/DeadlockAnalyzer.hpp"
+#include "../../core/hpc/analysis/MpiCollectiveAnalyzer.hpp"
+#include "../../core/hpc/analysis/MpiQueueAnalyzer.hpp"
+#include "../../core/hpc/dwarf/DwarfStructLayoutAnalyzer.hpp"
+#include "../../core/hpc/openmp/OmpdInspector.hpp"
+#include "../../core/managers/ThemeManager.hpp"
+#include "../EditorTabManager.hpp"
+#include "../dialogs/calculator/ProgrammerCalculatorDialog.hpp"
+#include "../dialogs/debugger/CheckpointDialog.hpp"
+#include "../dialogs/debugger/SignalCatchpointDialog.hpp"
+#include "../dialogs/graph/PointerGraphDialog.hpp"
+#include "../dialogs/memory/StructLayoutDialog.hpp"
+#include "../dialogs/plotter/ArrayPlotDialog.hpp"
+#include "../dialogs/project/ProjectWizard.hpp"
+#include "../docks/CallStackDockWidget.hpp"
+#include "../views/disassembly/DisassemblyView.hpp"
+#include "../views/editor/SourceCodeView.hpp"
+#include "../views/memory/MemView.hpp"
+#include "../views/memory/MemoryProfilerWidget.hpp"
+#include "../views/memory/RegisterView.hpp"
+#include "../widgets/OpenMpInspectorWidget.hpp"
+#include "../widgets/mpi/CollectiveAlignmentWidget.hpp"
+#include "../widgets/mpi/DifferentialGrid.hpp"
+#include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
+#include "../widgets/mpi/MpiMessageQueueWidget.hpp"
+
+namespace gridlock::ui::doc_capture {
+
+inline StackFrameEntry makeDemoFrame(int lvl, const QString& fn, const QString& file, int line, uint64_t addr) {
+  StackFrameEntry f;
+  f.level = lvl;
+  f.function = fn;
+  f.file = file;
+  f.line = line;
+  f.address = addr;
+  return f;
+}
+
+inline bool captureStandaloneDialogsAndTools(MainWindow* mw, const QDir& dir, const QString& suffix,
+                                             const QString& deadlockSrc, int bpLine) {
+  const auto pal = core::managers::ThemeManager::activePalette();
+  const QColor accent(pal.accentHex);
+  const QColor canvasBg(pal.canvasHex);
+  const bool isDark = pal.isDark;
+  auto outPath = [&](const QString& base) { return dir.filePath(base + suffix + QStringLiteral(".png")); };
+  auto saveSpotlight = [&](const QString& base, QWidget* target, int pad = 8) -> bool {
+    clearAllEditorDiagnostics(mw);
+    QApplication::processEvents();
+    const QPixmap full = mw->grab();
+    const QRect r = widgetRectInWindow(target, mw, pad);
+    const QPixmap shot = r.isValid() ? renderSpotlightOverlay(full, r, accent, isDark) : full;
+    return shot.save(outPath(base), "PNG", 88);
+  };
+  auto saveZoomed = [&](const QString& base, const QRect& targetRect, int padX, int padY, int minPhysW = 1800) -> bool {
+    clearAllEditorDiagnostics(mw);
+    QApplication::processEvents();
+    const QPixmap shot = renderZoomedCrop(mw->grab(), targetRect, accent, isDark, padX, padY, minPhysW, true);
+    return shot.save(outPath(base), "PNG", 88);
+  };
+
+  // 1. Tutorial Launch Toolbar (zoomed top execution bar + address-space ribbon).
+  mw->setWorkspacePerspective(QStringLiteral("Debug"));
+  if (auto* disasm = mw->disassemblyView()) {
+    disasm->setDecompilerPaneVisible(false, DisassemblyView::DecompilerModePolicy::ApplyDefaultMode);
+    disasm->setGraphMode(false);
+    disasm->updateDisassembly(sampleMpiRingDisassembly());
+    disasm->seekToAddress(0x00401183ULL);
+  }
+  if (auto* tb = mw->findChild<QToolBar*>(QStringLiteral("MainToolbar"))) {
+    QRect barRect = widgetRectInWindow(tb, mw, 4);
+    barRect.setHeight((std::min)(mw->height(), barRect.height() + 34));
+    if (!saveZoomed(QStringLiteral("tutorial_launch_toolbar"), barRect, 20, 28, 2200)) return false;
+  }
+
+  // 2. MPI Deadlock Analyzer (zoomed crops) + MPI Tool Rail (spotlight).
+  mw->selectBottomToolGroup(QStringLiteral("MPI"));
+  mw->detectAndHighlightDeadlock({{0, 1}, {1, 2}, {2, 3}, {3, 0}});
+  if (auto* mpiDiag = mw->findChild<MpiDiagnosticsWidget*>()) {
+    if (auto* tabs = mw->findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs"))) {
+      tabs->setCurrentWidget(mpiDiag);
+    }
+    mpiDiag->setActiveSubView(MpiDiagnosticsWidget::DiagnosticsSubView::DeadlockAnalyzer);
+    for (int r = 0; r < 4; ++r) {
+      gridlock::core::DeadlockInfo info;
+      info.rankId = r;
+      info.blockedFunction = QStringLiteral("MPI_Send");
+      info.reason = QStringLiteral("Circular wait in MPI_Send -> Rank %1 (tag 100)").arg((r + 1) % 4);
+      mpiDiag->onDeadlockDetected(info);
+    }
+    QApplication::processEvents();
+    if (!saveZoomed(QStringLiteral("mpi_diagnostics_docsets"), widgetRectInWindow(mpiDiag, mw, 6), 36, 32, 2000)) return false;
+    QRect tutRect = widgetRectInWindow(mpiDiag, mw, 6);
+    if (auto* sv = mw->sourceCodeView()) tutRect = tutRect.united(widgetRectInWindow(sv, mw, 4));
+    if (!saveZoomed(QStringLiteral("tutorial_deadlock_analyzer"), tutRect, 24, 24, 2200)) return false;
+    if (auto* rail = mw->findChild<QWidget*>(QStringLiteral("bottomToolWindowRail"))) {
+      QRect railAndBottom = widgetRectInWindow(rail, mw, 6);
+      if (auto* tabs = mw->findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs"))) {
+        QRect tabHdr = widgetRectInWindow(tabs, mw, 4);
+        tabHdr.setHeight((std::min)(tabHdr.height(), 96));
+        railAndBottom = railAndBottom.united(tabHdr);
+      }
+      clearAllEditorDiagnostics(mw);
+      QApplication::processEvents();
+      if (!renderSpotlightOverlay(mw->grab(), railAndBottom, accent, isDark)
+               .save(outPath(QStringLiteral("tool_rail_mpi_diagnostics")), "PNG", 88)) return false;
+    }
+
+    // 3. MPI Collective Alignment Matrix (spotlight).
+    if (auto* alignW = mpiDiag->collectiveAlignmentWidget()) {
+      gridlock::core::CollectiveAlignmentGroup g0;
+      g0.callerLocation = QStringLiteral("collective_mismatch.cpp:28");
+      g0.callerFile = QStringLiteral("tutorial/collective_mismatch.cpp");
+      g0.callerLine = 28; g0.collective = QStringLiteral("MPI_Bcast"); g0.ranks = {0, 1, 2}; g0.status = QStringLiteral("MISMATCH");
+      gridlock::core::CollectiveAlignmentGroup g1;
+      g1.callerLocation = QStringLiteral("collective_mismatch.cpp:35");
+      g1.callerFile = QStringLiteral("tutorial/collective_mismatch.cpp");
+      g1.callerLine = 35; g1.collective = QStringLiteral("MPI_Reduce"); g1.ranks = {3}; g1.status = QStringLiteral("MISMATCH");
+      alignW->updateGroups({g0, g1}, true);
+    }
+    mpiDiag->setActiveSubView(MpiDiagnosticsWidget::DiagnosticsSubView::CollectiveAlignment);
+    if (!saveSpotlight(QStringLiteral("mpi_collective_queue_inspector"), mpiDiag, 6)) return false;
+
+    // 4. MPI Message Queue (MPIR / mqs_) Inspector (spotlight).
+    if (auto* mqW = mpiDiag->messageQueueWidget()) {
+      gridlock::core::MpiQueueSnapshot snap;
+      snap.postedReceives.push_back(gridlock::core::MpiQueueEntry::makePostedReceive(
+          0, 3, 100, 65536, QStringLiteral("MPI_COMM_WORLD"), 0x7fff2010ULL, QStringLiteral("halo_exchange.cpp"), 54));
+      snap.postedReceives.push_back(gridlock::core::MpiQueueEntry::makePostedReceive(
+          1, 0, 101, 65536, QStringLiteral("MPI_COMM_WORLD"), 0x7fff2020ULL, QStringLiteral("halo_exchange.cpp"), 54));
+      snap.activeSends.push_back(gridlock::core::MpiQueueEntry::makeActiveSend(
+          0, 1, 100, 65536, QStringLiteral("MPI_COMM_WORLD"), 0x7fff3010ULL, QStringLiteral("halo_exchange.cpp"), 42));
+      snap.unexpectedMessages.push_back(gridlock::core::MpiQueueEntry::makeUnexpected(
+          1, 0, 100, 65536, QStringLiteral("MPI_COMM_WORLD"), 0x7fff3010ULL, QStringLiteral("halo_exchange.cpp"), 42));
+      gridlock::core::MpiOpenRequestEntry req;
+      req.rank = 0; req.peer = 1; req.tag = 100; req.bytes = 65536;
+      req.requestPtr = 0x7fff3010ULL; req.callsiteFile = QStringLiteral("halo_exchange.cpp"); req.callsiteLine = 42;
+      req.status = QStringLiteral("PENDING");
+      snap.openRequests.push_back(req);
+      gridlock::core::MpiQueueDiagnostic diag;
+      diag.kind = gridlock::core::MpiQueueDiagnosticKind::TagMismatch;
+      diag.rank = 1; diag.peer = 0; diag.expectedTag = 101; diag.actualTag = 100;
+      diag.callsiteFile = QStringLiteral("halo_exchange.cpp"); diag.callsiteLine = 54;
+      diag.status = QStringLiteral("TAG MISMATCH");
+      diag.summary = QStringLiteral("Rank 1 posted MPI_Irecv(src=0, tag=101) while Rank 0 sent tag=100");
+      snap.diagnostics.push_back(diag);
+      mqW->updateSnapshot(snap);
+      mpiDiag->setActiveSubView(MpiDiagnosticsWidget::DiagnosticsSubView::MessageQueues);
+      if (!saveSpotlight(QStringLiteral("mpi_message_queue_inspector"), mpiDiag, 6)) return false;
+    }
+  }
+
+  // 5. Differential Grid (spotlight on Watch dock).
+  if (auto* diffGrid = mw->differentialGrid()) {
+    diffGrid->resetWatchValues(4);
+    diffGrid->addVariableColumn(QStringLiteral("residual_norm"));
+    diffGrid->addVariableColumn(QStringLiteral("halo_ghost_val"));
+    for (int r = 0; r < 4; ++r) {
+      diffGrid->updateVariableDisplay(r, QStringLiteral("residual_norm"), r == 2 ? QStringLiteral("4.512e-2") : QStringLiteral("1.004e-5"));
+      diffGrid->updateVariableDisplay(r, QStringLiteral("halo_ghost_val"), r == 2 ? QStringLiteral("NaN") : QStringLiteral("0.9981"));
+    }
+    if (auto* watchDock = mw->findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"))) {
+      watchDock->show(); watchDock->raise();
+      if (!saveSpotlight(QStringLiteral("tutorial_differential_grid"), watchDock, 6)) return false;
+    }
+  }
+
+  // 6. Register SIMD View (spotlight on RegisterViewDock).
+  if (auto* regView = mw->registerView()) {
+    regView->seedPreviewRegisters();
+    if (auto* regDock = mw->findChild<QDockWidget*>(QStringLiteral("RegisterViewDock"))) {
+      regDock->show(); regDock->raise();
+      if (!saveSpotlight(QStringLiteral("tutorial_register_simd"), regDock, 6)) return false;
+    }
+  }
+  if (auto* varDock = mw->findChild<QDockWidget*>(QStringLiteral("VariablesDock"))) {
+    varDock->show(); varDock->raise();
+  }
+
+  // 7. Standalone 2x HiDPI tool dialogs.
+  {
+    ArrayPlotDialog plotDlg(nullptr, mw);
+    plotDlg.resize(960, 620);
+    QVector<double> grid(64);
+    for (int r = 0; r < 8; ++r) {
+      for (int c = 0; c < 8; ++c) grid[r * 8 + c] = std::sin(r * 0.65) * std::cos(c * 0.55) * 10.0;
+    }
+    plotDlg.setSamples(grid, 8, 8);
+    plotDlg.setPlotMode(ArrayPlotDialog::PlotMode::Heatmap2D);
+    plotDlg.show(); QApplication::processEvents();
+    if (!frameStandaloneDialogHiDpi(plotDlg.grab(), canvasBg, accent, isDark, 1600)
+             .save(outPath(QStringLiteral("v087_array_plotter_1d_2d")), "PNG", 88)) return false;
+    plotDlg.close();
+  }
+  {
+    CheckpointDialog cpDlg(nullptr, mw);
+    cpDlg.resize(820, 500);
+    cpDlg.show(); QApplication::processEvents();
+    if (!frameStandaloneDialogHiDpi(cpDlg.grab(), canvasBg, accent, isDark, 1600)
+             .save(outPath(QStringLiteral("v087_cow_checkpoints")), "PNG", 88)) return false;
+    cpDlg.close();
+  }
+  {
+    ProgrammerCalculatorDialog calcDlg(mw);
+    calcDlg.setWordWidth(64);
+    calcDlg.setValue(0xDEADBEEF00401120ULL);
+    calcDlg.resize(760, 600);
+    calcDlg.show(); QApplication::processEvents();
+    if (!frameStandaloneDialogHiDpi(calcDlg.grab(), canvasBg, accent, isDark, 1520)
+             .save(outPath(QStringLiteral("v087_programmer_calculator")), "PNG", 88)) return false;
+    calcDlg.close();
+  }
+  {
+    SignalCatchpointDialog sigDlg(nullptr, mw);
+    sigDlg.resize(840, 540);
+    sigDlg.show(); QApplication::processEvents();
+    if (!frameStandaloneDialogHiDpi(sigDlg.grab(), canvasBg, accent, isDark, 1600)
+             .save(outPath(QStringLiteral("v087_signals_and_catchpoints")), "PNG", 88)) return false;
+    sigDlg.close();
+  }
+  {
+    gridlock::ui::dialogs::ProjectWizard wiz;
+    wiz.resize(1040, 760);
+    if (auto* baseEdit = wiz.findChild<QLineEdit*>(QStringLiteral("wizardBaseLocationEdit"))) baseEdit->setText(QStringLiteral("/workspace/hpc"));
+    if (auto* nameEdit = wiz.findChild<QLineEdit*>(QStringLiteral("wizardProjectNameEdit"))) nameEdit->setText(QStringLiteral("heat_solver_2d"));
+    wiz.show(); QApplication::processEvents();
+    if (auto* nameEdit = wiz.findChild<QLineEdit*>(QStringLiteral("wizardProjectNameEdit"))) nameEdit->deselect();
+    QApplication::processEvents();
+    if (!frameStandaloneDialogHiDpi(wiz.grab(), canvasBg, accent, isDark, 1800)
+             .save(outPath(QStringLiteral("new_project_dialog")), "PNG", 88)) return false;
+    wiz.close();
+  }
+
+  // 8. DWARF Struct Layout & Typed MemView Overlay.
+  {
+    using namespace gridlock::core::hpc;
+    StructFieldLayout f0; f0.name = QStringLiteral("tag"); f0.typeName = QStringLiteral("uint8_t"); f0.byteOffset = 0; f0.byteSize = 1; f0.alignment = 1;
+    StructFieldLayout f1; f1.name = QStringLiteral("energy"); f1.typeName = QStringLiteral("double"); f1.byteOffset = 8; f1.byteSize = 8; f1.alignment = 8;
+    StructFieldLayout f2; f2.name = QStringLiteral("payload"); f2.typeName = QStringLiteral("char[46]"); f2.byteOffset = 16; f2.byteSize = 46; f2.alignment = 1;
+    StructFieldLayout f3; f3.name = QStringLiteral("velocity"); f3.typeName = QStringLiteral("double"); f3.byteOffset = 62; f3.byteSize = 8; f3.alignment = 2;
+    const auto report = DwarfStructLayoutAnalyzer::analyzeFromFields(QStringLiteral("HaloParticle"), {f0, f1, f2, f3}, 72);
+
+    StructLayoutDialog slDlg(mw);
+    slDlg.resize(980, 620);
+    slDlg.displayReport(report);
+    slDlg.show(); QApplication::processEvents();
+    if (!frameStandaloneDialogHiDpi(slDlg.grab(), canvasBg, accent, isDark, 1800)
+             .save(outPath(QStringLiteral("dwarf_struct_layout_inspector")), "PNG", 88)) return false;
+    slDlg.close();
+
+    if (auto* memView = mw->memView()) {
+      mw->selectBottomToolGroup(QStringLiteral("Debug"));
+      if (auto* tabs = mw->findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs"))) tabs->setCurrentWidget(memView);
+      const auto smallReport = DwarfStructLayoutAnalyzer::analyzeFromFields(QStringLiteral("Particle"), {f0, f1}, 16);
+      memView->setStructLayoutResolver([smallReport](const QString& typeName) {
+        return typeName == QStringLiteral("Particle") ? smallReport : StructLayoutReport{};
+      });
+      QByteArray memBytes(64, '\0');
+      memBytes[0] = static_cast<char>(42);
+      const double eVal = 3.5;
+      std::memcpy(memBytes.data() + 8, &eVal, sizeof(double));
+      memView->applyTypedCastExpression(QStringLiteral("(Particle*)0x00404000"));
+      memView->setMemoryData(QStringLiteral("0x00404000"), memBytes);
+      memView->setSourceModeLabel(QStringLiteral("LIVE RANK 0 (TYPED OVERLAY)"));
+      if (auto* addrEd = memView->findChild<QLineEdit*>()) addrEd->setText(QStringLiteral("(Particle*)0x00404000"));
+      if (!saveSpotlight(QStringLiteral("memview_typed_struct_overlay"), memView, 6)) return false;
+      memView->clearTypedStructOverlay();
+    }
+  }
+
+  // 9. Merged Parallel Stack Tree (spotlight on CallStackDock).
+  if (auto* csDock = mw->callStackDockWidget()) {
+    const QVector<StackFrameEntry> barrierStack = {
+        makeDemoFrame(0, QStringLiteral("MPI_Barrier"), QStringLiteral("tutorial/deadlock_ring.cpp"), 48, 0x401200ULL),
+        makeDemoFrame(1, QStringLiteral("main"), QStringLiteral("tutorial/deadlock_ring.cpp"), 24, 0x401000ULL)};
+    const QVector<StackFrameEntry> stragglerStack = {
+        makeDemoFrame(0, QStringLiteral("compute_flux"), QStringLiteral("tutorial/deadlock_ring.cpp"), 34, 0x401100ULL),
+        makeDemoFrame(1, QStringLiteral("main"), QStringLiteral("tutorial/deadlock_ring.cpp"), 24, 0x401000ULL)};
+    csDock->updateParallelRankStack(0, barrierStack);
+    csDock->updateParallelRankStack(1, barrierStack);
+    csDock->updateParallelRankStack(2, barrierStack);
+    csDock->updateParallelRankStack(3, stragglerStack);
+    csDock->setMergedMode(true);
+    if (auto* dockW = mw->findChild<QDockWidget*>(QStringLiteral("CallStackDock"))) {
+      dockW->show(); dockW->raise();
+      if (!saveSpotlight(QStringLiteral("merged_parallel_stack_tree"), dockW, 6)) return false;
+    }
+    csDock->setMergedMode(false);
+  }
+
+  // 10. OpenMP OMPD Inspector (spotlight on bottom MPI/OpenMP view).
+  {
+    using namespace gridlock::core::hpc;
+    const QByteArray mockOmpdJson = R"({
+      "api_version": 201811, "status": "libompd active",
+      "regions": [{"id": 1, "name": "stencil_omp._omp_fn.0", "location": "stencil_omp.f90:42",
+        "teams": [{"team_id": 7, "parallel_level": 1, "threads": [
+          {"debugger_tid": 1, "os_tid": 3001, "omp_thread_num": 0, "is_master": true, "barrier": "explicit barrier", "function": "stencil_omp._omp_fn.0", "file": "/src/stencil_omp.f90", "line": 58, "address": "0x401200"},
+          {"debugger_tid": 2, "os_tid": 3002, "omp_thread_num": 1, "is_master": false, "barrier": "", "function": "stencil_omp._omp_fn.0", "file": "/src/stencil_omp.f90", "line": 51, "address": "0x401180"}
+        ]}]}],
+      "tasks": [{"task_id": 11, "parent_task_id": 3, "omp_thread_num": 1, "state": "suspended", "label": "omp task update_tile",
+        "creation_backtrace": [{"function": "enqueue_tiles", "file": "/src/tiles.cpp", "line": 77, "address": "0x402400"}]}]
+    })";
+    const auto snap = OmpdInspector::parseStructuredOmpdJson(mockOmpdJson, true);
+    const QString ompSrc = QDir::current().exists(QStringLiteral("tutorial/stencil_omp.f90"))
+                               ? QDir::current().filePath(QStringLiteral("tutorial/stencil_omp.f90"))
+                               : QDir(QStringLiteral("..")).filePath(QStringLiteral("tutorial/stencil_omp.f90"));
+    if (auto* tabMgr = mw->editorTabManager(); tabMgr && QFileInfo::exists(ompSrc)) {
+      tabMgr->clearAllTabs();
+      if (auto* sv = tabMgr->openFile(ompSrc)) {
+        sv->toggleBreakpoint(51); sv->highlightExecutionLine(51);
+        sv->setCursorPosition(51, 0); sv->centerCursor();
+      }
+    }
+    if (auto* csDock = mw->callStackDockWidget()) {
+      csDock->setStackFrames({
+          makeDemoFrame(0, QStringLiteral("stencil_omp._omp_fn.0"), QStringLiteral("tutorial/stencil_omp.f90"), 51, 0x401200ULL),
+          makeDemoFrame(1, QStringLiteral("GOMP_parallel"), QStringLiteral("parallel.c"), 170, 0x7f0100ULL),
+          makeDemoFrame(2, QStringLiteral("__kmp_fork_call"), QStringLiteral("kmp_runtime.cpp"), 210, 0x7f0200ULL),
+          makeDemoFrame(3, QStringLiteral("stencil_omp"), QStringLiteral("tutorial/stencil_omp.f90"), 20, 0x401000ULL)}, 0);
+      csDock->setCollapseOpenMpRuntimeFrames(true);
+    }
+    if (auto* ompUi = mw->findChild<OpenMpInspectorWidget*>()) ompUi->displaySnapshot(snap);
+    if (auto* mpiDiag = mw->findChild<MpiDiagnosticsWidget*>()) {
+      if (auto* tabs = mw->findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs"))) tabs->setCurrentWidget(mpiDiag);
+      mpiDiag->setActiveSubView(MpiDiagnosticsWidget::DiagnosticsSubView::OpenMpInspector);
+      if (!saveSpotlight(QStringLiteral("openmp_ompd_inspector"), mpiDiag, 6)) return false;
+    }
+    if (auto* tabMgr = mw->editorTabManager(); tabMgr && !deadlockSrc.isEmpty()) {
+      tabMgr->clearAllTabs();
+      tabMgr->openFile(deadlockSrc);
+      if (auto* sv = mw->sourceCodeView()) {
+        if (!sv->hasBreakpoint(18)) sv->toggleBreakpoint(18);
+        sv->setConditionalBreakpoint(bpLine, QStringLiteral("rank == 0"));
+        sv->highlightExecutionLine(bpLine); sv->setCursorPosition(bpLine, 0); sv->centerCursor();
+      }
+    }
+  }
+
+  // 11. Memory Profiler & Pointer Graph (standalone 2x HiDPI).
+  {
+    MemoryProfilerWidget profWidget(nullptr);
+    profWidget.resize(1280, 800);
+    profWidget.reloadStyle();
+    profWidget.refreshForPid(QCoreApplication::applicationPid());
+    profWidget.show();
+    QElapsedTimer pt; pt.start();
+    while (pt.elapsed() < 450) QApplication::processEvents(QEventLoop::AllEvents, 20);
+    if (!frameStandaloneDialogHiDpi(profWidget.grab(), canvasBg, accent, isDark, 2000)
+             .save(outPath(QStringLiteral("memory_profiler")), "PNG", 88)) return false;
+  }
+  {
+    using F = PointerGraphDialog::StructFieldEntry;
+    PointerGraphDialog pgDlg(nullptr, mw);
+    pgDlg.resize(1280, 800);
+    pgDlg.upsertStructNode("sim", "SimConfig", "0x7fff1000", {F{"rank", "0", "int"}, F{"domain", "0x7fff2000", "MeshDomain*"}, F{"ring_head", "0x7fff3000", "RankRingNode*"}});
+    pgDlg.upsertStructNode("domain", "MeshDomain", "0x7fff2000", {F{"nx", "256", "int"}, F{"ny", "256", "int"}, F{"root_field", "0x7fff4000", "FieldNode*"}}, "sim", "domain");
+    pgDlg.upsertStructNode("ring_head", "RankRingNode", "0x7fff3000", {F{"rank_id", "0", "int"}, F{"next", "0x7fff3100", "RankRingNode*"}}, "sim", "ring_head");
+    pgDlg.upsertStructNode("ring_peer", "RankRingNode", "0x7fff3100", {F{"rank_id", "1", "int"}, F{"next", "0x7fff3000", "RankRingNode*"}}, "ring_head", "next");
+    pgDlg.upsertStructNode("root_field", "FieldNode", "0x7fff4000", {F{"norm_l2", "1.41421", "double"}, F{"size", "65536", "size_t"}}, "domain", "root_field");
+    pgDlg.connectPointerField("sim", "domain", "0x7fff2000");
+    pgDlg.connectPointerField("sim", "ring_head", "0x7fff3000");
+    pgDlg.connectPointerField("domain", "root_field", "0x7fff4000");
+    pgDlg.connectPointerField("ring_head", "next", "0x7fff3100");
+    pgDlg.connectPointerField("ring_peer", "next", "0x7fff3000");
+    pgDlg.autoLayoutNodes();
+    pgDlg.show(); QApplication::processEvents();
+    if (!frameStandaloneDialogHiDpi(pgDlg.grab(), canvasBg, accent, isDark, 2000)
+             .save(outPath(QStringLiteral("pointer_graph")), "PNG", 88)) return false;
+  }
+
+  return true;
+}
+
+}  // namespace gridlock::ui::doc_capture

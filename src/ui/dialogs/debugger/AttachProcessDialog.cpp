@@ -4,6 +4,7 @@
  */
 
 #include "AttachProcessDialog.hpp"
+#include "../../mainwindow/MainWindowDocCaptureHelpers.hpp"
 
 #include <unistd.h>
 
@@ -523,7 +524,8 @@ void AttachProcessDialog::setProcRoot(const QString& procRoot) {
   setProcPaths(procRoot, m_sysctlPath);
 }
 
-bool AttachProcessDialog::captureDocumentationPreviews(QWidget* parentWindow, const QString& outputDir) {
+bool AttachProcessDialog::captureDocumentationPreviews(QWidget* parentWindow, const QString& outputDir,
+                                                       const QString& fileSuffix) {
   if (!parentWindow) return false;
   QDir outDir(outputDir);
   if (!outDir.exists() && !outDir.mkpath(QStringLiteral("."))) return false;
@@ -575,14 +577,13 @@ bool AttachProcessDialog::captureDocumentationPreviews(QWidget* parentWindow, co
     dlg.m_processTree->setCurrentItem(topGroup); topGroup->setSelected(true);
   }
   QApplication::processEvents();
-  auto compositeAndSave = [&](const QString& fileName) -> bool {
-    QPixmap basePix = parentWindow->grab(); const QPixmap dlgPix = dlg.grab();
-    QPainter painter(&basePix); painter.setPen(QColor(QStringLiteral("#3e4451")));
-    const int dx = (parentWindow->width() - dlgPix.width()) / 2, dy = (parentWindow->height() - dlgPix.height()) / 2;
-    painter.drawPixmap(dx, dy, dlgPix); painter.drawRect(dx, dy, dlgPix.width() - 1, dlgPix.height() - 1); painter.end();
-    return basePix.save(outDir.filePath(fileName), "PNG", 88);
+  auto compositeAndSave = [&](const QString& baseName) -> bool {
+    const auto pal = core::managers::ThemeManager::activePalette();
+    const QPixmap shot = doc_capture::compositeCenteredDialogSpotlight(
+        parentWindow->grab(), dlg.grab(), QColor(pal.accentHex), pal.isDark);
+    return shot.save(outDir.filePath(baseName + fileSuffix + QStringLiteral(".png")), "PNG", 88);
   };
-  if (!compositeAndSave(QStringLiteral("attach_process.png"))) { dlg.hide(); return false; }
+  if (!compositeAndSave(QStringLiteral("attach_process"))) { dlg.hide(); return false; }
   dlg.setRemoteTargetTabActive(true);
   if (dlg.m_remoteEndpointEdit) dlg.m_remoteEndpointEdit->setText(QStringLiteral("localhost:1234..1237"));
   if (dlg.m_remoteSymbolBinaryEdit) {
@@ -599,7 +600,7 @@ bool AttachProcessDialog::captureDocumentationPreviews(QWidget* parentWindow, co
   dlg.updateRemoteEndpointValidation();
   QApplication::processEvents();
 
-  const bool ok = compositeAndSave(QStringLiteral("attach_remote.png"));
+  const bool ok = compositeAndSave(QStringLiteral("attach_remote"));
   dlg.hide();
   return ok;
 }

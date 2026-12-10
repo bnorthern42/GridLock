@@ -62,10 +62,11 @@ class AttachProcessDialog : public QDialog {
   void setProcRoot(const QString& procRoot);
 
   /**
-   * @brief Captures sanitized `attach_process.png` and `attach_remote.png` screenshots into @p outputDir.
+   * @brief Captures sanitized `attach_process<suffix>.png` and `attach_remote<suffix>.png` screenshots into @p outputDir.
    */
   static bool captureDocumentationPreviews(QWidget* parentWindow,
-                                           const QString& outputDir);
+                                           const QString& outputDir,
+                                           const QString& fileSuffix = QString());
 
   /** @brief Re-scans `m_procRoot` and rebuilds the MPI job tree, flat table, and ptrace banner. */
   void refreshProcesses();
