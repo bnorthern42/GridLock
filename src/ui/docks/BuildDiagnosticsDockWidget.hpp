@@ -57,7 +57,7 @@ class BuildDiagnosticsDockWidget : public QWidget {
   void startBuildCommand(const core::BuildCommandSpec& spec, const QString& statusLabel = QString());
   void cancelBuild();
   void clearDiagnostics();
-  void reloadStyle();
+  Q_INVOKABLE void reloadStyle();
 
  signals:
   void buildStarted(const QString& statusLabel);

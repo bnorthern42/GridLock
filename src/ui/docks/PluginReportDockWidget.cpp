@@ -8,6 +8,7 @@
 #include "../../core/managers/ThemeManager.hpp"
 
 #include <QAbstractItemView>
+#include <QFontMetrics>
 #include <QFrame>
 #include <QHeaderView>
 #include <QJsonArray>
@@ -22,6 +23,7 @@
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QVBoxLayout>
+#include <algorithm>
 #include <utility>
 
 namespace gridlock::ui {
@@ -84,8 +86,8 @@ PluginReportDockWidget::PluginReportDockWidget(QWidget* parent)
   m_tabWidget->setTabsClosable(true);
   m_tabWidget->setContentsMargins(0, 0, 0, 0);
   if (QTabBar* bar = m_tabWidget->tabBar()) {
-    bar->setUsesScrollButtons(false);
-    bar->setElideMode(Qt::ElideNone);
+    bar->setUsesScrollButtons(true);
+    bar->setElideMode(Qt::ElideRight);
     bar->setExpanding(false);
   }
   connect(m_tabWidget, &QTabWidget::tabCloseRequested, this,
@@ -382,20 +384,29 @@ void PluginReportDockWidget::populateJsonTree(QTreeWidget* tree, const QString& 
 
 void PluginReportDockWidget::reloadStyle() {
   const auto pal = gridlock::core::ThemeManager::activePalette();
+  const QFont uiFont = gridlock::core::ThemeManager::uiFont();
+  const QFont codeFont = gridlock::core::ThemeManager::codeFont();
+  const double uiPt = uiFont.pointSizeF() > 0.0 ? uiFont.pointSizeF() : 9.5;
+  const double codePt = codeFont.pointSizeF() > 0.0 ? codeFont.pointSizeF() : uiPt;
+  const int tabMinH = (std::max)(22, QFontMetrics(uiFont).height() + 8);
   if (m_container) {
     m_container->setStyleSheet(QStringLiteral(
         "#pluginReportContainer { background-color: %1; border: none; } "
         "QTabWidget#pluginReportTabWidget::pane { border: none; background-color: %1; } "
         "QTabWidget#pluginReportTabWidget QTabBar { background-color: %2; border-bottom: 1px solid %3; } "
         "QTabWidget#pluginReportTabWidget QTabBar::tab { background-color: %2; color: %4; "
-        "padding: 3px 8px; min-height: 20px; max-height: 24px; border-right: 1px solid %3; font-size: 9pt; font-weight: 600; } "
+        "padding: 3px 8px; min-height: %7px; border-right: 1px solid %3; font-size: %8pt; font-weight: 600; } "
         "QTabWidget#pluginReportTabWidget QTabBar::tab:selected { background-color: %1; color: %4; border-bottom: 2px solid %5; } "
-        "QTextBrowser { background-color: %1; color: %4; border: none; padding: 6px; font-size: 9pt; } "
+        "QTextBrowser { background-color: %1; color: %4; border: none; padding: 6px; font-size: %8pt; } "
         "QTableWidget, QTreeWidget { background-color: %1; alternate-background-color: %6; "
-        "color: %4; gridline-color: %3; border: none; font-family: 'JetBrains Mono', monospace; font-size: 9pt; } "
+        "color: %4; gridline-color: %3; border: none; font-family: '%10', monospace; font-size: %9pt; } "
         "QHeaderView::section { background-color: %2; color: %4; border: none; "
-        "border-right: 1px solid %3; border-bottom: 1px solid %3; padding: 3px 6px; font-size: 9pt; font-weight: 600; }")
-        .arg(pal.canvasHex, pal.headerHex, pal.borderHex, pal.textHex, pal.accentHex, pal.altRowHex));
+        "border-right: 1px solid %3; border-bottom: 1px solid %3; padding: 3px 6px; font-size: %8pt; font-weight: 600; }")
+        .arg(pal.canvasHex, pal.headerHex, pal.borderHex, pal.textHex, pal.accentHex, pal.altRowHex)
+        .arg(tabMinH)
+        .arg(uiPt, 0, 'f', 1)
+        .arg(codePt, 0, 'f', 1)
+        .arg(codeFont.family()));
   }
 }
 

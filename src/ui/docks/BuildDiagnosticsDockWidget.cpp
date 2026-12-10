@@ -61,9 +61,9 @@ void BuildDiagnosticsDockWidget::setupUi() {
   root->setContentsMargins(6, 4, 6, 4);
   root->setSpacing(4);
 
-  auto* topBar = new QHBoxLayout();
-  topBar->setContentsMargins(6, 4, 6, 4);
-  topBar->setSpacing(6);
+  auto* actionRow = new QHBoxLayout();
+  actionRow->setContentsMargins(4, 2, 4, 2);
+  actionRow->setSpacing(6);
 
   m_profileCombo = new QComboBox(this);
   m_profileCombo->setObjectName(QStringLiteral("buildProfileCombo"));
@@ -116,31 +116,38 @@ void BuildDiagnosticsDockWidget::setupUi() {
   m_textFilterEdit = new QLineEdit(this);
   m_textFilterEdit->setObjectName(QStringLiteral("buildFilterEdit"));
   m_textFilterEdit->setPlaceholderText(tr("Filter diagnostics..."));
+  m_textFilterEdit->setClearButtonEnabled(true);
   connect(m_textFilterEdit, &QLineEdit::textChanged, this, &BuildDiagnosticsDockWidget::applyFilter);
 
   m_statusLabel = new QLabel(tr("Ready"), this);
   m_statusLabel->setObjectName(QStringLiteral("buildStatusLabel"));
+  m_statusLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
 
   m_rawLogToggleBtn = new QPushButton(tr("Raw Log"), this);
   m_rawLogToggleBtn->setObjectName(QStringLiteral("buildToggleRawLogBtn"));
   m_rawLogToggleBtn->setCheckable(true);
   m_rawLogToggleBtn->setChecked(true);
 
-  topBar->addWidget(new QLabel(tr("Profile:"), this));
-  topBar->addWidget(m_profileCombo);
-  topBar->addWidget(m_buildBtn);
-  topBar->addWidget(m_rebuildBtn);
-  topBar->addWidget(m_reconfigureBtn);
-  topBar->addWidget(m_cleanBtn);
-  topBar->addWidget(m_cancelBtn);
-  topBar->addSpacing(8);
-  topBar->addWidget(m_errFilterBtn);
-  topBar->addWidget(m_warnFilterBtn);
-  topBar->addWidget(m_allFilterBtn);
-  topBar->addWidget(m_textFilterEdit, 1);
-  topBar->addWidget(m_statusLabel);
-  topBar->addWidget(m_rawLogToggleBtn);
-  root->addLayout(topBar);
+  actionRow->addWidget(new QLabel(tr("Profile:"), this));
+  actionRow->addWidget(m_profileCombo);
+  actionRow->addWidget(m_buildBtn);
+  actionRow->addWidget(m_rebuildBtn);
+  actionRow->addWidget(m_reconfigureBtn);
+  actionRow->addWidget(m_cleanBtn);
+  actionRow->addWidget(m_cancelBtn);
+  actionRow->addStretch(1);
+  actionRow->addWidget(m_statusLabel);
+  root->addLayout(actionRow);
+
+  auto* filterRow = new QHBoxLayout();
+  filterRow->setContentsMargins(4, 0, 4, 2);
+  filterRow->setSpacing(6);
+  filterRow->addWidget(m_errFilterBtn);
+  filterRow->addWidget(m_warnFilterBtn);
+  filterRow->addWidget(m_allFilterBtn);
+  filterRow->addWidget(m_textFilterEdit, 1);
+  filterRow->addWidget(m_rawLogToggleBtn);
+  root->addLayout(filterRow);
 
   m_contentSplitter = new QSplitter(Qt::Horizontal, this);
   m_contentSplitter->setObjectName(QStringLiteral("buildContentSplitter"));

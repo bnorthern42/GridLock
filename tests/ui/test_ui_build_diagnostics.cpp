@@ -14,22 +14,29 @@
 #include <QFileInfo>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMetaObject>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QShortcut>
+#include <QSignalSpy>
 #include <QSpinBox>
 #include <QSplitter>
 #include <QStandardPaths>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QToolBar>
 #include <QToolButton>
+#include <QTreeWidget>
 
 #include "core/managers/ConfigManager.hpp"
 #include "core/managers/ThemeManager.hpp"
 #include "ui/EditorTabManager.hpp"
+#include "ui/docks/BreakpointsDockWidget.hpp"
 #include "ui/docks/BuildDiagnosticsDockWidget.hpp"
 #include "ui/docks/FindInFilesDockWidget.hpp"
+#include "ui/docks/PluginReportDockWidget.hpp"
 #include "ui/docks/TerminalDockWidget.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
@@ -222,5 +229,64 @@ void TestMainWindowUI::testBuildDiagnosticsDockJumpAndSquiggles() {
            qPrintable(QStringLiteral("Manual user splitter width was overwritten: before=%1 after=%2")
                           .arg(beforeUserBuild.value(0))
                           .arg(afterUserBuild.value(0))));
+
+  // 6. UX-051 & UX-077: Two-row Build Diagnostics toolbar and Q_INVOKABLE reloadStyle().
+  auto* row1BuildBtn = buildDock->findChild<QPushButton*>(QStringLiteral("buildDockBuildBtn"));
+  auto* row2FilterEdit = buildDock->findChild<QLineEdit*>(QStringLiteral("buildFilterEdit"));
+  QVERIFY(row1BuildBtn != nullptr && row2FilterEdit != nullptr);
+  QVERIFY2(row2FilterEdit->geometry().top() >= row1BuildBtn->geometry().bottom() - 2,
+           "Build Diagnostics filter input must sit on the second toolbar row below Build controls");
+  QVERIFY(QMetaObject::invokeMethod(buildDock, "reloadStyle", Qt::DirectConnection));
+
+  // 7. UX-063: PluginReportDockWidget enables tab scroll buttons, Qt::ElideRight, and font-scaled QSS.
+  {
+    gridlock::ui::PluginReportDockWidget reportDock;
+    auto* tabs = reportDock.findChild<QTabWidget*>(QStringLiteral("pluginReportTabWidget"));
+    QVERIFY(tabs != nullptr && tabs->tabBar() != nullptr);
+    QVERIFY(tabs->tabBar()->usesScrollButtons());
+    QCOMPARE(tabs->tabBar()->elideMode(), Qt::ElideRight);
+    auto* container = reportDock.findChild<QWidget*>(QStringLiteral("pluginReportContainer"));
+    QVERIFY(container != nullptr);
+    QVERIFY(!container->styleSheet().contains(QStringLiteral("max-height: 24px")));
+  }
+
+  // 8. UX-065 & UX-077: BreakpointsDockWidget compact "+ Add", Enter/Delete shortcuts, and complete QSS.
+  {
+    gridlock::ui::BreakpointsDockWidget bpDock;
+    auto* addBtn = bpDock.findChild<QPushButton*>(QStringLiteral("addFunctionBreakpointBtn"));
+    auto* tree = bpDock.findChild<QTreeWidget*>(QStringLiteral("breakpointsListWidget"));
+    QVERIFY(addBtn != nullptr && tree != nullptr);
+    QCOMPARE(addBtn->text(), QStringLiteral("+ Add"));
+    QVERIFY(!addBtn->toolTip().isEmpty());
+
+    QVERIFY(bpDock.styleSheet().contains(QStringLiteral("alternate-background-color")));
+    QVERIFY(bpDock.styleSheet().contains(QStringLiteral("::item:selected")));
+    QVERIFY(bpDock.styleSheet().contains(QStringLiteral("QHeaderView::section")));
+    QVERIFY(bpDock.styleSheet().contains(QStringLiteral(":disabled")));
+
+    gridlock::core::BreakpointConfig lineCfg;
+    lineCfg.file = srcPath;
+    lineCfg.line = 12;
+    lineCfg.enabled = true;
+    bpDock.setLineBreakpoints({lineCfg});
+    QCOMPARE(tree->topLevelItemCount(), 1);
+    tree->setCurrentItem(tree->topLevelItem(0));
+
+    QSignalSpy navSpy(&bpDock, &gridlock::ui::BreakpointsDockWidget::lineBreakpointNavigateRequested);
+    emit tree->itemActivated(tree->topLevelItem(0), 0);
+    QCOMPARE(navSpy.count(), 1);
+    QCOMPARE(navSpy.at(0).at(0).toString(), srcPath);
+    QCOMPARE(navSpy.at(0).at(1).toInt(), 12);
+
+    QSignalSpy rmSpy(&bpDock, &gridlock::ui::BreakpointsDockWidget::lineBreakpointRemoveRequested);
+    auto* delShortcut = tree->findChild<QShortcut*>();
+    QVERIFY(delShortcut != nullptr);
+    QCOMPARE(delShortcut->key(), QKeySequence(QKeySequence::Delete));
+    QCOMPARE(delShortcut->context(), Qt::WidgetWithChildrenShortcut);
+    emit delShortcut->activated();
+    QCOMPARE(rmSpy.count(), 1);
+    QCOMPARE(rmSpy.at(0).at(0).toString(), srcPath);
+    QCOMPARE(rmSpy.at(0).at(1).toInt(), 12);
+  }
 }
 
