@@ -131,6 +131,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     setupDocks();
     setupCallStackDock();
     setupBreakpointsDock();
+    registerViewMenuToolbarAndDockActions();
     setupStatusBar();
 
     connect(slurmBackend, &gridlock::core::LocalSlurmBackend::statusMessage, this,
@@ -323,15 +324,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         disconnect(m_expressionEvaluatorWidget, &ExpressionEvaluatorWidget::evaluateRequested, this, nullptr);
         connect(m_expressionEvaluatorWidget, &ExpressionEvaluatorWidget::evaluateRequested, this, &MainWindow::evaluateExpressionFromWidget);
     }
-    if (m_pauseAllAction && menuBar()) {
-        for (QAction* ma : menuBar()->actions()) {
-            if (QMenu* dm = ma ? ma->menu() : nullptr; dm && dm->title().remove(QLatin1Char('&')) == QLatin1String("Debug") && !dm->actions().contains(m_pauseAllAction)) {
-                const QList<QAction*> acts = dm->actions();
-                const int pIdx = m_pauseAction ? acts.indexOf(m_pauseAction) : -1;
-                dm->insertAction((pIdx >= 0 && pIdx + 1 < acts.size()) ? acts.at(pIdx + 1) : nullptr, m_pauseAllAction);
-            }
-        }
-    }
     refreshStatusBarMemoryTelemetry();
     m_telemetryTimer = new QTimer(this);
     connect(m_telemetryTimer, &QTimer::timeout, this, &MainWindow::refreshStatusBarMemoryTelemetry);
@@ -409,31 +401,34 @@ void MainWindow::setupMenu() {
     connect(m_windowCloseBtn, &QToolButton::clicked, this, &QWidget::close);
     refreshToolbarIcons();
 
-    // Construct File menu with workspace, project wizard, session, and SLURM triggers.
+    // Construct File menu with workspace, project wizard, and session triggers.
     QMenu* fileMenu = menuBar->addMenu(tr("&File"));
     fileMenu->setObjectName(QStringLiteral("menuFile"));
 
-    QAction* newAction = fileMenu->addAction(tr("New Project..."));
+    QAction* newAction = fileMenu->addAction(tr("&New Project..."));
     newAction->setObjectName(QStringLiteral("file.new_project"));
     newAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N));
     newAction->setToolTip(tr("Create or import an HPC/MPI workspace project"));
     connect(newAction, &QAction::triggered, this, &MainWindow::openNewProjectWizard);
 
-    QAction* openProjAction = fileMenu->addAction("Open Workspace...");
+    QAction* openProjAction = fileMenu->addAction(tr("&Open Workspace..."));
+    openProjAction->setObjectName(QStringLiteral("file.open_workspace"));
     connect(openProjAction, &QAction::triggered, this, [this]() {
         const QString dir = FileDialogHelper::getExistingDirectory(this, QStringLiteral("Open Workspace"), m_activeWorkspaceDir);
         if (!dir.isEmpty()) switchWorkspaceDirectory(dir);
     });
 
-    QAction* openAction = fileMenu->addAction("Open Source File");
+    QAction* openAction = fileMenu->addAction(tr("Open &Source File..."));
+    openAction->setObjectName(QStringLiteral("actionOpenSourceFile"));
+    openAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_O));
     connect(openAction, &QAction::triggered, this, &MainWindow::openFile);
 
-    QAction* quickOpenAction = fileMenu->addAction(tr("Quick Open File..."));
+    QAction* quickOpenAction = fileMenu->addAction(tr("&Quick Open File..."));
     quickOpenAction->setObjectName(QStringLiteral("actionQuickOpen"));
     quickOpenAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_P));
     connect(quickOpenAction, &QAction::triggered, this, [this]() { openCommandPalette(QString()); });
 
-    QAction* saveAction = fileMenu->addAction("Save Source File");
+    QAction* saveAction = fileMenu->addAction(tr("&Save Source File"));
     saveAction->setObjectName(QStringLiteral("actionSaveSourceFile"));
     saveAction->setShortcut(QKeySequence::Save);
     connect(saveAction, &QAction::triggered, this, [this]() {
@@ -448,13 +443,13 @@ void MainWindow::setupMenu() {
         }
     });
 
-    QAction* saveAllAction = fileMenu->addAction("Save All");
+    QAction* saveAllAction = fileMenu->addAction(tr("Save &All"));
     saveAllAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S));
     connect(saveAllAction, &QAction::triggered, this, [this]() {
         if (m_editorTabManager) m_editorTabManager->saveAllModifiedTabs();
     });
 
-    QAction* switchHdrAct = fileMenu->addAction("Switch Header/Source");
+    QAction* switchHdrAct = fileMenu->addAction(tr("Switch &Header/Source"));
     switchHdrAct->setObjectName(QStringLiteral("file.switch_header_source"));
     switchHdrAct->setShortcut(QKeySequence(Qt::Key_F4));
     connect(switchHdrAct, &QAction::triggered, this, [this]() {
@@ -462,19 +457,19 @@ void MainWindow::setupMenu() {
     });
     fileMenu->addSeparator();
 
-    QAction* saveNowAct = fileMenu->addAction("Save Session"); saveNowAct->setObjectName(QStringLiteral("actionSaveSession"));
+    QAction* saveNowAct = fileMenu->addAction(tr("Save S&ession")); saveNowAct->setObjectName(QStringLiteral("actionSaveSession"));
     connect(saveNowAct, &QAction::triggered, this, [this]() { saveSession(true); });
-    QAction* saveSessionAction = fileMenu->addAction("Save Session As..."); connect(saveSessionAction, &QAction::triggered, this, &MainWindow::saveSessionAs);
-    QAction* loadSessionAction = fileMenu->addAction("Load Session..."); connect(loadSessionAction, &QAction::triggered, this, &MainWindow::loadSession);
+    QAction* saveSessionAction = fileMenu->addAction(tr("Save Session &As...")); connect(saveSessionAction, &QAction::triggered, this, &MainWindow::saveSessionAs);
+    QAction* loadSessionAction = fileMenu->addAction(tr("&Load Session...")); connect(loadSessionAction, &QAction::triggered, this, &MainWindow::loadSession);
 
-    m_recentSessionsMenu = fileMenu->addMenu("Recent Sessions"); m_recentSessionsMenu->setObjectName(QStringLiteral("menuRecentSessions"));
+    m_recentSessionsMenu = fileMenu->addMenu(tr("&Recent Sessions")); m_recentSessionsMenu->setObjectName(QStringLiteral("menuRecentSessions"));
     connect(m_recentSessionsMenu, &QMenu::aboutToShow, this, &MainWindow::rebuildRecentSessionsMenu);
     rebuildRecentSessionsMenu();
-    m_sessionSnapshotsMenu = fileMenu->addMenu("Session Snapshots"); m_sessionSnapshotsMenu->setObjectName(QStringLiteral("menuSessionSnapshots"));
+    m_sessionSnapshotsMenu = fileMenu->addMenu(tr("Session Sna&pshots")); m_sessionSnapshotsMenu->setObjectName(QStringLiteral("menuSessionSnapshots"));
     connect(m_sessionSnapshotsMenu, &QMenu::aboutToShow, this, &MainWindow::rebuildSessionSnapshotsMenu);
     fileMenu->addSeparator();
 
-    QAction* projSetAction = fileMenu->addAction("Project Settings");
+    QAction* projSetAction = fileMenu->addAction(tr("Project Se&ttings..."));
     connect(projSetAction, &QAction::triggered, this, [this]() {
         ProjectSettingsDialog dlg(this);
         if (dlg.exec() == QDialog::Accepted) {
@@ -482,85 +477,88 @@ void MainWindow::setupMenu() {
             if (m_terminalDock) m_terminalDock->setWorkingDirectory(QString::fromStdString(gridlock::core::ConfigManager::instance().projectSettings().workingDirectory));
         }
     });
-
-    QAction* attachProcAction = fileMenu->addAction("Attach to Process...");
-    attachProcAction->setObjectName(QStringLiteral("actionAttachProcess"));
-    attachProcAction->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_P));
-    connect(attachProcAction, &QAction::triggered, this, [this]() { attachToProcessWorkflow(); });
-
-    m_submitSlurmJobAction = fileMenu->addAction(tr("Submit Slurm Job..."));
-    m_submitSlurmJobAction->setObjectName(QStringLiteral("actionSubmitSlurmJob"));
-    m_submitSlurmJobAction->setVisible(gridlock::core::ConfigManager::instance().hpcSettings().enableSlurmMenu);
-    connect(m_submitSlurmJobAction, &QAction::triggered, this, [this]() { onSubmitSlurmJob(); });
     fileMenu->addSeparator();
-    fileMenu->addAction("Exit", this, &MainWindow::close);
+    QAction* exitAct = fileMenu->addAction(tr("E&xit"), this, &MainWindow::close);
+    exitAct->setObjectName(QStringLiteral("actionExit"));
+    exitAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Q));
 
     // Construct Edit menu with focus-aware editor operations and Preferences dialog trigger.
     QMenu* editMenu = menuBar->addMenu(tr("&Edit"));
     editMenu->setObjectName(QStringLiteral("menuEdit"));
     const QList<std::pair<QString, QKeySequence>> editActions = {
-        {QStringLiteral("Undo"), QKeySequence::Undo}, {QStringLiteral("Redo"), QKeySequence::Redo}, {QStringLiteral("Cut"), QKeySequence::Cut},
-        {QStringLiteral("Copy"), QKeySequence::Copy}, {QStringLiteral("Paste"), QKeySequence::Paste}, {QStringLiteral("Select All"), QKeySequence::SelectAll},
-        {QStringLiteral("Find in View..."), QKeySequence(Qt::CTRL | Qt::Key_F)}, {QStringLiteral("Go to Line..."), QKeySequence(Qt::CTRL | Qt::Key_L)},
-        {QStringLiteral("Toggle Comment"), QKeySequence(Qt::CTRL | Qt::Key_Slash)}};
+        {QStringLiteral("&Undo"), QKeySequence::Undo}, {QStringLiteral("&Redo"), QKeySequence::Redo}, {QStringLiteral("Cu&t"), QKeySequence::Cut},
+        {QStringLiteral("&Copy"), QKeySequence::Copy}, {QStringLiteral("&Paste"), QKeySequence::Paste}, {QStringLiteral("Select &All"), QKeySequence::SelectAll},
+        {QStringLiteral("&Find in View..."), QKeySequence(Qt::CTRL | Qt::Key_F)}, {QStringLiteral("&Go to Line..."), QKeySequence(Qt::CTRL | Qt::Key_L)},
+        {QStringLiteral("&Toggle Comment"), QKeySequence(Qt::CTRL | Qt::Key_Slash)}};
     for (int i = 0; i < editActions.size(); ++i) {
         if (i == 2 || i == 6) editMenu->addSeparator();
         QAction* act = editMenu->addAction(editActions[i].first); act->setShortcut(editActions[i].second);
-        if (editActions[i].first.startsWith(QStringLiteral("Find"))) act->setObjectName(QStringLiteral("actionFindInView"));
-        const QString actLabel = editActions[i].first;
+        QString actLabel = editActions[i].first;
+        actLabel.remove(QLatin1Char('&'));
+        if (actLabel.startsWith(QStringLiteral("Find"))) act->setObjectName(QStringLiteral("actionFindInView"));
         connect(act, &QAction::triggered, this, [this, actLabel]() { triggerEditMenuAction(actLabel); });
     }
-    QAction* gotoDefAction = editMenu->addAction(tr("Go to Definition"));
+    QAction* gotoDefAction = editMenu->addAction(tr("Go to &Definition"));
+    gotoDefAction->setObjectName(QStringLiteral("actionGoToDefinition"));
+    gotoDefAction->setShortcut(QKeySequence(Qt::Key_F12));
     connect(gotoDefAction, &QAction::triggered, this, &MainWindow::goToDefinitionAtCursor);
     registerEditMenuBinaryPatchActions(editMenu);
     editMenu->addSeparator();
-    QAction* prefAction = editMenu->addAction("Preferences");
-    prefAction->setShortcut(QKeySequence::Preferences);
+    QAction* prefAction = editMenu->addAction(tr("Pre&ferences..."));
+    prefAction->setObjectName(QStringLiteral("actionPreferences"));
+    prefAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Comma));
     connect(prefAction, &QAction::triggered, this, &MainWindow::openPreferences);
 
     m_viewMenu = menuBar->addMenu(tr("&View"));
     m_viewMenu->setObjectName(QStringLiteral("menuView"));
-    QAction* cmdPaletteAction = m_viewMenu->addAction(tr("Command Palette..."));
+    QAction* cmdPaletteAction = m_viewMenu->addAction(tr("&Command Palette..."));
     cmdPaletteAction->setObjectName(QStringLiteral("actionCommandPalette"));
     cmdPaletteAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_P));
     connect(cmdPaletteAction, &QAction::triggered, this, [this]() { openCommandPalette(QStringLiteral(">")); });
 
-    // Construct Tools menu for smart build system compilation, cleaning, rebuilding, and unit tests.
+    setupDebugMenu(menuBar);
+
+    // Construct Tools menu for smart build system compilation, visualizers, and HPC utilities.
     QMenu* toolsMenu = menuBar->addMenu(tr("&Tools"));
     toolsMenu->setObjectName(QStringLiteral("menuTools"));
-    QAction* buildAction = toolsMenu->addAction("Build Target");
+    QAction* buildAction = toolsMenu->addAction(tr("&Build Target"));
     buildAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_B));
     connect(buildAction, &QAction::triggered, this, &MainWindow::buildTargetWorkflow);
 
-    QAction* cleanAction = toolsMenu->addAction("Clean Target");
+    QAction* cleanAction = toolsMenu->addAction(tr("&Clean Target"));
     connect(cleanAction, &QAction::triggered, this, &MainWindow::cleanTargetWorkflow);
 
-    QAction* rebuildAction = toolsMenu->addAction("Rebuild Target");
+    QAction* rebuildAction = toolsMenu->addAction(tr("Re&build Target"));
     connect(rebuildAction, &QAction::triggered, this, &MainWindow::rebuildTargetWorkflow);
 
-    QAction* reconfAction = toolsMenu->addAction(tr("Reconfigure Build Directory"));
+    QAction* reconfAction = toolsMenu->addAction(tr("&Reconfigure Build Directory"));
     reconfAction->setObjectName(QStringLiteral("actionReconfigureBuildDir"));
     connect(reconfAction, &QAction::triggered, this, &MainWindow::reconfigureTargetWorkflow);
 
-    toolsMenu->addSeparator();
-    QAction* runTestsAction = toolsMenu->addAction("Run Tests");
+    QAction* runTestsAction = toolsMenu->addAction(tr("Run &Tests"));
     connect(runTestsAction, &QAction::triggered, this, &MainWindow::runTargetRequested);
-    QAction* ptrGraphAction = toolsMenu->addAction(tr("Pointer && Struct Graph Visualizer..."));
+
+    toolsMenu->addSeparator();
+    QAction* ptrGraphAction = toolsMenu->addAction(tr("&Pointer && Struct Graph Visualizer..."));
+    ptrGraphAction->setObjectName(QStringLiteral("actionPointerGraphVisualizer"));
     connect(ptrGraphAction, &QAction::triggered, this, [this]() { openPointerGraphVisualizer(); });
-    QAction* progCalcAction = toolsMenu->addAction(tr("Programmer's Calculator..."));
+    QAction* arrayPlotAct = toolsMenu->addAction(tr("&Array && Field Plotter..."), this, [this]() { openArrayPlotter(); });
+    arrayPlotAct->setObjectName(QStringLiteral("actionArrayPlotter"));
+    arrayPlotAct->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_G));
+    QAction* structLayoutAct = toolsMenu->addAction(tr("&Struct Layout && Cache-Line Inspector..."));
+    structLayoutAct->setObjectName(QStringLiteral("actionStructLayoutInspector"));
+    connect(structLayoutAct, &QAction::triggered, this, [this]() { openStructLayoutInspector(); });
+    QAction* progCalcAction = toolsMenu->addAction(tr("Pro&grammer's Calculator..."));
     progCalcAction->setObjectName(QStringLiteral("actionProgrammerCalculator"));
     progCalcAction->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_C));
     connect(progCalcAction, &QAction::triggered, this, &MainWindow::openProgrammerCalculator);
-    QAction* structLayoutAct = toolsMenu->addAction(tr("Struct Layout && Cache-Line Inspector..."));
-    structLayoutAct->setObjectName(QStringLiteral("actionStructLayoutInspector"));
-    connect(structLayoutAct, &QAction::triggered, this, [this]() { openStructLayoutInspector(); });
 
     toolsMenu->addSeparator();
-    QAction* exportMiTraceAction = toolsMenu->addAction(tr("Export Sanitized GDB/MI Trace..."));
+    QAction* exportMiTraceAction = toolsMenu->addAction(tr("&Export Sanitized GDB/MI Trace..."));
     exportMiTraceAction->setObjectName(QStringLiteral("actionExportSanitizedMiTrace"));
     connect(exportMiTraceAction, &QAction::triggered, this, [this]() { (void)exportSanitizedMiTrace(); });
 
-    QAction* cleanShmAction = toolsMenu->addAction(tr("Clean Stale HPC Shared Memory (/dev/shm/psm3_shm.*)..."));
+    QAction* cleanShmAction = toolsMenu->addAction(tr("Clean Stale &HPC Shared Memory (/dev/shm/psm3_shm.*)..."));
     cleanShmAction->setObjectName(QStringLiteral("actionCleanHpcShmRemnants"));
     connect(cleanShmAction, &QAction::triggered, this, [this]() { (void)cleanHpcFabricRemnants(); });
 
@@ -569,10 +567,13 @@ void MainWindow::setupMenu() {
     uiShowcaseAct->setVisible(false);
     connect(uiShowcaseAct, &QAction::triggered, this, &MainWindow::openUiControlShowcase);
 
-    // Construct Help menu with About dialog and attribution metadata.
+    // Construct Help menu with Interactive Tutorials and About dialog.
     QMenu* helpMenu = menuBar->addMenu(tr("&Help"));
     helpMenu->setObjectName(QStringLiteral("menuHelp"));
-    QAction* aboutAction = helpMenu->addAction("About GridLock");
+    QAction* tutorialsAction = helpMenu->addAction(tr("&Interactive Tutorials..."), this, [this]() { (void)execTutorialDialog(); });
+    tutorialsAction->setObjectName(QStringLiteral("actionInteractiveTutorials"));
+    helpMenu->addSeparator();
+    QAction* aboutAction = helpMenu->addAction(tr("&About GridLock"));
     aboutAction->setObjectName(QStringLiteral("actionAboutGridLock"));
     connect(aboutAction, &QAction::triggered, this, [this]() {
         AboutDialog::execAboutDialog(this);

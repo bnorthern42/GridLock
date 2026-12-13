@@ -178,67 +178,97 @@ void MainWindow::bindSourceCodeViewSignals(SourceCodeView* sv) {
     }
 }
 
+void MainWindow::setupDebugMenu(QMenuBar* menuBar) {
+    if (!menuBar) return;
+    QMenu* debugMenu = menuBar->addMenu(tr("&Debug"));
+    debugMenu->setObjectName(QStringLiteral("menuDebug"));
+    auto addDbgAct = [&](QMenu* target, const QString& text, const QString& obj, const QKeySequence& ks, auto slotFn) -> QAction* {
+        QAction* a = target->addAction(text, this, slotFn);
+        if (!obj.isEmpty()) a->setObjectName(obj);
+        if (!ks.isEmpty()) a->setShortcut(ks);
+        return a;
+    };
+
+    // Launch & Attach (5 items)
+    if (m_runAction) debugMenu->addAction(m_runAction);
+    addDbgAct(debugMenu, tr("Run &without Debugger"), QStringLiteral("debug.run_without_debugger"),
+              QKeySequence(Qt::CTRL | Qt::Key_F5), [this]() { (void)runTargetWithoutDebuggerWorkflow(); });
+    addDbgAct(debugMenu, tr("&Attach to Process..."), QStringLiteral("actionAttachProcess"),
+              QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_P), [this]() { attachToProcessWorkflow(); });
+    m_submitSlurmJobAction = addDbgAct(debugMenu, tr("Submit &Slurm Job..."), QStringLiteral("actionSubmitSlurmJob"),
+                                       QKeySequence(), [this]() { onSubmitSlurmJob(); });
+    m_submitSlurmJobAction->setVisible(gridlock::core::ConfigManager::instance().hpcSettings().enableSlurmMenu);
+    addDbgAct(debugMenu, tr("Run / Debug &Configurations..."), QStringLiteral("actionLaunchConfigurations"),
+              QKeySequence(), [this]() { openLaunchConfigurationsDialog(); });
+
+    debugMenu->addSeparator();
+    // Execution Control (5 items)
+    for (QAction* sa : {m_continueAction, m_pauseAction, m_pauseAllAction, m_stopAction}) {
+        if (sa) debugMenu->addAction(sa);
+    }
+    QMenu* scopeMenu = debugMenu->addMenu(tr("Execution Scop&e"));
+    scopeMenu->setObjectName(QStringLiteral("menuDebugExecutionScope"));
+    auto selectScope = [this](int comboIdx) {
+        if (m_executionScopeCombo && comboIdx >= 0 && comboIdx < m_executionScopeCombo->count()) {
+            m_executionScopeCombo->setCurrentIndex(comboIdx);
+        }
+    };
+    addDbgAct(scopeMenu, tr("&All Ranks"), QStringLiteral("actionScopeAllRanks"), QKeySequence(), [selectScope]() { selectScope(0); });
+    addDbgAct(scopeMenu, tr("&Focused Rank"), QStringLiteral("actionScopeFocusedRank"), QKeySequence(), [selectScope]() { selectScope(1); });
+    addDbgAct(scopeMenu, tr("&Stopped Ranks"), QStringLiteral("actionScopeStoppedRanks"), QKeySequence(), [selectScope]() { selectScope(4); });
+
+    debugMenu->addSeparator();
+    // Stepping & Time-Travel (7 items)
+    for (QAction* sa : {m_stepOverAction, m_stepIntoAction, m_stepOutAction, m_stepAction}) {
+        if (sa) debugMenu->addAction(sa);
+    }
+    addDbgAct(debugMenu, tr("Step Over Instruction (&nexti)"), QStringLiteral("actionNextInstruction"),
+              QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F10), [this]() { nextInstructionWorkflow(); });
+    if (m_runToCursorAction) {
+        debugMenu->addAction(m_runToCursorAction);
+    } else {
+        addDbgAct(debugMenu, tr("Run to C&ursor"), QStringLiteral("actionRunToCursor"),
+                  QKeySequence(Qt::CTRL | Qt::Key_F10), [this]() { runToCursorWorkflow(); });
+    }
+    QMenu* timeTravelMenu = debugMenu->addMenu(tr("&Time-Travel"));
+    timeTravelMenu->setObjectName(QStringLiteral("menuDebugTimeTravel"));
+    addDbgAct(timeTravelMenu, tr("&Record History"), QStringLiteral("actionRecordHistory"), QKeySequence(), [this]() {
+        if (auto* recBtn = findChild<QPushButton*>(QStringLiteral("toolbarRecordHistoryBtn"))) recBtn->toggle();
+    });
+    addDbgAct(timeTravelMenu, tr("Step &Back"), QStringLiteral("actionStepBack"), QKeySequence(), [this]() { reverseStepOverWorkflow(); });
+    addDbgAct(timeTravelMenu, tr("Re&verse Continue"), QStringLiteral("actionReverseContinue"), QKeySequence(), [this]() { reverseContinueWorkflow(); });
+
+    debugMenu->addSeparator();
+    // Flow Control, Breakpoints & EventPoints (5 items)
+    addDbgAct(debugMenu, tr("Set Next Statement / &Jump..."), QStringLiteral("actionJumpToLine"), QKeySequence(), [this]() {
+        SourceCodeView* sv = sourceCodeView(); if (!sv) return;
+        int ln = sv->currentLineNumber();
+        if (ln <= 0 || ln == sv->executionLine()) {
+            bool ok = false;
+            ln = QInputDialog::getInt(this, tr("Set Next Statement / Jump"), tr("Target source line (1-based):"),
+                                      (std::max)(1, ln), 1, (std::max)(1, sv->blockCount()), 1, &ok);
+            if (!ok) return;
+        }
+        jumpToLocationWorkflow(sv->currentFile(), ln);
+    });
+    addDbgAct(debugMenu, tr("Force Early Re&turn..."), QStringLiteral("actionForceEarlyReturn"), QKeySequence(), [this]() { forceEarlyReturnWorkflow(QString(), true); });
+    addDbgAct(debugMenu, tr("&Execution Control Center..."), QStringLiteral("actionExecutionControlCenter"),
+              QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_B), [this]() { openExecutionControlCenter(); });
+    addDbgAct(debugMenu, tr("Add Function &Breakpoint..."), QStringLiteral("actionAddFunctionBreakpoint"), QKeySequence(), [this]() {
+        if (m_breakpointsDockWidget) m_breakpointsDockWidget->promptAddFunctionBreakpoint();
+    });
+    addDbgAct(debugMenu, tr("Break on Function Rege&x (rbreak)..."), QStringLiteral("actionRegexBreakpoint"), QKeySequence(), [this]() { insertRegexBreakpointWorkflow(QString(), true); });
+
+    debugMenu->addSeparator();
+    // Checkpoints & Signals (2 items)
+    addDbgAct(debugMenu, tr("Process Chec&kpoints..."), QStringLiteral("actionProcessCheckpoints"),
+              QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_K), [this]() { openProcessCheckpoints(); });
+    addDbgAct(debugMenu, tr("Si&gnals && Catchpoints..."), QStringLiteral("actionSignalsAndCatchpoints"),
+              QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S), [this]() { openSignalsAndCatchpoints(); });
+}
+
 void MainWindow::rebuildDynamicSourceLineMap() {
-    if (!findChild<QAction*>(QStringLiteral("actionArrayPlotter")) && menuBar()) {
-        for (QAction* topAct : menuBar()->actions()) {
-            if (QMenu* m = topAct->menu(); m && topAct->text().contains(QStringLiteral("Tools"), Qt::CaseInsensitive)) {
-                QAction* a = m->addAction(tr("Array && Field Plotter..."), this, [this]() { openArrayPlotter(); });
-                a->setObjectName(QStringLiteral("actionArrayPlotter"));
-                a->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_G));
-                break;
-            }
-        }
-    }
-    if (!findChild<QAction*>(QStringLiteral("actionSignalsAndCatchpoints")) && menuBar()) {
-        QMenu* debugMenu = nullptr;
-        QAction* toolsTopAct = nullptr;
-        for (QAction* topAct : menuBar()->actions()) {
-            if (topAct->text().contains(QStringLiteral("Debug"), Qt::CaseInsensitive)) debugMenu = topAct->menu();
-            else if (topAct->text().contains(QStringLiteral("Tools"), Qt::CaseInsensitive)) toolsTopAct = topAct;
-        }
-        if (!debugMenu) {
-            debugMenu = new QMenu(tr("&Debug"), menuBar());
-            debugMenu->setObjectName(QStringLiteral("menuDebug"));
-            if (toolsTopAct) menuBar()->insertMenu(toolsTopAct, debugMenu); else menuBar()->addMenu(debugMenu);
-        }
-        for (QAction* sa : {m_runAction, m_continueAction, m_stepOverAction, m_stepIntoAction, m_stepOutAction, m_stepAction, m_pauseAction, m_stopAction}) {
-            if (sa) debugMenu->addAction(sa);
-        }
-        debugMenu->addSeparator();
-        auto addDbgAct = [&](const QString& text, const QString& obj, const QKeySequence& ks, auto slotFn) {
-            QAction* a = debugMenu->addAction(text, this, slotFn);
-            a->setObjectName(obj);
-            if (!ks.isEmpty()) a->setShortcut(ks);
-        };
-        addDbgAct(tr("Run without Debugger"), QStringLiteral("actionRunWithoutDebugger"), QKeySequence(Qt::CTRL | Qt::Key_F5), [this]() { (void)runTargetWithoutDebuggerWorkflow(); });
-        addDbgAct(tr("Run / Debug Configurations..."), QStringLiteral("actionLaunchConfigurations"), QKeySequence(), [this]() { openLaunchConfigurationsDialog(); });
-        addDbgAct(QStringLiteral("Step Over Instruction (nexti)"), QStringLiteral("actionNextInstruction"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F10), [this]() { nextInstructionWorkflow(); });
-        if (m_runToCursorAction) {
-            debugMenu->addAction(m_runToCursorAction);
-        } else {
-            addDbgAct(QStringLiteral("Run to Cursor"), QStringLiteral("actionRunToCursor"), QKeySequence(Qt::CTRL | Qt::Key_F10), [this]() { runToCursorWorkflow(); });
-        }
-        addDbgAct(QStringLiteral("Set Next Statement / Jump..."), QStringLiteral("actionJumpToLine"), QKeySequence(), [this]() {
-            SourceCodeView* sv = sourceCodeView(); if (!sv) return;
-            int ln = sv->currentLineNumber();
-            if (ln <= 0 || ln == sv->executionLine()) {
-                bool ok = false;
-                ln = QInputDialog::getInt(this, tr("Set Next Statement / Jump"), tr("Target source line (1-based):"),
-                                          (std::max)(1, ln), 1, (std::max)(1, sv->blockCount()), 1, &ok);
-                if (!ok) return;
-            }
-            jumpToLocationWorkflow(sv->currentFile(), ln);
-        });
-        addDbgAct(QStringLiteral("Force Early Return..."), QStringLiteral("actionForceEarlyReturn"), QKeySequence(), [this]() { forceEarlyReturnWorkflow(QString(), true); });
-        addDbgAct(QStringLiteral("Break on Function Regex (rbreak)..."), QStringLiteral("actionRegexBreakpoint"), QKeySequence(), [this]() { insertRegexBreakpointWorkflow(QString(), true); });
-        addDbgAct(QStringLiteral("Add Function Breakpoint..."), QStringLiteral("actionAddFunctionBreakpoint"), QKeySequence(), [this]() {
-            if (m_breakpointsDockWidget) m_breakpointsDockWidget->promptAddFunctionBreakpoint();
-        });
-        debugMenu->addSeparator();
-        addDbgAct(QStringLiteral("Process Checkpoints..."), QStringLiteral("actionProcessCheckpoints"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_K), [this]() { openProcessCheckpoints(); });
-        addDbgAct(tr("Signals && Catchpoints..."), QStringLiteral("actionSignalsAndCatchpoints"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S), [this]() { openSignalsAndCatchpoints(); });
-        gridlock::core::ShortcutManager::instance().syncMenuActionsFromMainWindow();
-    }
+    gridlock::core::ShortcutManager::instance().syncMenuActionsFromMainWindow();
 
     if (m_disassemblyView && !m_disassemblyView->property("gl_exec_wired").toBool()) {
         m_disassemblyView->setProperty("gl_exec_wired", true);

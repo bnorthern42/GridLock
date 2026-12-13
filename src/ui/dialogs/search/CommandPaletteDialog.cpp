@@ -7,6 +7,7 @@
 #include "CommandPaletteMatcher.hpp"
 #include "../../../core/binary/ElfBinaryInspector.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
+#include "../../../core/managers/ShortcutManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../../core/plugins/PluginHostBridge.hpp"
 #include "../../../core/plugins/loader/PluginManager.hpp"
@@ -616,13 +617,51 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
     m_boundMainWindow = mainWindow;
     QVector<PaletteItem> catalog; catalog.reserve(512);
     QSet<QString> recentActSet(m_recentActions.begin(), m_recentActions.end());
-    if (recentActSet.isEmpty()) { recentActSet.insert(QStringLiteral("File: New Project...")); recentActSet.insert(QStringLiteral("Debug: Run / Launch Target")); recentActSet.insert(QStringLiteral("Debug: Attach to Process...")); }
+    if (recentActSet.isEmpty()) { recentActSet.insert(QStringLiteral("File: New Project...")); recentActSet.insert(QStringLiteral("Debug: Run Target")); recentActSet.insert(QStringLiteral("Debug: Attach to Process...")); }
     QSet<QString> seenActions;
+    QSet<QString> seenNormKeys;
+    auto normTitleKey = [](const QString& title) -> QString {
+        QString k = title.trimmed().toLower();
+        if (k.endsWith(QStringLiteral("..."))) k.chop(3);
+        return k.simplified();
+    };
     auto regAct = [&](const QString& title, const QString& sub, const QString& badge, std::function<void()> cb) {
-        if (!title.isEmpty() && !seenActions.contains(title)) { seenActions.insert(title); catalog.append(PaletteItem{Category::Action, title, sub, badge, std::move(cb), {}, 1, recentActSet.contains(title), {}}); }
+        const QString nk = normTitleKey(title);
+        if (!title.isEmpty() && !seenActions.contains(title) && !seenNormKeys.contains(nk)) {
+            seenActions.insert(title);
+            seenNormKeys.insert(nk);
+            catalog.append(PaletteItem{Category::Action, title, sub, badge, std::move(cb), {}, 1, recentActSet.contains(title), {}});
+        }
+    };
+    const auto& shortcutMgr = gridlock::core::ShortcutManager::instance();
+    auto badgeForAction = [&shortcutMgr](const QAction* act, const QString& fallbackId = QString()) -> QString {
+        QKeySequence ks;
+        if (act && !act->objectName().isEmpty()) {
+            const QString id = (act->objectName() == QLatin1String("actionRunTarget"))
+                                   ? QStringLiteral("debug.launch_session")
+                                   : act->objectName();
+            ks = shortcutMgr.shortcutForAction(id);
+        }
+        if (ks.isEmpty() && !fallbackId.isEmpty()) ks = shortcutMgr.shortcutForAction(fallbackId);
+        if (ks.isEmpty() && act) ks = act->shortcut();
+        return ks.toString(QKeySequence::NativeText);
     };
     if (QMenuBar* mb = mainWindow->menuBar()) {
-        auto cleanLabel = [](QString s) { return s.remove(QLatin1Char('&')).trimmed(); };
+        auto cleanLabel = [](const QString& s) {
+            QString out;
+            out.reserve(s.size());
+            for (int i = 0; i < s.size(); ++i) {
+                if (s[i] == QLatin1Char('&')) {
+                    if (i + 1 < s.size() && s[i + 1] == QLatin1Char('&')) {
+                        out.append(QLatin1Char('&'));
+                        ++i;
+                    }
+                    continue;
+                }
+                out.append(s[i]);
+            }
+            return out.simplified().trimmed();
+        };
         std::function<void(QMenu*, const QString&)> walk = [&](QMenu* menu, const QString& pfx) {
             if (!menu) return;
             for (QAction* act : menu->actions()) {
@@ -632,42 +671,26 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
                 if (QMenu* sub = act->menu()) { walk(sub, pfx + QStringLiteral(" -> ") + t); continue; }
                 const QString tip = act->toolTip().trimmed();
                 const QPointer<QAction> actGuard(act);
-                regAct(QStringLiteral("%1: %2").arg(pfx.section(QStringLiteral(" -> "), -1), t), (!tip.isEmpty() && tip != t) ? tip : (QStringLiteral("Menu -> ") + pfx),
-                       act->shortcut().toString(QKeySequence::NativeText), [actGuard]() { if (actGuard) actGuard->trigger(); });
+                regAct(QStringLiteral("%1: %2").arg(pfx.section(QStringLiteral(" -> "), -1), t),
+                       (!tip.isEmpty() && tip != t) ? tip : (QStringLiteral("Menu -> ") + pfx),
+                       badgeForAction(act), [actGuard]() { if (actGuard) actGuard->trigger(); });
             }
         };
         for (QAction* top : mb->actions()) if (top && top->menu()) walk(top->menu(), cleanLabel(top->menu()->title()));
     }
     const QPointer<MainWindow> mw(mainWindow);
-    const QString sd = mainWindow->isAllRanksExecutionScope() ? QStringLiteral("All Ranks") : QStringLiteral("Rank %1").arg(mainWindow->activeSteppingRank());
+    auto badgeForId = [&shortcutMgr](const QString& id, const QString& fallback = QString()) -> QString {
+        const QKeySequence ks = shortcutMgr.shortcutForAction(id);
+        return !ks.isEmpty() ? ks.toString(QKeySequence::NativeText) : fallback;
+    };
     struct ActSpec { QString title; QString sub; QString badge; std::function<void()> cb; };
-    for (const auto& a : {ActSpec{QStringLiteral("Debug: Attach to Process..."), QStringLiteral("Attach GDB or LLDB-DAP to running /proc PIDs"), QStringLiteral("Ctrl+Alt+P"), [mw]() { if (mw) mw->attachToProcessWorkflow(); }},
-                          ActSpec{QStringLiteral("Debug: Run / Launch Target"), QStringLiteral("Compile and start configured MPI session"), QStringLiteral("F5"), [mw]() { if (mw) mw->startTargetWorkflow(); }},
-                          ActSpec{QStringLiteral("Debug: Run without Debugger"), QStringLiteral("Execute active target directly without GDB/DAP"), QStringLiteral("Ctrl+F5"), [mw]() { if (mw) mw->runTargetWithoutDebuggerWorkflow(); }},
-                          ActSpec{QStringLiteral("Project: Run / Debug Configurations..."), QStringLiteral("Manage named launch configurations and environment variables"), QString(), [mw]() { if (mw) mw->openLaunchConfigurationsDialog(); }},
-                          ActSpec{QStringLiteral("Debug: Continue Execution"), QStringLiteral("Resume execution on %1").arg(sd), QStringLiteral("F5"), [mw]() { if (mw) mw->continueExecutionWorkflow(); }},
-                          ActSpec{QStringLiteral("Debug: Step Over"), QStringLiteral("Step over source line on %1").arg(sd), QStringLiteral("F10"), [mw]() { if (mw) mw->stepOverWorkflow(); }},
-                          ActSpec{QStringLiteral("Debug: Step Into"), QStringLiteral("Step into called function on %1").arg(sd), QStringLiteral("F11"), [mw]() { if (mw) mw->stepIntoWorkflow(); }},
-                          ActSpec{QStringLiteral("Debug: Step Out"), QStringLiteral("Finish stack frame on %1").arg(sd), QStringLiteral("Shift+F11"), [mw]() { if (mw) mw->stepOutWorkflow(); }},
-                          ActSpec{QStringLiteral("Debug: Step Instruction"), QStringLiteral("Single-step one machine instruction"), QStringLiteral("Alt+S"), [mw]() { if (mw) mw->stepInstructionWorkflow(); }},
-                          ActSpec{QStringLiteral("Debug: Step Over Instruction (nexti)"), QStringLiteral("Step over one machine instruction"), QStringLiteral("Ctrl+Shift+F10"), [mw]() { if (mw) mw->nextInstructionWorkflow(); }},
-                          ActSpec{QStringLiteral("Debug: Run to Cursor"), QStringLiteral("Execute until active source/disassembly line"), QStringLiteral("Ctrl+F10"), [mw]() { if (mw) mw->runToCursorWorkflow(); }},
-                          ActSpec{QStringLiteral("Debug: Pause All Ranks"), QStringLiteral("Interrupt all MPI ranks immediately"), QStringLiteral("F6"), [mw]() { if (mw) mw->pauseAllRanksWorkflow(); }},
-                          ActSpec{QStringLiteral("Debug: Stop Debugging Session"), QStringLiteral("Terminate all active MPI ranks"), QStringLiteral("Shift+F5"), [mw]() { if (mw) mw->stopTargetWorkflow(); }},
-                          ActSpec{QStringLiteral("View: Switch to Source Perspective"), QStringLiteral("Full-width source editor workspace"), QStringLiteral("Alt+1"), [mw]() { if (mw) mw->setWorkspacePerspective(QStringLiteral("Source")); }},
-                          ActSpec{QStringLiteral("View: Switch to Debug Perspective"), QStringLiteral("Source editor + Variables + Call Stack"), QStringLiteral("Alt+2"), [mw]() { if (mw) mw->setWorkspacePerspective(QStringLiteral("Debug")); }},
-                          ActSpec{QStringLiteral("View: Switch to Binary Perspective"), QStringLiteral("CFG disassembly, decompiler, registers, memory"), QStringLiteral("Alt+3"), [mw]() { if (mw) mw->setWorkspacePerspective(QStringLiteral("Binary")); }},
-                          ActSpec{QStringLiteral("View: Toggle Disassembly Split"), QStringLiteral("Show or hide side-by-side Source and Disassembly split"), QStringLiteral("Ctrl+Alt+D"), [mw]() { if (mw) mw->toggleDisassemblySplit(); }},
-                          ActSpec{QStringLiteral("Edit: Revert All Binary Patches"), QStringLiteral("Restore all patched disassembly instructions to original machine code"), QString(), [mw]() { if (mw) mw->revertAllBinaryPatches(); }},
-                          ActSpec{QStringLiteral("Edit: Find in Files..."), QStringLiteral("Search across workspace files with include/exclude globs"), QStringLiteral("Ctrl+Shift+F"), [mw]() { if (mw) mw->openFindInFilesDock(false); }},
-                          ActSpec{QStringLiteral("Edit: Replace in Files..."), QStringLiteral("Search and replace across workspace files atomically"), QStringLiteral("Ctrl+Shift+H"), [mw]() { if (mw) mw->openFindInFilesDock(true); }},
-                          ActSpec{QStringLiteral("Programmer's Calculator"), QStringLiteral("Hex / Dec / Oct / Bin calculator & 64-bit grid"), QStringLiteral("Ctrl+Alt+C"), [mw]() { if (mw) mw->openProgrammerCalculator(); }},
-                          ActSpec{QStringLiteral("Struct Layout & Cache-Line Inspector..."), QStringLiteral("Inspect DWARF struct offsets, padding holes, and 64-byte cache lines"), QString(), [mw]() { if (mw) mw->openStructLayoutInspector(); }},
-                          ActSpec{QStringLiteral("OpenMP Logical Region & Barrier Inspector"), QStringLiteral("Inspect OpenMP teams, thread IDs, barrier waits, and omp task backtraces"), QString(), [mw]() { if (mw) mw->openOpenMpInspector(); }},
+    for (const auto& a : {ActSpec{QStringLiteral("View: Switch to Source Perspective"), QStringLiteral("Full-width source editor workspace"), badgeForId(QStringLiteral("view.perspective_source"), QStringLiteral("Alt+1")), [mw]() { if (mw) mw->setWorkspacePerspective(QStringLiteral("Source")); }},
+                          ActSpec{QStringLiteral("View: Switch to Debug Perspective"), QStringLiteral("Source editor + Variables + Call Stack"), badgeForId(QStringLiteral("view.perspective_debug"), QStringLiteral("Alt+2")), [mw]() { if (mw) mw->setWorkspacePerspective(QStringLiteral("Debug")); }},
+                          ActSpec{QStringLiteral("View: Switch to Binary Perspective"), QStringLiteral("CFG disassembly, decompiler, registers, memory"), badgeForId(QStringLiteral("view.perspective_binary"), QStringLiteral("Alt+3")), [mw]() { if (mw) mw->setWorkspacePerspective(QStringLiteral("Binary")); }},
+                          ActSpec{QStringLiteral("Edit: Find in Files..."), QStringLiteral("Search across workspace files with include/exclude globs"), badgeForId(QStringLiteral("edit.find_in_files"), QStringLiteral("Ctrl+Shift+F")), [mw]() { if (mw) mw->openFindInFilesDock(false); }},
+                          ActSpec{QStringLiteral("Edit: Replace in Files..."), QStringLiteral("Search and replace across workspace files atomically"), badgeForId(QStringLiteral("edit.replace_in_files"), QStringLiteral("Ctrl+Shift+H")), [mw]() { if (mw) mw->openFindInFilesDock(true); }},
+                          ActSpec{QStringLiteral("Tools: OpenMP Logical Region & Barrier Inspector"), QStringLiteral("Inspect OpenMP teams, thread IDs, barrier waits, and omp task backtraces"), QString(), [mw]() { if (mw) mw->openOpenMpInspector(); }},
                           ActSpec{QStringLiteral("Debug: Create Event Point..."), QStringLiteral("Open universal Create Event Point dialog for breakpoints, watchpoints, catchpoints, tracepoints, and MPI events"), QString(), [mw]() { if (mw) mw->openCreateEventPointDialog(); }},
-                          ActSpec{QStringLiteral("View: Execution Control Center"), QStringLiteral("Open Unified Execution Control Center dock"), QStringLiteral("Ctrl+Shift+B"), [mw]() { if (mw) mw->openExecutionControlCenter(); }},
-                          ActSpec{QStringLiteral("Signals & Catchpoints..."), QStringLiteral("Configure POSIX signals and C++/syscall catchpoints"), QStringLiteral("Ctrl+Alt+S"), [mw]() { if (mw) mw->openSignalsAndCatchpoints(); }},
-                          ActSpec{QStringLiteral("Process Checkpoints..."), QStringLiteral("Create/restore copy-on-write fork checkpoints"), QStringLiteral("Ctrl+Alt+K"), [mw]() { if (mw) mw->openProcessCheckpoints(); }},
                           ActSpec{QStringLiteral("Editor: Fold Block"), QStringLiteral("Collapse enclosing C/C++ or Fortran code block"), QStringLiteral("Ctrl+Shift+["), [mw]() { if (auto* sv = mw ? mw->sourceCodeView() : nullptr) sv->foldBlockAtLine(sv->currentLineNumber()); }},
                           ActSpec{QStringLiteral("Editor: Unfold Block"), QStringLiteral("Expand collapsed C/C++ or Fortran code block"), QStringLiteral("Ctrl+Shift+]"), [mw]() { if (auto* sv = mw ? mw->sourceCodeView() : nullptr) sv->unfoldBlockAtLine(sv->currentLineNumber()); }},
                           ActSpec{QStringLiteral("Editor: Fold All"), QStringLiteral("Collapse all foldable code blocks in the active editor"), QStringLiteral("Ctrl+K, Ctrl+0"), [mw]() { if (auto* sv = mw ? mw->sourceCodeView() : nullptr) sv->foldAll(); }},

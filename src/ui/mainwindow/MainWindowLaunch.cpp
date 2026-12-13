@@ -52,12 +52,18 @@ bool validateTargetExecutableForLaunch(const QString& targetPath, bool wasJustCo
 namespace {
 class CompactToolbarComboBox final : public QComboBox {
 public:
-    CompactToolbarComboBox(int width, QWidget* parent = nullptr) : QComboBox(parent) {
+    CompactToolbarComboBox(int width, QWidget* parent = nullptr)
+        : QComboBox(parent), m_preferredWidth(width) {
         const int h = (std::max)(26, QFontMetrics(core::managers::ThemeManager::uiFont()).height() + 10);
-        setFixedSize(width, h);
+        setMinimumWidth((std::min)(width, (std::max)(84, width - 48)));
+        setMaximumWidth(width);
+        setFixedHeight(h);
+        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     }
-    QSize sizeHint() const override { return QSize(minimumWidth(), minimumHeight()); }
-    QSize minimumSizeHint() const override { return QSize(minimumWidth(), minimumHeight()); }
+    QSize sizeHint() const override { return QSize(m_preferredWidth, height()); }
+    QSize minimumSizeHint() const override { return QSize(minimumWidth(), height()); }
+private:
+    int m_preferredWidth = 120;
 };
 
 class CompactToolbarSpinBox final : public QSpinBox {

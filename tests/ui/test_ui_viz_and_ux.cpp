@@ -156,7 +156,7 @@ void TestMainWindowUI::testCommandPaletteFuzzyAndNavigation() {
     struct MsgGuard { QtMessageHandler prev; ~MsgGuard() { qInstallMessageHandler(prev); } } msgGuard{prevHandler};
     auto& mw = gridlock::tests::acquireSharedMainWindow(1440, 900); mw.loadPreviewFixture(); mw.show(); QApplication::processEvents();
     auto* seBtn = mw.findChild<QAbstractButton*>(QStringLiteral("toolbarSearchEverywhereBtn")); auto* seekBar = mw.findChild<QLineEdit*>(QStringLiteral("cutterSeekBar"));
-    QVERIFY(seBtn && seBtn->toolTip().contains(QStringLiteral("Double Shift")) && seekBar && seekBar->placeholderText().contains(QStringLiteral("Double Shift")));
+    QVERIFY(seBtn && seBtn->toolTip().contains(QStringLiteral("Double Shift")) && seekBar && seekBar->placeholderText().contains(QStringLiteral("Ctrl+G")));
     auto* actCmd = mw.findChild<QAction*>(QStringLiteral("actionCommandPalette")); auto* actQuick = mw.findChild<QAction*>(QStringLiteral("actionQuickOpen")); auto* actAttach = mw.findChild<QAction*>(QStringLiteral("actionAttachProcess"));
     QVERIFY(actCmd && actCmd->shortcut() == QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_P) && actQuick && actQuick->shortcut() == QKeySequence(Qt::CTRL | Qt::Key_P) && actAttach && actAttach->shortcut() == QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_P));
     int countCtrlShiftP = 0, countCtrlP = 0, countCtrlAltP = 0;
@@ -620,10 +620,52 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
     auto* targetSel = mw.findChild<QComboBox*>(QStringLiteral("toolbarTargetSelector")); auto* scopeCombo = mw.findChild<QComboBox*>(QStringLiteral("toolbarExecutionScopeCombo")); auto* pauseAllBtn = mw.findChild<QToolButton*>(QStringLiteral("toolbarPauseAllRanksBtn"));
     auto* contBtn = mw.findChild<QToolButton*>(QStringLiteral("toolbarContinueBtn")); auto* launchOptBtn = mw.findChild<QToolButton*>(QStringLiteral("toolbarLaunchOptionsBtn"));
     QVERIFY(mainTb && navTb && rackDock && rankSpin && targetSel && scopeCombo && pauseAllBtn && contBtn && launchOptBtn);
-    QVERIFY2(contBtn->toolButtonStyle() == Qt::ToolButtonTextBesideIcon && contBtn->text() == QStringLiteral("Cont") && launchOptBtn->toolButtonStyle() == Qt::ToolButtonTextBesideIcon && !launchOptBtn->text().trimmed().isEmpty() && launchOptBtn->text().contains(QStringLiteral("Config")), qPrintable(QStringLiteral("cont='%1' opt='%2'").arg(contBtn->text(), launchOptBtn->text())));
+    QVERIFY2(contBtn->toolButtonStyle() == Qt::ToolButtonIconOnly && contBtn->toolTip().contains(QStringLiteral("Continue Execution")) && launchOptBtn->toolButtonStyle() == Qt::ToolButtonTextBesideIcon && !launchOptBtn->text().trimmed().isEmpty() && launchOptBtn->text().contains(QStringLiteral("Config")), qPrintable(QStringLiteral("contStyle=%1 opt='%2'").arg(static_cast<int>(contBtn->toolButtonStyle())).arg(launchOptBtn->text())));
     QMenu* debugMenu = nullptr; for (QAction* ma : mw.menuBar()->actions()) if (ma->menu() && ma->menu()->title().remove(QLatin1Char('&')) == QLatin1String("Debug")) debugMenu = ma->menu();
     QAction* runMenuAct = nullptr; for (QAction* da : debugMenu ? debugMenu->actions() : QList<QAction*>()) { if (da->objectName() == QLatin1String("actionRunTarget") || da->text().contains(QStringLiteral("Run Target"))) runMenuAct = da; QVERIFY2(!da->isCheckable(), qPrintable(QStringLiteral("Non-toggle Debug menu action '%1' must not be checkable").arg(da->text()))); }
     QVERIFY(debugMenu != nullptr && runMenuAct != nullptr && !runMenuAct->isCheckable());
+    // Verify unified menu hierarchy, canonical shortcuts, bottom panels/docks submenus, and Command Palette parity.
+    QVERIFY(debugMenu->findChild<QMenu*>(QStringLiteral("menuDebugTimeTravel")) != nullptr &&
+            debugMenu->findChild<QMenu*>(QStringLiteral("menuDebugExecutionScope")) != nullptr);
+    auto* prefAct = mw.findChild<QAction*>(QStringLiteral("actionPreferences"));
+    auto* openSrcAct = mw.findChild<QAction*>(QStringLiteral("actionOpenSourceFile"));
+    auto* exitAct = mw.findChild<QAction*>(QStringLiteral("actionExit"));
+    auto* gotoDefAct = mw.findChild<QAction*>(QStringLiteral("actionGoToDefinition"));
+    auto* openWsAct = mw.findChild<QAction*>(QStringLiteral("file.open_workspace"));
+    auto* runNoDbgAct = mw.findChild<QAction*>(QStringLiteral("debug.run_without_debugger"));
+    auto* tutAct = mw.findChild<QAction*>(QStringLiteral("actionInteractiveTutorials"));
+    auto* seekBar = mw.findChild<QLineEdit*>(QStringLiteral("cutterSeekBar"));
+    QVERIFY(prefAct && prefAct->shortcut() == QKeySequence(Qt::CTRL | Qt::Key_Comma));
+    QVERIFY(openSrcAct && openSrcAct->shortcut() == QKeySequence(Qt::CTRL | Qt::Key_O));
+    QVERIFY(exitAct && exitAct->shortcut() == QKeySequence(Qt::CTRL | Qt::Key_Q));
+    QVERIFY(gotoDefAct && gotoDefAct->shortcut() == QKeySequence(Qt::Key_F12));
+    QVERIFY(runMenuAct->shortcut() == QKeySequence(Qt::ALT | Qt::Key_R));
+    QVERIFY(openWsAct != nullptr && runNoDbgAct != nullptr && tutAct != nullptr);
+    QVERIFY(seekBar && seekBar->placeholderText() == QStringLiteral("Go to Address / Symbol (Ctrl+G)"));
+    auto* viewDocksMenu = mw.findChild<QMenu*>(QStringLiteral("menuViewDocks"));
+    auto* viewBottomPanelsMenu = mw.findChild<QMenu*>(QStringLiteral("menuViewBottomPanels"));
+    QVERIFY(viewDocksMenu && !viewDocksMenu->actions().isEmpty() && viewBottomPanelsMenu && viewBottomPanelsMenu->actions().size() >= 8);
+    {
+        gridlock::ui::CommandPaletteDialog cp(&mw);
+        cp.populateFromMainWindow(&mw);
+        cp.openWithScope(gridlock::ui::CommandPaletteDialog::Scope::Actions);
+        QSet<QString> seenTitles;
+        for (int i = 0; i < cp.resultCount(); ++i) {
+            const auto item = cp.resultItemAt(i);
+            QVERIFY2(!seenTitles.contains(item.title), qPrintable(QStringLiteral("Duplicate palette action: %1").arg(item.title)));
+            seenTitles.insert(item.title);
+            QVERIFY2(!item.title.contains(QStringLiteral("  ")), qPrintable(QStringLiteral("Broken && unescape in title: %1").arg(item.title)));
+        }
+        cp.setFilterText(QStringLiteral("> Pointer"));
+        QVERIFY2(cp.resultCount() > 0 && cp.resultItemAt(0).title.contains(QStringLiteral("Pointer & Struct Graph Visualizer")),
+                 qPrintable(cp.resultCount() > 0 ? cp.resultItemAt(0).title : QStringLiteral("<empty>")));
+        cp.setFilterText(QStringLiteral("> Step Instruction"));
+        QVERIFY2(cp.resultCount() > 0 && cp.resultItemAt(0).badge != QStringLiteral("Alt+S"), "Step Instruction must not advertise phantom Alt+S");
+        cp.setFilterText(mw.isDebugSessionActive() ? QStringLiteral("> Debug: Running") : QStringLiteral("> Debug: Run Target"));
+        QVERIFY2(cp.resultCount() > 0 && cp.resultItemAt(0).badge == QKeySequence(Qt::ALT | Qt::Key_R).toString(QKeySequence::NativeText),
+                 qPrintable(cp.resultCount() > 0 ? (cp.resultItemAt(0).title + QStringLiteral(" badge=") + cp.resultItemAt(0).badge) : QStringLiteral("<empty>")));
+        cp.reject();
+    }
     auto* searchBtn = mw.findChild<QPushButton*>(QStringLiteral("toolbarSearchEverywhereBtn"));
     QVERIFY2(searchBtn && !searchBtn->icon().isNull() && searchBtn->width() >= 26 && searchBtn->height() >= 22, qPrintable(QStringLiteral("searchBtn=%1x%2 iconNull=%3").arg(searchBtn ? searchBtn->width() : -1).arg(searchBtn ? searchBtn->height() : -1).arg(!searchBtn || searchBtn->icon().isNull())));
     {
@@ -659,7 +701,7 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
     {
         auto& cfg = gridlock::core::ConfigManager::instance();
         struct TbLayoutGuard { ~TbLayoutGuard() { gridlock::core::ConfigManager::instance().setToolbarLayout(gridlock::core::ConfigManager::defaultToolbarLayout()); } } tbGuard;
-        QCOMPARE(cfg.defaultToolbarLayout(), (QStringList{QStringLiteral("target_selector"), QStringLiteral("config_menu"), QStringLiteral("rank_spin"), QStringLiteral("separator"), QStringLiteral("build"), QStringLiteral("run"), QStringLiteral("separator"), QStringLiteral("continue"), QStringLiteral("pause"), QStringLiteral("stop"), QStringLiteral("separator"), QStringLiteral("step_over"), QStringLiteral("step_into"), QStringLiteral("step_out"), QStringLiteral("run_to_cursor"), QStringLiteral("record"), QStringLiteral("flex_spacer"), QStringLiteral("address_nav"), QStringLiteral("search_everywhere"), QStringLiteral("perspectives")}));
+        QCOMPARE(cfg.defaultToolbarLayout(), (QStringList{QStringLiteral("target_selector"), QStringLiteral("config_menu"), QStringLiteral("rank_spin"), QStringLiteral("separator"), QStringLiteral("build"), QStringLiteral("run"), QStringLiteral("separator"), QStringLiteral("continue"), QStringLiteral("pause"), QStringLiteral("stop"), QStringLiteral("separator"), QStringLiteral("step_over"), QStringLiteral("step_into"), QStringLiteral("step_out"), QStringLiteral("run_to_cursor"), QStringLiteral("separator"), QStringLiteral("record"), QStringLiteral("flex_spacer"), QStringLiteral("address_nav"), QStringLiteral("search_everywhere"), QStringLiteral("perspectives")}));
         QVERIFY(targetSel->x() < launchOptBtn->x() && launchOptBtn->x() < rankSpin->x() && rankSpin->x() < searchBtn->x());
         cfg.setToolbarLayout({QStringLiteral("spacer"), QStringLiteral("separator"), QStringLiteral("flex_spacer")});
         QCOMPARE(cfg.toolbarLayout(), cfg.defaultToolbarLayout());
@@ -696,7 +738,7 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
         tbList->setCurrentRow(1); QVERIFY(remTbBtn->isEnabled()); remTbBtn->click();
         QVERIFY2(tbList->count() == 1 && !remTbBtn->isEnabled(), "ToolbarSettingsPage must disable Remove when only one real control remains");
         mainTb->setOrientation(Qt::Vertical); QVERIFY(mainTb->maximumHeight() > 32);
-        for (QAction* a : mw.findChildren<QAction*>()) if (a->text() == QStringLiteral("Reset Toolbars")) { a->trigger(); break; }
+        for (QAction* a : mw.findChildren<QAction*>()) if (a->objectName() == QLatin1String("actionResetToolbars")) { a->trigger(); break; }
         QVERIFY(mainTb->orientation() == Qt::Horizontal && mainTb->maximumHeight() == QWIDGETSIZE_MAX && mainTb->minimumHeight() >= 28 && mw.toolBarBreak(navTb) && (navTb->allowedAreas() == (Qt::TopToolBarArea | Qt::BottomToolBarArea)));
         resetTbBtn->click(); bb->button(QDialogButtonBox::Apply)->click(); QApplication::processEvents();
         QCOMPARE(cfg.toolbarLayout(), cfg.defaultToolbarLayout());
@@ -723,10 +765,11 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
         QVERIFY(buildBtn->x() < runBtn->x() && runBtn->x() < contBtn2->x() && contBtn2->x() < pauseBtn->x() &&
                 pauseBtn->x() < stopBtn->x() && stopBtn->x() < stepOverBtn->x() && stepOverBtn->x() < stepIntoBtn->x() &&
                 stepIntoBtn->x() < stepOutBtn->x() && stepOutBtn->x() < runCursorBtn->x());
+        if (scopeCombo->isVisible()) QVERIFY(runBtn->x() < scopeCombo->x() && scopeCombo->x() < contBtn2->x());
         QVERIFY(!stepOverBtn->icon().isNull() && !stepIntoBtn->icon().isNull() && !stepOutBtn->icon().isNull() && !runCursorBtn->icon().isNull());
         QVERIFY(stepOverBtn->toolTip().contains(QStringLiteral("F10")) && stepIntoBtn->toolTip().contains(QStringLiteral("F11")) &&
                 stepOutBtn->toolTip().contains(QStringLiteral("Shift+F11")) && runCursorBtn->toolTip().contains(QStringLiteral("Ctrl+F10")));
-        QCOMPARE(contBtn2->text(), QStringLiteral("Cont"));
+        QCOMPARE(contBtn2->toolButtonStyle(), Qt::ToolButtonIconOnly);
         QCOMPARE(stepOverBtn->toolButtonStyle(), Qt::ToolButtonIconOnly);
 
         auto* execLblChk = tbPrefs.findChild<QCheckBox*>(QStringLiteral("execToolbarShowLabelsCheck"));
@@ -768,11 +811,11 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
         QVERIFY2(hCompact < hStandard && hStandard < hLarge && mainTb->minimumHeight() >= hLarge,
                  qPrintable(QStringLiteral("heights C=%1 S=%2 L=%3 barMin=%4").arg(hCompact).arg(hStandard).arg(hLarge).arg(mainTb->minimumHeight())));
 
-        // Reset Default restores compact Cont + icon-only stepping + Standard size.
+        // Reset Default restores compact icon-only Continue/stepping + Standard size.
         resetTbBtn->click();
         QApplication::processEvents();
         QVERIFY(!execLblChk->isChecked() && execSzCombo->currentData().toString() == QStringLiteral("standard"));
-        QCOMPARE(contBtn2->text(), QStringLiteral("Cont"));
+        QCOMPARE(contBtn2->toolButtonStyle(), Qt::ToolButtonIconOnly);
         QCOMPARE(stepOverBtn->toolButtonStyle(), Qt::ToolButtonIconOnly);
 
         struct MenuWinCtrlGuard { ~MenuWinCtrlGuard() { gridlock::core::ConfigManager::instance().setShowMenuBarWindowControls(false); } } mwcGuard;

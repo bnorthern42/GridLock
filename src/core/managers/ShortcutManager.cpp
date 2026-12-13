@@ -254,6 +254,9 @@ void ShortcutManager::syncMenuActionsFromMainWindow() {
       const QString cleanLabel = sanitizeActionLabel(rawText);
       if (cleanLabel.isEmpty()) continue;
       QString id = act->objectName().trimmed();
+      if (id == QLatin1String("actionRunTarget") && m_indexById.contains(QStringLiteral("debug.launch_session"))) {
+        id = QStringLiteral("debug.launch_session");
+      }
       if (id.isEmpty()) {
         QString catSlug = category.toLower();
         catSlug.replace(kNonAlnum, QStringLiteral("."));

@@ -688,6 +688,7 @@ QStringList ConfigManager::defaultToolbarLayout() {
       QStringLiteral("step_into"),
       QStringLiteral("step_out"),
       QStringLiteral("run_to_cursor"),
+      QStringLiteral("separator"),
       QStringLiteral("record"),
       QStringLiteral("flex_spacer"),
       QStringLiteral("address_nav"),

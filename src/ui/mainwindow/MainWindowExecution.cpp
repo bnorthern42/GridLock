@@ -205,7 +205,6 @@ void MainWindow::syncExecutionScopeUi() {
     const auto subKind = activeExecutionSubGroupKind();
     const bool allRanks = (subKind == gridlock::core::hpc::RankSubGroupKind::AllRanks && ranks > 1);
     const QString scope = gridlock::core::hpc::RankSubGroupResolver::displayLabel(subKind, focused, m_customRankSubsetSpec);
-    const QString idleSuffix = active ? QString() : QStringLiteral(" (disabled while idle - click Run Target first)");
     if (m_executionScopeCombo) m_executionScopeCombo->setToolTip(tr("Execution Scope (%1) - governs Continue, Pause, Step Over, Step Into, and Step Out").arg(scope));
     if (m_coordinator) m_coordinator->setProperty("gl_scoped_continue_rank", allRanks ? -1 : focused);
     if (m_serverRackView) {
@@ -215,13 +214,8 @@ void MainWindow::syncExecutionScopeUi() {
             m_serverRackView->setRankSubsetFilter(activeExecutionSubGroupRanks());
         }
     }
-    if (m_continueAction) m_continueAction->setToolTip(tr("Continue Execution on %1 (F5)%2").arg(scope, idleSuffix));
-    if (m_stepOverAction) m_stepOverAction->setToolTip(tr("Step Over on %1 (F10)%2").arg(scope, idleSuffix));
-    if (m_stepIntoAction) m_stepIntoAction->setToolTip(tr("Step Into on %1 (F11)%2").arg(scope, idleSuffix));
-    if (m_stepOutAction) m_stepOutAction->setToolTip(tr("Step Out on %1 (Shift+F11)%2").arg(scope, idleSuffix));
-    if (m_runToCursorAction) m_runToCursorAction->setToolTip(tr("Run to Cursor on %1 (Ctrl+F10)%2").arg(scope, idleSuffix));
-    if (m_pauseAction) m_pauseAction->setToolTip(tr("Pause %1%2").arg(scope, idleSuffix));
-    if (m_pauseAllAction) { m_pauseAllAction->setEnabled(active); m_pauseAllAction->setToolTip(tr("Pause All Ranks (F6)%1").arg(idleSuffix)); }
+    if (m_pauseAllAction) m_pauseAllAction->setEnabled(active);
+    syncExecutionToolbarTooltips();
     m_syncingScopeUi = false;
 }
 

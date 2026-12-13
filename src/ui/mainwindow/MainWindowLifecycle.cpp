@@ -580,13 +580,6 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
                 syncDockHeaderVisibility();
                 QTimer::singleShot(0, this, &MainWindow::syncDockHeaderVisibility);
             }
-            if (m_pauseAllAction && menuBar()) {
-                for (QAction* ma : menuBar()->actions())
-                    if (QMenu* dm = ma ? ma->menu() : nullptr; dm && dm->title().remove(QLatin1Char('&')) == QLatin1String("Debug") && !dm->actions().contains(m_pauseAllAction)) {
-                        const QList<QAction*> acts = dm->actions(); const int pIdx = m_pauseAction ? acts.indexOf(m_pauseAction) : -1;
-                        dm->insertAction((pIdx >= 0 && pIdx + 1 < acts.size()) ? acts.at(pIdx + 1) : nullptr, m_pauseAllAction);
-                    }
-            }
             if (qobject_cast<PointerGraphDialog*>(watched) || qobject_cast<ArrayPlotDialog*>(watched)) refreshDialogCompleters(this);
             if (auto* prefs = qobject_cast<PreferencesDialog*>(watched)) {
                 gridlock::core::ShortcutManager::instance().syncMenuActionsFromMainWindow();

@@ -194,8 +194,10 @@ void MainWindow::setupToolbar() {
   const int targetSelW = (std::max)(165, selFm.horizontalAdvance(QStringLiteral("inspection_demo (MPI)")) + 23);
   m_targetSelector = createCompactToolbarComboBox(toolbar, targetSelW);
   m_targetSelector->setObjectName(QStringLiteral("toolbarTargetSelector"));
-  m_targetSelector->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-  m_targetSelector->setFixedSize(targetSelW, tbFixedH);
+  m_targetSelector->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+  m_targetSelector->setMinimumWidth((std::min)(targetSelW, 118));
+  m_targetSelector->setMaximumWidth(targetSelW);
+  m_targetSelector->setFixedHeight(tbFixedH);
   if (m_targetSelector->view()) { m_targetSelector->view()->setTextElideMode(Qt::ElideMiddle); m_targetSelector->view()->setMinimumWidth(260); }
   m_targetSelector->setFont(selectorFont);
   m_targetSelector->addItem(QStringLiteral("inspection_demo (MPI)"), QStringLiteral("tutorial/inspection_demo.cpp"));
@@ -364,7 +366,7 @@ void MainWindow::setupToolbar() {
   buildSplitBtn->setMenu(buildMenu);
   m_buildSplitAct = wrapToolbarWidget(buildSplitBtn);
 
-  m_runAction = makeDbgAct(tr("Run Target"), QStringLiteral("actionRunTarget"), tr("Run"), QKeySequence(), [this]() {
+  m_runAction = makeDbgAct(tr("&Run Target"), QStringLiteral("actionRunTarget"), tr("Run"), QKeySequence(Qt::ALT | Qt::Key_R), [this]() {
     const QPointer<MainWindow> self(this);
     if (!self || self->m_isShuttingDown || self->m_isClosing) return;
     if (self->m_debugSessionActive || (self->m_buildDiagnosticsDock && self->m_buildDiagnosticsDock->isBuildRunning())) {
@@ -380,7 +382,9 @@ void MainWindow::setupToolbar() {
   m_executionScopeCombo = createCompactToolbarComboBox(toolbar, execScopeW);
   m_executionScopeCombo->setObjectName(QStringLiteral("toolbarExecutionScopeCombo"));
   m_executionScopeCombo->setFont(selectorFont);
-  m_executionScopeCombo->setFixedSize(execScopeW, tbFixedH);
+  m_executionScopeCombo->setMinimumWidth(115);
+  m_executionScopeCombo->setMaximumWidth(execScopeW);
+  m_executionScopeCombo->setFixedHeight(tbFixedH);
   if (m_executionScopeCombo->view()) m_executionScopeCombo->view()->setMinimumWidth(168);
   using SubGrp = gridlock::core::hpc::RankSubGroupKind;
   m_executionScopeCombo->addItem(tr("All Ranks"), static_cast<int>(SubGrp::AllRanks));
@@ -417,12 +421,12 @@ void MainWindow::setupToolbar() {
   };
 
   // Continue (F5), Step Over (F10), Step Into (F11 + stepi/nexti menu), Step Out (Shift+F11), Pause, Pause All (F6), Stop (Shift+F5).
-  m_continueAction = makeDbgAct(tr("Continue"), QStringLiteral("debug.continue"), tr("Cont"), QKeySequence(Qt::Key_F5), &MainWindow::continueExecutionWorkflow);
+  m_continueAction = makeDbgAct(tr("&Continue"), QStringLiteral("debug.continue"), tr("Continue"), QKeySequence(Qt::Key_F5), &MainWindow::continueExecutionWorkflow);
   connect(m_continueAction, &QAction::changed, this, &MainWindow::syncExecutionScopeUi);
-  m_stepOverAction = makeDbgAct(tr("Step Over"), QStringLiteral("debug.step_over"), tr("Over"), QKeySequence(Qt::Key_F10), &MainWindow::stepOverWorkflow, false);
+  m_stepOverAction = makeDbgAct(tr("Step &Over"), QStringLiteral("debug.step_over"), tr("Over"), QKeySequence(Qt::Key_F10), &MainWindow::stepOverWorkflow, false);
   m_stepOverTbAct = wrapIconToolBtn(m_stepOverAction, QStringLiteral("toolbarStepOverBtn"), QStringLiteral("actionToolbarStepOver"));
-  m_stepIntoAction = makeDbgAct(tr("Step Into"), QStringLiteral("debug.step_into"), tr("Into"), QKeySequence(Qt::Key_F11), &MainWindow::stepIntoWorkflow, false);
-  m_stepAction = makeDbgAct(tr("Step Instruction (stepi)"), QStringLiteral("actionStepInstruction"), QString(), QKeySequence(), &MainWindow::stepInstructionWorkflow, false);
+  m_stepIntoAction = makeDbgAct(tr("Step &Into"), QStringLiteral("debug.step_into"), tr("Into"), QKeySequence(Qt::Key_F11), &MainWindow::stepIntoWorkflow, false);
+  m_stepAction = makeDbgAct(tr("Step Instruction (step&i)"), QStringLiteral("actionStepInstruction"), QString(), QKeySequence(), &MainWindow::stepInstructionWorkflow, false);
   m_stepIntoMenu = new QMenu(this);
   m_stepIntoMenu->addAction(m_stepAction);
   QAction* nextiAct = m_stepIntoMenu->addAction(tr("Step Over Instruction (nexti) (Ctrl+Shift+F10)"), this, &MainWindow::nextInstructionWorkflow);
@@ -449,9 +453,9 @@ void MainWindow::setupToolbar() {
   connect(stepIntoBtn, &QToolButton::clicked, m_stepIntoAction, &QAction::trigger);
   connect(m_stepIntoAction, &QAction::changed, stepIntoBtn, syncStepIntoBtn);
 
-  m_stepOutAction = makeDbgAct(tr("Step Out"), QStringLiteral("debug.step_out"), tr("Out"), QKeySequence(Qt::SHIFT | Qt::Key_F11), &MainWindow::stepOutWorkflow, false);
+  m_stepOutAction = makeDbgAct(tr("Step O&ut"), QStringLiteral("debug.step_out"), tr("Out"), QKeySequence(Qt::SHIFT | Qt::Key_F11), &MainWindow::stepOutWorkflow, false);
   m_stepOutTbAct = wrapIconToolBtn(m_stepOutAction, QStringLiteral("toolbarStepOutBtn"), QStringLiteral("actionToolbarStepOut"));
-  m_runToCursorAction = makeDbgAct(tr("Run to Cursor"), QStringLiteral("actionRunToCursor"), tr("Cursor"), QKeySequence(Qt::CTRL | Qt::Key_F10), [this]() { runToCursorWorkflow(); }, false);
+  m_runToCursorAction = makeDbgAct(tr("Run to C&ursor"), QStringLiteral("actionRunToCursor"), tr("Cursor"), QKeySequence(Qt::CTRL | Qt::Key_F10), [this]() { runToCursorWorkflow(); }, false);
   m_runToCursorTbAct = wrapIconToolBtn(m_runToCursorAction, QStringLiteral("toolbarRunToCursorBtn"), QStringLiteral("actionToolbarRunToCursor"));
   m_asmStepBadge = new QLabel(tr("[ASM STEP]"), toolbar);
   m_asmStepBadge->setObjectName(QStringLiteral("toolbarAsmStepBadge"));
@@ -464,13 +468,13 @@ void MainWindow::setupToolbar() {
   m_asmStepBadge->setToolTip(tr("Auto-Assembly Step Mode: sourceless frame detected. F11 routes to stepi (-exec-step-instruction) and F10 routes to nexti (-exec-next-instruction)."));
   m_asmStepBadgeAct = wrapToolbarWidget(m_asmStepBadge, QStringLiteral("actionToolbarAsmStepBadge"));
   m_asmStepBadgeAct->setVisible(false);
-  m_pauseAction = makeDbgAct(tr("Pause"), QStringLiteral("actionPauseRank"), tr("Pause"), QKeySequence(), &MainWindow::pauseRankWorkflow, false);
+  m_pauseAction = makeDbgAct(tr("&Pause"), QStringLiteral("actionPauseRank"), tr("Pause"), QKeySequence(), &MainWindow::pauseRankWorkflow, false);
   m_pauseTbAct = wrapIconToolBtn(m_pauseAction, QStringLiteral("toolbarPauseBtn"), QStringLiteral("actionToolbarPauseRank"));
 
-  m_pauseAllAction = makeDbgAct(tr("Pause All Ranks"), QStringLiteral("actionPauseAllRanks"), tr("All"), QKeySequence(Qt::Key_F6), &MainWindow::pauseAllRanksWorkflow, false);
+  m_pauseAllAction = makeDbgAct(tr("Pause &All Ranks"), QStringLiteral("actionPauseAllRanks"), tr("Pause All"), QKeySequence(Qt::Key_F6), &MainWindow::pauseAllRanksWorkflow, false);
   m_pauseAllTbAct = wrapIconToolBtn(m_pauseAllAction, QStringLiteral("toolbarPauseAllRanksBtn"), QStringLiteral("actionToolbarPauseAllRanks"));
   m_pauseAllTbAct->setVisible(false);
-  m_stopAction = makeDbgAct(tr("Stop Session"), QStringLiteral("debug.stop"), tr("Stop"), QKeySequence(Qt::SHIFT | Qt::Key_F5), &MainWindow::stopTargetWorkflow, false);
+  m_stopAction = makeDbgAct(tr("&Stop Session"), QStringLiteral("debug.stop"), tr("Stop"), QKeySequence(Qt::SHIFT | Qt::Key_F5), &MainWindow::stopTargetWorkflow, false);
   m_stopTbAct = wrapIconToolBtn(m_stopAction, QStringLiteral("toolbarStopBtn"), QStringLiteral("actionToolbarStop"));
 
   // Time-travel Record button next to stepping group (Step Back & Rev Continue stay hidden until recording is active).
@@ -496,8 +500,6 @@ void MainWindow::setupToolbar() {
   };
   m_navBackBtn = makeNavBtn(QStringLiteral("<"), QStringLiteral("navBackButton"), QStringLiteral("actionToolbarNavBack"), tr("Navigate Back in Address History (Alt+Left)"), &MainWindow::navigateBack, &m_navBackTbAct);
   m_navForwardBtn = makeNavBtn(QStringLiteral(">"), QStringLiteral("navForwardButton"), QStringLiteral("actionToolbarNavForward"), tr("Navigate Forward in Address History (Alt+Right)"), &MainWindow::navigateForward, &m_navForwardTbAct);
-  connect(new QShortcut(QKeySequence(Qt::ALT | Qt::Key_Left), this), &QShortcut::activated, this, &MainWindow::navigateBack);
-  connect(new QShortcut(QKeySequence(Qt::ALT | Qt::Key_Right), this), &QShortcut::activated, this, &MainWindow::navigateForward);
 
   // Global Search Everywhere icon button (#toolbarSearchEverywhereBtn) advertising Double Shift / Ctrl+P.
   auto* searchEverywhereBtn = new QPushButton(QString(), toolbar);
@@ -518,8 +520,8 @@ void MainWindow::setupToolbar() {
   const int seekMaxW = (std::max)(150, selFm.horizontalAdvance(QStringLiteral("0x00007fff80401120")) + 24);
   m_seekBar = new CompactSeekLineEdit(toolbar);
   m_seekBar->setObjectName(QStringLiteral("cutterSeekBar"));
-  m_seekBar->setPlaceholderText(tr("Search Everywhere (Double Shift / Ctrl+P)"));
-  m_seekBar->setToolTip(tr("Search Everywhere (Double Shift / Ctrl+P) - or Go to Address / Symbol (Ctrl+G)"));
+  m_seekBar->setPlaceholderText(tr("Go to Address / Symbol (Ctrl+G)"));
+  m_seekBar->setToolTip(tr("Go to Address / Symbol (Ctrl+G) - press Enter to seek disassembly and memory"));
   m_seekBar->setFont(selectorFont);
   m_seekBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
   m_seekBar->setMinimumWidth(seekMinW);
@@ -579,17 +581,17 @@ void MainWindow::updateDebugToolbarState() {
                                    : (compiling ? tr("Compilation in progress - please wait for build to finish")
                                                 : tr("Run Target (Alt+R) - compile if needed and launch MPI debug session")));
   }
-  auto syncAct = [&](QAction* a, const QString& onTip, const QString& name) { if (a) { a->setEnabled(active); a->setToolTip(active ? onTip : (name + idleWhy)); } };
-  syncAct(m_continueAction, tr("Continue Execution (F5) - resume suspended ranks until the next breakpoint"), tr("Continue Execution (F5)"));
-  syncAct(m_stepOverAction, tr("Step Over (F10) - execute current source line without entering callees"), tr("Step Over (F10)"));
-  syncAct(m_stepIntoAction, tr("Step Into (F11) - step into called function (click arrow for stepi / nexti)"), tr("Step Into (F11)"));
-  syncAct(m_stepOutAction, tr("Step Out (Shift+F11) - finish current stack frame and pause in caller"), tr("Step Out (Shift+F11)"));
-  syncAct(m_runToCursorAction, tr("Run to Cursor (Ctrl+F10) - continue until the active editor or disassembly cursor line"), tr("Run to Cursor (Ctrl+F10)"));
-  syncAct(m_stepAction, tr("Step Instruction (stepi) - execute one machine instruction"), tr("Step Instruction (stepi)"));
-  syncAct(findChild<QAction*>(QStringLiteral("actionNextInstruction")), tr("Step Over Instruction (nexti) (Ctrl+Shift+F10) - step machine instruction over CALL"), tr("Step Over Instruction (nexti) (Ctrl+Shift+F10)"));
-  syncAct(findChild<QAction*>(QStringLiteral("actionToolbarNexti")), tr("Step Over Instruction (nexti) (Ctrl+Shift+F10) - step machine instruction over CALL"), tr("Step Over Instruction (nexti) (Ctrl+Shift+F10)"));
-  syncAct(m_pauseAction, tr("Pause Focused Rank - interrupt execution on the active MPI rank"), tr("Pause Focused Rank"));
-  syncAct(m_stopAction, tr("Stop Session (Shift+F5) - terminate active debugging session"), tr("Stop Session (Shift+F5)"));
+  auto syncAct = [&](QAction* a) { if (a) a->setEnabled(active); };
+  syncAct(m_continueAction);
+  syncAct(m_stepOverAction);
+  syncAct(m_stepIntoAction);
+  syncAct(m_stepOutAction);
+  syncAct(m_runToCursorAction);
+  syncAct(m_stepAction);
+  syncAct(findChild<QAction*>(QStringLiteral("actionNextInstruction")));
+  syncAct(findChild<QAction*>(QStringLiteral("actionToolbarNexti")));
+  syncAct(m_pauseAction);
+  syncAct(m_stopAction);
   if (m_stopAction && m_remoteAttachSession) m_stopAction->setEnabled(true);
   if (m_stopAction && m_hpcBackend) {
     if (auto* slurm = dynamic_cast<gridlock::core::LocalSlurmBackend*>(m_hpcBackend); slurm && slurm->isJobActive()) m_stopAction->setEnabled(true);
@@ -615,8 +617,54 @@ void MainWindow::updateDebugToolbarState() {
     m_initialAsmMemSyncDone = false;
   }
   syncAssemblyStepModeBadge();
+  syncExecutionToolbarTooltips();
   syncMainToolbarButtonMetrics(findChild<QToolBar*>(QStringLiteral("MainToolbar")));
   if (auto* rf = DynamicAddressRibbonFilter::fromNavBar(m_addressNavBar)) rf->updateFromBinaryAndSession(m_elfInspector.get(), active);
+}
+
+void MainWindow::syncExecutionToolbarTooltips() {
+  const bool active = m_debugSessionActive || (m_coordinator && m_coordinator->processCount() > 0);
+  const bool asmOn = active && m_stepModeController.isAssemblyStepMode();
+  const int focused = activeSteppingRank();
+  const auto subKind = activeExecutionSubGroupKind();
+  const QString scope = gridlock::core::hpc::RankSubGroupResolver::displayLabel(
+      subKind, focused, m_customRankSubsetSpec);
+  auto fmtTip = [&](const QString& actionName, const QString& shortcut, const QString& desc, bool includeScope) -> QString {
+    QString head = includeScope ? tr("%1 on %2").arg(actionName, scope) : actionName;
+    if (!shortcut.isEmpty()) head += QStringLiteral(" (%1)").arg(shortcut);
+    if (!active) return head + tr(" - unavailable while idle (click Run Target first)");
+    return desc.isEmpty() ? head : (head + QStringLiteral(" - ") + desc);
+  };
+  auto setTipIfChanged = [](QAction* a, const QString& tip) {
+    if (a && a->toolTip() != tip) a->setToolTip(tip);
+  };
+  setTipIfChanged(m_continueAction, fmtTip(tr("Continue Execution"), QStringLiteral("F5"),
+                                           tr("resume suspended ranks until the next breakpoint"), true));
+  setTipIfChanged(m_stepOverAction,
+                  asmOn ? fmtTip(tr("Next Instruction [ASM STEP]"), QStringLiteral("F10"),
+                                 tr("sourceless frame (-exec-next-instruction)"), true)
+                        : fmtTip(tr("Step Over"), QStringLiteral("F10"),
+                                 tr("execute current source line without entering callees"), true));
+  setTipIfChanged(m_stepIntoAction,
+                  asmOn ? fmtTip(tr("Step Instruction [ASM STEP]"), QStringLiteral("F11"),
+                                 tr("sourceless frame (-exec-step-instruction)"), true)
+                        : fmtTip(tr("Step Into"), QStringLiteral("F11"),
+                                 tr("step into called function (click arrow for stepi / nexti)"), true));
+  setTipIfChanged(m_stepOutAction, fmtTip(tr("Step Out"), QStringLiteral("Shift+F11"),
+                                          tr("finish current stack frame and pause in caller"), true));
+  setTipIfChanged(m_runToCursorAction, fmtTip(tr("Run to Cursor"), QStringLiteral("Ctrl+F10"),
+                                              tr("continue until the active editor or disassembly cursor line"), true));
+  setTipIfChanged(m_stepAction, fmtTip(tr("Step Instruction (stepi)"), QString(),
+                                       tr("execute one machine instruction"), false));
+  const QString nextiTip = fmtTip(tr("Step Over Instruction (nexti)"), QStringLiteral("Ctrl+Shift+F10"),
+                                  tr("step machine instruction over CALL"), false);
+  setTipIfChanged(findChild<QAction*>(QStringLiteral("actionNextInstruction")), nextiTip);
+  setTipIfChanged(findChild<QAction*>(QStringLiteral("actionToolbarNexti")), nextiTip);
+  setTipIfChanged(m_pauseAction, fmtTip(tr("Pause"), QString(), tr("interrupt execution"), true));
+  setTipIfChanged(m_pauseAllAction, fmtTip(tr("Pause All Ranks"), QStringLiteral("F6"),
+                                           tr("interrupt all running MPI ranks"), false));
+  setTipIfChanged(m_stopAction, fmtTip(tr("Stop Session"), QStringLiteral("Shift+F5"),
+                                       tr("terminate active debugging session"), false));
 }
 
 void MainWindow::refreshInlineRankLenses() {
@@ -654,21 +702,7 @@ void MainWindow::syncAssemblyStepModeBadge() {
   const bool asmOn = m_debugSessionActive && m_stepModeController.isAssemblyStepMode();
   if (m_asmStepBadgeAct) m_asmStepBadgeAct->setVisible(asmOn);
   if (m_asmStepBadge) m_asmStepBadge->setVisible(asmOn);
-  if (asmOn) {
-    if (m_stepIntoAction) {
-      m_stepIntoAction->setToolTip(tr("Step Instruction [ASM STEP] (F11) - sourceless frame (-exec-step-instruction)"));
-    }
-    if (m_stepOverAction) {
-      m_stepOverAction->setToolTip(tr("Next Instruction [ASM STEP] (F10) - sourceless frame (-exec-next-instruction)"));
-    }
-  } else if (m_debugSessionActive) {
-    if (m_stepIntoAction) {
-      m_stepIntoAction->setToolTip(tr("Step Into (F11) - step into called function (click arrow for stepi / nexti)"));
-    }
-    if (m_stepOverAction) {
-      m_stepOverAction->setToolTip(tr("Step Over (F10) - execute current source line without entering callees"));
-    }
-  }
+  syncExecutionToolbarTooltips();
 }
 
 }  // namespace gridlock::ui

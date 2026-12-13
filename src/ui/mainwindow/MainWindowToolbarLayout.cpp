@@ -31,6 +31,7 @@
 #include <QWidgetAction>
 
 #include "../../core/managers/ConfigManager.hpp"
+#include "../../core/managers/ShortcutManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
 #include "../EditorTabManager.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
@@ -268,7 +269,7 @@ void MainWindow::applyExecutionToolbarStyle() {
   const QFontMetrics fm(btnFont);
 
   if (m_continueAction) {
-    m_continueAction->setIconText(spec.showLabels ? tr("Continue") : tr("Cont"));
+    m_continueAction->setIconText(tr("Continue"));
   }
 
   auto configureExecBtn = [&](QToolButton* btn, Qt::ToolButtonStyle style, const QString& label, bool hasIcon) {
@@ -312,13 +313,13 @@ void MainWindow::applyExecutionToolbarStyle() {
       configureExecBtn(runBtn, Qt::ToolButtonTextBesideIcon, m_runAction->iconText(), true);
     }
   }
+  const Qt::ToolButtonStyle stepStyle = spec.showLabels ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonIconOnly;
   if (m_continueAction) {
     if (auto* contBtn = qobject_cast<QToolButton*>(toolbar->widgetForAction(m_continueAction))) {
       contBtn->setObjectName(QStringLiteral("toolbarContinueBtn"));
-      configureExecBtn(contBtn, Qt::ToolButtonTextBesideIcon, m_continueAction->iconText(), true);
+      configureExecBtn(contBtn, stepStyle, spec.showLabels ? tr("Continue") : QString(), true);
     }
   }
-  const Qt::ToolButtonStyle stepStyle = spec.showLabels ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonIconOnly;
   configureExecBtn(findChild<QToolButton*>(QStringLiteral("toolbarPauseBtn")), stepStyle,
                    spec.showLabels ? tr("Pause") : QString(), true);
   configureExecBtn(findChild<QToolButton*>(QStringLiteral("toolbarPauseAllRanksBtn")), stepStyle,
@@ -410,9 +411,9 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
   regSingle(QStringLiteral("build"), [&](QToolBar*) { showAndAddWa(m_buildSplitAct); });
   regSingle(QStringLiteral("run"), [&](QToolBar* tb) {
     if (m_runAction) tb->addAction(m_runAction);
-    if (m_executionScopeAction) tb->addAction(m_executionScopeAction);
   });
   regSingle(QStringLiteral("continue"), [&](QToolBar* tb) {
+    if (m_executionScopeAction) tb->addAction(m_executionScopeAction);
     if (m_continueAction) tb->addAction(m_continueAction);
   });
   regSingle(QStringLiteral("step_over"), [&](QToolBar*) { showAndAddWa(m_stepOverTbAct); });
@@ -525,7 +526,6 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
   }
   if (auto* contBtn = qobject_cast<QToolButton*>(toolbar->widgetForAction(m_continueAction))) {
     contBtn->setObjectName(QStringLiteral("toolbarContinueBtn"));
-    contBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
   }
   const int tbFixedH = (std::max)(26, QFontMetrics(gridlock::core::ThemeManager::uiFont()).height() + 10);
   for (QToolButton* btn : toolbar->findChildren<QToolButton*>()) {
@@ -577,17 +577,19 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
         if (act->parent() == viewMenu) delete act;
       }
     }
-    if (auto* oldTbMenu = viewMenu->findChild<QMenu*>(QStringLiteral("menuViewToolbars"), Qt::FindDirectChildrenOnly)) {
-      delete oldTbMenu;
+    for (const char* subObj : {"menuViewToolbars", "menuViewBottomPanels", "menuViewDocks"}) {
+      if (auto* oldSub = viewMenu->findChild<QMenu*>(QString::fromLatin1(subObj), Qt::FindDirectChildrenOnly)) {
+        delete oldSub;
+      }
     }
-    QMenu* toolbarsMenu = viewMenu->addMenu(tr("Toolbars"));
+    QMenu* toolbarsMenu = viewMenu->addMenu(tr("&Toolbars"));
     toolbarsMenu->setObjectName(QStringLiteral("menuViewToolbars"));
     for (auto* tb : findChildren<QToolBar*>()) {
       tb->setMovable(true);
       toolbarsMenu->addAction(tb->toggleViewAction());
     }
     toolbarsMenu->addSeparator();
-    toolbarsMenu->addAction(tr("Reset Toolbars"), this, [this]() {
+    QAction* resetTbAct = toolbarsMenu->addAction(tr("&Reset Toolbars"), this, [this]() {
       gridlock::core::ConfigManager::instance().setToolbarLayout(
           gridlock::core::ConfigManager::defaultToolbarLayout());
       auto* mainTb = findChild<QToolBar*>(QStringLiteral("MainToolbar"));
@@ -616,24 +618,70 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
         }
       }
     });
+    resetTbAct->setObjectName(QStringLiteral("actionResetToolbars"));
+
+    QMenu* bottomPanelsMenu = viewMenu->addMenu(tr("Bottom &Panels"));
+    bottomPanelsMenu->setObjectName(QStringLiteral("menuViewBottomPanels"));
+    if (m_bottomTabs) {
+      const QList<std::pair<QString, QString>> panelMnemonicLabels = {
+          {QStringLiteral("Build"), tr("&Build")},
+          {QStringLiteral("Program Output"), tr("Program &Output")},
+          {QStringLiteral("Find in Files"), tr("&Find in Files")},
+          {QStringLiteral("GDB Console"), tr("&GDB Console")},
+          {QStringLiteral("Memory View"), tr("&Memory View")},
+          {QStringLiteral("Evaluator"), tr("&Evaluator")},
+          {QStringLiteral("MPI Diagnostics"), tr("MPI &Diagnostics")},
+          {QStringLiteral("Package Manager"), tr("&Package Manager")},
+          {QStringLiteral("Terminal"), tr("&Terminal")},
+          {QStringLiteral("Reference Manual"), tr("&Reference Manual")},
+      };
+      for (int i = 0; i < m_bottomTabs->count(); ++i) {
+        QWidget* page = m_bottomTabs->widget(i);
+        if (!page) continue;
+        QString label = m_bottomTabs->tabText(i).trimmed();
+        for (const auto& [base, withMnem] : panelMnemonicLabels) {
+          if (label.startsWith(base, Qt::CaseInsensitive)) {
+            label = withMnem;
+            break;
+          }
+        }
+        QPointer<QWidget> pageGuard(page);
+        QAction* pAct = bottomPanelsMenu->addAction(label, this, [this, pageGuard]() {
+          if (pageGuard) activateBottomTab(pageGuard.data());
+        });
+        if (!page->objectName().isEmpty()) {
+          pAct->setObjectName(QStringLiteral("actionPanel") + page->objectName());
+        }
+      }
+    }
+
+    QMenu* docksMenu = viewMenu->addMenu(tr("&Docks"));
+    docksMenu->setObjectName(QStringLiteral("menuViewDocks"));
+
     viewMenu->addSeparator();
-    auto* splitRightAct = viewMenu->addAction(tr("Split Editor Right"), this, [this]() {
+    auto* splitRightAct = viewMenu->addAction(tr("Split Editor &Right"), this, [this]() {
       if (m_editorTabManager) m_editorTabManager->splitEditor(Qt::Horizontal);
     });
     splitRightAct->setObjectName(QStringLiteral("actionSplitEditorRight"));
     splitRightAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Backslash));
-    auto* splitDownAct = viewMenu->addAction(tr("Split Editor Down"), this, [this]() {
+    auto* splitDownAct = viewMenu->addAction(tr("Split Editor &Down"), this, [this]() {
       if (m_editorTabManager) m_editorTabManager->splitEditor(Qt::Vertical);
     });
     splitDownAct->setObjectName(QStringLiteral("actionSplitEditorDown"));
-    viewMenu->addAction(tr("Close Split"), this, [this]() {
+    viewMenu->addAction(tr("Close &Split"), this, [this]() {
       if (m_editorTabManager) m_editorTabManager->closeSplit();
     });
-    m_toggleDisassemblySplitAction = viewMenu->addAction(tr("Toggle Disassembly Split"), this, &MainWindow::toggleDisassemblySplit);
+    m_toggleDisassemblySplitAction = viewMenu->addAction(tr("Toggle Disassembl&y Split"), this, &MainWindow::toggleDisassemblySplit);
     m_toggleDisassemblySplitAction->setObjectName(QStringLiteral("view.toggle_disassembly_split"));
     m_toggleDisassemblySplitAction->setCheckable(true);
     m_toggleDisassemblySplitAction->setChecked(m_disassemblySplitPinned);
     m_toggleDisassemblySplitAction->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_D));
+    auto* navBackAct = viewMenu->addAction(tr("Navigate &Back"), this, &MainWindow::navigateBack);
+    navBackAct->setObjectName(QStringLiteral("actionNavigateBack"));
+    navBackAct->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Left));
+    auto* navFwdAct = viewMenu->addAction(tr("Navigate For&ward"), this, &MainWindow::navigateForward);
+    navFwdAct->setObjectName(QStringLiteral("actionNavigateForward"));
+    navFwdAct->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Right));
 
     viewMenu->addSeparator();
     auto* vmGroup = new QActionGroup(viewMenu);
@@ -647,25 +695,20 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
       vmGroup->addAction(a);
       connect(a, &QAction::triggered, this, [this, mode]() { setEditorViewMode(mode); });
     };
-    addVmAct(tr("View Mode: Source Only"), QStringLiteral("actionViewModeSource"), EditorViewMode::SourceOnly);
-    addVmAct(tr("View Mode: Split Source + Assembly"), QStringLiteral("actionViewModeSplit"), EditorViewMode::SplitSourceAsm);
-    addVmAct(tr("View Mode: Assembly / CFG Only"), QStringLiteral("actionViewModeAsmCfg"),
+    addVmAct(tr("View Mode: &Source Only"), QStringLiteral("actionViewModeSource"), EditorViewMode::SourceOnly);
+    addVmAct(tr("View Mode: Split Source + &Assembly"), QStringLiteral("actionViewModeSplit"), EditorViewMode::SplitSourceAsm);
+    addVmAct(tr("View Mode: Assembly / &CFG Only"), QStringLiteral("actionViewModeAsmCfg"),
              EditorViewMode::AsmCfgOnly, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::ALT | Qt::Key_3));
-    addVmAct(tr("View Mode: Decompiler Only"), QStringLiteral("actionViewModeDecompiler"),
+    addVmAct(tr("View Mode: &Decompiler Only"), QStringLiteral("actionViewModeDecompiler"),
              EditorViewMode::DecompilerOnly, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::ALT | Qt::Key_4));
-    addVmAct(tr("View Mode: Binary (CFG + Decompiler)"), QStringLiteral("actionViewModeBinary"), EditorViewMode::BinaryHex);
+    addVmAct(tr("View Mode: &Binary (CFG + Decompiler)"), QStringLiteral("actionViewModeBinary"), EditorViewMode::BinaryHex);
 
     viewMenu->addSeparator();
-    QAction* goToSymAct = viewMenu->addAction(tr("Go to Symbol in Editor..."), this, [this]() { openCommandPalette(QStringLiteral("@")); });
+    QAction* goToSymAct = viewMenu->addAction(tr("Go to S&ymbol in Editor..."), this, [this]() { openCommandPalette(QStringLiteral("@")); });
     goToSymAct->setObjectName(QStringLiteral("actionGoToSymbol"));
     goToSymAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_O));
 
-    QAction* execCenterAct = viewMenu->addAction(
-        tr("Execution Control Center"), this, [this]() { openExecutionControlCenter(); });
-    execCenterAct->setObjectName(QStringLiteral("actionExecutionControlCenter"));
-    execCenterAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_B));
-
-    QAction* lensAct = viewMenu->addAction(tr("Inline Rank Value Lenses"));
+    QAction* lensAct = viewMenu->addAction(tr("&Inline Rank Value Lenses"));
     lensAct->setObjectName(QStringLiteral("actionToggleInlineRankLenses"));
     lensAct->setCheckable(true);
     lensAct->setChecked(m_inlineRankLensService.isEnabled());
@@ -674,7 +717,7 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
       refreshInlineRankLenses();
     });
 
-    QAction* stickyAct = viewMenu->addAction(tr("Sticky Scope Headers"));
+    QAction* stickyAct = viewMenu->addAction(tr("Sticky Scope &Headers"));
     stickyAct->setObjectName(QStringLiteral("actionToggleStickyScroll"));
     stickyAct->setCheckable(true);
     stickyAct->setChecked(
@@ -694,14 +737,17 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
       }
     });
     viewMenu->addSeparator();
-    auto* redockAct = viewMenu->addAction(tr("Redock All Floating Panels"), this, &MainWindow::redockAllFloatingPanels);
+    auto* redockAct = viewMenu->addAction(tr("Redoc&k All Floating Panels"), this, &MainWindow::redockAllFloatingPanels);
     redockAct->setObjectName(QStringLiteral("actionRedockAllFloatingPanels"));
     redockAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R));
-    auto* resetLayoutAct = viewMenu->addAction(tr("Reset Default Window Layout"), this, &MainWindow::resetDefaultWindowLayout);
+    auto* resetLayoutAct = viewMenu->addAction(tr("Reset Default &Window Layout"), this, &MainWindow::resetDefaultWindowLayout);
     resetLayoutAct->setObjectName(QStringLiteral("actionResetDefaultWindowLayout"));
+
+    for (auto* dock : findChildren<QDockWidget*>()) {
+      docksMenu->addAction(dock->toggleViewAction());
+    }
   }
   for (auto* dock : findChildren<QDockWidget*>()) {
-    if (viewMenu) viewMenu->addAction(dock->toggleViewAction());
     dock->setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable);
     dock->setContentsMargins(0, 0, 0, 0);
     if (QWidget* inner = dock->widget()) {
@@ -712,6 +758,7 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
       }
     }
   }
+  gridlock::core::ShortcutManager::instance().syncMenuActionsFromMainWindow();
   QSettings settings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
   settings.remove(QStringLiteral("MainWindow/Geometry_v8"));
   settings.remove(QStringLiteral("MainWindow/State_v8"));

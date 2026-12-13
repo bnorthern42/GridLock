@@ -599,12 +599,14 @@ private:
 
     void setupUi();
     void setupMenu();
+    void setupDebugMenu(QMenuBar* menuBar);
     void rebuildRecentSessionsMenu();
     void rebuildSessionSnapshotsMenu();
     void recordRecentWorkspace(const QString& path);
     void setupToolbar();
     void refreshToolbarIcons();
     void applyExecutionToolbarStyle();
+    void syncExecutionToolbarTooltips();
     void refreshBottomRailIcons();
     void wireTemporaryBreakpointHit();
     void applyPreviewStopState(int rank, uint64_t addr, const QString& status);

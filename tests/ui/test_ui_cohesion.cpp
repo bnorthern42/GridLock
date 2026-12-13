@@ -54,7 +54,11 @@ void TestMainWindowUI::testEndToEndStepDebuggingWorkflowAndToolbarState() {
 
     auto findToolbarAction = [&mainWindow](const QString& labelSubstr) -> QAction* {
         for (QToolBar* tb : mainWindow.findChildren<QToolBar*>()) {
-            for (QAction* act : tb->actions()) if (act->text().contains(labelSubstr, Qt::CaseInsensitive)) return act;
+            for (QAction* act : tb->actions()) {
+                QString t = act->text();
+                t.remove(QLatin1Char('&'));
+                if (t.contains(labelSubstr, Qt::CaseInsensitive)) return act;
+            }
         }
         return nullptr;
     };

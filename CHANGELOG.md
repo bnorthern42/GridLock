@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Unified Menu Bar Hierarchy, Canonical Shortcuts, Execution Toolbar Grouping & Command Palette Parity (`MainWindow*`, `ConfigManager`, `ShortcutManager`, `CommandPaletteDialog`):** Constructed `&Debug` and `Tools -> Array & Field Plotter...` (`Ctrl+Alt+G`) unconditionally during `setupMenu()`; moved `Attach to Process...` (`Ctrl+Alt+P`), `Submit Slurm Job...`, and `Execution Control Center...` (`Ctrl+Shift+B`) into `&Debug`, grouped all dock toggles into `View -> Docks >`, and added `View -> Bottom Panels >`, `View -> Navigate Back/Forward` (`Alt+Left`/`Alt+Right`), `Debug -> Time-Travel >`, `Debug -> Execution Scope >`, and `Help -> Interactive Tutorials...`; added unique `&` menu mnemonics, explicit cross-platform shortcuts (`Ctrl+,`, `Ctrl+O`, `Ctrl+Q`, `F12`, `Alt+R`), and canonical `objectName`s (`file.open_workspace`, `debug.run_without_debugger`); moved `#toolbarExecutionScopeCombo` into the execution cluster after `Build`/`Run`, separated Time-Travel buttons with a divider, allowed `#toolbarTargetSelector`/`#toolbarLaunchConfigSelector` to scale smoothly below `1440px`, consolidated execution tooltips into `syncExecutionToolbarTooltips()`, made `Continue` icon-only when toolbar labels are disabled, updated `#cutterSeekBar` placeholder text, and fixed `CommandPaletteDialog` `&&` unescaping, duplicate action entries, and dynamic shortcut badges.
+
 ## [0.15.0] - 2026-12-12
 
 ### Added

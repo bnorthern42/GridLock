@@ -717,7 +717,6 @@ void MainWindow::setupDocks() {
   if (auto* callStackDock = findChild<QDockWidget*>(QStringLiteral("CallStackDock"))) {
     resizeDocks({variablesDock, callStackDock}, {550, 450}, Qt::Vertical);
   }
-  registerViewMenuToolbarAndDockActions();
 }
 
 /** @brief Saves the active workspace session and project settings to workspace.toml. */
