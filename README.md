@@ -161,6 +161,8 @@ All pages in `docs/` are mirrored automatically to the [GridLock GitHub Wiki](ht
 
 ### Customization, Architecture & Plugins
 * [Configuration and Customization](docs/Configuration-and-Customization.md)
+* [TOML Configuration Reference](docs/TOML-Configuration-Reference.md)
+* [Remote Target (`remote.toml`) Guide & Tutorials](docs/Remote-TOML-Guide.md)
 * [Keyboard Shortcuts and Quick Reference](docs/Keyboard-Shortcuts-and-Reference.md)
 * [GDB Reference & Cheat Sheet](docs/GDB-Reference.md)
 * [Screenshot Gallery](docs/Gallery.md)

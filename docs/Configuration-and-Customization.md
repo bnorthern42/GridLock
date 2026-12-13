@@ -192,3 +192,5 @@ font_size = 12
 
 > [!NOTE]
 > `.gridlock/` is listed in `.gitignore` so machine-local session state (`workspace.toml`, `settings.toml`, and local `.gridlock/plugins/*.so` binaries) is not accidentally committed. You can still selectively version-control `<workspace>/.gridlock/plugins.toml` to share plugin manifests with your team.
+>
+> For every TOML section, key, type, default value, and copy-pasteable template across `config.toml`, `.gridlock/settings.toml`, `.gridlock/workspace.toml`, session snapshots, EventPoint presets, `plugins.toml`, and `remote.toml`, see the [TOML Configuration Reference](TOML-Configuration-Reference) and [Remote Target (`remote.toml`) Guide](Remote-TOML-Guide).
