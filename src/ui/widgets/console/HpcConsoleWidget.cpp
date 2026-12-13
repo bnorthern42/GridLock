@@ -13,14 +13,12 @@
 
 #include <QAbstractItemView>
 #include <QColor>
+#include <QFontMetrics>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
-#include <QIcon>
-#include <QPainter>
-#include <QPen>
-#include <QPixmap>
 #include <QProcess>
+#include <QSizePolicy>
 #include <QStandardPaths>
 #include <QVBoxLayout>
 
@@ -30,56 +28,37 @@ namespace gridlock::ui {
 
 namespace {
 
-QIcon createStatusBadgeIcon(const QColor& color, bool outlineOnly) {
-    QPixmap pix(14, 14);
-    pix.fill(Qt::transparent);
-    QPainter p(&pix);
-    p.setRenderHint(QPainter::Antialiasing);
-    if (outlineOnly) {
-        p.setPen(QPen(color, 2.0));
-        p.setBrush(Qt::NoBrush);
-    } else {
-        p.setPen(Qt::NoPen);
-        p.setBrush(color);
-    }
-    p.drawEllipse(QRectF(2.0, 2.0, 10.0, 10.0));
-    return QIcon(pix);
-}
-
-QIcon createAllPackagesBadgeIcon() {
-    QPixmap pix(14, 14);
-    pix.fill(Qt::transparent);
-    QPainter p(&pix);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(QPen(QColor(QStringLiteral("#528bff")), 1.4));
-    p.setBrush(QColor(0x26, 0x4f, 0x78, 140));
-    p.drawRoundedRect(QRectF(1.5, 1.5, 11.0, 11.0), 3.0, 3.0);
-    p.setPen(Qt::NoPen);
-    p.setBrush(QColor(QStringLiteral("#528bff")));
-    p.drawEllipse(QRectF(4.5, 4.5, 5.0, 5.0));
-    return QIcon(pix);
-}
-
-QIcon createBackendIcon() {
-    QPixmap pix(14, 14);
-    pix.fill(Qt::transparent);
-    QPainter p(&pix);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(QPen(QColor(QStringLiteral("#e5c07b")), 1.3));
-    p.setBrush(QColor(0x3e, 0x44, 0x51, 100));
-    p.drawRoundedRect(QRectF(1.5, 1.5, 11.0, 11.0), 2.5, 2.5);
-    p.setPen(Qt::NoPen);
-    p.setBrush(QColor(QStringLiteral("#e5c07b")));
-    p.drawRect(QRectF(4.0, 6.0, 6.0, 2.0));
-    return QIcon(pix);
-}
-
 bool isSafePackageSearchQuery(const QString& q) {
     if (q.isEmpty() || q.startsWith(QLatin1Char('-'))) return false;
     for (const QChar ch : q) {
         if (ch.unicode() < 0x20 || ch.unicode() == 0x7f) return false;
     }
     return true;
+}
+
+void resolveLocalQueryCommand(const QString& backend, const QString& q,
+                              QString* outProg, QString* outParseTag, QStringList* outArgs) {
+    const QString pm = backend.trimmed().toLower();
+    *outParseTag = pm;
+    if ((pm == QLatin1String("dnf") || pm == QLatin1String("rpm") || pm == QLatin1String("zypper")) &&
+        !QStandardPaths::findExecutable(QStringLiteral("rpm")).isEmpty()) {
+        *outProg = QStringLiteral("rpm");
+        *outParseTag = QStringLiteral("rpm");
+        *outArgs = {QStringLiteral("-qa"), QStringLiteral("--qf"),
+                    QStringLiteral("%{NAME}|%{VERSION}-%{RELEASE}|%{ARCH}|installed|Installed|%{SUMMARY}\n")};
+    } else if ((pm == QLatin1String("apt") || pm == QLatin1String("dpkg")) &&
+               !QStandardPaths::findExecutable(QStringLiteral("dpkg-query")).isEmpty()) {
+        *outProg = QStringLiteral("dpkg-query");
+        *outParseTag = QStringLiteral("dpkg");
+        *outArgs = {QStringLiteral("-W"),
+                    QStringLiteral("-f=${Package}|${Version}|${Architecture}|installed|Installed|${binary:Summary}\n")};
+    } else if (pm == QLatin1String("pacman") && !QStandardPaths::findExecutable(QStringLiteral("pacman")).isEmpty()) {
+        if (!q.isEmpty() && !isSafePackageSearchQuery(q)) return;
+        *outProg = QStringLiteral("pacman");
+        *outParseTag = QStringLiteral("pacman");
+        *outArgs = q.isEmpty() ? QStringList{QStringLiteral("-Qs")}
+                               : QStringList{QStringLiteral("-Qs"), QStringLiteral("--"), q};
+    }
 }
 
 void resolveRepoSearchCommand(const QString& pm, const QString& q, QString* outProg, QStringList* outArgs) {
@@ -95,6 +74,25 @@ void resolveRepoSearchCommand(const QString& pm, const QString& q, QString* outP
     } else if (pm == QLatin1String("spack") && !QStandardPaths::findExecutable(QStringLiteral("spack")).isEmpty()) {
         *outProg = QStringLiteral("spack"); *outArgs = {QStringLiteral("list"), QStringLiteral("-d"), QStringLiteral("--"), q};
     }
+}
+
+QVector<PackageRecord> filterLocalRecords(const QVector<PackageRecord>& allLocal,
+                                          const QString& prog, const QStringList& args,
+                                          const QString& q, QString* outRawLog) {
+    QVector<PackageRecord> matched;
+    QString rawBuilder = QStringLiteral("$ %1 %2\n").arg(prog, args.join(QLatin1Char(' ')));
+    for (const auto& rec : allLocal) {
+        if (!q.isEmpty() && !rec.name.contains(q, Qt::CaseInsensitive) &&
+            !rec.description.contains(q, Qt::CaseInsensitive)) {
+            continue;
+        }
+        matched.append(rec);
+        rawBuilder += QStringLiteral("%1|%2|%3|%4|%5|%6\n")
+                          .arg(rec.name, rec.version, rec.arch, rec.repository, rec.status, rec.description);
+        if (q.isEmpty() && matched.size() >= 12) break;
+    }
+    if (outRawLog) *outRawLog = rawBuilder;
+    return matched;
 }
 
 }  // namespace
@@ -120,23 +118,21 @@ HpcConsoleWidget::HpcConsoleWidget(gridlock::core::HpcBackend* backend, QWidget*
 
     m_backendCombo = new QComboBox(this);
     m_backendCombo->setObjectName(QStringLiteral("packageBackendCombo"));
-    m_backendCombo->setFixedHeight(22);
-    m_backendCombo->setMinimumWidth(130);
-    m_backendCombo->addItem(createBackendIcon(), QStringLiteral("Auto (%1)").arg(m_detectedBackend), QStringLiteral("auto"));
+    m_backendCombo->setMinimumWidth(120);
+    m_backendCombo->addItem(QStringLiteral("Auto (%1)").arg(m_detectedBackend), QStringLiteral("auto"));
     for (const QString& pm : {QStringLiteral("spack"), QStringLiteral("pacman"), QStringLiteral("dnf"),
                               QStringLiteral("apt"), QStringLiteral("zypper"), QStringLiteral("rpm")}) {
-        m_backendCombo->addItem(createBackendIcon(), pm, pm);
+        m_backendCombo->addItem(pm, pm);
     }
     m_backendCombo->setToolTip(tr("Select active HPC or system package manager backend."));
 
     m_statusFilterCombo = new QComboBox(this);
     m_statusFilterCombo->setObjectName(QStringLiteral("packageStatusFilterCombo"));
-    m_statusFilterCombo->setFixedHeight(22);
-    m_statusFilterCombo->setMinimumWidth(152);
+    m_statusFilterCombo->setMinimumWidth(136);
     m_statusFilterCombo->setToolTip(tr("Filter package catalog by installation status."));
-    m_statusFilterCombo->addItem(createAllPackagesBadgeIcon(), tr("All Packages"));
-    m_statusFilterCombo->addItem(createStatusBadgeIcon(QColor(QStringLiteral("#98c379")), false), tr("Installed Only"));
-    m_statusFilterCombo->addItem(createStatusBadgeIcon(QColor(QStringLiteral("#61afef")), true), tr("Available Only"));
+    m_statusFilterCombo->addItem(tr("All Packages"));
+    m_statusFilterCombo->addItem(tr("Installed Only"));
+    m_statusFilterCombo->addItem(tr("Available Only"));
 
     connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeModeChanged,
             this, [this](bool) { reloadStyle(); });
@@ -144,40 +140,100 @@ HpcConsoleWidget::HpcConsoleWidget(gridlock::core::HpcBackend* backend, QWidget*
     if (m_searchEdit) {
         m_searchEdit->disconnect(this);
         m_searchEdit->setObjectName(QStringLiteral("packageSearchInput"));
-        m_searchEdit->setFixedHeight(22);
+        m_searchEdit->setMinimumWidth(140);
+        m_searchEdit->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
         m_searchEdit->setPlaceholderText(tr("Search HPC & system packages (e.g. openmpi, gdb, hypre, fftw, cmake)..."));
+        m_searchEdit->setToolTip(tr("Enter a package name or keyword and press Enter or click Search"));
     }
 
     m_searchSubmitBtn = new QPushButton(tr("Search"), this);
     m_searchSubmitBtn->setObjectName(QStringLiteral("packageSearchSubmitBtn"));
-    m_searchSubmitBtn->setFixedHeight(22);
-    m_searchSubmitBtn->setMinimumWidth((std::max)(64, m_searchSubmitBtn->sizeHint().width() + 14));
     m_searchSubmitBtn->setToolTip(tr("Execute package search (Enter)"));
 
-    auto makeModeBtn = [&](const QString& text, const QString& objName, PackageViewMode mode, bool checked) {
+    auto makeModeBtn = [&](const QString& text, const QString& objName, const QString& tip,
+                           PackageViewMode mode, bool checked) {
         auto* btn = new QPushButton(text, this);
-        btn->setObjectName(objName); btn->setCheckable(true); btn->setChecked(checked); btn->setFixedHeight(22);
+        btn->setObjectName(objName);
+        btn->setToolTip(tip);
+        btn->setCheckable(true);
+        btn->setChecked(checked);
         connect(btn, &QPushButton::clicked, this, [this, mode]() { setViewMode(mode); });
         return btn;
     };
-    m_tableModeBtn = makeModeBtn(tr("⊞ Table"), QStringLiteral("pmTableViewBtn"), PackageViewMode::Table, true);
-    m_listModeBtn = makeModeBtn(tr("☰ List"), QStringLiteral("pmListViewBtn"), PackageViewMode::List, false);
-    m_rawModeBtn = makeModeBtn(tr(">_ Raw"), QStringLiteral("pmRawViewBtn"), PackageViewMode::Raw, false);
-    reloadStyle();
+    m_tableModeBtn = makeModeBtn(tr("Table"), QStringLiteral("pmTableViewBtn"),
+                                 tr("Display structured package columns"), PackageViewMode::Table, true);
+    m_listModeBtn = makeModeBtn(tr("List"), QStringLiteral("pmListViewBtn"),
+                                tr("Display formatted HTML package cards"), PackageViewMode::List, false);
+    m_rawModeBtn = makeModeBtn(tr("Raw"), QStringLiteral("pmRawViewBtn"),
+                               tr("Display raw package manager CLI output"), PackageViewMode::Raw, false);
 
-    if (m_refreshBtn) { m_refreshBtn->disconnect(this); m_refreshBtn->setText(tr("⟳ Refresh")); m_refreshBtn->setMinimumWidth((std::max)(84, m_refreshBtn->sizeHint().width() + 16)); m_refreshBtn->setFixedHeight(22); }
-    if (m_clearBtn) { m_clearBtn->disconnect(this); m_clearBtn->setMinimumWidth((std::max)(52, m_clearBtn->sizeHint().width() + 16)); m_clearBtn->setFixedHeight(22); }
+    if (m_refreshBtn) {
+        m_refreshBtn->disconnect(this);
+        m_refreshBtn->setEnabled(true);
+        m_refreshBtn->setText(tr("Refresh"));
+        m_refreshBtn->setMinimumWidth(0);
+        m_refreshBtn->setToolTip(tr("Re-query packages from the active package manager"));
+    }
+    if (m_clearBtn) {
+        m_clearBtn->disconnect(this);
+        m_clearBtn->setMinimumWidth(0);
+        m_clearBtn->setToolTip(tr("Cancel any active search and clear package results"));
+    }
 
-    if (topBar) {
-        auto* backendLbl = new QLabel(tr("Backend:"), this);
-        topBar->insertWidget(0, backendLbl);
-        topBar->insertWidget(1, m_backendCombo);
-        topBar->insertWidget(2, m_statusFilterCombo);
-        const int searchIdx = m_searchEdit ? topBar->indexOf(m_searchEdit) : 3;
-        topBar->insertWidget(searchIdx + 1, m_searchSubmitBtn);
-        topBar->insertWidget(searchIdx + 2, m_tableModeBtn);
-        topBar->insertWidget(searchIdx + 3, m_listModeBtn);
-        topBar->insertWidget(searchIdx + 4, m_rawModeBtn);
+    // Two-row responsive toolbar: Row 1 = Search + Actions; Row 2 = Backend + Filter + View Mode + Count.
+    if (topBar && rootVBox) {
+        if (m_searchEdit) topBar->removeWidget(m_searchEdit);
+        if (m_refreshBtn) topBar->removeWidget(m_refreshBtn);
+        if (m_clearBtn) topBar->removeWidget(m_clearBtn);
+        if (m_countLabel) topBar->removeWidget(m_countLabel);
+        QLayoutItem* oldItem = rootVBox->takeAt(0);
+        delete oldItem;
+
+        m_toolbarRow1 = new QWidget(this);
+        m_toolbarRow1->setObjectName(QStringLiteral("hpcToolbarRow1"));
+        auto* row1Layout = new QHBoxLayout(m_toolbarRow1);
+        row1Layout->setContentsMargins(0, 0, 0, 0);
+        row1Layout->setSpacing(6);
+        if (m_searchEdit) {
+            m_searchEdit->setParent(m_toolbarRow1);
+            row1Layout->addWidget(m_searchEdit, 1);
+        }
+        m_searchSubmitBtn->setParent(m_toolbarRow1);
+        row1Layout->addWidget(m_searchSubmitBtn);
+        if (m_refreshBtn) {
+            m_refreshBtn->setParent(m_toolbarRow1);
+            row1Layout->addWidget(m_refreshBtn);
+        }
+        if (m_clearBtn) {
+            m_clearBtn->setParent(m_toolbarRow1);
+            row1Layout->addWidget(m_clearBtn);
+        }
+
+        m_toolbarRow2 = new QWidget(this);
+        m_toolbarRow2->setObjectName(QStringLiteral("hpcToolbarRow2"));
+        auto* row2Layout = new QHBoxLayout(m_toolbarRow2);
+        row2Layout->setContentsMargins(0, 0, 0, 0);
+        row2Layout->setSpacing(6);
+        auto* backendLbl = new QLabel(tr("Backend:"), m_toolbarRow2);
+        m_backendCombo->setParent(m_toolbarRow2);
+        m_statusFilterCombo->setParent(m_toolbarRow2);
+        m_tableModeBtn->setParent(m_toolbarRow2);
+        m_listModeBtn->setParent(m_toolbarRow2);
+        m_rawModeBtn->setParent(m_toolbarRow2);
+        row2Layout->addWidget(backendLbl);
+        row2Layout->addWidget(m_backendCombo);
+        row2Layout->addWidget(m_statusFilterCombo);
+        row2Layout->addStretch(1);
+        row2Layout->addWidget(m_tableModeBtn);
+        row2Layout->addWidget(m_listModeBtn);
+        row2Layout->addWidget(m_rawModeBtn);
+        if (m_countLabel) {
+            m_countLabel->setParent(m_toolbarRow2);
+            row2Layout->addWidget(m_countLabel);
+        }
+
+        rootVBox->insertWidget(0, m_toolbarRow1);
+        rootVBox->insertWidget(1, m_toolbarRow2);
     }
 
     m_viewStack = new QStackedWidget(this);
@@ -192,7 +248,6 @@ HpcConsoleWidget::HpcConsoleWidget(gridlock::core::HpcBackend* backend, QWidget*
     m_packageTable->setSelectionMode(QAbstractItemView::SingleSelection);
     m_packageTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_packageTable->verticalHeader()->setVisible(false);
-    m_packageTable->verticalHeader()->setDefaultSectionSize(22);
     m_packageTable->setHorizontalHeaderLabels(
         {tr("STATUS"), tr("PACKAGE"), tr("VERSION"), tr("ARCH"), tr("REPO / PM"), tr("SUMMARY / DESCRIPTION")});
     if (QHeaderView* hdr = m_packageTable->horizontalHeader()) {
@@ -214,6 +269,7 @@ HpcConsoleWidget::HpcConsoleWidget(gridlock::core::HpcBackend* backend, QWidget*
 
     if (rootVBox) rootVBox->addWidget(m_viewStack, 1);
 
+    m_localSearchProcess = new QProcess(this);
     m_searchProcess = new QProcess(this);
 
     if (m_searchEdit) {
@@ -223,7 +279,11 @@ HpcConsoleWidget::HpcConsoleWidget(gridlock::core::HpcBackend* backend, QWidget*
     }
     if (m_searchSubmitBtn) {
         connect(m_searchSubmitBtn, &QPushButton::clicked, this, [this]() {
-            executePackageSearch(m_searchEdit ? m_searchEdit->text() : QString());
+            if (m_searchInProgress) {
+                cancelActiveSearch();
+            } else {
+                executePackageSearch(m_searchEdit ? m_searchEdit->text() : QString());
+            }
         });
     }
     connect(m_backendCombo, &QComboBox::currentIndexChanged, this, [this](int) {
@@ -237,13 +297,10 @@ HpcConsoleWidget::HpcConsoleWidget(gridlock::core::HpcBackend* backend, QWidget*
     }
     if (m_clearBtn) {
         connect(m_clearBtn, &QPushButton::clicked, this, [this]() {
-            if (m_searchProcess && m_searchProcess->state() != QProcess::NotRunning) {
-                m_searchProcess->disconnect(this);
-                m_searchProcess->kill();
-                m_searchProcess->waitForFinished(500);
-            }
+            cancelActiveSearch();
             if (m_searchEdit) m_searchEdit->clear();
             m_allRecords.clear();
+            m_lastRawOutput.clear();
             m_packageTable->setRowCount(0);
             m_listBrowser->clear();
             if (m_outputArea) m_outputArea->clear();
@@ -254,6 +311,7 @@ HpcConsoleWidget::HpcConsoleWidget(gridlock::core::HpcBackend* backend, QWidget*
 
     if (m_countLabel) m_countLabel->setText(tr("0 packages"));
     setViewMode(PackageViewMode::Table);
+    reloadStyle();
 }
 
 /** @brief Detects all installed HPC and system package managers in priority order. */
@@ -304,24 +362,10 @@ QVector<PackageRecord> g_cachedLocalRecords;
 /** @brief Queries the local installed package database (`rpm -qa`, `dpkg-query -W`, `pacman -Qs`). */
 QVector<PackageRecord> HpcConsoleWidget::queryLocalInstalledPackages(
     const QString& backend, const QString& filterQuery, QString* outRawLog) const {
-    const QString pm = backend.trimmed().toLower(), q = filterQuery.trimmed();
-    QString prog, parseTag = pm; QStringList args;
-    if ((pm == QLatin1String("dnf") || pm == QLatin1String("rpm") || pm == QLatin1String("zypper")) &&
-        !QStandardPaths::findExecutable(QStringLiteral("rpm")).isEmpty()) {
-        prog = QStringLiteral("rpm"); parseTag = QStringLiteral("rpm");
-        args = {QStringLiteral("-qa"), QStringLiteral("--qf"), QStringLiteral("%{NAME}|%{VERSION}-%{RELEASE}|%{ARCH}|installed|Installed|%{SUMMARY}\n")};
-    } else if ((pm == QLatin1String("apt") || pm == QLatin1String("dpkg")) &&
-               !QStandardPaths::findExecutable(QStringLiteral("dpkg-query")).isEmpty()) {
-        prog = QStringLiteral("dpkg-query"); parseTag = QStringLiteral("dpkg");
-        args = {QStringLiteral("-W"), QStringLiteral("-f=${Package}|${Version}|${Architecture}|installed|Installed|${binary:Summary}\n")};
-    } else if (pm == QLatin1String("pacman") && !QStandardPaths::findExecutable(QStringLiteral("pacman")).isEmpty()) {
-        if (!q.isEmpty() && !isSafePackageSearchQuery(q)) return {};
-        prog = QStringLiteral("pacman"); parseTag = QStringLiteral("pacman");
-        args = q.isEmpty() ? QStringList{QStringLiteral("-Qs")}
-                           : QStringList{QStringLiteral("-Qs"), QStringLiteral("--"), q};
-    }
-    QVector<PackageRecord> matched;
-    if (prog.isEmpty()) return matched;
+    const QString q = filterQuery.trimmed();
+    QString prog, parseTag; QStringList args;
+    resolveLocalQueryCommand(backend, q, &prog, &parseTag, &args);
+    if (prog.isEmpty()) return {};
 
     QVector<PackageRecord> allLocal;
     if (prog != QLatin1String("pacman") && g_cachedLocalProg == prog && !g_cachedLocalRecords.isEmpty()) {
@@ -336,87 +380,98 @@ QVector<PackageRecord> HpcConsoleWidget::queryLocalInstalledPackages(
             if (prog != QLatin1String("pacman") && !allLocal.isEmpty()) { g_cachedLocalProg = prog; g_cachedLocalRecords = allLocal; }
         }
     }
+    return filterLocalRecords(allLocal, prog, args, q, outRawLog);
+}
 
-    QString rawBuilder = QStringLiteral("$ %1 %2\n").arg(prog, args.join(QLatin1Char(' ')));
-    for (const auto& rec : allLocal) {
-        if (!q.isEmpty() && !rec.name.contains(q, Qt::CaseInsensitive) && !rec.description.contains(q, Qt::CaseInsensitive)) continue;
-        matched.append(rec);
-        rawBuilder += QStringLiteral("%1|%2|%3|%4|%5|%6\n").arg(rec.name, rec.version, rec.arch, rec.repository, rec.status, rec.description);
-        if (q.isEmpty() && matched.size() >= 12) break;
+void HpcConsoleWidget::setSearchBusy(bool busy) {
+    m_searchInProgress = busy;
+    if (m_searchSubmitBtn) {
+        m_searchSubmitBtn->setText(busy ? tr("Cancel") : tr("Search"));
+        m_searchSubmitBtn->setToolTip(busy ? tr("Cancel the active package search")
+                                           : tr("Execute package search (Enter)"));
     }
-    if (outRawLog) *outRawLog = rawBuilder;
-    return matched;
+    if (m_countLabel) {
+        if (busy) {
+            m_countLabel->setText(tr("Searching..."));
+        } else {
+            m_countLabel->setText(tr("%1 packages").arg(m_visibleCount));
+        }
+    }
+}
+
+void HpcConsoleWidget::cancelActiveSearch() {
+    ++m_searchGeneration;
+    for (QProcess* proc : {m_localSearchProcess, m_searchProcess}) {
+        if (proc && proc->state() != QProcess::NotRunning) {
+            proc->disconnect(this);
+            proc->kill();
+            proc->waitForFinished(300);
+        }
+    }
+    if (m_searchInProgress) {
+        setSearchBusy(false);
+        if (m_countLabel) {
+            m_countLabel->setText(m_visibleCount > 0 ? tr("%1 packages (cancelled)").arg(m_visibleCount)
+                                                     : tr("Search cancelled"));
+        }
+    }
+}
+
+void HpcConsoleWidget::startAsyncRepoSearch(quint64 generation, const QString& pm, const QString& query,
+                                            const QVector<PackageRecord>& localMatches, const QString& rawLocal) {
+    const int statusMode = m_statusFilterCombo ? m_statusFilterCombo->currentIndex() : 0;
+    if (query.isEmpty() || statusMode == 1 || !m_searchProcess) {
+        setSearchBusy(false);
+        return;
+    }
+    QString prog; QStringList args;
+    resolveRepoSearchCommand(pm, query, &prog, &args);
+    if (prog.isEmpty()) {
+        setSearchBusy(false);
+        return;
+    }
+    if (m_searchProcess->state() != QProcess::NotRunning) {
+        m_searchProcess->disconnect(this);
+        m_searchProcess->kill();
+        m_searchProcess->waitForFinished(300);
+    }
+    m_searchProcess->disconnect();
+    setSearchBusy(true);
+    if (m_outputArea && m_outputArea->toPlainText().trimmed().isEmpty()) {
+        m_lastRawOutput = QStringLiteral("$ %1 %2\nSearching repository packages...\n")
+                              .arg(prog, args.join(QLatin1Char(' ')));
+        m_outputArea->setPlainText(m_lastRawOutput);
+    }
+
+    auto settled = std::make_shared<bool>(false);
+    connect(m_searchProcess, &QProcess::errorOccurred, this,
+            [this, generation, settled, prog](QProcess::ProcessError err) {
+                if (*settled || err != QProcess::FailedToStart || generation != m_searchGeneration) return;
+                *settled = true;
+                setSearchBusy(false);
+                if (m_outputArea) {
+                    m_outputArea->appendPlainText(QStringLiteral("Failed to start '%1': %2")
+                                                      .arg(prog, m_searchProcess->errorString()));
+                }
+            });
+    connect(m_searchProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+            this, [this, generation, settled, pm, localMatches, rawLocal, prog, args](int, QProcess::ExitStatus) {
+                if (*settled || generation != m_searchGeneration) return;
+                *settled = true;
+                const QString rawRepo = QString::fromUtf8(m_searchProcess->readAllStandardOutput());
+                const QVector<PackageRecord> repoMatches = parsePackageManagerOutput(pm, rawRepo);
+                const QVector<PackageRecord> merged = mergePackageRecords(localMatches, repoMatches);
+                const QString combined = rawLocal + QStringLiteral("\n$ %1 %2\n").arg(prog, args.join(QLatin1Char(' '))) + rawRepo;
+                setSearchBusy(false);
+                displayPackageRecords(merged, combined);
+            });
+    m_searchProcess->start(prog, args);
 }
 
 void HpcConsoleWidget::ensurePackagesLoaded() {
     if (m_packagesLoaded) return;
     m_packagesLoaded = true;
-    const QString pm = activePackageManagerBackend().trimmed().toLower();
-    QString prog, parseTag = pm; QStringList args;
-    if ((pm == QLatin1String("dnf") || pm == QLatin1String("rpm") || pm == QLatin1String("zypper")) &&
-        !QStandardPaths::findExecutable(QStringLiteral("rpm")).isEmpty()) {
-        prog = QStringLiteral("rpm"); parseTag = QStringLiteral("rpm");
-        args = {QStringLiteral("-qa"), QStringLiteral("--qf"), QStringLiteral("%{NAME}|%{VERSION}-%{RELEASE}|%{ARCH}|installed|Installed|%{SUMMARY}\n")};
-    } else if ((pm == QLatin1String("apt") || pm == QLatin1String("dpkg")) &&
-               !QStandardPaths::findExecutable(QStringLiteral("dpkg-query")).isEmpty()) {
-        prog = QStringLiteral("dpkg-query"); parseTag = QStringLiteral("dpkg");
-        args = {QStringLiteral("-W"), QStringLiteral("-f=${Package}|${Version}|${Architecture}|installed|Installed|${binary:Summary}\n")};
-    } else if (pm == QLatin1String("pacman") && !QStandardPaths::findExecutable(QStringLiteral("pacman")).isEmpty()) {
-        prog = QStringLiteral("pacman"); parseTag = QStringLiteral("pacman"); args = {QStringLiteral("-Qs")};
-    }
-    if (prog.isEmpty()) return;
-    if (prog != QLatin1String("pacman") && g_cachedLocalProg == prog && !g_cachedLocalRecords.isEmpty()) {
-        QVector<PackageRecord> matched;
-        QString rawBuilder = QStringLiteral("$ %1 %2\n").arg(prog, args.join(QLatin1Char(' ')));
-        for (const auto& rec : g_cachedLocalRecords) {
-            matched.append(rec);
-            rawBuilder += QStringLiteral("%1|%2|%3|%4|%5|%6\n")
-                              .arg(rec.name, rec.version, rec.arch, rec.repository, rec.status, rec.description);
-            if (matched.size() >= 12) break;
-        }
-        displayPackageRecords(matched, rawBuilder);
-        return;
-    }
-    if (m_allRecords.isEmpty()) {
-        displayPackageRecords({{QStringLiteral("Loading installed packages..."), QStringLiteral("..."),
-                                QStringLiteral("host"), pm, QStringLiteral("Installed"),
-                                QStringLiteral("Querying local package database in background...")}},
-                              QStringLiteral("$ %1 %2\nLoading installed packages...\n").arg(prog, args.join(QLatin1Char(' '))));
-    }
-    auto* proc = new QProcess(this);
-    auto settled = std::make_shared<bool>(false);
-    connect(proc, &QProcess::errorOccurred, this, [this, proc, prog, settled](QProcess::ProcessError err) {
-        if (*settled || err != QProcess::FailedToStart) return;
-        *settled = true;
-        displayPackageRecords({}, QStringLiteral("Failed to launch '%1': %2\n").arg(prog, proc->errorString()));
-        proc->deleteLater();
-    });
-    connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
-            this, [this, proc, prog, args, parseTag, settled](int, QProcess::ExitStatus status) {
-                if (*settled) return;
-                *settled = true;
-                if (status == QProcess::NormalExit && (m_searchEdit == nullptr || m_searchEdit->text().trimmed().isEmpty())) {
-                    QVector<PackageRecord> allLocal = parsePackageManagerOutput(parseTag, QString::fromUtf8(proc->readAllStandardOutput()));
-                    std::sort(allLocal.begin(), allLocal.end(), [](const PackageRecord& a, const PackageRecord& b) {
-                        return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
-                    });
-                    if (prog != QLatin1String("pacman") && !allLocal.isEmpty()) {
-                        g_cachedLocalProg = prog;
-                        g_cachedLocalRecords = allLocal;
-                    }
-                    QVector<PackageRecord> matched;
-                    QString rawBuilder = QStringLiteral("$ %1 %2\n").arg(prog, args.join(QLatin1Char(' ')));
-                    for (const auto& rec : allLocal) {
-                        matched.append(rec);
-                        rawBuilder += QStringLiteral("%1|%2|%3|%4|%5|%6\n")
-                                          .arg(rec.name, rec.version, rec.arch, rec.repository, rec.status, rec.description);
-                        if (matched.size() >= 12) break;
-                    }
-                    displayPackageRecords(matched, rawBuilder);
-                }
-                proc->deleteLater();
-            });
-    proc->start(prog, args);
+    executePackageSearch(QString());
 }
 
 void HpcConsoleWidget::showEvent(QShowEvent* event) {
@@ -475,30 +530,79 @@ int HpcConsoleWidget::searchPackagesSynchronously(const QString& query, std::chr
 
 void HpcConsoleWidget::executePackageSearch(const QString& query) {
     m_packagesLoaded = true;
-    const QString pm = activePackageManagerBackend(), q = query.trimmed();
-    QString rawLocal;
-    const QVector<PackageRecord> localMatches = queryLocalInstalledPackages(pm, q, &rawLocal);
-    displayPackageRecords(localMatches, rawLocal);
-    const int statusMode = m_statusFilterCombo ? m_statusFilterCombo->currentIndex() : 0;
-    if (q.isEmpty() || statusMode == 1 || !m_searchProcess) return;
+    const QString pm = activePackageManagerBackend();
+    const QString q = query.trimmed();
+    const quint64 generation = ++m_searchGeneration;
 
-    if (m_searchProcess->state() != QProcess::NotRunning) {
-        m_searchProcess->disconnect(this); m_searchProcess->kill(); m_searchProcess->waitForFinished(500);
+    for (QProcess* proc : {m_localSearchProcess, m_searchProcess}) {
+        if (proc && proc->state() != QProcess::NotRunning) {
+            proc->disconnect(this);
+            proc->kill();
+            proc->waitForFinished(300);
+        }
     }
-    m_searchProcess->disconnect();
-    QString prog; QStringList args;
-    resolveRepoSearchCommand(pm, q, &prog, &args);
-    if (prog.isEmpty()) return;
 
-    connect(m_searchProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
-            this, [this, pm, localMatches, rawLocal, prog, args](int, QProcess::ExitStatus) {
-                const QString rawRepo = QString::fromUtf8(m_searchProcess->readAllStandardOutput());
-                const QVector<PackageRecord> repoMatches = parsePackageManagerOutput(pm, rawRepo);
-                const QVector<PackageRecord> merged = mergePackageRecords(localMatches, repoMatches);
-                const QString combined = rawLocal + QStringLiteral("\n$ %1 %2\n").arg(prog, args.join(QLatin1Char(' '))) + rawRepo;
-                displayPackageRecords(merged, combined);
+    QString prog, parseTag; QStringList args;
+    resolveLocalQueryCommand(pm, q, &prog, &parseTag, &args);
+    if (prog.isEmpty()) {
+        displayPackageRecords({}, QString());
+        startAsyncRepoSearch(generation, pm, q, {}, QString());
+        return;
+    }
+
+    if (prog != QLatin1String("pacman") && g_cachedLocalProg == prog && !g_cachedLocalRecords.isEmpty()) {
+        QString rawLocal;
+        const QVector<PackageRecord> localMatches = filterLocalRecords(g_cachedLocalRecords, prog, args, q, &rawLocal);
+        displayPackageRecords(localMatches, rawLocal);
+        startAsyncRepoSearch(generation, pm, q, localMatches, rawLocal);
+        return;
+    }
+
+    if (!m_localSearchProcess) return;
+    m_localSearchProcess->disconnect();
+    setSearchBusy(true);
+    const QString pendingRaw = QStringLiteral("$ %1 %2\nSearching packages...\n").arg(prog, args.join(QLatin1Char(' ')));
+    m_lastRawOutput = pendingRaw;
+    if (m_outputArea) m_outputArea->setPlainText(pendingRaw);
+    if (m_allRecords.isEmpty()) {
+        displayPackageRecords({{QStringLiteral("Searching packages..."), QStringLiteral("..."),
+                                QStringLiteral("host"), pm, QStringLiteral("Installed"),
+                                QStringLiteral("Querying local package database in background...")}},
+                              pendingRaw);
+    }
+
+    auto settled = std::make_shared<bool>(false);
+    connect(m_localSearchProcess, &QProcess::errorOccurred, this,
+            [this, generation, settled, pm, q, prog](QProcess::ProcessError err) {
+                if (*settled || err != QProcess::FailedToStart || generation != m_searchGeneration) return;
+                *settled = true;
+                const QString errRaw = QStringLiteral("Failed to launch '%1': %2\n")
+                                           .arg(prog, m_localSearchProcess->errorString());
+                displayPackageRecords({}, errRaw);
+                startAsyncRepoSearch(generation, pm, q, {}, errRaw);
             });
-    m_searchProcess->start(prog, args);
+    connect(m_localSearchProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+            this, [this, generation, settled, pm, q, prog, parseTag, args](int, QProcess::ExitStatus status) {
+                if (*settled || generation != m_searchGeneration) return;
+                *settled = true;
+                QVector<PackageRecord> localMatches;
+                QString rawLocal = QStringLiteral("$ %1 %2\n").arg(prog, args.join(QLatin1Char(' ')));
+                if (status == QProcess::NormalExit) {
+                    QVector<PackageRecord> allLocal =
+                        parsePackageManagerOutput(parseTag, QString::fromUtf8(m_localSearchProcess->readAllStandardOutput()));
+                    std::sort(allLocal.begin(), allLocal.end(), [](const PackageRecord& a, const PackageRecord& b) {
+                        return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
+                    });
+                    if (prog != QLatin1String("pacman") && !allLocal.isEmpty()) {
+                        g_cachedLocalProg = prog;
+                        g_cachedLocalRecords = allLocal;
+                    }
+                    localMatches = filterLocalRecords(allLocal, prog, args, q, &rawLocal);
+                }
+                displayPackageRecords(localMatches, rawLocal);
+                startAsyncRepoSearch(generation, pm, q, localMatches, rawLocal);
+            });
+    m_localSearchProcess->start(prog, args);
 }
 
 HpcConsoleWidget::~HpcConsoleWidget() {

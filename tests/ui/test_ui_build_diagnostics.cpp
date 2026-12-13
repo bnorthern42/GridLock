@@ -54,6 +54,7 @@
 #include "ui/widgets/OpenMpInspectorWidget.hpp"
 #include "ui/widgets/ReferenceManualWidget.hpp"
 #include "ui/widgets/console/GdbConsoleWidget.hpp"
+#include "ui/widgets/console/HpcConsoleWidget.hpp"
 #include "ui/widgets/mpi/CollectiveAlignmentWidget.hpp"
 #include "ui/widgets/mpi/DifferentialGrid.hpp"
 #include "ui/widgets/mpi/MpiDiagnosticsWidget.hpp"
@@ -667,6 +668,67 @@ void TestMainWindowUI::testBuildDiagnosticsDockJumpAndSquiggles() {
       c.movePosition(QTextCursor::Right);
       QCOMPARE(c.charFormat().foreground().color(), QColor(lightPal.errorHex));
 #endif
+    }
+
+    // 13. UX-053, UX-056, UX-064 & UX-081: HpcConsoleWidget two-row toolbar preserving search width,
+    //     live theme refresh of table rows/HTML list/combo icons, hover accentTextHex QSS, and cancel path.
+    {
+      tm.applyTheme(QStringLiteral("gridlock_slate"), false);
+      gridlock::ui::HpcConsoleWidget hpc;
+      hpc.resize(540, 320);
+      hpc.show();
+      QApplication::processEvents();
+      hpc.cancelActiveSearch();
+
+      auto* row1 = hpc.findChild<QWidget*>(QStringLiteral("hpcToolbarRow1"));
+      auto* row2 = hpc.findChild<QWidget*>(QStringLiteral("hpcToolbarRow2"));
+      auto* searchEdit = hpc.findChild<QLineEdit*>(QStringLiteral("packageSearchInput"));
+      auto* submitBtn = hpc.findChild<QPushButton*>(QStringLiteral("packageSearchSubmitBtn"));
+      auto* statusCombo = hpc.findChild<QComboBox*>(QStringLiteral("packageStatusFilterCombo"));
+      auto* pkgTable = hpc.findChild<QTableWidget*>(QStringLiteral("packageManagerTable"));
+      auto* listBrowser = hpc.findChild<QTextBrowser*>(QStringLiteral("packageManagerListBrowser"));
+      QVERIFY(row1 && row2 && searchEdit && submitBtn && statusCombo && pkgTable && listBrowser);
+      QVERIFY2(row1->geometry().bottom() <= row2->geometry().top() + 2,
+               "HpcConsoleWidget toolbar must stack into two rows");
+      QVERIFY2(searchEdit->width() >= 180,
+               qPrintable(QStringLiteral("Expected search input >= 180px in 540px dock, got %1").arg(searchEdit->width())));
+      QCOMPARE(searchEdit->maximumHeight(), QWIDGETSIZE_MAX);
+      QCOMPARE(submitBtn->maximumHeight(), QWIDGETSIZE_MAX);
+
+      const QString hoverRuleDark =
+          QStringLiteral("QPushButton#packageSearchSubmitBtn:hover { background: %1; color: %2;")
+              .arg(darkPal.accentHex, darkPal.accentTextHex);
+      QVERIFY2(submitBtn->styleSheet().contains(hoverRuleDark, Qt::CaseInsensitive),
+               qPrintable(submitBtn->styleSheet()));
+
+      hpc.displayPackageRecords(
+          {{QStringLiteral("openmpi"), QStringLiteral("5.0.5"), QStringLiteral("x86_64"),
+            QStringLiteral("fedora"), QStringLiteral("Installed"), QStringLiteral("Open MPI runtime")},
+           {QStringLiteral("hypre"), QStringLiteral("2.31.0"), QStringLiteral("x86_64"),
+            QStringLiteral("spack"), QStringLiteral("Available"), QStringLiteral("Linear solvers")}},
+          QStringLiteral("$ rpm -qa\nopenmpi|5.0.5|x86_64|fedora|Installed|Open MPI runtime\n"));
+      QCOMPARE(pkgTable->rowCount(), 2);
+      QCOMPARE(pkgTable->item(0, 5)->foreground().color(), QColor(darkPal.textHex));
+      QVERIFY(listBrowser->styleSheet().contains(darkPal.canvasHex, Qt::CaseInsensitive));
+      QVERIFY(listBrowser->toHtml().contains(darkPal.textHex, Qt::CaseInsensitive));
+
+      const QImage darkIconImg = statusCombo->itemIcon(1).pixmap(14, 14).toImage();
+      tm.applyTheme(QStringLiteral("daylight_light"), false);
+      hpc.reloadStyle();
+
+      QCOMPARE(pkgTable->item(0, 5)->foreground().color(), QColor(lightPal.textHex));
+      QCOMPARE(pkgTable->item(0, 0)->foreground().color(), QColor(lightPal.successHex));
+      QVERIFY(listBrowser->styleSheet().contains(lightPal.canvasHex, Qt::CaseInsensitive));
+      QVERIFY(listBrowser->toHtml().contains(lightPal.textHex, Qt::CaseInsensitive));
+      const QImage lightIconImg = statusCombo->itemIcon(1).pixmap(14, 14).toImage();
+      QVERIFY(darkIconImg != lightIconImg);
+      const QString hoverRuleLight =
+          QStringLiteral("QPushButton#packageSearchSubmitBtn:hover { background: %1; color: %2;")
+              .arg(lightPal.accentHex, lightPal.accentTextHex);
+      QVERIFY2(submitBtn->styleSheet().contains(hoverRuleLight, Qt::CaseInsensitive),
+               qPrintable(submitBtn->styleSheet()));
+      QVERIFY(!hpc.isSearchInProgress());
+      QCOMPARE(submitBtn->text(), QStringLiteral("Search"));
     }
   }
 }

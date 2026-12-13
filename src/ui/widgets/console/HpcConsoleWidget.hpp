@@ -170,7 +170,17 @@ public:
     void executePackageSearch(const QString& query = QString());
 
     /**
-     * @brief Applies modern dark/light themed QSS to package filter combo boxes.
+     * @brief Cancels any active asynchronous local or repository package search.
+     */
+    void cancelActiveSearch();
+
+    /**
+     * @brief Returns true while an asynchronous package query is currently running.
+     */
+    bool isSearchInProgress() const noexcept { return m_searchInProgress; }
+
+    /**
+     * @brief Applies modern dark/light themed QSS to package filter combo boxes, icons, and views.
      */
     Q_INVOKABLE void reloadStyle();
 
@@ -197,6 +207,22 @@ private:
     void refreshFilteredViews();
 
     /**
+     * @brief Regenerates polarity-aware combo icons from ThemeManager::activePalette().
+     */
+    void rebuildToolbarIcons();
+
+    /**
+     * @brief Toggles busy status label and Search/Cancel button state.
+     */
+    void setSearchBusy(bool busy);
+
+    /**
+     * @brief Starts the asynchronous repository search stage for generation @p generation.
+     */
+    void startAsyncRepoSearch(quint64 generation, const QString& pm, const QString& query,
+                              const QVector<PackageRecord>& localMatches, const QString& rawLocal);
+
+    /**
      * @brief Merges local installed records with repository records, deduplicating by name + arch.
      * @param installed Local installed package records.
      * @param repoRecords Remote repository search records.
@@ -205,6 +231,8 @@ private:
     static QVector<PackageRecord> mergePackageRecords(const QVector<PackageRecord>& installed,
                                                       const QVector<PackageRecord>& repoRecords);
 
+    QWidget* m_toolbarRow1 = nullptr;
+    QWidget* m_toolbarRow2 = nullptr;
     QComboBox* m_backendCombo = nullptr;
     QComboBox* m_statusFilterCombo = nullptr;
     QLineEdit* m_searchEdit = nullptr;
@@ -220,6 +248,7 @@ private:
     QTableWidget* m_packageTable = nullptr;
     QTextBrowser* m_listBrowser = nullptr;
     QPlainTextEdit* m_outputArea = nullptr;
+    QProcess* m_localSearchProcess = nullptr;
     QProcess* m_searchProcess = nullptr;
 
     QString m_detectedBackend;
@@ -227,6 +256,8 @@ private:
     QVector<PackageRecord> m_allRecords;
     QString m_lastRawOutput;
     int m_visibleCount = 0;
+    quint64 m_searchGeneration = 0;
+    bool m_searchInProgress = false;
     bool m_packagesLoaded = false;
 };
 

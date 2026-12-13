@@ -13,10 +13,10 @@
 | **UX Batch 1** | MainWindow, Toolbars, StatusBar & Theme System (`UX-001` - `UX-018`) | `10 P1`, `6 P2`, `2 P3` | Complete | `18 / 18` |
 | **UX Batch 2** | Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (`UX-019` - `UX-048`) | `12 P1`, `13 P2`, `5 P3` | Complete | `30 / 30` |
 | **UX Batch 3** | Docks, Execution Control & Build/Diagnostics Views (`UX-049` - `UX-052`, `UX-060`, `UX-063`, `UX-065` - `UX-069`, `UX-073`, `UX-075` - `UX-077`, `UX-080`, `UX-082`) | `5 P1`, `8 P2`, `4 P3` | Complete | `17 / 17` |
-| **UX Batch 4** | MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (`UX-053` - `UX-059`, `UX-061` - `UX-062`, `UX-064`, `UX-070` - `UX-072`, `UX-074`, `UX-078` - `UX-079`, `UX-081`) | `7 P1`, `7 P2`, `3 P3` | In Progress | `13 / 17` |
+| **UX Batch 4** | MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (`UX-053` - `UX-059`, `UX-061` - `UX-062`, `UX-064`, `UX-070` - `UX-072`, `UX-074`, `UX-078` - `UX-079`, `UX-081`) | `7 P1`, `7 P2`, `3 P3` | Complete | `17 / 17` |
 | **UX Batch 5** | Preferences, Project & Debugger Dialogs (`UX-083` - `UX-093`, `UX-103` - `UX-107`, `UX-115` - `UX-116`) | `11 P1`, `5 P2`, `2 P3` | Pending | `0 / 18` |
 | **UX Batch 6** | Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (`UX-094` - `UX-102`, `UX-108` - `UX-114`) | `9 P1`, `7 P2`, `0 P3` | Pending | `0 / 16` |
-| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`78 / 116` (`67.2%`)** |
+| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`82 / 116` (`70.7%`)** |
 
 ---
 
@@ -240,20 +240,20 @@
 ---
 
 <details open>
-<summary><strong>UX Batch 4: MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (13 / 17 Complete)</strong></summary>
+<summary><strong>UX Batch 4: MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (17 / 17 Complete)</strong></summary>
 
-- [ ] **UX-053** (`P1` | Affordance/Feedback) - `HpcConsoleWidget::executePackageSearch()` blocks GUI thread up to 2.5s and lacks busy/cancel feedback (`src/ui/widgets/console/HpcConsoleWidget.cpp:326-338, 476-502`)
-  - **Problem:** Local installed-package queries call `proc.waitForFinished(2500)` synchronously on the GUI thread, and slow remote `dnf`/`spack`/`zypper` searches (5-15s) run with no loading indicator or Cancel button.
-  - **Planned Fix:** Make local package queries asynchronous via `QProcess` signals, show a `"Searching..."` status indicator, and convert `Search` to `Cancel` while a search is active.
+- [x] **UX-053** (`P1` | Affordance/Feedback) - `HpcConsoleWidget::executePackageSearch()` blocks GUI thread up to 2.5s and lacks busy/cancel feedback (`src/ui/widgets/console/HpcConsoleWidget.cpp:326-338, 476-502`)
+  - **Problem:** Local installed-package queries called `proc.waitForFinished(2500)` synchronously on the GUI thread, and slow remote `dnf`/`spack`/`zypper` searches (5-15s) ran with no loading indicator or Cancel button.
+  - **Solution:** Replaced synchronous local package queries in `executePackageSearch()` with asynchronous `m_localSearchProcess` + `m_searchProcess` signal pipelines guarded by a monotonic `m_searchGeneration` counter, added `"Searching..."` status feedback, and toggled the Search button to `Cancel` (`cancelActiveSearch()`) while queries run.
 - [x] **UX-054** (`P1` | Affordance/Feedback) - `DocsetViewerWidget` runs synchronous `man -P cat` & un-debounced SQLite search with hardcoded dark HTML (`src/ui/widgets/ReferenceManualWidget.cpp:101-102, 260-319`, `src/core/managers/DocsetManager.cpp:470-519`)
   - **Problem:** Every keystroke ran un-debounced SQLite queries; man-page fallback blocked the GUI thread up to `1.5s`; generated HTML hardcoded dark `#16181d`/`#d7dae0` CSS across all Light themes.
   - **Solution:** Debounced Docset search input with a `135 ms` single-shot `QTimer`, moved `DocsetViewerWidget`'s system `man -P cat` fallback onto an asynchronous `QProcess` with a themed loading placeholder, and added `DocsetThemePalette` to `DocsetManager` (synced from `ThemeManager::activePalette()`) so built-in MPI/ABI, x86 ISA, system `man`, and Zeal docset HTML documents follow the active Light/Dark palette.
 - [x] **UX-055** (`P1` | Theme/Contrast) - `DifferentialGrid` paints light-pink divergent cells in Dark themes & hardcoded Solarized beige in Light themes (`src/ui/widgets/mpi/DifferentialGrid.cpp:356-362, 463-478, 534`)
   - **Problem:** Divergent watch cells always got `QColor(255, 200, 200)` pastel pink even in dark/high-contrast themes; alternating rows hardcoded `#181b20` and `#f5efdc`; `<Out of Scope>` used hardcoded `Qt::gray`.
   - **Solution:** Replaced hardcoded `#ffc8c8`, `#181b20`/`#f5efdc`, and `Qt::gray` colors in `DifferentialGrid` with `ThemeManager::activePalette()` tokens (`pal.errorBgHex`/`pal.errorHex`, `pal.altRowHex`, and `pal.mutedTextHex`), refreshed across existing cells inside `reloadStyle()`.
-- [ ] **UX-056** (`P1` | Theme/Contrast) - `HpcConsoleWidget::reloadStyle()` never refreshes table/HTML views on theme switch (`src/ui/widgets/console/HpcConsoleFormatting.cpp:211-243, 291-335`, `src/ui/widgets/console/HpcConsoleWidget.cpp:54-73`)
-  - **Problem:** Existing package table rows and HTML list items remain frozen in the previous theme's text colors after switching Dark <-> Light (light-on-light or dark-on-dark), and combo icons bake OneDark hex colors once at construction.
-  - **Planned Fix:** Call `refreshFilteredViews()` and rebuild combo status icons from `ThemePalette` inside `reloadStyle()`.
+- [x] **UX-056** (`P1` | Theme/Contrast) - `HpcConsoleWidget::reloadStyle()` never refreshes table/HTML views on theme switch (`src/ui/widgets/console/HpcConsoleFormatting.cpp:211-243, 291-335`, `src/ui/widgets/console/HpcConsoleWidget.cpp:54-73`)
+  - **Problem:** Existing package table rows and HTML list items remained frozen in the previous theme's text colors after switching Dark <-> Light (light-on-light or dark-on-dark), and combo icons baked OneDark hex colors once at construction.
+  - **Solution:** Added `rebuildToolbarIcons()` (rendering `2.0` DPR status/backend icons from `ThemeManager::activePalette()`), styled `#packageManagerTable` and `#packageManagerListBrowser` in `reloadStyle()`, and called `refreshFilteredViews()` inside `reloadStyle()` so table cells, HTML cards, and combo icons refresh immediately on live theme switches.
 - [x] **UX-057** (`P1` | Theme/Contrast) - `ReferenceManualWidget` leaves baked HTML `<style>` stuck in previous theme polarity (`src/ui/widgets/ReferenceManualWidget.cpp:126-146, 438-446, 511-529`)
   - **Problem:** `ManPageViewerWidget` and `DocsetViewerWidget` baked inline `<style>body { background-color: ...; color: ...; }</style>` into HTML, overriding widget QSS on live theme switches until a new search was run.
   - **Solution:** Cached the last rendered entry path, symbol, or raw man-page HTML/plain text in both `DocsetViewerWidget` and `ManPageViewerWidget`, and re-rendered active documents using updated `ThemePalette` `<style>` rules inside `reloadStyle()`.
@@ -269,9 +269,9 @@
 - [x] **UX-062** (`P2` | Layout/Clipping) - `MpiMessageQueueWidget` clips `19px` buttons and keeps Tab-0-only filter pills active on Tabs 1-4 (`src/ui/widgets/mpi/MpiMessageQueueWidget.cpp:82-125, 292-296`)
   - **Problem:** Fixed `19px` buttons inside a `24px` strip clipped vertically and overflowed horizontally (`~850-950px`), and the 5 section filter pills remained visible and inert on Tabs 1-4.
   - **Solution:** Replaced fixed `19px`/`24px` height caps with `QFontMetrics(ThemeManager::uiFont())`-scaled minimum heights and compact Title-Case labels, added `::item:selected` QSS, and connected `m_mpirTabs::currentChanged` to show the 5 section filter pills strictly on Tab 0 (`Unified & Requests`).
-- [ ] **UX-064** (`P2` | Layout/Clipping) - `HpcConsoleWidget` single-row toolbar packs 11 controls (~950px min width), squeezing search input (`src/ui/widgets/console/HpcConsoleWidget.cpp:121-181`)
-  - **Problem:** Backend combo, status filter, search input, 4 view/action buttons, Refresh, Clear, and count label share one horizontal row, crushing `m_searchEdit` in narrow docks.
-  - **Planned Fix:** Split into two compact rows (search + actions; backend + status + view-mode toggle + count) with font-metric heights.
+- [x] **UX-064** (`P2` | Layout/Clipping) - `HpcConsoleWidget` single-row toolbar packs 11 controls (~950px min width), squeezing search input (`src/ui/widgets/console/HpcConsoleWidget.cpp:121-181`)
+  - **Problem:** Backend combo, status filter, search input, 4 view/action buttons, Refresh, Clear, and count label shared one horizontal row, crushing `m_searchEdit` in narrow docks.
+  - **Solution:** Split the toolbar into two compact font-scaled rows (`#hpcToolbarRow1`: expanding `m_searchEdit` + Search/Cancel + Refresh + Clear; `#hpcToolbarRow2`: Backend + status filter + Table/List/Raw toggles + count label) and removed fixed `22px` height caps.
 - [x] **UX-070** (`P2` | Theme/Contrast) - `OpenMpInspectorWidget` disabled action buttons lack `:disabled` styling & tooltips (`src/ui/widgets/OpenMpInspectorWidget.cpp:201-202, 334-336`)
   - **Problem:** Disabled `Focus Thread` and `Sync Team` buttons looked visually identical to enabled buttons and provided no explanation when idle.
   - **Solution:** Added explicit `:disabled` QSS (`pal.disabledBgHex` / `pal.disabledTextHex`) for `openMpFocusThreadBtn` and `openMpSyncTeamBtn`, and updated `displaySnapshot()` to set explanatory disabled tooltips whenever no OpenMP parallel region or team is active.
@@ -290,9 +290,9 @@
 - [x] **UX-079** (`P3` | Theme/Contrast) - `MpiNetworkLogWidget` omits alternating/selection QSS, clear button, tooltips & mixes `20px`/`22px` heights (`src/ui/widgets/mpi/MpiNetworkLogWidget.cpp:51-81, 296-309`)
   - **Problem:** Table omitted `alternate-background-color` and `::item:selected`, `m_clearBtn` was `20px` beside `22px` siblings, `m_filterEdit` lacked a clear button, and controls lacked tooltips.
   - **Solution:** Added `alternate-background-color` and `::item:selected` (`pal.selectionBgHex`/`pal.selectionTextHex`) QSS rules to `MpiNetworkLogWidget::reloadStyle()`, unified control heights via `QFontMetrics`, enabled `setClearButtonEnabled(true)` on `m_filterEdit`, and added descriptive tooltips to all toolbar controls.
-- [ ] **UX-081** (`P3` | Theme/Contrast) - `HpcConsoleWidget` Search button hover pairs `pal.accentHex` with `pal.selectionTextHex` (`src/ui/widgets/console/HpcConsoleFormatting.cpp:326-333`)
-  - **Problem:** Hovering `Search` paints `pal.accentHex` background with `pal.selectionTextHex`, which can lose contrast when `selectionBgHex` and `accentHex` differ in lightness.
-  - **Planned Fix:** Use `pal.accentTextHex` as the `:hover` text color on `QPushButton#packageSearchSubmitBtn`.
+- [x] **UX-081** (`P3` | Theme/Contrast) - `HpcConsoleWidget` Search button hover pairs `pal.accentHex` with `pal.selectionTextHex` (`src/ui/widgets/console/HpcConsoleFormatting.cpp:326-333`)
+  - **Problem:** Hovering `Search` painted `pal.accentHex` background with `pal.selectionTextHex`, which could lose contrast when `selectionBgHex` and `accentHex` differed in lightness.
+  - **Solution:** Updated `QPushButton#packageSearchSubmitBtn:hover` in `HpcConsoleWidget::reloadStyle()` to pair `pal.accentHex` with `pal.accentTextHex` so hover contrast always meets WCAG AA (`>= 4.5:1`).
 
 </details>
 
