@@ -552,6 +552,8 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
     auto* redockAct = viewMenu->addAction(tr("Redock All Floating Panels"), this, &MainWindow::redockAllFloatingPanels);
     redockAct->setObjectName(QStringLiteral("actionRedockAllFloatingPanels"));
     redockAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R));
+    auto* resetLayoutAct = viewMenu->addAction(tr("Reset Default Window Layout"), this, &MainWindow::resetDefaultWindowLayout);
+    resetLayoutAct->setObjectName(QStringLiteral("actionResetDefaultWindowLayout"));
   }
   for (auto* dock : findChildren<QDockWidget*>()) {
     if (viewMenu) viewMenu->addAction(dock->toggleViewAction());

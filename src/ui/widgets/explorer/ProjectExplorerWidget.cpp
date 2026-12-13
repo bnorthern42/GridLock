@@ -73,7 +73,7 @@ private:
 
 /** @brief Constructs a new ProjectExplorerWidget dock panel. */
 ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
-    : QDockWidget("Project / Symbols", parent) {
+    : QDockWidget("Project / Files", parent) {
   m_iconProvider = nullptr;
   auto* content = new FlexibleDockContent(this);
   auto* mainLayout = new QVBoxLayout(content);
@@ -268,8 +268,9 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
   QFont titleFont = font();
   titleFont.setPointSizeF(9.0);
   titleFont.setWeight(QFont::Bold);
-  setMinimumWidth((std::max)(150, QFontMetrics(titleFont).horizontalAdvance(QStringLiteral("PROJECT / SYMBOLS")) + 56));
+  setMinimumWidth((std::max)(150, QFontMetrics(titleFont).horizontalAdvance(QStringLiteral("PROJECT / FILES")) + 56));
 
+  setBinaryTabsVisible(false);
   setSymbolsMode(false);
   reloadStyle();
 

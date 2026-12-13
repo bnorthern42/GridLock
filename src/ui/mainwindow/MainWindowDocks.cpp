@@ -83,20 +83,33 @@ void MainWindow::setupCallStackDock() {
   m_dockHomeSlots[callStackDock] = {nullptr, -1, Qt::RightDockWidgetArea};
 
   // Build the 2-zone right-sidebar stack before setCentralWidget() so MainWindow polish timing stays intact:
-  // Upper (Variables | Registers | Watch | hidden PluginReportDock) over Lower (Call Stack | Server Rack).
+  // Upper (Variables | Registers | Watch | Symbols | hidden PluginReportDock) over Lower (Call Stack | Server Rack).
   auto* varsDock = findChild<QDockWidget*>(QStringLiteral("VariablesDock"));
   auto* regsDock = findChild<QDockWidget*>(QStringLiteral("RegisterViewDock"));
   auto* watchDock = findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"));
+  auto* symbolsDock = findChild<QDockWidget*>(QStringLiteral("SymbolsDock"));
   auto* pluginDock = findChild<QDockWidget*>(QStringLiteral("PluginReportDock"));
   auto* rackDock = findChild<QDockWidget*>(QStringLiteral("ServerRackDock"));
   if (varsDock) {
     addDockWidget(Qt::RightDockWidgetArea, varsDock);
     splitDockWidget(varsDock, callStackDock, Qt::Vertical);
-    if (regsDock) tabifyDockWidget(varsDock, regsDock);
-    if (watchDock) tabifyDockWidget(regsDock ? regsDock : varsDock, watchDock);
+    QDockWidget* upperTail = varsDock;
+    if (regsDock) {
+      tabifyDockWidget(upperTail, regsDock);
+      upperTail = regsDock;
+    }
+    if (watchDock) {
+      tabifyDockWidget(upperTail, watchDock);
+      upperTail = watchDock;
+    }
+    if (symbolsDock) {
+      addDockWidget(Qt::RightDockWidgetArea, symbolsDock);
+      tabifyDockWidget(upperTail, symbolsDock);
+      upperTail = symbolsDock;
+    }
     if (pluginDock) {
       addDockWidget(Qt::RightDockWidgetArea, pluginDock);
-      tabifyDockWidget(watchDock ? watchDock : varsDock, pluginDock);
+      tabifyDockWidget(upperTail, pluginDock);
       pluginDock->hide();
     }
     if (rackDock) tabifyDockWidget(callStackDock, rackDock);
@@ -117,13 +130,15 @@ void MainWindow::setupCallStackDock() {
 }
 
 /**
- * @brief Ensures right-sidebar docks form a 2-zone upper/lower vertical stack and un-jams legacy >=4-tab layouts.
+ * @brief Ensures right-sidebar docks form a 2-zone upper/lower vertical stack and un-jams legacy >=5-tab layouts.
  */
 void MainWindow::ensureTwoZoneRightDocks(bool forceSplit) {
   auto* varsDock = findChild<QDockWidget*>(QStringLiteral("VariablesDock"));
   auto* regsDock = findChild<QDockWidget*>(QStringLiteral("RegisterViewDock"));
   auto* watchDock = findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"));
+  auto* symbolsDock = findChild<QDockWidget*>(QStringLiteral("SymbolsDock"));
   auto* cstackDock = findChild<QDockWidget*>(QStringLiteral("CallStackDock"));
+  auto* bpDock = findChild<QDockWidget*>(QStringLiteral("BreakpointsDock"));
   auto* rackDock = findChild<QDockWidget*>(QStringLiteral("ServerRackDock"));
   if (!varsDock || isDockFloating(varsDock)) return;
 
@@ -132,6 +147,15 @@ void MainWindow::ensureTwoZoneRightDocks(bool forceSplit) {
   }
   if (watchDock && !isDockFloating(watchDock) && !tabifiedDockWidgets(varsDock).contains(watchDock)) {
     tabifyDockWidget(regsDock && !isDockFloating(regsDock) ? regsDock : varsDock, watchDock);
+  }
+  if (symbolsDock && !isDockFloating(symbolsDock) && !tabifiedDockWidgets(varsDock).contains(symbolsDock)) {
+    const bool symsHidden = symbolsDock->isHidden();
+    QDockWidget* tail = (watchDock && !isDockFloating(watchDock)) ? watchDock
+                        : ((regsDock && !isDockFloating(regsDock)) ? regsDock : varsDock);
+    addDockWidget(Qt::RightDockWidgetArea, symbolsDock);
+    tabifyDockWidget(tail, symbolsDock);
+    if (symsHidden) symbolsDock->setVisible(false);
+    if (!varsDock->isHidden()) varsDock->raise();
   }
 
   const QList<QDockWidget*> upperTabs = tabifiedDockWidgets(varsDock);
@@ -144,22 +168,25 @@ void MainWindow::ensureTwoZoneRightDocks(bool forceSplit) {
   }
   const bool cstackMerged = cstackDock && !isDockFloating(cstackDock) && upperTabs.contains(cstackDock);
   const bool rackMerged = rackDock && !isDockFloating(rackDock) && upperTabs.contains(rackDock);
+  const bool bpMerged = bpDock && !isDockFloating(bpDock) && upperTabs.contains(bpDock);
   const bool lowerMissingTabify = cstackDock && rackDock && !isDockFloating(cstackDock) && !isDockFloating(rackDock) &&
                                   !tabifiedDockWidgets(cstackDock).contains(rackDock);
 
-  if (forceSplit || mergedRightCount >= 4 || cstackMerged || rackMerged) {
+  if (forceSplit || mergedRightCount >= 5 || cstackMerged || rackMerged || bpMerged) {
     if (cstackDock && !isDockFloating(cstackDock)) {
       auto* pluginDock = findChild<QDockWidget*>(QStringLiteral("PluginReportDock"));
       const bool varsVis = !varsDock->isHidden();
       const bool regsVis = regsDock && !isDockFloating(regsDock) ? !regsDock->isHidden() : false;
       const bool watchVis = watchDock && !isDockFloating(watchDock) ? !watchDock->isHidden() : false;
+      const bool symbolsVis = symbolsDock && !isDockFloating(symbolsDock) ? !symbolsDock->isHidden() : false;
       const bool pluginVis = pluginDock && !isDockFloating(pluginDock) ? !pluginDock->isHidden() : false;
       const bool cstackVis = !cstackDock->isHidden();
+      const bool bpVis = bpDock && !isDockFloating(bpDock) ? !bpDock->isHidden() : false;
       const bool rackVis = rackDock && !isDockFloating(rackDock) ? !rackDock->isHidden() : false;
 
       // Remove non-floating right-area docks so splitDockWidget(varsDock, cstackDock, Qt::Vertical)
       // creates two distinct vertical slots before tabifying the upper and lower groups.
-      for (QDockWidget* d : {regsDock, watchDock, pluginDock, rackDock, cstackDock, varsDock}) {
+      for (QDockWidget* d : {regsDock, watchDock, symbolsDock, pluginDock, bpDock, rackDock, cstackDock, varsDock}) {
         if (d && !isDockFloating(d)) removeDockWidget(d);
       }
       addDockWidget(Qt::RightDockWidgetArea, varsDock);
@@ -174,11 +201,20 @@ void MainWindow::ensureTwoZoneRightDocks(bool forceSplit) {
         tabifyDockWidget(upperAnchor, watchDock);
         upperAnchor = watchDock;
       }
+      if (symbolsDock && !isDockFloating(symbolsDock)) {
+        tabifyDockWidget(upperAnchor, symbolsDock);
+        upperAnchor = symbolsDock;
+      }
       if (pluginDock && !isDockFloating(pluginDock)) {
         tabifyDockWidget(upperAnchor, pluginDock);
       }
+      QDockWidget* lowerAnchor = cstackDock;
+      if (bpDock && !isDockFloating(bpDock)) {
+        tabifyDockWidget(lowerAnchor, bpDock);
+        lowerAnchor = bpDock;
+      }
       if (rackDock && !isDockFloating(rackDock)) {
-        tabifyDockWidget(cstackDock, rackDock);
+        tabifyDockWidget(lowerAnchor, rackDock);
       }
 
       auto syncVis = [](QDockWidget* d, bool vis) {
@@ -187,8 +223,10 @@ void MainWindow::ensureTwoZoneRightDocks(bool forceSplit) {
       syncVis(varsDock, varsVis);
       if (regsDock && !isDockFloating(regsDock)) syncVis(regsDock, regsVis);
       if (watchDock && !isDockFloating(watchDock)) syncVis(watchDock, watchVis);
+      if (symbolsDock && !isDockFloating(symbolsDock)) syncVis(symbolsDock, symbolsVis);
       if (pluginDock && !isDockFloating(pluginDock)) syncVis(pluginDock, pluginVis);
       syncVis(cstackDock, cstackVis);
+      if (bpDock && !isDockFloating(bpDock)) syncVis(bpDock, bpVis);
       if (rackDock && !isDockFloating(rackDock)) syncVis(rackDock, rackVis);
 
       resizeDocks({varsDock, cstackDock}, {550, 450}, Qt::Vertical);
@@ -273,11 +311,12 @@ void MainWindow::redockWidget(QDockWidget* dock) {
       if (idx >= 0 && idx < sizes.size() && sizes[idx] < 120) { sizes[idx] = 160; slot.splitter->setSizes(sizes); }
     } else {
       addDockWidget(slot.area, dock); dock->setFloating(false); dock->show();
-      // Preserve 2-zone right-sidebar hierarchy (tabbed Variables/Registers/Watch/CallStack over ServerRack).
+      // Preserve 2-zone right-sidebar hierarchy (Variables|Registers|Watch|Symbols over CallStack|Breakpoints|ServerRack).
       if (slot.area == Qt::RightDockWidgetArea) {
         auto* vars = findChild<QDockWidget*>(QStringLiteral("VariablesDock"));
         auto* regs = findChild<QDockWidget*>(QStringLiteral("RegisterViewDock"));
         auto* watch = findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"));
+        auto* syms = findChild<QDockWidget*>(QStringLiteral("SymbolsDock"));
         auto* cstack = findChild<QDockWidget*>(QStringLiteral("CallStackDock"));
         auto* rack = findChild<QDockWidget*>(QStringLiteral("ServerRackDock"));
         if (dock == rack && cstack && !isDockFloating(cstack)) {
@@ -288,8 +327,11 @@ void MainWindow::redockWidget(QDockWidget* dock) {
           splitDockWidget(vars, cstack, Qt::Vertical);
           if (rack && !isDockFloating(rack)) tabifyDockWidget(cstack, rack);
           cstack->raise();
-        } else if ((dock == regs || dock == watch) && vars && !isDockFloating(vars)) {
-          tabifyDockWidget(vars, dock);
+        } else if ((dock == regs || dock == watch || dock == syms) && vars && !isDockFloating(vars)) {
+          QDockWidget* anchor = vars;
+          if (dock == syms && watch && !isDockFloating(watch)) anchor = watch;
+          else if (dock == watch && regs && !isDockFloating(regs)) anchor = regs;
+          tabifyDockWidget(anchor, dock);
         } else if (dock == vars && regs && !isDockFloating(regs)) {
           tabifyDockWidget(regs, vars);
         }
@@ -348,6 +390,32 @@ void MainWindow::redockAllFloatingPanels() {
   for (auto* dock : findChildren<QDockWidget*>()) {
     if (dock && isDockFloating(dock)) redockWidget(dock);
   }
+}
+
+void MainWindow::resetDefaultWindowLayout() {
+  redockAllFloatingPanels();
+  if (m_projectExplorerWidget) {
+    removeDockWidget(m_projectExplorerWidget);
+    addDockWidget(Qt::LeftDockWidgetArea, m_projectExplorerWidget);
+    m_projectExplorerWidget->setVisible(true);
+    resizeDocks({m_projectExplorerWidget}, {240}, Qt::Horizontal);
+  }
+  ensureTwoZoneRightDocks(true);
+  auto* varsDock = findChild<QDockWidget*>(QStringLiteral("VariablesDock"));
+  auto* regsDock = findChild<QDockWidget*>(QStringLiteral("RegisterViewDock"));
+  auto* watchDock = findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"));
+  auto* symbolsDock = findChild<QDockWidget*>(QStringLiteral("SymbolsDock"));
+  auto* cstackDock = findChild<QDockWidget*>(QStringLiteral("CallStackDock"));
+  auto* bpDock = findChild<QDockWidget*>(QStringLiteral("BreakpointsDock"));
+  const bool hideIdleRight = (m_workspacePerspective == WorkspacePerspective::Source && !m_debugSessionActive);
+  for (QDockWidget* d : {varsDock, regsDock, watchDock, symbolsDock, cstackDock, bpDock}) {
+    if (d && !isDockFloating(d)) d->setVisible(!hideIdleRight);
+  }
+  if (!hideIdleRight) {
+    if (varsDock && !isDockFloating(varsDock)) varsDock->raise();
+    if (cstackDock && !isDockFloating(cstackDock)) cstackDock->raise();
+  }
+  syncDockHeaderVisibility();
 }
 
 /**

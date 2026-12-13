@@ -61,6 +61,7 @@ class CollectiveAlignmentWidget;
 class ExecutionControlDock;
 class FindInFilesDockWidget;
 class PluginReportDockWidget;
+class SymbolsDockWidget;
 
 /**
  * @class MainWindow
@@ -111,6 +112,8 @@ public:
     const RegisterView* registerView() const noexcept { return m_registerView; }
     ProjectExplorerWidget* projectExplorerWidget() noexcept { return m_projectExplorerWidget; }
     const ProjectExplorerWidget* projectExplorerWidget() const noexcept { return m_projectExplorerWidget; }
+    SymbolsDockWidget* symbolsDockWidget() noexcept { return m_symbolsDockWidget; }
+    const SymbolsDockWidget* symbolsDockWidget() const noexcept { return m_symbolsDockWidget; }
     gridlock::core::ElfBinaryInspector* elfInspector() noexcept { return m_elfInspector.get(); }
     const gridlock::core::ElfBinaryInspector* elfInspector() const noexcept { return m_elfInspector.get(); }
     gridlock::VariablesDockWidget* variablesDockWidget() noexcept { return m_variablesDockWidget; }
@@ -383,6 +386,8 @@ public:
     bool handleDockDragRelease(QDockWidget* dock, const QPoint& globalReleasePos);
     /** @brief Restores all floating or detached panels back into their home workstation slots. */
     void redockAllFloatingPanels();
+    /** @brief Resets dock areas and right inspection tab grouping to the default workstation layout. */
+    void resetDefaultWindowLayout();
     /** @brief Intercepts and handles mouse/context-menu events on custom dock headers. */
     bool handleDockHeaderEvent(QObject* watched, QEvent* event);
     /** @brief Creates and mounts a custom title bar widget on the specified dock widget. */
@@ -629,6 +634,7 @@ private:
     EditorTabManager* m_editorTabManager = nullptr; DisassemblyView* m_disassemblyView = nullptr;
     ReferenceManualWidget* m_referenceManualWidget = nullptr; DifferentialGrid* m_differentialGrid = nullptr;
     ProjectExplorerWidget* m_projectExplorerWidget = nullptr; TerminalDockWidget* m_terminalDock = nullptr;
+    SymbolsDockWidget* m_symbolsDockWidget = nullptr;
     BuildDiagnosticsDockWidget* m_buildDiagnosticsDock = nullptr;
     FindInFilesDockWidget* m_findInFilesDock = nullptr;
     GdbConsoleWidget* m_gdbConsoleWidget = nullptr; MemView* m_memView = nullptr; RegisterView* m_registerView = nullptr;

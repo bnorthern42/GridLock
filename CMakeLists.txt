@@ -653,6 +653,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/docks/TerminalDockWidget.cpp
   src/ui/docks/TerminalSessionContainer.cpp
   src/ui/docks/CallStackDockWidget.cpp
+  src/ui/docks/SymbolsDockWidget.cpp
   src/ui/docks/PluginReportDockWidget.cpp
   src/ui/docks/VariablesDockWidget.cpp
   src/ui/widgets/console/GdbConsoleWidget.cpp
@@ -727,6 +728,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/docks/TerminalSessionContainer.hpp
   src/ui/docks/CallStackDockWidget.hpp
   src/ui/docks/PluginReportDockWidget.hpp
+  src/ui/docks/SymbolsDockWidget.hpp
   src/ui/docks/VariablesDockWidget.hpp
   src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp
   src/ui/widgets/mpi/CollectiveAlignmentWidget.hpp

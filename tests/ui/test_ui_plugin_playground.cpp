@@ -54,16 +54,14 @@ class TestPluginPlaygroundUi : public QObject {
     mw.show();
     QApplication::processEvents();
 
-    // 1. Left sidebar exposes 4th `PLAYGROUND` tab alongside `FILES`, `SYMBOLS`, and `STRINGS`.
+    // 1. Left sidebar exposes `PLAYGROUND` tab alongside `FILES` (Symbols/Strings live in right SymbolsDock).
     auto* explorer = mw.findChild<gridlock::ui::ProjectExplorerWidget*>();
     QVERIFY(explorer != nullptr);
     auto* filesBtn = explorer->findChild<QPushButton*>(QStringLiteral("explorerFilesModeBtn"));
-    auto* symsBtn = explorer->findChild<QPushButton*>(QStringLiteral("explorerSymbolsModeBtn"));
-    auto* strsBtn = explorer->findChild<QPushButton*>(QStringLiteral("explorerStringsModeBtn"));
     auto* pgBtn = explorer->findChild<QPushButton*>(QStringLiteral("explorerPlaygroundModeBtn"));
-    QVERIFY(filesBtn != nullptr && symsBtn != nullptr && strsBtn != nullptr);
+    QVERIFY(filesBtn != nullptr);
     QVERIFY2(pgBtn != nullptr && pgBtn->text() == QStringLiteral("PLAYGROUND"),
-             "Left sidebar must expose PLAYGROUND 4th tab when -Dplugin_playground=true");
+             "Left sidebar must expose PLAYGROUND tab when -Dplugin_playground=true");
 
     pgBtn->click();
     QApplication::processEvents();

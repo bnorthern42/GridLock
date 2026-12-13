@@ -32,6 +32,7 @@
 #include "../../src/ui/dialogs/plotter/TensorSliceTableModel.hpp"
 #include "../../src/ui/dialogs/preferences/PreferencesDialog.hpp"
 #include "../../src/ui/docks/CallStackDockWidget.hpp"
+#include "../../src/ui/docks/SymbolsDockWidget.hpp"
 #include "../../src/ui/docks/VariablesDockWidget.hpp"
 #include "../../src/ui/views/mpi/ServerRackView.hpp"
 #include "../../src/ui/mainwindow/MainWindow.hpp"
@@ -257,22 +258,85 @@ void TestMainWindowUI::testProgressiveDisclosurePerspectivesAndSingleRank() {
     rankSpin->setValue(4); QApplication::processEvents();
     QVERIFY(rackDock->isVisible() && !varRankCombo->isHidden() && !evalRankCombo->isHidden());
 
-    // 4. Verify switching perspectives does NOT force-redock floating docks, restores SYMBOLS/STRINGS in DEBUG/BINARY,
-    //    falls back to FILES in SOURCE, and Binary mode avoids 720px overflow.
-    QVERIFY(!symsBtn->isHidden() && !strsBtn->isHidden());
-    explorer->setSymbolsMode(true);
-    QVERIFY(explorer->isSymbolsMode());
+    // 4. Verify SymbolsDock resides in Qt::RightDockWidgetArea tabified right after Variables | Registers | Watch,
+    //    keeps Variables as the active front tab, supports Symbols/Strings filtering and activation,
+    //    does NOT force-redock floating docks across perspectives, and expands central editor when left dock closes.
+    auto* watchDock = mw.findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"));
+    auto* symbolsDock = mw.findChild<QDockWidget*>(QStringLiteral("SymbolsDock"));
+    auto* symbolsWidget = mw.symbolsDockWidget();
+    QVERIFY(watchDock && symbolsDock && symbolsWidget);
+    QCOMPARE(mw.dockWidgetArea(symbolsDock), Qt::RightDockWidgetArea);
+    QVERIFY2(symbolsDock->isVisible(), "SymbolsDock must be visible in Debug perspective");
+    const QList<QDockWidget*> upperRightTabs = mw.tabifiedDockWidgets(varsDock);
+    QVERIFY2(upperRightTabs.contains(regDock) && upperRightTabs.contains(watchDock) && upperRightTabs.contains(symbolsDock),
+             "Variables, Registers, Watch, and Symbols must be tabified together in Qt::RightDockWidgetArea");
+    QTabBar* upperRightTabBar = nullptr;
+    for (QTabBar* tb : mw.findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly)) {
+      if (!tb) continue;
+      QStringList labels;
+      for (int i = 0; i < tb->count(); ++i) labels << tb->tabText(i);
+      if (labels.contains(QStringLiteral("Variables")) && labels.contains(QStringLiteral("Symbols"))) {
+        upperRightTabBar = tb;
+        break;
+      }
+    }
+    QVERIFY2(upperRightTabBar != nullptr, "Upper-right QTabBar containing Variables and Symbols must exist");
+    QStringList tabOrder;
+    for (int i = 0; i < upperRightTabBar->count(); ++i) tabOrder << upperRightTabBar->tabText(i);
+    const int idxVars = tabOrder.indexOf(QStringLiteral("Variables"));
+    const int idxRegs = tabOrder.indexOf(QStringLiteral("Registers"));
+    const int idxWatch = tabOrder.indexOf(QStringLiteral("Watch"));
+    const int idxSyms = tabOrder.indexOf(QStringLiteral("Symbols"));
+    QVERIFY2(idxVars >= 0 && idxRegs > idxVars && idxWatch > idxRegs && idxSyms > idxWatch,
+             qPrintable(QStringLiteral("Expected Variables | Registers | Watch | Symbols order, got: %1").arg(tabOrder.join(QStringLiteral(" | ")))));
+    QCOMPARE(upperRightTabBar->tabText(upperRightTabBar->currentIndex()), QStringLiteral("Variables"));
+
+    QVERIFY2(symsBtn->isHidden() && strsBtn->isHidden(),
+             "Left ProjectExplorerDock must stay focused on Files without duplicate Symbols/Strings buttons");
+    symbolsWidget->seedDefaultSymbols();
+    symbolsWidget->seedDefaultStrings();
+    QVERIFY(symbolsWidget->isSymbolsMode() && symbolsWidget->symbolCount() >= 6);
+    QSignalSpy symSelSpy(symbolsWidget, &gridlock::ui::SymbolsDockWidget::symbolAddressSelected);
+    QVERIFY(symbolsWidget->activateSymbol(QStringLiteral("sym.main")));
+    QCOMPARE(symSelSpy.count(), 1);
+    symbolsWidget->setStringsMode(true);
+    QVERIFY(symbolsWidget->isStringsMode() && symbolsWidget->stringCount() >= 5);
+    symbolsWidget->setStringsMode(false);
+
     mw.toggleDockFloating(regDock); QVERIFY(mw.isDockFloating(regDock));
     mw.setWorkspacePerspective(QStringLiteral("Binary")); QApplication::processEvents();
-    QVERIFY(!symsBtn->isHidden() && !strsBtn->isHidden());
-    explorer->setStringsMode(true);
-    QVERIFY(explorer->isStringsMode());
     QVERIFY(mw.isDockFloating(regDock) && disasm->isVisible() && disasm->minimumWidth() < 720 && mw.width() <= 1280);
+    QVERIFY(symbolsDock->isVisible());
     mw.setWorkspacePerspective(QStringLiteral("Source")); QApplication::processEvents();
-    QVERIFY2(!explorer->isSymbolsMode() && !explorer->isStringsMode() && symsBtn->isHidden() && strsBtn->isHidden(),
-             "Returning to SOURCE perspective must fall back to FILES and hide SYMBOLS/STRINGS");
+    QVERIFY2(!symbolsDock->isVisible() && symsBtn->isHidden() && strsBtn->isHidden(),
+             "Returning to SOURCE perspective must hide right-side SymbolsDock alongside debug docks");
+
+    // Verify hiding the left ProjectExplorerDock expands the central workspace cleanly with zero dead left sliver.
+    QWidget* central = mw.centralWidget();
+    QVERIFY(central != nullptr && explorer->isVisible());
+    const int widthWithLeft = central->width();
+    explorer->hide();
+    QApplication::processEvents();
+    QVERIFY2(central->x() <= 4 && central->width() > widthWithLeft + 80,
+             qPrintable(QStringLiteral("Hiding left dock must expand central editor (x=%1, w=%2 vs %3)")
+                            .arg(central->x()).arg(central->width()).arg(widthWithLeft)));
+
+    // Verify Reset Default Window Layout restores left Files dock and right 4-tab stack with Variables in front.
     mw.setWorkspacePerspective(QStringLiteral("Debug")); QApplication::processEvents();
-    mw.redockAllFloatingPanels();
+    mw.resetDefaultWindowLayout(); QApplication::processEvents();
+    QVERIFY(explorer->isVisible() && mw.dockWidgetArea(explorer) == Qt::LeftDockWidgetArea);
+    QVERIFY(!mw.isDockFloating(regDock) && mw.dockWidgetArea(symbolsDock) == Qt::RightDockWidgetArea);
+    QVERIFY(mw.tabifiedDockWidgets(varsDock).contains(symbolsDock));
+    QTabBar* resetTabBar = nullptr;
+    for (QTabBar* tb : mw.findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly)) {
+      if (!tb) continue;
+      for (int i = 0; i < tb->count(); ++i) {
+        if (tb->tabText(i) == QStringLiteral("Symbols")) { resetTabBar = tb; break; }
+      }
+      if (resetTabBar) break;
+    }
+    QVERIFY(resetTabBar != nullptr);
+    QCOMPARE(resetTabBar->tabText(resetTabBar->currentIndex()), QStringLiteral("Variables"));
 
     // 5. Verify Preferences -> Plugins staging, trust approval, GitHub tab, and VariablesDockWidget Plugin Actions.
     extern void gridlockVerifyPluginSubsystemUi(gridlock::ui::MainWindow& mw);

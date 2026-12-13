@@ -798,7 +798,7 @@ MainWindow::~MainWindow() {
     }
     m_coordinator = nullptr; m_callStackDockWidget = nullptr; m_mpiDiagnosticsWidget = nullptr;
     m_gdbConsoleWidget = nullptr; m_variablesDockWidget = nullptr; m_serverRackView = nullptr;
-    m_projectExplorerWidget = nullptr; m_editorTabManager = nullptr; m_pointerGraphDialog = nullptr;
+    m_projectExplorerWidget = nullptr; m_symbolsDockWidget = nullptr; m_editorTabManager = nullptr; m_pointerGraphDialog = nullptr;
     m_arrayPlotDialog = nullptr; m_signalCatchpointDialog = nullptr; m_checkpointDialog = nullptr;
 }
 

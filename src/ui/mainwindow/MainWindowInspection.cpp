@@ -19,6 +19,7 @@
 #include "../dialogs/graph/PointerGraphDialog.hpp"
 #include "../dialogs/debugger/SignalCatchpointDialog.hpp"
 #include "../docks/CallStackDockWidget.hpp"
+#include "../docks/SymbolsDockWidget.hpp"
 #include "../docks/VariablesDockWidget.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
 #include "../views/memory/MemView.hpp"
@@ -482,9 +483,9 @@ QStringList collectExpressionCandidates(MainWindow* mw) {
                 id != QLatin1String("while") && id != QLatin1String("main")) push(id);
         }
     }
-    if (auto* symTbl = mw->projectExplorerWidget() ? mw->projectExplorerWidget()->findChild<QTableWidget*>(QStringLiteral("explorerSymbolsTable")) : nullptr) {
+    if (auto* symTbl = mw->symbolsDockWidget() ? mw->symbolsDockWidget()->symbolsTable() : nullptr) {
         for (int r = 0, cap = (std::min)(250, symTbl->rowCount()); r < cap; ++r) {
-            if (auto* it = symTbl->item(r, 2)) push(it->text());
+            if (auto* it = symTbl->item(r, 0)) push(it->text());
         }
     }
     return out;

@@ -51,6 +51,7 @@
 #include "../dialogs/preferences/PreferencesDialog.hpp"
 #include "../dialogs/search/CommandPaletteDialog.hpp"
 #include "../docks/FindInFilesDockWidget.hpp"
+#include "../docks/SymbolsDockWidget.hpp"
 #include "../docks/TerminalDockWidget.hpp"
 #include "../dialogs/tutorial/TutorialDialog.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
@@ -167,6 +168,7 @@ void MainWindow::openPreferences() {
 
     connect(&dlg, &PreferencesDialog::preferencesChanged, this, [this]() {
         if (m_projectExplorerWidget) m_projectExplorerWidget->reloadStyle();
+        if (m_symbolsDockWidget) m_symbolsDockWidget->reloadStyle();
         gridlock::core::managers::ThemeManager::instance().applyThemeAndFonts();
         propagateThemeToAllWidgets();
         if (m_terminalDock) {

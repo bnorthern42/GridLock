@@ -133,11 +133,10 @@ When a rank pauses inside an `.s`/`.S`/`.asm` assembly file (x86 `x86_64`/`i386`
 
 ## 4. Native Editor Engine (`BufferEngine`), Tree-Sitter AST Navigation, and Project Explorer
 
-### `Project / Symbols` Dock (`ProjectExplorerWidget`)
+### `Project / Files` Dock (`ProjectExplorerWidget`)
 
-* **`FILES`**: Workspace file tree with `F2` rename and right-click file/header/folder scaffolding (with optional `meson.build` / `CMakeLists.txt` target registration).
-* **`SYMBOLS`** & **`STRINGS`**: Sortable tables of ELF64 `STT_FUNC`/`STT_OBJECT` symbols and printable `.rodata`/`.dynstr` strings.
-* **`PLAYGROUND`** *(opt-in via `-Dplugin_playground=true`)*: Live Lua (`gl.*`) and C99 (`v2.0` ABI) scratchpad with `Run / Reload` (`Ctrl+Shift+R`), `Unload`, `Save File...` (`Ctrl+S`), execution logs, and floating `Qt::Tool` 2D canvases.
+* **`FILES`**: Workspace file tree with `F2` rename and right-click file/header/folder scaffolding (with optional `meson.build` / `CMakeLists.txt` target registration). Collapsing or closing the left dock expands the central `Source` + `Disassembly` workspace cleanly across the full width.
+* **`PLAYGROUND`** *(opt-in via `-Dplugin_playground=true`)*: Live Lua (`gl.*`) and C99 (`v2.0` ABI) scratchpad with `Run / Reload` (`Ctrl+Alt+Shift+R`), `Unload`, `Save File...` (`Ctrl+S`), execution logs, and floating `Qt::Tool` 2D canvases.
 
 ### `SourceCodeView`, `EditorViewport`, and `TreeSitterService`
 
@@ -239,6 +238,7 @@ Select **Timepoints** under `EVENT POINTS` in the **Execution Control Center** (
   * When stopped on a `call` instruction or function prologue on x86-64 Linux, `SysVAmd64AbiDecoder` displays decoded System V AMD64 calling-convention roles directly alongside registers (**`rdi` = `arg#1`**, **`rsi` = `arg#2`**, **`rdx` = `arg#3`**, **`rcx` = `arg#4`**, **`r8` = `arg#5`**, **`r9` = `arg#6`**, **`rax` = `ret`**, **`xmm0..xmm7` = `fp_arg#1..8`**), matched against DWARF parameter names/types when available.
   * Right-click any pointer-valued register (or click **`Cast Address as Type...`** in the ABI header) and enter a type such as `Particle` or `mfem::Vector` to open `(Type*)0x...` directly in **`Memory View`** and pin the typed expression in **`Variables`**.
 * **`WATCH` (`DifferentialGrid`)**: Cross-rank expression matrix (`Rank 0 .. Rank N-1`) highlighting minority-consensus outliers in light red.
+* **`Symbols` (`SymbolsDockWidget`)**: Tabified alongside **`Variables | Registers | Watch`** in the upper-right inspection group (`Variables` active by default). Houses live-filtered, sortable **`Symbols`** (ELF64 `STT_FUNC`/`STT_OBJECT` names, addresses, and sizes) and **`Strings`** (`.rodata`/`.dynstr` printable strings) tables with direct jump-to-address seeking.
 * **`CALL STACK`**: OS/OpenMP **`Thread:`** selector, **`Single` / `Merged Tree`** STAT-style prefix trie, **`Hide OMP`** runtime frame collapsing, and right-click **`Force Early Return...`**.
 * **`Breakpoints` (`BreakpointsDockWidget`)** & **`Server Rack`**: Unified line/symbolic/logpoint table and compact `RANK 0 .. N-1` blade grid (see [Server Rack View](Server-Rack-View)).
 

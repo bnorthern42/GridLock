@@ -41,6 +41,7 @@
 #include "../../core/managers/ThemeManager.hpp"
 #include "../../core/binary/ElfBinaryInspector.hpp"
 #include "../EditorTabManager.hpp"
+#include "../docks/SymbolsDockWidget.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
 #include "../views/memory/MemView.hpp"
 #include "../views/editor/SourceCodeView.hpp"
@@ -388,10 +389,12 @@ bool MainWindow::seekToAddressOrExpression(const QString& expr) {
 
     // Check exact symbol/string table lookups BEFORE coercing bare hex-letter tokens (e.g., "add", "dead").
     // Release m_inSeek prior to delegating so symbolAddressSelected -> seekToAddressOrExpression("0x...") succeeds.
-    if (!cleaned.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive) && m_projectExplorerWidget) {
+    if (!cleaned.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive) && (m_symbolsDockWidget || m_projectExplorerWidget)) {
         m_inSeek = false;
-        if (m_projectExplorerWidget->activateSymbol(cleaned)) return true;
-        if (m_projectExplorerWidget->activateString(cleaned)) return true;
+        if (m_symbolsDockWidget && m_symbolsDockWidget->activateSymbol(cleaned)) return true;
+        if (m_symbolsDockWidget && m_symbolsDockWidget->activateString(cleaned)) return true;
+        if (m_projectExplorerWidget && m_projectExplorerWidget->activateSymbol(cleaned)) return true;
+        if (m_projectExplorerWidget && m_projectExplorerWidget->activateString(cleaned)) return true;
         m_inSeek = true;
     }
 

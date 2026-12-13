@@ -62,6 +62,7 @@
 #include "../../core/lsp/ClangdLspClient.hpp"
 #include "../../core/binary/ElfBinaryInspector.hpp"
 #include "../EditorTabManager.hpp"
+#include "../docks/SymbolsDockWidget.hpp"
 #include "../widgets/console/GdbConsoleWidget.hpp"
 #include "../dialogs/debugger/CheckpointDialog.hpp"
 #include "../dialogs/debugger/SignalCatchpointDialog.hpp"
@@ -98,9 +99,9 @@ void MainWindow::loadPreviewFixture() {
     m_useRealBinaryTarget = false;
     if (m_workspacePerspective == WorkspacePerspective::Source) setWorkspacePerspective(QStringLiteral("Code"));
     syncRankCountChrome(8);
-    if (m_projectExplorerWidget) {
-        m_projectExplorerWidget->seedDefaultSymbols();
-        m_projectExplorerWidget->seedDefaultStrings();
+    if (m_symbolsDockWidget) {
+        m_symbolsDockWidget->seedDefaultSymbols();
+        m_symbolsDockWidget->seedDefaultStrings();
     }
     if (m_disassemblyView) m_disassemblyView->loadSampleDisassembly();
     if (m_registerView) m_registerView->seedPreviewRegisters();
@@ -760,8 +761,14 @@ void MainWindow::resetForTestReuse(int width, int height) {
         m_disassemblyView->setDecompilerMode(false);
         m_disassemblyView->setGraphMode(false);
     }
+    if (m_symbolsDockWidget) {
+        m_symbolsDockWidget->setSymbols({});
+        m_symbolsDockWidget->setStrings({});
+        m_symbolsDockWidget->setStringsMode(false);
+    }
     if (m_projectExplorerWidget) {
         m_projectExplorerWidget->setSymbolsMode(false);
+        m_projectExplorerWidget->setVisible(true);
         if (m_projectExplorerWidget->rootPath() != repoRoot) m_projectExplorerWidget->setRootPath(repoRoot);
     }
 

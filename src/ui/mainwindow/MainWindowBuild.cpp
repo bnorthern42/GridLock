@@ -17,6 +17,7 @@
 #include "../../core/utils/WorkspaceGitBranchProbe.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/FindInFilesDockWidget.hpp"
+#include "../docks/SymbolsDockWidget.hpp"
 #include "../widgets/explorer/SpackManager.hpp"
 #include "../../core/plugins/loader/PluginManager.hpp"
 #include "../../core/lsp/ClangdLspClient.hpp"
@@ -557,6 +558,7 @@ bool MainWindow::switchWorkspaceDirectory(const QString& dirPath) {
             rebuildDynamicSourceLineMap();
         }
     } else {
+        if (m_symbolsDockWidget) { m_symbolsDockWidget->setSymbols({}); m_symbolsDockWidget->setStrings({}); }
         if (m_projectExplorerWidget) { m_projectExplorerWidget->setSymbols({}); m_projectExplorerWidget->setStrings({}); }
         if (m_disassemblyView) m_disassemblyView->clear();
         if (auto* rf = DynamicAddressRibbonFilter::fromNavBar(m_addressNavBar)) rf->updateFromBinaryAndSession(nullptr, false);

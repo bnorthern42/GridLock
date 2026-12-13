@@ -26,6 +26,7 @@
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/FindInFilesDockWidget.hpp"
 #include "../docks/PluginReportDockWidget.hpp"
+#include "../docks/SymbolsDockWidget.hpp"
 #include "../docks/TerminalDockWidget.hpp"
 #include "../docks/TerminalSessionContainer.hpp"
 #include "../docks/VariablesDockWidget.hpp"
@@ -65,11 +66,12 @@ namespace gridlock::ui {
 
 /** @brief Constructs and docks all secondary workspace inspection panels and editors. */
 void MainWindow::setupDocks() {
-  // Left Zone: Project Explorer / Symbols & Functions list
+  // Left Zone: Project Files explorer
   m_projectExplorerWidget = new ProjectExplorerWidget(this);
   m_projectExplorerWidget->setObjectName("ProjectExplorerDock");
+  m_projectExplorerWidget->setBinaryTabsVisible(false);
   addDockWidget(Qt::LeftDockWidgetArea, m_projectExplorerWidget);
-  setupDockTitleBar(m_projectExplorerWidget, QStringLiteral("PROJECT / SYMBOLS"));
+  setupDockTitleBar(m_projectExplorerWidget, QStringLiteral("PROJECT / FILES"));
   m_dockHomeSlots.insert(m_projectExplorerWidget, {nullptr, -1, Qt::LeftDockWidgetArea});
 
   connect(&gridlock::core::managers::SessionManager::instance(), &gridlock::core::managers::SessionManager::sessionLoaded,
@@ -275,6 +277,15 @@ void MainWindow::setupDocks() {
   watchDock->setWidget(watchContainer);
   setupDockTitleBar(watchDock, QStringLiteral("WATCH"));
   m_dockHomeSlots.insert(watchDock, {nullptr, -1, Qt::RightDockWidgetArea});
+
+  m_symbolsDockWidget = new SymbolsDockWidget(this);
+  connect(m_symbolsDockWidget, &SymbolsDockWidget::symbolAddressSelected, this,
+          [this](uint64_t address, const QString&) { seekToAddressOrExpression(QStringLiteral("0x%1").arg(address, 8, 16, QChar('0'))); });
+  auto* symbolsDock = new QDockWidget("Symbols", this);
+  symbolsDock->setObjectName("SymbolsDock");
+  symbolsDock->setWidget(m_symbolsDockWidget);
+  setupDockTitleBar(symbolsDock, QStringLiteral("SYMBOLS / STRINGS"));
+  m_dockHomeSlots.insert(symbolsDock, {nullptr, -1, Qt::RightDockWidgetArea});
 
   // Server Rack Overview with compact state filter strip (All, Deadlocked/Diverged, Stopped, Running).
   auto* rackContainer = new QWidget(this);

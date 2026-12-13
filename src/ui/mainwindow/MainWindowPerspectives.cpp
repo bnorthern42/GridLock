@@ -51,6 +51,7 @@
 #include "../docks/CallStackDockWidget.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/FindInFilesDockWidget.hpp"
+#include "../docks/SymbolsDockWidget.hpp"
 #include "../docks/TerminalDockWidget.hpp"
 #include "../docks/VariablesDockWidget.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
@@ -278,6 +279,7 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
   auto* varsDock = findChild<QDockWidget*>(QStringLiteral("VariablesDock"));
   auto* regsDock = findChild<QDockWidget*>(QStringLiteral("RegisterViewDock"));
   auto* watchDock = findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"));
+  auto* symbolsDock = findChild<QDockWidget*>(QStringLiteral("SymbolsDock"));
   auto* cstackDock = findChild<QDockWidget*>(QStringLiteral("CallStackDock"));
   auto* bpDock = findChild<QDockWidget*>(QStringLiteral("BreakpointsDock"));
   if (m_disassemblyView) m_disassemblyView->setMinimumWidth(120);
@@ -289,18 +291,16 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
   ensureTwoZoneRightDocks(false);
 
   if (m_projectExplorerWidget) {
-    const bool showBinaryTabs = (perspective != WorkspacePerspective::Source);
-    m_projectExplorerWidget->setBinaryTabsVisible(showBinaryTabs);
+    m_projectExplorerWidget->setBinaryTabsVisible(false);
     if (QWidget* hdr = m_projectExplorerWidget->titleBarWidget()) {
       if (auto* titleLbl = hdr->findChild<QLabel*>()) {
-        titleLbl->setText(showBinaryTabs ? QStringLiteral("PROJECT / SYMBOLS")
-                                         : QStringLiteral("PROJECT / FILES"));
+        titleLbl->setText(QStringLiteral("PROJECT / FILES"));
       }
     }
   }
 
   const bool hideIdleRight = (m_workspacePerspective == WorkspacePerspective::Source && !m_debugSessionActive);
-  for (QDockWidget* d : {varsDock, regsDock, watchDock, cstackDock, bpDock}) {
+  for (QDockWidget* d : {varsDock, regsDock, watchDock, symbolsDock, cstackDock, bpDock}) {
     if (d && !isDockFloating(d)) d->setVisible(!hideIdleRight);
   }
   if (!hideIdleRight && varsDock && !isDockFloating(varsDock)) {
@@ -440,6 +440,7 @@ void MainWindow::applyTypographySettings(const QString& uiFamily, int uiSize,
   if (m_editorTabManager) m_editorTabManager->rehighlightAllTabs();
   if (m_disassemblyView) m_disassemblyView->reloadStyle();
   if (m_projectExplorerWidget) m_projectExplorerWidget->reloadStyle();
+  if (m_symbolsDockWidget) m_symbolsDockWidget->reloadStyle();
 }
 
 /** @brief Updates the status bar telemetry banner with active rank, PC, and status. */
@@ -786,6 +787,7 @@ void MainWindow::propagateThemeToAllWidgets() {
   if (m_editorTabManager) m_editorTabManager->rehighlightAllTabs();
   else if (sourceCodeView()) sourceCodeView()->reloadStyle();
   if (m_projectExplorerWidget) m_projectExplorerWidget->reloadStyle();
+  if (m_symbolsDockWidget) m_symbolsDockWidget->reloadStyle();
   if (m_gdbConsoleWidget) m_gdbConsoleWidget->reloadStyle();
   if (m_expressionEvaluatorWidget) m_expressionEvaluatorWidget->reloadStyle();
   if (m_mpiDiagnosticsWidget) m_mpiDiagnosticsWidget->reloadStyle();

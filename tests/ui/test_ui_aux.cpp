@@ -16,6 +16,7 @@
 #include "../../src/core/managers/ConfigManager.hpp"
 #include "../../src/core/managers/SessionManager.hpp"
 #include "../../src/ui/dialogs/project/ProjectSettingsDialog.hpp"
+#include "../../src/ui/docks/SymbolsDockWidget.hpp"
 #include "../../src/ui/docks/TerminalDockWidget.hpp"
 #include "../../src/ui/mainwindow/MainWindow.hpp"
 #include "../../src/ui/views/disassembly/DisassemblyView.hpp"
@@ -59,8 +60,8 @@ void TestMainWindowUI::testElfBinaryInspectorAndStaticTargetLoad() {
     const QByteArray textBytes = inspector.readVirtualMemory(textVaddr, 32);
     QVERIFY(textBytes.size() == 32 && textBytes != QByteArray(32, '\0') && !inspector.disassembleRange(textVaddr, 32, QStringLiteral("entry")).isEmpty());
     auto& mainWindow = gridlock::tests::acquireSharedMainWindow(); QVERIFY(mainWindow.loadBinaryTarget(appPath));
-    auto* explorer = mainWindow.findChild<gridlock::ui::ProjectExplorerWidget*>();
-    QVERIFY(explorer != nullptr && explorer->symbolCount() > 20 && explorer->stringCount() > 10 && mainWindow.seekToAddressOrExpression(QString("0x%1").arg(textVaddr, 0, 16)));
+    auto* symbolsDock = mainWindow.symbolsDockWidget();
+    QVERIFY(symbolsDock != nullptr && symbolsDock->symbolCount() > 20 && symbolsDock->stringCount() > 10 && mainWindow.seekToAddressOrExpression(QString("0x%1").arg(textVaddr, 0, 16)));
     auto* memView = mainWindow.findChild<gridlock::ui::MemView*>(); auto* disasmView = mainWindow.findChild<gridlock::ui::DisassemblyView*>();
     QVERIFY(memView != nullptr && memView->currentBaseAddress() == textVaddr && disasmView != nullptr && !disasmView->toPlainText().isEmpty());
 }
@@ -251,7 +252,8 @@ void TestMainWindowUI::testProjectExplorerFileCrudAndBuildRegistration() {
     // Switch to unbuilt C++ workspace (no ELF binary) and verify symbols, strings, disassembly, and #addressNavBar are completely cleared.
     QVERIFY2(mw.switchWorkspaceDirectory(unbuiltDir.path()), "Switching to unbuilt workspace must succeed");
     auto* disasm = mw.findChild<gridlock::ui::DisassemblyView*>(); auto* navBar = mw.findChild<QWidget*>(QStringLiteral("addressNavBar"));
-    QVERIFY2(pe->symbolCount() == 0 && pe->stringCount() == 0 && !pe->isSymbolsMode() && !pe->isStringsMode(), "Unbuilt workspace must have 0 symbols and 0 strings");
+    auto* symDock = mw.symbolsDockWidget();
+    QVERIFY2(symDock && symDock->symbolCount() == 0 && symDock->stringCount() == 0 && pe->symbolCount() == 0 && pe->stringCount() == 0 && !pe->isSymbolsMode() && !pe->isStringsMode(), "Unbuilt workspace must have 0 symbols and 0 strings");
     QVERIFY2(disasm && disasm->basicBlockCount() == 0 && !disasm->decompiledPseudocode().contains(QStringLiteral("var_4h")) && !disasm->toPlainText().contains(QStringLiteral("0x00401120")), "Unbuilt workspace must clear DisassemblyView");
     for (QLabel* segLbl : navBar ? navBar->findChildren<QLabel*>() : QList<QLabel*>()) QVERIFY2(!segLbl->text().contains(QStringLiteral("0x401000")) && !segLbl->text().contains(QStringLiteral("0x401120")) && !segLbl->text().contains(QStringLiteral("0x402000")) && !segLbl->text().contains(QStringLiteral("0x404000")), qPrintable(segLbl->text()));
     cfg.saveDebuggerSettings(origDs); cfg.setWorkspace(savedRepoRoot);

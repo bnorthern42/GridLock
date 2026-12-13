@@ -51,6 +51,7 @@
 #include "../../core/hpc/IBackendCoordinator.hpp"
 #include "../../core/managers/DocsetManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
+#include "../docks/SymbolsDockWidget.hpp"
 #include "../widgets/explorer/SpackManager.hpp"
 #include "../../core/models/VariableTreeModel.hpp"
 #include "../../core/binary/ElfBinaryInspector.hpp"
@@ -367,13 +368,13 @@ bool MainWindow::loadBinaryTarget(const QString& binaryPath) {
 
     uint64_t mainAddr = 0ULL;
     QString mainSymName;
-    if (m_projectExplorerWidget) {
+    if (m_symbolsDockWidget) {
         std::vector<SymbolEntry> syms; syms.reserve(m_elfInspector->symbols().size());
         for (const auto& s : m_elfInspector->symbols()) syms.push_back({s.name, s.address, static_cast<uint32_t>(s.size)});
-        m_projectExplorerWidget->setSymbols(syms);
+        m_symbolsDockWidget->setSymbols(syms);
         std::vector<StringEntry> strs; strs.reserve(m_elfInspector->strings().size());
         for (const auto& str : m_elfInspector->strings()) strs.push_back({str.address, str.section, str.value});
-        m_projectExplorerWidget->setStrings(strs);
+        m_symbolsDockWidget->setStrings(strs);
     }
     for (const auto& s : m_elfInspector->symbols()) {
         if (s.isFunction && (s.name == QStringLiteral("main") || s.name == QStringLiteral("sym.main"))) { mainAddr = s.address; mainSymName = s.name; break; }

@@ -46,7 +46,7 @@ Compact lookup reference for GridLock execution controls, Search Everywhere scop
 | `Ctrl+\` | **Split Editor Right** (shared `std::shared_ptr<BufferEngine>`, independent scroll & cursors) | Global (`View` menu) |
 | `Ctrl+M` | Maximize or restore bottom console dock height | Global (`MainWindow`) |
 | `Ctrl+Shift+R` | Redock all floating dock panels back to home slots | Global (`View` menu) |
-| `Ctrl+W, H` / `Ctrl+W, L` | Focus central source editor / Focus `Project / Symbols` dock | Global 2-key chords |
+| `Ctrl+W, H` / `Ctrl+W, L` | Focus central source editor / Focus `Project / Files` dock | Global 2-key chords |
 | `Ctrl+F` | Open inline Find bar in active `SourceCodeView` or `GdbConsoleWidget` | Editor / Console |
 | `Ctrl+G` | Focus address/symbol seek input (`#cutterSeekBar`) | Global (`MainWindow`) |
 | `Ctrl+Shift+F` | Open **Find in Files** inside the unified `#BottomConsoleTabs` panel | Global (`Edit` menu) |
@@ -90,7 +90,7 @@ Compact lookup reference for GridLock execution controls, Search Everywhere scop
 | `Ctrl+MouseWheel` | Zoom editor font size (`6pt .. 72pt`) | `SourceCodeView` |
 | Rebindable (`Keybindings`) | Toggle `CodeMinimap` visibility in `SourceCodeView` | `Preferences -> Editing / Keybindings` |
 | `Ctrl+LeftClick` or `DoubleClick` | Pin identifier to `WATCH` (`DifferentialGrid`) dock | `SourceCodeView` |
-| `F2` | Rename selected file or folder | `Project / Symbols` (`FILES`) |
+| `F2` | Rename selected file or folder | `Project / Files` (`FILES`) |
 | `Alt+B` | Toggle breakpoint at current cursor line | Global (`ShortcutManager`) |
 | Left-Click Gutter | Toggle standard All-Ranks breakpoint (`●`) | `SourceCodeView` |
 | Right-Click Gutter | Open line-anchored `ConditionalBreakpointDialog` popover | `SourceCodeView` |

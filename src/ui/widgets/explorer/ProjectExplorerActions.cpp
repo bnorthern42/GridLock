@@ -113,6 +113,14 @@ void ProjectExplorerWidget::setBinaryTabsVisible(bool visible) {
   }
   if (m_symbolsModeBtn) m_symbolsModeBtn->setVisible(visible);
   if (m_stringsModeBtn) m_stringsModeBtn->setVisible(visible);
+  if (auto* modeBar = findChild<QWidget*>(QStringLiteral("projectModeBar"))) {
+#ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
+    const bool showBar = visible || (m_playgroundModeBtn != nullptr);
+#else
+    const bool showBar = visible;
+#endif
+    modeBar->setVisible(showBar);
+  }
   setWindowTitle(visible ? tr("Project / Symbols") : tr("Project / Files"));
 }
 
