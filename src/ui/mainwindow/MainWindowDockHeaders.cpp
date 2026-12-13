@@ -355,8 +355,17 @@ void MainWindow::setupBreakpointsDock() {
   m_dockHomeSlots[bpDock] = {nullptr, -1, Qt::RightDockWidgetArea};
 
   if (auto* cstackDock = findChild<QDockWidget*>(QStringLiteral("CallStackDock"))) {
+    auto* rackDock = findChild<QDockWidget*>(QStringLiteral("ServerRackDock"));
+    const bool rackDocked = rackDock && !isDockFloating(rackDock);
+    const bool rackVis = rackDocked && !rackDock->isHidden();
+    if (rackDocked && dockWidgetArea(rackDock) != Qt::NoDockWidgetArea) removeDockWidget(rackDock);
     addDockWidget(Qt::RightDockWidgetArea, bpDock);
     tabifyDockWidget(cstackDock, bpDock);
+    if (rackDocked) {
+      addDockWidget(Qt::RightDockWidgetArea, rackDock);
+      tabifyDockWidget(bpDock, rackDock);
+      rackDock->setVisible(rackVis);
+    }
     cstackDock->raise();
   } else {
     addDockWidget(Qt::RightDockWidgetArea, bpDock);

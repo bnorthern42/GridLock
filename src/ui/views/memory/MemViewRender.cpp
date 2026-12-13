@@ -386,12 +386,28 @@ void MemView::reloadStyle() {
         .arg(ctrlH - 2)
         .arg(uiPtStr, pal.hoverHex);
     if (QWidget* headerBar = m_headerBar ? m_headerBar : findChild<QWidget*>(QStringLiteral("cutterMemHeader"))) {
+        headerBar->setMinimumHeight(ctrlH + 6);
+        headerBar->setMaximumHeight(QWIDGETSIZE_MAX);
         headerBar->setStyleSheet(barQss);
     }
     if (QWidget* hexBar = findChild<QWidget*>(QStringLiteral("cutterMemHexToolbar"))) {
         hexBar->setStyleSheet(barQss);
     }
-    if (m_sourceBadge) setSourceModeLabel(m_sourceBadge->text());
+    QFont boldUiFont = uiF;
+    boldUiFont.setBold(true);
+    const QFontMetrics boldFm(boldUiFont);
+    for (QPushButton* btn : {m_hexModeBtn, m_mapModeBtn, m_popOutBtn, m_readBtn, m_exportBtn, m_pinRankBtn, m_diffBtn}) {
+        if (!btn) continue;
+        const int textW = (std::max)(boldFm.horizontalAdvance(btn->text()), boldFm.horizontalAdvance(btn->text().toUpper()));
+        btn->setMinimumWidth(textW + 20);
+        btn->setMinimumHeight(ctrlH);
+        btn->setMaximumHeight(QWIDGETSIZE_MAX);
+    }
+    if (m_sourceBadge) {
+        m_sourceBadge->setMinimumHeight(ctrlH);
+        m_sourceBadge->setMaximumHeight(QWIDGETSIZE_MAX);
+        setSourceModeLabel(m_sourceBadge->text());
+    }
     if (m_profilerWidget) m_profilerWidget->reloadStyle();
     update();
 }

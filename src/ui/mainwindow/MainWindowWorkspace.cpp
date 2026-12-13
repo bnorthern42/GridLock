@@ -331,11 +331,9 @@ void MainWindow::setupDocks() {
   connect(m_serverRackView, &ServerRackView::ranksUpdated, this, [this](const QHash<int, uint64_t>& rankPcMap) {
     if (m_disassemblyView) m_disassemblyView->setRankAddresses(rankPcMap);
   });
-  connect(m_serverRackView, &ServerRackView::rankSelected, this, [this](int rankId, uint64_t pcAddr) {
+  connect(m_serverRackView, &ServerRackView::rankSelected, this, [this](int rankId, uint64_t) {
     onRankSelected(rankId);
     if (m_disassemblyView) m_disassemblyView->setSelectedRank(rankId);
-    if (pcAddr != 0ULL) seekToAddressOrExpression(QStringLiteral("0x%1").arg(pcAddr, 8, 16, QChar('0')));
-    else updateStatusTelemetry();
   });
   auto* serverRackDock = new QDockWidget("Server Rack", this);
   serverRackDock->setObjectName("ServerRackDock");
@@ -684,7 +682,7 @@ void MainWindow::setupDocks() {
   m_bottomTabs->addTab(m_spackManager, QStringLiteral("Package Manager"));
   m_bottomTabs->addTab(m_terminalDock, "Terminal");
   m_bottomTabs->addTab(m_referenceManualWidget, "Reference Manual");
-  m_bottomTabs->setCurrentWidget(m_memView);
+  m_bottomTabs->setCurrentWidget(m_buildDiagnosticsDock);
   connect(m_bottomTabs, &QTabWidget::currentChanged, this, [this](int) {
     QWidget* activeTab = m_bottomTabs ? m_bottomTabs->currentWidget() : nullptr;
     if (activeTab == m_terminalDock && m_terminalDock) m_terminalDock->ensureShellStarted();
@@ -712,7 +710,7 @@ void MainWindow::setupDocks() {
       inner->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     }
   }
-  const int explorerWidth = (std::max)(215, m_projectExplorerWidget ? m_projectExplorerWidget->minimumWidth() : 215);
+  const int explorerWidth = (std::max)(230, m_projectExplorerWidget ? m_projectExplorerWidget->minimumWidth() : 230);
   resizeDocks({m_projectExplorerWidget, variablesDock}, {explorerWidth, 310}, Qt::Horizontal);
   if (auto* callStackDock = findChild<QDockWidget*>(QStringLiteral("CallStackDock"))) {
     resizeDocks({variablesDock, callStackDock}, {550, 450}, Qt::Vertical);

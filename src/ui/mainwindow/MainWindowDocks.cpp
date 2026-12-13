@@ -4,6 +4,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "../EditorTabManager.hpp"
 #include "../../core/utils/WorkspaceSecurityGuard.hpp"
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../widgets/explorer/SpackManager.hpp"
@@ -169,8 +170,11 @@ void MainWindow::ensureTwoZoneRightDocks(bool forceSplit) {
   const bool cstackMerged = cstackDock && !isDockFloating(cstackDock) && upperTabs.contains(cstackDock);
   const bool rackMerged = rackDock && !isDockFloating(rackDock) && upperTabs.contains(rackDock);
   const bool bpMerged = bpDock && !isDockFloating(bpDock) && upperTabs.contains(bpDock);
-  const bool lowerMissingTabify = cstackDock && rackDock && !isDockFloating(cstackDock) && !isDockFloating(rackDock) &&
-                                  !tabifiedDockWidgets(cstackDock).contains(rackDock);
+  const bool lowerMissingBp = cstackDock && bpDock && !isDockFloating(cstackDock) && !isDockFloating(bpDock) &&
+                              !tabifiedDockWidgets(cstackDock).contains(bpDock);
+  const bool lowerMissingRack = cstackDock && rackDock && !isDockFloating(cstackDock) && !isDockFloating(rackDock) &&
+                                !tabifiedDockWidgets(cstackDock).contains(rackDock);
+  const bool lowerMissingTabify = lowerMissingBp || lowerMissingRack;
 
   if (forceSplit || mergedRightCount >= 5 || cstackMerged || rackMerged || bpMerged) {
     if (cstackDock && !isDockFloating(cstackDock)) {
@@ -236,13 +240,28 @@ void MainWindow::ensureTwoZoneRightDocks(bool forceSplit) {
         cstackDock->raise();
       }
     }
-  } else if (lowerMissingTabify && dockWidgetArea(cstackDock) == Qt::RightDockWidgetArea &&
-             dockWidgetArea(rackDock) == Qt::RightDockWidgetArea) {
-    const bool rackVis = !rackDock->isHidden();
+  } else if (lowerMissingTabify && dockWidgetArea(cstackDock) == Qt::RightDockWidgetArea) {
     const bool cstackVis = !cstackDock->isHidden();
-    tabifyDockWidget(cstackDock, rackDock);
-    if (rackVis != !rackDock->isHidden()) rackDock->setVisible(rackVis);
+    const bool bpDocked = bpDock && !isDockFloating(bpDock) && dockWidgetArea(bpDock) == Qt::RightDockWidgetArea;
+    const bool bpVis = bpDocked && !bpDock->isHidden();
+    const bool rackDocked = rackDock && !isDockFloating(rackDock) && dockWidgetArea(rackDock) == Qt::RightDockWidgetArea;
+    const bool rackVis = rackDocked && !rackDock->isHidden();
+    if (bpDocked) removeDockWidget(bpDock);
+    if (rackDocked) removeDockWidget(rackDock);
+    QDockWidget* lowerTail = cstackDock;
+    if (bpDocked) {
+      addDockWidget(Qt::RightDockWidgetArea, bpDock);
+      tabifyDockWidget(lowerTail, bpDock);
+      lowerTail = bpDock;
+      bpDock->setVisible(bpVis);
+    }
+    if (rackDocked) {
+      addDockWidget(Qt::RightDockWidgetArea, rackDock);
+      tabifyDockWidget(lowerTail, rackDock);
+      rackDock->setVisible(rackVis);
+    }
     if (cstackVis != !cstackDock->isHidden()) cstackDock->setVisible(cstackVis);
+    if (cstackVis) cstackDock->raise();
   }
   for (auto* tb : findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly)) {
     if (!tb) continue;
@@ -317,23 +336,55 @@ void MainWindow::redockWidget(QDockWidget* dock) {
         auto* regs = findChild<QDockWidget*>(QStringLiteral("RegisterViewDock"));
         auto* watch = findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"));
         auto* syms = findChild<QDockWidget*>(QStringLiteral("SymbolsDock"));
+        auto* pluginDock = findChild<QDockWidget*>(QStringLiteral("PluginReportDock"));
         auto* cstack = findChild<QDockWidget*>(QStringLiteral("CallStackDock"));
+        auto* bp = findChild<QDockWidget*>(QStringLiteral("BreakpointsDock"));
         auto* rack = findChild<QDockWidget*>(QStringLiteral("ServerRackDock"));
-        if (dock == rack && cstack && !isDockFloating(cstack)) {
-          tabifyDockWidget(cstack, rack); rack->raise();
-        } else if (dock == rack && vars && !isDockFloating(vars)) {
-          splitDockWidget(vars, rack, Qt::Vertical); resizeDocks({vars, rack}, {550, 450}, Qt::Vertical);
-        } else if (dock == cstack && vars && !isDockFloating(vars)) {
-          splitDockWidget(vars, cstack, Qt::Vertical);
-          if (rack && !isDockFloating(rack)) tabifyDockWidget(cstack, rack);
-          cstack->raise();
-        } else if ((dock == regs || dock == watch || dock == syms) && vars && !isDockFloating(vars)) {
-          QDockWidget* anchor = vars;
-          if (dock == syms && watch && !isDockFloating(watch)) anchor = watch;
-          else if (dock == watch && regs && !isDockFloating(regs)) anchor = regs;
-          tabifyDockWidget(anchor, dock);
-        } else if (dock == vars && regs && !isDockFloating(regs)) {
-          tabifyDockWidget(regs, vars);
+        auto retabifyRightGroup = [&](const QList<QDockWidget*>& canonicalOrder) {
+          QDockWidget* firstPeer = nullptr;
+          for (QDockWidget* d : canonicalOrder) {
+            if (d && d != dock && !isDockFloating(d) && dockWidgetArea(d) == Qt::RightDockWidgetArea) {
+              firstPeer = d;
+              break;
+            }
+          }
+          if (!firstPeer) return false;
+          tabifyDockWidget(firstPeer, dock);
+          QList<QPair<QDockWidget*, bool>> ordered;
+          for (QDockWidget* d : canonicalOrder) {
+            if (d && !isDockFloating(d) && dockWidgetArea(d) == Qt::RightDockWidgetArea) {
+              ordered.append({d, !d->isHidden()});
+            }
+          }
+          if (ordered.size() >= 2) {
+            QDockWidget* anchor = ordered.first().first;
+            // Keep anchor docked so Qt preserves the 2-zone vertical split while reordering peers.
+            if (anchor != firstPeer) {
+              for (int i = 0; i < ordered.size(); ++i) {
+                if (ordered[i].first != anchor) removeDockWidget(ordered[i].first);
+              }
+            } else {
+              for (int i = 1; i < ordered.size(); ++i) removeDockWidget(ordered[i].first);
+            }
+            QDockWidget* tail = anchor;
+            for (int i = 1; i < ordered.size(); ++i) {
+              addDockWidget(Qt::RightDockWidgetArea, ordered[i].first);
+              tabifyDockWidget(tail, ordered[i].first);
+              ordered[i].first->setVisible(ordered[i].second);
+              tail = ordered[i].first;
+            }
+            anchor->setVisible(ordered.first().second);
+          }
+          dock->raise();
+          return true;
+        };
+        if (dock == vars || dock == regs || dock == watch || dock == syms || dock == pluginDock) {
+          (void)retabifyRightGroup({vars, regs, watch, syms, pluginDock});
+        } else if (dock == cstack || dock == bp || dock == rack) {
+          if (!retabifyRightGroup({cstack, bp, rack}) && vars && !isDockFloating(vars)) {
+            splitDockWidget(vars, dock, Qt::Vertical);
+            resizeDocks({vars, dock}, {550, 450}, Qt::Vertical);
+          }
         }
       }
     }
@@ -385,10 +436,10 @@ bool MainWindow::handleDockDragRelease(QDockWidget* dock, const QPoint& globalRe
  */
 void MainWindow::redockAllFloatingPanels() {
   for (auto* dock : m_dockHomeSlots.keys()) {
-    if (dock && isDockFloating(dock)) redockWidget(dock);
+    if (dock && !dock->isHidden() && isDockFloating(dock)) redockWidget(dock);
   }
   for (auto* dock : findChildren<QDockWidget*>()) {
-    if (dock && isDockFloating(dock)) redockWidget(dock);
+    if (dock && !dock->isHidden() && isDockFloating(dock)) redockWidget(dock);
   }
 }
 
@@ -398,7 +449,7 @@ void MainWindow::resetDefaultWindowLayout() {
     removeDockWidget(m_projectExplorerWidget);
     addDockWidget(Qt::LeftDockWidgetArea, m_projectExplorerWidget);
     m_projectExplorerWidget->setVisible(true);
-    resizeDocks({m_projectExplorerWidget}, {240}, Qt::Horizontal);
+    resizeDocks({m_projectExplorerWidget}, {230}, Qt::Horizontal);
   }
   ensureTwoZoneRightDocks(true);
   auto* varsDock = findChild<QDockWidget*>(QStringLiteral("VariablesDock"));
@@ -411,9 +462,39 @@ void MainWindow::resetDefaultWindowLayout() {
   for (QDockWidget* d : {varsDock, regsDock, watchDock, symbolsDock, cstackDock, bpDock}) {
     if (d && !isDockFloating(d)) d->setVisible(!hideIdleRight);
   }
+  if (auto* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"))) {
+    bottomContainer->setVisible(true);
+  }
+  if (auto* mainVertSplitter = findChild<QSplitter*>(QStringLiteral("MainVerticalSplitter"))) {
+    const int totalH = (std::max)(mainVertSplitter->height(), 860);
+    const int bottomH = (std::max)(220, (std::min)(260, totalH * 30 / 100));
+    mainVertSplitter->setSizes({(std::max)(300, totalH - bottomH), bottomH});
+    m_bottomConsoleMaximized = false;
+  }
+  if (auto* masterSplitter = findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"))) {
+    masterSplitter->setOrientation(Qt::Horizontal);
+    const int totalW = (std::max)(masterSplitter->width(), 900);
+    const bool disVis = m_disassemblyView && !m_disassemblyView->isHidden();
+    const bool edVis = m_editorTabManager && !m_editorTabManager->isHidden();
+    if (edVis && disVis) {
+      const int leftW = (std::max)(140, totalW / 2);
+      masterSplitter->setSizes({leftW, (std::max)(140, totalW - leftW)});
+    } else if (disVis) {
+      masterSplitter->setSizes({0, totalW});
+    } else {
+      masterSplitter->setSizes({totalW, 0});
+    }
+  }
+  syncRankCountChrome();
   if (!hideIdleRight) {
-    if (varsDock && !isDockFloating(varsDock)) varsDock->raise();
+    if (varsDock && !isDockFloating(varsDock)) {
+      resizeDocks({varsDock}, {310}, Qt::Horizontal);
+      varsDock->raise();
+    }
     if (cstackDock && !isDockFloating(cstackDock)) cstackDock->raise();
+  }
+  if (m_projectExplorerWidget && !isDockFloating(m_projectExplorerWidget)) {
+    resizeDocks({m_projectExplorerWidget}, {230}, Qt::Horizontal);
   }
   syncDockHeaderVisibility();
 }
@@ -594,7 +675,7 @@ QString MainWindow::bottomToolGroupForTabIndex(int tabIndex) const {
   const QWidget* page = m_bottomTabs->widget(tabIndex);
   if (page == m_terminalDock) return QStringLiteral("Terminal");
   if (page == m_referenceManualWidget || page == m_spackManager) return QStringLiteral("Docs");
-  if (page == m_mpiDiagnosticsWidget || page == m_openMpInspectorWidget) return QStringLiteral("MPI");
+  if (page == m_mpiDiagnosticsWidget) return QStringLiteral("MPI");
   if (page == m_buildDiagnosticsDock || page == m_findInFilesDock ||
       page == m_gdbConsoleWidget || page == m_memView || page == m_expressionEvaluatorWidget ||
       (page && (page->objectName() == QStringLiteral("BuildDiagnosticsDock") ||

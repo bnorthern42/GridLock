@@ -690,7 +690,37 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
     auto* extBtn = mainTb->findChild<QToolButton*>(QStringLiteral("qt_toolbar_ext_button"));
     QVERIFY2(!navTb->isVisible() && !mw.disassemblyView()->isVisible() && !rackDock->isVisible() && !scopeCombo->isVisible() && !pauseAllBtn->isVisible() && targetSel->width() >= 165 && rankSpin->width() >= 80 && scopeCombo->minimumWidth() >= 115 && mainTb->sizeHint().width() <= 1180 && (!extBtn || !extBtn->isVisible()), qPrintable(QStringLiteral("src w=%1 ts=%2 rs=%3 scMin=%4 ext=%5").arg(mainTb->sizeHint().width()).arg(targetSel->width()).arg(rankSpin->width()).arg(scopeCombo->minimumWidth()).arg(extBtn && extBtn->isVisible())));
     const QImage tbSrc1280 = mainTb->grab().toImage();
-    mw.setWorkspacePerspective(QStringLiteral("Debug")); QApplication::processEvents(); QVERIFY(navTb->isVisible() && mw.disassemblyView()->isVisible() && mw.editorTabManager()->isVisible() && !rackDock->isVisible() && !scopeCombo->isVisible() && mainTb->sizeHint().width() <= 1180);
+    mw.setWorkspacePerspective(QStringLiteral("Debug")); QApplication::processEvents();
+    QVERIFY2(!navTb->isVisible() && !mw.disassemblyView()->isVisible() && mw.editorTabManager()->isVisible() && !rackDock->isVisible() && !scopeCombo->isVisible() && mainTb->sizeHint().width() <= 1180,
+             "On viewports < 1600px wide, DEBUG perspective stays Source-only until Disassembly Split is toggled or assembly stop occurs");
+    mw.setDisassemblySplitVisible(true); QApplication::processEvents();
+    QVERIFY(navTb->isVisible() && mw.disassemblyView()->isVisible() && mw.editorTabManager()->isVisible());
+    mw.setDisassemblySplitVisible(false); QApplication::processEvents();
+    // Verify DisassemblyView standardized header button casing & badge (LAYOUT-025) and MemView font-scaled controls + tooltips/objectNames (LAYOUT-024).
+    if (auto* dv = mw.disassemblyView()) {
+        auto* stepiBtn = dv->findChild<QPushButton*>(QStringLiteral("disasmStepiBtn"));
+        auto* nextiBtn = dv->findChild<QPushButton*>(QStringLiteral("disasmNextiBtn"));
+        auto* splitBtn = dv->findChild<QPushButton*>(QStringLiteral("cutterSplitViewBtn"));
+        auto* decompBtn = dv->findChild<QPushButton*>(QStringLiteral("cutterDecompilerBtn"));
+        auto* cfgBtn = dv->findChild<QPushButton*>(QStringLiteral("cutterCfgToggleBtn"));
+        auto* badge = dv->findChild<QLabel*>(QStringLiteral("cutterDisasmBadge"));
+        QVERIFY(stepiBtn && stepiBtn->text() == QStringLiteral("StepI"));
+        QVERIFY(nextiBtn && nextiBtn->text() == QStringLiteral("NextI"));
+        QVERIFY(splitBtn && splitBtn->text() == QStringLiteral("Split"));
+        QVERIFY(decompBtn && decompBtn->text() == QStringLiteral("Decompile"));
+        QVERIFY(cfgBtn && (cfgBtn->text() == QStringLiteral("CFG (Space)") || cfgBtn->text() == QStringLiteral("Linear (Space)")));
+        QVERIFY(badge && !badge->text().startsWith(QStringLiteral("DISASM | ")));
+    }
+    if (auto* mv = mw.findChild<gridlock::ui::MemView*>()) {
+        auto* hdr = mv->findChild<QWidget*>(QStringLiteral("cutterMemHeader"));
+        QVERIFY(hdr && hdr->maximumHeight() > 100);
+        for (const char* name : {"memHexModeBtn", "memMapModeBtn", "memSourceBadge", "memPopOutBtn",
+                                 "cutterMemAddressEdit", "memLengthSpin", "memTypeCombo", "memReadBtn",
+                                 "memExportBtn", "memBaselineRankSpin", "memPinRankBtn", "memTargetRankSpin", "memDiffBtn"}) {
+            auto* ctrl = mv->findChild<QWidget*>(QLatin1String(name));
+            QVERIFY2(ctrl && !ctrl->toolTip().trimmed().isEmpty(), qPrintable(QStringLiteral("Missing objectName or tooltip on MemView control: %1").arg(QLatin1String(name))));
+        }
+    }
     mw.setWorkspacePerspective(QStringLiteral("Binary")); QApplication::processEvents(); QVERIFY2(navTb->isVisible() && mw.disassemblyView()->isVisible() && !rackDock->isVisible() && !scopeCombo->isVisible() && mainTb->sizeHint().width() <= 1180, qPrintable(QStringLiteral("bin w=%1").arg(mainTb->sizeHint().width())));
     rankSpin->setValue(8); mw.setWorkspacePerspective(QStringLiteral("Debug")); QApplication::processEvents();
     QVERIFY2(rackDock->isVisible() && scopeCombo->isVisible() && pauseAllBtn->isVisible() && targetSel->width() >= 165 && rankSpin->width() >= 80 && scopeCombo->width() >= 115 && mainTb->sizeHint().width() <= 1260 && (!extBtn || !extBtn->isVisible()), qPrintable(QStringLiteral("mpi w=%1 ts=%2 rs=%3 sc=%4 ext=%5").arg(mainTb->sizeHint().width()).arg(targetSel->width()).arg(rankSpin->width()).arg(scopeCombo->width()).arg(extBtn && extBtn->isVisible())));

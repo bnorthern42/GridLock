@@ -364,6 +364,8 @@ void TestMainWindowUI::testStartupStateV9PerspectiveAndSplitterPersistence() {
     auto cleanStateV9 = []() {
         QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
         for (const char* k : {"MainWindow/Geometry_v9", "MainWindow/State_v9", "MainWindow/Perspective_v9",
+                              "MainWindow/BottomRailGroup_v9", "MainWindow/BottomActiveTab_v9",
+                              "MainWindow/FloatingDocks_v9", "MainWindow/FloatingDockRect_v9_WatchExpressionsDock",
                               "MainWindow/Splitter_v9_MasterHorizontalSplitter", "MainWindow/Splitter_v9_MainVerticalSplitter"}) {
             s.remove(QLatin1String(k));
         }
@@ -384,12 +386,16 @@ void TestMainWindowUI::testStartupStateV9PerspectiveAndSplitterPersistence() {
         auto* vSplit = mw1.findChild<QSplitter*>(QStringLiteral("MainVerticalSplitter"));
         QVERIFY(varsDock && pluginDock && hSplit && vSplit && mw1.disassemblyView());
         varsDock->setVisible(true); pluginDock->setVisible(true); mw1.disassemblyView()->setVisible(true);
+        if (auto* gdbConsole = mw1.findChild<QWidget*>(QStringLiteral("GdbConsoleWidget"))) {
+            mw1.activateBottomTab(gdbConsole);
+        }
         hSplit->setSizes({540, 360}); vSplit->setSizes({480, 380});
         savedHorizSizes = hSplit->sizes(); savedVertSizes = vSplit->sizes();
         mw1.setProperty("gl_persist_window_state", true); QVERIFY(mw1.close());
     }
     QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
     QVERIFY(s.value(QStringLiteral("MainWindow/Perspective_v9")).toString() == QStringLiteral("Debug") && s.contains(QStringLiteral("MainWindow/State_v9")));
+    QVERIFY(s.value(QStringLiteral("MainWindow/BottomActiveTab_v9")).toString() == QStringLiteral("GdbConsoleWidget"));
 
     gridlock::ui::MainWindow mw2;
     QCOMPARE(mw2.property("gl_toolbar_rebuild_count").toInt(), 1);
@@ -397,13 +403,62 @@ void TestMainWindowUI::testStartupStateV9PerspectiveAndSplitterPersistence() {
     auto* srcBtn = mw2.findChild<QPushButton*>(QStringLiteral("perspectiveSourceBtn"));
     auto* varsDock2 = mw2.findChild<QDockWidget*>(QStringLiteral("VariablesDock"));
     auto* pluginDock2 = mw2.findChild<QDockWidget*>(QStringLiteral("PluginReportDock"));
+    auto* watchDock2 = mw2.findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"));
+    auto* bottomTabs2 = mw2.findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs"));
     auto* hSplit2 = mw2.findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"));
     auto* vSplit2 = mw2.findChild<QSplitter*>(QStringLiteral("MainVerticalSplitter"));
-    QVERIFY(dbgBtn && srcBtn && varsDock2 && pluginDock2 && hSplit2 && vSplit2 && mw2.disassemblyView());
+    QVERIFY(dbgBtn && srcBtn && varsDock2 && pluginDock2 && watchDock2 && bottomTabs2 && hSplit2 && vSplit2 && mw2.disassemblyView());
     QVERIFY(dbgBtn->isChecked() && !srcBtn->isChecked() && !varsDock2->isHidden() && !pluginDock2->isHidden() && !mw2.disassemblyView()->isHidden());
+    QVERIFY2(bottomTabs2->currentWidget() && bottomTabs2->currentWidget()->objectName() == QStringLiteral("GdbConsoleWidget"),
+             "Active bottom console tab must persist across restart");
     QCOMPARE(hSplit2->sizes(), savedHorizSizes); QCOMPARE(vSplit2->sizes(), savedVertSizes);
+
+    // Verify custom-floated dock state & geometry persist alongside State_v9 across restart (LAYOUT-019).
+    {
+        mw2.toggleDockFloating(watchDock2);
+        QVERIFY(mw2.isDockFloating(watchDock2));
+        mw2.setProperty("gl_persist_window_state", true);
+        QVERIFY(mw2.close());
+        QSettings sf(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+        QVERIFY(sf.value(QStringLiteral("MainWindow/FloatingDocks_v9")).toStringList().contains(QStringLiteral("WatchExpressionsDock")));
+        gridlock::ui::MainWindow mwFloatRestored;
+        auto* watchDock3 = mwFloatRestored.findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"));
+        QVERIFY2(watchDock3 && mwFloatRestored.isDockFloating(watchDock3),
+                 "Custom-floated WatchExpressionsDock must persist across restart");
+        mwFloatRestored.redockAllFloatingPanels();
+    }
+
+    // Verify off-screen saved Geometry_v9 clamps cleanly onto primaryScreen()->availableGeometry().
+    if (QScreen* primary = QGuiApplication::primaryScreen(); primary && primary->availableGeometry().isValid()) {
+        QWidget offscreenProbe;
+        offscreenProbe.setGeometry(6000, 4000, 1280, 800);
+        s.setValue(QStringLiteral("MainWindow/Geometry_v9"), offscreenProbe.saveGeometry());
+        s.sync();
+        gridlock::ui::MainWindow mwClamped;
+        const QRect avail = primary->availableGeometry();
+        QVERIFY2(avail.contains(mwClamped.geometry()) || avail.intersects(mwClamped.geometry()),
+                 qPrintable(QStringLiteral("Offscreen restored geometry not clamped: geom=(%1,%2 %3x%4) avail=(%5,%6 %7x%8)")
+                                .arg(mwClamped.x()).arg(mwClamped.y()).arg(mwClamped.width()).arg(mwClamped.height())
+                                .arg(avail.x()).arg(avail.y()).arg(avail.width()).arg(avail.height())));
+        QVERIFY2(mwClamped.x() >= avail.left() - 32 && mwClamped.y() >= avail.top() - 32 &&
+                 mwClamped.x() < avail.right() && mwClamped.y() < avail.bottom(),
+                 qPrintable(QStringLiteral("Clamped position out of primary availableGeometry: (%1,%2)").arg(mwClamped.x()).arg(mwClamped.y())));
+        mwClamped.move(6000, 4000);
+        mwClamped.clampGeometryToAvailableScreens();
+        QVERIFY2(avail.contains(mwClamped.geometry()),
+                 qPrintable(QStringLiteral("Direct clampGeometryToAvailableScreens() failed: geom=(%1,%2 %3x%4) avail=(%5,%6 %7x%8)")
+                                .arg(mwClamped.x()).arg(mwClamped.y()).arg(mwClamped.width()).arg(mwClamped.height())
+                                .arg(avail.x()).arg(avail.y()).arg(avail.width()).arg(avail.height())));
+    }
 
     auto* viewMenu = mw2.findChild<QMenu*>(QStringLiteral("menuView")); QVERIFY(viewMenu != nullptr);
     viewMenu->setTitle(QStringLiteral("View")); mw2.registerViewMenuToolbarAndDockActions();
     QVERIFY(viewMenu->findChild<QMenu*>(QStringLiteral("menuViewToolbars")) != nullptr && viewMenu->actions().size() >= 6);
+    auto* docksMenu = viewMenu->findChild<QMenu*>(QStringLiteral("menuViewDocks"));
+    QVERIFY(docksMenu != nullptr);
+    bool hasBpToggle = false;
+    for (QAction* a : docksMenu->actions()) {
+        if (a && a->text().remove(QLatin1Char('&')).contains(QStringLiteral("Breakpoints"), Qt::CaseInsensitive)) hasBpToggle = true;
+    }
+    QVERIFY2(hasBpToggle, "View -> Docks must include Breakpoints dock toggle");
 }

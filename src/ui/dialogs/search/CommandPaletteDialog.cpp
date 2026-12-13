@@ -781,8 +781,13 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
             catalog.append(PaletteItem{Category::Symbol, sym.name, QStringLiteral("ELF Symbol @ %1").arg(addr), sym.isFunction ? QStringLiteral("FUNC") : QStringLiteral("OBJ"), [mw, addr]() { if (mw) mw->seekToAddressOrExpression(addr); }});
         }
     }
-    const int rankCount = std::clamp((std::max)(mainWindow->configuredRankCount(), mainWindow->serverRackView() ? mainWindow->serverRackView()->rankNodeCount() : 1), 1, 64);
     const auto& states = mainWindow->latestRankStates();
+    const int sessionRanks = (mainWindow->coordinator() && mainWindow->coordinator()->processCount() > 0)
+                                 ? mainWindow->coordinator()->processCount()
+                                 : static_cast<int>(states.size());
+    const int rackRanks = mainWindow->serverRackView() ? mainWindow->serverRackView()->rankNodeCount() : 1;
+    const int rankCount = std::clamp(
+        (std::max)({mainWindow->configuredRankCount(), rackRanks, sessionRanks}), 1, 4096);
     for (int r = 0; r < rankCount; ++r) {
         QString st = QStringLiteral("IDLE");
         if (auto it = states.find(r); it != states.end() && !it->second.isUnknown()) st = it->second.displayStateName();

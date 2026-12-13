@@ -147,7 +147,7 @@ void DisassemblyView::parseDisassembly(const QString &asmCode) {
     m_decompiledPseudocode.clear();
     refreshDecompilerView();
     if (m_headerBadge) {
-      m_headerBadge->setText(QStringLiteral("DISASM | No binary loaded"));
+      m_headerBadge->setText(QObject::tr("No binary loaded"));
       m_headerBadge->setToolTip(QString());
     }
     if (m_signatureLabel) {

@@ -157,17 +157,17 @@ DisassemblyView::DisassemblyView(QWidget* parent) : QWidget(parent) {
     btn->setCursor(Qt::PointingHandCursor); btn->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
     return btn;
   };
-  m_stepiBtn = makeHdrBtn(QStringLiteral("stepi"), QStringLiteral("disasmStepiBtn"), QStringLiteral("Step Instruction (stepi)"), false);
-  m_nextiBtn = makeHdrBtn(QStringLiteral("nexti"), QStringLiteral("disasmNextiBtn"), QStringLiteral("Next Instruction (nexti) [Ctrl+Shift+F10]"), false);
+  m_stepiBtn = makeHdrBtn(QStringLiteral("StepI"), QStringLiteral("disasmStepiBtn"), QStringLiteral("Step Instruction (stepi)"), false);
+  m_nextiBtn = makeHdrBtn(QStringLiteral("NextI"), QStringLiteral("disasmNextiBtn"), QStringLiteral("Next Instruction (nexti) [Ctrl+Shift+F10]"), false);
   // Keep a hidden proxy button parented to DisassemblyView (outside #cutterDisasmHeader) for programmatic/legacy callers;
   // user-facing Revert All Patches lives in #menuEdit and the Disassembly context menu.
   m_revertPatchesBtn = new QPushButton(tr("Revert All Patches"), this);
   m_revertPatchesBtn->setObjectName(QStringLiteral("disasmRevertPatchesBtn"));
   m_revertPatchesBtn->setEnabled(false);
   m_revertPatchesBtn->hide();
-  m_splitToggleBtn = makeHdrBtn(QStringLiteral("SPLIT (CFG+DECOMP)"), QStringLiteral("cutterSplitViewBtn"), QStringLiteral("Side-by-side CFG + Decompiler"), true);
+  m_splitToggleBtn = makeHdrBtn(QStringLiteral("Split"), QStringLiteral("cutterSplitViewBtn"), QStringLiteral("Side-by-side CFG + Decompiler"), true);
   m_modeToggleBtn = makeHdrBtn(tr("CFG (Space)"), QStringLiteral("cutterCfgToggleBtn"), tr("Toggle Linear / CFG Graph (Space)"), true);
-  m_decompilerToggleBtn = makeHdrBtn(tr("DECOMPILER"), QStringLiteral("cutterDecompilerBtn"), tr("Standalone Decompiler View"), true);
+  m_decompilerToggleBtn = makeHdrBtn(tr("Decompile"), QStringLiteral("cutterDecompilerBtn"), tr("Standalone Decompiler View"), true);
   m_closeBtn = makeHdrBtn(QStringLiteral("\u00D7"), QStringLiteral("cutterDisasmCloseBtn"), tr("Close Disassembly Split (Ctrl+Alt+D)"), false);
   connect(m_stepiBtn, &QPushButton::clicked, this, &DisassemblyView::stepInstructionRequested);
   connect(m_nextiBtn, &QPushButton::clicked, this, &DisassemblyView::nextInstructionRequested);

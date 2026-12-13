@@ -66,28 +66,36 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
     containerLayout->setContentsMargins(0, 0, 0, 0);
     containerLayout->setSpacing(0);
 
+    const QFont uiFont = gridlock::core::ThemeManager::uiFont();
+    const int ctrlH = (std::max)(22, QFontMetrics(uiFont).height() + 6);
     auto* headerBar = new QWidget(m_contentContainer);
     m_headerBar = headerBar;
     headerBar->setObjectName("cutterMemHeader");
-    headerBar->setFixedHeight(28);
+    headerBar->setMinimumHeight(ctrlH + 6);
+    headerBar->setMaximumHeight(QWIDGETSIZE_MAX);
     auto* topLayout = new QHBoxLayout(headerBar);
     topLayout->setContentsMargins(6, 2, 6, 2);
     topLayout->setSpacing(6);
 
-    auto configureToolbarButton = [](QPushButton* btn) {
-        QFont boldFont = btn->font(); boldFont.setBold(true); QFontMetrics fm(boldFont);
+    auto configureToolbarButton = [uiFont, ctrlH](QPushButton* btn) {
+        QFont boldFont = uiFont; boldFont.setBold(true); QFontMetrics fm(boldFont);
         const int textW = (std::max)(fm.horizontalAdvance(btn->text()), fm.horizontalAdvance(btn->text().toUpper()));
-        btn->setMinimumWidth(textW + 20); btn->setFixedHeight(22); btn->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
+        btn->setMinimumWidth(textW + 20);
+        btn->setMinimumHeight(ctrlH);
+        btn->setMaximumHeight(QWIDGETSIZE_MAX);
+        btn->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
     };
 
     m_hexModeBtn = new QPushButton(tr("HEX DUMP"), headerBar);
     m_hexModeBtn->setObjectName(QStringLiteral("memHexModeBtn"));
+    m_hexModeBtn->setToolTip(tr("Show live hexadecimal and ASCII memory dump"));
     m_hexModeBtn->setCheckable(true); m_hexModeBtn->setChecked(true);
     configureToolbarButton(m_hexModeBtn);
     topLayout->addWidget(m_hexModeBtn);
 
     m_mapModeBtn = new QPushButton(tr("LIBRARY MEMORY MAP"), headerBar);
     m_mapModeBtn->setObjectName(QStringLiteral("memMapModeBtn"));
+    m_mapModeBtn->setToolTip(tr("Show process virtual memory map and library regions"));
     m_mapModeBtn->setCheckable(true);
     configureToolbarButton(m_mapModeBtn);
     topLayout->addWidget(m_mapModeBtn);
@@ -96,12 +104,15 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
 
     m_sourceBadge = new QLabel(tr("IDLE (NO BINARY)"), headerBar);
     m_sourceBadge->setObjectName(QStringLiteral("memSourceBadge"));
-    m_sourceBadge->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
-    m_sourceBadge->setFixedHeight(22);
+    m_sourceBadge->setToolTip(tr("Active memory data source and target rank"));
+    m_sourceBadge->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
+    m_sourceBadge->setMinimumHeight(ctrlH);
+    m_sourceBadge->setMaximumHeight(QWIDGETSIZE_MAX);
     topLayout->addWidget(m_sourceBadge);
 
     m_popOutBtn = new QPushButton(tr("⤢ POP OUT"), headerBar);
     m_popOutBtn->setObjectName(QStringLiteral("memPopOutBtn"));
+    m_popOutBtn->setToolTip(tr("Detach Memory View into a floating window (or dock back)"));
     configureToolbarButton(m_popOutBtn);
     topLayout->addWidget(m_popOutBtn);
     containerLayout->addWidget(headerBar);
@@ -124,22 +135,33 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
     m_addressEdit->setObjectName("cutterMemAddressEdit");
     m_addressEdit->setMinimumWidth(105);
     m_addressEdit->setPlaceholderText(tr("0x00000000"));
+    m_addressEdit->setToolTip(tr("Start address or expression to inspect (hex 0x... or decimal 0d...)"));
     row1Layout->addWidget(m_addressEdit, 1);
 
     row1Layout->addWidget(new QLabel("Bytes:", row1));
     m_lengthBox = new QSpinBox(row1);
+    m_lengthBox->setObjectName(QStringLiteral("memLengthSpin"));
     m_lengthBox->setRange(1, 4096); m_lengthBox->setValue(256);
     m_lengthBox->setMinimumWidth(68);
+    m_lengthBox->setToolTip(tr("Number of bytes to read from target memory (1-4096)"));
     row1Layout->addWidget(m_lengthBox);
 
     row1Layout->addWidget(new QLabel("Type:", row1));
     m_typeBox = new QComboBox(row1);
+    m_typeBox->setObjectName(QStringLiteral("memTypeCombo"));
     m_typeBox->addItems({"Int32", "Float", "Double", "Hex64", "Bytes"});
     m_typeBox->setMinimumWidth(74);
+    m_typeBox->setToolTip(tr("Data interpretation format for memory values and export"));
     row1Layout->addWidget(m_typeBox);
 
-    m_readBtn = new QPushButton("Read", row1); configureToolbarButton(m_readBtn); row1Layout->addWidget(m_readBtn);
-    m_exportBtn = new QPushButton("Export", row1); configureToolbarButton(m_exportBtn); row1Layout->addWidget(m_exportBtn);
+    m_readBtn = new QPushButton("Read", row1);
+    m_readBtn->setObjectName(QStringLiteral("memReadBtn"));
+    m_readBtn->setToolTip(tr("Read memory window from the selected rank at the entered address"));
+    configureToolbarButton(m_readBtn); row1Layout->addWidget(m_readBtn);
+    m_exportBtn = new QPushButton("Export", row1);
+    m_exportBtn->setObjectName(QStringLiteral("memExportBtn"));
+    m_exportBtn->setToolTip(tr("Export current memory buffer as CSV or raw binary"));
+    configureToolbarButton(m_exportBtn); row1Layout->addWidget(m_exportBtn);
     hexVBox->addWidget(row1);
 
     auto* row2 = new QWidget(hexBar);
@@ -151,6 +173,7 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
     row2Layout->addWidget(new QLabel("Base:", row2));
     m_baselineRankBox = new QSpinBox(row2); m_baselineRankBox->setObjectName(QStringLiteral("memBaselineRankSpin"));
     m_baselineRankBox->setRange(0, 1000); m_baselineRankBox->setMinimumWidth(56);
+    m_baselineRankBox->setToolTip(tr("Base MPI rank for memory reads and rank-to-rank diffs"));
     row2Layout->addWidget(m_baselineRankBox);
     m_pinRankBtn = new QPushButton(tr("Pin Rank"), row2); m_pinRankBtn->setObjectName(QStringLiteral("memPinRankBtn"));
     m_pinRankBtn->setCheckable(true); m_pinRankBtn->setChecked(false);
@@ -159,10 +182,15 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
 
     row2Layout->addWidget(new QLabel("Target:", row2));
     m_targetRankBox = new QSpinBox(row2);
+    m_targetRankBox->setObjectName(QStringLiteral("memTargetRankSpin"));
     m_targetRankBox->setRange(0, 1000); m_targetRankBox->setMinimumWidth(56);
+    m_targetRankBox->setToolTip(tr("Comparison MPI rank for side-by-side memory diff"));
     row2Layout->addWidget(m_targetRankBox);
 
-    m_diffBtn = new QPushButton("Diff Ranks", row2); configureToolbarButton(m_diffBtn); row2Layout->addWidget(m_diffBtn);
+    m_diffBtn = new QPushButton("Diff Ranks", row2);
+    m_diffBtn->setObjectName(QStringLiteral("memDiffBtn"));
+    m_diffBtn->setToolTip(tr("Compare memory bytes between Base and Target MPI ranks"));
+    configureToolbarButton(m_diffBtn); row2Layout->addWidget(m_diffBtn);
     row2Layout->addStretch(1);
     hexVBox->addWidget(row2);
     containerLayout->addWidget(hexBar);

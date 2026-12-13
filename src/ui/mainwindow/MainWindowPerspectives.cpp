@@ -175,7 +175,7 @@ void MainWindow::applyEditorViewModeInternal(EditorViewMode mode, bool preserveA
 
   if (mode == EditorViewMode::SplitSourceAsm) {
     m_disassemblySplitPinned = false;
-    setWorkspacePerspective(WorkspacePerspective::Debug);
+    setWorkspacePerspective(WorkspacePerspective::Debug, /*forceCodeMode=*/true);
     syncViewModeControls();
     return;
   }
@@ -184,6 +184,26 @@ void MainWindow::applyEditorViewModeInternal(EditorViewMode mode, bool preserveA
   m_disassemblySplitPinned = false;
   m_workspacePerspective = WorkspacePerspective::Binary;
   ensureTwoZoneRightDocks(false);
+  auto* varsDock = findChild<QDockWidget*>(QStringLiteral("VariablesDock"));
+  auto* regsDock = findChild<QDockWidget*>(QStringLiteral("RegisterViewDock"));
+  auto* watchDock = findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"));
+  auto* symbolsDock = findChild<QDockWidget*>(QStringLiteral("SymbolsDock"));
+  auto* cstackDock = findChild<QDockWidget*>(QStringLiteral("CallStackDock"));
+  auto* bpDock = findChild<QDockWidget*>(QStringLiteral("BreakpointsDock"));
+  for (QDockWidget* d : {varsDock, regsDock, watchDock, symbolsDock, cstackDock, bpDock}) {
+    if (d && !isDockFloating(d)) d->setVisible(true);
+  }
+  QDockWidget* upperFront = (regsDock && !isDockFloating(regsDock))
+                                ? regsDock
+                                : ((varsDock && !isDockFloating(varsDock)) ? varsDock : nullptr);
+  if (upperFront) {
+    upperFront->raise();
+    resizeDocks({upperFront}, {310}, Qt::Horizontal);
+    if (cstackDock && !isDockFloating(cstackDock)) {
+      resizeDocks({upperFront, cstackDock}, {550, 450}, Qt::Vertical);
+      cstackDock->raise();
+    }
+  }
   if (navTb) navTb->setVisible(true);
   for (const QString& actId : {QStringLiteral("actionToolbarNavBack"), QStringLiteral("actionToolbarNavForward"),
                                QStringLiteral("actionToolbarSeekBar")}) {
@@ -205,6 +225,7 @@ void MainWindow::applyEditorViewModeInternal(EditorViewMode mode, bool preserveA
     masterSplitter->setOrientation(Qt::Horizontal);
     masterSplitter->setSizes({0, (std::max)(masterSplitter->width(), 640)});
   }
+  if (m_memView) activateBottomTab(m_memView);
   syncRankCountChrome();
   syncDisassemblyDecompilerVisibility(false);
   syncDockHeaderVisibility();
@@ -312,10 +333,11 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
     }
   }
 
+  const bool wideViewport = (width() >= 1600);
   const bool showDis =
       m_disassemblySplitPinned ||
       (perspective == WorkspacePerspective::Binary) ||
-      (perspective == WorkspacePerspective::Debug) ||
+      (perspective == WorkspacePerspective::Debug && (forceCodeMode || wideViewport)) ||
       forceCodeMode;
   if (navTb) navTb->setVisible(showDis);
   auto* mainTb = findChild<QToolBar*>(QStringLiteral("MainToolbar"));
@@ -330,6 +352,14 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
     }
   }
 
+  auto ensureMainVertInitialized = [mainVertSplitter, this]() {
+    if (!mainVertSplitter) return;
+    const QList<int> cur = mainVertSplitter->sizes();
+    if (cur.size() < 2 || cur[0] <= 0 || cur[1] <= 0) {
+      mainVertSplitter->setSizes({600, 260});
+      m_bottomConsoleMaximized = false;
+    }
+  };
   switch (perspective) {
     case WorkspacePerspective::Binary:
       if (m_disassemblySplitPinned) {
@@ -340,6 +370,7 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
         if (m_editorTabManager) m_editorTabManager->setVisible(false);
         if (m_disassemblyView) { m_disassemblyView->setMinimumWidth(120); m_disassemblyView->setVisible(true); m_disassemblyView->setSplitGraphDecompilerMode(true); }
         if (masterSplitter) { masterSplitter->setOrientation(Qt::Horizontal); masterSplitter->setSizes({0, (std::max)(width() - 360, 640)}); }
+        if (m_memView) activateBottomTab(m_memView);
       }
       break;
     case WorkspacePerspective::Debug:
@@ -365,8 +396,7 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
           masterSplitter->setSizes(showDis ? QList<int>{leftW, rightW} : QList<int>{total, 0});
         }
       }
-      if (mainVertSplitter) mainVertSplitter->setSizes({600, 260});
-      m_bottomConsoleMaximized = false;
+      ensureMainVertInitialized();
       break;
     case WorkspacePerspective::Source:
       if (m_disassemblySplitPinned) {
@@ -378,8 +408,7 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
         if (m_disassemblyView) { m_disassemblyView->setMinimumWidth(0); m_disassemblyView->setVisible(false); }
         if (masterSplitter) { masterSplitter->setOrientation(Qt::Horizontal); masterSplitter->setSizes({(std::max)(masterSplitter->width(), 1020), 0}); }
       }
-      if (mainVertSplitter) mainVertSplitter->setSizes({600, 260});
-      m_bottomConsoleMaximized = false;
+      ensureMainVertInitialized();
       break;
   }
 
@@ -508,9 +537,7 @@ void MainWindow::syncRankCountChrome(int rankCount) {
     const bool wasRackHidden = rackDock->isHidden();
     const bool showRack = !hideRight && showMpiChrome;
     rackDock->setVisible(showRack);
-    if (showRack && wasRackHidden) {
-      rackDock->raise();
-    } else if (!hideRight && cstackDock && !isDockFloating(cstackDock)) {
+    if (!hideRight && cstackDock && !isDockFloating(cstackDock) && (!showRack || wasRackHidden)) {
       cstackDock->raise();
     }
   }

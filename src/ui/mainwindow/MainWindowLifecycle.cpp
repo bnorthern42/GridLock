@@ -39,6 +39,7 @@
 #include <QMessageBox>
 #include <QPointer>
 #include <QRegularExpression>
+#include <QScreen>
 #include <QSettings>
 #include <QShortcut>
 #include <QSpinBox>
@@ -297,6 +298,12 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                         self->m_rackCollectiveWidget->updateGroups(groups, mismatch);
                         self->m_rackCollectiveWidget->setVisible(!groups.isEmpty());
                     }
+                    if (mismatch) {
+                        if (auto* rackDock = self->findChild<QDockWidget*>(QStringLiteral("ServerRackDock"));
+                            rackDock && !rackDock->isHidden() && !self->isDockFloating(rackDock)) {
+                            rackDock->raise();
+                        }
+                    }
                 });
         if (m_mpiDiagnosticsWidget) {
             connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::deadlockDetected, m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onDeadlockDetected);
@@ -342,6 +349,10 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
             rs.rankId = info.rankId; rs.currentState = gridlock::RankExecutionState::Deadlock; rs.currentFunction = info.blockedFunction;
             self->m_latestStates[info.rankId] = rs;
             if (self->m_serverRackView) self->m_serverRackView->updateRankState(info.rankId, rs);
+            if (auto* rackDock = self->findChild<QDockWidget*>(QStringLiteral("ServerRackDock"));
+                rackDock && !rackDock->isHidden() && !self->isDockFloating(rackDock)) {
+                rackDock->raise();
+            }
         });
         // Route execution location updates (file:line) without hijacking user-focused secondary tabs.
         connect(m_coordinator, &IBackendCoordinator::locationChanged, this, [self](int rankId, const QString& file, int line) {
@@ -536,6 +547,20 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         settings.setValue(QStringLiteral("MainWindow/DisassemblySplitPinned_v9"), m_disassemblySplitPinned);
         const int disOri = !m_disassemblySplitOrientationOverride.has_value() ? 0 : (*m_disassemblySplitOrientationOverride == Qt::Horizontal ? 1 : 2);
         settings.setValue(QStringLiteral("MainWindow/DisassemblySplitOrientation_v9"), disOri);
+        settings.setValue(QStringLiteral("MainWindow/BottomRailGroup_v9"), m_activeBottomToolGroup);
+        settings.setValue(QStringLiteral("MainWindow/BottomActiveTab_v9"),
+                          (m_bottomTabs && m_bottomTabs->currentWidget()) ? m_bottomTabs->currentWidget()->objectName() : QString());
+        QStringList floatingDocks;
+        for (QDockWidget* dock : findChildren<QDockWidget*>()) {
+            if (!dock || dock->objectName().isEmpty() || dock->objectName() == QLatin1String("ExecutionControlDock")) continue;
+            if (!dock->isHidden() && isDockFloating(dock)) {
+                floatingDocks.append(dock->objectName());
+                settings.setValue(QStringLiteral("MainWindow/FloatingDockRect_v9_") + dock->objectName(), dock->geometry());
+            } else {
+                settings.remove(QStringLiteral("MainWindow/FloatingDockRect_v9_") + dock->objectName());
+            }
+        }
+        settings.setValue(QStringLiteral("MainWindow/FloatingDocks_v9"), floatingDocks);
         for (auto* splitter : findChildren<QSplitter*>())
             if (!splitter->objectName().isEmpty()) settings.setValue(QStringLiteral("MainWindow/Splitter_v9_") + splitter->objectName(), splitter->saveState());
         settings.sync();
@@ -548,6 +573,40 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     gridlock::core::ClangdLspClient::instance().shutdown();
     QThreadPool::globalInstance()->waitForDone(500);
     if (event) QMainWindow::closeEvent(event);
+}
+
+/** @brief Clamps the restored window rectangle onto intersecting QGuiApplication::screens() availableGeometry(). */
+void MainWindow::clampGeometryToAvailableScreens() {
+    const QList<QScreen*> screens = QGuiApplication::screens();
+    if (screens.isEmpty()) return;
+    const QRect fg = geometry();
+    QScreen* bestScreen = nullptr;
+    qint64 bestOverlapArea = 0;
+    for (QScreen* scr : screens) {
+        if (!scr) continue;
+        const QRect inter = fg.intersected(scr->availableGeometry());
+        const qint64 area = inter.isValid() ? static_cast<qint64>(inter.width()) * inter.height() : 0;
+        if (area > bestOverlapArea) {
+            bestOverlapArea = area;
+            bestScreen = scr;
+        }
+    }
+    QScreen* target = bestScreen ? bestScreen : QGuiApplication::primaryScreen();
+    if (!target) return;
+    const QRect avail = target->availableGeometry();
+    if (!avail.isValid() || avail.isEmpty()) return;
+    const QRect inter = fg.intersected(avail);
+    const bool visibleEnough = inter.isValid() && inter.width() >= (std::min)(120, fg.width()) &&
+                               inter.height() >= (std::min)(60, fg.height()) &&
+                               fg.left() >= avail.left() - 32 && fg.top() >= avail.top() - 32 &&
+                               fg.top() <= avail.bottom() - 40;
+    if (!visibleEnough) {
+        const int newW = std::clamp(width(), (std::min)(800, avail.width()), avail.width());
+        const int newH = std::clamp(height(), (std::min)(600, avail.height()), avail.height());
+        const int newX = std::clamp(x(), avail.left(), (std::max)(avail.left(), avail.right() - newW + 1));
+        const int newY = std::clamp(y(), avail.top(), (std::max)(avail.top(), avail.bottom() - newH + 1));
+        setGeometry(newX, newY, newW, newH);
+    }
 }
 
 /** @brief Intercepts global dynamic properties, dialog polish/show hooks, Double-Shift, and IDE keybindings. */

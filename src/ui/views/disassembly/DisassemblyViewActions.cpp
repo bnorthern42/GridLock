@@ -230,7 +230,7 @@ void DisassemblyView::clear() {
   m_decompilerLineToAddr.clear(); m_addrToDecompilerLine.clear(); m_rankAddresses.clear(); m_deadlockCycleRanks.clear();
   if (m_linearEdit) { m_linearEdit->clear(); m_linearEdit->setExtraSelections({}); m_linearEdit->updateGutter(); }
   if (m_decompilerEdit) { m_decompilerEdit->clear(); m_decompilerEdit->setExtraSelections({}); }
-  if (m_headerBadge) { m_headerBadge->setText(QStringLiteral("DISASM | No binary loaded")); m_headerBadge->setToolTip(QString()); }
+  if (m_headerBadge) { m_headerBadge->setText(tr("No binary loaded")); m_headerBadge->setToolTip(QString()); }
   if (m_signatureLabel) { m_signatureLabel->setText(QString()); m_signatureLabel->setToolTip(QString()); }
   if (m_statsBadge) m_statsBadge->setText(QStringLiteral("BB:0 E:0"));
   rebuildCfgScene();

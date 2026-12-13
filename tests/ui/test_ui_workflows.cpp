@@ -227,8 +227,13 @@ void TestMainWindowUI::testProgressiveDisclosurePerspectivesAndSingleRank() {
     QVERIFY(mw.findChild<QPushButton*>(QStringLiteral("perspectiveSourceBtn")) && mw.findChild<QPushButton*>(QStringLiteral("perspectiveDebugBtn")) && mw.findChild<QPushButton*>(QStringLiteral("perspectiveBinaryBtn")) && !mw.findChild<QPushButton*>(QStringLiteral("perspectiveMpiBtn")));
 
     // 1. Verify idle Source perspective gives SourceCodeView >= 60% of 1280px width, hides disassembly/nav/debug docks,
-    //    and hides SYMBOLS/STRINGS binary tabs on the left PROJECT pane.
+    //    defaults the bottom console to Build (not Memory View), and hides SYMBOLS/STRINGS binary tabs on the left PROJECT pane.
     QCOMPARE(mw.workspacePerspective(), QStringLiteral("Source"));
+    if (auto* bottomTabs = mw.findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs"))) {
+      QVERIFY2(bottomTabs->currentWidget() && bottomTabs->currentWidget()->objectName() == QStringLiteral("BuildDiagnosticsDock"),
+               qPrintable(QStringLiteral("Startup SOURCE bottom tab must default to BuildDiagnosticsDock, got: %1")
+                              .arg(bottomTabs->currentWidget() ? bottomTabs->currentWidget()->objectName() : QStringLiteral("<null>"))));
+    }
     QVERIFY2(srcView->width() >= static_cast<int>(mw.width() * 0.60), qPrintable(QStringLiteral("SourceCodeView width %1 < 60%% of %2").arg(srcView->width()).arg(mw.width())));
     QVERIFY(!disasm->isVisible() && !navTb->isVisible() && !varsDock->isVisible() && !rackDock->isVisible());
     auto* explorer = mw.findChild<gridlock::ui::ProjectExplorerWidget*>();
@@ -257,6 +262,40 @@ void TestMainWindowUI::testProgressiveDisclosurePerspectivesAndSingleRank() {
     QVERIFY(varRankCombo && varRankCombo->isHidden() && evalRankCombo && evalRankCombo->isHidden());
     rankSpin->setValue(4); QApplication::processEvents();
     QVERIFY(rackDock->isVisible() && !varRankCombo->isHidden() && !evalRankCombo->isHidden());
+
+    // Verify SOURCE -> DEBUG keeps CallStackDock raised over ServerRackDock and lower-right tab order is Call Stack | Breakpoints | Server Rack.
+    mw.setWorkspacePerspective(QStringLiteral("Source")); QApplication::processEvents();
+    mw.setWorkspacePerspective(QStringLiteral("Debug")); QApplication::processEvents();
+    auto findTabBarContaining = [&](const QString& label) -> QTabBar* {
+      for (QTabBar* tb : mw.findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly)) {
+        if (!tb || tb->isHidden()) continue;
+        for (int i = 0; i < tb->count(); ++i) {
+          if (tb->tabText(i) == label) return tb;
+        }
+      }
+      return nullptr;
+    };
+    QTabBar* lowerRightBar = findTabBarContaining(QStringLiteral("Call Stack"));
+    QVERIFY2(lowerRightBar != nullptr, "Lower-right QTabBar containing Call Stack must exist");
+    QStringList lowerOrder;
+    for (int i = 0; i < lowerRightBar->count(); ++i) lowerOrder << lowerRightBar->tabText(i);
+    const int idxCstack = lowerOrder.indexOf(QStringLiteral("Call Stack"));
+    const int idxBp = lowerOrder.indexOf(QStringLiteral("Breakpoints"));
+    const int idxRack = lowerOrder.indexOf(QStringLiteral("Server Rack"));
+    QVERIFY2(idxCstack >= 0 && idxBp > idxCstack && idxRack > idxBp,
+             qPrintable(QStringLiteral("Expected Call Stack | Breakpoints | Server Rack order, got: %1").arg(lowerOrder.join(QStringLiteral(" | ")))));
+    QCOMPARE(lowerRightBar->tabText(lowerRightBar->currentIndex()), QStringLiteral("Call Stack"));
+
+    // Verify MainVerticalSplitter bottom height is preserved across SOURCE / DEBUG perspective switches.
+    if (auto* vSplit = mw.findChild<QSplitter*>(QStringLiteral("MainVerticalSplitter"))) {
+      vSplit->setSizes({420, 320});
+      QApplication::processEvents();
+      const int savedBottomH = vSplit->sizes().value(1);
+      mw.setWorkspacePerspective(QStringLiteral("Source")); QApplication::processEvents();
+      mw.setWorkspacePerspective(QStringLiteral("Debug")); QApplication::processEvents();
+      QVERIFY2(std::abs(vSplit->sizes().value(1) - savedBottomH) <= 4,
+               qPrintable(QStringLiteral("Expected preserved bottom height ~%1, got %2").arg(savedBottomH).arg(vSplit->sizes().value(1))));
+    }
 
     // 4. Verify SymbolsDock resides in Qt::RightDockWidgetArea tabified right after Variables | Registers | Watch,
     //    keeps Variables as the active front tab, supports Symbols/Strings filtering and activation,
@@ -321,22 +360,57 @@ void TestMainWindowUI::testProgressiveDisclosurePerspectivesAndSingleRank() {
              qPrintable(QStringLiteral("Hiding left dock must expand central editor (x=%1, w=%2 vs %3)")
                             .arg(central->x()).arg(central->width()).arg(widthWithLeft)));
 
-    // Verify Reset Default Window Layout restores left Files dock and right 4-tab stack with Variables in front.
+    // Verify switching from idle SOURCE into binary-centric AsmCfgOnly unhides right inspection docks and activates Memory View.
+    mw.setWorkspacePerspective(QStringLiteral("Source")); QApplication::processEvents();
+    mw.setEditorViewMode(gridlock::ui::MainWindow::EditorViewMode::AsmCfgOnly); QApplication::processEvents();
+    QVERIFY2(varsDock->isVisible() && cstackDock->isVisible() && symbolsDock->isVisible(),
+             "Switching from idle SOURCE to AsmCfgOnly must unhide right inspection docks");
+    if (auto* bottomTabs = mw.findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs"))) {
+      QVERIFY2(bottomTabs->currentWidget() && bottomTabs->currentWidget()->objectName() == QStringLiteral("MemViewDock"),
+               "Binary-centric mode must activate Memory View in BottomConsoleTabs");
+    }
+
+    // Verify redocking VariablesDock preserves Variables | Registers | Watch | Symbols tab order.
     mw.setWorkspacePerspective(QStringLiteral("Debug")); QApplication::processEvents();
+    mw.toggleDockFloating(varsDock); QApplication::processEvents();
+    QVERIFY(mw.isDockFloating(varsDock));
+    mw.redockWidget(varsDock); QApplication::processEvents();
+    QTabBar* varsRedockBar = findTabBarContaining(QStringLiteral("Variables"));
+    QVERIFY(varsRedockBar != nullptr);
+    QStringList varsRedockOrder;
+    for (int i = 0; i < varsRedockBar->count(); ++i) varsRedockOrder << varsRedockBar->tabText(i);
+    QVERIFY2(varsRedockOrder.indexOf(QStringLiteral("Variables")) == 0 &&
+             varsRedockOrder.indexOf(QStringLiteral("Symbols")) > varsRedockOrder.indexOf(QStringLiteral("Watch")),
+             qPrintable(QStringLiteral("Redocking VariablesDock broke order: %1").arg(varsRedockOrder.join(QStringLiteral(" | ")))));
+
+    // Verify Reset Default Window Layout keeps hidden ExecutionControlDock hidden, restores left Files dock,
+    // and preserves Variables | Registers | Watch | Symbols + Call Stack | Breakpoints | Server Rack.
+    auto* execCtrlDock = mw.findChild<QDockWidget*>(QStringLiteral("ExecutionControlDock"));
+    QVERIFY(execCtrlDock && execCtrlDock->isHidden());
     mw.resetDefaultWindowLayout(); QApplication::processEvents();
+    QVERIFY2(execCtrlDock->isHidden(), "resetDefaultWindowLayout() must not force hidden ExecutionControlDock visible");
     QVERIFY(explorer->isVisible() && mw.dockWidgetArea(explorer) == Qt::LeftDockWidgetArea);
     QVERIFY(!mw.isDockFloating(regDock) && mw.dockWidgetArea(symbolsDock) == Qt::RightDockWidgetArea);
     QVERIFY(mw.tabifiedDockWidgets(varsDock).contains(symbolsDock));
-    QTabBar* resetTabBar = nullptr;
-    for (QTabBar* tb : mw.findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly)) {
-      if (!tb) continue;
-      for (int i = 0; i < tb->count(); ++i) {
-        if (tb->tabText(i) == QStringLiteral("Symbols")) { resetTabBar = tb; break; }
-      }
-      if (resetTabBar) break;
-    }
+    QTabBar* resetTabBar = findTabBarContaining(QStringLiteral("Symbols"));
     QVERIFY(resetTabBar != nullptr);
+    QStringList resetUpperOrder;
+    for (int i = 0; i < resetTabBar->count(); ++i) resetUpperOrder << resetTabBar->tabText(i);
+    QVERIFY2(resetUpperOrder.indexOf(QStringLiteral("Variables")) == 0 &&
+             resetUpperOrder.indexOf(QStringLiteral("Registers")) == 1 &&
+             resetUpperOrder.indexOf(QStringLiteral("Watch")) == 2 &&
+             resetUpperOrder.indexOf(QStringLiteral("Symbols")) == 3,
+             qPrintable(QStringLiteral("Reset upper-right order mismatch: %1").arg(resetUpperOrder.join(QStringLiteral(" | ")))));
     QCOMPARE(resetTabBar->tabText(resetTabBar->currentIndex()), QStringLiteral("Variables"));
+    QTabBar* resetLowerBar = findTabBarContaining(QStringLiteral("Call Stack"));
+    QVERIFY(resetLowerBar != nullptr);
+    QStringList resetLowerOrder;
+    for (int i = 0; i < resetLowerBar->count(); ++i) resetLowerOrder << resetLowerBar->tabText(i);
+    QVERIFY2(resetLowerOrder.indexOf(QStringLiteral("Call Stack")) == 0 &&
+             resetLowerOrder.indexOf(QStringLiteral("Breakpoints")) == 1 &&
+             resetLowerOrder.indexOf(QStringLiteral("Server Rack")) == 2,
+             qPrintable(QStringLiteral("Reset lower-right order mismatch: %1").arg(resetLowerOrder.join(QStringLiteral(" | ")))));
+    QCOMPARE(resetLowerBar->tabText(resetLowerBar->currentIndex()), QStringLiteral("Call Stack"));
 
     // 5. Verify Preferences -> Plugins staging, trust approval, GitHub tab, and VariablesDockWidget Plugin Actions.
     extern void gridlockVerifyPluginSubsystemUi(gridlock::ui::MainWindow& mw);

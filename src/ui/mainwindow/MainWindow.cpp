@@ -236,13 +236,20 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
     // Restore saved desktop geometry, dock configuration, and splitter layout after all docks (including PluginReportDock) exist.
     bool hasRestoredStateV9 = false;
+    bool restoredGeoV9 = false;
     QString restoredPerspective = QStringLiteral("Source");
+    QString restoredBottomGroup;
+    QString restoredBottomTabObj;
+    QStringList restoredFloatingDocks;
+    QHash<QString, QRect> restoredFloatingRects;
     {
         QSettings settings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
         const bool hasSavedState = settings.contains(QStringLiteral("MainWindow/State_v9"));
-        if (QGuiApplication::platformName() != QStringLiteral("offscreen") || hasSavedState) {
-            if (settings.contains(QStringLiteral("MainWindow/Geometry_v9"))) {
-                restoreGeometry(settings.value(QStringLiteral("MainWindow/Geometry_v9")).toByteArray());
+        const bool hasSavedGeo = settings.contains(QStringLiteral("MainWindow/Geometry_v9"));
+        if (QGuiApplication::platformName() != QStringLiteral("offscreen") || hasSavedState || hasSavedGeo) {
+            if (hasSavedGeo && restoreGeometry(settings.value(QStringLiteral("MainWindow/Geometry_v9")).toByteArray())) {
+                restoredGeoV9 = true;
+                clampGeometryToAvailableScreens();
             }
             if (hasSavedState) {
                 restoredPerspective = settings.value(QStringLiteral("MainWindow/Perspective_v9"), QStringLiteral("Source")).toString();
@@ -253,18 +260,49 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                 const int savedDisOri = settings.value(QStringLiteral("MainWindow/DisassemblySplitOrientation_v9"), 0).toInt();
                 if (savedDisOri == 1) m_disassemblySplitOrientationOverride = Qt::Horizontal;
                 else if (savedDisOri == 2) m_disassemblySplitOrientationOverride = Qt::Vertical;
-                if (hasRestoredStateV9) ensureTwoZoneRightDocks(false);
+                if (hasRestoredStateV9) {
+                    restoredBottomGroup = settings.value(QStringLiteral("MainWindow/BottomRailGroup_v9")).toString();
+                    restoredBottomTabObj = settings.value(QStringLiteral("MainWindow/BottomActiveTab_v9")).toString();
+                    restoredFloatingDocks = settings.value(QStringLiteral("MainWindow/FloatingDocks_v9")).toStringList();
+                    for (const QString& dockName : restoredFloatingDocks) {
+                        if (dockName.isEmpty() || dockName == QLatin1String("ExecutionControlDock")) continue;
+                        const QRect savedRect = settings.value(QStringLiteral("MainWindow/FloatingDockRect_v9_") + dockName).toRect();
+                        if (savedRect.isValid()) restoredFloatingRects.insert(dockName, savedRect);
+                        if (auto* dock = findChild<QDockWidget*>(dockName)) {
+                            if (!isDockFloating(dock)) toggleDockFloating(dock);
+                            if (savedRect.isValid() && savedRect.width() >= 180 && savedRect.height() >= 120) {
+                                QRect clamped = savedRect;
+                                if (QScreen* scr = QGuiApplication::primaryScreen(); scr && scr->availableGeometry().isValid()) {
+                                    bool intersectsAny = false;
+                                    for (QScreen* s : QGuiApplication::screens()) {
+                                        if (s && s->availableGeometry().intersects(clamped)) { intersectsAny = true; break; }
+                                    }
+                                    if (!intersectsAny) {
+                                        const QRect avail = scr->availableGeometry();
+                                        const int w = (std::min)(clamped.width(), avail.width());
+                                        const int h = (std::min)(clamped.height(), avail.height());
+                                        clamped = QRect(std::clamp(clamped.x(), avail.left(), (std::max)(avail.left(), avail.right() - w + 1)),
+                                                        std::clamp(clamped.y(), avail.top(), (std::max)(avail.top(), avail.bottom() - h + 1)),
+                                                        w, h);
+                                    }
+                                }
+                                dock->setGeometry(clamped);
+                            }
+                        }
+                    }
+                    ensureTwoZoneRightDocks(false);
+                }
             }
             for (auto* splitter : findChildren<QSplitter*>()) {
                 if (splitter->objectName().isEmpty()) continue;
                 const QByteArray st = settings.value(QStringLiteral("MainWindow/Splitter_v9_") + splitter->objectName()).toByteArray();
-                if (gridlock::core::utils::BufferRecoveryJournal::isPlausibleQtStateBlob(st) && splitter->restoreState(st)) {
-                    hasRestoredStateV9 = true;
+                if (gridlock::core::utils::BufferRecoveryJournal::isPlausibleQtStateBlob(st)) {
+                    splitter->restoreState(st);
                 }
             }
         }
     }
-    if (width() < 800 || height() < 600) resize(1440, 900);
+    if (!restoredGeoV9 && (width() < 800 || height() < 600)) resize(1440, 900);
     for (auto* dock : findChildren<QDockWidget*>()) {
         const auto area = dockWidgetArea(dock);
         if (area == Qt::LeftDockWidgetArea || area == Qt::RightDockWidgetArea) {
@@ -313,6 +351,15 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         if (m_perspSourceBtn) m_perspSourceBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Source);
         if (m_perspDebugBtn) m_perspDebugBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Debug);
         if (m_perspBinaryBtn) m_perspBinaryBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Binary);
+        if (!restoredBottomGroup.isEmpty()) selectBottomToolGroup(restoredBottomGroup);
+        if (!restoredBottomTabObj.isEmpty() && m_bottomTabs) {
+            for (int i = 0; i < m_bottomTabs->count(); ++i) {
+                if (QWidget* w = m_bottomTabs->widget(i); w && w->objectName() == restoredBottomTabObj) {
+                    activateBottomTab(w);
+                    break;
+                }
+            }
+        }
         syncRankCountChrome();
         syncDisassemblyDecompilerVisibility(isBin);
         syncDockHeaderVisibility();

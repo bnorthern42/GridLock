@@ -406,6 +406,8 @@ public:
     void redockAllFloatingPanels();
     /** @brief Resets dock areas and right inspection tab grouping to the default workstation layout. */
     void resetDefaultWindowLayout();
+    /** @brief Clamps the restored window geometry onto intersecting screen availableGeometry(). */
+    void clampGeometryToAvailableScreens();
     /** @brief Intercepts and handles mouse/context-menu events on custom dock headers. */
     bool handleDockHeaderEvent(QObject* watched, QEvent* event);
     /** @brief Creates and mounts a custom title bar widget on the specified dock widget. */
