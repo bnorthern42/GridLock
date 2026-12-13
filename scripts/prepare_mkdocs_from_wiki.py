@@ -113,6 +113,7 @@ CANONICAL_NAV_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         "Project & Reference",
         [
             ("Developer Architecture & Testing", "Developer-Architecture-and-Testing.md"),
+            ("C++23 & Qt 6 Developer Reference", "Cpp23-and-Qt6-Developer-Reference.md"),
             ("Reference Manual & Package Search", "Reference-Manual-and-Package-Search.md"),
             ("Engineering Roadmap", "Roadmap.md"),
             ("Stability Audit", "Stability-Audit.md"),

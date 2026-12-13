@@ -188,6 +188,7 @@ Welcome to the **GridLock** documentation wiki, organized by reader goal and syn
 - [Lua / LuaJIT `gl.*` API](Lua-API): `init.lua` & offline LuaRocks, watchdog/sandbox model, `gl.dbg.eval` & `gl.dbg.add_breakpoint` tracepoints, async GDB/MI inspection, and retained-mode 2D canvases & heatmaps.
 - [Plugin Architecture & Lifecycle](Plugin-Architecture-and-Lifecycle): `PluginHostBridge` + `IPluginSubsystem` ownership, direct `BufferEngine` + `AnchorStore` binding, `RTLD_GLOBAL`, `PluginVerifier`, and `PluginInstaller`.
 - [Developer Architecture and Testing](Developer-Architecture-and-Testing): System architecture diagrams, native `PieceTable` + Tree-sitter editor layout, CLI reference, Graphify AST graph, and all 63 Meson test suites.
+- [C++23 Concepts & Qt 6 Developer Reference](Cpp23-and-Qt6-Developer-Reference): Required C++23 idioms (`std::span`, `std::expected`, `deducing this`, `std::as_const`, `std::jthread`), Qt 6 Widgets modules, ownership/threading invariants, and DPI-scaled layout rules.
 EOF
 
 cat > "${WIKI_DIR}/_Sidebar.md" << 'EOF'
@@ -240,6 +241,7 @@ cat > "${WIKI_DIR}/_Sidebar.md" << 'EOF'
 - [Lua / LuaJIT gl.* API](Lua-API)
 - [Plugin Architecture & Lifecycle](Plugin-Architecture-and-Lifecycle)
 - [Developer Architecture](Developer-Architecture-and-Testing)
+- [C++23 & Qt 6 Dev Reference](Cpp23-and-Qt6-Developer-Reference)
 EOF
 
 cat > "${WIKI_DIR}/_Footer.md" << EOF

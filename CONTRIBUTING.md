@@ -10,6 +10,7 @@ Before making changes, review the architecture and extension guides on the [Grid
 
 * [**Installation and Building**](docs/Installation-and-Building.md): Distro packages (Arch, Ubuntu/Debian, Fedora), LuaJIT/`libdw`, `Qt-Advanced-Stylesheets` submodule setup, `.deb` packaging, and Meson/Ninja options.
 * [**Developer Architecture and Testing**](docs/Developer-Architecture-and-Testing.md): Modular layout, CLI flags (`--config-dir`, `--verify-plugin`), coordinator architecture, and all 40 Meson test suites + Python script tests.
+* [**C++23 Concepts & Qt 6 Developer Reference**](docs/Cpp23-and-Qt6-Developer-Reference.md): Required C++23 idioms (`std::span`, `std::expected`, `deducing this`, `std::as_const`, `std::jthread`), Qt 6 Widgets modules, `QPointer` / `QtConcurrent::run` GUI-thread affinity rules, and DPI-scaled layout standards.
 * [**Using Plugins in GridLock**](docs/Plugins.md): End-user `.so` / `init.lua` installation, `--config-dir` sandboxing, `plugins.toml` / `plugins-lock.toml` sync, and workspace `SHA-256` trust.
 * [**Plugin Architecture, Lifecycle & Security**](docs/Plugin-Architecture-and-Lifecycle.md): `PluginHostBridge`, `IPluginSubsystem` ownership, `RTLD_GLOBAL`, `PluginVerifier`, and workspace sandboxing.
 * [**Plugin API v2.0 Documentation Hub**](docs/plugins/README.md): Canonical references for [C99 ABI v2.0](docs/plugins/c99-api.md), [C++23 Plugin Guide](docs/plugins/cpp23-api.md), and [Lua / LuaJIT `gl.*` API](docs/plugins/lua-api.md).

@@ -186,6 +186,7 @@ All pages in `docs/` are mirrored automatically to the [GridLock GitHub Wiki](ht
 * [Lua / LuaJIT `gl.*` API Reference](docs/Lua-API.md)
 * [Using Plugins in GridLock](docs/Plugins.md)
 * [Developer Architecture and Testing](docs/Developer-Architecture-and-Testing.md)
+* [C++23 Concepts and Qt 6 Developer Reference](docs/Cpp23-and-Qt6-Developer-Reference.md)
 * [Engineering Roadmap](docs/ROADMAP.md) · [Stability Audit](docs/Stability-Audit.md)
 
 ---

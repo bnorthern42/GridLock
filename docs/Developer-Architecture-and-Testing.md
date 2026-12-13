@@ -1,6 +1,6 @@
 # Developer Architecture and Testing
 
-GridLock is written in C++23 (`-Wall -Wextra -Wpedantic`) on Qt6 and Meson (`>= 1.3.0`), with modular translation units kept under 500 lines (hard repository ceiling `< 800` lines) and per-subdirectory architectural `README.md` guides across `src/`, `tests/`, and `scripts/`.
+GridLock is written in C++23 (`-Wall -Wextra -Wpedantic`) on Qt6 and Meson (`>= 1.3.0`), with modular translation units kept under 500 lines (hard repository ceiling `< 800` lines) and per-subdirectory architectural `README.md` guides across `src/`, `tests/`, and `scripts/`. For GridLock's required C++23 language/library idioms and Qt 6 ownership, threading, and HiDPI layout invariants, see the companion [C++23 Concepts & Qt 6 Developer Reference](Cpp23-and-Qt6-Developer-Reference).
 
 ---
 
