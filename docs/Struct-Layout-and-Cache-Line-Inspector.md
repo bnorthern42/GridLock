@@ -1,6 +1,6 @@
 # Struct Layout, Cache-Line Inspector, and Typed Memory Overlays
 
-Compiler alignment rules can silently bloat C and C++ data structures with hidden padding bytes, and a single hot scalar straddling a 64-byte L1 cache-line boundary can trigger false sharing across OpenMP worker threads. GridLock pairs a built-in DWARF struct layout and cache-line analyzer with live typed memory overlays so you can spot wasted padding, eliminate cache-line splits, and inspect raw heap buffers using real struct field names and values.
+Compiler alignment rules can silently bloat C and C++ data structures with hidden padding bytes, and a single hot scalar straddling a 64-byte L1 cache-line boundary can trigger false sharing across OpenMP worker threads. GridLock pairs a built-in DWARF struct layout and cache-line analyzer with live typed memory overlays so you can spot wasted padding, eliminate cache-line splits, and inspect raw heap buffers using real struct field names and values. For C/C++ alignment (`alignas`, `offsetof`), padding, and ABI rules, see the [C Reference](reference/c.md) and [C++ Reference](reference/cpp.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/dwarf_struct_layout_inspector-dark.png">

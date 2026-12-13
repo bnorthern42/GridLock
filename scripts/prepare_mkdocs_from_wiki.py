@@ -36,6 +36,10 @@ HIDDEN_NAV_FILES = {
     "plugin-authoring.md",
     "plugin-authoring-and-ui-surfaces.md",
     "plugin-lua-api.md",
+    "reference-manuals-index.md",
+    "cpp-reference.md",
+    "c-reference.md",
+    "fortran-reference.md",
     "gdb-reference.md",
     "mpi-reference.md",
     "openmp-reference.md",
@@ -73,6 +77,10 @@ CANONICAL_NAV_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
     (
         "Language, Runtime & Assembly Reference",
         [
+            ("Reference Overview", "reference/README.md"),
+            ("C++ (C++17/20/23) Reference", "reference/cpp.md"),
+            ("C (C11/17/23) Reference", "reference/c.md"),
+            ("Fortran (90–2018) Reference", "reference/fortran.md"),
             ("GDB Reference & Cheat Sheet", "reference/gdb.md"),
             ("MPI Reference", "reference/mpi.md"),
             ("OpenMP Reference", "reference/openmp.md"),
@@ -412,6 +420,12 @@ def build_categorized_nav_yaml(out_dir: pathlib.Path) -> str:
     for md in sorted(out_dir.glob("*.md")):
         if md.is_file():
             available[md.name.lower()] = md.name
+    ref_dir = out_dir / "reference"
+    if ref_dir.is_dir():
+        for md in sorted(ref_dir.glob("*.md")):
+            if md.is_file():
+                rel_ref = f"reference/{md.name}"
+                available[rel_ref.lower()] = rel_ref
 
     seen: set[str] = set()
     lines = ["nav:"]
@@ -433,7 +447,7 @@ def build_categorized_nav_yaml(out_dir: pathlib.Path) -> str:
     # Append any unmapped top-level Markdown pages under Project & Reference so nothing is lost.
     unmapped: list[tuple[str, str]] = []
     for low, fname in sorted(available.items()):
-        if low in seen or low in HIDDEN_NAV_FILES:
+        if "/" in fname or low in seen or low in HIDDEN_NAV_FILES:
             continue
         unmapped.append((_clean_page_label(out_dir / fname), fname))
         seen.add(low)
@@ -558,6 +572,10 @@ def render_landing_page(raw_home_text: str, out_dir: pathlib.Path) -> str:
         for x in (
             _link_if_exists("UI & Debugging Manual", "User-Manual-UI-and-Debugging.md"),
             _link_if_exists("Keyboard Shortcuts", "Keyboard-Shortcuts-and-Reference.md"),
+            _link_if_exists("Reference Index", "reference/README.md"),
+            _link_if_exists("C++ Reference", "reference/cpp.md"),
+            _link_if_exists("C Reference", "reference/c.md"),
+            _link_if_exists("Fortran Reference", "reference/fortran.md"),
             _link_if_exists("GDB Reference", "reference/gdb.md"),
             _link_if_exists("MPI Reference", "reference/mpi.md"),
             _link_if_exists("OpenMP Reference", "reference/openmp.md"),

@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Language, Runtime & Assembly Reference Subsection (`docs/reference/`, `ReferenceManualWidget`, `README.md`, `mkdocs.yml`, `scripts/sync_wiki.sh`, `scripts/prepare_mkdocs_from_wiki.py`):** Added comprehensive engineering reference manuals for **C++ (`C++17/20/23`)** (`docs/reference/cpp.md`), **C (`C11/17/23`)** (`docs/reference/c.md`), and **Fortran (`Fortran 90–2018`)** (`docs/reference/fortran.md`) alongside the **GDB**, **MPI**, **OpenMP**, **POSIX Threads (Pthreads)**, **x86-64 Assembly**, and **ARMv8-A (AArch64) Assembly** manuals and a categorized **`docs/reference/README.md`** hub, each with curated video courses and GridLock debugging workflows; wired offline `ref:*` Markdown lookup and Quick Topic access directly into `ReferenceManualWidget`.
+
 ## [0.15.1] - 2026-12-13
 
 ### Added

@@ -40,6 +40,10 @@ for md_path in "${DOCS_DIR}"/*.md; do
 done
 
 # Map nested docs/reference/*.md guides to flat GitHub Wiki pages.
+[[ -f "${DOCS_DIR}/reference/README.md" ]]     && PAGE_MAP["reference/README.md"]="Reference-Manuals-Index"
+[[ -f "${DOCS_DIR}/reference/cpp.md" ]]        && PAGE_MAP["reference/cpp.md"]="CPP-Reference"
+[[ -f "${DOCS_DIR}/reference/c.md" ]]          && PAGE_MAP["reference/c.md"]="C-Reference"
+[[ -f "${DOCS_DIR}/reference/fortran.md" ]]    && PAGE_MAP["reference/fortran.md"]="Fortran-Reference"
 [[ -f "${DOCS_DIR}/reference/gdb.md" ]]        && PAGE_MAP["reference/gdb.md"]="GDB-Reference"
 [[ -f "${DOCS_DIR}/reference/mpi.md" ]]        && PAGE_MAP["reference/mpi.md"]="MPI-Reference"
 [[ -f "${DOCS_DIR}/reference/openmp.md" ]]     && PAGE_MAP["reference/openmp.md"]="OpenMP-Reference"
@@ -59,6 +63,18 @@ rewrite_markdown_links() {
     sed -i -E 's|(srcset=\")(\.\./)+screenshots/|\1screenshots/|g; s|(src=\")(\.\./)+screenshots/|\1screenshots/|g' "${dst_file}"
     sed -i -E 's|\(([A-Za-z0-9_.-]+\.png)\)|(screenshots/\1)|g' "${dst_file}"
 
+    # Rewrite nested docs/plugins/* and docs/reference/README.md links first before generic basename matching.
+    sed -i -E 's|\((docs/)?plugins/README\.md(#[^)]*)?\)|(Plugin-API-Hub\2)|g' "${dst_file}"
+    sed -i -E 's|\((docs/)?plugins/c99-api\.md(#[^)]*)?\)|(Plugin-C99-ABI\2)|g' "${dst_file}"
+    sed -i -E 's|\((docs/)?plugins/cpp23-api\.md(#[^)]*)?\)|(Plugin-CPP23-API\2)|g' "${dst_file}"
+    sed -i -E 's|\((docs/)?plugins/lua-api\.md(#[^)]*)?\)|(Plugin-Lua-API\2)|g' "${dst_file}"
+    sed -i -E 's|\((docs/)?reference/README\.md(#[^)]*)?\)|(Reference-Manuals-Index\2)|g' "${dst_file}"
+    if [[ "${src_rel}" == reference/* ]]; then
+        sed -i -E 's|\((\./)?README\.md(#[^)]*)?\)|(Reference-Manuals-Index\2)|g' "${dst_file}"
+    elif [[ "${src_rel}" == plugins/* ]]; then
+        sed -i -E 's|\((\./)?README\.md(#[^)]*)?\)|(Plugin-API-Hub\2)|g' "${dst_file}"
+    fi
+
     # Rewrite cross-links to flat GitHub Wiki page names (without .md).
     for key in "${!PAGE_MAP[@]}"; do
         local wiki_page="${PAGE_MAP[${key}]}"
@@ -66,14 +82,10 @@ rewrite_markdown_links() {
         base_name="$(basename "${key}")"
 
         sed -i -E "s|\((docs/)?${key}(#[^)]*)?\)|(${wiki_page}\2)|g" "${dst_file}"
-        sed -i -E "s|\((\.\./)*(\./)?([A-Za-z0-9_/-]+/)?${base_name}(#[^)]*)?\)|(${wiki_page}\4)|g" "${dst_file}"
+        if [[ "${base_name}" != "README.md" ]]; then
+            sed -i -E "s|\((\.\./)*(\./)?([A-Za-z0-9_/-]+/)?${base_name}(#[^)]*)?\)|(${wiki_page}\4)|g" "${dst_file}"
+        fi
     done
-
-    # Rewrite nested docs/plugins/* links to flat Wiki pages.
-    sed -i -E 's|\((docs/)?plugins/README\.md(#[^)]*)?\)|(Plugin-API-Hub\2)|g' "${dst_file}"
-    sed -i -E 's|\((docs/)?plugins/c99-api\.md(#[^)]*)?\)|(Plugin-C99-ABI\2)|g' "${dst_file}"
-    sed -i -E 's|\((docs/)?plugins/cpp23-api\.md(#[^)]*)?\)|(Plugin-CPP23-API\2)|g' "${dst_file}"
-    sed -i -E 's|\((docs/)?plugins/lua-api\.md(#[^)]*)?\)|(Plugin-Lua-API\2)|g' "${dst_file}"
 
     # Strip .md from any remaining internal relative Markdown links outside fenced code blocks.
     python3 - "${dst_file}" << 'PYEOF'
@@ -154,6 +166,10 @@ Welcome to the **GridLock** documentation wiki, organized by reader goal and syn
 - [Vim Modal Editing](Vim-Modal-Editing): Opt-in `editor.vim_mode` (`gl.editor.vim_mode`), counted UTF-8 motions, composable operators, registers, AST-aware text objects (`if/af`, `ic/ac`, `il/al`), `.` dot-repeat, `q`/`@` macros, `Ctrl+V` Visual Block, and `:` Ex commands.
 - [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Reference): Scannable lookup tables for stepping, Search Everywhere, floating tools, breakpoints, GDB console, and CFG navigation.
 - [Preferences Reference](Preferences): Category-by-category visual reference for every `Edit -> Preferences` (`Ctrl+,`) tab.
+- [Language, Runtime & Assembly Reference Index](Reference-Manuals-Index): Categorized hub for all nine systems language, parallel runtime, debugger, and CPU ISA manuals.
+- [C++ (C++17/20/23) Reference](CPP-Reference): Translation units, ODR, move semantics, RAII vs. `span`/`string_view`/`mdspan`, `concepts`, STL invalidation, atomics, UB/Sanitizers, and DWARF C++ debugging.
+- [C (C11/17/23) Reference](C-Reference): Integer promotions, `<stdint.h>`, pointers/arrays & `restrict`, struct alignment/`offsetof` & C99 vtables, safe allocation/string idioms, `<stdatomic.h>`, and `fenv.h`/Valgrind/Memory View debugging.
+- [Fortran (90–2018) Reference](Fortran-Reference): Free-form `module` units, `iso_fortran_env`, column-major layout & array descriptors/slicing, `intent` & `allocatable`, `do concurrent`/Coarrays/`mpi_f08`, `iso_c_binding`, and DWARF Fortran debugging.
 - [GDB Reference & Cheat Sheet](GDB-Reference): Concise GDB command reference mapped to GridLock's UI and console workflows alongside official GNU GDB documentation.
 - [MPI Reference](MPI-Reference): Distributed-memory MPI-3.1/4.0 execution model, communicators, point-to-point, collectives, RMA, and GridLock deadlock/queue diagnostics.
 - [OpenMP Reference](OpenMP-Reference): Fork-join thread teams, worksharing, loop scheduling, data-sharing, reductions, task DAGs, and GridLock OMPD inspection.
@@ -203,6 +219,10 @@ cat > "${WIKI_DIR}/_Sidebar.md" << 'EOF'
 - [Vim Modal Editing](Vim-Modal-Editing)
 - [Keyboard Shortcuts](Keyboard-Shortcuts-and-Reference)
 - [Preferences Reference](Preferences)
+- [Reference Manuals Index](Reference-Manuals-Index)
+- [C++ (C++17/20/23) Reference](CPP-Reference)
+- [C (C11/17/23) Reference](C-Reference)
+- [Fortran (90–2018) Reference](Fortran-Reference)
 - [GDB Reference & Cheat Sheet](GDB-Reference)
 - [MPI Reference](MPI-Reference)
 - [OpenMP Reference](OpenMP-Reference)

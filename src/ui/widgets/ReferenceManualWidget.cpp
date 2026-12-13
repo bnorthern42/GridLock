@@ -14,7 +14,9 @@
 #include "../../core/managers/ThemeManager.hpp"
 
 #include <QColor>
+#include <QCoreApplication>
 #include <QDebug>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QFontMetrics>
@@ -26,6 +28,7 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QSignalBlocker>
+#include <QTextDocument>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -61,6 +64,42 @@ QString loadingPlaceholderHtml(const QString& message) {
                "</body></html>")
         .arg(pal.canvasHex, pal.mutedTextHex, gridlock::core::ThemeManager::uiFontCssStack(),
              pal.accentHex, message.toHtmlEscaped());
+}
+
+QStringList bundledReferenceGuideTopics() {
+    return {QStringLiteral("ref:cpp"),     QStringLiteral("ref:c"),          QStringLiteral("ref:fortran"),
+            QStringLiteral("ref:gdb"),     QStringLiteral("ref:mpi"),        QStringLiteral("ref:openmp"),
+            QStringLiteral("ref:pthreads"), QStringLiteral("ref:asm-x86_64"), QStringLiteral("ref:asm-armv8")};
+}
+
+QString resolveBundledReferenceGuideHtml(const QString& key) {
+    if (!key.startsWith(QStringLiteral("ref:"), Qt::CaseInsensitive)) return QString();
+    const QString slug = key.mid(4).trimmed().toLower();
+    if (slug.isEmpty() || slug.contains(QLatin1Char('/')) || slug.contains(QStringLiteral(".."))) return QString();
+    const QString appDir = QCoreApplication::applicationDirPath();
+    const QStringList roots = {QDir::currentPath() + QStringLiteral("/docs/reference"),
+                               appDir + QStringLiteral("/../docs/reference"),
+                               appDir + QStringLiteral("/../share/gridlock/docs/reference"),
+                               QStringLiteral("/usr/share/doc/gridlock/reference")};
+    for (const QString& dir : roots) {
+        QFile f(dir + QLatin1Char('/') + slug + QStringLiteral(".md"));
+        if (!f.exists() || !f.open(QIODevice::ReadOnly | QIODevice::Text)) continue;
+        QTextDocument mdDoc;
+        mdDoc.setMarkdown(QString::fromUtf8(f.readAll()));
+        const auto pal = gridlock::core::ThemeManager::activePalette();
+        const QString css = QStringLiteral(
+            "<style>body{background-color:%1;color:%2;font-family:%7;padding:12px 16px;line-height:1.45;}"
+            "h1,h2,h3,h4{color:%3;} a{color:%4;text-decoration:none;}"
+            "pre,code{background-color:%5;color:%2;border:1px solid %6;font-family:%8;padding:4px 6px;}"
+            "table,th,td{border:1px solid %6;border-collapse:collapse;padding:4px 8px;}</style>")
+            .arg(pal.canvasHex, pal.textHex, pal.infoHex, pal.accentHex, pal.surfaceHex, pal.borderHex,
+                 gridlock::core::ThemeManager::uiFontCssStack(), gridlock::core::ThemeManager::codeFontCssStack());
+        QString html = mdDoc.toHtml();
+        html.replace(QRegularExpression(QStringLiteral("<body[^>]*>"), QRegularExpression::CaseInsensitiveOption),
+                     css + QStringLiteral("<body style='background-color:%1;color:%2;'>").arg(pal.canvasHex, pal.textHex));
+        return html;
+    }
+    return QString();
 }
 
 }  // namespace
@@ -221,7 +260,10 @@ void DocsetViewerWidget::rerenderLastDocument() {
     } else if (m_lastDocKind == LastDocKind::ManPlainText && !m_lastManPlainText.isEmpty()) {
         m_textBrowser->setHtml(mgr.formatSystemManPlainTextHtml(m_lastManPlainText));
     } else if (m_lastDocKind == LastDocKind::Symbol && !m_lastSymbol.isEmpty()) {
-        if (mgr.isX86Instruction(m_lastSymbol)) {
+        const QString guideHtml = resolveBundledReferenceGuideHtml(m_lastSymbol);
+        if (!guideHtml.isEmpty()) {
+            m_textBrowser->setHtml(guideHtml);
+        } else if (mgr.isX86Instruction(m_lastSymbol)) {
             m_textBrowser->setHtml(mgr.lookupX86InstructionHtml(m_lastSymbol));
         } else if (m_lastSymbol.startsWith(QStringLiteral("MPI_"), Qt::CaseInsensitive) ||
                    m_lastSymbol.compare(QStringLiteral("gdb-mi"), Qt::CaseInsensitive) == 0 ||
@@ -311,6 +353,14 @@ bool DocsetViewerWidget::showSymbolDocumentation(const QString& rawSymbol) {
         }
     }
 
+    const QString guideHtml = resolveBundledReferenceGuideHtml(normalized);
+    if (!guideHtml.isEmpty()) {
+        m_lastDocKind = LastDocKind::Symbol;
+        m_lastSymbol = normalized;
+        m_textBrowser->setHtml(guideHtml);
+        return true;
+    }
+
     if (normalized.startsWith(QStringLiteral("MPI_"), Qt::CaseInsensitive) ||
         normalized.compare(QStringLiteral("gdb-mi"), Qt::CaseInsensitive) == 0 ||
         normalized.compare(QStringLiteral("x86_64-abi"), Qt::CaseInsensitive) == 0) {
@@ -369,6 +419,12 @@ void DocsetViewerWidget::performSearch() {
         for (const QString& topic : mgr.builtInTopics()) {
             if (query.isEmpty() || topic.contains(query, Qt::CaseInsensitive)) {
                 m_searchResults.append(std::make_pair(topic, QStringLiteral("builtin://") + topic));
+            }
+        }
+        for (const QString& guideTopic : bundledReferenceGuideTopics()) {
+            if ((query.isEmpty() || guideTopic.contains(query, Qt::CaseInsensitive)) &&
+                !resolveBundledReferenceGuideHtml(guideTopic).isEmpty()) {
+                m_searchResults.append(std::make_pair(guideTopic, QStringLiteral("builtin://") + guideTopic));
             }
         }
     }
@@ -622,13 +678,18 @@ ReferenceManualWidget::ReferenceManualWidget(QWidget* parent) : QWidget(parent) 
         QStringLiteral("Quick Topic (F1): MPI_Init"), QStringLiteral("MPI_Send"),
         QStringLiteral("MPI_Recv"), QStringLiteral("MPI_Barrier"),
         QStringLiteral("MPI_Allreduce"), QStringLiteral("MPI_Finalize"),
-        QStringLiteral("gdb-mi"), QStringLiteral("x86_64-abi")
+        QStringLiteral("gdb-mi"), QStringLiteral("x86_64-abi"),
+        QStringLiteral("ref:cpp"), QStringLiteral("ref:c"), QStringLiteral("ref:fortran"),
+        QStringLiteral("ref:mpi"), QStringLiteral("ref:openmp"), QStringLiteral("ref:pthreads"),
+        QStringLiteral("ref:asm-x86_64"), QStringLiteral("ref:asm-armv8"), QStringLiteral("ref:gdb")
     });
     connect(m_quickTopicCombo, QOverload<int>::of(&QComboBox::activated),
             this, [this](int idx) {
                 if (!m_quickTopicCombo || idx < 0) return;
                 QString topic = m_quickTopicCombo->itemText(idx);
-                if (topic.contains(QLatin1Char(':'))) topic = topic.section(QLatin1Char(':'), 1).trimmed();
+                if (topic.startsWith(QStringLiteral("Quick Topic"), Qt::CaseInsensitive)) {
+                    topic = topic.section(QLatin1Char(':'), 1).trimmed();
+                }
                 lookupSymbol(topic);
             });
     headerLayout->addWidget(m_quickTopicCombo);

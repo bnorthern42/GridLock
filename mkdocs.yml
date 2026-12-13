@@ -66,6 +66,10 @@ nav:
       - Configuration & Customization: Configuration-and-Customization.md
       - Preferences Reference: Preferences.md
   - Language, Runtime & Assembly Reference:
+      - Reference Overview: reference/README.md
+      - C++ (C++17/20/23) Reference: reference/cpp.md
+      - C (C11/17/23) Reference: reference/c.md
+      - Fortran (90–2018) Reference: reference/fortran.md
       - GDB Reference & Cheat Sheet: reference/gdb.md
       - MPI Reference: reference/mpi.md
       - OpenMP Reference: reference/openmp.md

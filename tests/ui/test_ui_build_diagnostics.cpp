@@ -599,6 +599,13 @@ void TestMainWindowUI::testBuildDiagnosticsDockJumpAndSquiggles() {
       QApplication::processEvents();
       QVERIFY(docBrowser->toPlainText().contains(QStringLiteral("MPI_Init")));
 
+      // Verify bundled docs/reference/*.md language guides render offline with theme polarity awareness.
+      QVERIFY(refManual.lookupSymbol(QStringLiteral("ref:cpp")));
+      QVERIFY(docBrowser->toPlainText().contains(QStringLiteral("One Definition Rule")));
+      QVERIFY(docBrowser->toHtml().contains(darkPal.canvasHex, Qt::CaseInsensitive));
+      QVERIFY(refManual.lookupSymbol(QStringLiteral("ref:fortran")));
+      QVERIFY(docBrowser->toPlainText().contains(QStringLiteral("iso_fortran_env")));
+
       // UX-072: ExpressionEvaluatorWidget defaults to All Ranks only, disables actions when empty,
       // supports Up/Down history recall, and re-renders cached multi-rank HTML on theme change.
       gridlock::ui::ExpressionEvaluatorWidget evalWidget;
