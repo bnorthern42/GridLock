@@ -9,17 +9,20 @@
 #include <QColor>
 #include <QCompleter>
 #include <QDialogButtonBox>
+#include <QFutureWatcher>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QSplitter>
 #include <QStringListModel>
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QVBoxLayout>
+#include <QtConcurrent/QtConcurrentRun>
 
 #include "../../../core/managers/ThemeManager.hpp"
 
@@ -110,15 +113,9 @@ StructLayoutDialog::StructLayoutDialog(QWidget* parent)
     connect(footerBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
     root->addWidget(footerBox);
 
-    auto syncInspectEnabled = [this](const QString& text) {
-        const bool hasInput = !text.trimmed().isEmpty();
-        if (m_inspectBtn) {
-            m_inspectBtn->setEnabled(hasInput);
-            m_inspectBtn->setToolTip(hasInput ? tr("Analyze DWARF layout and 64-byte cache lines")
-                                              : tr("Enter a struct or class name to inspect"));
-        }
-    };
-    connect(m_structNameEdit, &QLineEdit::textChanged, this, syncInspectEnabled);
+    connect(m_structNameEdit, &QLineEdit::textChanged, this, [this](const QString&) {
+        updateInspectButtonState();
+    });
 
     auto runInspect = [this]() {
         const QString name = m_structNameEdit ? m_structNameEdit->text().trimmed() : QString();
@@ -251,13 +248,54 @@ void StructLayoutDialog::displayReport(const gridlock::core::hpc::StructLayoutRe
     if (m_packedPreview) m_packedPreview->setPlainText(preview);
 }
 
+void StructLayoutDialog::updateInspectButtonState() {
+    if (!m_inspectBtn) return;
+    if (m_isInspecting) {
+        m_inspectBtn->setEnabled(false);
+        m_inspectBtn->setText(tr("Analyzing..."));
+        m_inspectBtn->setToolTip(tr("DWARF layout analysis in progress..."));
+        return;
+    }
+    const bool hasInput = m_structNameEdit && !m_structNameEdit->text().trimmed().isEmpty();
+    m_inspectBtn->setText(tr("Inspect"));
+    m_inspectBtn->setEnabled(hasInput);
+    m_inspectBtn->setToolTip(hasInput ? tr("Analyze DWARF layout and 64-byte cache lines")
+                                      : tr("Enter a struct or class name to inspect"));
+}
+
 bool StructLayoutDialog::inspectStruct(const QString& structName, const QString& binaryPath) {
+    const QString trimmed = structName.trimmed();
+    if (trimmed.isEmpty()) return false;
+
     const QString bin = !binaryPath.isEmpty()
                             ? binaryPath
                             : (m_binaryProvider ? m_binaryProvider() : QString());
-    const auto rep = gridlock::core::hpc::DwarfStructLayoutAnalyzer::analyzeStructFromBinary(bin, structName);
-    displayReport(rep);
-    return rep.isValid();
+    const uint64_t gen = ++m_inspectGeneration;
+    m_isInspecting = true;
+    updateInspectButtonState();
+    if (m_summaryLabel) {
+        m_summaryLabel->setText(tr("Analyzing DWARF... (%1)").arg(trimmed));
+    }
+
+    const AnalyzerFn analyzer = m_analyzerFn
+                                    ? m_analyzerFn
+                                    : AnalyzerFn([](const QString& b, const QString& s) {
+                                          return gridlock::core::hpc::DwarfStructLayoutAnalyzer::analyzeStructFromBinary(b, s);
+                                      });
+    auto* watcher = new QFutureWatcher<gridlock::core::hpc::StructLayoutReport>();
+    QPointer<StructLayoutDialog> self(this);
+    connect(watcher, &QFutureWatcher<gridlock::core::hpc::StructLayoutReport>::finished, watcher,
+            [watcher, self, gen]() {
+                const auto rep = watcher->result();
+                watcher->deleteLater();
+                if (!self || gen != self->m_inspectGeneration) return;
+                self->m_isInspecting = false;
+                self->updateInspectButtonState();
+                self->displayReport(rep);
+                emit self->inspectionFinished(rep.isValid());
+            });
+    watcher->setFuture(QtConcurrent::run([analyzer, bin, trimmed]() { return analyzer(bin, trimmed); }));
+    return true;
 }
 
 void StructLayoutDialog::setAvailableTypes(const QStringList& types) {

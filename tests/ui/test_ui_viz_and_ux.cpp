@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QtWidgets>
 #include <QtTest/QtTest>
+#include <atomic>
 #include <cmath>
 #include <limits>
 #include <type_traits>
@@ -25,6 +26,7 @@
 #include "../../src/ui/dialogs/graph/PointerGraphDialog.hpp"
 #include "../../src/ui/dialogs/preferences/PreferencesDialog.hpp"
 #include "../../src/ui/dialogs/calculator/ProgrammerCalculatorDialog.hpp"
+#include "../../src/ui/dialogs/memory/StructLayoutDialog.hpp"
 #include "../../src/ui/docks/TerminalDockWidget.hpp"
 #include "../../src/ui/docks/VariablesDockWidget.hpp"
 #include "../../src/ui/views/editor/CsvTablePreviewWidget.hpp"
@@ -274,6 +276,76 @@ static void testArrayPlotterScientificExtensions() {
     QVERIFY(!dlg.savePngWithFeedback(expPng, false) && dlg.statusText().contains(QStringLiteral("Save PNG failed")));
     dlg.close();
 }
+/** @brief Verifies StructLayoutDialog async DWARF analysis state (UX-098) and ProgrammerCalculatorDialog theme, scroll/clamp, default button, Copy flash, and invalid-radix styling (UX-099, UX-100, UX-112). */
+static void testStructLayoutAsyncAndCalculatorUx() {
+    {
+        gridlock::ui::StructLayoutDialog slDlg;
+        slDlg.show();
+        QApplication::processEvents();
+        auto* inspectBtn = slDlg.findChild<QPushButton*>(QStringLiteral("structLayoutInspectBtn"));
+        auto* summaryLbl = slDlg.findChild<QLabel*>(QStringLiteral("structLayoutSummaryLabel"));
+        QVERIFY(inspectBtn && summaryLbl);
+        auto releaseGate = std::make_shared<std::atomic<bool>>(false);
+        slDlg.setAnalyzerForTesting([releaseGate](const QString&, const QString& name) {
+            for (int i = 0; i < 200 && !releaseGate->load(); ++i) QThread::msleep(10);
+            gridlock::core::hpc::StructLayoutReport rep;
+            rep.structName = name;
+            rep.totalSize = 16;
+            rep.naturalAlignment = 8;
+            rep.cacheLineCount = 1;
+            rep.packedSize = 16;
+            decltype(rep.entries)::value_type f;
+            f.name = QStringLiteral("x"); f.typeName = QStringLiteral("double");
+            f.byteOffset = 0; f.byteSize = 8; f.alignment = 8;
+            rep.entries.push_back(f);
+            return rep;
+        });
+        QSignalSpy doneSpy(&slDlg, &gridlock::ui::StructLayoutDialog::inspectionFinished);
+        QVERIFY(slDlg.inspectStruct(QStringLiteral("AsyncParticle")));
+        QVERIFY(slDlg.isInspecting() && !inspectBtn->isEnabled() &&
+                summaryLbl->text().contains(QStringLiteral("Analyzing DWARF")));
+        releaseGate->store(true);
+        QTRY_VERIFY_WITH_TIMEOUT(!slDlg.isInspecting() && doneSpy.count() == 1, 3000);
+        QVERIFY(slDlg.currentReport().isValid() && inspectBtn->isEnabled() &&
+                inspectBtn->text() == QStringLiteral("Inspect") &&
+                summaryLbl->text().contains(QStringLiteral("AsyncParticle")));
+        slDlg.close();
+    }
+    {
+        auto& tm = gridlock::core::ThemeManager::instance();
+        const QString savedTheme = tm.activeThemeId();
+        struct ThemeGuard { QString id; ~ThemeGuard() { gridlock::core::ThemeManager::instance().applyTheme(id, false); } } tg{savedTheme};
+        gridlock::ui::ProgrammerCalculatorDialog calcDlg;
+        calcDlg.show();
+        QApplication::processEvents();
+        const auto curPal = gridlock::core::ThemeManager::activePalette();
+        QVERIFY2(!calcDlg.styleSheet().contains(QStringLiteral("opacity:")), "QSS must not rely on unsupported opacity");
+        QVERIFY(calcDlg.styleSheet().contains(curPal.disabledBgHex) && calcDlg.styleSheet().contains(curPal.disabledTextHex));
+        tm.applyTheme(QStringLiteral("daylight_light"), false);
+        QApplication::processEvents();
+        const auto lightPal = gridlock::core::ThemeManager::activePalette();
+        QVERIFY(!lightPal.isDark && calcDlg.styleSheet().contains(lightPal.canvasHex) &&
+                calcDlg.styleSheet().contains(lightPal.disabledBgHex));
+        auto* scroll = calcDlg.findChild<QScrollArea*>(QStringLiteral("calcContentScrollArea"));
+        QVERIFY(scroll && scroll->widgetResizable());
+        calcDlg.clampToAvailableGeometry(QRect(0, 0, 1024, 600));
+        QVERIFY(calcDlg.minimumHeight() <= 552 && calcDlg.height() <= 552);
+        QVERIFY(calcDlg.bitButton(0) && calcDlg.bitButton(0)->minimumWidth() >= 20);
+        auto* w64 = calcDlg.findChild<QPushButton*>(QStringLiteral("calcWidth64Btn"));
+        QVERIFY(calcDlg.evalButton() && calcDlg.evalButton()->isDefault() && w64 && !w64->autoDefault() && !calcDlg.bitButton(0)->autoDefault());
+        calcDlg.hexEdit()->setText(QStringLiteral("0xZZZ"));
+        QApplication::processEvents();
+        QVERIFY(calcDlg.hexEdit()->property("invalidInput").toBool() && !calcDlg.hexEdit()->toolTip().isEmpty());
+        calcDlg.hexEdit()->setText(QStringLiteral("0x2A"));
+        QApplication::processEvents();
+        QVERIFY(!calcDlg.hexEdit()->property("invalidInput").toBool() && calcDlg.value() == 0x2AULL);
+        auto* hexCopyBtn = calcDlg.findChild<QPushButton*>(QStringLiteral("calcHexCopyBtn"));
+        QVERIFY(hexCopyBtn != nullptr);
+        hexCopyBtn->click();
+        QCOMPARE(hexCopyBtn->text(), QStringLiteral("Copied!"));
+        calcDlg.close();
+    }
+}
 /** @brief Verifies expression autocomplete in PointerGraphDialog/ArrayPlotDialog, SourceCodeView struct/pointer graph actions, underscore-free menu labels, dropdown tooltips, and editable Keybindings preferences. */
 static void testAutocompleteContextGraphAndKeybindPreferences() {
     struct ShortcutResetGuard { ~ShortcutResetGuard() { gridlock::core::ShortcutManager::instance().resetAllToDefaults(true); } } resetGuard;
@@ -359,7 +431,7 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
     pgDlg.pinRootExpression(QStringLiteral("head")); pgDlg.upsertStructNode(QStringLiteral("head"), QStringLiteral("ListNode"), QStringLiteral("0x7fff1000"), {{QStringLiteral("val"), QStringLiteral("42"), QStringLiteral("int")}, {QStringLiteral("next"), QStringLiteral("0x7fff2000"), QStringLiteral("ListNode*")}}); QVERIFY(pgDlg.pinnedRootExpressions() == QStringList{QStringLiteral("head")} && pgDlg.mutatedFieldCount() == 0);
     pgDlg.onTargetStopped(0); pgDlg.upsertStructNode(QStringLiteral("head"), QStringLiteral("ListNode"), QStringLiteral("0x7fff1000"), {{QStringLiteral("val"), QStringLiteral("99"), QStringLiteral("int")}, {QStringLiteral("next"), QStringLiteral("0x7fff2000"), QStringLiteral("ListNode*")}});
     QVERIFY(pgDlg.pinnedRootExpressions() == QStringList{QStringLiteral("head")} && pgDlg.isFieldMutated(QStringLiteral("head"), QStringLiteral("val")) && !pgDlg.isFieldMutated(QStringLiteral("head"), QStringLiteral("next")) && pgDlg.fieldMutationSummary(QStringLiteral("head"), QStringLiteral("val")) == QStringLiteral("42 -> 99") && pgDlg.mutatedFieldCount() == 1);
-    testPointerGraphDagLayoutAndAliasSplitting(); testArrayPlotterScientificExtensions(); testAutocompleteContextGraphAndKeybindPreferences();
+    testPointerGraphDagLayoutAndAliasSplitting(); testArrayPlotterScientificExtensions(); testStructLayoutAsyncAndCalculatorUx(); testAutocompleteContextGraphAndKeybindPreferences();
     gridlock::tests::releaseSharedMainWindow();
     QTemporaryDir isoCfgDir; QVERIFY(isoCfgDir.isValid());
     auto& cfg = gridlock::core::ConfigManager::instance();

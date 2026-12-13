@@ -15,8 +15,8 @@
 | **UX Batch 3** | Docks, Execution Control & Build/Diagnostics Views (`UX-049` - `UX-052`, `UX-060`, `UX-063`, `UX-065` - `UX-069`, `UX-073`, `UX-075` - `UX-077`, `UX-080`, `UX-082`) | `5 P1`, `8 P2`, `4 P3` | Complete | `17 / 17` |
 | **UX Batch 4** | MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (`UX-053` - `UX-059`, `UX-061` - `UX-062`, `UX-064`, `UX-070` - `UX-072`, `UX-074`, `UX-078` - `UX-079`, `UX-081`) | `7 P1`, `7 P2`, `3 P3` | Complete | `17 / 17` |
 | **UX Batch 5** | Preferences, Project & Debugger Dialogs (`UX-083` - `UX-093`, `UX-103` - `UX-107`, `UX-115` - `UX-116`) | `11 P1`, `5 P2`, `2 P3` | Complete | `18 / 18` |
-| **UX Batch 6** | Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (`UX-094` - `UX-102`, `UX-108` - `UX-114`) | `9 P1`, `7 P2`, `0 P3` | In Progress | `8 / 16` |
-| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`108 / 116` (`93.1%`)** |
+| **UX Batch 6** | Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (`UX-094` - `UX-102`, `UX-108` - `UX-114`) | `9 P1`, `7 P2`, `0 P3` | In Progress | `12 / 16` |
+| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`112 / 116` (`96.6%`)** |
 
 ---
 
@@ -361,7 +361,7 @@
 ---
 
 <details open>
-<summary><strong>UX Batch 6: Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (8 / 16 Complete)</strong></summary>
+<summary><strong>UX Batch 6: Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (12 / 16 Complete)</strong></summary>
 
 - [x] **UX-094** (`P1` | Keyboard/Focus) - `PointerGraphView` & `PointerGraphNodeItem` lack keyboard navigation, zoom/pan shortcuts & focus rings (`src/ui/dialogs/graph/PointerGraphNodeItem.cpp:50-54`, `src/ui/dialogs/graph/PointerGraphDialog.cpp:101-235`)
   - **Problem:** `PointerGraphNodeItem` omitted `ItemIsFocusable` and `keyPressEvent`, and `PointerGraphView` had no `keyPressEvent`, making panning, zooming, cycling cards, dereferencing pointers, and unpinning roots mouse-only.
@@ -375,15 +375,15 @@
 - [x] **UX-097** (`P1` | Keyboard/Focus) - `ArrayPlotCanvas` cannot receive keyboard focus or keyboard inspection/zoom commands (`src/ui/dialogs/plotter/ArrayPlotCanvas.cpp:162-167, 645-787`)
   - **Problem:** `ArrayPlotCanvas` neither set `Qt::StrongFocus` nor overrode `keyPressEvent`, preventing keyboard users from stepping samples, zooming, or resetting zoom.
   - **Solution:** Set `Qt::StrongFocus` on `ArrayPlotCanvas`, painted a `2px` accent focus border when focused, and implemented `keyPressEvent` (`ArrayPlotCanvasInput.cpp`) for `Left`/`Right` sample cursor stepping (10x with `Shift`) with live status readouts and crosshair marker, `+`/`=`/`-` zooming, and `0`/`Escape` view reset.
-- [ ] **UX-098** (`P1` | Affordance/Feedback) - `StructLayoutDialog::inspectStruct()` runs DWARF/GDB analysis synchronously on GUI thread (up to 15s) (`src/ui/dialogs/memory/StructLayoutDialog.cpp:226-233`)
-  - **Problem:** Pressing **Inspect** on large ELF binaries or when GDB `ptype /o` fallback runs freezes the entire GUI for up to 15 seconds with no busy cursor or cancel option.
-  - **Planned Fix:** Run `DwarfStructLayoutAnalyzer::analyzeStructFromBinary()` in `QtConcurrent::run` + `QFutureWatcher` with disabled `Inspect` button and `"Analyzing DWARF..."` status.
-- [ ] **UX-099** (`P1` | Theme/Contrast) - `ProgrammerCalculatorDialog` uses unsupported CSS `opacity: 0.35` & ignores `themeModeChanged` (`src/ui/dialogs/calculator/ProgrammerCalculatorDialog.cpp:53-290, 507-527`)
-  - **Problem:** Qt Widgets QSS silently ignores `opacity: 0.35`, leaving out-of-range bit buttons and disallowed radix digits (`A-F` in DEC, `2-9` in BIN) looking active; modeless dialog skips `themeModeChanged` and hardcodes `7pt-10pt` fonts.
-  - **Planned Fix:** Style `:disabled` with explicit `pal.disabledBgHex`, `pal.borderHex`, and `pal.disabledTextHex`, connect `themeModeChanged`, and scale fonts from `ThemeManager::codeFont()`.
-- [ ] **UX-100** (`P1` | Layout/Clipping) - `ProgrammerCalculatorDialog` enforces unclamped `setMinimumSize(760, 680)` without `QScrollArea` & fixed `19x22` bit buttons (`src/ui/dialogs/calculator/ProgrammerCalculatorDialog.cpp:164, 197, 285-286`)
-  - **Problem:** Unclamped `760x680` minimum pushes the bottom keypad off 720p/150%-1080p screens, and fixed `19x22` bit / `44x28` radix buttons clip scaled fonts.
-  - **Planned Fix:** Clamp minimum size to screen geometry with a `QScrollArea` fallback and size bit/radix/base buttons from `QFontMetrics`.
+- [x] **UX-098** (`P1` | Affordance/Feedback) - `StructLayoutDialog::inspectStruct()` runs DWARF/GDB analysis synchronously on GUI thread (up to 15s) (`src/ui/dialogs/memory/StructLayoutDialog.cpp:226-233`)
+  - **Problem:** Pressing **Inspect** on large ELF binaries or when GDB `ptype /o` fallback ran froze the entire GUI for up to 15 seconds with no busy indicator or async guard.
+  - **Solution:** Offloaded `DwarfStructLayoutAnalyzer::analyzeStructFromBinary()` inside `StructLayoutDialog::inspectStruct()` onto `QtConcurrent::run` + `QFutureWatcher` with a monotonic generation counter and `QPointer` survival guard, disabling **Inspect** (`"Analyzing..."`) and showing `"Analyzing DWARF..."` in the summary label until completion.
+- [x] **UX-099** (`P1` | Theme/Contrast) - `ProgrammerCalculatorDialog` uses unsupported CSS `opacity: 0.35` & ignores `themeModeChanged` (`src/ui/dialogs/calculator/ProgrammerCalculatorDialog.cpp:53-290, 507-527`)
+  - **Problem:** Qt Widgets QSS silently ignored `opacity: 0.35`, leaving out-of-range bit buttons and disallowed radix digits (`A-F` in DEC, `2-9` in BIN) looking active; the modeless dialog skipped `themeModeChanged` and hardcoded `7pt-10pt` fonts.
+  - **Solution:** Replaced `opacity: 0.35` in `QPushButton:disabled` with explicit `pal.disabledBgHex`, `pal.disabledTextHex`, and `pal.borderHex` colors, wired `ThemeManager::themeModeChanged` to `Q_INVOKABLE reloadStyle()`, and derived all calculator QSS fonts and sizes from `ThemeManager::codeFont()` and `ThemeManager::uiFont()`.
+- [x] **UX-100** (`P1` | Layout/Clipping) - `ProgrammerCalculatorDialog` enforces unclamped `setMinimumSize(760, 680)` without `QScrollArea` & fixed `19x22` bit buttons (`src/ui/dialogs/calculator/ProgrammerCalculatorDialog.cpp:164, 197, 285-286`)
+  - **Problem:** Unclamped `760x680` minimum dimensions pushed the bottom keypad off 720p/150%-1080p screens, and fixed `19x22` bit and `44x28` radix buttons clipped scaled fonts.
+  - **Solution:** Wrapped the calculator body inside `#calcContentScrollArea` (`QScrollArea(widgetResizable=true)`) above the pinned footer `QDialogButtonBox`, added `clampToAvailableGeometry()` bounded by screen geometry, and sized bit, radix, ANS, copy, editor, and keypad controls dynamically via `QFontMetrics(ThemeManager::codeFont())` in `updateScaledMetrics()`.
 - [ ] **UX-101** (`P1` | Keyboard/Focus) - `CommandPaletteDialog` `eventFilter` hijacks all `Tab`/`Backtab` keys, blocking keyboard access to header controls (`src/ui/dialogs/search/CommandPaletteDialog.cpp:112, 121, 428-432`)
   - **Problem:** Intercepting every `Tab`/`Backtab` to cycle scopes makes `Preview` and `Size Preset` (explicitly marked `Qt::TabFocus`) completely mouse-only; `PageUp`/`PageDown` are not forwarded to `m_resultsList`.
   - **Planned Fix:** Add explicit shortcuts (`Alt+P` Preview, `Alt+S` Size Preset) shown in tooltips (or cycle scopes via `Ctrl+Tab`), and forward `PageUp`/`PageDown`.
@@ -402,9 +402,9 @@
 - [x] **UX-111** (`P2` | Affordance/Feedback) - `StructLayoutDialog` silently no-ops on empty Inspect, caps preview at `165px` & hardcodes Tailwind hex colors (`src/ui/dialogs/memory/StructLayoutDialog.cpp:84-98, 147-152`)
   - **Problem:** Empty **Inspect** silently did nothing, `m_packedPreview->setMaximumHeight(165)` capped the preview even when maximized, and `displayReport()` hardcoded Tailwind hex colors instead of `ThemePalette`.
   - **Solution:** Disabled `m_inspectBtn` with a tooltip whenever `m_structNameEdit` is empty, placed `m_table` and the uncapped `m_packedPreview` inside a vertical `QSplitter` (`#structLayoutSplitter`), and replaced hardcoded Tailwind hex colors in `displayReport()` with `ThemeManager::activePalette()` semantic tokens.
-- [ ] **UX-112** (`P2` | Affordance/Feedback) - `ProgrammerCalculatorDialog` silently ignores invalid base edits, gives zero Copy feedback & omits `setDefault(true)` on `=` (`src/ui/dialogs/calculator/ProgrammerCalculatorDialog.cpp:96-130, 280`)
-  - **Problem:** Invalid base input leaves fields out of sync with zero error highlight, Copy buttons give no confirmation, and `=` is not the default button while `m_width64Btn` holds first `autoDefault`.
-  - **Planned Fix:** Highlight invalid base inputs (or attach validators), flash `"Copied!"` for `1.2s`, and set `setDefault(true)` on `=` with `setAutoDefault(false)` on bit/radix buttons.
+- [x] **UX-112** (`P2` | Affordance/Feedback) - `ProgrammerCalculatorDialog` silently ignores invalid base edits, gives zero Copy feedback & omits `setDefault(true)` on `=` (`src/ui/dialogs/calculator/ProgrammerCalculatorDialog.cpp:96-130, 280`)
+  - **Problem:** Invalid base input left fields out of sync with zero error highlight, Copy buttons gave no confirmation, and `=` was not the default button while `m_width64Btn` held first `autoDefault`.
+  - **Solution:** Highlighted invalid base edits via `QLineEdit[invalidInput="true"]` (`pal.errorHex` border, explanatory tooltip, and inline status message), flashed `"Copied!"` for `1.2s` on base Copy buttons using a sequence-guarded `QPointer` timer, and made `=` the dialog default button while disabling `autoDefault` on width, bit, radix, copy, keypad, and close buttons.
 - [ ] **UX-113** (`P2` | Layout/Clipping) - `CommandPaletteRender` fixed `46px` category tag rect & `max-height: 18px` headers clip scaled fonts (`src/ui/dialogs/search/CommandPaletteRender.cpp:94-105, 253`)
   - **Problem:** Fixed `46px` pill clips 5-letter tags (`THEME`) above `11pt`, and `max-height: 18px; font-size: 8.5pt` clips section headers.
   - **Planned Fix:** Measure `tagW` dynamically via `QFontMetrics` and remove `max-height: 18px`.
