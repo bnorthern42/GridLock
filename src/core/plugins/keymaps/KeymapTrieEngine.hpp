@@ -1,4 +1,5 @@
-// Modal and Emacs/Vim multi-key chord trie (`gridlock_keymap_api_t`).
+/// @file KeymapTrieEngine.hpp
+/// @brief Modal and Emacs/Vim multi-key chord trie (`gridlock_keymap_api_t`).
 
 #pragma once
 
@@ -22,133 +23,169 @@ namespace gridlock::core::plugins {
 
 class AutocmdDispatcher;
 
-// Normalized single keystroke and modifier chord inside a multi-key sequence.
+/// @brief Normalized single keystroke and modifier chord inside a multi-key sequence.
 struct KeyChord {
-  // Lowercased Unicode codepoint for ASCII letters/printable keys, or `Qt::Key`
-  // enum value for non-printable keys.
+  /// @brief Lowercased Unicode codepoint for ASCII letters/printable keys, or `Qt::Key` enum value for non-printable keys.
   int key = 0;
-  // Modifier bitmask: `1` = Ctrl, `2` = Alt/Meta, `4` = Shift (set only for
-  // non-printable or Ctrl/Alt chords so shifted printable characters match by
-  // codepoint).
+  /// @brief Modifier bitmask (`1` = Ctrl, `2` = Alt/Meta, `4` = Shift).
+  /// @par Shift Encoding
+  /// Set only for non-printable or Ctrl/Alt chords so shifted printable characters match by codepoint.
   uint32_t modifiers = 0u;
 
-  // Strict weak ordering for `std::map` trie edge keys.
+  /// @brief Strict weak ordering for `std::map` trie edge keys.
+  /// @param other Right-hand chord operand.
+  /// @returns True if `*this` orders before `other`.
   bool operator<(const KeyChord& other) const noexcept {
     if (key != other.key) return key < other.key;
     return modifiers < other.modifiers;
   }
 
-  // Exact key and modifier equality comparison.
+  /// @brief Exact key and modifier equality comparison.
+  /// @param other Right-hand chord operand.
+  /// @returns True if both key and modifiers match.
   bool operator==(const KeyChord& other) const noexcept {
     return key == other.key && modifiers == other.modifiers;
   }
 };
 
-// Resolution state produced after feeding a keystroke into `KeymapTrieEngine`.
+/// @brief Resolution state produced after feeding a keystroke into `KeymapTrieEngine`.
 enum class KeyMatchDisposition : uint8_t {
-  // The sequence matched no global or buffer-local binding; forward to Qt.
+  /// @brief The sequence matched no global or buffer-local binding; forward to Qt.
   NoMatch = 0,
-  // The chord extended a valid prefix and awaits subsequent keystrokes.
+  /// @brief The chord extended a valid prefix and awaits subsequent keystrokes.
   PendingPrefix = 1,
-  // A leaf binding matched; `KeyMatchResult::commandId` and `args` are set.
+  /// @brief A leaf binding matched; `KeyMatchResult::commandId` and `args` are set.
   Matched = 2
 };
 
-// Result returned by `KeymapTrieEngine::feedKeyEvent()` and
-// `feedKeyNotation()`.
+/// @brief Result returned by `KeymapTrieEngine::feedKeyEvent()` and `feedKeyNotation()`.
 struct KeyMatchResult {
-  // Whether the keystroke matched, extended a prefix, or missed.
+  /// @brief Whether the keystroke matched, extended a prefix, or missed.
   KeyMatchDisposition disposition = KeyMatchDisposition::NoMatch;
-  // Target command ID when `disposition == KeyMatchDisposition::Matched`.
+  /// @brief Target command ID when `disposition == KeyMatchDisposition::Matched`.
   QString commandId;
-  // Optional static argument string bound to the matched leaf.
+  /// @brief Optional static argument string bound to the matched leaf.
   QString args;
 };
 
-// Evaluates Emacs (`C-c m r`) and Vim (`<leader>mr`) multi-key chord sequences
-// across all `GRIDLOCK_KEYMAP_MODE_COUNT` editor modes.
-//
-// Each editor mode owns an independent `TrieNode` tree storing both global
-// (`bufferId == 0`) and buffer-local (`bufferId > 0`) leaf bindings, with
-// buffer-local entries shadowing global entries at the same sequence. All trie
-// mutations and prefix walks are serialized under `m_mutex`.
+/// @brief Evaluates Emacs (`C-c m r`) and Vim (`<leader>mr`) multi-key chord sequences across all `GRIDLOCK_KEYMAP_MODE_COUNT` editor modes.
+/// @par Trie Shadowing & Thread Safety
+/// Each editor mode owns an independent `TrieNode` tree storing both global (`bufferId == 0`) and
+/// buffer-local (`bufferId > 0`) leaf bindings, with buffer-local entries shadowing global entries
+/// at the same sequence. All trie mutations and prefix walks are serialized under `m_mutex`.
 class KeymapTrieEngine : public QObject, public IPluginSubsystem {
   Q_OBJECT
 
  public:
-  // Constructs the engine wired to `registry` for command execution and
-  // optional `autocmd` for `MODE_CHANGED` dispatch.
+  /// @brief Constructs the engine wired to `registry` for command execution and optional `autocmd` for `MODE_CHANGED` dispatch.
+  /// @param registry Command catalog used to resolve matched bindings.
+  /// @param autocmd Optional autocmd dispatcher for mode-change notifications.
+  /// @param parent Optional Qt parent object.
   explicit KeymapTrieEngine(CommandRegistry* registry,
                             AutocmdDispatcher* autocmd = nullptr,
                             QObject* parent = nullptr);
 
-  // Default virtual destructor.
+  /// @brief Default virtual destructor.
   ~KeymapTrieEngine() override = default;
 
-  // Returns the immutable C99 `gridlock_keymap_api_t` vtable pointer.
+  /// @brief Returns the immutable C99 `gridlock_keymap_api_t` vtable pointer.
+  /// @returns Pointer to the `gridlock_keymap_api_t` dispatch table.
   const gridlock_keymap_api_t* vtable() const noexcept { return &m_vtable; }
 
-  // Prunes all keymap leaves owned by `numericPluginId` across every mode trie.
+  /// @brief Prunes all keymap leaves owned by `numericPluginId` across every mode trie.
+  /// @param numericPluginId Host-assigned numeric plugin identifier.
+  /// @param pluginId Canonical UTF-8 plugin identifier string.
   void onPluginUnloading(uint32_t numericPluginId, const QString& pluginId) override;
 
-  // Clears all mode tries and resets any pending multi-key prefix.
+  /// @brief Clears all mode tries and resets any pending multi-key prefix.
   void clearAll() override;
 
-  // Inserts or replaces a keymap binding described by `desc` into the mode trie
-  // for `ownerPluginId`.
+  /// @brief Inserts or replaces a keymap binding described by `desc` into the mode trie for `ownerPluginId`.
+  /// @param ownerPluginId Numeric plugin ID of the binding owner.
+  /// @param pluginIdStr Canonical string ID of the binding owner.
+  /// @param desc C99 keymap descriptor.
+  /// @returns `GRIDLOCK_OK` on success, or an error status if `desc` is invalid.
   GridLockStatus setKeymap(uint32_t ownerPluginId,
                            const QString& pluginIdStr,
                            const gridlock_keymap_desc_t* desc);
 
-  // Removes a keymap binding matching `(mode, lhs, bufferId)` owned by
-  // `ownerPluginId`.
+  /// @brief Removes a keymap binding matching `(mode, lhs, bufferId)` owned by `ownerPluginId`.
+  /// @param ownerPluginId Numeric plugin ID of the binding owner.
+  /// @param mode Target `GridLockEditorMode` index.
+  /// @param lhs Key notation sequence to remove.
+  /// @param bufferId Buffer scope (`0` for global, `> 0` for buffer-local).
+  /// @returns `GRIDLOCK_OK` on removal, or `GRIDLOCK_ERR_NOT_FOUND` if absent.
   GridLockStatus delKeymap(uint32_t ownerPluginId,
                            int32_t mode,
                            const QString& lhs,
                            uint64_t bufferId);
 
-  // Updates the `<leader>` expansion sequence used when parsing future keymaps.
+  /// @brief Updates the `<leader>` expansion sequence used when parsing future keymaps.
+  /// @param leaderNotation Key notation string (for example `"<space>"` or `"\\"`).
+  /// @returns `GRIDLOCK_OK` if `leaderNotation` parses cleanly.
   GridLockStatus setLeaderKey(const QString& leaderNotation);
 
-  // Returns the current `GridLockEditorMode` value.
+  /// @brief Returns the current `GridLockEditorMode` value.
+  /// @returns Active editor mode enum value.
   int32_t editorMode() const;
 
-  // Transitions the active editor mode, emitting `editorModeChanged()` and
-  // dispatching `GRIDLOCK_AUTOCMD_MODE_CHANGED` when the mode changes.
+  /// @brief Transitions the active editor mode, emitting `editorModeChanged()` and dispatching `GRIDLOCK_AUTOCMD_MODE_CHANGED` when the mode changes.
+  /// @param mode Target `GridLockEditorMode` enum value.
+  /// @param activeBufId Active buffer handle (`0` if none).
+  /// @param activeUri Active file path or URI.
   void setEditorMode(int32_t mode, uint64_t activeBufId = 0u, const QString& activeUri = QString());
 
-  // Clears any in-progress multi-key chord prefix without changing bindings.
+  /// @brief Clears any in-progress multi-key chord prefix without changing bindings.
   void resetPendingState();
 
-  // Returns true if feeding `event` in `(activeMode, bufferId)` would match a
-  // binding or advance a pending prefix (side-effect free).
+  /// @brief Returns true if feeding `event` in `(activeMode, bufferId)` would match a binding or advance a pending prefix (side-effect free).
+  /// @param activeMode Current editor mode index.
+  /// @param bufferId Active buffer handle (`0` if none).
+  /// @param event Qt key event to probe.
+  /// @returns True if the key event would be intercepted.
   bool wouldInterceptKeyEvent(int32_t activeMode, uint64_t bufferId, const QKeyEvent* event) const;
 
-  // Advances the mode trie state machine with Qt key `event` for `bufferId`.
+  /// @brief Advances the mode trie state machine with Qt key `event` for `bufferId`.
+  /// @param activeMode Current editor mode index.
+  /// @param bufferId Active buffer handle (`0` if none).
+  /// @param event Incoming Qt key event.
+  /// @returns Match disposition and optional command payload.
   KeyMatchResult feedKeyEvent(int32_t activeMode, uint64_t bufferId, const QKeyEvent* event);
 
-  // Advances the mode trie state machine using a single key notation token
-  // (for example `"C-c"`, `"<leader>"`, `"r"`).
+  /// @brief Advances the mode trie state machine using a single key notation token (for example `"C-c"`, `"<leader>"`, `"r"`).
+  /// @param activeMode Current editor mode index.
+  /// @param bufferId Active buffer handle (`0` if none).
+  /// @param singleKeyNotation Single chord notation string.
+  /// @returns Match disposition and optional command payload.
   KeyMatchResult feedKeyNotation(int32_t activeMode, uint64_t bufferId, const QString& singleKeyNotation);
 
-  // Returns a formatted shortcut hint string for the first binding targeting
-  // `commandId`, or empty if unbound.
+  /// @brief Returns a formatted shortcut hint string for the first binding targeting `commandId`, or empty if unbound.
+  /// @param commandId Target command identifier.
+  /// @returns Human-readable shortcut hint string.
   QString shortcutHintForCommand(const QString& commandId) const;
 
-  // Parses an Emacs/Vim chord notation string `lhs`, expanding `<leader>` to
-  // `leaderChords`.
+  /// @brief Parses an Emacs/Vim chord notation string `lhs`, expanding `<leader>` to `leaderChords`.
+  /// @param lhs Raw key sequence notation string.
+  /// @param leaderChords Expanded chord sequence substituted for `<leader>`.
+  /// @returns Parsed vector of normalized `KeyChord` steps.
   static QVector<KeyChord> parseKeySequence(const QString& lhs, const QVector<KeyChord>& leaderChords);
 
-  // Converts a Qt `QKeyEvent` into a normalized `KeyChord`; returns false for
-  // standalone modifier keypresses (`Shift`, `Ctrl`, `Alt`, `Meta`).
+  /// @brief Converts a Qt `QKeyEvent` into a normalized `KeyChord`.
+  /// @param event Source Qt key event.
+  /// @param outChord Destination chord populated on success.
+  /// @returns False for standalone modifier keypresses (`Shift`, `Ctrl`, `Alt`, `Meta`).
   static bool keyChordFromQtEvent(const QKeyEvent* event, KeyChord* outChord);
 
  signals:
-  // Emitted when any keymap binding is added, removed, or pruned on unload.
+  /// @brief Emitted when any keymap binding is added, removed, or pruned on unload.
   void keymapsChanged();
-  // Emitted when `setEditorMode()` changes the active editor mode.
+
+  /// @brief Emitted when `setEditorMode()` changes the active editor mode.
+  /// @param newMode Updated `GridLockEditorMode` value.
   void editorModeChanged(int32_t newMode);
-  // Emitted when a plugin toggles Vim modal editing via `keymap->set_vim_mode`.
+
+  /// @brief Emitted when a plugin toggles Vim modal editing via `keymap->set_vim_mode`.
+  /// @param enabled True when Vim modal editing is active.
   void vimModeChanged(bool enabled);
 
  private:

@@ -1,5 +1,5 @@
-// Implements `gridlock_buf_api_t` directly over `BufferEngine` (`PieceTable`)
-// and `AnchorStore`.
+/// @file BufferExtensionStore.hpp
+/// @brief Implements `gridlock_buf_api_t` directly over `BufferEngine` (`PieceTable`) and `AnchorStore`.
 
 #pragma once
 
@@ -28,92 +28,110 @@
 
 namespace gridlock::core::plugins {
 
-// Host-owned extmark tracked natively by `AnchorStore` in UTF-8 byte offsets.
+/// @brief Host-owned extmark tracked natively by `AnchorStore` in UTF-8 byte offsets.
 struct ExtmarkRecord {
-  // Unique extmark ID within `namespaceId` and buffer.
+  /// @brief Unique extmark ID within `namespaceId` and buffer.
   uint32_t extmarkId = 0u;
-  // Namespace ID returned by `buf->create_namespace`.
+  /// @brief Namespace ID returned by `buf->create_namespace`.
   uint32_t namespaceId = 0u;
-  // Numeric plugin ID that created this extmark (used for unload cleanup).
+  /// @brief Numeric plugin ID that created this extmark (used for unload cleanup).
   uint32_t ownerPluginId = 0u;
-  // Resolved 1-based line number refreshed from `anchorId`.
+  /// @brief Resolved 1-based line number refreshed from `anchorId`.
   uint32_t line = 1u;
-  // Resolved 0-based UTF-8 column offset refreshed from `anchorId`.
+  /// @brief Resolved 0-based UTF-8 column offset refreshed from `anchorId`.
   uint32_t col = 0u;
-  // Underlying `AnchorStore` handle that drifts automatically across edits.
+  /// @brief Underlying `AnchorStore` handle that drifts automatically across edits.
   core::editor::AnchorId anchorId = core::editor::kInvalidAnchorId;
-  // Insertion gravity controlling anchor movement on edits at the exact offset.
+  /// @brief Insertion gravity controlling anchor movement on edits at the exact offset.
   core::editor::Gravity gravity = core::editor::Gravity::Right;
-  // Optional gutter sign glyph text (up to 2 cells).
+  /// @brief Optional gutter sign glyph text (up to 2 cells).
   QString signText;
-  // Semantic highlight token for `signText`.
+  /// @brief Semantic highlight token for `signText`.
   QString signHlToken;
-  // Optional inline virtual text rendered at `virtTextPos`.
+  /// @brief Optional inline virtual text rendered at `virtTextPos`.
   QString virtText;
-  // Semantic highlight token for `virtText`.
+  /// @brief Semantic highlight token for `virtText`.
   QString virtTextHlToken;
-  // Virtual text placement (`GRIDLOCK_VIRT_TEXT_EOL`, `OVERLAY`, or `INLINE`).
+  /// @brief Virtual text placement (`GRIDLOCK_VIRT_TEXT_EOL`, `OVERLAY`, or `INLINE`).
   int32_t virtTextPos = GRIDLOCK_VIRT_TEXT_EOL;
-  // Optional full-line background highlight token.
+  /// @brief Optional full-line background highlight token.
   QString lineHlToken;
-  // Optional multi-line virtual text blocks anchored above or below `line`.
+  /// @brief Optional multi-line virtual text blocks anchored above or below `line`.
   std::vector<core::editor::VirtualLine> virtLines;
 };
 
-// Binds `gridlock_buf_api_t` (`gl.buf` and `gl.marks`) directly to live
-// `SourceCodeView` `BufferEngine` instances or headless scratch engines using
-// native UTF-8 byte offsets and `AnchorStore` tracking.
-//
-// Calls originating off the store's owning Qt thread on buffers bound to a live
-// `BufferEngine` are marshaled via `Qt::BlockingQueuedConnection` inside
-// `runOnOwnerThreadIfBound()`, with `shuttingDown` checks to avoid deadlocks
-// during plugin teardown. `m_applyingPluginBufId` prevents feedback loops when
-// plugin text mutations emit host `BufferEngine` change notifications.
+/// @brief Binds `gridlock_buf_api_t` (`gl.buf` and `gl.marks`) directly to live `SourceCodeView` `BufferEngine` instances or headless scratch engines using native UTF-8 byte offsets and `AnchorStore` tracking.
+/// @par Thread Marshaling & Feedback Guard
+/// Calls originating off the store's owning Qt thread on buffers bound to a live `BufferEngine` are
+/// marshaled via `Qt::BlockingQueuedConnection` inside `runOnOwnerThreadIfBound()`, with
+/// `shuttingDown` checks to avoid deadlocks during plugin teardown. `m_applyingPluginBufId` prevents
+/// feedback loops when plugin text mutations emit host `BufferEngine` change notifications.
 class BufferExtensionStore : public QObject, public IPluginSubsystem {
   Q_OBJECT
 
  public:
-  // Constructs the store and initializes the C99 `gridlock_buf_api_t` vtable.
+  /// @brief Constructs the store and initializes the C99 `gridlock_buf_api_t` vtable.
+  /// @param parent Optional Qt parent object.
   explicit BufferExtensionStore(QObject* parent = nullptr);
 
-  // Default virtual destructor.
+  /// @brief Default virtual destructor.
   ~BufferExtensionStore() override = default;
 
-  // Returns the immutable C99 `gridlock_buf_api_t` vtable pointer.
+  /// @brief Returns the immutable C99 `gridlock_buf_api_t` vtable pointer.
+  /// @returns Pointer to the `gridlock_buf_api_t` dispatch table.
   const gridlock_buf_api_t* vtable() const noexcept { return &m_vtable; }
 
-  // Closes virtual buffers and purges extmarks owned by `numericPluginId`.
+  /// @brief Closes virtual buffers and purges extmarks owned by `numericPluginId`.
+  /// @param numericPluginId Host-assigned numeric plugin identifier.
+  /// @param pluginId Canonical UTF-8 plugin identifier string.
   void onPluginUnloading(uint32_t numericPluginId, const QString& pluginId) override;
 
-  // Removes all registered buffers, namespaces, and extmarks.
+  /// @brief Removes all registered buffers, namespaces, and extmarks.
   void clearAll() override;
 
-  // Registers `canonicalOrAbsPath` as a host file buffer (or refreshes its
-  // unbound fallback text) and returns its stable `gridlock_buf_id_t`.
+  /// @brief Registers `canonicalOrAbsPath` as a host file buffer (or refreshes its unbound fallback text) and returns its stable `gridlock_buf_id_t`.
+  /// @param canonicalOrAbsPath Normalized file path or virtual URI.
+  /// @param text Initial or refreshed buffer content.
+  /// @returns Stable buffer handle identifier.
   uint64_t registerOrUpdateFileBuffer(const QString& canonicalOrAbsPath, const QString& text);
 
-  // Attaches a live `SourceCodeView` `BufferEngine` to `bufId` and re-anchors
-  // existing extmarks onto its `AnchorStore`.
+  /// @brief Attaches a live `SourceCodeView` `BufferEngine` to `bufId` and re-anchors existing extmarks onto its `AnchorStore`.
+  /// @param bufId Target buffer handle.
+  /// @param engine Live `BufferEngine` owned by the editor tab.
   void bindBufferEngine(uint64_t bufId, core::editor::BufferEngine* engine);
 
-  // Detaches `engine` from `bufId`, snapshotting text back into the owned
-  // fallback engine if it matches the currently bound pointer.
+  /// @brief Detaches `engine` from `bufId`, snapshotting text back into the owned fallback engine if it matches the currently bound pointer.
+  /// @param bufId Target buffer handle.
+  /// @param engine Previously bound `BufferEngine` pointer.
   void unbindBufferEngine(uint64_t bufId, core::editor::BufferEngine* engine);
 
-  // Returns true when `bufId` is currently attached to a live `BufferEngine`.
+  /// @brief Returns true when `bufId` is currently attached to a live `BufferEngine`.
+  /// @param bufId Target buffer handle.
+  /// @returns True if bound to a live editor engine.
   [[nodiscard]] bool isBoundToEngine(uint64_t bufId) const;
 
-  // Returns true while the store is applying a plugin-initiated edit to `bufId`
-  // so editor change observers can avoid re-broadcasting redundant syncs.
+  /// @brief Returns true while the store is applying a plugin-initiated edit to `bufId` so editor change observers can avoid re-broadcasting redundant syncs.
+  /// @param bufId Target buffer handle.
+  /// @returns True during a plugin-originated mutation on `bufId`.
   [[nodiscard]] bool isApplyingPluginEdit(uint64_t bufId) const noexcept {
     return bufId != GRIDLOCK_INVALID_BUF_ID &&
            m_applyingPluginBufId.load(std::memory_order_acquire) == bufId;
   }
 
-  // Synchronizes host-side `text` into an unbound buffer entry.
+  /// @brief Synchronizes host-side `text` into an unbound buffer entry.
+  /// @param bufId Target buffer handle.
+  /// @param text Full updated buffer text.
   void syncHostBufferText(uint64_t bufId, const QString& text);
 
-  // Synchronizes host cursor and selection coordinates for an unbound buffer.
+  /// @brief Synchronizes host cursor and selection coordinates for an unbound buffer.
+  /// @param bufId Target buffer handle.
+  /// @param cursorLine 1-based cursor line.
+  /// @param cursorCol 0-based UTF-8 cursor column.
+  /// @param hasSel True if a selection is active.
+  /// @param selStartLine 1-based selection start line.
+  /// @param selStartCol 0-based selection start column.
+  /// @param selEndLine 1-based selection end line.
+  /// @param selEndCol 0-based selection end column.
   void syncHostCursorAndSelection(uint64_t bufId,
                                   uint32_t cursorLine,
                                   uint32_t cursorCol,
@@ -123,105 +141,140 @@ class BufferExtensionStore : public QObject, public IPluginSubsystem {
                                   uint32_t selEndLine,
                                   uint32_t selEndCol);
 
-  // Notifies the store that the host closed the tab backed by `bufId`.
+  /// @brief Notifies the store that the host closed the tab backed by `bufId`.
+  /// @param bufId Target buffer handle.
   void notifyHostTabClosed(uint64_t bufId);
 
-  // Updates the currently focused editor buffer ID returned by
-  // `buf->get_active_buffer`.
+  /// @brief Updates the currently focused editor buffer ID returned by `buf->get_active_buffer`.
+  /// @param bufId Active buffer handle (`GRIDLOCK_INVALID_BUF_ID` if none).
   void setActiveBufferId(uint64_t bufId);
 
-  // Returns the active editor buffer ID, or `GRIDLOCK_INVALID_BUF_ID` if none.
+  /// @brief Returns the active editor buffer ID, or `GRIDLOCK_INVALID_BUF_ID` if none.
+  /// @returns Active buffer handle.
   uint64_t activeBufferId() const;
 
-  // Looks up a buffer ID by normalized filesystem path or virtual URI.
+  /// @brief Looks up a buffer ID by normalized filesystem path or virtual URI.
+  /// @param pathOrUri Filesystem path or virtual URI.
+  /// @returns Matching buffer handle or `GRIDLOCK_INVALID_BUF_ID`.
   uint64_t findBuffer(const QString& pathOrUri) const;
 
-  // Returns the 1-based line count of `bufId`, or `0` if unknown.
+  /// @brief Returns the 1-based line count of `bufId`, or `0` if unknown.
+  /// @param bufId Target buffer handle.
+  /// @returns Total line count.
   uint32_t lineCount(uint64_t bufId) const;
 
-  // Returns the monotonic document revision counter of `bufId`.
+  /// @brief Returns the monotonic document revision counter of `bufId`.
+  /// @param bufId Target buffer handle.
+  /// @returns Revision counter.
   uint64_t bufferRevision(uint64_t bufId) const;
 
-  // Returns the full decoded text of `bufId` as a `QString`.
+  /// @brief Returns the full decoded text of `bufId` as a `QString`.
+  /// @param bufId Target buffer handle.
+  /// @returns Full document text.
   QString fullText(uint64_t bufId) const;
 
-  // Returns `[startZeroBased, endZeroBased)` lines directly as UTF-8 bytes from
-  // `PieceTable` (`endZeroBased == -1` slices to EOF).
+  /// @brief Returns `[startZeroBased, endZeroBased)` lines directly as UTF-8 bytes from `PieceTable` (`endZeroBased == -1` slices to EOF).
+  /// @param bufId Target buffer handle.
+  /// @param startZeroBased Inclusive 0-based start line index.
+  /// @param endZeroBased Exclusive 0-based end line index (`-1` for EOF).
+  /// @returns Newline-joined UTF-8 slice.
   [[nodiscard]] std::string linesSliceUtf8(uint64_t bufId,
                                            int32_t startZeroBased,
                                            int32_t endZeroBased) const;
 
-  // Returns true when `bufId` is a plugin-created virtual scratch buffer.
+  /// @brief Returns true when `bufId` is a plugin-created virtual scratch buffer.
+  /// @param bufId Target buffer handle.
+  /// @returns True if virtual.
   bool isVirtualBuffer(uint64_t bufId) const;
 
-  // Returns true when `bufId` carries `GRIDLOCK_BUF_FLAG_READONLY`.
+  /// @brief Returns true when `bufId` carries `GRIDLOCK_BUF_FLAG_READONLY`.
+  /// @param bufId Target buffer handle.
+  /// @returns True if read-only.
   bool isReadOnlyBuffer(uint64_t bufId) const;
 
-  // Returns the normalized path or virtual URI for `bufId`.
+  /// @brief Returns the normalized path or virtual URI for `bufId`.
+  /// @param bufId Target buffer handle.
+  /// @returns Path or virtual URI string.
   QString uriForBuffer(uint64_t bufId) const;
 
-  // Returns the display tab title for `bufId`.
+  /// @brief Returns the display tab title for `bufId`.
+  /// @param bufId Target buffer handle.
+  /// @returns Display title string.
   QString titleForBuffer(uint64_t bufId) const;
 
-  // Returns the IDs of all open virtual buffers.
+  /// @brief Returns the IDs of all open virtual buffers.
+  /// @returns Vector of virtual buffer handles.
   QVector<uint64_t> virtualBufferIds() const;
 
-  // Returns all extmarks on `bufId` whose resolved 1-based line falls within
-  // `[startLineOneBased, endLineOneBased]`.
+  /// @brief Returns all extmarks on `bufId` whose resolved 1-based line falls within `[startLineOneBased, endLineOneBased]`.
+  /// @param bufId Target buffer handle.
+  /// @param startLineOneBased Inclusive 1-based start line.
+  /// @param endLineOneBased Inclusive 1-based end line.
+  /// @returns Resolved extmark records in range.
   QVector<ExtmarkRecord> extmarksInRange(uint64_t bufId,
                                          uint32_t startLineOneBased,
                                          uint32_t endLineOneBased) const;
 
-  // Updates the insertion gravity of an existing extmark and re-registers its
-  // underlying `AnchorStore` handle.
+  /// @brief Updates the insertion gravity of an existing extmark and re-registers its underlying `AnchorStore` handle.
+  /// @param bufId Target buffer handle.
+  /// @param nsId Extmark namespace ID.
+  /// @param extmarkId Extmark identifier.
+  /// @param gravity New insertion gravity.
+  /// @returns True if the extmark was found and updated.
   bool updateExtmarkGravity(uint64_t bufId,
                             uint32_t nsId,
                             uint32_t extmarkId,
                             core::editor::Gravity gravity);
 
-  // Creates a tracked `AnchorStore` anchor on `bufId` at 1-based
-  // `lineOneBased` and 0-based UTF-8 `colZeroBased` for sibling subsystems
-  // (`MarksAndRegistersStore`, `PluginDiagnosticsStore`).
+  /// @brief Creates a tracked `AnchorStore` anchor on `bufId` at 1-based `lineOneBased` and 0-based UTF-8 `colZeroBased` for sibling subsystems.
+  /// @param bufId Target buffer handle.
+  /// @param lineOneBased 1-based line number.
+  /// @param colZeroBased 0-based UTF-8 column offset.
+  /// @param gravity Anchor insertion gravity.
+  /// @returns Created `AnchorId` or `kInvalidAnchorId` on failure.
   core::editor::AnchorId createBufferAnchor(
       uint64_t bufId,
       uint32_t lineOneBased,
       uint32_t colZeroBased,
       core::editor::Gravity gravity = core::editor::Gravity::Right);
 
-  // Resolves `anchorId` on `bufId` to `(1-based line, 0-based UTF-8 column)`,
-  // or `std::nullopt` if the buffer or anchor no longer exists.
+  /// @brief Resolves `anchorId` on `bufId` to `(1-based line, 0-based UTF-8 column)`, or `std::nullopt` if the buffer or anchor no longer exists.
+  /// @param bufId Target buffer handle.
+  /// @param anchorId Anchor handle returned by `createBufferAnchor()`.
+  /// @returns Resolved `(line, col)` pair if valid.
   std::optional<std::pair<uint32_t, uint32_t>> resolveBufferAnchor(
       uint64_t bufId,
       core::editor::AnchorId anchorId) const;
 
-  // Removes a previously created anchor from `bufId`'s `AnchorStore`.
+  /// @brief Removes a previously created anchor from `bufId`'s `AnchorStore`.
+  /// @param bufId Target buffer handle.
+  /// @param anchorId Anchor handle to release.
   void removeBufferAnchor(uint64_t bufId, core::editor::AnchorId anchorId);
 
  signals:
-  // Emitted when a plugin opens a new virtual buffer tab.
+  /// @brief Emitted when a plugin opens a new virtual buffer tab.
   void virtualBufferOpened(uint64_t bufferId,
                            const QString& uri,
                            const QString& title,
                            bool readOnly,
                            bool focusTab);
-  // Emitted when a buffer is closed through `buf->close_buffer`.
+  /// @brief Emitted when a buffer is closed through `buf->close_buffer`.
   void bufferClosed(uint64_t bufferId, const QString& uri);
-  // Emitted when a plugin mutates lines on an unbound buffer.
+  /// @brief Emitted when a plugin mutates lines on an unbound buffer.
   void bufferLinesChanged(uint64_t bufferId, const QString& fullText);
-  // Emitted when a plugin requests moving the host cursor on `bufferId`.
+  /// @brief Emitted when a plugin requests moving the host cursor on `bufferId`.
   void bufferCursorRequested(uint64_t bufferId, uint32_t lineOneBased, uint32_t colZeroBased);
-  // Emitted when a plugin requests setting the host selection range on
-  // `bufferId`.
+  /// @brief Emitted when a plugin requests setting the host selection range on `bufferId`.
   void bufferSelectionRequested(uint64_t bufferId,
                                 uint32_t startLine,
                                 uint32_t startCol,
                                 uint32_t endLine,
                                 uint32_t endCol);
-  // Emitted whenever extmarks or virtual lines change on `bufferId`.
+  /// @brief Emitted whenever extmarks or virtual lines change on `bufferId`.
   void bufferExtmarksChanged(uint64_t bufferId);
-  // Emitted immediately before `bufferId` switches its bound `BufferEngine`.
+  /// @brief Emitted immediately before `bufferId` switches its bound `BufferEngine`.
   void bufferEngineAboutToRebind(uint64_t bufferId);
-  // Emitted after `bufferId` binds or unbinds its `BufferEngine`.
+  /// @brief Emitted after `bufferId` binds or unbinds its `BufferEngine`.
   void bufferEngineRebound(uint64_t bufferId);
 
  private:

@@ -1,5 +1,5 @@
-// Assembles the modular C99 `gridlock_host_api_t` v2.0 vtable and coordinates
-// all `IPluginSubsystem` instances.
+/// @file PluginHostBridge.hpp
+/// @brief Assembles the modular C99 `gridlock_host_api_t` v2.0 vtable and coordinates all `IPluginSubsystem` instances.
 
 #pragma once
 
@@ -38,232 +38,258 @@ class GdbRankCoordinator;
 
 namespace gridlock::core::plugins {
 
-// Owns every ABI v2.0 `IPluginSubsystem` and constructs per-plugin
-// `gridlock_host_api_t` vtables (`0x00020000u`).
-//
-// `PluginHostBridge` wires all 8 modular sub-tables (`core`, `buf`, `keymap`,
-// `autocmd`, `dbg`, `ui`, `marks_regs`, `diag`) into a unified host surface
-// bound to a per-plugin `PluginBindingContext`. Shared coordinator, rank, and
-// timeout fields are guarded by `m_mutex`, while UI signals are emitted to the
-// main window on the Qt GUI thread.
+/// @brief Owns every ABI v2.0 `IPluginSubsystem` and constructs per-plugin `gridlock_host_api_t` vtables (`0x00020000u`).
+/// @par Architecture
+/// `PluginHostBridge` wires all 8 modular sub-tables (`core`, `buf`, `keymap`, `autocmd`, `dbg`,
+/// `ui`, `marks_regs`, `diag`) into a unified host surface bound to a per-plugin
+/// `PluginBindingContext`. Shared coordinator, rank, and timeout fields are guarded by `m_mutex`,
+/// while UI signals are emitted to the main window on the Qt GUI thread.
 class PluginHostBridge : public QObject {
   Q_OBJECT
 
  public:
-  // Constructs the host bridge and all owned subsystems, optionally binding
-  // `coordinator`.
+  /// @brief Constructs the host bridge and all owned subsystems, optionally binding `coordinator`.
+  /// @param coordinator Optional active debugger rank coordinator.
+  /// @param parent Optional Qt parent object.
   explicit PluginHostBridge(gridlock::GdbRankCoordinator* coordinator = nullptr,
                             QObject* parent = nullptr);
 
-  // Clears all subsystems and tears down host bindings.
+  /// @brief Clears all subsystems and tears down host bindings.
   ~PluginHostBridge() override;
 
-  // Returns the default `gridlock_host_api_t` vtable bound to
-  // `m_defaultContext`.
+  /// @brief Returns the default `gridlock_host_api_t` vtable bound to `m_defaultContext`.
+  /// @returns Pointer to the default host API vtable.
   const gridlock_host_api_t* hostApi() const noexcept { return &m_hostApi; }
 
-  // Builds a per-plugin `gridlock_host_api_t` v2.0 vtable bound to `bindingCtx`
-  // with all 8 modular sub-tables (`core`, `buf`, `keymap`, `autocmd`, `dbg`,
-  // `ui`, `marks_regs`, `diag`) populated.
+  /// @brief Builds a per-plugin `gridlock_host_api_t` v2.0 vtable bound to `bindingCtx` with all 8 modular sub-tables populated.
+  /// @param bindingCtx Per-plugin binding context stored as `host_ctx`.
+  /// @returns Populated `gridlock_host_api_t` value copy.
   gridlock_host_api_t makeHostApi(PluginBindingContext* bindingCtx) const noexcept;
 
-  // Returns the core allocation, logging, path, and deferred-timer subsystem.
+  /// @brief Returns the core allocation, logging, path, and deferred-timer subsystem.
   CoreApiSubSystem* coreSubSystem() noexcept { return &m_coreSubSystem; }
-  // Returns the core subsystem (const overload).
+  /// @brief Returns the core subsystem (const overload).
   const CoreApiSubSystem* coreSubSystem() const noexcept { return &m_coreSubSystem; }
 
-  // Returns the buffer text, extmark, and sign extension store.
+  /// @brief Returns the buffer text, extmark, and sign extension store.
   BufferExtensionStore* bufferStore() noexcept { return &m_bufferStore; }
-  // Returns the buffer extension store (const overload).
+  /// @brief Returns the buffer extension store (const overload).
   const BufferExtensionStore* bufferStore() const noexcept { return &m_bufferStore; }
 
-  // Returns the plugin Ex-command and palette command registry.
+  /// @brief Returns the plugin Ex-command and palette command registry.
   CommandRegistry* commandRegistry() noexcept { return &m_commandRegistry; }
-  // Returns the command registry (const overload).
+  /// @brief Returns the command registry (const overload).
   const CommandRegistry* commandRegistry() const noexcept { return &m_commandRegistry; }
 
-  // Returns the multi-key sequence keymap trie engine.
+  /// @brief Returns the multi-key sequence keymap trie engine.
   KeymapTrieEngine* keymapEngine() noexcept { return &m_keymapEngine; }
-  // Returns the keymap trie engine (const overload).
+  /// @brief Returns the keymap trie engine (const overload).
   const KeymapTrieEngine* keymapEngine() const noexcept { return &m_keymapEngine; }
 
-  // Returns the autocmd subscription and dispatch engine.
+  /// @brief Returns the autocmd subscription and dispatch engine.
   AutocmdDispatcher* autocmdDispatcher() noexcept { return &m_autocmdDispatcher; }
-  // Returns the autocmd dispatcher (const overload).
+  /// @brief Returns the autocmd dispatcher (const overload).
   const AutocmdDispatcher* autocmdDispatcher() const noexcept { return &m_autocmdDispatcher; }
 
-  // Returns the debugger action, memory, MPI, and GDB/MI bridge subsystem.
+  /// @brief Returns the debugger action, memory, MPI, and GDB/MI bridge subsystem.
   DebuggerExtensionRegistry* debuggerRegistry() noexcept { return &m_debuggerRegistry; }
-  // Returns the debugger extension registry (const overload).
+  /// @brief Returns the debugger extension registry (const overload).
   const DebuggerExtensionRegistry* debuggerRegistry() const noexcept { return &m_debuggerRegistry; }
 
-  // Returns the custom variable type visualizer registry.
+  /// @brief Returns the custom variable type visualizer registry.
   TypeVisualizerBridge* typeVisualizerBridge() noexcept { return &m_typeVisualizerBridge; }
-  // Returns the type visualizer bridge (const overload).
+  /// @brief Returns the type visualizer bridge (const overload).
   const TypeVisualizerBridge* typeVisualizerBridge() const noexcept { return &m_typeVisualizerBridge; }
 
-  // Returns the declarative UI panel, menu, status, and toast registry.
+  /// @brief Returns the declarative UI panel, menu, status, and toast registry.
   DeclarativeUiRegistry* uiRegistry() noexcept { return &m_uiRegistry; }
-  // Returns the declarative UI registry (const overload).
+  /// @brief Returns the declarative UI registry (const overload).
   const DeclarativeUiRegistry* uiRegistry() const noexcept { return &m_uiRegistry; }
 
-  // Returns the marks and registers editor-extras store.
+  /// @brief Returns the marks and registers editor-extras store.
   MarksAndRegistersStore* marksRegsStore() noexcept { return &m_marksRegsStore; }
-  // Returns the marks and registers store (const overload).
+  /// @brief Returns the marks and registers store (const overload).
   const MarksAndRegistersStore* marksRegsStore() const noexcept { return &m_marksRegsStore; }
 
-  // Returns the plugin diagnostics store.
+  /// @brief Returns the plugin diagnostics store.
   PluginDiagnosticsStore* diagnosticsStore() noexcept { return &m_diagnosticsStore; }
-  // Returns the plugin diagnostics store (const overload).
+  /// @brief Returns the plugin diagnostics store (const overload).
   const PluginDiagnosticsStore* diagnosticsStore() const noexcept { return &m_diagnosticsStore; }
 
-  // Broadcasts `onPluginLoaded` to every registered `IPluginSubsystem`.
+  /// @brief Broadcasts `onPluginLoaded` to every registered `IPluginSubsystem`.
+  /// @param numericPluginId Host-assigned numeric plugin identifier.
+  /// @param pluginId Canonical string plugin identifier.
   void notifyPluginLoaded(uint32_t numericPluginId, const QString& pluginId);
 
-  // Broadcasts `onPluginUnloading` to every subsystem so all resources owned
-  // by `numericPluginId` are purged prior to `QLibrary::unload()`.
+  /// @brief Broadcasts `onPluginUnloading` to every subsystem so all resources owned by `numericPluginId` are purged prior to `QLibrary::unload()`.
+  /// @param numericPluginId Host-assigned numeric plugin identifier.
+  /// @param pluginId Canonical string plugin identifier.
   void notifyPluginUnloading(uint32_t numericPluginId, const QString& pluginId);
 
-  // Resets every owned `IPluginSubsystem` to an empty state.
+  /// @brief Resets every owned `IPluginSubsystem` to an empty state.
   void clearAllSubsystems();
 
-  // Rebinds the `GdbRankCoordinator` used by debugger host callbacks.
+  /// @brief Rebinds the `GdbRankCoordinator` used by debugger host callbacks.
+  /// @param coordinator Coordinator instance, or null to unbind.
   void setCoordinator(gridlock::GdbRankCoordinator* coordinator);
 
-  // Returns the currently bound `GdbRankCoordinator`, or null if unbound or
-  // destroyed.
+  /// @brief Returns the currently bound `GdbRankCoordinator`, or null if unbound or destroyed.
+  /// @returns Active coordinator pointer or null.
   gridlock::GdbRankCoordinator* coordinator() const;
 
-  // Binds an external `MpiCollectiveAnalyzer` (falling back to the owned
-  // analyzer when null).
+  /// @brief Binds an external `MpiCollectiveAnalyzer` (falling back to the owned analyzer when null).
+  /// @param analyzer External collective analyzer or null.
   void setCollectiveAnalyzer(gridlock::core::MpiCollectiveAnalyzer* analyzer);
 
-  // Returns the active `MpiCollectiveAnalyzer` (external if alive, otherwise
-  // owned).
+  /// @brief Returns the active `MpiCollectiveAnalyzer` (external if alive, otherwise owned).
+  /// @returns Non-null pointer to the active collective analyzer.
   const gridlock::core::MpiCollectiveAnalyzer* collectiveAnalyzer() const noexcept;
 
-  // Binds an external `MpiQueueAnalyzer` (falling back to the owned analyzer
-  // when null).
+  /// @brief Binds an external `MpiQueueAnalyzer` (falling back to the owned analyzer when null).
+  /// @param analyzer External queue analyzer or null.
   void setQueueAnalyzer(gridlock::core::MpiQueueAnalyzer* analyzer);
 
-  // Returns the active `MpiQueueAnalyzer` (external if alive, otherwise owned).
+  /// @brief Returns the active `MpiQueueAnalyzer` (external if alive, otherwise owned).
+  /// @returns Non-null pointer to the active queue analyzer.
   const gridlock::core::MpiQueueAnalyzer* queueAnalyzer() const noexcept;
 
-  // Installs a re-entrancy scope hook invoked with `true` on entering a plugin
-  // callback and `false` on exit.
+  /// @brief Installs a re-entrancy scope hook invoked with `true` on entering a plugin callback and `false` on exit.
+  /// @param hook Scope entry/exit callback hook.
   void setCallbackScopeHook(std::function<void(bool)> hook) {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_callbackScopeHook = std::move(hook);
   }
 
-  // Updates the default MPI rank used when plugin callbacks request rank `-1`.
+  /// @brief Updates the default MPI rank used when plugin callbacks request rank `-1`.
+  /// @param rank Focused MPI rank index.
   void setActiveRank(int32_t rank) {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_activeRank = rank;
   }
 
-  // Returns the currently focused MPI rank (`0` by default).
+  /// @brief Returns the currently focused MPI rank (`0` by default).
+  /// @returns Active MPI rank index.
   int32_t activeRank() const {
     std::lock_guard<std::mutex> lock(m_mutex);
     return m_activeRank;
   }
 
-  // Sets the synchronous GDB/MI request timeout, clamped to at least `10 ms`.
+  /// @brief Sets the synchronous GDB/MI request timeout, clamped to at least `10 ms`.
+  /// @param timeout Request timeout duration.
   void setRequestTimeout(std::chrono::milliseconds timeout) {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_timeout = (std::max)(std::chrono::milliseconds(10), timeout);
   }
 
-  // Returns the configured synchronous GDB/MI request timeout.
+  /// @brief Returns the configured synchronous GDB/MI request timeout.
+  /// @returns Request timeout in milliseconds.
   std::chrono::milliseconds requestTimeout() const {
     std::lock_guard<std::mutex> lock(m_mutex);
     return m_timeout;
   }
 
-  // Returns the total number of live host heap allocations tracked by
-  // `CoreApiSubSystem`.
+  /// @brief Returns the total number of live host heap allocations tracked by `CoreApiSubSystem`.
+  /// @returns Count of unfreed host-tracked plugin allocations.
   int32_t liveAllocationCount() const noexcept { return m_coreSubSystem.liveAllocationCount(); }
 
-  // Reclaims any tracked host heap allocations still owned by `ctx` after
-  // plugin shutdown and returns the reclaimed block count.
+  /// @brief Reclaims any tracked host heap allocations still owned by `ctx` after plugin shutdown.
+  /// @param ctx Plugin binding context to clean up.
+  /// @returns Number of reclaimed heap blocks.
   size_t reclaimPluginAllocations(PluginBindingContext* ctx) noexcept {
     return m_coreSubSystem.reclaimContextAllocations(ctx);
   }
 
-  // Purges all UI, debugger, and editor resources associated with `pluginId`.
+  /// @brief Purges all UI, debugger, and editor resources associated with `pluginId`.
+  /// @param pluginId Canonical string identifier of the plugin.
   void unregisterPluginResources(const QString& pluginId);
 
-  // Returns all registered variable-inspector context actions.
+  /// @brief Returns all registered variable-inspector context actions.
   QVector<RegisteredVariableAction> variableActions() const;
-  // Returns registered variable actions whose type regex matches `typeName`.
+  /// @brief Returns registered variable actions whose type regex matches `typeName`.
+  /// @param typeName Variable C/C++ type string.
   QVector<RegisteredVariableAction> matchingVariableActions(const QString& typeName) const;
-  // Returns all registered command-palette actions.
+  /// @brief Returns all registered command-palette actions.
   QVector<RegisteredCommandAction> commandActions() const;
-  // Returns all registered main-menu actions.
+  /// @brief Returns all registered main-menu actions.
   QVector<RegisteredMenuAction> menuActions() const;
-  // Returns all registered status-bar items.
+  /// @brief Returns all registered status-bar items.
   QVector<PluginStatusItem> statusItems() const;
-  // Returns registered context-menu actions, optionally filtered by `surface`.
+  /// @brief Returns registered context-menu actions, optionally filtered by `surface`.
+  /// @param surface Target IDE surface enum (`0` returns all surfaces).
   QVector<RegisteredContextAction> contextActions(GridLockContextSurface surface = 0) const;
-  // Returns context-menu actions matching `surface` and `filterTarget`.
+  /// @brief Returns context-menu actions matching `surface` and `filterTarget`.
+  /// @param surface Target IDE surface enum.
+  /// @param filterTarget Type, symbol, or file string matched against action regexes.
   QVector<RegisteredContextAction> matchingContextActions(GridLockContextSurface surface,
                                                           const QString& filterTarget) const;
-  // Returns editor annotations registered by plugins, optionally filtered by
-  // `filePath`.
+  /// @brief Returns editor annotations registered by plugins, optionally filtered by `filePath`.
+  /// @param filePath Optional source path filter.
   QVector<PluginEditorAnnotation> editorAnnotations(const QString& filePath = QString()) const;
-  // Returns all active plugin report panels.
+  /// @brief Returns all active plugin report panels.
   QVector<PluginReportPanel> reportPanels() const;
 
-  // Invokes a registered variable action callback with `varCtx` inside the
-  // bridge's re-entrancy scope.
+  /// @brief Invokes a registered variable action callback with `varCtx` inside the bridge's re-entrancy scope.
+  /// @param actionId Registered variable action identifier.
+  /// @param varCtx Variable metadata payload passed to the plugin.
+  /// @returns `GRIDLOCK_OK` on success or an error status.
   GridLockStatus invokeVariableAction(const QString& actionId, const GridLockVariableContext& varCtx);
-  // Invokes a registered command action callback with `cmdSpec`.
+  /// @brief Invokes a registered command action callback with `cmdSpec`.
+  /// @param commandId Registered command identifier.
+  /// @param cmdSpec Command invocation arguments.
+  /// @returns `GRIDLOCK_OK` on success or an error status.
   GridLockStatus invokeCommandAction(const QString& commandId, const GridLockCommandSpec& cmdSpec);
-  // Invokes a registered menu action callback with `cmdSpec`.
+  /// @brief Invokes a registered menu action callback with `cmdSpec`.
+  /// @param actionId Registered menu action identifier.
+  /// @param cmdSpec Command invocation arguments.
+  /// @returns `GRIDLOCK_OK` on success or an error status.
   GridLockStatus invokeMenuAction(const QString& actionId, const GridLockCommandSpec& cmdSpec);
-  // Invokes the click callback attached to status-bar item `itemId`.
+  /// @brief Invokes the click callback attached to status-bar item `itemId`.
+  /// @param itemId Registered status item identifier.
+  /// @returns `GRIDLOCK_OK` on success or an error status.
   GridLockStatus invokeStatusItem(const QString& itemId);
-  // Invokes a registered context-menu action callback with `surfaceCtx`.
+  /// @brief Invokes a registered context-menu action callback with `surfaceCtx`.
+  /// @param actionId Registered context action identifier.
+  /// @param surfaceCtx Target surface context payload.
+  /// @returns `GRIDLOCK_OK` on success or an error status.
   GridLockStatus invokeContextAction(const QString& actionId, const GridLockSurfaceContext& surfaceCtx);
 
  signals:
-  // Emitted when a plugin logs a message through `core->log_message`.
+  /// @brief Emitted when a plugin logs a message through `core->log_message`.
   void pluginLogReceived(const QString& pluginId, int level, const QString& message);
-  // Emitted when a plugin publishes a structured JSON telemetry event.
+  /// @brief Emitted when a plugin publishes a structured JSON telemetry event.
   void structuredEventEmitted(const QString& channel, const QString& jsonPayload);
-  // Emitted when variable or command action registries change.
+  /// @brief Emitted when variable or command action registries change.
   void registeredActionsChanged();
-  // Emitted synchronously to request a host message box on the GUI thread.
+  /// @brief Emitted synchronously to request a host message box on the GUI thread.
   void messageBoxRequested(const QString& pluginId, int severity, int buttons,
                            const QString& title, const QString& body,
                            int32_t* outResult, bool* outHandled);
-  // Emitted synchronously to request a host text-input dialog on the GUI
-  // thread.
+  /// @brief Emitted synchronously to request a host text-input dialog on the GUI thread.
   void promptInputRequested(const QString& pluginId, const QString& title, const QString& label,
                             const QString& defaultValue, QString* outValue,
                             bool* outAccepted, bool* outHandled);
-  // Emitted when a plugin requests a transient toast notification.
+  /// @brief Emitted when a plugin requests a transient toast notification.
   void toastRequested(const QString& pluginId, int severity, const QString& title,
                       const QString& body, int durationMs);
-  // Emitted when plugin menu registrations change.
+  /// @brief Emitted when plugin menu registrations change.
   void menuActionsChanged();
-  // Emitted when a plugin inserts or updates a status-bar item.
+  /// @brief Emitted when a plugin inserts or updates a status-bar item.
   void statusItemUpdated(const gridlock::core::plugins::PluginStatusItem& item);
-  // Emitted when a plugin removes a status-bar item.
+  /// @brief Emitted when a plugin removes a status-bar item.
   void statusItemRemoved(const QString& pluginId, const QString& itemId);
-  // Emitted when plugin context-menu registrations change.
+  /// @brief Emitted when plugin context-menu registrations change.
   void contextActionsChanged();
-  // Emitted when a plugin requests source editor navigation to `filePath`.
+  /// @brief Emitted when a plugin requests source editor navigation to `filePath`.
   void navigateRequested(const QString& pluginId, const QString& filePath, int line, int column);
-  // Emitted when a plugin inserts or updates an editor annotation.
+  /// @brief Emitted when a plugin inserts or updates an editor annotation.
   void editorAnnotationUpdated(const gridlock::core::plugins::PluginEditorAnnotation& annotation);
-  // Emitted when a plugin clears editor annotations matching `idPrefix`.
+  /// @brief Emitted when a plugin clears editor annotations matching `idPrefix`.
   void editorAnnotationsCleared(const QString& pluginId, const QString& idPrefix);
-  // Emitted synchronously to populate `outTheme` from the active `ThemeManager`.
+  /// @brief Emitted synchronously to populate `outTheme` from the active `ThemeManager`.
   void themeInfoRequested(GridLockThemeInfo* outTheme, bool* outHandled);
-  // Emitted when a plugin publishes or updates a dockable report panel.
+  /// @brief Emitted when a plugin publishes or updates a dockable report panel.
   void reportViewPublished(const gridlock::core::plugins::PluginReportPanel& panel);
-  // Emitted when a plugin closes a dockable report panel.
+  /// @brief Emitted when a plugin closes a dockable report panel.
   void reportViewClosed(const QString& pluginId, const QString& panelId);
 
  private:

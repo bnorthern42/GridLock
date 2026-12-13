@@ -151,15 +151,15 @@ struct BreakpointConfig {
   bool autoContinue = false; ///< When true, immediately issues `-exec-continue` after logging/callback.
 };
 
-// Singleton facade bridging global `config.toml`, workspace `.gridlock/*.toml` files,
-// and unified `QSettings` INI stores (`workstation.conf` and `debugger.conf`).
-// Directory resolution obeys `--config-dir` > `GRIDLOCK_CONFIG_DIR` >
-// `GRIDLOCK_TEST_CONFIG_DIR` > `~/.config/gridlock` so headless tests stay isolated.
-// TOML writes use atomic temporary-file renames (`QSaveFile`) to prevent corruption on
-// crash. Live UI observer lists store `QPointer<QObject>` contexts and snapshot before
-// dispatching so callbacks can safely register or destroy widgets during notification.
-// Workspace plugin binaries default to untrusted unless their canonical path and SHA-256
-// digest match `[plugins.trusted_workspace_binaries]`.
+/// @brief Singleton facade bridging TOML configs and QSettings INI stores.
+/// @par Persistence & Security
+/// Directory resolution obeys `--config-dir` > `GRIDLOCK_CONFIG_DIR` >
+/// `GRIDLOCK_TEST_CONFIG_DIR` > `~/.config/gridlock` so headless tests stay isolated.
+/// TOML writes use atomic temporary-file renames (`QSaveFile`) to prevent corruption on
+/// crash. Live UI observer lists store `QPointer<QObject>` contexts and snapshot before
+/// dispatching so callbacks can safely register or destroy widgets during notification.
+/// Workspace plugin binaries default to untrusted unless their canonical path and SHA-256
+/// digest match `[plugins.trusted_workspace_binaries]`.
 class ConfigManager {
  public:
   /**
@@ -492,32 +492,35 @@ class ConfigManager {
     const QString base = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
     return (base.isEmpty() ? (QDir::homePath() + QStringLiteral("/.config")) : base) + QStringLiteral("/gridlock");
   }
-  // Returns mutable reference to the process-wide `--config-dir` path override.
+  /// @brief Returns mutable reference to the process-wide `--config-dir` path override.
   static QString& s_configDirOverride() { static QString p; return p; }
-  // Returns the canonical INI path for workstation preferences (`workstation.conf`).
+  /// @brief Returns the canonical INI path for workstation preferences (`workstation.conf`).
   static QString workstationSettingsPath() { return configDirectory() + QStringLiteral("/workstation.conf"); }
-  // Returns the canonical INI path for debugger preferences (`debugger.conf`).
+  /// @brief Returns the canonical INI path for debugger preferences (`debugger.conf`).
   static QString debuggerSettingsPath() { return configDirectory() + QStringLiteral("/debugger.conf"); }
-  // Returns the active global `config.toml` file path.
+  /// @brief Returns the active global `config.toml` file path.
   QString configFilePath() const { return m_globalConfigPath; }
 
-  // Returns deduplicated existing recent session/workspace paths (most recent first, max 10).
+  /// @brief Returns deduplicated existing recent session/workspace paths (most recent first, max 10).
   QStringList recentSessions() const;
-  // Records `path` at index 0 of `recent_sessions` in `config.toml` and flushes immediately.
+  /// @brief Records `path` at index 0 of `recent_sessions` in `config.toml` and flushes immediately.
+  /// @param path Session or workspace directory path to record.
   void recordRecentSession(const QString& path);
-  // Clears all persisted recent session entries from `config.toml` and INI settings.
+  /// @brief Clears all persisted recent session entries from `config.toml` and INI settings.
   void clearRecentSessions();
 
-  // Returns the persistent GDB console command history file path.
+  /// @brief Returns the persistent GDB console command history file path.
   QString gdbHistoryFilePath() const { return resolveGdbHistoryFilePath(); }
-  // Overrides the GDB console history path for isolated tests (empty restores default).
+  /// @brief Overrides the GDB console history path for isolated tests (empty restores default).
+  /// @param path Custom history file path, or empty string to restore default.
   void setGdbHistoryFilePathOverride(const QString& path) { s_gdbHistoryPathOverride() = path; }
-  // Resolves the active GDB history file path without constructing `ConfigManager::instance()`.
+  /// @brief Resolves the active GDB history file path without constructing `ConfigManager::instance()`.
+  /// @returns Resolved filesystem path to the GDB command history file.
   static QString resolveGdbHistoryFilePath() {
     if (!s_gdbHistoryPathOverride().trimmed().isEmpty()) return s_gdbHistoryPathOverride().trimmed();
     return configDirectory() + QStringLiteral("/gdb_history");
   }
-  // Returns mutable reference to the test-only GDB history path override.
+  /// @brief Returns mutable reference to the test-only GDB history path override.
   static QString& s_gdbHistoryPathOverride() { static QString p; return p; }
 
   /** @brief Registers a `QPointer`-guarded listener invoked whenever `hpc/enable_slurm_menu` changes. */

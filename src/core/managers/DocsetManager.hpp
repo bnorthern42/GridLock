@@ -22,60 +22,63 @@
 
 namespace gridlock::core {
 
-// Polarity-aware palette and typography tokens injected into generated reference HTML pages.
-// Synchronized from `ThemeManager::activePalette()` so built-in manuals, docset pages,
-// and formatted `man` output adapt immediately on live light/dark theme switches.
+/// @brief Polarity-aware palette and typography tokens injected into generated reference HTML pages.
+///
+/// Synchronized from `ThemeManager::activePalette()` so built-in manuals, docset pages,
+/// and formatted `man` output adapt immediately on live light/dark theme switches.
 struct DocsetThemePalette {
-    // Document background color hex.
+    /// @brief Document background color hex.
     QString canvasHex = QStringLiteral("#16181d");
-    // Code-block and callout card surface hex.
+    /// @brief Code-block and callout card surface hex.
     QString surfaceHex = QStringLiteral("#1e222a");
-    // Alternating table row tint hex.
+    /// @brief Alternating table row tint hex.
     QString altRowHex = QStringLiteral("#1b1e24");
-    // Table rule and box border hex.
+    /// @brief Table rule and box border hex.
     QString borderHex = QStringLiteral("#2c313a");
-    // Primary body prose foreground hex.
+    /// @brief Primary body prose foreground hex.
     QString textHex = QStringLiteral("#d7dae0");
-    // Secondary caption and parameter note foreground hex.
+    /// @brief Secondary caption and parameter note foreground hex.
     QString mutedTextHex = QStringLiteral("#abb2bf");
-    // Link and heading highlight hex.
+    /// @brief Link and heading highlight hex.
     QString accentHex = QStringLiteral("#528bff");
-    // Signature keyword and badge accent hex.
+    /// @brief Signature keyword and badge accent hex.
     QString infoHex = QStringLiteral("#61afef");
-    // Return-value and success badge accent hex.
+    /// @brief Return-value and success badge accent hex.
     QString successHex = QStringLiteral("#98c379");
-    // Caution and deprecation notice accent hex.
+    /// @brief Caution and deprecation notice accent hex.
     QString warningHex = QStringLiteral("#e5c07b");
-    // CSS `font-family` stack for headings and prose.
+    /// @brief CSS `font-family` stack for headings and prose.
     QString uiFontCss = QStringLiteral("'Inter', sans-serif");
-    // CSS `font-family` stack for `<pre>` and `<code>` blocks.
+    /// @brief CSS `font-family` stack for `<pre>` and `<code>` blocks.
     QString codeFontCss = QStringLiteral("'JetBrains Mono', monospace");
 };
 
-// Resolved documentation entry from offline SQLite docsets, built-in manuals, or ISA tables.
+/// @brief Resolved documentation entry from offline SQLite docsets, built-in manuals, or ISA tables.
 struct DocsetEntry {
-    // Raw symbol or instruction mnemonic name.
+    /// @brief Raw symbol or instruction mnemonic name.
     QString name;
-    // Canonical display title shown in the Reference Manual header.
+    /// @brief Canonical display title shown in the Reference Manual header.
     QString title;
-    // Entry classification (`"Function"`, `"Instruction"`, `"Macro"`, etc.).
+    /// @brief Entry classification (`"Function"`, `"Instruction"`, `"Macro"`, etc.).
     QString type;
-    // Absolute HTML file path inside a `.docset` bundle (may include `#anchor`).
+    /// @brief Absolute HTML file path inside a `.docset` bundle (may include `#anchor`).
     QString path;
-    // Originating docset bundle name without the `.docset` suffix.
+    /// @brief Originating docset bundle name without the `.docset` suffix.
     QString docsetName;
-    // Theme-styled HTML document ready for `QTextBrowser::setHtml`.
+    /// @brief Theme-styled HTML document ready for `QTextBrowser::setHtml`.
     QString htmlContent;
 
-    // Returns true when `name` is non-empty and either `path` or `htmlContent` is populated.
+    /// @brief Returns true when `name` is non-empty and either `path` or `htmlContent` is populated.
     bool isValid() const { return !name.isEmpty() && (!path.isEmpty() || !htmlContent.isEmpty()); }
 };
 
-// Process-wide singleton indexing offline Dash/Zeal `.docset` SQLite bundles and built-in manuals.
-// Attaches up to 10 `docSet.dsidx` databases into a single in-memory `QSqlDatabase`
-// connection on the GUI thread (`Qt6::Sql` optional; degrades gracefully to built-in
-// MPI/POSIX/x86_64 reference pages and `man` lookups when SQL is disabled or a bundle
-// is corrupt). `suggestDocsets` scans project headers off-thread via `QtConcurrent`.
+/// @brief Process-wide singleton indexing offline Dash/Zeal `.docset` SQLite bundles and built-in manuals.
+///
+/// @par SQLite & Threading Contract
+/// Attaches up to 10 `docSet.dsidx` databases into a single in-memory `QSqlDatabase`
+/// connection on the GUI thread (`Qt6::Sql` optional; degrades gracefully to built-in
+/// MPI/POSIX/x86_64 reference pages and async `man` lookups when SQL is disabled or a
+/// bundle is corrupt). `suggestDocsets()` scans project headers off-thread via `QtConcurrent`.
 class DocsetManager : public QObject {
     Q_OBJECT
 public:

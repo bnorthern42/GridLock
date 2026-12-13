@@ -1,5 +1,7 @@
-// Pure helper functions for `VariableTreeModel` expression paths, tooltips,
-// and composite or pointer type detection.
+/**
+ * @file VariableFormatters.hpp
+ * @brief Pure helper functions for @ref VariableTreeModel expression paths, tooltips, and type detection.
+ */
 
 #pragma once
 
@@ -10,8 +12,7 @@
 
 namespace gridlock::models {
 
-// Returns true when `node` holds a `{...}` aggregate value or positive backend
-// child count / DAP `variablesReference`.
+/// @brief Returns true when @p node holds a `{...}` aggregate value or positive backend child count / DAP `variablesReference`.
 inline bool isCompositeVariableNode(const VariableNode* node) {
   if (!node) {
     return false;
@@ -27,9 +28,9 @@ inline bool isCompositeVariableNode(const VariableNode* node) {
           trimmed.contains(QLatin1Char('{')));
 }
 
-// Returns true when `type` denotes a data or function pointer type after
-// stripping trailing cv- and `restrict` qualifiers (excluding C++
-// pointer-to-member `::*`).
+/// @brief Returns true when @p type denotes a data or function pointer type after stripping trailing cv- and `restrict` qualifiers.
+///
+/// Excludes C++ pointer-to-member (`::*`) declarators.
 inline bool isPointerTypeString(QString type) {
   type = type.trimmed();
   while (type.endsWith(QLatin1String("const")) ||
@@ -48,10 +49,10 @@ inline bool isPointerTypeString(QString type) {
   return type.endsWith(QLatin1Char('*')) && !type.endsWith(QStringLiteral("::*"));
 }
 
-// Builds a GDB/C++-evaluable expression path by walking `node`'s ancestor
-// chain up to `rootNode`, skipping synthetic C++ access-specifier nodes
-// (`public`/`private`/`protected`) and returning `watchExpression` verbatim
-// when present.
+/// @brief Builds a GDB/C++-evaluable expression path by walking @p node's ancestor chain up to @p rootNode.
+///
+/// Skips synthetic C++ access-specifier nodes (`public`/`private`/`protected`) and returns
+/// `node->watchExpression` verbatim when present.
 inline QString buildNodeExpressionPath(const VariableNode* node,
                                        const VariableNode* rootNode) {
   if (!node || node == rootNode) {
@@ -94,8 +95,7 @@ inline QString buildNodeExpressionPath(const VariableNode* node,
   return expr;
 }
 
-// Returns true when a variable with `type` and `value` warrants a background
-// `&symbol` address query for memory and pointer-graph inspection.
+/// @brief Returns true when a variable with @p type and @p value warrants a background `&symbol` address query.
 inline bool requiresAddressEvaluation(const QString& value,
                                       const QString& type) {
   return value == QLatin1String("{...}") ||
@@ -106,8 +106,7 @@ inline bool requiresAddressEvaluation(const QString& value,
          type.contains(QStringLiteral("MPI_"));
 }
 
-// Formats a multi-line variable tooltip showing `key`, `type`, `value`, and
-// `previousValue` when `mutated` is true.
+/// @brief Formats a multi-line variable tooltip showing @p key, @p type, @p value, and @p previousValue when @p mutated is true.
 inline QString formatVariableTooltip(const QString& key, const QString& type,
                                      const QString& value, bool mutated,
                                      const QString& previousValue) {

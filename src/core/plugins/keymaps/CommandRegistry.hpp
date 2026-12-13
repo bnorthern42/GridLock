@@ -1,5 +1,5 @@
-// Named command catalog shared by `KeymapTrieEngine` and
-// `CommandPaletteDialog`.
+/// @file CommandRegistry.hpp
+/// @brief Named command catalog shared by `KeymapTrieEngine` and `CommandPaletteDialog`.
 
 #pragma once
 
@@ -16,85 +16,103 @@
 
 namespace gridlock::core::plugins {
 
-// Metadata and C99 callback descriptor for a registered v2.0 plugin command.
+/// @brief Metadata and C99 callback descriptor for a registered v2.0 plugin command.
 struct RegisteredPluginCommand {
-  // Numeric plugin ID that registered this command.
+  /// @brief Numeric plugin ID that registered this command.
   uint32_t ownerPluginId = 0u;
-  // String plugin identifier.
+  /// @brief String plugin identifier.
   QString pluginIdStr;
-  // Human-readable plugin name displayed as palette source metadata.
+  /// @brief Human-readable plugin name displayed as palette source metadata.
   QString pluginDisplayName;
-  // Unique command identifier (for example `"myplugin.inspect_mesh"`).
+  /// @brief Unique command identifier (for example `"myplugin.inspect_mesh"`).
   QString commandId;
-  // Display title shown in the Command Palette.
+  /// @brief Display title shown in the Command Palette.
   QString title;
-  // Optional one-line description shown in palette results.
+  /// @brief Optional one-line description shown in palette results.
   QString description;
-  // When true, omitted from user-facing menus and palette listings while
-  // remaining invokable by keymaps or scripts.
+  /// @brief When true, omitted from user-facing menus and palette listings while remaining invokable by keymaps or scripts.
   bool hiddenFromMenu = false;
-  // C99 callback executed when the command is invoked.
+  /// @brief C99 callback executed when the command is invoked.
   gridlock_command_fn_t callback = nullptr;
-  // Opaque plugin-owned context pointer forwarded to `callback`.
+  /// @brief Opaque plugin-owned context pointer forwarded to `callback`.
   void* pluginCtx = nullptr;
 };
 
-// Alias for `RegisteredPluginCommand`.
+/// @brief Alias for `RegisteredPluginCommand`.
 using PluginCommandEntry = RegisteredPluginCommand;
 
-// Thread-safe registry of v2.0 plugin commands surfaced in
-// `CommandPaletteDialog` and invoked by `KeymapTrieEngine`.
-//
-// `invokeCommand()` copies the callback descriptor under `m_mutex` and releases
-// the lock before executing the plugin callback so commands can register or
-// invoke other commands re-entrantly without deadlocking.
+/// @brief Thread-safe registry of v2.0 plugin commands surfaced in `CommandPaletteDialog` and invoked by `KeymapTrieEngine`.
+/// @par Re-Entrancy
+/// `invokeCommand()` copies the callback descriptor under `m_mutex` and releases the lock before
+/// executing the plugin callback so commands can register or invoke other commands re-entrantly
+/// without deadlocking.
 class CommandRegistry : public QObject, public IPluginSubsystem {
   Q_OBJECT
 
  public:
-  // Constructs an empty command registry owned by `parent`.
+  /// @brief Constructs an empty command registry owned by `parent`.
+  /// @param parent Optional Qt parent object.
   explicit CommandRegistry(QObject* parent = nullptr);
 
-  // Default virtual destructor.
+  /// @brief Default virtual destructor.
   ~CommandRegistry() override = default;
 
-  // Removes all commands registered by `numericPluginId`.
+  /// @brief Removes all commands registered by `numericPluginId`.
+  /// @param numericPluginId Host-assigned numeric plugin identifier.
+  /// @param pluginId Canonical UTF-8 plugin identifier string.
   void onPluginUnloading(uint32_t numericPluginId, const QString& pluginId) override;
 
-  // Clears all registered commands and emits `commandsChanged()`.
+  /// @brief Clears all registered commands and emits `commandsChanged()`.
   void clearAll() override;
 
-  // Registers or replaces a plugin command described by `desc`.
+  /// @brief Registers or replaces a plugin command described by `desc`.
+  /// @param ownerPluginId Numeric plugin ID of the registering plugin.
+  /// @param pluginIdStr Canonical string ID of the registering plugin.
+  /// @param desc C99 command registration descriptor.
+  /// @returns `GRIDLOCK_OK` on success, or an error status if `desc` is invalid.
   GridLockStatus registerCommand(uint32_t ownerPluginId,
                                  const QString& pluginIdStr,
                                  const gridlock_command_desc_t* desc);
 
-  // Removes `commandId` owned by `ownerPluginId`.
+  /// @brief Removes `commandId` owned by `ownerPluginId`.
+  /// @param ownerPluginId Numeric plugin ID of the owning plugin.
+  /// @param commandId Unique command identifier to unregister.
+  /// @returns `GRIDLOCK_OK` on removal, or `GRIDLOCK_ERR_NOT_FOUND` if absent.
   GridLockStatus unregisterCommand(uint32_t ownerPluginId, const QString& commandId);
 
-  // Executes `commandId` with optional UTF-8 `args`, returning
-  // `GRIDLOCK_ERR_NOT_FOUND` if unregistered.
+  /// @brief Executes `commandId` with optional UTF-8 `args`.
+  /// @param commandId Registered command identifier to execute.
+  /// @param args Optional argument payload forwarded to the command callback.
+  /// @returns `GRIDLOCK_OK` on success, or `GRIDLOCK_ERR_NOT_FOUND` if unregistered.
   GridLockStatus invokeCommand(const QString& commandId, const QString& args = QString());
 
-  // Alias for `invokeCommand(commandId, args)`.
+  /// @brief Alias for `invokeCommand(commandId, args)`.
+  /// @param commandId Registered command identifier to execute.
+  /// @param args Optional argument payload forwarded to the command callback.
+  /// @returns `GRIDLOCK_OK` on success, or `GRIDLOCK_ERR_NOT_FOUND` if unregistered.
   GridLockStatus executeCommand(const QString& commandId, const QString& args = QString()) {
     return invokeCommand(commandId, args);
   }
 
-  // Updates `pluginIdStr` and `pluginDisplayName` on all commands owned by
-  // `numericPluginId` after plugin descriptor metadata is finalized.
+  /// @brief Updates `pluginIdStr` and `pluginDisplayName` on all commands owned by `numericPluginId` after plugin descriptor metadata is finalized.
+  /// @param numericPluginId Numeric plugin identifier.
+  /// @param pluginIdStr Finalized canonical plugin ID string.
+  /// @param pluginDisplayName Human-readable plugin display name.
   void updatePluginIdentity(uint32_t numericPluginId,
                             const QString& pluginIdStr,
                             const QString& pluginDisplayName);
 
-  // Returns a thread-safe snapshot of all registered plugin commands.
+  /// @brief Returns a thread-safe snapshot of all registered plugin commands.
+  /// @returns Copy of the registered command vector.
   QVector<RegisteredPluginCommand> commands() const;
 
-  // Returns true when `commandId` is currently registered.
+  /// @brief Returns true when `commandId` is currently registered.
+  /// @param commandId Command identifier to look up.
+  /// @returns True if registered.
   bool hasCommand(const QString& commandId) const;
 
  signals:
-  // Emitted whenever commands are registered, unregistered, or cleared.
+  /// @brief Emitted whenever commands are registered, unregistered, or cleared.
   void commandsChanged();
 
  private:

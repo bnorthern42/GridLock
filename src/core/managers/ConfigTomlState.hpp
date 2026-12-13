@@ -9,10 +9,11 @@
 
 namespace gridlock::core {
 
-// Pimpl wrapper holding the parsed global `config.toml` table owned by `ConfigManager`.
-// Isolates `<toml++/toml.h>` parse templates from headers that only include `ConfigManager.hpp`.
+/// @brief Pimpl wrapper holding the parsed global `config.toml` table owned by @ref ConfigManager.
+///
+/// Isolates `<toml++/toml.h>` parse templates from headers that only include `ConfigManager.hpp`.
 struct ConfigTomlState {
-  // In-memory root TOML table synchronized with `ConfigManager::configFilePath()`.
+  /// @brief In-memory root TOML table synchronized with `ConfigManager::configFilePath()`.
   toml::table config;
 };
 

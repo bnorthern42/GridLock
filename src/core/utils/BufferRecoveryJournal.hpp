@@ -1,11 +1,5 @@
-// Crash-resilient unsaved-buffer recovery journal and defensive Qt state /
-// `compile_commands.json` validators.
-//
-// Persists atomic `0600` per-buffer recovery snapshots under
-// `AppLocalDataLocation/recovery/` keyed by SHA-256 of workspace root and
-// canonical path, tracks clean versus unclean session shutdowns via
-// `session.active`, and validates Qt layout blobs and compilation databases
-// defensively before deserialization.
+/// @file BufferRecoveryJournal.hpp
+/// @brief Crash-resilient unsaved-buffer recovery journal and defensive Qt state / `compile_commands.json` validators.
 
 #pragma once
 
@@ -16,96 +10,107 @@
 
 namespace gridlock::core::utils {
 
-// Serializable unsaved editor buffer snapshot stored in the recovery journal.
+/// @brief Serializable unsaved editor buffer snapshot stored in the recovery journal.
 struct BufferRecoveryEntry {
-  // Deterministic SHA-256 journal key computed by `computeJournalId()`.
+  /// @brief Deterministic SHA-256 journal key computed by `computeJournalId()`.
   QString journalId;
-  // Owning workspace root path (may be empty for standalone files).
+  /// @brief Owning workspace root path (may be empty for standalone files).
   QString workspaceRoot;
-  // Canonical or absolute path of the edited file on disk.
+  /// @brief Canonical or absolute path of the edited file on disk.
   QString originalPath;
-  // Unique identifier for untitled buffers not yet saved to disk.
+  /// @brief Unique identifier for untitled buffers not yet saved to disk.
   QString tempUntitledId;
-  // Full unsaved UTF-8 buffer contents.
+  /// @brief Full unsaved UTF-8 buffer contents.
   QString utf8Content;
-  // 1-based cursor line at snapshot time.
+  /// @brief 1-based cursor line at snapshot time.
   int cursorLine = 1;
-  // 0-based cursor column at snapshot time.
+  /// @brief 0-based cursor column at snapshot time.
   int cursorColumn = 0;
-  // ISO-8601 UTC timestamp of the snapshot write.
+  /// @brief ISO-8601 UTC timestamp of the snapshot write.
   QString utcTimestamp;
 };
 
-// Parsed translation-unit entry from a Clang/Meson/CMake
-// `compile_commands.json` database.
+/// @brief Parsed translation-unit entry from a Clang/Meson/CMake `compile_commands.json` database.
 struct CompileCommandEntry {
-  // Build working directory for the translation unit.
+  /// @brief Build working directory for the translation unit.
   QString directory;
-  // Source file path relative to `directory` or absolute.
+  /// @brief Source file path relative to `directory` or absolute.
   QString file;
-  // Raw shell command string (when `arguments` is not provided).
+  /// @brief Raw shell command string (when `arguments` is not provided).
   QString command;
-  // Tokenized compiler argument vector.
+  /// @brief Tokenized compiler argument vector.
   QStringList arguments;
 };
 
-// Atomic crash-recovery journal for unsaved editor buffers plus defensive Qt
-// state and JSON helpers.
-//
-// All snapshot files and session markers are written atomically with owner-only
-// `0600` permissions so sensitive source buffers are never exposed on shared
-// HPC filesystems.
+/// @brief Atomic crash-recovery journal for unsaved editor buffers plus defensive Qt state and JSON helpers.
+/// @par Security & Atomicity
+/// All snapshot files and session markers are written atomically with owner-only `0600` permissions
+/// under `AppLocalDataLocation/recovery/` so sensitive source buffers are never exposed on shared
+/// HPC filesystems.
 class BufferRecoveryJournal {
  public:
-  // Constructs a journal rooted at `overrideDir`, or
-  // `AppLocalDataLocation/recovery/` when empty.
+  /// @brief Constructs a journal rooted at `overrideDir`, or `AppLocalDataLocation/recovery/` when empty.
+  /// @param overrideDir Optional custom directory path for isolated tests.
   explicit BufferRecoveryJournal(const QString& overrideDir = QString());
 
-  // Returns the directory storing recovery snapshots and `session.active`.
+  /// @brief Returns the directory storing recovery snapshots and `session.active`.
+  /// @returns Absolute recovery journal directory path.
   QString journalDirectory() const { return m_journalDir; }
 
-  // Creates the active-session marker (`session.active`) with `0600`
-  // permissions.
+  /// @brief Creates the active-session marker (`session.active`) with `0600` permissions.
+  /// @returns True if the marker was created cleanly.
   bool markSessionActive();
 
-  // Removes `session.active` during graceful application shutdown.
+  /// @brief Removes `session.active` during graceful application shutdown.
   void markCleanShutdown();
 
-  // Returns true when a previous run left `session.active` or pending recovery
-  // snapshots on disk.
+  /// @brief Returns true when a previous run left `session.active` or pending recovery snapshots on disk.
+  /// @returns True if unclean shutdown recovery data is present.
   bool hasUncleanShutdownMarker() const;
 
-  // Atomically writes a `0600` JSON recovery snapshot for dirty buffer `entry`.
+  /// @brief Atomically writes a `0600` JSON recovery snapshot for dirty buffer `entry`.
+  /// @param entry Buffer recovery snapshot payload.
+  /// @param errorOut Optional error message populated on write failure.
+  /// @returns True on atomic write success.
   bool recordSnapshot(const BufferRecoveryEntry& entry, QString* errorOut = nullptr);
 
-  // Removes the recovery snapshot associated with a saved or cleanly closed
-  // buffer.
+  /// @brief Removes the recovery snapshot associated with a saved or cleanly closed buffer.
+  /// @param workspaceRoot Owning workspace root path.
+  /// @param originalPath File path on disk.
+  /// @param tempUntitledId Untitled buffer ID when `originalPath` is empty.
+  /// @returns True if the snapshot was removed or absent.
   bool clearSnapshot(const QString& workspaceRoot,
                      const QString& originalPath,
                      const QString& tempUntitledId = QString());
 
-  // Lists all valid pending recovery snapshots, optionally filtered to
-  // `workspaceRootFilter`.
+  /// @brief Lists all valid pending recovery snapshots, optionally filtered to `workspaceRootFilter`.
+  /// @param workspaceRootFilter Optional workspace root path filter.
+  /// @returns Pending recovery snapshots.
   QVector<BufferRecoveryEntry> pendingSnapshots(const QString& workspaceRootFilter = QString()) const;
 
-  // Deletes all recovery snapshot files from the journal directory and returns
-  // the number removed.
+  /// @brief Deletes all recovery snapshot files from the journal directory and returns the number removed.
+  /// @returns Count of purged snapshot files.
   int purgeAll();
 
-  // Computes the deterministic SHA-256 journal key for a workspace plus
-  // original path or untitled buffer ID.
+  /// @brief Computes the deterministic SHA-256 journal key for a workspace plus original path or untitled buffer ID.
+  /// @param workspaceRoot Owning workspace root path.
+  /// @param originalPath File path on disk.
+  /// @param tempUntitledId Untitled buffer identifier.
+  /// @returns Deterministic SHA-256 hex key.
   static QString computeJournalId(const QString& workspaceRoot,
                                   const QString& originalPath,
                                   const QString& tempUntitledId = QString());
 
-  // Validates that a saved Qt `State_v9` or `QSplitter` blob is non-empty,
-  // within `maxBytes`, and begins with a plausible Qt state magic header before
-  // passing it to `restoreState()`.
+  /// @brief Validates that a saved Qt `State_v9` or `QSplitter` blob is non-empty, within `maxBytes`, and begins with a plausible Qt state magic header before passing it to `restoreState()`.
+  /// @param blob Serialized Qt state byte array.
+  /// @param maxBytes Maximum permitted blob size in bytes.
+  /// @returns True if `blob` passes structural sanity checks.
   static bool isPlausibleQtStateBlob(const QByteArray& blob, qint64 maxBytes = 1024 * 1024);
 
-  // Defensively parses `compile_commands.json` at `filePath`, filtering
-  // malformed entries and returning an empty list with `warningOut` on invalid
-  // JSON, non-array roots, or unreadable files.
+  /// @brief Defensively parses `compile_commands.json` at `filePath`, filtering malformed entries.
+  /// @param filePath Path to `compile_commands.json`.
+  /// @param warningOut Optional warning message populated on invalid JSON, non-array roots, or unreadable files.
+  /// @returns Valid parsed `CompileCommandEntry` records (empty on error).
   static QVector<CompileCommandEntry> parseCompileCommandsJson(const QString& filePath,
                                                                QString* warningOut = nullptr);
 

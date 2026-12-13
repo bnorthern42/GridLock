@@ -1,7 +1,8 @@
-/*
- * plugin_api.h - GridLock Native Plugin ABI v2.0 Root Vtable & Descriptor
+/**
+ * @file plugin_api.h
+ * @brief GridLock Native Plugin ABI v2.0 root host vtable and plugin descriptor.
  *
- * Modular pure-C99 host vtable (`GRIDLOCK_PLUGIN_API_VERSION = 0x00020000u`)
+ * Modular pure-C99 host vtable (@ref GRIDLOCK_PLUGIN_API_VERSION = `0x00020000u`)
  * exposing composable sub-tables for core services, virtual buffers & extmarks,
  * modal/chorded keymaps & commands, ordered/vetoable autocmds, debugger/MPI,
  * workstation UI surfaces, and marks/registers/diagnostics.
@@ -22,138 +23,185 @@
 extern "C" {
 #endif
 
-// Major ABI version encoded into `GRIDLOCK_PLUGIN_API_VERSION`.
-// Incompatible vtable or struct layout changes increment this value.
+/// @brief Major ABI version encoded into @ref GRIDLOCK_PLUGIN_API_VERSION.
+///
+/// Incompatible vtable or struct layout changes increment this value.
 #define GRIDLOCK_PLUGIN_ABI_MAJOR 2u
-// Minor ABI version encoded into `GRIDLOCK_PLUGIN_API_VERSION`.
-// Backwards-compatible field or vtable additions increment this value.
+/// @brief Minor ABI version encoded into @ref GRIDLOCK_PLUGIN_API_VERSION.
+///
+/// Backwards-compatible field or vtable additions increment this value.
 #define GRIDLOCK_PLUGIN_ABI_MINOR 0u
-// Packed 32-bit plugin ABI v2.0 version constant (`0x00020000u`).
+/// @brief Packed 32-bit plugin ABI v2.0 version constant (`0x00020000u`).
 #define GRIDLOCK_PLUGIN_API_VERSION \
   GRIDLOCK_MAKE_API_VERSION(GRIDLOCK_PLUGIN_ABI_MAJOR, GRIDLOCK_PLUGIN_ABI_MINOR)
 
-// Required C entrypoint symbol resolved via `dlsym`/`GetProcAddress` on load.
+/// @brief Required C entrypoint symbol resolved via `dlsym` / `GetProcAddress` on load.
 #define GRIDLOCK_PLUGIN_INIT_SYMBOL "gridlock_plugin_init"
 
-// Forward alias for the root host service vtable passed to `gridlock_plugin_init`.
+/// @brief Forward alias for the root host service vtable passed to @ref gridlock_plugin_init.
 typedef struct gridlock_host_api_s gridlock_host_api_t;
-// Forward alias for the plugin metadata and lifecycle callback descriptor.
+/// @brief Forward alias for the plugin metadata and lifecycle callback descriptor.
 typedef struct gridlock_plugin_descriptor_s gridlock_plugin_descriptor_t;
 
-// Root host service vtable passed into `gridlock_plugin_init`.
-// Plugins must verify `api_version` (`GRIDLOCK_API_VERSION_MAJOR == 2`) and
-// `struct_size >= sizeof(gridlock_host_api_t)` before dereferencing sub-tables.
-// Sub-table pointers are valid for the lifetime of the loaded plugin and must
-// only be invoked on the host GUI thread unless a specific sub-table documents
-// otherwise; pass `host_ctx` back unchanged to every sub-table function.
+/// @brief Root host service vtable passed into @ref gridlock_plugin_init.
+///
+/// @par ABI v2.0 Contract
+/// Plugins must verify `GRIDLOCK_API_VERSION_MAJOR(host->api_version) == 2` and
+/// `host->struct_size >= sizeof(gridlock_host_api_t)` before dereferencing any sub-table.
+///
+/// @par Threading & Lifetime
+/// Sub-table pointers remain valid for the entire lifetime of the loaded plugin and must
+/// be invoked only on the host GUI thread unless a specific sub-table documents otherwise.
+/// Always forward `host_ctx` unchanged as the first argument to every sub-table call.
 struct gridlock_host_api_s {
-  // Host ABI version packed with `GRIDLOCK_MAKE_API_VERSION`.
+  /// @brief Host ABI version packed with @ref GRIDLOCK_MAKE_API_VERSION.
   uint32_t api_version;
-  // Byte size of `gridlock_host_api_t` populated by the host.
+  /// @brief Byte size of @ref gridlock_host_api_t populated by the host.
   uint32_t struct_size;
-  // Opaque host handle forwarded as the first argument to every sub-table call.
+  /// @brief Opaque host handle forwarded as the first argument to every sub-table call.
   void* host_ctx;
-  // Core memory allocation, logging, workspace paths, trust, and timers.
+  /// @brief Core memory allocation, logging, workspace paths, trust, and timers.
   const gridlock_core_api_t* core;
-  // Virtual buffer CRUD, cursor/selection control, extmarks, and virtual lines.
+  /// @brief Virtual buffer CRUD, cursor/selection control, extmarks, and virtual lines.
   const gridlock_buf_api_t* buf;
-  // Command registration, modal/chorded keymaps, and editor mode control.
+  /// @brief Command registration, modal/chorded keymaps, and editor mode control.
   const gridlock_keymap_api_t* keymap;
-  // Priority-ordered and vetoable host lifecycle event subscriptions.
+  /// @brief Priority-ordered and vetoable host lifecycle event subscriptions.
   const gridlock_autocmd_api_t* autocmd;
-  // Debugger/MPI queries, expression evaluation, memory I/O, and visualizers.
+  /// @brief Debugger/MPI queries, expression evaluation, memory I/O, and visualizers.
   const gridlock_dbg_api_t* dbg;
-  // Declarative panels, popups, status segments, prompts, and 2D canvases.
+  /// @brief Declarative panels, popups, status segments, prompts, and 2D canvases.
   const gridlock_ui_api_t* ui;
-  // Cross-file Vim marks and named text registers.
+  /// @brief Cross-file Vim marks and named text registers.
   const gridlock_marks_regs_api_t* marks_regs;
-  // Namespaced per-buffer diagnostic squiggles and messages.
+  /// @brief Namespaced per-buffer diagnostic squiggles and messages.
   const gridlock_diag_api_t* diag;
-  // Zero-initialized padding reserved for future ABI v2.x sub-tables.
+  /// @brief Zero-initialized padding reserved for future ABI v2.x sub-tables.
   void* reserved[4];
 };
 
-// Lifecycle hook invoked on the GUI thread when a debug session starts.
-// `rank_count` reports the active MPI rank count (1 for serial targets).
+/// @brief Lifecycle hook invoked on the GUI thread when a debug session starts.
+///
+/// @param[in] plugin_ctx Opaque plugin state pointer from @ref gridlock_plugin_descriptor_t.
+/// @param[in] host Root host service vtable.
+/// @param[in] rank_count Active MPI rank count (`1` for serial targets).
+/// @returns @ref GRIDLOCK_OK on success or a negative @ref GridLockStatusCode.
 typedef GridLockStatus (GRIDLOCK_CALL *GridLockSessionStartCallback)(
     void* plugin_ctx,
     const gridlock_host_api_t* host,
     int32_t rank_count);
 
-// Lifecycle hook invoked on the GUI thread when a debugged rank stops.
-// `stop_info` is borrowed only for the duration of the callback.
+/// @brief Lifecycle hook invoked on the GUI thread when a debugged rank stops.
+///
+/// @param[in] plugin_ctx Opaque plugin state pointer from @ref gridlock_plugin_descriptor_t.
+/// @param[in] host Root host service vtable.
+/// @param[in] stop_info Borrowed stop payload valid only for the duration of the callback.
+/// @returns @ref GRIDLOCK_OK on success or a negative @ref GridLockStatusCode.
 typedef GridLockStatus (GRIDLOCK_CALL *GridLockRankStoppedCallback)(
     void* plugin_ctx,
     const gridlock_host_api_t* host,
     const GridLockStopInfo* stop_info);
 
-// Lifecycle hook invoked on the GUI thread when the active debug session ends.
+/// @brief Lifecycle hook invoked on the GUI thread when the active debug session ends.
+///
+/// @param[in] plugin_ctx Opaque plugin state pointer from @ref gridlock_plugin_descriptor_t.
+/// @param[in] host Root host service vtable.
+/// @returns @ref GRIDLOCK_OK on success or a negative @ref GridLockStatusCode.
 typedef GridLockStatus (GRIDLOCK_CALL *GridLockSessionEndCallback)(
     void* plugin_ctx,
     const gridlock_host_api_t* host);
 
-// Teardown hook invoked before the host unloads the plugin shared library.
-// Implementations must release `plugin_ctx` and any host-allocated memory; the
-// host automatically revokes remaining autocmds, commands, panels, and timers.
+/// @brief Teardown hook invoked before the host unloads the plugin shared library.
+///
+/// Implementations must release `plugin_ctx` and any host-allocated memory; the host
+/// automatically revokes remaining autocmds, commands, panels, and deferred timers.
+///
+/// @param[in] plugin_ctx Opaque plugin state pointer to release.
+/// @param[in] host Root host service vtable.
 typedef void (GRIDLOCK_CALL *GridLockPluginShutdownCallback)(
     void* plugin_ctx,
     const gridlock_host_api_t* host);
 
-// Notification invoked on the GUI thread whenever the active theme changes.
-// `theme` is borrowed only for the duration of the callback.
+/// @brief Notification invoked on the GUI thread whenever the active theme changes.
+///
+/// @param[in] plugin_ctx Opaque plugin state pointer from @ref gridlock_plugin_descriptor_t.
+/// @param[in] theme Borrowed theme snapshot valid only for the duration of the callback.
 typedef void (GRIDLOCK_CALL *GridLockThemeChangedCallback)(
     void* plugin_ctx,
     const GridLockThemeInfo* theme);
 
-// Plugin identity and optional lifecycle callbacks populated by `gridlock_plugin_init`.
-// The host zeroes `out_desc` and sets `struct_size` prior to initialization; the
-// plugin must set `api_version = GRIDLOCK_PLUGIN_API_VERSION`, `struct_size`,
-// and non-empty static/long-lived UTF-8 strings for `plugin_id_utf8`,
-// `plugin_name_utf8`, and `plugin_version_utf8`. Unneeded callbacks stay NULL.
+/// @brief Plugin identity and optional lifecycle callbacks populated by @ref gridlock_plugin_init.
+///
+/// @par Initialization Contract
+/// The host zeroes `out_desc` and sets `struct_size` prior to initialization. The plugin
+/// must set `api_version = GRIDLOCK_PLUGIN_API_VERSION`, `struct_size`, and non-empty
+/// static or long-lived UTF-8 strings for `plugin_id_utf8`, `plugin_name_utf8`, and
+/// `plugin_version_utf8`. Unneeded callback pointers remain `NULL`.
 struct gridlock_plugin_descriptor_s {
-  // ABI version implemented by the plugin (`GRIDLOCK_PLUGIN_API_VERSION`).
+  /// @brief ABI version implemented by the plugin (@ref GRIDLOCK_PLUGIN_API_VERSION).
   uint32_t api_version;
-  // Byte size of `gridlock_plugin_descriptor_t` filled by the plugin.
+  /// @brief Byte size of @ref gridlock_plugin_descriptor_t filled by the plugin.
   uint32_t struct_size;
-  // Reserved bitmask; must be 0 in ABI v2.0.
+  /// @brief Reserved bitmask; must be `0` in ABI v2.0.
   uint32_t reserved_flags;
-  // Unique reverse-DNS or slug plugin identifier (UTF-8, required).
+  /// @brief Unique reverse-DNS or slug plugin identifier (UTF-8, required).
   const char* plugin_id_utf8;
-  // Human-readable plugin display name (UTF-8, required).
+  /// @brief Human-readable plugin display name (UTF-8, required).
   const char* plugin_name_utf8;
-  // Semantic version string such as `"1.0.0"` (UTF-8, required).
+  /// @brief Semantic version string such as `"1.0.0"` (UTF-8, required).
   const char* plugin_version_utf8;
-  // Short summary shown in the Plugins Manager (UTF-8, optional).
+  /// @brief Short summary shown in the Plugins Manager (UTF-8, optional).
   const char* description_utf8;
-  // Opaque plugin state pointer passed back into all lifecycle callbacks.
+  /// @brief Opaque plugin state pointer passed back into all lifecycle callbacks.
   void* plugin_ctx;
-  // Optional teardown callback invoked prior to library unload.
+  /// @brief Optional teardown callback invoked prior to library unload.
   GridLockPluginShutdownCallback shutdown;
-  // Optional callback fired when a debugging session launches.
+  /// @brief Optional callback fired when a debugging session launches.
   GridLockSessionStartCallback on_session_start;
-  // Optional callback fired when any MPI rank suspends execution.
+  /// @brief Optional callback fired when any MPI rank suspends execution.
   GridLockRankStoppedCallback on_rank_stopped;
-  // Optional callback fired when the debugging session terminates.
+  /// @brief Optional callback fired when the debugging session terminates.
   GridLockSessionEndCallback on_session_end;
-  // Optional callback fired on live light/dark or palette switches.
+  /// @brief Optional callback fired on live light/dark or palette switches.
   GridLockThemeChangedCallback on_theme_changed;
-  // Zero-initialized padding reserved for future ABI v2.x extensions.
+  /// @brief Zero-initialized padding reserved for future ABI v2.x extensions.
   void* reserved[4];
 };
 
-// CamelCase compatibility alias for `gridlock_host_api_t`.
+/// @brief CamelCase compatibility alias for @ref gridlock_host_api_t.
 typedef gridlock_host_api_t GridLockHostApi;
-// CamelCase compatibility alias for `gridlock_plugin_descriptor_t`.
+/// @brief CamelCase compatibility alias for @ref gridlock_plugin_descriptor_t.
 typedef gridlock_plugin_descriptor_t GridLockPluginDescriptor;
 
-// Function pointer signature for the `GRIDLOCK_PLUGIN_INIT_SYMBOL` entrypoint.
+/// @brief Function pointer signature for the @ref GRIDLOCK_PLUGIN_INIT_SYMBOL entrypoint.
 typedef GridLockStatus (GRIDLOCK_CALL *gridlock_plugin_init_fn_t)(
     const gridlock_host_api_t* host,
     gridlock_plugin_descriptor_t* out_desc);
 
-// Required plugin initialization entrypoint exported by every native plugin.
-// Called once on the GUI thread after `dlopen`. Return `GRIDLOCK_OK` after
-// filling `out_desc`, or a negative `GridLockStatusCode` to abort loading.
+/// @brief Required plugin initialization entrypoint exported by every native plugin.
+///
+/// Called once on the host GUI thread immediately after `dlopen`.
+///
+/// @par Example
+/// @code{.c}
+/// GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init(
+///     const gridlock_host_api_t* host,
+///     gridlock_plugin_descriptor_t* out_desc) {
+///   if (!host || !out_desc || GRIDLOCK_API_VERSION_MAJOR(host->api_version) != 2u) {
+///     return GRIDLOCK_ERR_ABI_MISMATCH;
+///   }
+///   out_desc->api_version = GRIDLOCK_PLUGIN_API_VERSION;
+///   out_desc->struct_size = sizeof(*out_desc);
+///   out_desc->plugin_id_utf8 = "org.example.demo";
+///   out_desc->plugin_name_utf8 = "Demo Plugin";
+///   out_desc->plugin_version_utf8 = "1.0.0";
+///   return GRIDLOCK_OK;
+/// }
+/// @endcode
+///
+/// @param[in] host Root host service vtable valid for the plugin's lifetime.
+/// @param[out] out_desc Pre-zeroed descriptor to populate with plugin metadata and hooks.
+/// @returns @ref GRIDLOCK_OK to complete loading, or a negative @ref GridLockStatusCode to abort.
 GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init(
     const gridlock_host_api_t* host,
     gridlock_plugin_descriptor_t* out_desc);

@@ -25,11 +25,13 @@ class QMenuBar;
 
 namespace gridlock::core {
 
-// Singleton multi-key chord state machine and user-customizable shortcut registry.
-// Intercepts key presses via `MainWindow::eventFilter()` on the GUI thread to dispatch
-// single-key debugger controls (`F5`, `F10`, `F11`) and multi-stroke pane chords
-// (`Ctrl+W, H/L`) while respecting modal dialog focus isolation. Persists overrides
-// through `ConfigManager::customShortcuts()` and mirrors them onto live `QAction`s.
+/// @brief Singleton multi-key chord state machine and user-customizable shortcut registry.
+///
+/// @par Chord Dispatch & Persistence
+/// Intercepts key presses via `MainWindow::eventFilter()` on the GUI thread to dispatch
+/// single-key debugger controls (`F5`, `F10`, `F11`) and multi-stroke pane chords
+/// (`Ctrl+W, H/L`) while respecting modal dialog focus isolation. Persists overrides
+/// through `ConfigManager::customShortcuts()` and mirrors them onto live `QAction`s.
 class ShortcutManager : public QObject {
   Q_OBJECT
  public:

@@ -1,10 +1,12 @@
-// Qt item model presenting hierarchical local variables, structs, and
-// synthetic `[Registers & ELF Symbols]` inspection groups per MPI rank.
-//
-// Implements lazy tree expansion (`canFetchMore`/`fetchMore`) over both GDB/MI
-// (`-var-create` / `-var-list-children`) and LLDB-DAP (`scopes` / `variables`),
-// tracks step-to-step value deltas in `m_previousValues`, and applies plugin
-// custom type visualizers non-destructively.
+/**
+ * @file VariableTreeModel.hpp
+ * @brief Qt item model presenting hierarchical local variables, structs, and synthetic assembly groups per MPI rank.
+ *
+ * Implements lazy tree expansion (`canFetchMore`/`fetchMore`) over both GDB/MI
+ * (`-var-create` / `-var-list-children`) and LLDB-DAP (`scopes` / `variables`),
+ * tracks step-to-step value deltas in `m_previousValues`, and applies plugin
+ * custom type visualizers non-destructively.
+ */
 
 #pragma once
 
@@ -28,123 +30,111 @@
 
 namespace gridlock {
 
-// Three-column (`Name`, `Value`, `Type`) hierarchical tree model for active
-// stack-frame variables and synthetic assembly inspection rows.
-//
-// Lives on the Qt GUI thread. `loadLocals()` snapshots prior scalar values into
-// `m_previousValues` before issuing backend queries so changed values highlight
-// across single-step transitions. Before resetting or deleting any subtree,
-// `unregisterSubtreeDescendants()` purges `m_varobjToNode` and
-// `m_pendingChildFetches` to prevent dangling pointers on late async responses.
+/// @brief Three-column (`Name`, `Value`, `Type`) hierarchical tree model for active stack-frame variables.
+///
+/// @par Threading & Lifetime Invariants
+/// Lives on the Qt GUI thread. `loadLocals()` snapshots prior scalar values into
+/// `m_previousValues` before issuing backend queries so changed values highlight across
+/// single-step transitions. Before resetting or deleting any subtree,
+/// `unregisterSubtreeDescendants()` purges `m_varobjToNode` and `m_pendingChildFetches` to
+/// prevent dangling pointers on late async responses.
 class VariableTreeModel : public QAbstractItemModel {
     Q_OBJECT
 public:
-    // Constructs the model and connects to `coordinator` variable signals.
+    /// @brief Constructs the model and connects to @p coordinator variable signals.
     explicit VariableTreeModel(IBackendCoordinator* coordinator, QObject* parent = nullptr);
 
-    // Releases active backend GDB variable objects and resets internal state.
+    /// @brief Releases active backend GDB variable objects and resets internal state.
     ~VariableTreeModel() override;
 
-    // Returns the model index for `(row, column)` beneath `parent`.
+    /// @brief Returns the model index for `(row, column)` beneath @p parent.
     QModelIndex index(int row, int column, const QModelIndex& parent = QModelIndex()) const override;
 
-    // Returns the parent model index of `child`.
+    /// @brief Returns the parent model index of @p child.
     QModelIndex parent(const QModelIndex& child) const override;
 
-    // Returns the number of child rows beneath `parent`.
+    /// @brief Returns the number of child rows beneath @p parent.
     int rowCount(const QModelIndex& parent = QModelIndex()) const override;
 
-    // Returns the fixed column count (`3`: Name, Value, Type).
+    /// @brief Returns the fixed column count (`3`: Name, Value, Type).
     int columnCount(const QModelIndex& parent = QModelIndex()) const override;
 
-    // Returns display text, edit text, monospace font, tooltip, or step-delta
-    // highlight brush for `index` and `role`.
+    /// @brief Returns display text, edit text, monospace font, tooltip, or step-delta highlight brush.
     QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
 
-    // Enables `Qt::ItemIsEditable` on scalar, enum, and pointer leaf Value
-    // cells (column `1`).
+    /// @brief Enables `Qt::ItemIsEditable` on scalar, enum, and pointer leaf Value cells (column `1`).
     Qt::ItemFlags flags(const QModelIndex& index) const override;
 
-    // Commits an inline Value cell edit and emits `variableEditRequested()`.
+    /// @brief Commits an inline Value cell edit and emits @ref variableEditRequested().
     bool setData(const QModelIndex& index, const QVariant& value, int role = Qt::EditRole) override;
 
-    // Returns horizontal column header titles (`"Name"`, `"Value"`, `"Type"`).
+    /// @brief Returns horizontal column header titles (`"Name"`, `"Value"`, `"Type"`).
     QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const override;
 
-    // Returns true when `parent` has loaded or unloaded child fields.
+    /// @brief Returns true when @p parent has loaded or unloaded child fields.
     bool hasChildren(const QModelIndex& parent = QModelIndex()) const override;
 
-    // Returns true when `parent` has remote children that have not yet been
-    // fetched.
+    /// @brief Returns true when @p parent has remote children that have not yet been fetched.
     bool canFetchMore(const QModelIndex& parent) const override;
 
-    // Requests child fields from GDB/MI or LLDB-DAP when the user expands
-    // `parent`.
+    /// @brief Requests child fields from GDB/MI or LLDB-DAP when the user expands @p parent.
     void fetchMore(const QModelIndex& parent) override;
 
-    // Returns the full C/C++ or explicit watch expression path for `index`.
+    /// @brief Returns the full C/C++ or explicit watch expression path for @p index.
     QString expressionPath(const QModelIndex& index) const;
 
-    // Returns true when `index` belongs to the synthetic
-    // `[Registers & ELF Symbols]` subtree.
+    /// @brief Returns true when @p index belongs to the synthetic `[Registers & ELF Symbols]` subtree.
     [[nodiscard]] bool isSyntheticNode(const QModelIndex& index) const;
 
-    // Returns the resolved target virtual memory address attached to `index`,
-    // or `0` if unavailable.
+    /// @brief Returns the resolved target virtual memory address attached to @p index, or `0` if unavailable.
     [[nodiscard]] uint64_t memoryAddressForIndex(const QModelIndex& index) const;
 
-    // Returns the count of top-level non-synthetic DWARF local variables in the
-    // model.
+    /// @brief Returns the count of top-level non-synthetic DWARF local variables in the model.
     [[nodiscard]] int dwarfLocalCount() const;
 
-    // Returns true when a synthetic `[Registers & ELF Symbols]` root group is
-    // currently attached.
+    /// @brief Returns true when a synthetic `[Registers & ELF Symbols]` root group is currently attached.
     [[nodiscard]] bool hasAssemblyInspectionGroup() const;
 
-    // Returns the top-level model index of `[Registers & ELF Symbols]`, or an
-    // invalid index if absent.
+    /// @brief Returns the top-level model index of `[Registers & ELF Symbols]`, or an invalid index if absent.
     [[nodiscard]] QModelIndex assemblyInspectionRootIndex() const;
 
-    // Installs or replaces the collapsible `[Registers & ELF Symbols]` root
-    // group below DWARF locals, preserving previous values for step-delta
-    // highlighting; passing null removes the group.
+    /// @brief Installs or replaces the collapsible `[Registers & ELF Symbols]` root group below DWARF locals.
+    ///
+    /// Preserves previous values for step-delta highlighting; passing null removes the group.
     void setAssemblyInspectionGroup(std::unique_ptr<VariableNode> syntheticRoot);
 
-    // Removes the synthetic `[Registers & ELF Symbols]` root group if present.
+    /// @brief Removes the synthetic `[Registers & ELF Symbols]` root group if present.
     void clearAssemblyInspectionGroup();
 
-    // Snapshots current values for diff highlighting and queries top-level
-    // local variables on zero-based `rankId`.
+    /// @brief Snapshots current values for diff highlighting and queries top-level local variables on zero-based @p rankId.
     void loadLocals(int rankId);
 
-    // Deletes backend GDB variable objects and resets the tree model to empty.
+    /// @brief Deletes backend GDB variable objects and resets the tree model to empty.
     void clear();
 
-    // Clears stale locals immediately and shows a non-editable running or
-    // status placeholder row for `rankId`.
+    /// @brief Clears stale locals immediately and shows a non-editable running or status placeholder row for @p rankId.
     void showRunningPlaceholder(int rankId, const QString& statusLabel = QString());
 
-    // Result returned by a plugin custom type visualizer callback for a single
-    // variable row.
+    /// @brief Result returned by a plugin custom type visualizer callback for a single variable row.
     struct CustomVariableVisualization {
-        // True when a visualizer matched the variable type.
+        /// @brief True when a visualizer matched the variable type.
         bool matched = false;
-        // Formatted summary string replacing the Value column.
+        /// @brief Formatted summary string replacing the Value column.
         QString summary;
-        // Synthetic child row inserted beneath the visualized variable.
+        /// @brief Synthetic child row inserted beneath the visualized variable.
         struct ChildRow {
-            // Child label.
+            /// @brief Child label.
             QString name;
-            // Child display value.
+            /// @brief Child display value.
             QString value;
-            // Child type signature.
+            /// @brief Child type signature.
             QString type;
         };
-        // Ordered synthetic child rows.
+        /// @brief Ordered synthetic child rows.
         QVector<ChildRow> children;
     };
 
-    // Callback signature resolving plugin custom type visualizers for a variable.
+    /// @brief Callback signature resolving plugin custom type visualizers for a variable.
     using TypeVisualizerResolver = std::function<CustomVariableVisualization(
         int rankId,
         const QString& name,
@@ -153,32 +143,27 @@ public:
         const QString& rawValue,
         uint64_t address)>;
 
-    // Installs or clears a plugin type visualizer callback applied to matching
-    // variable rows.
+    /// @brief Installs or clears a plugin type visualizer callback applied to matching variable rows.
     void setTypeVisualizerResolver(TypeVisualizerResolver resolver);
 
-    // Re-evaluates plugin type visualizers across all currently loaded rows.
+    /// @brief Re-evaluates plugin type visualizers across all currently loaded rows.
     void refreshCustomVisualizers();
 
 signals:
-    // Emitted when a leaf variable Value cell is edited via `setData()`.
+    /// @brief Emitted when a leaf variable Value cell is edited via @ref setData().
     void variableEditRequested(int rankId, const QString& fullExpression, const QString& newValue);
 
-    // Emitted after top-level frame locals finish resolving for `rankId`
-    // (`dwarfLocalCount == 0` triggers assembly fallback inspection).
+    /// @brief Emitted after top-level frame locals finish resolving for @p rankId (`0` triggers assembly fallback inspection).
     void topLevelLocalsResolved(int rankId, int dwarfLocalCount);
 
 public slots:
-    // Parses asynchronous GDB/MI variable responses via `GdbMiParser` and
-    // forwards them to typed handler slots.
+    /// @brief Parses asynchronous GDB/MI variable responses via `GdbMiParser` and forwards them to typed handler slots.
     void handleGdbOutput(int rankId, const QString& output);
 
-    // Creates GDB variable objects for parsed `-stack-list-variables` symbol
-    // `names` on `rankId`.
+    /// @brief Creates GDB variable objects for parsed `-stack-list-variables` symbol @p names on @p rankId.
     void onStackVariableNamesListed(int rankId, const QStringList& names);
 
-    // Upserts a top-level `VariableNode` from a parsed `-var-create` result on
-    // `rankId`.
+    /// @brief Upserts a top-level @ref VariableNode from a parsed `-var-create` result on @p rankId.
     void onVariableObjectCreated(int rankId,
                                  const QString& varobjName,
                                  const QString& symbolName,
@@ -186,28 +171,23 @@ public slots:
                                  const QString& value,
                                  int numChildren);
 
-    // Populates child rows under `parentVarobj` from a parsed
-    // `-var-list-children` record on `rankId`.
+    /// @brief Populates child rows under @p parentVarobj from a parsed `-var-list-children` record on @p rankId.
     void onVariableObjectChildrenListed(int rankId,
                                         const QString& parentVarobj,
                                         const QVariantList& children);
 
-    // Attaches a resolved aggregate base address (`@ 0x...`) from tokenized
-    // evaluation `token` on `rankId`.
+    /// @brief Attaches a resolved aggregate base address (`@ 0x...`) from tokenized evaluation @p token on @p rankId.
     void onTokenizedAddressEvaluated(int rankId, int token, const QString& hexAddress);
 
-    // Populates root (`parentVarRef == 0`) or child `VariableNode` entries from
-    // a DAP `variables` response on `rankId`.
+    /// @brief Populates root (`parentVarRef == 0`) or child @ref VariableNode entries from a DAP `variables` response on @p rankId.
     void onLocalsUpdated(int rankId, int parentVarRef, const QJsonArray& variables);
 
-    // Populates lazy child entries resolved via
-    // `IBackendCoordinator::requestVariableChildren()`.
+    /// @brief Populates lazy child entries resolved via `IBackendCoordinator::requestVariableChildren()`.
     void onVariableChildrenUpdated(int rankId,
                                    const QString& parentExpression,
                                    const QVariantList& children);
 
-    // Filters a DAP `scopes` response on `rankId` and requests variables for
-    // the `"Locals"` scope.
+    /// @brief Filters a DAP `scopes` response on @p rankId and requests variables for the `"Locals"` scope.
     void onScopesUpdated(int rankId, const QJsonArray& scopes);
 
 private:

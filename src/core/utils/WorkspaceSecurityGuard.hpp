@@ -1,8 +1,5 @@
-/**
- * @file WorkspaceSecurityGuard.hpp
- * @brief Centralized security guardrails for POSIX shell quoting,
- *        Trojan Source bidirectional Unicode detection (CVE-2021-42574), and ANSI/OSC sanitization.
- */
+/// @file WorkspaceSecurityGuard.hpp
+/// @brief Centralized security guardrails for POSIX shell quoting, Trojan Source bidirectional Unicode detection (CVE-2021-42574), and ANSI/OSC sanitization.
 
 #pragma once
 
@@ -12,34 +9,38 @@
 
 namespace gridlock::core::utils {
 
-// Location and codepoint metadata for a detected Unicode bidirectional control character.
+/// @brief Location and codepoint metadata for a detected Unicode bidirectional control character.
 struct BidiControlMatch {
-  // 1-based source line number containing the control character.
+  /// @brief 1-based source line number containing the control character.
   int line = 1;
-  // 0-based UTF-16 column offset within `line`.
+  /// @brief 0-based UTF-16 column offset within `line`.
   int column = 0;
-  // Unicode scalar value (`U+202A..U+202E` or `U+2066..U+2069`).
+  /// @brief Unicode scalar value (`U+202A..U+202E` or `U+2066..U+2069`).
   char32_t codePoint = 0;
-  // Formatted `U+XXXX` hexadecimal codepoint label.
+  /// @brief Formatted `U+XXXX` hexadecimal codepoint label.
   QString codePointHex;
-  // Human-readable Unicode bidirectional control name.
+  /// @brief Human-readable Unicode bidirectional control name.
   QString description;
 };
 
-// Stateless, thread-safe security utilities for shell quoting, Trojan Source detection,
-// and terminal escape sanitization across build commands, editors, and consoles.
+/// @brief Stateless, thread-safe security utilities for shell quoting, Trojan Source detection, and terminal escape sanitization across build commands, editors, and consoles.
 class WorkspaceSecurityGuard {
  public:
-  // Quotes `arg` using POSIX single-quote semantics (`'...'`, escaping `'` as `'\''`).
-  // Prevents command substitution (`$(...)`, backticks), `$VAR` expansion, and shell metacharacters.
+  /// @brief Quotes `arg` using POSIX single-quote semantics (`'...'`, escaping `'` as `'\''`).
+  /// @par Security
+  /// Prevents command substitution (`$(...)`, backticks), `$VAR` expansion, and shell metacharacters.
+  /// @param arg Raw argument string.
+  /// @returns POSIX shell-quoted string.
   static QString shellQuotePosix(const QString& arg);
 
-  // Scans `text` in O(N) time for Trojan Source bidirectional override/isolate controls
-  // (`U+202A..U+202E`, `U+2066..U+2069`, CVE-2021-42574) and returns all matching spans.
+  /// @brief Scans `text` in O(N) time for Trojan Source bidirectional override/isolate controls (`U+202A..U+202E`, `U+2066..U+2069`, CVE-2021-42574).
+  /// @param text Source text view to scan.
+  /// @returns All detected bidirectional control spans.
   static QVector<BidiControlMatch> detectBidiControls(QStringView text);
 
-  // Strips ANSI CSI, OSC (`ESC ] ... BEL/ST`), DCS (`ESC P ... ST`), APC/PM sequences,
-  // and raw C0 control bytes (`< 0x20` except `\t`, `\n`, `\r`) from untrusted process output.
+  /// @brief Strips ANSI CSI, OSC (`ESC ] ... BEL/ST`), DCS (`ESC P ... ST`), APC/PM sequences, and raw C0 control bytes (`< 0x20` except `\t`, `\n`, `\r`) from untrusted process output.
+  /// @param raw Untrusted process stdout/stderr string.
+  /// @returns Sanitized plain-text string.
   static QString sanitizeProcessOutput(const QString& raw);
 };
 

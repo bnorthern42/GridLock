@@ -1,5 +1,5 @@
-// Implements `gridlock_diag_api_t` (namespaced per-buffer plugin diagnostics)
-// with automatic `IPluginSubsystem` unload cleanup.
+/// @file PluginDiagnosticsStore.hpp
+/// @brief Implements `gridlock_diag_api_t` (namespaced per-buffer plugin diagnostics) with automatic `IPluginSubsystem` unload cleanup.
 
 #pragma once
 
@@ -21,81 +21,90 @@ namespace gridlock::core::plugins {
 
 class BufferExtensionStore;
 
-// Single plugin-published diagnostic anchored to a buffer span via
-// `AnchorStore`.
+/// @brief Single plugin-published diagnostic anchored to a buffer span via `AnchorStore`.
 struct PluginDiagnosticRecord {
-  // Numeric plugin ID that published this diagnostic.
+  /// @brief Numeric plugin ID that published this diagnostic.
   uint32_t ownerPluginId = 0u;
-  // Target buffer handle.
+  /// @brief Target buffer handle.
   uint64_t bufferId = GRIDLOCK_INVALID_BUF_ID;
-  // Diagnostic namespace ID allowing independent replacement or clearing.
+  /// @brief Diagnostic namespace ID allowing independent replacement or clearing.
   uint32_t nsId = 0u;
-  // Resolved 1-based line number.
+  /// @brief Resolved 1-based line number.
   uint32_t line = 1u;
-  // Resolved 0-based inclusive start column (UTF-8 byte offset).
+  /// @brief Resolved 0-based inclusive start column (UTF-8 byte offset).
   uint32_t col = 0u;
-  // Resolved 0-based exclusive end column (UTF-8 byte offset).
+  /// @brief Resolved 0-based exclusive end column (UTF-8 byte offset).
   uint32_t endCol = 0u;
-  // Start `AnchorStore` handle tracking edits on `bufferId`.
+  /// @brief Start `AnchorStore` handle tracking edits on `bufferId`.
   core::editor::AnchorId startAnchorId = core::editor::kInvalidAnchorId;
-  // End `AnchorStore` handle tracking edits on `bufferId`.
+  /// @brief End `AnchorStore` handle tracking edits on `bufferId`.
   core::editor::AnchorId endAnchorId = core::editor::kInvalidAnchorId;
-  // Diagnostic severity (`GRIDLOCK_DIAG_ERROR`, `WARNING`, `INFO`, or `HINT`).
+  /// @brief Diagnostic severity (`GRIDLOCK_DIAG_ERROR`, `WARNING`, `INFO`, or `HINT`).
   int32_t severity = GRIDLOCK_DIAG_WARNING;
-  // Optional rule or diagnostic code string.
+  /// @brief Optional rule or diagnostic code string.
   QString code;
-  // Human-readable diagnostic message.
+  /// @brief Human-readable diagnostic message.
   QString message;
 };
 
-// Stores `AnchorStore`-tracked custom plugin diagnostics keyed by
-// `(bufferId, nsId)`.
-//
-// Each `(bufferId, nsId)` bucket is replaced atomically on
-// `diag->set_diagnostics()` and re-anchored across `BufferEngine` bind/unbind
-// transitions via `prepareRebindBufferAnchors()` and `rebindBufferAnchors()`.
+/// @brief Stores `AnchorStore`-tracked custom plugin diagnostics keyed by `(bufferId, nsId)`.
+/// @par Namespace Isolation & Rebinding
+/// Each `(bufferId, nsId)` bucket is replaced atomically on `diag->set_diagnostics()` and
+/// re-anchored across `BufferEngine` bind/unbind transitions via `prepareRebindBufferAnchors()`
+/// and `rebindBufferAnchors()`.
 class PluginDiagnosticsStore : public QObject, public IPluginSubsystem {
   Q_OBJECT
 
  public:
-  // Constructs the store wired to optional `bufferStore` and populates the C99
-  // `gridlock_diag_api_t` vtable.
+  /// @brief Constructs the store wired to optional `bufferStore` and populates the C99 `gridlock_diag_api_t` vtable.
+  /// @param bufferStore Optional buffer extension store providing `AnchorStore` backing.
+  /// @param parent Optional Qt parent object.
   explicit PluginDiagnosticsStore(BufferExtensionStore* bufferStore = nullptr, QObject* parent = nullptr);
 
-  // Default virtual destructor.
+  /// @brief Default virtual destructor.
   ~PluginDiagnosticsStore() override = default;
 
-  // Returns the immutable C99 `gridlock_diag_api_t` vtable pointer.
+  /// @brief Returns the immutable C99 `gridlock_diag_api_t` vtable pointer.
+  /// @returns Pointer to the `gridlock_diag_api_t` dispatch table.
   const gridlock_diag_api_t* vtable() const noexcept { return &m_vtable; }
 
-  // Releases anchors and removes all diagnostic buckets owned by
-  // `numericPluginId`.
+  /// @brief Releases anchors and removes all diagnostic buckets owned by `numericPluginId`.
+  /// @param numericPluginId Host-assigned numeric plugin identifier.
+  /// @param pluginId Canonical UTF-8 plugin identifier string.
   void onPluginUnloading(uint32_t numericPluginId, const QString& pluginId) override;
 
-  // Clears all diagnostic buckets across every buffer and plugin.
+  /// @brief Clears all diagnostic buckets across every buffer and plugin.
   void clearAll() override;
 
-  // Snapshots resolved diagnostic coordinates on `bufId` before its
-  // `BufferEngine` rebinds.
+  /// @brief Snapshots resolved diagnostic coordinates on `bufId` before its `BufferEngine` rebinds.
+  /// @param bufId Target buffer handle.
   void prepareRebindBufferAnchors(uint64_t bufId);
 
-  // Re-creates `AnchorStore` spans on `bufId`'s newly bound `BufferEngine`.
+  /// @brief Re-creates `AnchorStore` spans on `bufId`'s newly bound `BufferEngine`.
+  /// @param bufId Target buffer handle.
   void rebindBufferAnchors(uint64_t bufId);
 
-  // Returns all resolved diagnostics registered for `bufferId`.
+  /// @brief Returns all resolved diagnostics registered for `bufferId`.
+  /// @param bufferId Target buffer handle.
+  /// @returns Resolved list of diagnostics in `bufferId`.
   QVector<PluginDiagnosticRecord> diagnosticsForBuffer(uint64_t bufferId) const;
 
-  // Returns all resolved diagnostics on `bufferId` matching 1-based
-  // `lineOneBased`.
+  /// @brief Returns all resolved diagnostics on `bufferId` matching 1-based `lineOneBased`.
+  /// @param bufferId Target buffer handle.
+  /// @param lineOneBased 1-based source line number.
+  /// @returns Matching diagnostics on that line.
   QVector<PluginDiagnosticRecord> diagnosticsForBufferLine(uint64_t bufferId, uint32_t lineOneBased) const;
 
-  // Returns a flat list of all resolved diagnostics across every open buffer.
+  /// @brief Returns a flat list of all resolved diagnostics across every open buffer.
+  /// @returns All active plugin diagnostics.
   QVector<PluginDiagnosticRecord> allDiagnostics() const;
 
  signals:
-  // Emitted when diagnostics change for `bufferId`.
+  /// @brief Emitted when diagnostics change for `bufferId`.
+  /// @param bufferId Buffer handle whose diagnostics changed.
   void diagnosticsChanged(uint64_t bufferId);
-  // Emitted after any diagnostic mutation across any buffer.
+
+  /// @brief Emitted after any diagnostic mutation across any buffer.
   void allDiagnosticsChanged();
 
  private:

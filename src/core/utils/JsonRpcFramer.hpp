@@ -1,10 +1,5 @@
-// Shared bounded `Content-Length` JSON-RPC stream framer for LSP and DAP
-// transports.
-//
-// Enforces strict upper bounds on individual frame payloads (`16 MiB` default)
-// and rolling receive buffers (`32 MiB` default), advances past
-// `Content-Length: 0` headers without stalling, and resets cleanly on malformed
-// or oversized headers.
+/// @file JsonRpcFramer.hpp
+/// @brief Shared bounded `Content-Length` JSON-RPC stream framer for LSP and DAP transports.
 
 #pragma once
 
@@ -17,36 +12,39 @@
 
 namespace gridlock::core {
 
-// Incremental `Content-Length` wire framer shared by `ClangdLspClient` and
-// `DapCoordinator`.
+/// @brief Incremental `Content-Length` wire framer shared by `ClangdLspClient` and `DapCoordinator`.
+/// @par Bounds & Recovery
+/// Enforces strict upper bounds on individual frame payloads (`16 MiB` default) and rolling receive
+/// buffers (`32 MiB` default), advances past `Content-Length: 0` headers without stalling, and resets
+/// cleanly on malformed or oversized headers.
 class JsonRpcFramer {
  public:
-  // Default 16 MiB maximum single JSON-RPC payload size.
+  /// @brief Default 16 MiB maximum single JSON-RPC payload size.
   static constexpr qsizetype kDefaultMaxFrameBytes = 16 * 1024 * 1024;
-  // Default 32 MiB maximum rolling receive buffer size.
+  /// @brief Default 32 MiB maximum rolling receive buffer size.
   static constexpr qsizetype kDefaultMaxBufferBytes = 32 * 1024 * 1024;
-  // Maximum 16 KiB header block size before `\r\n\r\n`.
+  /// @brief Maximum 16 KiB header block size before `\r\n\r\n`.
   static constexpr qsizetype kMaxHeaderBlockBytes = 16 * 1024;
 
-  // Complete JSON payload slices extracted from an incoming chunk alongside any
-  // stream framing errors.
+  /// @brief Complete JSON payload slices extracted from an incoming chunk alongside any stream framing errors.
   struct FeedResult {
-    // Ordered complete JSON-RPC message bodies ready for parsing.
+    /// @brief Ordered complete JSON-RPC message bodies ready for parsing.
     QVector<QByteArray> payloads;
-    // Non-fatal framing diagnostics recorded when corrupted headers were
-    // skipped or the rolling buffer was reset.
+    /// @brief Non-fatal framing diagnostics recorded when corrupted headers were skipped or the rolling buffer was reset.
     QStringList errors;
   };
 
-  // Constructs a framer with optional `maxFrameBytes` and `maxBufferBytes`
-  // limits (non-positive values fall back to the defaults).
+  /// @brief Constructs a framer with optional `maxFrameBytes` and `maxBufferBytes` limits (non-positive values fall back to the defaults).
+  /// @param maxFrameBytes Maximum single frame payload in bytes.
+  /// @param maxBufferBytes Maximum rolling receive buffer capacity in bytes.
   explicit JsonRpcFramer(qsizetype maxFrameBytes = kDefaultMaxFrameBytes,
                          qsizetype maxBufferBytes = kDefaultMaxBufferBytes)
       : m_maxFrameBytes(maxFrameBytes > 0 ? maxFrameBytes : kDefaultMaxFrameBytes),
         m_maxBufferBytes(maxBufferBytes > 0 ? maxBufferBytes : kDefaultMaxBufferBytes) {}
 
-  // Encodes `payload` into a compact `Content-Length: <N>\r\n\r\n<json>` wire
-  // frame.
+  /// @brief Encodes `payload` into a compact `Content-Length: <N>\r\n\r\n<json>` wire frame.
+  /// @param payload JSON object to serialize and frame.
+  /// @returns Wire-formatted `Content-Length` frame bytes.
   static QByteArray encode(const QJsonObject& payload) {
     const QByteArray jsonBytes = QJsonDocument(payload).toJson(QJsonDocument::Compact);
     QByteArray frame;
@@ -58,30 +56,31 @@ class JsonRpcFramer {
     return frame;
   }
 
-  // Updates frame and rolling-buffer byte caps (`<= 0` leaves the current cap
-  // unchanged).
+  /// @brief Updates frame and rolling-buffer byte caps (`<= 0` leaves the current cap unchanged).
+  /// @param maxFrameBytes New single-frame limit in bytes.
+  /// @param maxBufferBytes New rolling-buffer limit in bytes.
   void setLimits(qsizetype maxFrameBytes, qsizetype maxBufferBytes) {
     if (maxFrameBytes > 0) m_maxFrameBytes = maxFrameBytes;
     if (maxBufferBytes > 0) m_maxBufferBytes = maxBufferBytes;
   }
 
-  // Returns the maximum permitted single payload length in bytes.
+  /// @brief Returns the maximum permitted single payload length in bytes.
   qsizetype maxFrameBytes() const { return m_maxFrameBytes; }
-  // Returns the maximum permitted rolling receive buffer size in bytes.
+  /// @brief Returns the maximum permitted rolling receive buffer size in bytes.
   qsizetype maxBufferBytes() const { return m_maxBufferBytes; }
-  // Returns the number of unread bytes currently buffered.
+  /// @brief Returns the number of unread bytes currently buffered.
   qsizetype bufferedBytes() const { return m_buffer.size(); }
 
-  // Discards any buffered partial bytes and resets stream framing state.
+  /// @brief Discards any buffered partial bytes and resets stream framing state.
   void clear() { m_buffer.clear(); }
 
-  // Appends raw incoming `chunk` bytes and extracts every complete valid frame
-  // in FIFO order.
-  //
-  // Advances cleanly past `Content-Length: 0` headers, rejects negative,
-  // non-numeric, or oversized `Content-Length` headers, and caps both rolling
-  // buffer growth (`m_maxBufferBytes`) and unterminated headers
-  // (`kMaxHeaderBlockBytes`).
+  /// @brief Appends raw incoming `chunk` bytes and extracts every complete valid frame in FIFO order.
+  /// @par Framing Guarantees
+  /// Advances cleanly past `Content-Length: 0` headers, rejects negative, non-numeric, or oversized
+  /// `Content-Length` headers, and caps both rolling buffer growth (`m_maxBufferBytes`) and
+  /// unterminated headers (`kMaxHeaderBlockBytes`).
+  /// @param chunk Newly received raw transport bytes.
+  /// @returns Extracted payloads and any framing diagnostics.
   FeedResult feed(const QByteArray& chunk) {
     FeedResult result;
     if (chunk.isEmpty()) return result;

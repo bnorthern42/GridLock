@@ -1,9 +1,5 @@
-// Core HPC project template generator, validator, and host toolchain detector.
-//
-// Provides pure C++23 / QtCore project scaffolding across MPI C++23, MPI C17,
-// hybrid MPI + OpenMP, Fortran MPI, existing source imports, and pre-built
-// ELF / Slurm batch targets, alongside host compiler, launcher, and build-tool
-// probing.
+/// @file ProjectScaffolder.hpp
+/// @brief Core HPC project template generator, validator, and host toolchain detector.
 
 #pragma once
 
@@ -13,186 +9,194 @@
 
 namespace gridlock::core {
 
-// Supported project creation and import templates.
+/// @brief Supported project creation and import templates.
 enum class ProjectTemplateId {
-  // MPI C++23 starter project (`src/main.cpp`).
+  /// @brief MPI C++23 starter project (`src/main.cpp`).
   MpiCpp,
-  // MPI C17 starter project (`src/main.c`).
+  /// @brief MPI C17 starter project (`src/main.c`).
   MpiC,
-  // Hybrid MPI + OpenMP C++23 starter (`src/main.cpp`).
+  /// @brief Hybrid MPI + OpenMP C++23 starter (`src/main.cpp`).
   MpiOpenMpCpp,
-  // Fortran 2008 MPI starter (`src/main.f90`).
+  /// @brief Fortran 2008 MPI starter (`src/main.f90`).
   MpiFortran,
-  // Import an existing C/C++/Fortran directory without overwriting sources.
+  /// @brief Import an existing C/C++/Fortran directory without overwriting sources.
   ImportExisting,
-  // Configure an existing compiled ELF binary and optional Slurm batch script.
+  /// @brief Configure an existing compiled ELF binary and optional Slurm batch script.
   ExistingBinarySlurm,
 };
 
-// Supported build system generators for scaffolded HPC projects.
+/// @brief Supported build system generators for scaffolded HPC projects.
 enum class BuildSystemKind {
-  // `CMakeLists.txt` exporting `compile_commands.json` with `-g -O0`.
+  /// @brief `CMakeLists.txt` exporting `compile_commands.json` with `-g -O0`.
   CMake,
-  // `meson.build` configured with debug symbols and `-O0`.
+  /// @brief `meson.build` configured with debug symbols and `-O0`.
   Meson,
-  // Portable `Makefile` invoking MPI compiler wrappers with `-g -O0`.
+  /// @brief Portable `Makefile` invoking MPI compiler wrappers with `-g -O0`.
   Make,
-  // Direct single-source compilation without an external build manifest.
+  /// @brief Direct single-source compilation without an external build manifest.
   SingleFile,
 };
 
-// Discovered host paths for compilers, MPI launchers, build tools, debuggers,
-// and Slurm utilities.
+/// @brief Discovered host paths for compilers, MPI launchers, build tools, debuggers, and Slurm utilities.
 struct HostToolchainInfo {
-  // Resolved `mpicxx` executable path.
+  /// @brief Resolved `mpicxx` executable path.
   QString mpicxxPath;
-  // Resolved `mpicc` executable path.
+  /// @brief Resolved `mpicc` executable path.
   QString mpiccPath;
-  // Resolved `mpifort` executable path.
+  /// @brief Resolved `mpifort` executable path.
   QString mpifortPath;
-  // Resolved `mpirun` executable path.
+  /// @brief Resolved `mpirun` executable path.
   QString mpirunPath;
-  // Resolved `mpiexec` executable path.
+  /// @brief Resolved `mpiexec` executable path.
   QString mpiexecPath;
-  // Resolved Slurm `srun` executable path.
+  /// @brief Resolved Slurm `srun` executable path.
   QString srunPath;
-  // Resolved `cmake` executable path.
+  /// @brief Resolved `cmake` executable path.
   QString cmakePath;
-  // Resolved `meson` executable path.
+  /// @brief Resolved `meson` executable path.
   QString mesonPath;
-  // Resolved `ninja` executable path.
+  /// @brief Resolved `ninja` executable path.
   QString ninjaPath;
-  // Resolved `make` executable path.
+  /// @brief Resolved `make` executable path.
   QString makePath;
-  // Resolved `gdb` executable path.
+  /// @brief Resolved `gdb` executable path.
   QString gdbPath;
-  // Resolved `lldb-dap` executable path.
+  /// @brief Resolved `lldb-dap` executable path.
   QString lldbDapPath;
-  // Resolved Slurm `sbatch` executable path.
+  /// @brief Resolved Slurm `sbatch` executable path.
   QString sbatchPath;
 
-  // Returns the preferred discovered MPI launcher executable name or path.
+  /// @brief Returns the preferred discovered MPI launcher executable name or path.
+  /// @returns Preferred launcher path or command name.
   [[nodiscard]] QString preferredMpiLauncher() const;
 
-  // Returns true when the language/MPI compiler wrapper required by `id` is
-  // available on the host.
+  /// @brief Returns true when the language/MPI compiler wrapper required by `id` is available on the host.
+  /// @param id Target project template identifier.
+  /// @returns True if a compatible compiler wrapper was found.
   [[nodiscard]] bool hasCompilerForTemplate(ProjectTemplateId id) const;
 
-  // Returns true when the build tool required by `kind` is available on the
-  // host.
+  /// @brief Returns true when the build tool required by `kind` is available on the host.
+  /// @param kind Selected build system generator kind.
+  /// @returns True if the required build tool is present.
   [[nodiscard]] bool hasBuildTool(BuildSystemKind kind) const;
 
-  // Lists human-readable names of missing host tools for `(id, buildSystem)`.
+  /// @brief Lists human-readable names of missing host tools for `(id, buildSystem)`.
+  /// @param id Target project template identifier.
+  /// @param buildSystem Selected build system generator kind.
+  /// @returns List of missing tool names.
   [[nodiscard]] QStringList missingToolsFor(ProjectTemplateId id, BuildSystemKind buildSystem) const;
 };
 
-// Complete input specification for previewing or generating a GridLock
-// workspace.
+/// @brief Complete input specification for previewing or generating a GridLock workspace.
 struct ProjectScaffoldSpec {
-  // Selected starter or import template.
+  /// @brief Selected starter or import template.
   ProjectTemplateId templateId = ProjectTemplateId::MpiCpp;
-  // Build system manifest to generate for creation templates.
+  /// @brief Build system manifest to generate for creation templates.
   BuildSystemKind buildSystem = BuildSystemKind::CMake;
-  // Human-readable project name (sanitized into a build target identifier).
+  /// @brief Human-readable project name (sanitized into a build target identifier).
   QString projectName;
-  // Target workspace root directory.
+  /// @brief Target workspace root directory.
   QString projectRootDir;
-  // Existing compiled binary path for `ExistingBinarySlurm` or custom targets.
+  /// @brief Existing compiled binary path for `ExistingBinarySlurm` or custom targets.
   QString targetBinaryPath;
-  // Default command-line arguments passed to the debugged binary.
+  /// @brief Default command-line arguments passed to the debugged binary.
   QString targetArguments;
-  // Explicit MPI launcher binary override (empty uses `preferredMpiLauncher`).
+  /// @brief Explicit MPI launcher binary override (empty uses `preferredMpiLauncher`).
   QString mpiLauncher;
-  // MPI launcher family (`"auto"`, `"openmpi"`, `"mpich"`, `"slurm"`, etc.).
+  /// @brief MPI launcher family (`"auto"`, `"openmpi"`, `"mpich"`, `"slurm"`, etc.).
   QString mpiLauncherFamily = QStringLiteral("auto");
-  // Additional launcher flags persisted in `.gridlock/workspace.toml`.
+  /// @brief Additional launcher flags persisted in `.gridlock/workspace.toml`.
   QString mpiExtraFlags;
-  // Default MPI rank count.
+  /// @brief Default MPI rank count.
   int mpiRanks = 4;
-  // Whether to generate a `.gitignore` file.
+  /// @brief Whether to generate a `.gitignore` file.
   bool createGitIgnore = true;
-  // Whether to generate a starter Slurm `submit.sbatch` script.
+  /// @brief Whether to generate a starter Slurm `submit.sbatch` script.
   bool generateSlurmBatchScript = false;
-  // Whether scaffolding may write into a non-empty destination directory.
+  /// @brief Whether scaffolding may write into a non-empty destination directory.
   bool allowNonEmptyDir = false;
 };
 
-// In-memory preview of a file to be written during project scaffolding.
+/// @brief In-memory preview of a file to be written during project scaffolding.
 struct ScaffoldedFilePreview {
-  // Workspace-relative output path.
+  /// @brief Workspace-relative output path.
   QString relativePath;
-  // UTF-8 file contents to write.
+  /// @brief UTF-8 file contents to write.
   QString content;
-  // True when owner/group execute bits should be set on POSIX filesystems.
+  /// @brief True when owner/group execute bits should be set on POSIX filesystems.
   bool executable = false;
 };
 
-// Outcome returned by `ProjectScaffolder::scaffoldProject()`.
+/// @brief Outcome returned by `ProjectScaffolder::scaffoldProject()`.
 struct ProjectScaffoldResult {
-  // True when validation, file creation, and `.gridlock/` persistence succeeded.
+  /// @brief True when validation, file creation, and `.gridlock/` persistence succeeded.
   bool success = false;
-  // Human-readable error diagnostic when `success` is false.
+  /// @brief Human-readable error diagnostic when `success` is false.
   QString errorMessage;
-  // Canonical resolved workspace root directory.
+  /// @brief Canonical resolved workspace root directory.
   QString resolvedProjectRoot;
-  // Primary starter source file path to open in the editor.
+  /// @brief Primary starter source file path to open in the editor.
   QString primarySourcePath;
-  // Configured target executable path written to workspace settings.
+  /// @brief Configured target executable path written to workspace settings.
   QString configuredTargetBinaryPath;
-  // List of files created on disk.
+  /// @brief List of files created on disk.
   QStringList createdFiles;
-  // Suggested 1-based line number for an initial starter breakpoint.
+  /// @brief Suggested 1-based line number for an initial starter breakpoint.
   int suggestedBreakpointLine = 0;
 };
 
-// Stateless service for host HPC toolchain probing, template previewing, and
-// atomic workspace scaffolding.
+/// @brief Stateless service for host HPC toolchain probing, template previewing, and atomic workspace scaffolding.
 class ProjectScaffolder {
  public:
-  // Converts `id` to a stable lowercase configuration key.
+  /// @brief Converts `id` to a stable lowercase configuration key.
   [[nodiscard]] static QString templateKey(ProjectTemplateId id);
 
-  // Parses a configuration key into `ProjectTemplateId` (defaults to `MpiCpp`).
+  /// @brief Parses a configuration key into `ProjectTemplateId` (defaults to `MpiCpp`).
   [[nodiscard]] static ProjectTemplateId templateFromKey(const QString& key);
 
-  // Returns a concise UI title for `id`.
+  /// @brief Returns a concise UI title for `id`.
   [[nodiscard]] static QString templateDisplayName(ProjectTemplateId id);
 
-  // Returns a one-sentence summary of `id`.
+  /// @brief Returns a one-sentence summary of `id`.
   [[nodiscard]] static QString templateDescription(ProjectTemplateId id);
 
-  // Returns true when `id` generates new starter source files on disk.
+  /// @brief Returns true when `id` generates new starter source files on disk.
   [[nodiscard]] static bool isCreationTemplate(ProjectTemplateId id);
 
-  // Converts `kind` to a stable lowercase configuration key.
+  /// @brief Converts `kind` to a stable lowercase configuration key.
   [[nodiscard]] static QString buildSystemKey(BuildSystemKind kind);
 
-  // Parses a configuration key into `BuildSystemKind` (defaults to `CMake`).
+  /// @brief Parses a configuration key into `BuildSystemKind` (defaults to `CMake`).
   [[nodiscard]] static BuildSystemKind buildSystemFromKey(const QString& key);
 
-  // Returns a concise UI label for `kind`.
+  /// @brief Returns a concise UI label for `kind`.
   [[nodiscard]] static QString buildSystemDisplayName(BuildSystemKind kind);
 
-  // Sanitizes `rawName` into a valid C, Fortran, and build-target identifier.
+  /// @brief Sanitizes `rawName` into a valid C, Fortran, and build-target identifier.
   [[nodiscard]] static QString sanitizeTargetIdentifier(const QString& rawName);
 
-  // Probes the host environment for MPI wrappers, build systems, debuggers, and
-  // Slurm utilities; non-empty `searchPathsOverride` restricts discovery to
-  // explicit directories for hermetic tests.
+  /// @brief Probes the host environment for MPI wrappers, build systems, debuggers, and Slurm utilities.
+  /// @param searchPathsOverride Non-empty list restricts discovery to explicit directories for hermetic tests.
+  /// @returns Discovered `HostToolchainInfo` record.
   [[nodiscard]] static HostToolchainInfo detectHostToolchain(const QStringList& searchPathsOverride = {});
 
-  // Validates `spec` before creation, writing blocking reasons to `errorOut`
-  // and non-fatal advisories to `warningOut` when non-null.
+  /// @brief Validates `spec` before creation, writing blocking reasons to `errorOut` and non-fatal advisories to `warningOut`.
+  /// @param spec Scaffold input specification.
+  /// @param errorOut Optional blocking validation error output.
+  /// @param warningOut Optional non-fatal advisory output.
+  /// @returns True if `spec` is valid for scaffolding.
   [[nodiscard]] static bool validateSpec(const ProjectScaffoldSpec& spec,
                                          QString* errorOut = nullptr,
                                          QString* warningOut = nullptr);
 
-  // Synthesizes the exact files that `scaffoldProject()` would create without
-  // touching the filesystem.
+  /// @brief Synthesizes the exact files that `scaffoldProject()` would create without touching the filesystem.
+  /// @param spec Scaffold input specification.
+  /// @returns Ordered list of file previews.
   [[nodiscard]] static QList<ScaffoldedFilePreview> generatedFilePreview(const ProjectScaffoldSpec& spec);
 
-  // Validates `spec`, creates directories and starter files atomically, and
-  // persists `.gridlock/` TOML workspace settings.
+  /// @brief Validates `spec`, creates directories and starter files atomically, and persists `.gridlock/` TOML workspace settings.
+  /// @param spec Scaffold input specification.
+  /// @returns Outcome containing created file paths and configured workspace metadata.
   [[nodiscard]] static ProjectScaffoldResult scaffoldProject(const ProjectScaffoldSpec& spec);
 };
 

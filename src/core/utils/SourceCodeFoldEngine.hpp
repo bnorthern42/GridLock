@@ -1,10 +1,5 @@
-// Non-GUI C/C++ and Fortran structural code-folding range parser.
-//
-// Computes 1-based inclusive `[startLine, endLine]` foldable regions for C/C++
-// brace blocks and `#region`/`#endregion` markers (ignoring comments, string
-// and character literals, and C++11 raw strings) as well as case-insensitive
-// Fortran block constructs (`program`, `module`, `subroutine`, `function`,
-// `do`, `if..then`, `select case`).
+/// @file SourceCodeFoldEngine.hpp
+/// @brief Non-GUI C/C++ and Fortran structural code-folding range parser.
 
 #pragma once
 
@@ -14,41 +9,52 @@
 
 namespace gridlock::core::utils {
 
-// Source language classification for fold-region parsing.
+/// @brief Source language classification for fold-region parsing.
 enum class FoldLanguage {
-  // Detect language from content or file extension.
+  /// @brief Detect language from content or file extension.
   Auto,
-  // C/C++/CUDA brace and `#region` folding.
+  /// @brief C/C++/CUDA brace and `#region` folding.
   Cpp,
-  // Case-insensitive Fortran block construct folding.
+  /// @brief Case-insensitive Fortran block construct folding.
   Fortran,
-  // Disable structural folding.
+  /// @brief Disable structural folding.
   PlainText,
 };
 
-// Single 1-based inclusive foldable line span (`endLine > startLine`).
+/// @brief Single 1-based inclusive foldable line span (`endLine > startLine`).
 struct FoldRegion {
-  // 1-based header line that remains visible when collapsed.
+  /// @brief 1-based header line that remains visible when collapsed.
   int startLine = 0;
-  // 1-based closing line hidden when collapsed.
+  /// @brief 1-based closing line hidden when collapsed.
   int endLine = 0;
-  // 0-based nesting depth of the region.
+  /// @brief 0-based nesting depth of the region.
   int depth = 0;
 };
 
-// Stateless parser producing sorted foldable code regions for C/C++ and
-// Fortran.
+/// @brief Stateless parser producing sorted foldable code regions for C/C++ and Fortran.
+/// @par Supported Syntax
+/// Computes 1-based inclusive `[startLine, endLine]` foldable regions for C/C++ brace blocks and
+/// `#region`/`#endregion` markers (ignoring comments, string/character literals, and C++11 raw
+/// strings) as well as case-insensitive Fortran block constructs (`program`, `module`,
+/// `subroutine`, `function`, `do`, `if..then`, `select case`).
 class SourceCodeFoldEngine {
  public:
-  // Infers `FoldLanguage` from `filePath`'s filename extension.
+  /// @brief Infers `FoldLanguage` from `filePath`'s filename extension.
+  /// @param filePath Source file path or URI.
+  /// @returns Inferred `FoldLanguage`.
   static FoldLanguage detectLanguage(const QString& filePath);
 
-  // Computes sorted 1-based foldable regions for `text` using `language`.
+  /// @brief Computes sorted 1-based foldable regions for `text` using `language`.
+  /// @param text Full source text.
+  /// @param language Language syntax rules to apply.
+  /// @returns Sorted vector of `FoldRegion` spans.
   static QVector<FoldRegion> computeFoldRegions(const QString& text,
                                                 FoldLanguage language = FoldLanguage::Cpp);
 
-  // Computes sorted 1-based foldable regions for pre-split `lines` using
-  // `language`.
+  /// @brief Computes sorted 1-based foldable regions for pre-split `lines` using `language`.
+  /// @param lines Pre-split source lines.
+  /// @param language Language syntax rules to apply.
+  /// @returns Sorted vector of `FoldRegion` spans.
   static QVector<FoldRegion> computeFoldRegions(const QStringList& lines,
                                                 FoldLanguage language = FoldLanguage::Cpp);
 };

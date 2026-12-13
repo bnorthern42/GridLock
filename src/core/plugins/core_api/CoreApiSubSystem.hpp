@@ -1,5 +1,5 @@
-// Implements `gridlock_core_api_t` (tracked heap allocation, logging, paths,
-// workspace trust, and GUI deferred timers).
+/// @file CoreApiSubSystem.hpp
+/// @brief Implements `gridlock_core_api_t` (tracked heap allocation, logging, paths, workspace trust, and GUI deferred timers).
 
 #pragma once
 
@@ -20,55 +20,61 @@
 
 namespace gridlock::core::plugins {
 
-// Thread-safe backing implementation for `gridlock_host_api_t::core`.
-//
-// Tracks every plugin heap allocation per `PluginBindingContext` under
-// `m_allocMutex` and cancels pending deferred GUI timers keyed by monotonic
-// token under `m_timerMutex` when `onPluginUnloading()` fires, preventing
-// post-unload callbacks or leaked host buffers.
+/// @brief Thread-safe backing implementation for `gridlock_host_api_t::core`.
+/// @par Resource & Timer Safety
+/// Tracks every plugin heap allocation per `PluginBindingContext` under `m_allocMutex` and cancels
+/// pending deferred GUI timers keyed by monotonic token under `m_timerMutex` when
+/// `onPluginUnloading()` fires, preventing post-unload callbacks or leaked host buffers.
 class CoreApiSubSystem : public QObject, public IPluginSubsystem {
   Q_OBJECT
 
  public:
-  // Constructs the subsystem and populates the C99 `gridlock_core_api_t`
-  // callback table.
+  /// @brief Constructs the subsystem and populates the C99 `gridlock_core_api_t` callback table.
+  /// @param parent Optional Qt parent object.
   explicit CoreApiSubSystem(QObject* parent = nullptr);
 
-  // Reclaims all remaining tracked allocations and cancels pending timers.
+  /// @brief Reclaims all remaining tracked allocations and cancels pending timers.
   ~CoreApiSubSystem() override;
 
-  // Returns the immutable C99 `gridlock_core_api_t` vtable pointer.
+  /// @brief Returns the immutable C99 `gridlock_core_api_t` vtable pointer.
+  /// @returns Pointer to the subsystem's `gridlock_core_api_t` dispatch table.
   const gridlock_core_api_t* vtable() const noexcept { return &m_vtable; }
 
-  // Cancels deferred timers and reclaims tracked allocations owned by
-  // `numericPluginId`.
+  /// @brief Cancels deferred timers and reclaims tracked allocations owned by `numericPluginId`.
+  /// @param numericPluginId Host-assigned numeric plugin identifier.
+  /// @param pluginId Canonical UTF-8 plugin identifier string.
   void onPluginUnloading(uint32_t numericPluginId, const QString& pluginId) override;
 
-  // Cancels all pending deferred timers and frees all tracked plugin
-  // allocations.
+  /// @brief Cancels all pending deferred timers and frees all tracked plugin allocations.
   void clearAll() override;
 
-  // Returns the current number of unfreed blocks allocated via
-  // `core->alloc_bytes`.
+  /// @brief Returns the current number of unfreed blocks allocated via `core->alloc_bytes`.
+  /// @returns Count of live host-tracked plugin allocations.
   int32_t liveAllocationCount() const noexcept {
     return m_liveAllocations.load(std::memory_order_relaxed);
   }
 
-  // Frees any tracked allocations still associated with `ctx` and returns the
-  // number of reclaimed blocks.
+  /// @brief Frees any tracked allocations still associated with `ctx` and returns the number of reclaimed blocks.
+  /// @param ctx Binding context whose tracked allocations should be freed.
+  /// @returns Count of reclaimed heap blocks.
   size_t reclaimContextAllocations(const PluginBindingContext* ctx) noexcept;
 
-  // Copies NUL-terminated `utf8` into `outBuf` (`cap` bytes), writing the full
-  // byte length to `outLen` when non-null and returning
-  // `GRIDLOCK_STATUS_BUFFER_TOO_SMALL` if `cap` cannot hold the string plus NUL.
+  /// @brief Copies NUL-terminated `utf8` into `outBuf` (`cap` bytes), writing the full byte length to `outLen`.
+  /// @param utf8 Source UTF-8 byte sequence to copy.
+  /// @param outBuf Destination caller buffer (may be null when querying required size).
+  /// @param cap Capacity of `outBuf` in bytes.
+  /// @param outLen Optional output receiving the full UTF-8 byte length excluding NUL.
+  /// @returns `GRIDLOCK_OK` on success, or `GRIDLOCK_STATUS_BUFFER_TOO_SMALL` if `cap` cannot hold the string plus NUL.
   static GridLockStatus writeUtf8Output(const QByteArray& utf8,
                                         char* outBuf,
                                         size_t cap,
                                         size_t* outLen) noexcept;
 
  signals:
-  // Emitted on `core->log_message` with `pluginId`, `GridLockLogLevel`, and
-  // UTF-8 `message`.
+  /// @brief Emitted on `core->log_message` with `pluginId`, `GridLockLogLevel`, and UTF-8 `message`.
+  /// @param pluginId Canonical identifier of the logging plugin.
+  /// @param level Numeric `GridLockLogLevel` severity value.
+  /// @param message Decoded UTF-8 log message text.
   void logMessageReceived(const QString& pluginId, int level, const QString& message);
 
  private:

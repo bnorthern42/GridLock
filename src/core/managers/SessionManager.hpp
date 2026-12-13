@@ -67,10 +67,12 @@ struct SessionState {
     int rankCount = 0;
 };
 
-// Singleton serializer for TOML debug sessions, named workspace snapshots, and MRU history.
-// Writes session files atomically, validates named snapshot identifiers against path
-// traversal (`isValidSnapshotName`), and degrades cleanly to `std::nullopt` when a
-// session file is missing or contains malformed TOML.
+/// @brief Singleton serializer for TOML debug sessions, named workspace snapshots, and MRU history.
+///
+/// @par Persistence & Security
+/// Writes session files atomically, validates named snapshot identifiers against path
+/// traversal (`isValidSnapshotName`), and degrades cleanly to `std::nullopt` when a
+/// session file is missing or contains malformed TOML.
 class SessionManager : public QObject {
     Q_OBJECT
 public:
