@@ -22,6 +22,7 @@
 #include "../../src/ui/dialogs/project/ProjectSettingsDialog.hpp"
 #include "../../src/ui/dialogs/debugger/AttachProcessDialog.hpp"
 #include "../../src/ui/dialogs/search/CommandPaletteDialog.hpp"
+#include "../../src/ui/dialogs/tutorial/TutorialDialog.hpp"
 #include "../../src/ui/dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "../../src/ui/dialogs/graph/PointerGraphDialog.hpp"
 #include "../../src/ui/dialogs/preferences/PreferencesDialog.hpp"
@@ -110,8 +111,32 @@ void TestMainWindowUI::testCommandPaletteFuzzyAndNavigation() {
     int firedId = -1; CommandPaletteDialog palette;
     palette.setItems({{PaletteItem::Category::Action, QStringLiteral("Debug: Attach to Process..."), QStringLiteral("Menu -> File"), QStringLiteral("Ctrl+Alt+P"), [&]() { firedId = 1; }}, {PaletteItem::Category::Action, QStringLiteral("Tools: Build Target"), QStringLiteral("Menu -> Tools"), QStringLiteral("Ctrl+B"), [&]() { firedId = 2; }}, {PaletteItem::Category::File, QStringLiteral("tutorial/deadlock_ring.cpp"), QStringLiteral("tutorial"), QStringLiteral("C/C++"), [&]() { firedId = 3; }}, {PaletteItem::Category::Symbol, QStringLiteral("DeeplyNested"), QStringLiteral("inspection_demo.cpp:6"), QStringLiteral("Struct"), [&]() { firedId = 4; }}, {PaletteItem::Category::Rank, QStringLiteral("Rank 2"), QStringLiteral("Focus MPI Rank 2 (PAUSED)"), QStringLiteral("PAUSED"), [&]() { firedId = 5; }}, {PaletteItem::Category::Theme, QStringLiteral("Theme: Solarized Dark"), QStringLiteral("Switch palette"), QStringLiteral("Dark"), [&]() { firedId = 6; }}});
     palette.openWithScope(CommandPaletteDialog::Scope::All); QCOMPARE(palette.activeScope(), CommandPaletteDialog::Scope::All);
-    for (int s = 1; s <= 6; ++s) { QTest::keyClick(palette.inputEdit(), Qt::Key_Tab); QCOMPARE(palette.activeScope(), static_cast<CommandPaletteDialog::Scope>(s % 6)); }
-    QTest::keyClick(palette.inputEdit(), Qt::Key_Tab, Qt::ShiftModifier); QCOMPARE(palette.activeScope(), CommandPaletteDialog::Scope::Ranks);
+    for (int s = 1; s <= 6; ++s) { QTest::keyClick(palette.inputEdit(), Qt::Key_Tab, Qt::ControlModifier); QCOMPARE(palette.activeScope(), static_cast<CommandPaletteDialog::Scope>(s % 6)); }
+    QTest::keyClick(palette.inputEdit(), Qt::Key_Tab, Qt::ControlModifier | Qt::ShiftModifier); QCOMPARE(palette.activeScope(), CommandPaletteDialog::Scope::Ranks);
+    // Plain Tab must not hijack scope cycling (UX-101); PageDown/PageUp forward to resultsList; Alt+P/Alt+S shortcuts & dynamic tagW (UX-113, UX-114).
+    QTest::keyClick(palette.inputEdit(), Qt::Key_Tab); QCOMPARE(palette.activeScope(), CommandPaletteDialog::Scope::Ranks);
+    QTest::mouseClick(palette.scopeTabButton(CommandPaletteDialog::Scope::All), Qt::LeftButton); QCOMPARE(palette.activeScope(), CommandPaletteDialog::Scope::All);
+    QCOMPARE(palette.selectedIndex(), 0);
+    QTest::keyClick(palette.inputEdit(), Qt::Key_PageDown); QVERIFY(palette.selectedIndex() > 0);
+    QTest::keyClick(palette.inputEdit(), Qt::Key_PageUp); QCOMPARE(palette.selectedIndex(), 0);
+    QVERIFY(palette.previewToggleButton() && palette.previewToggleButton()->toolTip().contains(QStringLiteral("Alt+P")));
+    QVERIFY(palette.sizePresetButton() && palette.sizePresetButton()->toolTip().contains(QStringLiteral("Alt+S")));
+    const bool prevVis0 = palette.isPreviewVisible();
+    for (QShortcut* sc : palette.findChildren<QShortcut*>()) { if (sc->key() == QKeySequence(Qt::ALT | Qt::Key_P)) emit sc->activated(); }
+    QCOMPARE(palette.isPreviewVisible(), !prevVis0);
+    for (QShortcut* sc : palette.findChildren<QShortcut*>()) { if (sc->key() == QKeySequence(Qt::ALT | Qt::Key_P)) emit sc->activated(); }
+    QCOMPARE(palette.isPreviewVisible(), prevVis0);
+    const QString sizeBefore = palette.sizePresetButton()->text();
+    for (QShortcut* sc : palette.findChildren<QShortcut*>()) { if (sc->key() == QKeySequence(Qt::ALT | Qt::Key_S)) emit sc->activated(); }
+    QVERIFY(palette.sizePresetButton()->text() != sizeBefore);
+    gridlock::core::ConfigManager::instance().setSearchPopupSize(QStringLiteral("large"));
+    QFont bigFont; bigFont.setPointSize(14);
+    QVERIFY2(CommandPaletteDialog::computeCategoryTagWidth(bigFont, PaletteItem::Category::Theme) > 46, "14pt THEME tag must expand beyond fixed 46px");
+    QVERIFY(!palette.styleSheet().contains(QStringLiteral("max-height: 18px")));
+    palette.setFilterText(QStringLiteral("zzz_nonexistent_palette_item")); QApplication::processEvents();
+    QCOMPARE(palette.resultCount(), 0);
+    QVERIFY(!palette.grab().isNull() && palette.resultsList()->property("emptyStateText").toString().contains(QStringLiteral("No matching")));
+    palette.setFilterText(QString());
     QTest::mouseClick(palette.scopeTabButton(CommandPaletteDialog::Scope::Symbols), Qt::LeftButton); QCOMPARE(palette.activeScope(), CommandPaletteDialog::Scope::Symbols);
     palette.openWithPrefix(QStringLiteral(">")); QVERIFY(palette.resultCount() == 2 && palette.resultItemAt(0).category == PaletteItem::Category::Action);
     palette.setFilterText(QStringLiteral("@")); QVERIFY(palette.resultCount() == 1 && palette.resultItemAt(0).category == PaletteItem::Category::Symbol);
@@ -145,12 +170,12 @@ void TestMainWindowUI::testCommandPaletteFuzzyAndNavigation() {
     QTest::keyClick(&mw, Qt::Key_Shift); QTest::keyClick(&mw, Qt::Key_Shift); QApplication::processEvents();
     auto* mwPalette = mw.findChild<CommandPaletteDialog*>(QStringLiteral("CommandPaletteDialog"));
     QVERIFY(mwPalette && mwPalette->isVisible() && mwPalette->activeScope() == CommandPaletteDialog::Scope::All && mwPalette->filterText().isEmpty() && mwPalette->resultCount() > 0 && mwPalette->resultItemAt(0).isRecent);
-    // Live Preview pane updates across Text / File matches and Ctrl+Enter opens horizontal split view.
+    // Live Preview pane updates asynchronously across Text / File matches and Ctrl+Enter opens horizontal split view.
     mwPalette->openWithScope(CommandPaletteDialog::Scope::Text, QStringLiteral("MPI_Init"));
-    QTRY_VERIFY_WITH_TIMEOUT(mwPalette->resultCount() >= 2 && mwPalette->isPreviewVisible() && mwPalette->previewEdit() && !mwPalette->previewEdit()->toPlainText().isEmpty(), 3000);
+    QTRY_VERIFY_WITH_TIMEOUT(mwPalette->resultCount() >= 2 && mwPalette->isPreviewVisible() && mwPalette->previewEdit() && !mwPalette->previewEdit()->toPlainText().isEmpty() && !mwPalette->previewHeaderLabel()->text().contains(QStringLiteral("loading")), 3000);
     const QString prevHeader0 = mwPalette->previewHeaderLabel()->text();
     QTest::keyClick(mwPalette->inputEdit(), Qt::Key_Down); QApplication::processEvents();
-    QVERIFY(!mwPalette->previewEdit()->toPlainText().isEmpty() && mwPalette->previewHeaderLabel()->text() != prevHeader0);
+    QTRY_VERIFY_WITH_TIMEOUT(!mwPalette->previewEdit()->toPlainText().isEmpty() && mwPalette->previewHeaderLabel()->text() != prevHeader0 && !mwPalette->previewHeaderLabel()->text().contains(QStringLiteral("loading")), 3000);
     {
         const QStringList prevLines = mwPalette->previewEdit()->toPlainText().split(QLatin1Char('\n'));
         QVERIFY2(prevLines.size() >= 25 && prevLines.first().contains(QStringLiteral(" | ")), qPrintable(QStringLiteral("prevLines=%1").arg(prevLines.size())));
@@ -178,6 +203,22 @@ void TestMainWindowUI::testCommandPaletteFuzzyAndNavigation() {
     bool attachOpened = false; QTimer::singleShot(80, [&]() { if (auto* dlg = dynamic_cast<gridlock::ui::AttachProcessDialog*>(QApplication::activeModalWidget())) { attachOpened = dlg->isVisible(); dlg->reject(); } });
     QTest::keyClick(&mw, Qt::Key_P, Qt::ControlModifier | Qt::AltModifier); QApplication::processEvents(); QVERIFY(attachOpened);
     for (const QString& w : s_capturedWarnings) QVERIFY2(!w.contains(QStringLiteral("Ambiguous shortcut overload"), Qt::CaseInsensitive), qPrintable(w));
+    // UX-102: TutorialDialog footer QDialogButtonBox, default Launch button, itemActivated launch, focus ring, and live themeModeChanged.
+    {
+        auto& tm = gridlock::core::ThemeManager::instance();
+        const QString savedTheme = tm.activeThemeId();
+        struct ThemeGuard { QString id; ~ThemeGuard() { gridlock::core::ThemeManager::instance().applyTheme(id, false); } } tg{savedTheme};
+        gridlock::ui::TutorialDialog td;
+        td.show(); QApplication::processEvents();
+        QVERIFY(td.buttonBox() && td.buttonBox()->button(QDialogButtonBox::Cancel) && td.launchButton() && td.launchButton()->isDefault());
+        QVERIFY(td.tutorialList() && !td.tutorialList()->styleSheet().contains(QStringLiteral("outline: none")) && td.tutorialList()->styleSheet().contains(QStringLiteral("QListWidget:focus")));
+        tm.applyTheme(QStringLiteral("daylight_light"), false); QApplication::processEvents();
+        const auto lightPal = gridlock::core::ThemeManager::activePalette();
+        QVERIFY(!lightPal.isDark && td.styleSheet().contains(lightPal.canvasHex) && td.tutorialList()->styleSheet().contains(lightPal.headerHex));
+        QSignalSpy launchSpy(&td, &gridlock::ui::TutorialDialog::launchTutorialRequested);
+        emit td.tutorialList()->itemActivated(td.tutorialList()->item(0));
+        QCOMPARE(launchSpy.count(), 1);
+    }
 }
 /** @brief Verifies PointerGraphDialog layered DAG layout, manual drag preservation, incremental multi-root pinning, and dynamic alias splitting/merging. */
 static void testPointerGraphDagLayoutAndAliasSplitting() {

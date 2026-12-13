@@ -10,13 +10,17 @@
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 
+#include <algorithm>
+#include <vector>
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QFontMetrics>
+#include <QFrame>
 #include <QLabel>
 #include <QMessageBox>
 #include <QVBoxLayout>
-#include <vector>
 
 namespace gridlock::ui {
 
@@ -45,85 +49,152 @@ static const std::vector<TutorialInfo> TUTORIAL_DATA = {
  */
 TutorialDialog::TutorialDialog(QWidget* parent)
     : QDialog(parent) {
-    setWindowTitle("Interactive Tutorials");
+    setObjectName(QStringLiteral("TutorialDialog"));
+    setWindowTitle(tr("Interactive Tutorials"));
     setWindowFlags(Qt::Dialog | Qt::WindowTitleHint | Qt::WindowCloseButtonHint);
-    setMinimumSize(600, 380);
+    setMinimumSize(560, 360);
     resize(640, 420);
-    const auto pal = core::ThemeManager::activePalette();
-    setStyleSheet(QStringLiteral(
-        "QDialog { background: %1; color: %2; }"
-        "QPushButton { background: %3; color: %2; border: 1px solid %4; "
-        "border-radius: 2px; padding: 2px 12px; min-height: 22px; max-height: 24px; }")
-                      .arg(pal.canvasHex, pal.textHex, pal.surfaceHex, pal.borderHex));
 
-    // Configure sleek 180px workstation navigation sidebar with 28px rows.
     m_listWidget = new QListWidget(this);
-    m_listWidget->setFixedWidth(180);
+    m_listWidget->setObjectName(QStringLiteral("tutorialCatalogList"));
     m_listWidget->setFrameShape(QFrame::NoFrame);
     m_listWidget->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_listWidget->setProperty("role", "sidebar");
-    m_listWidget->setStyleSheet(QStringLiteral(
-        "QListWidget { background: %1; color: %2; border: none; "
-        "border-right: 1px solid %3; outline: none; font-size: 8.5pt; }"
-        "QListWidget::item { height: 28px; padding: 2px 8px; border-left: 2px solid transparent; }"
-        "QListWidget::item:hover { background: %4; color: %2; }"
-        "QListWidget::item:selected { background: %5; color: %6; "
-        "border-left: 2px solid %7; font-weight: 600; }")
-                                    .arg(pal.headerHex, pal.textHex, pal.borderHex, pal.hoverHex,
-                                         pal.selectionBgHex, pal.selectionTextHex, pal.accentHex));
 
     m_stackedWidget = new QStackedWidget(this);
 
-    // Arrange sidebar list and preview card with flush zero-margin outer layout.
-    auto* mainLayout = new QHBoxLayout(this);
-    mainLayout->setContentsMargins(0, 0, 0, 0);
-    mainLayout->setSpacing(0);
-    mainLayout->addWidget(m_listWidget);
-    mainLayout->addWidget(m_stackedWidget, 1);
+    auto* rootLayout = new QVBoxLayout(this);
+    rootLayout->setContentsMargins(0, 0, 0, 0);
+    rootLayout->setSpacing(0);
 
-    // Switch preview card when user selects different catalog row.
+    auto* bodyLayout = new QHBoxLayout();
+    bodyLayout->setContentsMargins(0, 0, 0, 0);
+    bodyLayout->setSpacing(0);
+    bodyLayout->addWidget(m_listWidget);
+    bodyLayout->addWidget(m_stackedWidget, 1);
+    rootLayout->addLayout(bodyLayout, 1);
+
+    auto* footerSep = new QFrame(this);
+    footerSep->setObjectName(QStringLiteral("tutorialFooterSep"));
+    footerSep->setFixedHeight(1);
+    rootLayout->addWidget(footerSep);
+
+    auto* footerWidget = new QWidget(this);
+    footerWidget->setObjectName(QStringLiteral("tutorialFooterBar"));
+    auto* footerLayout = new QHBoxLayout(footerWidget);
+    footerLayout->setContentsMargins(12, 8, 12, 8);
+    m_buttonBox = new QDialogButtonBox(QDialogButtonBox::Cancel, footerWidget);
+    m_buttonBox->setObjectName(QStringLiteral("tutorialFooterBox"));
+    if (QPushButton* cancelBtn = m_buttonBox->button(QDialogButtonBox::Cancel)) {
+        cancelBtn->setAutoDefault(false);
+        cancelBtn->setDefault(false);
+    }
+    m_launchBtn = m_buttonBox->addButton(tr("Launch Tutorial"), QDialogButtonBox::AcceptRole);
+    m_launchBtn->setObjectName(QStringLiteral("tutorialLaunchBtn"));
+    m_launchBtn->setAutoDefault(true);
+    m_launchBtn->setDefault(true);
+    connect(m_buttonBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    connect(m_launchBtn, &QPushButton::clicked, this, &TutorialDialog::onLaunchClicked);
+    footerLayout->addWidget(m_buttonBox);
+    rootLayout->addWidget(footerWidget);
+
     connect(m_listWidget, &QListWidget::currentRowChanged, this, &TutorialDialog::onSelectionChanged);
+    connect(m_listWidget, &QListWidget::itemActivated, this, [this](QListWidgetItem*) { onLaunchClicked(); });
+    connect(&core::ThemeManager::instance(), &core::ThemeManager::themeModeChanged,
+            this, [this](bool) { reloadStyle(); });
 
     populateList();
+    reloadStyle();
 
-    // Select first tutorial entry by default.
     if (m_listWidget->count() > 0) {
         m_listWidget->setCurrentRow(0);
     }
 }
 
-/**
- * @brief Populates the tutorial list items and creates associated preview cards.
- */
+void TutorialDialog::updateScaledMetrics() {
+    const QFont uiFont = core::ThemeManager::uiFont();
+    const QFontMetrics fm(uiFont);
+    const int rowH = (std::max)(28, fm.height() + 10);
+    const int btnH = (std::max)(26, fm.height() + 10);
+
+    int maxTextW = 0;
+    for (const auto& item : TUTORIAL_DATA) {
+        maxTextW = (std::max)(maxTextW, fm.horizontalAdvance(item.name));
+    }
+    const int listW = (std::max)(180, maxTextW + 34);
+    if (m_listWidget) {
+        m_listWidget->setMinimumWidth(listW);
+        m_listWidget->setMaximumWidth(listW + 40);
+        for (int i = 0; i < m_listWidget->count(); ++i) {
+            if (QListWidgetItem* it = m_listWidget->item(i)) {
+                it->setSizeHint(QSize(listW - 4, rowH));
+            }
+        }
+    }
+    if (m_launchBtn) m_launchBtn->setMinimumHeight(btnH);
+    if (m_buttonBox) {
+        if (QPushButton* cancelBtn = m_buttonBox->button(QDialogButtonBox::Cancel)) {
+            cancelBtn->setMinimumHeight(btnH);
+        }
+    }
+}
+
+void TutorialDialog::reloadStyle() {
+    const auto pal = core::ThemeManager::activePalette();
+    const QFont uiFont = core::ThemeManager::uiFont();
+    const QString uiCss = core::ThemeManager::uiFontCssStack();
+    const qreal uiPt = (uiFont.pointSizeF() > 0.0) ? uiFont.pointSizeF() : 9.5;
+    const QString ptStr = QString::number(uiPt, 'f', 1);
+
+    setStyleSheet(QStringLiteral(
+                      "QDialog#TutorialDialog { background: %1; color: %2; font-family: %8; font-size: %9pt; }"
+                      "QWidget#tutorialFooterBar { background: %3; }"
+                      "QFrame#tutorialFooterSep { background: %4; border: none; }"
+                      "QPushButton { background: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 4px 12px; }"
+                      "QPushButton:hover { border: 1px solid %5; }"
+                      "QPushButton:focus { border: 1.5px solid %5; outline: none; }"
+                      "QPushButton#tutorialLaunchBtn { background: %5; color: %6; border: 1px solid %5; font-weight: 600; }"
+                      "QPushButton#tutorialLaunchBtn:hover { border: 1px solid %2; }"
+                      "QLabel { color: %2; background: transparent; }")
+                      .arg(pal.canvasHex, pal.textHex, pal.surfaceHex, pal.borderHex,
+                           pal.accentHex, pal.accentTextHex, pal.hoverHex, uiCss, ptStr));
+
+    if (m_listWidget) {
+        m_listWidget->setFont(uiFont);
+        m_listWidget->setStyleSheet(
+            QStringLiteral(
+                "QListWidget { background: %1; color: %2; border: none; "
+                "border-right: 1px solid %3; font-family: %8; font-size: %9pt; }"
+                "QListWidget:focus { border: 1.5px solid %7; }"
+                "QListWidget::item { padding: 4px 8px; border-left: 2px solid transparent; }"
+                "QListWidget::item:hover { background: %4; color: %2; }"
+                "QListWidget::item:selected { background: %5; color: %6; "
+                "border-left: 2px solid %7; font-weight: 600; }")
+                .arg(pal.headerHex, pal.textHex, pal.borderHex, pal.hoverHex,
+                     pal.selectionBgHex, pal.selectionTextHex, pal.accentHex, uiCss, ptStr));
+    }
+    updateScaledMetrics();
+}
+
 void TutorialDialog::populateList() {
     for (const auto& item : TUTORIAL_DATA) {
-        auto* listItem = new QListWidgetItem(item.name, m_listWidget);
-        listItem->setSizeHint(QSize(176, 28));
+        new QListWidgetItem(item.name, m_listWidget);
 
-        // Construct dark-slate description card widget for each tutorial entry.
-        QWidget* page = new QWidget();
+        QWidget* page = new QWidget(m_stackedWidget);
         auto* pageLayout = new QVBoxLayout(page);
         pageLayout->setContentsMargins(16, 16, 16, 16);
         pageLayout->setSpacing(8);
 
-        QLabel* titleLabel = new QLabel(QString("<h2>%1</h2>").arg(item.name));
-        QLabel* descLabel = new QLabel(item.description);
+        QLabel* titleLabel = new QLabel(QStringLiteral("<h2>%1</h2>").arg(item.name), page);
+        QLabel* descLabel = new QLabel(item.description, page);
         descLabel->setWordWrap(true);
         descLabel->setAlignment(Qt::AlignTop | Qt::AlignLeft);
-
-        // Launch action button capped at 24px height and bound to tutorial submission.
-        QPushButton* launchBtn = new QPushButton("Launch Tutorial");
-        launchBtn->setFixedHeight(24);
-        connect(launchBtn, &QPushButton::clicked, this, &TutorialDialog::onLaunchClicked);
 
         pageLayout->addWidget(titleLabel);
         pageLayout->addWidget(descLabel);
         pageLayout->addStretch();
-        pageLayout->addWidget(launchBtn, 0, Qt::AlignRight);
 
-        // Attach relative file path to page property for retrieval on launch.
         page->setProperty("filePath", item.filePath);
-
         m_stackedWidget->addWidget(page);
     }
 }

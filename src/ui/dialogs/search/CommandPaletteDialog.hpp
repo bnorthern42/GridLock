@@ -90,6 +90,12 @@ public:
                                    int scoreB, qsizetype titleLenB, bool isDynamicB, int indexB,
                                    bool hasQuery) noexcept;
 
+    /** @brief Computes the dynamic category pill width for @p baseFont so 5-letter tags never clip. */
+    static int computeCategoryTagWidth(const QFont& baseFont, Category category = Category::Theme);
+
+    /** @brief Returns true while an async workspace text search is pending or running. */
+    bool isTextSearchActive() const;
+
     void setItems(const QVector<PaletteItem>& items);
     void addItem(const PaletteItem& item);
     void clearItems();
@@ -121,6 +127,7 @@ public:
     QListWidget* resultsList() const { return m_resultsList; }
     QWidget* headerBar() const { return m_headerBar; }
     QToolButton* sizePresetButton() const { return m_sizePresetBtn; }
+    QToolButton* previewToggleButton() const { return m_previewToggleBtn; }
     QToolButton* closeButton() const { return m_closeBtn; }
     QToolButton* openInFindInFilesButton() const { return m_openInFindDockBtn; }
     QToolButton* caseSensitiveButton() const { return m_caseSensitiveBtn; }
@@ -171,7 +178,17 @@ private:
         Immediate = 2,
     };
 
+    struct PreviewLoadResult {
+        QString header;
+        QString text;
+        int highlightBlock = -1;
+        bool isSnippet = false;
+    };
+
     void installResultItemDelegate();
+    void initAsyncPreviewPipeline();
+    void startAsyncPreviewForRow(int row);
+    void applyPreviewResult(const PreviewLoadResult& res);
     void syncScopeTabButtons(Scope visualScope);
     void updateScopeTabHeights();
     void refreshFilteredResults(TextSearchMode textSearchMode = TextSearchMode::Deferred);
@@ -234,6 +251,9 @@ private:
     uint64_t m_inFlightFileIndexGen = 0;
     QString m_inFlightFileIndexRoot;
     QSet<QString> m_inFlightRecentFileSet;
+    QTimer* m_previewDebounceTimer = nullptr;
+    uint64_t m_previewGeneration = 0;
+    int m_pendingPreviewRow = -1;
 };
 
 namespace dialogs {

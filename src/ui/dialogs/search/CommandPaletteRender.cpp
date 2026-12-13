@@ -13,9 +13,11 @@
 #include <QFontMetrics>
 #include <QGuiApplication>
 #include <QPainter>
+#include <QPointer>
 #include <QStyledItemDelegate>
 #include <QTextBlock>
 #include <QTextCursor>
+#include <QtConcurrent/QtConcurrentRun>
 
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
@@ -96,7 +98,9 @@ public:
         tagFont.setBold(true);
         p->setFont(tagFont);
 
-        const QRect tagRect(rr.left() + 8, line1Top, 46, line1H);
+        const int tagW = CommandPaletteDialog::computeCategoryTagWidth(
+            opt.font, static_cast<PaletteItem::Category>(idx.data(Qt::UserRole + 3).toInt()));
+        const QRect tagRect(rr.left() + 8, line1Top, tagW, line1H);
         QColor tagFill = catColor;
         tagFill.setAlpha(isDark ? 40 : 28);
         p->setPen(catColor);
@@ -168,6 +172,19 @@ public:
 };
 
 }  // namespace
+
+int CommandPaletteDialog::computeCategoryTagWidth(const QFont& baseFont, Category /*category*/) {
+    QFont tagFont = baseFont;
+    tagFont.setPointSize((std::max)(8, baseFont.pointSize() - 2));
+    tagFont.setBold(true);
+    const QFontMetrics fm(tagFont);
+    return (std::max)(46, fm.horizontalAdvance(QStringLiteral("THEME")) + 12);
+}
+
+bool CommandPaletteDialog::isTextSearchActive() const {
+    return (m_textSearchWatcher && m_textSearchWatcher->isRunning()) ||
+           (m_textSearchDebounceTimer && m_textSearchDebounceTimer->isActive());
+}
 
 void CommandPaletteDialog::installResultItemDelegate() {
     if (m_resultsList) {
@@ -250,7 +267,7 @@ void CommandPaletteDialog::reloadStyle() {
         "}"
         "QLabel#commandPaletteResultsHeader, QLabel#commandPalettePreviewHeader { "
         "  background-color: transparent; color: %6; border: none; "
-        "  min-height: 18px; max-height: 18px; padding: 0px 4px; font-size: 8.5pt; font-weight: 600; "
+        "  min-height: 18px; padding: 2px 4px; font-size: 8.5pt; font-weight: 600; "
         "}"
         "QToolButton[gl_scope_tab=\"true\"] { "
         "  background-color: transparent; color: %6; border: 1px solid transparent; border-radius: 5px; "
@@ -396,7 +413,7 @@ void CommandPaletteDialog::applySizePreset(const QString& preset) {
     if (m_sizePresetBtn) {
         m_sizePresetBtn->setText(badge);
         m_sizePresetBtn->setToolTip(
-            tr("Search Everywhere Size: %1 (%2x%3) - click to cycle S / M / L / XL")
+            tr("Search Everywhere Size: %1 (%2x%3) - click or press Alt+S to cycle S / M / L / XL")
                 .arg(fullName)
                 .arg(target.width())
                 .arg(target.height()));
@@ -436,60 +453,156 @@ void CommandPaletteDialog::positionOverlayNearTopCenter() {
     applySizePreset();
 }
 
+void CommandPaletteDialog::setInvalidRegexState(const QString& errorMessage) {
+    const bool hasError = !errorMessage.isEmpty();
+    if (m_regexErrorLabel) {
+        m_regexErrorLabel->setText(hasError ? tr("Invalid regular expression: %1").arg(errorMessage) : QString());
+        m_regexErrorLabel->setToolTip(errorMessage);
+        m_regexErrorLabel->setVisible(hasError);
+    }
+    if (m_inputEdit && m_invalidRegexActive != hasError) {
+        m_invalidRegexActive = hasError;
+        m_inputEdit->setProperty("gl_invalid_regex", hasError);
+        if (QStyle* st = m_inputEdit->style()) {
+            st->unpolish(m_inputEdit);
+            st->polish(m_inputEdit);
+        }
+        m_inputEdit->update();
+    }
+}
+
+bool CommandPaletteDialog::isPreviewVisible() const {
+    return m_previewPane && !m_previewPane->isHidden();
+}
+
+void CommandPaletteDialog::setPreviewVisible(bool visible) {
+    if (m_previewPane) m_previewPane->setVisible(visible);
+    if (m_previewToggleBtn && m_previewToggleBtn->isChecked() != visible) {
+        m_previewToggleBtn->blockSignals(true);
+        m_previewToggleBtn->setChecked(visible);
+        m_previewToggleBtn->blockSignals(false);
+    }
+    if (visible) updatePreviewForRow(selectedIndex());
+}
+
+void CommandPaletteDialog::syncScopeTabButtons(Scope visualScope) {
+    for (int i = 0; i < m_scopeButtons.size(); ++i) {
+        if (QToolButton* b = m_scopeButtons.at(i)) {
+            b->blockSignals(true);
+            b->setChecked(i == static_cast<int>(visualScope));
+            b->blockSignals(false);
+        }
+    }
+}
+
+void CommandPaletteDialog::initAsyncPreviewPipeline() {
+    m_previewDebounceTimer = new QTimer(this);
+    m_previewDebounceTimer->setSingleShot(true);
+    m_previewDebounceTimer->setInterval(40);
+    connect(m_previewDebounceTimer, &QTimer::timeout, this, [this]() {
+        startAsyncPreviewForRow(m_pendingPreviewRow);
+    });
+}
+
+void CommandPaletteDialog::applyPreviewResult(const PreviewLoadResult& res) {
+    if (!m_previewEdit || !m_previewHeaderLabel) return;
+    m_previewHeaderLabel->setText(res.header);
+    m_previewEdit->setPlainText(res.text);
+    if (res.isSnippet && res.highlightBlock >= 0) {
+        const auto pal = gridlock::core::ThemeManager::activePalette();
+        QTextEdit::ExtraSelection sel;
+        QColor lineBg(pal.accentHex);
+        lineBg.setAlpha(pal.isDark ? 65 : 50);
+        sel.format.setBackground(lineBg);
+        sel.format.setProperty(QTextFormat::FullWidthSelection, true);
+        sel.cursor = QTextCursor(m_previewEdit->document()->findBlockByNumber(res.highlightBlock));
+        m_previewEdit->setExtraSelections({sel});
+        m_previewEdit->setTextCursor(sel.cursor);
+        m_previewEdit->centerCursor();
+    } else {
+        m_previewEdit->setExtraSelections({});
+    }
+}
+
+void CommandPaletteDialog::startAsyncPreviewForRow(int row) {
+    if (row < 0 || row >= m_filteredItems.size()) return;
+    const PaletteItem item = m_filteredItems.at(row);
+    const uint64_t gen = ++m_previewGeneration;
+    const QString filePath = item.filePath;
+    const int lineNum = item.lineNumber;
+    const QString title = item.title;
+    const QString subtitle = item.subtitle;
+    const QString badge = item.badge;
+
+    auto* watcher = new QFutureWatcher<PreviewLoadResult>();
+    QPointer<CommandPaletteDialog> self(this);
+    connect(watcher, &QFutureWatcher<PreviewLoadResult>::finished, watcher, [watcher, self, gen]() {
+        const PreviewLoadResult res = watcher->result();
+        watcher->deleteLater();
+        if (!self || gen != self->m_previewGeneration || !self->isVisible()) return;
+        self->applyPreviewResult(res);
+    });
+    watcher->setFuture(QtConcurrent::run([filePath, lineNum, title, subtitle, badge]() -> PreviewLoadResult {
+        bool isBinaryFile = false;
+        if (!filePath.isEmpty()) {
+            QFile probe(filePath);
+            if (probe.open(QIODevice::ReadOnly)) {
+                const QByteArray head = probe.read(512);
+                isBinaryFile = head.startsWith("\x7f""ELF") || head.contains('\0');
+            }
+        }
+        int startLn = 1;
+        int hiBlock = -1;
+        const QString snippet =
+            (!filePath.isEmpty() && !isBinaryFile)
+                ? gridlock::core::utils::SearchEverywhereEngine::loadFilePreviewSnippet(
+                      filePath, lineNum, 15, &startLn, &hiBlock)
+                : QString();
+        if (!snippet.isEmpty()) {
+            return PreviewLoadResult{
+                QStringLiteral("%1:%2  (lines %3..%4)")
+                    .arg(QFileInfo(filePath).fileName())
+                    .arg(lineNum)
+                    .arg(startLn)
+                    .arg(startLn + snippet.count(QLatin1Char('\n'))),
+                snippet, hiBlock, true};
+        }
+        return PreviewLoadResult{
+            title,
+            QStringLiteral("%1\n\n%2%3")
+                .arg(title, subtitle,
+                     badge.isEmpty() ? QString() : QStringLiteral("\nShortcut / Status: %1").arg(badge)),
+            -1, false};
+    }));
+}
+
 void CommandPaletteDialog::updatePreviewForRow(int row) {
     if (!m_previewEdit || !m_previewHeaderLabel) return;
+    if (m_previewDebounceTimer) m_previewDebounceTimer->stop();
+    ++m_previewGeneration;
+    m_pendingPreviewRow = row;
+
     if (row < 0 || row >= m_filteredItems.size()) {
-        m_previewHeaderLabel->setText(tr("No Selection"));
-        m_previewEdit->setPlainText(QString());
-        m_previewEdit->setExtraSelections({});
+        applyPreviewResult({tr("No Selection"), QString(), -1, false});
         return;
     }
     const PaletteItem& item = m_filteredItems.at(row);
-    bool isBinaryFile = false;
-    if (!item.filePath.isEmpty()) {
-        QFile probe(item.filePath);
-        if (probe.open(QIODevice::ReadOnly)) {
-            const QByteArray head = probe.read(512);
-            isBinaryFile = head.startsWith("\x7f""ELF") || head.contains('\0');
-        }
-    }
-    int startLn = 1;
-    int hiBlock = -1;
-    const QString snippet =
-        (!item.filePath.isEmpty() && !isBinaryFile)
-            ? gridlock::core::utils::SearchEverywhereEngine::loadFilePreviewSnippet(
-                  item.filePath, item.lineNumber, 15, &startLn, &hiBlock)
-            : QString();
-    if (!snippet.isEmpty()) {
-        m_previewHeaderLabel->setText(
-            QStringLiteral("%1:%2  (lines %3..%4)")
-                .arg(QFileInfo(item.filePath).fileName())
-                .arg(item.lineNumber)
-                .arg(startLn)
-                .arg(startLn + snippet.count(QLatin1Char('\n'))));
-        m_previewEdit->setPlainText(snippet);
-        if (hiBlock >= 0) {
-            const auto pal = gridlock::core::ThemeManager::activePalette();
-            QTextEdit::ExtraSelection sel;
-            QColor lineBg(pal.accentHex);
-            lineBg.setAlpha(pal.isDark ? 65 : 50);
-            sel.format.setBackground(lineBg);
-            sel.format.setProperty(QTextFormat::FullWidthSelection, true);
-            sel.cursor = QTextCursor(m_previewEdit->document()->findBlockByNumber(hiBlock));
-            m_previewEdit->setExtraSelections({sel});
-            m_previewEdit->setTextCursor(sel.cursor);
-            m_previewEdit->centerCursor();
-        }
+    if (item.filePath.isEmpty()) {
+        applyPreviewResult({
+            item.title,
+            QStringLiteral("%1\n\n%2%3")
+                .arg(item.title, item.subtitle,
+                     item.badge.isEmpty() ? QString() : QStringLiteral("\nShortcut / Status: %1").arg(item.badge)),
+            -1, false});
         return;
     }
-    m_previewHeaderLabel->setText(item.title);
-    m_previewEdit->setExtraSelections({});
-    m_previewEdit->setPlainText(
-        QStringLiteral("%1\n\n%2%3")
-            .arg(item.title, item.subtitle,
-                 item.badge.isEmpty()
-                     ? QString()
-                     : QStringLiteral("\nShortcut / Status: %1").arg(item.badge)));
+    m_previewHeaderLabel->setText(
+        QStringLiteral("%1:%2  (loading...)").arg(QFileInfo(item.filePath).fileName()).arg(item.lineNumber));
+    if (m_previewDebounceTimer) {
+        m_previewDebounceTimer->start();
+    } else {
+        startAsyncPreviewForRow(row);
+    }
 }
 
 }  // namespace gridlock::ui

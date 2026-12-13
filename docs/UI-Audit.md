@@ -15,8 +15,8 @@
 | **UX Batch 3** | Docks, Execution Control & Build/Diagnostics Views (`UX-049` - `UX-052`, `UX-060`, `UX-063`, `UX-065` - `UX-069`, `UX-073`, `UX-075` - `UX-077`, `UX-080`, `UX-082`) | `5 P1`, `8 P2`, `4 P3` | Complete | `17 / 17` |
 | **UX Batch 4** | MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (`UX-053` - `UX-059`, `UX-061` - `UX-062`, `UX-064`, `UX-070` - `UX-072`, `UX-074`, `UX-078` - `UX-079`, `UX-081`) | `7 P1`, `7 P2`, `3 P3` | Complete | `17 / 17` |
 | **UX Batch 5** | Preferences, Project & Debugger Dialogs (`UX-083` - `UX-093`, `UX-103` - `UX-107`, `UX-115` - `UX-116`) | `11 P1`, `5 P2`, `2 P3` | Complete | `18 / 18` |
-| **UX Batch 6** | Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (`UX-094` - `UX-102`, `UX-108` - `UX-114`) | `9 P1`, `7 P2`, `0 P3` | In Progress | `12 / 16` |
-| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`112 / 116` (`96.6%`)** |
+| **UX Batch 6** | Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (`UX-094` - `UX-102`, `UX-108` - `UX-114`) | `9 P1`, `7 P2`, `0 P3` | Complete | `16 / 16` |
+| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **Complete** | **`116 / 116` (`100.0%`)** |
 
 ---
 
@@ -361,7 +361,7 @@
 ---
 
 <details open>
-<summary><strong>UX Batch 6: Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (12 / 16 Complete)</strong></summary>
+<summary><strong>UX Batch 6: Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (16 / 16 Complete)</strong></summary>
 
 - [x] **UX-094** (`P1` | Keyboard/Focus) - `PointerGraphView` & `PointerGraphNodeItem` lack keyboard navigation, zoom/pan shortcuts & focus rings (`src/ui/dialogs/graph/PointerGraphNodeItem.cpp:50-54`, `src/ui/dialogs/graph/PointerGraphDialog.cpp:101-235`)
   - **Problem:** `PointerGraphNodeItem` omitted `ItemIsFocusable` and `keyPressEvent`, and `PointerGraphView` had no `keyPressEvent`, making panning, zooming, cycling cards, dereferencing pointers, and unpinning roots mouse-only.
@@ -384,12 +384,12 @@
 - [x] **UX-100** (`P1` | Layout/Clipping) - `ProgrammerCalculatorDialog` enforces unclamped `setMinimumSize(760, 680)` without `QScrollArea` & fixed `19x22` bit buttons (`src/ui/dialogs/calculator/ProgrammerCalculatorDialog.cpp:164, 197, 285-286`)
   - **Problem:** Unclamped `760x680` minimum dimensions pushed the bottom keypad off 720p/150%-1080p screens, and fixed `19x22` bit and `44x28` radix buttons clipped scaled fonts.
   - **Solution:** Wrapped the calculator body inside `#calcContentScrollArea` (`QScrollArea(widgetResizable=true)`) above the pinned footer `QDialogButtonBox`, added `clampToAvailableGeometry()` bounded by screen geometry, and sized bit, radix, ANS, copy, editor, and keypad controls dynamically via `QFontMetrics(ThemeManager::codeFont())` in `updateScaledMetrics()`.
-- [ ] **UX-101** (`P1` | Keyboard/Focus) - `CommandPaletteDialog` `eventFilter` hijacks all `Tab`/`Backtab` keys, blocking keyboard access to header controls (`src/ui/dialogs/search/CommandPaletteDialog.cpp:112, 121, 428-432`)
-  - **Problem:** Intercepting every `Tab`/`Backtab` to cycle scopes makes `Preview` and `Size Preset` (explicitly marked `Qt::TabFocus`) completely mouse-only; `PageUp`/`PageDown` are not forwarded to `m_resultsList`.
-  - **Planned Fix:** Add explicit shortcuts (`Alt+P` Preview, `Alt+S` Size Preset) shown in tooltips (or cycle scopes via `Ctrl+Tab`), and forward `PageUp`/`PageDown`.
-- [ ] **UX-102** (`P1` | Keyboard/Focus) - `TutorialDialog` lacks Cancel/Close button & Enter/double-click launch, clips fixed `180px`/`24px` controls & ignores `themeModeChanged` (`src/ui/dialogs/tutorial/TutorialDialog.cpp:46-129`)
-  - **Problem:** No Cancel/Close button (`QDialogButtonBox`), `Enter`/double-click on the tutorial list does nothing, `launchBtn` lacks `setDefault(true)`, fixed `180px` list / `24px` button / `8.5pt` QSS clip scaled fonts, `outline: none` hides focus, and `themeModeChanged` is ignored.
-  - **Planned Fix:** Add a shared footer `QDialogButtonBox(Cancel)` + default `Launch Tutorial`, connect `itemActivated`, derive dimensions from `QFontMetrics`, restore `:focus` outline, and connect `themeModeChanged`.
+- [x] **UX-101** (`P1` | Keyboard/Focus) - `CommandPaletteDialog` `eventFilter` hijacks all `Tab`/`Backtab` keys, blocking keyboard access to header controls (`src/ui/dialogs/search/CommandPaletteDialog.cpp:112, 121, 428-432`)
+  - **Problem:** Intercepting every `Tab`/`Backtab` to cycle scopes made `Preview` and `Size Preset` (explicitly marked `Qt::TabFocus`) completely mouse-only, and `PageUp`/`PageDown` were not forwarded to `m_resultsList`.
+  - **Solution:** Scoped scope-tab cycling in `CommandPaletteDialog::eventFilter()` to `Ctrl+Tab`/`Ctrl+Shift+Tab` so plain `Tab`/`Shift+Tab` traverses header controls, bound `Alt+P` for Preview and `Alt+S` for Size Preset (documented in tooltips), and forwarded `PageUp`/`PageDown` from the search input to page through `m_resultsList`.
+- [x] **UX-102** (`P1` | Keyboard/Focus) - `TutorialDialog` lacks Cancel/Close button & Enter/double-click launch, clips fixed `180px`/`24px` controls & ignores `themeModeChanged` (`src/ui/dialogs/tutorial/TutorialDialog.cpp:46-129`)
+  - **Problem:** There was no Cancel/Close button (`QDialogButtonBox`), `Enter`/double-click on the tutorial list did nothing, `launchBtn` lacked `setDefault(true)`, fixed `180px` list / `24px` button / `8.5pt` QSS clipped scaled fonts, `outline: none` hid focus, and `themeModeChanged` was ignored.
+  - **Solution:** Added a shared footer `QDialogButtonBox(QDialogButtonBox::Cancel)` alongside a default `Launch Tutorial` button (`setDefault(true)`), connected `QListWidget::itemActivated` for `Enter`/double-click launch, scaled sidebar width, row heights, button heights, and QSS fonts from `ThemeManager::uiFont()`, restored visible `:focus` rings, and connected `ThemeManager::themeModeChanged` to `Q_INVOKABLE reloadStyle()`.
 - [x] **UX-108** (`P2` | Layout/Clipping) - `PointerGraphDialog` 10-button toolbar overflows narrow screens, empty canvas lacks guidance & SVG/PNG exports discard failures (`src/ui/dialogs/graph/PointerGraphDialog.cpp:281-356`)
   - **Problem:** Ten buttons in `row2` overflowed narrow widths, the blank canvas gave no usage instructions, 12/13 toolbar buttons lacked tooltips, and `exportGraphToSvg`/`exportGraphToPng` discarded `bool` results.
   - **Solution:** Grouped SVG/PNG exports into `#pointerGraphExportMenuBtn` alongside a compact zoom cluster (`-`, `100%`, `+`, `Fit`), added concise tooltips across all toolbar buttons and checkboxes, painted a centered empty-state hint on `PointerGraphView`, and surfaced export success in `#pointerGraphStatusLabel` and write errors via `QMessageBox::warning`.
@@ -405,11 +405,11 @@
 - [x] **UX-112** (`P2` | Affordance/Feedback) - `ProgrammerCalculatorDialog` silently ignores invalid base edits, gives zero Copy feedback & omits `setDefault(true)` on `=` (`src/ui/dialogs/calculator/ProgrammerCalculatorDialog.cpp:96-130, 280`)
   - **Problem:** Invalid base input left fields out of sync with zero error highlight, Copy buttons gave no confirmation, and `=` was not the default button while `m_width64Btn` held first `autoDefault`.
   - **Solution:** Highlighted invalid base edits via `QLineEdit[invalidInput="true"]` (`pal.errorHex` border, explanatory tooltip, and inline status message), flashed `"Copied!"` for `1.2s` on base Copy buttons using a sequence-guarded `QPointer` timer, and made `=` the dialog default button while disabling `autoDefault` on width, bit, radix, copy, keypad, and close buttons.
-- [ ] **UX-113** (`P2` | Layout/Clipping) - `CommandPaletteRender` fixed `46px` category tag rect & `max-height: 18px` headers clip scaled fonts (`src/ui/dialogs/search/CommandPaletteRender.cpp:94-105, 253`)
-  - **Problem:** Fixed `46px` pill clips 5-letter tags (`THEME`) above `11pt`, and `max-height: 18px; font-size: 8.5pt` clips section headers.
-  - **Planned Fix:** Measure `tagW` dynamically via `QFontMetrics` and remove `max-height: 18px`.
-- [ ] **UX-114** (`P2` | Affordance/Feedback) - `CommandPaletteDialog` shows blank `"0 matches"` during async search & performs synchronous file reads on every Up/Down keypress (`src/ui/dialogs/search/CommandPaletteDialog.cpp:562-575, 608-610`, `src/ui/dialogs/search/CommandPaletteRender.cpp:449-462`)
-  - **Problem:** Blank list with `"0 matches"` appears while async workspace text search is still running (and no `"No matching items"` placeholder when empty), and `updatePreviewForRow()` reads files synchronously on the GUI thread on every arrow key.
-  - **Planned Fix:** Show `"Searching..."` while `m_textSearchWatcher->isRunning()`, paint an empty-state message when empty, and debounce/async-load file previews (~40 ms).
+- [x] **UX-113** (`P2` | Layout/Clipping) - `CommandPaletteRender` fixed `46px` category tag rect & `max-height: 18px` headers clip scaled fonts (`src/ui/dialogs/search/CommandPaletteRender.cpp:94-105, 253`)
+  - **Problem:** A fixed `46px` category pill clipped 5-letter tags (`THEME`) above `11pt`, and `max-height: 18px; font-size: 8.5pt` clipped section headers.
+  - **Solution:** Computed `tagW` dynamically in `CommandPaletteDialog::computeCategoryTagWidth()` from `QFontMetrics` of `"THEME"` (`>= 46px`) and removed `max-height: 18px` from `#commandPaletteResultsHeader` and `#commandPalettePreviewHeader`.
+- [x] **UX-114** (`P2` | Affordance/Feedback) - `CommandPaletteDialog` shows blank `"0 matches"` during async search & performs synchronous file reads on every Up/Down keypress (`src/ui/dialogs/search/CommandPaletteDialog.cpp:562-575, 608-610`, `src/ui/dialogs/search/CommandPaletteRender.cpp:449-462`)
+  - **Problem:** A blank list with `"0 matches"` appeared while async workspace text search was still running (with no `"No matching items"` placeholder when empty), and `updatePreviewForRow()` read files synchronously on the GUI thread on every arrow key.
+  - **Solution:** Displayed `"Searching..."` while async workspace search is pending or running, mounted `EmptyStateItemView<QListWidget>` to paint `"Searching workspace..."` / `"No matching items"` placeholders, and debounced (`40 ms`) + offloaded file preview reads onto `QtConcurrent::run` with a generation guard.
 
 </details>

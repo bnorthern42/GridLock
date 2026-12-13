@@ -38,6 +38,7 @@
 #include "../../mainwindow/MainWindow.hpp"
 #include "../../views/mpi/ServerRackView.hpp"
 #include "../../views/editor/SourceCodeView.hpp"
+#include "../../widgets/EmptyStateItemView.hpp"
 #include "../../widgets/explorer/ProjectExplorerWidget.hpp"
 
 namespace gridlock::ui {
@@ -93,7 +94,7 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
                            TabSpec{Scope::Actions, "Actions", "scopeTabActions", "Search Commands & Actions (Ctrl+Shift+P / >)"},
                            TabSpec{Scope::Ranks, "Ranks", "scopeTabRanks", "Search MPI Ranks (#)"}}) {
         auto* btn = new QToolButton(m_headerBar); btn->setObjectName(QLatin1String(ts.objName)); btn->setProperty("gl_scope_tab", true);
-        btn->setText(QLatin1String(ts.label)); btn->setToolTip(tr("%1 - press Tab / Shift+Tab to cycle").arg(QLatin1String(ts.tip)));
+        btn->setText(QLatin1String(ts.label)); btn->setToolTip(tr("%1 - press Ctrl+Tab / Ctrl+Shift+Tab to cycle").arg(QLatin1String(ts.tip)));
         btn->setCheckable(true); btn->setFocusPolicy(Qt::TabFocus); btn->setCursor(Qt::PointingHandCursor);
         btn->setToolButtonStyle(Qt::ToolButtonTextOnly);
         const Scope sc = ts.scope;
@@ -116,11 +117,17 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
 
     m_previewToggleBtn = new QToolButton(m_headerBar); m_previewToggleBtn->setObjectName(QStringLiteral("commandPalettePreviewToggleBtn"));
     m_previewToggleBtn->setText(tr("Preview"));
-    m_previewToggleBtn->setToolTip(tr("Toggle live source preview pane (Enter: jump, Ctrl+Enter: open in split)"));
+    m_previewToggleBtn->setToolTip(tr("Toggle live source preview pane (Alt+P) - Enter: jump, Ctrl+Enter: open in split"));
     m_previewToggleBtn->setCheckable(true); m_previewToggleBtn->setChecked(true);
     m_previewToggleBtn->setFocusPolicy(Qt::TabFocus); m_previewToggleBtn->setCursor(Qt::PointingHandCursor);
     m_previewToggleBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
     connect(m_previewToggleBtn, &QToolButton::toggled, this, &CommandPaletteDialog::setPreviewVisible);
+    auto* previewShortcut = new QShortcut(QKeySequence(Qt::ALT | Qt::Key_P), this);
+    previewShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(previewShortcut, &QShortcut::activated, m_previewToggleBtn, &QToolButton::toggle);
+    auto* sizeShortcut = new QShortcut(QKeySequence(Qt::ALT | Qt::Key_S), this);
+    sizeShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(sizeShortcut, &QShortcut::activated, this, &CommandPaletteDialog::cycleSizePreset);
     scopeBar->addWidget(m_previewToggleBtn, 0, Qt::AlignVCenter);
 
     m_closeBtn = new QToolButton(m_headerBar); m_closeBtn->setObjectName(QStringLiteral("commandPaletteCloseBtn"));
@@ -140,7 +147,7 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
     m_modePillLabel = new QLabel(tr("ALL"), this); m_modePillLabel->setObjectName(QStringLiteral("CommandPaletteModePill"));
     m_modePillLabel->setAlignment(Qt::AlignCenter);
     m_inputEdit = new QLineEdit(this); m_inputEdit->setObjectName(QStringLiteral("CommandPaletteInput"));
-    m_inputEdit->setPlaceholderText(tr("Search Everywhere (CamelCase e.g. MWC, > actions, @ symbols, / text, # ranks - Tab cycles scopes)..."));
+    m_inputEdit->setPlaceholderText(tr("Search Everywhere (CamelCase e.g. MWC, > actions, @ symbols, / text, # ranks - Ctrl+Tab cycles scopes)..."));
     m_inputEdit->setClearButtonEnabled(true);
     topBarLayout->addWidget(m_modePillLabel, 0, Qt::AlignVCenter);
     topBarLayout->addWidget(m_inputEdit, 1, Qt::AlignVCenter);
@@ -204,7 +211,12 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
     resultsHeaderRow->addWidget(m_resultsHeaderLabel, 0, Qt::AlignVCenter);
     resultsHeaderRow->addStretch(1);
     resultsHeaderRow->addWidget(m_openInFindDockBtn, 0, Qt::AlignVCenter);
-    m_resultsList = new QListWidget(resultsPane); m_resultsList->setObjectName(QStringLiteral("CommandPaletteResults"));
+    m_resultsList = new EmptyStateItemView<QListWidget>(
+        [this]() -> QString {
+            if (m_invalidRegexActive) return tr("Invalid regular expression");
+            return isTextSearchActive() ? tr("Searching workspace...") : tr("No matching items");
+        }, resultsPane);
+    m_resultsList->setObjectName(QStringLiteral("CommandPaletteResults"));
     installResultItemDelegate();
     m_resultsList->setMouseTracking(true); m_resultsList->setUniformItemSizes(true);
     m_resultsList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff); m_resultsList->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -277,6 +289,7 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
         }
         if (isVisible()) refreshFilteredResults(TextSearchMode::None);
     });
+    initAsyncPreviewPipeline();
     gridlock::core::ConfigManager::instance().registerSearchPopupSizeListener(
         this, [this](const QString& preset) { applySizePreset(preset); });
     syncScopeTabButtons(m_activeScope); reloadStyle(); applySizePreset();
@@ -288,6 +301,8 @@ CommandPaletteDialog::~CommandPaletteDialog() {
 
 void CommandPaletteDialog::cancelPendingBackgroundScans() {
     if (m_textSearchDebounceTimer) m_textSearchDebounceTimer->stop();
+    if (m_previewDebounceTimer) m_previewDebounceTimer->stop();
+    ++m_previewGeneration;
     m_searchGeneration->fetch_add(1, std::memory_order_acq_rel);
     m_fileIndexGeneration->fetch_add(1, std::memory_order_acq_rel);
 }
@@ -315,35 +330,6 @@ void CommandPaletteDialog::setRegexEnabled(bool enabled) {
 }
 gridlock::core::utils::SearchMatchOptions CommandPaletteDialog::matchOptions() const {
     return {isCaseSensitive(), isWholeWord(), isRegexEnabled()};
-}
-void CommandPaletteDialog::setInvalidRegexState(const QString& errorMessage) {
-    const bool hasError = !errorMessage.isEmpty();
-    if (m_regexErrorLabel) {
-        m_regexErrorLabel->setText(hasError ? tr("Invalid regular expression: %1").arg(errorMessage) : QString());
-        m_regexErrorLabel->setToolTip(errorMessage);
-        m_regexErrorLabel->setVisible(hasError);
-    }
-    if (m_inputEdit && m_invalidRegexActive != hasError) {
-        m_invalidRegexActive = hasError;
-        m_inputEdit->setProperty("gl_invalid_regex", hasError);
-        if (QStyle* st = m_inputEdit->style()) {
-            st->unpolish(m_inputEdit);
-            st->polish(m_inputEdit);
-        }
-        m_inputEdit->update();
-    }
-}
-bool CommandPaletteDialog::isPreviewVisible() const { return m_previewPane && !m_previewPane->isHidden(); }
-void CommandPaletteDialog::setPreviewVisible(bool visible) {
-    if (m_previewPane) m_previewPane->setVisible(visible);
-    if (m_previewToggleBtn && m_previewToggleBtn->isChecked() != visible) {
-        m_previewToggleBtn->blockSignals(true); m_previewToggleBtn->setChecked(visible); m_previewToggleBtn->blockSignals(false);
-    }
-    if (visible) updatePreviewForRow(selectedIndex());
-}
-void CommandPaletteDialog::syncScopeTabButtons(Scope visualScope) {
-    for (int i = 0; i < m_scopeButtons.size(); ++i)
-        if (QToolButton* b = m_scopeButtons.at(i)) { b->blockSignals(true); b->setChecked(i == static_cast<int>(visualScope)); b->blockSignals(false); }
 }
 void CommandPaletteDialog::setActiveScope(Scope scope) {
     m_activeScope = scope; syncScopeTabButtons(scope);
@@ -425,7 +411,7 @@ bool CommandPaletteDialog::eventFilter(QObject* watched, QEvent* event) {
     } else if (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress) {
         auto* ke = static_cast<QKeyEvent*>(event);
         if (ke->key() == Qt::Key_Escape) { ke->accept(); if (isVisible()) reject(); return true; }
-        if (ke->key() == Qt::Key_Tab || ke->key() == Qt::Key_Backtab) {
+        if ((ke->key() == Qt::Key_Tab || ke->key() == Qt::Key_Backtab) && (ke->modifiers() & Qt::ControlModifier)) {
             ke->accept();
             if (event->type() == QEvent::KeyPress) cycleScope((ke->key() == Qt::Key_Backtab || (ke->modifiers() & Qt::ShiftModifier)) ? -1 : +1);
             return true;
@@ -436,6 +422,16 @@ bool CommandPaletteDialog::eventFilter(QObject* watched, QEvent* event) {
             const auto mods = ke->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
             if (key == Qt::Key_Down || (key == Qt::Key_N && mods == Qt::ControlModifier)) { moveSelection(+1); return true; }
             if (key == Qt::Key_Up || (key == Qt::Key_P && mods == Qt::ControlModifier)) { moveSelection(-1); return true; }
+            if (key == Qt::Key_PageDown || key == Qt::Key_PageUp) {
+                const int total = resultCount();
+                if (total > 0) {
+                    const int rowH = (m_resultsList && m_resultsList->sizeHintForRow(0) > 0) ? m_resultsList->sizeHintForRow(0) : 42;
+                    const int pageStep = (std::max)(1, (m_resultsList && m_resultsList->viewport()) ? (m_resultsList->viewport()->height() / rowH) : 8);
+                    const int cur = (selectedIndex() < 0) ? 0 : selectedIndex();
+                    setSelectedIndex(std::clamp(cur + (key == Qt::Key_PageDown ? pageStep : -pageStep), 0, total - 1));
+                }
+                return true;
+            }
             if ((key == Qt::Key_Return || key == Qt::Key_Enter) && mods == Qt::AltModifier) { triggerOpenInFindInFiles(false); return true; }
             if (key == Qt::Key_H && mods == (Qt::ControlModifier | Qt::ShiftModifier)) { triggerOpenInFindInFiles(true); return true; }
             if (key == Qt::Key_Return || key == Qt::Key_Enter) { triggerSelected((mods & Qt::ControlModifier) != 0); return true; }
@@ -476,6 +472,8 @@ void CommandPaletteDialog::launchAsyncTextSearch(const QString& query, Scope eff
         return gridlock::core::utils::SearchEverywhereEngine::searchWorkspaceTextStateless(
             wsRoot, cachedFiles, query, maxResults, genPtr.get(), gen, options);
     }));
+    if (m_filteredItems.isEmpty() && m_countLabel) m_countLabel->setText(tr("Searching..."));
+    if (m_resultsList && m_resultsList->viewport()) m_resultsList->viewport()->update();
 }
 
 void CommandPaletteDialog::refreshFilteredResults(TextSearchMode textSearchMode) {
@@ -605,8 +603,12 @@ void CommandPaletteDialog::refreshFilteredResults(TextSearchMode textSearchMode)
         QVariantList matchVars; for (int pos : se.matchedIndices) matchVars.append(pos);
         li->setData(Qt::UserRole + 4, matchVars);
     }
-    if (m_countLabel) m_countLabel->setText(QStringLiteral("%1 %2").arg(m_filteredItems.size()).arg(m_filteredItems.size() == 1 ? QStringLiteral("match") : QStringLiteral("matches")));
-    if (m_resultsList->count() > 0) m_resultsList->setCurrentRow(0); else updatePreviewForRow(-1);
+    if (m_countLabel) {
+        if (m_filteredItems.isEmpty() && isTextSearchActive()) m_countLabel->setText(tr("Searching..."));
+        else m_countLabel->setText(QStringLiteral("%1 %2").arg(m_filteredItems.size()).arg(m_filteredItems.size() == 1 ? QStringLiteral("match") : QStringLiteral("matches")));
+    }
+    if (m_resultsList->count() > 0) m_resultsList->setCurrentRow(0);
+    else { updatePreviewForRow(-1); if (m_resultsList->viewport()) m_resultsList->viewport()->update(); }
 }
 
 void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {

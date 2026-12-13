@@ -10,6 +10,7 @@
 #pragma once
 
 #include <QDialog>
+#include <QDialogButtonBox>
 #include <QHBoxLayout>
 #include <QListWidget>
 #include <QPushButton>
@@ -47,6 +48,18 @@ public:
      */
     static void injectBreakpoints(const QString& relativePath, const QString& absPath);
 
+    /** @brief Re-applies active ThemeManager colors and font-scaled dimensions. */
+    Q_INVOKABLE void reloadStyle();
+
+    /** @brief Returns the tutorial catalog QListWidget. */
+    QListWidget* tutorialList() const { return m_listWidget; }
+
+    /** @brief Returns the shared default Launch Tutorial button. */
+    QPushButton* launchButton() const { return m_launchBtn; }
+
+    /** @brief Returns the shared footer QDialogButtonBox. */
+    QDialogButtonBox* buttonBox() const { return m_buttonBox; }
+
 signals:
     /**
      * @brief Emitted when user clicks Launch Tutorial on an active sample page.
@@ -72,8 +85,15 @@ private:
      */
     void populateList();
 
+    /**
+     * @brief Updates sidebar width, list row heights, and footer button heights from ThemeManager::uiFont().
+     */
+    void updateScaledMetrics();
+
     QListWidget* m_listWidget{nullptr};          ///< List displaying tutorial titles.
     QStackedWidget* m_stackedWidget{nullptr};    ///< Container hosting detail description cards.
+    QDialogButtonBox* m_buttonBox{nullptr};      ///< Shared footer button box (Cancel + Launch Tutorial).
+    QPushButton* m_launchBtn{nullptr};           ///< Default Launch Tutorial action button.
 };
 
 }  // namespace gridlock::ui
