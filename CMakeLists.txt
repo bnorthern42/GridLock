@@ -448,6 +448,7 @@ add_library(gridlock_hpc STATIC
   src/core/execution_control/ActionPipeline.cpp
   src/core/execution_control/CheckpointManager.cpp
   src/core/execution_control/TimepointTracker.cpp
+  src/core/models/AssemblyVariableProvider.cpp
   src/core/models/VariableTreeModel.cpp
   # Headers with Q_OBJECT for AUTOMOC
   src/core/hpc/IBackendCoordinator.hpp

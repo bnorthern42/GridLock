@@ -64,6 +64,12 @@ struct VariableNode {
     /** @brief Known allocation byte capacity associated with memoryBaseAddress. */
     size_t memoryAllocatedBytes = 0;
 
+    /** @brief Optional explicit watch expression override (e.g. "$rax", "*(uint64_t*)0x404000", "*(uint64_t*)($rsp + 8)"). */
+    QString watchExpression;
+
+    /** @brief True when this node belongs to a synthetic inspection group (`[Registers & ELF Symbols]`). */
+    bool isSynthetic = false;
+
     /**
      * @brief Constructs a VariableNode with optional metadata and parent linkage.
      * @param n Variable display name.

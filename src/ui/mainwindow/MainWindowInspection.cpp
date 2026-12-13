@@ -9,6 +9,7 @@
 
 #include "MainWindow.hpp"
 
+#include "../../core/binary/ElfBinaryInspector.hpp"
 #include "../../core/hpc/memory/NativeMemoryReader.hpp"
 #include "../../core/models/VariableTreeModel.hpp"
 #include "../EditorTabManager.hpp"
@@ -392,6 +393,29 @@ void MainWindow::bindLiveMemViewHandlers() {
     m_memView->setLiveMemoryCallbacks(resolver, fetcher, [this](int rank) -> qint64 {
         return (m_debugSessionActive && m_coordinator) ? m_coordinator->pidForRank(rank) : 0LL;
     });
+    if (m_variablesDockWidget) {
+        m_variablesDockWidget->setMemoryReader([this](int rank, uint64_t addr, int length) -> QByteArray {
+            if (addr == 0ULL || length <= 0) return {};
+            if (m_debugSessionActive && m_coordinator) {
+                if (const qint64 pid = m_coordinator->pidForRank(rank); pid > 0) {
+                    try {
+                        const std::vector<double> words = NativeMemoryReader::readDoubles(
+                            static_cast<pid_t>(pid), static_cast<uintptr_t>(addr),
+                            static_cast<size_t>((length + 7) / 8));
+                        if (!words.empty()) {
+                            QByteArray out(length, Qt::Uninitialized);
+                            std::memcpy(out.data(), words.data(), static_cast<size_t>(length));
+                            return out;
+                        }
+                    } catch (...) {}
+                }
+            }
+            if (m_elfInspector && m_elfInspector->isValid()) {
+                return m_elfInspector->readVirtualMemory(addr, static_cast<size_t>(length));
+            }
+            return {};
+        });
+    }
     if (menuBar()) {
         for (QAction* topAct : menuBar()->actions()) {
             if (QMenu* menu = topAct->menu()) {

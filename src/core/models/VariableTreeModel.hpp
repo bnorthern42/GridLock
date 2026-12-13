@@ -81,6 +81,30 @@ public:
     /** @brief Returns the full C/C++ expression path for @p index (e.g., `"Iconfig.mesh.dims"`). */
     QString expressionPath(const QModelIndex& index) const;
 
+    /** @brief Returns true when @p index belongs to the synthetic `[Registers & ELF Symbols]` subtree. */
+    [[nodiscard]] bool isSyntheticNode(const QModelIndex& index) const;
+
+    /** @brief Returns the resolved virtual memory address attached to @p index, or 0 if unavailable. */
+    [[nodiscard]] uint64_t memoryAddressForIndex(const QModelIndex& index) const;
+
+    /** @brief Returns the count of top-level non-synthetic DWARF local variables currently in the model. */
+    [[nodiscard]] int dwarfLocalCount() const;
+
+    /** @brief Returns true when a synthetic `[Registers & ELF Symbols]` root group is currently attached. */
+    [[nodiscard]] bool hasAssemblyInspectionGroup() const;
+
+    /** @brief Returns the top-level model index of `[Registers & ELF Symbols]`, or invalid if absent. */
+    [[nodiscard]] QModelIndex assemblyInspectionRootIndex() const;
+
+    /**
+     * @brief Installs or replaces the collapsible `[Registers & ELF Symbols]` root group below DWARF locals,
+     *        preserving previous values for step-delta highlighting. Passing nullptr removes the group.
+     */
+    void setAssemblyInspectionGroup(std::unique_ptr<VariableNode> syntheticRoot);
+
+    /** @brief Removes the synthetic `[Registers & ELF Symbols]` root group if present. */
+    void clearAssemblyInspectionGroup();
+
     /**
      * @brief Snapshots current values and queries top-level local variables for rankId.
      * @param rankId Zero-based MPI rank index to inspect.
@@ -120,6 +144,9 @@ public:
 signals:
     /** @brief Emitted when a leaf variable value is modified via `setData()`. */
     void variableEditRequested(int rankId, const QString& fullExpression, const QString& newValue);
+
+    /** @brief Emitted after top-level frame locals finish resolving for @p rankId (`dwarfLocalCount == 0` if none). */
+    void topLevelLocalsResolved(int rankId, int dwarfLocalCount);
 
 public slots:
     /**

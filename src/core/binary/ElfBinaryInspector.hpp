@@ -47,6 +47,9 @@ struct ElfSymbolInfo {
     uint64_t address = 0;    ///< Virtual memory address.
     uint64_t size = 0;       ///< Symbol size in bytes.
     bool isFunction = false; ///< True if STT_FUNC; false if STT_OBJECT or other.
+    QString sectionName;     ///< Owning ELF section name (e.g., .data, .bss, .rodata, .text).
+    uint8_t elfType = 0;     ///< Raw ELF symbol type (STT_FUNC, STT_OBJECT, STT_NOTYPE, ...).
+    uint8_t elfBind = 0;     ///< Raw ELF symbol binding (STB_LOCAL, STB_GLOBAL, STB_WEAK).
 };
 
 /**
@@ -153,11 +156,26 @@ public:
     /** @brief Returns disk path of the inspected binary. */
     QString filePath() const { return m_filePath; }
 
+    /** @brief Returns filesystem modification timestamp (ms since epoch) captured on loadFile(), or 0 if in-memory. */
+    qint64 binaryMtimeMs() const noexcept { return m_binaryMtimeMs; }
+
     /** @brief Returns parsed section headers. */
     const QList<ElfSectionInfo>& sections() const { return m_sections; }
 
     /** @brief Returns extracted function and object symbols. */
     const QList<ElfSymbolInfo>& symbols() const { return m_symbols; }
+
+    /**
+     * @brief Returns non-compiler-internal `STT_OBJECT` and global `STT_NOTYPE` data symbols
+     *        outside `.plt`/`.got`/`.init`/`.fini`, sorted by virtual address.
+     */
+    const QList<ElfSymbolInfo>& dataSymbols() const { return m_dataSymbols; }
+
+    /**
+     * @brief Resolves a virtual address to `symbol` or `symbol+0xoffset` using parsed ELF symbols.
+     * @return Empty string if no symbol covers @p address.
+     */
+    QString symbolizeAddress(uint64_t address) const;
 
     /** @brief Returns extracted printable ASCII strings from data sections. */
     const QList<ElfStringInfo>& strings() const { return m_strings; }
@@ -297,6 +315,7 @@ private:
     void ensureDwarfLineTableLoaded() const;
 
     QString m_filePath;               ///< Filesystem path to inspected binary.
+    qint64 m_binaryMtimeMs = 0;       ///< Filesystem mtime (ms since epoch) captured on loadFile().
     QByteArray m_fileData;            ///< Raw binary file contents in memory.
     bool m_valid = false;             ///< True if file is valid ELF64.
     uint16_t m_elfMachine = EM_NONE;  ///< ELF e_machine architecture identifier.
@@ -305,6 +324,7 @@ private:
     uint64_t m_entryPoint = 0;        ///< Program entry point virtual address.
     QList<ElfSectionInfo> m_sections; ///< List of parsed section headers.
     QList<ElfSymbolInfo> m_symbols;   ///< List of parsed symbols.
+    QList<ElfSymbolInfo> m_dataSymbols; ///< Cached non-internal STT_OBJECT and global STT_NOTYPE data symbols.
     QList<ElfStringInfo> m_strings;   ///< List of extracted printable strings.
     int m_patchedByteCount = 0;       ///< Total number of patched bytes.
     QString m_sourceFileFilter;       ///< Optional source file basename filter for DWARF entries.

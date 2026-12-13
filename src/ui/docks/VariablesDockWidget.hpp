@@ -18,6 +18,7 @@
 #include <QWidget>
 
 #include "../../RankState.hpp"
+#include "../../core/models/AssemblyVariableProvider.hpp"
 #include "../../core/models/VariableTreeModel.hpp"
 
 class IBackendCoordinator;
@@ -99,6 +100,27 @@ public:
     /** @brief Immediately clears stale variables for @p rankId when that rank resumes running. */
     void clearForRunningRank(int rankId, const QString& statusLabel = QString());
 
+    /** @brief Binds the active ELF binary inspector used for ELF data symbols and stack symbolization. */
+    void setElfInspector(const gridlock::core::ElfBinaryInspector* inspector);
+
+    /** @brief Binds the live target memory reader used for ELF data symbol previews and top-of-stack words. */
+    void setMemoryReader(gridlock::models::AssemblyInspectionContext::MemoryReader reader);
+
+    /**
+     * @brief Updates the active stopped-frame register/assembly context and refreshes the synthetic
+     *        `[Registers & ELF Symbols]` root group when in an assembly frame or when DWARF locals are empty.
+     */
+    void updateAssemblyInspectionContext(int rankId,
+                                         bool isAssemblyFrame,
+                                         gridlock::core::hpc::CpuArch arch,
+                                         const QList<std::pair<QString, QString>>& registers);
+
+    /** @brief Returns the ELF data symbol provider and cache backing `[Registers & ELF Symbols]`. */
+    gridlock::models::AssemblyVariableProvider& assemblyVariableProvider() noexcept { return m_assemblyProvider; }
+    const gridlock::models::AssemblyVariableProvider& assemblyVariableProvider() const noexcept {
+        return m_assemblyProvider;
+    }
+
 signals:
     /** @brief Emitted whenever `setCoordinator` attaches or clears the active backend coordinator. */
     void coordinatorBound(::IBackendCoordinator* coordinator);
@@ -140,6 +162,9 @@ signals:
      */
     void sendToCalculatorRequested(const QString& text);
 
+    /** @brief Emitted when the user chooses "Jump in MemView" on an ELF symbol, stack slot, or pointer register. */
+    void openMemoryAtAddressRequested(uint64_t address);
+
 private slots:
     /**
      * @brief Handles rank selection changes from the dropdown combo box.
@@ -164,6 +189,8 @@ private:
      * @brief Constructs layout, scope/search header bar, and sortable tree view columns.
      */
     void setupUi();
+    void bindModelSignals();
+    void refreshAssemblyInspectionGroup(bool autoExpandRoot = true);
 
     QPointer<::IBackendCoordinator> m_coordinator;    ///< Attached backend coordinator.
     gridlock::core::plugins::PluginHostBridge* m_pluginBridge{nullptr}; ///< Optional plugin host bridge.
@@ -178,6 +205,11 @@ private:
     int m_currentRankId = 0;                           ///< Active focused rank ID.
     QHash<int, QString> m_lastRankStates;              ///< Cached prior operational states.
     QString m_lastInspectedFullValue;                 ///< Most recent full-value inspection payload.
+    gridlock::models::AssemblyVariableProvider m_assemblyProvider;
+    gridlock::models::AssemblyInspectionContext m_assemblyCtx;
+    bool m_hasAssemblyStopContext = false;
+    bool m_localsResolvedForStop = false;
+    int m_lastResolvedLocalCount = 0;
 };
 
 }  // namespace gridlock

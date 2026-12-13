@@ -28,6 +28,7 @@
 #include <QPointer>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QInputDialog>
 #include <QLabel>
 #include <QMenu>
 #include <QPlainTextEdit>
@@ -74,6 +75,23 @@ protected:
         }
         return false;
     }
+
+    /** @brief Keeps `[Registers & ELF Symbols]` below DWARF locals and preserves canonical order inside it. */
+    bool lessThan(const QModelIndex& sourceLeft, const QModelIndex& sourceRight) const override {
+        if (const auto* vtm = qobject_cast<const VariableTreeModel*>(sourceModel())) {
+            const bool leftSynth = vtm->isSyntheticNode(sourceLeft);
+            const bool rightSynth = vtm->isSyntheticNode(sourceRight);
+            if (!sourceLeft.parent().isValid() && !sourceRight.parent().isValid() && leftSynth != rightSynth) {
+                return (sortOrder() == Qt::AscendingOrder) ? !leftSynth : leftSynth;
+            }
+            if (leftSynth && rightSynth) {
+                return (sortOrder() == Qt::AscendingOrder)
+                           ? (sourceLeft.row() < sourceRight.row())
+                           : (sourceLeft.row() > sourceRight.row());
+            }
+        }
+        return QSortFilterProxyModel::lessThan(sourceLeft, sourceRight);
+    }
 };
 
 }  // namespace
@@ -86,8 +104,21 @@ VariablesDockWidget::VariablesDockWidget(QWidget* parent)
     : QWidget(parent), m_coordinator(nullptr), m_currentRankId(0) {
     // Instantiate initial unattached tree model (kept parented to widget for findChild lookups).
     m_model = new VariableTreeModel(nullptr, this);
-    connect(m_model, &VariableTreeModel::variableEditRequested, this, &VariablesDockWidget::variableEditRequested);
+    bindModelSignals();
     setupUi();
+}
+
+void VariablesDockWidget::bindModelSignals() {
+    if (!m_model) return;
+    connect(m_model, &VariableTreeModel::variableEditRequested,
+            this, &VariablesDockWidget::variableEditRequested);
+    connect(m_model, &VariableTreeModel::topLevelLocalsResolved,
+            this, [this](int rankId, int dwarfLocalCount) {
+                if (rankId != m_currentRankId) return;
+                m_localsResolvedForStop = true;
+                m_lastResolvedLocalCount = dwarfLocalCount;
+                refreshAssemblyInspectionGroup(true);
+            });
 }
 
 VariablesDockWidget::~VariablesDockWidget() = default;
@@ -125,7 +156,7 @@ void VariablesDockWidget::setCoordinator(::IBackendCoordinator* coordinator) {
     }
     m_coordinator = coordinator;
     m_model = new VariableTreeModel(coordinator, this);
-    connect(m_model, &VariableTreeModel::variableEditRequested, this, &VariablesDockWidget::variableEditRequested);
+    bindModelSignals();
     m_proxyModel->setSourceModel(m_model);
     if (m_pluginBridge) setPluginHostBridge(m_pluginBridge);
 
@@ -189,7 +220,62 @@ void VariablesDockWidget::reloadStyle() {
 
 void VariablesDockWidget::clear() {
     m_lastRankStates.clear();
+    m_hasAssemblyStopContext = false;
+    m_localsResolvedForStop = false;
+    m_lastResolvedLocalCount = 0;
+    m_assemblyCtx.registers.clear();
     if (m_model) m_model->clear();
+}
+
+void VariablesDockWidget::setElfInspector(const gridlock::core::ElfBinaryInspector* inspector) {
+    m_assemblyCtx.elfInspector = inspector;
+    if (!inspector) {
+        m_assemblyProvider.invalidateCache();
+    }
+}
+
+void VariablesDockWidget::setMemoryReader(gridlock::models::AssemblyInspectionContext::MemoryReader reader) {
+    m_assemblyCtx.memoryReader = std::move(reader);
+}
+
+void VariablesDockWidget::updateAssemblyInspectionContext(
+    int rankId,
+    bool isAssemblyFrame,
+    gridlock::core::hpc::CpuArch arch,
+    const QList<std::pair<QString, QString>>& registers) {
+    if (rankId != m_currentRankId) return;
+    m_assemblyCtx.rankId = rankId;
+    m_assemblyCtx.isAssemblyFrame = isAssemblyFrame;
+    m_assemblyCtx.arch = arch;
+    m_assemblyCtx.registers = registers;
+    m_hasAssemblyStopContext = true;
+    refreshAssemblyInspectionGroup(true);
+}
+
+void VariablesDockWidget::refreshAssemblyInspectionGroup(bool autoExpandRoot) {
+    if (!m_model) return;
+    const int localsCount = m_model->dwarfLocalCount();
+    const bool showSynthetic =
+        m_hasAssemblyStopContext &&
+        (m_assemblyCtx.isAssemblyFrame ||
+         (m_localsResolvedForStop && m_lastResolvedLocalCount == 0 && localsCount == 0));
+
+    if (!showSynthetic) {
+        m_model->clearAssemblyInspectionGroup();
+        return;
+    }
+
+    auto synthRoot = m_assemblyProvider.buildSyntheticRoot(m_assemblyCtx, nullptr);
+    m_model->setAssemblyInspectionGroup(std::move(synthRoot));
+    if (autoExpandRoot && m_variablesTree && m_proxyModel) {
+        const QModelIndex srcRoot = m_model->assemblyInspectionRootIndex();
+        if (srcRoot.isValid()) {
+            const QModelIndex proxyRoot = m_proxyModel->mapFromSource(srcRoot);
+            if (proxyRoot.isValid()) {
+                m_variablesTree->expand(proxyRoot);
+            }
+        }
+    }
 }
 
 void VariablesDockWidget::setPluginHostBridge(gridlock::core::plugins::PluginHostBridge* bridge) {
@@ -351,13 +437,30 @@ void VariablesDockWidget::setupUi() {
         }
     });
 
-    // Double-clicking an expandable composite toggles expansion; double-clicking a leaf opens inline value editing.
+    // Double-clicking an expandable composite toggles expansion; double-clicking a synthetic register/ELF/stack
+    // leaf promotes it to Watch Expressions / Differential Grid; double-clicking a DWARF leaf opens inline editing.
     connect(m_variablesTree, &QTreeView::doubleClicked, this, [this](const QModelIndex& proxyIdx) {
         if (!proxyIdx.isValid() || !m_proxyModel) return;
         const QModelIndex row0 = proxyIdx.siblingAtColumn(0);
         if (m_proxyModel->hasChildren(row0)) {
             m_variablesTree->setExpanded(row0, !m_variablesTree->isExpanded(row0));
-        } else if (proxyIdx.column() != 1) {
+            return;
+        }
+        if (m_model) {
+            const QModelIndex srcIdx = m_proxyModel->mapToSource(row0);
+            if (m_model->isSyntheticNode(srcIdx)) {
+                const QString typ = m_model->data(srcIdx.siblingAtColumn(2), Qt::DisplayRole).toString().trimmed();
+                if (typ != QLatin1String("status") && typ != QLatin1String("group") &&
+                    typ != QLatin1String("assembly")) {
+                    const QString expr = m_model->expressionPath(srcIdx).trimmed();
+                    if (!expr.isEmpty()) {
+                        (void)promoteVariableToWatch(expr);
+                    }
+                }
+                return;
+            }
+        }
+        if (proxyIdx.column() != 1) {
             m_variablesTree->edit(proxyIdx.siblingAtColumn(1));
         }
     });
@@ -385,11 +488,43 @@ QMenu* VariablesDockWidget::createContextMenuForIndex(const QModelIndex& proxyId
     const QString varName = m_model->data(srcIdx.siblingAtColumn(0), Qt::DisplayRole).toString().trimmed();
     const QString varVal = m_model->data(srcIdx.siblingAtColumn(1), Qt::DisplayRole).toString().trimmed();
     const QString varTyp = m_model->data(srcIdx.siblingAtColumn(2), Qt::DisplayRole).toString().trimmed();
+    const bool isSynth = m_model->isSyntheticNode(srcIdx.siblingAtColumn(0));
+    const bool isContainerOrStatus = (varTyp == QLatin1String("group") ||
+                                      varTyp == QLatin1String("assembly") ||
+                                      varTyp == QLatin1String("status"));
+    const uint64_t memAddr = m_model->memoryAddressForIndex(srcIdx.siblingAtColumn(0));
     const bool isLeafEditable =
         srcIdx.isValid() && m_model->flags(srcIdx.siblingAtColumn(1)).testFlag(Qt::ItemIsEditable);
 
     auto* menu = new QMenu(menuParent ? menuParent : this);
     const QPersistentModelIndex persistentProxy(proxyIdx);
+    if (isSynth && !isContainerOrStatus) {
+        if (memAddr != 0ULL) {
+            QAction* jumpMemAct = menu->addAction(tr("Jump in MemView"));
+            jumpMemAct->setObjectName(QStringLiteral("varJumpMemViewAction"));
+            connect(jumpMemAct, &QAction::triggered, this, [this, memAddr]() {
+                emit openMemoryAtAddressRequested(memAddr);
+            });
+        }
+        QAction* trackDiffAct = menu->addAction(tr("Track Across Ranks in Differential Grid"));
+        trackDiffAct->setObjectName(QStringLiteral("varTrackDifferentialGridAction"));
+        connect(trackDiffAct, &QAction::triggered, this, [this, exprPath]() {
+            (void)promoteVariableToWatch(exprPath);
+        });
+        QAction* typedWatchAct = menu->addAction(tr("Add Typed Watch..."));
+        typedWatchAct->setObjectName(QStringLiteral("varAddTypedWatchAction"));
+        connect(typedWatchAct, &QAction::triggered, this, [this, exprPath, varName]() {
+            bool ok = false;
+            const QString chosen = QInputDialog::getText(
+                this, tr("Add Typed Watch"),
+                tr("Watch expression for '%1':").arg(varName),
+                QLineEdit::Normal, exprPath, &ok).trimmed();
+            if (ok && !chosen.isEmpty()) {
+                (void)promoteVariableToWatch(chosen);
+            }
+        });
+        menu->addSeparator();
+    }
     QAction* setValAct = menu->addAction(tr("Set Value..."));
     setValAct->setEnabled(isLeafEditable);
     connect(setValAct, &QAction::triggered, this, [this, persistentProxy, isLeafEditable]() {
@@ -614,6 +749,9 @@ void VariablesDockWidget::onRankSelected(int index) {
 
 void VariablesDockWidget::clearForRunningRank(int rankId, const QString& statusLabel) {
     if (rankId != m_currentRankId || !m_model) return;
+    m_hasAssemblyStopContext = false;
+    m_localsResolvedForStop = false;
+    m_lastResolvedLocalCount = 0;
     m_model->showRunningPlaceholder(rankId, statusLabel);
 }
 
@@ -638,7 +776,12 @@ void VariablesDockWidget::onRankStateChanged(int rankId, const RankState& state)
             clearForRunningRank(rankId, tr("Rank %1 exited").arg(rankId));
         } else if (state.isStopped()) {
             if (rankExecutionStateFromString(m_lastRankStates.value(rankId)) != RankExecutionState::Stopped) {
+                m_localsResolvedForStop = false;
+                m_lastResolvedLocalCount = 0;
                 m_model->loadLocals(rankId);
+                if (m_hasAssemblyStopContext && m_assemblyCtx.rankId == rankId && m_assemblyCtx.isAssemblyFrame) {
+                    refreshAssemblyInspectionGroup(true);
+                }
             }
         }
     }

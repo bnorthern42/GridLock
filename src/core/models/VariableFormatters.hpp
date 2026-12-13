@@ -59,6 +59,9 @@ inline QString buildNodeExpressionPath(const VariableNode* node,
   if (!node || node == rootNode) {
     return QString();
   }
+  if (!node->watchExpression.trimmed().isEmpty()) {
+    return node->watchExpression.trimmed();
+  }
   QList<const VariableNode*> chain;
   for (const VariableNode* cur = node; cur && cur != rootNode;
        cur = cur->parent) {

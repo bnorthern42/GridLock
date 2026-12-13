@@ -591,7 +591,16 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
             const int stopLine = (isFinalizing && effectiveState.userAnchorLine > 0) ? effectiveState.userAnchorLine : effectiveState.currentLine;
             const bool asmStep = m_stepModeController.updateForStoppedFrame(stopFile, stopLine, gridlock::core::ConfigManager::instance().sourceSubstitutions());
             syncAssemblyStepModeBadge();
-            if (!isFinalizing) handleStoppedFrameViewMode(asmStep, rankId, pcOk ? pcVal : 0ULL, effectiveState.currentFunction);
+            if (!isFinalizing) {
+                handleStoppedFrameViewMode(asmStep, rankId, pcOk ? pcVal : 0ULL, effectiveState.currentFunction);
+                if (m_variablesDockWidget) {
+                    const QList<std::pair<QString, QString>> regs =
+                        m_registerView ? m_registerView->orderedRegisters() : QList<std::pair<QString, QString>>{};
+                    const auto arch = m_registerView ? m_registerView->effectiveArchitecture()
+                                                     : gridlock::core::hpc::CpuArch::Unknown;
+                    m_variablesDockWidget->updateAssemblyInspectionContext(rankId, asmStep, arch, regs);
+                }
+            }
             if (!m_stepModeController.isSourcelessFrame() && stopLine > 0) {
                 const QString resolvedFile = m_stepModeController.resolvedSourcePath();
                 if (isNewStop && !m_suppressExecutionTabSwitch) {

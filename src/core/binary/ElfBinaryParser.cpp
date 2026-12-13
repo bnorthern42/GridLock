@@ -13,12 +13,70 @@
 #include <cctype>
 #include <cstring>
 
+#include <QDateTime>
 #include <QFile>
 #include <QSaveFile>
 #include <QFileInfo>
 
 namespace gridlock {
 namespace core {
+
+namespace {
+
+bool isExcludedElfDataSection(const QString& secName) {
+    if (secName.isEmpty()) return false;
+    static const QStringList kExactExcluded = {
+        QStringLiteral(".plt"),          QStringLiteral(".plt.got"),
+        QStringLiteral(".plt.sec"),      QStringLiteral(".got"),
+        QStringLiteral(".got.plt"),      QStringLiteral(".init"),
+        QStringLiteral(".fini"),         QStringLiteral(".init_array"),
+        QStringLiteral(".fini_array"),   QStringLiteral(".preinit_array"),
+        QStringLiteral(".dynamic"),      QStringLiteral(".interp"),
+        QStringLiteral(".eh_frame"),     QStringLiteral(".eh_frame_hdr"),
+        QStringLiteral(".gcc_except_table"), QStringLiteral(".comment"),
+        QStringLiteral(".ctors"),        QStringLiteral(".dtors"),
+        QStringLiteral(".jcr"),
+    };
+    if (kExactExcluded.contains(secName)) return true;
+    return secName.startsWith(QLatin1String(".note.")) ||
+           secName.startsWith(QLatin1String(".debug_")) ||
+           secName.startsWith(QLatin1String(".rela.")) ||
+           secName.startsWith(QLatin1String(".rel."));
+}
+
+bool isCompilerInternalElfSymbol(const QString& name) {
+    if (name.isEmpty()) return true;
+    if (name.startsWith(QLatin1Char('.')) || name.startsWith(QLatin1Char('$'))) return true;
+    static const QStringList kExactInternal = {
+        QStringLiteral("_DYNAMIC"),            QStringLiteral("_GLOBAL_OFFSET_TABLE_"),
+        QStringLiteral("_IO_stdin_used"),      QStringLiteral("__bss_start"),
+        QStringLiteral("_edata"),              QStringLiteral("_end"),
+        QStringLiteral("data_start"),          QStringLiteral("__data_start"),
+        QStringLiteral("__dso_handle"),        QStringLiteral("__TMC_END__"),
+        QStringLiteral("_start"),              QStringLiteral("_init"),
+        QStringLiteral("_fini"),               QStringLiteral("__abi_tag"),
+        QStringLiteral("__ehdr_start"),
+    };
+    if (kExactInternal.contains(name)) return true;
+    static const QStringList kPrefixInternal = {
+        QStringLiteral("_GLOBAL_"),       QStringLiteral("__GNU"),
+        QStringLiteral("__gnu_"),         QStringLiteral("__libc_"),
+        QStringLiteral("__cxa_"),         QStringLiteral("__gxx_"),
+        QStringLiteral("__dso_"),         QStringLiteral("__TMC_"),
+        QStringLiteral("__JCR_"),         QStringLiteral("__CTOR_"),
+        QStringLiteral("__DTOR_"),        QStringLiteral("__init_array"),
+        QStringLiteral("__fini_array"),   QStringLiteral("__preinit_array"),
+        QStringLiteral("__frame_dummy"),  QStringLiteral("__do_global"),
+        QStringLiteral("completed."),     QStringLiteral("__start_"),
+        QStringLiteral("__stop_"),
+    };
+    for (const QString& pfx : kPrefixInternal) {
+        if (name.startsWith(pfx)) return true;
+    }
+    return false;
+}
+
+}  // namespace
 
 /**
  * @brief Constructs an inspector and immediately attempts to parse the specified file.
@@ -57,7 +115,12 @@ bool ElfBinaryInspector::loadFile(const QString& filePath) {
         QFile::remove(filePath);
     }
     // Parse in-memory image
-    return loadFromData(data, filePath);
+    const bool ok = loadFromData(data, filePath);
+    if (ok) {
+        const QFileInfo fi(filePath);
+        m_binaryMtimeMs = fi.exists() ? fi.lastModified().toMSecsSinceEpoch() : 0;
+    }
+    return ok;
 }
 
 /**
@@ -76,8 +139,10 @@ bool ElfBinaryInspector::loadFromData(const QByteArray& data, const QString& sou
     m_valid = false;
     m_elfMachine = EM_NONE;
     m_entryPoint = 0;
+    m_binaryMtimeMs = 0;
     m_sections.clear();
     m_symbols.clear();
+    m_dataSymbols.clear();
     m_strings.clear();
     m_patchedByteCount = 0;
     m_dwarfLineToAddr.clear();
@@ -235,6 +300,27 @@ void ElfBinaryInspector::parseSymbols() {
     const auto* shdrs = reinterpret_cast<const Elf64_Shdr*>(
         m_fileData.constData() + ehdr->e_shoff);
 
+    const char* shstrtab = nullptr;
+    size_t shstrtabSize = 0;
+    if (ehdr->e_shstrndx < ehdr->e_shnum) {
+        const auto& secStr = shdrs[ehdr->e_shstrndx];
+        uint64_t secStrEnd = 0;
+        if (!__builtin_add_overflow(secStr.sh_offset, secStr.sh_size, &secStrEnd) &&
+            secStrEnd <= static_cast<uint64_t>(m_fileData.size())) {
+            shstrtab = m_fileData.constData() + secStr.sh_offset;
+            shstrtabSize = static_cast<size_t>(secStr.sh_size);
+        }
+    }
+    auto sectionNameForIndex = [&](uint16_t shndx) -> QString {
+        if (shndx == SHN_UNDEF || shndx >= SHN_LORESERVE || shndx >= ehdr->e_shnum) return {};
+        if (!shstrtab) return {};
+        const auto& targetSec = shdrs[shndx];
+        if (targetSec.sh_name >= shstrtabSize) return {};
+        const size_t maxLen = shstrtabSize - targetSec.sh_name;
+        const size_t nameLen = strnlen(shstrtab + targetSec.sh_name, maxLen);
+        return QString::fromUtf8(shstrtab + targetSec.sh_name, static_cast<qsizetype>(nameLen));
+    };
+
     // Scan all sections looking for symbol tables (static symtab or dynamic dynsym)
     for (uint16_t i = 0; i < ehdr->e_shnum; ++i) {
         const auto& sh = shdrs[i];
@@ -283,36 +369,53 @@ void ElfBinaryInspector::parseSymbols() {
                 continue;
             }
 
-            // Determine symbol type: function (STT_FUNC) or object/variable (STT_OBJECT)
             const unsigned char type = ELF64_ST_TYPE(sym.st_info);
+            const unsigned char bind = ELF64_ST_BIND(sym.st_info);
             const bool isFunc = (type == STT_FUNC);
             const bool isObj = (type == STT_OBJECT);
-            if (!isFunc && !isObj) {
-                continue;
-            }
+            const bool isNotype = (type == STT_NOTYPE);
+            const QString secName = sectionNameForIndex(sym.st_shndx);
 
             ElfSymbolInfo symInfo;
             symInfo.name = symName;
             symInfo.address = sym.st_value;
             symInfo.size = sym.st_size;
             symInfo.isFunction = isFunc;
-            m_symbols.append(symInfo);
+            symInfo.sectionName = secName;
+            symInfo.elfType = type;
+            symInfo.elfBind = bind;
+
+            if (isFunc || isObj) {
+                m_symbols.append(symInfo);
+            }
+
+            if (sym.st_value != 0 && sym.st_shndx != SHN_UNDEF &&
+                sym.st_shndx < SHN_LORESERVE && sym.st_shndx < ehdr->e_shnum &&
+                !isExcludedElfDataSection(secName) && !isCompilerInternalElfSymbol(symName)) {
+                const bool secIsExec = (shdrs[sym.st_shndx].sh_flags & SHF_EXECINSTR) != 0;
+                const bool isGlobalDataLabel =
+                    isNotype && (bind == STB_GLOBAL || bind == STB_WEAK) && !secIsExec;
+                if (isObj || isGlobalDataLabel) {
+                    m_dataSymbols.append(symInfo);
+                }
+            }
         }
     }
 
-    // Sort symbols by virtual address, then name for deterministic ordering
-    std::sort(m_symbols.begin(), m_symbols.end(),
-              [](const ElfSymbolInfo& a, const ElfSymbolInfo& b) {
-                  if (a.address != b.address) return a.address < b.address;
-                  return a.name < b.name;
-              });
-
-    // Deduplicate identical symbol entries that may appear in both symtab and dynsym
-    auto it = std::unique(m_symbols.begin(), m_symbols.end(),
-                          [](const ElfSymbolInfo& a, const ElfSymbolInfo& b) {
-                              return a.address == b.address && a.name == b.name;
-                          });
-    m_symbols.erase(it, m_symbols.end());
+    auto sortAndDedupe = [](QList<ElfSymbolInfo>& list) {
+        std::sort(list.begin(), list.end(),
+                  [](const ElfSymbolInfo& a, const ElfSymbolInfo& b) {
+                      if (a.address != b.address) return a.address < b.address;
+                      return a.name < b.name;
+                  });
+        auto it = std::unique(list.begin(), list.end(),
+                              [](const ElfSymbolInfo& a, const ElfSymbolInfo& b) {
+                                  return a.address == b.address && a.name == b.name;
+                              });
+        list.erase(it, list.end());
+    };
+    sortAndDedupe(m_symbols);
+    sortAndDedupe(m_dataSymbols);
 
     // Cap loaded symbols at 800 for responsive UI tables while always preserving main
     if (m_symbols.size() > 800) {
@@ -329,6 +432,29 @@ void ElfBinaryInspector::parseSymbols() {
             m_symbols[799] = preservedMain;
         }
     }
+}
+
+QString ElfBinaryInspector::symbolizeAddress(uint64_t address) const {
+    if (!m_valid || address == 0ULL) return {};
+    const ElfSymbolInfo* best = nullptr;
+    uint64_t bestDelta = UINT64_MAX;
+    auto consider = [&](const QList<ElfSymbolInfo>& syms) {
+        for (const auto& s : syms) {
+            if (s.address == 0ULL || s.address > address) continue;
+            const uint64_t delta = address - s.address;
+            const uint64_t limit = (s.size > 0ULL) ? s.size : 0x1000ULL;
+            if (delta >= limit) continue;
+            if (delta < bestDelta || (delta == bestDelta && best && !best->isFunction && s.isFunction)) {
+                best = &s;
+                bestDelta = delta;
+            }
+        }
+    };
+    consider(m_symbols);
+    consider(m_dataSymbols);
+    if (!best) return {};
+    if (bestDelta == 0ULL) return best->name;
+    return QStringLiteral("%1+0x%2").arg(best->name).arg(bestDelta, 0, 16);
 }
 
 /**

@@ -126,7 +126,16 @@ void MainWindow::harmonizeBottomConsoleTabs() {
         if (m_coordinator) m_coordinator->registerWatchVariable(trimmed);
     };
     if (m_expressionEvaluatorWidget) connect(m_expressionEvaluatorWidget, &ExpressionEvaluatorWidget::watchExpressionRequested, this, addPromotedWatch);
-    if (m_variablesDockWidget) connect(m_variablesDockWidget, &gridlock::VariablesDockWidget::watchExpressionRequested, this, addPromotedWatch);
+    if (m_variablesDockWidget) {
+        connect(m_variablesDockWidget, &gridlock::VariablesDockWidget::watchExpressionRequested, this, addPromotedWatch);
+        connect(m_variablesDockWidget, &gridlock::VariablesDockWidget::openMemoryAtAddressRequested, this,
+                [this](uint64_t addr) {
+                    if (!m_memView || addr == 0ULL) return;
+                    m_memView->setPinnedWatchAddress(true);
+                    (void)m_memView->seekToAddress(addr);
+                    activateBottomTab(m_memView);
+                });
+    }
     if (m_disassemblyView) {
         connect(m_disassemblyView, &DisassemblyView::documentationRequested, this, &MainWindow::lookupSymbolDocumentation);
         connect(m_disassemblyView, &DisassemblyView::seekInMemoryViewRequested, this, [this](uint64_t addr) {
@@ -301,8 +310,10 @@ bool MainWindow::captureTabAuditSnapshot(int tabIndex, const QString& outputPath
 
 void MainWindow::setElfInspector(std::unique_ptr<gridlock::core::ElfBinaryInspector> inspector) {
     if (m_queueAnalyzer) m_queueAnalyzer->setElfInspector(nullptr);
+    if (m_variablesDockWidget) m_variablesDockWidget->setElfInspector(nullptr);
     m_elfInspector = std::move(inspector);
     if (m_queueAnalyzer) m_queueAnalyzer->setElfInspector(m_elfInspector.get());
+    if (m_variablesDockWidget) m_variablesDockWidget->setElfInspector(m_elfInspector.get());
     if (m_registerView) {
         m_registerView->setTargetElfMachine(
             (m_elfInspector && m_elfInspector->isValid()) ? m_elfInspector->elfMachine() : 0);

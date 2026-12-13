@@ -112,6 +112,9 @@ public:
     [[nodiscard]] QComboBox* opmaskCombo() const noexcept { return m_opmaskCombo; }
     [[nodiscard]] QLabel* archBadgeLabel() const noexcept { return m_archBadgeLabel; }
     [[nodiscard]] core::hpc::CpuArch detectedArchitecture() const noexcept { return m_detectedArch; }
+    [[nodiscard]] const QList<std::pair<QString, QString>>& orderedRegisters() const noexcept {
+        return m_lastOrderedRegs;
+    }
     [[nodiscard]] core::hpc::CpuArch effectiveArchitecture() const noexcept {
         return (m_detectedArch != core::hpc::CpuArch::Unknown) ? m_detectedArch : m_preferredArch;
     }

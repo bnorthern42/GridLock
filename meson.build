@@ -324,6 +324,7 @@ hpc_src_files = [
   'src/core/execution_control/ActionPipeline.cpp',
   'src/core/execution_control/CheckpointManager.cpp',
   'src/core/execution_control/TimepointTracker.cpp',
+  'src/core/models/AssemblyVariableProvider.cpp',
   'src/core/models/VariableTreeModel.cpp',
 ]
 
