@@ -238,7 +238,7 @@ void TestMainWindowUI::testOpenMpInspectorAndCallStackCollapsing() {
     QCOMPARE(syncSpy.count(), 1);
     QCOMPARE(syncSpy.takeFirst().at(0).toULongLong(), 7ULL);
 
-    emit taskTree->itemClicked(taskItem->child(0), 0);
+    emit taskTree->itemActivated(taskItem->child(0), 0);
     QCOMPARE(taskSpy.count(), 1);
     QCOMPARE(taskSpy.takeFirst().at(1).toInt(), 77);
 

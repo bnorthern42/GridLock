@@ -215,8 +215,7 @@ MpiMessageQueueWidget::MpiMessageQueueWidget(QWidget* parent) : QWidget(parent) 
         emit jumpToCallsiteRequested(rank, file, line);
       }
     };
-    connect(tbl, &QTableWidget::cellClicked, this, emitJump);
-    connect(tbl, &QTableWidget::cellDoubleClicked, this, emitJump);
+    connect(tbl, &QTableWidget::cellActivated, this, emitJump);
   };
   bindTableJump(m_queueTable);
   bindTableJump(m_requestTable);
@@ -227,8 +226,7 @@ MpiMessageQueueWidget::MpiMessageQueueWidget(QWidget* parent) : QWidget(parent) 
                                  item->data(Qt::UserRole + 1).toString(),
                                  item->data(Qt::UserRole + 2).toInt());
   };
-  connect(m_diagnosticsList, &QListWidget::itemClicked, this, emitDiagJump);
-  connect(m_diagnosticsList, &QListWidget::itemDoubleClicked, this, emitDiagJump);
+  connect(m_diagnosticsList, &QListWidget::itemActivated, this, emitDiagJump);
 
   reloadStyle();
 }

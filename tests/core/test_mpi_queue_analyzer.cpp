@@ -234,7 +234,7 @@ class MpiQueueAnalyzerTest : public QObject {
     QVERIFY(widget.diagnosticsList()->count() >= 1);
 
     QSignalSpy jumpSpy(&widget, &gridlock::ui::MpiMessageQueueWidget::jumpToCallsiteRequested);
-    emit widget.requestTable()->cellClicked(0, 6);
+    emit widget.requestTable()->cellActivated(0, 6);
     QCOMPARE(jumpSpy.count(), 1);
     const QList<QVariant> args = jumpSpy.takeFirst();
     QCOMPARE(args.at(0).toInt(), 0);

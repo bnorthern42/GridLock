@@ -8,6 +8,7 @@
 
 #include "VariablesDockWidget.hpp"
 #include "CallStackDockWidget.hpp"
+#include "../widgets/EmptyStateItemView.hpp"
 #include "../../core/hpc/dap/DapCoordinator.hpp"
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../core/hpc/IBackendCoordinator.hpp"
@@ -23,6 +24,7 @@
 #include <QClipboard>
 #include <QDialog>
 #include <QFont>
+#include <QFontMetrics>
 #include <QPointer>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -153,9 +155,12 @@ void VariablesDockWidget::setCoordinator(::IBackendCoordinator* coordinator) {
 
 void VariablesDockWidget::reloadStyle() {
     const auto pal = gridlock::core::ThemeManager::activePalette();
+    const QFont uiF = gridlock::core::ThemeManager::uiFont();
+    const int ctrlH = (std::max)(22, QFontMetrics(uiF).height() + 6);
     const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
-    const QString uiPtStr = QString::number(gridlock::core::ThemeManager::uiFont().pointSizeF(), 'g', 4);
+    const QString uiPtStr = QString::number(uiF.pointSizeF(), 'g', 4);
     if (QWidget* headerBar = findChild<QWidget*>(QStringLiteral("variablesHeaderBar"))) {
+        headerBar->setMinimumHeight(ctrlH + 4);
         headerBar->setStyleSheet(QStringLiteral(
             "#variablesHeaderBar { background-color: %1; border-bottom: 1px solid %2; font-family: %7; }"
             "#variablesHeaderBar QLabel { color: %3; font-family: %7; font-size: %8pt; font-weight: 600; }"
@@ -166,6 +171,7 @@ void VariablesDockWidget::reloadStyle() {
                                           pal.accentHex, pal.accentTextHex, uiStack, uiPtStr));
     }
     if (m_rankSelector) {
+        m_rankSelector->setMinimumHeight(ctrlH);
         QPalette cp = m_rankSelector->palette();
         cp.setColor(QPalette::Button, QColor(pal.canvasHex));
         cp.setColor(QPalette::Base, QColor(pal.canvasHex));
@@ -174,8 +180,9 @@ void VariablesDockWidget::reloadStyle() {
         cp.setColor(QPalette::WindowText, QColor(pal.textHex));
         m_rankSelector->setPalette(cp);
     }
+    if (m_searchEdit) m_searchEdit->setMinimumHeight(ctrlH);
     if (m_variablesTree) {
-        m_variablesTree->setFont(gridlock::core::ThemeManager::uiFont());
+        m_variablesTree->setFont(uiF);
         if (m_variablesTree->viewport()) m_variablesTree->viewport()->update();
     }
 }
@@ -223,29 +230,28 @@ void VariablesDockWidget::setupUi() {
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    // Unified 26px header strip hosting Scope rank selector and live variable search bar.
+    // Font-scaled header strip hosting Scope rank selector and live variable search bar.
     QWidget* headerBar = new QWidget(this);
     headerBar->setObjectName(QStringLiteral("variablesHeaderBar"));
-    headerBar->setFixedHeight(26);
 
     QHBoxLayout* topBar = new QHBoxLayout(headerBar);
     topBar->setContentsMargins(6, 2, 6, 2);
     topBar->setSpacing(6);
     QLabel* scopeLabel = new QLabel(tr("Scope:"), headerBar);
     scopeLabel->setObjectName(QStringLiteral("variablesScopeLabel"));
+    scopeLabel->setVisible(false);
     m_rankSelector = new QComboBox(headerBar);
     m_rankSelector->setObjectName(QStringLiteral("variablesRankSelector"));
-    m_rankSelector->setFixedHeight(22);
     m_rankSelector->setMinimumWidth(118);
     m_rankSelector->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     m_rankSelector->addItem(QStringLiteral("Rank 0 (Master)"), 0);
     m_rankSelector->setCurrentIndex(0);
+    m_rankSelector->setVisible(false);
 
     m_searchEdit = new QLineEdit(headerBar);
     m_searchEdit->setObjectName(QStringLiteral("variableSearchEdit"));
     m_searchEdit->setPlaceholderText(tr("Filter variables by name, value, or type..."));
     m_searchEdit->setClearButtonEnabled(true);
-    m_searchEdit->setFixedHeight(22);
 
     topBar->addWidget(scopeLabel);
     topBar->addWidget(m_rankSelector, 0);
@@ -260,7 +266,14 @@ void VariablesDockWidget::setupUi() {
     m_proxyModel->setSourceModel(m_model);
 
     // Main Area: Borderless sortable tree view rendering variable names, values, and data types.
-    m_variablesTree = new QTreeView(this);
+    m_variablesTree = new gridlock::ui::EmptyStateItemView<QTreeView>(
+        [this]() {
+            if (m_searchEdit && !m_searchEdit->text().trimmed().isEmpty()) {
+                return tr("No variables match the active filter.");
+            }
+            return tr("No variables in scope.\nPause execution or select a stack frame to inspect locals.");
+        },
+        this);
     m_variablesTree->setFrameShape(QFrame::NoFrame);
     m_variablesTree->setAlternatingRowColors(true);
     m_variablesTree->setModel(m_proxyModel);
@@ -576,8 +589,8 @@ void VariablesDockWidget::onProcessCountChanged() {
         for (int i = 0; i < itemCount; ++i) {
             m_rankSelector->addItem(i == 0 ? QStringLiteral("Rank 0 (Master)") : QStringLiteral("Rank %1").arg(i), i);
         }
-        m_rankSelector->setVisible(count != 1);
-        if (auto* sl = findChild<QLabel*>(QStringLiteral("variablesScopeLabel"))) sl->setVisible(count != 1);
+        m_rankSelector->setVisible(count > 1);
+        if (auto* sl = findChild<QLabel*>(QStringLiteral("variablesScopeLabel"))) sl->setVisible(count > 1);
         const int idx = m_rankSelector->findData(target);
         m_rankSelector->setCurrentIndex(idx >= 0 ? idx : 0);
     }

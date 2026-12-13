@@ -17,6 +17,8 @@
 #include <QMetaObject>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScopeGuard>
+#include <QSettings>
 #include <QShortcut>
 #include <QSignalSpy>
 #include <QSpinBox>
@@ -24,10 +26,12 @@
 #include <QStandardPaths>
 #include <QTabBar>
 #include <QTabWidget>
+#include <QHeaderView>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QToolBar>
 #include <QToolButton>
+#include <QTreeView>
 #include <QTreeWidget>
 
 #include "core/managers/ConfigManager.hpp"
@@ -35,11 +39,19 @@
 #include "ui/EditorTabManager.hpp"
 #include "ui/docks/BreakpointsDockWidget.hpp"
 #include "ui/docks/BuildDiagnosticsDockWidget.hpp"
+#include "ui/docks/CallStackDockWidget.hpp"
 #include "ui/docks/FindInFilesDockWidget.hpp"
 #include "ui/docks/PluginReportDockWidget.hpp"
 #include "ui/docks/TerminalDockWidget.hpp"
+#include "ui/docks/VariablesDockWidget.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
+#include "ui/widgets/ExpressionEvaluatorWidget.hpp"
+#include "ui/widgets/OpenMpInspectorWidget.hpp"
+#include "ui/widgets/ReferenceManualWidget.hpp"
+#include "ui/widgets/console/GdbConsoleWidget.hpp"
+#include "ui/widgets/mpi/MpiDiagnosticsWidget.hpp"
+#include "ui/widgets/mpi/MpiNetworkLogWidget.hpp"
 
 void TestMainWindowUI::testBuildDiagnosticsDockJumpAndSquiggles() {
   QTemporaryDir wsDir;
@@ -291,6 +303,114 @@ void TestMainWindowUI::testBuildDiagnosticsDockJumpAndSquiggles() {
     QCOMPARE(rmSpy.count(), 1);
     QCOMPARE(rmSpy.at(0).at(0).toString(), srcPath);
     QCOMPARE(rmSpy.at(0).at(1).toInt(), 12);
+    QVERIFY(!tree->property("emptyStateText").toString().isEmpty());
+  }
+
+  // 9. UX-050, UX-068, UX-069 & UX-075: Compact two-row MPI Diagnostics header + non-duplicate activation,
+  //    VariablesDockWidget idle rank-selector hiding + empty-state guidance, BuildDiagnostics severity colors,
+  //    and font-scaled control/row heights across docks and consoles.
+  {
+    gridlock::ui::MpiDiagnosticsWidget mpiDiag;
+    mpiDiag.resize(760, 400);
+    mpiDiag.show();
+    QApplication::processEvents();
+    auto* modeRow = mpiDiag.findChild<QWidget*>(QStringLiteral("mpiDiagnosticsModeRow"));
+    auto* statusRow = mpiDiag.findChild<QWidget*>(QStringLiteral("mpiDiagnosticsStatusRow"));
+    auto* headerBar = mpiDiag.findChild<QWidget*>(QStringLiteral("mpiDiagnosticsHeaderBar"));
+    auto* waitTbl = mpiDiag.findChild<QTableWidget*>(QStringLiteral("mpiRankWaitTable"));
+    QVERIFY(modeRow && statusRow && headerBar && waitTbl);
+    QVERIFY(headerBar->maximumHeight() == QWIDGETSIZE_MAX);
+    QVERIFY(statusRow->geometry().top() >= modeRow->geometry().bottom() - 2);
+    for (QLabel* lbl : headerBar->findChildren<QLabel*>()) {
+      QVERIFY(!lbl->text().contains(QStringLiteral("MPI COLLECTIVE & WAIT-FOR GRAPH TELEMETRY")));
+    }
+
+    mpiDiag.beginLiveSession(4);
+    QSignalSpy jumpSpy(&mpiDiag, &gridlock::ui::MpiDiagnosticsWidget::jumpToFrameRequested);
+    emit waitTbl->cellClicked(1, 0);
+    emit waitTbl->cellDoubleClicked(1, 0);
+    QCOMPARE(jumpSpy.count(), 0);
+    emit waitTbl->cellActivated(1, 0);
+    QCOMPARE(jumpSpy.count(), 1);
+    QCOMPARE(jumpSpy.at(0).at(0).toInt(), 1);
+
+    // UX-075: VariablesDockWidget hides Scope/Rank selector when idle (count == 0) and exposes empty-state text.
+    gridlock::VariablesDockWidget idleVars;
+    idleVars.resize(420, 320);
+    idleVars.show();
+    QApplication::processEvents();
+    auto* varRank = idleVars.findChild<QComboBox*>(QStringLiteral("variablesRankSelector"));
+    auto* varScope = idleVars.findChild<QLabel*>(QStringLiteral("variablesScopeLabel"));
+    auto* varTree = idleVars.findChild<QTreeView*>();
+    QVERIFY(varRank && varScope && varTree);
+    QVERIFY(varRank->isHidden() && varScope->isHidden());
+    QVERIFY(!varTree->property("emptyStateText").toString().isEmpty());
+
+    // UX-075: BuildDiagnosticsDockWidget empty-state text + Error/Warning severity foreground colors.
+    gridlock::ui::BuildDiagnosticsDockWidget standaloneBuild;
+    auto* bTbl = standaloneBuild.findChild<QTableWidget*>(QStringLiteral("buildDiagnosticsTable"));
+    QVERIFY(bTbl != nullptr);
+    QVERIFY(!bTbl->property("emptyStateText").toString().isEmpty());
+    gridlock::core::CompilerDiagnostic errDiag;
+    errDiag.severity = gridlock::core::DiagnosticSeverity::Error;
+    errDiag.filePath = srcPath;
+    errDiag.line = 4;
+    errDiag.message = QStringLiteral("expected ';'");
+    gridlock::core::CompilerDiagnostic warnDiag;
+    warnDiag.severity = gridlock::core::DiagnosticSeverity::Warning;
+    warnDiag.filePath = srcPath;
+    warnDiag.line = 3;
+    warnDiag.message = QStringLiteral("unused variable");
+    standaloneBuild.setPluginDiagnostics({errDiag, warnDiag});
+    QCOMPARE(bTbl->rowCount(), 2);
+    const auto pal = gridlock::core::ThemeManager::activePalette();
+    QCOMPARE(bTbl->item(0, 0)->foreground().color(), QColor(pal.errorHex));
+    QCOMPARE(bTbl->item(1, 0)->foreground().color(), QColor(pal.warningHex));
+
+    // UX-068 & UX-075: Font-scaled row/control heights and empty-state guidance on CallStack + MpiNetworkLog.
+    gridlock::ui::CallStackDockWidget csDock;
+    gridlock::ui::MpiNetworkLogWidget netLog(QStringLiteral("Network Log"));
+    gridlock::ui::GdbConsoleWidget gdbCon;
+    gridlock::ui::ExpressionEvaluatorWidget exprEval;
+    gridlock::ui::OpenMpInspectorWidget ompInsp;
+    gridlock::ui::ReferenceManualWidget refMan;
+    auto* csTbl = csDock.findChild<QTableWidget*>(QStringLiteral("callStackTable"));
+    auto* netTbl = netLog.findChild<QTableWidget*>(QStringLiteral("mpiNetworkLogTable"));
+    QVERIFY(csTbl && netTbl);
+    QVERIFY(!csTbl->property("emptyStateText").toString().isEmpty());
+    QVERIFY(!netTbl->property("emptyStateText").toString().isEmpty());
+
+    auto& tm = gridlock::core::ThemeManager::instance();
+    QSettings fontSettings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+    const QVariant prevUiPtVar = fontSettings.value(QStringLiteral("appearance/ui_font_size"));
+    const auto restoreFont = qScopeGuard([&]() {
+      QSettings rs(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+      if (prevUiPtVar.isValid()) rs.setValue(QStringLiteral("appearance/ui_font_size"), prevUiPtVar);
+      else rs.remove(QStringLiteral("appearance/ui_font_size"));
+      rs.sync();
+      tm.applyThemeAndFonts();
+    });
+    fontSettings.setValue(QStringLiteral("appearance/ui_font_size"), 16);
+    fontSettings.sync();
+    tm.applyThemeAndFonts();
+    csDock.reloadStyle();
+    netLog.reloadStyle();
+    gdbCon.reloadStyle();
+    exprEval.reloadStyle();
+    ompInsp.reloadStyle();
+    refMan.reloadStyle();
+    const int expectedMinH = QFontMetrics(tm.uiFont()).height() + 6;
+    QVERIFY2(expectedMinH > 26, qPrintable(QStringLiteral("expectedMinH=%1").arg(expectedMinH)));
+    QVERIFY2(csTbl->verticalHeader()->defaultSectionSize() >= expectedMinH,
+             qPrintable(QStringLiteral("CallStack row=%1 expected>=%2")
+                            .arg(csTbl->verticalHeader()->defaultSectionSize())
+                            .arg(expectedMinH)));
+    QVERIFY2(netTbl->verticalHeader()->defaultSectionSize() >= expectedMinH,
+             qPrintable(QStringLiteral("NetLog row=%1 expected>=%2")
+                            .arg(netTbl->verticalHeader()->defaultSectionSize())
+                            .arg(expectedMinH)));
+    auto* csThreadCombo = csDock.findChild<QComboBox*>(QStringLiteral("threadSelectorCombo"));
+    QVERIFY(csThreadCombo && csThreadCombo->minimumHeight() >= expectedMinH);
   }
 }
 

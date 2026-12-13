@@ -12,6 +12,7 @@
 #include "../../core/hpc/openmp/OmpdInspector.hpp"
 #include "../../core/managers/ThemeManager.hpp"
 #include "../../core/plugins/PluginHostBridge.hpp"
+#include "../widgets/EmptyStateItemView.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -77,7 +78,6 @@ void CallStackDockWidget::setupUi() {
   m_threadCombo->setObjectName(QStringLiteral("threadSelectorCombo"));
   m_threadCombo->setToolTip(tr("Active thread selector"));
   m_threadCombo->setAccessibleName(tr("Thread"));
-  m_threadCombo->setFixedHeight(22);
   m_threadCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
   m_threadCombo->setMinimumContentsLength(8);
   m_threadCombo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
@@ -106,7 +106,6 @@ void CallStackDockWidget::setupUi() {
   m_singleModeBtn->setToolTip(tr("Show call stack for the focused MPI rank"));
   m_singleModeBtn->setCheckable(true);
   m_singleModeBtn->setChecked(true);
-  m_singleModeBtn->setFixedHeight(22);
   m_singleModeBtn->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
   modeGrp->addButton(m_singleModeBtn);
 
@@ -115,7 +114,6 @@ void CallStackDockWidget::setupUi() {
   m_mergedModeBtn->setText(tr("Merged"));
   m_mergedModeBtn->setToolTip(tr("STAT-style prefix-trie call graph merged across all active MPI ranks"));
   m_mergedModeBtn->setCheckable(true);
-  m_mergedModeBtn->setFixedHeight(22);
   m_mergedModeBtn->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
   modeGrp->addButton(m_mergedModeBtn);
 
@@ -134,8 +132,10 @@ void CallStackDockWidget::setupUi() {
   m_modeStack = new QStackedWidget(this);
   m_modeStack->setObjectName(QStringLiteral("callStackModeStack"));
 
-  // Configure borderless, alternating-row 4-column Call Stack QTableWidget.
-  m_table = new QTableWidget(0, 4, m_modeStack);
+  // Configure borderless, alternating-row 4-column Call Stack QTableWidget with empty-state guidance.
+  m_table = new EmptyStateItemView<QTableWidget>(
+      []() { return tr("No call stack frames.\nPause execution or hit a breakpoint to inspect frames."); },
+      0, 4, m_modeStack);
   m_table->setObjectName(QStringLiteral("callStackTable"));
   m_table->setHorizontalHeaderLabels({QStringLiteral("#"),
                                       QStringLiteral("Function"),
@@ -148,7 +148,6 @@ void CallStackDockWidget::setupUi() {
   m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
   m_table->setTextElideMode(Qt::ElideMiddle);
   m_table->verticalHeader()->setVisible(false);
-  m_table->verticalHeader()->setDefaultSectionSize(22);
 
   QHeaderView* hdr = m_table->horizontalHeader();
   hdr->setVisible(true);
@@ -160,8 +159,10 @@ void CallStackDockWidget::setupUi() {
   hdr->setSectionResizeMode(3, QHeaderView::ResizeToContents);
   if (m_table->viewport()) m_table->viewport()->installEventFilter(this);
 
-  // Configure STAT-style Merged Parallel Stack QTreeWidget.
-  m_mergedTree = new QTreeWidget(m_modeStack);
+  // Configure STAT-style Merged Parallel Stack QTreeWidget with empty-state guidance.
+  m_mergedTree = new EmptyStateItemView<QTreeWidget>(
+      []() { return tr("No merged call stack frames.\nPause multiple ranks to inspect the parallel stack tree."); },
+      m_modeStack);
   m_mergedTree->setObjectName(QStringLiteral("mergedCallStackTree"));
   m_mergedTree->setColumnCount(3);
   m_mergedTree->setHeaderLabels({QStringLiteral("Function"), QStringLiteral("Ranks [M/N]"), QStringLiteral("Location")});
@@ -467,15 +468,22 @@ QMenu* CallStackDockWidget::createContextMenuForRow(int row, QWidget* menuParent
  */
 void CallStackDockWidget::reloadStyle() {
   const auto pal = gridlock::core::ThemeManager::activePalette();
+  const QFont uiF = gridlock::core::ThemeManager::uiFont();
+  const int ctrlH = (std::max)(22, QFontMetrics(uiF).height() + 6);
   const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
-  const QString uiPtStr = QString::number(gridlock::core::ThemeManager::uiFont().pointSizeF(), 'g', 4);
+  const QString uiPtStr = QString::number(uiF.pointSizeF(), 'g', 4);
+
+  if (m_threadCombo) m_threadCombo->setMinimumHeight(ctrlH);
+  if (m_singleModeBtn) m_singleModeBtn->setMinimumHeight(ctrlH);
+  if (m_mergedModeBtn) m_mergedModeBtn->setMinimumHeight(ctrlH);
+  if (m_table) m_table->verticalHeader()->setDefaultSectionSize(ctrlH);
 
   // Style header bar, thread combobox, call-stack table, and section headers at the unified UI font scale.
   setStyleSheet(QStringLiteral(
       "#callStackHeaderBar { background-color: %1; border-bottom: 1px solid %2; font-family: %8; } "
       "#callStackHeaderBar QLabel { color: %3; font-family: %8; font-size: %9pt; font-weight: 600; background: transparent; padding: 0px 2px 0px 0px; } "
       "QComboBox#threadSelectorCombo { background-color: %4; color: %3; border: 1px solid %2; "
-      "border-radius: 3px; padding: 0px 5px; min-height: 20px; max-height: 22px; font-family: %8; font-size: %9pt; } "
+      "border-radius: 3px; padding: 0px 5px; min-height: %10px; font-family: %8; font-size: %9pt; } "
       "QComboBox#threadSelectorCombo:focus { border: 1px solid %5; } "
       "QTableWidget#callStackTable, QTreeWidget#mergedCallStackTree { background-color: %4; alternate-background-color: %6; "
       "color: %3; gridline-color: %2; border: none; font-family: %8; font-size: %9pt; } "
@@ -489,7 +497,8 @@ void CallStackDockWidget::reloadStyle() {
       "border-right: 1px solid %2; border-bottom: 1px solid %2; padding: 3px 4px; "
       "font-family: %8; font-size: %9pt; font-weight: 600; }")
       .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex,
-           pal.altRowHex, pal.accentTextHex, uiStack, uiPtStr));
+           pal.altRowHex, pal.accentTextHex, uiStack, uiPtStr)
+      .arg(ctrlH));
 
   refreshActiveRowHighlight();
   rebalanceTableColumns();

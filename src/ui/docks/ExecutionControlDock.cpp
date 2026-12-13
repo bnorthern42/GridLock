@@ -15,7 +15,9 @@
 #include <QColor>
 #include <QFileInfo>
 #include <QHeaderView>
+#include <QKeySequence>
 #include <QScrollArea>
+#include <QShortcut>
 #include <QStyle>
 #include <QVBoxLayout>
 
@@ -316,12 +318,23 @@ QWidget* ExecutionControlDock::buildEventPointsPage(QWidget* parent) {
       populateDetailCard(spec ? &*spec : nullptr);
     }
   });
-  connect(m_table, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
+  connect(m_table, &QTableWidget::cellActivated, this, [this](int row, int) {
     if (!m_table || !m_registry) return;
     if (auto* cell = m_table->item(row, 0)) {
       const auto spec = m_registry->eventPoint(cell->data(Qt::UserRole).toULongLong());
-      if (spec && !spec->file.isEmpty() && spec->line > 0) {
-        emit navigateToSourceRequested(spec->file, spec->line);
+      if (spec && !spec->file.isEmpty() && spec->line > 0) emit navigateToSourceRequested(spec->file, spec->line);
+    }
+  });
+  auto* deleteShortcut = new QShortcut(QKeySequence::Delete, m_table, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
+  connect(deleteShortcut, &QShortcut::activated, this, [this]() {
+    if (!m_table || !m_registry) return;
+    const int row = m_table->currentRow();
+    if (row < 0) return;
+    if (auto* cell = m_table->item(row, 0)) {
+      const uint64_t id = cell->data(Qt::UserRole).toULongLong();
+      const auto spec = m_registry->eventPoint(id);
+      if (spec && m_registry->removeEventPoint(id) && spec->type == EventPointType::Timepoint && m_timepointTracker) {
+        m_timepointTracker->resetStats(id);
       }
     }
   });

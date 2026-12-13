@@ -17,6 +17,7 @@
 #include <QDebug>
 #include <QFile>
 #include <QFileInfo>
+#include <QFontMetrics>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -27,6 +28,7 @@
 #include <QSignalBlocker>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <algorithm>
 #include <utility>
 
 namespace gridlock::ui {
@@ -61,17 +63,13 @@ DocsetViewerWidget::DocsetViewerWidget(QWidget* parent)
     leftLayout->setContentsMargins(0, 0, 0, 0);
     leftLayout->setSpacing(0);
 
-    // Docset bundle filter dropdown (All Docsets, discovered Zeal docsets, and Built-in MPI/ABI).
     m_docsetSelector = new QComboBox(this);
     m_docsetSelector->setObjectName(QStringLiteral("docsetBundleSelector"));
-    m_docsetSelector->setFixedHeight(22);
     m_docsetSelector->setMinimumWidth(112);
 
-    // Search query input field capped at 22px height.
     m_searchEdit = new QLineEdit(this);
     m_searchEdit->setObjectName(QStringLiteral("docsetSearchEdit"));
     m_searchEdit->setPlaceholderText(tr("Search Zeal / MPI / C / C++ symbols..."));
-    m_searchEdit->setFixedHeight(22);
 
     // Results list widget populated dynamically by DocsetManager queries.
     m_resultsList = new QListWidget(leftWidget);
@@ -381,11 +379,9 @@ ManPageViewerWidget::ManPageViewerWidget(QWidget* parent)
     mainLayout->setContentsMargins(0, 0, 0, 0);
     mainLayout->setSpacing(0);
 
-    // Command / function search bar capped at 22px height (hosted in ReferenceManualWidget's single 26px bar).
     m_searchEdit = new QLineEdit(this);
     m_searchEdit->setObjectName(QStringLiteral("manPageSearchEdit"));
     m_searchEdit->setPlaceholderText(tr("Search Man Pages (e.g., MPI_Init, printf)..."));
-    m_searchEdit->setFixedHeight(22);
 
     // Read-only HTML documentation viewport with borderless canvas.
     m_textBrowser = new QTextBrowser(this);
@@ -557,10 +553,8 @@ ReferenceManualWidget::ReferenceManualWidget(QWidget* parent)
     m_stackedWidget->addWidget(m_docsetViewer);
     m_stackedWidget->addWidget(m_manPageViewer);
 
-    // Single 26px top control bar housing mode toggles, docset selector, quick topics, and search input.
     m_headerBar = new QWidget(this);
     m_headerBar->setObjectName(QStringLiteral("refManualHeaderBar"));
-    m_headerBar->setFixedHeight(26);
 
     auto* headerLayout = new QHBoxLayout(m_headerBar);
     headerLayout->setContentsMargins(6, 2, 6, 2);
@@ -571,17 +565,15 @@ ReferenceManualWidget::ReferenceManualWidget(QWidget* parent)
     m_docsetsModeBtn->setObjectName(QStringLiteral("refDocsetsModeBtn"));
     m_docsetsModeBtn->setCheckable(true);
     m_docsetsModeBtn->setChecked(true);
-    m_docsetsModeBtn->setFixedHeight(20);
     headerLayout->addWidget(m_docsetsModeBtn);
 
     m_manPagesModeBtn = new QPushButton(tr("MAN PAGES"), m_headerBar);
     m_manPagesModeBtn->setObjectName(QStringLiteral("refManPagesModeBtn"));
     m_manPagesModeBtn->setCheckable(true);
     m_manPagesModeBtn->setChecked(false);
-    m_manPagesModeBtn->setFixedHeight(20);
     headerLayout->addWidget(m_manPagesModeBtn);
 
-    // Mount the Docset Selector combo box on the same 26px row.
+    // Mount the Docset Selector combo box on the same header row.
     if (m_docsetViewer->docsetSelector()) {
         m_docsetViewer->docsetSelector()->setParent(m_headerBar);
         headerLayout->addWidget(m_docsetViewer->docsetSelector());
@@ -590,7 +582,6 @@ ReferenceManualWidget::ReferenceManualWidget(QWidget* parent)
     // Compact Quick Topic (F1) selector for immediate jump to core MPI and ABI manual cards.
     m_quickTopicCombo = new QComboBox(m_headerBar);
     m_quickTopicCombo->setObjectName(QStringLiteral("refQuickTopicCombo"));
-    m_quickTopicCombo->setFixedHeight(22);
     m_quickTopicCombo->setMinimumWidth(132);
     m_quickTopicCombo->addItems({
         QStringLiteral("Quick Topic (F1): MPI_Init"),
@@ -661,19 +652,34 @@ ReferenceManualWidget::ReferenceManualWidget(QWidget* parent)
 void ReferenceManualWidget::reloadStyle() {
     auto& tm = gridlock::core::ThemeManager::instance();
     const auto pal = tm.paletteForTheme(tm.activeThemeId());
+    const QFont uiF = gridlock::core::ThemeManager::uiFont();
+    const int ctrlH = (std::max)(22, QFontMetrics(uiF).height() + 6);
+    const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
+    const QString uiPt = QString::number(uiF.pointSizeF(), 'g', 4);
     if (m_headerBar) {
+        m_headerBar->setMinimumHeight(ctrlH + 4);
         m_headerBar->setStyleSheet(QStringLiteral(
-            "#refManualHeaderBar { background-color: %1; border-bottom: 1px solid %2; }"
-            "#refManualHeaderBar QLabel { color: %3; font-size: 8pt; font-weight: 600; }"
-            "#refManualHeaderBar QPushButton { min-height: 18px; max-height: 20px; padding: 1px 8px; "
+            "#refManualHeaderBar { background-color: %1; border-bottom: 1px solid %2; font-family: %6; }"
+            "#refManualHeaderBar QLabel { color: %3; font-family: %6; font-size: %7pt; font-weight: 600; }"
+            "#refManualHeaderBar QPushButton { min-height: %8px; padding: 1px 8px; "
             "background-color: %4; color: %3; border: 1px solid %2; border-radius: 2px; "
-            "font-family: 'JetBrains Mono', monospace; font-size: 8pt; font-weight: 600; }"
+            "font-family: %6; font-size: %7pt; font-weight: 600; }"
             "#refManualHeaderBar QPushButton:hover { background-color: %2; border: 1px solid %5; color: %3; }"
             "#refManualHeaderBar QPushButton:checked { background-color: %4; border: 1px solid %5; color: %5; }")
-                                       .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex));
+                                       .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex,
+                                            uiStack, uiPt)
+                                       .arg(ctrlH));
     }
-    if (m_docsetViewer) m_docsetViewer->reloadStyle();
-    if (m_manPageViewer) m_manPageViewer->reloadStyle();
+    if (m_quickTopicCombo) m_quickTopicCombo->setMinimumHeight(ctrlH);
+    if (m_docsetViewer) {
+        if (m_docsetViewer->docsetSelector()) m_docsetViewer->docsetSelector()->setMinimumHeight(ctrlH);
+        if (m_docsetViewer->searchEdit()) m_docsetViewer->searchEdit()->setMinimumHeight(ctrlH);
+        m_docsetViewer->reloadStyle();
+    }
+    if (m_manPageViewer) {
+        if (m_manPageViewer->searchEdit()) m_manPageViewer->searchEdit()->setMinimumHeight(ctrlH);
+        m_manPageViewer->reloadStyle();
+    }
 }
 
 /**

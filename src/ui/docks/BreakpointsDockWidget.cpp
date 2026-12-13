@@ -6,6 +6,7 @@
 #include "BreakpointsDockWidget.hpp"
 
 #include "../../core/managers/ThemeManager.hpp"
+#include "../widgets/EmptyStateItemView.hpp"
 
 #include <QFileInfo>
 #include <QHBoxLayout>
@@ -47,7 +48,9 @@ BreakpointsDockWidget::BreakpointsDockWidget(QWidget* parent) : QWidget(parent) 
   addRow->addWidget(m_addBtn);
   root->addLayout(addRow);
 
-  m_tree = new QTreeWidget(this);
+  m_tree = new EmptyStateItemView<QTreeWidget>(
+      []() { return tr("No breakpoints set.\nClick the source gutter or add a function symbol above."); },
+      this);
   m_tree->setObjectName(QStringLiteral("breakpointsListWidget"));
   m_tree->setHeaderLabels({tr("Breakpoint"), tr("Scope")});
   m_tree->setRootIsDecorated(false);

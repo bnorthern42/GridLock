@@ -120,7 +120,7 @@ DifferentialGrid::DifferentialGrid(QWidget *parent) : QTableWidget(parent) {
         const int col = horizontalHeader()->logicalIndexAt(pos);
         showWatchContextMenu(-1, col >= 0 ? col : currentColumn(), horizontalHeader()->mapToGlobal(pos));
     });
-    connect(this, &QTableWidget::cellDoubleClicked, this, [this](int row, int col) {
+    connect(this, &QTableWidget::cellActivated, this, [this](int row, int col) {
         if (row >= 1 && col >= 1) showGridFullValueDialog(this, row, col);
     });
 

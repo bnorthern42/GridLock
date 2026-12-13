@@ -9,6 +9,7 @@
 #include "ExpressionEvaluatorWidget.hpp"
 #include "../../core/managers/ThemeManager.hpp"
 
+#include <QFontMetrics>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -37,10 +38,9 @@ ExpressionEvaluatorWidget::ExpressionEvaluatorWidget(QWidget* parent)
     mainLayout->setContentsMargins(0, 0, 0, 0);
     mainLayout->setSpacing(0);
 
-    // 1. Unified 26px top header strip: rank target selector, status badge, + Watch, and Clear.
+    // 1. Font-scaled top header strip: rank target selector, status badge, + Watch, and Clear.
     m_headerBar = new QWidget(content);
     m_headerBar->setObjectName(QStringLiteral("evaluatorHeaderBar"));
-    m_headerBar->setFixedHeight(26);
 
     auto* headerLayout = new QHBoxLayout(m_headerBar);
     headerLayout->setContentsMargins(6, 2, 6, 2);
@@ -49,7 +49,6 @@ ExpressionEvaluatorWidget::ExpressionEvaluatorWidget(QWidget* parent)
     auto* targetLabel = new QLabel(tr("TARGET:"), m_headerBar);
     m_rankCombo = new QComboBox(m_headerBar);
     m_rankCombo->setObjectName(QStringLiteral("evaluatorRankCombo"));
-    m_rankCombo->setFixedHeight(22);
     m_rankCombo->addItem(QStringLiteral("All Ranks"), -1);
     m_rankCombo->addItem(QStringLiteral("Rank 0"), 0);
     m_rankCombo->addItem(QStringLiteral("Rank 1"), 1);
@@ -61,11 +60,9 @@ ExpressionEvaluatorWidget::ExpressionEvaluatorWidget(QWidget* parent)
     m_watchBtn = new QPushButton(tr("+ Watch"), m_headerBar);
     m_watchBtn->setObjectName(QStringLiteral("evaluatorPromoteWatchBtn"));
     m_watchBtn->setToolTip(tr("Promote current expression to Watch Expressions dock"));
-    m_watchBtn->setFixedHeight(22);
 
     m_clearBtn = new QPushButton(tr("Clear"), m_headerBar);
     m_clearBtn->setObjectName(QStringLiteral("evaluatorClearBtn"));
-    m_clearBtn->setFixedHeight(22);
 
     headerLayout->addWidget(targetLabel);
     headerLayout->addWidget(m_rankCombo);
@@ -80,10 +77,9 @@ ExpressionEvaluatorWidget::ExpressionEvaluatorWidget(QWidget* parent)
     m_historyArea->setFrameShape(QFrame::NoFrame);
     m_historyArea->setReadOnly(true);
 
-    // 3. Docked 26px bottom expression prompt bar with 'eval>' prefix and Evaluate button.
+    // 3. Docked font-scaled bottom expression prompt bar with 'eval>' prefix and Evaluate button.
     m_promptBar = new QWidget(content);
     m_promptBar->setObjectName(QStringLiteral("evaluatorPromptBar"));
-    m_promptBar->setFixedHeight(26);
 
     auto* inputLayout = new QHBoxLayout(m_promptBar);
     inputLayout->setContentsMargins(6, 2, 6, 2);
@@ -95,11 +91,9 @@ ExpressionEvaluatorWidget::ExpressionEvaluatorWidget(QWidget* parent)
     m_inputField = new QLineEdit(m_promptBar);
     m_inputField->setObjectName(QStringLiteral("evaluatorInputEdit"));
     m_inputField->setPlaceholderText(tr("Enter C/C++ expression (e.g., data[0].coords.x, rank * sizeof(double))..."));
-    m_inputField->setFixedHeight(22);
 
     m_evaluateBtn = new QPushButton(tr("Evaluate"), m_promptBar);
     m_evaluateBtn->setObjectName(QStringLiteral("evaluatorSubmitBtn"));
-    m_evaluateBtn->setFixedHeight(22);
 
     inputLayout->addWidget(promptLabel);
     inputLayout->addWidget(m_inputField, 1);
@@ -142,31 +136,45 @@ ExpressionEvaluatorWidget::ExpressionEvaluatorWidget(QWidget* parent)
 void ExpressionEvaluatorWidget::reloadStyle() {
     auto& tm = gridlock::core::ThemeManager::instance();
     const auto pal = tm.paletteForTheme(tm.activeThemeId());
+    const QFont uiF = gridlock::core::ThemeManager::uiFont();
+    const QFont codeF = gridlock::core::ThemeManager::codeFont();
+    const int ctrlH = (std::max)(22, QFontMetrics(uiF).height() + 6);
+    const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
+    const QString codeStack = gridlock::core::ThemeManager::codeFontCssStack();
+    const QString uiPt = QString::number(uiF.pointSizeF(), 'g', 4);
+    const QString codePt = QString::number(codeF.pointSizeF(), 'g', 4);
     if (m_headerBar) {
+        m_headerBar->setMinimumHeight(ctrlH + 4);
         m_headerBar->setStyleSheet(QStringLiteral(
-            "#evaluatorHeaderBar { background-color: %1; border-bottom: 1px solid %2; }"
-            "#evaluatorHeaderBar QLabel { color: %3; font-size: 8pt; font-weight: 700; }")
-                                       .arg(pal.headerHex, pal.borderHex, pal.textHex));
+            "#evaluatorHeaderBar { background-color: %1; border-bottom: 1px solid %2; font-family: %4; }"
+            "#evaluatorHeaderBar QLabel { color: %3; font-family: %4; font-size: %5pt; font-weight: 700; }")
+                                       .arg(pal.headerHex, pal.borderHex, pal.textHex, uiStack, uiPt));
+    }
+    for (QWidget* w : {static_cast<QWidget*>(m_rankCombo), static_cast<QWidget*>(m_watchBtn),
+                       static_cast<QWidget*>(m_clearBtn), static_cast<QWidget*>(m_inputField),
+                       static_cast<QWidget*>(m_evaluateBtn)}) {
+        if (w) w->setMinimumHeight(ctrlH);
     }
     if (m_statusBadge) {
-        m_statusBadge->setStyleSheet(QStringLiteral("color: %1; font-size: 8pt; font-weight: 600;")
-                                         .arg(pal.mutedTextHex));
+        m_statusBadge->setStyleSheet(QStringLiteral("color: %1; font-family: %2; font-size: %3pt; font-weight: 600;")
+                                         .arg(pal.mutedTextHex, uiStack, uiPt));
     }
     if (m_historyArea) {
         m_historyArea->setStyleSheet(QStringLiteral(
             "QPlainTextEdit#evaluatorHistoryArea { background-color: %1; color: %2; border: none; "
-            "font-family: 'JetBrains Mono', monospace; font-size: 8.5pt; padding: 4px 6px; }")
-                                         .arg(pal.canvasHex, pal.textHex));
+            "font-family: %3; font-size: %4pt; padding: 4px 6px; }")
+                                         .arg(pal.canvasHex, pal.textHex, codeStack, codePt));
     }
     if (m_promptBar) {
+        m_promptBar->setMinimumHeight(ctrlH + 4);
         m_promptBar->setStyleSheet(QStringLiteral(
             "#evaluatorPromptBar { background-color: %1; border-top: 1px solid %2; }")
                                        .arg(pal.headerHex, pal.borderHex));
     }
     if (m_promptLabel) {
         m_promptLabel->setStyleSheet(QStringLiteral(
-            "color: %1; font-family: 'JetBrains Mono', monospace; font-size: 8.5pt; font-weight: 700;")
-                                         .arg(pal.accentHex));
+            "color: %1; font-family: %2; font-size: %3pt; font-weight: 700;")
+                                         .arg(pal.accentHex, codeStack, codePt));
     }
 }
 

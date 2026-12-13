@@ -263,7 +263,7 @@ void PluginPlaygroundSidebarWidget::setupUi() {
   connect(m_openBtn, &QPushButton::clicked, this, [this]() {
     openTemplateByIndex(m_templateList ? m_templateList->currentRow() : 0);
   });
-  connect(m_templateList, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
+  connect(m_templateList, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
     if (m_templateList && item) openTemplateByIndex(m_templateList->row(item));
   });
   connect(m_reloadBtn, &QPushButton::clicked, this, &PluginPlaygroundSidebarWidget::onRunReloadClicked);

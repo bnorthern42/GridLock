@@ -14,6 +14,7 @@
 #include <QEvent>
 #include <QFile>
 #include <QFileInfo>
+#include <QFontMetrics>
 #include <QFrame>
 #include <QKeyEvent>
 #include <QLabel>
@@ -85,10 +86,8 @@ GdbConsoleWidget::GdbConsoleWidget(QWidget* parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    // 1. Unified 26px top header control strip: Target rank selector, grep filter, Raw MI toggle, and Clear.
     m_headerBar = new QWidget(this);
     m_headerBar->setObjectName(QStringLiteral("gdbConsoleHeaderBar"));
-    m_headerBar->setFixedHeight(26);
 
     auto* topLayout = new QHBoxLayout(m_headerBar);
     topLayout->setContentsMargins(6, 2, 6, 2);
@@ -99,7 +98,6 @@ GdbConsoleWidget::GdbConsoleWidget(QWidget* parent)
     m_rankCombo = new QComboBox(m_headerBar);
     m_rankCombo->setObjectName(QStringLiteral("gdbConsoleRankCombo"));
     m_rankCombo->setToolTip(tr("Filter console output and route commands to a specific MPI rank"));
-    m_rankCombo->setFixedHeight(22);
     m_rankCombo->addItem(QStringLiteral("All Ranks"), -1);
 
     m_filterEdit = new QLineEdit(m_headerBar);
@@ -107,7 +105,6 @@ GdbConsoleWidget::GdbConsoleWidget(QWidget* parent)
     m_filterEdit->setPlaceholderText(tr("Filter GDB/MI stream..."));
     m_filterEdit->setToolTip(tr("Filter GDB console output by substring"));
     m_filterEdit->setClearButtonEnabled(true);
-    m_filterEdit->setFixedHeight(22);
 
     m_rawMiCheckbox = new QCheckBox(tr("Raw MI"), m_headerBar);
     m_rawMiCheckbox->setToolTip(tr("Show raw GDB/MI protocol records instead of formatted output"));
@@ -116,7 +113,6 @@ GdbConsoleWidget::GdbConsoleWidget(QWidget* parent)
     m_clearButton = new QPushButton(tr("Clear"), m_headerBar);
     m_clearButton->setObjectName(QStringLiteral("gdbConsoleClearBtn"));
     m_clearButton->setToolTip(tr("Clear GDB console output history"));
-    m_clearButton->setFixedHeight(22);
 
     topLayout->addWidget(targetLabel);
     topLayout->addWidget(m_rankCombo);
@@ -145,26 +141,20 @@ GdbConsoleWidget::GdbConsoleWidget(QWidget* parent)
     m_filterTimer->setInterval(120);
     connect(m_filterTimer, &QTimer::timeout, this, &GdbConsoleWidget::applyFilter);
 
-    // Inline (reverse-i-search) strip directly above the bottom prompt bar.
     m_reverseSearchLabel = new QLabel(this);
     m_reverseSearchLabel->setObjectName(QStringLiteral("gdbReverseSearchStrip"));
-    m_reverseSearchLabel->setFixedHeight(22);
     m_reverseSearchLabel->hide();
 
-    // Floating/anchored Tab completion popup list widget.
     m_completionPopup = new QListWidget(this);
     m_completionPopup->setObjectName(QStringLiteral("GdbCompletionPopup"));
     m_completionPopup->setWindowFlags(Qt::SubWindow);
-    // Non-focus-stealing autocomplete popup; Up/Down/Enter keys remain handled by console input.
     m_completionPopup->setFocusPolicy(Qt::NoFocus);
     m_completionPopup->hide();
     connect(m_completionPopup, &QListWidget::itemActivated, this, [this](QListWidgetItem*) { acceptSelectedCompletion(); });
     connect(m_completionPopup, &QListWidget::itemClicked, this, [this](QListWidgetItem*) { acceptSelectedCompletion(); });
 
-    // 3. Docked 26px bottom command prompt bar with styled 'gdb>' prefix and Execute button.
     m_promptBar = new QWidget(this);
     m_promptBar->setObjectName(QStringLiteral("gdbConsolePromptBar"));
-    m_promptBar->setFixedHeight(26);
 
     auto* promptLayout = new QHBoxLayout(m_promptBar);
     promptLayout->setContentsMargins(6, 2, 6, 2);
@@ -176,13 +166,11 @@ GdbConsoleWidget::GdbConsoleWidget(QWidget* parent)
     m_commandEdit = new QLineEdit(m_promptBar);
     m_commandEdit->setObjectName(QStringLiteral("gdbConsoleCommandEdit"));
     m_commandEdit->setPlaceholderText(tr("Enter GDB command (e.g., info registers, bt, x/16gx $rsp)..."));
-    m_commandEdit->setFixedHeight(22);
     m_commandEdit->installEventFilter(this);
 
     m_sendButton = new QPushButton(tr("Execute"), m_promptBar);
     m_sendButton->setObjectName(QStringLiteral("gdbConsoleExecuteBtn"));
     m_sendButton->setToolTip(tr("Execute the entered GDB command (Enter)"));
-    m_sendButton->setFixedHeight(22);
 
     promptLayout->addWidget(promptLabel);
     promptLayout->addWidget(m_commandEdit, 1);
@@ -207,44 +195,56 @@ GdbConsoleWidget::GdbConsoleWidget(QWidget* parent)
 void GdbConsoleWidget::reloadStyle() {
     auto& tm = gridlock::core::ThemeManager::instance();
     const auto pal = tm.paletteForTheme(tm.activeThemeId());
+    const QFont uiF = gridlock::core::ThemeManager::uiFont();
+    const QFont codeF = gridlock::core::ThemeManager::codeFont();
+    const int ctrlH = (std::max)(22, QFontMetrics(uiF).height() + 6);
     const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
     const QString codeStack = gridlock::core::ThemeManager::codeFontCssStack();
+    const QString uiPt = QString::number(uiF.pointSizeF(), 'g', 4);
+    const QString codePt = QString::number(codeF.pointSizeF(), 'g', 4);
     if (m_headerBar) {
+        m_headerBar->setMinimumHeight(ctrlH + 4);
         m_headerBar->setStyleSheet(QStringLiteral(
             "#gdbConsoleHeaderBar { background-color: %1; border-bottom: 1px solid %2; font-family: %4; }"
-            "#gdbConsoleHeaderBar QLabel { color: %3; font-family: %4; font-size: 9pt; font-weight: 700; }")
-                                       .arg(pal.headerHex, pal.borderHex, pal.textHex, uiStack));
+            "#gdbConsoleHeaderBar QLabel { color: %3; font-family: %4; font-size: %5pt; font-weight: 700; }")
+                                       .arg(pal.headerHex, pal.borderHex, pal.textHex, uiStack, uiPt));
+    }
+    for (QWidget* w : {static_cast<QWidget*>(m_rankCombo), static_cast<QWidget*>(m_filterEdit),
+                       static_cast<QWidget*>(m_clearButton), static_cast<QWidget*>(m_reverseSearchLabel),
+                       static_cast<QWidget*>(m_commandEdit), static_cast<QWidget*>(m_sendButton)}) {
+        if (w) w->setMinimumHeight(ctrlH);
     }
     if (m_consoleEdit) {
         m_consoleEdit->setStyleSheet(QStringLiteral(
             "QPlainTextEdit#gdbConsoleViewport { background-color: %1; color: %2; border: none; "
-            "font-family: %3; font-size: 9pt; padding: 4px 6px; }")
-                                         .arg(pal.canvasHex, pal.textHex, codeStack));
+            "font-family: %3; font-size: %4pt; padding: 4px 6px; }")
+                                         .arg(pal.canvasHex, pal.textHex, codeStack, codePt));
     }
     if (m_reverseSearchLabel) {
         m_reverseSearchLabel->setStyleSheet(QStringLiteral(
             "QLabel#gdbReverseSearchStrip { background-color: %1; color: %2; border-top: 1px solid %3; "
-            "font-family: %4; font-size: 8.5pt; padding: 2px 8px; }")
-                                                .arg(pal.headerHex, pal.warningHex, pal.borderHex, codeStack));
+            "font-family: %4; font-size: %5pt; padding: 2px 8px; }")
+                                                .arg(pal.headerHex, pal.warningHex, pal.borderHex, codeStack, codePt));
     }
     if (m_completionPopup) {
         m_completionPopup->setStyleSheet(QStringLiteral(
             "QListWidget#GdbCompletionPopup { background-color: %1; color: %2; border: 1px solid %3; "
-            "font-family: %4; font-size: 8.5pt; }"
-            "QListWidget#GdbCompletionPopup::item:selected { background-color: %5; color: %6; }"
-            "QListWidget#GdbCompletionPopup::item:hover { background-color: %7; }")
-                                             .arg(pal.headerHex, pal.textHex, pal.accentHex, codeStack,
+            "font-family: %4; font-size: %5pt; }"
+            "QListWidget#GdbCompletionPopup::item:selected { background-color: %6; color: %7; }"
+            "QListWidget#GdbCompletionPopup::item:hover { background-color: %8; }")
+                                             .arg(pal.headerHex, pal.textHex, pal.accentHex, codeStack, codePt,
                                                   pal.selectionBgHex, pal.selectionTextHex, pal.hoverHex));
     }
     if (m_promptBar) {
+        m_promptBar->setMinimumHeight(ctrlH + 4);
         m_promptBar->setStyleSheet(QStringLiteral(
             "#gdbConsolePromptBar { background-color: %1; border-top: 1px solid %2; }")
                                        .arg(pal.headerHex, pal.borderHex));
     }
     if (m_promptLabel) {
         m_promptLabel->setStyleSheet(QStringLiteral(
-            "color: %1; font-family: %2; font-size: 9pt; font-weight: 700;")
-                                         .arg(pal.accentHex, codeStack));
+            "color: %1; font-family: %2; font-size: %3pt; font-weight: 700;")
+                                         .arg(pal.accentHex, codeStack, codePt));
     }
 }
 

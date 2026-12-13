@@ -429,7 +429,7 @@ static void testMultiRankScopePauseAllAndRackFilter() {
     memView->setRankPinned(true); mw.setFocusedRank(2); QApplication::processEvents(); QVERIFY(mw.focusedRank() == 2 && varsDock->focusedRank() == 2 && memView->focusedRank() == 11);
     memView->setRankPinned(false); mw.setFocusedRank(4); QApplication::processEvents(); QVERIFY(memView->focusedRank() == 4);
     QVERIFY(varsDock->applyLocalsForRank(4, {QJsonObject{{QStringLiteral("name"), QStringLiteral("tag")}, {QStringLiteral("value"), QStringLiteral("400")}, {QStringLiteral("type"), QStringLiteral("int")}}}) && !varsDock->applyLocalsForRank(2, {QJsonObject{{QStringLiteral("name"), QStringLiteral("tag")}, {QStringLiteral("value"), QStringLiteral("200")}, {QStringLiteral("type"), QStringLiteral("int")}}}));
-    if (auto* mpiW = mw.findChild<gridlock::ui::MpiDiagnosticsWidget*>()) { mpiW->beginLiveSession(8); if (auto* wt = mpiW->findChild<QTableWidget*>(QStringLiteral("mpiRankWaitTable"))) { emit wt->cellClicked(5, 0); QApplication::processEvents(); QCOMPARE(mw.focusedRank(), 5); } }
+    if (auto* mpiW = mw.findChild<gridlock::ui::MpiDiagnosticsWidget*>()) { mpiW->beginLiveSession(8); if (auto* wt = mpiW->findChild<QTableWidget*>(QStringLiteral("mpiRankWaitTable"))) { emit wt->cellActivated(5, 0); QApplication::processEvents(); QCOMPARE(mw.focusedRank(), 5); } }
     auto* evalW = mw.findChild<gridlock::ui::ExpressionEvaluatorWidget*>(QStringLiteral("ExpressionEvaluatorDock")); auto* evalHist = evalW ? evalW->findChild<QPlainTextEdit*>(QStringLiteral("evaluatorHistoryArea")) : nullptr;
     QVERIFY(evalW && evalHist); mw.setCoordinator(&coord); stopAll3(); evalW->setSelectedTargetRank(-1); sent.clear(); mw.evaluateExpressionFromWidget(QStringLiteral("my_val")); for (int r = 0; r < 3; ++r) QVERIFY(sent[r].join(QLatin1Char('\n')).contains(QStringLiteral("-data-evaluate-expression \"my_val\"")));
     emit coord.expressionEvaluated(0, QStringLiteral("my_val"), QStringLiteral("42")); emit coord.expressionEvaluated(1, QStringLiteral("my_val"), QStringLiteral("43")); emit coord.expressionEvaluated(2, QStringLiteral("my_val"), QStringLiteral("42")); QApplication::processEvents();
@@ -488,7 +488,7 @@ static void testLiveVariableRegisterEditingAndFullValueInspection() {
     auto* vEdit = varsDock->findChild<QPlainTextEdit*>(QStringLiteral("fullValueInspectorTextEdit")); auto* vCopy = varsDock->findChild<QPushButton*>(QStringLiteral("fullValueInspectorCopyBtn"));
     QVERIFY(vEdit && vCopy && vEdit->toPlainText() == longStr && varsDock->lastInspectedFullValue() == longStr); vCopy->click(); QCOMPARE(QApplication::clipboard()->text(), longStr);
     regView->inspectFullValue(QStringLiteral("rax"), QStringLiteral("0x1234 (4660)")); QCOMPARE(regView->lastInspectedFullValue(), QStringLiteral("0x1234 (4660)"));
-    diffGrid->updateVariableDisplay(0, QStringLiteral("payload"), longStr); emit diffGrid->cellDoubleClicked(1, 1);
+    diffGrid->updateVariableDisplay(0, QStringLiteral("payload"), longStr); emit diffGrid->cellActivated(1, 1);
     auto* gEdit = diffGrid->findChild<QPlainTextEdit*>(QStringLiteral("fullValueInspectorTextEdit")); QVERIFY(gEdit && gEdit->toPlainText() == longStr && diffGrid->property("lastInspectedFullValue").toString() == longStr);
     mw.setCoordinator(nullptr);
 }

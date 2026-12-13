@@ -25,6 +25,7 @@
 
 #include "../../core/managers/ThemeManager.hpp"
 #include "../../core/utils/WorkspaceSecurityGuard.hpp"
+#include "../widgets/EmptyStateItemView.hpp"
 
 namespace gridlock::ui {
 
@@ -163,7 +164,14 @@ void BuildDiagnosticsDockWidget::setupUi() {
   m_contentSplitter->setChildrenCollapsible(true);
   m_contentSplitter->setHandleWidth(5);
 
-  m_table = new QTableWidget(0, 4, m_contentSplitter);
+  m_table = new EmptyStateItemView<QTableWidget>(
+      [this]() {
+        if (!m_allDiagnostics.isEmpty() || !m_pluginDiagnostics.isEmpty()) {
+          return tr("No build diagnostics match the active filter.");
+        }
+        return tr("No build diagnostics yet.\nRun Build to inspect compiler output.");
+      },
+      0, 4, m_contentSplitter);
   m_table->setObjectName(QStringLiteral("buildDiagnosticsTable"));
   m_table->setHorizontalHeaderLabels({tr("Severity"), tr("File"), tr("Line"), tr("Message")});
   m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -515,6 +523,7 @@ void BuildDiagnosticsDockWidget::applyFilter() {
   if (!m_table) return;
   const QString needle = m_textFilterEdit ? m_textFilterEdit->text().trimmed() : QString();
   m_table->setRowCount(0);
+  const auto pal = core::ThemeManager::activePalette();
   const auto combined = diagnostics();
   for (const auto& d : combined) {
     if (m_severityFilter == SeverityFilter::ErrorsOnly && d.severity != core::DiagnosticSeverity::Error) continue;
@@ -529,6 +538,16 @@ void BuildDiagnosticsDockWidget::applyFilter() {
                                 ? tr("Error")
                                 : (d.severity == core::DiagnosticSeverity::Warning ? tr("Warning") : tr("Note"));
     auto* sevItem = new QTableWidgetItem(sevText);
+    const QColor sevColor = (d.severity == core::DiagnosticSeverity::Error)
+                                ? QColor(pal.errorHex)
+                                : (d.severity == core::DiagnosticSeverity::Warning
+                                       ? QColor(pal.warningHex)
+                                       : QColor(pal.infoHex));
+    sevItem->setForeground(sevColor);
+    QFont sevFont = sevItem->font();
+    sevFont.setBold(d.severity == core::DiagnosticSeverity::Error ||
+                    d.severity == core::DiagnosticSeverity::Warning);
+    sevItem->setFont(sevFont);
     auto* fileItem = new QTableWidgetItem(QFileInfo(d.filePath).fileName().isEmpty() ? d.filePath : QFileInfo(d.filePath).fileName());
     fileItem->setData(Qt::UserRole, d.filePath);
     fileItem->setToolTip(d.filePath);
@@ -596,6 +615,7 @@ void BuildDiagnosticsDockWidget::reloadStyle() {
           " QSplitter#buildContentSplitter::handle:hover { background: %9; }")
           .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.headerHex, uiStack, codeStack, uiPtStr, codePtStr, pal.accentHex) +
       btnQss + sevBtnQss);
+  applyFilter();
 }
 
 }  // namespace gridlock::ui

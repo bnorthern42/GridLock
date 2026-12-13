@@ -9,11 +9,13 @@
 
 #include "MpiNetworkLogWidget.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
+#include "../EmptyStateItemView.hpp"
 
 #include <QAbstractItemView>
 #include <QColor>
 #include <QDateTime>
 #include <QFont>
+#include <QFontMetrics>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -37,10 +39,9 @@ MpiNetworkLogWidget::MpiNetworkLogWidget(const QString& title, QWidget* parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    // Top 26px control strip hosting traffic filter, direction combo, and Clear button.
+    // Top font-scaled control strip hosting traffic filter, direction combo, and Clear button.
     m_headerBar = new QWidget(this);
     m_headerBar->setObjectName(QStringLiteral("mpiNetworkLogHeaderBar"));
-    m_headerBar->setFixedHeight(26);
     auto* headerBar = m_headerBar;
 
     auto* headerLayout = new QHBoxLayout(headerBar);
@@ -51,7 +52,6 @@ MpiNetworkLogWidget::MpiNetworkLogWidget(const QString& title, QWidget* parent)
     m_filterEdit = new QLineEdit(headerBar);
     m_filterEdit->setObjectName(QStringLiteral("mpiNetworkLogFilterEdit"));
     m_filterEdit->setPlaceholderText(tr("Filter traffic / rank / tag..."));
-    m_filterEdit->setFixedHeight(22);
     headerLayout->addWidget(m_filterEdit, 1);
 
     // Direction filter dropdown (All Traffic, Point-to-Point, Collectives).
@@ -62,20 +62,25 @@ MpiNetworkLogWidget::MpiNetworkLogWidget(const QString& title, QWidget* parent)
         QStringLiteral("Point-to-Point"),
         QStringLiteral("Collectives")
     });
-    m_directionCombo->setFixedHeight(22);
     m_directionCombo->setMinimumWidth(116);
     headerLayout->addWidget(m_directionCombo);
 
     // Action button to clear all rows in the network log table.
     m_clearBtn = new QPushButton(tr("Clear"), headerBar);
     m_clearBtn->setObjectName(QStringLiteral("mpiNetworkClearBtn"));
-    m_clearBtn->setFixedHeight(20);
     headerLayout->addWidget(m_clearBtn);
 
     layout->addWidget(headerBar);
 
-    // Flush 6-column structured MPI traffic table.
-    m_logTable = new QTableWidget(0, 6, this);
+    // Flush 6-column structured MPI traffic table with empty-state guidance.
+    m_logTable = new EmptyStateItemView<QTableWidget>(
+        [this]() {
+            if (m_logTable && m_logTable->rowCount() > 0) {
+                return tr("No MPI network events match the active filter.");
+            }
+            return tr("No MPI network events captured yet.\nRun an MPI target to trace point-to-point and collective calls.");
+        },
+        0, 6, this);
     m_logTable->setObjectName(QStringLiteral("mpiNetworkLogTable"));
     m_logTable->setFrameShape(QFrame::NoFrame);
     m_logTable->setAlternatingRowColors(true);
@@ -83,7 +88,6 @@ MpiNetworkLogWidget::MpiNetworkLogWidget(const QString& title, QWidget* parent)
     m_logTable->setSelectionMode(QAbstractItemView::SingleSelection);
     m_logTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_logTable->verticalHeader()->setVisible(false);
-    m_logTable->verticalHeader()->setDefaultSectionSize(20);
     m_logTable->setHorizontalHeaderLabels({
         QStringLiteral("TIMESTAMP"),
         QStringLiteral("SRC RANK"),
@@ -288,16 +292,25 @@ QColor MpiNetworkLogWidget::foregroundForColumn(int col, bool isError) const {
 void MpiNetworkLogWidget::reloadStyle() {
     auto& tm = gridlock::core::ThemeManager::instance();
     const auto pal = tm.paletteForTheme(tm.activeThemeId());
+    const QFont uiF = gridlock::core::ThemeManager::uiFont();
+    const int ctrlH = (std::max)(22, QFontMetrics(uiF).height() + 6);
+    const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
+    const QString uiPtStr = QString::number(uiF.pointSizeF(), 'g', 4);
     if (m_headerBar) {
+        m_headerBar->setMinimumHeight(ctrlH + 4);
         m_headerBar->setStyleSheet(QStringLiteral(
-            "#mpiNetworkLogHeaderBar { background-color: %1; border-bottom: 1px solid %2; }")
-                                       .arg(pal.headerHex, pal.borderHex));
+            "#mpiNetworkLogHeaderBar { background-color: %1; border-bottom: 1px solid %2; font-family: %3; font-size: %4pt; }")
+                                       .arg(pal.headerHex, pal.borderHex, uiStack, uiPtStr));
     }
+    if (m_filterEdit) m_filterEdit->setMinimumHeight(ctrlH);
+    if (m_directionCombo) m_directionCombo->setMinimumHeight(ctrlH);
+    if (m_clearBtn) m_clearBtn->setMinimumHeight(ctrlH);
     if (m_logTable) {
+        m_logTable->verticalHeader()->setDefaultSectionSize(ctrlH);
         m_logTable->setStyleSheet(QStringLiteral(
-            "QTableWidget#mpiNetworkLogTable { background-color: %1; color: %2; gridline-color: %3; border: none; }"
-            "QTableWidget#mpiNetworkLogTable QHeaderView::section { background-color: %4; color: %2; border: 1px solid %3; }")
-                                      .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.headerHex));
+            "QTableWidget#mpiNetworkLogTable { background-color: %1; alternate-background-color: %5; color: %2; gridline-color: %3; border: none; font-family: %6; font-size: %7pt; }"
+            "QTableWidget#mpiNetworkLogTable QHeaderView::section { background-color: %4; color: %2; border: 1px solid %3; font-family: %6; font-size: %7pt; }")
+                                      .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.headerHex, pal.altRowHex, uiStack, uiPtStr));
         for (int row = 0; row < m_logTable->rowCount(); ++row) {
             const bool rowErr = m_logTable->item(row, 0) && m_logTable->item(row, 0)->data(Qt::UserRole).toBool();
             for (int col = 0; col < m_logTable->columnCount(); ++col) {

@@ -14,6 +14,7 @@
 #include <QButtonGroup>
 #include <QColor>
 #include <QFileInfo>
+#include <QFontMetrics>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -33,51 +34,40 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    // Unified 26px header strip displaying telemetry, inline mode pills, cycle badge, and filter box.
+    // Compact two-row header: mode selector tabs on row 1, cycle status badge + filter input on row 2.
     m_headerBar = new QWidget(this);
     m_headerBar->setObjectName(QStringLiteral("mpiDiagnosticsHeaderBar"));
-    m_headerBar->setFixedHeight(26);
     QWidget* headerBar = m_headerBar;
-    QHBoxLayout* headerLayout = new QHBoxLayout(headerBar);
-    headerLayout->setContentsMargins(6, 2, 6, 2);
-    headerLayout->setSpacing(6);
-    headerLayout->addWidget(new QLabel(tr("MPI COLLECTIVE & WAIT-FOR GRAPH TELEMETRY"), headerBar));
+    auto* headerLayout = new QVBoxLayout(headerBar);
+    headerLayout->setContentsMargins(6, 3, 6, 3);
+    headerLayout->setSpacing(3);
 
-    // Inline segmented mode toggle buttons replacing the redundant nested QTabBar row.
-    m_analyzerModeBtn = new QPushButton(tr("DEADLOCK ANALYZER"), headerBar);
-    m_analyzerModeBtn->setObjectName(QStringLiteral("mpiModeAnalyzerBtn"));
-    m_analyzerModeBtn->setCheckable(true);
-    m_analyzerModeBtn->setChecked(true);
-    m_analyzerModeBtn->setFixedHeight(20);
-    headerLayout->addWidget(m_analyzerModeBtn);
+    auto* modeRowWidget = new QWidget(headerBar);
+    modeRowWidget->setObjectName(QStringLiteral("mpiDiagnosticsModeRow"));
+    auto* modeRow = new QHBoxLayout(modeRowWidget);
+    modeRow->setContentsMargins(0, 0, 0, 0);
+    modeRow->setSpacing(4);
 
-    m_networkLogModeBtn = new QPushButton(tr("NETWORK LOG"), headerBar);
-    m_networkLogModeBtn->setObjectName(QStringLiteral("mpiModeNetworkLogBtn"));
-    m_networkLogModeBtn->setCheckable(true);
-    m_networkLogModeBtn->setChecked(false);
-    m_networkLogModeBtn->setFixedHeight(20);
-    headerLayout->addWidget(m_networkLogModeBtn);
-
-    m_openMpModeBtn = new QPushButton(tr("OPENMP INSPECTOR"), headerBar);
-    m_openMpModeBtn->setObjectName(QStringLiteral("mpiModeOpenMpBtn"));
-    m_openMpModeBtn->setCheckable(true);
-    m_openMpModeBtn->setChecked(false);
-    m_openMpModeBtn->setFixedHeight(20);
-    headerLayout->addWidget(m_openMpModeBtn);
-
-    m_collectiveModeBtn = new QPushButton(tr("COLLECTIVE ALIGNMENT"), headerBar);
-    m_collectiveModeBtn->setObjectName(QStringLiteral("mpiModeCollectiveBtn"));
-    m_collectiveModeBtn->setCheckable(true);
-    m_collectiveModeBtn->setChecked(false);
-    m_collectiveModeBtn->setFixedHeight(20);
-    headerLayout->addWidget(m_collectiveModeBtn);
-
-    m_messageQueuesModeBtn = new QPushButton(tr("MESSAGE QUEUES"), headerBar);
-    m_messageQueuesModeBtn->setObjectName(QStringLiteral("mpiModeMessageQueuesBtn"));
-    m_messageQueuesModeBtn->setCheckable(true);
-    m_messageQueuesModeBtn->setChecked(false);
-    m_messageQueuesModeBtn->setFixedHeight(20);
-    headerLayout->addWidget(m_messageQueuesModeBtn);
+    auto makeModeBtn = [&](const QString& text, const QString& objName, const QString& tip, bool checked) {
+        auto* btn = new QPushButton(text, modeRowWidget);
+        btn->setObjectName(objName);
+        btn->setToolTip(tip);
+        btn->setCheckable(true);
+        btn->setChecked(checked);
+        modeRow->addWidget(btn);
+        return btn;
+    };
+    m_analyzerModeBtn = makeModeBtn(tr("Deadlock"), QStringLiteral("mpiModeAnalyzerBtn"),
+                                    tr("Inspect MPI rank wait states and circular deadlock cycles"), true);
+    m_networkLogModeBtn = makeModeBtn(tr("Network Log"), QStringLiteral("mpiModeNetworkLogBtn"),
+                                      tr("Inspect live MPI point-to-point and collective message logs"), false);
+    m_openMpModeBtn = makeModeBtn(tr("OpenMP"), QStringLiteral("mpiModeOpenMpBtn"),
+                                  tr("Inspect OpenMP parallel regions, teams, barriers, and tasks"), false);
+    m_collectiveModeBtn = makeModeBtn(tr("Collectives"), QStringLiteral("mpiModeCollectiveBtn"),
+                                      tr("Inspect MPI collective alignment across active ranks"), false);
+    m_messageQueuesModeBtn = makeModeBtn(tr("Message Queues"), QStringLiteral("mpiModeMessageQueuesBtn"),
+                                         tr("Inspect posted receives, pending sends, and unexpected MPI messages"), false);
+    modeRow->addStretch(1);
 
     auto* modeGroup = new QButtonGroup(this);
     modeGroup->setExclusive(true);
@@ -87,19 +77,26 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
     modeGroup->addButton(m_collectiveModeBtn, 3);
     modeGroup->addButton(m_messageQueuesModeBtn, 4);
 
-    // Status pill badge indicating whether a circular wait-for cycle is currently active.
-    m_statusBadge = new QLabel(tr("STATUS: NO CYCLE"), headerBar);
-    m_statusBadge->setObjectName(QStringLiteral("mpiDeadlockStatusBadge"));
-    headerLayout->addWidget(m_statusBadge);
-    headerLayout->addStretch(1);
+    auto* statusRowWidget = new QWidget(headerBar);
+    statusRowWidget->setObjectName(QStringLiteral("mpiDiagnosticsStatusRow"));
+    auto* statusRow = new QHBoxLayout(statusRowWidget);
+    statusRow->setContentsMargins(0, 0, 0, 0);
+    statusRow->setSpacing(6);
 
-    // Compact 22px search filter input for narrowing rank rows by rank ID, primitive, or communicator.
-    m_filterEdit = new QLineEdit(headerBar);
+    m_statusBadge = new QLabel(tr("STATUS: NO CYCLE"), statusRowWidget);
+    m_statusBadge->setObjectName(QStringLiteral("mpiDeadlockStatusBadge"));
+    statusRow->addWidget(m_statusBadge);
+    statusRow->addStretch(1);
+
+    m_filterEdit = new QLineEdit(statusRowWidget);
     m_filterEdit->setObjectName(QStringLiteral("mpiDiagnosticsFilterEdit"));
     m_filterEdit->setPlaceholderText(tr("Filter rank, primitive, or communicator..."));
-    m_filterEdit->setFixedHeight(22);
-    m_filterEdit->setMaximumWidth(240);
-    headerLayout->addWidget(m_filterEdit);
+    m_filterEdit->setClearButtonEnabled(true);
+    m_filterEdit->setMaximumWidth(280);
+    statusRow->addWidget(m_filterEdit, 1);
+
+    headerLayout->addWidget(modeRowWidget);
+    headerLayout->addWidget(statusRowWidget);
 
     // Initialize borderless page container and hide its inner QTabBar to prevent double-stacked tab bars.
     m_tabWidget = new QTabWidget(this);
@@ -184,15 +181,10 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
         if (m_messageQueuesModeBtn) m_messageQueuesModeBtn->setChecked(view == DiagnosticsSubView::MessageQueues);
     });
 
-    // Connect item activation and table double-click to frame seek dispatcher.
-    connect(m_deadlockList, &QListWidget::itemDoubleClicked,
+    // Connect item/cell activation (Enter or double-click) without duplicate single+double click signals.
+    connect(m_deadlockList, &QListWidget::itemActivated,
             this, &MpiDiagnosticsWidget::onItemDoubleClicked);
-    connect(m_rankWaitTable, &QTableWidget::cellClicked, this, [this](int row, int) {
-        if (const QTableWidgetItem* item = m_rankWaitTable->item(row, 0)) {
-            emit jumpToFrameRequested(item->data(Qt::UserRole).toInt());
-        }
-    });
-    connect(m_rankWaitTable, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
+    connect(m_rankWaitTable, &QTableWidget::cellActivated, this, [this](int row, int) {
         if (const QTableWidgetItem* item = m_rankWaitTable->item(row, 0)) {
             emit jumpToFrameRequested(item->data(Qt::UserRole).toInt());
         }
@@ -291,17 +283,23 @@ void MpiDiagnosticsWidget::applyStatusBadgeStyle(bool alertActive) {
 void MpiDiagnosticsWidget::reloadStyle() {
     auto& tm = gridlock::core::ThemeManager::instance();
     const auto pal = tm.paletteForTheme(tm.activeThemeId());
+    const QFont uiF = gridlock::core::ThemeManager::uiFont();
+    const QFontMetrics uiFm(uiF);
+    const int ctrlMinH = (std::max)(22, uiFm.height() + 6);
     const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
-    const QString uiPtStr = QString::number(gridlock::core::ThemeManager::uiFont().pointSizeF(), 'g', 4);
+    const QString uiPtStr = QString::number(uiF.pointSizeF(), 'g', 4);
     if (m_headerBar) {
         m_headerBar->setStyleSheet(QStringLiteral(
             "#mpiDiagnosticsHeaderBar { background-color: %1; border-bottom: 1px solid %2; font-family: %6; }"
             "#mpiDiagnosticsHeaderBar QLabel { color: %3; font-family: %6; font-size: %7pt; font-weight: 600; }"
-            "#mpiDiagnosticsHeaderBar QPushButton { background-color: %4; color: %3; border: 1px solid %2; border-radius: 2px; padding: 0px 8px; font-family: %6; font-size: %7pt; font-weight: 600; min-height: 20px; max-height: 20px; text-transform: none; }"
+            "#mpiDiagnosticsHeaderBar QPushButton { background-color: %4; color: %3; border: 1px solid %2; border-radius: 2px; padding: 2px 8px; font-family: %6; font-size: %7pt; font-weight: 600; min-height: %8px; text-transform: none; }"
             "#mpiDiagnosticsHeaderBar QPushButton:hover { background-color: %2; color: %3; border-color: %5; }"
             "#mpiDiagnosticsHeaderBar QPushButton:checked { background-color: %4; color: %5; border: 1px solid %5; }")
-                                       .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex, uiStack, uiPtStr));
+                                       .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex, uiStack, uiPtStr)
+                                       .arg(ctrlMinH));
     }
+    if (m_filterEdit) m_filterEdit->setMinimumHeight(ctrlMinH);
+    if (m_rankWaitTable) m_rankWaitTable->verticalHeader()->setDefaultSectionSize(ctrlMinH);
     if (m_deadlockList) {
         m_deadlockList->setStyleSheet(QStringLiteral(
             "QListWidget#mpiDeadlockList { background-color: %1; color: %2; border: none; border-top: 1px solid %3; font-family: %4; font-size: %5pt; padding: 2px 6px; }")

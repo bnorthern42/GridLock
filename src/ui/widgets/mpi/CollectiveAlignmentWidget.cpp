@@ -56,7 +56,7 @@ CollectiveAlignmentWidget::CollectiveAlignmentWidget(QWidget* parent) : QWidget(
   m_table->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
   root->addWidget(m_table, 1);
 
-  connect(m_table, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
+  connect(m_table, &QTableWidget::cellActivated, this, [this](int row, int) {
     if (row < 0 || row >= m_cachedGroups.size()) return;
     const auto& g = m_cachedGroups.at(row);
     const int repRank = g.ranks.isEmpty() ? 0 : g.ranks.first();
