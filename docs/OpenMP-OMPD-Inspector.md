@@ -1,6 +1,6 @@
 # OpenMP Logical Region, Task, and Barrier Inspector (OMPD)
 
-When debugging hybrid MPI + OpenMP scientific applications, raw OS thread IDs (`LWP` numbers) rarely match OpenMP's logical `omp_get_thread_num()` execution hierarchy, and internal OpenMP runtime functions (`GOMP_*`, `__kmp_*`) bury user code deep inside call stacks. GridLock's **OpenMP Inspector** reveals logical parallel regions, teams, barrier waits, and originating `omp task` creation backtraces, backed automatically by `libompd.so` when present on your system and degrading cleanly to GDB/LLDB symbol analysis when `libompd` is unavailable.
+When debugging hybrid MPI + OpenMP scientific applications, raw OS thread IDs (`LWP` numbers) rarely match OpenMP's logical `omp_get_thread_num()` execution hierarchy, and internal OpenMP runtime functions (`GOMP_*`, `__kmp_*`) bury user code deep inside call stacks. GridLock's **OpenMP Inspector** reveals logical parallel regions, teams, barrier waits, and originating `omp task` creation backtraces, backed automatically by `libompd.so` when present on your system and degrading cleanly to GDB/LLDB symbol analysis when `libompd` is unavailable. See also the companion [OpenMP Reference](reference/openmp.md) and [POSIX Threads (Pthreads) Reference](reference/pthreads.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/openmp_ompd_inspector-dark.png">

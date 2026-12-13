@@ -39,6 +39,14 @@ for md_path in "${DOCS_DIR}"/*.md; do
     fi
 done
 
+# Map nested docs/reference/*.md guides to flat GitHub Wiki pages.
+[[ -f "${DOCS_DIR}/reference/gdb.md" ]]        && PAGE_MAP["reference/gdb.md"]="GDB-Reference"
+[[ -f "${DOCS_DIR}/reference/mpi.md" ]]        && PAGE_MAP["reference/mpi.md"]="MPI-Reference"
+[[ -f "${DOCS_DIR}/reference/openmp.md" ]]     && PAGE_MAP["reference/openmp.md"]="OpenMP-Reference"
+[[ -f "${DOCS_DIR}/reference/pthreads.md" ]]   && PAGE_MAP["reference/pthreads.md"]="Pthreads-Reference"
+[[ -f "${DOCS_DIR}/reference/asm-x86_64.md" ]] && PAGE_MAP["reference/asm-x86_64.md"]="x86-64-Assembly-Reference"
+[[ -f "${DOCS_DIR}/reference/asm-armv8.md" ]]  && PAGE_MAP["reference/asm-armv8.md"]="ARMv8-Assembly-Reference"
+
 rewrite_markdown_links() {
     local src_rel="$1"
     local src_file="${DOCS_DIR}/${src_rel}"
@@ -46,8 +54,9 @@ rewrite_markdown_links() {
 
     cp -f "${src_file}" "${dst_file}"
 
-    # Normalize screenshot paths to flat `screenshots/<file>.png` inside Wiki.
+    # Normalize screenshot paths (both Markdown `(...)` and HTML `src=`/`srcset=`) to flat `screenshots/<file>.png` inside Wiki.
     sed -i -E 's|\((\.\./)+screenshots/|(|g; s|\(\./screenshots/|(screenshots/|g; s|\(docs/screenshots/|(screenshots/|g' "${dst_file}"
+    sed -i -E 's|(srcset=\")(\.\./)+screenshots/|\1screenshots/|g; s|(src=\")(\.\./)+screenshots/|\1screenshots/|g' "${dst_file}"
     sed -i -E 's|\(([A-Za-z0-9_.-]+\.png)\)|(screenshots/\1)|g' "${dst_file}"
 
     # Rewrite cross-links to flat GitHub Wiki page names (without .md).
@@ -144,7 +153,13 @@ Welcome to the **GridLock** documentation wiki, organized by reader goal and syn
 - [Configuration and Customization](Configuration-and-Customization): Switching across 19 curated dark and light themes, customizing the main toolbar, rebinding shortcuts, and managing `config.toml` / `.gridlock/settings.toml`.
 - [Vim Modal Editing](Vim-Modal-Editing): Opt-in `editor.vim_mode` (`gl.editor.vim_mode`), counted UTF-8 motions, composable operators, registers, AST-aware text objects (`if/af`, `ic/ac`, `il/al`), `.` dot-repeat, `q`/`@` macros, `Ctrl+V` Visual Block, and `:` Ex commands.
 - [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Reference): Scannable lookup tables for stepping, Search Everywhere, floating tools, breakpoints, GDB console, and CFG navigation.
+- [Preferences Reference](Preferences): Category-by-category visual reference for every `Edit -> Preferences` (`Ctrl+,`) tab.
 - [GDB Reference & Cheat Sheet](GDB-Reference): Concise GDB command reference mapped to GridLock's UI and console workflows alongside official GNU GDB documentation.
+- [MPI Reference](MPI-Reference): Distributed-memory MPI-3.1/4.0 execution model, communicators, point-to-point, collectives, RMA, and GridLock deadlock/queue diagnostics.
+- [OpenMP Reference](OpenMP-Reference): Fork-join thread teams, worksharing, loop scheduling, data-sharing, reductions, task DAGs, and GridLock OMPD inspection.
+- [POSIX Threads (Pthreads) Reference](Pthreads-Reference): Thread lifecycle, mutex hierarchy, condition variables, barriers, TLS, signal masks, and multi-threaded debugging.
+- [x86-64 Assembly Reference](x86-64-Assembly-Reference): AT&T vs. Intel syntax, GPR aliasing, System V AMD64 ABI, AVX2/AVX-512, ELF64 sections, and `[Registers & ELF Symbols]` inspection.
+- [ARMv8-A (AArch64) Assembly Reference](ARMv8-Assembly-Reference): A64 fixed-width ISA, AAPCS64 calling convention, `ldp`/`stp` & `adrp`, NEON/SVE, and native/QEMU debugging.
 - [Screenshot Gallery](Gallery): Visual tour of GridLock's Debug/Binary/MPI perspectives, themes, 2D CFG + Decompiler, Array Plotter, Pointer Graph, and Memory Profiler.
 - [Engineering Roadmap](Roadmap): Completed `v__GRIDLOCK_VERSION__` deliverables and planned pre-`v1.0.0` target milestones (`v0.15.1`).
 
@@ -187,7 +202,13 @@ cat > "${WIKI_DIR}/_Sidebar.md" << 'EOF'
 - [Configuration & Themes](Configuration-and-Customization)
 - [Vim Modal Editing](Vim-Modal-Editing)
 - [Keyboard Shortcuts](Keyboard-Shortcuts-and-Reference)
+- [Preferences Reference](Preferences)
 - [GDB Reference & Cheat Sheet](GDB-Reference)
+- [MPI Reference](MPI-Reference)
+- [OpenMP Reference](OpenMP-Reference)
+- [Pthreads Reference](Pthreads-Reference)
+- [x86-64 Assembly Reference](x86-64-Assembly-Reference)
+- [ARMv8-A Assembly Reference](ARMv8-Assembly-Reference)
 - [Screenshot Gallery](Gallery)
 - [Engineering Roadmap](Roadmap)
 

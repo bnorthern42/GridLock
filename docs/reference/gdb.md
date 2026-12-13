@@ -3,10 +3,12 @@
 A concise command reference and curated learning directory for GNU GDB (`GDB/MI3`), mapped to GridLock's graphical debugging workstation and built-in **GDB Console**.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="screenshots/gdb_mi_console-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="screenshots/gdb_mi_console-light.png">
-  <img alt="Interactive multi-rank GDB/MI console tab inside GridLock" src="screenshots/gdb_mi_console-dark.png">
+  <source media="(prefers-color-scheme: dark)" srcset="../screenshots/gdb_mi_console-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="../screenshots/gdb_mi_console-light.png">
+  <img alt="Interactive multi-rank GDB/MI console tab inside GridLock" src="../screenshots/gdb_mi_console-dark.png">
 </picture>
+
+> **Companion Reference Manuals:** [MPI](mpi.md) · [OpenMP](openmp.md) · [POSIX Threads (Pthreads)](pthreads.md) · [x86-64 Assembly](asm-x86_64.md) · [ARMv8-A (AArch64) Assembly](asm-armv8.md)
 
 ---
 
@@ -19,7 +21,7 @@ Compile C, C++, and Fortran targets with DWARF debug symbols so source lines, lo
 | `-g3 -O0` | Full DWARF symbols plus preprocessor macro expansion (`#define`) with no optimization reordering (recommended for interactive debugging). |
 | `-Og -g` | Debug-friendly optimization level for performance-sensitive HPC kernels that are too slow at `-O0`. |
 | `-fno-omit-frame-pointer` | Preserves the frame pointer (`RBP`) for reliable stack unwinding across optimized frames and signal handlers. |
-| `-fcheck=bounds,do,mem` | GFortran runtime array-bounds and loop checks alongside `-g -O0` (see [Fortran + OpenMP Tutorial](Tutorial-Fortran-OpenMP)). |
+| `-fcheck=bounds,do,mem` | GFortran runtime array-bounds and loop checks alongside `-g -O0` (see [Fortran + OpenMP Tutorial](../Tutorial-Fortran-OpenMP.md)). |
 
 ### Starting GDB (CLI vs. GridLock)
 
@@ -113,13 +115,13 @@ GridLock's **Timeline** reverse stepping and **Copy-on-Write Checkpoints** (`Ctr
 
 ---
 
-## 4. Curated YouTube Video Tutorials & Conference Talks
+## Video Tutorials & Walkthroughs
 
-* **CppCon / Greg Law ("Give me 15 minutes & I'll change your view of GDB"):** [Watch on YouTube](https://www.youtube.com/results?search_query=Greg+Law+Give+me+15+minutes+GDB+CppCon) - Fast-paced tour of TUI mode, Python scripting, reverse debugging, and power-user shortcuts.
-* **Chris Kanich: GDB Debugging Tutorial Series (University of Illinois Chicago):** [Watch on YouTube](https://www.youtube.com/results?search_query=Chris+Kanich+GDB+tutorial) - Clear step-by-step C/systems debugging lessons covering frames, memory examination, and segmentation faults.
-* **Jacob Sorber: Practical C/C++ Debugging with GDB:** [Watch on YouTube](https://www.youtube.com/results?search_query=Jacob+Sorber+GDB) - Short, focused videos on breakpoints, watchpoints, core dumps, and debugging segfaults.
-* **Low Level Learning: GDB & Binary/Reverse Debugging Walkthroughs:** [Watch on YouTube](https://www.youtube.com/results?search_query=Low+Level+Learning+GDB) - Hands-on demonstrations of assembly-level inspection, registers, stack layouts, and binary analysis.
-* **OpenMPI / HPC Multi-Rank GDB Debugging Walkthroughs:** [Watch on YouTube](https://www.youtube.com/results?search_query=MPI+debugging+with+GDB) - Practical walkthroughs for attaching GDB to multi-rank MPI processes and diagnosing parallel hangs.
+* [GDB GNU Debugger Tutorial for Beginners](https://www.youtube.com/watch?v=VRsXKvITAZ4) — walkthrough of breakpoints, stepping, stack frames, threads, and core dumps.
+* **CppCon / Greg Law ("Give me 15 minutes & I'll change your view of GDB"):** [Watch on YouTube](https://www.youtube.com/results?search_query=Greg+Law+Give+me+15+minutes+GDB+CppCon) — fast-paced tour of TUI mode, Python scripting, reverse debugging, and power-user shortcuts.
+* **Chris Kanich: GDB Debugging Tutorial Series (University of Illinois Chicago):** [Watch on YouTube](https://www.youtube.com/results?search_query=Chris+Kanich+GDB+tutorial) — step-by-step C/systems debugging lessons covering frames, memory examination, and segmentation faults.
+* **Jacob Sorber: Practical C/C++ Debugging with GDB:** [Watch on YouTube](https://www.youtube.com/results?search_query=Jacob+Sorber+GDB) — focused videos on breakpoints, watchpoints, core dumps, and debugging segfaults.
+* **Low Level Learning: GDB & Binary/Reverse Debugging Walkthroughs:** [Watch on YouTube](https://www.youtube.com/results?search_query=Low+Level+Learning+GDB) — hands-on demonstrations of assembly-level inspection, registers, stack layouts, and binary analysis.
 
 > [!TIP]
-> **Extending with Custom Plugins:** Automate asynchronous GDB/MI queries (`gl.dbg.send_mi_async`, `gl.dbg.read_register`, `gl.dbg.read_memory`) and custom visualizations without writing GDB Python scripts. See the [Lua `gl.*` API Reference](Plugin-Lua-API) and [C++23 Plugin Guide](Plugin-CPP23-API).
+> **Extending with Custom Plugins:** Automate asynchronous GDB/MI queries (`gl.dbg.send_mi_async`, `gl.dbg.read_register`, `gl.dbg.read_memory`) and custom visualizations without writing GDB Python scripts. See the [Lua `gl.*` API Reference](../Lua-API.md) and [C++23 Plugin Guide](../Plugin-CPP23-API.md).

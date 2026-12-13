@@ -1,6 +1,6 @@
 # MPI Diagnostics and HPC Analysis
 
-Parallel MPI bugs rarely fail on a single process in isolation: one rank blocks inside `MPI_Bcast` while another waits in `MPI_Barrier`, or a boundary-halo bug corrupts values on Rank 3 alone. GridLock brings multi-rank process control, automated deadlock and collective-divergence detection, and cross-rank variable diffing together so you can diagnose parallel stalls in minutes.
+Parallel MPI bugs rarely fail on a single process in isolation: one rank blocks inside `MPI_Bcast` while another waits in `MPI_Barrier`, or a boundary-halo bug corrupts values on Rank 3 alone. GridLock brings multi-rank process control, automated deadlock and collective-divergence detection, and cross-rank variable diffing together so you can diagnose parallel stalls in minutes. For MPI-3.1/4.0 API semantics, derived datatypes, RMA epochs, and launcher flags, see the [MPI Reference](reference/mpi.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/mpi_diagnostics_docsets-dark.png">

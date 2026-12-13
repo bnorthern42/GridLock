@@ -36,6 +36,12 @@ HIDDEN_NAV_FILES = {
     "plugin-authoring.md",
     "plugin-authoring-and-ui-surfaces.md",
     "plugin-lua-api.md",
+    "gdb-reference.md",
+    "mpi-reference.md",
+    "openmp-reference.md",
+    "pthreads-reference.md",
+    "x86-64-assembly-reference.md",
+    "armv8-assembly-reference.md",
 }
 
 CANONICAL_NAV_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
@@ -59,9 +65,20 @@ CANONICAL_NAV_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
             ("Struct Layout & Cache Lines", "Struct-Layout-and-Cache-Line-Inspector.md"),
             ("Build Diagnostics & Find in Files", "Build-and-Find-in-Files.md"),
             ("Vim Modal Editing", "Vim-Modal-Editing.md"),
-            ("GDB Reference & Cheat Sheet", "GDB-Reference.md"),
             ("Keyboard Shortcuts & Quick Reference", "Keyboard-Shortcuts-and-Reference.md"),
             ("Configuration & Customization", "Configuration-and-Customization.md"),
+            ("Preferences Reference", "Preferences.md"),
+        ],
+    ),
+    (
+        "Language, Runtime & Assembly Reference",
+        [
+            ("GDB Reference & Cheat Sheet", "reference/gdb.md"),
+            ("MPI Reference", "reference/mpi.md"),
+            ("OpenMP Reference", "reference/openmp.md"),
+            ("POSIX Threads (Pthreads) Reference", "reference/pthreads.md"),
+            ("x86-64 (AMD64) Assembly Reference", "reference/asm-x86_64.md"),
+            ("ARMv8-A (AArch64) Assembly Reference", "reference/asm-armv8.md"),
         ],
     ),
     (
@@ -541,7 +558,12 @@ def render_landing_page(raw_home_text: str, out_dir: pathlib.Path) -> str:
         for x in (
             _link_if_exists("UI & Debugging Manual", "User-Manual-UI-and-Debugging.md"),
             _link_if_exists("Keyboard Shortcuts", "Keyboard-Shortcuts-and-Reference.md"),
-            _link_if_exists("GDB Reference", "GDB-Reference.md"),
+            _link_if_exists("GDB Reference", "reference/gdb.md"),
+            _link_if_exists("MPI Reference", "reference/mpi.md"),
+            _link_if_exists("OpenMP Reference", "reference/openmp.md"),
+            _link_if_exists("Pthreads Reference", "reference/pthreads.md"),
+            _link_if_exists("x86-64 Assembly", "reference/asm-x86_64.md"),
+            _link_if_exists("ARMv8 Assembly", "reference/asm-armv8.md"),
             _link_if_exists("Engineering Roadmap", "Roadmap.md"),
             _link_if_exists("Developer Architecture", "Developer-Architecture-and-Testing.md"),
         )
@@ -611,6 +633,9 @@ def stage_docs(
         src_plugins = repo_docs_dir / "plugins"
         if src_plugins.is_dir():
             shutil.copytree(src_plugins, out_dir / "plugins")
+        src_reference = repo_docs_dir / "reference"
+        if src_reference.is_dir():
+            shutil.copytree(src_reference, out_dir / "reference")
         src_assets = repo_docs_dir / "assets"
         if src_assets.is_dir():
             shutil.copytree(src_assets, out_dir / "assets")

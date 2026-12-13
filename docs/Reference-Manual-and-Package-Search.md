@@ -2,6 +2,9 @@
 
 When you are paused inside an unfamiliar MPI collective, x86-64 instruction, or POSIX system call, switching to a web browser or a second terminal breaks your concentration. GridLock builds both an offline **Reference Manual** (Zeal/Dash `.docset` bundles, built-in MPI/ABI/GDB cards, and live `man` pages) and a multi-backend **Package Manager** search panel directly into the bottom tool rail.
 
+> [!TIP]
+> **Standalone Language, Runtime & Assembly Reference Manuals (`docs/reference/`):** Browse GridLock's companion engineering manuals for [GDB](reference/gdb.md), [MPI](reference/mpi.md), [OpenMP](reference/openmp.md), [POSIX Threads (Pthreads)](reference/pthreads.md), [x86-64 Assembly](reference/asm-x86_64.md), and [ARMv8-A (AArch64) Assembly](reference/asm-armv8.md).
+
 ---
 
 ## Look Up MPI, x86-64, or C/C++ Symbols Offline

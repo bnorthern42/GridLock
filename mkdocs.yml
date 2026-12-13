@@ -62,9 +62,16 @@ nav:
       - Struct Layout & Cache Lines: Struct-Layout-and-Cache-Line-Inspector.md
       - Build Diagnostics & Find in Files: Build-and-Find-in-Files.md
       - Vim Modal Editing: Vim-Modal-Editing.md
-      - GDB Reference & Cheat Sheet: GDB-Reference.md
       - Keyboard Shortcuts & Quick Reference: Keyboard-Shortcuts-and-Reference.md
       - Configuration & Customization: Configuration-and-Customization.md
+      - Preferences Reference: Preferences.md
+  - Language, Runtime & Assembly Reference:
+      - GDB Reference & Cheat Sheet: reference/gdb.md
+      - MPI Reference: reference/mpi.md
+      - OpenMP Reference: reference/openmp.md
+      - POSIX Threads (Pthreads) Reference: reference/pthreads.md
+      - x86-64 (AMD64) Assembly Reference: reference/asm-x86_64.md
+      - ARMv8-A (AArch64) Assembly Reference: reference/asm-armv8.md
   - HPC & Parallel Analysis:
       - Server Rack View: Server-Rack-View.md
       - MPI Diagnostics & HPC Analysis: MPI-Diagnostics-and-HPC-Analysis.md

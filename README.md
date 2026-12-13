@@ -163,13 +163,20 @@ All pages in `docs/` are mirrored automatically to the [GridLock GitHub Wiki](ht
 * [Struct Layout, Cache-Line Inspector, and Typed Memory Overlays](docs/Struct-Layout-and-Cache-Line-Inspector.md)
 * [Reference Manual and Package Manager Search](docs/Reference-Manual-and-Package-Search.md)
 
+### Parallel Runtimes, Debugger & Assembly Reference (`docs/reference/`)
+* [GDB Reference & Cheat Sheet](docs/reference/gdb.md)
+* [MPI (Message Passing Interface) Reference](docs/reference/mpi.md)
+* [OpenMP Reference](docs/reference/openmp.md)
+* [POSIX Threads (Pthreads) Reference](docs/reference/pthreads.md)
+* [x86-64 (AMD64) Assembly Reference](docs/reference/asm-x86_64.md)
+* [ARMv8-A (AArch64) Assembly Reference](docs/reference/asm-armv8.md)
+
 ### Customization, Architecture & Plugins
 * [Configuration and Customization](docs/Configuration-and-Customization.md)
 * [Preferences Reference (`Ctrl+,`)](docs/Preferences.md)
 * [TOML Configuration Reference](docs/TOML-Configuration-Reference.md)
 * [Remote Target (`remote.toml`) Guide & Tutorials](docs/Remote-TOML-Guide.md)
 * [Keyboard Shortcuts and Quick Reference](docs/Keyboard-Shortcuts-and-Reference.md)
-* [GDB Reference & Cheat Sheet](docs/GDB-Reference.md)
 * [Screenshot Gallery](docs/Gallery.md)
 * [Plugin API Documentation Hub (C99, C++23 & Lua)](docs/Plugin-API-Hub.md)
 * [Lua / LuaJIT `gl.*` API Reference](docs/Lua-API.md)
