@@ -1,9 +1,9 @@
 # Tutorials Walkthrough
 
-This hands-on guide walks you through finding, inspecting, and fixing real parallel C++ and MPI bugs in GridLock. Every lab uses a runnable program from the `tutorial/` folder, shows the exact C++ code from disk, and tells you each button, tab, and line number to click.
+This hands-on guide walks you through finding, inspecting, and fixing real parallel C++, MPI, and x86-64 Assembly bugs across 10 guided tutorials (9 labs below plus the dedicated [Fortran + OpenMP Tutorial](Tutorial-Fortran-OpenMP)). Every lab uses a runnable program from the `tutorial/` folder, shows the exact code from disk, and tells you each button, tab, and line number to click.
 
 > [!TIP]
-> Debugging hybrid MPI + OpenMP Fortran (`gfortran` / `ifx`)? See the dedicated [Hybrid MPI + OpenMP Fortran Debugging Tutorial](Tutorial-Fortran-OpenMP) and runnable example in [`tutorial/stencil_omp.f90`](../tutorial/stencil_omp.f90).
+> Debugging hybrid MPI + OpenMP Fortran (`gfortran` / `ifx`)? See the dedicated [Hybrid MPI + OpenMP Fortran Debugging Tutorial](Tutorial-Fortran-OpenMP) and runnable example in [`tutorial/stencil_omp.f90`](../tutorial/stencil_omp.f90). Debugging standalone x86-64 or ARM assembly? Jump straight to [Tutorial 9: x86-64 Assembly, Registers & Stack Inspection](#tutorial-9-x86-64-assembly-registers--stack-inspection-tutorialx86_64_asm_demos).
 
 ---
 
@@ -15,9 +15,9 @@ If you have never used a multi-process debugger before, start here. Unlike a sin
 
 ### Step 1: Select or Build a Target Binary
 Look at the top-left of the main toolbar (outlined in cyan above):
-1. Click the **`TARGET:`** dropdown. All 14 bundled C, C++, and Fortran MPI/OpenMP tutorials (`inspection_demo (MPI)` through `stencil_omp (Fortran MPI+OpenMP)`) are pre-listed. Selecting any target opens its source file in the center editor.
+1. Click the **`TARGET:`** dropdown. All 15 bundled C, C++, Fortran, and x86-64 Assembly tutorials (`inspection_demo (MPI)` through `x86_64_asm_demo (x86-64 Assembly)`) are pre-listed. Selecting any target opens its source file in the center editor.
    * To open your own file or binary instead, choose **`Open ELF / Binary...`** at the bottom of **`TARGET:`**, or use **`File -> Open Source File`**.
-2. Click **`⚙ Build`** on the toolbar (or press **`Ctrl+B`**, or choose **`Tools -> Build Target`**) to compile the target with debug symbols (`mpicxx`, `mpicc`, or `mpifort -g -O0`, automatically adding `-fopenmp` for OpenMP sources such as `stencil_omp.f90`). Clicking **`▶ Run Target`** also compiles any unbuilt tutorial file automatically.
+2. Click **`⚙ Build`** on the toolbar (or press **`Ctrl+B`**, or choose **`Tools -> Build Target`**) to compile the target with debug symbols (`mpicxx`, `mpicc`, or `mpifort -g -O0`, automatically adding `-fopenmp` for OpenMP sources such as `stencil_omp.f90`, or `gcc -g -no-pie` for `.s`/`.S`/`.asm` assembly files with automatic `-nostartfiles` when `_start` is defined without `main`). Clicking **`▶ Run Target`** also compiles any unbuilt tutorial file automatically.
 
 > [!IMPORTANT]
 > Always keep `-g -O0` enabled when running the tutorial labs so DWARF locals (`data`, `packet`, `left_ghost`, `send_tag`) and exact source line numbers match the step-by-step instructions.
@@ -497,9 +497,66 @@ void performCoordinatorSyscallAndSignalProbe(int rank) {
 
 ---
 
-## Complete 14-Tutorial Catalog (`tutorial/`)
+## Tutorial 9: x86-64 Assembly, Registers & Stack Inspection (`tutorial/x86_64_asm_demo.s`)
 
-All 14 bundled tutorial sources under `tutorial/` are pre-registered in the toolbar **`TARGET:`** dropdown. Clicking **`⚙ Build`** (`Ctrl+B`) or **`▶ Run Target`** compiles any selected tutorial automatically with `-g -O0` (and `-fopenmp` for OpenMP targets).
+### What This Program Does
+`tutorial/x86_64_asm_demo.s` is a self-contained **x86-64 System V ABI** assembly program built with `-g -no-pie` so both DWARF source line numbers and ELF `.symtab` symbols are present. It defines global `.rodata`/`.data`/`.bss` symbols (`msg_banner`, `sample_vec = {10, 20, 30, 40}`, `sample_count = 4`, `scale_factor = 2`, `bias_offset = 5`, `expected_sum = 205`, and `accumulator`), sets up a 32-byte local stack frame (`[rsp + 0x00]`..`[rsp + 0x18]`), and passes arguments in `rdi`, `rsi`, `rdx`, and `rcx` to `weighted_accumulate`.
+
+Because `weighted_accumulate` initializes its loop index `r8` to `1` instead of `0` (line `117`: `mov r8, 1`), it skips `sample_vec[0] = 10` and stores `185` (`0xb9`) into `accumulator` instead of the expected `(10 + 20 + 30 + 40) * 2 + 5 = 205` (`0xcd`).
+
+### Source Code (`tutorial/x86_64_asm_demo.s`, lines 102-142)
+```asm
+    .globl weighted_accumulate
+    .type weighted_accumulate, @function
+weighted_accumulate:
+    push rbp
+    mov rbp, rsp
+    sub rsp, 32
+
+    xor rax, rax
+    mov qword ptr [rsp + 0x00], rax
+    mov qword ptr [rsp + 0x10], rdx
+    mov qword ptr [rsp + 0x18], rcx
+
+    # INTENTIONAL BUG: index starts at 1 instead of 0, skipping sample_vec[0] (10).
+    mov r8, 1
+    mov qword ptr [rsp + 0x08], r8
+
+.Lloop_check:
+    cmp r8, rsi
+    jge .Lloop_done
+
+.Lloop_body:
+    mov r10, qword ptr [rdi + r8 * 8]
+    add rax, r10
+    mov qword ptr [rsp + 0x00], rax
+    inc r8
+    mov qword ptr [rsp + 0x08], r8
+    jmp .Lloop_check
+```
+
+### Click-by-Click Walkthrough
+1. **Launch or Single-File Build `.s` / `.S` Assembly Targets:**
+   * Open **`Help -> Interactive Tutorials...`**, select **`x86-64 Assembly, Registers & Stack Inspection`**, and click **`Launch Tutorial`** (which injects breakpoints on lines `117`, `157`, and `164`, builds `x86_64_asm_demo.s` with `gcc -g -no-pie`, and starts a 1-rank session).
+   * Alternatively, choose **`x86_64_asm_demo (x86-64 Assembly)`** from **`TARGET:`**, set **`RANKS (-np):`** to **`1`**, press **`Ctrl+B`** (`Build Target`), and click **`▶ Run Target`**. Any GNU `as` / GCC / Clang assembly errors or warnings appear as clickable rows in the **`Build`** tab.
+2. **Observe Automatic Assembly Layout Focus:**
+   * On the first stop in `main` (line `157`), GridLock automatically surfaces the **`Split Source + Assembly`** (`DisassemblyView`) layout, focuses the **`Registers`** dock with the **`x86-64`** register groups expanded (or **`i386`**, **`AArch64`**, **`ARM`** on matching ELF targets), and syncs **`Memory View`** to **`$rsp`** (unless a watch address is pinned or custom layout lock is enabled).
+3. **Inspect Live GPRs, ELF `.symtab` Labels & Stack Words in `Variables`:**
+   * Open the **`Variables`** dock and expand the synthetic **`[Registers & ELF Symbols]`** root group:
+     * **`Registers`**: Watch `rdi` (`&sample_vec`), `rsi` (`4`), `rdx` (`2`), `rcx` (`5`), `rax`, `r8`, `rsp`, `rbp`, `rip`, and `eflags` update in hex + signed/unsigned decimal with step-delta highlights.
+     * **`ELF Symbols`**: Inspect `sample_vec` (32 B), `expected_sum` (8 B), `accumulator` (8 B), and `msg_banner` with live memory word previews. Right-click **`sample_vec`** or **`accumulator`** and select **`Jump in MemView`** to inspect the raw bytes, **`Add Typed Watch...`** to track `*(uint64_t*)0x...`, or **`Track Across Ranks in Differential Grid`**.
+     * **`Stack`**: Watch the top 8 stack words (`[rsp + 0x00]`..`[rsp + 0x38]`) update live as `weighted_accumulate` writes partial sums and loop index `i` into `[rsp + 0x00]` and `[rsp + 0x08]`.
+4. **Step by Instruction (`stepi`/`nexti`) & Explore 2D `CFG` + Decompiler:**
+   * Press **`F11`** (`Step Into` -> `stepi`) and **`F10`** (`Step Over` -> `nexti`) to step instruction-by-instruction into `weighted_accumulate`. Both the active `.s` editor line and **`DisassemblyView`** stay synchronized.
+   * Stop at line `117` (`mov r8, 1`) and observe `[rsp + 0x08]` and `r8` starting at `1` instead of `0`, causing `mov r10, qword ptr [rdi + r8 * 8]` to load `20` instead of `10`.
+   * Press **`Space`** inside **`DisassemblyView`** (or click **`SPLIT (CFG+DECOMP)`**) to inspect the loop basic blocks of `weighted_accumulate` and the match/mismatch diamond in `main` side-by-side with the **Pseudo-C Decompiler**.
+   * Change `mov r8, 1` to `xor r8, r8`, press **`Ctrl+B`** + **`▶ Run Target`**, and verify `accumulator` reaches `205` (`0xcd`) with `status=OK`.
+
+---
+
+## Complete 15-Tutorial Catalog (`tutorial/`)
+
+All 15 bundled tutorial sources under `tutorial/` (10 guided walkthrough tutorials across this guide and the [Fortran + OpenMP Tutorial](Tutorial-Fortran-OpenMP), plus 5 focused single-feature labs) are pre-registered in the toolbar **`TARGET:`** dropdown. Clicking **`⚙ Build`** (`Ctrl+B`) or **`▶ Run Target`** compiles any selected tutorial automatically with `-g -O0` (adding `-fopenmp` for OpenMP targets, or `-g -no-pie` for assembly targets).
 
 | Toolbar Target | Source File | Manual Compile Command | Recommended `-np` & Focus |
 | :--- | :--- | :--- | :--- |
@@ -512,8 +569,9 @@ All 14 bundled tutorial sources under `tutorial/` are pre-registered in the tool
 | `tag_mismatch_stall (MPI)` | `tutorial/tag_mismatch_stall.cpp` | `mpicxx -g -O0 tutorial/tag_mismatch_stall.cpp -o tutorial/tag_mismatch_stall` | `-np 4` (Tutorial 6): Point-to-point `MPI_Send`/`MPI_Recv` tag mismatch stall. |
 | `simd_struct_watch (MPI)` | `tutorial/simd_struct_watch.cpp` | `mpicxx -g -O0 tutorial/simd_struct_watch.cpp -o tutorial/simd_struct_watch` | `-np 4` (Tutorial 7): Hardware watchpoints, SIMD registers, and DWARF struct layout inspection. |
 | `catchpoint_exceptions (C++ Exceptions / MPI)` | `tutorial/catchpoint_exceptions.cpp` | `mpicxx -g -O0 tutorial/catchpoint_exceptions.cpp -o tutorial/catchpoint_exceptions` | `-np 4` (Tutorial 8): `SIGUSR1` signal policy and C++ `throw`/`catch` catchpoints. |
+| `x86_64_asm_demo (x86-64 Assembly)` | `tutorial/x86_64_asm_demo.s` | `gcc -g -no-pie tutorial/x86_64_asm_demo.s -o tutorial/x86_64_asm_demo` | `-np 1` (Tutorial 9): x86-64 System V ABI registers, `.data`/`.bss` ELF symbols, `[rsp + 0x00]` stack slots, `stepi`/`nexti`, and `CFG` + Decompiler. |
 | `memview_demo (Memory View MPI)` | `tutorial/memview_demo.cpp` | `mpicxx -g -O0 tutorial/memview_demo.cpp -o tutorial/memview_demo` | `-np 2`: Break at line `25` and read `memory_block` (`256` bytes: `0xAA`, `0xBB`, and `"Hello, MemView!"` at `+16`) in **Memory View**. |
 | `memview_diff_demo (Diff Memory View MPI)` | `tutorial/memview_diff_demo.cpp` | `mpicxx -g -O0 tutorial/memview_diff_demo.cpp -o tutorial/memview_diff_demo` | `-np 2`: Break at line `30` and click **`Diff Ranks`** (`0` vs `1`) on `array` (`40` bytes) to spot `array[5] = 999` on Rank 1. |
 | `mpi_mm (C Master/Worker Matrix Multiply MPI)` | `tutorial/mpi_mm.c` | `mpicc -g -O0 tutorial/mpi_mm.c -o tutorial/mpi_mm` | `-np 4`: Master/worker `500x500` dense matrix multiply (`MPI_Send` / `MPI_Recv` at lines `84, 99, 114, 130`). |
 | `register_demo (Registers & ABI MPI)` | `tutorial/register_demo.cpp` | `mpicxx -g -O0 tutorial/register_demo.cpp -o tutorial/register_demo` | `-np 2`: Break at line `24`, click **`↷ Step Inst`**, and watch `%eax` / `rax` update in **REGISTERS**. |
-| `stencil_omp (Fortran MPI+OpenMP)` | `tutorial/stencil_omp.f90` | `mpifort -g -O0 -fopenmp tutorial/stencil_omp.f90 -o tutorial/stencil_omp` | `-np 2` ([Fortran OpenMP Guide](Tutorial-Fortran-OpenMP)): Hybrid MPI + OpenMP 2D stencil, `scheduler-locking`, 1-based array slicing, and **OpenMP Inspector**. |
+| `stencil_omp (Fortran MPI+OpenMP)` | `tutorial/stencil_omp.f90` | `mpifort -g -O0 -fopenmp tutorial/stencil_omp.f90 -o tutorial/stencil_omp` | `-np 2` (Tutorial 10 / [Fortran OpenMP Guide](Tutorial-Fortran-OpenMP)): Hybrid MPI + OpenMP 2D stencil, `scheduler-locking`, 1-based array slicing, and **OpenMP Inspector**. |

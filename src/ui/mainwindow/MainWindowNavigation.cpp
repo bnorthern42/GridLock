@@ -528,12 +528,20 @@ void MainWindow::onTutorialLaunchRequested(const QString& absoluteFilePath) {
     if (m_projectExplorerWidget) m_projectExplorerWidget->setRootPath(fi.absolutePath());
 
     const QString extLower = fi.suffix().toLower();
+    const bool isAsm = gridlock::core::BuildProfileManager::isAssemblySourceExt(extLower);
+    const bool asmUsesMpi = isAsm && gridlock::core::BuildProfileManager::assemblySourceUsesMpi(absoluteFilePath);
+    const bool asmStartOnly = isAsm && gridlock::core::BuildProfileManager::assemblySourceDefinesStartWithoutMain(absoluteFilePath);
     const bool isC = (extLower == QLatin1String("c"));
     const bool isFort = gridlock::core::BuildProfileManager::isFortranSourceExt(extLower);
     using SrcLang = gridlock::core::BuildProfileManager::SourceLanguage;
     const QString resolvedCc = gridlock::core::BuildProfileManager::resolveCompilerExecutable(
-        isFort ? SrcLang::Fortran : (isC ? SrcLang::C : SrcLang::Cxx));
-    const QString compiler = resolvedCc.isEmpty() ? (isFort ? QStringLiteral("mpifort") : (isC ? QStringLiteral("mpicc") : QStringLiteral("mpic++"))) : resolvedCc;
+        isAsm ? (asmUsesMpi ? SrcLang::C : SrcLang::Assembly)
+              : (isFort ? SrcLang::Fortran : (isC ? SrcLang::C : SrcLang::Cxx)));
+    const QString compiler = resolvedCc.isEmpty()
+                                 ? (isAsm ? (asmUsesMpi ? QStringLiteral("mpicc") : QStringLiteral("gcc"))
+                                          : (isFort ? QStringLiteral("mpifort")
+                                                    : (isC ? QStringLiteral("mpicc") : QStringLiteral("mpic++"))))
+                                 : resolvedCc;
     const QString outBin = ensureWritableTutorialBinaryPath(absoluteFilePath);
     if (outBin.isEmpty()) { updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("TUTORIAL BUILD FAILED")); return; }
     const QString baseName = fi.baseName();
@@ -558,7 +566,7 @@ void MainWindow::onTutorialLaunchRequested(const QString& absoluteFilePath) {
         outputBuf->append(QString::fromUtf8(proc->readAllStandardOutput()));
     });
 
-    auto finishTutorialBuild = [self, proc, outputBuf, settled, absoluteFilePath, outBin, baseName](
+    auto finishTutorialBuild = [self, proc, outputBuf, settled, absoluteFilePath, outBin, baseName, isAsm, asmUsesMpi](
                                    int exitCode, QProcess::ExitStatus exitStatus, bool failedToStart) {
         if (*settled) return;
         *settled = true;
@@ -569,7 +577,7 @@ void MainWindow::onTutorialLaunchRequested(const QString& absoluteFilePath) {
 
         if (!failedToStart && exitStatus == QProcess::NormalExit && exitCode == 0) {
             self->loadBreakpointMetadataFromConfig();
-            const int ranks = (baseName == QLatin1String("deadlock_demo")) ? 2 : 3;
+            const int ranks = (isAsm && !asmUsesMpi) ? 1 : ((baseName == QLatin1String("deadlock_demo")) ? 2 : 3);
             self->startDebuggingSession(outBin, ranks);
         } else {
             self->updateStatusTelemetry(self->m_currentSeekOrPc, QStringLiteral("TUTORIAL BUILD FAILED"));
@@ -589,8 +597,16 @@ void MainWindow::onTutorialLaunchRequested(const QString& absoluteFilePath) {
             [finishTutorialBuild](int code, QProcess::ExitStatus status) { finishTutorialBuild(code, status, false); });
 
     updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("COMPILING TUTORIAL..."));
-    QStringList args = {QStringLiteral("-g"), QStringLiteral("-O0")};
-    if (gridlock::core::BuildProfileManager::sourceFileUsesOpenMp(absoluteFilePath)) args << QStringLiteral("-fopenmp");
+    QStringList args;
+    if (isAsm) {
+        args << QStringLiteral("-g");
+        if (!asmUsesMpi) args << QStringLiteral("-no-pie");
+        if (asmStartOnly) args << QStringLiteral("-nostartfiles");
+        if (extLower == QLatin1String("asm")) args << QStringLiteral("-x") << QStringLiteral("assembler-with-cpp");
+    } else {
+        args << QStringLiteral("-g") << QStringLiteral("-O0");
+        if (gridlock::core::BuildProfileManager::sourceFileUsesOpenMp(absoluteFilePath)) args << QStringLiteral("-fopenmp");
+    }
     args << absoluteFilePath << QStringLiteral("-o") << outBin;
     proc->start(compiler, args);
 }

@@ -20,6 +20,8 @@
 #include <QFrame>
 #include <QLabel>
 #include <QMessageBox>
+#include <QScrollArea>
+#include <QStringList>
 #include <QVBoxLayout>
 
 namespace gridlock::ui {
@@ -32,15 +34,40 @@ struct TutorialInfo {
     QString name;
     QString description;
     QString filePath;
+    QStringList steps;
 };
 
 // Static catalog defining built-in tutorial sample sources and descriptions.
 static const std::vector<TutorialInfo> TUTORIAL_DATA = {
-    {"Deadlock Demo", "Demonstrates GridLock's deadlock detection by forcing a deterministic MPI deadlock.", "tutorial/deadlock_demo.c"},
-    {"Inspection Demo", "Deeply nested structs and floating-point arrays for testing complex data types.", "tutorial/inspection_demo.cpp"},
-    {"Register Demo", "Assembly-injected operations simulating active CPU register states for the Register view.", "tutorial/register_demo.cpp"},
-    {"MemView Demo", "Raw memory allocations and explicit pointer states to exercise MemView.", "tutorial/memview_demo.cpp"},
-    {"MemView Diff Demo", "Memory allocations that diverge between ranks mid-execution to demonstrate the memory difference tool.", "tutorial/memview_diff_demo.cpp"}
+    {"Deadlock Demo",
+     "Demonstrates GridLock's deadlock detection by forcing a deterministic MPI deadlock.",
+     "tutorial/deadlock_demo.c",
+     {}},
+    {"Inspection Demo",
+     "Deeply nested structs and floating-point arrays for testing complex data types.",
+     "tutorial/inspection_demo.cpp",
+     {}},
+    {"Register Demo",
+     "Assembly-injected operations simulating active CPU register states for the Register view.",
+     "tutorial/register_demo.cpp",
+     {}},
+    {"MemView Demo",
+     "Raw memory allocations and explicit pointer states to exercise MemView.",
+     "tutorial/memview_demo.cpp",
+     {}},
+    {"MemView Diff Demo",
+     "Memory allocations that diverge between ranks mid-execution to demonstrate the memory difference tool.",
+     "tutorial/memview_diff_demo.cpp",
+     {}},
+    {"x86-64 Assembly, Registers & Stack Inspection",
+     "Self-contained x86-64 System V ABI assembly lab with global .data/.bss ELF symbols (msg_banner, sample_vec, accumulator), explicit stack-frame slots, and an intentional off-by-one loop bug in weighted_accumulate.",
+     "tutorial/x86_64_asm_demo.s",
+     {
+         "Launch or build single-file .s/.S assembly targets with -g -no-pie (automatic -nostartfiles for _start-only entrypoints and GNU as diagnostics in the Build tab).",
+         "Observe automatic layout focus on Disassembly, Registers & SIMD (x86-64 GPRs/flags), and Memory View synced to $rsp when stopped on an assembly frame.",
+         "Expand [Registers & ELF Symbols] inside the Variables dock to inspect live GPRs, ELF .symtab data labels (sample_vec, accumulator, msg_banner), and top-of-stack words ([rsp + 0x00]..), then right-click any symbol to Jump in MemView or add a typed watch.",
+         "Step instruction-by-instruction (F11 stepi / F10 nexti) into weighted_accumulate to catch the off-by-one mov r8, 1 bug, and press Space or SPLIT (CFG+DECOMP) to inspect the 2D Control Flow Graph and Pseudo-C Decompiler alongside raw assembly."
+     }}
 };
 
 /**
@@ -52,13 +79,14 @@ TutorialDialog::TutorialDialog(QWidget* parent)
     setObjectName(QStringLiteral("TutorialDialog"));
     setWindowTitle(tr("Interactive Tutorials"));
     setWindowFlags(Qt::Dialog | Qt::WindowTitleHint | Qt::WindowCloseButtonHint);
-    setMinimumSize(560, 360);
-    resize(640, 420);
+    setMinimumSize(600, 380);
+    resize(720, 460);
 
     m_listWidget = new QListWidget(this);
     m_listWidget->setObjectName(QStringLiteral("tutorialCatalogList"));
     m_listWidget->setFrameShape(QFrame::NoFrame);
     m_listWidget->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_listWidget->setTextElideMode(Qt::ElideRight);
     m_listWidget->setProperty("role", "sidebar");
 
     m_stackedWidget = new QStackedWidget(this);
@@ -121,7 +149,7 @@ void TutorialDialog::updateScaledMetrics() {
     for (const auto& item : TUTORIAL_DATA) {
         maxTextW = (std::max)(maxTextW, fm.horizontalAdvance(item.name));
     }
-    const int listW = (std::max)(180, maxTextW + 34);
+    const int listW = std::clamp(maxTextW + 34, 190, 280);
     if (m_listWidget) {
         m_listWidget->setMinimumWidth(listW);
         m_listWidget->setMaximumWidth(listW + 40);
@@ -178,24 +206,46 @@ void TutorialDialog::reloadStyle() {
 
 void TutorialDialog::populateList() {
     for (const auto& item : TUTORIAL_DATA) {
-        new QListWidgetItem(item.name, m_listWidget);
+        auto* listItem = new QListWidgetItem(item.name, m_listWidget);
+        listItem->setToolTip(item.name);
 
-        QWidget* page = new QWidget(m_stackedWidget);
+        auto* scroll = new QScrollArea(m_stackedWidget);
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setWidgetResizable(true);
+        scroll->setStyleSheet(QStringLiteral("QScrollArea { background: transparent; border: none; }"));
+
+        QWidget* page = new QWidget(scroll);
+        page->setStyleSheet(QStringLiteral("background: transparent;"));
         auto* pageLayout = new QVBoxLayout(page);
         pageLayout->setContentsMargins(16, 16, 16, 16);
-        pageLayout->setSpacing(8);
+        pageLayout->setSpacing(10);
 
-        QLabel* titleLabel = new QLabel(QStringLiteral("<h2>%1</h2>").arg(item.name), page);
+        QLabel* titleLabel = new QLabel(QStringLiteral("<h2>%1</h2>").arg(item.name.toHtmlEscaped()), page);
+        titleLabel->setWordWrap(true);
         QLabel* descLabel = new QLabel(item.description, page);
         descLabel->setWordWrap(true);
         descLabel->setAlignment(Qt::AlignTop | Qt::AlignLeft);
 
         pageLayout->addWidget(titleLabel);
         pageLayout->addWidget(descLabel);
-        pageLayout->addStretch();
 
-        page->setProperty("filePath", item.filePath);
-        m_stackedWidget->addWidget(page);
+        if (!item.steps.isEmpty()) {
+            QString stepsHtml = QStringLiteral("<b>Walkthrough Steps:</b><ol style='margin-top:6px; margin-left:-14px;'>");
+            for (const QString& step : item.steps) {
+                stepsHtml += QStringLiteral("<li style='margin-bottom:6px;'>%1</li>").arg(step.toHtmlEscaped());
+            }
+            stepsHtml += QStringLiteral("</ol>");
+            QLabel* stepsLabel = new QLabel(stepsHtml, page);
+            stepsLabel->setTextFormat(Qt::RichText);
+            stepsLabel->setWordWrap(true);
+            stepsLabel->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+            pageLayout->addWidget(stepsLabel);
+        }
+
+        pageLayout->addStretch();
+        scroll->setWidget(page);
+        scroll->setProperty("filePath", item.filePath);
+        m_stackedWidget->addWidget(scroll);
     }
 }
 
@@ -216,6 +266,8 @@ QSet<int> TutorialDialog::getBreakpointsForFile(const QString& filePath) {
         return {25};
     } else if (filePath.endsWith("memview_diff_demo.cpp")) {
         return {30};
+    } else if (filePath.endsWith("x86_64_asm_demo.s")) {
+        return {117, 157, 164};
     }
     return {};
 }
@@ -254,13 +306,19 @@ void TutorialDialog::onLaunchClicked() {
 
     QString relativePath = currentPage->property("filePath").toString();
     
-    // Resolve relative path against project directory structure.
+    // Resolve relative path against project directory structure and AppImage share directory.
     QDir projectRoot(QCoreApplication::applicationDirPath());
     projectRoot.cdUp();
-    
+
     QFileInfo fi(projectRoot.absoluteFilePath(relativePath));
+    if (!fi.exists()) fi = QFileInfo(relativePath);
+    if (!fi.exists()) fi = QFileInfo(QStringLiteral("../") + relativePath);
     if (!fi.exists()) {
-        fi = QFileInfo(relativePath);
+        const QString appDir = qEnvironmentVariable("APPDIR");
+        if (!appDir.isEmpty()) fi = QFileInfo(appDir + QStringLiteral("/usr/share/gridlock/") + relativePath);
+    }
+    if (!fi.exists()) {
+        fi = QFileInfo(QCoreApplication::applicationDirPath() + QStringLiteral("/../share/gridlock/") + relativePath);
     }
 
     // Display error dialog if sample source cannot be found.

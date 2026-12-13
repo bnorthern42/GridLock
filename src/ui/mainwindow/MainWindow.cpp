@@ -782,13 +782,20 @@ void MainWindow::populateDefaultShowcaseTargets() {
         {QStringLiteral("memview_diff_demo (Diff Memory View MPI)"), QStringLiteral("tutorial/memview_diff_demo.cpp")},
         {QStringLiteral("mpi_mm (C Master/Worker Matrix Multiply MPI)"), QStringLiteral("tutorial/mpi_mm.c")},
         {QStringLiteral("register_demo (Registers & ABI MPI)"), QStringLiteral("tutorial/register_demo.cpp")},
-        {QStringLiteral("stencil_omp (Fortran MPI+OpenMP)"), QStringLiteral("tutorial/stencil_omp.f90")}};
+        {QStringLiteral("stencil_omp (Fortran MPI+OpenMP)"), QStringLiteral("tutorial/stencil_omp.f90")},
+        {QStringLiteral("x86_64_asm_demo (x86-64 Assembly)"), QStringLiteral("tutorial/x86_64_asm_demo.s")}};
     for (const auto& entry : showcaseTargets) {
         const bool localExists = QFileInfo::exists(entry.second) || QFileInfo::exists(QStringLiteral("../") + entry.second);
         const QString targetData = localExists ? entry.second : resolveTutorialTarget(entry.second);
         const int idx = m_targetSelector->count();
         m_targetSelector->addItem(entry.first, targetData);
-        m_targetSelector->setItemData(idx, QStringLiteral("MPI Showcase Target (%1)").arg(entry.second), Qt::ToolTipRole);
+        const QString ext = QFileInfo(entry.second).suffix().toLower();
+        const bool isAsmTarget = (ext == QLatin1String("s") || ext == QLatin1String("asm"));
+        m_targetSelector->setItemData(
+            idx,
+            isAsmTarget ? QStringLiteral("Assembly Showcase Target (%1)").arg(entry.second)
+                        : QStringLiteral("MPI Showcase Target (%1)").arg(entry.second),
+            Qt::ToolTipRole);
     }
     m_targetSelector->addItem(tr("Open ELF / Binary..."), QStringLiteral("__open_binary__"));
     m_targetSelector->setCurrentIndex(0);

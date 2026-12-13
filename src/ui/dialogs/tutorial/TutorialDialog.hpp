@@ -3,8 +3,8 @@
  * @brief Interactive tutorial launcher and sample project loader dialog.
  *
  * Provides a selector dialog presenting interactive demo projects (Deadlock Demo,
- * Inspection Demo, Register Demo, MemView Demo) with automatic sample compilation
- * and predefined breakpoint injection.
+ * Inspection Demo, Register Demo, MemView Demo, MemView Diff Demo, and x86-64 Assembly)
+ * with automatic sample compilation and predefined breakpoint injection.
  */
 
 #pragma once

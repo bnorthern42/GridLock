@@ -218,6 +218,23 @@ void TestMainWindowUI::testCommandPaletteFuzzyAndNavigation() {
         QSignalSpy launchSpy(&td, &gridlock::ui::TutorialDialog::launchTutorialRequested);
         emit td.tutorialList()->itemActivated(td.tutorialList()->item(0));
         QCOMPARE(launchSpy.count(), 1);
+        int asmRow = -1;
+        for (int i = 0; i < td.tutorialList()->count(); ++i) {
+            if (td.tutorialList()->item(i)->text().contains(QStringLiteral("x86-64 Assembly"))) {
+                asmRow = i;
+                break;
+            }
+        }
+        QVERIFY2(asmRow >= 0, "Expected x86-64 Assembly tutorial entry in TutorialDialog");
+        td.tutorialList()->setCurrentRow(asmRow);
+        QApplication::processEvents();
+        emit td.tutorialList()->itemActivated(td.tutorialList()->item(asmRow));
+        QCOMPARE(launchSpy.count(), 2);
+        const QString resolvedAsmPath = launchSpy.at(1).at(0).toString();
+        QVERIFY2(resolvedAsmPath.endsWith(QStringLiteral("tutorial/x86_64_asm_demo.s")) && QFileInfo::exists(resolvedAsmPath),
+                 qPrintable(resolvedAsmPath));
+        QCOMPARE(gridlock::ui::TutorialDialog::getBreakpointsForFile(QStringLiteral("tutorial/x86_64_asm_demo.s")),
+                 (QSet<int>{117, 157, 164}));
     }
 }
 /** @brief Verifies PointerGraphDialog layered DAG layout, manual drag preservation, incremental multi-root pinning, and dynamic alias splitting/merging. */
