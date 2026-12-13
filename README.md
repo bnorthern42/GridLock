@@ -2,7 +2,7 @@
 
 *A native, zero-license IDE for C/C++, Fortran, x86/ARM Assembly, and scientific computing — built from the ground up with parallel and distributed programming as a first-class citizen.*
 
-[![release v0.14.2](https://img.shields.io/badge/release-v0.14.2-brightgreen?style=flat-square)](https://github.com/bnorthern42/GridLock/releases)
+[![release v0.15.0](https://img.shields.io/badge/release-v0.15.0-brightgreen?style=flat-square)](https://github.com/bnorthern42/GridLock/releases)
 [![docs](https://img.shields.io/badge/docs-GitHub%20Pages-0ea5e9?style=flat-square)](https://bnorthern42.github.io/GridLock/)
 ![C++ 23](https://img.shields.io/badge/C%2B%2B-23-blue?style=flat-square&logo=c%2B%2B)
 ![Qt 6](https://img.shields.io/badge/Qt-6-41CD52?style=flat-square&logo=qt)
@@ -14,7 +14,7 @@
 
 [Download](#getting-started) · [Docs Site](https://bnorthern42.github.io/GridLock/) · [Documentation](#documentation) · [Quickstart](docs/Quickstart-and-Workflows.md) · [Roadmap](#roadmap)
 
-> **Beta Status (`0.14.x`):** GridLock is in active beta on the road to `v1.0`. Core editing, parallel debugging, MPI diagnostics, and binary analysis workflows are usable today, while rough edges may still appear across diverse cluster, MPI, and Slurm environments. Feedback, bug reports, and sanitized GDB/MI traces are welcome via [Issues](https://github.com/bnorthern42/GridLock/issues) and [CONTRIBUTING.md](CONTRIBUTING.md).
+> **Beta Status (`0.15.x`):** GridLock is in active beta on the road to `v1.0`. Core editing, parallel debugging, MPI diagnostics, and binary analysis workflows are usable today, while rough edges may still appear across diverse cluster, MPI, and Slurm environments. Feedback, bug reports, and sanitized GDB/MI traces are welcome via [Issues](https://github.com/bnorthern42/GridLock/issues) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 
@@ -228,7 +228,7 @@ See [Installation and Building](docs/Installation-and-Building.md) for distro pa
 
 ## Roadmap
 
-During the `0.14.x` beta cycle, development is focused on hardening stability toward `v1.0`: Slurm staging and SSH port-forwarding resilience, golden GDB/MI regression fixtures across GDB/compiler releases, and community-driven DWARF container support for Rust, Zig, and Odin. See the [Engineering Roadmap](docs/ROADMAP.md) and [Stability and Dependency Audit](docs/Stability-Audit.md).
+During the `0.15.x` beta cycle, development is focused on hardening stability toward `v1.0`: Slurm staging and SSH port-forwarding resilience, golden GDB/MI regression fixtures across GDB/compiler releases, and community-driven DWARF container support for Rust, Zig, and Odin. See the [Engineering Roadmap](docs/ROADMAP.md) and [Stability and Dependency Audit](docs/Stability-Audit.md).
 
 ---
 

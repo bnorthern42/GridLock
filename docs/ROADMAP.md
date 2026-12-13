@@ -1,9 +1,21 @@
 # GridLock Engineering Roadmap
 
-GridLock is currently on **`v0.14.2`** (dynamic multi-architecture register & SIMD lane inspection, `MPIR`/`mqs_` MPI message queue inspector, custom `PieceTable` editor engine, and Execution Control Center). For the complete history of shipped releases and capabilities, see [CHANGELOG.md](https://github.com/bnorthern42/GridLock/blob/master/CHANGELOG.md) and the user guides in `docs/` (published live at [bnorthern42.github.io/GridLock](https://bnorthern42.github.io/GridLock/)). For active quality-gate tracking, see [Stability Audit](Stability-Audit).
+GridLock is currently on **`v0.15.0`** (Wave 1 & Wave 2 stability/UX hardening, first-class x86/ARM assembly debugging & ELF symbol inspection, interactive multi-build-system installer, Execution & Stepping toolbar configurability, and right-hand Symbols/Strings inspection dock). For the complete history of shipped releases and capabilities, see [CHANGELOG.md](https://github.com/bnorthern42/GridLock/blob/master/CHANGELOG.md) and the user guides in `docs/` (published live at [bnorthern42.github.io/GridLock](https://bnorthern42.github.io/GridLock/)). For active quality-gate tracking, see [Stability Audit](Stability-Audit).
 
 > [!IMPORTANT]
 > **Scope Boundary:** GridLock focuses on local workstation MPI debugging, remote `gdbserver` / `qemu-user` target attachment (`remote.toml`), and opt-in Slurm batch submission (`sbatch` / `squeue` / `scontrol` with per-rank `gdbserver --multi` auto-attach, experimental on production clusters).
+
+---
+
+## Completed in `v0.15.0`
+
+- [x] **Stability & Static Analysis Hardening** ([Stability Audit](Stability-Audit)):
+  - Resolved 100% of Wave 1 and Wave 2 stability audit findings plus verified `CodeChecker` (`clangsa` + `clang-tidy`) static-analysis findings across core, debugger, MPI, editor, and UI subsystems.
+- [x] **Desktop UX & WCAG Accessibility Pass (`116 / 116`)** ([UI Audit](UI-Audit)):
+  - Standardized WCAG AA Light/Dark contrast, font-metric scaling, keyboard navigation, async non-blocking I/O (`/proc`, `man`, DWARF, package queries, replace-in-files), and responsive scrollable dialogs across all docks and dialogs.
+- [x] **First-Class x86 & ARM Assembly Debugging & Workstation Ergonomics:**
+  - Added single-file `.s`/`.S`/`.asm` build profiles, automatic `Disassembly`/`Registers`/`MemView` layout focus, `[Registers & ELF Symbols]` inspection in `VariablesDockWidget`, and an interactive x86-64 System V ABI assembly tutorial.
+  - Relocated `Symbols / Strings` to the right inspection tab group (`Variables | Registers | Watch | Symbols`), added Execution & Stepping toolbar visual grouping, label toggle, and button-size preferences, upgraded `scripts/install.sh` with an interactive TUI wizard, and shipped multi-resolution hicolor application icons.
 
 ---
 
@@ -45,10 +57,10 @@ GridLock is currently on **`v0.14.2`** (dynamic multi-architecture register & SI
 
 ---
 
-## Post-`v0.14.2` Milestones (Planned & Exploratory)
+## Post-`v0.15.0` Milestones (Planned & Exploratory)
 
 > [!NOTE]
-> **Not Promised for Any Specific Version:** The items below outline post-`v0.14.2` engineering milestones and exploratory candidates. Each item is evaluated through feasibility checks, architectural audits, and headless test gates before landing, and many domain-specific inspectors can ship as out-of-tree plugins using GridLock's C99 ABI v2.0 or Lua `gl.*` API.
+> **Not Promised for Any Specific Version:** The items below outline post-`v0.15.0` engineering milestones and exploratory candidates. Each item is evaluated through feasibility checks, architectural audits, and headless test gates before landing, and many domain-specific inspectors can ship as out-of-tree plugins using GridLock's C99 ABI v2.0 or Lua `gl.*` API.
 
 ### Debugger Backends, Remote Clusters & Accelerators
 
