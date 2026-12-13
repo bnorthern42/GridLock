@@ -13,6 +13,8 @@
 #include <QFontInfo>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
+#include <QFocusEvent>
 #include <QGraphicsScene>
 #include <QGraphicsView>
 #include <QPlainTextEdit>
@@ -43,6 +45,7 @@
 #include "ui/views/memory/MemoryProfilerWidget.hpp"
 #include "ui/views/memory/RegisterView.hpp"
 #include "ui/views/mpi/ServerRackView.hpp"
+#include "ui/widgets/console/GdbConsoleWidget.hpp"
 #include "ui/widgets/explorer/FileIconProvider.hpp"
 #include "ui/widgets/explorer/InlineFindBar.hpp"
 #include "ui/widgets/explorer/ProjectExplorerWidget.hpp"
@@ -516,6 +519,121 @@ void TestMainWindowUI::testInlineFindReplaceAndFindInFilesDockSync() {
     QVERIFY(!spackConsole->placeholderText().isEmpty());
 
     tm.applyTheme(savedTheme, false);
+  }
+
+  // 8. UX-052/066/067/082: FindInFilesDockWidget async replace + returnPressed + :disabled/error QSS + full-width globs,
+  //    and GdbConsoleWidget completion popup width clamping, FocusOut dismissal, ::item:selected QSS & clear button.
+  {
+    const QString fileC = wsDir.filePath(QStringLiteral("src/gamma.cpp"));
+    {
+      QFile fc(fileC);
+      QVERIFY(fc.open(QIODevice::WriteOnly | QIODevice::Text));
+      fc.write("int alpha_tok = 1;\nint alpha_tok_two = alpha_tok + 2;\n");
+    }
+
+    gridlock::ui::FindInFilesDockWidget standaloneFind;
+    standaloneFind.resize(520, 320);
+    standaloneFind.setWorkspaceRoot(wsDir.path());
+    standaloneFind.show();
+    QApplication::processEvents();
+
+    auto* qEdit = standaloneFind.findChild<QLineEdit*>(QStringLiteral("findInFilesQueryEdit"));
+    auto* rEdit = standaloneFind.findChild<QLineEdit*>(QStringLiteral("findInFilesReplaceEdit"));
+    auto* inc = standaloneFind.findChild<QLineEdit*>(QStringLiteral("findInFilesIncludeEdit"));
+    auto* exc = standaloneFind.findChild<QLineEdit*>(QStringLiteral("findInFilesExcludeEdit"));
+    auto* regexToggle = standaloneFind.findChild<QToolButton*>(QStringLiteral("findInFilesRegexBtn"));
+    auto* searchBtn = standaloneFind.findChild<QPushButton*>(QStringLiteral("findInFilesSearchBtn"));
+    auto* statusLbl = standaloneFind.findChild<QLabel*>(QStringLiteral("findInFilesStatusLabel"));
+    auto* resTree = standaloneFind.findChild<QTreeWidget*>(QStringLiteral("findInFilesResultsTree"));
+    QVERIFY(qEdit && rEdit && inc && exc && regexToggle && searchBtn && statusLbl && resTree);
+
+    // UX-066: :disabled QSS, error-color QSS, and full-width Include/Exclude glob row spanning all columns.
+    const auto activePal = gridlock::core::ThemeManager::activePalette();
+    QVERIFY(standaloneFind.styleSheet().contains(QStringLiteral("QPushButton:disabled")));
+    QVERIFY(standaloneFind.styleSheet().contains(QStringLiteral("statusError=\"true\"")));
+    QVERIFY(standaloneFind.styleSheet().contains(activePal.errorHex, Qt::CaseInsensitive));
+    QVERIFY2(exc->geometry().right() > searchBtn->geometry().left(),
+             "Include/Exclude glob row must span across the full grid width");
+
+    // Invalid regex triggers error status property (styled with pal.errorHex).
+    regexToggle->setChecked(true);
+    qEdit->setText(QStringLiteral("[unclosed"));
+    standaloneFind.runSearch();
+    QApplication::processEvents();
+    QVERIFY(statusLbl->property("statusError").toBool());
+    QVERIFY(statusLbl->text().contains(QStringLiteral("Invalid pattern")));
+
+    // Valid search + returnPressed on m_replaceEdit triggers async replaceChecked().
+    regexToggle->setChecked(false);
+    inc->setText(QStringLiteral("gamma.cpp"));
+    qEdit->setText(QStringLiteral("alpha_tok"));
+    rEdit->setText(QStringLiteral("delta_tok"));
+    standaloneFind.runSearch();
+    QTRY_VERIFY_WITH_TIMEOUT(resTree->topLevelItemCount() == 1, 3000);
+    QVERIFY(!statusLbl->property("statusError").toBool());
+
+    QSignalSpy modSpy(&standaloneFind, &gridlock::ui::FindInFilesDockWidget::filesModified);
+    rEdit->setFocus();
+    QTest::keyClick(rEdit, Qt::Key_Return);
+    QTRY_VERIFY_WITH_TIMEOUT(modSpy.count() >= 1, 3000);
+    {
+      QFile fcRead(fileC);
+      QVERIFY(fcRead.open(QIODevice::ReadOnly | QIODevice::Text));
+      const QString updated = QString::fromUtf8(fcRead.readAll());
+      QVERIFY(updated.contains(QStringLiteral("int delta_tok = 1;")));
+    }
+
+    // UX-052: replaceAll() with headless opt-out property executes asynchronously via QtConcurrent.
+    qEdit->setText(QStringLiteral("delta_tok"));
+    rEdit->setText(QStringLiteral("sigma_tok"));
+    standaloneFind.runSearch();
+    QTRY_VERIFY_WITH_TIMEOUT(resTree->topLevelItemCount() == 1, 3000);
+    standaloneFind.setProperty("skipReplaceAllConfirmation", true);
+    const int beforeModCount = modSpy.count();
+    standaloneFind.replaceAll();
+    QTRY_VERIFY_WITH_TIMEOUT(modSpy.count() > beforeModCount, 3000);
+    {
+      QFile fcRead(fileC);
+      QVERIFY(fcRead.open(QIODevice::ReadOnly | QIODevice::Text));
+      const QString updated = QString::fromUtf8(fcRead.readAll());
+      QVERIFY(updated.contains(QStringLiteral("int sigma_tok = 1;")));
+    }
+
+    // UX-067 & UX-082: GdbConsoleWidget clearable filter, tooltips, ::item:selected QSS,
+    // narrow-dock completion popup clamping, and FocusOut dismissal.
+    gridlock::ui::GdbConsoleWidget gdbConsole;
+    gdbConsole.resize(200, 260);
+    gdbConsole.show();
+    QApplication::processEvents();
+
+    auto* consoleFilter = gdbConsole.findChild<QLineEdit*>(QStringLiteral("gdbConsoleFilterEdit"));
+    auto* consoleCmd = gdbConsole.findChild<QLineEdit*>(QStringLiteral("gdbConsoleCommandEdit"));
+    auto* consoleClear = gdbConsole.findChild<QPushButton*>(QStringLiteral("gdbConsoleClearBtn"));
+    auto* consoleExec = gdbConsole.findChild<QPushButton*>(QStringLiteral("gdbConsoleExecuteBtn"));
+    auto* popup = gdbConsole.findChild<QListWidget*>(QStringLiteral("GdbCompletionPopup"));
+    QVERIFY(consoleFilter && consoleCmd && consoleClear && consoleExec && popup);
+    QVERIFY(consoleFilter->isClearButtonEnabled());
+    QVERIFY(!consoleFilter->toolTip().isEmpty());
+    QVERIFY(!consoleClear->toolTip().isEmpty());
+    QVERIFY(!consoleExec->toolTip().isEmpty());
+    QVERIFY(popup->styleSheet().contains(QStringLiteral("::item:selected")));
+
+    consoleCmd->setFocus();
+    consoleCmd->setText(QStringLiteral("info "));
+    consoleCmd->setCursorPosition(5);
+    gdbConsole.onConsoleCompletionsReady(
+        QStringLiteral("info "),
+        {QStringLiteral("info args"), QStringLiteral("info breakpoints"), QStringLiteral("info locals")});
+    QApplication::processEvents();
+    QVERIFY(popup->isVisible());
+    QVERIFY2(popup->width() <= (std::max)(120, gdbConsole.width() - 16),
+             qPrintable(QStringLiteral("popup width=%1 console width=%2").arg(popup->width()).arg(gdbConsole.width())));
+
+    // FocusOut from command input dismisses the completion popup.
+    QFocusEvent focusOutEv(QEvent::FocusOut, Qt::OtherFocusReason);
+    QApplication::sendEvent(consoleCmd, &focusOutEv);
+    QApplication::processEvents();
+    QVERIFY(!popup->isVisible());
   }
 
   mw.hide();

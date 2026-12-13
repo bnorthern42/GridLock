@@ -73,14 +73,19 @@ void BuildDiagnosticsDockWidget::setupUi() {
 
   m_buildBtn = new QPushButton(tr("Build"), this);
   m_buildBtn->setObjectName(QStringLiteral("buildDockBuildBtn"));
+  m_buildBtn->setToolTip(tr("Build the active target incrementally"));
   m_rebuildBtn = new QPushButton(tr("Rebuild"), this);
   m_rebuildBtn->setObjectName(QStringLiteral("buildDockRebuildBtn"));
+  m_rebuildBtn->setToolTip(tr("Clean and perform a full rebuild of the active target"));
   m_reconfigureBtn = new QPushButton(tr("Reconfigure"), this);
   m_reconfigureBtn->setObjectName(QStringLiteral("buildDockReconfigureBtn"));
+  m_reconfigureBtn->setToolTip(tr("Reconfigure the build directory for the selected profile"));
   m_cleanBtn = new QPushButton(tr("Clean"), this);
   m_cleanBtn->setObjectName(QStringLiteral("buildDockCleanBtn"));
+  m_cleanBtn->setToolTip(tr("Remove compiled build artifacts"));
   m_cancelBtn = new QPushButton(tr("Cancel"), this);
   m_cancelBtn->setObjectName(QStringLiteral("buildDockCancelBtn"));
+  m_cancelBtn->setToolTip(tr("Cancel the active build (disabled while idle)"));
   m_cancelBtn->setEnabled(false);
 
   connect(m_buildBtn, &QPushButton::clicked, this, &BuildDiagnosticsDockWidget::buildActionRequested);
@@ -91,14 +96,17 @@ void BuildDiagnosticsDockWidget::setupUi() {
 
   m_errFilterBtn = new QPushButton(tr("Errors (0)"), this);
   m_errFilterBtn->setObjectName(QStringLiteral("buildFilterErrorsBtn"));
+  m_errFilterBtn->setToolTip(tr("Show only compiler errors"));
   m_errFilterBtn->setCheckable(true);
 
   m_warnFilterBtn = new QPushButton(tr("Warnings (0)"), this);
   m_warnFilterBtn->setObjectName(QStringLiteral("buildFilterWarningsBtn"));
+  m_warnFilterBtn->setToolTip(tr("Show only compiler warnings"));
   m_warnFilterBtn->setCheckable(true);
 
   m_allFilterBtn = new QPushButton(tr("All"), this);
   m_allFilterBtn->setObjectName(QStringLiteral("buildFilterAllBtn"));
+  m_allFilterBtn->setToolTip(tr("Show all build diagnostics"));
   m_allFilterBtn->setCheckable(true);
   m_allFilterBtn->setChecked(true);
 
@@ -125,6 +133,7 @@ void BuildDiagnosticsDockWidget::setupUi() {
 
   m_rawLogToggleBtn = new QPushButton(tr("Raw Log"), this);
   m_rawLogToggleBtn->setObjectName(QStringLiteral("buildToggleRawLogBtn"));
+  m_rawLogToggleBtn->setToolTip(tr("Show or hide the raw build output log pane"));
   m_rawLogToggleBtn->setCheckable(true);
   m_rawLogToggleBtn->setChecked(true);
 
@@ -464,7 +473,11 @@ void BuildDiagnosticsDockWidget::updateRunningUiState(bool running) {
   if (m_rebuildBtn) m_rebuildBtn->setEnabled(!running);
   if (m_reconfigureBtn) m_reconfigureBtn->setEnabled(!running);
   if (m_cleanBtn) m_cleanBtn->setEnabled(!running);
-  if (m_cancelBtn) m_cancelBtn->setEnabled(running);
+  if (m_cancelBtn) {
+    m_cancelBtn->setEnabled(running);
+    m_cancelBtn->setToolTip(running ? tr("Cancel the currently running build")
+                                    : tr("Cancel the active build (disabled while idle)"));
+  }
 }
 
 QVector<core::CompilerDiagnostic> BuildDiagnosticsDockWidget::diagnostics() const {

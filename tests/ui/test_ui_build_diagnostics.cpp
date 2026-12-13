@@ -230,12 +230,16 @@ void TestMainWindowUI::testBuildDiagnosticsDockJumpAndSquiggles() {
                           .arg(beforeUserBuild.value(0))
                           .arg(afterUserBuild.value(0))));
 
-  // 6. UX-051 & UX-077: Two-row Build Diagnostics toolbar and Q_INVOKABLE reloadStyle().
+  // 6. UX-051, UX-077 & UX-082: Two-row Build Diagnostics toolbar, Q_INVOKABLE reloadStyle(), and button tooltips.
   auto* row1BuildBtn = buildDock->findChild<QPushButton*>(QStringLiteral("buildDockBuildBtn"));
+  auto* row1CancelBtn = buildDock->findChild<QPushButton*>(QStringLiteral("buildDockCancelBtn"));
   auto* row2FilterEdit = buildDock->findChild<QLineEdit*>(QStringLiteral("buildFilterEdit"));
-  QVERIFY(row1BuildBtn != nullptr && row2FilterEdit != nullptr);
+  QVERIFY(row1BuildBtn != nullptr && row1CancelBtn != nullptr && row2FilterEdit != nullptr);
   QVERIFY2(row2FilterEdit->geometry().top() >= row1BuildBtn->geometry().bottom() - 2,
            "Build Diagnostics filter input must sit on the second toolbar row below Build controls");
+  QVERIFY(!row1BuildBtn->toolTip().isEmpty());
+  QVERIFY(!row1CancelBtn->isEnabled());
+  QVERIFY(row1CancelBtn->toolTip().contains(QStringLiteral("idle"), Qt::CaseInsensitive));
   QVERIFY(QMetaObject::invokeMethod(buildDock, "reloadStyle", Qt::DirectConnection));
 
   // 7. UX-063: PluginReportDockWidget enables tab scroll buttons, Qt::ElideRight, and font-scaled QSS.

@@ -9,6 +9,7 @@
 #include "GdbConsoleWidget.hpp"
 
 #include <algorithm>
+#include <QApplication>
 #include <QDir>
 #include <QEvent>
 #include <QFile>
@@ -97,19 +98,24 @@ GdbConsoleWidget::GdbConsoleWidget(QWidget* parent)
     targetLabel->setObjectName(QStringLiteral("gdbConsoleTargetLabel"));
     m_rankCombo = new QComboBox(m_headerBar);
     m_rankCombo->setObjectName(QStringLiteral("gdbConsoleRankCombo"));
+    m_rankCombo->setToolTip(tr("Filter console output and route commands to a specific MPI rank"));
     m_rankCombo->setFixedHeight(22);
     m_rankCombo->addItem(QStringLiteral("All Ranks"), -1);
 
     m_filterEdit = new QLineEdit(m_headerBar);
     m_filterEdit->setObjectName(QStringLiteral("gdbConsoleFilterEdit"));
     m_filterEdit->setPlaceholderText(tr("Filter GDB/MI stream..."));
+    m_filterEdit->setToolTip(tr("Filter GDB console output by substring"));
+    m_filterEdit->setClearButtonEnabled(true);
     m_filterEdit->setFixedHeight(22);
 
     m_rawMiCheckbox = new QCheckBox(tr("Raw MI"), m_headerBar);
+    m_rawMiCheckbox->setToolTip(tr("Show raw GDB/MI protocol records instead of formatted output"));
     m_rawMiCheckbox->setChecked(false);
 
     m_clearButton = new QPushButton(tr("Clear"), m_headerBar);
     m_clearButton->setObjectName(QStringLiteral("gdbConsoleClearBtn"));
+    m_clearButton->setToolTip(tr("Clear GDB console output history"));
     m_clearButton->setFixedHeight(22);
 
     topLayout->addWidget(targetLabel);
@@ -175,6 +181,7 @@ GdbConsoleWidget::GdbConsoleWidget(QWidget* parent)
 
     m_sendButton = new QPushButton(tr("Execute"), m_promptBar);
     m_sendButton->setObjectName(QStringLiteral("gdbConsoleExecuteBtn"));
+    m_sendButton->setToolTip(tr("Execute the entered GDB command (Enter)"));
     m_sendButton->setFixedHeight(22);
 
     promptLayout->addWidget(promptLabel);
@@ -188,19 +195,12 @@ GdbConsoleWidget::GdbConsoleWidget(QWidget* parent)
 
     loadCommandHistory();
 
-    // Wire user interaction signals to corresponding filter and dispatch handlers.
-    connect(m_clearButton, &QPushButton::clicked, this,
-            &GdbConsoleWidget::onClearClicked);
-    connect(m_commandEdit, &QLineEdit::returnPressed, this,
-            &GdbConsoleWidget::onCommandReturnPressed);
-    connect(m_sendButton, &QPushButton::clicked, this,
-            &GdbConsoleWidget::onCommandReturnPressed);
-    connect(m_filterEdit, &QLineEdit::textChanged, this,
-            &GdbConsoleWidget::onFilterTextChanged);
-    connect(m_rankCombo, &QComboBox::currentIndexChanged, this,
-            &GdbConsoleWidget::onRankFilterChanged);
-    connect(m_rawMiCheckbox, &QCheckBox::toggled, this,
-            &GdbConsoleWidget::onRawMiToggled);
+    connect(m_clearButton, &QPushButton::clicked, this, &GdbConsoleWidget::onClearClicked);
+    connect(m_commandEdit, &QLineEdit::returnPressed, this, &GdbConsoleWidget::onCommandReturnPressed);
+    connect(m_sendButton, &QPushButton::clicked, this, &GdbConsoleWidget::onCommandReturnPressed);
+    connect(m_filterEdit, &QLineEdit::textChanged, this, &GdbConsoleWidget::onFilterTextChanged);
+    connect(m_rankCombo, &QComboBox::currentIndexChanged, this, &GdbConsoleWidget::onRankFilterChanged);
+    connect(m_rawMiCheckbox, &QCheckBox::toggled, this, &GdbConsoleWidget::onRawMiToggled);
     reloadStyle();
 }
 
@@ -230,8 +230,11 @@ void GdbConsoleWidget::reloadStyle() {
     if (m_completionPopup) {
         m_completionPopup->setStyleSheet(QStringLiteral(
             "QListWidget#GdbCompletionPopup { background-color: %1; color: %2; border: 1px solid %3; "
-            "font-family: %4; font-size: 8.5pt; }")
-                                             .arg(pal.headerHex, pal.textHex, pal.accentHex, codeStack));
+            "font-family: %4; font-size: 8.5pt; }"
+            "QListWidget#GdbCompletionPopup::item:selected { background-color: %5; color: %6; }"
+            "QListWidget#GdbCompletionPopup::item:hover { background-color: %7; }")
+                                             .arg(pal.headerHex, pal.textHex, pal.accentHex, codeStack,
+                                                  pal.selectionBgHex, pal.selectionTextHex, pal.hoverHex));
     }
     if (m_promptBar) {
         m_promptBar->setStyleSheet(QStringLiteral(
@@ -649,7 +652,7 @@ void GdbConsoleWidget::applyCompletionCandidates(const QString& prefix, const QS
         m_completionPopup->clear();
         m_completionPopup->addItems(candidates);
         m_completionPopup->setCurrentRow(0);
-        const int popW = (std::max)(240, (std::min)(480, width() - 16));
+        const int popW = (std::min)(480, (std::max)(120, width() - 16));
         const int popH = (std::min)(160, (std::max)(48, static_cast<int>(candidates.size()) * 22 + 8));
         const int popY = (std::max)(0, height() - (m_promptBar ? m_promptBar->height() : 26) - popH - 2);
         m_completionPopup->setGeometry(8, popY, popW, popH);
@@ -674,6 +677,12 @@ void GdbConsoleWidget::hideCompletionPopup() {
 }
 
 bool GdbConsoleWidget::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == m_commandEdit && event && event->type() == QEvent::FocusOut) {
+        QWidget* fw = QApplication::focusWidget();
+        const bool toPopup = m_completionPopup && fw && (fw == m_completionPopup || m_completionPopup->isAncestorOf(fw));
+        if (!toPopup) hideCompletionPopup();
+        return false;
+    }
     if (watched == m_commandEdit && event && event->type() == QEvent::KeyPress) {
         auto* ke = static_cast<QKeyEvent*>(event);
         const int key = ke->key();

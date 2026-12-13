@@ -9,7 +9,9 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QMessageBox>
 #include <QSignalBlocker>
+#include <QStyle>
 #include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrent>
 
@@ -83,9 +85,10 @@ FindInFilesDockWidget::FindInFilesDockWidget(QWidget* parent)
 
   m_replaceAllBtn = new QPushButton(tr("Replace All"), this);
   m_replaceAllBtn->setObjectName(QStringLiteral("findInFilesReplaceAllBtn"));
+  m_replaceAllBtn->setToolTip(tr("Replace all matches in the results tree (prompts for confirmation)"));
   controlsGrid->addWidget(m_replaceAllBtn, 1, 2);
 
-  // Row 2: Include / Exclude globs + Status
+  // Row 2: Full-width Include / Exclude globs
   auto* globRow = new QHBoxLayout();
   globRow->setContentsMargins(0, 0, 0, 0);
   globRow->setSpacing(6);
@@ -97,11 +100,13 @@ FindInFilesDockWidget::FindInFilesDockWidget(QWidget* parent)
   m_excludeEdit->setPlaceholderText(tr("Exclude globs (e.g. !build/*, !*.min.js)"));
   globRow->addWidget(m_includeEdit, 1);
   globRow->addWidget(m_excludeEdit, 1);
-  controlsGrid->addLayout(globRow, 2, 0);
+  controlsGrid->addLayout(globRow, 2, 0, 1, 3);
 
+  // Row 3: Full-width status & regex validation bar
   m_statusLabel = new QLabel(tr("Ready"), this);
   m_statusLabel->setObjectName(QStringLiteral("findInFilesStatusLabel"));
-  controlsGrid->addWidget(m_statusLabel, 2, 1, 1, 2);
+  m_statusLabel->setMinimumWidth(0);
+  controlsGrid->addWidget(m_statusLabel, 3, 0, 1, 3);
 
   controlsGrid->setColumnStretch(0, 1);
   rootLayout->addLayout(controlsGrid);
@@ -125,8 +130,29 @@ FindInFilesDockWidget::FindInFilesDockWidget(QWidget* parent)
     applyResultToTree(res);
   });
 
+  m_replaceWatcher = new QFutureWatcher<WorkspaceReplaceResult>(this);
+  connect(m_replaceWatcher, &QFutureWatcherBase::finished, this, [this]() {
+    m_replaceInFlight = false;
+    const WorkspaceReplaceResult applied = m_replaceWatcher->result();
+    if (!applied.modifiedFiles.isEmpty()) {
+      emit filesModified(applied.modifiedFiles);
+    }
+    if (!applied.valid) {
+      setStatusMessage(tr("Replace failed: %1").arg(applied.errorString), true);
+      updateActionStates();
+      return;
+    }
+    setStatusMessage(tr("Replaced %1 occurrences in %2 files")
+                         .arg(applied.replacedMatchCount)
+                         .arg(applied.modifiedFiles.size()),
+                     false);
+    updateActionStates();
+    runSearch();
+  });
+
   connect(m_findBtn, &QPushButton::clicked, this, &FindInFilesDockWidget::runSearch);
   connect(m_queryEdit, &QLineEdit::returnPressed, this, &FindInFilesDockWidget::runSearch);
+  connect(m_replaceEdit, &QLineEdit::returnPressed, this, &FindInFilesDockWidget::replaceChecked);
   connect(m_includeEdit, &QLineEdit::returnPressed, this, &FindInFilesDockWidget::runSearch);
   connect(m_excludeEdit, &QLineEdit::returnPressed, this, &FindInFilesDockWidget::runSearch);
   connect(m_replaceCheckedBtn, &QPushButton::clicked, this, &FindInFilesDockWidget::replaceChecked);
@@ -151,6 +177,9 @@ FindInFilesDockWidget::~FindInFilesDockWidget() {
   m_generation->fetch_add(1, std::memory_order_acq_rel);
   if (m_searchWatcher && m_searchWatcher->isRunning()) {
     m_searchWatcher->waitForFinished();
+  }
+  if (m_replaceWatcher && m_replaceWatcher->isRunning()) {
+    m_replaceWatcher->waitForFinished();
   }
 }
 
@@ -181,13 +210,13 @@ void FindInFilesDockWidget::searchWithOptions(const QString& query,
 }
 
 void FindInFilesDockWidget::runSearch() {
-  if (!m_queryEdit) return;
+  if (!m_queryEdit || m_replaceInFlight) return;
   const uint64_t gen = m_generation->fetch_add(1, std::memory_order_acq_rel) + 1;
   const QString query = m_queryEdit->text();
   if (query.isEmpty()) {
     m_resultsTree->clear();
     m_lastPreview = WorkspaceReplaceResult{};
-    if (m_statusLabel) m_statusLabel->setText(tr("Enter a search query"));
+    setStatusMessage(tr("Enter a search query"), false);
     updateActionStates();
     return;
   }
@@ -207,7 +236,7 @@ void FindInFilesDockWidget::runSearch() {
   if (!WorkspaceReplaceEngine::validateQuery(req.query, req.options, &err)) {
     m_resultsTree->clear();
     m_lastPreview = WorkspaceReplaceResult{};
-    if (m_statusLabel) m_statusLabel->setText(tr("Invalid pattern: %1").arg(err));
+    setStatusMessage(tr("Invalid pattern: %1").arg(err), true);
     updateActionStates();
     return;
   }
@@ -216,7 +245,7 @@ void FindInFilesDockWidget::runSearch() {
   m_lastRequest = req;
   m_lastPreview = WorkspaceReplaceResult{};
   updateActionStates();
-  if (m_statusLabel) m_statusLabel->setText(tr("Searching..."));
+  setStatusMessage(tr("Searching..."), false);
 
   auto genPtr = m_generation;
   m_searchWatcher->setFuture(QtConcurrent::run([req, genPtr, gen]() {
@@ -229,17 +258,16 @@ void FindInFilesDockWidget::applyResultToTree(const WorkspaceReplaceResult& resu
   m_lastPreview = result;
   m_resultsTree->clear();
   if (!result.valid) {
-    if (m_statusLabel) m_statusLabel->setText(tr("Invalid pattern: %1").arg(result.errorString));
+    setStatusMessage(tr("Invalid pattern: %1").arg(result.errorString), true);
     updateActionStates();
     return;
   }
   if (result.timedOut) {
-    if (m_statusLabel) {
-      m_statusLabel->setText(tr("Search timed out: %1")
-                                 .arg(result.errorString.isEmpty()
-                                          ? tr("regex evaluation exceeded time budget")
-                                          : result.errorString));
-    }
+    setStatusMessage(tr("Search timed out: %1")
+                         .arg(result.errorString.isEmpty()
+                                  ? tr("regex evaluation exceeded time budget")
+                                  : result.errorString),
+                     true);
     updateActionStates();
     return;
   }
@@ -277,62 +305,93 @@ void FindInFilesDockWidget::applyResultToTree(const WorkspaceReplaceResult& resu
     fileItem->setExpanded(true);
   }
 
-  if (m_statusLabel) {
-    m_statusLabel->setText(tr("%1 matches in %2 files")
-                               .arg(result.totalMatchCount)
-                               .arg(result.files.size()));
-  }
+  setStatusMessage(tr("%1 matches in %2 files")
+                       .arg(result.totalMatchCount)
+                       .arg(result.files.size()),
+                   false);
   updateActionStates();
 }
 
 void FindInFilesDockWidget::executeReplace(bool onlyChecked) {
-  if (!m_lastPreview.valid || m_lastPreview.files.isEmpty()) return;
+  if (m_replaceInFlight || !m_lastPreview.valid || m_lastPreview.files.isEmpty()) return;
 
   WorkspaceReplaceRequest req = m_lastRequest;
   req.replacement = m_replaceEdit ? m_replaceEdit->text() : QString();
   WorkspaceReplaceResult toApply = m_lastPreview;
 
+  int targetMatchCount = 0;
+  int targetFileCount = 0;
   if (onlyChecked) {
     for (int i = 0; i < m_resultsTree->topLevelItemCount(); ++i) {
       QTreeWidgetItem* fileItem = m_resultsTree->topLevelItem(i);
       const int fi = fileItem ? fileItem->data(0, Qt::UserRole + 3).toInt() : -1;
       if (fi < 0 || fi >= toApply.files.size()) continue;
+      int fileChecked = 0;
       for (int c = 0; c < fileItem->childCount(); ++c) {
         QTreeWidgetItem* child = fileItem->child(c);
         const int mi = child ? child->data(0, Qt::UserRole + 3).toInt() : -1;
         if (mi >= 0 && mi < toApply.files[fi].matches.size()) {
-          toApply.files[fi].matches[mi].checked = (child->checkState(0) == Qt::Checked);
+          const bool checked = (child->checkState(0) == Qt::Checked);
+          toApply.files[fi].matches[mi].checked = checked;
+          if (checked) ++fileChecked;
         }
       }
+      if (fileChecked > 0) {
+        ++targetFileCount;
+        targetMatchCount += fileChecked;
+      }
+    }
+    if (targetMatchCount == 0) {
+      setStatusMessage(tr("No checked matches to replace"), false);
+      return;
     }
   } else {
     for (WorkspaceReplaceFileResult& f : toApply.files) {
-      for (WorkspaceReplaceMatch& m : f.matches) m.checked = true;
+      if (!f.matches.isEmpty()) ++targetFileCount;
+      for (WorkspaceReplaceMatch& m : f.matches) {
+        m.checked = true;
+        ++targetMatchCount;
+      }
+    }
+    if (targetMatchCount == 0) return;
+    if (!property("skipReplaceAllConfirmation").toBool()) {
+      const auto answer = QMessageBox::question(
+          this, tr("Confirm Replace All"),
+          tr("Replace %1 occurrences across %2 files?").arg(targetMatchCount).arg(targetFileCount),
+          QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+      if (answer != QMessageBox::Yes) return;
     }
   }
 
-  const WorkspaceReplaceResult applied = WorkspaceReplaceEngine::apply(req, toApply);
-  if (!applied.modifiedFiles.isEmpty()) {
-    emit filesModified(applied.modifiedFiles);
+  m_replaceInFlight = true;
+  updateActionStates();
+  setStatusMessage(tr("Replacing..."), false);
+
+  m_replaceWatcher->setFuture(QtConcurrent::run([req, toApply]() {
+    return WorkspaceReplaceEngine::apply(req, toApply);
+  }));
+}
+
+void FindInFilesDockWidget::setStatusMessage(const QString& text, bool isError) {
+  if (!m_statusLabel) return;
+  m_statusLabel->setText(text);
+  if (m_statusLabel->property("statusError").toBool() != isError) {
+    m_statusLabel->setProperty("statusError", isError);
+    if (QStyle* st = m_statusLabel->style()) {
+      st->unpolish(m_statusLabel);
+      st->polish(m_statusLabel);
+    }
+    m_statusLabel->update();
   }
-  if (!applied.valid) {
-    if (m_statusLabel) m_statusLabel->setText(tr("Replace failed: %1").arg(applied.errorString));
-    return;
-  }
-  if (m_statusLabel) {
-    m_statusLabel->setText(tr("Replaced %1 occurrences in %2 files")
-                               .arg(applied.replacedMatchCount)
-                               .arg(applied.modifiedFiles.size()));
-  }
-  runSearch();
 }
 
 void FindInFilesDockWidget::replaceChecked() { executeReplace(true); }
 void FindInFilesDockWidget::replaceAll() { executeReplace(false); }
 
 void FindInFilesDockWidget::updateActionStates() {
-  const bool hasHits = m_lastPreview.valid && !m_lastPreview.timedOut && !m_lastPreview.cancelled &&
-                       m_lastPreview.totalMatchCount > 0;
+  const bool hasHits = !m_replaceInFlight && m_lastPreview.valid && !m_lastPreview.timedOut &&
+                       !m_lastPreview.cancelled && m_lastPreview.totalMatchCount > 0;
+  if (m_findBtn) m_findBtn->setEnabled(!m_replaceInFlight);
   if (m_replaceCheckedBtn) m_replaceCheckedBtn->setEnabled(hasHits);
   if (m_replaceAllBtn) m_replaceAllBtn->setEnabled(hasHits);
 }
@@ -368,6 +427,7 @@ void FindInFilesDockWidget::reloadStyle() {
       "QWidget#FindInFilesDock QLineEdit { background-color: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 6px; font-family: %8; font-size: %9pt; }"
       "QWidget#FindInFilesDock QPushButton { background-color: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 3px 10px; font-family: %8; font-size: %9pt; text-transform: none; }"
       "QWidget#FindInFilesDock QPushButton:hover { background-color: %7; }"
+      "QWidget#FindInFilesDock QPushButton:disabled { background-color: %14; color: %15; border-color: %4; }"
       "QWidget#FindInFilesDock QToolButton[gl_search_filter_pill=\"true\"] {"
       "  background-color: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 6px; font-family: %8; font-size: %10pt; font-weight: 600; text-transform: none; }"
       "QWidget#FindInFilesDock QToolButton[gl_search_filter_pill=\"true\"]:hover { background-color: %7; border-color: %5; }"
@@ -377,12 +437,14 @@ void FindInFilesDockWidget::reloadStyle() {
       "  background-color: %13; color: %6; border: 1px solid %13; font-weight: 700; }"
       "QWidget#FindInFilesDock QTreeWidget#findInFilesResultsTree {"
       "  background-color: %1; alternate-background-color: %11; color: %2; border: 1px solid %4; font-family: %8; font-size: %9pt; }"
-      "QWidget#FindInFilesDock QLabel#findInFilesStatusLabel { color: %12; font-family: %8; font-size: %10pt; }")
+      "QWidget#FindInFilesDock QLabel#findInFilesStatusLabel { color: %12; font-family: %8; font-size: %10pt; }"
+      "QWidget#FindInFilesDock QLabel#findInFilesStatusLabel[statusError=\"true\"] { color: %16; font-weight: 600; }")
                           .arg(pal.canvasHex, pal.textHex, pal.inputHex, pal.borderHex,
                                pal.accentHex, pal.accentTextHex, pal.hoverHex, uiStack)
                           .arg(uiPt, 0, 'f', 1)
                           .arg(pillPt, 0, 'f', 1)
-                          .arg(pal.altRowHex, pal.mutedTextHex, accentHoverHex);
+                          .arg(pal.altRowHex, pal.mutedTextHex, accentHoverHex,
+                               pal.disabledBgHex, pal.disabledTextHex, pal.errorHex);
   if (styleSheet() != qss) {
     setStyleSheet(qss);
   }

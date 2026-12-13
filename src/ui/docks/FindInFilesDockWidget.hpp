@@ -74,6 +74,7 @@ class FindInFilesDockWidget : public QWidget {
  private:
   void applyResultToTree(const gridlock::core::utils::WorkspaceReplaceResult& result);
   void executeReplace(bool onlyChecked);
+  void setStatusMessage(const QString& text, bool isError = false);
   void updateActionStates();
 
   QString m_workspaceRoot;
@@ -94,7 +95,9 @@ class FindInFilesDockWidget : public QWidget {
   gridlock::core::utils::WorkspaceReplaceResult m_lastPreview;
   std::shared_ptr<std::atomic<uint64_t>> m_generation = std::make_shared<std::atomic<uint64_t>>(0);
   uint64_t m_inFlightGen = 0;
+  bool m_replaceInFlight = false;
   QFutureWatcher<gridlock::core::utils::WorkspaceReplaceResult>* m_searchWatcher = nullptr;
+  QFutureWatcher<gridlock::core::utils::WorkspaceReplaceResult>* m_replaceWatcher = nullptr;
 };
 
 }  // namespace gridlock::ui

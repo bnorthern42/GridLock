@@ -12,11 +12,11 @@
 | :--- | :--- | :---: | :--- | :---: |
 | **UX Batch 1** | MainWindow, Toolbars, StatusBar & Theme System (`UX-001` - `UX-018`) | `10 P1`, `6 P2`, `2 P3` | Complete | `18 / 18` |
 | **UX Batch 2** | Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (`UX-019` - `UX-048`) | `12 P1`, `13 P2`, `5 P3` | Complete | `30 / 30` |
-| **UX Batch 3** | Docks, Execution Control & Build/Diagnostics Views (`UX-049` - `UX-052`, `UX-060`, `UX-063`, `UX-065` - `UX-069`, `UX-073`, `UX-075` - `UX-077`, `UX-080`, `UX-082`) | `5 P1`, `8 P2`, `4 P3` | In Progress | `9 / 17` |
+| **UX Batch 3** | Docks, Execution Control & Build/Diagnostics Views (`UX-049` - `UX-052`, `UX-060`, `UX-063`, `UX-065` - `UX-069`, `UX-073`, `UX-075` - `UX-077`, `UX-080`, `UX-082`) | `5 P1`, `8 P2`, `4 P3` | In Progress | `13 / 17` |
 | **UX Batch 4** | MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (`UX-053` - `UX-059`, `UX-061` - `UX-062`, `UX-064`, `UX-070` - `UX-072`, `UX-074`, `UX-078` - `UX-079`, `UX-081`) | `7 P1`, `7 P2`, `3 P3` | Pending | `0 / 17` |
 | **UX Batch 5** | Preferences, Project & Debugger Dialogs (`UX-083` - `UX-093`, `UX-103` - `UX-107`, `UX-115` - `UX-116`) | `11 P1`, `5 P2`, `2 P3` | Pending | `0 / 18` |
 | **UX Batch 6** | Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (`UX-094` - `UX-102`, `UX-108` - `UX-114`) | `9 P1`, `7 P2`, `0 P3` | Pending | `0 / 16` |
-| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`57 / 116` (`49.1%`)** |
+| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`61 / 116` (`52.6%`)** |
 
 ---
 
@@ -181,7 +181,7 @@
 ---
 
 <details open>
-<summary><strong>UX Batch 3: Docks, Execution Control & Build/Diagnostics Views (9 / 17 Complete)</strong></summary>
+<summary><strong>UX Batch 3: Docks, Execution Control & Build/Diagnostics Views (13 / 17 Complete)</strong></summary>
 
 - [x] **UX-049** (`P1` | Layout/Clipping) - `ExecutionControlDock` locks `760x520` docked minimum & clips 14-item sidebar and `generalTab` without `QScrollArea` (`src/ui/docks/ExecutionControlDock.cpp:77-84, 160-233`, `src/ui/docks/ExecutionControlDockPages.cpp:114-223, 319`, `src/ui/mainwindow/MainWindowDockHeaders.cpp:468`)
   - **Problem:** Initial docked and redocked states enforce `760x520` minimum size (crushing the central editor on 1080p); its fixed `198px` sidebar stacks 14 categories (`~530px` tall) with no `QScrollArea`, clipping bottom categories, and `generalTab` also lacks scrolling.
@@ -192,9 +192,9 @@
 - [x] **UX-051** (`P1` | Layout/Clipping) - `BuildDiagnosticsDockWidget` packs 13 controls into one non-wrapping horizontal toolbar (`src/ui/docks/BuildDiagnosticsDockWidget.cpp:64-143`)
   - **Problem:** Profile combo, 5 build buttons, 3 severity pills, filter box, status label, and Raw Log toggle share one horizontal row, crushing the filter input or overflowing horizontally.
   - **Solution:** Split the Build Diagnostics toolbar into two compact rows (`actionRow` for profile selector, build lifecycle buttons, and right-aligned status; `filterRow` for severity filter pills, expanding clearable filter input, and Raw Log toggle) so the filter box remains readable in narrow bottom docks.
-- [ ] **UX-052** (`P1` | Affordance/Feedback) - `FindInFilesDockWidget::executeReplace()` runs destructive Replace All synchronously without confirmation or busy state (`src/ui/docks/FindInFilesDockWidget.cpp:288-328`)
-  - **Problem:** Clicking `Replace All` or `Replace Checked` executes `WorkspaceReplaceEngine::apply()` synchronously on the GUI thread, irreversibly rewriting workspace files on a single click with no confirmation dialog or progress feedback.
-  - **Planned Fix:** Confirm `Replace All` with file/occurrence counts, disable Replace buttons with `"Replacing..."` feedback, and execute `apply()` via `QtConcurrent::run`.
+- [x] **UX-052** (`P1` | Affordance/Feedback) - `FindInFilesDockWidget::executeReplace()` runs destructive Replace All synchronously without confirmation or busy state (`src/ui/docks/FindInFilesDockWidget.cpp:288-328`)
+  - **Problem:** Clicking `Replace All` or `Replace Checked` executed `WorkspaceReplaceEngine::apply()` synchronously on the GUI thread, irreversibly rewriting workspace files on a single click with no confirmation dialog or progress feedback.
+  - **Solution:** Added a `QMessageBox::question` confirmation prompt on `Replace All` displaying exact target occurrence and file counts (with a `skipReplaceAllConfirmation` opt-out property for headless tests), disabled Find/Replace buttons with `"Replacing..."` status feedback during execution, and offloaded `WorkspaceReplaceEngine::apply()` to `QtConcurrent::run` + `QFutureWatcher` with clean teardown waiting in `~FindInFilesDockWidget()`.
 - [x] **UX-060** (`P1` | Affordance/Feedback) - `ExecutionControlDock` secondary tables permit accidental in-place cell editing (`src/ui/docks/ExecutionControlDockPages.cpp:566-597, 659-680`)
   - **Problem:** `m_signalTable`, `m_checkpointsTable`, and `m_snapshotsTable` omit `NoEditTriggers`, so double-clicking read-only cells opens an inline editor and allows corrupting signal names or checkpoint/snapshot data.
   - **Solution:** Configured `QAbstractItemView::NoEditTriggers` and `QAbstractItemView::SelectRows` on `m_signalTable` (`#execSignalDispositionTable`), `m_checkpointsTable` (`#execCheckpointsTable`), and `m_snapshotsTable` (`#execSnapshotsTable`).
@@ -204,12 +204,12 @@
 - [x] **UX-065** (`P2` | Layout/Clipping) - `BreakpointsDockWidget` clips symbol input and lacks keyboard `Enter`/`Delete` support (`src/ui/docks/BreakpointsDockWidget.cpp:33-45, 70-75`)
   - **Problem:** Long `"Add Function Breakpoint"` button leaves `< 90px` for `m_symbolEdit` in narrow side docks, and `m_tree` lacks `itemActivated` (`Enter`) navigation and `Delete` key removal.
   - **Solution:** Shortened `m_addBtn` to `"+ Add"` with an explanatory tooltip, switched source navigation from `itemDoubleClicked` to `itemActivated` (supporting both `Enter` and double-click), and bound `QKeySequence::Delete` (`Qt::WidgetWithChildrenShortcut`) on `m_tree` to remove the selected breakpoint.
-- [ ] **UX-066** (`P2` | Layout/Clipping) - `FindInFilesDockWidget` cramps glob inputs, lacks `:disabled` Replace styling & shows regex errors in muted gray (`src/ui/docks/FindInFilesDockWidget.cpp:42-107, 128-133, 369-380`)
-  - **Problem:** Include/Exclude glob inputs are squeezed into column 0, disabled Replace buttons look identical to enabled ones, invalid regex errors render muted gray, and `m_replaceEdit` has no `returnPressed` handler.
-  - **Planned Fix:** Span globs across all columns, add `:disabled` button QSS, color invalid regex text with `pal.errorHex`, and wire `m_replaceEdit::returnPressed`.
-- [ ] **UX-067** (`P2` | Keyboard/Focus) - `GdbConsoleWidget` completion popup leaks open on `FocusOut`, overflows `< 256px` docks & lacks selection QSS (`src/ui/widgets/console/GdbConsoleWidget.cpp:230-235, 648-658, 676-745`)
-  - **Problem:** Clicking another pane leaves `m_completionPopup` orphaned over console output, narrow docks clip the right edge of the `240px`-min popup, and `::item:selected` QSS is missing.
-  - **Planned Fix:** Dismiss popup on `QEvent::FocusOut`, clamp `popW` to `(std::max)(120, width() - 16)`, and add `::item:selected` styling.
+- [x] **UX-066** (`P2` | Layout/Clipping) - `FindInFilesDockWidget` cramps glob inputs, lacks `:disabled` Replace styling & shows regex errors in muted gray (`src/ui/docks/FindInFilesDockWidget.cpp:42-107, 128-133, 369-380`)
+  - **Problem:** Include/Exclude glob inputs were squeezed into column 0, disabled Replace buttons looked identical to enabled ones, invalid regex errors rendered muted gray, and `m_replaceEdit` had no `returnPressed` handler.
+  - **Solution:** Spanned the Include/Exclude glob row and status bar across all 3 grid columns, added explicit `QPushButton:disabled` QSS styling (`pal.disabledBgHex`/`pal.disabledTextHex`), styled error status messages (`statusError="true"`) with `pal.errorHex`, and connected `m_replaceEdit::returnPressed` to `replaceChecked()`.
+- [x] **UX-067** (`P2` | Keyboard/Focus) - `GdbConsoleWidget` completion popup leaks open on `FocusOut`, overflows `< 256px` docks & lacks selection QSS (`src/ui/widgets/console/GdbConsoleWidget.cpp:230-235, 648-658, 676-745`)
+  - **Problem:** Clicking another pane left `m_completionPopup` orphaned over console output, narrow docks clipped the right edge of the `240px`-min popup, and `::item:selected` QSS was missing.
+  - **Solution:** Dismissed `m_completionPopup` on `QEvent::FocusOut` in `GdbConsoleWidget::eventFilter()` when focus leaves both `m_commandEdit` and `m_completionPopup`, clamped `popW` to `(std::min)(480, (std::max)(120, width() - 16))` so narrow docks never clip the popup, and added `::item:selected` (`pal.selectionBgHex`/`pal.selectionTextHex`) and `::item:hover` QSS rules.
 - [ ] **UX-068** (`P2` | Layout/Clipping) - Systemic fixed `20-26px` control heights and hardcoded `8-9pt` QSS across docks & consoles (`src/ui/docks/CallStackDockWidget.cpp:80, 478`, `src/ui/docks/VariablesDockWidget.cpp:229-248`, `src/ui/widgets/console/GdbConsoleWidget.cpp:90-244`, `src/ui/widgets/ExpressionEvaluatorWidget.cpp:43-169`, `src/ui/widgets/OpenMpInspectorWidget.cpp:59-76, 332-341`, `src/ui/widgets/ReferenceManualWidget.cpp:67-74, 667-670`, `src/ui/widgets/mpi/MpiNetworkLogWidget.cpp:43-86`)
   - **Problem:** Hardcoded `20-26px` control/row heights and `8-9pt` QSS clip ascenders/descenders and ignore user UI/code font size preferences.
   - **Planned Fix:** Derive control and table row heights from `QFontMetrics` and inject `ThemeManager::uiFont()`/`codeFont()` sizes into QSS.
@@ -231,9 +231,9 @@
 - [x] **UX-080** (`P3` | Layout/Clipping) - `ExecutionControlDock` action pills overflow horizontally without wrapping (`src/ui/docks/ExecutionControlDockPages.cpp:217-222, 323-345`)
   - **Problem:** Non-wrapping `m_actionPillsLayout` widens the detail card horizontally when 4 or more actions are attached.
   - **Solution:** Wrapped `m_actionPillsHost` inside a compact horizontal `QScrollArea` (`#detailActionPillsScroll`, `ScrollBarAlwaysOff` vertically, `ScrollBarAsNeeded` horizontally, `36px` max height) so attaching 4 or more actions never widens `m_detailCard`.
-- [ ] **UX-082** (`P3` | Affordance/Feedback) - `BuildDiagnosticsDockWidget` & `GdbConsoleWidget` toolbar buttons lack tooltips (`src/ui/docks/BuildDiagnosticsDockWidget.cpp:74-90`, `src/ui/widgets/console/GdbConsoleWidget.cpp:98-114, 176-178`)
-  - **Problem:** Build/Cancel/Raw Log and GDB Console buttons lack tooltips (including why `Cancel` is disabled), and `GdbConsoleWidget`'s filter lacks `setClearButtonEnabled(true)`.
-  - **Planned Fix:** Add concise tooltips with disabled-state explanations and enable the clear button on `m_filterEdit`.
+- [x] **UX-082** (`P3` | Affordance/Feedback) - `BuildDiagnosticsDockWidget` & `GdbConsoleWidget` toolbar buttons lack tooltips (`src/ui/docks/BuildDiagnosticsDockWidget.cpp:74-90`, `src/ui/widgets/console/GdbConsoleWidget.cpp:98-114, 176-178`)
+  - **Problem:** Build/Cancel/Raw Log and GDB Console buttons lacked tooltips (including why `Cancel` is disabled), and `GdbConsoleWidget`'s filter lacked `setClearButtonEnabled(true)`.
+  - **Solution:** Added concise tooltips across all `BuildDiagnosticsDockWidget` toolbar buttons (dynamically explaining `"Cancel the active build (disabled while idle)"` when idle vs active in `updateRunningUiState()`) and `GdbConsoleWidget` controls (`m_rankCombo`, `m_filterEdit`, `m_rawMiCheckbox`, `m_clearButton`, `m_sendButton`), and enabled `setClearButtonEnabled(true)` on `m_filterEdit`.
 
 </details>
 
