@@ -14,9 +14,9 @@
 | **UX Batch 2** | Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (`UX-019` - `UX-048`) | `12 P1`, `13 P2`, `5 P3` | Complete | `30 / 30` |
 | **UX Batch 3** | Docks, Execution Control & Build/Diagnostics Views (`UX-049` - `UX-052`, `UX-060`, `UX-063`, `UX-065` - `UX-069`, `UX-073`, `UX-075` - `UX-077`, `UX-080`, `UX-082`) | `5 P1`, `8 P2`, `4 P3` | Complete | `17 / 17` |
 | **UX Batch 4** | MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (`UX-053` - `UX-059`, `UX-061` - `UX-062`, `UX-064`, `UX-070` - `UX-072`, `UX-074`, `UX-078` - `UX-079`, `UX-081`) | `7 P1`, `7 P2`, `3 P3` | Complete | `17 / 17` |
-| **UX Batch 5** | Preferences, Project & Debugger Dialogs (`UX-083` - `UX-093`, `UX-103` - `UX-107`, `UX-115` - `UX-116`) | `11 P1`, `5 P2`, `2 P3` | In Progress | `5 / 18` |
+| **UX Batch 5** | Preferences, Project & Debugger Dialogs (`UX-083` - `UX-093`, `UX-103` - `UX-107`, `UX-115` - `UX-116`) | `11 P1`, `5 P2`, `2 P3` | In Progress | `9 / 18` |
 | **UX Batch 6** | Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (`UX-094` - `UX-102`, `UX-108` - `UX-114`) | `9 P1`, `7 P2`, `0 P3` | Pending | `0 / 16` |
-| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`87 / 116` (`75.0%`)** |
+| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`91 / 116` (`78.4%`)** |
 
 ---
 
@@ -299,7 +299,7 @@
 ---
 
 <details open>
-<summary><strong>UX Batch 5: Preferences, Project & Debugger Dialogs (5 / 18 Complete)</strong></summary>
+<summary><strong>UX Batch 5: Preferences, Project & Debugger Dialogs (9 / 18 Complete)</strong></summary>
 
 - [x] **UX-083** (`P1` | Theme/Contrast) - Preferences inline `activePalette()` stylesheets freeze at construction and break live theme preview (`src/ui/dialogs/preferences/PreferencesFormHelpers.hpp:158-163`, `src/ui/dialogs/preferences/HpcSettingsPages.cpp:60-64, 111-117`, `src/ui/dialogs/preferences/TerminalDocsetsPages.cpp:236-237`, `src/ui/dialogs/preferences/KeybindingsSettingsPage.cpp:56-58`, `src/ui/dialogs/preferences/PluginSettingsPage.cpp:215-220`)
   - **Problem:** Form notes, HPC section subtitles/hints, and restart/warning banners baked creation-time palette colors into inline stylesheets and never refreshed during live theme preview, leaving light text on white backgrounds (or dark on dark).
@@ -310,12 +310,12 @@
 - [x] **UX-085** (`P1` | Theme/Contrast) - `CompilerLogHighlighter` in `PluginSettingsPage` hardcodes dark-only hex colors (`src/ui/dialogs/preferences/PluginSettingsPage.cpp:56-60`)
   - **Problem:** Build log step headers (`#38bdf8`) and warnings (`#f59e0b`) had low contrast on Light theme canvases.
   - **Solution:** Updated `CompilerLogHighlighter` to populate error, warning, and step header formats from `ThemeManager::activePalette()` (`errorHex`, `warningHex`, `infoHex`) via `refreshColors()`, synced `m_compilerLogView` to `ThemeManager::codeFont()`, and invoked `refreshColors()` on `ThemeManager::themeModeChanged`.
-- [ ] **UX-086** (`P1` | Layout/Clipping) - `ProjectWizard` unclamped `setMinimumSize(920, 680)` blocks screen clamping on 720p/150%-1080p displays (`src/ui/dialogs/project/ProjectWizard.cpp:49-50, 141-150`)
-  - **Problem:** `showEvent()` tries to clamp height to `avail.height() - 32`, but Qt enforces `minimumHeight() == 680`, pushing **Create Project / Cancel** off-screen on 720p or 150%-scaled 1080p displays.
-  - **Planned Fix:** Clamp `minW`/`minH` against `screen->availableGeometry()` (allowing down to `680x480` since the right pane already uses `QScrollArea`).
-- [ ] **UX-087** (`P1` | Layout/Clipping) - `ProjectSettingsDialog` & `LaunchConfigDialog` lack `QScrollArea` and hardcode `max-height: 24px; font-size: 9pt` (`src/ui/dialogs/project/ProjectDialogStyle.hpp:26-33`, `src/ui/dialogs/project/ProjectSettingsDialog.cpp:150-297`, `src/ui/dialogs/project/LaunchConfigDialog.cpp:78-154`)
-  - **Problem:** Dense forms + `EnvVarsEditorWidget` have no `QScrollArea`, `ProjectSettingsDialog`'s `calcRow` overflows at `560px`, and `workstationDialogStyleSheet()` + `setFixedHeight(24)` clip scaled fonts.
-  - **Planned Fix:** Wrap both form bodies in `QScrollArea(widgetResizable=true)`, split `calcRow` into two rows, and replace `24px`/`9pt` caps with `QFontMetrics`-scaled minimums.
+- [x] **UX-086** (`P1` | Layout/Clipping) - `ProjectWizard` unclamped `setMinimumSize(920, 680)` blocks screen clamping on 720p/150%-1080p displays (`src/ui/dialogs/project/ProjectWizard.cpp:49-50, 141-150`)
+  - **Problem:** `showEvent()` tried to clamp height to `avail.height() - 32`, but Qt enforced `minimumHeight() == 680`, pushing **Create Project / Cancel** off-screen on 720p or 150%-scaled 1080p displays.
+  - **Solution:** Replaced the hardcoded `920x680` minimum size in `ProjectWizard` with a `680x480` floor bounded by `screen->availableGeometry()` in both the constructor and `showEvent()` so footer buttons always remain visible on compact displays.
+- [x] **UX-087** (`P1` | Layout/Clipping) - `ProjectSettingsDialog` & `LaunchConfigDialog` lack `QScrollArea` and hardcode `max-height: 24px; font-size: 9pt` (`src/ui/dialogs/project/ProjectDialogStyle.hpp:26-33`, `src/ui/dialogs/project/ProjectSettingsDialog.cpp:150-297`, `src/ui/dialogs/project/LaunchConfigDialog.cpp:78-154`)
+  - **Problem:** Dense forms + `EnvVarsEditorWidget` had no `QScrollArea`, `ProjectSettingsDialog`'s `calcRow` overflowed at `560px`, and `workstationDialogStyleSheet()` + `setFixedHeight(24)` clipped scaled fonts.
+  - **Solution:** Wrapped the form bodies of `ProjectSettingsDialog` (`#projectSettingsScrollArea`) and `LaunchConfigDialog` (`#launchConfigFormScrollArea`) in `QScrollArea(widgetResizable=true)` above pinned `QDialogButtonBox` footers, split `ProjectSettingsDialog`'s calculator row into two rows, replaced `max-height: 24px; font-size: 9pt;` in `workstationDialogStyleSheet()` with `QFontMetrics(ThemeManager::uiFont())`-scaled minimums, and wired live `themeModeChanged` refreshes.
 - [ ] **UX-088** (`P1` | Layout/Clipping) - `EventPointEditorDialog` lacks `QScrollArea` around dynamically expanding `ActionPipelineEditorWidget` (`src/ui/dialogs/debugger/EventPointEditorDialog.cpp:74-211, 371-401`)
   - **Problem:** Enabling 2-3 parameterized actions expands the dialog via `adjustSize()` past 720p/1080p screen heights, pushing **Cancel / Create Event Point** off the bottom edge.
   - **Planned Fix:** Pin header and footer (`QDialogButtonBox`) outside a `QScrollArea(widgetResizable=true)` wrapping the form body and cap height to `avail.height() - 48`.
@@ -340,18 +340,18 @@
 - [x] **UX-104** (`P2` | Affordance/Feedback) - Missing empty states & awkward button-text feedback in Docsets & Plugins pages (`src/ui/dialogs/preferences/TerminalDocsetsPages.cpp:84-102, 205-207`, `src/ui/dialogs/preferences/PluginSettingsPage.cpp:622-741`)
   - **Problem:** Auto-Detect Zeal gave zero feedback when nothing was found; Auto-Detect Needs wrote a long comma-separated list into `m_autoDetectBtn->setText(...)`; both Docsets and Plugins tables rendered blank when empty.
   - **Solution:** Added a dedicated `#docsetDetectStatusLabel` status label in `DocsetSettingsPage` displaying Auto-Detect Zeal and Auto-Detect Needs outcomes while keeping `m_autoDetectBtn` labeled `"Auto-Detect Needs"`, and mounted `EmptyStateItemView<QTableWidget>` onboarding hints in both `DocsetSettingsPage` and `PluginSettingsPage`.
-- [ ] **UX-105** (`P2` | Affordance/Feedback) - `EnvVarsEditorWidget` does not enter edit mode on Add, keeps Remove enabled when empty & silently drops `KEY=VALUE` keys (`src/ui/dialogs/project/EnvVarsEditorWidget.cpp:44-61, 131-140`)
-  - **Problem:** Clicking Add requires an extra double-click to edit, Remove stays enabled with no selection, and typing `FOO=bar` into column 0 is silently discarded on save.
-  - **Planned Fix:** Call `m_table->editItem(...)` on Add, gate Remove on selection, and auto-split `KEY=VALUE` or show an inline validation hint.
+- [x] **UX-105** (`P2` | Affordance/Feedback) - `EnvVarsEditorWidget` does not enter edit mode on Add, keeps Remove enabled when empty & silently drops `KEY=VALUE` keys (`src/ui/dialogs/project/EnvVarsEditorWidget.cpp:44-61, 131-140`)
+  - **Problem:** Clicking Add required an extra double-click to edit, Remove stayed enabled with no selection, and typing `FOO=bar` into column 0 was silently discarded on save.
+  - **Solution:** Started inline editing (`m_table->editItem(...)`) immediately on Add, gated `m_removeBtn` on table selection/row count with descriptive tooltips, auto-split `KEY=VALUE` entries typed into column 0 across Variable and Value columns, and surfaced `#envVarsValidationLabel` warnings for invalid empty-key entries.
 - [ ] **UX-106** (`P2` | Keyboard/Focus) - `XrefInspectorDialog` lacks keyboard `Enter` navigation, Close button, empty states & font scaling (`src/ui/dialogs/debugger/XrefInspectorDialog.cpp:50-176`)
   - **Problem:** Jumping to xrefs requires mouse double-click (`cellActivated` not connected), there is no Close button or empty-state message, and fixed `24px`/`8pt` styles ignore user fonts.
   - **Planned Fix:** Connect `cellActivated`, add `QDialogButtonBox(Close)`, use `ThemeManager::codeFont()`, remove `24px` caps, and add empty-state hints.
 - [ ] **UX-107** (`P2` | Affordance/Feedback) - `ConditionalBreakpointDialog` gives no feedback on `"Make Default"`, hardcodes `8.5pt` & skips clamping on short screens (`src/ui/dialogs/debugger/ConditionalBreakpointDialog.cpp:169-172, 598-657`)
   - **Problem:** Clicking **Make Default** gives no visual confirmation; when `avail.height() < dlgH + 16`, screen clamping is skipped so the popover extends off-screen; hardcodes `8.5pt`/`9pt` fonts.
   - **Planned Fix:** Flash `"Default Staged"` on click, clamp coordinates unconditionally against `avail`, and derive fonts from `ThemeManager::uiFont()`.
-- [ ] **UX-115** (`P3` | Layout/Clipping) - `UiShowcaseDialog` has unclamped `960x680` min size, un-reverted theme preview & blank tabs (`src/ui/dialogs/project/UiShowcaseDialog.cpp:33-34, 67-91, 312-313`)
-  - **Problem:** Hardcoded `setMinimumSize(960, 680)` without `QScrollArea` clips on 720p/scaled screens, Preview Theme permanently changes the app theme on close, and two showcase tabs are blank.
-  - **Planned Fix:** Wrap body in a `QScrollArea`, clamp minimum size to screen geometry, and revert previewed theme on close unless explicitly applied.
+- [x] **UX-115** (`P3` | Layout/Clipping) - `UiShowcaseDialog` has unclamped `960x680` min size, un-reverted theme preview & blank tabs (`src/ui/dialogs/project/UiShowcaseDialog.cpp:33-34, 67-91, 312-313`)
+  - **Problem:** Hardcoded `setMinimumSize(960, 680)` without `QScrollArea` clipped on 720p/scaled screens, Preview Theme permanently changed the app theme on close, and two showcase tabs were blank.
+  - **Solution:** Wrapped `UiShowcaseDialog`'s body in `#showcaseScrollArea` (`QScrollArea(widgetResizable=true)`), clamped minimum dimensions to `680x480` bounded by screen geometry, added an `Apply Theme` button while reverting unapplied preview themes on `done()`/`closeEvent()`, and populated the `Memory Regions` and `Telemetry Thresholds` showcase tabs with representative controls.
 - [ ] **UX-116** (`P3` | Affordance/Feedback) - Inconsistent top-right Close buttons & manual footers instead of `QDialogButtonBox` (`src/ui/dialogs/debugger/CheckpointDialog.cpp:200`, `src/ui/dialogs/debugger/SignalCatchpointDialog.cpp:60`, `src/ui/dialogs/graph/PointerGraphDialog.cpp:328`, `src/ui/dialogs/plotter/ArrayPlotDialog.cpp:118`, `src/ui/dialogs/calculator/ProgrammerCalculatorDialog.cpp:74`, `src/ui/dialogs/debugger/EventPointEditorDialog.cpp:200`, `src/ui/dialogs/memory/StructLayoutDialog.cpp:147`)
   - **Problem:** Dialogs mix red top-right Close buttons, manual `QHBoxLayout` Cancel/OK pairs, and `QDialogButtonBox`, breaking OS button ordering and Escape/default-button consistency.
   - **Planned Fix:** Standardize dialog footers on `QDialogButtonBox` (`Close` or `Ok`/`Cancel`).

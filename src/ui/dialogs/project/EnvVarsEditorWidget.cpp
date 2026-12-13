@@ -14,6 +14,7 @@
 #include <QVBoxLayout>
 
 #include "../../../core/managers/LaunchConfigManager.hpp"
+#include "../../../core/managers/ThemeManager.hpp"
 
 namespace gridlock::ui {
 
@@ -41,10 +42,12 @@ EnvVarsEditorWidget::EnvVarsEditorWidget(QWidget* parent) : QWidget(parent) {
 
   m_addBtn = new QPushButton(tr("Add"), this);
   m_addBtn->setObjectName(QStringLiteral("envVarsAddBtn"));
+  m_addBtn->setToolTip(tr("Add a new environment variable row and begin editing immediately"));
   m_removeBtn = new QPushButton(tr("Remove"), this);
   m_removeBtn->setObjectName(QStringLiteral("envVarsRemoveBtn"));
   m_pasteBtn = new QPushButton(tr("Paste KEY=VALUE..."), this);
   m_pasteBtn->setObjectName(QStringLiteral("envVarsPasteBtn"));
+  m_pasteBtn->setToolTip(tr("Paste one or more KEY=VALUE lines into the table"));
 
   btnRow->addWidget(m_addBtn);
   btnRow->addWidget(m_removeBtn);
@@ -52,18 +55,83 @@ EnvVarsEditorWidget::EnvVarsEditorWidget(QWidget* parent) : QWidget(parent) {
   btnRow->addStretch(1);
   root->addLayout(btnRow);
 
+  m_validationLabel = new QLabel(this);
+  m_validationLabel->setObjectName(QStringLiteral("envVarsValidationLabel"));
+  m_validationLabel->setWordWrap(true);
+  m_validationLabel->setVisible(false);
+  auto syncValStyle = [this]() {
+    if (!m_validationLabel) return;
+    const auto pal = gridlock::core::ThemeManager::activePalette();
+    m_validationLabel->setStyleSheet(QStringLiteral("color: %1; font-weight: 600;").arg(pal.warningHex));
+  };
+  syncValStyle();
+  connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeModeChanged,
+          this, [syncValStyle](bool) { syncValStyle(); });
+  root->addWidget(m_validationLabel);
+
   connect(m_addBtn, &QPushButton::clicked, this, [this]() {
     addRow(QString(), QString());
     if (m_table->rowCount() > 0) {
-      m_table->setCurrentCell(m_table->rowCount() - 1, 0);
+      const int row = m_table->rowCount() - 1;
+      m_table->setCurrentCell(row, 0);
+      if (QTableWidgetItem* keyItem = m_table->item(row, 0)) {
+        m_table->editItem(keyItem);
+      }
     }
+    updateButtonStates();
     emit environmentChanged();
   });
   connect(m_removeBtn, &QPushButton::clicked, this, &EnvVarsEditorWidget::removeSelectedRows);
   connect(m_pasteBtn, &QPushButton::clicked, this, &EnvVarsEditorWidget::pasteKeyValueLines);
-  connect(m_table, &QTableWidget::itemChanged, this, [this](QTableWidgetItem*) {
+  connect(m_table, &QTableWidget::itemSelectionChanged, this, &EnvVarsEditorWidget::updateButtonStates);
+  connect(m_table, &QTableWidget::itemChanged, this, &EnvVarsEditorWidget::handleItemChanged);
+  updateButtonStates();
+}
+
+void EnvVarsEditorWidget::updateButtonStates() {
+  if (!m_removeBtn || !m_table) return;
+  const bool hasSelection =
+      m_table->rowCount() > 0 && (!m_table->selectedRanges().isEmpty() || m_table->currentRow() >= 0);
+  m_removeBtn->setEnabled(hasSelection);
+  m_removeBtn->setToolTip(hasSelection ? tr("Remove selected environment variable row(s)")
+                                       : tr("Select one or more rows to remove"));
+}
+
+void EnvVarsEditorWidget::handleItemChanged(QTableWidgetItem* item) {
+  if (!item || !m_table) {
     emit environmentChanged();
-  });
+    return;
+  }
+  if (item->column() == 0) {
+    const QString raw = item->text();
+    const int eq = raw.indexOf(QLatin1Char('='));
+    if (eq > 0) {
+      const QString splitKey = raw.left(eq).trimmed();
+      const QString splitVal = raw.mid(eq + 1);
+      if (!splitKey.isEmpty()) {
+        const QSignalBlocker blocker(m_table);
+        item->setText(splitKey);
+        QTableWidgetItem* valItem = m_table->item(item->row(), 1);
+        if (!valItem) {
+          valItem = new QTableWidgetItem();
+          m_table->setItem(item->row(), 1, valItem);
+        }
+        valItem->setText(splitVal);
+        if (m_validationLabel) m_validationLabel->setVisible(false);
+      } else if (m_validationLabel) {
+        m_validationLabel->setText(tr("Invalid variable entry '%1': variable name before '=' cannot be empty.").arg(raw));
+        m_validationLabel->setVisible(true);
+      }
+    } else if (eq == 0) {
+      if (m_validationLabel) {
+        m_validationLabel->setText(tr("Invalid variable entry '%1': variable name before '=' cannot be empty.").arg(raw));
+        m_validationLabel->setVisible(true);
+      }
+    } else if (m_validationLabel) {
+      m_validationLabel->setVisible(false);
+    }
+  }
+  emit environmentChanged();
 }
 
 void EnvVarsEditorWidget::addRow(const QString& key, const QString& value) {
@@ -82,6 +150,7 @@ void EnvVarsEditorWidget::removeSelectedRows() {
     const int cur = m_table->currentRow();
     if (cur >= 0) {
       m_table->removeRow(cur);
+      updateButtonStates();
       emit environmentChanged();
     }
     return;
@@ -94,6 +163,7 @@ void EnvVarsEditorWidget::removeSelectedRows() {
   }
   std::sort(rows.begin(), rows.end(), std::greater<int>());
   for (int row : rows) m_table->removeRow(row);
+  updateButtonStates();
   emit environmentChanged();
 }
 
@@ -118,14 +188,18 @@ void EnvVarsEditorWidget::pasteKeyValueLines() {
 }
 
 void EnvVarsEditorWidget::setEnvironmentMap(const QHash<QString, QString>& envMap) {
-  const QSignalBlocker blocker(m_table);
-  m_table->setRowCount(0);
-  QStringList keys = envMap.keys();
-  std::sort(keys.begin(), keys.end());
-  for (const QString& rawKey : keys) {
-    const QString key = rawKey.trimmed();
-    if (!key.isEmpty()) addRow(key, envMap.value(rawKey));
+  {
+    const QSignalBlocker blocker(m_table);
+    m_table->setRowCount(0);
+    QStringList keys = envMap.keys();
+    std::sort(keys.begin(), keys.end());
+    for (const QString& rawKey : keys) {
+      const QString key = rawKey.trimmed();
+      if (!key.isEmpty()) addRow(key, envMap.value(rawKey));
+    }
   }
+  if (m_validationLabel) m_validationLabel->setVisible(false);
+  updateButtonStates();
 }
 
 QHash<QString, QString> EnvVarsEditorWidget::environmentMap() const {

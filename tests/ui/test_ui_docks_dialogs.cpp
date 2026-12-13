@@ -40,6 +40,9 @@
 #include "ui/dialogs/memory/StructLayoutDialog.hpp"
 #include "ui/dialogs/preferences/KeybindingsSettingsPage.hpp"
 #include "ui/dialogs/preferences/PreferencesDialog.hpp"
+#include "ui/dialogs/project/EnvVarsEditorWidget.hpp"
+#include "ui/dialogs/project/LaunchConfigDialog.hpp"
+#include "ui/dialogs/project/ProjectSettingsDialog.hpp"
 #include "ui/dialogs/project/ProjectWizard.hpp"
 #include "ui/dialogs/search/CommandPaletteDialog.hpp"
 #include "ui/docks/CallStackDockWidget.hpp"
@@ -511,5 +514,55 @@ void TestMainWindowUI::testStructLayoutDialogChromeCloseAndAutocomplete() {
         QVERIFY(!detectStatus->isHidden());
         QVERIFY(!detectStatus->text().trimmed().isEmpty());
         prefs.reject();
+    }
+
+    // UX-086, UX-087 & UX-105: ProjectSettingsDialog & LaunchConfigDialog QScrollArea + responsive sizing,
+    // plus EnvVarsEditorWidget KEY=VALUE auto-split and Remove button gating.
+    {
+        QTemporaryDir wsDir;
+        QVERIFY(wsDir.isValid());
+
+        gridlock::ui::ProjectSettingsDialog psDlg;
+        QVERIFY(psDlg.minimumWidth() <= 560 && psDlg.minimumHeight() <= 420);
+        auto* psScroll = psDlg.findChild<QScrollArea*>(QStringLiteral("projectSettingsScrollArea"));
+        auto* openCalcBtn = psDlg.findChild<QPushButton*>(QStringLiteral("openProgrammerCalculatorBtn"));
+        auto* calcWidthCombo = psDlg.findChild<QComboBox*>(QStringLiteral("calcDefaultWidthCombo"));
+        QVERIFY(psScroll && psScroll->widgetResizable() && openCalcBtn && calcWidthCombo);
+        QVERIFY(!psDlg.styleSheet().contains(QStringLiteral("max-height: 24px")));
+        psDlg.resize(560, 440);
+        psDlg.show();
+        QApplication::processEvents();
+        QVERIFY2(openCalcBtn->geometry().top() >= calcWidthCombo->geometry().bottom() - 2,
+                 "Programmer's Calculator launch button must sit on a second row so 560px widths do not overflow");
+        psDlg.reject();
+
+        gridlock::ui::LaunchConfigDialog lcDlg(wsDir.path());
+        QVERIFY(lcDlg.minimumWidth() <= 680 && lcDlg.minimumHeight() <= 480);
+        auto* lcScroll = lcDlg.findChild<QScrollArea*>(QStringLiteral("launchConfigFormScrollArea"));
+        QVERIFY(lcScroll && lcScroll->widgetResizable());
+        QVERIFY(!lcDlg.styleSheet().contains(QStringLiteral("max-height: 24px")));
+        lcDlg.reject();
+
+        gridlock::ui::EnvVarsEditorWidget envEd;
+        auto* envTable = envEd.findChild<QTableWidget*>(QStringLiteral("envVarsTable"));
+        auto* addBtn = envEd.findChild<QPushButton*>(QStringLiteral("envVarsAddBtn"));
+        auto* removeBtn = envEd.findChild<QPushButton*>(QStringLiteral("envVarsRemoveBtn"));
+        auto* valLbl = envEd.findChild<QLabel*>(QStringLiteral("envVarsValidationLabel"));
+        QVERIFY(envTable && addBtn && removeBtn && valLbl);
+        QVERIFY(!removeBtn->isEnabled());
+        addBtn->click();
+        QCOMPARE(envTable->rowCount(), 1);
+        QVERIFY(removeBtn->isEnabled());
+        envTable->item(0, 0)->setText(QStringLiteral("OMP_NUM_THREADS=8"));
+        QCOMPARE(envTable->item(0, 0)->text(), QStringLiteral("OMP_NUM_THREADS"));
+        QCOMPARE(envTable->item(0, 1)->text(), QStringLiteral("8"));
+        QCOMPARE(envEd.environmentMap().value(QStringLiteral("OMP_NUM_THREADS")), QStringLiteral("8"));
+        QVERIFY(valLbl->isHidden());
+
+        envTable->item(0, 0)->setText(QStringLiteral("=bad_key"));
+        QVERIFY(!valLbl->isHidden());
+        removeBtn->click();
+        QCOMPARE(envTable->rowCount(), 0);
+        QVERIFY(!removeBtn->isEnabled());
     }
 }

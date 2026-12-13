@@ -25,6 +25,7 @@
 #include <QScrollBar>
 #include <QSet>
 #include <QSpinBox>
+#include <QTabWidget>
 #include <QTemporaryDir>
 #include <QToolButton>
 
@@ -155,7 +156,18 @@ void TestMainWindowUI::testWorkstationProxyStyleAndUiShowcaseCapture() {
   QVERIFY(gridlock::tests::saveScreenshotOrVerifyInTemp(
       lightImg, screenshotsDir, QStringLiteral("ui_controls_light.png"), tempShotsDir.path(), 10000));
 
+  // UX-115: UiShowcaseDialog uses QScrollArea, 680x480 clamped minimum, populated tabs, and reverts unapplied theme on close.
+  QCOMPARE(dlg.minimumSize(), QSize(680, 480));
+  QVERIFY(dlg.findChild<QScrollArea*>(QStringLiteral("showcaseScrollArea")) != nullptr);
+  if (auto* tabs = dlg.findChild<QTabWidget*>(QStringLiteral("showcaseTabWidget"))) {
+    for (int t = 0; t < tabs->count(); ++t) {
+      QVERIFY2(tabs->widget(t) && !tabs->widget(t)->findChildren<QWidget*>().isEmpty(),
+               qPrintable(QStringLiteral("Showcase tab %1 must not be blank").arg(t)));
+    }
+  }
   dlg.close();
+  QApplication::processEvents();
+  QCOMPARE(tm.activeThemeId(), QStringLiteral("gridlock_slate"));
 
   // 4. Verify New Project dialog (ProjectWizard) ergonomics and capture 1040x760 dark screenshot.
   tm.applyTheme(QStringLiteral("gridlock_slate"), false);
@@ -163,7 +175,7 @@ void TestMainWindowUI::testWorkstationProxyStyleAndUiShowcaseCapture() {
   QVERIFY(demoBaseDir.isValid());
 
   gridlock::ui::dialogs::ProjectWizard wiz;
-  QCOMPARE(wiz.minimumSize(), QSize(920, 680));
+  QCOMPARE(wiz.minimumSize(), QSize(680, 480));
   QCOMPARE(wiz.size(), QSize(1040, 760));
   if (auto* baseEdit = wiz.findChild<QLineEdit*>(QStringLiteral("wizardBaseLocationEdit"))) {
     baseEdit->setText(QStringLiteral("/tmp"));

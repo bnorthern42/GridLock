@@ -6,6 +6,7 @@
 #pragma once
 
 #include <QHash>
+#include <QLabel>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QWidget>
@@ -35,11 +36,14 @@ class EnvVarsEditorWidget : public QWidget {
   void addRow(const QString& key = QString(), const QString& value = QString());
   void removeSelectedRows();
   void pasteKeyValueLines();
+  void updateButtonStates();
+  void handleItemChanged(QTableWidgetItem* item);
 
   QTableWidget* m_table = nullptr;
   QPushButton* m_addBtn = nullptr;
   QPushButton* m_removeBtn = nullptr;
   QPushButton* m_pasteBtn = nullptr;
+  QLabel* m_validationLabel = nullptr;
 };
 
 }  // namespace gridlock::ui

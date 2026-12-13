@@ -17,11 +17,15 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QFrame>
 #include <QGroupBox>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPointer>
 #include <QPushButton>
+#include <QScreen>
+#include <QScrollArea>
 #include <QSet>
 #include <QSettings>
 #include <QSignalBlocker>
@@ -145,18 +149,42 @@ ProjectSettingsDialog::~ProjectSettingsDialog() {
  * @param parent Optional parent widget.
  */
 ProjectSettingsDialog::ProjectSettingsDialog(QWidget* parent) : QDialog(parent) {
-    // Configure window title, dark-slate chrome, and spacious workstation modal geometry.
+    // Configure window title, theme-aware chrome, and screen-clamped modal geometry.
     setWindowTitle(tr("Project Settings"));
-    setMinimumSize(560, 420);
-    resize(640, 470);
+    int minW = 520, minH = 400;
+    int targetW = 660, targetH = 540;
+    if (QGuiApplication::platformName() != QStringLiteral("offscreen")) {
+        if (const QScreen* scr = parent ? parent->screen() : QGuiApplication::primaryScreen()) {
+            const QRect avail = scr->availableGeometry();
+            if (avail.width() > 0 && avail.height() > 0) {
+                minW = (std::min)(minW, (std::max)(440, avail.width() - 40));
+                minH = (std::min)(minH, (std::max)(360, avail.height() - 40));
+                targetW = (std::min)(targetW, (std::max)(minW, avail.width() - 40));
+                targetH = (std::min)(targetH, (std::max)(minH, avail.height() - 40));
+            }
+        }
+    }
+    setMinimumSize(minW, minH);
+    resize(targetW, targetH);
     setStyleSheet(workstationDialogStyleSheet());
+    connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeModeChanged,
+            this, [this](bool) { setStyleSheet(workstationDialogStyleSheet()); });
 
     auto* rootLayout = new QVBoxLayout(this);
     rootLayout->setContentsMargins(10, 10, 10, 10);
     rootLayout->setSpacing(8);
 
+    auto* scrollArea = new QScrollArea(this);
+    scrollArea->setObjectName(QStringLiteral("projectSettingsScrollArea"));
+    scrollArea->setWidgetResizable(true);
+    scrollArea->setFrameShape(QFrame::NoFrame);
+    auto* scrollContent = new QWidget(scrollArea);
+    auto* scrollLayout = new QVBoxLayout(scrollContent);
+    scrollLayout->setContentsMargins(0, 0, 4, 0);
+    scrollLayout->setSpacing(8);
+
     // GroupBox card wrapping target binary, CLI args, working directory, and MPI execution settings.
-    auto* card = new QGroupBox(tr("Target Execution Configuration"), this);
+    auto* card = new QGroupBox(tr("Target Execution Configuration"), scrollContent);
     auto* form = new QFormLayout(card);
     form->setContentsMargins(10, 12, 10, 10);
     form->setSpacing(8);
@@ -165,55 +193,40 @@ ProjectSettingsDialog::ProjectSettingsDialog(QWidget* parent) : QDialog(parent) 
     m_targetBinaryCombo = new QComboBox(card);
     m_targetBinaryCombo->setObjectName(QStringLiteral("targetBinaryCombo"));
     m_targetBinaryCombo->setEditable(true);
-    m_targetBinaryCombo->setMinimumWidth(260);
-    m_targetBinaryCombo->setFixedHeight(24);
-    // Name the inner QLineEdit for direct UI testing and theme targeting.
+    m_targetBinaryCombo->setMinimumWidth(200);
     if (m_targetBinaryCombo->lineEdit()) {
         m_targetBinaryCombo->lineEdit()->setObjectName(QStringLiteral("targetBinaryEdit"));
     }
-    // Browse button launching a workspace-rooted executable picker dialog.
     m_targetBrowseBtn = new QPushButton(tr("Browse..."), card);
     m_targetBrowseBtn->setObjectName(QStringLiteral("targetBrowseBtn"));
-    m_targetBrowseBtn->setFixedSize(88, 24);
-    // Horizontal row grouping the editable target combo and its Browse trigger.
+    m_targetBrowseBtn->setMinimumWidth(88);
     auto* targetRow = new QHBoxLayout();
     targetRow->setContentsMargins(0, 0, 0, 0);
     targetRow->setSpacing(6);
     targetRow->addWidget(m_targetBinaryCombo, 1);
     targetRow->addWidget(m_targetBrowseBtn);
 
-    // Command-line arguments forwarded to the inferior process upon launch.
     m_binaryArguments = new QLineEdit(card);
     m_binaryArguments->setObjectName(QStringLiteral("targetArgsEdit"));
     m_binaryArguments->setPlaceholderText(tr("e.g., config.toml --threads 4"));
-    m_binaryArguments->setFixedHeight(24);
 
-    // Inferior working directory input paired with folder Browse button.
     m_workingDirectory = new QLineEdit(card);
     m_workingDirectory->setObjectName(QStringLiteral("workingDirEdit"));
-    m_workingDirectory->setFixedHeight(24);
-    // Folder chooser button for selecting the execution working directory.
     m_workingDirBrowseBtn = new QPushButton(tr("Browse..."), card);
     m_workingDirBrowseBtn->setObjectName(QStringLiteral("workingDirBrowseBtn"));
-    m_workingDirBrowseBtn->setFixedSize(88, 24);
-    // Horizontal row pairing working directory input and folder chooser trigger.
+    m_workingDirBrowseBtn->setMinimumWidth(88);
     auto* wdRow = new QHBoxLayout();
     wdRow->setContentsMargins(0, 0, 0, 0);
     wdRow->setSpacing(6);
     wdRow->addWidget(m_workingDirectory, 1);
     wdRow->addWidget(m_workingDirBrowseBtn);
 
-    // Per-project MPI rank count (-np) and launcher flags row.
     m_mpiRanksSpin = new QSpinBox(card);
     m_mpiRanksSpin->setObjectName(QStringLiteral("mpiRanksSpin"));
     m_mpiRanksSpin->setRange(1, 1024);
-    m_mpiRanksSpin->setFixedHeight(24);
-    // Additional flags forwarded directly to mpirun/mpiexec (e.g., oversubscribe/binding).
     m_mpiArgsEdit = new QLineEdit(card);
     m_mpiArgsEdit->setObjectName(QStringLiteral("mpiArgsEdit"));
     m_mpiArgsEdit->setPlaceholderText(tr("e.g., --oversubscribe --bind-to core"));
-    m_mpiArgsEdit->setFixedHeight(24);
-    // Inline row aligning MPI rank spinbox alongside optional mpirun flag input.
     auto* mpiRow = new QHBoxLayout();
     mpiRow->setContentsMargins(0, 0, 0, 0);
     mpiRow->setSpacing(6);
@@ -225,15 +238,13 @@ ProjectSettingsDialog::ProjectSettingsDialog(QWidget* parent) : QDialog(parent) 
     m_buildProfileCombo = new QComboBox(card);
     m_buildProfileCombo->setObjectName(QStringLiteral("projectBuildProfileCombo"));
     m_buildProfileCombo->addItems(gridlock::core::BuildProfileManager::availableProfiles());
-    m_buildProfileCombo->setFixedHeight(24);
 
     m_buildDirectoryEdit = new QLineEdit(card);
     m_buildDirectoryEdit->setObjectName(QStringLiteral("projectBuildDirEdit"));
     m_buildDirectoryEdit->setPlaceholderText(tr("Auto-detect (builddir / build)"));
-    m_buildDirectoryEdit->setFixedHeight(24);
     m_buildDirBrowseBtn = new QPushButton(tr("Browse..."), card);
     m_buildDirBrowseBtn->setObjectName(QStringLiteral("projectBuildDirBrowseBtn"));
-    m_buildDirBrowseBtn->setFixedSize(88, 24);
+    m_buildDirBrowseBtn->setMinimumWidth(88);
     auto* bdRow = new QHBoxLayout();
     bdRow->setContentsMargins(0, 0, 0, 0);
     bdRow->setSpacing(6);
@@ -242,7 +253,6 @@ ProjectSettingsDialog::ProjectSettingsDialog(QWidget* parent) : QDialog(parent) 
 
     m_envEditor = new EnvVarsEditorWidget(card);
 
-    // Mount labelled form rows for each configurable execution parameter.
     form->addRow(tr("Target Binary:"), targetRow);
     form->addRow(tr("Program Arguments:"), m_binaryArguments);
     form->addRow(tr("Working Directory:"), wdRow);
@@ -250,16 +260,15 @@ ProjectSettingsDialog::ProjectSettingsDialog(QWidget* parent) : QDialog(parent) 
     form->addRow(tr("Build Profile:"), m_buildProfileCombo);
     form->addRow(tr("Build Directory:"), bdRow);
     form->addRow(tr("Environment Variables:"), m_envEditor);
-    rootLayout->addWidget(card, 1);
+    scrollLayout->addWidget(card);
 
-    // Programmer's Calculator default configuration card (width, signed mode, and inline launcher).
-    auto* calcCard = new QGroupBox(tr("Programmer's Calculator"), this);
+    // Programmer's Calculator default configuration card (two compact rows so narrow widths never overflow).
+    auto* calcCard = new QGroupBox(tr("Programmer's Calculator"), scrollContent);
     auto* calcForm = new QFormLayout(calcCard);
     calcForm->setContentsMargins(10, 12, 10, 10);
     calcForm->setSpacing(6);
     m_calcWidthCombo = new QComboBox(calcCard);
     m_calcWidthCombo->setObjectName(QStringLiteral("calcDefaultWidthCombo"));
-    m_calcWidthCombo->setFixedHeight(24);
     m_calcWidthCombo->addItem(QStringLiteral("64-bit (QWORD)"), 64);
     m_calcWidthCombo->addItem(QStringLiteral("32-bit (DWORD)"), 32);
     m_calcWidthCombo->addItem(QStringLiteral("16-bit (WORD)"), 16);
@@ -268,7 +277,6 @@ ProjectSettingsDialog::ProjectSettingsDialog(QWidget* parent) : QDialog(parent) 
     m_calcSignedCheck->setObjectName(QStringLiteral("calcDefaultSignedCheck"));
     m_openCalcBtn = new QPushButton(tr("Open Programmer's Calculator..."), calcCard);
     m_openCalcBtn->setObjectName(QStringLiteral("openProgrammerCalculatorBtn"));
-    m_openCalcBtn->setFixedHeight(24);
     QSettings calcSettings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
     const int savedCalcWidth = calcSettings.value(QStringLiteral("tools/calcDefaultWidth"), 64).toInt();
     const int widthIdx = m_calcWidthCombo->findData(savedCalcWidth);
@@ -282,20 +290,26 @@ ProjectSettingsDialog::ProjectSettingsDialog(QWidget* parent) : QDialog(parent) 
         dlg->setAttribute(Qt::WA_DeleteOnClose, true);
         dlg->show();
     });
-    auto* calcRow = new QHBoxLayout();
-    calcRow->setContentsMargins(0, 0, 0, 0);
-    calcRow->setSpacing(8);
-    calcRow->addWidget(m_calcWidthCombo);
-    calcRow->addWidget(m_calcSignedCheck, 1);
-    calcRow->addWidget(m_openCalcBtn);
-    calcForm->addRow(tr("Default Width:"), calcRow);
-    rootLayout->addWidget(calcCard);
+    auto* calcWidthRow = new QHBoxLayout();
+    calcWidthRow->setContentsMargins(0, 0, 0, 0);
+    calcWidthRow->setSpacing(10);
+    calcWidthRow->addWidget(m_calcWidthCombo);
+    calcWidthRow->addWidget(m_calcSignedCheck, 1);
+    calcForm->addRow(tr("Default Width:"), calcWidthRow);
 
-    // Construct 24px-high Ok/Cancel dialog button strip.
+    auto* calcBtnRow = new QHBoxLayout();
+    calcBtnRow->setContentsMargins(0, 0, 0, 0);
+    calcBtnRow->addWidget(m_openCalcBtn);
+    calcBtnRow->addStretch(1);
+    calcForm->addRow(QString(), calcBtnRow);
+    scrollLayout->addWidget(calcCard);
+    scrollLayout->addStretch(1);
+
+    scrollArea->setWidget(scrollContent);
+    rootLayout->addWidget(scrollArea, 1);
+
+    // Pinned Ok/Cancel dialog button strip outside the scroll area.
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-    for (QAbstractButton* btn : buttons->buttons()) {
-        btn->setFixedHeight(24);
-    }
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     rootLayout->addWidget(buttons);
