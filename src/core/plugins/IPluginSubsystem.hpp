@@ -1,7 +1,5 @@
-/**
- * @file IPluginSubsystem.hpp
- * @brief Polymorphic lifecycle interface implemented by every GridLock v2.0 plugin host subsystem.
- */
+// Polymorphic lifecycle interface implemented by every GridLock v2.0 plugin
+// host subsystem.
 
 #pragma once
 
@@ -11,29 +9,33 @@
 
 namespace gridlock::core::plugins {
 
-/**
- * @class IPluginSubsystem
- * @brief Uniform per-plugin load, unload, and global reset contract for `PluginHostBridge` subsystems.
- */
+// Uniform per-plugin load, unload, and global reset contract for
+// `PluginHostBridge` subsystems.
+//
+// `PluginHostBridge` invokes `onPluginUnloading()` across every registered
+// subsystem before `QLibrary::unload()` runs so no dangling plugin callback
+// pointers or buffers survive plugin teardown.
 class IPluginSubsystem {
  public:
+  // Virtual destructor for polymorphic subsystem ownership.
   virtual ~IPluginSubsystem() = default;
 
-  /** @brief Invoked after @p pluginId completes `gridlock_plugin_init` validation. */
+  // Invoked after `pluginId` completes `gridlock_plugin_init` validation.
   virtual void onPluginLoaded(uint32_t numericPluginId, const QString& pluginId) {
     (void)numericPluginId;
     (void)pluginId;
   }
 
-  /** @brief Purges all registrations, buffers, extmarks, keymaps, timers, or hooks owned by @p numericPluginId. */
+  // Purges all registrations, buffers, extmarks, keymaps, timers, or hooks
+  // owned by `numericPluginId` / `pluginId`.
   virtual void onPluginUnloading(uint32_t numericPluginId, const QString& pluginId) = 0;
 
-  /** @brief Convenience overload purging by numeric plugin ID alone. */
+  // Convenience overload purging resources by `numericPluginId` alone.
   void onPluginUnloading(uint32_t numericPluginId) {
     onPluginUnloading(numericPluginId, QString());
   }
 
-  /** @brief Resets all state across every plugin (invoked on full bridge reset/teardown). */
+  // Resets all state across every plugin during full bridge teardown or reload.
   virtual void clearAll() = 0;
 };
 

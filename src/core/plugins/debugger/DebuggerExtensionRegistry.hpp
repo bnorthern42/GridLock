@@ -1,8 +1,6 @@
-/**
- * @file DebuggerExtensionRegistry.hpp
- * @brief Implements `gridlock_dbg_api_t` (`active_rank`, `rank_count`, `rank_state`, `send_mi_async`,
- *        `register_type_visualizer`, and `set_rank_badge`).
- */
+// Implements `gridlock_dbg_api_t` (`active_rank`, `rank_count`, `rank_state`,
+// `send_mi_async`, `eval_expr`, breakpoints, MPI collective/queue queries,
+// EventPoints, Timepoints, type visualizers, and rank badges).
 
 #pragma once
 
@@ -22,39 +20,65 @@
 
 namespace gridlock::core::plugins {
 
+// Plugin-supplied status badge rendered onto a rank card in `ServerRackView`.
 struct RankBadgeOverride {
+  // Numeric plugin ID owning this badge override.
   uint32_t ownerPluginId = 0u;
+  // String plugin identifier.
   QString pluginIdStr;
+  // Target MPI rank index.
   int32_t rank = -1;
+  // Short pill text displayed on the rank card.
   QString badgeText;
+  // Optional hover tooltip explaining the badge.
   QString tooltip;
+  // Visual severity level (`Info`, `Warning`, `Error`, `Success`).
   GridLockBadgeSeverity severity = GRIDLOCK_BADGE_INFO;
 };
 
-/**
- * @class DebuggerExtensionRegistry
- * @brief Backing subsystem for `gridlock_host_api_t::dbg` with automatic unload cleanup.
- */
+// Backing subsystem for `gridlock_host_api_t::dbg` with automatic unload
+// cleanup of rank badges, pending async GDB/MI replies, and plugin-created
+// breakpoints.
+//
+// Guards internal maps with `m_mutex` and tracks nested synchronous
+// `eval_expr` depth (`m_evalDepth`) to prevent runaway recursive evaluation
+// during nested Qt event loops.
 class DebuggerExtensionRegistry : public QObject, public IPluginSubsystem {
   Q_OBJECT
 
  public:
+  // Constructs the registry wired to `visualizerBridge` and populates the C99
+  // `gridlock_dbg_api_t` vtable.
   explicit DebuggerExtensionRegistry(TypeVisualizerBridge* visualizerBridge,
                                      QObject* parent = nullptr);
+
+  // Default virtual destructor.
   ~DebuggerExtensionRegistry() override = default;
 
+  // Returns the immutable C99 `gridlock_dbg_api_t` vtable pointer.
   const gridlock_dbg_api_t* vtable() const noexcept { return &m_vtable; }
 
+  // Removes rank badges, cancels pending async MI callbacks, and deletes
+  // plugin-created breakpoints owned by `numericPluginId`.
   void onPluginUnloading(uint32_t numericPluginId, const QString& pluginId) override;
+
+  // Clears all rank badges, pending MI requests, and plugin breakpoint records.
   void clearAll() override;
 
+  // Sets or updates a custom rank card badge described by `desc`.
   GridLockStatus setRankBadge(uint32_t ownerPluginId,
                               const QString& pluginIdStr,
                               const gridlock_rank_badge_desc_t* desc);
+
+  // Clears the rank badge for `rank` when owned by `ownerPluginId`.
   GridLockStatus clearRankBadge(uint32_t ownerPluginId, int32_t rank);
+
+  // Returns the active `RankBadgeOverride` for `rank`, or `std::nullopt` if
+  // none is registered.
   std::optional<RankBadgeOverride> rankBadgeForRank(int32_t rank) const;
 
  signals:
+  // Emitted whenever any rank badge override is added, updated, or cleared.
   void rankBadgesChanged();
 
  private:

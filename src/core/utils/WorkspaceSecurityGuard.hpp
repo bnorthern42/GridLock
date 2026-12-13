@@ -12,37 +12,34 @@
 
 namespace gridlock::core::utils {
 
-/** @brief Location and codepoint metadata for a detected Unicode bidirectional control character. */
+// Location and codepoint metadata for a detected Unicode bidirectional control character.
 struct BidiControlMatch {
-  int line = 1;           ///< 1-based line number.
-  int column = 0;         ///< 0-based UTF-16 column offset within the line.
-  char32_t codePoint = 0; ///< Unicode scalar value (U+202A..U+202E or U+2066..U+2069).
-  QString codePointHex;   ///< Formatted U+XXXX string.
-  QString description;    ///< Human-readable Unicode control name.
+  // 1-based source line number containing the control character.
+  int line = 1;
+  // 0-based UTF-16 column offset within `line`.
+  int column = 0;
+  // Unicode scalar value (`U+202A..U+202E` or `U+2066..U+2069`).
+  char32_t codePoint = 0;
+  // Formatted `U+XXXX` hexadecimal codepoint label.
+  QString codePointHex;
+  // Human-readable Unicode bidirectional control name.
+  QString description;
 };
 
-/**
- * @class WorkspaceSecurityGuard
- * @brief Stateless security helpers protecting shell commands, editors, and consoles.
- */
+// Stateless, thread-safe security utilities for shell quoting, Trojan Source detection,
+// and terminal escape sanitization across build commands, editors, and consoles.
 class WorkspaceSecurityGuard {
  public:
-  /**
-   * @brief Escapes @p arg with POSIX single-quote semantics (`'...'`, internal `'` -> `'\\''`)
-   *        so command substitutions (`$(...)`, backticks), `$VAR`, and `;` cannot execute in `/bin/sh`.
-   */
+  // Quotes `arg` using POSIX single-quote semantics (`'...'`, escaping `'` as `'\''`).
+  // Prevents command substitution (`$(...)`, backticks), `$VAR` expansion, and shell metacharacters.
   static QString shellQuotePosix(const QString& arg);
 
-  /**
-   * @brief Scans @p text for Trojan Source Unicode bidirectional override/isolate controls
-   *        (`U+202A`..`U+202E`, `U+2066`..`U+2069`) and returns exact 1-based line and 0-based column spans.
-   */
+  // Scans `text` in O(N) time for Trojan Source bidirectional override/isolate controls
+  // (`U+202A..U+202E`, `U+2066..U+2069`, CVE-2021-42574) and returns all matching spans.
   static QVector<BidiControlMatch> detectBidiControls(QStringView text);
 
-  /**
-   * @brief Strips ANSI CSI, OSC (`ESC ] ... BEL/ST`), DCS (`ESC P ... ST`), APC/PM, and raw C0 control
-   *        characters (`< 0x20` except `\\t`, `\\n`, `\\r`) from untrusted process output.
-   */
+  // Strips ANSI CSI, OSC (`ESC ] ... BEL/ST`), DCS (`ESC P ... ST`), APC/PM sequences,
+  // and raw C0 control bytes (`< 0x20` except `\t`, `\n`, `\r`) from untrusted process output.
   static QString sanitizeProcessOutput(const QString& raw);
 };
 

@@ -1,13 +1,12 @@
-/**
- * @file PluginManager.hpp
- * @brief Native shared-library discovery, ABI v2.0 validator, and plugin lifecycle manager.
- *
- * Scans user (`~/.config/gridlock/plugins/`) and workspace (`<workspace>/.gridlock/plugins/`)
- * directories for shared libraries (`.so`, `.dylib`, `.dll`), validates SHA-256 workspace
- * trust prior to `QLibrary::load()`, enforces the pure-C99 ABI v2.0 contract (`0x00020000u`),
- * serializes re-entrant `on_rank_stopped` events via a FIFO queue, and purges all
- * `IPluginSubsystem` registrations on unload/reload.
- */
+// Native shared-library discovery, ABI v2.0 validator, and plugin lifecycle
+// manager.
+//
+// Scans user (`~/.config/gridlock/plugins/`) and workspace
+// (`<workspace>/.gridlock/plugins/`) directories for shared libraries (`.so`,
+// `.dylib`, `.dll`), enforces SHA-256 workspace trust prior to
+// `QLibrary::load()`, verifies the pure-C99 ABI v2.0 contract (`0x00020000u`),
+// serializes re-entrant `on_rank_stopped` events through a FIFO queue, and
+// purges all `IPluginSubsystem` registrations on unload or hot reload.
 
 #pragma once
 
@@ -36,160 +35,205 @@ class GdbRankCoordinator;
 
 namespace gridlock::core::plugins {
 
-/**
- * @enum PluginScope
- * @brief Discovery trust origin for a native plugin shared library.
- */
+// Discovery trust origin for a native plugin shared library.
 enum class PluginScope : uint8_t {
-  UserGlobal = 0,  ///< Installed in user-owned `~/.config/gridlock/plugins/`.
-  Workspace = 1    ///< Discovered inside `<workspace>/.gridlock/plugins/` (requires SHA-256 trust).
+  // Installed in user-owned `~/.config/gridlock/plugins/` and implicitly
+  // trusted.
+  UserGlobal = 0,
+  // Discovered inside `<workspace>/.gridlock/plugins/`; requires explicit
+  // SHA-256 approval in `ConfigManager` before `QLibrary::load()`.
+  Workspace = 1
 };
 
-/**
- * @struct LoadedPluginInfo
- * @brief Diagnostic, trust, and enablement snapshot for a discovered or rejected native plugin.
- */
+// Diagnostic, trust, and enablement snapshot for a discovered or rejected
+// native plugin.
 struct LoadedPluginInfo {
-  QString id;           ///< Unique plugin ID (`desc.plugin_id_utf8`), or stem if rejected early.
-  QString name;         ///< Human-readable title (`desc.plugin_name_utf8`).
-  QString version;      ///< Semantic version string (`desc.plugin_version_utf8`).
-  QString description;  ///< Short capability summary (`desc.description_utf8`).
-  QString libraryPath;  ///< Canonical filesystem path to the `.so` / `.dylib` / `.dll`.
-  QString sha256Hex;    ///< Lowercase SHA-256 hex digest computed prior to `QLibrary::load()`.
-  QString gitCommitSha;    ///< Full 40-char lowercase Git commit SHA from `plugins-lock.toml` (empty if local).
-  QString gitCommitShort;  ///< 7-char short SHA of `commit_sha` from `plugins-lock.toml` (empty if local).
-  QString gitRepo;         ///< Git repository source URL resolved from `plugins-lock.toml` / `plugins.toml`.
-  QString gitRef;          ///< Declared branch, tag, or commit ref from `plugins.toml` / `plugins-lock.toml`.
-  QString buildSystem;     ///< Build mode (`"auto"`, `"meson"`, `"cmake"`, `"make"`, `"single"`) for updates.
-  PluginScope scope = PluginScope::UserGlobal;  ///< Discovery scope (`UserGlobal` vs `Workspace`).
-  uint32_t abiMajor = 0u;        ///< Reported `desc.abi_major` (0 if symbol resolution failed).
-  uint32_t abiMinor = 0u;        ///< Reported `desc.abi_minor`.
-  bool trusted = true;           ///< True for `UserGlobal` or SHA-256 approved `Workspace` binaries.
-  bool enabled = false;          ///< True when loaded, ABI-valid, trusted, and effectively enabled.
-  bool requiresRestart = false;  ///< True when enablement/trust changed pending IDE restart.
-  QString errorMessage;          ///< Human-readable diagnostic when load, trust, or ABI gate failed.
+  // Unique plugin identifier (`desc.plugin_id_utf8`), or filename stem if
+  // rejected before symbol resolution.
+  QString id;
+  // Human-readable plugin title (`desc.plugin_name_utf8`).
+  QString name;
+  // Semantic version string (`desc.plugin_version_utf8`).
+  QString version;
+  // Short capability summary (`desc.description_utf8`).
+  QString description;
+  // Canonical filesystem path to the `.so`, `.dylib`, or `.dll` binary.
+  QString libraryPath;
+  // Lowercase SHA-256 hex digest computed prior to `QLibrary::load()`.
+  QString sha256Hex;
+  // Full 40-character lowercase Git commit SHA from `plugins-lock.toml` (empty
+  // for local builds).
+  QString gitCommitSha;
+  // 7-character short SHA of `gitCommitSha` (empty for local builds).
+  QString gitCommitShort;
+  // Git repository source URL resolved from `plugins-lock.toml` or
+  // `plugins.toml`.
+  QString gitRepo;
+  // Declared branch, tag, or commit ref from `plugins.toml` or
+  // `plugins-lock.toml`.
+  QString gitRef;
+  // Build mode (`"auto"`, `"meson"`, `"cmake"`, `"make"`, or `"single"`) used
+  // for in-place updates.
+  QString buildSystem;
+  // Discovery scope (`UserGlobal` vs `Workspace`).
+  PluginScope scope = PluginScope::UserGlobal;
+  // Reported `desc.abi_major` (`0` when symbol resolution failed).
+  uint32_t abiMajor = 0u;
+  // Reported `desc.abi_minor`.
+  uint32_t abiMinor = 0u;
+  // True for `UserGlobal` plugins or SHA-256 approved `Workspace` binaries.
+  bool trusted = true;
+  // True when loaded, ABI-valid, trusted, and effectively enabled.
+  bool enabled = false;
+  // True when enablement, trust, or on-disk binary hash changed and awaits an
+  // IDE restart (for example when `STB_GNU_UNIQUE` prevents `dlclose()`).
+  bool requiresRestart = false;
+  // Human-readable diagnostic populated when load, trust, or ABI gating fails.
+  QString errorMessage;
 };
 
-/**
- * @class PluginManager
- * @brief Manages native C99 plugin shared libraries, SHA-256 trust gates, ABI validation, and event routing.
- */
+// Manages native C99 plugin shared libraries, SHA-256 trust gates, ABI
+// validation, and serialized lifecycle event routing.
+//
+// `PluginManager` lives on the Qt GUI thread and owns the `PluginHostBridge`.
+// Re-entrant `unloadAll()` or `discoverAndLoad()` calls triggered from inside
+// a plugin callback (`m_callbackDepth > 0`) are deferred until the outermost
+// `ScopedCallbackDepth` unwinds, preventing use-after-unmap crashes. On Linux
+// ELF targets, plugins exporting `STB_GNU_UNIQUE` symbols are tracked in
+// `m_pinnedGnuUniquePaths` because glibc refuses to unmap them on `dlclose()`.
 class PluginManager : public QObject {
   Q_OBJECT
 
  public:
-  /** @brief Upper bound on accepted `GridLockPluginDescriptor::struct_size` for ABI v1.x forward compatibility. */
+  // Upper bound on accepted `GridLockPluginDescriptor::struct_size` to tolerate
+  // forward-compatible minor-ABI descriptor growth without accepting corrupt
+  // sizes.
   static constexpr uint32_t kMaxSupportedPluginDescriptorSize =
       static_cast<uint32_t>(sizeof(GridLockPluginDescriptor)) + 256u;
-  /**
-   * @brief Constructs a `PluginManager` owning a `PluginHostBridge` for @p coordinator.
-   * @param coordinator Optional `GdbRankCoordinator` bound to the host bridge.
-   * @param parent Optional owning `QObject`.
-   */
+
+  // Constructs a manager owning a `PluginHostBridge` optionally bound to
+  // `coordinator` and `parent`.
   explicit PluginManager(gridlock::GdbRankCoordinator* coordinator = nullptr,
                          QObject* parent = nullptr);
 
-  /** @brief Cleanly shuts down and unloads all active plugins in reverse order. */
+  // Shuts down and unloads all active plugins in reverse load order before
+  // destroying `m_bridge`.
   ~PluginManager() override;
 
-  /** @brief Returns the owned `PluginHostBridge` serving `GridLockHostApi` callbacks. */
+  // Returns the owned `PluginHostBridge` serving `GridLockHostApi` callbacks.
   PluginHostBridge* hostBridge() noexcept { return &m_bridge; }
 
-  /** @brief Returns the owned `PluginHostBridge` (const overload). */
+  // Returns the owned `PluginHostBridge` (const overload).
   const PluginHostBridge* hostBridge() const noexcept { return &m_bridge; }
 
-  /** @brief Rebinds the `GdbRankCoordinator` used for host callbacks and stop notifications. */
+  // Rebinds the `GdbRankCoordinator` used for host callbacks and stop
+  // notifications.
   void setCoordinator(gridlock::GdbRankCoordinator* coordinator);
 
-  /** @brief Returns the ordered list of search directories (`~/.config/gridlock/plugins`, `<workspace>/.gridlock/plugins`). */
+  // Returns the ordered search directories (`~/.config/gridlock/plugins`, then
+  // `<workspace>/.gridlock/plugins` when a workspace is active).
   QStringList searchDirectories() const;
 
-  /**
-   * @brief Unloads any existing plugins, scans `searchDirectories()`, and loads trusted enabled plugins.
-   * @return Number of plugins that passed trust/ABI validation and remain enabled (or `0` if deferred).
-   */
+  // Unloads active plugins, scans `searchDirectories()`, and loads all trusted
+  // enabled plugins.
+  //
+  // Returns the number of active loaded plugins, or `0` if execution was
+  // deferred because `m_callbackDepth > 0`.
   int discoverAndLoad();
 
-  /**
-   * @brief Loads and validates a single plugin shared library from @p libraryPath.
-   * @param libraryPath Path to a host-native shared library plugin artifact.
-   * @return `true` when the plugin initialized cleanly and is active; `false` if untrusted, disabled, or rejected.
-   */
+  // Loads, validates, and initializes a single plugin shared library from
+  // `libraryPath`.
+  //
+  // Verifies SHA-256 trust before `QLibrary::load()`, checks the exported
+  // `gridlock_plugin_init` symbol and ABI v2.0 header, and returns true only
+  // when the plugin initialized cleanly and remains active.
   bool loadPluginFromPath(const QString& libraryPath);
 
-  /**
-   * @brief Enables or disables @p pluginId, updating `[plugins] disabled_ids` and loading/unloading live.
-   * @param pluginId Target plugin ID (`LoadedPluginInfo::id`).
-   * @param enabled `false` to invoke `shutdown`, unregister actions, and `QLibrary::unload()`; `true` to reload.
-   * @return `true` if the transition succeeded, `false` if not found, untrusted, or reload failed.
-   */
+  // Enables or disables `pluginId`, updating persisted config and loading or
+  // unloading live.
+  //
+  // Disabling invokes `shutdown`, purges all `IPluginSubsystem` registrations,
+  // reclaims leaked host allocations, and unloads the library. Returns false if
+  // `pluginId` is unknown, untrusted, or fails to reload.
   bool setPluginEnabled(const QString& pluginId, bool enabled);
 
-  /** @brief Returns true when @p pluginId is enabled globally across workspaces. */
+  // Returns true when `pluginId` is enabled globally across workspaces.
   bool isPluginGloballyEnabled(const QString& pluginId) const;
 
-  /** @brief Persists global enablement for @p pluginId and marks `requiresRestart = true` without `dlclose`. */
+  // Persists global enablement for `pluginId` and flags `requiresRestart`
+  // without invoking `dlclose()`.
   bool setPluginGloballyEnabled(const QString& pluginId, bool enabled);
 
-  /** @brief Returns true when @p pluginId is enabled in the active workspace. */
+  // Returns true when `pluginId` is enabled in the active workspace.
   bool isPluginWorkspaceEnabled(const QString& pluginId) const;
 
-  /** @brief Persists active-workspace enablement for @p pluginId and marks `requiresRestart = true`. */
+  // Persists active-workspace enablement for `pluginId` and flags
+  // `requiresRestart`.
   bool setPluginWorkspaceEnabled(const QString& pluginId, bool enabled);
 
-  /** @brief Returns true when @p pluginId is globally enabled, workspace enabled, and trusted (if workspace-scoped). */
+  // Returns true when `pluginId` is globally enabled, workspace-enabled, and
+  // trusted (when workspace-scoped).
   bool effectivePluginEnabled(const QString& pluginId) const;
 
-  /** @brief Approves a workspace plugin's current SHA-256 digest in `ConfigManager` and loads it if enabled. */
+  // Approves a workspace plugin's current SHA-256 digest in `ConfigManager`
+  // and loads it if effectively enabled.
   bool trustWorkspacePlugin(const QString& pluginId);
 
-  /** @brief Revokes SHA-256 trust for a workspace plugin in `ConfigManager` and marks `requiresRestart` if active. */
+  // Revokes SHA-256 trust for a workspace plugin in `ConfigManager` and flags
+  // `requiresRestart` if it is currently active.
   bool revokeWorkspacePluginTrust(const QString& pluginId);
 
-  /** @brief Shuts down and unloads all currently active plugins (deferring safely if inside a callback). */
+  // Shuts down and unloads all active plugins, deferring safely if invoked
+  // while `m_callbackDepth > 0`.
   void unloadAll();
 
-  /** @brief Returns status records for all discovered plugins (both active and rejected/disabled/untrusted). */
+  // Returns status records for every discovered plugin, including rejected,
+  // disabled, and untrusted entries.
   const QVector<LoadedPluginInfo>& plugins() const noexcept { return m_pluginInfos; }
 
-  /**
-   * @brief Re-hashes discovered binaries and re-resolves `plugins-lock.toml` / `plugins.toml` metadata without `dlclose`.
-   * @return True when one or more discovered plugin binaries changed `SHA-256` on disk (marking `requiresRestart`).
-   */
+  // Re-hashes discovered binaries and refreshes `plugins-lock.toml` and
+  // `plugins.toml` provenance without invoking `dlclose()`.
+  //
+  // Returns true when one or more discovered binaries changed SHA-256 on disk,
+  // marking those entries with `requiresRestart = true`.
   bool refreshInstalledLockMetadata();
 
-  /**
-   * @brief Inspects @p canonicalSoPath on POSIX/ELF for defined `STB_GNU_UNIQUE` (`'u'`) dynamic symbols.
-   * @return True when the shared object exports `STB_GNU_UNIQUE` symbols that prevent Linux `dlclose()` unmapping.
-   */
+  // Inspects `canonicalSoPath` on POSIX/ELF for defined `STB_GNU_UNIQUE` (`'u'`)
+  // dynamic symbols that prevent glibc `dlclose()` from unmapping the library.
   static bool hasGnuUniqueSymbols(const QString& canonicalSoPath);
 
-  /** @brief Returns true if any active or previously `dlopen`-pinned existing plugin on disk had `STB_GNU_UNIQUE` symbols. */
+  // Returns true if any active or previously `dlopen`-pinned plugin on disk
+  // exports `STB_GNU_UNIQUE` symbols.
   bool hasLoadedGnuUniquePlugins() const;
 
-  /** @brief Returns the active process/rank count from the bound `GdbRankCoordinator` (`0` when idle). */
+  // Returns the active process or rank count from the bound
+  // `GdbRankCoordinator` (`0` when idle or unbound).
   int activeCoordinatorRankCount() const;
 
-  /**
-   * @brief Hot-reloads all discovered plugins in-place and replays `on_session_start` when an MPI session is active.
-   * @param activeSessionRankCount Active rank count (`> 0` replays `notifySessionStarted` onto newly loaded plugins).
-   * @return Number of active loaded plugins, or `-1` if refused because `m_callbackDepth > 0`.
-   */
+  // Hot-reloads all discovered plugins in place and replays `on_session_start`
+  // when `activeSessionRankCount > 0`.
+  //
+  // Returns the active loaded plugin count, or `-1` if refused because a
+  // plugin callback is currently executing (`m_callbackDepth > 0`).
   int hotReloadPlugins(int activeSessionRankCount);
 
-  /** @brief Returns formatted load diagnostic strings (`Loaded <Name> <Version> (<Commit>) [ABI x.y]`) from the latest scan. */
+  // Returns formatted load diagnostic lines from the latest discovery pass.
   const QStringList& loadDiagnostics() const noexcept { return m_loadDiagnostics; }
 
-  /** @brief Dispatches `on_session_start` to every active plugin that defines the hook. */
+  // Dispatches `on_session_start` with `rankCount` to every active plugin that
+  // defines the hook.
   void notifySessionStarted(int32_t rankCount);
 
-  /** @brief Alias for `notifySessionStarted(rankCount)`. */
+  // Alias for `notifySessionStarted(rankCount)`.
   void notifySessionStart(int32_t rankCount) { notifySessionStarted(rankCount); }
 
-  /** @brief Dispatches `on_rank_stopped` serially via a FIFO queue to prevent nested `QEventLoop` recursion. */
+  // Dispatches `on_rank_stopped` serially through `m_pendingStops` so nested
+  // Qt event loops inside a plugin callback cannot re-enter stop handlers out
+  // of order.
   void notifyRankStopped(const GridLockStopInfo& stopInfo);
 
-  /** @brief Convenience overload building `GridLockStopInfo` and dispatching `on_rank_stopped`. */
+  // Builds a `GridLockStopInfo` from Qt strings and dispatches
+  // `on_rank_stopped` through the serialized FIFO queue.
   void notifyRankStopped(int32_t rank,
                          const QString& file,
                          int32_t line,
@@ -197,17 +241,19 @@ class PluginManager : public QObject {
                          uint64_t pcAddress = 0u,
                          const QString& reason = QStringLiteral("stopped"));
 
-  /** @brief Dispatches `on_session_end` to every active plugin that defines the hook. */
+  // Dispatches `on_session_end` to every active plugin that defines the hook.
   void notifySessionEnded();
 
-  /** @brief Broadcasts `on_theme_changed` with @p theme to every active plugin that defines the hook. */
+  // Broadcasts `on_theme_changed` with `theme` to every active plugin that
+  // defines the hook.
   void notifyThemeChanged(const GridLockThemeInfo& theme);
 
  signals:
-  /** @brief Emitted whenever the discovered/enabled/trusted plugin list changes. */
+  // Emitted whenever the discovered, enabled, or trusted plugin list changes.
   void pluginsChanged();
 
-  /** @brief Emitted at the start of teardown before `PluginHostBridge` and plugins are destroyed. */
+  // Emitted at the start of `~PluginManager()` before `PluginHostBridge` and
+  // active plugins are torn down.
   void aboutToDestroy();
 
  private:

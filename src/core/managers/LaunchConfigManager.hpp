@@ -16,55 +16,64 @@
 
 namespace gridlock::core {
 
-/**
- * @struct LaunchConfiguration
- * @brief Named Run/Debug launch profile persisted in `<workspace>/.gridlock/settings.toml`.
- */
+// Named Run/Debug launch profile persisted under `[[launch_config]]` in `.gridlock/settings.toml`.
 struct LaunchConfiguration {
+  // Stable unique identifier within the workspace (UUID or slug).
   QString id;
+  // Human-readable profile label shown in the toolbar launch selector.
   QString name;
+  // Target executable path (absolute or relative to the workspace root).
   QString targetBinary;
+  // Command-line arguments forwarded to the target executable.
   QString programArgs;
+  // Working directory used when launching the target (defaults to workspace root if empty).
   QString workingDirectory;
+  // Target process environment variable overrides (`KEY -> VALUE`).
   QHash<QString, QString> environmentMap;
+  // Number of MPI ranks launched by this profile (`>= 1`).
   int mpiRanks = 1;
+  // Extra CLI flags forwarded to the MPI launcher (`mpiexec`/`mpirun`).
   QString mpiArgs;
+  // Preloads `libgridlock_pmpi.so` for MPI message-queue inspection when true.
   bool enablePmpiQueueSidecar = false;
+  // Active build profile (`Debug`, `Release`, `RelWithDebInfo`, or `Sanitizers`).
   QString buildProfile = QStringLiteral("Debug");
 
-  /** @brief Serializes `environmentMap` into newline-separated `KEY=VALUE` lines. */
+  // Serializes `environmentMap` into sorted newline-separated `KEY=VALUE` lines.
   QString serializedEnvironment() const;
 };
 
-/**
- * @class LaunchConfigManager
- * @brief Singleton manager reading/writing `[[launch_config]]` arrays atomically via `QSaveFile`.
- */
+// Singleton manager reading and writing workspace `[[launch_config]]` TOML profiles.
+// Saves atomically via `QSaveFile` while preserving unknown TOML tables in
+// `.gridlock/settings.toml`, migrates legacy single-target `ProjectSettings`
+// automatically on first load, and keeps `ConfigManager::loadProjectSettings()`
+// synchronized with the active configuration.
 class LaunchConfigManager {
  public:
+  // Returns the process-wide `LaunchConfigManager` singleton instance.
   static LaunchConfigManager& instance();
 
-  /** @brief Parses newline-separated `KEY=VALUE` lines (supporting quoted values and `=` inside values). */
+  // Parses newline-separated `KEY=VALUE` lines, preserving quoted values and embedded `=`.
   static QHash<QString, QString> parseEnvironmentLines(const QString& raw);
 
-  /** @brief Serializes @p envMap into sorted `KEY=VALUE` lines. */
+  // Serializes `envMap` into deterministically sorted `KEY=VALUE` lines.
   static QString serializeEnvironmentMap(const QHash<QString, QString>& envMap);
 
-  /** @brief Loads all `[[launch_config]]` entries for @p workspacePath, migrating legacy `ProjectSettings` if empty. */
+  // Loads all launch profiles for `workspacePath`, migrating legacy settings if absent.
   QList<LaunchConfiguration> loadForWorkspace(const QString& workspacePath) const;
 
-  /** @brief Persists @p configs and @p activeId atomically into `<workspacePath>/.gridlock/settings.toml`, preserving unknown TOML tables. */
+  // Atomically persists `configs` and `activeId` to `.gridlock/settings.toml`, preserving unknown tables.
   bool saveForWorkspace(const QString& workspacePath,
                         const QList<LaunchConfiguration>& configs,
                         const QString& activeId = QString()) const;
 
-  /** @brief Returns the active launch configuration ID for @p workspacePath. */
+  // Returns the persisted active launch profile ID for `workspacePath` (empty if unset).
   QString activeConfigId(const QString& workspacePath) const;
 
-  /** @brief Sets @p configId as active for @p workspacePath and synchronizes `ConfigManager` project settings. */
+  // Activates `configId` for `workspacePath` and mirrors it into `ConfigManager` project settings.
   bool setActiveConfigId(const QString& workspacePath, const QString& configId) const;
 
-  /** @brief Returns the active LaunchConfiguration for @p workspacePath (or the migrated default). */
+  // Returns the active `LaunchConfiguration` for `workspacePath`, or a migrated default.
   LaunchConfiguration activeConfig(const QString& workspacePath) const;
 
  private:
