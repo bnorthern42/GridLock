@@ -9,6 +9,7 @@
 #include "../../../core/managers/ThemeManager.hpp"
 
 #include <QColor>
+#include <QFontMetrics>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QPalette>
@@ -188,14 +189,24 @@ void AppearanceSettingsPage::updateSwatchPreview(const QString& themeId) {
         const QString bdrHex = (lum >= 145.0) ? bgColor.darker(128).name() : bgColor.lighter(145).name();
         const QColor fgColor(fgHex);
 
+        const QFont uiF = gridlock::core::ThemeManager::uiFont();
+        const qreal chipPt = (std::max)(8.5, uiF.pointSizeF() - 0.5);
+        QFont chipFont = uiF;
+        chipFont.setPointSizeF(chipPt);
+        chipFont.setWeight(QFont::DemiBold);
+        const QFontMetrics chipFm(chipFont);
+        const int chipH = (std::max)(26, chipFm.height() + 10);
+        const int chipMinW = (std::max)(74, chipFm.horizontalAdvance(roles[i]) + 24);
+
         // Display ONLY clean role name inside the rounded pill chip, with hex in tooltip.
         m_swatchBoxes[i]->setText(roles[i]);
-        m_swatchBoxes[i]->setFixedHeight(26);
-        m_swatchBoxes[i]->setMinimumWidth(82);
-        const qreal chipPt = (std::max)(9.5, gridlock::core::ThemeManager::uiFont().pointSizeF() - 0.5);
+        m_swatchBoxes[i]->setMinimumHeight(chipH);
+        m_swatchBoxes[i]->setMaximumHeight(QWIDGETSIZE_MAX);
+        m_swatchBoxes[i]->setMinimumWidth(chipMinW);
+        m_swatchBoxes[i]->setMaximumWidth(QWIDGETSIZE_MAX);
         m_swatchBoxes[i]->setStyleSheet(
             QStringLiteral("background-color: %1; color: %2; border: 1px solid %3; "
-                           "border-radius: 6px; padding: 4px 10px; min-width: 68px; max-width: 84px; "
+                           "border-radius: 6px; padding: 3px 10px; "
                            "font-size: %4pt; font-weight: 600;")
                 .arg(sw[i], fgHex, bdrHex, QString::number(chipPt, 'g', 4)));
         QPalette swPal = m_swatchBoxes[i]->palette();

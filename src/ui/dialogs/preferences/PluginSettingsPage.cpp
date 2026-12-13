@@ -14,7 +14,7 @@
 #include <QDialog>
 #include <QDir>
 #include <QFileInfo>
-#include <QFontDatabase>
+#include <QFontMetrics>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -37,6 +37,7 @@
 #include "../../../core/plugins/loader/PluginManifestParser.hpp"
 #include "../../EditorTabManager.hpp"
 #include "../../mainwindow/MainWindow.hpp"
+#include "../../widgets/EmptyStateItemView.hpp"
 
 namespace gridlock::ui {
 
@@ -53,10 +54,13 @@ using gridlock::core::plugins::PluginUpdateTarget;
 
 class CompilerLogHighlighter final : public QSyntaxHighlighter {
  public:
-  explicit CompilerLogHighlighter(QTextDocument* doc) : QSyntaxHighlighter(doc) {
-    m_errFmt.setForeground(QColor(QStringLiteral("#ef4444"))); m_errFmt.setFontWeight(QFont::Bold);
-    m_warnFmt.setForeground(QColor(QStringLiteral("#f59e0b"))); m_warnFmt.setFontWeight(QFont::DemiBold);
-    m_stepFmt.setForeground(QColor(QStringLiteral("#38bdf8"))); m_stepFmt.setFontWeight(QFont::Bold);
+  explicit CompilerLogHighlighter(QTextDocument* doc) : QSyntaxHighlighter(doc) { refreshColors(); }
+  void refreshColors() {
+    const auto pal = gridlock::core::managers::ThemeManager::activePalette();
+    m_errFmt.setForeground(QColor(pal.errorHex)); m_errFmt.setFontWeight(QFont::Bold);
+    m_warnFmt.setForeground(QColor(pal.warningHex)); m_warnFmt.setFontWeight(QFont::DemiBold);
+    m_stepFmt.setForeground(QColor(pal.infoHex)); m_stepFmt.setFontWeight(QFont::Bold);
+    rehighlight();
   }
 
  protected:
@@ -109,13 +113,15 @@ PluginUpdateTarget makeUpdateTarget(const LoadedPluginInfo& info) {
 void applyPrimaryAccentButtonStyle(QPushButton* btn) {
   if (!btn) return;
   const auto pal = gridlock::core::managers::ThemeManager::activePalette();
+  const QFont uiF = gridlock::core::ThemeManager::uiFont();
+  const QString uiPt = QString::number(uiF.pointSizeF(), 'g', 4);
+  const QString minH = QString::number((std::max)(24, QFontMetrics(uiF).height() + 8));
   btn->setStyleSheet(QStringLiteral(
       "QPushButton { background-color: %1; color: %2; border: 1px solid %1; "
-      "font-size: 10pt; font-weight: 600; text-transform: none; padding: 2px 16px; border-radius: 4px; "
-      "min-height: 22px; max-height: 26px; }"
-      "QPushButton:hover { background-color: %1; color: %2; border: 1px solid %3; }"
+      "font-size: %6pt; font-weight: 600; text-transform: none; padding: 2px 16px; border-radius: 4px; min-height: %7px; }"
+      "QPushButton:hover, QPushButton:focus { background-color: %1; color: %2; border: 1.5px solid %3; }"
       "QPushButton:disabled { background-color: %4; color: %5; border: 1px solid %4; }")
-                         .arg(pal.accentHex, pal.accentTextHex, pal.textHex, pal.headerHex, pal.disabledTextHex));
+                         .arg(pal.accentHex, pal.accentTextHex, pal.textHex, pal.headerHex, pal.disabledTextHex, uiPt, minH));
 }
 
 QWidget* makeCenteredCheckboxCell(QTableWidget* parent, QCheckBox** outCheck, const QString& objName,
@@ -212,12 +218,8 @@ QWidget* PluginSettingsPage::createInstalledTab(QWidget* parent) {
   m_installedStatusLabel->setWordWrap(true); m_installedStatusLabel->setVisible(false);
   lay->addWidget(m_installedStatusLabel);
 
-  const auto bannerPal = gridlock::core::managers::ThemeManager::activePalette();
   m_restartBanner = new QFrame(tab);
   m_restartBanner->setObjectName(QStringLiteral("pluginRestartBanner"));
-  m_restartBanner->setStyleSheet(QStringLiteral(
-      "QFrame#pluginRestartBanner { background-color: %1; border: 1px solid %2; border-radius: 5px; }")
-                                     .arg(bannerPal.warningBgHex, bannerPal.warningHex));
   auto* bannerLay = new QHBoxLayout(m_restartBanner);
   bannerLay->setContentsMargins(12, 8, 12, 8); bannerLay->setSpacing(10);
   m_restartBannerLabel = new QLabel(
@@ -239,22 +241,21 @@ QWidget* PluginSettingsPage::createInstalledTab(QWidget* parent) {
   m_restartBanner->setVisible(false);
   lay->addWidget(m_restartBanner);
 
-  m_pluginTable = new QTableWidget(0, 8, tab);
+  m_pluginTable = new EmptyStateItemView<QTableWidget>(
+      []() { return QObject::tr("No native plugins installed yet.\nOpen the 'Install from Git' tab to clone and build a plugin, or place .so/.dylib/.dll files in a plugin directory."); },
+      0, 8, tab);
   m_pluginTable->setObjectName(QStringLiteral("pluginsTableWidget"));
-  m_pluginTable->setHorizontalHeaderLabels({tr("Global"), tr("Workspace"), tr("Name"), tr("Version"),
-                                           tr("Scope / ABI"), tr("Status"), tr("Trust"), tr("Update")});
+  m_pluginTable->setHorizontalHeaderLabels({tr("Global"), tr("Workspace"), tr("Name"), tr("Version"), tr("Scope / ABI"), tr("Status"), tr("Trust"), tr("Update")});
+  const QFont uiF = gridlock::core::ThemeManager::uiFont();
   m_pluginTable->verticalHeader()->setVisible(false);
-  m_pluginTable->verticalHeader()->setDefaultSectionSize(32);
+  m_pluginTable->verticalHeader()->setDefaultSectionSize((std::max)(32, QFontMetrics(uiF).height() + 14));
   m_pluginTable->setSelectionBehavior(QAbstractItemView::SelectRows);
   m_pluginTable->setSelectionMode(QAbstractItemView::SingleSelection);
   m_pluginTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
   m_pluginTable->setAlternatingRowColors(true); m_pluginTable->setWordWrap(false);
   m_pluginTable->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
-  const QString tblPtStr = QString::number((std::max)(9.5, gridlock::core::ThemeManager::uiFont().pointSizeF() - 0.5), 'g', 4);
-  m_pluginTable->setStyleSheet(QStringLiteral(
-      "QTableWidget#pluginsTableWidget { font-size: %1pt; } "
-      "QTableWidget#pluginsTableWidget::item { padding: 2px 5px; } "
-      "QTableWidget#pluginsTableWidget QHeaderView::section { padding: 3px 5px; font-size: %1pt; }").arg(tblPtStr));
+  const QString tblPtStr = QString::number((std::max)(8.5, uiF.pointSizeF() - 0.5), 'g', 4);
+  m_pluginTable->setStyleSheet(QStringLiteral("QTableWidget#pluginsTableWidget { font-size: %1pt; } QTableWidget#pluginsTableWidget::item { padding: 2px 5px; } QTableWidget#pluginsTableWidget QHeaderView::section { padding: 3px 5px; font-size: %1pt; }").arg(tblPtStr));
   m_pluginTable->setMinimumHeight(240);
 
   QHeaderView* hdr = m_pluginTable->horizontalHeader();
@@ -366,16 +367,18 @@ QWidget* PluginSettingsPage::createGitInstallTab(QWidget* parent) {
   m_compilerLogView = new QPlainTextEdit(tab);
   m_compilerLogView->setObjectName(QStringLiteral("pluginCompilerLogView"));
   m_compilerLogView->setReadOnly(true);
-  m_compilerLogView->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+  m_compilerLogView->setFont(gridlock::core::ThemeManager::codeFont());
   m_compilerLogView->setMinimumHeight(200);
   m_compilerLogView->setPlaceholderText(tr("Compiler output, warnings, and errors will stream here..."));
-  (void)new CompilerLogHighlighter(m_compilerLogView->document());
+  auto* logHighlighter = new CompilerLogHighlighter(m_compilerLogView->document());
   lay->addWidget(m_compilerLogView, 1);
 
   updateGitRepoPlaceholder();
   connect(&gridlock::core::managers::ThemeManager::instance(), &gridlock::core::managers::ThemeManager::themeModeChanged,
-          this, [this](bool) {
+          this, [this, logHighlighter](bool) {
             for (auto* b : {m_cloneBuildBtn, m_updateAllBtn, m_hotReloadBtn}) applyPrimaryAccentButtonStyle(b);
+            if (m_compilerLogView) m_compilerLogView->setFont(gridlock::core::ThemeManager::codeFont());
+            if (logHighlighter) logHighlighter->refreshColors();
           });
   connect(m_gitHostCombo, &QComboBox::currentIndexChanged, this, [this](int) { updateGitRepoPlaceholder(); });
   connect(m_cloneBuildBtn, &QPushButton::clicked, this, &PluginSettingsPage::onCloneOrCancelClicked);
@@ -450,20 +453,13 @@ void PluginSettingsPage::startPluginUpdates(const QVector<PluginUpdateTarget>& t
   if (!m_installer || m_installer->isRunning() || targets.isEmpty()) return;
   if (m_compilerLogView) m_compilerLogView->clear();
   if (m_installRestartBtn) m_installRestartBtn->setVisible(false);
-  if (m_installedStatusLabel) {
-    m_installedStatusLabel->setText(tr("Updating %1 plugin(s)...").arg(targets.size()));
-    m_installedStatusLabel->setVisible(true);
-  }
+  if (m_installedStatusLabel) { m_installedStatusLabel->setText(tr("Updating %1 plugin(s)...").arg(targets.size())); m_installedStatusLabel->setVisible(true); }
   if (!m_installer->startUpdatePlugins(targets)) return;
   if (m_cloneBuildBtn) m_cloneBuildBtn->setText(tr("Cancel"));
   if (m_syncManifestBtn) m_syncManifestBtn->setEnabled(false);
   if (m_updateAllBtn) m_updateAllBtn->setEnabled(false);
   if (m_reloadBtn) m_reloadBtn->setEnabled(false);
-  if (m_pluginTable) {
-    for (int r = 0; r < m_pluginTable->rowCount(); ++r) {
-      if (QWidget* w = m_pluginTable->cellWidget(r, 7)) w->setEnabled(false);
-    }
-  }
+  if (m_pluginTable) for (int r = 0; r < m_pluginTable->rowCount(); ++r) if (QWidget* w = m_pluginTable->cellWidget(r, 7)) w->setEnabled(false);
 }
 
 void PluginSettingsPage::onInstallFinished(const PluginBuildResult& result) {
@@ -700,16 +696,14 @@ void PluginSettingsPage::refreshTable() {
     m_pluginTable->setItem(row, 4, makeCell(QStringLiteral("%1 · %2").arg(isWs ? tr("Workspace") : tr("Global"), abiText)));
     m_pluginTable->setItem(row, 5, makeCell(QString()));
 
+    const int cellBtnH = (std::max)(24, QFontMetrics(gridlock::core::ThemeManager::uiFont()).height() + 6);
     if (isWs && !abiRejected) {
       auto* trustBtn = new QPushButton(m_pluginTable);
       trustBtn->setObjectName(QStringLiteral("pluginTrustBtn_") + info.id);
-      trustBtn->setMinimumHeight(24);
+      trustBtn->setMinimumHeight(cellBtnH);
       m_pluginTable->setCellWidget(row, 6, trustBtn);
       connect(trustBtn, &QPushButton::clicked, this, [this, row, rowKey]() {
-        if (m_stagedStates.contains(rowKey)) {
-          m_stagedStates[rowKey].workspaceTrusted = !m_stagedStates[rowKey].workspaceTrusted;
-          updateRowPreview(row, rowKey);
-        }
+        if (m_stagedStates.contains(rowKey)) { m_stagedStates[rowKey].workspaceTrusted = !m_stagedStates[rowKey].workspaceTrusted; updateRowPreview(row, rowKey); }
       });
     } else {
       m_pluginTable->setItem(row, 6, makeCell(isWs ? tr("Rejected") : tr("User Global")));
@@ -718,17 +712,13 @@ void PluginSettingsPage::refreshTable() {
     const QString btnSuffix = !info.id.isEmpty() ? info.id : QFileInfo(info.libraryPath).completeBaseName();
     auto* updateBtn = new QPushButton(tr("Update"), m_pluginTable);
     updateBtn->setObjectName(QStringLiteral("pluginUpdateBtn_") + btnSuffix);
-    updateBtn->setMinimumSize(82, 24);
+    updateBtn->setMinimumSize(82, cellBtnH);
     updateBtn->setStyleSheet(QStringLiteral("QPushButton { padding: 2px 8px; }"));
     const bool hasGitSource = !info.gitRepo.isEmpty();
     updateBtn->setEnabled(hasGitSource && !installerBusy);
-    updateBtn->setToolTip(hasGitSource ? tr("Re-clone and rebuild from %1").arg(info.gitRepo)
-                                       : QStringLiteral("Local binary (no Git source)"));
+    updateBtn->setToolTip(hasGitSource ? tr("Re-clone and rebuild from %1").arg(info.gitRepo) : QStringLiteral("Local binary (no Git source)"));
     m_pluginTable->setCellWidget(row, 7, updateBtn);
-    if (hasGitSource) {
-      connect(updateBtn, &QPushButton::clicked, this,
-              [this, target = makeUpdateTarget(info)]() { startPluginUpdates({target}); });
-    }
+    if (hasGitSource) connect(updateBtn, &QPushButton::clicked, this, [this, target = makeUpdateTarget(info)]() { startPluginUpdates({target}); });
 
     connect(globalChk, &QCheckBox::toggled, this, [this, row, rowKey](bool checked) {
       if (m_stagedStates.contains(rowKey)) { m_stagedStates[rowKey].globalEnabled = checked; updateRowPreview(row, rowKey); }

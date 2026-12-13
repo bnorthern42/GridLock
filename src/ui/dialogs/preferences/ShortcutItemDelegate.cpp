@@ -42,8 +42,7 @@ void ShortcutItemDelegate::paint(QPainter* painter, const QStyleOptionViewItem& 
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing, true);
 
-    QFont badgeFont = opt.font;
-    badgeFont.setPixelSize(12);
+    QFont badgeFont = gridlock::core::ThemeManager::uiFont();
     badgeFont.setWeight(assigned ? QFont::DemiBold : QFont::Normal);
     painter->setFont(badgeFont);
 
@@ -60,7 +59,7 @@ void ShortcutItemDelegate::paint(QPainter* painter, const QStyleOptionViewItem& 
 
     const QFontMetrics fm(badgeFont);
     const int pillW = std::clamp(fm.horizontalAdvance(text) + 18, 34, (std::max)(34, avail.width()));
-    const int pillH = (std::min)(24, (std::max)(18, avail.height()));
+    const int pillH = (std::min)((std::max)(20, avail.height()), (std::max)(20, fm.height() + 8));
     const QRectF pillRect(avail.left(), avail.center().y() - pillH / 2.0 + 0.5, pillW, pillH);
 
     const QColor btnCol = opt.palette.color(QPalette::Button);
@@ -92,11 +91,17 @@ KeySequenceRecorderWidget::KeySequenceRecorderWidget(QWidget* parent) : QFrame(p
     wp.setColor(QPalette::Base, QColor(pal.canvasHex));
     wp.setColor(QPalette::WindowText, QColor(pal.textHex));
     setPalette(wp);
+    const QFont uiF = gridlock::core::ThemeManager::uiFont();
+    const QFontMetrics uiFm(uiF);
+    const QString uiPt = QString::number(uiF.pointSizeF(), 'g', 4);
+    const QString btnPt = QString::number(uiF.pointSizeF() + 1.0, 'g', 4);
+    const int clearSz = (std::max)(20, uiFm.height() + 4);
     setStyleSheet(QStringLiteral(
         "QFrame { background-color: %1; border: 1.5px solid %3; border-radius: 4px; padding: 0px; margin: 0px; min-height: 0px; }"
-        "QLabel { background: transparent; border: none; color: %2; font-size: 9pt; font-weight: 600; padding: 0px; margin: 0px; min-height: 0px; }"
-        "QToolButton { background: transparent; border: none; color: %2; font-size: 10.5pt; font-weight: 600; padding: 0px; margin: 0px; min-width: 18px; max-width: 20px; min-height: 18px; max-height: 20px; }"
-        "QToolButton:hover, QToolButton:focus { color: %3; border: 1px solid %3; border-radius: 3px; }").arg(pal.canvasHex, pal.textHex, pal.accentHex));
+        "QLabel { background: transparent; border: none; color: %2; font-size: %4pt; font-weight: 600; padding: 0px; margin: 0px; min-height: 0px; }"
+        "QToolButton { background: transparent; border: none; color: %2; font-size: %5pt; font-weight: 600; padding: 0px; margin: 0px; min-width: %6px; min-height: %6px; }"
+        "QToolButton:hover, QToolButton:focus { color: %3; border: 1px solid %3; border-radius: 3px; }")
+                      .arg(pal.canvasHex, pal.textHex, pal.accentHex, uiPt, btnPt, QString::number(clearSz)));
     ensurePolished();
     setAttribute(Qt::WA_StyledBackground, true);
     setAutoFillBackground(true);
@@ -109,7 +114,7 @@ KeySequenceRecorderWidget::KeySequenceRecorderWidget(QWidget* parent) : QFrame(p
     m_clearBtn = new QToolButton(this);
     m_clearBtn->setText(QStringLiteral("×"));
     m_clearBtn->setToolTip(tr("Clear shortcut"));
-    m_clearBtn->setFixedSize(20, 20);
+    m_clearBtn->setFixedSize(clearSz, clearSz);
     m_clearBtn->setFocusPolicy(Qt::TabFocus);
     m_clearBtn->setCursor(Qt::PointingHandCursor);
     connect(m_clearBtn, &QToolButton::clicked, this, [this]() { setKeySequence(QKeySequence()); });

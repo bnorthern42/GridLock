@@ -16,14 +16,18 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFontMetrics>
+#include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QScrollArea>
 #include <QSpinBox>
 #include <QTableWidget>
 #include <QTemporaryDir>
+#include <QTextBlock>
+#include <QTextLayout>
 #include <QTimer>
 #include <QToolButton>
 #include <QTreeWidget>
@@ -435,4 +439,77 @@ void TestMainWindowUI::testStructLayoutDialogChromeCloseAndAutocomplete() {
     QTest::mouseClick(closeBtn, Qt::LeftButton);
     QApplication::processEvents();
     QVERIFY(!dlg.isVisible());
+
+    // UX-083, UX-084, UX-085, UX-103 & UX-104: PreferencesDialog live theme preview, font-scaled sidebar/controls,
+    // CompilerLogHighlighter live polarity refresh, and Docset Auto-Detect status label feedback.
+    {
+        auto& tm = gridlock::core::ThemeManager::instance();
+        const QString origTheme = tm.activeThemeId();
+        auto restoreTheme = qScopeGuard([&]() { tm.applyTheme(origTheme, false); });
+
+        tm.applyTheme(QStringLiteral("gridlock_slate"), false);
+        const auto lightPal = tm.paletteForTheme(QStringLiteral("daylight_light"));
+
+        gridlock::ui::PreferencesDialog prefs;
+        prefs.show();
+        QApplication::processEvents();
+
+        auto* catTree = prefs.findChild<QTreeWidget*>(QStringLiteral("preferencesCategoryTree"));
+        auto* shellNotice = prefs.findChild<QLabel*>(QStringLiteral("terminalShellRestartNoticeLabel"));
+        auto* conflictLbl = prefs.findChild<QLabel*>(QStringLiteral("keybindingsConflictLabel"));
+        auto* slurmWarn = prefs.findChild<QLabel*>(QStringLiteral("slurmExperimentalWarningLabel"));
+        auto* restartBanner = prefs.findChild<QFrame*>(QStringLiteral("pluginRestartBanner"));
+        auto* compilerLog = prefs.findChild<QPlainTextEdit*>(QStringLiteral("pluginCompilerLogView"));
+        auto* updateAllBtn = prefs.findChild<QPushButton*>(QStringLiteral("pluginUpdateAllBtn"));
+        auto* keyTable = prefs.findChild<QTableWidget*>(QStringLiteral("keybindingsTable"));
+        auto* detectZealBtn = prefs.findChild<QPushButton*>(QStringLiteral("docsetDetectZealBtn"));
+        auto* detectStatus = prefs.findChild<QLabel*>(QStringLiteral("docsetDetectStatusLabel"));
+        QVERIFY(catTree && shellNotice && conflictLbl && slurmWarn && restartBanner &&
+                compilerLog && updateAllBtn && keyTable && detectZealBtn && detectStatus);
+
+        // UX-083: Semantic role properties with no frozen inline stylesheets.
+        QCOMPARE(shellNotice->property("role").toString(), QStringLiteral("warning"));
+        QCOMPARE(conflictLbl->property("role").toString(), QStringLiteral("warning"));
+        QCOMPARE(slurmWarn->property("role").toString(), QStringLiteral("error"));
+        QVERIFY(shellNotice->styleSheet().isEmpty());
+        QVERIFY(conflictLbl->styleSheet().isEmpty());
+        QVERIFY(slurmWarn->styleSheet().isEmpty());
+        QVERIFY(restartBanner->styleSheet().isEmpty());
+
+        // UX-084: Font-scaled resizable sidebar with visible :focus border ring.
+        QVERIFY(catTree->minimumWidth() < catTree->maximumWidth());
+        QVERIFY(catTree->styleSheet().contains(QStringLiteral(":focus")));
+        QVERIFY(!catTree->styleSheet().contains(QStringLiteral("outline: none")));
+
+        // UX-103: Uncapped plugin primary button height and interactive/scaled shortcut column.
+        QVERIFY(!updateAllBtn->styleSheet().contains(QStringLiteral("max-height: 26px")));
+        QCOMPARE(keyTable->horizontalHeader()->sectionResizeMode(2), QHeaderView::Interactive);
+        QVERIFY(keyTable->columnWidth(2) >= 200);
+
+        // UX-085 & UX-083: Live theme preview updates dialog semantic QSS and CompilerLogHighlighter formats.
+        compilerLog->setPlainText(QStringLiteral("==> Building plugin\nerror: failed symbol\nwarning: unused"));
+        tm.applyTheme(QStringLiteral("daylight_light"), false);
+        QApplication::processEvents();
+        QVERIFY(prefs.styleSheet().contains(lightPal.mutedTextHex, Qt::CaseInsensitive));
+        QVERIFY(prefs.styleSheet().contains(lightPal.warningHex, Qt::CaseInsensitive));
+        QVERIFY(prefs.styleSheet().contains(lightPal.errorHex, Qt::CaseInsensitive));
+        QVERIFY(prefs.styleSheet().contains(lightPal.warningBgHex, Qt::CaseInsensitive));
+
+        const QTextBlock stepBlk = compilerLog->document()->findBlockByNumber(0);
+        const QTextBlock errBlk = compilerLog->document()->findBlockByNumber(1);
+        const QTextBlock warnBlk = compilerLog->document()->findBlockByNumber(2);
+        QVERIFY(stepBlk.layout() && !stepBlk.layout()->formats().isEmpty());
+        QVERIFY(errBlk.layout() && !errBlk.layout()->formats().isEmpty());
+        QVERIFY(warnBlk.layout() && !warnBlk.layout()->formats().isEmpty());
+        QCOMPARE(stepBlk.layout()->formats().first().format.foreground().color(), QColor(lightPal.infoHex));
+        QCOMPARE(errBlk.layout()->formats().first().format.foreground().color(), QColor(lightPal.errorHex));
+        QCOMPARE(warnBlk.layout()->formats().first().format.foreground().color(), QColor(lightPal.warningHex));
+
+        // UX-104: Clicking Auto-Detect Zeal Docsets always surfaces visible status text.
+        detectZealBtn->click();
+        QApplication::processEvents();
+        QVERIFY(!detectStatus->isHidden());
+        QVERIFY(!detectStatus->text().trimmed().isEmpty());
+        prefs.reject();
+    }
 }

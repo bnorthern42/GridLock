@@ -57,11 +57,8 @@ HpcSettingsPage::HpcSettingsPage(QWidget* parent)
         titleLbl->setObjectName(QStringLiteral("heading"));
         cardLayout->addWidget(titleLbl);
 
-        const auto subPal = gridlock::core::ThemeManager::activePalette();
-        const qreal subPt = (std::max)(9.5, gridlock::core::ThemeManager::uiFont().pointSizeF() - 0.5);
         auto* subLbl = new QLabel(subtitle, card);
-        subLbl->setStyleSheet(QStringLiteral("color: %1; font-size: %2pt;")
-                                  .arg(subPal.textHex, QString::number(subPt, 'g', 4)));
+        subLbl->setProperty("role", QStringLiteral("formNote"));
         subLbl->setWordWrap(true);
         cardLayout->addWidget(subLbl);
 
@@ -108,13 +105,10 @@ HpcSettingsPage::HpcSettingsPage(QWidget* parent)
     hostsRow->addWidget(browseBtn);
     hostsCol->addLayout(hostsRow);
 
-    const auto hpcPal = gridlock::core::ThemeManager::activePalette();
-    const qreal hintPt = (std::max)(9.5, gridlock::core::ThemeManager::uiFont().pointSizeF() - 0.5);
     auto* hostsHint = new QLabel(
         tr("Optional hostfile override passed to mpirun via --hostfile."),
         hostsContainer);
-    hostsHint->setStyleSheet(QStringLiteral("color: %1; font-size: %2pt; margin-top: 2px;")
-                                 .arg(hpcPal.textHex, QString::number(hintPt, 'g', 4)));
+    hostsHint->setProperty("role", QStringLiteral("formNote"));
     hostsHint->setWordWrap(true);
     hostsCol->addWidget(hostsHint);
     mpiForm->addRow(tr("MPI Hosts File:"), hostsContainer);
@@ -154,7 +148,7 @@ HpcSettingsPage::HpcSettingsPage(QWidget* parent)
 
     m_portValidationLabel = new QLabel(this);
     m_portValidationLabel->setObjectName(QStringLiteral("baseGdbserverPortValidationLabel"));
-    m_portValidationLabel->setStyleSheet(QStringLiteral("color: %1; font-weight: bold;").arg(hpcPal.errorHex));
+    m_portValidationLabel->setProperty("role", QStringLiteral("error"));
     m_portValidationLabel->setWordWrap(true);
     m_portValidationLabel->setVisible(false);
     remoteForm->addRow(QString(), m_portValidationLabel);
@@ -187,7 +181,7 @@ HpcSettingsPage::HpcSettingsPage(QWidget* parent)
 
     m_slurmWarningLabel = new QLabel(tr("Experimental, untested, not responsible for breakage"), slurmOptInWidget);
     m_slurmWarningLabel->setObjectName(QStringLiteral("slurmExperimentalWarningLabel"));
-    m_slurmWarningLabel->setStyleSheet(QStringLiteral("color: %1; font-weight: bold;").arg(hpcPal.errorHex));
+    m_slurmWarningLabel->setProperty("role", QStringLiteral("error"));
     m_slurmWarningLabel->setContentsMargins(0, 0, 0, 0);
     m_slurmWarningLabel->setWordWrap(true);
     slurmOptInLayout->addWidget(m_slurmWarningLabel);
@@ -207,8 +201,7 @@ HpcSettingsPage::HpcSettingsPage(QWidget* parent)
     auto* footerNote = new QLabel(
         tr("Changes are applied on the <b>next</b> debug session launch."),
         this);
-    footerNote->setStyleSheet(QStringLiteral("color: %1; font-size: %2pt; margin-top: 6px;")
-                                  .arg(hpcPal.textHex, QString::number(hintPt, 'g', 4)));
+    footerNote->setProperty("role", QStringLiteral("formNote"));
     footerNote->setWordWrap(true);
     root->addWidget(footerNote);
     root->addStretch(1);

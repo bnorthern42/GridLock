@@ -14,9 +14,9 @@
 | **UX Batch 2** | Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (`UX-019` - `UX-048`) | `12 P1`, `13 P2`, `5 P3` | Complete | `30 / 30` |
 | **UX Batch 3** | Docks, Execution Control & Build/Diagnostics Views (`UX-049` - `UX-052`, `UX-060`, `UX-063`, `UX-065` - `UX-069`, `UX-073`, `UX-075` - `UX-077`, `UX-080`, `UX-082`) | `5 P1`, `8 P2`, `4 P3` | Complete | `17 / 17` |
 | **UX Batch 4** | MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (`UX-053` - `UX-059`, `UX-061` - `UX-062`, `UX-064`, `UX-070` - `UX-072`, `UX-074`, `UX-078` - `UX-079`, `UX-081`) | `7 P1`, `7 P2`, `3 P3` | Complete | `17 / 17` |
-| **UX Batch 5** | Preferences, Project & Debugger Dialogs (`UX-083` - `UX-093`, `UX-103` - `UX-107`, `UX-115` - `UX-116`) | `11 P1`, `5 P2`, `2 P3` | Pending | `0 / 18` |
+| **UX Batch 5** | Preferences, Project & Debugger Dialogs (`UX-083` - `UX-093`, `UX-103` - `UX-107`, `UX-115` - `UX-116`) | `11 P1`, `5 P2`, `2 P3` | In Progress | `5 / 18` |
 | **UX Batch 6** | Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (`UX-094` - `UX-102`, `UX-108` - `UX-114`) | `9 P1`, `7 P2`, `0 P3` | Pending | `0 / 16` |
-| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`82 / 116` (`70.7%`)** |
+| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`87 / 116` (`75.0%`)** |
 
 ---
 
@@ -299,17 +299,17 @@
 ---
 
 <details open>
-<summary><strong>UX Batch 5: Preferences, Project & Debugger Dialogs (0 / 18 Complete)</strong></summary>
+<summary><strong>UX Batch 5: Preferences, Project & Debugger Dialogs (5 / 18 Complete)</strong></summary>
 
-- [ ] **UX-083** (`P1` | Theme/Contrast) - Preferences inline `activePalette()` stylesheets freeze at construction and break live theme preview (`src/ui/dialogs/preferences/PreferencesFormHelpers.hpp:158-163`, `src/ui/dialogs/preferences/HpcSettingsPages.cpp:60-64, 111-117`, `src/ui/dialogs/preferences/TerminalDocsetsPages.cpp:236-237`, `src/ui/dialogs/preferences/KeybindingsSettingsPage.cpp:56-58`, `src/ui/dialogs/preferences/PluginSettingsPage.cpp:215-220`)
-  - **Problem:** Form notes, HPC section subtitles/hints, and restart/warning banners bake creation-time palette colors into inline stylesheets and never refresh during live theme preview, leaving light text on white backgrounds (or dark on dark).
-  - **Planned Fix:** Style these labels via semantic dynamic properties (`QLabel[role="formNote"]`, `QLabel[role="warning"]`) inside `PreferencesDialog::applyDialogThemeChrome()`.
-- [ ] **UX-084** (`P1` | Layout/Clipping) - Preferences fixed `200px` sidebar, `setPixelSize(13)` & hardcoded `font-size: 10pt` override UI font scaling (`src/ui/dialogs/preferences/PreferencesDialog.cpp:141, 148, 392`, `src/ui/dialogs/preferences/PreferencesDialogChrome.cpp:40-53, 167-178`)
-  - **Problem:** Fixed `200px` sidebar prevents resizing and clips longer labels (`HPC Integration`, `Keybindings`) at larger fonts; hardcoded `font-size: 10pt` ignores user UI font scaling; `outline: none` hides keyboard focus on `m_categoryTree`.
-  - **Planned Fix:** Use font-metrics min/max widths on `m_categoryTree`, inject `ThemeManager::uiFont().pointSizeF()` (or inherit `qApp->font()`), and add explicit `:focus` rings.
-- [ ] **UX-085** (`P1` | Theme/Contrast) - `CompilerLogHighlighter` in `PluginSettingsPage` hardcodes dark-only hex colors (`src/ui/dialogs/preferences/PluginSettingsPage.cpp:56-60`)
-  - **Problem:** Build log step headers (`#38bdf8`) and warnings (`#f59e0b`) have low contrast on Light theme canvases.
-  - **Planned Fix:** Populate `m_errFmt`, `m_warnFmt`, and `m_stepFmt` from `ThemeManager::activePalette()` and call `rehighlight()` on `themeModeChanged`.
+- [x] **UX-083** (`P1` | Theme/Contrast) - Preferences inline `activePalette()` stylesheets freeze at construction and break live theme preview (`src/ui/dialogs/preferences/PreferencesFormHelpers.hpp:158-163`, `src/ui/dialogs/preferences/HpcSettingsPages.cpp:60-64, 111-117`, `src/ui/dialogs/preferences/TerminalDocsetsPages.cpp:236-237`, `src/ui/dialogs/preferences/KeybindingsSettingsPage.cpp:56-58`, `src/ui/dialogs/preferences/PluginSettingsPage.cpp:215-220`)
+  - **Problem:** Form notes, HPC section subtitles/hints, and restart/warning banners baked creation-time palette colors into inline stylesheets and never refreshed during live theme preview, leaving light text on white backgrounds (or dark on dark).
+  - **Solution:** Replaced creation-time inline stylesheets across `PreferencesFormHelpers`, `HpcSettingsPages`, `TerminalDocsetsPages`, `KeybindingsSettingsPage`, and `PluginSettingsPage` with semantic dynamic properties (`role="formNote"`, `role="warning"`, `role="error"`) and centralized `QFrame#pluginRestartBanner` styling inside `PreferencesDialog::applyDialogThemeChrome()`.
+- [x] **UX-084** (`P1` | Layout/Clipping) - Preferences fixed `200px` sidebar, `setPixelSize(13)` & hardcoded `font-size: 10pt` override UI font scaling (`src/ui/dialogs/preferences/PreferencesDialog.cpp:141, 148, 392`, `src/ui/dialogs/preferences/PreferencesDialogChrome.cpp:40-53, 167-178`)
+  - **Problem:** Fixed `200px` sidebar prevented resizing and clipped longer labels (`HPC Integration`, `Keybindings`) at larger fonts; hardcoded `font-size: 10pt` ignored user UI font scaling; `outline: none` hid keyboard focus on `m_categoryTree`.
+  - **Solution:** Computed `m_categoryTree` min/max widths and item row heights dynamically from `QFontMetrics(ThemeManager::uiFont())`, replaced `setPixelSize(13)` and hardcoded `10pt`/`24px` QSS across `PreferencesDialog` and `PreferencesDialogChrome` with live `uiFont()` point sizes and font-metric minimums, and added explicit `1.5px` `:focus` border rings on `m_categoryTree`, `m_sidebar`, and dialog buttons.
+- [x] **UX-085** (`P1` | Theme/Contrast) - `CompilerLogHighlighter` in `PluginSettingsPage` hardcodes dark-only hex colors (`src/ui/dialogs/preferences/PluginSettingsPage.cpp:56-60`)
+  - **Problem:** Build log step headers (`#38bdf8`) and warnings (`#f59e0b`) had low contrast on Light theme canvases.
+  - **Solution:** Updated `CompilerLogHighlighter` to populate error, warning, and step header formats from `ThemeManager::activePalette()` (`errorHex`, `warningHex`, `infoHex`) via `refreshColors()`, synced `m_compilerLogView` to `ThemeManager::codeFont()`, and invoked `refreshColors()` on `ThemeManager::themeModeChanged`.
 - [ ] **UX-086** (`P1` | Layout/Clipping) - `ProjectWizard` unclamped `setMinimumSize(920, 680)` blocks screen clamping on 720p/150%-1080p displays (`src/ui/dialogs/project/ProjectWizard.cpp:49-50, 141-150`)
   - **Problem:** `showEvent()` tries to clamp height to `avail.height() - 32`, but Qt enforces `minimumHeight() == 680`, pushing **Create Project / Cancel** off-screen on 720p or 150%-scaled 1080p displays.
   - **Planned Fix:** Clamp `minW`/`minH` against `screen->availableGeometry()` (allowing down to `680x480` since the right pane already uses `QScrollArea`).
@@ -334,12 +334,12 @@
 - [ ] **UX-093** (`P1` | Keyboard/Focus) - `SignalCatchpointDialog` binds Enter to `Close` (`autoDefault`), ignores `themeModeChanged` & lacks `QScrollArea` (`src/ui/dialogs/debugger/SignalCatchpointDialog.cpp:19-30, 60-66, 157-265`)
   - **Problem:** Top-right Close button holds first `autoDefault` while catchpoint inputs lack `returnPressed` (so Enter fails to add and can close the dialog); ignores `themeModeChanged`; `catchTab` stacks 3 group boxes above `m_catchpointTable` with no `QScrollArea`.
   - **Planned Fix:** Move Close to a footer `QDialogButtonBox`, set `setAutoDefault(false)` on non-primary buttons, wire `returnPressed` on catchpoint inputs, connect `themeModeChanged`, and wrap `catchTab` in a `QScrollArea`.
-- [ ] **UX-103** (`P2` | Layout/Clipping) - Fixed pixel heights/widths clip scaled fonts in Appearance swatches, Plugins buttons, Toolbar rows & Keybindings delegate (`src/ui/dialogs/preferences/AppearanceSettingsPage.cpp:193-200`, `src/ui/dialogs/preferences/PluginSettingsPage.cpp:115`, `src/ui/dialogs/preferences/ToolbarSettingsPage.cpp:279-324`, `src/ui/dialogs/preferences/ShortcutItemDelegate.cpp:45-112`, `src/ui/dialogs/preferences/KeybindingsSettingsPage.cpp:73-79`)
-  - **Problem:** Fixed `26px`/`max-width: 84px` swatches, `max-height: 26px` plugin buttons, `22px` toolbar rows, and `12px` pixel badge font / fixed `38px` rows / `200px` shortcut column clip scaled fonts and multi-modifier shortcuts.
-  - **Planned Fix:** Compute swatch, row, badge, and column dimensions dynamically from `QFontMetrics` and remove fixed pixel caps.
-- [ ] **UX-104** (`P2` | Affordance/Feedback) - Missing empty states & awkward button-text feedback in Docsets & Plugins pages (`src/ui/dialogs/preferences/TerminalDocsetsPages.cpp:84-102, 205-207`, `src/ui/dialogs/preferences/PluginSettingsPage.cpp:622-741`)
-  - **Problem:** Auto-Detect Zeal gives zero feedback when nothing is found; Auto-Detect Needs writes a long comma-separated list into `m_autoDetectBtn->setText(...)`; both Docsets and Plugins tables render blank when empty.
-  - **Planned Fix:** Add a dedicated status `QLabel` for detection/suggestion output and show empty-state guidance when 0 items are installed.
+- [x] **UX-103** (`P2` | Layout/Clipping) - Fixed pixel heights/widths clip scaled fonts in Appearance swatches, Plugins buttons, Toolbar rows & Keybindings delegate (`src/ui/dialogs/preferences/AppearanceSettingsPage.cpp:193-200`, `src/ui/dialogs/preferences/PluginSettingsPage.cpp:115`, `src/ui/dialogs/preferences/ToolbarSettingsPage.cpp:279-324`, `src/ui/dialogs/preferences/ShortcutItemDelegate.cpp:45-112`, `src/ui/dialogs/preferences/KeybindingsSettingsPage.cpp:73-79`)
+  - **Problem:** Fixed `26px`/`max-width: 84px` swatches, `max-height: 26px` plugin buttons, `22px` toolbar rows, and `12px` pixel badge font / fixed `38px` rows / `200px` shortcut column clipped scaled fonts and multi-modifier shortcuts.
+  - **Solution:** Computed Appearance swatch chip dimensions, Plugin button/row heights, Toolbar list row heights, Keybindings row heights and interactive shortcut column width, and `ShortcutItemDelegate` badge/recorder metrics dynamically from `QFontMetrics(ThemeManager::uiFont())` with fixed pixel caps removed.
+- [x] **UX-104** (`P2` | Affordance/Feedback) - Missing empty states & awkward button-text feedback in Docsets & Plugins pages (`src/ui/dialogs/preferences/TerminalDocsetsPages.cpp:84-102, 205-207`, `src/ui/dialogs/preferences/PluginSettingsPage.cpp:622-741`)
+  - **Problem:** Auto-Detect Zeal gave zero feedback when nothing was found; Auto-Detect Needs wrote a long comma-separated list into `m_autoDetectBtn->setText(...)`; both Docsets and Plugins tables rendered blank when empty.
+  - **Solution:** Added a dedicated `#docsetDetectStatusLabel` status label in `DocsetSettingsPage` displaying Auto-Detect Zeal and Auto-Detect Needs outcomes while keeping `m_autoDetectBtn` labeled `"Auto-Detect Needs"`, and mounted `EmptyStateItemView<QTableWidget>` onboarding hints in both `DocsetSettingsPage` and `PluginSettingsPage`.
 - [ ] **UX-105** (`P2` | Affordance/Feedback) - `EnvVarsEditorWidget` does not enter edit mode on Add, keeps Remove enabled when empty & silently drops `KEY=VALUE` keys (`src/ui/dialogs/project/EnvVarsEditorWidget.cpp:44-61, 131-140`)
   - **Problem:** Clicking Add requires an extra double-click to edit, Remove stays enabled with no selection, and typing `FOO=bar` into column 0 is silently discarded on save.
   - **Planned Fix:** Call `m_table->editItem(...)` on Add, gate Remove on selection, and auto-split `KEY=VALUE` or show an inline validation hint.
