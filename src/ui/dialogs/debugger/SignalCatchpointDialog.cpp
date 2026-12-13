@@ -5,11 +5,15 @@
 
 #include "SignalCatchpointDialog.hpp"
 
+#include <QFontMetrics>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QScrollArea>
+#include <QSplitter>
 #include <QVBoxLayout>
+#include <algorithm>
 
 #include "../../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
@@ -27,6 +31,8 @@ SignalCatchpointDialog::SignalCatchpointDialog(IBackendCoordinator* coordinator,
   setupUi();
   reloadStyle();
   setCoordinator(coordinator);
+  connect(&core::ThemeManager::instance(), &core::ThemeManager::themeModeChanged,
+          this, [this](bool) { reloadStyle(); });
 }
 
 void SignalCatchpointDialog::seedDefaultSignals() {
@@ -53,17 +59,12 @@ void SignalCatchpointDialog::setupUi() {
   rootLayout->setContentsMargins(12, 10, 12, 12);
   rootLayout->setSpacing(8);
 
-  // Header bar with title and explicit Wayland-friendly close button.
+  // Header title bar
   auto* headerLayout = new QHBoxLayout();
   auto* titleLabel = new QLabel(tr("SIGNAL DISPOSITION MATRIX & CATCHPOINTS"), this);
   titleLabel->setObjectName(QStringLiteral("signalDialogTitleLabel"));
-  m_closeBtn = new QPushButton(tr("✕ CLOSE"), this);
-  m_closeBtn->setObjectName(QStringLiteral("signalDialogCloseBtn"));
-  m_closeBtn->setCursor(Qt::PointingHandCursor);
-  connect(m_closeBtn, &QPushButton::clicked, this, &QDialog::close);
   headerLayout->addWidget(titleLabel);
   headerLayout->addStretch();
-  headerLayout->addWidget(m_closeBtn);
   rootLayout->addLayout(headerLayout);
 
   m_tabWidget = new QTabWidget(this);
@@ -86,16 +87,19 @@ void SignalCatchpointDialog::setupUi() {
 
   m_hpcQuietPresetBtn = new QPushButton(tr("HPC Quiet Defaults"), sigTab);
   m_hpcQuietPresetBtn->setObjectName(QStringLiteral("hpcQuietPresetBtn"));
+  m_hpcQuietPresetBtn->setAutoDefault(false);
   m_hpcQuietPresetBtn->setToolTip(tr("Set SIGUSR1, SIGUSR2, and SIGPIPE to nostop / noprint / pass"));
   connect(m_hpcQuietPresetBtn, &QPushButton::clicked, this, &SignalCatchpointDialog::applyHpcQuietDefaultsPreset);
 
   m_trapFaultsPresetBtn = new QPushButton(tr("Trap Arithmetic/Memory Faults"), sigTab);
   m_trapFaultsPresetBtn->setObjectName(QStringLiteral("trapFaultsPresetBtn"));
+  m_trapFaultsPresetBtn->setAutoDefault(false);
   m_trapFaultsPresetBtn->setToolTip(tr("Set SIGFPE, SIGBUS, and SIGSEGV to stop / print / nopass"));
   connect(m_trapFaultsPresetBtn, &QPushButton::clicked, this, &SignalCatchpointDialog::applyTrapFaultsPreset);
 
   m_refreshSignalsBtn = new QPushButton(tr("Query GDB"), sigTab);
   m_refreshSignalsBtn->setObjectName(QStringLiteral("refreshSignalsBtn"));
+  m_refreshSignalsBtn->setAutoDefault(false);
   connect(m_refreshSignalsBtn, &QPushButton::clicked, this, [this]() {
     if (m_coordinator) m_coordinator->requestSignalDispositions();
   });
@@ -158,10 +162,24 @@ void SignalCatchpointDialog::setupUi() {
   catchTab->setObjectName(QStringLiteral("catchpointsTab"));
   auto* catchLayout = new QVBoxLayout(catchTab);
   catchLayout->setContentsMargins(8, 8, 8, 8);
-  catchLayout->setSpacing(10);
+  catchLayout->setSpacing(8);
+
+  auto* catchSplitter = new QSplitter(Qt::Vertical, catchTab);
+  catchSplitter->setChildrenCollapsible(false);
+
+  auto* formScroll = new QScrollArea(catchSplitter);
+  formScroll->setObjectName(QStringLiteral("catchpointFormScrollArea"));
+  formScroll->setWidgetResizable(true);
+  formScroll->setFrameShape(QFrame::NoFrame);
+
+  auto* formBody = new QWidget(formScroll);
+  formBody->setObjectName(QStringLiteral("catchpointFormBody"));
+  auto* formLayout = new QVBoxLayout(formBody);
+  formLayout->setContentsMargins(0, 0, 4, 0);
+  formLayout->setSpacing(8);
 
   // 1. C++ Exceptions Group
-  auto* cppGroup = new QGroupBox(tr("C++ Exception Catchpoints (throw / rethrow / catch)"), catchTab);
+  auto* cppGroup = new QGroupBox(tr("C++ Exception Catchpoints (throw / rethrow / catch)"), formBody);
   auto* cppLayout = new QHBoxLayout(cppGroup);
   m_cppEventCombo = new QComboBox(cppGroup);
   m_cppEventCombo->setObjectName(QStringLiteral("cppEventCombo"));
@@ -172,19 +190,21 @@ void SignalCatchpointDialog::setupUi() {
   m_cppRegexEdit = new QLineEdit(cppGroup);
   m_cppRegexEdit->setObjectName(QStringLiteral("cppRegexEdit"));
   m_cppRegexEdit->setPlaceholderText(tr("Optional Exception Type Regex (e.g., std::bad_alloc|std::runtime_error)"));
+  connect(m_cppRegexEdit, &QLineEdit::returnPressed, this, &SignalCatchpointDialog::addCppCatchpoint);
 
   m_addCppCatchBtn = new QPushButton(tr("Add C++ Catchpoint"), cppGroup);
   m_addCppCatchBtn->setObjectName(QStringLiteral("addCppCatchpointBtn"));
+  m_addCppCatchBtn->setAutoDefault(false);
   connect(m_addCppCatchBtn, &QPushButton::clicked, this, &SignalCatchpointDialog::addCppCatchpoint);
 
   cppLayout->addWidget(new QLabel(tr("Event:"), cppGroup));
   cppLayout->addWidget(m_cppEventCombo);
   cppLayout->addWidget(m_cppRegexEdit, 1);
   cppLayout->addWidget(m_addCppCatchBtn);
-  catchLayout->addWidget(cppGroup);
+  formLayout->addWidget(cppGroup);
 
   // 2. Linux Syscalls Group
-  auto* sysGroup = new QGroupBox(tr("Linux Syscall Catchpoints"), catchTab);
+  auto* sysGroup = new QGroupBox(tr("Linux Syscall Catchpoints"), formBody);
   auto* sysLayout = new QVBoxLayout(sysGroup);
   auto* chipsLayout = new QHBoxLayout();
   chipsLayout->addWidget(new QLabel(tr("Presets:"), sysGroup));
@@ -192,6 +212,7 @@ void SignalCatchpointDialog::setupUi() {
                                   QStringLiteral("ioctl"), QStringLiteral("futex"), QStringLiteral("socket")}) {
     auto* chipBtn = new QPushButton(chipName, sysGroup);
     chipBtn->setObjectName(QStringLiteral("syscallChip_") + chipName);
+    chipBtn->setAutoDefault(false);
     chipBtn->setCheckable(true);
     chipBtn->setCursor(Qt::PointingHandCursor);
     m_syscallChipBtns.append(chipBtn);
@@ -204,18 +225,20 @@ void SignalCatchpointDialog::setupUi() {
   m_syscallCustomEdit = new QLineEdit(sysGroup);
   m_syscallCustomEdit->setObjectName(QStringLiteral("syscallCustomEdit"));
   m_syscallCustomEdit->setPlaceholderText(tr("Custom syscall names (comma or space separated, e.g., write, read, munmap)"));
+  connect(m_syscallCustomEdit, &QLineEdit::returnPressed, this, &SignalCatchpointDialog::addSyscallCatchpoint);
 
   m_addSyscallCatchBtn = new QPushButton(tr("Add Syscall Catchpoint"), sysGroup);
   m_addSyscallCatchBtn->setObjectName(QStringLiteral("addSyscallCatchpointBtn"));
+  m_addSyscallCatchBtn->setAutoDefault(false);
   connect(m_addSyscallCatchBtn, &QPushButton::clicked, this, &SignalCatchpointDialog::addSyscallCatchpoint);
 
   sysInputRow->addWidget(m_syscallCustomEdit, 1);
   sysInputRow->addWidget(m_addSyscallCatchBtn);
   sysLayout->addLayout(sysInputRow);
-  catchLayout->addWidget(sysGroup);
+  formLayout->addWidget(sysGroup);
 
   // 3. Dynamic Libraries (dlopen / dlclose) Group
-  auto* libGroup = new QGroupBox(tr("Dynamic Library Catchpoints (dlopen / dlclose)"), catchTab);
+  auto* libGroup = new QGroupBox(tr("Dynamic Library Catchpoints (dlopen / dlclose)"), formBody);
   auto* libLayout = new QHBoxLayout(libGroup);
   m_libEventCombo = new QComboBox(libGroup);
   m_libEventCombo->setObjectName(QStringLiteral("libEventCombo"));
@@ -226,30 +249,39 @@ void SignalCatchpointDialog::setupUi() {
   m_libRegexEdit = new QLineEdit(libGroup);
   m_libRegexEdit->setObjectName(QStringLiteral("libRegexEdit"));
   m_libRegexEdit->setPlaceholderText(tr("Optional Library Regex (e.g., libmpi.*\\.so|libucp.*\\.so)"));
+  connect(m_libRegexEdit, &QLineEdit::returnPressed, this, &SignalCatchpointDialog::addLibraryCatchpoint);
 
   m_addLibCatchBtn = new QPushButton(tr("Add Library Catchpoint"), libGroup);
   m_addLibCatchBtn->setObjectName(QStringLiteral("addLibCatchpointBtn"));
+  m_addLibCatchBtn->setAutoDefault(false);
   connect(m_addLibCatchBtn, &QPushButton::clicked, this, &SignalCatchpointDialog::addLibraryCatchpoint);
 
   libLayout->addWidget(new QLabel(tr("Event:"), libGroup));
   libLayout->addWidget(m_libEventCombo);
   libLayout->addWidget(m_libRegexEdit, 1);
   libLayout->addWidget(m_addLibCatchBtn);
-  catchLayout->addWidget(libGroup);
+  formLayout->addWidget(libGroup);
+  formLayout->addStretch(1);
+
+  formScroll->setWidget(formBody);
+  catchSplitter->addWidget(formScroll);
 
   // Validation warning banner for rejected catchpoint filters/regexes/syscalls.
   m_catchpointStatusLabel = new QLabel(catchTab);
   m_catchpointStatusLabel->setObjectName(QStringLiteral("catchpointStatusLabel"));
   m_catchpointStatusLabel->setWordWrap(true);
-  m_catchpointStatusLabel->setStyleSheet(
-      QStringLiteral("QLabel { color: %1; font-weight: 600; padding: 2px 4px; }")
-          .arg(core::ThemeManager::activePalette().errorHex));
   m_catchpointStatusLabel->setVisible(false);
-  catchLayout->addWidget(m_catchpointStatusLabel);
 
   // 4. Active Catchpoints Table
-  m_catchpointTable = new QTableWidget(0, 4, catchTab);
+  auto* tableHost = new QWidget(catchSplitter);
+  auto* tableLay = new QVBoxLayout(tableHost);
+  tableLay->setContentsMargins(0, 0, 0, 0);
+  tableLay->setSpacing(6);
+  tableLay->addWidget(m_catchpointStatusLabel);
+
+  m_catchpointTable = new QTableWidget(0, 4, tableHost);
   m_catchpointTable->setObjectName(QStringLiteral("activeCatchpointsTable"));
+  m_catchpointTable->setMinimumHeight(140);
   m_catchpointTable->setHorizontalHeaderLabels(
       {QStringLiteral("ID"), QStringLiteral("Type"), QStringLiteral("Filter / Syscalls"), QStringLiteral("Action")});
   m_catchpointTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
@@ -259,9 +291,24 @@ void SignalCatchpointDialog::setupUi() {
   m_catchpointTable->verticalHeader()->setVisible(false);
   m_catchpointTable->setSelectionBehavior(QAbstractItemView::SelectRows);
   m_catchpointTable->setAlternatingRowColors(true);
-  catchLayout->addWidget(m_catchpointTable, 1);
+  tableLay->addWidget(m_catchpointTable, 1);
+  catchSplitter->addWidget(tableHost);
+  catchSplitter->setStretchFactor(0, 1);
+  catchSplitter->setStretchFactor(1, 1);
+  catchLayout->addWidget(catchSplitter, 1);
 
   m_tabWidget->addTab(catchTab, QStringLiteral("Catchpoints"));
+
+  // Standardized footer Close button box (non-autoDefault so Enter in catchpoint edits adds catchpoints)
+  m_buttonBox = new QDialogButtonBox(QDialogButtonBox::Close, this);
+  m_buttonBox->setObjectName(QStringLiteral("signalDialogFooterBox"));
+  m_closeBtn = m_buttonBox->button(QDialogButtonBox::Close);
+  if (m_closeBtn) {
+    m_closeBtn->setObjectName(QStringLiteral("signalDialogCloseBtn"));
+    m_closeBtn->setAutoDefault(false);
+  }
+  connect(m_buttonBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
+  rootLayout->addWidget(m_buttonBox);
 }
 
 void SignalCatchpointDialog::setCoordinator(IBackendCoordinator* coordinator) {
@@ -490,12 +537,20 @@ void SignalCatchpointDialog::onCatchpointsUpdated(const QVector<CatchpointSpec>&
 void SignalCatchpointDialog::reloadStyle() {
   const auto pal = gridlock::core::ThemeManager::paletteForTheme(
       gridlock::core::ThemeManager::instance().activeThemeId());
+  const QFont uiF = gridlock::core::ThemeManager::uiFont();
+  const double uiPt = uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.0;
+  const int ctrlMinH = (std::max)(24, QFontMetrics(uiF).height() + 8);
   setStyleSheet(QStringLiteral(
-      "QDialog#SignalCatchpointDialog { background-color: %1; color: %2; }"
-      "QLabel#signalDialogTitleLabel { font-weight: 700; font-size: 10pt; color: %3; }"
-      "QPushButton#signalDialogCloseBtn { padding: 4px 10px; font-weight: 600; }"
-      "QTableWidget { background-color: %4; color: %2; gridline-color: %5; }")
-                    .arg(pal.canvasHex, pal.textHex, pal.accentHex, pal.headerHex, pal.borderHex));
+      "QDialog#SignalCatchpointDialog { background-color: %1; color: %2; }\n"
+      "QScrollArea#catchpointFormScrollArea, QWidget#catchpointFormBody { background: transparent; border: none; }\n"
+      "QLabel#signalDialogTitleLabel { font-weight: 700; font-size: %7pt; color: %3; }\n"
+      "QLabel#catchpointStatusLabel { color: %6; font-weight: 600; padding: 2px 4px; }\n"
+      "QPushButton { min-height: %8px; padding: 4px 10px; }\n"
+      "QPushButton:focus { border-color: %3; }\n"
+      "QTableWidget { background-color: %4; alternate-background-color: %9; color: %2; gridline-color: %5; }")
+                    .arg(pal.canvasHex, pal.textHex, pal.accentHex, pal.headerHex, pal.borderHex,
+                         pal.errorHex, QString::number(uiPt + 1.0, 'f', 1), QString::number(ctrlMinH),
+                         pal.altRowHex));
 }
 
 }  // namespace gridlock::ui

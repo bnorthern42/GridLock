@@ -12,6 +12,7 @@
 #include "../../../core/managers/ThemeManager.hpp"
 
 #include <QAbstractItemView>
+#include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -298,9 +299,8 @@ void PointerGraphDialog::setupUi() {
   m_refreshBtn = new QPushButton(tr("Refresh Now"), this); m_refreshBtn->setObjectName(QStringLiteral("pointerGraphRefreshBtn"));
   m_autoRefreshCheck = new QCheckBox(tr("Auto-Refresh on Stop"), this); m_autoRefreshCheck->setObjectName(QStringLiteral("pointerGraphAutoRefreshCheck")); m_autoRefreshCheck->setChecked(true);
   m_pruneCheck = new QCheckBox(tr("Prune Unreferenced Nodes"), this); m_pruneCheck->setObjectName(QStringLiteral("pointerGraphPruneCheck")); m_pruneCheck->setChecked(true);
-  m_closeBtn = new QPushButton(tr("✕ CLOSE"), this); m_closeBtn->setObjectName(QStringLiteral("pointerGraphCloseBtn"));
   row1->addWidget(m_rootEdit, 1); row1->addWidget(m_addBtn); row1->addWidget(m_refreshBtn);
-  row1->addWidget(m_autoRefreshCheck); row1->addWidget(m_pruneCheck); row1->addWidget(m_closeBtn);
+  row1->addWidget(m_autoRefreshCheck); row1->addWidget(m_pruneCheck);
   rootLayout->addLayout(row1);
 
   // Row 2: Re-Layout DAG, Expand 1-Hop, Clear Graph, SVG/PNG Export, and Zoom/Fit controls.
@@ -331,7 +331,11 @@ void PointerGraphDialog::setupUi() {
   m_scene = new QGraphicsScene(this);
   m_view = new PointerGraphView(m_scene, this); m_view->setObjectName(QStringLiteral("pointerGraphView"));
   rootLayout->addWidget(m_view, 1);
-
+  auto* footerBox = new QDialogButtonBox(QDialogButtonBox::Close, this);
+  footerBox->setObjectName(QStringLiteral("pointerGraphFooterBox"));
+  if ((m_closeBtn = footerBox->button(QDialogButtonBox::Close))) { m_closeBtn->setObjectName(QStringLiteral("pointerGraphCloseBtn")); m_closeBtn->setAutoDefault(false); }
+  connect(footerBox, &QDialogButtonBox::rejected, this, &QDialog::close);
+  rootLayout->addWidget(footerBox);
   connect(m_addBtn, &QPushButton::clicked, this, [this]() {
     if (m_rootEdit && !m_rootEdit->text().trimmed().isEmpty()) addAndEvaluateRootExpression(m_rootEdit->text().trimmed());
   });
@@ -344,7 +348,6 @@ void PointerGraphDialog::setupUi() {
   connect(m_expandHopBtn, &QPushButton::clicked, this, &PointerGraphDialog::expandAllPointersOneHop);
   connect(m_clearBtn, &QPushButton::clicked, this, &PointerGraphDialog::clearGraph);
   connect(m_undoClearBtn, &QPushButton::clicked, this, &PointerGraphDialog::undoClearGraph);
-  connect(m_closeBtn, &QPushButton::clicked, this, &QDialog::close);
 
   connect(m_exportSvgBtn, &QPushButton::clicked, this, [this]() {
     const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Export Pointer Graph SVG"), QStringLiteral("pointer_graph.svg"), QStringLiteral("SVG Vector (*.svg)"));
@@ -775,20 +778,17 @@ bool PointerGraphDialog::exportGraphToSvg(const QString& filePath) {
   const QSize svgSize((std::max)(64, static_cast<int>(std::ceil(bounds.width()))),
                       (std::max)(64, static_cast<int>(std::ceil(bounds.height()))));
   QSvgGenerator generator;
-  generator.setFileName(filePath);
-  generator.setSize(svgSize);
+  generator.setFileName(filePath); generator.setSize(svgSize);
   generator.setViewBox(QRectF(0.0, 0.0, svgSize.width(), svgSize.height()));
   generator.setTitle(QStringLiteral("GridLock Pointer & Struct Graph"));
-
   QPainter painter(&generator);
   if (!painter.isActive()) return false;
   painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing, true);
-  const bool isDark = core::ThemeManager::instance().isDarkMode();
   painter.fillRect(QRectF(0.0, 0.0, svgSize.width(), svgSize.height()),
-                   isDark ? QColor(QStringLiteral("#0f172a")) : QColor(QStringLiteral("#f8fafc")));
+                   core::ThemeManager::instance().isDarkMode() ? QColor(QStringLiteral("#0f172a"))
+                                                               : QColor(QStringLiteral("#f8fafc")));
   m_scene->render(&painter, QRectF(0.0, 0.0, svgSize.width(), svgSize.height()), bounds);
-  if (!painter.end()) return false;
-  return QFileInfo::exists(filePath) && QFileInfo(filePath).size() > 0;
+  return painter.end() && QFileInfo::exists(filePath) && QFileInfo(filePath).size() > 0;
 #else
   Q_UNUSED(filePath);
   return false;

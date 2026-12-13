@@ -13,6 +13,7 @@
 
 #include <QAbstractItemView>
 #include <QAction>
+#include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QGuiApplication>
 #include <QHBoxLayout>
@@ -115,12 +116,11 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     addItemWithTip(m_colormapCombo, QStringLiteral("Grayscale"), static_cast<int>(Colormap::Grayscale), QStringLiteral("Linear luminance grayscale colormap"));
 
     m_refreshBtn = makeBtn(QStringLiteral("Plot / Refresh"), QStringLiteral("arrayPlotRefreshBtn"), 26);
-    m_closeBtn = makeBtn(QStringLiteral("✕ CLOSE"), QStringLiteral("arrayPlotCloseBtn"), 26);
 
     topRow->addWidget(new QLabel(tr("Expr:"), this)); topRow->addWidget(m_exprEdit, 1);
     topRow->addWidget(new QLabel(tr("Type:"), this)); topRow->addWidget(m_typeCombo);
     topRow->addWidget(m_componentCombo); topRow->addWidget(m_modeCombo); topRow->addWidget(m_colormapCombo);
-    topRow->addWidget(m_refreshBtn); topRow->addWidget(m_closeBtn);
+    topRow->addWidget(m_refreshBtn);
     root->addLayout(topRow);
 
     // Row 2: Tensor shape (Ny, Nx, Nz, Z, Memory Order), Slicing (Off, Str), Log10, Zoom, History.
@@ -250,11 +250,19 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     footerRow->addWidget(m_statsLabel, 1);
     footerRow->addWidget(m_languageBadge);
     footerRow->addWidget(m_hoverLabel);
+    auto* footerBox = new QDialogButtonBox(QDialogButtonBox::Close, this);
+    footerBox->setObjectName(QStringLiteral("arrayPlotFooterBox"));
+    m_closeBtn = footerBox->button(QDialogButtonBox::Close);
+    if (m_closeBtn) {
+        m_closeBtn->setObjectName(QStringLiteral("arrayPlotCloseBtn"));
+        m_closeBtn->setAutoDefault(false);
+    }
+    footerRow->addWidget(footerBox);
     root->addLayout(footerRow);
 
     connect(m_refreshBtn, &QPushButton::clicked, this, &ArrayPlotDialog::refreshPlot);
     connect(m_exprEdit, &QLineEdit::returnPressed, this, &ArrayPlotDialog::refreshPlot);
-    connect(m_closeBtn, &QPushButton::clicked, this, &QDialog::close);
+    connect(footerBox, &QDialogButtonBox::rejected, this, &QDialog::close);
     connect(m_typeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() {
         if (m_componentCombo) m_componentCombo->setEnabled(isComplexType(elementType()));
     });

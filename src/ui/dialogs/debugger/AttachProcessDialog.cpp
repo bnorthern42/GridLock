@@ -19,24 +19,30 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFont>
+#include <QFontMetrics>
 #include <QFormLayout>
 #include <QFrame>
+#include <QFutureWatcher>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QHash>
 #include <QPainter>
+#include <QPointer>
 #include <QSet>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QStandardPaths>
 #include <QTabBar>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QVBoxLayout>
+#include <QtConcurrent/QtConcurrentRun>
 
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../mainwindow/MainWindow.hpp"
+#include "../../widgets/EmptyStateItemView.hpp"
 
 namespace gridlock::ui {
 
@@ -87,11 +93,15 @@ AttachProcessDialog::AttachProcessDialog(QWidget* parent,
   localLayout->setSpacing(8);
 
   const auto warnPal = core::ThemeManager::activePalette();
+  const QFont uiFont = core::ThemeManager::uiFont();
+  const int ctrlMinH = (std::max)(24, QFontMetrics(uiFont).height() + 8);
+  const double uiPt = uiFont.pointSizeF() > 0.0 ? uiFont.pointSizeF() : 9.0;
   m_ptraceBanner = new QWidget(localPage);
   m_ptraceBanner->setObjectName(QStringLiteral("attachPtraceWarningBanner"));
   m_ptraceBanner->setStyleSheet(
       QStringLiteral("QWidget#attachPtraceWarningBanner { background-color: %1; border: 1px solid %2; border-radius: 4px; }"
-                     "QLabel { color: %2; font-size: 8.5pt; }").arg(warnPal.warningBgHex, warnPal.warningHex));
+                     "QLabel { color: %2; font-size: %3pt; }")
+          .arg(warnPal.warningBgHex, warnPal.warningHex, QString::number((std::max)(8.0, uiPt - 0.5), 'f', 1)));
   auto* bannerLayout = new QHBoxLayout(m_ptraceBanner);
   bannerLayout->setContentsMargins(10, 6, 10, 6);
   bannerLayout->setSpacing(8);
@@ -100,7 +110,7 @@ AttachProcessDialog::AttachProcessDialog(QWidget* parent,
   m_ptraceLabel->setWordWrap(true);
   m_copySysctlBtn = new QPushButton(tr("Copy sysctl Fix"), m_ptraceBanner);
   m_copySysctlBtn->setObjectName(QStringLiteral("attachCopySysctlFixBtn"));
-  m_copySysctlBtn->setFixedHeight(24);
+  m_copySysctlBtn->setMinimumHeight(ctrlMinH);
   bannerLayout->addWidget(m_ptraceLabel, 1);
   bannerLayout->addWidget(m_copySysctlBtn);
   localLayout->addWidget(m_ptraceBanner);
@@ -109,7 +119,11 @@ AttachProcessDialog::AttachProcessDialog(QWidget* parent,
     if (QClipboard* cb = QGuiApplication::clipboard()) {
       cb->setText(QStringLiteral("echo 0 | sudo tee /proc/sys/kernel/yama/ptrace_scope"));
     }
-    m_copySysctlBtn->setText(QStringLiteral("Copied!"));
+    m_copySysctlBtn->setText(tr("Copied!"));
+    QPointer<QPushButton> btnPtr(m_copySysctlBtn);
+    QTimer::singleShot(1500, this, [btnPtr]() {
+      if (btnPtr) btnPtr->setText(tr("Copy sysctl Fix"));
+    });
   });
 
   auto* filterRow = new QHBoxLayout();
@@ -118,28 +132,32 @@ AttachProcessDialog::AttachProcessDialog(QWidget* parent,
   auto* filterLabel = new QLabel(tr("Filter:"), localPage);
   m_filterEdit = new QLineEdit(localPage);
   m_filterEdit->setObjectName(QStringLiteral("attachProcessFilterEdit"));
-  m_filterEdit->setPlaceholderText(
-      tr("Filter by PID, process name, command line, or MPI job..."));
-  m_filterEdit->setFixedHeight(24);
+  m_filterEdit->setPlaceholderText(tr("Filter by PID, process name, command line, or MPI job..."));
+  m_filterEdit->setClearButtonEnabled(true);
+  m_filterEdit->setMinimumHeight(ctrlMinH);
   m_myProcessesCheck = new QCheckBox(tr("My Processes Only"), localPage);
   m_myProcessesCheck->setObjectName(QStringLiteral("attachMyProcessesOnlyCheck"));
   m_myProcessesCheck->setChecked(true);
   m_refreshBtn = new QPushButton(tr("Refresh"), localPage);
   m_refreshBtn->setObjectName(QStringLiteral("attachProcessRefreshBtn"));
-  m_refreshBtn->setFixedHeight(24);
+  m_refreshBtn->setMinimumHeight(ctrlMinH);
   filterRow->addWidget(filterLabel);
   filterRow->addWidget(m_filterEdit, 1);
   filterRow->addWidget(m_myProcessesCheck);
   filterRow->addWidget(m_refreshBtn);
   localLayout->addLayout(filterRow);
 
-  m_processTree = new QTreeWidget(localPage);
+  m_processTree = new EmptyStateItemView<QTreeWidget>(
+      [this]() {
+        if (m_scanInFlight) return tr("Scanning running processes...");
+        const QString q = m_filterEdit ? m_filterEdit->text().trimmed() : QString();
+        if (!q.isEmpty()) return tr("No running processes match \"%1\".").arg(q);
+        return tr("No attachable local processes found.");
+      },
+      localPage);
   m_processTree->setObjectName(QStringLiteral("attachProcessTree"));
   m_processTree->setColumnCount(4);
-  m_processTree->setHeaderLabels({QStringLiteral("PID"),
-                                  QStringLiteral("Rank"),
-                                  QStringLiteral("Process / Command"),
-                                  QStringLiteral("Executable")});
+  m_processTree->setHeaderLabels({QStringLiteral("PID"), QStringLiteral("Rank"), QStringLiteral("Process / Command"), QStringLiteral("Executable")});
   m_processTree->setAlternatingRowColors(true);
   m_processTree->setSelectionBehavior(QAbstractItemView::SelectRows);
   m_processTree->setSelectionMode(QAbstractItemView::ExtendedSelection);
@@ -156,17 +174,12 @@ AttachProcessDialog::AttachProcessDialog(QWidget* parent,
   m_processTable->setSelectionBehavior(QAbstractItemView::SelectRows);
   m_processTable->setSelectionMode(QAbstractItemView::SingleSelection);
   m_processTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
-  m_processTable->setHorizontalHeaderLabels({QStringLiteral("PID"),
-                                             QStringLiteral("PROCESS"),
-                                             QStringLiteral("USER"),
-                                             QStringLiteral("COMMAND")});
+  m_processTable->setHorizontalHeaderLabels({QStringLiteral("PID"), QStringLiteral("PROCESS"), QStringLiteral("USER"), QStringLiteral("COMMAND")});
   m_processTable->setVisible(false);
 
   m_tabWidget->addTab(localPage, QStringLiteral("Local Processes (/proc)"));
 
-  // ==========================================================================
   // Tab 2: Remote Target (gdbserver / QEMU)
-  // ==========================================================================
   auto* remotePage = new QWidget(m_tabWidget);
   auto* remoteLayout = new QVBoxLayout(remotePage);
   remoteLayout->setContentsMargins(12, 12, 12, 12);
@@ -178,10 +191,10 @@ AttachProcessDialog::AttachProcessDialog(QWidget* parent,
   auto* presetLabel = new QLabel(tr("Target Preset:"), remotePage);
   m_remoteImportTomlBtn = new QPushButton(tr("IMPORT REMOTE.TOML..."), remotePage);
   m_remoteImportTomlBtn->setObjectName(QStringLiteral("remoteImportTomlBtn"));
-  m_remoteImportTomlBtn->setFixedHeight(24);
+  m_remoteImportTomlBtn->setMinimumHeight(ctrlMinH);
   m_remoteExportTomlBtn = new QPushButton(tr("EXPORT..."), remotePage);
   m_remoteExportTomlBtn->setObjectName(QStringLiteral("remoteExportTomlBtn"));
-  m_remoteExportTomlBtn->setFixedHeight(24);
+  m_remoteExportTomlBtn->setMinimumHeight(ctrlMinH);
   presetRow->addWidget(presetLabel);
   presetRow->addWidget(m_remoteImportTomlBtn);
   presetRow->addWidget(m_remoteExportTomlBtn);
@@ -207,8 +220,8 @@ AttachProcessDialog::AttachProcessDialog(QWidget* parent,
 
   m_remoteEndpointEdit = new QLineEdit(QStringLiteral("localhost:1234"), remotePage);
   m_remoteEndpointEdit->setObjectName(QStringLiteral("remoteEndpointEdit"));
-  m_remoteEndpointEdit->setPlaceholderText(
-      tr("localhost:1234 or localhost:1234..1237 or node0:1234, node1:1234"));
+  m_remoteEndpointEdit->setMinimumHeight(ctrlMinH);
+  m_remoteEndpointEdit->setPlaceholderText(tr("localhost:1234 or localhost:1234..1237 or node0:1234, node1:1234"));
   formLayout->addRow(tr("Endpoint(s):"), m_remoteEndpointEdit);
 
   auto* symRow = new QHBoxLayout();
@@ -218,11 +231,11 @@ AttachProcessDialog::AttachProcessDialog(QWidget* parent,
       gridlock::core::ConfigManager::instance().loadProjectSettings().targetBinary);
   m_remoteSymbolBinaryEdit = new QLineEdit(defaultBin, remotePage);
   m_remoteSymbolBinaryEdit->setObjectName(QStringLiteral("remoteSymbolBinaryEdit"));
-  m_remoteSymbolBinaryEdit->setPlaceholderText(
-      tr("/path/to/local/unstripped/binary (for DWARF symbols)"));
+  m_remoteSymbolBinaryEdit->setMinimumHeight(ctrlMinH);
+  m_remoteSymbolBinaryEdit->setPlaceholderText(tr("/path/to/local/unstripped/binary (for DWARF symbols)"));
   m_remoteSymbolBrowseBtn = new QPushButton(tr("Browse..."), remotePage);
   m_remoteSymbolBrowseBtn->setObjectName(QStringLiteral("remoteSymbolBrowseBtn"));
-  m_remoteSymbolBrowseBtn->setFixedHeight(24);
+  m_remoteSymbolBrowseBtn->setMinimumHeight(ctrlMinH);
   symRow->addWidget(m_remoteSymbolBinaryEdit, 1);
   symRow->addWidget(m_remoteSymbolBrowseBtn);
   formLayout->addRow(tr("Local Symbol Binary (ELF):"), symRow);
@@ -237,11 +250,9 @@ AttachProcessDialog::AttachProcessDialog(QWidget* parent,
   m_remoteGdbCombo = new QComboBox(remotePage);
   m_remoteGdbCombo->setObjectName(QStringLiteral("remoteGdbBinaryCombo"));
   m_remoteGdbCombo->setEditable(true);
-  const QStringList gdbCandidates{QStringLiteral("gdb"),
-                                  QStringLiteral("gdb-multiarch"),
-                                  QStringLiteral("aarch64-linux-gnu-gdb"),
-                                  QStringLiteral("riscv64-linux-gnu-gdb")};
-  for (const QString& cand : gdbCandidates) {
+  m_remoteGdbCombo->setMinimumHeight(ctrlMinH);
+  for (const QString& cand : {QStringLiteral("gdb"), QStringLiteral("gdb-multiarch"),
+                              QStringLiteral("aarch64-linux-gnu-gdb"), QStringLiteral("riscv64-linux-gnu-gdb")}) {
     m_remoteGdbCombo->addItem(cand, cand);
   }
   const QString cfgGdb = gridlock::core::ConfigManager::instance().gdbPath().trimmed();
@@ -253,10 +264,9 @@ AttachProcessDialog::AttachProcessDialog(QWidget* parent,
 
   m_remoteProtocolCombo = new QComboBox(remotePage);
   m_remoteProtocolCombo->setObjectName(QStringLiteral("remoteProtocolModeCombo"));
-  m_remoteProtocolCombo->addItem(
-      QStringLiteral("remote (qemu-user -g / gdbserver)"), false);
-  m_remoteProtocolCombo->addItem(
-      QStringLiteral("extended-remote (gdbserver --multi)"), true);
+  m_remoteProtocolCombo->setMinimumHeight(ctrlMinH);
+  m_remoteProtocolCombo->addItem(QStringLiteral("remote (qemu-user -g / gdbserver)"), false);
+  m_remoteProtocolCombo->addItem(QStringLiteral("extended-remote (gdbserver --multi)"), true);
   formLayout->addRow(tr("Protocol Mode:"), m_remoteProtocolCombo);
 
   remoteLayout->addLayout(formLayout);
@@ -278,16 +288,15 @@ AttachProcessDialog::AttachProcessDialog(QWidget* parent,
 
   m_tabWidget->addTab(remotePage, QStringLiteral("Remote Target (gdbserver / QEMU)"));
 
-  // ==========================================================================
   // Footer Action Bar
-  // ==========================================================================
   auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+  buttons->setObjectName(QStringLiteral("attachDialogFooterBox"));
   m_attachBtn = buttons->button(QDialogButtonBox::Ok);
   if (m_attachBtn) {
     m_attachBtn->setObjectName(QStringLiteral("attachSelectedBtn"));
     m_attachBtn->setText(QStringLiteral("Attach to Selected"));
   }
-  for (QAbstractButton* btn : buttons->buttons()) btn->setFixedHeight(26);
+  for (QAbstractButton* btn : buttons->buttons()) btn->setMinimumHeight(ctrlMinH);
   rootLayout->addWidget(buttons);
 
   connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
@@ -308,18 +317,10 @@ AttachProcessDialog::AttachProcessDialog(QWidget* parent,
     m_tableExplicitlySelected = true;
     updateRemoteEndpointValidation();
   });
-  connect(m_remoteEndpointEdit, &QLineEdit::textChanged, this, [this](const QString&) {
-    updateRemoteEndpointValidation();
-  });
-  connect(m_remoteGdbCombo, &QComboBox::currentTextChanged, this, [this](const QString&) {
-    updateRemoteEndpointValidation();
-  });
-  connect(m_remoteProtocolCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
-    updateRemoteEndpointValidation();
-  });
-  connect(m_tabWidget, &QTabWidget::currentChanged, this, [this](int) {
-    updateRemoteEndpointValidation();
-  });
+  connect(m_remoteEndpointEdit, &QLineEdit::textChanged, this, [this](const QString&) { updateRemoteEndpointValidation(); });
+  connect(m_remoteGdbCombo, &QComboBox::currentTextChanged, this, [this](const QString&) { updateRemoteEndpointValidation(); });
+  connect(m_remoteProtocolCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) { updateRemoteEndpointValidation(); });
+  connect(m_tabWidget, &QTabWidget::currentChanged, this, [this](int) { updateRemoteEndpointValidation(); });
 
   restoreRemoteDialogState();
   refreshProcesses();
@@ -329,40 +330,19 @@ AttachProcessDialog::AttachProcessDialog(QWidget* parent,
 AttachProcessDialog::~AttachProcessDialog() = default;
 
 void AttachProcessDialog::done(int result) {
-  if (result == QDialog::Accepted) {
-    persistRemoteDialogState(true);
-  }
+  if (result == QDialog::Accepted) persistRemoteDialogState(true);
   QDialog::done(result);
 }
 
-bool AttachProcessDialog::isRemoteTargetTabActive() const {
-  return m_tabWidget && m_tabWidget->currentIndex() == 1;
-}
+bool AttachProcessDialog::isRemoteTargetTabActive() const { return m_tabWidget && m_tabWidget->currentIndex() == 1; }
+void AttachProcessDialog::setRemoteTargetTabActive(bool active) { if (m_tabWidget) m_tabWidget->setCurrentIndex(active ? 1 : 0); }
+QString AttachProcessDialog::remoteEndpointText() const { return m_remoteEndpointEdit ? m_remoteEndpointEdit->text() : QString(); }
+QString AttachProcessDialog::localSymbolBinaryText() const { return m_remoteSymbolBinaryEdit ? m_remoteSymbolBinaryEdit->text() : QString(); }
+QString AttachProcessDialog::gdbBinaryText() const { return m_remoteGdbCombo ? m_remoteGdbCombo->currentText() : QStringLiteral("gdb"); }
+bool AttachProcessDialog::isExtendedRemoteProtocol() const { return m_remoteProtocolCombo && m_remoteProtocolCombo->currentData().toBool(); }
 
-void AttachProcessDialog::setRemoteTargetTabActive(bool active) {
-  if (m_tabWidget) m_tabWidget->setCurrentIndex(active ? 1 : 0);
-}
-
-QString AttachProcessDialog::remoteEndpointText() const {
-  return m_remoteEndpointEdit ? m_remoteEndpointEdit->text() : QString();
-}
-
-QString AttachProcessDialog::localSymbolBinaryText() const {
-  return m_remoteSymbolBinaryEdit ? m_remoteSymbolBinaryEdit->text() : QString();
-}
-
-QString AttachProcessDialog::gdbBinaryText() const {
-  return m_remoteGdbCombo ? m_remoteGdbCombo->currentText() : QStringLiteral("gdb");
-}
-
-bool AttachProcessDialog::isExtendedRemoteProtocol() const {
-  return m_remoteProtocolCombo && m_remoteProtocolCombo->currentData().toBool();
-}
-
-void AttachProcessDialog::setRemoteTargetFields(const QString& endpoints,
-                                                const QString& localSymbolBinary,
-                                                const QString& gdbBinary,
-                                                bool extendedRemote) {
+void AttachProcessDialog::setRemoteTargetFields(const QString& endpoints, const QString& localSymbolBinary,
+                                                const QString& gdbBinary, bool extendedRemote) {
   m_restoringRemoteState = true;
   if (m_remoteEndpointEdit) m_remoteEndpointEdit->setText(endpoints);
   if (m_remoteSymbolBinaryEdit) m_remoteSymbolBinaryEdit->setText(localSymbolBinary);
@@ -506,9 +486,12 @@ void AttachProcessDialog::updateRemoteEndpointValidation() {
     if (isRemoteTargetTabActive()) {
       m_attachBtn->setText(QStringLiteral("Connect Remote Target"));
       m_attachBtn->setEnabled(!specs.isEmpty());
+      m_attachBtn->setToolTip(specs.isEmpty() ? tr("Enter a valid host:port remote endpoint") : QString());
     } else {
+      const bool hasSel = !selectedProcesses().isEmpty();
       m_attachBtn->setText(QStringLiteral("Attach to Selected"));
-      m_attachBtn->setEnabled(!selectedProcesses().isEmpty());
+      m_attachBtn->setEnabled(hasSel);
+      m_attachBtn->setToolTip(hasSel ? QString() : tr("Select a running process or MPI job to attach"));
     }
   }
 }
@@ -565,6 +548,7 @@ bool AttachProcessDialog::captureDocumentationPreviews(QWidget* parentWindow, co
 
   AttachProcessDialog dlg(parentWindow, fakeProcDir.path(), sysctlPath);
   dlg.resize(860, 520); dlg.show();
+  for (int i = 0; i < 300 && dlg.isScanningProcesses(); ++i) QApplication::processEvents(QEventLoop::AllEvents, 10);
   if (dlg.m_processTable) {
     for (int r = 0; r < dlg.m_processTable->rowCount(); ++r)
       if (QTableWidgetItem* uItem = dlg.m_processTable->item(r, 2)) uItem->setText(QStringLiteral("researcher"));
@@ -586,40 +570,51 @@ bool AttachProcessDialog::captureDocumentationPreviews(QWidget* parentWindow, co
   if (!compositeAndSave(QStringLiteral("attach_process"))) { dlg.hide(); return false; }
   dlg.setRemoteTargetTabActive(true);
   if (dlg.m_remoteEndpointEdit) dlg.m_remoteEndpointEdit->setText(QStringLiteral("localhost:1234..1237"));
-  if (dlg.m_remoteSymbolBinaryEdit) {
-    dlg.m_remoteSymbolBinaryEdit->setText(
-        QStringLiteral("/workspace/hpc/build/wave_solver"));
-  }
-  if (dlg.m_remoteGdbCombo) {
-    const int idx = dlg.m_remoteGdbCombo->findText(QStringLiteral("gdb-multiarch"));
-    if (idx >= 0) dlg.m_remoteGdbCombo->setCurrentIndex(idx);
-  }
-  if (dlg.m_remoteProtocolCombo) {
-    dlg.m_remoteProtocolCombo->setCurrentIndex(0);
-  }
+  if (dlg.m_remoteSymbolBinaryEdit) dlg.m_remoteSymbolBinaryEdit->setText(QStringLiteral("/workspace/hpc/build/wave_solver"));
+  if (dlg.m_remoteGdbCombo) { if (const int idx = dlg.m_remoteGdbCombo->findText(QStringLiteral("gdb-multiarch")); idx >= 0) dlg.m_remoteGdbCombo->setCurrentIndex(idx); }
+  if (dlg.m_remoteProtocolCombo) dlg.m_remoteProtocolCombo->setCurrentIndex(0);
   dlg.updateRemoteEndpointValidation();
   QApplication::processEvents();
-
   const bool ok = compositeAndSave(QStringLiteral("attach_remote"));
   dlg.hide();
   return ok;
 }
 
 void AttachProcessDialog::refreshProcesses() {
-  m_ptraceScope = ProcessScanner::checkPtraceScope(m_sysctlPath);
+  const uint64_t gen = ++m_scanGeneration;
+  m_scanInFlight = true;
+  if (m_refreshBtn) { m_refreshBtn->setEnabled(false); m_refreshBtn->setText(tr("Scanning...")); }
+  if (auto* et = dynamic_cast<EmptyStateItemView<QTreeWidget>*>(m_processTree)) et->syncEmptyStateProperty();
+  if (m_processTree && m_processTree->viewport()) m_processTree->viewport()->update();
+  const QString procRoot = m_procRoot;
+  const QString sysctlPath = m_sysctlPath;
+  const bool userOnly = m_myProcessesCheck ? m_myProcessesCheck->isChecked() : true;
+  auto* watcher = new QFutureWatcher<ProcScanResult>();
+  connect(watcher, &QFutureWatcherBase::finished, watcher, &QObject::deleteLater);
+  connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, gen]() {
+    if (gen != m_scanGeneration) return;
+    m_scanInFlight = false;
+    if (m_refreshBtn) { m_refreshBtn->setEnabled(true); m_refreshBtn->setText(tr("Refresh")); }
+    applyScanResult(watcher->result());
+  });
+  watcher->setFuture(QtConcurrent::run([procRoot, sysctlPath, userOnly]() -> ProcScanResult {
+    return {ProcessScanner::checkPtraceScope(sysctlPath),
+            ProcessScanner::scanRunningProcesses(procRoot, userOnly)};
+  }));
+}
+
+void AttachProcessDialog::applyScanResult(const ProcScanResult& result) {
+  m_ptraceScope = result.ptraceScope;
   if (m_ptraceBanner && m_ptraceLabel) {
     const bool restricted = (m_ptraceScope > 0);
     m_ptraceBanner->setVisible(restricted);
     if (restricted) {
       m_ptraceLabel->setText(
           QStringLiteral("Warning: kernel.yama.ptrace_scope = %1. Attaching to non-child processes "
-                         "may fail with EPERM unless ptrace_scope is set to 0.")
-              .arg(m_ptraceScope));
+                         "may fail with EPERM unless ptrace_scope is set to 0.").arg(m_ptraceScope));
     }
   }
-
-  const bool userOnly = m_myProcessesCheck ? m_myProcessesCheck->isChecked() : true;
-  m_entries = ProcessScanner::scanRunningProcesses(m_procRoot, userOnly);
+  m_entries = result.entries;
   m_tableExplicitlySelected = false;
   m_mpiJobGroupCount = 0;
 
@@ -700,6 +695,8 @@ void AttachProcessDialog::refreshProcesses() {
     m_processTree->setCurrentItem(m_processTree->topLevelItem(0));
     m_processTree->topLevelItem(0)->setSelected(true);
   }
+  if (auto* et = dynamic_cast<EmptyStateItemView<QTreeWidget>*>(m_processTree)) et->syncEmptyStateProperty();
+  if (m_processTree->viewport()) m_processTree->viewport()->update();
   updateRemoteEndpointValidation();
 }
 
@@ -733,6 +730,8 @@ void AttachProcessDialog::filterProcesses(const QString& filterText) {
     top->setHidden(!showTop);
     if (!showTop && top->isSelected()) top->setSelected(false);
   }
+  if (auto* et = dynamic_cast<EmptyStateItemView<QTreeWidget>*>(m_processTree)) et->syncEmptyStateProperty();
+  if (m_processTree->viewport()) m_processTree->viewport()->update();
   updateRemoteEndpointValidation();
 }
 

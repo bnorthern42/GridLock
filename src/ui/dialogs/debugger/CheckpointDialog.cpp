@@ -12,6 +12,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFontMetrics>
+#include <QFutureWatcher>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QKeySequence>
@@ -20,9 +22,11 @@
 #include <QShortcut>
 #include <QTextStream>
 #include <QVBoxLayout>
+#include <QtConcurrent/QtConcurrentRun>
 
 #include "../../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
+#include "../../widgets/EmptyStateItemView.hpp"
 #include <algorithm>
 
 namespace gridlock::ui {
@@ -198,6 +202,8 @@ CheckpointDialog::CheckpointDialog(IBackendCoordinator* coordinator, QWidget* pa
   setupUi();
   reloadStyle();
   setCoordinator(coordinator);
+  connect(&core::ThemeManager::instance(), &core::ThemeManager::themeModeChanged,
+          this, [this](bool) { reloadStyle(); });
 }
 
 void CheckpointDialog::setupUi() {
@@ -205,7 +211,7 @@ void CheckpointDialog::setupUi() {
   root->setContentsMargins(12, 10, 12, 12);
   root->setSpacing(8);
 
-  // Header bar with rank selector, refresh button, and explicit Wayland-friendly close button.
+  // Header bar with rank selector and refresh button.
   auto* header = new QHBoxLayout();
   auto* title = new QLabel(tr("COPY-ON-WRITE PROCESS CHECKPOINTS"), this);
   title->setObjectName(QStringLiteral("checkpointDialogTitleLabel"));
@@ -219,22 +225,17 @@ void CheckpointDialog::setupUi() {
 
   m_refreshBtn = new QPushButton(tr("Rescan && Refresh"), this);
   m_refreshBtn->setObjectName(QStringLiteral("checkpointRefreshBtn"));
+  m_refreshBtn->setAutoDefault(false);
   connect(m_refreshBtn, &QPushButton::clicked, this, [this]() {
     refreshSafetyScan();
     if (m_coordinator) m_coordinator->requestCheckpoints(m_focusedRank);
   });
-
-  m_closeBtn = new QPushButton(tr("✕ CLOSE"), this);
-  m_closeBtn->setObjectName(QStringLiteral("checkpointCloseBtn"));
-  m_closeBtn->setCursor(Qt::PointingHandCursor);
-  connect(m_closeBtn, &QPushButton::clicked, this, &QDialog::close);
 
   header->addWidget(title);
   header->addStretch();
   header->addWidget(rankLbl);
   header->addWidget(m_rankSpin);
   header->addWidget(m_refreshBtn);
-  header->addWidget(m_closeBtn);
   root->addLayout(header);
 
   // Pre-checkpoint `/proc/[pid]/fd` & `/proc/[pid]/maps` safety status banner + collapsible diagnostics.
@@ -253,6 +254,7 @@ void CheckpointDialog::setupUi() {
 
   m_diagToggleBtn = new QPushButton(tr("Show /proc Details"), m_safetyBanner);
   m_diagToggleBtn->setObjectName(QStringLiteral("checkpointDiagnosticsToggleBtn"));
+  m_diagToggleBtn->setAutoDefault(false);
   m_diagToggleBtn->setCheckable(true);
   connect(m_diagToggleBtn, &QPushButton::toggled, this, [this](bool expanded) {
     if (m_diagText) m_diagText->setVisible(expanded);
@@ -278,22 +280,35 @@ void CheckpointDialog::setupUi() {
   m_noteEdit->setObjectName(QStringLiteral("checkpointNoteEdit"));
   m_noteEdit->setPlaceholderText(tr("Optional note (e.g., before halo exchange iter 42)..."));
   m_noteEdit->setClearButtonEnabled(true);
+  connect(m_noteEdit, &QLineEdit::returnPressed, this, [this]() {
+    if (m_createBtn && m_createBtn->isEnabled()) createCheckpointNow(false);
+  });
 
   m_createBtn = new QPushButton(tr("Create CoW Checkpoint (Ctrl+Shift+K)"), this);
   m_createBtn->setObjectName(QStringLiteral("createCheckpointBtn"));
+  m_createBtn->setAutoDefault(false);
   m_createBtn->setCursor(Qt::PointingHandCursor);
   connect(m_createBtn, &QPushButton::clicked, this, [this]() { createCheckpointNow(false); });
 
   auto* createShortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_K), this);
   createShortcut->setContext(Qt::WidgetWithChildrenShortcut);
-  connect(createShortcut, &QShortcut::activated, this, [this]() { createCheckpointNow(false); });
+  connect(createShortcut, &QShortcut::activated, this, [this]() {
+    if (m_createBtn && m_createBtn->isEnabled()) createCheckpointNow(false);
+  });
 
   createRow->addWidget(m_noteEdit, 1);
   createRow->addWidget(m_createBtn);
   root->addLayout(createRow);
 
   // Checkpoint history table (`ID`, `Rank`, `Fork PID`, `Location`, `Created`, `Note`, `Restore`, `Delete`).
-  m_checkpointTable = new QTableWidget(0, 8, this);
+  m_checkpointTable = new EmptyStateItemView<QTableWidget>(
+      [this]() {
+        return hasActiveSession()
+                   ? tr("No checkpoints recorded for Rank %1 yet. Click Create CoW Checkpoint above to capture one.")
+                         .arg(m_focusedRank)
+                   : tr("No active debugging session. Start or attach to a target to record CoW checkpoints.");
+      },
+      0, 8, this);
   m_checkpointTable->setObjectName(QStringLiteral("checkpointTable"));
   m_checkpointTable->setHorizontalHeaderLabels({
       QStringLiteral("ID"), QStringLiteral("Rank"), QStringLiteral("Fork PID"),
@@ -313,6 +328,35 @@ void CheckpointDialog::setupUi() {
   m_checkpointTable->setColumnWidth(6, 98);
   m_checkpointTable->setColumnWidth(7, 82);
   root->addWidget(m_checkpointTable, 1);
+
+  // Standardized footer dismissal bar
+  m_buttonBox = new QDialogButtonBox(QDialogButtonBox::Close, this);
+  m_buttonBox->setObjectName(QStringLiteral("checkpointFooterBox"));
+  m_closeBtn = m_buttonBox->button(QDialogButtonBox::Close);
+  if (m_closeBtn) {
+    m_closeBtn->setObjectName(QStringLiteral("checkpointCloseBtn"));
+    m_closeBtn->setAutoDefault(false);
+  }
+  connect(m_buttonBox, &QDialogButtonBox::rejected, this, &QDialog::close);
+  root->addWidget(m_buttonBox);
+}
+
+bool CheckpointDialog::hasActiveSession() const {
+  return m_coordinator != nullptr && (m_coordinator->processCount() > 0 || activeRankPid() > 0);
+}
+
+void CheckpointDialog::syncSessionActionState() {
+  const bool active = hasActiveSession();
+  if (m_createBtn) {
+    m_createBtn->setEnabled(active);
+    m_createBtn->setToolTip(
+        active ? tr("Create a copy-on-write fork checkpoint on Rank %1 (Ctrl+Shift+K)").arg(m_focusedRank)
+               : tr("Start or attach to an active debugging session to create a CoW checkpoint."));
+  }
+  if (auto* emptyTbl = dynamic_cast<EmptyStateItemView<QTableWidget>*>(m_checkpointTable)) {
+    emptyTbl->syncEmptyStateProperty();
+  }
+  if (m_checkpointTable && m_checkpointTable->viewport()) m_checkpointTable->viewport()->update();
 }
 
 void CheckpointDialog::setCoordinator(IBackendCoordinator* coordinator) {
@@ -321,6 +365,7 @@ void CheckpointDialog::setCoordinator(IBackendCoordinator* coordinator) {
       m_checkpoints.clear();
       rebuildCheckpointTable();
     }
+    syncSessionActionState();
     refreshSafetyScan();
     return;
   }
@@ -331,12 +376,17 @@ void CheckpointDialog::setCoordinator(IBackendCoordinator* coordinator) {
   if (m_coordinator) {
     connect(m_coordinator, &IBackendCoordinator::checkpointsReady,
             this, &CheckpointDialog::onCheckpointsReady, Qt::UniqueConnection);
+    connect(m_coordinator, &IBackendCoordinator::rankStopped,
+            this, &CheckpointDialog::syncSessionActionState, Qt::UniqueConnection);
+    connect(m_coordinator, &IBackendCoordinator::sessionErrorOccurred,
+            this, &CheckpointDialog::syncSessionActionState, Qt::UniqueConnection);
     if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator.data())) {
       m_checkpoints = gdb->checkpointsForRank(m_focusedRank);
       rebuildCheckpointTable();
     }
     m_coordinator->requestCheckpoints(m_focusedRank);
   }
+  syncSessionActionState();
   refreshSafetyScan();
 }
 
@@ -347,6 +397,7 @@ void CheckpointDialog::setFocusedRank(int rank) {
     m_rankSpin->setValue(m_focusedRank);
     m_rankSpin->blockSignals(false);
   }
+  syncSessionActionState();
   refreshSafetyScan();
   if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator.data())) {
     m_checkpoints = gdb->checkpointsForRank(m_focusedRank);
@@ -368,8 +419,34 @@ qint64 CheckpointDialog::activeRankPid() const {
 }
 
 CheckpointSafetyReport CheckpointDialog::refreshSafetyScan() {
-  m_lastReport = inspectProcessCheckpointSafety(activeRankPid(), m_procRoot);
-  applySafetyReportToBanner(m_lastReport);
+  const qint64 pid = activeRankPid();
+  const uint64_t gen = ++m_scanGeneration;
+  if (pid <= 0) {
+    m_scanInFlight = false;
+    m_lastReport = inspectProcessCheckpointSafety(0, m_procRoot);
+    applySafetyReportToBanner(m_lastReport);
+    return m_lastReport;
+  }
+  m_scanInFlight = true;
+  CheckpointSafetyReport pending;
+  pending.pid = pid;
+  pending.level = SafetyLevel::NotEvaluated;
+  pending.badgeText = tr("Scanning...");
+  pending.summary = tr("Inspecting /proc/%1/fd and /proc/%1/maps...").arg(pid);
+  applySafetyReportToBanner(pending);
+
+  const QString procRoot = m_procRoot;
+  auto* watcher = new QFutureWatcher<CheckpointSafetyReport>();
+  connect(watcher, &QFutureWatcherBase::finished, watcher, &QObject::deleteLater);
+  connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, gen]() {
+    if (gen != m_scanGeneration) return;
+    m_scanInFlight = false;
+    m_lastReport = watcher->result();
+    applySafetyReportToBanner(m_lastReport);
+  });
+  watcher->setFuture(QtConcurrent::run([pid, procRoot]() {
+    return inspectProcessCheckpointSafety(pid, procRoot);
+  }));
   return m_lastReport;
 }
 
@@ -407,7 +484,16 @@ void CheckpointDialog::applySafetyReportToBanner(const CheckpointSafetyReport& r
 }
 
 bool CheckpointDialog::createCheckpointNow(bool bypassConfirm) {
-  const CheckpointSafetyReport report = refreshSafetyScan();
+  if (!hasActiveSession()) {
+    syncSessionActionState();
+    return false;
+  }
+  const qint64 pid = activeRankPid();
+  if (m_scanInFlight || m_lastReport.pid != pid) {
+    m_lastReport = inspectProcessCheckpointSafety(pid, m_procRoot);
+    applySafetyReportToBanner(m_lastReport);
+  }
+  const CheckpointSafetyReport report = m_lastReport;
   const QPointer<CheckpointDialog> self(this);
   if (!bypassConfirm && !property("gl_bypass_confirm").toBool() && report.level != SafetyLevel::Safe) {
     const QString detailPreview = report.details.mid(0, 8).join(QLatin1Char('\n'));
@@ -499,24 +585,35 @@ void CheckpointDialog::rebuildCheckpointTable() {
     });
     m_checkpointTable->setCellWidget(row, 7, delBtn);
   }
+  if (auto* emptyTbl = dynamic_cast<EmptyStateItemView<QTableWidget>*>(m_checkpointTable)) {
+    emptyTbl->syncEmptyStateProperty();
+  }
+  if (m_checkpointTable->viewport()) m_checkpointTable->viewport()->update();
 }
 
 void CheckpointDialog::reloadStyle() {
   const auto pal = core::ThemeManager::activePalette();
-  const QString closeBg = QColor(pal.errorHex).darker(pal.isDark ? 140 : 105).name();
+  const QFont uiF = core::ThemeManager::uiFont();
+  const double uiPt = uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.0;
+  const int ctrlMinH = (std::max)(24, QFontMetrics(uiF).height() + 8);
   setStyleSheet(QStringLiteral(
-                    "QDialog#CheckpointDialog { background-color: %1; color: %2; }"
-                    "QLabel#checkpointDialogTitleLabel { font-weight: 700; font-size: 10pt; color: %3; }"
-                    "QTableWidget#checkpointTable { background-color: %4; color: %2; gridline-color: %5; border: 1px solid %5; }"
-                    "QHeaderView::section { background-color: %4; color: %2; padding: 4px 6px; border: 1px solid %5; }"
-                    "QLineEdit, QSpinBox, QPlainTextEdit { background-color: %4; color: %2; border: 1px solid %5; border-radius: 4px; padding: 3px 6px; }"
-                    "QPushButton { background-color: %4; color: %2; border: 1px solid %5; border-radius: 4px; padding: 4px 10px; }"
-                    "QPushButton:hover { border-color: %3; }"
-                    "QPushButton#createCheckpointBtn { background-color: %3; color: %6; font-weight: 700; border: none; }"
-                    "QPushButton#checkpointCloseBtn { background-color: %7; color: %8; font-weight: 700; border: none; }")
+                    "QDialog#CheckpointDialog { background-color: %1; color: %2; }\n"
+                    "QLabel#checkpointDialogTitleLabel { font-weight: 700; font-size: %9pt; color: %3; }\n"
+                    "QTableWidget#checkpointTable { background-color: %4; alternate-background-color: %11; color: %2; "
+                    "gridline-color: %5; border: 1px solid %5; }\n"
+                    "QHeaderView::section { background-color: %4; color: %2; padding: 4px 6px; border: 1px solid %5; }\n"
+                    "QLineEdit, QSpinBox, QPlainTextEdit { background-color: %4; color: %2; border: 1px solid %5; "
+                    "border-radius: 4px; padding: 3px 6px; min-height: %10px; }\n"
+                    "QPushButton { background-color: %4; color: %2; border: 1px solid %5; border-radius: 4px; "
+                    "padding: 4px 10px; min-height: %10px; }\n"
+                    "QPushButton:hover, QPushButton:focus { border-color: %3; }\n"
+                    "QPushButton#createCheckpointBtn { background-color: %3; color: %6; font-weight: 700; border: none; }\n"
+                    "QPushButton#createCheckpointBtn:disabled { background-color: %7; color: %8; border: 1px solid %5; }\n")
                     .arg(pal.canvasHex, pal.textHex, pal.accentHex, pal.headerHex, pal.borderHex,
-                         pal.accentTextHex, closeBg, pal.contrastTextFor(closeBg)));
+                         pal.accentTextHex, pal.disabledBgHex, pal.disabledTextHex,
+                         QString::number(uiPt + 1.0, 'f', 1), QString::number(ctrlMinH), pal.altRowHex));
   applySafetyReportToBanner(m_lastReport);
+  if (m_checkpointTable && m_checkpointTable->viewport()) m_checkpointTable->viewport()->update();
 }
 
 }  // namespace gridlock::ui

@@ -37,9 +37,16 @@
 #include "core/managers/ShortcutManager.hpp"
 #include "core/managers/ThemeManager.hpp"
 #include "ui/EditorTabManager.hpp"
+#include "ui/dialogs/calculator/ProgrammerCalculatorDialog.hpp"
+#include "ui/dialogs/debugger/AttachProcessDialog.hpp"
+#include "ui/dialogs/debugger/CheckpointDialog.hpp"
 #include "ui/dialogs/debugger/ConditionalBreakpointDialog.hpp"
+#include "ui/dialogs/debugger/EventPointEditorDialog.hpp"
+#include "ui/dialogs/debugger/SignalCatchpointDialog.hpp"
 #include "ui/dialogs/debugger/XrefInspectorDialog.hpp"
+#include "ui/dialogs/graph/PointerGraphDialog.hpp"
 #include "ui/dialogs/memory/StructLayoutDialog.hpp"
+#include "ui/dialogs/plotter/ArrayPlotDialog.hpp"
 #include "ui/dialogs/preferences/KeybindingsSettingsPage.hpp"
 #include "ui/dialogs/preferences/PreferencesDialog.hpp"
 #include "ui/dialogs/project/EnvVarsEditorWidget.hpp"
@@ -635,5 +642,77 @@ void TestMainWindowUI::testStructLayoutDialogChromeCloseAndAutocomplete() {
         makeDefBtn->click();
         QCOMPARE(makeDefBtn->text(), QStringLiteral("Default Staged"));
         QVERIFY(bpDlg.styleSheet().contains(gridlock::core::ThemeManager::codeFontCssStack()));
+    }
+
+    // UX-091, UX-092, UX-093, UX-116: Async /proc attach scan + empty state, idle CheckpointDialog
+    // gating + themeModeChanged, SignalCatchpointDialog Enter submit + scroll area, and standardized QDialogButtonBox footers.
+    {
+        auto& tm = gridlock::core::ThemeManager::instance();
+        const QString savedTheme = tm.activeThemeId();
+        auto restoreTheme = qScopeGuard([&tm, savedTheme]() { tm.applyTheme(savedTheme, false); });
+        const auto lightPal = gridlock::core::ThemeManager::paletteForTheme(QStringLiteral("daylight_light"));
+
+        // UX-091: AttachProcessDialog async /proc scan, 0-match empty state, and Copy sysctl Fix feedback.
+        QTemporaryDir fakeProc;
+        QVERIFY(fakeProc.isValid());
+        const QString fakeSysctl = fakeProc.filePath(QStringLiteral("ptrace_scope"));
+        { QFile f(fakeSysctl); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("1\n"); }
+        gridlock::ui::AttachProcessDialog attachDlg(nullptr, fakeProc.path(), fakeSysctl);
+        QTRY_VERIFY_WITH_TIMEOUT(!attachDlg.isScanningProcesses(), 3000);
+        auto* attachTree = attachDlg.findChild<QTreeWidget*>(QStringLiteral("attachProcessTree"));
+        auto* attachFilter = attachDlg.findChild<QLineEdit*>(QStringLiteral("attachProcessFilterEdit"));
+        auto* attachBtn = attachDlg.findChild<QPushButton*>(QStringLiteral("attachSelectedBtn"));
+        auto* copySysctlBtn = attachDlg.findChild<QPushButton*>(QStringLiteral("attachCopySysctlFixBtn"));
+        QVERIFY(attachTree && attachFilter && attachBtn && copySysctlBtn);
+        attachFilter->setText(QStringLiteral("__nomatch_xyz__"));
+        QVERIFY(attachTree->property("emptyStateText").toString().contains(QStringLiteral("__nomatch_xyz__")));
+        QVERIFY(!attachBtn->isEnabled() && !attachBtn->toolTip().isEmpty());
+        copySysctlBtn->click();
+        QCOMPARE(copySysctlBtn->text(), QStringLiteral("Copied!"));
+
+        // UX-092 & UX-116: Idle CheckpointDialog disables Create, refreshes on themeModeChanged, and uses QDialogButtonBox.
+        gridlock::ui::CheckpointDialog cpDlg(nullptr);
+        auto* cpCreateBtn = cpDlg.findChild<QPushButton*>(QStringLiteral("createCheckpointBtn"));
+        auto* cpFooterBox = cpDlg.findChild<QDialogButtonBox*>(QStringLiteral("checkpointFooterBox"));
+        QVERIFY(cpCreateBtn && cpFooterBox && cpFooterBox->button(QDialogButtonBox::Close));
+        QVERIFY(!cpCreateBtn->isEnabled() && !cpCreateBtn->toolTip().isEmpty());
+        QVERIFY(!cpDlg.createCheckpointNow(false));
+        QVERIFY(!cpDlg.checkpointTable()->property("emptyStateText").toString().isEmpty());
+        tm.applyTheme(QStringLiteral("daylight_light"), false);
+        QApplication::processEvents();
+        QVERIFY(cpDlg.styleSheet().contains(lightPal.canvasHex, Qt::CaseInsensitive));
+
+        // UX-093 & UX-116: SignalCatchpointDialog Enter adds catchpoint without closing, scrolls form, and uses QDialogButtonBox.
+        gridlock::ui::SignalCatchpointDialog sigDlg(nullptr);
+        auto* sigFooterBox = sigDlg.findChild<QDialogButtonBox*>(QStringLiteral("signalDialogFooterBox"));
+        auto* sigCloseBtn = sigFooterBox ? sigFooterBox->button(QDialogButtonBox::Close) : nullptr;
+        auto* catchScroll = sigDlg.findChild<QScrollArea*>(QStringLiteral("catchpointFormScrollArea"));
+        auto* cppRegexEdit = sigDlg.findChild<QLineEdit*>(QStringLiteral("cppRegexEdit"));
+        QVERIFY(sigFooterBox && sigCloseBtn && !sigCloseBtn->autoDefault() && catchScroll && catchScroll->widgetResizable() && cppRegexEdit);
+        cppRegexEdit->setText(QStringLiteral("std::runtime_error"));
+        emit cppRegexEdit->returnPressed();
+        QCOMPARE(sigDlg.catchpoints().size(), 1);
+        QVERIFY(sigDlg.styleSheet().contains(lightPal.canvasHex, Qt::CaseInsensitive));
+
+        // UX-116: Remaining dialogs expose standardized QDialogButtonBox footers.
+        gridlock::ui::PointerGraphDialog pgDlg(nullptr);
+        auto* pgFooter = pgDlg.findChild<QDialogButtonBox*>(QStringLiteral("pointerGraphFooterBox"));
+        QVERIFY(pgFooter && pgFooter->button(QDialogButtonBox::Close));
+
+        gridlock::ui::ArrayPlotDialog apDlg(nullptr);
+        auto* apFooter = apDlg.findChild<QDialogButtonBox*>(QStringLiteral("arrayPlotFooterBox"));
+        QVERIFY(apFooter && apFooter->button(QDialogButtonBox::Close));
+
+        gridlock::ui::ProgrammerCalculatorDialog calcDlg;
+        auto* calcFooter = calcDlg.findChild<QDialogButtonBox*>(QStringLiteral("calcFooterBox"));
+        QVERIFY(calcFooter && calcFooter->button(QDialogButtonBox::Close));
+
+        gridlock::ui::EventPointEditorDialog epDlg;
+        auto* epFooter = epDlg.findChild<QDialogButtonBox*>(QStringLiteral("eventPointFooterBox"));
+        QVERIFY(epFooter && epFooter->button(QDialogButtonBox::Ok) && epFooter->button(QDialogButtonBox::Cancel));
+
+        gridlock::ui::StructLayoutDialog slDlg;
+        auto* slFooter = slDlg.findChild<QDialogButtonBox*>(QStringLiteral("structLayoutFooterBox"));
+        QVERIFY(slFooter && slFooter->button(QDialogButtonBox::Close));
     }
 }

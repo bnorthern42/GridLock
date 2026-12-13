@@ -13,6 +13,7 @@
 
 #include <QComboBox>
 #include <QDialog>
+#include <QDialogButtonBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QHash>
@@ -116,6 +117,7 @@ class SignalCatchpointDialog : public QDialog {
 
   QPointer<IBackendCoordinator> m_coordinator;
   QTabWidget* m_tabWidget = nullptr;
+  QDialogButtonBox* m_buttonBox = nullptr;
   QPushButton* m_closeBtn = nullptr;
 
   // Tab 1: Signal Disposition Matrix

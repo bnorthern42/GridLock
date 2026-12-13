@@ -128,7 +128,15 @@ class AttachProcessDialog : public QDialog {
   /** @brief Returns the last detected `kernel.yama.ptrace_scope` value (`0..3`). */
   int ptraceScope() const { return m_ptraceScope; }
 
+  /** @brief Returns true while an asynchronous `/proc` scan is currently running. */
+  [[nodiscard]] bool isScanningProcesses() const noexcept { return m_scanInFlight; }
+
  private:
+  struct ProcScanResult {
+    int ptraceScope = 0;
+    QList<ProcessEntry> entries;
+  };
+  void applyScanResult(const ProcScanResult& result);
   void updateRemoteEndpointValidation();
   void restoreRemoteDialogState();
   void persistRemoteDialogState(bool flushToQSettings = false) const;
@@ -139,6 +147,8 @@ class AttachProcessDialog : public QDialog {
   int m_ptraceScope = 0;
   int m_mpiJobGroupCount = 0;
   bool m_tableExplicitlySelected = false;
+  uint64_t m_scanGeneration = 0;
+  bool m_scanInFlight = false;
   QList<ProcessEntry> m_entries;
 
   QTabWidget* m_tabWidget = nullptr;

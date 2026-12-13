@@ -10,6 +10,7 @@
 #include "../../../core/managers/ThemeManager.hpp"
 
 #include <QButtonGroup>
+#include <QDialogButtonBox>
 #include <QFontMetrics>
 #include <QGridLayout>
 #include <QGuiApplication>
@@ -226,18 +227,19 @@ void EventPointEditorDialog::buildUi() {
   m_validationLabel->hide();
   root->addWidget(m_validationLabel);
 
-  // Pinned footer action buttons: Cancel + Create Event Point
-  auto* btnRow = new QHBoxLayout();
-  btnRow->addStretch(1);
-  m_cancelBtn = new QPushButton(tr("Cancel"), this);
-  m_createBtn = new QPushButton(tr("Create Event Point"), this);
-  m_createBtn->setObjectName(QStringLiteral("confirmCreateEventPointBtn"));
-  m_createBtn->setDefault(true);
-  connect(m_cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
-  connect(m_createBtn, &QPushButton::clicked, this, &EventPointEditorDialog::accept);
-  btnRow->addWidget(m_cancelBtn);
-  btnRow->addWidget(m_createBtn);
-  root->addLayout(btnRow);
+  // Pinned footer action bar using QDialogButtonBox for OS-native ordering & Escape dismissal
+  auto* footerBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+  footerBox->setObjectName(QStringLiteral("eventPointFooterBox"));
+  m_cancelBtn = footerBox->button(QDialogButtonBox::Cancel);
+  m_createBtn = footerBox->button(QDialogButtonBox::Ok);
+  if (m_createBtn) {
+    m_createBtn->setText(tr("Create Event Point"));
+    m_createBtn->setObjectName(QStringLiteral("confirmCreateEventPointBtn"));
+    m_createBtn->setDefault(true);
+  }
+  connect(footerBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
+  connect(footerBox, &QDialogButtonBox::accepted, this, &EventPointEditorDialog::accept);
+  root->addWidget(footerBox);
 }
 
 void EventPointEditorDialog::buildTargetStackPages() {

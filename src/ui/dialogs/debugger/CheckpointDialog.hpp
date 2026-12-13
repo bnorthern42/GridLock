@@ -10,6 +10,7 @@
 #pragma once
 
 #include <QDialog>
+#include <QDialogButtonBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
@@ -100,7 +101,10 @@ class CheckpointDialog : public QDialog {
   QVector<ProcessCheckpoint> checkpoints() const { return m_checkpoints; }
 
   /** @brief Re-applies active ThemeManager colors across the dialog, safety banner, and table. */
-  void reloadStyle();
+  Q_INVOKABLE void reloadStyle();
+
+  /** @brief Returns true when a live debug session is active and checkpoint creation is permitted. */
+  [[nodiscard]] bool hasActiveSession() const;
 
  public slots:
   /** @brief Updates the checkpoint table when `checkpointsReady` arrives for the active rank. */
@@ -121,6 +125,7 @@ class CheckpointDialog : public QDialog {
 
  private:
   void setupUi();
+  void syncSessionActionState();
   void applySafetyReportToBanner(const CheckpointSafetyReport& report);
   void rebuildCheckpointTable();
   qint64 activeRankPid() const;
@@ -128,11 +133,14 @@ class CheckpointDialog : public QDialog {
   QPointer<IBackendCoordinator> m_coordinator;
   QString m_procRoot = QStringLiteral("/proc");
   int m_focusedRank = 0;
+  uint64_t m_scanGeneration = 0;
+  bool m_scanInFlight = false;
   CheckpointSafetyReport m_lastReport;
   QVector<ProcessCheckpoint> m_checkpoints;
 
   QSpinBox* m_rankSpin = nullptr;
   QPushButton* m_refreshBtn = nullptr;
+  QDialogButtonBox* m_buttonBox = nullptr;
   QPushButton* m_closeBtn = nullptr;
   QWidget* m_safetyBanner = nullptr;
   QLabel* m_safetyBadgeLabel = nullptr;

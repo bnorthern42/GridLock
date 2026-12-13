@@ -15,6 +15,7 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QDialogButtonBox>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -93,15 +94,10 @@ ProgrammerCalculatorDialog::ProgrammerCalculatorDialog(QWidget* parent)
     m_bswapBtn->setFixedHeight(26);
     connect(m_bswapBtn, &QPushButton::clicked, this, &ProgrammerCalculatorDialog::byteSwap);
 
-    m_closeBtn = new QPushButton(tr("✕ CLOSE"), this);
-    m_closeBtn->setObjectName(QStringLiteral("calcCloseBtn"));
-    m_closeBtn->setFixedHeight(26);
-    connect(m_closeBtn, &QPushButton::clicked, this, &QDialog::close);
-
     topBar->addWidget(m_width64Btn); topBar->addWidget(m_width32Btn);
     topBar->addWidget(m_width16Btn); topBar->addWidget(m_width8Btn);
     topBar->addSpacing(8); topBar->addWidget(m_signedCheck); topBar->addWidget(m_bswapBtn);
-    topBar->addStretch(1); topBar->addWidget(m_closeBtn);
+    topBar->addStretch(1);
     root->addLayout(topBar);
 
     // 2. Synchronized Base Editors card (HEX, DEC, OCT, BIN + 1-click Copy + IEEE-754/ASCII readouts).
@@ -281,6 +277,16 @@ ProgrammerCalculatorDialog::ProgrammerCalculatorDialog(QWidget* parent)
 
     exprVBox->addLayout(padGrid);
     root->addWidget(exprGroup);
+
+    auto* footerBox = new QDialogButtonBox(QDialogButtonBox::Close, this);
+    footerBox->setObjectName(QStringLiteral("calcFooterBox"));
+    m_closeBtn = footerBox->button(QDialogButtonBox::Close);
+    if (m_closeBtn) {
+        m_closeBtn->setObjectName(QStringLiteral("calcCloseBtn"));
+        m_closeBtn->setAutoDefault(false);
+    }
+    connect(footerBox, &QDialogButtonBox::rejected, this, &QDialog::close);
+    root->addWidget(footerBox);
 
     setMinimumSize(760, 680);
     resize(780, 700);

@@ -8,6 +8,7 @@
 #include <QAbstractItemView>
 #include <QColor>
 #include <QCompleter>
+#include <QDialogButtonBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -84,13 +85,15 @@ StructLayoutDialog::StructLayoutDialog(QWidget* parent)
     m_packedPreview->setMaximumHeight(165);
     root->addWidget(m_packedPreview, 1);
 
-    auto* footerBar = new QHBoxLayout();
-    footerBar->addStretch(1);
-    m_closeBtn = new QPushButton(tr("Close"), this);
-    m_closeBtn->setObjectName(QStringLiteral("structLayoutCloseBtn"));
-    connect(m_closeBtn, &QPushButton::clicked, this, &QDialog::reject);
-    footerBar->addWidget(m_closeBtn);
-    root->addLayout(footerBar);
+    auto* footerBox = new QDialogButtonBox(QDialogButtonBox::Close, this);
+    footerBox->setObjectName(QStringLiteral("structLayoutFooterBox"));
+    m_closeBtn = footerBox->button(QDialogButtonBox::Close);
+    if (m_closeBtn) {
+        m_closeBtn->setObjectName(QStringLiteral("structLayoutCloseBtn"));
+        m_closeBtn->setAutoDefault(false);
+    }
+    connect(footerBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    root->addWidget(footerBox);
 
     auto runInspect = [this]() {
         const QString name = m_structNameEdit ? m_structNameEdit->text().trimmed() : QString();
