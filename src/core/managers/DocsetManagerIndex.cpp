@@ -281,32 +281,35 @@ QString DocsetManager::entryHtmlForPath(const QString& fullPath) const {
     // Strip external JavaScript and legacy inline style blocks that force white backgrounds.
     htmlOutput.replace(QRegularExpression(QStringLiteral("<script[^>]*>.*?</script>"), ciOpt), QString());
     htmlOutput.replace(QRegularExpression(QStringLiteral("<style[^>]*>.*?</style>"), ciOpt), QString());
+    const DocsetThemePalette& tp = m_themePalette;
     htmlOutput.replace(
         QRegularExpression(QStringLiteral("<body[^>]*>"), QRegularExpression::CaseInsensitiveOption),
-        QStringLiteral("<body style=\"background-color: #16181d; color: #d7dae0;\">"));
+        QStringLiteral("<body style=\"background-color: %1; color: %2;\">").arg(tp.canvasHex, tp.textHex));
 
-    // Inject GridLock dark-slate reader stylesheet so C/C++/Bash/MPI Zeal pages look native.
-    const QString darkReaderCss = QStringLiteral(
+    const QString readerCss = QStringLiteral(
         "<style>"
         "html, body, div, p, ul, ol, li, dl, dt, dd, span { "
-        "background-color: #16181d !important; color: #d7dae0 !important; "
-        "font-family: 'Inter', sans-serif; font-size: 12px; line-height: 1.45; }"
+        "background-color: %1 !important; color: %2 !important; "
+        "font-family: %9; font-size: 12px; line-height: 1.45; }"
         "body { padding: 12px 16px; margin: 0px; }"
-        "h1, h2, h3, h4 { color: #e5c07b !important; font-family: 'JetBrains Mono', monospace; }"
-        "pre, code, tt, .t-dsc, .mw-geshi { background-color: #1e222a !important; "
-        "color: #4ec9b0 !important; border: 1px solid #2c313a !important; "
-        "font-family: 'JetBrains Mono', monospace; padding: 4px 6px; }"
-        "a, a:visited, a:hover { color: #61afef !important; text-decoration: none; }"
-        "table, tr, th, td { border-color: #2c313a !important; background-color: #1b1e24 !important; "
-        "color: #d7dae0 !important; border-collapse: collapse; padding: 3px 6px; }"
-        "</style>");
+        "h1, h2, h3, h4 { color: %5 !important; font-family: %10; }"
+        "pre, code, tt, .t-dsc, .mw-geshi { background-color: %3 !important; "
+        "color: %6 !important; border: 1px solid %4 !important; "
+        "font-family: %10; padding: 4px 6px; }"
+        "a, a:visited, a:hover { color: %7 !important; text-decoration: none; }"
+        "table, tr, th, td { border-color: %4 !important; background-color: %8 !important; "
+        "color: %2 !important; border-collapse: collapse; padding: 3px 6px; }"
+        "</style>")
+                                  .arg(tp.canvasHex, tp.textHex, tp.surfaceHex, tp.borderHex,
+                                       tp.warningHex, tp.successHex, tp.infoHex, tp.altRowHex)
+                                  .arg(tp.uiFontCss, tp.codeFontCss);
 
     if (htmlOutput.contains(QStringLiteral("</head>"), Qt::CaseInsensitive)) {
         htmlOutput.replace(QRegularExpression(QStringLiteral("</head>"),
                                               QRegularExpression::CaseInsensitiveOption),
-                           darkReaderCss + QStringLiteral("</head>"));
+                           readerCss + QStringLiteral("</head>"));
     } else {
-        htmlOutput = darkReaderCss + htmlOutput;
+        htmlOutput = readerCss + htmlOutput;
     }
     return htmlOutput;
 }

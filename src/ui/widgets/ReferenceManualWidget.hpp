@@ -18,6 +18,7 @@
 #include <QStackedWidget>
 #include <QStringList>
 #include <QTextBrowser>
+#include <QTimer>
 #include <QWidget>
 #include <utility>
 
@@ -98,10 +99,21 @@ private slots:
     void onResultClicked(int row);
 
 private:
+    enum class LastDocKind { None, Symbol, EntryPath, ManPlainText };
+    void rerenderLastDocument();
+    void stopManFallbackProcess();
+
     QComboBox* m_docsetSelector = nullptr;
     QLineEdit* m_searchEdit = nullptr;
     QListWidget* m_resultsList = nullptr;
     QTextBrowser* m_textBrowser = nullptr;
+    QTimer* m_searchDebounceTimer = nullptr;
+    QProcess* m_manFallbackProc = nullptr;
+    QString m_pendingManSymbol;
+    LastDocKind m_lastDocKind = LastDocKind::None;
+    QString m_lastSymbol;
+    QString m_lastEntryPath;
+    QString m_lastManPlainText;
     bool m_docsetsInitialized = false;
     
     /// Pairs of <Keyword, AbsoluteHTMLPath> for easy access
@@ -133,6 +145,9 @@ public:
      */
     QLineEdit* searchEdit() const { return m_searchEdit; }
 
+    /** @brief Returns the explicit Search button for Man Pages mode. */
+    QPushButton* searchButton() const { return m_searchBtn; }
+
     /** @brief Re-applies active ThemeManager colors to the man page browser. */
     Q_INVOKABLE void reloadStyle();
 
@@ -150,9 +165,15 @@ private slots:
     void onProcessFinished(int exitCode, QProcess::ExitStatus exitStatus);
 
 private:
+    void renderCurrentDocument();
+
     QLineEdit* m_searchEdit = nullptr;
+    QPushButton* m_searchBtn = nullptr;
     QTextBrowser* m_textBrowser = nullptr;
     QProcess* m_process = nullptr;
+    QString m_lastRawHtml;
+    QString m_lastBuiltInTopic;
+    QString m_lastErrorHtmlBody;
 };
 
 /**

@@ -13,10 +13,10 @@
 | **UX Batch 1** | MainWindow, Toolbars, StatusBar & Theme System (`UX-001` - `UX-018`) | `10 P1`, `6 P2`, `2 P3` | Complete | `18 / 18` |
 | **UX Batch 2** | Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (`UX-019` - `UX-048`) | `12 P1`, `13 P2`, `5 P3` | Complete | `30 / 30` |
 | **UX Batch 3** | Docks, Execution Control & Build/Diagnostics Views (`UX-049` - `UX-052`, `UX-060`, `UX-063`, `UX-065` - `UX-069`, `UX-073`, `UX-075` - `UX-077`, `UX-080`, `UX-082`) | `5 P1`, `8 P2`, `4 P3` | Complete | `17 / 17` |
-| **UX Batch 4** | MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (`UX-053` - `UX-059`, `UX-061` - `UX-062`, `UX-064`, `UX-070` - `UX-072`, `UX-074`, `UX-078` - `UX-079`, `UX-081`) | `7 P1`, `7 P2`, `3 P3` | In Progress | `8 / 17` |
+| **UX Batch 4** | MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (`UX-053` - `UX-059`, `UX-061` - `UX-062`, `UX-064`, `UX-070` - `UX-072`, `UX-074`, `UX-078` - `UX-079`, `UX-081`) | `7 P1`, `7 P2`, `3 P3` | In Progress | `13 / 17` |
 | **UX Batch 5** | Preferences, Project & Debugger Dialogs (`UX-083` - `UX-093`, `UX-103` - `UX-107`, `UX-115` - `UX-116`) | `11 P1`, `5 P2`, `2 P3` | Pending | `0 / 18` |
 | **UX Batch 6** | Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (`UX-094` - `UX-102`, `UX-108` - `UX-114`) | `9 P1`, `7 P2`, `0 P3` | Pending | `0 / 16` |
-| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`73 / 116` (`62.9%`)** |
+| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`78 / 116` (`67.2%`)** |
 
 ---
 
@@ -240,23 +240,23 @@
 ---
 
 <details open>
-<summary><strong>UX Batch 4: MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (8 / 17 Complete)</strong></summary>
+<summary><strong>UX Batch 4: MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (13 / 17 Complete)</strong></summary>
 
 - [ ] **UX-053** (`P1` | Affordance/Feedback) - `HpcConsoleWidget::executePackageSearch()` blocks GUI thread up to 2.5s and lacks busy/cancel feedback (`src/ui/widgets/console/HpcConsoleWidget.cpp:326-338, 476-502`)
   - **Problem:** Local installed-package queries call `proc.waitForFinished(2500)` synchronously on the GUI thread, and slow remote `dnf`/`spack`/`zypper` searches (5-15s) run with no loading indicator or Cancel button.
   - **Planned Fix:** Make local package queries asynchronous via `QProcess` signals, show a `"Searching..."` status indicator, and convert `Search` to `Cancel` while a search is active.
-- [ ] **UX-054** (`P1` | Affordance/Feedback) - `DocsetViewerWidget` runs synchronous `man -P cat` & un-debounced SQLite search with hardcoded dark HTML (`src/ui/widgets/ReferenceManualWidget.cpp:101-102, 260-319`, `src/core/managers/DocsetManager.cpp:470-519`)
-  - **Problem:** Every keystroke runs un-debounced SQLite queries; man-page fallback blocks the GUI thread up to `1.5s`; generated HTML hardcodes dark `#16181d`/`#d7dae0` CSS across all Light themes.
-  - **Planned Fix:** Debounce search (`120-150 ms`), run `man` lookups asynchronously via `QProcess` with a `"Loading..."` placeholder, and generate HTML using `ThemeManager::activePalette()`.
+- [x] **UX-054** (`P1` | Affordance/Feedback) - `DocsetViewerWidget` runs synchronous `man -P cat` & un-debounced SQLite search with hardcoded dark HTML (`src/ui/widgets/ReferenceManualWidget.cpp:101-102, 260-319`, `src/core/managers/DocsetManager.cpp:470-519`)
+  - **Problem:** Every keystroke ran un-debounced SQLite queries; man-page fallback blocked the GUI thread up to `1.5s`; generated HTML hardcoded dark `#16181d`/`#d7dae0` CSS across all Light themes.
+  - **Solution:** Debounced Docset search input with a `135 ms` single-shot `QTimer`, moved `DocsetViewerWidget`'s system `man -P cat` fallback onto an asynchronous `QProcess` with a themed loading placeholder, and added `DocsetThemePalette` to `DocsetManager` (synced from `ThemeManager::activePalette()`) so built-in MPI/ABI, x86 ISA, system `man`, and Zeal docset HTML documents follow the active Light/Dark palette.
 - [x] **UX-055** (`P1` | Theme/Contrast) - `DifferentialGrid` paints light-pink divergent cells in Dark themes & hardcoded Solarized beige in Light themes (`src/ui/widgets/mpi/DifferentialGrid.cpp:356-362, 463-478, 534`)
   - **Problem:** Divergent watch cells always got `QColor(255, 200, 200)` pastel pink even in dark/high-contrast themes; alternating rows hardcoded `#181b20` and `#f5efdc`; `<Out of Scope>` used hardcoded `Qt::gray`.
   - **Solution:** Replaced hardcoded `#ffc8c8`, `#181b20`/`#f5efdc`, and `Qt::gray` colors in `DifferentialGrid` with `ThemeManager::activePalette()` tokens (`pal.errorBgHex`/`pal.errorHex`, `pal.altRowHex`, and `pal.mutedTextHex`), refreshed across existing cells inside `reloadStyle()`.
 - [ ] **UX-056** (`P1` | Theme/Contrast) - `HpcConsoleWidget::reloadStyle()` never refreshes table/HTML views on theme switch (`src/ui/widgets/console/HpcConsoleFormatting.cpp:211-243, 291-335`, `src/ui/widgets/console/HpcConsoleWidget.cpp:54-73`)
   - **Problem:** Existing package table rows and HTML list items remain frozen in the previous theme's text colors after switching Dark <-> Light (light-on-light or dark-on-dark), and combo icons bake OneDark hex colors once at construction.
   - **Planned Fix:** Call `refreshFilteredViews()` and rebuild combo status icons from `ThemePalette` inside `reloadStyle()`.
-- [ ] **UX-057** (`P1` | Theme/Contrast) - `ReferenceManualWidget` leaves baked HTML `<style>` stuck in previous theme polarity (`src/ui/widgets/ReferenceManualWidget.cpp:126-146, 438-446, 511-529`)
-  - **Problem:** `ManPageViewerWidget` and `DocsetViewerWidget` bake inline `<style>body { background-color: ...; color: ...; }</style>` into HTML, overriding widget QSS on live theme switches until a new search is run.
-  - **Planned Fix:** Cache the last raw HTML/symbol and re-render with updated `ThemePalette` `<style>` inside `reloadStyle()`.
+- [x] **UX-057** (`P1` | Theme/Contrast) - `ReferenceManualWidget` leaves baked HTML `<style>` stuck in previous theme polarity (`src/ui/widgets/ReferenceManualWidget.cpp:126-146, 438-446, 511-529`)
+  - **Problem:** `ManPageViewerWidget` and `DocsetViewerWidget` baked inline `<style>body { background-color: ...; color: ...; }</style>` into HTML, overriding widget QSS on live theme switches until a new search was run.
+  - **Solution:** Cached the last rendered entry path, symbol, or raw man-page HTML/plain text in both `DocsetViewerWidget` and `ManPageViewerWidget`, and re-rendered active documents using updated `ThemePalette` `<style>` rules inside `reloadStyle()`.
 - [x] **UX-058** (`P1` | Affordance/Feedback) - `MpiDiagnosticsWidget::onDeadlockDetected()` omits error styling on live deadlock rows & `reloadStyle()` masks selection (`src/ui/widgets/mpi/MpiDiagnosticsWidget.cpp:316-339, 684-702`)
   - **Problem:** Newly inserted deadlock/collective-mismatch cells were plain unstyled `QTableWidgetItem`s with no error highlight until a theme switch occurred, while `reloadStyle()` set per-cell `setBackground(rowBg)` without `::item:selected` QSS.
   - **Solution:** Applied `pal.errorHex`/`pal.errorBgHex` and bold styling immediately in `onDeadlockDetected()` (and preserved it in `updateLiveRankRow()`), removed per-cell `rowBg` overrides on normal rows in `reloadStyle()` in favor of `alternate-background-color`, and added explicit `::item:selected` QSS using `pal.selectionBgHex`/`pal.selectionTextHex`.
@@ -275,18 +275,18 @@
 - [x] **UX-070** (`P2` | Theme/Contrast) - `OpenMpInspectorWidget` disabled action buttons lack `:disabled` styling & tooltips (`src/ui/widgets/OpenMpInspectorWidget.cpp:201-202, 334-336`)
   - **Problem:** Disabled `Focus Thread` and `Sync Team` buttons looked visually identical to enabled buttons and provided no explanation when idle.
   - **Solution:** Added explicit `:disabled` QSS (`pal.disabledBgHex` / `pal.disabledTextHex`) for `openMpFocusThreadBtn` and `openMpSyncTeamBtn`, and updated `displaySnapshot()` to set explanatory disabled tooltips whenever no OpenMP parallel region or team is active.
-- [ ] **UX-071** (`P2` | Affordance/Feedback) - `ReferenceManualWidget` Quick Topic re-selection no-ops & Man Pages lacks Search button/loading state (`src/ui/widgets/ReferenceManualWidget.cpp:451-483, 591-616`)
-  - **Problem:** `m_quickTopicCombo` uses `currentIndexChanged`, so picking the already-selected topic again does nothing; Man Pages mode has no Search button and shows no `"Loading..."` indicator while `man -Thtml` runs.
-  - **Planned Fix:** Connect `QComboBox::activated`, add a Search button/Enter hint, and show a themed `"Loading man page..."` placeholder.
-- [ ] **UX-072** (`P2` | Affordance/Feedback) - `ExpressionEvaluatorWidget` lacks history, leaves buttons enabled when empty, seeds 2 ranks unconditionally & keeps stale HTML colors (`src/ui/widgets/ExpressionEvaluatorWidget.cpp:53-65, 95-126, 142-171, 244-254`)
-  - **Problem:** No Up/Down history recall, `+ Watch`/`Evaluate` fail silently when empty, `Rank 0`/`Rank 1` appear even when idle or single-rank, and `reloadStyle()` leaves old HTML colors and unstyled child controls.
-  - **Planned Fix:** Add Up/Down expression history, disable buttons on empty input, seed only `All Ranks` until `setAvailableRankCount()`, and re-render history + style controls in `reloadStyle()`.
+- [x] **UX-071** (`P2` | Affordance/Feedback) - `ReferenceManualWidget` Quick Topic re-selection no-ops & Man Pages lacks Search button/loading state (`src/ui/widgets/ReferenceManualWidget.cpp:451-483, 591-616`)
+  - **Problem:** `m_quickTopicCombo` used `currentIndexChanged`, so picking the already-selected topic again did nothing; Man Pages mode had no Search button and showed no `"Loading..."` indicator while `man -Thtml` ran.
+  - **Solution:** Connected `QComboBox::activated` on `m_quickTopicCombo` so re-selecting the active topic reloads its reference card, added an explicit `#manPageSearchBtn` (`Search`) button with clearable input and tooltips in Man Pages mode, and rendered a themed `"Loading man page..."` status placeholder while `man` runs.
+- [x] **UX-072** (`P2` | Affordance/Feedback) - `ExpressionEvaluatorWidget` lacks history, leaves buttons enabled when empty, seeds 2 ranks unconditionally & keeps stale HTML colors (`src/ui/widgets/ExpressionEvaluatorWidget.cpp:53-65, 95-126, 142-171, 244-254`)
+  - **Problem:** Expression input lacked Up/Down history recall, `+ Watch`/`Evaluate` remained enabled and failed silently when empty, `Rank 0`/`Rank 1` appeared even when idle or single-rank, and `reloadStyle()` left old HTML colors and unstyled child controls.
+  - **Solution:** Added `Up`/`Down` arrow expression history recall with draft restoration in `ExpressionEvaluatorWidget::eventFilter()`, disabled `Evaluate` and `+ Watch` with explanatory tooltips when input is empty, seeded only `All Ranks` until `setAvailableRankCount()` reports `rankCount > 1`, and cached structured evaluation entries to re-render HTML plus restyle child combos, inputs, and buttons (`:hover`/`:disabled`) inside `reloadStyle()`.
 - [x] **UX-074** (`P2` | Keyboard/Focus) - `TerminalDockWidget` hijacks plain `Ctrl+V` & hardcodes `"DarkPastels"` on construction (`src/ui/docks/TerminalDockWidget.cpp:103, 125, 468-475`)
   - **Problem:** Intercepting plain `Ctrl+V` for clipboard paste broke Vim Visual Block mode and bash/readline literal-next inside the terminal, and the constructor hardcoded `"DarkPastels"` even on Light themes.
   - **Solution:** Restricted clipboard paste interception in `TerminalDockWidget::eventFilter()` to `Ctrl+Shift+V` and `Shift+Insert` (letting plain `Ctrl+V` pass through to the PTY while still accepting `ShortcutOverride` so MainWindow does not steal it), and invoked `reloadStyle()` in the constructor so Light themes start in `"BlackOnWhite"`.
-- [ ] **UX-078** (`P3` | Layout/Clipping) - `PluginPlaygroundSidebarWidget` squeezes 3 buttons on one narrow row & omits `[ERR]` error coloring (`src/ui/widgets/plugins/PluginPlaygroundSidebarWidget.cpp:217-229, 299-303`)
-  - **Problem:** `Unload`, `Load File...`, and `Save File...` clip below ~260px; `m_templateList` omits `::item:selected`; `[ERR]` log lines render in plain text without `pal.errorHex`.
-  - **Planned Fix:** Use concise labels (`Load...`/`Save...`) or a 2-row layout, add `::item:selected` QSS, and color `[ERR]` lines with `pal.errorHex`.
+- [x] **UX-078** (`P3` | Layout/Clipping) - `PluginPlaygroundSidebarWidget` squeezes 3 buttons on one narrow row & omits `[ERR]` error coloring (`src/ui/widgets/plugins/PluginPlaygroundSidebarWidget.cpp:217-229, 299-303`)
+  - **Problem:** `Unload`, `Load File...`, and `Save File...` clipped below ~260px; `m_templateList` omitted `::item:selected`; `[ERR]` log lines rendered in plain text without `pal.errorHex`.
+  - **Solution:** Shortened button labels to `"Load..."` and `"Save..."` with descriptive tooltips across `Unload`, `Load...`, and `Save...`, added `::item:selected` (`pal.selectionBgHex`/`pal.selectionTextHex`) and `::item:hover` QSS to `#playgroundTemplateList`, and formatted `[ERR]` log blocks with `pal.errorHex` foreground refreshed across live theme switches.
 - [x] **UX-079** (`P3` | Theme/Contrast) - `MpiNetworkLogWidget` omits alternating/selection QSS, clear button, tooltips & mixes `20px`/`22px` heights (`src/ui/widgets/mpi/MpiNetworkLogWidget.cpp:51-81, 296-309`)
   - **Problem:** Table omitted `alternate-background-color` and `::item:selected`, `m_clearBtn` was `20px` beside `22px` siblings, `m_filterEdit` lacked a clear button, and controls lacked tooltips.
   - **Solution:** Added `alternate-background-color` and `::item:selected` (`pal.selectionBgHex`/`pal.selectionTextHex`) QSS rules to `MpiNetworkLogWidget::reloadStyle()`, unified control heights via `QFontMetrics`, enabled `setClearButtonEnabled(true)` on `m_filterEdit`, and added descriptive tooltips to all toolbar controls.

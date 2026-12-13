@@ -23,6 +23,25 @@
 namespace gridlock::core {
 
 /**
+ * @struct DocsetThemePalette
+ * @brief Polarity-aware palette and typography tokens injected into generated reference HTML documents.
+ */
+struct DocsetThemePalette {
+    QString canvasHex = QStringLiteral("#16181d");
+    QString surfaceHex = QStringLiteral("#1e222a");
+    QString altRowHex = QStringLiteral("#1b1e24");
+    QString borderHex = QStringLiteral("#2c313a");
+    QString textHex = QStringLiteral("#d7dae0");
+    QString mutedTextHex = QStringLiteral("#abb2bf");
+    QString accentHex = QStringLiteral("#528bff");
+    QString infoHex = QStringLiteral("#61afef");
+    QString successHex = QStringLiteral("#98c379");
+    QString warningHex = QStringLiteral("#e5c07b");
+    QString uiFontCss = QStringLiteral("'Inter', sans-serif");
+    QString codeFontCss = QStringLiteral("'JetBrains Mono', monospace");
+};
+
+/**
  * @struct DocsetEntry
  * @brief Represents a documentation entry resolved from offline SQLite indices or ISA reference.
  */
@@ -159,6 +178,15 @@ public:
      */
     QString lookupX86InstructionHtml(const QString& mnemonic) const;
 
+    /** @brief Updates the active HTML theme palette synced from ThemeManager. */
+    void setThemePalette(const DocsetThemePalette& palette) { m_themePalette = palette; }
+
+    /** @brief Returns the active HTML theme palette used for generated manual and docset pages. */
+    const DocsetThemePalette& themePalette() const { return m_themePalette; }
+
+    /** @brief Formats plain-text system `man` output into a theme-aware HTML document. */
+    QString formatSystemManPlainTextHtml(const QString& plainText) const;
+
     /**
      * @brief Retrieves and formats system man page content if available.
      * @param query Command or symbol name.
@@ -187,6 +215,7 @@ private:
     QString m_dbConnectionName;
 #endif
     QStringList m_activeDocsetPaths;
+    DocsetThemePalette m_themePalette;
 };
 
 } // namespace gridlock::core

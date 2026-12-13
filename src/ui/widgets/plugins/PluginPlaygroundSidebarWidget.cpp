@@ -20,6 +20,9 @@
 #include <QMenu>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QTextBlock>
+#include <QTextCharFormat>
+#include <QTextCursor>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -218,9 +221,11 @@ void PluginPlaygroundSidebarWidget::setupUi() {
   row2->setSpacing(4);
   m_unloadBtn = new QPushButton(tr("Unload"), this);
   m_unloadBtn->setObjectName(QStringLiteral("playgroundUnloadBtn"));
-  m_loadExternalBtn = new QPushButton(tr("Load File..."), this);
+  m_unloadBtn->setToolTip(tr("Unload the active Playground plugin from the session"));
+  m_loadExternalBtn = new QPushButton(tr("Load..."), this);
   m_loadExternalBtn->setObjectName(QStringLiteral("playgroundLoadFileBtn"));
-  m_saveFileBtn = new QPushButton(tr("Save File..."), this);
+  m_loadExternalBtn->setToolTip(tr("Load an external Lua or C99 script file into the Playground"));
+  m_saveFileBtn = new QPushButton(tr("Save..."), this);
   m_saveFileBtn->setObjectName(QStringLiteral("playgroundSaveFileButton"));
   m_saveFileBtn->setToolTip(tr("Save active Playground script to a file on disk"));
   row2->addWidget(m_unloadBtn, 1);
@@ -298,8 +303,23 @@ bool PluginPlaygroundSidebarWidget::isAutoClearOnReload() const {
 
 void PluginPlaygroundSidebarWidget::appendLog(const QString& text, bool isError) {
   if (!m_logView) return;
+  const auto pal = gridlock::core::ThemeManager::activePalette();
   const QString prefix = isError ? QStringLiteral("[ERR] ") : QString();
+  const bool wasEmpty = m_logView->document()->isEmpty();
+  const int startBlock = wasEmpty ? 0 : m_logView->document()->blockCount();
   m_logView->appendPlainText(prefix + text);
+  QTextCharFormat fmt;
+  fmt.setForeground(QColor(isError ? pal.errorHex : pal.textHex));
+  QTextCursor cursor(m_logView->document());
+  for (int b = startBlock; b < m_logView->document()->blockCount(); ++b) {
+    QTextBlock block = m_logView->document()->findBlockByNumber(b);
+    if (!block.isValid()) continue;
+    block.setUserState(isError ? 1 : 0);
+    cursor.setPosition(block.position());
+    const int endPos = block.position() + (block.length() > 0 ? block.length() - 1 : 0);
+    cursor.setPosition(endPos, QTextCursor::KeepAnchor);
+    cursor.setCharFormat(fmt);
+  }
 }
 
 void PluginPlaygroundSidebarWidget::clearExecutionLog() {
@@ -344,13 +364,31 @@ void PluginPlaygroundSidebarWidget::reloadStyle() {
       QStringLiteral(
           "QWidget#PluginPlaygroundSidebar { background: %1; color: %2; font-family: %5; font-size: 9pt; }"
           "QListWidget#playgroundTemplateList { background: %3; color: %2; border: 1px solid %4; font-size: 8.5pt; }"
+          "QListWidget#playgroundTemplateList::item:hover { background: %6; }"
+          "QListWidget#playgroundTemplateList::item:selected { background: %10; color: %11; }"
           "QPushButton, QToolButton#playgroundClearLogButton { background: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 7px; font-size: 8.5pt; }"
           "QPushButton:hover, QToolButton#playgroundClearLogButton:hover { background: %6; border-color: %7; }"
           "QCheckBox#playgroundAutoClearCheck { color: %9; font-size: 8pt; spacing: 4px; }"
           "QPlainTextEdit#playgroundLogView { background: %1; color: %2; border: 1px solid %4; font-family: %8; font-size: 8.5pt; }"
           "QLabel#playgroundStatusLabel { color: %9; font-size: 8.5pt; }")
           .arg(pal.canvasHex, pal.textHex, pal.surfaceHex, pal.borderHex,
-               uiStack, pal.hoverHex, pal.accentHex, codeStack, pal.mutedTextHex));
+               uiStack, pal.hoverHex, pal.accentHex, codeStack, pal.mutedTextHex,
+               pal.selectionBgHex, pal.selectionTextHex));
+
+  if (m_logView && !m_logView->document()->isEmpty()) {
+    QTextCharFormat errFmt;
+    errFmt.setForeground(QColor(pal.errorHex));
+    QTextCharFormat okFmt;
+    okFmt.setForeground(QColor(pal.textHex));
+    QTextCursor cursor(m_logView->document());
+    for (QTextBlock block = m_logView->document()->begin(); block.isValid(); block = block.next()) {
+      const bool isErr = (block.userState() == 1) || block.text().startsWith(QStringLiteral("[ERR] "));
+      cursor.setPosition(block.position());
+      const int endPos = block.position() + (block.length() > 0 ? block.length() - 1 : 0);
+      cursor.setPosition(endPos, QTextCursor::KeepAnchor);
+      cursor.setCharFormat(isErr ? errFmt : okFmt);
+    }
+  }
 }
 
 }  // namespace gridlock::ui

@@ -14,6 +14,7 @@
 #include <QFileInfo>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMetaObject>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -29,6 +30,8 @@
 #include <QHeaderView>
 #include <QTableWidget>
 #include <QTemporaryDir>
+#include <QTextBlock>
+#include <QTextBrowser>
 #include <QToolBar>
 #include <QToolButton>
 #include <QTreeView>
@@ -56,6 +59,9 @@
 #include "ui/widgets/mpi/MpiDiagnosticsWidget.hpp"
 #include "ui/widgets/mpi/MpiMessageQueueWidget.hpp"
 #include "ui/widgets/mpi/MpiNetworkLogWidget.hpp"
+#ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
+#include "ui/widgets/plugins/PluginPlaygroundSidebarWidget.hpp"
+#endif
 
 void TestMainWindowUI::testBuildDiagnosticsDockJumpAndSquiggles() {
   QTemporaryDir wsDir;
@@ -555,6 +561,112 @@ void TestMainWindowUI::testBuildDiagnosticsDockJumpAndSquiggles() {
       QKeyEvent ctrlShiftVEv(QEvent::KeyPress, Qt::Key_V, Qt::ControlModifier | Qt::ShiftModifier);
       QVERIFY2(termFilterObj->eventFilter(&lightTerm, &ctrlShiftVEv),
                "Ctrl+Shift+V must trigger clipboard paste inside TerminalDockWidget");
+    }
+
+    // 12. UX-054, UX-057, UX-071, UX-072 & UX-078: ReferenceManual live theme HTML + Man Pages search button
+    //     + activated quick-topic reload, ExpressionEvaluator history/empty-disable/All-Ranks-default/theme re-render,
+    //     and PluginPlaygroundSidebar concise buttons + selected QSS + error-colored logs.
+    {
+      tm.applyTheme(QStringLiteral("daylight_light"), false);
+      gridlock::ui::ReferenceManualWidget refManual;
+      refManual.resize(780, 420);
+      refManual.show();
+      QApplication::processEvents();
+
+      QVERIFY(refManual.lookupSymbol(QStringLiteral("MPI_Init")));
+      auto* docBrowser = refManual.findChild<QTextBrowser*>(QStringLiteral("docsetTextBrowser"));
+      auto* manBrowser = refManual.findChild<QTextBrowser*>(QStringLiteral("manPageTextBrowser"));
+      auto* manModeBtn = refManual.findChild<QPushButton*>(QStringLiteral("refManPagesModeBtn"));
+      auto* manSearchBtn = refManual.findChild<QPushButton*>(QStringLiteral("manPageSearchBtn"));
+      auto* quickCombo = refManual.findChild<QComboBox*>(QStringLiteral("refQuickTopicCombo"));
+      QVERIFY(docBrowser && manBrowser && manModeBtn && manSearchBtn && quickCombo);
+      QVERIFY(docBrowser->toHtml().contains(lightPal.canvasHex, Qt::CaseInsensitive));
+      QVERIFY(manBrowser->toHtml().contains(lightPal.canvasHex, Qt::CaseInsensitive));
+      QVERIFY(manSearchBtn->isHidden());
+
+      // Switch to dark theme and verify both Docsets and Man Pages HTML re-render with dark canvas hex.
+      tm.applyTheme(QStringLiteral("gridlock_slate"), false);
+      refManual.reloadStyle();
+      QVERIFY(docBrowser->toHtml().contains(darkPal.canvasHex, Qt::CaseInsensitive));
+      QVERIFY(manBrowser->toHtml().contains(darkPal.canvasHex, Qt::CaseInsensitive));
+
+      // Switch to Man Pages mode -> Search button becomes visible; re-activating Quick Topic index 0 reloads MPI_Init.
+      manModeBtn->click();
+      QApplication::processEvents();
+      QVERIFY(!manSearchBtn->isHidden());
+      QMetaObject::invokeMethod(quickCombo, "activated", Q_ARG(int, 0));
+      QApplication::processEvents();
+      QVERIFY(docBrowser->toPlainText().contains(QStringLiteral("MPI_Init")));
+
+      // UX-072: ExpressionEvaluatorWidget defaults to All Ranks only, disables actions when empty,
+      // supports Up/Down history recall, and re-renders cached multi-rank HTML on theme change.
+      gridlock::ui::ExpressionEvaluatorWidget evalWidget;
+      auto* evalRankCombo = evalWidget.findChild<QComboBox*>(QStringLiteral("evaluatorRankCombo"));
+      auto* evalInput = evalWidget.findChild<QLineEdit*>(QStringLiteral("evaluatorInputEdit"));
+      auto* evalSubmit = evalWidget.findChild<QPushButton*>(QStringLiteral("evaluatorSubmitBtn"));
+      auto* evalWatch = evalWidget.findChild<QPushButton*>(QStringLiteral("evaluatorPromoteWatchBtn"));
+      auto* evalHistory = evalWidget.findChild<QPlainTextEdit*>(QStringLiteral("evaluatorHistoryArea"));
+      QVERIFY(evalRankCombo && evalInput && evalSubmit && evalWatch && evalHistory);
+      QCOMPARE(evalRankCombo->count(), 1);
+      QCOMPARE(evalRankCombo->itemData(0).toInt(), -1);
+      QVERIFY(!evalSubmit->isEnabled() && !evalWatch->isEnabled());
+
+      evalWidget.setAvailableRankCount(4);
+      QCOMPARE(evalRankCombo->count(), 5);
+      evalWidget.setAvailableRankCount(1);
+      QCOMPARE(evalRankCombo->count(), 1);
+
+      QSignalSpy evalSpy(&evalWidget, &gridlock::ui::ExpressionEvaluatorWidget::evaluateRequested);
+      evalInput->setText(QStringLiteral("rank * 2"));
+      QVERIFY(evalSubmit->isEnabled() && evalWatch->isEnabled());
+      evalSubmit->click();
+      QCOMPARE(evalSpy.count(), 1);
+      evalInput->setText(QStringLiteral("rank + 1"));
+      evalSubmit->click();
+      QCOMPARE(evalSpy.count(), 2);
+
+      evalInput->setText(QStringLiteral("draft"));
+      QKeyEvent upEv1(QEvent::KeyPress, Qt::Key_Up, Qt::NoModifier);
+      QVERIFY(static_cast<QObject*>(&evalWidget)->eventFilter(evalInput, &upEv1));
+      QCOMPARE(evalInput->text(), QStringLiteral("rank + 1"));
+      QKeyEvent upEv2(QEvent::KeyPress, Qt::Key_Up, Qt::NoModifier);
+      QVERIFY(static_cast<QObject*>(&evalWidget)->eventFilter(evalInput, &upEv2));
+      QCOMPARE(evalInput->text(), QStringLiteral("rank * 2"));
+      QKeyEvent downEv1(QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier);
+      QVERIFY(static_cast<QObject*>(&evalWidget)->eventFilter(evalInput, &downEv1));
+      QCOMPARE(evalInput->text(), QStringLiteral("rank + 1"));
+      QKeyEvent downEv2(QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier);
+      QVERIFY(static_cast<QObject*>(&evalWidget)->eventFilter(evalInput, &downEv2));
+      QCOMPARE(evalInput->text(), QStringLiteral("draft"));
+
+      evalWidget.beginMultiRankEvaluation(QStringLiteral("rank"), {0, 1});
+      evalWidget.appendResult(0, QStringLiteral("rank"), QStringLiteral("0"));
+      evalWidget.appendResult(1, QStringLiteral("rank"), QStringLiteral("1"));
+      QVERIFY(evalHistory->toPlainText().contains(QStringLiteral("[DIVERGENT]")));
+      tm.applyTheme(QStringLiteral("daylight_light"), false);
+      evalWidget.reloadStyle();
+      QVERIFY(evalHistory->document()->toHtml().contains(lightPal.errorHex, Qt::CaseInsensitive));
+
+#ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
+      // UX-078: PluginPlaygroundSidebarWidget concise labels, templateList ::item:selected QSS, and error-colored log.
+      gridlock::ui::PluginPlaygroundSidebarWidget pgSidebar;
+      auto* loadBtn = pgSidebar.findChild<QPushButton*>(QStringLiteral("playgroundLoadFileBtn"));
+      auto* saveBtn = pgSidebar.findChild<QPushButton*>(QStringLiteral("playgroundSaveFileButton"));
+      auto* unloadBtn = pgSidebar.findChild<QPushButton*>(QStringLiteral("playgroundUnloadBtn"));
+      auto* logView = pgSidebar.findChild<QPlainTextEdit*>(QStringLiteral("playgroundLogView"));
+      QVERIFY(loadBtn && saveBtn && unloadBtn && logView);
+      QCOMPARE(loadBtn->text(), QStringLiteral("Load..."));
+      QCOMPARE(saveBtn->text(), QStringLiteral("Save..."));
+      QVERIFY(!loadBtn->toolTip().isEmpty() && !saveBtn->toolTip().isEmpty() && !unloadBtn->toolTip().isEmpty());
+      QVERIFY(pgSidebar.styleSheet().contains(QStringLiteral("playgroundTemplateList::item:selected")));
+      pgSidebar.appendLog(QStringLiteral("syntax error on line 4"), true);
+      QVERIFY(pgSidebar.logText().contains(QStringLiteral("[ERR] syntax error on line 4")));
+      const QTextBlock errBlock = logView->document()->firstBlock();
+      QVERIFY(errBlock.isValid());
+      QTextCursor c(errBlock);
+      c.movePosition(QTextCursor::Right);
+      QCOMPARE(c.charFormat().foreground().color(), QColor(lightPal.errorHex));
+#endif
     }
   }
 }
