@@ -116,12 +116,15 @@ class ProjectWizard : public QDialog {
   bool m_updatingWorkspacePath = false;
   bool m_initialShowDone = false;
 
-  // Left Rail: Template Catalog & Toolchain Summary
+  /// @name Left Rail: Template Catalog & Toolchain Summary
+  /// @{
   QWidget *m_templateRail{nullptr};
   QListWidget *m_templateList{nullptr};
   QLabel *m_toolchainSummaryLabel{nullptr};
+  /// @}
 
-  // Right Pane: Project & Location Controls
+  /// @name Right Pane: Project & Location Controls
+  /// @{
   QScrollArea *m_rightScrollArea{nullptr};
   QLabel *m_templateTitleLabel{nullptr};
   QLabel *m_templateDescLabel{nullptr};
@@ -138,8 +141,10 @@ class ProjectWizard : public QDialog {
   QPushButton *m_targetBrowseBtn{nullptr};
   QLineEdit *m_execArgsEdit{nullptr};
   QLabel *m_workspaceValidationLabel{nullptr};
+  /// @}
 
-  // Right Pane: MPI & Collapsible Topology Drawer
+  /// @name Right Pane: MPI & Collapsible Topology Drawer
+  /// @{
   QComboBox *m_launcherExecCombo{nullptr};
   QComboBox *m_launcherFamilyCombo{nullptr};
   QSpinBox *m_ranksBox{nullptr};
@@ -157,11 +162,14 @@ class ProjectWizard : public QDialog {
   QCheckBox *m_timestampOutputCheck{nullptr};
   QLineEdit *m_customMpiArgsEdit{nullptr};
   QLineEdit *m_commandPreviewEdit{nullptr};
+  /// @}
 
-  // Right Pane: Live Generated Files Preview & Footer
+  /// @name Right Pane: Live Generated Files Preview & Footer
+  /// @{
   QPlainTextEdit *m_filesPreviewEdit{nullptr};
   QDialogButtonBox *m_footerButtons{nullptr};
   QPushButton *m_createBtn{nullptr};
+  /// @}
 };
 
 }  // namespace gridlock::ui::dialogs

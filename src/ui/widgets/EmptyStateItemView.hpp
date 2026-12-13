@@ -26,19 +26,23 @@ namespace gridlock::ui {
 template <typename BaseView>
 class EmptyStateItemView final : public BaseView {
  public:
+  /// @brief Callback returning the localized empty-state guidance string.
   using TextProvider = std::function<QString()>;
 
+  /// @brief Constructs an `EmptyStateItemView` wrapping `BaseView` with placeholder `provider`.
   template <typename... Args>
   explicit EmptyStateItemView(TextProvider provider, Args&&... args)
       : BaseView(std::forward<Args>(args)...), m_provider(std::move(provider)) {
     syncEmptyStateProperty();
   }
 
+  /// @brief Refreshes the `emptyStateText` dynamic Qt property from `m_provider`.
   void syncEmptyStateProperty() {
     this->setProperty("emptyStateText", m_provider ? m_provider() : QString());
   }
 
  protected:
+  /// @brief Paints centered wrapped placeholder text when zero visible rows exist.
   void paintEvent(QPaintEvent* event) override {
     BaseView::paintEvent(event);
     if (!this->viewport() || hasVisibleRows()) return;

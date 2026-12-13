@@ -88,7 +88,8 @@ class EventPointEditorDialog : public QDialog {
   /** @brief ID assigned by `EventPointRegistry` after `accept()` (`0` if rejected/not yet accepted). */
   [[nodiscard]] uint64_t createdEventPointId() const noexcept { return m_createdId; }
 
-  // --- Widget Introspection Accessors ---
+  /// @name Widget Introspection Accessors
+  /// @{
   [[nodiscard]] QComboBox* eventTypeCombo() const noexcept { return m_eventTypeCombo; }
   [[nodiscard]] QStackedWidget* targetFieldsStack() const noexcept { return m_targetStack; }
   [[nodiscard]] QLineEdit* sourceLocationEdit() const noexcept { return m_sourceLocEdit; }
@@ -122,6 +123,7 @@ class EventPointEditorDialog : public QDialog {
   [[nodiscard]] QLabel* validationLabel() const noexcept { return m_validationLabel; }
   [[nodiscard]] QString previewHeadlineText() const;
   [[nodiscard]] QString previewSublineText() const;
+  /// @}
 
   void accept() override;
 
@@ -157,7 +159,8 @@ class EventPointEditorDialog : public QDialog {
   QComboBox* m_eventTypeCombo = nullptr;
   QStackedWidget* m_targetStack = nullptr;
 
-  // Dynamic target page inputs (0..5)
+  /// @name Dynamic target page inputs (0..5)
+  /// @{
   QLineEdit* m_sourceLocEdit = nullptr;
   QLineEdit* m_symbolEdit = nullptr;
   QCheckBox* m_pendingCheck = nullptr;
@@ -172,18 +175,24 @@ class EventPointEditorDialog : public QDialog {
   QLineEdit* m_timepointStartEdit = nullptr;
   QLineEdit* m_timepointEndEdit = nullptr;
   QCheckBox* m_timepointInlineLensCheck = nullptr;
+  /// @}
 
-  // Condition & Trigger scope
+  /// @name Condition & Trigger scope
+  /// @{
   QLineEdit* m_conditionEdit = nullptr;
   QRadioButton* m_allRanksRadio = nullptr;
   QRadioButton* m_selectedRanksRadio = nullptr;
   QRadioButton* m_currentThreadRadio = nullptr;
   QLineEdit* m_selectedRanksEdit = nullptr;
+  /// @}
 
-  // Shared 10-action checklist + dynamic parameter editor
+  /// @name Shared 10-action checklist & dynamic parameter editor
+  /// @{
   ActionPipelineEditorWidget* m_actionEditor = nullptr;
+  /// @}
 
-  // Scrollable body, live preview, inline validation & footer buttons
+  /// @name Scrollable body, live preview, inline validation & footer buttons
+  /// @{
   QScrollArea* m_formScrollArea = nullptr;
   QFrame* m_previewCard = nullptr;
   QLabel* m_previewHeadline = nullptr;
@@ -192,6 +201,7 @@ class EventPointEditorDialog : public QDialog {
   QLabel* m_validationLabel = nullptr;
   QPushButton* m_cancelBtn = nullptr;
   QPushButton* m_createBtn = nullptr;
+  /// @}
 };
 
 }  // namespace gridlock::ui

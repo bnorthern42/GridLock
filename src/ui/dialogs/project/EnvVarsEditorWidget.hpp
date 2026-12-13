@@ -21,15 +21,21 @@ class EnvVarsEditorWidget : public QWidget {
   Q_OBJECT
 
  public:
+  /// @brief Constructs the environment variables table editor widget.
   explicit EnvVarsEditorWidget(QWidget* parent = nullptr);
 
+  /// @brief Populates the table from key-value pairs in `envMap`.
   void setEnvironmentMap(const QHash<QString, QString>& envMap);
+  /// @brief Returns validated key-value environment pairs from the table.
   QHash<QString, QString> environmentMap() const;
 
+  /// @brief Parses semicolon/newline-delimited `KEY=VALUE` entries into the table.
   void setSerializedEnvironment(const QString& raw);
+  /// @brief Serializes table rows into a semicolon-delimited `KEY=VALUE` string.
   QString serializedEnvironment() const;
 
  signals:
+  /// @brief Emitted whenever rows are added, removed, or edited.
   void environmentChanged();
 
  private:

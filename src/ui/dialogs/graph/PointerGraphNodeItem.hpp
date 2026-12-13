@@ -48,6 +48,11 @@ struct PointerNodeCallbacks {
  * @brief Draggable 2D struct/class card supporting vertical/horizontal layouts,
  *        per-row hover tooltips, Shift+Click width expansion, per-field suppression,
  *        and `/x`, `/d`, `/b` format overrides.
+ *
+ * @par Rendering & Cache Behavior
+ * Uses item-local coordinates rooted at `(0, 0)` for hit-testing field rows and anchor ports,
+ * and relies on `QGraphicsItem::DeviceCoordinateCache` invalidated on `ThemeManager::themeModeChanged`
+ * or DPR changes so crisp vector text and focus borders re-rasterize cleanly.
  */
 class PointerGraphNodeItem : public QGraphicsObject {
   Q_OBJECT

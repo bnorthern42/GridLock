@@ -123,52 +123,95 @@ class PointerGraphDialog : public QDialog {
   int mutatedFieldCount() const;
   int stopRefreshCount() const { return m_stopRefreshCount; }
 
-  // --- Layout, Tooltip & Position Inspection ---
+  /// @name Layout, Tooltip & Position Inspection
+  /// @{
+  /// @brief Returns the scene position of `nodeExprOrAddr`.
   QPointF nodePosition(const QString& nodeExprOrAddr) const;
+  /// @brief Moves `nodeExprOrAddr` to scene position `pos`.
   bool setNodePosition(const QString& nodeExprOrAddr, const QPointF& pos);
+  /// @brief Returns true if `nodeExprOrAddr` has been dragged to a manual scene coordinate.
   bool isNodeManuallyPositioned(const QString& nodeExprOrAddr) const;
+  /// @brief Returns the topological BFS depth layer of `nodeExprOrAddr`.
   int nodeLayer(const QString& nodeExprOrAddr) const;
+  /// @brief Returns the bounding card size in scene units for `nodeExprOrAddr`.
   QSizeF nodeCardSize(const QString& nodeExprOrAddr) const;
+  /// @brief Returns tooltip text for `nodeExprOrAddr` at item-local coordinate `itemLocalPos`.
   QString nodeTooltipAt(const QString& nodeExprOrAddr, const QPointF& itemLocalPos) const;
+  /// @brief Returns tooltip text for `fieldName` on `nodeExprOrAddr`.
   QString nodeFieldTooltip(const QString& nodeExprOrAddr, const QString& fieldName) const;
+  /// @brief Returns placeholder status text when a node has no expanded fields.
   QString nodePlaceholderText(const QString& nodeExprOrAddr) const;
+  /// @brief Returns the resolved target address or expression for edge `(sourceExprOrAddr, fieldName)`.
   QString edgeTargetAddressOrExpr(const QString& sourceExprOrAddr, const QString& fieldName) const;
+  /// @brief Returns true if edge `(sourceExprOrAddr, fieldName)` forms a cycle or alias back-edge.
   bool isEdgeCycleOrAlias(const QString& sourceExprOrAddr, const QString& fieldName) const;
+  /// @}
 
-  // --- Per-Node Field Suppression, Orientation, Width & Format Overrides ---
+  /// @name Per-Node Field Suppression, Orientation, Width & Format Overrides
+  /// @{
+  /// @brief Hides or shows `fieldName` on `nodeExprOrAddr`.
   bool setNodeFieldHidden(const QString& nodeExprOrAddr, const QString& fieldName, bool hidden);
+  /// @brief Restores all hidden fields on `nodeExprOrAddr`.
   bool restoreAllHiddenFields(const QString& nodeExprOrAddr);
+  /// @brief Returns the count of hidden fields on `nodeExprOrAddr`.
   int hiddenFieldCount(const QString& nodeExprOrAddr) const;
+  /// @brief Returns the count of visible fields on `nodeExprOrAddr`.
   int visibleFieldCount(const QString& nodeExprOrAddr) const;
+  /// @brief Returns the badge text summarizing hidden fields on `nodeExprOrAddr`.
   QString hiddenFieldsBadgeText(const QString& nodeExprOrAddr) const;
 
+  /// @brief Sets horizontal vs vertical field layout orientation on `nodeExprOrAddr`.
   bool setNodeHorizontal(const QString& nodeExprOrAddr, bool horizontal);
+  /// @brief Toggles horizontal/vertical layout orientation on `nodeExprOrAddr`.
   bool toggleNodeOrientation(const QString& nodeExprOrAddr);
+  /// @brief Returns true if `nodeExprOrAddr` uses horizontal layout.
   bool isNodeHorizontal(const QString& nodeExprOrAddr) const;
 
+  /// @brief Enables or disables expanded card width on `nodeExprOrAddr`.
   bool setNodeExpandedWidth(const QString& nodeExprOrAddr, bool expanded);
+  /// @brief Toggles expanded card width on `nodeExprOrAddr`.
   bool toggleNodeExpandedWidth(const QString& nodeExprOrAddr);
+  /// @brief Returns true if `nodeExprOrAddr` uses expanded card width.
   bool isNodeExpandedWidth(const QString& nodeExprOrAddr) const;
 
+  /// @brief Sets an explicit display format override (`/x`, `/d`, `/b`) on `nodeExprOrAddr`.
   bool setNodeFormatOverride(const QString& nodeExprOrAddr, const QString& formatOverride);
+  /// @brief Returns the active display format override for `nodeExprOrAddr`.
   QString nodeFormatOverride(const QString& nodeExprOrAddr) const;
+  /// @}
 
-  // --- Viewport Zoom, Minimap & High-Resolution SVG/PNG Export ---
+  /// @name Viewport Zoom, Minimap & High-Resolution SVG/PNG Export
+  /// @{
+  /// @brief Returns the current graphics view zoom scale factor.
   double zoomFactor() const;
+  /// @brief Sets the graphics view zoom scale factor.
   void setZoomFactor(double factor);
+  /// @brief Resets zoom to 1.0x.
   void resetZoom();
+  /// @brief Fits the full pointer graph inside the viewport.
   void fitGraphInView();
+  /// @brief Returns the viewport rectangle projected into minimap coordinates.
   QRectF minimapViewportRect() const;
 
+  /// @brief Exports the pointer graph scene to a high-resolution PNG file at `filePath`.
   bool exportGraphToPng(const QString& filePath);
+  /// @brief Exports the pointer graph scene to a vector SVG file at `filePath`.
   bool exportGraphToSvg(const QString& filePath);
+  /// @}
 
-  // --- Live Symbol & Variable Autocomplete ---
+  /// @name Live Symbol & Variable Autocomplete
+  /// @{
+  /// @brief Updates autocomplete candidates for the root expression input.
   void setCompletionCandidates(const QStringList& candidates);
+  /// @brief Returns the active completion candidate list.
   QStringList completionCandidates() const { return m_completionCandidates; }
+  /// @brief Returns the `QCompleter` bound to the root expression input.
   QCompleter* expressionCompleter() const { return m_completer; }
+  /// @brief Returns the root expression `QLineEdit`.
   QLineEdit* rootInputEdit() const { return m_rootEdit; }
+  /// @brief Sets the root expression input text.
   void setRootInputText(const QString& text);
+  /// @}
 
   /** @brief Clamps dialog minimum size, width/height, and position to fit within @p availGeometry (or active screen). */
   void clampToAvailableGeometry(const QRect& availGeometry = QRect());

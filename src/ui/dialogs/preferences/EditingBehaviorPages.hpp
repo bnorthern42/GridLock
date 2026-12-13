@@ -22,22 +22,37 @@ class EditingSettingsPage : public QWidget {
     Q_OBJECT
 
 public:
+    /// @brief Constructs the Editing preferences page.
     explicit EditingSettingsPage(QWidget* parent = nullptr);
 
+    /// @brief Returns the configured tab width in spaces.
     int tabWidth() const;
+    /// @brief Returns true if Tab inserts spaces.
     bool insertSpaces() const;
+    /// @brief Returns true if whitespace glyphs are visible.
     bool showWhitespace() const;
+    /// @brief Returns true if soft word wrap is enabled.
     bool wordWrap() const;
+    /// @brief Returns true if the right-margin guide column is shown.
     bool showEdgeColumn() const;
+    /// @brief Returns the column number for the right-margin guide.
     int edgeColumn() const;
+    /// @brief Returns true if rainbow bracket matching is enabled.
     bool rainbowBrackets() const;
+    /// @brief Returns true if data-document (JSON/TOML/YAML) highlighting is enabled.
     bool dataDocHighlighting() const;
+    /// @brief Returns true if inline debugger variable ghost values are enabled.
     bool inlineVariableValues() const;
+    /// @brief Returns true if Sticky Scroll scope headers are enabled.
     bool stickyScroll() const;
+    /// @brief Returns true if Vim modal editing is enabled.
     bool vimMode() const;
+    /// @brief Returns the minimum gutter width in pixels.
     int gutterMinWidthPx() const;
+    /// @brief Returns the maximum gutter width in pixels.
     int gutterMaxWidthPx() const;
 
+    /// @brief Populates controls from `ConfigManager`.
     void loadFromSettings();
 
 private:
@@ -64,15 +79,23 @@ class BehaviorSettingsPage : public QWidget {
     Q_OBJECT
 
 public:
+    /// @brief Constructs the Behavior preferences page.
     explicit BehaviorSettingsPage(QWidget* parent = nullptr);
 
+    /// @brief Returns the breakpoint restoration policy (`"all"`, `"ask"`, `"none"`).
     QString restoreBreakpoints() const;
+    /// @brief Returns true if quitting with an active session asks confirmation.
     bool confirmQuit() const;
+    /// @brief Returns true if the window raises/focuses on debugger stop.
     bool focusOnStop() const;
+    /// @brief Returns true if the UI switches active focus to the newly stopped rank.
     bool autoFocusStoppedRank() const;
+    /// @brief Returns true if the status bar shows the VCS branch badge.
     bool showVcsStatusBadge() const;
+    /// @brief Returns the configured VCS (`git`) executable path.
     QString vcsExecutablePath() const;
 
+    /// @brief Populates controls from `ConfigManager`.
     void loadFromSettings();
 
 private:

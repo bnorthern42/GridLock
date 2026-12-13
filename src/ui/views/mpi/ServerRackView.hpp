@@ -39,6 +39,10 @@ namespace gridlock::ui {
  * Renders each rank as a distinct node item with status indicators (Running,
  * Paused, Diverged, Terminated) and program counter values. Allows selecting
  * ranks to direct debugging views (registers, disassembly, memory) to that rank.
+ *
+ * @par Rendering & Cache Behavior
+ * Sizes rank cards dynamically from `QFontMetrics(ThemeManager::uiFont())` and elides program-counter
+ * addresses with `Qt::ElideMiddle`, re-applying WCAG-compliant light/dark status badges on theme changes.
  */
 class ServerRackView : public QListWidget {
     Q_OBJECT

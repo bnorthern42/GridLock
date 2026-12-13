@@ -25,19 +25,31 @@ class DebuggerSettingsPage : public QWidget {
     Q_OBJECT
 
 public:
+    /// @brief Constructs the Debugger preferences page.
     explicit DebuggerSettingsPage(QWidget* parent = nullptr);
 
+    /// @brief Returns the configured `clangd` executable path.
     QString clangdPath() const;
+    /// @brief Returns the configured DAP adapter executable path.
     QString dapAdapterPath() const;
+    /// @brief Returns the configured `gdb` executable path.
     QString gdbPath() const;
+    /// @brief Returns the configured MPI launcher executable.
     QString mpiExecutable() const;
+    /// @brief Returns the selected MPI launcher family (`OpenMPI`/`MPICH`/`Slurm`).
     QString mpiLauncherFamily() const;
+    /// @brief Returns extra MPI launcher CLI arguments.
     QString mpiArgs() const;
+    /// @brief Returns the default MPI rank count.
     int defaultRanks() const;
+    /// @brief Returns true if floating-point exception trapping is enabled.
     bool trapFpe() const;
+    /// @brief Returns true if GDB should load `~/.gdbinit`.
     bool loadUserGdbInit() const;
+    /// @brief Returns `(fromPrefix, toPrefix)` DWARF source path substitution rules.
     std::vector<std::pair<QString, QString>> sourceSubstitutions() const;
 
+    /// @brief Populates controls from `ConfigManager`.
     void loadFromSettings();
 
 private:

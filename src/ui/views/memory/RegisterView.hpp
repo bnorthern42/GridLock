@@ -106,7 +106,8 @@ public:
     /** @brief Prompts for a C++ type and casts @p regName via `castRegisterAsType`. */
     void promptCastRegisterAsType(const QString& regName);
 
-    // --- Dynamic Multi-Arch, SIMD Vector Lanes, AVX-512 Masks & Decoded Bitfields ---
+    /// @name Dynamic Multi-Arch, SIMD Vector Lanes, AVX-512 Masks & Decoded Bitfields
+    /// @{
     [[nodiscard]] QTreeWidget* registerTree() const noexcept { return m_tree; }
     [[nodiscard]] QComboBox* laneFormatCombo() const noexcept { return m_laneFormatCombo; }
     [[nodiscard]] QComboBox* opmaskCombo() const noexcept { return m_opmaskCombo; }
@@ -135,6 +136,7 @@ public:
                                                    uint64_t effectiveAddr,
                                                    bool hasAddr,
                                                    QWidget* menuParent = nullptr);
+    /// @}
 
 signals:
     /** @brief Emitted when a register value is edited in-place or via `Edit Register Value...`. */

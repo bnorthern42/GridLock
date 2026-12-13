@@ -53,6 +53,16 @@ struct EditorViewportPalette {
 /**
  * @class EditorViewport
  * @brief Sub-line pixel-scrolling editor canvas rendering visible lines, multi-selections, and carets.
+ *
+ * @par Coordinate & Layout Invariants
+ * Tracks vertical scroll position in fractional pixels (`verticalScrollBar()->value()`) and maps
+ * between viewport-local pixel coordinates and UTF-8 `BufferEngine` byte offsets while offsetting
+ * `ensure_primary_caret_visible()` by `sticky_header_height_px()` so pinned Sticky Scroll headers
+ * never occlude the active caret line.
+ *
+ * @par Rendering & Cache Behavior
+ * Culls line painting to the visible vertical band and delegates `QTextLayout` shaping to
+ * `TextLayoutCache`, invalidating cached layouts on font, palette, DPR, or `BufferEngine` revision changes.
  */
 class EditorViewport : public QAbstractScrollArea {
   Q_OBJECT

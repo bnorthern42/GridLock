@@ -81,18 +81,18 @@ private:
 
     gridlock::core::HpcBackend* m_backend = nullptr;
 
-    // Search and action toolbar controls.
+    /// @brief Search and action toolbar controls.
     QLineEdit* m_filterEdit = nullptr;
     QPushButton* m_fetchButton = nullptr;
     QPushButton* m_clearButton = nullptr;
     QLabel* m_statusLabel = nullptr;
 
-    // Read-only monospace output log.
+    /// @brief Read-only monospace output log.
     QPlainTextEdit* m_console = nullptr;
 
-    // Cached lines from the most recent `spack find` invocation for instant local filtering.
+    /// @brief Cached lines from the most recent `spack find` invocation for instant local filtering.
     QStringList m_packageLines;
-    // Preserved [HPC] / [ERR] telemetry lines kept separate from package filtering.
+    /// @brief Preserved [HPC] / [ERR] telemetry lines kept separate from package filtering.
     QStringList m_telemetryLogs;
 };
 

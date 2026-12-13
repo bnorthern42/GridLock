@@ -57,6 +57,14 @@ namespace {
  *
  * Visualizes .plt, .text, .rodata, .data, and stack sections with proportional
  * weights, highlighting the active instruction pointer / seek address marker.
+ *
+ * @par Coordinate & Layout Invariants
+ * Allocates horizontal segment widths from `Segment::weight` and scales ribbon height from
+ * `QFontMetrics(segmentFont())`, eliding labels with `Qt::ElideRight` and supporting keyboard
+ * Left/Right/Enter navigation with a focus ring.
+ *
+ * @par Rendering & Cache Behavior
+ * Resolves light/dark polarity fills and borders dynamically from `ThemeManager::activePalette()`.
  */
 class AddressSpaceNavBar : public QWidget {
 public:

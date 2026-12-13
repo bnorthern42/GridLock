@@ -266,7 +266,8 @@ public:
                               const QString& explicitPath = QString());
 #endif
 
-    // QTabWidget-compatible forwarding API for callers managing primary tabs.
+    /// @name QTabWidget-compatible forwarding API for callers managing primary tabs
+    /// @{
     int count() const { return m_primaryTabWidget ? m_primaryTabWidget->count() : 0; }
     QWidget* widget(int index) { return m_primaryTabWidget ? m_primaryTabWidget->widget(index) : nullptr; }
     const QWidget* widget(int index) const { return m_primaryTabWidget ? m_primaryTabWidget->widget(index) : nullptr; }

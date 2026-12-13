@@ -81,7 +81,8 @@ public:
     /** @brief Builds the tab-bar context menu (New Tab, Rename Tab..., Close Tab, Close Other Tabs). */
     QMenu* createTabContextMenu(int tabIndex, QWidget* parent = nullptr);
 
-    // TerminalDockWidget forwarding overrides (routed to active tab or broadcast across sessions).
+    /// @name TerminalDockWidget forwarding overrides (routed to active tab or broadcast across sessions)
+    /// @{
     void setTerminalFont(const QString& family, int pointSize) override;
     void setColorScheme(const QString& scheme) override;
     QString colorScheme() const override;
@@ -102,6 +103,7 @@ public:
     void clearTerminal() override;
     bool lastClearSentFormFeed() const override;
     QMenu* createContextMenu(QWidget* parent = nullptr) override;
+    /// @}
 
 protected:
     void showEvent(QShowEvent* event) override;

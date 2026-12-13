@@ -151,21 +151,25 @@ class VimInputHandler {
   core::editor::VimLastCharFind m_lastCharFind = {};
   core::editor::VimMotionSpan m_lastMotionSpan = {};
 
-  // Dot-repeat (`.`) recorder
-  std::vector<VimRecordedKey> m_strokeCoreKeys;
-  char m_strokeRegister = '\0';
-  size_t m_strokeEffectiveCount = 1;
-  bool m_strokeMutated = false;
-  std::vector<VimRecordedKey> m_lastDotCoreKeys;
-  char m_lastDotRegister = '\0';
-  size_t m_lastDotCount = 1;
-  bool m_replayingDot = false;
+  /// @name Dot-repeat (`.`) recorder
+  /// @{
+  std::vector<VimRecordedKey> m_strokeCoreKeys;  ///< Keystrokes recorded in the current operator/insert cycle.
+  char m_strokeRegister = '\0';                  ///< Register selected for the current stroke.
+  size_t m_strokeEffectiveCount = 1;             ///< Numeric count prefix for the current stroke.
+  bool m_strokeMutated = false;                  ///< True if the current stroke mutated the buffer.
+  std::vector<VimRecordedKey> m_lastDotCoreKeys; ///< Last repeatable mutating keystroke sequence.
+  char m_lastDotRegister = '\0';                 ///< Register captured for dot-repeat.
+  size_t m_lastDotCount = 1;                     ///< Repeat count captured for dot-repeat.
+  bool m_replayingDot = false;                   ///< Guard preventing recursive recording during `.` replay.
+  /// @}
 
-  // Macro (`q` / `@`) recorder & playback
-  char m_recordingMacroReg = '\0';
-  char m_lastPlayedMacroReg = '\0';
-  std::vector<VimRecordedKey> m_macroBuffer;
-  uint32_t m_macroReplayDepth = 0;
+  /// @name Macro (`q` / `@`) recorder & playback
+  /// @{
+  char m_recordingMacroReg = '\0';               ///< Target register while recording (`'\0'` when idle).
+  char m_lastPlayedMacroReg = '\0';              ///< Register used by `@@`.
+  std::vector<VimRecordedKey> m_macroBuffer;     ///< Buffered keystrokes for the active macro recording.
+  uint32_t m_macroReplayDepth = 0;               ///< Recursion depth guard for nested `@` macro playback.
+  /// @}
 
   size_t m_visualAnchorByte = 0;
   size_t m_visualActiveByte = 0;

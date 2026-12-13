@@ -53,16 +53,27 @@ class ActionPipelineEditorWidget : public QWidget {
   void setLuaMode(core::execution::LuaExecutionMode mode);
   [[nodiscard]] core::execution::LuaExecutionMode luaMode() const;
 
-  // --- Introspection Accessors ---
+  /// @name Introspection Accessors
+  /// @{
+  /// @brief Returns the log message template input.
   [[nodiscard]] QLineEdit* logMessageEdit() const noexcept { return m_logEdit; }
+  /// @brief Returns the memory-dump expression input.
   [[nodiscard]] QLineEdit* memoryExprEdit() const noexcept { return m_memExprEdit; }
+  /// @brief Returns the memory-dump byte count spinbox.
   [[nodiscard]] QSpinBox* memoryBytesSpin() const noexcept { return m_memBytesSpin; }
+  /// @brief Returns the Lua execution mode combo box.
   [[nodiscard]] QComboBox* luaModeCombo() const noexcept { return m_luaModeCombo; }
+  /// @brief Returns the Lua script path input.
   [[nodiscard]] QLineEdit* luaScriptPathEdit() const noexcept { return m_luaPathEdit; }
+  /// @brief Returns the Lua script browse button.
   [[nodiscard]] QPushButton* luaBrowseButton() const noexcept { return m_luaBrowseBtn; }
+  /// @brief Returns the inline Lua expression input.
   [[nodiscard]] QLineEdit* luaInlineEdit() const noexcept { return m_luaInlineEdit; }
+  /// @brief Returns the debugger commands input.
   [[nodiscard]] QLineEdit* debuggerCommandsEdit() const noexcept { return m_gdbCmdEdit; }
+  /// @brief Returns the target eventpoint enable combo box.
   [[nodiscard]] QComboBox* enableTargetCombo() const noexcept { return m_enableTargetCombo; }
+  /// @}
   [[nodiscard]] QComboBox* disableTargetCombo() const noexcept { return m_disableTargetCombo; }
   [[nodiscard]] QLineEdit* notifyMessageEdit() const noexcept { return m_notifyEdit; }
 

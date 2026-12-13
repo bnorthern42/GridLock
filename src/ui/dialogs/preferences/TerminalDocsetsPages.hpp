@@ -24,11 +24,16 @@ class DocsetSettingsPage : public QWidget {
     Q_OBJECT
 
 public:
+    /// @brief Constructs the Docsets preferences page.
     explicit DocsetSettingsPage(QWidget* parent = nullptr);
 
+    /// @brief Returns the configured offline docsets directory path.
     QString docsetDirectory() const;
+    /// @brief Populates controls and docset table from `ConfigManager`.
     void loadFromSettings();
+    /// @brief Rescans the configured docsets directory and refreshes the table.
     void refreshTable();
+    /// @brief Persists docset directory and auto-detected entries to `ConfigManager`.
     void applySettings();
 
 private slots:
@@ -52,14 +57,21 @@ class TerminalSettingsPage : public QWidget {
     Q_OBJECT
 
 public:
+    /// @brief Constructs the Terminal preferences page.
     explicit TerminalSettingsPage(QWidget* parent = nullptr);
 
+    /// @brief Returns the configured login/shell executable path.
     QString shellPath() const;
+    /// @brief Returns the configured terminal monospace font family.
     QString fontFamily() const;
+    /// @brief Returns the configured terminal font point size.
     int fontSize() const;
+    /// @brief Shows or hides the shell-restart notice banner.
     void setShellRestartNoticeVisible(bool visible);
+    /// @brief Returns the shell-restart notice banner text.
     QString shellRestartNoticeText() const;
 
+    /// @brief Populates controls from `ConfigManager`.
     void loadFromSettings();
 
 private:

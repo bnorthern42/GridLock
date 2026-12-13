@@ -53,6 +53,12 @@ struct EditorGutterPalette {
 /**
  * @class EditorGutter
  * @brief Left margin widget rendering line numbers, `AnchorStore`-tracked breakpoints, and rank pills.
+ *
+ * @par Coordinate & Layout Invariants
+ * Maps 0-based `BufferEngine` lines to viewport pixel Y coordinates via `EditorViewport::first_visible_line()`,
+ * `line_height_px()`, and `vertical_scroll_offset()`. Reserves distinct horizontal lanes for the
+ * breakpoint/logpoint glyph, 1-based line number digits, and MPI rank execution pills (`RankLocation`),
+ * updating `EditorViewport::setViewportMargins()` whenever digit count or active rank count changes.
  */
 class EditorGutter : public QWidget {
   Q_OBJECT
@@ -71,21 +77,35 @@ class EditorGutter : public QWidget {
   void set_palette_colors(const EditorGutterPalette& palette);
   [[nodiscard]] const EditorGutterPalette& palette_colors() const noexcept { return m_palette; }
 
-  // --- Breakpoints (AnchorStore-backed) ---
+  /// @name Breakpoints (AnchorStore-backed)
+  /// @{
 
   /** @brief Toggles a breakpoint at 0-based `line` and emits `breakpointToggled(line, enabled)`. */
   bool toggle_breakpoint(size_t line);
+  /// @brief Returns true if 0-based `line` has an active breakpoint anchor.
   [[nodiscard]] bool has_breakpoint(size_t line) const;
+  /// @brief Returns all 0-based lines carrying active breakpoints.
   [[nodiscard]] std::vector<size_t> breakpoint_lines() const;
+  /// @brief Removes all breakpoint anchors from the gutter.
   void clear_breakpoints();
+  /// @brief Replaces the set of 0-based lines styled as logpoints.
   void set_logpoint_lines(std::vector<size_t> lines);
+  /// @brief Returns all 0-based lines styled as logpoints.
   [[nodiscard]] std::vector<size_t> logpoint_lines() const;
 
-  // --- Multi-rank MPI execution badges (AnchorStore-backed) ---
+  /// @}
 
+  /// @name Multi-rank MPI execution badges (AnchorStore-backed)
+  /// @{
+
+  /// @brief Updates MPI rank execution badges anchored to 0-based source lines.
   void set_rank_locations(std::vector<RankLocation> ranks);
+  /// @brief Clears all MPI rank execution badges.
   void clear_rank_locations();
+  /// @brief Returns the currently displayed MPI rank execution badges.
   [[nodiscard]] std::vector<RankLocation> rank_locations() const;
+
+  /// @}
 
   /** @brief Returns the center point in gutter-local coordinates for clicking the breakpoint lane on `line`. */
   [[nodiscard]] QPoint breakpoint_click_point(size_t line) const;

@@ -120,7 +120,8 @@ class SignalCatchpointDialog : public QDialog {
   QDialogButtonBox* m_buttonBox = nullptr;
   QPushButton* m_closeBtn = nullptr;
 
-  // Tab 1: Signal Disposition Matrix
+  /// @name Tab 1: Signal Disposition Matrix
+  /// @{
   QLineEdit* m_signalFilterEdit = nullptr;
   QPushButton* m_hpcQuietPresetBtn = nullptr;
   QPushButton* m_trapFaultsPresetBtn = nullptr;
@@ -128,8 +129,10 @@ class SignalCatchpointDialog : public QDialog {
   QTableWidget* m_signalTable = nullptr;
   QVector<SignalDisposition> m_signals;
   bool m_updatingSignalTable = false;
+  /// @}
 
-  // Tab 2: Catchpoints
+  /// @name Tab 2: Catchpoints
+  /// @{
   QComboBox* m_cppEventCombo = nullptr;
   QLineEdit* m_cppRegexEdit = nullptr;
   QPushButton* m_addCppCatchBtn = nullptr;
@@ -146,6 +149,7 @@ class SignalCatchpointDialog : public QDialog {
   QTableWidget* m_catchpointTable = nullptr;
   QVector<CatchpointSpec> m_catchpoints;
   int m_localNextCatchId = 1;
+  /// @}
 };
 
 }  // namespace gridlock::ui

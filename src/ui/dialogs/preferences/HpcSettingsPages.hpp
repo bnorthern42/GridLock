@@ -64,51 +64,95 @@ class HpcIntegrationSettingsPage : public QWidget {
 public:
     explicit HpcIntegrationSettingsPage(QWidget* parent = nullptr);
 
-    // SSH settings
+    /// @name SSH settings
+    /// @{
+    /// @brief Returns the configured SSH host.
     QString sshHost() const;
+    /// @brief Returns the configured SSH user name.
     QString sshUser() const;
+    /// @brief Returns the configured SSH identity key path.
     QString sshKeyPath() const;
+    /// @}
 
-    // SLURM batch settings
+    /// @name SLURM batch settings
+    /// @{
+    /// @brief Returns the raw SLURM batch script template.
     QString slurmTemplate() const;
+    /// @brief Returns the target SLURM partition.
     QString slurmPartition() const;
+    /// @brief Returns the requested node count.
     int slurmNodes() const;
+    /// @brief Returns the requested MPI task count.
     int slurmTasks() const;
+    /// @brief Returns true if GPU resources are requested.
     bool requestGpus() const;
+    /// @brief Returns the requested GPU count per node.
     int gpusPerNode() const;
+    /// @brief Returns the SLURM job name.
     QString jobName() const;
+    /// @brief Returns the SLURM accounting group.
     QString account() const;
+    /// @brief Returns the SLURM QoS name.
     QString qos() const;
+    /// @brief Returns the SLURM wall-time limit.
     QString wallTime() const;
+    /// @brief Returns CPUs per task.
     int cpusPerTask() const;
+    /// @brief Returns memory limit per node or task.
     QString memory() const;
+    /// @brief Returns requested GPU architecture/type.
     QString gpuType() const;
+    /// @brief Returns SLURM node feature constraint string.
     QString constraint() const;
+    /// @brief Returns the configured MPI launcher executable.
     QString mpiLauncher() const;
+    /// @brief Returns environment modules to load before execution.
     QString modules() const;
+    /// @brief Returns the SLURM stdout log path pattern.
     QString outputLog() const;
+    /// @brief Returns the SLURM stderr log path pattern.
     QString errorLog() const;
+    /// @brief Returns the SLURM mail notification type.
     QString mailType() const;
+    /// @brief Returns the SLURM notification email address.
     QString mailUser() const;
+    /// @brief Returns the path to an external `.sbatch` script file.
     QString scriptPath() const;
+    /// @brief Returns the `sbatch` binary path.
     QString sbatchPath() const;
+    /// @brief Returns the `squeue` binary path.
     QString squeuePath() const;
+    /// @brief Returns the `scontrol` binary path.
     QString scontrolPath() const;
+    /// @brief Serializes UI fields into a `SlurmSettings` value struct.
     gridlock::core::SlurmSettings toSlurmSettings() const;
+    /// @}
 
-    // SLURM batch script auto-detection and directive accessors
+    /// @name SLURM batch script auto-detection and directive accessors
+    /// @{
+    /// @brief Parses `#SBATCH` directives from `scriptText` into form fields.
     bool parseSlurmBatchScript(const QString& scriptText);
+    /// @brief Loads and parses a `.sbatch` script file from `filePath`.
     bool loadSlurmBatchScriptFile(const QString& filePath);
+    /// @brief Generates a `.sbatch` script from current form fields.
     QString generateSlurmBatchScript() const;
+    /// @brief Returns the current value of SLURM directive `key`.
     QString slurmFieldValue(const QString& key) const;
+    /// @brief Sets the SLURM directive `key` to `value`.
     void setSlurmFieldValue(const QString& key, const QString& value);
+    /// @brief Substitutes target binary path and extra arguments into `scriptTemplate`.
     static QString substituteTargetBinary(const QString& scriptTemplate,
                                           const QString& binaryPath,
                                           const QString& extraArgs = QString());
+    /// @}
 
-    // Spack environment
+    /// @name Spack environment
+    /// @{
+    /// @brief Returns the configured Spack installation root path.
     QString spackRoot() const;
+    /// @}
 
+    /// @brief Reloads all HPC settings from `ConfigManager`.
     void loadFromSettings();
 
 private:
@@ -119,7 +163,8 @@ private:
     QLineEdit* m_sshUserEdit = nullptr;
     QLineEdit* m_sshKeyEdit = nullptr;
 
-    // SLURM Batch Configuration & CLI path controls
+    /// @name SLURM Batch Configuration & CLI path controls
+    /// @{
     QLineEdit* m_sbatchFilePathEdit = nullptr;
     QLineEdit* m_jobNameEdit = nullptr;
     QLineEdit* m_accountEdit = nullptr;
@@ -145,14 +190,17 @@ private:
     QLineEdit* m_scontrolPathEdit = nullptr;
     QPlainTextEdit* m_templateEdit = nullptr;
     QLineEdit* m_spackRootEdit = nullptr;
+    /// @}
 
-    // Preserved extra directives from imported scripts for lossless round-tripping
+    /// @name Preserved extra directives from imported scripts for lossless round-tripping
+    /// @{
     int m_parsedExplicitNtasks = 0;
     QString m_parsedMemPerCpu;
     QString m_parsedChdir;
     bool m_parsedExclusive = false;
     bool m_templateManuallyEdited = false;
     bool m_updatingWidgets = false;
+    /// @}
 };
 
 }  // namespace gridlock::ui

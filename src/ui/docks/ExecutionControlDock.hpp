@@ -115,7 +115,8 @@ class ExecutionControlDock : public QDockWidget {
   [[nodiscard]] QMenu* createEventPointContextMenu(uint64_t eventPointId,
                                                    QWidget* menuParent = nullptr);
 
-  // --- Introspection Accessors (Used by UI Tests & MainWindow Cohesion) ---
+  /// @name Introspection Accessors (Used by UI Tests & MainWindow Cohesion)
+  /// @{
   [[nodiscard]] uint64_t selectedEventPointId() const noexcept { return m_selectedEventPointId; }
   [[nodiscard]] QLineEdit* filterEdit() const { ensureUiBuilt(); return m_filterEdit; }
   [[nodiscard]] QPushButton* newEventPointButton() const { ensureUiBuilt(); return m_newEventPointBtn; }
@@ -172,6 +173,7 @@ class ExecutionControlDock : public QDockWidget {
     ensureUiBuilt();
     return m_openTimepointHitHistoryBtn;
   }
+  /// @}
   [[nodiscard]] QPushButton* resetTimingStatsButton() const {
     ensureUiBuilt();
     return m_resetTimingStatsBtn;
@@ -259,23 +261,28 @@ class ExecutionControlDock : public QDockWidget {
   QStackedWidget* m_contentStack = nullptr;
   QHash<int, QWidget*> m_secondaryPages;
 
-  // Event Points main page widgets
+  /// @name Event Points main page widgets
+  /// @{
   QWidget* m_eventPointsPage = nullptr;
   QLabel* m_pageTitleLabel = nullptr;
   QPushButton* m_newEventPointBtn = nullptr;
   QLineEdit* m_filterEdit = nullptr;
   QSplitter* m_eventPointsSplitter = nullptr;
   QTableWidget* m_table = nullptr;
+  /// @}
 
-  // Bottom context-sensitive properties card
+  /// @name Bottom context-sensitive properties card
+  /// @{
   QFrame* m_detailCard = nullptr;
   QLabel* m_detailTypeGlyph = nullptr;
   QLabel* m_detailTargetLabel = nullptr;
   QCheckBox* m_detailEnabledCheck = nullptr;
   QLabel* m_detailCodeLabel = nullptr;
   QTabWidget* m_detailTabs = nullptr;
+  /// @}
 
-  // Tab 0: General
+  /// @name Tab 0: General
+  /// @{
   QWidget* m_timepointIntervalRow = nullptr;
   QLineEdit* m_timepointStartScopeEdit = nullptr;
   QLineEdit* m_timepointStartFileEdit = nullptr;
@@ -289,24 +296,34 @@ class ExecutionControlDock : public QDockWidget {
   QWidget* m_actionPillsHost = nullptr;
   QHBoxLayout* m_actionPillsLayout = nullptr;
   QStringList m_currentActionPills;
+  /// @}
 
-  // Tab 1: Conditions
+  /// @name Tab 1: Conditions
+  /// @{
   QLineEdit* m_conditionsTabEdit = nullptr;
   QSpinBox* m_hitThresholdSpin = nullptr;
   QLineEdit* m_groupNameEdit = nullptr;
+  /// @}
 
-  // Tab 2: Scope
+  /// @name Tab 2: Scope
+  /// @{
   QComboBox* m_scopeKindCombo = nullptr;
   QLineEdit* m_scopeSpecEdit = nullptr;
+  /// @}
 
-  // Tab 3: Actions (shared ActionPipelineEditorWidget)
+  /// @name Tab 3: Actions (shared ActionPipelineEditorWidget)
+  /// @{
   ActionPipelineEditorWidget* m_actionPipelineEditor = nullptr;
+  /// @}
 
-  // Tab 4: Dependencies
+  /// @name Tab 4: Dependencies
+  /// @{
   QComboBox* m_dependsOnCombo = nullptr;
   QLabel* m_dependentsSummaryLabel = nullptr;
+  /// @}
 
-  // Tab 5: Timing Metrics (for EventPointType::Timepoint)
+  /// @name Tab 5: Timing Metrics (for EventPointType::Timepoint)
+  /// @{
   QWidget* m_timingMetricsTab = nullptr;
   QLabel* m_timingOutputBannerLabel = nullptr;
   QLabel* m_timingSummaryLabel = nullptr;
@@ -314,8 +331,10 @@ class ExecutionControlDock : public QDockWidget {
   QTableWidget* m_timingMetricsTable = nullptr;
   QTableWidget* m_timingHitLogTable = nullptr;
   QPushButton* m_resetTimingStatsBtn = nullptr;
+  /// @}
 
-  // Secondary page dynamic tables/labels
+  /// @name Secondary page dynamic tables and labels
+  /// @{
   QTableWidget* m_signalTable = nullptr;
   QComboBox* m_schedulerLockCombo = nullptr;
   QLabel* m_checkpointScopeLabel = nullptr;
@@ -327,12 +346,15 @@ class ExecutionControlDock : public QDockWidget {
   QTableWidget* m_hitHistoryTable = nullptr;
   QTableWidget* m_snapshotsTable = nullptr;
   QLabel* m_groupsSummaryLabel = nullptr;
+  /// @}
 
-  // Footer
+  /// @name Footer
+  /// @{
   QFrame* m_footerFrame = nullptr;
   QLabel* m_backendLabel = nullptr;
   QLabel* m_summaryStatsLabel = nullptr;
   QSizeGrip* m_sizeGrip = nullptr;
+  /// @}
 };
 
 }  // namespace gridlock::ui

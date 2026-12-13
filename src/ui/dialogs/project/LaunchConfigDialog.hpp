@@ -29,11 +29,15 @@ class LaunchConfigDialog : public QDialog {
   Q_OBJECT
 
  public:
+  /// @brief Constructs the launch configuration dialog for `workspacePath`.
   explicit LaunchConfigDialog(const QString& workspacePath, QWidget* parent = nullptr);
+  /// @brief Default virtual destructor.
   ~LaunchConfigDialog() override = default;
 
+  /// @brief Persists edited configurations via `LaunchConfigManager` and accepts the dialog.
   void accept() override;
 
+  /// @brief Returns the active launch configuration ID selected on accept.
   QString activeConfigId() const;
 
  private:

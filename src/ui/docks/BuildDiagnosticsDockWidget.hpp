@@ -31,43 +31,73 @@ class BuildDiagnosticsDockWidget : public QWidget {
   Q_OBJECT
 
  public:
+  /// @brief Constructs the Build Diagnostics dock widget.
   explicit BuildDiagnosticsDockWidget(QWidget* parent = nullptr);
+  /// @brief Terminates any active build subprocess and destroys the widget.
   ~BuildDiagnosticsDockWidget() override;
 
+  /// @brief Returns true while a build or reconfigure subprocess is executing.
   bool isBuildRunning() const;
+  /// @brief Returns the number of parsed error diagnostics.
   int errorCount() const { return m_errorCount; }
+  /// @brief Returns the number of parsed warning diagnostics.
   int warningCount() const { return m_warningCount; }
+  /// @brief Returns all parsed compiler diagnostics from the last build.
   QVector<core::CompilerDiagnostic> diagnostics() const;
+  /// @brief Injects plugin-supplied compiler diagnostics into the table.
   void setPluginDiagnostics(const QVector<core::CompilerDiagnostic>& diagnostics);
+  /// @brief Returns the captured raw build stdout/stderr log.
   QString rawLogText() const;
+  /// @brief Returns the splitter separating the diagnostics table and raw log.
   QSplitter* contentSplitter() const { return m_contentSplitter; }
+  /// @brief Returns true if the user has manually dragged the content splitter.
   bool isUserAdjustedSplitter() const { return m_userAdjustedSplitter; }
 
+  /// @brief Returns the currently selected build profile name.
   QString selectedProfile() const;
+  /// @brief Selects `profileName` in the build profile selector.
   void setSelectedProfile(const QString& profileName);
 
+  /// @brief Updates the active workspace root and build directory paths.
   void setWorkspaceContext(const QString& workspaceRoot, const QString& configuredBuildDir = QString());
+  /// @brief Returns the active workspace root path.
   QString workspaceRoot() const { return m_workspaceRoot; }
+  /// @brief Returns the active build output directory path.
   QString configuredBuildDirectory() const { return m_configuredBuildDir; }
 
+  /// @brief Runs build-system reconfiguration targeting `targetPath`.
   bool reconfigureProject(const QString& targetPath = QString());
+  /// @brief Displays a synthetic status diagnostic row in the table.
   void showStatusDiagnostic(const QString& statusText,
                             const QString& detailMessage,
                             const QString& filePath = QString());
+  /// @brief Launches `spec` asynchronously and streams compiler diagnostics.
   void startBuildCommand(const core::BuildCommandSpec& spec, const QString& statusLabel = QString());
+  /// @brief Terminates the active build subprocess if running.
   void cancelBuild();
+  /// @brief Clears parsed diagnostics and resets error/warning counters.
   void clearDiagnostics();
+  /// @brief Re-applies active `ThemeManager` colors and severity highlights.
   Q_INVOKABLE void reloadStyle();
 
  signals:
+  /// @brief Emitted when a build subprocess starts.
   void buildStarted(const QString& statusLabel);
+  /// @brief Emitted when a build subprocess exits.
   void buildFinished(bool success, int exitCode, const gridlock::core::BuildCommandSpec& spec);
+  /// @brief Emitted whenever the parsed diagnostics list updates.
   void diagnosticsUpdated(const QVector<gridlock::core::CompilerDiagnostic>& diagnostics);
+  /// @brief Emitted when the user activates a diagnostic row to jump to source.
   void diagnosticActivated(const QString& filePath, int line, int column);
+  /// @brief Emitted when the user picks a different build profile.
   void profileSelected(const QString& profileName);
+  /// @brief Emitted when the Build toolbar button is clicked.
   void buildActionRequested();
+  /// @brief Emitted when the Rebuild toolbar button is clicked.
   void rebuildActionRequested();
+  /// @brief Emitted when the Reconfigure toolbar button is clicked.
   void reconfigureActionRequested();
+  /// @brief Emitted when the Clean toolbar button is clicked.
   void cleanActionRequested();
 
  protected:

@@ -66,6 +66,11 @@ class SymbolsDockWidget;
 /**
  * @class MainWindow
  * @brief Central workstation window integrating all parallel debugging and disassembly views.
+ *
+ * @par Threading & Lifetime
+ * Owns the top-level dock layout, perspectives, and toolbars on the GUI thread. Coordinates
+ * `IBackendCoordinator` (`GdbRankCoordinator` / `DapCoordinator`) lifetimes so live rank
+ * processes and socket notifiers are torn down before child dock widgets are destroyed.
  */
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -83,7 +88,8 @@ public:
     using WorkspaceSearchResult = gridlock::ui::WorkspaceSearchResult;
     using DockHomeSlot = gridlock::ui::DockHomeSlot;
 
-    // Subview Accessors
+    /// @name Subview Accessors
+    /// @{
     ServerRackView* serverRackView() noexcept { return m_serverRackView; }
     const ServerRackView* serverRackView() const noexcept { return m_serverRackView; }
     EditorTabManager* editorTabManager() noexcept { return m_editorTabManager; }
@@ -150,7 +156,10 @@ public:
     int configuredRankCount() const;
     const std::unordered_map<int, RankState>& latestRankStates() const { return m_latestStates; }
 
-    // Execution, Launch & Stepping Workflows
+    /// @}
+
+    /// @name Execution, Launch & Stepping Workflows
+    /// @{
     /** @brief Launches an MPI debug session on @p binaryPath with @p ranks processes. */
     void startDebuggingSession(const QString& binaryPath, int ranks);
     /** @brief Returns whether an interactive or live debugging session is currently active. */
@@ -232,7 +241,10 @@ public:
         return detail::checkJumpLexicalScopeHazardImpl(sourceText, currentLine, targetLine, currentFunction);
     }
 
-    // Toolbar, Source Mapping & Build Orchestration
+    /// @}
+
+    /// @name Toolbar, Source Mapping & Build Orchestration
+    /// @{
     /** @brief Updates main toolbar action enablement and latched Run Target state. */
     void updateDebugToolbarState();
     /** @brief Returns whether the checkable Run Target toolbar action is latched down as Running. */
@@ -285,7 +297,10 @@ public:
     void applyTypographySettings(const QString& uiFamily, int uiSize,
                                  const QString& codeFamily, int codeSize);
 
-    // Perspectives, Execution Scope & Theme Propagation
+    /// @}
+
+    /// @name Perspectives, Execution Scope & Theme Propagation
+    /// @{
     /** @brief Strongly typed workstation layout perspectives. */
     enum class WorkspacePerspective { Source, Debug, Binary };
 
@@ -373,7 +388,10 @@ public:
     /** @brief Verifies that all chrome toolbars, ribbons, and dock headers align with the active theme. */
     bool areAllChromeToolbarsAndDockHeadersThemeAligned() const;
 
-    // Dock Management, Navigation, Binary Inspection & Attachment
+    /// @}
+
+    /// @name Dock Management, Navigation, Binary Inspection & Attachment
+    /// @{
     /** @brief Checks if a dock widget is currently detached in a top-level floating window. */
     bool isDockFloating(const QDockWidget* dock) const;
     /** @brief Toggles a dock widget between floating top-level state and docked workspace slot. */
@@ -629,7 +647,10 @@ private:
     void populateDefaultShowcaseTargets();
     static QString resolveWorkspacePath(const QString& rawPath);
 
-    // Dock, View & Chrome Widget Pointers
+    /// @}
+
+    /// @name Dock, View & Chrome Widget Pointers
+    /// @{
     bool m_syncingFocusedRank = false;
     ServerRackView* m_serverRackView = nullptr; QMenu* m_recentSessionsMenu = nullptr; QMenu* m_sessionSnapshotsMenu = nullptr;
     EditorTabManager* m_editorTabManager = nullptr; DisassemblyView* m_disassemblyView = nullptr;
@@ -662,7 +683,10 @@ private:
     QPointer<QProcess> m_tutorialCompileProcess;
     static QString ensureWritableTutorialBinaryPath(const QString& sourcePath);
 
-    // Toolbar, Execution Scope & Launch Options Controls
+    /// @}
+
+    /// @name Toolbar, Execution Scope & Launch Options Controls
+    /// @{
     QComboBox* createLaunchConfigSelector(QToolBar* toolbar);
     QComboBox* m_targetSelector = nullptr; QComboBox* m_launchConfigSelector = nullptr; QToolButton* m_launchOptionsBtn = nullptr;
     QLineEdit* m_launchOptionsArgsEdit = nullptr; QLineEdit* m_launchOptionsWorkDirEdit = nullptr;
@@ -719,7 +743,10 @@ private:
     QList<QAction*> m_perspActs, m_dynamicToolbarActions;
     QList<QPointer<QWidget>> m_dynamicToolbarWidgets;
 
-    // Backend Coordinators, Rank Caches & Modeless Tool Dialogs
+    /// @}
+
+    /// @name Backend Coordinators, Rank Caches & Modeless Tool Dialogs
+    /// @{
     IBackendCoordinator* m_coordinator = nullptr;
     IBackendCoordinator* m_ownedCoordinator = nullptr;
     PlainJaneTooltip* m_plainJaneTooltip = nullptr;
@@ -779,6 +806,7 @@ private:
     bool m_pluginSessionActive = false;
     RemoteTargetDialogState m_remoteDialogState;
     bool m_inSeek = false;
+    /// @}
     QHash<uint64_t, QByteArray> m_savedInstBytes;
     QSet<int> m_patchedRanks;
 };

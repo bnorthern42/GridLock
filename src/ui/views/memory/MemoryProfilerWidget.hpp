@@ -98,6 +98,11 @@ class MemoryTreemapCanvas : public QWidget {
 
 /**
  * @brief Interactive visual library, `/proc/<pid>/smaps`, and caller-heap memory profiler.
+ *
+ * @par Threading & Lifetime
+ * Offloads `/proc/<pid>/smaps` and `addr2line` attribution scans onto `QtConcurrent::run` guarded
+ * by a monotonic generation counter so late background results are discarded if the target PID or
+ * widget is torn down before completion.
  */
 class MemoryProfilerWidget : public QWidget {
   Q_OBJECT

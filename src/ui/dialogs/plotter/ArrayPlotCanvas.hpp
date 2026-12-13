@@ -61,6 +61,14 @@ QVector<int> parseRankSubset(const QString& spec, int totalRanks);
 /**
  * @class ArrayPlotCanvas
  * @brief Anti-aliased QPainter canvas supporting 1D/2D plots, Log10 scaling, drag-box zoom, and multi-rank legends.
+ *
+ * @par Coordinate & Layout Invariants
+ * Computes `plotAreaRect()` dynamically from `QFontMetrics(ThemeManager::uiFont())` axis/colorbar bounds
+ * and maps between data coordinates and widget-local pixels under linear or `Log10` Y transforms.
+ *
+ * @par Rendering & Cache Behavior
+ * Uses distinct WCAG AA (`>= 4.5:1`) Light and Dark curve palettes refreshed via `reloadStyle()` on
+ * `ThemeManager::themeModeChanged` and paints the floating multi-rank legend inside `paintRankLegend()`.
  */
 class ArrayPlotCanvas : public QWidget {
     Q_OBJECT
