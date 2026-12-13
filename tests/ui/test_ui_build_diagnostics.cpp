@@ -54,6 +54,7 @@
 #include "ui/widgets/mpi/CollectiveAlignmentWidget.hpp"
 #include "ui/widgets/mpi/DifferentialGrid.hpp"
 #include "ui/widgets/mpi/MpiDiagnosticsWidget.hpp"
+#include "ui/widgets/mpi/MpiMessageQueueWidget.hpp"
 #include "ui/widgets/mpi/MpiNetworkLogWidget.hpp"
 
 void TestMainWindowUI::testBuildDiagnosticsDockJumpAndSquiggles() {
@@ -502,6 +503,59 @@ void TestMainWindowUI::testBuildDiagnosticsDockJumpAndSquiggles() {
     coll.reloadStyle();
     QCOMPARE(coll.tableWidget()->item(0, 1)->foreground().color(), QColor(darkPal.errorHex));
     QCOMPARE(coll.tableWidget()->item(0, 1)->background().color(), QColor(darkPal.errorBgHex));
+
+    // 11. UX-062, UX-070, UX-074 & UX-079: MpiMessageQueueWidget Tab-0 filter pills, OpenMpInspectorWidget
+    //     disabled QSS + tooltips, TerminalDockWidget Ctrl+V passthrough + initial light theme, and MpiNetworkLog polish.
+    {
+      gridlock::ui::MpiMessageQueueWidget mq;
+      mq.resize(640, 360);
+      mq.show();
+      QApplication::processEvents();
+      auto* tabs = mq.findChild<QTabWidget*>(QStringLiteral("mpiMpirQueueTabs"));
+      auto* allBtn = mq.findChild<QPushButton*>(QStringLiteral("mpiQueueFilterAllBtn"));
+      auto* strip = mq.findChild<QWidget*>(QStringLiteral("mpiQueueSummaryStrip"));
+      QVERIFY(tabs && allBtn && strip);
+      QVERIFY(!allBtn->isHidden());
+      QVERIFY(strip->maximumHeight() == QWIDGETSIZE_MAX);
+      QVERIFY(allBtn->maximumHeight() == QWIDGETSIZE_MAX);
+      tabs->setCurrentIndex(1);
+      QApplication::processEvents();
+      QVERIFY(allBtn->isHidden());
+      tabs->setCurrentIndex(0);
+      QApplication::processEvents();
+      QVERIFY(!allBtn->isHidden());
+
+      gridlock::ui::OpenMpInspectorWidget omp;
+      auto* focusBtn = omp.findChild<QPushButton*>(QStringLiteral("openMpFocusThreadBtn"));
+      auto* syncBtn = omp.findChild<QPushButton*>(QStringLiteral("openMpSyncTeamBtn"));
+      QVERIFY(focusBtn && syncBtn);
+      QVERIFY(!focusBtn->isEnabled() && !syncBtn->isEnabled());
+      QVERIFY(focusBtn->toolTip().contains(QStringLiteral("Disabled"), Qt::CaseInsensitive));
+      QVERIFY(syncBtn->toolTip().contains(QStringLiteral("Disabled"), Qt::CaseInsensitive));
+      QVERIFY(omp.styleSheet().contains(QStringLiteral(":disabled")));
+
+      gridlock::ui::MpiNetworkLogWidget netLog(QStringLiteral("Network Log"));
+      auto* netFilter = netLog.findChild<QLineEdit*>(QStringLiteral("mpiNetworkLogFilterEdit"));
+      auto* netDir = netLog.findChild<QComboBox*>(QStringLiteral("mpiNetworkDirectionCombo"));
+      auto* netClr = netLog.findChild<QPushButton*>(QStringLiteral("mpiNetworkClearBtn"));
+      auto* netTbl = netLog.findChild<QTableWidget*>(QStringLiteral("mpiNetworkLogTable"));
+      QVERIFY(netFilter && netDir && netClr && netTbl);
+      QVERIFY(netFilter->isClearButtonEnabled());
+      QVERIFY(!netFilter->toolTip().isEmpty() && !netDir->toolTip().isEmpty() && !netClr->toolTip().isEmpty());
+      QVERIFY(netTbl->styleSheet().contains(QStringLiteral("alternate-background-color")));
+      QVERIFY(netTbl->styleSheet().contains(QStringLiteral("::item:selected")));
+
+      tm.applyTheme(QStringLiteral("daylight_light"), false);
+      gridlock::ui::TerminalDockWidget lightTerm(QStringLiteral("Terminal"));
+      QCOMPARE(lightTerm.colorScheme(), QStringLiteral("BlackOnWhite"));
+      QObject* termFilterObj = &lightTerm;
+      QKeyEvent ctrlVEv(QEvent::KeyPress, Qt::Key_V, Qt::ControlModifier);
+      QVERIFY2(!termFilterObj->eventFilter(&lightTerm, &ctrlVEv),
+               "Plain Ctrl+V must pass through to the terminal PTY (e.g. Vim Visual Block)");
+      QKeyEvent ctrlShiftVEv(QEvent::KeyPress, Qt::Key_V, Qt::ControlModifier | Qt::ShiftModifier);
+      QVERIFY2(termFilterObj->eventFilter(&lightTerm, &ctrlShiftVEv),
+               "Ctrl+Shift+V must trigger clipboard paste inside TerminalDockWidget");
+    }
   }
 }
 

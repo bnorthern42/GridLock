@@ -13,10 +13,10 @@
 | **UX Batch 1** | MainWindow, Toolbars, StatusBar & Theme System (`UX-001` - `UX-018`) | `10 P1`, `6 P2`, `2 P3` | Complete | `18 / 18` |
 | **UX Batch 2** | Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (`UX-019` - `UX-048`) | `12 P1`, `13 P2`, `5 P3` | Complete | `30 / 30` |
 | **UX Batch 3** | Docks, Execution Control & Build/Diagnostics Views (`UX-049` - `UX-052`, `UX-060`, `UX-063`, `UX-065` - `UX-069`, `UX-073`, `UX-075` - `UX-077`, `UX-080`, `UX-082`) | `5 P1`, `8 P2`, `4 P3` | Complete | `17 / 17` |
-| **UX Batch 4** | MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (`UX-053` - `UX-059`, `UX-061` - `UX-062`, `UX-064`, `UX-070` - `UX-072`, `UX-074`, `UX-078` - `UX-079`, `UX-081`) | `7 P1`, `7 P2`, `3 P3` | In Progress | `4 / 17` |
+| **UX Batch 4** | MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (`UX-053` - `UX-059`, `UX-061` - `UX-062`, `UX-064`, `UX-070` - `UX-072`, `UX-074`, `UX-078` - `UX-079`, `UX-081`) | `7 P1`, `7 P2`, `3 P3` | In Progress | `8 / 17` |
 | **UX Batch 5** | Preferences, Project & Debugger Dialogs (`UX-083` - `UX-093`, `UX-103` - `UX-107`, `UX-115` - `UX-116`) | `11 P1`, `5 P2`, `2 P3` | Pending | `0 / 18` |
 | **UX Batch 6** | Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (`UX-094` - `UX-102`, `UX-108` - `UX-114`) | `9 P1`, `7 P2`, `0 P3` | Pending | `0 / 16` |
-| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`69 / 116` (`59.5%`)** |
+| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`73 / 116` (`62.9%`)** |
 
 ---
 
@@ -240,7 +240,7 @@
 ---
 
 <details open>
-<summary><strong>UX Batch 4: MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (4 / 17 Complete)</strong></summary>
+<summary><strong>UX Batch 4: MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (8 / 17 Complete)</strong></summary>
 
 - [ ] **UX-053** (`P1` | Affordance/Feedback) - `HpcConsoleWidget::executePackageSearch()` blocks GUI thread up to 2.5s and lacks busy/cancel feedback (`src/ui/widgets/console/HpcConsoleWidget.cpp:326-338, 476-502`)
   - **Problem:** Local installed-package queries call `proc.waitForFinished(2500)` synchronously on the GUI thread, and slow remote `dnf`/`spack`/`zypper` searches (5-15s) run with no loading indicator or Cancel button.
@@ -266,30 +266,30 @@
 - [x] **UX-061** (`P2` | Affordance/Feedback) - `MpiDiagnosticsWidget` keeps an inert top filter box visible on sub-views it does not filter (`src/ui/widgets/mpi/MpiDiagnosticsWidget.cpp:97-102, 178-185, 609-621`)
   - **Problem:** Top `m_filterEdit` only filtered Deadlock Analyzer and Message Queues yet stayed visible on Network Log (creating two stacked filter boxes), OpenMP Inspector, and Collective Alignment.
   - **Solution:** Updated `MpiDiagnosticsWidget`'s sub-view switch handler to show `m_filterEdit` exclusively when `DeadlockAnalyzer` or `MessageQueues` is active, hiding it on `NetworkLog`, `OpenMpInspector`, and `CollectiveAlignment`.
-- [ ] **UX-062** (`P2` | Layout/Clipping) - `MpiMessageQueueWidget` clips `19px` buttons and keeps Tab-0-only filter pills active on Tabs 1-4 (`src/ui/widgets/mpi/MpiMessageQueueWidget.cpp:82-125, 292-296`)
-  - **Problem:** Fixed `19px` buttons inside a `24px` strip clip vertically and overflow horizontally (`~850-950px`), and the 5 section filter pills remain visible and inert on Tabs 1-4.
-  - **Planned Fix:** Remove fixed `19px`/`24px` heights in favor of font-metric padding and scope section filter pills strictly to Tab 0 (`Unified & Requests`).
+- [x] **UX-062** (`P2` | Layout/Clipping) - `MpiMessageQueueWidget` clips `19px` buttons and keeps Tab-0-only filter pills active on Tabs 1-4 (`src/ui/widgets/mpi/MpiMessageQueueWidget.cpp:82-125, 292-296`)
+  - **Problem:** Fixed `19px` buttons inside a `24px` strip clipped vertically and overflowed horizontally (`~850-950px`), and the 5 section filter pills remained visible and inert on Tabs 1-4.
+  - **Solution:** Replaced fixed `19px`/`24px` height caps with `QFontMetrics(ThemeManager::uiFont())`-scaled minimum heights and compact Title-Case labels, added `::item:selected` QSS, and connected `m_mpirTabs::currentChanged` to show the 5 section filter pills strictly on Tab 0 (`Unified & Requests`).
 - [ ] **UX-064** (`P2` | Layout/Clipping) - `HpcConsoleWidget` single-row toolbar packs 11 controls (~950px min width), squeezing search input (`src/ui/widgets/console/HpcConsoleWidget.cpp:121-181`)
   - **Problem:** Backend combo, status filter, search input, 4 view/action buttons, Refresh, Clear, and count label share one horizontal row, crushing `m_searchEdit` in narrow docks.
   - **Planned Fix:** Split into two compact rows (search + actions; backend + status + view-mode toggle + count) with font-metric heights.
-- [ ] **UX-070** (`P2` | Theme/Contrast) - `OpenMpInspectorWidget` disabled action buttons lack `:disabled` styling & tooltips (`src/ui/widgets/OpenMpInspectorWidget.cpp:201-202, 334-336`)
-  - **Problem:** Disabled `Focus Thread` and `Sync Team` buttons look visually identical to enabled buttons and provide no explanation when idle.
-  - **Planned Fix:** Add `:disabled` styling (`pal.disabledBgHex`/`pal.disabledTextHex`) and explanatory tooltips when no OpenMP parallel region is active.
+- [x] **UX-070** (`P2` | Theme/Contrast) - `OpenMpInspectorWidget` disabled action buttons lack `:disabled` styling & tooltips (`src/ui/widgets/OpenMpInspectorWidget.cpp:201-202, 334-336`)
+  - **Problem:** Disabled `Focus Thread` and `Sync Team` buttons looked visually identical to enabled buttons and provided no explanation when idle.
+  - **Solution:** Added explicit `:disabled` QSS (`pal.disabledBgHex` / `pal.disabledTextHex`) for `openMpFocusThreadBtn` and `openMpSyncTeamBtn`, and updated `displaySnapshot()` to set explanatory disabled tooltips whenever no OpenMP parallel region or team is active.
 - [ ] **UX-071** (`P2` | Affordance/Feedback) - `ReferenceManualWidget` Quick Topic re-selection no-ops & Man Pages lacks Search button/loading state (`src/ui/widgets/ReferenceManualWidget.cpp:451-483, 591-616`)
   - **Problem:** `m_quickTopicCombo` uses `currentIndexChanged`, so picking the already-selected topic again does nothing; Man Pages mode has no Search button and shows no `"Loading..."` indicator while `man -Thtml` runs.
   - **Planned Fix:** Connect `QComboBox::activated`, add a Search button/Enter hint, and show a themed `"Loading man page..."` placeholder.
 - [ ] **UX-072** (`P2` | Affordance/Feedback) - `ExpressionEvaluatorWidget` lacks history, leaves buttons enabled when empty, seeds 2 ranks unconditionally & keeps stale HTML colors (`src/ui/widgets/ExpressionEvaluatorWidget.cpp:53-65, 95-126, 142-171, 244-254`)
   - **Problem:** No Up/Down history recall, `+ Watch`/`Evaluate` fail silently when empty, `Rank 0`/`Rank 1` appear even when idle or single-rank, and `reloadStyle()` leaves old HTML colors and unstyled child controls.
   - **Planned Fix:** Add Up/Down expression history, disable buttons on empty input, seed only `All Ranks` until `setAvailableRankCount()`, and re-render history + style controls in `reloadStyle()`.
-- [ ] **UX-074** (`P2` | Keyboard/Focus) - `TerminalDockWidget` hijacks plain `Ctrl+V` & hardcodes `"DarkPastels"` on construction (`src/ui/docks/TerminalDockWidget.cpp:103, 125, 468-475`)
-  - **Problem:** Intercepting plain `Ctrl+V` for clipboard paste breaks Vim Visual Block mode and bash/readline literal-next inside the terminal, and constructor hardcodes `"DarkPastels"` even on Light themes.
-  - **Planned Fix:** Restrict paste interception to `Ctrl+Shift+V` and `Shift+Insert`, and call `reloadStyle()` in the constructor.
+- [x] **UX-074** (`P2` | Keyboard/Focus) - `TerminalDockWidget` hijacks plain `Ctrl+V` & hardcodes `"DarkPastels"` on construction (`src/ui/docks/TerminalDockWidget.cpp:103, 125, 468-475`)
+  - **Problem:** Intercepting plain `Ctrl+V` for clipboard paste broke Vim Visual Block mode and bash/readline literal-next inside the terminal, and the constructor hardcoded `"DarkPastels"` even on Light themes.
+  - **Solution:** Restricted clipboard paste interception in `TerminalDockWidget::eventFilter()` to `Ctrl+Shift+V` and `Shift+Insert` (letting plain `Ctrl+V` pass through to the PTY while still accepting `ShortcutOverride` so MainWindow does not steal it), and invoked `reloadStyle()` in the constructor so Light themes start in `"BlackOnWhite"`.
 - [ ] **UX-078** (`P3` | Layout/Clipping) - `PluginPlaygroundSidebarWidget` squeezes 3 buttons on one narrow row & omits `[ERR]` error coloring (`src/ui/widgets/plugins/PluginPlaygroundSidebarWidget.cpp:217-229, 299-303`)
   - **Problem:** `Unload`, `Load File...`, and `Save File...` clip below ~260px; `m_templateList` omits `::item:selected`; `[ERR]` log lines render in plain text without `pal.errorHex`.
   - **Planned Fix:** Use concise labels (`Load...`/`Save...`) or a 2-row layout, add `::item:selected` QSS, and color `[ERR]` lines with `pal.errorHex`.
-- [ ] **UX-079** (`P3` | Theme/Contrast) - `MpiNetworkLogWidget` omits alternating/selection QSS, clear button, tooltips & mixes `20px`/`22px` heights (`src/ui/widgets/mpi/MpiNetworkLogWidget.cpp:51-81, 296-309`)
-  - **Problem:** Table omits `alternate-background-color` and `::item:selected`, `m_clearBtn` is `20px` beside `22px` siblings, `m_filterEdit` lacks clear button, and controls lack tooltips.
-  - **Planned Fix:** Complete table QSS, align control heights via font metrics, enable `setClearButtonEnabled(true)`, and add tooltips.
+- [x] **UX-079** (`P3` | Theme/Contrast) - `MpiNetworkLogWidget` omits alternating/selection QSS, clear button, tooltips & mixes `20px`/`22px` heights (`src/ui/widgets/mpi/MpiNetworkLogWidget.cpp:51-81, 296-309`)
+  - **Problem:** Table omitted `alternate-background-color` and `::item:selected`, `m_clearBtn` was `20px` beside `22px` siblings, `m_filterEdit` lacked a clear button, and controls lacked tooltips.
+  - **Solution:** Added `alternate-background-color` and `::item:selected` (`pal.selectionBgHex`/`pal.selectionTextHex`) QSS rules to `MpiNetworkLogWidget::reloadStyle()`, unified control heights via `QFontMetrics`, enabled `setClearButtonEnabled(true)` on `m_filterEdit`, and added descriptive tooltips to all toolbar controls.
 - [ ] **UX-081** (`P3` | Theme/Contrast) - `HpcConsoleWidget` Search button hover pairs `pal.accentHex` with `pal.selectionTextHex` (`src/ui/widgets/console/HpcConsoleFormatting.cpp:326-333`)
   - **Problem:** Hovering `Search` paints `pal.accentHex` background with `pal.selectionTextHex`, which can lose contrast when `selectionBgHex` and `accentHex` differ in lightness.
   - **Planned Fix:** Use `pal.accentTextHex` as the `:hover` text color on `QPushButton#packageSearchSubmitBtn`.

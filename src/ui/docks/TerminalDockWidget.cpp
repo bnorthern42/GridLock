@@ -100,7 +100,7 @@ TerminalDockWidget::TerminalDockWidget(const QString& title, QWidget* parent) : 
         "QTermWidget, QTermWidget QWidget { padding: 0px; margin: 0px; border: none; font-family: monospace; }"));
     m_termWidget->setShellProgram(ts.shellPath);
     setEnvironment({QStringLiteral("TERM=xterm-256color"), QStringLiteral("COLORTERM=truecolor")});
-    setColorScheme(QStringLiteral("DarkPastels"));
+    reloadStyle();
 
     setContextMenuPolicy(Qt::CustomContextMenu);
     m_termWidget->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -122,7 +122,7 @@ TerminalDockWidget::TerminalDockWidget(const QString& title, QWidget* parent) : 
     if (m_fallbackView->viewport()) m_fallbackView->viewport()->installEventFilter(this);
 
     setEnvironment({QStringLiteral("TERM=dumb"), QStringLiteral("PAGER=cat")});
-    setColorScheme(QStringLiteral("DarkPastels"));
+    reloadStyle();
     startFallbackShell();
 
     setContextMenuPolicy(Qt::CustomContextMenu);
@@ -465,13 +465,12 @@ bool TerminalDockWidget::eventFilter(QObject* watched, QEvent* event) {
             const bool isCtrlShiftV = (mods == (Qt::ControlModifier | Qt::ShiftModifier) && ke->key() == Qt::Key_V);
             const bool isShiftInsert = (mods == Qt::ShiftModifier && ke->key() == Qt::Key_Insert);
             const bool isCtrlC = (mods == Qt::ControlModifier && ke->key() == Qt::Key_C);
-            const bool isCtrlV = (mods == Qt::ControlModifier && ke->key() == Qt::Key_V);
             const bool isPlainCtrlChord = (mods == Qt::ControlModifier && ke->key() >= Qt::Key_A && ke->key() <= Qt::Key_Z);
             if (t == QEvent::ShortcutOverride) {
-                if (isCtrlShiftC || isCtrlShiftV || isShiftInsert || isCtrlC || isCtrlV || isPlainCtrlChord) { ke->accept(); return true; }
+                if (isCtrlShiftC || isCtrlShiftV || isShiftInsert || isCtrlC || isPlainCtrlChord) { ke->accept(); return true; }
             } else {
                 if (isCtrlShiftC) { copySelection(); ke->accept(); return true; }
-                if (isCtrlShiftV || isShiftInsert || isCtrlV) { pasteFromClipboard(); ke->accept(); return true; }
+                if (isCtrlShiftV || isShiftInsert) { pasteFromClipboard(); ke->accept(); return true; }
                 if (isCtrlC && hasSelection()) { copySelection(); ke->accept(); return true; }
 #if !(defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6)
                 if (isCtrlC && !hasSelection() && m_fallbackShell && m_fallbackShell->state() == QProcess::Running) {

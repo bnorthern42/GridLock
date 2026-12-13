@@ -52,11 +52,14 @@ MpiNetworkLogWidget::MpiNetworkLogWidget(const QString& title, QWidget* parent)
     m_filterEdit = new QLineEdit(headerBar);
     m_filterEdit->setObjectName(QStringLiteral("mpiNetworkLogFilterEdit"));
     m_filterEdit->setPlaceholderText(tr("Filter traffic / rank / tag..."));
+    m_filterEdit->setToolTip(tr("Filter MPI network trace rows by rank, primitive, tag, or communicator"));
+    m_filterEdit->setClearButtonEnabled(true);
     headerLayout->addWidget(m_filterEdit, 1);
 
     // Direction filter dropdown (All Traffic, Point-to-Point, Collectives).
     m_directionCombo = new QComboBox(headerBar);
     m_directionCombo->setObjectName(QStringLiteral("mpiNetworkDirectionCombo"));
+    m_directionCombo->setToolTip(tr("Filter MPI traffic by communication class"));
     m_directionCombo->addItems({
         QStringLiteral("All Traffic"),
         QStringLiteral("Point-to-Point"),
@@ -68,6 +71,7 @@ MpiNetworkLogWidget::MpiNetworkLogWidget(const QString& title, QWidget* parent)
     // Action button to clear all rows in the network log table.
     m_clearBtn = new QPushButton(tr("Clear"), headerBar);
     m_clearBtn->setObjectName(QStringLiteral("mpiNetworkClearBtn"));
+    m_clearBtn->setToolTip(tr("Clear all captured MPI network trace entries"));
     headerLayout->addWidget(m_clearBtn);
 
     layout->addWidget(headerBar);
@@ -309,8 +313,10 @@ void MpiNetworkLogWidget::reloadStyle() {
         m_logTable->verticalHeader()->setDefaultSectionSize(ctrlH);
         m_logTable->setStyleSheet(QStringLiteral(
             "QTableWidget#mpiNetworkLogTable { background-color: %1; alternate-background-color: %5; color: %2; gridline-color: %3; border: none; font-family: %6; font-size: %7pt; }"
+            "QTableWidget#mpiNetworkLogTable::item:selected { background-color: %8; color: %9; }"
             "QTableWidget#mpiNetworkLogTable QHeaderView::section { background-color: %4; color: %2; border: 1px solid %3; font-family: %6; font-size: %7pt; }")
-                                      .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.headerHex, pal.altRowHex, uiStack, uiPtStr));
+                                      .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.headerHex, pal.altRowHex,
+                                           uiStack, uiPtStr, pal.selectionBgHex, pal.selectionTextHex));
         for (int row = 0; row < m_logTable->rowCount(); ++row) {
             const bool rowErr = m_logTable->item(row, 0) && m_logTable->item(row, 0)->data(Qt::UserRole).toBool();
             for (int col = 0; col < m_logTable->columnCount(); ++col) {

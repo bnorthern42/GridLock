@@ -196,8 +196,19 @@ void OpenMpInspectorWidget::displaySnapshot(const gridlock::core::hpc::OmpdSnaps
             m_statusBadge->setToolTip(snapshot.statusMessage);
         }
     }
-    if (m_focusThreadBtn) m_focusThreadBtn->setEnabled(!snapshot.regions.isEmpty());
-    if (m_syncTeamBtn) m_syncTeamBtn->setEnabled(!snapshot.regions.isEmpty());
+    const bool hasRegions = !snapshot.regions.isEmpty();
+    if (m_focusThreadBtn) {
+        m_focusThreadBtn->setEnabled(hasRegions);
+        m_focusThreadBtn->setToolTip(
+            hasRegions ? tr("Switch debugger context to the selected OpenMP thread")
+                       : tr("Disabled: no active OpenMP parallel region or team detected"));
+    }
+    if (m_syncTeamBtn) {
+        m_syncTeamBtn->setEnabled(hasRegions);
+        m_syncTeamBtn->setToolTip(
+            hasRegions ? tr("Align OpenMP team threads (unlock scheduler-locking and focus team master)")
+                       : tr("Disabled: no active OpenMP parallel region or team detected"));
+    }
 
     if (m_regionTree) {
         const QSignalBlocker sb(m_regionTree);
@@ -342,13 +353,14 @@ void OpenMpInspectorWidget::reloadStyle() {
         "QPushButton#openMpFocusThreadBtn, QPushButton#openMpSyncTeamBtn { background-color: %4; color: %3; "
         "border: 1px solid %2; border-radius: 3px; padding: 2px 8px; font-family: %8; font-size: %10pt; font-weight: 600; } "
         "QPushButton#openMpFocusThreadBtn:hover, QPushButton#openMpSyncTeamBtn:hover { border-color: %5; } "
+        "QPushButton#openMpFocusThreadBtn:disabled, QPushButton#openMpSyncTeamBtn:disabled { background-color: %12; color: %13; border-color: %2; } "
         "QTreeWidget#openMpRegionTree, QTreeWidget#openMpTaskTree { background-color: %4; alternate-background-color: %6; "
         "color: %3; border: none; font-family: %9; font-size: %11pt; } "
         "QTreeWidget#openMpRegionTree::item:selected, QTreeWidget#openMpTaskTree::item:selected { background-color: %5; color: %7; } "
         "QHeaderView::section { background-color: %1; color: %3; border: none; border-right: 1px solid %2; "
         "border-bottom: 1px solid %2; padding: 3px 6px; font-family: %8; font-size: %10pt; font-weight: 600; }")
         .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex, pal.altRowHex, pal.accentTextHex,
-             uiStack, codeStack, uiPt, codePt));
+             uiStack, codeStack, uiPt, codePt, pal.disabledBgHex, pal.disabledTextHex));
     displaySnapshot(m_snapshot);
 }
 
