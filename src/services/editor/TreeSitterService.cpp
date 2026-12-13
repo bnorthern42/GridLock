@@ -72,21 +72,24 @@ constexpr std::array<std::string_view, 19> kFortranKeywords = {
 constexpr std::array<std::string_view, 6> kFortranTypes = {
     "character", "complex", "double", "integer", "logical", "real",
 };
-constexpr std::array<std::string_view, 23> kAsmMnemonics = {
-    "add", "and", "b", "bl", "call", "cmp", "imul", "je", "jmp", "jne", "ldp", "ldr",
-    "lea", "mov", "mul", "nop", "or", "pop", "push", "ret", "stp", "str", "sub",
+constexpr std::array<std::string_view, 48> kAsmMnemonics = {
+    "add",  "addq", "adr",  "adrp", "and",  "asr",  "b",    "bl",   "call", "cbnz", "cbz",  "cmp",
+    "eor",  "imul", "int",  "je",   "jg",   "jge",  "jl",   "jle",  "jmp",  "jne",  "jnz",  "jz",
+    "ldp",  "ldr",  "lea",  "leave","lsl",  "lsr",  "mov",  "movl", "movq", "mul",  "nop",  "or",
+    "orr",  "pop",  "push", "ret",  "sar",  "shl",  "shr",  "stp",  "str",  "sub",  "svc",  "syscall",
 };
 
 [[nodiscard]] bool is_asm_register(std::string_view w) noexcept {
   if (!w.empty() && w[0] == '%') w.remove_prefix(1);
   if (w.size() < 2 || w.size() > 5) return false;
   const std::string low = to_ascii_lower(w);
-  constexpr std::array<std::string_view, 16> kRegs = {
-      "eax", "ebx", "ecx", "edx", "fp",  "lr",  "rax", "rbp",
-      "rbx", "rcx", "rdi", "rdx", "rip", "rsi", "rsp", "sp",
+  constexpr std::array<std::string_view, 22> kRegs = {
+      "eax", "ebp", "ebx", "ecx", "edi", "edx", "eip", "esi", "esp", "fp",  "lr",
+      "pc",  "rax", "rbp", "rbx", "rcx", "rdi", "rdx", "rip", "rsi", "rsp", "sp",
   };
   if (in_sorted(kRegs, low)) return true;
-  if ((low[0] == 'r' || low[0] == 'x' || low[0] == 'w') &&
+  if ((low[0] == 'r' || low[0] == 'x' || low[0] == 'w' || low[0] == 'v' || low[0] == 'q' ||
+       low[0] == 'd' || low[0] == 's') &&
       std::isdigit(static_cast<unsigned char>(low[1])) != 0) {
     return true;
   }
@@ -121,18 +124,30 @@ void lex_line(std::string_view line,
   if (in_block_comment && consume_block(0, 0, lang == EditorLanguage::Lua ? "]]" : "*/")) return;
 
   while (i < n && (line[i] == ' ' || line[i] == '\t')) ++i;
-  if ((lang == EditorLanguage::C || lang == EditorLanguage::Cpp) && i < n && line[i] == '#') {
+  if ((lang == EditorLanguage::C || lang == EditorLanguage::Cpp || lang == EditorLanguage::Assembly) &&
+      i < n && line[i] == '#') {
     const size_t start = i++;
     while (i < n && (line[i] == ' ' || line[i] == '\t')) ++i;
+    const size_t word_start = i;
     while (i < n && is_ident_char(line[i])) ++i;
-    push(start, i - start, TokenKind::Preprocessor);
-    while (i < n && (line[i] == ' ' || line[i] == '\t')) ++i;
-    if (i < n && line[i] == '<') {
-      const size_t ang = line.find('>', i + 1);
-      if (ang != std::string_view::npos) {
-        push(i, ang - i + 1, TokenKind::String);
-        i = ang + 1;
+    const std::string_view dir = line.substr(word_start, i - word_start);
+    const bool isAsmPreproc =
+        (lang != EditorLanguage::Assembly) ||
+        dir == "include" || dir == "define" || dir == "undef" || dir == "if" || dir == "ifdef" ||
+        dir == "ifndef" || dir == "elif" || dir == "else" || dir == "endif" || dir == "pragma";
+    if (isAsmPreproc) {
+      push(start, i - start, TokenKind::Preprocessor);
+      while (i < n && (line[i] == ' ' || line[i] == '\t')) ++i;
+      if (i < n && line[i] == '<') {
+        const size_t ang = line.find('>', i + 1);
+        if (ang != std::string_view::npos) {
+          push(i, ang - i + 1, TokenKind::String);
+          i = ang + 1;
+        }
       }
+    } else {
+      push(start, n - start, TokenKind::Comment);
+      return;
     }
   } else if (lang == EditorLanguage::Assembly && i < n && line[i] == '.') {
     const size_t start = i++;

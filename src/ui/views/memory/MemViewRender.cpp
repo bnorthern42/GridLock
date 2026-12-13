@@ -279,6 +279,7 @@ bool MemView::applyTypedCastExpression(const QString& expr) {
     if (!gridlock::core::hpc::DwarfStructLayoutAnalyzer::parseTypedCastExpression(expr, &typeName, &addr)) {
         return false;
     }
+    m_hasUserPinnedWatch = true;
     if (m_structResolver) {
         const auto rep = m_structResolver(typeName);
         if (rep.isValid()) {

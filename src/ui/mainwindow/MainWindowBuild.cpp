@@ -73,7 +73,9 @@ QString findSiblingSourceFile(const QString& targetPath) {
     const QString trimmed = targetPath.trimmed();
     if (trimmed.isEmpty()) return QString();
     if (const QFileInfo fi(trimmed); (fi.exists() && fi.isDir()) || !fi.suffix().isEmpty()) return QString();
-    for (const QString& ext : {QStringLiteral(".cpp"), QStringLiteral(".c"), QStringLiteral(".cc"), QStringLiteral(".cxx"), QStringLiteral(".f90"), QStringLiteral(".F90")})
+    for (const QString& ext : {QStringLiteral(".cpp"), QStringLiteral(".c"), QStringLiteral(".cc"),
+                               QStringLiteral(".cxx"), QStringLiteral(".f90"), QStringLiteral(".F90"),
+                               QStringLiteral(".s"), QStringLiteral(".S"), QStringLiteral(".asm")})
         if (const QFileInfo cand(trimmed + ext); cand.exists() && cand.isFile()) return !cand.canonicalFilePath().isEmpty() ? cand.canonicalFilePath() : cand.absoluteFilePath();
     return QString();
 }
@@ -84,10 +86,9 @@ static bool isNonCodeDataExtension(const QString& extLower) {
     return kDataExts.contains(extLower);
 }
 
-/** @brief Returns true when @p extLower is a single-file C/C++/Fortran source extension supported by on-demand compilation. */
+/** @brief Returns true when @p extLower is a single-file C/C++/Fortran/Assembly source extension supported by on-demand compilation. */
 static bool isCompilableCxxSource(const QString& extLower) {
-    static const QSet<QString> kSrcExts = {QStringLiteral("c"), QStringLiteral("cc"), QStringLiteral("cpp"), QStringLiteral("cxx"), QStringLiteral("c++"), QStringLiteral("cp"), QStringLiteral("f90"), QStringLiteral("f95"), QStringLiteral("f03"), QStringLiteral("f08")};
-    return kSrcExts.contains(extLower);
+    return gridlock::core::BuildProfileManager::isCompilableSourceExt(extLower);
 }
 
 static bool isFortranSourceExt(const QString& extLower) {
@@ -312,12 +313,20 @@ void MainWindow::ensureTargetBinaryCompiledAsync(std::function<void(bool)> onCom
     const bool needCompile = compilableSrc && (!binInfo.exists() || !binInfo.isFile() || binInfo.lastModified() < srcInfo.lastModified() || !binInfo.isExecutable());
     if (!needCompile) { finish(finalizeTarget(false)); return; }
     if (binInfo.exists() && binInfo.isDir()) { abortLaunch(QStringLiteral("[Launch Aborted] Target is a directory: %1").arg(binInfo.absoluteFilePath()), QStringLiteral("LAUNCH FAILED")); finish(false); return; }
+    const bool isAsmFile = gridlock::core::BuildProfileManager::isAssemblySourceExt(srcExt);
     const bool isCFile = srcExt == QStringLiteral("c"), isFort = isFortranSourceExt(srcExt);
+    const bool asmUsesMpi = isAsmFile && gridlock::core::BuildProfileManager::assemblySourceUsesMpi(srcPath);
+    const bool asmStartOnly = isAsmFile && gridlock::core::BuildProfileManager::assemblySourceDefinesStartWithoutMain(srcPath);
     using SrcLang = gridlock::core::BuildProfileManager::SourceLanguage;
     const QString compiler = gridlock::core::BuildProfileManager::resolveCompilerExecutable(
-        isFort ? SrcLang::Fortran : (isCFile ? SrcLang::C : SrcLang::Cxx));
+        isAsmFile ? (asmUsesMpi ? SrcLang::C : SrcLang::Assembly)
+                  : (isFort ? SrcLang::Fortran : (isCFile ? SrcLang::C : SrcLang::Cxx)));
     if (compiler.isEmpty()) {
-        const QString errMsg = QStringLiteral("[Build Failed] No compiler (%1) found in PATH.").arg(isFort ? QStringLiteral("mpifort/gfortran") : (isCFile ? QStringLiteral("mpicc/gcc") : QStringLiteral("mpicxx/g++")));
+        const QString expectedCc = isAsmFile
+                                       ? (asmUsesMpi ? QStringLiteral("mpicc/gcc") : QStringLiteral("gcc/clang"))
+                                       : (isFort ? QStringLiteral("mpifort/gfortran")
+                                                 : (isCFile ? QStringLiteral("mpicc/gcc") : QStringLiteral("mpicxx/g++")));
+        const QString errMsg = QStringLiteral("[Build Failed] No compiler (%1) found in PATH.").arg(expectedCc);
         if (m_buildDiagnosticsDock) m_buildDiagnosticsDock->showStatusDiagnostic(QStringLiteral("Compiler Missing"), errMsg, srcPath);
         abortBuild(errMsg, QStringLiteral("BUILD FAILED"));
         finish(false);
@@ -334,16 +343,23 @@ void MainWindow::ensureTargetBinaryCompiledAsync(std::function<void(bool)> onCom
         return;
     }
 
-    const bool useOpenMp = gridlock::core::BuildProfileManager::sourceFileUsesOpenMp(srcPath);
+    const bool useOpenMp = !isAsmFile && gridlock::core::BuildProfileManager::sourceFileUsesOpenMp(srcPath);
     gridlock::core::BuildCommandSpec spec;
     spec.buildSystem = gridlock::core::BuildToolKind::SingleFileMPI;
     spec.program = compiler;
-    spec.arguments = {QStringLiteral("-g"), QStringLiteral("-O0")};
-    if (useOpenMp) spec.arguments << QStringLiteral("-fopenmp");
+    if (isAsmFile) {
+        spec.arguments = {QStringLiteral("-g")};
+        if (!asmUsesMpi) spec.arguments << QStringLiteral("-no-pie");
+        if (asmStartOnly) spec.arguments << QStringLiteral("-nostartfiles");
+        if (srcExt == QStringLiteral("asm")) spec.arguments << QStringLiteral("-x") << QStringLiteral("assembler-with-cpp");
+    } else {
+        spec.arguments = {QStringLiteral("-g"), QStringLiteral("-O0")};
+        if (useOpenMp) spec.arguments << QStringLiteral("-fopenmp");
+    }
+    const QString flagsSummary = spec.arguments.join(QLatin1Char(' '));
     spec.arguments << srcPath << QStringLiteral("-o") << binPath;
     spec.workingDirectory = srcInfo.absolutePath();
-    spec.shellCommand = QStringLiteral("%1 -g -O0%2 \"%3\" -o \"%4\"")
-                            .arg(compiler, useOpenMp ? QStringLiteral(" -fopenmp") : QString(), srcPath, binPath);
+    spec.shellCommand = QStringLiteral("%1 %2 \"%3\" -o \"%4\"").arg(compiler, flagsSummary, srcPath, binPath);
 
     auto completed = std::make_shared<bool>(false);
     auto timedOut = std::make_shared<bool>(false);
@@ -470,7 +486,7 @@ bool MainWindow::selectTargetByName(const QString& targetName) {
         m_currentFile = resolvedPath;
         QFile probe(resolvedPath);
         if (!(probe.open(QIODevice::ReadOnly) && probe.read(4) == QByteArrayLiteral("\x7f""ELF")) && QFileInfo(resolvedPath).isFile()) loadSourceFile(resolvedPath);
-        static const QStringList kCompilableExts = {QStringLiteral("c"), QStringLiteral("cc"), QStringLiteral("cpp"), QStringLiteral("cxx"), QStringLiteral("cu"), QStringLiteral("f"), QStringLiteral("f90"), QStringLiteral("f95"), QStringLiteral("s")};
+        static const QStringList kCompilableExts = {QStringLiteral("c"), QStringLiteral("cc"), QStringLiteral("cpp"), QStringLiteral("cxx"), QStringLiteral("cu"), QStringLiteral("f"), QStringLiteral("f90"), QStringLiteral("f95"), QStringLiteral("s"), QStringLiteral("asm")};
         if (kCompilableExts.contains(QFileInfo(resolvedPath).suffix().toLower())) {
             ensureTargetBinaryCompiled();
             if (!selfGuard || selfGuard->m_isShuttingDown || selfGuard->m_isClosing) return false;

@@ -376,12 +376,36 @@ bool MemView::eventFilter(QObject* watched, QEvent* event) {
 void MemView::clear() {
     m_currentBaseAddress = 0ULL; m_previousBaseAddress = 0ULL;
     m_changedByteCount = 0; m_hasDiffBaseline = false;
+    m_hasUserPinnedWatch = false;
     m_lastRawData.clear(); m_previousRawData.clear();
     m_unpatchedRawData.clear(); m_patchedBytes.clear();
     if (m_addressEdit) m_addressEdit->clear();
     if (m_dumpEdit) m_dumpEdit->clear();
     if (m_profilerWidget) m_profilerWidget->clear();
     setSourceModeLabel(QStringLiteral("IDLE (NO BINARY)"));
+}
+
+bool MemView::syncStackPointerIfUnpinned(uint64_t spAddress, const QString& regExpr) {
+    if (hasPinnedWatchAddress()) return false;
+    if (m_hexModeBtn) m_hexModeBtn->setChecked(true);
+    if (m_mapModeBtn) m_mapModeBtn->setChecked(false);
+    setHexControlsVisible(true);
+    if (m_viewStack) m_viewStack->setCurrentIndex(0);
+
+    if (spAddress != 0ULL) {
+        return seekToAddress(spAddress);
+    }
+    const QString expr = regExpr.trimmed();
+    if (expr.isEmpty()) return false;
+    const int rank = m_baselineRankBox ? m_baselineRankBox->value() : m_focusedRank;
+    bool ok = false;
+    const uint64_t resolved = m_addressResolver ? m_addressResolver(rank, expr, &ok) : 0ULL;
+    if (ok && resolved != 0ULL) {
+        return seekToAddress(resolved);
+    }
+    if (m_addressEdit) m_addressEdit->setText(expr);
+    emit requestMemory(expr, m_lengthBox ? m_lengthBox->value() : 256);
+    return true;
 }
 
 bool MemView::seekToAddress(uint64_t address) {
@@ -412,6 +436,7 @@ void MemView::onReadClicked() {
     }
     const QString addr = m_addressEdit ? m_addressEdit->text().trimmed() : QString();
     if (addr.isEmpty()) return;
+    m_hasUserPinnedWatch = true;
     const int rank = m_baselineRankBox ? m_baselineRankBox->value() : 0;
     const int len = m_lengthBox ? m_lengthBox->value() : 256;
 

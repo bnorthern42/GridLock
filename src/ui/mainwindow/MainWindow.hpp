@@ -199,8 +199,12 @@ public:
     bool reverseContinueWorkflow();
     /** @brief Steps over a single machine instruction on the active MPI rank (`nexti`). */
     bool nextInstructionWorkflow();
-    /** @brief Returns true when Auto-Assembly Step Mode is active due to a sourceless frame. */
+    /** @brief Returns true when Auto-Assembly Step Mode is active due to a sourceless or assembly source frame. */
     bool isAssemblyStepMode() const noexcept { return m_stepModeController.isAssemblyStepMode(); }
+    /** @brief Returns true when automatic layout/dock surfacing for assembly stops is disabled by user override. */
+    bool isCustomLayoutLocked() const noexcept { return m_customLayoutLocked; }
+    /** @brief Locks or unlocks automatic assembly-target layout and dock surfacing on stop events. */
+    void setCustomLayoutLocked(bool locked) noexcept { m_customLayoutLocked = locked; }
     /** @brief Updates the subtle `[ASM STEP]` toolbar badge and step tooltips for the current step mode. */
     void syncAssemblyStepModeBadge();
     /** @brief Refreshes AnchorStore inline multi-rank value lenses on the active stopped source line. */
@@ -680,11 +684,14 @@ private:
     WorkspacePerspective m_workspacePerspective = WorkspacePerspective::Source;
     EditorViewMode m_editorViewMode = EditorViewMode::SourceOnly;
     bool m_initialShowLayoutEnforced = false;
+    bool m_customLayoutLocked = false;
+    bool m_initialAsmMemSyncDone = false;
     std::optional<EditorViewMode> m_preAutoAsmViewMode = std::nullopt;
     double m_savedSplitSourceRatio = 0.50;
     void applyEditorViewModeInternal(EditorViewMode mode, bool preserveAutoAsmBackup);
     void syncViewModeControls();
     void handleStoppedFrameViewMode(bool asmStep, int rankId, uint64_t pcVal, const QString& funcName);
+    void autoSurfaceAssemblyInspectionDocks();
     QPushButton* m_perspSourceBtn = nullptr; QPushButton* m_perspDebugBtn = nullptr;
     QPushButton* m_perspBinaryBtn = nullptr;
     QAction* m_targetSelectorAct = nullptr; QAction* m_launchConfigSelectorAct = nullptr; QAction* m_launchOptionsAct = nullptr; QAction* m_rankCountAct = nullptr;

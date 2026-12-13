@@ -94,6 +94,12 @@ public:
 
     /// Seeks memory dump viewport to 64-bit target address.
     bool seekToAddress(uint64_t address);
+    /// Returns true when the user has explicitly pinned a memory watch address or pinned the rank.
+    [[nodiscard]] bool hasPinnedWatchAddress() const noexcept { return m_hasUserPinnedWatch || isRankPinned(); }
+    /// Marks or clears whether the current memory address was explicitly pinned by the user.
+    void setPinnedWatchAddress(bool pinned) noexcept { m_hasUserPinnedWatch = pinned; }
+    /// Synchronizes MemView to the stack pointer (@p spAddress or @p regExpr such as `$rsp`/`$sp`) when no watch address is pinned.
+    bool syncStackPointerIfUnpinned(uint64_t spAddress, const QString& regExpr = QString());
     /// Configures typed GDB `x/FMT` view (`x/16gx`, `x/16wx`, `x/16fx`, `x/8gf`, `x/32bx`) and seeks to @p address.
     bool applyExamineFormat(uint64_t address, const QString& xFormat);
     /// Returns the most recently applied `x/FMT` specifier (empty if default raw hex).
@@ -186,6 +192,7 @@ private:
     int m_focusedRank = 0;
     bool m_hasDiffBaseline = false;
     bool m_isPoppedOut = false;
+    bool m_hasUserPinnedWatch = false;
     QString m_lastStyledThemeId;
     QString m_activeExamineFormat;
     RankAddressResolver m_addressResolver = {};

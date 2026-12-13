@@ -26,6 +26,7 @@ class TestBuildProfiles : public QObject {
 
  private slots:
   void testProfileCommandSynthesisAndDiagnosticParsing();
+  void testSingleFileAssemblyBuildProfilesAndAssemblerDiagnostics();
 };
 
 void TestBuildProfiles::testProfileCommandSynthesisAndDiagnosticParsing() {
@@ -196,6 +197,99 @@ void TestBuildProfiles::testProfileCommandSynthesisAndDiagnosticParsing() {
   QCOMPARE(diags[4].line, 31);
   QCOMPARE(diags[4].severity, DiagnosticSeverity::Error);
   QVERIFY(diags[4].message.contains(QStringLiteral("undefined reference")));
+}
+
+void TestBuildProfiles::testSingleFileAssemblyBuildProfilesAndAssemblerDiagnostics() {
+  QTemporaryDir cfgTmp;
+  QTemporaryDir wsTmp;
+  QVERIFY(cfgTmp.isValid() && wsTmp.isValid());
+  qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgTmp.path().toUtf8());
+
+  QVERIFY(BuildProfileManager::isAssemblySourceExt(QStringLiteral("s")));
+  QVERIFY(BuildProfileManager::isAssemblySourceExt(QStringLiteral("S")));
+  QVERIFY(BuildProfileManager::isAssemblySourceExt(QStringLiteral("asm")));
+  QVERIFY(BuildProfileManager::isCompilableSourceExt(QStringLiteral("s")));
+  QVERIFY(BuildProfileManager::isCompilableSourceExt(QStringLiteral("S")));
+  QVERIFY(BuildProfileManager::isCompilableSourceExt(QStringLiteral("asm")));
+
+  // 1. Standard assembly file defining `main` -> -g -no-pie, no -nostartfiles.
+  const QString mainAsm = wsTmp.filePath(QStringLiteral("hello.s"));
+  {
+    QFile f(mainAsm);
+    QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+    f.write(".globl main\nmain:\n  xor %eax, %eax\n  ret\n");
+  }
+  QCOMPARE(BuildProfileManager::detectBuildSystem(mainAsm, wsTmp.path()), BuildToolKind::SingleFileMPI);
+  QVERIFY(!BuildProfileManager::assemblySourceDefinesStartWithoutMain(mainAsm));
+  QVERIFY(!BuildProfileManager::assemblySourceUsesMpi(mainAsm));
+  const BuildCommandSpec mainSpec = BuildProfileManager::buildCommand(mainAsm, wsTmp.path(), BuildProfile::Debug);
+  QCOMPARE(mainSpec.buildSystem, BuildToolKind::SingleFileMPI);
+  QVERIFY(mainSpec.arguments.contains(QStringLiteral("-g")));
+  QVERIFY(mainSpec.arguments.contains(QStringLiteral("-no-pie")));
+  QVERIFY(!mainSpec.arguments.contains(QStringLiteral("-nostartfiles")));
+  QVERIFY(mainSpec.arguments.contains(QStringLiteral("-o")));
+
+  // 2. Freestanding assembly file defining `_start` without `main` -> adds -nostartfiles.
+  const QString startAsm = wsTmp.filePath(QStringLiteral("boot.S"));
+  {
+    QFile f(startAsm);
+    QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+    f.write("#define SYS_EXIT 60\n.globl _start\n_start:\n  mov $SYS_EXIT, %rax\n  xor %rdi, %rdi\n  syscall\n");
+  }
+  QVERIFY(BuildProfileManager::assemblySourceDefinesStartWithoutMain(startAsm));
+  const BuildCommandSpec startSpec = BuildProfileManager::buildCommand(startAsm, wsTmp.path(), BuildProfile::Debug);
+  QVERIFY(startSpec.arguments.contains(QStringLiteral("-g")));
+  QVERIFY(startSpec.arguments.contains(QStringLiteral("-no-pie")));
+  QVERIFY(startSpec.arguments.contains(QStringLiteral("-nostartfiles")));
+
+  // 3. Assembly file referencing MPI_Init -> uses mpicc with -g.
+  const QString mpiAsm = wsTmp.filePath(QStringLiteral("mpi_kernel.s"));
+  {
+    QFile f(mpiAsm);
+    QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+    f.write(".globl main\nmain:\n  call MPI_Init\n  call MPI_Finalize\n  ret\n");
+  }
+  QVERIFY(BuildProfileManager::assemblySourceUsesMpi(mpiAsm));
+  const BuildCommandSpec mpiSpec = BuildProfileManager::buildCommand(mpiAsm, wsTmp.path(), BuildProfile::Debug);
+  QVERIFY2(mpiSpec.program.contains(QStringLiteral("mpicc"), Qt::CaseInsensitive) ||
+               mpiSpec.shellCommand.contains(QStringLiteral("mpicc"), Qt::CaseInsensitive),
+           qPrintable(mpiSpec.program + QLatin1Char(' ') + mpiSpec.shellCommand));
+  QVERIFY(mpiSpec.arguments.contains(QStringLiteral("-g")));
+
+  // 4. `.asm` extension passes `-x assembler-with-cpp` so GCC/Clang assembles it cleanly.
+  const QString dotAsm = wsTmp.filePath(QStringLiteral("vector_add.asm"));
+  {
+    QFile f(dotAsm);
+    QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+    f.write(".globl main\nmain:\n  ret\n");
+  }
+  const BuildCommandSpec dotAsmSpec = BuildProfileManager::buildCommand(dotAsm, wsTmp.path(), BuildProfile::Debug);
+  QVERIFY(dotAsmSpec.arguments.contains(QStringLiteral("-x")));
+  QVERIFY(dotAsmSpec.arguments.contains(QStringLiteral("assembler-with-cpp")));
+
+  // 5. GNU `as` / GCC / Clang assembler diagnostics parsing (`Error:` / `Warning:`).
+  CompilerDiagnosticParser parser(wsTmp.path());
+  const QString asmLog = QStringLiteral(
+      "hello.s: Assembler messages:\n"
+      "hello.s:42: Error: invalid instruction suffix for `push'\n"
+      "hello.s:45: Warning: indirect jmp without `*'\n"
+      "aarch64-linux-gnu-as: boot.S:18: Error: unknown mnemonic `movq'\n");
+  parser.feedChunk(asmLog);
+  const QVector<CompilerDiagnostic> diags = parser.diagnostics();
+  QCOMPARE(diags.size(), 3);
+  QVERIFY(diags[0].filePath.endsWith(QStringLiteral("hello.s")));
+  QCOMPARE(diags[0].line, 42);
+  QCOMPARE(diags[0].severity, DiagnosticSeverity::Error);
+  QVERIFY(diags[0].message.contains(QStringLiteral("invalid instruction suffix")));
+
+  QVERIFY(diags[1].filePath.endsWith(QStringLiteral("hello.s")));
+  QCOMPARE(diags[1].line, 45);
+  QCOMPARE(diags[1].severity, DiagnosticSeverity::Warning);
+
+  QVERIFY(diags[2].filePath.endsWith(QStringLiteral("boot.S")));
+  QCOMPARE(diags[2].line, 18);
+  QCOMPARE(diags[2].severity, DiagnosticSeverity::Error);
+  QVERIFY(diags[2].message.contains(QStringLiteral("unknown mnemonic")));
 }
 
 QTEST_MAIN(TestBuildProfiles)

@@ -56,6 +56,8 @@
 #include "../views/disassembly/DisassemblyView.hpp"
 #include "../views/memory/MemView.hpp"
 #include "../views/memory/MemoryProfilerWidget.hpp"
+#include "../views/memory/RegisterView.hpp"
+#include "../../core/hpc/analysis/RegisterCatalog.hpp"
 #include "../views/mpi/ServerRackView.hpp"
 #include "../views/editor/SourceCodeView.hpp"
 #include "../widgets/mpi/DifferentialGrid.hpp"
@@ -208,16 +210,59 @@ void MainWindow::applyEditorViewModeInternal(EditorViewMode mode, bool preserveA
   syncViewModeControls();
 }
 
+void MainWindow::autoSurfaceAssemblyInspectionDocks() {
+  if (m_customLayoutLocked) return;
+  if (auto* regsDock = findChild<QDockWidget*>(QStringLiteral("RegisterViewDock"))) {
+    if (!isDockFloating(regsDock)) regsDock->setVisible(true);
+    regsDock->raise();
+  }
+  if (m_registerView) {
+    if (m_elfInspector && m_elfInspector->isValid() &&
+        m_registerView->detectedArchitecture() == core::hpc::CpuArch::Unknown) {
+      m_registerView->setTargetElfMachine(m_elfInspector->elfMachine());
+    }
+    m_registerView->expandPrimaryCpuGroups();
+  }
+  if (m_memView) {
+    activateBottomTab(m_memView);
+    if (!m_initialAsmMemSyncDone && !m_memView->hasPinnedWatchAddress()) {
+      bool spOk = false;
+      const uint64_t spVal = m_registerView ? m_registerView->stackPointerValue(&spOk) : 0ULL;
+      core::hpc::CpuArch arch = m_registerView ? m_registerView->effectiveArchitecture()
+                                               : core::hpc::CpuArch::Unknown;
+      if (arch == core::hpc::CpuArch::Unknown && m_elfInspector && m_elfInspector->isValid()) {
+        arch = core::hpc::RegisterCatalog::architectureFromElfMachine(m_elfInspector->elfMachine());
+      }
+      const QString spExpr = core::hpc::RegisterCatalog::stackPointerRegisterName(arch);
+      if (spOk && spVal != 0ULL) {
+        if (m_memView->syncStackPointerIfUnpinned(spVal, spExpr)) {
+          m_initialAsmMemSyncDone = true;
+        }
+      } else if (m_debugSessionActive) {
+        if (m_memView->syncStackPointerIfUnpinned(0ULL, spExpr)) {
+          m_initialAsmMemSyncDone = true;
+        }
+      }
+    }
+  }
+}
+
 void MainWindow::handleStoppedFrameViewMode(bool asmStep, int rankId, uint64_t pcVal, const QString& funcName) {
   if (asmStep) {
+    if (m_customLayoutLocked) return;
     if (!m_preAutoAsmViewMode.has_value()) {
       m_preAutoAsmViewMode = m_editorViewMode;
     }
-    if (m_editorViewMode == EditorViewMode::SourceOnly && !m_disassemblySplitPinned) {
+    if (m_stepModeController.isAssemblySourceFrame()) {
+      if (m_editorViewMode == EditorViewMode::SourceOnly) {
+        applyEditorViewModeInternal(EditorViewMode::SplitSourceAsm, true);
+      }
+    } else if (m_editorViewMode == EditorViewMode::SourceOnly && !m_disassemblySplitPinned) {
       applyEditorViewModeInternal(EditorViewMode::AsmCfgOnly, true);
     }
     if (pcVal != 0ULL) focusDisassemblyFallbackForStop(rankId, pcVal, funcName);
-  } else if (m_preAutoAsmViewMode.has_value()) {
+    autoSurfaceAssemblyInspectionDocks();
+  } else if (m_preAutoAsmViewMode.has_value() && !m_customLayoutLocked) {
     const EditorViewMode saved = *m_preAutoAsmViewMode;
     m_preAutoAsmViewMode.reset();
     applyEditorViewModeInternal(saved, false);

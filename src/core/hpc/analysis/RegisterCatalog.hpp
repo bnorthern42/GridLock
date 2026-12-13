@@ -19,12 +19,14 @@
 
 namespace gridlock::core::hpc {
 
-/** @brief CPU ISA family detected dynamically from discovered register names. */
+/** @brief CPU ISA family detected dynamically from discovered register names or ELF `e_machine`. */
 enum class CpuArch : int {
   Unknown = 0,
   X86_64 = 1,
   AArch64 = 2,
   RiscV64 = 3,
+  X86_32 = 4,
+  Arm32 = 5,
 };
 
 /** @brief Collapsible category bucket displayed in the Register View tree. */
@@ -83,7 +85,13 @@ class RegisterCatalog {
   /** @brief Infers CPU architecture from dynamically discovered register names. */
   [[nodiscard]] static CpuArch detectArchitecture(const QVector<QString>& regNames);
 
-  /** @brief Human-readable architecture display string (`x86-64`, `AArch64`, `RISC-V`, `Unknown`). */
+  /** @brief Maps an ELF header `e_machine` value (`EM_X86_64`, `EM_386`, `EM_AARCH64`, `EM_ARM`, `EM_RISCV`) to `CpuArch`. */
+  [[nodiscard]] static CpuArch architectureFromElfMachine(uint16_t eMachine) noexcept;
+
+  /** @brief Returns the canonical GDB stack-pointer expression (`$rsp`, `$esp`, or `$sp`) for @p arch. */
+  [[nodiscard]] static QString stackPointerRegisterName(CpuArch arch);
+
+  /** @brief Human-readable architecture display string (`x86-64`, `i386`, `AArch64`, `ARM`, `RISC-V`, `Unknown`). */
   [[nodiscard]] static QString architectureLabel(CpuArch arch);
 
   /** @brief Classifies `regName` into one of the 6 collapsible Register View categories. */

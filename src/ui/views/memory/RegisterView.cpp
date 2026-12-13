@@ -443,7 +443,8 @@ void RegisterView::applyRegisterMap(const QList<std::pair<QString, QString>>& or
     QVector<QString> discoveredNames;
     discoveredNames.reserve(orderedRegs.size());
     for (const auto& p : orderedRegs) discoveredNames.append(p.first);
-    const auto archForStep = core::hpc::RegisterCatalog::detectArchitecture(discoveredNames);
+    auto archForStep = core::hpc::RegisterCatalog::detectArchitecture(discoveredNames);
+    if (archForStep == core::hpc::CpuArch::Unknown) archForStep = m_preferredArch;
 
     const bool wasSorting = m_table->isSortingEnabled();
     m_table->setSortingEnabled(false);

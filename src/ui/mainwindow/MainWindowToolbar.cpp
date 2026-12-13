@@ -594,7 +594,10 @@ void MainWindow::updateDebugToolbarState() {
     if (auto* rcBtn = findChild<QPushButton*>(QStringLiteral("toolbarReverseContinueBtn"))) { rcBtn->setVisible(recOn); rcBtn->setEnabled(recOn); rcBtn->setToolTip(tr("Reverse Continue - run backward to previous breakpoint (-exec-continue --reverse)")); }
   }
   refreshToolbarIcons();
-  if (!active) m_stepModeController.reset();
+  if (!active) {
+    m_stepModeController.reset();
+    m_initialAsmMemSyncDone = false;
+  }
   syncAssemblyStepModeBadge();
   syncMainToolbarButtonMetrics(findChild<QToolBar*>(QStringLiteral("MainToolbar")));
   if (auto* rf = DynamicAddressRibbonFilter::fromNavBar(m_addressNavBar)) rf->updateFromBinaryAndSession(m_elfInspector.get(), active);

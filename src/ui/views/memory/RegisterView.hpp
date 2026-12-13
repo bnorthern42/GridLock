@@ -112,6 +112,14 @@ public:
     [[nodiscard]] QComboBox* opmaskCombo() const noexcept { return m_opmaskCombo; }
     [[nodiscard]] QLabel* archBadgeLabel() const noexcept { return m_archBadgeLabel; }
     [[nodiscard]] core::hpc::CpuArch detectedArchitecture() const noexcept { return m_detectedArch; }
+    [[nodiscard]] core::hpc::CpuArch effectiveArchitecture() const noexcept {
+        return (m_detectedArch != core::hpc::CpuArch::Unknown) ? m_detectedArch : m_preferredArch;
+    }
+    void setTargetElfMachine(uint16_t eMachine);
+    void setPreferredArchitecture(core::hpc::CpuArch arch);
+    [[nodiscard]] uint64_t stackPointerValue(bool* okOut = nullptr) const;
+    void expandPrimaryCpuGroups();
+    [[nodiscard]] bool isGroupExpanded(core::hpc::RegisterGroup group) const;
     [[nodiscard]] core::hpc::SimdLaneFormat simdLaneFormat() const noexcept { return m_laneFormat; }
     void setSimdLaneFormat(core::hpc::SimdLaneFormat format);
     void setActiveOpmaskRegister(const QString& maskRegName);
@@ -248,6 +256,7 @@ private:
     QHash<QString, uint64_t> m_opmaskValues;
     QString m_activeOpmaskReg;
     core::hpc::CpuArch m_detectedArch = core::hpc::CpuArch::Unknown;
+    core::hpc::CpuArch m_preferredArch = core::hpc::CpuArch::Unknown;
     core::hpc::SimdLaneFormat m_laneFormat = core::hpc::SimdLaneFormat::Float32;
 
     /// Set of register names whose values changed in the most recent update.

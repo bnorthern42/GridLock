@@ -102,36 +102,91 @@ QSet<QString> RegisterCatalog::parseMiChangedRegisters(const QString& miPayload,
 }
 
 CpuArch RegisterCatalog::detectArchitecture(const QVector<QString>& regNames) {
-  bool hasX86 = false;
+  bool hasX86_64 = false;
+  bool hasX86_32 = false;
+  bool hasX86Generic = false;
   bool hasArm64 = false;
+  bool hasArm32Gpr = false;
+  bool hasArmCpsr = false;
   bool hasRiscV = false;
   for (const QString& raw : regNames) {
     const QString r = raw.trimmed().toLower();
     if (r.isEmpty()) continue;
-    if (r == QLatin1String("rax") || r == QLatin1String("rip") || r == QLatin1String("eflags") ||
-        r == QLatin1String("rflags") || r.startsWith(QLatin1String("xmm")) ||
-        r.startsWith(QLatin1String("ymm")) || r.startsWith(QLatin1String("zmm"))) {
-      hasX86 = true;
-    } else if (r == QLatin1String("cpsr") || r == QLatin1String("nzcv") ||
-               r == QLatin1String("fpcr") || r == QLatin1String("x29") || r == QLatin1String("x30")) {
+    if (r == QLatin1String("rax") || r == QLatin1String("rip") || r == QLatin1String("rsp") ||
+        r == QLatin1String("rbp") || r == QLatin1String("rflags")) {
+      hasX86_64 = true;
+    } else if (r == QLatin1String("eax") || r == QLatin1String("eip") ||
+               r == QLatin1String("esp") || r == QLatin1String("ebp")) {
+      hasX86_32 = true;
+    } else if (r == QLatin1String("eflags") || r.startsWith(QLatin1String("xmm")) ||
+               r.startsWith(QLatin1String("ymm")) || r.startsWith(QLatin1String("zmm"))) {
+      hasX86Generic = true;
+    } else if (r == QLatin1String("nzcv") || r == QLatin1String("fpcr") ||
+               r == QLatin1String("x29") || r == QLatin1String("x30") ||
+               matchesPrefixDigits(r, QStringLiteral("x"), 28)) {
       hasArm64 = true;
+    } else if (r == QLatin1String("cpsr")) {
+      hasArmCpsr = true;
+    } else if (r == QLatin1String("lr") || r == QLatin1String("fpscr") ||
+               matchesPrefixDigits(r, QStringLiteral("r"), 7)) {
+      hasArm32Gpr = true;
     } else if (r == QLatin1String("fcsr") || r == QLatin1String("ra") || r == QLatin1String("gp") ||
                r == QLatin1String("tp") || r == QLatin1String("a0") || r == QLatin1String("zero")) {
       hasRiscV = true;
     }
   }
-  if (hasX86) return CpuArch::X86_64;
+  if (hasX86_64) return CpuArch::X86_64;
+  if (hasX86_32) return CpuArch::X86_32;
+  if (hasX86Generic) return CpuArch::X86_64;
   if (hasRiscV) return CpuArch::RiscV64;
   if (hasArm64) return CpuArch::AArch64;
+  if (hasArm32Gpr) return CpuArch::Arm32;
+  if (hasArmCpsr) return CpuArch::AArch64;
   return CpuArch::Unknown;
+}
+
+CpuArch RegisterCatalog::architectureFromElfMachine(uint16_t eMachine) noexcept {
+  switch (eMachine) {
+    case 62:  // EM_X86_64
+      return CpuArch::X86_64;
+    case 3:  // EM_386
+      return CpuArch::X86_32;
+    case 183:  // EM_AARCH64
+      return CpuArch::AArch64;
+    case 40:  // EM_ARM
+      return CpuArch::Arm32;
+    case 243:  // EM_RISCV
+      return CpuArch::RiscV64;
+    default:
+      return CpuArch::Unknown;
+  }
+}
+
+QString RegisterCatalog::stackPointerRegisterName(CpuArch arch) {
+  switch (arch) {
+    case CpuArch::X86_64:
+      return QStringLiteral("$rsp");
+    case CpuArch::X86_32:
+      return QStringLiteral("$esp");
+    case CpuArch::AArch64:
+    case CpuArch::Arm32:
+    case CpuArch::RiscV64:
+    case CpuArch::Unknown:
+      return QStringLiteral("$sp");
+  }
+  return QStringLiteral("$sp");
 }
 
 QString RegisterCatalog::architectureLabel(CpuArch arch) {
   switch (arch) {
     case CpuArch::X86_64:
       return QStringLiteral("x86-64");
+    case CpuArch::X86_32:
+      return QStringLiteral("i386");
     case CpuArch::AArch64:
       return QStringLiteral("AArch64");
+    case CpuArch::Arm32:
+      return QStringLiteral("ARM");
     case CpuArch::RiscV64:
       return QStringLiteral("RISC-V");
     case CpuArch::Unknown:
@@ -153,7 +208,12 @@ bool RegisterCatalog::isVectorRegister(const QString& regName, CpuArch arch) {
   }
   if (matchesPrefixDigits(r, QStringLiteral("v"), 31) ||
       matchesPrefixDigits(r, QStringLiteral("q"), 31)) {
-    return arch != CpuArch::X86_64;
+    return arch != CpuArch::X86_64 && arch != CpuArch::X86_32;
+  }
+  if (arch == CpuArch::Arm32 &&
+      (matchesPrefixDigits(r, QStringLiteral("d"), 31) ||
+       matchesPrefixDigits(r, QStringLiteral("s"), 31))) {
+    return true;
   }
   return false;
 }
@@ -181,10 +241,12 @@ RegisterGroup RegisterCatalog::classifyRegisterGroup(const QString& regName, Cpu
       r == QLatin1String("rsp") || r == QLatin1String("esp") || r == QLatin1String("sp") ||
       r == QLatin1String("rbp") || r == QLatin1String("ebp") || r == QLatin1String("fp") ||
       r == QLatin1String("lr") || r == QLatin1String("ra") || r == QLatin1String("gp") ||
-      r == QLatin1String("tp") || r == QLatin1String("x29") || r == QLatin1String("x30")) {
+      r == QLatin1String("tp") || r == QLatin1String("x29") || r == QLatin1String("x30") ||
+      (arch == CpuArch::Arm32 && (r == QLatin1String("r13") || r == QLatin1String("r14") || r == QLatin1String("r15")))) {
     return RegisterGroup::PointerAndFrame;
   }
-  if (isStatusBitfieldRegister(r) || r == QLatin1String("fpsr") || r == QLatin1String("cs") ||
+  if (isStatusBitfieldRegister(r) || r == QLatin1String("fpsr") || r == QLatin1String("fpscr") ||
+      r == QLatin1String("cs") ||
       r == QLatin1String("ss") || r == QLatin1String("ds") || r == QLatin1String("es") ||
       r == QLatin1String("fs") || r == QLatin1String("gs") || r == QLatin1String("fs_base") ||
       r == QLatin1String("gs_base") || r == QLatin1String("orig_rax") ||

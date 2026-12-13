@@ -10,6 +10,7 @@
 
 #include "MainWindow.hpp"
 #include "../docks/ExecutionControlDock.hpp"
+#include "../views/memory/RegisterView.hpp"
 #include "../../core/plugins/loader/PluginManager.hpp"
 
 #include <algorithm>
@@ -302,6 +303,10 @@ void MainWindow::setElfInspector(std::unique_ptr<gridlock::core::ElfBinaryInspec
     if (m_queueAnalyzer) m_queueAnalyzer->setElfInspector(nullptr);
     m_elfInspector = std::move(inspector);
     if (m_queueAnalyzer) m_queueAnalyzer->setElfInspector(m_elfInspector.get());
+    if (m_registerView) {
+        m_registerView->setTargetElfMachine(
+            (m_elfInspector && m_elfInspector->isValid()) ? m_elfInspector->elfMachine() : 0);
+    }
 }
 
 /** @brief Loads a 64-bit ELF binary executable or shared object for static inspection. */
@@ -317,6 +322,9 @@ bool MainWindow::loadBinaryTarget(const QString& binaryPath) {
     QString sourceFilter;
     if (QFileInfo::exists(binaryPath + QStringLiteral(".cpp"))) sourceFilter = binInfo.fileName() + QStringLiteral(".cpp");
     else if (QFileInfo::exists(binaryPath + QStringLiteral(".c"))) sourceFilter = binInfo.fileName() + QStringLiteral(".c");
+    else if (QFileInfo::exists(binaryPath + QStringLiteral(".s"))) sourceFilter = binInfo.fileName() + QStringLiteral(".s");
+    else if (QFileInfo::exists(binaryPath + QStringLiteral(".S"))) sourceFilter = binInfo.fileName() + QStringLiteral(".S");
+    else if (QFileInfo::exists(binaryPath + QStringLiteral(".asm"))) sourceFilter = binInfo.fileName() + QStringLiteral(".asm");
     else if (!m_currentFile.isEmpty() && QFileInfo(m_currentFile).completeBaseName() == binInfo.fileName()) {
         sourceFilter = QFileInfo(m_currentFile).fileName();
     }
