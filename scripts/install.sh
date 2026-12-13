@@ -697,7 +697,11 @@ run_uninstall() {
     remove_path "${PREFIX}/lib/cmake/qtadvancedstylesheets"
     remove_path "${PREFIX}/lib64/cmake/qtadvancedstylesheets"
     remove_path "${PREFIX}/share/applications/gridlock.desktop"
-    remove_path "${PREFIX}/share/icons/hicolor/512x512/apps/gridlock.png"
+    local icon_size
+    for icon_size in 16 32 48 64 128 256 512; do
+        remove_path "${PREFIX}/share/icons/hicolor/${icon_size}x${icon_size}/apps/gridlock.png"
+    done
+    remove_path "${PREFIX}/share/pixmaps/gridlock.png"
     remove_path "${PREFIX}/share/icons/hicolor/scalable/apps/gridlock.svg"
 
     local libdir f
@@ -1052,17 +1056,27 @@ install_system_deps() {
 # ---------------------------------------------------------------------------
 install_desktop_integration() {
     local app_dir="${PREFIX}/share/applications"
-    local png_dir="${PREFIX}/share/icons/hicolor/512x512/apps"
-    local svg_dir="${PREFIX}/share/icons/hicolor/scalable/apps"
+    local icon_size icon_src
 
     if [[ -f "${ROOT_DIR}/data/gridlock.desktop" ]]; then
         run_install_cmd install -Dm644 "${ROOT_DIR}/data/gridlock.desktop" "${app_dir}/gridlock.desktop"
     fi
-    if [[ -f "${ROOT_DIR}/resources/icon.png" ]]; then
-        run_install_cmd install -Dm644 "${ROOT_DIR}/resources/icon.png" "${png_dir}/gridlock.png"
+    for icon_size in 16 32 48 64 128 256 512; do
+        icon_src="${ROOT_DIR}/resources/icons/hicolor/${icon_size}x${icon_size}/apps/gridlock.png"
+        if [[ -f "${icon_src}" ]]; then
+            run_install_cmd install -Dm644 "${icon_src}" \
+                "${PREFIX}/share/icons/hicolor/${icon_size}x${icon_size}/apps/gridlock.png"
+        fi
+    done
+    if [[ -f "${ROOT_DIR}/resources/icons/hicolor/128x128/apps/gridlock.png" ]]; then
+        run_install_cmd install -Dm644 "${ROOT_DIR}/resources/icons/hicolor/128x128/apps/gridlock.png" \
+            "${PREFIX}/share/pixmaps/gridlock.png"
+    elif [[ -f "${ROOT_DIR}/resources/icon.png" ]]; then
+        run_install_cmd install -Dm644 "${ROOT_DIR}/resources/icon.png" \
+            "${PREFIX}/share/icons/hicolor/512x512/apps/gridlock.png"
     fi
-    if [[ -f "${ROOT_DIR}/resources/gridlock.svg" ]]; then
-        run_install_cmd install -Dm644 "${ROOT_DIR}/resources/gridlock.svg" "${svg_dir}/gridlock.svg"
+    if [[ -f "${PREFIX}/share/icons/hicolor/scalable/apps/gridlock.svg" ]]; then
+        run_install_cmd rm -f "${PREFIX}/share/icons/hicolor/scalable/apps/gridlock.svg"
     fi
 
     if command -v update-desktop-database >/dev/null 2>&1; then

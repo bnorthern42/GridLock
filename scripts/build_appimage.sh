@@ -318,8 +318,8 @@ if [ -d "/usr/share/qtermwidget6" ]; then
     cp -af /usr/share/qtermwidget6/* "${APPDIR}/usr/share/qtermwidget6/" || true
 fi
 
-echo "Generating AppDir/gridlock.desktop, AppDir/gridlock.svg, and hicolor icons..."
-mkdir -p "${APPDIR}/usr/share/applications"
+echo "Generating AppDir/gridlock.desktop and multi-resolution hicolor PNG icons..."
+mkdir -p "${APPDIR}/usr/share/applications" "${APPDIR}/usr/share/pixmaps"
 cat << 'EOF' > "${APPDIR}/gridlock.desktop"
 [Desktop Entry]
 Type=Application
@@ -327,21 +327,11 @@ Name=GridLock
 Comment=HPC MPI & Reverse Engineering Workstation
 Exec=gridlock
 Icon=gridlock
+StartupWMClass=gridlock
 Categories=Development;Debugger;IDE;
 Terminal=false
 EOF
 cp -af "${APPDIR}/gridlock.desktop" "${APPDIR}/usr/share/applications/gridlock.desktop"
-
-cat << 'EOF' > "${APPDIR}/gridlock.svg"
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <rect width="64" height="64" rx="12" fill="#16181d" stroke="#528bff" stroke-width="3"/>
-  <circle cx="22" cy="22" r="6" fill="#4ec9b0"/>
-  <circle cx="42" cy="22" r="6" fill="#61afef"/>
-  <circle cx="22" cy="42" r="6" fill="#e5c07b"/>
-  <circle cx="42" cy="42" r="6" fill="#e06c75"/>
-  <path d="M28 22H36M22 28V36M42 28V36M28 42H36" stroke="#abb2bf" stroke-width="2.5"/>
-</svg>
-EOF
 
 ICON_SRC="${ROOT_DIR}/resources/icon.png"
 
@@ -349,7 +339,10 @@ for size in 512 256 128 64 48 32 16; do
     out_dir="${APPDIR}/usr/share/icons/hicolor/${size}x${size}/apps"
     mkdir -p "${out_dir}"
     out="${out_dir}/gridlock.png"
-    if [ "${APPDIR_ONLY}" -eq 0 ] && command -v magick >/dev/null 2>&1; then
+    pregen="${ROOT_DIR}/resources/icons/hicolor/${size}x${size}/apps/gridlock.png"
+    if [ -f "${pregen}" ]; then
+        cp -af "${pregen}" "${out}"
+    elif [ "${APPDIR_ONLY}" -eq 0 ] && command -v magick >/dev/null 2>&1; then
         magick "${ICON_SRC}" -resize "${size}x${size}!" "${out}"
     elif [ "${APPDIR_ONLY}" -eq 0 ] && command -v convert >/dev/null 2>&1; then
         convert "${ICON_SRC}" -resize "${size}x${size}!" "${out}"
@@ -357,6 +350,9 @@ for size in 512 256 128 64 48 32 16; do
         cp -af "${ICON_SRC}" "${out}"
     fi
 done
+if [ -f "${ROOT_DIR}/resources/icons/hicolor/128x128/apps/gridlock.png" ]; then
+    cp -af "${ROOT_DIR}/resources/icons/hicolor/128x128/apps/gridlock.png" "${APPDIR}/usr/share/pixmaps/gridlock.png"
+fi
 cp -af "${ICON_SRC}" "${APPDIR}/gridlock.png"
 cp -af "${ICON_SRC}" "${APPDIR}/.DirIcon"
 

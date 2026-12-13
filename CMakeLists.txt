@@ -786,6 +786,16 @@ add_executable(gridlock
 )
 target_link_libraries(gridlock PRIVATE gridlock_ui)
 
+include(GNUInstallDirs)
+install(TARGETS gridlock RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+install(FILES data/gridlock.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
+foreach(_icon_size IN ITEMS 16 32 48 64 128 256 512)
+  install(FILES "resources/icons/hicolor/${_icon_size}x${_icon_size}/apps/gridlock.png"
+          DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/${_icon_size}x${_icon_size}/apps")
+endforeach()
+install(FILES "resources/icons/hicolor/128x128/apps/gridlock.png"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/pixmaps")
+
 # ---------------------------------------------------------------------------
 # Headless CTest suites (mirroring meson.build)
 # ---------------------------------------------------------------------------

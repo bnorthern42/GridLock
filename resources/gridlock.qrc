@@ -2,6 +2,13 @@
 <RCC version="1.0">
     <qresource prefix="/">
         <file>icon.png</file>
+        <file>icons/hicolor/16x16/apps/gridlock.png</file>
+        <file>icons/hicolor/32x32/apps/gridlock.png</file>
+        <file>icons/hicolor/48x48/apps/gridlock.png</file>
+        <file>icons/hicolor/64x64/apps/gridlock.png</file>
+        <file>icons/hicolor/128x128/apps/gridlock.png</file>
+        <file>icons/hicolor/256x256/apps/gridlock.png</file>
+        <file>icons/hicolor/512x512/apps/gridlock.png</file>
         <file>fonts/SymbolsNerdFont-Regular.ttf</file>
     </qresource>
 </RCC>

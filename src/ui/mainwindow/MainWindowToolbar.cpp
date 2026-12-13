@@ -18,6 +18,7 @@
 #include <QActionGroup>
 #include <QAbstractItemView>
 #include <QAction>
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
@@ -141,7 +142,7 @@ QIcon makeToolbarVectorIcon(QStringView kind, const QColor& color) {
 /** @brief Initializes main window geometry, Cutter-style dock layout, and toolbars. */
 void MainWindow::setupUi() {
   setWindowTitle(tr("GridLock - MPI Graphical Debugger"));
-  setWindowIcon(QIcon());
+  setWindowIcon(QApplication::windowIcon());
   resize(1440, 900);
   applyCutterWorkspaceLayout();
   setupToolbar();

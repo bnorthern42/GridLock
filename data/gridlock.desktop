@@ -4,5 +4,6 @@ Name=GridLock
 Comment=High-performance computing debugger
 Exec=gridlock
 Icon=gridlock
+StartupWMClass=gridlock
 Categories=Development;Debugger;
 Terminal=false

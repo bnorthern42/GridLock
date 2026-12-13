@@ -189,7 +189,7 @@ Launch GridLock directly from the build directory:
 
 ### 3. System-Wide Install, Uninstall, and Packaging Scripts
 
-* **Local System Install (`scripts/build_local.sh`)**: Configures `build/`, compiles with Ninja, and runs `sudo meson install -C build` (installs `gridlock`, `data/gridlock.desktop`, and the `512x512` hicolor application icon).
+* **Local System Install (`scripts/build_local.sh`)**: Configures `build/`, compiles with Ninja, and runs `sudo meson install -C build` (installs `gridlock`, `data/gridlock.desktop`, and multi-resolution hicolor application icons `16x16` through `512x512`).
 * **Uninstall (`scripts/uninstall_local.sh`)**: Runs `sudo ninja -C build uninstall`.
 * **Build Local AppImages (`scripts/build_appimage.sh`)**:
   ```bash

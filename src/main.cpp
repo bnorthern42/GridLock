@@ -188,9 +188,15 @@ int main(int argc, char* argv[]) {
     if (hasTestMode && !hasCliCfgDir) QStandardPaths::setTestModeEnabled(true);
   }
 
-  // Bind the Wayland xdg_toplevel app_id to the desktop entry name.
+  // Bind the Wayland xdg_toplevel app_id to the desktop entry name and load multi-resolution app icons.
   QGuiApplication::setDesktopFileName("gridlock");
-  QApplication::setWindowIcon(QIcon(":/icon.png"));
+  QIcon appIcon;
+  for (int sz : {16, 32, 48, 64, 128, 256, 512}) {
+    const QString resPath = QStringLiteral(":/icons/hicolor/%1x%1/apps/gridlock.png").arg(sz);
+    if (QFile::exists(resPath)) appIcon.addFile(resPath, QSize(sz, sz));
+  }
+  if (appIcon.isNull()) appIcon.addFile(QStringLiteral(":/icon.png"));
+  QApplication::setWindowIcon(appIcon);
 
   // Parse structured CLI flags (--config-dir, --headless, --snapshot, --verify-plugin, --tutorial-mode, --test-mode, --verbose) early.
   gridlock::core::utils::CliParser parser;

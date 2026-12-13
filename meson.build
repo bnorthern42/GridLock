@@ -635,9 +635,13 @@ executable('gridlock',
 install_data('data/gridlock.desktop',
              install_dir: get_option('datadir') / 'applications')
 
-install_data('resources/icon.png',
-             rename: 'gridlock.png',
-             install_dir: get_option('datadir') / 'icons/hicolor/512x512/apps')
+foreach icon_size : ['16', '32', '48', '64', '128', '256', '512']
+  install_data('resources/icons/hicolor/@0@x@0@/apps/gridlock.png'.format(icon_size),
+               install_dir: get_option('datadir') / 'icons/hicolor/@0@x@0@/apps'.format(icon_size))
+endforeach
+
+install_data('resources/icons/hicolor/128x128/apps/gridlock.png',
+             install_dir: get_option('datadir') / 'pixmaps')
 
 # ---------------------------------------------------------------------------
 # Headless Qt Test suites (linking layered internal static libraries)
