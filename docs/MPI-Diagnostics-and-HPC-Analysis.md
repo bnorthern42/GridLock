@@ -59,9 +59,9 @@ When 8 or 64 ranks stop in different functions, stepping through call stacks one
 </picture>
 
 1. Pause the cluster (`F6` or **Debug -> Pause All Ranks**).
-2. In the **Call Stack** dock header bar, click **`Merged Tree`** (next to **`Single`**).
+2. In the **Call Stack** dock header bar, click **`Merged`** (next to **`Single`**).
 3. Read the tree top-down from `main` / `_start` to leaf frames:
-   * Each node displays a proportional **`[########] [M/N ranks]`** membership bar.
+   * Each node displays a compact rank-range badge (**`Ranks 0-3 (4/4)`**, **`Ranks 0-2 (3/4)`**, **`Rank 3 (1/4)`**) so function names and source locations stay readable without clutter.
    * Full-consensus frames (`M == N`) appear in green; diverged/straggler branches (`M < N`) highlight in bold amber so outlier paths stand out immediately.
    * Hover any node to see the exact compact rank range (for example, `Ranks: 0-2, 4-6 (6 of 8)`).
 4. Toggle **`Symbol`** in the header bar to merge frames by function name only when ranks are on slightly different lines inside the same routine.

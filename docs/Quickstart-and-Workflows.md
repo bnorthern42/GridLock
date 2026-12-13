@@ -27,7 +27,7 @@ This guide covers the five main workflows in GridLock (`v0.15.1`): local MPI deb
    * GridLock spawns a single MPMD `mpirun` job wired to one GDB/MI3 session per rank. If `mpirun`/`mpiexec` is not installed on the host, it falls back to launching Rank 0 directly under `gdb`.
    * OpenMP thread counts are auto-tuned to `OMP_NUM_THREADS = max(1, cores / rankCount)` with `OMP_WAIT_POLICY=PASSIVE` unless overridden in your environment or `MPI Args`.
 7. **Step, Scope Ranks, Inspect, and Reverse**:
-   * Click any card in **Server Rack** (`RANK 0 .. RANK N-1`) to focus that rank across **Variables**, **Registers**, **Call Stack**, **Source Editor**, **Disassembly**, **Memory**, **Array & Field Plotter**, and **Pointer Graph**, and toggle execution scope between **`All Ranks`** and **`Rank k`**.
+   * Click any card in **Server Rack** (`RANK 0 .. RANK N-1`) to focus that rank across **Variables**, **Registers**, **Call Stack**, **Source Editor**, **Disassembly**, **Memory**, **Array & Field Plotter** (`Ctrl+Alt+G`, with multi-rank 1D line overlays and **CSV / PNG / Gnuplot** export), and **Pointer Graph**, and toggle execution scope between **`All Ranks`** and **`Rank k`**.
    * Use **`▶ Cont`** (`F5`), **`Over`** (`F10`), **`Into`** (`F11` split button with `Step Instruction`), **`Out`** (`Shift+F11`), **`⏸ Pause`** / **`Pause All Ranks`** (`F6`), and **`■ Stop`**.
    * To step backward in GDB sessions, toggle **`● REC`** on the toolbar (enables `record full` with `scheduler-locking on` and a 200,000-instruction ring buffer), then step or continue backward.
 

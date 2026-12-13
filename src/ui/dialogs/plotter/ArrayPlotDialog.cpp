@@ -51,6 +51,7 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     auto* root = new QVBoxLayout(this); root->setContentsMargins(10, 10, 10, 10); root->setSpacing(6);
     auto makeCombo = [this, ctrlMinH](const QString& name, int h) {
         auto* cb = new QComboBox(this); cb->setObjectName(name); cb->setMinimumHeight((std::max)(h, ctrlMinH));
+        cb->setSizeAdjustPolicy(QComboBox::AdjustToContents);
         connect(cb, &QComboBox::currentIndexChanged, this, [cb](int idx) {
             if (idx >= 0) cb->setToolTip(cb->itemData(idx, Qt::ToolTipRole).toString());
         });

@@ -414,10 +414,22 @@ bool ArrayPlotDialog::exportCsv(const QString& filePath) const {
             }
         }
     } else {
-        out << "index,value,prev_value,delta\n";
+        QVector<int> overlayRanks;
+        if (isOverlayRanksEnabled() && !m_rankOverlays.isEmpty()) {
+            overlayRanks = m_rankOverlays.keys();
+            std::sort(overlayRanks.begin(), overlayRanks.end());
+        }
+        out << "index,value,prev_value,delta";
+        for (int r : overlayRanks) out << ",rank_" << r;
+        out << "\n";
         for (int i = 0; i < m_currentSamples.size(); ++i) {
             const double cur = m_currentSamples.at(i), prev = (i < m_previousSamples.size()) ? m_previousSamples.at(i) : cur;
-            out << (m_sliceOffset + i * m_sliceStride) << "," << QString::number(cur, 'g', 12) << "," << QString::number(prev, 'g', 12) << "," << QString::number(cur - prev, 'g', 12) << "\n";
+            out << (m_sliceOffset + i * m_sliceStride) << "," << QString::number(cur, 'g', 12) << "," << QString::number(prev, 'g', 12) << "," << QString::number(cur - prev, 'g', 12);
+            for (int r : overlayRanks) {
+                const auto& rVec = m_rankOverlays.value(r);
+                out << "," << (i < rVec.size() ? QString::number(rVec.at(i), 'g', 12) : QString());
+            }
+            out << "\n";
         }
     }
     out.flush();

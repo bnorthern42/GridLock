@@ -174,10 +174,11 @@ void CallStackDockWidget::setupUi() {
   QHeaderView* treeHdr = m_mergedTree->header();
   treeHdr->setMinimumSectionSize(56);
   treeHdr->setStretchLastSection(true);
-  treeHdr->setSectionResizeMode(0, QHeaderView::Stretch);
+  treeHdr->setSectionResizeMode(0, QHeaderView::Interactive);
   treeHdr->setSectionResizeMode(1, QHeaderView::Interactive);
   treeHdr->setSectionResizeMode(2, QHeaderView::Interactive);
-  m_mergedTree->setColumnWidth(1, 164);
+  m_mergedTree->setColumnWidth(0, 128);
+  m_mergedTree->setColumnWidth(1, 124);
   m_mergedTree->setColumnWidth(2, 120);
 
   m_modeStack->addWidget(m_table);
@@ -610,12 +611,11 @@ void CallStackDockWidget::rebuildMergedTree() {
   const QColor divergedFg(pal.isDark ? QStringLiteral("#f59e0b") : QStringLiteral("#b45309"));
   const QColor fullFg(pal.isDark ? QStringLiteral("#4ec9b0") : QStringLiteral("#1a7f37"));
 
-  auto makeBar = [](int count, int total) -> QString {
-    const double ratio = (total > 0) ? (static_cast<double>(count) / static_cast<double>(total)) : 0.0;
-    const int width = 8;
-    const int filled = std::clamp(static_cast<int>(std::lround(ratio * width)), (count > 0 ? 1 : 0), width);
-    const QString bar = QString(filled, QChar('#')) + QString(width - filled, QChar('.'));
-    return QStringLiteral("[%1] [%2/%3 ranks]").arg(bar).arg(count).arg(total);
+  auto formatRankBadge = [](const QString& rankRanges, int count, int total) -> QString {
+    if (count == 1) {
+      return QStringLiteral("Rank %1 (%2/%3)").arg(rankRanges).arg(count).arg(total);
+    }
+    return QStringLiteral("Ranks %1 (%2/%3)").arg(rankRanges).arg(count).arg(total);
   };
 
   std::function<void(const std::shared_ptr<gridlock::core::hpc::ParallelStackNode>&, QTreeWidgetItem*)> populate =
@@ -626,8 +626,8 @@ void CallStackDockWidget::rebuildMergedTree() {
           const QString locText = (!baseFile.isEmpty() && ch->line > 0)
                                       ? QStringLiteral("%1:%2").arg(baseFile).arg(ch->line)
                                       : (!baseFile.isEmpty() ? baseFile : QStringLiteral("<unknown>"));
-          const QString ratioText = makeBar(ch->ranks.size(), totalRanks);
           const QString rankList = ch->formattedRankRanges();
+          const QString ratioText = formatRankBadge(rankList, ch->ranks.size(), totalRanks);
           const QString tip = QStringLiteral("%1 (%2)\nRanks: %3 (%4 of %5)")
                                   .arg(ch->function, locText, rankList)
                                   .arg(ch->ranks.size())
@@ -656,6 +656,10 @@ void CallStackDockWidget::rebuildMergedTree() {
 
   populate(root, nullptr);
   m_mergedTree->expandAll();
+  m_mergedTree->resizeColumnToContents(0);
+  m_mergedTree->resizeColumnToContents(1);
+  m_mergedTree->setColumnWidth(0, (std::max)(m_mergedTree->columnWidth(0) + 12, 112));
+  m_mergedTree->setColumnWidth(1, (std::max)(m_mergedTree->columnWidth(1) + 10, 110));
 }
 
 }  // namespace gridlock::ui

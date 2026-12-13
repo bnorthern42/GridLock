@@ -9,10 +9,12 @@
 #include "MainWindowDocCaptureHelpers.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 
 #include <QApplication>
+#include <QComboBox>
 #include <QCoreApplication>
 #include <QDir>
 #include <QDockWidget>
@@ -22,6 +24,7 @@
 #include <QPushButton>
 #include <QTabWidget>
 #include <QToolBar>
+#include <QTreeWidget>
 
 #include "../../core/hpc/analysis/DeadlockAnalyzer.hpp"
 #include "../../core/hpc/analysis/MpiCollectiveAnalyzer.hpp"
@@ -38,11 +41,13 @@
 #include "../dialogs/plotter/ArrayPlotDialog.hpp"
 #include "../dialogs/project/ProjectWizard.hpp"
 #include "../docks/CallStackDockWidget.hpp"
+#include "../docks/VariablesDockWidget.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
 #include "../views/editor/SourceCodeView.hpp"
 #include "../views/memory/MemView.hpp"
 #include "../views/memory/MemoryProfilerWidget.hpp"
 #include "../views/memory/RegisterView.hpp"
+#include "../views/mpi/ServerRackView.hpp"
 #include "../widgets/OpenMpInspectorWidget.hpp"
 #include "../widgets/mpi/CollectiveAlignmentWidget.hpp"
 #include "../widgets/mpi/DifferentialGrid.hpp"
@@ -202,17 +207,44 @@ inline bool captureStandaloneDialogsAndTools(MainWindow* mw, const QDir& dir, co
   }
 
   // 7. Standalone 2x HiDPI tool dialogs.
+  //    Array & Field Plotter: reproducible 1D multi-rank Line Graph directly from tutorial/ghost_cell_drift.cpp
+  //    (-np 4, breakpoint at line 69 on step 2, Expr: domain.data()[0:8], Overlay Ranks: 0..3).
   {
     ArrayPlotDialog plotDlg(nullptr, mw);
-    plotDlg.resize(960, 620);
-    QVector<double> grid(64);
-    for (int r = 0; r < 8; ++r) {
-      for (int c = 0; c < 8; ++c) grid[r * 8 + c] = std::sin(r * 0.65) * std::cos(c * 0.55) * 10.0;
+    plotDlg.resize(1040, 620);
+    // Compute exact 3-step 1D Jacobi heat-diffusion profiles matching tutorial/ghost_cell_drift.cpp (-np 4).
+    constexpr int kRanks = 4;
+    constexpr int kCells = 8;
+    std::array<QVector<double>, kRanks> prevDomains;
+    std::array<QVector<double>, kRanks> domains;
+    for (int r = 0; r < kRanks; ++r) domains[r] = QVector<double>(kCells, 100.0 + static_cast<double>(r) * 10.0);
+    for (int step = 0; step < 3; ++step) {
+      prevDomains = domains;
+      std::array<QVector<double>, kRanks> nextDomains = domains;
+      for (int r = 0; r < kRanks; ++r) {
+        const double leftGhost = domains[(r - 1 + kRanks) % kRanks].constLast();
+        const double rightGhost = domains[(r + 1) % kRanks].constFirst();
+        for (int i = 0; i < kCells; ++i) {
+          const double l = (i == 0) ? leftGhost : domains[r][i - 1];
+          const double rt = (i + 1 == kCells) ? rightGhost : domains[r][i + 1];
+          nextDomains[r][i] = 0.25 * l + 0.50 * domains[r][i] + 0.25 * rt;
+        }
+      }
+      domains = nextDomains;
     }
-    plotDlg.setSamples(grid, 8, 8);
-    plotDlg.setPlotMode(ArrayPlotDialog::PlotMode::Heatmap2D);
-    plotDlg.show(); QApplication::processEvents();
-    if (!frameStandaloneDialogHiDpi(plotDlg.grab(), canvasBg, accent, isDark, 1600)
+    plotDlg.setExpression(QStringLiteral("domain.data()[0:8]"));
+    plotDlg.setElementType(ArrayPlotDialog::ElementType::Float64);
+    plotDlg.setPlotMode(ArrayPlotDialog::PlotMode::Line1D);
+    plotDlg.setFocusedRank(0);
+    plotDlg.setOverlayRanksEnabled(true);
+    plotDlg.setRankSubsetSpec(QStringLiteral("0..3"));
+    plotDlg.setSamples(prevDomains[0], 1, kCells);
+    plotDlg.setSamples(domains[0], 1, kCells);
+    for (int r = 0; r < kRanks; ++r) plotDlg.setRankOverlaySamples(r, domains[r]);
+    plotDlg.show();
+    if (auto* exprEd = plotDlg.findChild<QLineEdit*>(QStringLiteral("arrayPlotExprEdit"))) exprEd->deselect();
+    QApplication::processEvents();
+    if (!frameStandaloneDialogHiDpi(plotDlg.grab(), canvasBg, accent, isDark, 1800)
              .save(outPath(QStringLiteral("v087_array_plotter_1d_2d")), "PNG", 88)) return false;
     plotDlg.close();
   }
@@ -292,8 +324,15 @@ inline bool captureStandaloneDialogsAndTools(MainWindow* mw, const QDir& dir, co
     }
   }
 
-  // 9. Merged Parallel Stack Tree (spotlight on CallStackDock).
+  // 9. Merged Parallel Stack Tree (clean rank-range badges, zero ASCII hash bars, unclipped columns).
   if (auto* csDock = mw->callStackDockWidget()) {
+    if (auto* rack = mw->serverRackView()) rack->selectRank(0);
+    if (auto* varDock = mw->variablesDockWidget()) {
+      if (auto* scopeCombo = varDock->findChild<QComboBox*>()) scopeCombo->setCurrentIndex(0);
+      if (auto* varDockW = mw->findChild<QDockWidget*>(QStringLiteral("VariablesDock"))) {
+        varDockW->show(); varDockW->raise();
+      }
+    }
     const QVector<StackFrameEntry> barrierStack = {
         makeDemoFrame(0, QStringLiteral("MPI_Barrier"), QStringLiteral("tutorial/deadlock_ring.cpp"), 48, 0x401200ULL),
         makeDemoFrame(1, QStringLiteral("main"), QStringLiteral("tutorial/deadlock_ring.cpp"), 24, 0x401000ULL)};
@@ -307,7 +346,18 @@ inline bool captureStandaloneDialogsAndTools(MainWindow* mw, const QDir& dir, co
     csDock->setMergedMode(true);
     if (auto* dockW = mw->findChild<QDockWidget*>(QStringLiteral("CallStackDock"))) {
       dockW->show(); dockW->raise();
+      const int prevW = dockW->width();
+      mw->resizeDocks({dockW}, {468}, Qt::Horizontal);
+      QApplication::processEvents();
+      if (auto* tree = csDock->mergedTreeWidget()) {
+        tree->resizeColumnToContents(0);
+        tree->resizeColumnToContents(1);
+        tree->setColumnWidth(0, (std::max)(tree->columnWidth(0) + 12, 120));
+        tree->setColumnWidth(1, (std::max)(tree->columnWidth(1) + 12, 124));
+      }
+      QApplication::processEvents();
       if (!saveSpotlight(QStringLiteral("merged_parallel_stack_tree"), dockW, 6)) return false;
+      mw->resizeDocks({dockW}, {std::max(prevW, 310)}, Qt::Horizontal);
     }
     csDock->setMergedMode(false);
   }

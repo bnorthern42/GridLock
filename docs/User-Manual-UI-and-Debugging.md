@@ -99,7 +99,7 @@ For the complete state-sync matrix, splitter ratio persistence, and automatic so
 | `Debug -> Set Next Statement / Jump...` / `Force Early Return...` | - | Relocates execution PC (`-exec-jump`, with lexical scope hazard check) or returns early from the active stack frame (`-exec-return [expr]`). |
 | `Debug -> Process Checkpoints...` / `Signals & Catchpoints...` | `Ctrl+Alt+K` / `Ctrl+Alt+S` | Opens `CheckpointDialog` (CoW `checkpoint`/`restart` with `/proc` safety scanner) or `SignalCatchpointDialog` (`handle <SIG>` matrix + C++/syscall/`dlopen` catchpoints). |
 | `Tools -> Build Target` / `Clean Target` / `Rebuild Target` | `Ctrl+B` / - / - | Auto-detects `Meson`, `CMake`, `Make`, or `mpicxx`/`mpicc`/`mpifort` and streams diagnostics into the unified **`Build`** bottom tab (see [Build Diagnostics and Find in Files](Build-and-Find-in-Files)). |
-| `Tools -> Array & Field Plotter...` / `Pointer & Struct Graph Visualizer...` | `Ctrl+Alt+G` / - | Opens floating `ArrayPlotDialog` or `PointerGraphDialog`. |
+| `Tools -> Array & Field Plotter...` / `Pointer & Struct Graph Visualizer...` | `Ctrl+Alt+G` / - | Opens floating `ArrayPlotDialog` (1D multi-rank line graphs, 2D heatmaps, tensor tables, and **`Actions / Export`** for **CSV**, **PNG**, and **Gnuplot**—see [Memory, Reverse Engineering, and Profiling](Memory-Reverse-Engineering-and-Profiling)) or `PointerGraphDialog`. |
 | `Tools -> Programmer's Calculator...` / `Struct Layout & Cache-Line Inspector...` | `Ctrl+Alt+C` / - | Opens floating `ProgrammerCalculatorDialog` or the DWARF byte-map & 64-byte cache-line analyzer (see [Struct Layout and Cache-Line Inspector](Struct-Layout-and-Cache-Line-Inspector)). |
 
 ---

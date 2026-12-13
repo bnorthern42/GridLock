@@ -117,6 +117,7 @@ void seedRichWorkstationState(MainWindow* mw, const QString& deadlockSrc, int& o
   if (auto* varDock = mw->variablesDockWidget()) {
     if (auto* scopeCombo = varDock->findChild<QComboBox*>()) scopeCombo->setCurrentIndex(0);
     if (auto* varModel = varDock->findChild<gridlock::VariableTreeModel*>()) {
+      varModel->clearAssemblyInspectionGroup();
       auto mkVar = [](const char* n, const char* v, const char* t) {
         return QJsonObject{{QStringLiteral("name"), QLatin1String(n)},
                            {QStringLiteral("value"), QLatin1String(v)},
@@ -178,8 +179,8 @@ void seedRichWorkstationState(MainWindow* mw, const QString& deadlockSrc, int& o
     csDock->setMergedMode(false);
     csDock->setStackFrames({
         mkFrame(0, QStringLiteral("MPI_Send"), QStringLiteral("libmpi.so.40"), 0, 0x7ffff7b21410ULL),
-        mkFrame(1, QStringLiteral("exchange_ring_halos"), QStringLiteral("tutorial/deadlock_ring.cpp"), outBpLine, 0x00401183ULL),
-        mkFrame(2, QStringLiteral("main"), QStringLiteral("tutorial/deadlock_ring.cpp"), 18, 0x00401120ULL)}, 1);
+        mkFrame(1, QStringLiteral("main"), QStringLiteral("tutorial/deadlock_ring.cpp"), outBpLine, 0x00401183ULL),
+        mkFrame(2, QStringLiteral("__libc_start_main"), QStringLiteral("libc.so.6"), 0, 0x7ffff7829d90ULL)}, 1);
   }
   if (auto* bpDock = mw->breakpointsDockWidget()) {
     core::BreakpointConfig bp1;
@@ -246,11 +247,12 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
     }
     if (m_serverRackView) m_serverRackView->selectRank(0);
     if (m_callStackDockWidget) {
+      m_callStackDockWidget->setCollapseOpenMpRuntimeFrames(false);
       m_callStackDockWidget->setMergedMode(false);
       m_callStackDockWidget->setStackFrames({
           mkFrame(0, QStringLiteral("MPI_Send"), QStringLiteral("libmpi.so.40"), 0, 0x7ffff7b21410ULL),
-          mkFrame(1, QStringLiteral("exchange_ring_halos"), QStringLiteral("tutorial/deadlock_ring.cpp"), bpLine, 0x00401183ULL),
-          mkFrame(2, QStringLiteral("main"), QStringLiteral("tutorial/deadlock_ring.cpp"), 18, 0x00401120ULL)}, 1);
+          mkFrame(1, QStringLiteral("main"), QStringLiteral("tutorial/deadlock_ring.cpp"), bpLine, 0x00401183ULL),
+          mkFrame(2, QStringLiteral("__libc_start_main"), QStringLiteral("libc.so.6"), 0, 0x7ffff7829d90ULL)}, 1);
     }
     if (m_variablesDockWidget) {
       if (auto* scopeCombo = m_variablesDockWidget->findChild<QComboBox*>()) scopeCombo->setCurrentIndex(0);
@@ -328,8 +330,9 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
       return (r.isValid() ? renderSpotlightOverlay(full, r, accent, isDark) : full).save(outPath(base), "PNG", 88);
     };
 
-    // Hero 1: Main Workspace Overview (Source + Disassembly + Decompile + live Variables/Stack/Memory).
+    // Hero 1: Main Workspace Overview (Source + Disassembly + live Variables/Call Stack/Memory).
     if (!saveFull(QStringLiteral("workspace_overview"))) return false;
+    if (isDark && !grab().save(dir.filePath(QStringLiteral("workspace_overview.png")), "PNG", 88)) return false;
 
     // Hero 2: SOURCE Perspective Split PieceTable Editor (Build default in bottom console).
     setWorkspacePerspective(QStringLiteral("Source"));

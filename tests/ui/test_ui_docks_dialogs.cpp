@@ -165,13 +165,16 @@ void TestMainWindowUI::testMergedParallelStackAndRankSubGroups() {
     QCOMPARE(tree->topLevelItemCount(), 1);
     QTreeWidgetItem* mainItem = tree->topLevelItem(0);
     QCOMPARE(mainItem->text(0), QStringLiteral("main"));
-    QVERIFY2(mainItem->text(1).contains(QStringLiteral("[4/4 ranks]")), qPrintable(mainItem->text(1)));
+    QCOMPARE(mainItem->text(1), QStringLiteral("Ranks 0-3 (4/4)"));
+    QVERIFY(!mainItem->text(1).contains(QLatin1Char('#')));
     QCOMPARE(mainItem->childCount(), 2);
     QCOMPARE(mainItem->child(0)->text(0), QStringLiteral("MPI_Barrier"));
-    QVERIFY2(mainItem->child(0)->text(1).contains(QStringLiteral("[3/4 ranks]")), qPrintable(mainItem->child(0)->text(1)));
+    QCOMPARE(mainItem->child(0)->text(1), QStringLiteral("Ranks 0-2 (3/4)"));
+    QVERIFY(!mainItem->child(0)->text(1).contains(QLatin1Char('#')));
     QVERIFY2(mainItem->child(0)->toolTip(1).contains(QStringLiteral("Ranks: 0-2")), qPrintable(mainItem->child(0)->toolTip(1)));
     QCOMPARE(mainItem->child(1)->text(0), QStringLiteral("compute_flux"));
-    QVERIFY2(mainItem->child(1)->text(1).contains(QStringLiteral("[1/4 ranks]")), qPrintable(mainItem->child(1)->text(1)));
+    QCOMPARE(mainItem->child(1)->text(1), QStringLiteral("Rank 3 (1/4)"));
+    QVERIFY(!mainItem->child(1)->text(1).contains(QLatin1Char('#')));
 
     // Clicking a merged node emits mergedFrameActivated with representative rank & address.
     QSignalSpy navSpy(&dock, &gridlock::ui::CallStackDockWidget::mergedFrameActivated);
@@ -185,7 +188,7 @@ void TestMainWindowUI::testMergedParallelStackAndRankSubGroups() {
     // Mid-session rank exit removes straggler cleanly without crashing.
     dock.removeParallelRank(3);
     QCOMPARE(tree->topLevelItemCount(), 1);
-    QVERIFY2(tree->topLevelItem(0)->text(1).contains(QStringLiteral("[3/3 ranks]")), qPrintable(tree->topLevelItem(0)->text(1)));
+    QCOMPARE(tree->topLevelItem(0)->text(1), QStringLiteral("Ranks 0-2 (3/3)"));
 
     // ServerRackView dynamic rank sub-group filtering.
     gridlock::ui::ServerRackView rack;

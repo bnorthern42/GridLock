@@ -109,8 +109,20 @@ Open **`Tools -> Array & Field Plotter...`** (`Ctrl+Alt+G`) or right-click an ar
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/v087_array_plotter_1d_2d-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="screenshots/v087_array_plotter_1d_2d-light.png">
-  <img alt="Live 1D/2D Array and Field Plotter with previous-stop ghost curve and NaN anomaly marker" src="screenshots/v087_array_plotter_1d_2d-dark.png">
+  <img alt="Live 1D multi-rank Line Graph in Array & Field Plotter from tutorial/ghost_cell_drift.cpp showing domain.data()[0:8] across Ranks 0..3" src="screenshots/v087_array_plotter_1d_2d-dark.png">
 </picture>
+
+### Reproducible Tutorial Line-Graph Walkthrough (`tutorial/ghost_cell_drift.cpp`)
+
+Reproduce the multi-rank 1D line graph shown above directly from the bundled [`tutorial/ghost_cell_drift.cpp`](../tutorial/ghost_cell_drift.cpp) 1D Jacobi stencil demo:
+
+1. Select **`ghost_cell_drift (MPI)`** in the main toolbar target selector, set **`np: 4`**, and place a breakpoint on **line `69`** (`stencil_center = domain[domain.size() / 2];`) inside the timestep loop.
+2. Click **`▶ Run`** (`Alt+R`) and press **`Continue`** (`F5`) twice to pause on **`step == 2`** (after three periodic `MPI_Sendrecv` halo exchanges, just before Rank 2 injects a `NaN` boundary anomaly on step 3).
+3. Open **`Tools -> Array & Field Plotter...`** (`Ctrl+Alt+G`).
+4. Enter **`domain.data()[0:8]`** in **`Expr:`** (using `expr[offset:count:stride]` slice syntax), confirm **`Type: double`**, select **`1D Line Plot`**, check **`Overlay Ranks`**, set **`Ranks: 0..3`**, and click **`Plot / Refresh`**.
+5. GridLock renders all four ranks' 8-cell Jacobi diffusion curves simultaneously (`Rank 0` highlighted with a translucent previous-stop ghost curve and changed-element markers), and stepping one more iteration (`step == 3`) immediately flags the propagated `NaN` ghost anomaly in the footer statistics bar.
+
+### Data Types, Slicing, Layouts & Anomaly Flagging
 
 * **Data Types, Slicing & Multi-Rank Overlays**:
   * Supports `double`, `float`, `int32_t`, `int64_t`, `uint8_t`, **`Complex64`**, and **`Complex128`** (`Magnitude`, `Phase`, `Real`, `Imaginary`) with C/C++ `start:end:stride` / `start..end` and Fortran 1-based `(start:end)` / `(r1:r2, c1:c2)` slice notation.
@@ -118,7 +130,16 @@ Open **`Tools -> Array & Field Plotter...`** (`Ctrl+Alt+G`) or right-click an ar
   * Switch between **`1D Line Plot`**, **`1D Bar / Stem`**, **Multi-Rank 1D Overlay** (comparing halo/ghost cells across up to 256 ranks), **Scalar Time-Series History**, **`2D Heatmap`** (`Viridis`, `Plasma`, `Diverging Cool-Warm`, `Grayscale`), and zero-copy virtualized **2D/3D Tensor Tables** (`[Nx, Ny, Nz]` C row-major vs. Fortran column-major).
 * **Log10 Scaling, Drag-Box Zoom & Anomaly Flagging**:
   * Toggle base-10 logarithmic (**`Log10`**) Y/colorbar scaling, drag a selection rectangle to zoom into subtle boundary features, and inspect live **`Min`**, **`Max`**, **`Mean`**, **`L2 Norm`**, and **`NaN` / `Inf`** counts with translucent previous-stop ghost overlays.
-* **Validated Export & External Plotting**: Click **`Export CSV`**, **`Save PNG`**, or **`Open in gnuplot`** (supports both 1D curves and 2D `splot`/`pm3d` matrices with `gnuplot` executable and stderr validation).
+
+### Export Formats & Actions (`Actions / Export`)
+
+Click **`Actions / Export`** on the right edge of the plotter toolbar to export the currently plotted dataset or hand it off for offline analysis:
+
+| Action | Output Format | Behavior & External Workflow |
+| :--- | :--- | :--- |
+| **`Export CSV...`** | `.csv` | Writes evaluated array samples atomically via `QSaveFile` (`index,value,prev_value,delta` for 1D slices—automatically appending per-rank `rank_<r>` columns whenever **Overlay Ranks** is active—`row,col,value` for 2D fields, or `stop,value` for Scalar History) for external analysis in Python/Pandas, R, Julia, or spreadsheets. |
+| **`Save PNG...`** | `.png` | Renders and saves a high-resolution image of the current 1D line plot, stem chart, or 2D heatmap including axes, tick labels, multi-rank legend, and colorbar. |
+| **`Open in gnuplot`** | `.gp` script + `.dat` data | Generates a ready-to-run Gnuplot script (`plot ... with linespoints` for 1D series or `splot ... matrix with pm3d` for 2D fields) paired with a plain-text data file and launches `gnuplot -persist` (with executable and stderr diagnostics) for publication-quality offline plotting and custom post-processing. |
 
 ---
 
