@@ -1,5 +1,5 @@
-// Ordered multi-action event-point hit executor and bounded chronological
-// `HitHistoryStore`.
+/// @file ActionPipeline.hpp
+/// @brief Ordered multi-action event-point hit executor and bounded chronological `HitHistoryStore`.
 
 #pragma once
 
@@ -21,30 +21,32 @@ class IBackendCoordinator;
 
 namespace gridlock::core::execution {
 
-// Bounded chronological log of fired event-point hits across MPI ranks.
-//
-// Evicts the oldest record once `m_records.size()` exceeds `m_maxEntries`
-// (`4096` default) so high-frequency tracepoints remain bounded in memory.
+/// @brief Bounded chronological log of fired event-point hits across MPI ranks.
+/// @par Complexity & Memory
+/// Evicts the oldest record once `m_records.size()` exceeds `m_maxEntries` (`4096` default) so
+/// high-frequency tracepoints remain bounded in memory.
 class HitHistoryStore {
  public:
-  // Constructs a store retaining up to `maxEntries` chronological hit records.
+  /// @brief Constructs a store retaining up to `maxEntries` chronological hit records.
+  /// @param maxEntries Maximum retained hit records before FIFO eviction.
   explicit HitHistoryStore(size_t maxEntries = 4096) noexcept : m_maxEntries(maxEntries) {}
 
-  // Returns the process-wide shared `HitHistoryStore` singleton.
+  /// @brief Returns the process-wide shared `HitHistoryStore` singleton.
   [[nodiscard]] static HitHistoryStore& instance();
 
-  // Assigns a monotonic sequence number, appends `record` (evicting the oldest
-  // entry if full), and returns the assigned sequence number.
+  /// @brief Assigns a monotonic sequence number, appends `record` (evicting the oldest entry if full), and returns the assigned sequence number.
+  /// @param record Hit history entry to append.
+  /// @returns Monotonic sequence number assigned to `record`.
   uint64_t append(HitHistoryRecord record);
 
-  // Discards all stored hit records.
+  /// @brief Discards all stored hit records.
   void clear() { m_records.clear(); }
 
-  // Returns all retained hit records in chronological order.
+  /// @brief Returns all retained hit records in chronological order.
   [[nodiscard]] const QVector<HitHistoryRecord>& records() const noexcept { return m_records; }
-  // Returns all retained records matching `eventPointId`.
+  /// @brief Returns all retained records matching `eventPointId`.
   [[nodiscard]] QVector<HitHistoryRecord> recordsForEventPoint(uint64_t eventPointId) const;
-  // Returns all retained records triggered on `rank`.
+  /// @brief Returns all retained records triggered on `rank`.
   [[nodiscard]] QVector<HitHistoryRecord> recordsForRank(int rank) const;
 
  private:
@@ -53,104 +55,100 @@ class HitHistoryStore {
   QVector<HitHistoryRecord> m_records;
 };
 
-// Pluggable host execution callbacks invoked by `ActionPipeline` for
-// side-effect actions so pipeline logic stays testable headlessly without a
-// live debugger or Lua VM.
+/// @brief Pluggable host execution callbacks invoked by `ActionPipeline` for side-effect actions so pipeline logic stays testable headlessly without a live debugger or Lua VM.
 struct ActionExecutionHooks {
-  // Evaluates a debugger expression inside `{expr}` log templates on `rank`.
+  /// @brief Evaluates a debugger expression inside `{expr}` log templates on `rank`.
   std::function<QString(int rank, const QString& expr)> evaluateExpression;
-  // Emits a formatted tracepoint log line for `(rank, target)`.
+  /// @brief Emits a formatted tracepoint log line for `(rank, target)`.
   std::function<void(int rank, const QString& target, const QString& expandedLog)> logMessage;
-  // Captures the stack backtrace for `(rank, threadId)`.
+  /// @brief Captures the stack backtrace for `(rank, threadId)`.
   std::function<QStringList(int rank, int threadId)> captureStack;
-  // Requests a CoW checkpoint on `rank` annotated with `note`.
+  /// @brief Requests a CoW checkpoint on `rank` annotated with `note`.
   std::function<bool(int rank, const QString& note)> createCheckpoint;
-  // Reads `byteCount` target memory bytes at `exprOrAddr` on `rank`.
+  /// @brief Reads `byteCount` target memory bytes at `exprOrAddr` on `rank`.
   std::function<QByteArray(int rank, const QString& exprOrAddr, uint64_t byteCount)> captureMemory;
-  // Executes an inline Lua snippet for `rank`.
+  /// @brief Executes an inline Lua snippet for `rank`.
   std::function<bool(int rank, const QString& luaCode)> executeLua;
-  // Executes a Lua script file for `rank`.
+  /// @brief Executes a Lua script file for `rank`.
   std::function<bool(int rank, const QString& luaScriptPath)> executeLuaFile;
-  // Dispatches raw GDB/LLDB command lines on `rank`.
+  /// @brief Dispatches raw GDB/LLDB command lines on `rank`.
   std::function<void(int rank, const QStringList& commands)> runDebuggerCommands;
-  // Displays a user-facing notification message.
+  /// @brief Displays a user-facing notification message.
   std::function<void(const QString& message)> notifyUser;
 };
 
-// Outcome returned after evaluating and executing an event-point hit through
-// `ActionPipeline::processHit()`.
+/// @brief Outcome returned after evaluating and executing an event-point hit through `ActionPipeline::processHit()`.
 struct ActionPipelineResult {
-  // True when scope, condition, and hit-policy gates passed and the pipeline
-  // fired.
+  /// @brief True when scope, condition, and hit-policy gates passed and the pipeline fired.
   bool fired = false;
-  // True when an executed `Suspend` action requires halting target execution
-  // instead of auto-continuing.
+  /// @brief True when an executed `Suspend` action requires halting target execution instead of auto-continuing.
   bool shouldSuspend = false;
-  // Effective halt granularity when `shouldSuspend` is true.
+  /// @brief Effective halt granularity when `shouldSuspend` is true.
   SuspendScope suspendScope = SuspendScope::AllRanks;
-  // 1-based hit count recorded on the event point.
+  /// @brief 1-based hit count recorded on the event point.
   uint64_t hitNumber = 0;
-  // Ordered list of action kinds executed during this hit.
+  /// @brief Ordered list of action kinds executed during this hit.
   QVector<EventActionKind> executedActions;
-  // Action kinds skipped because `BackendCapabilities` reported them
-  // unsupported in the active `SessionRuntimeContext`.
+  /// @brief Action kinds skipped because `BackendCapabilities` reported them unsupported in the active `SessionRuntimeContext`.
   QVector<EventActionKind> skippedUnsupportedActions;
-  // Event point IDs enabled by `EnableEventPoint` actions or `dependsOnId`
-  // chaining.
+  /// @brief Event point IDs enabled by `EnableEventPoint` actions or `dependsOnId` chaining.
   QVector<uint64_t> enabledEventPointIds;
-  // Event point IDs disabled by `DisableEventPoint` actions or `HitPolicy::Once`.
+  /// @brief Event point IDs disabled by `DisableEventPoint` actions or `HitPolicy::Once`.
   QVector<uint64_t> disabledEventPointIds;
-  // Immutable audit record appended to `HitHistoryStore`.
+  /// @brief Immutable audit record appended to `HitHistoryStore`.
   HitHistoryRecord historyRecord;
 };
 
-// Coordinates `TriggerEvaluator`, `BackendCapabilities`, `EventPointRegistry`
-// dependency chaining, ordered side-effect actions, and `HitHistoryStore`
-// recording.
-//
-// Evaluates scope, condition, and `HitPolicy` before running any action;
-// unsupported actions for the active backend (such as CoW checkpoints under
-// LLDB-DAP or remote targets) are recorded in `skippedUnsupportedActions` with
-// diagnostic warnings rather than aborting subsequent actions in the pipeline.
+/// @brief Coordinates `TriggerEvaluator`, `BackendCapabilities`, `EventPointRegistry` dependency chaining, ordered side-effect actions, and `HitHistoryStore` recording.
+/// @par Execution Policy
+/// Evaluates scope, condition, and `HitPolicy` before running any action; unsupported actions for
+/// the active backend (such as CoW checkpoints under LLDB-DAP or remote targets) are recorded in
+/// `skippedUnsupportedActions` with diagnostic warnings rather than aborting subsequent actions.
 class ActionPipeline : public QObject {
   Q_OBJECT
 
  public:
-  // Constructs a pipeline bound to `registry`.
+  /// @brief Constructs a pipeline bound to `registry`.
+  /// @param registry Event point registry used for lookups and dependency activation.
+  /// @param parent Optional Qt parent object.
   explicit ActionPipeline(EventPointRegistry* registry,
                           QObject* parent = nullptr);
 
-  // Default virtual destructor.
+  /// @brief Default virtual destructor.
   ~ActionPipeline() override = default;
 
-  // Binds the active debugger coordinator used when hooks are not overridden.
+  /// @brief Binds the active debugger coordinator used when hooks are not overridden.
   void setCoordinator(IBackendCoordinator* coordinator) noexcept { m_coordinator = coordinator; }
-  // Binds the `CheckpointManager` invoked by `CreateCheckpoint` actions.
+  /// @brief Binds the `CheckpointManager` invoked by `CreateCheckpoint` actions.
   void setCheckpointManager(CheckpointManager* mgr) noexcept { m_checkpointManager = mgr; }
-  // Returns the currently bound `CheckpointManager`, or null.
+  /// @brief Returns the currently bound `CheckpointManager`, or null.
   [[nodiscard]] CheckpointManager* checkpointManager() const noexcept { return m_checkpointManager; }
-  // Installs custom side-effect execution callbacks.
+  /// @brief Installs custom side-effect execution callbacks.
   void setHooks(ActionExecutionHooks hooks) { m_hooks = std::move(hooks); }
 
-  // Returns the mutable chronological hit history store.
+  /// @brief Returns the mutable chronological hit history store.
   [[nodiscard]] HitHistoryStore& history() noexcept { return m_history; }
-  // Returns the hit history store (const overload).
+  /// @brief Returns the hit history store (const overload).
   [[nodiscard]] const HitHistoryStore& history() const noexcept { return m_history; }
 
-  // Interpolates `{expr}` placeholders inside `logTemplate` for `rank` using
-  // `ActionExecutionHooks::evaluateExpression`.
+  /// @brief Interpolates `{expr}` placeholders inside `logTemplate` for `rank` using `ActionExecutionHooks::evaluateExpression`.
+  /// @param rank Target MPI rank for expression evaluation.
+  /// @param logTemplate Log message template containing optional `{expr}` placeholders.
+  /// @returns Expanded log string.
   [[nodiscard]] QString expandLogTemplate(int rank, const QString& logTemplate) const;
 
-  // Evaluates `eventPointId` against `triggerCtx`; when triggered, validates
-  // each action against `runtimeCtx`, executes supported actions in order,
-  // activates `dependsOnId` dependents, records a `HitHistoryRecord`, and
-  // reports whether execution should suspend or auto-continue.
+  /// @brief Evaluates `eventPointId` against `triggerCtx`, runs supported actions in order, activates dependents, and records hit history.
+  /// @param eventPointId Target `EventPointSpec::id` to evaluate.
+  /// @param triggerCtx Runtime hit rank, thread ID, and condition evaluator.
+  /// @param runtimeCtx Active backend capabilities context.
+  /// @returns Aggregate execution outcome and audit record.
   ActionPipelineResult processHit(uint64_t eventPointId,
                                   const TriggerContext& triggerCtx,
                                   const SessionRuntimeContext& runtimeCtx = {});
 
  signals:
-  // Emitted after `processHit()` completes for a fired event point.
+  /// @brief Emitted after `processHit()` completes for a fired event point.
+  /// @param result Completed pipeline result.
   void hitProcessed(const gridlock::core::execution::ActionPipelineResult& result);
 
  private:

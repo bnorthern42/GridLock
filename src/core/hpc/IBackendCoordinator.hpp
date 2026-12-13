@@ -1,10 +1,5 @@
-// Abstract base interface for parallel debugger backend coordinators (`GDB/MI3`
-// and `LLDB-DAP`).
-//
-// Unifies execution control (`stepOver`, `stepInto`, `stepOut`,
-// `continueExecution`, `pauseExecution`), breakpoint/watchpoint/catchpoint
-// management, expression evaluation, CoW checkpoints, and memory I/O across
-// `GdbRankCoordinator` and `DapCoordinator`.
+/// @file IBackendCoordinator.hpp
+/// @brief Abstract base interface for parallel debugger backend coordinators (`GDB/MI3` and `LLDB-DAP`).
 
 #pragma once
 
@@ -23,69 +18,68 @@
 #include "gdb/LanguageExpressionHelper.hpp"
 #include <algorithm>
 
-// Single unwound call-stack frame for an MPI rank thread.
+/// @brief Single unwound call-stack frame for an MPI rank thread.
 struct StackFrameEntry {
-  // Zero-based frame depth (`0` = innermost active frame).
+  /// @brief Zero-based frame depth (`0` = innermost active frame).
   int level = 0;
-  // Backend-specific frame identifier (DAP `frameId` or MI `level`).
+  /// @brief Backend-specific frame identifier (DAP `frameId` or MI `level`).
   int frameId = 0;
-  // Instruction pointer or return-site virtual address.
+  /// @brief Instruction pointer or return-site virtual address.
   quint64 address = 0;
-  // Demangled C/C++/Fortran function or symbol name.
+  /// @brief Demangled C/C++/Fortran function or symbol name.
   QString function;
-  // Resolved DWARF source file path, if available.
+  /// @brief Resolved DWARF source file path, if available.
   QString file;
-  // 1-based DWARF source line number (`0` if unavailable).
+  /// @brief 1-based DWARF source line number (`0` if unavailable).
   int line = 0;
 };
 
-// Live OS or OpenMP thread descriptor inside an MPI rank process.
+/// @brief Live OS or OpenMP thread descriptor inside an MPI rank process.
 struct ThreadEntry {
-  // 1-based debugger thread identifier.
+  /// @brief 1-based debugger thread identifier.
   int threadId = 1;
-  // Thread name or OS target descriptor (for example `"main"`).
+  /// @brief Thread name or OS target descriptor (for example `"main"`).
   QString name;
-  // Operational state token (`"stopped"`, `"running"`, etc.).
+  /// @brief Operational state token (`"stopped"`, `"running"`, etc.).
   QString state;
-  // Summary of the thread's top frame (`func @ file:line`).
+  /// @brief Summary of the thread's top frame (`func @ file:line`).
   QString topFrameSummary;
-  // True when this thread is currently selected in the debugger.
+  /// @brief True when this thread is currently selected in the debugger.
   bool isCurrent = false;
 };
 
-// Scoped bitmask flags controlling GDB POSIX signal handling (`stop`, `print`,
-// `pass`).
+/// @brief Scoped bitmask flags controlling GDB POSIX signal handling (`stop`, `print`, `pass`).
 enum class SignalDispositionFlag : uint8_t {
-  // Suppress stopping, printing, and forwarding.
+  /// @brief Suppress stopping, printing, and forwarding.
   None = 0,
-  // Suspend target execution when the signal arrives.
+  /// @brief Suspend target execution when the signal arrives.
   Stop = 1u << 0,
-  // Print a diagnostic message when the signal arrives.
+  /// @brief Print a diagnostic message when the signal arrives.
   Print = 1u << 1,
-  // Forward the signal to the target inferior's handler.
+  /// @brief Forward the signal to the target inferior's handler.
   Pass = 1u << 2,
-  // Combined `Stop | Print`.
+  /// @brief Combined `Stop | Print`.
   StopAndPrint = Stop | Print,
-  // Combined `Stop | Print | Pass`.
+  /// @brief Combined `Stop | Print | Pass`.
   StopPrintPass = Stop | Print | Pass,
 };
 Q_DECLARE_FLAGS(SignalDispositionFlags, SignalDispositionFlag)
 Q_DECLARE_OPERATORS_FOR_FLAGS(SignalDispositionFlags)
 
-// Debugger stop/print/pass disposition for a POSIX signal (`handle <SIG>`).
+/// @brief Debugger stop/print/pass disposition for a POSIX signal (`handle <SIG>`).
 struct SignalDisposition {
-  // Canonical signal identifier (for example `"SIGFPE"`, `"SIGUSR1"`).
+  /// @brief Canonical signal identifier (for example `"SIGFPE"`, `"SIGUSR1"`).
   QString signal;
-  // True if the debugger suspends execution when the signal arrives.
+  /// @brief True if the debugger suspends execution when the signal arrives.
   bool stop = true;
-  // True if the debugger prints a notice when the signal arrives.
+  /// @brief True if the debugger prints a notice when the signal arrives.
   bool print = true;
-  // True if the signal is delivered to the target application.
+  /// @brief True if the signal is delivered to the target application.
   bool pass = false;
-  // Human-readable signal description.
+  /// @brief Human-readable signal description.
   QString description;
 
-  // Constructs a `SignalDisposition` by unpacking `flags` for `sig`.
+  /// @brief Constructs a `SignalDisposition` by unpacking `flags` for `sig`.
   static SignalDisposition fromFlags(QString sig, SignalDispositionFlags flags, QString desc = QString()) {
     return SignalDisposition{
         std::move(sig),
@@ -96,52 +90,50 @@ struct SignalDisposition {
   }
 };
 
-// Active C++ exception, Linux syscall, `fork`/`exec`, or shared-library
-// (`dlopen`/`dlclose`) catchpoint specification.
+/// @brief Active C++ exception, Linux syscall, `fork`/`exec`, or shared-library (`dlopen`/`dlclose`) catchpoint specification.
 struct CatchpointSpec {
-  // Catchpoint event category mapped to GDB MI or console `catch` subcommands.
+  /// @brief Catchpoint event category mapped to GDB MI or console `catch` subcommands.
   enum class Kind {
-    // Break on C++ `throw` (`-catch-throw [-r <regex>]`).
+    /// @brief Break on C++ `throw` (`-catch-throw [-r <regex>]`).
     CppThrow,
-    // Break on C++ `rethrow` (`-catch-rethrow [-r <regex>]`).
+    /// @brief Break on C++ `rethrow` (`-catch-rethrow [-r <regex>]`).
     CppRethrow,
-    // Break on C++ `catch` (`-catch-catch [-r <regex>]`).
+    /// @brief Break on C++ `catch` (`-catch-catch [-r <regex>]`).
     CppCatch,
-    // Break on Linux syscall entry/exit (`catch syscall <filter>`).
+    /// @brief Break on Linux syscall entry/exit (`catch syscall <filter>`).
     Syscall,
-    // Break on process `fork` (`catch fork`).
+    /// @brief Break on process `fork` (`catch fork`).
     Fork,
-    // Break on process `exec` (`catch exec`).
+    /// @brief Break on process `exec` (`catch exec`).
     Exec,
-    // Break on shared-library load / `dlopen` (`-catch-load [-r <regex>]`).
+    /// @brief Break on shared-library load / `dlopen` (`-catch-load [-r <regex>]`).
     LoadLib,
-    // Break on shared-library unload / `dlclose` (`-catch-unload [-r <regex>]`).
+    /// @brief Break on shared-library unload / `dlclose` (`-catch-unload [-r <regex>]`).
     UnloadLib
   };
-  // Catchpoint event category.
+  /// @brief Catchpoint event category.
   Kind kind = Kind::CppThrow;
-  // Optional exception/library regex or space/comma-separated syscall names.
+  /// @brief Optional exception/library regex or space/comma-separated syscall names.
   QString filter;
-  // Assigned debugger catchpoint ID (`> 0` once installed).
+  /// @brief Assigned debugger catchpoint ID (`> 0` once installed).
   int gdbId = -1;
-  // True when the catchpoint is active.
+  /// @brief True when the catchpoint is active.
   bool enabled = true;
 };
 
-// Snapshot descriptor for a GDB Linux `fork` Copy-on-Write process checkpoint
-// (`checkpoint` / `info checkpoints`).
+/// @brief Snapshot descriptor for a GDB Linux `fork` Copy-on-Write process checkpoint (`checkpoint` / `info checkpoints`).
 struct ProcessCheckpoint {
-  // GDB checkpoint identifier (`0` = main process, `>= 1` = forked snapshot).
+  /// @brief GDB checkpoint identifier (`0` = main process, `>= 1` = forked snapshot).
   int id = 0;
-  // Zero-based MPI rank owning this checkpoint.
+  /// @brief Zero-based MPI rank owning this checkpoint.
   int rank = 0;
-  // OS PID of the Copy-on-Write forked snapshot process.
+  /// @brief OS PID of the Copy-on-Write forked snapshot process.
   qint64 forkPid = 0;
-  // Function plus `file:line` or address where the snapshot was captured.
+  /// @brief Function plus `file:line` or address where the snapshot was captured.
   QString location;
-  // Creation timestamp string.
+  /// @brief Creation timestamp string.
   QString timestamp;
-  // Optional user-supplied checkpoint note.
+  /// @brief Optional user-supplied checkpoint note.
   QString note;
 };
 
@@ -156,96 +148,93 @@ Q_DECLARE_METATYPE(QVector<CatchpointSpec>)
 Q_DECLARE_METATYPE(ProcessCheckpoint)
 Q_DECLARE_METATYPE(QVector<ProcessCheckpoint>)
 
-// Polymorphic Qt interface for multi-rank debugger session engines.
-//
-// Coordinates live on the Qt GUI thread. Conventionally, 1-based `threadId`
-// execution methods map MPI rank `r` to `r + 1` (with `<= 0` targeting all
-// active ranks), while rank-oriented APIs take zero-based `rankId` (`< 0` for
-// all ranks). Subclasses (`GdbRankCoordinator`, `DapCoordinator`) implement the
-// backend-specific wire protocol and advertise capability gaps via
-// `BackendCapabilities`.
+/// @brief Polymorphic Qt interface for multi-rank debugger session engines (`GDB/MI3` and `LLDB-DAP`).
+/// @par Threading & Rank Indexing
+/// Coordinators live on the Qt GUI thread. Conventionally, 1-based `threadId` execution methods
+/// map MPI rank `r` to `r + 1` (with `<= 0` targeting all active ranks), while rank-oriented APIs
+/// take zero-based `rankId` (`< 0` for all ranks). Subclasses (`GdbRankCoordinator`, `DapCoordinator`)
+/// implement the backend-specific wire protocol and advertise capability gaps via `BackendCapabilities`.
 class IBackendCoordinator : public QObject {
   Q_OBJECT
 
  public:
-  // Constructs the coordinator owned by `parent`.
+  /// @brief Constructs the coordinator owned by `parent`.
   explicit IBackendCoordinator(QObject* parent = nullptr) : QObject(parent) {}
 
-  // Virtual destructor for safe polymorphic cleanup.
+  /// @brief Virtual destructor for safe polymorphic cleanup.
   ~IBackendCoordinator() override = default;
 
-  // Steps over the current source line on 1-based `threadId` (`<= 0` = all).
+  /// @brief Steps over the current source line on 1-based `threadId` (`<= 0` = all).
   virtual void stepOver(int threadId) = 0;
-  // Steps into the function call on the current line for `threadId`.
+  /// @brief Steps into the function call on the current line for `threadId`.
   virtual void stepInto(int threadId) = 0;
-  // Steps out of the current stack frame (`-exec-finish` / DAP `stepOut`).
+  /// @brief Steps out of the current stack frame (`-exec-finish` / DAP `stepOut`).
   virtual void stepOut(int threadId) { Q_UNUSED(threadId); }
-  // Steps a single machine instruction on `threadId` (`rankId + 1`).
+  /// @brief Steps a single machine instruction on `threadId` (`rankId + 1`).
   virtual void stepInstruction(int threadId) = 0;
-  // Steps over one machine instruction (`-exec-next-instruction`) on `rank`.
+  /// @brief Steps over one machine instruction (`-exec-next-instruction`) on `rank`.
   virtual void nextInstruction(int rank = -1) { Q_UNUSED(rank); }
-  // Runs until source location `filePath:line` (`-exec-until`) on `rank`.
+  /// @brief Runs until source location `filePath:line` (`-exec-until`) on `rank`.
   virtual void runToCursor(const QString& filePath, int line, int rank = -1) {
     Q_UNUSED(filePath); Q_UNUSED(line); Q_UNUSED(rank);
   }
-  // Runs until virtual instruction `address` (`-exec-until *0x...`) on `rank`.
+  /// @brief Runs until virtual instruction `address` (`-exec-until *0x...`) on `rank`.
   virtual void runToAddress(uint64_t address, int rank = -1) {
     Q_UNUSED(address); Q_UNUSED(rank);
   }
-  // Relocates the program counter to `filePath:line` (`-exec-jump`) on `rank`.
+  /// @brief Relocates the program counter to `filePath:line` (`-exec-jump`) on `rank`.
   virtual void jumpToLocation(const QString& filePath, int line, int rank = -1) {
     Q_UNUSED(filePath); Q_UNUSED(line); Q_UNUSED(rank);
   }
-  // Relocates the program counter to `address` (`-exec-jump *0x...`) on `rank`.
+  /// @brief Relocates the program counter to `address` (`-exec-jump *0x...`) on `rank`.
   virtual void jumpToAddress(uint64_t address, int rank = -1) {
     Q_UNUSED(address); Q_UNUSED(rank);
   }
-  // Forces an immediate return from the active frame (`-exec-return [expr]`).
+  /// @brief Forces an immediate return from the active frame (`-exec-return [expr]`).
   virtual void forceEarlyReturn(const QString& returnExpr = QString(), int rank = -1) {
     Q_UNUSED(returnExpr); Q_UNUSED(rank);
   }
-  // Resumes execution of 1-based `threadId` (`<= 0` resumes all ranks).
+  /// @brief Resumes execution of 1-based `threadId` (`<= 0` resumes all ranks).
   virtual void continueExecution(int threadId) = 0;
-  // Resumes zero-based MPI `rankId` (`< 0` resumes all ranks).
+  /// @brief Resumes zero-based MPI `rankId` (`< 0` resumes all ranks).
   virtual void continueRank(int rankId) {
     if (rankId < 0) continueExecution(-1);
     else continueExecution(rankId + 1);
   }
-  // Interrupts and pauses 1-based `threadId` (`<= 0` pauses all ranks).
+  /// @brief Interrupts and pauses 1-based `threadId` (`<= 0` pauses all ranks).
   virtual void pauseExecution(int threadId) = 0;
-  // Interrupts and pauses zero-based `rankId` (`< 0` pauses all ranks).
+  /// @brief Interrupts and pauses zero-based `rankId` (`< 0` pauses all ranks).
   virtual void pauseRank(int rankId) { if (rankId < 0) haltAll(); else pauseExecution(rankId + 1); }
-  // Interrupts and pauses all active ranks/threads.
+  /// @brief Interrupts and pauses all active ranks/threads.
   virtual void haltAll() { pauseExecution(-1); }
 
-  // Enables or disables GDB Process Record time-travel recording on `rank`.
+  /// @brief Enables or disables GDB Process Record time-travel recording on `rank`.
   virtual void setReverseRecordingEnabled(int rank, bool enabled) {
     if (enabled) m_reverseRecordingRanks.insert((std::max)(0, rank));
     else m_reverseRecordingRanks.remove((std::max)(0, rank));
   }
-  // Returns true when time-travel recording is active on `rank`.
+  /// @brief Returns true when time-travel recording is active on `rank`.
   virtual bool isReverseRecordingEnabled(int rank) const {
     return m_reverseRecordingRanks.contains((std::max)(0, rank));
   }
-  // Runs backward in recorded history until the previous breakpoint or boundary.
+  /// @brief Runs backward in recorded history until the previous breakpoint or boundary.
   virtual void reverseContinue(int rank) { Q_UNUSED(rank); }
-  // Steps backward over the previous source statement on `rank`.
+  /// @brief Steps backward over the previous source statement on `rank`.
   virtual void reverseStepOver(int rank) { Q_UNUSED(rank); }
-  // Steps backward into the previous function call on `rank`.
+  /// @brief Steps backward into the previous function call on `rank`.
   virtual void reverseStepInto(int rank) { Q_UNUSED(rank); }
-  // Steps backward by one machine instruction on `rank`.
+  /// @brief Steps backward by one machine instruction on `rank`.
   virtual void reverseStepInstruction(int rank) { Q_UNUSED(rank); }
 
-  // Evaluates `expression` in the active stack frame of `rankId`.
+  /// @brief Evaluates `expression` in the active stack frame of `rankId`.
   virtual void evaluateExpression(int rankId, const QString& expression) = 0;
-  // Terminates all attached debugger processes and MPI ranks.
+  /// @brief Terminates all attached debugger processes and MPI ranks.
   virtual void terminateSession() = 0;
-  // Reads `count` target memory bytes starting at `memoryReference` on `rankId`.
+  /// @brief Reads `count` target memory bytes starting at `memoryReference` on `rankId`.
   virtual void readMemory(int rankId, const QString& memoryReference, int count) = 0;
-  // Spawns a parallel debugging session for `binaryPath` across `ranks`.
+  /// @brief Spawns a parallel debugging session for `binaryPath` across `ranks`.
   virtual void launchParallelSession(const QString& binaryPath, int ranks) = 0;
-  // Spawns a parallel debugging session with explicit MPI launcher flags
-  // `mpiArgs`.
+  /// @brief Spawns a parallel debugging session with explicit MPI launcher flags `mpiArgs`.
   virtual void launchParallelSession(const QString& binaryPath,
                                      int ranks,
                                      const QString& mpiArgs) {
@@ -253,83 +242,81 @@ class IBackendCoordinator : public QObject {
     launchParallelSession(binaryPath, ranks);
   }
 
-  // Stores inferior CLI `targetArgs` and `workingDir` for the next launch.
+  /// @brief Stores inferior CLI `targetArgs` and `workingDir` for the next launch.
   virtual void setTargetExecutionContext(const QString& targetArgs, const QString& workingDir) {
     setProperty("gridlock_target_args", targetArgs);
     setProperty("gridlock_working_dir", workingDir);
   }
-  // Returns the configured inferior command-line arguments string.
+  /// @brief Returns the configured inferior command-line arguments string.
   QString targetArguments() const { return property("gridlock_target_args").toString(); }
-  // Returns the configured inferior working directory path.
+  /// @brief Returns the configured inferior working directory path.
   QString workingDirectory() const { return property("gridlock_working_dir").toString(); }
 
-  // Supplemental per-breakpoint options (`ignoreCount`, logpoint message,
-  // enablement, temporary one-shot flag, and hit commands).
+  /// @brief Supplemental per-breakpoint options (`ignoreCount`, logpoint message, enablement, temporary one-shot flag, and hit commands).
   struct BreakpointExtraOptions {
-    // Hits to ignore before suspending (`0` stops immediately).
+    /// @brief Hits to ignore before suspending (`0` stops immediately).
     int ignoreCount = 0;
-    // Non-empty trace template for non-suspending logpoints.
+    /// @brief Non-empty trace template for non-suspending logpoints.
     QString logMessage;
-    // False when non-destructively disabled via `-break-disable`.
+    /// @brief False when non-destructively disabled via `-break-disable`.
     bool enabled = true;
-    // True for one-shot temporary breakpoints (`-break-insert -t`).
+    /// @brief True for one-shot temporary breakpoints (`-break-insert -t`).
     bool temporary = false;
-    // Automated GDB command lines executed on hit (`-break-commands`).
+    /// @brief Automated GDB command lines executed on hit (`-break-commands`).
     QStringList commands;
   };
 
-  // Complete breakpoint specification tracked across ranks and UI models.
+  /// @brief Complete breakpoint specification tracked across ranks and UI models.
   struct BreakpointSpec {
-    // Source file path (empty for pure regex or symbolic breakpoints).
+    /// @brief Source file path (empty for pure regex or symbolic breakpoints).
     QString file;
-    // 1-based source line number.
+    /// @brief 1-based source line number.
     int line = 0;
-    // Optional boolean condition expression.
+    /// @brief Optional boolean condition expression.
     QString condition;
-    // Zero-based MPI rank filter (`-1` = all ranks).
+    /// @brief Zero-based MPI rank filter (`-1` = all ranks).
     int rankFilter = -1;
-    // Hits to ignore before suspending.
+    /// @brief Hits to ignore before suspending.
     int ignoreCount = 0;
-    // Optional non-suspending logpoint template.
+    /// @brief Optional non-suspending logpoint template.
     QString logMessage;
-    // True when armed; false when disabled non-destructively.
+    /// @brief True when armed; false when disabled non-destructively.
     bool enabled = true;
-    // True for one-shot temporary breakpoints.
+    /// @brief True for one-shot temporary breakpoints.
     bool temporary = false;
-    // Automated GDB command list executed on hit.
+    /// @brief Automated GDB command list executed on hit.
     QStringList commands;
-    // Regex pattern for `rbreak`-created breakpoints.
+    /// @brief Regex pattern for `rbreak`-created breakpoints.
     QString regexPattern;
-    // C++/Fortran symbol or signature for symbolic pending breakpoints.
+    /// @brief C++/Fortran symbol or signature for symbolic pending breakpoints.
     QString symbol;
-    // True when `-f` pending shared-library resolution is enabled.
+    /// @brief True when `-f` pending shared-library resolution is enabled.
     bool pending = true;
-    // Backend-assigned breakpoint number (`> 0` once installed).
+    /// @brief Backend-assigned breakpoint number (`> 0` once installed).
     int gdbId = -1;
   };
 
-  // Installs a breakpoint at `file:line` with optional `condition` and
-  // `rankFilter` (`-1` = all ranks).
+  /// @brief Installs a breakpoint at `file:line` with optional `condition` and `rankFilter` (`-1` = all ranks).
   virtual void setBreakpoint(const QString& file,
                              int line,
                              const QString& condition = QString(),
                              int rankFilter = -1) = 0;
-  // Removes the breakpoint at `file:line` across active ranks.
+  /// @brief Removes the breakpoint at `file:line` across active ranks.
   virtual void removeBreakpoint(const QString& file, int line) {
     Q_UNUSED(file);
     Q_UNUSED(line);
   }
-  // Configures `ignoreCount` and non-suspending `logMessage` for `file:line`.
+  /// @brief Configures `ignoreCount` and non-suspending `logMessage` for `file:line`.
   virtual void configureBreakpointOptions(const QString& file, int line, int ignoreCount, const QString& logMessage) {
     auto& opts = m_breakpointExtras[QStringLiteral("%1:%2").arg(file).arg(line)];
     opts.ignoreCount = (std::max)(0, ignoreCount);
     opts.logMessage = logMessage.trimmed();
   }
-  // Non-destructively enables or disables the breakpoint at `filePath:line`.
+  /// @brief Non-destructively enables or disables the breakpoint at `filePath:line`.
   virtual void setBreakpointEnabled(const QString& filePath, int line, bool enabled) {
     m_breakpointExtras[QStringLiteral("%1:%2").arg(filePath).arg(line)].enabled = enabled;
   }
-  // Inserts a one-shot temporary breakpoint (`tbreak`) at `filePath:line`.
+  /// @brief Inserts a one-shot temporary breakpoint (`tbreak`) at `filePath:line`.
   virtual void insertTemporaryBreakpoint(const QString& filePath,
                                          int line,
                                          const QString& condition = QString(),
@@ -337,110 +324,109 @@ class IBackendCoordinator : public QObject {
     Q_UNUSED(condition); Q_UNUSED(targetRank);
     m_breakpointExtras[QStringLiteral("%1:%2").arg(filePath).arg(line)].temporary = true;
   }
-  // Installs function-symbol regex breakpoints via GDB `rbreak <regexPattern>`.
+  /// @brief Installs function-symbol regex breakpoints via GDB `rbreak <regexPattern>`.
   virtual void insertRegexBreakpoint(const QString& regexPattern) { Q_UNUSED(regexPattern); }
-  // Installs a symbolic/pending function breakpoint (`-break-insert -f`).
+  /// @brief Installs a symbolic/pending function breakpoint (`-break-insert -f`).
   virtual void setSymbolicBreakpoint(const QString& symbol,
                                      const QString& condition = QString(),
                                      int rankFilter = -1,
                                      bool pending = true) {
     Q_UNUSED(symbol); Q_UNUSED(condition); Q_UNUSED(rankFilter); Q_UNUSED(pending);
   }
-  // Removes a symbolic function breakpoint across ranks.
+  /// @brief Removes a symbolic function breakpoint across ranks.
   virtual void removeSymbolicBreakpoint(const QString& symbol) { Q_UNUSED(symbol); }
-  // Enables or disables a symbolic function breakpoint across ranks.
+  /// @brief Enables or disables a symbolic function breakpoint across ranks.
   virtual void setSymbolicBreakpointEnabled(const QString& symbol, bool enabled) {
     Q_UNUSED(symbol); Q_UNUSED(enabled);
   }
-  // Attaches or clears automated GDB hit commands for `filePath:line`.
+  /// @brief Attaches or clears automated GDB hit commands for `filePath:line`.
   virtual void setBreakpointCommands(const QString& filePath, int line, const QStringList& commands) {
     m_breakpointExtras[QStringLiteral("%1:%2").arg(filePath).arg(line)].commands = commands;
   }
-  // Returns configured extra breakpoint options for `filePath:line`.
+  /// @brief Returns configured extra breakpoint options for `filePath:line`.
   BreakpointExtraOptions breakpointExtraOptions(const QString& filePath, int line) const {
     return m_breakpointExtras.value(QStringLiteral("%1:%2").arg(filePath).arg(line));
   }
-  // Clears all active breakpoints tracked by this coordinator.
+  /// @brief Clears all active breakpoints tracked by this coordinator.
   virtual void clearBreakpoints() = 0;
 
-  // Returns the canonical engine identifier (`"gdb"` or `"lldb-dap"`).
+  /// @brief Returns the canonical engine identifier (`"gdb"` or `"lldb-dap"`).
   virtual QString activeEngineName() const = 0;
-  // Returns the OS PID of MPI `rank`, or `0` when not running.
+  /// @brief Returns the OS PID of MPI `rank`, or `0` when not running.
   virtual qint64 pidForRank(int rank) const = 0;
-  // Attaches directly to running local process `pid`; returns true on launch.
+  /// @brief Attaches directly to running local process `pid`; returns true on launch.
   virtual bool attachToProcess(qint64 pid) = 0;
-  // Returns the filesystem path of the currently loaded target executable.
+  /// @brief Returns the filesystem path of the currently loaded target executable.
   virtual QString currentBinaryPath() const = 0;
-  // Returns the number of MPI rank processes in the active session.
+  /// @brief Returns the number of MPI rank processes in the active session.
   virtual int processCount() const = 0;
 
-  // Queries up to 64 call-stack frames and OS/OpenMP threads for `rank`.
+  /// @brief Queries up to 64 call-stack frames and OS/OpenMP threads for `rank`.
   virtual void requestStackAndThreads(int rank) { Q_UNUSED(rank); }
-  // Registers `varName` for automatic cross-rank watch evaluation on stops.
+  /// @brief Registers `varName` for automatic cross-rank watch evaluation on stops.
   virtual void registerWatchVariable(const QString& varName) { Q_UNUSED(varName); }
-  // Unregisters `varName` from automatic cross-rank watch evaluation.
+  /// @brief Unregisters `varName` from automatic cross-rank watch evaluation.
   virtual void unregisterWatchVariable(const QString& varName) { Q_UNUSED(varName); }
-  // Requests top-level local variables for `rankId` in the active frame.
+  /// @brief Requests top-level local variables for `rankId` in the active frame.
   virtual void requestFrameLocals(int rankId) { Q_UNUSED(rankId); }
-  // Requests DAP child variables for `variablesReference` on `rankId`.
+  /// @brief Requests DAP child variables for `variablesReference` on `rankId`.
   virtual void requestVariablesForReference(int rankId, int variablesReference) {
     Q_UNUSED(rankId);
     Q_UNUSED(variablesReference);
   }
-  // Creates a GDB/MI variable object (`-var-create`) on `rankId`.
+  /// @brief Creates a GDB/MI variable object (`-var-create`) on `rankId`.
   virtual void createVariableObject(int rankId, const QString& varobjName, const QString& expression) {
     Q_UNUSED(rankId);
     Q_UNUSED(varobjName);
     Q_UNUSED(expression);
   }
-  // Lists children of GDB/MI variable object `varobjName` on `rankId`.
+  /// @brief Lists children of GDB/MI variable object `varobjName` on `rankId`.
   virtual void listVariableObjectChildren(int rankId, const QString& varobjName) {
     Q_UNUSED(rankId);
     Q_UNUSED(varobjName);
   }
-  // Deletes GDB/MI variable object `varobjName` on `rankId`.
+  /// @brief Deletes GDB/MI variable object `varobjName` on `rankId`.
   virtual void deleteVariableObject(int rankId, const QString& varobjName) {
     Q_UNUSED(rankId);
     Q_UNUSED(varobjName);
   }
-  // Evaluates `&<symbolName>` with MI `token` on `rankId`.
+  /// @brief Evaluates `&<symbolName>` with MI `token` on `rankId`.
   virtual void evaluateTokenizedAddress(int rankId, int token, const QString& symbolName) {
     Q_UNUSED(rankId);
     Q_UNUSED(token);
     Q_UNUSED(symbolName);
   }
-  // Selects `threadId` and `frameLevel` on `rank`, refreshing locals,
-  // registers, and active source location.
+  /// @brief Selects `threadId` and `frameLevel` on `rank`, refreshing locals, registers, and active source location.
   virtual void selectStackFrame(int rank, int threadId, int frameLevel) {
     Q_UNUSED(rank);
     Q_UNUSED(threadId);
     Q_UNUSED(frameLevel);
   }
 
-  // Hardware debug register access trigger mode for data watchpoints.
+  /// @brief Hardware debug register access trigger mode for data watchpoints.
   enum class WatchpointAccessMode {
-    // Break on memory write (`-break-watch` / DAP `"write"`).
+    /// @brief Break on memory write (`-break-watch` / DAP `"write"`).
     Write = 0,
-    // Break on memory read (`-break-watch -r` / DAP `"read"`).
+    /// @brief Break on memory read (`-break-watch -r` / DAP `"read"`).
     Read = 1,
-    // Break on memory read or write (`-break-watch -a` / DAP `"readWrite"`).
+    /// @brief Break on memory read or write (`-break-watch -a` / DAP `"readWrite"`).
     ReadWrite = 2
   };
 
-  // Dispatches a sanitized CLI or MI debugger command to `rank` (`< 0` = all).
+  /// @brief Dispatches a sanitized CLI or MI debugger command to `rank` (`< 0` = all).
   Q_INVOKABLE virtual void sendDebuggerCommand(int rank, const QString& command) {
     Q_UNUSED(rank);
     Q_UNUSED(command);
   }
-  // Modifies lvalue `expression` to `newValue` on `rank`.
+  /// @brief Modifies lvalue `expression` to `newValue` on `rank`.
   virtual void writeVariableValue(int rank, const QString& expression, const QString& newValue) {
     Q_UNUSED(rank); Q_UNUSED(expression); Q_UNUSED(newValue);
   }
-  // Modifies CPU register `regName` to `newValue` on `rank`.
+  /// @brief Modifies CPU register `regName` to `newValue` on `rank`.
   virtual void writeRegisterValue(int rank, const QString& regName, const QString& newValue) {
     Q_UNUSED(rank); Q_UNUSED(regName); Q_UNUSED(newValue);
   }
-  // Arms a hardware data watchpoint on `expression` across `rankFilter`.
+  /// @brief Arms a hardware data watchpoint on `expression` across `rankFilter`.
   virtual void setDataWatchpoint(const QString& expression,
                                  WatchpointAccessMode mode,
                                  int rankFilter = -1) {
@@ -448,8 +434,7 @@ class IBackendCoordinator : public QObject {
     Q_UNUSED(mode);
     Q_UNUSED(rankFilter);
   }
-  // Qt meta-invokable overload forwarding integer `mode` (`0`=Write, `1`=Read,
-  // `2`=ReadWrite).
+  /// @brief Qt meta-invokable overload forwarding integer `mode` (`0`=Write, `1`=Read, `2`=ReadWrite).
   Q_INVOKABLE void setDataWatchpoint(const QString& expression,
                                      int mode,
                                      int rankFilter = -1) {
@@ -459,65 +444,63 @@ class IBackendCoordinator : public QObject {
                       : WatchpointAccessMode::Write;
     setDataWatchpoint(expression, parsedMode, rankFilter);
   }
-  // Deletes any active hardware watchpoint matching `expression` across ranks.
+  /// @brief Deletes any active hardware watchpoint matching `expression` across ranks.
   Q_INVOKABLE virtual void removeDataWatchpoint(const QString& expression) {
     Q_UNUSED(expression);
   }
-  // Queries child fields/elements for composite `parentExpression` on `rank`.
+  /// @brief Queries child fields/elements for composite `parentExpression` on `rank`.
   virtual void requestVariableChildren(int rank, const QString& parentExpression) {
     Q_UNUSED(rank);
     Q_UNUSED(parentExpression);
   }
-  // Returns a human-readable summary of the active session's launch command.
+  /// @brief Returns a human-readable summary of the active session's launch command.
   virtual QString lastLaunchCommandSummary() const { return {}; }
-  // Configures `Stop`/`Print`/`Pass` disposition for `signalName` across ranks.
+  /// @brief Configures `Stop`/`Print`/`Pass` disposition for `signalName` across ranks.
   virtual void setSignalDisposition(const QString& signalName,
                                     SignalDispositionFlags flags) {
     Q_UNUSED(signalName);
     Q_UNUSED(flags);
   }
-  // Requests the current POSIX signal disposition table (`info handle`).
+  /// @brief Requests the current POSIX signal disposition table (`info handle`).
   virtual void requestSignalDispositions() {}
-  // Installs a C++ exception, syscall, `fork`/`exec`, or library catchpoint.
+  /// @brief Installs a C++ exception, syscall, `fork`/`exec`, or library catchpoint.
   virtual void insertCatchpoint(const CatchpointSpec& spec) { Q_UNUSED(spec); }
-  // Removes an installed catchpoint by its handle or debugger ID `gdbId`.
+  /// @brief Removes an installed catchpoint by its handle or debugger ID `gdbId`.
   virtual void removeCatchpoint(int gdbId) { Q_UNUSED(gdbId); }
-  // Queries live debugger tab completions for `prefix`.
+  /// @brief Queries live debugger tab completions for `prefix`.
   virtual void requestConsoleCompletions(const QString& prefix) { Q_UNUSED(prefix); }
-  // Creates a Linux `fork` CoW process checkpoint on `rank` with optional `note`.
+  /// @brief Creates a Linux `fork` CoW process checkpoint on `rank` with optional `note`.
   virtual void createCheckpoint(int rank, const QString& note = QString()) { Q_UNUSED(rank); Q_UNUSED(note); }
-  // Restores saved CoW `checkpointId` on `rank`.
+  /// @brief Restores saved CoW `checkpointId` on `rank`.
   virtual void restoreCheckpoint(int rank, int checkpointId) { Q_UNUSED(rank); Q_UNUSED(checkpointId); }
-  // Deletes saved CoW `checkpointId` on `rank`.
+  /// @brief Deletes saved CoW `checkpointId` on `rank`.
   virtual void deleteCheckpoint(int rank, int checkpointId) { Q_UNUSED(rank); Q_UNUSED(checkpointId); }
-  // Requests the active checkpoint table (`info checkpoints`) for `rank`.
+  /// @brief Requests the active checkpoint table (`info checkpoints`) for `rank`.
   virtual void requestCheckpoints(int rank) { Q_UNUSED(rank); }
-  // Pre-validates debugger and MPI launcher binaries before marking ranks
-  // `Running`.
+  /// @brief Pre-validates debugger and MPI launcher binaries before marking ranks `Running`.
   virtual bool validateLaunchEnvironment(int ranks, QString* outError = nullptr) const {
     Q_UNUSED(ranks);
     Q_UNUSED(outError);
     return true;
   }
-  // Writes raw `data` bytes at virtual `address` in `rankId`'s live process.
+  /// @brief Writes raw `data` bytes at virtual `address` in `rankId`'s live process.
   virtual void writeMemory(int rankId, uint64_t address, const QByteArray& data) {
     Q_UNUSED(rankId);
     Q_UNUSED(address);
     Q_UNUSED(data);
   }
-  // Returns the active stack-frame source language resolved for `rank`.
+  /// @brief Returns the active stack-frame source language resolved for `rank`.
   virtual gridlock::SourceLanguage activeLanguageForRank(int rank) const {
     Q_UNUSED(rank);
     return gridlock::SourceLanguage::Unknown;
   }
 
  signals:
-  // Emitted when `rankId` stops or switches frames to `file:line`.
+  /// @brief Emitted when `rankId` stops or switches frames to `file:line`.
   void locationChanged(int rankId, const QString& file, int line);
-  // Emitted when `rank`'s active frame source language changes.
+  /// @brief Emitted when `rank`'s active frame source language changes.
   void frameLanguageChanged(int rank, gridlock::SourceLanguage language);
-  // Emitted strictly on genuine debugger target stops (`*stopped` /
-  // `^connected`), never on user stack-frame selections.
+  /// @brief Emitted strictly on genuine debugger target stops (`*stopped` / `^connected`), never on user stack-frame selections.
   void rankStopped(int rank,
                    int threadId,
                    const QString& reason,
@@ -525,74 +508,70 @@ class IBackendCoordinator : public QObject {
                    int line,
                    const QString& func,
                    uint64_t pc);
-  // Emitted when `evaluateExpression()` completes on `rankId`.
+  /// @brief Emitted when `evaluateExpression()` completes on `rankId`.
   void expressionEvaluated(int rankId, const QString& expr, const QString& result);
-  // Emitted when stdout/stderr or debugger console text arrives.
+  /// @brief Emitted when stdout/stderr or debugger console text arrives.
   void targetOutputReceived(const QString& category, const QString& output);
-  // Emitted when target program stdout/stderr arrives for `rank` (stripped of
-  // MI protocol framing).
+  /// @brief Emitted when target program stdout/stderr arrives for `rank` (stripped of MI protocol framing).
   void programOutputReceived(int rank, const QString& text, bool isError);
-  // Emitted when a raw memory read from `rankId` at `address` completes.
+  /// @brief Emitted when a raw memory read from `rankId` at `address` completes.
   void memoryRead(int rankId, const QString& address, const QByteArray& data);
-  // Emitted when CPU register values for `rankId` are refreshed.
+  /// @brief Emitted when CPU register values for `rankId` are refreshed.
   void registersUpdated(int rankId, const QJsonArray& registers);
-  // Emitted when call-stack frames are parsed for `rank`.
+  /// @brief Emitted when call-stack frames are parsed for `rank`.
   void stackTraceUpdated(int rank, const QVector<StackFrameEntry>& frames);
-  // Emitted when child entries for `parentExpression` on `rank` are resolved.
+  /// @brief Emitted when child entries for `parentExpression` on `rank` are resolved.
   void variableChildrenUpdated(int rank,
                                const QString& parentExpression,
                                const QVariantList& children);
-  // Emitted when `-stack-list-variables` produces local symbol names on `rankId`.
+  /// @brief Emitted when `-stack-list-variables` produces local symbol names on `rankId`.
   void stackVariableNamesListed(int rankId, const QStringList& names);
-  // Emitted when `-var-create` creates a root GDB variable object on `rankId`.
+  /// @brief Emitted when `-var-create` creates a root GDB variable object on `rankId`.
   void variableObjectCreated(int rankId, const QString& varobjName,
                              const QString& symbolName, const QString& type,
                              const QString& value, int numChildren);
-  // Emitted when `-var-list-children` lists children of `parentVarObjName`.
+  /// @brief Emitted when `-var-list-children` lists children of `parentVarObjName`.
   void variableObjectChildrenListed(int rankId,
                                     const QString& parentVarObjName,
                                     const QVariantList& children);
-  // Emitted when tokenized `<token>-data-evaluate-expression "&(...)"` resolves.
+  /// @brief Emitted when tokenized `<token>-data-evaluate-expression "&(...)"` resolves.
   void tokenizedAddressEvaluated(int rankId, int token,
                                  const QString& hexAddress);
-  // Emitted by DAP backends when structured variables arrive for
-  // `parentVariablesReference`.
+  /// @brief Emitted by DAP backends when structured variables arrive for `parentVariablesReference`.
   void dapLocalsUpdated(int rankId, int parentVariablesReference,
                         const QJsonArray& variables);
-  // Emitted by DAP backends when frame scopes arrive for `rankId`.
+  /// @brief Emitted by DAP backends when frame scopes arrive for `rankId`.
   void dapScopesUpdated(int rankId, const QJsonArray& scopes);
-  // Emitted when OS/OpenMP thread descriptors are parsed for `rank`.
+  /// @brief Emitted when OS/OpenMP thread descriptors are parsed for `rank`.
   void threadsUpdated(int rank, const QVector<ThreadEntry>& threads);
-  // Emitted when an interactive console/REPL command on `rank` outputs text.
+  /// @brief Emitted when an interactive console/REPL command on `rank` outputs text.
   void debuggerConsoleOutput(int rank, const QString& output, bool isError);
-  // Emitted when a hardware watchpoint fires on `rank` (`oldValue` ->
-  // `newValue`).
+  /// @brief Emitted when a hardware watchpoint fires on `rank` (`oldValue` -> `newValue`).
   void watchpointHit(int rank,
                      const QString& expression,
                      const QString& oldValue,
                      const QString& newValue);
-  // Emitted when `info handle` signal dispositions are parsed for `rank`.
+  /// @brief Emitted when `info handle` signal dispositions are parsed for `rank`.
   void signalDispositionsReady(int rank, const QVector<SignalDisposition>& dispositions);
-  // Emitted whenever the active catchpoint list changes.
+  /// @brief Emitted whenever the active catchpoint list changes.
   void catchpointsUpdated(const QVector<CatchpointSpec>& catchpoints);
-  // Emitted when debugger tab completions for `prefix` are resolved.
+  /// @brief Emitted when debugger tab completions for `prefix` are resolved.
   void consoleCompletionsReady(const QString& prefix, const QStringList& completions);
-  // Emitted when a backend breakpoint record (including `rbreak`) is created.
+  /// @brief Emitted when a backend breakpoint record (including `rbreak`) is created.
   void breakpointRecordCreated(int rank, const QString& file, int line, int gdbId, bool temporary);
-  // Emitted when a one-shot temporary breakpoint fires and auto-deletes.
+  /// @brief Emitted when a one-shot temporary breakpoint fires and auto-deletes.
   void temporaryBreakpointHit(int rank, const QString& file, int line);
-  // Emitted when the CoW process checkpoint list for `rank` updates.
+  /// @brief Emitted when the CoW process checkpoint list for `rank` updates.
   void checkpointsReady(int rank, const QVector<ProcessCheckpoint>& checkpoints);
-  // Emitted when launch or attach fails asynchronously (for example
-  // `yama/ptrace_scope` `EPERM`).
+  /// @brief Emitted when launch or attach fails asynchronously (for example `yama/ptrace_scope` `EPERM`).
   void sessionErrorOccurred(const QString& errorMessage);
 
  protected:
-  // Extra per-breakpoint options keyed by `"file:line"`.
+  /// @brief Extra per-breakpoint options keyed by `"file:line"`.
   QHash<QString, BreakpointExtraOptions> m_breakpointExtras;
-  // Set of ranks with active GDB Process Record time-travel recording.
+  /// @brief Set of ranks with active GDB Process Record time-travel recording.
   QSet<int> m_reverseRecordingRanks;
 };
 
-// Top-level convenience alias for hardware data watchpoint access modes.
+/// @brief Top-level convenience alias for hardware data watchpoint access modes.
 using WatchpointAccessMode = IBackendCoordinator::WatchpointAccessMode;

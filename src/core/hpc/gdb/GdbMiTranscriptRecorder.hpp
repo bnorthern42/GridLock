@@ -1,10 +1,5 @@
-// Thread-safe bounded ring-buffer recorder and privacy sanitizer for GDB/MI
-// session traces.
-//
-// Captures outgoing (`->`) MI commands and incoming (`<-`) MI replies per rank
-// into a FIFO ring buffer (`4,096` lines / `2 MiB` default) and exports
-// deterministic transcripts with home paths, usernames, hostnames, and
-// `-gdb-set environment` values redacted for safe bug reports and unit tests.
+/// @file GdbMiTranscriptRecorder.hpp
+/// @brief Thread-safe bounded ring-buffer recorder and privacy sanitizer for GDB/MI session traces.
 
 #pragma once
 
@@ -25,31 +20,30 @@
 
 namespace gridlock::core {
 
-// Bounded, mutex-protected ring buffer and deterministic privacy sanitizer for
-// reproducible GDB/MI session transcripts.
-//
-// Evicts oldest entries whenever `m_entries.size() > m_maxLines` or
-// `m_totalBytes > m_maxBytes`, and truncates any single pathological line
-// larger than the byte budget so memory remains strictly capped under verbose
-// multi-rank dumps.
+/// @brief Bounded, mutex-protected ring buffer and deterministic privacy sanitizer for reproducible GDB/MI session transcripts.
+/// @par Memory Bound & Redaction
+/// Evicts oldest entries whenever `m_entries.size() > m_maxLines` or `m_totalBytes > m_maxBytes`,
+/// and truncates any single pathological line larger than the byte budget so memory remains
+/// strictly capped under verbose multi-rank dumps (`4,096` lines / `2 MiB` default). Exports
+/// deterministic transcripts with home paths, usernames, hostnames, and `-gdb-set environment`
+/// values redacted for safe bug reports and unit tests.
 class GdbMiTranscriptRecorder {
  public:
-  // Default maximum retained GDB/MI transcript lines.
+  /// @brief Default maximum retained GDB/MI transcript lines.
   static constexpr size_t kDefaultMaxLines = 4096u;
-  // Default maximum retained GDB/MI transcript memory budget (`2 MiB`).
+  /// @brief Default maximum retained GDB/MI transcript memory budget (`2 MiB`).
   static constexpr size_t kDefaultMaxBytes = 2u * 1024u * 1024u;
 
-  // Host environment tokens redacted during transcript sanitization.
+  /// @brief Host environment tokens redacted during transcript sanitization.
   struct SanitizeContext {
-    // Current user home directory path to replace with `<parent>/<USER>`.
+    /// @brief Current user home directory path to replace with `<parent>/<USER>`.
     QString homeDir;
-    // Current OS username redacted in `user@` and path segments.
+    /// @brief Current OS username redacted in `user@` and path segments.
     QString userName;
-    // Current machine hostname redacted as `<HOST>`.
+    /// @brief Current machine hostname redacted as `<HOST>`.
     QString hostName;
 
-    // Captures `homeDir`, `userName`, and `hostName` from the live process
-    // environment.
+    /// @brief Captures `homeDir`, `userName`, and `hostName` from the live process environment.
     static SanitizeContext fromCurrentEnvironment() {
       SanitizeContext ctx;
       ctx.homeDir = QDir::cleanPath(QDir::homePath());
@@ -60,27 +54,27 @@ class GdbMiTranscriptRecorder {
     }
   };
 
-  // Single timestamped GDB/MI wire event recorded for one MPI rank.
+  /// @brief Single timestamped GDB/MI wire event recorded for one MPI rank.
   struct Entry {
-    // ISO-8601 UTC timestamp with millisecond precision.
+    /// @brief ISO-8601 UTC timestamp with millisecond precision.
     QString timestampIso;
-    // Zero-based MPI rank index.
+    /// @brief Zero-based MPI rank index.
     int rankId = 0;
-    // True for commands sent to GDB (`->`); false for replies received (`<-`).
+    /// @brief True for commands sent to GDB (`->`); false for replies received (`<-`).
     bool outgoing = false;
-    // Raw trimmed GDB/MI line before export-time redaction.
+    /// @brief Raw trimmed GDB/MI line before export-time redaction.
     QString line;
-    // Estimated memory footprint in bytes used for `m_maxBytes` eviction.
+    /// @brief Estimated memory footprint in bytes used for `m_maxBytes` eviction.
     size_t byteSize = 0u;
   };
 
-  // Constructs a recorder bounded by `maxLines` and `maxBytes`.
+  /// @brief Constructs a recorder bounded by `maxLines` and `maxBytes`.
   explicit GdbMiTranscriptRecorder(size_t maxLines = kDefaultMaxLines,
                                    size_t maxBytes = kDefaultMaxBytes)
       : m_maxLines(maxLines > 0u ? maxLines : kDefaultMaxLines),
         m_maxBytes(maxBytes > 0u ? maxBytes : kDefaultMaxBytes) {}
 
-  // Updates retention limits and immediately evicts oldest entries if needed.
+  /// @brief Updates retention limits and immediately evicts oldest entries if needed.
   void setMaxLimits(size_t maxLines, size_t maxBytes) {
     std::lock_guard<std::mutex> lock(m_mutex);
     if (maxLines > 0u) m_maxLines = maxLines;
@@ -88,46 +82,44 @@ class GdbMiTranscriptRecorder {
     evictLocked();
   }
 
-  // Records the GridLock version string emitted in exported trace headers.
+  /// @brief Records the GridLock version string emitted in exported trace headers.
   void setGridLockVersion(const QString& version) {
     std::lock_guard<std::mutex> lock(m_mutex);
     if (!version.trimmed().isEmpty()) m_gridlockVersion = version.trimmed();
   }
 
-  // Records the GDB version banner emitted in exported trace headers.
+  /// @brief Records the GDB version banner emitted in exported trace headers.
   void setGdbVersion(const QString& version) {
     std::lock_guard<std::mutex> lock(m_mutex);
     if (!version.trimmed().isEmpty()) m_gdbVersion = version.trimmed();
   }
 
-  // Records the MPI launcher mode emitted in exported trace headers.
+  /// @brief Records the MPI launcher mode emitted in exported trace headers.
   void setMpiLauncherMode(const QString& mode) {
     std::lock_guard<std::mutex> lock(m_mutex);
     if (!mode.trimmed().isEmpty()) m_mpiLauncherMode = mode.trimmed();
   }
 
-  // Discards all buffered transcript entries and resets `m_totalBytes`.
+  /// @brief Discards all buffered transcript entries and resets `m_totalBytes`.
   void clear() {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_entries.clear();
     m_totalBytes = 0u;
   }
 
-  // Returns the number of entries currently held in the ring buffer.
+  /// @brief Returns the number of entries currently held in the ring buffer.
   size_t entryCount() const {
     std::lock_guard<std::mutex> lock(m_mutex);
     return m_entries.size();
   }
 
-  // Returns the tracked byte footprint of all currently buffered entries.
+  /// @brief Returns the tracked byte footprint of all currently buffered entries.
   size_t totalBytes() const {
     std::lock_guard<std::mutex> lock(m_mutex);
     return m_totalBytes;
   }
 
-  // Appends one GDB/MI command (`outgoing == true`) or reply
-  // (`outgoing == false`) for `rankId`, sniffing the GDB version banner on
-  // first sight and enforcing line and byte caps.
+  /// @brief Appends one GDB/MI command (`outgoing == true`) or reply (`outgoing == false`) for `rankId`, sniffing the GDB version banner on first sight and enforcing line and byte caps.
   void record(int rankId, bool outgoing, const QString& rawLine) {
     const QString cleaned = rawLine.trimmed();
     if (cleaned.isEmpty()) return;
@@ -157,9 +149,7 @@ class GdbMiTranscriptRecorder {
     evictLocked();
   }
 
-  // Redacts environment variable values (`-gdb-set environment` / `set
-  // environment`), home directories, usernames, and hostnames in `rawLine`
-  // while preserving valid GDB/MI syntax.
+  /// @brief Redacts environment variable values (`-gdb-set environment` / `set environment`), home directories, usernames, and hostnames in `rawLine` while preserving valid GDB/MI syntax.
   static QString sanitizeLine(const QString& rawLine,
                               const SanitizeContext& ctx = SanitizeContext::fromCurrentEnvironment()) {
     QString out = rawLine;
@@ -211,8 +201,7 @@ class GdbMiTranscriptRecorder {
     return out;
   }
 
-  // Formats the complete sanitized transcript prefixed with GridLock, Qt, GDB,
-  // and MPI metadata headers.
+  /// @brief Formats the complete sanitized transcript prefixed with GridLock, Qt, GDB, and MPI metadata headers.
   QString exportSanitizedTranscript(const SanitizeContext& ctx = SanitizeContext::fromCurrentEnvironment()) const {
     std::deque<Entry> snapshot;
     QString glVer;
@@ -248,8 +237,7 @@ class GdbMiTranscriptRecorder {
     return lines.join(QLatin1Char('\n')) + QLatin1Char('\n');
   }
 
-  // Atomically writes the sanitized GDB/MI transcript to `filePath` via
-  // `QSaveFile`, reporting failures through `outError`.
+  /// @brief Atomically writes the sanitized GDB/MI transcript to `filePath` via `QSaveFile`, reporting failures through `outError`.
   bool exportToFile(const QString& filePath,
                     QString* outError = nullptr,
                     const SanitizeContext& ctx = SanitizeContext::fromCurrentEnvironment()) const {

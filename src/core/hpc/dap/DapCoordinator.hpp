@@ -1,10 +1,5 @@
-// Debug Adapter Protocol (DAP) coordinator for `lldb-dap` / `lldb-vscode`
-// sessions.
-//
-// Implements `IBackendCoordinator` over `Content-Length`-framed JSON-RPC
-// (`JsonRpcFramer`), mapping MPI rank `r` to DAP `threadId = r + 1`, tracking
-// per-request deadlines via `sweepExpiredRequests()`, and accelerating reads
-// larger than 1 KiB with Linux `process_vm_readv` (`NativeMemoryReader`).
+/// @file DapCoordinator.hpp
+/// @brief Debug Adapter Protocol (DAP) coordinator for `lldb-dap` / `lldb-vscode` sessions.
 
 #pragma once
 
@@ -33,105 +28,105 @@
 #include <chrono>
 #include <utility>
 
-// Lifecycle state machine of a `DapCoordinator` debugging session.
+/// @brief Lifecycle state machine of a `DapCoordinator` debugging session.
 enum class SessionState {
-  // No DAP adapter process is running.
+  /// @brief No DAP adapter process is running.
   Disconnected,
-  // `lldb-dap` has been spawned and is completing the `initialize` handshake.
+  /// @brief `lldb-dap` has been spawned and is completing the `initialize` handshake.
   Launching,
-  // Remote job is queued inside a Slurm batch allocation.
+  /// @brief Remote job is queued inside a Slurm batch allocation.
   Queued,
-  // Target program is actively executing under the adapter.
+  /// @brief Target program is actively executing under the adapter.
   Running,
-  // One or more target threads or ranks have halted on a `stopped` event.
+  /// @brief One or more target threads or ranks have halted on a `stopped` event.
   Paused,
-  // Session teardown (`disconnect` / `scancel`) is underway.
+  /// @brief Session teardown (`disconnect` / `scancel`) is underway.
   Terminating
 };
 
-// Concrete `IBackendCoordinator` driving an `lldb-dap` / `lldb-vscode` child
-// process over framed JSON-RPC.
-//
-// Outbound requests carry monotonic atomic sequence numbers (`m_sequenceNumber`)
-// and per-request expiration deadlines swept periodically so hung adapters fail
-// cleanly instead of wedging UI drawers. Operations without native DAP request
-// equivalents (`runToCursor`, `jumpToLocation`, `forceEarlyReturn`, regex
-// breakpoints) fall back through sanitized LLDB `"repl"` evaluations, while
-// GDB-only features (POSIX signal matrices, syscall/fork catchpoints, CoW
-// checkpoints) are intentionally no-ops gated by `BackendCapabilities`.
+/// @brief Concrete `IBackendCoordinator` driving an `lldb-dap` / `lldb-vscode` child process over framed JSON-RPC.
+/// @par State & Protocol Invariants
+/// Implements `IBackendCoordinator` over `Content-Length`-framed JSON-RPC (`JsonRpcFramer`), mapping
+/// MPI rank `r` to DAP `threadId = r + 1`. Outbound requests carry monotonic atomic sequence numbers
+/// (`m_sequenceNumber`) and per-request expiration deadlines swept periodically by
+/// `sweepExpiredRequests()` so hung adapters fail cleanly instead of wedging UI drawers. Operations
+/// without native DAP request equivalents (`runToCursor`, `jumpToLocation`, `forceEarlyReturn`,
+/// regex breakpoints) fall back through sanitized LLDB `"repl"` evaluations, while GDB-only features
+/// (POSIX signal matrices, syscall/fork catchpoints, CoW checkpoints) are intentionally no-ops gated
+/// by `BackendCapabilities`. Reads larger than 1 KiB use Linux `process_vm_readv` via `NativeMemoryReader`.
 class DapCoordinator : public IBackendCoordinator {
   Q_OBJECT
 
  public:
-  // Constructs the DAP coordinator and wires `QProcess` and timeout timers.
+  /// @brief Constructs the DAP coordinator and wires `QProcess` and timeout timers.
   explicit DapCoordinator(QObject* parent = nullptr);
 
-  // Disconnects adapter signals and terminates any running `lldb-dap` child.
+  /// @brief Disconnects adapter signals and terminates any running `lldb-dap` child.
   ~DapCoordinator() override;
 
-  // Resolves and verifies the configured or explicit `lldb-dap` binary before
-  // spawning, writing diagnostic details to `outError` on failure.
+  /// @brief Resolves and verifies the configured or explicit `lldb-dap` binary before spawning.
+  /// @param explicitProgram Optional explicit adapter path override.
+  /// @param outError Optional diagnostic error message populated on failure.
+  /// @returns Resolved executable path, or empty string if unavailable.
   static QString resolveAdapterExecutable(const QString& explicitProgram = QString(),
                                           QString* outError = nullptr);
 
-  // Spawns the DAP adapter executable at `program`.
+  /// @brief Spawns the DAP adapter executable at `program`.
   void startAdapter(const QString& program);
 
-  // Terminates or kills the running DAP adapter process.
+  /// @brief Terminates or kills the running DAP adapter process.
   void stopAdapter();
 
-  // Sends the initial DAP `initialize` handshake request.
+  /// @brief Sends the initial DAP `initialize` handshake request.
   void initializeAdapter();
 
-  // Sends a framed DAP `command` with `arguments` and optional `onTimeout`
-  // callback, returning the assigned positive `seq` (`0` if adapter is closed).
+  /// @brief Sends a framed DAP `command` with `arguments` and optional `onTimeout` callback.
+  /// @param command DAP request command name (for example `"stackTrace"`, `"evaluate"`).
+  /// @param arguments JSON arguments object.
+  /// @param onTimeout Optional timeout handler invoked by `sweepExpiredRequests()`.
+  /// @returns Assigned positive `seq` (`0` if adapter is closed).
   int sendRequest(const QString& command,
                   const QJsonObject& arguments = QJsonObject(),
                   std::function<void(const QString&)> onTimeout = {});
 
-  // Configures per-request timeout expiration (`15,000 ms` default; `<= 0`
-  // disables timeout sweeping).
+  /// @brief Configures per-request timeout expiration (`15,000 ms` default; `<= 0` disables timeout sweeping).
   void setRequestTimeout(std::chrono::milliseconds timeout);
-  // Returns the configured per-request timeout duration.
+  /// @brief Returns the configured per-request timeout duration.
   std::chrono::milliseconds requestTimeout() const { return m_requestTimeout; }
-  // Returns the count of currently tracked in-flight outbound DAP requests.
+  /// @brief Returns the count of currently tracked in-flight outbound DAP requests.
   int pendingRequestCount() const { return m_pendingRequests.size(); }
-  // Sweeps expired outbound DAP requests, invoking their timeout callbacks and
-  // emitting `requestTimedOut()`, and returns the number expired.
+  /// @brief Sweeps expired outbound DAP requests, invoking their timeout callbacks and emitting `requestTimedOut()`.
+  /// @returns Number of requests expired in this sweep.
   int sweepExpiredRequests();
 
-  // Feeds raw adapter stdout bytes through `JsonRpcFramer` and dispatches each
-  // complete JSON message.
+  /// @brief Feeds raw adapter stdout bytes through `JsonRpcFramer` and dispatches each complete JSON message.
   void processRawData(const QByteArray& data);
 
-  // Returns the count of incomplete framed bytes currently buffered.
+  /// @brief Returns the count of incomplete framed bytes currently buffered.
   qsizetype bufferedBytes() const { return m_framer.bufferedBytes(); }
 
-  // Returns true when opt-in `GRIDLOCK_DAP_TRACE` wire tracing is enabled.
+  /// @brief Returns true when opt-in `GRIDLOCK_DAP_TRACE` wire tracing is enabled.
   static bool isTraceLoggingEnabled();
 
-  // Cancels any active Slurm job, sends `disconnect`, and stops the adapter.
+  /// @brief Cancels any active Slurm job, sends `disconnect`, and stops the adapter.
   void terminateSession() override;
 
-  // Stops the adapter session, suppressing UI reset emissions when
-  // `silentShutdown` is true.
+  /// @brief Stops the adapter session, suppressing UI reset emissions when `silentShutdown` is true.
   void stopSession(bool silentShutdown = false);
 
-  // Dispatches a detached non-blocking `scancel <jobId>` subprocess without
-  // stalling the GUI thread.
+  /// @brief Dispatches a detached non-blocking `scancel <jobId>` subprocess without stalling the GUI thread.
   static bool cancelSlurmJobDetached(int jobId, const QString& scancelExecutable = QStringLiteral("scancel"));
 
-  // Toggles a source breakpoint at `file:line` and syncs via `setBreakpoints`.
+  /// @brief Toggles a source breakpoint at `file:line` and syncs via `setBreakpoints`.
   void toggleBreakpoint(const QString& file, int line);
-  // Requests the call stack (`stackTrace`) for `rankId`.
+  /// @brief Requests the call stack (`stackTrace`) for `rankId`.
   void requestStackTrace(int rankId);
-  // Requests variable scopes (`scopes`) for `frameId` on `rankId`.
+  /// @brief Requests variable scopes (`scopes`) for `frameId` on `rankId`.
   void requestScopes(int frameId, int rankId);
-  // Requests child variables (`variables`) for `variablesReference` on `rankId`.
+  /// @brief Requests child variables (`variables`) for `variablesReference` on `rankId`.
   void requestVariables(int rankId, int variablesReference);
 
-  // Queries local variables by requesting scopes for the cached active frame or
-  // fetching a fresh stack trace if none is cached.
+  /// @brief Queries local variables by requesting scopes for the cached active frame or fetching a fresh stack trace if none is cached.
   void requestFrameLocals(int rankId) override {
     const int activeFrame = activeFrameId(rankId);
     if (activeFrame >= 0) {
@@ -140,43 +135,39 @@ class DapCoordinator : public IBackendCoordinator {
       requestStackTrace(rankId);
     }
   }
-  // Forwards DAP `variablesReference` child expansion to `requestVariables()`.
+  /// @brief Forwards DAP `variablesReference` child expansion to `requestVariables()`.
   void requestVariablesForReference(int rankId,
                                     int variablesReference) override {
     requestVariables(rankId, variablesReference);
   }
 
-  // Expands composite `parentExpression` children on `rank` via its DAP
-  // `variablesReference`.
+  /// @brief Expands composite `parentExpression` children on `rank` via its DAP `variablesReference`.
   void requestVariableChildren(int rank, const QString& parentExpression) override;
-  // Evaluates `expression` in the active frame of `rankId`.
+  /// @brief Evaluates `expression` in the active frame of `rankId`.
   void evaluateExpression(int rankId, const QString& expression) override;
 
-  // Maximum permitted single memory read size (`32 MiB`).
+  /// @brief Maximum permitted single memory read size (`32 MiB`).
   static constexpr int kMaxDapMemoryReadBytes = 32 * 1024 * 1024;
 
-  // Reads `count` bytes from `memoryReference` on `rankId`, taking the
-  // `NativeMemoryReader` (`process_vm_readv`) fast path when `count > 1024` and
-  // a local PID is mapped.
+  /// @brief Reads `count` bytes from `memoryReference` on `rankId`, taking the `NativeMemoryReader` (`process_vm_readv`) fast path when `count > 1024` and a local PID is mapped.
   void readMemory(int rankId, const QString& memoryReference, int count) override;
 
-  // Evaluates pointer `expression` and reads a `rows x cols` double matrix for
-  // heatmap rendering.
+  /// @brief Evaluates pointer `expression` and reads a `rows x cols` double matrix for heatmap rendering.
   void requestHeatmapRender(int rankId,
                             const QString& expression,
                             int rows,
                             int cols);
 
-  // Returns the cached active DAP `frameId` for `rankId`, or `-1` if unknown.
+  /// @brief Returns the cached active DAP `frameId` for `rankId`, or `-1` if unknown.
   int activeFrameId(int rankId) const {
     return m_activeFrameIds.value(rankId, -1);
   }
 
-  // Sends DAP `next` (step over) for 1-based `threadId`.
+  /// @brief Sends DAP `next` (step over) for 1-based `threadId`.
   void stepOver(int threadId) override;
-  // Sends DAP `stepIn` for 1-based `threadId`.
+  /// @brief Sends DAP `stepIn` for 1-based `threadId`.
   void stepInto(int threadId) override;
-  // Sends DAP `stepOut` for 1-based `threadId` (`<= 0` broadcasts across ranks).
+  /// @brief Sends DAP `stepOut` for 1-based `threadId` (`<= 0` broadcasts across ranks).
   void stepOut(int threadId) override {
     if (threadId > 0) {
       if (sendRequest(QStringLiteral("stepOut"), QJsonObject{{QStringLiteral("threadId"), threadId}}) > 0) {
@@ -190,9 +181,9 @@ class DapCoordinator : public IBackendCoordinator {
     }
     if (sentAny) transitionToRunningState(-1);
   }
-  // Sends instruction-granularity DAP `stepIn` for `threadId`.
+  /// @brief Sends instruction-granularity DAP `stepIn` for `threadId`.
   void stepInstruction(int threadId) override;
-  // Sends instruction-granularity DAP `next` for `rank` (`< 0` broadcasts).
+  /// @brief Sends instruction-granularity DAP `next` for `rank` (`< 0` broadcasts).
   void nextInstruction(int rank = -1) override {
     if (rank >= 0) {
       if (sendRequest(QStringLiteral("next"), QJsonObject{{QStringLiteral("threadId"), rank + 1}, {QStringLiteral("granularity"), QStringLiteral("instruction")}}) > 0) {
@@ -208,59 +199,58 @@ class DapCoordinator : public IBackendCoordinator {
     }
     if (sentAny) transitionToRunningState(-1);
   }
-  // Executes until `filePath:line` via LLDB REPL `thread until`.
+  /// @brief Executes until `filePath:line` via LLDB REPL `thread until`.
   void runToCursor(const QString& filePath, int line, int rank = -1) override {
     if (isAdapterRunning() && !filePath.trimmed().isEmpty() && line > 0) sendDebuggerCommand((std::max)(0, rank), QStringLiteral("thread until %1").arg(line));
   }
-  // Executes until virtual `address` via LLDB REPL `thread until -a`.
+  /// @brief Executes until virtual `address` via LLDB REPL `thread until -a`.
   void runToAddress(uint64_t address, int rank = -1) override {
     if (isAdapterRunning() && address != 0ULL) sendDebuggerCommand((std::max)(0, rank), QStringLiteral("thread until -a 0x%1").arg(address, 0, 16));
   }
-  // Relocates PC to `filePath:line` via LLDB REPL `thread jump`.
+  /// @brief Relocates PC to `filePath:line` via LLDB REPL `thread jump`.
   void jumpToLocation(const QString& filePath, int line, int rank = -1) override {
     if (isAdapterRunning() && !filePath.trimmed().isEmpty() && line > 0) sendDebuggerCommand((std::max)(0, rank), QStringLiteral("thread jump --file \"%1\" --line %2").arg(filePath.trimmed()).arg(line));
   }
-  // Relocates PC to `address` via LLDB REPL `register write pc`.
+  /// @brief Relocates PC to `address` via LLDB REPL `register write pc`.
   void jumpToAddress(uint64_t address, int rank = -1) override {
     if (isAdapterRunning() && address != 0ULL) sendDebuggerCommand((std::max)(0, rank), QStringLiteral("register write pc 0x%1").arg(address, 0, 16));
   }
-  // Forces early return via LLDB REPL `thread return`.
+  /// @brief Forces early return via LLDB REPL `thread return`.
   void forceEarlyReturn(const QString& returnExpr = QString(), int rank = -1) override {
     if (!isAdapterRunning()) return;
     const QString expr = returnExpr.trimmed();
     sendDebuggerCommand((std::max)(0, rank), expr.isEmpty() ? QStringLiteral("thread return") : QStringLiteral("thread return %1").arg(expr));
   }
 
-  // Sends DAP `continue` for `threadId` (`<= 0` honors
-  // `gl_scoped_continue_rank` or resumes all threads).
+  /// @brief Sends DAP `continue` for `threadId` (`<= 0` honors `gl_scoped_continue_rank` or resumes all threads).
   void continueExecution(int threadId) override;
-  // Sends DAP `pause` for `threadId` (`<= 0` pauses all threads).
+  /// @brief Sends DAP `pause` for `threadId` (`<= 0` pauses all threads).
   void pauseExecution(int threadId) override;
-  // Sends DAP `pause` across all active ranks/threads.
+  /// @brief Sends DAP `pause` across all active ranks/threads.
   void haltAll() override {
     for (int tid = 1; tid <= (std::max)(1, m_processCount); ++tid)
       sendRequest(QStringLiteral("pause"), QJsonObject{{QStringLiteral("threadId"), tid}});
   }
-  // Pauses zero-based `rankId` (`< 0` halts all ranks).
+  /// @brief Pauses zero-based `rankId` (`< 0` halts all ranks).
   void pauseRank(int rankId) override { if (rankId < 0) haltAll(); else pauseExecution(rankId + 1); }
 
-  // Sends DAP `reverseContinue` for zero-based `rank`.
+  /// @brief Sends DAP `reverseContinue` for zero-based `rank`.
   void reverseContinue(int rank) override {
     const int targetRank = (std::max)(0, rank);
     if (sendRequest(QStringLiteral("reverseContinue"), QJsonObject{{QStringLiteral("threadId"), targetRank + 1}}) > 0) {
       transitionToRunningState(targetRank);
     }
   }
-  // Sends statement-granularity DAP `stepBack` for zero-based `rank`.
+  /// @brief Sends statement-granularity DAP `stepBack` for zero-based `rank`.
   void reverseStepOver(int rank) override {
     const int targetRank = (std::max)(0, rank);
     if (sendRequest(QStringLiteral("stepBack"), QJsonObject{{QStringLiteral("threadId"), targetRank + 1}, {QStringLiteral("granularity"), QStringLiteral("statement")}}) > 0) {
       transitionToRunningState(targetRank);
     }
   }
-  // Forwards reverse step-into to `reverseStepOver(rank)`.
+  /// @brief Forwards reverse step-into to `reverseStepOver(rank)`.
   void reverseStepInto(int rank) override { reverseStepOver(rank); }
-  // Sends instruction-granularity DAP `stepBack` for zero-based `rank`.
+  /// @brief Sends instruction-granularity DAP `stepBack` for zero-based `rank`.
   void reverseStepInstruction(int rank) override {
     const int targetRank = (std::max)(0, rank);
     if (sendRequest(QStringLiteral("stepBack"), QJsonObject{{QStringLiteral("threadId"), targetRank + 1}, {QStringLiteral("granularity"), QStringLiteral("instruction")}}) > 0) {
@@ -268,21 +258,21 @@ class DapCoordinator : public IBackendCoordinator {
     }
   }
 
-  // Launches an `lldb-dap` session for `binaryPath` across `ranks`.
+  /// @brief Launches an `lldb-dap` session for `binaryPath` across `ranks`.
   void launchParallelSession(const QString& binaryPath, int ranks) override;
-  // Launches an `lldb-dap` session with explicit `mpiArgs`.
+  /// @brief Launches an `lldb-dap` session with explicit `mpiArgs`.
   void launchParallelSession(const QString& binaryPath,
                              int ranks,
                              const QString& mpiArgs) override;
 
-  // Sets a source breakpoint at `file:line` and syncs via `setBreakpoints`.
+  /// @brief Sets a source breakpoint at `file:line` and syncs via `setBreakpoints`.
   void setBreakpoint(const QString& file,
                      int line,
                      const QString& condition = QString(),
                      int rankFilter = -1) override;
-  // Removes the source breakpoint at `file:line` and resyncs `setBreakpoints`.
+  /// @brief Removes the source breakpoint at `file:line` and resyncs `setBreakpoints`.
   void removeBreakpoint(const QString& file, int line) override;
-  // Updates ignore count and logpoint metadata and resyncs active breakpoints.
+  /// @brief Updates ignore count and logpoint metadata and resyncs active breakpoints.
   void configureBreakpointOptions(const QString& file, int line, int ignoreCount, const QString& logMessage) override {
     IBackendCoordinator::configureBreakpointOptions(file, line, ignoreCount, logMessage);
     if (file.trimmed().isEmpty() || line <= 0) return;
@@ -290,43 +280,42 @@ class DapCoordinator : public IBackendCoordinator {
       sendFileBreakpoints(file);
     }
   }
-  // Toggles breakpoint enablement and resyncs `setBreakpoints` for `filePath`.
+  /// @brief Toggles breakpoint enablement and resyncs `setBreakpoints` for `filePath`.
   void setBreakpointEnabled(const QString& filePath, int line, bool enabled) override {
     IBackendCoordinator::setBreakpointEnabled(filePath, line, enabled);
     if (!isAdapterRunning() || filePath.trimmed().isEmpty() || line <= 0) return;
     sendFileBreakpoints(filePath);
   }
-  // Inserts a temporary breakpoint fallback in DAP mode.
+  /// @brief Inserts a temporary breakpoint fallback in DAP mode.
   void insertTemporaryBreakpoint(const QString& filePath, int line, const QString& condition = QString(), int targetRank = -1) override {
     IBackendCoordinator::insertTemporaryBreakpoint(filePath, line, condition, targetRank);
     setBreakpoint(filePath, line, condition, targetRank);
   }
-  // Installs a regex symbol breakpoint via LLDB REPL `breakpoint set -r`.
+  /// @brief Installs a regex symbol breakpoint via LLDB REPL `breakpoint set -r`.
   void insertRegexBreakpoint(const QString& regexPattern) override {
     const QString pat = regexPattern.trimmed();
     if (!isAdapterRunning() || pat.isEmpty() || pat.contains(QLatin1Char('\n')) || pat.contains(QLatin1Char('\r'))) return;
     QString esc = pat; esc.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('"'), QStringLiteral("\\\""));
     sendDebuggerCommand(0, QStringLiteral("breakpoint set -r \"%1\"").arg(esc));
   }
-  // Persists hit command list metadata for DAP sessions.
+  /// @brief Persists hit command list metadata for DAP sessions.
   void setBreakpointCommands(const QString& filePath, int line, const QStringList& commands) override {
     IBackendCoordinator::setBreakpointCommands(filePath, line, commands);
   }
-  // Clears all tracked breakpoints across source files.
+  /// @brief Clears all tracked breakpoints across source files.
   void clearBreakpoints() override;
 
-  // Modifies lvalue `expression` to `newValue` via DAP `setVariable` /
-  // `setExpression`.
+  /// @brief Modifies lvalue `expression` to `newValue` via DAP `setVariable` / `setExpression`.
   void writeVariableValue(int rank, const QString& expression, const QString& newValue) override;
-  // Modifies register `regName` via LLDB REPL `register write`.
+  /// @brief Modifies register `regName` via LLDB REPL `register write`.
   void writeRegisterValue(int rank, const QString& regName, const QString& newValue) override;
-  // Returns `"lldb-dap"`.
+  /// @brief Returns `"lldb-dap"`.
   QString activeEngineName() const override {
     return QStringLiteral("lldb-dap");
   }
-  // Pre-validates `lldb-dap`/`lldb-vscode` (and MPI launcher when `ranks > 1`).
+  /// @brief Pre-validates `lldb-dap`/`lldb-vscode` (and MPI launcher when `ranks > 1`).
   bool validateLaunchEnvironment(int ranks, QString* outError = nullptr) const override;
-  // Writes raw `data` bytes to `address` via base64-encoded DAP `writeMemory`.
+  /// @brief Writes raw `data` bytes to `address` via base64-encoded DAP `writeMemory`.
   void writeMemory(int rankId, uint64_t address, const QByteArray& data) override {
     Q_UNUSED(rankId);
     if (isAdapterRunning() && !data.isEmpty()) {
@@ -335,67 +324,62 @@ class DapCoordinator : public IBackendCoordinator {
                               {QStringLiteral("data"), QString::fromLatin1(data.toBase64())}});
     }
   }
-  // Returns the OS PID mapped to `rank`, or `0` if unmapped.
+  /// @brief Returns the OS PID mapped to `rank`, or `0` if unmapped.
   qint64 pidForRank(int rank) const override {
     return static_cast<qint64>(m_rankToPid.value(rank, 0));
   }
-  // Attaches an `lldb-dap` session to running local OS process `pid`.
+  /// @brief Attaches an `lldb-dap` session to running local OS process `pid`.
   bool attachToProcess(qint64 pid) override;
-  // Attaches an `lldb-dap` session to discovered `ProcessEntry` targets.
+  /// @brief Attaches an `lldb-dap` session to discovered `ProcessEntry` targets.
   bool attachToProcesses(const QList<gridlock::ProcessEntry>& targets);
-  // Returns the target binary path for the active session.
+  /// @brief Returns the target binary path for the active session.
   QString currentBinaryPath() const override { return m_currentBinaryPath; }
-  // Returns the configured MPI rank count.
+  /// @brief Returns the configured MPI rank count.
   int processCount() const override { return m_processCount; }
-  // Queries DAP `threads` and 64-frame `stackTrace` for `rank`.
+  /// @brief Queries DAP `threads` and 64-frame `stackTrace` for `rank`.
   void requestStackAndThreads(int rank) override;
-  // Switches active DAP thread and frame on `rank`, refreshing scopes,
-  // variables, and registers.
+  /// @brief Switches active DAP thread and frame on `rank`, refreshing scopes, variables, and registers.
   void selectStackFrame(int rank, int threadId, int frameLevel) override;
-  // Sanitizes `command` via `MiSanitizer` and evaluates it in DAP `"repl"`
-  // context.
+  /// @brief Sanitizes `command` via `MiSanitizer` and evaluates it in DAP `"repl"` context.
   void sendDebuggerCommand(int rank, const QString& command) override;
-  // Queries `dataBreakpointInfo` and arms a DAP hardware data breakpoint.
+  /// @brief Queries `dataBreakpointInfo` and arms a DAP hardware data breakpoint.
   void setDataWatchpoint(const QString& expression,
                          WatchpointAccessMode mode,
                          int rankFilter = -1) override;
-  // Removes an active DAP hardware data breakpoint matching `expression`.
+  /// @brief Removes an active DAP hardware data breakpoint matching `expression`.
   void removeDataWatchpoint(const QString& expression) override;
-  // Unsupported no-op under `lldb-dap` (advertised via `BackendCapabilities`).
+  /// @brief Unsupported no-op under `lldb-dap` (advertised via `BackendCapabilities`).
   void setSignalDisposition(const QString& signalName, SignalDispositionFlags flags) override;
-  // Unsupported no-op under `lldb-dap`.
+  /// @brief Unsupported no-op under `lldb-dap`.
   void requestSignalDispositions() override;
-  // Unsupported no-op under `lldb-dap`.
+  /// @brief Unsupported no-op under `lldb-dap`.
   void insertCatchpoint(const CatchpointSpec& spec) override;
-  // Unsupported no-op under `lldb-dap`.
+  /// @brief Unsupported no-op under `lldb-dap`.
   void removeCatchpoint(int gdbId) override;
 
-  // Dispatches an asynchronous `NativeMemoryReader::readDoubles()` read on a
-  // worker thread guarded by `QPointer<DapCoordinator>` and
-  // `Qt::QueuedConnection` so destroying the coordinator mid-read is safe.
+  /// @brief Dispatches an asynchronous `NativeMemoryReader::readDoubles()` read on a worker thread guarded by `QPointer<DapCoordinator>` and `Qt::QueuedConnection` so destroying the coordinator mid-read is safe.
   void dispatchAsyncHeatmapRead(pid_t pid, uintptr_t baseAddress, int rows, int cols);
 
  signals:
-  // Emitted when `rankId` halts due to `reason` (`"breakpoint"`, `"step"`,
-  // etc.).
+  /// @brief Emitted when `rankId` halts due to `reason` (`"breakpoint"`, `"step"`, etc.).
   void executionStopped(int rankId, const QString& reason);
-  // Emitted for every parsed DAP JSON message received from the adapter.
+  /// @brief Emitted for every parsed DAP JSON message received from the adapter.
   void messageReceived(const QJsonObject& message);
-  // Emitted when `scopes` arrive for `rankId`.
+  /// @brief Emitted when `scopes` arrive for `rankId`.
   void scopesUpdated(int rankId, const QJsonArray& scopes);
-  // Emitted when `variables` arrive for `parentVarRef` on `rankId`.
+  /// @brief Emitted when `variables` arrive for `parentVarRef` on `rankId`.
   void localsUpdated(int rankId, int parentVarRef, const QJsonArray& variables);
-  // Emitted when an async heatmap `double` matrix read completes.
+  /// @brief Emitted when an async heatmap `double` matrix read completes.
   void heatmapDataReady(const std::vector<double>& data, int rows, int cols);
-  // Emitted once the child adapter process enters `Running` state.
+  /// @brief Emitted once the child adapter process enters `Running` state.
   void adapterStarted();
-  // Emitted when the child adapter process exits.
+  /// @brief Emitted when the child adapter process exits.
   void adapterExited(int exitCode, QProcess::ExitStatus exitStatus);
-  // Emitted on `QProcess` launch, framing, or transport error.
+  /// @brief Emitted on `QProcess` launch, framing, or transport error.
   void errorOccurred(const QString& errorString);
-  // Emitted when a pending outbound DAP request expires without a response.
+  /// @brief Emitted when a pending outbound DAP request expires without a response.
   void requestTimedOut(int seq, const QString& command, const QString& errorMessage);
-  // Emitted whenever `m_state` transitions to `newState`.
+  /// @brief Emitted whenever `m_state` transitions to `newState`.
   void stateChanged(SessionState newState);
 
  private slots:
@@ -404,22 +388,22 @@ class DapCoordinator : public IBackendCoordinator {
   void handleProcessFinished(int exitCode, QProcess::ExitStatus exitStatus);
 
  protected slots:
-  // Dispatches a parsed DAP `response` or `event` JSON object on the GUI thread.
+  /// @brief Dispatches a parsed DAP `response` or `event` JSON object on the GUI thread.
   void handleMessage(const QJsonObject& message);
 
  protected:
-  // Frames `message` with `Content-Length` and writes it to the adapter.
+  /// @brief Frames `message` with `Content-Length` and writes it to the adapter.
   virtual void sendRawMessage(const QJsonObject& message);
-  // Returns true when the child adapter process is currently running.
+  /// @brief Returns true when the child adapter process is currently running.
   virtual bool isAdapterRunning() const;
-  // Writes raw framed bytes to the adapter's stdin pipe.
+  /// @brief Writes raw framed bytes to the adapter's stdin pipe.
   virtual void writeToAdapter(const QByteArray& data);
 
-  // Current session lifecycle state.
+  /// @brief Current session lifecycle state.
   SessionState m_state = SessionState::Disconnected;
-  // Number of MPI ranks configured for this session.
+  /// @brief Number of MPI ranks configured for this session.
   int m_processCount = 0;
-  // Maps zero-based rank ID to OS `pid_t`.
+  /// @brief Maps zero-based rank ID to OS `pid_t`.
   QHash<int, pid_t> m_rankToPid;
 
  private:

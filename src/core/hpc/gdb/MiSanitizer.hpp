@@ -1,10 +1,5 @@
-// Defensive sanitizer for untrusted or deeply nested GDB/MI records and user
-// watch/console expressions.
-//
-// Enforces hard ceilings on payload length (`MAX_PAYLOAD_BYTES`) and tuple/list
-// nesting depth (`MAX_MI_NESTING_DEPTH`), rejects embedded NUL bytes, newline
-// command chaining, and shell metacharacters, and hex-escapes control bytes
-// prior to downstream MI parsing.
+/// @file MiSanitizer.hpp
+/// @brief Defensive sanitizer for untrusted or deeply nested GDB/MI records and user watch/console expressions.
 
 #pragma once
 
@@ -14,33 +9,36 @@
 
 namespace gridlock::core {
 
-// Validates and scrubs raw GDB/MI response strings and user-supplied debugger
-// expressions against parser exhaustion and command injection.
+/// @brief Validates and scrubs raw GDB/MI response strings and user-supplied debugger expressions against parser exhaustion and command injection.
+/// @par Safety Ceilings
+/// Enforces hard ceilings on payload length (`MAX_PAYLOAD_BYTES`) and tuple/list nesting depth
+/// (`MAX_MI_NESTING_DEPTH`), rejects embedded NUL bytes, newline command chaining, and shell
+/// metacharacters, and hex-escapes control bytes prior to downstream MI parsing.
 class MiSanitizer {
  public:
-  // Maximum permitted `{` / `[` nesting depth before an MI packet is dropped.
+  /// @brief Maximum permitted `{` / `[` nesting depth before an MI packet is dropped.
   static constexpr size_t MAX_MI_NESTING_DEPTH = 32;
-  // Maximum permitted byte length of a single MI record before truncation.
+  /// @brief Maximum permitted byte length of a single MI record before truncation.
   static constexpr size_t MAX_PAYLOAD_BYTES = 65536;
 
-  // Outcome of sanitizing a raw GDB/MI line or expression.
+  /// @brief Outcome of sanitizing a raw GDB/MI line or expression.
   struct SanitizationResult {
-    // Scrubbed payload safe for downstream MI or REPL handling.
+    /// @brief Scrubbed payload safe for downstream MI or REPL handling.
     std::string sanitizedPayload;
-    // True if the input exceeded `MAX_PAYLOAD_BYTES` and was truncated.
+    /// @brief True if the input exceeded `MAX_PAYLOAD_BYTES` and was truncated.
     bool wasTruncated = false;
-    // True if the packet was rejected entirely.
+    /// @brief True if the packet was rejected entirely.
     bool dropped = false;
-    // True if tuple/list nesting exceeded `MAX_MI_NESTING_DEPTH`.
+    /// @brief True if tuple/list nesting exceeded `MAX_MI_NESTING_DEPTH`.
     bool depthExceeded = false;
   };
 
-  // Sanitizes `payload` by truncating oversized inputs and rejecting excessive
-  // nesting, embedded NUL bytes, shell metacharacters, and newline chaining.
+  /// @brief Sanitizes `payload` by truncating oversized inputs and rejecting excessive nesting, embedded NUL bytes, shell metacharacters, and newline chaining.
+  /// @param payload Raw GDB/MI response record or expression string view.
+  /// @returns Sanitization result with scrubbed text and rejection flags.
   static SanitizationResult sanitize(std::string_view payload);
 
-  // Returns true when `input` is free of NUL bytes, newlines, ASCII control
-  // characters, and shell metacharacters and is safe for GDB/MI interpolation.
+  /// @brief Returns true when `input` is free of NUL bytes, newlines, ASCII control characters, and shell metacharacters and is safe for GDB/MI interpolation.
   static bool isSafeUserInput(std::string_view input);
 };
 

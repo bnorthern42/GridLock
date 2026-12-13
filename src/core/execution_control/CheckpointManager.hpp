@@ -1,6 +1,5 @@
-// Decoupled per-rank Copy-on-Write (`fork`) checkpoint manager supporting
-// event-triggered snapshots, originating event-point metadata, and bounded
-// rolling retention per rank.
+/// @file CheckpointManager.hpp
+/// @brief Decoupled per-rank Copy-on-Write (`fork`) checkpoint manager supporting event-triggered snapshots, originating event-point metadata, and bounded rolling retention per rank.
 
 #pragma once
 
@@ -17,84 +16,90 @@
 
 namespace gridlock::core::execution {
 
-// Metadata record for a per-rank Copy-on-Write checkpoint triggered by an event
-// point or user action.
+/// @brief Metadata record for a per-rank Copy-on-Write checkpoint triggered by an event point or user action.
 struct EventCheckpointRecord {
-  // Local monotonic GridLock checkpoint ID.
+  /// @brief Local monotonic GridLock checkpoint ID.
   int checkpointId = 0;
-  // Actual per-rank GDB checkpoint ID correlated from
-  // `IBackendCoordinator::checkpointsReady` (`-1` while pending correlation).
+  /// @brief Actual per-rank GDB checkpoint ID correlated from `IBackendCoordinator::checkpointsReady` (`-1` while pending correlation).
   int backendCheckpointId = -1;
-  // Originating `EventPointSpec::id` (`0` for manual checkpoints).
+  /// @brief Originating `EventPointSpec::id` (`0` for manual checkpoints).
   uint64_t eventPointId = 0;
-  // Originating event point short code (`BP-1`, etc.).
+  /// @brief Originating event point short code (`BP-1`, etc.).
   QString eventPointCode;
-  // Target zero-based MPI rank.
+  /// @brief Target zero-based MPI rank.
   int rank = 0;
-  // Creation epoch timestamp in milliseconds.
+  /// @brief Creation epoch timestamp in milliseconds.
   qint64 timestampMs = 0;
-  // Source `file:line` or symbol where the checkpoint was captured.
+  /// @brief Source `file:line` or symbol where the checkpoint was captured.
   QString callsite;
-  // User or event-generated note identifying the snapshot.
+  /// @brief User or event-generated note identifying the snapshot.
   QString note;
 };
 
-// Tracks per-rank Linux `fork` Copy-on-Write process checkpoints with rolling
-// retention caps so periodic event-triggered checkpoints never exhaust host
-// memory or PID tables.
-//
-// Because GDB assigns checkpoint IDs asynchronously after `checkpoint` executes,
-// `CheckpointManager` listens to `IBackendCoordinator::checkpointsReady()`,
-// correlates backend checkpoint IDs onto `EventCheckpointRecord`, and dispatches
-// deferred `deleteCheckpoint()` evictions once the backend confirms IDs.
+/// @brief Tracks per-rank Linux `fork` Copy-on-Write process checkpoints with rolling retention caps.
+/// @par State & Protocol Invariants
+/// Because GDB assigns checkpoint IDs asynchronously after `checkpoint` executes,
+/// `CheckpointManager` listens to `IBackendCoordinator::checkpointsReady()`, correlates backend
+/// checkpoint IDs onto `EventCheckpointRecord`, and dispatches deferred `deleteCheckpoint()`
+/// evictions once the backend confirms IDs so periodic checkpoints never exhaust PID tables.
 class CheckpointManager : public QObject {
   Q_OBJECT
 
  public:
-  // Constructs a checkpoint manager owned by `parent`.
+  /// @brief Constructs a checkpoint manager owned by `parent`.
+  /// @param parent Optional Qt parent object.
   explicit CheckpointManager(QObject* parent = nullptr);
 
-  // Default virtual destructor.
+  /// @brief Default virtual destructor.
   ~CheckpointManager() override = default;
 
-  // Returns the process-wide shared `CheckpointManager` singleton.
+  /// @brief Returns the process-wide shared `CheckpointManager` singleton.
   static CheckpointManager& instance();
 
-  // Binds `coordinator` and connects to its `checkpointsReady` signal for
-  // backend ID correlation and eviction.
+  /// @brief Binds `coordinator` and connects to its `checkpointsReady` signal for backend ID correlation and eviction.
+  /// @param coordinator Active backend coordinator or null to unbind.
   void setCoordinator(IBackendCoordinator* coordinator);
 
-  // Returns the currently bound `IBackendCoordinator`, or null if unbound.
+  /// @brief Returns the currently bound `IBackendCoordinator`, or null if unbound.
   [[nodiscard]] IBackendCoordinator* coordinator() const noexcept { return m_coordinator.data(); }
 
-  // Configures the maximum retained checkpoints per rank (clamped to `>= 1`).
+  /// @brief Configures the maximum retained checkpoints per rank (clamped to `>= 1`).
+  /// @param maxCount Maximum retained checkpoints per MPI rank.
   void setMaxRetainedPerRank(int maxCount);
 
-  // Returns the rolling retention cap per rank (`16` by default).
+  /// @brief Returns the rolling retention cap per rank (`16` by default).
   [[nodiscard]] int maxRetainedPerRank() const noexcept { return m_maxRetainedPerRank; }
 
-  // Creates a per-rank CoW checkpoint via `IBackendCoordinator::createCheckpoint`
-  // and evicts the oldest checkpoint for `rank` when exceeding
-  // `maxRetainedPerRank()`, returning the local `checkpointId`.
+  /// @brief Creates a per-rank CoW checkpoint via `IBackendCoordinator::createCheckpoint` and evicts the oldest checkpoint when exceeding `maxRetainedPerRank()`.
+  /// @param eventPointId Originating event point ID (`0` if manual).
+  /// @param eventPointCode Short event point code (for example `"BP-1"`).
+  /// @param rank Target zero-based MPI rank.
+  /// @param callsite Source `file:line` or symbol label.
+  /// @param note Optional descriptive note.
+  /// @returns Local monotonic `checkpointId` assigned to the new record.
   int createEventTriggeredCheckpoint(uint64_t eventPointId,
                                      const QString& eventPointCode,
                                      int rank,
                                      const QString& callsite,
                                      const QString& note = QString());
 
-  // Returns all retained checkpoint records across every rank.
+  /// @brief Returns all retained checkpoint records across every rank.
   [[nodiscard]] QVector<EventCheckpointRecord> records() const { return m_records; }
 
-  // Returns all retained checkpoint records belonging to `rank`.
+  /// @brief Returns all retained checkpoint records belonging to `rank`.
+  /// @param rank Target zero-based MPI rank.
+  /// @returns Ordered checkpoint records for `rank`.
   [[nodiscard]] QVector<EventCheckpointRecord> recordsForRank(int rank) const;
 
-  // Clears all tracked checkpoint records and pending eviction queues.
+  /// @brief Clears all tracked checkpoint records and pending eviction queues.
   void clear();
 
  signals:
-  // Emitted whenever checkpoints are created, correlated, evicted, or cleared.
+  /// @brief Emitted whenever checkpoints are created, correlated, evicted, or cleared.
   void checkpointsChanged();
-  // Emitted immediately after a new `EventCheckpointRecord` is registered.
+
+  /// @brief Emitted immediately after a new `EventCheckpointRecord` is registered.
+  /// @param record Newly created checkpoint record.
   void checkpointCreated(const gridlock::core::execution::EventCheckpointRecord& record);
 
  private:

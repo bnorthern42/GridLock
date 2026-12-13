@@ -1,6 +1,5 @@
-// Source-language detection (Fortran vs. C/C++), 1-based array slicing,
-// Fortran GDB array type/bounds parsing, and column-major / row-major linear
-// indexing helpers.
+/// @file LanguageExpressionHelper.hpp
+/// @brief Source-language detection (Fortran vs. C/C++), 1-based array slicing, Fortran GDB array type/bounds parsing, and column-major / row-major linear indexing helpers.
 
 #pragma once
 
@@ -16,43 +15,41 @@
 
 namespace gridlock {
 
-// Active stack-frame programming language resolved from GDB/MI
-// `-gdb-show language` output and source file extensions.
+/// @brief Active stack-frame programming language resolved from GDB/MI `-gdb-show language` output and source file extensions.
 enum class SourceLanguage {
-  // Unresolved language; defaults to C/C++ 0-based row-major conventions.
+  /// @brief Unresolved language; defaults to C/C++ 0-based row-major conventions.
   Unknown = 0,
-  // C frame (0-based, row-major).
+  /// @brief C frame (0-based, row-major).
   C = 1,
-  // C++ frame (0-based, row-major).
+  /// @brief C++ frame (0-based, row-major).
   Cpp = 2,
-  // Fortran (`gfortran`/`ifx`) frame (1-based, column-major).
+  /// @brief Fortran (`gfortran`/`ifx`) frame (1-based, column-major).
   Fortran = 3
 };
 
-// Inclusive lower and upper bounds for one Fortran array dimension.
+/// @brief Inclusive lower and upper bounds for one Fortran array dimension.
 struct FortranArrayDimension {
-  // Inclusive lower bound (defaults to `1` in Fortran).
+  /// @brief Inclusive lower bound (defaults to `1` in Fortran).
   int lowerBound = 1;
-  // Inclusive upper bound.
+  /// @brief Inclusive upper bound.
   int upperBound = 1;
 
-  // Returns the non-negative element count along this dimension.
+  /// @brief Returns the non-negative element count along this dimension.
   int extent() const {
     return (upperBound >= lowerBound) ? (upperBound - lowerBound + 1) : 0;
   }
 };
 
-// Parsed GDB Fortran array type signature (such as `real(kind=8) (10,20)` or
-// `integer(kind=4) (0:9,1:5)`).
+/// @brief Parsed GDB Fortran array type signature (such as `real(kind=8) (10,20)` or `integer(kind=4) (0:9,1:5)`).
 struct FortranArrayTypeInfo {
-  // True when the GDB type string matched a valid Fortran array declaration.
+  /// @brief True when the GDB type string matched a valid Fortran array declaration.
   bool isFortranArray = false;
-  // Base Fortran element type (for example `"real(kind=8)"`).
+  /// @brief Base Fortran element type (for example `"real(kind=8)"`).
   QString elementType;
-  // Ordered dimension bounds `(dim1, dim2, ...)`.
+  /// @brief Ordered dimension bounds `(dim1, dim2, ...)`.
   QVector<FortranArrayDimension> dims;
 
-  // Returns the product of all dimension extents, or `0` if invalid or empty.
+  /// @brief Returns the product of all dimension extents, or `0` if invalid or empty.
   uint64_t totalElements() const {
     if (!isFortranArray || dims.isEmpty()) return 0u;
     uint64_t total = 1u;
@@ -65,8 +62,7 @@ struct FortranArrayTypeInfo {
   }
 };
 
-// Returns a compact UI badge label describing indexing and layout conventions
-// for `lang`.
+/// @brief Returns a compact UI badge label describing indexing and layout conventions for `lang`.
 inline QString sourceLanguageLabel(SourceLanguage lang) {
   if (lang == SourceLanguage::Fortran) {
     return QStringLiteral("Fortran (1-based, column-major)");
@@ -74,8 +70,7 @@ inline QString sourceLanguageLabel(SourceLanguage lang) {
   return QStringLiteral("C/C++ (0-based, row-major)");
 }
 
-// Infers `SourceLanguage` from `filePath`'s extension (`.f90`, `.F90`, `.for`,
-// `.c`, `.cpp`, `.cu`, etc.).
+/// @brief Infers `SourceLanguage` from `filePath`'s extension (`.f90`, `.F90`, `.for`, `.c`, `.cpp`, `.cu`, etc.).
 inline SourceLanguage detectSourceLanguageFromFile(const QString& filePath) {
   const QString ext = QFileInfo(filePath.trimmed()).suffix().toLower();
   if (ext.isEmpty()) return SourceLanguage::Unknown;
@@ -93,9 +88,7 @@ inline SourceLanguage detectSourceLanguageFromFile(const QString& filePath) {
   return SourceLanguage::Unknown;
 }
 
-// Resolves `SourceLanguage` from GDB/MI `-gdb-show language` output, falling
-// back to `detectSourceLanguageFromFile(activeFilePath)` when GDB reports
-// `"auto"` or `"unknown"`.
+/// @brief Resolves `SourceLanguage` from GDB/MI `-gdb-show language` output, falling back to `detectSourceLanguageFromFile(activeFilePath)` when GDB reports `"auto"` or `"unknown"`.
 inline SourceLanguage detectSourceLanguageFromGdbShow(const QString& gdbShowValue,
                                                       const QString& activeFilePath = QString()) {
   const QString lower = gdbShowValue.trimmed().toLower();
@@ -112,9 +105,7 @@ inline SourceLanguage detectSourceLanguageFromGdbShow(const QString& gdbShowValu
   return SourceLanguage::Unknown;
 }
 
-// Parses GDB Fortran array type strings (`real(kind=8) (10,20)`,
-// `integer(kind=4) (0:9,1:5)`, `double precision (4, 8)`, `real*8 (16)`) while
-// rejecting C/C++ function signatures and scalar kind specifiers.
+/// @brief Parses GDB Fortran array type strings (`real(kind=8) (10,20)`, `integer(kind=4) (0:9,1:5)`, `double precision (4, 8)`, `real*8 (16)`) while rejecting C/C++ function signatures and scalar kind specifiers.
 inline FortranArrayTypeInfo parseFortranArrayType(const QString& gdbTypeString) {
   FortranArrayTypeInfo info;
   const QString trimmed = gdbTypeString.trimmed();
@@ -173,8 +164,7 @@ inline FortranArrayTypeInfo parseFortranArrayType(const QString& gdbTypeString) 
   return info;
 }
 
-// Computes an N-D Fortran column-major 0-based linear offset
-// (`sum_d coord_d * prod_{k < d} dim_k`).
+/// @brief Computes an N-D Fortran column-major 0-based linear offset (`sum_d coord_d * prod_{k < d} dim_k`).
 inline uint64_t computeColumnMajorLinearIndex(const QVector<int>& zeroBasedCoords,
                                               const QVector<int>& dims) {
   if (zeroBasedCoords.size() != dims.size() || dims.isEmpty()) return 0u;
@@ -189,8 +179,7 @@ inline uint64_t computeColumnMajorLinearIndex(const QVector<int>& zeroBasedCoord
   return linear;
 }
 
-// Computes an N-D C/C++ row-major 0-based linear offset
-// (`sum_d coord_d * prod_{k > d} dim_k`).
+/// @brief Computes an N-D C/C++ row-major 0-based linear offset (`sum_d coord_d * prod_{k > d} dim_k`).
 inline uint64_t computeRowMajorLinearIndex(const QVector<int>& zeroBasedCoords,
                                            const QVector<int>& dims) {
   if (zeroBasedCoords.size() != dims.size() || dims.isEmpty()) return 0u;
@@ -205,9 +194,7 @@ inline uint64_t computeRowMajorLinearIndex(const QVector<int>& zeroBasedCoords,
   return linear;
 }
 
-// Formats a 1D array slice expression for GDB evaluation: Fortran inclusive
-// `sym(start:end[:stride])` using `lowerBound`, or C/C++ `sym[offset]@count` /
-// `sym[offset:end:stride]`.
+/// @brief Formats a 1D array slice expression for GDB evaluation: Fortran inclusive `sym(start:end[:stride])` using `lowerBound`, or C/C++ `sym[offset]@count` / `sym[offset:end:stride]`.
 inline QString formatArraySliceExpression(const QString& symbol,
                                           int zeroBasedOffset,
                                           int count,
@@ -233,8 +220,7 @@ inline QString formatArraySliceExpression(const QString& symbol,
   return QStringLiteral("%1[%2]@%3").arg(sym).arg(safeOff).arg(safeCnt);
 }
 
-// Formats a 2D array slice expression (`symbol(r1:r2, c1:c2)` in Fortran, or
-// C/C++ `[r0:rEnd][c0:cEnd]` / `[r0][c0]@cCnt`).
+/// @brief Formats a 2D array slice expression (`symbol(r1:r2, c1:c2)` in Fortran, or C/C++ `[r0:rEnd][c0:cEnd]` / `[r0][c0]@cCnt`).
 inline QString format2DArraySliceExpression(const QString& symbol,
                                             int zeroBasedRowOffset,
                                             int rowCount,
@@ -263,8 +249,7 @@ inline QString format2DArraySliceExpression(const QString& symbol,
   return QStringLiteral("%1[%2][%3]@%4").arg(sym).arg(r0).arg(c0).arg(cCnt);
 }
 
-// Formats the base-address expression passed to `-data-read-memory-bytes`,
-// emitting `&(arr)` in Fortran frames instead of C-style `&(arr)[0]`.
+/// @brief Formats the base-address expression passed to `-data-read-memory-bytes`, emitting `&(arr)` in Fortran frames instead of C-style `&(arr)[0]`.
 inline QString formatArrayBaseAddressExpression(const QString& baseExpr, SourceLanguage lang) {
   const QString trimmed = baseExpr.trimmed();
   if (trimmed.isEmpty() || trimmed.startsWith(QLatin1Char('&')) ||
@@ -277,9 +262,7 @@ inline QString formatArrayBaseAddressExpression(const QString& baseExpr, SourceL
   return QStringLiteral("&(%1)[0]").arg(trimmed);
 }
 
-// Parses Fortran 1-based inclusive slice syntax `arr(start:end[:stride])` or
-// 2D `mat(r1:r2, c1:c2)` into 0-based internal offsets, strides, and element
-// counts written to the optional non-null output pointers.
+/// @brief Parses Fortran 1-based inclusive slice syntax `arr(start:end[:stride])` or 2D `mat(r1:r2, c1:c2)` into 0-based internal offsets, strides, and element counts written to the optional non-null output pointers.
 inline bool parseFortranSliceSuffix(const QString& expression,
                                     QString* outBase,
                                     int* outOffset0,

@@ -1,18 +1,17 @@
-// Embedded standalone C99/GNU C source for GridLock's lightweight `LD_PRELOAD`
-// heap caller-attribution interposer (`>= 4 KB` allocations).
+/// @file GridlockMemtrackSource.hpp
+/// @brief Embedded standalone C99/GNU C source for GridLock's lightweight `LD_PRELOAD` heap caller-attribution interposer (`>= 4 KB` allocations).
 
 #pragma once
 
 namespace gridlock::core {
 
-// Returns the standalone C source compiled on demand into
-// `/tmp/gridlock_memtrack_v2_<uid>.so` for live memory-profiler attribution.
-//
-// The embedded interposer hooks `malloc`, `calloc`, `realloc`, and `free` for
-// allocations of at least 4096 bytes, captures shallow caller backtraces via
-// `_Unwind_Backtrace`, uses a static bootstrap arena during `dlsym`
-// initialization to avoid recursion, and periodically flushes per-caller live
-// and peak byte buckets to a sidecar telemetry file read by `ProcSmapsCollector`.
+/// @brief Returns the standalone C source compiled on demand into `/tmp/gridlock_memtrack_v2_<uid>.so` for live memory-profiler attribution.
+/// @par Interposer Architecture
+/// Hooks `malloc`, `calloc`, `realloc`, and `free` for allocations of at least 4096 bytes, captures
+/// shallow caller backtraces via `_Unwind_Backtrace`, uses a static bootstrap arena during `dlsym`
+/// initialization to avoid recursion, and periodically flushes per-caller live and peak byte
+/// buckets to a sidecar telemetry file read by `ProcSmapsCollector`.
+/// @returns NUL-terminated C99/GNU C source string.
 inline const char* preloadTrackerCSource() {
   return R"C_SRC(
 // Lightweight >=4 KB malloc/calloc/realloc/free caller-attribution preload library.
