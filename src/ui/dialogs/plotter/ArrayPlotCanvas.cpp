@@ -9,12 +9,10 @@
 #include <algorithm>
 #include <cmath>
 
+#include <QFontMetrics>
 #include <QPainter>
 #include <QPainterPath>
-#include <QRegularExpression>
-#include <QSet>
 
-#include "../../../core/hpc/gdb/LanguageExpressionHelper.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include <utility>
 
@@ -47,123 +45,12 @@ QString formatAxisValue(double displayVal, bool logScale) {
 
 }  // namespace
 
-ArraySliceSpec parseArraySliceExpression(const QString& expression) {
-    ArraySliceSpec spec;
-    const QString trimmed = expression.trimmed();
-    spec.baseExpression = trimmed;
-    if (trimmed.isEmpty()) return spec;
-    if (trimmed.endsWith(QLatin1Char(')'))) {
-        spec.hasSlice = gridlock::parseFortranSliceSuffix(
-            trimmed, &spec.baseExpression, &spec.offset, &spec.count, &spec.stride,
-            &spec.sliceRows, &spec.sliceCols, &spec.sliceRowOffset, &spec.sliceColOffset);
-        return spec;
-    }
-    if (!trimmed.endsWith(QLatin1Char(']'))) return spec;
-
-    const int openIdx = trimmed.lastIndexOf(QLatin1Char('['));
-    if (openIdx <= 0) return spec;
-
-    const QString inside = trimmed.mid(openIdx + 1, trimmed.size() - openIdx - 2).trimmed();
-    const QString base = trimmed.left(openIdx).trimmed();
-    if (base.isEmpty()) return spec;
-
-    // 1. Inclusive range syntax: `expr[start..end]` (optional `:stride`).
-    static const QRegularExpression kRangeRe(
-        QStringLiteral(R"(^\s*(\d+)\s*\.\.\s*(\d+)(?:\s*:\s*(\d+))?\s*$)"));
-    const QRegularExpressionMatch rm = kRangeRe.match(inside);
-    if (rm.hasMatch()) {
-        bool startOk = false, endOk = false, strideOk = true;
-        const int startRaw = rm.captured(1).toInt(&startOk);
-        const int endRaw = rm.captured(2).toInt(&endOk);
-        const int strideRaw = rm.captured(3).isEmpty() ? 1 : rm.captured(3).toInt(&strideOk);
-        if (!startOk || !endOk || !strideOk || startRaw < 0 || endRaw < 0 || strideRaw < 0) return spec;
-        const int start = (std::max)(0, startRaw);
-        const int end = (std::max)(start, endRaw);
-        const int stride = (std::max)(1, strideRaw);
-        const qint64 span = static_cast<qint64>(end) - static_cast<qint64>(start);
-        const qint64 count64 = span / static_cast<qint64>(stride) + 1;
-        spec.baseExpression = base;
-        spec.offset = start;
-        spec.stride = stride;
-        spec.count = static_cast<int>((std::min)(count64, static_cast<qint64>((std::numeric_limits<int>::max)())));
-        spec.hasSlice = true;
-        return spec;
-    }
-
-    // 2. Python/NumPy slice syntax: `expr[start:end]` or `expr[start:end:stride]`.
-    if (!inside.contains(QLatin1Char(':'))) return spec;
-    const QStringList parts = inside.split(QLatin1Char(':'));
-    if (parts.size() < 2 || parts.size() > 3) return spec;
-
-    auto parseOptInt = [](const QString& token, bool* hasVal, int* outVal) -> bool {
-        const QString t = token.trimmed();
-        if (t.isEmpty()) { *hasVal = false; return true; }
-        bool ok = false;
-        const int v = t.toInt(&ok);
-        if (!ok || v < 0) return false;
-        *hasVal = true; *outVal = v;
-        return true;
-    };
-
-    bool hasStart = false, hasEnd = false, hasStride = false;
-    int start = 0, end = 0, stride = 1;
-    if (!parseOptInt(parts[0], &hasStart, &start) || !parseOptInt(parts[1], &hasEnd, &end)) return spec;
-    if (parts.size() == 3 && !parseOptInt(parts[2], &hasStride, &stride)) return spec;
-    stride = hasStride ? (std::max)(1, stride) : 1;
-    start = hasStart ? (std::max)(0, start) : 0;
-    spec.baseExpression = base;
-    spec.offset = start;
-    spec.stride = stride;
-    const qint64 span = static_cast<qint64>(end) - static_cast<qint64>(start);
-    spec.count = hasEnd ? ((end > start) ? static_cast<int>((span - 1) / stride + 1) : 1) : 0;
-    spec.hasSlice = true;
-    return spec;
-}
-
-QVector<int> parseRankSubset(const QString& spec, int totalRanks) {
-    const QString trimmed = spec.trimmed();
-    QVector<int> result;
-    const bool hasTotal = (totalRanks > 0);
-    const int upperLimit = hasTotal ? (totalRanks - 1) : 63;
-
-    if (trimmed.isEmpty() || trimmed.compare(QStringLiteral("all"), Qt::CaseInsensitive) == 0 ||
-        trimmed == QStringLiteral("*")) {
-        const int n = hasTotal ? totalRanks : 4;
-        result.reserve(n);
-        for (int r = 0; r < n; ++r) result.append(r);
-        return result;
-    }
-
-    QSet<int> unique;
-    static const QRegularExpression kTokenRangeRe(QStringLiteral(R"(^\s*(\d+)\s*(?:\.\.|-)\s*(\d+)\s*$)"));
-    for (const QString& rawTok : trimmed.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        const QString tok = rawTok.trimmed();
-        const QRegularExpressionMatch m = kTokenRangeRe.match(tok);
-        if (m.hasMatch()) {
-            int a = m.captured(1).toInt();
-            int b = m.captured(2).toInt();
-            if (a > b) std::swap(a, b);
-            a = std::clamp(a, 0, upperLimit);
-            b = std::clamp(b, 0, upperLimit);
-            for (int r = a; r <= b; ++r) unique.insert(r);
-        } else {
-            bool ok = false;
-            const int r = tok.toInt(&ok);
-            if (ok && r >= 0 && r <= upperLimit) unique.insert(r);
-        }
-    }
-
-    for (int r : unique) result.append(r);
-    std::sort(result.begin(), result.end());
-    if (result.isEmpty()) result.append(0);
-    return result;
-}
-
 ArrayPlotCanvas::ArrayPlotCanvas(ArrayPlotDialog* owner)
     : QWidget(owner), m_owner(owner) {
     setObjectName(QStringLiteral("arrayPlotCanvas"));
+    setFocusPolicy(Qt::StrongFocus);
     setMouseTracking(true);
-    setMinimumSize(540, 300);
+    setMinimumSize(460, 260);
 }
 
 QColor ArrayPlotCanvas::sampleColormap(double t, int colormapId) {
@@ -189,12 +76,20 @@ QColor ArrayPlotCanvas::sampleColormap(double t, int colormapId) {
 }
 
 QColor ArrayPlotCanvas::rankOverlayColor(int rankId, bool isFocused) {
-    if (isFocused) return QColor(QStringLiteral("#38bdf8"));
-    static const QColor kRankPalette[6] = {
+    const bool isDark = gridlock::core::ThemeManager::activePalette().isDark;
+    if (isFocused) {
+        return QColor(isDark ? QStringLiteral("#38bdf8") : QStringLiteral("#0369a1"));
+    }
+    static const QColor kDarkPalette[6] = {
         QColor(QStringLiteral("#34d399")), QColor(QStringLiteral("#a78bfa")),
         QColor(QStringLiteral("#fbbf24")), QColor(QStringLiteral("#f472b6")),
         QColor(QStringLiteral("#60a5fa")), QColor(QStringLiteral("#fb923c"))};
-    return kRankPalette[(std::max)(0, rankId) % 6];
+    static const QColor kLightPalette[6] = {
+        QColor(QStringLiteral("#047857")), QColor(QStringLiteral("#6d28d9")),
+        QColor(QStringLiteral("#b45309")), QColor(QStringLiteral("#be185d")),
+        QColor(QStringLiteral("#1d4ed8")), QColor(QStringLiteral("#c2410c"))};
+    const int idx = (std::max)(0, rankId) % 6;
+    return isDark ? kDarkPalette[idx] : kLightPalette[idx];
 }
 
 void ArrayPlotCanvas::setLogScale(bool enabled) {
@@ -207,6 +102,7 @@ void ArrayPlotCanvas::resetZoom() {
     const bool wasZoomed = m_zoomed;
     m_zoomed = false; m_isDraggingZoom = false; m_hasZoomValY = false;
     m_zoomXMin = m_zoomXMax = m_zoomYMin = m_zoomYMax = 0;
+    m_keyboardCursorIdx = -1;
     if (wasZoomed) emit zoomChanged(false);
     update();
 }
@@ -241,7 +137,15 @@ std::pair<int, int> ArrayPlotCanvas::visibleYRange() const {
     return {lo, std::clamp(m_zoomYMax, lo, maxRow)};
 }
 
-QRect ArrayPlotCanvas::plotAreaRect() const { return rect().adjusted(68, 18, -76, -34); }
+QRect ArrayPlotCanvas::plotAreaRect() const {
+    const QFontMetrics fm(gridlock::core::ThemeManager::uiFont());
+    const int sciW = fm.horizontalAdvance(QStringLiteral("-1.23e+100"));
+    const int leftPad = (std::min)((std::max)(68, sciW + 14), (std::max)(40, width() / 3));
+    const int rightPad = (std::min)((std::max)(76, 36 + sciW + 10), (std::max)(48, width() / 3));
+    const int topPad = (std::min)((std::max)(18, fm.height() + 4), (std::max)(12, height() / 5));
+    const int bottomPad = (std::min)((std::max)(34, fm.height() + 18), (std::max)(24, height() / 4));
+    return rect().adjusted(leftPad, topPad, -rightPad, -bottomPad);
+}
 
 std::pair<double, double> ArrayPlotCanvas::compute1DYBounds(int xMin, int xMax, bool* hasNonPositive) const {
     if (hasNonPositive) *hasNonPositive = false;
@@ -274,25 +178,42 @@ std::pair<double, double> ArrayPlotCanvas::compute1DYBounds(int xMin, int xMax, 
 void ArrayPlotCanvas::paintEvent(QPaintEvent* /*event*/) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
+    p.setFont(gridlock::core::ThemeManager::uiFont());
 
-    const auto& tm = gridlock::core::ThemeManager::instance();
-    const auto pal = gridlock::core::ThemeManager::paletteForTheme(tm.activeThemeId());
+    const auto pal = gridlock::core::ThemeManager::activePalette();
     const bool isDark = pal.isDark;
 
-    const QColor canvasBg = isDark ? QColor(QStringLiteral("#0f141c")) : QColor(QStringLiteral("#ffffff"));
-    const QColor gridCol = isDark ? QColor(QStringLiteral("#1e293b")) : QColor(QStringLiteral("#e2e8f0"));
-    const QColor axisCol = isDark ? QColor(QStringLiteral("#64748b")) : QColor(QStringLiteral("#475569"));
-    const QColor textCol = isDark ? QColor(QStringLiteral("#cbd5e1")) : QColor(QStringLiteral("#1e293b"));
-    const QColor lineCol = QColor(QStringLiteral("#38bdf8"));
-    const QColor prevCol = isDark ? QColor(QStringLiteral("#64748b")) : QColor(QStringLiteral("#94a3b8"));
-    const QColor mutCol = QColor(QStringLiteral("#f59e0b"));
-    const QColor anomCol = QColor(QStringLiteral("#ec4899"));
+    const QColor canvasBg(pal.canvasHex);
+    const QColor surfaceBg(pal.surfaceHex);
+    const QColor gridCol(pal.borderHex);
+    const QColor axisCol(pal.mutedTextHex);
+    const QColor textCol(pal.textHex);
+    const QColor accentCol(pal.accentHex);
+    const QColor lineCol = rankOverlayColor(m_owner ? m_owner->focusedRank() : 0, true);
+    const QColor prevCol(pal.mutedTextHex);
+    const QColor mutCol(pal.warningHex);
+    const QColor anomCol(pal.errorHex);
+
+    auto drawFocusBorder = [&]() {
+        if (!hasFocus()) return;
+        p.save();
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(accentCol, 2.0));
+        p.drawRect(rect().adjusted(1, 1, -2, -2));
+        p.restore();
+    };
 
     p.fillRect(rect(), canvasBg);
-    if (!m_owner) return;
+    if (!m_owner) {
+        drawFocusBorder();
+        return;
+    }
 
     const QRect plotRect = plotAreaRect();
-    if (plotRect.width() < 40 || plotRect.height() < 40) return;
+    if (plotRect.width() < 40 || plotRect.height() < 40) {
+        drawFocusBorder();
+        return;
+    }
 
     p.setPen(QPen(axisCol, 1.0));
     p.drawRect(plotRect);
@@ -302,13 +223,14 @@ void ArrayPlotCanvas::paintEvent(QPaintEvent* /*event*/) {
         const QString hint = (m_owner->plotMode() == ArrayPlotDialog::PlotMode::ScalarHistory)
                                  ? QStringLiteral("No scalar history recorded yet. Step or click Plot / Refresh.")
                                  : QStringLiteral("No array samples loaded. Enter an expression and click Plot / Refresh.");
-        p.drawText(plotRect, Qt::AlignCenter, hint);
+        p.drawText(plotRect.adjusted(12, 12, -12, -12), Qt::AlignCenter | Qt::TextWordWrap, hint);
+        drawFocusBorder();
         return;
     }
 
     const bool is2D = (m_owner->plotMode() == ArrayPlotDialog::PlotMode::Heatmap2D || m_owner->rows() > 1);
     if (is2D) {
-        paintHeatmap2D(p, plotRect, canvasBg, axisCol, textCol, anomCol);
+        paintHeatmap2D(p, plotRect, canvasBg, surfaceBg, axisCol, textCol, anomCol);
     } else {
         paintPlot1D(p, plotRect, isDark, gridCol, axisCol, textCol, lineCol, prevCol, mutCol, anomCol);
     }
@@ -316,16 +238,19 @@ void ArrayPlotCanvas::paintEvent(QPaintEvent* /*event*/) {
     if (m_isDraggingZoom) {
         const QRect sel = QRect(m_dragStartPos, m_dragCurrentPos).normalized().intersected(plotRect);
         if (sel.width() > 1 && sel.height() > 1) {
-            p.setPen(QPen(QColor(QStringLiteral("#38bdf8")), 1.5, Qt::SolidLine));
-            p.setBrush(QColor(56, 189, 248, 45));
+            QColor fill = accentCol;
+            fill.setAlpha(45);
+            p.setPen(QPen(accentCol, 1.5, Qt::SolidLine));
+            p.setBrush(fill);
             p.drawRect(sel);
         }
     }
+    drawFocusBorder();
 }
 
 void ArrayPlotCanvas::paintHeatmap2D(QPainter& p, const QRect& plotRect, const QColor& canvasBg,
-                                     const QColor& axisCol, const QColor& textCol,
-                                     const QColor& anomCol) const {
+                                     const QColor& surfaceBg, const QColor& axisCol,
+                                     const QColor& textCol, const QColor& anomCol) const {
     const QVector<double>& samples = m_owner->currentSamples();
     const int ny = (std::max)(1, m_owner->rows());
     const int nx = (std::max)(1, m_owner->cols());
@@ -369,7 +294,7 @@ void ArrayPlotCanvas::paintHeatmap2D(QPainter& p, const QRect& plotRect, const Q
                 p.drawLine(cellRect.topLeft(), cellRect.bottomRight());
                 p.drawLine(cellRect.topRight(), cellRect.bottomLeft());
             } else if (m_logScale && val <= 0.0) {
-                p.fillRect(cellRect, QColor(45, 55, 72));
+                p.fillRect(cellRect, surfaceBg);
                 p.setPen(QPen(axisCol, 0.8, Qt::DotLine));
                 p.drawLine(cellRect.bottomLeft(), cellRect.topRight());
             } else {
@@ -381,6 +306,8 @@ void ArrayPlotCanvas::paintHeatmap2D(QPainter& p, const QRect& plotRect, const Q
     }
 
     // Draw right-side vertical colorbar legend and zoomed axis coordinates.
+    const QFontMetrics fm = p.fontMetrics();
+    const int labelH = fm.height() + 4;
     const QRect barRect(plotRect.right() + 14, plotRect.top(), 14, plotRect.height());
     for (int y = 0; y < barRect.height(); ++y) {
         const double t = 1.0 - static_cast<double>(y) / (std::max)(1, barRect.height() - 1);
@@ -390,20 +317,23 @@ void ArrayPlotCanvas::paintHeatmap2D(QPainter& p, const QRect& plotRect, const Q
     p.setPen(axisCol);
     p.drawRect(barRect);
     p.setPen(textCol);
-    p.drawText(QRect(barRect.right() + 4, barRect.top() - 4, 54, 16),
+    const int barLabelW = (std::max)(48, width() - (barRect.right() + 6));
+    p.drawText(QRect(barRect.right() + 4, barRect.top() - 2, barLabelW, labelH),
                Qt::AlignLeft | Qt::AlignTop, formatAxisValue(dispMax, m_logScale));
-    p.drawText(QRect(barRect.right() + 4, barRect.bottom() - 12, 54, 16),
+    p.drawText(QRect(barRect.right() + 4, barRect.bottom() - labelH + 2, barLabelW, labelH),
                Qt::AlignLeft | Qt::AlignBottom, formatAxisValue(dispMin, m_logScale));
     if (m_logScale) {
-        p.drawText(QRect(barRect.right() + 4, barRect.center().y() - 8, 50, 16),
+        p.drawText(QRect(barRect.right() + 4, barRect.center().y() - labelH / 2, barLabelW, labelH),
                    Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("log10"));
     }
-    p.drawText(QRect(plotRect.left(), plotRect.bottom() + 6, 90, 18), Qt::AlignLeft,
+    const int leftLabelW = (std::max)(40, plotRect.left() - 8);
+    const int xLabelW = (std::max)(80, plotRect.width() / 2);
+    p.drawText(QRect(plotRect.left(), plotRect.bottom() + 4, xLabelW, labelH), Qt::AlignLeft,
                QStringLiteral("c=%1").arg(colMin));
-    p.drawText(QRect(plotRect.right() - 90, plotRect.bottom() + 6, 90, 18), Qt::AlignRight,
+    p.drawText(QRect(plotRect.right() - xLabelW, plotRect.bottom() + 4, xLabelW, labelH), Qt::AlignRight,
                QStringLiteral("c=%1").arg(colMax));
-    p.drawText(QRect(4, plotRect.top() - 4, 60, 18), Qt::AlignRight, QStringLiteral("r=%1").arg(rowMin));
-    p.drawText(QRect(4, plotRect.bottom() - 14, 60, 18), Qt::AlignRight, QStringLiteral("r=%1").arg(rowMax));
+    p.drawText(QRect(4, plotRect.top() - 2, leftLabelW, labelH), Qt::AlignRight, QStringLiteral("r=%1").arg(rowMin));
+    p.drawText(QRect(4, plotRect.bottom() - labelH + 2, leftLabelW, labelH), Qt::AlignRight, QStringLiteral("r=%1").arg(rowMax));
     Q_UNUSED(ny);
 }
 
@@ -431,12 +361,15 @@ void ArrayPlotCanvas::paintPlot1D(QPainter& p, const QRect& plotRect, bool isDar
         p.drawLine(gx, plotRect.top(), gx, plotRect.bottom());
     }
 
+    const QFontMetrics fm = p.fontMetrics();
+    const int labelH = fm.height() + 4;
+    const int leftLabelW = (std::max)(40, plotRect.left() - 6);
     p.setPen(textCol);
-    p.drawText(QRect(2, plotRect.top() - 6, 62, 18), Qt::AlignRight | Qt::AlignVCenter,
+    p.drawText(QRect(2, plotRect.top() - labelH / 2, leftLabelW, labelH), Qt::AlignRight | Qt::AlignVCenter,
                formatAxisValue(yMax, m_logScale));
-    p.drawText(QRect(2, plotRect.center().y() - 9, 62, 18), Qt::AlignRight | Qt::AlignVCenter,
+    p.drawText(QRect(2, plotRect.center().y() - labelH / 2, leftLabelW, labelH), Qt::AlignRight | Qt::AlignVCenter,
                formatAxisValue((yMin + yMax) * 0.5, m_logScale));
-    p.drawText(QRect(2, plotRect.bottom() - 9, 62, 18), Qt::AlignRight | Qt::AlignVCenter,
+    p.drawText(QRect(2, plotRect.bottom() - labelH / 2, leftLabelW, labelH), Qt::AlignRight | Qt::AlignVCenter,
                formatAxisValue(yMin, m_logScale));
 
     const int off = isHistory ? 0 : m_owner->sliceOffset();
@@ -445,10 +378,12 @@ void ArrayPlotCanvas::paintPlot1D(QPainter& p, const QRect& plotRect, bool isDar
                                       : QStringLiteral("[%1]").arg(off + xMin * str);
     const QString rightLbl = isHistory ? QStringLiteral("Stop %1").arg(xMax)
                                        : QStringLiteral("[%1]").arg(off + xMax * str);
-    p.drawText(QRect(plotRect.left(), plotRect.bottom() + 6, 90, 18), Qt::AlignLeft, leftLbl);
-    p.drawText(QRect(plotRect.right() - 90, plotRect.bottom() + 6, 90, 18), Qt::AlignRight, rightLbl);
+    const int xLabelW = (std::max)(90, (std::min)(plotRect.width() / 2, (std::max)(fm.horizontalAdvance(leftLbl), fm.horizontalAdvance(rightLbl)) + 10));
+    p.drawText(QRect(plotRect.left(), plotRect.bottom() + 4, xLabelW, labelH), Qt::AlignLeft, leftLbl);
+    p.drawText(QRect(plotRect.right() - xLabelW, plotRect.bottom() + 4, xLabelW, labelH), Qt::AlignRight, rightLbl);
     if (m_logScale) {
-        p.drawText(QRect(plotRect.center().x() - 45, plotRect.bottom() + 6, 90, 18),
+        const int logW = (std::max)(64, fm.horizontalAdvance(QStringLiteral("Log10 Y")) + 12);
+        p.drawText(QRect(plotRect.center().x() - logW / 2, plotRect.bottom() + 4, logW, labelH),
                    Qt::AlignCenter, QStringLiteral("Log10 Y"));
     }
 
@@ -576,6 +511,18 @@ void ArrayPlotCanvas::paintPlot1D(QPainter& p, const QRect& plotRect, bool isDar
 
     paintRankLegend(p, plotRect, isDark, axisCol, textCol);
 
+    if (m_keyboardCursorIdx >= xMin && m_keyboardCursorIdx <= end) {
+        bool kbOk = false;
+        const QPointF kbPt = mapPoint(m_keyboardCursorIdx, samples.at(m_keyboardCursorIdx), &kbOk);
+        p.setPen(QPen(lineCol, 1.2, Qt::DashLine));
+        p.drawLine(QPointF(kbPt.x(), plotRect.top()), QPointF(kbPt.x(), plotRect.bottom()));
+        if (kbOk) {
+            p.setPen(QPen(lineCol, 2.0));
+            p.setBrush(isDark ? QColor(QStringLiteral("#0f141c")) : QColor(Qt::white));
+            p.drawEllipse(kbPt, 5.0, 5.0);
+        }
+    }
+
     if (plotRect.contains(m_hoverPos)) {
         p.setPen(QPen(axisCol, 1.0, Qt::DashLine));
         p.drawLine(m_hoverPos.x(), plotRect.top(), m_hoverPos.x(), plotRect.bottom());
@@ -619,7 +566,14 @@ void ArrayPlotCanvas::paintRankLegend(QPainter& p, const QRect& plotRect, bool i
         displayRanks.last() = m_owner->focusedRank();
     }
 
-    const int rowH = 16, boxW = 96, boxH = 8 + static_cast<int>(labels.size()) * rowH;
+    const QFontMetrics fm = p.fontMetrics();
+    int maxLabelW = 0;
+    for (const QString& lbl : labels) {
+        maxLabelW = (std::max)(maxLabelW, fm.horizontalAdvance(lbl));
+    }
+    const int rowH = (std::max)(16, fm.height() + 4);
+    const int boxW = (std::min)((std::max)(96, maxLabelW + 40), (std::max)(60, plotRect.width() - 16));
+    const int boxH = 8 + static_cast<int>(labels.size()) * rowH;
     const QRect legendRect(plotRect.right() - boxW - 8, plotRect.top() + 8, boxW, boxH);
     p.save();
     p.setBrush(isDark ? QColor(15, 23, 42, 215) : QColor(248, 250, 252, 225));
@@ -633,156 +587,13 @@ void ArrayPlotCanvas::paintRankLegend(QPainter& p, const QRect& plotRect, bool i
             p.setPen(QPen(rankOverlayColor(r, r == m_owner->focusedRank()), 2.5));
             p.drawLine(legendRect.left() + 8, y + rowH / 2, legendRect.left() + 22, y + rowH / 2);
             p.setPen(textCol);
-            p.drawText(QRect(legendRect.left() + 28, y, boxW - 32, rowH), Qt::AlignVCenter | Qt::AlignLeft, labels.at(i));
+            p.drawText(QRect(legendRect.left() + 28, y, boxW - 34, rowH), Qt::AlignVCenter | Qt::AlignLeft, labels.at(i));
         } else {
             p.setPen(textCol);
-            p.drawText(QRect(legendRect.left() + 8, y, boxW - 12, rowH), Qt::AlignVCenter | Qt::AlignLeft, labels.at(i));
+            p.drawText(QRect(legendRect.left() + 8, y, boxW - 14, rowH), Qt::AlignVCenter | Qt::AlignLeft, labels.at(i));
         }
     }
     p.restore();
-}
-
-void ArrayPlotCanvas::mousePressEvent(QMouseEvent* event) {
-    if (!event || !m_owner) return;
-    const QRect plotRect = plotAreaRect();
-    if (event->button() == Qt::LeftButton && plotRect.contains(event->pos()) &&
-        (!m_owner->currentSamples().isEmpty() || !m_owner->rankOverlays().isEmpty())) {
-        m_isDraggingZoom = true;
-        m_dragStartPos = event->pos();
-        m_dragCurrentPos = event->pos();
-        update();
-    }
-    QWidget::mousePressEvent(event);
-}
-
-void ArrayPlotCanvas::mouseMoveEvent(QMouseEvent* event) {
-    if (!event || !m_owner) return;
-    m_hoverPos = event->pos();
-    const QRect plotRect = plotAreaRect();
-
-    if (m_isDraggingZoom) {
-        m_dragCurrentPos = QPoint(std::clamp(event->pos().x(), plotRect.left(), plotRect.right()),
-                                  std::clamp(event->pos().y(), plotRect.top(), plotRect.bottom()));
-    }
-
-    const QVector<double>& samples = m_owner->currentSamples();
-    if (!plotRect.contains(m_hoverPos) || samples.isEmpty()) {
-        update();
-        return;
-    }
-
-    const bool is2D = (m_owner->plotMode() == ArrayPlotDialog::PlotMode::Heatmap2D || m_owner->rows() > 1);
-    if (is2D) {
-        const auto [colMin, colMax] = visibleXRange();
-        const auto [rowMin, rowMax] = visibleYRange();
-        const int visCols = (std::max)(1, colMax - colMin + 1);
-        const int visRows = (std::max)(1, rowMax - rowMin + 1);
-        const int c = std::clamp(colMin + ((m_hoverPos.x() - plotRect.left()) * visCols) / plotRect.width(),
-                                 colMin, colMax);
-        const int r = std::clamp(rowMin + ((m_hoverPos.y() - plotRect.top()) * visRows) / plotRect.height(),
-                                 rowMin, rowMax);
-        const qsizetype idx = static_cast<qsizetype>(TensorSliceTableModel::computeLinearIndex(
-            c, r, m_owner->zSlice(), (std::max)(1, m_owner->cols()), (std::max)(1, m_owner->rows()), m_owner->memoryOrder()));
-        if (idx >= 0 && idx < samples.size()) {
-            const int base = (m_owner->tensorTableModel() != nullptr) ? m_owner->tensorTableModel()->indexBase() : 0;
-            m_owner->setHoverSummaryText(
-                QStringLiteral("Hover: [%1, %2] (idx %3) = %4")
-                    .arg(r + base).arg(c + base).arg(idx).arg(QString::number(samples.at(idx), 'g', 8)));
-        }
-    } else {
-        const auto [xMin, xMax] = visibleXRange();
-        const int visSpan = (std::max)(0, xMax - xMin);
-        const double ratio = static_cast<double>(m_hoverPos.x() - plotRect.left()) / (std::max)(1, plotRect.width());
-        const int idx = std::clamp(xMin + static_cast<int>(std::round(ratio * visSpan)), xMin, xMax);
-        if (idx < samples.size()) {
-            const double val = samples.at(idx);
-            const bool isHistory = (m_owner->plotMode() == ArrayPlotDialog::PlotMode::ScalarHistory);
-            if (isHistory) {
-                QString deltaText;
-                if (idx > 0) {
-                    const double delta = val - samples.at(idx - 1);
-                    deltaText = QStringLiteral("  (delta = %1)").arg(QString::number(delta, 'g', 6));
-                }
-                m_owner->setHoverSummaryText(
-                    QStringLiteral("Hover: Stop %1 = %2%3").arg(idx).arg(QString::number(val, 'g', 8), deltaText));
-            } else {
-                QString deltaText;
-                if (idx < m_owner->previousSamples().size()) {
-                    const double delta = val - m_owner->previousSamples().at(idx);
-                    deltaText = QStringLiteral("  (prev = %1, delta = %2)")
-                                    .arg(QString::number(m_owner->previousSamples().at(idx), 'g', 6),
-                                         QString::number(delta, 'g', 6));
-                }
-                const int elemIdx = m_owner->sliceOffset() + idx * m_owner->sliceStride();
-                m_owner->setHoverSummaryText(
-                    QStringLiteral("Hover: [%1] = %2%3")
-                        .arg(elemIdx).arg(QString::number(val, 'g', 8), deltaText));
-            }
-        }
-    }
-    update();
-}
-
-void ArrayPlotCanvas::mouseReleaseEvent(QMouseEvent* event) {
-    if (!event || !m_owner || !m_isDraggingZoom || event->button() != Qt::LeftButton) {
-        QWidget::mouseReleaseEvent(event);
-        return;
-    }
-    m_isDraggingZoom = false;
-    const QRect plotRect = plotAreaRect();
-    const QRect sel = QRect(m_dragStartPos, event->pos()).normalized().intersected(plotRect);
-
-    if (sel.width() >= 6 && sel.height() >= 6) {
-        const auto [curXMin, curXMax] = visibleXRange();
-        const double rx0 = static_cast<double>(sel.left() - plotRect.left()) / (std::max)(1, plotRect.width());
-        const double rx1 = static_cast<double>(sel.right() - plotRect.left()) / (std::max)(1, plotRect.width());
-        const bool is2D = (m_owner->plotMode() == ArrayPlotDialog::PlotMode::Heatmap2D || m_owner->rows() > 1);
-
-        if (is2D) {
-            const auto [curYMin, curYMax] = visibleYRange();
-            const int visCols = (std::max)(1, curXMax - curXMin + 1);
-            const int visRows = (std::max)(1, curYMax - curYMin + 1);
-            const double ry0 = static_cast<double>(sel.top() - plotRect.top()) / (std::max)(1, plotRect.height());
-            const double ry1 = static_cast<double>(sel.bottom() - plotRect.top()) / (std::max)(1, plotRect.height());
-            m_zoomXMin = std::clamp(curXMin + static_cast<int>(std::floor(rx0 * visCols)), curXMin, curXMax);
-            m_zoomXMax = std::clamp(curXMin + static_cast<int>(std::ceil(rx1 * visCols)) - 1, m_zoomXMin, curXMax);
-            m_zoomYMin = std::clamp(curYMin + static_cast<int>(std::floor(ry0 * visRows)), curYMin, curYMax);
-            m_zoomYMax = std::clamp(curYMin + static_cast<int>(std::ceil(ry1 * visRows)) - 1, m_zoomYMin, curYMax);
-            m_hasZoomValY = false;
-        } else {
-            const auto [curValMin, curValMax] = compute1DYBounds(curXMin, curXMax);
-            const int xSpan = (std::max)(0, curXMax - curXMin);
-            int newXMin = std::clamp(curXMin + static_cast<int>(std::floor(rx0 * xSpan)), curXMin, curXMax);
-            int newXMax = std::clamp(curXMin + static_cast<int>(std::ceil(rx1 * xSpan)), newXMin, curXMax);
-            if (newXMax == newXMin && curXMax > curXMin) {
-                if (newXMax < curXMax) ++newXMax;
-                else --newXMin;
-            }
-            const double ryBottom = 1.0 - static_cast<double>(sel.bottom() - plotRect.top()) / (std::max)(1, plotRect.height());
-            const double ryTop = 1.0 - static_cast<double>(sel.top() - plotRect.top()) / (std::max)(1, plotRect.height());
-            const double valSpan = curValMax - curValMin;
-            m_zoomXMin = newXMin;
-            m_zoomXMax = newXMax;
-            m_zoomValMin = curValMin + std::clamp(ryBottom, 0.0, 1.0) * valSpan;
-            m_zoomValMax = curValMin + std::clamp(ryTop, 0.0, 1.0) * valSpan;
-            m_hasZoomValY = (m_zoomValMax > m_zoomValMin + 1e-12);
-        }
-        m_zoomed = true;
-        emit zoomChanged(true);
-    }
-    update();
-}
-
-void ArrayPlotCanvas::mouseDoubleClickEvent(QMouseEvent* event) {
-    if (event && event->button() == Qt::LeftButton) {
-        resetZoom();
-    }
-    QWidget::mouseDoubleClickEvent(event);
-}
-
-void ArrayPlotCanvas::leaveEvent(QEvent* /*event*/) {
-    m_hoverPos = QPoint(-1, -1);
-    update();
 }
 
 }  // namespace gridlock::ui

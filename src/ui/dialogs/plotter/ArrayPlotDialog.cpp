@@ -15,6 +15,7 @@
 #include <QAction>
 #include <QDialogButtonBox>
 #include <QFileDialog>
+#include <QFontMetrics>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -119,11 +120,11 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
 
     topRow->addWidget(new QLabel(tr("Expr:"), this)); topRow->addWidget(m_exprEdit, 1);
     topRow->addWidget(new QLabel(tr("Type:"), this)); topRow->addWidget(m_typeCombo);
-    topRow->addWidget(m_componentCombo); topRow->addWidget(m_modeCombo); topRow->addWidget(m_colormapCombo);
+    topRow->addWidget(m_componentCombo);
     topRow->addWidget(m_refreshBtn);
     root->addLayout(topRow);
 
-    // Row 2: Tensor shape (Ny, Nx, Nz, Z, Memory Order), Slicing (Off, Str), Log10, Zoom, History.
+    // Row 2: Plot mode, Colormap, Tensor shape (Ny, Nx, Nz, Z, Memory Order), Slicing (Off, Str), Log10.
     auto* sliceRow = new QHBoxLayout(); sliceRow->setSpacing(5);
     m_rowsSpin = makeSpin(QStringLiteral("arrayPlotRowsSpin"), 1, 8192, 1, 64);
     m_colsSpin = makeSpin(QStringLiteral("arrayPlotColsSpin"), 1, 65536, 64, 70);
@@ -146,6 +147,7 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     m_undoClearBtn->setEnabled(false);
     m_undoClearBtn->hide();
 
+    sliceRow->addWidget(m_modeCombo); sliceRow->addWidget(m_colormapCombo);
     sliceRow->addWidget(new QLabel(tr("Ny:"), this)); sliceRow->addWidget(m_rowsSpin);
     sliceRow->addWidget(new QLabel(tr("Nx:"), this)); sliceRow->addWidget(m_colsSpin);
     sliceRow->addWidget(new QLabel(tr("Nz:"), this)); sliceRow->addWidget(m_depthSpin);
@@ -228,10 +230,12 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     m_tensorTableView->setObjectName(QStringLiteral("arrayPlotTensorTableView"));
     m_tensorTableView->setModel(m_tensorModel);
     m_tensorTableView->setAlternatingRowColors(true);
-    m_tensorTableView->horizontalHeader()->setSectionResizeMode(QHeaderView::Fixed);
-    m_tensorTableView->horizontalHeader()->setDefaultSectionSize(90);
+    const QFontMetrics codeFm(core::ThemeManager::codeFont());
+    m_tensorTableView->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+    m_tensorTableView->horizontalHeader()->setDefaultSectionSize(
+        (std::max)(96, codeFm.horizontalAdvance(QStringLiteral("-1.234567e+100")) + 18));
     m_tensorTableView->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
-    m_tensorTableView->verticalHeader()->setDefaultSectionSize(22);
+    m_tensorTableView->verticalHeader()->setDefaultSectionSize((std::max)(22, codeFm.height() + 8));
     m_viewStack->addWidget(m_tensorTableView);
     root->addWidget(m_viewStack, 1);
 
@@ -329,16 +333,18 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     connect(m_rankSubsetEdit, &QLineEdit::returnPressed, this, [this]() { if (isOverlayRanksEnabled()) refreshPlot(); });
     connect(m_exportCsvBtn, &QPushButton::clicked, this, [this]() {
         const QString p = QFileDialog::getSaveFileName(this, QStringLiteral("Export Array CSV"), QStringLiteral("array_plot.csv"), QStringLiteral("CSV Files (*.csv)"));
-        if (!p.isEmpty()) exportCsv(p);
+        if (!p.isEmpty()) (void)exportCsvWithFeedback(p, true);
     });
     connect(m_savePngBtn, &QPushButton::clicked, this, [this]() {
         const QString p = QFileDialog::getSaveFileName(this, QStringLiteral("Save Plot PNG"), QStringLiteral("array_plot.png"), QStringLiteral("PNG Images (*.png)"));
-        if (!p.isEmpty()) savePng(p);
+        if (!p.isEmpty()) (void)savePngWithFeedback(p, true);
     });
     connect(m_gnuplotBtn, &QPushButton::clicked, this, [this]() { openInGnuplot(); });
 
     setCoordinator(coordinator);
     reloadStyle();
+    connect(&core::ThemeManager::instance(), &core::ThemeManager::themeModeChanged,
+            this, [this](bool) { reloadStyle(); });
 }
 
 void ArrayPlotDialog::clampToAvailableGeometry(const QRect& availGeometry) {

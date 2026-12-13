@@ -15,8 +15,8 @@
 | **UX Batch 3** | Docks, Execution Control & Build/Diagnostics Views (`UX-049` - `UX-052`, `UX-060`, `UX-063`, `UX-065` - `UX-069`, `UX-073`, `UX-075` - `UX-077`, `UX-080`, `UX-082`) | `5 P1`, `8 P2`, `4 P3` | Complete | `17 / 17` |
 | **UX Batch 4** | MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (`UX-053` - `UX-059`, `UX-061` - `UX-062`, `UX-064`, `UX-070` - `UX-072`, `UX-074`, `UX-078` - `UX-079`, `UX-081`) | `7 P1`, `7 P2`, `3 P3` | Complete | `17 / 17` |
 | **UX Batch 5** | Preferences, Project & Debugger Dialogs (`UX-083` - `UX-093`, `UX-103` - `UX-107`, `UX-115` - `UX-116`) | `11 P1`, `5 P2`, `2 P3` | Complete | `18 / 18` |
-| **UX Batch 6** | Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (`UX-094` - `UX-102`, `UX-108` - `UX-114`) | `9 P1`, `7 P2`, `0 P3` | In Progress | `4 / 16` |
-| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`104 / 116` (`89.7%`)** |
+| **UX Batch 6** | Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (`UX-094` - `UX-102`, `UX-108` - `UX-114`) | `9 P1`, `7 P2`, `0 P3` | In Progress | `8 / 16` |
+| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`108 / 116` (`93.1%`)** |
 
 ---
 
@@ -361,7 +361,7 @@
 ---
 
 <details open>
-<summary><strong>UX Batch 6: Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (4 / 16 Complete)</strong></summary>
+<summary><strong>UX Batch 6: Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (8 / 16 Complete)</strong></summary>
 
 - [x] **UX-094** (`P1` | Keyboard/Focus) - `PointerGraphView` & `PointerGraphNodeItem` lack keyboard navigation, zoom/pan shortcuts & focus rings (`src/ui/dialogs/graph/PointerGraphNodeItem.cpp:50-54`, `src/ui/dialogs/graph/PointerGraphDialog.cpp:101-235`)
   - **Problem:** `PointerGraphNodeItem` omitted `ItemIsFocusable` and `keyPressEvent`, and `PointerGraphView` had no `keyPressEvent`, making panning, zooming, cycling cards, dereferencing pointers, and unpinning roots mouse-only.
@@ -369,12 +369,12 @@
 - [x] **UX-095** (`P1` | Theme/Contrast) - Modeless `PointerGraphDialog` ignores `themeModeChanged` (stale `DeviceCoordinateCache`) & hardcodes low-contrast Light colors (`src/ui/dialogs/graph/PointerGraphDialog.cpp:77-98, 236-244`, `src/ui/dialogs/graph/PointerGraphNodeItem.cpp:53, 314-465`)
   - **Problem:** Switching themes left cached struct cards and completer popup frozen in old polarity; `#38bdf8` edges (~2.1:1 on white), `#94a3b8` on `#f1f5f9` `nullptr` badges (~2.4:1), dark `#451a03` pills, and `11px` pixel font failed Light/HiDPI themes.
   - **Solution:** Wired `PointerGraphDialog::reloadStyle()` to `ThemeManager::themeModeChanged` to restyle dialog/view/completer chrome and invalidate `DeviceCoordinateCache` on all nodes (`invalidateThemeCache()`), replaced hardcoded edge/pill/badge/node colors with `ThemeManager::activePalette()` tokens, and switched node typography to `ThemeManager::codeFont()`.
-- [ ] **UX-096** (`P1` | Theme/Contrast) - Modeless `ArrayPlotDialog` ignores `themeModeChanged` & `ArrayPlotCanvas` plots low-contrast pastels on white Light canvases (`src/ui/dialogs/plotter/ArrayPlotDialog.cpp:41-334`, `src/ui/dialogs/plotter/ArrayPlotCanvas.cpp:191-198, 282-290, 371-372`)
-  - **Problem:** `ArrayPlotDialog` never refreshes on theme switch, and `rankOverlayColor()` plots bright pastels (`#fbbf24` = 1.67:1, `#34d399` = 1.92:1, `#38bdf8` = 2.1:1) directly onto white Light canvases.
-  - **Planned Fix:** Connect `themeModeChanged` to `reloadStyle()` + completer refresh, and define distinct WCAG-compliant Light and Dark series palettes.
-- [ ] **UX-097** (`P1` | Keyboard/Focus) - `ArrayPlotCanvas` cannot receive keyboard focus or keyboard inspection/zoom commands (`src/ui/dialogs/plotter/ArrayPlotCanvas.cpp:162-167, 645-787`)
-  - **Problem:** `ArrayPlotCanvas` neither sets `Qt::StrongFocus` nor overrides `keyPressEvent`, preventing keyboard users from stepping samples, zooming, or resetting zoom.
-  - **Planned Fix:** Set `Qt::StrongFocus`, draw a focus border when focused, and implement `keyPressEvent` for `Left`/`Right` sample stepping, `+`/`-` zoom, and `0`/`Esc` reset.
+- [x] **UX-096** (`P1` | Theme/Contrast) - Modeless `ArrayPlotDialog` ignores `themeModeChanged` & `ArrayPlotCanvas` plots low-contrast pastels on white Light canvases (`src/ui/dialogs/plotter/ArrayPlotDialog.cpp:41-334`, `src/ui/dialogs/plotter/ArrayPlotCanvas.cpp:191-198, 282-290, 371-372`)
+  - **Problem:** `ArrayPlotDialog` never refreshed on live theme switches, and `rankOverlayColor()` plotted bright pastels (`#fbbf24` = 1.67:1, `#34d399` = 1.92:1, `#38bdf8` = 2.1:1) directly onto white Light canvases.
+  - **Solution:** Connected `ThemeManager::themeModeChanged` to `ArrayPlotDialog::reloadStyle()` to refresh dialog QSS, completer popup chrome, language badge, tensor table metrics, and canvas repaints, and added distinct WCAG AA (`>= 4.5:1`) Light and Dark curve palettes in `ArrayPlotCanvas::rankOverlayColor()` alongside `ThemePalette`-driven canvas and anomaly colors.
+- [x] **UX-097** (`P1` | Keyboard/Focus) - `ArrayPlotCanvas` cannot receive keyboard focus or keyboard inspection/zoom commands (`src/ui/dialogs/plotter/ArrayPlotCanvas.cpp:162-167, 645-787`)
+  - **Problem:** `ArrayPlotCanvas` neither set `Qt::StrongFocus` nor overrode `keyPressEvent`, preventing keyboard users from stepping samples, zooming, or resetting zoom.
+  - **Solution:** Set `Qt::StrongFocus` on `ArrayPlotCanvas`, painted a `2px` accent focus border when focused, and implemented `keyPressEvent` (`ArrayPlotCanvasInput.cpp`) for `Left`/`Right` sample cursor stepping (10x with `Shift`) with live status readouts and crosshair marker, `+`/`=`/`-` zooming, and `0`/`Escape` view reset.
 - [ ] **UX-098** (`P1` | Affordance/Feedback) - `StructLayoutDialog::inspectStruct()` runs DWARF/GDB analysis synchronously on GUI thread (up to 15s) (`src/ui/dialogs/memory/StructLayoutDialog.cpp:226-233`)
   - **Problem:** Pressing **Inspect** on large ELF binaries or when GDB `ptype /o` fallback runs freezes the entire GUI for up to 15 seconds with no busy cursor or cancel option.
   - **Planned Fix:** Run `DwarfStructLayoutAnalyzer::analyzeStructFromBinary()` in `QtConcurrent::run` + `QFutureWatcher` with disabled `Inspect` button and `"Analyzing DWARF..."` status.
@@ -393,12 +393,12 @@
 - [x] **UX-108** (`P2` | Layout/Clipping) - `PointerGraphDialog` 10-button toolbar overflows narrow screens, empty canvas lacks guidance & SVG/PNG exports discard failures (`src/ui/dialogs/graph/PointerGraphDialog.cpp:281-356`)
   - **Problem:** Ten buttons in `row2` overflowed narrow widths, the blank canvas gave no usage instructions, 12/13 toolbar buttons lacked tooltips, and `exportGraphToSvg`/`exportGraphToPng` discarded `bool` results.
   - **Solution:** Grouped SVG/PNG exports into `#pointerGraphExportMenuBtn` alongside a compact zoom cluster (`-`, `100%`, `+`, `Fit`), added concise tooltips across all toolbar buttons and checkboxes, painted a centered empty-state hint on `PointerGraphView`, and surfaced export success in `#pointerGraphStatusLabel` and write errors via `QMessageBox::warning`.
-- [ ] **UX-109** (`P2` | Layout/Clipping) - `ArrayPlotDialog` 9-control top row, fixed `22px`/`90px` tensor cells & hardcoded canvas margin/legend rects clip labels (`src/ui/dialogs/plotter/ArrayPlotDialog.cpp:73-124, 231-234`, `src/ui/dialogs/plotter/ArrayPlotCanvas.cpp:244, 393-453, 622-623`, `src/ui/dialogs/plotter/TensorSliceTableModel.cpp:153`)
-  - **Problem:** 9-control top row crushes `m_exprEdit`; fixed `22px`x`90px` tensor cells clip scientific notation and larger fonts; hardcoded `plotAreaRect` margins and `96x16` legend box clip wide axis numbers and multi-digit rank labels.
-  - **Planned Fix:** Move secondary combos onto the slice row, compute tensor section sizes and canvas margins/legend bounds from `QFontMetrics`, and allow interactive column resizing.
-- [ ] **UX-110** (`P2` | Affordance/Feedback) - `ArrayPlotDialog` CSV & PNG exports discard success/failure results (`src/ui/dialogs/plotter/ArrayPlotDialog.cpp:322-329`)
-  - **Problem:** **Export CSV...** and **Save PNG...** ignore `bool` return values, giving zero confirmation on success or error feedback when empty/unwritable.
-  - **Planned Fix:** Check return values, update `setHoverSummaryText(...)` on success, and show `QMessageBox::warning` on write failure.
+- [x] **UX-109** (`P2` | Layout/Clipping) - `ArrayPlotDialog` 9-control top row, fixed `22px`/`90px` tensor cells & hardcoded canvas margin/legend rects clip labels (`src/ui/dialogs/plotter/ArrayPlotDialog.cpp:73-124, 231-234`, `src/ui/dialogs/plotter/ArrayPlotCanvas.cpp:244, 393-453, 622-623`, `src/ui/dialogs/plotter/TensorSliceTableModel.cpp:153`)
+  - **Problem:** The 9-control top row crushed `m_exprEdit`; fixed `22px`x`90px` tensor cells clipped scientific notation and scaled fonts; hardcoded `plotAreaRect` margins and `96x16` legend boxes clipped wide axis numbers and multi-digit rank labels.
+  - **Solution:** Moved `m_modeCombo` and `m_colormapCombo` onto `sliceRow` so `m_exprEdit` retains ample width, switched `m_tensorTableView` columns to `QHeaderView::Interactive` with `QFontMetrics(ThemeManager::codeFont())`-scaled default column/row sizes and themed anomaly styling, and computed `ArrayPlotCanvas::plotAreaRect()`, axis/colorbar rects, and `paintRankLegend()` bounds dynamically from `QFontMetrics(ThemeManager::uiFont())`.
+- [x] **UX-110** (`P2` | Affordance/Feedback) - `ArrayPlotDialog` CSV & PNG exports discard success/failure results (`src/ui/dialogs/plotter/ArrayPlotDialog.cpp:322-329`)
+  - **Problem:** **Export CSV...** and **Save PNG...** ignored `bool` return values, giving zero confirmation on success or error feedback when the dataset was empty or unwritable.
+  - **Solution:** Added `exportCsvWithFeedback()` and `savePngWithFeedback()` to check empty-dataset and file-write outcomes, update `setHoverSummaryText(...)` on success or failure, and display `QMessageBox::warning` when an interactive export fails.
 - [x] **UX-111** (`P2` | Affordance/Feedback) - `StructLayoutDialog` silently no-ops on empty Inspect, caps preview at `165px` & hardcodes Tailwind hex colors (`src/ui/dialogs/memory/StructLayoutDialog.cpp:84-98, 147-152`)
   - **Problem:** Empty **Inspect** silently did nothing, `m_packedPreview->setMaximumHeight(165)` capped the preview even when maximized, and `displayReport()` hardcoded Tailwind hex colors instead of `ThemePalette`.
   - **Solution:** Disabled `m_inspectBtn` with a tooltip whenever `m_structNameEdit` is empty, placed `m_table` and the uncapped `m_packedPreview` inside a vertical `QSplitter` (`#structLayoutSplitter`), and replaced hardcoded Tailwind hex colors in `displayReport()` with `ThemeManager::activePalette()` semantic tokens.

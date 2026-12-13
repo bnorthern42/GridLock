@@ -587,6 +587,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/views/editor/EditorBreadcrumbBar.cpp
   src/ui/views/editor/CsvTablePreviewWidget.cpp
   src/ui/dialogs/plotter/ArrayPlotCanvas.cpp
+  src/ui/dialogs/plotter/ArrayPlotCanvasInput.cpp
   src/ui/dialogs/plotter/ArrayPlotDialog.cpp
   src/ui/dialogs/plotter/ArrayPlotExport.cpp
   src/ui/dialogs/plotter/TensorSliceTableModel.cpp

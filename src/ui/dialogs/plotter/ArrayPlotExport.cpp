@@ -16,21 +16,26 @@
 #include <memory>
 #include <utility>
 
+#include <QAbstractItemView>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QFontMetrics>
 #include <QGuiApplication>
+#include <QHeaderView>
 #include <QMessageBox>
 #include <QPointer>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSet>
 #include <QSignalBlocker>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTextStream>
 
+#include "../../../core/hpc/gdb/LanguageExpressionHelper.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 
 namespace gridlock::ui {
@@ -423,6 +428,54 @@ bool ArrayPlotDialog::savePng(const QString& filePath) {
     return m_canvas && !filePath.trimmed().isEmpty() && m_canvas->grab().save(filePath, "PNG");
 }
 
+bool ArrayPlotDialog::exportCsvWithFeedback(const QString& filePath, bool showMessageBox) {
+    const bool allowModal = showMessageBox && QGuiApplication::platformName() != QLatin1String("offscreen");
+    auto fail = [&](const QString& status, const QString& detail) {
+        setHoverSummaryText(status);
+        if (allowModal) QMessageBox::warning(this, tr("Export CSV Failed"), detail);
+        return false;
+    };
+    if (m_currentSamples.isEmpty()) {
+        return fail(QStringLiteral("Export CSV failed: no plotted samples available."),
+                    tr("Plot an array or scalar series before exporting to CSV."));
+    }
+    if (filePath.trimmed().isEmpty()) {
+        return fail(QStringLiteral("Export CSV failed: output file path is empty."),
+                    tr("Choose a valid output file path for CSV export."));
+    }
+    if (!exportCsv(filePath)) {
+        return fail(QStringLiteral("Export CSV failed: could not write %1").arg(filePath),
+                    tr("Could not write CSV file:\n%1").arg(filePath));
+    }
+    setHoverSummaryText(QStringLiteral("Exported CSV to %1 (%2 samples)")
+                            .arg(QFileInfo(filePath).fileName())
+                            .arg(m_currentSamples.size()));
+    return true;
+}
+
+bool ArrayPlotDialog::savePngWithFeedback(const QString& filePath, bool showMessageBox) {
+    const bool allowModal = showMessageBox && QGuiApplication::platformName() != QLatin1String("offscreen");
+    auto fail = [&](const QString& status, const QString& detail) {
+        setHoverSummaryText(status);
+        if (allowModal) QMessageBox::warning(this, tr("Save PNG Failed"), detail);
+        return false;
+    };
+    if (m_currentSamples.isEmpty() && m_rankOverlays.isEmpty()) {
+        return fail(QStringLiteral("Save PNG failed: no plotted samples available."),
+                    tr("Plot an array or scalar series before saving a PNG snapshot."));
+    }
+    if (filePath.trimmed().isEmpty()) {
+        return fail(QStringLiteral("Save PNG failed: output file path is empty."),
+                    tr("Choose a valid output file path for the PNG snapshot."));
+    }
+    if (!savePng(filePath)) {
+        return fail(QStringLiteral("Save PNG failed: could not write %1").arg(filePath),
+                    tr("Could not save PNG image:\n%1").arg(filePath));
+    }
+    setHoverSummaryText(QStringLiteral("Saved PNG snapshot to %1").arg(QFileInfo(filePath).fileName()));
+    return true;
+}
+
 QString ArrayPlotDialog::resolveGnuplotExecutable(const QString& overridePath) {
     const QString custom = overridePath.trimmed();
     if (!custom.isEmpty()) return (QFileInfo::exists(custom) && QFileInfo(custom).isExecutable()) ? custom : QStandardPaths::findExecutable(custom);
@@ -503,12 +556,60 @@ void ArrayPlotDialog::setHoverSummaryText(const QString& text) { if (m_hoverLabe
 
 void ArrayPlotDialog::reloadStyle() {
     const auto pal = gridlock::core::ThemeManager::activePalette();
-    setStyleSheet(QStringLiteral("QDialog#ArrayPlotDialog { background: %1; color: %2; } QLineEdit, QComboBox, QSpinBox, QTableView { background: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 6px; font-family: 'JetBrains Mono', monospace; font-size: 8.5pt; } QHeaderView::section { background: %5; color: %2; border: 1px solid %4; padding: 2px 4px; font-family: 'JetBrains Mono', monospace; font-size: 8pt; } QPushButton { background: %5; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 8px; font-size: 8.5pt; } QPushButton:checked { border: 1px solid %6; color: %6; font-weight: bold; } QPushButton:hover { border: 1px solid %6; } QPushButton:disabled { color: %7; } QLabel#arrayPlotStatsLabel { color: %6; font-family: 'JetBrains Mono', monospace; font-size: 8pt; font-weight: bold; } QLabel#arrayPlotHoverLabel { color: %7; font-family: 'JetBrains Mono', monospace; font-size: 8pt; }").arg(pal.canvasHex, pal.textHex, pal.inputHex, pal.borderHex, pal.surfaceHex, pal.accentHex, pal.mutedTextHex));
+    const QFont uiFont = gridlock::core::ThemeManager::uiFont();
+    const QFont codeFont = gridlock::core::ThemeManager::codeFont();
+    const QString uiCss = gridlock::core::ThemeManager::uiFontCssStack();
+    const QString codeCss = gridlock::core::ThemeManager::codeFontCssStack();
+    const qreal uiPt = (std::max)(8.0, uiFont.pointSizeF() - 0.5);
+    const qreal codePt = (std::max)(8.0, codeFont.pointSizeF() - 1.0);
+    const qreal headerPt = (std::max)(7.5, codeFont.pointSizeF() - 1.5);
+
+    QString qss = QStringLiteral(
+                      "QDialog#ArrayPlotDialog { background: %1; color: %2; font-family: %8; font-size: %9pt; } "
+                      "QLineEdit, QComboBox, QSpinBox, QTableView { background: %3; color: %2; border: 1px solid %4; "
+                      "border-radius: 3px; padding: 2px 6px; } "
+                      "QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QTableView:focus { border: 1.5px solid %6; } "
+                      "QHeaderView::section { background: %5; color: %2; border: 1px solid %4; padding: 2px 4px; } "
+                      "QPushButton { background: %5; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 8px; } "
+                      "QPushButton:checked { border: 1px solid %6; color: %6; font-weight: bold; } "
+                      "QPushButton:hover { border: 1px solid %6; } "
+                      "QPushButton:focus { border: 1.5px solid %6; outline: none; } "
+                      "QPushButton:disabled { color: %7; } "
+                      "QLabel#arrayPlotStatsLabel { color: %6; font-weight: bold; } "
+                      "QLabel#arrayPlotHoverLabel { color: %7; }")
+                      .arg(pal.canvasHex, pal.textHex, pal.inputHex, pal.borderHex,
+                           pal.surfaceHex, pal.accentHex, pal.mutedTextHex, uiCss,
+                           QString::number(uiPt, 'f', 1));
+    qss += QStringLiteral(
+               " QLineEdit, QComboBox, QSpinBox, QTableView { font-family: %1; font-size: %2pt; } "
+               "QHeaderView::section, QLabel#arrayPlotStatsLabel, QLabel#arrayPlotHoverLabel { "
+               "font-family: %1; font-size: %3pt; }")
+               .arg(codeCss, QString::number(codePt, 'f', 1), QString::number(headerPt, 'f', 1));
+    setStyleSheet(qss);
+
     if (m_languageBadge) {
-        m_languageBadge->setStyleSheet(QStringLiteral(
-            "QLabel#arrayPlotLanguageBadge { padding: 1px 6px; border-radius: 3px; font-weight: 600; "
-            "background-color: %1; color: %2; }").arg(pal.selectionBgHex, pal.infoHex));
+        m_languageBadge->setStyleSheet(
+            QStringLiteral("QLabel#arrayPlotLanguageBadge { padding: 1px 6px; border-radius: 3px; "
+                           "font-weight: 600; background-color: %1; color: %2; }")
+                .arg(pal.selectionBgHex, pal.selectionTextHex));
     }
+    if (m_completer && m_completer->popup()) {
+        m_completer->popup()->setFont(codeFont);
+        m_completer->popup()->setStyleSheet(
+            QStringLiteral("QAbstractItemView { background: %1; color: %2; border: 1px solid %3; "
+                           "selection-background-color: %4; selection-color: %5; }")
+                .arg(pal.surfaceHex, pal.textHex, pal.borderHex, pal.selectionBgHex, pal.selectionTextHex));
+    }
+    if (m_tensorTableView) {
+        m_tensorTableView->setFont(codeFont);
+        const QFontMetrics codeFm(codeFont);
+        const int colW = (std::max)(96, codeFm.horizontalAdvance(QStringLiteral("-1.234567e+100")) + 18);
+        const int rowH = (std::max)(22, codeFm.height() + 8);
+        m_tensorTableView->horizontalHeader()->setDefaultSectionSize(colW);
+        m_tensorTableView->verticalHeader()->setDefaultSectionSize(rowH);
+    }
+    updateControlMinimumHeights();
+    if (m_tensorModel) m_tensorModel->notifyDataRefreshed();
     if (m_canvas) m_canvas->update();
 }
 
@@ -519,6 +620,116 @@ void ArrayPlotDialog::setCompletionCandidates(const QStringList& candidates) {
     if (m_exprEdit && !m_exprEdit->text().trimmed().isEmpty()) push(m_exprEdit->text().trimmed());
     m_completionCandidates = deduped;
     if (m_completerModel) m_completerModel->setStringList(m_completionCandidates);
+}
+
+ArraySliceSpec parseArraySliceExpression(const QString& expression) {
+    ArraySliceSpec spec;
+    const QString trimmed = expression.trimmed();
+    spec.baseExpression = trimmed;
+    if (trimmed.isEmpty()) return spec;
+    if (trimmed.endsWith(QLatin1Char(')'))) {
+        spec.hasSlice = gridlock::parseFortranSliceSuffix(
+            trimmed, &spec.baseExpression, &spec.offset, &spec.count, &spec.stride,
+            &spec.sliceRows, &spec.sliceCols, &spec.sliceRowOffset, &spec.sliceColOffset);
+        return spec;
+    }
+    if (!trimmed.endsWith(QLatin1Char(']'))) return spec;
+
+    const int openIdx = trimmed.lastIndexOf(QLatin1Char('['));
+    if (openIdx <= 0) return spec;
+
+    const QString inside = trimmed.mid(openIdx + 1, trimmed.size() - openIdx - 2).trimmed();
+    const QString base = trimmed.left(openIdx).trimmed();
+    if (base.isEmpty()) return spec;
+
+    static const QRegularExpression kRangeRe(
+        QStringLiteral(R"(^\s*(\d+)\s*\.\.\s*(\d+)(?:\s*:\s*(\d+))?\s*$)"));
+    const QRegularExpressionMatch rm = kRangeRe.match(inside);
+    if (rm.hasMatch()) {
+        bool startOk = false, endOk = false, strideOk = true;
+        const int startRaw = rm.captured(1).toInt(&startOk);
+        const int endRaw = rm.captured(2).toInt(&endOk);
+        const int strideRaw = rm.captured(3).isEmpty() ? 1 : rm.captured(3).toInt(&strideOk);
+        if (!startOk || !endOk || !strideOk || startRaw < 0 || endRaw < 0 || strideRaw < 0) return spec;
+        const int start = (std::max)(0, startRaw);
+        const int end = (std::max)(start, endRaw);
+        const int stride = (std::max)(1, strideRaw);
+        const qint64 span = static_cast<qint64>(end) - static_cast<qint64>(start);
+        const qint64 count64 = span / static_cast<qint64>(stride) + 1;
+        spec.baseExpression = base;
+        spec.offset = start;
+        spec.stride = stride;
+        spec.count = static_cast<int>((std::min)(count64, static_cast<qint64>((std::numeric_limits<int>::max)())));
+        spec.hasSlice = true;
+        return spec;
+    }
+
+    if (!inside.contains(QLatin1Char(':'))) return spec;
+    const QStringList parts = inside.split(QLatin1Char(':'));
+    if (parts.size() < 2 || parts.size() > 3) return spec;
+
+    auto parseOptInt = [](const QString& token, bool* hasVal, int* outVal) -> bool {
+        const QString t = token.trimmed();
+        if (t.isEmpty()) { *hasVal = false; return true; }
+        bool ok = false;
+        const int v = t.toInt(&ok);
+        if (!ok || v < 0) return false;
+        *hasVal = true; *outVal = v;
+        return true;
+    };
+
+    bool hasStart = false, hasEnd = false, hasStride = false;
+    int start = 0, end = 0, stride = 1;
+    if (!parseOptInt(parts[0], &hasStart, &start) || !parseOptInt(parts[1], &hasEnd, &end)) return spec;
+    if (parts.size() == 3 && !parseOptInt(parts[2], &hasStride, &stride)) return spec;
+    stride = hasStride ? (std::max)(1, stride) : 1;
+    start = hasStart ? (std::max)(0, start) : 0;
+    spec.baseExpression = base;
+    spec.offset = start;
+    spec.stride = stride;
+    const qint64 span = static_cast<qint64>(end) - static_cast<qint64>(start);
+    spec.count = hasEnd ? ((end > start) ? static_cast<int>((span - 1) / stride + 1) : 1) : 0;
+    spec.hasSlice = true;
+    return spec;
+}
+
+QVector<int> parseRankSubset(const QString& spec, int totalRanks) {
+    const QString trimmed = spec.trimmed();
+    QVector<int> result;
+    const bool hasTotal = (totalRanks > 0);
+    const int upperLimit = hasTotal ? (totalRanks - 1) : 63;
+
+    if (trimmed.isEmpty() || trimmed.compare(QStringLiteral("all"), Qt::CaseInsensitive) == 0 ||
+        trimmed == QStringLiteral("*")) {
+        const int n = hasTotal ? totalRanks : 4;
+        result.reserve(n);
+        for (int r = 0; r < n; ++r) result.append(r);
+        return result;
+    }
+
+    QSet<int> unique;
+    static const QRegularExpression kTokenRangeRe(QStringLiteral(R"(^\s*(\d+)\s*(?:\.\.|-)\s*(\d+)\s*$)"));
+    for (const QString& rawTok : trimmed.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString tok = rawTok.trimmed();
+        const QRegularExpressionMatch m = kTokenRangeRe.match(tok);
+        if (m.hasMatch()) {
+            int a = m.captured(1).toInt();
+            int b = m.captured(2).toInt();
+            if (a > b) std::swap(a, b);
+            a = std::clamp(a, 0, upperLimit);
+            b = std::clamp(b, 0, upperLimit);
+            for (int r = a; r <= b; ++r) unique.insert(r);
+        } else {
+            bool ok = false;
+            const int r = tok.toInt(&ok);
+            if (ok && r >= 0 && r <= upperLimit) unique.insert(r);
+        }
+    }
+
+    for (int r : unique) result.append(r);
+    std::sort(result.begin(), result.end());
+    if (result.isEmpty()) result.append(0);
+    return result;
 }
 
 }  // namespace gridlock::ui

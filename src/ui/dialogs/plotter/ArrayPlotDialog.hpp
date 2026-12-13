@@ -308,8 +308,12 @@ public:
     void setHoverSummaryText(const QString& text);
     /** @brief Returns the current text displayed in the plotter status strip. */
     QString statusText() const { return m_hoverLabel ? m_hoverLabel->text() : QString(); }
+    /** @brief Exports CSV with status feedback and optional error warning dialog. */
+    bool exportCsvWithFeedback(const QString& filePath, bool showMessageBox = true);
+    /** @brief Saves PNG with status feedback and optional error warning dialog. */
+    bool savePngWithFeedback(const QString& filePath, bool showMessageBox = true);
     /** @brief Reloads dialog colors and widget styling from the active ThemeManager theme. */
-    void reloadStyle();
+    Q_INVOKABLE void reloadStyle();
 
     /** @brief Clamps dialog minimum size, width/height, and position to fit within @p availGeometry (or active screen). */
     void clampToAvailableGeometry(const QRect& availGeometry = QRect());

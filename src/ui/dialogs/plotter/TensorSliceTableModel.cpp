@@ -14,6 +14,8 @@
 #include <QFont>
 #include <utility>
 
+#include "../../../core/managers/ThemeManager.hpp"
+
 namespace gridlock::ui {
 
 TensorSliceTableModel::TensorSliceTableModel(QObject* parent)
@@ -143,14 +145,17 @@ QVariant TensorSliceTableModel::data(const QModelIndex& index, int role) const {
         case Qt::TextAlignmentRole:
             return static_cast<int>(Qt::AlignRight | Qt::AlignVCenter);
         case Qt::ForegroundRole:
-            if (isAnom) return QBrush(QColor(QStringLiteral("#ffffff")));
+            if (isAnom) {
+                const auto pal = gridlock::core::ThemeManager::activePalette();
+                return QBrush(QColor(pal.contrastTextFor(pal.errorHex)));
+            }
             return {};
         case Qt::BackgroundRole:
-            if (isAnom) return QBrush(QColor(QStringLiteral("#be185d")));
+            if (isAnom) return QBrush(QColor(gridlock::core::ThemeManager::activePalette().errorHex));
             return {};
         case Qt::FontRole:
             if (isAnom) {
-                QFont f(QStringLiteral("JetBrains Mono"), 10);
+                QFont f = gridlock::core::ThemeManager::codeFont();
                 f.setBold(true);
                 return f;
             }

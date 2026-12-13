@@ -226,9 +226,53 @@ static void testArrayPlotterScientificExtensions() {
     QTest::mousePress(canvas, Qt::LeftButton, Qt::NoModifier, p0); QTest::mouseMove(canvas, p1); QTest::mouseRelease(canvas, Qt::LeftButton, Qt::NoModifier, p1); QApplication::processEvents();
     QVERIFY(dlg.isZoomed() && resetZoomBtn->isEnabled() && dlg.visibleXRange().first > 5 && dlg.visibleXRange().second < 58); resetZoomBtn->click(); QVERIFY(!dlg.isZoomed() && !resetZoomBtn->isEnabled() && dlg.visibleXRange() == (QPair<int, int>{0, 63}));
     QTest::mousePress(canvas, Qt::LeftButton, Qt::NoModifier, p0); QTest::mouseMove(canvas, p1); QTest::mouseRelease(canvas, Qt::LeftButton, Qt::NoModifier, p1); QVERIFY(dlg.isZoomed()); QTest::mouseDClick(canvas, Qt::LeftButton, Qt::NoModifier, pr.center()); QVERIFY(!dlg.isZoomed());
+    // UX Batch 6B (UX-096, UX-097, UX-109, UX-110): keyboard inspection/zoom, light-theme WCAG contrast, interactive table, export feedback.
+    QCOMPARE(canvas->focusPolicy(), Qt::StrongFocus);
+    canvas->setFocus(); QApplication::processEvents();
+    QTest::keyClick(canvas, Qt::Key_Right);
+    QVERIFY(canvas->keyboardCursorIndex() == 0 && dlg.statusText().contains(QStringLiteral("Cursor:")));
+    QTest::keyClick(canvas, Qt::Key_Right, Qt::ShiftModifier);
+    QCOMPARE(canvas->keyboardCursorIndex(), 10);
+    QTest::keyClick(canvas, Qt::Key_Left);
+    QCOMPARE(canvas->keyboardCursorIndex(), 9);
+    QTest::keyClick(canvas, Qt::Key_Plus);
+    QVERIFY(dlg.isZoomed() && dlg.visibleXRange().second - dlg.visibleXRange().first < 63);
+    QTest::keyClick(canvas, Qt::Key_Escape);
+    QVERIFY(!dlg.isZoomed() && canvas->keyboardCursorIndex() == -1);
+    QTest::keyClick(canvas, Qt::Key_Plus); QVERIFY(dlg.isZoomed());
+    QTest::keyClick(canvas, Qt::Key_0); QVERIFY(!dlg.isZoomed());
+    auto* tensorView = dlg.tensorTableView();
+    QVERIFY(tensorView && tensorView->horizontalHeader()->sectionResizeMode(0) == QHeaderView::Interactive &&
+            tensorView->horizontalHeader()->defaultSectionSize() >= 96);
+    dlg.setRankOverlaySamples(1024, wave); QVERIFY(!dlg.grab().isNull()); dlg.clearRankOverlays();
+    {
+        auto& tm = gridlock::core::ThemeManager::instance();
+        const QString savedTheme = tm.activeThemeId();
+        struct ThemeGuard { QString id; ~ThemeGuard() { gridlock::core::ThemeManager::instance().applyTheme(id, false); } } tg{savedTheme};
+        tm.applyTheme(QStringLiteral("daylight_light"), false); QApplication::processEvents();
+        const auto lightPal = gridlock::core::ThemeManager::activePalette();
+        QVERIFY(!lightPal.isDark && dlg.styleSheet().contains(lightPal.canvasHex));
+        QVERIFY(dlg.expressionCompleter() && dlg.expressionCompleter()->popup() &&
+                dlg.expressionCompleter()->popup()->styleSheet().contains(lightPal.surfaceHex));
+        const QColor bg(lightPal.canvasHex);
+        QVERIFY(gridlock::core::ThemeManager::ThemePalette::wcagContrastRatio(gridlock::ui::ArrayPlotCanvas::rankOverlayColor(0, true), bg) >= 4.5);
+        for (int r = 0; r < 6; ++r) {
+            QVERIFY2(gridlock::core::ThemeManager::ThemePalette::wcagContrastRatio(gridlock::ui::ArrayPlotCanvas::rankOverlayColor(r, false), bg) >= 4.5,
+                     qPrintable(QStringLiteral("Rank %1 light-theme curve contrast below 4.5:1").arg(r)));
+        }
+    }
+    QTemporaryDir expDir; QVERIFY(expDir.isValid());
+    const QString expCsv = expDir.filePath(QStringLiteral("samples.csv"));
+    const QString expPng = expDir.filePath(QStringLiteral("plot.png"));
+    QVERIFY(dlg.exportCsvWithFeedback(expCsv, false) && QFileInfo::exists(expCsv) && dlg.statusText().contains(QStringLiteral("Exported CSV")));
+    QVERIFY(dlg.savePngWithFeedback(expPng, false) && QFileInfo::exists(expPng) && dlg.statusText().contains(QStringLiteral("Saved PNG")));
+    QVERIFY(!dlg.exportCsvWithFeedback(expDir.filePath(QStringLiteral("missing_dir/out.csv")), false) && dlg.statusText().contains(QStringLiteral("Export CSV failed")));
     dlg.setPlotMode(ArrayPlotDialog::PlotMode::ScalarHistory); dlg.setExpression(QStringLiteral("residual"));
     for (const QString& rv : {QStringLiteral("$1 = 1.0"), QStringLiteral("$2 = 0.1"), QStringLiteral("$3 = 0.01"), QStringLiteral("$4 = 0.001")}) { dlg.onTargetStopped(0); emit coord.expressionEvaluated(0, QStringLiteral("residual"), rv); }
-    QVERIFY(dlg.scalarHistory().size() == 4 && dlg.currentSamples().size() == 4 && std::abs(dlg.scalarHistory().constLast() - 0.001) < 1e-12 && !dlg.grab().isNull()); clearHistBtn->click(); QVERIFY(dlg.scalarHistory().isEmpty() && dlg.currentSamples().isEmpty()); dlg.close();
+    QVERIFY(dlg.scalarHistory().size() == 4 && dlg.currentSamples().size() == 4 && std::abs(dlg.scalarHistory().constLast() - 0.001) < 1e-12 && !dlg.grab().isNull()); clearHistBtn->click(); QVERIFY(dlg.scalarHistory().isEmpty() && dlg.currentSamples().isEmpty());
+    QVERIFY(!dlg.exportCsvWithFeedback(expCsv, false) && dlg.statusText().contains(QStringLiteral("Export CSV failed")));
+    QVERIFY(!dlg.savePngWithFeedback(expPng, false) && dlg.statusText().contains(QStringLiteral("Save PNG failed")));
+    dlg.close();
 }
 /** @brief Verifies expression autocomplete in PointerGraphDialog/ArrayPlotDialog, SourceCodeView struct/pointer graph actions, underscore-free menu labels, dropdown tooltips, and editable Keybindings preferences. */
 static void testAutocompleteContextGraphAndKeybindPreferences() {
