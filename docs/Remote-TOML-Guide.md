@@ -1,6 +1,6 @@
 # Remote Target (`remote.toml`) Guide & Tutorials
 
-GridLock connects to single-process and multi-rank remote targets over GDB's Remote Serial Protocol (`-target-select remote` and `-target-select extended-remote`) using versioned **`remote.toml`** preset files (`RemoteTargetConfig`, JSON Schema: [`docs/remote.schema.json`](remote.schema.json), sample file: [`examples/remote.toml`](../examples/remote.toml)).
+GridLock connects to single-process and multi-rank remote targets over GDB's Remote Serial Protocol (`-target-select remote` and `-target-select extended-remote`) using versioned **`remote.toml`** preset files (`RemoteTargetConfig`, JSON Schema: [`docs/remote.schema.json`](https://github.com/bnorthern42/GridLock/blob/master/docs/remote.schema.json), sample file: [`examples/remote.toml`](../examples/remote.toml)).
 
 You can load or save a `remote.toml` file from **`File -> Attach to Process...`** (`Ctrl+Alt+P`) -> **`Remote Target (gdbserver / QEMU)`** via **`Import remote.toml...`** / **`Export remote.toml...`**, or connect directly to a single stub from the CLI with:
 
@@ -14,7 +14,7 @@ For global `config.toml` and workspace `.gridlock/*.toml` files, see the [TOML C
 
 ## 1. Complete `remote.toml` Schema & Validation Rules
 
-`RemoteTargetConfig::loadRemoteTomlPreset()` enforces the exact schema defined in [`docs/remote.schema.json`](remote.schema.json):
+`RemoteTargetConfig::loadRemoteTomlPreset()` enforces the exact schema defined in [`docs/remote.schema.json`](https://github.com/bnorthern42/GridLock/blob/master/docs/remote.schema.json):
 
 ### Top-Level Keys
 
