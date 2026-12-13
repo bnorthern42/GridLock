@@ -20,6 +20,8 @@
 #include <QPixmap>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScreen>
+#include <QScrollArea>
 #include <QStackedWidget>
 #include <QStandardItemModel>
 #include <QTemporaryDir>
@@ -230,6 +232,58 @@ class TestEventPointDialog : public QObject {
     QVERIFY(finIdx >= 0);
     kindCombo->setCurrentIndex(finIdx);
     QCOMPARE(dlg.buildSpec().mpiKind, MpiEventKind::FinalizeReached);
+  }
+
+  void testScrollAreaInlineValidationAndCopyFeedback() {
+    EventPointRegistry reg;
+    gridlock::ui::EventPointEditorDialog dlg(&reg);
+    dlg.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+    QApplication::processEvents();
+
+    // UX-088: Form body is wrapped in a resizable QScrollArea between pinned header and footer.
+    QScrollArea* scroll = dlg.formScrollArea();
+    QVERIFY(scroll != nullptr);
+    QCOMPARE(scroll->objectName(), QStringLiteral("eventPointFormScrollArea"));
+    QVERIFY(scroll->widgetResizable());
+    QVERIFY(scroll->isAncestorOf(dlg.targetFieldsStack()));
+    QVERIFY(scroll->isAncestorOf(dlg.actionPipelineEditor()));
+    QVERIFY(!scroll->isAncestorOf(dlg.createButton()));
+    QVERIFY(!scroll->isAncestorOf(dlg.validationLabel()));
+
+    // Expanding several action subforms must never grow the dialog past avail.height() - 48.
+    dlg.setActionChecked(EventActionKind::LogMessage, true);
+    dlg.setActionChecked(EventActionKind::ExecuteLua, true);
+    dlg.setActionChecked(EventActionKind::RunDebuggerCommands, true);
+    dlg.setActionChecked(EventActionKind::CaptureMemory, true);
+    QApplication::processEvents();
+    if (QScreen* scr = dlg.screen() ? dlg.screen() : QGuiApplication::primaryScreen();
+        scr && scr->availableGeometry().isValid()) {
+      const int maxAllowed = (std::max)(360, scr->availableGeometry().height() - 48);
+      QVERIFY2(dlg.height() <= maxAllowed,
+               qPrintable(QStringLiteral("Expected dialog height <= %1, got %2")
+                              .arg(maxAllowed).arg(dlg.height())));
+    }
+
+    // UX-089: Submitting with an empty target displays inline validation instead of failing silently.
+    dlg.setEventType(EventPointType::SourceBreakpoint);
+    dlg.setTargetInputText(QString());
+    QVERIFY(dlg.validationLabel() != nullptr);
+    QVERIFY(dlg.validationLabel()->isHidden());
+    dlg.accept();
+    QCOMPARE(dlg.createdEventPointId(), uint64_t{0});
+    QVERIFY(!dlg.validationLabel()->isHidden());
+    QVERIFY(!dlg.validationLabel()->text().trimmed().isEmpty());
+
+    // Entering a valid target clears the validation banner.
+    dlg.setTargetInputText(QStringLiteral("solver.cpp:42"));
+    QVERIFY(dlg.validationLabel()->isHidden());
+
+    // UX-089: Clicking "Copy example configuration" flashes "Copied!" feedback.
+    QVERIFY(dlg.copyExampleConfigButton() != nullptr);
+    dlg.copyExampleConfigButton()->click();
+    QCOMPARE(dlg.copyExampleConfigButton()->text(), QStringLiteral("Copied!"));
+    QVERIFY(!dlg.lastCopiedSnippet().isEmpty());
   }
 };
 

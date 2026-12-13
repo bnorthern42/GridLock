@@ -14,9 +14,9 @@
 | **UX Batch 2** | Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (`UX-019` - `UX-048`) | `12 P1`, `13 P2`, `5 P3` | Complete | `30 / 30` |
 | **UX Batch 3** | Docks, Execution Control & Build/Diagnostics Views (`UX-049` - `UX-052`, `UX-060`, `UX-063`, `UX-065` - `UX-069`, `UX-073`, `UX-075` - `UX-077`, `UX-080`, `UX-082`) | `5 P1`, `8 P2`, `4 P3` | Complete | `17 / 17` |
 | **UX Batch 4** | MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (`UX-053` - `UX-059`, `UX-061` - `UX-062`, `UX-064`, `UX-070` - `UX-072`, `UX-074`, `UX-078` - `UX-079`, `UX-081`) | `7 P1`, `7 P2`, `3 P3` | Complete | `17 / 17` |
-| **UX Batch 5** | Preferences, Project & Debugger Dialogs (`UX-083` - `UX-093`, `UX-103` - `UX-107`, `UX-115` - `UX-116`) | `11 P1`, `5 P2`, `2 P3` | In Progress | `9 / 18` |
+| **UX Batch 5** | Preferences, Project & Debugger Dialogs (`UX-083` - `UX-093`, `UX-103` - `UX-107`, `UX-115` - `UX-116`) | `11 P1`, `5 P2`, `2 P3` | In Progress | `14 / 18` |
 | **UX Batch 6** | Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (`UX-094` - `UX-102`, `UX-108` - `UX-114`) | `9 P1`, `7 P2`, `0 P3` | Pending | `0 / 16` |
-| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`91 / 116` (`78.4%`)** |
+| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`96 / 116` (`82.8%`)** |
 
 ---
 
@@ -299,7 +299,7 @@
 ---
 
 <details open>
-<summary><strong>UX Batch 5: Preferences, Project & Debugger Dialogs (9 / 18 Complete)</strong></summary>
+<summary><strong>UX Batch 5: Preferences, Project & Debugger Dialogs (14 / 18 Complete)</strong></summary>
 
 - [x] **UX-083** (`P1` | Theme/Contrast) - Preferences inline `activePalette()` stylesheets freeze at construction and break live theme preview (`src/ui/dialogs/preferences/PreferencesFormHelpers.hpp:158-163`, `src/ui/dialogs/preferences/HpcSettingsPages.cpp:60-64, 111-117`, `src/ui/dialogs/preferences/TerminalDocsetsPages.cpp:236-237`, `src/ui/dialogs/preferences/KeybindingsSettingsPage.cpp:56-58`, `src/ui/dialogs/preferences/PluginSettingsPage.cpp:215-220`)
   - **Problem:** Form notes, HPC section subtitles/hints, and restart/warning banners baked creation-time palette colors into inline stylesheets and never refreshed during live theme preview, leaving light text on white backgrounds (or dark on dark).
@@ -316,15 +316,15 @@
 - [x] **UX-087** (`P1` | Layout/Clipping) - `ProjectSettingsDialog` & `LaunchConfigDialog` lack `QScrollArea` and hardcode `max-height: 24px; font-size: 9pt` (`src/ui/dialogs/project/ProjectDialogStyle.hpp:26-33`, `src/ui/dialogs/project/ProjectSettingsDialog.cpp:150-297`, `src/ui/dialogs/project/LaunchConfigDialog.cpp:78-154`)
   - **Problem:** Dense forms + `EnvVarsEditorWidget` had no `QScrollArea`, `ProjectSettingsDialog`'s `calcRow` overflowed at `560px`, and `workstationDialogStyleSheet()` + `setFixedHeight(24)` clipped scaled fonts.
   - **Solution:** Wrapped the form bodies of `ProjectSettingsDialog` (`#projectSettingsScrollArea`) and `LaunchConfigDialog` (`#launchConfigFormScrollArea`) in `QScrollArea(widgetResizable=true)` above pinned `QDialogButtonBox` footers, split `ProjectSettingsDialog`'s calculator row into two rows, replaced `max-height: 24px; font-size: 9pt;` in `workstationDialogStyleSheet()` with `QFontMetrics(ThemeManager::uiFont())`-scaled minimums, and wired live `themeModeChanged` refreshes.
-- [ ] **UX-088** (`P1` | Layout/Clipping) - `EventPointEditorDialog` lacks `QScrollArea` around dynamically expanding `ActionPipelineEditorWidget` (`src/ui/dialogs/debugger/EventPointEditorDialog.cpp:74-211, 371-401`)
-  - **Problem:** Enabling 2-3 parameterized actions expands the dialog via `adjustSize()` past 720p/1080p screen heights, pushing **Cancel / Create Event Point** off the bottom edge.
-  - **Planned Fix:** Pin header and footer (`QDialogButtonBox`) outside a `QScrollArea(widgetResizable=true)` wrapping the form body and cap height to `avail.height() - 48`.
-- [ ] **UX-089** (`P1` | Affordance/Feedback) - `EventPointEditorDialog::accept()` silently ignores empty targets with zero error message (`src/ui/dialogs/debugger/EventPointEditorDialogSync.cpp:310-317`)
-  - **Problem:** Clicking **Create Event Point** with a blank/invalid target silently returns with no error banner, disabled button, or focus jump; **Copy example configuration** gives zero confirmation.
-  - **Planned Fix:** Show an inline validation label and focus the missing target input (or disable Create with explanation), and flash `"Copied!"` for `1.5s` on copy.
-- [ ] **UX-090** (`P1` | Theme/Contrast) - `XrefInspectorDialog` & `AttachProcessDialog` hardcode One-Dark pastels unreadable on Light themes (`src/ui/dialogs/debugger/XrefInspectorDialog.cpp:407-415`, `src/ui/dialogs/debugger/AttachProcessDialog.cpp:672`)
-  - **Problem:** `#e5c07b` (~1.6:1), `#98c379` (~2.0:1), and `#61afef` (~2.4:1) fail WCAG AA on Light table backgrounds, and `XrefInspectorDialog` never connects `themeModeChanged`.
-  - **Planned Fix:** Map xref/MPI group colors from `ThemeManager::activePalette()` and connect `XrefInspectorDialog` to `themeModeChanged`.
+- [x] **UX-088** (`P1` | Layout/Clipping) - `EventPointEditorDialog` lacks `QScrollArea` around dynamically expanding `ActionPipelineEditorWidget` (`src/ui/dialogs/debugger/EventPointEditorDialog.cpp:74-211, 371-401`)
+  - **Problem:** Enabling 2-3 parameterized actions expanded the dialog via `adjustSize()` past 720p/1080p screen heights, pushing **Cancel / Create Event Point** off the bottom edge.
+  - **Solution:** Wrapped the stacked form sections, `ActionPipelineEditorWidget`, preview card, and copy button inside `#eventPointFormScrollArea` (`QScrollArea(widgetResizable=true)`) between a pinned header and pinned footer, and replaced bare `adjustSize()` calls with `fitDialogToScreen()` capping dialog height to `avail.height() - 48`.
+- [x] **UX-089** (`P1` | Affordance/Feedback) - `EventPointEditorDialog::accept()` silently ignores empty targets with zero error message (`src/ui/dialogs/debugger/EventPointEditorDialogSync.cpp:310-317`)
+  - **Problem:** Clicking **Create Event Point** with a blank or invalid target silently returned with no error banner or focus jump, and **Copy example configuration** gave zero confirmation.
+  - **Solution:** Added a pinned inline validation banner (`#eventPointValidationLabel`) shown when `accept()` encounters an empty target or missing timepoint end target while scrolling to and focusing the missing input, cleared it on input edits or type changes, and flashed `"Copied!"` on `m_copyConfigBtn` for `1.5s` via a `QPointer`-guarded timer.
+- [x] **UX-090** (`P1` | Theme/Contrast) - `XrefInspectorDialog` & `AttachProcessDialog` hardcode One-Dark pastels unreadable on Light themes (`src/ui/dialogs/debugger/XrefInspectorDialog.cpp:407-415`, `src/ui/dialogs/debugger/AttachProcessDialog.cpp:672`)
+  - **Problem:** `#e5c07b` (~1.6:1), `#98c379` (~2.0:1), and `#61afef` (~2.4:1) failed WCAG AA on Light table backgrounds, and `XrefInspectorDialog` never connected `themeModeChanged`.
+  - **Solution:** Mapped `XrefInspectorDialog` `CALL`/`CJMP`/`JMP`/data foregrounds and `AttachProcessDialog` MPI job group foregrounds from `ThemeManager::activePalette()` (`warningHex`, `accentHex`, `infoHex`, `successHex`), and wired `XrefInspectorDialog::reloadStyle()` to `ThemeManager::themeModeChanged` so tables and chrome refresh live.
 - [ ] **UX-091** (`P1` | Affordance/Feedback) - `AttachProcessDialog` blocks GUI thread scanning `/proc` & gives no empty-state explanation (`src/ui/dialogs/debugger/AttachProcessDialog.cpp:102-128, 289, 504-512, 607-621`)
   - **Problem:** `refreshProcesses()` synchronously scans `/proc` on the GUI thread (freezing on busy HPC login nodes), 0-match filters show a blank tree with silently disabled Attach, fixed `24px`/`26px` heights clip scaled fonts, and `"Copied!"` never resets.
   - **Planned Fix:** Run `ProcessScanner::scanRunningProcesses()` via `QtConcurrent::run` with a loading indicator, display an empty-state hint, derive heights from `QFontMetrics`, and reset `"Copied!"` via a `1.5s` timer.
@@ -343,12 +343,12 @@
 - [x] **UX-105** (`P2` | Affordance/Feedback) - `EnvVarsEditorWidget` does not enter edit mode on Add, keeps Remove enabled when empty & silently drops `KEY=VALUE` keys (`src/ui/dialogs/project/EnvVarsEditorWidget.cpp:44-61, 131-140`)
   - **Problem:** Clicking Add required an extra double-click to edit, Remove stayed enabled with no selection, and typing `FOO=bar` into column 0 was silently discarded on save.
   - **Solution:** Started inline editing (`m_table->editItem(...)`) immediately on Add, gated `m_removeBtn` on table selection/row count with descriptive tooltips, auto-split `KEY=VALUE` entries typed into column 0 across Variable and Value columns, and surfaced `#envVarsValidationLabel` warnings for invalid empty-key entries.
-- [ ] **UX-106** (`P2` | Keyboard/Focus) - `XrefInspectorDialog` lacks keyboard `Enter` navigation, Close button, empty states & font scaling (`src/ui/dialogs/debugger/XrefInspectorDialog.cpp:50-176`)
-  - **Problem:** Jumping to xrefs requires mouse double-click (`cellActivated` not connected), there is no Close button or empty-state message, and fixed `24px`/`8pt` styles ignore user fonts.
-  - **Planned Fix:** Connect `cellActivated`, add `QDialogButtonBox(Close)`, use `ThemeManager::codeFont()`, remove `24px` caps, and add empty-state hints.
-- [ ] **UX-107** (`P2` | Affordance/Feedback) - `ConditionalBreakpointDialog` gives no feedback on `"Make Default"`, hardcodes `8.5pt` & skips clamping on short screens (`src/ui/dialogs/debugger/ConditionalBreakpointDialog.cpp:169-172, 598-657`)
-  - **Problem:** Clicking **Make Default** gives no visual confirmation; when `avail.height() < dlgH + 16`, screen clamping is skipped so the popover extends off-screen; hardcodes `8.5pt`/`9pt` fonts.
-  - **Planned Fix:** Flash `"Default Staged"` on click, clamp coordinates unconditionally against `avail`, and derive fonts from `ThemeManager::uiFont()`.
+- [x] **UX-106** (`P2` | Keyboard/Focus) - `XrefInspectorDialog` lacks keyboard `Enter` navigation, Close button, empty states & font scaling (`src/ui/dialogs/debugger/XrefInspectorDialog.cpp:50-176`)
+  - **Problem:** Jumping to xrefs required mouse double-click (`cellActivated` was not connected), there was no Close button or empty-state message, and fixed `24px`/`8pt` styles ignored user fonts.
+  - **Solution:** Connected `QTableWidget::cellActivated` on both xref tables for `Enter`/double-click navigation, added a footer `#xrefInspectorFooterBox` (`QDialogButtonBox::Close`), mounted `EmptyStateItemView<QTableWidget>` hints for idle and 0-match filter states, and derived table, filter, and preview fonts/heights from `ThemeManager::codeFont()` and `ThemeManager::uiFont()`.
+- [x] **UX-107** (`P2` | Affordance/Feedback) - `ConditionalBreakpointDialog` gives no feedback on `"Make Default"`, hardcodes `8.5pt` & skips clamping on short screens (`src/ui/dialogs/debugger/ConditionalBreakpointDialog.cpp:169-172, 598-657`)
+  - **Problem:** Clicking **Make Default** gave no visual confirmation; when `avail.height() < dlgH + 16`, screen clamping was skipped so the popover extended off-screen; styles hardcoded `8.5pt`/`9pt` fonts and `'JetBrains Mono'`.
+  - **Solution:** Flashed `"Default Staged"` on `m_makeDefaultBtn` for `1.5s` via a `QPointer`-guarded timer, removed the viewport-size skip gate in `positionNearAnchor()` so coordinates always clamp against `avail`, and derived all QSS font sizes, font stacks, and control heights from `ThemeManager::uiFont()` and `ThemeManager::codeFont()`.
 - [x] **UX-115** (`P3` | Layout/Clipping) - `UiShowcaseDialog` has unclamped `960x680` min size, un-reverted theme preview & blank tabs (`src/ui/dialogs/project/UiShowcaseDialog.cpp:33-34, 67-91, 312-313`)
   - **Problem:** Hardcoded `setMinimumSize(960, 680)` without `QScrollArea` clipped on 720p/scaled screens, Preview Theme permanently changed the app theme on close, and two showcase tabs were blank.
   - **Solution:** Wrapped `UiShowcaseDialog`'s body in `#showcaseScrollArea` (`QScrollArea(widgetResizable=true)`), clamped minimum dimensions to `680x480` bounded by screen geometry, added an `Apply Theme` button while reverting unapplied preview themes on `done()`/`closeEvent()`, and populated the `Memory Regions` and `Telemetry Thresholds` showcase tabs with representative controls.

@@ -37,6 +37,8 @@
 #include "core/managers/ShortcutManager.hpp"
 #include "core/managers/ThemeManager.hpp"
 #include "ui/EditorTabManager.hpp"
+#include "ui/dialogs/debugger/ConditionalBreakpointDialog.hpp"
+#include "ui/dialogs/debugger/XrefInspectorDialog.hpp"
 #include "ui/dialogs/memory/StructLayoutDialog.hpp"
 #include "ui/dialogs/preferences/KeybindingsSettingsPage.hpp"
 #include "ui/dialogs/preferences/PreferencesDialog.hpp"
@@ -564,5 +566,74 @@ void TestMainWindowUI::testStructLayoutDialogChromeCloseAndAutocomplete() {
         removeBtn->click();
         QCOMPARE(envTable->rowCount(), 0);
         QVERIFY(!removeBtn->isEnabled());
+    }
+
+    // UX-090, UX-106, UX-107: XrefInspectorDialog theme-aware colors, keyboard activation, footer Close,
+    // empty-state hints, and ConditionalBreakpointDialog "Default Staged" feedback + unconditional clamping.
+    {
+        auto& tm = gridlock::core::ThemeManager::instance();
+        const QString savedTheme = tm.activeThemeId();
+        auto restoreTheme = qScopeGuard([&tm, savedTheme]() { tm.applyTheme(savedTheme, false); });
+        const auto lightPal = gridlock::core::ThemeManager::paletteForTheme(QStringLiteral("daylight_light"));
+
+        gridlock::ui::XrefInspectorDialog xrefDlg;
+        xrefDlg.show();
+        QApplication::processEvents();
+
+        auto* inTable = xrefDlg.findChild<QTableWidget*>(QStringLiteral("xrefIncomingTable"));
+        auto* outTable = xrefDlg.findChild<QTableWidget*>(QStringLiteral("xrefOutgoingTable"));
+        QVERIFY(inTable != nullptr && outTable != nullptr);
+        QVERIFY(!inTable->property("emptyStateText").toString().isEmpty());
+        QVERIFY(!outTable->property("emptyStateText").toString().isEmpty());
+
+        auto* footerBox = xrefDlg.findChild<QDialogButtonBox*>(QStringLiteral("xrefInspectorFooterBox"));
+        QVERIFY(footerBox != nullptr);
+        QPushButton* closeBtn = footerBox->button(QDialogButtonBox::Close);
+        QVERIFY(closeBtn != nullptr);
+
+        QVector<gridlock::ui::XrefRecord> incoming;
+        gridlock::ui::XrefRecord inRec;
+        inRec.type = QStringLiteral("CALL");
+        inRec.fromAddress = 0x401000;
+        inRec.toAddress = 0x402000;
+        inRec.instructionText = QStringLiteral("call 0x402000");
+        incoming.append(inRec);
+
+        QVector<gridlock::ui::XrefRecord> outgoing;
+        gridlock::ui::XrefRecord outRec;
+        outRec.type = QStringLiteral("JMP");
+        outRec.fromAddress = 0x402000;
+        outRec.toAddress = 0x403000;
+        outRec.instructionText = QStringLiteral("jmp 0x403000");
+        outgoing.append(outRec);
+
+        xrefDlg.setXrefs(incoming, outgoing);
+        tm.applyTheme(QStringLiteral("daylight_light"), false);
+        QApplication::processEvents();
+        QCOMPARE(inTable->item(0, 0)->foreground().color(), QColor(lightPal.warningHex));
+        QCOMPARE(outTable->item(0, 0)->foreground().color(), QColor(lightPal.infoHex));
+
+        QSignalSpy actSpy(&xrefDlg, &gridlock::ui::XrefInspectorDialog::addressActivated);
+        emit inTable->cellActivated(0, 0);
+        QCOMPARE(actSpy.count(), 1);
+        QCOMPARE(actSpy.first().first().toULongLong(), uint64_t{0x401000});
+
+        closeBtn->click();
+        QCOMPARE(xrefDlg.result(), int(QDialog::Rejected));
+
+        gridlock::ui::ConditionalBreakpointDialog bpDlg(QStringLiteral("rank == 0"));
+        bpDlg.positionNearAnchor(QPoint(50000, 50000));
+        if (QScreen* scr = QGuiApplication::primaryScreen(); scr && scr->availableGeometry().isValid()) {
+            const QRect avail = scr->availableGeometry();
+            QVERIFY(bpDlg.pos().x() <= avail.right());
+            QVERIFY(bpDlg.pos().y() <= avail.bottom());
+            QVERIFY(bpDlg.pos().x() >= avail.left());
+            QVERIFY(bpDlg.pos().y() >= avail.top());
+        }
+        auto* makeDefBtn = bpDlg.findChild<QPushButton*>(QStringLiteral("makeDefaultScopeBtn"));
+        QVERIFY(makeDefBtn != nullptr);
+        makeDefBtn->click();
+        QCOMPARE(makeDefBtn->text(), QStringLiteral("Default Staged"));
+        QVERIFY(bpDlg.styleSheet().contains(gridlock::core::ThemeManager::codeFontCssStack()));
     }
 }

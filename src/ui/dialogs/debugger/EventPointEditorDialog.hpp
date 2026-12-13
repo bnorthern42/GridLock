@@ -22,6 +22,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScrollArea>
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QVBoxLayout>
@@ -117,6 +118,8 @@ class EventPointEditorDialog : public QDialog {
   }
   [[nodiscard]] QPushButton* copyExampleConfigButton() const noexcept { return m_copyConfigBtn; }
   [[nodiscard]] QPushButton* createButton() const noexcept { return m_createBtn; }
+  [[nodiscard]] QScrollArea* formScrollArea() const noexcept { return m_formScrollArea; }
+  [[nodiscard]] QLabel* validationLabel() const noexcept { return m_validationLabel; }
   [[nodiscard]] QString previewHeadlineText() const;
   [[nodiscard]] QString previewSublineText() const;
 
@@ -133,6 +136,10 @@ class EventPointEditorDialog : public QDialog {
   void buildTargetStackPages();
   void buildActionsSection(QVBoxLayout* rootLayout);
   void updateTargetStackGeometry();
+  void fitDialogToScreen();
+  void clearValidationMessage();
+  void showValidationError(const QString& message, QWidget* focusTarget);
+  [[nodiscard]] QWidget* activeTargetFocusWidget() const;
   void applyCapabilityConstraints();
   void updateActionParamVisibility();
   void updateLivePreview();
@@ -176,11 +183,13 @@ class EventPointEditorDialog : public QDialog {
   // Shared 10-action checklist + dynamic parameter editor
   ActionPipelineEditorWidget* m_actionEditor = nullptr;
 
-  // Live preview & footer buttons
+  // Scrollable body, live preview, inline validation & footer buttons
+  QScrollArea* m_formScrollArea = nullptr;
   QFrame* m_previewCard = nullptr;
   QLabel* m_previewHeadline = nullptr;
   QLabel* m_previewSubline = nullptr;
   QPushButton* m_copyConfigBtn = nullptr;
+  QLabel* m_validationLabel = nullptr;
   QPushButton* m_cancelBtn = nullptr;
   QPushButton* m_createBtn = nullptr;
 };

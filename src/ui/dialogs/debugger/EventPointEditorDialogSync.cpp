@@ -9,7 +9,9 @@
 #include <QClipboard>
 #include <QDebug>
 #include <QGuiApplication>
+#include <QPointer>
 #include <QStringList>
+#include <QTimer>
 
 namespace gridlock::ui {
 
@@ -310,11 +312,30 @@ QString EventPointEditorDialog::generateExampleConfiguration() const {
 void EventPointEditorDialog::copyExampleConfigurationToClipboard() {
   m_lastCopiedSnippet = generateExampleConfiguration();
   if (QClipboard* cb = QGuiApplication::clipboard()) cb->setText(m_lastCopiedSnippet);
+  if (m_copyConfigBtn) {
+    m_copyConfigBtn->setText(tr("Copied!"));
+    QPointer<QPushButton> btnPtr(m_copyConfigBtn);
+    QTimer::singleShot(1500, this, [btnPtr]() {
+      if (btnPtr) btnPtr->setText(tr("Copy example configuration"));
+    });
+  }
 }
 
 void EventPointEditorDialog::accept() {
   EventPointSpec spec = buildSpec();
-  if (spec.effectiveTargetLabel().trimmed().isEmpty()) return;
+  if (spec.effectiveTargetLabel().trimmed().isEmpty()) {
+    showValidationError(
+        tr("Please enter a target location, symbol, or expression before creating this event point."),
+        activeTargetFocusWidget());
+    return;
+  }
+  if (spec.type == EventPointType::Timepoint && spec.endTarget.trimmed().isEmpty()) {
+    showValidationError(
+        tr("Please enter both a start and an end location for this timepoint."),
+        m_timepointEndEdit ? static_cast<QWidget*>(m_timepointEndEdit) : activeTargetFocusWidget());
+    return;
+  }
+  clearValidationMessage();
   if (m_registry) {
     m_createdId = m_registry->addEventPoint(spec);
     if (auto stored = m_registry->eventPoint(m_createdId)) spec = *stored;

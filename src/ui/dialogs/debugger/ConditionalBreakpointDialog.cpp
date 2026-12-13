@@ -17,6 +17,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QContextMenuEvent>
+#include <QFontMetrics>
 #include <QFrame>
 #include <QGuiApplication>
 #include <QHeaderView>
@@ -169,6 +170,13 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     connect(m_makeDefaultBtn, &QPushButton::clicked, this, [this]() {
         m_pendingDefaultSuspendScope = suspendScope();
         m_saveDefaultScopeOnAccept = true;
+        if (m_makeDefaultBtn) {
+            m_makeDefaultBtn->setText(tr("Default Staged"));
+            QPointer<QPushButton> btnPtr(m_makeDefaultBtn);
+            QTimer::singleShot(1500, this, [btnPtr]() {
+                if (btnPtr) btnPtr->setText(tr("Make Default"));
+            });
+        }
     });
 
     // Row 3: Condition caption + monospace predicate input + MPI preset dropdown.
@@ -583,6 +591,12 @@ void ConditionalBreakpointDialog::setCommands(const QStringList& commands) {
 void ConditionalBreakpointDialog::reloadStyle() {
     const auto pal = core::managers::ThemeManager::paletteForTheme(
         core::managers::ThemeManager::instance().activeThemeId());
+    const QFont uiF = core::managers::ThemeManager::uiFont();
+    const QFont codeF = core::managers::ThemeManager::codeFont();
+    const double uiPt = uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.0;
+    const double codePt = codeF.pointSizeF() > 0.0 ? codeF.pointSizeF() : 9.0;
+    const QString codeCss = core::managers::ThemeManager::codeFontCssStack();
+    const int ctrlMinH = (std::max)(24, QFontMetrics(uiF).height() + 8);
     const QColor accent(pal.accentHex);
     const QColor header(pal.headerHex);
     const QString titleHex = pal.isDark ? QColor(pal.textHex).lighter(110).name() : pal.textHex;
@@ -595,26 +609,26 @@ void ConditionalBreakpointDialog::reloadStyle() {
     const QString doneHover = pal.isDark ? accent.lighter(112).name() : accent.darker(110).name();
 
     setStyleSheet(QStringLiteral(
-        "QLabel { color: %1; background: transparent; font-size: 8.5pt; }\n"
-        "QLabel#breakpointPopoverTitle { color: %2; font-size: 9pt; font-weight: 700; }\n"
-        "QCheckBox, QRadioButton { color: %1; background: transparent; font-size: 8.5pt; spacing: 8px; padding: 2px 0px; }\n"
+        "QLabel { color: %1; background: transparent; font-size: %13pt; }\n"
+        "QLabel#breakpointPopoverTitle { color: %2; font-size: %14pt; font-weight: 700; }\n"
+        "QCheckBox, QRadioButton { color: %1; background: transparent; font-size: %13pt; spacing: 8px; padding: 2px 0px; }\n"
         "QLineEdit, QSpinBox { background: %3; color: %1; border: 1px solid %4; "
-        "border-radius: 4px; padding: 1px 6px; min-height: 24px; "
-        "font-family: 'JetBrains Mono', monospace; font-size: 8.5pt; }\n"
+        "border-radius: 4px; padding: 1px 6px; min-height: %17px; "
+        "font-family: %16; font-size: %15pt; }\n"
         "QLineEdit:focus, QPlainTextEdit:focus, QSpinBox:focus { border: 1px solid %5; }\n"
         "QPlainTextEdit { background: %3; color: %1; border: 1px solid %4; "
-        "border-radius: 4px; padding: 3px 6px; font-family: 'JetBrains Mono', monospace; font-size: 8.5pt; }\n"
+        "border-radius: 4px; padding: 3px 6px; font-family: %16; font-size: %15pt; }\n"
         "QComboBox { background: %3; color: %1; border: 1px solid %4; "
-        "border-radius: 4px; padding: 1px 22px 1px 8px; text-align: left; min-height: 24px; font-size: 8.5pt; }\n"
+        "border-radius: 4px; padding: 1px 22px 1px 8px; text-align: left; min-height: %17px; font-size: %13pt; }\n"
         "QComboBox:hover { border-color: %5; }\n"
         "QComboBox QAbstractItemView { background: %3; color: %1; border: 1px solid %4; border-radius: 6px; padding: 4px; padding-left: 4px; outline: none; "
         "selection-background-color: %6; selection-color: %1; }\n"
-        "QComboBox QAbstractItemView::item { text-align: left; min-height: 24px; padding: 5px 12px; margin: 1px 2px; border: none; border-left: 2px solid transparent; border-radius: 4px; color: %1; }\n"
+        "QComboBox QAbstractItemView::item { text-align: left; min-height: %17px; padding: 5px 12px; margin: 1px 2px; border: none; border-left: 2px solid transparent; border-radius: 4px; color: %1; }\n"
         "QComboBox QAbstractItemView::item:hover { background: %8; color: %1; }\n"
         "QComboBox QAbstractItemView::item:selected { background: %6; color: %1; border: none; border-left: 2px solid %5; border-radius: 4px; font-weight: 600; }\n"
         "QPushButton { background: %7; color: %1; border: 1px solid %4; "
-        "border-radius: 4px; padding: 2px 10px; min-height: 24px; font-size: 8.5pt; }\n"
-        "QPushButton:hover { background: %8; border-color: %5; }\n"
+        "border-radius: 4px; padding: 2px 10px; min-height: %17px; font-size: %13pt; }\n"
+        "QPushButton:hover, QPushButton:focus { background: %8; border-color: %5; }\n"
         "QPushButton#removeBreakpointBtn { background: transparent; color: %9; border: 1px solid transparent; "
         "padding: 2px 6px; font-weight: 600; }\n"
         "QPushButton#removeBreakpointBtn:hover { background: %10; border-color: %9; }\n"
@@ -625,8 +639,15 @@ void ConditionalBreakpointDialog::reloadStyle() {
         "font-weight: 600; padding: 2px 10px; }\n"
         "QPushButton#openExecutionControlCenterBtn:hover { background: %8; border-color: %5; }\n")
         .arg(pal.textHex, titleHex, inputBg, pal.borderHex, pal.accentHex,
-             selBg, pal.headerHex, btnHover, dangerHex, dangerHover, doneFg, doneHover));
+             selBg, pal.headerHex, btnHover, dangerHex, dangerHover, doneFg, doneHover,
+             QString::number(uiPt, 'f', 1),
+             QString::number(uiPt + 0.5, 'f', 1),
+             QString::number(codePt, 'f', 1),
+             codeCss,
+             QString::number(ctrlMinH)));
 
+    if (m_makeDefaultBtn) m_makeDefaultBtn->setMinimumHeight(ctrlMinH);
+    if (m_conditionEdit) m_conditionEdit->setMinimumHeight(ctrlMinH);
     if (m_divider) m_divider->setStyleSheet(QStringLiteral("background: %1; border: none;").arg(pal.borderHex));
     if (m_completionPopup) m_completionPopup->reloadStyle();
     update();
@@ -641,19 +662,21 @@ void ConditionalBreakpointDialog::positionNearAnchor(const QPoint& globalAnchorP
     int targetX = (std::max)(kScreenEdgeMarginPx, globalAnchorPos.x() - kDefaultAnchorCaretOffsetPx);
     int targetY = globalAnchorPos.y() + kAnchorVerticalGapPx;
 
-    // Clamp popover rectangle to the target monitor's available geometry so it never clips off-screen.
+    // Unconditionally clamp popover coordinates against available screen geometry,
+    // even on short viewports where avail.height() < dlgH + 2 * kScreenEdgeMarginPx.
     QScreen* screen = QGuiApplication::screenAt(globalAnchorPos);
     if (!screen) {
         screen = QGuiApplication::primaryScreen();
     }
     if (screen) {
         const QRect avail = screen->availableGeometry();
-        if (avail.isValid() && avail.width() >= dlgW + 2 * kScreenEdgeMarginPx &&
-            avail.height() >= dlgH + 2 * kScreenEdgeMarginPx) {
-            targetX = std::clamp(targetX, avail.left() + kScreenEdgeMarginPx,
-                                 avail.right() - dlgW - kScreenEdgeMarginPx);
-            targetY = std::clamp(targetY, avail.top() + kScreenEdgeMarginPx,
-                                 avail.bottom() - dlgH - kScreenEdgeMarginPx);
+        if (avail.isValid()) {
+            const int minX = avail.left() + kScreenEdgeMarginPx;
+            const int maxX = (std::max)(minX, avail.right() - dlgW - kScreenEdgeMarginPx);
+            const int minY = avail.top() + kScreenEdgeMarginPx;
+            const int maxY = (std::max)(minY, avail.bottom() - dlgH - kScreenEdgeMarginPx);
+            targetX = std::clamp(targetX, minX, maxX);
+            targetY = std::clamp(targetY, minY, maxY);
         }
     }
 

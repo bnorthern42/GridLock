@@ -670,7 +670,7 @@ void AttachProcessDialog::refreshProcesses() {
     groupItem->setData(0, kRoleJobTag, it.key());
     for (int c = 0; c < 4; ++c) {
       groupItem->setFont(c, boldFont);
-      groupItem->setForeground(c, QColor(QStringLiteral("#61afef")));
+      groupItem->setForeground(c, QColor(core::ThemeManager::activePalette().infoHex));
     }
 
     for (const ProcessEntry& r : ranks) {
