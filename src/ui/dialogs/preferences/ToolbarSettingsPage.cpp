@@ -107,7 +107,7 @@ ToolbarSettingsPage::ToolbarSettingsPage(QWidget* parent) : QWidget(parent) {
 
     auto* sizeRow = new QHBoxLayout();
     sizeRow->setSpacing(8);
-    sizeRow->addWidget(new QLabel(tr("Execution && Stepping button size:"), execGroup));
+    sizeRow->addWidget(new QLabel(tr("Execution & Stepping button size:"), execGroup));
     m_execButtonSizeCombo = new QComboBox(execGroup);
     m_execButtonSizeCombo->setObjectName(QStringLiteral("execToolbarButtonSizeCombo"));
     m_execButtonSizeCombo->addItem(tr("Compact"), QStringLiteral("compact"));

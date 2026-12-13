@@ -179,7 +179,7 @@ void TutorialDialog::reloadStyle() {
                       "QWidget#tutorialFooterBar { background: %3; }"
                       "QFrame#tutorialFooterSep { background: %4; border: none; }"
                       "QPushButton { background: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 4px 12px; }"
-                      "QPushButton:hover { border: 1px solid %5; }"
+                      "QPushButton:hover { background: %7; border: 1px solid %5; }"
                       "QPushButton:focus { border: 1.5px solid %5; outline: none; }"
                       "QPushButton#tutorialLaunchBtn { background: %5; color: %6; border: 1px solid %5; font-weight: 600; }"
                       "QPushButton#tutorialLaunchBtn:hover { border: 1px solid %2; }"

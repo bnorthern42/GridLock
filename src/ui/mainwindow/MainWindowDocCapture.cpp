@@ -9,6 +9,7 @@
 #include "MainWindow.hpp"
 #include "MainWindowDocCaptureDialogs.hpp"
 #include "MainWindowDocCaptureHelpers.hpp"
+#include "MainWindowDocCapturePrefs.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -260,6 +261,7 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
     if (auto* csDock = findChild<QDockWidget*>(QStringLiteral("CallStackDock"))) {
       csDock->show(); csDock->raise();
     }
+    syncRankCountChrome(8);
     selectBottomToolGroup(QStringLiteral("Debug"));
     if (m_bottomTabs && m_memView) {
       m_memView->clearTypedStructOverlay();
@@ -329,8 +331,9 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
     // Hero 1: Main Workspace Overview (Source + Disassembly + Decompile + live Variables/Stack/Memory).
     if (!saveFull(QStringLiteral("workspace_overview"))) return false;
 
-    // Hero 2: SOURCE Perspective Split PieceTable Editor.
+    // Hero 2: SOURCE Perspective Split PieceTable Editor (Build default in bottom console).
     setWorkspacePerspective(QStringLiteral("Source"));
+    if (m_bottomTabs && m_buildDiagnosticsDock) m_bottomTabs->setCurrentWidget(m_buildDiagnosticsDock);
     if (m_editorTabManager) {
       m_editorTabManager->splitEditor(Qt::Horizontal);
       if (!inspSrc.isEmpty()) m_editorTabManager->openFile(inspSrc);
@@ -681,8 +684,10 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
       searchDlg.hide();
     }
 
-    // Remaining MPI/OpenMP/Tutorial/Dialog shots + Attach Process & Remote Target.
+    // Remaining MPI/OpenMP/Tutorial/Dialog shots + Preferences tabs + Assembly/Tutorials + Attach Process & Remote Target.
     if (!doc_capture::captureStandaloneDialogsAndTools(this, dir, suffix, deadlockSrc, bpLine)) return false;
+    if (!doc_capture::captureAllPreferencesTabs(this, dir, suffix)) return false;
+    if (!doc_capture::captureAssemblyAndTutorialsShots(this, dir, suffix, deadlockSrc, bpLine)) return false;
     if (!AttachProcessDialog::captureDocumentationPreviews(this, outputDir, suffix)) return false;
   }
 

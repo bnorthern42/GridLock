@@ -5,6 +5,14 @@ This hands-on guide walks you through finding, inspecting, and fixing real paral
 > [!TIP]
 > Debugging hybrid MPI + OpenMP Fortran (`gfortran` / `ifx`)? See the dedicated [Hybrid MPI + OpenMP Fortran Debugging Tutorial](Tutorial-Fortran-OpenMP) and runnable example in [`tutorial/stencil_omp.f90`](../tutorial/stencil_omp.f90). Debugging standalone x86-64 or ARM assembly? Jump straight to [Tutorial 9: x86-64 Assembly, Registers & Stack Inspection](#tutorial-9-x86-64-assembly-registers--stack-inspection-tutorialx86_64_asm_demos).
 
+You can launch any bundled lab directly from **`Help -> Interactive Tutorials...`**, which compiles the selected target, injects its starter breakpoints, and opens the guided walkthrough:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/interactive_tutorials_dialog-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/interactive_tutorials_dialog-light.png">
+  <img alt="GridLock Interactive Tutorials launcher dialog highlighting the x86-64 Assembly Registers and Stack Inspection lab" src="screenshots/interactive_tutorials_dialog-dark.png">
+</picture>
+
 ---
 
 ## First 5 Minutes: How to Load, Break, and Step a Program in GridLock
@@ -523,6 +531,12 @@ void performCoordinatorSyscallAndSignalProbe(int rank) {
 `tutorial/x86_64_asm_demo.s` is a self-contained **x86-64 System V ABI** assembly program built with `-g -no-pie` so both DWARF source line numbers and ELF `.symtab` symbols are present. It defines global `.rodata`/`.data`/`.bss` symbols (`msg_banner`, `sample_vec = {10, 20, 30, 40}`, `sample_count = 4`, `scale_factor = 2`, `bias_offset = 5`, `expected_sum = 205`, and `accumulator`), sets up a 32-byte local stack frame (`[rsp + 0x00]`..`[rsp + 0x18]`), and passes arguments in `rdi`, `rsi`, `rdx`, and `rcx` to `weighted_accumulate`.
 
 Because `weighted_accumulate` initializes its loop index `r8` to `1` instead of `0` (line `117`: `mov r8, 1`), it skips `sample_vec[0] = 10` and stores `185` (`0xb9`) into `accumulator` instead of the expected `(10 + 20 + 30 + 40) * 2 + 5 = 205` (`0xcd`).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/asm_registers_elf_symbols-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/asm_registers_elf_symbols-light.png">
+  <img alt="x86-64 Assembly debugging layout showing weighted_accumulate disassembly, live $rsp stack memory, and synthetic [Registers & ELF Symbols] tree in Variables" src="screenshots/asm_registers_elf_symbols-dark.png">
+</picture>
 
 ### Source Code (`tutorial/x86_64_asm_demo.s`, lines 102-142)
 ```asm

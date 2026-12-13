@@ -81,27 +81,49 @@ export PATH="/usr/lib64/openmpi/bin:${PATH}"
 
 ---
 
-## 3. One-Command Install & Incremental Update (`install.sh` / `update.sh`)
+## 3. Interactive TUI Installer, CLI Automation & Health Diagnostics (`install.sh` / `update.sh`)
 
-GridLock provides self-contained installers that auto-detect your Linux package manager (`dnf`, `apt-get`, `pacman`, `zypper`) or cluster **Spack** toolchain (`scripts/spack_env.sh`), build the bundled `Qt-Advanced-Stylesheets` submodule, compile with Meson + Ninja, and install cleanly under `$HOME/.local` without requiring root permissions:
+GridLock ships a self-contained source installer (`scripts/install.sh`) with an **interactive TUI configuration wizard** (auto-detecting `gum` or `whiptail` with a zero-dependency pure-Bash ANSI fallback) alongside full non-interactive CLI automation. It auto-detects your Linux package manager (`dnf`, `apt-get`, `pacman`, `zypper`) or cluster **Spack** toolchain (`scripts/spack_env.sh`), supports both **Meson** (canonical) and **CMake** builds, exposes granular feature toggles, saves reproducible install state for `--upgrade`, and installs cleanly under `$HOME/.local` without requiring root permissions:
 
 ```bash
 git clone --recurse-submodules https://github.com/bnorthern42/GridLock.git
 cd GridLock
 
-# Linux workstation (auto-detects dnf, apt-get, pacman, or zypper; installs to ~/.local):
-./scripts/install.sh
+# Launch the interactive TUI wizard (preset, build system, feature toggles, prefix):
+./scripts/install.sh --interactive
 
-# Lite headless/minimal build (disables optional SQL docsets, SVG export, and qtermwidget6):
-./scripts/install.sh --mode lite
+# Non-interactive installs (CI, containers, workstation, or HPC scripts):
+./scripts/install.sh --yes --preset workstation --prefix ~/.local
+./scripts/install.sh --yes --build-system cmake --mode lite --without-playground --prefix ~/.local
 
 # HPC cluster using Spack (auto-enabled when SPACK_ROOT is set):
 ./scripts/spack_env.sh --discover        # Print disambiguated SPACK_SPECS=(...) for multi-version clusters
-./scripts/install.sh --spack --mode full # Add --spack-install to install missing specs automatically
+./scripts/install.sh --yes --preset hpc --spack --prefix /opt/gridlock
+
+# Check host toolchain & Qt6 readiness, replay saved settings, or cleanly uninstall:
+./scripts/install.sh --doctor
+./scripts/install.sh --upgrade
+./scripts/install.sh --uninstall --prefix ~/.local
 
 # Fast incremental pull + submodule sync + rebuild + install (append --test for headless verification):
 ./scripts/update.sh --test
 ```
+
+### Interactive TUI Wizard (`./scripts/install.sh --interactive`)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/installer-tui-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/installer-tui-light.png">
+  <img alt="GridLock interactive TUI source installer showing preset selection, Meson/CMake choice, feature toggles, and reproducible CLI summary" src="screenshots/installer-tui-dark.png">
+</picture>
+
+### Environment & Toolchain Diagnostics (`./scripts/install.sh --doctor`)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/installer-doctor-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/installer-doctor-light.png">
+  <img alt="GridLock Environment Doctor output checking Meson, Ninja, CMake, C++23 compilers, OpenMPI, Qt6 modules, GDB/LLDB, and Yama ptrace_scope" src="screenshots/installer-doctor-dark.png">
+</picture>
 
 * Pass `--prefix /usr/local` if you prefer a system-wide installation (`install.sh` and `update.sh` invoke `sudo` only when installing system packages or writing outside user-owned prefixes).
 * Pass `--no-deps` when using pre-loaded environment modules (`module load ...`), or `--dry-run` to preview every command before making changes.

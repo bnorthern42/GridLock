@@ -21,12 +21,13 @@ GridLock is designed to adapt to your workstation: switch between 19 dark and li
 
 ## Customize the Main Toolbar
 
-**What you will do:** Reorder buttons, add spacers or separators, or restore the default toolbar layout.
+**What you will do:** Toggle action names and button sizing for the Execution & Stepping cluster, reorder controls, add spacers or separators, or restore the default toolbar layout.
 
-1. Open **Edit -> Preferences** (`Ctrl+,`) and expand **`Appearance -> Toolbar`**.
-2. Use the dual-pane **`Available Actions`** and **`Current Toolbar`** lists to add or remove controls (including **`Binary Address Navigation`**). GridLock keeps at least one control on the toolbar so you cannot accidentally leave it empty.
-3. Click **`Move Up`** / **`Move Down`** to reorder items, or insert **`Add Spacer (24px)`**, **`Add Flex Spring`**, or **`Add Separator`**.
-4. Click **`Reset Default`** anytime to restore the standard workstation layout.
+1. Open **Edit -> Preferences** (`Ctrl+,`) and expand **`Appearance -> Toolbar`** (see the full visual [Preferences Reference](Preferences) for every Preferences tab).
+2. Under **Execution & Stepping Toolbar**, optionally enable **`Show action names on Execution & Stepping buttons`** to display text labels beside stepping icons (`Continue`, `Step Over`, `Step Into`, `Step Out`, `Pause`, `Stop`, `Run to Cursor`), and choose a **`Compact`**, **`Standard`**, or **`Large`** button size (`14px` / `18px` / `22px` icons).
+3. Use the dual-pane **`Available Actions`** and **`Current Toolbar`** lists to add or remove controls (including **`Binary Address Navigation`**). GridLock keeps at least one control on the toolbar so you cannot accidentally leave it empty.
+4. Click **`Move Up`** / **`Move Down`** to reorder items, or insert **`Add Spacer (24px)`**, **`Add Flex Spring`**, or **`Add Separator`**.
+5. Click **`Reset Default`** anytime to restore the standard workstation layout.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/v088_preferences_toolbar-dark.png">

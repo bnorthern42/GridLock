@@ -115,7 +115,11 @@ nix develop
 | :---: | :---: |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/merged_parallel_stack_tree-dark.png"><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/merged_parallel_stack_tree-light.png"><img alt="Merged Parallel Stack Tree" src="docs/screenshots/merged_parallel_stack_tree-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/openmp_ompd_inspector-dark.png"><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/openmp_ompd_inspector-light.png"><img alt="OpenMP OMPD Inspector" src="docs/screenshots/openmp_ompd_inspector-dark.png"></picture> |
 
-Browse the full [Screenshot Gallery](docs/Gallery.md) for checkpoints, signals, calculator, remote target dialogs, and all 19 themes.
+| x86-64 Assembly (`[Registers & ELF Symbols]`) | Interactive Tutorials Launcher |
+| :---: | :---: |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/asm_registers_elf_symbols-dark.png"><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/asm_registers_elf_symbols-light.png"><img alt="x86-64 Assembly Registers and ELF Symbols Inspection" src="docs/screenshots/asm_registers_elf_symbols-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/interactive_tutorials_dialog-dark.png"><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/interactive_tutorials_dialog-light.png"><img alt="Interactive Tutorials Launcher Dialog" src="docs/screenshots/interactive_tutorials_dialog-dark.png"></picture> |
+
+Browse the full [Screenshot Gallery](docs/Gallery.md) and [Preferences Reference](docs/Preferences.md) for checkpoints, signals, calculator, remote target dialogs, every Preferences tab, and all 19 themes.
 
 </details>
 
@@ -161,6 +165,7 @@ All pages in `docs/` are mirrored automatically to the [GridLock GitHub Wiki](ht
 
 ### Customization, Architecture & Plugins
 * [Configuration and Customization](docs/Configuration-and-Customization.md)
+* [Preferences Reference (`Ctrl+,`)](docs/Preferences.md)
 * [TOML Configuration Reference](docs/TOML-Configuration-Reference.md)
 * [Remote Target (`remote.toml`) Guide & Tutorials](docs/Remote-TOML-Guide.md)
 * [Keyboard Shortcuts and Quick Reference](docs/Keyboard-Shortcuts-and-Reference.md)
@@ -195,6 +200,12 @@ cd GridLock
 ./scripts/install.sh --doctor
 ./scripts/install.sh --uninstall --prefix ~/.local
 ```
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/installer-tui-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/installer-tui-light.png">
+  <img alt="GridLock interactive TUI source installer" src="docs/screenshots/installer-tui-dark.png">
+</picture>
 
 <details>
 <summary><strong>Manual Build from Source (Meson + Ninja)</strong></summary>
