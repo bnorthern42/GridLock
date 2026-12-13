@@ -15,18 +15,18 @@
 #include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFontMetrics>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QImage>
-#include <QMouseEvent>
+#include <QMenu>
+#include <QMessageBox>
 #include <QPainter>
-#include <QPainterPath>
 #include <QScreen>
 #ifdef GRIDLOCK_HAS_QT_SVG
 #include <QSvgGenerator>
 #endif
 #include <QVBoxLayout>
-#include <QWheelEvent>
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -34,12 +34,6 @@
 namespace gridlock::ui {
 
 namespace {
-constexpr qreal kMinZoom = 0.25;
-constexpr qreal kMaxZoom = 2.50;
-constexpr qreal kMinimapW = 160.0;
-constexpr qreal kMinimapH = 110.0;
-constexpr qreal kMinimapMargin = 12.0;
-
 struct ScopedPinSuppress {
   bool& flag;
   bool prev;
@@ -48,200 +42,17 @@ struct ScopedPinSuppress {
 };
 }  // namespace
 
-PointerGraphEdgeItem::PointerGraphEdgeItem(PointerGraphNodeItem* src, QString fieldName, PointerGraphNodeItem* dst)
-    : m_source(src), m_fieldName(std::move(fieldName)), m_target(dst) {
-  setZValue(-1.0);
-  updateGeometry();
-}
-
-void PointerGraphEdgeItem::setTargetNode(PointerGraphNodeItem* dst) { m_target = dst; updateGeometry(); }
-void PointerGraphEdgeItem::setCycleOrAlias(bool flag) { m_isCycleOrAlias = flag; updateGeometry(); }
-
-void PointerGraphEdgeItem::updateGeometry() {
-  if (!m_source || !m_target) return;
-  const QPointF p1 = m_source->fieldSourceAnchor(m_fieldName), p2 = m_target->targetAnchor();
-  QPainterPath path(p1);
-  if (p2.x() >= p1.x() + 20.0) {
-    const qreal dx = (p2.x() - p1.x()) * 0.5;
-    path.cubicTo(QPointF(p1.x() + dx, p1.y()), QPointF(p2.x() - dx, p2.y()), p2);
-  } else {
-    const qreal archY = (std::max)(m_source->sceneBoundingRect().bottom(), m_target->sceneBoundingRect().bottom()) + 75.0;
-    path.cubicTo(QPointF(p1.x() + 65.0, archY), QPointF(p2.x() - 65.0, archY), p2);
-  }
-  m_midPoint = path.pointAtPercent(0.5);
-  setPath(path);
-  update();
-}
-
-void PointerGraphEdgeItem::paint(QPainter* painter, const QStyleOptionGraphicsItem*, QWidget*) {
-  painter->setRenderHint(QPainter::Antialiasing, true);
-  const QColor edgeColor = m_isCycleOrAlias ? QColor(QStringLiteral("#f59e0b")) : QColor(QStringLiteral("#38bdf8"));
-  painter->setPen(QPen(edgeColor, m_isCycleOrAlias ? 2.2 : 1.7, m_isCycleOrAlias ? Qt::DashLine : Qt::SolidLine));
-  painter->setBrush(Qt::NoBrush);
-  painter->drawPath(path());
-
-  const QPointF p2 = m_target ? m_target->targetAnchor() : QPointF();
-  QPolygonF arrow;
-  arrow << p2 << QPointF(p2.x() - 8.0, p2.y() - 4.5) << QPointF(p2.x() - 8.0, p2.y() + 4.5);
-  painter->setPen(Qt::NoPen);
-  painter->setBrush(edgeColor);
-  painter->drawPolygon(arrow);
-
-  if (m_isCycleOrAlias) {
-    const QRectF pill(m_midPoint.x() - 62.0, m_midPoint.y() - 9.0, 124.0, 18.0);
-    painter->setPen(QPen(QColor(QStringLiteral("#f59e0b")), 1.0));
-    painter->setBrush(QColor(QStringLiteral("#451a03")));
-    painter->drawRoundedRect(pill, 4.0, 4.0);
-    QFont f = painter->font();
-    f.setPixelSize(9); f.setBold(true); painter->setFont(f);
-    painter->setPen(QColor(QStringLiteral("#fde68a")));
-    painter->drawText(pill, Qt::AlignCenter, QStringLiteral("CYCLE / SHARED ALIAS"));
-  }
-}
-
-PointerGraphView::PointerGraphView(QGraphicsScene* scene, QWidget* parent)
-    : QGraphicsView(scene, parent) {
-  setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
-  setDragMode(QGraphicsView::ScrollHandDrag);
-  setTransformationAnchor(QGraphicsView::AnchorUnderMouse);
-  setResizeAnchor(QGraphicsView::AnchorViewCenter);
-  setViewportUpdateMode(QGraphicsView::FullViewportUpdate);
-  if (scene) connect(scene, &QGraphicsScene::changed, viewport(), QOverload<>::of(&QWidget::update));
-}
-
-void PointerGraphView::setZoomFactor(double factor) {
-  const double clamped = std::clamp(factor, static_cast<double>(kMinZoom), static_cast<double>(kMaxZoom));
-  const double cur = zoomFactor();
-  if (cur <= 0.0) return;
-  const double ratio = clamped / cur;
-  if (std::abs(ratio - 1.0) > 1e-4) { scale(ratio, ratio); viewport()->update(); }
-}
-
-QRectF PointerGraphView::minimapViewportRect() const {
-  if (!viewport() || viewport()->width() < 220 || viewport()->height() < 150) return QRectF();
-  if (!scene() || scene()->items().isEmpty()) return QRectF();
-  return QRectF(viewport()->width() - kMinimapW - kMinimapMargin,
-                viewport()->height() - kMinimapH - kMinimapMargin, kMinimapW, kMinimapH);
-}
-
-QRectF PointerGraphView::computeWorldBounds() const {
-  if (!scene()) return QRectF(0.0, 0.0, 1.0, 1.0);
-  QRectF world = scene()->itemsBoundingRect();
-  const QRectF cam = mapToScene(viewport()->rect()).boundingRect();
-  return (world.isEmpty() ? cam : world.united(cam)).adjusted(-40.0, -40.0, 40.0, 40.0);
-}
-
-QPointF PointerGraphView::minimapPointToScene(const QPointF& viewPos) const {
-  const QRectF mm = minimapViewportRect().adjusted(6.0, 6.0, -6.0, -6.0), world = computeWorldBounds();
-  if (mm.isEmpty() || world.width() <= 0.0 || world.height() <= 0.0) return QPointF();
-  const qreal s = (std::min)(mm.width() / world.width(), mm.height() / world.height());
-  const qreal ox = mm.left() + (mm.width() - world.width() * s) * 0.5;
-  const qreal oy = mm.top() + (mm.height() - world.height() * s) * 0.5;
-  return QPointF(world.left() + (viewPos.x() - ox) / s, world.top() + (viewPos.y() - oy) / s);
-}
-
-void PointerGraphView::wheelEvent(QWheelEvent* event) {
-  if (!event) return;
-  const int dy = (event->angleDelta().y() != 0) ? event->angleDelta().y() : event->pixelDelta().y();
-  if (dy != 0) setZoomFactor(zoomFactor() * ((dy > 0) ? 1.15 : (1.0 / 1.15)));
-  event->accept();
-}
-
-void PointerGraphView::paintEvent(QPaintEvent* event) {
-  QGraphicsView::paintEvent(event);
-  const QRectF mm = minimapViewportRect();
-  if (mm.isEmpty()) return;
-
-  QPainter p(viewport());
-  p.setRenderHint(QPainter::Antialiasing, true);
-  const bool isDark = core::ThemeManager::instance().isDarkMode();
-  p.setPen(QPen(isDark ? QColor(QStringLiteral("#334155")) : QColor(QStringLiteral("#94a3b8")), 1.1));
-  p.setBrush(isDark ? QColor(15, 23, 42, 220) : QColor(248, 250, 252, 230));
-  p.drawRoundedRect(mm, 6.0, 6.0);
-
-  const QRectF inner = mm.adjusted(6.0, 6.0, -6.0, -6.0), world = computeWorldBounds();
-  if (world.width() <= 0.0 || world.height() <= 0.0) return;
-  const qreal s = (std::min)(inner.width() / world.width(), inner.height() / world.height());
-  const qreal ox = inner.left() + (inner.width() - world.width() * s) * 0.5;
-  const qreal oy = inner.top() + (inner.height() - world.height() * s) * 0.5;
-  auto mapRect = [&](const QRectF& r) {
-    return QRectF(ox + (r.left() - world.left()) * s, oy + (r.top() - world.top()) * s,
-                  std::max<qreal>(3.0, r.width() * s), std::max<qreal>(2.5, r.height() * s));
-  };
-
-  p.save();
-  p.setClipRect(inner);
-  for (QGraphicsItem* item : scene()->items()) {
-    if (auto* node = dynamic_cast<PointerGraphNodeItem*>(item)) {
-      p.setPen(QPen(node->isRoot() ? QColor(QStringLiteral("#f59e0b")) : QColor(QStringLiteral("#38bdf8")), 1.0));
-      p.setBrush(isDark ? QColor(QStringLiteral("#1e293b")) : QColor(QStringLiteral("#cbd5e1")));
-      p.drawRoundedRect(mapRect(node->sceneBoundingRect()), 1.5, 1.5);
-    }
-  }
-  p.setPen(QPen(QColor(QStringLiteral("#38bdf8")), 1.4));
-  p.setBrush(QColor(56, 189, 248, 38));
-  p.drawRect(mapRect(mapToScene(viewport()->rect()).boundingRect()).intersected(inner));
-  p.restore();
-}
-
-void PointerGraphView::mousePressEvent(QMouseEvent* event) {
-  if (event && event->button() == Qt::LeftButton && minimapViewportRect().contains(event->position())) {
-    m_panningMinimap = true;
-    centerOn(minimapPointToScene(event->position()));
-    viewport()->update();
-    event->accept();
-    return;
-  }
-  QGraphicsView::mousePressEvent(event);
-}
-
-void PointerGraphView::mouseDoubleClickEvent(QMouseEvent* event) {
-  if (event && event->button() == Qt::LeftButton) {
-    if (minimapViewportRect().contains(event->position())) {
-      event->accept();
-      return;
-    }
-    const QPoint viewPos = event->position().toPoint();
-    for (QGraphicsItem* gi : items(viewPos)) {
-      if (auto* node = dynamic_cast<PointerGraphNodeItem*>(gi)) {
-        if (node->handleDoubleClickAt(node->mapFromScene(mapToScene(viewPos)))) {
-          event->accept();
-          return;
-        }
-        break;
-      }
-    }
-  }
-  QGraphicsView::mouseDoubleClickEvent(event);
-}
-
-void PointerGraphView::mouseMoveEvent(QMouseEvent* event) {
-  if (event && m_panningMinimap) {
-    centerOn(minimapPointToScene(event->position()));
-    viewport()->update();
-    event->accept();
-    return;
-  }
-  QGraphicsView::mouseMoveEvent(event);
-}
-
-void PointerGraphView::mouseReleaseEvent(QMouseEvent* event) {
-  if (event && m_panningMinimap && event->button() == Qt::LeftButton) {
-    m_panningMinimap = false;
-    event->accept();
-    return;
-  }
-  QGraphicsView::mouseReleaseEvent(event);
-}
-
 PointerGraphDialog::PointerGraphDialog(::IBackendCoordinator* coordinator, QWidget* parent)
     : QDialog(parent, Qt::Window | Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint) {
   setObjectName(QStringLiteral("PointerGraphDialog"));
   setWindowTitle(tr("Pointer & Struct Graph Visualizer"));
   clampToAvailableGeometry();
   setupUi();
+  reloadStyle();
   updateControlMinimumHeights();
   setCoordinator(coordinator);
+  connect(&core::ThemeManager::instance(), &core::ThemeManager::themeModeChanged,
+          this, [this](bool) { reloadStyle(); });
 }
 
 void PointerGraphDialog::clampToAvailableGeometry(const QRect& availGeometry) {
@@ -269,9 +80,44 @@ void PointerGraphDialog::clampToAvailableGeometry(const QRect& availGeometry) {
 }
 
 void PointerGraphDialog::updateControlMinimumHeights() {
-  const int ctrlMinH = (std::max)(24, fontMetrics().height() + 8);
+  const int ctrlMinH = (std::max)(24, QFontMetrics(core::ThemeManager::uiFont()).height() + 8);
   for (QPushButton* b : findChildren<QPushButton*>()) b->setMinimumHeight(ctrlMinH);
   for (QLineEdit* e : findChildren<QLineEdit*>()) e->setMinimumHeight(ctrlMinH);
+}
+
+void PointerGraphDialog::reloadStyle() {
+  const auto pal = core::ThemeManager::activePalette();
+  const QFont uiF = core::ThemeManager::uiFont();
+  const QFont codeF = core::ThemeManager::codeFont();
+  const double uiPt = uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.0;
+  const double codePt = codeF.pointSizeF() > 0.0 ? codeF.pointSizeF() : 9.0;
+  setStyleSheet(QStringLiteral(
+      "QDialog#PointerGraphDialog { background-color: %1; color: %2; }\n"
+      "QGraphicsView#pointerGraphView { background-color: %1; border: 1px solid %3; }\n"
+      "QGraphicsView#pointerGraphView:focus { border: 1.5px solid %4; }\n"
+      "QLabel#pointerGraphStatusLabel { color: %5; font-size: %6pt; }\n"
+      "QPushButton:focus { border-color: %4; }\n")
+      .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.accentHex, pal.mutedTextHex,
+           QString::number((std::max)(8.0, uiPt - 0.5), 'f', 1)));
+
+  if (m_completer && m_completer->popup()) {
+    auto* pop = m_completer->popup();
+    pop->setFont(codeF);
+    pop->setStyleSheet(QStringLiteral(
+        "QAbstractItemView { background-color: %1; color: %2; selection-background-color: %3; "
+        "selection-color: %4; border: 1px solid %5; padding: 2px; font-size: %6pt; }")
+        .arg(pal.surfaceHex, pal.textHex, pal.selectionBgHex, pal.selectionTextHex, pal.borderHex,
+             QString::number(codePt, 'f', 1)));
+  }
+  if (m_scene) m_scene->setBackgroundBrush(QColor(pal.canvasHex));
+  for (PointerGraphNodeItem* node : m_nodes) {
+    if (node) node->invalidateThemeCache();
+  }
+  for (PointerGraphEdgeItem* edge : m_edges) {
+    if (edge) edge->update();
+  }
+  if (m_scene) m_scene->update();
+  if (m_view && m_view->viewport()) m_view->viewport()->update();
 }
 
 void PointerGraphDialog::setupUi() {
@@ -279,63 +125,103 @@ void PointerGraphDialog::setupUi() {
   rootLayout->setContentsMargins(8, 8, 8, 8);
   rootLayout->setSpacing(6);
 
-  // Row 1: Incremental Root Expression input with live autocomplete, Refresh, Auto-Refresh, Prune, and Close.
+  // Row 1: Incremental Root Expression input with live autocomplete, Refresh, Auto-Refresh, and Prune.
   auto* row1 = new QHBoxLayout(); row1->setSpacing(6);
   m_rootEdit = new QLineEdit(this); m_rootEdit->setObjectName(QStringLiteral("pointerGraphRootEdit"));
   m_rootEdit->setPlaceholderText(tr("Add root pointer or struct expression (e.g., headA, data[0], cfg)..."));
+  m_rootEdit->setClearButtonEnabled(true);
   m_completerModel = new QStringListModel(this);
   m_completer = new QCompleter(m_completerModel, this);
   m_completer->setCompletionMode(QCompleter::PopupCompletion);
   m_completer->setCaseSensitivity(Qt::CaseInsensitive);
   m_completer->setFilterMode(Qt::MatchContains);
   if (auto* pop = m_completer->popup()) {
-    const auto pal = core::ThemeManager::activePalette();
     pop->setObjectName(QStringLiteral("pointerGraphCompleterPopup"));
-    pop->setStyleSheet(QStringLiteral("QAbstractItemView { background-color: %1; color: %2; selection-background-color: %3; selection-color: %4; border: 1px solid %5; padding: 2px; font-size: 9pt; }").arg(pal.headerHex, pal.textHex, pal.accentHex, pal.accentTextHex, pal.borderHex));
   }
   m_rootEdit->setCompleter(m_completer);
 
   m_addBtn = new QPushButton(tr("Graph Expression"), this); m_addBtn->setObjectName(QStringLiteral("pointerGraphAddBtn"));
-  m_refreshBtn = new QPushButton(tr("Refresh Now"), this); m_refreshBtn->setObjectName(QStringLiteral("pointerGraphRefreshBtn"));
-  m_autoRefreshCheck = new QCheckBox(tr("Auto-Refresh on Stop"), this); m_autoRefreshCheck->setObjectName(QStringLiteral("pointerGraphAutoRefreshCheck")); m_autoRefreshCheck->setChecked(true);
-  m_pruneCheck = new QCheckBox(tr("Prune Unreferenced Nodes"), this); m_pruneCheck->setObjectName(QStringLiteral("pointerGraphPruneCheck")); m_pruneCheck->setChecked(true);
+  m_addBtn->setToolTip(tr("Pin and graph the entered pointer or struct expression (Enter)"));
+  m_refreshBtn = new QPushButton(tr("Refresh"), this); m_refreshBtn->setObjectName(QStringLiteral("pointerGraphRefreshBtn"));
+  m_refreshBtn->setToolTip(tr("Re-evaluate all pinned root expressions from the debugger"));
+  m_autoRefreshCheck = new QCheckBox(tr("Auto-Refresh"), this); m_autoRefreshCheck->setObjectName(QStringLiteral("pointerGraphAutoRefreshCheck"));
+  m_autoRefreshCheck->setToolTip(tr("Automatically refresh pinned roots whenever the target stops"));
+  m_autoRefreshCheck->setChecked(true);
+  m_pruneCheck = new QCheckBox(tr("Prune Orphans"), this); m_pruneCheck->setObjectName(QStringLiteral("pointerGraphPruneCheck"));
+  m_pruneCheck->setToolTip(tr("Remove nodes no longer reachable from any pinned root on refresh"));
+  m_pruneCheck->setChecked(true);
   row1->addWidget(m_rootEdit, 1); row1->addWidget(m_addBtn); row1->addWidget(m_refreshBtn);
   row1->addWidget(m_autoRefreshCheck); row1->addWidget(m_pruneCheck);
   rootLayout->addLayout(row1);
 
-  // Row 2: Re-Layout DAG, Expand 1-Hop, Clear Graph, SVG/PNG Export, and Zoom/Fit controls.
+  // Row 2: Compact layout/expand/clear actions + grouped Export menu + compact Zoom cluster.
   auto* row2 = new QHBoxLayout(); row2->setSpacing(6);
   m_layoutBtn = new QPushButton(tr("Re-Layout DAG"), this); m_layoutBtn->setObjectName(QStringLiteral("pointerGraphLayoutBtn"));
   m_layoutBtn->setToolTip(tr("Reset manual card positions and compute a layered Sugiyama DAG layout"));
-  m_expandHopBtn = new QPushButton(tr("Expand All Pointers (1 Hop)"), this); m_expandHopBtn->setObjectName(QStringLiteral("pointerGraphExpandHopBtn"));
-  m_clearBtn = new QPushButton(tr("Clear Graph"), this); m_clearBtn->setObjectName(QStringLiteral("pointerGraphClearBtn"));
+  m_expandHopBtn = new QPushButton(tr("Expand 1 Hop"), this); m_expandHopBtn->setObjectName(QStringLiteral("pointerGraphExpandHopBtn"));
+  m_expandHopBtn->setToolTip(tr("Dereference all currently visible non-null pointer fields one hop outward"));
+  m_clearBtn = new QPushButton(tr("Clear"), this); m_clearBtn->setObjectName(QStringLiteral("pointerGraphClearBtn"));
+  m_clearBtn->setToolTip(tr("Clear all nodes, edges, and pinned roots from the graph"));
   m_undoClearBtn = new QPushButton(tr("Undo Clear"), this); m_undoClearBtn->setObjectName(QStringLiteral("pointerGraphUndoClearBtn"));
+  m_undoClearBtn->setToolTip(tr("Restore the graph snapshot saved before the last Clear"));
   m_undoClearBtn->setEnabled(false);
+
   m_exportSvgBtn = new QPushButton(tr("Export SVG..."), this); m_exportSvgBtn->setObjectName(QStringLiteral("pointerGraphExportSvgBtn"));
-#ifndef GRIDLOCK_HAS_QT_SVG
+  m_exportSvgBtn->hide();
+  m_exportPngBtn = new QPushButton(tr("Export PNG..."), this); m_exportPngBtn->setObjectName(QStringLiteral("pointerGraphExportPngBtn"));
+  m_exportPngBtn->hide();
+
+  m_exportMenuBtn = new QPushButton(tr("Export"), this); m_exportMenuBtn->setObjectName(QStringLiteral("pointerGraphExportMenuBtn"));
+  m_exportMenuBtn->setToolTip(tr("Export the pointer graph canvas to PNG or SVG"));
+  auto* exportMenu = new QMenu(m_exportMenuBtn);
+  exportMenu->setObjectName(QStringLiteral("pointerGraphExportMenu"));
+#ifdef GRIDLOCK_HAS_QT_SVG
+  exportMenu->addAction(tr("Export SVG..."), this, [this]() { if (m_exportSvgBtn) m_exportSvgBtn->click(); });
+#else
   m_exportSvgBtn->setEnabled(false);
-  m_exportSvgBtn->setVisible(false);
   m_exportSvgBtn->setToolTip(tr("SVG export unavailable (built with -Dsvg=disabled)"));
 #endif
-  m_exportPngBtn = new QPushButton(tr("Export PNG..."), this); m_exportPngBtn->setObjectName(QStringLiteral("pointerGraphExportPngBtn"));
-  auto* zoomOutBtn = new QPushButton(tr("Zoom -"), this);
-  m_resetZoomBtn = new QPushButton(QStringLiteral("100%"), this); m_resetZoomBtn->setObjectName(QStringLiteral("pointerGraphResetZoomBtn"));
-  auto* zoomInBtn = new QPushButton(tr("Zoom +"), this);
-  m_fitBtn = new QPushButton(tr("Fit Graph"), this); m_fitBtn->setObjectName(QStringLiteral("pointerGraphFitBtn"));
+  exportMenu->addAction(tr("Export PNG..."), this, [this]() { if (m_exportPngBtn) m_exportPngBtn->click(); });
+  m_exportMenuBtn->setMenu(exportMenu);
 
-  row2->addWidget(m_layoutBtn); row2->addWidget(m_expandHopBtn); row2->addWidget(m_clearBtn); row2->addWidget(m_undoClearBtn); row2->addStretch(1);
-  row2->addWidget(m_exportSvgBtn); row2->addWidget(m_exportPngBtn);
+  auto* zoomOutBtn = new QPushButton(QStringLiteral("-"), this);
+  zoomOutBtn->setObjectName(QStringLiteral("pointerGraphZoomOutBtn"));
+  zoomOutBtn->setToolTip(tr("Zoom out (Ctrl+-)"));
+  m_resetZoomBtn = new QPushButton(QStringLiteral("100%"), this); m_resetZoomBtn->setObjectName(QStringLiteral("pointerGraphResetZoomBtn"));
+  m_resetZoomBtn->setToolTip(tr("Reset zoom to 100% (Ctrl+0)"));
+  auto* zoomInBtn = new QPushButton(QStringLiteral("+"), this);
+  zoomInBtn->setObjectName(QStringLiteral("pointerGraphZoomInBtn"));
+  zoomInBtn->setToolTip(tr("Zoom in (Ctrl++)"));
+  m_fitBtn = new QPushButton(tr("Fit"), this); m_fitBtn->setObjectName(QStringLiteral("pointerGraphFitBtn"));
+  m_fitBtn->setToolTip(tr("Fit all graphed nodes into the viewport"));
+
+  for (QPushButton* b : {m_addBtn, m_refreshBtn, m_layoutBtn, m_expandHopBtn, m_clearBtn,
+                         m_undoClearBtn, m_exportMenuBtn, zoomOutBtn, m_resetZoomBtn, zoomInBtn, m_fitBtn}) {
+    if (b) b->setAutoDefault(false);
+  }
+
+  row2->addWidget(m_layoutBtn); row2->addWidget(m_expandHopBtn); row2->addWidget(m_clearBtn); row2->addWidget(m_undoClearBtn);
+  row2->addStretch(1);
+  row2->addWidget(m_exportMenuBtn);
   row2->addWidget(zoomOutBtn); row2->addWidget(m_resetZoomBtn); row2->addWidget(zoomInBtn); row2->addWidget(m_fitBtn);
   rootLayout->addLayout(row2);
 
   m_scene = new QGraphicsScene(this);
   m_view = new PointerGraphView(m_scene, this); m_view->setObjectName(QStringLiteral("pointerGraphView"));
   rootLayout->addWidget(m_view, 1);
+
+  auto* footerRow = new QHBoxLayout();
+  footerRow->setSpacing(8);
+  m_statusLabel = new QLabel(tr("Tab: cycle nodes | Enter: dereference | Delete: unpin root | Arrows: pan | Ctrl+/-/0: zoom"), this);
+  m_statusLabel->setObjectName(QStringLiteral("pointerGraphStatusLabel"));
   auto* footerBox = new QDialogButtonBox(QDialogButtonBox::Close, this);
   footerBox->setObjectName(QStringLiteral("pointerGraphFooterBox"));
   if ((m_closeBtn = footerBox->button(QDialogButtonBox::Close))) { m_closeBtn->setObjectName(QStringLiteral("pointerGraphCloseBtn")); m_closeBtn->setAutoDefault(false); }
   connect(footerBox, &QDialogButtonBox::rejected, this, &QDialog::close);
-  rootLayout->addWidget(footerBox);
+  footerRow->addWidget(m_statusLabel, 1);
+  footerRow->addWidget(footerBox);
+  rootLayout->addLayout(footerRow);
+
   connect(m_addBtn, &QPushButton::clicked, this, [this]() {
     if (m_rootEdit && !m_rootEdit->text().trimmed().isEmpty()) addAndEvaluateRootExpression(m_rootEdit->text().trimmed());
   });
@@ -351,11 +237,23 @@ void PointerGraphDialog::setupUi() {
 
   connect(m_exportSvgBtn, &QPushButton::clicked, this, [this]() {
     const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Export Pointer Graph SVG"), QStringLiteral("pointer_graph.svg"), QStringLiteral("SVG Vector (*.svg)"));
-    if (!path.isEmpty()) exportGraphToSvg(path);
+    if (path.isEmpty()) return;
+    if (exportGraphToSvg(path)) {
+      if (m_statusLabel) m_statusLabel->setText(tr("Exported SVG to %1").arg(QFileInfo(path).fileName()));
+    } else {
+      if (m_statusLabel) m_statusLabel->setText(tr("Failed to export SVG to %1").arg(path));
+      QMessageBox::warning(this, tr("Export Failed"), tr("Could not write SVG file:\n%1").arg(path));
+    }
   });
   connect(m_exportPngBtn, &QPushButton::clicked, this, [this]() {
     const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Export Pointer Graph PNG"), QStringLiteral("pointer_graph.png"), QStringLiteral("PNG Image (*.png)"));
-    if (!path.isEmpty()) exportGraphToPng(path);
+    if (path.isEmpty()) return;
+    if (exportGraphToPng(path)) {
+      if (m_statusLabel) m_statusLabel->setText(tr("Exported PNG to %1").arg(QFileInfo(path).fileName()));
+    } else {
+      if (m_statusLabel) m_statusLabel->setText(tr("Failed to export PNG to %1").arg(path));
+      QMessageBox::warning(this, tr("Export Failed"), tr("Could not write PNG file:\n%1").arg(path));
+    }
   });
   connect(zoomInBtn, &QPushButton::clicked, this, [this]() { setZoomFactor(zoomFactor() * 1.15); });
   connect(zoomOutBtn, &QPushButton::clicked, this, [this]() { setZoomFactor(zoomFactor() / 1.15); });
@@ -756,8 +654,7 @@ bool PointerGraphDialog::exportGraphToPng(const QString& filePath) {
   const int w = std::clamp(static_cast<int>(std::ceil(bounds.width() * 2.0)), 64, 16384);
   const int h = std::clamp(static_cast<int>(std::ceil(bounds.height() * 2.0)), 64, 16384);
   QImage img(w, h, QImage::Format_ARGB32_Premultiplied);
-  const bool isDark = core::ThemeManager::instance().isDarkMode();
-  img.fill(isDark ? QColor(QStringLiteral("#0f172a")) : QColor(QStringLiteral("#f8fafc")));
+  img.fill(QColor(core::ThemeManager::activePalette().canvasHex));
 
   QPainter painter(&img);
   if (!painter.isActive()) return false;
@@ -785,8 +682,7 @@ bool PointerGraphDialog::exportGraphToSvg(const QString& filePath) {
   if (!painter.isActive()) return false;
   painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing, true);
   painter.fillRect(QRectF(0.0, 0.0, svgSize.width(), svgSize.height()),
-                   core::ThemeManager::instance().isDarkMode() ? QColor(QStringLiteral("#0f172a"))
-                                                               : QColor(QStringLiteral("#f8fafc")));
+                   QColor(core::ThemeManager::activePalette().canvasHex));
   m_scene->render(&painter, QRectF(0.0, 0.0, svgSize.width(), svgSize.height()), bounds);
   return painter.end() && QFileInfo::exists(filePath) && QFileInfo(filePath).size() > 0;
 #else

@@ -16,14 +16,17 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFontMetrics>
+#include <QGraphicsView>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QScrollArea>
 #include <QSpinBox>
+#include <QSplitter>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTextBlock>
@@ -45,6 +48,7 @@
 #include "ui/dialogs/debugger/SignalCatchpointDialog.hpp"
 #include "ui/dialogs/debugger/XrefInspectorDialog.hpp"
 #include "ui/dialogs/graph/PointerGraphDialog.hpp"
+#include "ui/dialogs/graph/PointerGraphNodeItem.hpp"
 #include "ui/dialogs/memory/StructLayoutDialog.hpp"
 #include "ui/dialogs/plotter/ArrayPlotDialog.hpp"
 #include "ui/dialogs/preferences/KeybindingsSettingsPage.hpp"
@@ -714,5 +718,58 @@ void TestMainWindowUI::testStructLayoutDialogChromeCloseAndAutocomplete() {
         gridlock::ui::StructLayoutDialog slDlg;
         auto* slFooter = slDlg.findChild<QDialogButtonBox*>(QStringLiteral("structLayoutFooterBox"));
         QVERIFY(slFooter && slFooter->button(QDialogButtonBox::Close));
+
+        // UX-094, UX-095, UX-108: PointerGraph keyboard navigation, ItemIsFocusable, themeModeChanged cache invalidation, export menu & empty state.
+        auto* pgView = pgDlg.findChild<QGraphicsView*>(QStringLiteral("pointerGraphView"));
+        auto* exportMenuBtn = pgDlg.findChild<QPushButton*>(QStringLiteral("pointerGraphExportMenuBtn"));
+        QVERIFY(pgView && exportMenuBtn && exportMenuBtn->menu() && !pgView->property("emptyStateText").toString().isEmpty());
+        pgDlg.pinRootExpression(QStringLiteral("head"));
+        pgDlg.upsertStructNode(QStringLiteral("head"), QStringLiteral("Node"), QStringLiteral("0x1000"),
+                               {{QStringLiteral("next"), QStringLiteral("0x2000"), QStringLiteral("Node*")}});
+        pgDlg.upsertStructNode(QStringLiteral("nodeB"), QStringLiteral("Node"), QStringLiteral("0x2000"),
+                               {{QStringLiteral("val"), QStringLiteral("42"), QStringLiteral("int")}});
+        QVector<gridlock::ui::PointerGraphNodeItem*> graphNodes;
+        for (QGraphicsItem* gi : pgView->scene()->items()) {
+            if (auto* ni = dynamic_cast<gridlock::ui::PointerGraphNodeItem*>(gi)) {
+                QVERIFY(ni->flags().testFlag(QGraphicsItem::ItemIsFocusable));
+                graphNodes.append(ni);
+            }
+        }
+        QCOMPARE(graphNodes.size(), 2);
+        QTest::keyClick(pgView, Qt::Key_Tab);
+        QGraphicsItem* firstFocus = pgView->scene()->focusItem();
+        QVERIFY(firstFocus != nullptr);
+        QTest::keyClick(pgView, Qt::Key_Tab);
+        QVERIFY(pgView->scene()->focusItem() != nullptr && pgView->scene()->focusItem() != firstFocus);
+        QTest::keyClick(pgView, Qt::Key_Plus, Qt::ControlModifier);
+        QVERIFY(pgDlg.zoomFactor() > 1.05);
+        QTest::keyClick(pgView, Qt::Key_0, Qt::ControlModifier);
+        QVERIFY(std::abs(pgDlg.zoomFactor() - 1.0) < 0.01);
+        tm.applyTheme(QStringLiteral("daylight_light"), false);
+        QApplication::processEvents();
+        QVERIFY(pgDlg.styleSheet().contains(lightPal.canvasHex, Qt::CaseInsensitive));
+        QCOMPARE(pgView->scene()->backgroundBrush().color(), QColor(lightPal.canvasHex));
+        QVERIFY(pgDlg.expressionCompleter()->popup()->styleSheet().contains(lightPal.surfaceHex, Qt::CaseInsensitive));
+
+        // UX-111: StructLayoutDialog empty-input gating, vertical QSplitter (uncapped preview), and ThemePalette hole colors.
+        auto* slInspectBtn = slDlg.findChild<QPushButton*>(QStringLiteral("structLayoutInspectBtn"));
+        auto* slNameEdit = slDlg.findChild<QLineEdit*>(QStringLiteral("structLayoutNameEdit"));
+        auto* slSplitter = slDlg.findChild<QSplitter*>(QStringLiteral("structLayoutSplitter"));
+        auto* slPreview = slDlg.findChild<QPlainTextEdit*>(QStringLiteral("structLayoutPackedPreview"));
+        auto* slTable = slDlg.findChild<QTableWidget*>(QStringLiteral("structLayoutTable"));
+        QVERIFY(slInspectBtn && slNameEdit && slSplitter && slPreview && slTable);
+        QVERIFY(!slInspectBtn->isEnabled() && !slInspectBtn->toolTip().isEmpty());
+        QCOMPARE(slSplitter->orientation(), Qt::Vertical);
+        QVERIFY(slPreview->maximumHeight() > 165);
+        slNameEdit->setText(QStringLiteral("Particle"));
+        QVERIFY(slInspectBtn->isEnabled());
+        gridlock::core::hpc::StructLayoutReport rep;
+        rep.structName = QStringLiteral("Particle"); rep.totalSize = 16; rep.naturalAlignment = 8; rep.totalPaddingBytes = 7; rep.cacheLineCount = 1; rep.packedSize = 9;
+        decltype(rep.entries)::value_type hole;
+        hole.name = QStringLiteral("<padding>"); hole.byteOffset = 1; hole.byteSize = 7; hole.isPaddingHole = true; hole.cacheLineStart = 0; hole.cacheLineEnd = 0;
+        rep.entries.push_back(hole);
+        slDlg.displayReport(rep);
+        QVERIFY(slTable->rowCount() >= 2);
+        QCOMPARE(slTable->item(1, 0)->foreground().color(), QColor(lightPal.warningHex));
     }
 }

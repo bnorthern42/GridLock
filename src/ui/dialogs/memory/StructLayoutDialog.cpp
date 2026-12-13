@@ -15,6 +15,7 @@
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSplitter>
 #include <QStringListModel>
 #include <QTableWidget>
 #include <QTableWidgetItem>
@@ -53,6 +54,8 @@ StructLayoutDialog::StructLayoutDialog(QWidget* parent)
 
     m_inspectBtn = new QPushButton(tr("Inspect"), this);
     m_inspectBtn->setObjectName(QStringLiteral("structLayoutInspectBtn"));
+    m_inspectBtn->setEnabled(false);
+    m_inspectBtn->setToolTip(tr("Enter a struct or class name to inspect"));
     topBar->addWidget(m_inspectBtn);
     root->addLayout(topBar);
 
@@ -61,7 +64,11 @@ StructLayoutDialog::StructLayoutDialog(QWidget* parent)
     m_summaryLabel->setWordWrap(true);
     root->addWidget(m_summaryLabel);
 
-    m_table = new QTableWidget(0, 6, this);
+    auto* splitter = new QSplitter(Qt::Vertical, this);
+    splitter->setObjectName(QStringLiteral("structLayoutSplitter"));
+    splitter->setChildrenCollapsible(false);
+
+    m_table = new QTableWidget(0, 6, splitter);
     m_table->setObjectName(QStringLiteral("structLayoutTable"));
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -76,14 +83,22 @@ StructLayoutDialog::StructLayoutDialog(QWidget* parent)
     m_table->setColumnWidth(2, 110);
     m_table->setColumnWidth(3, 210);
     m_table->setColumnWidth(4, 160);
-    root->addWidget(m_table, 3);
+    splitter->addWidget(m_table);
 
-    root->addWidget(new QLabel(tr("Greedy Optimal Packed Layout Preview:"), this));
-    m_packedPreview = new QPlainTextEdit(this);
+    auto* packedContainer = new QWidget(splitter);
+    auto* packedLayout = new QVBoxLayout(packedContainer);
+    packedLayout->setContentsMargins(0, 4, 0, 0);
+    packedLayout->setSpacing(4);
+    packedLayout->addWidget(new QLabel(tr("Greedy Optimal Packed Layout Preview:"), packedContainer));
+    m_packedPreview = new QPlainTextEdit(packedContainer);
     m_packedPreview->setObjectName(QStringLiteral("structLayoutPackedPreview"));
     m_packedPreview->setReadOnly(true);
-    m_packedPreview->setMaximumHeight(165);
-    root->addWidget(m_packedPreview, 1);
+    packedLayout->addWidget(m_packedPreview, 1);
+    splitter->addWidget(packedContainer);
+    splitter->setStretchFactor(0, 3);
+    splitter->setStretchFactor(1, 1);
+    splitter->setSizes({360, 160});
+    root->addWidget(splitter, 1);
 
     auto* footerBox = new QDialogButtonBox(QDialogButtonBox::Close, this);
     footerBox->setObjectName(QStringLiteral("structLayoutFooterBox"));
@@ -94,6 +109,16 @@ StructLayoutDialog::StructLayoutDialog(QWidget* parent)
     }
     connect(footerBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
     root->addWidget(footerBox);
+
+    auto syncInspectEnabled = [this](const QString& text) {
+        const bool hasInput = !text.trimmed().isEmpty();
+        if (m_inspectBtn) {
+            m_inspectBtn->setEnabled(hasInput);
+            m_inspectBtn->setToolTip(hasInput ? tr("Analyze DWARF layout and 64-byte cache lines")
+                                              : tr("Enter a struct or class name to inspect"));
+        }
+    };
+    connect(m_structNameEdit, &QLineEdit::textChanged, this, syncInspectEnabled);
 
     auto runInspect = [this]() {
         const QString name = m_structNameEdit ? m_structNameEdit->text().trimmed() : QString();
@@ -147,11 +172,11 @@ void StructLayoutDialog::displayReport(const gridlock::core::hpc::StructLayoutRe
 
     const auto& tm = gridlock::core::ThemeManager::instance();
     const auto pal = tm.paletteForTheme(tm.activeThemeId());
-    const QColor holeBg(pal.isDark ? QStringLiteral("#3a241c") : QStringLiteral("#fef3c7"));
-    const QColor holeFg(pal.isDark ? QStringLiteral("#f59e0b") : QStringLiteral("#92400e"));
-    const QColor lineBg(pal.isDark ? QStringLiteral("#1f2937") : QStringLiteral("#e0f2fe"));
-    const QColor lineFg(pal.isDark ? QStringLiteral("#60a5fa") : QStringLiteral("#075985"));
-    const QColor straddleFg(pal.isDark ? QStringLiteral("#f87171") : QStringLiteral("#b91c1c"));
+    const QColor holeBg(pal.warningBgHex);
+    const QColor holeFg(pal.warningHex);
+    const QColor lineBg(pal.headerHex);
+    const QColor lineFg(pal.infoHex);
+    const QColor straddleFg(pal.errorHex);
     const QColor normalFg(pal.textHex);
 
     m_table->setRowCount(0);
@@ -253,11 +278,15 @@ void StructLayoutDialog::reloadStyle() {
     const QFont codeF = gridlock::core::ThemeManager::codeFont();
     const double codePt = (codeF.pointSizeF() > 0.0) ? codeF.pointSizeF() : 9.5;
     setStyleSheet(QStringLiteral(
-        "QDialog#StructLayoutDialog { background-color: %1; color: %2; }"
-        "QLabel#structLayoutSummaryLabel { color: %2; font-family: '%5'; font-size: %6pt; padding: 4px 6px; background: %3; border: 1px solid %4; border-radius: 3px; }"
-        "QPlainTextEdit#structLayoutPackedPreview { background-color: %1; color: %2; border: 1px solid %4; font-family: '%5'; font-size: %6pt; }")
-                      .arg(pal.canvasHex, pal.textHex, pal.headerHex, pal.borderHex, codeF.family())
-                      .arg(codePt, 0, 'f', 1));
+        "QDialog#StructLayoutDialog { background-color: %1; color: %2; }\n"
+        "QLabel#structLayoutSummaryLabel { color: %2; font-family: '%5'; font-size: %6pt; padding: 4px 6px; background: %3; border: 1px solid %4; border-radius: 3px; }\n"
+        "QTableWidget#structLayoutTable { background-color: %1; alternate-background-color: %7; color: %2; border: 1px solid %4; gridline-color: %4; }\n"
+        "QTableWidget#structLayoutTable::item:selected { background-color: %8; color: %9; }\n"
+        "QPlainTextEdit#structLayoutPackedPreview { background-color: %1; color: %2; border: 1px solid %4; font-family: '%5'; font-size: %6pt; }\n"
+        "QPushButton:disabled { background-color: %10; color: %11; border: 1px solid %4; }\n")
+                      .arg(pal.canvasHex, pal.textHex, pal.headerHex, pal.borderHex, codeF.family(),
+                           QString::number(codePt, 'f', 1), pal.altRowHex, pal.selectionBgHex,
+                           pal.selectionTextHex, pal.disabledBgHex, pal.disabledTextHex));
     if (m_typeCompleter && m_typeCompleter->popup()) {
         m_typeCompleter->popup()->setFont(codeF);
         m_typeCompleter->popup()->setStyleSheet(QStringLiteral(

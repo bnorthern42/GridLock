@@ -9,7 +9,6 @@
 #include "../../../core/managers/ThemeManager.hpp"
 
 #include <QEvent>
-#include <QFontDatabase>
 #include <QFontMetrics>
 #include <QGraphicsScene>
 #include <QGraphicsSceneContextMenuEvent>
@@ -17,6 +16,7 @@
 #include <QGraphicsSceneHoverEvent>
 #include <QGraphicsSceneMouseEvent>
 #include <QGraphicsView>
+#include <QKeyEvent>
 #include <QMenu>
 #include <QPainter>
 #include <QPainterPath>
@@ -48,9 +48,16 @@ PointerGraphNodeItem::PointerGraphNodeItem(QString expr,
       m_address(std::move(addr)),
       m_cb(std::move(callbacks)) {
   setFlags(QGraphicsItem::ItemIsMovable | QGraphicsItem::ItemIsSelectable |
-           QGraphicsItem::ItemSendsGeometryChanges);
+           QGraphicsItem::ItemIsFocusable | QGraphicsItem::ItemSendsGeometryChanges);
   setAcceptHoverEvents(true);
   setCacheMode(QGraphicsItem::DeviceCoordinateCache);
+}
+
+void PointerGraphNodeItem::invalidateThemeCache() {
+  setCacheMode(QGraphicsItem::NoCache);
+  setCacheMode(QGraphicsItem::DeviceCoordinateCache);
+  prepareGeometryChange();
+  update();
 }
 
 void PointerGraphNodeItem::updateData(
@@ -190,8 +197,7 @@ qreal PointerGraphNodeItem::computeEffectiveWidth() const {
     return kCardWidth;
   }
 
-  QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-  mono.setPixelSize(11);
+  QFont mono = core::ThemeManager::codeFont();
   mono.setBold(true);
   const QFontMetrics hdrFm(mono);
   const qreal hdrRightMargin = m_isRoot ? 52.0 : 30.0;
@@ -313,27 +319,44 @@ bool PointerGraphNodeItem::hitTestHiddenPill(const QPointF& p) const {
 
 void PointerGraphNodeItem::paint(QPainter* painter, const QStyleOptionGraphicsItem*, QWidget*) {
   painter->setRenderHint(QPainter::Antialiasing, true);
-  const bool isDark = core::ThemeManager::instance().isDarkMode();
+  const auto pal = core::ThemeManager::activePalette();
   const QRectF rect = boundingRect();
   const qreal cardW = rect.width();
 
-  const QColor bgColor = isDark ? QColor(QStringLiteral("#181c24")) : QColor(QStringLiteral("#ffffff"));
-  const QColor borderColor = isSelected() ? QColor(QStringLiteral("#38bdf8"))
-                                          : (!m_mutatedTransitions.isEmpty()
-                                                 ? QColor(QStringLiteral("#f59e0b"))
-                                                 : (isDark ? QColor(QStringLiteral("#334155")) : QColor(QStringLiteral("#cbd5e1"))));
-  painter->setPen(QPen(borderColor, (isSelected() || !m_mutatedTransitions.isEmpty()) ? 2.0 : 1.2));
+  const QColor bgColor(pal.surfaceHex);
+  const QColor hdrBg(pal.headerHex);
+  const QColor borderBase(pal.borderHex);
+  const QColor textCol(pal.textHex);
+  const QColor mutedCol(pal.mutedTextHex);
+  const QColor accentCol(pal.accentHex);
+  const QColor infoCol(pal.infoHex);
+  const QColor warnCol(pal.warningHex);
+  const QColor warnBg(pal.warningBgHex);
+  const QColor selBg(pal.selectionBgHex);
+  const QColor selFg(pal.selectionTextHex);
+  const QColor errCol(pal.errorHex);
+
+  const bool focused = hasFocus();
+  const QColor borderColor = focused ? accentCol
+                                     : (isSelected() ? infoCol
+                                                     : (!m_mutatedTransitions.isEmpty() ? warnCol : borderBase));
+  const qreal borderW = focused ? 2.6 : ((isSelected() || !m_mutatedTransitions.isEmpty()) ? 2.0 : 1.2);
+  painter->setPen(QPen(borderColor, borderW));
   painter->setBrush(bgColor);
   painter->drawRoundedRect(rect, 7.0, 7.0);
+  if (focused) {
+    painter->setPen(QPen(accentCol, 1.5, Qt::DotLine));
+    painter->setBrush(Qt::NoBrush);
+    painter->drawRoundedRect(rect.adjusted(2.5, 2.5, -2.5, -2.5), 5.0, 5.0);
+  }
 
   QPainterPath hdrPath;
   hdrPath.addRoundedRect(QRectF(0.0, 0.0, cardW, kHeaderHeight), 7.0, 7.0);
-  painter->fillPath(hdrPath, isDark ? QColor(QStringLiteral("#1e293b")) : QColor(QStringLiteral("#e2e8f0")));
-  QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-  mono.setPixelSize(11);
+  painter->fillPath(hdrPath, hdrBg);
+  QFont mono = core::ThemeManager::codeFont();
   mono.setBold(true);
   painter->setFont(mono);
-  painter->setPen(isDark ? QColor(QStringLiteral("#f8fafc")) : QColor(QStringLiteral("#0f172a")));
+  painter->setPen(textCol);
 
   const QString hdrText = headerText();
   const qreal hdrRightMargin = m_isRoot ? 52.0 : 30.0;
@@ -344,29 +367,25 @@ void PointerGraphNodeItem::paint(QPainter* painter, const QStyleOptionGraphicsIt
 
   // Header orientation badge `⇄` + optional root unpin `×`.
   const QRectF orientRect(cardW - (m_isRoot ? 46.0 : 24.0), 6.0, 18.0, 18.0);
-  painter->setPen(QPen(isDark ? QColor(QStringLiteral("#475569")) : QColor(QStringLiteral("#94a3b8")), 1.0));
-  painter->setBrush(m_displayOptions.horizontal
-                        ? (isDark ? QColor(QStringLiteral("#0c4a6e")) : QColor(QStringLiteral("#e0f2fe")))
-                        : (isDark ? QColor(QStringLiteral("#0f172a")) : QColor(QStringLiteral("#f8fafc"))));
+  painter->setPen(QPen(borderBase, 1.0));
+  painter->setBrush(m_displayOptions.horizontal ? selBg : bgColor);
   painter->drawRoundedRect(orientRect, 4.0, 4.0);
-  painter->setPen(isDark ? QColor(QStringLiteral("#7dd3fc")) : QColor(QStringLiteral("#0369a1")));
+  painter->setPen(m_displayOptions.horizontal ? selFg : infoCol);
   painter->drawText(orientRect, Qt::AlignCenter, QStringLiteral("⇄"));
 
   if (m_isRoot) {
     const QRectF unpinRect(cardW - 24.0, 6.0, 18.0, 18.0);
-    painter->setPen(QPen(isDark ? QColor(QStringLiteral("#64748b")) : QColor(QStringLiteral("#94a3b8")), 1.0));
-    painter->setBrush(isDark ? QColor(QStringLiteral("#0f172a")) : QColor(QStringLiteral("#f8fafc")));
+    painter->setPen(QPen(borderBase, 1.0));
+    painter->setBrush(bgColor);
     painter->drawRoundedRect(unpinRect, 4.0, 4.0);
-    painter->setPen(isDark ? QColor(QStringLiteral("#f87171")) : QColor(QStringLiteral("#dc2626")));
+    painter->setPen(errCol);
     painter->drawText(unpinRect, Qt::AlignCenter, QStringLiteral("×"));
   }
 
   mono.setBold(false);
   painter->setFont(mono);
   if (m_fields.isEmpty()) {
-    const QColor emptyColor = (m_placeholderState == PlaceholderState::Loading)
-                                  ? QColor(QStringLiteral("#38bdf8"))
-                                  : (isDark ? QColor(QStringLiteral("#94a3b8")) : QColor(QStringLiteral("#64748b")));
+    const QColor emptyColor = (m_placeholderState == PlaceholderState::Loading) ? infoCol : mutedCol;
     painter->setPen(emptyColor);
     painter->drawText(QRectF(10.0, kHeaderHeight, cardW - 20.0, kRowHeight),
                       Qt::AlignVCenter | Qt::AlignLeft, placeholderStatusText());
@@ -387,28 +406,25 @@ void PointerGraphNodeItem::paint(QPainter* painter, const QStyleOptionGraphicsIt
         const bool isMutated = m_mutatedTransitions.contains(f.name);
         const bool expandable = isExpandableOrPointerField(f);
         if (isMutated) {
-          painter->fillRect(QRectF(colX + 1.0, kHeaderHeight + 1.0, colW - 2.0, kHorizBodyHeight - 2.0),
-                            isDark ? QColor(QStringLiteral("#451a03")) : QColor(QStringLiteral("#fef3c7")));
+          painter->fillRect(QRectF(colX + 1.0, kHeaderHeight + 1.0, colW - 2.0, kHorizBodyHeight - 2.0), warnBg);
         }
         if (c > 0) {
-          painter->setPen(QPen(isDark ? QColor(QStringLiteral("#334155")) : QColor(QStringLiteral("#cbd5e1")), 1.0));
+          painter->setPen(QPen(borderBase, 1.0));
           painter->drawLine(QPointF(colX, kHeaderHeight + 2.0), QPointF(colX, bodyBottomY - 2.0));
         }
-        painter->setPen(isDark ? QColor(QStringLiteral("#94a3b8")) : QColor(QStringLiteral("#475569")));
+        painter->setPen(mutedCol);
         painter->drawText(QRectF(colX + 6.0, kHeaderHeight + 2.0, colW - (expandable ? 40.0 : 10.0), 18.0),
                           Qt::AlignVCenter | Qt::AlignLeft,
                           painter->fontMetrics().elidedText(f.name, Qt::ElideRight, static_cast<int>(colW - (expandable ? 42.0 : 12.0))));
         if (expandable) {
           const QRectF pill(colX + colW - 34.0, kHeaderHeight + 3.0, 28.0, 16.0);
-          painter->setPen(QPen(QColor(QStringLiteral("#0284c7")), 1.0));
-          painter->setBrush(isDark ? QColor(QStringLiteral("#0c4a6e")) : QColor(QStringLiteral("#e0f2fe")));
+          painter->setPen(QPen(infoCol, 1.0));
+          painter->setBrush(selBg);
           painter->drawRoundedRect(pill, 3.0, 3.0);
-          painter->setPen(isDark ? QColor(QStringLiteral("#7dd3fc")) : QColor(QStringLiteral("#0369a1")));
+          painter->setPen(selFg);
           painter->drawText(pill, Qt::AlignCenter, QStringLiteral("➔"));
         }
-        painter->setPen(isMutated
-                            ? (isDark ? QColor(QStringLiteral("#fbbf24")) : QColor(QStringLiteral("#b45309")))
-                            : (isDark ? QColor(QStringLiteral("#e2e8f0")) : QColor(QStringLiteral("#1e293b"))));
+        painter->setPen(isMutated ? warnCol : textCol);
         QString valTxt = formattedFieldValue(fIdx);
         if (isMutated) valTxt += QStringLiteral(" [%1]").arg(m_mutatedTransitions.value(f.name));
         painter->drawText(QRectF(colX + 6.0, kHeaderHeight + 21.0, colW - 12.0, 20.0),
@@ -428,12 +444,9 @@ void PointerGraphNodeItem::paint(QPainter* painter, const QStyleOptionGraphicsIt
       const qreal rightPad = (expandable || nullPtr) ? 68.0 : 10.0;
 
       if (isMutated) {
-        painter->fillRect(QRectF(2.0, y + 1.0, cardW - 4.0, kRowHeight - 2.0),
-                          isDark ? QColor(QStringLiteral("#451a03")) : QColor(QStringLiteral("#fef3c7")));
+        painter->fillRect(QRectF(2.0, y + 1.0, cardW - 4.0, kRowHeight - 2.0), warnBg);
       }
-      painter->setPen(isMutated
-                          ? (isDark ? QColor(QStringLiteral("#fbbf24")) : QColor(QStringLiteral("#b45309")))
-                          : (isDark ? QColor(QStringLiteral("#e2e8f0")) : QColor(QStringLiteral("#1e293b"))));
+      painter->setPen(isMutated ? warnCol : textCol);
       const QString rowTxt = fieldRowText(fIdx);
       painter->drawText(QRectF(10.0, y, cardW - 10.0 - rightPad, kRowHeight),
                         Qt::AlignVCenter | Qt::AlignLeft,
@@ -442,12 +455,10 @@ void PointerGraphNodeItem::paint(QPainter* painter, const QStyleOptionGraphicsIt
 
       if (expandable || nullPtr) {
         const QRectF badgeRect(cardW - 62.0, y + 3.0, 54.0, kRowHeight - 6.0);
-        painter->setPen(QPen(expandable ? QColor(QStringLiteral("#0284c7")) : QColor(QStringLiteral("#64748b")), 1.0));
-        painter->setBrush(expandable ? (isDark ? QColor(QStringLiteral("#0c4a6e")) : QColor(QStringLiteral("#e0f2fe")))
-                                     : (isDark ? QColor(QStringLiteral("#1e293b")) : QColor(QStringLiteral("#f1f5f9"))));
+        painter->setPen(QPen(expandable ? infoCol : borderBase, 1.0));
+        painter->setBrush(expandable ? selBg : hdrBg);
         painter->drawRoundedRect(badgeRect, 4.0, 4.0);
-        painter->setPen(expandable ? (isDark ? QColor(QStringLiteral("#7dd3fc")) : QColor(QStringLiteral("#0369a1")))
-                                   : QColor(QStringLiteral("#94a3b8")));
+        painter->setPen(expandable ? selFg : mutedCol);
         painter->drawText(badgeRect, Qt::AlignCenter, expandable ? QStringLiteral("➔ Deref") : QStringLiteral("nullptr"));
       }
     }
@@ -456,10 +467,10 @@ void PointerGraphNodeItem::paint(QPainter* painter, const QStyleOptionGraphicsIt
   // Render clickable `(+N hidden) click to restore` footer pill when fields are suppressed.
   if (hiddenFieldCount() > 0) {
     const QRectF pillRect(8.0, bodyBottomY + 2.0, cardW - 16.0, kHiddenPillHeight - 4.0);
-    painter->setPen(QPen(isDark ? QColor(QStringLiteral("#475569")) : QColor(QStringLiteral("#94a3b8")), 1.0));
-    painter->setBrush(isDark ? QColor(QStringLiteral("#1e293b")) : QColor(QStringLiteral("#f1f5f9")));
+    painter->setPen(QPen(borderBase, 1.0));
+    painter->setBrush(hdrBg);
     painter->drawRoundedRect(pillRect, 4.0, 4.0);
-    painter->setPen(isDark ? QColor(QStringLiteral("#7dd3fc")) : QColor(QStringLiteral("#0284c7")));
+    painter->setPen(infoCol);
     painter->drawText(pillRect, Qt::AlignCenter, hiddenBadgeText());
   }
 }
@@ -566,6 +577,46 @@ void PointerGraphNodeItem::mouseDoubleClickEvent(QGraphicsSceneMouseEvent* event
     return;
   }
   QGraphicsObject::mouseDoubleClickEvent(event);
+}
+
+bool PointerGraphNodeItem::triggerKeyboardAction(int key) {
+  if (key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Space) {
+    if (m_fields.isEmpty() && m_cb.onExpandNode) {
+      m_cb.onExpandNode(m_expression);
+      return true;
+    }
+    const QVector<int> vis = visibleFieldIndices();
+    for (int fIdx : vis) {
+      if (isExpandableOrPointerField(m_fields[fIdx]) && m_cb.onExpandField) {
+        m_cb.onExpandField(m_expression, m_fields[fIdx].name);
+        return true;
+      }
+    }
+    if (hiddenFieldCount() > 0 && m_cb.onRestoreHidden) {
+      m_cb.onRestoreHidden(this);
+      return true;
+    }
+    return false;
+  }
+  if (key == Qt::Key_Delete || key == Qt::Key_Backspace) {
+    if (m_isRoot && m_cb.onUnpinRoot) {
+      auto unpinCb = m_cb.onUnpinRoot;
+      const QString exprCopy = m_expression;
+      QMetaObject::invokeMethod(
+          this, [unpinCb = std::move(unpinCb), exprCopy]() { unpinCb(exprCopy); },
+          Qt::QueuedConnection);
+      return true;
+    }
+  }
+  return false;
+}
+
+void PointerGraphNodeItem::keyPressEvent(QKeyEvent* event) {
+  if (event && triggerKeyboardAction(event->key())) {
+    event->accept();
+    return;
+  }
+  QGraphicsObject::keyPressEvent(event);
 }
 
 void PointerGraphNodeItem::contextMenuEvent(QGraphicsSceneContextMenuEvent* event) {

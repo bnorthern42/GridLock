@@ -10,6 +10,7 @@
 #include <QCompleter>
 #include <QDialog>
 #include <QGraphicsScene>
+#include <QLabel>
 #include <QLineEdit>
 #include <QHash>
 #include <QPointF>
@@ -178,6 +179,7 @@ class PointerGraphDialog : public QDialog {
   void nodeExpansionRequested(const QString& nodeExpression, const QString& queryExpression);
 
  public slots:
+  Q_INVOKABLE void reloadStyle();
   void refreshPinnedRoots();
   void onTargetStopped(int rankId);
   void onVariableChildrenUpdated(int rank,
@@ -236,10 +238,12 @@ class PointerGraphDialog : public QDialog {
   QPushButton* m_expandHopBtn = nullptr;
   QPushButton* m_clearBtn = nullptr;
   QPushButton* m_undoClearBtn = nullptr;
+  QPushButton* m_exportMenuBtn = nullptr;
   QPushButton* m_exportSvgBtn = nullptr;
   QPushButton* m_exportPngBtn = nullptr;
   QPushButton* m_resetZoomBtn = nullptr;
   QPushButton* m_fitBtn = nullptr;
+  QLabel* m_statusLabel = nullptr;
   QPushButton* m_closeBtn = nullptr;
   QGraphicsScene* m_scene = nullptr;
   PointerGraphView* m_view = nullptr;

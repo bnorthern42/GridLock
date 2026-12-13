@@ -20,6 +20,7 @@ class QGraphicsSceneContextMenuEvent;
 class QGraphicsSceneHelpEvent;
 class QGraphicsSceneHoverEvent;
 class QGraphicsSceneMouseEvent;
+class QKeyEvent;
 
 namespace gridlock::ui {
 
@@ -71,6 +72,8 @@ class PointerGraphNodeItem : public QGraphicsObject {
   void setMutatedFields(const QHash<QString, QString>& transitions);
   void setDisplayOptions(const PointerGraphDialog::NodeDisplayOptions& opts);
   void setPlaceholderState(PlaceholderState state);
+  void invalidateThemeCache();
+  bool triggerKeyboardAction(int key);
 
   const QString& expression() const { return m_expression; }
   const QString& typeName() const { return m_typeName; }
@@ -103,6 +106,7 @@ class PointerGraphNodeItem : public QGraphicsObject {
   void hoverLeaveEvent(QGraphicsSceneHoverEvent* event) override;
   void mousePressEvent(QGraphicsSceneMouseEvent* event) override;
   void mouseDoubleClickEvent(QGraphicsSceneMouseEvent* event) override;
+  void keyPressEvent(QKeyEvent* event) override;
   void contextMenuEvent(QGraphicsSceneContextMenuEvent* event) override;
 
  private:

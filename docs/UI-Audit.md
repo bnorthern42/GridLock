@@ -15,8 +15,8 @@
 | **UX Batch 3** | Docks, Execution Control & Build/Diagnostics Views (`UX-049` - `UX-052`, `UX-060`, `UX-063`, `UX-065` - `UX-069`, `UX-073`, `UX-075` - `UX-077`, `UX-080`, `UX-082`) | `5 P1`, `8 P2`, `4 P3` | Complete | `17 / 17` |
 | **UX Batch 4** | MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (`UX-053` - `UX-059`, `UX-061` - `UX-062`, `UX-064`, `UX-070` - `UX-072`, `UX-074`, `UX-078` - `UX-079`, `UX-081`) | `7 P1`, `7 P2`, `3 P3` | Complete | `17 / 17` |
 | **UX Batch 5** | Preferences, Project & Debugger Dialogs (`UX-083` - `UX-093`, `UX-103` - `UX-107`, `UX-115` - `UX-116`) | `11 P1`, `5 P2`, `2 P3` | Complete | `18 / 18` |
-| **UX Batch 6** | Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (`UX-094` - `UX-102`, `UX-108` - `UX-114`) | `9 P1`, `7 P2`, `0 P3` | Pending | `0 / 16` |
-| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`100 / 116` (`86.2%`)** |
+| **UX Batch 6** | Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (`UX-094` - `UX-102`, `UX-108` - `UX-114`) | `9 P1`, `7 P2`, `0 P3` | In Progress | `4 / 16` |
+| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`104 / 116` (`89.7%`)** |
 
 ---
 
@@ -361,14 +361,14 @@
 ---
 
 <details open>
-<summary><strong>UX Batch 6: Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (0 / 16 Complete)</strong></summary>
+<summary><strong>UX Batch 6: Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (4 / 16 Complete)</strong></summary>
 
-- [ ] **UX-094** (`P1` | Keyboard/Focus) - `PointerGraphView` & `PointerGraphNodeItem` lack keyboard navigation, zoom/pan shortcuts & focus rings (`src/ui/dialogs/graph/PointerGraphNodeItem.cpp:50-54`, `src/ui/dialogs/graph/PointerGraphDialog.cpp:101-235`)
-  - **Problem:** `PointerGraphNodeItem` omits `ItemIsFocusable` and `keyPressEvent`, and `PointerGraphView` has no `keyPressEvent`, making panning, zooming, cycling cards, dereferencing pointers, and unpinning roots mouse-only.
-  - **Planned Fix:** Enable `ItemIsFocusable` with focus borders and add arrow-pan, `Ctrl++`/`-`/`0` zoom, `Tab` node cycling, `Enter` dereference, and `Delete` unpin.
-- [ ] **UX-095** (`P1` | Theme/Contrast) - Modeless `PointerGraphDialog` ignores `themeModeChanged` (stale `DeviceCoordinateCache`) & hardcodes low-contrast Light colors (`src/ui/dialogs/graph/PointerGraphDialog.cpp:77-98, 236-244`, `src/ui/dialogs/graph/PointerGraphNodeItem.cpp:53, 314-465`)
-  - **Problem:** Switching themes leaves cached struct cards and completer popup frozen in old polarity; `#38bdf8` edges (~2.1:1 on white), `#94a3b8` on `#f1f5f9` `nullptr` badges (~2.4:1), dark `#451a03` pills, and `11px` pixel font fail Light/HiDPI themes.
-  - **Planned Fix:** Connect `themeModeChanged` to invalidate node caches and restyle chrome/completer, derive all colors from `ThemePalette` with Light/Dark pairs, and use `ThemeManager::codeFont()`.
+- [x] **UX-094** (`P1` | Keyboard/Focus) - `PointerGraphView` & `PointerGraphNodeItem` lack keyboard navigation, zoom/pan shortcuts & focus rings (`src/ui/dialogs/graph/PointerGraphNodeItem.cpp:50-54`, `src/ui/dialogs/graph/PointerGraphDialog.cpp:101-235`)
+  - **Problem:** `PointerGraphNodeItem` omitted `ItemIsFocusable` and `keyPressEvent`, and `PointerGraphView` had no `keyPressEvent`, making panning, zooming, cycling cards, dereferencing pointers, and unpinning roots mouse-only.
+  - **Solution:** Enabled `QGraphicsItem::ItemIsFocusable` with a dual-stroke accent focus outline and `keyPressEvent` (`Enter`/`Space` dereferencing, `Delete`/`Backspace` root unpinning) on `PointerGraphNodeItem`, and implemented `Qt::StrongFocus`, `Tab`/`Shift+Tab` node cycling, arrow-key panning, and `Ctrl++`/`-`/`0` zooming on `PointerGraphView`.
+- [x] **UX-095** (`P1` | Theme/Contrast) - Modeless `PointerGraphDialog` ignores `themeModeChanged` (stale `DeviceCoordinateCache`) & hardcodes low-contrast Light colors (`src/ui/dialogs/graph/PointerGraphDialog.cpp:77-98, 236-244`, `src/ui/dialogs/graph/PointerGraphNodeItem.cpp:53, 314-465`)
+  - **Problem:** Switching themes left cached struct cards and completer popup frozen in old polarity; `#38bdf8` edges (~2.1:1 on white), `#94a3b8` on `#f1f5f9` `nullptr` badges (~2.4:1), dark `#451a03` pills, and `11px` pixel font failed Light/HiDPI themes.
+  - **Solution:** Wired `PointerGraphDialog::reloadStyle()` to `ThemeManager::themeModeChanged` to restyle dialog/view/completer chrome and invalidate `DeviceCoordinateCache` on all nodes (`invalidateThemeCache()`), replaced hardcoded edge/pill/badge/node colors with `ThemeManager::activePalette()` tokens, and switched node typography to `ThemeManager::codeFont()`.
 - [ ] **UX-096** (`P1` | Theme/Contrast) - Modeless `ArrayPlotDialog` ignores `themeModeChanged` & `ArrayPlotCanvas` plots low-contrast pastels on white Light canvases (`src/ui/dialogs/plotter/ArrayPlotDialog.cpp:41-334`, `src/ui/dialogs/plotter/ArrayPlotCanvas.cpp:191-198, 282-290, 371-372`)
   - **Problem:** `ArrayPlotDialog` never refreshes on theme switch, and `rankOverlayColor()` plots bright pastels (`#fbbf24` = 1.67:1, `#34d399` = 1.92:1, `#38bdf8` = 2.1:1) directly onto white Light canvases.
   - **Planned Fix:** Connect `themeModeChanged` to `reloadStyle()` + completer refresh, and define distinct WCAG-compliant Light and Dark series palettes.
@@ -390,18 +390,18 @@
 - [ ] **UX-102** (`P1` | Keyboard/Focus) - `TutorialDialog` lacks Cancel/Close button & Enter/double-click launch, clips fixed `180px`/`24px` controls & ignores `themeModeChanged` (`src/ui/dialogs/tutorial/TutorialDialog.cpp:46-129`)
   - **Problem:** No Cancel/Close button (`QDialogButtonBox`), `Enter`/double-click on the tutorial list does nothing, `launchBtn` lacks `setDefault(true)`, fixed `180px` list / `24px` button / `8.5pt` QSS clip scaled fonts, `outline: none` hides focus, and `themeModeChanged` is ignored.
   - **Planned Fix:** Add a shared footer `QDialogButtonBox(Cancel)` + default `Launch Tutorial`, connect `itemActivated`, derive dimensions from `QFontMetrics`, restore `:focus` outline, and connect `themeModeChanged`.
-- [ ] **UX-108** (`P2` | Layout/Clipping) - `PointerGraphDialog` 10-button toolbar overflows narrow screens, empty canvas lacks guidance & SVG/PNG exports discard failures (`src/ui/dialogs/graph/PointerGraphDialog.cpp:281-356`)
-  - **Problem:** Ten buttons in `row2` overflow narrow widths, blank canvas gives no usage instructions, 12/13 toolbar buttons lack tooltips, and `exportGraphToSvg`/`exportGraphToPng` discard `bool` results.
-  - **Planned Fix:** Group Export/Zoom controls into compact menus/tool buttons, paint an empty-state hint, add tooltips, and report export success/errors.
+- [x] **UX-108** (`P2` | Layout/Clipping) - `PointerGraphDialog` 10-button toolbar overflows narrow screens, empty canvas lacks guidance & SVG/PNG exports discard failures (`src/ui/dialogs/graph/PointerGraphDialog.cpp:281-356`)
+  - **Problem:** Ten buttons in `row2` overflowed narrow widths, the blank canvas gave no usage instructions, 12/13 toolbar buttons lacked tooltips, and `exportGraphToSvg`/`exportGraphToPng` discarded `bool` results.
+  - **Solution:** Grouped SVG/PNG exports into `#pointerGraphExportMenuBtn` alongside a compact zoom cluster (`-`, `100%`, `+`, `Fit`), added concise tooltips across all toolbar buttons and checkboxes, painted a centered empty-state hint on `PointerGraphView`, and surfaced export success in `#pointerGraphStatusLabel` and write errors via `QMessageBox::warning`.
 - [ ] **UX-109** (`P2` | Layout/Clipping) - `ArrayPlotDialog` 9-control top row, fixed `22px`/`90px` tensor cells & hardcoded canvas margin/legend rects clip labels (`src/ui/dialogs/plotter/ArrayPlotDialog.cpp:73-124, 231-234`, `src/ui/dialogs/plotter/ArrayPlotCanvas.cpp:244, 393-453, 622-623`, `src/ui/dialogs/plotter/TensorSliceTableModel.cpp:153`)
   - **Problem:** 9-control top row crushes `m_exprEdit`; fixed `22px`x`90px` tensor cells clip scientific notation and larger fonts; hardcoded `plotAreaRect` margins and `96x16` legend box clip wide axis numbers and multi-digit rank labels.
   - **Planned Fix:** Move secondary combos onto the slice row, compute tensor section sizes and canvas margins/legend bounds from `QFontMetrics`, and allow interactive column resizing.
 - [ ] **UX-110** (`P2` | Affordance/Feedback) - `ArrayPlotDialog` CSV & PNG exports discard success/failure results (`src/ui/dialogs/plotter/ArrayPlotDialog.cpp:322-329`)
   - **Problem:** **Export CSV...** and **Save PNG...** ignore `bool` return values, giving zero confirmation on success or error feedback when empty/unwritable.
   - **Planned Fix:** Check return values, update `setHoverSummaryText(...)` on success, and show `QMessageBox::warning` on write failure.
-- [ ] **UX-111** (`P2` | Affordance/Feedback) - `StructLayoutDialog` silently no-ops on empty Inspect, caps preview at `165px` & hardcodes Tailwind hex colors (`src/ui/dialogs/memory/StructLayoutDialog.cpp:84-98, 147-152`)
-  - **Problem:** Empty **Inspect** silently does nothing, `m_packedPreview->setMaximumHeight(165)` caps preview even when maximized, and `displayReport()` hardcodes Tailwind hex colors instead of `ThemePalette`.
-  - **Planned Fix:** Disable/prompt on empty input, place table + packed preview inside a vertical `QSplitter`, and use `ThemePalette` semantic tokens.
+- [x] **UX-111** (`P2` | Affordance/Feedback) - `StructLayoutDialog` silently no-ops on empty Inspect, caps preview at `165px` & hardcodes Tailwind hex colors (`src/ui/dialogs/memory/StructLayoutDialog.cpp:84-98, 147-152`)
+  - **Problem:** Empty **Inspect** silently did nothing, `m_packedPreview->setMaximumHeight(165)` capped the preview even when maximized, and `displayReport()` hardcoded Tailwind hex colors instead of `ThemePalette`.
+  - **Solution:** Disabled `m_inspectBtn` with a tooltip whenever `m_structNameEdit` is empty, placed `m_table` and the uncapped `m_packedPreview` inside a vertical `QSplitter` (`#structLayoutSplitter`), and replaced hardcoded Tailwind hex colors in `displayReport()` with `ThemeManager::activePalette()` semantic tokens.
 - [ ] **UX-112** (`P2` | Affordance/Feedback) - `ProgrammerCalculatorDialog` silently ignores invalid base edits, gives zero Copy feedback & omits `setDefault(true)` on `=` (`src/ui/dialogs/calculator/ProgrammerCalculatorDialog.cpp:96-130, 280`)
   - **Problem:** Invalid base input leaves fields out of sync with zero error highlight, Copy buttons give no confirmation, and `=` is not the default button while `m_width64Btn` holds first `autoDefault`.
   - **Planned Fix:** Highlight invalid base inputs (or attach validators), flash `"Copied!"` for `1.2s`, and set `setDefault(true)` on `=` with `setAutoDefault(false)` on bit/radix buttons.
