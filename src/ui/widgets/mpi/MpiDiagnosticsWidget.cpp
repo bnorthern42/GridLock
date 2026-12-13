@@ -179,6 +179,11 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
         if (m_openMpModeBtn) m_openMpModeBtn->setChecked(view == DiagnosticsSubView::OpenMpInspector);
         if (m_collectiveModeBtn) m_collectiveModeBtn->setChecked(view == DiagnosticsSubView::CollectiveAlignment);
         if (m_messageQueuesModeBtn) m_messageQueuesModeBtn->setChecked(view == DiagnosticsSubView::MessageQueues);
+        if (m_filterEdit) {
+            const bool showFilter = (view == DiagnosticsSubView::DeadlockAnalyzer ||
+                                     view == DiagnosticsSubView::MessageQueues);
+            m_filterEdit->setVisible(showFilter);
+        }
     });
 
     // Connect item/cell activation (Enter or double-click) without duplicate single+double click signals.
@@ -307,31 +312,36 @@ void MpiDiagnosticsWidget::reloadStyle() {
     }
     if (m_rankWaitTable) {
         const QColor baseBg(pal.canvasHex);
-        const QColor altBg = pal.isDark ? baseBg.lighter(112) : QColor(pal.headerHex);
+        const QColor altBg(pal.altRowHex);
         const QColor fgColor(pal.textHex);
         const QColor errFg(pal.errorHex);
+        const QColor errBg(pal.errorBgHex);
         const QColor finFg = pal.isDark ? QColor(pal.infoHex).lighter(108) : QColor(pal.infoHex).darker(130);
         m_rankWaitTable->setStyleSheet(QStringLiteral(
             "QTableWidget#mpiRankWaitTable { background-color: %1; alternate-background-color: %5; color: %2; gridline-color: %3; border: none; font-family: %6; font-size: %7pt; }"
-            "QTableWidget#mpiRankWaitTable::item { color: %2; padding: 1px 4px; min-height: 18px; }"
+            "QTableWidget#mpiRankWaitTable::item { color: %2; padding: 1px 4px; }"
+            "QTableWidget#mpiRankWaitTable::item:selected { background-color: %8; color: %9; }"
             "QTableWidget#mpiRankWaitTable QHeaderView::section { background-color: %4; color: %2; border: 1px solid %3; padding: 2px 6px; font-family: %6; font-size: %7pt; font-weight: 600; }")
-                                           .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.headerHex, altBg.name(), uiStack, uiPtStr));
+                                           .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.headerHex, altBg.name(),
+                                                uiStack, uiPtStr, pal.selectionBgHex, pal.selectionTextHex));
         QPalette tblPal = m_rankWaitTable->palette();
         tblPal.setColor(QPalette::Base, baseBg);
         tblPal.setColor(QPalette::AlternateBase, altBg);
         tblPal.setColor(QPalette::Text, fgColor);
         tblPal.setColor(QPalette::WindowText, fgColor);
         m_rankWaitTable->setPalette(tblPal);
+        QFont boldUiF = uiF;
+        boldUiF.setBold(true);
         for (int r = 0; r < m_rankWaitTable->rowCount(); ++r) {
             const QString stText = m_rankWaitTable->item(r, 1) ? m_rankWaitTable->item(r, 1)->text() : QString();
             const bool isAlert = stText.contains(QStringLiteral("DEADLOCK"), Qt::CaseInsensitive) ||
                                  stText.contains(QStringLiteral("MISMATCH"), Qt::CaseInsensitive);
             const bool isFinalizing = (stText.compare(QStringLiteral("FINALIZING"), Qt::CaseInsensitive) == 0);
-            const QColor rowBg = (r % 2 == 0) ? baseBg : altBg;
             for (int c = 0; c < m_rankWaitTable->columnCount(); ++c) {
                 if (QTableWidgetItem* it = m_rankWaitTable->item(r, c)) {
                     it->setForeground(isAlert ? errFg : (isFinalizing && c == 1 ? finFg : fgColor));
-                    it->setBackground(rowBg);
+                    it->setBackground(isAlert ? QBrush(errBg) : QBrush());
+                    it->setFont((isAlert || (isFinalizing && c == 1)) ? boldUiF : uiF);
                 }
             }
         }
@@ -349,6 +359,8 @@ void MpiDiagnosticsWidget::reloadStyle() {
     }
     applyStatusBadgeStyle(m_hasActiveDeadlock);
     if (m_networkLogWidget) m_networkLogWidget->reloadStyle();
+    if (m_openMpInspectorWidget) m_openMpInspectorWidget->reloadStyle();
+    if (m_collectiveAlignmentWidget) m_collectiveAlignmentWidget->reloadStyle();
     if (m_messageQueueWidget) m_messageQueueWidget->reloadStyle();
 }
 
@@ -364,34 +376,15 @@ void MpiDiagnosticsWidget::clear() {
     }
 }
 
-/**
- * @brief Populates baseline MPI rank wait-state rows into the Deadlock Analyzer table.
- *
- * Ensures the Deadlock Analyzer tab immediately presents structured rank state,
- * active MPI primitive, target peer/collective, communicator, and instruction pointer
- * telemetry upon opening the workstation.
- */
 void MpiDiagnosticsWidget::populateDefaultRankTelemetry() {
-    if (!m_rankWaitTable) {
-        return;
-    }
-    // Static descriptor for initial cluster rank telemetry rows.
-    struct RankRowSpec {
-        int rank;
-        const char* state;
-        const char* primitive;
-        const char* target;
-        const char* comm;
-        const char* location;
-    };
+    if (!m_rankWaitTable) return;
+    struct RankRowSpec { int rank; const char* state; const char* primitive; const char* target; const char* comm; const char* location; };
     static const RankRowSpec kDefaultRows[] = {
         {0, "PAUSED (BP)",   "MPI_Init",      "ALL RANKS",     "MPI_COMM_WORLD", "0x00401120 <main+0>"},
         {1, "PAUSED (SYNC)", "MPI_Allreduce", "COLL BARRIER",  "MPI_COMM_WORLD", "0x00401157 <main+55>"},
         {2, "RUNNING",       "MPI_Send",      "Rank 3 (tag 0)","MPI_COMM_WORLD", "0x0040115f <main+63>"},
         {3, "WAITING",       "MPI_Recv",      "Rank 2 (tag 0)","MPI_COMM_WORLD", "0x00401163 <main+67>"}
     };
-
-    // Populate each rank row into the 6-column wait-state table.
     m_rankWaitTable->setRowCount(4);
     for (int r = 0; r < 4; ++r) {
         auto* rankItem = new QTableWidgetItem(QStringLiteral("Rank %1").arg(kDefaultRows[r].rank));
@@ -405,35 +398,21 @@ void MpiDiagnosticsWidget::populateDefaultRankTelemetry() {
     }
 }
 
-/**
- * @brief Returns the number of rows in the Deadlock Analyzer rank wait-state table.
- * @return Row count of m_rankWaitTable.
- */
 int MpiDiagnosticsWidget::rankWaitTableRowCount() const {
     return m_rankWaitTable ? m_rankWaitTable->rowCount() : 0;
 }
 
-/**
- * @brief Reports whether the inner tab bar is hidden and view switching is driven by the single 26px header bar.
- * @return True when the inner QTabBar is hidden and inline header toggle buttons control active sub-views.
- */
 bool MpiDiagnosticsWidget::hasCompactSingleRowHeader() const {
     return m_tabWidget != nullptr && m_tabWidget->tabBar() != nullptr &&
            m_tabWidget->tabBar()->isHidden() && m_analyzerModeBtn != nullptr &&
            m_networkLogModeBtn != nullptr;
 }
 
-/**
- * @brief Clears static placeholder rows and initializes live per-rank telemetry rows.
- * @param rankCount Active number of MPI ranks in the launched or attached session.
- */
 void MpiDiagnosticsWidget::beginLiveSession(int rankCount) {
     m_sessionTimer.restart();
     m_lastLoggedRankEvent.clear();
     m_loggedDeadlockKey.clear();
-    if (m_deadlockList) {
-        m_deadlockList->clear();
-    }
+    if (m_deadlockList) m_deadlockList->clear();
     if (m_networkLogWidget) {
         m_networkLogWidget->clear();
         m_networkLogWidget->insertStructuredRow(
@@ -441,15 +420,11 @@ void MpiDiagnosticsWidget::beginLiveSession(int rankCount) {
             QStringLiteral("MPI_Launch"), QStringLiteral("MPI_COMM_WORLD"),
             QStringLiteral("%1 ranks").arg((std::max)(1, rankCount)));
     }
-    // Reset header status pill to green NO CYCLE state when starting a fresh live session.
     if (m_statusBadge) {
         m_statusBadge->setText(QStringLiteral("STATUS: NO CYCLE"));
         applyStatusBadgeStyle(false);
     }
-    if (!m_rankWaitTable) {
-        return;
-    }
-    // Clear static demo rows and seed `Rank 0..n-1` rows in live RUNNING state.
+    if (!m_rankWaitTable) return;
     const int n = (std::max)(1, rankCount);
     m_rankWaitTable->setRowCount(0);
     m_rankWaitTable->setRowCount(n);
@@ -459,29 +434,12 @@ void MpiDiagnosticsWidget::beginLiveSession(int rankCount) {
     }
 }
 
-/**
- * @brief Updates a rank telemetry row with live OS PID, state, MPI primitive, and source location.
- * @param rankId Zero-based MPI rank index.
- * @param pid Live inferior OS process ID (`0` if not yet reported or exited).
- * @param stateText Execution state badge (`RUNNING`, `PAUSED`, `EXITED`, `IDLE`).
- * @param primitive Active `MPI_*` primitive or function name on the rank's call stack.
- * @param target Peer/collective target descriptor (`LIVE`, `ALL RANKS`, `CYCLE WAIT`, etc.).
- * @param location DWARF `file:line (0xpc)` or raw hex program counter string.
- * @param totalRanks Total MPI communicator size (`MPI_COMM_WORLD`).
- */
 void MpiDiagnosticsWidget::updateLiveRankRow(int rankId, qint64 pid, const QString& stateText,
                                              const QString& primitive, const QString& target,
                                              const QString& location, int totalRanks) {
-    if (!m_rankWaitTable || rankId < 0) {
-        return;
-    }
-    // Resize wait-state table dynamically when communicator size changes across sessions.
-    if (totalRanks > 0 && m_rankWaitTable->rowCount() != totalRanks) {
-        m_rankWaitTable->setRowCount(totalRanks);
-    }
-    if (rankId >= m_rankWaitTable->rowCount()) {
-        m_rankWaitTable->setRowCount(rankId + 1);
-    }
+    if (!m_rankWaitTable || rankId < 0) return;
+    if (totalRanks > 0 && m_rankWaitTable->rowCount() != totalRanks) m_rankWaitTable->setRowCount(totalRanks);
+    if (rankId >= m_rankWaitTable->rowCount()) m_rankWaitTable->setRowCount(rankId + 1);
 
     const RankTelemetryState parsedState =
         rankTelemetryStateFromString(stateText).value_or(RankTelemetryState::Unknown);
@@ -535,17 +493,22 @@ void MpiDiagnosticsWidget::updateLiveRankRow(int rankId, qint64 pid, const QStri
     // Populate all 6 columns (`Rank`, `State`, `Primitive`, `Peer/Target`, `Comm`, `Location`) with tooltips.
     const auto pal = gridlock::core::ThemeManager::activePalette();
     const QColor finFg = pal.isDark ? QColor(pal.infoHex).lighter(108) : QColor(pal.infoHex).darker(130);
+    const bool isAlert = effectiveState.contains(QStringLiteral("DEADLOCK"), Qt::CaseInsensitive) ||
+                         effectiveState.contains(QStringLiteral("MISMATCH"), Qt::CaseInsensitive);
+    QFont boldUiF = gridlock::core::ThemeManager::uiFont();
+    boldUiF.setBold(true);
     const QStringList colTexts = {rankLabel, effectiveState, effectivePrim, target,
                                   QStringLiteral("MPI_COMM_WORLD"), location};
     for (int col = 0; col < colTexts.size(); ++col) {
         auto* cell = new QTableWidgetItem(colTexts[col]);
-        if (col == 0) {
-            cell->setData(Qt::UserRole, rankId);
+        if (col == 0) cell->setData(Qt::UserRole, rankId);
+        if (isAlert) {
+            cell->setForeground(QColor(pal.errorHex));
+            cell->setBackground(QColor(pal.errorBgHex));
+            cell->setFont(boldUiF);
         } else if (col == 1 && parsedState == RankTelemetryState::Finalizing) {
             cell->setForeground(finFg);
-            QFont f = gridlock::core::ThemeManager::uiFont();
-            f.setBold(true);
-            cell->setFont(f);
+            cell->setFont(boldUiF);
         }
         cell->setToolTip(colTexts[col]);
         m_rankWaitTable->setItem(rankId, col, cell);
@@ -696,6 +659,18 @@ void MpiDiagnosticsWidget::onDeadlockDetected(const gridlock::core::DeadlockInfo
                                          .arg(info.line)));
         } else if (!m_rankWaitTable->item(targetRow, 5)) {
             m_rankWaitTable->setItem(targetRow, 5, new QTableWidgetItem(QStringLiteral("0x0040113d")));
+        }
+        const auto pal = gridlock::core::ThemeManager::activePalette();
+        const QColor errFg(pal.errorHex);
+        const QColor errBg(pal.errorBgHex);
+        QFont boldF = gridlock::core::ThemeManager::uiFont();
+        boldF.setBold(true);
+        for (int c = 0; c < m_rankWaitTable->columnCount(); ++c) {
+            if (QTableWidgetItem* cell = m_rankWaitTable->item(targetRow, c)) {
+                cell->setForeground(errFg);
+                cell->setBackground(errBg);
+                cell->setFont(boldF);
+            }
         }
     }
 }

@@ -350,15 +350,16 @@ void DifferentialGrid::styleCellForColumn(int row, int col, const QString& varNa
                                           double rank0Num, const QColor& divFg) {
     QTableWidgetItem* it = item(row, col);
     if (!it) return;
+    const auto pal = gridlock::core::ThemeManager::activePalette();
     const QString val = it->text();
     const bool hasDivergence = (stats.valueCounts.size() > 1);
     const bool divergent = (val != QLatin1String("-") && val != stats.majorityStr && hasDivergence);
     if (divergent) {
-        it->setBackground(QColor(255, 200, 200));
+        it->setBackground(QColor(pal.errorBgHex));
         it->setForeground(divFg);
     } else {
         it->setBackground(QBrush());
-        it->setForeground(val == QLatin1String("<Out of Scope>") ? QBrush(Qt::gray) : QBrush());
+        it->setForeground(val == QLatin1String("<Out of Scope>") ? QBrush(QColor(pal.mutedTextHex)) : QBrush());
     }
     QString tip = QStringLiteral("Rank %1: %2 = %3").arg(row - 1).arg(varName, val);
     double curNum = 0.0;
@@ -460,8 +461,8 @@ void DifferentialGrid::updateVariableDisplay(int rankId, const QString& varName,
     if (columnWideChange) {
         updateColumnHighlights(col);
     } else {
-        const bool isDark = gridlock::core::ThemeManager::instance().isDarkMode();
-        const QColor divFg = isDark ? QColor(0x24, 0x0b, 0x0e) : QColor(0x6e, 0x11, 0x16);
+        const auto pal = gridlock::core::ThemeManager::activePalette();
+        const QColor divFg(pal.errorHex);
         double rank0Num = 0.0;
         const bool hasRank0Num = (stats.rank0Str != QLatin1String("-")) && parseLeadingNumber(stats.rank0Str, &rank0Num);
         styleCellForColumn(targetRow, col, varName, stats, hasRank0Num, rank0Num, divFg);
@@ -473,8 +474,8 @@ void DifferentialGrid::updateColumnHighlights(int col) {
     if (col < 1 || col >= columnCount()) return;
     ensureColumnStatsCapacity(columnCount());
     const bool prevSignals = blockSignals(true);
-    const bool isDark = gridlock::core::ThemeManager::instance().isDarkMode();
-    const QColor divFg = isDark ? QColor(0x24, 0x0b, 0x0e) : QColor(0x6e, 0x11, 0x16);
+    const auto pal = gridlock::core::ThemeManager::activePalette();
+    const QColor divFg(pal.errorHex);
     const QString varName = horizontalHeaderItem(col) ? horizontalHeaderItem(col)->text() : QString();
 
     ColumnStats& stats = m_columnStats[col];
@@ -531,7 +532,7 @@ void DifferentialGrid::reloadStyle() {
     const QColor canvasColor(pal.canvasHex);
     const QColor headerColor(pal.headerHex);
     const QColor textColor(pal.textHex);
-    const QColor altColor = pal.isDark ? QColor(0x18, 0x1b, 0x20) : QColor(0xf5, 0xef, 0xdc);
+    const QColor altColor(pal.altRowHex);
 
     QPalette p = palette();
     p.setColor(QPalette::Base, canvasColor);

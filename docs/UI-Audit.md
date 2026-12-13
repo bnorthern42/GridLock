@@ -13,10 +13,10 @@
 | **UX Batch 1** | MainWindow, Toolbars, StatusBar & Theme System (`UX-001` - `UX-018`) | `10 P1`, `6 P2`, `2 P3` | Complete | `18 / 18` |
 | **UX Batch 2** | Editor, Gutter, Disassembly, Memory, MPI Rack & Explorer Views (`UX-019` - `UX-048`) | `12 P1`, `13 P2`, `5 P3` | Complete | `30 / 30` |
 | **UX Batch 3** | Docks, Execution Control & Build/Diagnostics Views (`UX-049` - `UX-052`, `UX-060`, `UX-063`, `UX-065` - `UX-069`, `UX-073`, `UX-075` - `UX-077`, `UX-080`, `UX-082`) | `5 P1`, `8 P2`, `4 P3` | Complete | `17 / 17` |
-| **UX Batch 4** | MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (`UX-053` - `UX-059`, `UX-061` - `UX-062`, `UX-064`, `UX-070` - `UX-072`, `UX-074`, `UX-078` - `UX-079`, `UX-081`) | `7 P1`, `7 P2`, `3 P3` | Pending | `0 / 17` |
+| **UX Batch 4** | MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (`UX-053` - `UX-059`, `UX-061` - `UX-062`, `UX-064`, `UX-070` - `UX-072`, `UX-074`, `UX-078` - `UX-079`, `UX-081`) | `7 P1`, `7 P2`, `3 P3` | In Progress | `4 / 17` |
 | **UX Batch 5** | Preferences, Project & Debugger Dialogs (`UX-083` - `UX-093`, `UX-103` - `UX-107`, `UX-115` - `UX-116`) | `11 P1`, `5 P2`, `2 P3` | Pending | `0 / 18` |
 | **UX Batch 6** | Pointer Graph, Array Plotter, Struct Layout, Calculator, Search & Tutorial Dialogs (`UX-094` - `UX-102`, `UX-108` - `UX-114`) | `9 P1`, `7 P2`, `0 P3` | Pending | `0 / 16` |
-| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`65 / 116` (`56.0%`)** |
+| **Total** | **All UI & Theme Subsystems** | **`54 P1`, `46 P2`, `16 P3`** | **In Progress** | **`69 / 116` (`59.5%`)** |
 
 ---
 
@@ -240,7 +240,7 @@
 ---
 
 <details open>
-<summary><strong>UX Batch 4: MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (0 / 17 Complete)</strong></summary>
+<summary><strong>UX Batch 4: MPI Telemetry, OpenMP, Reference Manual, HPC & Terminal Consoles (4 / 17 Complete)</strong></summary>
 
 - [ ] **UX-053** (`P1` | Affordance/Feedback) - `HpcConsoleWidget::executePackageSearch()` blocks GUI thread up to 2.5s and lacks busy/cancel feedback (`src/ui/widgets/console/HpcConsoleWidget.cpp:326-338, 476-502`)
   - **Problem:** Local installed-package queries call `proc.waitForFinished(2500)` synchronously on the GUI thread, and slow remote `dnf`/`spack`/`zypper` searches (5-15s) run with no loading indicator or Cancel button.
@@ -248,24 +248,24 @@
 - [ ] **UX-054** (`P1` | Affordance/Feedback) - `DocsetViewerWidget` runs synchronous `man -P cat` & un-debounced SQLite search with hardcoded dark HTML (`src/ui/widgets/ReferenceManualWidget.cpp:101-102, 260-319`, `src/core/managers/DocsetManager.cpp:470-519`)
   - **Problem:** Every keystroke runs un-debounced SQLite queries; man-page fallback blocks the GUI thread up to `1.5s`; generated HTML hardcodes dark `#16181d`/`#d7dae0` CSS across all Light themes.
   - **Planned Fix:** Debounce search (`120-150 ms`), run `man` lookups asynchronously via `QProcess` with a `"Loading..."` placeholder, and generate HTML using `ThemeManager::activePalette()`.
-- [ ] **UX-055** (`P1` | Theme/Contrast) - `DifferentialGrid` paints light-pink divergent cells in Dark themes & hardcoded Solarized beige in Light themes (`src/ui/widgets/mpi/DifferentialGrid.cpp:356-362, 463-478, 534`)
-  - **Problem:** Divergent watch cells always get `QColor(255, 200, 200)` pastel pink even in dark/high-contrast themes; alternating rows hardcode `#181b20` and `#f5efdc`; `<Out of Scope>` uses hardcoded `Qt::gray`.
-  - **Planned Fix:** Use `pal.errorBgHex`/`pal.errorHex` for divergent cells, `pal.altRowHex` for alternating rows, and `pal.mutedTextHex` for `<Out of Scope>`.
+- [x] **UX-055** (`P1` | Theme/Contrast) - `DifferentialGrid` paints light-pink divergent cells in Dark themes & hardcoded Solarized beige in Light themes (`src/ui/widgets/mpi/DifferentialGrid.cpp:356-362, 463-478, 534`)
+  - **Problem:** Divergent watch cells always got `QColor(255, 200, 200)` pastel pink even in dark/high-contrast themes; alternating rows hardcoded `#181b20` and `#f5efdc`; `<Out of Scope>` used hardcoded `Qt::gray`.
+  - **Solution:** Replaced hardcoded `#ffc8c8`, `#181b20`/`#f5efdc`, and `Qt::gray` colors in `DifferentialGrid` with `ThemeManager::activePalette()` tokens (`pal.errorBgHex`/`pal.errorHex`, `pal.altRowHex`, and `pal.mutedTextHex`), refreshed across existing cells inside `reloadStyle()`.
 - [ ] **UX-056** (`P1` | Theme/Contrast) - `HpcConsoleWidget::reloadStyle()` never refreshes table/HTML views on theme switch (`src/ui/widgets/console/HpcConsoleFormatting.cpp:211-243, 291-335`, `src/ui/widgets/console/HpcConsoleWidget.cpp:54-73`)
   - **Problem:** Existing package table rows and HTML list items remain frozen in the previous theme's text colors after switching Dark <-> Light (light-on-light or dark-on-dark), and combo icons bake OneDark hex colors once at construction.
   - **Planned Fix:** Call `refreshFilteredViews()` and rebuild combo status icons from `ThemePalette` inside `reloadStyle()`.
 - [ ] **UX-057** (`P1` | Theme/Contrast) - `ReferenceManualWidget` leaves baked HTML `<style>` stuck in previous theme polarity (`src/ui/widgets/ReferenceManualWidget.cpp:126-146, 438-446, 511-529`)
   - **Problem:** `ManPageViewerWidget` and `DocsetViewerWidget` bake inline `<style>body { background-color: ...; color: ...; }</style>` into HTML, overriding widget QSS on live theme switches until a new search is run.
   - **Planned Fix:** Cache the last raw HTML/symbol and re-render with updated `ThemePalette` `<style>` inside `reloadStyle()`.
-- [ ] **UX-058** (`P1` | Affordance/Feedback) - `MpiDiagnosticsWidget::onDeadlockDetected()` omits error styling on live deadlock rows & `reloadStyle()` masks selection (`src/ui/widgets/mpi/MpiDiagnosticsWidget.cpp:316-339, 684-702`)
-  - **Problem:** Newly inserted deadlock/collective-mismatch cells are plain unstyled `QTableWidgetItem`s with no error highlight until a theme switch occurs, while `reloadStyle()` sets per-cell `setBackground(rowBg)` without `::item:selected` QSS.
-  - **Planned Fix:** Apply `pal.errorHex`/`pal.errorBgHex` + bold styling immediately in `onDeadlockDetected()`, rely on `alternate-background-color` instead of per-cell backgrounds, and add `::item:selected` QSS.
-- [ ] **UX-059** (`P1` | Theme/Contrast) - `CollectiveAlignmentWidget::reloadStyle()` ignores table cells on theme switch & colors `"IDLE"` green (`src/ui/widgets/mpi/CollectiveAlignmentWidget.cpp:75-105, 129-137`)
-  - **Problem:** Hardcoded `#f87171`/`#fbbf24`/`#34d399` table cell colors never refresh on theme switch, and `"COLLECTIVE ALIGNMENT: IDLE"` renders in green (`pal.successHex`).
-  - **Planned Fix:** Use `ThemePalette` tokens, restyle cells from `m_cachedGroups` in `reloadStyle()`, and color `"IDLE"` with `pal.mutedTextHex`.
-- [ ] **UX-061** (`P2` | Affordance/Feedback) - `MpiDiagnosticsWidget` keeps an inert top filter box visible on sub-views it does not filter (`src/ui/widgets/mpi/MpiDiagnosticsWidget.cpp:97-102, 178-185, 609-621`)
-  - **Problem:** Top `m_filterEdit` only filters Deadlock Analyzer and Message Queues yet stays visible on Network Log (creating two stacked filter boxes), OpenMP Inspector, and Collective Alignment.
-  - **Planned Fix:** Show `m_filterEdit` only when `DeadlockAnalyzer` or `MessageQueues` is active (or wire it to filter the active sub-view and remove duplicate inputs).
+- [x] **UX-058** (`P1` | Affordance/Feedback) - `MpiDiagnosticsWidget::onDeadlockDetected()` omits error styling on live deadlock rows & `reloadStyle()` masks selection (`src/ui/widgets/mpi/MpiDiagnosticsWidget.cpp:316-339, 684-702`)
+  - **Problem:** Newly inserted deadlock/collective-mismatch cells were plain unstyled `QTableWidgetItem`s with no error highlight until a theme switch occurred, while `reloadStyle()` set per-cell `setBackground(rowBg)` without `::item:selected` QSS.
+  - **Solution:** Applied `pal.errorHex`/`pal.errorBgHex` and bold styling immediately in `onDeadlockDetected()` (and preserved it in `updateLiveRankRow()`), removed per-cell `rowBg` overrides on normal rows in `reloadStyle()` in favor of `alternate-background-color`, and added explicit `::item:selected` QSS using `pal.selectionBgHex`/`pal.selectionTextHex`.
+- [x] **UX-059** (`P1` | Theme/Contrast) - `CollectiveAlignmentWidget::reloadStyle()` ignores table cells on theme switch & colors `"IDLE"` green (`src/ui/widgets/mpi/CollectiveAlignmentWidget.cpp:75-105, 129-137`)
+  - **Problem:** Hardcoded `#f87171`/`#fbbf24`/`#34d399` table cell colors never refreshed on theme switch, and `"COLLECTIVE ALIGNMENT: IDLE"` rendered in green (`pal.successHex`).
+  - **Solution:** Mapped all table cell colors in `CollectiveAlignmentWidget` from `ThemePalette` semantic tokens (`errorHex`/`errorBgHex`, `warningHex`/`warningBgHex`, `successHex`, `textHex`), re-applied cell styles from `m_cachedGroups` plus full table QSS inside `reloadStyle()` (invoked from `MpiDiagnosticsWidget::reloadStyle()`), and styled `"COLLECTIVE ALIGNMENT: IDLE"` with `pal.mutedTextHex`.
+- [x] **UX-061** (`P2` | Affordance/Feedback) - `MpiDiagnosticsWidget` keeps an inert top filter box visible on sub-views it does not filter (`src/ui/widgets/mpi/MpiDiagnosticsWidget.cpp:97-102, 178-185, 609-621`)
+  - **Problem:** Top `m_filterEdit` only filtered Deadlock Analyzer and Message Queues yet stayed visible on Network Log (creating two stacked filter boxes), OpenMP Inspector, and Collective Alignment.
+  - **Solution:** Updated `MpiDiagnosticsWidget`'s sub-view switch handler to show `m_filterEdit` exclusively when `DeadlockAnalyzer` or `MessageQueues` is active, hiding it on `NetworkLog`, `OpenMpInspector`, and `CollectiveAlignment`.
 - [ ] **UX-062** (`P2` | Layout/Clipping) - `MpiMessageQueueWidget` clips `19px` buttons and keeps Tab-0-only filter pills active on Tabs 1-4 (`src/ui/widgets/mpi/MpiMessageQueueWidget.cpp:82-125, 292-296`)
   - **Problem:** Fixed `19px` buttons inside a `24px` strip clip vertically and overflow horizontally (`~850-950px`), and the 5 section filter pills remain visible and inert on Tabs 1-4.
   - **Planned Fix:** Remove fixed `19px`/`24px` heights in favor of font-metric padding and scope section filter pills strictly to Tab 0 (`Unified & Requests`).

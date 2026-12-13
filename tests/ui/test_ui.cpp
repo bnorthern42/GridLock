@@ -42,6 +42,7 @@
 #include "../../src/ui/views/memory/RegisterView.hpp"
 #include "../../src/ui/widgets/console/GdbConsoleWidget.hpp"
 #include "../../src/ui/widgets/mpi/DifferentialGrid.hpp"
+#include "core/managers/ThemeManager.hpp"
 
 void TestMainWindowUI::testCutterDisassemblyCfgAndBranchFlow() {
     auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900);
@@ -192,7 +193,11 @@ void TestMainWindowUI::testCrossViewHandoffsWatchLifecycleAndMemCursor() {
     diffGrid->updateVariableDisplay(2, QStringLiteral("residual_norm"), QStringLiteral("4.5"));
     QTableWidgetItem* divCell = diffGrid->item(3, 1);
     QVERIFY(divCell != nullptr);
-    QVERIFY(divCell->foreground().color().lightness() < 90);
+    const auto activePal = gridlock::core::ThemeManager::activePalette();
+    QCOMPARE(divCell->background().color(), QColor(activePal.errorBgHex));
+    QCOMPARE(divCell->foreground().color(), QColor(activePal.errorHex));
+    QVERIFY(gridlock::core::ThemeManager::ThemePalette::wcagContrastRatio(
+                divCell->foreground().color(), divCell->background().color()) >= 4.5);
     QVERIFY(divCell->toolTip().contains(QStringLiteral("residual_norm")) && divCell->toolTip().contains(QStringLiteral("+3.5")) && divCell->toolTip().contains(QStringLiteral("DIVERGENT")));
 
     diffGrid->setCurrentCell(1, 1);

@@ -34,6 +34,7 @@
 #include <QTreeView>
 #include <QTreeWidget>
 
+#include "core/hpc/analysis/DeadlockAnalyzer.hpp"
 #include "core/managers/ConfigManager.hpp"
 #include "core/managers/ThemeManager.hpp"
 #include "ui/EditorTabManager.hpp"
@@ -50,6 +51,8 @@
 #include "ui/widgets/OpenMpInspectorWidget.hpp"
 #include "ui/widgets/ReferenceManualWidget.hpp"
 #include "ui/widgets/console/GdbConsoleWidget.hpp"
+#include "ui/widgets/mpi/CollectiveAlignmentWidget.hpp"
+#include "ui/widgets/mpi/DifferentialGrid.hpp"
 #include "ui/widgets/mpi/MpiDiagnosticsWidget.hpp"
 #include "ui/widgets/mpi/MpiNetworkLogWidget.hpp"
 
@@ -411,6 +414,94 @@ void TestMainWindowUI::testBuildDiagnosticsDockJumpAndSquiggles() {
                             .arg(expectedMinH)));
     auto* csThreadCombo = csDock.findChild<QComboBox*>(QStringLiteral("threadSelectorCombo"));
     QVERIFY(csThreadCombo && csThreadCombo->minimumHeight() >= expectedMinH);
+  }
+
+  // 10. UX-055, UX-058, UX-059 & UX-061: DifferentialGrid polarity refresh, MpiDiagnostics immediate deadlock
+  //     row error styling + contextual filter visibility, and CollectiveAlignment idle muted + live theme restyle.
+  {
+    auto& tm = gridlock::core::ThemeManager::instance();
+    const QString savedTheme = tm.activeThemeId();
+    const auto restoreTheme = qScopeGuard([&]() { tm.applyTheme(savedTheme, false); });
+
+    // UX-055: DifferentialGrid uses ThemePalette tokens and refreshes divergent / Out of Scope cells on theme switch.
+    tm.applyTheme(QStringLiteral("gridlock_slate"), false);
+    gridlock::ui::DifferentialGrid diffGrid;
+    diffGrid.updateVariableDisplay(0, QStringLiteral("val"), QStringLiteral("10"));
+    diffGrid.updateVariableDisplay(1, QStringLiteral("val"), QStringLiteral("10"));
+    diffGrid.updateVariableDisplay(2, QStringLiteral("val"), QStringLiteral("99"));
+    diffGrid.updateVariableDisplay(3, QStringLiteral("other"), QStringLiteral("<Out of Scope>"));
+    const auto darkPal = tm.activePalette();
+    QCOMPARE(diffGrid.item(3, 1)->background().color(), QColor(darkPal.errorBgHex));
+    QCOMPARE(diffGrid.item(3, 1)->foreground().color(), QColor(darkPal.errorHex));
+    QCOMPARE(diffGrid.item(4, 2)->foreground().color(), QColor(darkPal.mutedTextHex));
+    QCOMPARE(diffGrid.palette().color(QPalette::AlternateBase), QColor(darkPal.altRowHex));
+
+    tm.applyTheme(QStringLiteral("daylight_light"), false);
+    diffGrid.reloadStyle();
+    const auto lightPal = tm.activePalette();
+    QCOMPARE(diffGrid.item(3, 1)->background().color(), QColor(lightPal.errorBgHex));
+    QCOMPARE(diffGrid.item(3, 1)->foreground().color(), QColor(lightPal.errorHex));
+    QCOMPARE(diffGrid.item(4, 2)->foreground().color(), QColor(lightPal.mutedTextHex));
+    QCOMPARE(diffGrid.palette().color(QPalette::AlternateBase), QColor(lightPal.altRowHex));
+
+    // UX-058 & UX-061: Immediate deadlock error styling, ::item:selected QSS, and contextual m_filterEdit visibility.
+    gridlock::ui::MpiDiagnosticsWidget diag;
+    diag.resize(760, 420);
+    diag.show();
+    QApplication::processEvents();
+    auto* filterEdit = diag.findChild<QLineEdit*>(QStringLiteral("mpiDiagnosticsFilterEdit"));
+    auto* waitTbl = diag.findChild<QTableWidget*>(QStringLiteral("mpiRankWaitTable"));
+    QVERIFY(filterEdit && waitTbl);
+    QVERIFY(waitTbl->styleSheet().contains(QStringLiteral("::item:selected")));
+    QVERIFY(!filterEdit->isHidden());
+
+    diag.setActiveSubView(gridlock::ui::MpiDiagnosticsWidget::DiagnosticsSubView::NetworkLog);
+    QApplication::processEvents();
+    QVERIFY(filterEdit->isHidden());
+    diag.setActiveSubView(gridlock::ui::MpiDiagnosticsWidget::DiagnosticsSubView::OpenMpInspector);
+    QApplication::processEvents();
+    QVERIFY(filterEdit->isHidden());
+    diag.setActiveSubView(gridlock::ui::MpiDiagnosticsWidget::DiagnosticsSubView::CollectiveAlignment);
+    QApplication::processEvents();
+    QVERIFY(filterEdit->isHidden());
+    diag.setActiveSubView(gridlock::ui::MpiDiagnosticsWidget::DiagnosticsSubView::MessageQueues);
+    QApplication::processEvents();
+    QVERIFY(!filterEdit->isHidden());
+    diag.setActiveSubView(gridlock::ui::MpiDiagnosticsWidget::DiagnosticsSubView::DeadlockAnalyzer);
+    QApplication::processEvents();
+    QVERIFY(!filterEdit->isHidden());
+
+    diag.beginLiveSession(2);
+    gridlock::core::DeadlockInfo dlInfo;
+    dlInfo.rankId = 1;
+    dlInfo.blockedFunction = QStringLiteral("MPI_Send");
+    dlInfo.reason = QStringLiteral("Circular send wait");
+    dlInfo.file = srcPath;
+    dlInfo.line = 12;
+    diag.onDeadlockDetected(dlInfo);
+    QCOMPARE(waitTbl->item(1, 1)->foreground().color(), QColor(lightPal.errorHex));
+    QCOMPARE(waitTbl->item(1, 1)->background().color(), QColor(lightPal.errorBgHex));
+    QVERIFY(waitTbl->item(1, 1)->font().bold());
+    QCOMPARE(waitTbl->item(0, 1)->background(), QBrush());
+
+    // UX-059: CollectiveAlignmentWidget uses mutedTextHex when idle and refreshes cells on live theme switch.
+    gridlock::ui::CollectiveAlignmentWidget coll;
+    QVERIFY(coll.summaryLabel()->styleSheet().contains(lightPal.mutedTextHex, Qt::CaseInsensitive));
+    gridlock::core::CollectiveAlignmentGroup grp;
+    grp.callerLocation = QStringLiteral("solver.cpp:42");
+    grp.collective = QStringLiteral("MPI_Bcast");
+    grp.rankSetLabel = QStringLiteral("Ranks 0-1");
+    grp.status = QStringLiteral("MISMATCH");
+    grp.ranks = {0, 1};
+    grp.isMismatch = true;
+    coll.updateGroups({grp}, true);
+    QCOMPARE(coll.tableWidget()->item(0, 1)->foreground().color(), QColor(lightPal.errorHex));
+    QCOMPARE(coll.tableWidget()->item(0, 1)->background().color(), QColor(lightPal.errorBgHex));
+
+    tm.applyTheme(QStringLiteral("gridlock_slate"), false);
+    coll.reloadStyle();
+    QCOMPARE(coll.tableWidget()->item(0, 1)->foreground().color(), QColor(darkPal.errorHex));
+    QCOMPARE(coll.tableWidget()->item(0, 1)->background().color(), QColor(darkPal.errorBgHex));
   }
 }
 

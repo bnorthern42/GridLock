@@ -25,6 +25,7 @@
 #include "../../src/ui/views/disassembly/DisassemblyView.hpp"
 #include "../../src/ui/views/mpi/ServerRackView.hpp"
 #include "../../src/ui/widgets/mpi/DifferentialGrid.hpp"
+#include "core/managers/ThemeManager.hpp"
 #include "../../src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp"
 #include "../../src/ui/widgets/mpi/MpiNetworkLogWidget.hpp"
 
@@ -654,7 +655,10 @@ private slots:
             }
         }
         QVERIFY(colW3 >= 1);
-        QCOMPARE(grid.item(201, colW3)->background().color(), QColor(255, 200, 200));
+        QCOMPARE(grid.item(201, colW3)->background().color(),
+                 QColor(gridlock::core::ThemeManager::activePalette().errorBgHex));
+        QCOMPARE(grid.item(201, colW3)->foreground().color(),
+                 QColor(gridlock::core::ThemeManager::activePalette().errorHex));
         QCOMPARE(grid.item(1, colW3)->background(), QBrush());
 
         // 5. ServerRackView -> DisassemblyView coalesces 256 rank PC updates into 1 CFG rebuild (not 256).
