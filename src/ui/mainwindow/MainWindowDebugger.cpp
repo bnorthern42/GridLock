@@ -213,7 +213,11 @@ void MainWindow::rebuildDynamicSourceLineMap() {
         addDbgAct(tr("Run without Debugger"), QStringLiteral("actionRunWithoutDebugger"), QKeySequence(Qt::CTRL | Qt::Key_F5), [this]() { (void)runTargetWithoutDebuggerWorkflow(); });
         addDbgAct(tr("Run / Debug Configurations..."), QStringLiteral("actionLaunchConfigurations"), QKeySequence(), [this]() { openLaunchConfigurationsDialog(); });
         addDbgAct(QStringLiteral("Step Over Instruction (nexti)"), QStringLiteral("actionNextInstruction"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F10), [this]() { nextInstructionWorkflow(); });
-        addDbgAct(QStringLiteral("Run to Cursor"), QStringLiteral("actionRunToCursor"), QKeySequence(Qt::CTRL | Qt::Key_F10), [this]() { runToCursorWorkflow(); });
+        if (m_runToCursorAction) {
+            debugMenu->addAction(m_runToCursorAction);
+        } else {
+            addDbgAct(QStringLiteral("Run to Cursor"), QStringLiteral("actionRunToCursor"), QKeySequence(Qt::CTRL | Qt::Key_F10), [this]() { runToCursorWorkflow(); });
+        }
         addDbgAct(QStringLiteral("Set Next Statement / Jump..."), QStringLiteral("actionJumpToLine"), QKeySequence(), [this]() {
             SourceCodeView* sv = sourceCodeView(); if (!sv) return;
             int ln = sv->currentLineNumber();

@@ -752,4 +752,62 @@ void TestConfig::testSaveSourceSubstitutionsPreservesTomlAndRejectsCorrupt() {
     cfg.setWorkspace(prevWs);
 }
 
+void TestConfig::testExecutionToolbarSettingsTomlRoundTrip() {
+    QTemporaryDir isoCfgDir;
+    QVERIFY(isoCfgDir.isValid());
+    const QByteArray prevEnv = qgetenv("GRIDLOCK_CONFIG_DIR");
+    const bool hadEnv = qEnvironmentVariableIsSet("GRIDLOCK_CONFIG_DIR");
+    qputenv("GRIDLOCK_CONFIG_DIR", isoCfgDir.path().toUtf8());
+    gridlock::core::ConfigManager::setConfigDirectoryOverride(isoCfgDir.path());
+    auto restore = qScopeGuard([&]() {
+        gridlock::core::ConfigManager::setConfigDirectoryOverride(QString());
+        if (hadEnv) qputenv("GRIDLOCK_CONFIG_DIR", prevEnv);
+        else qunsetenv("GRIDLOCK_CONFIG_DIR");
+        gridlock::core::ConfigManager::instance().loadConfig();
+    });
+
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    cfg.loadConfig();
+
+    QCOMPARE(cfg.showExecutionButtonLabels(), false);
+    QCOMPARE(cfg.executionButtonSize(), QStringLiteral("standard"));
+
+    int notifyCount = 0;
+    QObject listenerCtx;
+    cfg.registerExecutionToolbarStyleListener(&listenerCtx, [&]() { ++notifyCount; });
+
+    cfg.setShowExecutionButtonLabels(true);
+    cfg.setExecutionButtonSize(QStringLiteral("Large"));
+    QCOMPARE(notifyCount, 2);
+    QCOMPARE(cfg.showExecutionButtonLabels(), true);
+    QCOMPARE(cfg.executionButtonSize(), QStringLiteral("large"));
+
+    const QString tomlPath = cfg.configFilePath();
+    QFile f(tomlPath);
+    QVERIFY(f.open(QIODevice::ReadOnly | QIODevice::Text));
+    const QString rawToml = QString::fromUtf8(f.readAll());
+    QVERIFY(rawToml.contains(QStringLiteral("[toolbar]")));
+    QVERIFY(rawToml.contains(QStringLiteral("show_execution_button_labels = true")));
+    QVERIFY(rawToml.contains(QStringLiteral("execution_button_size = 'large'")) ||
+            rawToml.contains(QStringLiteral("execution_button_size = \"large\"")));
+
+    // Reload from disk to verify TOML deserialization round-trip.
+    cfg.loadConfig();
+    QCOMPARE(cfg.showExecutionButtonLabels(), true);
+    QCOMPARE(cfg.executionButtonSize(), QStringLiteral("large"));
+
+    // Verify Compact, Standard, and invalid fallback normalization.
+    cfg.setExecutionButtonSize(QStringLiteral("Compact"));
+    cfg.loadConfig();
+    QCOMPARE(cfg.executionButtonSize(), QStringLiteral("compact"));
+
+    cfg.setExecutionButtonSize(QStringLiteral("unexpected_size"));
+    cfg.loadConfig();
+    QCOMPARE(cfg.executionButtonSize(), QStringLiteral("standard"));
+
+    cfg.setShowExecutionButtonLabels(false);
+    cfg.loadConfig();
+    QCOMPARE(cfg.showExecutionButtonLabels(), false);
+}
+
 QTEST_MAIN(TestConfig)

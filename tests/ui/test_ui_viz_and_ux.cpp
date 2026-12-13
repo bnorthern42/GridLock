@@ -651,7 +651,7 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
     mw.setWorkspacePerspective(QStringLiteral("Debug")); QApplication::processEvents(); QVERIFY(navTb->isVisible() && mw.disassemblyView()->isVisible() && mw.editorTabManager()->isVisible() && !rackDock->isVisible() && !scopeCombo->isVisible() && mainTb->sizeHint().width() <= 1180);
     mw.setWorkspacePerspective(QStringLiteral("Binary")); QApplication::processEvents(); QVERIFY2(navTb->isVisible() && mw.disassemblyView()->isVisible() && !rackDock->isVisible() && !scopeCombo->isVisible() && mainTb->sizeHint().width() <= 1180, qPrintable(QStringLiteral("bin w=%1").arg(mainTb->sizeHint().width())));
     rankSpin->setValue(8); mw.setWorkspacePerspective(QStringLiteral("Debug")); QApplication::processEvents();
-    QVERIFY2(rackDock->isVisible() && scopeCombo->isVisible() && pauseAllBtn->isVisible() && targetSel->width() >= 165 && rankSpin->width() >= 80 && scopeCombo->width() >= 115 && mainTb->sizeHint().width() <= 1180 && (!extBtn || !extBtn->isVisible()), qPrintable(QStringLiteral("mpi w=%1 ts=%2 rs=%3 sc=%4 ext=%5").arg(mainTb->sizeHint().width()).arg(targetSel->width()).arg(rankSpin->width()).arg(scopeCombo->width()).arg(extBtn && extBtn->isVisible())));
+    QVERIFY2(rackDock->isVisible() && scopeCombo->isVisible() && pauseAllBtn->isVisible() && targetSel->width() >= 165 && rankSpin->width() >= 80 && scopeCombo->width() >= 115 && mainTb->sizeHint().width() <= 1260 && (!extBtn || !extBtn->isVisible()), qPrintable(QStringLiteral("mpi w=%1 ts=%2 rs=%3 sc=%4 ext=%5").arg(mainTb->sizeHint().width()).arg(targetSel->width()).arg(rankSpin->width()).arg(scopeCombo->width()).arg(extBtn && extBtn->isVisible())));
     if (const QString tbPng = qEnvironmentVariable("GRIDLOCK_VERIFY_TOOLBAR_PNG"); !tbPng.isEmpty()) {
         const QImage tbMpi1280 = mainTb->grab().toImage(); mw.resize(1600, 900); QApplication::processEvents(); const QImage tbMpi1600 = mainTb->grab().toImage();
         QImage out(1600, tbSrc1280.height() + tbMpi1280.height() + tbMpi1600.height() + 24, QImage::Format_ARGB32_Premultiplied); out.fill(QColor(15, 23, 42)); QPainter p(&out); p.drawImage(0, 4, tbSrc1280); p.drawImage(0, tbSrc1280.height() + 12, tbMpi1280); p.drawImage(0, tbSrc1280.height() + tbMpi1280.height() + 20, tbMpi1600); p.end(); out.save(tbPng);
@@ -659,7 +659,7 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
     {
         auto& cfg = gridlock::core::ConfigManager::instance();
         struct TbLayoutGuard { ~TbLayoutGuard() { gridlock::core::ConfigManager::instance().setToolbarLayout(gridlock::core::ConfigManager::defaultToolbarLayout()); } } tbGuard;
-        QCOMPARE(cfg.defaultToolbarLayout(), (QStringList{QStringLiteral("target_selector"), QStringLiteral("config_menu"), QStringLiteral("rank_spin"), QStringLiteral("separator"), QStringLiteral("build"), QStringLiteral("run"), QStringLiteral("continue"), QStringLiteral("step_over"), QStringLiteral("step_into"), QStringLiteral("step_out"), QStringLiteral("pause"), QStringLiteral("stop"), QStringLiteral("record"), QStringLiteral("flex_spacer"), QStringLiteral("address_nav"), QStringLiteral("search_everywhere"), QStringLiteral("perspectives")}));
+        QCOMPARE(cfg.defaultToolbarLayout(), (QStringList{QStringLiteral("target_selector"), QStringLiteral("config_menu"), QStringLiteral("rank_spin"), QStringLiteral("separator"), QStringLiteral("build"), QStringLiteral("run"), QStringLiteral("separator"), QStringLiteral("continue"), QStringLiteral("pause"), QStringLiteral("stop"), QStringLiteral("separator"), QStringLiteral("step_over"), QStringLiteral("step_into"), QStringLiteral("step_out"), QStringLiteral("run_to_cursor"), QStringLiteral("record"), QStringLiteral("flex_spacer"), QStringLiteral("address_nav"), QStringLiteral("search_everywhere"), QStringLiteral("perspectives")}));
         QVERIFY(targetSel->x() < launchOptBtn->x() && launchOptBtn->x() < rankSpin->x() && rankSpin->x() < searchBtn->x());
         cfg.setToolbarLayout({QStringLiteral("spacer"), QStringLiteral("separator"), QStringLiteral("flex_spacer")});
         QCOMPARE(cfg.toolbarLayout(), cfg.defaultToolbarLayout());
@@ -701,6 +701,79 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
         resetTbBtn->click(); bb->button(QDialogButtonBox::Apply)->click(); QApplication::processEvents();
         QCOMPARE(cfg.toolbarLayout(), cfg.defaultToolbarLayout());
         QVERIFY2(launchOptBtn->isVisible() && targetSel->x() < launchOptBtn->x() && launchOptBtn->x() < searchBtn->x(), qPrintable(QStringLiteral("reset targetX=%1 optX=%2 searchX=%3").arg(targetSel->x()).arg(launchOptBtn->x()).arg(searchBtn->x())));
+
+        // Verify Execution & Stepping Toolbar grouping, Run to Cursor button, action-name toggle, and Compact/Standard/Large sizing.
+        struct ExecTbGuard {
+            ~ExecTbGuard() {
+                auto& c = gridlock::core::ConfigManager::instance();
+                c.setShowExecutionButtonLabels(false);
+                c.setExecutionButtonSize(QStringLiteral("standard"));
+            }
+        } execTbGuard;
+        auto* buildBtn = mw.findChild<QToolButton*>(QStringLiteral("toolbarBuildSplitBtn"));
+        auto* runBtn = mw.findChild<QToolButton*>(QStringLiteral("toolbarRunTargetBtn"));
+        auto* contBtn2 = mw.findChild<QToolButton*>(QStringLiteral("toolbarContinueBtn"));
+        auto* pauseBtn = mw.findChild<QToolButton*>(QStringLiteral("toolbarPauseBtn"));
+        auto* stopBtn = mw.findChild<QToolButton*>(QStringLiteral("toolbarStopBtn"));
+        auto* stepOverBtn = mw.findChild<QToolButton*>(QStringLiteral("toolbarStepOverBtn"));
+        auto* stepIntoBtn = mw.findChild<QToolButton*>(QStringLiteral("toolbarStepIntoBtn"));
+        auto* stepOutBtn = mw.findChild<QToolButton*>(QStringLiteral("toolbarStepOutBtn"));
+        auto* runCursorBtn = mw.findChild<QToolButton*>(QStringLiteral("toolbarRunToCursorBtn"));
+        QVERIFY(buildBtn && runBtn && contBtn2 && pauseBtn && stopBtn && stepOverBtn && stepIntoBtn && stepOutBtn && runCursorBtn);
+        QVERIFY(buildBtn->x() < runBtn->x() && runBtn->x() < contBtn2->x() && contBtn2->x() < pauseBtn->x() &&
+                pauseBtn->x() < stopBtn->x() && stopBtn->x() < stepOverBtn->x() && stepOverBtn->x() < stepIntoBtn->x() &&
+                stepIntoBtn->x() < stepOutBtn->x() && stepOutBtn->x() < runCursorBtn->x());
+        QVERIFY(!stepOverBtn->icon().isNull() && !stepIntoBtn->icon().isNull() && !stepOutBtn->icon().isNull() && !runCursorBtn->icon().isNull());
+        QVERIFY(stepOverBtn->toolTip().contains(QStringLiteral("F10")) && stepIntoBtn->toolTip().contains(QStringLiteral("F11")) &&
+                stepOutBtn->toolTip().contains(QStringLiteral("Shift+F11")) && runCursorBtn->toolTip().contains(QStringLiteral("Ctrl+F10")));
+        QCOMPARE(contBtn2->text(), QStringLiteral("Cont"));
+        QCOMPARE(stepOverBtn->toolButtonStyle(), Qt::ToolButtonIconOnly);
+
+        auto* execLblChk = tbPrefs.findChild<QCheckBox*>(QStringLiteral("execToolbarShowLabelsCheck"));
+        auto* execSzCombo = tbPrefs.findChild<QComboBox*>(QStringLiteral("execToolbarButtonSizeCombo"));
+        QVERIFY(execLblChk && execSzCombo && !execLblChk->isChecked() && execSzCombo->count() == 3 &&
+                execSzCombo->currentData().toString() == QStringLiteral("standard"));
+
+        // Toggle action names live: Cont -> Continue + text beside icons with zero elision.
+        execLblChk->setChecked(true);
+        QApplication::processEvents();
+        QCOMPARE(contBtn2->text(), QStringLiteral("Continue"));
+        QFont btnFont = gridlock::core::ThemeManager::uiFont();
+        btnFont.setWeight(QFont::DemiBold);
+        const QFontMetrics btnFm(btnFont);
+        for (QToolButton* eb : {contBtn2, pauseBtn, stopBtn, stepOverBtn, stepIntoBtn, stepOutBtn, runCursorBtn}) {
+            QCOMPARE(eb->toolButtonStyle(), Qt::ToolButtonTextBesideIcon);
+            QVERIFY(!eb->text().isEmpty());
+            const int minNeeded = btnFm.horizontalAdvance(eb->text()) + eb->iconSize().width();
+            QVERIFY2(eb->minimumWidth() >= minNeeded && eb->sizeHint().width() >= minNeeded,
+                     qPrintable(QStringLiteral("%1 text='%2' minW=%3 hintW=%4 needed=%5")
+                                    .arg(eb->objectName(), eb->text()).arg(eb->minimumWidth()).arg(eb->sizeHint().width()).arg(minNeeded)));
+        }
+
+        // Cycle Compact / Standard / Large live and verify monotonic icon & height scaling.
+        execSzCombo->setCurrentIndex(execSzCombo->findData(QStringLiteral("compact")));
+        QApplication::processEvents();
+        const int hCompact = stepOverBtn->height();
+        QCOMPARE(stepOverBtn->iconSize(), QSize(14, 14));
+
+        execSzCombo->setCurrentIndex(execSzCombo->findData(QStringLiteral("standard")));
+        QApplication::processEvents();
+        const int hStandard = stepOverBtn->height();
+        QCOMPARE(stepOverBtn->iconSize(), QSize(18, 18));
+
+        execSzCombo->setCurrentIndex(execSzCombo->findData(QStringLiteral("large")));
+        QApplication::processEvents();
+        const int hLarge = stepOverBtn->height();
+        QCOMPARE(stepOverBtn->iconSize(), QSize(22, 22));
+        QVERIFY2(hCompact < hStandard && hStandard < hLarge && mainTb->minimumHeight() >= hLarge,
+                 qPrintable(QStringLiteral("heights C=%1 S=%2 L=%3 barMin=%4").arg(hCompact).arg(hStandard).arg(hLarge).arg(mainTb->minimumHeight())));
+
+        // Reset Default restores compact Cont + icon-only stepping + Standard size.
+        resetTbBtn->click();
+        QApplication::processEvents();
+        QVERIFY(!execLblChk->isChecked() && execSzCombo->currentData().toString() == QStringLiteral("standard"));
+        QCOMPARE(contBtn2->text(), QStringLiteral("Cont"));
+        QCOMPARE(stepOverBtn->toolButtonStyle(), Qt::ToolButtonIconOnly);
 
         struct MenuWinCtrlGuard { ~MenuWinCtrlGuard() { gridlock::core::ConfigManager::instance().setShowMenuBarWindowControls(false); } } mwcGuard;
         QVERIFY2(!(mw.windowFlags() & Qt::FramelessWindowHint) && !cfg.showMenuBarWindowControls() && !mw.areMenuBarWindowControlsVisible(), "MainWindow must keep native decorations and default showMenuBarWindowControls to false");

@@ -334,6 +334,17 @@ class ConfigManager {
   /** @brief Registers a `QPointer`-guarded callback invoked whenever `setToolbarLayout()` updates the toolbar layout. */
   void registerToolbarLayoutListener(QObject* context, std::function<void(const QStringList&)> callback);
 
+  /** @brief Returns whether `[toolbar] show_execution_button_labels` is enabled (default: `false`). */
+  bool showExecutionButtonLabels() const;
+  /** @brief Persists `[toolbar] show_execution_button_labels` to `config.toml` and `QSettings`, then notifies live listeners. */
+  void setShowExecutionButtonLabels(bool enabled);
+  /** @brief Returns `[toolbar] execution_button_size` (`"compact"`, `"standard"`, or `"large"`; default: `"standard"`). */
+  QString executionButtonSize() const;
+  /** @brief Persists `[toolbar] execution_button_size` to `config.toml` and `QSettings`, then notifies live listeners. */
+  void setExecutionButtonSize(const QString& size);
+  /** @brief Registers a `QPointer`-guarded callback invoked whenever execution toolbar label or size settings change. */
+  void registerExecutionToolbarStyleListener(QObject* context, std::function<void()> callback);
+
   /** @brief Returns the Search Everywhere popup size preset (`"small"`, `"medium"`, `"large"`, or `"xlarge"`; default: `"large"`). */
   QString searchPopupSize() const;
   /** @brief Persists the Search Everywhere popup size preset to `[ui] search_popup_size` in `config.toml` and `QSettings`. */
@@ -528,6 +539,7 @@ class ConfigManager {
   QString m_debuggerEngine = QStringLiteral("gdb"); ///< Active local debugger backend engine identifier.
   mutable QHash<QString, QString> m_targetProgramArgs; ///< In-memory per-target CLI arguments for standalone binaries.
   std::vector<std::pair<QPointer<QObject>, std::function<void(const QStringList&)>>> m_toolbarLayoutListeners; ///< Live toolbar layout observers.
+  std::vector<std::pair<QPointer<QObject>, std::function<void()>>> m_executionToolbarStyleListeners; ///< Live execution toolbar label/size observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(const QString&)>>> m_searchPopupSizeListeners; ///< Live Search Everywhere size observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_menuBarWindowControlsListeners; ///< Live menu-bar window controls visibility observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_slurmMenuVisibilityListeners; ///< Live File-menu Submit Slurm Job visibility observers.

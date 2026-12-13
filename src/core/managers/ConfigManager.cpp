@@ -679,12 +679,15 @@ QStringList ConfigManager::defaultToolbarLayout() {
       QStringLiteral("separator"),
       QStringLiteral("build"),
       QStringLiteral("run"),
+      QStringLiteral("separator"),
       QStringLiteral("continue"),
+      QStringLiteral("pause"),
+      QStringLiteral("stop"),
+      QStringLiteral("separator"),
       QStringLiteral("step_over"),
       QStringLiteral("step_into"),
       QStringLiteral("step_out"),
-      QStringLiteral("pause"),
-      QStringLiteral("stop"),
+      QStringLiteral("run_to_cursor"),
       QStringLiteral("record"),
       QStringLiteral("flex_spacer"),
       QStringLiteral("address_nav"),
@@ -708,6 +711,13 @@ void ConfigManager::toolbarLayoutChanged() {
   for (const auto& entry : snapshot) {
     if (!entry.first.isNull() && entry.second) entry.second(current);
   }
+}
+
+/** @brief Registers a `QPointer`-guarded callback invoked whenever execution toolbar label or size settings change. */
+void ConfigManager::registerExecutionToolbarStyleListener(
+    QObject* context, std::function<void()> callback) {
+  if (!context || !callback) return;
+  m_executionToolbarStyleListeners.emplace_back(QPointer<QObject>(context), std::move(callback));
 }
 
 /** @brief Registers a `QPointer`-guarded callback invoked whenever `setSearchPopupSize()` updates the size preset. */

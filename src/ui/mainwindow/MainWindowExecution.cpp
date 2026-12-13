@@ -219,6 +219,7 @@ void MainWindow::syncExecutionScopeUi() {
     if (m_stepOverAction) m_stepOverAction->setToolTip(tr("Step Over on %1 (F10)%2").arg(scope, idleSuffix));
     if (m_stepIntoAction) m_stepIntoAction->setToolTip(tr("Step Into on %1 (F11)%2").arg(scope, idleSuffix));
     if (m_stepOutAction) m_stepOutAction->setToolTip(tr("Step Out on %1 (Shift+F11)%2").arg(scope, idleSuffix));
+    if (m_runToCursorAction) m_runToCursorAction->setToolTip(tr("Run to Cursor on %1 (Ctrl+F10)%2").arg(scope, idleSuffix));
     if (m_pauseAction) m_pauseAction->setToolTip(tr("Pause %1%2").arg(scope, idleSuffix));
     if (m_pauseAllAction) { m_pauseAllAction->setEnabled(active); m_pauseAllAction->setToolTip(tr("Pause All Ranks (F6)%1").arg(idleSuffix)); }
     m_syncingScopeUi = false;

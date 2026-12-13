@@ -111,7 +111,7 @@ struct BreakpointRankMeta {
 };
 
 // Cross-translation-unit internal helpers shared across MainWindow*.cpp files.
-QIcon makeToolbarVectorIcon(QStringView kind, const QColor& color);
+QIcon makeToolbarVectorIcon(QStringView kind, const QColor& color, int logicalPx = 12);
 void syncMainToolbarButtonMetrics(QToolBar* toolbar);
 void showPlainJaneTooltip(gridlock::PlainJaneTooltip* tooltip, const QPoint& globalPos, const QString& htmlText);
 QWidget* createAddressSpaceNavBar(MainWindow* window, QWidget* parent);

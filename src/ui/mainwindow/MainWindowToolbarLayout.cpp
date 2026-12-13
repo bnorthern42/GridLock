@@ -25,6 +25,7 @@
 #include <QPushButton>
 #include <QSet>
 #include <QSettings>
+#include <QStyle>
 #include <QToolBar>
 #include <QToolButton>
 #include <QWidgetAction>
@@ -63,6 +64,7 @@ QString canonicalToolbarItemId(const QString& raw) {
       {QStringLiteral("debug.step_over"), QStringLiteral("step_over")},
       {QStringLiteral("debug.step_into"), QStringLiteral("step_into")},
       {QStringLiteral("debug.step_out"), QStringLiteral("step_out")},
+      {QStringLiteral("debug.run_to_cursor"), QStringLiteral("run_to_cursor")},
       {QStringLiteral("debug.pause"), QStringLiteral("pause")},
       {QStringLiteral("debug.stop"), QStringLiteral("stop")},
       {QStringLiteral("debug.record"), QStringLiteral("record")},
@@ -99,6 +101,52 @@ class WindowCloseHoverFilter final : public QObject {
   QToolButton* m_btn = nullptr;
 };
 
+struct ExecutionButtonSpec {
+  QString sizeKey;
+  bool showLabels = false;
+  int iconPx = 18;
+  int btnHeight = 28;
+  int hPad = 6;
+};
+
+ExecutionButtonSpec activeExecutionButtonSpec() {
+  const auto& cfg = gridlock::core::ConfigManager::instance();
+  const QString sz = cfg.executionButtonSize();
+  const int fmH = QFontMetrics(gridlock::core::ThemeManager::uiFont()).height();
+  ExecutionButtonSpec spec;
+  spec.showLabels = cfg.showExecutionButtonLabels();
+  if (sz == QLatin1String("compact")) {
+    spec.sizeKey = QStringLiteral("compact");
+    spec.iconPx = 14;
+    spec.btnHeight = (std::max)(24, fmH + 6);
+    spec.hPad = 3;
+  } else if (sz == QLatin1String("large")) {
+    spec.sizeKey = QStringLiteral("large");
+    spec.iconPx = 22;
+    spec.btnHeight = (std::max)(34, fmH + 14);
+    spec.hPad = 7;
+  } else {
+    spec.sizeKey = QStringLiteral("standard");
+    spec.iconPx = 18;
+    spec.btnHeight = (std::max)(28, fmH + 10);
+    spec.hPad = 4;
+  }
+  return spec;
+}
+
+bool isExecutionToolbarButtonName(const QString& obj) {
+  return obj == QLatin1String("toolbarBuildSplitBtn") ||
+         obj == QLatin1String("toolbarRunTargetBtn") ||
+         obj == QLatin1String("toolbarContinueBtn") ||
+         obj == QLatin1String("toolbarPauseBtn") ||
+         obj == QLatin1String("toolbarPauseAllRanksBtn") ||
+         obj == QLatin1String("toolbarStopBtn") ||
+         obj == QLatin1String("toolbarStepOverBtn") ||
+         obj == QLatin1String("toolbarStepIntoBtn") ||
+         obj == QLatin1String("toolbarStepOutBtn") ||
+         obj == QLatin1String("toolbarRunToCursorBtn");
+}
+
 }  // namespace
 
 /**
@@ -108,6 +156,10 @@ void syncMainToolbarButtonMetrics(QToolBar* toolbar) {
   if (!toolbar) return;
   for (QToolButton* btn : toolbar->findChildren<QToolButton*>()) {
     if (!btn || btn->objectName() == QLatin1String("qt_toolbar_ext_button")) continue;
+    if (isExecutionToolbarButtonName(btn->objectName())) {
+      btn->updateGeometry();
+      continue;
+    }
     if (!btn->icon().isNull() && btn->iconSize().width() > 12) {
       btn->setIconSize(QSize(12, 12));
     }
@@ -126,33 +178,35 @@ void syncMainToolbarButtonMetrics(QToolBar* toolbar) {
 /** @brief Re-renders all `#MainToolbar` HiDPI vector icons using the active theme's contrast tokens. */
 void MainWindow::refreshToolbarIcons() {
   const auto pal = gridlock::core::ThemeManager::activePalette();
-  const QColor fg(pal.textHex), runFg(m_runAction && !m_runAction->isEnabled() ? pal.disabledTextHex : pal.accentTextHex), recFg(pal.errorHex);
-  if (m_runAction) m_runAction->setIcon(makeToolbarVectorIcon(m_debugSessionActive ? u"running" : u"run", runFg));
-  if (m_continueAction) m_continueAction->setIcon(makeToolbarVectorIcon(u"continue", fg));
-  if (m_stepOverAction) m_stepOverAction->setIcon(makeToolbarVectorIcon(u"step_over", fg));
-  if (m_stepIntoAction) m_stepIntoAction->setIcon(makeToolbarVectorIcon(u"step_into", fg));
-  if (m_stepOutAction) m_stepOutAction->setIcon(makeToolbarVectorIcon(u"step_out", fg));
-  if (m_pauseAction) m_pauseAction->setIcon(makeToolbarVectorIcon(u"pause", fg));
-  if (m_pauseAllAction) m_pauseAllAction->setIcon(makeToolbarVectorIcon(u"pause_all", fg));
-  if (m_stopAction) m_stopAction->setIcon(makeToolbarVectorIcon(u"stop", fg));
-  if (auto* overBtn = findChild<QToolButton*>(QStringLiteral("toolbarStepOverBtn"))) {
-    overBtn->setIcon(makeToolbarVectorIcon(u"step_over", fg)); overBtn->setIconSize(QSize(12, 12));
-  }
-  if (auto* intoBtn = findChild<QToolButton*>(QStringLiteral("toolbarStepIntoBtn"))) {
-    intoBtn->setIcon(makeToolbarVectorIcon(u"step_into", fg)); intoBtn->setIconSize(QSize(12, 12));
-  }
-  if (auto* outBtn = findChild<QToolButton*>(QStringLiteral("toolbarStepOutBtn"))) {
-    outBtn->setIcon(makeToolbarVectorIcon(u"step_out", fg)); outBtn->setIconSize(QSize(12, 12));
-  }
-  if (auto* pauseBtn = findChild<QToolButton*>(QStringLiteral("toolbarPauseBtn"))) {
-    pauseBtn->setIcon(makeToolbarVectorIcon(u"pause", fg)); pauseBtn->setIconSize(QSize(12, 12));
-  }
-  if (auto* pauseAllBtn = findChild<QToolButton*>(QStringLiteral("toolbarPauseAllRanksBtn"))) {
-    pauseAllBtn->setIcon(makeToolbarVectorIcon(u"pause_all", fg)); pauseAllBtn->setIconSize(QSize(12, 12));
-  }
-  if (auto* stopBtn = findChild<QToolButton*>(QStringLiteral("toolbarStopBtn"))) {
-    stopBtn->setIcon(makeToolbarVectorIcon(u"stop", fg)); stopBtn->setIconSize(QSize(12, 12));
-  }
+  const ExecutionButtonSpec spec = activeExecutionButtonSpec();
+  const QSize execIconSz(spec.iconPx, spec.iconPx);
+  const QColor fg(pal.textHex);
+  const QColor disFg(pal.disabledTextHex);
+  const QColor runFg(m_runAction && !m_runAction->isEnabled() ? pal.disabledTextHex : pal.accentTextHex);
+  const QColor recFg(pal.errorHex);
+  auto actFg = [&](const QAction* act) { return (act && !act->isEnabled()) ? disFg : fg; };
+  if (m_runAction) m_runAction->setIcon(makeToolbarVectorIcon(m_debugSessionActive ? u"running" : u"run", runFg, spec.iconPx));
+  if (m_continueAction) m_continueAction->setIcon(makeToolbarVectorIcon(u"continue", actFg(m_continueAction), spec.iconPx));
+  if (m_stepOverAction) m_stepOverAction->setIcon(makeToolbarVectorIcon(u"step_over", actFg(m_stepOverAction), spec.iconPx));
+  if (m_stepIntoAction) m_stepIntoAction->setIcon(makeToolbarVectorIcon(u"step_into", actFg(m_stepIntoAction), spec.iconPx));
+  if (m_stepOutAction) m_stepOutAction->setIcon(makeToolbarVectorIcon(u"step_out", actFg(m_stepOutAction), spec.iconPx));
+  if (m_runToCursorAction) m_runToCursorAction->setIcon(makeToolbarVectorIcon(u"run_to_cursor", actFg(m_runToCursorAction), spec.iconPx));
+  if (m_pauseAction) m_pauseAction->setIcon(makeToolbarVectorIcon(u"pause", actFg(m_pauseAction), spec.iconPx));
+  if (m_pauseAllAction) m_pauseAllAction->setIcon(makeToolbarVectorIcon(u"pause_all", actFg(m_pauseAllAction), spec.iconPx));
+  if (m_stopAction) m_stopAction->setIcon(makeToolbarVectorIcon(u"stop", actFg(m_stopAction), spec.iconPx));
+  auto syncExecBtnIcon = [&](const QString& objName, QStringView iconKind, const QAction* srcAct) {
+    if (auto* btn = findChild<QToolButton*>(objName)) {
+      btn->setIcon(makeToolbarVectorIcon(iconKind, actFg(srcAct), spec.iconPx));
+      btn->setIconSize(execIconSz);
+    }
+  };
+  syncExecBtnIcon(QStringLiteral("toolbarStepOverBtn"), u"step_over", m_stepOverAction);
+  syncExecBtnIcon(QStringLiteral("toolbarStepIntoBtn"), u"step_into", m_stepIntoAction);
+  syncExecBtnIcon(QStringLiteral("toolbarStepOutBtn"), u"step_out", m_stepOutAction);
+  syncExecBtnIcon(QStringLiteral("toolbarRunToCursorBtn"), u"run_to_cursor", m_runToCursorAction);
+  syncExecBtnIcon(QStringLiteral("toolbarPauseBtn"), u"pause", m_pauseAction);
+  syncExecBtnIcon(QStringLiteral("toolbarPauseAllRanksBtn"), u"pause_all", m_pauseAllAction);
+  syncExecBtnIcon(QStringLiteral("toolbarStopBtn"), u"stop", m_stopAction);
   if (auto* recBtn = findChild<QPushButton*>(QStringLiteral("toolbarRecordHistoryBtn"))) {
     recBtn->setIcon(makeToolbarVectorIcon(u"record", recBtn->isChecked() ? recFg : fg));
     recBtn->setIconSize(QSize(12, 12));
@@ -202,6 +256,97 @@ void MainWindow::refreshToolbarIcons() {
   }
 }
 
+/** @brief Applies live label visibility, scaled icon sizes, and zero-elision geometry to Execution & Stepping buttons. */
+void MainWindow::applyExecutionToolbarStyle() {
+  auto* toolbar = findChild<QToolBar*>(QStringLiteral("MainToolbar"));
+  if (!toolbar) return;
+
+  const ExecutionButtonSpec spec = activeExecutionButtonSpec();
+  const QSize iconSz(spec.iconPx, spec.iconPx);
+  QFont btnFont = gridlock::core::ThemeManager::uiFont();
+  btnFont.setWeight(QFont::DemiBold);
+  const QFontMetrics fm(btnFont);
+
+  if (m_continueAction) {
+    m_continueAction->setIconText(spec.showLabels ? tr("Continue") : tr("Cont"));
+  }
+
+  auto configureExecBtn = [&](QToolButton* btn, Qt::ToolButtonStyle style, const QString& label, bool hasIcon) {
+    if (!btn) return;
+    if (btn->property("execSize").toString() != spec.sizeKey) {
+      btn->setProperty("execSize", spec.sizeKey);
+      if (btn->style()) {
+        btn->style()->unpolish(btn);
+        btn->style()->polish(btn);
+      }
+    }
+    btn->setToolButtonStyle(style);
+    if (!btn->defaultAction()) {
+      btn->setText(label);
+    }
+    if (hasIcon) {
+      btn->setIconSize(iconSz);
+    }
+    btn->setFixedHeight(spec.btnHeight);
+    const QString shownText = (style == Qt::ToolButtonIconOnly) ? QString()
+                              : (!label.isEmpty() ? label : btn->text());
+    if (shownText.isEmpty()) {
+      btn->setMinimumWidth(0);
+    } else {
+      const int textW = fm.horizontalAdvance(shownText);
+      const int iconW = hasIcon ? (spec.iconPx + 4) : 0;
+      const int menuArrowW = (btn->popupMode() == QToolButton::MenuButtonPopup) ? 16 : 0;
+      const int neededW = textW + iconW + menuArrowW + (2 * spec.hPad) + 6;
+      btn->setMinimumWidth(neededW);
+    }
+    btn->setMaximumWidth(QWIDGETSIZE_MAX);
+    btn->updateGeometry();
+  };
+
+  if (auto* buildBtn = findChild<QToolButton*>(QStringLiteral("toolbarBuildSplitBtn"))) {
+    configureExecBtn(buildBtn, Qt::ToolButtonTextOnly, buildBtn->text(), false);
+  }
+  if (m_runAction) {
+    if (auto* runBtn = qobject_cast<QToolButton*>(toolbar->widgetForAction(m_runAction))) {
+      runBtn->setObjectName(QStringLiteral("toolbarRunTargetBtn"));
+      configureExecBtn(runBtn, Qt::ToolButtonTextBesideIcon, m_runAction->iconText(), true);
+    }
+  }
+  if (m_continueAction) {
+    if (auto* contBtn = qobject_cast<QToolButton*>(toolbar->widgetForAction(m_continueAction))) {
+      contBtn->setObjectName(QStringLiteral("toolbarContinueBtn"));
+      configureExecBtn(contBtn, Qt::ToolButtonTextBesideIcon, m_continueAction->iconText(), true);
+    }
+  }
+  const Qt::ToolButtonStyle stepStyle = spec.showLabels ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonIconOnly;
+  configureExecBtn(findChild<QToolButton*>(QStringLiteral("toolbarPauseBtn")), stepStyle,
+                   spec.showLabels ? tr("Pause") : QString(), true);
+  configureExecBtn(findChild<QToolButton*>(QStringLiteral("toolbarPauseAllRanksBtn")), stepStyle,
+                   spec.showLabels ? tr("Pause All") : QString(), true);
+  configureExecBtn(findChild<QToolButton*>(QStringLiteral("toolbarStopBtn")), stepStyle,
+                   spec.showLabels ? tr("Stop") : QString(), true);
+  configureExecBtn(findChild<QToolButton*>(QStringLiteral("toolbarStepOverBtn")), stepStyle,
+                   spec.showLabels ? tr("Step Over") : QString(), true);
+  configureExecBtn(findChild<QToolButton*>(QStringLiteral("toolbarStepIntoBtn")), stepStyle,
+                   spec.showLabels ? tr("Step Into") : QString(), true);
+  configureExecBtn(findChild<QToolButton*>(QStringLiteral("toolbarStepOutBtn")), stepStyle,
+                   spec.showLabels ? tr("Step Out") : QString(), true);
+  configureExecBtn(findChild<QToolButton*>(QStringLiteral("toolbarRunToCursorBtn")), stepStyle,
+                   spec.showLabels ? tr("Run to Cursor") : QString(), true);
+
+  refreshToolbarIcons();
+  syncMainToolbarButtonMetrics(toolbar);
+  if (toolbar->orientation() == Qt::Horizontal) {
+    const int baseBarH = (std::max)(28, QFontMetrics(gridlock::core::ThemeManager::uiFont()).height() + 12);
+    toolbar->setMinimumHeight((std::max)(baseBarH, spec.btnHeight + 4));
+  }
+  if (QLayout* tbLay = toolbar->layout()) {
+    tbLay->invalidate();
+    tbLay->activate();
+  }
+  QApplication::sendPostedEvents(toolbar, QEvent::LayoutRequest);
+}
+
 /** @brief Rebuilds `#MainToolbar` item ordering, visibility, spacers, and separators from @p layout. */
 void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
   auto* toolbar = findChild<QToolBar*>(QStringLiteral("MainToolbar"));
@@ -234,7 +379,7 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
     }
   };
   for (QAction* a : {m_targetSelectorAct, m_launchConfigSelectorAct, m_launchOptionsAct, m_rankCountAct,
-                     m_buildSplitAct, m_stepOverTbAct, m_stepIntoTbAct, m_stepOutTbAct, m_asmStepBadgeAct, m_executionScopeAction,
+                     m_buildSplitAct, m_stepOverTbAct, m_stepIntoTbAct, m_stepOutTbAct, m_runToCursorTbAct, m_asmStepBadgeAct, m_executionScopeAction,
                      m_pauseTbAct, m_pauseAllTbAct, m_stopTbAct, m_recordHistoryAct, m_stepBackTbAct,
                      m_revContinueTbAct, m_navBackTbAct, m_navForwardTbAct, m_searchEverywhereAct, m_seekBarTbAct}) {
     hideWa(a);
@@ -276,6 +421,7 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
     showAndAddWa(m_stepOutTbAct);
     if (m_asmStepBadgeAct) tb->addAction(m_asmStepBadgeAct);
   });
+  regSingle(QStringLiteral("run_to_cursor"), [&](QToolBar*) { showAndAddWa(m_runToCursorTbAct); });
   regSingle(QStringLiteral("pause"), [&](QToolBar* tb) {
     showAndAddWa(m_pauseTbAct);
     if (m_pauseAllTbAct) tb->addAction(m_pauseAllTbAct);
@@ -394,8 +540,7 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
   refreshLaunchConfigSelector();
   updateDebugToolbarState();
   syncExecutionScopeUi();
-  refreshToolbarIcons();
-  syncMainToolbarButtonMetrics(toolbar);
+  applyExecutionToolbarStyle();
   const bool isBin = hasAddressNavInLayout &&
                      (m_workspacePerspective == WorkspacePerspective::Binary);
   for (QAction* binAct : {m_navBackTbAct, m_navForwardTbAct, m_seekBarTbAct}) {

@@ -63,77 +63,88 @@ QSpinBox* createCompactToolbarSpinBox(QWidget* parent, int width);
  *             `"stop"`, `"record"`, `"step_back"`, `"reverse_continue"`, `"search"`).
  * @param color Foreground stroke/fill color routed from `ThemeManager::activePalette()`.
  */
-QIcon makeToolbarVectorIcon(QStringView kind, const QColor& color) {
-  const int logicalPx = (kind == u"search") ? 16 : 12;
-  QPixmap pm(logicalPx * 2, logicalPx * 2);
+QIcon makeToolbarVectorIcon(QStringView kind, const QColor& color, int logicalPx) {
+  const int resolvedPx = (logicalPx > 0) ? logicalPx : ((kind == u"search") ? 16 : 12);
+  const int basePx = (kind == u"search" && logicalPx == 12) ? 16 : resolvedPx;
+  QPixmap pm(basePx * 2, basePx * 2);
   pm.setDevicePixelRatio(2.0);
   pm.fill(Qt::transparent);
   QPainter p(&pm);
   p.setRenderHint(QPainter::Antialiasing, true);
 
   if (kind == u"search") {
-    p.setPen(QPen(color, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); p.setBrush(Qt::NoBrush);
+    p.scale(basePx / 16.0, basePx / 16.0);
+    p.setPen(QPen(color, 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); p.setBrush(Qt::NoBrush);
     p.drawEllipse(QRectF(2.5, 2.5, 8.2, 8.2)); p.drawLine(QPointF(9.6, 9.6), QPointF(13.6, 13.6));
-  } else if (kind == u"run") {
-    p.setPen(Qt::NoPen); p.setBrush(color); p.drawPolygon(QPolygonF({QPointF(2.5, 1.8), QPointF(10.2, 6.0), QPointF(2.5, 10.2)}));
-  } else if (kind == u"running") {
-    p.setPen(Qt::NoPen); p.setBrush(color); p.drawEllipse(QRectF(2.5, 2.5, 7.0, 7.0));
-  } else if (kind == u"continue") {
-    p.setPen(Qt::NoPen); p.setBrush(color);
-    p.drawRoundedRect(QRectF(1.6, 2.0, 1.8, 8.0), 0.5, 0.5); p.drawPolygon(QPolygonF({QPointF(4.6, 2.0), QPointF(10.6, 6.0), QPointF(4.6, 10.0)}));
-  } else if (kind == u"pause") {
-    p.setPen(Qt::NoPen); p.setBrush(color);
-    p.drawRoundedRect(QRectF(2.4, 2.0, 2.4, 8.0), 0.6, 0.6); p.drawRoundedRect(QRectF(7.2, 2.0, 2.4, 8.0), 0.6, 0.6);
-  } else if (kind == u"pause_all") {
-    p.setPen(Qt::NoPen); p.setBrush(color);
-    p.drawRoundedRect(QRectF(1.4, 2.0, 2.0, 8.0), 0.5, 0.5); p.drawRoundedRect(QRectF(4.8, 2.0, 2.0, 8.0), 0.5, 0.5);
-    p.drawRoundedRect(QRectF(8.6, 2.4, 2.0, 2.0), 0.4, 0.4); p.drawRoundedRect(QRectF(8.6, 5.2, 2.0, 2.0), 0.4, 0.4); p.drawRoundedRect(QRectF(8.6, 8.0, 2.0, 2.0), 0.4, 0.4);
-  } else if (kind == u"stop") {
-    p.setPen(Qt::NoPen); p.setBrush(color);
-    p.drawRoundedRect(QRectF(2.4, 2.4, 7.2, 7.2), 1.0, 1.0);
-  } else if (kind == u"step_over") {
-    p.setPen(QPen(color, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); p.setBrush(Qt::NoBrush);
-    QPainterPath arc; arc.moveTo(2.0, 7.6); arc.cubicTo(2.4, 2.6, 9.2, 2.6, 9.8, 7.2); p.drawPath(arc);
-    p.drawLine(QPointF(9.8, 7.2), QPointF(7.6, 5.4)); p.drawLine(QPointF(9.8, 7.2), QPointF(10.6, 4.8));
-    p.setPen(Qt::NoPen); p.setBrush(color); p.drawEllipse(QRectF(4.8, 8.2, 2.4, 2.4));
-  } else if (kind == u"step_into") {
-    p.setPen(QPen(color, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); p.setBrush(Qt::NoBrush);
-    p.drawLine(QPointF(6.0, 1.8), QPointF(6.0, 7.6));
-    p.drawLine(QPointF(6.0, 7.6), QPointF(3.6, 5.2)); p.drawLine(QPointF(6.0, 7.6), QPointF(8.4, 5.2));
-    p.setPen(Qt::NoPen); p.setBrush(color); p.drawEllipse(QRectF(4.8, 8.8, 2.4, 2.4));
-  } else if (kind == u"step_out") {
-    p.setPen(QPen(color, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); p.setBrush(Qt::NoBrush);
-    p.drawLine(QPointF(6.0, 8.2), QPointF(6.0, 2.2));
-    p.drawLine(QPointF(6.0, 2.2), QPointF(3.6, 4.6)); p.drawLine(QPointF(6.0, 2.2), QPointF(8.4, 4.6));
-    p.drawLine(QPointF(2.4, 10.0), QPointF(9.6, 10.0));
-  } else if (kind == u"record") {
-    p.setPen(QPen(color, 1.3)); p.setBrush(Qt::NoBrush);
-    p.drawEllipse(QRectF(1.8, 1.8, 8.4, 8.4));
-    p.setPen(Qt::NoPen); p.setBrush(color);
-    p.drawEllipse(QRectF(4.0, 4.0, 4.0, 4.0));
-  } else if (kind == u"step_back") {
-    p.setPen(QPen(color, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); p.setBrush(Qt::NoBrush);
-    QPainterPath arc; arc.moveTo(9.8, 9.2); arc.cubicTo(9.8, 5.2, 7.6, 3.2, 3.2, 3.6); p.drawPath(arc);
-    p.drawLine(QPointF(3.0, 3.6), QPointF(5.5, 1.6)); p.drawLine(QPointF(3.0, 3.6), QPointF(5.4, 6.0));
-  } else if (kind == u"reverse_continue") {
-    p.setPen(Qt::NoPen); p.setBrush(color);
-    p.drawPolygon(QPolygonF({QPointF(6.2, 2.2), QPointF(1.4, 6.0), QPointF(6.2, 9.8)}));
-    p.drawPolygon(QPolygonF({QPointF(10.8, 2.2), QPointF(6.0, 6.0), QPointF(10.8, 9.8)}));
-  } else if (kind == u"win_minimize") {
-    p.setPen(QPen(color, 1.4, Qt::SolidLine, Qt::RoundCap)); p.setBrush(Qt::NoBrush);
-    p.drawLine(QPointF(2.2, 6.5), QPointF(9.8, 6.5));
-  } else if (kind == u"win_maximize") {
-    p.setPen(QPen(color, 1.25, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); p.setBrush(Qt::NoBrush);
-    p.drawRoundedRect(QRectF(2.2, 2.2, 7.6, 7.6), 1.0, 1.0);
-  } else if (kind == u"win_restore") {
-    p.setPen(QPen(color, 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); p.setBrush(Qt::NoBrush);
-    p.drawRoundedRect(QRectF(2.0, 3.6, 6.2, 6.2), 0.8, 0.8);
-    p.drawLine(QPointF(3.8, 2.2), QPointF(9.8, 2.2));
-    p.drawLine(QPointF(9.8, 2.2), QPointF(9.8, 8.2));
-  } else if (kind == u"win_close") {
-    p.setPen(QPen(color, 1.4, Qt::SolidLine, Qt::RoundCap)); p.setBrush(Qt::NoBrush);
-    p.drawLine(QPointF(2.4, 2.4), QPointF(9.6, 9.6));
-    p.drawLine(QPointF(9.6, 2.4), QPointF(2.4, 9.6));
+  } else {
+    p.scale(basePx / 12.0, basePx / 12.0);
+    if (kind == u"run") {
+      p.setPen(Qt::NoPen); p.setBrush(color); p.drawPolygon(QPolygonF({QPointF(2.5, 1.6), QPointF(10.3, 6.0), QPointF(2.5, 10.4)}));
+    } else if (kind == u"running") {
+      p.setPen(Qt::NoPen); p.setBrush(color); p.drawEllipse(QRectF(2.4, 2.4, 7.2, 7.2));
+    } else if (kind == u"continue") {
+      p.setPen(Qt::NoPen); p.setBrush(color);
+      p.drawRoundedRect(QRectF(1.5, 1.9, 1.9, 8.2), 0.5, 0.5); p.drawPolygon(QPolygonF({QPointF(4.6, 1.9), QPointF(10.6, 6.0), QPointF(4.6, 10.1)}));
+    } else if (kind == u"pause") {
+      p.setPen(Qt::NoPen); p.setBrush(color);
+      p.drawRoundedRect(QRectF(2.2, 1.9, 2.6, 8.2), 0.6, 0.6); p.drawRoundedRect(QRectF(7.2, 1.9, 2.6, 8.2), 0.6, 0.6);
+    } else if (kind == u"pause_all") {
+      p.setPen(Qt::NoPen); p.setBrush(color);
+      p.drawRoundedRect(QRectF(1.3, 1.9, 2.1, 8.2), 0.5, 0.5); p.drawRoundedRect(QRectF(4.7, 1.9, 2.1, 8.2), 0.5, 0.5);
+      p.drawRoundedRect(QRectF(8.6, 2.3, 2.1, 2.1), 0.4, 0.4); p.drawRoundedRect(QRectF(8.6, 5.1, 2.1, 2.1), 0.4, 0.4); p.drawRoundedRect(QRectF(8.6, 7.9, 2.1, 2.1), 0.4, 0.4);
+    } else if (kind == u"stop") {
+      p.setPen(Qt::NoPen); p.setBrush(color);
+      p.drawRoundedRect(QRectF(2.2, 2.2, 7.6, 7.6), 1.0, 1.0);
+    } else if (kind == u"step_over") {
+      p.setPen(QPen(color, 1.65, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); p.setBrush(Qt::NoBrush);
+      QPainterPath arc; arc.moveTo(1.9, 7.5); arc.cubicTo(2.3, 2.3, 9.2, 2.3, 9.9, 7.1); p.drawPath(arc);
+      p.drawLine(QPointF(9.9, 7.1), QPointF(7.6, 5.3)); p.drawLine(QPointF(9.9, 7.1), QPointF(10.7, 4.7));
+      p.setPen(Qt::NoPen); p.setBrush(color); p.drawEllipse(QRectF(4.6, 8.2, 2.8, 2.8));
+    } else if (kind == u"step_into") {
+      p.setPen(QPen(color, 1.65, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); p.setBrush(Qt::NoBrush);
+      p.drawLine(QPointF(6.0, 1.7), QPointF(6.0, 7.5));
+      p.drawLine(QPointF(6.0, 7.5), QPointF(3.5, 5.1)); p.drawLine(QPointF(6.0, 7.5), QPointF(8.5, 5.1));
+      p.setPen(Qt::NoPen); p.setBrush(color); p.drawEllipse(QRectF(4.6, 8.6, 2.8, 2.8));
+    } else if (kind == u"step_out") {
+      p.setPen(QPen(color, 1.65, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); p.setBrush(Qt::NoBrush);
+      p.drawLine(QPointF(6.0, 8.1), QPointF(6.0, 2.1));
+      p.drawLine(QPointF(6.0, 2.1), QPointF(3.5, 4.5)); p.drawLine(QPointF(6.0, 2.1), QPointF(8.5, 4.5));
+      p.drawLine(QPointF(2.2, 10.1), QPointF(9.8, 10.1));
+    } else if (kind == u"run_to_cursor") {
+      p.setPen(QPen(color, 1.65, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); p.setBrush(Qt::NoBrush);
+      p.drawLine(QPointF(1.7, 6.0), QPointF(7.2, 6.0));
+      p.drawLine(QPointF(7.2, 6.0), QPointF(4.8, 3.6)); p.drawLine(QPointF(7.2, 6.0), QPointF(4.8, 8.4));
+      p.setPen(Qt::NoPen); p.setBrush(color);
+      p.drawRoundedRect(QRectF(8.8, 1.9, 1.8, 8.2), 0.5, 0.5);
+    } else if (kind == u"record") {
+      p.setPen(QPen(color, 1.35)); p.setBrush(Qt::NoBrush);
+      p.drawEllipse(QRectF(1.8, 1.8, 8.4, 8.4));
+      p.setPen(Qt::NoPen); p.setBrush(color);
+      p.drawEllipse(QRectF(4.0, 4.0, 4.0, 4.0));
+    } else if (kind == u"step_back") {
+      p.setPen(QPen(color, 1.55, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); p.setBrush(Qt::NoBrush);
+      QPainterPath arc; arc.moveTo(9.8, 9.2); arc.cubicTo(9.8, 5.2, 7.6, 3.2, 3.2, 3.6); p.drawPath(arc);
+      p.drawLine(QPointF(3.0, 3.6), QPointF(5.5, 1.6)); p.drawLine(QPointF(3.0, 3.6), QPointF(5.4, 6.0));
+    } else if (kind == u"reverse_continue") {
+      p.setPen(Qt::NoPen); p.setBrush(color);
+      p.drawPolygon(QPolygonF({QPointF(6.2, 2.2), QPointF(1.4, 6.0), QPointF(6.2, 9.8)}));
+      p.drawPolygon(QPolygonF({QPointF(10.8, 2.2), QPointF(6.0, 6.0), QPointF(10.8, 9.8)}));
+    } else if (kind == u"win_minimize") {
+      p.setPen(QPen(color, 1.4, Qt::SolidLine, Qt::RoundCap)); p.setBrush(Qt::NoBrush);
+      p.drawLine(QPointF(2.2, 6.5), QPointF(9.8, 6.5));
+    } else if (kind == u"win_maximize") {
+      p.setPen(QPen(color, 1.25, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); p.setBrush(Qt::NoBrush);
+      p.drawRoundedRect(QRectF(2.2, 2.2, 7.6, 7.6), 1.0, 1.0);
+    } else if (kind == u"win_restore") {
+      p.setPen(QPen(color, 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); p.setBrush(Qt::NoBrush);
+      p.drawRoundedRect(QRectF(2.0, 3.6, 6.2, 6.2), 0.8, 0.8);
+      p.drawLine(QPointF(3.8, 2.2), QPointF(9.8, 2.2));
+      p.drawLine(QPointF(9.8, 2.2), QPointF(9.8, 8.2));
+    } else if (kind == u"win_close") {
+      p.setPen(QPen(color, 1.4, Qt::SolidLine, Qt::RoundCap)); p.setBrush(Qt::NoBrush);
+      p.drawLine(QPointF(2.4, 2.4), QPointF(9.6, 9.6));
+      p.drawLine(QPointF(9.6, 2.4), QPointF(2.4, 9.6));
+    }
   }
   p.end();
   return QIcon(pm);
@@ -440,6 +451,8 @@ void MainWindow::setupToolbar() {
 
   m_stepOutAction = makeDbgAct(tr("Step Out"), QStringLiteral("debug.step_out"), tr("Out"), QKeySequence(Qt::SHIFT | Qt::Key_F11), &MainWindow::stepOutWorkflow, false);
   m_stepOutTbAct = wrapIconToolBtn(m_stepOutAction, QStringLiteral("toolbarStepOutBtn"), QStringLiteral("actionToolbarStepOut"));
+  m_runToCursorAction = makeDbgAct(tr("Run to Cursor"), QStringLiteral("actionRunToCursor"), tr("Cursor"), QKeySequence(Qt::CTRL | Qt::Key_F10), [this]() { runToCursorWorkflow(); }, false);
+  m_runToCursorTbAct = wrapIconToolBtn(m_runToCursorAction, QStringLiteral("toolbarRunToCursorBtn"), QStringLiteral("actionToolbarRunToCursor"));
   m_asmStepBadge = new QLabel(tr("[ASM STEP]"), toolbar);
   m_asmStepBadge->setObjectName(QStringLiteral("toolbarAsmStepBadge"));
   const qreal asmBadgePt = (std::max)(8.5, core::ThemeManager::uiFont().pointSizeF() - 1.0);
@@ -532,6 +545,7 @@ void MainWindow::setupToolbar() {
 
   auto& cfg = gridlock::core::ConfigManager::instance();
   cfg.registerToolbarLayoutListener(this, [this](const QStringList& layout) { rebuildToolbarFromLayout(layout); });
+  cfg.registerExecutionToolbarStyleListener(this, [this]() { applyExecutionToolbarStyle(); });
   rebuildToolbarFromLayout(cfg.toolbarLayout());
 
   // Secondary toolbar break for interactive address space navigation ribbon (hidden until Binary perspective / DisassemblyView).
@@ -570,6 +584,7 @@ void MainWindow::updateDebugToolbarState() {
   syncAct(m_stepOverAction, tr("Step Over (F10) - execute current source line without entering callees"), tr("Step Over (F10)"));
   syncAct(m_stepIntoAction, tr("Step Into (F11) - step into called function (click arrow for stepi / nexti)"), tr("Step Into (F11)"));
   syncAct(m_stepOutAction, tr("Step Out (Shift+F11) - finish current stack frame and pause in caller"), tr("Step Out (Shift+F11)"));
+  syncAct(m_runToCursorAction, tr("Run to Cursor (Ctrl+F10) - continue until the active editor or disassembly cursor line"), tr("Run to Cursor (Ctrl+F10)"));
   syncAct(m_stepAction, tr("Step Instruction (stepi) - execute one machine instruction"), tr("Step Instruction (stepi)"));
   syncAct(findChild<QAction*>(QStringLiteral("actionNextInstruction")), tr("Step Over Instruction (nexti) (Ctrl+Shift+F10) - step machine instruction over CALL"), tr("Step Over Instruction (nexti) (Ctrl+Shift+F10)"));
   syncAct(findChild<QAction*>(QStringLiteral("actionToolbarNexti")), tr("Step Over Instruction (nexti) (Ctrl+Shift+F10) - step machine instruction over CALL"), tr("Step Over Instruction (nexti) (Ctrl+Shift+F10)"));
@@ -594,7 +609,7 @@ void MainWindow::updateDebugToolbarState() {
     if (auto* sbBtn = findChild<QPushButton*>(QStringLiteral("toolbarStepBackBtn"))) { sbBtn->setVisible(recOn); sbBtn->setEnabled(recOn); sbBtn->setToolTip(tr("Step Back - reverse step over previous source line (-exec-next --reverse)")); }
     if (auto* rcBtn = findChild<QPushButton*>(QStringLiteral("toolbarReverseContinueBtn"))) { rcBtn->setVisible(recOn); rcBtn->setEnabled(recOn); rcBtn->setToolTip(tr("Reverse Continue - run backward to previous breakpoint (-exec-continue --reverse)")); }
   }
-  refreshToolbarIcons();
+  applyExecutionToolbarStyle();
   if (!active) {
     m_stepModeController.reset();
     m_initialAsmMemSyncDone = false;

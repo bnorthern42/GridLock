@@ -592,7 +592,7 @@ void MainWindow::propagateThemeToAllWidgets() {
     mainToolBar->setStyleSheet(QStringLiteral(
         "QToolBar#MainToolbar { background-color: %1; border-bottom: 1px solid %2; spacing: 1px; padding: 0px 2px; min-height: %15px; font-family: %9; font-size: %13pt; }"
         "QToolBar#MainToolbar::handle { background-color: %2; width: 3px; margin: 4px 1px; border-radius: 1px; }"
-        "QToolBar#MainToolbar::separator { background-color: %2; width: 1px; margin: 4px 2px; }"
+        "QToolBar#MainToolbar::separator { background-color: %2; width: 1px; margin: 4px 3px; }"
         "QToolBar#MainToolbar QLabel { background: transparent; color: %3; font-family: %9; font-size: %13pt; font-weight: 700; font-style: normal; padding: 0px 2px; border: none; }"
         "QToolBar#MainToolbar QComboBox { background-color: %4; color: %3; border: 1px solid %2; border-radius: 4px; padding: 0px 5px; margin: 0px; min-height: %16px; font-family: %9; font-size: %13pt; font-weight: 500; }"
         "QToolBar#MainToolbar QSpinBox, #toolbarRankSpin { background-color: %4; color: %3; border: 1px solid %2; border-radius: 4px; padding: 0px 16px 0px 5px; margin: 0px; min-height: %16px; font-family: %9; font-size: %13pt; font-weight: 500; }"
@@ -603,6 +603,7 @@ void MainWindow::propagateThemeToAllWidgets() {
         "QToolBar#MainToolbar QToolButton::menu-arrow { width: 10px; height: 10px; }"
         "QToolBar#MainToolbar QToolButton::menu-indicator { subcontrol-origin: padding; subcontrol-position: center right; right: 5px; }"
         "QToolBar#MainToolbar QToolButton#toolbarStepOverBtn, QToolBar#MainToolbar QToolButton#toolbarStepOutBtn, "
+        "QToolBar#MainToolbar QToolButton#toolbarRunToCursorBtn, "
         "QToolBar#MainToolbar QToolButton#toolbarPauseBtn, QToolBar#MainToolbar QToolButton#toolbarPauseAllRanksBtn, "
         "QToolBar#MainToolbar QToolButton#toolbarStopBtn, QToolBar#MainToolbar QPushButton#toolbarRecordHistoryBtn { padding: 2px 4px; }"
         "QToolBar#MainToolbar QPushButton#toolbarSearchEverywhereBtn { min-width: 0px; min-height: %16px; padding: 2px 6px; }"
@@ -627,7 +628,13 @@ void MainWindow::propagateThemeToAllWidgets() {
         "QToolBar#MainToolbar QToolButton#toolbarRunTargetBtn:hover:enabled { background-color: %5; color: %10; border: 1px solid %3; }"
         "QToolBar#MainToolbar QToolButton#toolbarRunTargetBtn:focus { border: 1.5px solid %3; outline: none; }"
         "QToolBar#MainToolbar QToolButton#toolbarRunTargetBtn:checked { background-color: %11; color: %12; border: 1px solid %5; }"
-        "QToolBar#MainToolbar QToolButton#toolbarRunTargetBtn:disabled { background-color: %2; color: %7; border: 1px solid %2; }")
+        "QToolBar#MainToolbar QToolButton#toolbarRunTargetBtn:disabled { background-color: %2; color: %7; border: 1px solid %2; }"
+        "QToolBar#MainToolbar QToolButton[execSize=\"compact\"] { padding: 1px 3px; }"
+        "QToolBar#MainToolbar QToolButton[execSize=\"standard\"] { padding: 2px 4px; }"
+        "QToolBar#MainToolbar QToolButton[execSize=\"large\"] { padding: 3px 7px; }"
+        "QToolBar#MainToolbar QToolButton[popupMode=\"1\"][execSize=\"compact\"] { padding: 1px 19px 1px 4px; }"
+        "QToolBar#MainToolbar QToolButton[popupMode=\"1\"][execSize=\"standard\"] { padding: 2px 20px 2px 5px; }"
+        "QToolBar#MainToolbar QToolButton[popupMode=\"1\"][execSize=\"large\"] { padding: 3px 23px 3px 8px; }")
         .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex,
              isDark ? pal.successBgHex : pal.accentHex, pal.disabledTextHex,
              isDark ? pal.contrastLightTextHex : pal.accentTextHex, uiStack)
@@ -643,8 +650,7 @@ void MainWindow::propagateThemeToAllWidgets() {
     if (m_launchConfigSelector) { m_launchConfigSelector->setFont(selFont); m_launchConfigSelector->setFixedSize(launchCfgW, tbFixedH); }
     if (m_executionScopeCombo) { m_executionScopeCombo->setFont(selFont); m_executionScopeCombo->setFixedSize(execScopeW, tbFixedH); }
     if (m_runAction) if (QWidget* runBtn = mainToolBar->widgetForAction(m_runAction)) { runBtn->setObjectName(QStringLiteral("toolbarRunTargetBtn")); runBtn->setFixedHeight(tbFixedH); }
-    refreshToolbarIcons();
-    syncMainToolbarButtonMetrics(mainToolBar);
+    applyExecutionToolbarStyle();
     if (QLayout* tbLay = mainToolBar->layout()) { tbLay->invalidate(); tbLay->activate(); }
   }
 

@@ -8,9 +8,11 @@
 #include "../../../core/managers/ConfigManager.hpp"
 
 #include <QAbstractItemView>
+#include <QCheckBox>
 #include <QColor>
 #include <QComboBox>
 #include <QFontMetrics>
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -38,6 +40,7 @@ const QList<std::pair<QString, QString>>& namedToolbarControls() {
         {QStringLiteral("step_over"), QStringLiteral("Step Over")},
         {QStringLiteral("step_into"), QStringLiteral("Step Into")},
         {QStringLiteral("step_out"), QStringLiteral("Step Out")},
+        {QStringLiteral("run_to_cursor"), QStringLiteral("Run to Cursor")},
         {QStringLiteral("pause"), QStringLiteral("Pause")},
         {QStringLiteral("stop"), QStringLiteral("Stop Session")},
         {QStringLiteral("record"), QStringLiteral("Time-Travel Record")},
@@ -87,6 +90,35 @@ ToolbarSettingsPage::ToolbarSettingsPage(QWidget* parent) : QWidget(parent) {
         this);
     desc->setWordWrap(true);
     root->addWidget(desc);
+
+    auto* execGroup = new QGroupBox(tr("Execution && Stepping Toolbar"), this);
+    execGroup->setObjectName(QStringLiteral("execToolbarSettingsGroup"));
+    auto* execLay = new QVBoxLayout(execGroup);
+    execLay->setContentsMargins(10, 10, 10, 10);
+    execLay->setSpacing(8);
+
+    m_showExecLabelsCheck = new QCheckBox(
+        tr("Show action names on Execution && Stepping buttons (Continue, Step Over, Step Into, Step Out, Pause, Stop, Run to Cursor)"),
+        execGroup);
+    m_showExecLabelsCheck->setObjectName(QStringLiteral("execToolbarShowLabelsCheck"));
+    m_showExecLabelsCheck->setToolTip(
+        tr("When disabled, keeps the compact Cont + icon-only stepping buttons. When enabled, expands Cont to Continue and shows text labels beside icons."));
+    execLay->addWidget(m_showExecLabelsCheck);
+
+    auto* sizeRow = new QHBoxLayout();
+    sizeRow->setSpacing(8);
+    sizeRow->addWidget(new QLabel(tr("Execution && Stepping button size:"), execGroup));
+    m_execButtonSizeCombo = new QComboBox(execGroup);
+    m_execButtonSizeCombo->setObjectName(QStringLiteral("execToolbarButtonSizeCombo"));
+    m_execButtonSizeCombo->addItem(tr("Compact"), QStringLiteral("compact"));
+    m_execButtonSizeCombo->addItem(tr("Standard"), QStringLiteral("standard"));
+    m_execButtonSizeCombo->addItem(tr("Large"), QStringLiteral("large"));
+    m_execButtonSizeCombo->setToolTip(
+        tr("Scales icon size (14px / 18px / 22px), height, and padding for the Execution & Stepping toolbar cluster."));
+    sizeRow->addWidget(m_execButtonSizeCombo);
+    sizeRow->addStretch(1);
+    execLay->addLayout(sizeRow);
+    root->addWidget(execGroup);
 
     auto* midRow = new QHBoxLayout();
     midRow->setSpacing(10);
@@ -212,11 +244,37 @@ ToolbarSettingsPage::ToolbarSettingsPage(QWidget* parent) : QWidget(parent) {
     });
     connect(resetBtn, &QPushButton::clicked, this, [this]() {
         populateList(gridlock::core::ConfigManager::defaultToolbarLayout());
+        if (m_showExecLabelsCheck) m_showExecLabelsCheck->setChecked(false);
+        if (m_execButtonSizeCombo) {
+            const int idx = m_execButtonSizeCombo->findData(QStringLiteral("standard"));
+            if (idx >= 0) m_execButtonSizeCombo->setCurrentIndex(idx);
+        }
+    });
+    connect(m_showExecLabelsCheck, &QCheckBox::toggled, this, [this](bool on) {
+        if (!m_loadingExecControls) {
+            gridlock::core::ConfigManager::instance().setShowExecutionButtonLabels(on);
+        }
+    });
+    connect(m_execButtonSizeCombo, &QComboBox::currentIndexChanged, this, [this](int) {
+        if (!m_loadingExecControls && m_execButtonSizeCombo) {
+            gridlock::core::ConfigManager::instance().setExecutionButtonSize(
+                m_execButtonSizeCombo->currentData().toString());
+        }
     });
 }
 
 void ToolbarSettingsPage::loadFromSettings() {
-    populateList(gridlock::core::ConfigManager::instance().toolbarLayout());
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    populateList(cfg.toolbarLayout());
+    m_loadingExecControls = true;
+    m_origShowExecLabels = cfg.showExecutionButtonLabels();
+    m_origExecButtonSize = cfg.executionButtonSize();
+    if (m_showExecLabelsCheck) m_showExecLabelsCheck->setChecked(m_origShowExecLabels);
+    if (m_execButtonSizeCombo) {
+        const int idx = m_execButtonSizeCombo->findData(m_origExecButtonSize);
+        m_execButtonSizeCombo->setCurrentIndex(idx >= 0 ? idx : 1);
+    }
+    m_loadingExecControls = false;
 }
 
 int ToolbarSettingsPage::realControlCount() const {
@@ -344,8 +402,33 @@ QStringList ToolbarSettingsPage::pendingToolbarLayout() const {
     return (!hasReal || out.isEmpty()) ? gridlock::core::ConfigManager::defaultToolbarLayout() : out;
 }
 
-void ToolbarSettingsPage::applySettings() const {
-    gridlock::core::ConfigManager::instance().setToolbarLayout(pendingToolbarLayout());
+bool ToolbarSettingsPage::showExecutionButtonLabels() const {
+    return m_showExecLabelsCheck ? m_showExecLabelsCheck->isChecked()
+                                 : gridlock::core::ConfigManager::instance().showExecutionButtonLabels();
+}
+
+QString ToolbarSettingsPage::executionButtonSize() const {
+    return m_execButtonSizeCombo ? m_execButtonSizeCombo->currentData().toString()
+                                 : gridlock::core::ConfigManager::instance().executionButtonSize();
+}
+
+void ToolbarSettingsPage::applySettings() {
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    cfg.setToolbarLayout(pendingToolbarLayout());
+    m_origShowExecLabels = showExecutionButtonLabels();
+    m_origExecButtonSize = executionButtonSize();
+    cfg.setShowExecutionButtonLabels(m_origShowExecLabels);
+    cfg.setExecutionButtonSize(m_origExecButtonSize);
+}
+
+void ToolbarSettingsPage::revertExecutionToolbarPreview() {
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    if (cfg.showExecutionButtonLabels() != m_origShowExecLabels) {
+        cfg.setShowExecutionButtonLabels(m_origShowExecLabels);
+    }
+    if (cfg.executionButtonSize() != m_origExecButtonSize) {
+        cfg.setExecutionButtonSize(m_origExecButtonSize);
+    }
 }
 
 void ToolbarSettingsPage::syncThemeChrome(const gridlock::core::managers::ThemeManager::ThemePalette& pal) {

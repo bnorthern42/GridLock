@@ -281,6 +281,7 @@ QString canonicalizeToolbarToken(const QString& entry) {
       {QStringLiteral("debug.step_over"), QStringLiteral("step_over")},
       {QStringLiteral("debug.step_into"), QStringLiteral("step_into")},
       {QStringLiteral("debug.step_out"), QStringLiteral("step_out")},
+      {QStringLiteral("debug.run_to_cursor"), QStringLiteral("run_to_cursor")},
       {QStringLiteral("debug.pause"), QStringLiteral("pause")},
       {QStringLiteral("debug.stop"), QStringLiteral("stop")},
       {QStringLiteral("debug.record"), QStringLiteral("record")},
@@ -303,8 +304,9 @@ QStringList normalizeToolbarTokens(const QStringList& raw) {
       QStringLiteral("rank_spin"),       QStringLiteral("build"),
       QStringLiteral("run"),             QStringLiteral("continue"),
       QStringLiteral("step_over"),       QStringLiteral("step_into"),
-      QStringLiteral("step_out"),        QStringLiteral("pause"),
-      QStringLiteral("stop"),            QStringLiteral("record"),
+      QStringLiteral("step_out"),        QStringLiteral("run_to_cursor"),
+      QStringLiteral("pause"),           QStringLiteral("stop"),
+      QStringLiteral("record"),
       QStringLiteral("address_nav"),     QStringLiteral("search_everywhere"),
       QStringLiteral("perspectives"),    QStringLiteral("open_workspace")};
   QStringList out;
@@ -345,7 +347,17 @@ QStringList normalizeToolbarTokens(const QStringList& raw) {
       QStringLiteral("pause"),           QStringLiteral("stop"),
       QStringLiteral("record"),          QStringLiteral("flex_spacer"),
       QStringLiteral("search_everywhere"), QStringLiteral("perspectives")};
-  if (out == kLegacyDefault || out == kLegacyFlexDefault) {
+  static const QStringList kLegacyUnseparatedDefault = {
+      QStringLiteral("target_selector"), QStringLiteral("config_menu"),
+      QStringLiteral("rank_spin"),       QStringLiteral("separator"),
+      QStringLiteral("build"),           QStringLiteral("run"),
+      QStringLiteral("continue"),        QStringLiteral("step_over"),
+      QStringLiteral("step_into"),       QStringLiteral("step_out"),
+      QStringLiteral("pause"),           QStringLiteral("stop"),
+      QStringLiteral("record"),          QStringLiteral("flex_spacer"),
+      QStringLiteral("address_nav"),     QStringLiteral("search_everywhere"),
+      QStringLiteral("perspectives")};
+  if (out == kLegacyDefault || out == kLegacyFlexDefault || out == kLegacyUnseparatedDefault) {
     return ConfigManager::defaultToolbarLayout();
   }
   return out;
@@ -384,6 +396,73 @@ void ConfigManager::setToolbarLayout(const QStringList& items) {
   s.setValue(QStringLiteral("ui/toolbar_layout"), norm);
   s.sync();
   toolbarLayoutChanged();
+}
+
+namespace {
+QString normalizeExecutionButtonSize(const QString& raw) {
+  const QString v = raw.trimmed().toLower();
+  if (v == QStringLiteral("compact")) return QStringLiteral("compact");
+  if (v == QStringLiteral("large")) return QStringLiteral("large");
+  if (v == QStringLiteral("standard") || v == QStringLiteral("medium") || v == QStringLiteral("default")) {
+    return QStringLiteral("standard");
+  }
+  return QString();
+}
+}  // namespace
+
+/** @brief Reads `[toolbar] show_execution_button_labels` from `config.toml` (falling back to `QSettings` or `false`). */
+bool ConfigManager::showExecutionButtonLabels() const {
+  if (const auto* tbTbl = m_tomlState->config["toolbar"].as_table()) {
+    if (auto bv = (*tbTbl)["show_execution_button_labels"].value<bool>()) return *bv;
+  }
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  return s.value(QStringLiteral("toolbar/show_execution_button_labels"), false).toBool();
+}
+
+/** @brief Persists `[toolbar] show_execution_button_labels` to `config.toml` and `QSettings`, then notifies live listeners. */
+void ConfigManager::setShowExecutionButtonLabels(bool enabled) {
+  ensureChildTable(m_tomlState->config, "toolbar").insert_or_assign("show_execution_button_labels", enabled);
+  saveGlobalConfig();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("toolbar/show_execution_button_labels"), enabled);
+  s.sync();
+  std::erase_if(m_executionToolbarStyleListeners, [](const auto& entry) { return entry.first.isNull(); });
+  const auto snapshot = m_executionToolbarStyleListeners;
+  for (const auto& entry : snapshot) {
+    if (!entry.first.isNull() && entry.second) entry.second();
+  }
+}
+
+/** @brief Reads `[toolbar] execution_button_size` from `config.toml` (falling back to `QSettings` or `"standard"`). */
+QString ConfigManager::executionButtonSize() const {
+  if (const auto* tbTbl = m_tomlState->config["toolbar"].as_table()) {
+    if (auto sv = (*tbTbl)["execution_button_size"].value<std::string>()) {
+      const QString norm = normalizeExecutionButtonSize(QString::fromStdString(*sv));
+      if (!norm.isEmpty()) return norm;
+    }
+  }
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("toolbar/execution_button_size"))) {
+    const QString norm = normalizeExecutionButtonSize(s.value(QStringLiteral("toolbar/execution_button_size")).toString());
+    if (!norm.isEmpty()) return norm;
+  }
+  return QStringLiteral("standard");
+}
+
+/** @brief Persists `[toolbar] execution_button_size` to `config.toml` and `QSettings`, then notifies live listeners. */
+void ConfigManager::setExecutionButtonSize(const QString& size) {
+  QString norm = normalizeExecutionButtonSize(size);
+  if (norm.isEmpty()) norm = QStringLiteral("standard");
+  ensureChildTable(m_tomlState->config, "toolbar").insert_or_assign("execution_button_size", norm.toStdString());
+  saveGlobalConfig();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("toolbar/execution_button_size"), norm);
+  s.sync();
+  std::erase_if(m_executionToolbarStyleListeners, [](const auto& entry) { return entry.first.isNull(); });
+  const auto snapshot = m_executionToolbarStyleListeners;
+  for (const auto& entry : snapshot) {
+    if (!entry.first.isNull() && entry.second) entry.second();
+  }
 }
 
 namespace {

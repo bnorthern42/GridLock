@@ -586,6 +586,7 @@ private:
     void recordRecentWorkspace(const QString& path);
     void setupToolbar();
     void refreshToolbarIcons();
+    void applyExecutionToolbarStyle();
     void refreshBottomRailIcons();
     void wireTemporaryBreakpointHit();
     void applyPreviewStopState(int rank, uint64_t addr, const QString& status);
@@ -670,6 +671,7 @@ private:
     QSpinBox* m_rankCountSpin = nullptr; QComboBox* m_executionScopeCombo = nullptr;
     QAction* m_executionScopeAction = nullptr; QAction* m_runAction = nullptr; QAction* m_continueAction = nullptr;
     QAction* m_stepOverAction = nullptr; QAction* m_stepIntoAction = nullptr; QAction* m_stepOutAction = nullptr;
+    QAction* m_runToCursorAction = nullptr;
     QAction* m_stepAction = nullptr; QAction* m_pauseAction = nullptr; QAction* m_pauseAllAction = nullptr; QAction* m_stopAction = nullptr;
     bool m_syncingScopeUi = false;
     QString m_customRankSubsetSpec;
@@ -703,6 +705,7 @@ private:
     QAction* m_targetSelectorAct = nullptr; QAction* m_launchConfigSelectorAct = nullptr; QAction* m_launchOptionsAct = nullptr; QAction* m_rankCountAct = nullptr;
     QPointer<QProcess> m_nonDebugRunProcess;
     QAction* m_buildSplitAct = nullptr; QAction* m_stepOverTbAct = nullptr; QAction* m_stepIntoTbAct = nullptr; QAction* m_stepOutTbAct = nullptr;
+    QAction* m_runToCursorTbAct = nullptr;
     QLabel* m_asmStepBadge = nullptr; QAction* m_asmStepBadgeAct = nullptr;
     gridlock::core::DebugStepModeController m_stepModeController;
     gridlock::services::editor::InlineRankLensService m_inlineRankLensService;

@@ -388,6 +388,7 @@ void PreferencesDialog::acceptAndApply() {
 
 void PreferencesDialog::reject() {
     if (m_appearancePage) m_appearancePage->revertThemePreview();
+    if (m_toolbarPage) m_toolbarPage->revertExecutionToolbarPreview();
     QDialog::reject();
 }
 

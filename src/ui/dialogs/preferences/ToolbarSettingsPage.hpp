@@ -11,6 +11,7 @@
 #include <QStringList>
 #include <QWidget>
 
+class QCheckBox;
 class QComboBox;
 class QLineEdit;
 class QListWidget;
@@ -34,8 +35,17 @@ public:
     /** @brief Returns the ordered `#MainToolbar` token list currently staged in the list widget. */
     QStringList pendingToolbarLayout() const;
 
-    /** @brief Commits `pendingToolbarLayout()` to `ConfigManager::instance().setToolbarLayout(...)`. */
-    void applySettings() const;
+    /** @brief Commits `pendingToolbarLayout()` and Execution & Stepping button preferences to `ConfigManager`. */
+    void applySettings();
+
+    /** @brief Reverts any live-previewed Execution & Stepping toolbar style changes when PreferencesDialog is cancelled. */
+    void revertExecutionToolbarPreview();
+
+    /** @brief Returns whether action names are staged to show on Execution & Stepping buttons. */
+    bool showExecutionButtonLabels() const;
+
+    /** @brief Returns the staged Execution & Stepping button size preset (`"compact"`, `"standard"`, or `"large"`). */
+    QString executionButtonSize() const;
 
     /** @brief Synchronizes `#toolbarLayoutList` and `#toolbarAvailableList` palettes and stylesheets with @p pal. */
     void syncThemeChrome(const gridlock::core::managers::ThemeManager::ThemePalette& pal);
@@ -62,6 +72,11 @@ private:
     void populateList(const QStringList& tokens);
     void insertToken(const QString& tok);
 
+    QCheckBox* m_showExecLabelsCheck = nullptr;
+    QComboBox* m_execButtonSizeCombo = nullptr;
+    bool m_origShowExecLabels = false;
+    QString m_origExecButtonSize = QStringLiteral("standard");
+    bool m_loadingExecControls = false;
     QLineEdit* m_availableFilterEdit = nullptr;
     QListWidget* m_toolbarAvailableList = nullptr;
     QListWidget* m_toolbarLayoutList = nullptr;

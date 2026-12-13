@@ -126,7 +126,14 @@ Legacy/custom base color tokens seeded on first launch (`ConfigManagerToml.cpp`)
 | `open_unfocused` | `boolean` | `false` | Request opening without stealing window focus on supported window managers. |
 | `show_menubar_window_controls` | `boolean` | `false` | Shows minimize/maximize/close window controls inside the menu bar (useful on frameless tiling compositors). |
 | `search_popup_size` | `string` | `"large"` | Search Everywhere (`Ctrl+P` / `Double Shift`) dialog preset: `"small"`, `"medium"`, `"large"`, or `"xlarge"` (accepts aliases `"s"`, `"m"`, `"l"`, `"x-large"`, `"xl"`). |
-| `toolbar_layout` | `array<string>` | *(17-item default below)* | Ordered list of `#MainToolbar` control tokens. Built-in tokens: `"target_selector"`, `"config_menu"`, `"rank_spin"`, `"build"`, `"run"`, `"continue"`, `"step_over"`, `"step_into"`, `"step_out"`, `"pause"`, `"stop"`, `"record"`, `"address_nav"`, `"search_everywhere"`, `"perspectives"`, `"open_workspace"`, plus layout tokens `"separator"`, `"spacer"`, `"flex_spacer"`, and plugin tokens (`"pluginCmd_..."`, `"pluginMenuAct_..."`, `"plugin:..."`). |
+| `toolbar_layout` | `array<string>` | *(20-item default below)* | Ordered list of `#MainToolbar` control tokens. Built-in tokens: `"target_selector"`, `"config_menu"`, `"rank_spin"`, `"build"`, `"run"`, `"continue"`, `"pause"`, `"stop"`, `"step_over"`, `"step_into"`, `"step_out"`, `"run_to_cursor"`, `"record"`, `"address_nav"`, `"search_everywhere"`, `"perspectives"`, `"open_workspace"`, plus layout tokens `"separator"`, `"spacer"`, `"flex_spacer"`, and plugin tokens (`"pluginCmd_..."`, `"pluginMenuAct_..."`, `"plugin:..."`). |
+
+### `[toolbar]`
+
+| Key | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `show_execution_button_labels` | `boolean` | `false` | When `false`, keeps the compact `Cont` + icon-only execution/stepping toolbar default. When `true`, expands `Cont` to `Continue` and displays action names beside icons on `Pause`, `Stop`, `Step Over`, `Step Into`, `Step Out`, and `Run to Cursor`. |
+| `execution_button_size` | `string` | `"standard"` | Button size preset scoped to the Execution & Stepping toolbar cluster: `"compact"` (`14px` icons), `"standard"` (`18px` icons), or `"large"` (`22px` icons). |
 
 ### `[terminal]`
 
@@ -205,10 +212,15 @@ show_menubar_window_controls = false
 search_popup_size = "large"
 toolbar_layout = [
   "target_selector", "config_menu", "rank_spin", "separator",
-  "build", "run", "continue", "step_over", "step_into", "step_out",
-  "pause", "stop", "record", "flex_spacer",
-  "address_nav", "search_everywhere", "perspectives"
+  "build", "run", "separator",
+  "continue", "pause", "stop", "separator",
+  "step_over", "step_into", "step_out", "run_to_cursor", "record",
+  "flex_spacer", "address_nav", "search_everywhere", "perspectives"
 ]
+
+[toolbar]
+show_execution_button_labels = false
+execution_button_size = "standard"
 
 [terminal]
 shell_path = "/bin/bash"

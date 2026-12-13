@@ -73,4 +73,9 @@ private slots:
      * @brief Verifies ConfigManager::saveSourceSubstitutions() preserves workspace TOML sections and refuses to wipe corrupt TOML.
      */
     void testSaveSourceSubstitutionsPreservesTomlAndRejectsCorrupt();
+
+    /**
+     * @brief Verifies TOML round-trip persistence and live listener notifications for Execution & Stepping toolbar settings.
+     */
+    void testExecutionToolbarSettingsTomlRoundTrip();
 };
