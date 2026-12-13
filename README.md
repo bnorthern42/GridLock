@@ -169,8 +169,28 @@ All pages in `docs/` are mirrored automatically to the [GridLock GitHub Wiki](ht
 
 ## Building from Source
 
+### Quick Install (Interactive TUI or CLI)
+
+```bash
+git clone --recurse-submodules https://github.com/bnorthern42/GridLock.git
+cd GridLock
+
+# Interactive TUI installer (auto-detects gum / whiptail, or pure-Bash ANSI fallback):
+./scripts/install.sh
+
+# Non-interactive installs (CI, Docker, HPC scripts):
+./scripts/install.sh --yes --preset workstation --prefix ~/.local
+./scripts/install.sh --yes --build-system cmake --mode lite --without-playground --prefix ~/.local
+./scripts/install.sh --yes --preset hpc --spack --prefix /opt/gridlock
+
+# Replay saved build configuration, run toolchain health checks, or uninstall:
+./scripts/install.sh --upgrade
+./scripts/install.sh --doctor
+./scripts/install.sh --uninstall --prefix ~/.local
+```
+
 <details>
-<summary><strong>Build from Source (Meson + Ninja)</strong></summary>
+<summary><strong>Manual Build from Source (Meson + Ninja)</strong></summary>
 
 **Prerequisites:** GCC `13+`, Clang `17+`, or Intel `icpx` `2024+` (C++23); Meson `>= 1.3.0` and Ninja; Qt 6 (`Core`, `Gui`, `Widgets`, `Network`, `Sql`, `Concurrent`, optional `Svg` via `-Dsvg=auto`, `Test` for tests, optional `qtermwidget6` via `-Dqtermwidget=auto`); `Qt-Advanced-Stylesheets` submodule; GDB `>= 10.0`; OpenMPI or MPICH.
 
