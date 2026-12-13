@@ -51,10 +51,12 @@ void drawWaveLine(QPainter& p, qreal x0, qreal x1, qreal yBase, const QColor& co
     if (x1 <= x0 + 1.0) x1 = x0 + 6.0;
     QPainterPath path;
     path.moveTo(x0, yBase);
-    bool up = true;
-    for (qreal x = x0 + 2.5; x <= x1; x += 2.5) {
+    constexpr qreal kWaveStep = 2.5;
+    const int steps = static_cast<int>(std::floor((x1 - x0) / kWaveStep));
+    for (int step = 1; step <= steps; ++step) {
+        const qreal x = x0 + static_cast<qreal>(step) * kWaveStep;
+        const bool up = (step % 2) == 1;
         path.lineTo(x, yBase + (up ? -1.6 : 1.6));
-        up = !up;
     }
     p.save();
     p.setPen(QPen(color, 1.3));
@@ -66,18 +68,20 @@ void drawWaveLine(QPainter& p, qreal x0, qreal x1, qreal yBase, const QColor& co
 
 void SourceCodeView::highlightCurrentLine() {
     QVector<SourceOverlaySpan> spans;
+    const auto pal = core::ThemeManager::activePalette();
     const bool isDark = isOverlayDarkTheme();
     const int totalLines = blockCount();
-    auto addFullLine = [&](int lineOneBased, const QColor& bg) {
+    auto addFullLine = [&](int lineOneBased, const QColor& bg, bool currentLineBg = false) {
         if (lineOneBased <= 0 || lineOneBased > totalLines) return;
         SourceOverlaySpan s;
         s.lineOneBased = lineOneBased;
         s.fullWidth = true;
+        s.isCurrentLine = currentLineBg;
         s.background = bg;
         spans.append(s);
     };
 
-    addFullLine(getCurrentLineNumber(), isDark ? QColor("#1e222a") : activeCanvasBackgroundColor().darker(104));
+    addFullLine(currentLineNumber(), isDark ? QColor(pal.surfaceHex) : activeCanvasBackgroundColor().darker(104), true);
     for (const auto& bp : m_anchoredBreakpoints) {
         const int bpLine = resolvedBreakpointLine(bp);
         if (bpLine <= 0 || bpLine == m_executionLine) continue;
@@ -86,7 +90,7 @@ void SourceCodeView::highlightCurrentLine() {
         addFullLine(bpLine, tint);
     }
     if (m_executionLine > 0) {
-        addFullLine(m_executionLine, isDark ? QColor("#20342c") : QColor(46, 160, 67, 45));
+        addFullLine(m_executionLine, QColor(46, 160, 67, isDark ? 36 : 45));
     }
     for (const auto& ann : m_pluginAnnotations) {
         if (ann.line <= 0) continue;
@@ -98,8 +102,7 @@ void SourceCodeView::highlightCurrentLine() {
         addFullLine(ann.line, c);
     }
     if (m_pluginBridge && m_bufferId != 0u) {
-        const auto pal = core::ThemeManager::activePalette();
-        for (const auto& ext : m_pluginBridge->bufferStore()->extmarksInRange(m_bufferId, 1u, static_cast<uint32_t>(std::max(1, totalLines)))) {
+        for (const auto& ext : m_pluginBridge->bufferStore()->extmarksInRange(m_bufferId, 1u, static_cast<uint32_t>((std::max)(1, totalLines)))) {
             if (ext.lineHlToken.isEmpty() || ext.line == 0u) continue;
             QColor hl = resolveExtmarkColor(ext.lineHlToken, pal);
             hl.setAlpha(pal.isDark ? 32 : 38);
@@ -113,11 +116,11 @@ void SourceCodeView::highlightCurrentLine() {
                                 : (pd.severity == GRIDLOCK_DIAG_INFO) ? QColor(pal.infoHex) : QColor(pal.mutedTextHex);
             const int maxC = static_cast<int>(lineText(ln1).size());
             const int sCol = std::clamp(static_cast<int>(pd.col), 0, maxC);
-            const int eCol = (pd.endCol > pd.col) ? std::min(static_cast<int>(pd.endCol), maxC) : maxC;
+            const int eCol = (pd.endCol > pd.col) ? (std::min)(static_cast<int>(pd.endCol), maxC) : maxC;
             SourceOverlaySpan s;
             s.lineOneBased = ln1;
             s.startCol = sCol;
-            s.endCol = std::max(sCol, eCol);
+            s.endCol = (std::max)(sCol, eCol);
             s.waveUnderline = true;
             s.underlineColor = pCol;
             s.toolTip = pd.code.isEmpty() ? pd.message : QStringLiteral("[%1] %2").arg(pd.code, pd.message);
@@ -128,13 +131,13 @@ void SourceCodeView::highlightCurrentLine() {
         if (diag.line <= 0 || diag.line > totalLines) continue;
         const int maxC = static_cast<int>(lineText(diag.line).size());
         const int sCol = std::clamp(diag.column, 0, maxC);
-        const int eCol = (diag.endColumn > sCol) ? std::min(diag.endColumn, maxC) : maxC;
+        const int eCol = (diag.endColumn > sCol) ? (std::min)(diag.endColumn, maxC) : maxC;
         SourceOverlaySpan s;
         s.lineOneBased = diag.line;
         s.startCol = sCol;
         s.endCol = eCol;
         s.waveUnderline = true;
-        s.underlineColor = (diag.severity == 1) ? QColor("#f7768e") : QColor("#e0af68");
+        s.underlineColor = (diag.severity == 1) ? QColor(pal.errorHex) : QColor(pal.warningHex);
         s.toolTip = diag.message;
         spans.append(s);
     }
@@ -145,7 +148,7 @@ void SourceCodeView::highlightCurrentLine() {
         SourceOverlaySpan s;
         s.lineOneBased = bidi.line;
         s.startCol = col;
-        s.endCol = std::min(col + 1, maxC);
+        s.endCol = (std::min)(col + 1, maxC);
         s.waveUnderline = true;
         s.underlineColor = QColor("#f59e0b");
         s.background = QColor(245, 158, 11, isDark ? 55 : 70);
@@ -162,7 +165,7 @@ void SourceCodeView::highlightCurrentLine() {
                 if (mEnd <= mStart || mStart >= docBytes) continue;
                 const auto sPt = m_engine.offset_to_point(mStart);
                 const auto lr = m_engine.line_range(sPt.line);
-                const size_t clampedEnd = std::min(mEnd, lr.content_end_byte);
+                const size_t clampedEnd = (std::min)(mEnd, lr.content_end_byte);
                 const std::string prefix = m_engine.slice(lr.start_byte, mStart - lr.start_byte);
                 const std::string spanStr = m_engine.slice(mStart, clampedEnd > mStart ? (clampedEnd - mStart) : 0);
                 SourceOverlaySpan s;
@@ -210,16 +213,21 @@ void SourceCodeView::highlightCurrentLine() {
 }
 
 void SourceCodeView::setDiagnostics(const QVector<core::utils::LspDiagnostic>& diagnostics) {
+    static constexpr qsizetype kMaxDiagnostics = 4096;
     m_lspDiagnostics = diagnostics;
+    if (m_lspDiagnostics.size() > kMaxDiagnostics) m_lspDiagnostics.resize(kMaxDiagnostics);
     m_diagnostics = m_lspDiagnostics;
     for (const auto& bd : m_buildDiagnostics) {
+        if (m_diagnostics.size() >= kMaxDiagnostics) break;
         bool dup = false;
         for (const auto& ld : m_diagnostics) {
             if (ld.line == bd.line && ld.severity == bd.severity && ld.message == bd.message) { dup = true; break; }
         }
         if (!dup) m_diagnostics.append(bd);
     }
-    m_engine.anchors().clear_category(core::editor::AnchorCategory::Diagnostic);
+    for (const auto id : std::as_const(m_diagnosticAnchors)) {
+        if (id != core::editor::kInvalidAnchorId) (void)m_engine.remove_anchor(id);
+    }
     m_diagnosticAnchors.clear();
     m_diagnosticAnchors.reserve(m_diagnostics.size());
     const size_t totalLines = m_engine.line_count();
@@ -227,7 +235,7 @@ void SourceCodeView::setDiagnostics(const QVector<core::utils::LspDiagnostic>& d
         const auto& d = m_diagnostics[i];
         if (d.line > 0 && static_cast<size_t>(d.line - 1) < totalLines) {
             const auto lr = m_engine.line_range(static_cast<size_t>(d.line - 1));
-            const size_t col = std::min<size_t>(static_cast<size_t>(std::max(0, d.column)), lr.content_length());
+            const size_t col = std::min<size_t>(static_cast<size_t>((std::max)(0, d.column)), lr.content_length());
             m_diagnosticAnchors.append(m_engine.create_anchor(
                 lr.start_byte + col, core::editor::Gravity::Right,
                 core::editor::AnchorCategory::Diagnostic, static_cast<uint64_t>(i)));
@@ -255,7 +263,7 @@ void SourceCodeView::setBuildDiagnostics(const QVector<core::utils::LspDiagnosti
     setDiagnostics(m_lspDiagnostics);
 }
 
-void SourceCodeView::setInlineVariableValues(const QMap<QString, QString>& varValues) { m_inlineVarValues = varValues; if (viewport()) viewport()->update(); }
+void SourceCodeView::setInlineVariableValues(const QHash<QString, QString>& varValues) { m_inlineVarValues = varValues; if (viewport()) viewport()->update(); }
 void SourceCodeView::mergeInlineVariableValue(const QString& key, const QString& val) { if (!key.isEmpty() && !val.isEmpty()) { m_inlineVarValues.insert(key, val); if (viewport()) viewport()->update(); } }
 void SourceCodeView::clearInlineVariableValues() { if (!m_inlineVarValues.isEmpty()) { m_inlineVarValues.clear(); if (viewport()) viewport()->update(); } }
 
@@ -290,14 +298,20 @@ void SourceCodeView::paintViewportOverlays(QPainter& painter, const QRect&) {
     const qreal topPad = m_editorViewport->top_padding_px(), leftPad = m_editorViewport->left_padding_px();
     const int scrollX = horizontalScrollBar()->value(), scrollY = verticalScrollBar()->value(), vpW = viewport()->width();
     const size_t firstLn = m_editorViewport->first_visible_line(), lastLn = m_editorViewport->last_visible_line();
-    auto lineTop = [&](size_t ln) { return topPad + static_cast<qreal>(ln) * lh - static_cast<qreal>(scrollY); };
+    auto lineTop = [&](size_t ln) {
+        return topPad + static_cast<qreal>(m_editorViewport->buffer_line_to_visual_row(ln)) * lh - static_cast<qreal>(scrollY);
+    };
 
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing, true);
 
-    if (m_executionLine > 0) {
-        const size_t el = static_cast<size_t>(m_executionLine - 1);
-        if (el >= firstLn && el <= lastLn) painter.fillRect(QRectF(0.0, lineTop(el), vpW, lh), QColor(46, 160, 67, 36));
+    for (const auto& span : m_overlaySpans) {
+        if (!span.fullWidth || span.isCurrentLine || span.lineOneBased <= 0 || !span.background.isValid()) continue;
+        const size_t ln = static_cast<size_t>(span.lineOneBased - 1);
+        if (ln < firstLn || ln > lastLn || ln >= m_engine.line_count()) continue;
+        QColor bg = span.background;
+        bg.setAlpha((std::min)(bg.alpha(), 56));
+        painter.fillRect(QRectF(0.0, lineTop(ln), static_cast<qreal>(vpW), lh), bg);
     }
     if (m_draggingExecutionPc && m_dragTargetLine > 0) {
         const size_t dl = static_cast<size_t>(m_dragTargetLine - 1);
@@ -323,7 +337,7 @@ void SourceCodeView::paintViewportOverlays(QPainter& painter, const QRect&) {
         const qreal y = lineTop(ln);
         if (span.background.isValid()) {
             QColor bg = span.background;
-            bg.setAlpha(std::min(bg.alpha(), 85));
+            bg.setAlpha((std::min)(bg.alpha(), 85));
             painter.fillRect(QRectF(x0, y, std::max<qreal>(4.0, x1 - x0), lh), bg);
         }
         if (span.waveUnderline && span.underlineColor.isValid()) {
@@ -341,16 +355,16 @@ void SourceCodeView::paintViewportOverlays(QPainter& painter, const QRect&) {
     if (drawGhostVars || !m_pluginAnnotations.isEmpty() || drawFoldEllipsis || !visExtmarks.isEmpty()) {
         const auto themePal = gridlock::core::ThemeManager::activePalette();
         QFont ghostFont = font(); ghostFont.setItalic(true);
-        QFont badgeFont = font(); badgeFont.setBold(true); badgeFont.setPointSize(std::max(8, font().pointSize() - 1));
+        QFont badgeFont = font(); badgeFont.setBold(true); badgeFont.setPointSize((std::max)(8, font().pointSize() - 1));
         const QColor ghostColor = inlineGhostTextColor();
         const QFontMetrics bfm(badgeFont), gfm(ghostFont);
         for (size_t ln = firstLn; ln <= lastLn && ln < m_engine.line_count(); ++ln) {
             const int lineOneBased = static_cast<int>(ln) + 1;
             const auto lr = m_engine.line_range(ln);
             int curX = static_cast<int>(std::round(leftPad + m_editorViewport->layout_cache().utf8_byte_to_x(ln, lr.content_length()) - scrollX)) + 20;
-            const int top = static_cast<int>(std::round(lineTop(ln))), rowH = std::max(14, static_cast<int>(std::round(lh)));
+            const int top = static_cast<int>(std::round(lineTop(ln))), rowH = (std::max)(14, static_cast<int>(std::round(lh)));
             if (drawFoldEllipsis && isLineFolded(lineOneBased) && curX < vpW - 28) {
-                const int pillW = bfm.horizontalAdvance(QStringLiteral("...")) + 10, pillH = std::max(14, rowH - 4);
+                const int pillW = bfm.horizontalAdvance(QStringLiteral("...")) + 10, pillH = (std::max)(14, rowH - 4);
                 const QRect pillRect(curX - 8, top + (rowH - pillH) / 2, pillW, pillH);
                 painter.setPen(QPen(QColor(themePal.borderHex), 1.0)); painter.setBrush(QColor(themePal.surfaceHex));
                 painter.drawRoundedRect(pillRect, 3.0, 3.0);
@@ -370,7 +384,7 @@ void SourceCodeView::paintViewportOverlays(QPainter& painter, const QRect&) {
                 const QString tok = ann.colorToken.trimmed().toLower();
                 const QColor ac = (tok == QStringLiteral("error")) ? QColor("#ef4444") : (tok == QStringLiteral("warning")) ? QColor("#f59e0b")
                                   : (QColor::isValidColorName(ann.colorToken) ? QColor(ann.colorToken) : QColor("#38bdf8"));
-                const int pillW = bfm.horizontalAdvance(ann.badgeText) + 12, pillH = std::max(14, rowH - 4);
+                const int pillW = bfm.horizontalAdvance(ann.badgeText) + 12, pillH = (std::max)(14, rowH - 4);
                 const QRect pillRect(curX, top + (rowH - pillH) / 2, pillW, pillH);
                 QColor fill = ac; fill.setAlpha(42);
                 painter.setPen(QPen(ac, 1.0)); painter.setBrush(fill); painter.drawRoundedRect(pillRect, 3.0, 3.0);
@@ -404,7 +418,11 @@ void SourceCodeView::upsertPluginAnnotation(const PluginLineAnnotation& annotati
             existing = annotation; updated = true; break;
         }
     }
-    if (!updated) m_pluginAnnotations.append(annotation);
+    static constexpr qsizetype kMaxPluginAnnotations = 4096;
+    if (!updated) {
+        if (m_pluginAnnotations.size() >= kMaxPluginAnnotations) m_pluginAnnotations.removeFirst();
+        m_pluginAnnotations.append(annotation);
+    }
     highlightCurrentLine();
     if (viewport()) viewport()->update();
 }
@@ -430,7 +448,7 @@ void SourceCodeView::bindEngineToPluginStore() {
 }
 
 void SourceCodeView::unbindEngineFromPluginStore() {
-    if (m_pluginBridge && m_bufferId != 0u) {
+    if (m_pluginBridge && m_bufferId != 0u && m_sharedEngine.use_count() <= 1) {
         m_pluginBridge->bufferStore()->unbindBufferEngine(m_bufferId, &m_engine);
     }
 }
@@ -446,16 +464,24 @@ void SourceCodeView::setPluginHostBridge(gridlock::core::plugins::PluginHostBrid
     if (m_pluginBridge != bridge) {
         unbindEngineFromPluginStore();
         QObject::disconnect(m_pluginBridgeDestroyedConn);
+        QObject::disconnect(m_pluginEditorModeConn);
+        QObject::disconnect(m_pluginVimModeConn);
     }
     m_pluginBridge = bridge;
     if (m_pluginBridge) {
         m_editorMode = m_pluginBridge->keymapEngine()->editorMode();
         m_pluginBridgeDestroyedConn =
-            connect(m_pluginBridge, &QObject::destroyed, this, [this]() { m_pluginBridge = nullptr; });
-        connect(m_pluginBridge->keymapEngine(), &core::plugins::KeymapTrieEngine::editorModeChanged,
-                this, &SourceCodeView::onPluginEditorModeChanged, Qt::UniqueConnection);
-        connect(m_pluginBridge->keymapEngine(), &core::plugins::KeymapTrieEngine::vimModeChanged,
-                this, &SourceCodeView::setVimModeEnabled, Qt::UniqueConnection);
+            connect(m_pluginBridge, &QObject::destroyed, this, [this]() {
+                QObject::disconnect(m_pluginEditorModeConn);
+                QObject::disconnect(m_pluginVimModeConn);
+                m_pluginBridge = nullptr;
+            });
+        m_pluginEditorModeConn =
+            connect(m_pluginBridge->keymapEngine(), &core::plugins::KeymapTrieEngine::editorModeChanged,
+                    this, &SourceCodeView::onPluginEditorModeChanged, Qt::UniqueConnection);
+        m_pluginVimModeConn =
+            connect(m_pluginBridge->keymapEngine(), &core::plugins::KeymapTrieEngine::vimModeChanged,
+                    this, &SourceCodeView::setVimModeEnabled, Qt::UniqueConnection);
         bindEngineToPluginStore();
     }
 }
@@ -486,7 +512,7 @@ void SourceCodeView::applyPluginBufferText(const QString& fullText) {
 QVector<gridlock::core::plugins::ExtmarkRecord> SourceCodeView::extmarksInLineRange(int startLineOneBased, int endLineOneBased) const {
     if (!m_pluginBridge || m_bufferId == 0u || endLineOneBased < startLineOneBased) return {};
     return m_pluginBridge->bufferStore()->extmarksInRange(
-        m_bufferId, static_cast<uint32_t>(std::max(1, startLineOneBased)), static_cast<uint32_t>(std::max(1, endLineOneBased)));
+        m_bufferId, static_cast<uint32_t>((std::max)(1, startLineOneBased)), static_cast<uint32_t>((std::max)(1, endLineOneBased)));
 }
 
 QVector<gridlock::core::plugins::PluginDiagnosticRecord> SourceCodeView::pluginDiagnosticsForLine(int lineOneBased) const {
@@ -499,8 +525,9 @@ void SourceCodeView::syncCursorAndSelectionToPluginStore() {
         m_pluginBridge->bufferStore()->isBoundToEngine(m_bufferId)) {
         return;
     }
-    const auto primary = m_engine.selections().primary();
-    const auto curLine = static_cast<uint32_t>(getCurrentLineNumber());
+    const auto& sels = m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
+    const auto primary = sels.primary();
+    const auto curLine = static_cast<uint32_t>(currentLineNumber());
     const auto curCol = static_cast<uint32_t>(cursorColumnZeroBased());
     uint32_t sl = curLine, sc = curCol, el = curLine, ec = curCol;
     const bool hasSel = !primary.is_caret();
@@ -580,7 +607,7 @@ QHash<int, SourceCodeView::GitLineState> SourceCodeView::parseUnifiedGitDiff(con
         const int newStart = m.captured(3).toInt(), newCount = m.captured(4).isEmpty() ? 1 : m.captured(4).toInt();
         if (newCount > 0 && oldCount == 0) { for (int i = 0; i < newCount; ++i) states.insert(newStart + i, GitLineState::Added); }
         else if (newCount > 0 && oldCount > 0) { for (int i = 0; i < newCount; ++i) states.insert(newStart + i, GitLineState::Modified); }
-        else if (newCount == 0 && oldCount > 0) { states.insert(std::max(1, newStart), GitLineState::Deleted); }
+        else if (newCount == 0 && oldCount > 0) { states.insert((std::max)(1, newStart), GitLineState::Deleted); }
     }
     return states;
 }
@@ -598,6 +625,15 @@ void SourceCodeView::setGitLineStates(const QHash<int, GitLineState>& states) {
         }
     }
     if (m_lineNumberArea) m_lineNumberArea->update();
+}
+
+QHash<int, SourceCodeView::GitLineState> SourceCodeView::gitLineStatesByLine() const {
+    QHash<int, GitLineState> out;
+    for (const auto& rec : m_engine.anchors().by_category(core::editor::AnchorCategory::GitDiff)) {
+        const int lineOneBased = static_cast<int>(m_engine.offset_to_point(rec.byte_offset).line) + 1;
+        if (!out.contains(lineOneBased)) out.insert(lineOneBased, static_cast<GitLineState>(rec.tag));
+    }
+    return out;
 }
 
 SourceCodeView::GitLineState SourceCodeView::gitLineState(int oneBasedLine) const {
@@ -664,7 +700,7 @@ void SourceCodeView::setCurrentFile(const QString& filePath) {
 void SourceCodeView::setTabWidth(int spaces) { m_tabWidth = std::clamp(spaces, 1, 16); updateTabStopDistance(); }
 
 void SourceCodeView::updateTabStopDistance() {
-    m_engine.set_tab_width(static_cast<size_t>(std::max(1, m_tabWidth)));
+    m_engine.set_tab_width(static_cast<size_t>((std::max)(1, m_tabWidth)));
     if (m_editorViewport) {
         m_editorViewport->layout_cache().set_tab_width(m_engine.tab_width());
         m_editorViewport->viewport()->update();
@@ -687,11 +723,15 @@ void SourceCodeView::rehighlightDocument() {
     if (m_treeSitter) m_treeSitter->rehighlight();
     if (viewport()) viewport()->update();
 }
-int SourceCodeView::getCurrentLineNumber() const { return static_cast<int>(m_engine.offset_to_point(m_engine.selections().primary().active_byte).line) + 1; }
+int SourceCodeView::currentLineNumber() const {
+    const auto& sels = m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
+    return static_cast<int>(m_engine.offset_to_point(sels.primary().active_byte).line) + 1;
+}
 
 void SourceCodeView::toggleLineComment() {
     if (m_readOnly) return;
-    const size_t ln = m_engine.offset_to_point(m_engine.selections().primary().active_byte).line;
+    const auto& sels = m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
+    const size_t ln = m_engine.offset_to_point(sels.primary().active_byte).line;
     const auto lr = m_engine.line_range(ln);
     const std::string lineTxt = m_engine.line_text(ln);
     size_t ws = 0;
@@ -713,11 +753,10 @@ void SourceCodeView::highlightExecutionLine(int lineOneBased) {
     if (lineOneBased <= 0) { setExecutionLineOnly(-1); return; }
     unfoldEnclosingLine(lineOneBased);
     m_executionLine = lineOneBased;
-    const size_t targetLn = std::min(static_cast<size_t>(lineOneBased - 1), m_engine.line_count() - 1);
-    m_engine.set_cursor(m_engine.line_range(targetLn).start_byte);
+    const size_t targetLn = (std::min)(static_cast<size_t>(lineOneBased - 1), m_engine.line_count() - 1);
+    setCursorByteOffset(m_engine.line_range(targetLn).start_byte);
     ensureCursorVisible();
     centerCursor();
-    checkCursorAndSelectionSignals();
     highlightCurrentLine();
     if (m_lineNumberArea) m_lineNumberArea->update();
     if (viewport()) viewport()->update();
@@ -733,11 +772,10 @@ void SourceCodeView::selectSourceLine(int lineOneBased) {
 void SourceCodeView::goToLine(int lineOneBased) {
     if (lineOneBased <= 0 || m_engine.line_count() == 0) return;
     unfoldEnclosingLine(lineOneBased);
-    const size_t targetLn = std::min(static_cast<size_t>(lineOneBased - 1), m_engine.line_count() - 1);
-    m_engine.set_cursor(m_engine.line_range(targetLn).start_byte);
+    const size_t targetLn = (std::min)(static_cast<size_t>(lineOneBased - 1), m_engine.line_count() - 1);
+    setCursorByteOffset(m_engine.line_range(targetLn).start_byte);
     ensureCursorVisible();
     centerCursor();
-    checkCursorAndSelectionSignals();
     m_editorViewport->viewport()->update();
 }
 

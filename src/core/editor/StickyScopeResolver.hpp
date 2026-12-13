@@ -64,6 +64,12 @@ class StickyScopeResolver {
    *        Excludes scopes whose header is already visible (`start_line >= first_visible_line`)
    *        or already exited (`end_line <= first_visible_line`), and returns empty at line `0`.
    */
+  [[nodiscard]] static std::vector<StickyScopeHeader> resolve_from_scopes(
+      const PieceTable& table,
+      const std::vector<StickyScopeRange>& scopes,
+      size_t first_visible_line,
+      size_t max_sticky_lines = kDefaultMaxStickyLines);
+
   [[nodiscard]] static std::vector<StickyScopeHeader> resolve(
       const PieceTable& table,
       size_t first_visible_line,

@@ -21,6 +21,7 @@ class TestWorkspaceReplace : public QObject {
 
  private slots:
   void testGlobFilteringRegexCaptureAndAtomicDryRun();
+  void testStaleFileConflictAbortsWithoutCorruptingDisk();
 };
 
 namespace {
@@ -111,6 +112,32 @@ void TestWorkspaceReplace::testGlobFilteringRegexCaptureAndAtomicDryRun() {
   badReq.query = QStringLiteral("(unclosed_group");
   const WorkspaceReplaceResult badRes = WorkspaceReplaceEngine::preview(badReq);
   QVERIFY(!badRes.valid && !badRes.errorString.isEmpty());
+}
+
+void TestWorkspaceReplace::testStaleFileConflictAbortsWithoutCorruptingDisk() {
+  QTemporaryDir wsDir;
+  QVERIFY(wsDir.isValid());
+  const QString path = wsDir.filePath(QStringLiteral("src/stale.cpp"));
+  QVERIFY(writeRawFile(path, QByteArrayLiteral("int alpha = foo_old + 1;\n")));
+
+  WorkspaceReplaceRequest req;
+  req.workspaceRoot = wsDir.path();
+  req.query = QStringLiteral("foo_old");
+  req.replacement = QStringLiteral("foo_new");
+  req.includeGlobs = QStringLiteral("*.cpp");
+  req.options = SearchMatchOptions{true, false, false};
+
+  const WorkspaceReplaceResult prev = WorkspaceReplaceEngine::preview(req);
+  QVERIFY(prev.valid && prev.totalMatchCount == 1);
+
+  // Modify the file on disk between preview() and apply() so the span no longer matches.
+  const QByteArray modified = QByteArrayLiteral("int alpha = bar_changed + 1;\n");
+  QVERIFY(writeRawFile(path, modified));
+
+  const WorkspaceReplaceResult applied = WorkspaceReplaceEngine::apply(req, prev);
+  QVERIFY(!applied.valid);
+  QVERIFY(applied.errorString.contains(QStringLiteral("Stale file conflict")));
+  QCOMPARE(readRawFile(path), modified);
 }
 
 QTEST_MAIN(TestWorkspaceReplace)

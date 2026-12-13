@@ -5,11 +5,12 @@
  */
 
 #include "AstOutline.hpp"
+#include "LexicalMask.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <string_view>
-#include <unordered_set>
 
 namespace gridlock::core::editor {
 
@@ -37,63 +38,14 @@ bool is_ident_char(unsigned char c) noexcept {
 }
 
 bool is_control_keyword(std::string_view word) noexcept {
-  static const std::unordered_set<std::string_view> kKeywords = {
-      "if",     "else",     "for",      "while",    "do",       "switch",
-      "case",   "catch",    "return",   "sizeof",   "alignof",  "decltype",
-      "static_assert", "noexcept", "co_await", "co_return", "co_yield",
-      "try",    "throw",    "new",      "delete",   "namespace", "class",
-      "struct", "union",    "enum",     "template", "typename", "using",
-      "typedef",
+  static constexpr std::array<std::string_view, 30> kKeywords = {
+      "alignof", "case", "catch", "class", "co_await", "co_return", "co_yield", "decltype",
+      "delete", "do", "else", "enum", "for", "if", "namespace", "new", "noexcept", "return",
+      "sizeof", "static_assert", "struct", "switch", "template", "throw", "try", "typedef",
+      "typename", "union", "using", "while",
   };
-  return kKeywords.contains(word);
-}
-
-/** @brief Builds a boolean mask where `masked[i] == true` for bytes inside comments or string/char literals. */
-std::vector<uint8_t> build_non_code_mask(std::string_view text) {
-  std::vector<uint8_t> mask(text.size(), 0);
-  const size_t n = text.size();
-  size_t i = 0;
-  while (i < n) {
-    // Line comment //
-    if (i + 1 < n && text[i] == '/' && text[i + 1] == '/') {
-      while (i < n && text[i] != '\n') {
-        mask[i++] = 1;
-      }
-      continue;
-    }
-    // Block comment /* ... */
-    if (i + 1 < n && text[i] == '/' && text[i + 1] == '*') {
-      mask[i++] = 1;
-      mask[i++] = 1;
-      while (i < n) {
-        if (i + 1 < n && text[i] == '*' && text[i + 1] == '/') {
-          mask[i++] = 1;
-          mask[i++] = 1;
-          break;
-        }
-        mask[i++] = 1;
-      }
-      continue;
-    }
-    // String or char literal
-    if (text[i] == '"' || text[i] == '\'') {
-      const char quote = text[i];
-      mask[i++] = 1;
-      while (i < n) {
-        if (text[i] == '\\' && i + 1 < n) {
-          mask[i++] = 1;
-          mask[i++] = 1;
-          continue;
-        }
-        const char ch = text[i];
-        mask[i++] = 1;
-        if (ch == quote) break;
-      }
-      continue;
-    }
-    ++i;
-  }
-  return mask;
+  static_assert(std::is_sorted(kKeywords.begin(), kKeywords.end()));
+  return std::binary_search(kKeywords.begin(), kKeywords.end(), word);
 }
 
 /** @brief Finds all matched `()`, `[]`, and `{}` delimiter pairs in code (outside comments/strings). */
@@ -369,7 +321,7 @@ std::vector<AstByteRange> ast_ancestors_at_byte_offset(const PieceTable& table,
   const size_t n = text.size();
   if (n == 0) return {};
 
-  const size_t pos = std::min(byte_offset, n - 1);
+  const size_t pos = (std::min)(byte_offset, n - 1);
   const auto mask = build_non_code_mask(text);
   const auto pairs = collect_delim_pairs(text, mask);
   const auto symbols = extract_ast_symbols(table);

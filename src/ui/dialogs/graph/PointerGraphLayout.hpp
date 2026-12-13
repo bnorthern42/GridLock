@@ -18,6 +18,7 @@
 #include <QString>
 #include <QVector>
 
+class QKeyEvent;
 class QMouseEvent;
 class QPaintEvent;
 class QWheelEvent;
@@ -115,8 +116,11 @@ class PointerGraphView : public QGraphicsView {
   double zoomFactor() const { return transform().m11(); }
   void setZoomFactor(double factor);
   QRectF minimapViewportRect() const;
+  bool cycleFocusedNode(bool forward = true);
 
  protected:
+  bool focusNextPrevChild(bool next) override;
+  void keyPressEvent(QKeyEvent* event) override;
   void wheelEvent(QWheelEvent* event) override;
   void paintEvent(QPaintEvent* event) override;
   void mousePressEvent(QMouseEvent* event) override;

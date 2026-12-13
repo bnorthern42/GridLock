@@ -57,7 +57,7 @@ QVector<gridlock::core::CompilerDiagnostic> PluginPlaygroundRunner::parseLuaErro
     if (m.hasMatch()) {
       gridlock::core::CompilerDiagnostic d;
       d.filePath = targetFileOrUri;
-      d.line = std::max(1, m.captured(1).toInt());
+      d.line = (std::max)(1, m.captured(1).toInt());
       d.column = 1;
       d.severity = gridlock::core::DiagnosticSeverity::Error;
       d.message = QStringLiteral("[Lua Playground] ") + m.captured(2).trimmed();
@@ -91,8 +91,8 @@ QVector<gridlock::core::CompilerDiagnostic> PluginPlaygroundRunner::parseCompile
     d.filePath = (reported == tempSrcPath || QFileInfo(reported).fileName() == tempBase)
                      ? targetFileOrUri
                      : reported;
-    d.line = std::max(1, m.captured(2).toInt());
-    d.column = std::max(1, m.captured(3).toInt());
+    d.line = (std::max)(1, m.captured(2).toInt());
+    d.column = (std::max)(1, m.captured(3).toInt());
     const QString sev = m.captured(4).toLower();
     if (sev.contains(QStringLiteral("error"))) d.severity = gridlock::core::DiagnosticSeverity::Error;
     else if (sev == QStringLiteral("warning")) d.severity = gridlock::core::DiagnosticSeverity::Warning;

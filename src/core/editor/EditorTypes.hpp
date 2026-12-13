@@ -72,9 +72,9 @@ struct BufferEditDelta {
   size_t start_byte = 0;       ///< Start byte offset of the edit in the document at the moment of application.
   size_t old_end_byte = 0;     ///< Exclusive end byte offset of the replaced range prior to the edit.
   size_t new_end_byte = 0;     ///< Exclusive end byte offset of the newly inserted text after the edit.
-  TextPoint start_point{};     ///< `(line, column)` corresponding to `start_byte`.
-  TextPoint old_end_point{};   ///< `(line, column)` corresponding to `old_end_byte` prior to the edit.
-  TextPoint new_end_point{};   ///< `(line, column)` corresponding to `new_end_byte` after the edit.
+  TextPoint start_point = {};     ///< `(line, column)` corresponding to `start_byte`.
+  TextPoint old_end_point = {};   ///< `(line, column)` corresponding to `old_end_byte` prior to the edit.
+  TextPoint new_end_point = {};   ///< `(line, column)` corresponding to `new_end_byte` after the edit.
 
   constexpr bool operator==(const BufferEditDelta&) const noexcept = default;
 };

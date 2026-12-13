@@ -6,11 +6,21 @@
 
 #include "PointerGraphLayout.hpp"
 
+#include "../../../core/managers/ThemeManager.hpp"
+
+#include <QFontMetricsF>
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
 #include <QQueue>
 #include <QRegularExpression>
+#include <QScrollBar>
+#include <QWheelEvent>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <utility>
 
 namespace gridlock::ui {
 
@@ -180,7 +190,7 @@ PointerLayoutResult computeLayeredDagLayout(const QVector<PointerLayoutNode>& no
   for (int i = 0; i < n; ++i) if (result.layers[i] == -1) runBfsFromSeeds({i});
 
   int maxLayer = 0;
-  for (int layer : result.layers) maxLayer = std::max(maxLayer, layer);
+  for (int layer : result.layers) maxLayer = (std::max)(maxLayer, layer);
 
   QVector<QVector<int>> layerNodes(maxLayer + 1);
   QVector<int> orderInLayer(n, 0);
@@ -201,7 +211,7 @@ PointerLayoutResult computeLayeredDagLayout(const QVector<PointerLayoutNode>& no
       for (int v : layerNodes[l]) {
         double sum = 0.0; int count = 0;
         for (const auto& e : inEdges[v]) if (result.layers[e.sourceIndex] < l) {
-          sum += static_cast<double>(orderInLayer[e.sourceIndex]) + std::min(0.45, std::max(0, e.sourceRow) * 0.05);
+          sum += static_cast<double>(orderInLayer[e.sourceIndex]) + (std::min)(0.45, (std::max)(0, e.sourceRow) * 0.05);
           ++count;
         }
         bary[v] = (count > 0) ? (sum / count) : static_cast<double>(orderInLayer[v]);
@@ -218,7 +228,7 @@ PointerLayoutResult computeLayeredDagLayout(const QVector<PointerLayoutNode>& no
       for (int u : layerNodes[l]) {
         double sum = 0.0; int count = 0;
         for (const auto& e : outEdges[u]) if (result.layers[e.targetIndex] > l) {
-          sum += static_cast<double>(orderInLayer[e.targetIndex]) - std::min(0.45, std::max(0, e.sourceRow) * 0.05);
+          sum += static_cast<double>(orderInLayer[e.targetIndex]) - (std::min)(0.45, (std::max)(0, e.sourceRow) * 0.05);
           ++count;
         }
         bary[u] = (count > 0) ? (sum / count) : static_cast<double>(orderInLayer[u]);
@@ -237,7 +247,7 @@ PointerLayoutResult computeLayeredDagLayout(const QVector<PointerLayoutNode>& no
   for (int l = 0; l <= maxLayer; ++l) {
     if (l > 0) {
       qreal prevMaxW = config.defaultCardWidth;
-      for (int u : layerNodes[l - 1]) prevMaxW = std::max(prevMaxW, nodes[u].size.width());
+      for (int u : layerNodes[l - 1]) prevMaxW = (std::max)(prevMaxW, nodes[u].size.width());
       layerX[l] = layerX[l - 1] + prevMaxW + config.layerHorizontalGap;
     }
     qreal totalH = 0.0;
@@ -246,7 +256,7 @@ PointerLayoutResult computeLayeredDagLayout(const QVector<PointerLayoutNode>& no
       if (idx + 1 < layerNodes[l].size()) totalH += config.verticalSiblingGap;
     }
     layerHeights[l] = totalH;
-    maxLayerHeight = std::max(maxLayerHeight, totalH);
+    maxLayerHeight = (std::max)(maxLayerHeight, totalH);
   }
 
   for (int l = 0; l <= maxLayer; ++l) {
@@ -262,15 +272,15 @@ PointerLayoutResult computeLayeredDagLayout(const QVector<PointerLayoutNode>& no
 QPointF computeIncrementalNodePosition(bool hasParent, const QPointF& parentPos, const QSizeF& parentSize,
                                        const QSizeF& newNodeSize, const QVector<QRectF>& occupiedRects,
                                        const PointerLayoutConfig& config) {
-  const qreal cardW = std::max(config.defaultCardWidth, newNodeSize.width());
+  const qreal cardW = (std::max)(config.defaultCardWidth, newNodeSize.width());
   const qreal cardH = std::max<qreal>(60.0, newNodeSize.height());
-  const qreal candX = hasParent ? (parentPos.x() + std::max(config.defaultCardWidth, parentSize.width()) + config.layerHorizontalGap) : 0.0;
+  const qreal candX = hasParent ? (parentPos.x() + (std::max)(config.defaultCardWidth, parentSize.width()) + config.layerHorizontalGap) : 0.0;
   qreal candY = hasParent ? parentPos.y() : 0.0;
   const qreal padX = 12.0, padY = config.verticalSiblingGap * 0.5;
   for (int guard = 0; guard < 256; ++guard) {
     const QRectF candidate(candX - padX, candY - padY, cardW + 2.0 * padX, cardH + 2.0 * padY);
     qreal pushBottom = -1.0; bool collided = false;
-    for (const QRectF& occ : occupiedRects) if (candidate.intersects(occ)) { collided = true; pushBottom = std::max(pushBottom, occ.bottom()); }
+    for (const QRectF& occ : occupiedRects) if (candidate.intersects(occ)) { collided = true; pushBottom = (std::max)(pushBottom, occ.bottom()); }
     if (!collided) break;
     candY = pushBottom + config.verticalSiblingGap;
   }
@@ -322,6 +332,301 @@ QSet<int> findUnreachableNonRootNodes(int nodeCount, const QSet<int>& rootIndice
   }
   for (int i = 0; i < nodeCount; ++i) if (!reachable[i] && !rootIndices.contains(i)) unreachable.insert(i);
   return unreachable;
+}
+
+namespace {
+constexpr qreal kMinZoom = 0.25;
+constexpr qreal kMaxZoom = 2.50;
+constexpr qreal kMinimapW = 160.0;
+constexpr qreal kMinimapH = 110.0;
+constexpr qreal kMinimapMargin = 12.0;
+}  // namespace
+
+PointerGraphEdgeItem::PointerGraphEdgeItem(PointerGraphNodeItem* src, QString fieldName, PointerGraphNodeItem* dst)
+    : m_source(src), m_fieldName(std::move(fieldName)), m_target(dst) {
+  setZValue(-1.0);
+  updateGeometry();
+}
+
+void PointerGraphEdgeItem::setTargetNode(PointerGraphNodeItem* dst) { m_target = dst; updateGeometry(); }
+void PointerGraphEdgeItem::setCycleOrAlias(bool flag) { m_isCycleOrAlias = flag; update(); }
+
+void PointerGraphEdgeItem::updateGeometry() {
+  if (!m_source || !m_target) return;
+  const QPointF p1 = m_source->fieldSourceAnchor(m_fieldName), p2 = m_target->targetAnchor();
+  QPainterPath path(p1);
+  if (p2.x() >= p1.x() + 20.0) {
+    const qreal dx = (p2.x() - p1.x()) * 0.5;
+    path.cubicTo(QPointF(p1.x() + dx, p1.y()), QPointF(p2.x() - dx, p2.y()), p2);
+  } else {
+    const qreal archY = (std::max)(m_source->sceneBoundingRect().bottom(), m_target->sceneBoundingRect().bottom()) + 75.0;
+    path.cubicTo(QPointF(p1.x() + 65.0, archY), QPointF(p2.x() - 65.0, archY), p2);
+  }
+  m_midPoint = path.pointAtPercent(0.5);
+  setPath(path);
+  update();
+}
+
+void PointerGraphEdgeItem::paint(QPainter* painter, const QStyleOptionGraphicsItem*, QWidget*) {
+  painter->setRenderHint(QPainter::Antialiasing, true);
+  const auto pal = core::ThemeManager::activePalette();
+  const QColor edgeColor(m_isCycleOrAlias ? pal.warningHex : pal.infoHex);
+  painter->setPen(QPen(edgeColor, m_isCycleOrAlias ? 2.2 : 1.7, m_isCycleOrAlias ? Qt::DashLine : Qt::SolidLine));
+  painter->setBrush(Qt::NoBrush);
+  painter->drawPath(path());
+
+  const QPointF p2 = m_target ? m_target->targetAnchor() : QPointF();
+  QPolygonF arrow;
+  arrow << p2 << QPointF(p2.x() - 8.0, p2.y() - 4.5) << QPointF(p2.x() - 8.0, p2.y() + 4.5);
+  painter->setPen(Qt::NoPen);
+  painter->setBrush(edgeColor);
+  painter->drawPolygon(arrow);
+
+  if (m_isCycleOrAlias) {
+    QFont f = core::ThemeManager::uiFont();
+    if (f.pointSizeF() > 0.0) f.setPointSizeF((std::max)(7.5, f.pointSizeF() - 1.5));
+    f.setBold(true);
+    painter->setFont(f);
+    const QString label = QStringLiteral("CYCLE / SHARED ALIAS");
+    const QFontMetricsF fm(f);
+    const qreal pillW = fm.horizontalAdvance(label) + 14.0;
+    const qreal pillH = (std::max)(18.0, fm.height() + 4.0);
+    const QRectF pill(m_midPoint.x() - pillW * 0.5, m_midPoint.y() - pillH * 0.5, pillW, pillH);
+    painter->setPen(QPen(QColor(pal.warningHex), 1.0));
+    painter->setBrush(QColor(pal.warningBgHex));
+    painter->drawRoundedRect(pill, 4.0, 4.0);
+    painter->setPen(QColor(pal.warningHex));
+    painter->drawText(pill, Qt::AlignCenter, label);
+  }
+}
+
+PointerGraphView::PointerGraphView(QGraphicsScene* scene, QWidget* parent)
+    : QGraphicsView(scene, parent) {
+  setFocusPolicy(Qt::StrongFocus);
+  setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
+  setDragMode(QGraphicsView::ScrollHandDrag);
+  setTransformationAnchor(QGraphicsView::AnchorUnderMouse);
+  setResizeAnchor(QGraphicsView::AnchorViewCenter);
+  setViewportUpdateMode(QGraphicsView::FullViewportUpdate);
+  setProperty("emptyStateText",
+              tr("No pointer or struct nodes graphed yet.\nEnter a variable or pointer expression above and click Graph Expression.\nUse Tab to cycle nodes, Enter to dereference, Arrow keys to pan, and Ctrl+/-/0 to zoom."));
+  if (scene) connect(scene, &QGraphicsScene::changed, viewport(), QOverload<>::of(&QWidget::update));
+}
+
+void PointerGraphView::setZoomFactor(double factor) {
+  const double clamped = std::clamp(factor, static_cast<double>(kMinZoom), static_cast<double>(kMaxZoom));
+  const double cur = zoomFactor();
+  if (cur <= 0.0) return;
+  const double ratio = clamped / cur;
+  if (std::abs(ratio - 1.0) > 1e-4) { scale(ratio, ratio); viewport()->update(); }
+}
+
+bool PointerGraphView::cycleFocusedNode(bool forward) {
+  if (!scene()) return false;
+  QVector<PointerGraphNodeItem*> nodes;
+  for (QGraphicsItem* gi : scene()->items()) {
+    if (auto* n = dynamic_cast<PointerGraphNodeItem*>(gi)) nodes.append(n);
+  }
+  if (nodes.isEmpty()) return false;
+  std::sort(nodes.begin(), nodes.end(), [](const PointerGraphNodeItem* a, const PointerGraphNodeItem* b) {
+    const QPointF pa = a->scenePos(), pb = b->scenePos();
+    if (std::abs(pa.x() - pb.x()) > 12.0) return pa.x() < pb.x();
+    if (std::abs(pa.y() - pb.y()) > 12.0) return pa.y() < pb.y();
+    return a->expression() < b->expression();
+  });
+  int curIdx = -1;
+  QGraphicsItem* curFocus = scene()->focusItem();
+  for (int i = 0; i < nodes.size(); ++i) {
+    if (nodes[i] == curFocus) { curIdx = i; break; }
+  }
+  if (curIdx < 0) {
+    for (int i = 0; i < nodes.size(); ++i) {
+      if (nodes[i]->isSelected()) { curIdx = i; break; }
+    }
+  }
+  const int n = static_cast<int>(nodes.size());
+  const int nextIdx = (curIdx < 0) ? (forward ? 0 : n - 1)
+                                   : (forward ? (curIdx + 1) % n : (curIdx - 1 + n) % n);
+  scene()->clearSelection();
+  PointerGraphNodeItem* target = nodes[nextIdx];
+  target->setSelected(true);
+  target->setFocus(Qt::TabFocusReason);
+  ensureVisible(target, 28, 28);
+  viewport()->update();
+  return true;
+}
+
+bool PointerGraphView::focusNextPrevChild(bool next) {
+  if (cycleFocusedNode(next)) return true;
+  return QGraphicsView::focusNextPrevChild(next);
+}
+
+void PointerGraphView::keyPressEvent(QKeyEvent* event) {
+  if (!event) return;
+  const int key = event->key();
+  const auto mods = event->modifiers();
+  if (mods & Qt::ControlModifier) {
+    if (key == Qt::Key_Plus || key == Qt::Key_Equal) { setZoomFactor(zoomFactor() * 1.15); event->accept(); return; }
+    if (key == Qt::Key_Minus) { setZoomFactor(zoomFactor() / 1.15); event->accept(); return; }
+    if (key == Qt::Key_0) { setZoomFactor(1.0); event->accept(); return; }
+  }
+  if (key == Qt::Key_Tab || key == Qt::Key_Backtab) {
+    const bool forward = (key == Qt::Key_Tab) && !(mods & Qt::ShiftModifier);
+    if (cycleFocusedNode(forward)) { event->accept(); return; }
+  }
+  const int panStep = (mods & Qt::ShiftModifier) ? 120 : 48;
+  if (key == Qt::Key_Left && horizontalScrollBar()) {
+    horizontalScrollBar()->setValue(horizontalScrollBar()->value() - panStep); event->accept(); return;
+  }
+  if (key == Qt::Key_Right && horizontalScrollBar()) {
+    horizontalScrollBar()->setValue(horizontalScrollBar()->value() + panStep); event->accept(); return;
+  }
+  if (key == Qt::Key_Up && verticalScrollBar()) {
+    verticalScrollBar()->setValue(verticalScrollBar()->value() - panStep); event->accept(); return;
+  }
+  if (key == Qt::Key_Down && verticalScrollBar()) {
+    verticalScrollBar()->setValue(verticalScrollBar()->value() + panStep); event->accept(); return;
+  }
+  if (key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Space ||
+      key == Qt::Key_Delete || key == Qt::Key_Backspace) {
+    if (scene()) {
+      auto* node = dynamic_cast<PointerGraphNodeItem*>(scene()->focusItem());
+      if (!node) {
+        for (QGraphicsItem* gi : scene()->selectedItems()) {
+          if ((node = dynamic_cast<PointerGraphNodeItem*>(gi))) break;
+        }
+      }
+      if (node && node->triggerKeyboardAction(key)) { event->accept(); return; }
+    }
+  }
+  QGraphicsView::keyPressEvent(event);
+}
+
+QRectF PointerGraphView::minimapViewportRect() const {
+  if (!viewport() || viewport()->width() < 220 || viewport()->height() < 150) return QRectF();
+  if (!scene() || scene()->items().isEmpty()) return QRectF();
+  return QRectF(viewport()->width() - kMinimapW - kMinimapMargin,
+                viewport()->height() - kMinimapH - kMinimapMargin, kMinimapW, kMinimapH);
+}
+
+QRectF PointerGraphView::computeWorldBounds() const {
+  if (!scene()) return QRectF(0.0, 0.0, 1.0, 1.0);
+  QRectF world = scene()->itemsBoundingRect();
+  const QRectF cam = mapToScene(viewport()->rect()).boundingRect();
+  return (world.isEmpty() ? cam : world.united(cam)).adjusted(-40.0, -40.0, 40.0, 40.0);
+}
+
+QPointF PointerGraphView::minimapPointToScene(const QPointF& viewPos) const {
+  const QRectF mm = minimapViewportRect().adjusted(6.0, 6.0, -6.0, -6.0), world = computeWorldBounds();
+  if (mm.isEmpty() || world.width() <= 0.0 || world.height() <= 0.0) return QPointF();
+  const qreal s = (std::min)(mm.width() / world.width(), mm.height() / world.height());
+  const qreal ox = mm.left() + (mm.width() - world.width() * s) * 0.5;
+  const qreal oy = mm.top() + (mm.height() - world.height() * s) * 0.5;
+  return QPointF(world.left() + (viewPos.x() - ox) / s, world.top() + (viewPos.y() - oy) / s);
+}
+
+void PointerGraphView::wheelEvent(QWheelEvent* event) {
+  if (!event) return;
+  const int dy = (event->angleDelta().y() != 0) ? event->angleDelta().y() : event->pixelDelta().y();
+  if (dy != 0) setZoomFactor(zoomFactor() * ((dy > 0) ? 1.15 : (1.0 / 1.15)));
+  event->accept();
+}
+
+void PointerGraphView::paintEvent(QPaintEvent* event) {
+  QGraphicsView::paintEvent(event);
+  if (!viewport()) return;
+  const auto pal = core::ThemeManager::activePalette();
+
+  if (!scene() || scene()->items().isEmpty()) {
+    QPainter ep(viewport());
+    ep.setPen(QColor(pal.mutedTextHex));
+    ep.setFont(core::ThemeManager::uiFont());
+    ep.drawText(viewport()->rect().adjusted(24, 24, -24, -24),
+                Qt::AlignCenter | Qt::TextWordWrap,
+                property("emptyStateText").toString());
+    return;
+  }
+
+  const QRectF mm = minimapViewportRect();
+  if (mm.isEmpty()) return;
+
+  QPainter p(viewport());
+  p.setRenderHint(QPainter::Antialiasing, true);
+  QColor mmBg(pal.canvasHex);
+  mmBg.setAlpha(225);
+  p.setPen(QPen(QColor(pal.borderHex), 1.1));
+  p.setBrush(mmBg);
+  p.drawRoundedRect(mm, 6.0, 6.0);
+
+  const QRectF inner = mm.adjusted(6.0, 6.0, -6.0, -6.0), world = computeWorldBounds();
+  if (world.width() <= 0.0 || world.height() <= 0.0) return;
+  const qreal s = (std::min)(inner.width() / world.width(), inner.height() / world.height());
+  const qreal ox = inner.left() + (inner.width() - world.width() * s) * 0.5;
+  const qreal oy = inner.top() + (inner.height() - world.height() * s) * 0.5;
+  auto mapRect = [&](const QRectF& r) {
+    return QRectF(ox + (r.left() - world.left()) * s, oy + (r.top() - world.top()) * s,
+                  std::max<qreal>(3.0, r.width() * s), std::max<qreal>(2.5, r.height() * s));
+  };
+
+  p.save();
+  p.setClipRect(inner);
+  for (QGraphicsItem* item : scene()->items()) {
+    if (auto* node = dynamic_cast<PointerGraphNodeItem*>(item)) {
+      p.setPen(QPen(QColor(node->isRoot() ? pal.warningHex : pal.infoHex), 1.0));
+      p.setBrush(QColor(pal.headerHex));
+      p.drawRoundedRect(mapRect(node->sceneBoundingRect()), 1.5, 1.5);
+    }
+  }
+  QColor camFill(pal.accentHex);
+  camFill.setAlpha(42);
+  p.setPen(QPen(QColor(pal.accentHex), 1.4));
+  p.setBrush(camFill);
+  p.drawRect(mapRect(mapToScene(viewport()->rect()).boundingRect()).intersected(inner));
+  p.restore();
+}
+
+void PointerGraphView::mousePressEvent(QMouseEvent* event) {
+  if (event && event->button() == Qt::LeftButton && minimapViewportRect().contains(event->position())) {
+    m_panningMinimap = true;
+    centerOn(minimapPointToScene(event->position()));
+    viewport()->update();
+    event->accept();
+    return;
+  }
+  QGraphicsView::mousePressEvent(event);
+}
+
+void PointerGraphView::mouseDoubleClickEvent(QMouseEvent* event) {
+  if (event && event->button() == Qt::LeftButton) {
+    if (minimapViewportRect().contains(event->position())) { event->accept(); return; }
+    const QPoint viewPos = event->position().toPoint();
+    for (QGraphicsItem* gi : items(viewPos)) {
+      if (auto* node = dynamic_cast<PointerGraphNodeItem*>(gi)) {
+        if (node->handleDoubleClickAt(node->mapFromScene(mapToScene(viewPos)))) { event->accept(); return; }
+        break;
+      }
+    }
+  }
+  QGraphicsView::mouseDoubleClickEvent(event);
+}
+
+void PointerGraphView::mouseMoveEvent(QMouseEvent* event) {
+  if (event && m_panningMinimap) {
+    centerOn(minimapPointToScene(event->position()));
+    viewport()->update();
+    event->accept();
+    return;
+  }
+  QGraphicsView::mouseMoveEvent(event);
+}
+
+void PointerGraphView::mouseReleaseEvent(QMouseEvent* event) {
+  if (event && m_panningMinimap && event->button() == Qt::LeftButton) {
+    m_panningMinimap = false;
+    event->accept();
+    return;
+  }
+  QGraphicsView::mouseReleaseEvent(event);
 }
 
 }  // namespace gridlock::ui

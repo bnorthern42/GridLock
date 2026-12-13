@@ -13,7 +13,7 @@ This guide covers the five main workflows in GridLock (`v0.14.2`): local MPI deb
 ### Quick Launch From the Main Toolbar
 
 1. **Choose a Target (Target dropdown on the main toolbar)**:
-   * Select any of the 14 bundled C, C++, and Fortran MPI/OpenMP showcase programs (`inspection_demo` through `stencil_omp`), pick a discovered workspace target after **File -> Open Workspace...**, or choose **Open ELF / Binary...** to load any C/C++/Fortran source file or ELF64 executable.
+   * Select any of the 15 bundled C, C++, Fortran, and x86-64 Assembly showcase programs (`inspection_demo` through `x86_64_asm_demo`), pick a discovered workspace target after **File -> Open Workspace...**, or choose **Open ELF / Binary...** to load any C/C++/Fortran/Assembly source file (`.c`, `.cpp`, `.f90`, `.s`, `.S`, `.asm`) or ELF64 executable.
 2. **Configure Per-Target Launch Options (`Config` Popover)**:
    * Click **`Config`** next to the target dropdown to set CLI `--args` (saved per target and per workspace so arguments never leak across unrelated binaries), custom working directory, and **`Stop at main()`**.
 3. **Set the Rank Count (`np:`)**:
@@ -23,7 +23,7 @@ This guide covers the five main workflows in GridLock (`v0.14.2`): local MPI deb
 5. **Set Breakpoints (Optional)**:
    * Left-click any line in the source editor gutter to toggle an all-ranks breakpoint, or right-click a line in the gutter to set a rank-filtered condition, hit ignore count, or non-suspending logpoint.
 6. **Start Execution (`▶ Run` or `Alt+R`)**:
-   * If a standalone `.cpp` or `.c` source file is selected and its binary is missing or older than the source, GridLock compiles it with `mpicxx -g -O0` (or `mpicc -g -O0`), enforces `+x` permissions, and blocks stale-binary launches if compilation fails.
+   * If a standalone `.cpp`, `.c`, `.f90`, or `.s`/`.S`/`.asm` source file is selected and its binary is missing or older than the source, GridLock compiles it automatically (`mpicxx -g -O0`, `mpicc -g -O0`, `mpifort -g -O0 -fopenmp`, or `gcc -g -no-pie` with automatic `-nostartfiles` for `_start`-only assembly), enforces `+x` permissions, and blocks stale-binary launches if compilation fails.
    * GridLock spawns a single MPMD `mpirun` job wired to one GDB/MI3 session per rank. If `mpirun`/`mpiexec` is not installed on the host, it falls back to launching Rank 0 directly under `gdb`.
    * OpenMP thread counts are auto-tuned to `OMP_NUM_THREADS = max(1, cores / rankCount)` with `OMP_WAIT_POLICY=PASSIVE` unless overridden in your environment or `MPI Args`.
 7. **Step, Scope Ranks, Inspect, and Reverse**:

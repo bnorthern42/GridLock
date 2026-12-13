@@ -1,10 +1,6 @@
 /**
  * @file MainWindowDocks.cpp
- * @brief Dock management, floating/redocking, bottom tool rail, and workstation theme propagation.
- *
- * Implements panel detachment into floating tool windows and redocking back into home
- * splitters or dock areas, bottom tool-window group selection, monitor screen routing,
- * and full-workstation dynamic theme propagation across chrome toolbars and dock headers.
+ * @brief Dock management, floating/redocking, status bar setup, and bottom tool rail routing.
  */
 
 #include "MainWindow.hpp"
@@ -44,7 +40,8 @@
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
-#include "../../core/managers/ConfigManager.hpp"
+#include <QResizeEvent>
+#include <QStyleOption>
 #include <QCheckBox>
 #include <QLineEdit>
 #include <QMenu>
@@ -67,6 +64,7 @@
 #include <QWindow>
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace gridlock::ui {
 
@@ -263,6 +261,7 @@ void MainWindow::toggleDockFloating(QDockWidget* dock) {
  */
 void MainWindow::redockWidget(QDockWidget* dock) {
   if (!dock) return;
+  if (dock->objectName() == QLatin1String("ExecutionControlDock")) dock->setMinimumSize(320, 260);
   if (m_dockHomeSlots.contains(dock)) {
     const auto slot = m_dockHomeSlots.value(dock);
     dock->setWindowFlags(Qt::Widget);
@@ -414,16 +413,38 @@ bool MainWindow::handleDockHeaderEvent(QObject* watched, QEvent* event) {
   } else if (event->type() == QEvent::ContextMenu) {
     // Show context menu with Redock / Pop Out options and Redock All.
     auto* ce = static_cast<QContextMenuEvent*>(event);
-    QMenu menu(header);
+    const QPointer<QDockWidget> dockGuard(dock);
+    auto* menu = new QMenu(header);
+    menu->setAttribute(Qt::WA_DeleteOnClose, true);
     const bool floating = isDockFloating(dock);
-    menu.addAction(floating ? QStringLiteral("Redock to Workspace") : QStringLiteral("Pop Out / Float Panel"),
-                   this, [this, dock]() { toggleDockFloating(dock); });
-    menu.addAction(tr("Redock All Floating Panels"), this, &MainWindow::redockAllFloatingPanels);
-    menu.exec(ce->globalPos());
+    menu->addAction(floating ? QStringLiteral("Redock to Workspace") : QStringLiteral("Pop Out / Float Panel"),
+                    this, [this, dockGuard]() { if (dockGuard) toggleDockFloating(dockGuard); });
+    menu->addAction(tr("Redock All Floating Panels"), this, &MainWindow::redockAllFloatingPanels);
+    menu->popup(ce->globalPos());
     return true;
   }
   return false;
 }
+
+namespace {
+class ElidingStatusLabel final : public QLabel {
+ public:
+  using QLabel::QLabel;
+  QSize minimumSizeHint() const override { return QSize(0, QLabel::minimumSizeHint().height()); }
+ protected:
+  void resizeEvent(QResizeEvent* e) override {
+    QLabel::resizeEvent(e);
+    setProperty("gl_elided_text", fontMetrics().elidedText(text(), Qt::ElideRight, (std::max)(0, contentsRect().width())));
+  }
+  void paintEvent(QPaintEvent*) override {
+    QPainter p(this);
+    QStyleOption opt;
+    opt.initFrom(this);
+    const QString elided = fontMetrics().elidedText(text(), Qt::ElideRight, (std::max)(0, contentsRect().width()));
+    style()->drawItemText(&p, contentsRect(), static_cast<int>(alignment()), opt.palette, isEnabled(), elided, foregroundRole());
+  }
+};
+}  // namespace
 
 /** @brief Constructs status bar telemetry, Vim mode indicator, and Git branch labels. */
 void MainWindow::setupStatusBar() {
@@ -431,8 +452,12 @@ void MainWindow::setupStatusBar() {
   bar->setObjectName(QStringLiteral("cutterStatusBar"));
   bar->setSizeGripEnabled(false); bar->setContentsMargins(6, 0, 6, 0);
   if (m_currentSeekOrPc == QStringLiteral("0x00000000") || m_currentSeekOrPc.isEmpty()) m_currentSeekOrPc = QStringLiteral("—");
-  m_statusTelemetryLabel = new QLabel(bar); m_statusTelemetryLabel->setObjectName(QStringLiteral("cutterStatusTelemetry"));
-  m_statusTelemetryLabel->setAlignment(Qt::AlignVCenter | Qt::AlignLeft); bar->addPermanentWidget(m_statusTelemetryLabel, 1);
+  m_statusTelemetryLabel = new ElidingStatusLabel(bar);
+  m_statusTelemetryLabel->setObjectName(QStringLiteral("cutterStatusTelemetry"));
+  m_statusTelemetryLabel->setAlignment(Qt::AlignVCenter | Qt::AlignLeft);
+  m_statusTelemetryLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  m_statusTelemetryLabel->setMinimumWidth(0);
+  bar->addWidget(m_statusTelemetryLabel, 1);
 
   m_statusVimPendingLabel = new QLabel(bar); m_statusVimPendingLabel->setObjectName(QStringLiteral("statusVimPendingKeys"));
   m_statusVimPendingLabel->setVisible(false); bar->addPermanentWidget(m_statusVimPendingLabel, 0);
@@ -453,32 +478,21 @@ void MainWindow::setupStatusBar() {
   updateVimStatusIndicator();
 }
 
-/**
- * @brief Checks if backward history traversal is possible.
- * @return True if previous address entries exist in the history stack.
- */
+/** @brief Returns true if backward address history traversal is possible. */
 bool MainWindow::canNavigateBack() const { return m_seekHistoryIndex > 0; }
 
-/**
- * @brief Checks if forward history traversal is possible.
- * @return True if forward address entries exist beyond current index.
- */
+/** @brief Returns true if forward address history traversal is possible. */
 bool MainWindow::canNavigateForward() const {
   return m_seekHistoryIndex >= 0 && m_seekHistoryIndex + 1 < m_seekHistory.size();
 }
 
-/**
- * @brief Synchronizes enabled/disabled state of toolbar navigation buttons.
- */
+/** @brief Synchronizes enabled/disabled state of toolbar navigation buttons. */
 void MainWindow::updateNavigationButtons() {
   if (m_navBackBtn) m_navBackBtn->setEnabled(canNavigateBack());
   if (m_navForwardBtn) m_navForwardBtn->setEnabled(canNavigateForward());
 }
 
-/**
- * @brief Navigates backward in the address seek history stack.
- * @return True if previous address was reached and synchronized.
- */
+/** @brief Navigates backward in the address seek history stack. */
 bool MainWindow::navigateBack() {
   if (!canNavigateBack()) return false;
   --m_seekHistoryIndex;
@@ -489,10 +503,7 @@ bool MainWindow::navigateBack() {
   return ok;
 }
 
-/**
- * @brief Navigates forward in the address seek history stack.
- * @return True if next address was reached and synchronized.
- */
+/** @brief Navigates forward in the address seek history stack. */
 bool MainWindow::navigateForward() {
   if (!canNavigateForward()) return false;
   ++m_seekHistoryIndex;
@@ -503,20 +514,13 @@ bool MainWindow::navigateForward() {
   return ok;
 }
 
-/**
- * @brief Returns the ordered list of bottom tool-window icon rail group identifiers.
- * @return List containing {"Debug", "MPI", "Terminal", "Docs"}.
- */
+/** @brief Returns the ordered list of bottom tool-window icon rail group identifiers. */
 QStringList MainWindow::bottomToolGroups() const {
   return {QStringLiteral("Debug"), QStringLiteral("MPI"),
           QStringLiteral("Terminal"), QStringLiteral("Docs")};
 }
 
-/**
- * @brief Maps a BottomConsoleTabs index to its parent tool-window rail group name.
- * @param tabIndex Zero-based tab index inside m_bottomTabs.
- * @return Group identifier ("Debug", "MPI", "Terminal", or "Docs"), or empty if out of range.
- */
+/** @brief Maps a BottomConsoleTabs index to its parent tool-window rail group name. */
 QString MainWindow::bottomToolGroupForTabIndex(int tabIndex) const {
   if (!m_bottomTabs || tabIndex < 0 || tabIndex >= m_bottomTabs->count()) return {};
   const QWidget* page = m_bottomTabs->widget(tabIndex);
@@ -587,9 +591,9 @@ void MainWindow::activateBottomTab(QWidget* page) {
     const QList<int> sizes = mainVertSplitter->sizes();
     const int bottomH = sizes.value(1);
     if (bottomH < 180) {
-      const int totalH = std::max(mainVertSplitter->height(), sizes.value(0) + bottomH);
-      const int targetBottom = std::max(260, totalH * 32 / 100);
-      const int targetTop = std::max(240, totalH - targetBottom);
+      const int totalH = (std::max)(mainVertSplitter->height(), sizes.value(0) + bottomH);
+      const int targetBottom = (std::max)(260, totalH * 32 / 100);
+      const int targetTop = (std::max)(240, totalH - targetBottom);
       mainVertSplitter->setSizes({targetTop, targetBottom});
     }
   }
@@ -722,7 +726,10 @@ QWidget* MainWindow::createProgramOutputTab() {
   auto* page = new QWidget(m_bottomTabs); page->setObjectName(QStringLiteral("ProgramOutputDock")); auto* lay = new QVBoxLayout(page); lay->setContentsMargins(0, 0, 0, 0); lay->setSpacing(0);
   auto* bar = new QWidget(page); bar->setFixedHeight(28); auto* hb = new QHBoxLayout(bar); hb->setContentsMargins(6, 2, 6, 2); hb->setSpacing(6);
   m_programLaunchCommandEdit = new QLineEdit(bar); m_programLaunchCommandEdit->setObjectName(QStringLiteral("programLaunchCommandEdit")); m_programLaunchCommandEdit->setReadOnly(true);
-  auto* copyBtn = new QPushButton(tr("COPY"), bar); auto* clearBtn = new QPushButton(tr("CLEAR"), bar); m_programOutputRankFilter = new QComboBox(bar); m_programOutputRankFilter->addItem(QStringLiteral("All Ranks"), -1);
+  m_programLaunchCommandEdit->setToolTip(tr("Resolved MPI / debugger launch command for the current session"));
+  auto* copyBtn = new QPushButton(tr("Copy Cmd"), bar); copyBtn->setObjectName(QStringLiteral("programOutputCopyCmdBtn")); copyBtn->setToolTip(tr("Copy launch command to clipboard"));
+  auto* clearBtn = new QPushButton(tr("Clear"), bar); clearBtn->setObjectName(QStringLiteral("programOutputClearBtn")); clearBtn->setToolTip(tr("Clear program output log"));
+  m_programOutputRankFilter = new QComboBox(bar); m_programOutputRankFilter->addItem(QStringLiteral("All Ranks"), -1); m_programOutputRankFilter->setToolTip(tr("Filter program stdout/stderr by MPI rank"));
   hb->addWidget(new QLabel(tr("CMD:"), bar)); hb->addWidget(m_programLaunchCommandEdit, 1); hb->addWidget(copyBtn); hb->addWidget(m_programOutputRankFilter); hb->addWidget(clearBtn);
   m_programOutputView = new QPlainTextEdit(page); m_programOutputView->setObjectName(QStringLiteral("programOutputView")); m_programOutputView->setReadOnly(true);
   // Disable undo/redo and wrapping and coalesce burst inserts at 60 FPS so 8-rank stdout never jitters.
@@ -749,7 +756,7 @@ void MainWindow::syncProgramOutputForLaunch(int rankCount) {
   if (m_programLaunchCommandEdit && m_coordinator) m_programLaunchCommandEdit->setText(m_coordinator->lastLaunchCommandSummary());
   if (!m_programOutputRankFilter) return;
   m_programOutputRankFilter->blockSignals(true); m_programOutputRankFilter->clear(); m_programOutputRankFilter->addItem(QStringLiteral("All Ranks"), -1);
-  for (int r = 0; r < std::max(1, rankCount); ++r) { m_programOutputRankFilter->addItem(QStringLiteral("Rank %1").arg(r), r); } m_programOutputRankFilter->blockSignals(false);
+  for (int r = 0; r < (std::max)(1, rankCount); ++r) { m_programOutputRankFilter->addItem(QStringLiteral("Rank %1").arg(r), r); } m_programOutputRankFilter->blockSignals(false);
   m_programOutputRankFilter->setVisible(rankCount > 1);
 }
 /** @brief Queues one or more cleaned rank stdout/stderr lines and arms the 16ms coalescing timer. */
@@ -761,7 +768,7 @@ void MainWindow::appendProgramOutput(int rank, const QString& text, bool isError
     const QString fmt = (rank < 0)
                             ? (clean.startsWith(QLatin1Char('[')) ? clean : QStringLiteral("[Diagnostics] %1").arg(clean))
                             : QStringLiteral("[Rank %1%2] %3").arg(rank).arg(isError ? QStringLiteral(" stderr") : QString()).arg(clean);
-    m_programOutputLines.append(qMakePair(rank, fmt));
+    m_programOutputLines.append(std::make_pair(rank, fmt));
     if (m_programOutputView && (filterRank < 0 || rank < 0 || filterRank == rank)) { m_pendingProgramOutputBatch.append(fmt); queued = true; }
   }
   // Cap retained line history and start the single-shot 60 FPS flush timer once per burst.

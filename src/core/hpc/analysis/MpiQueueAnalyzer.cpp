@@ -27,6 +27,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QRegularExpression>
+#include <utility>
 
 #ifndef GRIDLOCK_PMPI_BUILD_SO
 #define GRIDLOCK_PMPI_BUILD_SO ""
@@ -137,19 +138,20 @@ MpiQueueAnalyzer::MpiQueueAnalyzer(::IBackendCoordinator* coordinator, QObject* 
 }
 
 MpiQueueAnalyzer::~MpiQueueAnalyzer() {
-  if (!m_shmPrefix.isEmpty()) cleanupSharedMemorySession(m_shmPrefix);
+  if (m_ownsShmPrefix && !m_shmPrefix.isEmpty()) cleanupSharedMemorySession(m_shmPrefix);
 }
 
 void MpiQueueAnalyzer::setCoordinator(::IBackendCoordinator* coordinator) {
   if (m_coordinator == coordinator) return;
   if (m_coordinator) QObject::disconnect(m_coordinator, nullptr, this, nullptr);
+  m_pendingMpirEvalTokens.clear();
   m_coordinator = coordinator;
   if (!m_coordinator) return;
 
   connect(m_coordinator, &::IBackendCoordinator::stackTraceUpdated, this,
           [this](int rankId, const QVector<::StackFrameEntry>&) {
             if (!m_shmPrefix.isEmpty()) {
-              (void)ingestSharedMemorySession(m_shmPrefix, std::max(8, m_coordinator ? m_coordinator->processCount() : 8));
+              (void)ingestSharedMemorySession(m_shmPrefix, (std::max)(8, m_coordinator ? m_coordinator->processCount() : 8));
             } else {
               probeRankViaGdb(rankId);
             }
@@ -160,11 +162,11 @@ void MpiQueueAnalyzer::setCoordinator(::IBackendCoordinator* coordinator) {
     connect(gdb, &gridlock::GdbRankCoordinator::rankStateChanged, this,
             [this, gdb](int rankId, const gridlock::RankState& st) {
               if (!gdb->activePmpiShmPrefix().isEmpty() && m_shmPrefix != gdb->activePmpiShmPrefix()) {
-                m_shmPrefix = gdb->activePmpiShmPrefix();
+                setSharedMemoryPrefix(gdb->activePmpiShmPrefix());
               }
               if (st.isStopped() || st.isFinalizing()) {
                 if (!m_shmPrefix.isEmpty()) {
-                  (void)ingestSharedMemorySession(m_shmPrefix, std::max(8, gdb->processCount()));
+                  (void)ingestSharedMemorySession(m_shmPrefix, (std::max)(8, gdb->processCount()));
                 }
                 if (st.isFinalizing()) markRankFinalizing(rankId);
                 else markRankPaused(rankId);
@@ -174,7 +176,7 @@ void MpiQueueAnalyzer::setCoordinator(::IBackendCoordinator* coordinator) {
             [this](int rankId, int token, bool ok, const QString& val) {
               if (!m_pendingMpirEvalTokens.contains(token)) return;
               const auto meta = m_pendingMpirEvalTokens.take(token);
-              if (!ok || val.trimmed().isEmpty() || val.contains(QStringLiteral("0x0"))) return;
+              if (!ok || isNullOrErrorMpirEval(val)) return;
               const QString prefix = meta.second ? QStringLiteral("UNEXPECTED ") : QStringLiteral("POSTED ");
               ingestMpirQueueDump(rankId, prefix + val);
             });
@@ -205,18 +207,24 @@ QString MpiQueueAnalyzer::resolvePmpiLibraryPath() {
 }
 
 QString MpiQueueAnalyzer::beginSharedMemorySession() {
-  if (!m_shmPrefix.isEmpty()) cleanupSharedMemorySession(m_shmPrefix);
+  if (m_ownsShmPrefix && !m_shmPrefix.isEmpty()) cleanupSharedMemorySession(m_shmPrefix);
   sweepStaleSharedMemorySegments();
   static std::atomic<uint32_t> s_seq{1u};
   m_shmPrefix = QStringLiteral("/gridlock_pmpi_%1_%2_%3")
                     .arg(::getuid()).arg(QCoreApplication::applicationPid()).arg(s_seq.fetch_add(1u));
+  m_ownsShmPrefix = true;
   m_rankStates.clear();
   m_cachedSnapshot = {};
   return m_shmPrefix;
 }
 
 void MpiQueueAnalyzer::setSharedMemoryPrefix(const QString& shmPrefix) {
-  m_shmPrefix = shmPrefix.trimmed();
+  const QString cleaned = shmPrefix.trimmed();
+  if (m_ownsShmPrefix && !m_shmPrefix.isEmpty() && m_shmPrefix != cleaned) {
+    cleanupSharedMemorySession(m_shmPrefix);
+  }
+  m_shmPrefix = cleaned;
+  m_ownsShmPrefix = false;
 }
 
 void MpiQueueAnalyzer::cleanupSharedMemorySession(const QString& shmPrefix) {
@@ -261,15 +269,33 @@ void MpiQueueAnalyzer::resolveCallsiteIfNeeded(const QString& modulePath, uint64
                                                uint64_t rawPc, QString& ioFile, int& ioLine,
                                                QString& ioFunc) const {
   if (!ioFile.isEmpty() && ioLine > 0) return;
+  const QString cacheKey = QStringLiteral("%1|%2|%3")
+                               .arg(modulePath)
+                               .arg(elfOffset, 0, 16)
+                               .arg(rawPc, 0, 16);
+  if (const auto cached = m_callsiteCache.constFind(cacheKey); cached != m_callsiteCache.constEnd()) {
+    if (!cached->first.isEmpty()) ioFile = cached->first;
+    if (cached->second > 0) ioLine = cached->second;
+    return;
+  }
+  auto storeCache = [&](const QString& file, int line) {
+    if (m_callsiteCache.size() >= 4096) m_callsiteCache.clear();
+    m_callsiteCache.insert(cacheKey, {file, line});
+  };
   if (!modulePath.isEmpty() && QFileInfo::exists(modulePath) && hpc::LibdwDwarfReader::isAvailable()) {
-    hpc::LibdwDwarfReader reader(modulePath);
-    if (reader.isValid()) {
+    auto it = m_dwarfReaders.find(modulePath);
+    if (it == m_dwarfReaders.end()) {
+      if (m_dwarfReaders.size() >= 32u) m_dwarfReaders.clear();
+      it = m_dwarfReaders.emplace(modulePath, std::make_unique<hpc::LibdwDwarfReader>(modulePath)).first;
+    }
+    if (it->second && it->second->isValid()) {
       for (uint64_t addr : {elfOffset, rawPc}) {
         if (addr == 0ULL) continue;
-        const auto loc = reader.addressToLine(addr);
+        const auto loc = it->second->addressToLine(addr);
         if (!loc.filePath.isEmpty() && loc.line > 0) {
           ioFile = loc.filePath;
           ioLine = loc.line;
+          storeCache(ioFile, ioLine);
           return;
         }
       }
@@ -281,11 +307,13 @@ void MpiQueueAnalyzer::resolveCallsiteIfNeeded(const QString& modulePath, uint64
       if (const auto loc = m_elfInspector->addressToSourceLocation(addr); loc.isValid()) {
         ioFile = loc.filePath;
         ioLine = loc.line;
+        storeCache(ioFile, ioLine);
         return;
       }
     }
   }
   if (ioFile.isEmpty() && !modulePath.isEmpty()) ioFile = modulePath;
+  storeCache(ioFile, ioLine);
   (void)ioFunc;
 }
 
@@ -295,7 +323,7 @@ bool MpiQueueAnalyzer::ingestSharedMemorySession(const QString& shmPrefix, int m
   const QString posixPrefix = clean.startsWith(QLatin1Char('/')) ? clean : (QLatin1Char('/') + clean);
   bool anyLoaded = false;
 
-  for (int r = 0; r < std::max(1, maxRanks); ++r) {
+  for (int r = 0; r < (std::max)(1, maxRanks); ++r) {
     const QByteArray segName = QStringLiteral("%1_r%2").arg(posixPrefix).arg(r).toUtf8();
     const int fd = ::shm_open(segName.constData(), O_RDONLY, 0600);
     if (fd < 0) continue;
@@ -308,29 +336,41 @@ bool MpiQueueAnalyzer::ingestSharedMemorySession(const QString& shmPrefix, int m
     ::close(fd);
     if (mapped == MAP_FAILED) continue;
 
-    gridlock_pmpi_rank_shm_t copy{};
+    gridlock_pmpi_rank_shm_t copy = {};
+    bool consistent = false;
+    const auto* shmSeg = static_cast<const gridlock_pmpi_rank_shm_t*>(mapped);
     for (int attempt = 0; attempt < 4; ++attempt) {
-      const uint32_t seq1 = __atomic_load_n(&static_cast<const gridlock_pmpi_rank_shm_t*>(mapped)->seq, __ATOMIC_ACQUIRE);
+      const uint32_t seq1 = __atomic_load_n(&shmSeg->seq, __ATOMIC_ACQUIRE);
+      if ((seq1 & 1u) != 0u) continue;
       std::memcpy(&copy, mapped, sizeof(copy));
-      const uint32_t seq2 = __atomic_load_n(&static_cast<const gridlock_pmpi_rank_shm_t*>(mapped)->seq, __ATOMIC_ACQUIRE);
-      if (seq1 == seq2 && (seq1 & 1u) == 0u) break;
+      std::atomic_thread_fence(std::memory_order_acquire);
+      const uint32_t seq2 = __atomic_load_n(&shmSeg->seq, __ATOMIC_ACQUIRE);
+      if (seq1 == seq2) {
+        consistent = true;
+        break;
+      }
     }
     ::munmap(mapped, sizeof(gridlock_pmpi_rank_shm_t));
+    if (!consistent) continue;
     if (copy.magic != GRIDLOCK_PMPI_SHM_MAGIC || copy.version != GRIDLOCK_PMPI_SHM_VERSION) continue;
     anyLoaded = true;
 
     PerRankQueueState state;
     state.finalizingFlagged = (copy.in_finalize != 0u);
     const uint32_t limit = std::min<uint32_t>(copy.slot_count, GRIDLOCK_PMPI_MAX_SLOTS);
+    const auto boundedUtf8 = [](const char* buf, size_t maxLen) {
+      return QString::fromUtf8(buf, static_cast<qsizetype>(::strnlen(buf, maxLen)));
+    };
     for (uint32_t i = 0u; i < limit; ++i) {
       const auto& s = copy.entries[i];
       if (s.state == GRIDLOCK_PMPI_SLOT_EMPTY || s.state == GRIDLOCK_PMPI_SLOT_COMPLETED) continue;
 
       QString file;
       int line = 0;
-      QString func = QString::fromUtf8(s.func_utf8);
-      const QString mod = QString::fromUtf8(s.module_utf8);
-      const QString comm = s.comm_utf8[0] ? QString::fromUtf8(s.comm_utf8) : QStringLiteral("MPI_COMM_WORLD");
+      QString func = boundedUtf8(s.func_utf8, sizeof(s.func_utf8));
+      const QString mod = boundedUtf8(s.module_utf8, sizeof(s.module_utf8));
+      const QString comm = s.comm_utf8[0] ? boundedUtf8(s.comm_utf8, sizeof(s.comm_utf8))
+                                          : QStringLiteral("MPI_COMM_WORLD");
       resolveCallsiteIfNeeded(mod, s.elf_offset, s.caller_pc, file, line, func);
 
       const bool isSend = (s.op_kind == GRIDLOCK_PMPI_OP_ISEND || s.op_kind == GRIDLOCK_PMPI_OP_SEND);
@@ -381,38 +421,60 @@ bool MpiQueueAnalyzer::ingestSharedMemorySession(const QString& shmPrefix, int m
   return anyLoaded;
 }
 
+bool MpiQueueAnalyzer::isNullOrErrorMpirEval(const QString& value) {
+  const QString trimmed = value.trimmed();
+  if (trimmed.isEmpty()) return true;
+  static const QRegularExpression kNullRe(
+      QStringLiteral(R"(^(?:\([^)]+\)\s*)?(?:0x0+|0|NULL|nullptr)$)"),
+      QRegularExpression::CaseInsensitiveOption);
+  if (kNullRe.match(trimmed).hasMatch()) return true;
+  return trimmed.startsWith(QStringLiteral("<error"), Qt::CaseInsensitive) ||
+         trimmed.startsWith(QStringLiteral("No symbol"), Qt::CaseInsensitive) ||
+         trimmed.startsWith(QStringLiteral("Cannot access"), Qt::CaseInsensitive) ||
+         trimmed.startsWith(QStringLiteral("Attempt to"), Qt::CaseInsensitive);
+}
+
 void MpiQueueAnalyzer::ingestMpirQueueDump(int rank, const QString& rawDump) {
   QVector<MpiQueueEntry> posted, unexpected, sends;
-  static const QRegularExpression kvRe(QStringLiteral(R"(([A-Za-z_]+)=([^\s,;]+))"));
+  bool touchedPosted = false;
+  bool touchedUnexpected = false;
+  bool touchedSends = false;
+  static const QRegularExpression kvRe(QStringLiteral(R"(([A-Za-z_]+)\s*=\s*([^\s,;{}]+))"));
   for (const QString& rawLine : rawDump.split(QRegularExpression(QStringLiteral("[\\r\\n]+")), Qt::SkipEmptyParts)) {
     const QString line = rawLine.trimmed();
     if (line.isEmpty()) continue;
     MpiQueueCategory cat = MpiQueueCategory::PostedReceive;
     if (line.contains(QStringLiteral("unexpected"), Qt::CaseInsensitive)) {
       cat = MpiQueueCategory::UnexpectedMessage;
+      touchedUnexpected = true;
     } else if (line.startsWith(QStringLiteral("SEND"), Qt::CaseInsensitive) ||
                line.startsWith(QStringLiteral("ACTIVE_SEND"), Qt::CaseInsensitive)) {
       cat = MpiQueueCategory::ActiveSend;
-    } else if (!line.contains(QStringLiteral("posted"), Qt::CaseInsensitive)) {
+      touchedSends = true;
+    } else if (line.contains(QStringLiteral("posted"), Qt::CaseInsensitive)) {
+      touchedPosted = true;
+    } else {
       continue;
     }
 
     int peer = -1, tag = 0, srcLine = 0;
     uint64_t bytes = 0, req = 0, pc = 0;
     QString comm = QStringLiteral("MPI_COMM_WORLD"), file;
+    bool hasAnyField = false;
     auto it = kvRe.globalMatch(line);
     while (it.hasNext()) {
       const auto m = it.next();
       const QString k = m.captured(1).toLower(), v = m.captured(2);
-      if (k == QStringLiteral("peer") || k == QStringLiteral("src") || k == QStringLiteral("dst") || k == QStringLiteral("rank")) peer = v.toInt();
-      else if (k == QStringLiteral("tag")) tag = v.toInt();
-      else if (k == QStringLiteral("bytes") || k == QStringLiteral("length") || k == QStringLiteral("size")) bytes = parseHexOrDecU64(v);
-      else if (k == QStringLiteral("comm") || k == QStringLiteral("context_id")) comm = v;
-      else if (k == QStringLiteral("req") || k == QStringLiteral("request")) req = parseHexOrDecU64(v);
-      else if (k == QStringLiteral("pc")) pc = parseHexOrDecU64(v);
-      else if (k == QStringLiteral("file")) file = v;
-      else if (k == QStringLiteral("line")) srcLine = v.toInt();
+      if (k == QStringLiteral("peer") || k == QStringLiteral("src") || k == QStringLiteral("dst") || k == QStringLiteral("rank")) { peer = v.toInt(); hasAnyField = true; }
+      else if (k == QStringLiteral("tag")) { tag = v.toInt(); hasAnyField = true; }
+      else if (k == QStringLiteral("bytes") || k == QStringLiteral("length") || k == QStringLiteral("size")) { bytes = parseHexOrDecU64(v); hasAnyField = true; }
+      else if (k == QStringLiteral("comm") || k == QStringLiteral("context_id")) { comm = v; hasAnyField = true; }
+      else if (k == QStringLiteral("req") || k == QStringLiteral("request")) { req = parseHexOrDecU64(v); hasAnyField = true; }
+      else if (k == QStringLiteral("pc")) { pc = parseHexOrDecU64(v); hasAnyField = true; }
+      else if (k == QStringLiteral("file")) { file = v; hasAnyField = true; }
+      else if (k == QStringLiteral("line")) { srcLine = v.toInt(); hasAnyField = true; }
     }
+    if (!hasAnyField) continue;
     const QString prim = (cat == MpiQueueCategory::PostedReceive)       ? QStringLiteral("MPI_Irecv")
                          : (cat == MpiQueueCategory::UnexpectedMessage) ? QStringLiteral("MPIR_Unexpected")
                                                                         : QStringLiteral("MPI_Isend");
@@ -422,16 +484,30 @@ void MpiQueueAnalyzer::ingestMpirQueueDump(int rank, const QString& rawDump) {
     else if (cat == MpiQueueCategory::UnexpectedMessage) unexpected.push_back(std::move(e));
     else sends.push_back(std::move(e));
   }
-  setRankQueueEntries(rank, posted, unexpected, sends);
+  if (!touchedPosted && !touchedUnexpected && !touchedSends) return;
+  auto& st = m_rankStates[rank];
+  if (touchedPosted) {
+    st.explicitPostedRecvs = std::move(posted);
+    for (auto& e : st.explicitPostedRecvs) { e.rank = rank; e.category = MpiQueueCategory::PostedReceive; }
+  }
+  if (touchedUnexpected) {
+    st.explicitUnexpected = std::move(unexpected);
+    for (auto& e : st.explicitUnexpected) { e.rank = rank; e.category = MpiQueueCategory::UnexpectedMessage; }
+  }
+  if (touchedSends) {
+    st.explicitActiveSends = std::move(sends);
+    for (auto& e : st.explicitActiveSends) { e.rank = rank; e.category = MpiQueueCategory::ActiveSend; }
+  }
+  recomputeAnalysis();
 }
 
 void MpiQueueAnalyzer::probeRankViaGdb(int rank) {
   auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator.data());
   if (!gdb) return;
   if (const int t = gdb->requestPluginExpressionEval(rank, QStringLiteral("*MPIR_Recvq_posted_head_ptr")); t > 0)
-    m_pendingMpirEvalTokens.insert(t, qMakePair(rank, false));
+    m_pendingMpirEvalTokens.insert(t, std::make_pair(rank, false));
   if (const int t = gdb->requestPluginExpressionEval(rank, QStringLiteral("*MPIR_Recvq_unexpected_head_ptr")); t > 0)
-    m_pendingMpirEvalTokens.insert(t, qMakePair(rank, true));
+    m_pendingMpirEvalTokens.insert(t, std::make_pair(rank, true));
 }
 
 void MpiQueueAnalyzer::setRankQueueEntries(int rank,
@@ -677,10 +753,14 @@ MpiQueueSnapshot MpiQueueAnalyzer::snapshot(int rankFilter) const {
 
 void MpiQueueAnalyzer::clear() {
   if (!m_shmPrefix.isEmpty()) {
-    cleanupSharedMemorySession(m_shmPrefix);
+    if (m_ownsShmPrefix) cleanupSharedMemorySession(m_shmPrefix);
     m_shmPrefix.clear();
   }
+  m_ownsShmPrefix = false;
+  m_pendingMpirEvalTokens.clear();
   m_rankStates.clear();
+  m_dwarfReaders.clear();
+  m_callsiteCache.clear();
   m_cachedSnapshot = {};
   emit queuesUpdated();
 }

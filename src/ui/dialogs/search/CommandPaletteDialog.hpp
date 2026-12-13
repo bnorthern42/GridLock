@@ -24,6 +24,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QShowEvent>
 #include <QSplitter>
 #include <QString>
@@ -84,6 +85,17 @@ public:
     static int fuzzyScore(const QString& pattern, const QString& candidate,
                           QVector<int>* matchedIndices = nullptr);
 
+    /** @brief Uniform strict-weak-ordering comparator for mixed static/dynamic palette hits. */
+    static bool compareScoredOrder(int scoreA, qsizetype titleLenA, bool isDynamicA, int indexA,
+                                   int scoreB, qsizetype titleLenB, bool isDynamicB, int indexB,
+                                   bool hasQuery) noexcept;
+
+    /** @brief Computes the dynamic category pill width for @p baseFont so 5-letter tags never clip. */
+    static int computeCategoryTagWidth(const QFont& baseFont, Category category = Category::Theme);
+
+    /** @brief Returns true while an async workspace text search is pending or running. */
+    bool isTextSearchActive() const;
+
     void setItems(const QVector<PaletteItem>& items);
     void addItem(const PaletteItem& item);
     void clearItems();
@@ -115,6 +127,7 @@ public:
     QListWidget* resultsList() const { return m_resultsList; }
     QWidget* headerBar() const { return m_headerBar; }
     QToolButton* sizePresetButton() const { return m_sizePresetBtn; }
+    QToolButton* previewToggleButton() const { return m_previewToggleBtn; }
     QToolButton* closeButton() const { return m_closeBtn; }
     QToolButton* openInFindInFilesButton() const { return m_openInFindDockBtn; }
     QToolButton* caseSensitiveButton() const { return m_caseSensitiveBtn; }
@@ -139,8 +152,9 @@ public:
     void reloadStyle();
 
 signals:
-    void openInFindInFilesRequested(const QString& query, bool caseSensitive,
-                                    bool wholeWord, bool regex, bool focusReplace);
+    void openInFindInFilesRequested(const QString& query,
+                                    const gridlock::core::utils::SearchMatchOptions& options,
+                                    gridlock::core::utils::FindFocusTarget focusTarget);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -158,10 +172,26 @@ private:
         bool isDynamic = false;
     };
 
+    enum class TextSearchMode : uint8_t {
+        None = 0,
+        Deferred = 1,
+        Immediate = 2,
+    };
+
+    struct PreviewLoadResult {
+        QString header;
+        QString text;
+        int highlightBlock = -1;
+        bool isSnippet = false;
+    };
+
     void installResultItemDelegate();
+    void initAsyncPreviewPipeline();
+    void startAsyncPreviewForRow(int row);
+    void applyPreviewResult(const PreviewLoadResult& res);
     void syncScopeTabButtons(Scope visualScope);
     void updateScopeTabHeights();
-    void refreshFilteredResults(bool scheduleTextSearch = true, bool immediateTextSearch = false);
+    void refreshFilteredResults(TextSearchMode textSearchMode = TextSearchMode::Deferred);
     void launchAsyncTextSearch(const QString& query, Scope effectiveScope, int maxResults,
                                const gridlock::core::utils::SearchMatchOptions& options);
     void setInvalidRegexState(const QString& errorMessage);
@@ -195,7 +225,7 @@ private:
     QPlainTextEdit* m_previewEdit = nullptr;
 
     gridlock::core::utils::SearchEverywhereEngine m_engine;
-    MainWindow* m_boundMainWindow = nullptr;
+    QPointer<MainWindow> m_boundMainWindow;
     QString m_activeWorkspaceRoot;
     QString m_indexedFilesRoot;
     QStringList m_indexedRelFiles;
@@ -221,6 +251,9 @@ private:
     uint64_t m_inFlightFileIndexGen = 0;
     QString m_inFlightFileIndexRoot;
     QSet<QString> m_inFlightRecentFileSet;
+    QTimer* m_previewDebounceTimer = nullptr;
+    uint64_t m_previewGeneration = 0;
+    int m_pendingPreviewRow = -1;
 };
 
 namespace dialogs {

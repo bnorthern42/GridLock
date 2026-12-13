@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <memory>
 #include <optional>
 
@@ -34,10 +35,10 @@ class QtAdvancedStylesheet;
 
 namespace gridlock::core::managers {
 
-/** @brief Polarity classification for workstation themes. */
+// Light or dark polarity classification for workstation themes.
 enum class ThemePolarity { Dark, Light };
 
-/** @brief Identifiers for GridLock's 19 built-in workstation themes. */
+// Built-in identifiers for GridLock's curated workstation theme catalog.
 enum class BuiltinThemeId {
     GridlockSlate,
     GridlockObsidian,
@@ -60,106 +61,169 @@ enum class BuiltinThemeId {
     HighContrastLight,
 };
 
-/**
- * @brief Singleton manager controlling application-wide QSS themes and font sizing.
- */
+// Process-wide singleton managing application QSS themes, WCAG palettes, and typography.
+// Coordinates `QtAdvancedStylesheet` XML palettes with GridLock's high-density
+// workstation QSS overlay and broadcasts `themeModeChanged` on live switches.
+// Mutating methods (`initialize`, `applyTheme`, `setTheme`, `setDarkMode`,
+// `applyThemeAndFonts`) must run on the GUI thread. Typography reads (`uiFont`,
+// `codeFont`) cache `QSettings` values keyed by `(path, mtime, size, epoch)`
+// using an atomic `s_typographyEpoch` counter to avoid per-paint INI I/O.
 class ThemeManager : public QObject {
     Q_OBJECT
 public:
-    /** @brief Returns the process-wide ThemeManager singleton instance. */
+    // Returns the process-wide `ThemeManager` singleton instance.
     static ThemeManager& instance();
 
-    /** @brief Loads the persisted theme and font size from QSettings and applies the global QSS. */
+    // Loads persisted theme and font preferences and applies the global QSS to `qApp`.
     void initialize();
 
-    /** @brief Returns the list of available QtAdvancedStylesheet theme names. */
-    QStringList getAvailableThemes() const;
-
-    /** @brief Returns the 19 curated GridLock workstation theme identifiers (13 dark, 6 light). */
+    // Returns the curated workstation theme identifiers (including high-contrast themes).
     QStringList availableThemeIds() const;
 
-    /** @brief Alias returning the 19 curated GridLock workstation theme identifiers. */
+    // Alias returning `availableThemeIds()`.
     QStringList availableThemes() const { return availableThemeIds(); }
 
-    /**
-     * @struct ThemeMetadata
-     * @brief Summary metadata for a registered workstation theme.
-     */
+    // Summary catalog metadata for a registered workstation theme.
     struct ThemeMetadata {
+        // Canonical serialized theme ID (e.g., `"tokyo_night"`).
         QString id;
+        // Human-readable title displayed in Preferences and Command Palette.
         QString displayName;
+        // Five `#RRGGBB` preview swatches: canvas, header, border, accent, text.
         QStringList swatches;
+        // True when the theme has dark polarity.
         bool isDark = true;
     };
 
-    /** @brief Returns structured metadata for all registered workstation themes. */
+    // Returns structured catalog metadata for every selectable theme.
     QList<ThemeMetadata> availableThemeMetadata() const;
 
-    /** @brief Returns true when the given theme identifier corresponds to a light theme. */
+    // Returns true when `themeId` resolves to a light-polarity theme.
     static bool isLightTheme(const QString& themeId);
 
-    /** @brief Resolves the ThemePolarity (Dark or Light) for a theme identifier. */
+    // Resolves `ThemePolarity::Dark` or `ThemePolarity::Light` for `themeId`.
     static ThemePolarity polarityForTheme(QStringView themeId);
 
-    /** @brief Parses a built-in theme identifier string, or std::nullopt for custom user themes. */
+    // Parses a built-in theme ID string, or returns `std::nullopt` for custom themes.
     static std::optional<BuiltinThemeId> builtinThemeFromString(QStringView themeId) noexcept;
 
-    /** @brief Returns the canonical serialized ID string for a BuiltinThemeId. */
+    // Returns the canonical serialized identifier string for `id`.
     static QString themeIdString(BuiltinThemeId id);
 
-    /** @brief Returns the currently active theme identifier string. */
+    // Returns the currently active theme identifier string.
     QString activeThemeId() const { return m_activeThemeId; }
 
-    /** @brief Maps a theme identifier to its human-readable display title (zero underscores). */
+    // Maps `themeId` to its human-readable display name without underscores.
     static QString themeDisplayName(const QString& themeId);
 
-    /** @brief Returns 5 hex swatch colors (canvas, header, border, accent, text) for a theme ID. */
+    // Returns 5 `#RRGGBB` swatch colors (canvas, header, border, accent, text) for `themeId`.
     static QStringList themeSwatchColors(const QString& themeId);
 
-    /**
-     * @struct ThemePalette
-     * @brief Structured color palette tokens for a workstation theme.
-     */
+    // Semantic `#RRGGBB` color tokens for a workstation theme.
+    // Tokens are normalized at construction so primary text, muted text, selection
+    // text, and accent foregrounds satisfy WCAG 2.1 AA (`>= 4.5:1`) contrast
+    // against their paired backgrounds across both dark and light polarities.
     struct ThemePalette {
+        // Primary editor, table, and viewport background hex.
         QString canvasHex;
+        // Toolbar, tab-bar, and dock header surface hex.
         QString headerHex;
+        // Divider, splitter, and control border hex.
         QString borderHex;
+        // Primary interactive accent and focus-ring hex.
         QString accentHex;
+        // Primary body text foreground hex (`>= 4.5:1` on `canvasHex`).
         QString textHex;
+        // Elevated card, button, and secondary chrome background hex.
         QString surfaceHex;
+        // Text input and combo-box field background hex.
         QString inputHex;
+        // Interactive hover fill hex.
         QString hoverHex;
+        // Selected row or text highlight background hex.
         QString selectionBgHex;
+        // Foreground text hex paired with `selectionBgHex`.
         QString selectionTextHex;
+        // Secondary caption and placeholder foreground hex (`>= 4.5:1` on `canvasHex`).
         QString mutedTextHex;
+        // Disabled button and input background hex.
         QString disabledBgHex;
+        // Disabled control text foreground hex.
         QString disabledTextHex;
+        // Semantic success foreground hex.
         QString successHex;
+        // Subtle semantic success tint background hex.
         QString successBgHex;
+        // Semantic warning foreground hex.
         QString warningHex;
+        // Subtle semantic warning tint background hex.
         QString warningBgHex;
+        // Semantic error foreground hex.
         QString errorHex;
+        // Subtle semantic error tint background hex.
         QString errorBgHex;
+        // Semantic informational foreground hex.
         QString infoHex;
+        // Preferred dark ink candidate used by `contrastTextFor`.
         QString contrastDarkTextHex;
+        // Preferred light ink candidate used by `contrastTextFor`.
         QString contrastLightTextHex;
+        // Alternating table/tree row background hex.
         QString altRowHex;
+        // High-contrast text hex guaranteed legible on `accentHex`.
         QString accentTextHex;
+        // True when the palette represents a dark theme.
         bool isDark = true;
 
-        /** @brief Returns a high-contrast foreground hex for an arbitrary background hex. */
+        // Computes WCAG 2.1 linearized sRGB relative luminance in `[0.0, 1.0]`.
+        // Returns `0.0` for invalid `QColor` values.
+        static double wcagRelativeLuminance(const QColor& color) noexcept {
+            if (!color.isValid()) return 0.0;
+            auto linearize = [](double c) noexcept -> double {
+                return (c <= 0.04045) ? (c / 12.92) : std::pow((c + 0.055) / 1.055, 2.4);
+            };
+            return 0.2126 * linearize(color.redF()) +
+                   0.7152 * linearize(color.greenF()) +
+                   0.0722 * linearize(color.blueF());
+        }
+
+        // Computes the WCAG 2.1 contrast ratio (`[1.0, 21.0]`) between `a` and `b`.
+        static double wcagContrastRatio(const QColor& a, const QColor& b) noexcept {
+            const double l1 = wcagRelativeLuminance(a);
+            const double l2 = wcagRelativeLuminance(b);
+            const double hi = (std::max)(l1, l2);
+            const double lo = (std::min)(l1, l2);
+            return (hi + 0.05) / (lo + 0.05);
+        }
+
+        // Selects a foreground `#RRGGBB` achieving `>= 4.5:1` WCAG contrast on `bgHex`.
+        // Prefers `contrastDarkTextHex` or `contrastLightTextHex` based on the
+        // `0.179` relative luminance threshold, falling back to `#000000` or `#ffffff`.
         QString contrastTextFor(const QString& bgHex) const {
-            return (QColor(bgHex).lightness() < 165) ? contrastLightTextHex : contrastDarkTextHex;
+            const QColor bg(bgHex);
+            if (wcagRelativeLuminance(bg) > 0.179) {
+                const QColor darkCandidate(contrastDarkTextHex);
+                if (darkCandidate.isValid() && wcagContrastRatio(bg, darkCandidate) >= 4.5) {
+                    return contrastDarkTextHex;
+                }
+                return QStringLiteral("#000000");
+            }
+            const QColor lightCandidate(contrastLightTextHex);
+            if (lightCandidate.isValid() && wcagContrastRatio(bg, lightCandidate) >= 4.5) {
+                return contrastLightTextHex;
+            }
+            return QStringLiteral("#ffffff");
         }
     };
 
-    /** @brief Returns structured palette tokens for a given theme identifier. */
+    // Returns structured `ThemePalette` tokens for `themeId` (defaults to `gridlock_slate` if unknown).
     static ThemePalette paletteForTheme(const QString& themeId);
 
-    /** @brief Returns structured palette tokens for the currently active workstation theme. */
+    // Returns `ThemePalette` tokens for the currently active workstation theme.
     static ThemePalette activePalette() { return paletteForTheme(instance().activeThemeId()); }
 
-    /** @brief Returns the first installed proportional UI sans family (`Inter`, `Noto Sans`, `Cantarell`, `Ubuntu`, or system general font). */
+    // Resolves the first installed proportional sans-serif UI font family once per process.
+    // Falls back from `Inter`/`Noto Sans`/`Cantarell`/`Ubuntu` to `QFontDatabase::GeneralFont`.
     static QString defaultUiFontFamily() {
         static const QString s_defaultUi = []() {
             const QStringList preferredUiSans = {
@@ -185,15 +249,13 @@ public:
         return s_defaultUi;
     }
 
-    /** @brief Invalidates cached INI typography values after settings or theme updates. */
+    // Bumps the atomic typography cache epoch so subsequent font lookups re-read INI settings.
     static void invalidateTypographyCache() noexcept {
         s_typographyEpoch.fetch_add(1, std::memory_order_relaxed);
     }
 
-    /**
-     * @brief Returns the active proportional UI sans font for workstation chrome, tables, trees, tabs, and toolbars.
-     * @param pointSize Optional point-size override (`<= 0` uses the persisted `appearance/ui_font_size`, defaulting to `10pt`).
-     */
+    // Returns the active proportional UI font for chrome, labels, trees, and toolbars.
+    // Passing `pointSize <= 0` uses the clamped `appearance/ui_font_size` preference (default 10pt).
     static QFont uiFont(qreal pointSize = -1.0) {
         const TypographySnapshot snap = currentTypographySnapshot();
         const qreal effPt = (pointSize > 0.0) ? pointSize : static_cast<qreal>(snap.uiSize);
@@ -203,7 +265,7 @@ public:
         return font;
     }
 
-    /** @brief Returns a QSS `font-family` stack rooted at the active proportional UI sans font. */
+    // Returns a sanitized QSS `font-family` fallback stack rooted at the active UI sans font.
     static QString uiFontCssStack() {
         const TypographySnapshot snap = currentTypographySnapshot();
         return buildCssFontStack(snap.uiFamily,
@@ -212,10 +274,9 @@ public:
                                  QStringLiteral("sans-serif"));
     }
 
-    /**
-     * @brief Returns the active fixed-pitch monospace font strictly for code, disassembly, hex, registers, terminals, and data cells.
-     * @param pointSize Optional point-size override (`<= 0` uses the persisted `appearance/code_font_size`, defaulting to `10pt`).
-     */
+    // Returns the active fixed-pitch monospace font for code, disassembly, hex, registers, and terminals.
+    // Verifies `QFontInfo::fixedPitch()` and falls back to `QFontDatabase::FixedFont` or installed
+    // monospace families when the configured family is missing on the host.
     static QFont codeFont(qreal pointSize = -1.0) {
         const TypographySnapshot snap = currentTypographySnapshot();
         const qreal effPt = (pointSize > 0.0) ? pointSize : static_cast<qreal>(snap.codeSize);
@@ -242,7 +303,7 @@ public:
         return font;
     }
 
-    /** @brief Returns a QSS `font-family` stack rooted at the active monospace code font. */
+    // Returns a sanitized QSS `font-family` fallback stack rooted at the active monospace code font.
     static QString codeFontCssStack() {
         const TypographySnapshot snap = currentTypographySnapshot();
         return buildCssFontStack(snap.codeFamily,
@@ -251,43 +312,46 @@ public:
                                  QStringLiteral("monospace"));
     }
 
-    /** @brief Returns the currently active compiled QSS stylesheet string. */
+    // Returns the compiled QSS stylesheet most recently applied to `qApp`.
     QString currentStyleSheet() const { return m_currentStyleSheet; }
 
-    /** @brief Returns the on-disk QSS cache file path for a given theme identifier. */
+    // Returns the on-disk QSS cache path corresponding to `themeId`.
     QString cachedQssFilePath(const QString& themeId) const;
 
-    /**
-     * @brief Applies a theme by identifier, automatically deriving dark/light polarity from the theme.
-     * @param themeName Curated theme identifier (e.g., "gridlock_slate", "daylight_light", "solarized_light", "catppuccin_latte").
-     */
+    // Applies `themeName`, inferring light/dark polarity automatically.
+    // Pass `persist = false` for live Preferences or UI Showcase previews that revert on cancel.
     void applyTheme(const QString& themeName, bool persist = true);
 
-    /**
-     * @brief Switches the active base theme and reapplies the high-density workstation QSS overlay.
-     * @param themeName Name of the theme (with or without `.xml` suffix).
-     * @param isDark True if the selected theme uses a dark palette.
-     * @param persist True to persist the selected theme to QSettings and ConfigManager.
-     */
-    void setTheme(const QString& themeName, bool isDark = true, bool persist = true);
+    // Controls whether `setTheme` writes the chosen theme back to persistent storage.
+    enum class ThemePersistence : uint8_t {
+        // Persist selection to `QSettings` and `ConfigManager`.
+        Persist = 0,
+        // Apply in memory only without modifying disk settings (used for live previews).
+        Transient = 1
+    };
 
-    /** @brief Re-reads theme and font preferences from QSettings and updates qApp immediately. */
+    // Switches the active theme to `themeName` with explicit `polarity` and `persistence`.
+    // Recompiles the workstation QSS overlay, updates `QApplication::palette()`, and emits `themeModeChanged`.
+    void setTheme(const QString& themeName, ThemePolarity polarity = ThemePolarity::Dark,
+                  ThemePersistence persistence = ThemePersistence::Persist);
+
+    // Re-reads theme and font preferences without clobbering workspace theme overrides, then updates `qApp`.
     void applyThemeAndFonts();
 
-    /** @brief Saves active theme and typography preferences to QSettings and ConfigManager. */
+    // Persists active theme and typography preferences to `QSettings` and `ConfigManager`.
     void savePersistedTheme() const;
 
-    /** @brief Restores active theme from ConfigManager and QSettings, applies it, and returns the theme ID. */
+    // Restores the persisted theme from `ConfigManager`/`QSettings`, applies it, and returns its ID.
     QString loadPersistedTheme();
 
-    /** @brief Returns true when the active workstation theme uses a dark palette. */
+    // Returns true when the active workstation theme has dark polarity.
     bool isDarkMode() const { return m_darkMode; }
 
-    /** @brief Switches between dark-slate (`true`) and high-contrast light (`false`) workstation palettes. */
+    // Switches between dark (`true`) and light (`false`) workstation polarity.
     void setDarkMode(bool dark);
 
 signals:
-    /** @brief Emitted whenever the dark/light workstation palette mode changes. */
+    // Emitted on the GUI thread whenever the active theme or polarity updates.
     void themeModeChanged(bool isDark);
 
 private:
@@ -359,8 +423,8 @@ private:
     ~ThemeManager() override;
 
     std::unique_ptr<acss::QtAdvancedStylesheet> m_advancedStylesheet;
-    bool m_darkMode{true};
-    QString m_activeThemeId{QStringLiteral("gridlock_slate")};
+    bool m_darkMode = true;
+    QString m_activeThemeId = QStringLiteral("gridlock_slate");
     QString m_currentStyleSheet;
 };
 

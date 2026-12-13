@@ -19,7 +19,9 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QRect>
 #include <QString>
+#include <QVector>
 #include <QWidget>
 
 namespace gridlock::ui {
@@ -170,7 +172,7 @@ public:
      * @brief Appends a digit ('0'..'9', 'A'..'F') to #calcExprEdit using the active inputRadix() prefix (0x, 0o, 0b, or decimal).
      * @param digitChar Uppercase hex/decimal digit character.
      */
-    void pressDigitKey(QChar digitChar);
+    void pressDigitKey(char16_t digitChar);
 
     /** @brief Appends a decimal point ('.') to #calcExprEdit when in DEC radix mode. */
     void pressDotKey();
@@ -194,12 +196,28 @@ public:
      */
     void rotateRight(int count = 1);
 
+    /** @brief Returns the `=` evaluation button (dialog default button). */
+    QPushButton* evalButton() const { return m_evalBtn; }
+
+    /**
+     * @brief Clamps minimum and initial dialog dimensions to @p availGeometry (or active screen).
+     */
+    void clampToAvailableGeometry(const QRect& availGeometry = QRect());
+
+    /**
+     * @brief Recomputes bit, radix, keypad, and base-editor dimensions from `ThemeManager::codeFont()`.
+     */
+    void updateScaledMetrics();
+
     /**
      * @brief Reloads dialog colors and control styling from the active ThemeManager theme.
      */
-    void reloadStyle();
+    Q_INVOKABLE void reloadStyle();
 
 private:
+    /** @brief Marks or clears invalid-input styling and tooltip on a base QLineEdit. */
+    void setBaseInputInvalid(QLineEdit* ed, bool invalid, const QString& errTip = QString());
+
     /** @brief Returns the bitmask corresponding to @p widthBits (8, 16, 32, or 64). */
     static uint64_t widthMask(int widthBits);
 
@@ -254,7 +272,11 @@ private:
     QPushButton* m_radixHexBtn = nullptr;
     QPushButton* m_radixOctBtn = nullptr;
     QPushButton* m_radixBinBtn = nullptr;
+    QPushButton* m_ansBtn = nullptr;
     QPushButton* m_dotBtn = nullptr;
+    QPushButton* m_evalBtn = nullptr;
+    QVector<QPushButton*> m_copyButtons;
+    QVector<QPushButton*> m_padButtons;
     std::array<QPushButton*, 16> m_digitButtons{};
     std::array<QPushButton*, 64> m_bitButtons{};
 };

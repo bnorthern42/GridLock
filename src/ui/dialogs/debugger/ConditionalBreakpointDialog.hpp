@@ -171,7 +171,6 @@ public:
      * @brief Alias accessor returning the trimmed predicate condition string.
      * @return Trimmed C/C++ boolean expression string.
      */
-    QString getCondition() const { return condition(); }
 
     /** @brief Returns configured pass/ignore hit count (`0` = stop immediately). */
     int ignoreCount() const;

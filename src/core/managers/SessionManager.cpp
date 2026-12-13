@@ -107,9 +107,9 @@ bool SessionManager::saveSession(const QString& filePath, const SessionState& st
                 if (!bp.logMessage.isEmpty()) b.insert_or_assign("log_message", bp.logMessage.toStdString());
                 richBps.push_back(std::move(b));
             }
-            tbl.insert_or_assign("breakpoints", std::move(richBps));
-        } else if (tbl.contains("breakpoints") && tbl["breakpoints"].is_array()) {
-            tbl.erase("breakpoints");
+            tbl.insert_or_assign("session_breakpoints", std::move(richBps));
+        } else {
+            tbl.erase("session_breakpoints");
         }
 
         if (!state.targetEnvironment.isEmpty()) {
@@ -213,8 +213,10 @@ std::optional<SessionState> SessionManager::loadSession(const QString& filePath)
             if (rawRc >= 1 && rawRc <= 4096) state.rankCount = rawRc;
         }
 
-        // Extract rich [[breakpoints]] metadata entries.
-        if (auto* richBps = tbl["breakpoints"].as_array()) {
+        // Extract rich [[session_breakpoints]] metadata entries (with legacy [[breakpoints]] array fallback).
+        const toml::array* richBps = tbl["session_breakpoints"].as_array();
+        if (!richBps) richBps = tbl["breakpoints"].as_array();
+        if (richBps) {
             for (const auto& node : *richBps) {
                 if (const auto* b = node.as_table()) {
                     SessionBreakpoint bp;
@@ -223,7 +225,7 @@ std::optional<SessionState> SessionManager::loadSession(const QString& filePath)
                     if (auto v = b->get("address"); v && v->is_string()) bp.address = QString::fromStdString(v->as_string()->get());
                     if (auto v = b->get("enabled"); v && v->is_boolean()) bp.enabled = v->as_boolean()->get();
                     if (auto v = b->get("condition"); v && v->is_string()) bp.condition = QString::fromStdString(v->as_string()->get());
-                    if (auto v = b->get("ignore_count"); v && v->is_integer()) bp.ignoreCount = std::max(0, static_cast<int>(v->as_integer()->get()));
+                    if (auto v = b->get("ignore_count"); v && v->is_integer()) bp.ignoreCount = (std::max)(0, static_cast<int>(v->as_integer()->get()));
                     if (auto* rf = b->get_as<toml::array>("rank_filter")) {
                         for (const auto& rElem : *rf) {
                             if (auto rv = rElem.value<int>(); rv && *rv >= 0) bp.rankFilter.push_back(*rv);
@@ -457,7 +459,7 @@ void SessionManager::clearRecentSessions() {
 /**
  * @brief Returns legacy or persisted MRU entries for backward-compatible callers.
  */
-QStringList SessionManager::getMruSessions() const {
+QStringList SessionManager::mruSessions() const {
     return m_mruSessions.isEmpty() ? recentSessions() : m_mruSessions;
 }
 

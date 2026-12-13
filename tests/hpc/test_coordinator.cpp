@@ -64,7 +64,7 @@ void TestGdbCoordinator::testGdbMiParser() {
 
     // Verify parsed state matches expected outputs.
     gridlock::RankState state = coord.getRankState(0);
-    QCOMPARE(state.currentState, expectedState);
+    QCOMPARE(state.stateString(), expectedState);
     QCOMPARE(state.currentLine, expectedLine);
     QCOMPARE(state.currentFile, expectedFile);
 }
@@ -77,8 +77,8 @@ void TestGdbCoordinator::testMultiRankSync() {
     coord.initializeMockSession(2, false);
 
     // Initial state check - both ranks should start running.
-    QCOMPARE(coord.getRankState(0).currentState, QString("running"));
-    QCOMPARE(coord.getRankState(1).currentState, QString("running"));
+    QCOMPARE(coord.getRankState(0).currentState, gridlock::RankExecutionState::Running);
+    QCOMPARE(coord.getRankState(1).currentState, gridlock::RankExecutionState::Running);
 
     // Rank 0 hits a breakpoint at line 10.
     coord.processGdbOutput(0, "*stopped,reason=\"breakpoint-hit\",frame={fullname=\"/app/rank0.c\",line=\"10\"}\n");
@@ -86,31 +86,31 @@ void TestGdbCoordinator::testMultiRankSync() {
     coord.processGdbOutput(1, "*stopped,reason=\"breakpoint-hit\",frame={fullname=\"/app/rank1.c\",line=\"20\"}\n");
 
     // Verify Rank 0 stopped status and location.
-    QCOMPARE(coord.getRankState(0).currentState, QString("stopped"));
+    QCOMPARE(coord.getRankState(0).currentState, gridlock::RankExecutionState::Stopped);
     QCOMPARE(coord.getRankState(0).currentLine, 10);
     QCOMPARE(coord.getRankState(0).currentFile, QString("/app/rank0.c"));
 
     // Verify Rank 1 stopped status and location.
-    QCOMPARE(coord.getRankState(1).currentState, QString("stopped"));
+    QCOMPARE(coord.getRankState(1).currentState, gridlock::RankExecutionState::Stopped);
     QCOMPARE(coord.getRankState(1).currentLine, 20);
     QCOMPARE(coord.getRankState(1).currentFile, QString("/app/rank1.c"));
 
     // Resume Rank 0; Rank 1 must remain stopped.
     coord.processGdbOutput(0, "*running,thread-id=\"all\"\n");
-    QCOMPARE(coord.getRankState(0).currentState, QString("running"));
-    QCOMPARE(coord.getRankState(1).currentState, QString("stopped"));
+    QCOMPARE(coord.getRankState(0).currentState, gridlock::RankExecutionState::Running);
+    QCOMPARE(coord.getRankState(1).currentState, gridlock::RankExecutionState::Stopped);
 
     // Rank 1 hits a segmentation fault.
     coord.processGdbOutput(1, "*stopped,reason=\"signal-received\",signal-name=\"SIGSEGV\",frame={fullname=\"/app/rank1_crash.c\",line=\"42\"}\n");
-    QCOMPARE(coord.getRankState(0).currentState, QString("running"));
-    QCOMPARE(coord.getRankState(1).currentState, QString("stopped"));
+    QCOMPARE(coord.getRankState(0).currentState, gridlock::RankExecutionState::Running);
+    QCOMPARE(coord.getRankState(1).currentState, gridlock::RankExecutionState::Stopped);
     QCOMPARE(coord.getRankState(1).currentLine, 42);
     QCOMPARE(coord.getRankState(1).currentFile, QString("/app/rank1_crash.c"));
 
     // Rank 0 exits cleanly.
     coord.processGdbOutput(0, "*stopped,reason=\"exited-normally\"\n");
-    QCOMPARE(coord.getRankState(0).currentState, QString("exited"));
-    QCOMPARE(coord.getRankState(1).currentState, QString("stopped"));
+    QCOMPARE(coord.getRankState(0).currentState, gridlock::RankExecutionState::Exited);
+    QCOMPARE(coord.getRankState(1).currentState, gridlock::RankExecutionState::Stopped);
 }
 
 /**
@@ -317,7 +317,7 @@ void TestGdbCoordinator::testProcessScannerAndCoordinatorAttach() {
     coord.processGdbOutput(
         0, QStringLiteral("^connected,frame={level=\"0\",addr=\"0x00401120\",func=\"main\",fullname=\"/tmp/guest.c\",line=\"15\"}\n"));
     const gridlock::RankState remState = coord.getRankState(0);
-    QCOMPARE(remState.currentState, QStringLiteral("stopped"));
+    QCOMPARE(remState.currentState, gridlock::RankExecutionState::Stopped);
     QCOMPARE(remState.currentFunction, QStringLiteral("main"));
     QCOMPARE(remState.currentLine, 15);
     coord.terminateSession();
@@ -396,7 +396,7 @@ void TestGdbCoordinator::testRocgdbMockMiParsingAndPendingKernelBreakpoint() {
                        "file=\"/tmp/gridlock_rocm_probe.cpp\",fullname=\"/tmp/gridlock_rocm_probe.cpp\","
                        "line=\"62\",arch=\"amdgcn:gfx1101\"},thread-id=\"7\",lane-id=\"0\",stopped-threads=\"all\"\n"));
     const gridlock::RankState stoppedSt = coord.getRankState(0);
-    QCOMPARE(stoppedSt.currentState, QStringLiteral("stopped"));
+    QCOMPARE(stoppedSt.currentState, gridlock::RankExecutionState::Stopped);
     QCOMPARE(stoppedSt.currentFile, QStringLiteral("/tmp/gridlock_rocm_probe.cpp"));
     QCOMPARE(stoppedSt.currentLine, 62);
     QCOMPARE(stoppedSt.currentFunction, QStringLiteral("vectorScaleKernel"));
@@ -663,7 +663,7 @@ int main() {
     coord.setBreakpoint(srcPath, kernelBpLine);
     coord.launchParallelSession(binPath, 1, QString());
 
-    QTRY_COMPARE_WITH_TIMEOUT(coord.getRankState(0).currentState, QStringLiteral("stopped"), 15000);
+    QTRY_COMPARE_WITH_TIMEOUT(coord.getRankState(0).currentState, gridlock::RankExecutionState::Stopped, 15000);
     QCOMPARE(coord.getRankState(0).currentLine, kernelBpLine);
     QCOMPARE(coord.getRankState(0).currentFunction, QStringLiteral("vectorScaleKernel"));
     QVERIFY(coord.activeArchitectureForRank(0).startsWith(QStringLiteral("amdgcn:")));
@@ -703,7 +703,7 @@ int main() {
 
     coord.clearBreakpoints();
     coord.continueAll();
-    QTRY_COMPARE_WITH_TIMEOUT(coord.getRankState(0).currentState, QStringLiteral("exited"), 10000);
+    QTRY_COMPARE_WITH_TIMEOUT(coord.getRankState(0).currentState, gridlock::RankExecutionState::Exited, 10000);
     QVERIFY2(combinedStdout.contains(QStringLiteral("GPU_OK out[0]=2.5 out[5]=20.0 out[63]=191.0")),
              qPrintable(combinedStdout));
     coord.terminateSession();

@@ -19,6 +19,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
+#include <QPointer>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -49,6 +50,7 @@ void DisassemblyView::setupDecompilerUi(QSplitter* splitSplitter, const QFont& f
   m_decompilerEdit->setLineWrapMode(QPlainTextEdit::NoWrap);
   m_decompilerEdit->setFont(font);
   m_decompilerEdit->setMinimumWidth(180);
+  m_decompilerEdit->setPlaceholderText(QObject::tr("No decompiled output. Select a function or pause execution to decompile."));
 
   connect(m_decompilerEdit, &QPlainTextEdit::cursorPositionChanged, this, [this]() {
     if (m_updatingDecompilerCursor || !m_decompilerEdit) return;
@@ -61,7 +63,7 @@ void DisassemblyView::setupDecompilerUi(QSplitter* splitSplitter, const QFont& f
   connect(m_decompilerEdit, &QPlainTextEdit::selectionChanged, this, [this]() {
     if (m_updatingDecompilerCursor || !m_decompilerEdit) return;
     const QString sel = m_decompilerEdit->textCursor().selectedText().trimmed();
-    if (sel.length() >= 2 && sel.length() <= 32 && !sel.contains(' ')) {
+    if (sel.size() >= 2 && sel.size() <= 32 && !sel.contains(' ')) {
       highlightToken(sel);
     }
   });
@@ -299,12 +301,12 @@ XrefInspectorDialog* DisassemblyView::openXrefInspector(uint64_t targetAddr) {
   const auto outgoing = outgoingXrefs(targetAddr);
 
   QString preview;
-  const int lineIdx = m_addrToLine.value(targetAddr, -1);
+  const int lineIdx = lineForAddress(targetAddr);
   const QString fullText = toPlainText();
   if (lineIdx >= 0 && !fullText.isEmpty()) {
     const QStringList allLines = fullText.split('\n');
-    const int start = std::max(0, lineIdx - 2);
-    const int end = std::min(static_cast<int>(allLines.size()), lineIdx + 3);
+    const int start = (std::max)(0, lineIdx - 2);
+    const int end = (std::min)(static_cast<int>(allLines.size()), lineIdx + 3);
     for (int i = start; i < end; ++i) {
       preview += (i == lineIdx ? QStringLiteral("=> ") : QStringLiteral("   ")) + allLines[i] + QStringLiteral("\n");
     }
@@ -337,7 +339,7 @@ bool DisassemblyView::triggerContextAction(uint64_t address, const QString& acti
   if (actionName == QStringLiteral("Inspect Cross-References (X)")) { openXrefInspector(address); return true; }
   if (actionName == QStringLiteral("Lookup in Reference Manual (F1)")) {
     QString symbol;
-    const int lineIdx = m_addrToLine.value(address, -1);
+    const int lineIdx = lineForAddress(address);
     const QStringList lines = toPlainText().split('\n');
     if (lineIdx >= 0 && lineIdx < lines.size()) {
       const QString& line = lines[lineIdx];
@@ -381,7 +383,8 @@ void DisassemblyView::execAddressContextMenu(uint64_t addr, const QPoint& global
   m_lastContextMenuAddress = addr;
   const QString addrHex = QStringLiteral("0x%1").arg(addr, 0, 16).toUpper();
   const bool ownsMenu = (baseMenu == nullptr);
-  QMenu* menu = baseMenu ? baseMenu : new QMenu(this);
+  QPointer<QMenu> menu(baseMenu ? baseMenu : new QMenu(this));
+  const QPointer<DisassemblyView> self(this);
   if (!ownsMenu) menu->addSeparator();
   menu->addAction(QObject::tr("Run to Instruction Address (%1)").arg(addrHex), this, [this, addr]() { emit runToAddressRequested(addr); });
   menu->addAction(QObject::tr("Jump / Set PC to Address (%1)").arg(addrHex), this, [this, addr]() { emit jumpToAddressRequested(addr); });
@@ -393,12 +396,13 @@ void DisassemblyView::execAddressContextMenu(uint64_t addr, const QPoint& global
     connect(a, &QAction::triggered, this, [this, addr, actLabel]() { triggerContextAction(addr, actLabel); });
   }
   if (!property("gl_suppress_modal_exec").toBool()) {
-    if (menu->exec(globalPos) == calcAct) emit sendToCalculatorRequested(addrHex);
+    QAction* chosen = menu->exec(globalPos);
+    if (self && chosen == calcAct) emit self->sendToCalculatorRequested(addrHex);
   } else if (const QString autoAct = property("gl_auto_trigger_context_action").toString(); !autoAct.isEmpty()) {
     if (autoAct.contains(QStringLiteral("Calculator"), Qt::CaseInsensitive)) emit sendToCalculatorRequested(addrHex);
     else triggerContextAction(addr, autoAct);
   }
-  delete menu;
+  if (menu) menu->deleteLater();
 }
 
 }  // namespace gridlock::ui

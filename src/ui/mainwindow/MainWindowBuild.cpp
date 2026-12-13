@@ -57,6 +57,13 @@
 #include <QStandardPaths>
 #include <QTabWidget>
 
+#if defined(__unix__) || defined(__APPLE__)
+#include <sys/stat.h>
+#include <unistd.h>
+#include <algorithm>
+#include <utility>
+#endif
+
 namespace gridlock::ui {
 
 bool validateTargetExecutableForLaunch(const QString& targetPath, bool wasJustCompiled, QString* errorOut);
@@ -66,7 +73,9 @@ QString findSiblingSourceFile(const QString& targetPath) {
     const QString trimmed = targetPath.trimmed();
     if (trimmed.isEmpty()) return QString();
     if (const QFileInfo fi(trimmed); (fi.exists() && fi.isDir()) || !fi.suffix().isEmpty()) return QString();
-    for (const QString& ext : {QStringLiteral(".cpp"), QStringLiteral(".c"), QStringLiteral(".cc"), QStringLiteral(".cxx"), QStringLiteral(".f90"), QStringLiteral(".F90")})
+    for (const QString& ext : {QStringLiteral(".cpp"), QStringLiteral(".c"), QStringLiteral(".cc"),
+                               QStringLiteral(".cxx"), QStringLiteral(".f90"), QStringLiteral(".F90"),
+                               QStringLiteral(".s"), QStringLiteral(".S"), QStringLiteral(".asm")})
         if (const QFileInfo cand(trimmed + ext); cand.exists() && cand.isFile()) return !cand.canonicalFilePath().isEmpty() ? cand.canonicalFilePath() : cand.absoluteFilePath();
     return QString();
 }
@@ -77,10 +86,9 @@ static bool isNonCodeDataExtension(const QString& extLower) {
     return kDataExts.contains(extLower);
 }
 
-/** @brief Returns true when @p extLower is a single-file C/C++/Fortran source extension supported by on-demand compilation. */
+/** @brief Returns true when @p extLower is a single-file C/C++/Fortran/Assembly source extension supported by on-demand compilation. */
 static bool isCompilableCxxSource(const QString& extLower) {
-    static const QSet<QString> kSrcExts = {QStringLiteral("c"), QStringLiteral("cc"), QStringLiteral("cpp"), QStringLiteral("cxx"), QStringLiteral("c++"), QStringLiteral("cp"), QStringLiteral("f90"), QStringLiteral("f95"), QStringLiteral("f03"), QStringLiteral("f08")};
-    return kSrcExts.contains(extLower);
+    return gridlock::core::BuildProfileManager::isCompilableSourceExt(extLower);
 }
 
 static bool isFortranSourceExt(const QString& extLower) {
@@ -114,16 +122,31 @@ QString resolveTutorialTarget(const QString& target) {
 }
 
 /** @brief Ensures a writable execution path for tutorial targets in read-only AppImage environments. */
-QString ensureWritableTutorialBinaryPath(const QString& sourcePath) {
+QString MainWindow::ensureWritableTutorialBinaryPath(const QString& sourcePath) {
     if (sourcePath.isEmpty()) return QString();
     const QFileInfo srcInfo(sourcePath);
     const QString baseName = srcInfo.completeBaseName(), companionBin = srcInfo.dir().filePath(baseName);
     if (!srcInfo.dir().exists() || !QFileInfo(srcInfo.dir().absolutePath()).isWritable()) {
-        const QString cacheDir = QStringLiteral("/tmp/gridlock_tutorials"), targetBin = cacheDir + QStringLiteral("/") + baseName;
-        QDir().mkpath(cacheDir);
-        if (QFileInfo::exists(companionBin) && (!QFileInfo::exists(targetBin) || QFileInfo(targetBin).lastModified() < QFileInfo(companionBin).lastModified())) {
-            QFile::remove(targetBin); QFile::copy(companionBin, targetBin);
-            QFile::setPermissions(targetBin, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner | QFile::ReadGroup | QFile::ExeGroup | QFile::ReadOther | QFile::ExeOther);
+        QString cacheBase = QStandardPaths::writableLocation(QStandardPaths::CacheLocation).trimmed();
+        if (cacheBase.isEmpty()) {
+            cacheBase = QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation))
+                            .filePath(QStringLiteral("gridlock_cache_%1").arg(static_cast<qulonglong>(::getuid())));
+        }
+        const QString cacheDir = QDir(cacheBase).filePath(QStringLiteral("tutorials"));
+        if (!QDir().mkpath(cacheDir)) return QString();
+#if defined(__unix__) || defined(__APPLE__)
+        if (::chmod(QFile::encodeName(cacheDir).constData(), 0700) != 0) return QString();
+#endif
+        const QString targetBin = QDir(cacheDir).filePath(baseName);
+        if (QFileInfo::exists(companionBin) &&
+            (!QFileInfo::exists(targetBin) || QFileInfo(targetBin).lastModified() < QFileInfo(companionBin).lastModified())) {
+            if (QFileInfo::exists(targetBin) && !QFile::remove(targetBin)) return QString();
+            if (!QFile::copy(companionBin, targetBin)) return QString();
+            if (!QFile::setPermissions(targetBin,
+                                       QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner)) {
+                (void)QFile::remove(targetBin);
+                return QString();
+            }
         }
         return targetBin;
     }
@@ -132,11 +155,6 @@ QString ensureWritableTutorialBinaryPath(const QString& sourcePath) {
 
 /** @brief Resolves a relative or absolute workspace file path across current and parent directories. */
 QString MainWindow::resolveWorkspacePath(const QString& rawPath) {
-    for (QWidget* w : QApplication::topLevelWidgets())
-        if (auto* mw = qobject_cast<MainWindow*>(w); mw && !mw->property("gl_menus_init").toBool()) {
-            if (!mw->findChild<QAction*>(QStringLiteral("actionSignalsAndCatchpoints"))) mw->rebuildDynamicSourceLineMap();
-            mw->setProperty("gl_menus_init", true);
-        }
     const QString trimmed = rawPath.trimmed();
     if (trimmed.isEmpty()) return QString();
     if (QFileInfo::exists(trimmed)) { const QFileInfo fi(trimmed); return !fi.canonicalFilePath().isEmpty() ? fi.canonicalFilePath() : fi.absoluteFilePath(); }
@@ -168,7 +186,7 @@ void discoverWorkspaceTargets(const QString& rootDir, QStringList* outElfs, QStr
     static const QRegularExpression mainRe(QStringLiteral("\\bmain\\s*\\("));
     static const QRegularExpression fortranProgRe(QStringLiteral("^\\s*program\\s+[A-Za-z_][A-Za-z0-9_]*"),
                                                   QRegularExpression::CaseInsensitiveOption | QRegularExpression::MultilineOption);
-    QList<QPair<QString, int>> queue = {{rootDir, 0}};
+    QList<std::pair<QString, int>> queue = {{rootDir, 0}};
     for (const QString& sub : {QStringLiteral("build_meson"), QStringLiteral("build_cmake"), QStringLiteral("builddir"), QStringLiteral("build"), QStringLiteral("bin"), QStringLiteral("src")})
         if (const QString cand = QDir(rootDir).filePath(sub); QDir(cand).exists()) queue.append({cand, 1});
     QSet<QString> visitedDirs, seenElfs, seenSrcs;
@@ -282,7 +300,7 @@ void MainWindow::ensureTargetBinaryCompiledAsync(std::function<void(bool)> onCom
         if (compiled || !m_elfInspector || !m_elfInspector->isValid() || m_loadedBinaryPath != absBinPath || property("gl_bin_stamp").toString() != stamp) {
             if (!loadBinaryTarget(binPath)) return false;
             setProperty("gl_bin_stamp", stamp); rebuildDynamicSourceLineMap();
-        } else if (m_dynamicLineToAddress.isEmpty() && !m_currentFile.isEmpty()) {
+        } else if (m_dynamicLineToAddress.empty() && !m_currentFile.isEmpty()) {
             rebuildDynamicSourceLineMap();
         }
         return true;
@@ -295,10 +313,20 @@ void MainWindow::ensureTargetBinaryCompiledAsync(std::function<void(bool)> onCom
     const bool needCompile = compilableSrc && (!binInfo.exists() || !binInfo.isFile() || binInfo.lastModified() < srcInfo.lastModified() || !binInfo.isExecutable());
     if (!needCompile) { finish(finalizeTarget(false)); return; }
     if (binInfo.exists() && binInfo.isDir()) { abortLaunch(QStringLiteral("[Launch Aborted] Target is a directory: %1").arg(binInfo.absoluteFilePath()), QStringLiteral("LAUNCH FAILED")); finish(false); return; }
+    const bool isAsmFile = gridlock::core::BuildProfileManager::isAssemblySourceExt(srcExt);
     const bool isCFile = srcExt == QStringLiteral("c"), isFort = isFortranSourceExt(srcExt);
-    const QString compiler = gridlock::core::BuildProfileManager::resolveCompilerExecutable(isCFile, isFort);
+    const bool asmUsesMpi = isAsmFile && gridlock::core::BuildProfileManager::assemblySourceUsesMpi(srcPath);
+    const bool asmStartOnly = isAsmFile && gridlock::core::BuildProfileManager::assemblySourceDefinesStartWithoutMain(srcPath);
+    using SrcLang = gridlock::core::BuildProfileManager::SourceLanguage;
+    const QString compiler = gridlock::core::BuildProfileManager::resolveCompilerExecutable(
+        isAsmFile ? (asmUsesMpi ? SrcLang::C : SrcLang::Assembly)
+                  : (isFort ? SrcLang::Fortran : (isCFile ? SrcLang::C : SrcLang::Cxx)));
     if (compiler.isEmpty()) {
-        const QString errMsg = QStringLiteral("[Build Failed] No compiler (%1) found in PATH.").arg(isFort ? QStringLiteral("mpifort/gfortran") : (isCFile ? QStringLiteral("mpicc/gcc") : QStringLiteral("mpicxx/g++")));
+        const QString expectedCc = isAsmFile
+                                       ? (asmUsesMpi ? QStringLiteral("mpicc/gcc") : QStringLiteral("gcc/clang"))
+                                       : (isFort ? QStringLiteral("mpifort/gfortran")
+                                                 : (isCFile ? QStringLiteral("mpicc/gcc") : QStringLiteral("mpicxx/g++")));
+        const QString errMsg = QStringLiteral("[Build Failed] No compiler (%1) found in PATH.").arg(expectedCc);
         if (m_buildDiagnosticsDock) m_buildDiagnosticsDock->showStatusDiagnostic(QStringLiteral("Compiler Missing"), errMsg, srcPath);
         abortBuild(errMsg, QStringLiteral("BUILD FAILED"));
         finish(false);
@@ -315,16 +343,23 @@ void MainWindow::ensureTargetBinaryCompiledAsync(std::function<void(bool)> onCom
         return;
     }
 
-    const bool useOpenMp = gridlock::core::BuildProfileManager::sourceFileUsesOpenMp(srcPath);
+    const bool useOpenMp = !isAsmFile && gridlock::core::BuildProfileManager::sourceFileUsesOpenMp(srcPath);
     gridlock::core::BuildCommandSpec spec;
     spec.buildSystem = gridlock::core::BuildToolKind::SingleFileMPI;
     spec.program = compiler;
-    spec.arguments = {QStringLiteral("-g"), QStringLiteral("-O0")};
-    if (useOpenMp) spec.arguments << QStringLiteral("-fopenmp");
+    if (isAsmFile) {
+        spec.arguments = {QStringLiteral("-g")};
+        if (!asmUsesMpi) spec.arguments << QStringLiteral("-no-pie");
+        if (asmStartOnly) spec.arguments << QStringLiteral("-nostartfiles");
+        if (srcExt == QStringLiteral("asm")) spec.arguments << QStringLiteral("-x") << QStringLiteral("assembler-with-cpp");
+    } else {
+        spec.arguments = {QStringLiteral("-g"), QStringLiteral("-O0")};
+        if (useOpenMp) spec.arguments << QStringLiteral("-fopenmp");
+    }
+    const QString flagsSummary = spec.arguments.join(QLatin1Char(' '));
     spec.arguments << srcPath << QStringLiteral("-o") << binPath;
     spec.workingDirectory = srcInfo.absolutePath();
-    spec.shellCommand = QStringLiteral("%1 -g -O0%2 \"%3\" -o \"%4\"")
-                            .arg(compiler, useOpenMp ? QStringLiteral(" -fopenmp") : QString(), srcPath, binPath);
+    spec.shellCommand = QStringLiteral("%1 %2 \"%3\" -o \"%4\"").arg(compiler, flagsSummary, srcPath, binPath);
 
     auto completed = std::make_shared<bool>(false);
     auto timedOut = std::make_shared<bool>(false);
@@ -367,6 +402,7 @@ void MainWindow::ensureTargetBinaryCompiledAsync(std::function<void(bool)> onCom
     updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("COMPILING..."));
     timeoutTimer->start();
     m_buildDiagnosticsDock->startBuildCommand(spec, QStringLiteral("COMPILING..."));
+    updateDebugToolbarState();
 }
 
 /** @brief Compiles the active C/C++ MPI target on-demand while keeping the Qt event loop responsive. */
@@ -384,15 +420,22 @@ bool MainWindow::ensureTargetBinaryCompiled() {
     QMetaObject::Connection quitConn =
         qApp ? connect(qApp, &QCoreApplication::aboutToQuit, &loop, &QEventLoop::quit) : QMetaObject::Connection{};
     const QPointer<MainWindow> self(this);
+    m_activeCompileLoop = &loop;
     ensureTargetBinaryCompiledAsync([state](bool ok) {
         state->result = ok;
         state->finished = true;
         if (state->loop && state->loop->isRunning()) state->loop->quit();
     });
     if (!state->finished) loop.exec();
+    if (self && self->m_activeCompileLoop == &loop) self->m_activeCompileLoop.clear();
+    if (self && !self->m_isShuttingDown && !self->m_isClosing) self->updateDebugToolbarState();
     disconnect(destroyConn);
     if (quitConn) disconnect(quitConn);
-    if (!state->finished && self && self->m_buildDiagnosticsDock) {
+    if (!self || self->m_isShuttingDown || self->m_isClosing) {
+        if (self && !state->finished && self->m_buildDiagnosticsDock) self->m_buildDiagnosticsDock->cancelBuild();
+        return false;
+    }
+    if (!state->finished && self->m_buildDiagnosticsDock) {
         self->m_buildDiagnosticsDock->cancelBuild();
         return false;
     }
@@ -430,8 +473,10 @@ bool MainWindow::selectTargetByName(const QString& targetName) {
     m_targetSelector->setToolTip(tr("Active Target: %1\nPath: %2").arg(m_targetSelector->itemText(matchedIdx), resolvedPath));
     if (QFileInfo(resolvedPath).isDir()) { m_currentFile.clear(); m_loadedBinaryPath.clear(); setProperty("gl_bin_stamp", QVariant()); if (m_debugSessionActive) stopTargetWorkflow(); return true; }
     if (m_disassemblyView) for (uint64_t oldBp : m_disassemblyView->bookmarkedAddresses()) m_disassemblyView->toggleBookmark(oldBp);
+    const QPointer<MainWindow> selfGuard(this);
     if (const QString sib = findSiblingSourceFile(resolvedPath); !sib.isEmpty()) {
         m_currentFile = sib; loadSourceFile(sib); ensureTargetBinaryCompiled();
+        if (!selfGuard || selfGuard->m_isShuttingDown || selfGuard->m_isClosing) return false;
     } else if (isRunnableElfExecutable(resolvedPath)) {
         m_useRealBinaryTarget = true;
         const QString absResolved = QFileInfo(resolvedPath).absoluteFilePath(), stamp = makeBinaryStamp(resolvedPath, m_currentFile);
@@ -441,8 +486,11 @@ bool MainWindow::selectTargetByName(const QString& targetName) {
         m_currentFile = resolvedPath;
         QFile probe(resolvedPath);
         if (!(probe.open(QIODevice::ReadOnly) && probe.read(4) == QByteArrayLiteral("\x7f""ELF")) && QFileInfo(resolvedPath).isFile()) loadSourceFile(resolvedPath);
-        static const QStringList kCompilableExts = {QStringLiteral("c"), QStringLiteral("cc"), QStringLiteral("cpp"), QStringLiteral("cxx"), QStringLiteral("cu"), QStringLiteral("f"), QStringLiteral("f90"), QStringLiteral("f95"), QStringLiteral("s")};
-        if (kCompilableExts.contains(QFileInfo(resolvedPath).suffix().toLower())) ensureTargetBinaryCompiled();
+        static const QStringList kCompilableExts = {QStringLiteral("c"), QStringLiteral("cc"), QStringLiteral("cpp"), QStringLiteral("cxx"), QStringLiteral("cu"), QStringLiteral("f"), QStringLiteral("f90"), QStringLiteral("f95"), QStringLiteral("s"), QStringLiteral("asm")};
+        if (kCompilableExts.contains(QFileInfo(resolvedPath).suffix().toLower())) {
+            ensureTargetBinaryCompiled();
+            if (!selfGuard || selfGuard->m_isShuttingDown || selfGuard->m_isClosing) return false;
+        }
     }
     if (SourceCodeView* sv = sourceCodeView())
         for (int bpLine : sv->breakpoints())
@@ -469,7 +517,7 @@ bool MainWindow::switchWorkspaceDirectory(const QString& dirPath) {
     if (m_editorTabManager) m_editorTabManager->clearInlineVariableValues();
     clearAllInspectionDocks(m_variablesDockWidget, m_registerView, m_callStackDockWidget, m_mpiDiagnosticsWidget, networkLog(), m_memView, m_differentialGrid);
     m_cachedStackFrames.clear(); m_cachedThreads.clear(); m_selectedFrameLevel.clear();
-    m_previewFixtureOnly = false; m_useRealBinaryTarget = false; m_elfInspector.reset(); m_loadedBinaryPath.clear(); setProperty("gl_bin_stamp", QVariant());
+    m_previewFixtureOnly = false; m_useRealBinaryTarget = false; setElfInspector(nullptr); m_loadedBinaryPath.clear(); setProperty("gl_bin_stamp", QVariant());
     if (m_differentialGrid) m_differentialGrid->clearWatches();
     if (m_editorTabManager && (m_currentFile.isEmpty() || !m_currentFile.startsWith(resolvedDir + QLatin1Char('/')))) { m_editorTabManager->clearAllTabs(); m_currentFile.clear(); }
     m_activeWorkspaceDir = resolvedDir; m_activeSessionFilePath = QDir(resolvedDir).filePath(QStringLiteral(".gridlock/workspace.toml"));
@@ -504,7 +552,7 @@ bool MainWindow::switchWorkspaceDirectory(const QString& dirPath) {
     if (!elfTargets.isEmpty()) {
         m_previewFixtureOnly = false; m_useRealBinaryTarget = true;
         if (loadBinaryTarget(elfTargets.first())) setProperty("gl_bin_stamp", makeBinaryStamp(elfTargets.first(), m_currentFile));
-        if (!mainSources.isEmpty() && m_elfInspector && m_elfInspector->isValid() && m_dwarfLineToAddress.isEmpty()) {
+        if (!mainSources.isEmpty() && m_elfInspector && m_elfInspector->isValid() && m_dwarfLineToAddress.empty()) {
             m_elfInspector->disassembleSymbol(QStringLiteral("main"), QFileInfo(mainSources.first()).fileName(), &m_dwarfLineToAddress, &m_dwarfAddressToLine);
             rebuildDynamicSourceLineMap();
         }
@@ -558,8 +606,8 @@ void MainWindow::pushBuildDiagnosticsToEditors(const QVector<gridlock::core::Com
             const QString diagCanon = QFileInfo::exists(d.filePath) ? QFileInfo(d.filePath).canonicalFilePath() : QFileInfo(d.filePath).absoluteFilePath();
             if (diagCanon == curCanon) {
                 gridlock::core::utils::LspDiagnostic ld;
-                ld.line = std::max(1, d.line);
-                ld.column = std::max(0, d.column - 1);
+                ld.line = (std::max)(1, d.line);
+                ld.column = (std::max)(0, d.column - 1);
                 ld.endColumn = ld.column + 1;
                 ld.severity = (d.severity == gridlock::core::DiagnosticSeverity::Warning) ? 2 : (d.severity == gridlock::core::DiagnosticSeverity::Note ? 3 : 1);
                 ld.message = d.message;
@@ -581,6 +629,7 @@ bool MainWindow::buildTargetWorkflow() {
     const QString sysName = gridlock::core::BuildProfileManager::buildSystemName(spec.buildSystem);
     activateBottomTab(m_buildDiagnosticsDock);
     m_buildDiagnosticsDock->startBuildCommand(spec, QStringLiteral("BUILDING [%1]").arg(sysName));
+    updateDebugToolbarState();
     updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("BUILDING [%1]").arg(sysName));
     return true;
 }
@@ -595,6 +644,7 @@ bool MainWindow::cleanTargetWorkflow() {
     const QString sysName = gridlock::core::BuildProfileManager::buildSystemName(spec.buildSystem);
     activateBottomTab(m_buildDiagnosticsDock);
     m_buildDiagnosticsDock->startBuildCommand(spec, QStringLiteral("CLEANING [%1]").arg(sysName));
+    updateDebugToolbarState();
     updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("CLEANING [%1]").arg(sysName));
     return true;
 }
@@ -615,6 +665,7 @@ bool MainWindow::rebuildTargetWorkflow() {
     const QString sysName = gridlock::core::BuildProfileManager::buildSystemName(buildSpec.buildSystem);
     activateBottomTab(m_buildDiagnosticsDock);
     m_buildDiagnosticsDock->startBuildCommand(chained, QStringLiteral("REBUILDING [%1]").arg(sysName));
+    updateDebugToolbarState();
     updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("BUILDING [%1]").arg(sysName));
     return true;
 }
@@ -636,6 +687,7 @@ bool MainWindow::reconfigureTargetWorkflow() {
     const auto kind = gridlock::core::BuildProfileManager::detectBuildSystem(probe, wsRoot);
     const QString sysName = gridlock::core::BuildProfileManager::buildSystemName(kind);
     const bool ok = m_buildDiagnosticsDock->reconfigureProject(probe);
+    if (ok) updateDebugToolbarState();
     updateStatusTelemetry(m_currentSeekOrPc,
                           ok ? QStringLiteral("RECONFIGURING [%1]").arg(sysName)
                              : QStringLiteral("RECONFIGURE UNAVAILABLE"));

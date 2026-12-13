@@ -10,6 +10,7 @@
 #include "../../src/RankState.hpp"
 #include "../../src/core/hpc/system/LocalSlurmBackend.hpp"
 #include "../../src/core/managers/ConfigManager.hpp"
+#include "../../src/core/utils/SearchEverywhereEngine.hpp"
 
 #include <QDir>
 #include <QFile>
@@ -34,7 +35,7 @@ void TestConfig::testSerialization() {
     manager.loadConfig(); // Loads defaults into the new dir
 
     // Prepare test breakpoint mappings across multiple source files.
-    QMap<QString, QSet<int>> breakpoints;
+    QHash<QString, QSet<int>> breakpoints;
     breakpoints["/app/src/main.cpp"] = {10, 15, 20};
     breakpoints["/app/src/utils.cpp"] = {5, 10};
     breakpoints["/app/src/solver.cpp"] = {100};
@@ -317,12 +318,12 @@ void TestConfig::testMruLogic() {
     for (int i = 1; i <= 6; ++i) {
         manager.addMruSession(QString("path%1").arg(i));
     }
-    QStringList mru = manager.getMruSessions();
+    QStringList mru = manager.mruSessions();
     QCOMPARE(mru.size(), 5);
     QCOMPARE(mru.first(), QString("path6"));
     QVERIFY(!mru.contains("path1"));
     manager.addMruSession("path4");
-    mru = manager.getMruSessions();
+    mru = manager.mruSessions();
     QCOMPARE(mru.size(), 5);
     QCOMPARE(mru.first(), QString("path4"));
     QCOMPARE(mru.at(1), QString("path6"));
@@ -417,16 +418,16 @@ void TestConfig::testLocalSlurmBackendPipeline() {
     cfg.saveSlurmSettings(slCfg);
 
     gridlock::core::LocalSlurmBackend backend;
-    backend.setPollIntervalMs(20);
+    backend.setPollInterval(std::chrono::milliseconds(20));
     auto hpcPortTest = cfg.hpcSettings();
     hpcPortTest.baseGdbserverPort = 4120;
-    hpcPortTest.attachRetryTimeoutSec = 22;
+    hpcPortTest.attachRetryTimeout = std::chrono::seconds(22);
     cfg.saveHpcSettings(hpcPortTest);
     QCOMPARE(cfg.hpcSettings().baseGdbserverPort, 4120);
-    QCOMPARE(cfg.hpcSettings().attachRetryTimeoutSec, 22);
+    QCOMPARE(cfg.hpcSettings().attachRetryTimeout, std::chrono::seconds(22));
     QCOMPARE(backend.basePort(), 4120);
     hpcPortTest.baseGdbserverPort = 2345;
-    hpcPortTest.attachRetryTimeoutSec = 15;
+    hpcPortTest.attachRetryTimeout = std::chrono::seconds(15);
     cfg.saveHpcSettings(hpcPortTest);
     QCOMPARE(backend.basePort(), 2345);
     QSignalSpy failSpy(&backend, &gridlock::core::LocalSlurmBackend::jobFailed);
@@ -567,7 +568,8 @@ void TestConfig::testSessionMergeConfirmQuitAndSlurmHardening() {
     // 5. Typed RankExecutionState round-trip.
     gridlock::RankState rs;
     rs.setExecutionState(gridlock::RankExecutionState::Stopped);
-    QVERIFY(rs.isStopped() && !rs.isRunning() && rs.currentState == QStringLiteral("stopped"));
+    QVERIFY(rs.isStopped() && !rs.isRunning() && rs.currentState == gridlock::RankExecutionState::Stopped &&
+            rs.stateString() == QStringLiteral("stopped"));
     QCOMPARE(gridlock::toDisplayName(gridlock::RankExecutionState::Deadlock), QStringLiteral("DEADLOCK"));
     QVERIFY(gridlock::rankExecutionStateFromString(u"paused") == gridlock::RankExecutionState::Stopped);
 
@@ -590,6 +592,164 @@ void TestConfig::testSessionMergeConfirmQuitAndSlurmHardening() {
     QCOMPARE(cfg.debuggerSettings().gdbPath, QStringLiteral("gdb"));
     QCOMPARE(cfg.gdbPath(), QStringLiteral("gdb"));
     cfg.saveDebuggerSettings(origDbg);
+}
+
+void TestConfig::testSessionBreakpointsIniLogpointsTerminalRecoveryAndDeepPreview() {
+    // 1. SessionManager stores rich breakpoints under [[session_breakpoints]] without clobbering [breakpoints] table.
+    QTemporaryDir wsDir;
+    QVERIFY(wsDir.isValid());
+    const QString wsToml = wsDir.filePath(QStringLiteral(".gridlock/workspace.toml"));
+    QVERIFY(QDir(wsDir.path()).mkpath(QStringLiteral(".gridlock")));
+    {
+        QFile f(wsToml);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write("[breakpoints]\nsolver = [10, 20]\n");
+    }
+    gridlock::core::managers::SessionState st;
+    gridlock::core::managers::SessionBreakpoint sbp;
+    sbp.file = QStringLiteral("/tmp/solver.cpp");
+    sbp.line = 42;
+    sbp.condition = QStringLiteral("iter > 5");
+    sbp.logMessage = QStringLiteral("iter={iter}");
+    st.breakpoints.push_back(sbp);
+    QVERIFY(gridlock::core::managers::SessionManager::instance().saveSession(wsToml, st));
+
+    const auto parsedToml = toml::parse_file(wsToml.toStdString());
+    QVERIFY(parsedToml["breakpoints"].is_table());
+    QVERIFY(parsedToml["session_breakpoints"].is_array());
+    const auto reloaded = gridlock::core::managers::SessionManager::instance().loadSession(wsToml);
+    QVERIFY(reloaded.has_value());
+    QCOMPARE(reloaded->breakpoints.size(), static_cast<size_t>(1));
+    QCOMPARE(reloaded->breakpoints[0].line, 42);
+    QCOMPARE(reloaded->breakpoints[0].condition, QStringLiteral("iter > 5"));
+
+    // 2. No-workspace INI saveBreakpointConfigs round-trips logTemplate, isLogpoint, and autoContinue.
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    cfg.setWorkspace(QString());
+    gridlock::core::BreakpointConfig lp;
+    lp.file = QStringLiteral("/tmp/halo.cpp");
+    lp.line = 88;
+    lp.isLogpoint = true;
+    lp.logTemplate = QStringLiteral("rank={rank} step={step}");
+    lp.autoContinue = true;
+    cfg.saveBreakpointConfigs({lp}, QStringLiteral("ini_lp_target"));
+    const auto restoredLps = cfg.breakpointConfigs(QStringLiteral("ini_lp_target"));
+    QCOMPARE(restoredLps.size(), 1);
+    QCOMPARE(restoredLps[0].logTemplate, QStringLiteral("rank={rank} step={step}"));
+    QVERIFY(restoredLps[0].isLogpoint);
+    QVERIFY(restoredLps[0].autoContinue);
+
+    // 3. saveTerminalSettings recovers cleanly if `terminal` in config.toml was a non-table scalar.
+    const QString cfgPath = QDir(gridlock::core::ConfigManager::configDirectory()).filePath(QStringLiteral("config.toml"));
+    {
+        QFile f(cfgPath);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write("terminal = \"corrupt_scalar\"\n");
+    }
+    cfg.loadConfig();
+    gridlock::core::TerminalSettings ts;
+    ts.shellPath = QStringLiteral("/bin/sh");
+    ts.fontFamily = QStringLiteral("Monospace");
+    ts.fontSize = 11;
+    cfg.saveTerminalSettings(ts);
+    QCOMPARE(cfg.terminalSettings().shellPath, QStringLiteral("/bin/sh"));
+    QCOMPARE(cfg.terminalSettings().fontSize, 11);
+
+    // 4. SearchEverywhereEngine::loadFilePreviewSnippet returns non-empty snippets past line 300.
+    const QString deepFile = wsDir.filePath(QStringLiteral("deep_source.cpp"));
+    {
+        QFile f(deepFile);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        QTextStream out(&f);
+        for (int i = 1; i <= 400; ++i) {
+            out << "int line_marker_" << i << " = " << i << "; // padding text to exceed 32KB over 400 lines ____________________\n";
+        }
+    }
+    int startLine = 0;
+    int highlightedBlock = -1;
+    const QString snippet = gridlock::core::utils::SearchEverywhereEngine::loadFilePreviewSnippet(
+        deepFile, 350, 15, &startLine, &highlightedBlock);
+    QVERIFY(!snippet.isEmpty());
+    QCOMPARE(startLine, 335);
+    QCOMPARE(highlightedBlock, 15);
+    QVERIFY(snippet.contains(QStringLiteral("> 350 | int line_marker_350")));
+}
+
+void TestConfig::testSaveBreakpointsPreservesSymbolicConfigs() {
+    QTemporaryDir wsTmp;
+    QVERIFY(wsTmp.isValid());
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    const QString prevWs = cfg.workspacePath();
+    cfg.setWorkspace(wsTmp.path());
+    const QString target = QStringLiteral("sym_preserve_target");
+    const QString srcFile = QDir(wsTmp.path()).filePath(QStringLiteral("main.cpp"));
+    {
+        QFile f(srcFile);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write("int main() { return 0; }\n");
+    }
+
+    gridlock::core::BreakpointConfig lineBp;
+    lineBp.file = srcFile;
+    lineBp.line = 1;
+    lineBp.condition = QStringLiteral("x == 1");
+    gridlock::core::BreakpointConfig symBp;
+    symBp.symbol = QStringLiteral("MPI_Barrier");
+    symBp.condition = QStringLiteral("rank == 0");
+    cfg.saveBreakpointConfigs({lineBp, symBp}, target);
+
+    // Updating source-line breakpoints (even removing all file:line entries) must NOT prune symbolic rows.
+    QHash<QString, QSet<int>> emptyLineBps;
+    cfg.saveBreakpoints(emptyLineBps, target);
+    const auto remaining = cfg.breakpointConfigs(target);
+    QCOMPARE(remaining.size(), 1);
+    QCOMPARE(remaining[0].symbol, QStringLiteral("MPI_Barrier"));
+    QCOMPARE(remaining[0].condition, QStringLiteral("rank == 0"));
+
+    cfg.setWorkspace(prevWs);
+}
+
+void TestConfig::testSaveSourceSubstitutionsPreservesTomlAndRejectsCorrupt() {
+    QTemporaryDir wsTmp;
+    QVERIFY(wsTmp.isValid());
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    const QString prevWs = cfg.workspacePath();
+    cfg.setWorkspace(wsTmp.path());
+
+    const QString wsToml = wsTmp.filePath(QStringLiteral(".gridlock/workspace.toml"));
+    QVERIFY(QDir(wsTmp.path()).mkpath(QStringLiteral(".gridlock")));
+    {
+        QFile f(wsToml);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write("[appearance]\ntheme = \"nord_dark\"\n\n[breakpoints]\nmain = [12]\n");
+    }
+
+    cfg.saveSourceSubstitutions({{QStringLiteral("/build/src"), QStringLiteral("/local/src")}});
+    {
+        QFile f(wsToml);
+        QVERIFY(f.open(QIODevice::ReadOnly | QIODevice::Text));
+        const QString body = QString::fromUtf8(f.readAll());
+        QVERIFY(body.contains(QStringLiteral("[appearance]")) && body.contains(QStringLiteral("nord_dark")));
+        QVERIFY(body.contains(QStringLiteral("[breakpoints]")));
+        QVERIFY(body.contains(QStringLiteral("/build/src")) && body.contains(QStringLiteral("/local/src")));
+    }
+
+    // Corrupt TOML must NOT be wiped by saveSourceSubstitutions(), and a .bak backup must be preserved.
+    const QByteArray corruptBytes = "[appearance\ntheme = broken\n";
+    {
+        QFile f(wsToml);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write(corruptBytes);
+    }
+    cfg.saveSourceSubstitutions({{QStringLiteral("/a"), QStringLiteral("/b")}});
+    {
+        QFile f(wsToml);
+        QVERIFY(f.open(QIODevice::ReadOnly | QIODevice::Text));
+        QCOMPARE(f.readAll(), corruptBytes);
+    }
+    QVERIFY(QFileInfo::exists(wsToml + QStringLiteral(".bak")));
+
+    cfg.setWorkspace(prevWs);
 }
 
 QTEST_MAIN(TestConfig)

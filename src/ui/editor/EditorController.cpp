@@ -101,10 +101,46 @@ void EditorController::set_viewport(EditorViewport* viewport) {
   }
 }
 
+namespace {
+
+struct ScopedPaneSelectionSync {
+  EditorViewport* vp = nullptr;
+  bool active = false;
+
+  explicit ScopedPaneSelectionSync(EditorViewport* viewport)
+      : vp(viewport),
+        active(viewport != nullptr && viewport->has_independent_selections() &&
+               !viewport->is_suppressing_delta_shift()) {
+    if (active) {
+      vp->push_local_selections_to_engine();
+      vp->set_suppress_delta_shift(true);
+    }
+  }
+
+  void finish(bool pull) {
+    if (!active) return;
+    active = false;
+    vp->set_suppress_delta_shift(false);
+    if (pull) vp->pull_local_selections_from_engine();
+  }
+
+  ~ScopedPaneSelectionSync() {
+    if (active && vp != nullptr) {
+      vp->set_suppress_delta_shift(false);
+    }
+  }
+};
+
+}  // namespace
+
 core::editor::BufferEngine* EditorController::engine() const noexcept { return (m_viewport != nullptr) ? m_viewport->buffer() : nullptr; }
 
 bool EditorController::dispatch_key_press(QKeyEvent* event) {
-  if (event == nullptr || !handle_key_press(event)) return false;
+  if (event == nullptr) return false;
+  ScopedPaneSelectionSync sync(m_viewport.data());
+  const bool handled = handle_key_press(event);
+  sync.finish(handled);
+  if (!handled) return false;
   emit interactionApplied();
   return true;
 }
@@ -112,7 +148,12 @@ bool EditorController::dispatch_key_press(QKeyEvent* event) {
 bool EditorController::expandSelection() {
   auto* eng = engine();
   if (eng == nullptr || m_viewport.isNull()) return false;
-  if (!eng->expand_ast_selection()) return false;
+  ScopedPaneSelectionSync sync(m_viewport.data());
+  if (!eng->expand_ast_selection()) {
+    sync.finish(false);
+    return false;
+  }
+  sync.finish(true);
   m_viewport->ensure_primary_caret_visible();
   m_viewport->viewport()->update();
   emit interactionApplied();
@@ -122,7 +163,12 @@ bool EditorController::expandSelection() {
 bool EditorController::shrinkSelection() {
   auto* eng = engine();
   if (eng == nullptr || m_viewport.isNull()) return false;
-  if (!eng->shrink_ast_selection()) return false;
+  ScopedPaneSelectionSync sync(m_viewport.data());
+  if (!eng->shrink_ast_selection()) {
+    sync.finish(false);
+    return false;
+  }
+  sync.finish(true);
   m_viewport->ensure_primary_caret_visible();
   m_viewport->viewport()->update();
   emit interactionApplied();
@@ -143,16 +189,12 @@ bool EditorController::eventFilter(QObject* watched, QEvent* event) {
     const QPoint p = static_cast<QMouseEvent*>(ev)->position().toPoint();
     return (watched == inner_vp || inner_vp == nullptr) ? p : inner_vp->mapFrom(m_viewport, p);
   };
-  const bool indep = m_viewport->has_independent_selections();
   const bool mutates = (event->type() == QEvent::KeyPress ||
                         event->type() == QEvent::InputMethod ||
                         event->type() == QEvent::MouseButtonPress ||
                         event->type() == QEvent::MouseButtonDblClick ||
-                        event->type() == QEvent::MouseMove);
-  if (indep && mutates) {
-    m_viewport->push_local_selections_to_engine();
-    m_viewport->set_suppress_delta_shift(true);
-  }
+                        (event->type() == QEvent::MouseMove && m_dragging));
+  ScopedPaneSelectionSync sync(mutates ? m_viewport.data() : nullptr);
   bool consumed = false;
   switch (event->type()) {
     case QEvent::KeyPress: consumed = handle_key_press(static_cast<QKeyEvent*>(event)); break;
@@ -163,13 +205,10 @@ bool EditorController::eventFilter(QObject* watched, QEvent* event) {
     case QEvent::MouseButtonRelease: consumed = handle_mouse_release(static_cast<QMouseEvent*>(event)); break;
     case QEvent::Wheel: consumed = handle_wheel(static_cast<QWheelEvent*>(event)); break;
     default:
-      if (indep && mutates) m_viewport->set_suppress_delta_shift(false);
+      sync.finish(false);
       return QObject::eventFilter(watched, event);
   }
-  if (indep && mutates) {
-    m_viewport->set_suppress_delta_shift(false);
-    if (consumed) m_viewport->pull_local_selections_from_engine();
-  }
+  sync.finish(consumed);
   if (consumed) emit interactionApplied();
   return consumed ? true : QObject::eventFilter(watched, event);
 }
@@ -250,7 +289,7 @@ bool EditorController::handle_key_press(QKeyEvent* event) {
       const auto [bot_ln, e_col] = byte_to_cp_col(ranges.back().active_byte);
       const size_t max_ln = (eng->line_count() > 0) ? (eng->line_count() - 1) : 0;
       if (key == Qt::Key_Down) {
-        eng->set_box_selection(top_ln, a_col, std::min(bot_ln + 1, max_ln), e_col);
+        eng->set_box_selection(top_ln, a_col, (std::min)(bot_ln + 1, max_ln), e_col);
       } else {
         eng->set_box_selection(bot_ln, a_col, (top_ln > 0) ? (top_ln - 1) : 0, e_col);
       }
@@ -281,9 +320,18 @@ bool EditorController::handle_key_press(QKeyEvent* event) {
     case Qt::Key_Enter: if (!m_readOnly) eng->newline_with_autoindent(); break;
     case Qt::Key_Backspace: if (!m_readOnly) eng->backspace(); break;
     case Qt::Key_Delete: if (!m_readOnly) eng->delete_forward(); break;
-    case Qt::Key_Tab: if (!m_readOnly) indent_selections(shift); break;
-    case Qt::Key_Backtab: if (!m_readOnly) indent_selections(true); break;
-    case Qt::Key_Escape: eng->clear_secondary_cursors(); break;
+    case Qt::Key_Tab:
+      if (!m_readOnly) indent_selections(shift);
+      else handled = false;
+      break;
+    case Qt::Key_Backtab:
+      if (!m_readOnly) indent_selections(true);
+      else handled = false;
+      break;
+    case Qt::Key_Escape:
+      if (eng->selections().size() > 1) eng->clear_secondary_cursors();
+      else handled = false;
+      break;
     case Qt::Key_Left: eng->move_left(shift); break;
     case Qt::Key_Right: eng->move_right(shift); break;
     case Qt::Key_Up: eng->move_up(shift); break;
@@ -333,6 +381,7 @@ bool EditorController::handle_mouse_press(QMouseEvent* event, QPoint vp_pos) {
   auto* eng = engine();
   if (eng == nullptr || event->button() != Qt::LeftButton) return false;
   if (m_viewport->handle_sticky_header_click(vp_pos)) {
+    m_viewport->push_local_selections_to_engine();
     m_dragging = false;
     event->accept();
     return true;
@@ -351,26 +400,10 @@ bool EditorController::handle_mouse_press(QMouseEvent* event, QPoint vp_pos) {
     return true;
   }
 
-  auto byte_to_cp_pos = [&](size_t byte_off) -> std::pair<size_t, size_t> {
-    const auto pt = eng->offset_to_point(byte_off);
-    const auto lr = eng->line_range(pt.line);
-    const std::string sub = eng->slice(lr.start_byte, pt.column);
-    size_t pos = 0;
-    size_t col = 0;
-    while (pos < sub.size()) {
-      size_t next = pos;
-      (void)core::editor::utf8::decode_next(sub, pos, &next);
-      if (next <= pos) break;
-      pos = next;
-      ++col;
-    }
-    return {pt.line, col};
-  };
-
   const bool hasShift = event->modifiers().testFlag(Qt::ShiftModifier);
   const bool hasAlt = event->modifiers().testFlag(Qt::AltModifier);
   if (hasShift && hasAlt) {
-    const auto [ln, col] = byte_to_cp_pos(byte_pos);
+    const auto [ln, col] = eng->byte_to_line_codepoint_col(byte_pos);
     m_boxSelecting = true;
     m_boxAnchorLine = ln;
     m_boxAnchorCol = col;
@@ -408,19 +441,8 @@ bool EditorController::handle_mouse_move(QMouseEvent* event, QPoint vp_pos) {
   if (!m_dragging || eng == nullptr || !event->buttons().testFlag(Qt::LeftButton)) return false;
   const size_t byte_pos = m_viewport->point_to_byte(vp_pos);
   if (m_boxSelecting) {
-    const auto pt = eng->offset_to_point(byte_pos);
-    const auto lr = eng->line_range(pt.line);
-    const std::string sub = eng->slice(lr.start_byte, pt.column);
-    size_t pos = 0;
-    size_t col = 0;
-    while (pos < sub.size()) {
-      size_t next = pos;
-      (void)core::editor::utf8::decode_next(sub, pos, &next);
-      if (next <= pos) break;
-      pos = next;
-      ++col;
-    }
-    eng->set_box_selection(m_boxAnchorLine, m_boxAnchorCol, pt.line, col);
+    const auto [ln, col] = eng->byte_to_line_codepoint_col(byte_pos);
+    eng->set_box_selection(m_boxAnchorLine, m_boxAnchorCol, ln, col);
   } else {
     extend_primary_selection(eng, byte_pos);
   }
@@ -457,7 +479,8 @@ void EditorController::copy_to_clipboard() {
   auto* eng = engine();
   if (eng == nullptr) return;
   std::string joined;
-  const auto ranges = eng->selections().ranges();
+  const auto& sels = (m_viewport != nullptr) ? m_viewport->active_selections() : eng->selections();
+  const auto ranges = sels.ranges();
   for (size_t i = 0; i < ranges.size(); ++i) {
     if (i > 0) joined.push_back('\n');
     joined.append(!ranges[i].is_caret()
@@ -470,6 +493,7 @@ void EditorController::copy_to_clipboard() {
 void EditorController::cut_to_clipboard() {
   auto* eng = engine();
   if (eng == nullptr) return;
+  ScopedPaneSelectionSync sync(m_viewport.data());
   copy_to_clipboard();
   std::vector<std::pair<size_t, size_t>> spans;
   for (const auto& r : eng->selections().ranges()) {
@@ -484,7 +508,7 @@ void EditorController::cut_to_clipboard() {
   std::vector<std::pair<size_t, size_t>> merged;
   for (const auto& sp : spans) {
     if (!merged.empty() && sp.first <= merged.back().second)
-      merged.back().second = std::max(merged.back().second, sp.second);
+      merged.back().second = (std::max)(merged.back().second, sp.second);
     else
       merged.push_back(sp);
   }
@@ -494,6 +518,7 @@ void EditorController::cut_to_clipboard() {
     if (e > s) eng->replace_range(s, e - s, "");
   }
   eng->end_undo_group();
+  sync.finish(true);
 }
 
 void EditorController::paste_from_clipboard() {
@@ -501,6 +526,7 @@ void EditorController::paste_from_clipboard() {
   if (eng == nullptr) return;
   const std::string clip = QGuiApplication::clipboard()->text().toStdString();
   if (clip.empty()) return;
+  ScopedPaneSelectionSync sync(m_viewport.data());
   const auto ranges_span = eng->selections().ranges();
   if (ranges_span.size() > 1) {
     const std::vector<std::string> lines = split_lines_preserve_empty(clip);
@@ -510,10 +536,12 @@ void EditorController::paste_from_clipboard() {
       for (size_t idx = orig.size(); idx > 0; --idx)
         eng->replace_range(orig[idx - 1].start_byte(), orig[idx - 1].byte_length(), lines[idx - 1]);
       eng->end_undo_group();
+      sync.finish(true);
       return;
     }
   }
   eng->insert_text(clip);
+  sync.finish(true);
 }
 
 bool EditorController::apply_surround_pair(char open_ch, char close_ch) {
@@ -588,13 +616,13 @@ void EditorController::select_word_at(size_t byte_offset) {
   const size_t total = pt.byte_length();
   if (total == 0) return;
 
-  size_t start = std::min(byte_offset, total);
+  size_t start = (std::min)(byte_offset, total);
   while (start > 0) {
     const size_t prev = pt.prev_codepoint_offset(start);
     if (!is_word_cp(decode_cp_at(pt, prev))) break;
     start = prev;
   }
-  size_t end = std::min(byte_offset, total);
+  size_t end = (std::min)(byte_offset, total);
   while (end < total && is_word_cp(decode_cp_at(pt, end))) end = pt.next_codepoint_offset(end);
   if (end <= start && start < total) end = pt.next_codepoint_offset(start);
   eng->set_selection({start, end});

@@ -48,7 +48,7 @@ void MemView::setMemoryData(qint64 beginAddress, const QString& hexContents) {
 
     if (m_hasDiffBaseline && m_previousBaseAddress == startAddr) {
         prevForDiff = m_previousRawData;
-        const int compareLen = qMin(currentData.size(), m_previousRawData.size());
+        const int compareLen = (std::min)(currentData.size(), m_previousRawData.size());
         for (int i = 0; i < compareLen; ++i) {
             if (currentData[i] != m_previousRawData[i]) m_changedByteCount++;
         }
@@ -149,10 +149,13 @@ QString MemView::formatHexDumpHtml(uint64_t startAddress, const QByteArray& curr
     const QString asciiColor = isDark ? pal.successHex : pal.textHex;
     const QString patchColor = pal.warningHex;
 
+    const QFont codeFont = gridlock::core::ThemeManager::codeFont();
+    const QString codeStack = gridlock::core::ThemeManager::codeFontCssStack();
+    const QString codePtStr = QString::number((std::max)(8.0, codeFont.pointSizeF()), 'f', 1);
     QString html = QStringLiteral(
-        "<pre style=\"font-family: 'JetBrains Mono', monospace; font-size: 10pt; margin: 4px;\">"
+        "<pre style=\"font-family: %2; font-size: %3pt; margin: 4px;\">"
         "<span style=\"color: %1;\">- offset -         00 01 02 03 04 05 06 07  08 09 0A 0B 0C 0D 0E 0F  |0123456789ABCDEF|</span>\n")
-        .arg(headerColor);
+        .arg(headerColor, codeStack, codePtStr);
 
     const int byteCount = currentData.size();
     for (int i = 0; i < byteCount; i += 16) {
@@ -205,11 +208,19 @@ QString MemView::formatHexDumpHtml(uint64_t startAddress, const QByteArray& curr
                                    .arg(pal.warningHex,
                                         entry.name.toHtmlEscaped());
                 } else {
-                    const size_t relBase = (m_typedOverlayBaseAddress >= startAddress)
-                                               ? static_cast<size_t>(m_typedOverlayBaseAddress - startAddress)
-                                               : 0;
-                    const QString valStr = gridlock::core::hpc::DwarfStructLayoutAnalyzer::decodeFieldValue(
-                        entry, currentData, relBase);
+                    QString valStr;
+                    if (fStart < startAddress) {
+                        valStr = QStringLiteral("<out of range>");
+                    } else if (m_typedOverlayBaseAddress >= startAddress) {
+                        const size_t relBase = static_cast<size_t>(m_typedOverlayBaseAddress - startAddress);
+                        valStr = gridlock::core::hpc::DwarfStructLayoutAnalyzer::decodeFieldValue(
+                            entry, currentData, relBase);
+                    } else {
+                        auto relEntry = entry;
+                        relEntry.byteOffset = static_cast<size_t>(fStart - startAddress);
+                        valStr = gridlock::core::hpc::DwarfStructLayoutAnalyzer::decodeFieldValue(
+                            relEntry, currentData, 0);
+                    }
                     rowTags << QStringLiteral("<span style=\"color: %1; font-weight: 600;\">%2</span>"
                                               "<span style=\"color: %3;\">(%4)</span>="
                                               "<span style=\"color: %5;\">%6</span>")
@@ -268,6 +279,7 @@ bool MemView::applyTypedCastExpression(const QString& expr) {
     if (!gridlock::core::hpc::DwarfStructLayoutAnalyzer::parseTypedCastExpression(expr, &typeName, &addr)) {
         return false;
     }
+    m_hasUserPinnedWatch = true;
     if (m_structResolver) {
         const auto rep = m_structResolver(typeName);
         if (rep.isValid()) {
@@ -293,7 +305,7 @@ QString MemView::renderedDumpHtml() const {
 /** @brief Generates a plain-text hex dump representation of hexadecimal contents. */
 QString MemView::formatHexDump(qint64 startAddress, const QString& hexData) {
     QString result;
-    const int dataLen = hexData.length(), byteCount = dataLen / 2;
+    const int dataLen = hexData.size(), byteCount = dataLen / 2;
     for (int i = 0; i < byteCount; i += 16) {
         result += QString("0x%1: ").arg(QString::number(static_cast<quint64>(startAddress + i), 16).rightJustified(16, '0').toUpper());
         QString asciiPart = "| ";
@@ -355,18 +367,29 @@ void MemView::reloadStyle() {
             m_dumpEdit->setHtml(formatHexDumpHtml(m_currentBaseAddress, m_lastRawData, m_previousRawData));
         }
     }
+    if (m_dumpEdit) m_dumpEdit->setFont(gridlock::core::ThemeManager::codeFont());
+    const QFont uiF = gridlock::core::ThemeManager::uiFont();
+    const int ctrlH = (std::max)(22, QFontMetrics(uiF).height() + 6);
+    const QString uiPtStr = QString::number((std::max)(8.5, uiF.pointSizeF()), 'f', 1);
+    const QString barQss = QStringLiteral(
+        "#cutterMemHeader, #cutterMemHexToolbar { background-color: %1; border-bottom: 1px solid %2; } "
+        "#cutterMemHeader QLabel, #cutterMemHexToolbar QLabel { color: %3; font-size: %8pt; font-weight: 600; } "
+        "#cutterMemHeader QLineEdit, #cutterMemHeader QSpinBox, #cutterMemHeader QComboBox, "
+        "#cutterMemHexToolbar QLineEdit, #cutterMemHexToolbar QSpinBox, #cutterMemHexToolbar QComboBox { "
+        "min-height: %7px; padding: 1px 4px; margin: 0px; background-color: %4; color: %3; "
+        "border: 1px solid %2; border-radius: 2px; font-size: %8pt; } "
+        "#cutterMemHeader QPushButton, #cutterMemHexToolbar QPushButton { padding: 1px 8px; min-height: %7px; "
+        "background-color: %1; color: %3; border: 1px solid %2; border-radius: 2px; font-size: %8pt; font-weight: 600; } "
+        "#cutterMemHeader QPushButton:hover, #cutterMemHexToolbar QPushButton:hover { background-color: %9; color: %3; } "
+        "#cutterMemHeader QPushButton:checked, #cutterMemHexToolbar QPushButton:checked { background-color: %5; color: %6; border: 1px solid %5; }")
+        .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex, pal.accentTextHex)
+        .arg(ctrlH - 2)
+        .arg(uiPtStr, pal.hoverHex);
     if (QWidget* headerBar = m_headerBar ? m_headerBar : findChild<QWidget*>(QStringLiteral("cutterMemHeader"))) {
-        headerBar->setStyleSheet(QStringLiteral(
-            "#cutterMemHeader { background-color: %1; border-bottom: 1px solid %2; } "
-            "#cutterMemHeader QLabel { color: %3; font-size: 8.5pt; font-weight: 600; } "
-            "#cutterMemHeader QLineEdit, #cutterMemHeader QSpinBox, #cutterMemHeader QComboBox { "
-            "min-height: 20px; max-height: 22px; padding: 0px 4px; margin: 0px; background-color: %4; color: %3; "
-            "border: 1px solid %2; border-radius: 2px; } "
-            "#cutterMemHeader QPushButton { padding: 1px 8px; min-height: 20px; max-height: 22px; "
-            "background-color: %1; color: %3; border: 1px solid %2; border-radius: 2px; font-size: 8pt; font-weight: 600; } "
-            "#cutterMemHeader QPushButton:hover { background-color: %2; color: %3; } "
-            "#cutterMemHeader QPushButton:checked { background-color: %5; color: %6; border: 1px solid %5; }")
-            .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex, pal.accentTextHex));
+        headerBar->setStyleSheet(barQss);
+    }
+    if (QWidget* hexBar = findChild<QWidget*>(QStringLiteral("cutterMemHexToolbar"))) {
+        hexBar->setStyleSheet(barQss);
     }
     if (m_sourceBadge) setSourceModeLabel(m_sourceBadge->text());
     if (m_profilerWidget) m_profilerWidget->reloadStyle();
@@ -377,7 +400,7 @@ int MemView::byteOffsetAtCursor(const QTextCursor& cursor) const {
     if (!m_dumpEdit || m_lastRawData.isEmpty()) return 0;
     const QString fullText = m_dumpEdit->toPlainText();
     const int docPos = std::clamp(cursor.position(), 0, static_cast<int>(fullText.size()));
-    const int nlPrev = fullText.lastIndexOf(QLatin1Char('\n'), std::max(0, docPos - 1));
+    const int nlPrev = fullText.lastIndexOf(QLatin1Char('\n'), (std::max)(0, docPos - 1));
     const int lineStart = (nlPrev < 0) ? 0 : (nlPrev + 1);
     const int nlNext = fullText.indexOf(QLatin1Char('\n'), docPos);
     const QString line = fullText.mid(lineStart, ((nlNext < 0) ? fullText.size() : nlNext) - lineStart);

@@ -6,6 +6,7 @@
 #include "TerminalDocsetsPages.hpp"
 #include "PreferencesFormHelpers.hpp"
 #include "../../utils/FileDialogHelper.hpp"
+#include "../../widgets/EmptyStateItemView.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/DocsetManager.hpp"
 
@@ -97,6 +98,15 @@ DocsetSettingsPage::DocsetSettingsPage(QWidget* parent)
         if (!detectedDir.isEmpty()) {
             m_dirEdit->setText(detectedDir);
             previewDirectory(detectedDir);
+            if (m_detectStatusLabel) {
+                m_detectStatusLabel->setText(
+                    tr("Detected Zeal docsets folder: %1 (click Apply to load).").arg(detectedDir));
+                m_detectStatusLabel->setVisible(true);
+            }
+        } else if (m_detectStatusLabel) {
+            m_detectStatusLabel->setText(
+                tr("No Zeal docset directory found in standard locations. Install docsets with Zeal or click Browse... to select a folder."));
+            m_detectStatusLabel->setVisible(true);
         }
         m_pendingAutoDetectZeal = true;
     });
@@ -104,12 +114,32 @@ DocsetSettingsPage::DocsetSettingsPage(QWidget* parent)
     layout->addLayout(dirLayout);
 
     // Heuristic source-tree scanner button recommending relevant HPC/C++ docsets.
+    auto* detectRow = new QHBoxLayout();
+    detectRow->setContentsMargins(0, 0, 0, 0);
+    detectRow->setSpacing(10);
     m_autoDetectBtn = new QPushButton(tr("Auto-Detect Needs"), this);
+    m_autoDetectBtn->setObjectName(QStringLiteral("docsetAutoDetectNeedsBtn"));
+    m_autoDetectBtn->setToolTip(tr("Scan the current workspace to suggest relevant offline API docsets."));
     connect(m_autoDetectBtn, &QPushButton::clicked, this, &DocsetSettingsPage::onAutoDetect);
-    layout->addWidget(m_autoDetectBtn, 0, Qt::AlignLeft);
+    detectRow->addWidget(m_autoDetectBtn, 0, Qt::AlignLeft);
 
-    // Configure borderless docsets table with alternating row colors and 48px minimum section size.
-    m_table = new QTableWidget(0, 1, this);
+    m_detectStatusLabel = new QLabel(this);
+    m_detectStatusLabel->setObjectName(QStringLiteral("docsetDetectStatusLabel"));
+    m_detectStatusLabel->setProperty("role", QStringLiteral("formNote"));
+    m_detectStatusLabel->setWordWrap(true);
+    m_detectStatusLabel->setVisible(false);
+    detectRow->addWidget(m_detectStatusLabel, 1);
+    layout->addLayout(detectRow);
+
+    // Configure borderless docsets table with alternating row colors, onboarding empty state, and 48px minimum section size.
+    m_table = new EmptyStateItemView<QTableWidget>(
+        []() {
+            return QObject::tr(
+                "No offline docsets found.\n"
+                "Click 'Auto-Detect Zeal Docsets' or 'Browse...' to point to a directory containing *.docset bundles.");
+        },
+        0, 1, this);
+    m_table->setObjectName(QStringLiteral("docsetsTableWidget"));
     m_table->setFrameShape(QFrame::NoFrame);
     m_table->setAlternatingRowColors(true);
     m_table->verticalHeader()->setVisible(false);
@@ -142,7 +172,7 @@ void DocsetSettingsPage::previewDirectory(const QString& dirPath) {
     if (!gridlock::core::DocsetManager::isSqlIndexingAvailable()) {
         m_table->insertRow(0);
         auto* statusItem = new QTableWidgetItem(gridlock::core::DocsetManager::sqlSupportStatusMessage());
-        statusItem->setFlags(statusItem->flags() & ~Qt::ItemIsEditable);
+        statusItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
         m_table->setItem(0, 0, statusItem);
         return;
     }
@@ -151,7 +181,9 @@ void DocsetSettingsPage::previewDirectory(const QString& dirPath) {
     const QStringList bundles = dir.entryList({QStringLiteral("*.docset")}, QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
     for (int i = 0; i < bundles.size(); ++i) {
         m_table->insertRow(i);
-        m_table->setItem(i, 0, new QTableWidgetItem(dir.filePath(bundles[i])));
+        auto* pathItem = new QTableWidgetItem(dir.filePath(bundles[i]));
+        pathItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+        m_table->setItem(i, 0, pathItem);
     }
 }
 
@@ -176,14 +208,16 @@ void DocsetSettingsPage::refreshTable() {
     if (!gridlock::core::DocsetManager::isSqlIndexingAvailable()) {
         m_table->insertRow(0);
         auto* statusItem = new QTableWidgetItem(gridlock::core::DocsetManager::sqlSupportStatusMessage());
-        statusItem->setFlags(statusItem->flags() & ~Qt::ItemIsEditable);
+        statusItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
         m_table->setItem(0, 0, statusItem);
         return;
     }
-    const auto paths = gridlock::core::DocsetManager::instance().getActiveDocsetPaths();
+    const auto paths = gridlock::core::DocsetManager::instance().activeDocsetPaths();
     for (int i = 0; i < paths.size(); ++i) {
         m_table->insertRow(i);
-        m_table->setItem(i, 0, new QTableWidgetItem(paths[i]));
+        auto* pathItem = new QTableWidgetItem(paths[i]);
+        pathItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+        m_table->setItem(i, 0, pathItem);
     }
 }
 
@@ -191,17 +225,26 @@ void DocsetSettingsPage::refreshTable() {
  * @brief Runs background heuristic detection of project languages to recommend docsets.
  */
 void DocsetSettingsPage::onAutoDetect() {
-    m_autoDetectBtn->setText(QStringLiteral("Detecting..."));
+    m_autoDetectBtn->setText(tr("Detecting..."));
     m_autoDetectBtn->setEnabled(false);
+    if (m_detectStatusLabel) {
+        m_detectStatusLabel->setText(tr("Scanning workspace sources for recommended docsets..."));
+        m_detectStatusLabel->setVisible(true);
+    }
 
     auto* watcher = new QFutureWatcher<QStringList>(this);
     connect(watcher, &QFutureWatcher<QStringList>::finished, this,
             [this, watcher]() {
                 const QStringList suggestions = watcher->result();
-                m_autoDetectBtn->setText(
-                    suggestions.isEmpty() ? QStringLiteral("No extra docsets needed")
-                                          : QStringLiteral("Suggested: ") + suggestions.join(QStringLiteral(", ")));
+                m_autoDetectBtn->setText(tr("Auto-Detect Needs"));
                 m_autoDetectBtn->setEnabled(true);
+                if (m_detectStatusLabel) {
+                    m_detectStatusLabel->setText(
+                        suggestions.isEmpty()
+                            ? tr("No additional docsets recommended for the current workspace.")
+                            : tr("Suggested docsets: %1").arg(suggestions.join(QStringLiteral(", "))));
+                    m_detectStatusLabel->setVisible(true);
+                }
                 watcher->deleteLater();
             });
     watcher->setFuture(
@@ -229,8 +272,7 @@ TerminalSettingsPage::TerminalSettingsPage(QWidget* parent)
     m_shellRestartNoticeLabel = new QLabel(
         tr("Shell path changed: existing terminal tabs keep their current PTY until reopened."), this);
     m_shellRestartNoticeLabel->setObjectName(QStringLiteral("terminalShellRestartNoticeLabel"));
-    m_shellRestartNoticeLabel->setStyleSheet(
-        QStringLiteral("color: %1; font-weight: bold;").arg(core::ThemeManager::activePalette().warningHex));
+    m_shellRestartNoticeLabel->setProperty("role", QStringLiteral("warning"));
     m_shellRestartNoticeLabel->setWordWrap(true);
     m_shellRestartNoticeLabel->setVisible(false);
     form->addRow(QString(), m_shellRestartNoticeLabel);

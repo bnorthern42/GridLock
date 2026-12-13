@@ -229,7 +229,7 @@ class TestVimRepeatMacrosEx : public QObject {
     QKeyEvent enterEv(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
     QCoreApplication::sendEvent(view.exCommandBar()->lineEdit(), &enterEv);
     QVERIFY(!view.exCommandBar()->isVisible());
-    QCOMPARE(view.getCurrentLineNumber(), 120);
+    QCOMPARE(view.currentLineNumber(), 120);
 
     // 2. `:s/foo/bar/g` substitutes only on line 120; `:%s/foo/bar/g` substitutes across whole buffer as one undo!
     QVERIFY(view.executeExCommand(QStringLiteral("s/foo/bar/g")));

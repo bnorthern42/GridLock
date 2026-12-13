@@ -11,10 +11,10 @@
 #pragma once
 
 #include <QCheckBox>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QList>
-#include <QPair>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTextEdit>
@@ -135,7 +135,7 @@ public:
     int activeMatchIndex() const noexcept { return m_activeMatchIndex; }
 
     /** @brief Returns the sorted UTF-16 `{start, end}` match ranges (legacy `QPlainTextEdit` host). */
-    const QVector<QPair<int, int>>& matchRanges() const noexcept { return m_matches; }
+    const QVector<std::pair<int, int>>& matchRanges() const noexcept { return m_matches; }
 
     /** @brief Returns the sorted native UTF-8 `{start_byte, end_byte}` match ranges (`SourceCodeView` host). */
     const std::vector<std::pair<size_t, size_t>>& matchByteRanges() const noexcept { return m_byteMatches; }
@@ -161,6 +161,12 @@ public:
     /** @brief Returns the replacement input `QLineEdit` (`#inlineReplaceEdit`). */
     QLineEdit* replaceEdit() const { return m_replaceEdit; }
 
+    /** @brief Returns whether match-option toggles are currently wrapped onto a second row. */
+    bool isOptionsRowWrapped() const noexcept { return m_optionsWrapped; }
+
+    /** @brief Returns the last invalid regular expression error string, or empty if valid. */
+    QString regexErrorString() const { return m_regexErrorString; }
+
     /** @brief Returns `ExtraSelection` highlights for all matches and the active match. */
     QList<QTextEdit::ExtraSelection> matchSelections() const;
 
@@ -176,6 +182,7 @@ protected:
      * @brief Intercepts host editor resize events and `Ctrl+F` / `Enter` / `Shift+Enter` / `Esc` keystrokes.
      */
     bool eventFilter(QObject* watched, QEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
 
 private:
     /** @brief Re-scans the host document for all occurrences of `searchText()` and selects the nearest match. */
@@ -186,6 +193,9 @@ private:
 
     /** @brief Updates the `"k/N"` match count badge label. */
     void updateMatchLabel();
+    void syncReadOnlyState();
+    void syncControlMetrics();
+    void setOptionsWrapped(bool wrapped);
 
     void initUi();
     QWidget* hostWidget() const;
@@ -198,6 +208,9 @@ private:
 
     QPlainTextEdit* m_editor = nullptr;
     SourceCodeView* m_sourceView = nullptr;
+    QHBoxLayout* m_findRowLayout = nullptr;
+    QWidget* m_optionsRow = nullptr;
+    QHBoxLayout* m_optionsLayout = nullptr;
     QToolButton* m_toggleReplaceBtn = nullptr;
     QLineEdit* m_findEdit = nullptr;
     QLabel* m_matchLabel = nullptr;
@@ -212,11 +225,14 @@ private:
     QPushButton* m_replaceOneBtn = nullptr;
     QPushButton* m_replaceAllBtn = nullptr;
     QPushButton* m_selectAllBtn = nullptr;
-    QVector<QPair<int, int>> m_matches;
+    QVector<std::pair<int, int>> m_matches;
     std::vector<std::pair<size_t, size_t>> m_byteMatches;
     int m_activeMatchIndex = -1;
     bool m_externalSelectionSync = false;
+    bool m_replacingInProgress = false;
     bool m_invalidRegex = false;
+    bool m_optionsWrapped = false;
+    QString m_regexErrorString;
 };
 
 }  // namespace gridlock::ui

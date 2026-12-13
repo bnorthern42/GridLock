@@ -1,17 +1,11 @@
-/**
- * @file MpiLauncherCommandBuilder.hpp
- * @brief Implementation-aware MPI launcher family classifier and CLI flag builder.
- *
- * Classifies `mpirun --version` output into OpenMPI (Open MPI / OpenRTE / PRRTE)
- * vs. MPICH / Intel MPI (Hydra / MPICH / Intel(R) MPI) and translates topology,
- * hostfile, rank tagging, and oversubscription options without emitting incompatible
- * OpenMPI-only flags on non-OpenMPI clusters.
- */
+// Implementation-aware MPI launcher family classifier and CLI flag builder.
+//
+// Classifies `mpirun --version` output into OpenMPI (`Open MPI` / `OpenRTE` /
+// `PRRTE`) versus MPICH / Intel MPI (`Hydra` / `MPICH` / `Intel(R) MPI`) and
+// translates topology, hostfile, rank-tagging, and oversubscription flags
+// without emitting incompatible OpenMPI-only options on non-OpenMPI clusters.
 
 #pragma once
-
-#include <functional>
-#include <optional>
 
 #include <QCoreApplication>
 #include <QFileInfo>
@@ -25,20 +19,29 @@
 #include <QStringList>
 #include <QtConcurrent/QtConcurrent>
 
+#include <algorithm>
+#include <chrono>
+#include <functional>
+#include <optional>
+
 namespace gridlock::core {
 
-/**
- * @enum MpiLauncherFamily
- * @brief Supported MPI launcher CLI dialects plus raw custom pass-through.
- */
+// Supported MPI launcher CLI dialects plus raw custom pass-through.
 enum class MpiLauncherFamily {
-  Auto,          ///< Auto-detect from `mpirun --version` (fallback: OpenMPI).
-  OpenMpi,       ///< OpenMPI / OpenRTE / PRRTE (`-np`, `--hostfile`, `--map-by node`, `--tag-output`, `--oversubscribe`).
-  MpichOrIntel,  ///< MPICH Hydra / Intel MPI (`-n`, `-f`, `-ppn 1`, `-l`, no `--oversubscribe`).
-  Custom         ///< Pass user-supplied raw launcher arguments verbatim without injecting family flags.
+  // Auto-detect from `mpirun --version` (falling back to `OpenMpi`).
+  Auto,
+  // OpenMPI / OpenRTE / PRRTE (`-np`, `--hostfile`, `--map-by node`,
+  // `--tag-output`, `--oversubscribe`).
+  OpenMpi,
+  // MPICH Hydra / Intel MPI (`-n`, `-f`, `-ppn 1`, `-l`; strips
+  // `--oversubscribe`).
+  MpichOrIntel,
+  // Forward user-supplied `rawExtraFlags` verbatim without injecting dialect
+  // flags.
+  Custom
 };
 
-/** @brief Converts an `MpiLauncherFamily` enum value to its canonical persisted config key. */
+// Converts `family` to its canonical persisted configuration key.
 inline QString mpiLauncherFamilyToKey(MpiLauncherFamily family) {
   switch (family) {
     case MpiLauncherFamily::OpenMpi: return QStringLiteral("openmpi");
@@ -50,7 +53,8 @@ inline QString mpiLauncherFamilyToKey(MpiLauncherFamily family) {
   }
 }
 
-/** @brief Parses a persisted config key (`auto`, `openmpi`, `mpich`, `custom`) into `MpiLauncherFamily`. */
+// Parses a persisted config key (`auto`, `openmpi`, `mpich`, `custom`) into
+// `MpiLauncherFamily`.
 inline MpiLauncherFamily mpiLauncherFamilyFromKey(const QString& rawKey) {
   const QString k = rawKey.trimmed().toLower();
   if (k == QStringLiteral("openmpi") || k == QStringLiteral("open-mpi")) {
@@ -66,38 +70,48 @@ inline MpiLauncherFamily mpiLauncherFamilyFromKey(const QString& rawKey) {
   return MpiLauncherFamily::Auto;
 }
 
-/**
- * @struct MpiLaunchOptions
- * @brief Portable MPI launch specification consumed by `MpiLauncherCommandBuilder`.
- */
+// Portable MPI launch specification consumed by `MpiLauncherCommandBuilder`.
 struct MpiLaunchOptions {
+  // Configured dialect or `Auto`.
   MpiLauncherFamily family = MpiLauncherFamily::Auto;
+  // Launcher binary name or absolute path (`mpirun`, `mpiexec`, etc.).
   QString launcherExecutable = QStringLiteral("mpirun");
+  // Number of parallel MPI ranks to spawn (`>= 1`).
   int ranks = 1;
+  // Bind each rank to a dedicated physical CPU core.
   bool bindToCore = false;
+  // Distribute ranks round-robin across nodes (`--map-by node` / `-ppn 1`).
   bool mapByNode = false;
+  // Allow OpenMPI to treat hardware threads as allocation slots.
   bool useHwThreads = false;
+  // Permit launching more ranks than physical cores (OpenMPI only).
   bool oversubscribe = false;
+  // Ask OpenMPI to report core bindings at startup.
   bool reportBindings = false;
+  // Ask OpenMPI to display rank-to-node mapping at startup.
   bool displayMap = false;
+  // Prefix stdout/stderr lines with rank tags (`--tag-output` / `-l`).
   bool tagOutput = false;
+  // Prefix stdout/stderr lines with timestamps (OpenMPI only).
   bool timestampOutput = false;
+  // Optional path to a machine/host file.
   QString hostfile;
+  // Additional user-supplied raw launcher flags.
   QString rawExtraFlags;
+  // Target executable path appended after launcher flags.
   QString targetBinary;
 };
 
-/**
- * @class MpiLauncherCommandBuilder
- * @brief Pure helper for MPI launcher dialect detection and flag translation.
- */
+// Stateless helper for MPI launcher dialect probing, thread-safe caching, and
+// dialect-aware CLI flag synthesis.
+//
+// `detectFamilyForBinary()` caches probe results keyed by canonical binary path
+// under a `QMutex`, and only populates the cache on clean exit code `0` before
+// `timeout` so transient NFS/Lustre timeouts never poison the cache.
 class MpiLauncherCommandBuilder {
  public:
-  /**
-   * @brief Classifies raw `mpirun --version` output text into `OpenMpi` or `MpichOrIntel`.
-   * @param versionOutput Combined stdout/stderr from `mpirun --version`.
-   * @return `MpichOrIntel` for Hydra / MPICH / Intel MPI; `OpenMpi` for Open MPI / OpenRTE / PRRTE or unknown text.
-   */
+  // Classifies combined stdout/stderr from `mpirun --version` into
+  // `MpichOrIntel` or `OpenMpi`.
   static MpiLauncherFamily classifyVersionOutput(const QString& versionOutput) {
     if (versionOutput.contains(QStringLiteral("HYDRA"), Qt::CaseInsensitive) ||
         versionOutput.contains(QStringLiteral("MPICH"), Qt::CaseInsensitive) ||
@@ -114,7 +128,7 @@ class MpiLauncherCommandBuilder {
     return MpiLauncherFamily::OpenMpi;
   }
 
-  /** @brief Returns the canonical cache key for an MPI launcher binary path. */
+  // Returns the canonical filesystem path used as the launcher cache key.
   static QString canonicalCacheKey(const QString& mpiBinPath) {
     const QString trimmed = mpiBinPath.trimmed();
     if (trimmed.isEmpty()) return {};
@@ -122,7 +136,8 @@ class MpiLauncherCommandBuilder {
     return (fi.exists() && !fi.canonicalFilePath().isEmpty()) ? fi.canonicalFilePath() : trimmed;
   }
 
-  /** @brief Non-blocking path-name heuristic fallback used when `--version` output is unavailable. */
+  // Non-blocking path-substring heuristic fallback used when `--version`
+  // probing is skipped or yields unrecognized output.
   static MpiLauncherFamily pathFallbackFamily(const QString& mpiBinPath) {
     const QString lowerPath = mpiBinPath.trimmed().toLower();
     if (lowerPath.contains(QStringLiteral("mpich")) ||
@@ -134,7 +149,8 @@ class MpiLauncherCommandBuilder {
     return MpiLauncherFamily::OpenMpi;
   }
 
-  /** @brief Returns the cached launcher family for @p mpiBinPath without spawning any subprocess. */
+  // Returns a cached `MpiLauncherFamily` for `mpiBinPath` without spawning a
+  // subprocess, or `std::nullopt` on cache miss.
   static std::optional<MpiLauncherFamily> cachedFamilyForBinary(const QString& mpiBinPath) {
     const QString key = canonicalCacheKey(mpiBinPath);
     if (key.isEmpty()) return std::nullopt;
@@ -144,23 +160,16 @@ class MpiLauncherCommandBuilder {
     return std::nullopt;
   }
 
-  /** @brief Clears the in-memory `mpirun --version` classification cache (primarily for unit tests). */
+  // Clears the in-memory launcher classification cache (used in unit tests).
   static void clearCacheForTesting() {
     QMutexLocker locker(&cacheMutex());
     cacheMap().clear();
   }
 
-  /**
-   * @brief Probes `mpiBinPath --version` (cached per canonical binary path) to classify the launcher.
-   *
-   * Only caches results when `mpirun --version` exits normally (`QProcess::NormalExit` and exit code `0`)
-   * before @p timeoutMs so transient Lustre/NFS timeouts never poison the cache with a stale fallback.
-   *
-   * @param mpiBinPath Resolved filesystem path to `mpirun` or `mpiexec`.
-   * @param timeoutMs Maximum time in milliseconds to wait for `--version` output.
-   * @return Detected concrete `MpiLauncherFamily` (`OpenMpi` or `MpichOrIntel`).
-   */
-  static MpiLauncherFamily detectFamilyForBinary(const QString& mpiBinPath, int timeoutMs = 1500) {
+  // Probes `mpiBinPath --version` with a bounded `timeout` (`>= 50 ms`) and
+  // caches the detected dialect only on clean exit status `0`.
+  static MpiLauncherFamily detectFamilyForBinary(const QString& mpiBinPath,
+                                                 std::chrono::milliseconds timeout = std::chrono::milliseconds(1500)) {
     const QString trimmed = mpiBinPath.trimmed();
     if (trimmed.isEmpty()) {
       return MpiLauncherFamily::OpenMpi;
@@ -177,7 +186,8 @@ class MpiLauncherCommandBuilder {
 
     QProcess proc;
     proc.start(cacheKey, {QStringLiteral("--version")});
-    if (!proc.waitForFinished(qMax(50, timeoutMs))) {
+    const auto clamped = (std::max)(std::chrono::milliseconds(50), timeout);
+    if (!proc.waitForFinished(static_cast<int>(clamped / std::chrono::milliseconds(1)))) {
       if (proc.state() != QProcess::NotRunning) {
         proc.kill();
         proc.waitForFinished(200);
@@ -211,12 +221,8 @@ class MpiLauncherCommandBuilder {
     return detected;
   }
 
-  /**
-   * @brief Pre-warms `detectFamilyForBinary()` on a background thread without blocking the GUI thread.
-   * @param mpiBinPath Resolved path to `mpirun` or `mpiexec`.
-   * @param context Optional QObject receiver guarded via `QPointer` for queued callback delivery.
-   * @param onReady Optional callback invoked on @p context's thread once probing finishes.
-   */
+  // Pre-warms `detectFamilyForBinary()` on a `QtConcurrent` worker thread and
+  // delivers `onReady` via `Qt::QueuedConnection` guarded by `QPointer(context)`.
   static void warmCacheAsync(const QString& mpiBinPath, QObject* context = nullptr,
                              std::function<void(MpiLauncherFamily)> onReady = {}) {
     const QString trimmed = mpiBinPath.trimmed();
@@ -244,9 +250,8 @@ class MpiLauncherCommandBuilder {
     });
   }
 
-  /**
-   * @brief Resolves `Auto` into a concrete family via `detectFamilyForBinary`, preserving explicit presets.
-   */
+  // Resolves `MpiLauncherFamily::Auto` via `detectFamilyForBinary()`, leaving
+  // explicit presets untouched.
   static MpiLauncherFamily resolveEffectiveFamily(MpiLauncherFamily configured, const QString& mpiBinPath) {
     if (configured != MpiLauncherFamily::Auto) {
       return configured;
@@ -265,22 +270,15 @@ class MpiLauncherCommandBuilder {
   }
 
  public:
-
-  /** @brief Returns the rank-count CLI switch (`-n` for MPICH/Intel MPI, `-np` for OpenMPI/Custom). */
+  // Returns the rank-count switch (`"-n"` for MPICH/Intel MPI, `"-np"` for
+  // OpenMPI/Custom).
   static QString rankCountFlag(MpiLauncherFamily resolvedFamily) {
     return (resolvedFamily == MpiLauncherFamily::MpichOrIntel) ? QStringLiteral("-n") : QStringLiteral("-np");
   }
 
-  /**
-   * @brief Builds global launcher flags (excluding executable, rank count, and target binary).
-   *
-   * - `Custom`: emits ONLY tokenized `opts.rawExtraFlags` verbatim.
-   * - `OpenMpi`: emits OpenMPI flags (`--bind-to core`, `--map-by node`, `--use-hwthread-cpus`,
-   *   `--oversubscribe`, `--report-bindings`, `--display-map`, `--tag-output`, `--timestamp-output`,
-   *   `--hostfile <path>`) followed by any non-duplicate `opts.rawExtraFlags`.
-   * - `MpichOrIntel`: emits Hydra/Intel MPI flags (`-bind-to core`, `-ppn 1`, `-l`, `-f <path>`),
-   *   omitting `--oversubscribe` (including filtering bare `--oversubscribe` from legacy defaults).
-   */
+  // Translates `opts` into dialect-appropriate launcher flags for
+  // `resolvedFamily`, stripping OpenMPI-only `--oversubscribe` on MPICH/Intel
+  // MPI and avoiding duplicate tokens already present in `opts.rawExtraFlags`.
   static QStringList buildGlobalFlags(const MpiLaunchOptions& opts, MpiLauncherFamily resolvedFamily) {
     const QStringList rawTokens =
         opts.rawExtraFlags.trimmed().isEmpty() ? QStringList{} : QProcess::splitCommand(opts.rawExtraFlags.trimmed());
@@ -305,7 +303,6 @@ class MpiLauncherCommandBuilder {
         flags << QStringLiteral("-f") << hf;
       }
       for (const QString& tok : rawTokens) {
-        // Never forward OpenMPI-only `--oversubscribe` to MPICH Hydra or Intel MPI.
         if (tok == QStringLiteral("--oversubscribe")) {
           continue;
         }
@@ -314,7 +311,6 @@ class MpiLauncherCommandBuilder {
       return flags;
     }
 
-    // OpenMPI (and safe fallback when Auto is passed directly without resolving first).
     if (opts.bindToCore && !rawTokens.contains(QStringLiteral("--bind-to"))) {
       flags << QStringLiteral("--bind-to") << QStringLiteral("core");
     }
@@ -349,16 +345,15 @@ class MpiLauncherCommandBuilder {
     return flags;
   }
 
-  /**
-   * @brief Builds the complete preview/command token list including executable, rank count, flags, and target binary.
-   */
+  // Synthesizes the complete shell-free command argument vector including
+  // launcher executable, rank switch, global flags, and target binary.
   static QStringList buildLaunchCommand(const MpiLaunchOptions& opts, MpiLauncherFamily resolvedFamily) {
     QStringList cmd;
     const QString exe = opts.launcherExecutable.trimmed().isEmpty() ? QStringLiteral("mpirun") : opts.launcherExecutable.trimmed();
     cmd << exe;
 
     if (resolvedFamily != MpiLauncherFamily::Custom) {
-      cmd << rankCountFlag(resolvedFamily) << QString::number(qMax(1, opts.ranks));
+      cmd << rankCountFlag(resolvedFamily) << QString::number((std::max)(1, opts.ranks));
     }
     cmd << buildGlobalFlags(opts, resolvedFamily);
 

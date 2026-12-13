@@ -17,6 +17,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QContextMenuEvent>
+#include <QFontMetrics>
 #include <QFrame>
 #include <QGuiApplication>
 #include <QHeaderView>
@@ -144,7 +145,7 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     m_suspendAllRadio->setChecked(true);
     m_suspendRankRadio = new QRadioButton(tr("Rank / Thread"), this);
 
-    const int ctrlMinH = std::max(24, fontMetrics().height() + 8);
+    const int ctrlMinH = (std::max)(24, fontMetrics().height() + 8);
     m_makeDefaultBtn = new QPushButton(tr("Make Default"), this);
     m_makeDefaultBtn->setObjectName(QStringLiteral("makeDefaultScopeBtn"));
     m_makeDefaultBtn->setMinimumHeight(ctrlMinH);
@@ -169,6 +170,13 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     connect(m_makeDefaultBtn, &QPushButton::clicked, this, [this]() {
         m_pendingDefaultSuspendScope = suspendScope();
         m_saveDefaultScopeOnAccept = true;
+        if (m_makeDefaultBtn) {
+            m_makeDefaultBtn->setText(tr("Default Staged"));
+            QPointer<QPushButton> btnPtr(m_makeDefaultBtn);
+            QTimer::singleShot(1500, this, [btnPtr]() {
+                if (btnPtr) btnPtr->setText(tr("Make Default"));
+            });
+        }
     });
 
     // Row 3: Condition caption + monospace predicate input + MPI preset dropdown.
@@ -197,7 +205,7 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
         if (!items.isEmpty()) {
             m_completionPopup->setItems(items);
             const QPoint belowPos = m_conditionEdit->mapToGlobal(QPoint(0, m_conditionEdit->height() + 2));
-            m_completionPopup->positionBelow(belowPos, std::max(320, m_conditionEdit->width()), m_conditionEdit->height() + 2);
+            m_completionPopup->positionBelow(belowPos, (std::max)(320, m_conditionEdit->width()), m_conditionEdit->height() + 2);
             m_completionPopup->show();
         } else {
             m_completionPopup->hide();
@@ -222,9 +230,9 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     });
     connect(m_completionDebounceTimer, &QTimer::timeout, this, [this, showPopupItems]() {
         if (!m_completionPopup || m_fullSourceText.isEmpty() || m_pendingCompletionExpr.trimmed().isEmpty()) return;
-        const int line = std::max(1, m_targetLine);
+        const int line = (std::max)(1, m_targetLine);
         m_localCompletionItems = core::ClangdLspClient::completeDetailedAtLine(
-            m_sourceFilePath, m_fullSourceText, line, m_pendingCompletionExpr, 0);
+            m_sourceFilePath, m_fullSourceText, line, m_pendingCompletionExpr, std::chrono::milliseconds::zero());
         showPopupItems(m_localCompletionItems);
         m_activeCompletionSeq = core::ClangdLspClient::instance().requestVirtualCompletionAsync(
             m_sourceFilePath, m_fullSourceText, line, m_pendingCompletionExpr);
@@ -254,7 +262,7 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     m_presetCombo = new QComboBox(this);
     m_presetCombo->setObjectName(QStringLiteral("breakpointPresetCombo"));
     m_presetCombo->setMinimumHeight(ctrlMinH);
-    m_presetCombo->setMinimumWidth(std::max(122, m_presetCombo->sizeHint().width() + 16));
+    m_presetCombo->setMinimumWidth((std::max)(122, m_presetCombo->sizeHint().width() + 16));
     m_presetCombo->addItems({
         QStringLiteral("Presets ▾"),
         QStringLiteral("rank == 0"),
@@ -304,8 +312,8 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     rootLayout->addWidget(new QLabel(tr("GDB Commands on Hit (commands ... end):"), this));
     m_commandsEdit = new QPlainTextEdit(this);
     m_commandsEdit->setObjectName(QStringLiteral("bpCommandsEdit"));
-    m_commandsEdit->setMinimumHeight(std::max(58, fontMetrics().height() * 3 + 12));
-    m_commandsEdit->setMaximumHeight(std::max(76, fontMetrics().height() * 4 + 14));
+    m_commandsEdit->setMinimumHeight((std::max)(58, fontMetrics().height() * 3 + 12));
+    m_commandsEdit->setMaximumHeight((std::max)(76, fontMetrics().height() * 4 + 14));
     m_commandsEdit->setPlaceholderText(QStringLiteral("silent\nprintf \"rank=%d iter=%d\\n\", rank, i\nbt 3\ncontinue"));
     rootLayout->addWidget(m_commandsEdit);
 
@@ -388,7 +396,7 @@ void ConditionalBreakpointDialog::setTargetLineContext(int lineOneBased, const Q
     if (!m_titleLabel) return;
 
     QString snippet = sourceSnippet.trimmed();
-    if (snippet.length() > 30) {
+    if (snippet.size() > 30) {
         snippet = snippet.left(29).trimmed() + QStringLiteral("…");
     }
     const QString summary = snippet.isEmpty()
@@ -420,7 +428,7 @@ void ConditionalBreakpointDialog::setSourceDocumentContext(const QString& filePa
  */
 QStringList ConditionalBreakpointDialog::completionsForExpression(const QString& expr) const {
     if (m_fullSourceText.isEmpty()) return {};
-    const int line = std::max(1, m_targetLine);
+    const int line = (std::max)(1, m_targetLine);
     return core::ClangdLspClient::instance().completeExpressionAtLine(
         m_sourceFilePath, m_fullSourceText, line, expr);
 }
@@ -433,32 +441,16 @@ void ConditionalBreakpointDialog::applyCompletionItem(const QString& completionL
     if (!m_conditionEdit || completionLabel.trimmed().isEmpty()) return;
 
     const QString current = m_conditionEdit->text();
-    const int lastDot = current.lastIndexOf(QLatin1Char('.'));
-    const int lastArrow = current.lastIndexOf(QStringLiteral("->"));
-    const int lastScope = current.lastIndexOf(QStringLiteral("::"));
-
-    int replaceStart = 0;
-    if (lastArrow >= 0 && lastArrow + 2 > replaceStart) {
-        replaceStart = lastArrow + 2;
-    }
-    if (lastScope >= 0 && lastScope + 2 > replaceStart) {
-        replaceStart = lastScope + 2;
-    }
-    if (lastDot >= 0 && lastDot + 1 > replaceStart) {
-        replaceStart = lastDot + 1;
-    }
-    if (replaceStart == 0) {
-        // Replace only the trailing identifier token if no '.', '->', or '::' separator is present.
-        int idx = current.length();
-        while (idx > 0 && (current.at(idx - 1).isLetterOrNumber() || current.at(idx - 1) == QLatin1Char('_'))) {
-            --idx;
-        }
-        replaceStart = idx;
+    int replaceStart = current.size();
+    while (replaceStart > 0 &&
+           (current.at(replaceStart - 1).isLetterOrNumber() ||
+            current.at(replaceStart - 1) == QLatin1Char('_'))) {
+        --replaceStart;
     }
 
     const QString updated = current.left(replaceStart) + completionLabel.trimmed();
     m_conditionEdit->setText(updated);
-    m_conditionEdit->setCursorPosition(updated.length());
+    m_conditionEdit->setCursorPosition(updated.size());
     m_conditionEdit->setFocus();
     if (m_completionPopup) {
         m_completionPopup->hide();
@@ -562,7 +554,7 @@ QString ConditionalBreakpointDialog::condition() const {
 /** @brief Returns configured pass/ignore hit count (`0` = stop immediately). */
 int ConditionalBreakpointDialog::ignoreCount() const { return m_ignoreCountSpin ? m_ignoreCountSpin->value() : 0; }
 /** @brief Sets the pass/ignore hit count spinbox value. */
-void ConditionalBreakpointDialog::setIgnoreCount(int count) { if (m_ignoreCountSpin) m_ignoreCountSpin->setValue(qMax(0, count)); }
+void ConditionalBreakpointDialog::setIgnoreCount(int count) { if (m_ignoreCountSpin) m_ignoreCountSpin->setValue((std::max)(0, count)); }
 /** @brief Returns true when Non-Suspending Logpoint mode is active with a non-empty message. */
 bool ConditionalBreakpointDialog::isLogpoint() const { return m_logpointCheck && m_logpointCheck->isChecked() && !logMessage().isEmpty(); }
 /** @brief Returns the trimmed Logpoint trace message (empty when disabled). */
@@ -599,6 +591,12 @@ void ConditionalBreakpointDialog::setCommands(const QStringList& commands) {
 void ConditionalBreakpointDialog::reloadStyle() {
     const auto pal = core::managers::ThemeManager::paletteForTheme(
         core::managers::ThemeManager::instance().activeThemeId());
+    const QFont uiF = core::managers::ThemeManager::uiFont();
+    const QFont codeF = core::managers::ThemeManager::codeFont();
+    const double uiPt = uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.0;
+    const double codePt = codeF.pointSizeF() > 0.0 ? codeF.pointSizeF() : 9.0;
+    const QString codeCss = core::managers::ThemeManager::codeFontCssStack();
+    const int ctrlMinH = (std::max)(24, QFontMetrics(uiF).height() + 8);
     const QColor accent(pal.accentHex);
     const QColor header(pal.headerHex);
     const QString titleHex = pal.isDark ? QColor(pal.textHex).lighter(110).name() : pal.textHex;
@@ -611,26 +609,26 @@ void ConditionalBreakpointDialog::reloadStyle() {
     const QString doneHover = pal.isDark ? accent.lighter(112).name() : accent.darker(110).name();
 
     setStyleSheet(QStringLiteral(
-        "QLabel { color: %1; background: transparent; font-size: 8.5pt; }\n"
-        "QLabel#breakpointPopoverTitle { color: %2; font-size: 9pt; font-weight: 700; }\n"
-        "QCheckBox, QRadioButton { color: %1; background: transparent; font-size: 8.5pt; spacing: 8px; padding: 2px 0px; }\n"
+        "QLabel { color: %1; background: transparent; font-size: %13pt; }\n"
+        "QLabel#breakpointPopoverTitle { color: %2; font-size: %14pt; font-weight: 700; }\n"
+        "QCheckBox, QRadioButton { color: %1; background: transparent; font-size: %13pt; spacing: 8px; padding: 2px 0px; }\n"
         "QLineEdit, QSpinBox { background: %3; color: %1; border: 1px solid %4; "
-        "border-radius: 4px; padding: 1px 6px; min-height: 24px; "
-        "font-family: 'JetBrains Mono', monospace; font-size: 8.5pt; }\n"
+        "border-radius: 4px; padding: 1px 6px; min-height: %17px; "
+        "font-family: %16; font-size: %15pt; }\n"
         "QLineEdit:focus, QPlainTextEdit:focus, QSpinBox:focus { border: 1px solid %5; }\n"
         "QPlainTextEdit { background: %3; color: %1; border: 1px solid %4; "
-        "border-radius: 4px; padding: 3px 6px; font-family: 'JetBrains Mono', monospace; font-size: 8.5pt; }\n"
+        "border-radius: 4px; padding: 3px 6px; font-family: %16; font-size: %15pt; }\n"
         "QComboBox { background: %3; color: %1; border: 1px solid %4; "
-        "border-radius: 4px; padding: 1px 22px 1px 8px; text-align: left; min-height: 24px; font-size: 8.5pt; }\n"
+        "border-radius: 4px; padding: 1px 22px 1px 8px; text-align: left; min-height: %17px; font-size: %13pt; }\n"
         "QComboBox:hover { border-color: %5; }\n"
         "QComboBox QAbstractItemView { background: %3; color: %1; border: 1px solid %4; border-radius: 6px; padding: 4px; padding-left: 4px; outline: none; "
         "selection-background-color: %6; selection-color: %1; }\n"
-        "QComboBox QAbstractItemView::item { text-align: left; min-height: 24px; padding: 5px 12px; margin: 1px 2px; border: none; border-left: 2px solid transparent; border-radius: 4px; color: %1; }\n"
+        "QComboBox QAbstractItemView::item { text-align: left; min-height: %17px; padding: 5px 12px; margin: 1px 2px; border: none; border-left: 2px solid transparent; border-radius: 4px; color: %1; }\n"
         "QComboBox QAbstractItemView::item:hover { background: %8; color: %1; }\n"
         "QComboBox QAbstractItemView::item:selected { background: %6; color: %1; border: none; border-left: 2px solid %5; border-radius: 4px; font-weight: 600; }\n"
         "QPushButton { background: %7; color: %1; border: 1px solid %4; "
-        "border-radius: 4px; padding: 2px 10px; min-height: 24px; font-size: 8.5pt; }\n"
-        "QPushButton:hover { background: %8; border-color: %5; }\n"
+        "border-radius: 4px; padding: 2px 10px; min-height: %17px; font-size: %13pt; }\n"
+        "QPushButton:hover, QPushButton:focus { background: %8; border-color: %5; }\n"
         "QPushButton#removeBreakpointBtn { background: transparent; color: %9; border: 1px solid transparent; "
         "padding: 2px 6px; font-weight: 600; }\n"
         "QPushButton#removeBreakpointBtn:hover { background: %10; border-color: %9; }\n"
@@ -641,8 +639,15 @@ void ConditionalBreakpointDialog::reloadStyle() {
         "font-weight: 600; padding: 2px 10px; }\n"
         "QPushButton#openExecutionControlCenterBtn:hover { background: %8; border-color: %5; }\n")
         .arg(pal.textHex, titleHex, inputBg, pal.borderHex, pal.accentHex,
-             selBg, pal.headerHex, btnHover, dangerHex, dangerHover, doneFg, doneHover));
+             selBg, pal.headerHex, btnHover, dangerHex, dangerHover, doneFg, doneHover,
+             QString::number(uiPt, 'f', 1),
+             QString::number(uiPt + 0.5, 'f', 1),
+             QString::number(codePt, 'f', 1),
+             codeCss,
+             QString::number(ctrlMinH)));
 
+    if (m_makeDefaultBtn) m_makeDefaultBtn->setMinimumHeight(ctrlMinH);
+    if (m_conditionEdit) m_conditionEdit->setMinimumHeight(ctrlMinH);
     if (m_divider) m_divider->setStyleSheet(QStringLiteral("background: %1; border: none;").arg(pal.borderHex));
     if (m_completionPopup) m_completionPopup->reloadStyle();
     update();
@@ -650,26 +655,28 @@ void ConditionalBreakpointDialog::reloadStyle() {
 
 void ConditionalBreakpointDialog::positionNearAnchor(const QPoint& globalAnchorPos) {
     adjustSize();
-    const int dlgW = std::max({width(), sizeHint().width(), kPopoverWidthPx});
-    const int dlgH = std::max({height(), sizeHint().height(), kPopoverMinHeightPx});
+    const int dlgW = (std::max)({width(), sizeHint().width(), kPopoverWidthPx});
+    const int dlgH = (std::max)({height(), sizeHint().height(), kPopoverMinHeightPx});
 
     // Offset left by 18px so the top callout caret (x ≈ 18..24) sits directly beneath globalAnchorPos.
-    int targetX = std::max(kScreenEdgeMarginPx, globalAnchorPos.x() - kDefaultAnchorCaretOffsetPx);
+    int targetX = (std::max)(kScreenEdgeMarginPx, globalAnchorPos.x() - kDefaultAnchorCaretOffsetPx);
     int targetY = globalAnchorPos.y() + kAnchorVerticalGapPx;
 
-    // Clamp popover rectangle to the target monitor's available geometry so it never clips off-screen.
+    // Unconditionally clamp popover coordinates against available screen geometry,
+    // even on short viewports where avail.height() < dlgH + 2 * kScreenEdgeMarginPx.
     QScreen* screen = QGuiApplication::screenAt(globalAnchorPos);
     if (!screen) {
         screen = QGuiApplication::primaryScreen();
     }
     if (screen) {
         const QRect avail = screen->availableGeometry();
-        if (avail.isValid() && avail.width() >= dlgW + 2 * kScreenEdgeMarginPx &&
-            avail.height() >= dlgH + 2 * kScreenEdgeMarginPx) {
-            targetX = std::clamp(targetX, avail.left() + kScreenEdgeMarginPx,
-                                 avail.right() - dlgW - kScreenEdgeMarginPx);
-            targetY = std::clamp(targetY, avail.top() + kScreenEdgeMarginPx,
-                                 avail.bottom() - dlgH - kScreenEdgeMarginPx);
+        if (avail.isValid()) {
+            const int minX = avail.left() + kScreenEdgeMarginPx;
+            const int maxX = (std::max)(minX, avail.right() - dlgW - kScreenEdgeMarginPx);
+            const int minY = avail.top() + kScreenEdgeMarginPx;
+            const int maxY = (std::max)(minY, avail.bottom() - dlgH - kScreenEdgeMarginPx);
+            targetX = std::clamp(targetX, minX, maxX);
+            targetY = std::clamp(targetY, minY, maxY);
         }
     }
 

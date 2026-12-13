@@ -1,11 +1,10 @@
-/**
- * @file GdbMiParser.hpp
- * @brief Quote- and escape-aware balanced-delimiter scanner for GDB/MI3 tuples, lists, and fields.
- *
- * Provides linear-time, bounds-safe helpers for extracting nested `{...}` tuples,
- * `[...]` lists, and top-level `key="value"` fields from GDB/MI3 records without
- * flat-brace regular expressions that break on pretty-printed containers or multi-arg frames.
- */
+// Quote- and escape-aware balanced-delimiter scanner for GDB/MI3 tuples, lists,
+// result records, and `*stopped` async notifications.
+//
+// Provides linear-time `O(N)` helpers bounded by `kMaxMiNestingDepth` to parse
+// nested `{...}` tuples, `[...]` lists, and top-level `key="value"` fields
+// without regex backtracking or premature matching on pretty-printed container
+// braces.
 
 #pragma once
 
@@ -22,52 +21,50 @@
 
 namespace gridlock::mi {
 
-/** @brief Maximum permitted nested `{...}` / `[...]` delimiter depth in GDB/MI payloads. */
+// Maximum permitted nested `{...}` or `[...]` delimiter depth in GDB/MI
+// payloads; deeper adversarial records abort safely in linear time.
 inline constexpr int kMaxMiNestingDepth = 64;
 
-/**
- * @brief Unescapes a GDB/MI C-style quoted string body in a single linear pass.
- */
+// Unescapes a GDB/MI C-style quoted string body (`\n`, `\t`, `\r`, `\"`, `\\`)
+// in a single linear pass.
 inline QString unescapeMiString(const QString& raw) {
   QString out;
   out.reserve(raw.size());
   for (int i = 0; i < raw.size(); ++i) {
-    const QChar ch = raw.at(i);
-    if (ch == QLatin1Char('\\') && i + 1 < raw.size()) {
-      const QChar next = raw.at(++i);
-      switch (next.unicode()) {
-        case 'n': out.append(QLatin1Char('\n')); break;
-        case 't': out.append(QLatin1Char('\t')); break;
-        case 'r': out.append(QLatin1Char('\r')); break;
-        case '"': out.append(QLatin1Char('"')); break;
-        case '\\': out.append(QLatin1Char('\\')); break;
-        default: out.append(next); break;
+    const char16_t ch = raw.at(i).unicode();
+    if (ch == u'\\' && i + 1 < raw.size()) {
+      const char16_t next = raw.at(++i).unicode();
+      switch (next) {
+        case u'n': out.append(QLatin1Char('\n')); break;
+        case u't': out.append(QLatin1Char('\t')); break;
+        case u'r': out.append(QLatin1Char('\r')); break;
+        case u'"': out.append(QLatin1Char('"')); break;
+        case u'\\': out.append(QLatin1Char('\\')); break;
+        default: out.append(QChar(next)); break;
       }
     } else {
-      out.append(ch);
+      out.append(QChar(ch));
     }
   }
   return out;
 }
 
-/**
- * @brief Finds @p needle in @p text strictly outside double-quoted string literals.
- * @return Starting character index of @p needle, or `-1` if not found.
- */
+// Finds the first index `>= from` of `needle` in `text` strictly outside
+// double-quoted string literals, returning `-1` if absent.
 inline int findOutsideQuotes(const QString& text, const QString& needle, int from = 0) {
   if (needle.isEmpty() || from < 0 || from >= text.size()) return -1;
   bool inQuotes = false;
   bool escaped = false;
   const int limit = text.size() - needle.size();
   for (int i = 0; i < text.size(); ++i) {
-    const QChar ch = text.at(i);
+    const char16_t ch = text.at(i).unicode();
     if (inQuotes) {
       if (escaped) { escaped = false; continue; }
-      if (ch == QLatin1Char('\\')) escaped = true;
-      else if (ch == QLatin1Char('"')) inQuotes = false;
+      if (ch == u'\\') escaped = true;
+      else if (ch == u'"') inQuotes = false;
       continue;
     }
-    if (ch == QLatin1Char('"')) {
+    if (ch == u'"') {
       inQuotes = true;
       continue;
     }
@@ -78,17 +75,13 @@ inline int findOutsideQuotes(const QString& text, const QString& needle, int fro
   return -1;
 }
 
-/**
- * @brief Extracts the interior between matching @p openCh at @p openPos and @p closeCh,
- *        ignoring delimiters inside double-quoted strings with backslash escapes.
- *
- * Returns an empty string and sets @p *outFound = `false` if @p openPos is invalid
- * or if the delimiter is unclosed (terminating safely in linear time).
- */
+// Extracts the substring between matching `openCh` at `openPos` and `closeCh`,
+// ignoring delimiters inside escaped double-quoted strings and aborting if
+// nesting exceeds `kMaxMiNestingDepth` or the delimiter is unclosed.
 inline QString extractBalancedInterior(const QString& text,
                                        int openPos,
-                                       QChar openCh,
-                                       QChar closeCh,
+                                       QLatin1Char openCh,
+                                       QLatin1Char closeCh,
                                        bool* outFound = nullptr,
                                        int* outClosePos = nullptr) {
   if (outFound) *outFound = false;
@@ -99,18 +92,18 @@ inline QString extractBalancedInterior(const QString& text,
   bool escaped = false;
   int depth = 1;
   for (int i = openPos + 1; i < text.size(); ++i) {
-    const QChar ch = text.at(i);
+    const char16_t ch = text.at(i).unicode();
     if (inQuotes) {
       if (escaped) { escaped = false; continue; }
-      if (ch == QLatin1Char('\\')) escaped = true;
-      else if (ch == QLatin1Char('"')) inQuotes = false;
+      if (ch == u'\\') escaped = true;
+      else if (ch == u'"') inQuotes = false;
       continue;
     }
-    if (ch == QLatin1Char('"')) {
+    if (ch == u'"') {
       inQuotes = true;
-    } else if (ch == openCh) {
+    } else if (ch == openCh.unicode()) {
       if (++depth > kMaxMiNestingDepth) return QString();
-    } else if (ch == closeCh) {
+    } else if (ch == closeCh.unicode()) {
       if (--depth == 0) {
         if (outFound) *outFound = true;
         if (outClosePos) *outClosePos = i;
@@ -121,9 +114,8 @@ inline QString extractBalancedInterior(const QString& text,
   return QString();
 }
 
-/**
- * @brief Extracts the balanced `{...}` body immediately following @p keyPrefix (e.g., `"frame={"`).
- */
+// Extracts the balanced `{...}` interior following `keyPrefix` (for example
+// `"frame={"`).
 inline QString extractMiTupleBody(const QString& line,
                                   const QString& keyPrefix,
                                   bool* outFound = nullptr) {
@@ -135,9 +127,8 @@ inline QString extractMiTupleBody(const QString& line,
   return extractBalancedInterior(line, bracePos, QLatin1Char('{'), QLatin1Char('}'), outFound);
 }
 
-/**
- * @brief Extracts the balanced `[...]` body immediately following @p keyPrefix (e.g., `"variables=["`).
- */
+// Extracts the balanced `[...]` interior following `keyPrefix` (for example
+// `"variables=["`).
 inline QString extractMiListBody(const QString& line,
                                  const QString& keyPrefix,
                                  bool* outFound = nullptr) {
@@ -149,12 +140,9 @@ inline QString extractMiListBody(const QString& line,
   return extractBalancedInterior(line, bracketPos, QLatin1Char('['), QLatin1Char(']'), outFound);
 }
 
-/**
- * @brief Extracts every complete top-level `{...}` tuple interior from an MI list body.
- *
- * Braces inside double-quoted string literals (`value="{1, 2}"`) and nested tuples
- * are ignored. Unclosed tuples or strings terminate cleanly without out-of-bounds reads.
- */
+// Extracts every complete top-level `{...}` tuple interior from `listBody`,
+// ignoring quoted braces and aborting cleanly on nesting overflow or unclosed
+// records.
 inline QVector<QString> extractTopLevelMiTuples(const QString& listBody) {
   QVector<QString> tuples;
   bool inQuotes = false;
@@ -162,19 +150,19 @@ inline QVector<QString> extractTopLevelMiTuples(const QString& listBody) {
   int braceDepth = 0;
   int tupleStart = -1;
   for (int i = 0; i < listBody.size(); ++i) {
-    const QChar ch = listBody.at(i);
+    const char16_t ch = listBody.at(i).unicode();
     if (inQuotes) {
       if (escaped) { escaped = false; continue; }
-      if (ch == QLatin1Char('\\')) escaped = true;
-      else if (ch == QLatin1Char('"')) inQuotes = false;
+      if (ch == u'\\') escaped = true;
+      else if (ch == u'"') inQuotes = false;
       continue;
     }
-    if (ch == QLatin1Char('"')) {
+    if (ch == u'"') {
       inQuotes = true;
-    } else if (ch == QLatin1Char('{')) {
+    } else if (ch == u'{') {
       if (braceDepth == 0) tupleStart = i + 1;
       if (++braceDepth > kMaxMiNestingDepth) return {};
-    } else if (ch == QLatin1Char('}')) {
+    } else if (ch == u'}') {
       if (braceDepth > 0 && --braceDepth == 0 && tupleStart >= 0) {
         tuples.append(listBody.mid(tupleStart, i - tupleStart));
         tupleStart = -1;
@@ -184,10 +172,9 @@ inline QVector<QString> extractTopLevelMiTuples(const QString& listBody) {
   return tuples;
 }
 
-/**
- * @brief Parses top-level `key="value"` string fields from a `{...}` MI tuple interior,
- *        skipping nested `{...}` tuples and `[...]` lists without leaking inner keys.
- */
+// Parses top-level `key="value"` string fields from a `{...}` MI tuple body,
+// skipping nested `{...}` and `[...]` values so inner keys never overwrite
+// outer fields.
 inline QHash<QString, QString> parseMiTupleFields(const QString& tupleBody) {
   QHash<QString, QString> fields;
   const int n = tupleBody.size();
@@ -202,7 +189,6 @@ inline QHash<QString, QString> parseMiTupleFields(const QString& tupleBody) {
       ++i;
     }
     if (i >= n || tupleBody.at(i) != QLatin1Char('=')) {
-      // Advance past unexpected token or nested block to guarantee linear progress.
       if (i < n && tupleBody.at(i) == QLatin1Char('{')) {
         int closePos = -1;
         extractBalancedInterior(tupleBody, i, QLatin1Char('{'), QLatin1Char('}'), nullptr, &closePos);
@@ -218,27 +204,27 @@ inline QHash<QString, QString> parseMiTupleFields(const QString& tupleBody) {
     }
 
     const QString key = tupleBody.mid(keyStart, i - keyStart).trimmed();
-    ++i;  // skip '='
+    ++i;
     while (i < n && tupleBody.at(i).isSpace()) ++i;
     if (i >= n) break;
 
-    const QChar valStart = tupleBody.at(i);
-    if (valStart == QLatin1Char('"')) {
-      ++i;  // skip opening '"'
+    const char16_t valStart = tupleBody.at(i).unicode();
+    if (valStart == u'"') {
+      ++i;
       const int strStart = i;
       bool escaped = false;
       bool closed = false;
       while (i < n) {
-        const QChar ch = tupleBody.at(i);
+        const char16_t ch = tupleBody.at(i).unicode();
         if (escaped) { escaped = false; ++i; continue; }
-        if (ch == QLatin1Char('\\')) { escaped = true; ++i; continue; }
-        if (ch == QLatin1Char('"')) { closed = true; break; }
+        if (ch == u'\\') { escaped = true; ++i; continue; }
+        if (ch == u'"') { closed = true; break; }
         ++i;
       }
-      if (!closed) break;  // Unterminated string literal: stop safely.
+      if (!closed) break;
       if (!key.isEmpty()) fields.insert(key, unescapeMiString(tupleBody.mid(strStart, i - strStart)));
-      ++i;  // skip closing '"'
-    } else if (valStart == QLatin1Char('{')) {
+      ++i;
+    } else if (valStart == u'{') {
       int closePos = -1;
       extractBalancedInterior(tupleBody, i, QLatin1Char('{'), QLatin1Char('}'), nullptr, &closePos);
       i = (closePos >= 0) ? (closePos + 1) : n;
@@ -253,20 +239,16 @@ inline QHash<QString, QString> parseMiTupleFields(const QString& tupleBody) {
   return fields;
 }
 
-/**
- * @brief Returns true when a stopped frame has no usable source file path
- *        (empty or `"??"`) and should fall back to `DisassemblyView` at `addr`.
- */
+// Returns true when `filePath` is empty or `"??"`, indicating a sourceless
+// frame requiring disassembly fallback.
 inline bool isMissingSourceFile(const QString& filePath) {
   const QString trimmed = filePath.trimmed();
   return trimmed.isEmpty() || trimmed == QLatin1String("??");
 }
 
-/**
- * @brief Returns true for OpenMP outlined worker frames, Fortran runtime/entry
- *        frames, and Odin/Zig runtime frames that must never be auto-continued
- *        when DWARF line tables are absent.
- */
+// Returns true for OpenMP outlined worker routines, Fortran entry/runtime
+// frames, and Odin/Zig runtime frames that must never auto-continue even when
+// DWARF line info is absent.
 inline bool isProtectedRuntimeOrOutlinedFunction(const QString& funcName) {
   const QString fn = funcName.trimmed();
   if (fn.isEmpty()) return false;
@@ -281,11 +263,9 @@ inline bool isProtectedRuntimeOrOutlinedFunction(const QString& funcName) {
          fn.startsWith(QStringLiteral("runtime."));
 }
 
-/**
- * @brief Returns true when a GDB/MI `*stopped` reason represents a user-requested,
- *        breakpoint, watchpoint, signal, exception, stepping, or exit stop that must
- *        never be auto-continued merely because DWARF line info is missing.
- */
+// Returns true when a GDB/MI `*stopped` `reason` is an explicit pause
+// (breakpoint, watchpoint, signal, exception, step completion, or exit) that
+// must never be auto-continued merely because DWARF source info is missing.
 inline bool isExplicitPauseStopReason(const QString& reason) {
   const QString r = reason.trimmed();
   if (r.isEmpty()) return false;
@@ -303,13 +283,13 @@ inline bool isExplicitPauseStopReason(const QString& reason) {
          r == QLatin1String("no-history-boundary");
 }
 
-/**
- * @brief Decides whether a `*stopped` event should auto-continue instead of pausing.
- *
- * Only internal shared-library load trampoline stops (`solib-event`) with missing
- * source info auto-continue when @p skipUnmappedSolibEvents is enabled and the frame
- * is not an initial attach stop or a protected OpenMP / Fortran / Odin / Zig symbol.
- */
+// Determines whether a `*stopped` async record should auto-continue instead of
+// halting the rank.
+//
+// Only unmapped shared-library loader trampoline stops (`solib-event`) with
+// missing source info auto-continue when `skipUnmappedSolibEvents` is true and
+// the stop is neither an initial attach/connect record nor a protected OpenMP,
+// Fortran, Odin, or Zig runtime symbol.
 inline bool shouldAutoContinueStop(const QString& reason,
                                    const QString& resolvedFile,
                                    const QString& funcName,
@@ -323,30 +303,44 @@ inline bool shouldAutoContinueStop(const QString& reason,
   return skipUnmappedSolibEvents && reason.trimmed() == QLatin1String("solib-event");
 }
 
-/**
- * @brief Parsed frame metadata and pause/disassembly routing decision for a GDB/MI `*stopped` record.
- */
+// Parsed frame metadata and pause versus disassembly routing decision for a
+// GDB/MI `*stopped` or `^connected` record.
 struct StopFrameEvaluation {
+  // True when a balanced `frame={...}` tuple was extracted.
   bool hasFrameTuple = false;
+  // MI `reason="..."` stop classification.
   QString reason;
+  // Resolved `fullname` path (empty when missing or `"??"`).
   QString resolvedFile;
+  // Raw `file="..."` basename from GDB/MI.
   QString rawFile;
+  // Active function or symbol name.
   QString func;
+  // Hex instruction address string (`"0x..."`).
   QString addr;
+  // Target architecture token reported by GDB/MI (`arch="..."`).
   QString arch;
+  // 1-based source line (`-1` when unavailable).
   int line = -1;
+  // 1-based debugger thread ID (`-1` when absent).
   int threadId = -1;
+  // GPU/SIMD lane ID when reported (`-1` when absent).
   int laneId = -1;
+  // Parsed numeric program counter (`0` when `hasPc` is false).
   uint64_t pc = 0;
+  // True when `addr` parsed as a valid hexadecimal value.
   bool hasPc = false;
+  // True when `resolvedFile` is empty or `"??"`.
   bool missingSourceFile = true;
+  // True when the coordinator should immediately issue `-exec-continue`.
   bool shouldAutoContinue = false;
+  // True when the rank paused without source info and should focus
+  // `DisassemblyView` at `addr`.
   bool requiresDisassemblyFallback = false;
 };
 
-/**
- * @brief Parses a GDB/MI `*stopped` or `^connected` line and computes its stop/auto-continue policy.
- */
+// Parses a GDB/MI `*stopped` async record or `^connected` result record and
+// evaluates its auto-continue and disassembly-fallback routing policy.
 inline StopFrameEvaluation evaluateStoppedMiRecord(const QString& line,
                                                    bool isInitialAttachStop = false,
                                                    bool skipUnmappedSolibEvents = true) {
@@ -398,16 +392,22 @@ inline StopFrameEvaluation evaluateStoppedMiRecord(const QString& line,
   return out;
 }
 
-/** @brief Structured GDB/MI `-var-create` result record fields. */
+// Structured fields extracted from a GDB/MI `-var-create` result record.
 struct MiVarCreateRecord {
+  // Internal GDB variable object handle (`"var_..."`).
   QString varobjName;
+  // Unprefixed source symbol identifier.
   QString symbolName;
+  // Evaluated C/C++/Fortran type string.
   QString type;
+  // Formatted scalar or aggregate value string.
   QString value;
+  // Reported child element count.
   int numChildren = 0;
 };
 
-/** @brief Parses `-stack-list-variables` (`^done,variables=[...]`) into deduplicated non-`@entry` symbol names. */
+// Parses `-stack-list-variables` (`^done,variables=[...]`) into deduplicated
+// symbol names, excluding DWARF `@entry` pseudo-variables.
 inline QStringList parseStackListVariableNames(const QString& miLine) {
   QStringList names;
   QSet<QString> seen;
@@ -422,7 +422,7 @@ inline QStringList parseStackListVariableNames(const QString& miLine) {
   return names;
 }
 
-/** @brief Parses a `-var-create` (`^done,name="var_...",...`) result record into @p out. */
+// Parses a `-var-create` (`^done,name="var_...",...`) result record into `out`.
 inline bool parseVarCreateRecord(const QString& miLine, MiVarCreateRecord* out) {
   if (!out || !miLine.contains(QStringLiteral("^done,name=\"var_"))) return false;
   const int donePos = miLine.indexOf(QStringLiteral("^done,"));
@@ -442,7 +442,10 @@ inline bool parseVarCreateRecord(const QString& miLine, MiVarCreateRecord* out) 
   return true;
 }
 
-/** @brief Parses a `-var-list-children` (`^done,numchild=...,children=[...]`) result record. */
+// Parses a `-var-list-children` (`^done,numchild=...,children=[...]`) result
+// record, stripping synthetic C++ visibility pseudo-nodes (`public`, `private`,
+// `protected`) and writing the parent handle and child list to `outParentVarobj`
+// and `outChildren`.
 inline bool parseVarListChildrenRecord(const QString& miLine, QString* outParentVarobj, QVariantList* outChildren) {
   if (!outParentVarobj || !outChildren || !miLine.contains(QStringLiteral("^done,numchild=")) ||
       !miLine.contains(QStringLiteral("children=["))) {
@@ -475,7 +478,8 @@ inline bool parseVarListChildrenRecord(const QString& miLine, QString* outParent
   return true;
 }
 
-/** @brief Parses a tokenized address evaluation record (`<token>^done,value="0x..."`). */
+// Parses a tokenized address evaluation result (`<token>^done,value="0x..."`)
+// into `outToken` and `outHexAddress`.
 inline bool parseTokenizedEvalAddressRecord(const QString& miLine, int* outToken, QString* outHexAddress) {
   if (!outToken || !outHexAddress) return false;
   static const QRegularExpression evalRe(QStringLiteral("^(\\d+)\\^done,value=\"((?:\\\\.|[^\"])+)\""));

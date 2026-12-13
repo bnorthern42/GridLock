@@ -324,6 +324,7 @@ hpc_src_files = [
   'src/core/execution_control/ActionPipeline.cpp',
   'src/core/execution_control/CheckpointManager.cpp',
   'src/core/execution_control/TimepointTracker.cpp',
+  'src/core/models/AssemblyVariableProvider.cpp',
   'src/core/models/VariableTreeModel.cpp',
 ]
 
@@ -386,6 +387,7 @@ plugins_src_files = [
   'src/core/plugins/debugger/DebuggerExtensionExecution.cpp',
   'src/core/plugins/ui_surfaces/PluginPanelModel.cpp',
   'src/core/plugins/ui_surfaces/DeclarativeUiRegistry.cpp',
+  'src/core/plugins/ui_surfaces/DeclarativeUiCanvas.cpp',
   'src/core/plugins/extras/MarksAndRegistersStore.cpp',
   'src/core/plugins/extras/PluginDiagnosticsStore.cpp',
 ] + (have_plugin_playground ? ['src/core/plugins/playground/PluginPlaygroundRunner.cpp'] : [])
@@ -488,7 +490,7 @@ ui_src_files = [
   'src/ui/mainwindow/MainWindowBuild.cpp', 'src/ui/mainwindow/MainWindowPlugins.cpp', 'src/ui/mainwindow/MainWindowPluginSurfaces.cpp',
   'src/ui/views/mpi/ServerRackView.cpp', 'src/ui/views/editor/SourceCodeView.cpp', 'src/ui/views/editor/EventPointVisuals.cpp', 'src/ui/views/editor/SourceCodeViewGutter.cpp', 'src/ui/views/editor/SourceCodeViewOverlays.cpp', 'src/ui/views/editor/SourceCodeViewInteraction.cpp', 'src/ui/views/editor/SourceCodeEditingHelpers.cpp', 'src/ui/views/editor/EditorBreadcrumbBar.cpp',
   'src/ui/views/editor/CsvTablePreviewWidget.cpp',
-  'src/ui/dialogs/plotter/ArrayPlotCanvas.cpp', 'src/ui/dialogs/plotter/ArrayPlotDialog.cpp',
+  'src/ui/dialogs/plotter/ArrayPlotCanvas.cpp', 'src/ui/dialogs/plotter/ArrayPlotCanvasInput.cpp', 'src/ui/dialogs/plotter/ArrayPlotDialog.cpp',
   'src/ui/dialogs/plotter/ArrayPlotExport.cpp', 'src/ui/dialogs/plotter/TensorSliceTableModel.cpp',
   'src/ui/dialogs/graph/PointerGraphDialog.cpp', 'src/ui/dialogs/graph/PointerGraphEvaluator.cpp', 'src/ui/dialogs/graph/PointerGraphLayout.cpp', 'src/ui/dialogs/graph/PointerGraphNodeItem.cpp',
   'src/ui/dialogs/calculator/CalculatorEngine.cpp', 'src/ui/dialogs/calculator/ProgrammerCalculatorDialog.cpp',
@@ -505,7 +507,7 @@ ui_src_files = [
   'src/ui/EditorTabManager.cpp', 'src/ui/EditorTabManagerSplits.cpp', 'src/ui/EditorTabManagerPlugins.cpp',
   'src/ui/widgets/explorer/ProjectExplorerWidget.cpp', 'src/ui/widgets/explorer/ProjectExplorerActions.cpp',
   'src/ui/widgets/explorer/FileIconProvider.cpp', 'src/ui/widgets/ExpressionEvaluatorWidget.cpp',
-  'src/ui/widgets/explorer/InlineFindBar.cpp', 'src/ui/widgets/console/HpcConsoleWidget.cpp', 'src/ui/widgets/console/HpcConsoleFormatting.cpp', 'src/ui/widgets/explorer/SpackManager.cpp',
+  'src/ui/widgets/explorer/InlineFindBar.cpp', 'src/ui/widgets/explorer/InlineFindBarSearch.cpp', 'src/ui/widgets/console/HpcConsoleWidget.cpp', 'src/ui/widgets/console/HpcConsoleFormatting.cpp', 'src/ui/widgets/explorer/SpackManager.cpp',
   'src/ui/views/disassembly/DisassemblyView.cpp', 'src/ui/views/disassembly/DisassemblyViewActions.cpp', 'src/ui/views/disassembly/DisassemblyAnalysis.cpp', 'src/ui/views/disassembly/DisassemblyCfgBuilder.cpp',
   'src/ui/views/disassembly/DisassemblyDecompiler.cpp', 'src/ui/views/disassembly/DisassemblyDecompilerPasses.cpp',
   'src/ui/widgets/ReferenceManualWidget.cpp', 'src/ui/widgets/mpi/DifferentialGrid.cpp',
@@ -780,6 +782,8 @@ test('ui_tests_part4', gridlock_ui_tests,
     'testCrossViewHandoffsWatchLifecycleAndMemCursor',
     'testEndToEndStepDebuggingWorkflowAndToolbarState',
     'testGdbConsoleRingBufferCapAndDebouncedFilter',
+    'testModalShortcutIsolationEditRoutingMnemonicsAndFocusRings',
+    'testAddressSpaceNavBarReducedMotionAndRunFeedback',
   ],
   depends : [test_dummy_plugin, test_bad_abi_plugin, example_sparse_matrix_viz],
   env: ['QT_QPA_PLATFORM=offscreen'],
@@ -962,6 +966,13 @@ gridlock_ws_security_tests = executable('gridlock_ws_security_tests', ['tests/co
   dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
 test('workspace_security_tests', gridlock_ws_security_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
+gridlock_debugger_lifetimes_tests = executable('gridlock_debugger_lifetimes_tests',
+  ['tests/core/test_debugger_lifetimes.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_debugger_lifetimes.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_plugins_dep, gridlock_hpc_dep, gridlock_core_dep, qt6_test_dep],
+  build_by_default : false)
+test('debugger_lifetimes_tests', gridlock_debugger_lifetimes_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
 if have_lua
   gridlock_lua_plugin_tests = executable('gridlock_lua_plugin_tests',
     ['tests/core/test_lua_plugin_host.cpp'],
@@ -974,6 +985,21 @@ if have_lua
     build_by_default : false,
   )
   test('lua_plugin_tests', gridlock_lua_plugin_tests,
+    depends : [gridlock_lua_plugin],
+    env : ['QT_QPA_PLATFORM=offscreen'],
+  )
+
+  gridlock_lua_vm_lifetimes_tests = executable('gridlock_lua_vm_lifetimes_tests',
+    ['tests/core/test_lua_vm_lifetimes.cpp'],
+    qt6.compile_moc(sources : 'tests/core/test_lua_vm_lifetimes.cpp', dependencies : qt6_dep),
+    include_directories : include_directories('include'),
+    cpp_args : [
+      '-DGRIDLOCK_LUA_PLUGIN_SO="' + gridlock_lua_plugin.full_path() + '"',
+    ],
+    dependencies : [qt6_dep, qt6_test_dep],
+    build_by_default : false,
+  )
+  test('lua_vm_lifetimes_tests', gridlock_lua_vm_lifetimes_tests,
     depends : [gridlock_lua_plugin],
     env : ['QT_QPA_PLATFORM=offscreen'],
   )
@@ -1165,6 +1191,17 @@ test_source_code_view_cutover = executable('test_source_code_view_cutover',
 )
 test('test_source_code_view_cutover', test_source_code_view_cutover, env : ['QT_QPA_PLATFORM=offscreen'])
 
+test_models_and_teardown = executable('test_models_and_teardown',
+  ['tests/ui/test_ui_models_and_teardown.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_ui_models_and_teardown.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_models_and_teardown', test_models_and_teardown, env : ['QT_QPA_PLATFORM=offscreen'])
+
 test_plugin_buf_engine_bridge = executable('test_plugin_buf_engine_bridge',
   ['tests/ui/test_plugin_buf_engine_bridge.cpp'],
   qt6.compile_moc(sources : 'tests/ui/test_plugin_buf_engine_bridge.cpp', dependencies : qt6_dep),
@@ -1227,6 +1264,30 @@ test('test_execution_control_core', test_execution_control_core,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 
+gridlock_concurrency_and_marshaling_tests = executable('gridlock_concurrency_and_marshaling_tests',
+  ['tests/core/test_concurrency_and_marshaling.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_concurrency_and_marshaling.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, gridlock_plugins_dep, gridlock_hpc_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('concurrency_and_marshaling_tests', gridlock_concurrency_and_marshaling_tests,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+gridlock_editor_vim_correctness_tests = executable('gridlock_editor_vim_correctness_tests',
+  ['tests/ui/test_editor_vim_correctness.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_editor_vim_correctness.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, gridlock_plugins_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('editor_vim_correctness_tests', gridlock_editor_vim_correctness_tests,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
 endif
 
 mpicc_prog = find_program('mpicc', required: false)
@@ -1258,6 +1319,18 @@ if mpif90_prog.found() and gfortran_prog.found()
     command: [mpif90_prog, '-g', '-O0', '-fopenmp', '-Wall', '-Wextra', '-fcheck=bounds,do,mem', '@INPUT@', '-o', '@OUTPUT@'],
     build_by_default: true,
   )
+endif
+
+if host_machine.cpu_family() == 'x86_64'
+  asm_cc_prog = find_program('gcc', 'clang', 'cc', required: false)
+  if asm_cc_prog.found()
+    custom_target('x86_64_asm_demo_bin',
+      input: 'tutorial/x86_64_asm_demo.s',
+      output: 'x86_64_asm_demo',
+      command: [asm_cc_prog, '-g', '-no-pie', '@INPUT@', '-o', '@OUTPUT@'],
+      build_by_default: true,
+    )
+  endif
 endif
 
 # ---------------------------------------------------------------------------

@@ -25,6 +25,7 @@
 #include "../../../core/hpc/analysis/SysVAmd64AbiDecoder.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
+#include <utility>
 
 namespace gridlock::ui {
 
@@ -65,6 +66,7 @@ QString RegisterView::x86RegisterNameForIndex(int idx) {
  */
 QString RegisterView::normalizeRegValue(const QString& val) {
     QString trimmed = val.trimmed();
+    if (trimmed.startsWith(QLatin1Char('{'))) return trimmed.toLower();
     int spaceIdx = trimmed.indexOf(' ');
     if (spaceIdx > 0) trimmed = trimmed.left(spaceIdx);
     bool ok = false;
@@ -93,7 +95,6 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
     m_searchEdit->setObjectName(QStringLiteral("registerSearchEdit"));
     m_searchEdit->setPlaceholderText(tr("Filter registers by name or hex/dec value..."));
     m_searchEdit->setClearButtonEnabled(true);
-    m_searchEdit->setFixedHeight(24);
     layout->addWidget(m_searchEdit);
 
     // System V AMD64 ABI Entry Arguments section (auto-highlighted on stripped/sourceless frames).
@@ -110,7 +111,6 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
     abiHdrRow->addWidget(m_abiHeaderLabel, 1);
     m_castTypeBtn = new QPushButton(tr("Cast Address as Type..."), m_abiSection);
     m_castTypeBtn->setObjectName(QStringLiteral("castRegisterTypeBtn"));
-    m_castTypeBtn->setFixedHeight(20);
     connect(m_castTypeBtn, &QPushButton::clicked, this, [this]() {
         const QString reg = selectedGprRegisterName();
         promptCastRegisterAsType(reg.isEmpty() ? QStringLiteral("rdi") : reg);
@@ -118,6 +118,7 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
     abiHdrRow->addWidget(m_castTypeBtn);
     abiLay->addLayout(abiHdrRow);
 
+    const int rowH = (std::max)(20, QFontMetrics(core::ThemeManager::codeFont()).height() + 6);
     m_abiTable = new QTableWidget(m_abiSection);
     m_abiTable->setObjectName(QStringLiteral("abiArgsTable"));
     m_abiTable->setFrameShape(QFrame::NoFrame);
@@ -127,7 +128,7 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
     m_abiTable->horizontalHeader()->setStretchLastSection(true);
     m_abiTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     m_abiTable->verticalHeader()->setVisible(false);
-    m_abiTable->verticalHeader()->setDefaultSectionSize(18);
+    m_abiTable->verticalHeader()->setDefaultSectionSize(rowH);
     m_abiTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_abiTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_abiTable->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -177,7 +178,7 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
     m_table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Interactive);
     m_table->setColumnWidth(0, 84);
     m_table->verticalHeader()->setVisible(false);
-    m_table->verticalHeader()->setDefaultSectionSize(20);
+    m_table->verticalHeader()->setDefaultSectionSize(rowH);
     m_table->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed);
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_table->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -309,12 +310,19 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
                     }
                 }
                 m_updatingTable = prevUpdating;
+                const int rh = (std::max)(20, QFontMetrics(core::ThemeManager::codeFont()).height() + 6);
+                m_table->verticalHeader()->setDefaultSectionSize(rh);
+                if (m_abiTable) m_abiTable->verticalHeader()->setDefaultSectionSize(rh);
+                updateAbiSectionHighlightStyle();
+                refreshAbiArgumentsTable();
+                rebuildRegisterTree(m_lastOrderedRegs);
             });
 }
 
 bool RegisterView::setRegisterValue(const QString& regName, const QString& newValue) {
     QString key = regName.trimmed().toLower();
     if (key.startsWith(QLatin1Char('$'))) key = key.mid(1).trimmed();
+    if (newValue.trimmed().startsWith(QLatin1Char('{'))) return false;
     const QString cleanVal = newValue.trimmed().section(QLatin1Char(' '), 0, 0).trimmed();
     if (key.isEmpty() || cleanVal.isEmpty()) return false;
     m_previousRegisters.insert(key, normalizeRegValue(m_currentRegisters.value(key)));
@@ -411,7 +419,8 @@ bool RegisterView::activateRegister(const QString& name) {
 /**
  * @brief Updates table items from an ordered list of register names and values.
  */
-void RegisterView::applyRegisterMap(const QList<QPair<QString, QString>>& orderedRegs) {
+void RegisterView::applyRegisterMap(const QList<std::pair<QString, QString>>& orderedRegs,
+                                    const QSet<QString>& extraChangedRegs) {
     if (orderedRegs.isEmpty()) {
         return;
     }
@@ -425,7 +434,17 @@ void RegisterView::applyRegisterMap(const QList<QPair<QString, QString>>& ordere
 
     const bool hasBaseline = !m_previousRegisters.isEmpty();
     m_modifiedRegisters.clear();
+    for (const QString& rn : extraChangedRegs) {
+        const QString norm = rn.trimmed().toLower();
+        if (!norm.isEmpty()) m_modifiedRegisters.insert(norm);
+    }
     m_currentRegisters.clear();
+
+    QVector<QString> discoveredNames;
+    discoveredNames.reserve(orderedRegs.size());
+    for (const auto& p : orderedRegs) discoveredNames.append(p.first);
+    auto archForStep = core::hpc::RegisterCatalog::detectArchitecture(discoveredNames);
+    if (archForStep == core::hpc::CpuArch::Unknown) archForStep = m_preferredArch;
 
     const bool wasSorting = m_table->isSortingEnabled();
     m_table->setSortingEnabled(false);
@@ -443,10 +462,26 @@ void RegisterView::applyRegisterMap(const QList<QPair<QString, QString>>& ordere
         const QString key = rawName.toLower();
         const QString regVal = orderedRegs[row].second.trimmed();
         const QString normVal = normalizeRegValue(regVal);
+        const bool isVec = core::hpc::RegisterCatalog::isVectorRegister(key, archForStep);
 
-        bool changed = false;
-        if (hasBaseline && m_previousRegisters.contains(key) &&
-            m_previousRegisters.value(key) != normVal) {
+        bool changed = m_modifiedRegisters.contains(key);
+        if (isVec) {
+            const QString vecKey = QStringLiteral("%1:%2").arg(m_focusedRank).arg(key);
+            const QByteArray nextBytes = core::hpc::RegisterCatalog::parseRegisterBytes(
+                regVal, core::hpc::RegisterCatalog::expectedVectorByteWidth(key));
+            if (const auto prevIt = m_currentVectorBytes.constFind(vecKey);
+                prevIt != m_currentVectorBytes.constEnd()) {
+                m_previousVectorBytes.insert(vecKey, prevIt.value());
+                if (hasBaseline && prevIt.value() != nextBytes) {
+                    changed = true;
+                    m_modifiedRegisters.insert(key);
+                }
+            } else {
+                m_previousVectorBytes.remove(vecKey);
+            }
+            m_currentVectorBytes.insert(vecKey, nextBytes);
+        } else if (hasBaseline && m_previousRegisters.contains(key) &&
+                   m_previousRegisters.value(key) != normVal) {
             changed = true;
             m_modifiedRegisters.insert(key);
         }
@@ -461,7 +496,7 @@ void RegisterView::applyRegisterMap(const QList<QPair<QString, QString>>& ordere
         } else {
             nameItem->setText(key);
         }
-        nameItem->setFlags(nameItem->flags() & ~Qt::ItemIsEditable);
+        nameItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
 
         QTableWidgetItem* valItem = m_table->item(row, 1);
         if (!valItem) {
@@ -470,7 +505,9 @@ void RegisterView::applyRegisterMap(const QList<QPair<QString, QString>>& ordere
         } else {
             valItem->setText(regVal);
         }
-        valItem->setFlags(valItem->flags() | Qt::ItemIsEditable);
+        const bool editable = !key.isEmpty() && !isVec && !regVal.startsWith(QLatin1Char('{'));
+        valItem->setFlags(editable ? (Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable)
+                                   : (Qt::ItemIsEnabled | Qt::ItemIsSelectable));
 
         QColor roleColor = isDark ? QColor("#d4d7dc") : QColor("#1f2328");
         if (key == QStringLiteral("rip") || key == QStringLiteral("eip") || key == QStringLiteral("pc")) {
@@ -551,7 +588,7 @@ void RegisterView::updateRegisters(const gridlock::RankState& state) {
         return;
     }
 
-    QList<QPair<QString, QString>> ordered;
+    QList<std::pair<QString, QString>> ordered;
     for (auto it = state.registers.constBegin(); it != state.registers.constEnd(); ++it) {
         ordered.append({x86RegisterNameForIndex(it.key()), it.value()});
     }
@@ -567,7 +604,7 @@ void RegisterView::updateRegisters(const QJsonArray& registers) {
         return;
     }
 
-    QList<QPair<QString, QString>> ordered;
+    QList<std::pair<QString, QString>> ordered;
     ordered.reserve(registers.size());
     for (int row = 0; row < registers.size(); ++row) {
         QJsonObject reg = registers[row].toObject();
@@ -577,18 +614,18 @@ void RegisterView::updateRegisters(const QJsonArray& registers) {
 }
 
 /**
- * @brief Slot to update registers from a string-keyed QMap.
+ * @brief Slot to update registers from a string-keyed QHash.
  *
  * Orders critical architectural registers (RIP, RSP, RBP) first for optimal inspection ergonomics.
  *
  * @param registers Map of register names to string values.
  */
-void RegisterView::updateRegisters(const QMap<QString, QString>& registers) {
+void RegisterView::updateRegisters(const QHash<QString, QString>& registers) {
     if (registers.isEmpty()) {
         return;
     }
 
-    QList<QPair<QString, QString>> ordered;
+    QList<std::pair<QString, QString>> ordered;
     // Place rip, rsp, rbp first if present for inspection ergonomics
     const QStringList priorityKeys = {QStringLiteral("rip"), QStringLiteral("rsp"), QStringLiteral("rbp")};
     QSet<QString> seen;
@@ -615,7 +652,8 @@ void RegisterView::clearRegisters() {
     m_previousRegisters.clear();
     m_currentRegisters.clear();
     m_lastOrderedRegs.clear();
-    m_previousLaneValues.clear();
+    m_previousVectorBytes.clear();
+    m_currentVectorBytes.clear();
     m_opmaskValues.clear();
     m_activeOpmaskReg.clear();
     m_modifiedRegisters.clear();
@@ -629,12 +667,9 @@ void RegisterView::clearRegisters() {
         m_opmaskCombo->setVisible(false);
         m_opmaskCombo->blockSignals(false);
     }
-    if (m_table) {
-        m_table->setRowCount(0);
-    }
-    if (m_abiTable) {
-        m_abiTable->setRowCount(0);
-    }
+    if (m_table) m_table->setRowCount(0);
+    if (m_abiTable) m_abiTable->setRowCount(0);
+    if (m_abiSection) m_abiSection->setVisible(false);
     setFrameHasSourceInfo(true);
 }
 
@@ -660,8 +695,11 @@ void RegisterView::updateAbiSectionHighlightStyle() {
 
 void RegisterView::refreshAbiArgumentsTable() {
     if (!m_abiTable) return;
-    const auto abiSlots = core::hpc::SysVAmd64AbiDecoder::decodeArguments(m_currentRegisters);
+    const bool isAmd64 = (m_detectedArch == core::hpc::CpuArch::X86_64 || m_detectedArch == core::hpc::CpuArch::Unknown);
+    const auto abiSlots = isAmd64 ? core::hpc::SysVAmd64AbiDecoder::decodeArguments(m_currentRegisters)
+                                  : QVector<core::hpc::AbiArgumentSlot>{};
     m_abiTable->setRowCount(abiSlots.size());
+    if (m_abiSection) m_abiSection->setVisible(!abiSlots.isEmpty());
     const auto pal = core::managers::ThemeManager::instance().paletteForTheme(
         core::managers::ThemeManager::instance().activeThemeId());
     for (int i = 0; i < abiSlots.size(); ++i) {
@@ -729,7 +767,7 @@ void RegisterView::promptCastRegisterAsType(const QString& regName) {
 
 void RegisterView::seedPreviewRegisters() {
     // Populate realistic baseline x86_64 registers exclusively for preview fixtures.
-    const QMap<QString, QString> seedRegs = {
+    const QHash<QString, QString> seedRegs = {
         {QStringLiteral("rax"), QStringLiteral("0x0000000000000000")},
         {QStringLiteral("rbx"), QStringLiteral("0x0000000000000001")},
         {QStringLiteral("rcx"), QStringLiteral("0x00007ffff7dc45a0")},

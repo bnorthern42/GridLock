@@ -25,6 +25,7 @@
 #include <QWidget>
 
 #include "../../../core/hpc/system/ProcessScanner.hpp"
+#include <utility>
 
 namespace gridlock::ui {
 
@@ -61,10 +62,11 @@ class AttachProcessDialog : public QDialog {
   void setProcRoot(const QString& procRoot);
 
   /**
-   * @brief Captures sanitized `attach_process.png` and `attach_remote.png` screenshots into @p outputDir.
+   * @brief Captures sanitized `attach_process<suffix>.png` and `attach_remote<suffix>.png` screenshots into @p outputDir.
    */
   static bool captureDocumentationPreviews(QWidget* parentWindow,
-                                           const QString& outputDir);
+                                           const QString& outputDir,
+                                           const QString& fileSuffix = QString());
 
   /** @brief Re-scans `m_procRoot` and rebuilds the MPI job tree, flat table, and ptrace banner. */
   void refreshProcesses();
@@ -118,7 +120,7 @@ class AttachProcessDialog : public QDialog {
   QString remoteValidationText() const;
 
   /** @brief Returns the currently active `paths.substitute` (`from`, `to`) mappings from `remote.toml`. */
-  QList<QPair<QString, QString>> remotePathSubstitutions() const { return m_remotePathSubstitutions; }
+  QList<std::pair<QString, QString>> remotePathSubstitutions() const { return m_remotePathSubstitutions; }
 
   /** @brief Returns the number of top-level MPI Job group rows currently in the tree. */
   int mpiJobGroupCount() const { return m_mpiJobGroupCount; }
@@ -126,7 +128,15 @@ class AttachProcessDialog : public QDialog {
   /** @brief Returns the last detected `kernel.yama.ptrace_scope` value (`0..3`). */
   int ptraceScope() const { return m_ptraceScope; }
 
+  /** @brief Returns true while an asynchronous `/proc` scan is currently running. */
+  [[nodiscard]] bool isScanningProcesses() const noexcept { return m_scanInFlight; }
+
  private:
+  struct ProcScanResult {
+    int ptraceScope = 0;
+    QList<ProcessEntry> entries;
+  };
+  void applyScanResult(const ProcScanResult& result);
   void updateRemoteEndpointValidation();
   void restoreRemoteDialogState();
   void persistRemoteDialogState(bool flushToQSettings = false) const;
@@ -137,6 +147,8 @@ class AttachProcessDialog : public QDialog {
   int m_ptraceScope = 0;
   int m_mpiJobGroupCount = 0;
   bool m_tableExplicitlySelected = false;
+  uint64_t m_scanGeneration = 0;
+  bool m_scanInFlight = false;
   QList<ProcessEntry> m_entries;
 
   QTabWidget* m_tabWidget = nullptr;
@@ -160,7 +172,7 @@ class AttachProcessDialog : public QDialog {
   QLabel* m_remoteValidationLabel = nullptr;
   QString m_remoteTargetName;
   bool m_remoteAutoConnect = false;
-  QList<QPair<QString, QString>> m_remotePathSubstitutions;
+  QList<std::pair<QString, QString>> m_remotePathSubstitutions;
 
   QPushButton* m_attachBtn = nullptr;
 };

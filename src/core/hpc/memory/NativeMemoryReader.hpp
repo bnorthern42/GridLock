@@ -1,10 +1,7 @@
-/**
- * @file NativeMemoryReader.hpp
- * @brief Zero-copy cross-process memory reader using Linux `process_vm_readv`.
- *
- * Bypasses GDB/MI text serialization overhead when reading large contiguous
- * IEEE-754 `double` buffers from local MPI rank processes on Linux.
- */
+// Zero-copy cross-process memory reader backed by Linux `process_vm_readv`.
+//
+// Bypasses GDB/MI and DAP hex/base64 text serialization overhead when reading
+// large contiguous arrays from local MPI rank processes.
 
 #pragma once
 
@@ -15,30 +12,23 @@
 #include <string>
 #include <vector>
 
-/**
- * @class NativeMemoryReader
- * @brief Reads contiguous `double` arrays directly from a target process virtual address space.
- */
+// Reads contiguous byte and IEEE-754 `double` slices directly from a local
+// target process virtual address space via `process_vm_readv`.
+//
+// Safe to invoke from worker threads (`DapCoordinator::dispatchAsyncHeatmapRead`).
+// Returns an empty vector on `EPERM` (for example under Linux
+// `kernel.yama.ptrace_scope >= 1`), `ESRCH`, `EFAULT`, or short reads so
+// callers can fall back to debugger-protocol reads.
 class NativeMemoryReader {
  public:
-  /**
-   * @brief Reads @p count `double` elements starting at @p baseAddress from @p targetPid.
-   * @param targetPid OS process ID of the target MPI rank.
-   * @param baseAddress Virtual memory address in the target process.
-   * @param count Number of `double` elements to transfer.
-   * @return Vector of doubles read, or an empty vector if `process_vm_readv` fails.
-   */
+  // Reads `count` contiguous `double` elements starting at `baseAddress` from
+  // local process `targetPid`, returning empty on error or short read.
   static std::vector<double> readDoubles(pid_t targetPid,
                                          uintptr_t baseAddress,
                                          size_t count);
 
-  /**
-   * @brief Reads @p byteCount raw bytes starting at @p baseAddress from @p targetPid.
-   * @param targetPid OS process ID of the target MPI rank.
-   * @param baseAddress Virtual memory address in the target process.
-   * @param byteCount Exact number of bytes to transfer.
-   * @return Vector of bytes read, or an empty vector if `process_vm_readv` fails or returns a short read.
-   */
+  // Reads exactly `byteCount` raw bytes starting at `baseAddress` from local
+  // process `targetPid`, returning empty on error or short read.
   static std::vector<uint8_t> readBytes(pid_t targetPid,
                                         uintptr_t baseAddress,
                                         size_t byteCount);

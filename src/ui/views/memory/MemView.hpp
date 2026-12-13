@@ -8,7 +8,7 @@
 
 #pragma once
 #include <QByteArray>
-#include <QMap>
+#include <QHash>
 #include <QString>
 #include <QWidget>
 #include <cstdint>
@@ -94,6 +94,12 @@ public:
 
     /// Seeks memory dump viewport to 64-bit target address.
     bool seekToAddress(uint64_t address);
+    /// Returns true when the user has explicitly pinned a memory watch address or pinned the rank.
+    [[nodiscard]] bool hasPinnedWatchAddress() const noexcept { return m_hasUserPinnedWatch || isRankPinned(); }
+    /// Marks or clears whether the current memory address was explicitly pinned by the user.
+    void setPinnedWatchAddress(bool pinned) noexcept { m_hasUserPinnedWatch = pinned; }
+    /// Synchronizes MemView to the stack pointer (@p spAddress or @p regExpr such as `$rsp`/`$sp`) when no watch address is pinned.
+    bool syncStackPointerIfUnpinned(uint64_t spAddress, const QString& regExpr = QString());
     /// Configures typed GDB `x/FMT` view (`x/16gx`, `x/16wx`, `x/16fx`, `x/8gf`, `x/32bx`) and seeks to @p address.
     bool applyExamineFormat(uint64_t address, const QString& xFormat);
     /// Returns the most recently applied `x/FMT` specifier (empty if default raw hex).
@@ -179,20 +185,21 @@ private:
     QByteArray m_lastRawData;
     QByteArray m_previousRawData;
     QByteArray m_unpatchedRawData;
-    QMap<uint64_t, char> m_patchedBytes;
+    QHash<uint64_t, char> m_patchedBytes;
     uint64_t m_currentBaseAddress = 0ULL;
     uint64_t m_previousBaseAddress = 0ULL;
     int m_changedByteCount = 0;
     int m_focusedRank = 0;
     bool m_hasDiffBaseline = false;
     bool m_isPoppedOut = false;
+    bool m_hasUserPinnedWatch = false;
     QString m_lastStyledThemeId;
     QString m_activeExamineFormat;
-    RankAddressResolver m_addressResolver{};
-    RankBytesFetcher m_bytesFetcher{};
-    RankPidGetter m_pidGetter{};
-    StructLayoutResolver m_structResolver{};
-    gridlock::core::hpc::StructLayoutReport m_typedOverlay{};
+    RankAddressResolver m_addressResolver = {};
+    RankBytesFetcher m_bytesFetcher = {};
+    RankPidGetter m_pidGetter = {};
+    StructLayoutResolver m_structResolver = {};
+    gridlock::core::hpc::StructLayoutReport m_typedOverlay = {};
     uint64_t m_typedOverlayBaseAddress = 0ULL;
     bool m_hasTypedOverlay = false;
 };

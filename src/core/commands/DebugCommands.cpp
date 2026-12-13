@@ -36,7 +36,7 @@ void LaunchCommand::execute() {
     // If floating-point exception trapping is enabled in settings, configure SIGFPE stop disposition polymorphically.
     const auto ds = gridlock::core::ConfigManager::instance().debuggerSettings();
     if (ds.trapFpe && coord) {
-        coord->setSignalDisposition(QStringLiteral("SIGFPE"), true, true, false);
+        coord->setSignalDisposition(QStringLiteral("SIGFPE"), SignalDispositionFlag::StopAndPrint);
     }
 }
 

@@ -5,7 +5,7 @@
 
 #pragma once
 
-#include <QMap>
+#include <QHash>
 #include <QVector>
 #include <QWidget>
 
@@ -35,7 +35,7 @@ public:
 
     /** @brief Updates the inspector from live debugger threads and per-thread stack frames. */
     void updateFromDebuggerThreads(const QVector<ThreadEntry>& threads,
-                                   const QMap<int, QVector<StackFrameEntry>>& perThreadStacks,
+                                   const QHash<int, QVector<StackFrameEntry>>& perThreadStacks,
                                    bool targetHasOpenMpRuntime = false,
                                    const QStringList& loadedLibraries = {});
 

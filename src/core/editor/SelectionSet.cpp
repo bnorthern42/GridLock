@@ -73,7 +73,7 @@ void SelectionSet::set_ranges(std::vector<SelectionRange> ranges, size_t primary
     set_single(SelectionRange::caret(0));
     return;
   }
-  m_primaryIndex = std::min(primary_idx, ranges.size() - 1);
+  m_primaryIndex = (std::min)(primary_idx, ranges.size() - 1);
   m_ranges = std::move(ranges);
   m_astHistory.clear();
   normalize();
@@ -97,8 +97,8 @@ void SelectionSet::clear_secondary() {
 
 void SelectionSet::clamp_to_buffer(const PieceTable& table) {
   for (auto& r : m_ranges) {
-    r.anchor_byte = table.clamp_to_char_boundary_left(std::min(r.anchor_byte, table.byte_length()));
-    r.active_byte = table.clamp_to_char_boundary_left(std::min(r.active_byte, table.byte_length()));
+    r.anchor_byte = table.clamp_to_char_boundary_left((std::min)(r.anchor_byte, table.byte_length()));
+    r.active_byte = table.clamp_to_char_boundary_left((std::min)(r.active_byte, table.byte_length()));
   }
   normalize();
 }
@@ -276,8 +276,8 @@ void SelectionSet::setBoxSelection(const PieceTable& table,
     return;
   }
   const size_t max_line = table.line_count() - 1;
-  const size_t lo_line = std::min(std::min(start_line, end_line), max_line);
-  const size_t hi_line = std::min(std::max(start_line, end_line), max_line);
+  const size_t lo_line = (std::min)((std::min)(start_line, end_line), max_line);
+  const size_t hi_line = (std::min)((std::max)(start_line, end_line), max_line);
   const bool upward = (end_line < start_line);
 
   auto col_to_byte = [&](size_t line, size_t target_col) -> size_t {
@@ -313,7 +313,7 @@ bool SelectionSet::add_next_occurrence(const PieceTable& table) {
   if (total_len == 0) return false;
 
   if (prim.is_caret()) {
-    const size_t pos = std::min(prim.active_byte, total_len);
+    const size_t pos = (std::min)(prim.active_byte, total_len);
     const bool right_is_word = (pos < total_len) && is_word_codepoint(codepoint_at(table, pos));
     bool left_is_word = false;
     if (pos > 0) {
@@ -357,7 +357,7 @@ bool SelectionSet::add_next_occurrence(const PieceTable& table) {
         if (!existing.is_caret() && match < existing.end_byte() &&
             existing.start_byte() < match_end) {
           overlaps_existing = true;
-          skip_to = std::max(skip_to, existing.end_byte());
+          skip_to = (std::max)(skip_to, existing.end_byte());
         }
       }
       if (!overlaps_existing) {
@@ -409,7 +409,7 @@ bool SelectionSet::shrink_ast_selection() {
   AstSnapshot snap = std::move(m_astHistory.back());
   m_astHistory.pop_back();
   m_ranges = std::move(snap.ranges);
-  m_primaryIndex = std::min(snap.primary_index, m_ranges.empty() ? 0 : m_ranges.size() - 1);
+  m_primaryIndex = (std::min)(snap.primary_index, m_ranges.empty() ? 0 : m_ranges.size() - 1);
   normalize();
   return true;
 }
@@ -420,7 +420,7 @@ void SelectionSet::normalize() {
     m_primaryIndex = 0;
     return;
   }
-  m_primaryIndex = std::min(m_primaryIndex, m_ranges.size() - 1);
+  m_primaryIndex = (std::min)(m_primaryIndex, m_ranges.size() - 1);
 
   struct TaggedRange {
     SelectionRange range;
@@ -451,8 +451,8 @@ void SelectionSet::normalize() {
       continue;
     }
     auto& prev = merged.back();
-    const size_t new_start = std::min(prev.range.start_byte(), item.range.start_byte());
-    const size_t new_end = std::max(prev.range.end_byte(), item.range.end_byte());
+    const size_t new_start = (std::min)(prev.range.start_byte(), item.range.start_byte());
+    const size_t new_end = (std::max)(prev.range.end_byte(), item.range.end_byte());
     const SelectionRange& dominant =
         item.is_primary
             ? item.range

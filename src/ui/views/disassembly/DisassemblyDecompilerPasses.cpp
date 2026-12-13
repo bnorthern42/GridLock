@@ -15,7 +15,7 @@
 
 #include <QInputDialog>
 #include <QLineEdit>
-#include <QMap>
+#include <QHash>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -42,7 +42,7 @@ QString DisassemblyView::decompileToLanguage(const QString& lang) const {
   static const QRegularExpression lineAddrRe(QStringLiteral("^\\s*(?:=>\\s*)?(0x[0-9a-fA-F]+)"));
 
   QSet<QString> stackOffsets;
-  QMap<QString, uint64_t> stackOffsetFirstAddr;
+  QHash<QString, uint64_t> stackOffsetFirstAddr;
   QStringList callsFound;
 
   for (const DisasmBasicBlock& bb : m_basicBlocks) {

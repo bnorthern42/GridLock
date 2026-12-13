@@ -1,11 +1,10 @@
-/**
- * @file HpcIpcCleaner.hpp
- * @brief Stale MPMD FIFO sweeper, multi-node hostfile analyzer, and current-UID PSM3 SHM cleaner.
- *
- * Prevents orphaned `/tmp/gridlock_mi_<pid>_*` FIFO directories from accumulating after
- * crashed debug sessions, detects multi-node hostfiles or Slurm allocations before spawning
- * node-local FIFOs, and safely reclaims stale `/dev/shm/psm3_shm.*` files owned by `geteuid()`.
- */
+// Stale MPMD FIFO sweeper, multi-node hostfile analyzer, and current-UID PSM3
+// shared-memory cleaner.
+//
+// Prevents orphaned `/tmp/gridlock_mi_<pid>_*` FIFO directories from
+// accumulating after crashed debug sessions, blocks node-local FIFO launches
+// when multi-node hostfiles or Slurm allocations are detected, and safely
+// reclaims stale `/dev/shm/psm3_shm.*` fabric files owned by `geteuid()`.
 
 #pragma once
 
@@ -26,50 +25,51 @@
 
 namespace gridlock::core {
 
-/**
- * @struct FifoSweepResult
- * @brief Summary of dead-PID `/tmp/gridlock_mi_<pid>_*` FIFO cleanup.
- */
+// Summary returned by `HpcIpcCleaner::sweepStaleFifoDirectories()`.
 struct FifoSweepResult {
+  // Count of dead-PID FIFO directories deleted.
   int removedDirs = 0;
+  // Count of live-PID FIFO directories preserved.
   int preservedLiveDirs = 0;
+  // Absolute paths of directories removed during the sweep.
   QStringList removedPaths;
 };
 
-/**
- * @struct HostfileAnalysis
- * @brief Local vs. remote hostname classification parsed from an MPI hostfile.
- */
+// Local-versus-remote hostname classification parsed from an MPI hostfile.
 struct HostfileAnalysis {
+  // True when at least one hostfile entry resolves outside the local node.
   bool hasRemoteHosts = false;
+  // Deduplicated non-local host entries.
   QStringList remoteHosts;
+  // Deduplicated local host entries.
   QStringList localHosts;
 };
 
-/**
- * @struct ShmCleanupResult
- * @brief Summary of current-user `/dev/shm/psm3_shm.*` shared-memory reclamation.
- */
+// Summary returned by `HpcIpcCleaner::cleanHpcFabricRemnants()`.
 struct ShmCleanupResult {
+  // Count of current-UID `psm3_shm.*` files removed.
   int filesRemoved = 0;
+  // Total bytes reclaimed from removed shared-memory files.
   qint64 bytesReclaimed = 0;
+  // Count of files skipped because they belonged to another UID.
   int skippedOtherUser = 0;
+  // Absolute paths of removed shared-memory files.
   QStringList removedPaths;
+  // Human-readable error messages for files that could not be unlinked.
   QStringList errors;
 };
 
-/**
- * @class HpcIpcCleaner
- * @brief Stateless OS/filesystem utilities for MPMD FIFO hygiene, multi-node guards, and PSM3 SHM cleanup.
- */
+// Stateless OS and filesystem utilities for MPMD FIFO hygiene, multi-node
+// launch guards, and HPC fabric shared-memory reclamation.
 class HpcIpcCleaner {
  public:
-  /**
-   * @brief Sweeps `gridlock_mi_<pid>_*` directories in @p baseDir whose owning PID is no longer alive.
-   *
-   * Uses `kill(pid, 0)` and removes a directory strictly when `errno == ESRCH` (process does not exist)
-   * and `pid > 1 && pid != currentPid`. Directories owned by active PIDs (`rc == 0` or `EPERM`) are preserved.
-   */
+  // Sweeps `gridlock_mi_<pid>_*` directories in `baseDir` whose owning PID is
+  // no longer alive.
+  //
+  // Probes ownership via `kill(pid, 0)` and deletes a directory strictly when
+  // `errno == ESRCH`, `pid > 1`, `pid != currentPid`, and the directory is
+  // owned by `geteuid()` without following symlinks. Live or permission-gated
+  // directories (`rc == 0` or `EPERM`) are preserved.
   static FifoSweepResult sweepStaleFifoDirectories(const QString& baseDir = QStringLiteral("/tmp"),
                                                    pid_t currentPid = ::getpid()) {
     FifoSweepResult res;
@@ -87,7 +87,7 @@ class HpcIpcCleaner {
       if (!m.hasMatch()) continue;
       bool ok = false;
       const qint64 pidVal = m.captured(1).toLongLong(&ok);
-      if (!ok || pidVal <= 1 || pidVal > static_cast<qint64>(std::numeric_limits<pid_t>::max())) continue;
+      if (!ok || pidVal <= 1 || pidVal > static_cast<qint64>((std::numeric_limits<pid_t>::max)())) continue;
       const pid_t ownerPid = static_cast<pid_t>(pidVal);
       if (ownerPid == currentPid) {
         ++res.preservedLiveDirs;
@@ -108,9 +108,9 @@ class HpcIpcCleaner {
     return res;
   }
 
-  /**
-   * @brief Returns true when @p rawHost refers to the local workstation/login node.
-   */
+  // Returns true when `rawHost` refers to the local workstation or login node
+  // (`localhost`, loopback addresses, or short/FQDN match against
+  // `localHostName`), stripping `user@` and MPICH `host:slots` suffixes.
   static bool isLocalHostname(const QString& rawHost,
                               const QString& localHostName = QHostInfo::localHostName()) {
     QString host = rawHost.trimmed().toLower();
@@ -138,9 +138,8 @@ class HpcIpcCleaner {
     return false;
   }
 
-  /**
-   * @brief Parses OpenMPI / MPICH / Intel MPI hostfile text and identifies any non-local hosts.
-   */
+  // Parses OpenMPI, MPICH, or Intel MPI hostfile `content` and classifies each
+  // host token into local versus remote nodes.
   static HostfileAnalysis analyzeHostfileContent(const QString& content,
                                                  const QString& localHostName = QHostInfo::localHostName()) {
     HostfileAnalysis analysis;
@@ -162,9 +161,8 @@ class HpcIpcCleaner {
     return analysis;
   }
 
-  /**
-   * @brief Reads a hostfile from disk and classifies its entries into local vs. remote hosts.
-   */
+  // Reads `hostfilePath` from disk and classifies its entries into local versus
+  // remote hosts; returns an empty analysis if unreadable.
   static HostfileAnalysis analyzeHostfile(const QString& hostfilePath,
                                           const QString& localHostName = QHostInfo::localHostName()) {
     const QString p = hostfilePath.trimmed();
@@ -174,9 +172,8 @@ class HpcIpcCleaner {
     return analyzeHostfileContent(QString::fromUtf8(f.readAll()), localHostName);
   }
 
-  /**
-   * @brief Extracts the active hostfile path from configured HPC settings or CLI launcher flags.
-   */
+  // Extracts the active hostfile path from `configuredHostfile` or CLI launcher
+  // flags (`--hostfile`, `-hostfile`, `-f`, `--machinefile`) in `args`.
   static QString extractHostfileFromArgs(const QStringList& args, const QString& configuredHostfile = QString()) {
     if (!configuredHostfile.trimmed().isEmpty()) {
       return configuredHostfile.trimmed();
@@ -198,9 +195,8 @@ class HpcIpcCleaner {
     return {};
   }
 
-  /**
-   * @brief Returns true when Slurm environment variables indicate a multi-node allocation (`> 1` nodes).
-   */
+  // Returns true when `SLURM_NNODES` or `SLURM_JOB_NUM_NODES` in `env`
+  // indicates a multi-node allocation (`> 1` nodes).
   static bool isMultiNodeSlurmAllocation(const QProcessEnvironment& env = QProcessEnvironment::systemEnvironment()) {
     for (const char* varName : {"SLURM_NNODES", "SLURM_JOB_NUM_NODES"}) {
       bool ok = false;
@@ -210,9 +206,9 @@ class HpcIpcCleaner {
     return false;
   }
 
-  /**
-   * @brief Builds an actionable diagnostic message steering multi-node launches away from node-local FIFOs.
-   */
+  // Formats an actionable warning steering multi-node launches away from
+  // node-local `/tmp/gridlock_mi_*` FIFOs toward `LocalSlurmBackend` or remote
+  // `gdbserver --multi`.
   static QString multiNodeFifoWarningMessage(const QStringList& remoteHosts, bool fromSlurmEnv) {
     const QString reason = !remoteHosts.isEmpty()
                                ? QStringLiteral("Hostfile targets remote node(s): %1.")
@@ -226,11 +222,9 @@ class HpcIpcCleaner {
         .arg(reason);
   }
 
-  /**
-   * @brief Safely removes stale `psm3_shm.*` files in @p shmDir owned by @p currentUid.
-   *
-   * Skips symlinks and any file owned by another UID so shared cluster nodes remain isolated.
-   */
+  // Removes stale `psm3_shm.*` files in `shmDir` owned strictly by
+  // `currentUid`, skipping symlinks and files owned by other users so shared
+  // cluster nodes remain isolated.
   static ShmCleanupResult cleanHpcFabricRemnants(const QString& shmDir = QStringLiteral("/dev/shm"),
                                                  uint currentUid = static_cast<uint>(::geteuid())) {
     ShmCleanupResult res;
@@ -250,7 +244,7 @@ class HpcIpcCleaner {
       const QString fullPath = fi.absoluteFilePath();
       if (QFile::remove(fullPath)) {
         ++res.filesRemoved;
-        res.bytesReclaimed += qMax<qint64>(0, sz);
+        res.bytesReclaimed += (std::max<qint64>)(0, sz);
         res.removedPaths.append(fullPath);
       } else {
         res.errors.append(QStringLiteral("Failed to remove %1").arg(fullPath));

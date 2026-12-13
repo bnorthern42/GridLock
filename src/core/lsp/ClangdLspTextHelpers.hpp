@@ -165,7 +165,7 @@ inline QString applyTextEditsBottomUp(const QString& originalText, const QVector
     auto toOffset = [&](int line, int character) -> int {
         if (line <= 0) {
             const int firstEnd = (lineStarts.size() > 1) ? (lineStarts.at(1) - 1) : static_cast<int>(originalText.size());
-            return std::clamp(character, 0, std::max(0, firstEnd));
+            return std::clamp(character, 0, (std::max)(0, firstEnd));
         }
         if (line >= lineStarts.size()) {
             return static_cast<int>(originalText.size());
@@ -174,7 +174,7 @@ inline QString applyTextEditsBottomUp(const QString& originalText, const QVector
         const int endOff = (line + 1 < lineStarts.size())
                                ? (lineStarts.at(line + 1) - 1)
                                : static_cast<int>(originalText.size());
-        return std::clamp(startOff + character, startOff, std::max(startOff, endOff));
+        return std::clamp(startOff + character, startOff, (std::max)(startOff, endOff));
     };
 
     struct ResolvedEdit {
@@ -186,7 +186,7 @@ inline QString applyTextEditsBottomUp(const QString& originalText, const QVector
     resolved.reserve(edits.size());
     for (const auto& e : edits) {
         const int s = toOffset(e.startLine, e.startChar);
-        const int f = std::max(s, toOffset(e.endLine, e.endChar));
+        const int f = (std::max)(s, toOffset(e.endLine, e.endChar));
         resolved.append({s, f, e.newText});
     }
 
@@ -233,10 +233,10 @@ inline QVector<LexicalTokenMatch> scanCodeIdentifierMatches(const QString& sourc
     // Walk source buffer character-by-character skipping comments and string/character literals.
     const int n = static_cast<int>(sourceText.size());
     for (int i = 0; i < n; ++i) {
-        const QChar c = sourceText.at(i);
-        const QChar next = (i + 1 < n) ? sourceText.at(i + 1) : QChar();
+        const char16_t c = sourceText.at(i).unicode();
+        const char16_t next = (i + 1 < n) ? sourceText.at(i + 1).unicode() : u'\0';
 
-        if (c == QLatin1Char('\n')) {
+        if (c == u'\n') {
             inLineComment = false;
             ++lineOneBased;
             lineStartIdx = i + 1;
@@ -244,45 +244,45 @@ inline QVector<LexicalTokenMatch> scanCodeIdentifierMatches(const QString& sourc
         }
         if (inLineComment) continue;
         if (inBlockComment) {
-            if (c == QLatin1Char('*') && next == QLatin1Char('/')) {
+            if (c == u'*' && next == u'/') {
                 inBlockComment = false;
                 ++i;
             }
             continue;
         }
         if (inString) {
-            if (c == QLatin1Char('\\') && i + 1 < n) ++i;
-            else if (c == QLatin1Char('"')) inString = false;
+            if (c == u'\\' && i + 1 < n) ++i;
+            else if (c == u'"') inString = false;
             continue;
         }
         if (inChar) {
-            if (c == QLatin1Char('\\') && i + 1 < n) ++i;
-            else if (c == QLatin1Char('\'')) inChar = false;
+            if (c == u'\\' && i + 1 < n) ++i;
+            else if (c == u'\'') inChar = false;
             continue;
         }
 
         // Transition into comments or string/char literals when delimiters appear in code state.
-        if (c == QLatin1Char('/') && next == QLatin1Char('/')) {
+        if (c == u'/' && next == u'/') {
             inLineComment = true;
             ++i;
             continue;
         }
-        if (c == QLatin1Char('/') && next == QLatin1Char('*')) {
+        if (c == u'/' && next == u'*') {
             inBlockComment = true;
             ++i;
             continue;
         }
-        if (c == QLatin1Char('"')) {
+        if (c == u'"') {
             inString = true;
             continue;
         }
-        if (c == QLatin1Char('\'')) {
+        if (c == u'\'') {
             inChar = true;
             continue;
         }
 
         // Parse maximal C++ identifier token `[A-Za-z_][A-Za-z0-9_]*` and compare against targetIdent.
-        if (c.isLetter() || c == QLatin1Char('_')) {
+        if (QChar::isLetter(c) || c == u'_') {
             const int tokStart = i;
             while (i + 1 < n && (sourceText.at(i + 1).isLetterOrNumber() || sourceText.at(i + 1) == QLatin1Char('_'))) {
                 ++i;

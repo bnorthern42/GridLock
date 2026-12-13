@@ -17,7 +17,7 @@ size_t BufferExtensionStore::lineColToByteOffset(const core::editor::BufferEngin
                                                  uint32_t lineOneBased,
                                                  uint32_t colZeroBased) {
   const size_t maxLn = (eng.line_count() > 0) ? (eng.line_count() - 1) : 0;
-  const size_t ln = std::min(static_cast<size_t>(lineOneBased > 0 ? lineOneBased - 1 : 0), maxLn);
+  const size_t ln = (std::min)(static_cast<size_t>(lineOneBased > 0 ? lineOneBased - 1 : 0), maxLn);
   const auto lr = eng.line_range(ln);
   return lr.start_byte + std::min<size_t>(colZeroBased, lr.content_length());
 }
@@ -89,7 +89,7 @@ void BufferExtensionStore::replaceEntryLinesUtf8(core::editor::BufferEngine& eng
   const int32_t n = static_cast<int32_t>(eng.line_count());
   const int32_t s = std::clamp(startZeroBased < 0 ? (n + startZeroBased + 1) : startZeroBased, 0, n);
   const int32_t e = (endZeroBased < 0)
-                        ? std::clamp(n + endZeroBased + 1, 0, n)
+                        ? std::clamp(n + endZeroBased + 1, s, n)
                         : std::clamp(endZeroBased, s, n);
 
   std::string joined;
@@ -107,16 +107,17 @@ void BufferExtensionStore::replaceEntryLinesUtf8(core::editor::BufferEngine& eng
   if (e < n) {
     const size_t startByte = eng.line_range(static_cast<size_t>(s)).start_byte;
     const size_t endByte = eng.line_range(static_cast<size_t>(e)).start_byte;
+    const size_t delLen = (endByte >= startByte) ? (endByte - startByte) : 0u;
     if (lineCount == 0u) {
-      eng.replace_range(startByte, endByte - startByte, "");
+      eng.replace_range(startByte, delLen, "");
     } else {
-      eng.replace_range(startByte, endByte - startByte, joined + "\n");
+      eng.replace_range(startByte, delLen, joined + "\n");
     }
     return;
   }
   if (s < n) {
     if (lineCount == 0u) {
-      const size_t prevEnd = eng.line_range(static_cast<size_t>(s - 1)).end_byte;
+      const size_t prevEnd = eng.line_range(static_cast<size_t>(s - 1)).content_end_byte;
       eng.replace_range(prevEnd, eng.byte_length() - prevEnd, "");
     } else {
       const size_t startByte = eng.line_range(static_cast<size_t>(s)).start_byte;
@@ -184,7 +185,7 @@ void BufferExtensionStore::reanchorEntryExtmarks(BufferEntry& entry) {
 void BufferExtensionStore::upsertEntryExtmark(BufferEntry& entry, ExtmarkRecord rec) {
   (void)removeEntryExtmark(entry, rec.namespaceId, rec.extmarkId);
   auto& eng = entry.engine();
-  rec.line = std::max(1u, rec.line);
+  rec.line = (std::max)(1u, rec.line);
   if (static_cast<size_t>(rec.line - 1u) < eng.line_count()) {
     rec.anchorId = eng.create_anchor(
         lineColToByteOffset(eng, rec.line, rec.col), rec.gravity,

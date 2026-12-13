@@ -18,6 +18,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QFile>
 #include <QFileInfo>
 #include <QLineEdit>
@@ -26,6 +27,7 @@
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QTableWidget>
@@ -546,6 +548,60 @@ class TestExecutionControlDock : public QObject {
     dock.resize(1080, 720);
     QCoreApplication::processEvents();
     QCOMPARE(dock.preferredFloatingSize(), QSize(1080, 720));
+  }
+
+  void testDockedResponsiveLayoutReadOnlyTablesAndCapabilities() {
+    EventPointRegistry reg;
+    (void)reg.addEventPoint(makeSpec(EventPointType::SourceBreakpoint, QStringLiteral("main.cpp:25")));
+
+    QMainWindow host;
+    auto* dock = new gridlock::ui::ExecutionControlDock(&reg, nullptr, &host);
+    host.addDockWidget(Qt::RightDockWidgetArea, dock);
+    host.show();
+    dock->show();
+    QCoreApplication::processEvents();
+    // UX-049: Docked minimum size fits narrow docks without crushing the central editor.
+    QCOMPARE(dock->minimumSize(), QSize(320, 260));
+
+    auto* sidebarScroll = dock->findChild<QScrollArea*>(QStringLiteral("executionControlSidebarScroll"));
+    QVERIFY(sidebarScroll != nullptr);
+    QVERIFY(sidebarScroll->widgetResizable());
+
+    auto* generalScroll = dock->findChild<QScrollArea*>(QStringLiteral("detailGeneralScroll"));
+    QVERIFY(generalScroll != nullptr);
+    QVERIFY(generalScroll->widgetResizable());
+
+    // UX-080: Action pills live inside a horizontal scroll strip so 4+ pills never widen the card.
+    auto* pillsScroll = dock->findChild<QScrollArea*>(QStringLiteral("detailActionPillsScroll"));
+    QVERIFY(pillsScroll != nullptr);
+    QCOMPARE(pillsScroll->verticalScrollBarPolicy(), Qt::ScrollBarAlwaysOff);
+
+    // UX-060: Signal Disposition, Checkpoints, and Snapshots tables must be read-only & row-select.
+    for (const QString& objName : {QStringLiteral("execSignalDispositionTable"),
+                                   QStringLiteral("execCheckpointsTable"),
+                                   QStringLiteral("execSnapshotsTable")}) {
+      auto* tbl = dock->findChild<QTableWidget*>(objName);
+      QVERIFY2(tbl != nullptr, qPrintable(QStringLiteral("Missing table: %1").arg(objName)));
+      QCOMPARE(tbl->editTriggers(), QAbstractItemView::NoEditTriggers);
+      QCOMPARE(tbl->selectionBehavior(), QAbstractItemView::SelectRows);
+    }
+
+    // UX-073: Backend capability gating must disable Linux CoW checkpoints on LLDB DAP.
+    dock->setBackendAndRankSummary(DebuggerBackendKind::LldbDap, 1);
+    QCheckBox* ckptCb = nullptr;
+    for (auto* cb : dock->findChildren<QCheckBox*>()) {
+      if (cb->text().contains(QStringLiteral("Checkpoint"), Qt::CaseInsensitive)) {
+        ckptCb = cb;
+        break;
+      }
+    }
+    QVERIFY(ckptCb != nullptr);
+    QVERIFY(!ckptCb->isEnabled());
+    QVERIFY(!ckptCb->toolTip().isEmpty());
+
+    dock->setBackendAndRankSummary(DebuggerBackendKind::GdbMi3, 1);
+    QVERIFY(!ckptCb->isEnabled());  // Idle GDB without a live PID still gates CoW checkpoints.
+    QVERIFY(!ckptCb->toolTip().isEmpty());
   }
 };
 

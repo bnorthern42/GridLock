@@ -60,42 +60,46 @@ void inspectSymbolHygiene(const QString& canonicalPath, bool* outSawInitExport,
       raw[EI_CLASS] != ELFCLASS64 || raw[EI_DATA] != ELFDATA2LSB) {
     return;
   }
-  Elf64_Ehdr eh{};
+  Elf64_Ehdr eh = {};
   std::memcpy(&eh, raw, sizeof(eh));
-  if (eh.e_shoff == 0 || eh.e_shentsize < sizeof(Elf64_Shdr) ||
-      eh.e_shoff + static_cast<uint64_t>(eh.e_shnum) * eh.e_shentsize > len) {
+  if (eh.e_shoff == 0 || eh.e_shentsize < sizeof(Elf64_Shdr) || eh.e_shoff > len ||
+      static_cast<uint64_t>(eh.e_shnum) * eh.e_shentsize > len - eh.e_shoff) {
     return;
   }
   for (uint16_t i = 0; i < eh.e_shnum; ++i) {
-    Elf64_Shdr sh{};
+    Elf64_Shdr sh = {};
     std::memcpy(&sh, raw + eh.e_shoff + static_cast<size_t>(i) * eh.e_shentsize, sizeof(sh));
     if (sh.sh_type != SHT_DYNSYM || sh.sh_entsize < sizeof(Elf64_Sym) ||
-        sh.sh_offset + sh.sh_size > len || sh.sh_link >= eh.e_shnum) {
+        sh.sh_offset > len || sh.sh_size > len - sh.sh_offset || sh.sh_link >= eh.e_shnum) {
       continue;
     }
-    Elf64_Shdr strSh{};
+    Elf64_Shdr strSh = {};
     std::memcpy(&strSh, raw + eh.e_shoff + static_cast<size_t>(sh.sh_link) * eh.e_shentsize, sizeof(strSh));
-    if (strSh.sh_type != SHT_STRTAB || strSh.sh_offset + strSh.sh_size > len) continue;
+    if (strSh.sh_type != SHT_STRTAB || strSh.sh_offset > len || strSh.sh_size > len - strSh.sh_offset) continue;
     const char* strTab = reinterpret_cast<const char*>(raw + strSh.sh_offset);
     const size_t strCap = static_cast<size_t>(strSh.sh_size);
 
-    for (uint64_t off = 0; off + sizeof(Elf64_Sym) <= sh.sh_size; off += sh.sh_entsize) {
-      Elf64_Sym sym{};
+    for (uint64_t off = 0; off <= sh.sh_size && (sh.sh_size - off) >= sizeof(Elf64_Sym);) {
+      Elf64_Sym sym = {};
       std::memcpy(&sym, raw + sh.sh_offset + off, sizeof(sym));
-      if (sym.st_shndx == SHN_UNDEF || sym.st_name >= strCap) continue;
-      const unsigned char bind = ELF64_ST_BIND(sym.st_info);
-      const unsigned char type = ELF64_ST_TYPE(sym.st_info);
-      const unsigned char vis = ELF64_ST_VISIBILITY(sym.st_other);
-      if (vis != STV_DEFAULT || (bind != STB_GLOBAL && bind != STB_WEAK)) continue;
-      const size_t maxName = strCap - sym.st_name;
-      const QByteArray name(strTab + sym.st_name,
-                            static_cast<qsizetype>(::strnlen(strTab + sym.st_name, maxName)));
-      if (name == QByteArrayLiteral(GRIDLOCK_PLUGIN_INIT_SYMBOL)) {
-        *outSawInitExport = true;
-      } else if (type == STT_FUNC && !isIgnorableDynamicFuncSymbol(name)) {
-        const QString s = QString::fromUtf8(name);
-        if (!outExtraTextSyms->contains(s)) outExtraTextSyms->append(s);
+      if (sym.st_shndx != SHN_UNDEF && sym.st_name < strCap) {
+        const unsigned char bind = ELF64_ST_BIND(sym.st_info);
+        const unsigned char type = ELF64_ST_TYPE(sym.st_info);
+        const unsigned char vis = ELF64_ST_VISIBILITY(sym.st_other);
+        if (vis == STV_DEFAULT && (bind == STB_GLOBAL || bind == STB_WEAK)) {
+          const size_t maxName = strCap - sym.st_name;
+          const QByteArray name(strTab + sym.st_name,
+                                static_cast<qsizetype>(::strnlen(strTab + sym.st_name, maxName)));
+          if (name == QByteArrayLiteral(GRIDLOCK_PLUGIN_INIT_SYMBOL)) {
+            *outSawInitExport = true;
+          } else if (type == STT_FUNC && !isIgnorableDynamicFuncSymbol(name)) {
+            const QString s = QString::fromUtf8(name);
+            if (!outExtraTextSyms->contains(s)) outExtraTextSyms->append(s);
+          }
+        }
       }
+      if (sh.sh_size - off < sh.sh_entsize) break;
+      off += sh.sh_entsize;
     }
   }
 #elif !defined(_WIN32)
@@ -156,41 +160,74 @@ bool decodeRequiredDescriptorField(const char* raw, const char* fieldName,
 
 struct VerifierHarnessContext {
   PluginBindingContext binding;
-  gridlock_host_api_t baseApi{};
-  gridlock_core_api_t wrappedCore{};
+  gridlock_host_api_t baseApi = {};
+  gridlock_core_api_t wrappedCore = {};
   std::mutex allocMutex;
   QHash<void*, size_t> liveBlocks;
   size_t outstandingBytes = 0u;
   QStringList runtimeErrors;
 
-  static void* GRIDLOCK_CALL cbAlloc(void* rawCtx, size_t numBytes) noexcept {
-    auto* self = static_cast<VerifierHarnessContext*>(rawCtx);
-    if (!self || !self->baseApi.core || !self->baseApi.core->alloc_bytes) return nullptr;
-    void* ptr = self->baseApi.core->alloc_bytes(&self->binding, numBytes);
-    if (ptr != nullptr) {
-      std::lock_guard<std::mutex> lock(self->allocMutex);
-      self->liveBlocks.insert(ptr, numBytes);
-      self->outstandingBytes += numBytes;
+  static std::mutex& registryMutex() {
+    static std::mutex m;
+    return m;
+  }
+  static QHash<const void*, VerifierHarnessContext*>& registryMap() {
+    static QHash<const void*, VerifierHarnessContext*> map;
+    return map;
+  }
+  static VerifierHarnessContext* fromRawCtx(void* rawCtx) noexcept {
+    if (!rawCtx) return nullptr;
+    std::lock_guard<std::mutex> lock(registryMutex());
+    return registryMap().value(rawCtx, nullptr);
+  }
+
+  struct ScopedRegistration {
+    const void* key = nullptr;
+    explicit ScopedRegistration(VerifierHarnessContext* h) : key(&h->binding) {
+      std::lock_guard<std::mutex> lock(registryMutex());
+      registryMap().insert(key, h);
     }
-    return ptr;
+    ~ScopedRegistration() {
+      std::lock_guard<std::mutex> lock(registryMutex());
+      registryMap().remove(key);
+    }
+  };
+
+  static void* GRIDLOCK_CALL cbAlloc(void* rawCtx, size_t numBytes) noexcept {
+    try {
+      auto* self = fromRawCtx(rawCtx);
+      if (!self || !self->baseApi.core || !self->baseApi.core->alloc_bytes) return nullptr;
+      void* ptr = self->baseApi.core->alloc_bytes(&self->binding, numBytes);
+      if (ptr != nullptr) {
+        std::lock_guard<std::mutex> lock(self->allocMutex);
+        self->liveBlocks.insert(ptr, numBytes);
+        self->outstandingBytes += numBytes;
+      }
+      return ptr;
+    } catch (...) {
+      return nullptr;
+    }
   }
 
   static void GRIDLOCK_CALL cbFree(void* rawCtx, void* ptr) noexcept {
-    auto* self = static_cast<VerifierHarnessContext*>(rawCtx);
-    if (!self || ptr == nullptr) return;
-    {
-      std::lock_guard<std::mutex> lock(self->allocMutex);
-      auto it = self->liveBlocks.find(ptr);
-      if (it == self->liveBlocks.end()) {
-        self->runtimeErrors.append(
-            QStringLiteral("Invalid or double free_bytes() call detected during verification."));
-        return;
+    try {
+      auto* self = fromRawCtx(rawCtx);
+      if (!self || ptr == nullptr) return;
+      {
+        std::lock_guard<std::mutex> lock(self->allocMutex);
+        auto it = self->liveBlocks.find(ptr);
+        if (it == self->liveBlocks.end()) {
+          self->runtimeErrors.append(
+              QStringLiteral("Invalid or double free_bytes() call detected during verification."));
+          return;
+        }
+        self->outstandingBytes -= it.value();
+        self->liveBlocks.erase(it);
       }
-      self->outstandingBytes -= it.value();
-      self->liveBlocks.erase(it);
-    }
-    if (self->baseApi.core && self->baseApi.core->free_bytes) {
-      self->baseApi.core->free_bytes(&self->binding, ptr);
+      if (self->baseApi.core && self->baseApi.core->free_bytes) {
+        self->baseApi.core->free_bytes(&self->binding, ptr);
+      }
+    } catch (...) {
     }
   }
 };
@@ -263,7 +300,7 @@ bool PluginVerifier::verifyBinary(const QString& soPath, PluginVerifyReport* out
   }
 
   VerifierHarnessContext harness;
-  static_assert(offsetof(VerifierHarnessContext, binding) == 0u);
+  VerifierHarnessContext::ScopedRegistration harnessReg(&harness);
   harness.binding.bridge = bridge;
   harness.binding.numericPluginId = 1u;
   harness.binding.pluginId = fi.completeBaseName();
@@ -274,19 +311,29 @@ bool PluginVerifier::verifyBinary(const QString& soPath, PluginVerifyReport* out
   harness.wrappedCore.free_bytes = &VerifierHarnessContext::cbFree;
 
   gridlock_host_api_t wrappedApi = harness.baseApi;
-  wrappedApi.host_ctx = &harness;
+  wrappedApi.host_ctx = &harness.binding;
   wrappedApi.core = &harness.wrappedCore;
   harness.binding.boundApi = &wrappedApi;
 
-  gridlock_plugin_descriptor_t desc{};
+  gridlock_plugin_descriptor_t desc = {};
   desc.api_version = GRIDLOCK_PLUGIN_API_VERSION;
   desc.struct_size = static_cast<uint32_t>(sizeof(gridlock_plugin_descriptor_t));
 
-  const GridLockStatus initSt = reinterpret_cast<gridlock_plugin_init_fn_t>(rawInit)(&wrappedApi, &desc);
+  GridLockStatus initSt = GRIDLOCK_ERR_UNSUPPORTED;
+  try {
+    initSt = reinterpret_cast<gridlock_plugin_init_fn_t>(rawInit)(&wrappedApi, &desc);
+  } catch (const std::exception& ex) {
+    rep.errors.append(QStringLiteral("gridlock_plugin_init threw C++ exception: %1").arg(QString::fromUtf8(ex.what())));
+  } catch (...) {
+    rep.errors.append(QStringLiteral("gridlock_plugin_init threw an unknown C++ exception."));
+  }
   rep.abiMajor = GRIDLOCK_API_VERSION_MAJOR(desc.api_version);
   rep.abiMinor = GRIDLOCK_API_VERSION_MINOR(desc.api_version);
-  rep.errors.append(harness.runtimeErrors);
-  harness.runtimeErrors.clear();
+  {
+    std::lock_guard<std::mutex> lock(harness.allocMutex);
+    rep.errors.append(harness.runtimeErrors);
+    harness.runtimeErrors.clear();
+  }
 
   const bool abiMajorOk = (rep.abiMajor == GRIDLOCK_PLUGIN_ABI_MAJOR);
   const bool structSizeOk =
@@ -327,10 +374,17 @@ bool PluginVerifier::verifyBinary(const QString& soPath, PluginVerifyReport* out
   if (!rep.errors.isEmpty() || initSt != GRIDLOCK_OK || !abiMajorOk || !structSizeOk) {
     harness.binding.shuttingDown.store(true, std::memory_order_release);
     if (initSt == GRIDLOCK_OK && abiMajorOk && structSizeOk && desc.shutdown != nullptr) {
-      desc.shutdown(desc.plugin_ctx, &wrappedApi);
+      try {
+        desc.shutdown(desc.plugin_ctx, &wrappedApi);
+      } catch (...) {
+        rep.errors.append(QStringLiteral("shutdown() threw a C++ exception during failure cleanup."));
+      }
     }
-    rep.outstandingAllocCount = static_cast<int32_t>(harness.liveBlocks.size());
-    rep.outstandingBytes = harness.outstandingBytes;
+    {
+      std::lock_guard<std::mutex> lock(harness.allocMutex);
+      rep.outstandingAllocCount = static_cast<int32_t>(harness.liveBlocks.size());
+      rep.outstandingBytes = harness.outstandingBytes;
+    }
     releaseLeakedBlocks();
     bridge->notifyPluginUnloading(1u, harness.binding.pluginId);
     lib.unload();
@@ -341,24 +395,47 @@ bool PluginVerifier::verifyBinary(const QString& soPath, PluginVerifyReport* out
   rep.registeredActionCount = static_cast<int>(bridge->commandRegistry()->commands().size());
 
   if (desc.on_session_start != nullptr) {
-    const GridLockStatus startSt = desc.on_session_start(desc.plugin_ctx, &wrappedApi, 2);
-    if (startSt != GRIDLOCK_OK) {
-      rep.errors.append(QStringLiteral("on_session_start(2) returned non-OK status %1.").arg(startSt));
+    try {
+      const GridLockStatus startSt = desc.on_session_start(desc.plugin_ctx, &wrappedApi, 2);
+      if (startSt != GRIDLOCK_OK) {
+        rep.errors.append(QStringLiteral("on_session_start(2) returned non-OK status %1.").arg(startSt));
+      }
+    } catch (const std::exception& ex) {
+      rep.errors.append(QStringLiteral("on_session_start(2) threw C++ exception: %1").arg(QString::fromUtf8(ex.what())));
+    } catch (...) {
+      rep.errors.append(QStringLiteral("on_session_start(2) threw an unknown C++ exception."));
     }
   }
   if (desc.on_session_end != nullptr) {
-    const GridLockStatus endSt = desc.on_session_end(desc.plugin_ctx, &wrappedApi);
-    if (endSt != GRIDLOCK_OK) {
-      rep.errors.append(QStringLiteral("on_session_end() returned non-OK status %1.").arg(endSt));
+    try {
+      const GridLockStatus endSt = desc.on_session_end(desc.plugin_ctx, &wrappedApi);
+      if (endSt != GRIDLOCK_OK) {
+        rep.errors.append(QStringLiteral("on_session_end() returned non-OK status %1.").arg(endSt));
+      }
+    } catch (const std::exception& ex) {
+      rep.errors.append(QStringLiteral("on_session_end() threw C++ exception: %1").arg(QString::fromUtf8(ex.what())));
+    } catch (...) {
+      rep.errors.append(QStringLiteral("on_session_end() threw an unknown C++ exception."));
     }
   }
 
   harness.binding.shuttingDown.store(true, std::memory_order_release);
-  if (desc.shutdown != nullptr) desc.shutdown(desc.plugin_ctx, &wrappedApi);
-  rep.errors.append(harness.runtimeErrors);
-
-  rep.outstandingAllocCount = static_cast<int32_t>(harness.liveBlocks.size());
-  rep.outstandingBytes = harness.outstandingBytes;
+  if (desc.shutdown != nullptr) {
+    try {
+      desc.shutdown(desc.plugin_ctx, &wrappedApi);
+    } catch (const std::exception& ex) {
+      rep.errors.append(QStringLiteral("shutdown() threw C++ exception: %1").arg(QString::fromUtf8(ex.what())));
+    } catch (...) {
+      rep.errors.append(QStringLiteral("shutdown() threw an unknown C++ exception."));
+    }
+  }
+  {
+    std::lock_guard<std::mutex> lock(harness.allocMutex);
+    rep.errors.append(harness.runtimeErrors);
+    harness.runtimeErrors.clear();
+    rep.outstandingAllocCount = static_cast<int32_t>(harness.liveBlocks.size());
+    rep.outstandingBytes = harness.outstandingBytes;
+  }
   if (rep.outstandingBytes > 0u || rep.outstandingAllocCount > 0) {
     rep.errors.append(
         QStringLiteral("Leaked %1 host allocation(s) (%2 byte(s)): every alloc_bytes() block must be freed in shutdown().")

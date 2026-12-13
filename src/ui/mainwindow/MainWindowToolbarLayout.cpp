@@ -79,6 +79,26 @@ QString canonicalToolbarItemId(const QString& raw) {
   return low;
 }
 
+class WindowCloseHoverFilter final : public QObject {
+ public:
+  explicit WindowCloseHoverFilter(QToolButton* btn) : QObject(btn), m_btn(btn) {}
+  bool eventFilter(QObject* watched, QEvent* event) override {
+    if (watched == m_btn && m_btn) {
+      if (event->type() == QEvent::Enter) {
+        const QColor hfg(m_btn->property("gl_hover_fg").toString());
+        m_btn->setIcon(makeToolbarVectorIcon(u"win_close", hfg.isValid() ? hfg : QColor(Qt::white)));
+      } else if (event->type() == QEvent::Leave) {
+        const QColor nfg(m_btn->property("gl_normal_fg").toString());
+        if (nfg.isValid()) m_btn->setIcon(makeToolbarVectorIcon(u"win_close", nfg));
+      }
+    }
+    return QObject::eventFilter(watched, event);
+  }
+
+ private:
+  QToolButton* m_btn = nullptr;
+};
+
 }  // namespace
 
 /**
@@ -106,7 +126,7 @@ void syncMainToolbarButtonMetrics(QToolBar* toolbar) {
 /** @brief Re-renders all `#MainToolbar` HiDPI vector icons using the active theme's contrast tokens. */
 void MainWindow::refreshToolbarIcons() {
   const auto pal = gridlock::core::ThemeManager::activePalette();
-  const QColor fg(pal.textHex), runFg(pal.accentTextHex), recFg(pal.errorHex);
+  const QColor fg(pal.textHex), runFg(m_runAction && !m_runAction->isEnabled() ? pal.disabledTextHex : pal.accentTextHex), recFg(pal.errorHex);
   if (m_runAction) m_runAction->setIcon(makeToolbarVectorIcon(m_debugSessionActive ? u"running" : u"run", runFg));
   if (m_continueAction) m_continueAction->setIcon(makeToolbarVectorIcon(u"continue", fg));
   if (m_stepOverAction) m_stepOverAction->setIcon(makeToolbarVectorIcon(u"step_over", fg));
@@ -148,10 +168,12 @@ void MainWindow::refreshToolbarIcons() {
   }
   const QString winBtnStyle = QStringLiteral(
       "QToolButton { background: transparent; border: none; border-radius: 3px; padding: 0px; } "
-      "QToolButton:hover { background: %1; }").arg(pal.hoverHex);
+      "QToolButton:hover { background: %1; } "
+      "QToolButton:focus { border: 1.5px solid %2; outline: none; }").arg(pal.hoverHex, pal.accentHex);
   const QString closeBtnStyle = QStringLiteral(
       "QToolButton { background: transparent; border: none; border-radius: 3px; padding: 0px; } "
-      "QToolButton:hover { background: %1; }").arg(pal.errorHex);
+      "QToolButton:hover { background: %1; } "
+      "QToolButton:focus { border: 1.5px solid %2; outline: none; }").arg(pal.errorHex, pal.accentHex);
   if (m_windowMinimizeBtn) {
     m_windowMinimizeBtn->setText(QString());
     m_windowMinimizeBtn->setIcon(makeToolbarVectorIcon(u"win_minimize", fg));
@@ -165,8 +187,16 @@ void MainWindow::refreshToolbarIcons() {
     m_windowMaximizeBtn->setStyleSheet(winBtnStyle);
   }
   if (m_windowCloseBtn) {
+    const QColor closeHoverFg(pal.contrastTextFor(pal.errorHex));
+    m_windowCloseBtn->setProperty("gl_normal_fg", fg.name());
+    m_windowCloseBtn->setProperty("gl_hover_fg", closeHoverFg.name());
+    if (!m_windowCloseBtn->property("gl_hover_filter_installed").toBool()) {
+      m_windowCloseBtn->setProperty("gl_hover_filter_installed", true);
+      m_windowCloseBtn->installEventFilter(new WindowCloseHoverFilter(m_windowCloseBtn));
+    }
     m_windowCloseBtn->setText(QString());
-    m_windowCloseBtn->setIcon(makeToolbarVectorIcon(u"win_close", fg));
+    m_windowCloseBtn->setIcon(
+        makeToolbarVectorIcon(u"win_close", m_windowCloseBtn->underMouse() ? closeHoverFg : fg));
     m_windowCloseBtn->setIconSize(QSize(12, 12));
     m_windowCloseBtn->setStyleSheet(closeBtnStyle);
   }
@@ -351,12 +381,13 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
     contBtn->setObjectName(QStringLiteral("toolbarContinueBtn"));
     contBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
   }
+  const int tbFixedH = (std::max)(26, QFontMetrics(gridlock::core::ThemeManager::uiFont()).height() + 10);
   for (QToolButton* btn : toolbar->findChildren<QToolButton*>()) {
-    btn->setFixedHeight(26);
+    btn->setFixedHeight(tbFixedH);
     btn->setAttribute(Qt::WA_AlwaysShowToolTips, true);
   }
   for (QPushButton* btn : toolbar->findChildren<QPushButton*>()) {
-    if (!btn->objectName().startsWith(QStringLiteral("perspective"))) btn->setFixedHeight(26);
+    btn->setFixedHeight(tbFixedH);
     btn->setAttribute(Qt::WA_AlwaysShowToolTips, true);
   }
 
@@ -419,9 +450,10 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
       const QList<QToolBar*> allTbs = findChildren<QToolBar*>();
       for (auto* tb : allTbs) removeToolBar(tb);
       if (mainTb) {
+        const int tbMinH = (std::max)(28, QFontMetrics(gridlock::core::ThemeManager::uiFont()).height() + 12);
         mainTb->setOrientation(Qt::Horizontal);
-        mainTb->setMinimumHeight(28);
-        mainTb->setMaximumHeight(32);
+        mainTb->setMinimumHeight(tbMinH);
+        mainTb->setMaximumHeight(QWIDGETSIZE_MAX);
         addToolBar(Qt::TopToolBarArea, mainTb);
         mainTb->setVisible(true);
       }
@@ -501,18 +533,24 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
     stickyAct->setObjectName(QStringLiteral("actionToggleStickyScroll"));
     stickyAct->setCheckable(true);
     stickyAct->setChecked(
-        QSettings(QStringLiteral("gridlock"), QStringLiteral("debugger"))
+        QSettings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat)
             .value(QStringLiteral("editor.sticky_scroll"), true)
             .toBool());
     connect(stickyAct, &QAction::toggled, this, [this](bool on) {
-      QSettings(QStringLiteral("gridlock"), QStringLiteral("debugger"))
-          .setValue(QStringLiteral("editor.sticky_scroll"), on);
-      if (SourceCodeView* sv = getSourceCodeView(); sv && sv->editorViewport()) {
+      QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+      s.setValue(QStringLiteral("editor.sticky_scroll"), on);
+      s.sync();
+      if (m_editorTabManager) {
+        for (SourceCodeView* sv : m_editorTabManager->openViews()) {
+          if (sv && sv->editorViewport()) sv->editorViewport()->set_sticky_scroll_enabled(on);
+        }
+      } else if (SourceCodeView* sv = getSourceCodeView(); sv && sv->editorViewport()) {
         sv->editorViewport()->set_sticky_scroll_enabled(on);
       }
     });
     viewMenu->addSeparator();
     auto* redockAct = viewMenu->addAction(tr("Redock All Floating Panels"), this, &MainWindow::redockAllFloatingPanels);
+    redockAct->setObjectName(QStringLiteral("actionRedockAllFloatingPanels"));
     redockAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R));
   }
   for (auto* dock : findChildren<QDockWidget*>()) {
@@ -565,22 +603,28 @@ void MainWindow::updateVimStatusIndicator() {
   }
 
   const auto pal = gridlock::core::ThemeManager::activePalette();
-  const QString fg = (mode == core::editor::VimMode::Insert)   ? pal.successHex
-                     : (mode == core::editor::VimMode::Normal) ? pal.accentHex
-                                                               : pal.warningHex;
+  const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
+  const QString uiPtStr = QString::number(gridlock::core::ThemeManager::uiFont().pointSizeF(), 'g', 4);
   const QString bg = (mode == core::editor::VimMode::Insert)   ? pal.successBgHex
                      : (mode == core::editor::VimMode::Normal) ? pal.headerHex
                                                                : pal.warningBgHex;
+  QString fg = (mode == core::editor::VimMode::Insert)   ? pal.successHex
+               : (mode == core::editor::VimMode::Normal) ? pal.accentHex
+                                                         : pal.warningHex;
+  if (gridlock::core::ThemeManager::ThemePalette::wcagContrastRatio(QColor(fg), QColor(bg)) < 4.5) {
+    fg = pal.contrastTextFor(bg);
+  }
   m_statusVimModeLabel->setText(modeText);
   m_statusVimModeLabel->setStyleSheet(
       QStringLiteral("color: %1; background: %2; border: 1px solid %1; border-radius: 3px; "
-                     "padding: 1px 8px; font-weight: 700; margin-right: 4px;")
-          .arg(fg, bg));
+                     "padding: 1px 8px; font-family: %3; font-size: %4pt; font-weight: 700; margin-right: 4px;")
+          .arg(fg, bg, uiStack, uiPtStr));
   m_statusVimModeLabel->setVisible(true);
 
   m_statusVimPendingLabel->setText(pendingText);
   m_statusVimPendingLabel->setStyleSheet(
-      QStringLiteral("color: %1; font-weight: 700; padding: 1px 6px;").arg(pal.textHex));
+      QStringLiteral("color: %1; font-family: %2; font-size: %3pt; font-weight: 700; padding: 1px 6px;")
+          .arg(pal.textHex, uiStack, uiPtStr));
   m_statusVimPendingLabel->setVisible(!pendingText.isEmpty());
 }
 

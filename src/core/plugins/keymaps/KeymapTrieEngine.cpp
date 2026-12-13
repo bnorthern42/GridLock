@@ -9,7 +9,9 @@
 #include "../PluginHostBridge.hpp"
 #include "../autocmds/AutocmdDispatcher.hpp"
 
+#include <QCoreApplication>
 #include <QMetaObject>
+#include <QPointer>
 #include <QThread>
 
 namespace gridlock::core::plugins {
@@ -48,10 +50,10 @@ bool parseNamedKeyToken(const QString& tokUpper, int* outKey) {
 bool parseModifierPrefixedToken(QString body, KeyChord* outChord) {
   uint32_t mods = 0u;
   while (body.size() >= 3 && body.at(1) == QLatin1Char('-')) {
-    const QChar m = body.at(0).toUpper();
-    if (m == QLatin1Char('C')) mods |= kModCtrl;
-    else if (m == QLatin1Char('M') || m == QLatin1Char('A')) mods |= kModAlt;
-    else if (m == QLatin1Char('S')) mods |= kModShift;
+    const char16_t m = static_cast<char16_t>(QChar::toUpper(body.at(0).unicode()));
+    if (m == u'C') mods |= kModCtrl;
+    else if (m == u'M' || m == u'A') mods |= kModAlt;
+    else if (m == u'S') mods |= kModShift;
     else break;
     body = body.mid(2);
   }
@@ -63,15 +65,15 @@ bool parseModifierPrefixedToken(QString body, KeyChord* outChord) {
     return true;
   }
   if (body.size() == 1) {
-    const QChar ch = body.at(0);
-    if (ch.isLetter()) {
-      if (ch.isUpper() && (mods & (kModCtrl | kModAlt)) != 0u) mods |= kModShift;
-      outChord->key = (mods != 0u) ? static_cast<int>(ch.toLower().unicode())
-                                   : static_cast<int>(ch.unicode());
-    } else if (ch == QLatin1Char(' ')) {
+    const char16_t ch = body.at(0).unicode();
+    if (QChar::isLetter(ch)) {
+      if (QChar::isUpper(ch) && (mods & (kModCtrl | kModAlt)) != 0u) mods |= kModShift;
+      outChord->key = (mods != 0u) ? static_cast<int>(QChar::toLower(ch))
+                                   : static_cast<int>(ch);
+    } else if (ch == u' ') {
       outChord->key = Qt::Key_Space;
     } else {
-      outChord->key = static_cast<int>(ch.unicode());
+      outChord->key = static_cast<int>(ch);
     }
     outChord->modifiers = mods;
     return true;
@@ -145,8 +147,8 @@ QVector<KeyChord> KeymapTrieEngine::parseKeySequence(const QString& lhs,
     }
 
     // Plain Vim character sequence (`mr`, `gd`, etc.).
-    const QChar ch = s.at(i);
-    out.append(KeyChord{static_cast<int>(ch.unicode()), 0u});
+    const char16_t ch = s.at(i).unicode();
+    out.append(KeyChord{static_cast<int>(ch), 0u});
     ++i;
   }
   return out;
@@ -337,6 +339,16 @@ int32_t KeymapTrieEngine::editorMode() const {
 
 void KeymapTrieEngine::setEditorMode(int32_t mode, uint64_t activeBufId, const QString& activeUri) {
   if (mode < 0 || mode >= GRIDLOCK_KEYMAP_MODE_COUNT) return;
+  if (QCoreApplication::instance() != nullptr && QThread::currentThread() != thread()) {
+    QPointer<KeymapTrieEngine> self(this);
+    QMetaObject::invokeMethod(
+        this,
+        [self, mode, activeBufId, activeUri]() {
+          if (self) self->setEditorMode(mode, activeBufId, activeUri);
+        },
+        Qt::QueuedConnection);
+    return;
+  }
   int32_t prevMode = mode;
   {
     std::lock_guard<std::mutex> lock(m_mutex);
@@ -624,12 +636,22 @@ GridLockStatus GRIDLOCK_CALL KeymapTrieEngine::cbSetEditorMode(
   try {
     PluginBindingContext* ctx = nullptr;
     KeymapTrieEngine* self = keymapFromHostCtx(hostCtx, &ctx);
-    if (self == nullptr || mode < 0 || mode >= GRIDLOCK_KEYMAP_MODE_COUNT) {
+    if (self == nullptr || mode < 0 || mode >= GRIDLOCK_KEYMAP_MODE_COUNT ||
+        ctx->shuttingDown.load(std::memory_order_acquire)) {
       return GRIDLOCK_ERR_INVALID_ARG;
     }
-    const uint64_t activeBuf = ctx->bridge->bufferStore()->activeBufferId();
-    const QString activeUri = ctx->bridge->bufferStore()->uriForBuffer(activeBuf);
-    self->setEditorMode(mode, activeBuf, activeUri);
+    auto apply = [self, bridge = ctx->bridge, mode]() {
+      const uint64_t activeBuf = bridge->bufferStore()->activeBufferId();
+      const QString activeUri = bridge->bufferStore()->uriForBuffer(activeBuf);
+      self->setEditorMode(mode, activeBuf, activeUri);
+    };
+    if (QCoreApplication::instance() != nullptr && QThread::currentThread() != self->thread()) {
+      if (!QMetaObject::invokeMethod(self, std::move(apply), Qt::BlockingQueuedConnection)) {
+        return GRIDLOCK_ERR_UNSUPPORTED;
+      }
+    } else {
+      apply();
+    }
     return GRIDLOCK_OK;
   } catch (...) {
     return GRIDLOCK_ERR_UNSUPPORTED;

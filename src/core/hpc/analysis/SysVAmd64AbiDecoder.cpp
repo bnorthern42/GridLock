@@ -158,7 +158,7 @@ QString SysVAmd64AbiDecoder::formatCastExpression(const QString& typeName, const
 }
 
 bool SysVAmd64AbiDecoder::isStrippedOrSourcelessFrame(const QString& filePath, int line) noexcept {
-  const QString trimmed = filePath.trimmed();
+  const QStringView trimmed = QStringView(filePath).trimmed();
   return trimmed.isEmpty() || trimmed == QLatin1String("??") || line <= 0;
 }
 

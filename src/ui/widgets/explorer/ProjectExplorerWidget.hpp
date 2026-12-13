@@ -13,7 +13,6 @@
 #include <QFileSystemModel>
 #include <QIdentityProxyModel>
 #include <QLineEdit>
-#include <QPair>
 #include <QPushButton>
 #include <QStackedWidget>
 #include <QStandardItemModel>
@@ -23,6 +22,7 @@
 #include <QVector>
 #include <cstdint>
 #include <vector>
+#include <utility>
 
 class QMenu;
 
@@ -280,6 +280,7 @@ signals:
 private slots:
     void onOpenFolder();
     void onDoubleClicked(const QModelIndex& index);
+    void onItemActivated(const QModelIndex& index);
     void onTreeCustomContextMenu(const QPoint& pos);
     void filterSymbols(const QString& filterText);
     void filterStrings(const QString& filterText);
@@ -289,6 +290,7 @@ private:
                                        const QStringList& headers, const QList<int>& widths);
     static int fuzzyMatchScore(const QString& query, const QString& candidate);
     static bool isIgnoredDirectoryName(const QString& dirName);
+    static QVector<std::pair<QString, QString>> collectProjectFiles(const QString& rootPath);
     QFileInfo fileInfoForIndex(const QModelIndex& index) const;
     void rebuildProjectFileIndex();
     void applyExplorerFilter(const QString& filterText);
@@ -301,8 +303,10 @@ private:
     QFileSystemModel* m_fileSystemModel = nullptr;
     QStandardItemModel* m_filteredFileModel = nullptr;
     FileIconProvider* m_iconProvider = nullptr;
-    QVector<QPair<QString, QString>> m_indexedFiles;
+    QVector<std::pair<QString, QString>> m_indexedFiles;
     bool m_fileIndexDirty = true;
+    bool m_indexingInProgress = false;
+    uint64_t m_indexGeneration = 0;
     bool m_showHiddenFiles = false;
     bool m_binaryTabsVisible = true;
     QPushButton* m_openFolderBtn = nullptr;

@@ -278,7 +278,7 @@ QString buildGitIgnore() {
 QString buildSlurmBatchScript(const ProjectScaffoldSpec& spec, const QString& relOrAbsTarget) {
   const SlurmSettings sl = ConfigManager::instance().slurmSettings();
   const QString jobName = ProjectScaffolder::sanitizeTargetIdentifier(spec.projectName);
-  const int ranks = std::max(1, spec.mpiRanks);
+  const int ranks = (std::max)(1, spec.mpiRanks);
   const QString partition = sl.partition.trimmed().isEmpty() ? QStringLiteral("batch") : sl.partition.trimmed();
   const QString wallTime = sl.wallTime.trimmed().isEmpty() ? QStringLiteral("00:30:00") : sl.wallTime.trimmed();
   const QString argsSuffix = spec.targetArguments.trimmed().isEmpty()

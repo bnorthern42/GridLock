@@ -47,8 +47,10 @@ class FindInFilesDockWidget : public QWidget {
   void focusInputs(bool focusReplace = false, const QString& seedQuery = QString());
 
   /** @brief Applies query and match flags (`Aa`/`W`/`.*`), focuses inputs, and triggers search. */
-  void searchWithOptions(const QString& query, bool caseSensitive, bool wholeWord, bool regex,
-                         bool focusReplace = false);
+  void searchWithOptions(const QString& query,
+                         const gridlock::core::utils::SearchMatchOptions& options,
+                         gridlock::core::utils::FindFocusTarget focusTarget =
+                             gridlock::core::utils::FindFocusTarget::SearchInput);
 
   /** @brief Triggers a non-blocking workspace search using the current inputs and toggles. */
   void runSearch();
@@ -72,6 +74,7 @@ class FindInFilesDockWidget : public QWidget {
  private:
   void applyResultToTree(const gridlock::core::utils::WorkspaceReplaceResult& result);
   void executeReplace(bool onlyChecked);
+  void setStatusMessage(const QString& text, bool isError = false);
   void updateActionStates();
 
   QString m_workspaceRoot;
@@ -92,7 +95,9 @@ class FindInFilesDockWidget : public QWidget {
   gridlock::core::utils::WorkspaceReplaceResult m_lastPreview;
   std::shared_ptr<std::atomic<uint64_t>> m_generation = std::make_shared<std::atomic<uint64_t>>(0);
   uint64_t m_inFlightGen = 0;
+  bool m_replaceInFlight = false;
   QFutureWatcher<gridlock::core::utils::WorkspaceReplaceResult>* m_searchWatcher = nullptr;
+  QFutureWatcher<gridlock::core::utils::WorkspaceReplaceResult>* m_replaceWatcher = nullptr;
 };
 
 }  // namespace gridlock::ui

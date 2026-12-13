@@ -10,11 +10,13 @@
 #include <QAbstractItemView>
 #include <QButtonGroup>
 #include <QColor>
+#include <QFontMetrics>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QSplitter>
 #include <QVBoxLayout>
+#include <algorithm>
 
 namespace gridlock::ui {
 
@@ -81,7 +83,6 @@ MpiMessageQueueWidget::MpiMessageQueueWidget(QWidget* parent) : QWidget(parent) 
 
   m_summaryStrip = new QWidget(this);
   m_summaryStrip->setObjectName(QStringLiteral("mpiQueueSummaryStrip"));
-  m_summaryStrip->setFixedHeight(24);
   auto* stripLayout = new QHBoxLayout(m_summaryStrip);
   stripLayout->setContentsMargins(6, 2, 6, 2);
   stripLayout->setSpacing(4);
@@ -91,17 +92,16 @@ MpiMessageQueueWidget::MpiMessageQueueWidget(QWidget* parent) : QWidget(parent) 
     btn->setObjectName(objName);
     btn->setCheckable(true);
     btn->setChecked(checked);
-    btn->setFixedHeight(19);
     stripLayout->addWidget(btn);
     connect(btn, &QPushButton::clicked, this, [this, f]() { setSectionFilter(f); });
     return btn;
   };
 
-  m_allBtn = makeFilterBtn(tr("ALL"), QStringLiteral("mpiQueueFilterAllBtn"), QueueSectionFilter::All, true);
-  m_postedBtn = makeFilterBtn(tr("POSTED RECVS"), QStringLiteral("mpiQueueFilterPostedBtn"), QueueSectionFilter::PostedReceives, false);
-  m_unexpectedBtn = makeFilterBtn(tr("UNEXPECTED"), QStringLiteral("mpiQueueFilterUnexpectedBtn"), QueueSectionFilter::UnexpectedMessages, false);
-  m_sendsBtn = makeFilterBtn(tr("ACTIVE SENDS"), QStringLiteral("mpiQueueFilterSendsBtn"), QueueSectionFilter::ActiveSends, false);
-  m_requestsBtn = makeFilterBtn(tr("OPEN REQUESTS"), QStringLiteral("mpiQueueFilterRequestsBtn"), QueueSectionFilter::OpenRequests, false);
+  m_allBtn = makeFilterBtn(tr("All"), QStringLiteral("mpiQueueFilterAllBtn"), QueueSectionFilter::All, true);
+  m_postedBtn = makeFilterBtn(tr("Posted Recvs"), QStringLiteral("mpiQueueFilterPostedBtn"), QueueSectionFilter::PostedReceives, false);
+  m_unexpectedBtn = makeFilterBtn(tr("Unexpected"), QStringLiteral("mpiQueueFilterUnexpectedBtn"), QueueSectionFilter::UnexpectedMessages, false);
+  m_sendsBtn = makeFilterBtn(tr("Active Sends"), QStringLiteral("mpiQueueFilterSendsBtn"), QueueSectionFilter::ActiveSends, false);
+  m_requestsBtn = makeFilterBtn(tr("Open Requests"), QStringLiteral("mpiQueueFilterRequestsBtn"), QueueSectionFilter::OpenRequests, false);
 
   auto* group = new QButtonGroup(this);
   group->setExclusive(true);
@@ -114,7 +114,6 @@ MpiMessageQueueWidget::MpiMessageQueueWidget(QWidget* parent) : QWidget(parent) 
   stripLayout->addStretch(1);
   m_clearPairFilterBtn = new QPushButton(tr("Clear Pair Filter"), m_summaryStrip);
   m_clearPairFilterBtn->setObjectName(QStringLiteral("mpiClearPairFilterBtn"));
-  m_clearPairFilterBtn->setFixedHeight(19);
   m_clearPairFilterBtn->setVisible(false);
   connect(m_clearPairFilterBtn, &QPushButton::clicked, this, &MpiMessageQueueWidget::clearRankPairFilter);
   stripLayout->addWidget(m_clearPairFilterBtn);
@@ -204,6 +203,12 @@ MpiMessageQueueWidget::MpiMessageQueueWidget(QWidget* parent) : QWidget(parent) 
   m_mpirTabs->addTab(m_pendingSendsTable, tr("Pending Sends"));
   m_mpirTabs->addTab(m_unexpectedMessagesTable, tr("Unexpected Messages"));
   m_mpirTabs->addTab(m_commMatrixTable, tr("2D Comm Matrix"));
+  connect(m_mpirTabs, &QTabWidget::currentChanged, this, [this](int idx) {
+    const bool isUnifiedTab = (idx == 0);
+    for (QPushButton* b : {m_allBtn, m_postedBtn, m_unexpectedBtn, m_sendsBtn, m_requestsBtn}) {
+      if (b) b->setVisible(isUnifiedTab);
+    }
+  });
   rootLayout->addWidget(m_mpirTabs, 1);
 
   auto bindTableJump = [this](QTableWidget* tbl) {
@@ -215,8 +220,7 @@ MpiMessageQueueWidget::MpiMessageQueueWidget(QWidget* parent) : QWidget(parent) 
         emit jumpToCallsiteRequested(rank, file, line);
       }
     };
-    connect(tbl, &QTableWidget::cellClicked, this, emitJump);
-    connect(tbl, &QTableWidget::cellDoubleClicked, this, emitJump);
+    connect(tbl, &QTableWidget::cellActivated, this, emitJump);
   };
   bindTableJump(m_queueTable);
   bindTableJump(m_requestTable);
@@ -227,8 +231,7 @@ MpiMessageQueueWidget::MpiMessageQueueWidget(QWidget* parent) : QWidget(parent) 
                                  item->data(Qt::UserRole + 1).toString(),
                                  item->data(Qt::UserRole + 2).toInt());
   };
-  connect(m_diagnosticsList, &QListWidget::itemClicked, this, emitDiagJump);
-  connect(m_diagnosticsList, &QListWidget::itemDoubleClicked, this, emitDiagJump);
+  connect(m_diagnosticsList, &QListWidget::itemActivated, this, emitDiagJump);
 
   reloadStyle();
 }
@@ -540,26 +543,38 @@ void MpiMessageQueueWidget::rebuildMpirTabsAndMatrix() {
 
 void MpiMessageQueueWidget::reloadStyle() {
   const auto pal = gridlock::core::ThemeManager::activePalette();
+  const QFont uiF = gridlock::core::ThemeManager::uiFont();
+  const int ctrlH = (std::max)(22, QFontMetrics(uiF).height() + 6);
   const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
-  const QString uiPtStr = QString::number(gridlock::core::ThemeManager::uiFont().pointSizeF(), 'g', 4);
-  const QColor altBg = pal.isDark ? QColor(pal.canvasHex).lighter(112) : QColor(pal.headerHex);
+  const QString uiPtStr = QString::number(uiF.pointSizeF(), 'g', 4);
+  const QColor altBg(pal.altRowHex);
 
   if (m_summaryStrip) {
+    m_summaryStrip->setMinimumHeight(ctrlH + 4);
     m_summaryStrip->setStyleSheet(QStringLiteral(
         "#mpiQueueSummaryStrip { background-color: %1; border-bottom: 1px solid %2; font-family: %5; }"
-        "#mpiQueueSummaryStrip QPushButton { background-color: %3; color: %4; border: 1px solid %2; border-radius: 2px; padding: 0px 6px; font-size: %6pt; font-weight: 600; }"
+        "#mpiQueueSummaryStrip QPushButton { background-color: %3; color: %4; border: 1px solid %2; border-radius: 2px; padding: 2px 7px; font-family: %5; font-size: %6pt; font-weight: 600; min-height: %8px; }"
         "#mpiQueueSummaryStrip QPushButton:checked { color: %7; border-color: %7; }")
-                                      .arg(pal.headerHex, pal.borderHex, pal.canvasHex, pal.textHex, uiStack, uiPtStr, pal.accentHex));
+                                      .arg(pal.headerHex, pal.borderHex, pal.canvasHex, pal.textHex, uiStack, uiPtStr, pal.accentHex)
+                                      .arg(ctrlH));
+  }
+  for (QPushButton* b : {m_allBtn, m_postedBtn, m_unexpectedBtn, m_sendsBtn, m_requestsBtn, m_clearPairFilterBtn}) {
+    if (b) b->setMinimumHeight(ctrlH);
   }
 
   const QString tblCss = QStringLiteral(
       "QTableWidget { background-color: %1; alternate-background-color: %2; color: %3; gridline-color: %4; border: none; font-family: %5; font-size: %6pt; }"
       "QTableWidget::item { padding: 1px 4px; }"
-      "QTableWidget QHeaderView::section { background-color: %7; color: %3; border: 1px solid %4; padding: 2px 6px; font-weight: 600; }")
-                             .arg(pal.canvasHex, altBg.name(), pal.textHex, pal.borderHex, uiStack, uiPtStr, pal.headerHex);
+      "QTableWidget::item:selected { background-color: %8; color: %9; }"
+      "QTableWidget QHeaderView::section { background-color: %7; color: %3; border: 1px solid %4; padding: 2px 6px; font-family: %5; font-size: %6pt; font-weight: 600; }")
+                             .arg(pal.canvasHex, altBg.name(), pal.textHex, pal.borderHex, uiStack, uiPtStr,
+                                  pal.headerHex, pal.selectionBgHex, pal.selectionTextHex);
   for (QTableWidget* t : {m_queueTable, m_requestTable, m_postedReceivesTable, m_pendingSendsTable,
                           m_unexpectedMessagesTable, m_commMatrixTable}) {
-    if (t) t->setStyleSheet(tblCss);
+    if (t) {
+      t->setStyleSheet(tblCss);
+      if (t != m_commMatrixTable) t->verticalHeader()->setDefaultSectionSize(ctrlH);
+    }
   }
   if (m_diagnosticsList) {
     m_diagnosticsList->setStyleSheet(

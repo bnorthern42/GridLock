@@ -8,6 +8,7 @@
 
 #include "VariablesDockWidget.hpp"
 #include "CallStackDockWidget.hpp"
+#include "../widgets/EmptyStateItemView.hpp"
 #include "../../core/hpc/dap/DapCoordinator.hpp"
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../core/hpc/IBackendCoordinator.hpp"
@@ -23,8 +24,11 @@
 #include <QClipboard>
 #include <QDialog>
 #include <QFont>
+#include <QFontMetrics>
+#include <QPointer>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QInputDialog>
 #include <QLabel>
 #include <QMenu>
 #include <QPlainTextEdit>
@@ -71,6 +75,23 @@ protected:
         }
         return false;
     }
+
+    /** @brief Keeps `[Registers & ELF Symbols]` below DWARF locals and preserves canonical order inside it. */
+    bool lessThan(const QModelIndex& sourceLeft, const QModelIndex& sourceRight) const override {
+        if (const auto* vtm = qobject_cast<const VariableTreeModel*>(sourceModel())) {
+            const bool leftSynth = vtm->isSyntheticNode(sourceLeft);
+            const bool rightSynth = vtm->isSyntheticNode(sourceRight);
+            if (!sourceLeft.parent().isValid() && !sourceRight.parent().isValid() && leftSynth != rightSynth) {
+                return (sortOrder() == Qt::AscendingOrder) ? !leftSynth : leftSynth;
+            }
+            if (leftSynth && rightSynth) {
+                return (sortOrder() == Qt::AscendingOrder)
+                           ? (sourceLeft.row() < sourceRight.row())
+                           : (sourceLeft.row() > sourceRight.row());
+            }
+        }
+        return QSortFilterProxyModel::lessThan(sourceLeft, sourceRight);
+    }
 };
 
 }  // namespace
@@ -83,8 +104,21 @@ VariablesDockWidget::VariablesDockWidget(QWidget* parent)
     : QWidget(parent), m_coordinator(nullptr), m_currentRankId(0) {
     // Instantiate initial unattached tree model (kept parented to widget for findChild lookups).
     m_model = new VariableTreeModel(nullptr, this);
-    connect(m_model, &VariableTreeModel::variableEditRequested, this, &VariablesDockWidget::variableEditRequested);
+    bindModelSignals();
     setupUi();
+}
+
+void VariablesDockWidget::bindModelSignals() {
+    if (!m_model) return;
+    connect(m_model, &VariableTreeModel::variableEditRequested,
+            this, &VariablesDockWidget::variableEditRequested);
+    connect(m_model, &VariableTreeModel::topLevelLocalsResolved,
+            this, [this](int rankId, int dwarfLocalCount) {
+                if (rankId != m_currentRankId) return;
+                m_localsResolvedForStop = true;
+                m_lastResolvedLocalCount = dwarfLocalCount;
+                refreshAssemblyInspectionGroup(true);
+            });
 }
 
 VariablesDockWidget::~VariablesDockWidget() = default;
@@ -122,7 +156,7 @@ void VariablesDockWidget::setCoordinator(::IBackendCoordinator* coordinator) {
     }
     m_coordinator = coordinator;
     m_model = new VariableTreeModel(coordinator, this);
-    connect(m_model, &VariableTreeModel::variableEditRequested, this, &VariablesDockWidget::variableEditRequested);
+    bindModelSignals();
     m_proxyModel->setSourceModel(m_model);
     if (m_pluginBridge) setPluginHostBridge(m_pluginBridge);
 
@@ -152,9 +186,12 @@ void VariablesDockWidget::setCoordinator(::IBackendCoordinator* coordinator) {
 
 void VariablesDockWidget::reloadStyle() {
     const auto pal = gridlock::core::ThemeManager::activePalette();
+    const QFont uiF = gridlock::core::ThemeManager::uiFont();
+    const int ctrlH = (std::max)(22, QFontMetrics(uiF).height() + 6);
     const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
-    const QString uiPtStr = QString::number(gridlock::core::ThemeManager::uiFont().pointSizeF(), 'g', 4);
+    const QString uiPtStr = QString::number(uiF.pointSizeF(), 'g', 4);
     if (QWidget* headerBar = findChild<QWidget*>(QStringLiteral("variablesHeaderBar"))) {
+        headerBar->setMinimumHeight(ctrlH + 4);
         headerBar->setStyleSheet(QStringLiteral(
             "#variablesHeaderBar { background-color: %1; border-bottom: 1px solid %2; font-family: %7; }"
             "#variablesHeaderBar QLabel { color: %3; font-family: %7; font-size: %8pt; font-weight: 600; }"
@@ -165,6 +202,7 @@ void VariablesDockWidget::reloadStyle() {
                                           pal.accentHex, pal.accentTextHex, uiStack, uiPtStr));
     }
     if (m_rankSelector) {
+        m_rankSelector->setMinimumHeight(ctrlH);
         QPalette cp = m_rankSelector->palette();
         cp.setColor(QPalette::Button, QColor(pal.canvasHex));
         cp.setColor(QPalette::Base, QColor(pal.canvasHex));
@@ -173,15 +211,71 @@ void VariablesDockWidget::reloadStyle() {
         cp.setColor(QPalette::WindowText, QColor(pal.textHex));
         m_rankSelector->setPalette(cp);
     }
+    if (m_searchEdit) m_searchEdit->setMinimumHeight(ctrlH);
     if (m_variablesTree) {
-        m_variablesTree->setFont(gridlock::core::ThemeManager::uiFont());
+        m_variablesTree->setFont(uiF);
         if (m_variablesTree->viewport()) m_variablesTree->viewport()->update();
     }
 }
 
 void VariablesDockWidget::clear() {
     m_lastRankStates.clear();
+    m_hasAssemblyStopContext = false;
+    m_localsResolvedForStop = false;
+    m_lastResolvedLocalCount = 0;
+    m_assemblyCtx.registers.clear();
     if (m_model) m_model->clear();
+}
+
+void VariablesDockWidget::setElfInspector(const gridlock::core::ElfBinaryInspector* inspector) {
+    m_assemblyCtx.elfInspector = inspector;
+    if (!inspector) {
+        m_assemblyProvider.invalidateCache();
+    }
+}
+
+void VariablesDockWidget::setMemoryReader(gridlock::models::AssemblyInspectionContext::MemoryReader reader) {
+    m_assemblyCtx.memoryReader = std::move(reader);
+}
+
+void VariablesDockWidget::updateAssemblyInspectionContext(
+    int rankId,
+    bool isAssemblyFrame,
+    gridlock::core::hpc::CpuArch arch,
+    const QList<std::pair<QString, QString>>& registers) {
+    if (rankId != m_currentRankId) return;
+    m_assemblyCtx.rankId = rankId;
+    m_assemblyCtx.isAssemblyFrame = isAssemblyFrame;
+    m_assemblyCtx.arch = arch;
+    m_assemblyCtx.registers = registers;
+    m_hasAssemblyStopContext = true;
+    refreshAssemblyInspectionGroup(true);
+}
+
+void VariablesDockWidget::refreshAssemblyInspectionGroup(bool autoExpandRoot) {
+    if (!m_model) return;
+    const int localsCount = m_model->dwarfLocalCount();
+    const bool showSynthetic =
+        m_hasAssemblyStopContext &&
+        (m_assemblyCtx.isAssemblyFrame ||
+         (m_localsResolvedForStop && m_lastResolvedLocalCount == 0 && localsCount == 0));
+
+    if (!showSynthetic) {
+        m_model->clearAssemblyInspectionGroup();
+        return;
+    }
+
+    auto synthRoot = m_assemblyProvider.buildSyntheticRoot(m_assemblyCtx, nullptr);
+    m_model->setAssemblyInspectionGroup(std::move(synthRoot));
+    if (autoExpandRoot && m_variablesTree && m_proxyModel) {
+        const QModelIndex srcRoot = m_model->assemblyInspectionRootIndex();
+        if (srcRoot.isValid()) {
+            const QModelIndex proxyRoot = m_proxyModel->mapFromSource(srcRoot);
+            if (proxyRoot.isValid()) {
+                m_variablesTree->expand(proxyRoot);
+            }
+        }
+    }
 }
 
 void VariablesDockWidget::setPluginHostBridge(gridlock::core::plugins::PluginHostBridge* bridge) {
@@ -193,11 +287,13 @@ void VariablesDockWidget::setPluginHostBridge(gridlock::core::plugins::PluginHos
         m_visualizerConn = connect(
             visBridge, &gridlock::core::plugins::TypeVisualizerBridge::visualizersChanged,
             this, [this]() { if (m_model) m_model->refreshCustomVisualizers(); });
+        QPointer<gridlock::core::plugins::TypeVisualizerBridge> safeVisBridge(visBridge);
         m_model->setTypeVisualizerResolver(
-            [visBridge](int rankId, const QString& name, const QString& expr,
-                        const QString& typeName, const QString& rawValue, uint64_t address) {
+            [safeVisBridge](int rankId, const QString& name, const QString& expr,
+                            const QString& typeName, const QString& rawValue, uint64_t address) {
                 VariableTreeModel::CustomVariableVisualization out;
-                const auto eval = visBridge->evaluate(rankId, name, expr, typeName, rawValue, address);
+                if (!safeVisBridge) return out;
+                const auto eval = safeVisBridge->evaluate(rankId, name, expr, typeName, rawValue, address);
                 if (!eval.matched) return out;
                 out.matched = true;
                 out.summary = eval.summary;
@@ -220,29 +316,28 @@ void VariablesDockWidget::setupUi() {
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    // Unified 26px header strip hosting Scope rank selector and live variable search bar.
+    // Font-scaled header strip hosting Scope rank selector and live variable search bar.
     QWidget* headerBar = new QWidget(this);
     headerBar->setObjectName(QStringLiteral("variablesHeaderBar"));
-    headerBar->setFixedHeight(26);
 
     QHBoxLayout* topBar = new QHBoxLayout(headerBar);
     topBar->setContentsMargins(6, 2, 6, 2);
     topBar->setSpacing(6);
     QLabel* scopeLabel = new QLabel(tr("Scope:"), headerBar);
     scopeLabel->setObjectName(QStringLiteral("variablesScopeLabel"));
+    scopeLabel->setVisible(false);
     m_rankSelector = new QComboBox(headerBar);
     m_rankSelector->setObjectName(QStringLiteral("variablesRankSelector"));
-    m_rankSelector->setFixedHeight(22);
     m_rankSelector->setMinimumWidth(118);
     m_rankSelector->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     m_rankSelector->addItem(QStringLiteral("Rank 0 (Master)"), 0);
     m_rankSelector->setCurrentIndex(0);
+    m_rankSelector->setVisible(false);
 
     m_searchEdit = new QLineEdit(headerBar);
     m_searchEdit->setObjectName(QStringLiteral("variableSearchEdit"));
     m_searchEdit->setPlaceholderText(tr("Filter variables by name, value, or type..."));
     m_searchEdit->setClearButtonEnabled(true);
-    m_searchEdit->setFixedHeight(22);
 
     topBar->addWidget(scopeLabel);
     topBar->addWidget(m_rankSelector, 0);
@@ -257,7 +352,14 @@ void VariablesDockWidget::setupUi() {
     m_proxyModel->setSourceModel(m_model);
 
     // Main Area: Borderless sortable tree view rendering variable names, values, and data types.
-    m_variablesTree = new QTreeView(this);
+    m_variablesTree = new gridlock::ui::EmptyStateItemView<QTreeView>(
+        [this]() {
+            if (m_searchEdit && !m_searchEdit->text().trimmed().isEmpty()) {
+                return tr("No variables match the active filter.");
+            }
+            return tr("No variables in scope.\nPause execution or select a stack frame to inspect locals.");
+        },
+        this);
     m_variablesTree->setFrameShape(QFrame::NoFrame);
     m_variablesTree->setAlternatingRowColors(true);
     m_variablesTree->setModel(m_proxyModel);
@@ -335,13 +437,30 @@ void VariablesDockWidget::setupUi() {
         }
     });
 
-    // Double-clicking an expandable composite toggles expansion; double-clicking a leaf opens inline value editing.
+    // Double-clicking an expandable composite toggles expansion; double-clicking a synthetic register/ELF/stack
+    // leaf promotes it to Watch Expressions / Differential Grid; double-clicking a DWARF leaf opens inline editing.
     connect(m_variablesTree, &QTreeView::doubleClicked, this, [this](const QModelIndex& proxyIdx) {
         if (!proxyIdx.isValid() || !m_proxyModel) return;
         const QModelIndex row0 = proxyIdx.siblingAtColumn(0);
         if (m_proxyModel->hasChildren(row0)) {
             m_variablesTree->setExpanded(row0, !m_variablesTree->isExpanded(row0));
-        } else if (proxyIdx.column() != 1) {
+            return;
+        }
+        if (m_model) {
+            const QModelIndex srcIdx = m_proxyModel->mapToSource(row0);
+            if (m_model->isSyntheticNode(srcIdx)) {
+                const QString typ = m_model->data(srcIdx.siblingAtColumn(2), Qt::DisplayRole).toString().trimmed();
+                if (typ != QLatin1String("status") && typ != QLatin1String("group") &&
+                    typ != QLatin1String("assembly")) {
+                    const QString expr = m_model->expressionPath(srcIdx).trimmed();
+                    if (!expr.isEmpty()) {
+                        (void)promoteVariableToWatch(expr);
+                    }
+                }
+                return;
+            }
+        }
+        if (proxyIdx.column() != 1) {
             m_variablesTree->edit(proxyIdx.siblingAtColumn(1));
         }
     });
@@ -353,8 +472,10 @@ void VariablesDockWidget::setupUi() {
     // Right-clicking a variable row opens a context menu including dynamic Plugin Actions.
     connect(m_variablesTree, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
         const QModelIndex proxyIdx = m_variablesTree->indexAt(pos);
-        std::unique_ptr<QMenu> menu(createContextMenuForIndex(proxyIdx, this));
-        if (menu) menu->exec(m_variablesTree->viewport()->mapToGlobal(pos));
+        QPointer<QMenu> menu(createContextMenuForIndex(proxyIdx, this));
+        if (!menu) return;
+        menu->exec(m_variablesTree->viewport()->mapToGlobal(pos));
+        if (menu) menu->deleteLater();
     });
 }
 
@@ -367,10 +488,43 @@ QMenu* VariablesDockWidget::createContextMenuForIndex(const QModelIndex& proxyId
     const QString varName = m_model->data(srcIdx.siblingAtColumn(0), Qt::DisplayRole).toString().trimmed();
     const QString varVal = m_model->data(srcIdx.siblingAtColumn(1), Qt::DisplayRole).toString().trimmed();
     const QString varTyp = m_model->data(srcIdx.siblingAtColumn(2), Qt::DisplayRole).toString().trimmed();
-    const bool isLeafEditable = (m_model->flags(srcIdx.siblingAtColumn(1)) & Qt::ItemIsEditable);
+    const bool isSynth = m_model->isSyntheticNode(srcIdx.siblingAtColumn(0));
+    const bool isContainerOrStatus = (varTyp == QLatin1String("group") ||
+                                      varTyp == QLatin1String("assembly") ||
+                                      varTyp == QLatin1String("status"));
+    const uint64_t memAddr = m_model->memoryAddressForIndex(srcIdx.siblingAtColumn(0));
+    const bool isLeafEditable =
+        srcIdx.isValid() && m_model->flags(srcIdx.siblingAtColumn(1)).testFlag(Qt::ItemIsEditable);
 
     auto* menu = new QMenu(menuParent ? menuParent : this);
     const QPersistentModelIndex persistentProxy(proxyIdx);
+    if (isSynth && !isContainerOrStatus) {
+        if (memAddr != 0ULL) {
+            QAction* jumpMemAct = menu->addAction(tr("Jump in MemView"));
+            jumpMemAct->setObjectName(QStringLiteral("varJumpMemViewAction"));
+            connect(jumpMemAct, &QAction::triggered, this, [this, memAddr]() {
+                emit openMemoryAtAddressRequested(memAddr);
+            });
+        }
+        QAction* trackDiffAct = menu->addAction(tr("Track Across Ranks in Differential Grid"));
+        trackDiffAct->setObjectName(QStringLiteral("varTrackDifferentialGridAction"));
+        connect(trackDiffAct, &QAction::triggered, this, [this, exprPath]() {
+            (void)promoteVariableToWatch(exprPath);
+        });
+        QAction* typedWatchAct = menu->addAction(tr("Add Typed Watch..."));
+        typedWatchAct->setObjectName(QStringLiteral("varAddTypedWatchAction"));
+        connect(typedWatchAct, &QAction::triggered, this, [this, exprPath, varName]() {
+            bool ok = false;
+            const QString chosen = QInputDialog::getText(
+                this, tr("Add Typed Watch"),
+                tr("Watch expression for '%1':").arg(varName),
+                QLineEdit::Normal, exprPath, &ok).trimmed();
+            if (ok && !chosen.isEmpty()) {
+                (void)promoteVariableToWatch(chosen);
+            }
+        });
+        menu->addSeparator();
+    }
     QAction* setValAct = menu->addAction(tr("Set Value..."));
     setValAct->setEnabled(isLeafEditable);
     connect(setValAct, &QAction::triggered, this, [this, persistentProxy, isLeafEditable]() {
@@ -437,12 +591,12 @@ QMenu* VariablesDockWidget::createContextMenuForIndex(const QModelIndex& proxyId
                             int activeFrame = 0;
                             if (QWidget* topWin = window()) {
                                 if (const auto* csDock = topWin->findChild<gridlock::ui::CallStackDockWidget*>()) {
-                                    activeFrame = std::max(0, csDock->activeFrameLevel());
+                                    activeFrame = (std::max)(0, csDock->activeFrameLevel());
                                 }
                             }
                             const QByteArray aUtf8 = actId.toUtf8(), nUtf8 = varName.toUtf8();
                             const QByteArray eUtf8 = exprPath.toUtf8(), tUtf8 = varTyp.toUtf8(), vUtf8 = varVal.toUtf8();
-                            GridLockVariableContext ctx{};
+                            GridLockVariableContext ctx = {};
                             ctx.struct_size = static_cast<uint32_t>(sizeof(GridLockVariableContext));
                             ctx.abi_major = GRIDLOCK_PLUGIN_ABI_MAJOR;
                             ctx.abi_minor = GRIDLOCK_PLUGIN_ABI_MINOR;
@@ -467,11 +621,11 @@ QMenu* VariablesDockWidget::createContextMenuForIndex(const QModelIndex& proxyId
                             int activeFrame = 0;
                             if (QWidget* topWin = window()) {
                                 if (const auto* csDock = topWin->findChild<gridlock::ui::CallStackDockWidget*>()) {
-                                    activeFrame = std::max(0, csDock->activeFrameLevel());
+                                    activeFrame = (std::max)(0, csDock->activeFrameLevel());
                                 }
                             }
                             const QByteArray symUtf8 = exprPath.toUtf8(), tUtf8 = varTyp.toUtf8(), selUtf8 = varVal.toUtf8();
-                            GridLockSurfaceContext ctx{};
+                            GridLockSurfaceContext ctx = {};
                             ctx.struct_size = static_cast<uint32_t>(sizeof(GridLockSurfaceContext));
                             ctx.abi_major = GRIDLOCK_PLUGIN_ABI_MAJOR;
                             ctx.abi_minor = GRIDLOCK_PLUGIN_ABI_MINOR;
@@ -529,9 +683,9 @@ bool VariablesDockWidget::copySelectedVariableValue() const {
 }
 
 void VariablesDockWidget::setFocusedRank(int rankId, int rankCount) {
-    const int target = qMax(0, rankId);
+    const int target = (std::max)(0, rankId);
     const int coordCount = m_coordinator ? m_coordinator->processCount() : 0;
-    const int desiredCount = qMax(qMax(coordCount, rankCount), target + 1);
+    const int desiredCount = (std::max)((std::max)(coordCount, rankCount), target + 1);
     if (m_rankSelector) {
         QSignalBlocker sb(m_rankSelector);
         if (m_rankSelector->count() < desiredCount || m_rankSelector->findData(target) < 0) {
@@ -566,12 +720,12 @@ void VariablesDockWidget::onProcessCountChanged() {
     {
         QSignalBlocker sb(m_rankSelector);
         m_rankSelector->clear();
-        const int itemCount = qMax(1, count);
+        const int itemCount = (std::max)(1, count);
         for (int i = 0; i < itemCount; ++i) {
             m_rankSelector->addItem(i == 0 ? QStringLiteral("Rank 0 (Master)") : QStringLiteral("Rank %1").arg(i), i);
         }
-        m_rankSelector->setVisible(count != 1);
-        if (auto* sl = findChild<QLabel*>(QStringLiteral("variablesScopeLabel"))) sl->setVisible(count != 1);
+        m_rankSelector->setVisible(count > 1);
+        if (auto* sl = findChild<QLabel*>(QStringLiteral("variablesScopeLabel"))) sl->setVisible(count > 1);
         const int idx = m_rankSelector->findData(target);
         m_rankSelector->setCurrentIndex(idx >= 0 ? idx : 0);
     }
@@ -587,7 +741,7 @@ void VariablesDockWidget::onProcessCountChanged() {
  */
 void VariablesDockWidget::onRankSelected(int index) {
     if (index < 0 || !m_rankSelector) return;
-    const int rankId = qMax(0, m_rankSelector->itemData(index).toInt());
+    const int rankId = (std::max)(0, m_rankSelector->itemData(index).toInt());
     m_currentRankId = rankId;
     if (m_coordinator && m_model) m_model->loadLocals(rankId);
     emit rankSelectionChanged(rankId);
@@ -595,6 +749,9 @@ void VariablesDockWidget::onRankSelected(int index) {
 
 void VariablesDockWidget::clearForRunningRank(int rankId, const QString& statusLabel) {
     if (rankId != m_currentRankId || !m_model) return;
+    m_hasAssemblyStopContext = false;
+    m_localsResolvedForStop = false;
+    m_lastResolvedLocalCount = 0;
     m_model->showRunningPlaceholder(rankId, statusLabel);
 }
 
@@ -606,7 +763,7 @@ void VariablesDockWidget::clearForRunningRank(int rankId, const QString& statusL
 void VariablesDockWidget::onRankStateChanged(int rankId, const RankState& state) {
     if (!m_coordinator) return;
     // Re-sync process count if rank topology changed.
-    if (m_rankSelector->count() != m_coordinator->processCount()) {
+    if (m_rankSelector->count() != (std::max)(1, m_coordinator->processCount())) {
         onProcessCountChanged();
     }
 
@@ -619,11 +776,16 @@ void VariablesDockWidget::onRankStateChanged(int rankId, const RankState& state)
             clearForRunningRank(rankId, tr("Rank %1 exited").arg(rankId));
         } else if (state.isStopped()) {
             if (rankExecutionStateFromString(m_lastRankStates.value(rankId)) != RankExecutionState::Stopped) {
+                m_localsResolvedForStop = false;
+                m_lastResolvedLocalCount = 0;
                 m_model->loadLocals(rankId);
+                if (m_hasAssemblyStopContext && m_assemblyCtx.rankId == rankId && m_assemblyCtx.isAssemblyFrame) {
+                    refreshAssemblyInspectionGroup(true);
+                }
             }
         }
     }
-    m_lastRankStates[rankId] = state.currentState;
+    m_lastRankStates[rankId] = state.stateString();
 }
 
 }  // namespace gridlock

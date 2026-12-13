@@ -26,7 +26,7 @@ namespace gridlock::ui::editor {
 namespace {
 
 constexpr int kBreakpointLaneWidthPx = 20;
-constexpr int kRankLaneWidthPx = 40;
+constexpr int kMinRankLaneWidthPx = 28;
 constexpr int kNumberPaddingPx = 12;
 
 [[nodiscard]] int count_base10_digits(size_t value) noexcept {
@@ -51,7 +51,19 @@ EditorGutter::EditorGutter(EditorViewport* viewport,
 
 EditorGutter::~EditorGutter() {
   if (m_viewport != nullptr) m_viewport->removeEventFilter(this);
+  clear_owned_anchors();
   detach_buffer_listener();
+}
+
+void EditorGutter::clear_owned_anchors() {
+  if (m_buffer != nullptr) {
+    for (const auto id : m_breakpointAnchors) (void)m_buffer->remove_anchor(id);
+    for (const auto id : m_logpointAnchors) (void)m_buffer->remove_anchor(id);
+    for (const auto& entry : m_rankEntries) (void)m_buffer->remove_anchor(entry.anchor_id);
+  }
+  m_breakpointAnchors.clear();
+  m_logpointAnchors.clear();
+  m_rankEntries.clear();
 }
 
 void EditorGutter::attach_to(EditorViewport* viewport, core::editor::BufferEngine* buffer) {
@@ -60,9 +72,8 @@ void EditorGutter::attach_to(EditorViewport* viewport, core::editor::BufferEngin
     disconnect(m_viewport->verticalScrollBar(), nullptr, this, nullptr);
     disconnect(m_viewport, nullptr, this, nullptr);
   }
+  clear_owned_anchors();
   detach_buffer_listener();
-  m_breakpointAnchors.clear();
-  m_rankEntries.clear();
   m_viewport = viewport;
   m_buffer = buffer;
 
@@ -209,7 +220,7 @@ void EditorGutter::set_rank_locations(std::vector<RankLocation> ranks) {
   if (m_buffer != nullptr && m_buffer->line_count() > 0) {
     m_rankEntries.reserve(ranks.size());
     for (const auto& r : ranks) {
-      const size_t clamped_line = std::min(r.line, m_buffer->line_count() - 1);
+      const size_t clamped_line = (std::min)(r.line, m_buffer->line_count() - 1);
       const size_t start_byte = m_buffer->line_range(clamped_line).start_byte;
       const auto id = m_buffer->create_anchor(
           start_byte, core::editor::Gravity::Right, core::editor::AnchorCategory::RankPC,
@@ -280,13 +291,16 @@ void EditorGutter::paintEvent(QPaintEvent* event) {
     const size_t first_vis_row = static_cast<size_t>(std::floor(paint_top / line_h));
     const size_t last_vis_row = static_cast<size_t>(std::floor(paint_bot / line_h));
     const size_t first_line =
-        std::min(m_buffer->visual_row_to_buffer_line(first_vis_row), total_lines - 1);
+        (std::min)(m_buffer->visual_row_to_buffer_line(first_vis_row), total_lines - 1);
     const size_t last_line =
-        std::min(m_buffer->visual_row_to_buffer_line(last_vis_row), total_lines - 1);
+        (std::min)(m_buffer->visual_row_to_buffer_line(last_vis_row), total_lines - 1);
 
     const std::vector<size_t> bp_lines = breakpoint_lines();
+    const std::vector<size_t> lp_lines = logpoint_lines();
     std::vector<size_t> active_lines;
-    for (const auto& sel : m_buffer->selections().ranges()) {
+    const auto& active_sels =
+        (m_viewport != nullptr) ? m_viewport->active_selections() : m_buffer->selections();
+    for (const auto& sel : active_sels.ranges()) {
       active_lines.push_back(m_buffer->offset_to_point(sel.active_byte).line);
     }
 
@@ -307,13 +321,14 @@ void EditorGutter::paintEvent(QPaintEvent* event) {
     }
     std::sort(active_lines.begin(), active_lines.end());
 
-    const int rank_lane_w = m_rankEntries.empty() ? 0 : kRankLaneWidthPx;
+    const int rank_lane_w = compute_rank_lane_width();
     const qreal num_left = static_cast<qreal>(kBreakpointLaneWidthPx + rank_lane_w);
     const qreal num_w = std::max<qreal>(8.0, static_cast<qreal>(width()) - num_left - 6.0);
 
-    QFont pill_font = font();
-    pill_font.setPointSizeF(std::max<qreal>(7.0, font().pointSizeF() * 0.8));
-    pill_font.setBold(true);
+    const QFont pill_font = rank_pill_font();
+    const qreal pill_h = std::min<qreal>(
+        std::max<qreal>(10.0, line_h - 2.0),
+        std::max<qreal>(12.0, std::ceil(QFontMetricsF(pill_font).height()) + 2.0));
 
     for (size_t ln = first_line; ln <= last_line; ++ln) {
       const size_t vis_row = m_buffer->buffer_line_to_visual_row(ln);
@@ -324,7 +339,6 @@ void EditorGutter::paintEvent(QPaintEvent* event) {
                          m_palette.active_line_bg);
       }
 
-      const auto lp_lines = logpoint_lines();
       if (std::binary_search(lp_lines.begin(), lp_lines.end(), ln)) {
         // Distinct hollow diamond badge for non-stopping logpoints/tracepoints.
         painter.save();
@@ -356,8 +370,9 @@ void EditorGutter::paintEvent(QPaintEvent* event) {
         const QString badge = (g.count == 1)
                                   ? QStringLiteral("R%1").arg(g.lead_rank)
                                   : QStringLiteral("R%1+%2").arg(g.lead_rank).arg(g.count - 1);
-        const QRectF pill_rect(kBreakpointLaneWidthPx + 1.0, y + 2.0, rank_lane_w - 4.0,
-                               std::max<qreal>(10.0, line_h - 4.0));
+        const QRectF pill_rect(kBreakpointLaneWidthPx + 1.0,
+                               y + std::max<qreal>(1.0, (line_h - pill_h) * 0.5),
+                               rank_lane_w - 4.0, pill_h);
         painter.save();
         painter.setRenderHint(QPainter::Antialiasing, true);
         painter.setPen(Qt::NoPen);
@@ -417,11 +432,43 @@ void EditorGutter::handle_buffer_change(const core::editor::BufferChangeEvent&) 
   update();
 }
 
+QFont EditorGutter::rank_pill_font() const {
+  QFont pill_font = font();
+  pill_font.setBold(true);
+  if (font().pointSizeF() > 0.0) {
+    pill_font.setPointSizeF(std::max<qreal>(7.0, font().pointSizeF() * 0.8));
+  } else if (font().pixelSize() > 0) {
+    pill_font.setPixelSize(std::max(8, static_cast<int>(std::round(font().pixelSize() * 0.8))));
+  }
+  return pill_font;
+}
+
+int EditorGutter::compute_rank_lane_width() const {
+  if (m_rankEntries.empty()) return 0;
+  std::map<size_t, std::pair<int, int>> groups;
+  for (const auto& loc : rank_locations()) {
+    auto [it, inserted] = groups.try_emplace(loc.line, std::make_pair(loc.rank_id, 1));
+    if (!inserted) {
+      it->second.first = std::min(it->second.first, loc.rank_id);
+      ++it->second.second;
+    }
+  }
+  const QFontMetricsF fm(rank_pill_font());
+  qreal max_w = 0.0;
+  for (const auto& [ln, st] : groups) {
+    const QString badge = (st.second == 1)
+                              ? QStringLiteral("R%1").arg(st.first)
+                              : QStringLiteral("R%1+%2").arg(st.first).arg(st.second - 1);
+    max_w = std::max(max_w, fm.horizontalAdvance(badge));
+  }
+  return std::max(kMinRankLaneWidthPx, static_cast<int>(std::ceil(max_w)) + 10);
+}
+
 int EditorGutter::compute_gutter_width() const {
   const size_t lines = (m_buffer != nullptr) ? std::max<size_t>(1, m_buffer->line_count()) : 1;
   const int digits = count_base10_digits(lines);
   const qreal digit_adv = std::max<qreal>(7.0, std::ceil(QFontMetricsF(font()).horizontalAdvance(QLatin1Char('9'))));
-  const int rank_w = m_rankEntries.empty() ? 0 : kRankLaneWidthPx;
+  const int rank_w = compute_rank_lane_width();
   return kBreakpointLaneWidthPx + rank_w + digits * static_cast<int>(digit_adv) + kNumberPaddingPx;
 }
 
@@ -432,7 +479,7 @@ void EditorGutter::sync_geometry_and_margins() {
     m_viewport->set_left_gutter_margin(m_cachedWidth);
     const QRect cr = m_viewport->contentsRect();
     const int vp_h = (m_viewport->viewport() != nullptr) ? m_viewport->viewport()->height() : cr.height();
-    setGeometry(cr.left(), cr.top(), m_cachedWidth, std::max(1, vp_h));
+    setGeometry(cr.left(), cr.top(), m_cachedWidth, (std::max)(1, vp_h));
   }
 }
 

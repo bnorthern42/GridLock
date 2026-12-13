@@ -54,12 +54,14 @@ public:
         QRect rect = option.rect.adjusted(2, 2, -2, -2);
         bool isSelected = option.state & QStyle::State_Selected;
         bool isHovered = option.state & QStyle::State_MouseOver;
+        bool hasFocus = option.state & QStyle::State_HasFocus;
 
-        QString status = state.currentState.isEmpty() ? QStringLiteral("idle") : state.currentState.toLower();
-        const bool isDeadlock = (status == QStringLiteral("deadlock") || status == QStringLiteral("deadlocked") || status == QStringLiteral("diverged"));
-        const bool isFinalizing = (status == QStringLiteral("finalizing"));
-        const bool isExited = (status == QStringLiteral("exited"));
-        const bool isIdleOrExited = (status == QStringLiteral("idle") || isExited);
+        const QString status = state.isUnknown() ? QStringLiteral("idle") : state.stateString();
+        const bool isDeadlock = (state.currentState == RankExecutionState::Deadlock ||
+                                 state.currentState == RankExecutionState::Diverged);
+        const bool isFinalizing = state.isFinalizing();
+        const bool isExited = state.isExited();
+        const bool isIdleOrExited = (state.isIdle() || state.isUnknown() || isExited);
         QString pcStr = (isIdleOrExited || !state.registers.contains(16) ||
                          state.registers.value(16).trimmed().isEmpty())
                             ? QStringLiteral("—")
@@ -106,6 +108,11 @@ public:
         painter->setPen(borderPen);
         painter->setBrush(Qt::NoBrush);
         painter->drawPath(path);
+        if (hasFocus) {
+            QPen focusPen(QColor(pal.accentHex), 1.5, Qt::DashLine);
+            painter->setPen(focusPen);
+            painter->drawRoundedRect(rect.adjusted(2, 2, -2, -2), 2, 2);
+        }
 
         // Map execution state or plugin rank-badge override to LED status and pill badge color
         const QColor ledColor = m_view ? m_view->effectiveBadgeColorForRank(rankId)
@@ -117,8 +124,8 @@ public:
         QFont badgeFont = gridlock::core::ThemeManager::uiFont();
         badgeFont.setPointSizeF(7.0);
         badgeFont.setBold(true);
-        const int badgeW = std::min(rect.width() - 48,
-                                    std::max(40, QFontMetrics(badgeFont).horizontalAdvance(badgeText) + 10));
+        const int badgeW = (std::min)(rect.width() - 48,
+                                    (std::max)(40, QFontMetrics(badgeFont).horizontalAdvance(badgeText) + 10));
         QRect badgeRect(rect.right() - badgeW - 4, rect.top() + 3, badgeW, 13);
 
         // Top row: Rank [N] header text
@@ -130,7 +137,7 @@ public:
                                          ? (pal.isDark ? QColor("#94a3b8") : QColor("#64748b"))
                                          : (pal.isDark ? QColor("#e5e9f0") : QColor(pal.textHex));
         painter->setPen(rankTextColor);
-        const int rankLabelW = std::max(36, badgeRect.left() - rect.left() - 8);
+        const int rankLabelW = (std::max)(36, badgeRect.left() - rect.left() - 8);
         painter->drawText(QRect(rect.left() + 6, rect.top() + 3, rankLabelW, 14),
                           Qt::AlignLeft | Qt::AlignVCenter,
                           QStringLiteral("RANK %1").arg(rankId));
@@ -145,27 +152,33 @@ public:
         painter->setFont(badgeFont);
         painter->drawText(badgeRect, Qt::AlignCenter, badgeText);
 
-        // Bottom row: Program counter instruction pointer address
-        QFont pcFont("JetBrains Mono", 8);
-        pcFont.setStyleHint(QFont::Monospace);
+        // Bottom row: Program counter instruction pointer address (elided to fit card width)
+        QFont pcFont = gridlock::core::ThemeManager::codeFont();
+        pcFont.setPointSizeF((std::max)(8.0, pcFont.pointSizeF() - 1.5));
         painter->setFont(pcFont);
-        painter->setPen(isIdleOrExited ? QColor("#64748b")
-                                       : (isDeadlock ? QColor("#f87171")
+        painter->setPen(isIdleOrExited ? QColor(pal.mutedTextHex)
+                                       : (isDeadlock ? QColor(pal.errorHex)
                                                      : (isFinalizing ? ledColor
-                                                                     : (pal.isDark ? QColor("#4ec9b0") : QColor(pal.accentHex)))));
-        painter->drawText(QRect(rect.left() + 6, rect.top() + 18, rect.width() - 12, 14),
-                          Qt::AlignLeft | Qt::AlignVCenter,
-                          pcStr);
+                                                                     : (pal.isDark ? QColor(pal.successHex) : QColor(pal.accentHex)))));
+        const QRect pcRect(rect.left() + 6, rect.bottom() - QFontMetrics(pcFont).height() - 2, rect.width() - 12, QFontMetrics(pcFont).height() + 2);
+        const QString elidedPc = QFontMetrics(pcFont).elidedText(pcStr, Qt::ElideMiddle, pcRect.width());
+        painter->drawText(pcRect, Qt::AlignLeft | Qt::AlignVCenter, elidedPc);
 
         painter->restore();
     }
 
     /**
-     * @brief Computes the fixed card size hint for each rank blade item.
-     * @return Blade node dimensions (136 x 34 px).
+     * @brief Computes font-metric scaled card size hint for each rank blade item.
      */
     QSize sizeHint(const QStyleOptionViewItem &/*option*/, const QModelIndex &/*index*/) const override {
-        return QSize(136, 34);
+        QFont rankFont = gridlock::core::ThemeManager::uiFont();
+        rankFont.setPointSizeF((std::max)(8.0, rankFont.pointSizeF() - 1.0));
+        rankFont.setBold(true);
+        QFont pcFont = gridlock::core::ThemeManager::codeFont();
+        pcFont.setPointSizeF((std::max)(8.0, pcFont.pointSizeF() - 1.5));
+        const int w = (std::max)(136, QFontMetrics(pcFont).horizontalAdvance(QStringLiteral("0x00007fff123456")) + 16);
+        const int h = (std::max)(34, QFontMetrics(rankFont).height() + QFontMetrics(pcFont).height() + 12);
+        return QSize(w, h);
     }
 
 private:
@@ -231,8 +244,7 @@ ServerRackView::ServerRackView(QWidget *parent) : QListWidget(parent) {
  * @return Extracted 64-bit instruction pointer address, or 0ULL when idle.
  */
 uint64_t ServerRackView::extractPcFromState(int rankId, const RankState& state) {
-    if (state.currentState.compare(QStringLiteral("idle"), Qt::CaseInsensitive) == 0 ||
-        state.currentState.compare(QStringLiteral("exited"), Qt::CaseInsensitive) == 0) {
+    if (state.isIdle() || state.isExited()) {
         return 0ULL;
     }
     // Helper to safely parse hexadecimal address strings
@@ -285,13 +297,13 @@ void ServerRackView::resetRanks(int count) {
  * @param configuredRanks Number of configured MPI ranks (-np).
  */
 void ServerRackView::setSessionIdle(int configuredRanks) {
-    const int n = std::max(1, configuredRanks);
+    const int n = (std::max)(1, configuredRanks);
     QList<RankState> idleRanks;
     idleRanks.reserve(n);
     for (int i = 0; i < n; ++i) {
         RankState st;
         st.rankId = i;
-        st.currentState = QStringLiteral("idle");
+        st.currentState = RankExecutionState::Idle;
         st.registers[16] = QStringLiteral("—");
         idleRanks.append(st);
     }
@@ -313,9 +325,8 @@ void ServerRackView::updateRanks(const QList<RankState>& ranks) {
         RankState st = ranks[i];
         const int rankId = (st.rankId >= 0) ? st.rankId : i;
         st.rankId = rankId;
-        const bool isIdle = (st.currentState.compare(QStringLiteral("idle"), Qt::CaseInsensitive) == 0 ||
-                             st.currentState.compare(QStringLiteral("exited"), Qt::CaseInsensitive) == 0);
-        const bool isRunning = (st.currentState.compare(QStringLiteral("running"), Qt::CaseInsensitive) == 0);
+        const bool isIdle = (st.isIdle() || st.isExited());
+        const bool isRunning = st.isRunning();
         const QString rawReg16 = st.registers.value(16).trimmed();
         const bool hasExplicitHexPc = rawReg16.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive);
         // Ensure register 16 holds a dash when idle/exited, RUNNING... when running without an explicit preview PC, or formatted PC
@@ -361,9 +372,8 @@ void ServerRackView::updateRankState(int rank, const RankState& state) {
     }
     RankState normalized = state;
     normalized.rankId = rank;
-    const bool isIdle = (normalized.currentState.compare(QStringLiteral("idle"), Qt::CaseInsensitive) == 0 ||
-                         normalized.currentState.compare(QStringLiteral("exited"), Qt::CaseInsensitive) == 0);
-    const bool isRunning = (normalized.currentState.compare(QStringLiteral("running"), Qt::CaseInsensitive) == 0);
+    const bool isIdle = (normalized.isIdle() || normalized.isExited());
+    const bool isRunning = normalized.isRunning();
     const QString rawReg16 = normalized.registers.value(16).trimmed();
     const bool hasExplicitHexPc = rawReg16.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive);
     if (isIdle) {
@@ -384,7 +394,7 @@ void ServerRackView::updateRankState(int rank, const RankState& state) {
         const int idx = count();
         RankState placeholder;
         placeholder.rankId = idx;
-        placeholder.currentState = QStringLiteral("idle");
+        placeholder.currentState = RankExecutionState::Idle;
         placeholder.registers[16] = QStringLiteral("-");
         if (m_states.find(idx) == m_states.end()) {
             m_states[idx] = placeholder;
@@ -405,7 +415,7 @@ void ServerRackView::updateRankState(int rank, const RankState& state) {
     m_rankCount = count();
     if (QListWidgetItem* item = this->item(rank)) {
         item->setData(Qt::UserRole + 1, QVariant::fromValue(normalized));
-        const bool stateOk = stateMatchesFilter(normalized.currentState, m_stateFilter);
+        const bool stateOk = stateMatchesFilter(normalized.stateString(), m_stateFilter);
         const bool subsetOk = !m_hasRankSubsetFilter || m_rankSubsetFilter.contains(rank);
         item->setHidden(!(stateOk && subsetOk));
         doItemsLayout();
@@ -430,18 +440,19 @@ QString ServerRackView::badgeTextForState(const QString& state) {
 }
 
 QColor ServerRackView::badgeColorForState(const QString& state) {
+    const auto pal = gridlock::core::ThemeManager::activePalette();
     const QString s = state.trimmed().toLower();
-    if (s == QStringLiteral("running")) return QColor(QStringLiteral("#2ecc71"));
+    if (s == QStringLiteral("running")) return pal.isDark ? QColor(QStringLiteral("#2ecc71")) : QColor(QStringLiteral("#166534"));
     if (s == QStringLiteral("finalizing")) {
-        const auto pal = gridlock::core::ThemeManager::activePalette();
         const QColor infoCol(pal.infoHex);
         return pal.isDark ? infoCol.lighter(108) : infoCol.darker(130);
     }
-    if (s == QStringLiteral("stopped") || s == QStringLiteral("paused")) return QColor(QStringLiteral("#f1c40f"));
+    if (s == QStringLiteral("stopped") || s == QStringLiteral("paused"))
+        return pal.isDark ? QColor(QStringLiteral("#f1c40f")) : QColor(QStringLiteral("#92400e"));
     if (s == QStringLiteral("deadlock") || s == QStringLiteral("deadlocked") || s == QStringLiteral("diverged"))
-        return QColor(QStringLiteral("#f44747"));
-    if (s == QStringLiteral("exited")) return QColor(QStringLiteral("#64748b"));
-    return QColor(QStringLiteral("#7f8c8d"));
+        return pal.isDark ? QColor(QStringLiteral("#f44747")) : QColor(QStringLiteral("#991b1b"));
+    if (s == QStringLiteral("exited")) return pal.isDark ? QColor(QStringLiteral("#64748b")) : QColor(QStringLiteral("#475569"));
+    return QColor(pal.mutedTextHex);
 }
 
 void ServerRackView::setPluginHostBridge(gridlock::core::plugins::PluginHostBridge* bridge) {
@@ -455,6 +466,10 @@ void ServerRackView::setPluginHostBridge(gridlock::core::plugins::PluginHostBrid
                 if (viewport()) viewport()->update();
                 update();
             });
+        connect(m_pluginBridge, &QObject::destroyed, this, [this]() {
+            if (m_rankBadgesConn) QObject::disconnect(m_rankBadgesConn);
+            m_pluginBridge.clear();
+        });
     }
     if (viewport()) viewport()->update();
     update();
@@ -581,13 +596,31 @@ void ServerRackView::applyStateFilter() {
         if (QListWidgetItem* it = item(i)) {
             const int rankId = it->data(Qt::UserRole).toInt();
             const RankState st = it->data(Qt::UserRole + 1).value<RankState>();
-            const bool stateOk = stateMatchesFilter(st.currentState, m_stateFilter);
+            const bool stateOk = stateMatchesFilter(st.stateString(), m_stateFilter);
             const bool subsetOk = !m_hasRankSubsetFilter || m_rankSubsetFilter.contains(rankId);
             it->setHidden(!(stateOk && subsetOk));
+            const QString pc = st.registers.value(16);
+            it->setToolTip(QStringLiteral("Rank %1 (%2)%3")
+                               .arg(rankId)
+                               .arg(badgeTextForState(st.stateString()))
+                               .arg(pc.isEmpty() ? QString() : QStringLiteral("\nPC: %1").arg(pc)));
         }
     }
     doItemsLayout();
     viewport()->update();
+}
+
+void ServerRackView::paintEvent(QPaintEvent* event) {
+    QListWidget::paintEvent(event);
+    if (visibleRankCount() > 0 || !viewport()) return;
+    QPainter p(viewport());
+    const auto pal = gridlock::core::ThemeManager::activePalette();
+    p.setPen(QColor(pal.mutedTextHex));
+    p.setFont(gridlock::core::ThemeManager::uiFont());
+    const QString hint = (count() == 0)
+                             ? tr("No active MPI ranks.\nStart a debug session to populate the server rack.")
+                             : tr("No ranks match the current filter.");
+    p.drawText(viewport()->rect().adjusted(12, 12, -12, -12), Qt::AlignCenter | Qt::TextWordWrap, hint);
 }
 
 /**
@@ -607,8 +640,8 @@ uint64_t ServerRackView::rankPcAddress(int rankId) const {
  * @brief Constructs a mapping of all active ranks to their current program counters.
  * @return Map of rank ID to 64-bit PC address (omitting idle ranks with 0ULL PC).
  */
-QMap<int, uint64_t> ServerRackView::rankPcAddresses() const {
-    QMap<int, uint64_t> ordered;
+QHash<int, uint64_t> ServerRackView::rankPcAddresses() const {
+    QHash<int, uint64_t> ordered;
     for (auto it = m_cachedRankPcs.cbegin(); it != m_cachedRankPcs.cend(); ++it) {
         ordered.insert(it.key(), it.value());
     }
@@ -649,7 +682,7 @@ QMenu* ServerRackView::createContextMenuForRank(int rankId, QWidget* menuParent)
     selectRank(rankId);
     const auto stIt = m_states.find(rankId);
     const RankState st = (stIt != m_states.end()) ? stIt->second : RankState{};
-    const QString stateStr = st.currentState.trimmed().isEmpty() ? QStringLiteral("idle") : st.currentState.trimmed();
+    const QString stateStr = st.isUnknown() ? QStringLiteral("idle") : st.stateString();
 
     auto* menu = new QMenu(menuParent ? menuParent : this);
     menu->addAction(tr("Focus Rank %1 (%2)").arg(rankId).arg(badgeTextForState(stateStr)),
@@ -671,7 +704,7 @@ QMenu* ServerRackView::createContextMenuForRank(int rankId, QWidget* menuParent)
                     const QByteArray symUtf8 = (st.currentFunction.isEmpty() ? stateStr : st.currentFunction).toUtf8();
                     const QByteArray stateUtf8 = stateStr.toUtf8();
                     const QByteArray fileUtf8 = st.currentFile.toUtf8();
-                    GridLockSurfaceContext ctx{};
+                    GridLockSurfaceContext ctx = {};
                     ctx.struct_size = static_cast<uint32_t>(sizeof(GridLockSurfaceContext));
                     ctx.abi_major = GRIDLOCK_PLUGIN_ABI_MAJOR;
                     ctx.abi_minor = GRIDLOCK_PLUGIN_ABI_MINOR;

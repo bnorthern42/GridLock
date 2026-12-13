@@ -448,6 +448,7 @@ add_library(gridlock_hpc STATIC
   src/core/execution_control/ActionPipeline.cpp
   src/core/execution_control/CheckpointManager.cpp
   src/core/execution_control/TimepointTracker.cpp
+  src/core/models/AssemblyVariableProvider.cpp
   src/core/models/VariableTreeModel.cpp
   # Headers with Q_OBJECT for AUTOMOC
   src/core/hpc/IBackendCoordinator.hpp
@@ -496,6 +497,7 @@ set(GRIDLOCK_PLUGINS_SOURCES
   src/core/plugins/debugger/DebuggerExtensionExecution.cpp
   src/core/plugins/ui_surfaces/PluginPanelModel.cpp
   src/core/plugins/ui_surfaces/DeclarativeUiRegistry.cpp
+  src/core/plugins/ui_surfaces/DeclarativeUiCanvas.cpp
   src/core/plugins/extras/MarksAndRegistersStore.cpp
   src/core/plugins/extras/PluginDiagnosticsStore.cpp
   # Headers with Q_OBJECT for AUTOMOC
@@ -586,6 +588,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/views/editor/EditorBreadcrumbBar.cpp
   src/ui/views/editor/CsvTablePreviewWidget.cpp
   src/ui/dialogs/plotter/ArrayPlotCanvas.cpp
+  src/ui/dialogs/plotter/ArrayPlotCanvasInput.cpp
   src/ui/dialogs/plotter/ArrayPlotDialog.cpp
   src/ui/dialogs/plotter/ArrayPlotExport.cpp
   src/ui/dialogs/plotter/TensorSliceTableModel.cpp
@@ -624,6 +627,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/widgets/explorer/FileIconProvider.cpp
   src/ui/widgets/ExpressionEvaluatorWidget.cpp
   src/ui/widgets/explorer/InlineFindBar.cpp
+  src/ui/widgets/explorer/InlineFindBarSearch.cpp
   src/ui/widgets/console/HpcConsoleWidget.cpp
   src/ui/widgets/console/HpcConsoleFormatting.cpp
   src/ui/widgets/explorer/SpackManager.cpp
@@ -1045,6 +1049,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(gridlock_ws_security_tests PRIVATE gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(workspace_security_tests gridlock_ws_security_tests)
 
+  add_executable(gridlock_debugger_lifetimes_tests tests/core/test_debugger_lifetimes.cpp)
+  target_link_libraries(gridlock_debugger_lifetimes_tests PRIVATE gridlock_plugins gridlock_hpc gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(debugger_lifetimes_tests gridlock_debugger_lifetimes_tests)
+
   if(HAVE_LUA)
     add_executable(gridlock_lua_plugin_tests tests/core/test_lua_plugin_host.cpp)
     target_compile_definitions(gridlock_lua_plugin_tests PRIVATE
@@ -1054,6 +1062,15 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
     target_link_libraries(gridlock_lua_plugin_tests PRIVATE gridlock_plugins Qt6::Test)
     add_dependencies(gridlock_lua_plugin_tests gridlock_lua)
     gridlock_register_offscreen_test(lua_plugin_tests gridlock_lua_plugin_tests)
+
+    add_executable(gridlock_lua_vm_lifetimes_tests tests/core/test_lua_vm_lifetimes.cpp)
+    target_include_directories(gridlock_lua_vm_lifetimes_tests PRIVATE "${CMAKE_SOURCE_DIR}/include")
+    target_compile_definitions(gridlock_lua_vm_lifetimes_tests PRIVATE
+      GRIDLOCK_LUA_PLUGIN_SO="$<TARGET_FILE:gridlock_lua>"
+    )
+    target_link_libraries(gridlock_lua_vm_lifetimes_tests PRIVATE Qt6::Core Qt6::Test)
+    add_dependencies(gridlock_lua_vm_lifetimes_tests gridlock_lua)
+    gridlock_register_offscreen_test(lua_vm_lifetimes_tests gridlock_lua_vm_lifetimes_tests)
 
     add_executable(test_lua_api_doc_coverage tests/core/test_lua_api_doc_coverage.cpp)
     target_compile_definitions(test_lua_api_doc_coverage PRIVATE
@@ -1161,6 +1178,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(test_source_code_view_cutover PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_source_code_view_cutover test_source_code_view_cutover)
 
+  add_executable(test_models_and_teardown
+    tests/ui/test_ui_models_and_teardown.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(test_models_and_teardown PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_models_and_teardown test_models_and_teardown)
+
   add_executable(test_plugin_buf_engine_bridge
     tests/ui/test_plugin_buf_engine_bridge.cpp
     ${GRIDLOCK_QRC_FILES}
@@ -1201,6 +1225,14 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(test_register_simd_and_mpir tests/core/test_register_simd_and_mpir.cpp)
   target_link_libraries(test_register_simd_and_mpir PRIVATE gridlock_ui gridlock_hpc Qt6::Test)
   gridlock_register_offscreen_test(test_register_simd_and_mpir test_register_simd_and_mpir)
+
+  add_executable(gridlock_concurrency_and_marshaling_tests tests/core/test_concurrency_and_marshaling.cpp)
+  target_link_libraries(gridlock_concurrency_and_marshaling_tests PRIVATE gridlock_ui gridlock_plugins gridlock_hpc Qt6::Test)
+  gridlock_register_offscreen_test(concurrency_and_marshaling_tests gridlock_concurrency_and_marshaling_tests)
+
+  add_executable(gridlock_editor_vim_correctness_tests tests/ui/test_editor_vim_correctness.cpp)
+  target_link_libraries(gridlock_editor_vim_correctness_tests PRIVATE gridlock_ui gridlock_plugins Qt6::Test)
+  gridlock_register_offscreen_test(editor_vim_correctness_tests gridlock_editor_vim_correctness_tests)
 endif()
 
 message(STATUS "GridLock ${PROJECT_VERSION} (CMake) summary:")

@@ -38,7 +38,7 @@ void TestAdvancedFeatures::testDeadlockAnalyzer() {
     coord.m_processes[0]->process = std::make_unique<QProcess>();
     coord.m_processes[0]->process->start(QStringLiteral("/bin/cat"));
     QVERIFY(coord.m_processes[0]->process->waitForStarted(2000));
-    coord.m_processes[0]->state.currentState = "stopped";
+    coord.m_processes[0]->state.currentState = gridlock::RankExecutionState::Stopped;
     DeadlockAnalyzer analyzer(&coord);
 
     QSignalSpy spy(&analyzer, &DeadlockAnalyzer::deadlockDetected);
@@ -46,7 +46,7 @@ void TestAdvancedFeatures::testDeadlockAnalyzer() {
 
     // Trigger stopped state: DeadlockAnalyzer must request tokenized 202-stack-list-frames (never untokenized -stack-list-frames 0 3).
     gridlock::RankState state;
-    state.currentState = "stopped";
+    state.currentState = gridlock::RankExecutionState::Stopped;
     emit coord.rankStateChanged(0, state);
 
     bool sawTokenizedStackReq = false;
@@ -82,8 +82,8 @@ void TestAdvancedFeatures::testDeadlockAnalyzer() {
     // Verify live multi-rank collective divergence detection (Rank 0 in MPI_Bcast vs Rank 1 in MPI_Barrier).
     GdbRankCoordinator multiCoord; // Multi-rank coordinator test harness
     multiCoord.initializeMockSession(2);
-    multiCoord.m_processes[0]->state.currentState = "stopped"; // Mark Rank 0 paused
-    multiCoord.m_processes[1]->state.currentState = "stopped"; // Mark Rank 1 paused
+    multiCoord.m_processes[0]->state.currentState = gridlock::RankExecutionState::Stopped; // Mark Rank 0 paused
+    multiCoord.m_processes[1]->state.currentState = gridlock::RankExecutionState::Stopped; // Mark Rank 1 paused
     DeadlockAnalyzer multiAnalyzer(&multiCoord);
     QSignalSpy divSpy(&multiAnalyzer, &DeadlockAnalyzer::deadlockDetected);
 
@@ -134,11 +134,11 @@ void TestAdvancedFeatures::testFpeTrapper() {
     coord.m_processes[0]->process->start("sleep", QStringList() << "10");
     coord.m_processes[0]->process->waitForStarted();
     
-    // Verify polymorphic IBackendCoordinator::setSignalDisposition("SIGFPE", true, true, false) routes cleanly to GDB.
+    // Verify polymorphic IBackendCoordinator::setSignalDisposition("SIGFPE", StopAndPrint) routes cleanly to GDB.
     QSignalSpy spy(&coord, &GdbRankCoordinator::commandSentToGdb);
-    coord.m_processes[0]->state.currentState = "stopped";
+    coord.m_processes[0]->state.currentState = gridlock::RankExecutionState::Stopped;
     ::IBackendCoordinator* baseCoord = &coord;
-    baseCoord->setSignalDisposition(QStringLiteral("SIGFPE"), true, true, false);
+    baseCoord->setSignalDisposition(QStringLiteral("SIGFPE"), SignalDispositionFlag::StopAndPrint);
 
     bool foundFpeHandle = false;
     for (int i = 0; i < spy.count(); ++i) {
@@ -168,7 +168,7 @@ void TestAdvancedFeatures::testConditionalBreakpoints() {
     coord.m_processes[0]->process = std::make_unique<QProcess>();
     coord.m_processes[0]->process->start("sleep", QStringList() << "10");
     coord.m_processes[0]->process->waitForStarted();
-    coord.m_processes[0]->state.currentState = "stopped";
+    coord.m_processes[0]->state.currentState = gridlock::RankExecutionState::Stopped;
     
     QSignalSpy spy(&coord, &GdbRankCoordinator::commandSentToGdb);
     
@@ -297,7 +297,7 @@ void TestAdvancedFeatures::testPluginTypeQueryCoordinatorHelper() {
     coord.m_processes[0]->process = std::make_unique<QProcess>();
     coord.m_processes[0]->process->start(QStringLiteral("/bin/cat"));
     QVERIFY(coord.m_processes[0]->process->waitForStarted(2000));
-    coord.m_processes[0]->state.currentState = "stopped";
+    coord.m_processes[0]->state.currentState = gridlock::RankExecutionState::Stopped;
 
     QSignalSpy cmdSpy(&coord, &GdbRankCoordinator::commandSentToGdb);
     QSignalSpy typeSpy(&coord, &GdbRankCoordinator::pluginTypeReady);
@@ -544,7 +544,7 @@ void TestAdvancedFeatures::testParallelStackTrieAndRankSubGroups() {
     for (int r = 0; r < 4; ++r) {
         gridlock::RankState st;
         st.rankId = r;
-        st.currentState = (r == 3) ? QStringLiteral("exited") : (r == 2 ? QStringLiteral("running") : QStringLiteral("stopped"));
+        st.currentState = (r == 3) ? gridlock::RankExecutionState::Exited : (r == 2 ? gridlock::RankExecutionState::Running : gridlock::RankExecutionState::Stopped);
         st.registers[16] = (r == 1) ? QStringLiteral("0x00401100") : QStringLiteral("0x00401200");
         states[r] = st;
     }
@@ -554,6 +554,21 @@ void TestAdvancedFeatures::testParallelStackTrieAndRankSubGroups() {
     QCOMPARE(RankSubGroupResolver::resolveRanks(RankSubGroupKind::Stopped, 4, 0, states), (QSet<int>{0, 1}));
     QCOMPARE(RankSubGroupResolver::resolveRanks(RankSubGroupKind::Diverged, 4, 0, states), (QSet<int>{1}));
     QCOMPARE(RankSubGroupResolver::resolveRanks(RankSubGroupKind::Custom, 4, 0, states, QStringLiteral("0, 2, 3")), (QSet<int>{0, 2}));
+
+    // Deterministic tie-breaking in Diverged majority selection (lexicographically smallest key wins ties).
+    std::unordered_map<int, gridlock::RankState> tiedStates;
+    for (int r = 0; r < 4; ++r) {
+        gridlock::RankState st;
+        st.rankId = r;
+        st.currentState = gridlock::RankExecutionState::Stopped;
+        st.registers[16] = (r < 2) ? QStringLiteral("0x00402000") : QStringLiteral("0x00401000");
+        tiedStates[r] = st;
+    }
+    const QSet<int> firstTie = RankSubGroupResolver::resolveRanks(RankSubGroupKind::Diverged, 4, 0, tiedStates);
+    QCOMPARE(firstTie, (QSet<int>{0, 1}));
+    for (int trial = 0; trial < 8; ++trial) {
+        QCOMPARE(RankSubGroupResolver::resolveRanks(RankSubGroupKind::Diverged, 4, 0, tiedStates), firstTie);
+    }
 }
 
 void TestAdvancedFeatures::testOmpdInspectorAndRuntimeCollapsing() {
@@ -607,7 +622,7 @@ void TestAdvancedFeatures::testOmpdInspectorAndRuntimeCollapsing() {
     ThreadEntry t2; t2.threadId = 2; t2.name = QStringLiteral("Thread 2 (LWP 1002)");
     threads = {t1, t2};
 
-    QMap<int, QVector<StackFrameEntry>> stacks;
+    QHash<int, QVector<StackFrameEntry>> stacks;
     stacks[1] = raw;
     stacks[2] = {
         mkFrame(0, QStringLiteral("compute_block._omp_task.0"), QStringLiteral("/src/tasks.cpp"), 70, 0x401400ULL),
@@ -635,7 +650,7 @@ void TestAdvancedFeatures::testOmpdInspectorAndRuntimeCollapsing() {
     mt3.topFrameSummary = QStringLiteral("__syscall_cancel_arch");
     mpiThreads = {mt1, mt2, mt3};
 
-    QMap<int, QVector<StackFrameEntry>> mpiStacks;
+    QHash<int, QVector<StackFrameEntry>> mpiStacks;
     mpiStacks[1] = {mkFrame(0, QStringLiteral("main"), QStringLiteral("/src/inspection_demo.cpp"), 14, 0x400507ULL)};
     mpiStacks[2] = {mkFrame(0, QStringLiteral("__syscall_cancel_arch"), QString(), 0, 0x7ffff7a01000ULL),
                     mkFrame(1, QStringLiteral("epoll_wait"), QString(), 0, 0x7ffff7a02000ULL)};

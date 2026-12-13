@@ -30,7 +30,12 @@ class UiShowcaseDialog : public QDialog {
   /** @brief Returns the top-bar live theme switcher combo box. */
   [[nodiscard]] QComboBox *themeCombo() const noexcept { return m_themeCombo; }
 
+ protected:
+  void done(int r) override;
+  void closeEvent(QCloseEvent *event) override;
+
  private:
+  void revertPreviewIfUnapplied();
   QWidget *createCheckBoxCard(QWidget *parent);
   QWidget *createRadioButtonCard(QWidget *parent);
   QWidget *createButtonsCard(QWidget *parent);
@@ -43,6 +48,8 @@ class UiShowcaseDialog : public QDialog {
   QComboBox *m_themeCombo{nullptr};
   QPushButton *m_primaryAccentBtn{nullptr};
   QDialogButtonBox *m_footerBox{nullptr};
+  QString m_initialThemeId;
+  bool m_themeApplied{false};
 };
 
 }  // namespace gridlock::ui

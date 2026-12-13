@@ -13,11 +13,13 @@
 #include "../../../core/managers/ConfigManager.hpp"
 
 #include <QColor>
+#include <QCoreApplication>
 #include <QFont>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPixmap>
 #include <QSettings>
+#include <QThread>
 
 namespace gridlock::ui {
 
@@ -138,7 +140,27 @@ void drawBuildVector(QPainter &p, const QColor &bg, const QColor &fg) {
 
 }  // namespace
 
-FileIconProvider::FileIconProvider() : QAbstractFileIconProvider() {}
+FileIconProvider::FileIconProvider() : QAbstractFileIconProvider() {
+    refreshColorizeSetting();
+    const bool onGuiThread =
+        QCoreApplication::instance() != nullptr &&
+        QThread::currentThread() == QCoreApplication::instance()->thread();
+    if (onGuiThread) {
+        static const QString kKeys[] = {
+            QStringLiteral("dir_src"),   QStringLiteral("dir_tests"),  QStringLiteral("dir_scripts"),
+            QStringLiteral("dir_docs"),  QStringLiteral("dir_build"),  QStringLiteral("dir"),
+            QStringLiteral("cpp"),       QStringLiteral("hpp"),        QStringLiteral("c"),
+            QStringLiteral("sh"),        QStringLiteral("build"),      QStringLiteral("py"),
+            QStringLiteral("fortran"),   QStringLiteral("cuda"),       QStringLiteral("asm"),
+            QStringLiteral("config"),    QStringLiteral("md"),         QStringLiteral("doc"),
+            QStringLiteral("artifact"),  QStringLiteral("file"),
+        };
+        for (const QString &k : kKeys) {
+            (void)renderIconForKey(k, true);
+            (void)renderIconForKey(k, false);
+        }
+    }
+}
 
 bool FileIconProvider::isBuildArtifactFile(const QFileInfo &info) {
     if (info.isDir()) return false;
@@ -200,7 +222,19 @@ QString FileIconProvider::iconKeyForFile(const QFileInfo &info) {
 
 QIcon FileIconProvider::renderIconForKey(const QString &key, bool colorize) const {
     const QString cacheKey = (colorize ? QStringLiteral("c:") : QStringLiteral("m:")) + key;
-    if (auto it = m_cache.constFind(cacheKey); it != m_cache.constEnd()) return it.value();
+    {
+        std::lock_guard<std::mutex> lock(m_cacheMutex);
+        if (auto it = m_cache.constFind(cacheKey); it != m_cache.constEnd()) return it.value();
+    }
+
+    // Never construct or paint QPixmap off the GUI thread (e.g. QFileSystemModel's QFileInfoGatherer).
+    if (QCoreApplication::instance() != nullptr &&
+        QThread::currentThread() != QCoreApplication::instance()->thread()) {
+        std::lock_guard<std::mutex> lock(m_cacheMutex);
+        const QString fallbackKey = (colorize ? QStringLiteral("c:") : QStringLiteral("m:")) + QStringLiteral("file");
+        if (auto it = m_cache.constFind(fallbackKey); it != m_cache.constEnd()) return it.value();
+        return QIcon();
+    }
 
     QPixmap pix(32, 32);
     pix.setDevicePixelRatio(2.0);
@@ -224,10 +258,10 @@ QIcon FileIconProvider::renderIconForKey(const QString &key, bool colorize) cons
     else if (key == QLatin1String("hpp")) drawBadgeVector(p, col("#7c3aed"), Qt::white, QStringLiteral("H"), 8);
     else if (key == QLatin1String("c")) drawBadgeVector(p, col("#2563eb"), Qt::white, QStringLiteral("C"), 8);
     else if (key == QLatin1String("sh")) drawBadgeVector(p, col("#059669"), Qt::white, QStringLiteral(">_"), 7);
-    else if (key == QLatin1String("build")) drawBuildVector(p, col("#d97706"), Qt::white);
-    else if (key == QLatin1String("py")) drawBadgeVector(p, col("#ca8a04"), Qt::white, QStringLiteral("PY"), 7);
+    else if (key == QLatin1String("build")) drawBuildVector(p, col("#b45309"), Qt::white);
+    else if (key == QLatin1String("py")) drawBadgeVector(p, col("#eab308"), colorize ? QColor(QStringLiteral("#0f172a")) : Qt::white, QStringLiteral("PY"), 7);
     else if (key == QLatin1String("fortran")) drawBadgeVector(p, col("#db2777"), Qt::white, QStringLiteral("F90"), 5);
-    else if (key == QLatin1String("cuda")) drawBadgeVector(p, col("#65a30d"), Qt::white, QStringLiteral("CU"), 7);
+    else if (key == QLatin1String("cuda")) drawBadgeVector(p, col("#84cc16"), colorize ? QColor(QStringLiteral("#0f172a")) : Qt::white, QStringLiteral("CU"), 7);
     else if (key == QLatin1String("asm")) drawBadgeVector(p, col("#dc2626"), Qt::white, QStringLiteral("ASM"), 5);
     else if (key == QLatin1String("config")) drawBadgeVector(p, col("#0d9488"), Qt::white, QStringLiteral("{}"), 7);
     else if (key == QLatin1String("md")) drawDocVector(p, col("#6366f1"), true);
@@ -237,16 +271,24 @@ QIcon FileIconProvider::renderIconForKey(const QString &key, bool colorize) cons
 
     p.end();
     QIcon icon(pix);
-    m_cache.insert(cacheKey, icon);
+    {
+        std::lock_guard<std::mutex> lock(m_cacheMutex);
+        m_cache.insert(cacheKey, icon);
+    }
     return icon;
 }
 
+void FileIconProvider::refreshColorizeSetting() {
+    m_colorize.store(isColorizeEnabled(), std::memory_order_relaxed);
+}
+
 QIcon FileIconProvider::icon(const QFileInfo &info) const {
-    return renderIconForKey(iconKeyForFile(info), isColorizeEnabled());
+    return renderIconForKey(iconKeyForFile(info), m_colorize.load(std::memory_order_relaxed));
 }
 
 QIcon FileIconProvider::icon(IconType type) const {
-    return renderIconForKey(type == Folder ? QStringLiteral("dir") : QStringLiteral("file"), isColorizeEnabled());
+    return renderIconForKey(type == Folder ? QStringLiteral("dir") : QStringLiteral("file"),
+                            m_colorize.load(std::memory_order_relaxed));
 }
 
 }  // namespace gridlock::ui

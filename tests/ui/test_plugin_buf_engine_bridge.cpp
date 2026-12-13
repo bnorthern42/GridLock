@@ -255,6 +255,25 @@ class PluginBufEngineBridgeTests : public QObject {
     QCOMPARE(api->buf->del_extmark(api->host_ctx, bufId, nsId, extId), GRIDLOCK_OK);
     QVERIFY(bridge.bufferStore()->extmarksInRange(bufId, 1u, 1u).isEmpty());
   }
+
+  void testTrailingLineDeletionLeavesNoPhantomEmptyLine() {
+    PluginHostBridge bridge;
+    SourceCodeView view;
+    view.setPlainText(QStringLiteral("alpha\nbeta\ngamma"));
+    const uint64_t bufId =
+        bridge.bufferStore()->registerOrUpdateFileBuffer(QStringLiteral("trailing_del.cpp"),
+                                                         view.toPlainText());
+    view.setBufferId(bufId);
+    view.setPluginHostBridge(&bridge);
+    QVERIFY(bufId != GRIDLOCK_INVALID_BUF_ID);
+
+    const gridlock_host_api_t* api = bridge.hostApi();
+    QVERIFY(api && api->buf);
+    // Delete lines [1, 3) ("beta" and "gamma") -> buffer must become "alpha" (1 line, no trailing newline).
+    QCOMPARE(api->buf->set_lines(api->host_ctx, bufId, 1, 3, nullptr, 0u), GRIDLOCK_OK);
+    QCOMPARE(view.toPlainText(), QStringLiteral("alpha"));
+    QCOMPARE(view.bufferEngine().line_count(), size_t{1});
+  }
 };
 
 }  // namespace

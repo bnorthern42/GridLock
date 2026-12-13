@@ -9,9 +9,10 @@
 
 #include "DocsetManager.hpp"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
-#include <QMap>
+#include <QHash>
 #include <QProcess>
 #include <QSet>
 
@@ -40,8 +41,15 @@ QString DocsetManager::sqlSupportStatusMessage() {
  */
 DocsetManager::DocsetManager(QObject* parent) : QObject(parent) {
 #ifdef GRIDLOCK_HAS_QT_SQL
-    // Register a dedicated SQLite connection handle for docset index queries.
-    m_db = QSqlDatabase::addDatabase("QSQLITE", "DocsetDB");
+    // Register a dedicated SQLite connection by name only (no member QSqlDatabase handle).
+    m_dbConnectionName = QStringLiteral("DocsetDB");
+    if (!QSqlDatabase::contains(m_dbConnectionName)) {
+        (void)QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), m_dbConnectionName);
+    }
+    if (QCoreApplication::instance()) {
+        connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit,
+                this, &DocsetManager::closeAndRemoveDatabase);
+    }
 #endif
     m_docsetDir = ConfigManager::instance().docsetDirectory();
     if (m_docsetDir.isEmpty() || !QDir(m_docsetDir).exists()) {
@@ -52,15 +60,35 @@ DocsetManager::DocsetManager(QObject* parent) : QObject(parent) {
 }
 
 /**
- * @brief Closes the SQLite database connection on shutdown.
+ * @brief Closes and removes the SQLite database connection on shutdown.
  */
 DocsetManager::~DocsetManager() {
 #ifdef GRIDLOCK_HAS_QT_SQL
-    if (m_db.isOpen()) {
-        m_db.close();
-    }
+    closeAndRemoveDatabase();
 #endif
 }
+
+#ifdef GRIDLOCK_HAS_QT_SQL
+QSqlDatabase DocsetManager::database() const {
+    if (m_dbConnectionName.isEmpty() || !QSqlDatabase::contains(m_dbConnectionName)) {
+        return QSqlDatabase();
+    }
+    return QSqlDatabase::database(m_dbConnectionName, false);
+}
+
+void DocsetManager::closeAndRemoveDatabase() {
+    if (m_dbConnectionName.isEmpty()) return;
+    const QString connName = m_dbConnectionName;
+    m_dbConnectionName.clear();
+    if (QSqlDatabase::contains(connName)) {
+        {
+            QSqlDatabase db = QSqlDatabase::database(connName, false);
+            if (db.isOpen()) db.close();
+        }
+        QSqlDatabase::removeDatabase(connName);
+    }
+}
+#endif
 
 /**
  * @brief Updates the active docset directory path and re-indexes `.docset` bundles inside it.
@@ -103,7 +131,7 @@ QStringList DocsetManager::loadedDocsetNames() const {
 /**
  * @brief Returns the list of currently mounted `.docset` bundle paths.
  */
-QStringList DocsetManager::getActiveDocsetPaths() const {
+QStringList DocsetManager::activeDocsetPaths() const {
     return m_activeDocsetPaths;
 }
 
@@ -196,35 +224,35 @@ QString DocsetManager::lookupBuiltInManualHtml(const QString& rawSymbol) const {
         return QString();
     }
 
-    // Shared workstation dark-slate HTML wrapper matching #16181d canvas and #1e222a code blocks.
-    // Uses JetBrains Mono for C prototypes and register mappings to align with DisassemblyView.
-    auto formatManPage = [](const QString& title, const QString& category,
-                            const QString& brief, const QString& synopsis,
-                            const QString& paramsHtml, const QString& rankSemantics) {
+    const DocsetThemePalette& tp = m_themePalette;
+    const QString cardStyle = QStringLiteral(
+        "<style>"
+        "body { background-color: %1; color: %2; font-family: %10; font-size: 12px; margin: 0px; padding: 12px 16px; }"
+        ".hdr { background-color: %3; border: 1px solid %4; padding: 6px 10px; margin-bottom: 10px; }"
+        ".title { color: %5; font-family: %11; font-size: 14px; font-weight: bold; }"
+        ".badge { color: %6; font-family: %11; font-size: 11px; }"
+        ".sec { color: %7; font-family: %11; font-size: 11px; font-weight: bold; margin-top: 10px; margin-bottom: 4px; letter-spacing: 0.5px; }"
+        ".code { background-color: %3; border: 1px solid %4; border-left: 3px solid %8; color: %2; font-family: %11; font-size: 11px; padding: 8px 10px; white-space: pre-wrap; margin: 4px 0px; }"
+        ".param { color: %5; font-family: %11; font-weight: bold; }"
+        "p, li { color: %9; line-height: 1.45; margin: 3px 0px; }"
+        "</style>")
+                                  .arg(tp.canvasHex, tp.textHex, tp.surfaceHex, tp.borderHex,
+                                       tp.infoHex, tp.successHex, tp.warningHex, tp.accentHex,
+                                       tp.mutedTextHex)
+                                  .arg(tp.uiFontCss, tp.codeFontCss);
+
+    auto formatManPage = [&cardStyle](const QString& title, const QString& category,
+                                      const QString& brief, const QString& synopsis,
+                                      const QString& paramsHtml, const QString& rankSemantics) {
         return QStringLiteral(
-            "<html><head><style>"
-            "body { background-color: #16181d; color: #d7dae0; font-family: 'Inter', sans-serif; "
-            "font-size: 12px; margin: 0px; padding: 12px 16px; }"
-            ".hdr { background-color: #1e222a; border: 1px solid #2c313a; padding: 6px 10px; "
-            "margin-bottom: 10px; }"
-            ".title { color: #61afef; font-family: 'JetBrains Mono', monospace; font-size: 14px; "
-            "font-weight: bold; }"
-            ".badge { color: #98c379; font-family: 'JetBrains Mono', monospace; font-size: 11px; }"
-            ".sec { color: #e5c07b; font-family: 'JetBrains Mono', monospace; font-size: 11px; "
-            "font-weight: bold; margin-top: 10px; margin-bottom: 4px; letter-spacing: 0.5px; }"
-            ".code { background-color: #1e222a; border: 1px solid #2c313a; border-left: 3px solid #528bff; "
-            "color: #abb2bf; font-family: 'JetBrains Mono', monospace; font-size: 11px; "
-            "padding: 8px 10px; white-space: pre-wrap; margin: 4px 0px; }"
-            ".param { color: #61afef; font-family: 'JetBrains Mono', monospace; font-weight: bold; }"
-            "p, li { color: #abb2bf; line-height: 1.45; margin: 3px 0px; }"
-            "</style></head><body>"
-            "<div class='hdr'><span class='title'>%1</span> &nbsp; <span class='badge'>[%2]</span></div>"
-            "<div class='sec'>NAME</div><p><b>%1</b> &mdash; %3</p>"
-            "<div class='sec'>SYNOPSIS</div><div class='code'>%4</div>"
-            "<div class='sec'>PARAMETERS</div>%5"
-            "<div class='sec'>MPI RANK SEMANTICS &amp; DEBUGGER TELEMETRY</div><p>%6</p>"
+            "<html><head>%1</head><body>"
+            "<div class='hdr'><span class='title'>%2</span> &nbsp; <span class='badge'>[%3]</span></div>"
+            "<div class='sec'>NAME</div><p><b>%2</b> &mdash; %4</p>"
+            "<div class='sec'>SYNOPSIS</div><div class='code'>%5</div>"
+            "<div class='sec'>PARAMETERS</div>%6"
+            "<div class='sec'>MPI RANK SEMANTICS &amp; DEBUGGER TELEMETRY</div><p>%7</p>"
             "</body></html>")
-            .arg(title, category, brief, synopsis, paramsHtml, rankSemantics);
+            .arg(cardStyle, title, category, brief, synopsis, paramsHtml, rankSemantics);
     };
 
     // Match MPI_Init environment initialization routine.
@@ -381,7 +409,7 @@ QString DocsetManager::lookupX86InstructionHtml(const QString& mnemonic) const {
         const char* details;
     };
 
-    static const QMap<QString, X86Info> kDocs = {
+    static const QHash<QString, X86Info> kDocs = {
         {QStringLiteral("mov"), {"MOV — Move Data", "Copies data from source operand to destination operand.", "MOV reg, reg/mem\nMOV reg/mem, reg\nMOV reg/mem, imm", "DEST <- SRC;", "None affected.", "In 64-bit mode, 32-bit register writes zero-extend to 64 bits."}},
         {QStringLiteral("movsd"), {"MOVSD — Move Scalar Double-Precision FP", "Moves 64-bit double-precision FP value between XMM registers or memory.", "MOVSD xmm1, xmm2/m64\nMOVSD m64, xmm1", "DEST[63:0] <- SRC[63:0];", "None affected.", "Scalar SSE2/AVX register transfers."}},
         {QStringLiteral("lea"), {"LEA — Load Effective Address", "Computes effective memory address and places it in destination register.", "LEA reg, [base + index*scale + disp]", "DEST <- EffectiveAddress(SRC);", "None affected.", "Performs fast address arithmetic without modifying EFLAGS."}},
@@ -396,7 +424,7 @@ QString DocsetManager::lookupX86InstructionHtml(const QString& mnemonic) const {
         {QStringLiteral("endbr64"), {"ENDBR64 — Terminate Indirect Branch 64-bit", "Signals indirect branch target for Intel CET shadow stack enforcement.", "ENDBR64", "/* CET verification */", "None affected.", "Hardware control-flow enforcement technology marker."}}
     };
 
-    X86Info info{};
+    X86Info info = {};
     if (kDocs.contains(m)) {
         info = kDocs.value(m);
     } else if (m.startsWith('j')) {
@@ -405,27 +433,46 @@ QString DocsetManager::lookupX86InstructionHtml(const QString& mnemonic) const {
         info = {"x86_64 Instruction", "Standard AMD64 / Intel 64 ISA instruction.", "INSN [operands]", "DEST <- SRC;", "Evaluated per Intel 64 & IA-32 specification.", "Documented in Intel 64 and IA-32 Architectures Manual."};
     }
 
+    const DocsetThemePalette& tp = m_themePalette;
+    const QString style = QStringLiteral(
+        "<style>"
+        "body { background-color: %1; color: %2; font-family: %10; font-size: 12px; margin: 0px; padding: 12px 16px; }"
+        ".hdr { background-color: %3; border: 1px solid %4; padding: 6px 10px; margin-bottom: 10px; }"
+        ".title { color: %5; font-family: %11; font-size: 14px; font-weight: bold; }"
+        ".badge { color: %6; font-family: %11; font-size: 11px; }"
+        ".sec { color: %7; font-family: %11; font-size: 11px; font-weight: bold; margin-top: 10px; margin-bottom: 4px; letter-spacing: 0.5px; }"
+        ".code { background-color: %3; border: 1px solid %4; border-left: 3px solid %8; color: %2; font-family: %11; font-size: 11px; padding: 8px 10px; white-space: pre-wrap; margin: 4px 0px; }"
+        "p, li { color: %9; line-height: 1.45; margin: 3px 0px; }"
+        "</style>")
+                              .arg(tp.canvasHex, tp.textHex, tp.surfaceHex, tp.borderHex,
+                                   tp.infoHex, tp.successHex, tp.warningHex, tp.accentHex,
+                                   tp.mutedTextHex)
+                              .arg(tp.uiFontCss, tp.codeFontCss);
     return QStringLiteral(
-        "<html><head><style>"
-        "body { background-color: #16181d; color: #d7dae0; font-family: 'Inter', sans-serif; "
-        "font-size: 12px; margin: 0px; padding: 12px 16px; }"
-        ".hdr { background-color: #1e222a; border: 1px solid #2c313a; padding: 6px 10px; margin-bottom: 10px; }"
-        ".title { color: #61afef; font-family: 'JetBrains Mono', monospace; font-size: 14px; font-weight: bold; }"
-        ".badge { color: #98c379; font-family: 'JetBrains Mono', monospace; font-size: 11px; }"
-        ".sec { color: #e5c07b; font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: bold; margin-top: 10px; margin-bottom: 4px; letter-spacing: 0.5px; }"
-        ".code { background-color: #1e222a; border: 1px solid #2c313a; border-left: 3px solid #528bff; color: #abb2bf; font-family: 'JetBrains Mono', monospace; font-size: 11px; padding: 8px 10px; white-space: pre-wrap; margin: 4px 0px; }"
-        "p, li { color: #abb2bf; line-height: 1.45; margin: 3px 0px; }"
-        "</style></head><body>"
-        "<div class='hdr'><span class='title'>%1</span> &nbsp; <span class='badge'>[Intel 64 &amp; IA-32 Architectures Software Developer's Manual — Instruction Set Reference]</span></div>"
-        "<div class='sec'>NAME</div><p><b>%2</b> &mdash; %3</p>"
-        "<div class='sec'>SYNOPSIS</div><div class='code'>%4</div>"
-        "<div class='sec'>OPERATION</div><div class='code'>%5</div>"
-        "<div class='sec'>FLAGS AFFECTED</div><p>%6</p>"
-        "<div class='sec'>REGISTER &amp; PIPELINE SEMANTICS</div><p>%7</p>"
+        "<html><head>%1</head><body>"
+        "<div class='hdr'><span class='title'>%2</span> &nbsp; <span class='badge'>[Intel 64 &amp; IA-32 Architectures Software Developer's Manual — Instruction Set Reference]</span></div>"
+        "<div class='sec'>NAME</div><p><b>%3</b> &mdash; %4</p>"
+        "<div class='sec'>SYNOPSIS</div><div class='code'>%5</div>"
+        "<div class='sec'>OPERATION</div><div class='code'>%6</div>"
+        "<div class='sec'>FLAGS AFFECTED</div><p>%7</p>"
+        "<div class='sec'>REGISTER &amp; PIPELINE SEMANTICS</div><p>%8</p>"
         "</body></html>")
-        .arg(QString::fromUtf8(info.title), m.toUpper(), QString::fromUtf8(info.brief),
+        .arg(style, QString::fromUtf8(info.title), m.toUpper(), QString::fromUtf8(info.brief),
              QString::fromUtf8(info.syntax), QString::fromUtf8(info.operation),
              QString::fromUtf8(info.flags), QString::fromUtf8(info.details));
+}
+
+QString DocsetManager::formatSystemManPlainTextHtml(const QString& plainText) const {
+    const QString text = plainText.trimmed();
+    if (text.isEmpty()) return QString();
+    const DocsetThemePalette& tp = m_themePalette;
+    return QStringLiteral(
+        "<html><head><style>"
+        "body { background-color: %1; color: %2; font-family: %4; "
+        "font-size: 11px; margin: 0px; padding: 12px 16px; white-space: pre-wrap; line-height: 1.45; }"
+        "h1, h2, h3 { color: %3; font-family: %4; }"
+        "</style></head><body><pre>%5</pre></body></html>")
+        .arg(tp.canvasHex, tp.textHex, tp.warningHex, tp.codeFontCss, text.toHtmlEscaped());
 }
 
 /**
@@ -440,7 +487,6 @@ QString DocsetManager::lookupSystemManPageHtml(const QString& query) const {
         return QString();
     }
     QProcess proc;
-    // Launch man command with plain text output formatting (-P cat) and `--` option terminator.
     proc.start(QStringLiteral("man"), {QStringLiteral("-P"), QStringLiteral("cat"), QStringLiteral("--"), cleaned});
     if (!proc.waitForFinished(1000)) {
         proc.kill();
@@ -450,17 +496,7 @@ QString DocsetManager::lookupSystemManPageHtml(const QString& query) const {
     if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
         return QString();
     }
-    const QString text = QString::fromUtf8(proc.readAllStandardOutput()).trimmed();
-    // Return empty string if system man page contains no printable content
-    if (text.isEmpty()) {
-        return QString();
-    }
-    return QStringLiteral(
-        "<html><head><style>"
-        "body { background-color: #16181d; color: #d7dae0; font-family: 'JetBrains Mono', monospace; "
-        "font-size: 11px; margin: 0px; padding: 12px 16px; white-space: pre-wrap; line-height: 1.45; }"
-        "h1, h2, h3 { color: #e5c07b; font-family: 'JetBrains Mono', monospace; }"
-        "</style></head><body><pre>%1</pre></body></html>").arg(text.toHtmlEscaped());
+    return formatSystemManPlainTextHtml(QString::fromUtf8(proc.readAllStandardOutput()));
 }
 
 /**
@@ -470,25 +506,29 @@ QString DocsetManager::lookupSystemManPageHtml(const QString& query) const {
  */
 QString DocsetManager::lookupGenericSymbolHtml(const QString& rawSymbol) const {
     const QString sym = normalizeSymbolName(rawSymbol);
-    if (sym.isEmpty()) {
-        return QString();
-    }
+    if (sym.isEmpty()) return QString();
+    const DocsetThemePalette& tp = m_themePalette;
+    const QString style = QStringLiteral(
+        "<style>"
+        "body { background-color: %1; color: %2; font-family: %10; font-size: 12px; margin: 0px; padding: 12px 16px; }"
+        ".hdr { background-color: %3; border: 1px solid %4; padding: 6px 10px; margin-bottom: 10px; }"
+        ".title { color: %5; font-family: %11; font-size: 14px; font-weight: bold; }"
+        ".badge { color: %6; font-family: %11; font-size: 11px; }"
+        ".sec { color: %7; font-family: %11; font-size: 11px; font-weight: bold; margin-top: 10px; margin-bottom: 4px; }"
+        ".code { background-color: %3; border: 1px solid %4; border-left: 3px solid %8; color: %2; font-family: %11; font-size: 11px; padding: 8px 10px; margin: 4px 0px; }"
+        "p, li { color: %9; line-height: 1.45; margin: 3px 0px; }"
+        "</style>")
+                              .arg(tp.canvasHex, tp.textHex, tp.surfaceHex, tp.borderHex,
+                                   tp.infoHex, tp.successHex, tp.warningHex, tp.accentHex,
+                                   tp.mutedTextHex)
+                              .arg(tp.uiFontCss, tp.codeFontCss);
     return QStringLiteral(
-        "<html><head><style>"
-        "body { background-color: #16181d; color: #d7dae0; font-family: 'Inter', sans-serif; "
-        "font-size: 12px; margin: 0px; padding: 12px 16px; }"
-        ".hdr { background-color: #1e222a; border: 1px solid #2c313a; padding: 6px 10px; margin-bottom: 10px; }"
-        ".title { color: #61afef; font-family: 'JetBrains Mono', monospace; font-size: 14px; font-weight: bold; }"
-        ".badge { color: #98c379; font-family: 'JetBrains Mono', monospace; font-size: 11px; }"
-        ".sec { color: #e5c07b; font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: bold; margin-top: 10px; margin-bottom: 4px; }"
-        ".code { background-color: #1e222a; border: 1px solid #2c313a; border-left: 3px solid #528bff; color: #abb2bf; font-family: 'JetBrains Mono', monospace; font-size: 11px; padding: 8px 10px; margin: 4px 0px; }"
-        "p, li { color: #abb2bf; line-height: 1.45; margin: 3px 0px; }"
-        "</style></head><body>"
-        "<div class='hdr'><span class='title'>%1</span> &nbsp; <span class='badge'>[ELF64 Symbol Reference]</span></div>"
-        "<div class='sec'>IDENTIFIER</div><p><b>%1</b> &mdash; Dynamic or static symbol token in active binary target.</p>"
-        "<div class='sec'>PROTOTYPE</div><div class='code'>/* Symbol Identifier: %1 */\nextern void* %1;</div>"
+        "<html><head>%1</head><body>"
+        "<div class='hdr'><span class='title'>%2</span> &nbsp; <span class='badge'>[ELF64 Symbol Reference]</span></div>"
+        "<div class='sec'>IDENTIFIER</div><p><b>%2</b> &mdash; Dynamic or static symbol token in active binary target.</p>"
+        "<div class='sec'>PROTOTYPE</div><div class='code'>/* Symbol Identifier: %2 */\nextern void* %2;</div>"
         "<div class='sec'>CALLING CONVENTION</div><p>System V AMD64 ABI (Integer: RDI, RSI, RDX, RCX, R8, R9 | Return: RAX).</p>"
-        "</body></html>").arg(sym.toHtmlEscaped());
+        "</body></html>").arg(style, sym.toHtmlEscaped());
 }
 
 } // namespace gridlock::core

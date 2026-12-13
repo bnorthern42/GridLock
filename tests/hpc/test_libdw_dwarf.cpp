@@ -3,6 +3,8 @@
  * @brief Headless QTest suite for optional elfutils libdw DWARF 4/5 line lookup, inline chains, and struct layout.
  */
 
+#include <limits>
+
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
@@ -27,6 +29,7 @@ class TestLibdwDwarf : public QObject {
 
 private slots:
     void testDwarfLineLookupInlineChainAndStructLayout();
+    void testTypeNameAllowlistAndBitfieldBounds();
 };
 
 void TestLibdwDwarf::testDwarfLineLookupInlineChainAndStructLayout() {
@@ -238,7 +241,8 @@ void TestLibdwDwarf::testDwarfLineLookupInlineChainAndStructLayout() {
     QVERIFY2(objdumpAddr != 0ULL, "objdump --dwarf=decodedline fallback must resolve source line 25");
 
     const StructLayoutReport gdbFallbackRep =
-        DwarfStructLayoutAnalyzer::analyzeStructFromBinary(structBin, QStringLiteral("HaloParticle"), 4000, false);
+        DwarfStructLayoutAnalyzer::analyzeStructFromBinary(structBin, QStringLiteral("HaloParticle"),
+                                                           std::chrono::milliseconds(4000), false);
     if (!QStandardPaths::findExecutable(QStringLiteral("gdb")).isEmpty()) {
         QVERIFY2(gdbFallbackRep.isValid(), qPrintable(gdbFallbackRep.errorMessage));
         QCOMPARE(gdbFallbackRep.totalSize, static_cast<size_t>(72));
@@ -259,6 +263,43 @@ void TestLibdwDwarf::testDwarfLineLookupInlineChainAndStructLayout() {
             DwarfStructLayoutAnalyzer::analyzeStructFromBinary(stripBin, QStringLiteral("HaloParticle"));
         QVERIFY(!strippedRep.isValid());
     }
+}
+
+void TestLibdwDwarf::testTypeNameAllowlistAndBitfieldBounds() {
+    // 1. Type names containing newlines, shell metacharacters, or leading '-' are rejected before spawning gdb.
+    for (const QString& badType : {QStringLiteral("Foo\nshell id"),
+                                   QStringLiteral("Foo; shell id"),
+                                   QStringLiteral("Foo`id`"),
+                                   QStringLiteral("-ex shell id")}) {
+        const StructLayoutReport rep =
+            DwarfStructLayoutAnalyzer::analyzeStructFromBinary(QStringLiteral("/bin/sh"), badType,
+                                                               std::chrono::milliseconds(1000), false);
+        QVERIFY(!rep.isValid());
+        QVERIFY(rep.errorMessage.contains(QStringLiteral("Invalid C/C++ type identifier")));
+    }
+
+    // 2. Out-of-range bitfield offsets (< 0 or >= 64) and offset overflows return "<out of range>" without UB.
+    const QByteArray bytes(8, '\xFF');
+    StructFieldLayout bfHigh;
+    bfHigh.name = QStringLiteral("bad_high");
+    bfHigh.typeName = QStringLiteral("unsigned int");
+    bfHigh.byteOffset = 0;
+    bfHigh.byteSize = 4;
+    bfHigh.isBitfield = true;
+    bfHigh.bitOffset = 64;
+    bfHigh.bitWidth = 3;
+    QCOMPARE(DwarfStructLayoutAnalyzer::decodeFieldValue(bfHigh, bytes, 0), QStringLiteral("<out of range>"));
+
+    StructFieldLayout bfNeg = bfHigh;
+    bfNeg.bitOffset = -1;
+    QCOMPARE(DwarfStructLayoutAnalyzer::decodeFieldValue(bfNeg, bytes, 0), QStringLiteral("<out of range>"));
+
+    StructFieldLayout overflowOff;
+    overflowOff.name = QStringLiteral("overflow");
+    overflowOff.typeName = QStringLiteral("uint32_t");
+    overflowOff.byteOffset = std::numeric_limits<size_t>::max() - 2;
+    overflowOff.byteSize = 4;
+    QCOMPARE(DwarfStructLayoutAnalyzer::decodeFieldValue(overflowOff, bytes, 8), QStringLiteral("<out of range>"));
 }
 
 QTEST_MAIN(TestLibdwDwarf)

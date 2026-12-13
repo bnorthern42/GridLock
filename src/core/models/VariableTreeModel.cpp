@@ -21,6 +21,7 @@
 #include "../hpc/gdb/GdbMiParser.hpp"
 #include "../managers/ThemeManager.hpp"
 #include "VariableFormatters.hpp"
+#include <algorithm>
 
 namespace gridlock {
 
@@ -92,11 +93,17 @@ QModelIndex VariableTreeModel::parent(const QModelIndex& child) const {
 }
 
 int VariableTreeModel::rowCount(const QModelIndex& parent) const {
+    if (parent.isValid() && parent.column() > 0) {
+        return 0;
+    }
     VariableNode* node = getNode(parent);
     return static_cast<int>(node->children.size());
 }
 
 bool VariableTreeModel::hasChildren(const QModelIndex& parent) const {
+    if (parent.isValid() && parent.column() > 0) {
+        return false;
+    }
     VariableNode* node = getNode(parent);
     if (!node) {
         return false;
@@ -136,7 +143,11 @@ QVariant VariableTreeModel::data(const QModelIndex& index, int role) const {
     } else if (role == Qt::BackgroundRole || role == Qt::ForegroundRole || role == Qt::ToolTipRole) {
         const QString expr = buildExpressionPath(node);
         const QString key = expr.isEmpty() ? node->name : expr;
-        const bool mutated = m_previousValues.contains(key) && m_previousValues.value(key) != node->value;
+        const bool isContainerOrStatus = node->type == QLatin1String("group") ||
+                                         node->type == QLatin1String("assembly") ||
+                                         node->type == QLatin1String("status");
+        const bool mutated = !isContainerOrStatus && m_previousValues.contains(key) &&
+                             m_previousValues.value(key) != node->value;
         if (role == Qt::BackgroundRole) return mutated ? QVariant(QColor("#f38ba8")) : QVariant();
         if (role == Qt::ForegroundRole) return mutated ? QVariant(QColor("#1e1e2e")) : QVariant();
         return models::formatVariableTooltip(key, node->type, node->value, mutated, m_previousValues.value(key));
@@ -144,20 +155,38 @@ QVariant VariableTreeModel::data(const QModelIndex& index, int role) const {
     return QVariant();
 }
 
+namespace {
+
+bool isReadOnlyVariableNode(const VariableNode* node, const VariableNode* root) {
+    if (!node || node == root) return true;
+    if (node->isSynthetic) return true;
+    if (node->type == QLatin1String("status") || node->type == QLatin1String("group") ||
+        node->type == QLatin1String("assembly")) return true;
+    if (node->name == QLatin1String("public") || node->name == QLatin1String("private") ||
+        node->name == QLatin1String("protected")) {
+        return true;
+    }
+    for (const VariableNode* cur = node; cur && cur != root; cur = cur->parent) {
+        if (cur->hasVisualizerOverride) return true;
+    }
+    return false;
+}
+
+}  // namespace
+
 Qt::ItemFlags VariableTreeModel::flags(const QModelIndex& index) const {
     if (!index.isValid()) return Qt::NoItemFlags;
-    Qt::ItemFlags f = QAbstractItemModel::flags(index);
+    const Qt::ItemFlags f = QAbstractItemModel::flags(index);
     const VariableNode* node = getNode(index);
-    if (index.column() == 1 && node && node != m_rootNode.get() && !isCompositeVariable(node) && node->children.empty()) {
-        f |= Qt::ItemIsEditable;
-    }
-    return f;
+    const bool editable = (index.column() == 1 && !isReadOnlyVariableNode(node, m_rootNode.get()) &&
+                           !isCompositeVariable(node) && node->children.empty());
+    return editable ? (f | Qt::ItemIsEditable) : f;
 }
 
 bool VariableTreeModel::setData(const QModelIndex& index, const QVariant& value, int role) {
     if (!index.isValid() || index.column() != 1 || role != Qt::EditRole) return false;
     VariableNode* node = getNode(index);
-    if (!node || node == m_rootNode.get() || node->type == QLatin1String("status") ||
+    if (isReadOnlyVariableNode(node, m_rootNode.get()) ||
         isCompositeVariable(node) || !node->children.empty()) return false;
     const QString newVal = value.toString().trimmed();
     if (newVal.isEmpty() || newVal == node->value.trimmed()) return false;
@@ -165,8 +194,9 @@ bool VariableTreeModel::setData(const QModelIndex& index, const QVariant& value,
     if (fullExpr.isEmpty()) return false;
     m_previousValues[fullExpr] = node->value;
     node->value = newVal;
-    const int rank = qMax(0, m_currentRankId);
-    emit dataChanged(index, index, {Qt::DisplayRole, Qt::EditRole, Qt::BackgroundRole, Qt::ForegroundRole, Qt::ToolTipRole});
+    const int rank = (std::max)(0, m_currentRankId);
+    emit dataChanged(index.siblingAtColumn(0), index.siblingAtColumn(2),
+                     {Qt::DisplayRole, Qt::EditRole, Qt::BackgroundRole, Qt::ForegroundRole, Qt::ToolTipRole});
     emit variableEditRequested(rank, fullExpr, newVal);
     if (m_coordinator) m_coordinator->writeVariableValue(rank, fullExpr, newVal);
     return true;
@@ -182,7 +212,7 @@ QVariant VariableTreeModel::headerData(int section, Qt::Orientation orientation,
 }
 
 bool VariableTreeModel::canFetchMore(const QModelIndex& parent) const {
-    if (!parent.isValid()) {
+    if (!parent.isValid() || parent.column() > 0) {
         return false;
     }
     VariableNode* node = getNode(parent);
@@ -191,7 +221,7 @@ bool VariableTreeModel::canFetchMore(const QModelIndex& parent) const {
 }
 
 void VariableTreeModel::fetchMore(const QModelIndex& parent) {
-    if (!parent.isValid()) {
+    if (!parent.isValid() || parent.column() > 0) {
         return;
     }
     VariableNode* node = getNode(parent);
@@ -226,8 +256,76 @@ QString VariableTreeModel::expressionPath(const QModelIndex& index) const {
     return buildExpressionPath(getNode(index));
 }
 
+bool VariableTreeModel::isSyntheticNode(const QModelIndex& index) const {
+    if (!index.isValid()) return false;
+    const VariableNode* node = getNode(index);
+    return node && node != m_rootNode.get() && node->isSynthetic;
+}
+
+uint64_t VariableTreeModel::memoryAddressForIndex(const QModelIndex& index) const {
+    if (!index.isValid()) return 0ULL;
+    const VariableNode* node = getNode(index);
+    return (node && node != m_rootNode.get()) ? static_cast<uint64_t>(node->memoryBaseAddress) : 0ULL;
+}
+
+int VariableTreeModel::dwarfLocalCount() const {
+    if (!m_rootNode) return 0;
+    int count = 0;
+    for (const auto& ch : m_rootNode->children) {
+        if (ch && !ch->isSynthetic && ch->type != QLatin1String("status")) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+bool VariableTreeModel::hasAssemblyInspectionGroup() const {
+    return assemblyInspectionRootIndex().isValid();
+}
+
+QModelIndex VariableTreeModel::assemblyInspectionRootIndex() const {
+    if (!m_rootNode) return QModelIndex();
+    for (size_t i = 0; i < m_rootNode->children.size(); ++i) {
+        if (m_rootNode->children[i] && m_rootNode->children[i]->isSynthetic) {
+            return createIndex(static_cast<int>(i), 0, m_rootNode->children[i].get());
+        }
+    }
+    return QModelIndex();
+}
+
+void VariableTreeModel::clearAssemblyInspectionGroup() {
+    setAssemblyInspectionGroup(nullptr);
+}
+
+void VariableTreeModel::setAssemblyInspectionGroup(std::unique_ptr<VariableNode> syntheticRoot) {
+    if (!m_rootNode) return;
+    int existingRow = -1;
+    for (size_t i = 0; i < m_rootNode->children.size(); ++i) {
+        if (m_rootNode->children[i] && m_rootNode->children[i]->isSynthetic) {
+            existingRow = static_cast<int>(i);
+            break;
+        }
+    }
+    if (existingRow >= 0) {
+        storePreviousValues(m_rootNode->children[static_cast<size_t>(existingRow)].get());
+        beginRemoveRows(QModelIndex(), existingRow, existingRow);
+        m_rootNode->children.erase(m_rootNode->children.begin() + existingRow);
+        m_rootNode->numChildren = static_cast<int>(m_rootNode->children.size());
+        endRemoveRows();
+    }
+    if (syntheticRoot) {
+        syntheticRoot->parent = m_rootNode.get();
+        syntheticRoot->isSynthetic = true;
+        const int insertRow = static_cast<int>(m_rootNode->children.size());
+        beginInsertRows(QModelIndex(), insertRow, insertRow);
+        m_rootNode->children.push_back(std::move(syntheticRoot));
+        m_rootNode->numChildren = static_cast<int>(m_rootNode->children.size());
+        endInsertRows();
+    }
+}
+
 void VariableTreeModel::loadLocals(int rankId) {
-    QMap<QString, QString> preservedPrev;
+    QHash<QString, QString> preservedPrev;
     if (m_currentRankId == rankId) {
         storePreviousValues(m_rootNode.get());
         preservedPrev = m_previousValues;
@@ -262,6 +360,40 @@ void VariableTreeModel::setTypeVisualizerResolver(TypeVisualizerResolver resolve
     refreshCustomVisualizers();
 }
 
+void VariableTreeModel::unregisterSubtreeDescendants(VariableNode* node) {
+    if (!node || node->children.empty()) return;
+    QSet<VariableNode*> removedNodes;
+    QSet<QString> removedVarobjs;
+    std::function<void(VariableNode*)> collect = [&](VariableNode* parent) {
+        for (const auto& child : parent->children) {
+            if (!child) continue;
+            VariableNode* raw = child.get();
+            removedNodes.insert(raw);
+            if (!raw->varobjName.isEmpty()) removedVarobjs.insert(raw->varobjName);
+            m_pendingChildFetches.remove(raw);
+            collect(raw);
+        }
+    };
+    collect(node);
+    if (removedNodes.isEmpty() && removedVarobjs.isEmpty()) return;
+
+    for (auto it = m_varobjToNode.begin(); it != m_varobjToNode.end();) {
+        if (removedNodes.contains(it.value()) || removedVarobjs.contains(it.key())) {
+            removedVarobjs.insert(it.key());
+            it = m_varobjToNode.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (auto it = m_evalTokenToVarobj.begin(); it != m_evalTokenToVarobj.end();) {
+        if (removedVarobjs.contains(it.value())) {
+            it = m_evalTokenToVarobj.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
 void VariableTreeModel::applyVisualizerToNode(VariableNode* node) {
     if (!node || node == m_rootNode.get() || node->type == QLatin1String("status")) return;
     if (!node->hasVisualizerOverride) {
@@ -270,10 +402,11 @@ void VariableTreeModel::applyVisualizerToNode(VariableNode* node) {
     }
     if (m_typeVisualizerResolver) {
         const auto vis = m_typeVisualizerResolver(
-            qMax(0, m_currentRankId), node->name, buildExpressionPath(node),
+            (std::max)(0, m_currentRankId), node->name, buildExpressionPath(node),
             node->type, node->rawValue, static_cast<uint64_t>(node->memoryBaseAddress));
         if (vis.matched) {
             node->value = vis.summary;
+            unregisterSubtreeDescendants(node);
             node->children.clear();
             node->children.reserve(static_cast<size_t>(vis.children.size()));
             for (const auto& ch : vis.children) {
@@ -291,6 +424,7 @@ void VariableTreeModel::applyVisualizerToNode(VariableNode* node) {
     if (node->hasVisualizerOverride) {
         node->value = node->rawValue;
         node->numChildren = node->rawNumChildren;
+        unregisterSubtreeDescendants(node);
         node->children.clear();
         node->childrenLoaded = false;
         node->hasVisualizerOverride = false;
@@ -414,6 +548,7 @@ void VariableTreeModel::onLocalsUpdated(int rankId, int parentVarRef, const QJso
         }
         m_rootNode->numChildren = static_cast<int>(m_rootNode->children.size());
         endResetModel();
+        emit topLevelLocalsResolved(rankId, dwarfLocalCount());
     } else {
         const QModelIndex parentIdx = getIndexForNode(targetParent);
         if (!stagedNodes.empty()) {
@@ -569,13 +704,18 @@ void VariableTreeModel::handleGdbOutput(int rankId, const QString& output) {
 }
 
 void VariableTreeModel::onStackVariableNamesListed(int rankId, const QStringList& names) {
-    if (rankId != m_currentRankId || !m_coordinator) return;
+    if (rankId != m_currentRankId) return;
     m_updateCounter++;
+    int validCount = 0;
     for (const QString& name : names) {
         if (name.isEmpty() || name.contains(QStringLiteral("@entry"))) continue;
-        const QString varName = QStringLiteral("var_%1_%2").arg(m_updateCounter).arg(name);
-        m_coordinator->createVariableObject(m_currentRankId, varName, name);
+        ++validCount;
+        if (m_coordinator) {
+            const QString varName = QStringLiteral("var_%1_%2").arg(m_updateCounter).arg(name);
+            m_coordinator->createVariableObject(m_currentRankId, varName, name);
+        }
     }
+    emit topLevelLocalsResolved(rankId, validCount);
 }
 
 void VariableTreeModel::onVariableObjectCreated(int rankId,
@@ -599,7 +739,7 @@ void VariableTreeModel::onVariableObjectCreated(int rankId,
     }
     if (targetNode) {
         targetNode->varobjName = varobjName;
-        targetNode->numChildren = std::max(targetNode->numChildren, numChildren);
+        targetNode->numChildren = (std::max)(targetNode->numChildren, numChildren);
         if (!type.isEmpty() && (targetNode->type.isEmpty() || targetNode->type == QLatin1String("compound"))) {
             targetNode->type = type;
         }
@@ -614,14 +754,21 @@ void VariableTreeModel::onVariableObjectCreated(int rankId,
         const QModelIndex idx = getIndexForNode(targetNode);
         if (idx.isValid()) emit dataChanged(idx, idx.siblingAtColumn(2));
     } else {
-        const int newRow = static_cast<int>(m_rootNode->children.size());
+        int newRow = static_cast<int>(m_rootNode->children.size());
+        for (size_t i = 0; i < m_rootNode->children.size(); ++i) {
+            if (m_rootNode->children[i] && m_rootNode->children[i]->isSynthetic) {
+                newRow = static_cast<int>(i);
+                break;
+            }
+        }
         beginInsertRows(QModelIndex(), newRow, newRow);
         targetNode = new VariableNode(symbolName, type, value, varobjName, numChildren, 0, m_rootNode.get());
         if (isCompositeVariable(targetNode) && targetNode->numChildren == 0) {
             targetNode->numChildren = 1;
         }
         applyVisualizerToNode(targetNode);
-        m_rootNode->children.push_back(std::unique_ptr<VariableNode>(targetNode));
+        m_rootNode->children.insert(m_rootNode->children.begin() + newRow, std::unique_ptr<VariableNode>(targetNode));
+        m_rootNode->numChildren = static_cast<int>(m_rootNode->children.size());
         m_varobjToNode[varobjName] = targetNode;
         m_createdVarobjs.append(varobjName);
         endInsertRows();

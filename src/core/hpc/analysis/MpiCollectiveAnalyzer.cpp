@@ -131,18 +131,18 @@ MpiCollectiveAnalyzer::MpiCollectiveAnalyzer(::IBackendCoordinator* coordinator,
 void MpiCollectiveAnalyzer::setCoordinator(::IBackendCoordinator* coordinator) {
   if (m_coordinator == coordinator) return;
   if (m_coordinator) {
-    QObject::disconnect(m_coordinator, nullptr, this, nullptr);
+    QObject::disconnect(m_coordinator.data(), nullptr, this, nullptr);
   }
   m_coordinator = coordinator;
   reset();
   if (!m_coordinator) return;
 
-  connect(m_coordinator, &::IBackendCoordinator::stackTraceUpdated,
+  connect(m_coordinator.data(), &::IBackendCoordinator::stackTraceUpdated,
           this, &MpiCollectiveAnalyzer::updateRankBacktrace);
-  if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
+  if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator.data())) {
     connect(gdb, &gridlock::GdbRankCoordinator::rankStateChanged,
             this, &MpiCollectiveAnalyzer::updateRankExecutionState);
-  } else if (auto* dap = dynamic_cast<DapCoordinator*>(m_coordinator)) {
+  } else if (auto* dap = dynamic_cast<DapCoordinator*>(m_coordinator.data())) {
     connect(dap, &DapCoordinator::stateChanged, this, [this](SessionState st) {
       if (st == SessionState::Running || st == SessionState::Disconnected) reset();
     });
@@ -349,15 +349,14 @@ void MpiCollectiveAnalyzer::updateRankBacktrace(int rankId, const QVector<StackF
 
 void MpiCollectiveAnalyzer::updateRankExecutionState(int rankId, const gridlock::RankState& state) {
   if (rankId < 0) return;
-  const QString s = state.currentState.trimmed().toLower();
-  if (s == QLatin1String("idle") || s == QLatin1String("exited")) {
+  if (state.isIdle() || state.isExited()) {
     auto& entry = m_ranks[rankId];
     entry = RankCollectiveState{};
     entry.rank = rankId;
     entry.isActive = false;
     recomputeAlignment();
     emit collectiveAlignmentUpdated();
-  } else if (s == QLatin1String("running")) {
+  } else if (state.isRunning()) {
     auto& entry = m_ranks[rankId];
     entry = RankCollectiveState{};
     entry.rank = rankId;
@@ -466,6 +465,9 @@ QVector<RankCollectiveState> MpiCollectiveAnalyzer::rankStates() const {
       out.append(it.value());
     }
   }
+  std::sort(out.begin(), out.end(), [](const RankCollectiveState& a, const RankCollectiveState& b) {
+    return a.rank < b.rank;
+  });
   return out;
 }
 
@@ -484,7 +486,7 @@ bool MpiCollectiveAnalyzer::shouldGuardSingleRankContinue(int targetRank,
   for (auto it = m_ranks.cbegin(); it != m_ranks.cend(); ++it) {
     if (it.value().isActive) ++activeCount;
   }
-  if (std::max(procCount, activeCount) <= 1) return false;
+  if ((std::max)(procCount, activeCount) <= 1) return false;
 
   const auto it = m_ranks.constFind(targetRank);
   if (it == m_ranks.constEnd()) return false;

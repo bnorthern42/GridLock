@@ -1,6 +1,6 @@
 # GridLock
 
-*A native, zero-license IDE for C/C++, Fortran, and scientific computing — built from the ground up with parallel and distributed programming as a first-class citizen.*
+*A native, zero-license IDE for C/C++, Fortran, x86/ARM Assembly, and scientific computing — built from the ground up with parallel and distributed programming as a first-class citizen.*
 
 [![release v0.14.2](https://img.shields.io/badge/release-v0.14.2-brightgreen?style=flat-square)](https://github.com/bnorthern42/GridLock/releases)
 [![docs](https://img.shields.io/badge/docs-GitHub%20Pages-0ea5e9?style=flat-square)](https://bnorthern42.github.io/GridLock/)
@@ -54,7 +54,7 @@ GridLock unifies editing, building, parallel debugging, memory analysis, and bin
 - **Signal Disposition, Execution Scope & Per-Rank CoW Checkpoints:** Configure POSIX `Stop`/`Print`/`Pass` matrices, GDB `scheduler-locking`, and per-rank Copy-on-Write `fork` checkpoints with honest `Not Evaluated` pre-attach safety checks, `/proc/[pid]/fd` + `/proc/[pid]/maps` hazard scanning, and bounded rolling retention caps for periodic event-triggered snapshots.
 
 ### 4. Binary Analysis, Scientific Visualization & LuaJIT Extensibility
-- **Deterministic `SOURCE | DEBUG | BINARY` Perspectives (`Alt+1..3`):** Clean three-mode perspective switching (`SOURCE`, `DEBUG`, `BINARY`) with automatic `[ASM STEP]` sourceless frame stepping, 2D Control Flow Graphs (`Space`), pseudo-C decompiler, SysV AMD64 ABI argument decoding (`rdi..r9`, `xmm0..xmm7`) with one-click `Cast Address as Type...`, and validated binary patching (`Alt+P`).
+- **Deterministic `SOURCE | DEBUG | BINARY` Perspectives (`Alt+1..3`) & First-Class x86/ARM Assembly Debugging:** Clean three-mode perspective switching (`SOURCE`, `DEBUG`, `BINARY`) with single-file `.s`/`.S`/`.asm` builds (`-g -no-pie`, automatic `-nostartfiles` for `_start`, GNU `as` diagnostics), automatic `Disassembly` + `Registers` + `Memory View ($rsp/$sp)` focus and instruction-level `[ASM STEP]` (`stepi`/`nexti`), synthetic `[Registers & ELF Symbols]` inspection in the `Variables` dock, 2D Control Flow Graphs (`Space`), pseudo-C decompiler, SysV AMD64 ABI argument decoding (`rdi..r9`, `xmm0..xmm7`) with one-click `Cast Address as Type...`, and validated binary patching (`Alt+P`).
 - **Memory & Scientific Visualization:** Fast `process_vm_readv` hex/ASCII diffing, DWARF struct layout & 64-byte cache-line padding inspector, `(StructType*)0x...` typed overlays, `LD_PRELOAD` heap-caller profiling, multi-rank 1D/2D/3D array & tensor plotting (`Ctrl+Alt+G`), topological pointer graphs, and a 64-bit programmer's calculator (`Ctrl+Alt+C`).
 - **Modular Plugin ABI v2.0 & LuaJIT Host:** Pure-C99 ABI (`include/gridlock/plugin_*.h`, `0x00020000u`) with C++23 and optional Lua/LuaJIT (`libgridlock_lua.so`, `-Dlua=auto`) exposing `gl.buf`, `gl.marks`, `gl.dbg` / `gl.mpi` (`eval`, `add_breakpoint`, `event_points`, `add_event_point`, `collectives`, `queues`, `send_mi_async`), `gl.editor` (`vim_mode`), `gl.ui`, `gl.keymap`, `gl.autocmd`, and a live Plugin Playground (`-Dplugin_playground=true`).
 
@@ -128,6 +128,7 @@ Browse the full [Screenshot Gallery](docs/Gallery.md) for checkpoints, signals, 
 | **C** | First-class | GCC, Clang, Intel `icx`; multi-rank MPI debugging, `T[N]` introspection, row-major array plotting, and pointer graphs. |
 | **C++** | First-class | GCC, Clang, Intel `icpx`; STL introspection (`std::array`, `std::vector`, `std::span`, `std::valarray`), `libstdc++` pretty-printers, and `clangd` LSP. |
 | **Fortran** | First-class | GFortran, Intel `ifx`; automatic frame detection, 1-based inclusive slicing (`arr(1:16)`, `mat(2:5, 1:4)`), bounds parsing, and column-major heatmaps ([Fortran + OpenMP Tutorial](docs/Tutorial-Fortran-OpenMP.md)). |
+| **Assembly (`x86_64`, `i386`, `AArch64`, `ARM`)** | First-class | GCC/Clang/GNU `as`; single-file `.s`/`.S`/`.asm` builds (`-g -no-pie`, automatic `-nostartfiles` for `_start`, `mpicc -g` for MPI assembly, assembler diagnostics), automatic `Disassembly`/`Registers`/`MemView ($rsp/$sp)` focus, instruction-level stepping (`stepi`/`nexti`), and `[Registers & ELF Symbols]` inspection in **Variables** ([x86-64 Assembly Tutorial](docs/Tutorials-Walkthrough.md#tutorial-9-x86-64-assembly-registers--stack-inspection-tutorialx86_64_asm_demos)). |
 | **Rust, Zig, Odin** | Experimental | Standard DWARF debugging via `rustc`/`cargo` (`rsmpi`), `zig build -Doptimize=Debug -fllvm`, and `odin build . -debug`. |
 
 **Backends & Platforms:** GDB `10+` (`GDB/MI3`), `cuda-gdb`, `rocgdb`, LLDB (`lldb-dap`); OpenMPI, MPICH, and OpenMP; native Linux Wayland, X11, and `--headless` offscreen mode.
@@ -173,8 +174,28 @@ All pages in `docs/` are mirrored automatically to the [GridLock GitHub Wiki](ht
 
 ## Building from Source
 
+### Quick Install (Interactive TUI or CLI)
+
+```bash
+git clone --recurse-submodules https://github.com/bnorthern42/GridLock.git
+cd GridLock
+
+# Interactive TUI installer (auto-detects gum / whiptail, or pure-Bash ANSI fallback):
+./scripts/install.sh
+
+# Non-interactive installs (CI, Docker, HPC scripts):
+./scripts/install.sh --yes --preset workstation --prefix ~/.local
+./scripts/install.sh --yes --build-system cmake --mode lite --without-playground --prefix ~/.local
+./scripts/install.sh --yes --preset hpc --spack --prefix /opt/gridlock
+
+# Replay saved build configuration, run toolchain health checks, or uninstall:
+./scripts/install.sh --upgrade
+./scripts/install.sh --doctor
+./scripts/install.sh --uninstall --prefix ~/.local
+```
+
 <details>
-<summary><strong>Build from Source (Meson + Ninja)</strong></summary>
+<summary><strong>Manual Build from Source (Meson + Ninja)</strong></summary>
 
 **Prerequisites:** GCC `13+`, Clang `17+`, or Intel `icpx` `2024+` (C++23); Meson `>= 1.3.0` and Ninja; Qt 6 (`Core`, `Gui`, `Widgets`, `Network`, `Sql`, `Concurrent`, optional `Svg` via `-Dsvg=auto`, `Test` for tests, optional `qtermwidget6` via `-Dqtermwidget=auto`); `Qt-Advanced-Stylesheets` submodule; GDB `>= 10.0`; OpenMPI or MPICH.
 

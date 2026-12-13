@@ -9,6 +9,9 @@
  */
 
 #include "MainWindow.hpp"
+#include "../docks/ExecutionControlDock.hpp"
+#include "../views/memory/RegisterView.hpp"
+#include "../../core/plugins/loader/PluginManager.hpp"
 
 #include <algorithm>
 #include <memory>
@@ -18,6 +21,7 @@
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QFrame>
+#include <QInputDialog>
 #include <QKeySequence>
 #include <QLabel>
 #include <QLayout>
@@ -43,6 +47,7 @@
 #include <QVBoxLayout>
 
 #include "../../core/hpc/analysis/DeadlockAnalyzer.hpp"
+#include "../../core/hpc/analysis/MpiQueueAnalyzer.hpp"
 #include "../../core/hpc/IBackendCoordinator.hpp"
 #include "../../core/managers/DocsetManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
@@ -68,6 +73,7 @@
 #include "../widgets/mpi/MpiNetworkLogWidget.hpp"
 #include "../widgets/explorer/ProjectExplorerWidget.hpp"
 #include "../widgets/ReferenceManualWidget.hpp"
+#include <utility>
 
 namespace gridlock::ui {
 
@@ -97,16 +103,12 @@ void MainWindow::harmonizeBottomConsoleTabs() {
         }
     }
 
-    // 3. Enforce zero-gutter outer margins, compact <= 22px controls, and borderless frames on all tabs.
+    // 3. Enforce zero-gutter outer margins and borderless frames on all bottom console tabs.
     for (int i = 0; i < m_bottomTabs->count(); ++i) {
         QWidget* page = m_bottomTabs->widget(i);
         if (!page) continue;
         page->setContentsMargins(0, 0, 0, 0);
         if (QLayout* pl = page->layout()) { pl->setContentsMargins(0, 0, 0, 0); pl->setSpacing(0); }
-        for (auto* b : page->findChildren<QPushButton*>()) if (b->maximumHeight() > 24) b->setFixedHeight(22);
-        for (auto* e : page->findChildren<QLineEdit*>()) if (e->maximumHeight() > 24) e->setFixedHeight(22);
-        for (auto* c : page->findChildren<QComboBox*>()) if (c->maximumHeight() > 24) c->setFixedHeight(22);
-        for (auto* s : page->findChildren<QSpinBox*>()) if (s->maximumHeight() > 24) s->setFixedHeight(22);
         for (auto* f : page->findChildren<QFrame*>()) {
             if (qobject_cast<QPlainTextEdit*>(f) || qobject_cast<QTextEdit*>(f) ||
                 qobject_cast<QTextBrowser*>(f) || qobject_cast<QListWidget*>(f) ||
@@ -124,7 +126,16 @@ void MainWindow::harmonizeBottomConsoleTabs() {
         if (m_coordinator) m_coordinator->registerWatchVariable(trimmed);
     };
     if (m_expressionEvaluatorWidget) connect(m_expressionEvaluatorWidget, &ExpressionEvaluatorWidget::watchExpressionRequested, this, addPromotedWatch);
-    if (m_variablesDockWidget) connect(m_variablesDockWidget, &gridlock::VariablesDockWidget::watchExpressionRequested, this, addPromotedWatch);
+    if (m_variablesDockWidget) {
+        connect(m_variablesDockWidget, &gridlock::VariablesDockWidget::watchExpressionRequested, this, addPromotedWatch);
+        connect(m_variablesDockWidget, &gridlock::VariablesDockWidget::openMemoryAtAddressRequested, this,
+                [this](uint64_t addr) {
+                    if (!m_memView || addr == 0ULL) return;
+                    m_memView->setPinnedWatchAddress(true);
+                    (void)m_memView->seekToAddress(addr);
+                    activateBottomTab(m_memView);
+                });
+    }
     if (m_disassemblyView) {
         connect(m_disassemblyView, &DisassemblyView::documentationRequested, this, &MainWindow::lookupSymbolDocumentation);
         connect(m_disassemblyView, &DisassemblyView::seekInMemoryViewRequested, this, [this](uint64_t addr) {
@@ -158,53 +169,31 @@ void MainWindow::harmonizeBottomConsoleTabs() {
             "#bottomToolWindowRail { background: %1; border-right: 1px solid %2; }"
             "#bottomToolWindowRail QToolButton { background: transparent; color: %3; border: 1px solid transparent; border-radius: 4px; min-width: 28px; max-width: 28px; min-height: 28px; max-height: 28px; padding: 2px; margin: 0px; }"
             "#bottomToolWindowRail QToolButton:hover { background: %4; color: %5; border: 1px solid %2; }"
-            "#bottomToolWindowRail QToolButton:checked { background: %4; color: %6; border: 1px solid %6; border-left: 2px solid %6; }")
+            "#bottomToolWindowRail QToolButton:checked { background: %4; color: %6; border: 1px solid %6; border-left: 2px solid %6; }"
+            "#bottomToolWindowRail QToolButton:focus { border: 1.5px solid %6; outline: none; }")
                 .arg(pal.headerHex, pal.borderHex, pal.mutedTextHex, pal.canvasHex, pal.textHex, pal.accentHex));
         auto* railLayout = new QVBoxLayout(m_bottomToolRail);
         railLayout->setContentsMargins(3, 4, 3, 4); railLayout->setSpacing(4);
 
-        auto makeRailIcon = [](int kind) -> QIcon {
-            QPixmap px(16, 16); px.fill(Qt::transparent);
-            QPainter p(&px); p.setRenderHint(QPainter::Antialiasing, true);
-            QPen pen(QColor(0xd7, 0xda, 0xe0), 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-            if (kind == 0) {
-                pen.setColor(QColor(0x61, 0xaf, 0xef)); p.setPen(pen); p.drawEllipse(QRectF(3.0, 3.0, 10.0, 10.0));
-                p.drawLine(QPointF(8.0, 1.0), QPointF(8.0, 3.5)); p.drawLine(QPointF(8.0, 12.5), QPointF(8.0, 15.0));
-                p.setBrush(QColor(0x61, 0xaf, 0xef)); p.drawEllipse(QPointF(8.0, 8.0), 1.5, 1.5);
-            } else if (kind == 1) {
-                pen.setColor(QColor(0x4e, 0xc9, 0xb0)); p.setPen(pen);
-                p.drawLine(QPointF(8.0, 4.0), QPointF(3.5, 12.0)); p.drawLine(QPointF(8.0, 4.0), QPointF(12.5, 12.0)); p.drawLine(QPointF(3.5, 12.0), QPointF(12.5, 12.0));
-                p.setBrush(QColor(0x18, 0x1a, 0x1f));
-                p.drawEllipse(QPointF(8.0, 4.0), 2.2, 2.2); p.drawEllipse(QPointF(3.5, 12.0), 2.2, 2.2); p.drawEllipse(QPointF(12.5, 12.0), 2.2, 2.2);
-            } else if (kind == 2) {
-                pen.setColor(QColor(0xe5, 0xc0, 0x7b)); p.setPen(pen);
-                p.drawLine(QPointF(3.0, 4.5), QPointF(7.5, 8.0)); p.drawLine(QPointF(7.5, 8.0), QPointF(3.0, 11.5));
-                p.drawLine(QPointF(9.0, 11.5), QPointF(13.5, 11.5));
-            } else {
-                pen.setColor(QColor(0xc6, 0x78, 0xdd)); p.setPen(pen);
-                p.drawRoundedRect(QRectF(2.5, 3.0, 11.0, 10.0), 1.5, 1.5); p.drawLine(QPointF(8.0, 3.2), QPointF(8.0, 12.8));
-            }
-            return QIcon(px);
-        };
-
-        struct RailSpec { const char* id; const char* tip; Qt::Key key; int iconKind; };
+        struct RailSpec { const char* id; const char* tip; Qt::Key key; };
         static const RailSpec kSpecs[] = {
-            {"Debug", "Build, Debug & Search: Build, Program Output, Find in Files, GDB Console, Memory View & Evaluator (Alt+4)", Qt::Key_4, 0},
-            {"MPI", "MPI Telemetry: Deadlock Analyzer, OpenMP Inspector & Network Log (Alt+5)", Qt::Key_5, 1},
-            {"Terminal", "Interactive Shell Terminal (Alt+6)", Qt::Key_6, 2},
-            {"Docs", "Offline Reference Manual & Package Manager (Alt+7)", Qt::Key_7, 3},
+            {"Debug", "Build, Debug & Search: Build, Program Output, Find in Files, GDB Console, Memory View & Evaluator (Alt+4)", Qt::Key_4},
+            {"MPI", "MPI Telemetry: Deadlock Analyzer, OpenMP Inspector & Network Log (Alt+5)", Qt::Key_5},
+            {"Terminal", "Interactive Shell Terminal (Alt+6)", Qt::Key_6},
+            {"Docs", "Offline Reference Manual & Package Manager (Alt+7)", Qt::Key_7},
         };
         for (const auto& sp : kSpecs) {
             const QString groupId = QString::fromLatin1(sp.id);
             auto* btn = new QToolButton(m_bottomToolRail);
             btn->setObjectName(QStringLiteral("bottomRailBtn_") + groupId);
-            btn->setCheckable(true); btn->setIcon(makeRailIcon(sp.iconKind)); btn->setIconSize(QSize(16, 16));
+            btn->setCheckable(true); btn->setIconSize(QSize(16, 16));
             btn->setToolTip(QString::fromLatin1(sp.tip));
             connect(btn, &QToolButton::clicked, this, [this, groupId]() { selectBottomToolGroup(groupId); });
             m_bottomRailButtons.insert(groupId, btn);
             railLayout->addWidget(btn, 0, Qt::AlignHCenter);
         }
         railLayout->addStretch(1);
+        refreshBottomRailIcons();
     }
 
     connect(m_bottomTabs, &QTabWidget::currentChanged, this, [this](int index) {
@@ -213,6 +202,77 @@ void MainWindow::harmonizeBottomConsoleTabs() {
         if (!grp.isEmpty() && grp != m_activeBottomToolGroup) selectBottomToolGroup(grp);
     });
     selectBottomToolGroup(QStringLiteral("Debug"));
+}
+
+/** @brief Renders 2x HiDPI bottom rail icons using polarity-aware active ThemePalette tokens. */
+void MainWindow::refreshBottomRailIcons() {
+    if (m_bottomRailButtons.isEmpty()) return;
+    const auto pal = core::ThemeManager::activePalette();
+    const QColor railBg(pal.headerHex);
+    auto contrastStroke = [&](const QString& rawHex) -> QColor {
+        QColor col(rawHex);
+        if (core::ThemeManager::ThemePalette::wcagContrastRatio(col, railBg) >= 3.2) return col;
+        const QColor target = pal.isDark ? QColor(0xff, 0xff, 0xff) : QColor(0x00, 0x00, 0x00);
+        for (int step = 1; step <= 24; ++step) {
+            const double t = static_cast<double>(step) / 24.0;
+            const QColor cand = QColor::fromRgbF(
+                col.redF() * (1.0 - t) + target.redF() * t,
+                col.greenF() * (1.0 - t) + target.greenF() * t,
+                col.blueF() * (1.0 - t) + target.blueF() * t);
+            if (core::ThemeManager::ThemePalette::wcagContrastRatio(cand, railBg) >= 3.2) return cand;
+        }
+        return QColor(pal.textHex);
+    };
+    const QColor debugCol = contrastStroke(pal.infoHex);
+    const QColor mpiCol = contrastStroke(pal.successHex);
+    const QColor termCol = contrastStroke(pal.warningHex);
+    const QColor docsCol = contrastStroke(pal.isDark ? QStringLiteral("#c678dd") : QStringLiteral("#8250df"));
+
+    auto makeRailIcon = [&](int kind) -> QIcon {
+        QPixmap px(32, 32);
+        px.setDevicePixelRatio(2.0);
+        px.fill(Qt::transparent);
+        QPainter p(&px);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        QPen pen(QColor(pal.textHex), 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+        if (kind == 0) {
+            pen.setColor(debugCol); p.setPen(pen); p.drawEllipse(QRectF(3.0, 3.0, 10.0, 10.0));
+            p.drawLine(QPointF(8.0, 1.0), QPointF(8.0, 3.5)); p.drawLine(QPointF(8.0, 12.5), QPointF(8.0, 15.0));
+            p.setBrush(debugCol); p.drawEllipse(QPointF(8.0, 8.0), 1.5, 1.5);
+        } else if (kind == 1) {
+            pen.setColor(mpiCol); p.setPen(pen);
+            p.drawLine(QPointF(8.0, 4.0), QPointF(3.5, 12.0));
+            p.drawLine(QPointF(8.0, 4.0), QPointF(12.5, 12.0));
+            p.drawLine(QPointF(3.5, 12.0), QPointF(12.5, 12.0));
+            p.setBrush(railBg);
+            p.drawEllipse(QPointF(8.0, 4.0), 2.2, 2.2);
+            p.drawEllipse(QPointF(3.5, 12.0), 2.2, 2.2);
+            p.drawEllipse(QPointF(12.5, 12.0), 2.2, 2.2);
+        } else if (kind == 2) {
+            pen.setColor(termCol); p.setPen(pen);
+            p.drawLine(QPointF(3.0, 4.5), QPointF(7.5, 8.0));
+            p.drawLine(QPointF(7.5, 8.0), QPointF(3.0, 11.5));
+            p.drawLine(QPointF(9.0, 11.5), QPointF(13.5, 11.5));
+        } else {
+            pen.setColor(docsCol); p.setPen(pen);
+            p.drawRoundedRect(QRectF(2.5, 3.0, 11.0, 10.0), 1.5, 1.5);
+            p.drawLine(QPointF(8.0, 3.2), QPointF(8.0, 12.8));
+        }
+        return QIcon(px);
+    };
+
+    static const std::pair<QLatin1StringView, int> kGroups[] = {
+        {QLatin1StringView("Debug"), 0},
+        {QLatin1StringView("MPI"), 1},
+        {QLatin1StringView("Terminal"), 2},
+        {QLatin1StringView("Docs"), 3},
+    };
+    for (const auto& [id, kind] : kGroups) {
+        if (QToolButton* btn = m_bottomRailButtons.value(QString::fromLatin1(id.data(), id.size()))) {
+            btn->setIcon(makeRailIcon(kind));
+            btn->setIconSize(QSize(16, 16));
+        }
+    }
 }
 
 /** @brief Resolves symbol documentation (stripping @plt/@got suffixes) and activates Reference Manual. */
@@ -233,7 +293,7 @@ bool MainWindow::captureTabAuditSnapshot(int tabIndex, const QString& outputPath
         return false;
     }
     if (qEnvironmentVariableIsSet("GRIDLOCK_AUDIT_SNAPSHOTS")) {
-        const QList<QPair<int, QString>> targets = {
+        const QList<std::pair<int, QString>> targets = {
             {1, QStringLiteral("/tmp/gridlock_tab_gdb.png")}, {3, QStringLiteral("/tmp/gridlock_tab_mpidiag.png")},
             {5, QStringLiteral("/tmp/gridlock_tab_eval.png")}, {6, QStringLiteral("/tmp/gridlock_tab_refman.png")}};
         for (const auto& tgt : targets) {
@@ -248,8 +308,24 @@ bool MainWindow::captureTabAuditSnapshot(int tabIndex, const QString& outputPath
     return !pixmap.isNull() && pixmap.save(outputPath, "PNG");
 }
 
+void MainWindow::setElfInspector(std::unique_ptr<gridlock::core::ElfBinaryInspector> inspector) {
+    if (m_queueAnalyzer) m_queueAnalyzer->setElfInspector(nullptr);
+    if (m_variablesDockWidget) m_variablesDockWidget->setElfInspector(nullptr);
+    m_elfInspector = std::move(inspector);
+    if (m_queueAnalyzer) m_queueAnalyzer->setElfInspector(m_elfInspector.get());
+    if (m_variablesDockWidget) m_variablesDockWidget->setElfInspector(m_elfInspector.get());
+    if (m_registerView) {
+        m_registerView->setTargetElfMachine(
+            (m_elfInspector && m_elfInspector->isValid()) ? m_elfInspector->elfMachine() : 0);
+    }
+}
+
 /** @brief Loads a 64-bit ELF binary executable or shared object for static inspection. */
 bool MainWindow::loadBinaryTarget(const QString& binaryPath) {
+    struct ScopedWaitCursor {
+        ScopedWaitCursor() { QApplication::setOverrideCursor(Qt::WaitCursor); }
+        ~ScopedWaitCursor() { QApplication::restoreOverrideCursor(); }
+    } const waitCursor;
     auto inspector = std::make_unique<gridlock::core::ElfBinaryInspector>();
     if (!inspector->loadFile(binaryPath)) return false;
 
@@ -257,11 +333,14 @@ bool MainWindow::loadBinaryTarget(const QString& binaryPath) {
     QString sourceFilter;
     if (QFileInfo::exists(binaryPath + QStringLiteral(".cpp"))) sourceFilter = binInfo.fileName() + QStringLiteral(".cpp");
     else if (QFileInfo::exists(binaryPath + QStringLiteral(".c"))) sourceFilter = binInfo.fileName() + QStringLiteral(".c");
+    else if (QFileInfo::exists(binaryPath + QStringLiteral(".s"))) sourceFilter = binInfo.fileName() + QStringLiteral(".s");
+    else if (QFileInfo::exists(binaryPath + QStringLiteral(".S"))) sourceFilter = binInfo.fileName() + QStringLiteral(".S");
+    else if (QFileInfo::exists(binaryPath + QStringLiteral(".asm"))) sourceFilter = binInfo.fileName() + QStringLiteral(".asm");
     else if (!m_currentFile.isEmpty() && QFileInfo(m_currentFile).completeBaseName() == binInfo.fileName()) {
         sourceFilter = QFileInfo(m_currentFile).fileName();
     }
     inspector->setSourceFileFilter(sourceFilter);
-    m_elfInspector = std::move(inspector);
+    setElfInspector(std::move(inspector));
     m_loadedBinaryPath = binInfo.absoluteFilePath();
     m_savedInstBytes.clear();
     m_patchedRanks.clear();
@@ -369,7 +448,7 @@ QVector<MainWindow::WorkspaceSearchResult> MainWindow::searchWorkspace(const QSt
 }
 
 /** @brief Detects wait-for cycle among MPI ranks and highlights deadlocked nodes. */
-QVector<int> MainWindow::detectAndHighlightDeadlock(const QMap<int, int>& waitForGraph) {
+QVector<int> MainWindow::detectAndHighlightDeadlock(const QHash<int, int>& waitForGraph) {
     QVector<int> cycleNodes;
     QSet<int> inCycle;
     for (auto it = waitForGraph.cbegin(); it != waitForGraph.cend(); ++it) {
@@ -411,40 +490,70 @@ bool MainWindow::triggerEditMenuAction(const QString& actionName) {
     if (act.contains(QStringLiteral("Preferences"), Qt::CaseInsensitive)) { openPreferences(); return true; }
 
     SourceCodeView* srcView = sourceCodeView();
-    QPlainTextEdit* plainEdit = qobject_cast<QPlainTextEdit*>(QApplication::focusWidget());
+    QWidget* fw = QApplication::focusWidget();
+    for (QWidget* p = fw; p; p = p->parentWidget()) {
+        if (auto* focusedSv = qobject_cast<SourceCodeView*>(p)) { srcView = focusedSv; break; }
+    }
+    auto* lineEdit = qobject_cast<QLineEdit*>(fw);
+    auto* textEdit = qobject_cast<QTextEdit*>(fw);
+    auto* plainEdit = qobject_cast<QPlainTextEdit*>(fw);
 
     if (act.contains(QStringLiteral("Undo"), Qt::CaseInsensitive)) {
-        if (plainEdit) { plainEdit->undo(); return true; }
+        if (lineEdit) { if (!lineEdit->isReadOnly()) lineEdit->undo(); return true; }
+        if (textEdit) { if (!textEdit->isReadOnly()) textEdit->undo(); return true; }
+        if (plainEdit) { if (!plainEdit->isReadOnly()) plainEdit->undo(); return true; }
         if (srcView) { srcView->undo(); return true; }
         return false;
     }
     if (act.contains(QStringLiteral("Redo"), Qt::CaseInsensitive)) {
-        if (plainEdit) { plainEdit->redo(); return true; }
+        if (lineEdit) { if (!lineEdit->isReadOnly()) lineEdit->redo(); return true; }
+        if (textEdit) { if (!textEdit->isReadOnly()) textEdit->redo(); return true; }
+        if (plainEdit) { if (!plainEdit->isReadOnly()) plainEdit->redo(); return true; }
         if (srcView) { srcView->redo(); return true; }
         return false;
     }
     if (act.contains(QStringLiteral("Cut"), Qt::CaseInsensitive)) {
-        if (plainEdit) { plainEdit->cut(); return true; }
+        if (lineEdit) { if (!lineEdit->isReadOnly()) lineEdit->cut(); return true; }
+        if (textEdit) { if (!textEdit->isReadOnly()) textEdit->cut(); return true; }
+        if (plainEdit) { if (!plainEdit->isReadOnly()) plainEdit->cut(); return true; }
         if (srcView) { srcView->cut(); return true; }
         return false;
     }
     if (act.contains(QStringLiteral("Copy"), Qt::CaseInsensitive)) {
+        if (lineEdit) { lineEdit->copy(); return true; }
+        if (textEdit) { textEdit->copy(); return true; }
         if (plainEdit) { plainEdit->copy(); return true; }
         if (srcView) { srcView->copy(); return true; }
         return false;
     }
     if (act.contains(QStringLiteral("Paste"), Qt::CaseInsensitive)) {
-        if (plainEdit) { plainEdit->paste(); return true; }
+        if (lineEdit) { if (!lineEdit->isReadOnly()) lineEdit->paste(); return true; }
+        if (textEdit) { if (!textEdit->isReadOnly()) textEdit->paste(); return true; }
+        if (plainEdit) { if (!plainEdit->isReadOnly()) plainEdit->paste(); return true; }
         if (srcView) { srcView->paste(); return true; }
         return false;
     }
     if (act.contains(QStringLiteral("Select All"), Qt::CaseInsensitive)) {
+        if (lineEdit) { lineEdit->selectAll(); return true; }
+        if (textEdit) { textEdit->selectAll(); return true; }
         if (plainEdit) { plainEdit->selectAll(); return true; }
         if (srcView) { srcView->selectAll(); return true; }
         return false;
     }
     if (act.contains(QStringLiteral("Comment"), Qt::CaseInsensitive)) { if (!srcView) return false; srcView->toggleLineComment(); return true; }
-    if (act.contains(QStringLiteral("Go to Line"), Qt::CaseInsensitive)) { if (!srcView) return false; srcView->selectSourceLine(1); return true; }
+    if (act.contains(QStringLiteral("Go to Line"), Qt::CaseInsensitive)) {
+        if (!srcView) return false;
+        const int maxLine = (std::max)(1, srcView->blockCount());
+        const int curLine = std::clamp(srcView->currentLineNumber(), 1, maxLine);
+        bool ok = false;
+        const int targetLine = QInputDialog::getInt(
+            this, tr("Go to Line"), tr("Line number (1 - %1):").arg(maxLine),
+            curLine, 1, maxLine, 1, &ok);
+        if (!ok) return false;
+        srcView->goToLine(targetLine);
+        srcView->setFocus();
+        return true;
+    }
     if (act.contains(QStringLiteral("Go to Address"), Qt::CaseInsensitive) && m_seekBar) {
         if (auto* sbAct = findChild<QAction*>(QStringLiteral("actionToolbarSeekBar"))) sbAct->setVisible(true);
         if (!m_seekBar->isVisible()) m_seekBar->show();
@@ -481,12 +590,18 @@ void MainWindow::shutdownActiveSessionSync() {
         QObject::disconnect(m_deadlockAnalyzer, nullptr, this, nullptr);
         if (m_mpiDiagnosticsWidget) QObject::disconnect(m_deadlockAnalyzer, nullptr, m_mpiDiagnosticsWidget, nullptr);
     }
+    if (m_collectiveAnalyzer) {
+        QObject::disconnect(m_collectiveAnalyzer, nullptr, this, nullptr);
+        if (m_pluginManager && m_pluginManager->hostBridge()) m_pluginManager->hostBridge()->setCollectiveAnalyzer(nullptr);
+    }
     if (m_coordinator) {
         for (QObject* child : {static_cast<QObject*>(this), static_cast<QObject*>(m_variablesDockWidget), static_cast<QObject*>(m_callStackDockWidget),
                                static_cast<QObject*>(m_disassemblyView), static_cast<QObject*>(m_memView), static_cast<QObject*>(m_registerView),
                                static_cast<QObject*>(m_differentialGrid), static_cast<QObject*>(m_arrayPlotDialog), static_cast<QObject*>(m_pointerGraphDialog),
                                static_cast<QObject*>(m_gdbConsoleWidget), static_cast<QObject*>(m_expressionEvaluatorWidget),
-                               static_cast<QObject*>(m_signalCatchpointDialog), static_cast<QObject*>(m_checkpointDialog), static_cast<QObject*>(m_deadlockAnalyzer)}) {
+                               static_cast<QObject*>(m_signalCatchpointDialog), static_cast<QObject*>(m_checkpointDialog),
+                               static_cast<QObject*>(m_executionControlDock), static_cast<QObject*>(m_deadlockAnalyzer),
+                               static_cast<QObject*>(m_collectiveAnalyzer)}) {
             if (child) { QObject::disconnect(m_coordinator, nullptr, child, nullptr); QObject::disconnect(child, nullptr, m_coordinator, nullptr); }
         }
         if (m_variablesDockWidget) m_variablesDockWidget->setCoordinator(nullptr);
@@ -494,6 +609,7 @@ void MainWindow::shutdownActiveSessionSync() {
         if (m_pointerGraphDialog) m_pointerGraphDialog->setCoordinator(nullptr);
         if (m_signalCatchpointDialog) m_signalCatchpointDialog->setCoordinator(nullptr);
         if (m_checkpointDialog) m_checkpointDialog->setCoordinator(nullptr);
+        if (m_executionControlDock) m_executionControlDock->setCoordinator(nullptr);
     }
     if (m_debugSessionActive || (m_coordinator && m_coordinator->processCount() > 0)) stopTargetWorkflow();
     else if (m_coordinator) m_coordinator->terminateSession();

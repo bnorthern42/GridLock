@@ -13,9 +13,10 @@
 
 #include <QComboBox>
 #include <QDialog>
+#include <QDialogButtonBox>
 #include <QLabel>
 #include <QLineEdit>
-#include <QMap>
+#include <QHash>
 #include <QPointer>
 #include <QPushButton>
 #include <QTabWidget>
@@ -64,7 +65,7 @@ class SignalCatchpointDialog : public QDialog {
   SignalDisposition dispositionForSignal(const QString& signalName) const;
 
   /** @brief Programmatically toggles Stop/Print/Pass for @p signalName and notifies the coordinator. */
-  void setSignalDispositionRow(const QString& signalName, bool stop, bool print, bool pass);
+  void setSignalDispositionRow(const QString& signalName, SignalDispositionFlags flags);
 
   /** @brief Applies the HPC Quiet Defaults preset (`SIGUSR1`, `SIGUSR2`, `SIGPIPE` -> nostop, noprint, pass). */
   void applyHpcQuietDefaultsPreset();
@@ -99,7 +100,7 @@ class SignalCatchpointDialog : public QDialog {
 
  signals:
   /** @brief Emitted whenever any signal's Stop, Print, or Pass disposition is toggled in the matrix. */
-  void signalDispositionChanged(const QString& signal, bool stop, bool print, bool pass);
+  void signalDispositionChanged(const QString& signal, SignalDispositionFlags flags);
 
   /** @brief Emitted whenever a catchpoint is added via the dialog. */
   void catchpointAdded(const CatchpointSpec& spec);
@@ -116,6 +117,7 @@ class SignalCatchpointDialog : public QDialog {
 
   QPointer<IBackendCoordinator> m_coordinator;
   QTabWidget* m_tabWidget = nullptr;
+  QDialogButtonBox* m_buttonBox = nullptr;
   QPushButton* m_closeBtn = nullptr;
 
   // Tab 1: Signal Disposition Matrix

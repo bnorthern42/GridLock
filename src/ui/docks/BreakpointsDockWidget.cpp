@@ -6,12 +6,16 @@
 #include "BreakpointsDockWidget.hpp"
 
 #include "../../core/managers/ThemeManager.hpp"
+#include "../widgets/EmptyStateItemView.hpp"
 
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
+#include <QKeySequence>
 #include <QMenu>
+#include <QPointer>
+#include <QShortcut>
 #include <QVBoxLayout>
 
 namespace gridlock::ui {
@@ -38,12 +42,15 @@ BreakpointsDockWidget::BreakpointsDockWidget(QWidget* parent) : QWidget(parent) 
   m_symbolEdit->setPlaceholderText(tr("Function symbol (e.g. mfem::GMRESSolver::Mult)"));
   addRow->addWidget(m_symbolEdit, 1);
 
-  m_addBtn = new QPushButton(tr("Add Function Breakpoint"), this);
+  m_addBtn = new QPushButton(tr("+ Add"), this);
   m_addBtn->setObjectName(QStringLiteral("addFunctionBreakpointBtn"));
+  m_addBtn->setToolTip(tr("Add a symbolic C++ function breakpoint (e.g. mfem::GMRESSolver::Mult)"));
   addRow->addWidget(m_addBtn);
   root->addLayout(addRow);
 
-  m_tree = new QTreeWidget(this);
+  m_tree = new EmptyStateItemView<QTreeWidget>(
+      []() { return tr("No breakpoints set.\nClick the source gutter or add a function symbol above."); },
+      this);
   m_tree->setObjectName(QStringLiteral("breakpointsListWidget"));
   m_tree->setHeaderLabels({tr("Breakpoint"), tr("Scope")});
   m_tree->setRootIsDecorated(false);
@@ -66,11 +73,22 @@ BreakpointsDockWidget::BreakpointsDockWidget(QWidget* parent) : QWidget(parent) 
       emit lineBreakpointToggled(item->data(0, kRoleFile).toString(), item->data(0, kRoleLine).toInt(), en);
     }
   });
-  connect(m_tree, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* item, int) {
+  connect(m_tree, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item, int) {
     if (!item || item->data(0, kRoleIsSymbolic).toBool()) return;
     const QString f = item->data(0, kRoleFile).toString();
     const int ln = item->data(0, kRoleLine).toInt();
     if (!f.isEmpty() && ln > 0) emit lineBreakpointNavigateRequested(f, ln);
+  });
+  auto* deleteShortcut = new QShortcut(QKeySequence::Delete, m_tree, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
+  connect(deleteShortcut, &QShortcut::activated, this, [this]() {
+    if (!m_tree) return;
+    QTreeWidgetItem* item = m_tree->currentItem();
+    if (!item) return;
+    if (item->data(0, kRoleIsSymbolic).toBool()) {
+      emit symbolicBreakpointRemoveRequested(item->data(0, kRoleSymbol).toString());
+    } else {
+      emit lineBreakpointRemoveRequested(item->data(0, kRoleFile).toString(), item->data(0, kRoleLine).toInt());
+    }
   });
 
   reloadStyle();
@@ -173,23 +191,27 @@ void BreakpointsDockWidget::rebuildTree() {
 void BreakpointsDockWidget::showContextMenu(const QPoint& pos) {
   if (!m_tree) return;
   QTreeWidgetItem* item = m_tree->itemAt(pos);
-  QMenu menu(this);
-  menu.addAction(tr("Add Function Breakpoint..."), this, &BreakpointsDockWidget::promptAddFunctionBreakpoint);
-  menu.addAction(tr("Add Logpoint..."), this, &BreakpointsDockWidget::promptAddLogpoint);
+  QPointer<QMenu> menu(new QMenu(this));
+  menu->addAction(tr("Add Function Breakpoint..."), this, &BreakpointsDockWidget::promptAddFunctionBreakpoint);
+  menu->addAction(tr("Add Logpoint..."), this, &BreakpointsDockWidget::promptAddLogpoint);
   if (item) {
-    menu.addSeparator();
+    menu->addSeparator();
     const bool isSym = item->data(0, kRoleIsSymbolic).toBool();
     const bool en = (item->checkState(0) == Qt::Checked);
-    menu.addAction(en ? tr("Disable Breakpoint") : tr("Enable Breakpoint"), this, [this, item, isSym, en]() {
-      if (isSym) emit symbolicBreakpointToggled(item->data(0, kRoleSymbol).toString(), !en);
-      else emit lineBreakpointToggled(item->data(0, kRoleFile).toString(), item->data(0, kRoleLine).toInt(), !en);
+    const QString sym = item->data(0, kRoleSymbol).toString();
+    const QString file = item->data(0, kRoleFile).toString();
+    const int line = item->data(0, kRoleLine).toInt();
+    menu->addAction(en ? tr("Disable Breakpoint") : tr("Enable Breakpoint"), this, [this, isSym, en, sym, file, line]() {
+      if (isSym) emit symbolicBreakpointToggled(sym, !en);
+      else emit lineBreakpointToggled(file, line, !en);
     });
-    menu.addAction(tr("Remove Breakpoint"), this, [this, item, isSym]() {
-      if (isSym) emit symbolicBreakpointRemoveRequested(item->data(0, kRoleSymbol).toString());
-      else emit lineBreakpointRemoveRequested(item->data(0, kRoleFile).toString(), item->data(0, kRoleLine).toInt());
+    menu->addAction(tr("Remove Breakpoint"), this, [this, isSym, sym, file, line]() {
+      if (isSym) emit symbolicBreakpointRemoveRequested(sym);
+      else emit lineBreakpointRemoveRequested(file, line);
     });
   }
-  menu.exec(m_tree->viewport()->mapToGlobal(pos));
+  menu->exec(m_tree->viewport()->mapToGlobal(pos));
+  if (menu) menu->deleteLater();
 }
 
 void BreakpointsDockWidget::reloadStyle() {
@@ -198,8 +220,15 @@ void BreakpointsDockWidget::reloadStyle() {
       "QWidget#BreakpointsDockWidget { background-color: %1; color: %2; }"
       "QLineEdit#functionBreakpointInput { background-color: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 3px 6px; }"
       "QPushButton#addFunctionBreakpointBtn { background-color: %5; color: %6; border: 1px solid %5; border-radius: 3px; padding: 3px 8px; }"
-      "QTreeWidget#breakpointsListWidget { background-color: %1; color: %2; border: 1px solid %4; }")
-                    .arg(pal.canvasHex, pal.textHex, pal.inputHex, pal.borderHex, pal.accentHex, pal.accentTextHex));
+      "QPushButton#addFunctionBreakpointBtn:hover { background-color: %7; color: %2; border-color: %5; }"
+      "QPushButton#addFunctionBreakpointBtn:disabled { background-color: %11; color: %12; border-color: %4; }"
+      "QTreeWidget#breakpointsListWidget { background-color: %1; alternate-background-color: %8; color: %2; border: 1px solid %4; }"
+      "QTreeWidget#breakpointsListWidget::item:hover { background-color: %7; }"
+      "QTreeWidget#breakpointsListWidget::item:selected { background-color: %9; color: %10; }"
+      "QTreeWidget#breakpointsListWidget QHeaderView::section { background-color: %13; color: %2; border: none; border-right: 1px solid %4; border-bottom: 1px solid %4; padding: 3px 6px; font-weight: 600; }")
+                    .arg(pal.canvasHex, pal.textHex, pal.inputHex, pal.borderHex, pal.accentHex,
+                         pal.accentTextHex, pal.hoverHex, pal.altRowHex, pal.selectionBgHex,
+                         pal.selectionTextHex, pal.disabledBgHex, pal.disabledTextHex, pal.headerHex));
 }
 
 }  // namespace gridlock::ui

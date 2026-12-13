@@ -10,10 +10,15 @@
 #include "../../../core/managers/ThemeManager.hpp"
 
 #include <QButtonGroup>
+#include <QDialogButtonBox>
+#include <QFontMetrics>
 #include <QGridLayout>
+#include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QScreen>
 #include <QStandardItemModel>
 #include <QVBoxLayout>
+#include <algorithm>
 
 namespace gridlock::ui {
 
@@ -65,6 +70,7 @@ EventPointEditorDialog::EventPointEditorDialog(
   updateActionParamVisibility();
   updateLivePreview();
   reloadStyle();
+  fitDialogToScreen();
 
   connect(&core::managers::ThemeManager::instance(),
           &core::managers::ThemeManager::themeModeChanged, this, [this](bool) { reloadStyle(); });
@@ -92,9 +98,23 @@ void EventPointEditorDialog::buildUi() {
   topDivider->setFixedHeight(1);
   root->addWidget(topDivider);
 
+  // Scrollable body between pinned header and pinned footer so expanded actions never clip buttons off-screen
+  m_formScrollArea = new QScrollArea(this);
+  m_formScrollArea->setObjectName(QStringLiteral("eventPointFormScrollArea"));
+  m_formScrollArea->setWidgetResizable(true);
+  m_formScrollArea->setFrameShape(QFrame::NoFrame);
+  m_formScrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+  m_formScrollArea->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+
+  auto* formBody = new QWidget(m_formScrollArea);
+  formBody->setObjectName(QStringLiteral("eventPointFormBody"));
+  auto* bodyLayout = new QVBoxLayout(formBody);
+  bodyLayout->setContentsMargins(0, 0, 4, 0);
+  bodyLayout->setSpacing(10);
+
   // Event type selector
-  root->addWidget(new QLabel(tr("Event type"), this));
-  m_eventTypeCombo = new QComboBox(this);
+  bodyLayout->addWidget(new QLabel(tr("Event type"), formBody));
+  m_eventTypeCombo = new QComboBox(formBody);
   m_eventTypeCombo->setObjectName(QStringLiteral("eventTypeCombo"));
   m_eventTypeCombo->addItem(tr("Source breakpoint"), static_cast<int>(EventPointType::SourceBreakpoint));
   m_eventTypeCombo->addItem(tr("Symbolic / Function breakpoint"),
@@ -108,37 +128,37 @@ void EventPointEditorDialog::buildUi() {
     if (m_updatingUi) return;
     setEventType(static_cast<EventPointType>(idx));
   });
-  root->addWidget(m_eventTypeCombo);
+  bodyLayout->addWidget(m_eventTypeCombo);
 
   // Dynamic type-specific target fields (compact height tracking active page only)
-  m_targetStack = new QStackedWidget(this);
+  m_targetStack = new QStackedWidget(formBody);
   m_targetStack->setObjectName(QStringLiteral("eventTargetFieldsStack"));
   m_targetStack->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
   buildTargetStackPages();
   connect(m_targetStack, &QStackedWidget::currentChanged, this,
           [this](int) { updateTargetStackGeometry(); });
-  root->addWidget(m_targetStack);
+  bodyLayout->addWidget(m_targetStack);
   updateTargetStackGeometry();
 
   // Condition (optional)
-  root->addWidget(new QLabel(tr("Condition (optional)"), this));
-  m_conditionEdit = new QLineEdit(this);
+  bodyLayout->addWidget(new QLabel(tr("Condition (optional)"), formBody));
+  m_conditionEdit = new QLineEdit(formBody);
   m_conditionEdit->setObjectName(QStringLiteral("eventConditionEdit"));
   m_conditionEdit->setPlaceholderText(QStringLiteral("C/C++ expression"));
   connect(m_conditionEdit, &QLineEdit::textChanged, this, [this](const QString&) { updateLivePreview(); });
-  root->addWidget(m_conditionEdit);
+  bodyLayout->addWidget(m_conditionEdit);
 
   // Trigger scope
-  root->addWidget(new QLabel(tr("Trigger scope"), this));
+  bodyLayout->addWidget(new QLabel(tr("Trigger scope"), formBody));
   auto* scopeRow = new QHBoxLayout();
   scopeRow->setSpacing(14);
-  auto* scopeGroup = new QButtonGroup(this);
-  m_allRanksRadio = new QRadioButton(tr("All ranks"), this);
+  auto* scopeGroup = new QButtonGroup(formBody);
+  m_allRanksRadio = new QRadioButton(tr("All ranks"), formBody);
   m_allRanksRadio->setObjectName(QStringLiteral("scopeAllRanksRadio"));
   m_allRanksRadio->setChecked(true);
-  m_selectedRanksRadio = new QRadioButton(tr("Selected ranks"), this);
+  m_selectedRanksRadio = new QRadioButton(tr("Selected ranks"), formBody);
   m_selectedRanksRadio->setObjectName(QStringLiteral("scopeSelectedRanksRadio"));
-  m_currentThreadRadio = new QRadioButton(tr("Current thread"), this);
+  m_currentThreadRadio = new QRadioButton(tr("Current thread"), formBody);
   m_currentThreadRadio->setObjectName(QStringLiteral("scopeCurrentThreadRadio"));
   scopeGroup->addButton(m_allRanksRadio, 0);
   scopeGroup->addButton(m_selectedRanksRadio, 1);
@@ -147,9 +167,9 @@ void EventPointEditorDialog::buildUi() {
   scopeRow->addWidget(m_selectedRanksRadio);
   scopeRow->addWidget(m_currentThreadRadio);
   scopeRow->addStretch(1);
-  root->addLayout(scopeRow);
+  bodyLayout->addLayout(scopeRow);
 
-  m_selectedRanksEdit = new QLineEdit(this);
+  m_selectedRanksEdit = new QLineEdit(formBody);
   m_selectedRanksEdit->setObjectName(QStringLiteral("selectedRanksEdit"));
   m_selectedRanksEdit->setPlaceholderText(QStringLiteral("Rank range or list, e.g. 0-7 or 0, 4, 8"));
   m_selectedRanksEdit->setEnabled(false);
@@ -161,18 +181,18 @@ void EventPointEditorDialog::buildUi() {
   });
   connect(m_selectedRanksEdit, &QLineEdit::textChanged, this,
           [this](const QString&) { updateLivePreview(); });
-  root->addWidget(m_selectedRanksEdit);
+  bodyLayout->addWidget(m_selectedRanksEdit);
 
-  auto* midDivider = new QFrame(this);
+  auto* midDivider = new QFrame(formBody);
   midDivider->setObjectName(QStringLiteral("eventDialogDivider"));
   midDivider->setFixedHeight(1);
-  root->addWidget(midDivider);
+  bodyLayout->addWidget(midDivider);
 
   // Actions on hit (2-column checklist + inline parameter inputs)
-  buildActionsSection(root);
+  buildActionsSection(bodyLayout);
 
   // Live Configuration preview card
-  m_previewCard = new QFrame(this);
+  m_previewCard = new QFrame(formBody);
   m_previewCard->setObjectName(QStringLiteral("configPreviewCard"));
   auto* prevLayout = new QVBoxLayout(m_previewCard);
   prevLayout->setContentsMargins(12, 10, 12, 10);
@@ -186,28 +206,40 @@ void EventPointEditorDialog::buildUi() {
   prevLayout->addWidget(prevCaption);
   prevLayout->addWidget(m_previewHeadline);
   prevLayout->addWidget(m_previewSubline);
-  root->addWidget(m_previewCard);
+  bodyLayout->addWidget(m_previewCard);
 
   // Full-width "Copy example configuration" button
-  m_copyConfigBtn = new QPushButton(tr("Copy example configuration"), this);
+  m_copyConfigBtn = new QPushButton(tr("Copy example configuration"), formBody);
   m_copyConfigBtn->setObjectName(QStringLiteral("copyExampleConfigBtn"));
   m_copyConfigBtn->setCursor(Qt::PointingHandCursor);
   connect(m_copyConfigBtn, &QPushButton::clicked, this,
           &EventPointEditorDialog::copyExampleConfigurationToClipboard);
-  root->addWidget(m_copyConfigBtn);
+  bodyLayout->addWidget(m_copyConfigBtn);
+  bodyLayout->addStretch(1);
 
-  // Footer action buttons: Cancel + Create Event Point
-  auto* btnRow = new QHBoxLayout();
-  btnRow->addStretch(1);
-  m_cancelBtn = new QPushButton(tr("Cancel"), this);
-  m_createBtn = new QPushButton(tr("Create Event Point"), this);
-  m_createBtn->setObjectName(QStringLiteral("confirmCreateEventPointBtn"));
-  m_createBtn->setDefault(true);
-  connect(m_cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
-  connect(m_createBtn, &QPushButton::clicked, this, &EventPointEditorDialog::accept);
-  btnRow->addWidget(m_cancelBtn);
-  btnRow->addWidget(m_createBtn);
-  root->addLayout(btnRow);
+  m_formScrollArea->setWidget(formBody);
+  root->addWidget(m_formScrollArea, 1);
+
+  // Pinned inline validation banner (shown on empty/invalid submission)
+  m_validationLabel = new QLabel(this);
+  m_validationLabel->setObjectName(QStringLiteral("eventPointValidationLabel"));
+  m_validationLabel->setWordWrap(true);
+  m_validationLabel->hide();
+  root->addWidget(m_validationLabel);
+
+  // Pinned footer action bar using QDialogButtonBox for OS-native ordering & Escape dismissal
+  auto* footerBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+  footerBox->setObjectName(QStringLiteral("eventPointFooterBox"));
+  m_cancelBtn = footerBox->button(QDialogButtonBox::Cancel);
+  m_createBtn = footerBox->button(QDialogButtonBox::Ok);
+  if (m_createBtn) {
+    m_createBtn->setText(tr("Create Event Point"));
+    m_createBtn->setObjectName(QStringLiteral("confirmCreateEventPointBtn"));
+    m_createBtn->setDefault(true);
+  }
+  connect(footerBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
+  connect(footerBox, &QDialogButtonBox::accepted, this, &EventPointEditorDialog::accept);
+  root->addWidget(footerBox);
 }
 
 void EventPointEditorDialog::buildTargetStackPages() {
@@ -220,7 +252,10 @@ void EventPointEditorDialog::buildTargetStackPages() {
     v->addWidget(new QLabel(tr("File and line"), p));
     m_sourceLocEdit = new QLineEdit(p);
     m_sourceLocEdit->setPlaceholderText(QStringLiteral("main.cpp:18"));
-    connect(m_sourceLocEdit, &QLineEdit::textChanged, this, [this](const QString&) { updateLivePreview(); });
+    connect(m_sourceLocEdit, &QLineEdit::textChanged, this, [this](const QString&) {
+      clearValidationMessage();
+      updateLivePreview();
+    });
     v->addWidget(m_sourceLocEdit);
     m_targetStack->addWidget(p);
   }
@@ -235,7 +270,10 @@ void EventPointEditorDialog::buildTargetStackPages() {
     m_symbolEdit->setPlaceholderText(QStringLiteral("MPI_Allreduce or solver::step"));
     m_pendingCheck = new QCheckBox(tr("Pending shared-library resolution (-f)"), p);
     m_pendingCheck->setChecked(true);
-    connect(m_symbolEdit, &QLineEdit::textChanged, this, [this](const QString&) { updateLivePreview(); });
+    connect(m_symbolEdit, &QLineEdit::textChanged, this, [this](const QString&) {
+      clearValidationMessage();
+      updateLivePreview();
+    });
     v->addWidget(m_symbolEdit);
     v->addWidget(m_pendingCheck);
     m_targetStack->addWidget(p);
@@ -252,7 +290,10 @@ void EventPointEditorDialog::buildTargetStackPages() {
     m_watchExprEdit->setPlaceholderText(QStringLiteral("residual_norm"));
     m_watchAccessCombo = new QComboBox(p);
     m_watchAccessCombo->addItems({tr("Write"), tr("Read"), tr("Read/Write")});
-    connect(m_watchExprEdit, &QLineEdit::textChanged, this, [this](const QString&) { updateLivePreview(); });
+    connect(m_watchExprEdit, &QLineEdit::textChanged, this, [this](const QString&) {
+      clearValidationMessage();
+      updateLivePreview();
+    });
     connect(m_watchAccessCombo, &QComboBox::currentIndexChanged, this, [this](int) { updateLivePreview(); });
     row->addWidget(m_watchExprEdit, 1);
     row->addWidget(m_watchAccessCombo);
@@ -275,8 +316,14 @@ void EventPointEditorDialog::buildTargetStackPages() {
     m_catchKindCombo->addItem(tr("exec"), static_cast<int>(CatchpointEventKind::Exec));
     m_catchFilterEdit = new QLineEdit(p);
     m_catchFilterEdit->setPlaceholderText(QStringLiteral("Optional regex or syscall (e.g. futex)"));
-    connect(m_catchKindCombo, &QComboBox::currentIndexChanged, this, [this](int) { updateLivePreview(); });
-    connect(m_catchFilterEdit, &QLineEdit::textChanged, this, [this](const QString&) { updateLivePreview(); });
+    connect(m_catchKindCombo, &QComboBox::currentIndexChanged, this, [this](int) {
+      clearValidationMessage();
+      updateLivePreview();
+    });
+    connect(m_catchFilterEdit, &QLineEdit::textChanged, this, [this](const QString&) {
+      clearValidationMessage();
+      updateLivePreview();
+    });
     row->addWidget(m_catchKindCombo);
     row->addWidget(m_catchFilterEdit, 1);
     v->addLayout(row);
@@ -293,7 +340,10 @@ void EventPointEditorDialog::buildTargetStackPages() {
     m_traceLocEdit->setPlaceholderText(QStringLiteral("solver.cpp:248 or MPI_Send"));
     m_traceFormatEdit = new QLineEdit(p);
     m_traceFormatEdit->setPlaceholderText(QStringLiteral("rank={rank} iter={iter} norm={norm}"));
-    connect(m_traceLocEdit, &QLineEdit::textChanged, this, [this](const QString&) { updateLivePreview(); });
+    connect(m_traceLocEdit, &QLineEdit::textChanged, this, [this](const QString&) {
+      clearValidationMessage();
+      updateLivePreview();
+    });
     connect(m_traceFormatEdit, &QLineEdit::textChanged, this, [this](const QString& txt) {
       if (m_actionEditor) m_actionEditor->setLogMessageText(txt);
       updateLivePreview();
@@ -319,11 +369,16 @@ void EventPointEditorDialog::buildTargetStackPages() {
          QStringLiteral("MPI_Waitall"), QStringLiteral("MPI_Bcast"),
          QStringLiteral("MPI_Reduce")});
     m_mpiKindCombo = new QComboBox(p);
-    m_mpiKindCombo->addItems({tr("Collective Call"), tr("Point-to-Point Call"),
-                              tr("Collective Mismatch"), tr("Progress-Spin Timeout"),
-                              tr("Unmatched Request")});
-    connect(m_mpiSymbolCombo, &QComboBox::currentTextChanged, this,
-            [this](const QString&) { updateLivePreview(); });
+    m_mpiKindCombo->addItem(tr("Collective Call"), static_cast<int>(MpiEventKind::CollectiveCall));
+    m_mpiKindCombo->addItem(tr("Point-to-Point Call"), static_cast<int>(MpiEventKind::PointToPointCall));
+    m_mpiKindCombo->addItem(tr("Collective Mismatch"), static_cast<int>(MpiEventKind::CollectiveMismatch));
+    m_mpiKindCombo->addItem(tr("Unmatched Request / Leak"), static_cast<int>(MpiEventKind::RequestLeak));
+    m_mpiKindCombo->addItem(tr("Rank Divergence / Progress-Spin"), static_cast<int>(MpiEventKind::RankDivergence));
+    m_mpiKindCombo->addItem(tr("MPI_Finalize Reached"), static_cast<int>(MpiEventKind::FinalizeReached));
+    connect(m_mpiSymbolCombo, &QComboBox::currentTextChanged, this, [this](const QString&) {
+      clearValidationMessage();
+      updateLivePreview();
+    });
     connect(m_mpiKindCombo, &QComboBox::currentIndexChanged, this,
             [this](int) { updateLivePreview(); });
     row->addWidget(m_mpiSymbolCombo, 1);
@@ -341,16 +396,20 @@ void EventPointEditorDialog::buildTargetStackPages() {
     m_timepointStartEdit = new QLineEdit(p);
     m_timepointStartEdit->setObjectName(QStringLiteral("timepointStartEdit"));
     m_timepointStartEdit->setPlaceholderText(QStringLiteral("solver.cpp:112 or compute_step"));
-    connect(m_timepointStartEdit, &QLineEdit::textChanged, this,
-            [this](const QString&) { updateLivePreview(); });
+    connect(m_timepointStartEdit, &QLineEdit::textChanged, this, [this](const QString&) {
+      clearValidationMessage();
+      updateLivePreview();
+    });
     v->addWidget(m_timepointStartEdit);
 
     v->addWidget(new QLabel(tr("End location"), p));
     m_timepointEndEdit = new QLineEdit(p);
     m_timepointEndEdit->setObjectName(QStringLiteral("timepointEndEdit"));
     m_timepointEndEdit->setPlaceholderText(QStringLiteral("solver.cpp:189 or compute_step_end"));
-    connect(m_timepointEndEdit, &QLineEdit::textChanged, this,
-            [this](const QString&) { updateLivePreview(); });
+    connect(m_timepointEndEdit, &QLineEdit::textChanged, this, [this](const QString&) {
+      clearValidationMessage();
+      updateLivePreview();
+    });
     v->addWidget(m_timepointEndEdit);
 
     m_timepointInlineLensCheck = new QCheckBox(tr("Show inline timing lens at End target"), p);
@@ -377,7 +436,7 @@ void EventPointEditorDialog::buildActionsSection(QVBoxLayout* rootLayout) {
             }
           });
   connect(m_actionEditor, &ActionPipelineEditorWidget::layoutHeightChanged, this,
-          [this]() { adjustSize(); });
+          [this]() { fitDialogToScreen(); });
   rootLayout->addWidget(m_actionEditor);
 }
 
@@ -393,12 +452,75 @@ void EventPointEditorDialog::updateTargetStackGeometry() {
     }
   }
   m_targetStack->updateGeometry();
+  if (m_formScrollArea && m_formScrollArea->widget()) {
+    if (auto* bodyLay = m_formScrollArea->widget()->layout()) bodyLay->activate();
+  }
   if (layout()) layout()->activate();
-  adjustSize();
+  fitDialogToScreen();
+}
+
+void EventPointEditorDialog::fitDialogToScreen() {
+  int maxH = 680;
+  QScreen* scr = screen();
+  if (!scr) scr = QGuiApplication::primaryScreen();
+  if (scr && scr->availableGeometry().isValid()) {
+    maxH = (std::max)(360, scr->availableGeometry().height() - 48);
+  }
+  setMaximumHeight(maxH);
+  const int targetW = (std::max)(width(), (std::max)(minimumWidth(), 520));
+  int desiredH = sizeHint().height();
+  if (m_formScrollArea && m_formScrollArea->widget()) {
+    m_formScrollArea->widget()->adjustSize();
+    const int bodyH = m_formScrollArea->widget()->sizeHint().height();
+    const int chromeH = (std::max)(0, sizeHint().height() - m_formScrollArea->sizeHint().height());
+    desiredH = bodyH + chromeH + 16;
+  }
+  const int minH = (std::min)(420, maxH);
+  resize(targetW, std::clamp(desiredH, minH, maxH));
+}
+
+void EventPointEditorDialog::clearValidationMessage() {
+  if (m_validationLabel && m_validationLabel->isVisible()) {
+    m_validationLabel->clear();
+    m_validationLabel->hide();
+  }
+}
+
+void EventPointEditorDialog::showValidationError(const QString& message, QWidget* focusTarget) {
+  if (m_validationLabel) {
+    m_validationLabel->setText(message);
+    m_validationLabel->show();
+  }
+  if (focusTarget) {
+    if (m_formScrollArea) m_formScrollArea->ensureWidgetVisible(focusTarget);
+    focusTarget->setFocus(Qt::OtherFocusReason);
+  }
+}
+
+QWidget* EventPointEditorDialog::activeTargetFocusWidget() const {
+  switch (eventType()) {
+    case EventPointType::SourceBreakpoint:
+      return m_sourceLocEdit;
+    case EventPointType::SymbolicBreakpoint:
+      return m_symbolEdit;
+    case EventPointType::Watchpoint:
+      return m_watchExprEdit;
+    case EventPointType::Catchpoint:
+      return m_catchFilterEdit ? static_cast<QWidget*>(m_catchFilterEdit)
+                               : static_cast<QWidget*>(m_catchKindCombo);
+    case EventPointType::Tracepoint:
+      return m_traceLocEdit;
+    case EventPointType::MpiEvent:
+      return m_mpiSymbolCombo;
+    case EventPointType::Timepoint:
+      return m_timepointStartEdit;
+  }
+  return m_sourceLocEdit;
 }
 
 void EventPointEditorDialog::setEventType(EventPointType type) {
   m_updatingUi = true;
+  clearValidationMessage();
   const int idx = static_cast<int>(type);
   if (m_eventTypeCombo && m_eventTypeCombo->currentIndex() != idx) {
     m_eventTypeCombo->setCurrentIndex(idx);
@@ -439,6 +561,20 @@ void EventPointEditorDialog::applyCapabilityConstraints() {
     m_actionEditor->applyCapabilities(m_runtimeCtx);
   }
 
+  auto ensureEnabledSelection = [](QComboBox* combo, QStandardItemModel* model) {
+    if (!combo || !model) return;
+    const int cur = combo->currentIndex();
+    if (cur >= 0 && cur < model->rowCount()) {
+      if (auto* item = model->item(cur); item && (item->flags() & Qt::ItemIsEnabled)) return;
+    }
+    for (int i = 0; i < model->rowCount(); ++i) {
+      if (auto* item = model->item(i); item && (item->flags() & Qt::ItemIsEnabled)) {
+        combo->setCurrentIndex(i);
+        return;
+      }
+    }
+  };
+
   if (m_catchKindCombo) {
     if (auto* model = qobject_cast<QStandardItemModel*>(m_catchKindCombo->model())) {
       for (int i = 0; i < model->rowCount(); ++i) {
@@ -453,6 +589,7 @@ void EventPointEditorDialog::applyCapabilityConstraints() {
                             : (item->flags() & ~Qt::ItemIsEnabled));
         }
       }
+      ensureEnabledSelection(m_catchKindCombo, model);
     }
   }
   if (m_watchAccessCombo) {
@@ -463,6 +600,7 @@ void EventPointEditorDialog::applyCapabilityConstraints() {
                                               : (item->flags() & ~Qt::ItemIsEnabled));
         }
       }
+      ensureEnabledSelection(m_watchAccessCombo, model);
     }
   }
 }
@@ -518,26 +656,39 @@ QString EventPointEditorDialog::previewSublineText() const {
 
 void EventPointEditorDialog::reloadStyle() {
   const auto p = core::managers::ThemeManager::activePalette();
+  const QFont uiF = core::managers::ThemeManager::uiFont();
+  const double uiPt = uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.0;
+  const int ctrlMinH = (std::max)(24, QFontMetrics(uiF).height() + 8);
   setStyleSheet(QStringLiteral(
       "QDialog#EventPointEditorDialog { background: %1; color: %2; }\n"
+      "QScrollArea#eventPointFormScrollArea, QWidget#eventPointFormBody, "
       "QStackedWidget#eventTargetFieldsStack, QStackedWidget#eventTargetFieldsStack > QWidget { background: transparent; border: none; }\n"
-      "QLabel { color: %2; font-size: 8.5pt; }\n"
-      "QLabel#createEventDialogIcon { color: %3; font-size: 11pt; font-weight: 700; }\n"
-      "QLabel#createEventDialogTitle, QLabel#actionsSectionTitle { color: %2; font-size: 9.5pt; font-weight: 700; }\n"
+      "QLabel { color: %2; font-size: %9pt; }\n"
+      "QLabel#createEventDialogIcon { color: %3; font-size: %10pt; font-weight: 700; }\n"
+      "QLabel#createEventDialogTitle, QLabel#actionsSectionTitle { color: %2; font-size: %11pt; font-weight: 700; }\n"
       "QFrame#eventDialogDivider { background: %4; border: none; }\n"
       "QLineEdit, QComboBox, QSpinBox { background: %5; color: %2; border: 1px solid %4; "
-      "border-radius: 6px; padding: 4px 8px; min-height: 24px; }\n"
-      "QCheckBox, QRadioButton { color: %2; spacing: 7px; font-size: 8.5pt; }\n"
+      "border-radius: 6px; padding: 4px 8px; min-height: %12px; font-size: %9pt; }\n"
+      "QLineEdit:focus, QComboBox:focus, QSpinBox:focus { border-color: %3; }\n"
+      "QCheckBox, QRadioButton { color: %2; spacing: 7px; font-size: %9pt; }\n"
       "QCheckBox:disabled { color: %6; }\n"
       "QFrame#configPreviewCard { background: %7; border: 1px solid %4; border-radius: 8px; }\n"
-      "QLabel#configPreviewCaption, QLabel#configPreviewSubline { color: %6; font-size: 8pt; }\n"
-      "QLabel#configPreviewHeadline { color: %2; font-size: 9pt; font-weight: 700; }\n"
+      "QLabel#configPreviewCaption, QLabel#configPreviewSubline { color: %6; font-size: %13pt; }\n"
+      "QLabel#configPreviewHeadline { color: %2; font-size: %9pt; font-weight: 700; }\n"
+      "QLabel#eventPointValidationLabel { background: %14; color: %15; border: 1px solid %15; "
+      "border-radius: 6px; padding: 6px 10px; font-size: %9pt; font-weight: 600; }\n"
       "QPushButton { background: %7; color: %2; border: 1px solid %4; border-radius: 6px; "
-      "padding: 5px 12px; font-size: 8.5pt; }\n"
-      "QPushButton:hover { border-color: %3; }\n"
+      "padding: 5px 12px; min-height: %12px; font-size: %9pt; }\n"
+      "QPushButton:hover, QPushButton:focus { border-color: %3; }\n"
       "QPushButton#confirmCreateEventPointBtn { background: %3; color: %8; border-color: %3; font-weight: 600; }\n")
       .arg(p.canvasHex, p.textHex, p.accentHex, p.borderHex, p.inputHex, p.mutedTextHex,
-           p.surfaceHex, p.accentTextHex));
+           p.surfaceHex, p.accentTextHex,
+           QString::number(uiPt, 'f', 1),
+           QString::number(uiPt + 2.0, 'f', 1),
+           QString::number(uiPt + 0.5, 'f', 1),
+           QString::number(ctrlMinH),
+           QString::number((std::max)(7.5, uiPt - 0.5), 'f', 1),
+           p.errorBgHex, p.errorHex));
 }
 
 }  // namespace gridlock::ui

@@ -17,10 +17,12 @@
 #include <QHeaderView>
 #include <QMenu>
 #include <QMetaObject>
+#include <QPainter>
 #include <QTabWidget>
 #include <QVBoxLayout>
 
 #include <memory>
+#include <utility>
 
 namespace gridlock::ui {
 
@@ -33,6 +35,24 @@ constexpr int kRoleEffectiveAddr = Qt::UserRole + 1;
 constexpr int kRoleHasAddr = Qt::UserRole + 2;
 constexpr int kRoleMaskReg = Qt::UserRole + 3;
 constexpr int kRoleMaskBit = Qt::UserRole + 4;
+constexpr int kRoleGroupKind = Qt::UserRole + 5;
+
+class EmptyHintRegisterTree final : public QTreeWidget {
+ public:
+  explicit EmptyHintRegisterTree(QWidget* parent = nullptr) : QTreeWidget(parent) {}
+
+ protected:
+  void paintEvent(QPaintEvent* event) override {
+    QTreeWidget::paintEvent(event);
+    if (topLevelItemCount() > 0 || !viewport()) return;
+    QPainter p(viewport());
+    const auto pal = core::ThemeManager::activePalette();
+    p.setPen(QColor(pal.mutedTextHex));
+    p.setFont(core::ThemeManager::uiFont());
+    p.drawText(viewport()->rect().adjusted(12, 12, -12, -12), Qt::AlignCenter | Qt::TextWordWrap,
+               tr("No registers loaded.\nPause a debug session to inspect CPU and SIMD registers."));
+  }
+};
 
 }  // namespace
 
@@ -78,7 +98,7 @@ void RegisterView::buildSimdTreeToolbarAndTabs(QWidget* layoutHost) {
   hb->addStretch(1);
   mainLayout->addWidget(bar);
 
-  m_tree = new QTreeWidget(this);
+  m_tree = new EmptyHintRegisterTree(this);
   m_tree->setObjectName(QStringLiteral("registerTreeWidget"));
   m_tree->setColumnCount(2);
   m_tree->setHeaderLabels({tr("REGISTER / LANE"), tr("VALUE / DECODED")});
@@ -89,17 +109,22 @@ void RegisterView::buildSimdTreeToolbarAndTabs(QWidget* layoutHost) {
   m_tree->setColumnWidth(0, 136);
   m_tree->setContextMenuPolicy(Qt::CustomContextMenu);
 
-  connect(m_tree, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* item, int) {
-    if (!item) return;
+  auto toggleMaskIfApplicable = [this](QTreeWidgetItem* item) {
+    if (!item) return false;
     const QString maskReg = item->data(0, kRoleMaskReg).toString();
     const int maskBit = item->data(0, kRoleMaskBit).toInt();
     if (!maskReg.isEmpty() && maskBit >= 0) {
       (void)toggleOpmaskBit(maskReg, maskBit);
+      return true;
     }
+    return false;
+  };
+  connect(m_tree, &QTreeWidget::itemClicked, this, [toggleMaskIfApplicable](QTreeWidgetItem* item, int) {
+    (void)toggleMaskIfApplicable(item);
   });
-
-  connect(m_tree, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* item, int) {
+  connect(m_tree, &QTreeWidget::itemActivated, this, [this, toggleMaskIfApplicable](QTreeWidgetItem* item, int) {
     if (!item) return;
+    if (toggleMaskIfApplicable(item)) return;
     if (item->data(0, kRoleHasAddr).toBool()) {
       const uint64_t addr = item->data(0, kRoleEffectiveAddr).toULongLong();
       if (addr != 0ULL) emit addressActivated(addr);
@@ -184,23 +209,98 @@ void RegisterView::updateFromMiPayloads(const QString& namesMiPayload,
   const QVector<QString> names = RegisterCatalog::parseMiRegisterNames(namesMiPayload);
   const auto values = RegisterCatalog::parseMiRegisterValues(valuesMiPayload, names);
   const QSet<QString> miChanged = RegisterCatalog::parseMiChangedRegisters(changedMiPayload, names);
-  applyRegisterMap(values);
-  if (!miChanged.isEmpty()) {
-    for (const QString& rn : miChanged) m_modifiedRegisters.insert(rn.toLower());
+  applyRegisterMap(values, miChanged);
+}
+
+void RegisterView::setTargetElfMachine(uint16_t eMachine) {
+  setPreferredArchitecture(RegisterCatalog::architectureFromElfMachine(eMachine));
+}
+
+void RegisterView::setPreferredArchitecture(CpuArch arch) {
+  m_preferredArch = arch;
+  const CpuArch activeArch = effectiveArchitecture();
+  if (m_archBadgeLabel) {
+    m_archBadgeLabel->setText(activeArch == CpuArch::Unknown
+                                  ? QStringLiteral("ARCH: —")
+                                  : QStringLiteral("ARCH: %1").arg(RegisterCatalog::architectureLabel(activeArch)));
+  }
+  if (!m_lastOrderedRegs.isEmpty()) {
     rebuildRegisterTree(m_lastOrderedRegs);
   }
 }
 
-void RegisterView::rebuildRegisterTree(const QList<QPair<QString, QString>>& orderedRegs) {
+uint64_t RegisterView::stackPointerValue(bool* okOut) const {
+  if (okOut) *okOut = false;
+  QStringList candidates;
+  switch (effectiveArchitecture()) {
+    case CpuArch::X86_64:
+      candidates = {QStringLiteral("rsp"), QStringLiteral("esp"), QStringLiteral("sp")};
+      break;
+    case CpuArch::X86_32:
+      candidates = {QStringLiteral("esp"), QStringLiteral("rsp"), QStringLiteral("sp")};
+      break;
+    case CpuArch::Arm32:
+      candidates = {QStringLiteral("sp"), QStringLiteral("r13"), QStringLiteral("rsp"), QStringLiteral("esp")};
+      break;
+    case CpuArch::AArch64:
+    case CpuArch::RiscV64:
+      candidates = {QStringLiteral("sp"), QStringLiteral("rsp"), QStringLiteral("esp")};
+      break;
+    case CpuArch::Unknown:
+      candidates = {QStringLiteral("rsp"), QStringLiteral("sp"), QStringLiteral("esp"), QStringLiteral("r13")};
+      break;
+  }
+  for (const QString& key : candidates) {
+    const auto it = m_currentRegisters.constFind(key);
+    if (it == m_currentRegisters.constEnd()) continue;
+    uint64_t val = 0ULL;
+    if (RegisterCatalog::parseScalarValue(it.value(), &val) && val != 0ULL) {
+      if (okOut) *okOut = true;
+      return val;
+    }
+  }
+  return 0ULL;
+}
+
+void RegisterView::expandPrimaryCpuGroups() {
+  if (m_viewTabs && m_tree) {
+    m_viewTabs->setCurrentWidget(m_tree);
+  }
+  if (!m_tree) return;
+  for (int i = 0; i < m_tree->topLevelItemCount(); ++i) {
+    QTreeWidgetItem* gi = m_tree->topLevelItem(i);
+    if (!gi) continue;
+    const auto grp = static_cast<RegisterGroup>(gi->data(0, kRoleGroupKind).toInt());
+    if (grp == RegisterGroup::GeneralPurpose || grp == RegisterGroup::PointerAndFrame ||
+        grp == RegisterGroup::StatusAndControl) {
+      gi->setExpanded(true);
+    }
+  }
+}
+
+bool RegisterView::isGroupExpanded(RegisterGroup group) const {
+  if (!m_tree) return false;
+  const int target = static_cast<int>(group);
+  for (int i = 0; i < m_tree->topLevelItemCount(); ++i) {
+    QTreeWidgetItem* gi = m_tree->topLevelItem(i);
+    if (gi && gi->data(0, kRoleGroupKind).toInt() == target) {
+      return gi->isExpanded();
+    }
+  }
+  return false;
+}
+
+void RegisterView::rebuildRegisterTree(const QList<std::pair<QString, QString>>& orderedRegs) {
   if (!m_tree) return;
 
   QVector<QString> discoveredNames;
   discoveredNames.reserve(orderedRegs.size());
   for (const auto& p : orderedRegs) discoveredNames.append(p.first);
   m_detectedArch = RegisterCatalog::detectArchitecture(discoveredNames);
+  const CpuArch activeArch = effectiveArchitecture();
   if (m_archBadgeLabel) {
     m_archBadgeLabel->setText(
-        QStringLiteral("ARCH: %1").arg(RegisterCatalog::architectureLabel(m_detectedArch)));
+        QStringLiteral("ARCH: %1").arg(RegisterCatalog::architectureLabel(activeArch)));
   }
 
   // Refresh AVX-512 opmask cache (k0-k7) and selector.
@@ -229,7 +329,7 @@ void RegisterView::rebuildRegisterTree(const QList<QPair<QString, QString>>& ord
     m_opmaskCombo->blockSignals(false);
   }
 
-  std::optional<uint64_t> activeMaskVal;
+  std::optional<uint64_t> activeMaskVal = std::nullopt;
   if (!m_activeOpmaskReg.isEmpty() && m_opmaskValues.contains(m_activeOpmaskReg)) {
     activeMaskVal = m_opmaskValues.value(m_activeOpmaskReg);
   }
@@ -248,7 +348,12 @@ void RegisterView::rebuildRegisterTree(const QList<QPair<QString, QString>>& ord
     const int k = static_cast<int>(grp);
     if (auto* existing = groupItems.value(k, nullptr)) return existing;
     auto* gi = new QTreeWidgetItem(m_tree);
-    gi->setText(0, RegisterCatalog::groupTitle(grp));
+    QString title = RegisterCatalog::groupTitle(grp);
+    if (grp == RegisterGroup::GeneralPurpose && activeArch != CpuArch::Unknown) {
+      title = QStringLiteral("%1 (%2)").arg(title, RegisterCatalog::architectureLabel(activeArch));
+    }
+    gi->setText(0, title);
+    gi->setData(0, kRoleGroupKind, k);
     QFont gf = gi->font(0);
     gf.setBold(true);
     gi->setFont(0, gf);
@@ -262,7 +367,7 @@ void RegisterView::rebuildRegisterTree(const QList<QPair<QString, QString>>& ord
   for (const auto& pair : orderedRegs) {
     const QString key = pair.first.trimmed().toLower();
     const QString val = pair.second.trimmed();
-    const RegisterGroup grp = RegisterCatalog::classifyRegisterGroup(key, m_detectedArch);
+    const RegisterGroup grp = RegisterCatalog::classifyRegisterGroup(key, activeArch);
     QTreeWidgetItem* parentGrp = groupItemFor(grp);
 
     auto* item = new QTreeWidgetItem(parentGrp);
@@ -277,6 +382,11 @@ void RegisterView::rebuildRegisterTree(const QList<QPair<QString, QString>>& ord
     item->setData(0, kRoleEffectiveAddr, QVariant::fromValue<qulonglong>(scalarAddr));
 
     if (m_modifiedRegisters.contains(key)) {
+      QFont boldF = m_tree->font();
+      boldF.setBold(true);
+      item->setFont(0, boldF);
+      item->setFont(1, boldF);
+      item->setText(1, val + QStringLiteral("  [Delta]"));
       item->setForeground(0, QBrush(diffFg));
       item->setForeground(1, QBrush(diffFg));
       item->setBackground(0, QBrush(diffBg));
@@ -284,20 +394,22 @@ void RegisterView::rebuildRegisterTree(const QList<QPair<QString, QString>>& ord
     }
 
     // Expandable SIMD vector lanes with per-lane step diffing & AVX-512 mask highlighting.
-    if (RegisterCatalog::isVectorRegister(key, m_detectedArch)) {
+    if (RegisterCatalog::isVectorRegister(key, activeArch)) {
       const QByteArray bytes =
           RegisterCatalog::parseRegisterBytes(val, RegisterCatalog::expectedVectorByteWidth(key));
-      const QString laneCacheKey =
-          QStringLiteral("%1:%2:%3").arg(m_focusedRank).arg(key).arg(static_cast<int>(m_laneFormat));
-      const QVector<QString> prevLanes = m_previousLaneValues.value(laneCacheKey);
+      const QString vecKey = QStringLiteral("%1:%2").arg(m_focusedRank).arg(key);
+      QVector<QString> prevLanes;
+      if (const auto prevIt = m_previousVectorBytes.constFind(vecKey);
+          prevIt != m_previousVectorBytes.constEnd()) {
+        const auto decodedPrev = RegisterCatalog::decodeSimdLanes(prevIt.value(), m_laneFormat, {}, std::nullopt);
+        prevLanes.reserve(decodedPrev.size());
+        for (const auto& pl : decodedPrev) prevLanes.append(pl.formatted);
+      }
       const bool applyMask = activeMaskVal.has_value() && key.startsWith(QLatin1String("zmm"));
       const auto lanes = RegisterCatalog::decodeSimdLanes(
           bytes, m_laneFormat, prevLanes, applyMask ? activeMaskVal : std::nullopt);
 
-      QVector<QString> curStrings;
-      curStrings.reserve(lanes.size());
       for (const auto& lv : lanes) {
-        curStrings.append(lv.formatted);
         auto* li = new QTreeWidgetItem(item);
         const QString laneLabel =
             QStringLiteral("[%1] (%2)").arg(lv.laneIndex).arg(RegisterCatalog::laneFormatLabel(m_laneFormat));
@@ -322,7 +434,6 @@ void RegisterView::rebuildRegisterTree(const QList<QPair<QString, QString>>& ord
           li->setForeground(0, QBrush(activeBitFg));
         }
       }
-      m_previousLaneValues.insert(laneCacheKey, std::move(curStrings));
     } else if (RegisterCatalog::isMaskRegister(key)) {
       const uint64_t maskBits = m_opmaskValues.value(key, scalarAddr);
       for (int bit = 0; bit < 16; ++bit) {
@@ -336,7 +447,7 @@ void RegisterView::rebuildRegisterTree(const QList<QPair<QString, QString>>& ord
         bi->setForeground(1, QBrush(on ? activeBitFg : mutedFg));
       }
     } else if (RegisterCatalog::isStatusBitfieldRegister(key) && hasScalar) {
-      const auto bits = RegisterCatalog::decodeStatusRegister(key, scalarAddr, m_detectedArch);
+      const auto bits = RegisterCatalog::decodeStatusRegister(key, scalarAddr, activeArch);
       for (const auto& bf : bits) {
         auto* bi = new QTreeWidgetItem(item);
         bi->setText(0, QStringLiteral("%1 %2").arg(bf.name, bf.bitRange));

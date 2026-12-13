@@ -6,18 +6,30 @@
 #include "test_ui.hpp"
 
 #include <QApplication>
+#include <QClipboard>
+#include <QDialog>
+#include <QDockWidget>
 #include <QFile>
 #include <QFileInfo>
+#include <QInputDialog>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QMenuBar>
 #include <QProcess>
 #include <QPushButton>
+#include <QSettings>
+#include <QShortcut>
+#include <QSpinBox>
 #include <QSplitter>
 #include <QStandardPaths>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTemporaryDir>
+#include <QTimer>
+#include <QToolBar>
+#include <QToolButton>
 #include <cmath>
 
 #include "RankState.hpp"
@@ -29,6 +41,7 @@
 #include "core/managers/ThemeManager.hpp"
 #include "ui/EditorTabManager.hpp"
 #include "ui/dialogs/search/CommandPaletteDialog.hpp"
+#include "ui/editor/EditorViewport.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
 #include "ui/views/disassembly/DisassemblyView.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
@@ -421,6 +434,283 @@ void TestMainWindowUI::testMpiFinalizeBadgeAndDiagnosticsTable() {
   if (mw.disassemblyView()) {
     QCOMPARE(mw.disassemblyView()->currentAddress(), static_cast<uint64_t>(0x004012a8ULL));
   }
+  mw.hide();
+}
+
+void TestMainWindowUI::testModalShortcutIsolationEditRoutingMnemonicsAndFocusRings() {
+  auto& mw = gridlock::tests::acquireSharedMainWindow(1440, 900);
+  mw.show();
+  QApplication::processEvents();
+
+  // 1. UX-012: All 6 top-level menus expose '&' keyboard mnemonics.
+  QVERIFY(mw.menuBar() != nullptr);
+  QStringList topMenuTitles;
+  for (QAction* act : mw.menuBar()->actions()) {
+    if (act && act->menu()) topMenuTitles.append(act->menu()->title());
+  }
+  for (const char* expected : {"&File", "&Edit", "&View", "&Debug", "&Tools", "&Help"}) {
+    QVERIFY2(topMenuTitles.contains(QString::fromLatin1(expected)),
+             qPrintable(QStringLiteral("Missing mnemonic menu '%1' in [%2]")
+                            .arg(QString::fromLatin1(expected), topMenuTitles.join(QStringLiteral(", ")))));
+  }
+
+  // 2. UX-004: Zero Ctrl+Shift+R collision between Redock All Floating Panels and Playground Reload.
+  auto* redockAct = mw.findChild<QAction*>(QStringLiteral("actionRedockAllFloatingPanels"));
+  QVERIFY(redockAct != nullptr);
+  QCOMPARE(redockAct->shortcut(), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R));
+#ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
+  if (auto* pgShort = mw.findChild<QShortcut*>(QStringLiteral("shortcutReloadPlaygroundPlugin"))) {
+    QCOMPARE(pgShort->key(), QKeySequence(QStringLiteral("Ctrl+Alt+Shift+R")));
+  }
+#endif
+
+  // 3. UX-005: MainWindow::eventFilter() ignores shortcuts when focus is in another window or modal dialog is active.
+  if (auto* existingPal = mw.findChild<gridlock::ui::CommandPaletteDialog*>(QStringLiteral("CommandPaletteDialog"))) {
+    existingPal->hide();
+  }
+  {
+    QDialog externalDlg(&mw);
+    auto* dlgEdit = new QLineEdit(&externalDlg);
+    externalDlg.show();
+    dlgEdit->setFocus();
+    QApplication::processEvents();
+    QTest::keyClick(dlgEdit, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+    QApplication::processEvents();
+    auto* palAfterExternal = mw.findChild<gridlock::ui::CommandPaletteDialog*>(QStringLiteral("CommandPaletteDialog"));
+    QVERIFY(!palAfterExternal || !palAfterExternal->isVisible());
+    externalDlg.close();
+  }
+  {
+    QDialog modalDlg(&mw);
+    modalDlg.setModal(true);
+    modalDlg.open();
+    QApplication::processEvents();
+    QCOMPARE(QApplication::activeModalWidget(), &modalDlg);
+    QTest::keyClick(&mw, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+    QApplication::processEvents();
+    auto* palAfterModal = mw.findChild<gridlock::ui::CommandPaletteDialog*>(QStringLiteral("CommandPaletteDialog"));
+    QVERIFY(!palAfterModal || !palAfterModal->isVisible());
+    modalDlg.close();
+    QApplication::processEvents();
+  }
+
+  // 4. UX-006: Edit -> Copy/Paste routes to focused QLineEdit without mutating background SourceCodeView,
+  //            and Edit -> Go to Line... prompts for a target line via QInputDialog.
+  auto* sv = mw.sourceCodeView();
+  QVERIFY(sv != nullptr);
+  const QString originalCode = QStringLiteral("int l1 = 1;\nint l2 = 2;\nint l3 = 3;\nint l4 = 4;\nint l5 = 5;\n");
+  sv->setPlainText(originalCode);
+  sv->goToLine(1);
+
+  QLineEdit childInput(&mw);
+  childInput.show();
+  mw.activateWindow();
+  QVERIFY(QTest::qWaitForWindowActive(&mw));
+  childInput.setFocus();
+  QApplication::processEvents();
+  QCOMPARE(QApplication::focusWidget(), &childInput);
+  childInput.setText(QStringLiteral("rank_payload"));
+  childInput.selectAll();
+  QVERIFY(mw.triggerEditMenuAction(QStringLiteral("Copy")));
+  QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("rank_payload"));
+
+  childInput.setText(QStringLiteral("prefix_"));
+  childInput.setCursorPosition(childInput.text().size());
+  QVERIFY(mw.triggerEditMenuAction(QStringLiteral("Paste")));
+  QCOMPARE(childInput.text(), QStringLiteral("prefix_rank_payload"));
+  QCOMPARE(sv->toPlainText(), originalCode);
+  childInput.hide();
+
+  bool sawInputDialog = false;
+  QTimer::singleShot(0, [&sawInputDialog]() {
+    if (auto* inputDlg = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+      sawInputDialog = true;
+      inputDlg->setIntValue(4);
+      inputDlg->accept();
+    }
+  });
+  QVERIFY(mw.triggerEditMenuAction(QStringLiteral("Go to Line...")));
+  QVERIFY(sawInputDialog);
+  QCOMPARE(sv->currentLineNumber(), 4);
+
+  // 5. UX-011: Widget-local chrome stylesheets preserve explicit :focus rings.
+  auto* mainTb = mw.findChild<QToolBar*>(QStringLiteral("MainToolbar"));
+  auto* seekBar = mw.findChild<QLineEdit*>(QStringLiteral("cutterSeekBar"));
+  auto* rail = mw.findChild<QWidget*>(QStringLiteral("bottomToolWindowRail"));
+  auto* closeBtn = mw.findChild<QToolButton*>(QStringLiteral("windowCloseBtn"));
+  QWidget* customHdr = nullptr;
+  for (auto* d : mw.findChildren<QDockWidget*>()) {
+    if (d && d->titleBarWidget() && d->titleBarWidget()->objectName() == QLatin1String("customDockHeader")) {
+      customHdr = d->titleBarWidget();
+      break;
+    }
+  }
+  QVERIFY(mainTb && seekBar && rail && closeBtn && customHdr);
+  for (QWidget* w : {static_cast<QWidget*>(mainTb), static_cast<QWidget*>(seekBar),
+                     rail, static_cast<QWidget*>(closeBtn), customHdr}) {
+    QVERIFY2(w->styleSheet().contains(QStringLiteral(":focus")) &&
+                 w->styleSheet().contains(QStringLiteral("1.5px solid")),
+             qPrintable(QStringLiteral("Widget '%1' missing 1.5px :focus rule").arg(w->objectName())));
+  }
+
+  mw.hide();
+}
+
+void TestMainWindowUI::testAddressSpaceNavBarReducedMotionAndRunFeedback() {
+  QTemporaryDir wsDir;
+  QVERIFY(wsDir.isValid());
+  auto& cfg = gridlock::core::ConfigManager::instance();
+  auto& tm = gridlock::core::ThemeManager::instance();
+  const QString prevWs = cfg.workspacePath();
+  const bool prevReduced = cfg.reducedMotion();
+  const int prevFlash = QApplication::cursorFlashTime();
+  QSettings appSettings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+  const int prevCodePt = appSettings.value(QStringLiteral("appearance/code_font_size"), 10).toInt();
+  struct RestoreGuard {
+    gridlock::core::ConfigManager& c;
+    gridlock::core::ThemeManager& t;
+    QString ws;
+    bool rm;
+    int flash;
+    int codePt;
+    ~RestoreGuard() {
+      c.setReducedMotion(rm);
+      QApplication::setCursorFlashTime(flash > 0 ? flash : 1000);
+      QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+      s.setValue(QStringLiteral("appearance/code_font_size"), codePt);
+      s.sync();
+      t.applyThemeAndFonts();
+      c.setWorkspace(ws);
+    }
+  } restore{cfg, tm, prevWs, prevReduced, prevFlash, prevCodePt};
+
+  const QString sampleSrc = wsDir.filePath(QStringLiteral("nav_sample.cpp"));
+  const QString sampleBin = wsDir.filePath(QStringLiteral("nav_sample"));
+  {
+    QFile f(sampleSrc);
+    QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+    f.write("#include <cstdio>\nint g_data = 42;\nconst char* g_msg = \"hello_gridlock_rodata\";\n"
+            "int main() { std::puts(g_msg); return g_data; }\n");
+  }
+  {
+    QProcess cc;
+    cc.start(QStringLiteral("g++"), {QStringLiteral("-g"), QStringLiteral("-O0"), sampleSrc, QStringLiteral("-o"), sampleBin});
+    QVERIFY(cc.waitForFinished(10000) && cc.exitCode() == 0 && QFileInfo(sampleBin).isExecutable());
+  }
+
+  auto& mw = gridlock::tests::acquireSharedMainWindow(1280, 820);
+  mw.loadSourceFile(sampleSrc);
+  QVERIFY(mw.loadBinaryTarget(sampleBin));
+  mw.setWorkspacePerspective(QStringLiteral("Binary"));
+  mw.show();
+  mw.activateWindow();
+  QVERIFY(QTest::qWaitForWindowActive(&mw));
+  QApplication::processEvents();
+
+  // 1. UX-009: AddressSpaceNavBar Qt::StrongFocus, font-scaled height, range tooltips, and Left/Right/Enter navigation.
+  auto* navBar = mw.findChild<QWidget*>(QStringLiteral("addressNavBar"));
+  QVERIFY(navBar != nullptr && navBar->isVisible());
+  QCOMPARE(navBar->focusPolicy(), Qt::StrongFocus);
+  const int baseNavH = navBar->height();
+  QVERIFY(baseNavH >= 20);
+
+  appSettings.setValue(QStringLiteral("appearance/code_font_size"), 18);
+  appSettings.sync();
+  tm.applyThemeAndFonts();
+  mw.propagateThemeToAllWidgets();
+  QApplication::processEvents();
+  QVERIFY2(navBar->height() > baseNavH,
+           qPrintable(QStringLiteral("Expected scaled height > %1, got %2").arg(baseNavH).arg(navBar->height())));
+  appSettings.setValue(QStringLiteral("appearance/code_font_size"), prevCodePt);
+  appSettings.sync();
+  tm.applyThemeAndFonts();
+  mw.propagateThemeToAllWidgets();
+
+  navBar->setFocus();
+  QApplication::processEvents();
+  QVERIFY(navBar->hasFocus());
+  const int startSeg = navBar->property("focusedSegmentIndex").toInt();
+  const uint64_t startAddr = navBar->property("currentAddress").toULongLong();
+
+  QTest::keyClick(navBar, Qt::Key_Right);
+  QApplication::processEvents();
+  const int nextSeg = navBar->property("focusedSegmentIndex").toInt();
+  QVERIFY2(nextSeg != startSeg, "Right arrow must advance focused visible segment");
+  QVERIFY2(navBar->toolTip().contains(QStringLiteral("[0x")) && navBar->toolTip().contains(QStringLiteral(" - 0x")),
+           qPrintable(navBar->toolTip()));
+
+  QTest::keyClick(navBar, Qt::Key_Left);
+  QApplication::processEvents();
+  QCOMPARE(navBar->property("focusedSegmentIndex").toInt(), startSeg);
+
+  QTest::keyClick(navBar, Qt::Key_Right);
+  QTest::keyClick(navBar, Qt::Key_Return);
+  QApplication::processEvents();
+  const uint64_t jumpedAddr = navBar->property("currentAddress").toULongLong();
+  QVERIFY2(jumpedAddr != 0ULL && jumpedAddr != startAddr,
+           qPrintable(QStringLiteral("Enter must seek to focused segment base (start=0x%1 jumped=0x%2)")
+                          .arg(startAddr, 0, 16)
+                          .arg(jumpedAddr, 0, 16)));
+
+  // 2. UX-010: Live Reduced Motion propagation to EditorViewport and QApplication::cursorFlashTime().
+  auto* sv = mw.sourceCodeView();
+  QVERIFY(sv != nullptr && sv->editorViewport() != nullptr);
+  auto* vp = sv->editorViewport();
+
+  cfg.setReducedMotion(true);
+  QApplication::processEvents();
+  QVERIFY(vp->reduced_motion());
+  QVERIFY(!vp->is_caret_blink_active());
+  QCOMPARE(QApplication::cursorFlashTime(), 0);
+  QVERIFY(!(mw.dockOptions() & QMainWindow::AnimatedDocks));
+
+  cfg.setReducedMotion(false);
+  QApplication::processEvents();
+  QVERIFY(!vp->reduced_motion());
+  QVERIFY(QApplication::cursorFlashTime() > 0);
+  QVERIFY(bool(mw.dockOptions() & QMainWindow::AnimatedDocks));
+
+  // 3. UX-016 & UX-017: Run disabled/relabeled while session active, Title Case buttons + tooltips, and TUTORIAL BUILD FAILED.
+  auto* runAct = mw.findChild<QAction*>(QStringLiteral("actionRunTarget"));
+  QVERIFY(runAct != nullptr && runAct->isEnabled());
+  QCOMPARE(runAct->text(), QStringLiteral("Run Target"));
+
+  gridlock::GdbRankCoordinator mockCoord;
+  mockCoord.initializeMockSession(1, false);
+  mw.setCoordinator(&mockCoord);
+  QApplication::processEvents();
+  QVERIFY(mw.isDebugSessionActive() && mw.isRunButtonLatched());
+  QVERIFY(!runAct->isEnabled());
+  QCOMPARE(runAct->text(), QStringLiteral("Running"));
+  mw.stopTargetWorkflow();
+  mw.setCoordinator(nullptr);
+  QApplication::processEvents();
+  QVERIFY(runAct->isEnabled());
+  QCOMPARE(runAct->text(), QStringLiteral("Run Target"));
+
+  auto* copyCmdBtn = mw.findChild<QPushButton*>(QStringLiteral("programOutputCopyCmdBtn"));
+  auto* clearOutBtn = mw.findChild<QPushButton*>(QStringLiteral("programOutputClearBtn"));
+  auto* wdBrowseBtn = mw.findChild<QPushButton*>(QStringLiteral("launchOptionsWorkDirBrowseBtn"));
+  auto* watchIn = mw.findChild<QLineEdit*>(QStringLiteral("watchExpressionInput"));
+  auto* addWatchBtn = mw.findChild<QPushButton*>(QStringLiteral("addWatchBtn"));
+  QVERIFY(copyCmdBtn && clearOutBtn && wdBrowseBtn && watchIn && addWatchBtn);
+  QCOMPARE(copyCmdBtn->text(), QStringLiteral("Copy Cmd"));
+  QCOMPARE(clearOutBtn->text(), QStringLiteral("Clear"));
+  QVERIFY(!copyCmdBtn->toolTip().isEmpty() && !clearOutBtn->toolTip().isEmpty() &&
+          !wdBrowseBtn->toolTip().isEmpty() && !watchIn->toolTip().isEmpty() && !addWatchBtn->toolTip().isEmpty());
+
+  const QString brokenTut = wsDir.filePath(QStringLiteral("broken_tutorial.cpp"));
+  {
+    QFile f(brokenTut);
+    QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+    f.write("int main() { BROKEN_TUTORIAL_TOKEN_99; return 0; }\n");
+  }
+  auto* statusLbl = mw.findChild<QLabel*>(QStringLiteral("cutterStatusTelemetry"));
+  QVERIFY(statusLbl != nullptr);
+  mw.onTutorialLaunchRequested(brokenTut);
+  QTRY_VERIFY_WITH_TIMEOUT(statusLbl->text().contains(QStringLiteral("TUTORIAL BUILD FAILED")), 8000);
+
+  mw.setWorkspacePerspective(QStringLiteral("Source"));
   mw.hide();
 }
 

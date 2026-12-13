@@ -116,7 +116,7 @@ std::optional<size_t> AnchorStore::resolve(AnchorId id) const noexcept {
   return it->second.byte_offset;
 }
 
-std::optional<AnchorRecord> AnchorStore::get(AnchorId id) const noexcept {
+std::optional<AnchorRecord> AnchorStore::get(AnchorId id) const {
   const auto it = m_anchors.find(id);
   if (it == m_anchors.end()) {
     return std::nullopt;

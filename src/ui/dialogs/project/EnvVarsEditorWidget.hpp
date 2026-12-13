@@ -5,7 +5,8 @@
 
 #pragma once
 
-#include <QMap>
+#include <QHash>
+#include <QLabel>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QWidget>
@@ -22,8 +23,8 @@ class EnvVarsEditorWidget : public QWidget {
  public:
   explicit EnvVarsEditorWidget(QWidget* parent = nullptr);
 
-  void setEnvironmentMap(const QMap<QString, QString>& envMap);
-  QMap<QString, QString> environmentMap() const;
+  void setEnvironmentMap(const QHash<QString, QString>& envMap);
+  QHash<QString, QString> environmentMap() const;
 
   void setSerializedEnvironment(const QString& raw);
   QString serializedEnvironment() const;
@@ -35,11 +36,14 @@ class EnvVarsEditorWidget : public QWidget {
   void addRow(const QString& key = QString(), const QString& value = QString());
   void removeSelectedRows();
   void pasteKeyValueLines();
+  void updateButtonStates();
+  void handleItemChanged(QTableWidgetItem* item);
 
   QTableWidget* m_table = nullptr;
   QPushButton* m_addBtn = nullptr;
   QPushButton* m_removeBtn = nullptr;
   QPushButton* m_pasteBtn = nullptr;
+  QLabel* m_validationLabel = nullptr;
 };
 
 }  // namespace gridlock::ui

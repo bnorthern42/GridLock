@@ -126,7 +126,7 @@ void GdbRankCoordinator::cancelInFlightVarChildQueries(int rankId) {
 void GdbRankCoordinator::requestStackAndThreads(int rank) {
   if (rank < 0 || rank >= static_cast<int>(m_processes.size())) return;
   auto& rp = m_processes[rank];
-  if (!rp || rp->state.currentState != QLatin1String("stopped")) return;
+  if (!rp || !rp->state.isStopped()) return;
   if (m_rankThreads.contains(rank)) emit threadsUpdated(rank, m_rankThreads.value(rank));
   if (m_rankFrames.contains(rank)) emit stackTraceUpdated(rank, m_rankFrames.value(rank));
   writeCmd(rank, QStringLiteral("202-stack-list-frames 0 63\n"));
@@ -173,7 +173,7 @@ bool GdbRankCoordinator::handleMiStackOrThreadRecord(int rankId, const QString& 
       QVector<SignalDisposition> rows;
       for (const QString& rawLn : buffered.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
         if (const auto m = sigRowRe.match(rawLn); m.hasMatch()) {
-          SignalDisposition disp{m.captured(1).toUpper(),
+          SignalDisposition disp = {m.captured(1).toUpper(),
                                  m.captured(2).compare(QStringLiteral("Yes"), Qt::CaseInsensitive) == 0,
                                  m.captured(3).compare(QStringLiteral("Yes"), Qt::CaseInsensitive) == 0,
                                  m.captured(4).compare(QStringLiteral("Yes"), Qt::CaseInsensitive) == 0,
@@ -193,7 +193,7 @@ bool GdbRankCoordinator::handleMiStackOrThreadRecord(int rankId, const QString& 
     return true;
   }
   if (line.startsWith(QLatin1String("204^done")) || line.startsWith(QLatin1String("204^error"))) {
-    m_pendingConsoleCmdCount[rankId] = std::max(0, m_pendingConsoleCmdCount.value(rankId, 0) - 1);
+    m_pendingConsoleCmdCount[rankId] = (std::max)(0, m_pendingConsoleCmdCount.value(rankId, 0) - 1);
     const QString buffered = m_consoleReplyBuffer.take(rankId).trimmed();
     if (line.startsWith(QLatin1String("204^error"))) {
       static const QRegularExpression msgRe(QStringLiteral("msg=\"((?:\\\\.|[^\"])*)\""));
@@ -237,7 +237,7 @@ bool GdbRankCoordinator::handleMiStackOrThreadRecord(int rankId, const QString& 
       emit programOutputReceived(rankId, QStringLiteral("[LOGPOINT Rank %1] %2\n").arg(rankId).arg(msg), false);
       if (!isRankValidForGen(rankId, sessionGen)) return true;
       writeCmd(rankId, "-exec-continue\n");
-      if (isRankValidForGen(rankId, sessionGen)) m_processes[rankId]->state.currentState = "running";
+      if (isRankValidForGen(rankId, sessionGen)) m_processes[rankId]->state.currentState = RankExecutionState::Running;
     }
     return true;
   }
@@ -393,7 +393,7 @@ bool GdbRankCoordinator::handleMiStackOrThreadRecord(int rankId, const QString& 
   if (const auto tm = varTokRe.match(line); tm.hasMatch()) {
     const uint64_t sessionGen = m_sessionGeneration;
     const auto isRankStopped = [&]() {
-      return isRankValidForGen(rankId, sessionGen) && m_processes[rankId]->state.currentState == QLatin1String("stopped");
+      return isRankValidForGen(rankId, sessionGen) && m_processes[rankId]->state.isStopped();
     };
     const int tok = tm.captured(1).toInt();
     const bool isErr = (tm.captured(2) == QLatin1String("error"));
@@ -445,8 +445,13 @@ bool GdbRankCoordinator::handleMiStackOrThreadRecord(int rankId, const QString& 
         emit variableChildrenUpdated(rankId, doneQ.parentExpression, {});
         return true;
       }
-      auto& q = m_varChildQueries[qId];
-      q.inFlightLists = std::max(0, q.inFlightLists - 1);
+      if (auto qIt = m_varChildQueries.find(qId); qIt != m_varChildQueries.end()) {
+        qIt->inFlightLists = (std::max)(0, qIt->inFlightLists - 1);
+      } else {
+        return true;
+      }
+      QStringList subObjsToList;
+      QVariantList newlyResolved;
       if (!isErr && line.contains(QLatin1String("children=["))) {
         const QVector<QString> tuples = mi::extractTopLevelMiTuples(mi::extractMiListBody(line, QStringLiteral("children=[")));
         static const QRegularExpression nameRe(QStringLiteral("\\bname=\"((?:\\\\.|[^\"])*)\"")), expRe(QStringLiteral("\\bexp=\"((?:\\\\.|[^\"])*)\"")),
@@ -461,24 +466,36 @@ bool GdbRankCoordinator::handleMiStackOrThreadRecord(int rankId, const QString& 
           const bool isAccess = (exp == QLatin1String("public") || exp == QLatin1String("private") || exp == QLatin1String("protected"));
           const bool isBase = (!typeStr.isEmpty() && exp == typeStr && numCh > 0);
           if (isAccess || isBase) {
-            if (!childObj.isEmpty() && numCh > 0 && isRankStopped()) {
-              const int subTok = m_nextVarQueryToken++;
-              m_tokenToVarListQuery[subTok] = qId;
-              q.inFlightLists++;
-              writeCmd(rankId, QStringLiteral("%1-var-list-children --all-values \"%2\"\n").arg(subTok).arg(childObj));
-              if (!isRankValidForGen(rankId, sessionGen)) return true;
-            }
+            if (!childObj.isEmpty() && numCh > 0) subObjsToList.append(childObj);
           } else if (!exp.isEmpty()) {
             if (val.isEmpty() && numCh > 0) val = QStringLiteral("{...}");
             const bool hasCh = (numCh > 0) || val.trimmed() == QLatin1String("{...}") || val.trimmed().startsWith(QLatin1Char('{'));
-            q.resolved.append(QVariantMap{{QStringLiteral("name"), exp}, {QStringLiteral("value"), val},
-                                          {QStringLiteral("type"), typeStr}, {QStringLiteral("hasChildren"), hasCh},
-                                          {QStringLiteral("variablesReference"), 0}});
+            newlyResolved.append(QVariantMap{{QStringLiteral("name"), exp}, {QStringLiteral("value"), val},
+                                             {QStringLiteral("type"), typeStr}, {QStringLiteral("hasChildren"), hasCh},
+                                             {QStringLiteral("variablesReference"), 0}});
           }
         }
       }
-      if (!m_varChildQueries.contains(qId)) return true;
-      if (m_varChildQueries[qId].inFlightLists <= 0) {
+      if (!newlyResolved.isEmpty()) {
+        if (auto qIt = m_varChildQueries.find(qId); qIt != m_varChildQueries.end()) {
+          qIt->resolved.append(newlyResolved);
+        } else {
+          return true;
+        }
+      }
+      for (const QString& childObj : subObjsToList) {
+        if (!isRankStopped()) break;
+        auto qIt = m_varChildQueries.find(qId);
+        if (qIt == m_varChildQueries.end()) return true;
+        const int subTok = m_nextVarQueryToken++;
+        m_tokenToVarListQuery[subTok] = qId;
+        qIt->inFlightLists++;
+        writeCmd(rankId, QStringLiteral("%1-var-list-children --all-values \"%2\"\n").arg(subTok).arg(childObj));
+        if (!isRankValidForGen(rankId, sessionGen) || !m_varChildQueries.contains(qId)) return true;
+      }
+      const auto doneIt = m_varChildQueries.find(qId);
+      if (doneIt == m_varChildQueries.end()) return true;
+      if (doneIt->inFlightLists <= 0) {
         auto doneQ = m_varChildQueries.take(qId);
         if (!doneQ.rootVarObj.isEmpty()) {
           if (isRankStopped()) {
@@ -505,7 +522,7 @@ bool GdbRankCoordinator::handleMiStackOrThreadRecord(int rankId, const QString& 
 void GdbRankCoordinator::requestVariableChildren(int rank, const QString& parentExpression) {
   const QString expr = parentExpression.trimmed();
   if (rank < 0 || rank >= static_cast<int>(m_processes.size()) || !m_processes[rank] ||
-      m_processes[rank]->state.currentState != QLatin1String("stopped") ||
+      !m_processes[rank]->state.isStopped() ||
       expr.isEmpty() || !detail::validateSafeDebuggerInput(expr)) {
     emit variableChildrenUpdated(rank, parentExpression, {});
     return;
@@ -520,8 +537,8 @@ void GdbRankCoordinator::requestVariableChildren(int rank, const QString& parent
 /** @brief Switches @p rank to @p threadId and @p frameLevel, refreshing locals, registers, disassembly, and source line. */
 void GdbRankCoordinator::selectStackFrame(int rank, int threadId, int frameLevel) {
   const uint64_t sessionGen = m_sessionGeneration;
-  if (!isRankValidForGen(rank, sessionGen) || m_processes[rank]->state.currentState != QLatin1String("stopped")) return;
-  const int clampedFrame = std::max(0, frameLevel);
+  if (!isRankValidForGen(rank, sessionGen) || !m_processes[rank]->state.isStopped()) return;
+  const int clampedFrame = (std::max)(0, frameLevel);
   const int prevThread = m_activeThreadIds.value(rank, 1);
   const bool threadChanged = (threadId > 0 && threadId != prevThread);
 
@@ -614,6 +631,7 @@ void GdbRankCoordinator::failAllPendingCommandsForRank(int rankId, const QString
 
 void GdbRankCoordinator::onRankProcessCrashed(int rankId, const QString& reason) {
   if (m_shuttingDown || rankId < 0 || rankId >= static_cast<int>(m_processes.size()) || !m_processes[rankId]) return;
+  const uint64_t sessionGen = m_sessionGeneration;
   auto& rp = m_processes[rankId];
   if (rp->crashed) return;
   rp->crashed = true;
@@ -628,13 +646,15 @@ void GdbRankCoordinator::onRankProcessCrashed(int rankId, const QString& reason)
   if (rp->fifoOutFd >= 0) { ::close(rp->fifoOutFd); rp->fifoOutFd = -1; }
 
   const QString msg = reason.trimmed().isEmpty() ? QStringLiteral("GDB process terminated unexpectedly") : reason.trimmed();
-  failAllPendingCommandsForRank(rankId, msg);
-
   rp->inferiorPid = 0;
   m_rankPids.remove(rankId);
   rp->state.setExecutionState(RankExecutionState::Exited);
   rp->state.currentFunction = QStringLiteral("CRASHED");
   rp->state.lastFiredTimestamp = QStringLiteral("crashed");
+  const RankState finalState = rp->state;
+
+  failAllPendingCommandsForRank(rankId, msg);
+  if (!isRankValidForGen(rankId, sessionGen)) return;
 
   bool anyActive = false;
   for (int i = 0; i < static_cast<int>(m_processes.size()); ++i) {
@@ -645,8 +665,10 @@ void GdbRankCoordinator::onRankProcessCrashed(int rankId, const QString& reason)
   }
 
   emit debuggerConsoleOutput(rankId, QStringLiteral("[Rank %1] %2").arg(rankId).arg(msg), true);
+  if (!isRankValidForGen(rankId, sessionGen)) return;
   emit rankProcessCrashed(rankId, msg);
-  emit rankStateChanged(rankId, rp->state);
+  if (!isRankValidForGen(rankId, sessionGen)) return;
+  emit rankStateChanged(rankId, finalState);
 }
 
 void GdbRankCoordinator::pollFifoWorkerHealth() {

@@ -23,6 +23,7 @@
 #include <QFileInfo>
 #include <QFontDatabase>
 #include <QFontInfo>
+#include <QPointer>
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QMenu>
@@ -41,6 +42,7 @@
 #include <sys/wait.h>
 #if defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6
 #include <qtermwidget.h>
+#include <algorithm>
 #endif
 
 namespace gridlock::ui {
@@ -98,7 +100,7 @@ TerminalDockWidget::TerminalDockWidget(const QString& title, QWidget* parent) : 
         "QTermWidget, QTermWidget QWidget { padding: 0px; margin: 0px; border: none; font-family: monospace; }"));
     m_termWidget->setShellProgram(ts.shellPath);
     setEnvironment({QStringLiteral("TERM=xterm-256color"), QStringLiteral("COLORTERM=truecolor")});
-    setColorScheme(QStringLiteral("DarkPastels"));
+    reloadStyle();
 
     setContextMenuPolicy(Qt::CustomContextMenu);
     m_termWidget->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -120,7 +122,7 @@ TerminalDockWidget::TerminalDockWidget(const QString& title, QWidget* parent) : 
     if (m_fallbackView->viewport()) m_fallbackView->viewport()->installEventFilter(this);
 
     setEnvironment({QStringLiteral("TERM=dumb"), QStringLiteral("PAGER=cat")});
-    setColorScheme(QStringLiteral("DarkPastels"));
+    reloadStyle();
     startFallbackShell();
 
     setContextMenuPolicy(Qt::CustomContextMenu);
@@ -209,14 +211,24 @@ void TerminalDockWidget::shutdownTerminalSession() {
     for (QProcess* proc : ptyProcs) if (proc && proc->state() != QProcess::NotRunning) anyRunning = true;
     if (anyRunning) {
         m_termWidget->sendText(QStringLiteral("\x03\x04\nexit\n"));
+        for (QObject* child : m_termWidget->findChildren<QObject*>()) {
+            if (child) child->blockSignals(true);
+        }
+        m_termWidget->blockSignals(true);
         if (pid > 0) { ::kill(-pid, SIGTERM); ::kill(pid, SIGTERM); }
         for (QProcess* proc : ptyProcs) if (proc && proc->state() != QProcess::NotRunning) proc->waitForFinished(120);
         if (ptyProcs.isEmpty() && pid > 0) for (int i = 0; i < 12 && ::kill(pid, 0) == 0; ++i) QThread::msleep(10);
         if (pid > 0 && ::kill(pid, 0) == 0) { ::kill(-pid, SIGKILL); ::kill(pid, SIGKILL); }
         for (QProcess* proc : ptyProcs) if (proc && proc->state() != QProcess::NotRunning) { proc->kill(); proc->waitForFinished(150); }
         if (pid > 0) { int st = 0; ::waitpid(pid, &st, WNOHANG); }
+    } else {
+        m_termWidget->blockSignals(true);
     }
-    m_termWidget->blockSignals(true);
+    // Destroy QTermWidget immediately so its unparented Konsole::Session/Pty cannot fire
+    // QProcess::errorOccurred(Crashed) -> Konsole::Session::done() -> modal QMessageBox on later processEvents().
+    QTermWidget* doomed = m_termWidget;
+    m_termWidget = nullptr;
+    delete doomed;
 #else
     if (!m_fallbackShell) return;
     m_fallbackShell->disconnect(this);
@@ -279,8 +291,8 @@ void TerminalDockWidget::pasteFromClipboard() {
 void TerminalDockWidget::selectAllText() {
 #if defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6
     if (!m_termWidget) return;
-    const int totalRows = std::max(0, m_termWidget->historyLinesCount() + m_termWidget->screenLinesCount() - 1);
-    const int cols = std::max(0, m_termWidget->screenColumnsCount());
+    const int totalRows = (std::max)(0, m_termWidget->historyLinesCount() + m_termWidget->screenLinesCount() - 1);
+    const int cols = (std::max)(0, m_termWidget->screenColumnsCount());
     m_termWidget->setSelectionStart(0, 0);
     m_termWidget->setSelectionEnd(totalRows, cols);
 #else
@@ -363,16 +375,25 @@ QMenu* TerminalDockWidget::createContextMenu(QWidget* parent) {
 void TerminalDockWidget::showTerminalContextMenu(const QPoint& globalPos) {
     if (m_showingContextMenu) return;
     m_showingContextMenu = true;
-    QMenu* menu = createContextMenu(this);
+    const QPointer<TerminalDockWidget> self(this);
+    QPointer<QMenu> menu(createContextMenu(this));
+    if (!menu) {
+        m_showingContextMenu = false;
+        return;
+    }
     menu->adjustSize();
     menu->exec(globalPos.isNull() ? QCursor::pos() : globalPos);
-    menu->deleteLater();
-    m_showingContextMenu = false;
+    if (menu) menu->deleteLater();
+    if (self) self->m_showingContextMenu = false;
 }
 
 void TerminalDockWidget::ensureShellStarted() {
 #if defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6
     if (m_shellStarted || !m_termWidget) return;
+    if (m_currentWorkingDir.isEmpty() || !QDir(m_currentWorkingDir).exists()) {
+        m_currentWorkingDir = QDir::homePath();
+        m_termWidget->setWorkingDirectory(m_currentWorkingDir);
+    }
     m_shellStarted = true;
     m_shellStartTimer.restart();
     m_termWidget->startShellProgram();
@@ -444,13 +465,12 @@ bool TerminalDockWidget::eventFilter(QObject* watched, QEvent* event) {
             const bool isCtrlShiftV = (mods == (Qt::ControlModifier | Qt::ShiftModifier) && ke->key() == Qt::Key_V);
             const bool isShiftInsert = (mods == Qt::ShiftModifier && ke->key() == Qt::Key_Insert);
             const bool isCtrlC = (mods == Qt::ControlModifier && ke->key() == Qt::Key_C);
-            const bool isCtrlV = (mods == Qt::ControlModifier && ke->key() == Qt::Key_V);
             const bool isPlainCtrlChord = (mods == Qt::ControlModifier && ke->key() >= Qt::Key_A && ke->key() <= Qt::Key_Z);
             if (t == QEvent::ShortcutOverride) {
-                if (isCtrlShiftC || isCtrlShiftV || isShiftInsert || isCtrlC || isCtrlV || isPlainCtrlChord) { ke->accept(); return true; }
+                if (isCtrlShiftC || isCtrlShiftV || isShiftInsert || isCtrlC || isPlainCtrlChord) { ke->accept(); return true; }
             } else {
                 if (isCtrlShiftC) { copySelection(); ke->accept(); return true; }
-                if (isCtrlShiftV || isShiftInsert || isCtrlV) { pasteFromClipboard(); ke->accept(); return true; }
+                if (isCtrlShiftV || isShiftInsert) { pasteFromClipboard(); ke->accept(); return true; }
                 if (isCtrlC && hasSelection()) { copySelection(); ke->accept(); return true; }
 #if !(defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6)
                 if (isCtrlC && !hasSelection() && m_fallbackShell && m_fallbackShell->state() == QProcess::Running) {
@@ -461,7 +481,7 @@ bool TerminalDockWidget::eventFilter(QObject* watched, QEvent* event) {
                 }
                 if (watched == m_fallbackView && (ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter) && mods == Qt::NoModifier) {
                     const QString allText = m_fallbackView->toPlainText();
-                    const int start = qBound(0, m_inputStartPos, allText.size());
+                    const int start = std::clamp(m_inputStartPos, 0, static_cast<int>(allText.size()));
                     const QString cmdLine = allText.mid(start);
                     QTextCursor cur = m_fallbackView->textCursor();
                     cur.movePosition(QTextCursor::End);
@@ -560,7 +580,7 @@ void TerminalDockWidget::setScrollbackLines(int lines) {
 #if defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6
     if (m_termWidget) m_termWidget->setHistorySize(lines);
 #else
-    if (m_fallbackView) m_fallbackView->setMaximumBlockCount(qMax(100, lines));
+    if (m_fallbackView) m_fallbackView->setMaximumBlockCount((std::max)(100, lines));
 #endif
 }
 

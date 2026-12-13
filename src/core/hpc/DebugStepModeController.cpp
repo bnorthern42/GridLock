@@ -22,13 +22,20 @@ bool DebugStepModeController::isSourcelessFrame(
   return !(fi.exists() && fi.isFile());
 }
 
+bool DebugStepModeController::isAssemblySourceFile(const QString& path) {
+  const QString ext = QFileInfo(path.trimmed()).suffix().toLower();
+  return ext == QLatin1String("s") || ext == QLatin1String("asm") || ext == QLatin1String("inc");
+}
+
 bool DebugStepModeController::updateForStoppedFrame(
     const QString& rawFullname,
     int line,
     const std::vector<utils::SourceSubstitution>& substitutions) {
   QString remapped;
   const bool sourceless = (line < 0) || isSourcelessFrame(rawFullname, substitutions, &remapped);
-  m_assemblyStepMode = sourceless;
+  m_isSourcelessFrame = sourceless;
+  m_isAssemblySourceFrame = !sourceless && isAssemblySourceFile(remapped);
+  m_assemblyStepMode = m_isSourcelessFrame || m_isAssemblySourceFrame;
   m_resolvedSourcePath = sourceless ? QString() : remapped;
   return m_assemblyStepMode;
 }

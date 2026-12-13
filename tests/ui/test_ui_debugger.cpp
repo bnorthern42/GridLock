@@ -105,7 +105,8 @@ void TestMainWindowUI::testRealCompiledTargetDwarfMappingBreakpointRunAndLatched
     auto* procTable = attachDlg.findChild<QTableWidget*>(QStringLiteral("attachProcessTable")); auto* procTree = attachDlg.findChild<QTreeWidget*>(QStringLiteral("attachProcessTree"));
     auto* filterEd = attachDlg.findChild<QLineEdit*>(QStringLiteral("attachProcessFilterEdit")); auto* myProcChk = attachDlg.findChild<QCheckBox*>(QStringLiteral("attachMyProcessesOnlyCheck"));
     auto* ptraceBanner = attachDlg.findChild<QWidget*>(QStringLiteral("attachPtraceWarningBanner")); auto* attachBtn = attachDlg.findChild<QPushButton*>(QStringLiteral("attachSelectedBtn"));
-    QVERIFY(procTable && procTable->rowCount() > 0 && procTree && filterEd && myProcChk && myProcChk->isChecked() && ptraceBanner && attachBtn);
+    QVERIFY(procTable && procTree && filterEd && myProcChk && myProcChk->isChecked() && ptraceBanner && attachBtn);
+    QTRY_VERIFY_WITH_TIMEOUT(!attachDlg.isScanningProcesses() && procTable->rowCount() > 0, 3000);
     int helperRow = -1;
     for (int r = 0; r < procTable->rowCount(); ++r) { for (int c = 0; c < procTable->columnCount(); ++c) QVERIFY2(!(procTable->item(r, c) && procTable->item(r, c)->text().contains(QStringLiteral("mpi_navier_stokes"), Qt::CaseInsensitive)), "Hardcoded mpi_navier_stokes row still present in AttachProcessDialog"); if (procTable->item(r, 0) && procTable->item(r, 0)->text().toLongLong() == helperPid) helperRow = r; }
     QVERIFY2(helperRow >= 0, "AttachProcessDialog must include live child helper PID from /proc"); procTable->selectRow(helperRow); QCOMPARE(attachDlg.selectedPid(), helperPid);
@@ -113,7 +114,7 @@ void TestMainWindowUI::testRealCompiledTargetDwarfMappingBreakpointRunAndLatched
     auto mkFakePid = [&](int pid, int rank) { const QString d = fakeProcDir.filePath(QString::number(pid)); QVERIFY(QDir().mkpath(d)); { QFile f(d + "/comm"); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("deadlock_ring\n"); } { QFile f(d + "/status"); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(QStringLiteral("Name:\tdeadlock_ring\nPPid:\t4000\nUid:\t%1\t%1\t%1\t%1\n").arg(curUid).toUtf8()); } { QFile f(d + "/cmdline"); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("./deadlock_ring"); } if (rank >= 0) { QFile f(d + "/environ"); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(QStringLiteral("OMPI_COMM_WORLD_RANK=%1\nOMPI_COMM_WORLD_SIZE=2\nOMPI_MCA_ess_base_jobid=job42\n").arg(rank).toUtf8()); } };
     mkFakePid(4102, 1); mkFakePid(4101, 0); mkFakePid(4999, -1);
     const QString fakeSysctl = fakeProcDir.filePath(QStringLiteral("ptrace_scope")); { QFile f(fakeSysctl); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("1\n"); }
-    attachDlg.setProcPaths(fakeProcDir.path(), fakeSysctl); QCOMPARE(attachDlg.mpiJobGroupCount(), 1); QCOMPARE(attachDlg.ptraceScope(), 1); QVERIFY(!ptraceBanner->isHidden());
+    attachDlg.setProcPaths(fakeProcDir.path(), fakeSysctl); QTRY_VERIFY_WITH_TIMEOUT(!attachDlg.isScanningProcesses() && attachDlg.mpiJobGroupCount() == 1, 3000); QCOMPARE(attachDlg.ptraceScope(), 1); QVERIFY(!ptraceBanner->isHidden());
     procTree->setCurrentItem(procTree->topLevelItem(0)); QCOMPARE(attachDlg.selectedPids(), (QList<qint64>{4101, 4102}));
     filterEd->setText(QStringLiteral("4999")); QVERIFY(procTree->topLevelItem(0)->isHidden() && !procTree->topLevelItem(1)->isHidden());
     auto* tabW = attachDlg.findChild<QTabWidget*>(QStringLiteral("attachModeTabWidget")); auto* remEpEd = attachDlg.findChild<QLineEdit*>(QStringLiteral("remoteEndpointEdit"));
@@ -260,7 +261,9 @@ void TestMainWindowUI::testRealCompiledTargetDwarfMappingBreakpointRunAndLatched
     auto* progOut = mainWindow.findChild<QPlainTextEdit*>(QStringLiteral("programOutputView")); QVERIFY(progOut != nullptr); QTRY_COMPARE_WITH_TIMEOUT(barrierView->executionLine(), solveBp, 10000);
     QTRY_VERIFY_WITH_TIMEOUT(([&]() { const QString o = progOut->toPlainText(); return o.contains(QStringLiteral("PRE_BARRIER_R0")) && o.contains(QStringLiteral("PRE_BARRIER_R1")) && o.contains(QStringLiteral("PRE_BARRIER_R2")) && o.contains(QStringLiteral("PRE_BARRIER_R3")) && o.contains(QStringLiteral("POL=PASSIVE")) && !o.contains(QStringLiteral("OMP=NONE")); })(), 10000);
     memMapBtn->click(); treemapCanvas->resize(720, 260); treemapCanvas->show(); QApplication::processEvents();
-    const qint64 liveRankPid = mainWindow.coordinator()->pidForRank(0); int rectCount = 0; QVERIFY(liveRankPid > 0 && QMetaObject::invokeMethod(memProf, "refreshForPid", Q_ARG(qint64, liveRankPid)) && QMetaObject::invokeMethod(memProf, "treemapRectCount", Q_RETURN_ARG(int, rectCount)) && breakdownTable->rowCount() >= 3 && rectCount >= 2);
+    const qint64 liveRankPid = mainWindow.coordinator()->pidForRank(0);
+    QVERIFY(liveRankPid > 0 && QMetaObject::invokeMethod(memProf, "refreshForPid", Q_ARG(qint64, liveRankPid)));
+    QTRY_VERIFY_WITH_TIMEOUT(([&]() { int rc = 0; return QMetaObject::invokeMethod(memProf, "treemapRectCount", Q_RETURN_ARG(int, rc)) && breakdownTable->rowCount() >= 3 && rc >= 2; })(), 5000);
     bool sawSharedLib = false, sawArena = false;
     for (int r = 0; r < breakdownTable->rowCount(); ++r) {
         const QString lib = breakdownTable->item(r, 0) ? breakdownTable->item(r, 0)->text() : QString(), cat = breakdownTable->item(r, 1) ? breakdownTable->item(r, 1)->text() : QString(), sym = breakdownTable->item(r, 5) ? breakdownTable->item(r, 5)->text() : QString();
@@ -305,12 +308,12 @@ void TestMainWindowUI::testSignalDispositionAndCatchpoints() {
     gridlock::GdbRankCoordinator coord; coord.initializeMockSession(2);
     for (int r = 0; r < 2; ++r) coord.processGdbOutput(r, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x401000\",func=\"main\",fullname=\"/tmp/main.cpp\",line=\"10\",args=[]}\n"));
     QStringList sentCmds; connect(&coord, &gridlock::GdbRankCoordinator::commandSentToGdb, [&](int r, const QString& cmd) { if (r == 0) sentCmds.append(cmd.trimmed()); });
-    coord.setSignalDisposition(QStringLiteral("SIGUSR1"), false, false, true); QVERIFY(sentCmds.contains(QStringLiteral("-interpreter-exec console \"handle SIGUSR1 nostop noprint pass\"")));
+    coord.setSignalDisposition(QStringLiteral("SIGUSR1"), SignalDispositionFlag::Pass); QVERIFY(sentCmds.contains(QStringLiteral("-interpreter-exec console \"handle SIGUSR1 nostop noprint pass\"")));
     coord.insertCatchpoint({CatchpointSpec::Kind::CppThrow, QStringLiteral("std::runtime_error"), -1, true}); coord.insertCatchpoint({CatchpointSpec::Kind::Syscall, QStringLiteral("mmap, openat, clone3, ioctl"), -1, true}); coord.insertCatchpoint({CatchpointSpec::Kind::LoadLib, QStringLiteral("libmpi"), -1, true});
     auto hasCmdEnding = [&](const QString& suffix) { for (const QString& c : sentCmds) if (c.endsWith(suffix)) return true; return false; };
     QVERIFY(hasCmdEnding(QStringLiteral("-catch-throw -r \"std::runtime_error\"")) && hasCmdEnding(QStringLiteral("-interpreter-exec console \"catch syscall mmap openat clone3 ioctl\"")) && hasCmdEnding(QStringLiteral("-catch-load -r \"libmpi\"")));
     coord.processGdbOutput(0, QStringLiteral("^done,bkpt={number=\"7\",type=\"catchpoint\",disp=\"keep\",enabled=\"y\",what=\"exception throw\"}\n"));
-    gridlock::ui::SignalCatchpointDialog dlg(&coord); QCOMPARE(dlg.catchpoints().size(), 3); QCOMPARE(dlg.catchpoints().first().gdbId, 7); dlg.setSignalDispositionRow(QStringLiteral("SIGFPE"), true, true, false); QVERIFY(dlg.dispositionForSignal(QStringLiteral("SIGFPE")).stop && !dlg.dispositionForSignal(QStringLiteral("SIGFPE")).pass);
+    gridlock::ui::SignalCatchpointDialog dlg(&coord); QCOMPARE(dlg.catchpoints().size(), 3); QCOMPARE(dlg.catchpoints().first().gdbId, 7); dlg.setSignalDispositionRow(QStringLiteral("SIGFPE"), SignalDispositionFlag::StopAndPrint); QVERIFY(dlg.dispositionForSignal(QStringLiteral("SIGFPE")).stop && !dlg.dispositionForSignal(QStringLiteral("SIGFPE")).pass);
     dlg.removeCatchpointById(dlg.catchpoints().first().gdbId); QVERIFY(dlg.catchpoints().size() == 2 && sentCmds.contains(QStringLiteral("-break-delete 7")) && !sentCmds.contains(QStringLiteral("-break-delete 1")));
     auto& mw = gridlock::tests::acquireSharedMainWindow(); mw.show(); QApplication::processEvents(); auto* sigAct = mw.findChild<QAction*>(QStringLiteral("actionSignalsAndCatchpoints")); QVERIFY(sigAct && sigAct->shortcut() == QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S));
     sigAct->trigger(); QApplication::processEvents(); auto* mwSigDlg = mw.findChild<gridlock::ui::SignalCatchpointDialog*>(QStringLiteral("SignalCatchpointDialog")); QVERIFY(mwSigDlg && mwSigDlg->isVisible()); mwSigDlg->close();
@@ -336,7 +339,7 @@ void TestMainWindowUI::testBreakpointLifecycleAndCommands() {
     gridlock::ui::SourceCodeView srcView; QString sampleCode; for (int i = 1; i <= 25; ++i) sampleCode += QStringLiteral("    int step_%1 = %1;\n").arg(i);
     srcView.setCurrentFile(QStringLiteral("/tmp/solver.cpp")); srcView.setSourceCode(sampleCode); srcView.resize(640, 420); srcView.show(); QApplication::processEvents();
     srcView.toggleBreakpoint(10); srcView.setBreakpointOptions(10, QStringLiteral("rank == 0"), 2, QString()); srcView.setBreakpointCommands(10, {QStringLiteral("silent"), QStringLiteral("continue")});
-    srcView.handleBreakpointPopoverResult(10, true, true, false, QStringLiteral("rank == 0"), QStringLiteral("All"), false);
+    srcView.handleBreakpointPopoverResult({.lineOneBased = 10, .wasPreviouslySet = true, .accepted = true, .enabledChecked = false, .condition = QStringLiteral("rank == 0"), .suspendScope = QStringLiteral("All"), .removeRequested = false});
     QVERIFY(srcView.hasBreakpoint(10) && !srcView.isBreakpointEnabledForLine(10) && srcView.gutterMarkerStateForLine(10) == QStringLiteral("DisabledBreakpoint") && srcView.breakpointCondition(10) == QStringLiteral("rank == 0") && srcView.breakpointIgnoreCountForLine(10) == 2 && srcView.breakpointCommandsForLine(10) == (QStringList{QStringLiteral("silent"), QStringLiteral("continue")}) && srcView.breakpointTooltipForLine(10).contains(QStringLiteral("[DISABLED]")) && srcView.breakpointTooltipForLine(10).contains(QStringLiteral("GDB Commands: 2")));
     srcView.setBreakpointEnabled(10, true); QVERIFY(srcView.isBreakpointEnabledForLine(10) && srcView.gutterMarkerStateForLine(10) == QStringLiteral("ConditionalBreakpoint"));
     srcView.setTemporaryBreakpoint(14, true); QVERIFY(srcView.hasBreakpoint(14) && srcView.isTemporaryBreakpointForLine(14) && srcView.gutterMarkerStateForLine(14) == QStringLiteral("TemporaryBreakpoint")); srcView.removeBreakpointQuietly(14); QVERIFY(!srcView.hasBreakpoint(14));
@@ -411,13 +414,13 @@ static void testMultiRankScopePauseAllAndRackFilter() {
     pal->setFilterText(QStringLiteral("> Step Over")); QVERIFY(pal->resultCount() > 0 && pal->resultItemAt(0).subtitle.contains(QStringLiteral("Rank 1"))); QTest::keyClick(pal->inputEdit(), Qt::Key_Escape);
     auto* rack = mw.findChild<gridlock::ui::ServerRackView*>(); auto* fAll = mw.findChild<QToolButton*>(QStringLiteral("serverRackFilterAllBtn")); auto* fDead = mw.findChild<QToolButton*>(QStringLiteral("serverRackFilterDeadlockBtn")); auto* fStop = mw.findChild<QToolButton*>(QStringLiteral("serverRackFilterStoppedBtn")); auto* fRun = mw.findChild<QToolButton*>(QStringLiteral("serverRackFilterRunningBtn"));
     QVERIFY(rack && fAll && fDead && fStop && fRun && gridlock::ui::ServerRackView::badgeTextForState(QStringLiteral("deadlock")) == QStringLiteral("DLOCK") && gridlock::ui::ServerRackView::badgeColorForState(QStringLiteral("deadlock")) == QColor(QStringLiteral("#f44747")) && gridlock::ui::ServerRackView::badgeTextForState(QStringLiteral("exited")) == QStringLiteral("EXIT") && gridlock::ui::ServerRackView::badgeColorForState(QStringLiteral("exited")) == QColor(QStringLiteral("#64748b")));
-    QList<gridlock::RankState> st(4); st[0].rankId = 0; st[0].currentState = QStringLiteral("deadlock"); st[0].registers[16] = QStringLiteral("0x00401120"); st[1].rankId = 1; st[1].currentState = QStringLiteral("stopped"); st[1].registers[16] = QStringLiteral("0x00401140"); st[2].rankId = 2; st[2].currentState = QStringLiteral("running"); st[2].registers[16] = QStringLiteral("0x00401155"); st[3].rankId = 3; st[3].currentState = QStringLiteral("exited");
+    QList<gridlock::RankState> st(4); st[0].rankId = 0; st[0].currentState = gridlock::RankExecutionState::Deadlock; st[0].registers[16] = QStringLiteral("0x00401120"); st[1].rankId = 1; st[1].currentState = gridlock::RankExecutionState::Stopped; st[1].registers[16] = QStringLiteral("0x00401140"); st[2].rankId = 2; st[2].currentState = gridlock::RankExecutionState::Running; st[2].registers[16] = QStringLiteral("0x00401155"); st[3].rankId = 3; st[3].currentState = gridlock::RankExecutionState::Exited;
     rack->updateRanks(st); QApplication::processEvents(); QCOMPARE(rack->visibleRankCount(), 4);
     fDead->click(); QVERIFY(rack->visibleRankCount() == 1 && !rack->item(0)->isHidden() && rack->item(1)->isHidden());
     fStop->click(); QVERIFY(rack->visibleRankCount() == 1 && !rack->item(1)->isHidden() && rack->item(0)->isHidden());
     fRun->click(); QVERIFY(rack->visibleRankCount() == 1 && !rack->item(2)->isHidden() && rack->item(3)->isHidden());
     fAll->click(); QVERIFY(rack->visibleRankCount() == 4 && !rack->grab().isNull());
-    gridlock::GdbRankCoordinator coord16; coord16.initializeMockSession(16); QList<gridlock::RankState> st16(16); for (int r = 0; r < 16; ++r) { st16[r].rankId = r; st16[r].currentState = QStringLiteral("stopped"); }
+    gridlock::GdbRankCoordinator coord16; coord16.initializeMockSession(16); QList<gridlock::RankState> st16(16); for (int r = 0; r < 16; ++r) { st16[r].rankId = r; st16[r].currentState = gridlock::RankExecutionState::Stopped; }
     rack->updateRanks(st16); mw.setCoordinator(&coord16); mw.openArrayPlotter(); mw.openProcessCheckpoints(); QApplication::processEvents();
     auto* varsDock = mw.variablesDockWidget(); auto* memView = mw.memView(); auto* apDlg = mw.findChild<gridlock::ui::ArrayPlotDialog*>(QStringLiteral("ArrayPlotDialog")); auto* cpDlg = mw.checkpointDialog();
     auto* apCombo = apDlg ? apDlg->findChild<QComboBox*>(QStringLiteral("arrayPlotRankCombo")) : nullptr; auto* cpSpin = cpDlg ? cpDlg->findChild<QSpinBox*>(QStringLiteral("checkpointRankSpin")) : nullptr;
@@ -427,7 +430,7 @@ static void testMultiRankScopePauseAllAndRackFilter() {
     memView->setRankPinned(true); mw.setFocusedRank(2); QApplication::processEvents(); QVERIFY(mw.focusedRank() == 2 && varsDock->focusedRank() == 2 && memView->focusedRank() == 11);
     memView->setRankPinned(false); mw.setFocusedRank(4); QApplication::processEvents(); QVERIFY(memView->focusedRank() == 4);
     QVERIFY(varsDock->applyLocalsForRank(4, {QJsonObject{{QStringLiteral("name"), QStringLiteral("tag")}, {QStringLiteral("value"), QStringLiteral("400")}, {QStringLiteral("type"), QStringLiteral("int")}}}) && !varsDock->applyLocalsForRank(2, {QJsonObject{{QStringLiteral("name"), QStringLiteral("tag")}, {QStringLiteral("value"), QStringLiteral("200")}, {QStringLiteral("type"), QStringLiteral("int")}}}));
-    if (auto* mpiW = mw.findChild<gridlock::ui::MpiDiagnosticsWidget*>()) { mpiW->beginLiveSession(8); if (auto* wt = mpiW->findChild<QTableWidget*>(QStringLiteral("mpiRankWaitTable"))) { emit wt->cellClicked(5, 0); QApplication::processEvents(); QCOMPARE(mw.focusedRank(), 5); } }
+    if (auto* mpiW = mw.findChild<gridlock::ui::MpiDiagnosticsWidget*>()) { mpiW->beginLiveSession(8); if (auto* wt = mpiW->findChild<QTableWidget*>(QStringLiteral("mpiRankWaitTable"))) { emit wt->cellActivated(5, 0); QApplication::processEvents(); QCOMPARE(mw.focusedRank(), 5); } }
     auto* evalW = mw.findChild<gridlock::ui::ExpressionEvaluatorWidget*>(QStringLiteral("ExpressionEvaluatorDock")); auto* evalHist = evalW ? evalW->findChild<QPlainTextEdit*>(QStringLiteral("evaluatorHistoryArea")) : nullptr;
     QVERIFY(evalW && evalHist); mw.setCoordinator(&coord); stopAll3(); evalW->setSelectedTargetRank(-1); sent.clear(); mw.evaluateExpressionFromWidget(QStringLiteral("my_val")); for (int r = 0; r < 3; ++r) QVERIFY(sent[r].join(QLatin1Char('\n')).contains(QStringLiteral("-data-evaluate-expression \"my_val\"")));
     emit coord.expressionEvaluated(0, QStringLiteral("my_val"), QStringLiteral("42")); emit coord.expressionEvaluated(1, QStringLiteral("my_val"), QStringLiteral("43")); emit coord.expressionEvaluated(2, QStringLiteral("my_val"), QStringLiteral("42")); QApplication::processEvents();
@@ -435,7 +438,7 @@ static void testMultiRankScopePauseAllAndRackFilter() {
 }
 static void testLaunchOptionsCliArgsAndUnifiedSessionStart() {
     gridlock::core::utils::CliParser cli;
-    QVERIFY(cli.parse({QStringLiteral("gridlock"), QStringLiteral("./solver"), QStringLiteral("--"), QStringLiteral("--nx"), QStringLiteral("64"), QStringLiteral("--tol"), QStringLiteral("1e-6")}) && cli.targetPath() == QStringLiteral("./solver") && cli.getTestFilePath() == QStringLiteral("./solver") && cli.options().programArgs == (QStringList{QStringLiteral("--nx"), QStringLiteral("64"), QStringLiteral("--tol"), QStringLiteral("1e-6")}) && cli.programArgsString() == QStringLiteral("--nx 64 --tol 1e-6"));
+    QVERIFY(cli.parse({QStringLiteral("gridlock"), QStringLiteral("./solver"), QStringLiteral("--"), QStringLiteral("--nx"), QStringLiteral("64"), QStringLiteral("--tol"), QStringLiteral("1e-6")}) && cli.targetPath() == QStringLiteral("./solver") && cli.options().programArgs == (QStringList{QStringLiteral("--nx"), QStringLiteral("64"), QStringLiteral("--tol"), QStringLiteral("1e-6")}) && cli.programArgsString() == QStringLiteral("--nx 64 --tol 1e-6"));
     QTemporaryDir lDir; QVERIFY(lDir.isValid()); const QString qCpp = lDir.filePath(QStringLiteral("quick_main.cpp"));
     { QFile qf(qCpp); QVERIFY(qf.open(QIODevice::WriteOnly)); qf.write("#include <cstdio>\nint main(int argc, char** argv) {\n  (void)argv;\n  printf(\"ARGC=%d\\n\", argc);\n  return 0;\n}\n"); }
     auto& cfg = gridlock::core::ConfigManager::instance(); const QString savedRepo = QFileInfo::exists(QStringLiteral("meson.build")) ? QDir::currentPath() : QDir(QStringLiteral("..")).absolutePath();
@@ -449,7 +452,7 @@ static void testLaunchOptionsCliArgsAndUnifiedSessionStart() {
     if (auto* sv = mw.sourceCodeView()) sv->setBreakpoints({});
     if (auto* rs = mw.findChild<QSpinBox*>(QStringLiteral("toolbarRankSpin"))) rs->setValue(1);
     auto* runAct = mw.findChild<QAction*>(QStringLiteral("actionRunTarget")); QVERIFY(runAct != nullptr); runAct->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(mw.isDebugSessionActive() && mw.latestRankStates().count(0) > 0 && mw.latestRankStates().at(0).currentState == QStringLiteral("stopped") && mw.latestRankStates().at(0).currentFunction == QStringLiteral("main"), 12000);
+    QTRY_VERIFY_WITH_TIMEOUT(mw.isDebugSessionActive() && mw.latestRankStates().count(0) > 0 && mw.latestRankStates().at(0).isStopped() && mw.latestRankStates().at(0).currentFunction == QStringLiteral("main"), 12000);
     mw.stopTargetWorkflow(); QApplication::processEvents();
     gridlock::ui::dialogs::ProjectWizard wiz; wiz.setSelectedTemplate(gridlock::core::ProjectTemplateId::ImportExisting); wiz.findChild<QLineEdit*>(QStringLiteral("wizardWorkspaceDirEdit"))->setText(lDir.path()); wiz.findChild<QLineEdit*>(QStringLiteral("wizardTargetExecEdit"))->setText(mw.activeTargetBinaryPath());
     wiz.findChild<QLineEdit*>(QStringLiteral("wizardExecArgsEdit"))->setText(QStringLiteral("--mesh fine.msh --dt 0.01")); wiz.findChild<QLineEdit*>(QStringLiteral("wizardCustomMpiArgsEdit"))->setText(QStringLiteral("--bind-to core")); wiz.accept(); QVERIFY(gridlock::core::ProjectScaffolder::scaffoldProject(wiz.scaffoldSpec()).success);
@@ -478,7 +481,7 @@ static void testLiveVariableRegisterEditingAndFullValueInspection() {
     QVERIFY(varModel->setData(xValIdx, QStringLiteral("9.25"), Qt::EditRole));
     QVERIFY(varEditSpy.count() == 1 && varEditSpy.first().at(0).toInt() == 1 && varEditSpy.first().at(1).toString() == QStringLiteral("data[0].coords.x") && varEditSpy.first().at(2).toString() == QStringLiteral("9.25"));
     QVERIFY(sent[1].contains(QStringLiteral("-gdb-set var data[0].coords.x=9.25")));
-    gridlock::RankState rState; rState.rankId = 1; rState.currentState = QStringLiteral("stopped"); rState.registers[0] = QStringLiteral("0x0000000000000010");
+    gridlock::RankState rState; rState.rankId = 1; rState.currentState = gridlock::RankExecutionState::Stopped; rState.registers[0] = QStringLiteral("0x0000000000000010");
     regView->updateRegisters(rState); QSignalSpy regEditSpy(regView, &gridlock::ui::RegisterView::registerEditRequested); sent.clear();
     QVERIFY(regView->setRegisterValue(QStringLiteral("rax"), QStringLiteral("0x1234")) && regEditSpy.count() == 1 && regEditSpy.first().at(1).toString() == QStringLiteral("rax") && regEditSpy.first().at(2).toString() == QStringLiteral("0x1234"));
     QVERIFY(sent[1].contains(QStringLiteral("-gdb-set $rax=0x1234")));
@@ -486,7 +489,7 @@ static void testLiveVariableRegisterEditingAndFullValueInspection() {
     auto* vEdit = varsDock->findChild<QPlainTextEdit*>(QStringLiteral("fullValueInspectorTextEdit")); auto* vCopy = varsDock->findChild<QPushButton*>(QStringLiteral("fullValueInspectorCopyBtn"));
     QVERIFY(vEdit && vCopy && vEdit->toPlainText() == longStr && varsDock->lastInspectedFullValue() == longStr); vCopy->click(); QCOMPARE(QApplication::clipboard()->text(), longStr);
     regView->inspectFullValue(QStringLiteral("rax"), QStringLiteral("0x1234 (4660)")); QCOMPARE(regView->lastInspectedFullValue(), QStringLiteral("0x1234 (4660)"));
-    diffGrid->updateVariableDisplay(0, QStringLiteral("payload"), longStr); emit diffGrid->cellDoubleClicked(1, 1);
+    diffGrid->updateVariableDisplay(0, QStringLiteral("payload"), longStr); emit diffGrid->cellActivated(1, 1);
     auto* gEdit = diffGrid->findChild<QPlainTextEdit*>(QStringLiteral("fullValueInspectorTextEdit")); QVERIFY(gEdit && gEdit->toPlainText() == longStr && diffGrid->property("lastInspectedFullValue").toString() == longStr);
     mw.setCoordinator(nullptr);
 }
@@ -600,7 +603,7 @@ void TestMainWindowUI::testRemoteTargetPersistenceAndExitedRankGuard() {
     connect(&mockCoord, &IBackendCoordinator::debuggerConsoleOutput, [&](int, const QString& line, bool isErr) { if (isErr) errorConsoleLines.append(line); });
     for (int r = 0; r < 4; ++r) {
         mockCoord.processGdbOutput(r, QStringLiteral("=thread-group-started,id=\"i1\",pid=\"%1\"\n*stopped,reason=\"signal-received\",signal-name=\"SIGTRAP\",frame={addr=\"0x00007ffff7fe4300\",func=\"_start\",args=[],arch=\"i386:x86-64\"},thread-id=\"1\",stopped-threads=\"all\"\n^connected\n").arg(2100 + r));
-        QCOMPARE(mockCoord.getRankState(r).currentState, QStringLiteral("stopped"));
+        QCOMPARE(mockCoord.getRankState(r).currentState, gridlock::RankExecutionState::Stopped);
     }
     QApplication::processEvents();
     exitedPhase = true; postExitCmds.clear(); errorConsoleLines.clear();
@@ -612,7 +615,7 @@ void TestMainWindowUI::testRemoteTargetPersistenceAndExitedRankGuard() {
     for (const QString& cmd : postExitCmds) QVERIFY2(!cmd.contains(QStringLiteral("-data-list-register-values")) && !cmd.contains(QStringLiteral("-stack-list-frames")) && !cmd.contains(QStringLiteral("-stack-list-variables")), qPrintable(cmd));
     for (const QString& err : errorConsoleLines) QVERIFY2(!err.contains(QStringLiteral("No registers"), Qt::CaseInsensitive) && !err.contains(QStringLiteral("not being run"), Qt::CaseInsensitive), qPrintable(err));
     QCOMPARE(rackView->count(), 4);
-    for (int r = 0; r < 4; ++r) QVERIFY(rackView->item(r)->data(Qt::UserRole + 1).value<gridlock::RankState>().currentState == QStringLiteral("exited") && !rackView->item(r)->isHidden());
+    for (int r = 0; r < 4; ++r) QVERIFY(rackView->item(r)->data(Qt::UserRole + 1).value<gridlock::RankState>().isExited() && !rackView->item(r)->isHidden());
     if (statusLbl) QVERIFY(statusLbl->text().contains(QStringLiteral("EXITED"), Qt::CaseInsensitive));
 
     // 8-rank Continue -> Rank 1 breakpoint (0x40065a) -> sibling MPI_Finalize reconciliation & reactive Variables/ServerRackView sync.
@@ -651,7 +654,7 @@ void TestMainWindowUI::testRemoteTargetPersistenceAndExitedRankGuard() {
                  qPrintable(QStringLiteral("Stale variable remained after *running: %1").arg(varsTree->model()->index(0, 0).data().toString())));
         for (int r = 0; r < 8; ++r) {
             const auto st = rackView->item(r)->data(Qt::UserRole + 1).value<gridlock::RankState>();
-            QCOMPARE(st.currentState, QStringLiteral("running"));
+            QCOMPARE(st.currentState, gridlock::RankExecutionState::Running);
             QVERIFY2(rackView->rankPcAddress(r) == 0ULL && st.registers.value(16) == QStringLiteral("RUNNING..."),
                      qPrintable(QStringLiteral("Rank %1 kept stale PC '%2'").arg(r).arg(st.registers.value(16))));
         }
@@ -669,12 +672,12 @@ void TestMainWindowUI::testRemoteTargetPersistenceAndExitedRankGuard() {
             "frame={level=\"3\",addr=\"0x0000000000400680\",func=\"main\",file=\"inspection_demo.cpp\",fullname=\"/tmp/inspection_demo.cpp\",line=\"24\"}]\n");
         for (int r = 0; r < 8; ++r) { if (r != 1) syncCoord.processGdbOutput(r, finStack); }
         QApplication::processEvents();
-        QCOMPARE(rackView->item(1)->data(Qt::UserRole + 1).value<gridlock::RankState>().currentState, QStringLiteral("stopped"));
+        QCOMPARE(rackView->item(1)->data(Qt::UserRole + 1).value<gridlock::RankState>().currentState, gridlock::RankExecutionState::Stopped);
         for (int r = 0; r < 8; ++r) {
             if (r == 1) continue;
-            QCOMPARE(syncCoord.getRankState(r).currentState, QStringLiteral("finalizing"));
+            QCOMPARE(syncCoord.getRankState(r).currentState, gridlock::RankExecutionState::Finalizing);
             const auto rst = rackView->item(r)->data(Qt::UserRole + 1).value<gridlock::RankState>();
-            QCOMPARE(rst.currentState, QStringLiteral("finalizing"));
+            QCOMPARE(rst.currentState, gridlock::RankExecutionState::Finalizing);
             QVERIFY2(!rst.registers.value(16).contains(QStringLiteral("400507")), qPrintable(rst.registers.value(16)));
         }
         mw.setFocusedRank(0); QApplication::processEvents();
@@ -700,17 +703,17 @@ void TestMainWindowUI::testRemoteTargetPersistenceAndExitedRankGuard() {
         QVERIFY(liveSpecs.size() == 4 && liveMw.attachToRemoteTargets(liveSpecs));
         connect(liveMw.coordinator(), &IBackendCoordinator::debuggerConsoleOutput, [&](int, const QString& m, bool isErr) { if (isErr) liveErrors.append(m); });
         auto* liveCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(liveMw.coordinator()); QVERIFY(liveCoord != nullptr);
-        QTRY_VERIFY_WITH_TIMEOUT(liveCoord->getRankState(0).currentState == QStringLiteral("stopped") && liveCoord->getRankState(3).currentState == QStringLiteral("stopped"), 8000);
+        QTRY_VERIFY_WITH_TIMEOUT(liveCoord->getRankState(0).isStopped() && liveCoord->getRankState(3).isStopped(), 8000);
         QApplication::processEvents();
-        for (int r = 0; r < 4; ++r) QCOMPARE(liveCoord->getRankState(r).currentState, QStringLiteral("stopped"));
+        for (int r = 0; r < 4; ++r) QCOMPARE(liveCoord->getRankState(r).currentState, gridlock::RankExecutionState::Stopped);
         auto* csTable = liveMw.findChild<QTableWidget*>(QStringLiteral("callStackTable"));
         auto* regTbl = liveMw.findChild<QTableWidget*>(QStringLiteral("cutterRegisterTable"));
         QVERIFY(csTable && regTbl); QTRY_VERIFY_WITH_TIMEOUT(csTable->rowCount() >= 1 && regTbl->rowCount() >= 1, 5000);
         liveCoord->setBreakpoint(QStringLiteral("/tmp/gl_remote_test/mpi_probe.cpp"), 16); QApplication::processEvents();
         QVERIFY(liveMw.continueExecutionWorkflow());
-        QTRY_VERIFY_WITH_TIMEOUT(liveCoord->getRankState(0).currentState == QStringLiteral("stopped") && liveCoord->getRankState(0).currentFunction == QStringLiteral("main"), 8000);
+        QTRY_VERIFY_WITH_TIMEOUT(liveCoord->getRankState(0).isStopped() && liveCoord->getRankState(0).currentFunction == QStringLiteral("main"), 8000);
         liveCoord->clearBreakpoints(); QApplication::processEvents(); QVERIFY(liveMw.continueExecutionWorkflow());
-        QTRY_VERIFY_WITH_TIMEOUT(liveCoord->getRankState(0).currentState == QStringLiteral("exited") && liveCoord->getRankState(3).currentState == QStringLiteral("exited"), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(liveCoord->getRankState(0).isExited() && liveCoord->getRankState(3).isExited(), 10000);
         QApplication::processEvents();
         auto* liveRackDock = liveMw.findChild<QDockWidget*>(QStringLiteral("ServerRackDock"));
         QVERIFY(liveRackDock && !liveRackDock->isHidden() && liveMw.serverRackView()->count() == 4);

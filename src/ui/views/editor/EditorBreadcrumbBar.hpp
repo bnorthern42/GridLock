@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include <functional>
+
 #include <QHBoxLayout>
 #include <QMenu>
 #include <QString>
@@ -33,6 +35,13 @@ class EditorBreadcrumbBar : public QWidget {
                   const QString& bufferText,
                   bool largeFileMode = false);
 
+  /** @brief Updates displayed path and symbol segments with a lazy buffer-text fetcher. */
+  void setContext(const QString& workspaceRoot,
+                  const QString& filePath,
+                  const QString& scopeBreadcrumb,
+                  std::function<QString()> bufferTextProvider,
+                  bool largeFileMode = false);
+
   /** @brief Refreshes `ThemeManager::uiFont()` and `activePalette()` chrome styling. */
   void reloadStyle();
 
@@ -45,6 +54,9 @@ class EditorBreadcrumbBar : public QWidget {
   /** @brief Builds a symbol-jump popup menu for the active file buffer (exposed for UI testing). */
   QMenu* createSymbolMenuForTesting(QWidget* parent = nullptr);
 
+  QSize sizeHint() const override;
+  QSize minimumSizeHint() const override;
+
  signals:
   /** @brief Emitted when the user picks a sibling file from a path-segment menu. */
   void openFileRequested(const QString& absPath);
@@ -52,18 +64,30 @@ class EditorBreadcrumbBar : public QWidget {
   /** @brief Emitted when the user picks a symbol from a symbol-segment menu. */
   void jumpToLineRequested(int oneBasedLine);
 
+ protected:
+  void changeEvent(QEvent* event) override;
+  void resizeEvent(QResizeEvent* event) override;
+
  private:
+  enum class SegmentKind : uint8_t { Directory = 0, Symbol = 1 };
+
+  int computeBarHeight() const;
+  int computeCollapsedDirectoryCount(const QStringList& dirNames,
+                                     const QString& fileName,
+                                     const QStringList& symbolNames) const;
   void rebuildSegments();
   void addSegmentButton(const QString& label,
                         const QString& fullTarget,
-                        bool isDirSegment,
-                        bool isSymbolSegment);
+                        const QString& tooltipText,
+                        SegmentKind kind);
 
   QString m_workspaceRoot;
   QString m_filePath;
   QString m_scopeBreadcrumb;
   QString m_bufferText;
+  std::function<QString()> m_bufferTextProvider;
   bool m_largeFileMode = false;
+  int m_collapsedDirCount = 0;
   QHBoxLayout* m_layout = nullptr;
   QStringList m_segmentTexts;
 };

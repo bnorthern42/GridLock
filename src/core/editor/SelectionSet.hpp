@@ -34,12 +34,12 @@ struct SelectionRange {
 
   /** @brief Returns `min(anchor_byte, active_byte)`. */
   [[nodiscard]] constexpr size_t start_byte() const noexcept {
-    return std::min(anchor_byte, active_byte);
+    return (std::min)(anchor_byte, active_byte);
   }
 
   /** @brief Returns `max(anchor_byte, active_byte)`. */
   [[nodiscard]] constexpr size_t end_byte() const noexcept {
-    return std::max(anchor_byte, active_byte);
+    return (std::max)(anchor_byte, active_byte);
   }
 
   /** @brief Returns selected byte span length (`end_byte() - start_byte()`). */

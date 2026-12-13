@@ -78,7 +78,10 @@ PluginInstaller::PluginInstaller(QObject* parent) : QObject(parent) {
   qRegisterMetaType<gridlock::core::plugins::PluginBuildResult>("gridlock::core::plugins::PluginBuildResult");
 }
 
-PluginInstaller::~PluginInstaller() { cancelInstall(); }
+PluginInstaller::~PluginInstaller() {
+  m_destroying = true;
+  cancelInstall();
+}
 
 QString PluginInstaller::resolveTargetInstallDir() const {
   return !m_targetDirOverride.trimmed().isEmpty() ? m_targetDirOverride.trimmed() : resolveScopeInstallDir(m_scope);
@@ -132,7 +135,7 @@ bool PluginInstaller::startInstallFromGit(const QString& repoSpec, const QString
   m_syncQueue.enqueue(task);
   m_running = true;
   launchNextSyncTask();
-  return m_running;
+  return m_running || !m_anySyncError;
 }
 
 bool PluginInstaller::startInstallFromGitHub(const QString& repoUrl, const QString& gitRef,
@@ -214,7 +217,7 @@ bool PluginInstaller::syncFromManifests(const QString& userManifestPath,
 
   m_running = true;
   launchNextSyncTask();
-  return m_running;
+  return m_running || !m_anySyncError;
 }
 
 bool PluginInstaller::startUpdatePlugins(const QVector<PluginUpdateTarget>& targets) {
@@ -243,7 +246,7 @@ bool PluginInstaller::startUpdatePlugins(const QVector<PluginUpdateTarget>& targ
 
   m_running = true;
   launchNextSyncTask();
-  return m_running;
+  return m_running || !m_anySyncError;
 }
 
 void PluginInstaller::launchNextSyncTask() {
@@ -419,7 +422,7 @@ bool PluginInstaller::enqueueDetectedBuildSteps(const QString& rootDir, const QS
   const QString outLib = QDir(outBuildDir).filePath(QStringLiteral("lib%1%2").arg(cleanStem, hostSharedLibSuffix()));
 
   if (!cxxSrcs.isEmpty()) {
-    QStringList args{QStringLiteral("-std=c++23"), QStringLiteral("-Wall"), QStringLiteral("-Wextra"),
+    QStringList args = {QStringLiteral("-std=c++23"), QStringLiteral("-Wall"), QStringLiteral("-Wextra"),
                      QStringLiteral("-fvisibility=hidden"), QStringLiteral("-fPIC"), QStringLiteral("-shared"),
                      QStringLiteral("-I%1").arg(incDir)};
     for (const QString& s : cxxSrcs) args.append(dir.filePath(s));
@@ -431,7 +434,7 @@ bool PluginInstaller::enqueueDetectedBuildSteps(const QString& rootDir, const QS
     return true;
   }
 
-  QStringList args{QStringLiteral("-std=c99"), QStringLiteral("-Wall"), QStringLiteral("-Wextra"),
+  QStringList args = {QStringLiteral("-std=c99"), QStringLiteral("-Wall"), QStringLiteral("-Wextra"),
                    QStringLiteral("-fvisibility=hidden"), QStringLiteral("-fPIC"), QStringLiteral("-shared"),
                    QStringLiteral("-I%1").arg(incDir)};
   for (const QString& s : cSrcs) args.append(dir.filePath(s));
@@ -738,7 +741,7 @@ void PluginInstaller::cancelInstall() {
     m_process = nullptr;
   }
   cleanupStaging();
-  if (wasRunning) {
+  if (wasRunning && !m_destroying) {
     m_errors.append(QStringLiteral("Build cancelled by user."));
     m_fullLog.append(QStringLiteral("==> Build cancelled by user.\n"));
     emit installFinished(PluginBuildResult{false, QString(), m_warnings, m_errors, m_fullLog, QString(), 0, false});

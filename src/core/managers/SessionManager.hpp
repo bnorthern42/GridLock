@@ -14,7 +14,7 @@
 #include <optional>
 #include <vector>
 
-#include <QMap>
+#include <QHash>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -55,7 +55,7 @@ struct SessionState {
     std::vector<QString> pinnedGraphRoots;
 
     /** @brief Target launch environment variables (KEY -> VALUE). */
-    QMap<QString, QString> targetEnvironment;
+    QHash<QString, QString> targetEnvironment;
 
     /** @brief Target launch working directory. */
     QString workingDirectory;
@@ -67,9 +67,10 @@ struct SessionState {
     int rankCount = 0;
 };
 
-/**
- * @brief Singleton manager for saving, loading, and tracking recent debugging sessions.
- */
+// Singleton serializer for TOML debug sessions, named workspace snapshots, and MRU history.
+// Writes session files atomically, validates named snapshot identifiers against path
+// traversal (`isValidSnapshotName`), and degrades cleanly to `std::nullopt` when a
+// session file is missing or contains malformed TOML.
 class SessionManager : public QObject {
     Q_OBJECT
 public:
@@ -126,7 +127,7 @@ public:
     void clearRecentSessions();
 
     /** @brief Returns legacy or persisted MRU session paths for backward-compatible callers. */
-    QStringList getMruSessions() const;
+    QStringList mruSessions() const;
 
     /**
      * @brief Promotes or inserts filePath at the front of the MRU session list.

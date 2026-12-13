@@ -78,10 +78,22 @@ void EditorTabManager::setupBreadcrumbBar(QVBoxLayout* rootLayout) {
 
 void EditorTabManager::refreshBreadcrumbBar() {
     if (!m_breadcrumbBar) return;
-    m_breadcrumbBar->reloadStyle();
     auto* sv = currentSourceCodeView();
     if (!sv) {
-        m_breadcrumbBar->setContext(QString(), QString(), QString(), QString(), false);
+        const QString fallbackPath = activeFilePath();
+        const QString wsRoot = fallbackPath.isEmpty() ? QString() : core::ConfigManager::instance().workspacePath();
+        if (m_lastBreadcrumbValid && m_lastBreadcrumbView.isNull() &&
+            m_lastBreadcrumbWsRoot == wsRoot && m_lastBreadcrumbFile == fallbackPath) {
+            return;
+        }
+        m_lastBreadcrumbView.clear();
+        m_lastBreadcrumbWsRoot = wsRoot;
+        m_lastBreadcrumbFile = fallbackPath;
+        m_lastBreadcrumbLine = -1;
+        m_lastBreadcrumbRevision = 0;
+        m_lastBreadcrumbLarge = false;
+        m_lastBreadcrumbValid = true;
+        m_breadcrumbBar->setContext(wsRoot, fallbackPath, QString(), QString(), false);
         return;
     }
     const QString wsRoot = core::ConfigManager::instance().workspacePath();
@@ -89,17 +101,32 @@ void EditorTabManager::refreshBreadcrumbBar() {
                                  ? sv->currentFile()
                                  : sv->property("absolutePath").toString();
     const bool large = sv->isLargeFileMode();
-    m_breadcrumbBar->setContext(wsRoot, filePath,
-                                large ? QString() : sv->currentScopeBreadcrumb(),
-                                large ? QString() : sv->toPlainText(),
-                                large);
+    const int curLine = sv->cursorLineZeroBased();
+    const uint64_t curRev = sv->bufferEngine().revision();
+    if (m_lastBreadcrumbValid && m_lastBreadcrumbView == sv && m_lastBreadcrumbWsRoot == wsRoot &&
+        m_lastBreadcrumbFile == filePath && m_lastBreadcrumbLine == curLine &&
+        m_lastBreadcrumbRevision == curRev && m_lastBreadcrumbLarge == large) {
+        return;
+    }
+    m_lastBreadcrumbView = sv;
+    m_lastBreadcrumbWsRoot = wsRoot;
+    m_lastBreadcrumbFile = filePath;
+    m_lastBreadcrumbLine = curLine;
+    m_lastBreadcrumbRevision = curRev;
+    m_lastBreadcrumbLarge = large;
+    m_lastBreadcrumbValid = true;
+
+    const QPointer<SourceCodeView> viewGuard(sv);
+    m_breadcrumbBar->setContext(
+        wsRoot, filePath, large ? QString() : sv->currentScopeBreadcrumb(),
+        std::function<QString()>([viewGuard]() { return viewGuard ? viewGuard->toPlainText() : QString(); }),
+        large);
 }
 
 void EditorTabManager::setFocusedPaneInternal(SplitPane pane, bool emitSignal) {
     const SplitPane normalized =
         (m_splitActive && pane == SplitPane::Secondary) ? SplitPane::Secondary : SplitPane::Primary;
     if (m_focusedPane == normalized) {
-        updateSplitFocusStyles();
         refreshBreadcrumbBar();
         return;
     }
@@ -112,6 +139,7 @@ void EditorTabManager::setFocusedPaneInternal(SplitPane pane, bool emitSignal) {
 }
 
 void EditorTabManager::updateSplitFocusStyles() {
+    if (m_breadcrumbBar) m_breadcrumbBar->reloadStyle();
     const auto pal = core::managers::ThemeManager::activePalette();
     const auto fallbackPal = core::managers::ThemeManager::paletteForTheme(QStringLiteral("gridlock_slate"));
     const QString accentHex = pal.accentHex.isEmpty() ? fallbackPal.accentHex : pal.accentHex;
@@ -170,7 +198,7 @@ void EditorTabManager::ensureSplitVisible(Qt::Orientation orientation) {
         m_secondaryTabWidget->tabBar()->show();
     }
     if (!wasActive || orientationChanged || m_splitter->sizes().value(1, 0) < 40) {
-        const int span = (orientation == Qt::Horizontal) ? std::max(280, width()) : std::max(200, height());
+        const int span = (orientation == Qt::Horizontal) ? (std::max)(280, width()) : (std::max)(200, height());
         m_splitter->setSizes({span / 2, span - (span / 2)});
     }
     updateSplitFocusStyles();
@@ -186,7 +214,7 @@ void EditorTabManager::collapseSecondaryPaneIfEmpty() {
     m_focusedPane = SplitPane::Primary;
     m_secondaryTabWidget->hide();
     if (m_splitter) {
-        m_splitter->setSizes({std::max(240, width()), 0});
+        m_splitter->setSizes({(std::max)(240, width()), 0});
     }
     updateSplitFocusStyles();
     if (m_primaryTabWidget && m_primaryTabWidget->currentWidget()) {
@@ -289,7 +317,7 @@ SourceCodeView* EditorTabManager::openFileInSplit(const QString& filePath, Qt::O
 
 void EditorTabManager::applyPersistedBreakpoints(SourceCodeView* view, const QString& absolutePath) const {
     if (!view || absolutePath.isEmpty()) return;
-    QSettings prefs(QStringLiteral("gridlock"), QStringLiteral("preferences"));
+    QSettings prefs(core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
     if (prefs.value(QStringLiteral("behavior/restore_breakpoints"), QStringLiteral("Always"))
             .toString()
             .compare(QStringLiteral("Never"), Qt::CaseInsensitive) == 0) {
@@ -307,7 +335,7 @@ void EditorTabManager::applyPersistedBreakpoints(SourceCodeView* view, const QSt
     };
 
     auto& cfg = core::ConfigManager::instance();
-    QMap<int, SourceCodeView::BreakpointVisualInfo> meta;
+    QHash<int, SourceCodeView::BreakpointVisualInfo> meta;
     const auto bps = cfg.breakpoints();
     for (auto it = bps.constBegin(); it != bps.constEnd(); ++it) {
         if (!matchesTarget(it.key())) continue;
@@ -319,7 +347,7 @@ void EditorTabManager::applyPersistedBreakpoints(SourceCodeView* view, const QSt
         if (bc.line <= 0 || !matchesTarget(bc.file)) continue;
         meta.insert(bc.line, SourceCodeView::BreakpointVisualInfo{
                                  bc.rankFilter < 0 ? -1 : bc.rankFilter, bc.condition.trimmed(),
-                                 std::max(0, bc.ignoreCount), bc.logMessage.trimmed(), bc.enabled});
+                                 (std::max)(0, bc.ignoreCount), bc.logMessage.trimmed(), bc.enabled});
     }
     if (!meta.isEmpty()) view->syncBreakpointMetadata(meta);
     else view->setBreakpoints({});
@@ -383,7 +411,9 @@ void EditorTabManager::splitEditor(Qt::Orientation orientation) {
     const int existingSecIdx = findTabIndexForPath(m_secondaryTabWidget, targetPath);
     if (m_splitActive && existingSecIdx >= 0) {
         auto* existingSecView = qobject_cast<SourceCodeView*>(m_secondaryTabWidget->widget(existingSecIdx));
-        if (existingSecView && existingSecView->isModified()) {
+        const bool alreadyShared =
+            existingSecView && existingSecView->sharedBufferEngine() == primaryView->sharedBufferEngine();
+        if (existingSecView && !alreadyShared && existingSecView->isModified()) {
             const auto choice = promptUnsavedDecision(targetPath);
             if (choice == QMessageBox::Save) {
                 if (!existingSecView->saveToFile()) return;
@@ -463,7 +493,7 @@ void EditorTabManager::closeSplit() {
     m_splitActive = false;
     m_focusedPane = SplitPane::Primary;
     m_secondaryTabWidget->hide();
-    if (m_splitter) m_splitter->setSizes({std::max(240, width()), 0});
+    if (m_splitter) m_splitter->setSizes({(std::max)(240, width()), 0});
     updateSplitFocusStyles();
     if (m_primaryTabWidget && m_primaryTabWidget->currentWidget()) {
         m_primaryTabWidget->currentWidget()->setFocus();
@@ -586,7 +616,7 @@ void EditorTabManager::populateTabBarContextMenu(QMenu* menu, QTabWidget* tabWid
         if (auto* pgView = qobject_cast<SourceCodeView*>(tabWidget->widget(effectiveIdx));
             pgView && pgView->property("isPlaygroundTab").toBool()) {
             QAction* reloadPgAct = menu->addAction(
-                tr("Reload Playground Plugin (Ctrl+Shift+R)"), this, [this, pgView]() {
+                tr("Reload Playground Plugin (Ctrl+Alt+Shift+R)"), this, [this, pgView]() {
                     emit playgroundReloadRequested(pgView);
                 });
             reloadPgAct->setObjectName(QStringLiteral("tabActionReloadPlaygroundPlugin"));
@@ -682,14 +712,14 @@ void EditorTabManager::syncFilesFromDisk(const QStringList& filePaths) {
                 updateTabTitleForView(sv);
                 continue;
             }
-            const int prevLine = sv->getCurrentLineNumber();
+            const int prevLine = sv->currentLineNumber();
             const int prevCol = sv->cursorColumnZeroBased();
 
             sv->bufferEngine().replace_range(0, sv->bufferEngine().byte_length(), updatedText.toStdString());
             sv->setModified(false);
 
-            const int clampedLine = std::clamp(prevLine, 1, std::max(1, sv->blockCount()));
-            sv->setCursorPosition(clampedLine, std::max(0, prevCol));
+            const int clampedLine = std::clamp(prevLine, 1, (std::max)(1, sv->blockCount()));
+            sv->setCursorPosition(clampedLine, (std::max)(0, prevCol));
             updateTabTitleForView(sv);
         }
     }
@@ -703,22 +733,35 @@ void EditorTabManager::scheduleRecoverySnapshot(SourceCodeView* view) {
     }
     const QString path = view->property("absolutePath").toString();
     if (path.isEmpty()) return;
-    QPointer<SourceCodeView> guarded(view);
-    QTimer::singleShot(800, this, [guarded, path]() {
-        if (!guarded || !guarded->isModified()) return;
-        core::utils::BufferRecoveryEntry entry;
-        entry.workspaceRoot = core::ConfigManager::instance().workspacePath();
-        entry.originalPath = path;
-        entry.utf8Content = guarded->toPlainText();
-        entry.cursorLine = guarded->getCurrentLineNumber();
-        entry.cursorColumn = guarded->cursorColumnZeroBased();
-        core::utils::BufferRecoveryJournal journal;
-        (void)journal.recordSnapshot(entry);
-    });
+    QPointer<QTimer>& timerRef = m_recoveryTimers[view];
+    if (!timerRef) {
+        auto* timer = new QTimer(view);
+        timer->setSingleShot(true);
+        QPointer<SourceCodeView> guarded(view);
+        connect(timer, &QTimer::timeout, this, [guarded]() {
+            if (!guarded || !guarded->isModified()) return;
+            const QString curPath = guarded->property("absolutePath").toString();
+            if (curPath.isEmpty()) return;
+            core::utils::BufferRecoveryEntry entry;
+            entry.workspaceRoot = core::ConfigManager::instance().workspacePath();
+            entry.originalPath = curPath;
+            entry.utf8Content = guarded->toPlainText();
+            entry.cursorLine = guarded->currentLineNumber();
+            entry.cursorColumn = guarded->cursorColumnZeroBased();
+            core::utils::BufferRecoveryJournal journal;
+            (void)journal.recordSnapshot(entry);
+        });
+        connect(view, &QObject::destroyed, this, [this, view]() { m_recoveryTimers.remove(view); });
+        timerRef = timer;
+    }
+    timerRef->start(800);
 }
 
 void EditorTabManager::clearRecoverySnapshotForView(const SourceCodeView* view) {
     if (!view) return;
+    if (auto it = m_recoveryTimers.find(view); it != m_recoveryTimers.end() && it.value()) {
+        it.value()->stop();
+    }
     if (QGuiApplication::platformName() == QStringLiteral("offscreen") &&
         !QStandardPaths::isTestModeEnabled()) {
         return;
@@ -727,6 +770,25 @@ void EditorTabManager::clearRecoverySnapshotForView(const SourceCodeView* view) 
     if (path.isEmpty()) return;
     core::utils::BufferRecoveryJournal journal;
     (void)journal.clearSnapshot(core::ConfigManager::instance().workspacePath(), path);
+}
+
+bool EditorTabManager::confirmCloseAllModifiedTabs() {
+    for (QTabWidget* tabs : {m_primaryTabWidget, m_secondaryTabWidget}) {
+        if (!tabs) continue;
+        for (int i = 0; i < tabs->count(); ++i) {
+            if (!isPaneTabModified(tabs, i)) continue;
+            tabs->setCurrentIndex(i);
+            auto* view = qobject_cast<SourceCodeView*>(tabs->widget(i));
+            const QString filePath = view ? view->property("absolutePath").toString() : QString();
+            const auto choice = promptUnsavedDecision(filePath);
+            if (choice == QMessageBox::Save) {
+                if (!savePaneTab(tabs, i)) return false;
+            } else if (choice != QMessageBox::Discard) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 }  // namespace gridlock::ui

@@ -45,6 +45,7 @@
 #include "../../core/hpc/system/LocalSlurmBackend.hpp"
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
+#include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/TerminalDockWidget.hpp"
 #include "../style/WorkstationProxyStyle.hpp"
 #include "../utils/FileDialogHelper.hpp"
@@ -158,25 +159,33 @@ void MainWindow::applyCutterWorkspaceLayout() {
 /** @brief Constructs primary debugger control toolbar and secondary address space ribbon. */
 void MainWindow::setupToolbar() {
   WorkstationProxyStyle::ensureInstalled();
+  QFont selectorFont = core::ThemeManager::uiFont();
+  selectorFont.setItalic(false);
+  selectorFont.setWeight(QFont::Medium);
+  const QFontMetrics selFm(selectorFont);
+  const int tbFixedH = (std::max)(26, selFm.height() + 10);
+  const int tbMinH = (std::max)(28, tbFixedH + 2);
+
   QToolBar* toolbar = addToolBar(tr("Main Toolbar"));
   toolbar->setObjectName(QStringLiteral("MainToolbar"));
   toolbar->setMovable(true); toolbar->setToolButtonStyle(Qt::ToolButtonTextOnly);
-  toolbar->setMinimumHeight(28); toolbar->setMaximumHeight(32);
+  toolbar->setMinimumHeight(tbMinH); toolbar->setMaximumHeight(QWIDGETSIZE_MAX);
   toolbar->setIconSize(QSize(12, 12)); toolbar->setContentsMargins(0, 0, 0, 0);
   if (QLayout* tbLayout = toolbar->layout()) tbLayout->setSpacing(1);
   connect(toolbar, &QToolBar::orientationChanged, this, [toolbar](Qt::Orientation orient) {
-    toolbar->setMinimumHeight(orient == Qt::Horizontal ? 28 : 0);
-    toolbar->setMaximumHeight(orient == Qt::Horizontal ? 32 : QWIDGETSIZE_MAX);
+    const int curMinH = (std::max)(28, QFontMetrics(core::ThemeManager::uiFont()).height() + 12);
+    toolbar->setMinimumHeight(orient == Qt::Horizontal ? curMinH : 0);
+    toolbar->setMaximumHeight(QWIDGETSIZE_MAX);
   });
 
   // Target selector + Launch Options popover (--args, Working Directory, Stop at main(), Edit Configurations).
-  m_targetSelector = createCompactToolbarComboBox(toolbar, 165);
+  const int targetSelW = (std::max)(165, selFm.horizontalAdvance(QStringLiteral("inspection_demo (MPI)")) + 23);
+  m_targetSelector = createCompactToolbarComboBox(toolbar, targetSelW);
   m_targetSelector->setObjectName(QStringLiteral("toolbarTargetSelector"));
-  m_targetSelector->setMinimumWidth(165); m_targetSelector->setMaximumWidth(165);
-  m_targetSelector->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed); m_targetSelector->setFixedHeight(26);
+  m_targetSelector->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+  m_targetSelector->setFixedSize(targetSelW, tbFixedH);
   if (m_targetSelector->view()) { m_targetSelector->view()->setTextElideMode(Qt::ElideMiddle); m_targetSelector->view()->setMinimumWidth(260); }
-  QFont selectorFont = core::ThemeManager::uiFont();
-  selectorFont.setItalic(false); selectorFont.setWeight(QFont::Medium); m_targetSelector->setFont(selectorFont);
+  m_targetSelector->setFont(selectorFont);
   m_targetSelector->addItem(QStringLiteral("inspection_demo (MPI)"), QStringLiteral("tutorial/inspection_demo.cpp"));
   m_targetSelector->addItem(QStringLiteral("deadlock_ring (MPI)"), QStringLiteral("tutorial/deadlock_ring.cpp"));
   m_targetSelector->addItem(tr("Open ELF / Binary..."), QStringLiteral("__open_binary__"));
@@ -225,18 +234,23 @@ void MainWindow::setupToolbar() {
   m_launchOptionsBtn->setText(tr("Config"));
   m_launchOptionsBtn->setPopupMode(QToolButton::InstantPopup);
   m_launchOptionsBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-  m_launchOptionsBtn->setFixedHeight(26);
+  m_launchOptionsBtn->setFixedHeight(tbFixedH);
   m_launchOptionsBtn->setToolTip(tr("Launch Options: Program Arguments (--args), Working Directory, Entry Breakpoint, and Named Configurations"));
   auto* launchOptMenu = new QMenu(m_launchOptionsBtn);
   launchOptMenu->setObjectName(QStringLiteral("toolbarLaunchOptionsMenu"));
   const auto lpPal = core::ThemeManager::activePalette();
-  auto* launchPanel = new QWidget(launchOptMenu); launchPanel->setMinimumWidth(320);
+  const QString lpPtStr = QString::number(core::ThemeManager::uiFont().pointSizeF(), 'g', 4);
+  auto* launchPanel = new QWidget(launchOptMenu);
+  launchPanel->setObjectName(QStringLiteral("toolbarLaunchOptionsPanel"));
+  launchPanel->setMinimumWidth(320);
   launchPanel->setStyleSheet(QStringLiteral(
-      "QWidget { background: %1; color: %2; font-family: %6; } "
-      "QLineEdit { background: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 6px; min-height: 22px; } "
-      "QPushButton { background: %5; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 8px; min-height: 22px; } "
-      "QCheckBox { spacing: 6px; }")
-      .arg(lpPal.headerHex, lpPal.textHex, lpPal.inputHex, lpPal.borderHex, lpPal.surfaceHex, core::ThemeManager::uiFontCssStack()));
+      "QWidget#toolbarLaunchOptionsPanel, QWidget#toolbarLaunchOptionsPanel QLabel, "
+      "QWidget#toolbarLaunchOptionsPanel QCheckBox { background: %1; color: %2; font-family: %6; font-size: %7pt; } "
+      "QWidget#toolbarLaunchOptionsPanel QLineEdit { background: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 6px; min-height: 22px; font-family: %6; font-size: %7pt; } "
+      "QWidget#toolbarLaunchOptionsPanel QPushButton { background: %5; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 8px; min-height: 22px; font-family: %6; font-size: %7pt; } "
+      "QWidget#toolbarLaunchOptionsPanel QCheckBox { spacing: 6px; }")
+      .arg(lpPal.headerHex, lpPal.textHex, lpPal.inputHex, lpPal.borderHex, lpPal.surfaceHex,
+           core::ThemeManager::uiFontCssStack(), lpPtStr));
   auto* lpForm = new QFormLayout(launchPanel);
   lpForm->setContentsMargins(10, 8, 10, 8); lpForm->setSpacing(6);
   m_launchOptionsArgsEdit = new QLineEdit(launchPanel);
@@ -251,7 +265,8 @@ void MainWindow::setupToolbar() {
   m_launchOptionsWorkDirEdit->setPlaceholderText(tr("Workspace root (default)"));
   auto* wdBrowseBtn = new QPushButton(tr("..."), wdRow);
   wdBrowseBtn->setObjectName(QStringLiteral("launchOptionsWorkDirBrowseBtn"));
-  wdBrowseBtn->setMinimumWidth(std::max(28, wdBrowseBtn->sizeHint().width() + 8));
+  wdBrowseBtn->setToolTip(tr("Browse for working directory..."));
+  wdBrowseBtn->setMinimumWidth((std::max)(28, wdBrowseBtn->sizeHint().width() + 8));
   wdHb->addWidget(m_launchOptionsWorkDirEdit, 1); wdHb->addWidget(wdBrowseBtn);
   lpForm->addRow(tr("Working Directory:"), wdRow);
   m_launchOptionsStopAtMainCheck = new QCheckBox(tr("Stop at main()"), launchPanel);
@@ -298,10 +313,12 @@ void MainWindow::setupToolbar() {
   m_launchOptionsAct = wrapToolbarWidget(m_launchOptionsBtn);
 
   // Compact self-labeled MPI rank count spin box ("np: 8").
-  m_rankCountSpin = createCompactToolbarSpinBox(toolbar, 80);
+  const int rankSpinW = (std::max)(80, selFm.horizontalAdvance(QStringLiteral("np: 1024")) + 27);
+  m_rankCountSpin = createCompactToolbarSpinBox(toolbar, rankSpinW);
   m_rankCountSpin->setObjectName(QStringLiteral("toolbarRankSpin"));
   m_rankCountSpin->setPrefix(QStringLiteral("np: "));
   m_rankCountSpin->setRange(1, 1024); m_rankCountSpin->setValue(8); m_rankCountSpin->setFont(selectorFont);
+  m_rankCountSpin->setFixedSize(rankSpinW, tbFixedH);
   m_rankCountSpin->setToolTip(tr("MPI Rank Count (-np): number of parallel processes spawned when launching the target"));
   connect(m_rankCountSpin, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int val) {
     if (!m_debugSessionActive && !m_previewFixtureOnly && m_serverRackView) m_serverRackView->setSessionIdle(val);
@@ -336,16 +353,22 @@ void MainWindow::setupToolbar() {
   m_buildSplitAct = wrapToolbarWidget(buildSplitBtn);
 
   m_runAction = makeDbgAct(tr("Run Target"), QStringLiteral("actionRunTarget"), tr("Run"), QKeySequence(), [this]() {
-    m_sessionRestoredEmptyBps = false;
-    if (!m_previewFixtureOnly && !ensureTargetBinaryCompiled()) { updateDebugToolbarState(); return; }
-    startTargetWorkflow(); updateDebugToolbarState();
+    const QPointer<MainWindow> self(this);
+    if (!self || self->m_isShuttingDown || self->m_isClosing) return;
+    if (self->m_debugSessionActive || (self->m_buildDiagnosticsDock && self->m_buildDiagnosticsDock->isBuildRunning())) {
+      return;
+    }
+    self->m_sessionRestoredEmptyBps = false;
+    self->startTargetWorkflow();
+    if (self && !self->m_isShuttingDown && !self->m_isClosing) self->updateDebugToolbarState();
   });
 
   // Multi-rank execution scope pill: All Ranks vs. Focused Rank k (shown automatically when ranks > 1).
-  m_executionScopeCombo = createCompactToolbarComboBox(toolbar, 115);
+  const int execScopeW = (std::max)(115, selFm.horizontalAdvance(QStringLiteral("Workers (1..N-1)")) + 15);
+  m_executionScopeCombo = createCompactToolbarComboBox(toolbar, execScopeW);
   m_executionScopeCombo->setObjectName(QStringLiteral("toolbarExecutionScopeCombo"));
   m_executionScopeCombo->setFont(selectorFont);
-  m_executionScopeCombo->setMinimumWidth(115); m_executionScopeCombo->setMaximumWidth(115); m_executionScopeCombo->setFixedHeight(26);
+  m_executionScopeCombo->setFixedSize(execScopeW, tbFixedH);
   if (m_executionScopeCombo->view()) m_executionScopeCombo->view()->setMinimumWidth(168);
   using SubGrp = gridlock::core::hpc::RankSubGroupKind;
   m_executionScopeCombo->addItem(tr("All Ranks"), static_cast<int>(SubGrp::AllRanks));
@@ -418,7 +441,12 @@ void MainWindow::setupToolbar() {
   m_stepOutTbAct = wrapIconToolBtn(m_stepOutAction, QStringLiteral("toolbarStepOutBtn"), QStringLiteral("actionToolbarStepOut"));
   m_asmStepBadge = new QLabel(tr("[ASM STEP]"), toolbar);
   m_asmStepBadge->setObjectName(QStringLiteral("toolbarAsmStepBadge"));
-  m_asmStepBadge->setStyleSheet(QStringLiteral("QLabel#toolbarAsmStepBadge { font-family: monospace; font-size: 10px; font-weight: 600; padding: 1px 5px; border-radius: 3px; border: 1px solid palette(mid); color: palette(highlight); }"));
+  const qreal asmBadgePt = (std::max)(8.5, core::ThemeManager::uiFont().pointSizeF() - 1.0);
+  m_asmStepBadge->setStyleSheet(QStringLiteral(
+      "QLabel#toolbarAsmStepBadge { background-color: %1; color: %2; border: 1px solid %3; "
+      "border-radius: 3px; padding: 1px 5px; font-family: %4; font-size: %5pt; font-weight: 700; }")
+      .arg(lpPal.surfaceHex, lpPal.infoHex, lpPal.borderHex,
+           core::ThemeManager::codeFontCssStack(), QString::number(asmBadgePt, 'g', 4)));
   m_asmStepBadge->setToolTip(tr("Auto-Assembly Step Mode: sourceless frame detected. F11 routes to stepi (-exec-step-instruction) and F10 routes to nexti (-exec-next-instruction)."));
   m_asmStepBadgeAct = wrapToolbarWidget(m_asmStepBadge, QStringLiteral("actionToolbarAsmStepBadge"));
   m_asmStepBadgeAct->setVisible(false);
@@ -460,17 +488,29 @@ void MainWindow::setupToolbar() {
   // Global Search Everywhere icon button (#toolbarSearchEverywhereBtn) advertising Double Shift / Ctrl+P.
   auto* searchEverywhereBtn = new QPushButton(QString(), toolbar);
   searchEverywhereBtn->setObjectName(QStringLiteral("toolbarSearchEverywhereBtn"));
-  searchEverywhereBtn->setFixedHeight(26);
+  searchEverywhereBtn->setFixedHeight(tbFixedH);
   searchEverywhereBtn->setAttribute(Qt::WA_AlwaysShowToolTips, true);
   searchEverywhereBtn->setToolTip(tr("Search Everywhere (Double Shift / Ctrl+P)"));
   connect(searchEverywhereBtn, &QPushButton::clicked, this, [this]() { openSearchEverywhere(0); });
   m_searchEverywhereAct = wrapToolbarWidget(searchEverywhereBtn);
 
-  m_seekBar = new QLineEdit(toolbar);
+  class CompactSeekLineEdit final : public QLineEdit {
+   public:
+    using QLineEdit::QLineEdit;
+    QSize sizeHint() const override { return QSize(minimumWidth(), minimumHeight()); }
+    QSize minimumSizeHint() const override { return QSize(minimumWidth(), minimumHeight()); }
+  };
+  const int seekMinW = (std::max)(60, selFm.horizontalAdvance(QStringLiteral("0x401120")) + 8);
+  const int seekMaxW = (std::max)(150, selFm.horizontalAdvance(QStringLiteral("0x00007fff80401120")) + 24);
+  m_seekBar = new CompactSeekLineEdit(toolbar);
   m_seekBar->setObjectName(QStringLiteral("cutterSeekBar"));
   m_seekBar->setPlaceholderText(tr("Search Everywhere (Double Shift / Ctrl+P)"));
   m_seekBar->setToolTip(tr("Search Everywhere (Double Shift / Ctrl+P) - or Go to Address / Symbol (Ctrl+G)"));
-  m_seekBar->setFixedHeight(26); m_seekBar->setFixedWidth(40);
+  m_seekBar->setFont(selectorFont);
+  m_seekBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  m_seekBar->setMinimumWidth(seekMinW);
+  m_seekBar->setMaximumWidth(seekMaxW);
+  m_seekBar->setFixedHeight(tbFixedH);
   m_seekBarTbAct = wrapToolbarWidget(m_seekBar, QStringLiteral("actionToolbarSeekBar")); m_seekBarTbAct->setVisible(false);
   connect(m_seekBar, &QLineEdit::returnPressed, this, [this]() { seekToAddressOrExpression(m_seekBar->text()); });
 
@@ -499,8 +539,10 @@ void MainWindow::setupToolbar() {
   navToolbar->setObjectName(QStringLiteral("AddressNavToolbar"));
   navToolbar->setMovable(true); navToolbar->setFloatable(false);
   navToolbar->setAllowedAreas(Qt::TopToolBarArea | Qt::BottomToolBarArea);
-  navToolbar->setMinimumHeight(22); navToolbar->setMaximumHeight(22); navToolbar->setContentsMargins(0, 0, 0, 0);
+  const int navBarH = DynamicAddressRibbonFilter::ribbonBarHeight();
+  navToolbar->setMinimumHeight(navBarH + 2); navToolbar->setMaximumHeight(QWIDGETSIZE_MAX); navToolbar->setContentsMargins(0, 0, 0, 0);
   m_addressNavBar = createAddressSpaceNavBar(this, navToolbar);
+  m_addressNavBar->setFixedHeight(navBarH);
   m_addressNavBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
   new DynamicAddressRibbonFilter(m_addressNavBar, [this](uint64_t addr) { seekToAddressOrExpression(QStringLiteral("0x%1").arg(addr, 8, 16, QChar('0'))); });
   navToolbar->addWidget(m_addressNavBar);
@@ -510,13 +552,17 @@ void MainWindow::setupToolbar() {
 /** @brief Synchronizes #MainToolbar action enablement, state-aware tooltips, and reverse-debug controls. */
 void MainWindow::updateDebugToolbarState() {
   const bool active = m_debugSessionActive;
+  const bool compiling = !active && m_buildDiagnosticsDock && m_buildDiagnosticsDock->isBuildRunning();
   const QString idleWhy = tr(" - unavailable while idle (click Run first)");
   if (m_runAction) {
-    m_runAction->setEnabled(true); m_runAction->setCheckable(false); m_runAction->setProperty("gl_latched", active);
-    m_runAction->setText(active ? tr("Running") : tr("Run Target"));
-    m_runAction->setIconText(active ? tr("Running") : tr("Run"));
+    m_runAction->setEnabled(!active && !compiling);
+    m_runAction->setCheckable(false);
+    m_runAction->setProperty("gl_latched", active);
+    m_runAction->setText(active ? tr("Running") : (compiling ? tr("Compiling...") : tr("Run Target")));
+    m_runAction->setIconText(active ? tr("Running") : (compiling ? tr("Compiling...") : tr("Run")));
     m_runAction->setToolTip(active ? tr("Target Session Active - click Stop (Shift+F5) to end session")
-                                   : tr("Run Target (Alt+R) - compile if needed and launch MPI debug session"));
+                                   : (compiling ? tr("Compilation in progress - please wait for build to finish")
+                                                : tr("Run Target (Alt+R) - compile if needed and launch MPI debug session")));
   }
   auto syncAct = [&](QAction* a, const QString& onTip, const QString& name) { if (a) { a->setEnabled(active); a->setToolTip(active ? onTip : (name + idleWhy)); } };
   syncAct(m_continueAction, tr("Continue Execution (F5) - resume suspended ranks until the next breakpoint"), tr("Continue Execution (F5)"));
@@ -548,7 +594,10 @@ void MainWindow::updateDebugToolbarState() {
     if (auto* rcBtn = findChild<QPushButton*>(QStringLiteral("toolbarReverseContinueBtn"))) { rcBtn->setVisible(recOn); rcBtn->setEnabled(recOn); rcBtn->setToolTip(tr("Reverse Continue - run backward to previous breakpoint (-exec-continue --reverse)")); }
   }
   refreshToolbarIcons();
-  if (!active) m_stepModeController.reset();
+  if (!active) {
+    m_stepModeController.reset();
+    m_initialAsmMemSyncDone = false;
+  }
   syncAssemblyStepModeBadge();
   syncMainToolbarButtonMetrics(findChild<QToolBar*>(QStringLiteral("MainToolbar")));
   if (auto* rf = DynamicAddressRibbonFilter::fromNavBar(m_addressNavBar)) rf->updateFromBinaryAndSession(m_elfInspector.get(), active);

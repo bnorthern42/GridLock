@@ -33,11 +33,12 @@ QString WorkspaceSecurityGuard::shellQuotePosix(const QString& arg) {
   QString out;
   out.reserve(arg.size() + 4);
   out.append(QLatin1Char('\''));
-  for (const QChar ch : arg) {
-    if (ch == QLatin1Char('\'')) {
+  for (qsizetype i = 0; i < arg.size(); ++i) {
+    const char16_t ch = arg.at(i).unicode();
+    if (ch == u'\'') {
       out.append(QStringLiteral("'\\''"));
     } else {
-      out.append(ch);
+      out.append(QChar(ch));
     }
   }
   out.append(QLatin1Char('\''));
@@ -49,13 +50,13 @@ QVector<BidiControlMatch> WorkspaceSecurityGuard::detectBidiControls(QStringView
   int line = 1;
   int col = 0;
   for (qsizetype i = 0; i < text.size(); ++i) {
-    const QChar ch = text.at(i);
-    if (ch == QLatin1Char('\n')) {
+    const char16_t ch = text.at(i).unicode();
+    if (ch == u'\n') {
       ++line;
       col = 0;
       continue;
     }
-    const char32_t cp = ch.unicode();
+    const char32_t cp = ch;
     if (isBidiOverrideOrIsolate(cp)) {
       BidiControlMatch m;
       m.line = line;
@@ -75,8 +76,7 @@ QString WorkspaceSecurityGuard::sanitizeProcessOutput(const QString& raw) {
   out.reserve(raw.size());
   const qsizetype n = raw.size();
   for (qsizetype i = 0; i < n; ++i) {
-    const QChar ch = raw.at(i);
-    const ushort u = ch.unicode();
+    const char16_t u = raw.at(i).unicode();
     if (u == 0x1Bu) {
       // Handle ESC sequences: CSI (ESC [), OSC (ESC ]), DCS (ESC P), APC (ESC _), PM (ESC ^), SOS (ESC X).
       if (i + 1 >= n) break;
@@ -111,7 +111,7 @@ QString WorkspaceSecurityGuard::sanitizeProcessOutput(const QString& raw) {
       continue;
     }
     if (u == 0x7Fu) continue;
-    out.append(ch);
+    out.append(raw.at(i));
   }
   return out;
 }

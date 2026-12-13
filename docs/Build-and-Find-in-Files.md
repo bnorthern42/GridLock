@@ -16,7 +16,9 @@ All build triggers in GridLock—toolbar **`Build`** (`Ctrl+B`), the toolbar **B
 
 ### Key Capabilities
 
-* **Auto-Detected Build Systems & Profiles:** Detects `Meson` (`meson.build`), `CMake` (`CMakeLists.txt`), `Make` (`Makefile` / `GNUmakefile`), or standalone MPI/C/C++ targets (`mpicxx -g -O0` / `mpicc -g -O0`) with quick profile switching (`Debug`, `Release`, `RelWithDebInfo`, `Sanitize`).
+* **Auto-Detected Build Systems & Profiles:** Detects `Meson` (`meson.build`), `CMake` (`CMakeLists.txt`), `Make` (`Makefile` / `GNUmakefile`), standalone MPI/C/C++/Fortran targets (`mpicxx -g -O0`, `mpicc -g -O0`, `mpifort -g -O0 -fopenmp`), and standalone x86 (`x86_64`/`i386`) or ARM (`AArch64`/`ARM`) **Assembly** files (`.s`, `.S`, `.asm`) with quick profile switching (`Debug`, `Release`, `RelWithDebInfo`, `Sanitize`):
+  * Single-file `.s`, `.S`, and `.asm` sources compile automatically with `gcc`/`clang -g -no-pie` (passing `-x assembler-with-cpp` for `.asm`), automatically append `-nostartfiles` when `_start` is defined without `main`, and switch to `mpicc -g` when `MPI_Init` is referenced.
+  * GNU `as`, GCC, and Clang assembler `file.s:42: Error: ...` and `file.s:42: Warning: ...` lines parse directly into clickable diagnostics rows and editor gutter squiggles.
 * **Dynamic Side-by-Side Splitter:** Displays structured compiler diagnostics (`Severity`, `File`, `Line`, `Message`) on the left and live monospace raw build output on the right:
   * During clean builds, the raw log expands automatically.
   * When errors or warnings are parsed, the splitter snaps to a **55% / 45%** split and updates the tab badge (`Build (N)`).

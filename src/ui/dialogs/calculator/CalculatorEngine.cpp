@@ -72,17 +72,7 @@ private:
     }
 
     Val makeFloat(double d) const {
-        // Note: static_cast<double>(INT64_MAX) rounds up to 2^63 (9223372036854775808.0),
-        // so use strict `< 9223372036854775808.0` to avoid signed float->int64 UB at 2^63.
-        uint64_t iv = 0ULL;
-        if (std::isfinite(d)) {
-            if (!m_signed && d >= 0.0 && d < 18446744073709551616.0) {
-                iv = static_cast<uint64_t>(d);
-            } else if (d >= -9223372036854775808.0 && d < 9223372036854775808.0) {
-                iv = static_cast<uint64_t>(static_cast<int64_t>(d));
-            }
-        }
-        return Val{mask(iv), d, true};
+        return Val{doubleToMaskedUint64(d, m_width, m_signed), d, true};
     }
 
     void skipWs() { while (m_pos < m_input.size() && m_input.at(m_pos).isSpace()) ++m_pos; }
@@ -221,10 +211,10 @@ private:
         const int start = m_pos;
         const bool isHex = m_input.mid(m_pos, 2).compare(QStringLiteral("0x"), Qt::CaseInsensitive) == 0;
         while (m_pos < m_input.size()) {
-            const QChar c = m_input.at(m_pos);
-            if (c.isLetterOrNumber() || c == QLatin1Char('_') || c == QLatin1Char('\'') || (!isHex && c == QLatin1Char('.'))) {
+            const char16_t c = m_input.at(m_pos).unicode();
+            if (QChar::isLetterOrNumber(c) || c == u'_' || c == u'\'' || (!isHex && c == u'.')) {
                 ++m_pos;
-                if (!isHex && (c == QLatin1Char('e') || c == QLatin1Char('E')) && m_pos < m_input.size() &&
+                if (!isHex && (c == u'e' || c == u'E') && m_pos < m_input.size() &&
                     (m_input.at(m_pos) == QLatin1Char('+') || m_input.at(m_pos) == QLatin1Char('-'))) {
                     ++m_pos;
                 }
@@ -293,6 +283,20 @@ uint64_t widthMask(int widthBits) {
     return 0xFFFFFFFFFFFFFFFFULL;
 }
 
+uint64_t doubleToMaskedUint64(double value, int widthBits, bool isSigned) noexcept {
+    // Note: static_cast<double>(INT64_MAX) rounds up to 2^63 (9223372036854775808.0),
+    // so use strict `< 9223372036854775808.0` to avoid signed float->int64 UB at 2^63.
+    uint64_t iv = 0ULL;
+    if (std::isfinite(value)) {
+        if (!isSigned && value >= 0.0 && value < 18446744073709551616.0) {
+            iv = static_cast<uint64_t>(value);
+        } else if (value >= -9223372036854775808.0 && value < 9223372036854775808.0) {
+            iv = static_cast<uint64_t>(static_cast<int64_t>(value));
+        }
+    }
+    return iv & widthMask(widthBits);
+}
+
 int64_t signExtend(uint64_t val, int widthBits) {
     if (widthBits == 8) return static_cast<int64_t>(static_cast<int8_t>(val & 0xFFULL));
     if (widthBits == 16) return static_cast<int64_t>(static_cast<int16_t>(val & 0xFFFFULL));
@@ -310,7 +314,7 @@ uint64_t byteSwap(uint64_t val, int widthBits) {
 
 uint64_t rotateLeft(uint64_t val, int widthBits, int count) {
     if (widthBits <= 0) return 0ULL;
-    const int w = std::min(widthBits, 64);
+    const int w = (std::min)(widthBits, 64);
     const int sh = ((count % w) + w) % w;
     const uint64_t masked = val & widthMask(w);
     if (sh == 0) return masked;
@@ -319,7 +323,7 @@ uint64_t rotateLeft(uint64_t val, int widthBits, int count) {
 
 uint64_t rotateRight(uint64_t val, int widthBits, int count) {
     if (widthBits <= 0) return 0ULL;
-    const int w = std::min(widthBits, 64);
+    const int w = (std::min)(widthBits, 64);
     const int sh = ((count % w) + w) % w;
     const uint64_t masked = val & widthMask(w);
     if (sh == 0) return masked;
@@ -420,11 +424,11 @@ bool parseBaseInput(const QString& raw, int radix, int widthBits, bool isSigned,
     return true;
 }
 
-bool appendDigitToExpression(const QString& currentExpr, QChar digitChar, int inputRadix, QString* outExpr) {
-    const QChar upper = digitChar.toUpper();
+bool appendDigitToExpression(const QString& currentExpr, char16_t digitChar, int inputRadix, QString* outExpr) {
+    const char16_t upper = static_cast<char16_t>(QChar::toUpper(digitChar));
     int digitVal = -1;
-    if (upper >= QLatin1Char('0') && upper <= QLatin1Char('9')) digitVal = upper.unicode() - QLatin1Char('0').unicode();
-    else if (upper >= QLatin1Char('A') && upper <= QLatin1Char('F')) digitVal = 10 + (upper.unicode() - QLatin1Char('A').unicode());
+    if (upper >= u'0' && upper <= u'9') digitVal = static_cast<int>(upper - u'0');
+    else if (upper >= u'A' && upper <= u'F') digitVal = 10 + static_cast<int>(upper - u'A');
     if (digitVal < 0 || digitVal >= inputRadix) return false;
 
     const bool continuingToken = !currentExpr.isEmpty() && (currentExpr.back().isLetterOrNumber() ||

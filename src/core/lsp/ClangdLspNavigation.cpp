@@ -49,7 +49,7 @@ void ClangdLspClient::setCompileCommandsDir(const QString& dir) {
                                  : (!m_activeRootDir.isEmpty() ? m_activeRootDir : QDir::currentPath());
         const QString nextCc = discoverCompileCommandsDir(root, m_configuredCompileCommandsDir);
         if (nextCc != m_activeCompileCommandsDir) {
-            const QMap<QString, QString> savedDocs = m_openDocumentTexts;
+            const QHash<QString, QString> savedDocs = m_openDocumentTexts;
             stopServerProcess();
             m_openDocumentTexts = savedDocs;
         }
@@ -157,7 +157,7 @@ QStringList ClangdLspClient::detectFallbackCompileFlags(const QString& workspace
         }
     });
 
-    QStringList flags{QStringLiteral("-std=c++23")};
+    QStringList flags = {QStringLiteral("-std=c++23")};
     auto appendUnique = [&flags](const QString& flag) {
         if (!flag.isEmpty() && !flags.contains(flag)) flags.append(flag);
     };
@@ -189,6 +189,11 @@ void ClangdLspClient::setWorkspaceRoot(const QString& rootDir) {
     if (m_configuredWorkspaceRoot != cleanRoot || m_activeRootDir != cleanRoot || m_activeCompileCommandsDir != ccDir) {
         m_configuredWorkspaceRoot = cleanRoot;
         stopServerProcess();
+        m_circuitOpen = false;
+        m_consecutiveCrashes = 0;
+        m_crashTimestampsMs.clear();
+        m_restartScheduled = false;
+        if (m_restartTimer) m_restartTimer->stop();
         m_openDocumentTexts.clear();
         m_latestDiagnostics.clear();
     }
@@ -308,7 +313,7 @@ QVector<LspDiagnostic> ClangdLspClient::parsePublishDiagnostics(const QByteArray
         body = body.mid(sepIdx + 4);
     }
     // Parse JSON document and validate root object structure.
-    QJsonParseError err{};
+    QJsonParseError err = {};
     const QJsonDocument doc = QJsonDocument::fromJson(body, &err);
     if (err.error != QJsonParseError::NoError || !doc.isObject()) {
         return result;
@@ -344,23 +349,26 @@ QVector<LspDiagnostic> ClangdLspClient::parsePublishDiagnostics(const QByteArray
  * @param timeoutMs Maximum wait time in milliseconds for asynchronous clangd diagnostics.
  * @return Vector of compiler diagnostics with 1-based line numbers and column spans.
  */
-QVector<LspDiagnostic> ClangdLspClient::analyzeSourceDiagnostics(const QString& sourceCode, int timeoutMs) {
+QVector<LspDiagnostic> ClangdLspClient::analyzeSourceDiagnostics(const QString& sourceCode, std::chrono::milliseconds timeout) {
     if (sourceCode.trimmed().isEmpty()) {
         return {};
     }
     // Sync inline buffer with clangd and pump stdout until `publishDiagnostics` arrives for it.
-    if (timeoutMs > 0) {
+    if (timeout > std::chrono::milliseconds::zero()) {
         const QString tempPath = materializeInlineBufferFile(QStringLiteral("gridlock_inline_diag.cpp"), sourceCode);
         if (!tempPath.isEmpty()) {
             m_latestDiagnostics.remove(tempPath);
             syncDocument(tempPath, sourceCode);
+            QDeadlineTimer deadline(timeout);
             QProcess* const proc = m_process;
+            if (m_process != nullptr && m_process == proc && m_process->state() == QProcess::Starting && !deadline.hasExpired()) {
+                m_process->waitForStarted(static_cast<int>((std::min<qint64>)(deadline.remainingTime(), 1000)));
+            }
             auto procAlive = [&]() { return m_process != nullptr && m_process == proc && m_process->state() == QProcess::Running; };
             if (procAlive()) {
-                QElapsedTimer timer;
-                timer.start();
-                while (timer.elapsed() < timeoutMs && !m_latestDiagnostics.contains(tempPath) && procAlive()) {
-                    m_process->waitForReadyRead(std::min(50, std::max(10, timeoutMs - static_cast<int>(timer.elapsed()))));
+                flushPendingOutbound();
+                while (!deadline.hasExpired() && !m_latestDiagnostics.contains(tempPath) && procAlive()) {
+                    m_process->waitForReadyRead(static_cast<int>((std::min<qint64>)(50, (std::max<qint64>)(10, deadline.remainingTime()))));
                     if (!procAlive()) break;
                     drainIncomingMessages();
                 }
@@ -382,8 +390,8 @@ QVector<LspDiagnostic> ClangdLspClient::analyzeSourceDiagnostics(const QString& 
     for (int i = 0; i < lines.size(); ++i) {
         const auto match = scalarStringInitRe.match(lines.at(i));
         if (match.hasMatch()) {
-            fallback.append({i + 1, std::max(0, static_cast<int>(lines.at(i).indexOf(match.captured(1)))),
-                             static_cast<int>(lines.at(i).length()), 1,
+            fallback.append({i + 1, (std::max)(0, static_cast<int>(lines.at(i).indexOf(match.captured(1)))),
+                             static_cast<int>(lines.at(i).size()), 1,
                              QStringLiteral("Cannot initialize a variable of type '%1' with a string literal").arg(match.captured(1))});
         }
     }
@@ -398,18 +406,23 @@ QVector<LspDiagnostic> ClangdLspClient::analyzeSourceDiagnostics(const QString& 
  * @param timeoutMs Maximum wait time in milliseconds for clangd response.
  * @return Markdown hover summary string containing resolved declaration signature and docs.
  */
-QString ClangdLspClient::requestHoverInfo(const QString& sourceCode, int oneBasedLine, int zeroBasedColumn, int timeoutMs) {
+QString ClangdLspClient::requestHoverInfo(const QString& sourceCode, int oneBasedLine, int zeroBasedColumn, std::chrono::milliseconds timeout) {
     const QStringList lines = sourceCode.split(QLatin1Char('\n'));
     if (oneBasedLine < 1 || oneBasedLine > lines.size()) {
         return {};
     }
     // Synchronize inline buffer and issue `textDocument/hover` against the live clangd session.
-    if (timeoutMs > 0) {
+    if (timeout > std::chrono::milliseconds::zero()) {
         const QString tempPath = materializeInlineBufferFile(QStringLiteral("gridlock_inline_hover.cpp"), sourceCode);
         if (!tempPath.isEmpty()) {
             syncDocument(tempPath, sourceCode);
+            QDeadlineTimer deadline(timeout);
+            if (m_process && m_process->state() == QProcess::Starting && !deadline.hasExpired()) {
+                m_process->waitForStarted(static_cast<int>((std::min<qint64>)(deadline.remainingTime(), 1000)));
+            }
             QString markdown;
-            if (m_process && m_process->state() == QProcess::Running) {
+            if (m_process && m_process->state() == QProcess::Running && !deadline.hasExpired()) {
+                flushPendingOutbound();
                 const int hoverId = m_nextRequestId++;
                 sendJsonRpc(QJsonObject{
                     {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
@@ -420,8 +433,9 @@ QString ClangdLspClient::requestHoverInfo(const QString& sourceCode, int oneBase
                         {QStringLiteral("position"), QJsonObject{{QStringLiteral("line"), oneBasedLine - 1}, {QStringLiteral("character"), zeroBasedColumn}}}
                     }}
                 });
+                const auto remaining = std::chrono::milliseconds((std::max<qint64>)(1, deadline.remainingTime()));
                 markdown = extractHoverMarkdown(
-                    readResponseForId(hoverId, timeoutMs).value(QStringLiteral("result")).toObject());
+                    readResponseForId(hoverId, remaining).value(QStringLiteral("result")).toObject());
             }
             closeDocument(tempPath);
             if (!markdown.isEmpty()) {
@@ -447,17 +461,17 @@ QString ClangdLspClient::requestHoverInfo(const QString& sourceCode, int oneBase
  * @return Resolved `LspLocation` with canonical target `filePath`, 1-based `line`, and 0-based `column`.
  */
 LspLocation ClangdLspClient::findDefinition(const QString& filePath, const QString& sourceText,
-                                            int zeroBasedLine, int zeroBasedCol, int timeoutMs) {
+                                            int zeroBasedLine, int zeroBasedCol, std::chrono::milliseconds timeout) {
     const QString normPath = normalizeLocalPath(filePath);
     const QString rootDir = resolveEffectiveRootDir(normPath.isEmpty() ? QString() : QFileInfo(normPath).absolutePath());
 
     // Perform genuine clangd JSON-RPC `textDocument/definition` round-trip when clangd is available.
-    if (!normPath.isEmpty() && timeoutMs > 0 && ensureServerInitialized(rootDir)) {
+    if (!normPath.isEmpty() && timeout > std::chrono::milliseconds::zero() && ensureServerInitialized(rootDir)) {
         syncDocument(normPath, sourceText);
         const QString docUri = QUrl::fromLocalFile(normPath).toString();
 
         // Helper lambda issuing `textDocument/definition` at a specific 0-based character column.
-        auto queryAtCol = [&](int col, int budgetMs) -> LspLocation {
+        auto queryAtCol = [&](int col, std::chrono::milliseconds budget) -> LspLocation {
             const int reqId = m_nextRequestId++;
             sendJsonRpc(QJsonObject{
                 {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
@@ -466,12 +480,12 @@ LspLocation ClangdLspClient::findDefinition(const QString& filePath, const QStri
                 {QStringLiteral("params"), QJsonObject{
                     {QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), docUri}}},
                     {QStringLiteral("position"), QJsonObject{
-                        {QStringLiteral("line"), std::max(0, zeroBasedLine)},
-                        {QStringLiteral("character"), std::max(0, col)}
+                        {QStringLiteral("line"), (std::max)(0, zeroBasedLine)},
+                        {QStringLiteral("character"), (std::max)(0, col)}
                     }}
                 }}
             });
-            const QJsonObject resp = readResponseForId(reqId, budgetMs);
+            const QJsonObject resp = readResponseForId(reqId, budget);
             const QJsonValue resVal = resp.value(QStringLiteral("result"));
             QJsonObject locObj;
             if (resVal.isArray() && !resVal.toArray().isEmpty()) {
@@ -501,9 +515,9 @@ LspLocation ClangdLspClient::findDefinition(const QString& filePath, const QStri
         };
 
         // Probe exact cursor column first, then step one character left if positioned at identifier end.
-        LspLocation resolved = queryAtCol(zeroBasedCol, timeoutMs);
+        LspLocation resolved = queryAtCol(zeroBasedCol, timeout);
         if (resolved.line <= 0 && zeroBasedCol > 0) {
-            resolved = queryAtCol(zeroBasedCol - 1, std::max(150, timeoutMs / 2));
+            resolved = queryAtCol(zeroBasedCol - 1, (std::max)(std::chrono::milliseconds(150), timeout / 2));
         }
         return resolved;
     }
@@ -528,20 +542,20 @@ LspLocation ClangdLspClient::findDefinition(const QString& filePath, const QStri
  * @param timeoutMs Maximum JSON-RPC wait budget in milliseconds.
  * @return Resolved `LspLocation` with 1-based `line` and 0-based `column`.
  */
-LspLocation ClangdLspClient::findDefinition(const QString& sourceCode, int oneBasedLine, int zeroBasedCol, int timeoutMs) {
+LspLocation ClangdLspClient::findDefinition(const QString& sourceCode, int oneBasedLine, int zeroBasedCol, std::chrono::milliseconds timeout) {
     const QString tempPath = materializeInlineBufferFile(QStringLiteral("gridlock_inline_def.cpp"), sourceCode);
-    const LspLocation loc = findDefinition(tempPath, sourceCode, std::max(0, oneBasedLine - 1), zeroBasedCol, timeoutMs);
+    const LspLocation loc = findDefinition(tempPath, sourceCode, (std::max)(0, oneBasedLine - 1), zeroBasedCol, timeout);
     if (!tempPath.isEmpty()) closeDocument(tempPath);
     return loc;
 }
 
 QVector<LspLocation> ClangdLspClient::findReferences(const QString& filePath, const QString& sourceText,
-                                                     int zeroBasedLine, int zeroBasedCol, int timeoutMs) {
+                                                     int zeroBasedLine, int zeroBasedCol, std::chrono::milliseconds timeout) {
     const QString normPath = normalizeLocalPath(filePath);
     const QString rootDir = resolveEffectiveRootDir(normPath.isEmpty() ? QString() : QFileInfo(normPath).absolutePath());
 
     // Query live `clangd` `textDocument/references` with `includeDeclaration: true` when daemon is available.
-    if (!normPath.isEmpty() && timeoutMs > 0 && ensureServerInitialized(rootDir)) {
+    if (!normPath.isEmpty() && timeout > std::chrono::milliseconds::zero() && ensureServerInitialized(rootDir)) {
         syncDocument(normPath, sourceText);
         const QString docUri = QUrl::fromLocalFile(normPath).toString();
         const int reqId = m_nextRequestId++;
@@ -552,13 +566,13 @@ QVector<LspLocation> ClangdLspClient::findReferences(const QString& filePath, co
             {QStringLiteral("params"), QJsonObject{
                 {QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), docUri}}},
                 {QStringLiteral("position"), QJsonObject{
-                    {QStringLiteral("line"), std::max(0, zeroBasedLine)},
-                    {QStringLiteral("character"), std::max(0, zeroBasedCol)}
+                    {QStringLiteral("line"), (std::max)(0, zeroBasedLine)},
+                    {QStringLiteral("character"), (std::max)(0, zeroBasedCol)}
                 }},
                 {QStringLiteral("context"), QJsonObject{{QStringLiteral("includeDeclaration"), true}}}
             }}
         });
-        const QJsonObject resp = readResponseForId(reqId, timeoutMs);
+        const QJsonObject resp = readResponseForId(reqId, timeout);
         const QJsonArray arr = resp.value(QStringLiteral("result")).toArray();
         QVector<LspLocation> locs;
         locs.reserve(arr.size());
@@ -587,17 +601,17 @@ QVector<LspLocation> ClangdLspClient::findReferences(const QString& filePath, co
     return fallback;
 }
 
-QVector<LspLocation> ClangdLspClient::findReferences(const QString& sourceCode, int oneBasedLine, int zeroBasedCol, int timeoutMs) {
+QVector<LspLocation> ClangdLspClient::findReferences(const QString& sourceCode, int oneBasedLine, int zeroBasedCol, std::chrono::milliseconds timeout) {
     const QString tempPath = materializeInlineBufferFile(QStringLiteral("gridlock_inline_refs.cpp"), sourceCode);
-    const auto refs = findReferences(tempPath, sourceCode, std::max(0, oneBasedLine - 1), zeroBasedCol, timeoutMs);
+    const auto refs = findReferences(tempPath, sourceCode, (std::max)(0, oneBasedLine - 1), zeroBasedCol, timeout);
     if (!tempPath.isEmpty()) closeDocument(tempPath);
     return refs;
 }
 
-QMap<QString, QString> ClangdLspClient::renameSymbol(const QString& filePath, const QString& sourceText,
+QHash<QString, QString> ClangdLspClient::renameSymbol(const QString& filePath, const QString& sourceText,
                                                     int zeroBasedLine, int zeroBasedCol,
-                                                    const QString& newName, int timeoutMs) {
-    QMap<QString, QString> updatedFiles;
+                                                    const QString& newName, std::chrono::milliseconds timeout) {
+    QHash<QString, QString> updatedFiles;
     if (newName.trimmed().isEmpty()) {
         return updatedFiles;
     }
@@ -605,7 +619,7 @@ QMap<QString, QString> ClangdLspClient::renameSymbol(const QString& filePath, co
     const QString rootDir = resolveEffectiveRootDir(normPath.isEmpty() ? QString() : QFileInfo(normPath).absolutePath());
 
     // Dispatch a single non-spinning `textDocument/rename` request when clangd is available.
-    if (!normPath.isEmpty() && timeoutMs > 0 && ensureServerInitialized(rootDir)) {
+    if (!normPath.isEmpty() && timeout > std::chrono::milliseconds::zero() && ensureServerInitialized(rootDir)) {
         syncDocument(normPath, sourceText);
         const QString docUri = QUrl::fromLocalFile(normPath).toString();
         const int reqId = m_nextRequestId++;
@@ -616,64 +630,17 @@ QMap<QString, QString> ClangdLspClient::renameSymbol(const QString& filePath, co
             {QStringLiteral("params"), QJsonObject{
                 {QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), docUri}}},
                 {QStringLiteral("position"), QJsonObject{
-                    {QStringLiteral("line"), std::max(0, zeroBasedLine)},
-                    {QStringLiteral("character"), std::max(0, zeroBasedCol)}
+                    {QStringLiteral("line"), (std::max)(0, zeroBasedLine)},
+                    {QStringLiteral("character"), (std::max)(0, zeroBasedCol)}
                 }},
                 {QStringLiteral("newName"), newName.trimmed()}
             }}
         });
-        const QJsonObject resp = readResponseForId(reqId, timeoutMs);
+        const QJsonObject resp = readResponseForId(reqId, timeout);
         const QJsonObject editRoot = resp.value(QStringLiteral("result")).toObject();
-        QMap<QString, QVector<LspTextEditSpan>> fileEdits;
-
-        auto appendJsonEdits = [&](const QString& uri, const QJsonArray& arr) {
-            const QString targetPath = normalizeLocalPath(uri);
-            if (targetPath.isEmpty()) return;
-            auto& vec = fileEdits[targetPath];
-            for (const QJsonValue ev : arr) {
-                const QJsonObject eo = ev.toObject();
-                const QJsonObject r = eo.value(QStringLiteral("range")).toObject();
-                const QJsonObject s = r.value(QStringLiteral("start")).toObject();
-                const QJsonObject e = r.value(QStringLiteral("end")).toObject();
-                vec.append({s.value(QStringLiteral("line")).toInt(0),
-                            s.value(QStringLiteral("character")).toInt(0),
-                            e.value(QStringLiteral("line")).toInt(0),
-                            e.value(QStringLiteral("character")).toInt(0),
-                            eo.value(QStringLiteral("newText")).toString()});
-            }
-        };
-
-        const QJsonObject changesObj = editRoot.value(QStringLiteral("changes")).toObject();
-        for (auto it = changesObj.begin(); it != changesObj.end(); ++it) {
-            appendJsonEdits(it.key(), it.value().toArray());
-        }
-        const QJsonArray docChanges = editRoot.value(QStringLiteral("documentChanges")).toArray();
-        for (const QJsonValue dcv : docChanges) {
-            const QJsonObject dco = dcv.toObject();
-            const QString uri = dco.value(QStringLiteral("textDocument")).toObject().value(QStringLiteral("uri")).toString();
-            if (!uri.isEmpty()) {
-                appendJsonEdits(uri, dco.value(QStringLiteral("edits")).toArray());
-            }
-        }
-
-        // Apply bottom-up range edits to each affected workspace buffer or on-disk file.
-        for (auto it = fileEdits.constBegin(); it != fileEdits.constEnd(); ++it) {
-            QString baseText;
-            if (it.key() == normPath && !sourceText.isEmpty()) {
-                baseText = sourceText;
-            } else if (m_openDocumentTexts.contains(it.key())) {
-                baseText = m_openDocumentTexts.value(it.key());
-            } else {
-                QFile f(it.key());
-                if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
-                    baseText = QString::fromUtf8(f.readAll()).replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
-                }
-            }
-            if (!baseText.isEmpty()) {
-                updatedFiles.insert(it.key(), applyTextEditsBottomUp(baseText, it.value()));
-            }
-        }
-        return updatedFiles;
+        QHash<QString, QString> inMemory = m_openDocumentTexts;
+        if (!normPath.isEmpty() && !sourceText.isEmpty()) inMemory.insert(normPath, sourceText);
+        return applyWorkspaceEditJson(editRoot, inMemory);
     }
 
     // Fallback to lexer-aware code-only token replacement strictly when `clangd` is absent on host.
@@ -691,14 +658,67 @@ QMap<QString, QString> ClangdLspClient::renameSymbol(const QString& filePath, co
 }
 
 QString ClangdLspClient::renameSymbolInSource(const QString& sourceCode, int oneBasedLine, int zeroBasedCol,
-                                              const QString& newName, int timeoutMs) {
+                                              const QString& newName, std::chrono::milliseconds timeout) {
     if (sourceCode.isEmpty() || newName.trimmed().isEmpty()) {
         return sourceCode;
     }
     const QString tempPath = materializeInlineBufferFile(QStringLiteral("gridlock_inline_rename.cpp"), sourceCode);
-    const auto edits = renameSymbol(tempPath, sourceCode, std::max(0, oneBasedLine - 1), zeroBasedCol, newName, timeoutMs);
+    const auto edits = renameSymbol(tempPath, sourceCode, (std::max)(0, oneBasedLine - 1), zeroBasedCol, newName, timeout);
     if (!tempPath.isEmpty()) closeDocument(tempPath);
     return edits.value(tempPath, sourceCode);
+}
+
+QHash<QString, QString> ClangdLspClient::applyWorkspaceEditJson(
+    const QJsonObject& editRoot, const QHash<QString, QString>& inMemoryFiles) {
+    QHash<QString, QVector<LspTextEditSpan>> fileEdits;
+    auto appendJsonEdits = [&](const QString& uri, const QJsonArray& arr) {
+        const QString targetPath = normalizeLocalPath(uri);
+        if (targetPath.isEmpty()) return;
+        auto& vec = fileEdits[targetPath];
+        for (const QJsonValue ev : arr) {
+            const QJsonObject eo = ev.toObject();
+            const QJsonObject r = eo.value(QStringLiteral("range")).toObject();
+            const QJsonObject s = r.value(QStringLiteral("start")).toObject();
+            const QJsonObject e = r.value(QStringLiteral("end")).toObject();
+            vec.append({s.value(QStringLiteral("line")).toInt(0),
+                        s.value(QStringLiteral("character")).toInt(0),
+                        e.value(QStringLiteral("line")).toInt(0),
+                        e.value(QStringLiteral("character")).toInt(0),
+                        eo.value(QStringLiteral("newText")).toString()});
+        }
+    };
+
+    // Per LSP 3.17, prefer `documentChanges` over `changes` when both are provided.
+    const QJsonArray docChanges = editRoot.value(QStringLiteral("documentChanges")).toArray();
+    if (!docChanges.isEmpty()) {
+        for (const QJsonValue dcv : docChanges) {
+            const QJsonObject dco = dcv.toObject();
+            const QString uri = dco.value(QStringLiteral("textDocument")).toObject().value(QStringLiteral("uri")).toString();
+            if (!uri.isEmpty()) appendJsonEdits(uri, dco.value(QStringLiteral("edits")).toArray());
+        }
+    } else {
+        const QJsonObject changesObj = editRoot.value(QStringLiteral("changes")).toObject();
+        for (auto it = changesObj.begin(); it != changesObj.end(); ++it) {
+            appendJsonEdits(it.key(), it.value().toArray());
+        }
+    }
+
+    QHash<QString, QString> updatedFiles;
+    for (auto it = fileEdits.constBegin(); it != fileEdits.constEnd(); ++it) {
+        QString baseText;
+        if (inMemoryFiles.contains(it.key())) {
+            baseText = inMemoryFiles.value(it.key());
+        } else {
+            QFile f(it.key());
+            if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+                baseText = QString::fromUtf8(f.readAll()).replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+            }
+        }
+        if (!baseText.isEmpty()) {
+            updatedFiles.insert(it.key(), applyTextEditsBottomUp(baseText, it.value()));
+        }
+    }
+    return updatedFiles;
 }
 
 }  // namespace gridlock::core

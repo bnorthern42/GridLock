@@ -12,7 +12,7 @@
 #include <QList>
 #include <QListWidget>
 #include <QHash>
-#include <QMap>
+#include <QPointer>
 #include <QSet>
 #include <QString>
 #include <cstdint>
@@ -20,14 +20,11 @@
 #include <unordered_map>
 #include "../../../RankState.hpp"
 #include "../../../core/hpc/analysis/MpiCollectiveAnalyzer.hpp"
+#include "../../../core/plugins/PluginHostBridge.hpp"
 
 class QContextMenuEvent;
 class QMenu;
 class QTimer;
-
-namespace gridlock::core::plugins {
-class PluginHostBridge;
-}  // namespace gridlock::core::plugins
 
 namespace gridlock::core::hpc {
 using RankState = ::gridlock::RankState;
@@ -113,7 +110,7 @@ public:
     /** @brief Returns the current execution state token (e.g. `"running"`, `"finalizing"`) for @p rankId. */
     QString rankStateForRank(int rankId) const {
         const auto it = m_states.find(rankId);
-        return (it != m_states.end()) ? it->second.currentState : QString();
+        return (it != m_states.end()) ? it->second.stateString() : QString();
     }
 
     /**
@@ -127,7 +124,7 @@ public:
      * @brief Retrieves a mapping of all active ranks to their respective program counters.
      * @return Map from rank ID to 64-bit PC address.
      */
-    QMap<int, uint64_t> rankPcAddresses() const;
+    QHash<int, uint64_t> rankPcAddresses() const;
 
     /** @brief Applies a state filter (`"all"`, `"deadlock"`, `"stopped"`, `"running"`, `"exited"`). */
     void setStateFilter(const QString& filter);
@@ -180,6 +177,8 @@ public:
 protected:
     /** @brief Opens the rank context menu on right-click over a server-rack blade item. */
     void contextMenuEvent(QContextMenuEvent* event) override;
+    /** @brief Renders centered empty-state hint when no rank cards are visible. */
+    void paintEvent(QPaintEvent* event) override;
 
 signals:
     /**
@@ -193,7 +192,7 @@ signals:
      * @brief Emitted when rank program counters change across the cluster.
      * @param rankPcMap Mapping of rank IDs to updated PC addresses.
      */
-    void ranksUpdated(const QMap<int, uint64_t>& rankPcMap);
+    void ranksUpdated(const QHash<int, uint64_t>& rankPcMap);
 
 private slots:
     /**
@@ -237,7 +236,7 @@ private:
     QTimer* m_ranksUpdatedTimer = nullptr;
 
     /// Optional plugin host bridge providing `GRIDLOCK_SURFACE_RANK_LIST` actions and rank badges.
-    gridlock::core::plugins::PluginHostBridge* m_pluginBridge = nullptr;
+    QPointer<gridlock::core::plugins::PluginHostBridge> m_pluginBridge;
     QMetaObject::Connection m_rankBadgesConn;
     QHash<int, gridlock::core::RankCollectiveState> m_collectiveStates;
 };

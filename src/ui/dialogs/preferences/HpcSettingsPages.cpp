@@ -15,6 +15,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QVBoxLayout>
+#include <algorithm>
 
 namespace gridlock::ui {
 
@@ -56,11 +57,8 @@ HpcSettingsPage::HpcSettingsPage(QWidget* parent)
         titleLbl->setObjectName(QStringLiteral("heading"));
         cardLayout->addWidget(titleLbl);
 
-        const auto subPal = gridlock::core::ThemeManager::activePalette();
-        const qreal subPt = std::max(9.5, gridlock::core::ThemeManager::uiFont().pointSizeF() - 0.5);
         auto* subLbl = new QLabel(subtitle, card);
-        subLbl->setStyleSheet(QStringLiteral("color: %1; font-size: %2pt;")
-                                  .arg(subPal.textHex, QString::number(subPt, 'g', 4)));
+        subLbl->setProperty("role", QStringLiteral("formNote"));
         subLbl->setWordWrap(true);
         cardLayout->addWidget(subLbl);
 
@@ -107,13 +105,10 @@ HpcSettingsPage::HpcSettingsPage(QWidget* parent)
     hostsRow->addWidget(browseBtn);
     hostsCol->addLayout(hostsRow);
 
-    const auto hpcPal = gridlock::core::ThemeManager::activePalette();
-    const qreal hintPt = std::max(9.5, gridlock::core::ThemeManager::uiFont().pointSizeF() - 0.5);
     auto* hostsHint = new QLabel(
         tr("Optional hostfile override passed to mpirun via --hostfile."),
         hostsContainer);
-    hostsHint->setStyleSheet(QStringLiteral("color: %1; font-size: %2pt; margin-top: 2px;")
-                                 .arg(hpcPal.textHex, QString::number(hintPt, 'g', 4)));
+    hostsHint->setProperty("role", QStringLiteral("formNote"));
     hostsHint->setWordWrap(true);
     hostsCol->addWidget(hostsHint);
     mpiForm->addRow(tr("MPI Hosts File:"), hostsContainer);
@@ -153,13 +148,13 @@ HpcSettingsPage::HpcSettingsPage(QWidget* parent)
 
     m_portValidationLabel = new QLabel(this);
     m_portValidationLabel->setObjectName(QStringLiteral("baseGdbserverPortValidationLabel"));
-    m_portValidationLabel->setStyleSheet(QStringLiteral("color: %1; font-weight: bold;").arg(hpcPal.errorHex));
+    m_portValidationLabel->setProperty("role", QStringLiteral("error"));
     m_portValidationLabel->setWordWrap(true);
     m_portValidationLabel->setVisible(false);
     remoteForm->addRow(QString(), m_portValidationLabel);
     connect(m_baseGdbserverPortBox, qOverload<int>(&QSpinBox::valueChanged), this, [this](int) {
         auto& cfg = gridlock::core::ConfigManager::instance();
-        const int ranks = std::max(1, std::max(cfg.defaultRanks(), cfg.loadProjectSettings().mpiRanks));
+        const int ranks = (std::max)(1, (std::max)(cfg.defaultRanks(), cfg.loadProjectSettings().mpiRanks));
         validatePortRange(ranks);
     });
 
@@ -186,7 +181,7 @@ HpcSettingsPage::HpcSettingsPage(QWidget* parent)
 
     m_slurmWarningLabel = new QLabel(tr("Experimental, untested, not responsible for breakage"), slurmOptInWidget);
     m_slurmWarningLabel->setObjectName(QStringLiteral("slurmExperimentalWarningLabel"));
-    m_slurmWarningLabel->setStyleSheet(QStringLiteral("color: %1; font-weight: bold;").arg(hpcPal.errorHex));
+    m_slurmWarningLabel->setProperty("role", QStringLiteral("error"));
     m_slurmWarningLabel->setContentsMargins(0, 0, 0, 0);
     m_slurmWarningLabel->setWordWrap(true);
     slurmOptInLayout->addWidget(m_slurmWarningLabel);
@@ -206,8 +201,7 @@ HpcSettingsPage::HpcSettingsPage(QWidget* parent)
     auto* footerNote = new QLabel(
         tr("Changes are applied on the <b>next</b> debug session launch."),
         this);
-    footerNote->setStyleSheet(QStringLiteral("color: %1; font-size: %2pt; margin-top: 6px;")
-                                  .arg(hpcPal.textHex, QString::number(hintPt, 'g', 4)));
+    footerNote->setProperty("role", QStringLiteral("formNote"));
     footerNote->setWordWrap(true);
     root->addWidget(footerNote);
     root->addStretch(1);
@@ -220,10 +214,12 @@ QString HpcSettingsPage::envVars() const { return m_envVarsEdit->toPlainText().t
 bool HpcSettingsPage::strictAffinity() const { return m_strictAffinityBox->isChecked(); }
 bool HpcSettingsPage::enableSlurmMenu() const { return m_enableSlurmMenuBox && m_enableSlurmMenuBox->isChecked(); }
 int HpcSettingsPage::baseGdbserverPort() const { return m_baseGdbserverPortBox ? m_baseGdbserverPortBox->value() : 2345; }
-int HpcSettingsPage::attachRetryTimeoutSec() const { return m_attachRetryTimeoutBox ? m_attachRetryTimeoutBox->value() : 15; }
+std::chrono::seconds HpcSettingsPage::attachRetryTimeout() const {
+    return std::chrono::seconds(m_attachRetryTimeoutBox ? m_attachRetryTimeoutBox->value() : 15);
+}
 
 bool HpcSettingsPage::validatePortRange(int configuredRanks) {
-    const int ranks = std::max(1, configuredRanks);
+    const int ranks = (std::max)(1, configuredRanks);
     const int basePort = baseGdbserverPort();
     const bool ok = (basePort + ranks <= 65535);
     if (m_portValidationLabel) {
@@ -253,8 +249,12 @@ void HpcSettingsPage::loadFromSettings() {
     m_hostsFileEdit->setText(hs.hostsFile);
     m_envVarsEdit->setPlainText(hs.envVars);
     m_strictAffinityBox->setChecked(hs.strictAffinity);
-    if (m_baseGdbserverPortBox) m_baseGdbserverPortBox->setValue(qBound(1024, hs.baseGdbserverPort, 65000));
-    if (m_attachRetryTimeoutBox) m_attachRetryTimeoutBox->setValue(qBound(2, hs.attachRetryTimeoutSec, 120));
+    if (m_baseGdbserverPortBox) m_baseGdbserverPortBox->setValue(std::clamp(hs.baseGdbserverPort, 1024, 65000));
+    if (m_attachRetryTimeoutBox) {
+        m_attachRetryTimeoutBox->setValue(static_cast<int>(
+            std::clamp(hs.attachRetryTimeout, std::chrono::seconds(2), std::chrono::seconds(120)) /
+            std::chrono::seconds(1)));
+    }
     if (m_enableSlurmMenuBox) m_enableSlurmMenuBox->setChecked(hs.enableSlurmMenu);
 }
 
@@ -330,9 +330,6 @@ HpcIntegrationSettingsPage::HpcIntegrationSettingsPage(QWidget* parent)
             tr("SLURM Batch Scripts (*.sbatch *.slurm *.job *.sh);;All Files (*)"),
             nullptr, QFileDialog::DontUseNativeDialog);
         if (!path.isEmpty()) loadSlurmBatchScriptFile(path);
-    });
-    connect(syncPreviewBtn, &QPushButton::clicked, this, [this]() {
-        m_templateEdit->setPlainText(generateSlurmBatchScript());
     });
     sbatchBtnRow->addWidget(loadSbatchBtn);
     sbatchBtnRow->addWidget(syncPreviewBtn);
@@ -494,7 +491,6 @@ HpcIntegrationSettingsPage::HpcIntegrationSettingsPage(QWidget* parent)
            "running any spack commands."));
     form->addRow(tr("Spack Install Path:"), m_spackRootEdit);
 
-    disconnect(syncPreviewBtn, &QPushButton::clicked, nullptr, nullptr);
     connect(syncPreviewBtn, &QPushButton::clicked, this, [this]() {
         m_templateManuallyEdited = false;
         m_updatingWidgets = true;
@@ -643,9 +639,9 @@ void HpcIntegrationSettingsPage::loadFromSettings() {
     setComboTextValue(m_partitionCombo, slurm.partition.isEmpty() ? QStringLiteral("batch") : slurm.partition);
     setComboTextValue(m_qosCombo, slurm.qos.isEmpty() ? QStringLiteral("(default)") : slurm.qos);
     setComboTextValue(m_timeCombo, slurm.wallTime.isEmpty() ? QStringLiteral("01:00:00") : slurm.wallTime);
-    m_nodesBox->setValue(qMax(1, slurm.nodes));
-    m_tasksBox->setValue(qMax(1, slurm.tasksPerNode));
-    m_cpusPerTaskBox->setValue(qMax(1, slurm.cpusPerTask));
+    m_nodesBox->setValue((std::max)(1, slurm.nodes));
+    m_tasksBox->setValue((std::max)(1, slurm.tasksPerNode));
+    m_cpusPerTaskBox->setValue((std::max)(1, slurm.cpusPerTask));
     if (slurm.memory.startsWith(QStringLiteral("per-cpu:"), Qt::CaseInsensitive)) {
         m_parsedMemPerCpu = slurm.memory.mid(8).trimmed();
         setComboTextValue(m_memCombo, QString());
@@ -655,7 +651,7 @@ void HpcIntegrationSettingsPage::loadFromSettings() {
     m_gpuCheck->setChecked(slurm.requestGpus);
     m_gpuTypeEdit->setText(slurm.gpuType);
     m_gpuTypeEdit->setEnabled(slurm.requestGpus);
-    m_gpusBox->setValue(qMax(1, slurm.gpusPerNode));
+    m_gpusBox->setValue((std::max)(1, slurm.gpusPerNode));
     m_gpusBox->setEnabled(slurm.requestGpus);
     m_constraintEdit->setText(slurm.constraint);
     setComboTextValue(m_mpiLauncherCombo, slurm.mpiLauncher.isEmpty() ? QStringLiteral("srun") : slurm.mpiLauncher);

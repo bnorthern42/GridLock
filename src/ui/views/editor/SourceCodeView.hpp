@@ -8,9 +8,7 @@
 
 #include <QColor>
 #include <QHash>
-#include <QMap>
 #include <QMargins>
-#include <QPair>
 #include <QPoint>
 #include <QPointF>
 #include <QRect>
@@ -37,6 +35,7 @@
 #include "../../editor/EditorViewport.hpp"
 #include "SourceCodeTypes.hpp"
 #include "EventPointVisuals.hpp"
+#include <utility>
 
 class QContextMenuEvent;
 class QEvent;
@@ -89,7 +88,6 @@ public:
 
     // --- Document, Cursor, Viewport & Standard Editing Surface ---
     [[nodiscard]] QString toPlainText() const;
-    [[nodiscard]] QString getPlainText() const { return toPlainText(); }
     void setPlainText(const QString& text);
     void appendPlainText(const QString& text);
     void insertPlainText(const QString& text);
@@ -133,7 +131,7 @@ public:
     [[nodiscard]] QMargins viewportMargins() const noexcept;
     [[nodiscard]] QMargins getViewportMargins() const noexcept { return viewportMargins(); }
 
-    enum LineWrapMode { NoWrap = 0, WidgetWidth = 1 };
+    enum LineWrapMode : int { NoWrap = 0, WidgetWidth = 1 };
 
     [[nodiscard]] LineWrapMode lineWrapMode() const noexcept { return m_lineWrapMode; }
     void setLineWrapMode(LineWrapMode mode);
@@ -172,6 +170,8 @@ public:
     int gutterIconLaneWidth() const;
     int gutterFoldLaneWidth() const { return 14; }
     [[nodiscard]] QVector<GutterEventMarker> gutterEventMarkersForLine(int lineOneBased) const;
+    [[nodiscard]] QHash<int, QVector<GutterEventMarker>> gutterEventMarkersByLine(
+        int firstLineOneBased, int lastLineOneBased) const;
     [[nodiscard]] int maxGutterMarkersOnAnyLine() const;
     [[nodiscard]] QString gutterTooltipForLine(int lineOneBased) const;
     [[nodiscard]] QString gutterTooltipAtY(int y) const;
@@ -196,8 +196,8 @@ public:
     static QColor colorForRankBreakpoint(int rankFilter);
 
     void setBreakpoints(const QSet<int>& bps);
-    void syncBreakpointMetadata(const QMap<int, BreakpointVisualInfo>& metaByLine);
-    const QMap<int, BreakpointVisualInfo>& breakpointVisualInfoMap() const;
+    void syncBreakpointMetadata(const QHash<int, BreakpointVisualInfo>& metaByLine);
+    const QHash<int, BreakpointVisualInfo>& breakpointVisualInfoMap() const;
     QSet<int> breakpoints() const;
     bool hasBreakpoint(int lineOneBased) const;
     void toggleBreakpoint(int lineNum);
@@ -207,6 +207,7 @@ public:
     void setBreakpointEnabled(int lineOneBased, bool enabled);
     bool isBreakpointEnabledForLine(int lineOneBased) const;
     void setTemporaryBreakpoint(int lineOneBased, int rankFilter = -1, const QString& condition = QString());
+    void setBreakpointTemporary(int lineOneBased, bool temporary);
     bool isTemporaryBreakpointForLine(int lineOneBased) const;
     void setBreakpointCommands(int lineOneBased, const QStringList& commands);
     QStringList breakpointCommandsForLine(int lineOneBased) const;
@@ -231,7 +232,7 @@ public:
     [[nodiscard]] std::vector<editor::RankLocation> rank_locations() const;
 
     // --- Inline Variable Ghost Values ---
-    void setInlineVariableValues(const QMap<QString, QString>& varValues);
+    void setInlineVariableValues(const QHash<QString, QString>& varValues);
     void mergeInlineVariableValue(const QString& key, const QString& val);
     void clearInlineVariableValues();
     QString inlineGhostTextForLine(int oneBasedLine) const;
@@ -245,7 +246,7 @@ public:
     QString gutterMarkerStateForLine(int lineOneBased) const;
 
     // --- Editing, LSP, Diagnostics & Git Gutter ---
-    int getCurrentLineNumber() const;
+    int currentLineNumber() const;
     void toggleLineComment();
     QStringList editorCompletionsAtLine(int lineOneBased, const QString& linePrefix) const;
     void triggerCompletionPopupAtCursor(const QString& linePrefix, int lineOneBased);
@@ -271,13 +272,18 @@ public:
     int dragTargetLine() const { return m_dragTargetLine; }
     void lineNumberAreaLeaveEvent(QEvent* event);
 
+    struct BreakpointPopoverResult {
+        int lineOneBased = 0;
+        bool wasPreviouslySet = false;
+        bool accepted = false;
+        bool enabledChecked = true;
+        QString condition;
+        QString suspendScope;
+        bool removeRequested = false;
+    };
+
     bool shouldOpenEditorContextMenuAt(const QPoint& pos) const;
-    void handleBreakpointPopoverResult(int lineOneBased, bool wasPreviouslySet, bool accepted,
-                                       bool enabledChecked, const QString& condition,
-                                       const QString& suspendScope);
-    void handleBreakpointPopoverResult(int lineOneBased, bool wasPreviouslySet, bool accepted,
-                                       bool enabledChecked, const QString& condition,
-                                       const QString& suspendScope, bool removeRequested);
+    void handleBreakpointPopoverResult(const BreakpointPopoverResult& result);
 
     void setDiagnostics(const QVector<core::utils::LspDiagnostic>& diagnostics);
     void setBuildDiagnostics(const QVector<core::utils::LspDiagnostic>& diagnostics);
@@ -288,6 +294,7 @@ public:
     static QHash<int, GitLineState> parseUnifiedGitDiff(const QString& unifiedDiff);
     void setGitLineStates(const QHash<int, GitLineState>& states);
     GitLineState gitLineState(int oneBasedLine) const;
+    [[nodiscard]] QHash<int, GitLineState> gitLineStatesByLine() const;
     Q_INVOKABLE void refreshGitDiffGutter();
     static QString computeUnifiedGitDiffForBuffer(
         const QString& filePath, const QString& bufferText, bool isModified);
@@ -450,10 +457,10 @@ private:
     services::editor::TreeSitterService* m_treeSitter = nullptr;
 
     std::vector<AnchoredBreakpoint> m_anchoredBreakpoints;
-    mutable QMap<int, BreakpointVisualInfo> m_cachedBreakpointMap;
+    mutable QHash<int, BreakpointVisualInfo> m_cachedBreakpointMap;
     std::vector<editor::RankLocation> m_cachedRankLocations;
     QVector<SourceOverlaySpan> m_overlaySpans;
-    QVector<QPair<int, int>> m_hiddenFoldSpans;
+    QVector<std::pair<int, int>> m_hiddenFoldSpans;
     LineWrapMode m_lineWrapMode = NoWrap;
     QTextOption::WrapMode m_wordWrapMode = QTextOption::NoWrap;
     LanguageMode m_languageMode = LanguageMode::Cpp;
@@ -487,7 +494,7 @@ private:
     QTimer* m_foldRefreshTimer = nullptr;
     EditorPluginMenuHook m_editorPluginMenuHook;
     BreakpointPluginMenuHook m_breakpointPluginMenuHook;
-    QMap<QString, QString> m_inlineVarValues;
+    QHash<QString, QString> m_inlineVarValues;
     QString m_currentFilePath;
     QString m_lastHoveredWord;
     QTimer* m_hoverTimer = nullptr;
@@ -502,7 +509,7 @@ private:
     int m_hoveredGutterLine = -1;
     int m_activeFocusRank = 0;
     bool m_hasActiveRankSelection = false;
-    std::optional<core::execution::TriggerScope> m_timepointRankScope;
+    std::optional<core::execution::TriggerScope> m_timepointRankScope = std::nullopt;
     bool m_pcDragCandidate = false;
     bool m_draggingExecutionPc = false;
     bool m_hasUnmatchedBracket = false;
@@ -511,6 +518,8 @@ private:
     QPoint m_pcDragPressPos;
     gridlock::core::plugins::PluginHostBridge* m_pluginBridge = nullptr;
     QMetaObject::Connection m_pluginBridgeDestroyedConn;
+    QMetaObject::Connection m_pluginEditorModeConn;
+    QMetaObject::Connection m_pluginVimModeConn;
     uint64_t m_bufferId = 0u;
     int32_t m_editorMode = 2;
     uint32_t m_lastPluginCursorLine = 0u;

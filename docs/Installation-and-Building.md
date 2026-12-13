@@ -9,7 +9,7 @@ GridLock (`v0.14.2`) runs on x86_64 Linux systems under both native Wayland comp
 Each release on [GitHub Releases](https://github.com/bnorthern42/GridLock/releases) ships self-contained AppImage editions and a Debian/Ubuntu `.deb` package:
 
 * **`GridLock-0.14.2-x86_64.AppImage` (Lite Edition)**: Bundles the `gridlock` binary, Qt6 Wayland (`libqwayland*.so`, `wayland-decoration-client`, `wayland-graphics-integration-client`, `wayland-shell-integration`) and XCB (`libqxcb.so`, `xcbglintegrations`, `libxcb-cursor.so.0`) platform plugins, `libqtadvancedcss`, `qtermwidget6` color schemes and keyboard layouts, and SQLite3 docset drivers without tutorial binaries.
-* **`GridLock-0.14.2-Tutorials-x86_64.AppImage` (Tutorials Edition)**: Includes everything in the Lite Edition plus all 14 C, C++, and Fortran MPI/OpenMP tutorial source files and pre-compiled debug binaries under `usr/share/gridlock/tutorial/`.
+* **`GridLock-0.14.2-Tutorials-x86_64.AppImage` (Tutorials Edition)**: Includes everything in the Lite Edition plus all 15 C, C++, Fortran, and x86-64 Assembly tutorial source files and pre-compiled debug binaries under `usr/share/gridlock/tutorial/`.
 * **`gridlock_0.14.2_amd64.deb` (Ubuntu 24.04 / Debian)**: Installable via `sudo apt install ./gridlock_0.14.2_amd64.deb` (built via `scripts/build_deb.sh`).
 
 ### Running the AppImage
@@ -273,9 +273,9 @@ bazel test //:test_editor_core
 
 ---
 
-## 6. Building the Included MPI Tutorial Targets
+## 6. Building the Included Tutorial Targets
 
-GridLock compiles any selected `tutorial/*` target on demand with `mpicxx`, `mpicc`, or `mpifort` (`-g -O0`, automatically adding `-fopenmp` when OpenMP constructs such as `!$omp`, `use omp_lib`, `#pragma omp`, or `<omp.h>` are detected, and setting `+x` executable permissions) when you click **`▶ Run`** or **`⚙ Build`** (`Ctrl+B`). To compile all 14 bundled C, C++, and Fortran MPI/OpenMP tutorials manually from a terminal:
+GridLock compiles any selected `tutorial/*` target on demand with `mpicxx`, `mpicc`, `mpifort` (`-g -O0`, automatically adding `-fopenmp` when OpenMP constructs such as `!$omp`, `use omp_lib`, `#pragma omp`, or `<omp.h>` are detected), or `gcc`/`clang` (`-g -no-pie` for `.s`/`.S`/`.asm` assembly files, automatically appending `-nostartfiles` for `_start`-only entrypoints and setting `+x` executable permissions) when you click **`▶ Run`** or **`⚙ Build`** (`Ctrl+B`). To compile all 15 bundled C, C++, Fortran, and x86-64 Assembly tutorials manually from a terminal:
 
 ```bash
 # C++ MPI tutorials (11 targets)
@@ -291,6 +291,9 @@ mpicc -g -O0 tutorial/mpi_mm.c        -o tutorial/mpi_mm
 
 # Fortran MPI + OpenMP tutorial (1 target)
 mpifort -g -O0 -fopenmp tutorial/stencil_omp.f90 -o tutorial/stencil_omp
+
+# x86-64 Assembly tutorial (1 target, x86_64 hosts)
+gcc -g -no-pie tutorial/x86_64_asm_demo.s -o tutorial/x86_64_asm_demo
 ```
 
 See [Tutorials Walkthrough](Tutorials-Walkthrough) for line-by-line instructions on reproducing and inspecting each bug.

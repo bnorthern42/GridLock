@@ -1,10 +1,9 @@
-/**
- * @file HpcBackend.hpp
- * @brief Abstract interface for remote HPC cluster operations (Spack package discovery and SLURM job control).
- *
- * Decouples UI dialogs (`SpackEnvDialog`, `SlurmDialog`) from SSH transport details
- * so offline development and CI tests can substitute `MockHpcBackend`.
- */
+// Abstract asynchronous interface for HPC cluster operations (Spack package
+// discovery and Slurm job submission/cancellation).
+//
+// Decouples UI dialogs (`SpackEnvDialog`, `SlurmDialog`) from local or SSH
+// subprocess transport so offline sessions and CI tests can substitute
+// `MockHpcBackend`.
 
 #pragma once
 
@@ -14,58 +13,44 @@
 
 namespace gridlock::core {
 
-/**
- * @struct HpcResult
- * @brief Standard result envelope returned by asynchronous `HpcBackend` operations.
- */
+// Result envelope emitted when an asynchronous `HpcBackend` operation finishes.
 struct HpcResult {
-  bool success = false; ///< `true` if the remote command exited with status 0.
-  QString output;       ///< Captured standard output from the remote command.
-  QString errorOutput;  ///< Captured standard error or transport diagnostic message.
+  // True when the underlying command exited with status `0`.
+  bool success = false;
+  // Captured standard output.
+  QString output;
+  // Captured standard error or transport diagnostic text.
+  QString errorOutput;
 };
 
-/**
- * @class HpcBackend
- * @brief Pure-virtual interface for querying Spack environments and managing SLURM jobs.
- */
+// Pure-virtual interface for querying Spack environments and controlling Slurm
+// batch jobs asynchronously.
 class HpcBackend : public QObject {
   Q_OBJECT
 
  public:
-  /**
-   * @brief Constructs the HPC backend with an optional parent QObject.
-   */
+  // Constructs the HPC backend owned by `parent`.
   explicit HpcBackend(QObject* parent = nullptr) : QObject(parent) {}
 
-  /**
-   * @brief Virtual destructor for safe subclass cleanup.
-   */
+  // Virtual destructor for polymorphic subclass cleanup.
   ~HpcBackend() override = default;
 
-  /**
-   * @brief Queries `spack find` on the cluster and emits `packagesReady()`.
-   */
+  // Queries `spack find` asynchronously and emits `packagesReady()`.
   virtual void fetchPackages() = 0;
 
-  /**
-   * @brief Submits a rendered `sbatch` script and emits `slurmJobSubmitted()`.
-   * @param script Complete SLURM batch script contents.
-   */
+  // Submits rendered Slurm batch `script` via `sbatch` and emits
+  // `slurmJobSubmitted()`.
   virtual void submitSlurmJob(const QString& script) = 0;
 
-  /**
-   * @brief Cancels a running SLURM batch job by numerical job ID via `scancel`.
-   */
+  // Cancels a running Slurm batch job by numeric `jobId` via `scancel`.
   virtual void cancelSlurmJob(int jobId) = 0;
 
  signals:
-  /** @brief Emitted when `fetchPackages()` finishes. */
+  // Emitted when `fetchPackages()` completes.
   void packagesReady(const HpcResult& result);
-
-  /** @brief Emitted when `submitSlurmJob()` finishes. */
+  // Emitted when `submitSlurmJob()` completes.
   void slurmJobSubmitted(const HpcResult& result);
-
-  /** @brief Emitted when a generic remote command (such as `scancel`) finishes. */
+  // Emitted when a tagged cluster command (such as `scancel`) completes.
   void commandFinished(const QString& tag, const HpcResult& result);
 };
 

@@ -10,6 +10,7 @@
 #include <QAbstractItemView>
 #include <QColor>
 #include <QComboBox>
+#include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -19,13 +20,15 @@
 #include <QPushButton>
 #include <QSet>
 #include <QVBoxLayout>
+#include <algorithm>
+#include <utility>
 
 namespace gridlock::ui {
 
 namespace {
 
-const QList<QPair<QString, QString>>& namedToolbarControls() {
-    static const QList<QPair<QString, QString>> kNamedControls = {
+const QList<std::pair<QString, QString>>& namedToolbarControls() {
+    static const QList<std::pair<QString, QString>> kNamedControls = {
         {QStringLiteral("target_selector"), QStringLiteral("Target Selector")},
         {QStringLiteral("config_menu"), QStringLiteral("Launch Config Menu")},
         {QStringLiteral("rank_spin"), QStringLiteral("MPI Rank Count (np:)")},
@@ -199,7 +202,7 @@ ToolbarSettingsPage::ToolbarSettingsPage(QWidget* parent) : QWidget(parent) {
         const int r = m_toolbarLayoutList->currentRow();
         if (canRemoveRow(r)) {
             delete m_toolbarLayoutList->takeItem(r);
-            m_toolbarLayoutList->setCurrentRow(qMin(r, m_toolbarLayoutList->count() - 1));
+            m_toolbarLayoutList->setCurrentRow((std::min)(r, m_toolbarLayoutList->count() - 1));
             refreshHiddenCombo();
             updateButtonStates();
         }
@@ -265,6 +268,7 @@ void ToolbarSettingsPage::refreshHiddenCombo() {
     if (m_toolbarAddHiddenBtn) m_toolbarAddHiddenBtn->setEnabled(hasHidden);
 
     if (m_toolbarAvailableList) {
+        const int rowH = (std::max)(24, QFontMetrics(gridlock::core::ThemeManager::uiFont()).height() + 8);
         const QString filter = m_availableFilterEdit ? m_availableFilterEdit->text().trimmed() : QString();
         m_toolbarAvailableList->clear();
         auto maybeAddAvail = [&](const QString& tok, const QString& label) {
@@ -274,7 +278,7 @@ void ToolbarSettingsPage::refreshHiddenCombo() {
             }
             auto* it = new QListWidgetItem(label, m_toolbarAvailableList);
             it->setData(Qt::UserRole, tok);
-            it->setSizeHint(QSize(200, 22));
+            it->setSizeHint(QSize(0, rowH));
         };
         maybeAddAvail(QStringLiteral("separator"), labelForToken(QStringLiteral("separator")));
         maybeAddAvail(QStringLiteral("spacer"), labelForToken(QStringLiteral("spacer")));
@@ -289,6 +293,7 @@ void ToolbarSettingsPage::refreshHiddenCombo() {
 
 void ToolbarSettingsPage::populateList(const QStringList& tokens) {
     if (!m_toolbarLayoutList) return;
+    const int rowH = (std::max)(24, QFontMetrics(gridlock::core::ThemeManager::uiFont()).height() + 8);
     m_toolbarLayoutList->clear();
     QSet<QString> seenSingletons;
     for (const QString& tok : tokens) {
@@ -298,7 +303,7 @@ void ToolbarSettingsPage::populateList(const QStringList& tokens) {
         }
         auto* it = new QListWidgetItem(labelForToken(tok), m_toolbarLayoutList);
         it->setData(Qt::UserRole, tok);
-        it->setSizeHint(QSize(220, 22));
+        it->setSizeHint(QSize(0, rowH));
     }
     if (m_toolbarLayoutList->count() > 0) m_toolbarLayoutList->setCurrentRow(0);
     refreshHiddenCombo();
@@ -306,6 +311,7 @@ void ToolbarSettingsPage::populateList(const QStringList& tokens) {
 
 void ToolbarSettingsPage::insertToken(const QString& tok) {
     if (tok.isEmpty() || !m_toolbarLayoutList) return;
+    const int rowH = (std::max)(24, QFontMetrics(gridlock::core::ThemeManager::uiFont()).height() + 8);
     if (isRealControlToken(tok)) {
         for (int i = 0; i < m_toolbarLayoutList->count(); ++i) {
             if (m_toolbarLayoutList->item(i)->data(Qt::UserRole).toString() == tok) {
@@ -319,7 +325,7 @@ void ToolbarSettingsPage::insertToken(const QString& tok) {
     const int ins = (row >= 0) ? (row + 1) : m_toolbarLayoutList->count();
     auto* it = new QListWidgetItem(labelForToken(tok));
     it->setData(Qt::UserRole, tok);
-    it->setSizeHint(QSize(220, 22));
+    it->setSizeHint(QSize(0, rowH));
     m_toolbarLayoutList->insertItem(ins, it);
     m_toolbarLayoutList->setCurrentRow(ins);
     refreshHiddenCombo();

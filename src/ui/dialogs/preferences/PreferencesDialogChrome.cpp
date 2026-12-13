@@ -6,8 +6,11 @@
 #include "PreferencesDialog.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 
+#include <algorithm>
+
 #include <QAbstractButton>
 #include <QFont>
+#include <QFontMetrics>
 #include <QHeaderView>
 #include <QIcon>
 #include <QListWidgetItem>
@@ -34,26 +37,40 @@ void PreferencesDialog::applyDialogThemeChrome() {
     const QString selFg = pal.accentTextHex;
     const QString hoverBg = pal.isDark ? pal.hoverHex : canvas;
     const QString hoverFg = pal.isDark ? pal.contrastLightTextHex : text;
+    const QFont uiF = gridlock::core::ThemeManager::uiFont();
+    const QFontMetrics uiFm(uiF);
+    const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
+    const QString uiPt = QString::number(uiF.pointSizeF(), 'g', 4);
+    const QString notePt = QString::number((std::max)(8.5, uiF.pointSizeF() - 0.5), 'g', 4);
+    const QString ctrlMinH = QString::number((std::max)(24, uiFm.height() + 8));
+    const QString footerBtnMinH = QString::number((std::max)(20, uiFm.height() + 4));
 
     const QString dlgCss = QStringLiteral(
         "QDialog, QDialog#PreferencesDialog, QWidget#PreferencesDialog, "
-        "QStackedWidget, QStackedWidget > QWidget, QScrollArea { background-color: %1; color: %5; font-size: 10pt; }"
+        "QStackedWidget, QStackedWidget > QWidget, QScrollArea { background-color: %1; color: %5; font-family: %9; font-size: %10pt; }"
         "QScrollArea#preferencesPageScrollArea { padding: 4px 0px 8px 0px; }"
-        "QLabel, QCheckBox { color: %5; font-size: 10pt; }"
+        "QLabel, QCheckBox { color: %5; font-family: %9; font-size: %10pt; }"
+        "QLabel[role=\"formNote\"] { color: %12; font-family: %9; font-size: %11pt; margin-top: 4px; }"
+        "QLabel[role=\"warning\"] { color: %13; font-family: %9; font-size: %10pt; font-weight: 600; padding: 2px 4px; }"
+        "QLabel[role=\"error\"] { color: %14; font-family: %9; font-size: %10pt; font-weight: 700; }"
+        "QFrame#pluginRestartBanner { background-color: %15; border: 1px solid %13; border-radius: 5px; }"
         "QGroupBox { background-color: %2; border: 1px solid %3; border-radius: 4px; "
-        "margin-top: 8px; padding-top: 10px; color: %5; font-size: 10pt; font-weight: 600; }"
+        "margin-top: 8px; padding-top: 10px; color: %5; font-family: %9; font-size: %10pt; font-weight: 600; }"
         "QLineEdit, QComboBox, QSpinBox { background-color: %1; color: %5; "
-        "border: 1px solid %3; border-radius: 3px; padding: 1px 6px; min-height: 24px; font-size: 10pt; }"
+        "border: 1px solid %3; border-radius: 3px; padding: 1px 6px; min-height: %16px; font-family: %9; font-size: %10pt; }"
         "QTableWidget { background-color: %1; alternate-background-color: %2; color: %5; selection-background-color: %4; selection-color: %8; gridline-color: %3; border: 1px solid %3; border-radius: 4px; }"
         "QTableWidget::item { color: %5; padding: 2px 8px; }"
         "QTableWidget::item:selected { background-color: %4; color: %8; }"
         "QHeaderView:vertical { min-height: 0px; max-height: 16777215px; }"
         "QHeaderView::section { background-color: %2; color: %5; border: none; border-bottom: 1px solid %3; border-right: 1px solid %3; padding: 4px 8px; font-weight: 600; }"
         "QStackedWidget QPushButton { background-color: %2; color: %5; border: 1px solid %3; "
-        "border-radius: 3px; padding: 2px 10px; min-height: 24px; font-size: 10pt; }"
+        "border-radius: 3px; padding: 2px 10px; min-height: %16px; font-family: %9; font-size: %10pt; }"
         "QStackedWidget QPushButton:hover { background-color: %6; color: %7; border-color: %4; }"
+        "QStackedWidget QPushButton:focus { border: 1.5px solid %4; }"
         "QLabel#separator { background-color: %3; }")
-                               .arg(canvas, header, border, accent, text, hoverBg, hoverFg, selFg);
+                               .arg(canvas, header, border, accent, text, hoverBg, hoverFg, selFg,
+                                    uiStack, uiPt, notePt, pal.mutedTextHex, pal.warningHex,
+                                    pal.errorHex, pal.warningBgHex, ctrlMinH);
     if (styleSheet() != dlgCss) {
         setStyleSheet(dlgCss);
         ensurePolished();
@@ -124,10 +141,11 @@ void PreferencesDialog::applyDialogThemeChrome() {
         m_sidebar->setStyleSheet(QStringLiteral(
             "QListWidget, QListView, QListWidget#preferencesCategoryList { "
             "background-color: %1; color: %4; selection-background-color: %3; selection-color: %7; "
-            "padding: 0px; margin: 0px; border: none; border-right: 1px solid %2; border-radius: 0px; "
-            "outline: none; font-size: 10pt; }"
+            "padding: 0px; margin: 0px; border: 1px solid transparent; border-right: 1px solid %2; border-radius: 0px; "
+            "font-size: %8pt; }"
+            "QListWidget#preferencesCategoryList:focus { border: 1.5px solid %3; }"
             "QListWidget::item, QListView::item { "
-            "padding: 8px 12px; min-height: 20px; background-color: %1; color: %4; "
+            "padding: 8px 12px; min-height: %9px; background-color: %1; color: %4; "
             "selection-background-color: %3; selection-color: %7; }"
             "QListWidget::item:hover, QListView::item:hover { background-color: %5; color: %6; }"
             "QListWidget::item:selected, QListWidget::item:selected:focus, "
@@ -137,7 +155,8 @@ void PreferencesDialog::applyDialogThemeChrome() {
             "QListView::item:selected:!active, QListView::item:selected:hover { "
             "background-color: %3; selection-background-color: %3; "
             "color: %7; selection-color: %7; font-weight: 600; }")
-                                     .arg(header, border, accent, text, hoverBg, hoverFg, selFg));
+                                     .arg(header, border, accent, text, hoverBg, hoverFg, selFg,
+                                          uiPt, footerBtnMinH));
         m_sidebar->ensurePolished();
 
         QPalette sidePal = m_sidebar->palette();
@@ -166,16 +185,18 @@ void PreferencesDialog::applyDialogThemeChrome() {
                                        .arg(border, header));
         const QString okCss = QStringLiteral(
             "QPushButton, QPushButton#prefsOkBtn { background-color: %1; color: %3; border: 1px solid %1; "
-            "font-size: 10pt; font-weight: 600; text-transform: none; padding: 6px 18px; margin: 0px; border-radius: 4px; "
-            "min-height: 18px; }"
-            "QPushButton:hover, QPushButton#prefsOkBtn:hover { background-color: %1; color: %3; border: 1px solid %2; }")
-                                  .arg(accent, text, selFg);
+            "font-size: %4pt; font-weight: 600; text-transform: none; padding: 6px 18px; margin: 0px; border-radius: 4px; "
+            "min-height: %5px; }"
+            "QPushButton:hover, QPushButton#prefsOkBtn:hover, QPushButton:focus, QPushButton#prefsOkBtn:focus { "
+            "background-color: %1; color: %3; border: 1.5px solid %2; }")
+                                  .arg(accent, text, selFg, uiPt, footerBtnMinH);
         const QString secCss = QStringLiteral(
             "QPushButton, QPushButton#prefsSecBtn { background-color: %1; color: %2; border: 1px solid %3; "
-            "font-size: 10pt; text-transform: none; padding: 6px 16px; margin: 0px; border-radius: 4px; "
-            "min-height: 18px; }"
-            "QPushButton:hover, QPushButton#prefsSecBtn:hover { background-color: %4; color: %5; border: 1px solid %6; }")
-                                   .arg(header, text, border, hoverBg, hoverFg, accent);
+            "font-size: %7pt; text-transform: none; padding: 6px 16px; margin: 0px; border-radius: 4px; "
+            "min-height: %8px; }"
+            "QPushButton:hover, QPushButton#prefsSecBtn:hover, QPushButton:focus, QPushButton#prefsSecBtn:focus { "
+            "background-color: %4; color: %5; border: 1.5px solid %6; }")
+                                   .arg(header, text, border, hoverBg, hoverFg, accent, uiPt, footerBtnMinH);
         if (auto* okBtn = m_buttonBox->button(QDialogButtonBox::Ok)) {
             okBtn->setObjectName(QStringLiteral("prefsOkBtn"));
             okBtn->setStyleSheet(okCss);

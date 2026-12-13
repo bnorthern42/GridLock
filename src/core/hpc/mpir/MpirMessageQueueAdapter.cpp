@@ -54,11 +54,11 @@ void cbGetTypeSizes(mqs_process*, mqs_target_type_sizes* sizes) {
 }
 
 int cbFindSymbol(mqs_image* image, char* name, mqs_taddr_t* addr) {
-  if (!image || !name || !addr || !image->symbolLookup) return 0;
+  if (!image || !name || !image->symbolLookup) return MQS_FIRST_USER_CODE;
   const auto resolved = image->symbolLookup(QString::fromUtf8(name));
-  if (!resolved.has_value()) return 0;
-  *addr = *resolved;
-  return 1;
+  if (!resolved.has_value()) return MQS_FIRST_USER_CODE;
+  if (addr) *addr = *resolved;
+  return MQS_OK;
 }
 
 int cbFindFunction(mqs_image* image, char* name, int, mqs_taddr_t* addr) {
@@ -73,11 +73,13 @@ int cbGetGlobalRank(mqs_process* proc) { return proc ? proc->globalRank : 0; }
 mqs_image* cbGetImage(mqs_process* proc) { return proc ? proc->image : nullptr; }
 
 int cbFetchData(mqs_process* proc, mqs_taddr_t addr, int asize, void* data) {
-  if (!proc || !data || asize <= 0 || !proc->memoryReader) return 0;
+  if (!proc || asize < 0 || !proc->memoryReader) return MQS_FIRST_USER_CODE;
+  if (asize == 0) return MQS_OK;
+  if (!data) return MQS_FIRST_USER_CODE;
   const QByteArray bytes = proc->memoryReader(proc->globalRank, addr, static_cast<size_t>(asize));
-  if (bytes.size() < asize) return 0;
+  if (bytes.size() < asize) return MQS_FIRST_USER_CODE;
   std::memcpy(data, bytes.constData(), static_cast<size_t>(asize));
-  return 1;
+  return MQS_OK;
 }
 
 void cbTargetToHost(mqs_process*, const void* inData, void* outData, int asize) {
@@ -95,7 +97,8 @@ QString formatMqsStatus(int statusCode, mqs_op_class opClass) {
 }  // namespace
 
 CommMatrixCell CommMatrix::cellAt(int senderRank, int receiverRank) const {
-  return cells.value({senderRank, receiverRank}, CommMatrixCell{senderRank, receiverRank});
+  if (const auto it = cells.find({senderRank, receiverRank}); it != cells.end()) return it->second;
+  return CommMatrixCell{senderRank, receiverRank};
 }
 
 MpirMessageQueueAdapter::~MpirMessageQueueAdapter() { unloadLibrary(); }
@@ -143,7 +146,7 @@ bool MpirMessageQueueAdapter::loadDebugLibrary(const QString& explicitPath) {
       continue;
     }
 
-    mqs_basic_entrypoints ep{};
+    mqs_basic_entrypoints ep = {};
     ep.version_compatibility =
         reinterpret_cast<mqs_version_compatibility_ft>(dlsym(handle, "mqs_version_compatibility"));
     ep.version_string = reinterpret_cast<mqs_version_string_ft>(dlsym(handle, "mqs_version_string"));
@@ -232,7 +235,7 @@ MpiQueueSnapshot MpirMessageQueueAdapter::collectFromEntrypoints(
     return snap;
   }
 
-  mqs_image img{};
+  mqs_image img = {};
   img.symbolLookup = m_symbolLookup;
   if (ep.setup_image && ep.setup_image(&img, &kImageCbs) != MQS_OK) {
     m_lastError = QStringLiteral("mqs_setup_image failed.");
@@ -247,11 +250,19 @@ MpiQueueSnapshot MpirMessageQueueAdapter::collectFromEntrypoints(
   }
 
   for (int rank : ranks) {
-    mqs_process proc{};
+    mqs_process proc = {};
     proc.globalRank = rank;
     proc.image = &img;
     proc.memoryReader = m_memoryReader;
     if (ep.setup_process && ep.setup_process(&proc, &kProcessCbs) != MQS_OK) continue;
+    if (ep.process_has_queues) {
+      char* procMsg = nullptr;
+      if (ep.process_has_queues(&proc, &procMsg) != MQS_OK) {
+        if (procMsg) m_lastError = QString::fromUtf8(procMsg);
+        if (ep.destroy_process_info && proc.info) ep.destroy_process_info(proc.info);
+        continue;
+      }
+    }
 
     if (ep.update_communicator_list) (void)ep.update_communicator_list(&proc);
 
@@ -260,17 +271,24 @@ MpiQueueSnapshot MpirMessageQueueAdapter::collectFromEntrypoints(
           mqs_pending_receives, mqs_pending_sends, mqs_unexpected_messages};
       for (mqs_op_class cls : kClasses) {
         if (ep.setup_operation_iterator(&proc, static_cast<int>(cls)) != MQS_OK) continue;
-        mqs_pending_operation op{};
+        mqs_pending_operation op = {};
         int guard = 0;
         while (guard++ < 4096 && ep.next_operation(&proc, &op) == MQS_OK) {
-          const int peer = static_cast<int>(op.desired_global_rank >= 0 ? op.desired_global_rank
-                                                                        : op.actual_global_rank);
-          const int tag = op.tag_wild ? -1 : static_cast<int>(op.desired_tag);
-          const uint64_t bytes =
-              static_cast<uint64_t>(std::max<mqs_tword_t>(0, op.desired_length > 0 ? op.desired_length
-                                                                                   : op.actual_length));
-          const QString hint = (op.extra_text[0][0] != '\0')
-                                   ? QString::fromUtf8(op.extra_text[0])
+          const bool isUnexpected = (cls == mqs_unexpected_messages);
+          const int peer = static_cast<int>(
+              isUnexpected
+                  ? (op.actual_global_rank >= 0 ? op.actual_global_rank : op.desired_global_rank)
+                  : (op.desired_global_rank >= 0 ? op.desired_global_rank : op.actual_global_rank));
+          const int tag = isUnexpected
+                              ? static_cast<int>(op.actual_tag >= 0 ? op.actual_tag : (op.tag_wild ? -1 : op.desired_tag))
+                              : (op.tag_wild ? -1 : static_cast<int>(op.desired_tag));
+          const uint64_t bytes = static_cast<uint64_t>(std::max<mqs_tword_t>(
+              0, isUnexpected
+                     ? (op.actual_length > 0 ? op.actual_length : op.desired_length)
+                     : (op.desired_length > 0 ? op.desired_length : op.actual_length)));
+          const size_t hintLen = strnlen(op.extra_text[0], sizeof(op.extra_text[0]));
+          const QString hint = (hintLen > 0)
+                                   ? QString::fromUtf8(op.extra_text[0], static_cast<qsizetype>(hintLen))
                                    : QString();
 
           if (cls == mqs_pending_receives) {
@@ -301,10 +319,12 @@ MpiQueueSnapshot MpirMessageQueueAdapter::collectFromEntrypoints(
     if (ep.setup_communicator_iterator && ep.get_communicator && ep.next_communicator &&
         ep.setup_communicator_iterator(&proc) == MQS_OK) {
       int commGuard = 0;
-      mqs_communicator comm{};
+      mqs_communicator comm = {};
       while (commGuard++ < 256 && ep.get_communicator(&proc, &comm) == MQS_OK) {
-        const QString cname = (comm.name[0] != '\0') ? QString::fromUtf8(comm.name)
-                                                     : QStringLiteral("MPI_COMM_WORLD");
+        const size_t cnameLen = strnlen(comm.name, sizeof(comm.name));
+        const QString cname = (cnameLen > 0)
+                                  ? QString::fromUtf8(comm.name, static_cast<qsizetype>(cnameLen))
+                                  : QStringLiteral("MPI_COMM_WORLD");
         collectForCurrentComm(cname);
         if (ep.next_communicator(&proc) != MQS_OK) break;
         std::memset(&comm, 0, sizeof(comm));
@@ -323,10 +343,10 @@ MpiQueueSnapshot MpirMessageQueueAdapter::collectFromEntrypoints(
 CommMatrix MpirMessageQueueAdapter::computeCommMatrix(const MpiQueueSnapshot& snapshot,
                                                       int minimumRankCount) {
   CommMatrix mat;
-  int maxRank = std::max(0, minimumRankCount - 1);
+  int maxRank = (std::max)(0, minimumRankCount - 1);
 
   auto touchRank = [&](int r) {
-    if (r >= 0) maxRank = std::max(maxRank, r);
+    if (r >= 0) maxRank = (std::max)(maxRank, r);
   };
 
   for (const auto& s : snapshot.activeSends) {
@@ -360,9 +380,9 @@ CommMatrix MpirMessageQueueAdapter::computeCommMatrix(const MpiQueueSnapshot& sn
     }
   }
 
-  for (auto it = mat.cells.begin(); it != mat.cells.end(); ++it) {
-    auto& c = it.value();
-    c.matchedCount = std::min(c.pendingSendCount, c.postedRecvCount);
+  for (auto& [key, c] : mat.cells) {
+    (void)key;
+    c.matchedCount = (std::min)(c.pendingSendCount, c.postedRecvCount);
     const int asymmetric = std::abs(c.pendingSendCount - c.postedRecvCount);
     c.unmatchedCount = asymmetric + c.unexpectedCount;
   }

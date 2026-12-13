@@ -12,13 +12,9 @@
 
 #include <functional>
 #include <memory>
-#include <string>
-#include <utility>
-#include <vector>
-
 #include <QDir>
 #include <QKeySequence>
-#include <QMap>
+#include <QHash>
 #include <QObject>
 #include <QPointer>
 #include <QSet>
@@ -26,6 +22,11 @@
 #include <QStandardPaths>
 #include <QString>
 #include <QStringList>
+
+#include <chrono>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace gridlock::core {
 
@@ -56,7 +57,7 @@ struct HpcSettings {
   bool strictAffinity = false;     ///< Pass `--map-by node` to enforce strict node affinity.
   bool enableSlurmMenu = false;    ///< Opt-in toggle showing "Submit Slurm Job..." in the File menu.
   int baseGdbserverPort = 2345;    ///< Starting TCP port (`base + rank`) for Slurm/remote `gdbserver` listeners.
-  int attachRetryTimeoutSec = 15;  ///< Startup retry window (seconds) for remote `gdbserver` sockets.
+  std::chrono::seconds attachRetryTimeout = std::chrono::seconds(15); ///< Startup retry window for remote `gdbserver` sockets.
 };
 
 /**
@@ -150,10 +151,15 @@ struct BreakpointConfig {
   bool autoContinue = false; ///< When true, immediately issues `-exec-continue` after logging/callback.
 };
 
-/**
- * @class ConfigManager
- * @brief Singleton facade over `config.toml`, `.gridlock/` TOML files, and `QSettings`.
- */
+// Singleton facade bridging global `config.toml`, workspace `.gridlock/*.toml` files,
+// and unified `QSettings` INI stores (`workstation.conf` and `debugger.conf`).
+// Directory resolution obeys `--config-dir` > `GRIDLOCK_CONFIG_DIR` >
+// `GRIDLOCK_TEST_CONFIG_DIR` > `~/.config/gridlock` so headless tests stay isolated.
+// TOML writes use atomic temporary-file renames (`QSaveFile`) to prevent corruption on
+// crash. Live UI observer lists store `QPointer<QObject>` contexts and snapshot before
+// dispatching so callbacks can safely register or destroy widgets during notification.
+// Workspace plugin binaries default to untrusted unless their canonical path and SHA-256
+// digest match `[plugins.trusted_workspace_binaries]`.
 class ConfigManager {
  public:
   /**
@@ -240,12 +246,12 @@ class ConfigManager {
   /**
    * @brief Loads source-line breakpoints for @p targetExecutable from `.gridlock/workspace.toml`.
    */
-  QMap<QString, QSet<int>> breakpoints(QString targetExecutable = QString()) const;
+  QHash<QString, QSet<int>> breakpoints(QString targetExecutable = QString()) const;
 
   /**
    * @brief Saves source-line breakpoints for @p targetExecutable to `.gridlock/workspace.toml`.
    */
-  void saveBreakpoints(const QMap<QString, QSet<int>>& breakpoints,
+  void saveBreakpoints(const QHash<QString, QSet<int>>& breakpoints,
                        QString targetExecutable = QString());
 
   /** @brief Loads extended per-breakpoint metadata (condition, ignoreCount, logMessage). */
@@ -413,9 +419,9 @@ class ConfigManager {
   void setMemoryMapColorScheme(const QString& scheme);
 
   /** @brief Returns persisted user-customized shortcut overrides keyed by stable action identifier. */
-  QMap<QString, QKeySequence> customShortcuts() const;
+  QHash<QString, QKeySequence> customShortcuts() const;
   /** @brief Persists user-customized shortcut overrides to QSettings and global TOML configuration. */
-  void setCustomShortcuts(const QMap<QString, QKeySequence>& overrides);
+  void setCustomShortcuts(const QHash<QString, QKeySequence>& overrides);
 
   /** @brief Returns deduplicated plugin IDs disabled under `[plugins] disabled_ids` in `config.toml`. */
   QStringList disabledPluginIds() const;
@@ -475,30 +481,32 @@ class ConfigManager {
     const QString base = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
     return (base.isEmpty() ? (QDir::homePath() + QStringLiteral("/.config")) : base) + QStringLiteral("/gridlock");
   }
+  // Returns mutable reference to the process-wide `--config-dir` path override.
   static QString& s_configDirOverride() { static QString p; return p; }
-  /** @brief Returns the canonical INI path for workstation preferences (`~/.config/gridlock/workstation.conf`). */
+  // Returns the canonical INI path for workstation preferences (`workstation.conf`).
   static QString workstationSettingsPath() { return configDirectory() + QStringLiteral("/workstation.conf"); }
-  /** @brief Returns the canonical INI path for debugger preferences (`~/.config/gridlock/debugger.conf`). */
+  // Returns the canonical INI path for debugger preferences (`debugger.conf`).
   static QString debuggerSettingsPath() { return configDirectory() + QStringLiteral("/debugger.conf"); }
-  /** @brief Returns the active global `config.toml` file path. */
+  // Returns the active global `config.toml` file path.
   QString configFilePath() const { return m_globalConfigPath; }
 
-  /** @brief Returns deduplicated existing recent session/workspace paths (most recent first, capped at 10). */
+  // Returns deduplicated existing recent session/workspace paths (most recent first, max 10).
   QStringList recentSessions() const;
-  /** @brief Records @p path at index 0 of `recent_sessions` in `config.toml` and flushes immediately. */
+  // Records `path` at index 0 of `recent_sessions` in `config.toml` and flushes immediately.
   void recordRecentSession(const QString& path);
-  /** @brief Clears all persisted recent session entries from `config.toml` and INI settings. */
+  // Clears all persisted recent session entries from `config.toml` and INI settings.
   void clearRecentSessions();
 
-  /** @brief Returns the persistent GDB console command history file path (`~/.config/gridlock/gdb_history` or test override). */
+  // Returns the persistent GDB console command history file path.
   QString gdbHistoryFilePath() const { return resolveGdbHistoryFilePath(); }
-  /** @brief Overrides the GDB console command history file path for isolated unit tests (empty restores default). */
+  // Overrides the GDB console history path for isolated tests (empty restores default).
   void setGdbHistoryFilePathOverride(const QString& path) { s_gdbHistoryPathOverride() = path; }
-  /** @brief Static helper resolving the active GDB history file path without requiring `ConfigManager::instance()`. */
+  // Resolves the active GDB history file path without constructing `ConfigManager::instance()`.
   static QString resolveGdbHistoryFilePath() {
     if (!s_gdbHistoryPathOverride().trimmed().isEmpty()) return s_gdbHistoryPathOverride().trimmed();
     return configDirectory() + QStringLiteral("/gdb_history");
   }
+  // Returns mutable reference to the test-only GDB history path override.
   static QString& s_gdbHistoryPathOverride() { static QString p; return p; }
 
   /** @brief Registers a `QPointer`-guarded listener invoked whenever `hpc/enable_slurm_menu` changes. */
@@ -518,7 +526,7 @@ class ConfigManager {
   QString m_workspacePath;    ///< Active project workspace root directory.
   QString m_globalConfigPath; ///< Absolute path to the active `config.toml` file.
   QString m_debuggerEngine = QStringLiteral("gdb"); ///< Active local debugger backend engine identifier.
-  mutable QMap<QString, QString> m_targetProgramArgs; ///< In-memory per-target CLI arguments for standalone binaries.
+  mutable QHash<QString, QString> m_targetProgramArgs; ///< In-memory per-target CLI arguments for standalone binaries.
   std::vector<std::pair<QPointer<QObject>, std::function<void(const QStringList&)>>> m_toolbarLayoutListeners; ///< Live toolbar layout observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(const QString&)>>> m_searchPopupSizeListeners; ///< Live Search Everywhere size observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_menuBarWindowControlsListeners; ///< Live menu-bar window controls visibility observers.

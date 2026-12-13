@@ -81,6 +81,7 @@ private slots:
     void testSinglePassMiUnescapePreservesEscapedBackslash();
     void testMiArgumentQuotingAndInjectionRejection();
     void testCrossThreadLanguageSyncStopAllCleanupAndVarChildCancel();
+    void testProcessAttachComparatorCatchpointIdsAndStepBroadcast();
 
     /**
      * @brief Post-test environment cleanup.

@@ -6,9 +6,13 @@
 #include "ThemePalettes.hpp"
 
 #include <algorithm>
+#include <array>
+#include <initializer_list>
+#include <utility>
 
 #include <QApplication>
 #include <QColor>
+#include <QFontMetrics>
 #include <QPalette>
 #include <QRegularExpression>
 
@@ -16,7 +20,7 @@ namespace gridlock::core::managers {
 
 namespace detail {
 
-QString getHighContrastLightQssOverlay() {
+QString highContrastLightQssOverlay() {
     return QStringLiteral(
         "\n/* High-Contrast Light Workstation Design System */\n"
         "QMainWindow, QWidget#centralWidget, QDialog, QWizard { background: #f6f8fa; color: #1f2328; }\n"
@@ -92,8 +96,8 @@ QString getHighContrastLightQssOverlay() {
         "#cutterStatusTelemetry, #cutterDisasmBadge, #cutterDisasmStats, QLabel, QCheckBox { color: #1f2328; font-size: 9pt; }\n");
 }
 
-QString getHighDensityQssOverlay(bool isDark) {
-    if (!isDark) return getHighContrastLightQssOverlay();
+QString highDensityQssOverlay(bool isDark) {
+    if (!isDark) return highContrastLightQssOverlay();
     return QStringLiteral(
         "\n/* Dark High-Density Workstation Design System */\n"
         "QMainWindow, QWidget#centralWidget { background: #16181d; }\n"
@@ -281,7 +285,7 @@ QString getHighDensityQssOverlay(bool isDark) {
         "    margin-top: 8px; padding-top: 10px; color: #d7dae0; font-size: 10pt; font-weight: 600;\n"
         "}\n"
         "QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; padding: 0px 6px; color: #61afef; }\n"
-        "QDialogButtonBox QPushButton { min-height: 16px; max-height: 18px; min-width: 72px; padding: 4px 14px; margin: 0px; font-size: 10pt; }\n"
+        "QDialogButtonBox QPushButton { min-height: 22px; min-width: 72px; padding: 4px 14px; margin: 0px; font-size: 10pt; }\n"
         "QListWidget, QListWidget[role=\"sidebar\"] {\n"
         "    background: #1e2128; color: #abb2bf; selection-background-color: #264f78; selection-color: #ffffff;\n"
         "    border: none; border-right: 1px solid #2c313a; outline: none; font-size: 10pt;\n"
@@ -323,44 +327,125 @@ void applyApplicationPalette(const ThemeManager::ThemePalette& tp) {
     pal.setColor(QPalette::Button, headerCol);
     pal.setColor(QPalette::ButtonText, textCol);
     pal.setColor(QPalette::All, QPalette::Highlight, accentCol);
-    pal.setColor(QPalette::All, QPalette::HighlightedText, QColor(0xff, 0xff, 0xff));
+    pal.setColor(QPalette::All, QPalette::HighlightedText, QColor(tp.accentTextHex));
     qApp->setPalette(pal);
 }
+
+namespace {
+
+QString replaceHexTokensSinglePass(
+    const QString& input,
+    std::initializer_list<std::pair<QLatin1StringView, QString>> mappings) {
+    static const QRegularExpression kHexTokenRe(QStringLiteral("#[0-9a-fA-F]{6}\\b"));
+    QString out;
+    out.reserve(input.size() + 64);
+    qsizetype lastPos = 0;
+    auto it = kHexTokenRe.globalMatch(input);
+    while (it.hasNext()) {
+        const QRegularExpressionMatch m = it.next();
+        out.append(QStringView(input).mid(lastPos, m.capturedStart() - lastPos));
+        const QString tok = m.captured(0).toLower();
+        QString replacement = m.captured(0);
+        for (const auto& [src, dst] : mappings) {
+            if (tok == src) {
+                replacement = dst;
+                break;
+            }
+        }
+        out.append(replacement);
+        lastPos = m.capturedEnd();
+    }
+    out.append(QStringView(input).mid(lastPos));
+    return out;
+}
+
+}  // namespace
 
 QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFontSize,
                                    const QString& uiFontStack, const QString& codeFontStack,
                                    const QString& themeId) {
-    QString overlay = getHighDensityQssOverlay(isDark);
+    QString overlay = highDensityQssOverlay(isDark);
     const int uiPt = std::clamp(uiFontSize, 8, 32);
+    const int fmH = QFontMetrics(ThemeManager::uiFont(uiPt)).height();
+    const int ctrlMinH = (std::max)(20, fmH + 4);
+    const int inputMinH = (std::max)(22, fmH + 6);
+    const int comboItemMinH = (std::max)(24, fmH + 8);
+    const int barMinH = (std::max)(28, fmH + 12);
     const QString uiPtRule = QStringLiteral("font-size: %1pt;").arg(uiPt);
     overlay.replace(QStringLiteral("font-size: 9pt;"), uiPtRule);
     overlay.replace(QStringLiteral("font-size: 9.5pt;"), uiPtRule);
     overlay.replace(QStringLiteral("font-size: 10pt;"), uiPtRule);
-    if (uiPt > 11) {
-        overlay.replace(QStringLiteral("max-height: 24px;"), QStringLiteral("max-height: %1px;").arg(std::max(24, uiPt + 14)));
-        overlay.replace(QStringLiteral("max-height: 26px;"), QStringLiteral("max-height: %1px;").arg(std::max(26, uiPt + 16)));
-    }
+    static const QRegularExpression kStripFixedHeightCapsRe(
+        QStringLiteral("(?:max-height:\\s*(?:18|22|24|26|28|30)px\\s*;|(?<!min-)height:\\s*(?:22|24|26|28)px\\s*;)"));
+    overlay.remove(kStripFixedHeightCapsRe);
+    overlay.replace(QStringLiteral("min-height: 28px;"), QStringLiteral("min-height: %1px;").arg(barMinH));
+    overlay.replace(QStringLiteral("min-height: 24px;"), QStringLiteral("min-height: %1px;").arg(comboItemMinH));
+    overlay.replace(QStringLiteral("min-height: 22px;"), QStringLiteral("min-height: %1px;").arg(inputMinH));
+    overlay.replace(QStringLiteral("min-height: 20px;"), QStringLiteral("min-height: %1px;").arg(ctrlMinH));
 
     const QString id = themeId.trimmed().toLower();
     const QStringList sw = ThemeManager::themeSwatchColors(id);
+    const ThemeManager::ThemePalette menuPal = ThemeManager::paletteForTheme(themeId);
+    if (isDark) {
+        overlay.replace(QStringLiteral("background: #528bff; color: #ffffff;"),
+                        QStringLiteral("background: %1; color: %2;").arg(menuPal.accentHex, menuPal.accentTextHex),
+                        Qt::CaseInsensitive);
+    } else {
+        overlay.replace(
+            QStringLiteral("selection-background-color: #ddf4ff; selection-color: #0969da;"),
+            QStringLiteral("selection-background-color: %1; selection-color: %2;")
+                .arg(menuPal.selectionBgHex, menuPal.selectionTextHex),
+            Qt::CaseInsensitive);
+    }
     if (isDark && sw.size() >= 5 && id != QStringLiteral("gridlock_slate")) {
-        overlay.replace(QStringLiteral("#16181d"), sw[0], Qt::CaseInsensitive);
-        overlay.replace(QStringLiteral("#21252b"), sw[1], Qt::CaseInsensitive);
-        overlay.replace(QStringLiteral("#181a1f"), sw[1], Qt::CaseInsensitive);
-        overlay.replace(QStringLiteral("#282c34"), sw[2], Qt::CaseInsensitive);
-        overlay.replace(QStringLiteral("#2c313a"), sw[2], Qt::CaseInsensitive);
-        overlay.replace(QStringLiteral("#528bff"), sw[3], Qt::CaseInsensitive);
-        overlay.replace(QStringLiteral("#d7dae0"), sw[4], Qt::CaseInsensitive);
+        overlay = replaceHexTokensSinglePass(
+            overlay,
+            {
+                {QLatin1StringView("#16181d"), menuPal.canvasHex},
+                {QLatin1StringView("#21252b"), menuPal.headerHex},
+                {QLatin1StringView("#181a1f"), menuPal.headerHex},
+                {QLatin1StringView("#1e2228"), menuPal.headerHex},
+                {QLatin1StringView("#1e222a"), menuPal.headerHex},
+                {QLatin1StringView("#1b1e24"), menuPal.headerHex},
+                {QLatin1StringView("#1e2128"), menuPal.headerHex},
+                {QLatin1StringView("#252932"), menuPal.surfaceHex},
+                {QLatin1StringView("#282c34"), menuPal.borderHex},
+                {QLatin1StringView("#2c313a"), menuPal.borderHex},
+                {QLatin1StringView("#323844"), menuPal.borderHex},
+                {QLatin1StringView("#3e4452"), menuPal.borderHex},
+                {QLatin1StringView("#2c323d"), menuPal.hoverHex},
+                {QLatin1StringView("#2c323c"), menuPal.hoverHex},
+                {QLatin1StringView("#2c3444"), menuPal.hoverHex},
+                {QLatin1StringView("#141619"), menuPal.inputHex},
+                {QLatin1StringView("#14161b"), menuPal.disabledBgHex},
+                {QLatin1StringView("#454c59"), menuPal.disabledTextHex},
+                {QLatin1StringView("#5c6370"), menuPal.disabledTextHex},
+                {QLatin1StringView("#181b20"), menuPal.altRowHex},
+                {QLatin1StringView("#264f78"), menuPal.selectionBgHex},
+                {QLatin1StringView("#528bff"), menuPal.accentHex},
+                {QLatin1StringView("#61afef"), menuPal.infoHex},
+                {QLatin1StringView("#d7dae0"), menuPal.textHex},
+                {QLatin1StringView("#abb2bf"), menuPal.mutedTextHex},
+                {QLatin1StringView("#9da5b4"), menuPal.mutedTextHex},
+                {QLatin1StringView("#7f848e"), menuPal.mutedTextHex},
+            });
     } else if (!isDark && sw.size() >= 5 && !id.contains(QStringLiteral("daylight"))) {
-        overlay.replace(QStringLiteral("#ffffff"), sw[0], Qt::CaseInsensitive);
-        overlay.replace(QStringLiteral("#f6f8fa"), sw[0], Qt::CaseInsensitive);
-        overlay.replace(QStringLiteral("#eaeef2"), sw[1], Qt::CaseInsensitive);
-        overlay.replace(QStringLiteral("#d0d7de"), sw[2], Qt::CaseInsensitive);
-        overlay.replace(QStringLiteral("#0969da"), sw[3], Qt::CaseInsensitive);
-        overlay.replace(QStringLiteral("#1f2328"), sw[4], Qt::CaseInsensitive);
+        overlay = replaceHexTokensSinglePass(
+            overlay,
+            {
+                {QLatin1StringView("#ffffff"), menuPal.canvasHex},
+                {QLatin1StringView("#f6f8fa"), menuPal.canvasHex},
+                {QLatin1StringView("#eaeef2"), menuPal.headerHex},
+                {QLatin1StringView("#d0d7de"), menuPal.borderHex},
+                {QLatin1StringView("#d8dee4"), menuPal.borderHex},
+                {QLatin1StringView("#0969da"), menuPal.accentHex},
+                {QLatin1StringView("#1f2328"), menuPal.textHex},
+                {QLatin1StringView("#57606a"), menuPal.mutedTextHex},
+                {QLatin1StringView("#8c959f"), menuPal.disabledTextHex},
+            });
     }
     if (!isDark && sw.size() >= 4) {
-        const QString selFg = (QColor(sw[3]).lightness() < 165) ? QStringLiteral("#ffffff") : QStringLiteral("#16181d");
+        const QString selFg = menuPal.contrastTextFor(sw[3]);
         overlay += QStringLiteral(
             "\nQTableView, QTableWidget, QTreeView { selection-background-color: %1; selection-color: %2; }\n"
             "QListView::item:selected, QListView::item:selected:focus, QListWidget::item:selected, QListWidget::item:selected:focus, QListWidget::item:selected:active, QListWidget::item:selected:!active, "
@@ -372,15 +457,14 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
 
     const QString effUiStack = uiFontStack.trimmed().isEmpty() ? ThemeManager::uiFontCssStack() : uiFontStack.trimmed();
     const QString effCodeStack = codeFontStack.trimmed().isEmpty() ? ThemeManager::codeFontCssStack() : codeFontStack.trimmed();
-    const int tabMinH = std::max(22, uiPt + 12);
-    const int tabMaxH = std::max(24, uiPt + 14);
+    const int tabMinH = (std::max)(22, fmH + 8);
+    const int menuItemMinH = (std::max)(22, fmH + 6);
     // Unified two-tier workstation typography: proportional UI sans at the single active uiPt baseline
     // for all shell chrome, menus, toolbars, tabs, docks, tables, trees, and status bar; monospace code
     // font strictly for code/disassembly/hex/registers/terminals/raw build log.
-    const QString tabBg = (sw.size() >= 5) ? sw[1] : (isDark ? QStringLiteral("#181a1f") : QStringLiteral("#eaeef2"));
-    const QString tabBdr = (sw.size() >= 5) ? sw[2] : (isDark ? QStringLiteral("#2c313a") : QStringLiteral("#d0d7de"));
-    const QString tabFg = (sw.size() >= 5) ? sw[4] : (isDark ? QStringLiteral("#d7dae0") : QStringLiteral("#1f2328"));
-    const ThemeManager::ThemePalette menuPal = ThemeManager::paletteForTheme(themeId);
+    const QString tabBg = menuPal.headerHex;
+    const QString tabBdr = menuPal.borderHex;
+    const QString tabFg = menuPal.textHex;
     const QString menuBg = isDark ? menuPal.headerHex : menuPal.canvasHex;
     const QColor surfCol(isDark ? menuPal.surfaceHex : menuPal.canvasHex);
     const QColor accCol(menuPal.accentHex);
@@ -401,7 +485,7 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
                    "QMenuBar::item { background-color: transparent; color: %6; border: none; border-bottom: none; border-radius: 4px; padding: 4px 8px; margin: 0px; text-decoration: none; }\n"
                    "QMenuBar::item:selected, QMenuBar::item:pressed { background-color: %10; color: %6; border: none; border-bottom: none; border-radius: 4px; text-decoration: none; }\n"
                    "QMenu { background-color: %11; color: %6; border: 1px solid %5; border-radius: 6px; padding: 4px; margin-top: 1px; }\n"
-                   "QMenu::item { background-color: transparent; color: %6; border: none; border-bottom: none; border-radius: 4px; height: 22px; padding: 4px 24px 4px 10px; margin: 1px 0px; text-decoration: none; }\n"
+                   "QMenu::item { background-color: transparent; color: %6; border: none; border-bottom: none; border-radius: 4px; min-height: %8px; padding: 4px 24px 4px 10px; margin: 1px 0px; text-decoration: none; }\n"
                    "QMenu::item:selected { background-color: %12; color: %13; border: none; border-bottom: none; border-radius: 4px; text-decoration: none; }\n"
                    "QMenu::item:disabled { color: %14; background-color: transparent; border: none; border-bottom: none; text-decoration: none; }\n"
                    "QMenu::separator { height: 1px; background-color: %5; margin: 4px 8px; }\n"
@@ -409,12 +493,12 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
                    "QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 20px; border: none; background: transparent; }\n"
                    "QComboBox::down-arrow { margin-right: 4px; }\n"
                    "QComboBox QAbstractItemView { background-color: %11; color: %6; border: 1px solid %5; border-radius: 6px; padding: 4px; padding-left: 4px; outline: none; selection-background-color: %15; selection-color: %6; }\n"
-                   "QComboBox::item, QComboBox QAbstractItemView::item { text-align: left; min-height: 24px; height: 24px; padding: 5px 12px; margin: 1px 2px; border: none; border-left: 2px solid transparent; border-radius: 4px; color: %6; background-color: transparent; }\n"
+                   "QComboBox::item, QComboBox QAbstractItemView::item { text-align: left; min-height: %16px; padding: 5px 12px; margin: 1px 2px; border: none; border-left: 2px solid transparent; border-radius: 4px; color: %6; background-color: transparent; }\n"
                    "QComboBox::item:hover, QComboBox QAbstractItemView::item:hover { background-color: %10; color: %6; border: none; border-left: 2px solid transparent; border-radius: 4px; }\n"
                    "QComboBox::item:selected, QComboBox::item:selected:focus, QComboBox QAbstractItemView::item:selected, QComboBox QAbstractItemView::item:selected:active, QComboBox QAbstractItemView::item:selected:!active, QComboBox QAbstractItemView::item:selected:focus { background-color: %15; selection-background-color: %15; color: %6; selection-color: %6; border: none; border-left: 2px solid %12; border-radius: 4px; font-weight: 600; }\n"
                    "QComboBox::item:disabled, QComboBox QAbstractItemView::item:disabled { color: %14; background-color: transparent; border: none; }\n"
                    "QPushButton, QToolButton, QTabBar::tab { text-transform: none; }\n"
-                   "QTabBar::tab, QTabBar::tab:top, QTabBar::tab:bottom { padding: 3px 9px; min-height: %7px; max-height: %8px; text-transform: none; }\n"
+                   "QTabBar::tab, QTabBar::tab:top, QTabBar::tab:bottom { padding: 3px 9px; min-height: %7px; text-transform: none; }\n"
                    "QTabBar QToolButton { background-color: %4; color: %6; border: 1px solid %5; width: 16px; padding: 0px; }\n"
                    "QPlainTextEdit#buildRawLogView, QPlainTextEdit#gdbConsoleViewport, QTextEdit#cutterHexDumpEdit, "
                    "QTableWidget#cutterRegisterTable, gridlock--ui--TerminalDockWidget, gridlock--ui--TerminalSessionContainer, "
@@ -423,10 +507,11 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
                    .arg(uiPt)
                    .arg(effCodeStack, tabBg, tabBdr, tabFg)
                    .arg(tabMinH)
-                   .arg(tabMaxH)
+                   .arg(menuItemMinH)
                    .arg(menuPal.headerHex)
                    .arg(menuPal.hoverHex, menuBg, menuPal.accentHex, menuPal.accentTextHex, menuPal.disabledTextHex)
-                   .arg(comboSoftHex);
+                   .arg(comboSoftHex)
+                   .arg(comboItemMinH);
 
     QString sanitizedBase = baseQss;
     for (int subPx : {8, 9, 10, 11, 12, 13, 14}) {
@@ -437,6 +522,9 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
     static const QRegularExpression kStripLineHeightRe(
         QStringLiteral("line-height:\\s*\\d+(?:\\.\\d+)?px\\s*;"), QRegularExpression::CaseInsensitiveOption);
     sanitizedBase.remove(kStripLineHeightRe);
+    static const QRegularExpression kStripMaterialHeightBloatRe(
+        QStringLiteral("(?:min-|max-)?height:\\s*(?:3[0-9]|4[0-9])px\\s*;"), QRegularExpression::CaseInsensitiveOption);
+    sanitizedBase.remove(kStripMaterialHeightBloatRe);
     static const QRegularExpression kStripUppercaseRe(
         QStringLiteral("text-transform:\\s*uppercase\\s*;"), QRegularExpression::CaseInsensitiveOption);
     sanitizedBase.remove(kStripUppercaseRe);
@@ -471,24 +559,111 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
 
 }  // namespace detail
 
+namespace {
+
+struct ThemeDescriptor {
+    QLatin1StringView id;
+    QLatin1StringView alias;
+    QLatin1StringView displayName;
+    ThemePolarity polarity;
+    bool inCatalog;
+    std::array<QLatin1StringView, 5> swatches;
+};
+
+constexpr ThemeDescriptor kThemeCatalog[] = {
+    // Curated catalog themes (14 dark, 7 light) + full BuiltinThemeId coverage
+    {QLatin1StringView("gridlock_slate"), {}, QLatin1StringView("GridLock Slate"), ThemePolarity::Dark, true,
+     {QLatin1StringView("#16181d"), QLatin1StringView("#21252b"), QLatin1StringView("#282c34"), QLatin1StringView("#528bff"), QLatin1StringView("#d7dae0")}},
+    {QLatin1StringView("dark_teal"), QLatin1StringView("obsidian_teal"), QLatin1StringView("Obsidian Teal"), ThemePolarity::Dark, true,
+     {QLatin1StringView("#11161a"), QLatin1StringView("#172026"), QLatin1StringView("#22303a"), QLatin1StringView("#00d2b4"), QLatin1StringView("#d8e6eb")}},
+    {QLatin1StringView("tokyo_night"), {}, QLatin1StringView("Tokyo Night"), ThemePolarity::Dark, true,
+     {QLatin1StringView("#1a1b26"), QLatin1StringView("#24283b"), QLatin1StringView("#2f3549"), QLatin1StringView("#7aa2f7"), QLatin1StringView("#c0caf5")}},
+    {QLatin1StringView("catppuccin_mocha"), {}, QLatin1StringView("Catppuccin Mocha"), ThemePolarity::Dark, true,
+     {QLatin1StringView("#1e1e2e"), QLatin1StringView("#181825"), QLatin1StringView("#313244"), QLatin1StringView("#89b4fa"), QLatin1StringView("#cdd6f4")}},
+    {QLatin1StringView("gruvbox_dark"), {}, QLatin1StringView("Gruvbox Industrial"), ThemePolarity::Dark, true,
+     {QLatin1StringView("#1d2021"), QLatin1StringView("#282828"), QLatin1StringView("#3c3836"), QLatin1StringView("#fabd2f"), QLatin1StringView("#ebdbb2")}},
+    {QLatin1StringView("nord_dark"), {}, QLatin1StringView("Nord"), ThemePolarity::Dark, true,
+     {QLatin1StringView("#2e3440"), QLatin1StringView("#3b4252"), QLatin1StringView("#4c566a"), QLatin1StringView("#88c0d0"), QLatin1StringView("#eceff4")}},
+    {QLatin1StringView("one_dark"), {}, QLatin1StringView("One Dark"), ThemePolarity::Dark, true,
+     {QLatin1StringView("#282c34"), QLatin1StringView("#21252b"), QLatin1StringView("#3e4451"), QLatin1StringView("#61afef"), QLatin1StringView("#abb2bf")}},
+    {QLatin1StringView("one_dark_pro"), {}, QLatin1StringView("One Dark Pro"), ThemePolarity::Dark, true,
+     {QLatin1StringView("#282c34"), QLatin1StringView("#21252b"), QLatin1StringView("#3e4451"), QLatin1StringView("#61afef"), QLatin1StringView("#abb2bf")}},
+    {QLatin1StringView("dracula_dark"), QLatin1StringView("dracula"), QLatin1StringView("Dracula"), ThemePolarity::Dark, true,
+     {QLatin1StringView("#282a36"), QLatin1StringView("#21222c"), QLatin1StringView("#44475a"), QLatin1StringView("#bd93f9"), QLatin1StringView("#f8f8f2")}},
+    {QLatin1StringView("miasma"), {}, QLatin1StringView("Miasma"), ThemePolarity::Dark, true,
+     {QLatin1StringView("#222222"), QLatin1StringView("#2a2a26"), QLatin1StringView("#4a4940"), QLatin1StringView("#b3c46b"), QLatin1StringView("#c2c2b0")}},
+    {QLatin1StringView("bluloco_dark"), QLatin1StringView("bluloco"), QLatin1StringView("Bluloco Dark"), ThemePolarity::Dark, true,
+     {QLatin1StringView("#21242b"), QLatin1StringView("#1d2026"), QLatin1StringView("#424854"), QLatin1StringView("#3691ff"), QLatin1StringView("#d0d7e2")}},
+    {QLatin1StringView("adwaita_dark"), QLatin1StringView("adwaita"), QLatin1StringView("Adwaita Dark"), ThemePolarity::Dark, true,
+     {QLatin1StringView("#1e1e1e"), QLatin1StringView("#202020"), QLatin1StringView("#424242"), QLatin1StringView("#3584e4"), QLatin1StringView("#dedede")}},
+    {QLatin1StringView("tango_dark"), {}, QLatin1StringView("Tango Dark"), ThemePolarity::Dark, true,
+     {QLatin1StringView("#2e3436"), QLatin1StringView("#252a2b"), QLatin1StringView("#555753"), QLatin1StringView("#729fcf"), QLatin1StringView("#eeeeec")}},
+    {QLatin1StringView("daylight_light"), {}, QLatin1StringView("Daylight Paper (Light)"), ThemePolarity::Light, true,
+     {QLatin1StringView("#ffffff"), QLatin1StringView("#eaeef2"), QLatin1StringView("#d0d7de"), QLatin1StringView("#0969da"), QLatin1StringView("#1f2328")}},
+    {QLatin1StringView("solarized_light"), {}, QLatin1StringView("Solarized Warm (Light)"), ThemePolarity::Light, true,
+     {QLatin1StringView("#fdf6e3"), QLatin1StringView("#eee8d5"), QLatin1StringView("#d3cbb7"), QLatin1StringView("#268bd2"), QLatin1StringView("#3f5359")}},
+    {QLatin1StringView("catppuccin_latte"), {}, QLatin1StringView("Catppuccin Latte (Light)"), ThemePolarity::Light, true,
+     {QLatin1StringView("#eff1f5"), QLatin1StringView("#e6e9ef"), QLatin1StringView("#ccd0da"), QLatin1StringView("#1e66f5"), QLatin1StringView("#4c4f69")}},
+    {QLatin1StringView("one_light"), {}, QLatin1StringView("One Light (Light)"), ThemePolarity::Light, true,
+     {QLatin1StringView("#fafafa"), QLatin1StringView("#f0f0f1"), QLatin1StringView("#d3d4d8"), QLatin1StringView("#4078f2"), QLatin1StringView("#383a42")}},
+    {QLatin1StringView("bluloco_light"), {}, QLatin1StringView("Bluloco Light (Light)"), ThemePolarity::Light, true,
+     {QLatin1StringView("#f9f9f9"), QLatin1StringView("#f0f1f3"), QLatin1StringView("#cfd3dc"), QLatin1StringView("#1976d2"), QLatin1StringView("#383a42")}},
+    {QLatin1StringView("adwaita_light"), {}, QLatin1StringView("Adwaita Light (Light)"), ThemePolarity::Light, true,
+     {QLatin1StringView("#ffffff"), QLatin1StringView("#f6f5f4"), QLatin1StringView("#cdc7c2"), QLatin1StringView("#1c71d8"), QLatin1StringView("#2e3436")}},
+    // Additional BuiltinThemeId descriptors (unified polarity, display name, and swatches)
+    {QLatin1StringView("gridlock_obsidian"), {}, QLatin1StringView("GridLock Obsidian"), ThemePolarity::Dark, false,
+     {QLatin1StringView("#11161a"), QLatin1StringView("#172026"), QLatin1StringView("#22303a"), QLatin1StringView("#00d2b4"), QLatin1StringView("#d8e6eb")}},
+    {QLatin1StringView("gridlock_cobalt"), {}, QLatin1StringView("GridLock Cobalt"), ThemePolarity::Dark, false,
+     {QLatin1StringView("#132030"), QLatin1StringView("#192a3e"), QLatin1StringView("#28405c"), QLatin1StringView("#4aa3ff"), QLatin1StringView("#e2ebf5")}},
+    {QLatin1StringView("monokai_pro"), {}, QLatin1StringView("Monokai Pro"), ThemePolarity::Dark, false,
+     {QLatin1StringView("#2d2a2e"), QLatin1StringView("#221f22"), QLatin1StringView("#403e41"), QLatin1StringView("#ffd866"), QLatin1StringView("#fcfcfa")}},
+    {QLatin1StringView("solarized_dark"), {}, QLatin1StringView("Solarized Dark"), ThemePolarity::Dark, false,
+     {QLatin1StringView("#002b36"), QLatin1StringView("#073642"), QLatin1StringView("#586e75"), QLatin1StringView("#268bd2"), QLatin1StringView("#93a1a1")}},
+    {QLatin1StringView("high_contrast_dark"), {}, QLatin1StringView("High Contrast Dark"), ThemePolarity::Dark, true,
+     {QLatin1StringView("#000000"), QLatin1StringView("#121212"), QLatin1StringView("#6fc3df"), QLatin1StringView("#3794ff"), QLatin1StringView("#ffffff")}},
+    {QLatin1StringView("terminal_amber"), {}, QLatin1StringView("Terminal Amber"), ThemePolarity::Dark, false,
+     {QLatin1StringView("#17120a"), QLatin1StringView("#221a0f"), QLatin1StringView("#47351d"), QLatin1StringView("#ffb000"), QLatin1StringView("#f5d79b")}},
+    {QLatin1StringView("github_light"), {}, QLatin1StringView("GitHub Light (Light)"), ThemePolarity::Light, false,
+     {QLatin1StringView("#ffffff"), QLatin1StringView("#f6f8fa"), QLatin1StringView("#d0d7de"), QLatin1StringView("#0969da"), QLatin1StringView("#1f2328")}},
+    {QLatin1StringView("paper_nord"), {}, QLatin1StringView("Paper Nord (Light)"), ThemePolarity::Light, false,
+     {QLatin1StringView("#f8f9fb"), QLatin1StringView("#eceff4"), QLatin1StringView("#d8dee9"), QLatin1StringView("#5e81ac"), QLatin1StringView("#2e3440")}},
+    {QLatin1StringView("high_contrast_light"), {}, QLatin1StringView("High Contrast Light (Light)"), ThemePolarity::Light, true,
+     {QLatin1StringView("#ffffff"), QLatin1StringView("#f3f3f3"), QLatin1StringView("#0f4a85"), QLatin1StringView("#005fb8"), QLatin1StringView("#000000")}},
+};
+
+const ThemeDescriptor* findThemeDescriptor(const QString& normalizedId) {
+    for (const auto& d : kThemeCatalog) {
+        if (normalizedId == d.id || (!d.alias.isEmpty() && normalizedId == d.alias)) {
+            return &d;
+        }
+    }
+    if (normalizedId.startsWith(QStringLiteral("light"))) {
+        return findThemeDescriptor(QStringLiteral("daylight_light"));
+    }
+    if (normalizedId.contains(QStringLiteral("teal"))) {
+        return findThemeDescriptor(QStringLiteral("dark_teal"));
+    }
+    return nullptr;
+}
+
+}  // namespace
+
 QStringList ThemeManager::availableThemeIds() const {
-    return {
-        QStringLiteral("gridlock_slate"),   QStringLiteral("dark_teal"),
-        QStringLiteral("tokyo_night"),      QStringLiteral("catppuccin_mocha"),
-        QStringLiteral("gruvbox_dark"),     QStringLiteral("nord_dark"),
-        QStringLiteral("one_dark"),         QStringLiteral("one_dark_pro"),
-        QStringLiteral("dracula_dark"),     QStringLiteral("miasma"),
-        QStringLiteral("bluloco_dark"),     QStringLiteral("adwaita_dark"),
-        QStringLiteral("tango_dark"),       QStringLiteral("daylight_light"),
-        QStringLiteral("solarized_light"),  QStringLiteral("catppuccin_latte"),
-        QStringLiteral("one_light"),        QStringLiteral("bluloco_light"),
-        QStringLiteral("adwaita_light")
-    };
+    QStringList ids;
+    for (const auto& d : kThemeCatalog) {
+        if (d.inCatalog) ids.append(QString::fromLatin1(d.id.data(), d.id.size()));
+    }
+    return ids;
 }
 
 bool ThemeManager::isLightTheme(const QString& themeId) {
     const QString id = themeId.trimmed().toLower();
-    return id.contains(QStringLiteral("light")) || id.contains(QStringLiteral("latte"));
+    if (const ThemeDescriptor* d = findThemeDescriptor(id)) {
+        return d->polarity == ThemePolarity::Light;
+    }
+    if (id.contains(QStringLiteral("dark"))) return false;
+    return id.contains(QStringLiteral("light")) || id.contains(QStringLiteral("latte")) ||
+           id.contains(QStringLiteral("paper")) || id.contains(QStringLiteral("daylight"));
 }
 
 QList<ThemeManager::ThemeMetadata> ThemeManager::availableThemeMetadata() const {
@@ -503,81 +678,21 @@ QList<ThemeManager::ThemeMetadata> ThemeManager::availableThemeMetadata() const 
 
 QString ThemeManager::themeDisplayName(const QString& themeId) {
     const QString id = themeId.trimmed().toLower();
-    if (id.contains(QStringLiteral("bluloco_light"))) return QStringLiteral("Bluloco Light (Light)");
-    if (id.contains(QStringLiteral("adwaita_light"))) return QStringLiteral("Adwaita Light (Light)");
-    if (id.contains(QStringLiteral("one_light"))) return QStringLiteral("One Light (Light)");
-    if (id.contains(QStringLiteral("solarized"))) return QStringLiteral("Solarized Warm (Light)");
-    if (id.contains(QStringLiteral("latte"))) return QStringLiteral("Catppuccin Latte (Light)");
-    if (id.contains(QStringLiteral("daylight")) || id.startsWith(QStringLiteral("light"))) return QStringLiteral("Daylight Paper (Light)");
-    if (id.contains(QStringLiteral("bluloco_dark")) || id == QStringLiteral("bluloco")) return QStringLiteral("Bluloco Dark");
-    if (id.contains(QStringLiteral("adwaita_dark")) || id == QStringLiteral("adwaita")) return QStringLiteral("Adwaita Dark");
-    if (id.contains(QStringLiteral("miasma"))) return QStringLiteral("Miasma");
-    if (id.contains(QStringLiteral("tango"))) return QStringLiteral("Tango Dark");
-    if (id.contains(QStringLiteral("nord"))) return QStringLiteral("Nord");
-    if (id.contains(QStringLiteral("one_dark_pro"))) return QStringLiteral("One Dark Pro");
-    if (id.contains(QStringLiteral("one_dark"))) return QStringLiteral("One Dark");
-    if (id.contains(QStringLiteral("dracula"))) return QStringLiteral("Dracula");
-    if (id.contains(QStringLiteral("tokyo"))) return QStringLiteral("Tokyo Night");
-    if (id.contains(QStringLiteral("catppuccin"))) return QStringLiteral("Catppuccin Mocha");
-    if (id.contains(QStringLiteral("gruvbox"))) return QStringLiteral("Gruvbox Industrial");
-    if (id.contains(QStringLiteral("teal"))) return QStringLiteral("Obsidian Teal");
+    if (const ThemeDescriptor* d = findThemeDescriptor(id)) {
+        return QString::fromLatin1(d->displayName.data(), d->displayName.size());
+    }
     return QStringLiteral("GridLock Slate");
 }
 
 QStringList ThemeManager::themeSwatchColors(const QString& themeId) {
     const QString id = themeId.trimmed().toLower();
-    if (id.contains(QStringLiteral("bluloco_light"))) {
-        return {QStringLiteral("#f9f9f9"), QStringLiteral("#f0f1f3"), QStringLiteral("#cfd3dc"), QStringLiteral("#1976d2"), QStringLiteral("#383a42")};
-    }
-    if (id.contains(QStringLiteral("adwaita_light"))) {
-        return {QStringLiteral("#ffffff"), QStringLiteral("#f6f5f4"), QStringLiteral("#cdc7c2"), QStringLiteral("#1c71d8"), QStringLiteral("#2e3436")};
-    }
-    if (id.contains(QStringLiteral("one_light"))) {
-        return {QStringLiteral("#fafafa"), QStringLiteral("#f0f0f1"), QStringLiteral("#d3d4d8"), QStringLiteral("#4078f2"), QStringLiteral("#383a42")};
-    }
-    if (id.contains(QStringLiteral("solarized"))) {
-        return {QStringLiteral("#fdf6e3"), QStringLiteral("#eee8d5"), QStringLiteral("#d3cbb7"), QStringLiteral("#268bd2"), QStringLiteral("#586e75")};
-    }
-    if (id.contains(QStringLiteral("latte"))) {
-        return {QStringLiteral("#eff1f5"), QStringLiteral("#e6e9ef"), QStringLiteral("#ccd0da"), QStringLiteral("#1e66f5"), QStringLiteral("#4c4f69")};
-    }
-    if (id.contains(QStringLiteral("daylight")) || id.startsWith(QStringLiteral("light"))) {
-        return {QStringLiteral("#ffffff"), QStringLiteral("#eaeef2"), QStringLiteral("#d0d7de"), QStringLiteral("#0969da"), QStringLiteral("#1f2328")};
-    }
-    if (id.contains(QStringLiteral("bluloco_dark")) || id == QStringLiteral("bluloco")) {
-        return {QStringLiteral("#21242b"), QStringLiteral("#1d2026"), QStringLiteral("#424854"), QStringLiteral("#3691ff"), QStringLiteral("#d0d7e2")};
-    }
-    if (id.contains(QStringLiteral("adwaita_dark")) || id == QStringLiteral("adwaita")) {
-        return {QStringLiteral("#1e1e1e"), QStringLiteral("#202020"), QStringLiteral("#424242"), QStringLiteral("#3584e4"), QStringLiteral("#dedede")};
-    }
-    if (id.contains(QStringLiteral("miasma"))) {
-        return {QStringLiteral("#222222"), QStringLiteral("#2a2a26"), QStringLiteral("#4a4940"), QStringLiteral("#b3c46b"), QStringLiteral("#c2c2b0")};
-    }
-    if (id.contains(QStringLiteral("tango"))) {
-        return {QStringLiteral("#2e3436"), QStringLiteral("#252a2b"), QStringLiteral("#555753"), QStringLiteral("#729fcf"), QStringLiteral("#eeeeec")};
-    }
-    if (id.contains(QStringLiteral("nord"))) {
-        return {QStringLiteral("#2e3440"), QStringLiteral("#3b4252"), QStringLiteral("#4c566a"), QStringLiteral("#88c0d0"), QStringLiteral("#eceff4")};
-    }
-    if (id.contains(QStringLiteral("one_dark"))) {
-        return {QStringLiteral("#282c34"), QStringLiteral("#21252b"), QStringLiteral("#3e4451"), QStringLiteral("#61afef"), QStringLiteral("#abb2bf")};
-    }
-    if (id.contains(QStringLiteral("dracula"))) {
-        return {QStringLiteral("#282a36"), QStringLiteral("#21222c"), QStringLiteral("#44475a"), QStringLiteral("#bd93f9"), QStringLiteral("#f8f8f2")};
-    }
-    if (id.contains(QStringLiteral("tokyo"))) {
-        return {QStringLiteral("#1a1b26"), QStringLiteral("#24283b"), QStringLiteral("#2f3549"), QStringLiteral("#7aa2f7"), QStringLiteral("#c0caf5")};
-    }
-    if (id.contains(QStringLiteral("catppuccin"))) {
-        return {QStringLiteral("#1e1e2e"), QStringLiteral("#181825"), QStringLiteral("#313244"), QStringLiteral("#89b4fa"), QStringLiteral("#cdd6f4")};
-    }
-    if (id.contains(QStringLiteral("gruvbox"))) {
-        return {QStringLiteral("#1d2021"), QStringLiteral("#282828"), QStringLiteral("#3c3836"), QStringLiteral("#fabd2f"), QStringLiteral("#ebdbb2")};
-    }
-    if (id == QStringLiteral("obsidian_teal") || id.contains(QStringLiteral("teal"))) {
-        return {QStringLiteral("#11161a"), QStringLiteral("#172026"), QStringLiteral("#22303a"), QStringLiteral("#00d2b4"), QStringLiteral("#d8e6eb")};
-    }
-    return {QStringLiteral("#16181d"), QStringLiteral("#21252b"), QStringLiteral("#282c34"), QStringLiteral("#528bff"), QStringLiteral("#d7dae0")};
+    const ThemeDescriptor* d = findThemeDescriptor(id);
+    if (!d) d = &kThemeCatalog[0];
+    return {QString::fromLatin1(d->swatches[0].data(), d->swatches[0].size()),
+            QString::fromLatin1(d->swatches[1].data(), d->swatches[1].size()),
+            QString::fromLatin1(d->swatches[2].data(), d->swatches[2].size()),
+            QString::fromLatin1(d->swatches[3].data(), d->swatches[3].size()),
+            QString::fromLatin1(d->swatches[4].data(), d->swatches[4].size())};
 }
 
 ThemeManager::ThemePalette ThemeManager::paletteForTheme(const QString& themeId) {
@@ -613,8 +728,48 @@ ThemeManager::ThemePalette ThemeManager::paletteForTheme(const QString& themeId)
     p.errorHex = p.isDark ? QStringLiteral("#ff4d4f") : QStringLiteral("#b42318");
     p.errorBgHex = p.isDark ? QStringLiteral("#331c1f") : QStringLiteral("#feeceb");
     p.infoHex = p.isDark ? QStringLiteral("#61afef") : QStringLiteral("#0969da");
-    p.contrastDarkTextHex = QStringLiteral("#16181d");
+    p.contrastDarkTextHex = (id == QStringLiteral("high_contrast_dark"))
+                                ? QStringLiteral("#000000")
+                                : QStringLiteral("#16181d");
     p.contrastLightTextHex = QStringLiteral("#ffffff");
+    if (id == QStringLiteral("high_contrast_dark")) {
+        p.surfaceHex = QStringLiteral("#1a1a1a");
+        p.hoverHex = QStringLiteral("#262626");
+        p.mutedTextHex = QStringLiteral("#d4d4d4");
+        p.disabledTextHex = QStringLiteral("#8a8a8a");
+    } else if (id == QStringLiteral("high_contrast_light")) {
+        p.mutedTextHex = QStringLiteral("#1f2328");
+        p.selectionBgHex = QStringLiteral("#cce5ff");
+        p.selectionTextHex = QStringLiteral("#000000");
+    }
+    auto ensureContrast = [](const QColor& fg, const QColor& bgA, const QColor& bgB,
+                             double minRatio, bool towardLight) -> QString {
+        auto ok = [&](const QColor& c) noexcept {
+            return ThemePalette::wcagContrastRatio(c, bgA) >= minRatio &&
+                   ThemePalette::wcagContrastRatio(c, bgB) >= minRatio;
+        };
+        if (ok(fg)) return fg.name();
+        const QColor target = towardLight ? QColor(0xff, 0xff, 0xff) : QColor(0x00, 0x00, 0x00);
+        for (int step = 1; step <= 32; ++step) {
+            const double t = static_cast<double>(step) / 32.0;
+            const QColor cand = QColor::fromRgbF(
+                fg.redF() * (1.0 - t) + target.redF() * t,
+                fg.greenF() * (1.0 - t) + target.greenF() * t,
+                fg.blueF() * (1.0 - t) + target.blueF() * t);
+            if (ok(cand)) return cand.name();
+        }
+        return target.name();
+    };
+    const QColor canvasCol(p.canvasHex);
+    const QColor headerCol(p.headerHex);
+    const QColor surfaceCol(p.surfaceHex);
+    const QColor selBgCol(p.selectionBgHex);
+    p.textHex = ensureContrast(QColor(p.textHex), canvasCol, headerCol, 4.6, p.isDark);
+    p.textHex = ensureContrast(QColor(p.textHex), surfaceCol, headerCol, 4.6, p.isDark);
+    p.mutedTextHex = ensureContrast(QColor(p.mutedTextHex), canvasCol, headerCol, 4.6, p.isDark);
+    p.mutedTextHex = ensureContrast(QColor(p.mutedTextHex), surfaceCol, headerCol, 4.6, p.isDark);
+    const bool selTowardLight = ThemePalette::wcagRelativeLuminance(selBgCol) <= 0.179;
+    p.selectionTextHex = ensureContrast(QColor(p.selectionTextHex), selBgCol, selBgCol, 4.55, selTowardLight);
     p.altRowHex = p.isDark ? QColor(p.canvasHex).lighter(115).name() : QColor(p.canvasHex).darker(104).name();
     p.accentTextHex = p.contrastTextFor(p.accentHex);
     return p;

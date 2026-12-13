@@ -86,7 +86,7 @@ void EditHistory::begin_group() {
   ++m_groupDepth;
 }
 
-void EditHistory::end_group() {
+void EditHistory::end_group() noexcept {
   if (m_groupDepth > 0) {
     --m_groupDepth;
     if (m_groupDepth == 0) {

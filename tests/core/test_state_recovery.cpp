@@ -14,6 +14,7 @@
 
 #include "../../src/core/managers/ConfigManager.hpp"
 #include "../../src/core/utils/BufferRecoveryJournal.hpp"
+#include "../../src/core/utils/SafeFileLoader.hpp"
 
 using gridlock::core::ConfigManager;
 using gridlock::core::utils::BufferRecoveryEntry;
@@ -174,6 +175,60 @@ private slots:
         QCOMPARE(partial.size(), 1);
         QCOMPARE(partial.first().directory, QStringLiteral("/ws"));
         QCOMPARE(partial.first().file, QStringLiteral("/ws/main.cpp"));
+    }
+
+    void testJournalIdTraversalVersionAndSafeFileOverflowProbe() {
+        QTemporaryDir tmpDir;
+        QVERIFY(tmpDir.isValid());
+        BufferRecoveryJournal journal(tmpDir.path());
+
+        // 1. Traversal / path separator characters in journalId must be rejected cleanly.
+        for (const QString& badId : {QStringLiteral("../escape"), QStringLiteral("sub/dir"),
+                                     QStringLiteral("a\\b"), QStringLiteral("bad.id")}) {
+            BufferRecoveryEntry badEntry;
+            badEntry.journalId = badId;
+            badEntry.originalPath = QStringLiteral("/ws/a.cpp");
+            badEntry.utf8Content = QStringLiteral("hello");
+            QString err;
+            QVERIFY(!journal.recordSnapshot(badEntry, &err));
+            QVERIFY(!err.isEmpty());
+        }
+
+        // 2. Mismatched format version or invalid journalId in on-disk JSON is ignored by pendingSnapshots().
+        const QString wrongVerPath = QDir(tmpDir.path()).filePath(QStringLiteral("abc123.journal.json"));
+        {
+            QFile f(wrongVerPath);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(R"({"version":999,"journalId":"abc123","originalPath":"/ws/a.cpp","utf8Content":"x"})");
+            f.close();
+        }
+        const QString badIdJsonPath = QDir(tmpDir.path()).filePath(QStringLiteral("def456.journal.json"));
+        {
+            QFile f(badIdJsonPath);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(R"({"version":1,"journalId":"../bad","originalPath":"/ws/b.cpp","utf8Content":"y"})");
+            f.close();
+        }
+        QVERIFY(journal.pendingSnapshots().isEmpty());
+
+        // 3. SafeFileLoader 1-byte overflow probe detects files exceeding maxBytes even when st_size == 0 (/proc/self/stat).
+        if (QFileInfo::exists(QStringLiteral("/proc/self/stat"))) {
+            gridlock::core::utils::SafeFileLoadOptions strictOpts;
+            strictOpts.maxBytes = 4;
+            strictOpts.allowTruncatedPreview = false;
+            const auto strictRes =
+                gridlock::core::utils::SafeFileLoader::inspectAndRead(QStringLiteral("/proc/self/stat"), strictOpts);
+            QCOMPARE(strictRes.status, gridlock::core::utils::SafeFileStatus::FileTooLarge);
+
+            gridlock::core::utils::SafeFileLoadOptions previewOpts;
+            previewOpts.maxBytes = 4;
+            previewOpts.allowTruncatedPreview = true;
+            const auto previewRes =
+                gridlock::core::utils::SafeFileLoader::inspectAndRead(QStringLiteral("/proc/self/stat"), previewOpts);
+            QVERIFY(previewRes.isOk());
+            QVERIFY(previewRes.truncated);
+            QCOMPARE(previewRes.rawBytes.size(), 4);
+        }
     }
 };
 

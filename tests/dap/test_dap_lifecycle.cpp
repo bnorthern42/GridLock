@@ -32,6 +32,7 @@ public:
     MockDapCoordinatorLifecycle() { m_state = SessionState::Running; }
 
     void setMockState(SessionState st) { m_state = st; }
+    void setMockProcessCount(int count) { m_processCount = count; }
     SessionState mockState() const { return m_state; }
     QByteArray lastWrittenData;
     QList<QByteArray> allWrittenData;
@@ -245,8 +246,8 @@ void TestDapLifecycle::testPreLaunchBinaryVerification() {
 
 void TestDapLifecycle::testRequestTimeoutExpiration() {
     MockDapCoordinatorLifecycle dap;
-    dap.setRequestTimeoutMs(60);
-    QCOMPARE(dap.requestTimeoutMs(), 60);
+    dap.setRequestTimeout(std::chrono::milliseconds(60));
+    QCOMPARE(dap.requestTimeout(), std::chrono::milliseconds(60));
 
     QSignalSpy timeoutSpy(&dap, &DapCoordinator::requestTimedOut);
     QSignalSpy errSpy(&dap, &DapCoordinator::errorOccurred);
@@ -369,11 +370,11 @@ void TestDapLifecycle::testFailedResponsesStateTransitionsAndFrameInvalidation()
     const int stSeq = stDoc["seq"].toInt();
     feedJson(QStringLiteral("{\"type\":\"response\",\"request_seq\":%1,\"success\":true,\"command\":\"stackTrace\",\"body\":{\"stackFrames\":[{\"id\":77,\"name\":\"solve\",\"line\":12}]}}")
                  .arg(stSeq).toUtf8());
-    QCOMPARE(dap.getActiveFrameId(0), 77);
+    QCOMPARE(dap.activeFrameId(0), 77);
 
     int frameIdSeenDuringStop = 999;
     connect(&dap, &DapCoordinator::executionStopped, [&](int rank, const QString&) {
-        frameIdSeenDuringStop = dap.getActiveFrameId(rank);
+        frameIdSeenDuringStop = dap.activeFrameId(rank);
     });
     feedJson("{\"type\":\"event\",\"event\":\"stopped\",\"body\":{\"reason\":\"step\",\"threadId\":1}}");
     QCOMPARE(frameIdSeenDuringStop, -1);
@@ -383,10 +384,10 @@ void TestDapLifecycle::testFailedResponsesStateTransitionsAndFrameInvalidation()
     const QJsonObject stDoc2 = QJsonDocument::fromJson(dap.lastWrittenData.mid(dap.lastWrittenData.indexOf("\r\n\r\n") + 4)).object();
     feedJson(QStringLiteral("{\"type\":\"response\",\"request_seq\":%1,\"success\":true,\"command\":\"stackTrace\",\"body\":{\"stackFrames\":[{\"id\":88,\"name\":\"solve\",\"line\":13}]}}")
                  .arg(stDoc2["seq"].toInt()).toUtf8());
-    QCOMPARE(dap.getActiveFrameId(0), 88);
+    QCOMPARE(dap.activeFrameId(0), 88);
     dap.continueExecution(1);
     QCOMPARE(dap.mockState(), SessionState::Running);
-    QCOMPARE(dap.getActiveFrameId(0), -1);
+    QCOMPARE(dap.activeFrameId(0), -1);
 
     // DAP continued event also transitions Paused -> Running and clears active frame.
     dap.setMockState(SessionState::Paused);
@@ -423,6 +424,71 @@ void TestDapLifecycle::testFailedResponsesStateTransitionsAndFrameInvalidation()
     feedJson(QStringLiteral("{\"type\":\"response\",\"request_seq\":%1,\"success\":false,\"command\":\"stackTrace\",\"message\":\"thread running\"}").arg(stFailSeq).toUtf8());
     QVERIFY(stackSpy.count() >= 1 && stackSpy.last().at(1).value<QVector<StackFrameEntry>>().isEmpty());
     QVERIFY(errSpy.count() >= 4);
+}
+
+void TestDapLifecycle::testWriteVariableLocalsRefFallbackAndInstructionBroadcast() {
+    MockDapCoordinatorLifecycle dap;
+    dap.setMockState(SessionState::Paused);
+    dap.setMockProcessCount(3);
+
+    auto feedJson = [&](const QByteArray& json) {
+        dap.processRawData("Content-Length: " + QByteArray::number(json.size()) + "\r\n\r\n" + json);
+    };
+    auto parseDapObj = [](const QByteArray& framed) -> QJsonObject {
+        const int sep = framed.indexOf("\r\n\r\n");
+        return (sep >= 0) ? QJsonDocument::fromJson(framed.mid(sep + 4)).object() : QJsonObject{};
+    };
+
+    // 1. Capture Locals variablesReference=42 from `scopes` response and verify writeVariableValue uses 42 (not 1).
+    dap.requestScopes(7, 0);
+    const int scSeq = parseDapObj(dap.lastWrittenData)["seq"].toInt();
+    dap.allWrittenData.clear();
+    feedJson(QStringLiteral(
+                 "{\"type\":\"response\",\"request_seq\":%1,\"success\":true,\"command\":\"scopes\","
+                 "\"body\":{\"scopes\":[{\"name\":\"Locals\",\"variablesReference\":42},{\"name\":\"Registers\",\"variablesReference\":99}]}}")
+                 .arg(scSeq)
+                 .toUtf8());
+
+    dap.allWrittenData.clear();
+    dap.writeVariableValue(0, QStringLiteral("alpha"), QStringLiteral("123"));
+    QCOMPARE(dap.allWrittenData.size(), 1);  // Must NOT unconditionally fire REPL `expr` alongside `setVariable`.
+    const QJsonObject svReq = parseDapObj(dap.allWrittenData.first());
+    QCOMPARE(svReq["command"].toString(), QStringLiteral("setVariable"));
+    QCOMPARE(svReq["arguments"].toObject()["variablesReference"].toInt(), 42);
+    QCOMPARE(svReq["arguments"].toObject()["name"].toString(), QStringLiteral("alpha"));
+    QCOMPARE(svReq["arguments"].toObject()["value"].toString(), QStringLiteral("123"));
+
+    // Only when `setVariable` returns success=false should DAP fall back to REPL `expr alpha = 123`.
+    dap.allWrittenData.clear();
+    feedJson(QStringLiteral(
+                 "{\"type\":\"response\",\"request_seq\":%1,\"success\":false,\"command\":\"setVariable\",\"message\":\"unsupported\"}")
+                 .arg(svReq["seq"].toInt())
+                 .toUtf8());
+    QCOMPARE(dap.allWrittenData.size(), 1);
+    const QJsonObject fallbackReq = parseDapObj(dap.allWrittenData.first());
+    QCOMPARE(fallbackReq["command"].toString(), QStringLiteral("evaluate"));
+    QCOMPARE(fallbackReq["arguments"].toObject()["expression"].toString(), QStringLiteral("expr alpha = 123"));
+
+    // 2. stepInstruction(-1) and nextInstruction(-1) broadcast across all 3 active ranks.
+    dap.allWrittenData.clear();
+    dap.stepInstruction(-1);
+    QCOMPARE(dap.allWrittenData.size(), 3);
+    for (int i = 0; i < 3; ++i) {
+        const QJsonObject req = parseDapObj(dap.allWrittenData[i]);
+        QCOMPARE(req["command"].toString(), QStringLiteral("stepIn"));
+        QCOMPARE(req["arguments"].toObject()["threadId"].toInt(), i + 1);
+        QCOMPARE(req["arguments"].toObject()["granularity"].toString(), QStringLiteral("instruction"));
+    }
+
+    dap.allWrittenData.clear();
+    dap.nextInstruction(-1);
+    QCOMPARE(dap.allWrittenData.size(), 3);
+    for (int i = 0; i < 3; ++i) {
+        const QJsonObject req = parseDapObj(dap.allWrittenData[i]);
+        QCOMPARE(req["command"].toString(), QStringLiteral("next"));
+        QCOMPARE(req["arguments"].toObject()["threadId"].toInt(), i + 1);
+        QCOMPARE(req["arguments"].toObject()["granularity"].toString(), QStringLiteral("instruction"));
+    }
 }
 
 int run_dap_lifecycle(int argc, char** argv) {

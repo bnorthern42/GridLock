@@ -11,14 +11,16 @@
 #pragma once
 
 #include <QColor>
+#include <QFocusEvent>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPaintEvent>
-#include <QPair>
 #include <QPoint>
 #include <QRect>
 #include <QString>
 #include <QVector>
 #include <QWidget>
+#include <utility>
 
 namespace gridlock::ui {
 
@@ -101,16 +103,19 @@ public:
     void setZoomIndexWindow(int xMin, int xMax);
 
     /** @brief Returns the active visible X (sample index or 2D column) range `[min, max]` inclusive. */
-    QPair<int, int> visibleXRange() const;
+    std::pair<int, int> visibleXRange() const;
 
     /** @brief Returns the active visible Y (2D row) range `[min, max]` inclusive. */
-    QPair<int, int> visibleYRange() const;
+    std::pair<int, int> visibleYRange() const;
 
     /** @brief Returns the inner drawable plot rectangle excluding axis margins and colorbar/legend padding. */
     QRect plotAreaRect() const;
 
     /** @brief Returns the capped rank-overlay legend row labels (up to 8 ranks plus optional "+N more"). */
     QStringList activeLegendLabels() const;
+
+    /** @brief Returns the active keyboard sample cursor index (`-1` when inactive). */
+    int keyboardCursorIndex() const { return m_keyboardCursorIdx; }
 
 signals:
     /** @brief Emitted whenever interactive zoom activates (`true`) or resets (`false`). */
@@ -132,16 +137,32 @@ protected:
     /** @brief Resets active zoom on double-click inside the canvas. */
     void mouseDoubleClickEvent(QMouseEvent* event) override;
 
+    /** @brief Handles keyboard sample stepping, zooming, and view reset when focused. */
+    void keyPressEvent(QKeyEvent* event) override;
+
+    /** @brief Repaints the focus border when keyboard focus enters the canvas. */
+    void focusInEvent(QFocusEvent* event) override;
+
+    /** @brief Repaints when keyboard focus leaves the canvas. */
+    void focusOutEvent(QFocusEvent* event) override;
+
     /** @brief Clears the hover crosshair when the cursor leaves the plot canvas. */
     void leaveEvent(QEvent* event) override;
 
 private:
+    /** @brief Updates hover/status readout for sample index @p idx (1D/history/2D). */
+    void inspectSampleAtIndex(int idx);
+
+    /** @brief Zooms the visible index window in (`factor < 1`) or out (`factor > 1`) around the cursor/center. */
+    void adjustKeyboardZoom(double factor);
+
     /** @brief Computes displayed Y-axis bounds `[yMin, yMax]` (linear or log10 space) across active & overlaid series. */
-    QPair<double, double> compute1DYBounds(int xMin, int xMax, bool* hasNonPositive = nullptr) const;
+    std::pair<double, double> compute1DYBounds(int xMin, int xMax, bool* hasNonPositive = nullptr) const;
 
     /** @brief Renders 2D colormapped heatmap (linear or log10) with colorbar and zoom support. */
     void paintHeatmap2D(QPainter& p, const QRect& plotRect, const QColor& canvasBg,
-                        const QColor& axisCol, const QColor& textCol, const QColor& anomCol) const;
+                        const QColor& surfaceBg, const QColor& axisCol, const QColor& textCol,
+                        const QColor& anomCol) const;
 
     /** @brief Renders 1D Line, 1D Stem, or Scalar History plot with ghost curve, overlays, legend, and Log10 support. */
     void paintPlot1D(QPainter& p, const QRect& plotRect, bool isDark, const QColor& gridCol,
@@ -153,7 +174,8 @@ private:
                          const QColor& axisCol, const QColor& textCol) const;
 
     ArrayPlotDialog* m_owner = nullptr;
-    QPoint m_hoverPos{-1, -1};
+    QPoint m_hoverPos = {-1, -1};
+    int m_keyboardCursorIdx = -1;
     bool m_logScale = false;
 
     bool m_isDraggingZoom = false;

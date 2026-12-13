@@ -40,6 +40,7 @@ private:
     QLineEdit* m_dirEdit = nullptr;
     QTableWidget* m_table = nullptr;
     QPushButton* m_autoDetectBtn = nullptr;
+    QLabel* m_detectStatusLabel = nullptr;
     bool m_pendingAutoDetectZeal = false;
 };
 

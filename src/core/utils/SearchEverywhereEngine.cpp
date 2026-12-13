@@ -19,28 +19,27 @@ namespace gridlock::core::utils {
 
 namespace {
 
-bool isIdentDelimiter(QChar c) {
-    return c == QLatin1Char('/') || c == QLatin1Char('\\') || c == QLatin1Char('_') ||
-           c == QLatin1Char('-') || c == QLatin1Char(' ') || c == QLatin1Char(':');
+bool isIdentDelimiter(char16_t c) {
+    return c == u'/' || c == u'\\' || c == u'_' || c == u'-' || c == u' ' || c == u':';
 }
 
 bool isWordBoundaryAt(const QString& text, int j) {
     if (j <= 0) return true;
-    const QChar prev = text.at(j - 1);
-    const QChar curr = text.at(j);
-    if (isIdentDelimiter(prev) || prev == QLatin1Char('.')) return true;
-    if (prev.isLower() && curr.isUpper()) return true;
-    if (prev.isLetter() && curr.isDigit()) return true;
-    return !prev.isLetterOrNumber() && curr.isLetterOrNumber();
+    const char16_t prev = text.at(j - 1).unicode();
+    const char16_t curr = text.at(j).unicode();
+    if (isIdentDelimiter(prev) || prev == u'.') return true;
+    if (QChar::isLower(prev) && QChar::isUpper(curr)) return true;
+    if (QChar::isLetter(prev) && QChar::isDigit(curr)) return true;
+    return !QChar::isLetterOrNumber(prev) && QChar::isLetterOrNumber(curr);
 }
 
 bool isIdentHumpAt(const QString& text, int j) {
     if (j <= 0) return true;
-    const QChar prev = text.at(j - 1);
-    const QChar curr = text.at(j);
-    if (!curr.isLetterOrNumber()) return false;
+    const char16_t prev = text.at(j - 1).unicode();
+    const char16_t curr = text.at(j).unicode();
+    if (!QChar::isLetterOrNumber(curr)) return false;
     if (isIdentDelimiter(prev)) return true;
-    return prev.isLower() && curr.isUpper();
+    return QChar::isLower(prev) && QChar::isUpper(curr);
 }
 
 }  // namespace
@@ -67,14 +66,14 @@ int SearchEverywhereEngine::scoreMatch(const QString& query, const QString& cand
     if (n == 0 || m > n) return -1;
 
     const Qt::CaseSensitivity cs = caseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
-    auto charsMatch = [caseSensitive](QChar q, QChar c) -> bool {
-        return caseSensitive ? (q == c) : (q.toLower() == c.toLower());
+    auto charsMatch = [caseSensitive](char16_t q, char16_t c) -> bool {
+        return caseSensitive ? (q == c) : (QChar::toLower(q) == QChar::toLower(c));
     };
 
     // Fast linear subsequence pre-check.
     int checkIdx = 0;
     for (int j = 0; j < n && checkIdx < m; ++j) {
-        if (charsMatch(query.at(checkIdx), candidate.at(j))) ++checkIdx;
+        if (charsMatch(query.at(checkIdx).unicode(), candidate.at(j).unicode())) ++checkIdx;
     }
     if (checkIdx < m) return -1;
 
@@ -99,10 +98,10 @@ int SearchEverywhereEngine::scoreMatch(const QString& query, const QString& cand
     }
 
     auto charBonus = [&](int i, int j) -> int {
-        const QChar qc = query.at(i);
-        const QChar cc = candidate.at(j);
+        const char16_t qc = query.at(i).unicode();
+        const char16_t cc = candidate.at(j).unicode();
         int bonus = 16 + (qc == cc ? 6 : 0);
-        if (qc.isUpper() && cc.isUpper()) bonus += 18;
+        if (QChar::isUpper(qc) && QChar::isUpper(cc)) bonus += 18;
         if (j >= basenameStart) bonus += 14;
         if (j == basenameStart) return bonus + 85;
         if (j == 0) return bonus + 75;
@@ -111,22 +110,22 @@ int SearchEverywhereEngine::scoreMatch(const QString& query, const QString& cand
         return bonus;
     };
 
-    constexpr int kNegInf = std::numeric_limits<int>::min() / 4;
+    constexpr int kNegInf = (std::numeric_limits<int>::min)() / 4;
     QVector<QVector<int>> dp(m, QVector<int>(n, kNegInf));
     QVector<QVector<int>> parent(m, QVector<int>(n, -1));
 
-    const QChar firstChar = query.at(0);
+    const char16_t firstChar = query.at(0).unicode();
     for (int j = 0; j < n; ++j) {
-        if (charsMatch(firstChar, candidate.at(j))) {
-            const int distPenalty = (j >= basenameStart) ? std::min(j - basenameStart, 12) : std::min(j, 20);
+        if (charsMatch(firstChar, candidate.at(j).unicode())) {
+            const int distPenalty = (j >= basenameStart) ? (std::min)(j - basenameStart, 12) : (std::min)(j, 20);
             dp[0][j] = charBonus(0, j) - distPenalty;
         }
     }
 
     for (int i = 1; i < m; ++i) {
-        const QChar patChar = query.at(i);
+        const char16_t patChar = query.at(i).unicode();
         for (int j = i; j < n; ++j) {
-            if (!charsMatch(patChar, candidate.at(j))) continue;
+            if (!charsMatch(patChar, candidate.at(j).unicode())) continue;
             const int cBonus = charBonus(i, j);
             int bestPrevScore = kNegInf;
             int bestPrevIdx = -1;
@@ -139,9 +138,9 @@ int SearchEverywhereEngine::scoreMatch(const QString& query, const QString& cand
                     // Consecutive CamelCase / snake_case acronym hump (e.g. MWC -> MainWindowCohesion).
                     transition += 82;
                 } else if (identHump[j] && identHump[prevJ]) {
-                    transition += 34 - std::min(j - prevJ - 1, 14);
+                    transition += 34 - (std::min)(j - prevJ - 1, 14);
                 } else {
-                    transition -= std::min(j - prevJ - 1, 18);
+                    transition -= (std::min)(j - prevJ - 1, 18);
                 }
                 const int total = dp[i - 1][prevJ] + transition;
                 if (total > bestPrevScore) {
@@ -174,7 +173,7 @@ int SearchEverywhereEngine::scoreMatch(const QString& query, const QString& cand
     }
 
     const QString basename = candidate.mid(basenameStart);
-    int finalScore = bestTotal + std::max(0, 40 - static_cast<int>(basename.size()) / 2);
+    int finalScore = bestTotal + (std::max)(0, 40 - static_cast<int>(basename.size()) / 2);
     if (query.compare(candidate, cs) == 0) finalScore += 350;
     else if (query.compare(basename, cs) == 0) finalScore += 300;
     else if (candidate.startsWith(query, cs)) finalScore += 220;
@@ -183,7 +182,7 @@ int SearchEverywhereEngine::scoreMatch(const QString& query, const QString& cand
     else if (candidate.contains(query, cs)) finalScore += 60;
 
     if (isBuildArtifactPath(candidate)) finalScore -= 260;
-    return std::max(1, finalScore);
+    return (std::max)(1, finalScore);
 }
 
 QStringList SearchEverywhereEngine::scanWorkspaceFiles(const QString& workspaceRoot,
@@ -276,6 +275,7 @@ QVector<IndexedFile> SearchEverywhereEngine::discoverPrioritizedFilesFromList(co
         QString badge = QStringLiteral("File");
         if (ext == QStringLiteral("cpp") || ext == QStringLiteral("cc") || ext == QStringLiteral("c") || ext == QStringLiteral("cu")) badge = QStringLiteral("C/C++");
         else if (ext == QStringLiteral("f90") || ext == QStringLiteral("f95") || ext == QStringLiteral("f03") || ext == QStringLiteral("f08") || ext == QStringLiteral("f") || ext == QStringLiteral("for")) badge = QStringLiteral("Fortran");
+        else if (ext == QStringLiteral("s") || ext == QStringLiteral("asm")) badge = QStringLiteral("Assembly");
         else if (ext == QStringLiteral("hpp") || ext == QStringLiteral("h")) badge = QStringLiteral("Header");
         else if (fi.fileName() == QStringLiteral("meson.build") || fi.fileName() == QStringLiteral("CMakeLists.txt")) badge = QStringLiteral("Build");
         result.append(IndexedFile{rel, abs, badge});
@@ -283,7 +283,8 @@ QVector<IndexedFile> SearchEverywhereEngine::discoverPrioritizedFilesFromList(co
     for (const QString& tutRel : {QStringLiteral("tutorial/inspection_demo.cpp"), QStringLiteral("tutorial/deadlock_ring.cpp"),
                                   QStringLiteral("tutorial/collective_mismatch.cpp"), QStringLiteral("tutorial/ghost_cell_drift.cpp"),
                                   QStringLiteral("tutorial/heap_imbalance.cpp"), QStringLiteral("tutorial/tag_mismatch_stall.cpp"),
-                                  QStringLiteral("tutorial/simd_struct_watch.cpp"), QStringLiteral("tutorial/stencil_omp.f90")}) {
+                                  QStringLiteral("tutorial/simd_struct_watch.cpp"), QStringLiteral("tutorial/stencil_omp.f90"),
+                                  QStringLiteral("tutorial/x86_64_asm_demo.s")}) {
         QString abs = rootDir.filePath(tutRel);
         if (!QFileInfo::exists(abs) && QFileInfo::exists(tutRel)) abs = QFileInfo(tutRel).absoluteFilePath();
         pushFile(tutRel, abs);
@@ -400,7 +401,7 @@ QVector<IndexedSymbol> SearchEverywhereEngine::collectSymbols(const QString& wor
     QVector<IndexedSymbol> combined;
     QSet<QString> seen;
     auto pushUnique = [&](const IndexedSymbol& s) {
-        const QString key = QStringLiteral("%1|%2|%3").arg(s.name, s.absPath).arg(s.lineNumber);
+        const QString key = QStringLiteral("%1|%2|%3").arg(s.name, s.absPath, QString::number(s.lineNumber));
         if (!seen.contains(key)) {
             seen.insert(key);
             combined.append(s);
@@ -526,29 +527,38 @@ QString SearchEverywhereEngine::loadFilePreviewSnippet(const QString& filePath,
     QFile file(filePath);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return QString();
 
-    const int target = std::max(1, targetOneBasedLine);
-    const int before = std::max(1, contextLines);
+    const int target = (std::max)(1, targetOneBasedLine);
+    const int before = (std::max)(1, contextLines);
     const int windowSize = before * 2 + 5;  // 15 before + target + 19 after = 35 lines
-    const int startLine = std::max(1, target - before);
+    const int startLine = (std::max)(1, target - before);
     const int endLine = startLine + windowSize - 1;
 
     constexpr int kMaxLinesRead = 250;
     constexpr qint64 kMaxBytesRead = 32 * 1024;
+    constexpr qint64 kMaxScanBytes = 16LL * 1024 * 1024;
 
     QStringList rawLines;
     QTextStream in(&file);
     int cur = 0;
-    qint64 bytesRead = 0;
-    while (!in.atEnd() && cur < endLine && cur < kMaxLinesRead && bytesRead < kMaxBytesRead) {
+    qint64 scannedBytes = 0;
+    qint64 snippetBytes = 0;
+    while (!in.atEnd() && cur < endLine) {
         const QString line = in.readLine();
         ++cur;
-        bytesRead += static_cast<qint64>(line.size()) + 1;
-        if (cur >= startLine) rawLines.append(line);
+        const qint64 lineBytes = static_cast<qint64>(line.size()) + 1;
+        scannedBytes += lineBytes;
+        if (cur < startLine) {
+            if (scannedBytes >= kMaxScanBytes) break;
+            continue;
+        }
+        if (rawLines.size() >= kMaxLinesRead || snippetBytes >= kMaxBytesRead) break;
+        rawLines.append(line);
+        snippetBytes += lineBytes;
     }
     if (rawLines.isEmpty()) return QString();
 
     const int lastLine = startLine + static_cast<int>(rawLines.size()) - 1;
-    const int numWidth = std::max(2, static_cast<int>(QString::number(lastLine).size()));
+    const int numWidth = (std::max)(2, static_cast<int>(QString::number(lastLine).size()));
     QStringList formattedLines;
     formattedLines.reserve(rawLines.size());
     for (int i = 0; i < rawLines.size(); ++i) {

@@ -17,7 +17,6 @@
 #include <QFont>
 #include <QHash>
 #include <QMainWindow>
-#include <QMap>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSettings>
@@ -51,19 +50,19 @@ QString ThemeManager::cachedQssFilePath(const QString& themeId) const {
     return acssDir + QStringLiteral("/%1-%2.qss").arg(safeId, gridlock::core::Version::string());
 }
 
-QStringList ThemeManager::getAvailableThemes() const { return availableThemeIds(); }
 
 void ThemeManager::applyTheme(const QString& themeName, bool persist) {
     const QString id = themeName.trimmed();
-    setTheme(id, !isLightTheme(id), persist);
+    setTheme(id, isLightTheme(id) ? ThemePolarity::Light : ThemePolarity::Dark,
+             persist ? ThemePersistence::Persist : ThemePersistence::Transient);
 }
 
-void ThemeManager::setTheme(const QString& themeName, bool isDark, bool persist) {
+void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, ThemePersistence persistence) {
     if (themeName.trimmed().isEmpty()) return;
     gridlock::ui::WorkstationProxyStyle::ensureInstalled();
     invalidateTypographyCache();
     m_activeThemeId = themeName.trimmed();
-    m_darkMode = isDark && !isLightTheme(m_activeThemeId);
+    m_darkMode = (polarity == ThemePolarity::Dark) && !isLightTheme(m_activeThemeId);
 
     const QFont activeUiFont = uiFont();
     const QFont activeCodeFont = codeFont();
@@ -108,7 +107,7 @@ void ThemeManager::setTheme(const QString& themeName, bool isDark, bool persist)
             m_advancedStylesheet->setOutputDirPath(acssDir);
             m_advancedStylesheet->setCurrentStyle(QStringLiteral("qt_material"));
         }
-        static QMap<QString, QString> s_acssCache;
+        static QHash<QString, QString> s_acssCache;
         QString baseAcss;
         if (m_advancedStylesheet) {
             const QString cacheKey = acssTheme + QLatin1Char(':') + QString::number(uiFontSize);
@@ -131,7 +130,7 @@ void ThemeManager::setTheme(const QString& themeName, bool isDark, bool persist)
         }
     }
 
-    if (!m_currentStyleSheet.isEmpty() && !QFileInfo::exists(qssCacheFile)) {
+    if (!m_currentStyleSheet.isEmpty() && (!loadedFromMemoryOrDisk || !QFileInfo::exists(qssCacheFile))) {
         QDir().mkpath(acssDir);
         QSaveFile cf(qssCacheFile);
         if (cf.open(QIODevice::WriteOnly | QIODevice::Text)) {
@@ -190,7 +189,7 @@ void ThemeManager::setTheme(const QString& themeName, bool isDark, bool persist)
     } else {
         detail::applyApplicationPalette(activePal);
     }
-    if (persist) savePersistedTheme();
+    if (persistence == ThemePersistence::Persist) savePersistedTheme();
     if (shouldEmitThemeChanged) {
         emit themeModeChanged(m_darkMode);
     }
@@ -240,7 +239,7 @@ void ThemeManager::setDarkMode(bool dark) {
     if (polarityForTheme(m_activeThemeId) != targetPolarity) {
         m_activeThemeId = themeIdString(dark ? BuiltinThemeId::GridlockSlate : BuiltinThemeId::DaylightLight);
     }
-    setTheme(m_activeThemeId, dark);
+    setTheme(m_activeThemeId, targetPolarity);
 }
 
 ThemePolarity ThemeManager::polarityForTheme(QStringView themeId) {
@@ -297,9 +296,10 @@ QString ThemeManager::themeIdString(BuiltinThemeId id) {
 
 void ThemeManager::applyThemeAndFonts() {
     invalidateTypographyCache();
-    QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
-    const QString savedTheme = s.value(QStringLiteral("appearance/theme"), QStringLiteral("gridlock_slate")).toString();
-    applyTheme(savedTheme);
+    QString resolvedTheme = gridlock::core::ConfigManager::instance().themeName().trimmed();
+    if (resolvedTheme.isEmpty()) resolvedTheme = m_activeThemeId.trimmed();
+    if (resolvedTheme.isEmpty()) resolvedTheme = QStringLiteral("gridlock_slate");
+    applyTheme(resolvedTheme, /*persist=*/false);
     if (qApp) {
         const QFont f = uiFont();
         if (qApp->font().family() != f.family() ||

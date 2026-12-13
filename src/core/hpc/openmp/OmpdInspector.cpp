@@ -8,6 +8,7 @@
 #include <dlfcn.h>
 
 #include <algorithm>
+#include <cstdint>
 
 #include <QFile>
 #include <QFileInfo>
@@ -21,7 +22,8 @@ namespace gridlock::core::hpc {
 
 namespace {
 
-using OmpdGetApiVersionFn = unsigned long (*)(unsigned long*);
+// OpenMP 5.0 OMPD C ABI: ompd_rc_t ompd_get_api_version(ompd_word_t* version);
+using OmpdGetApiVersionFn = int (*)(int64_t*);
 
 bool isOutlinedUserOmpFunction(const QString& fn) {
     // Compiler-generated user region entry functions (e.g. `stencil_omp._omp_fn.0`, `.omp_outlined.`).
@@ -191,8 +193,8 @@ bool OmpdLibraryHandle::tryLoad(const QString& customPath) {
         m_lastError.clear();
         if (verSym) {
             auto getVer = reinterpret_cast<OmpdGetApiVersionFn>(verSym);
-            unsigned long ver = 0;
-            if (getVer(&ver) == 0) {
+            int64_t ver = 0;
+            if (getVer(&ver) == 0 && ver >= 0) {
                 m_apiVersion = static_cast<uint64_t>(ver);
             }
         }
@@ -377,7 +379,7 @@ bool OmpdInspector::detectOpenMpRuntimeForTarget(const QString& binaryPath, qint
 
 OmpdSnapshot OmpdInspector::inspectFromDebuggerThreads(
     const QVector<ThreadEntry>& threads,
-    const QMap<int, QVector<StackFrameEntry>>& perThreadStacks,
+    const QHash<int, QVector<StackFrameEntry>>& perThreadStacks,
     bool targetHasOpenMpRuntime,
     const QStringList& loadedLibraries) const {
     OmpdSnapshot snap;
@@ -416,7 +418,7 @@ OmpdSnapshot OmpdInspector::inspectFromDebuggerThreads(
     snap.hasOpenmpRuntime = true;
 
     // Group threads into logical parallel regions by their outermost outlined OpenMP function or default team.
-    QMap<QString, OmpTeamInfo> teamsByRegion;
+    QHash<QString, OmpTeamInfo> teamsByRegion;
     uint64_t nextTaskId = 1;
 
     for (int i = 0; i < threads.size(); ++i) {
@@ -485,13 +487,20 @@ OmpdSnapshot OmpdInspector::inspectFromDebuggerThreads(
         team.threads.append(std::move(info));
     }
 
-    uint64_t nextRegId = 1;
+    QVector<OmpTeamInfo> orderedTeams;
+    orderedTeams.reserve(teamsByRegion.size());
     for (auto it = teamsByRegion.constBegin(); it != teamsByRegion.constEnd(); ++it) {
+        orderedTeams.append(it.value());
+    }
+    std::sort(orderedTeams.begin(), orderedTeams.end(),
+              [](const OmpTeamInfo& a, const OmpTeamInfo& b) { return a.teamId < b.teamId; });
+    uint64_t nextRegId = 1;
+    for (const OmpTeamInfo& team : orderedTeams) {
         OmpParallelRegion reg;
         reg.regionId = nextRegId++;
-        reg.name = it.key();
-        reg.location = it.value().sourceLocation;
-        reg.teams.append(it.value());
+        reg.name = team.regionName;
+        reg.location = team.sourceLocation;
+        reg.teams.append(team);
         snap.regions.append(std::move(reg));
     }
     return snap;

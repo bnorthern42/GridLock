@@ -12,35 +12,70 @@
 #include <QFuture>
 #include <QList>
 #include <QObject>
-#include <QPair>
 #ifdef GRIDLOCK_HAS_QT_SQL
 #include <QSqlDatabase>
 #endif
 #include <QString>
 #include <QStringList>
 #include <QVector>
+#include <utility>
 
 namespace gridlock::core {
 
-/**
- * @struct DocsetEntry
- * @brief Represents a documentation entry resolved from offline SQLite indices or ISA reference.
- */
-struct DocsetEntry {
-    QString name;         ///< Symbol or instruction name.
-    QString title;        ///< Canonical display title for the symbol entry.
-    QString type;         ///< Entry classification type ("func", "Instruction", etc.).
-    QString path;         ///< Filesystem path to documentation HTML.
-    QString docsetName;   ///< Source docset bundle name.
-    QString htmlContent;  ///< Loaded dark-slate formatted HTML content.
+// Polarity-aware palette and typography tokens injected into generated reference HTML pages.
+// Synchronized from `ThemeManager::activePalette()` so built-in manuals, docset pages,
+// and formatted `man` output adapt immediately on live light/dark theme switches.
+struct DocsetThemePalette {
+    // Document background color hex.
+    QString canvasHex = QStringLiteral("#16181d");
+    // Code-block and callout card surface hex.
+    QString surfaceHex = QStringLiteral("#1e222a");
+    // Alternating table row tint hex.
+    QString altRowHex = QStringLiteral("#1b1e24");
+    // Table rule and box border hex.
+    QString borderHex = QStringLiteral("#2c313a");
+    // Primary body prose foreground hex.
+    QString textHex = QStringLiteral("#d7dae0");
+    // Secondary caption and parameter note foreground hex.
+    QString mutedTextHex = QStringLiteral("#abb2bf");
+    // Link and heading highlight hex.
+    QString accentHex = QStringLiteral("#528bff");
+    // Signature keyword and badge accent hex.
+    QString infoHex = QStringLiteral("#61afef");
+    // Return-value and success badge accent hex.
+    QString successHex = QStringLiteral("#98c379");
+    // Caution and deprecation notice accent hex.
+    QString warningHex = QStringLiteral("#e5c07b");
+    // CSS `font-family` stack for headings and prose.
+    QString uiFontCss = QStringLiteral("'Inter', sans-serif");
+    // CSS `font-family` stack for `<pre>` and `<code>` blocks.
+    QString codeFontCss = QStringLiteral("'JetBrains Mono', monospace");
+};
 
-    /// Returns true if entry has a valid symbol name and accessible content.
+// Resolved documentation entry from offline SQLite docsets, built-in manuals, or ISA tables.
+struct DocsetEntry {
+    // Raw symbol or instruction mnemonic name.
+    QString name;
+    // Canonical display title shown in the Reference Manual header.
+    QString title;
+    // Entry classification (`"Function"`, `"Instruction"`, `"Macro"`, etc.).
+    QString type;
+    // Absolute HTML file path inside a `.docset` bundle (may include `#anchor`).
+    QString path;
+    // Originating docset bundle name without the `.docset` suffix.
+    QString docsetName;
+    // Theme-styled HTML document ready for `QTextBrowser::setHtml`.
+    QString htmlContent;
+
+    // Returns true when `name` is non-empty and either `path` or `htmlContent` is populated.
     bool isValid() const { return !name.isEmpty() && (!path.isEmpty() || !htmlContent.isEmpty()); }
 };
 
-/**
- * @brief Singleton manager for discovering, attaching, and querying offline documentation sets.
- */
+// Process-wide singleton indexing offline Dash/Zeal `.docset` SQLite bundles and built-in manuals.
+// Attaches up to 10 `docSet.dsidx` databases into a single in-memory `QSqlDatabase`
+// connection on the GUI thread (`Qt6::Sql` optional; degrades gracefully to built-in
+// MPI/POSIX/x86_64 reference pages and `man` lookups when SQL is disabled or a bundle
+// is corrupt). `suggestDocsets` scans project headers off-thread via `QtConcurrent`.
 class DocsetManager : public QObject {
     Q_OBJECT
 public:
@@ -90,7 +125,7 @@ public:
      * @param fullPath Absolute file path inside a `.docset/Contents/Resources/Documents/` directory (may include `#anchor`).
      * @return Dark-slate styled HTML content, or empty string if file cannot be read.
      */
-    QString getEntryHtmlForPath(const QString& fullPath) const;
+    QString entryHtmlForPath(const QString& fullPath) const;
 
     /**
      * @brief Asynchronously inspects project source headers to recommend docsets (e.g., OpenMPI, C++).
@@ -105,7 +140,7 @@ public:
      * @param docsetFilter Optional docset bundle name filter (empty or "All Docsets" searches all).
      * @return Up to 50 `<SymbolName, AbsoluteHtmlFilePath>` pairs.
      */
-    QList<QPair<QString, QString>> search(const QString& query,
+    QList<std::pair<QString, QString>> search(const QString& query,
                                           const QString& docsetFilter = QString());
 
     /**
@@ -116,7 +151,7 @@ public:
     QVector<DocsetEntry> entriesForDocset(const QString& docsetName) const;
 
     /** @brief Returns the list of absolute paths to all currently attached `.docset` bundles. */
-    QStringList getActiveDocsetPaths() const;
+    QStringList activeDocsetPaths() const;
 
     /**
      * @brief Strips PLT/GOT suffixes, angle brackets, and offsets from a raw symbol token.
@@ -159,6 +194,15 @@ public:
      */
     QString lookupX86InstructionHtml(const QString& mnemonic) const;
 
+    /** @brief Updates the active HTML theme palette synced from ThemeManager. */
+    void setThemePalette(const DocsetThemePalette& palette) { m_themePalette = palette; }
+
+    /** @brief Returns the active HTML theme palette used for generated manual and docset pages. */
+    const DocsetThemePalette& themePalette() const { return m_themePalette; }
+
+    /** @brief Formats plain-text system `man` output into a theme-aware HTML document. */
+    QString formatSystemManPlainTextHtml(const QString& plainText) const;
+
     /**
      * @brief Retrieves and formats system man page content if available.
      * @param query Command or symbol name.
@@ -177,11 +221,17 @@ private:
     explicit DocsetManager(QObject* parent = nullptr);
     ~DocsetManager() override;
 
+#ifdef GRIDLOCK_HAS_QT_SQL
+    QSqlDatabase database() const;
+    void closeAndRemoveDatabase();
+#endif
+
     QString m_docsetDir;
 #ifdef GRIDLOCK_HAS_QT_SQL
-    QSqlDatabase m_db;
+    QString m_dbConnectionName;
 #endif
     QStringList m_activeDocsetPaths;
+    DocsetThemePalette m_themePalette;
 };
 
 } // namespace gridlock::core

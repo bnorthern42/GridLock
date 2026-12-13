@@ -11,6 +11,7 @@
 
 #include <algorithm>
 
+#include <QApplication>
 #include <QBrush>
 #include <QDir>
 #include <QDirIterator>
@@ -18,14 +19,20 @@
 #include <QFileInfo>
 #include <QFont>
 #include <QFontInfo>
+#include <QFontMetrics>
 #include <QHash>
 #include <QInputDialog>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMetaObject>
+#include <QPainter>
+#include <QPixmap>
+#include <QPointer>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSettings>
 #include <QStandardItem>
+#include <QtConcurrent/QtConcurrentRun>
 
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
@@ -190,7 +197,7 @@ int ProjectExplorerWidget::fuzzyMatchScore(const QString& query, const QString& 
         candidate[pos].isUpper()) {
       bonus = 50;
     }
-    return 700 + bonus - qMin(pos, 200);
+    return 700 + bonus - (std::min)(pos, 200);
   }
 
   int qi = 0;
@@ -201,7 +208,7 @@ int ProjectExplorerWidget::fuzzyMatchScore(const QString& query, const QString& 
       if (ci == prevMatch + 1) {
         score += 15;
       } else if (prevMatch >= 0) {
-        score -= qMin(ci - prevMatch - 1, 12);
+        score -= (std::min)(ci - prevMatch - 1, 12);
       }
       if (ci == 0 || candidate[ci].isUpper() || candidate[ci - 1] == QLatin1Char('/') ||
           candidate[ci - 1] == QLatin1Char('_') || candidate[ci - 1] == QLatin1Char('-') ||
@@ -212,7 +219,7 @@ int ProjectExplorerWidget::fuzzyMatchScore(const QString& query, const QString& 
       ++qi;
     }
   }
-  return (qi == ql.size()) ? qMax(1, score) : -1;
+  return (qi == ql.size()) ? (std::max)(1, score) : -1;
 }
 
 QFileInfo ProjectExplorerWidget::fileInfoForIndex(const QModelIndex& index) const {
@@ -223,16 +230,15 @@ QFileInfo ProjectExplorerWidget::fileInfoForIndex(const QModelIndex& index) cons
   return m_fileSystemModel ? m_fileSystemModel->fileInfo(index) : QFileInfo();
 }
 
-void ProjectExplorerWidget::rebuildProjectFileIndex() {
-  m_indexedFiles.clear();
-  m_fileIndexDirty = false;
-  if (m_rootPath.isEmpty()) return;
-  const QDir rootDir(m_rootPath);
-  if (!rootDir.exists()) return;
+QVector<std::pair<QString, QString>> ProjectExplorerWidget::collectProjectFiles(const QString& rootPath) {
+  QVector<std::pair<QString, QString>> result;
+  if (rootPath.isEmpty()) return result;
+  const QDir rootDir(rootPath);
+  if (!rootDir.exists()) return result;
 
   constexpr int kMaxIndexedFiles = 25000;
-  QStringList pendingDirs{m_rootPath};
-  while (!pendingDirs.isEmpty() && m_indexedFiles.size() < kMaxIndexedFiles) {
+  QStringList pendingDirs = {rootPath};
+  while (!pendingDirs.isEmpty() && result.size() < kMaxIndexedFiles) {
     const QString curPath = pendingDirs.takeFirst();
     const QDir curDir(curPath);
     const QFileInfoList entries = curDir.entryInfoList(
@@ -243,11 +249,42 @@ void ProjectExplorerWidget::rebuildProjectFileIndex() {
       if (fi.isDir()) {
         if (!isIgnoredDirectoryName(fi.fileName())) pendingDirs.append(fi.absoluteFilePath());
       } else {
-        m_indexedFiles.append({rootDir.relativeFilePath(fi.absoluteFilePath()), fi.absoluteFilePath()});
-        if (m_indexedFiles.size() >= kMaxIndexedFiles) break;
+        result.append({rootDir.relativeFilePath(fi.absoluteFilePath()), fi.absoluteFilePath()});
+        if (result.size() >= kMaxIndexedFiles) break;
       }
     }
   }
+  return result;
+}
+
+void ProjectExplorerWidget::rebuildProjectFileIndex() {
+  ++m_indexGeneration;
+  m_indexedFiles.clear();
+  m_fileIndexDirty = false;
+  if (m_rootPath.isEmpty() || !QDir(m_rootPath).exists()) {
+    m_indexingInProgress = false;
+    return;
+  }
+  m_indexingInProgress = true;
+  const uint64_t gen = m_indexGeneration;
+  const QString root = m_rootPath;
+  QPointer<ProjectExplorerWidget> self(this);
+  (void)QtConcurrent::run([self, gen, root]() {
+    auto files = collectProjectFiles(root);
+    if (!self) return;
+    QMetaObject::invokeMethod(
+        self,
+        [self, gen, files = std::move(files)]() mutable {
+          if (!self || self->m_indexGeneration != gen) return;
+          self->m_indexedFiles = std::move(files);
+          self->m_indexingInProgress = false;
+          if (self->m_explorerFilterEdit && !self->m_explorerFilterEdit->text().trimmed().isEmpty() &&
+              !self->isSymbolsMode() && !self->isStringsMode()) {
+            self->applyExplorerFilter(self->m_explorerFilterEdit->text());
+          }
+        },
+        Qt::QueuedConnection);
+  });
 }
 
 /** @brief Applies the unified explorer filter bar query to whichever page is active. */
@@ -271,7 +308,18 @@ void ProjectExplorerWidget::applyExplorerFilter(const QString& filterText) {
     return;
   }
 
-  if (m_fileIndexDirty) rebuildProjectFileIndex();
+  if (m_fileIndexDirty && !m_indexingInProgress) rebuildProjectFileIndex();
+  if (m_indexingInProgress) {
+    m_filteredFileModel->clear();
+    m_filteredFileModel->setHorizontalHeaderLabels({QStringLiteral("Name")});
+    auto* placeholder = new QStandardItem(tr("Indexing..."));
+    placeholder->setFlags(Qt::NoItemFlags);
+    const auto pal = gridlock::core::ThemeManager::activePalette();
+    placeholder->setForeground(QBrush(QColor(pal.mutedTextHex)));
+    m_filteredFileModel->invisibleRootItem()->appendRow(placeholder);
+    if (m_treeView->model() != m_filteredFileModel) m_treeView->setModel(m_filteredFileModel);
+    return;
+  }
 
   struct ScoredMatch {
     int score = 0;
@@ -285,7 +333,7 @@ void ProjectExplorerWidget::applyExplorerFilter(const QString& filterText) {
     const QString fileName = (slash >= 0) ? relPath.mid(slash + 1) : relPath;
     const int nameScore = fuzzyMatchScore(query, fileName);
     const int pathScore = fuzzyMatchScore(query, relPath);
-    const int best = qMax(nameScore >= 0 ? nameScore + 200 : -1, pathScore);
+    const int best = (std::max)(nameScore >= 0 ? nameScore + 200 : -1, pathScore);
     if (best >= 0) matches.append({best, relPath, absPath});
   }
 
@@ -366,12 +414,21 @@ void ProjectExplorerWidget::reloadStyle() {
   else if (style == QLatin1String("Large")) { padding = 4; treePt = uiPt + 1.0; }
   const QString treePtStr = QString::number(treePt, 'g', 4);
 
+  if (m_iconProvider) m_iconProvider->refreshColorizeSetting();
+  this->setStyleSheet(QStringLiteral(
+      "#ProjectExplorerWidget::close-button, #ProjectExplorerWidget::float-button { icon-size: 14px; width: 20px; height: 20px; }"
+      "#ProjectExplorerWidget::close-button:hover, #ProjectExplorerWidget::float-button:hover { background: %1; border-radius: 3px; }")
+      .arg(pal.hoverHex));
+
+  const int ctrlH = (std::max)(24, QFontMetrics(gridlock::core::ThemeManager::uiFont()).height() + 8);
   const QString btnStyle = QStringLiteral(
       "QPushButton { background-color: %1; color: %2; border: 1px solid %3; "
-      "border-radius: 3px; padding: 0px 5px; font-family: %6; font-size: %7pt; font-weight: 600; min-height: 24px; max-height: 24px; }"
-      "QPushButton:hover { background-color: %3; border: 1px solid %4; color: %2; }"
+      "border-radius: 3px; padding: 2px 4px; font-family: %6; font-size: %7pt; font-weight: 600; min-height: %8px; }"
+      "QPushButton:hover { background-color: %9; border: 1px solid %4; color: %2; }"
       "QPushButton:checked { background-color: %4; color: %5; border: 1px solid %4; }")
-      .arg(pal.headerHex, pal.textHex, pal.borderHex, pal.accentHex, pal.accentTextHex, uiStack, uiPtStr);
+      .arg(pal.headerHex, pal.textHex, pal.borderHex, pal.accentHex, pal.accentTextHex, uiStack, uiPtStr)
+      .arg(ctrlH - 4)
+      .arg(pal.hoverHex);
 
   if (auto* modeBar = findChild<QWidget*>(QStringLiteral("projectModeBar"))) {
     modeBar->setStyleSheet(QStringLiteral("QWidget#projectModeBar { background-color: %1; border-bottom: 1px solid %2; } ").arg(pal.headerHex, pal.borderHex) + btnStyle);
@@ -385,14 +442,25 @@ void ProjectExplorerWidget::reloadStyle() {
   if (m_openFolderBtn) {
     m_openFolderBtn->setStyleSheet(QStringLiteral(
         "QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 3px; "
-        "padding: 0px 10px; font-family: %5; font-size: %6pt; font-weight: 600; min-height: 22px; max-height: 24px; }"
-        "QPushButton:hover { background-color: %3; border: 1px solid %4; color: %2; }")
-        .arg(pal.headerHex, pal.textHex, pal.borderHex, pal.accentHex, uiStack, uiPtStr));
+        "padding: 2px 8px; font-family: %5; font-size: %6pt; font-weight: 600; min-height: %7px; }"
+        "QPushButton:hover { background-color: %8; border: 1px solid %4; color: %2; }")
+        .arg(pal.headerHex, pal.textHex, pal.borderHex, pal.accentHex, uiStack, uiPtStr)
+        .arg(ctrlH - 4)
+        .arg(pal.hoverHex));
   }
   if (m_collapseAllBtn) {
+    QPixmap pix(32, 32); pix.setDevicePixelRatio(2.0); pix.fill(Qt::transparent);
+    QPainter p(&pix); p.setRenderHint(QPainter::Antialiasing, true);
+    p.setPen(QPen(QColor(pal.textHex), 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.drawLine(QPointF(4.0, 5.5), QPointF(8.0, 2.5)); p.drawLine(QPointF(8.0, 2.5), QPointF(12.0, 5.5));
+    p.drawLine(QPointF(4.0, 10.5), QPointF(8.0, 7.5)); p.drawLine(QPointF(8.0, 7.5), QPointF(12.0, 10.5));
+    p.drawLine(QPointF(3.5, 13.5), QPointF(12.5, 13.5));
+    m_collapseAllBtn->setIcon(QIcon(pix));
+    m_collapseAllBtn->setIconSize(QSize(14, 14));
+    m_collapseAllBtn->setFixedSize(ctrlH, ctrlH);
     m_collapseAllBtn->setStyleSheet(QStringLiteral(
-        "QPushButton { background-color: transparent; color: %1; border: none; font-family: 'Symbols Nerd Font'; font-size: 10.5pt; }"
-        "QPushButton:hover { background-color: %2; border-radius: 3px; }").arg(pal.textHex, pal.borderHex));
+        "QPushButton { background-color: transparent; border: none; border-radius: 3px; }"
+        "QPushButton:hover { background-color: %1; }").arg(pal.hoverHex));
   }
 
   const QString filterStyle = QStringLiteral(
@@ -433,7 +501,7 @@ void ProjectExplorerWidget::reloadStyle() {
         "border: 1px solid %6; padding: 2px 4px; font-size: %8pt; font-weight: 600; }")
         .arg(padding).arg(treePtStr, pal.canvasHex, pal.textHex, pal.headerHex, pal.borderHex, uiStack, uiPtStr));
   }
-  if (m_fileSystemModel) { auto* np = new FileIconProvider(); m_fileSystemModel->setIconProvider(np); delete m_iconProvider; m_iconProvider = np; }
+  if (m_treeView && m_treeView->viewport()) m_treeView->viewport()->update();
   if (m_filteredFileModel && m_treeView && m_treeView->model() == m_filteredFileModel && m_explorerFilterEdit) {
     applyExplorerFilter(m_explorerFilterEdit->text());
   }
@@ -460,6 +528,8 @@ void ProjectExplorerWidget::setRootPath(const QString& path) {
   const QString resolvedDir =
       !dirInfo.canonicalFilePath().isEmpty() ? dirInfo.canonicalFilePath() : QDir::cleanPath(dirInfo.absoluteFilePath());
   m_rootPath = resolvedDir;
+  ++m_indexGeneration;
+  m_indexingInProgress = false;
   m_fileIndexDirty = true;
 
   if (m_fileSystemModel && m_treeView) {
@@ -484,8 +554,20 @@ void ProjectExplorerWidget::onDoubleClicked(const QModelIndex& index) {
   if (info.isFile()) emit fileDoubleClicked(info.absoluteFilePath());
 }
 
+void ProjectExplorerWidget::onItemActivated(const QModelIndex& index) {
+  if (!index.isValid()) return;
+  const QFileInfo info = fileInfoForIndex(index);
+  if (info.isFile()) {
+    emit fileDoubleClicked(info.absoluteFilePath());
+  } else if (info.isDir() && m_treeView && QApplication::mouseButtons() == Qt::NoButton) {
+    m_treeView->setExpanded(index, !m_treeView->isExpanded(index));
+  }
+}
+
 void ProjectExplorerWidget::refreshTreeViewPath(const QString& focusPath) {
   if (!m_fileSystemModel || !m_treeView) return;
+  ++m_indexGeneration;
+  m_indexingInProgress = false;
   m_fileIndexDirty = true;
   const QString root = !m_rootPath.isEmpty() ? m_rootPath : m_fileSystemModel->rootPath();
   m_fileSystemModel->setRootPath(QString());
@@ -509,15 +591,21 @@ void ProjectExplorerWidget::refreshTreeViewPath(const QString& focusPath) {
 
 bool ProjectExplorerWidget::createNewFile(const QString& parentDir, const QString& fileName) {
   const QString cleanName = fileName.trimmed();
-  if (cleanName.isEmpty() || cleanName.contains(QStringLiteral("..")) || QDir::isAbsolutePath(cleanName)) return false;
+  if (cleanName.isEmpty() || QDir::isAbsolutePath(cleanName) ||
+      cleanName.split(QRegularExpression(QStringLiteral("[/\\\\]")), Qt::SkipEmptyParts).contains(QStringLiteral(".."))) {
+    return false;
+  }
   const QString baseDir = parentDir.trimmed().isEmpty() ? (!m_rootPath.isEmpty() ? m_rootPath : QDir::currentPath()) : parentDir.trimmed();
-  QDir dir(baseDir);
-  if (!dir.exists() && !dir.mkpath(QStringLiteral("."))) return false;
-  const QString canonBase = QFileInfo(dir.absolutePath()).canonicalFilePath();
-  const QString fullPath = QDir::cleanPath(dir.filePath(cleanName));
-  if (!canonBase.isEmpty() && !fullPath.startsWith(canonBase + QLatin1Char('/'))) return false;
+  QDir rawBase(baseDir);
+  if (!rawBase.exists() && !rawBase.mkpath(QStringLiteral("."))) return false;
+  const QString canonBase = QFileInfo(rawBase.absolutePath()).canonicalFilePath();
+  if (canonBase.isEmpty()) return false;
+  const QString fullPath = QDir::cleanPath(QDir(canonBase).filePath(cleanName));
+  if (!fullPath.startsWith(canonBase + QLatin1Char('/'))) return false;
   const QFileInfo targetInfo(fullPath);
   if (!targetInfo.dir().exists() && !targetInfo.dir().mkpath(QStringLiteral("."))) return false;
+  const QString canonParent = QFileInfo(targetInfo.dir().absolutePath()).canonicalFilePath();
+  if (canonParent.isEmpty() || (canonParent != canonBase && !canonParent.startsWith(canonBase + QLatin1Char('/')))) return false;
 
   QFile file(fullPath);
   if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly | QIODevice::Text)) return false;
@@ -536,11 +624,21 @@ bool ProjectExplorerWidget::createNewFile(const QString& parentDir, const QStrin
 
 bool ProjectExplorerWidget::createNewFolder(const QString& parentDir, const QString& folderName) {
   const QString cleanName = folderName.trimmed();
-  if (cleanName.isEmpty() || cleanName.contains(QStringLiteral(".."))) return false;
+  if (cleanName.isEmpty() || QDir::isAbsolutePath(cleanName) ||
+      cleanName.split(QRegularExpression(QStringLiteral("[/\\\\]")), Qt::SkipEmptyParts).contains(QStringLiteral(".."))) {
+    return false;
+  }
   const QString baseDir = parentDir.trimmed().isEmpty() ? (!m_rootPath.isEmpty() ? m_rootPath : QDir::currentPath()) : parentDir.trimmed();
-  QDir dir(baseDir);
-  if (!dir.mkpath(cleanName)) return false;
-  refreshTreeViewPath(dir.filePath(cleanName));
+  QDir rawBase(baseDir);
+  if (!rawBase.exists() && !rawBase.mkpath(QStringLiteral("."))) return false;
+  const QString canonBase = QFileInfo(rawBase.absolutePath()).canonicalFilePath();
+  if (canonBase.isEmpty()) return false;
+  const QString fullPath = QDir::cleanPath(QDir(canonBase).filePath(cleanName));
+  if (!fullPath.startsWith(canonBase + QLatin1Char('/'))) return false;
+  if (!QDir(canonBase).mkpath(cleanName)) return false;
+  const QString canonTarget = QFileInfo(fullPath).canonicalFilePath();
+  if (canonTarget.isEmpty() || !canonTarget.startsWith(canonBase + QLatin1Char('/'))) return false;
+  refreshTreeViewPath(fullPath);
   return true;
 }
 
@@ -651,22 +749,24 @@ void ProjectExplorerWidget::populateTreeContextMenu(QMenu* menu, const QModelInd
 
   connect(newCppAct, &QAction::triggered, this, [this, targetDir]() {
     bool ok = false; const QString n = QInputDialog::getText(this, tr("New Source File"), tr("File name:"), QLineEdit::Normal, QStringLiteral("new_kernel.cpp"), &ok);
-    if (ok && !n.trimmed().isEmpty()) createNewFile(targetDir, n.trimmed());
+    if (ok && !n.trimmed().isEmpty() && !createNewFile(targetDir, n.trimmed())) QMessageBox::warning(this, tr("Create File Failed"), tr("Could not create '%1'.").arg(n.trimmed()));
   });
   connect(newHppAct, &QAction::triggered, this, [this, targetDir]() {
     bool ok = false; const QString n = QInputDialog::getText(this, tr("New Header File"), tr("Header name:"), QLineEdit::Normal, QStringLiteral("new_kernel.hpp"), &ok);
-    if (ok && !n.trimmed().isEmpty()) createNewFile(targetDir, n.trimmed());
+    if (ok && !n.trimmed().isEmpty() && !createNewFile(targetDir, n.trimmed())) QMessageBox::warning(this, tr("Create Header Failed"), tr("Could not create '%1'.").arg(n.trimmed()));
   });
   connect(newFolderAct, &QAction::triggered, this, [this, targetDir]() {
     bool ok = false; const QString n = QInputDialog::getText(this, tr("New Folder"), tr("Folder name:"), QLineEdit::Normal, QStringLiteral("kernels"), &ok);
-    if (ok && !n.trimmed().isEmpty()) createNewFolder(targetDir, n.trimmed());
+    if (ok && !n.trimmed().isEmpty() && !createNewFolder(targetDir, n.trimmed())) QMessageBox::warning(this, tr("Create Folder Failed"), tr("Could not create folder '%1'.").arg(n.trimmed()));
   });
   connect(renameAct, &QAction::triggered, this, [this, selInfo]() {
     bool ok = false; const QString n = QInputDialog::getText(this, tr("Rename Entry"), tr("New name:"), QLineEdit::Normal, selInfo.fileName(), &ok);
-    if (ok && !n.trimmed().isEmpty()) renameEntry(selInfo.absoluteFilePath(), n.trimmed());
+    if (ok && !n.trimmed().isEmpty() && !renameEntry(selInfo.absoluteFilePath(), n.trimmed())) QMessageBox::warning(this, tr("Rename Failed"), tr("Could not rename '%1' to '%2'.").arg(selInfo.fileName(), n.trimmed()));
   });
   connect(deleteAct, &QAction::triggered, this, [this, selInfo]() {
-    if (QMessageBox::question(this, tr("Delete Entry"), tr("Delete '%1' from disk?").arg(selInfo.fileName())) == QMessageBox::Yes) deleteEntry(selInfo.absoluteFilePath());
+    if (QMessageBox::question(this, tr("Delete Entry"), tr("Delete '%1' from disk?").arg(selInfo.fileName())) == QMessageBox::Yes && !deleteEntry(selInfo.absoluteFilePath())) {
+      QMessageBox::warning(this, tr("Delete Failed"), tr("Could not delete '%1'.").arg(selInfo.fileName()));
+    }
   });
 
   menu->addSeparator();

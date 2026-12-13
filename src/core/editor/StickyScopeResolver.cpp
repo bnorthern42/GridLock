@@ -5,6 +5,7 @@
 
 #include "StickyScopeResolver.hpp"
 #include "AstOutline.hpp"
+#include "LexicalMask.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -20,48 +21,6 @@ bool is_ident_start(unsigned char c) noexcept {
 
 bool is_ident_char(unsigned char c) noexcept {
   return std::isalnum(c) != 0 || c == '_';
-}
-
-std::vector<uint8_t> build_non_code_mask(std::string_view text) {
-  std::vector<uint8_t> mask(text.size(), 0);
-  const size_t n = text.size();
-  size_t i = 0;
-  while (i < n) {
-    if (i + 1 < n && text[i] == '/' && text[i + 1] == '/') {
-      while (i < n && text[i] != '\n') mask[i++] = 1;
-      continue;
-    }
-    if (i + 1 < n && text[i] == '/' && text[i + 1] == '*') {
-      mask[i++] = 1;
-      mask[i++] = 1;
-      while (i < n) {
-        if (i + 1 < n && text[i] == '*' && text[i + 1] == '/') {
-          mask[i++] = 1;
-          mask[i++] = 1;
-          break;
-        }
-        mask[i++] = 1;
-      }
-      continue;
-    }
-    if (text[i] == '"' || text[i] == '\'') {
-      const char q = text[i];
-      mask[i++] = 1;
-      while (i < n) {
-        if (text[i] == '\\' && i + 1 < n) {
-          mask[i++] = 1;
-          mask[i++] = 1;
-          continue;
-        }
-        const char c = text[i];
-        mask[i++] = 1;
-        if (c == q) break;
-      }
-      continue;
-    }
-    ++i;
-  }
-  return mask;
 }
 
 std::vector<size_t> build_matching_close(std::string_view text,
@@ -178,14 +137,15 @@ std::vector<StickyScopeRange> StickyScopeResolver::extract_scopes(const PieceTab
   return scopes;
 }
 
-std::vector<StickyScopeHeader> StickyScopeResolver::resolve(const PieceTable& table,
-                                                            size_t first_visible_line,
-                                                            size_t max_sticky_lines) {
+std::vector<StickyScopeHeader> StickyScopeResolver::resolve_from_scopes(
+    const PieceTable& table,
+    const std::vector<StickyScopeRange>& scopes,
+    size_t first_visible_line,
+    size_t max_sticky_lines) {
   if (first_visible_line == 0 || max_sticky_lines == 0 || table.line_count() == 0) {
     return {};
   }
 
-  const auto scopes = extract_scopes(table);
   std::vector<StickyScopeHeader> headers;
   headers.reserve(max_sticky_lines);
 
@@ -195,6 +155,9 @@ std::vector<StickyScopeHeader> StickyScopeResolver::resolve(const PieceTable& ta
       continue;
     }
     if (!headers.empty() && headers.back().line == sc.start_line) {
+      continue;
+    }
+    if (sc.start_line >= table.line_count()) {
       continue;
     }
     const LineRange lr = table.line_range(sc.start_line);
@@ -210,6 +173,16 @@ std::vector<StickyScopeHeader> StickyScopeResolver::resolve(const PieceTable& ta
   }
 
   return headers;
+}
+
+std::vector<StickyScopeHeader> StickyScopeResolver::resolve(const PieceTable& table,
+                                                            size_t first_visible_line,
+                                                            size_t max_sticky_lines) {
+  if (first_visible_line == 0 || max_sticky_lines == 0 || table.line_count() == 0) {
+    return {};
+  }
+  const auto scopes = extract_scopes(table);
+  return resolve_from_scopes(table, scopes, first_visible_line, max_sticky_lines);
 }
 
 }  // namespace gridlock::core::editor

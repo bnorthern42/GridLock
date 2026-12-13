@@ -15,12 +15,14 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
+#include <QPointer>
 #include <QFrame>
 #include <QHash>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScrollArea>
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QVBoxLayout>
@@ -68,6 +70,10 @@ class EventPointEditorDialog : public QDialog {
   /** @brief Assembles an `EventPointSpec` from the current dialog state without mutating the registry. */
   [[nodiscard]] core::execution::EventPointSpec buildSpec() const;
 
+  /** @brief Expands a `TriggerScope` into target rank indices (`{-1}` only for `AllRanks`; empty if explicit filter matches no ranks). */
+  [[nodiscard]] static QVector<int> expandRankTargets(const core::execution::TriggerScope& scope,
+                                                      const IBackendCoordinator* coordinator);
+
   /** @brief Synchronizes a created `EventPointSpec` onto an active `IBackendCoordinator` across matching ranks. */
   static void syncSpecToCoordinator(const core::execution::EventPointSpec& spec,
                                     IBackendCoordinator* coordinator);
@@ -112,6 +118,8 @@ class EventPointEditorDialog : public QDialog {
   }
   [[nodiscard]] QPushButton* copyExampleConfigButton() const noexcept { return m_copyConfigBtn; }
   [[nodiscard]] QPushButton* createButton() const noexcept { return m_createBtn; }
+  [[nodiscard]] QScrollArea* formScrollArea() const noexcept { return m_formScrollArea; }
+  [[nodiscard]] QLabel* validationLabel() const noexcept { return m_validationLabel; }
   [[nodiscard]] QString previewHeadlineText() const;
   [[nodiscard]] QString previewSublineText() const;
 
@@ -128,14 +136,18 @@ class EventPointEditorDialog : public QDialog {
   void buildTargetStackPages();
   void buildActionsSection(QVBoxLayout* rootLayout);
   void updateTargetStackGeometry();
+  void fitDialogToScreen();
+  void clearValidationMessage();
+  void showValidationError(const QString& message, QWidget* focusTarget);
+  [[nodiscard]] QWidget* activeTargetFocusWidget() const;
   void applyCapabilityConstraints();
   void updateActionParamVisibility();
   void updateLivePreview();
   void repopulateTargetEventPointCombos();
 
-  core::execution::EventPointRegistry* m_registry = nullptr;
-  IBackendCoordinator* m_coordinator = nullptr;
-  core::execution::SessionRuntimeContext m_runtimeCtx{};
+  QPointer<core::execution::EventPointRegistry> m_registry;
+  QPointer<IBackendCoordinator> m_coordinator;
+  core::execution::SessionRuntimeContext m_runtimeCtx = {};
   uint64_t m_createdId = 0;
   int m_threadScopeRank = 0;
   int m_threadScopeTid = 1;
@@ -171,11 +183,13 @@ class EventPointEditorDialog : public QDialog {
   // Shared 10-action checklist + dynamic parameter editor
   ActionPipelineEditorWidget* m_actionEditor = nullptr;
 
-  // Live preview & footer buttons
+  // Scrollable body, live preview, inline validation & footer buttons
+  QScrollArea* m_formScrollArea = nullptr;
   QFrame* m_previewCard = nullptr;
   QLabel* m_previewHeadline = nullptr;
   QLabel* m_previewSubline = nullptr;
   QPushButton* m_copyConfigBtn = nullptr;
+  QLabel* m_validationLabel = nullptr;
   QPushButton* m_cancelBtn = nullptr;
   QPushButton* m_createBtn = nullptr;
 };

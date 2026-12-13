@@ -16,6 +16,7 @@
 #include <QRect>
 #include <QTimer>
 
+#include <chrono>
 #include <cstddef>
 #include <functional>
 
@@ -32,13 +33,21 @@ enum class EditorCursorStyle : uint8_t {
  * @brief Theme-ready color tokens used by `EditorViewport` when painting backgrounds, selections, and carets.
  */
 struct EditorViewportPalette {
-  QColor background{0x14, 0x17, 0x1F};
-  QColor foreground{0xDC, 0xE2, 0xF0};
-  QColor current_line_bg{0x1E, 0x24, 0x32};
-  QColor selection_bg{0x2B, 0x4C, 0x7E, 0xB8};
-  QColor primary_caret{0x61, 0xAF, 0xEF};
-  QColor secondary_caret{0x98, 0xC3, 0x79};
-  QColor virtual_text_fg{0x7A, 0x84, 0x9C};
+  QColor background = {0x14, 0x17, 0x1F};
+  QColor foreground = {0xDC, 0xE2, 0xF0};
+  QColor current_line_bg = {0x1E, 0x24, 0x32};
+  QColor selection_bg = {0x2B, 0x4C, 0x7E, 0xB8};
+  QColor primary_caret = {0x61, 0xAF, 0xEF};
+  QColor secondary_caret = {0x98, 0xC3, 0x79};
+  QColor virtual_text_fg = {0x94, 0xA3, 0xB8};
+  QColor virt_keyword_fg;
+  QColor virt_string_fg;
+  QColor virt_number_fg;
+  QColor virt_function_fg;
+  QColor virt_type_fg;
+  QColor virt_error_fg;
+  QColor virt_warning_fg;
+  QColor virt_info_fg;
 };
 
 /**
@@ -63,8 +72,8 @@ class EditorViewport : public QAbstractScrollArea {
   void set_palette_colors(const EditorViewportPalette& palette);
   [[nodiscard]] const EditorViewportPalette& palette_colors() const noexcept { return m_palette; }
 
-  /** @brief Configures caret blink interval in ms (`<= 0` disables blinking) and reduced-motion mode. */
-  void set_caret_blink_interval(int interval_ms);
+  /** @brief Configures caret blink interval (`<= 0 ms` disables blinking) and reduced-motion mode. */
+  void set_caret_blink_interval(std::chrono::milliseconds interval);
   void set_reduced_motion(bool reduced);
   [[nodiscard]] bool reduced_motion() const noexcept { return m_reducedMotion; }
   [[nodiscard]] bool is_caret_blink_active() const noexcept { return m_blinkTimer.isActive(); }
@@ -83,10 +92,10 @@ class EditorViewport : public QAbstractScrollArea {
   void ensure_primary_caret_visible();
 
   /** @brief Returns the 0-based index of the first visible line at the current vertical pixel scroll. */
-  [[nodiscard]] size_t first_visible_line() const noexcept;
+  [[nodiscard]] size_t first_visible_line() const;
 
   /** @brief Returns the 0-based index of the last visible line at the current vertical pixel scroll. */
-  [[nodiscard]] size_t last_visible_line() const noexcept;
+  [[nodiscard]] size_t last_visible_line() const;
 
   /** @brief Maps a 0-based real buffer line to its 0-based visual row (accounting for `virt_lines`). */
   [[nodiscard]] size_t buffer_line_to_visual_row(size_t zero_based_line) const;
@@ -151,6 +160,7 @@ class EditorViewport : public QAbstractScrollArea {
 
   /** @brief Guards a local edit so `handle_buffer_change` does not double-shift this pane's own cursors. */
   void set_suppress_delta_shift(bool suppress) noexcept { m_suppressDeltaShift = suppress; }
+  [[nodiscard]] bool is_suppressing_delta_shift() const noexcept { return m_suppressDeltaShift; }
 
  signals:
   /** @brief Emitted when a user clicks a pinned sticky scope header to jump to `zero_based_line`. */
@@ -178,7 +188,7 @@ class EditorViewport : public QAbstractScrollArea {
   mutable TextLayoutCache m_layoutCache;
   EditorViewportPalette m_palette;
   QTimer m_blinkTimer;
-  int m_blinkIntervalMs = 530;
+  std::chrono::milliseconds m_blinkInterval = std::chrono::milliseconds(530);
   bool m_reducedMotion = false;
   bool m_caretVisible = true;
   EditorCursorStyle m_cursorStyle = EditorCursorStyle::Bar;
@@ -188,6 +198,13 @@ class EditorViewport : public QAbstractScrollArea {
   core::editor::SelectionSet m_localSelections;
   size_t m_maxStickyLines = core::editor::StickyScopeResolver::kDefaultMaxStickyLines;
   std::vector<core::editor::StickyScopeHeader> m_activeStickyHeaders;
+  std::vector<core::editor::StickyScopeRange> m_cachedStickyScopes;
+  uint64_t m_stickyScopesRevision = 0;
+  bool m_stickyScopesValid = false;
+  uint64_t m_stickyCacheRevision = 0;
+  size_t m_stickyCacheFirstLine = 0;
+  size_t m_stickyCacheMaxLines = 0;
+  bool m_stickyCacheValid = false;
   qreal m_leftPaddingPx = 6.0;
   qreal m_rightPaddingPx = 24.0;
   qreal m_topPaddingPx = 4.0;

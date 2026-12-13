@@ -12,6 +12,11 @@
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
+
+#include <QCoreApplication>
+#include <QMetaObject>
+#include <QThread>
 
 namespace gridlock::core::plugins {
 
@@ -24,10 +29,20 @@ DebuggerExtensionRegistry* dbgRegFromHostCtxExec(void* hostCtx, PluginBindingCon
   return ctx->bridge->debuggerRegistry();
 }
 
+template <typename Fn>
+bool invokeOnDbgExecThread(DebuggerExtensionRegistry* self, Fn&& fn) {
+  if (self == nullptr) return false;
+  if (QCoreApplication::instance() != nullptr && QThread::currentThread() != self->thread()) {
+    return QMetaObject::invokeMethod(self, std::forward<Fn>(fn), Qt::BlockingQueuedConnection);
+  }
+  std::forward<Fn>(fn)();
+  return true;
+}
+
 void copyUtf8Field(char* dst, size_t cap, const QString& s) {
   if (cap == 0u) return;
   const QByteArray b = s.toUtf8();
-  const size_t n = std::min(cap - 1u, static_cast<size_t>(b.size()));
+  const size_t n = (std::min)(cap - 1u, static_cast<size_t>(b.size()));
   if (n > 0u) std::memcpy(dst, b.constData(), n);
   dst[n] = '\0';
 }
@@ -41,10 +56,16 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbQueryEventPoints(
     size_t* outCount) noexcept {
   try {
     PluginBindingContext* ctx = nullptr;
-    if (dbgRegFromHostCtxExec(hostCtx, &ctx) == nullptr || outCount == nullptr) {
+    DebuggerExtensionRegistry* self = dbgRegFromHostCtxExec(hostCtx, &ctx);
+    if (self == nullptr || outCount == nullptr) {
       return GRIDLOCK_ERR_INVALID_ARG;
     }
-    const auto all = execution::EventPointRegistry::instance().allEventPoints();
+    QVector<execution::EventPointSpec> all;
+    if (!invokeOnDbgExecThread(self, [&]() {
+          all = execution::EventPointRegistry::instance().allEventPoints();
+        })) {
+      return GRIDLOCK_ERR_UNSUPPORTED;
+    }
     *outCount = static_cast<size_t>(all.size());
     if (outRecords == nullptr || maxRecords == 0u) return GRIDLOCK_OK;
     if (maxRecords < static_cast<size_t>(all.size())) return GRIDLOCK_ERR_BUFFER_TOO_SMALL;
@@ -75,9 +96,11 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbAddEventPoint(
     uint64_t* outId) noexcept {
   try {
     PluginBindingContext* ctx = nullptr;
-    if (dbgRegFromHostCtxExec(hostCtx, &ctx) == nullptr || desc == nullptr ||
+    DebuggerExtensionRegistry* self = dbgRegFromHostCtxExec(hostCtx, &ctx);
+    if (self == nullptr || desc == nullptr ||
         desc->struct_size < sizeof(gridlock_event_point_create_desc_t) ||
-        desc->target_utf8 == nullptr || desc->target_utf8[0] == '\0') {
+        desc->target_utf8 == nullptr || desc->target_utf8[0] == '\0' ||
+        ctx->shuttingDown.load(std::memory_order_acquire)) {
       return GRIDLOCK_ERR_INVALID_ARG;
     }
     execution::EventPointSpec spec;
@@ -86,6 +109,9 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbAddEventPoint(
     bool okType = false;
     spec.type = typeStr.isEmpty() ? execution::EventPointType::SourceBreakpoint
                                   : execution::eventPointTypeFromString(typeStr, &okType);
+    if (!typeStr.isEmpty() && !okType) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
     const QString target = QString::fromUtf8(desc->target_utf8).trimmed();
     if (spec.type == execution::EventPointType::SourceBreakpoint ||
         spec.type == execution::EventPointType::Tracepoint ||
@@ -123,8 +149,12 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbAddEventPoint(
     }
     if (desc->suspend != 0) spec.actions.append(execution::EventAction::suspend());
     spec.target = spec.effectiveTargetLabel();
-    const uint64_t assigned =
-        execution::EventPointRegistry::instance().addEventPoint(std::move(spec));
+    uint64_t assigned = 0u;
+    if (!invokeOnDbgExecThread(self, [&]() {
+          assigned = execution::EventPointRegistry::instance().addEventPoint(std::move(spec));
+        })) {
+      return GRIDLOCK_ERR_UNSUPPORTED;
+    }
     if (outId != nullptr) *outId = assigned;
     return GRIDLOCK_OK;
   } catch (...) {
@@ -139,20 +169,27 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbQueryTimepoints(
     size_t* outCount) noexcept {
   try {
     PluginBindingContext* ctx = nullptr;
-    if (dbgRegFromHostCtxExec(hostCtx, &ctx) == nullptr || outCount == nullptr) {
+    DebuggerExtensionRegistry* self = dbgRegFromHostCtxExec(hostCtx, &ctx);
+    if (self == nullptr || outCount == nullptr) {
       return GRIDLOCK_ERR_INVALID_ARG;
     }
-    auto& reg = execution::EventPointRegistry::instance();
-    const auto& tracker = execution::TimepointTracker::instance();
-    QVector<execution::EventPointSpec> tps;
-    for (const auto& ep : reg.allEventPoints()) {
-      if (ep.type == execution::EventPointType::Timepoint) tps.append(ep);
+    QVector<execution::TimepointSummary> summaries;
+    if (!invokeOnDbgExecThread(self, [&]() {
+          auto& reg = execution::EventPointRegistry::instance();
+          const auto& tracker = execution::TimepointTracker::instance();
+          for (const auto& ep : reg.allEventPoints()) {
+            if (ep.type == execution::EventPointType::Timepoint) {
+              summaries.append(tracker.summary(ep.id, &reg));
+            }
+          }
+        })) {
+      return GRIDLOCK_ERR_UNSUPPORTED;
     }
-    *outCount = static_cast<size_t>(tps.size());
+    *outCount = static_cast<size_t>(summaries.size());
     if (outRecords == nullptr || maxRecords == 0u) return GRIDLOCK_OK;
-    if (maxRecords < static_cast<size_t>(tps.size())) return GRIDLOCK_ERR_BUFFER_TOO_SMALL;
-    for (qsizetype i = 0; i < tps.size(); ++i) {
-      const auto sum = tracker.summary(tps[i].id, &reg);
+    if (maxRecords < static_cast<size_t>(summaries.size())) return GRIDLOCK_ERR_BUFFER_TOO_SMALL;
+    for (qsizetype i = 0; i < summaries.size(); ++i) {
+      const auto& sum = summaries[i];
       auto& r = outRecords[i];
       r = gridlock_timepoint_record_t{};
       r.struct_size = static_cast<uint32_t>(sizeof(gridlock_timepoint_record_t));

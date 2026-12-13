@@ -8,8 +8,7 @@
  */
 
 #include "DocsetManager.hpp"
-
-#include <atomic>
+#include "ConfigManager.hpp"
 
 #include <QDir>
 #include <QDirIterator>
@@ -26,7 +25,9 @@
 #include <QUrl>
 #include <QtConcurrent/QtConcurrent>
 
-#include "ConfigManager.hpp"
+#include <algorithm>
+#include <atomic>
+#include <utility>
 
 namespace gridlock::core {
 
@@ -98,8 +99,12 @@ QStringList DocsetManager::defaultZealSearchPaths() const {
 void DocsetManager::loadDocsets() {
     m_activeDocsetPaths.clear();
 #ifdef GRIDLOCK_HAS_QT_SQL
-    if (m_db.isOpen()) {
-        m_db.close();
+    QSqlDatabase db = database();
+    if (!db.isValid()) {
+        return;
+    }
+    if (db.isOpen()) {
+        db.close();
     }
 
     const QDir dir(m_docsetDir);
@@ -108,8 +113,8 @@ void DocsetManager::loadDocsets() {
     }
 
     // Open a primary in-memory SQLite database so individual docsets can be attached as `db0..db9`.
-    m_db.setDatabaseName(":memory:");
-    if (!m_db.open()) {
+    db.setDatabaseName(":memory:");
+    if (!db.open()) {
         return;
     }
 
@@ -125,7 +130,7 @@ void DocsetManager::loadDocsets() {
     for (const auto& ds : docsets) {
         const QString dbPath = ds.absoluteFilePath() + "/Contents/Resources/docSet.dsidx";
         if (QFile::exists(dbPath)) {
-            QSqlQuery q(m_db);
+            QSqlQuery q(db);
             q.prepare(QStringLiteral("ATTACH DATABASE ? AS db%1").arg(count));
             q.addBindValue(dbPath);
             if (q.exec()) {
@@ -151,14 +156,18 @@ void DocsetManager::loadDocsets() {
 void DocsetManager::discoverAndLoadSystemDocsets() {
     m_activeDocsetPaths.clear();
 #ifdef GRIDLOCK_HAS_QT_SQL
+    QSqlDatabase db = database();
+    if (!db.isValid()) {
+        return;
+    }
     // Close any previously opened in-memory SQLite coordinator database.
-    if (m_db.isOpen()) {
-        m_db.close();
+    if (db.isOpen()) {
+        db.close();
     }
 
     // Open fresh in-memory coordinator database to host attached `db0..db9` schemas.
-    m_db.setDatabaseName(":memory:");
-    if (!m_db.open()) {
+    db.setDatabaseName(":memory:");
+    if (!db.open()) {
         return;
     }
 
@@ -198,7 +207,7 @@ void DocsetManager::discoverAndLoadSystemDocsets() {
                 continue;
             }
             // Execute SQLite ATTACH DATABASE statement to mount bundle schema as `db<count>`.
-            QSqlQuery q(m_db);
+            QSqlQuery q(db);
             q.prepare(QStringLiteral("ATTACH DATABASE ? AS db%1").arg(count));
             q.addBindValue(dbPath);
             if (q.exec()) {
@@ -225,7 +234,7 @@ void DocsetManager::discoverAndLoadSystemDocsets() {
  * @param fullPath Full path to the HTML document inside `Contents/Resources/Documents/`.
  * @return Dark-slate styled HTML string, or empty string if file cannot be read.
  */
-QString DocsetManager::getEntryHtmlForPath(const QString& fullPath) const {
+QString DocsetManager::entryHtmlForPath(const QString& fullPath) const {
     if (fullPath.startsWith(QStringLiteral("builtin://"))) {
         return lookupBuiltInManualHtml(fullPath.mid(10));
     }
@@ -272,32 +281,35 @@ QString DocsetManager::getEntryHtmlForPath(const QString& fullPath) const {
     // Strip external JavaScript and legacy inline style blocks that force white backgrounds.
     htmlOutput.replace(QRegularExpression(QStringLiteral("<script[^>]*>.*?</script>"), ciOpt), QString());
     htmlOutput.replace(QRegularExpression(QStringLiteral("<style[^>]*>.*?</style>"), ciOpt), QString());
+    const DocsetThemePalette& tp = m_themePalette;
     htmlOutput.replace(
         QRegularExpression(QStringLiteral("<body[^>]*>"), QRegularExpression::CaseInsensitiveOption),
-        QStringLiteral("<body style=\"background-color: #16181d; color: #d7dae0;\">"));
+        QStringLiteral("<body style=\"background-color: %1; color: %2;\">").arg(tp.canvasHex, tp.textHex));
 
-    // Inject GridLock dark-slate reader stylesheet so C/C++/Bash/MPI Zeal pages look native.
-    const QString darkReaderCss = QStringLiteral(
+    const QString readerCss = QStringLiteral(
         "<style>"
         "html, body, div, p, ul, ol, li, dl, dt, dd, span { "
-        "background-color: #16181d !important; color: #d7dae0 !important; "
-        "font-family: 'Inter', sans-serif; font-size: 12px; line-height: 1.45; }"
+        "background-color: %1 !important; color: %2 !important; "
+        "font-family: %9; font-size: 12px; line-height: 1.45; }"
         "body { padding: 12px 16px; margin: 0px; }"
-        "h1, h2, h3, h4 { color: #e5c07b !important; font-family: 'JetBrains Mono', monospace; }"
-        "pre, code, tt, .t-dsc, .mw-geshi { background-color: #1e222a !important; "
-        "color: #4ec9b0 !important; border: 1px solid #2c313a !important; "
-        "font-family: 'JetBrains Mono', monospace; padding: 4px 6px; }"
-        "a, a:visited, a:hover { color: #61afef !important; text-decoration: none; }"
-        "table, tr, th, td { border-color: #2c313a !important; background-color: #1b1e24 !important; "
-        "color: #d7dae0 !important; border-collapse: collapse; padding: 3px 6px; }"
-        "</style>");
+        "h1, h2, h3, h4 { color: %5 !important; font-family: %10; }"
+        "pre, code, tt, .t-dsc, .mw-geshi { background-color: %3 !important; "
+        "color: %6 !important; border: 1px solid %4 !important; "
+        "font-family: %10; padding: 4px 6px; }"
+        "a, a:visited, a:hover { color: %7 !important; text-decoration: none; }"
+        "table, tr, th, td { border-color: %4 !important; background-color: %8 !important; "
+        "color: %2 !important; border-collapse: collapse; padding: 3px 6px; }"
+        "</style>")
+                                  .arg(tp.canvasHex, tp.textHex, tp.surfaceHex, tp.borderHex,
+                                       tp.warningHex, tp.successHex, tp.infoHex, tp.altRowHex)
+                                  .arg(tp.uiFontCss, tp.codeFontCss);
 
     if (htmlOutput.contains(QStringLiteral("</head>"), Qt::CaseInsensitive)) {
         htmlOutput.replace(QRegularExpression(QStringLiteral("</head>"),
                                               QRegularExpression::CaseInsensitiveOption),
-                           darkReaderCss + QStringLiteral("</head>"));
+                           readerCss + QStringLiteral("</head>"));
     } else {
-        htmlOutput = darkReaderCss + htmlOutput;
+        htmlOutput = readerCss + htmlOutput;
     }
     return htmlOutput;
 }
@@ -305,9 +317,9 @@ QString DocsetManager::getEntryHtmlForPath(const QString& fullPath) const {
 /**
  * @brief Queries `searchIndex` (with `ZTOKEN` CoreData fallback) across attached docsets.
  */
-QList<QPair<QString, QString>> DocsetManager::search(const QString& query,
+QList<std::pair<QString, QString>> DocsetManager::search(const QString& query,
                                                      const QString& docsetFilter) {
-    QList<QPair<QString, QString>> results;
+    QList<std::pair<QString, QString>> results;
     const QString filterTrimmed = docsetFilter.trimmed();
     const bool filterBuiltInOnly =
         filterTrimmed.compare(QStringLiteral("Built-in MPI/ABI"), Qt::CaseInsensitive) == 0;
@@ -316,7 +328,8 @@ QList<QPair<QString, QString>> DocsetManager::search(const QString& query,
     if (!filterBuiltInOnly && m_activeDocsetPaths.isEmpty()) {
         discoverAndLoadSystemDocsets();
     }
-    if (!filterBuiltInOnly && m_db.isOpen() && !m_activeDocsetPaths.isEmpty()) {
+    const QSqlDatabase db = database();
+    if (!filterBuiltInOnly && db.isOpen() && !m_activeDocsetPaths.isEmpty()) {
         // Distribute per-docset row budget when browsing all docsets with an empty query
         // so every installed Zeal docset (C, C++, Bash, etc.) is represented in the list.
         const bool allDocsets =
@@ -324,7 +337,7 @@ QList<QPair<QString, QString>> DocsetManager::search(const QString& query,
             filterTrimmed.startsWith(QStringLiteral("All Docsets"), Qt::CaseInsensitive);
         const int perDocsetLimit =
             (query.trimmed().isEmpty() && allDocsets && m_activeDocsetPaths.size() > 1)
-                ? qMax(6, kMaxSearchResults / static_cast<int>(m_activeDocsetPaths.size()))
+                ? (std::max)(6, kMaxSearchResults / static_cast<int>(m_activeDocsetPaths.size()))
                 : kMaxSearchResults;
 
         for (int i = 0; i < m_activeDocsetPaths.size(); ++i) {
@@ -333,7 +346,7 @@ QList<QPair<QString, QString>> DocsetManager::search(const QString& query,
                 continue;
             }
 
-            QSqlQuery q(m_db);
+            QSqlQuery q(db);
             const QString likePattern = QLatin1Char('%') + escapeSqlLikePattern(query) + QLatin1Char('%');
             // Primary Dash/Zeal schema: rank canonical std::/MPI_/short identifiers ahead of experimental/sentinel noise.
             q.prepare(QStringLiteral(
@@ -371,7 +384,7 @@ QList<QPair<QString, QString>> DocsetManager::search(const QString& query,
                     // Resolve the relative HTML path inside Contents/Resources/Documents/.
                     const QString path =
                         m_activeDocsetPaths[i] + QStringLiteral("/Contents/Resources/Documents/") + rawPath;
-                    results.append(qMakePair(name, path));
+                    results.append(std::make_pair(name, path));
                     if (results.size() >= kMaxSearchResults) {
                         return results;
                     }
@@ -390,7 +403,7 @@ QList<QPair<QString, QString>> DocsetManager::search(const QString& query,
     const QString cleaned = normalizeSymbolName(query);
     for (const QString& topic : builtInTopics()) {
         if (cleaned.isEmpty() || topic.contains(cleaned, Qt::CaseInsensitive)) {
-            results.append(qMakePair(topic, QStringLiteral("builtin://") + topic));
+            results.append(std::make_pair(topic, QStringLiteral("builtin://") + topic));
         }
     }
     return results;
@@ -460,7 +473,8 @@ DocsetEntry DocsetManager::findBestEntry(const QString& query) const {
     if (m_activeDocsetPaths.isEmpty()) {
         const_cast<DocsetManager*>(this)->discoverAndLoadSystemDocsets();
     }
-    if (!m_db.isOpen() || m_activeDocsetPaths.isEmpty()) {
+    const QSqlDatabase db = database();
+    if (!db.isOpen() || m_activeDocsetPaths.isEmpty()) {
         return DocsetEntry{};
     }
 
@@ -475,7 +489,7 @@ DocsetEntry DocsetManager::findBestEntry(const QString& query) const {
         entry.path = bundlePath + QStringLiteral("/Contents/Resources/Documents/") + rawPath.trimmed();
         entry.docsetName = bundleName;
         // Load and format HTML content with dark-slate stylesheet
-        entry.htmlContent = getEntryHtmlForPath(entry.path);
+        entry.htmlContent = entryHtmlForPath(entry.path);
         return entry;
     };
 
@@ -484,7 +498,7 @@ DocsetEntry DocsetManager::findBestEntry(const QString& query) const {
     for (int i = 0; i < m_activeDocsetPaths.size(); ++i) {
         const QString bundlePath = m_activeDocsetPaths[i];
         const QString bundleName = QFileInfo(bundlePath).completeBaseName();
-        QSqlQuery q(m_db);
+        QSqlQuery q(db);
         q.prepare(QStringLiteral("SELECT name, type, path FROM db%1.searchIndex WHERE name = ? COLLATE NOCASE LIMIT 1;").arg(i));
         q.addBindValue(trimmed);
         if (q.exec() && q.next()) {
@@ -498,7 +512,7 @@ DocsetEntry DocsetManager::findBestEntry(const QString& query) const {
     for (int i = 0; i < m_activeDocsetPaths.size(); ++i) {
         const QString bundlePath = m_activeDocsetPaths[i];
         const QString bundleName = QFileInfo(bundlePath).completeBaseName();
-        QSqlQuery q(m_db);
+        QSqlQuery q(db);
         q.prepare(QStringLiteral("SELECT name, type, path FROM db%1.searchIndex WHERE name LIKE ? ESCAPE '\\' LIMIT 25;").arg(i));
         q.addBindValue(escapeSqlLikePattern(trimmed) + QStringLiteral("%"));
         if (q.exec()) {
@@ -514,7 +528,7 @@ DocsetEntry DocsetManager::findBestEntry(const QString& query) const {
     for (int i = 0; i < m_activeDocsetPaths.size(); ++i) {
         const QString bundlePath = m_activeDocsetPaths[i];
         const QString bundleName = QFileInfo(bundlePath).completeBaseName();
-        QSqlQuery q(m_db);
+        QSqlQuery q(db);
         q.prepare(QStringLiteral("SELECT t.ZTOKENNAME, 'Symbol', f.ZPATH FROM db%1.ZTOKEN t "
                                  "JOIN db%1.ZTOKENMETAINFORMATION m ON t.ZMETAINFORMATION = m.Z_PK "
                                  "JOIN db%1.ZFILEPATH f ON m.ZFILE = f.Z_PK "

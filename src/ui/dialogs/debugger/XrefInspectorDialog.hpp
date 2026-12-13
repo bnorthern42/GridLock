@@ -16,6 +16,7 @@
 
 #include "../../views/disassembly/DisassemblyView.hpp"
 
+class QDialogButtonBox;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
@@ -94,6 +95,9 @@ public:
      */
     bool activateOutgoingXref(int index);
 
+public slots:
+    Q_INVOKABLE void reloadStyle();
+
 signals:
     /**
      * @brief Emitted when a reference row is activated to navigate the workbench.
@@ -103,8 +107,8 @@ signals:
 
 private slots:
     void onFilterChanged(const QString& text);
-    void onIncomingCellDoubleClicked(int row, int column);
-    void onOutgoingCellDoubleClicked(int row, int column);
+    void onIncomingCellActivated(int row, int column);
+    void onOutgoingCellActivated(int row, int column);
     void onIncomingSelectionChanged();
     void onOutgoingSelectionChanged();
 
@@ -121,10 +125,14 @@ private:
     QString m_filterText;
 
     QLabel* m_titleLabel = nullptr;
+    QLabel* m_incomingHeaderLabel = nullptr;
+    QLabel* m_outgoingHeaderLabel = nullptr;
+    QLabel* m_previewHeaderLabel = nullptr;
     QLineEdit* m_filterEdit = nullptr;
     QTableWidget* m_incomingTable = nullptr;
     QTableWidget* m_outgoingTable = nullptr;
     QPlainTextEdit* m_previewEdit = nullptr;
+    QDialogButtonBox* m_buttonBox = nullptr;
 };
 
 }  // namespace gridlock::ui

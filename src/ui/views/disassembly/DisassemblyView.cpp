@@ -66,7 +66,7 @@ void DisassemblyTextEdit::paintGutter(QPaintEvent* event) {
     painter.drawLine(m_gutter->width() - 1, area.top(), m_gutter->width() - 1, area.bottom());
     if (!m_owner) return;
 
-    QMap<int, int> lineCenterY;
+    QHash<int, int> lineCenterY;
     QTextBlock block = firstVisibleBlock();
     const int firstVisLine = block.blockNumber(), totalLines = document()->blockCount();
     const qreal top = blockBoundingGeometry(block).translated(contentOffset()).top();
@@ -92,13 +92,13 @@ void DisassemblyTextEdit::paintGutter(QPaintEvent* event) {
         }
     }
     const auto& arcs = m_owner->branchArcs();
-    const int laneCount = std::max(1, static_cast<int>(arcs.size()));
+    const int laneCount = (std::max)(1, static_cast<int>(arcs.size()));
     for (int idx = 0; idx < arcs.size(); ++idx) {
         const BranchArc& arc = arcs[idx];
         if (!lineCenterY.contains(arc.fromLine) || !lineCenterY.contains(arc.toLine)) continue;
         const int yFrom = lineCenterY.value(arc.fromLine), yTo = lineCenterY.value(arc.toLine);
         const int xRight = m_gutter->width() - 11;
-        const int xLane = std::max(4, xRight - (7 + (idx % std::min(4, laneCount)) * 7));
+        const int xLane = (std::max)(4, xRight - (7 + (idx % (std::min)(4, laneCount)) * 7));
         const bool isBackward = (yTo < yFrom);
         const QColor arcColor = !arc.isConditional ? QColor(0x56, 0x9c, 0xd6)
                               : (isBackward ? QColor(0xf4, 0x47, 0x47) : QColor(0x4e, 0xc9, 0xb0));
@@ -132,9 +132,8 @@ DisassemblyView::DisassemblyView(QWidget* parent) : QWidget(parent) {
 
   auto* headerWidget = new QWidget(this);
   headerWidget->setObjectName("cutterDisasmHeader");
-  headerWidget->setFixedHeight(30);
   auto* headerLayout = new QHBoxLayout(headerWidget);
-  headerLayout->setContentsMargins(4, 2, 4, 2);
+  headerLayout->setContentsMargins(4, 3, 4, 3);
   headerLayout->setSpacing(3);
 
   m_modeBadge = new QLabel(QStringLiteral("DISASM"), headerWidget);
@@ -170,7 +169,6 @@ DisassemblyView::DisassemblyView(QWidget* parent) : QWidget(parent) {
   m_modeToggleBtn = makeHdrBtn(tr("CFG (Space)"), QStringLiteral("cutterCfgToggleBtn"), tr("Toggle Linear / CFG Graph (Space)"), true);
   m_decompilerToggleBtn = makeHdrBtn(tr("DECOMPILER"), QStringLiteral("cutterDecompilerBtn"), tr("Standalone Decompiler View"), true);
   m_closeBtn = makeHdrBtn(QStringLiteral("\u00D7"), QStringLiteral("cutterDisasmCloseBtn"), tr("Close Disassembly Split (Ctrl+Alt+D)"), false);
-  m_closeBtn->setFixedSize(24, 24);
   connect(m_stepiBtn, &QPushButton::clicked, this, &DisassemblyView::stepInstructionRequested);
   connect(m_nextiBtn, &QPushButton::clicked, this, &DisassemblyView::nextInstructionRequested);
   connect(m_revertPatchesBtn, &QPushButton::clicked, this, &DisassemblyView::revertAllPatches);
@@ -189,10 +187,9 @@ DisassemblyView::DisassemblyView(QWidget* parent) : QWidget(parent) {
   const auto sigPal = gridlock::core::ThemeManager::activePalette();
   auto* sigBar = new QWidget(this);
   sigBar->setObjectName("disasmSignatureBar");
-  sigBar->setFixedHeight(22);
   sigBar->setStyleSheet(QStringLiteral("background: %1; border-bottom: 1px solid %2;").arg(sigPal.canvasHex, sigPal.borderHex));
   auto* sigLayout = new QHBoxLayout(sigBar);
-  sigLayout->setContentsMargins(8, 0, 8, 0);
+  sigLayout->setContentsMargins(8, 2, 8, 2);
   sigLayout->setSpacing(4);
   m_signatureLabel = new QLabel(m_functionSignature, sigBar);
   m_signatureLabel->setObjectName("disasmSignatureLabel");
@@ -232,7 +229,8 @@ DisassemblyView::DisassemblyView(QWidget* parent) : QWidget(parent) {
   });
   connect(m_linearEdit, &QPlainTextEdit::customContextMenuRequested, this, [this](const QPoint& pos) {
     const int lineIdx = m_linearEdit->cursorForPosition(pos).blockNumber();
-    execAddressContextMenu(m_lineToAddr.value(lineIdx, m_currentAddress),
+    const auto it = m_lineToAddr.find(lineIdx);
+    execAddressContextMenu((it != m_lineToAddr.end()) ? it->second : m_currentAddress,
                            m_linearEdit->viewport()->mapToGlobal(pos),
                            m_linearEdit->createStandardContextMenu());
   });
@@ -394,7 +392,7 @@ DisassemblyView::DisassemblyView(QWidget* parent) : QWidget(parent) {
         if (qAbs(item->zValue() - 1.0) >= 0.05) continue;
         const QRectF br = item->sceneBoundingRect();
         const QRectF miniRect(inner.left() + (br.left() - scRect.left()) * sx, inner.top() + (br.top() - scRect.top()) * sy,
-                              std::max(4.0, br.width() * sx), std::max(3.0, br.height() * sy));
+                              (std::max)(4.0, br.width() * sx), (std::max)(3.0, br.height() * sy));
         const QVector<int> occ = m_owner->ranksAtBlock(item->data(Qt::UserRole).toULongLong());
         painter->fillRect(miniRect, occ.isEmpty() ? idleFill : occFill);
         painter->setPen(QPen(occ.isEmpty() ? QColor(pal.borderHex) : QColor(pal.successHex), 1));
@@ -442,12 +440,21 @@ DisassemblyView::DisassemblyView(QWidget* parent) : QWidget(parent) {
   if (m_cfgView->verticalScrollBar()) connect(m_cfgView->verticalScrollBar(), &QScrollBar::valueChanged, this, markUserScrolled);
   m_stack->addWidget(m_linearEdit); m_stack->addWidget(m_cfgView); m_stack->setCurrentIndex(0);
 
+  m_linearEdit->setPlaceholderText(tr("No disassembly loaded. Open a binary or pause a debug session to inspect instructions."));
   setupDecompilerUi(splitSplitter, f);
   rootLayout->addWidget(splitSplitter, 1);
 
-  auto* spaceShortcut = new QShortcut(QKeySequence(Qt::Key_Space), this);
-  spaceShortcut->setContext(Qt::WidgetWithChildrenShortcut);
-  connect(spaceShortcut, &QShortcut::activated, this, &DisassemblyView::toggleViewMode);
+  auto* linearSpaceShortcut = new QShortcut(QKeySequence(Qt::Key_Space), m_linearEdit);
+  linearSpaceShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+  connect(linearSpaceShortcut, &QShortcut::activated, this, &DisassemblyView::toggleViewMode);
+  auto* cfgSpaceShortcut = new QShortcut(QKeySequence(Qt::Key_Space), m_cfgView);
+  cfgSpaceShortcut->setContext(Qt::WidgetShortcut);
+  connect(cfgSpaceShortcut, &QShortcut::activated, this, &DisassemblyView::toggleViewMode);
+  if (m_cfgView->viewport()) {
+    auto* cfgVpSpaceShortcut = new QShortcut(QKeySequence(Qt::Key_Space), m_cfgView->viewport());
+    cfgVpSpaceShortcut->setContext(Qt::WidgetShortcut);
+    connect(cfgVpSpaceShortcut, &QShortcut::activated, this, &DisassemblyView::toggleViewMode);
+  }
 
   auto* xShortcut = new QShortcut(QKeySequence(Qt::Key_X), this);
   xShortcut->setContext(Qt::WidgetWithChildrenShortcut);

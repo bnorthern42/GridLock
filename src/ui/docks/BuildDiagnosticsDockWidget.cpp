@@ -25,6 +25,7 @@
 
 #include "../../core/managers/ThemeManager.hpp"
 #include "../../core/utils/WorkspaceSecurityGuard.hpp"
+#include "../widgets/EmptyStateItemView.hpp"
 
 namespace gridlock::ui {
 
@@ -45,6 +46,15 @@ BuildDiagnosticsDockWidget::~BuildDiagnosticsDockWidget() {
     delete m_process;
     m_process.clear();
   }
+  for (QProcess* childProc : findChildren<QProcess*>()) {
+    if (!childProc) continue;
+    childProc->disconnect();
+    if (childProc->state() != QProcess::NotRunning) {
+      childProc->kill();
+      childProc->waitForFinished(2000);
+    }
+    delete childProc;
+  }
 }
 
 void BuildDiagnosticsDockWidget::setupUi() {
@@ -52,9 +62,9 @@ void BuildDiagnosticsDockWidget::setupUi() {
   root->setContentsMargins(6, 4, 6, 4);
   root->setSpacing(4);
 
-  auto* topBar = new QHBoxLayout();
-  topBar->setContentsMargins(6, 4, 6, 4);
-  topBar->setSpacing(6);
+  auto* actionRow = new QHBoxLayout();
+  actionRow->setContentsMargins(4, 2, 4, 2);
+  actionRow->setSpacing(6);
 
   m_profileCombo = new QComboBox(this);
   m_profileCombo->setObjectName(QStringLiteral("buildProfileCombo"));
@@ -64,14 +74,19 @@ void BuildDiagnosticsDockWidget::setupUi() {
 
   m_buildBtn = new QPushButton(tr("Build"), this);
   m_buildBtn->setObjectName(QStringLiteral("buildDockBuildBtn"));
+  m_buildBtn->setToolTip(tr("Build the active target incrementally"));
   m_rebuildBtn = new QPushButton(tr("Rebuild"), this);
   m_rebuildBtn->setObjectName(QStringLiteral("buildDockRebuildBtn"));
+  m_rebuildBtn->setToolTip(tr("Clean and perform a full rebuild of the active target"));
   m_reconfigureBtn = new QPushButton(tr("Reconfigure"), this);
   m_reconfigureBtn->setObjectName(QStringLiteral("buildDockReconfigureBtn"));
+  m_reconfigureBtn->setToolTip(tr("Reconfigure the build directory for the selected profile"));
   m_cleanBtn = new QPushButton(tr("Clean"), this);
   m_cleanBtn->setObjectName(QStringLiteral("buildDockCleanBtn"));
+  m_cleanBtn->setToolTip(tr("Remove compiled build artifacts"));
   m_cancelBtn = new QPushButton(tr("Cancel"), this);
   m_cancelBtn->setObjectName(QStringLiteral("buildDockCancelBtn"));
+  m_cancelBtn->setToolTip(tr("Cancel the active build (disabled while idle)"));
   m_cancelBtn->setEnabled(false);
 
   connect(m_buildBtn, &QPushButton::clicked, this, &BuildDiagnosticsDockWidget::buildActionRequested);
@@ -82,14 +97,17 @@ void BuildDiagnosticsDockWidget::setupUi() {
 
   m_errFilterBtn = new QPushButton(tr("Errors (0)"), this);
   m_errFilterBtn->setObjectName(QStringLiteral("buildFilterErrorsBtn"));
+  m_errFilterBtn->setToolTip(tr("Show only compiler errors"));
   m_errFilterBtn->setCheckable(true);
 
   m_warnFilterBtn = new QPushButton(tr("Warnings (0)"), this);
   m_warnFilterBtn->setObjectName(QStringLiteral("buildFilterWarningsBtn"));
+  m_warnFilterBtn->setToolTip(tr("Show only compiler warnings"));
   m_warnFilterBtn->setCheckable(true);
 
   m_allFilterBtn = new QPushButton(tr("All"), this);
   m_allFilterBtn->setObjectName(QStringLiteral("buildFilterAllBtn"));
+  m_allFilterBtn->setToolTip(tr("Show all build diagnostics"));
   m_allFilterBtn->setCheckable(true);
   m_allFilterBtn->setChecked(true);
 
@@ -107,38 +125,53 @@ void BuildDiagnosticsDockWidget::setupUi() {
   m_textFilterEdit = new QLineEdit(this);
   m_textFilterEdit->setObjectName(QStringLiteral("buildFilterEdit"));
   m_textFilterEdit->setPlaceholderText(tr("Filter diagnostics..."));
+  m_textFilterEdit->setClearButtonEnabled(true);
   connect(m_textFilterEdit, &QLineEdit::textChanged, this, &BuildDiagnosticsDockWidget::applyFilter);
 
   m_statusLabel = new QLabel(tr("Ready"), this);
   m_statusLabel->setObjectName(QStringLiteral("buildStatusLabel"));
+  m_statusLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
 
   m_rawLogToggleBtn = new QPushButton(tr("Raw Log"), this);
   m_rawLogToggleBtn->setObjectName(QStringLiteral("buildToggleRawLogBtn"));
+  m_rawLogToggleBtn->setToolTip(tr("Show or hide the raw build output log pane"));
   m_rawLogToggleBtn->setCheckable(true);
   m_rawLogToggleBtn->setChecked(true);
 
-  topBar->addWidget(new QLabel(tr("Profile:"), this));
-  topBar->addWidget(m_profileCombo);
-  topBar->addWidget(m_buildBtn);
-  topBar->addWidget(m_rebuildBtn);
-  topBar->addWidget(m_reconfigureBtn);
-  topBar->addWidget(m_cleanBtn);
-  topBar->addWidget(m_cancelBtn);
-  topBar->addSpacing(8);
-  topBar->addWidget(m_errFilterBtn);
-  topBar->addWidget(m_warnFilterBtn);
-  topBar->addWidget(m_allFilterBtn);
-  topBar->addWidget(m_textFilterEdit, 1);
-  topBar->addWidget(m_statusLabel);
-  topBar->addWidget(m_rawLogToggleBtn);
-  root->addLayout(topBar);
+  actionRow->addWidget(new QLabel(tr("Profile:"), this));
+  actionRow->addWidget(m_profileCombo);
+  actionRow->addWidget(m_buildBtn);
+  actionRow->addWidget(m_rebuildBtn);
+  actionRow->addWidget(m_reconfigureBtn);
+  actionRow->addWidget(m_cleanBtn);
+  actionRow->addWidget(m_cancelBtn);
+  actionRow->addStretch(1);
+  actionRow->addWidget(m_statusLabel);
+  root->addLayout(actionRow);
+
+  auto* filterRow = new QHBoxLayout();
+  filterRow->setContentsMargins(4, 0, 4, 2);
+  filterRow->setSpacing(6);
+  filterRow->addWidget(m_errFilterBtn);
+  filterRow->addWidget(m_warnFilterBtn);
+  filterRow->addWidget(m_allFilterBtn);
+  filterRow->addWidget(m_textFilterEdit, 1);
+  filterRow->addWidget(m_rawLogToggleBtn);
+  root->addLayout(filterRow);
 
   m_contentSplitter = new QSplitter(Qt::Horizontal, this);
   m_contentSplitter->setObjectName(QStringLiteral("buildContentSplitter"));
   m_contentSplitter->setChildrenCollapsible(true);
   m_contentSplitter->setHandleWidth(5);
 
-  m_table = new QTableWidget(0, 4, m_contentSplitter);
+  m_table = new EmptyStateItemView<QTableWidget>(
+      [this]() {
+        if (!m_allDiagnostics.isEmpty() || !m_pluginDiagnostics.isEmpty()) {
+          return tr("No build diagnostics match the active filter.");
+        }
+        return tr("No build diagnostics yet.\nRun Build to inspect compiler output.");
+      },
+      0, 4, m_contentSplitter);
   m_table->setObjectName(QStringLiteral("buildDiagnosticsTable"));
   m_table->setHorizontalHeaderLabels({tr("Severity"), tr("File"), tr("Line"), tr("Message")});
   m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -204,10 +237,10 @@ void BuildDiagnosticsDockWidget::setupUi() {
     }
     m_rawLogView->setVisible(true);
     if (m_userAdjustedSplitter && m_lastRightPaneWidth > 0) {
-      const int totalW = std::max(m_contentSplitter->width(), width() > 100 ? width() : 1000);
-      const int rightW = std::clamp(m_lastRightPaneWidth, 120, std::max(120, totalW - 120));
+      const int totalW = (std::max)(m_contentSplitter->width(), width() > 100 ? width() : 1000);
+      const int rightW = std::clamp(m_lastRightPaneWidth, 120, (std::max)(120, totalW - 120));
       m_applyingDynamicSplit = true;
-      m_contentSplitter->setSizes({std::max(0, totalW - rightW), rightW});
+      m_contentSplitter->setSizes({(std::max)(0, totalW - rightW), rightW});
       m_applyingDynamicSplit = false;
     } else {
       applyDynamicSplitterProportions(true);
@@ -224,10 +257,10 @@ void BuildDiagnosticsDockWidget::showEvent(QShowEvent* event) {
 void BuildDiagnosticsDockWidget::applyDynamicSplitterProportions(bool force) {
   if (!m_contentSplitter || (!force && m_userAdjustedSplitter)) return;
   if (m_rawLogToggleBtn && !m_rawLogToggleBtn->isChecked()) return;
-  const int totalW = std::max(m_contentSplitter->width(), width() > 100 ? width() : 1000);
+  const int totalW = (std::max)(m_contentSplitter->width(), width() > 100 ? width() : 1000);
   const bool hasDiagnostics = !m_allDiagnostics.isEmpty();
   const int leftW = hasDiagnostics ? (totalW * 55) / 100 : (totalW * 30) / 100;
-  const int rightW = std::max(1, totalW - leftW);
+  const int rightW = (std::max)(1, totalW - leftW);
   m_applyingDynamicSplit = true;
   if (m_rawLogView && m_rawLogView->isHidden()) m_rawLogView->setVisible(true);
   m_contentSplitter->setSizes({leftW, rightW});
@@ -288,7 +321,7 @@ void BuildDiagnosticsDockWidget::showStatusDiagnostic(const QString& statusText,
   applyFilter();
   applyDynamicSplitterProportions();
   if (m_statusLabel) m_statusLabel->setText(statusText);
-  emit diagnosticsUpdated(m_allDiagnostics);
+  emit diagnosticsUpdated(this->diagnostics());
 }
 
 bool BuildDiagnosticsDockWidget::reconfigureProject(const QString& targetPath) {
@@ -325,13 +358,11 @@ bool BuildDiagnosticsDockWidget::reconfigureProject(const QString& targetPath) {
 void BuildDiagnosticsDockWidget::clearDiagnostics() {
   m_parser.clear();
   m_allDiagnostics.clear();
-  m_errorCount = 0;
-  m_warningCount = 0;
-  if (m_table) m_table->setRowCount(0);
   if (m_rawLogView) m_rawLogView->clear();
   updateSummaryCounts();
+  applyFilter();
   applyDynamicSplitterProportions();
-  emit diagnosticsUpdated({});
+  emit diagnosticsUpdated(this->diagnostics());
 }
 
 void BuildDiagnosticsDockWidget::startBuildCommand(const core::BuildCommandSpec& spec, const QString& statusLabel) {
@@ -363,13 +394,15 @@ void BuildDiagnosticsDockWidget::startBuildCommand(const core::BuildCommandSpec&
   if (!spec.workingDirectory.isEmpty()) proc->setWorkingDirectory(spec.workingDirectory);
 
   connect(proc, &QProcess::readyReadStandardOutput, this, [this, proc]() {
-    if (proc) handleProcessOutput(QString::fromUtf8(proc->readAllStandardOutput()));
+    if (proc && proc == m_process) handleProcessOutput(QString::fromUtf8(proc->readAllStandardOutput()));
   });
-  connect(proc, &QProcess::errorOccurred, this, [this](QProcess::ProcessError err) {
-    if (err == QProcess::FailedToStart) finishBuild(-1, QProcess::CrashExit, true);
+  connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError err) {
+    if (proc == m_process && err == QProcess::FailedToStart) finishBuild(-1, QProcess::CrashExit, true);
   });
   connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
-          [this](int code, QProcess::ExitStatus status) { finishBuild(code, status, false); });
+          [this, proc](int code, QProcess::ExitStatus status) {
+            if (proc == m_process) finishBuild(code, status, false);
+          });
 
   updateRunningUiState(true);
   const QString lbl = statusLabel.isEmpty() ? tr("Building...") : statusLabel;
@@ -384,10 +417,23 @@ void BuildDiagnosticsDockWidget::startBuildCommand(const core::BuildCommandSpec&
 }
 
 void BuildDiagnosticsDockWidget::cancelBuild() {
-  if (m_process && m_process->state() != QProcess::NotRunning) {
-    m_process->kill();
+  if (!m_process) return;
+  QProcess* proc = m_process.data();
+  m_process.clear();
+  m_buildSettled = true;
+  proc->disconnect(this);
+  if (proc->state() != QProcess::NotRunning) {
+    connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), proc, &QObject::deleteLater);
+    connect(proc, &QProcess::errorOccurred, proc, [proc](QProcess::ProcessError) {
+      if (proc->state() == QProcess::NotRunning) proc->deleteLater();
+    });
+    proc->kill();
     if (m_statusLabel) m_statusLabel->setText(tr("Cancelled"));
+  } else {
+    proc->deleteLater();
   }
+  updateRunningUiState(false);
+  emit buildFinished(false, -1, m_activeSpec);
 }
 
 void BuildDiagnosticsDockWidget::handleProcessOutput(const QString& chunk) {
@@ -402,7 +448,7 @@ void BuildDiagnosticsDockWidget::handleProcessOutput(const QString& chunk) {
     updateSummaryCounts();
     applyFilter();
     if (prevCount == 0 && !m_allDiagnostics.isEmpty()) applyDynamicSplitterProportions();
-    emit diagnosticsUpdated(m_allDiagnostics);
+    emit diagnosticsUpdated(this->diagnostics());
   }
 }
 
@@ -421,7 +467,7 @@ void BuildDiagnosticsDockWidget::finishBuild(int exitCode, QProcess::ExitStatus 
   updateSummaryCounts();
   applyFilter();
   applyDynamicSplitterProportions();
-  emit diagnosticsUpdated(m_allDiagnostics);
+  emit diagnosticsUpdated(this->diagnostics());
 
   const bool ok = (!failedToStart && exitStatus == QProcess::NormalExit && exitCode == 0);
   if (m_statusLabel) {
@@ -435,7 +481,11 @@ void BuildDiagnosticsDockWidget::updateRunningUiState(bool running) {
   if (m_rebuildBtn) m_rebuildBtn->setEnabled(!running);
   if (m_reconfigureBtn) m_reconfigureBtn->setEnabled(!running);
   if (m_cleanBtn) m_cleanBtn->setEnabled(!running);
-  if (m_cancelBtn) m_cancelBtn->setEnabled(running);
+  if (m_cancelBtn) {
+    m_cancelBtn->setEnabled(running);
+    m_cancelBtn->setToolTip(running ? tr("Cancel the currently running build")
+                                    : tr("Cancel the active build (disabled while idle)"));
+  }
 }
 
 QVector<core::CompilerDiagnostic> BuildDiagnosticsDockWidget::diagnostics() const {
@@ -473,6 +523,7 @@ void BuildDiagnosticsDockWidget::applyFilter() {
   if (!m_table) return;
   const QString needle = m_textFilterEdit ? m_textFilterEdit->text().trimmed() : QString();
   m_table->setRowCount(0);
+  const auto pal = core::ThemeManager::activePalette();
   const auto combined = diagnostics();
   for (const auto& d : combined) {
     if (m_severityFilter == SeverityFilter::ErrorsOnly && d.severity != core::DiagnosticSeverity::Error) continue;
@@ -487,11 +538,21 @@ void BuildDiagnosticsDockWidget::applyFilter() {
                                 ? tr("Error")
                                 : (d.severity == core::DiagnosticSeverity::Warning ? tr("Warning") : tr("Note"));
     auto* sevItem = new QTableWidgetItem(sevText);
+    const QColor sevColor = (d.severity == core::DiagnosticSeverity::Error)
+                                ? QColor(pal.errorHex)
+                                : (d.severity == core::DiagnosticSeverity::Warning
+                                       ? QColor(pal.warningHex)
+                                       : QColor(pal.infoHex));
+    sevItem->setForeground(sevColor);
+    QFont sevFont = sevItem->font();
+    sevFont.setBold(d.severity == core::DiagnosticSeverity::Error ||
+                    d.severity == core::DiagnosticSeverity::Warning);
+    sevItem->setFont(sevFont);
     auto* fileItem = new QTableWidgetItem(QFileInfo(d.filePath).fileName().isEmpty() ? d.filePath : QFileInfo(d.filePath).fileName());
     fileItem->setData(Qt::UserRole, d.filePath);
     fileItem->setToolTip(d.filePath);
     auto* lineItem = new QTableWidgetItem(QString::number(d.line));
-    lineItem->setData(Qt::UserRole, std::max(0, d.column - 1));
+    lineItem->setData(Qt::UserRole, (std::max)(0, d.column - 1));
     auto* msgItem = new QTableWidgetItem(d.message);
     msgItem->setToolTip(d.message);
     m_table->setItem(row, 0, sevItem);
@@ -554,6 +615,7 @@ void BuildDiagnosticsDockWidget::reloadStyle() {
           " QSplitter#buildContentSplitter::handle:hover { background: %9; }")
           .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.headerHex, uiStack, codeStack, uiPtStr, codePtStr, pal.accentHex) +
       btnQss + sevBtnQss);
+  applyFilter();
 }
 
 }  // namespace gridlock::ui

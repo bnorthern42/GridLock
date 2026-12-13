@@ -31,39 +31,42 @@ namespace {
 
 [[nodiscard]] QColor resolve_virt_hl_color(const std::string& hl_group,
                                            const EditorViewportPalette& palette) {
-  QColor fg = palette.virtual_text_fg;
-  if (!hl_group.empty()) {
-    const QString key =
-        QString::fromUtf8(hl_group.data(), static_cast<qsizetype>(hl_group.size()));
-    const QColor parsed(key);
-    if (parsed.isValid()) {
-      fg = parsed;
-    } else if (key.compare(QLatin1String("Keyword"), Qt::CaseInsensitive) == 0 ||
-               key.compare(QLatin1String("Statement"), Qt::CaseInsensitive) == 0) {
-      fg = QColor(QStringLiteral("#cba6f7"));
-    } else if (key.compare(QLatin1String("String"), Qt::CaseInsensitive) == 0) {
-      fg = QColor(QStringLiteral("#a6e3a1"));
-    } else if (key.compare(QLatin1String("Number"), Qt::CaseInsensitive) == 0 ||
-               key.compare(QLatin1String("Constant"), Qt::CaseInsensitive) == 0) {
-      fg = QColor(QStringLiteral("#fab387"));
-    } else if (key.compare(QLatin1String("Function"), Qt::CaseInsensitive) == 0 ||
-               key.compare(QLatin1String("Identifier"), Qt::CaseInsensitive) == 0) {
-      fg = QColor(QStringLiteral("#89b4fa"));
-    } else if (key.compare(QLatin1String("Type"), Qt::CaseInsensitive) == 0) {
-      fg = QColor(QStringLiteral("#f9e2af"));
-    } else if (key.compare(QLatin1String("Error"), Qt::CaseInsensitive) == 0 ||
-               key.compare(QLatin1String("DiagnosticError"), Qt::CaseInsensitive) == 0) {
-      fg = QColor(QStringLiteral("#f38ba8"));
-    } else if (key.compare(QLatin1String("Warning"), Qt::CaseInsensitive) == 0 ||
-               key.compare(QLatin1String("DiagnosticWarn"), Qt::CaseInsensitive) == 0) {
-      fg = QColor(QStringLiteral("#f9e2af"));
-    } else if (key.compare(QLatin1String("Info"), Qt::CaseInsensitive) == 0 ||
-               key.compare(QLatin1String("Hint"), Qt::CaseInsensitive) == 0) {
-      fg = QColor(QStringLiteral("#94e2d5"));
-    }
+  const bool is_dark = palette.background.lightness() < 128;
+  auto pick = [](const QColor& custom, const char* dark_hex, const char* light_hex, bool dark) {
+    return custom.isValid() ? custom : QColor(QLatin1String(dark ? dark_hex : light_hex));
+  };
+  if (hl_group.empty()) {
+    return (!is_dark && palette.virtual_text_fg == QColor(0x94, 0xA3, 0xB8))
+               ? QColor(QStringLiteral("#475569"))
+               : palette.virtual_text_fg;
   }
-  fg.setAlpha(std::min(fg.alpha(), 190));
-  return fg;
+  const QString key = QString::fromUtf8(hl_group.data(), static_cast<qsizetype>(hl_group.size()));
+  if (const QColor parsed(key); parsed.isValid()) return parsed;
+  if (key.compare(QLatin1String("Keyword"), Qt::CaseInsensitive) == 0 ||
+      key.compare(QLatin1String("Statement"), Qt::CaseInsensitive) == 0)
+    return pick(palette.virt_keyword_fg, "#c4b5fd", "#6d28d9", is_dark);
+  if (key.compare(QLatin1String("String"), Qt::CaseInsensitive) == 0)
+    return pick(palette.virt_string_fg, "#86efac", "#15803d", is_dark);
+  if (key.compare(QLatin1String("Number"), Qt::CaseInsensitive) == 0 ||
+      key.compare(QLatin1String("Constant"), Qt::CaseInsensitive) == 0)
+    return pick(palette.virt_number_fg, "#fdba74", "#b45309", is_dark);
+  if (key.compare(QLatin1String("Function"), Qt::CaseInsensitive) == 0 ||
+      key.compare(QLatin1String("Identifier"), Qt::CaseInsensitive) == 0)
+    return pick(palette.virt_function_fg, "#93c5fd", "#1d4ed8", is_dark);
+  if (key.compare(QLatin1String("Type"), Qt::CaseInsensitive) == 0)
+    return pick(palette.virt_type_fg, "#fde047", "#92400e", is_dark);
+  if (key.compare(QLatin1String("Error"), Qt::CaseInsensitive) == 0 ||
+      key.compare(QLatin1String("DiagnosticError"), Qt::CaseInsensitive) == 0)
+    return pick(palette.virt_error_fg, "#fca5a5", "#b91c1c", is_dark);
+  if (key.compare(QLatin1String("Warning"), Qt::CaseInsensitive) == 0 ||
+      key.compare(QLatin1String("DiagnosticWarn"), Qt::CaseInsensitive) == 0)
+    return pick(palette.virt_warning_fg, "#fcd34d", "#92400e", is_dark);
+  if (key.compare(QLatin1String("Info"), Qt::CaseInsensitive) == 0 ||
+      key.compare(QLatin1String("Hint"), Qt::CaseInsensitive) == 0)
+    return pick(palette.virt_info_fg, "#67e8f9", "#0e7490", is_dark);
+  return (!is_dark && palette.virtual_text_fg == QColor(0x94, 0xA3, 0xB8))
+             ? QColor(QStringLiteral("#475569"))
+             : palette.virtual_text_fg;
 }
 
 }  // namespace
@@ -99,6 +102,9 @@ void EditorViewport::set_buffer(core::editor::BufferEngine* buffer) {
   m_buffer = buffer;
   m_layoutCache.set_buffer(m_buffer);
   m_maxKnownWidthPx = 0.0;
+  m_stickyCacheValid = false;
+  m_stickyScopesValid = false;
+  m_cachedStickyScopes.clear();
 
   if (m_buffer != nullptr) {
     m_layoutCache.set_tab_width(m_buffer->tab_width());
@@ -107,6 +113,7 @@ void EditorViewport::set_buffer(core::editor::BufferEngine* buffer) {
   }
 
   update_scrollbars();
+  refresh_sticky_headers();
   refresh_blink_state();
   viewport()->update();
 }
@@ -116,6 +123,7 @@ void EditorViewport::set_editor_font(const QFont& font) {
   m_layoutCache.set_font(font);
   m_maxKnownWidthPx = 0.0;
   update_scrollbars();
+  refresh_sticky_headers();
   viewport()->update();
 }
 
@@ -124,8 +132,8 @@ void EditorViewport::set_palette_colors(const EditorViewportPalette& palette) {
   viewport()->update();
 }
 
-void EditorViewport::set_caret_blink_interval(int interval_ms) {
-  m_blinkIntervalMs = interval_ms;
+void EditorViewport::set_caret_blink_interval(std::chrono::milliseconds interval) {
+  m_blinkInterval = interval;
   refresh_blink_state();
 }
 
@@ -159,7 +167,7 @@ size_t EditorViewport::point_to_byte(QPoint pos) const {
 
 QRect EditorViewport::byte_to_cursor_rect(size_t byte_offset) const {
   const qreal line_h = m_layoutCache.line_height();
-  const int caret_h = std::max(1, static_cast<int>(std::round(line_h)));
+  const int caret_h = (std::max)(1, static_cast<int>(std::round(line_h)));
   if (m_buffer == nullptr) {
     return QRect(static_cast<int>(std::round(m_leftPaddingPx)),
                  static_cast<int>(std::round(m_topPaddingPx)), 2, caret_h);
@@ -176,10 +184,10 @@ QRect EditorViewport::byte_to_cursor_rect(size_t byte_offset) const {
     const core::editor::LineRange lr = m_buffer->line_range(pt.line);
     const qreal space_w = std::max<qreal>(6.0, m_layoutCache.space_advance());
     if (byte_offset < lr.content_end_byte) {
-      const size_t next_b = std::min(lr.content_end_byte,
+      const size_t next_b = (std::min)(lr.content_end_byte,
                                      m_buffer->piece_table().next_codepoint_offset(byte_offset));
       const qreal x_nxt = m_layoutCache.utf8_byte_to_x(pt.line, next_b - lr.start_byte);
-      caret_w = std::max(static_cast<int>(std::round(space_w)),
+      caret_w = (std::max)(static_cast<int>(std::round(space_w)),
                          static_cast<int>(std::round(x_nxt - x_col)));
     } else {
       caret_w = static_cast<int>(std::round(space_w));
@@ -192,10 +200,9 @@ QRect EditorViewport::byte_to_cursor_rect(size_t byte_offset) const {
 }
 
 void EditorViewport::ensure_primary_caret_visible() {
-  if (m_buffer == nullptr) {
-    return;
-  }
+  if (m_buffer == nullptr) return;
   update_scrollbars();
+  refresh_sticky_headers();
 
   const size_t caret_byte = active_selections().primary().active_byte;
   const core::editor::TextPoint pt = m_buffer->offset_to_point(caret_byte);
@@ -206,9 +213,19 @@ void EditorViewport::ensure_primary_caret_visible() {
   const qreal caret_x = m_leftPaddingPx + m_layoutCache.utf8_byte_to_x(pt.line, pt.column);
 
   const int cur_v = verticalScrollBar()->value();
-  const int vp_h = std::max(1, viewport()->height());
-  if (caret_top < static_cast<qreal>(cur_v)) {
-    verticalScrollBar()->setValue(std::max(0, static_cast<int>(std::floor(caret_top))));
+  const int vp_h = (std::max)(1, viewport()->height());
+  auto clamped_sticky_h = [&]() {
+    return (std::min)(sticky_header_height_px(),
+                      (std::max)(0, vp_h - static_cast<int>(std::ceil(line_h))));
+  };
+  const int sticky_h = clamped_sticky_h();
+  if (caret_top < static_cast<qreal>(cur_v + sticky_h)) {
+    verticalScrollBar()->setValue((std::max)(0, static_cast<int>(std::floor(caret_top)) - sticky_h));
+    const int post_sticky_h = clamped_sticky_h();
+    if (caret_top < static_cast<qreal>(verticalScrollBar()->value() + post_sticky_h)) {
+      verticalScrollBar()->setValue(
+          (std::max)(0, static_cast<int>(std::floor(caret_top)) - post_sticky_h));
+    }
   } else if (caret_bottom > static_cast<qreal>(cur_v + vp_h)) {
     verticalScrollBar()->setValue(
         std::clamp(static_cast<int>(std::ceil(caret_bottom)) - vp_h, 0,
@@ -216,11 +233,11 @@ void EditorViewport::ensure_primary_caret_visible() {
   }
 
   const int cur_h = horizontalScrollBar()->value();
-  const int vp_w = std::max(1, viewport()->width());
+  const int vp_w = (std::max)(1, viewport()->width());
   const qreal margin_x = std::min<qreal>(24.0, static_cast<qreal>(vp_w) * 0.2);
   if (caret_x < static_cast<qreal>(cur_h) + m_leftPaddingPx) {
     horizontalScrollBar()->setValue(
-        std::max(0, static_cast<int>(std::floor(caret_x - m_leftPaddingPx))));
+        (std::max)(0, static_cast<int>(std::floor(caret_x - m_leftPaddingPx))));
   } else if (caret_x + margin_x > static_cast<qreal>(cur_h + vp_w)) {
     horizontalScrollBar()->setValue(
         std::clamp(static_cast<int>(std::ceil(caret_x + margin_x)) - vp_w, 0,
@@ -228,33 +245,24 @@ void EditorViewport::ensure_primary_caret_visible() {
   }
 }
 
-size_t EditorViewport::first_visible_line() const noexcept {
-  if (m_buffer == nullptr || m_buffer->line_count() == 0) {
-    return 0;
-  }
+size_t EditorViewport::first_visible_line() const {
+  if (m_buffer == nullptr || m_buffer->line_count() == 0) return 0;
   const qreal line_h = m_layoutCache.line_height();
   const qreal top_doc =
       std::max<qreal>(0.0, static_cast<qreal>(verticalScrollBar()->value()) - m_topPaddingPx);
-  const size_t vis_row = static_cast<size_t>(std::floor(top_doc / line_h));
-  return visual_row_to_buffer_line(vis_row);
+  return visual_row_to_buffer_line(static_cast<size_t>(std::floor(top_doc / line_h)));
 }
 
-size_t EditorViewport::last_visible_line() const noexcept {
-  if (m_buffer == nullptr || m_buffer->line_count() == 0) {
-    return 0;
-  }
+size_t EditorViewport::last_visible_line() const {
+  if (m_buffer == nullptr || m_buffer->line_count() == 0) return 0;
   const qreal line_h = m_layoutCache.line_height();
   const qreal bottom_doc = std::max<qreal>(
       0.0, static_cast<qreal>(verticalScrollBar()->value() + viewport()->height()) - m_topPaddingPx);
-  const size_t vis_row = static_cast<size_t>(std::floor(bottom_doc / line_h));
-  return visual_row_to_buffer_line(vis_row);
+  return visual_row_to_buffer_line(static_cast<size_t>(std::floor(bottom_doc / line_h)));
 }
 
 size_t EditorViewport::buffer_line_to_visual_row(size_t zero_based_line) const {
-  if (m_buffer == nullptr) {
-    return zero_based_line;
-  }
-  return m_buffer->buffer_line_to_visual_row(zero_based_line);
+  return (m_buffer == nullptr) ? zero_based_line : m_buffer->buffer_line_to_visual_row(zero_based_line);
 }
 
 size_t EditorViewport::visual_row_to_buffer_line(size_t visual_row,
@@ -274,9 +282,8 @@ size_t EditorViewport::total_visual_rows() const noexcept {
 
 void EditorViewport::refresh_virtual_layout() {
   update_scrollbars();
-  if (viewport() != nullptr) {
-    viewport()->update();
-  }
+  refresh_sticky_headers();
+  if (viewport() != nullptr) viewport()->update();
 }
 
 void EditorViewport::paintEvent(QPaintEvent* event) {
@@ -301,9 +308,9 @@ void EditorViewport::paintEvent(QPaintEvent* event) {
   const size_t first_vis_row = static_cast<size_t>(std::floor(paint_top_doc / line_h));
   const size_t last_vis_row = static_cast<size_t>(std::floor(paint_bot_doc / line_h));
   const size_t first_line =
-      std::min(visual_row_to_buffer_line(first_vis_row), total_lines - 1);
+      (std::min)(visual_row_to_buffer_line(first_vis_row), total_lines - 1);
   const size_t last_line =
-      std::min(visual_row_to_buffer_line(last_vis_row), total_lines - 1);
+      (std::min)(visual_row_to_buffer_line(last_vis_row), total_lines - 1);
 
   auto line_y_vp = [&](size_t line) -> qreal {
     const size_t vis_row = buffer_line_to_visual_row(line);
@@ -337,8 +344,8 @@ void EditorViewport::paintEvent(QPaintEvent* event) {
     if (end_pt.line < first_line || start_pt.line > last_line) {
       continue;
     }
-    const size_t vis_lo = std::max(start_pt.line, first_line);
-    const size_t vis_hi = std::min(end_pt.line, last_line);
+    const size_t vis_lo = (std::max)(start_pt.line, first_line);
+    const size_t vis_hi = (std::min)(end_pt.line, last_line);
     for (size_t ln = vis_lo; ln <= vis_hi; ++ln) {
       const core::editor::LineRange lr = m_buffer->line_range(ln);
       const qreal x0 = (ln == start_pt.line) ? m_layoutCache.utf8_byte_to_x(ln, start_pt.column) : 0.0;
@@ -437,8 +444,8 @@ void EditorViewport::paintEvent(QPaintEvent* event) {
   if (width_grew) {
     const int content_w =
         static_cast<int>(std::ceil(m_leftPaddingPx + m_maxKnownWidthPx + m_rightPaddingPx));
-    const int vp_w = std::max(1, viewport()->width());
-    const int new_max = std::max(0, content_w - vp_w);
+    const int vp_w = (std::max)(1, viewport()->width());
+    const int new_max = (std::max)(0, content_w - vp_w);
     if (new_max > horizontalScrollBar()->maximum()) {
       horizontalScrollBar()->setRange(0, new_max);
     }
@@ -491,13 +498,18 @@ void EditorViewport::set_max_sticky_lines(size_t max_lines) {
 
 void EditorViewport::refresh_sticky_headers() {
   constexpr size_t kStickyMaxBytes = 2 * 1024 * 1024;
-  if (!m_stickyScrollEnabled || m_buffer == nullptr || m_buffer->line_count() == 0 ||
-      m_buffer->byte_length() >= kStickyMaxBytes) {
-    m_activeStickyHeaders.clear();
-    return;
+  if (!m_stickyScrollEnabled || m_buffer == nullptr || m_buffer->line_count() == 0 || m_buffer->byte_length() >= kStickyMaxBytes) {
+    m_activeStickyHeaders.clear(); m_cachedStickyScopes.clear(); m_stickyScopesValid = false; m_stickyCacheValid = false; return;
   }
-  m_activeStickyHeaders = core::editor::StickyScopeResolver::resolve(
-      m_buffer->piece_table(), first_visible_line(), m_maxStickyLines);
+  const uint64_t rev = m_buffer->revision();
+  const size_t firstLn = first_visible_line();
+  if (m_stickyCacheValid && m_stickyCacheRevision == rev && m_stickyCacheFirstLine == firstLn && m_stickyCacheMaxLines == m_maxStickyLines) return;
+  if (!m_stickyScopesValid || m_stickyScopesRevision != rev) {
+    m_cachedStickyScopes = core::editor::StickyScopeResolver::extract_scopes(m_buffer->piece_table());
+    m_stickyScopesRevision = rev; m_stickyScopesValid = true;
+  }
+  m_activeStickyHeaders = core::editor::StickyScopeResolver::resolve_from_scopes(m_buffer->piece_table(), m_cachedStickyScopes, firstLn, m_maxStickyLines);
+  m_stickyCacheRevision = rev; m_stickyCacheFirstLine = firstLn; m_stickyCacheMaxLines = m_maxStickyLines; m_stickyCacheValid = true;
 }
 
 void EditorViewport::scrollContentsBy(int dx, int dy) {
@@ -520,23 +532,28 @@ bool EditorViewport::handle_sticky_header_click(QPoint vp_pos) {
     return false;
   }
   const qreal line_h = std::max<qreal>(1.0, m_layoutCache.line_height());
-  const size_t row = std::min(static_cast<size_t>(std::floor(vp_pos.y() / line_h)),
+  const size_t row = (std::min)(static_cast<size_t>(std::floor(vp_pos.y() / line_h)),
                               m_activeStickyHeaders.size() - 1);
   const size_t target_line = m_activeStickyHeaders[row].line;
   if (target_line >= m_buffer->line_count()) return false;
 
+  const size_t target_vis_row = buffer_line_to_visual_row(target_line);
   const int target_y =
-      static_cast<int>(std::floor(m_topPaddingPx + static_cast<qreal>(target_line) * line_h));
+      static_cast<int>(std::floor(m_topPaddingPx + static_cast<qreal>(target_vis_row) * line_h));
   verticalScrollBar()->setValue(target_y);
-  m_buffer->set_cursor(m_buffer->line_range(target_line).start_byte);
+  const size_t target_byte = m_buffer->line_range(target_line).start_byte;
+  if (m_independentSelections) {
+    m_localSelections.set_single(core::editor::SelectionRange::caret(target_byte));
+  } else {
+    m_buffer->set_cursor(target_byte);
+  }
   emit stickyHeaderClicked(target_line);
   viewport()->update();
   return true;
 }
 
 void EditorViewport::paint_sticky_headers(QPainter& painter) {
-  refresh_sticky_headers();
-  if (m_activeStickyHeaders.empty()) {
+  if (!m_stickyScrollEnabled || m_activeStickyHeaders.empty()) {
     return;
   }
 
@@ -574,10 +591,8 @@ void EditorViewport::paint_sticky_headers(QPainter& painter) {
 }
 
 void EditorViewport::mousePressEvent(QMouseEvent* event) {
-  if (event != nullptr && event->button() == Qt::LeftButton &&
-      handle_sticky_header_click(event->position().toPoint())) {
-    event->accept();
-    return;
+  if (event != nullptr && event->button() == Qt::LeftButton && handle_sticky_header_click(event->position().toPoint())) {
+    event->accept(); return;
   }
   QAbstractScrollArea::mousePressEvent(event);
 }
@@ -585,6 +600,7 @@ void EditorViewport::mousePressEvent(QMouseEvent* event) {
 void EditorViewport::resizeEvent(QResizeEvent* event) {
   QAbstractScrollArea::resizeEvent(event);
   update_scrollbars();
+  refresh_sticky_headers();
 }
 
 void EditorViewport::wheelEvent(QWheelEvent* event) {
@@ -640,9 +656,7 @@ const core::editor::SelectionSet& EditorViewport::active_selections() const noex
 
 void EditorViewport::push_local_selections_to_engine() {
   if (!m_independentSelections || m_buffer == nullptr) return;
-  const auto rs = m_localSelections.ranges();
-  m_buffer->set_selections(std::vector<core::editor::SelectionRange>(rs.begin(), rs.end()),
-                           m_localSelections.primary_index());
+  m_buffer->sync_pane_selections(m_localSelections);
 }
 
 void EditorViewport::pull_local_selections_from_engine() {
@@ -661,7 +675,7 @@ void EditorViewport::handle_buffer_change(const core::editor::BufferChangeEvent&
           off = d.new_end_byte;
         }
       }
-      return std::min(off, m_buffer->byte_length());
+      return (std::min)(off, m_buffer->byte_length());
     };
     const auto rs = m_localSelections.ranges();
     std::vector<core::editor::SelectionRange> shifted;
@@ -676,12 +690,18 @@ void EditorViewport::handle_buffer_change(const core::editor::BufferChangeEvent&
 
   m_layoutCache.set_tab_width(m_buffer != nullptr ? m_buffer->tab_width() : 4);
   m_layoutCache.invalidate_for_change(event);
-  m_maxKnownWidthPx = std::max(m_maxKnownWidthPx, m_layoutCache.max_cached_width());
+  m_maxKnownWidthPx = (std::max)(m_maxKnownWidthPx, m_layoutCache.max_cached_width());
   update_scrollbars();
+  const int prevStickyH = sticky_header_height_px();
+  refresh_sticky_headers();
+  const int nextStickyH = sticky_header_height_px();
+  if (prevStickyH > 0 || nextStickyH > 0) {
+    viewport()->update(QRect(0, 0, viewport()->width(), (std::max)(prevStickyH, nextStickyH) + 6));
+  }
 
   m_caretVisible = true;
   if (m_blinkTimer.isActive()) {
-    m_blinkTimer.start(m_blinkIntervalMs);
+    m_blinkTimer.start(m_blinkInterval);
   }
 
   if (event.deltas.empty()) {
@@ -693,8 +713,8 @@ void EditorViewport::handle_buffer_change(const core::editor::BufferChangeEvent&
   size_t min_line = event.deltas.front().start_point.line;
   size_t max_line = event.deltas.front().new_end_point.line;
   for (const auto& d : event.deltas) {
-    min_line = std::min(min_line, d.start_point.line);
-    max_line = std::max(max_line, d.new_end_point.line);
+    min_line = (std::min)(min_line, d.start_point.line);
+    max_line = (std::max)(max_line, d.new_end_point.line);
     if (d.old_end_point.line != d.new_end_point.line) {
       line_count_changed = true;
     }
@@ -703,7 +723,7 @@ void EditorViewport::handle_buffer_change(const core::editor::BufferChangeEvent&
   const qreal line_h = m_layoutCache.line_height();
   const int scroll_y = verticalScrollBar()->value();
   const size_t min_vis = buffer_line_to_visual_row(min_line);
-  const int top_px = std::max(
+  const int top_px = (std::max)(
       0, static_cast<int>(std::floor(m_topPaddingPx + static_cast<qreal>(min_vis) * line_h)) -
              scroll_y);
 
@@ -715,7 +735,7 @@ void EditorViewport::handle_buffer_change(const core::editor::BufferChangeEvent&
   }
 
   const size_t max_vis = buffer_line_to_visual_row(max_line) + 1;
-  const int bot_px = std::min(
+  const int bot_px = (std::min)(
       viewport()->height(),
       static_cast<int>(std::ceil(m_topPaddingPx + static_cast<qreal>(max_vis) * line_h)) -
           scroll_y);
@@ -726,35 +746,35 @@ void EditorViewport::handle_buffer_change(const core::editor::BufferChangeEvent&
 }
 
 void EditorViewport::update_scrollbars() {
-  const int vp_h = std::max(1, viewport()->height());
-  const int vp_w = std::max(1, viewport()->width());
+  const int vp_h = (std::max)(1, viewport()->height());
+  const int vp_w = (std::max)(1, viewport()->width());
   const qreal line_h = m_layoutCache.line_height();
 
   const size_t rows = (m_buffer != nullptr) ? m_buffer->total_visual_rows() : 1;
   const int content_h =
       static_cast<int>(std::ceil(m_topPaddingPx + static_cast<qreal>(rows) * line_h + m_bottomPaddingPx));
   verticalScrollBar()->setPageStep(vp_h);
-  verticalScrollBar()->setSingleStep(std::max(1, static_cast<int>(std::round(line_h / 3.0))));
-  verticalScrollBar()->setRange(0, std::max(0, content_h - vp_h));
+  verticalScrollBar()->setSingleStep((std::max)(1, static_cast<int>(std::round(line_h / 3.0))));
+  verticalScrollBar()->setRange(0, (std::max)(0, content_h - vp_h));
 
-  m_maxKnownWidthPx = std::max(m_maxKnownWidthPx, m_layoutCache.max_cached_width());
+  m_maxKnownWidthPx = (std::max)(m_maxKnownWidthPx, m_layoutCache.max_cached_width());
   const int content_w =
       static_cast<int>(std::ceil(m_leftPaddingPx + m_maxKnownWidthPx + m_rightPaddingPx));
   horizontalScrollBar()->setPageStep(vp_w);
   horizontalScrollBar()->setSingleStep(
-      std::max(1, static_cast<int>(std::round(m_layoutCache.space_advance()))));
-  horizontalScrollBar()->setRange(0, std::max(0, content_w - vp_w));
+      (std::max)(1, static_cast<int>(std::round(m_layoutCache.space_advance()))));
+  horizontalScrollBar()->setRange(0, (std::max)(0, content_w - vp_w));
 }
 
 void EditorViewport::refresh_blink_state() {
-  if (m_reducedMotion || m_blinkIntervalMs <= 0 || is_offscreen_qpa() || !hasFocus() ||
+  if (m_reducedMotion || m_blinkInterval <= std::chrono::milliseconds::zero() || is_offscreen_qpa() || !hasFocus() ||
       m_buffer == nullptr) {
     m_blinkTimer.stop();
     m_caretVisible = true;
     return;
   }
   m_caretVisible = true;
-  m_blinkTimer.start(m_blinkIntervalMs);
+  m_blinkTimer.start(m_blinkInterval);
 }
 
 void EditorViewport::repaint_carets() {

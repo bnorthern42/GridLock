@@ -23,25 +23,25 @@ bool validateSafeDebuggerInput(const QString& rawInput);
 /** @brief Escapes backslashes, quotes, and control characters for GDB/MI string literals. */
 QString escapeGdbMiString(const QString& str) {
   QString res;
-  for (int i = 0; i < str.length(); ++i) {
-    const QChar c = str[i];
-    if (c == '\\') res += "\\\\";
-    else if (c == '"') res += "\\\"";
-    else if (c == '\n') res += "\\n";
-    else if (c == '\r') res += "\\r";
-    else if (c == '\t') res += "\\t";
-    else res += c;
+  for (int i = 0; i < str.size(); ++i) {
+    const char16_t c = str[i].unicode();
+    if (c == u'\\') res += "\\\\";
+    else if (c == u'"') res += "\\\"";
+    else if (c == u'\n') res += "\\n";
+    else if (c == u'\r') res += "\\r";
+    else if (c == u'\t') res += "\\t";
+    else res += QChar(c);
   }
   return "\"" + res + "\"";
 }
 
 /** @brief Builds a GDB/MI `-break-insert` command string for quoted/escaped `file:line`, optional condition, ignoreCount, `-t`, and `-d`. */
 QString buildBreakInsertCmd(const QString& file, int line, const QString& condition,
-                            int ignoreCount = 0, bool temporary = false, bool disabled = false) {
-  const QString loc = escapeGdbMiString(QStringLiteral("%1:%2").arg(file).arg(line));
+                            int ignoreCount = 0, core::BreakInsertFlags insertFlags = core::BreakInsertFlag::None) {
+  const QString loc = escapeGdbMiString(QStringLiteral("%1:%2").arg(file, QString::number(line)));
   const QString flags = QStringLiteral("%1%2%3")
-                            .arg(temporary ? QStringLiteral("-t ") : QString(),
-                                 disabled ? QStringLiteral("-d ") : QString(),
+                            .arg(insertFlags.testFlag(core::BreakInsertFlag::Temporary) ? QStringLiteral("-t ") : QString(),
+                                 insertFlags.testFlag(core::BreakInsertFlag::Disabled) ? QStringLiteral("-d ") : QString(),
                                  ignoreCount > 0 ? QStringLiteral("-i %1 ").arg(ignoreCount) : QString());
   if (!condition.trimmed().isEmpty()) {
     return QStringLiteral("-break-insert %1-c %2 %3\n")
@@ -83,7 +83,10 @@ void GdbRankCoordinator::setBreakpoint(const QString& file, int line, const QStr
                                   extra.enabled, extra.temporary, extra.commands, tempRanks, QString(), true});
   const QString locFull = QString("%1:%2").arg(file).arg(line);
   const QString locBase = QString("%1:%2").arg(QFileInfo(file).fileName()).arg(line);
-  const QString cmd = detail::buildBreakInsertCmd(file, line, condition, extra.ignoreCount, extra.temporary, !extra.enabled);
+  core::BreakInsertFlags insertFlags = core::BreakInsertFlag::None;
+  if (extra.temporary) insertFlags |= core::BreakInsertFlag::Temporary;
+  if (!extra.enabled) insertFlags |= core::BreakInsertFlag::Disabled;
+  const QString cmd = detail::buildBreakInsertCmd(file, line, condition, extra.ignoreCount, insertFlags);
   const uint64_t sessionGen = m_sessionGeneration;
   for (size_t i = 0; i < m_processes.size(); ++i) {
     if (m_sessionGeneration != sessionGen) return;
@@ -106,7 +109,7 @@ void GdbRankCoordinator::setBreakpoint(const QString& file, int line, const QStr
 
 void GdbRankCoordinator::configureBreakpointOptions(const QString& file, int line, int ignoreCount, const QString& logMessage) {
   IBackendCoordinator::configureBreakpointOptions(file, line, ignoreCount, logMessage);
-  const int cleanIgn = qMax(0, ignoreCount);
+  const int cleanIgn = (std::max)(0, ignoreCount);
   const QString cleanLog = logMessage.trimmed();
   for (auto& bp : m_pendingBreakpoints) {
     if (bp.file == file && bp.line == line) { bp.ignoreCount = cleanIgn; bp.logMessage = cleanLog; }
@@ -159,8 +162,12 @@ void GdbRankCoordinator::insertTemporaryBreakpoint(const QString& filePath, int 
   QSet<int> remainingRanks;
   for (size_t i = 0; i < m_processes.size(); ++i)
     if (m_processes[i] && (targetRank < 0 || targetRank == static_cast<int>(i))) remainingRanks.insert(static_cast<int>(i));
-  m_pendingBreakpoints.push_back({cleanFile, line, cleanCond, targetRank, 0, QString(), true, true, {}, remainingRanks, QString(), true});
-  const QString cmd = detail::buildBreakInsertCmd(cleanFile, line, cleanCond, 0, true, false);
+  PendingBreakpoint tempBp;
+  tempBp.file = cleanFile; tempBp.line = line; tempBp.condition = cleanCond;
+  tempBp.rankFilter = targetRank; tempBp.enabled = true; tempBp.temporary = true;
+  tempBp.remainingRanks = remainingRanks; tempBp.pending = true;
+  m_pendingBreakpoints.push_back(std::move(tempBp));
+  const QString cmd = detail::buildBreakInsertCmd(cleanFile, line, cleanCond, 0, core::BreakInsertFlag::Temporary);
   const uint64_t sessionGen = m_sessionGeneration;
   for (size_t i = 0; i < m_processes.size(); ++i) {
     if (m_sessionGeneration != sessionGen) return;
@@ -204,36 +211,24 @@ void GdbRankCoordinator::setBreakpointCommands(const QString& filePath, int line
   }
 }
 
-void GdbRankCoordinator::clearBreakpoints() {
-  m_pendingBreakpoints.clear();
-  m_pendingRegexBreakpoints.clear();
-  m_regexCreatedBreakpoints.clear();
-  m_rankTemporaryBkptIds.clear();
-  m_breakpointsCleared = true;
-  const uint64_t sessionGen = m_sessionGeneration;
-  for (size_t i = 0; i < m_processes.size(); ++i) {
-    if (m_sessionGeneration != sessionGen) return;
-    if (m_processes[i]) { m_processes[i]->state.breakpoints.clear(); queueOrWriteCmd(static_cast<int>(i), "-break-delete\n"); }
-  }
-}
-
 void GdbRankCoordinator::registerWatchVariable(const QString& name) {
+  static constexpr size_t kMaxWatchVariables = 512;
   const QString cleanName = name.trimmed();
   if (cleanName.isEmpty() || !detail::validateSafeDebuggerInput(cleanName)) return;
   if (std::find(m_watchVariables.begin(), m_watchVariables.end(), cleanName) == m_watchVariables.end()) {
+    if (m_watchVariables.size() >= kMaxWatchVariables) return;
     m_watchVariables.push_back(cleanName);
   }
-  const int varIdx = static_cast<int>(std::distance(
-      m_watchVariables.begin(), std::find(m_watchVariables.begin(), m_watchVariables.end(), cleanName)));
   const QString quotedName = detail::escapeGdbMiString(cleanName);
   const uint64_t sessionGen = m_sessionGeneration;
   for (size_t i = 0; i < m_processes.size(); ++i) {
     if (m_sessionGeneration != sessionGen) return;
     auto& rp = m_processes[i];
-    const bool stoppedActive = rp && rp->state.currentState == QLatin1String("stopped") &&
+    const bool stoppedActive = rp && rp->state.isStopped() &&
                                ((rp->fifoInFd >= 0) || !rp->process || rp->process->state() == QProcess::Running);
     if (stoppedActive && !m_varNameMap[static_cast<int>(i)].contains(cleanName)) {
-      writeCmd(static_cast<int>(i), QStringLiteral("30%1-var-create - * %2\n").arg(varIdx).arg(quotedName));
+      const int tok = allocateWatchCreateToken(cleanName);
+      writeCmd(static_cast<int>(i), QStringLiteral("%1-var-create - * %2\n").arg(tok).arg(quotedName));
     }
   }
 }
@@ -265,6 +260,7 @@ void GdbRankCoordinator::broadcastBreakpoint(const QString& file, int line, bool
     setProperty("gl_pending_bp_rank_key", QString());
   }
   if (isSet) { setBreakpoint(file, line, condition, resolvedRank); return; }
+  m_breakpointExtras.remove(locStr);
   m_pendingBreakpoints.erase(
       std::remove_if(m_pendingBreakpoints.begin(), m_pendingBreakpoints.end(),
                      [&](const PendingBreakpoint& bp) { return bp.file == file && bp.line == line; }),
@@ -290,7 +286,7 @@ void GdbRankCoordinator::stepAll() {
   const uint64_t sessionGen = m_sessionGeneration;
   for (size_t i = 0; i < m_processes.size(); ++i) {
     if (m_sessionGeneration != sessionGen) return;
-    if (m_processes[i] && m_processes[i]->state.currentState != "running" && m_processes[i]->state.currentState != "exited")
+    if (m_processes[i] && !m_processes[i]->state.isRunning() && !m_processes[i]->state.isExited())
       writeCmd(static_cast<int>(i), "-exec-next\n");
   }
 }
@@ -302,20 +298,18 @@ void GdbRankCoordinator::stepInto(int threadId) {
 
 void GdbRankCoordinator::stepInstruction(int threadId) {
   if (m_processes.empty()) return;
-  const int rankId = std::clamp(threadId - 1, 0, static_cast<int>(m_processes.size()) - 1);
-  if (m_processes[rankId] && m_processes[rankId]->state.currentState != "running" && m_processes[rankId]->state.currentState != "exited")
-    writeCmd(rankId, "-exec-step-instruction\n");
+  dispatchStoppedExecCmd((threadId > 0) ? (threadId - 1) : -1, QStringLiteral("-exec-step-instruction\n"));
 }
 
 void GdbRankCoordinator::dispatchStoppedExecCmd(int rank, const QString& cmd) {
   if (m_processes.empty()) return;
-  const int lo = (rank < 0) ? 0 : qMax(0, rank);
-  const int hi = (rank < 0) ? static_cast<int>(m_processes.size()) - 1 : qMin(rank, static_cast<int>(m_processes.size()) - 1);
+  const int lo = (rank < 0) ? 0 : (std::max)(0, rank);
+  const int hi = (rank < 0) ? static_cast<int>(m_processes.size()) - 1 : (std::min)(rank, static_cast<int>(m_processes.size()) - 1);
   const uint64_t sessionGen = m_sessionGeneration;
   for (int r = lo; r <= hi; ++r) {
     if (m_sessionGeneration != sessionGen) return;
     if (r < static_cast<int>(m_processes.size()) && m_processes[r] &&
-        m_processes[r]->state.currentState != "running" && m_processes[r]->state.currentState != "exited")
+        !m_processes[r]->state.isRunning() && !m_processes[r]->state.isExited())
       writeCmd(r, cmd);
   }
 }
@@ -346,7 +340,7 @@ void GdbRankCoordinator::continueAll() {
     if (rp->resumedInFinalize && rp->state.isFinalizing()) continue;
     rp->probingSiblingFinalize = false;
     rp->resumedInFinalize = false;
-    rp->state.currentState = "running";
+    rp->state.currentState = RankExecutionState::Running;
     rp->state.registers.remove(16);
     rp->state.currentFunction.clear();
     rp->state.currentFile.clear();
@@ -366,7 +360,7 @@ void GdbRankCoordinator::continueExecution(int threadId) {
     if (!rp->state.isRunning() && !rp->state.isExited() && !(rp->resumedInFinalize && rp->state.isFinalizing())) {
       rp->probingSiblingFinalize = false;
       rp->resumedInFinalize = false;
-      rp->state.currentState = "running";
+      rp->state.currentState = RankExecutionState::Running;
       rp->state.registers.remove(16);
       rp->state.currentFunction.clear();
       rp->state.currentFile.clear();
@@ -389,7 +383,7 @@ void GdbRankCoordinator::haltAll() {
 
 void GdbRankCoordinator::pauseFocusedRank(int rankId) {
   if (rankId >= 0 && rankId < static_cast<int>(m_processes.size()) && m_processes[rankId] &&
-      m_processes[rankId]->inferiorPid > 0 && m_processes[rankId]->state.currentState == "running") {
+      m_processes[rankId]->inferiorPid > 0 && m_processes[rankId]->state.isRunning()) {
     ::kill(m_processes[rankId]->inferiorPid, SIGINT);
   }
   writeCmd(rankId, "-exec-interrupt\n");
@@ -398,7 +392,7 @@ void GdbRankCoordinator::pauseFocusedRank(int rankId) {
 void GdbRankCoordinator::requestDisassemblyFallback(int rankId) {
   const uint64_t sessionGen = m_sessionGeneration;
   if (!isRankValidForGen(rankId, sessionGen)) return;
-  if (m_processes[rankId]->state.currentState != "stopped") return;
+  if (!m_processes[rankId]->state.isStopped()) return;
   const QString currentFile = m_processes[rankId]->state.currentFile;
   const int currentLine = m_processes[rankId]->state.currentLine;
   writeCmd(rankId, "-thread-info\n");
@@ -423,8 +417,8 @@ void GdbRankCoordinator::sendDebuggerCommand(int rank, const QString& command) {
   auto sendToSingleRank = [&](int targetRank) {
     if (targetRank < 0 || targetRank >= static_cast<int>(m_processes.size()) || !m_processes[targetRank]) return;
     const bool isInterrupt = (trimmed == QLatin1String("-exec-interrupt") || trimmed == QLatin1String("interrupt"));
-    if (!isInterrupt && m_processes[targetRank]->state.currentState != QLatin1String("stopped")) {
-      const QString st = m_processes[targetRank]->state.currentState;
+    if (!isInterrupt && !m_processes[targetRank]->state.isStopped()) {
+      const QString st = m_processes[targetRank]->state.stateString();
       emit debuggerConsoleOutput(
           targetRank,
           st == QLatin1String("exited")
@@ -453,6 +447,10 @@ void GdbRankCoordinator::setDataWatchpoint(const QString& expression, Watchpoint
       std::remove_if(m_pendingWatchpoints.begin(), m_pendingWatchpoints.end(),
                      [&](const PendingWatchpoint& wp) { return wp.expression == expr && wp.rankFilter == rankFilter; }),
       m_pendingWatchpoints.end());
+  static constexpr size_t kMaxPendingWatchpoints = 256;
+  if (m_pendingWatchpoints.size() >= kMaxPendingWatchpoints) {
+    m_pendingWatchpoints.erase(m_pendingWatchpoints.begin());
+  }
   m_pendingWatchpoints.push_back({expr, mode, rankFilter});
   const QString modeFlag = (mode == WatchpointAccessMode::Read) ? QStringLiteral("-r ")
                            : (mode == WatchpointAccessMode::ReadWrite ? QStringLiteral("-a ") : QString());
@@ -479,7 +477,7 @@ void GdbRankCoordinator::removeDataWatchpoint(const QString& expression) {
 void GdbRankCoordinator::setReverseRecordingEnabled(int rank, bool enabled) {
   const int start = (rank < 0) ? 0 : rank;
   const int end = (rank < 0) ? static_cast<int>(m_processes.size()) - 1 : rank;
-  for (int r = qMax(0, start); r <= end; ++r) {
+  for (int r = (std::max)(0, start); r <= end; ++r) {
     IBackendCoordinator::setReverseRecordingEnabled(r, enabled);
     if (r < static_cast<int>(m_processes.size()) && m_processes[r]) {
       if (enabled) {
@@ -499,22 +497,22 @@ void GdbRankCoordinator::setReverseRecordingEnabled(int rank, bool enabled) {
 bool GdbRankCoordinator::isReverseRecordingEnabled(int rank) const { return IBackendCoordinator::isReverseRecordingEnabled(rank); }
 
 void GdbRankCoordinator::reverseContinue(int rank) {
-  const int r = qMax(0, rank); if (r >= static_cast<int>(m_processes.size()) || !m_processes[r]) return;
+  const int r = (std::max)(0, rank); if (r >= static_cast<int>(m_processes.size()) || !m_processes[r]) return;
   if (!isReverseRecordingEnabled(r)) setReverseRecordingEnabled(r, true);
   writeCmd(r, QStringLiteral("-exec-continue --reverse\n"));
 }
 void GdbRankCoordinator::reverseStepOver(int rank) {
-  const int r = qMax(0, rank); if (r >= static_cast<int>(m_processes.size()) || !m_processes[r]) return;
+  const int r = (std::max)(0, rank); if (r >= static_cast<int>(m_processes.size()) || !m_processes[r]) return;
   if (!isReverseRecordingEnabled(r)) setReverseRecordingEnabled(r, true);
   writeCmd(r, QStringLiteral("-exec-next --reverse\n"));
 }
 void GdbRankCoordinator::reverseStepInto(int rank) {
-  const int r = qMax(0, rank); if (r >= static_cast<int>(m_processes.size()) || !m_processes[r]) return;
+  const int r = (std::max)(0, rank); if (r >= static_cast<int>(m_processes.size()) || !m_processes[r]) return;
   if (!isReverseRecordingEnabled(r)) setReverseRecordingEnabled(r, true);
   writeCmd(r, QStringLiteral("-exec-step --reverse\n"));
 }
 void GdbRankCoordinator::reverseStepInstruction(int rank) {
-  const int r = qMax(0, rank); if (r >= static_cast<int>(m_processes.size()) || !m_processes[r]) return;
+  const int r = (std::max)(0, rank); if (r >= static_cast<int>(m_processes.size()) || !m_processes[r]) return;
   if (!isReverseRecordingEnabled(r)) setReverseRecordingEnabled(r, true);
   writeCmd(r, QStringLiteral("-exec-step-instruction --reverse\n"));
 }
@@ -530,6 +528,12 @@ QString GdbRankCoordinator::buildSanitizedCatchpointCommand(const CatchpointSpec
   if (rawFilter.contains(QChar('\0')) || rawFilter.contains(QLatin1Char('\r')) || rawFilter.contains(QLatin1Char('\n'))) {
     if (errorOut) *errorOut = QStringLiteral("Catchpoint filter cannot contain newline or control characters.");
     return QString();
+  }
+  if (spec.kind == CatchpointSpec::Kind::Fork) {
+    return QStringLiteral("-interpreter-exec console \"catch fork\"\n");
+  }
+  if (spec.kind == CatchpointSpec::Kind::Exec) {
+    return QStringLiteral("-interpreter-exec console \"catch exec\"\n");
   }
   if (spec.kind == CatchpointSpec::Kind::Syscall) {
     static const QRegularExpression kSplitRe(QStringLiteral("[,\\s]+"));
@@ -584,9 +588,12 @@ QVector<CatchpointSpec> GdbRankCoordinator::activeCatchpoints() const {
 }
 
 int GdbRankCoordinator::catchpointGdbIdForRank(int catchpointId, int rankId) const {
+  if (catchpointId == 0) return -1;
   for (const auto& tc : m_trackedCatchpoints) {
-    if (tc.spec.gdbId == catchpointId || tc.handleId == catchpointId || -tc.handleId == catchpointId ||
-        tc.rankGdbIds.values().contains(catchpointId)) {
+    const bool matches = (catchpointId < 0)
+                             ? (-tc.handleId == catchpointId)
+                             : (tc.spec.gdbId == catchpointId || tc.rankGdbIds.values().contains(catchpointId));
+    if (matches) {
       return tc.rankGdbIds.value(rankId, -1);
     }
   }
@@ -607,13 +614,14 @@ void GdbRankCoordinator::bindCatchpointGdbId(int rankId, int handleId, int gdbBk
 
 bool GdbRankCoordinator::handleCatchpointMiTokenRecord(int rankId, int lineTok, const QString& line) {
   if (lineTok <= 0 || !m_pendingCatchpointInstalls.contains(rankId)) return false;
+  static const QRegularExpression kIdRe(QStringLiteral("number=\"(\\d+)\""));
+  static const QRegularExpression kErrMsgRe(QStringLiteral("msg=\"((?:\\\\.|[^\"])*)\""));
   auto& queue = m_pendingCatchpointInstalls[rankId];
   for (int i = 0; i < queue.size(); ++i) {
     if (queue[i].token != lineTok) continue;
     const PendingCatchpointInstall pending = queue.takeAt(i);
     if (pending.cancelled) {
       if (!pending.resolvedFromCreated && !line.contains(QLatin1String("^error"))) {
-        static const QRegularExpression kIdRe(QStringLiteral("number=\"(\\d+)\""));
         if (const auto m = kIdRe.match(line); m.hasMatch()) {
           const int bkptId = m.captured(1).toInt();
           if (bkptId > 0) queueOrWriteCmd(rankId, QStringLiteral("-break-delete %1\n").arg(bkptId));
@@ -622,13 +630,11 @@ bool GdbRankCoordinator::handleCatchpointMiTokenRecord(int rankId, int lineTok, 
       return true;
     }
     if (line.contains(QLatin1String("^error"))) {
-      static const QRegularExpression kErrMsgRe(QStringLiteral("msg=\"((?:\\\\.|[^\"])*)\""));
       const auto em = kErrMsgRe.match(line);
       const QString errTxt = em.hasMatch() ? mi::unescapeMiString(em.captured(1)) : line;
       emit debuggerConsoleOutput(rankId, QStringLiteral("Catchpoint error: ") + errTxt, true);
       return true;
     }
-    static const QRegularExpression kIdRe(QStringLiteral("number=\"(\\d+)\""));
     if (const auto m = kIdRe.match(line); m.hasMatch()) {
       bindCatchpointGdbId(rankId, pending.handleId, m.captured(1).toInt());
     }
@@ -637,13 +643,16 @@ bool GdbRankCoordinator::handleCatchpointMiTokenRecord(int rankId, int lineTok, 
   return false;
 }
 
-void GdbRankCoordinator::setSignalDisposition(const QString& signalName, bool stop, bool print, bool pass) {
+void GdbRankCoordinator::setSignalDisposition(const QString& signalName, SignalDispositionFlags flags) {
   const QString sig = signalName.trimmed().toUpper();
   if (!isValidSignalName(sig)) {
     emit debuggerConsoleOutput(0, QStringLiteral("Rejected invalid signal name: %1").arg(signalName), true);
     return;
   }
-  SignalDisposition disp = m_signalDispositions.value(sig, {sig, stop, print, pass, QString()});
+  const bool stop = flags.testFlag(SignalDispositionFlag::Stop);
+  const bool print = flags.testFlag(SignalDispositionFlag::Print);
+  const bool pass = flags.testFlag(SignalDispositionFlag::Pass);
+  SignalDisposition disp = m_signalDispositions.value(sig, SignalDisposition::fromFlags(sig, flags));
   disp.signal = sig; disp.stop = stop; disp.print = print; disp.pass = pass; m_signalDispositions.insert(sig, disp);
   const QString cmd = QStringLiteral("-interpreter-exec console \"handle %1 %2 %3 %4\"\n").arg(sig, stop ? QStringLiteral("stop") : QStringLiteral("nostop"), print ? QStringLiteral("print") : QStringLiteral("noprint"), pass ? QStringLiteral("pass") : QStringLiteral("nopass"));
   for (int r = 0; r < static_cast<int>(m_processes.size()); ++r) if (m_processes[r]) queueOrWriteCmd(r, cmd);
@@ -672,6 +681,11 @@ void GdbRankCoordinator::insertCatchpoint(const CatchpointSpec& spec) {
   tracked.spec.filter = spec.filter.trimmed();
   tracked.spec.gdbId = -tracked.handleId;  // Negative until GDB returns ^done,bkpt={number="N"}.
   tracked.spec.enabled = true;
+  static constexpr qsizetype kMaxTrackedCatchpoints = 256;
+  if (m_trackedCatchpoints.size() >= kMaxTrackedCatchpoints) {
+    emit debuggerConsoleOutput(0, QStringLiteral("Catchpoint limit (%1) reached.").arg(kMaxTrackedCatchpoints), true);
+    return;
+  }
   m_trackedCatchpoints.append(tracked);
 
   const uint64_t sessionGen = m_sessionGeneration;
@@ -693,8 +707,10 @@ void GdbRankCoordinator::removeCatchpoint(int gdbId) {
   int matchIdx = -1;
   for (int i = 0; i < m_trackedCatchpoints.size(); ++i) {
     const auto& tc = m_trackedCatchpoints[i];
-    if (tc.spec.gdbId == gdbId || tc.handleId == gdbId || -tc.handleId == gdbId ||
-        tc.rankGdbIds.values().contains(gdbId)) {
+    const bool matches = (gdbId < 0)
+                             ? (-tc.handleId == gdbId)
+                             : (tc.spec.gdbId == gdbId || tc.rankGdbIds.values().contains(gdbId));
+    if (matches) {
       matchIdx = i;
       break;
     }
@@ -733,11 +749,11 @@ void GdbRankCoordinator::requestConsoleCompletions(const QString& prefix) {
 void GdbRankCoordinator::writeVariableValue(int rank, const QString& expression, const QString& newValue) {
   const QString expr = expression.trimmed(), val = newValue.trimmed();
   if (expr.isEmpty() || val.isEmpty() || !detail::validateSafeDebuggerInput(expr) || !detail::validateSafeDebuggerInput(val)) return;
-  const int r = qMax(0, rank);
+  const int r = (std::max)(0, rank);
   const uint64_t sessionGen = m_sessionGeneration;
   if (!isRankValidForGen(r, sessionGen)) return;
   queueOrWriteCmd(r, QStringLiteral("-gdb-set var %1=%2\n").arg(expr, val));
-  if (isRankValidForGen(r, sessionGen) && m_processes[r]->state.currentState == QLatin1String("stopped")) {
+  if (isRankValidForGen(r, sessionGen) && m_processes[r]->state.isStopped()) {
     writeCmd(r, QStringLiteral("201-stack-list-variables --simple-values\n"));
     const auto watchesCopy = m_watchVariables;
     for (const QString& w : watchesCopy) {
@@ -751,11 +767,11 @@ void GdbRankCoordinator::writeRegisterValue(int rank, const QString& regName, co
   QString reg = regName.trimmed().toLower(); if (reg.startsWith(QLatin1Char('$'))) reg = reg.mid(1).trimmed();
   const QString val = newValue.trimmed();
   if (reg.isEmpty() || val.isEmpty() || !detail::validateSafeDebuggerInput(reg) || !detail::validateSafeDebuggerInput(val)) return;
-  const int r = qMax(0, rank);
+  const int r = (std::max)(0, rank);
   const uint64_t sessionGen = m_sessionGeneration;
   if (!isRankValidForGen(r, sessionGen)) return;
   queueOrWriteCmd(r, QStringLiteral("-gdb-set $%1=%2\n").arg(reg, val));
-  if (isRankValidForGen(r, sessionGen) && m_processes[r]->state.currentState == QLatin1String("stopped"))
+  if (isRankValidForGen(r, sessionGen) && m_processes[r]->state.isStopped())
     writeCmd(r, QStringLiteral("-data-list-register-values r\n"));
 }
 

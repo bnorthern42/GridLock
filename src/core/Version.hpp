@@ -13,21 +13,20 @@
 
 namespace gridlock::core {
 
-/**
- * @brief Static utility class providing access to the application's semantic version.
- */
+// Compile-time semantic version accessor backed by Meson-generated `VersionConfig.hpp`.
+// Thread-safe and stateless; consumed by the CLI parser, About dialog, and `QApplication` metadata.
 class Version {
 public:
-    /** @brief Returns the full "MAJOR.MINOR.PATCH" semantic version string. */
+    // Returns the full `"MAJOR.MINOR.PATCH"` semantic version string.
     static QString string();
 
-    /** @brief Extracts and returns the major version integer component. */
+    // Returns the semantic major version integer.
     static int major();
 
-    /** @brief Extracts and returns the minor version integer component. */
+    // Returns the semantic minor version integer.
     static int minor();
 
-    /** @brief Extracts and returns the patch version integer component. */
+    // Returns the semantic patch version integer.
     static int patch();
 };
 

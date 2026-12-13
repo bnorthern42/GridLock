@@ -5,6 +5,7 @@
 
 #include "WorkspaceGitBranchProbe.hpp"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -15,9 +16,9 @@ namespace {
 
 bool isHexCommitHash(const QString& s) {
     if (s.size() < 7 || s.size() > 64) return false;
-    for (QChar ch : s) {
-        const ushort u = ch.unicode();
-        const bool ok = (u >= '0' && u <= '9') || (u >= 'a' && u <= 'f') || (u >= 'A' && u <= 'F');
+    for (qsizetype i = 0; i < s.size(); ++i) {
+        const char16_t u = s.at(i).unicode();
+        const bool ok = (u >= u'0' && u <= u'9') || (u >= u'a' && u <= u'f') || (u >= u'A' && u <= u'F');
         if (!ok) return false;
     }
     return true;
@@ -376,7 +377,7 @@ void WorkspaceGitBranchProbe::startAsyncVcsCheck() {
     connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError) {
         if (m_procTimeoutTimer && m_statusProc == proc) m_procTimeoutTimer->stop();
         if (m_statusProc == proc) m_statusProc.clear();
-        proc->deleteLater();
+        if (proc->state() == QProcess::NotRunning) proc->deleteLater();
     });
     if (m_procTimeoutTimer) m_procTimeoutTimer->start();
     proc->start(exe, args);
@@ -389,9 +390,18 @@ void WorkspaceGitBranchProbe::cancelAsyncDirtyCheck() {
         m_statusProc.clear();
         p->disconnect(this);
         if (p->state() != QProcess::NotRunning) {
-            p->setParent(nullptr);
-            connect(p, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), p, &QObject::deleteLater);
-            p->kill();
+            if (QCoreApplication::closingDown()) {
+                p->kill();
+                p->waitForFinished(500);
+                delete p;
+            } else {
+                p->setParent(nullptr);
+                connect(p, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), p, &QObject::deleteLater);
+                connect(p, &QProcess::errorOccurred, p, [p](QProcess::ProcessError) {
+                    if (p->state() == QProcess::NotRunning) p->deleteLater();
+                });
+                p->kill();
+            }
         } else {
             p->deleteLater();
         }

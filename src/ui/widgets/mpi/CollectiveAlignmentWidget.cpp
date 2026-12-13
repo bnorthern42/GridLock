@@ -14,6 +14,7 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QVBoxLayout>
+#include <algorithm>
 
 namespace gridlock::ui {
 
@@ -56,7 +57,7 @@ CollectiveAlignmentWidget::CollectiveAlignmentWidget(QWidget* parent) : QWidget(
   m_table->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
   root->addWidget(m_table, 1);
 
-  connect(m_table, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
+  connect(m_table, &QTableWidget::cellActivated, this, [this](int row, int) {
     if (row < 0 || row >= m_cachedGroups.size()) return;
     const auto& g = m_cachedGroups.at(row);
     const int repRank = g.ranks.isEmpty() ? 0 : g.ranks.first();
@@ -72,36 +73,12 @@ void CollectiveAlignmentWidget::updateGroups(
   m_hasMismatch = hasMismatch;
   m_table->setRowCount(groups.size());
 
-  const auto& tm = gridlock::core::ThemeManager::instance();
-  const auto pal = tm.paletteForTheme(tm.activeThemeId());
-  const QColor crimsonFg = pal.isDark ? QColor(QStringLiteral("#f87171")) : QColor(QStringLiteral("#b91c1c"));
-  const QColor amberFg = pal.isDark ? QColor(QStringLiteral("#fbbf24")) : QColor(QStringLiteral("#b45309"));
-  const QColor okFg = pal.isDark ? QColor(QStringLiteral("#34d399")) : QColor(QStringLiteral("#15803d"));
-  const QColor mismatchBg = pal.isDark ? QColor(244, 71, 71, 42) : QColor(254, 226, 226);
-  const QColor warnBg = pal.isDark ? QColor(245, 158, 11, 38) : QColor(254, 243, 199);
-
   for (int i = 0; i < groups.size(); ++i) {
     const auto& g = groups.at(i);
-    auto makeCell = [&](const QString& text) {
-      auto* item = new QTableWidgetItem(text);
-      if (g.isMismatch) {
-        const bool isCollectiveGroup = !g.collective.isEmpty() && g.collective.startsWith(QLatin1String("MPI_"));
-        item->setBackground(QBrush(isCollectiveGroup ? mismatchBg : warnBg));
-        item->setForeground(QBrush(isCollectiveGroup ? crimsonFg : amberFg));
-      } else {
-        item->setForeground(QBrush(QColor(pal.textHex)));
-      }
-      return item;
-    };
-    auto* locItem = makeCell(g.callerLocation);
-    auto* collItem = makeCell(g.collective.isEmpty() ? tr("(User Code)") : g.collective);
-    auto* ranksItem = makeCell(g.rankSetLabel);
-    auto* statusItem = makeCell(g.status);
-    if (!g.isMismatch) statusItem->setForeground(QBrush(okFg));
-    m_table->setItem(i, 0, locItem);
-    m_table->setItem(i, 1, collItem);
-    m_table->setItem(i, 2, ranksItem);
-    m_table->setItem(i, 3, statusItem);
+    m_table->setItem(i, 0, new QTableWidgetItem(g.callerLocation));
+    m_table->setItem(i, 1, new QTableWidgetItem(g.collective.isEmpty() ? tr("(User Code)") : g.collective));
+    m_table->setItem(i, 2, new QTableWidgetItem(g.rankSetLabel));
+    m_table->setItem(i, 3, new QTableWidgetItem(g.status));
   }
 
   if (groups.isEmpty()) {
@@ -127,12 +104,48 @@ int CollectiveAlignmentWidget::groupRowCount() const {
 }
 
 void CollectiveAlignmentWidget::reloadStyle() {
-  const auto& tm = gridlock::core::ThemeManager::instance();
-  const auto pal = tm.paletteForTheme(tm.activeThemeId());
-  const QString statusColor = m_hasMismatch ? pal.errorHex : pal.successHex;
+  const auto pal = gridlock::core::ThemeManager::activePalette();
+  const QFont uiF = gridlock::core::ThemeManager::uiFont();
+  const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
+  const QString uiPt = QString::number(uiF.pointSizeF(), 'g', 4);
+  const QString statusColor =
+      m_cachedGroups.isEmpty() ? pal.mutedTextHex : (m_hasMismatch ? pal.errorHex : pal.successHex);
   if (m_summaryLabel) {
     m_summaryLabel->setStyleSheet(
-        QStringLiteral("color: %1; font-weight: bold; font-size: 8.5pt;").arg(statusColor));
+        QStringLiteral("color: %1; font-family: %2; font-weight: bold; font-size: %3pt;")
+            .arg(statusColor, uiStack, uiPt));
+  }
+  if (!m_table) return;
+  m_table->setStyleSheet(QStringLiteral(
+      "QTableWidget#collectiveAlignmentTable { background-color: %1; alternate-background-color: %2; "
+      "color: %3; gridline-color: %4; border: none; font-family: %7; font-size: %8pt; }"
+      "QTableWidget#collectiveAlignmentTable::item:selected { background-color: %5; color: %6; }"
+      "QTableWidget#collectiveAlignmentTable QHeaderView::section { background-color: %9; color: %3; "
+      "border: 1px solid %4; padding: 2px 6px; font-family: %7; font-size: %8pt; font-weight: 600; }")
+                             .arg(pal.canvasHex, pal.altRowHex, pal.textHex, pal.borderHex,
+                                  pal.selectionBgHex, pal.selectionTextHex, uiStack, uiPt, pal.headerHex));
+
+  const QColor errFg(pal.errorHex);
+  const QColor errBg(pal.errorBgHex);
+  const QColor warnFg(pal.warningHex);
+  const QColor warnBg(pal.warningBgHex);
+  const QColor okFg(pal.successHex);
+  const QColor textFg(pal.textHex);
+  const int rows = (std::min)(m_table->rowCount(), static_cast<int>(m_cachedGroups.size()));
+  for (int i = 0; i < rows; ++i) {
+    const auto& g = m_cachedGroups.at(i);
+    const bool isCollectiveGroup = !g.collective.isEmpty() && g.collective.startsWith(QLatin1String("MPI_"));
+    for (int c = 0; c < m_table->columnCount(); ++c) {
+      QTableWidgetItem* it = m_table->item(i, c);
+      if (!it) continue;
+      if (g.isMismatch) {
+        it->setBackground(QBrush(isCollectiveGroup ? errBg : warnBg));
+        it->setForeground(QBrush(isCollectiveGroup ? errFg : warnFg));
+      } else {
+        it->setBackground(QBrush());
+        it->setForeground(QBrush(c == 3 ? okFg : textFg));
+      }
+    }
   }
 }
 

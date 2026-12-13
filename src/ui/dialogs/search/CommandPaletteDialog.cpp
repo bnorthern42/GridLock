@@ -5,8 +5,12 @@
 
 #include "CommandPaletteDialog.hpp"
 #include "CommandPaletteMatcher.hpp"
+#include "../../../core/binary/ElfBinaryInspector.hpp"
+#include "../../../core/managers/ConfigManager.hpp"
+#include "../../../core/managers/ThemeManager.hpp"
+#include "../../../core/plugins/PluginHostBridge.hpp"
+#include "../../../core/plugins/loader/PluginManager.hpp"
 
-#include <algorithm>
 #include <QAbstractButton>
 #include <QAction>
 #include <QChildEvent>
@@ -28,16 +32,13 @@
 #include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrent>
 
-#include "../../../core/managers/ConfigManager.hpp"
-#include "../../../core/managers/ThemeManager.hpp"
-#include "../../../core/binary/ElfBinaryInspector.hpp"
-#include "../../../core/plugins/PluginHostBridge.hpp"
-#include "../../../core/plugins/loader/PluginManager.hpp"
+#include <algorithm>
 #include "../../../services/editor/TreeSitterService.hpp"
 #include "../../EditorTabManager.hpp"
 #include "../../mainwindow/MainWindow.hpp"
 #include "../../views/mpi/ServerRackView.hpp"
 #include "../../views/editor/SourceCodeView.hpp"
+#include "../../widgets/EmptyStateItemView.hpp"
 #include "../../widgets/explorer/ProjectExplorerWidget.hpp"
 
 namespace gridlock::ui {
@@ -48,7 +49,7 @@ void openFileInMainWindow(MainWindow* mw, const QString& absPath, int lineOneBas
     if (split && mw->editorTabManager()) {
         auto* etm = mw->editorTabManager();
         if (SourceCodeView* sec = etm->openFileInSplit(absPath, Qt::Horizontal)) {
-            sec->setCursorPosition(std::max(1, lineOneBased), 0);
+            sec->setCursorPosition((std::max)(1, lineOneBased), 0);
             sec->centerCursor();
             sec->setFocus();
             return;
@@ -66,6 +67,14 @@ void openFileInMainWindow(MainWindow* mw, const QString& absPath, int lineOneBas
 
 int fuzzyScore(const QString& pattern, const QString& candidate, QVector<int>* matchedIndices) { return CommandPaletteDialog::fuzzyScore(pattern, candidate, matchedIndices); }
 int CommandPaletteDialog::fuzzyScore(const QString& pattern, const QString& candidate, QVector<int>* matchedIndices) { return gridlock::core::utils::SearchEverywhereEngine::scoreMatch(pattern, candidate, matchedIndices); }
+bool CommandPaletteDialog::compareScoredOrder(int scoreA, qsizetype titleLenA, bool isDynamicA, int indexA,
+                                              int scoreB, qsizetype titleLenB, bool isDynamicB, int indexB,
+                                              bool hasQuery) noexcept {
+    if (scoreA != scoreB) return scoreA > scoreB;
+    if (hasQuery && titleLenA != titleLenB) return titleLenA < titleLenB;
+    if (isDynamicA != isDynamicB) return !isDynamicA;
+    return indexA < indexB;
+}
 
 CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
     : QDialog(parent, Qt::Dialog | Qt::FramelessWindowHint) {
@@ -85,7 +94,7 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
                            TabSpec{Scope::Actions, "Actions", "scopeTabActions", "Search Commands & Actions (Ctrl+Shift+P / >)"},
                            TabSpec{Scope::Ranks, "Ranks", "scopeTabRanks", "Search MPI Ranks (#)"}}) {
         auto* btn = new QToolButton(m_headerBar); btn->setObjectName(QLatin1String(ts.objName)); btn->setProperty("gl_scope_tab", true);
-        btn->setText(QLatin1String(ts.label)); btn->setToolTip(tr("%1 - press Tab / Shift+Tab to cycle").arg(QLatin1String(ts.tip)));
+        btn->setText(QLatin1String(ts.label)); btn->setToolTip(tr("%1 - press Ctrl+Tab / Ctrl+Shift+Tab to cycle").arg(QLatin1String(ts.tip)));
         btn->setCheckable(true); btn->setFocusPolicy(Qt::TabFocus); btn->setCursor(Qt::PointingHandCursor);
         btn->setToolButtonStyle(Qt::ToolButtonTextOnly);
         const Scope sc = ts.scope;
@@ -108,11 +117,17 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
 
     m_previewToggleBtn = new QToolButton(m_headerBar); m_previewToggleBtn->setObjectName(QStringLiteral("commandPalettePreviewToggleBtn"));
     m_previewToggleBtn->setText(tr("Preview"));
-    m_previewToggleBtn->setToolTip(tr("Toggle live source preview pane (Enter: jump, Ctrl+Enter: open in split)"));
+    m_previewToggleBtn->setToolTip(tr("Toggle live source preview pane (Alt+P) - Enter: jump, Ctrl+Enter: open in split"));
     m_previewToggleBtn->setCheckable(true); m_previewToggleBtn->setChecked(true);
     m_previewToggleBtn->setFocusPolicy(Qt::TabFocus); m_previewToggleBtn->setCursor(Qt::PointingHandCursor);
     m_previewToggleBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
     connect(m_previewToggleBtn, &QToolButton::toggled, this, &CommandPaletteDialog::setPreviewVisible);
+    auto* previewShortcut = new QShortcut(QKeySequence(Qt::ALT | Qt::Key_P), this);
+    previewShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(previewShortcut, &QShortcut::activated, m_previewToggleBtn, &QToolButton::toggle);
+    auto* sizeShortcut = new QShortcut(QKeySequence(Qt::ALT | Qt::Key_S), this);
+    sizeShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(sizeShortcut, &QShortcut::activated, this, &CommandPaletteDialog::cycleSizePreset);
     scopeBar->addWidget(m_previewToggleBtn, 0, Qt::AlignVCenter);
 
     m_closeBtn = new QToolButton(m_headerBar); m_closeBtn->setObjectName(QStringLiteral("commandPaletteCloseBtn"));
@@ -132,7 +147,7 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
     m_modePillLabel = new QLabel(tr("ALL"), this); m_modePillLabel->setObjectName(QStringLiteral("CommandPaletteModePill"));
     m_modePillLabel->setAlignment(Qt::AlignCenter);
     m_inputEdit = new QLineEdit(this); m_inputEdit->setObjectName(QStringLiteral("CommandPaletteInput"));
-    m_inputEdit->setPlaceholderText(tr("Search Everywhere (CamelCase e.g. MWC, > actions, @ symbols, / text, # ranks - Tab cycles scopes)..."));
+    m_inputEdit->setPlaceholderText(tr("Search Everywhere (CamelCase e.g. MWC, > actions, @ symbols, / text, # ranks - Ctrl+Tab cycles scopes)..."));
     m_inputEdit->setClearButtonEnabled(true);
     topBarLayout->addWidget(m_modePillLabel, 0, Qt::AlignVCenter);
     topBarLayout->addWidget(m_inputEdit, 1, Qt::AlignVCenter);
@@ -154,7 +169,7 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
         connect(btn, &QToolButton::toggled, this, [this]() {
             m_asyncTextQuery.clear();
             m_asyncTextHits.clear();
-            refreshFilteredResults(true, true);
+            refreshFilteredResults(TextSearchMode::Immediate);
         });
         auto* sc = new QShortcut(QKeySequence(Qt::ALT | key), this);
         sc->setContext(Qt::WidgetWithChildrenShortcut);
@@ -196,7 +211,12 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
     resultsHeaderRow->addWidget(m_resultsHeaderLabel, 0, Qt::AlignVCenter);
     resultsHeaderRow->addStretch(1);
     resultsHeaderRow->addWidget(m_openInFindDockBtn, 0, Qt::AlignVCenter);
-    m_resultsList = new QListWidget(resultsPane); m_resultsList->setObjectName(QStringLiteral("CommandPaletteResults"));
+    m_resultsList = new EmptyStateItemView<QListWidget>(
+        [this]() -> QString {
+            if (m_invalidRegexActive) return tr("Invalid regular expression");
+            return isTextSearchActive() ? tr("Searching workspace...") : tr("No matching items");
+        }, resultsPane);
+    m_resultsList->setObjectName(QStringLiteral("CommandPaletteResults"));
     installResultItemDelegate();
     m_resultsList->setMouseTracking(true); m_resultsList->setUniformItemSizes(true);
     m_resultsList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff); m_resultsList->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -225,10 +245,9 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
     installEventFilter(this);
     for (QWidget* child : findChildren<QWidget*>()) child->installEventFilter(this);
 
-    connect(m_inputEdit, &QLineEdit::textChanged, this, [this]() { refreshFilteredResults(true, false); });
+    connect(m_inputEdit, &QLineEdit::textChanged, this, [this]() { refreshFilteredResults(TextSearchMode::Deferred); });
     connect(m_resultsList, &QListWidget::currentRowChanged, this, &CommandPaletteDialog::updatePreviewForRow);
     connect(m_resultsList, &QListWidget::itemActivated, this, [this](QListWidgetItem*) { triggerSelected(false); });
-    connect(m_resultsList, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem*) { triggerSelected(false); });
     m_textSearchDebounceTimer = new QTimer(this);
     m_textSearchDebounceTimer->setSingleShot(true);
     m_textSearchDebounceTimer->setInterval(120);
@@ -244,7 +263,7 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
         m_asyncTextQuery = m_pendingTextQuery;
         m_asyncTextScope = m_pendingTextScope;
         m_asyncTextOptions = m_pendingTextOptions;
-        refreshFilteredResults(false, false);
+        refreshFilteredResults(TextSearchMode::None);
     });
     m_fileIndexWatcher = new QFutureWatcher<QVector<gridlock::core::utils::IndexedFile>>(this);
     connect(m_fileIndexWatcher, &QFutureWatcherBase::finished, this, [this]() {
@@ -257,19 +276,20 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
         for (const auto& item : m_allItems) {
             if (item.category == Category::File && !item.filePath.isEmpty()) existingPaths.insert(item.filePath);
         }
-        MainWindow* mw = m_boundMainWindow;
+        const QPointer<MainWindow> mw = m_boundMainWindow;
         for (const auto& f : files) {
             m_indexedRelFiles.append(f.relPath);
             const QString abs = f.absPath;
             if (existingPaths.contains(abs)) continue;
             existingPaths.insert(abs);
             m_allItems.append(PaletteItem{Category::File, f.relPath, abs, f.badge,
-                                          [mw, abs]() { openFileInMainWindow(mw, abs, 1, false); },
+                                          [mw, abs]() { if (mw) openFileInMainWindow(mw, abs, 1, false); },
                                           abs, 1, m_inFlightRecentFileSet.contains(QFileInfo(abs).absoluteFilePath()),
-                                          [mw, abs]() { openFileInMainWindow(mw, abs, 1, true); }});
+                                          [mw, abs]() { if (mw) openFileInMainWindow(mw, abs, 1, true); }});
         }
-        if (isVisible()) refreshFilteredResults(false, false);
+        if (isVisible()) refreshFilteredResults(TextSearchMode::None);
     });
+    initAsyncPreviewPipeline();
     gridlock::core::ConfigManager::instance().registerSearchPopupSizeListener(
         this, [this](const QString& preset) { applySizePreset(preset); });
     syncScopeTabButtons(m_activeScope); reloadStyle(); applySizePreset();
@@ -281,6 +301,8 @@ CommandPaletteDialog::~CommandPaletteDialog() {
 
 void CommandPaletteDialog::cancelPendingBackgroundScans() {
     if (m_textSearchDebounceTimer) m_textSearchDebounceTimer->stop();
+    if (m_previewDebounceTimer) m_previewDebounceTimer->stop();
+    ++m_previewGeneration;
     m_searchGeneration->fetch_add(1, std::memory_order_acq_rel);
     m_fileIndexGeneration->fetch_add(1, std::memory_order_acq_rel);
 }
@@ -309,40 +331,11 @@ void CommandPaletteDialog::setRegexEnabled(bool enabled) {
 gridlock::core::utils::SearchMatchOptions CommandPaletteDialog::matchOptions() const {
     return {isCaseSensitive(), isWholeWord(), isRegexEnabled()};
 }
-void CommandPaletteDialog::setInvalidRegexState(const QString& errorMessage) {
-    const bool hasError = !errorMessage.isEmpty();
-    if (m_regexErrorLabel) {
-        m_regexErrorLabel->setText(hasError ? tr("Invalid regular expression: %1").arg(errorMessage) : QString());
-        m_regexErrorLabel->setToolTip(errorMessage);
-        m_regexErrorLabel->setVisible(hasError);
-    }
-    if (m_inputEdit && m_invalidRegexActive != hasError) {
-        m_invalidRegexActive = hasError;
-        m_inputEdit->setProperty("gl_invalid_regex", hasError);
-        if (QStyle* st = m_inputEdit->style()) {
-            st->unpolish(m_inputEdit);
-            st->polish(m_inputEdit);
-        }
-        m_inputEdit->update();
-    }
-}
-bool CommandPaletteDialog::isPreviewVisible() const { return m_previewPane && !m_previewPane->isHidden(); }
-void CommandPaletteDialog::setPreviewVisible(bool visible) {
-    if (m_previewPane) m_previewPane->setVisible(visible);
-    if (m_previewToggleBtn && m_previewToggleBtn->isChecked() != visible) {
-        m_previewToggleBtn->blockSignals(true); m_previewToggleBtn->setChecked(visible); m_previewToggleBtn->blockSignals(false);
-    }
-    if (visible) updatePreviewForRow(selectedIndex());
-}
-void CommandPaletteDialog::syncScopeTabButtons(Scope visualScope) {
-    for (int i = 0; i < m_scopeButtons.size(); ++i)
-        if (QToolButton* b = m_scopeButtons.at(i)) { b->blockSignals(true); b->setChecked(i == static_cast<int>(visualScope)); b->blockSignals(false); }
-}
 void CommandPaletteDialog::setActiveScope(Scope scope) {
     m_activeScope = scope; syncScopeTabButtons(scope);
     if (m_inputEdit && !m_inputEdit->text().isEmpty()) {
-        const QChar c0 = m_inputEdit->text().at(0);
-        if (c0 == QLatin1Char('>') || c0 == QLatin1Char('@') || c0 == QLatin1Char('#') || c0 == QLatin1Char('/')) {
+        const char16_t c0 = m_inputEdit->text().at(0).unicode();
+        if (c0 == u'>' || c0 == u'@' || c0 == u'#' || c0 == u'/') {
             m_inputEdit->blockSignals(true); m_inputEdit->setText(m_inputEdit->text().mid(1).trimmed()); m_inputEdit->blockSignals(false);
         }
     }
@@ -370,7 +363,7 @@ void CommandPaletteDialog::openWithScope(Scope scope, const QString& initialQuer
     m_activeScope = scope; syncScopeTabButtons(scope); reloadStyle();
     if (m_inputEdit) { m_inputEdit->blockSignals(true); m_inputEdit->setText(initialQuery); m_inputEdit->blockSignals(false); }
     positionOverlayNearTopCenter(); show(); raise(); activateWindow();
-    refreshFilteredResults(true, !initialQuery.trimmed().isEmpty());
+    refreshFilteredResults(initialQuery.trimmed().isEmpty() ? TextSearchMode::Deferred : TextSearchMode::Immediate);
     if (m_inputEdit) { m_inputEdit->setFocus(Qt::ShortcutFocusReason); m_inputEdit->setCursorPosition(m_inputEdit->text().size()); }
 }
 void CommandPaletteDialog::openWithPrefix(const QString& initialPrefix) {
@@ -418,7 +411,7 @@ bool CommandPaletteDialog::eventFilter(QObject* watched, QEvent* event) {
     } else if (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress) {
         auto* ke = static_cast<QKeyEvent*>(event);
         if (ke->key() == Qt::Key_Escape) { ke->accept(); if (isVisible()) reject(); return true; }
-        if (ke->key() == Qt::Key_Tab || ke->key() == Qt::Key_Backtab) {
+        if ((ke->key() == Qt::Key_Tab || ke->key() == Qt::Key_Backtab) && (ke->modifiers() & Qt::ControlModifier)) {
             ke->accept();
             if (event->type() == QEvent::KeyPress) cycleScope((ke->key() == Qt::Key_Backtab || (ke->modifiers() & Qt::ShiftModifier)) ? -1 : +1);
             return true;
@@ -429,6 +422,16 @@ bool CommandPaletteDialog::eventFilter(QObject* watched, QEvent* event) {
             const auto mods = ke->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
             if (key == Qt::Key_Down || (key == Qt::Key_N && mods == Qt::ControlModifier)) { moveSelection(+1); return true; }
             if (key == Qt::Key_Up || (key == Qt::Key_P && mods == Qt::ControlModifier)) { moveSelection(-1); return true; }
+            if (key == Qt::Key_PageDown || key == Qt::Key_PageUp) {
+                const int total = resultCount();
+                if (total > 0) {
+                    const int rowH = (m_resultsList && m_resultsList->sizeHintForRow(0) > 0) ? m_resultsList->sizeHintForRow(0) : 42;
+                    const int pageStep = (std::max)(1, (m_resultsList && m_resultsList->viewport()) ? (m_resultsList->viewport()->height() / rowH) : 8);
+                    const int cur = (selectedIndex() < 0) ? 0 : selectedIndex();
+                    setSelectedIndex(std::clamp(cur + (key == Qt::Key_PageDown ? pageStep : -pageStep), 0, total - 1));
+                }
+                return true;
+            }
             if ((key == Qt::Key_Return || key == Qt::Key_Enter) && mods == Qt::AltModifier) { triggerOpenInFindInFiles(false); return true; }
             if (key == Qt::Key_H && mods == (Qt::ControlModifier | Qt::ShiftModifier)) { triggerOpenInFindInFiles(true); return true; }
             if (key == Qt::Key_Return || key == Qt::Key_Enter) { triggerSelected((mods & Qt::ControlModifier) != 0); return true; }
@@ -445,11 +448,12 @@ void CommandPaletteDialog::keyPressEvent(QKeyEvent* event) {
 void CommandPaletteDialog::triggerOpenInFindInFiles(bool focusReplace) {
     QString raw = m_inputEdit ? m_inputEdit->text().trimmed() : QString();
     if (raw.startsWith(QLatin1Char('/'))) raw = raw.mid(1).trimmed();
-    const bool cs = isCaseSensitive();
-    const bool ww = isWholeWord();
-    const bool rx = isRegexEnabled();
+    const gridlock::core::utils::SearchMatchOptions opts{
+        .caseSensitive = isCaseSensitive(), .wholeWord = isWholeWord(), .useRegex = isRegexEnabled()};
+    const auto target = focusReplace ? gridlock::core::utils::FindFocusTarget::ReplaceInput
+                                     : gridlock::core::utils::FindFocusTarget::SearchInput;
     accept();
-    emit openInFindInFilesRequested(raw, cs, ww, rx, focusReplace);
+    emit openInFindInFilesRequested(raw, opts, target);
 }
 
 void CommandPaletteDialog::launchAsyncTextSearch(const QString& query, Scope effectiveScope, int maxResults,
@@ -468,9 +472,13 @@ void CommandPaletteDialog::launchAsyncTextSearch(const QString& query, Scope eff
         return gridlock::core::utils::SearchEverywhereEngine::searchWorkspaceTextStateless(
             wsRoot, cachedFiles, query, maxResults, genPtr.get(), gen, options);
     }));
+    if (m_filteredItems.isEmpty() && m_countLabel) m_countLabel->setText(tr("Searching..."));
+    if (m_resultsList && m_resultsList->viewport()) m_resultsList->viewport()->update();
 }
 
-void CommandPaletteDialog::refreshFilteredResults(bool scheduleTextSearch, bool immediateTextSearch) {
+void CommandPaletteDialog::refreshFilteredResults(TextSearchMode textSearchMode) {
+    const bool scheduleTextSearch = (textSearchMode != TextSearchMode::None);
+    const bool immediateTextSearch = (textSearchMode == TextSearchMode::Immediate);
     if (!m_resultsList) return;
     QString trimmedLeft = m_inputEdit ? m_inputEdit->text() : QString();
     while (!trimmedLeft.isEmpty() && trimmedLeft.at(0).isSpace()) trimmedLeft.remove(0, 1);
@@ -488,7 +496,7 @@ void CommandPaletteDialog::refreshFilteredResults(bool scheduleTextSearch, bool 
     if (m_modePillLabel) {
         m_modePillLabel->setText(forceThemeOnly ? QStringLiteral("THEMES") : kPills.value(static_cast<int>(effectiveScope)));
         m_modePillLabel->setMinimumWidth(
-            std::max(54, m_modePillLabel->fontMetrics().horizontalAdvance(m_modePillLabel->text()) + 22));
+            (std::max)(54, m_modePillLabel->fontMetrics().horizontalAdvance(m_modePillLabel->text()) + 22));
     }
     if (m_resultsHeaderLabel) {
         m_resultsHeaderLabel->setText(forceThemeOnly ? tr("Workstation Themes") : kHeaders.value(static_cast<int>(effectiveScope)));
@@ -533,7 +541,7 @@ void CommandPaletteDialog::refreshFilteredResults(bool scheduleTextSearch, bool 
             scored.append(ScoredEntry{idx, base, {}, {}, false}); continue;
         }
         QVector<int> matched; int sc = matcher.match(item.title, &matched);
-        if (sc < 0 && !item.subtitle.isEmpty()) { const int subSc = matcher.match(item.subtitle, nullptr); if (subSc >= 0) sc = qMax(1, subSc - 20); }
+        if (sc < 0 && !item.subtitle.isEmpty()) { const int subSc = matcher.match(item.subtitle, nullptr); if (subSc >= 0) sc = (std::max)(1, subSc - 20); }
         if (sc >= 0) scored.append(ScoredEntry{idx, sc + (item.isRecent ? 25 : 0), matched, {}, false});
     }
 
@@ -541,12 +549,12 @@ void CommandPaletteDialog::refreshFilteredResults(bool scheduleTextSearch, bool 
                                  ((effectiveScope == Scope::Text && !query.isEmpty()) || (effectiveScope == Scope::All && query.size() >= 2));
     if (wantsTextSearch) {
         if (m_asyncTextQuery == query && m_asyncTextScope == effectiveScope && m_asyncTextOptions == opts) {
-            MainWindow* mw = m_boundMainWindow;
+            const QPointer<MainWindow> mw = m_boundMainWindow;
             for (const auto& h : m_asyncTextHits) {
-                QVector<int> mIdx; const int sc = qMax(60, matcher.match(h.linePreview, &mIdx));
+                QVector<int> mIdx; const int sc = (std::max)(60, matcher.match(h.linePreview, &mIdx));
                 const QString abs = h.absPath; const int ln = h.lineNumber;
-                PaletteItem ti{Category::Text, h.linePreview, QStringLiteral("%1:%2").arg(h.relPath).arg(ln), QStringLiteral("L%1").arg(ln),
-                               [mw, abs, ln]() { openFileInMainWindow(mw, abs, ln, false); }, abs, ln, false, [mw, abs, ln]() { openFileInMainWindow(mw, abs, ln, true); }};
+                PaletteItem ti = {Category::Text, h.linePreview, QStringLiteral("%1:%2").arg(h.relPath).arg(ln), QStringLiteral("L%1").arg(ln),
+                               [mw, abs, ln]() { if (mw) openFileInMainWindow(mw, abs, ln, false); }, abs, ln, false, [mw, abs, ln]() { if (mw) openFileInMainWindow(mw, abs, ln, true); }};
                 scored.append(ScoredEntry{static_cast<int>(scored.size()), sc, mIdx, std::move(ti), true});
             }
         } else if (scheduleTextSearch) {
@@ -568,19 +576,19 @@ void CommandPaletteDialog::refreshFilteredResults(bool scheduleTextSearch, bool 
         m_asyncTextQuery.clear();
         m_asyncTextHits.clear();
     }
-    std::stable_sort(scored.begin(), scored.end(), [this, &query](const ScoredEntry& a, const ScoredEntry& b) {
-        if (a.score != b.score) return a.score > b.score;
-        if (!query.isEmpty() && !a.isDynamic && !b.isDynamic) {
-            const int lenA = m_allItems.at(a.itemIndex).title.size(), lenB = m_allItems.at(b.itemIndex).title.size();
-            if (lenA != lenB) return lenA < lenB;
-        }
-        return a.itemIndex < b.itemIndex;
+    auto titleLenOf = [this](const ScoredEntry& e) -> qsizetype {
+        return e.isDynamic ? e.dynamicItem.title.size() : m_allItems.at(e.itemIndex).title.size();
+    };
+    const bool hasQuery = !query.isEmpty();
+    std::stable_sort(scored.begin(), scored.end(), [&](const ScoredEntry& a, const ScoredEntry& b) {
+        return compareScoredOrder(a.score, titleLenOf(a), a.isDynamic, a.itemIndex,
+                                  b.score, titleLenOf(b), b.isDynamic, b.itemIndex, hasQuery);
     });
 
     m_filteredItems.clear(); m_filteredMatchIndices.clear(); m_resultsList->clear();
     QString wsPrefix = QDir::cleanPath(m_activeWorkspaceRoot);
     if (!wsPrefix.isEmpty() && !wsPrefix.endsWith(QLatin1Char('/'))) wsPrefix.append(QLatin1Char('/'));
-    const int maxVisible = qMin(static_cast<int>(scored.size()), 250);
+    const int maxVisible = (std::min)(static_cast<int>(scored.size()), 250);
     for (int i = 0; i < maxVisible; ++i) {
         const ScoredEntry& se = scored.at(i);
         const PaletteItem item = se.isDynamic ? se.dynamicItem : m_allItems.at(se.itemIndex);
@@ -595,8 +603,12 @@ void CommandPaletteDialog::refreshFilteredResults(bool scheduleTextSearch, bool 
         QVariantList matchVars; for (int pos : se.matchedIndices) matchVars.append(pos);
         li->setData(Qt::UserRole + 4, matchVars);
     }
-    if (m_countLabel) m_countLabel->setText(QStringLiteral("%1 %2").arg(m_filteredItems.size()).arg(m_filteredItems.size() == 1 ? QStringLiteral("match") : QStringLiteral("matches")));
-    if (m_resultsList->count() > 0) m_resultsList->setCurrentRow(0); else updatePreviewForRow(-1);
+    if (m_countLabel) {
+        if (m_filteredItems.isEmpty() && isTextSearchActive()) m_countLabel->setText(tr("Searching..."));
+        else m_countLabel->setText(QStringLiteral("%1 %2").arg(m_filteredItems.size()).arg(m_filteredItems.size() == 1 ? QStringLiteral("match") : QStringLiteral("matches")));
+    }
+    if (m_resultsList->count() > 0) m_resultsList->setCurrentRow(0);
+    else { updatePreviewForRow(-1); if (m_resultsList->viewport()) m_resultsList->viewport()->update(); }
 }
 
 void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
@@ -619,58 +631,60 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
                 if (t.isEmpty() || t.startsWith(QStringLiteral("(No "))) continue;
                 if (QMenu* sub = act->menu()) { walk(sub, pfx + QStringLiteral(" -> ") + t); continue; }
                 const QString tip = act->toolTip().trimmed();
+                const QPointer<QAction> actGuard(act);
                 regAct(QStringLiteral("%1: %2").arg(pfx.section(QStringLiteral(" -> "), -1), t), (!tip.isEmpty() && tip != t) ? tip : (QStringLiteral("Menu -> ") + pfx),
-                       act->shortcut().toString(QKeySequence::NativeText), [act]() { if (act) act->trigger(); });
+                       act->shortcut().toString(QKeySequence::NativeText), [actGuard]() { if (actGuard) actGuard->trigger(); });
             }
         };
         for (QAction* top : mb->actions()) if (top && top->menu()) walk(top->menu(), cleanLabel(top->menu()->title()));
     }
+    const QPointer<MainWindow> mw(mainWindow);
     const QString sd = mainWindow->isAllRanksExecutionScope() ? QStringLiteral("All Ranks") : QStringLiteral("Rank %1").arg(mainWindow->activeSteppingRank());
     struct ActSpec { QString title; QString sub; QString badge; std::function<void()> cb; };
-    for (const auto& a : {ActSpec{QStringLiteral("Debug: Attach to Process..."), QStringLiteral("Attach GDB or LLDB-DAP to running /proc PIDs"), QStringLiteral("Ctrl+Alt+P"), [mainWindow]() { mainWindow->attachToProcessWorkflow(); }},
-                          ActSpec{QStringLiteral("Debug: Run / Launch Target"), QStringLiteral("Compile and start configured MPI session"), QStringLiteral("F5"), [mainWindow]() { mainWindow->startTargetWorkflow(); }},
-                          ActSpec{QStringLiteral("Debug: Run without Debugger"), QStringLiteral("Execute active target directly without GDB/DAP"), QStringLiteral("Ctrl+F5"), [mainWindow]() { mainWindow->runTargetWithoutDebuggerWorkflow(); }},
-                          ActSpec{QStringLiteral("Project: Run / Debug Configurations..."), QStringLiteral("Manage named launch configurations and environment variables"), QString(), [mainWindow]() { mainWindow->openLaunchConfigurationsDialog(); }},
-                          ActSpec{QStringLiteral("Debug: Continue Execution"), QStringLiteral("Resume execution on %1").arg(sd), QStringLiteral("F5"), [mainWindow]() { mainWindow->continueExecutionWorkflow(); }},
-                          ActSpec{QStringLiteral("Debug: Step Over"), QStringLiteral("Step over source line on %1").arg(sd), QStringLiteral("F10"), [mainWindow]() { mainWindow->stepOverWorkflow(); }},
-                          ActSpec{QStringLiteral("Debug: Step Into"), QStringLiteral("Step into called function on %1").arg(sd), QStringLiteral("F11"), [mainWindow]() { mainWindow->stepIntoWorkflow(); }},
-                          ActSpec{QStringLiteral("Debug: Step Out"), QStringLiteral("Finish stack frame on %1").arg(sd), QStringLiteral("Shift+F11"), [mainWindow]() { mainWindow->stepOutWorkflow(); }},
-                          ActSpec{QStringLiteral("Debug: Step Instruction"), QStringLiteral("Single-step one machine instruction"), QStringLiteral("Alt+S"), [mainWindow]() { mainWindow->stepInstructionWorkflow(); }},
-                          ActSpec{QStringLiteral("Debug: Step Over Instruction (nexti)"), QStringLiteral("Step over one machine instruction"), QStringLiteral("Ctrl+Shift+F10"), [mainWindow]() { mainWindow->nextInstructionWorkflow(); }},
-                          ActSpec{QStringLiteral("Debug: Run to Cursor"), QStringLiteral("Execute until active source/disassembly line"), QStringLiteral("Ctrl+F10"), [mainWindow]() { mainWindow->runToCursorWorkflow(); }},
-                          ActSpec{QStringLiteral("Debug: Pause All Ranks"), QStringLiteral("Interrupt all MPI ranks immediately"), QStringLiteral("F6"), [mainWindow]() { mainWindow->pauseAllRanksWorkflow(); }},
-                          ActSpec{QStringLiteral("Debug: Stop Debugging Session"), QStringLiteral("Terminate all active MPI ranks"), QStringLiteral("Shift+F5"), [mainWindow]() { mainWindow->stopTargetWorkflow(); }},
-                          ActSpec{QStringLiteral("View: Switch to Source Perspective"), QStringLiteral("Full-width source editor workspace"), QStringLiteral("Alt+1"), [mainWindow]() { mainWindow->setWorkspacePerspective(QStringLiteral("Source")); }},
-                          ActSpec{QStringLiteral("View: Switch to Debug Perspective"), QStringLiteral("Source editor + Variables + Call Stack"), QStringLiteral("Alt+2"), [mainWindow]() { mainWindow->setWorkspacePerspective(QStringLiteral("Debug")); }},
-                          ActSpec{QStringLiteral("View: Switch to Binary Perspective"), QStringLiteral("CFG disassembly, decompiler, registers, memory"), QStringLiteral("Alt+3"), [mainWindow]() { mainWindow->setWorkspacePerspective(QStringLiteral("Binary")); }},
-                          ActSpec{QStringLiteral("View: Toggle Disassembly Split"), QStringLiteral("Show or hide side-by-side Source and Disassembly split"), QStringLiteral("Ctrl+Alt+D"), [mainWindow]() { mainWindow->toggleDisassemblySplit(); }},
-                          ActSpec{QStringLiteral("Edit: Revert All Binary Patches"), QStringLiteral("Restore all patched disassembly instructions to original machine code"), QString(), [mainWindow]() { mainWindow->revertAllBinaryPatches(); }},
-                          ActSpec{QStringLiteral("Edit: Find in Files..."), QStringLiteral("Search across workspace files with include/exclude globs"), QStringLiteral("Ctrl+Shift+F"), [mainWindow]() { mainWindow->openFindInFilesDock(false); }},
-                          ActSpec{QStringLiteral("Edit: Replace in Files..."), QStringLiteral("Search and replace across workspace files atomically"), QStringLiteral("Ctrl+Shift+H"), [mainWindow]() { mainWindow->openFindInFilesDock(true); }},
-                          ActSpec{QStringLiteral("Programmer's Calculator"), QStringLiteral("Hex / Dec / Oct / Bin calculator & 64-bit grid"), QStringLiteral("Ctrl+Alt+C"), [mainWindow]() { mainWindow->openProgrammerCalculator(); }},
-                          ActSpec{QStringLiteral("Struct Layout & Cache-Line Inspector..."), QStringLiteral("Inspect DWARF struct offsets, padding holes, and 64-byte cache lines"), QString(), [mainWindow]() { mainWindow->openStructLayoutInspector(); }},
-                          ActSpec{QStringLiteral("OpenMP Logical Region & Barrier Inspector"), QStringLiteral("Inspect OpenMP teams, thread IDs, barrier waits, and omp task backtraces"), QString(), [mainWindow]() { mainWindow->openOpenMpInspector(); }},
-                          ActSpec{QStringLiteral("Debug: Create Event Point..."), QStringLiteral("Open universal Create Event Point dialog for breakpoints, watchpoints, catchpoints, tracepoints, and MPI events"), QString(), [mainWindow]() { mainWindow->openCreateEventPointDialog(); }},
-                          ActSpec{QStringLiteral("View: Execution Control Center"), QStringLiteral("Open Unified Execution Control Center dock"), QStringLiteral("Ctrl+Shift+B"), [mainWindow]() { mainWindow->openExecutionControlCenter(); }},
-                          ActSpec{QStringLiteral("Signals & Catchpoints..."), QStringLiteral("Configure POSIX signals and C++/syscall catchpoints"), QStringLiteral("Ctrl+Alt+S"), [mainWindow]() { mainWindow->openSignalsAndCatchpoints(); }},
-                          ActSpec{QStringLiteral("Process Checkpoints..."), QStringLiteral("Create/restore copy-on-write fork checkpoints"), QStringLiteral("Ctrl+Alt+K"), [mainWindow]() { mainWindow->openProcessCheckpoints(); }},
-                          ActSpec{QStringLiteral("Editor: Fold Block"), QStringLiteral("Collapse enclosing C/C++ or Fortran code block"), QStringLiteral("Ctrl+Shift+["), [mainWindow]() { if (auto* sv = mainWindow->sourceCodeView()) sv->foldBlockAtLine(sv->getCurrentLineNumber()); }},
-                          ActSpec{QStringLiteral("Editor: Unfold Block"), QStringLiteral("Expand collapsed C/C++ or Fortran code block"), QStringLiteral("Ctrl+Shift+]"), [mainWindow]() { if (auto* sv = mainWindow->sourceCodeView()) sv->unfoldBlockAtLine(sv->getCurrentLineNumber()); }},
-                          ActSpec{QStringLiteral("Editor: Fold All"), QStringLiteral("Collapse all foldable code blocks in the active editor"), QStringLiteral("Ctrl+K, Ctrl+0"), [mainWindow]() { if (auto* sv = mainWindow->sourceCodeView()) sv->foldAll(); }},
-                          ActSpec{QStringLiteral("Editor: Unfold All"), QStringLiteral("Expand all collapsed code blocks in the active editor"), QStringLiteral("Ctrl+K, Ctrl+J"), [mainWindow]() { if (auto* sv = mainWindow->sourceCodeView()) sv->unfoldAll(); }},
-                          ActSpec{QStringLiteral("Tools: UI Control Showcase"), QStringLiteral("Inspect workstation checkboxes, radio buttons, inputs, and themes"), QString(), [mainWindow]() { mainWindow->openUiControlShowcase(); }}}) regAct(a.title, a.sub, a.badge, a.cb);
+    for (const auto& a : {ActSpec{QStringLiteral("Debug: Attach to Process..."), QStringLiteral("Attach GDB or LLDB-DAP to running /proc PIDs"), QStringLiteral("Ctrl+Alt+P"), [mw]() { if (mw) mw->attachToProcessWorkflow(); }},
+                          ActSpec{QStringLiteral("Debug: Run / Launch Target"), QStringLiteral("Compile and start configured MPI session"), QStringLiteral("F5"), [mw]() { if (mw) mw->startTargetWorkflow(); }},
+                          ActSpec{QStringLiteral("Debug: Run without Debugger"), QStringLiteral("Execute active target directly without GDB/DAP"), QStringLiteral("Ctrl+F5"), [mw]() { if (mw) mw->runTargetWithoutDebuggerWorkflow(); }},
+                          ActSpec{QStringLiteral("Project: Run / Debug Configurations..."), QStringLiteral("Manage named launch configurations and environment variables"), QString(), [mw]() { if (mw) mw->openLaunchConfigurationsDialog(); }},
+                          ActSpec{QStringLiteral("Debug: Continue Execution"), QStringLiteral("Resume execution on %1").arg(sd), QStringLiteral("F5"), [mw]() { if (mw) mw->continueExecutionWorkflow(); }},
+                          ActSpec{QStringLiteral("Debug: Step Over"), QStringLiteral("Step over source line on %1").arg(sd), QStringLiteral("F10"), [mw]() { if (mw) mw->stepOverWorkflow(); }},
+                          ActSpec{QStringLiteral("Debug: Step Into"), QStringLiteral("Step into called function on %1").arg(sd), QStringLiteral("F11"), [mw]() { if (mw) mw->stepIntoWorkflow(); }},
+                          ActSpec{QStringLiteral("Debug: Step Out"), QStringLiteral("Finish stack frame on %1").arg(sd), QStringLiteral("Shift+F11"), [mw]() { if (mw) mw->stepOutWorkflow(); }},
+                          ActSpec{QStringLiteral("Debug: Step Instruction"), QStringLiteral("Single-step one machine instruction"), QStringLiteral("Alt+S"), [mw]() { if (mw) mw->stepInstructionWorkflow(); }},
+                          ActSpec{QStringLiteral("Debug: Step Over Instruction (nexti)"), QStringLiteral("Step over one machine instruction"), QStringLiteral("Ctrl+Shift+F10"), [mw]() { if (mw) mw->nextInstructionWorkflow(); }},
+                          ActSpec{QStringLiteral("Debug: Run to Cursor"), QStringLiteral("Execute until active source/disassembly line"), QStringLiteral("Ctrl+F10"), [mw]() { if (mw) mw->runToCursorWorkflow(); }},
+                          ActSpec{QStringLiteral("Debug: Pause All Ranks"), QStringLiteral("Interrupt all MPI ranks immediately"), QStringLiteral("F6"), [mw]() { if (mw) mw->pauseAllRanksWorkflow(); }},
+                          ActSpec{QStringLiteral("Debug: Stop Debugging Session"), QStringLiteral("Terminate all active MPI ranks"), QStringLiteral("Shift+F5"), [mw]() { if (mw) mw->stopTargetWorkflow(); }},
+                          ActSpec{QStringLiteral("View: Switch to Source Perspective"), QStringLiteral("Full-width source editor workspace"), QStringLiteral("Alt+1"), [mw]() { if (mw) mw->setWorkspacePerspective(QStringLiteral("Source")); }},
+                          ActSpec{QStringLiteral("View: Switch to Debug Perspective"), QStringLiteral("Source editor + Variables + Call Stack"), QStringLiteral("Alt+2"), [mw]() { if (mw) mw->setWorkspacePerspective(QStringLiteral("Debug")); }},
+                          ActSpec{QStringLiteral("View: Switch to Binary Perspective"), QStringLiteral("CFG disassembly, decompiler, registers, memory"), QStringLiteral("Alt+3"), [mw]() { if (mw) mw->setWorkspacePerspective(QStringLiteral("Binary")); }},
+                          ActSpec{QStringLiteral("View: Toggle Disassembly Split"), QStringLiteral("Show or hide side-by-side Source and Disassembly split"), QStringLiteral("Ctrl+Alt+D"), [mw]() { if (mw) mw->toggleDisassemblySplit(); }},
+                          ActSpec{QStringLiteral("Edit: Revert All Binary Patches"), QStringLiteral("Restore all patched disassembly instructions to original machine code"), QString(), [mw]() { if (mw) mw->revertAllBinaryPatches(); }},
+                          ActSpec{QStringLiteral("Edit: Find in Files..."), QStringLiteral("Search across workspace files with include/exclude globs"), QStringLiteral("Ctrl+Shift+F"), [mw]() { if (mw) mw->openFindInFilesDock(false); }},
+                          ActSpec{QStringLiteral("Edit: Replace in Files..."), QStringLiteral("Search and replace across workspace files atomically"), QStringLiteral("Ctrl+Shift+H"), [mw]() { if (mw) mw->openFindInFilesDock(true); }},
+                          ActSpec{QStringLiteral("Programmer's Calculator"), QStringLiteral("Hex / Dec / Oct / Bin calculator & 64-bit grid"), QStringLiteral("Ctrl+Alt+C"), [mw]() { if (mw) mw->openProgrammerCalculator(); }},
+                          ActSpec{QStringLiteral("Struct Layout & Cache-Line Inspector..."), QStringLiteral("Inspect DWARF struct offsets, padding holes, and 64-byte cache lines"), QString(), [mw]() { if (mw) mw->openStructLayoutInspector(); }},
+                          ActSpec{QStringLiteral("OpenMP Logical Region & Barrier Inspector"), QStringLiteral("Inspect OpenMP teams, thread IDs, barrier waits, and omp task backtraces"), QString(), [mw]() { if (mw) mw->openOpenMpInspector(); }},
+                          ActSpec{QStringLiteral("Debug: Create Event Point..."), QStringLiteral("Open universal Create Event Point dialog for breakpoints, watchpoints, catchpoints, tracepoints, and MPI events"), QString(), [mw]() { if (mw) mw->openCreateEventPointDialog(); }},
+                          ActSpec{QStringLiteral("View: Execution Control Center"), QStringLiteral("Open Unified Execution Control Center dock"), QStringLiteral("Ctrl+Shift+B"), [mw]() { if (mw) mw->openExecutionControlCenter(); }},
+                          ActSpec{QStringLiteral("Signals & Catchpoints..."), QStringLiteral("Configure POSIX signals and C++/syscall catchpoints"), QStringLiteral("Ctrl+Alt+S"), [mw]() { if (mw) mw->openSignalsAndCatchpoints(); }},
+                          ActSpec{QStringLiteral("Process Checkpoints..."), QStringLiteral("Create/restore copy-on-write fork checkpoints"), QStringLiteral("Ctrl+Alt+K"), [mw]() { if (mw) mw->openProcessCheckpoints(); }},
+                          ActSpec{QStringLiteral("Editor: Fold Block"), QStringLiteral("Collapse enclosing C/C++ or Fortran code block"), QStringLiteral("Ctrl+Shift+["), [mw]() { if (auto* sv = mw ? mw->sourceCodeView() : nullptr) sv->foldBlockAtLine(sv->currentLineNumber()); }},
+                          ActSpec{QStringLiteral("Editor: Unfold Block"), QStringLiteral("Expand collapsed C/C++ or Fortran code block"), QStringLiteral("Ctrl+Shift+]"), [mw]() { if (auto* sv = mw ? mw->sourceCodeView() : nullptr) sv->unfoldBlockAtLine(sv->currentLineNumber()); }},
+                          ActSpec{QStringLiteral("Editor: Fold All"), QStringLiteral("Collapse all foldable code blocks in the active editor"), QStringLiteral("Ctrl+K, Ctrl+0"), [mw]() { if (auto* sv = mw ? mw->sourceCodeView() : nullptr) sv->foldAll(); }},
+                          ActSpec{QStringLiteral("Editor: Unfold All"), QStringLiteral("Expand all collapsed code blocks in the active editor"), QStringLiteral("Ctrl+K, Ctrl+J"), [mw]() { if (auto* sv = mw ? mw->sourceCodeView() : nullptr) sv->unfoldAll(); }},
+                          ActSpec{QStringLiteral("Tools: UI Control Showcase"), QStringLiteral("Inspect workstation checkboxes, radio buttons, inputs, and themes"), QString(), [mw]() { if (mw) mw->openUiControlShowcase(); }}}) regAct(a.title, a.sub, a.badge, a.cb);
 
     if (auto* pm = mainWindow->pluginManager(); pm && pm->hostBridge()) {
-        auto* bridge = pm->hostBridge();
-        for (const auto& cmd : bridge->commandRegistry()->commands()) {
+        const QPointer<gridlock::core::plugins::PluginHostBridge> bridgeGuard(pm->hostBridge());
+        for (const auto& cmd : bridgeGuard->commandRegistry()->commands()) {
             if (cmd.hiddenFromMenu) continue;
-            const QString hint = bridge->keymapEngine()->shortcutHintForCommand(cmd.commandId);
+            const QString hint = bridgeGuard->keymapEngine()->shortcutHintForCommand(cmd.commandId);
             const QString label = QStringLiteral("%1 (%2)").arg(cmd.title, cmd.commandId);
             const QString sub = cmd.description.isEmpty()
                                     ? QStringLiteral("Plugin Command [%1]").arg(cmd.commandId)
                                     : QStringLiteral("%1 [%2]").arg(cmd.description, cmd.commandId);
-            regAct(label, sub, hint, [bridge, cmdId = cmd.commandId]() {
-                (void)bridge->commandRegistry()->executeCommand(cmdId);
+            regAct(label, sub, hint, [bridgeGuard, cmdId = cmd.commandId]() {
+                if (bridgeGuard) (void)bridgeGuard->commandRegistry()->executeCommand(cmdId);
             });
         }
     }
@@ -686,8 +700,8 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
     if (m_indexedFilesRoot == m_activeWorkspaceRoot && !m_indexedRelFiles.isEmpty()) {
         for (const auto& f : gridlock::core::utils::SearchEverywhereEngine::discoverPrioritizedFilesFromList(m_activeWorkspaceRoot, m_indexedRelFiles)) {
             const QString abs = f.absPath;
-            catalog.append(PaletteItem{Category::File, f.relPath, abs, f.badge, [mainWindow, abs]() { openFileInMainWindow(mainWindow, abs, 1, false); },
-                                       abs, 1, recentFileSet.contains(QFileInfo(abs).absoluteFilePath()), [mainWindow, abs]() { openFileInMainWindow(mainWindow, abs, 1, true); }});
+            catalog.append(PaletteItem{Category::File, f.relPath, abs, f.badge, [mw, abs]() { if (mw) openFileInMainWindow(mw.data(), abs, 1, false); },
+                                       abs, 1, recentFileSet.contains(QFileInfo(abs).absoluteFilePath()), [mw, abs]() { if (mw) openFileInMainWindow(mw.data(), abs, 1, true); }});
         }
     } else if (!m_activeWorkspaceRoot.isEmpty() && m_fileIndexWatcher) {
         const QDir wsDir(m_activeWorkspaceRoot);
@@ -695,8 +709,8 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
             if (!QFileInfo::exists(rf)) continue;
             const QString rel = wsDir.relativeFilePath(rf);
             catalog.append(PaletteItem{Category::File, rel.isEmpty() ? QFileInfo(rf).fileName() : rel, rf, QStringLiteral("Recent"),
-                                       [mainWindow, rf]() { openFileInMainWindow(mainWindow, rf, 1, false); },
-                                       rf, 1, true, [mainWindow, rf]() { openFileInMainWindow(mainWindow, rf, 1, true); }});
+                                       [mw, rf]() { if (mw) openFileInMainWindow(mw.data(), rf, 1, false); },
+                                       rf, 1, true, [mw, rf]() { if (mw) openFileInMainWindow(mw.data(), rf, 1, true); }});
         }
         const uint64_t idxGen = m_fileIndexGeneration->fetch_add(1, std::memory_order_acq_rel) + 1;
         m_inFlightFileIndexGen = idxGen;
@@ -709,12 +723,12 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
                 wsRootCopy, genPtr.get(), idxGen);
         }));
     }
-    SourceCodeView* sv = mainWindow->sourceCodeView();
-    const QString activeFile = (sv && !sv->currentFile().isEmpty()) ? sv->currentFile() : mainWindow->activeTargetSourcePath();
+    const QPointer<SourceCodeView> svGuard(mainWindow->sourceCodeView());
+    const QString activeFile = (svGuard && !svGuard->currentFile().isEmpty()) ? svGuard->currentFile() : mainWindow->activeTargetSourcePath();
     QSet<QString> seenAstSymbols;
-    if (sv != nullptr) {
+    if (svGuard) {
         const auto astSyms = gridlock::services::editor::TreeSitterService::extractSymbols(
-            sv->bufferEngine().piece_table());
+            svGuard->bufferEngine().piece_table());
         const QString fileLabel = activeFile.isEmpty() ? QStringLiteral("<buffer>") : QFileInfo(activeFile).fileName();
         for (const auto& sym : astSyms) {
             const int ln = static_cast<int>(sym.line) + 1;
@@ -726,39 +740,39 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
             else if (sym.kind == gridlock::services::editor::AstSymbolKind::Method) kindTag = QStringLiteral("Method");
             seenAstSymbols.insert(QStringLiteral("%1:%2").arg(symName).arg(ln));
             catalog.append(PaletteItem{Category::Symbol, symName, QStringLiteral("%1:%2").arg(fileLabel).arg(ln), kindTag,
-                                       [sv, ln]() { if (sv) { sv->goToLine(ln); sv->setFocus(); } },
+                                       [svGuard, ln]() { if (svGuard) { svGuard->goToLine(ln); svGuard->setFocus(); } },
                                        activeFile, ln, false,
-                                       [mainWindow, activeFile, ln]() { if (!activeFile.isEmpty()) openFileInMainWindow(mainWindow, activeFile, ln, true); }});
+                                       [mw, activeFile, ln]() { if (mw && !activeFile.isEmpty()) openFileInMainWindow(mw.data(), activeFile, ln, true); }});
         }
     }
-    for (const auto& sym : m_engine.collectSymbols(m_activeWorkspaceRoot, activeFile, sv ? sv->toPlainText() : QString())) {
+    for (const auto& sym : m_engine.collectSymbols(m_activeWorkspaceRoot, activeFile, svGuard ? svGuard->toPlainText() : QString())) {
         const QString abs = sym.absPath; const int ln = sym.lineNumber;
         if (abs == activeFile && seenAstSymbols.contains(QStringLiteral("%1:%2").arg(sym.name).arg(ln))) continue;
         catalog.append(PaletteItem{Category::Symbol, sym.name, QStringLiteral("%1:%2").arg(sym.relPath).arg(ln), sym.kind,
-                                   [mainWindow, abs, ln]() { openFileInMainWindow(mainWindow, abs, ln, false); }, abs, ln, false, [mainWindow, abs, ln]() { openFileInMainWindow(mainWindow, abs, ln, true); }});
+                                   [mw, abs, ln]() { if (mw) openFileInMainWindow(mw.data(), abs, ln, false); }, abs, ln, false, [mw, abs, ln]() { if (mw) openFileInMainWindow(mw.data(), abs, ln, true); }});
     }
     if (auto* elf = mainWindow->elfInspector(); elf && elf->isValid()) {
         for (const auto& sym : elf->symbols()) {
             if (sym.name.isEmpty() || sym.address == 0ULL) continue;
             const QString addr = QStringLiteral("0x%1").arg(sym.address, 8, 16, QLatin1Char('0'));
-            catalog.append(PaletteItem{Category::Symbol, sym.name, QStringLiteral("ELF Symbol @ %1").arg(addr), sym.isFunction ? QStringLiteral("FUNC") : QStringLiteral("OBJ"), [mainWindow, addr]() { mainWindow->seekToAddressOrExpression(addr); }});
+            catalog.append(PaletteItem{Category::Symbol, sym.name, QStringLiteral("ELF Symbol @ %1").arg(addr), sym.isFunction ? QStringLiteral("FUNC") : QStringLiteral("OBJ"), [mw, addr]() { if (mw) mw->seekToAddressOrExpression(addr); }});
         }
     }
-    const int rankCount = qBound(1, qMax(mainWindow->configuredRankCount(), mainWindow->serverRackView() ? mainWindow->serverRackView()->rankNodeCount() : 1), 64);
+    const int rankCount = std::clamp((std::max)(mainWindow->configuredRankCount(), mainWindow->serverRackView() ? mainWindow->serverRackView()->rankNodeCount() : 1), 1, 64);
     const auto& states = mainWindow->latestRankStates();
     for (int r = 0; r < rankCount; ++r) {
         QString st = QStringLiteral("IDLE");
-        if (auto it = states.find(r); it != states.end() && !it->second.currentState.isEmpty()) st = it->second.currentState.toUpper();
+        if (auto it = states.find(r); it != states.end() && !it->second.isUnknown()) st = it->second.displayStateName();
         catalog.append(PaletteItem{Category::Rank, QStringLiteral("Rank %1").arg(r), QStringLiteral("Focus MPI Rank %1 (%2)").arg(r).arg(st),
                                    (r == mainWindow->focusedRank()) ? QStringLiteral("%1 [FOCUSED]").arg(st) : st,
-                                   [mainWindow, r]() { if (auto* rack = mainWindow->serverRackView()) rack->selectRank(r); mainWindow->onRankSelected(r); }});
+                                   [mw, r]() { if (!mw) return; if (auto* rack = mw->serverRackView()) rack->selectRank(r); mw->onRankSelected(r); }});
     }
     auto& tm = gridlock::core::ThemeManager::instance();
     for (const QString& tid : tm.availableThemes()) {
         const QString dn = gridlock::core::ThemeManager::themeDisplayName(tid); const auto pal = gridlock::core::ThemeManager::paletteForTheme(tid);
         catalog.append(PaletteItem{Category::Theme, QStringLiteral("Theme: %1").arg(dn), QStringLiteral("Switch workstation palette to %1").arg(dn),
                                    (tid == tm.activeThemeId()) ? QStringLiteral("Active") : (pal.isDark ? QStringLiteral("Dark") : QStringLiteral("Light")),
-                                   [mainWindow, tid]() { gridlock::core::ThemeManager::instance().applyTheme(tid); mainWindow->propagateThemeToAllWidgets(); }});
+                                   [mw, tid]() { gridlock::core::ThemeManager::instance().applyTheme(tid); if (mw) mw->propagateThemeToAllWidgets(); }});
     }
     setItems(catalog);
 }

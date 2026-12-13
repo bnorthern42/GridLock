@@ -1,10 +1,6 @@
 /**
  * @file MainWindow.cpp
- * @brief Core construction, subview accessors, and menu bar setup for GridLock's MainWindow.
- *
- * Implements primary workstation initialization, persisted desktop geometry/splitter
- * restoration, live theme/font signal bindings, hover tooltip display, and the
- * application menu bar (File, Edit, View, Tools, Help).
+ * @brief Core construction, subview accessors, hover tooltip, and menu bar setup for MainWindow.
  */
 
 #include "MainWindow.hpp"
@@ -69,6 +65,8 @@
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
 #include "../widgets/mpi/MpiNetworkLogWidget.hpp"
 #include "../widgets/explorer/ProjectExplorerWidget.hpp"
+#include <algorithm>
+#include <utility>
 
 namespace gridlock {
 class PlainJaneTooltip : public QLabel {
@@ -76,26 +74,29 @@ public:
     explicit PlainJaneTooltip(QWidget* parent = nullptr)
         : QLabel(parent, Qt::ToolTip | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint |
                              Qt::WindowTransparentForInput | Qt::WindowDoesNotAcceptFocus) {
-        setStyleSheet("padding: 4px;");
-        setTextFormat(Qt::RichText);
+        setObjectName(QStringLiteral("plainJaneTooltip"));
+        setTextFormat(Qt::RichText); setWordWrap(true); setMaximumWidth(480);
         setAttribute(Qt::WA_ShowWithoutActivating);
     }
 
     void showTooltip(const QPoint& globalPos, const QString& text) {
-        setText(text);
-        adjustSize();
+        const auto pal = core::ThemeManager::activePalette();
+        const qreal tipPt = (std::max)(8.5, core::ThemeManager::uiFont().pointSizeF() - 0.5);
+        setStyleSheet(QStringLiteral(
+            "QLabel#plainJaneTooltip { background-color: %1; color: %2; border: 1px solid %3; "
+            "border-radius: 4px; padding: 5px 8px; font-family: %4; font-size: %5pt; }")
+                          .arg(pal.surfaceHex, pal.textHex, pal.borderHex,
+                               core::ThemeManager::uiFontCssStack(), QString::number(tipPt, 'g', 4)));
+        setWordWrap(true); setMaximumWidth(480); setText(text); adjustSize();
         QPoint pos = globalPos + QPoint(10, 10);
         if (QScreen* screen = QGuiApplication::screenAt(globalPos)) {
             const QRect avail = screen->availableGeometry();
             if (pos.x() + width() > avail.right()) pos.setX(globalPos.x() - width() - 10);
             if (pos.y() + height() > avail.bottom()) pos.setY(globalPos.y() - height() - 10);
-            pos.setX(qMax(pos.x(), avail.left()));
-            pos.setY(qMax(pos.y(), avail.top()));
+            pos.setX((std::max)(pos.x(), avail.left())); pos.setY((std::max)(pos.y(), avail.top()));
         }
-        move(pos);
-        show();
+        move(pos); show();
     }
-
     void hideTooltip() { hide(); }
 };
 }  // namespace gridlock
@@ -409,7 +410,7 @@ void MainWindow::setupMenu() {
     refreshToolbarIcons();
 
     // Construct File menu with workspace, project wizard, session, and SLURM triggers.
-    QMenu* fileMenu = menuBar->addMenu(tr("File"));
+    QMenu* fileMenu = menuBar->addMenu(tr("&File"));
     fileMenu->setObjectName(QStringLiteral("menuFile"));
 
     QAction* newAction = fileMenu->addAction(tr("New Project..."));
@@ -495,9 +496,9 @@ void MainWindow::setupMenu() {
     fileMenu->addAction("Exit", this, &MainWindow::close);
 
     // Construct Edit menu with focus-aware editor operations and Preferences dialog trigger.
-    QMenu* editMenu = menuBar->addMenu(tr("Edit"));
+    QMenu* editMenu = menuBar->addMenu(tr("&Edit"));
     editMenu->setObjectName(QStringLiteral("menuEdit"));
-    const QList<QPair<QString, QKeySequence>> editActions = {
+    const QList<std::pair<QString, QKeySequence>> editActions = {
         {QStringLiteral("Undo"), QKeySequence::Undo}, {QStringLiteral("Redo"), QKeySequence::Redo}, {QStringLiteral("Cut"), QKeySequence::Cut},
         {QStringLiteral("Copy"), QKeySequence::Copy}, {QStringLiteral("Paste"), QKeySequence::Paste}, {QStringLiteral("Select All"), QKeySequence::SelectAll},
         {QStringLiteral("Find in View..."), QKeySequence(Qt::CTRL | Qt::Key_F)}, {QStringLiteral("Go to Line..."), QKeySequence(Qt::CTRL | Qt::Key_L)},
@@ -517,7 +518,7 @@ void MainWindow::setupMenu() {
     prefAction->setShortcut(QKeySequence::Preferences);
     connect(prefAction, &QAction::triggered, this, &MainWindow::openPreferences);
 
-    m_viewMenu = menuBar->addMenu(tr("View"));
+    m_viewMenu = menuBar->addMenu(tr("&View"));
     m_viewMenu->setObjectName(QStringLiteral("menuView"));
     QAction* cmdPaletteAction = m_viewMenu->addAction(tr("Command Palette..."));
     cmdPaletteAction->setObjectName(QStringLiteral("actionCommandPalette"));
@@ -525,7 +526,7 @@ void MainWindow::setupMenu() {
     connect(cmdPaletteAction, &QAction::triggered, this, [this]() { openCommandPalette(QStringLiteral(">")); });
 
     // Construct Tools menu for smart build system compilation, cleaning, rebuilding, and unit tests.
-    QMenu* toolsMenu = menuBar->addMenu(tr("Tools"));
+    QMenu* toolsMenu = menuBar->addMenu(tr("&Tools"));
     toolsMenu->setObjectName(QStringLiteral("menuTools"));
     QAction* buildAction = toolsMenu->addAction("Build Target");
     buildAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_B));
@@ -569,7 +570,7 @@ void MainWindow::setupMenu() {
     connect(uiShowcaseAct, &QAction::triggered, this, &MainWindow::openUiControlShowcase);
 
     // Construct Help menu with About dialog and attribution metadata.
-    QMenu* helpMenu = menuBar->addMenu(tr("Help"));
+    QMenu* helpMenu = menuBar->addMenu(tr("&Help"));
     helpMenu->setObjectName(QStringLiteral("menuHelp"));
     QAction* aboutAction = helpMenu->addAction("About GridLock");
     aboutAction->setObjectName(QStringLiteral("actionAboutGridLock"));
@@ -693,7 +694,7 @@ void MainWindow::bindShortcutManagerHooks() {
     hooks.toggleBreakpoint = [self]() {
         if (!self || !self->editorTabManager()) return;
         if (auto* view = self->editorTabManager()->currentSourceCodeView()) {
-            view->toggleBreakpoint(view->getCurrentLineNumber());
+            view->toggleBreakpoint(view->currentLineNumber());
         }
     };
     hooks.editorToggleBreakpoint = hooks.toggleBreakpoint;
@@ -748,10 +749,10 @@ void MainWindow::bindShortcutManagerHooks() {
     hooks.findInFiles = [self]() { if (self) self->openFindInFilesDock(false); };
     hooks.replaceInFiles = [self]() { if (self) self->openFindInFilesDock(true); };
     hooks.foldBlock = [self]() {
-        if (self) if (SourceCodeView* sv = self->sourceCodeView()) sv->foldBlockAtLine(sv->getCurrentLineNumber());
+        if (self) if (SourceCodeView* sv = self->sourceCodeView()) sv->foldBlockAtLine(sv->currentLineNumber());
     };
     hooks.unfoldBlock = [self]() {
-        if (self) if (SourceCodeView* sv = self->sourceCodeView()) sv->unfoldBlockAtLine(sv->getCurrentLineNumber());
+        if (self) if (SourceCodeView* sv = self->sourceCodeView()) sv->unfoldBlockAtLine(sv->currentLineNumber());
     };
     hooks.foldAll = [self]() { if (self) if (SourceCodeView* sv = self->sourceCodeView()) sv->foldAll(); };
     hooks.unfoldAll = [self]() { if (self) if (SourceCodeView* sv = self->sourceCodeView()) sv->unfoldAll(); };
@@ -767,7 +768,7 @@ void MainWindow::populateDefaultShowcaseTargets() {
     if (!m_targetSelector) return;
     QSignalBlocker sb(m_targetSelector);
     m_targetSelector->clear();
-    const QList<QPair<QString, QString>> showcaseTargets = {
+    const QList<std::pair<QString, QString>> showcaseTargets = {
         {QStringLiteral("inspection_demo (MPI)"), QStringLiteral("tutorial/inspection_demo.cpp")},
         {QStringLiteral("deadlock_demo (C MPI)"), QStringLiteral("tutorial/deadlock_demo.c")},
         {QStringLiteral("deadlock_ring (MPI)"), QStringLiteral("tutorial/deadlock_ring.cpp")},
@@ -781,13 +782,20 @@ void MainWindow::populateDefaultShowcaseTargets() {
         {QStringLiteral("memview_diff_demo (Diff Memory View MPI)"), QStringLiteral("tutorial/memview_diff_demo.cpp")},
         {QStringLiteral("mpi_mm (C Master/Worker Matrix Multiply MPI)"), QStringLiteral("tutorial/mpi_mm.c")},
         {QStringLiteral("register_demo (Registers & ABI MPI)"), QStringLiteral("tutorial/register_demo.cpp")},
-        {QStringLiteral("stencil_omp (Fortran MPI+OpenMP)"), QStringLiteral("tutorial/stencil_omp.f90")}};
+        {QStringLiteral("stencil_omp (Fortran MPI+OpenMP)"), QStringLiteral("tutorial/stencil_omp.f90")},
+        {QStringLiteral("x86_64_asm_demo (x86-64 Assembly)"), QStringLiteral("tutorial/x86_64_asm_demo.s")}};
     for (const auto& entry : showcaseTargets) {
         const bool localExists = QFileInfo::exists(entry.second) || QFileInfo::exists(QStringLiteral("../") + entry.second);
         const QString targetData = localExists ? entry.second : resolveTutorialTarget(entry.second);
         const int idx = m_targetSelector->count();
         m_targetSelector->addItem(entry.first, targetData);
-        m_targetSelector->setItemData(idx, QStringLiteral("MPI Showcase Target (%1)").arg(entry.second), Qt::ToolTipRole);
+        const QString ext = QFileInfo(entry.second).suffix().toLower();
+        const bool isAsmTarget = (ext == QLatin1String("s") || ext == QLatin1String("asm"));
+        m_targetSelector->setItemData(
+            idx,
+            isAsmTarget ? QStringLiteral("Assembly Showcase Target (%1)").arg(entry.second)
+                        : QStringLiteral("MPI Showcase Target (%1)").arg(entry.second),
+            Qt::ToolTipRole);
     }
     m_targetSelector->addItem(tr("Open ELF / Binary..."), QStringLiteral("__open_binary__"));
     m_targetSelector->setCurrentIndex(0);

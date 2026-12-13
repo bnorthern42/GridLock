@@ -1,12 +1,9 @@
-/**
- * @file CliParser.hpp
- * @brief Command-line option parser and headless platform detector for GridLock.
- *
- * Wraps QCommandLineParser to provide strongly-typed queries for --test-mode,
- * --tutorial-mode, --verbose, --headless, and --snapshot <file>, as well as a
- * pre-QApplication static helper to determine whether the offscreen QPA plugin
- * should be enabled.
- */
+// Command-line option parser and pre-`QApplication` headless platform detector
+// for GridLock.
+//
+// Wraps `QCommandLineParser` to validate target paths, inferior arguments
+// (`-- <args...>`), MPI rank counts, remote endpoints, core dumps, plugin
+// verification, and offscreen rendering flags before the GUI boots.
 
 #pragma once
 
@@ -21,123 +18,114 @@ namespace gridlock {
 namespace core {
 namespace utils {
 
-/**
- * @struct CliOptions
- * @brief Parsed command-line target path, inferior arguments (`-- <args...>`), and mode flags.
- */
+// Parsed command-line target path, inferior arguments, and launch mode flags.
 struct CliOptions {
-    QString targetPath;       ///< Positional binary, source file, or workspace directory path.
-    QStringList programArgs;  ///< Trailing inferior arguments captured after `--` or `--args`.
-    bool tutorialMode = false;///< True when `--tutorial-mode` is set.
-    bool uiShowcase = false;  ///< True when `--ui-showcase` is set.
-    bool testMode = false;    ///< True when `--test-mode` is set.
-    bool verbose = false;     ///< True when `--verbose` is set.
-    bool headless = false;    ///< True when `--headless`, `--snapshot`, or `--verify-plugin` is set.
-    QString snapshotPath;     ///< Output PNG path when `--snapshot <file>` is set.
-    QString verifyPluginPath; ///< Plugin shared library path when `--verify-plugin <path>` is set.
-    QString exportMiTracePath;///< Output file path when `--export-mi-trace <file>` is set.
-    int ranks = 0;            ///< Validated MPI rank count when `--ranks` / `-np` is set (1..4096).
-    qint64 attachPid = 0;     ///< Validated positive OS PID when `--attach <pid>` is set.
-    QString remoteEndpoint;   ///< Validated `host:port` when `--remote <host:port>` is set.
-    QString coreFilePath;     ///< Validated readable core dump path when `--core <file>` is set.
-    QString sessionName;      ///< Validated named snapshot identifier when `--session <name>` is set.
-    QString configDir;        ///< Isolated configuration directory path when `--config-dir <path>` is set.
-    QString errorMessage;     ///< Validation error detail populated when `parse()` fails.
+    // Positional binary, source file, or workspace directory path.
+    QString targetPath;
+    // Trailing inferior arguments captured after `--` or `--args`.
+    QStringList programArgs;
+    // True when `--tutorial-mode` is set.
+    bool tutorialMode = false;
+    // True when `--ui-showcase` is set.
+    bool uiShowcase = false;
+    // True when `--test-mode` is set.
+    bool testMode = false;
+    // True when `--verbose` is set.
+    bool verbose = false;
+    // True when `--headless`, `--snapshot`, or `--verify-plugin` is set.
+    bool headless = false;
+    // Output PNG path when `--snapshot <file>` is set.
+    QString snapshotPath;
+    // Plugin shared library path when `--verify-plugin <path>` is set.
+    QString verifyPluginPath;
+    // Output file path when `--export-mi-trace <file>` is set.
+    QString exportMiTracePath;
+    // Validated MPI rank count when `--ranks` / `-np` is set (`1..4096`).
+    int ranks = 0;
+    // Validated positive OS PID when `--attach <pid>` is set.
+    qint64 attachPid = 0;
+    // Validated `host:port` endpoint when `--remote <host:port>` is set.
+    QString remoteEndpoint;
+    // Validated readable core dump path when `--core <file>` is set.
+    QString coreFilePath;
+    // Validated named session snapshot identifier when `--session <name>` is
+    // set.
+    QString sessionName;
+    // Isolated configuration directory path when `--config-dir <path>` is set.
+    QString configDir;
+    // Validation error detail populated when `CliParser::parse()` returns false.
+    QString errorMessage;
 };
 
-/**
- * @brief Parses command-line arguments and exposes runtime launch mode flags.
- */
+// Parses and validates GridLock command-line arguments and exposes launch mode
+// queries.
 class CliParser {
 public:
-    /** @brief Initializes all supported CLI flags and positional arguments. */
+    // Initializes all supported CLI flags and positional argument definitions.
     CliParser();
 
-    /**
-     * @brief Parses a list of command-line arguments without exiting on error.
-     * @param args Argument list starting with the executable name at index 0.
-     * @return True if all options were parsed validly; false otherwise.
-     */
+    // Parses `args` (with executable name at index 0) without exiting the
+    // process on error; returns true when all flags and constraints are valid.
     bool parse(const QStringList& args);
 
-    /**
-     * @brief Processes command-line arguments bound to a live QCoreApplication instance.
-     * @param app Active QCoreApplication or QApplication instance.
-     */
+    // Processes arguments bound to a live `QCoreApplication`, exiting with
+    // standard `--help`/`--version` handling when requested.
     void process(const QCoreApplication& app);
 
-    /** @brief Returns the structured CLI options snapshot populated by parse()/process(). */
+    // Returns the structured `CliOptions` snapshot populated by `parse()` or
+    // `process()`.
     const CliOptions& options() const { return m_options; }
 
-    /** @brief Returns true if --tutorial-mode was passed on the command line. */
+    // Returns true when `--tutorial-mode` was passed.
     bool isTutorialMode() const;
-
-    /** @brief Returns true if --ui-showcase was passed on the command line. */
+    // Returns true when `--ui-showcase` was passed.
     bool isUiShowcase() const;
-
-    /** @brief Returns true if --test-mode was passed on the command line. */
+    // Returns true when `--test-mode` was passed.
     bool isTestMode() const;
-
-    /** @brief Returns true if --verbose was passed on the command line. */
+    // Returns true when `--verbose` was passed.
     bool isVerbose() const;
-
-    /** @brief Returns true if --headless or --snapshot was passed on the command line. */
+    // Returns true when `--headless`, `--snapshot`, or `--verify-plugin` was
+    // passed.
     bool isHeadless() const;
-
-    /** @brief Returns the target output file path supplied to --snapshot, or empty if unset. */
+    // Returns the `--snapshot` output PNG path, or empty if unset.
     QString snapshotFilePath() const;
-
-    /** @brief Returns the plugin shared library path supplied to `--verify-plugin`, or empty if unset. */
+    // Returns the `--verify-plugin` shared library path, or empty if unset.
     QString verifyPluginPath() const;
-
-    /** @brief Returns the output file path supplied to `--export-mi-trace`, or empty if unset. */
+    // Returns the `--export-mi-trace` output file path, or empty if unset.
     QString exportMiTracePath() const;
-
-    /** @brief Returns the validated rank count from `--ranks` / `-np` (0 if unset). */
+    // Returns the validated MPI rank count (`0` if unset).
     int ranks() const { return m_options.ranks; }
-
-    /** @brief Returns the validated PID from `--attach <pid>` (0 if unset). */
+    // Returns the validated target PID from `--attach` (`0` if unset).
     qint64 attachPid() const { return m_options.attachPid; }
-
-    /** @brief Returns the validated `host:port` from `--remote <host:port>`, or empty if unset. */
+    // Returns the validated `host:port` endpoint from `--remote`.
     QString remoteEndpoint() const { return m_options.remoteEndpoint; }
-
-    /** @brief Returns the validated readable core dump path from `--core <file>`, or empty if unset. */
+    // Returns the validated core dump path from `--core`.
     QString coreFilePath() const { return m_options.coreFilePath; }
-
-    /** @brief Returns the sanitized session snapshot name from `--session <name>`, or empty if unset. */
+    // Returns the sanitized session snapshot name from `--session`.
     QString sessionName() const { return m_options.sessionName; }
-
-    /** @brief Returns the isolated configuration directory path from `--config-dir <path>`, or empty if unset. */
+    // Returns the isolated configuration directory from `--config-dir`.
     QString configDir() const { return m_options.configDir; }
-
-    /** @brief Returns the last validation error message from `parse()`. */
+    // Returns the last validation error message recorded by `parse()`.
     QString errorMessage() const { return m_options.errorMessage; }
 
-    /** @brief Validates a `host:port` remote endpoint string (`1 <= port <= 65535`). */
+    // Validates a `host:port` remote endpoint string (`1 <= port <= 65535`).
     static bool isValidRemoteEndpoint(const QString& endpoint);
 
-    /** @brief Returns the positional binary, source file, or workspace directory path. */
+    // Returns the positional binary, source file, or workspace directory path.
     QString targetPath() const;
 
-    /** @brief Returns the first positional source/binary file argument, or empty if none. */
-    QString getTestFilePath() const;
-
-    /** @brief Returns inferior command-line arguments supplied after `--` (or extra positionals). */
+    // Returns inferior command-line arguments supplied after `--`.
     QStringList programArgs() const { return m_options.programArgs; }
 
-    /** @brief Formats `programArgs()` as a shell-quoted argument string for `ProjectSettings`. */
+    // Formats `programArgs()` as a shell-quoted string for `ProjectSettings`.
     QString programArgsString() const;
 
-    /**
-     * @brief Inspects raw main() argv strings prior to QApplication construction.
-     * @param argc Argument count passed to main().
-     * @param argv Argument vector passed to main().
-     * @return True ONLY when --headless or --snapshot is explicitly present in argv before `--`.
-     */
+    // Inspects raw `main()` `argv` prior to `QApplication` construction; returns
+    // true only when `--headless`, `--snapshot`, or `--verify-plugin` appears
+    // before `--`.
     static bool shouldUseOffscreenPlatform(int argc, char* argv[]);
 
-    /** @brief Returns a mutable reference to the underlying QCommandLineParser. */
+    // Returns a mutable reference to the underlying `QCommandLineParser`.
     QCommandLineParser& getParser();
 
 private:

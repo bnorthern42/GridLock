@@ -1,7 +1,5 @@
-/**
- * @file SysVAmd64AbiDecoder.hpp
- * @brief System V AMD64 ABI entry-argument decoder, pointer heuristics, and C++ cast formatter.
- */
+// System V AMD64 ABI entry-argument decoder, pointer heuristics, and C++
+// register cast formatter for sourceless or stripped frames.
 
 #pragma once
 
@@ -13,41 +11,52 @@
 
 namespace gridlock::core::hpc {
 
-/**
- * @struct AbiArgumentSlot
- * @brief Decoded System V AMD64 entry argument slot (`rdi..r9` and `xmm0..xmm3`).
- */
+// Decoded System V AMD64 entry argument slot (`rdi`..`r9` and `xmm0`..`xmm3`).
 struct AbiArgumentSlot {
-  QString roleLabel;        ///< ABI role (e.g. `"this / arg0"`, `"arg1"`, `"fp0"`).
-  QString regName;          ///< Canonical lowercase register mnemonic (e.g. `"rdi"`, `"xmm0"`).
-  bool isFloat = false;     ///< True for XMM floating-point slots (`xmm0..xmm3`).
-  QString rawHex;           ///< Raw or normalized hexadecimal/register string.
-  uint64_t uintVal = 0ULL;  ///< Decoded unsigned 64-bit integer value.
-  int64_t intVal = 0LL;     ///< Decoded signed 64-bit integer value.
-  double doubleVal = 0.0;   ///< Decoded IEEE-754 double value (for XMM slots).
+  // ABI role label (for example, `"this / arg0"`, `"arg1"`, or `"fp0"`).
+  QString roleLabel;
+  // Canonical lowercase register mnemonic (for example, `"rdi"` or `"xmm0"`).
+  QString regName;
+  // True for XMM floating-point slots (`xmm0`..`xmm3`).
+  bool isFloat = false;
+  // Raw or normalized hexadecimal register string.
+  QString rawHex;
+  // Decoded unsigned 64-bit integer value.
+  uint64_t uintVal = 0ULL;
+  // Decoded signed 64-bit integer value.
+  int64_t intVal = 0LL;
+  // Decoded IEEE-754 double value for XMM slots.
+  double doubleVal = 0.0;
+  // True when `rawHex` parsed cleanly into numeric form.
   bool validNumeric = false;
+  // True when `uintVal` falls within the canonical user-space pointer range.
   bool looksLikePointer = false;
-  QString decodedSummary;   ///< Human-readable hex + signed/unsigned/double summary.
+  // Human-readable hex, signed/unsigned, or floating-point summary.
+  QString decodedSummary;
 };
 
-/**
- * @class SysVAmd64AbiDecoder
- * @brief Stateless System V AMD64 ABI argument decoder and register type-cast helper.
- */
+// Stateless System V AMD64 ABI argument decoder and GDB cast-expression helper.
+//
+// Used by the Variables dock when stopped in stripped or assembly frames where
+// DWARF formal-parameter metadata is unavailable.
 class SysVAmd64AbiDecoder {
  public:
-  /** @brief Decodes SysV AMD64 integer (`rdi,rsi,rdx,rcx,r8,r9`) and FP (`xmm0..xmm3`) entry arguments. */
+  // Decodes System V AMD64 integer (`rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`) and
+  // floating-point (`xmm0`..`xmm3`) entry arguments from `registers`.
   [[nodiscard]] static QVector<AbiArgumentSlot> decodeArguments(const QHash<QString, QString>& registers);
 
-  /** @brief Returns true when @p addr falls inside canonical user-space x86_64 pointer range `[0x400000, 0x7fffffffffff]`. */
+  // Returns true when `addr` falls inside the canonical x86-64 user-space
+  // virtual address range `[0x400000, 0x7fffffffffff]`.
   [[nodiscard]] static constexpr bool isLikelyPointer(uint64_t addr) noexcept {
     return addr >= 0x400000ULL && addr <= 0x7fffffffffffULL;
   }
 
-  /** @brief Formats `*(<Type>*)$<reg>` after sanitizing @p typeName and @p regName. */
+  // Formats `*(<Type>*)$<reg>` after sanitizing `typeName` and `regName` for
+  // GDB expression evaluation.
   [[nodiscard]] static QString formatCastExpression(const QString& typeName, const QString& regName);
 
-  /** @brief Returns true when a stopped frame has no DWARF source file or line information. */
+  // Returns true when a stopped frame lacks usable DWARF source file or line
+  // metadata.
   [[nodiscard]] static bool isStrippedOrSourcelessFrame(const QString& filePath, int line) noexcept;
 };
 

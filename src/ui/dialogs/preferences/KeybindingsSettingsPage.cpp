@@ -7,7 +7,10 @@
 #include "../../../core/managers/ShortcutManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 
+#include <algorithm>
+
 #include <QCoreApplication>
+#include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QItemSelectionModel>
@@ -53,11 +56,14 @@ KeybindingsSettingsPage::KeybindingsSettingsPage(QWidget* parent) : QWidget(pare
     m_conflictLabel = new QLabel(this);
     m_conflictLabel->setObjectName(QStringLiteral("keybindingsConflictLabel"));
     m_conflictLabel->setWordWrap(true);
-    m_conflictLabel->setStyleSheet(
-        QStringLiteral("QLabel { color: %1; font-weight: 600; padding: 2px 4px; }")
-            .arg(core::ThemeManager::activePalette().warningHex));
+    m_conflictLabel->setProperty("role", QStringLiteral("warning"));
     m_conflictLabel->setVisible(false);
     layout->addWidget(m_conflictLabel);
+
+    const QFont uiF = gridlock::core::ThemeManager::uiFont();
+    const QFontMetrics uiFm(uiF);
+    const int rowH = (std::max)(38, uiFm.height() + 20);
+    const int shortcutColW = (std::max)(200, uiFm.horizontalAdvance(QStringLiteral("Ctrl+Alt+Shift+Backspace")) + 44);
 
     m_table = new QTableWidget(0, 3, this);
     m_table->setObjectName(QStringLiteral("keybindingsTable"));
@@ -70,13 +76,13 @@ KeybindingsSettingsPage::KeybindingsSettingsPage(QWidget* parent) : QWidget(pare
     m_table->setTextElideMode(Qt::ElideRight);
     m_table->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_table->verticalHeader()->setVisible(false);
-    m_table->verticalHeader()->setDefaultSectionSize(38);
-    m_table->verticalHeader()->setMinimumSectionSize(38);
+    m_table->verticalHeader()->setDefaultSectionSize(rowH);
+    m_table->verticalHeader()->setMinimumSectionSize(rowH);
     m_table->horizontalHeader()->setMinimumSectionSize(115);
     m_table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     m_table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
-    m_table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Fixed);
-    m_table->setColumnWidth(2, 200);
+    m_table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Interactive);
+    m_table->setColumnWidth(2, shortcutColW);
     auto* delegate = new ShortcutItemDelegate(m_table);
     m_table->setItemDelegateForColumn(2, delegate);
     layout->addWidget(m_table, 1);
@@ -156,23 +162,24 @@ void KeybindingsSettingsPage::refreshBindings() {
     for (int row = 0; row < bindings.size(); ++row) {
         const auto& b = bindings[row];
         auto* catItem = new QTableWidgetItem(b.category);
-        catItem->setFlags(catItem->flags() & ~Qt::ItemIsEditable);
+        catItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
         catItem->setToolTip(tr("Category: %1").arg(b.category));
         auto* actItem = new QTableWidgetItem(b.label);
-        actItem->setFlags(actItem->flags() & ~Qt::ItemIsEditable);
+        actItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
         actItem->setData(Qt::UserRole, b.id);
         const QString defStr = b.defaultShortcut.isEmpty() ? tr("Unassigned") : b.defaultShortcut.toString(QKeySequence::NativeText);
         actItem->setToolTip(tr("%1 -> %2 (Default: %3)").arg(b.category, b.label, defStr));
         const QString curStr = b.currentShortcut.isEmpty() ? tr("Unassigned") : b.currentShortcut.toString(QKeySequence::NativeText);
         auto* seqItem = new QTableWidgetItem(curStr);
-        seqItem->setFlags(seqItem->flags() | Qt::ItemIsEditable);
+        seqItem->setFlags(!b.id.isEmpty() ? (Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable)
+                                          : (Qt::ItemIsEnabled | Qt::ItemIsSelectable));
         seqItem->setData(Qt::UserRole, b.id);
         seqItem->setData(Qt::UserRole + 1, QVariant::fromValue(b.currentShortcut));
         seqItem->setToolTip(tr("Click to edit shortcut for '%1' (Default: %2)").arg(b.label, defStr));
         m_table->setItem(row, 0, catItem);
         m_table->setItem(row, 1, actItem);
         m_table->setItem(row, 2, seqItem);
-        m_table->setRowHeight(row, 38);
+        m_table->setRowHeight(row, m_table->verticalHeader()->defaultSectionSize());
     }
     m_table->resizeColumnToContents(0);
     if (m_conflictLabel) m_conflictLabel->setVisible(false);

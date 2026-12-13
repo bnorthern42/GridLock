@@ -5,10 +5,6 @@
 
 #include "TreeSitterService.hpp"
 
-#if GRIDLOCK_HAS_TREESITTER
-#include <tree_sitter/api.h>
-#endif
-
 #include <QFont>
 #include <QList>
 #include <QMetaObject>
@@ -76,21 +72,24 @@ constexpr std::array<std::string_view, 19> kFortranKeywords = {
 constexpr std::array<std::string_view, 6> kFortranTypes = {
     "character", "complex", "double", "integer", "logical", "real",
 };
-constexpr std::array<std::string_view, 23> kAsmMnemonics = {
-    "add", "and", "b", "bl", "call", "cmp", "imul", "je", "jmp", "jne", "ldp", "ldr",
-    "lea", "mov", "mul", "nop", "or", "pop", "push", "ret", "stp", "str", "sub",
+constexpr std::array<std::string_view, 48> kAsmMnemonics = {
+    "add",  "addq", "adr",  "adrp", "and",  "asr",  "b",    "bl",   "call", "cbnz", "cbz",  "cmp",
+    "eor",  "imul", "int",  "je",   "jg",   "jge",  "jl",   "jle",  "jmp",  "jne",  "jnz",  "jz",
+    "ldp",  "ldr",  "lea",  "leave","lsl",  "lsr",  "mov",  "movl", "movq", "mul",  "nop",  "or",
+    "orr",  "pop",  "push", "ret",  "sar",  "shl",  "shr",  "stp",  "str",  "sub",  "svc",  "syscall",
 };
 
 [[nodiscard]] bool is_asm_register(std::string_view w) noexcept {
   if (!w.empty() && w[0] == '%') w.remove_prefix(1);
   if (w.size() < 2 || w.size() > 5) return false;
   const std::string low = to_ascii_lower(w);
-  constexpr std::array<std::string_view, 16> kRegs = {
-      "eax", "ebx", "ecx", "edx", "fp",  "lr",  "rax", "rbp",
-      "rbx", "rcx", "rdi", "rdx", "rip", "rsi", "rsp", "sp",
+  constexpr std::array<std::string_view, 22> kRegs = {
+      "eax", "ebp", "ebx", "ecx", "edi", "edx", "eip", "esi", "esp", "fp",  "lr",
+      "pc",  "rax", "rbp", "rbx", "rcx", "rdi", "rdx", "rip", "rsi", "rsp", "sp",
   };
   if (in_sorted(kRegs, low)) return true;
-  if ((low[0] == 'r' || low[0] == 'x' || low[0] == 'w') &&
+  if ((low[0] == 'r' || low[0] == 'x' || low[0] == 'w' || low[0] == 'v' || low[0] == 'q' ||
+       low[0] == 'd' || low[0] == 's') &&
       std::isdigit(static_cast<unsigned char>(low[1])) != 0) {
     return true;
   }
@@ -125,18 +124,30 @@ void lex_line(std::string_view line,
   if (in_block_comment && consume_block(0, 0, lang == EditorLanguage::Lua ? "]]" : "*/")) return;
 
   while (i < n && (line[i] == ' ' || line[i] == '\t')) ++i;
-  if ((lang == EditorLanguage::C || lang == EditorLanguage::Cpp) && i < n && line[i] == '#') {
+  if ((lang == EditorLanguage::C || lang == EditorLanguage::Cpp || lang == EditorLanguage::Assembly) &&
+      i < n && line[i] == '#') {
     const size_t start = i++;
     while (i < n && (line[i] == ' ' || line[i] == '\t')) ++i;
+    const size_t word_start = i;
     while (i < n && is_ident_char(line[i])) ++i;
-    push(start, i - start, TokenKind::Preprocessor);
-    while (i < n && (line[i] == ' ' || line[i] == '\t')) ++i;
-    if (i < n && line[i] == '<') {
-      const size_t ang = line.find('>', i + 1);
-      if (ang != std::string_view::npos) {
-        push(i, ang - i + 1, TokenKind::String);
-        i = ang + 1;
+    const std::string_view dir = line.substr(word_start, i - word_start);
+    const bool isAsmPreproc =
+        (lang != EditorLanguage::Assembly) ||
+        dir == "include" || dir == "define" || dir == "undef" || dir == "if" || dir == "ifdef" ||
+        dir == "ifndef" || dir == "elif" || dir == "else" || dir == "endif" || dir == "pragma";
+    if (isAsmPreproc) {
+      push(start, i - start, TokenKind::Preprocessor);
+      while (i < n && (line[i] == ' ' || line[i] == '\t')) ++i;
+      if (i < n && line[i] == '<') {
+        const size_t ang = line.find('>', i + 1);
+        if (ang != std::string_view::npos) {
+          push(i, ang - i + 1, TokenKind::String);
+          i = ang + 1;
+        }
       }
+    } else {
+      push(start, n - start, TokenKind::Comment);
+      return;
     }
   } else if (lang == EditorLanguage::Assembly && i < n && line[i] == '.') {
     const size_t start = i++;
@@ -247,7 +258,7 @@ void lex_line(std::string_view line,
 }
 
 [[nodiscard]] int utf8_to_u16(std::string_view utf8, size_t target_byte) noexcept {
-  const size_t clamped = std::min(target_byte, utf8.size());
+  const size_t clamped = (std::min)(target_byte, utf8.size());
   size_t pos = 0;
   int u16 = 0;
   while (pos < utf8.size() && pos < clamped) {
@@ -272,18 +283,29 @@ TreeSitterService::~TreeSitterService() {
 }
 
 EditorLanguage TreeSitterService::detect_from_filename(std::string_view path) noexcept {
-  const size_t dot = path.rfind('.');
+  const size_t slash = path.find_last_of("/\\");
+  const std::string_view base = (slash == std::string_view::npos) ? path : path.substr(slash + 1);
+  const size_t dot = base.rfind('.');
   if (dot == std::string_view::npos) return EditorLanguage::PlainText;
-  const std::string ext = to_ascii_lower(path.substr(dot));
-  if (ext == ".c") return EditorLanguage::C;
-  if (ext == ".cpp" || ext == ".cxx" || ext == ".cc" || ext == ".c++" || ext == ".hpp" ||
-      ext == ".hxx" || ext == ".hh" || ext == ".h" || ext == ".cu" || ext == ".cuh")
+  const std::string_view ext = base.substr(dot);
+  auto ieq = [&](std::string_view lit) noexcept {
+    if (ext.size() != lit.size()) return false;
+    for (size_t i = 0; i < ext.size(); ++i) {
+      char c = ext[i];
+      if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+      if (c != lit[i]) return false;
+    }
+    return true;
+  };
+  if (ieq(".c")) return EditorLanguage::C;
+  if (ieq(".cpp") || ieq(".cxx") || ieq(".cc") || ieq(".c++") || ieq(".hpp") ||
+      ieq(".hxx") || ieq(".hh") || ieq(".h") || ieq(".cu") || ieq(".cuh"))
     return EditorLanguage::Cpp;
-  if (ext == ".f" || ext == ".for" || ext == ".f77" || ext == ".f90" || ext == ".f95" ||
-      ext == ".f03" || ext == ".f08")
+  if (ieq(".f") || ieq(".for") || ieq(".f77") || ieq(".f90") || ieq(".f95") ||
+      ieq(".f03") || ieq(".f08"))
     return EditorLanguage::Fortran;
-  if (ext == ".lua") return EditorLanguage::Lua;
-  if (ext == ".s" || ext == ".asm" || ext == ".inc") return EditorLanguage::Assembly;
+  if (ieq(".lua")) return EditorLanguage::Lua;
+  if (ieq(".s") || ieq(".asm") || ieq(".inc")) return EditorLanguage::Assembly;
   return EditorLanguage::PlainText;
 }
 
@@ -297,14 +319,14 @@ void TreeSitterService::attach(core::editor::BufferEngine* buffer,
   if (m_viewport != nullptr && m_viewport->verticalScrollBar() != nullptr) {
     m_scrollConn = connect(m_viewport->verticalScrollBar(), &QScrollBar::valueChanged, this, [this]() {
       if (m_buffer != nullptr && m_largeFileMode.load(std::memory_order_acquire)) {
-        enqueue_snapshot({});
+        enqueue_snapshot();
       }
     });
   }
   if (m_buffer != nullptr) {
     m_listenerId = m_buffer->add_change_listener(
-        [this](const core::editor::BufferChangeEvent& ev) { enqueue_snapshot(ev.deltas); });
-    enqueue_snapshot({});
+        [this](const core::editor::BufferChangeEvent&) { enqueue_snapshot(); });
+    enqueue_snapshot();
   }
 }
 
@@ -320,28 +342,31 @@ void TreeSitterService::detach() {
   { std::scoped_lock lock(m_mutex); m_pendingJob.reset(); }
   m_buffer = nullptr;
   m_viewport = nullptr;
+  m_appliedLineSpans.clear();
+  m_sparseLineSpans.clear();
   m_largeFileMode.store(false, std::memory_order_release);
+  m_lastAppliedRevision.store(UINT64_MAX, std::memory_order_release);
 }
 
 void TreeSitterService::set_large_file_threshold(size_t bytes) {
   if (m_largeFileThreshold == bytes) return;
   m_largeFileThreshold = bytes;
-  if (m_buffer != nullptr) enqueue_snapshot({});
+  if (m_buffer != nullptr) enqueue_snapshot();
 }
 
 void TreeSitterService::set_language(EditorLanguage language) {
   if (m_language == language) return;
   m_language = language;
-  if (m_buffer != nullptr) enqueue_snapshot({});
+  if (m_buffer != nullptr) enqueue_snapshot();
 }
 
 void TreeSitterService::set_syntax_palette(const SyntaxPalette& palette) {
   m_palette = palette;
-  if (m_buffer != nullptr) enqueue_snapshot({});
+  if (m_buffer != nullptr) enqueue_snapshot();
 }
 
 void TreeSitterService::rehighlight() {
-  if (m_buffer != nullptr) enqueue_snapshot({});
+  if (m_buffer != nullptr) enqueue_snapshot();
 }
 
 void TreeSitterService::set_worker_paused(bool paused) {
@@ -360,7 +385,7 @@ std::vector<HighlightSpan> TreeSitterService::spans_for_line(size_t line) const 
   return (line < m_appliedLineSpans.size()) ? m_appliedLineSpans[line] : std::vector<HighlightSpan>{};
 }
 
-void TreeSitterService::enqueue_snapshot(std::span<const core::editor::BufferEditDelta> deltas) {
+void TreeSitterService::enqueue_snapshot() {
   if (m_buffer == nullptr) return;
   const uint64_t rev = m_buffer->revision();
   core::editor::PieceTable::Snapshot snap = m_buffer->snapshot();
@@ -372,13 +397,13 @@ void TreeSitterService::enqueue_snapshot(std::span<const core::editor::BufferEdi
   size_t winLast = (line_cnt > 0) ? (line_cnt - 1) : 0;
   if (large && line_cnt > 0) {
     size_t visFirst = 0;
-    size_t visLast = std::min(line_cnt - 1, size_t{200});
+    size_t visLast = (std::min)(line_cnt - 1, size_t{200});
     if (m_viewport != nullptr) {
       visFirst = m_viewport->first_visible_line();
-      visLast = std::max(visFirst + 120, m_viewport->last_visible_line());
+      visLast = (std::max)(visFirst + 120, m_viewport->last_visible_line());
     }
     winFirst = (visFirst > 64) ? (visFirst - 64) : 0;
-    winLast = std::min(line_cnt - 1, visLast + 64);
+    winLast = (std::min)(line_cnt - 1, visLast + 64);
   }
 
   const uint64_t req_seq = m_latestRequestSeq.fetch_add(1, std::memory_order_acq_rel) + 1;
@@ -393,22 +418,13 @@ void TreeSitterService::enqueue_snapshot(std::span<const core::editor::BufferEdi
     m_pendingJob->windowed = large;
     m_pendingJob->first_line = winFirst;
     m_pendingJob->last_line = winLast;
-    if (!large) {
-      m_pendingJob->deltas.insert(m_pendingJob->deltas.end(), deltas.begin(), deltas.end());
-    } else {
-      m_pendingJob->deltas.clear();
-    }
   }
   m_cv.notify_one();
 }
 
 void TreeSitterService::worker_loop(std::stop_token stop_token) {
-#if GRIDLOCK_HAS_TREESITTER
-  TSParser* ts_parser = ts_parser_new();
-  TSTree* ts_tree = nullptr;
-#endif
   while (!stop_token.stop_requested()) {
-    std::optional<ParseJob> job;
+    std::optional<ParseJob> job = std::nullopt;
     {
       std::unique_lock lock(m_mutex);
       m_cv.wait(lock, stop_token, [this]() { return !m_workerPaused && m_pendingJob.has_value(); });
@@ -418,30 +434,11 @@ void TreeSitterService::worker_loop(std::stop_token stop_token) {
     }
     if (!job.has_value()) continue;
 
-#if GRIDLOCK_HAS_TREESITTER
-    if (ts_tree != nullptr) {
-      for (const auto& d : job->deltas) {
-        const TSInputEdit ts_edit{
-            static_cast<uint32_t>(d.start_byte),
-            static_cast<uint32_t>(d.old_end_byte),
-            static_cast<uint32_t>(d.new_end_byte),
-            TSPoint{static_cast<uint32_t>(d.start_point.line),
-                    static_cast<uint32_t>(d.start_point.column)},
-            TSPoint{static_cast<uint32_t>(d.old_end_point.line),
-                    static_cast<uint32_t>(d.old_end_point.column)},
-            TSPoint{static_cast<uint32_t>(d.new_end_point.line),
-                    static_cast<uint32_t>(d.new_end_point.column)},
-        };
-        ts_tree_edit(ts_tree, &ts_edit);
-      }
-    }
-#endif
-
     const size_t line_cnt = job->snapshot.line_count();
-    const size_t first_ln = (line_cnt > 0) ? std::min(job->first_line, line_cnt - 1) : 0;
-    const size_t last_ln = (line_cnt > 0) ? std::min(job->last_line, line_cnt - 1) : 0;
+    const size_t first_ln = (line_cnt > 0) ? (std::min)(job->first_line, line_cnt - 1) : 0;
+    const size_t last_ln = (line_cnt > 0) ? (std::min)(job->last_line, line_cnt - 1) : 0;
     const size_t span_cnt = (line_cnt > 0 && last_ln >= first_ln) ? (last_ln - first_ln + 1) : 0;
-    HighlightBatch batch{job->revision, job->request_seq, job->language, first_ln, last_ln, {}};
+    HighlightBatch batch = {job->revision, job->request_seq, job->language, first_ln, last_ln, {}};
     batch.line_spans.resize(span_cnt);
     bool in_block = false;
     for (size_t i = 0; i < span_cnt; ++i) {
@@ -462,10 +459,6 @@ void TreeSitterService::worker_loop(std::stop_token stop_token) {
         },
         Qt::QueuedConnection);
   }
-#if GRIDLOCK_HAS_TREESITTER
-  if (ts_tree != nullptr) ts_tree_delete(ts_tree);
-  if (ts_parser != nullptr) ts_parser_delete(ts_parser);
-#endif
 }
 
 void TreeSitterService::apply_batch_on_ui_thread(HighlightBatch batch) {
@@ -480,13 +473,18 @@ void TreeSitterService::apply_batch_on_ui_thread(HighlightBatch batch) {
       m_palette.preprocessor, m_palette.reg,        m_palette.op,
   };
   const bool large = m_largeFileMode.load(std::memory_order_acquire);
+  const size_t docLineCount = m_buffer->line_count();
   if (large) {
     m_appliedLineSpans.clear();
-    if (m_sparseLineSpans.size() > 4096) m_sparseLineSpans.clear();
+    if (batch.revision != m_lastAppliedRevision.load(std::memory_order_acquire) ||
+        m_sparseLineSpans.size() > 4096) {
+      m_sparseLineSpans.clear();
+    }
   } else {
     m_sparseLineSpans.clear();
-    if (m_appliedLineSpans.size() < batch.first_line + batch.line_spans.size()) {
-      m_appliedLineSpans.resize(batch.first_line + batch.line_spans.size());
+    const size_t targetLines = (std::max)(docLineCount, batch.first_line + batch.line_spans.size());
+    if (m_appliedLineSpans.size() != targetLines) {
+      m_appliedLineSpans.resize(targetLines);
     }
   }
   for (size_t i = 0; i < batch.line_spans.size(); ++i) {

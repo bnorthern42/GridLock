@@ -20,25 +20,31 @@
 
 namespace gridlock::core::utils {
 
-/**
- * @struct GitBranchSnapshot
- * @brief Snapshot of resolved VCS repository metadata for a workspace path.
- */
+// Resolved VCS metadata snapshot for a workspace directory.
 struct GitBranchSnapshot {
-    bool inGitRepo = false; ///< True when inside any supported VCS repository (Git, jj, hg, p4, svn, sl, fossil, pijul, cm, darcs).
+    // True when the workspace resides inside a recognized VCS repository.
+    bool inGitRepo = false;
+    // True when Git `HEAD` points directly to a commit SHA rather than a symbolic ref.
     bool detachedHead = false;
+    // True when asynchronous status probing detected uncommitted working-tree edits.
     bool dirty = false;
-    QString vcsKind;      ///< Short VCS tag: `GIT`, `JJ`, `HG`, `P4`, `SVN`, `SL`, `FOSSIL`, `PIJUL`, `PLASTIC`, `DARCS`.
-    QString branchName;   ///< Active branch/bookmark/channel name (`main`, `feature/x`, `@a1b2c3d`, `default`, etc.).
-    QString gitDir;       ///< Resolved VCS metadata directory path (e.g. `.git`, `.hg`, `.jj`).
-    QString headFilePath; ///< Resolved primary watched metadata file (e.g. `.git/HEAD`, `.hg/branch`).
-    QString refFilePath;  ///< Optional loose ref file path (e.g. `.git/refs/heads/...`).
+    // Short VCS tag (`GIT`, `JJ`, `HG`, `P4`, `SVN`, `SL`, `FOSSIL`, `PIJUL`, `PLASTIC`, `DARCS`).
+    QString vcsKind;
+    // Active branch, bookmark, or channel name (e.g., `main`, `feature/x`, `@a1b2c3d`).
+    QString branchName;
+    // Resolved VCS metadata directory path (e.g., `.git`, `.hg`, `.jj`).
+    QString gitDir;
+    // Primary watched metadata file path (e.g., `.git/HEAD`, `.hg/branch`).
+    QString headFilePath;
+    // Optional loose ref file path watched for branch tip updates.
+    QString refFilePath;
 };
 
-/**
- * @class WorkspaceGitBranchProbe
- * @brief Watches the active workspace's VCS metadata and emits branch updates non-blockingly.
- */
+// Non-blocking workspace VCS branch and dirty-state monitor for the status bar.
+// Resolves metadata synchronously via zero-fork directory walking (`inspectDirectory`),
+// debounces `QFileSystemWatcher` notifications, and runs optional dirty-state CLI
+// checks asynchronously with a monotonic `m_generation` token and timeout kill guard.
+// Terminates and reaps any in-flight child `QProcess` in its destructor.
 class WorkspaceGitBranchProbe : public QObject {
     Q_OBJECT
 

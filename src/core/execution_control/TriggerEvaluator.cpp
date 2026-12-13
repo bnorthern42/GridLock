@@ -14,8 +14,8 @@ bool TriggerEvaluator::matchesScope(const TriggerScope& scope, int rank, int thr
     case TriggerScopeKind::AllRanks:
       return true;
     case TriggerScopeKind::RankRange: {
-      const int lo = std::min(scope.rangeStart, scope.rangeEnd);
-      const int hi = std::max(scope.rangeStart, scope.rangeEnd);
+      const int lo = (std::min)(scope.rangeStart, scope.rangeEnd);
+      const int hi = (std::max)(scope.rangeStart, scope.rangeEnd);
       return rank >= lo && rank <= hi;
     }
     case TriggerScopeKind::RankList:

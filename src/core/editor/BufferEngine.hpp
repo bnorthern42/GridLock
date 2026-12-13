@@ -61,6 +61,22 @@ class BufferEngine {
   [[nodiscard]] TextPoint offset_to_point(size_t byte_offset) const {
     return m_table.offset_to_point(byte_offset);
   }
+  /** @brief Converts a UTF-8 byte offset to `(0-based line, 0-based UTF-8 codepoint column)`. */
+  [[nodiscard]] std::pair<size_t, size_t> byte_to_line_codepoint_col(size_t byte_offset) const {
+    const TextPoint pt = m_table.offset_to_point(byte_offset);
+    const LineRange lr = m_table.line_range(pt.line);
+    const std::string sub = m_table.slice(lr.start_byte, pt.column);
+    size_t pos = 0;
+    size_t col = 0;
+    while (pos < sub.size()) {
+      size_t next = pos;
+      (void)utf8::decode_next(sub, pos, &next);
+      if (next <= pos) break;
+      pos = next;
+      ++col;
+    }
+    return {pt.line, col};
+  }
   [[nodiscard]] size_t point_to_offset(TextPoint point) const { return m_table.point_to_offset(point); }
   [[nodiscard]] uint64_t revision() const noexcept { return m_revision; }
 
@@ -78,6 +94,8 @@ class BufferEngine {
   void set_cursor_point(TextPoint point);
   void set_selection(SelectionRange range);
   void set_selections(std::vector<SelectionRange> ranges, size_t primary_idx = 0);
+  /** @brief Synchronizes split-pane selections without sealing undo coalescing or clearing AST history. */
+  void sync_pane_selections(const SelectionSet& selections);
   void add_cursor(size_t byte_offset);
   void clear_secondary_cursors();
 
@@ -118,7 +136,7 @@ class BufferEngine {
   bool redo();
   void seal_undo_coalescing() noexcept { m_history.seal_coalescing(); }
   void begin_undo_group() { m_history.begin_group(); }
-  void end_undo_group() { m_history.end_group(); }
+  void end_undo_group() noexcept { m_history.end_group(); }
   [[nodiscard]] const EditHistory& history() const noexcept { return m_history; }
 
   // --- Persistent byte anchors ---

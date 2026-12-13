@@ -168,6 +168,7 @@ void MainWindow::openPreferences() {
     connect(&dlg, &PreferencesDialog::preferencesChanged, this, [this]() {
         if (m_projectExplorerWidget) m_projectExplorerWidget->reloadStyle();
         gridlock::core::managers::ThemeManager::instance().applyThemeAndFonts();
+        propagateThemeToAllWidgets();
         if (m_terminalDock) {
             const auto ts = gridlock::core::ConfigManager::instance().terminalSettings();
             m_terminalDock->setCustomFont(ts.fontFamily, ts.fontSize);
@@ -223,14 +224,15 @@ void MainWindow::openFindInFilesDock(bool focusReplace) {
 }
 
 /** @brief Activates Find in Files in BottomConsoleTabs, transfers query and match flags, and triggers search. */
-void MainWindow::openFindInFilesWithQuery(const QString& query, bool caseSensitive, bool wholeWord,
-                                          bool regex, bool focusReplace) {
+void MainWindow::openFindInFilesWithQuery(const QString& query,
+                                          const gridlock::core::utils::SearchMatchOptions& options,
+                                          gridlock::core::utils::FindFocusTarget focusTarget) {
     if (!m_findInFilesDock) return;
     const QString root = gridlock::core::utils::SearchEverywhereEngine::resolveWorkspaceRoot(
         m_activeWorkspaceDir, m_projectExplorerWidget ? m_projectExplorerWidget->rootPath() : QString());
     m_findInFilesDock->setWorkspaceRoot(root);
     activateBottomTab(m_findInFilesDock);
-    m_findInFilesDock->searchWithOptions(query, caseSensitive, wholeWord, regex, focusReplace);
+    m_findInFilesDock->searchWithOptions(query, options, focusTarget);
 }
 
 /** @brief Opens and focuses the modeless Programmer's Calculator dialog. */
@@ -257,24 +259,30 @@ void MainWindow::openStructLayoutInspector(const QString& initialStruct) {
         });
     }
     m_structLayoutDialog->reloadStyle();
-    QStringList availableTypes;
-    if (!m_activeWorkspaceDir.isEmpty()) {
-        gridlock::core::utils::SearchEverywhereEngine symEngine;
-        auto* sv = m_editorTabManager ? m_editorTabManager->currentSourceCodeView() : nullptr;
-        const QString activeFile = sv ? sv->currentFile() : QString();
-        const QString activeText = sv ? sv->toPlainText() : QString();
-        const auto syms = symEngine.collectSymbols(m_activeWorkspaceDir, activeFile, activeText);
-        for (const auto& sym : syms) {
-            if (sym.kind == QLatin1String("struct") || sym.kind == QLatin1String("class") ||
-                sym.kind == QLatin1String("union")) {
-                availableTypes.append(sym.name);
+    {
+        struct ScopedWaitCursor {
+            ScopedWaitCursor() { QApplication::setOverrideCursor(Qt::WaitCursor); }
+            ~ScopedWaitCursor() { QApplication::restoreOverrideCursor(); }
+        } const waitCursor;
+        QStringList availableTypes;
+        if (!m_activeWorkspaceDir.isEmpty()) {
+            gridlock::core::utils::SearchEverywhereEngine symEngine;
+            auto* sv = m_editorTabManager ? m_editorTabManager->currentSourceCodeView() : nullptr;
+            const QString activeFile = sv ? sv->currentFile() : QString();
+            const QString activeText = sv ? sv->toPlainText() : QString();
+            const auto syms = symEngine.collectSymbols(m_activeWorkspaceDir, activeFile, activeText);
+            for (const auto& sym : syms) {
+                if (sym.kind == QLatin1String("struct") || sym.kind == QLatin1String("class") ||
+                    sym.kind == QLatin1String("union")) {
+                    availableTypes.append(sym.name);
+                }
             }
         }
-    }
-    if (!initialStruct.trimmed().isEmpty()) availableTypes.append(initialStruct.trimmed());
-    m_structLayoutDialog->setAvailableTypes(availableTypes);
-    if (!initialStruct.trimmed().isEmpty()) {
-        (void)m_structLayoutDialog->inspectStruct(initialStruct.trimmed());
+        if (!initialStruct.trimmed().isEmpty()) availableTypes.append(initialStruct.trimmed());
+        m_structLayoutDialog->setAvailableTypes(availableTypes);
+        if (!initialStruct.trimmed().isEmpty()) {
+            (void)m_structLayoutDialog->inspectStruct(initialStruct.trimmed());
+        }
     }
     m_structLayoutDialog->show();
     m_structLayoutDialog->raise();
@@ -310,8 +318,15 @@ void MainWindow::saveSessionAs() {
         }
     }
     state.selectedRanks.push_back(m_focusedRank);
-    if (gridlock::core::managers::SessionManager::instance().saveSession(filePath, state)) {
-        m_sessionDirty = false;
+    if (!gridlock::core::managers::SessionManager::instance().saveSession(filePath, state)) {
+        if (statusBar()) {
+            statusBar()->showMessage(tr("Failed to save session to '%1'.").arg(filePath), 5000);
+        }
+        return;
+    }
+    m_sessionDirty = false;
+    if (statusBar()) {
+        statusBar()->showMessage(tr("Saved session to '%1'.").arg(filePath), 3000);
     }
 }
 
@@ -368,6 +383,20 @@ bool MainWindow::runSessionAutoSaveTick() {
     return false;
 }
 
+namespace {
+bool parseSessionBreakpointSpec(const QString& spec, QString* outFile, int* outLine) {
+    const int colon = spec.lastIndexOf(QLatin1Char(':'));
+    if (colon <= 0 || colon + 1 >= spec.size()) return false;
+    const QString file = spec.left(colon).trimmed();
+    bool ok = false;
+    const int line = spec.mid(colon + 1).trimmed().toInt(&ok);
+    if (file.isEmpty() || !ok || line <= 0) return false;
+    if (outFile) *outFile = file;
+    if (outLine) *outLine = line;
+    return true;
+}
+}  // namespace
+
 /** @brief Loads a persisted TOML debug session file and synchronizes views. */
 void MainWindow::loadSession() {
     const QString filePath = QFileDialog::getOpenFileName(
@@ -387,27 +416,29 @@ void MainWindow::loadSession() {
     }
 
     m_persistentBreakpoints.clear();
+    m_breakpointRankMeta.clear();
     if (m_coordinator) m_coordinator->clearBreakpoints();
     for (const auto& bp : state.activeBreakpoints) {
-        const auto parts = bp.split(':');
-        if (parts.size() == 2) {
-            const QString& file = parts[0];
-            const int line = parts[1].toInt();
-            m_persistentBreakpoints[file].insert(line);
-            if (m_editorTabManager) {
-                for (SourceCodeView* view : m_editorTabManager->viewsForFile(file)) {
-                    if (view) view->setBreakpoints(m_persistentBreakpoints[file]);
-                }
-            }
-            if (m_coordinator) {
-                m_coordinator->setBreakpoint(file, line, QString(), -1);
-            }
+        QString file;
+        int line = 0;
+        if (parseSessionBreakpointSpec(bp, &file, &line)) {
+            const QString absFile = QFileInfo(file).absoluteFilePath();
+            m_persistentBreakpoints[absFile].insert(line);
+            if (m_coordinator) m_coordinator->setBreakpoint(absFile, line, QString(), -1);
         }
     }
+    if (m_editorTabManager) {
+        for (SourceCodeView* view : m_editorTabManager->openViews()) {
+            if (!view || view->currentFile().isEmpty()) continue;
+            const QString absPath = QFileInfo(view->currentFile()).absoluteFilePath();
+            view->setBreakpoints(m_persistentBreakpoints.value(absPath));
+            syncTabBreakpointMetadata(view);
+        }
+    }
+    refreshBreakpointsDock();
 
     if (!state.selectedRanks.empty()) {
-        m_focusedRank = state.selectedRanks.front();
-        onRankSelected(m_focusedRank);
+        setFocusedRank(state.selectedRanks.front());
     }
     m_sessionDirty = false;
 }
@@ -457,16 +488,21 @@ void MainWindow::rebuildRecentSessionsMenu() {
                 for (const auto& w : opt->watchedVariables) m_differentialGrid->addVariableColumn(w);
             }
             m_persistentBreakpoints.clear();
+            m_breakpointRankMeta.clear();
             for (const auto& bp : opt->activeBreakpoints) {
-                const auto p = bp.split(':');
-                if (p.size() != 2) continue;
-                m_persistentBreakpoints[p[0]].insert(p[1].toInt());
-                if (m_editorTabManager) {
-                    for (SourceCodeView* v : m_editorTabManager->viewsForFile(p[0])) {
-                        if (v) v->setBreakpoints(m_persistentBreakpoints[p[0]]);
-                    }
+                QString file;
+                int line = 0;
+                if (!parseSessionBreakpointSpec(bp, &file, &line)) continue;
+                m_persistentBreakpoints[QFileInfo(file).absoluteFilePath()].insert(line);
+            }
+            if (m_editorTabManager) {
+                for (SourceCodeView* v : m_editorTabManager->openViews()) {
+                    if (!v || v->currentFile().isEmpty()) continue;
+                    v->setBreakpoints(m_persistentBreakpoints.value(QFileInfo(v->currentFile()).absoluteFilePath()));
+                    syncTabBreakpointMetadata(v);
                 }
             }
+            refreshBreakpointsDock();
         });
     }
     if (entries.isEmpty()) {
@@ -492,14 +528,35 @@ void MainWindow::onTutorialLaunchRequested(const QString& absoluteFilePath) {
     if (m_projectExplorerWidget) m_projectExplorerWidget->setRootPath(fi.absolutePath());
 
     const QString extLower = fi.suffix().toLower();
+    const bool isAsm = gridlock::core::BuildProfileManager::isAssemblySourceExt(extLower);
+    const bool asmUsesMpi = isAsm && gridlock::core::BuildProfileManager::assemblySourceUsesMpi(absoluteFilePath);
+    const bool asmStartOnly = isAsm && gridlock::core::BuildProfileManager::assemblySourceDefinesStartWithoutMain(absoluteFilePath);
     const bool isC = (extLower == QLatin1String("c"));
     const bool isFort = gridlock::core::BuildProfileManager::isFortranSourceExt(extLower);
-    const QString resolvedCc = gridlock::core::BuildProfileManager::resolveCompilerExecutable(isC, isFort);
-    const QString compiler = resolvedCc.isEmpty() ? (isFort ? QStringLiteral("mpifort") : (isC ? QStringLiteral("mpicc") : QStringLiteral("mpic++"))) : resolvedCc;
-    const QString outBin = QDir::tempPath() + "/" + fi.baseName() + "_demo";
+    using SrcLang = gridlock::core::BuildProfileManager::SourceLanguage;
+    const QString resolvedCc = gridlock::core::BuildProfileManager::resolveCompilerExecutable(
+        isAsm ? (asmUsesMpi ? SrcLang::C : SrcLang::Assembly)
+              : (isFort ? SrcLang::Fortran : (isC ? SrcLang::C : SrcLang::Cxx)));
+    const QString compiler = resolvedCc.isEmpty()
+                                 ? (isAsm ? (asmUsesMpi ? QStringLiteral("mpicc") : QStringLiteral("gcc"))
+                                          : (isFort ? QStringLiteral("mpifort")
+                                                    : (isC ? QStringLiteral("mpicc") : QStringLiteral("mpic++"))))
+                                 : resolvedCc;
+    const QString outBin = ensureWritableTutorialBinaryPath(absoluteFilePath);
+    if (outBin.isEmpty()) { updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("TUTORIAL BUILD FAILED")); return; }
     const QString baseName = fi.baseName();
 
+    if (m_tutorialCompileProcess) {
+        m_tutorialCompileProcess->disconnect(this);
+        if (m_tutorialCompileProcess->state() != QProcess::NotRunning) {
+            m_tutorialCompileProcess->kill();
+            m_tutorialCompileProcess->waitForFinished(500);
+        }
+        m_tutorialCompileProcess->deleteLater();
+        m_tutorialCompileProcess.clear();
+    }
     auto* proc = new QProcess(this);
+    m_tutorialCompileProcess = proc;
     proc->setProcessChannelMode(QProcess::MergedChannels);
     auto outputBuf = std::make_shared<QString>();
     auto settled = std::make_shared<bool>(false);
@@ -509,7 +566,7 @@ void MainWindow::onTutorialLaunchRequested(const QString& absoluteFilePath) {
         outputBuf->append(QString::fromUtf8(proc->readAllStandardOutput()));
     });
 
-    auto finishTutorialBuild = [self, proc, outputBuf, settled, absoluteFilePath, outBin, baseName](
+    auto finishTutorialBuild = [self, proc, outputBuf, settled, absoluteFilePath, outBin, baseName, isAsm, asmUsesMpi](
                                    int exitCode, QProcess::ExitStatus exitStatus, bool failedToStart) {
         if (*settled) return;
         *settled = true;
@@ -520,11 +577,16 @@ void MainWindow::onTutorialLaunchRequested(const QString& absoluteFilePath) {
 
         if (!failedToStart && exitStatus == QProcess::NormalExit && exitCode == 0) {
             self->loadBreakpointMetadataFromConfig();
-            const int ranks = (baseName == QLatin1String("deadlock_demo")) ? 2 : 3;
+            const int ranks = (isAsm && !asmUsesMpi) ? 1 : ((baseName == QLatin1String("deadlock_demo")) ? 2 : 3);
             self->startDebuggingSession(outBin, ranks);
-        } else if (self->networkLog()) {
+        } else {
+            self->updateStatusTelemetry(self->m_currentSeekOrPc, QStringLiteral("TUTORIAL BUILD FAILED"));
             const QString detail = outputBuf->trimmed().isEmpty() ? errStr : outputBuf->trimmed();
-            self->networkLog()->appendError(QStringLiteral("Tutorial compilation failed:\n") + detail);
+            const QString errMsg = QStringLiteral("Tutorial compilation failed:\n") + detail;
+            self->appendProgramOutput(-1, errMsg, true);
+            self->flushProgramOutputBatch();
+            if (self->networkLog()) self->networkLog()->appendError(errMsg);
+            if (auto* po = self->findChild<QWidget*>(QStringLiteral("ProgramOutputDock"))) self->activateBottomTab(po);
         }
     };
 
@@ -535,8 +597,16 @@ void MainWindow::onTutorialLaunchRequested(const QString& absoluteFilePath) {
             [finishTutorialBuild](int code, QProcess::ExitStatus status) { finishTutorialBuild(code, status, false); });
 
     updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("COMPILING TUTORIAL..."));
-    QStringList args = {QStringLiteral("-g"), QStringLiteral("-O0")};
-    if (gridlock::core::BuildProfileManager::sourceFileUsesOpenMp(absoluteFilePath)) args << QStringLiteral("-fopenmp");
+    QStringList args;
+    if (isAsm) {
+        args << QStringLiteral("-g");
+        if (!asmUsesMpi) args << QStringLiteral("-no-pie");
+        if (asmStartOnly) args << QStringLiteral("-nostartfiles");
+        if (extLower == QLatin1String("asm")) args << QStringLiteral("-x") << QStringLiteral("assembler-with-cpp");
+    } else {
+        args << QStringLiteral("-g") << QStringLiteral("-O0");
+        if (gridlock::core::BuildProfileManager::sourceFileUsesOpenMp(absoluteFilePath)) args << QStringLiteral("-fopenmp");
+    }
     args << absoluteFilePath << QStringLiteral("-o") << outBin;
     proc->start(compiler, args);
 }
@@ -563,12 +633,22 @@ bool MainWindow::saveNamedSessionSnapshot(const QString& name, bool showStatusMe
         for (const auto& w : m_differentialGrid->getWatchExpressions()) state.watchedVariables.push_back(QString::fromStdString(w));
     }
     for (auto it = m_persistentBreakpoints.constBegin(); it != m_persistentBreakpoints.constEnd(); ++it) {
+        const QFileInfo fi(it.key());
+        const QString absPath = fi.absoluteFilePath();
+        const QString canonPath = fi.canonicalFilePath().isEmpty() ? absPath : fi.canonicalFilePath();
+        const auto metaMap = m_breakpointRankMeta.contains(absPath) ? m_breakpointRankMeta.value(absPath)
+                                                                    : m_breakpointRankMeta.value(canonPath);
         for (int line : *it) {
-            state.activeBreakpoints.push_back(QStringLiteral("%1:%2").arg(it.key()).arg(line));
+            state.activeBreakpoints.push_back(QStringLiteral("%1:%2").arg(absPath).arg(line));
+            const auto m = metaMap.value(line);
             gridlock::core::managers::SessionBreakpoint bp;
-            bp.file = it.key();
+            bp.file = absPath;
             bp.line = line;
-            bp.enabled = true;
+            bp.enabled = m.enabled;
+            bp.condition = m.condition;
+            bp.ignoreCount = m.ignoreCount;
+            bp.logMessage = m.logMessage;
+            if (m.rankFilter >= 0) bp.rankFilter.push_back(m.rankFilter);
             state.breakpoints.push_back(std::move(bp));
         }
     }
@@ -579,7 +659,7 @@ bool MainWindow::saveNamedSessionSnapshot(const QString& name, bool showStatusMe
     const auto proj = gridlock::core::ConfigManager::instance().projectSettings();
     state.targetBinary = QString::fromStdString(proj.targetBinary);
     state.workingDirectory = QString::fromStdString(proj.workingDirectory);
-    state.rankCount = m_rankCountSpin ? m_rankCountSpin->value() : std::max(1, proj.mpiRanks);
+    state.rankCount = m_rankCountSpin ? m_rankCountSpin->value() : (std::max)(1, proj.mpiRanks);
     const bool ok = gridlock::core::managers::SessionManager::instance().saveNamedSnapshot(wsRoot, name, state);
     if (ok && showStatusMessage && statusBar()) {
         statusBar()->showMessage(QStringLiteral("Saved session snapshot '%1'").arg(name), 3000);
@@ -599,40 +679,50 @@ bool MainWindow::loadNamedSessionSnapshot(const QString& name, bool showStatusMe
         for (const auto& w : state.watchedVariables) m_differentialGrid->addVariableColumn(w);
     }
     m_persistentBreakpoints.clear();
+    m_breakpointRankMeta.clear();
     if (m_coordinator) m_coordinator->clearBreakpoints();
     if (!state.breakpoints.empty()) {
         for (const auto& bp : state.breakpoints) {
             if (!bp.file.isEmpty() && bp.line > 0) {
-                m_persistentBreakpoints[bp.file].insert(bp.line);
-                if (m_editorTabManager) {
-                    for (SourceCodeView* v : m_editorTabManager->viewsForFile(bp.file)) {
-                        if (v) v->setBreakpoints(m_persistentBreakpoints[bp.file]);
-                    }
-                }
+                const QFileInfo fi(bp.file);
+                const QString absPath = fi.absoluteFilePath();
+                const QString canonPath = fi.canonicalFilePath().isEmpty() ? absPath : fi.canonicalFilePath();
+                m_persistentBreakpoints[absPath].insert(bp.line);
+                const int targetRank = bp.rankFilter.empty() ? -1 : bp.rankFilter.front();
+                const BreakpointRankMeta meta{targetRank, bp.condition, bp.ignoreCount, bp.logMessage, bp.enabled};
+                m_breakpointRankMeta[absPath][bp.line] = meta;
+                if (canonPath != absPath) m_breakpointRankMeta[canonPath][bp.line] = meta;
                 if (m_coordinator && bp.enabled) {
-                    const int targetRank = bp.rankFilter.empty() ? -1 : bp.rankFilter.front();
-                    m_coordinator->setBreakpoint(bp.file, bp.line, bp.condition, targetRank);
+                    m_coordinator->setBreakpoint(absPath, bp.line, bp.condition, targetRank);
                 }
             }
         }
     } else {
         for (const auto& bp : state.activeBreakpoints) {
-            const auto parts = bp.split(QLatin1Char(':'));
-            if (parts.size() == 2) {
-                const QString& file = parts[0];
-                const int line = parts[1].toInt();
-                m_persistentBreakpoints[file].insert(line);
-                if (m_coordinator) m_coordinator->setBreakpoint(file, line, QString(), -1);
+            QString file;
+            int line = 0;
+            if (parseSessionBreakpointSpec(bp, &file, &line)) {
+                const QString absPath = QFileInfo(file).absoluteFilePath();
+                m_persistentBreakpoints[absPath].insert(line);
+                if (m_coordinator) m_coordinator->setBreakpoint(absPath, line, QString(), -1);
             }
         }
     }
+    if (m_editorTabManager) {
+        for (SourceCodeView* v : m_editorTabManager->openViews()) {
+            if (!v || v->currentFile().isEmpty()) continue;
+            const QString absPath = QFileInfo(v->currentFile()).absoluteFilePath();
+            v->setBreakpoints(m_persistentBreakpoints.value(absPath));
+            syncTabBreakpointMetadata(v);
+        }
+    }
+    refreshBreakpointsDock();
     if (m_pointerGraphDialog) {
         for (const QString& root : state.pinnedGraphRoots) m_pointerGraphDialog->pinRootExpression(root);
     }
-    if (state.rankCount >= 1 && m_rankCountSpin) m_rankCountSpin->setValue(std::min(state.rankCount, m_rankCountSpin->maximum()));
+    if (state.rankCount >= 1 && m_rankCountSpin) m_rankCountSpin->setValue((std::min)(state.rankCount, m_rankCountSpin->maximum()));
     if (!state.selectedRanks.empty()) {
-        m_focusedRank = state.selectedRanks.front();
-        onRankSelected(m_focusedRank);
+        setFocusedRank(state.selectedRanks.front());
     }
     if (showStatusMessage && statusBar()) {
         statusBar()->showMessage(QStringLiteral("Loaded session snapshot '%1'").arg(name), 3000);
@@ -670,7 +760,7 @@ void MainWindow::rebuildSessionSnapshotsMenu() {
 void MainWindow::applyCliAutomationOptions(int ranks, qint64 attachPid, const QString& remoteEndpoint,
                                            const QString& coreFilePath, const QString& sessionName) {
     if (ranks >= 1 && m_rankCountSpin) {
-        m_rankCountSpin->setValue(std::min(ranks, m_rankCountSpin->maximum()));
+        m_rankCountSpin->setValue((std::min)(ranks, m_rankCountSpin->maximum()));
     }
     if (!sessionName.isEmpty()) {
         (void)loadNamedSessionSnapshot(sessionName, true);

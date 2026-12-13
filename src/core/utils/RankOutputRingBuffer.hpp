@@ -1,10 +1,9 @@
-/**
- * @file RankOutputRingBuffer.hpp
- * @brief Thread-safe bounded per-rank output ring buffer with lock-free cancellation backpressure.
- *
- * Caps retained stdout/stderr/MI lines per MPI rank (`<= kDefaultMaxLinesPerRank`) so 256-rank
- * 100,000-message bursts remain strictly bounded in memory and drain without races or UAF.
- */
+// Thread-safe bounded per-rank output ring buffer with lock-free cancellation
+// backpressure.
+//
+// Caps retained stdout, stderr, and MI lines per MPI rank
+// (`<= kDefaultMaxLinesPerRank`) so 256-rank, 100,000-message bursts remain
+// strictly bounded in memory and drain without data races or use-after-free.
 
 #pragma once
 
@@ -19,18 +18,25 @@
 
 namespace gridlock::core::utils {
 
-/**
- * @class RankOutputRingBuffer
- * @brief Bounded per-rank output ring buffer supporting concurrent producers and cancellation.
- */
+// Bounded per-rank output ring buffer supporting concurrent producers and
+// lock-free cancellation.
+//
+// `append()` checks `m_cancelled` with acquire ordering before taking `m_mutex`
+// so background rank-reader threads stop enqueuing immediately during teardown
+// or session cancellation.
 class RankOutputRingBuffer {
  public:
+  // Default maximum number of lines retained per MPI rank before oldest-line
+  // eviction begins.
   static constexpr int kDefaultMaxLinesPerRank = 2000;
 
+  // Constructs a ring buffer retaining at most `maxLinesPerRank` lines per rank
+  // (falling back to `kDefaultMaxLinesPerRank` when non-positive).
   explicit RankOutputRingBuffer(int maxLinesPerRank = kDefaultMaxLinesPerRank)
       : m_maxLinesPerRank(maxLinesPerRank > 0 ? maxLinesPerRank : kDefaultMaxLinesPerRank) {}
 
-  /** @brief Appends @p line to @p rank's ring buffer, evicting the oldest line when at capacity. */
+  // Appends `line` to `rank`'s deque, evicting the oldest entry at capacity;
+  // returns false immediately if `cancel()` has been called.
   bool append(int rank, const QString& line) {
     if (m_cancelled.load(std::memory_order_acquire)) return false;
     std::lock_guard<std::mutex> lock(m_mutex);
@@ -44,13 +50,13 @@ class RankOutputRingBuffer {
     return true;
   }
 
-  /** @brief Signals concurrent producers to stop appending immediately. */
+  // Signals concurrent producer threads to stop appending immediately.
   void cancel() noexcept { m_cancelled.store(true, std::memory_order_release); }
 
-  /** @brief Returns true if cancellation has been requested. */
+  // Returns true once `cancel()` has been requested.
   bool isCancelled() const noexcept { return m_cancelled.load(std::memory_order_acquire); }
 
-  /** @brief Clears all buffered lines and resets cancellation and counters. */
+  // Clears all buffered per-rank lines and resets counters and cancellation.
   void reset() {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_ranks.clear();
@@ -58,14 +64,14 @@ class RankOutputRingBuffer {
     m_cancelled.store(false, std::memory_order_release);
   }
 
-  /** @brief Returns the number of lines currently retained for @p rank (`<= maxLinesPerRank`). */
+  // Returns the number of lines currently retained for `rank`.
   int lineCountForRank(int rank) const {
     std::lock_guard<std::mutex> lock(m_mutex);
     const auto it = m_ranks.find(rank);
     return (it != m_ranks.end()) ? static_cast<int>(it->second.size()) : 0;
   }
 
-  /** @brief Returns a snapshot copy of retained lines for @p rank. */
+  // Returns a thread-safe snapshot copy of retained lines for `rank`.
   QStringList linesForRank(int rank) const {
     std::lock_guard<std::mutex> lock(m_mutex);
     QStringList out;
@@ -76,9 +82,10 @@ class RankOutputRingBuffer {
     return out;
   }
 
-  /** @brief Returns the total number of lines accepted since construction or last reset(). */
+  // Returns the total number of lines accepted since construction or `reset()`.
   uint64_t totalAppended() const noexcept { return m_totalAppended.load(std::memory_order_relaxed); }
 
+  // Returns the configured per-rank line retention limit.
   int maxLinesPerRank() const noexcept { return m_maxLinesPerRank; }
 
  private:

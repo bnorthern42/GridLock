@@ -199,7 +199,7 @@ private:
     QPlainTextEdit* m_fallbackView{nullptr}; ///< Built-in Qt6 fallback terminal view.
     QProcess* m_fallbackShell{nullptr};      ///< Built-in Qt6 fallback shell process.
     QString m_shellProgram;                  ///< Configured shell executable path.
-    int m_inputStartPos{0};                  ///< Document cursor offset where editable user input begins.
+    int m_inputStartPos = 0;                  ///< Document cursor offset where editable user input begins.
 #endif
     QFont m_requestedFont;                 ///< User-configured terminal font setting.
     QFont m_activeFont;                    ///< Active validated monospace font.
@@ -208,13 +208,13 @@ private:
     QString m_lastSentCommand;             ///< Most recent shell command sent via sendCommand().
     QString m_lastPastedText;              ///< Most recent clipboard payload pasted into the terminal.
     QString m_currentWorkingDir;           ///< Canonical active working directory for the shell PTY.
-    bool m_applyingFontGuard{false};       ///< Reentrancy guard preventing recursive FontChange loops.
-    bool m_showingContextMenu{false};      ///< Reentrancy guard preventing duplicate nested right-click popups.
-    bool m_shellStarted{false};            ///< True once m_termWidget->startShellProgram() has been invoked.
-    bool m_shutdownDone{false};            ///< Guards shutdownTerminalSession() against double-reap during teardown.
-    bool m_pendingCdSync{false};           ///< Ensures active working directory is synced before the next shell command.
-    bool m_lastClearSentFormFeed{false};   ///< True when the most recent clearTerminal() wrote `\x0c` to an active PTY.
-    int m_scrollbackLines{1000};           ///< Configured scrollback buffer capacity in lines.
+    bool m_applyingFontGuard = false;       ///< Reentrancy guard preventing recursive FontChange loops.
+    bool m_showingContextMenu = false;      ///< Reentrancy guard preventing duplicate nested right-click popups.
+    bool m_shellStarted = false;            ///< True once m_termWidget->startShellProgram() has been invoked.
+    bool m_shutdownDone = false;            ///< Guards shutdownTerminalSession() against double-reap during teardown.
+    bool m_pendingCdSync = false;           ///< Ensures active working directory is synced before the next shell command.
+    bool m_lastClearSentFormFeed = false;   ///< True when the most recent clearTerminal() wrote `\x0c` to an active PTY.
+    int m_scrollbackLines = 1000;           ///< Configured scrollback buffer capacity in lines.
     QElapsedTimer m_shellStartTimer;       ///< Tracks elapsed time since startShellProgram() for initial PTY readiness.
 };
 

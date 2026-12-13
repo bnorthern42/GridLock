@@ -92,11 +92,12 @@ void syncLogpointToEventRegistry(const BreakpointConfig& bc) {
 QString escapeSingleQuotedGdbSymbol(const QString& symbol) {
   QString out;
   out.reserve(symbol.size() + 4);
-  for (const QChar c : symbol) {
-    if (c == QChar('\0') || c == QLatin1Char('\n') || c == QLatin1Char('\r')) continue;
-    if (c == QLatin1Char('\\')) out += QStringLiteral("\\\\");
-    else if (c == QLatin1Char('\'')) out += QStringLiteral("\\'");
-    else out += c;
+  for (qsizetype i = 0; i < symbol.size(); ++i) {
+    const char16_t c = symbol.at(i).unicode();
+    if (c == u'\0' || c == u'\n' || c == u'\r') continue;
+    if (c == u'\\') out += QStringLiteral("\\\\");
+    else if (c == u'\'') out += QStringLiteral("\\'");
+    else out += QChar(c);
   }
   return out;
 }
@@ -104,14 +105,15 @@ QString escapeSingleQuotedGdbSymbol(const QString& symbol) {
 QString escapeMiDoubleQuoted(const QString& str) {
   QString res;
   res.reserve(str.size() + 4);
-  for (const QChar c : str) {
-    if (c == QChar('\0')) continue;
-    if (c == QLatin1Char('\\')) res += QStringLiteral("\\\\");
-    else if (c == QLatin1Char('"')) res += QStringLiteral("\\\"");
-    else if (c == QLatin1Char('\n')) res += QStringLiteral("\\n");
-    else if (c == QLatin1Char('\r')) res += QStringLiteral("\\r");
-    else if (c == QLatin1Char('\t')) res += QStringLiteral("\\t");
-    else res += c;
+  for (qsizetype i = 0; i < str.size(); ++i) {
+    const char16_t c = str.at(i).unicode();
+    if (c == u'\0') continue;
+    if (c == u'\\') res += QStringLiteral("\\\\");
+    else if (c == u'"') res += QStringLiteral("\\\"");
+    else if (c == u'\n') res += QStringLiteral("\\n");
+    else if (c == u'\r') res += QStringLiteral("\\r");
+    else if (c == u'\t') res += QStringLiteral("\\t");
+    else res += QChar(c);
   }
   return QStringLiteral("\"") + res + QStringLiteral("\"");
 }
@@ -128,9 +130,7 @@ BreakpointManager& BreakpointManager::instance() {
 QString BreakpointManager::formatSymbolicBreakInsertMi(const QString& symbol,
                                                        const QString& condition,
                                                        int ignoreCount,
-                                                       bool temporary,
-                                                       bool disabled,
-                                                       bool pending) {
+                                                       BreakInsertFlags insertFlags) {
   const QString cleanSym = symbol.trimmed();
   if (cleanSym.isEmpty() || cleanSym.contains(QChar('\0')) ||
       cleanSym.contains(QLatin1Char('\n')) || cleanSym.contains(QLatin1Char('\r'))) {
@@ -138,13 +138,13 @@ QString BreakpointManager::formatSymbolicBreakInsertMi(const QString& symbol,
   }
   const QString escaped = escapeSingleQuotedGdbSymbol(cleanSym);
   QString flags;
-  if (temporary) flags += QStringLiteral("-t ");
-  if (disabled) flags += QStringLiteral("-d ");
+  if (insertFlags.testFlag(BreakInsertFlag::Temporary)) flags += QStringLiteral("-t ");
+  if (insertFlags.testFlag(BreakInsertFlag::Disabled)) flags += QStringLiteral("-d ");
   if (ignoreCount > 0) flags += QStringLiteral("-i %1 ").arg(ignoreCount);
   if (!condition.trimmed().isEmpty()) {
     flags += QStringLiteral("-c %1 ").arg(escapeMiDoubleQuoted(condition.trimmed()));
   }
-  if (pending) flags += QStringLiteral("-f ");
+  if (insertFlags.testFlag(BreakInsertFlag::Pending)) flags += QStringLiteral("-f ");
   return QStringLiteral("-break-insert %1'%2'\n").arg(flags, escaped);
 }
 
@@ -213,7 +213,7 @@ bool BreakpointManager::setSymbolicBreakpointEnabled(const QString& symbol, bool
 
 void BreakpointManager::clearSymbolicBreakpoints() {
   if (m_symbolicBreakpoints.isEmpty()) return;
-  for (const auto& bc : m_symbolicBreakpoints) removeSymbolicFromEventRegistry(bc.symbol);
+  for (const auto& bc : std::as_const(m_symbolicBreakpoints)) removeSymbolicFromEventRegistry(bc.symbol);
   m_symbolicBreakpoints.clear();
   emit breakpointsChanged();
 }
@@ -307,7 +307,8 @@ QString BreakpointManager::formatDisplayLabel(const BreakpointConfig& bc) {
   return loc;
 }
 
-void BreakpointManager::recordTraceTelemetry(int rank, const QString& target, const QString& message) {
+void BreakpointManager::recordTraceTelemetry(int rank, const QString& target, const QString& message,
+                                             bool syncExecutionControl) {
   TraceTelemetryRecord rec;
   rec.timestampMs = QDateTime::currentMSecsSinceEpoch();
   rec.rank = rank;
@@ -316,24 +317,26 @@ void BreakpointManager::recordTraceTelemetry(int rank, const QString& target, co
   if (m_traceTelemetry.size() >= 4096) m_traceTelemetry.removeFirst();
   m_traceTelemetry.append(rec);
 
-  execution::HitHistoryRecord histRec;
-  histRec.type = execution::EventPointType::Tracepoint;
-  histRec.displayCode = QStringLiteral("TP");
-  histRec.target = target;
-  histRec.rank = rank;
-  histRec.timestampMs = rec.timestampMs;
-  histRec.suspended = false;
-  histRec.formattedLog = message;
-  auto& reg = execution::EventPointRegistry::instance();
-  for (const auto& ep : reg.allEventPoints()) {
-    if (ep.type == execution::EventPointType::Tracepoint && ep.effectiveTargetLabel() == target) {
-      histRec.eventPointId = ep.id;
-      histRec.displayCode = ep.displayCode;
-      histRec.hitNumber = reg.incrementHitCount(ep.id);
-      break;
+  if (syncExecutionControl) {
+    execution::HitHistoryRecord histRec;
+    histRec.type = execution::EventPointType::Tracepoint;
+    histRec.displayCode = QStringLiteral("TP");
+    histRec.target = target;
+    histRec.rank = rank;
+    histRec.timestampMs = rec.timestampMs;
+    histRec.suspended = false;
+    histRec.formattedLog = message;
+    auto& reg = execution::EventPointRegistry::instance();
+    for (const auto& ep : reg.allEventPoints()) {
+      if (ep.type == execution::EventPointType::Tracepoint && ep.effectiveTargetLabel() == target) {
+        histRec.eventPointId = ep.id;
+        histRec.displayCode = ep.displayCode;
+        histRec.hitNumber = reg.incrementHitCount(ep.id);
+        break;
+      }
     }
+    (void)execution::HitHistoryStore::instance().append(std::move(histRec));
   }
-  (void)execution::HitHistoryStore::instance().append(std::move(histRec));
 
   emit traceTelemetryRecorded(rec);
 }

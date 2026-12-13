@@ -9,9 +9,17 @@
 
 #include "HpcConsoleWidget.hpp"
 
+#include <algorithm>
+
 #include <QBrush>
 #include <QColor>
 #include <QFont>
+#include <QFontMetrics>
+#include <QHeaderView>
+#include <QIcon>
+#include <QPainter>
+#include <QPen>
+#include <QPixmap>
 #include <QRegularExpression>
 #include <QSysInfo>
 #include <QTableWidgetItem>
@@ -19,6 +27,63 @@
 #include "../../../core/managers/ThemeManager.hpp"
 
 namespace gridlock::ui {
+
+namespace {
+
+QIcon makeStatusBadgeIcon(const QColor& color, bool outlineOnly) {
+    QPixmap pix(28, 28);
+    pix.setDevicePixelRatio(2.0);
+    pix.fill(Qt::transparent);
+    QPainter p(&pix);
+    p.setRenderHint(QPainter::Antialiasing);
+    if (outlineOnly) {
+        p.setPen(QPen(color, 1.8));
+        p.setBrush(Qt::NoBrush);
+    } else {
+        p.setPen(Qt::NoPen);
+        p.setBrush(color);
+    }
+    p.drawEllipse(QRectF(2.0, 2.0, 10.0, 10.0));
+    return QIcon(pix);
+}
+
+QIcon makeAllPackagesBadgeIcon(const gridlock::core::ThemeManager::ThemePalette& pal) {
+    QPixmap pix(28, 28);
+    pix.setDevicePixelRatio(2.0);
+    pix.fill(Qt::transparent);
+    QPainter p(&pix);
+    p.setRenderHint(QPainter::Antialiasing);
+    const QColor accent(pal.accentHex);
+    QColor fill = accent;
+    fill.setAlpha(pal.isDark ? 72 : 42);
+    p.setPen(QPen(accent, 1.4));
+    p.setBrush(fill);
+    p.drawRoundedRect(QRectF(1.5, 1.5, 11.0, 11.0), 3.0, 3.0);
+    p.setPen(Qt::NoPen);
+    p.setBrush(accent);
+    p.drawEllipse(QRectF(4.5, 4.5, 5.0, 5.0));
+    return QIcon(pix);
+}
+
+QIcon makeBackendIcon(const gridlock::core::ThemeManager::ThemePalette& pal) {
+    QPixmap pix(28, 28);
+    pix.setDevicePixelRatio(2.0);
+    pix.fill(Qt::transparent);
+    QPainter p(&pix);
+    p.setRenderHint(QPainter::Antialiasing);
+    const QColor stroke(pal.warningHex);
+    QColor fill(pal.surfaceHex);
+    fill.setAlpha(pal.isDark ? 160 : 190);
+    p.setPen(QPen(stroke, 1.3));
+    p.setBrush(fill);
+    p.drawRoundedRect(QRectF(1.5, 1.5, 11.0, 11.0), 2.5, 2.5);
+    p.setPen(Qt::NoPen);
+    p.setBrush(stroke);
+    p.drawRect(QRectF(4.0, 6.0, 6.0, 2.0));
+    return QIcon(pix);
+}
+
+}  // namespace
 
 /** @brief Parses native CLI output from a supported package manager into PackageRecord items. */
 QVector<PackageRecord> HpcConsoleWidget::parsePackageManagerOutput(
@@ -221,7 +286,10 @@ void HpcConsoleWidget::refreshFilteredViews() {
         m_packageTable->setItem(r, 5, makeCell(rec.description, pal.textHex));
     }
 
-    QString html = QStringLiteral("<div style='font-family:\"JetBrains Mono\",monospace; font-size:8.5pt; color:%1;'>").arg(pal.textHex);
+    const QString codeStack = gridlock::core::ThemeManager::codeFontCssStack();
+    const QString codePt = QString::number(gridlock::core::ThemeManager::codeFont().pointSizeF(), 'g', 4);
+    QString html = QStringLiteral("<html><body style='font-family:%1; font-size:%2pt; background-color:%3; color:%4;'>")
+                       .arg(codeStack, codePt, pal.canvasHex, pal.textHex);
     for (const auto& rec : filtered) {
         const bool isInstalled = rec.status.compare(QStringLiteral("Installed"), Qt::CaseInsensitive) == 0;
         html += QStringLiteral(
@@ -238,10 +306,10 @@ void HpcConsoleWidget::refreshFilteredViews() {
                          pal.borderHex, pal.accentHex, pal.warningHex, pal.infoHex,
                          pal.mutedTextHex, pal.textHex);
     }
-    html += QStringLiteral("</div>");
+    html += QStringLiteral("</body></html>");
     m_listBrowser->setHtml(html);
 
-    if (m_countLabel) m_countLabel->setText(tr("%1 packages").arg(m_visibleCount));
+    if (m_countLabel && !m_searchInProgress) m_countLabel->setText(tr("%1 packages").arg(m_visibleCount));
 }
 
 std::optional<HpcConsoleWidget::PackageViewMode> HpcConsoleWidget::viewModeFromString(QStringView mode) noexcept {
@@ -287,9 +355,37 @@ int HpcConsoleWidget::visiblePackageCount() const {
     return m_packageTable ? m_packageTable->rowCount() : m_visibleCount;
 }
 
-/** @brief Applies modern dark/light themed QSS to package filter combo boxes and mode buttons. */
+void HpcConsoleWidget::rebuildToolbarIcons() {
+    const auto pal = gridlock::core::ThemeManager::activePalette();
+    if (m_backendCombo) {
+        const QIcon backendIco = makeBackendIcon(pal);
+        for (int i = 0; i < m_backendCombo->count(); ++i) {
+            m_backendCombo->setItemIcon(i, backendIco);
+        }
+    }
+    if (m_statusFilterCombo) {
+        if (m_statusFilterCombo->count() > 0) {
+            m_statusFilterCombo->setItemIcon(0, makeAllPackagesBadgeIcon(pal));
+        }
+        if (m_statusFilterCombo->count() > 1) {
+            m_statusFilterCombo->setItemIcon(1, makeStatusBadgeIcon(QColor(pal.successHex), false));
+        }
+        if (m_statusFilterCombo->count() > 2) {
+            m_statusFilterCombo->setItemIcon(2, makeStatusBadgeIcon(QColor(pal.infoHex), true));
+        }
+    }
+}
+
+/** @brief Applies modern dark/light themed QSS to package filter combo boxes, icons, buttons, and views. */
 void HpcConsoleWidget::reloadStyle() {
     const auto pal = gridlock::core::ThemeManager::activePalette();
+    const QFont uiF = gridlock::core::ThemeManager::uiFont();
+    const QFont codeF = gridlock::core::ThemeManager::codeFont();
+    const int ctrlH = (std::max)(24, QFontMetrics(uiF).height() + 6);
+    const int rowH = (std::max)(22, QFontMetrics(uiF).height() + 6);
+    const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
+    const QString uiPt = QString::number(uiF.pointSizeF(), 'g', 4);
+
     const QColor surfCol(pal.isDark ? pal.surfaceHex : pal.canvasHex);
     const QColor accCol(pal.accentHex);
     const qreal softAlpha = pal.isDark ? 0.22 : 0.14;
@@ -299,39 +395,69 @@ void HpcConsoleWidget::reloadStyle() {
                                    surfCol.blueF() * (1.0 - softAlpha) + accCol.blueF() * softAlpha)
                                    .name();
     const QString comboQss = QStringLiteral(
-        "QComboBox#packageStatusFilterCombo, QComboBox#packageBackendCombo { background: %1; color: %2; border: 1px solid %3; border-radius: 4px; padding: 1px 22px 1px 8px; text-align: left; font-size: 8.5pt; font-weight: 600; min-height: 20px; max-height: 22px; }"
+        "QComboBox#packageStatusFilterCombo, QComboBox#packageBackendCombo { background: %1; color: %2; border: 1px solid %3; border-radius: 4px; padding: 1px 22px 1px 8px; text-align: left; font-family: %8; font-size: %9pt; font-weight: 600; min-height: %10px; }"
         "QComboBox#packageStatusFilterCombo:hover, QComboBox#packageBackendCombo:hover, QComboBox#packageStatusFilterCombo:focus, QComboBox#packageBackendCombo:focus { background: %4; border: 1px solid %5; color: %2; }"
         "QComboBox#packageStatusFilterCombo::drop-down, QComboBox#packageBackendCombo::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 18px; border-left: 1px solid %3; border-top-right-radius: 4px; border-bottom-right-radius: 4px; background: %6; }"
         "QComboBox#packageStatusFilterCombo::drop-down:hover, QComboBox#packageBackendCombo::drop-down:hover { background: %4; }"
-        "QComboBox#packageStatusFilterCombo QAbstractItemView, QComboBox#packageBackendCombo QAbstractItemView { background-color: %6; border: 1px solid %3; border-radius: 6px; padding: 4px; padding-left: 4px; selection-background-color: %7; selection-color: %2; color: %2; font-size: 8.5pt; outline: none; }"
-        "QComboBox#packageStatusFilterCombo QAbstractItemView::item, QComboBox#packageBackendCombo QAbstractItemView::item { text-align: left; min-height: 24px; padding: 5px 12px; margin: 1px 2px; border: none; border-left: 2px solid transparent; border-radius: 4px; color: %2; }"
+        "QComboBox#packageStatusFilterCombo QAbstractItemView, QComboBox#packageBackendCombo QAbstractItemView { background-color: %6; border: 1px solid %3; border-radius: 6px; padding: 4px; padding-left: 4px; selection-background-color: %7; selection-color: %2; color: %2; font-family: %8; font-size: %9pt; outline: none; }"
+        "QComboBox#packageStatusFilterCombo QAbstractItemView::item, QComboBox#packageBackendCombo QAbstractItemView::item { text-align: left; min-height: %10px; padding: 4px 10px; margin: 1px 2px; border: none; border-left: 2px solid transparent; border-radius: 4px; color: %2; }"
         "QComboBox#packageStatusFilterCombo QAbstractItemView::item:hover, QComboBox#packageBackendCombo QAbstractItemView::item:hover { background-color: %4; color: %2; border-left: 2px solid transparent; }"
         "QComboBox#packageStatusFilterCombo QAbstractItemView::item:selected, QComboBox#packageBackendCombo QAbstractItemView::item:selected { background-color: %7; color: %2; border: none; border-left: 2px solid %5; border-radius: 4px; font-weight: 600; }")
                                  .arg(pal.inputHex, pal.textHex, pal.borderHex, pal.hoverHex, pal.accentHex,
-                                      pal.isDark ? pal.headerHex : pal.canvasHex, softSelHex);
+                                      pal.isDark ? pal.headerHex : pal.canvasHex, softSelHex,
+                                      uiStack, uiPt, QString::number(ctrlH));
     if (m_statusFilterCombo) m_statusFilterCombo->setStyleSheet(comboQss);
     if (m_backendCombo) m_backendCombo->setStyleSheet(comboQss);
 
     const QString modeBtnQss = QStringLiteral(
         "QPushButton { background: %1; color: %2; border: 1px solid %3; "
-        "border-radius: 2px; padding: 1px 8px; font-size: 8pt; font-weight: 700; min-height: 20px; max-height: 22px; }"
+        "border-radius: 2px; padding: 1px 8px; font-family: %9; font-size: %10pt; font-weight: 700; min-height: %11px; }"
         "QPushButton:hover { background: %4; color: %5; border-color: %6; }"
         "QPushButton:checked { background: %7; color: %8; border: 1px solid %6; }")
                                    .arg(pal.headerHex, pal.mutedTextHex, pal.borderHex, pal.hoverHex,
-                                        pal.textHex, pal.accentHex, pal.selectionBgHex, pal.selectionTextHex);
+                                        pal.textHex, pal.accentHex, pal.selectionBgHex, pal.selectionTextHex,
+                                        uiStack, uiPt, QString::number(ctrlH));
     for (QPushButton* btn : {m_tableModeBtn, m_listModeBtn, m_rawModeBtn}) {
         if (btn) btn->setStyleSheet(modeBtnQss);
     }
     if (m_searchSubmitBtn) {
         const QString submitBtnQss = QStringLiteral(
             "QPushButton#packageSearchSubmitBtn { background: %1; color: %2; border: 1px solid %3; "
-            "border-radius: 3px; padding: 1px 10px; font-size: 8pt; font-weight: 700; min-height: 20px; max-height: 22px; }"
-            "QPushButton#packageSearchSubmitBtn:hover { background: %4; color: %2; border-color: %3; }"
-            "QPushButton#packageSearchSubmitBtn:pressed { background: %5; color: %6; border-color: %3; }")
+            "border-radius: 3px; padding: 1px 10px; font-family: %8; font-size: %9pt; font-weight: 700; min-height: %10px; }"
+            "QPushButton#packageSearchSubmitBtn:hover { background: %4; color: %5; border-color: %3; }"
+            "QPushButton#packageSearchSubmitBtn:pressed { background: %6; color: %7; border-color: %3; }")
                                          .arg(pal.selectionBgHex, pal.selectionTextHex, pal.accentHex,
-                                              pal.accentHex, pal.hoverHex, pal.textHex);
+                                              pal.accentHex, pal.accentTextHex, pal.hoverHex, pal.textHex,
+                                              uiStack, uiPt, QString::number(ctrlH));
         m_searchSubmitBtn->setStyleSheet(submitBtnQss);
     }
+    for (QWidget* w : {static_cast<QWidget*>(m_searchEdit), static_cast<QWidget*>(m_refreshBtn),
+                       static_cast<QWidget*>(m_clearBtn), static_cast<QWidget*>(m_backendCombo),
+                       static_cast<QWidget*>(m_statusFilterCombo)}) {
+        if (w) w->setMinimumHeight(ctrlH);
+    }
+    if (m_packageTable) {
+        m_packageTable->verticalHeader()->setDefaultSectionSize(rowH);
+        m_packageTable->setStyleSheet(QStringLiteral(
+            "QTableWidget#packageManagerTable { background-color: %1; alternate-background-color: %2; color: %3; "
+            "gridline-color: %4; border: none; }"
+            "QTableWidget#packageManagerTable::item:selected { background-color: %5; color: %6; }"
+            "QTableWidget#packageManagerTable QHeaderView::section { background-color: %7; color: %8; border: none; "
+            "border-bottom: 1px solid %4; padding: 2px 6px; font-family: %9; font-size: %10pt; font-weight: 600; }")
+                                          .arg(pal.canvasHex, pal.altRowHex, pal.textHex, pal.borderHex,
+                                               pal.selectionBgHex, pal.selectionTextHex, pal.headerHex,
+                                               pal.mutedTextHex, uiStack, uiPt));
+    }
+    if (m_listBrowser) {
+        m_listBrowser->setStyleSheet(QStringLiteral(
+            "QTextBrowser#packageManagerListBrowser { background-color: %1; color: %2; border: none; }")
+                                         .arg(pal.canvasHex, pal.textHex));
+    }
+    if (m_outputArea) {
+        m_outputArea->setFont(codeF);
+    }
+    rebuildToolbarIcons();
+    refreshFilteredViews();
 }
 
 }  // namespace gridlock::ui

@@ -45,7 +45,7 @@ public:
      * @param delimiter Field separator character (`','` or `'\t'`).
      * @return True if the file was opened and indexed successfully.
      */
-    bool loadFile(const QString& filePath, QChar delimiter = QLatin1Char(','));
+    bool loadFile(const QString& filePath, char16_t delimiter = u',');
 
     /** @brief Unmaps and closes any open file and resets the model. */
     void closeFile();
@@ -66,10 +66,10 @@ public:
     qint64 fileSizeBytes() const { return m_fileSize; }
 
     /** @brief Returns the active delimiter character. */
-    QChar delimiter() const { return m_delimiter; }
+    char16_t delimiter() const { return m_delimiter; }
 
     /** @brief Splits a single raw UTF-8 CSV/TSV line into fields with RFC-4180 quote handling. */
-    static QStringList parseLine(const QByteArray& rawLine, QChar delimiter);
+    static QStringList parseLine(const QByteArray& rawLine, char16_t delimiter);
 
 private:
     void closeFileInternal();
@@ -78,7 +78,7 @@ private:
     mutable QFile m_file;
     const uchar* m_mapped = nullptr;
     qint64 m_fileSize = 0;
-    QChar m_delimiter = QLatin1Char(',');
+    char16_t m_delimiter = u',';
     QVector<qint64> m_lineOffsets;
     QStringList m_headers;
     int m_columnCount = 0;
@@ -128,7 +128,11 @@ signals:
     /** @brief Emitted when the user clicks "View Raw Text (First 2 MB)" to open the raw buffer. */
     void openRawTextRequested(const QString& filePath);
 
+protected:
+    void changeEvent(QEvent* event) override;
+
 private:
+    void syncRowHeight();
     static QString formatFileSize(qint64 bytes);
 
     QString m_filePath;

@@ -41,12 +41,12 @@ bool isAutoPaired(char prev, char next) noexcept {
 
 bool isInsideFortranComment(const QString& lineText, int col) {
   bool inSingle = false, inDouble = false;
-  const int limit = std::min(col, static_cast<int>(lineText.size()));
+  const int limit = (std::min)(col, static_cast<int>(lineText.size()));
   for (int i = 0; i < limit; ++i) {
-    const QChar c = lineText.at(i);
-    if (c == QLatin1Char('\'') && !inDouble) inSingle = !inSingle;
-    else if (c == QLatin1Char('"') && !inSingle) inDouble = !inDouble;
-    else if (c == QLatin1Char('!') && !inSingle && !inDouble) return true;
+    const char16_t c = lineText.at(i).unicode();
+    if (c == u'\'' && !inDouble) inSingle = !inSingle;
+    else if (c == u'"' && !inSingle) inDouble = !inDouble;
+    else if (c == u'!' && !inSingle && !inDouble) return true;
   }
   return false;
 }
@@ -55,11 +55,12 @@ bool shouldIndentFortranLine(const QString& rawLeft) {
   QString stripped;
   stripped.reserve(rawLeft.size());
   bool inSingle = false, inDouble = false;
-  for (QChar c : rawLeft) {
-    if (c == QLatin1Char('\'') && !inDouble) inSingle = !inSingle;
-    else if (c == QLatin1Char('"') && !inSingle) inDouble = !inDouble;
-    else if (c == QLatin1Char('!') && !inSingle && !inDouble) break;
-    stripped.append(c);
+  for (qsizetype i = 0; i < rawLeft.size(); ++i) {
+    const char16_t c = rawLeft.at(i).unicode();
+    if (c == u'\'' && !inDouble) inSingle = !inSingle;
+    else if (c == u'"' && !inSingle) inDouble = !inDouble;
+    else if (c == u'!' && !inSingle && !inDouble) break;
+    stripped.append(QChar(c));
   }
   const QString low = stripped.trimmed().toLower();
   if (low.isEmpty()) return false;
@@ -92,10 +93,10 @@ bool SourceCodeEditingHelpers::handleSmartReturn(core::editor::BufferEngine& eng
   const auto startPt = engine.offset_to_point(prim.start_byte());
   const auto lr = engine.line_range(startPt.line);
   const std::string lineUtf8 = engine.line_text(startPt.line);
-  const size_t colByte = std::min(prim.start_byte() - lr.start_byte, lineUtf8.size());
+  const size_t colByte = (std::min)(prim.start_byte() - lr.start_byte, lineUtf8.size());
   const size_t endColByte =
       (engine.offset_to_point(prim.end_byte()).line == startPt.line)
-          ? std::min(prim.end_byte() - lr.start_byte, lineUtf8.size())
+          ? (std::min)(prim.end_byte() - lr.start_byte, lineUtf8.size())
           : lineUtf8.size();
 
   size_t wsLen = 0;
@@ -198,23 +199,30 @@ BracketMatchResult SourceCodeEditingHelpers::findMatchingBracket(
     size_t byteOffset,
     bool isFortran) {
   BracketMatchResult res;
-  if (engine.empty()) return res;
-  const std::string text = engine.text();
-  const int n = static_cast<int>(text.size());
-  const int cursorPos = std::clamp(static_cast<int>(byteOffset), 0, n);
-  auto bracketAt = [&](int p) -> char {
-    if (p < 0 || p >= n) return '\0';
-    const unsigned char u = static_cast<unsigned char>(text[static_cast<size_t>(p)]);
+  const size_t totalBytes = engine.byte_length();
+  if (totalBytes == 0) return res;
+  const auto& pt = engine.piece_table();
+  const size_t clampedOffset = (std::min)(byteOffset, totalBytes);
+  auto probeDelimiter = [&](size_t pos) -> char {
+    if (pos >= totalBytes) return '\0';
+    const unsigned char u = static_cast<unsigned char>(pt.byte_at(pos));
     if (u >= 0x80u) return '\0';
     const char c = static_cast<char>(u);
     return (isOpeningDelimiter(c) || isClosingDelimiter(c)) ? c : '\0';
   };
 
   int anchorPos = -1;
-  char anchorChar = bracketAt(cursorPos);
-  if (anchorChar != '\0') anchorPos = cursorPos;
-  else if ((anchorChar = bracketAt(cursorPos - 1)) != '\0') anchorPos = cursorPos - 1;
+  char anchorChar = probeDelimiter(clampedOffset);
+  if (anchorChar != '\0') {
+    anchorPos = static_cast<int>(clampedOffset);
+  } else if (clampedOffset > 0 && (anchorChar = probeDelimiter(clampedOffset - 1)) != '\0') {
+    anchorPos = static_cast<int>(clampedOffset - 1);
+  }
   if (anchorPos < 0) return res;
+
+  const std::string text = engine.text();
+  const int n = static_cast<int>(text.size());
+  if (anchorPos >= n) return res;
 
   const char targetChar = matchingDelimiterChar(anchorChar);
   const bool forward = isOpeningDelimiter(anchorChar);
@@ -234,7 +242,7 @@ BracketMatchResult SourceCodeEditingHelpers::findMatchingBracket(
         inSingle = !inSingle;
       } else if (!inSingle && !inDouble) {
         if (isFortran && c == '!') return true;
-        if (!isFortran && c == '/' && i + 1 < n && text[static_cast<size_t>(i + 1)] == '/') {
+        if (!isFortran && c == '/' && i + 1 < n && text[static_cast<size_t>(i) + 1u] == '/') {
           return true;
         }
       }

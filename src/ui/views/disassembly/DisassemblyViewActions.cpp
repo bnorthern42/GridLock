@@ -33,6 +33,8 @@ AsmSyntaxHighlighter::AsmSyntaxHighlighter(QTextDocument* parent) : QSyntaxHighl
 void AsmSyntaxHighlighter::reloadRules() {
   highlightingRules.clear();
   HighlightingRule rule;
+  const auto pal = gridlock::core::ThemeManager::activePalette();
+  const bool isDark = pal.isDark;
 
   QTextCharFormat opcodeFormat;
   opcodeFormat.setForeground(QColor(gridlock::core::ConfigManager::instance().assemblyOpcode()));
@@ -46,7 +48,7 @@ void AsmSyntaxHighlighter::reloadRules() {
   }
 
   QTextCharFormat branchFormat;
-  branchFormat.setForeground(QColor("#dcdcaa"));
+  branchFormat.setForeground(isDark ? QColor(QStringLiteral("#dcdcaa")) : QColor(QStringLiteral("#9a3412")));
   branchFormat.setFontWeight(QFont::Bold);
   static const char* const kBranches[] = {
       "jmp", "je", "jz", "jne", "jnz", "jg", "jge", "jl", "jle", "ja", "jae", "jb", "jbe"};
@@ -55,14 +57,14 @@ void AsmSyntaxHighlighter::reloadRules() {
   }
 
   QTextCharFormat callFormat;
-  callFormat.setForeground(QColor("#4ec9b0"));
+  callFormat.setForeground(isDark ? QColor(QStringLiteral("#4ec9b0")) : QColor(QStringLiteral("#0f766e")));
   callFormat.setFontWeight(QFont::Bold);
   rule.pattern = QRegularExpression(QStringLiteral("\\b(call|callq)\\b"));
   rule.format = callFormat;
   highlightingRules.append(rule);
 
   QTextCharFormat retFormat;
-  retFormat.setForeground(QColor("#f44747"));
+  retFormat.setForeground(isDark ? QColor(pal.errorHex) : QColor(QStringLiteral("#b91c1c")));
   retFormat.setFontWeight(QFont::Bold);
   rule.pattern = QRegularExpression(QStringLiteral("\\b(ret|retq|leave|leaveq)\\b"));
   rule.format = retFormat;
@@ -82,7 +84,7 @@ void AsmSyntaxHighlighter::reloadRules() {
   highlightingRules.append(rule);
 
   QTextCharFormat commentFormat;
-  commentFormat.setForeground(QColor("#6a9955"));
+  commentFormat.setForeground(isDark ? QColor(QStringLiteral("#6a9955")) : QColor(QStringLiteral("#15803d")));
   rule.pattern = QRegularExpression(QStringLiteral("(?:;.*$|<[^>]+>)"));
   rule.format = commentFormat;
   highlightingRules.append(rule);
@@ -118,7 +120,8 @@ void DisassemblyView::setSourceEditorActive(bool sourceVisible) {
   updateViewModeLayout();
 }
 
-void DisassemblyView::setDecompilerPaneVisible(bool visible, bool applyDefaultMode) {
+void DisassemblyView::setDecompilerPaneVisible(bool visible, DecompilerModePolicy modePolicy) {
+  const bool applyDefaultMode = (modePolicy == DecompilerModePolicy::ApplyDefaultMode);
   const bool wantLinear = (gridlock::core::ConfigManager::instance().defaultDisassemblyMode() == QStringLiteral("linear"));
   const bool wasDecomp = m_splitGraphDecompiler || m_decompilerMode;
   if (!visible) { m_splitGraphDecompiler = false; m_decompilerMode = false; if (applyDefaultMode || wasDecomp) m_graphMode = !wantLinear; }
@@ -126,7 +129,9 @@ void DisassemblyView::setDecompilerPaneVisible(bool visible, bool applyDefaultMo
   updateViewModeLayout();
 }
 
-void DisassemblyView::setDecompilerVisibleWhenSourceShown(bool visible) { setDecompilerPaneVisible(visible, true); }
+void DisassemblyView::setDecompilerVisibleWhenSourceShown(bool visible) {
+  setDecompilerPaneVisible(visible, DecompilerModePolicy::ApplyDefaultMode);
+}
 bool DisassemblyView::isDecompilerVisible() const { return m_decompilerPage && !m_decompilerPage->isHidden() && (m_decompilerMode || m_splitGraphDecompiler); }
 
 /** @brief Synchronizes `#disasmModeBadge` label and fixed unclipped width for the active mode. */
@@ -138,7 +143,7 @@ void DisassemblyView::syncModeBadge() {
                                                                           : QStringLiteral("DISASM"));
   m_modeBadge->setText(modeText);
   m_modeBadge->ensurePolished();
-  const int badgeW = std::max(44, m_modeBadge->fontMetrics().horizontalAdvance(modeText) + 14);
+  const int badgeW = (std::max)(44, m_modeBadge->fontMetrics().horizontalAdvance(modeText) + 14);
   m_modeBadge->setMinimumWidth(badgeW);
   m_modeBadge->setFixedWidth(badgeW);
 }
@@ -157,7 +162,7 @@ void DisassemblyView::updateViewModeLayout() {
   setBtnCheckedBlocked(m_modeToggleBtn, !m_splitGraphDecompiler && !m_decompilerMode && m_graphMode);
   if (m_modeToggleBtn) {
     m_modeToggleBtn->setText(m_graphMode ? QStringLiteral("Linear (Space)") : QStringLiteral("CFG (Space)"));
-    m_modeToggleBtn->setMinimumWidth(std::max(m_modeToggleBtn->sizeHint().width(), m_modeToggleBtn->fontMetrics().horizontalAdvance(m_modeToggleBtn->text()) + 14));
+    m_modeToggleBtn->setMinimumWidth((std::max)(m_modeToggleBtn->sizeHint().width(), m_modeToggleBtn->fontMetrics().horizontalAdvance(m_modeToggleBtn->text()) + 14));
   }
   auto showDecompPane = [this]() {
     if (m_decompilerEdit) m_decompilerEdit->setMinimumWidth(180);
@@ -167,19 +172,19 @@ void DisassemblyView::updateViewModeLayout() {
   if (m_splitGraphDecompiler) {
     if (m_stack) { m_stack->show(); m_stack->setCurrentIndex(1); }
     showDecompPane();
-    if (sp) { const int totalW = std::max(420, width()); sp->setSizes({totalW / 2, totalW / 2}); }
+    if (sp) { const int totalW = (std::max)(420, width()); sp->setSizes({totalW / 2, totalW / 2}); }
     rebuildCfgScene(); refreshDecompilerView(); repositionMinimapOverlay(); return;
   }
   if (m_decompilerMode) {
     if (m_stack) m_stack->hide();
     showDecompPane();
-    if (sp) sp->setSizes({0, std::max(180, width())});
+    if (sp) sp->setSizes({0, (std::max)(180, width())});
     refreshDecompilerView();
     repositionMinimapOverlay();
   } else {
     if (m_decompilerEdit) { m_decompilerEdit->setMinimumWidth(0); m_decompilerEdit->resize(0, m_decompilerEdit->height()); }
     if (m_decompilerPage) { m_decompilerPage->setMinimumWidth(0); m_decompilerPage->resize(0, m_decompilerPage->height()); m_decompilerPage->hide(); }
-    if (sp) sp->setSizes({std::max(420, width()), 0});
+    if (sp) sp->setSizes({(std::max)(420, width()), 0});
     if (m_stack) { m_stack->show(); m_stack->setCurrentIndex(m_graphMode ? 1 : 0); }
     if (m_graphMode) {
       m_cfgUserScrolled = false;
@@ -201,7 +206,7 @@ void DisassemblyView::toggleViewMode() { setGraphMode(!m_graphMode); }
 bool DisassemblyView::seekToAddress(uint64_t address) {
   if (address == 0ULL) return false;
   uint64_t resolvedAddress = address;
-  if (!m_addrToLine.contains(address) && !m_addrToLine.isEmpty()) {
+  if (!m_addrToLine.contains(address) && !m_addrToLine.empty()) {
     for (const DisasmBasicBlock& bb : std::as_const(m_basicBlocks))
       if (address >= bb.startAddress && address <= bb.endAddress) { resolvedAddress = bb.startAddress; break; }
   }
@@ -257,7 +262,7 @@ void DisassemblyView::updateDisassembly(const QString& asmCode) {
   }
   updateSelectedInstructionMetadata(m_currentAddress);
   if (m_sourceEditorActive && !gridlock::core::ConfigManager::instance().showDecompilerWithSource() && (m_splitGraphDecompiler || m_decompilerMode))
-    setDecompilerPaneVisible(false, false);
+    setDecompilerPaneVisible(false, DecompilerModePolicy::PreserveMode);
   highlightActiveInstruction(); highlightActiveDecompilerLine(); rebuildCfgScene();
   if (m_linearEdit) m_linearEdit->updateGutter();
 }
@@ -267,7 +272,7 @@ void DisassemblyView::highlightActiveInstruction() {
   if (!m_linearEdit) return;
   const bool isDark = gridlock::core::ThemeManager::instance().isDarkMode();
   QList<QTextEdit::ExtraSelection> selections;
-  const int line = m_addrToLine.value(m_currentAddress, -1);
+  const int line = lineForAddress(m_currentAddress);
   if (line >= 0) {
     if (QTextBlock block = m_linearEdit->document()->findBlockByNumber(line); block.isValid()) {
       QTextCursor cursor(block); m_linearEdit->setTextCursor(cursor); m_linearEdit->centerCursor();
@@ -278,9 +283,11 @@ void DisassemblyView::highlightActiveInstruction() {
   }
   if (!m_highlightedToken.isEmpty() && m_linearEdit->document()) {
     QTextCursor tc(m_linearEdit->document());
+    const QColor tokBg = isDark ? QColor(0x3a, 0x44, 0x54) : QColor(0xfe, 0xf0, 0x8a);
+    const QColor tokFg = isDark ? QColor(0xff, 0xd7, 0x00) : QColor(0x71, 0x3f, 0x12);
     while (!(tc = m_linearEdit->document()->find(m_highlightedToken, tc)).isNull()) {
-      QTextEdit::ExtraSelection tokSel; tokSel.format.setBackground(QColor(0x3a, 0x44, 0x54));
-      tokSel.format.setForeground(QColor(0xff, 0xd7, 0x00)); tokSel.cursor = tc; selections.append(tokSel);
+      QTextEdit::ExtraSelection tokSel; tokSel.format.setBackground(tokBg);
+      tokSel.format.setForeground(tokFg); tokSel.cursor = tc; selections.append(tokSel);
     }
   }
   m_linearEdit->setExtraSelections(selections); m_linearEdit->updateGutter();
@@ -290,7 +297,7 @@ bool DisassemblyView::eventFilter(QObject* watched, QEvent* event) {
   if (m_linearEdit && watched == m_linearEdit->viewport() && event->type() == QEvent::ToolTip) {
     const auto* he = static_cast<QHelpEvent*>(event);
     const int lineIdx = m_linearEdit->cursorForPosition(he->pos()).blockNumber();
-    const uint64_t hoveredAddr = m_lineToAddr.value(lineIdx, 0ULL);
+    const uint64_t hoveredAddr = addressForLine(lineIdx);
     const QString tip = (hoveredAddr != 0ULL) ? instructionTooltipText(hoveredAddr) : QString();
     if (!tip.isEmpty()) {
       QToolTip::showText(he->globalPos(), tip, m_linearEdit->viewport());
@@ -363,9 +370,24 @@ void DisassemblyView::reloadStyle() {
   applyEditorPalette(m_linearEdit);
   if (m_linearEdit) m_linearEdit->updateGutter();
   applyEditorPalette(m_decompilerEdit);
+  const QFont uiF = gridlock::core::ThemeManager::uiFont();
+  const int hdrCtrlH = (std::max)(24, QFontMetrics(uiF).height() + 6);
+  const QString uiPtStr = QString::number((std::max)(8.5, uiF.pointSizeF()), 'f', 1);
   if (auto* hdr = findChild<QWidget*>(QStringLiteral("cutterDisasmHeader"))) {
-    hdr->setStyleSheet(QStringLiteral("#cutterDisasmHeader { background-color: %1; border-bottom: 1px solid %2; } #disasmModeBadge { background-color: %2; color: %3; border: 1px solid %2; border-radius: 3px; padding: 1px 5px; font-size: 8.5pt; font-weight: 700; } #cutterDisasmBadge { color: %3; font-size: 9pt; font-weight: 600; } #cutterDisasmStats { color: %3; font-size: 9pt; } #disasmStepiBtn, #disasmNextiBtn, #cutterCfgToggleBtn, #cutterDecompilerBtn, #cutterSplitViewBtn { background-color: %1; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px 6px; min-height: 24px; max-height: 24px; font-size: 9pt; font-weight: 600; } #cutterDisasmCloseBtn { background-color: %1; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px; min-width: 24px; max-width: 24px; min-height: 24px; max-height: 24px; font-size: 10pt; font-weight: 700; } #disasmStepiBtn:hover, #disasmNextiBtn:hover, #cutterCfgToggleBtn:hover, #cutterDecompilerBtn:hover, #cutterSplitViewBtn:hover, #cutterDisasmCloseBtn:hover { background-color: %2; border: 1px solid %4; color: %3; } #cutterCfgToggleBtn:checked, #cutterDecompilerBtn:checked, #cutterSplitViewBtn:checked { background-color: %4; color: %5; border: 1px solid %4; }").arg(pal.headerHex, pal.borderHex, pal.textHex, pal.accentHex, pal.accentTextHex));
+    hdr->setStyleSheet(QStringLiteral(
+        "#cutterDisasmHeader { background-color: %1; border-bottom: 1px solid %2; } "
+        "#disasmModeBadge { background-color: %2; color: %3; border: 1px solid %2; border-radius: 3px; padding: 1px 5px; font-size: %7pt; font-weight: 700; } "
+        "#cutterDisasmBadge { color: %3; font-size: %7pt; font-weight: 600; } "
+        "#cutterDisasmStats { color: %3; font-size: %7pt; } "
+        "#disasmStepiBtn, #disasmNextiBtn, #cutterCfgToggleBtn, #cutterDecompilerBtn, #cutterSplitViewBtn { background-color: %1; color: %3; border: 1px solid %2; border-radius: 3px; padding: 2px 6px; min-height: %6px; font-size: %7pt; font-weight: 600; } "
+        "#cutterDisasmCloseBtn { background-color: %1; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px; font-size: %7pt; font-weight: 700; } "
+        "#disasmStepiBtn:hover, #disasmNextiBtn:hover, #cutterCfgToggleBtn:hover, #cutterDecompilerBtn:hover, #cutterSplitViewBtn:hover, #cutterDisasmCloseBtn:hover { background-color: %8; border: 1px solid %4; color: %3; } "
+        "#cutterCfgToggleBtn:checked, #cutterDecompilerBtn:checked, #cutterSplitViewBtn:checked { background-color: %4; color: %5; border: 1px solid %4; }")
+        .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.accentHex, pal.accentTextHex)
+        .arg(hdrCtrlH - 4)
+        .arg(uiPtStr, pal.hoverHex));
   }
+  if (m_closeBtn) m_closeBtn->setFixedSize(hdrCtrlH, hdrCtrlH);
   syncModeBadge();
   if (m_minimapToggleBtn) {
     m_minimapToggleBtn->setStyleSheet(QStringLiteral(
@@ -400,15 +422,15 @@ int DisassemblyView::codeFontPointSize() const {
 
 uint64_t DisassemblyView::nextInstructionAddress(uint64_t currentAddr) const {
   if (currentAddr == 0x00401163ULL || currentAddr == 0x0040116eULL) return 0x00401149ULL;
-  const auto it = m_addrToLine.upperBound(currentAddr);
-  if (it != m_addrToLine.cend()) return it.key();
-  return m_addrToLine.isEmpty() ? currentAddr : m_addrToLine.firstKey();
+  const auto it = m_addrToLine.upper_bound(currentAddr);
+  if (it != m_addrToLine.cend()) return it->first;
+  return m_addrToLine.empty() ? currentAddr : m_addrToLine.cbegin()->first;
 }
 
 int DisassemblyView::instructionByteLength(uint64_t address) const {
-  const auto it = m_addrToLine.upperBound(address);
-  if (it != m_addrToLine.cend() && it.key() > address && (it.key() - address) <= 15ULL) {
-    return static_cast<int>(it.key() - address);
+  const auto it = m_addrToLine.upper_bound(address);
+  if (it != m_addrToLine.cend() && it->first > address && (it->first - address) <= 15ULL) {
+    return static_cast<int>(it->first - address);
   }
   return 0;
 }

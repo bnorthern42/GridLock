@@ -6,19 +6,25 @@
  *        toolbar/menu/disassembly toggle synchronization.
  */
 
+#include "core/hpc/analysis/RegisterCatalog.hpp"
 #include "core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "core/managers/ConfigManager.hpp"
+#include "services/editor/TreeSitterService.hpp"
 #include "ui/EditorTabManager.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
 #include "ui/views/disassembly/DisassemblyView.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
+#include "ui/views/memory/MemView.hpp"
+#include "ui/views/memory/RegisterView.hpp"
 
 #include <QAction>
 #include <QApplication>
+#include <QDockWidget>
 #include <QFile>
 #include <QPushButton>
 #include <QSettings>
 #include <QSplitter>
+#include <QTabWidget>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -328,6 +334,142 @@ class TestViewModes : public QObject {
              "DisassemblyView must remain hidden on fresh startup in SOURCE (SourceOnly) mode");
     QCOMPARE(masterSplitter->sizes().value(1), 0);
     QCOMPARE(tabMgr->width(), masterSplitter->width());
+  }
+
+  void testAssemblyTargetAutoFocusRegistersMemViewAndCustomLayoutLock() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QVERIFY(cfgDir.isValid() && wsDir.isValid());
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+
+    // 1. TreeSitterService classifies .s, .S, and .asm files as Assembly.
+    using gridlock::services::editor::EditorLanguage;
+    using gridlock::services::editor::TreeSitterService;
+    QCOMPARE(TreeSitterService::detect_from_filename("kernel.s"), EditorLanguage::Assembly);
+    QCOMPARE(TreeSitterService::detect_from_filename("boot.S"), EditorLanguage::Assembly);
+    QCOMPARE(TreeSitterService::detect_from_filename("vector.asm"), EditorLanguage::Assembly);
+
+    const QString asmPath = wsDir.filePath(QStringLiteral("kernel.s"));
+    {
+      QFile f(asmPath);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+      f.write(".globl main\nmain:\n  push %rbp\n  mov %rsp, %rbp\n  ret\n");
+    }
+
+    gridlock::ui::MainWindow mw;
+    mw.resize(1440, 900);
+    mw.show();
+    QApplication::processEvents();
+
+    auto* coord = dynamic_cast<gridlock::GdbRankCoordinator*>(mw.coordinator());
+    QVERIFY(coord != nullptr);
+    coord->initializeMockSession(1);
+
+    auto* regView = mw.findChild<gridlock::ui::RegisterView*>();
+    auto* regsDock = mw.findChild<QDockWidget*>(QStringLiteral("RegisterViewDock"));
+    auto* memView = mw.findChild<gridlock::ui::MemView*>();
+    auto* bottomTabs = mw.findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs"));
+    QVERIFY(regView && regsDock && memView && bottomTabs);
+
+    mw.setEditorViewMode(EditorViewMode::SourceOnly);
+    QApplication::processEvents();
+    QVERIFY(!mw.disassemblyView()->isVisible());
+
+    // 2. Stopping in a `.s` assembly file opens SplitSourceAsm, surfaces Registers + MemView, and syncs MemView to $rsp.
+    gridlock::RankState asmStop;
+    asmStop.rankId = 0;
+    asmStop.setExecutionState(gridlock::RankExecutionState::Stopped);
+    asmStop.currentFile = asmPath;
+    asmStop.currentLine = 3;
+    asmStop.currentFunction = QStringLiteral("main");
+    asmStop.registers.insert(0, QStringLiteral("0x000000000000002a"));
+    asmStop.registers.insert(7, QStringLiteral("0x00007fffffffe100"));  // rsp
+    asmStop.registers.insert(16, QStringLiteral("0x0000000000401120")); // rip
+    asmStop.disassemblyText = QStringLiteral("0x00401120 <main+0>: push %rbp\n0x00401121 <main+1>: mov %rsp,%rbp\n");
+    emit coord->rankStateChanged(0, asmStop);
+    QApplication::processEvents();
+
+    QVERIFY(mw.isAssemblyStepMode());
+    QCOMPARE(mw.editorViewMode(), EditorViewMode::SplitSourceAsm);
+    QVERIFY(mw.editorTabManager()->isVisible());
+    QVERIFY(mw.disassemblyView()->isVisible());
+    QVERIFY(regsDock->isVisible());
+    QVERIFY(regView->isGroupExpanded(gridlock::core::hpc::RegisterGroup::GeneralPurpose));
+    QVERIFY(regView->isGroupExpanded(gridlock::core::hpc::RegisterGroup::PointerAndFrame));
+    QCOMPARE(bottomTabs->currentWidget(), static_cast<QWidget*>(memView));
+    QCOMPARE(memView->currentBaseAddress(), static_cast<uint64_t>(0x00007fffffffe100ULL));
+
+    // 3. Explicit user-pinned memory watch is never overwritten by subsequent assembly stops.
+    memView->setPinnedWatchAddress(true);
+    QVERIFY(memView->seekToAddress(0x0000000000404000ULL));
+    asmStop.registers[7] = QStringLiteral("0x00007fffffffdf80");
+    asmStop.registers[16] = QStringLiteral("0x0000000000401121");
+    asmStop.currentLine = 4;
+    emit coord->rankStateChanged(0, asmStop);
+    QApplication::processEvents();
+    QCOMPARE(memView->currentBaseAddress(), static_cast<uint64_t>(0x0000000000404000ULL));
+
+    // 4. Locking custom layout suppresses automatic EditorViewMode switching on stripped/assembly stops.
+    mw.setEditorViewMode(EditorViewMode::SourceOnly);
+    mw.setCustomLayoutLocked(true);
+    QApplication::processEvents();
+    gridlock::RankState strippedStop;
+    strippedStop.rankId = 0;
+    strippedStop.setExecutionState(gridlock::RankExecutionState::Stopped);
+    strippedStop.currentFile.clear();
+    strippedStop.currentLine = 0;
+    strippedStop.currentFunction = QStringLiteral("stripped_fn");
+    strippedStop.registers.insert(16, QStringLiteral("0x0000000000402000"));
+    emit coord->rankStateChanged(0, strippedStop);
+    QApplication::processEvents();
+    QCOMPARE(mw.editorViewMode(), EditorViewMode::SourceOnly);
+    QVERIFY(!mw.disassemblyView()->isVisible());
+    mw.setCustomLayoutLocked(false);
+
+    // 5. Architecture classification & CPU register group expansion across x86_64, i386, AArch64, and ARM.
+    using gridlock::core::hpc::CpuArch;
+    using gridlock::core::hpc::RegisterCatalog;
+    using gridlock::core::hpc::RegisterGroup;
+
+    regView->setTargetElfMachine(183);  // EM_AARCH64
+    QHash<QString, QString> aarch64Regs;
+    aarch64Regs.insert(QStringLiteral("x0"), QStringLiteral("0x1"));
+    aarch64Regs.insert(QStringLiteral("sp"), QStringLiteral("0x0000fffff0001200"));
+    aarch64Regs.insert(QStringLiteral("pc"), QStringLiteral("0x0000000000400800"));
+    aarch64Regs.insert(QStringLiteral("nzcv"), QStringLiteral("0x60000000"));
+    regView->updateRegisters(aarch64Regs);
+    regView->expandPrimaryCpuGroups();
+    QCOMPARE(regView->effectiveArchitecture(), CpuArch::AArch64);
+    QCOMPARE(RegisterCatalog::stackPointerRegisterName(CpuArch::AArch64), QStringLiteral("$sp"));
+    bool spOk = false;
+    QCOMPARE(regView->stackPointerValue(&spOk), static_cast<uint64_t>(0x0000fffff0001200ULL));
+    QVERIFY(spOk);
+    QVERIFY(regView->isGroupExpanded(RegisterGroup::GeneralPurpose));
+
+    regView->setTargetElfMachine(3);  // EM_386
+    QHash<QString, QString> x86Regs;
+    x86Regs.insert(QStringLiteral("eax"), QStringLiteral("0x10"));
+    x86Regs.insert(QStringLiteral("esp"), QStringLiteral("0xffffd200"));
+    x86Regs.insert(QStringLiteral("eip"), QStringLiteral("0x08049000"));
+    x86Regs.insert(QStringLiteral("eflags"), QStringLiteral("0x202"));
+    regView->updateRegisters(x86Regs);
+    QCOMPARE(regView->effectiveArchitecture(), CpuArch::X86_32);
+    QCOMPARE(RegisterCatalog::stackPointerRegisterName(CpuArch::X86_32), QStringLiteral("$esp"));
+    QCOMPARE(regView->stackPointerValue(&spOk), static_cast<uint64_t>(0xffffd200ULL));
+    QVERIFY(spOk);
+
+    regView->setTargetElfMachine(40);  // EM_ARM
+    QHash<QString, QString> armRegs;
+    armRegs.insert(QStringLiteral("r0"), QStringLiteral("0x5"));
+    armRegs.insert(QStringLiteral("sp"), QStringLiteral("0xbefff100"));
+    armRegs.insert(QStringLiteral("lr"), QStringLiteral("0x00010400"));
+    armRegs.insert(QStringLiteral("pc"), QStringLiteral("0x00010410"));
+    armRegs.insert(QStringLiteral("cpsr"), QStringLiteral("0x60000010"));
+    regView->updateRegisters(armRegs);
+    QCOMPARE(regView->effectiveArchitecture(), CpuArch::Arm32);
+    QCOMPARE(RegisterCatalog::stackPointerRegisterName(CpuArch::Arm32), QStringLiteral("$sp"));
+    QCOMPARE(regView->stackPointerValue(&spOk), static_cast<uint64_t>(0xbefff100ULL));
+    QVERIFY(spOk);
   }
 };
 

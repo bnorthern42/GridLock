@@ -146,7 +146,7 @@ QVector<int> buildLineStarts(const QString& text) {
 
 int lineIndexForOffset(const QVector<int>& lineStarts, int offset) {
   auto it = std::upper_bound(lineStarts.cbegin(), lineStarts.cend(), offset);
-  return std::max(0, static_cast<int>(it - lineStarts.cbegin()) - 1);
+  return (std::max)(0, static_cast<int>(it - lineStarts.cbegin()) - 1);
 }
 
 QString extractLineText(const QString& text, const QVector<int>& lineStarts, int lineIdx) {
@@ -176,37 +176,43 @@ QString WorkspaceReplaceEngine::expandReplacement(const QString& replacement,
   QString out;
   out.reserve(replacement.size() + 16);
   for (int i = 0; i < replacement.size(); ++i) {
-    const QChar ch = replacement.at(i);
-    if ((ch == QLatin1Char('$') || ch == QLatin1Char('\\')) && i + 1 < replacement.size()) {
-      const QChar next = replacement.at(i + 1);
+    const char16_t ch = replacement.at(i).unicode();
+    if ((ch == u'$' || ch == u'\\') && i + 1 < replacement.size()) {
+      const char16_t next = replacement.at(i + 1).unicode();
       if (next == ch) {
-        out.append(ch);
+        out.append(QChar(ch));
         ++i;
         continue;
       }
-      if (ch == QLatin1Char('\\') && next == QLatin1Char('n')) {
+      if (ch == u'\\' && next == u'n') {
         out.append(QLatin1Char('\n'));
         ++i;
         continue;
       }
-      if (ch == QLatin1Char('\\') && next == QLatin1Char('t')) {
+      if (ch == u'\\' && next == u't') {
         out.append(QLatin1Char('\t'));
         ++i;
         continue;
       }
-      if (next.isDigit()) {
-        int group = 0;
+      if (QChar::isDigit(next)) {
+        const int maxGroup = match.lastCapturedIndex();
+        qint64 group = 0;
         int j = i + 1;
         while (j < replacement.size() && replacement.at(j).isDigit()) {
-          group = group * 10 + replacement.at(j).digitValue();
+          const int digit = replacement.at(j).digitValue();
+          if (group <= maxGroup) {
+            group = group * 10 + digit;
+          }
           ++j;
         }
-        out.append(match.captured(group));
+        if (group <= maxGroup) {
+          out.append(match.captured(static_cast<int>(group)));
+        }
         i = j - 1;
         continue;
       }
     }
-    out.append(ch);
+    out.append(QChar(ch));
   }
   return out;
 }
@@ -255,7 +261,8 @@ WorkspaceReplaceResult WorkspaceReplaceEngine::preview(const WorkspaceReplaceReq
       res.cancelled = true;
       return res;
     }
-    if (request.options.useRegex && request.regexTimeoutMs > 0 && regexTimer.elapsed() >= request.regexTimeoutMs) {
+    const qint64 regexBudgetMs = static_cast<qint64>(request.regexTimeout / std::chrono::milliseconds(1));
+    if (request.options.useRegex && regexBudgetMs > 0 && regexTimer.elapsed() >= regexBudgetMs) {
       res.timedOut = true;
       res.errorString = QStringLiteral("Regex search timed out after %1 ms.").arg(regexTimer.elapsed());
       return res;
@@ -275,7 +282,7 @@ WorkspaceReplaceResult WorkspaceReplaceEngine::preview(const WorkspaceReplaceReq
     QVector<WorkspaceReplaceMatch> fileMatches;
     auto mit = re.globalMatch(text);
     while (mit.hasNext()) {
-      if (request.options.useRegex && request.regexTimeoutMs > 0 && regexTimer.elapsed() >= request.regexTimeoutMs) {
+      if (request.options.useRegex && regexBudgetMs > 0 && regexTimer.elapsed() >= regexBudgetMs) {
         res.timedOut = true;
         res.errorString = QStringLiteral("Regex search timed out after %1 ms.").arg(regexTimer.elapsed());
         return res;
@@ -292,6 +299,7 @@ WorkspaceReplaceResult WorkspaceReplaceEngine::preview(const WorkspaceReplaceReq
       hit.startOffset = offset;
       hit.length = static_cast<int>(m.capturedLength());
       hit.lineText = extractLineText(text, lineStarts, lineIdx).trimmed();
+      hit.matchedText = m.captured(0);
       hit.replacementPreview = expandReplacement(request.replacement, m, request.options.useRegex);
       hit.checked = true;
       fileMatches.append(std::move(hit));
@@ -349,7 +357,14 @@ WorkspaceReplaceResult WorkspaceReplaceEngine::apply(const WorkspaceReplaceReque
     loadOpts.allowBinary = false;
     loadOpts.allowInvalidUtf8 = false;
     const auto loaded = SafeFileLoader::inspectAndRead(fileEntry.absPath, loadOpts);
-    if (!loaded.isOk() || loaded.hasInvalidUtf8) continue;
+    if (!loaded.isOk() || loaded.hasInvalidUtf8) {
+      out.valid = false;
+      out.errorString = QStringLiteral("Unable to read '%1': %2")
+                            .arg(fileEntry.absPath,
+                                 loaded.errorMessage.isEmpty() ? QStringLiteral("invalid UTF-8")
+                                                               : loaded.errorMessage);
+      return out;
+    }
 
     const QString& text = loaded.text;
     QString updated;
@@ -358,15 +373,28 @@ WorkspaceReplaceResult WorkspaceReplaceEngine::apply(const WorkspaceReplaceReque
     int cursor = 0;
     int fileReplaced = 0;
     for (const WorkspaceReplaceMatch& m : selected) {
-      if (m.startOffset < cursor || m.startOffset + m.length > text.size()) continue;
+      if (m.startOffset < cursor || m.length < 0 || m.length > text.size() ||
+          m.startOffset > text.size() - m.length) {
+        out.valid = false;
+        out.errorString = QStringLiteral("Stale file conflict in '%1': span out of range since preview.").arg(fileEntry.absPath);
+        return out;
+      }
+      const QStringView currentSpan = QStringView(text).sliced(m.startOffset, m.length);
+      if (!m.matchedText.isEmpty() && currentSpan != m.matchedText) {
+        out.valid = false;
+        out.errorString = QStringLiteral("Stale file conflict in '%1': file content changed since preview.").arg(fileEntry.absPath);
+        return out;
+      }
       updated.append(QStringView(text).sliced(cursor, m.startOffset - cursor));
       if (request.options.useRegex) {
         const QRegularExpressionMatch liveMatch = re.match(text, m.startOffset);
-        if (liveMatch.hasMatch() && liveMatch.capturedStart() == m.startOffset) {
-          updated.append(expandReplacement(request.replacement, liveMatch, true));
-        } else {
-          updated.append(m.replacementPreview);
+        if (!liveMatch.hasMatch() || liveMatch.capturedStart() != m.startOffset ||
+            liveMatch.capturedLength() != m.length) {
+          out.valid = false;
+          out.errorString = QStringLiteral("Stale file conflict in '%1': regex match changed since preview.").arg(fileEntry.absPath);
+          return out;
         }
+        updated.append(expandReplacement(request.replacement, liveMatch, true));
       } else {
         updated.append(request.replacement);
       }

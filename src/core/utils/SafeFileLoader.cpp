@@ -15,6 +15,7 @@
 #include <QFileInfo>
 #include <QSaveFile>
 #include <QStringDecoder>
+#include <algorithm>
 
 namespace gridlock::core::utils {
 namespace {
@@ -123,7 +124,7 @@ SafeFileLoadResult SafeFileLoader::inspectAndRead(const QString& filePath,
   }
 
   const qint64 readCap = (options.maxBytes > 0) ? options.maxBytes : liveSize;
-  const qint64 targetRead = (liveSize > 0 && readCap > 0) ? qMin(liveSize, readCap) : readCap;
+  const qint64 targetRead = (liveSize > 0 && readCap > 0) ? (std::min)(liveSize, readCap) : readCap;
   res.truncated = (options.allowTruncatedPreview && options.maxBytes > 0 && liveSize > options.maxBytes);
 
   QByteArray raw;
@@ -132,7 +133,7 @@ SafeFileLoadResult SafeFileLoader::inspectAndRead(const QString& filePath,
   char buf[65536];
   while (options.maxBytes <= 0 || raw.size() < options.maxBytes) {
     const size_t chunk = (options.maxBytes > 0)
-                             ? static_cast<size_t>(qMin<qint64>(sizeof(buf), options.maxBytes - raw.size()))
+                             ? static_cast<size_t>((std::min<qint64>)(sizeof(buf), options.maxBytes - raw.size()))
                              : sizeof(buf);
     const ssize_t n = ::read(fd, buf, chunk);
     if (n > 0) {
@@ -147,6 +148,30 @@ SafeFileLoadResult SafeFileLoader::inspectAndRead(const QString& filePath,
       res.status = SafeFileStatus::ReadError;
       res.errorMessage = QString::fromLocal8Bit(std::strerror(err));
       return res;
+    }
+  }
+  if (options.maxBytes > 0 && raw.size() == options.maxBytes) {
+    char probeByte = 0;
+    ssize_t extra = 0;
+    do {
+      extra = ::read(fd, &probeByte, 1);
+    } while (extra < 0 && errno == EINTR);
+    if (extra < 0) {
+      const int err = errno;
+      ::close(fd);
+      res.status = SafeFileStatus::ReadError;
+      res.errorMessage = QString::fromLocal8Bit(std::strerror(err));
+      return res;
+    }
+    if (extra > 0) {
+      if (!options.allowTruncatedPreview) {
+        ::close(fd);
+        res.status = SafeFileStatus::FileTooLarge;
+        res.errorMessage = QStringLiteral("File exceeds safe text limit (%1 bytes).")
+                               .arg(options.maxBytes);
+        return res;
+      }
+      res.truncated = true;
     }
   }
   ::close(fd);

@@ -10,12 +10,15 @@
 #include "XrefInspectorDialog.hpp"
 
 #include <QColor>
+#include <QDialogButtonBox>
 #include <QFont>
+#include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QSplitter>
 #include <QTableWidget>
 #include <QTableWidgetItem>
@@ -23,6 +26,7 @@
 #include <algorithm>
 
 #include "core/managers/ThemeManager.hpp"
+#include "../../widgets/EmptyStateItemView.hpp"
 
 namespace gridlock::ui {
 
@@ -36,19 +40,20 @@ namespace gridlock::ui {
  */
 XrefInspectorDialog::XrefInspectorDialog(QWidget* parent)
     : QDialog(parent) {
+    setObjectName(QStringLiteral("XrefInspectorDialog"));
     setWindowTitle(tr("Cross References & Call Graph"));
     setMinimumSize(760, 460);
     resize(850, 520);
-    const auto pal = core::ThemeManager::activePalette();
-    setStyleSheet(QStringLiteral("QDialog { background: %1; color: %2; }").arg(pal.canvasHex, pal.textHex));
     setupUi();
+    reloadStyle();
+    connect(&core::ThemeManager::instance(), &core::ThemeManager::themeModeChanged,
+            this, [this](bool) { reloadStyle(); });
 }
 
 /**
  * @brief Builds the visual hierarchy and configures signal-slot connections.
  */
 void XrefInspectorDialog::setupUi() {
-    const auto pal = core::ThemeManager::activePalette();
     auto* mainLayout = new QVBoxLayout(this);
     mainLayout->setContentsMargins(8, 8, 8, 8);
     mainLayout->setSpacing(6);
@@ -60,21 +65,14 @@ void XrefInspectorDialog::setupUi() {
     headerLayout->setSpacing(8);
 
     m_titleLabel = new QLabel(tr("XREFS & CALL GRAPH: 0x00000000"), headerWidget);
-    QFont titleFont(QStringLiteral("JetBrains Mono"), 10, QFont::Bold);
-    m_titleLabel->setFont(titleFont);
-    m_titleLabel->setStyleSheet(QStringLiteral("color: %1;").arg(pal.infoHex));
+    m_titleLabel->setObjectName(QStringLiteral("xrefTitleLabel"));
     headerLayout->addWidget(m_titleLabel);
 
     m_filterEdit = new QLineEdit(headerWidget);
+    m_filterEdit->setObjectName(QStringLiteral("xrefFilterEdit"));
     m_filterEdit->setPlaceholderText(
         tr("Filter xrefs by address, symbol, or mnemonic..."));
     m_filterEdit->setClearButtonEnabled(true);
-    m_filterEdit->setFixedHeight(24);
-    m_filterEdit->setStyleSheet(
-        QStringLiteral("QLineEdit { background: %1; color: %2; "
-                       "border: 1px solid %3; border-radius: 3px; padding: 2px 6px; "
-                       "font-family: 'JetBrains Mono'; font-size: 8.5pt; max-height: 24px; }")
-            .arg(pal.headerHex, pal.textHex, pal.borderHex));
     headerLayout->addWidget(m_filterEdit, 1);
     mainLayout->addWidget(headerWidget);
 
@@ -86,18 +84,19 @@ void XrefInspectorDialog::setupUi() {
     auto* tableSplitter = new QSplitter(Qt::Horizontal, mainSplitter);
     tableSplitter->setHandleWidth(4);
 
-    // Helper lambda to create standardized borderless reference tables
-    auto createTable = [this, &pal](const QString& title) -> QTableWidget* {
+    // Helper lambda to create standardized borderless reference tables with empty-state guidance
+    auto createTable = [this](const QString& title, QLabel** outHeader,
+                              EmptyStateItemView<QTableWidget>::TextProvider emptyProvider) -> QTableWidget* {
         auto* container = new QWidget(this);
         auto* lay = new QVBoxLayout(container);
         lay->setContentsMargins(0, 0, 0, 0);
         lay->setSpacing(2);
 
         auto* lbl = new QLabel(title, container);
-        lbl->setStyleSheet(QStringLiteral("color: %1; font-weight: bold; font-size: 8pt;").arg(pal.successHex));
+        if (outHeader) *outHeader = lbl;
         lay->addWidget(lbl);
 
-        auto* tbl = new QTableWidget(container);
+        auto* tbl = new EmptyStateItemView<QTableWidget>(std::move(emptyProvider), container);
         tbl->setFrameShape(QFrame::NoFrame);
         tbl->setAlternatingRowColors(true);
         tbl->setColumnCount(4);
@@ -117,21 +116,28 @@ void XrefInspectorDialog::setupUi() {
         tbl->setSelectionBehavior(QAbstractItemView::SelectRows);
         tbl->setSelectionMode(QAbstractItemView::SingleSelection);
         tbl->setEditTriggers(QAbstractItemView::NoEditTriggers);
-        tbl->setStyleSheet(
-            QStringLiteral("QTableWidget { background: %1; alternate-background-color: %2; "
-                           "color: %3; border: none; gridline-color: %4; "
-                           "font-family: 'JetBrains Mono'; font-size: 8.5pt; }"
-                           "QHeaderView::section { background: %5; color: %3; "
-                           "padding: 2px 6px; border: 1px solid %4; font-size: 8pt; }"
-                           "QTableWidget::item:selected { background: %6; color: %7; }")
-                .arg(pal.canvasHex, pal.altRowHex, pal.textHex, pal.borderHex,
-                     pal.headerHex, pal.selectionBgHex, pal.selectionTextHex));
         lay->addWidget(tbl);
         return tbl;
     };
 
-    m_incomingTable = createTable(QStringLiteral("XREFS TO (INCOMING CALLERS / BRANCHES)"));
-    m_outgoingTable = createTable(QStringLiteral("XREFS FROM (OUTGOING CALLS / REFERENCES)"));
+    m_incomingTable = createTable(
+        QStringLiteral("XREFS TO (INCOMING CALLERS / BRANCHES)"),
+        &m_incomingHeaderLabel,
+        [this]() {
+            return m_filterText.isEmpty()
+                       ? tr("No incoming references found.")
+                       : tr("No incoming references match \"%1\".").arg(m_filterText);
+        });
+    m_incomingTable->setObjectName(QStringLiteral("xrefIncomingTable"));
+    m_outgoingTable = createTable(
+        QStringLiteral("XREFS FROM (OUTGOING CALLS / REFERENCES)"),
+        &m_outgoingHeaderLabel,
+        [this]() {
+            return m_filterText.isEmpty()
+                       ? tr("No outgoing references found.")
+                       : tr("No outgoing references match \"%1\".").arg(m_filterText);
+        });
+    m_outgoingTable->setObjectName(QStringLiteral("xrefOutgoingTable"));
 
     auto* leftContainer = m_incomingTable->parentWidget();
     auto* rightContainer = m_outgoingTable->parentWidget();
@@ -146,33 +152,112 @@ void XrefInspectorDialog::setupUi() {
     previewLayout->setContentsMargins(0, 0, 0, 0);
     previewLayout->setSpacing(2);
 
-    auto* previewLabel = new QLabel(tr("ASSEMBLY & CODE CONTEXT PREVIEW"), previewContainer);
-    previewLabel->setStyleSheet(QStringLiteral("color: %1; font-weight: bold; font-size: 8pt;").arg(pal.warningHex));
-    previewLayout->addWidget(previewLabel);
+    m_previewHeaderLabel = new QLabel(tr("ASSEMBLY & CODE CONTEXT PREVIEW"), previewContainer);
+    previewLayout->addWidget(m_previewHeaderLabel);
 
     m_previewEdit = new QPlainTextEdit(previewContainer);
+    m_previewEdit->setObjectName(QStringLiteral("xrefPreviewEdit"));
     m_previewEdit->setReadOnly(true);
-    m_previewEdit->setFont(QFont(QStringLiteral("JetBrains Mono"), 10));
-    m_previewEdit->setStyleSheet(
-        QStringLiteral("QPlainTextEdit { background: %1; color: %2; "
-                       "border: 1px solid %3; font-family: 'JetBrains Mono'; }")
-            .arg(pal.inputHex, pal.textHex, pal.borderHex));
+    m_previewEdit->setPlaceholderText(
+        tr("Select an incoming or outgoing reference above to inspect its instruction context."));
     previewLayout->addWidget(m_previewEdit);
 
     mainSplitter->addWidget(previewContainer);
     mainSplitter->setSizes({340, 140});
-    mainLayout->addWidget(mainSplitter);
+    mainLayout->addWidget(mainSplitter, 1);
 
-    // Connect signals for interactive user navigation and real-time filtering
+    // Footer Close button box so dialog has an explicit dismissal button alongside Escape
+    m_buttonBox = new QDialogButtonBox(QDialogButtonBox::Close, this);
+    m_buttonBox->setObjectName(QStringLiteral("xrefInspectorFooterBox"));
+    connect(m_buttonBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    mainLayout->addWidget(m_buttonBox);
+
+    // Connect signals for keyboard (Enter) + double-click navigation and real-time filtering
     connect(m_filterEdit, &QLineEdit::textChanged, this, &XrefInspectorDialog::onFilterChanged);
-    connect(m_incomingTable, &QTableWidget::cellDoubleClicked,
-            this, &XrefInspectorDialog::onIncomingCellDoubleClicked);
-    connect(m_outgoingTable, &QTableWidget::cellDoubleClicked,
-            this, &XrefInspectorDialog::onOutgoingCellDoubleClicked);
+    connect(m_incomingTable, &QTableWidget::cellActivated,
+            this, &XrefInspectorDialog::onIncomingCellActivated);
+    connect(m_outgoingTable, &QTableWidget::cellActivated,
+            this, &XrefInspectorDialog::onOutgoingCellActivated);
     connect(m_incomingTable, &QTableWidget::itemSelectionChanged,
             this, &XrefInspectorDialog::onIncomingSelectionChanged);
     connect(m_outgoingTable, &QTableWidget::itemSelectionChanged,
             this, &XrefInspectorDialog::onOutgoingSelectionChanged);
+}
+
+void XrefInspectorDialog::reloadStyle() {
+    const auto pal = core::ThemeManager::activePalette();
+    const QFont uiF = core::ThemeManager::uiFont();
+    const QFont codeF = core::ThemeManager::codeFont();
+    const double uiPt = uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.0;
+    const double codePt = codeF.pointSizeF() > 0.0 ? codeF.pointSizeF() : 9.0;
+    const QString codeCss = core::ThemeManager::codeFontCssStack();
+    const QFontMetrics uiFm(uiF);
+    const QFontMetrics codeFm(codeF);
+    const int filterMinH = (std::max)(24, uiFm.height() + 8);
+    const int rowH = (std::max)(22, codeFm.height() + 6);
+
+    setStyleSheet(QStringLiteral(
+        "QDialog#XrefInspectorDialog { background: %1; color: %2; }\n"
+        "QPushButton { background: %3; color: %2; border: 1px solid %4; border-radius: 4px; "
+        "padding: 4px 12px; min-height: %5px; font-size: %6pt; }\n"
+        "QPushButton:hover, QPushButton:focus { border-color: %7; }\n")
+        .arg(pal.canvasHex, pal.textHex, pal.headerHex, pal.borderHex,
+             QString::number(filterMinH), QString::number(uiPt, 'f', 1), pal.accentHex));
+
+    if (m_titleLabel) {
+        QFont titleFont = codeF;
+        titleFont.setBold(true);
+        m_titleLabel->setFont(titleFont);
+        m_titleLabel->setStyleSheet(QStringLiteral("color: %1;").arg(pal.infoHex));
+    }
+    if (m_filterEdit) {
+        m_filterEdit->setFont(codeF);
+        m_filterEdit->setMinimumHeight(filterMinH);
+        m_filterEdit->setStyleSheet(
+            QStringLiteral("QLineEdit { background: %1; color: %2; "
+                           "border: 1px solid %3; border-radius: 3px; padding: 2px 6px; "
+                           "font-family: %4; font-size: %5pt; min-height: %6px; }\n"
+                           "QLineEdit:focus { border-color: %7; }")
+                .arg(pal.inputHex, pal.textHex, pal.borderHex, codeCss,
+                     QString::number(codePt, 'f', 1), QString::number(filterMinH), pal.accentHex));
+    }
+    const QString sectionHdrCss = QStringLiteral("color: %1; font-weight: bold; font-size: %2pt;")
+                                      .arg(pal.successHex, QString::number((std::max)(8.0, uiPt - 0.5), 'f', 1));
+    if (m_incomingHeaderLabel) m_incomingHeaderLabel->setStyleSheet(sectionHdrCss);
+    if (m_outgoingHeaderLabel) m_outgoingHeaderLabel->setStyleSheet(sectionHdrCss);
+    if (m_previewHeaderLabel) {
+        m_previewHeaderLabel->setStyleSheet(
+            QStringLiteral("color: %1; font-weight: bold; font-size: %2pt;")
+                .arg(pal.warningHex, QString::number((std::max)(8.0, uiPt - 0.5), 'f', 1)));
+    }
+
+    const QString tableCss =
+        QStringLiteral("QTableWidget { background: %1; alternate-background-color: %2; "
+                       "color: %3; border: 1px solid %4; gridline-color: %4; "
+                       "font-family: %8; font-size: %9pt; }\n"
+                       "QHeaderView::section { background: %5; color: %3; "
+                       "padding: 2px 6px; border: 1px solid %4; font-size: %10pt; }\n"
+                       "QTableWidget::item:selected { background: %6; color: %7; }")
+            .arg(pal.canvasHex, pal.altRowHex, pal.textHex, pal.borderHex,
+                 pal.headerHex, pal.selectionBgHex, pal.selectionTextHex,
+                 codeCss, QString::number(codePt, 'f', 1),
+                 QString::number((std::max)(8.0, uiPt - 0.5), 'f', 1));
+    for (QTableWidget* tbl : {m_incomingTable, m_outgoingTable}) {
+        if (!tbl) continue;
+        tbl->setFont(codeF);
+        tbl->verticalHeader()->setDefaultSectionSize(rowH);
+        tbl->setStyleSheet(tableCss);
+    }
+
+    if (m_previewEdit) {
+        m_previewEdit->setFont(codeF);
+        m_previewEdit->setStyleSheet(
+            QStringLiteral("QPlainTextEdit { background: %1; color: %2; "
+                           "border: 1px solid %3; font-family: %4; font-size: %5pt; }")
+                .arg(pal.inputHex, pal.textHex, pal.borderHex, codeCss,
+                     QString::number(codePt, 'f', 1)));
+    }
+    populateTables();
 }
 
 /**
@@ -230,6 +315,7 @@ int XrefInspectorDialog::outgoingRowCount() const {
 void XrefInspectorDialog::setFilterText(const QString& text) {
     m_filterText = text.trimmed();
     if (m_filterEdit && m_filterEdit->text() != m_filterText) {
+        const QSignalBlocker blocker(m_filterEdit);
         m_filterEdit->setText(m_filterText);
     }
     populateTables();
@@ -290,16 +376,16 @@ void XrefInspectorDialog::onFilterChanged(const QString& text) {
 }
 
 /**
- * @brief Handles double-click events on incoming table cells.
+ * @brief Handles Enter/Return or double-click activation on incoming table cells.
  */
-void XrefInspectorDialog::onIncomingCellDoubleClicked(int row, int /*column*/) {
+void XrefInspectorDialog::onIncomingCellActivated(int row, int /*column*/) {
     activateIncomingXref(row);
 }
 
 /**
- * @brief Handles double-click events on outgoing table cells.
+ * @brief Handles Enter/Return or double-click activation on outgoing table cells.
  */
-void XrefInspectorDialog::onOutgoingCellDoubleClicked(int row, int /*column*/) {
+void XrefInspectorDialog::onOutgoingCellActivated(int row, int /*column*/) {
     activateOutgoingXref(row);
 }
 
@@ -395,6 +481,7 @@ void XrefInspectorDialog::populateTables() {
 void XrefInspectorDialog::updateTableRows(QTableWidget* table,
                                           const QVector<XrefRecord>& records) {
     if (!table) return;
+    const auto pal = core::ThemeManager::activePalette();
     table->setRowCount(0);
     table->setRowCount(static_cast<int>(records.size()));
 
@@ -402,15 +489,15 @@ void XrefInspectorDialog::updateTableRows(QTableWidget* table,
         const auto& r = records[i];
 
         auto* typeItem = new QTableWidgetItem(r.type);
-        // Color-code reference types for fast visual differentiation
+        // Color-code reference types from active ThemePalette for WCAG contrast in Light and Dark themes
         if (r.type == QStringLiteral("CALL")) {
-            typeItem->setForeground(QColor(QStringLiteral("#e5c07b")));
+            typeItem->setForeground(QColor(pal.warningHex));
         } else if (r.type == QStringLiteral("CJMP")) {
-            typeItem->setForeground(QColor(QStringLiteral("#c678dd")));
+            typeItem->setForeground(QColor(pal.accentHex));
         } else if (r.type == QStringLiteral("JMP")) {
-            typeItem->setForeground(QColor(QStringLiteral("#61afef")));
+            typeItem->setForeground(QColor(pal.infoHex));
         } else {
-            typeItem->setForeground(QColor(QStringLiteral("#98c379")));
+            typeItem->setForeground(QColor(pal.successHex));
         }
 
         auto* fromItem = new QTableWidgetItem(
@@ -424,6 +511,10 @@ void XrefInspectorDialog::updateTableRows(QTableWidget* table,
         table->setItem(i, 2, toItem);
         table->setItem(i, 3, insnItem);
     }
+    if (auto* emptyTbl = dynamic_cast<EmptyStateItemView<QTableWidget>*>(table)) {
+        emptyTbl->syncEmptyStateProperty();
+    }
+    if (table->viewport()) table->viewport()->update();
 }
 
 }  // namespace gridlock::ui

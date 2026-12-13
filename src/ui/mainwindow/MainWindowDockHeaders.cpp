@@ -93,7 +93,7 @@ class CollapsibleDockHeader final : public QWidget {
   }
 
   void setExpandedMinimumWidth(int w) {
-    m_expandedMinWidth = std::max(0, w);
+    m_expandedMinWidth = (std::max)(0, w);
     if (!m_collapsed) setMinimumWidth(m_expandedMinWidth);
   }
 
@@ -131,8 +131,10 @@ QWidget* MainWindow::setupDockTitleBar(QDockWidget* dock, const QString& titleTe
   const qreal uiPt = gridlock::core::ThemeManager::uiFont().pointSizeF();
   const QString uiPtStr = QString::number(uiPt, 'g', 4);
   const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
-  const int minH = std::max(24, qRound(uiPt) + 14);
-  const int maxH = std::max(28, qRound(uiPt) + 18);
+  const int hdrBtnPx = (std::max)(18, qRound(uiPt) + 8);
+  const int uiFmH = QFontMetrics(gridlock::core::ThemeManager::uiFont(uiPt)).height();
+  const int minH = (std::max)(24, (std::max)(uiFmH + 8, hdrBtnPx + 6));
+  const int maxH = minH + 4;
   header->setMinimumHeight(minH);
   header->setMaximumHeight(maxH);
   header->setMinimumWidth(0);
@@ -142,9 +144,11 @@ QWidget* MainWindow::setupDockTitleBar(QDockWidget* dock, const QString& titleTe
       "#customDockHeader[collapsed=\"true\"] { background: transparent; border: none; margin: 0px; padding: 0px; } "
       "#customDockHeader QLabel { color: %3; font-family: %4; font-size: %5pt; font-weight: 700; padding-left: 4px; } "
       "#dockFloatBtn, #dockCloseBtn { background: transparent; color: %3; border: none; font-family: %4; font-size: %5pt; "
-      "font-weight: 700; min-width: 18px; max-width: 18px; min-height: 18px; max-height: 18px; padding: 0px; } "
-      "#dockFloatBtn:hover, #dockCloseBtn:hover { background: %2; color: %3; border-radius: 2px; }")
-      .arg(pal.headerHex, pal.borderHex, pal.textHex, uiStack, uiPtStr));
+      "font-weight: 700; min-width: %6px; max-width: %6px; min-height: %6px; max-height: %6px; padding: 0px; } "
+      "#dockFloatBtn:hover, #dockCloseBtn:hover { background: %2; color: %3; border-radius: 2px; } "
+      "#dockFloatBtn:focus, #dockCloseBtn:focus { border: 1.5px solid %7; outline: none; border-radius: 2px; }")
+      .arg(pal.headerHex, pal.borderHex, pal.textHex, uiStack, uiPtStr)
+      .arg(hdrBtnPx).arg(pal.accentHex));
 
   auto* hLayout = new QHBoxLayout(header);
   hLayout->setContentsMargins(4, 2, 2, 2);
@@ -176,11 +180,11 @@ QWidget* MainWindow::setupDockTitleBar(QDockWidget* dock, const QString& titleTe
   QFont titleFont = gridlock::core::ThemeManager::uiFont(uiPt);
   titleFont.setWeight(QFont::Bold);
   const int titleAdvance = QFontMetrics(titleFont).horizontalAdvance(titleText);
-  const int minHeaderWidth = std::max(150, titleAdvance + 56);
+  const int minHeaderWidth = (std::max)(150, titleAdvance + 2 * hdrBtnPx + 20);
   header->setExpandedMinimumWidth(minHeaderWidth);
   header->installEventFilter(this);
   dock->setTitleBarWidget(header);
-  dock->setMinimumWidth(std::max(dock->minimumWidth(), minHeaderWidth));
+  dock->setMinimumWidth(minHeaderWidth);
 
   // Keep redundant #customDockHeader visibility synced as docks tabify, float, hide, or relocate.
   auto triggerSync = [this]() {
@@ -201,8 +205,10 @@ void MainWindow::syncDockHeaderVisibility() {
   QScopedValueRollback<bool> guard(m_syncingDockHeaders, true);
 
   const qreal uiPt = gridlock::core::ThemeManager::uiFont().pointSizeF();
-  const int minH = std::max(24, qRound(uiPt) + 14);
-  const int maxH = std::max(28, qRound(uiPt) + 18);
+  const int hdrBtnPx = (std::max)(18, qRound(uiPt) + 8);
+  const int uiFmH = QFontMetrics(gridlock::core::ThemeManager::uiFont(uiPt)).height();
+  const int minH = (std::max)(24, (std::max)(uiFmH + 8, hdrBtnPx + 6));
+  const int maxH = minH + 4;
 
   for (QDockWidget* dock : findChildren<QDockWidget*>()) {
     if (!dock) continue;
@@ -224,7 +230,9 @@ void MainWindow::syncDockHeaderVisibility() {
       if (auto* titleLabel = hdr->findChild<QLabel*>()) {
         QFont titleFont = gridlock::core::ThemeManager::uiFont(uiPt);
         titleFont.setWeight(QFont::Bold);
-        collapsible->setExpandedMinimumWidth(std::max(150, QFontMetrics(titleFont).horizontalAdvance(titleLabel->text()) + 56));
+        const int minHdrW = (std::max)(150, QFontMetrics(titleFont).horizontalAdvance(titleLabel->text()) + 2 * hdrBtnPx + 20);
+        collapsible->setExpandedMinimumWidth(minHdrW);
+        dock->setMinimumWidth(minHdrW);
       }
       collapsible->setCollapsed(collapseHeader, minH, maxH);
     } else if (collapseHeader) {
@@ -293,46 +301,45 @@ void MainWindow::ensureDockTabBarContextMenus() {
     if (!tb || tb->property("gl_dock_tab_ctx_wired").toBool()) continue;
     tb->setProperty("gl_dock_tab_ctx_wired", true);
     tb->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(tb, &QWidget::customContextMenuRequested, this, [this, tb](const QPoint& pos) {
-      if (!tb) return;
-      const int idx = tb->tabAt(pos);
+    const QPointer<QTabBar> tbGuard(tb);
+    connect(tb, &QWidget::customContextMenuRequested, this, [this, tbGuard](const QPoint& pos) {
+      if (!tbGuard) return;
+      const int idx = tbGuard->tabAt(pos);
       if (idx < 0) return;
 
       QDockWidget* targetDock = nullptr;
-      const QVariant data = tb->tabData(idx);
+      const QVariant data = tbGuard->tabData(idx);
       const quintptr rawPtr = data.value<quintptr>();
       const QList<QDockWidget*> docks = findChildren<QDockWidget*>();
       if (rawPtr != 0) {
         for (QDockWidget* d : docks) {
-          if (d && reinterpret_cast<quintptr>(d) == rawPtr) {
-            targetDock = d;
-            break;
-          }
+          if (d && reinterpret_cast<quintptr>(d) == rawPtr) { targetDock = d; break; }
         }
       }
       if (!targetDock) {
-        const QString cleanLabel = tb->tabText(idx).remove(QLatin1Char('&')).trimmed();
+        const QString cleanLabel = tbGuard->tabText(idx).remove(QLatin1Char('&')).trimmed();
         for (QDockWidget* d : docks) {
           if (d && !isDockFloating(d) && !d->isHidden() &&
               d->windowTitle().compare(cleanLabel, Qt::CaseInsensitive) == 0) {
-            targetDock = d;
-            break;
+            targetDock = d; break;
           }
         }
       }
       if (!targetDock) return;
 
-      QMenu menu(tb);
-      menu.addAction(tr("Float / Pop Out"), this, [this, targetDock]() {
-        if (targetDock) toggleDockFloating(targetDock);
+      const QPointer<QDockWidget> dockGuard(targetDock);
+      auto* menu = new QMenu(tbGuard);
+      menu->setAttribute(Qt::WA_DeleteOnClose, true);
+      menu->addAction(tr("Float / Pop Out"), this, [this, dockGuard]() {
+        if (dockGuard) toggleDockFloating(dockGuard);
       });
-      menu.addAction(tr("Hide Tab"), this, [this, targetDock]() {
-        if (targetDock) {
-          targetDock->hide();
+      menu->addAction(tr("Hide Tab"), this, [this, dockGuard]() {
+        if (dockGuard) {
+          dockGuard->hide();
           syncDockHeaderVisibility();
         }
       });
-      menu.exec(tb->mapToGlobal(pos));
+      menu->popup(tbGuard->mapToGlobal(pos));
     });
   }
 }
@@ -360,21 +367,21 @@ void MainWindow::setupBreakpointsDock() {
   connect(m_breakpointsDockWidget, &BreakpointsDockWidget::symbolicBreakpointAddRequested, this, [this](const QString& sym) {
     auto& mgr = gridlock::core::BreakpointManager::instance();
     if (mgr.addSymbolicBreakpoint(sym)) {
-      mgr.saveToConfig(activeTargetBinaryPath());
+      mgr.saveToConfig();
       if (m_coordinator) m_coordinator->setSymbolicBreakpoint(sym, QString(), -1, true);
     }
   });
   connect(m_breakpointsDockWidget, &BreakpointsDockWidget::symbolicBreakpointRemoveRequested, this, [this](const QString& sym) {
     auto& mgr = gridlock::core::BreakpointManager::instance();
     if (mgr.removeSymbolicBreakpoint(sym)) {
-      mgr.saveToConfig(activeTargetBinaryPath());
+      mgr.saveToConfig();
       if (m_coordinator) m_coordinator->removeSymbolicBreakpoint(sym);
     }
   });
   connect(m_breakpointsDockWidget, &BreakpointsDockWidget::symbolicBreakpointToggled, this, [this](const QString& sym, bool en) {
     auto& mgr = gridlock::core::BreakpointManager::instance();
     if (mgr.setSymbolicBreakpointEnabled(sym, en)) {
-      mgr.saveToConfig(activeTargetBinaryPath());
+      mgr.saveToConfig();
       if (m_coordinator) m_coordinator->setSymbolicBreakpointEnabled(sym, en);
     }
   });
@@ -382,23 +389,54 @@ void MainWindow::setupBreakpointsDock() {
     if (m_editorTabManager) m_editorTabManager->navigateToLocation(file, line, 0);
   });
   connect(m_breakpointsDockWidget, &BreakpointsDockWidget::lineBreakpointToggled, this, [this](const QString& file, int line, bool en) {
+    const QFileInfo fi(file);
+    const QString absPath = fi.absoluteFilePath();
+    const QString canonPath = fi.canonicalFilePath().isEmpty() ? absPath : fi.canonicalFilePath();
+    m_breakpointRankMeta[absPath][line].enabled = en;
+    if (canonPath != absPath) m_breakpointRankMeta[canonPath][line].enabled = en;
     if (m_editorTabManager) {
-      for (SourceCodeView* sv : m_editorTabManager->viewsForFile(file)) {
+      for (SourceCodeView* sv : m_editorTabManager->viewsForFile(absPath)) {
         if (sv) sv->setBreakpointEnabled(line, en);
       }
     }
-    if (m_coordinator) m_coordinator->setBreakpointEnabled(file, line, en);
+    persistBreakpointMetadataToConfig();
+    if (m_coordinator) m_coordinator->setBreakpointEnabled(absPath, line, en);
     refreshBreakpointsDock();
   });
   connect(m_breakpointsDockWidget, &BreakpointsDockWidget::lineBreakpointRemoveRequested, this, [this](const QString& file, int line) {
+    const QFileInfo fi(file);
+    const QString absPath = fi.absoluteFilePath();
+    const QString canonPath = fi.canonicalFilePath().isEmpty() ? absPath : fi.canonicalFilePath();
+    bool toggledOpenView = false;
     if (m_editorTabManager) {
-      for (SourceCodeView* sv : m_editorTabManager->viewsForFile(file)) {
-        if (sv && sv->hasBreakpoint(line)) sv->toggleBreakpoint(line);
+      for (SourceCodeView* sv : m_editorTabManager->viewsForFile(absPath)) {
+        if (sv && sv->hasBreakpoint(line)) {
+          sv->toggleBreakpoint(line);
+          toggledOpenView = true;
+        }
       }
     }
-    m_persistentBreakpoints[file].remove(line);
-    if (m_persistentBreakpoints[file].isEmpty()) m_persistentBreakpoints.remove(file);
-    persistBreakpointMetadataToConfig(activeTargetBinaryPath());
+    for (const QString& key : {file, absPath, canonPath}) {
+      if (key.isEmpty()) continue;
+      m_persistentBreakpoints[key].remove(line);
+      if (m_persistentBreakpoints[key].isEmpty()) m_persistentBreakpoints.remove(key);
+      m_breakpointRankMeta[key].remove(line);
+      if (m_breakpointRankMeta[key].isEmpty()) m_breakpointRankMeta.remove(key);
+    }
+    if (!toggledOpenView) {
+      auto& reg = gridlock::core::execution::EventPointRegistry::instance();
+      for (const auto& ep : reg.allEventPoints()) {
+        if ((ep.type == gridlock::core::execution::EventPointType::SourceBreakpoint ||
+             ep.type == gridlock::core::execution::EventPointType::Tracepoint) &&
+            ep.line == line &&
+            (ep.file == absPath || ep.file == canonPath || ep.file == file)) {
+          (void)reg.removeEventPoint(ep.id);
+        }
+      }
+      if (m_coordinator) m_coordinator->removeBreakpoint(absPath, line);
+    }
+    gridlock::core::ConfigManager::instance().saveBreakpoints(m_persistentBreakpoints);
+    persistBreakpointMetadataToConfig();
     refreshBreakpointsDock();
   });
 
@@ -519,7 +557,7 @@ void MainWindow::setupExecutionControlDock() {
                 if (m_coordinator && !absPath.isEmpty()) m_coordinator->removeBreakpoint(absPath, spec.line);
                 if (!m_restoringEventPoints && !m_isShuttingDown && !m_isClosing) {
                   gridlock::core::ConfigManager::instance().saveBreakpoints(m_persistentBreakpoints);
-                  persistBreakpointMetadataToConfig(activeTargetBinaryPath());
+                  persistBreakpointMetadataToConfig();
                 }
                 refreshBreakpointsDock();
               }
@@ -529,7 +567,7 @@ void MainWindow::setupExecutionControlDock() {
                 (void)gridlock::core::BreakpointManager::instance().removeSymbolicBreakpoint(sym);
                 if (m_coordinator) m_coordinator->removeSymbolicBreakpoint(sym);
                 if (!m_restoringEventPoints && !m_isShuttingDown && !m_isClosing) {
-                  gridlock::core::BreakpointManager::instance().saveToConfig(activeTargetBinaryPath());
+                  gridlock::core::BreakpointManager::instance().saveToConfig();
                 }
                 refreshBreakpointsDock();
               }
@@ -590,17 +628,17 @@ void MainWindow::setupExecutionControlDock() {
               wp.type = gridlock::core::execution::EventPointType::Watchpoint;
               wp.watchExpression = expr;
               wp.watchAccess = mode;
-              wp.scope = gridlock::core::execution::TriggerScope::rankList({std::max(0, rankId)});
+              wp.scope = gridlock::core::execution::TriggerScope::rankList({(std::max)(0, rankId)});
               wp.actions = {gridlock::core::execution::EventAction::suspend()};
               (void)gridlock::core::execution::EventPointRegistry::instance().addEventPoint(wp);
               if (m_coordinator) {
-                m_coordinator->setDataWatchpoint(expr, mode, std::max(0, rankId));
+                m_coordinator->setDataWatchpoint(expr, mode, (std::max)(0, rankId));
               }
               if (statusBar()) {
                 statusBar()->showMessage(
                     tr("Hardware watchpoint (%1) set on %2 (Rank %3)")
                         .arg(accessMode, expr)
-                        .arg(std::max(0, rankId)),
+                        .arg((std::max)(0, rankId)),
                     4500);
               }
             });
@@ -610,7 +648,7 @@ void MainWindow::setupExecutionControlDock() {
             &MpiMessageQueueWidget::openMemoryAtAddressRequested, this,
             [this](int rankId, uint64_t addr) {
               if (!m_memView || addr == 0ULL) return;
-              m_memView->setFocusedRank(std::max(0, rankId));
+              m_memView->setFocusedRank((std::max)(0, rankId));
               (void)m_memView->seekToAddress(addr);
               activateBottomTab(m_memView);
             });
@@ -677,9 +715,9 @@ void MainWindow::openExecutionControlCenter(const QString& filePath, int lineOne
       if (isVisible() && width() > 0 && height() > 0) {
         const QPoint center = frameGeometry().center();
         const int px = std::clamp(center.x() - targetSz.width() / 2, avail.left(),
-                                  std::max(avail.left(), avail.right() - targetSz.width()));
+                                  (std::max)(avail.left(), avail.right() - targetSz.width()));
         const int py = std::clamp(center.y() - targetSz.height() / 2, avail.top(),
-                                  std::max(avail.top(), avail.bottom() - targetSz.height()));
+                                  (std::max)(avail.top(), avail.bottom() - targetSz.height()));
         m_executionControlDock->move(px, py);
       }
       m_executionControlDock->setProperty("gl_exec_positioned", true);

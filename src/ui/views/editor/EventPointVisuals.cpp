@@ -4,6 +4,7 @@
  */
 
 #include "EventPointVisuals.hpp"
+#include "../../../core/managers/ThemeManager.hpp"
 
 #include <QPen>
 #include <QPolygonF>
@@ -83,7 +84,8 @@ QColor allRanksColor() noexcept {
 
 EventPointColorStyle colorStyleForScope(const TriggerScope& scope) {
   EventPointColorStyle style;
-  style.border = QColor(QStringLiteral("#F8FAFC"));
+  const auto& pal = core::ThemeManager::activePalette();
+  style.border = pal.isDark ? QColor(QStringLiteral("#F8FAFC")) : QColor(QStringLiteral("#1E293B"));
   switch (scope.kind) {
     case TriggerScopeKind::AllRanks:
       style.fill = allRanksColor();
@@ -97,14 +99,14 @@ EventPointColorStyle colorStyleForScope(const TriggerScope& scope) {
         style.isAllRanks = true;
         return style;
       }
-      style.primaryRank = std::max(0, scope.ranks.front());
+      style.primaryRank = (std::max)(0, scope.ranks.front());
       style.fill = rankColor(style.primaryRank);
       style.isAllRanks = false;
       style.isSubsetAccent = (scope.ranks.size() > 1);
       return style;
     case TriggerScopeKind::RankRange: {
-      const int lo = std::max(0, std::min(scope.rangeStart, scope.rangeEnd));
-      const int hi = std::max(lo, std::max(scope.rangeStart, scope.rangeEnd));
+      const int lo = (std::max)(0, (std::min)(scope.rangeStart, scope.rangeEnd));
+      const int hi = (std::max)(lo, (std::max)(scope.rangeStart, scope.rangeEnd));
       style.primaryRank = lo;
       style.fill = rankColor(lo);
       style.isAllRanks = false;
@@ -112,7 +114,7 @@ EventPointColorStyle colorStyleForScope(const TriggerScope& scope) {
       return style;
     }
     case TriggerScopeKind::CurrentThread:
-      style.primaryRank = std::max(0, scope.targetRank);
+      style.primaryRank = (std::max)(0, scope.targetRank);
       style.fill = rankColor(style.primaryRank);
       style.isAllRanks = false;
       style.isSubsetAccent = false;
@@ -233,7 +235,7 @@ void paintEventPointGlyph(QPainter& painter,
 
 int gutterMarkerSlotCapacity(int iconLaneW) noexcept {
   if (iconLaneW <= kDefaultGutterMinWidthPx) return 1;
-  return std::max(1, 1 + (iconLaneW - kDefaultGutterMinWidthPx) / kGutterMarkerPitchPx);
+  return (std::max)(1, 1 + (iconLaneW - kDefaultGutterMinWidthPx) / kGutterMarkerPitchPx);
 }
 
 int computeDynamicGutterLaneWidth(int peakMarkersOnLine,
@@ -241,7 +243,7 @@ int computeDynamicGutterLaneWidth(int peakMarkersOnLine,
                                   int maxWidthPx) noexcept {
   const int safeMin = std::clamp(minWidthPx, kMinAllowedGutterWidthPx, kMaxAllowedGutterMinPx);
   const int safeMax = std::clamp(maxWidthPx, safeMin, kMaxAllowedGutterMaxPx);
-  const int count = std::max(1, peakMarkersOnLine);
+  const int count = (std::max)(1, peakMarkersOnLine);
   const int desired = safeMin + (count - 1) * kGutterMarkerPitchPx;
   return std::clamp(desired, safeMin, safeMax);
 }
@@ -252,9 +254,9 @@ int paintGutterEventMarkerRow(QPainter& painter,
                               qreal cy,
                               const QFont& baseFont) {
   if (markers.isEmpty()) return 0;
-  const int slotCap = std::max(1, (iconLaneW - 4) / kGutterMarkerPitchPx);
+  const int slotCap = (std::max)(1, (iconLaneW - 4) / kGutterMarkerPitchPx);
   const bool hasOverflow = (markers.size() > slotCap);
-  const int visibleCount = hasOverflow ? std::max(1, slotCap - 1) : static_cast<int>(markers.size());
+  const int visibleCount = hasOverflow ? (std::max)(1, slotCap - 1) : static_cast<int>(markers.size());
   const int overflowCount = hasOverflow ? (static_cast<int>(markers.size()) - visibleCount) : 0;
 
   const qreal startX = (visibleCount == 1 && !hasOverflow) ? (iconLaneW * 0.5) : 10.5;
@@ -316,14 +318,14 @@ QPixmap buildEventPointPixmap(EventPointShape shape,
                               bool enabled,
                               const QString& badgeText,
                               int pxSize) {
-  const int sz = std::max(12, pxSize);
+  const int sz = (std::max)(12, pxSize);
   QPixmap pm(sz, sz);
   pm.fill(Qt::transparent);
   QPainter p(&pm);
   QFont f;
   f.setFamily(QStringLiteral("JetBrains Mono"));
   paintEventPointGlyph(p, QPointF(sz * 0.5, sz * 0.5), sz * 0.36, shape, colorStyle, enabled, f,
-                       badgeText, false, false);
+                       badgeText);
   p.end();
   return pm;
 }

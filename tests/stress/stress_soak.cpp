@@ -205,7 +205,7 @@ void runHighRankProtocolAndUiBurst(std::mt19937_64& rng,
         break;
       }
       case 7: {
-        QMap<int, int> ringEdges;
+        QHash<int, int> ringEdges;
         for (int k = 0; k < rankCount; ++k) {
           ringEdges.insert(k, (k + 1) % rankCount);
         }
@@ -319,7 +319,7 @@ void runDapAndSystemBackendChaosRound(std::mt19937_64& rng, const QString& stagi
 
   {
     auto dap = std::make_unique<DapCoordinator>();
-    dap->setRequestTimeoutMs(10);
+    dap->setRequestTimeout(std::chrono::milliseconds(10));
 
     // Exercise timeout sweep + inbound DAP JSON-RPC framing + async NativeMemoryReader heatmap read.
     dap->sendRequest(QStringLiteral("threads"), QJsonObject{});

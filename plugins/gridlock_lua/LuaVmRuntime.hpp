@@ -23,7 +23,9 @@ extern "C" {
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace gridlock::lua_host {
@@ -76,13 +78,39 @@ class LuaVmRuntime;
 
 struct LuaCallbackSlot {
   LuaVmRuntime* runtime = nullptr;
+  uint64_t generation = 0u;
+  uintptr_t handle = 0u;
   int luaFuncRef = LUA_NOREF;
   std::string extraId;
+};
+
+struct ResolvedLuaCallback {
+  LuaVmRuntime* runtime = nullptr;
+  lua_State* state = nullptr;
+  uint64_t generation = 0u;
+  uintptr_t handle = 0u;
+  int luaFuncRef = LUA_NOREF;
+};
+
+struct LuaBpHitContext {
+  void* callbackHandle = nullptr;
+  int32_t rankFilter = -1;
+  std::string fileFilter;
+  int32_t lineFilter = 0;
+  std::string logExpr;
+  bool autoContinue = false;
+};
+
+struct ResolvedBpHitContext {
+  LuaVmRuntime* runtime = nullptr;
+  uint64_t generation = 0u;
+  LuaBpHitContext context;
 };
 
 struct TrackedKeymap {
   int32_t mode = GRIDLOCK_KEYMAP_MODE_GLOBAL;
   std::string lhs;
+  uint64_t bufferId = 0u;
 };
 
 /**
@@ -115,12 +143,23 @@ class LuaVmRuntime {
   bool runProtectedCall(int nargs, int nresults, const char* contextTag, std::string* outError = nullptr);
   bool loadAndRunFile(const std::string& filePath, bool sandboxed);
 
-  LuaCallbackSlot* retainCallback(int luaFnStackIdx, std::string extraId = {});
-  void releaseCallbackSlot(LuaCallbackSlot* slot);
+  void* retainCallback(int luaFnStackIdx, std::string extraId = {});
+  void releaseCallbackSlot(void* opaqueHandle) noexcept;
+  static std::optional<ResolvedLuaCallback> resolveCallback(void* opaqueHandle) noexcept;
+  static void releaseCallbackHandle(void* opaqueHandle) noexcept;
+
+  void* registerBpHitContext(LuaBpHitContext ctx);
+  void releaseBpHitContext(void* opaqueHandle) noexcept;
+  static std::optional<ResolvedBpHitContext> resolveBpHitContext(void* opaqueHandle) noexcept;
+
+  uint64_t vmGeneration() const noexcept { return m_vmGeneration; }
+  bool isStateActive(lua_State* state, uint64_t generation) const noexcept {
+    return state != nullptr && m_L == state && m_vmGeneration == generation;
+  }
 
   // Resource tracking for clean `lua.reload_init` hot-reload without leaks.
   void trackCommand(const std::string& cmdId);
-  void trackKeymap(int32_t mode, const std::string& lhs);
+  void trackKeymap(int32_t mode, const std::string& lhs, uint64_t bufferId = 0u);
   void trackAutocmd(uint64_t hookId);
   void trackBuffer(uint64_t bufId);
   void trackPanel(uint64_t panelId);
@@ -152,9 +191,14 @@ class LuaVmRuntime {
   const gridlock_host_api_t* m_host = nullptr;
   lua_State* m_L = nullptr;
   bool m_timedOut = false;
+  uint64_t m_vmGeneration = 1u;
+  int m_pcallDepth = 0;
   uint64_t m_synthCmdSeq = 1u;
 
-  std::vector<std::unique_ptr<LuaCallbackSlot>> m_callbackSlots;
+  std::unordered_map<lua_State*, int> m_statePcallDepth;
+  std::vector<lua_State*> m_deferredCloseStates;
+  std::unordered_map<uintptr_t, LuaCallbackSlot> m_callbackSlots;
+  std::unordered_map<uintptr_t, LuaBpHitContext> m_bpHitContexts;
   std::vector<std::string> m_trackedCommands;
   std::vector<TrackedKeymap> m_trackedKeymaps;
   std::vector<uint64_t> m_trackedAutocmds;

@@ -46,8 +46,21 @@ QString resolveInitialBaseProjectsDir() {
 ProjectWizard::ProjectWizard(QWidget *parent) : QDialog(parent) {
   setObjectName(QStringLiteral("NewProjectWizardDialog"));
   setWindowTitle(tr("New Project"));
-  setMinimumSize(920, 680);
-  resize(1040, 760);
+  int minW = 680, minH = 480;
+  int targetW = 1040, targetH = 760;
+  if (QGuiApplication::platformName() != QStringLiteral("offscreen")) {
+    if (const QScreen *scr = parent ? parent->screen() : QGuiApplication::primaryScreen()) {
+      const QRect avail = scr->availableGeometry();
+      if (avail.width() > 0 && avail.height() > 0) {
+        minW = (std::min)(minW, (std::max)(560, avail.width() - 32));
+        minH = (std::min)(minH, (std::max)(420, avail.height() - 32));
+        targetW = (std::min)(targetW, (std::max)(minW, avail.width() - 32));
+        targetH = (std::min)(targetH, (std::max)(minH, avail.height() - 32));
+      }
+    }
+  }
+  setMinimumSize(minW, minH);
+  resize(targetW, targetH);
 
   m_hostToolchain = core::ProjectScaffolder::detectHostToolchain();
 
@@ -143,8 +156,15 @@ void ProjectWizard::showEvent(QShowEvent *event) {
   if (QGuiApplication::platformName() != QStringLiteral("offscreen")) {
     if (QScreen *scr = screen()) {
       const QRect avail = scr->availableGeometry();
-      if (width() > avail.width() - 32 || height() > avail.height() - 32) {
-        resize(std::min(width(), avail.width() - 32), std::min(height(), avail.height() - 32));
+      if (avail.width() > 0 && avail.height() > 0) {
+        const int maxW = (std::max)(560, avail.width() - 32);
+        const int maxH = (std::max)(420, avail.height() - 32);
+        if (minimumWidth() > maxW || minimumHeight() > maxH) {
+          setMinimumSize((std::min)(minimumWidth(), maxW), (std::min)(minimumHeight(), maxH));
+        }
+        if (width() > maxW || height() > maxH) {
+          resize((std::min)(width(), maxW), (std::min)(height(), maxH));
+        }
       }
     }
   }
@@ -402,7 +422,7 @@ bool ProjectWizard::validateCurrentPage() {
     const QFileInfo rootFi(spec.projectRootDir.trimmed());
     const bool showNonEmpty = core::ProjectScaffolder::isCreationTemplate(spec.templateId) &&
                               rootFi.exists() && rootFi.isDir() &&
-                              !QDir(rootFi.absoluteFilePath()).entryList(QDir::NoDotAndDotDot).isEmpty();
+                              !QDir(rootFi.absoluteFilePath()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot).isEmpty();
     m_allowNonEmptyCheck->setVisible(showNonEmpty);
   }
 

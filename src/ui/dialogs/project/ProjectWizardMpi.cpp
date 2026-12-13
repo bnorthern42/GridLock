@@ -304,9 +304,9 @@ void ProjectWizard::syncRankPresetButtons() {
 
 void ProjectWizard::reloadStyle() {
   const auto pal = core::ThemeManager::activePalette();
-  const int ctrlMinH = std::max(24, fontMetrics().height() + 8);
+  const int ctrlMinH = (std::max)(24, fontMetrics().height() + 8);
   const int ctrlMaxH = ctrlMinH + 2;
-  const int chkH = std::max(20, fontMetrics().height() + 4);
+  const int chkH = (std::max)(20, fontMetrics().height() + 4);
   const QString secBtnBg = pal.isDark ? QColor(pal.surfaceHex).lighter(138).name()
                                       : pal.headerHex;
   const QString secBtnBorder = pal.isDark ? QColor(pal.borderHex).lighter(175).name()
@@ -442,18 +442,18 @@ void ProjectWizard::reloadStyle() {
 }
 
 void ProjectWizard::updateControlMetrics() {
-  const int ctrlMinH = std::max(24, fontMetrics().height() + 8);
+  const int ctrlMinH = (std::max)(24, fontMetrics().height() + 8);
   for (QPushButton *btn : findChildren<QPushButton *>()) {
     const QString role = btn->property("role").toString();
     if (role == QStringLiteral("rankPreset")) {
       btn->setMinimumHeight(ctrlMinH);
-      btn->setMinimumWidth(std::max(36, btn->sizeHint().width() + 10));
+      btn->setMinimumWidth((std::max)(36, btn->sizeHint().width() + 10));
     } else if (role == QStringLiteral("secondaryBtn")) {
       btn->setMinimumHeight(ctrlMinH);
-      btn->setMinimumWidth(std::max(90, btn->sizeHint().width() + 20));
+      btn->setMinimumWidth((std::max)(90, btn->sizeHint().width() + 20));
     } else {
       btn->setMinimumHeight(ctrlMinH);
-      btn->setMinimumWidth(std::max(116, btn->sizeHint().width() + 22));
+      btn->setMinimumWidth((std::max)(116, btn->sizeHint().width() + 22));
     }
   }
   for (QLineEdit *edit : findChildren<QLineEdit *>()) {
@@ -467,12 +467,12 @@ void ProjectWizard::updateControlMetrics() {
   for (QSpinBox *spin : findChildren<QSpinBox *>()) spin->setMinimumHeight(ctrlMinH);
   if (m_advancedMpiToggleBtn) {
     m_advancedMpiToggleBtn->setMinimumHeight(ctrlMinH);
-    m_advancedMpiToggleBtn->setMinimumWidth(std::max(220, m_advancedMpiToggleBtn->sizeHint().width() + 18));
+    m_advancedMpiToggleBtn->setMinimumWidth((std::max)(220, m_advancedMpiToggleBtn->sizeHint().width() + 18));
   }
   if (m_templateRail) {
-    const int railW = std::max(248, fontMetrics().horizontalAdvance(tr("MPI + OpenMP Hybrid (C++23)")) + 48);
+    const int railW = (std::max)(248, fontMetrics().horizontalAdvance(tr("MPI + OpenMP Hybrid (C++23)")) + 48);
     m_templateRail->setMinimumWidth(railW);
-    m_templateRail->setMaximumWidth(std::max(railW + 40, 310));
+    m_templateRail->setMaximumWidth((std::max)(railW + 40, 310));
   }
 }
 

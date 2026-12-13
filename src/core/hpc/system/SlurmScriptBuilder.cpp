@@ -8,19 +8,21 @@
 #include "../../managers/ConfigManager.hpp"
 
 #include <QDir>
+#include <QProcess>
 #include <QRegularExpression>
+#include <algorithm>
 
 namespace gridlock::core {
 
 QString SlurmScriptBuilder::escapeShellArg(const QString& raw) {
   QString out;
   out.reserve(raw.size() + 8);
-  for (QChar ch : raw) {
-    if (ch == QLatin1Char('\\') || ch == QLatin1Char('"') ||
-        ch == QLatin1Char('$') || ch == QLatin1Char('`')) {
+  for (qsizetype i = 0; i < raw.size(); ++i) {
+    const char16_t ch = raw.at(i).unicode();
+    if (ch == u'\\' || ch == u'"' || ch == u'$' || ch == u'`') {
       out.append(QLatin1Char('\\'));
     }
-    out.append(ch);
+    out.append(QChar(ch));
   }
   return QStringLiteral("\"%1\"").arg(out);
 }
@@ -62,7 +64,7 @@ bool SlurmScriptBuilder::isTerminalFailureSlurmState(const QString& state) {
 int SlurmScriptBuilder::inferTotalRanksFromScript(const QString& scriptText,
                                                   int fallbackNodes,
                                                   int fallbackTasksPerNode) {
-  int nodes = qMax(1, fallbackNodes);
+  int nodes = (std::max)(1, fallbackNodes);
   int explicitNodes = -1;
   int explicitNtasks = -1;
   int explicitTasksPerNode = -1;
@@ -93,20 +95,20 @@ int SlurmScriptBuilder::inferTotalRanksFromScript(const QString& scriptText,
   if (explicitNodes > 0) nodes = explicitNodes;
   if (explicitNtasks > 0) return explicitNtasks;
   if (explicitTasksPerNode > 0) return nodes * explicitTasksPerNode;
-  return nodes * qMax(1, fallbackTasksPerNode);
+  return nodes * (std::max)(1, fallbackTasksPerNode);
 }
 
 QStringList SlurmScriptBuilder::buildComputeRankEndpoints(const QStringList& hostnames,
                                                           int totalRanks,
                                                           int basePort) {
-  const int ranks = qMax(1, totalRanks);
+  const int ranks = (std::max)(1, totalRanks);
   const QStringList hosts = hostnames.isEmpty() ? QStringList{QStringLiteral("localhost")} : hostnames;
   const int hostCount = hosts.size();
-  const int ranksPerNode = qMax(1, (ranks + hostCount - 1) / hostCount);
+  const int ranksPerNode = (std::max)(1, (ranks + hostCount - 1) / hostCount);
   QStringList out;
   out.reserve(ranks);
   for (int r = 0; r < ranks; ++r) {
-    const int nodeIdx = qMin(hostCount - 1, r / ranksPerNode);
+    const int nodeIdx = (std::min)(hostCount - 1, r / ranksPerNode);
     out.append(QStringLiteral("%1:%2").arg(hosts[nodeIdx].trimmed()).arg(basePort + r));
   }
   return out;
@@ -128,19 +130,35 @@ QString SlurmScriptBuilder::buildStagedBatchScript(const QString& rawScript,
                                                    const QString& targetArgs,
                                                    const QString& stagingDir,
                                                    int basePort) {
+  auto sanitizeSbatchToken = [](const QString& raw, const QString& fallback) -> QString {
+    QString out;
+    out.reserve(raw.size());
+    for (const QChar ch : raw.trimmed()) {
+      const char16_t u = ch.unicode();
+      if ((u >= u'a' && u <= u'z') || (u >= u'A' && u <= u'Z') || (u >= u'0' && u <= u'9') ||
+          u == u'_' || u == u'-' || u == u'.' || u == u'/' || u == u':') {
+        out.append(ch);
+      }
+    }
+    return (out.isEmpty() || out.startsWith(QLatin1Char('-'))) ? fallback : out;
+  };
   QString base = rawScript;
   if (base.trimmed().isEmpty()) {
     base = QStringLiteral("#!/bin/bash\n#SBATCH --job-name=%1\n#SBATCH --partition=%2\n#SBATCH --nodes=%3\n#SBATCH --ntasks-per-node=%4\n%5 \"{FILE}\"\n")
-               .arg(defaults.jobName.isEmpty() ? QStringLiteral("gridlock_debug") : defaults.jobName,
-                    defaults.partition.isEmpty() ? QStringLiteral("batch") : defaults.partition)
-               .arg(qMax(1, defaults.nodes))
-               .arg(qMax(1, defaults.tasksPerNode))
-               .arg(defaults.mpiLauncher.trimmed().isEmpty() ? QStringLiteral("srun") : defaults.mpiLauncher.trimmed());
+               .arg(sanitizeSbatchToken(defaults.jobName, QStringLiteral("gridlock_debug")),
+                    sanitizeSbatchToken(defaults.partition, QStringLiteral("batch")))
+               .arg((std::max)(1, defaults.nodes))
+               .arg((std::max)(1, defaults.tasksPerNode))
+               .arg(sanitizeSbatchToken(defaults.mpiLauncher, QStringLiteral("srun")));
   }
 
   QString wrappedCmd = escapeShellArg(wrapperPath);
   if (!targetBinary.trimmed().isEmpty()) wrappedCmd += QLatin1Char(' ') + escapeShellArg(targetBinary.trimmed());
-  if (!targetArgs.trimmed().isEmpty()) wrappedCmd += QLatin1Char(' ') + targetArgs.trimmed();
+  if (!targetArgs.trimmed().isEmpty()) {
+    for (const QString& argTok : QProcess::splitCommand(targetArgs.trimmed())) {
+      if (!argTok.isEmpty()) wrappedCmd += QLatin1Char(' ') + escapeShellArg(argTok);
+    }
+  }
 
   bool replacedPlaceholder = false;
   for (const QString& tok : {QStringLiteral("\"{FILE}\""), QStringLiteral("\"%%FILE%%\""),
@@ -166,12 +184,12 @@ QString SlurmScriptBuilder::buildStagedBatchScript(const QString& rawScript,
     }
   }
 
-  const QString nodelistMarkerFile = QDir(stagingDir).filePath(QStringLiteral("gridlock_nodelist_${SLURM_JOB_ID}.txt"));
+  const QString escapedStagingDir = escapeShellArg(QDir::cleanPath(stagingDir));
   const QString envPrelude = QStringLiteral(
       "export GRIDLOCK_GDBSERVER_BASE_PORT=%1\n"
-      "if [ -n \"${SLURM_JOB_ID:-}\" ] && [ -n \"${SLURM_NODELIST:-}\" ]; then printf '%s\\n' \"$SLURM_NODELIST\" > \"%2\"; fi")
+      "if [ -n \"${SLURM_JOB_ID:-}\" ] && [ -n \"${SLURM_NODELIST:-}\" ]; then printf '%s\\n' \"$SLURM_NODELIST\" > %2\"/gridlock_nodelist_${SLURM_JOB_ID}.txt\"; fi")
                                  .arg(basePort)
-                                 .arg(nodelistMarkerFile);
+                                 .arg(escapedStagingDir);
   lines.insert(lastHeaderIdx + 1, envPrelude);
 
   if (!replacedPlaceholder && !targetBinary.trimmed().isEmpty()) {

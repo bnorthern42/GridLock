@@ -17,7 +17,6 @@
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QList>
-#include <QMap>
 #include <QObject>
 #include <QPointer>
 #include <QString>
@@ -26,9 +25,11 @@ class QMenuBar;
 
 namespace gridlock::core {
 
-/**
- * @brief Singleton keyboard chord state machine, menu action registry, and keybinding manager.
- */
+// Singleton multi-key chord state machine and user-customizable shortcut registry.
+// Intercepts key presses via `MainWindow::eventFilter()` on the GUI thread to dispatch
+// single-key debugger controls (`F5`, `F10`, `F11`) and multi-stroke pane chords
+// (`Ctrl+W, H/L`) while respecting modal dialog focus isolation. Persists overrides
+// through `ConfigManager::customShortcuts()` and mirrors them onto live `QAction`s.
 class ShortcutManager : public QObject {
   Q_OBJECT
  public:
@@ -129,7 +130,7 @@ class ShortcutManager : public QObject {
   HostHooks m_hostHooks;
   QList<ActionBinding> m_bindings;
   QHash<QString, int> m_indexById;
-  QMap<QString, QKeySequence> m_customOverrides;
+  QHash<QString, QKeySequence> m_customOverrides;
   QHash<QKeySequence, std::function<void()>> m_actions;
 };
 

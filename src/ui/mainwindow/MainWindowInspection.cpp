@@ -9,6 +9,7 @@
 
 #include "MainWindow.hpp"
 
+#include "../../core/binary/ElfBinaryInspector.hpp"
 #include "../../core/hpc/memory/NativeMemoryReader.hpp"
 #include "../../core/models/VariableTreeModel.hpp"
 #include "../EditorTabManager.hpp"
@@ -61,13 +62,13 @@ void MainWindow::evaluateExpressionFromWidget(const QString& expr) {
     if (!m_coordinator || trimmed.isEmpty()) return;
     const int target = m_expressionEvaluatorWidget ? m_expressionEvaluatorWidget->selectedTargetRank() : m_focusedRank;
     if (target >= 0) { m_coordinator->evaluateExpression(target, trimmed); return; }
-    const int count = qMax(1, m_coordinator->processCount());
+    const int count = (std::max)(1, m_coordinator->processCount());
     QVector<int> ranks;
     ranks.reserve(count);
     for (int r = 0; r < count; ++r) {
         const auto it = m_latestStates.find(r);
         if (it == m_latestStates.end() ||
-            (it->second.currentState != QLatin1String("running") && it->second.currentState != QLatin1String("exited"))) {
+            (!it->second.isRunning() && !it->second.isExited())) {
             ranks.append(r);
         }
     }
@@ -90,7 +91,7 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
                 if (!m_variablesDockWidget || m_variablesDockWidget->focusedRank() != m_focusedRank) return;
                 QAbstractItemModel* src = proxy ? proxy->sourceModel() : nullptr;
                 if (!src || !etmPtr) return;
-                QMap<QString, QString> varMap;
+                QHash<QString, QString> varMap;
                 std::function<void(const QModelIndex&, const QString&)> collect = [&](const QModelIndex& p, const QString& pfx) {
                     for (int r = 0; r < src->rowCount(p); ++r) {
                         const QModelIndex idx = src->index(r, 0, p);
@@ -113,11 +114,12 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
                 QSet<QString> roots, q;
                 for (int r = 0; r < src->rowCount(); ++r) roots.insert(src->data(src->index(r, 0)).toString().trimmed());
                 static const QRegularExpression kChainRe(QStringLiteral("\\b([A-Za-z_][A-Za-z0-9_]*(?:(?:\\.|->)[A-Za-z_][A-Za-z0-9_]*)+)\\b"));
+                static const QRegularExpression kChainSepRe(QStringLiteral("\\.|->"));
                 int sent = 0;
-                for (int ln = std::max(1, sv->executionLine() - 15); ln <= sv->executionLine() + 15 && sent < 12; ++ln) {
+                for (int ln = (std::max)(1, sv->executionLine() - 15); ln <= sv->executionLine() + 15 && sent < 12; ++ln) {
                     for (auto it = kChainRe.globalMatch(sv->lineText(ln)); it.hasNext() && sent < 12;) {
                         const QString ex = it.next().captured(1);
-                        const QString root = ex.section(QRegularExpression(QStringLiteral("\\.|->")), 0, 0);
+                        const QString root = ex.section(kChainSepRe, 0, 0);
                         if (!q.contains(ex) && roots.contains(root)) {
                             q.insert(ex);
                             ++sent;
@@ -152,7 +154,7 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
         connect(m_callStackDockWidget, &CallStackDockWidget::threadSelected, this, [this](int threadId) {
             m_selectedFrameLevel[m_focusedRank] = 0;
             const auto stIt = m_latestStates.find(m_focusedRank);
-            if (m_coordinator && stIt != m_latestStates.end() && stIt->second.currentState == QLatin1String("stopped")) {
+            if (m_coordinator && stIt != m_latestStates.end() && stIt->second.isStopped()) {
                 m_coordinator->selectStackFrame(m_focusedRank, threadId, 0);
             }
         });
@@ -170,7 +172,7 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
                     }
                     if (m_disassemblyView && address != 0ULL) { m_disassemblyView->setCurrentAddress(address); m_disassemblyView->setActiveSteppingRank(m_focusedRank, address); }
                     const auto stIt = m_latestStates.find(m_focusedRank);
-                    if (m_coordinator && stIt != m_latestStates.end() && stIt->second.currentState == QLatin1String("stopped")) {
+                    if (m_coordinator && stIt != m_latestStates.end() && stIt->second.isStopped()) {
                         m_coordinator->selectStackFrame(m_focusedRank, threadId, frameLevel);
                     }
                 });
@@ -202,7 +204,7 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
             if (rank == m_focusedRank) m_callStackDockWidget->setStackFrames(frames, m_selectedFrameLevel.value(rank, 0));
         }
         if (rank == m_focusedRank && m_memView && m_coordinator && m_memView->isMemoryMapMode() && (m_memView->isVisible() || m_memView->isPoppedOut())) {
-            m_memView->notifyRankStoppedOrSelected(rank, m_coordinator->pidForRank(rank), std::max(1, m_coordinator->processCount()));
+            m_memView->notifyRankStoppedOrSelected(rank, m_coordinator->pidForRank(rank), (std::max)(1, m_coordinator->processCount()));
         }
         if (!frames.isEmpty() && m_mpiDiagnosticsWidget) {
             const StackFrameEntry* mpiFrame = &frames.first();
@@ -216,7 +218,7 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
                 : QStringLiteral("0x%1").arg(mpiFrame->address, 8, 16, QChar('0'));
             m_mpiDiagnosticsWidget->updateLiveRankRow(rank, livePid, QStringLiteral("PAUSED"),
                 mpiFrame->function.isEmpty() ? QStringLiteral("main") : mpiFrame->function,
-                QStringLiteral("LIVE"), locStr, m_coordinator ? std::max(1, m_coordinator->processCount()) : 1);
+                QStringLiteral("LIVE"), locStr, m_coordinator ? (std::max)(1, m_coordinator->processCount()) : 1);
         }
     });
     connect(m_coordinator, &IBackendCoordinator::threadsUpdated, this, [this](int rank, const QVector<ThreadEntry>& threads) {
@@ -224,14 +226,23 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
         m_cachedThreads[rank] = threads;
         if (rank == m_focusedRank && m_callStackDockWidget) m_callStackDockWidget->setThreads(threads);
         if (rank == m_focusedRank && m_openMpInspectorWidget) {
-            QMap<int, QVector<StackFrameEntry>> stacksByTid;
+            QHash<int, QVector<StackFrameEntry>> stacksByTid;
             const auto& focusedFrames = m_cachedStackFrames.value(rank);
             for (const auto& th : threads) {
                 if (th.isCurrent && !focusedFrames.isEmpty()) stacksByTid.insert(th.threadId, focusedFrames);
             }
             const qint64 livePid = m_coordinator ? m_coordinator->pidForRank(rank) : 0;
             const QString binPath = m_coordinator ? m_coordinator->currentBinaryPath() : QString();
-            const bool hasOmpRuntime = gridlock::core::hpc::OmpdInspector::detectOpenMpRuntimeForTarget(binPath, livePid);
+            static QHash<QString, bool> s_ompRuntimeCache;
+            const QString ompKey = QStringLiteral("%1|%2").arg(binPath).arg(livePid);
+            bool hasOmpRuntime = false;
+            if (const auto ompIt = s_ompRuntimeCache.constFind(ompKey); ompIt != s_ompRuntimeCache.constEnd()) {
+                hasOmpRuntime = ompIt.value();
+            } else {
+                if (s_ompRuntimeCache.size() >= 128) s_ompRuntimeCache.clear();
+                hasOmpRuntime = gridlock::core::hpc::OmpdInspector::detectOpenMpRuntimeForTarget(binPath, livePid);
+                s_ompRuntimeCache.insert(ompKey, hasOmpRuntime);
+            }
             m_openMpInspectorWidget->updateFromDebuggerThreads(threads, stacksByTid, hasOmpRuntime);
         }
     });
@@ -315,7 +326,7 @@ void MainWindow::bindLiveMemViewHandlers() {
             }
         }
         const auto stIt = m_latestStates.find(rank);
-        if (m_debugSessionActive && m_coordinator && stIt != m_latestStates.end() && stIt->second.currentState == QLatin1String("stopped")) {
+        if (m_debugSessionActive && m_coordinator && stIt != m_latestStates.end() && stIt->second.isStopped()) {
             const quint64 reqToken = ++m_memInspectRequestSeq;
             const QPointer<MainWindow> self(this);
             auto connPtr = std::make_shared<QMetaObject::Connection>();
@@ -355,7 +366,7 @@ void MainWindow::bindLiveMemViewHandlers() {
             } catch (...) {}
         }
         const auto stIt = m_latestStates.find(rank);
-        if (stIt == m_latestStates.end() || stIt->second.currentState != QLatin1String("stopped")) return {};
+        if (stIt == m_latestStates.end() || !stIt->second.isStopped()) return {};
         const quint64 reqToken = ++m_memInspectRequestSeq;
         const QPointer<MainWindow> self(this);
         auto connPtr = std::make_shared<QMetaObject::Connection>();
@@ -382,6 +393,29 @@ void MainWindow::bindLiveMemViewHandlers() {
     m_memView->setLiveMemoryCallbacks(resolver, fetcher, [this](int rank) -> qint64 {
         return (m_debugSessionActive && m_coordinator) ? m_coordinator->pidForRank(rank) : 0LL;
     });
+    if (m_variablesDockWidget) {
+        m_variablesDockWidget->setMemoryReader([this](int rank, uint64_t addr, int length) -> QByteArray {
+            if (addr == 0ULL || length <= 0) return {};
+            if (m_debugSessionActive && m_coordinator) {
+                if (const qint64 pid = m_coordinator->pidForRank(rank); pid > 0) {
+                    try {
+                        const std::vector<double> words = NativeMemoryReader::readDoubles(
+                            static_cast<pid_t>(pid), static_cast<uintptr_t>(addr),
+                            static_cast<size_t>((length + 7) / 8));
+                        if (!words.empty()) {
+                            QByteArray out(length, Qt::Uninitialized);
+                            std::memcpy(out.data(), words.data(), static_cast<size_t>(length));
+                            return out;
+                        }
+                    } catch (...) {}
+                }
+            }
+            if (m_elfInspector && m_elfInspector->isValid()) {
+                return m_elfInspector->readVirtualMemory(addr, static_cast<size_t>(length));
+            }
+            return {};
+        });
+    }
     if (menuBar()) {
         for (QAction* topAct : menuBar()->actions()) {
             if (QMenu* menu = topAct->menu()) {
@@ -449,7 +483,7 @@ QStringList collectExpressionCandidates(MainWindow* mw) {
         }
     }
     if (auto* symTbl = mw->projectExplorerWidget() ? mw->projectExplorerWidget()->findChild<QTableWidget*>(QStringLiteral("explorerSymbolsTable")) : nullptr) {
-        for (int r = 0, cap = qMin(250, symTbl->rowCount()); r < cap; ++r) {
+        for (int r = 0, cap = (std::min)(250, symTbl->rowCount()); r < cap; ++r) {
             if (auto* it = symTbl->item(r, 2)) push(it->text());
         }
     }

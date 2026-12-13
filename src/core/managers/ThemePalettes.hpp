@@ -12,16 +12,18 @@
 
 namespace gridlock::core::managers::detail {
 
-/** @brief Returns the high-contrast Light Mode workstation QSS overlay. */
-QString getHighContrastLightQssOverlay();
+// Returns the high-contrast Light Mode workstation QSS overlay.
+QString highContrastLightQssOverlay();
 
-/** @brief Returns the high-density dark-slate or light workstation QSS overlay. */
-QString getHighDensityQssOverlay(bool isDark = true);
+// Returns the high-density workstation QSS overlay for dark (`isDark == true`) or light polarity.
+QString highDensityQssOverlay(bool isDark = true);
 
-/** @brief Synchronizes QApplication's QPalette roles with the active ThemePalette tokens. */
+// Synchronizes `QApplication::palette()` roles (`Window`, `Base`, `Text`, `Highlight`,
+// `HighlightedText`, disabled roles) with `tp` so native widgets match QSS polarity.
 void applyApplicationPalette(const ThemeManager::ThemePalette& tp);
 
-/** @brief Interpolates UI/code font stacks, UI font size, and curated theme palette tokens into QSS. */
+// Compiles the final workstation stylesheet by substituting `ThemePalette` tokens,
+// `uiFontStack`, `codeFontStack`, and font-metric-derived control heights into `baseQss`.
 QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFontSize,
                                    const QString& uiFontStack, const QString& codeFontStack,
                                    const QString& themeId);

@@ -60,6 +60,11 @@ class VimInputHandler {
   /** @brief Returns the last executed `VimMotionSpan` (for testing and operator composition). */
   [[nodiscard]] core::editor::VimMotionSpan last_motion_span() const noexcept { return m_lastMotionSpan; }
 
+  /** @brief Returns the 1-based `[startLine, endLine]` marks captured on the last Visual mode exit (`{0, 0}` if none). */
+  [[nodiscard]] std::pair<int, int> last_visual_line_range() const noexcept {
+    return {m_visualMarkStartLine, m_visualMarkEndLine};
+  }
+
   void set_search_callbacks(SearchOpenCallback on_open, SearchStepCallback on_step) {
     m_onSearchOpen = std::move(on_open);
     m_onSearchStep = std::move(on_step);
@@ -68,7 +73,10 @@ class VimInputHandler {
   void set_key_replay_callback(KeyReplayCallback replay_fn) { m_keyReplayFn = std::move(replay_fn); }
   void set_ast_ancestor_provider(AstAncestorFn fn) { m_astAncestorFn = std::move(fn); }
 
-  void set_active_search_pattern(std::string pattern, bool forward, bool whole_word);
+  enum class SearchDirection : uint8_t { Forward = 0, Backward = 1 };
+  enum class SearchMatchMode : uint8_t { Substring = 0, WholeWord = 1 };
+
+  void set_active_search_pattern(std::string pattern, SearchDirection direction, SearchMatchMode match_mode);
 
   bool handle_key_press(QKeyEvent* event,
                         core::editor::BufferEngine* engine,
@@ -140,8 +148,8 @@ class VimInputHandler {
   VimOperatorKind m_pendingOp = VimOperatorKind::None;
   PendingPrefix m_pendingPrefix = PendingPrefix::None;
   bool m_insertUndoGroupOpen = false;
-  core::editor::VimLastCharFind m_lastCharFind{};
-  core::editor::VimMotionSpan m_lastMotionSpan{};
+  core::editor::VimLastCharFind m_lastCharFind = {};
+  core::editor::VimMotionSpan m_lastMotionSpan = {};
 
   // Dot-repeat (`.`) recorder
   std::vector<VimRecordedKey> m_strokeCoreKeys;
@@ -163,6 +171,8 @@ class VimInputHandler {
   size_t m_visualActiveByte = 0;
   size_t m_visualBlockAnchorLine = 0;
   size_t m_visualBlockAnchorCol = 0;
+  int m_visualMarkStartLine = 0;
+  int m_visualMarkEndLine = 0;
   std::optional<size_t> m_preferredVisualCol{};
 
   std::string m_searchPattern;

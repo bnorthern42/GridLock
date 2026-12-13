@@ -54,12 +54,12 @@ QString sanitizeConfigId(const QString& rawId, const QString& fallbackName, int 
 QString unquoteEnvValue(QString val) {
   val = val.trimmed();
   if (val.size() >= 2) {
-    const QChar first = val.front();
-    const QChar last = val.back();
-    if ((first == QLatin1Char('"') && last == QLatin1Char('"')) ||
-        (first == QLatin1Char('\'') && last == QLatin1Char('\''))) {
+    const char16_t first = val.front().unicode();
+    const char16_t last = val.back().unicode();
+    if ((first == u'"' && last == u'"') ||
+        (first == u'\'' && last == u'\'')) {
       val = val.mid(1, val.size() - 2);
-      if (first == QLatin1Char('"')) {
+      if (first == u'"') {
         val.replace(QStringLiteral("\\\""), QStringLiteral("\""));
         val.replace(QStringLiteral("\\\\"), QStringLiteral("\\"));
       }
@@ -79,8 +79,8 @@ LaunchConfigManager& LaunchConfigManager::instance() {
   return s_instance;
 }
 
-QMap<QString, QString> LaunchConfigManager::parseEnvironmentLines(const QString& raw) {
-  QMap<QString, QString> out;
+QHash<QString, QString> LaunchConfigManager::parseEnvironmentLines(const QString& raw) {
+  QHash<QString, QString> out;
   const QStringList lines = raw.split(QRegularExpression(QStringLiteral("[\\r\\n]+")), Qt::SkipEmptyParts);
   for (const QString& rawLine : lines) {
     const QString line = rawLine.trimmed();
@@ -95,13 +95,15 @@ QMap<QString, QString> LaunchConfigManager::parseEnvironmentLines(const QString&
   return out;
 }
 
-QString LaunchConfigManager::serializeEnvironmentMap(const QMap<QString, QString>& envMap) {
+QString LaunchConfigManager::serializeEnvironmentMap(const QHash<QString, QString>& envMap) {
   QStringList lines;
   lines.reserve(envMap.size());
-  for (auto it = envMap.constBegin(); it != envMap.constEnd(); ++it) {
-    const QString key = it.key().trimmed();
+  QStringList keys = envMap.keys();
+  std::sort(keys.begin(), keys.end());
+  for (const QString& rawKey : keys) {
+    const QString key = rawKey.trimmed();
     if (key.isEmpty()) continue;
-    lines.append(QStringLiteral("%1=%2").arg(key, it.value()));
+    lines.append(QStringLiteral("%1=%2").arg(key, envMap.value(rawKey)));
   }
   return lines.join(QLatin1Char('\n'));
 }
@@ -125,7 +127,7 @@ QList<LaunchConfiguration> LaunchConfigManager::loadForWorkspace(const QString& 
           cfg.targetBinary = QString::fromStdString((*entry)["targetBinary"].value_or(""));
           cfg.programArgs = QString::fromStdString((*entry)["programArgs"].value_or(""));
           cfg.workingDirectory = QString::fromStdString((*entry)["workingDirectory"].value_or(""));
-          cfg.mpiRanks = std::max(1, (*entry)["mpiRanks"].value_or(1));
+          cfg.mpiRanks = (std::max)(1, (*entry)["mpiRanks"].value_or(1));
           cfg.mpiArgs = QString::fromStdString((*entry)["mpiArgs"].value_or(""));
           cfg.enablePmpiQueueSidecar = (*entry)["enablePmpiQueueSidecar"].value_or(false);
           cfg.buildProfile = QString::fromStdString((*entry)["buildProfile"].value_or("Debug"));
@@ -161,7 +163,7 @@ QList<LaunchConfiguration> LaunchConfigManager::loadForWorkspace(const QString& 
     defCfg.workingDirectory = QString::fromStdString(ps.workingDirectory).trimmed();
     if (defCfg.workingDirectory.isEmpty()) defCfg.workingDirectory = wsClean;
     defCfg.environmentMap = parseEnvironmentLines(QString::fromStdString(ps.environmentVariables));
-    defCfg.mpiRanks = std::max(1, ps.mpiRanks);
+    defCfg.mpiRanks = (std::max)(1, ps.mpiRanks);
     defCfg.mpiArgs = ps.mpiArgs;
     defCfg.enablePmpiQueueSidecar = ps.enablePmpiQueueSidecar;
     defCfg.buildProfile = QStringLiteral("Debug");
@@ -190,7 +192,7 @@ bool LaunchConfigManager::saveForWorkspace(const QString& workspacePath,
     LaunchConfiguration cfg = configs.at(i);
     cfg.name = cfg.name.trimmed().isEmpty() ? QStringLiteral("Config %1").arg(i + 1) : cfg.name.trimmed();
     cfg.id = sanitizeConfigId(cfg.id, cfg.name, i);
-    cfg.mpiRanks = std::max(1, cfg.mpiRanks);
+    cfg.mpiRanks = (std::max)(1, cfg.mpiRanks);
     if (cfg.buildProfile.trimmed().isEmpty()) cfg.buildProfile = QStringLiteral("Debug");
 
     toml::table entry;
@@ -281,7 +283,16 @@ void LaunchConfigManager::syncProjectSettingsFromConfig(const QString& workspace
                                                         const LaunchConfiguration& cfg) const {
   auto& cm = ConfigManager::instance();
   const QString prevWs = cm.workspacePath();
-  if (!workspacePath.isEmpty() && prevWs != workspacePath) {
+  const bool switchedWs = !workspacePath.isEmpty() && prevWs != workspacePath;
+  struct RestoreWorkspaceGuard {
+    ConfigManager& cfgMgr;
+    QString previous;
+    bool active;
+    ~RestoreWorkspaceGuard() {
+      if (active) cfgMgr.setWorkspace(previous);
+    }
+  } restoreGuard{cm, prevWs, switchedWs};
+  if (switchedWs) {
     cm.setWorkspace(workspacePath);
   }
   auto ps = cm.loadProjectSettings();
@@ -290,7 +301,7 @@ void LaunchConfigManager::syncProjectSettingsFromConfig(const QString& workspace
   ps.programArguments = ps.targetArguments.toStdString();
   ps.workingDirectory = cfg.workingDirectory.trimmed().toStdString();
   ps.environmentVariables = cfg.serializedEnvironment().toStdString();
-  ps.mpiRanks = std::max(1, cfg.mpiRanks);
+  ps.mpiRanks = (std::max)(1, cfg.mpiRanks);
   ps.mpiArgs = cfg.mpiArgs.trimmed();
   ps.enablePmpiQueueSidecar = cfg.enablePmpiQueueSidecar;
   cm.saveProjectSettings(ps);

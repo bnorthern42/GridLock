@@ -26,7 +26,8 @@ QString findSiblingSource(const QString& targetPath) {
   const QFileInfo fi(trimmed);
   if ((fi.exists() && fi.isDir()) || !fi.suffix().isEmpty()) return {};
   for (const QString& ext : {QStringLiteral(".cpp"), QStringLiteral(".c"), QStringLiteral(".cc"),
-                             QStringLiteral(".cxx"), QStringLiteral(".f90"), QStringLiteral(".F90")}) {
+                             QStringLiteral(".cxx"), QStringLiteral(".f90"), QStringLiteral(".F90"),
+                             QStringLiteral(".s"), QStringLiteral(".S"), QStringLiteral(".asm")}) {
     const QFileInfo cand(trimmed + ext);
     if (cand.exists() && cand.isFile()) {
       return !cand.canonicalFilePath().isEmpty() ? cand.canonicalFilePath() : cand.absoluteFilePath();
@@ -109,16 +110,64 @@ QStringList BuildProfileManager::compilerFlagsForProfile(BuildProfile profile) {
 }
 
 bool BuildProfileManager::isFortranSourceExt(const QString& extLower) {
-  return extLower == QStringLiteral("f90") || extLower == QStringLiteral("f95") ||
-         extLower == QStringLiteral("f03") || extLower == QStringLiteral("f08");
+  const QString ext = extLower.trimmed().toLower();
+  return ext == QStringLiteral("f90") || ext == QStringLiteral("f95") ||
+         ext == QStringLiteral("f03") || ext == QStringLiteral("f08");
+}
+
+bool BuildProfileManager::isAssemblySourceExt(const QString& extLower) {
+  const QString ext = extLower.trimmed().toLower();
+  return ext == QStringLiteral("s") || ext == QStringLiteral("asm");
 }
 
 bool BuildProfileManager::isCompilableSourceExt(const QString& extLower) {
   static const QSet<QString> kSrcExts = {
       QStringLiteral("c"), QStringLiteral("cc"), QStringLiteral("cpp"),
       QStringLiteral("cxx"), QStringLiteral("c++"), QStringLiteral("cp"),
-      QStringLiteral("f90"), QStringLiteral("f95"), QStringLiteral("f03"), QStringLiteral("f08")};
-  return kSrcExts.contains(extLower);
+      QStringLiteral("f90"), QStringLiteral("f95"), QStringLiteral("f03"), QStringLiteral("f08"),
+      QStringLiteral("s"), QStringLiteral("asm")};
+  return kSrcExts.contains(extLower.trimmed().toLower());
+}
+
+static QString stripAssemblyComments(const QString& raw) {
+  QString cleaned = raw;
+  static const QRegularExpression kBlockComment(QStringLiteral("/\\*.*?\\*/"),
+                                                QRegularExpression::DotMatchesEverythingOption);
+  cleaned.remove(kBlockComment);
+  QStringList outLines;
+  const QStringList lines = cleaned.split(QLatin1Char('\n'));
+  outLines.reserve(lines.size());
+  for (QString ln : lines) {
+    if (const int slashIdx = ln.indexOf(QStringLiteral("//")); slashIdx >= 0) ln.truncate(slashIdx);
+    if (const int semiIdx = ln.indexOf(QLatin1Char(';')); semiIdx >= 0) ln.truncate(semiIdx);
+    const QString trimmed = ln.trimmed();
+    if (!trimmed.startsWith(QLatin1Char('#'))) {
+      if (const int hashIdx = ln.indexOf(QLatin1Char('#')); hashIdx >= 0) ln.truncate(hashIdx);
+    }
+    outLines.append(ln);
+  }
+  return outLines.join(QLatin1Char('\n'));
+}
+
+bool BuildProfileManager::assemblySourceUsesMpi(const QString& sourceFilePath) {
+  if (sourceFilePath.trimmed().isEmpty()) return false;
+  QFile f(sourceFilePath);
+  if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return false;
+  const QString text = stripAssemblyComments(QString::fromUtf8(f.read(262144)));
+  static const QRegularExpression kMpiInitRe(QStringLiteral("\\bMPI_Init(?:_thread)?\\b"));
+  return kMpiInitRe.match(text).hasMatch();
+}
+
+bool BuildProfileManager::assemblySourceDefinesStartWithoutMain(const QString& sourceFilePath) {
+  if (sourceFilePath.trimmed().isEmpty()) return false;
+  QFile f(sourceFilePath);
+  if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return false;
+  const QString text = stripAssemblyComments(QString::fromUtf8(f.read(262144)));
+  static const QRegularExpression kStartDefRe(
+      QStringLiteral("(?:^|\\n)\\s*(?:\\.globa?l\\s+_start\\b|_start\\s*:)"));
+  static const QRegularExpression kMainDefRe(
+      QStringLiteral("(?:^|\\n)\\s*(?:\\.globa?l\\s+main\\b|main\\s*:)"));
+  return kStartDefRe.match(text).hasMatch() && !kMainDefRe.match(text).hasMatch();
 }
 
 bool BuildProfileManager::sourceFileUsesOpenMp(const QString& sourceFilePath) {
@@ -141,14 +190,27 @@ bool BuildProfileManager::sourceFileUsesOpenMp(const QString& sourceFilePath) {
          text.contains(QStringLiteral("omp_get_"));
 }
 
-QString BuildProfileManager::resolveCompilerExecutable(bool isCFile, bool isFortran) {
-  static QString s_cCompiler, s_cxxCompiler, s_fortranCompiler;
-  QString& cached = isFortran ? s_fortranCompiler : (isCFile ? s_cCompiler : s_cxxCompiler);
+QString BuildProfileManager::resolveCompilerExecutable(SourceLanguage language) {
+  static QString s_cCompiler, s_cxxCompiler, s_fortranCompiler, s_asmCompiler;
+  const bool isFortran = (language == SourceLanguage::Fortran);
+  const bool isCFile = (language == SourceLanguage::C);
+  const bool isAsm = (language == SourceLanguage::Assembly);
+  QString& cached = isFortran ? s_fortranCompiler
+                              : (isAsm ? s_asmCompiler : (isCFile ? s_cCompiler : s_cxxCompiler));
   if (!cached.isEmpty() && QFileInfo(cached).isExecutable()) return cached;
   const QStringList dirs = {
       QStringLiteral("/usr/lib64/openmpi/bin"), QStringLiteral("/usr/lib/openmpi/bin"),
       QStringLiteral("/usr/lib64/mpich/bin"), QStringLiteral("/usr/lib/mpich/bin"),
       QStringLiteral("/usr/bin"), QStringLiteral("/usr/local/bin")};
+  if (isAsm) {
+    for (const QString& cc : {QStringLiteral("gcc"), QStringLiteral("clang"), QStringLiteral("cc")}) {
+      if (!(cached = QStandardPaths::findExecutable(cc)).isEmpty() ||
+          !(cached = QStandardPaths::findExecutable(cc, dirs)).isEmpty()) {
+        return cached;
+      }
+    }
+    return cached;
+  }
   if (isFortran) {
     for (const QString& fc : {QStringLiteral("mpifort"), QStringLiteral("mpif90"), QStringLiteral("gfortran")}) {
       if (!(cached = QStandardPaths::findExecutable(fc)).isEmpty() ||
@@ -385,9 +447,36 @@ BuildCommandSpec BuildProfileManager::buildCommand(const QString& targetPath,
   if (const QString sib = findSiblingSource(singleSrc); !sib.isEmpty()) singleSrc = sib;
   const QFileInfo srcInfo(singleSrc);
   const QString extLower = srcInfo.suffix().toLower();
+  const QString outBin = srcInfo.dir().filePath(srcInfo.completeBaseName());
+
+  if (isAssemblySourceExt(extLower)) {
+    const QString absSrc = srcInfo.absoluteFilePath();
+    const bool usesMpi = assemblySourceUsesMpi(absSrc);
+    const bool startOnly = assemblySourceDefinesStartWithoutMain(absSrc);
+    const QString resolvedCc = resolveCompilerExecutable(usesMpi ? SourceLanguage::C : SourceLanguage::Assembly);
+    spec.program = resolvedCc.isEmpty() ? (usesMpi ? QStringLiteral("mpicc") : QStringLiteral("gcc")) : resolvedCc;
+    QStringList flags = {QStringLiteral("-g")};
+    if (!usesMpi) flags << QStringLiteral("-no-pie");
+    if (startOnly) flags << QStringLiteral("-nostartfiles");
+    if (extLower == QStringLiteral("asm")) {
+      flags << QStringLiteral("-x") << QStringLiteral("assembler-with-cpp");
+    }
+    spec.arguments = flags;
+    spec.arguments << absSrc << QStringLiteral("-o") << outBin;
+    spec.workingDirectory = srcInfo.absolutePath();
+    spec.resolvedBuildDir = srcInfo.absolutePath();
+    spec.shellCommand = QStringLiteral("%1 %2 %3 -o %4")
+                            .arg(QFileInfo(spec.program).fileName(),
+                                 flags.join(QLatin1Char(' ')),
+                                 quoteShellArg(absSrc),
+                                 quoteShellArg(outBin));
+    return spec;
+  }
+
   const bool isC = (extLower == QStringLiteral("c"));
   const bool isFort = isFortranSourceExt(extLower);
-  const QString resolvedCc = resolveCompilerExecutable(isC, isFort);
+  const SourceLanguage lang = isFort ? SourceLanguage::Fortran : (isC ? SourceLanguage::C : SourceLanguage::Cxx);
+  const QString resolvedCc = resolveCompilerExecutable(lang);
   spec.program = resolvedCc.isEmpty()
                      ? (isFort ? QStringLiteral("mpifort") : (isC ? QStringLiteral("gcc") : QStringLiteral("g++")))
                      : resolvedCc;
@@ -396,7 +485,6 @@ BuildCommandSpec BuildProfileManager::buildCommand(const QString& targetPath,
     flags << QStringLiteral("-fopenmp");
   }
   spec.arguments = flags;
-  const QString outBin = srcInfo.dir().filePath(srcInfo.completeBaseName());
   spec.arguments << srcInfo.absoluteFilePath() << QStringLiteral("-o") << outBin;
   spec.workingDirectory = srcInfo.absolutePath();
   spec.resolvedBuildDir = srcInfo.absolutePath();
@@ -529,9 +617,10 @@ void CompilerDiagnosticParser::feedLine(const QString& rawLine) {
     }
   }
 
-  // 3. GCC / Clang / Meson standard diagnostic: file:line[:col]: (error|warning|fatal error|note): message
+  // 3. GCC / Clang / GNU as / Meson standard diagnostic: [as: ]file:line[:col]: (error|warning|fatal error|note): message
+  if (line.endsWith(QStringLiteral(": Assembler messages:"))) return;
   static const QRegularExpression kGccClang(
-      QStringLiteral("^(.+?):(\\d+):(?:(\\d+):)?\\s*(fatal error|error|warning|note):\\s*(.+)$"),
+      QStringLiteral("^(?:(?:[^\\s:]+-)?as:\\s+)?(.+?):(\\d+):(?:(\\d+):)?\\s*(fatal error|error|warning|note):\\s*(.+)$"),
       QRegularExpression::CaseInsensitiveOption);
   if (const auto m = kGccClang.match(line); m.hasMatch()) {
     m_hasPendingFortranLoc = false;

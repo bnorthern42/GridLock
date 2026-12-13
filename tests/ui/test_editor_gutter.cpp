@@ -113,6 +113,27 @@ class EditorGutterTests : public QObject {
     gutter.clear_rank_locations();
     QVERIFY(gutter.rank_locations().empty());
   }
+
+  void testAttachToClearsPreviousBufferLogpointAndBreakpointAnchors() {
+    BufferEngine engineA("l0\nl1\nl2\nl3\nl4\n");
+    BufferEngine engineB("b0\nb1\nb2\nb3\nb4\n");
+    EditorViewport vpA(&engineA);
+    EditorViewport vpB(&engineB);
+    EditorGutter gutter(&vpA, &engineA);
+
+    QVERIFY(gutter.toggle_breakpoint(2));
+    gutter.set_logpoint_lines({1, 3});
+    gutter.set_rank_locations({RankLocation{0, 4, true}});
+    QCOMPARE(gutter.breakpoint_lines().size(), size_t{1});
+    QCOMPARE(gutter.logpoint_lines().size(), size_t{2});
+    QVERIFY(engineA.anchors().size() >= 4);
+
+    gutter.attach_to(&vpB, &engineB);
+    QCOMPARE(engineA.anchors().size(), size_t{0});
+    QVERIFY(gutter.breakpoint_lines().empty());
+    QVERIFY(gutter.logpoint_lines().empty());
+    QVERIFY(gutter.rank_locations().empty());
+  }
 };
 
 }  // namespace

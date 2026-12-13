@@ -113,11 +113,11 @@ For the complete state-sync matrix, splitter ratio persistence, and automatic so
 3. **`⚙ Build ▾` & Execution Controls**: `▶ Run` (`Alt+R`), `▶ Cont` (`F5`), `Over` (`F10`), `Into ▾` (`F11` + `Step Instruction`), `Out` (`Shift+F11`), `⏸ Pause` (`F6`), `■ Stop`, `● REC`, and the contextual **`[ASM STEP]`** indicator pill.
 4. **Search Everywhere (`🔍`) & `SOURCE | DEBUG | BINARY | MPI`**: Right-aligned fuzzy search trigger and perspective buttons.
 
-### Automatic Sourceless Frame Stepping (`[ASM STEP]`)
+### Automatic Assembly & Sourceless Frame Stepping (`[ASM STEP]`)
 
-When an MPI rank pauses inside an external library without local DWARF line info (such as `libmpi.so`, `libc.so.6`, `libhypre.so`, or `libblas.so`) or an unmapped build directory:
-* GridLock automatically illuminates the **`[ASM STEP]`** toolbar badge, reveals the `DisassemblyView` split synced to `$pc`, and routes **`F11` (`Step Into`)** to `-exec-step-instruction` and **`F10` (`Step Over`)** to `-exec-next-instruction` so stepping never silently fails or jumps unpredictably.
-* As soon as execution returns to a stack frame with valid local source debug info (or you select a caller frame with source in **`CALL STACK`**), `[ASM STEP]` clears and your previous central view mode (`SOURCE` vs `SPLIT`) is restored automatically.
+When a rank pauses inside an `.s`/`.S`/`.asm` assembly file (x86 `x86_64`/`i386` or ARM `AArch64`/`ARM`) or an external library without local DWARF line info (such as `libmpi.so`, `libc.so.6`, `libhypre.so`, or `libblas.so`):
+* GridLock automatically illuminates the **`[ASM STEP]`** toolbar badge, reveals the `DisassemblyView` split (`SplitSourceAsm` for `.s` sources or `AsmCfgOnly` for stripped frames), focuses **`Registers`** with the target architecture's register groups expanded, syncs **`Memory View`** to `$rsp`/`$esp`/`$sp` on initial stop (unless pinned or layout-locked), and routes **`F11` (`Step Into`)** to `-exec-step-instruction` (`stepi`) and **`F10` (`Step Over`)** to `-exec-next-instruction` (`nexti`) while keeping active `.s` line highlights synchronized.
+* As soon as execution returns to a stack frame with valid C/C++/Fortran source debug info (or you select a caller frame with source in **`CALL STACK`**), `[ASM STEP]` clears and your previous central view mode (`SOURCE` vs `SPLIT`) is restored automatically.
 * If DWARF paths point to a remote or container build root (e.g. `/scratch/spack-stage/...`), add a prefix rule under **`Edit -> Preferences -> Debugger -> Source Path Mappings`**; GridLock remaps paths in the editor and broadcasts `-gdb-set substitute-path "<from>" "<to>"` across all MPI ranks.
 
 ### Non-Linear Execution Controls
@@ -233,7 +233,7 @@ Select **Timepoints** under `EVENT POINTS` in the **Execution Control Center** (
 
 ### Right-Side Docks
 
-* **`Variables` (`VariablesDockWidget`)**: Sortable `Name | Value | Type` tree with `Scope:` rank selector, live `-gdb-set var` scalar editing, lazy struct/`std::vector` expansion, coral (`#f38ba8`) mutation highlights, plugin type visualizers (`gl.dbg.register_type_visualizer`), and right-click handoff to `WATCH`, `PointerGraphDialog`, `ArrayPlotDialog`, or `MemView`.
+* **`Variables` (`VariablesDockWidget`)**: Sortable `Name | Value | Type` tree with `Scope:` rank selector, live `-gdb-set var` scalar editing, lazy struct/`std::vector` expansion, coral (`#f38ba8`) mutation highlights, plugin type visualizers (`gl.dbg.register_type_visualizer`), and right-click handoff to `WATCH`, `PointerGraphDialog`, `ArrayPlotDialog`, or `MemView`. On assembly frames or frames with zero DWARF locals, automatically appends a collapsible **`[Registers & ELF Symbols]`** group showing live architecture GPRs/flags, `.symtab`/`.dynsym` ELF data symbols with memory word previews, and top-of-stack words (`[rsp + 0x00]`..`[rsp + 0x38]`) with one-click **Jump in MemView**, **Track Across Ranks in Differential Grid**, and **Add Typed Watch...** actions.
 * **`Registers` (`RegisterView`) & SysV AMD64 ABI Argument Decoding**:
   * Pins `rip`, `rsp`, and `rbp` at the top, highlights mutated registers in bold red, and supports in-place `-gdb-set $reg=...` editing.
   * When stopped on a `call` instruction or function prologue on x86-64 Linux, `SysVAmd64AbiDecoder` displays decoded System V AMD64 calling-convention roles directly alongside registers (**`rdi` = `arg#1`**, **`rsi` = `arg#2`**, **`rdx` = `arg#3`**, **`rcx` = `arg#4`**, **`r8` = `arg#5`**, **`r9` = `arg#6`**, **`rax` = `ret`**, **`xmm0..xmm7` = `fp_arg#1..8`**), matched against DWARF parameter names/types when available.

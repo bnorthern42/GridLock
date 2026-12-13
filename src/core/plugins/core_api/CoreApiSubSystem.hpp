@@ -1,7 +1,5 @@
-/**
- * @file CoreApiSubSystem.hpp
- * @brief Implements `gridlock_core_api_t` (tracked heap allocation, logging, paths, trust, and GUI timers).
- */
+// Implements `gridlock_core_api_t` (tracked heap allocation, logging, paths,
+// workspace trust, and GUI deferred timers).
 
 #pragma once
 
@@ -22,33 +20,55 @@
 
 namespace gridlock::core::plugins {
 
-/**
- * @class CoreApiSubSystem
- * @brief Thread-safe backing implementation for `gridlock_host_api_t::core`.
- */
+// Thread-safe backing implementation for `gridlock_host_api_t::core`.
+//
+// Tracks every plugin heap allocation per `PluginBindingContext` under
+// `m_allocMutex` and cancels pending deferred GUI timers keyed by monotonic
+// token under `m_timerMutex` when `onPluginUnloading()` fires, preventing
+// post-unload callbacks or leaked host buffers.
 class CoreApiSubSystem : public QObject, public IPluginSubsystem {
   Q_OBJECT
 
  public:
+  // Constructs the subsystem and populates the C99 `gridlock_core_api_t`
+  // callback table.
   explicit CoreApiSubSystem(QObject* parent = nullptr);
+
+  // Reclaims all remaining tracked allocations and cancels pending timers.
   ~CoreApiSubSystem() override;
 
+  // Returns the immutable C99 `gridlock_core_api_t` vtable pointer.
   const gridlock_core_api_t* vtable() const noexcept { return &m_vtable; }
 
+  // Cancels deferred timers and reclaims tracked allocations owned by
+  // `numericPluginId`.
   void onPluginUnloading(uint32_t numericPluginId, const QString& pluginId) override;
+
+  // Cancels all pending deferred timers and frees all tracked plugin
+  // allocations.
   void clearAll() override;
 
+  // Returns the current number of unfreed blocks allocated via
+  // `core->alloc_bytes`.
   int32_t liveAllocationCount() const noexcept {
     return m_liveAllocations.load(std::memory_order_relaxed);
   }
+
+  // Frees any tracked allocations still associated with `ctx` and returns the
+  // number of reclaimed blocks.
   size_t reclaimContextAllocations(const PluginBindingContext* ctx) noexcept;
 
+  // Copies NUL-terminated `utf8` into `outBuf` (`cap` bytes), writing the full
+  // byte length to `outLen` when non-null and returning
+  // `GRIDLOCK_STATUS_BUFFER_TOO_SMALL` if `cap` cannot hold the string plus NUL.
   static GridLockStatus writeUtf8Output(const QByteArray& utf8,
                                         char* outBuf,
                                         size_t cap,
                                         size_t* outLen) noexcept;
 
  signals:
+  // Emitted on `core->log_message` with `pluginId`, `GridLockLogLevel`, and
+  // UTF-8 `message`.
   void logMessageReceived(const QString& pluginId, int level, const QString& message);
 
  private:
@@ -76,7 +96,7 @@ class CoreApiSubSystem : public QObject, public IPluginSubsystem {
                                                 gridlock_deferred_fn_t fn,
                                                 void* userData) noexcept;
 
-  gridlock_core_api_t m_vtable{};
+  gridlock_core_api_t m_vtable = {};
   mutable std::mutex m_allocMutex;
   std::unordered_map<const PluginBindingContext*, std::unordered_set<void*>> m_ownedAllocs;
   std::unordered_map<uint32_t, std::unordered_set<const PluginBindingContext*>> m_contextsByPluginId;

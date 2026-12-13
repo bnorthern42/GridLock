@@ -456,6 +456,241 @@ class TestExecutionControlCore : public QObject {
     QCOMPARE(recs.size(), 1);
     QVERIFY(recs[0].formattedLog.contains(QStringLiteral("Rank 1 (main.cpp:12) -> Rank 2 (bob.cpp:2)")));
   }
+
+  void testSerializerValidationMergeRemappingRegistryCodesAndLuaWatchdog() {
+    // 1. SourceBreakpoint and SymbolicBreakpoint share the BP-NNN counter without colliding.
+    EventPointRegistry reg;
+    EventPointSpec srcBp = makeSampleSpec(EventPointType::SourceBreakpoint, QStringLiteral("solver.cpp:42"));
+    EventPointSpec symBp = makeSampleSpec(EventPointType::SymbolicBreakpoint, QStringLiteral("MPI_Waitall"));
+    const uint64_t srcId = reg.addEventPoint(srcBp);
+    const uint64_t symId = reg.addEventPoint(symBp);
+    QVERIFY(srcId != 0 && symId != 0);
+    QCOMPARE(reg.eventPoint(srcId)->displayCode, QStringLiteral("BP-001"));
+    QCOMPARE(reg.eventPoint(symId)->displayCode, QStringLiteral("BP-002"));
+
+    // 2. Merge-mode JSON & TOML import remaps `dependsOnId` and `EventAction::targetEventPointId`.
+    EventPointRegistry exportReg;
+    EventPointSpec parentEp = makeSampleSpec(EventPointType::SourceBreakpoint, QStringLiteral("init.cpp:10"));
+    const uint64_t oldParentId = exportReg.addEventPoint(parentEp);
+    EventPointSpec childEp = makeSampleSpec(EventPointType::SourceBreakpoint, QStringLiteral("step.cpp:20"));
+    childEp.dependsOnId = oldParentId;
+    EventAction disableParent;
+    disableParent.kind = EventActionKind::DisableEventPoint;
+    disableParent.targetEventPointId = oldParentId;
+    childEp.actions.append(disableParent);
+    const uint64_t oldChildId = exportReg.addEventPoint(childEp);
+    QVERIFY(oldParentId == 1 && oldChildId == 2);
+
+    const QByteArray exportedJson = exportReg.exportToJson(QStringLiteral("merge_test"));
+    const QString exportedToml = exportReg.exportToToml(QStringLiteral("merge_test"));
+
+    // Target registry already occupies IDs 1 and 2, so merged items get IDs 3 and 4.
+    QVERIFY(reg.importFromJson(exportedJson, false));
+    QCOMPARE(reg.allEventPoints().size(), 4);
+    const auto mergedParent = reg.eventPoint(3);
+    const auto mergedChild = reg.eventPoint(4);
+    QVERIFY(mergedParent.has_value() && mergedChild.has_value());
+    QCOMPARE(mergedChild->dependsOnId, static_cast<uint64_t>(3));
+    bool foundRemappedActionTarget = false;
+    for (const auto& a : mergedChild->actions) {
+      if (a.kind == EventActionKind::DisableEventPoint) {
+        QCOMPARE(a.targetEventPointId, static_cast<uint64_t>(3));
+        foundRemappedActionTarget = true;
+      }
+    }
+    QVERIFY(foundRemappedActionTarget);
+
+    QVERIFY(reg.importFromToml(exportedToml, false));
+    QCOMPARE(reg.allEventPoints().size(), 6);
+    const auto tomlMergedChild = reg.eventPoint(6);
+    QVERIFY(tomlMergedChild.has_value());
+    QCOMPARE(tomlMergedChild->dependsOnId, static_cast<uint64_t>(5));
+
+    // 3. Malformed schema_version / out-of-range enum payloads are rejected WITHOUT wiping existing items!
+    const int countBeforeMalformed = reg.allEventPoints().size();
+    const QByteArray badVersionJson = R"({"schema_version": 99, "event_points": [{"type": "SourceBreakpoint", "file": "a.cpp", "line": 1}]})";
+    QVERIFY(!reg.importFromJson(badVersionJson, true));
+    QCOMPARE(reg.allEventPoints().size(), countBeforeMalformed);
+
+    const QByteArray badEnumJson = R"({"schema_version": 1, "event_points": [{"type": "SourceBreakpoint", "file": "a.cpp", "line": 1, "watch_access": 999}]})";
+    QVERIFY(!reg.importFromJson(badEnumJson, true));
+    QCOMPARE(reg.allEventPoints().size(), countBeforeMalformed);
+
+    const QString badVersionToml = QStringLiteral("schema_version = 42\n[[event_point]]\ntype = \"SourceBreakpoint\"\n");
+    QVERIFY(!reg.importFromToml(badVersionToml, true));
+    QCOMPARE(reg.allEventPoints().size(), countBeforeMalformed);
+
+    // 4. ActionPipeline ExecuteLua reports executed status ONLY on success and aborts infinite loops via watchdog.
+    EventPointRegistry luaReg;
+    EventPointSpec luaEp = makeSampleSpec(EventPointType::SourceBreakpoint, QStringLiteral("loop.cpp:5"));
+    EventAction failAct = EventAction::executeLua(QStringLiteral("return 1"));
+    luaEp.actions = {failAct};
+    const uint64_t failId = luaReg.addEventPoint(luaEp);
+
+    ActionPipeline pipeline(&luaReg);
+    ActionExecutionHooks hooks;
+    hooks.executeLua = [](int, const QString&) { return false; };
+    pipeline.setHooks(hooks);
+    SessionRuntimeContext rt{DebuggerBackendKind::GdbMi3, true, false, true, 1};
+    const auto failedRes = pipeline.processHit(failId, TriggerContext{0, 1, {}}, rt);
+    QVERIFY(failedRes.fired);
+    QVERIFY(!failedRes.executedActions.contains(EventActionKind::ExecuteLua));
+    QVERIFY(!failedRes.historyRecord.warnings.isEmpty());
+
+#if defined(GRIDLOCK_HAS_LUA) && GRIDLOCK_HAS_LUA
+    pipeline.setHooks({});
+    EventPointSpec infEp = makeSampleSpec(EventPointType::SourceBreakpoint, QStringLiteral("loop.cpp:9"));
+    infEp.actions = {EventAction::executeLua(QStringLiteral("while true do end"))};
+    const uint64_t infId = luaReg.addEventPoint(infEp);
+    const auto watchdogRes = pipeline.processHit(infId, TriggerContext{0, 1, {}}, rt);
+    QVERIFY(watchdogRes.fired);
+    QVERIFY(!watchdogRes.executedActions.contains(EventActionKind::ExecuteLua));
+    QVERIFY(!watchdogRes.historyRecord.warnings.isEmpty());
+#endif
+  }
+
+  void testEventPointFormattingNoPlaceholderReexpansion() {
+    // Filenames containing literal "%3"/"%4"/"%5" sequences must NOT be re-expanded
+    // by chained QString::arg() calls in effectiveTargetLabel() / effectiveTargetTooltip().
+    EventPointSpec sameFileTp;
+    sameFileTp.type = EventPointType::Timepoint;
+    sameFileTp.file = QStringLiteral("/tmp/ws/solver%3Atest.cpp");
+    sameFileTp.line = 12;
+    sameFileTp.endFile = sameFileTp.file;
+    sameFileTp.endLine = 48;
+    sameFileTp.startScope = TriggerScope::rankList({1});
+    sameFileTp.endScope = TriggerScope::rankList({1});
+    QCOMPARE(sameFileTp.effectiveTargetLabel(), QStringLiteral("Rank 1 \u2022 solver%3Atest.cpp:12 -> :48"));
+    QCOMPARE(sameFileTp.effectiveTargetTooltip(),
+             QStringLiteral("Rank 1 \u2022 /tmp/ws/solver%3Atest.cpp:12 -> Rank 1 \u2022 /tmp/ws/solver%3Atest.cpp:48"));
+
+    EventPointSpec crossRankTp = sameFileTp;
+    crossRankTp.endFile = QStringLiteral("/tmp/ws/end%6Bfile.cpp");
+    crossRankTp.endLine = 99;
+    crossRankTp.endScope = TriggerScope::rankList({2});
+    QCOMPARE(crossRankTp.effectiveTargetLabel(),
+             QStringLiteral("Rank 1 \u2022 solver%3Atest.cpp:12 -> Rank 2 \u2022 end%6Bfile.cpp:99"));
+    QCOMPARE(crossRankTp.effectiveTargetTooltip(),
+             QStringLiteral("Rank 1 \u2022 /tmp/ws/solver%3Atest.cpp:12 -> Rank 2 \u2022 /tmp/ws/end%6Bfile.cpp:99"));
+
+    EventPointSpec diffFileTp = sameFileTp;
+    diffFileTp.endFile = QStringLiteral("/tmp/ws/other%5file.cpp");
+    diffFileTp.endLine = 77;
+    QCOMPARE(diffFileTp.effectiveTargetLabel(),
+             QStringLiteral("Rank 1 \u2022 solver%3Atest.cpp:12 -> other%5file.cpp:77"));
+
+    EventPointSpec pendingTp;
+    pendingTp.type = EventPointType::Timepoint;
+    pendingTp.file = QStringLiteral("/tmp/ws/pending%3.cpp");
+    pendingTp.line = 21;
+    pendingTp.startScope = TriggerScope::allRanks();
+    QCOMPARE(pendingTp.effectiveTargetLabel(), QStringLiteral("All \u2022 pending%3.cpp:21 -> (pending T1)"));
+    QCOMPARE(pendingTp.effectiveTargetTooltip(),
+             QStringLiteral("All \u2022 /tmp/ws/pending%3.cpp:21 -> (pending T1)"));
+
+    EventPointSpec srcBp;
+    srcBp.type = EventPointType::SourceBreakpoint;
+    srcBp.file = QStringLiteral("/tmp/ws/bp%2file.cpp");
+    srcBp.line = 33;
+    QCOMPARE(srcBp.effectiveTargetLabel(), QStringLiteral("bp%2file.cpp:33"));
+    QCOMPARE(srcBp.effectiveTargetTooltip(), QStringLiteral("/tmp/ws/bp%2file.cpp:33"));
+  }
+
+  void testTimepointPathsReferToSameSource() {
+    QVERIFY(!TimepointTracker::pathsReferToSameSource(QStringLiteral("/repo/a/main.cpp"),
+                                                      QStringLiteral("/repo/b/main.cpp")));
+    QVERIFY(TimepointTracker::pathsReferToSameSource(QStringLiteral("/repo/a/main.cpp"),
+                                                     QStringLiteral("main.cpp")));
+    QVERIFY(TimepointTracker::pathsReferToSameSource(QStringLiteral("main.cpp"),
+                                                     QStringLiteral("/repo/b/main.cpp")));
+    QVERIFY(TimepointTracker::pathsReferToSameSource(QStringLiteral("/repo/a/main.cpp"),
+                                                     QStringLiteral("/repo/a/main.cpp")));
+    QVERIFY(!TimepointTracker::pathsReferToSameSource(QStringLiteral("/repo/a/main.cpp"),
+                                                      QStringLiteral("other.cpp")));
+  }
+
+  void testActionPipelineTracepointHitCountOnceAndSequence() {
+    auto& reg = EventPointRegistry::instance();
+    auto& hist = HitHistoryStore::instance();
+    reg.clear();
+    hist.clear();
+    gridlock::core::BreakpointManager::instance().clearTraceTelemetry();
+
+    EventPointSpec tp;
+    tp.type = EventPointType::Tracepoint;
+    tp.file = QStringLiteral("solver.cpp");
+    tp.line = 77;
+    tp.actions = {EventAction::logMessage(QStringLiteral("rank={rank} hit"))};
+    const uint64_t tpId = reg.addEventPoint(tp);
+
+    ActionPipeline pipeline(&reg);
+    SessionRuntimeContext rt;
+    rt.backend = DebuggerBackendKind::GdbMi3;
+
+    const auto res = pipeline.processHit(tpId, TriggerContext{2, 1, {}}, rt);
+    QVERIFY(res.fired);
+    QCOMPARE(res.hitNumber, uint64_t{1});
+    QCOMPARE(reg.eventPoint(tpId)->hitCount, uint64_t{1});
+    QCOMPARE(pipeline.history().records().size(), 1);
+    QCOMPARE(hist.records().size(), 0);
+    QVERIFY(res.historyRecord.sequence > 0);
+    QCOMPARE(res.historyRecord.sequence, pipeline.history().records().front().sequence);
+
+    reg.clear();
+    hist.clear();
+  }
+
+  void testEventPointSerializerReplaceEmitsRemovalAndAdvancesDisplayCode() {
+    EventPointRegistry reg;
+    const uint64_t origId = reg.addEventPoint(makeSampleSpec(EventPointType::SourceBreakpoint, QStringLiteral("old.cpp:10")));
+    QVERIFY(origId > 0);
+
+    // Export a JSON payload containing BP-005 so replace-mode import must emit removal and advance next BP sequence to BP-006.
+    EventPointRegistry srcReg;
+    EventPointSpec importedBp = makeSampleSpec(EventPointType::SourceBreakpoint, QStringLiteral("new.cpp:20"));
+    importedBp.id = 42;
+    importedBp.displayCode = QStringLiteral("BP-005");
+    (void)srcReg.addEventPoint(importedBp);
+    const QByteArray payload = srcReg.exportToJson(QStringLiteral("replace_test"));
+
+    QSignalSpy specRemovedSpy(&reg, &EventPointRegistry::eventPointSpecRemoved);
+    QSignalSpy idRemovedSpy(&reg, &EventPointRegistry::eventPointRemoved);
+    QString err;
+    QVERIFY2(reg.importFromJson(payload, /*replaceExisting=*/true, &err), qPrintable(err));
+    QCOMPARE(specRemovedSpy.count(), 1);
+    QCOMPARE(idRemovedSpy.count(), 1);
+    QCOMPARE(idRemovedSpy.at(0).at(0).toULongLong(), origId);
+
+    // Adding a new SourceBreakpoint must get BP-006 rather than colliding with BP-001 or BP-005.
+    const uint64_t nextId = reg.addEventPoint(makeSampleSpec(EventPointType::SourceBreakpoint, QStringLiteral("after.cpp:30")));
+    QCOMPARE(reg.eventPoint(nextId)->displayCode, QStringLiteral("BP-006"));
+
+    // Merge-mode import must remap dependsOnId BEFORE eventPointAdded fires.
+    EventPointRegistry depSrc;
+    EventPointSpec depA = makeSampleSpec(EventPointType::SourceBreakpoint, QStringLiteral("a.cpp:1"));
+    depA.file = QStringLiteral("a.cpp");
+    depA.line = 1;
+    depA.id = 100;
+    const uint64_t aId = depSrc.addEventPoint(depA);
+    EventPointSpec depB = makeSampleSpec(EventPointType::SourceBreakpoint, QStringLiteral("b.cpp:2"));
+    depB.file = QStringLiteral("b.cpp");
+    depB.line = 2;
+    depB.id = 200;
+    depB.dependsOnId = aId;
+    (void)depSrc.addEventPoint(depB);
+    const QByteArray depJson = depSrc.exportToJson(QStringLiteral("merge_dep"));
+
+    uint64_t observedDepOnAdd = 0;
+    QObject::connect(&reg, &EventPointRegistry::eventPointAdded, [&](uint64_t addedId) {
+      if (const auto sp = reg.eventPoint(addedId); sp && sp->file == QStringLiteral("b.cpp")) {
+        observedDepOnAdd = sp->dependsOnId;
+      }
+    });
+    QVERIFY(reg.importFromJson(depJson, /*replaceExisting=*/false, &err));
+    QVERIFY(observedDepOnAdd > 0);
+    QVERIFY(observedDepOnAdd != 100);
+    QVERIFY(reg.contains(observedDepOnAdd));
+  }
 };
 
 QTEST_MAIN(TestExecutionControlCore)

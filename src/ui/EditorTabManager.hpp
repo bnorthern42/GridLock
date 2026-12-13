@@ -11,8 +11,8 @@
 
 #include <functional>
 
+#include <QHash>
 #include <QList>
-#include <QMap>
 #include <QMessageBox>
 #include <QPoint>
 #include <QPointer>
@@ -22,12 +22,11 @@
 #include <QTabWidget>
 #include <QWidget>
 
-class QMenu;
-class QVBoxLayout;
+#include "../core/plugins/PluginHostBridge.hpp"
 
-namespace gridlock::core::plugins {
-class PluginHostBridge;
-}  // namespace gridlock::core::plugins
+class QMenu;
+class QTimer;
+class QVBoxLayout;
 
 namespace gridlock::ui {
 
@@ -214,7 +213,7 @@ public:
     const SourceCodeView* secondaryEditorView() const;
 
     /** @brief Updates inline variable ghost values across all open views displaying the active file or execution line. */
-    void setInlineVariableValues(const QMap<QString, QString>& varValues);
+    void setInlineVariableValues(const QHash<QString, QString>& varValues);
 
     /** @brief Merges a single resolved inline variable ghost value across all open views displaying the active file or execution line. */
     void mergeInlineVariableValue(const QString& key, const QString& val);
@@ -254,7 +253,7 @@ public:
 
     /** @brief Binds the v2.0 `PluginHostBridge` to open virtual buffers (`gridlock://...`), sync extmarks, and fire buffer autocmds. */
     void setPluginHostBridge(gridlock::core::plugins::PluginHostBridge* bridge);
-    gridlock::core::plugins::PluginHostBridge* pluginHostBridge() const noexcept { return m_pluginBridge; }
+    gridlock::core::plugins::PluginHostBridge* pluginHostBridge() const noexcept { return m_pluginBridge.data(); }
 
     /** @brief Finds the primary or secondary `SourceCodeView` bound to `BufferExtensionStore` @p bufferId. */
     SourceCodeView* viewForBufferId(uint64_t bufferId) const;
@@ -395,15 +394,23 @@ private:
     void onSourceViewCreatedForPlugins(SourceCodeView* view);
     void closeViewTab(SourceCodeView* view, bool forceDiscard);
 
-    QMap<QString, SourceCodeView*> m_openFiles;
-    QMap<QString, QPointer<QWidget>> m_openPreviewTabs;
+    QHash<QString, SourceCodeView*> m_openFiles;
+    QHash<QString, QPointer<QWidget>> m_openPreviewTabs;
+    QHash<const SourceCodeView*, QPointer<QTimer>> m_recoveryTimers;
     UnsavedPromptHandler m_unsavedPromptHandler;
     EditorPluginMenuHook m_editorPluginMenuHook;
     BreakpointPluginMenuHook m_breakpointPluginMenuHook;
-    gridlock::core::plugins::PluginHostBridge* m_pluginBridge = nullptr;
+    QPointer<gridlock::core::plugins::PluginHostBridge> m_pluginBridge;
     QVector<QMetaObject::Connection> m_pluginBridgeConns;
     QSplitter* m_splitter = nullptr;
     EditorBreadcrumbBar* m_breadcrumbBar = nullptr;
+    QPointer<SourceCodeView> m_lastBreadcrumbView;
+    QString m_lastBreadcrumbWsRoot;
+    QString m_lastBreadcrumbFile;
+    int m_lastBreadcrumbLine = -1;
+    uint64_t m_lastBreadcrumbRevision = 0;
+    bool m_lastBreadcrumbLarge = false;
+    bool m_lastBreadcrumbValid = false;
     QTabWidget* m_primaryTabWidget = nullptr;
     QTabWidget* m_secondaryTabWidget = nullptr;
     bool m_splitActive = false;

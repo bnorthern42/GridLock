@@ -15,11 +15,13 @@
 #include "../../services/editor/InlineRankLensService.hpp"
 #include "../../core/hpc/analysis/ParallelStackTrie.hpp"
 #include "../../core/hpc/system/RemoteTargetConfig.hpp"
+#include "../../core/utils/SearchEverywhereEngine.hpp"
 #include "MainWindowInternal.hpp"
 
 #include <QDockWidget>
+#include <QEventLoop>
 #include <QMainWindow>
-#include <QMap>
+#include <QHash>
 #include <QMenu>
 #include <QPoint>
 #include <QPointer>
@@ -30,8 +32,10 @@
 #include <QVector>
 #include <QWidget>
 #include <functional>
+#include <map>
 #include <memory>
 #include <unordered_map>
+#include <utility>
 
 namespace gridlock::core {
 struct CompilerDiagnostic;
@@ -195,8 +199,12 @@ public:
     bool reverseContinueWorkflow();
     /** @brief Steps over a single machine instruction on the active MPI rank (`nexti`). */
     bool nextInstructionWorkflow();
-    /** @brief Returns true when Auto-Assembly Step Mode is active due to a sourceless frame. */
+    /** @brief Returns true when Auto-Assembly Step Mode is active due to a sourceless or assembly source frame. */
     bool isAssemblyStepMode() const noexcept { return m_stepModeController.isAssemblyStepMode(); }
+    /** @brief Returns true when automatic layout/dock surfacing for assembly stops is disabled by user override. */
+    bool isCustomLayoutLocked() const noexcept { return m_customLayoutLocked; }
+    /** @brief Locks or unlocks automatic assembly-target layout and dock surfacing on stop events. */
+    void setCustomLayoutLocked(bool locked) noexcept { m_customLayoutLocked = locked; }
     /** @brief Updates the subtle `[ASM STEP]` toolbar badge and step tooltips for the current step mode. */
     void syncAssemblyStepModeBadge();
     /** @brief Refreshes AnchorStore inline multi-rank value lenses on the active stopped source line. */
@@ -412,7 +420,7 @@ public:
     /** @brief Performs unified multi-domain case-insensitive search across the workspace. */
     QVector<WorkspaceSearchResult> searchWorkspace(const QString& query) const;
     /** @brief Detects wait-for cycle among MPI ranks and highlights deadlocked nodes. */
-    QVector<int> detectAndHighlightDeadlock(const QMap<int, int>& waitForGraph);
+    QVector<int> detectAndHighlightDeadlock(const QHash<int, int>& waitForGraph);
     /** @brief Resolves symbol documentation, switches to Reference Manual, and renders HTML. */
     bool lookupSymbolDocumentation(const QString& rawSymbol);
     /** @brief Switches to @p tabIndex in BottomConsoleTabs and captures a PNG audit snapshot. */
@@ -516,8 +524,10 @@ public slots:
     /** @brief Opens and focuses the workspace Find in Files tab in BottomConsoleTabs (`Ctrl+Shift+F` / `Ctrl+Shift+H`). */
     void openFindInFilesDock(bool focusReplace = false);
     /** @brief Activates Find in Files in BottomConsoleTabs, transfers query and match flags, and triggers search. */
-    void openFindInFilesWithQuery(const QString& query, bool caseSensitive, bool wholeWord, bool regex,
-                                  bool focusReplace = false);
+    void openFindInFilesWithQuery(const QString& query,
+                                  const gridlock::core::utils::SearchMatchOptions& options,
+                                  gridlock::core::utils::FindFocusTarget focusTarget =
+                                      gridlock::core::utils::FindFocusTarget::SearchInput);
     /** @brief Opens Search Everywhere in Files mode (Ctrl+P). */
     void openQuickOpenPalette() { openCommandPalette(QString()); }
     /** @brief Opens or raises the floating Programmer's Calculator tool window (Ctrl+Alt+C). */
@@ -571,6 +581,7 @@ private:
     void recordRecentWorkspace(const QString& path);
     void setupToolbar();
     void refreshToolbarIcons();
+    void refreshBottomRailIcons();
     void wireTemporaryBreakpointHit();
     void applyPreviewStopState(int rank, uint64_t addr, const QString& status);
     void setupDocks();
@@ -607,6 +618,7 @@ private:
     void bindPluginCoordinatorSignals(IBackendCoordinator* coord);
     void bindMpiQueueRoutes();
     void teardownMpiQueueRoutes();
+    void setElfInspector(std::unique_ptr<gridlock::core::ElfBinaryInspector> inspector);
     void bindShortcutManagerHooks();
     void populateDefaultShowcaseTargets();
     static QString resolveWorkspacePath(const QString& rawPath);
@@ -629,16 +641,19 @@ private:
     QWidget* m_bottomToolRail = nullptr; QTabWidget* m_bottomTabs = nullptr;
     QLineEdit* m_programLaunchCommandEdit = nullptr; QPlainTextEdit* m_programOutputView = nullptr;
     QComboBox* m_programOutputRankFilter = nullptr;
-    QVector<QPair<int, QString>> m_programOutputLines;
+    QVector<std::pair<int, QString>> m_programOutputLines;
     QTimer* m_programOutputFlushTimer = nullptr; QTimer* m_telemetryTimer = nullptr;
     QStringList m_pendingProgramOutputBatch;
     QString m_activeSessionFilePath;
-    QMap<QString, QToolButton*> m_bottomRailButtons;
+    QHash<QString, QToolButton*> m_bottomRailButtons;
     QString m_activeBottomToolGroup = QStringLiteral("Debug");
     bool m_syncingBottomToolGroup = false;
     bool m_syncingDockHeaders = false;
     bool m_isClosing = false;
     bool m_isShuttingDown = false;
+    QPointer<QEventLoop> m_activeCompileLoop;
+    QPointer<QProcess> m_tutorialCompileProcess;
+    static QString ensureWritableTutorialBinaryPath(const QString& sourcePath);
 
     // Toolbar, Execution Scope & Launch Options Controls
     QComboBox* createLaunchConfigSelector(QToolBar* toolbar);
@@ -661,7 +676,7 @@ private:
     QVector<QString> m_seekHistory; int m_seekHistoryIndex = -1;
     bool m_isNavigatingHistory = false, m_showingDecompilerFallback = false, m_forceDecompilerFallback = false;
     bool m_disassemblySplitPinned = false;
-    std::optional<Qt::Orientation> m_disassemblySplitOrientationOverride;
+    std::optional<Qt::Orientation> m_disassemblySplitOrientationOverride = std::nullopt;
     QAction* m_toggleDisassemblySplitAction = nullptr;
     QAction* m_revertAllPatchesAction = nullptr;
     bool m_debugSessionActive = false, m_remoteAttachSession = false, m_attachingSlurmJob = false, m_suppressMemViewBroadcast = false, m_suppressExecutionTabSwitch = false, m_bottomConsoleMaximized = false;
@@ -669,11 +684,14 @@ private:
     WorkspacePerspective m_workspacePerspective = WorkspacePerspective::Source;
     EditorViewMode m_editorViewMode = EditorViewMode::SourceOnly;
     bool m_initialShowLayoutEnforced = false;
-    std::optional<EditorViewMode> m_preAutoAsmViewMode;
+    bool m_customLayoutLocked = false;
+    bool m_initialAsmMemSyncDone = false;
+    std::optional<EditorViewMode> m_preAutoAsmViewMode = std::nullopt;
     double m_savedSplitSourceRatio = 0.50;
     void applyEditorViewModeInternal(EditorViewMode mode, bool preserveAutoAsmBackup);
     void syncViewModeControls();
     void handleStoppedFrameViewMode(bool asmStep, int rankId, uint64_t pcVal, const QString& funcName);
+    void autoSurfaceAssemblyInspectionDocks();
     QPushButton* m_perspSourceBtn = nullptr; QPushButton* m_perspDebugBtn = nullptr;
     QPushButton* m_perspBinaryBtn = nullptr;
     QAction* m_targetSelectorAct = nullptr; QAction* m_launchConfigSelectorAct = nullptr; QAction* m_launchOptionsAct = nullptr; QAction* m_rankCountAct = nullptr;
@@ -704,9 +722,9 @@ private:
     SpackManager* m_spackManager = nullptr;
     int m_focusedRank = 0;
     std::unordered_map<int, RankState> m_latestStates;
-    QMap<int, QVector<StackFrameEntry>> m_cachedStackFrames;
-    QMap<int, QVector<ThreadEntry>> m_cachedThreads;
-    QMap<int, int> m_selectedFrameLevel;
+    QHash<int, QVector<StackFrameEntry>> m_cachedStackFrames;
+    QHash<int, QVector<ThreadEntry>> m_cachedThreads;
+    QHash<int, int> m_selectedFrameLevel;
     QString m_currentFile;
     QString m_activeWorkspaceDir;
     bool m_switchingWorkspace = false;
@@ -714,20 +732,20 @@ private:
     bool m_restoringSessionState = false;
     bool m_sessionDirty = false;
     QTimer* m_sessionAutoSaveTimer = nullptr;
-    QMap<QString, QMap<int, BreakpointRankMeta>> m_breakpointRankMeta;
-    QMap<QString, QSet<int>> m_persistentBreakpoints;
+    QHash<QString, QHash<int, BreakpointRankMeta>> m_breakpointRankMeta;
+    QHash<QString, QSet<int>> m_persistentBreakpoints;
     std::unique_ptr<gridlock::core::ElfBinaryInspector> m_elfInspector;
-    QMap<int, uint64_t> m_dynamicLineToAddress;
-    QMap<uint64_t, int> m_dynamicAddressToLine;
-    QMap<int, uint64_t> m_dwarfLineToAddress;
-    QMap<uint64_t, int> m_dwarfAddressToLine;
-    QMap<int, int> m_rankLoopCounter;
+    std::map<int, uint64_t> m_dynamicLineToAddress;
+    std::map<uint64_t, int> m_dynamicAddressToLine;
+    std::map<int, uint64_t> m_dwarfLineToAddress;
+    std::map<uint64_t, int> m_dwarfAddressToLine;
+    QHash<int, int> m_rankLoopCounter;
     QString m_loadedBinaryPath;
     bool m_useRealBinaryTarget = false;
     bool m_previewFixtureOnly = false;
     bool m_autoFocusCheckPending = false;
     bool m_singleRankStepInFlight = false;
-    QMap<QDockWidget*, DockHomeSlot> m_dockHomeSlots;
+    QHash<QDockWidget*, DockHomeSlot> m_dockHomeSlots;
     QPointer<QDockWidget> m_draggingDock = nullptr;
     QPoint m_dragOffset;
     ArrayPlotDialog* m_arrayPlotDialog = nullptr;
@@ -752,7 +770,7 @@ private:
     bool m_pluginSessionActive = false;
     RemoteTargetDialogState m_remoteDialogState;
     bool m_inSeek = false;
-    QMap<uint64_t, QByteArray> m_savedInstBytes;
+    QHash<uint64_t, QByteArray> m_savedInstBytes;
     QSet<int> m_patchedRanks;
 };
 

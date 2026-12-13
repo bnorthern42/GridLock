@@ -19,7 +19,9 @@
 #include <QHeaderView>
 #include <QScrollArea>
 #include <QSettings>
+#include <QSignalBlocker>
 #include <QVBoxLayout>
+#include <algorithm>
 
 namespace gridlock::ui {
 
@@ -108,8 +110,12 @@ void ExecutionControlDock::buildDetailCard(QVBoxLayout* parentLayout) {
   m_detailTabs = new QTabWidget(m_detailCard);
   m_detailTabs->setObjectName(QStringLiteral("eventPointDetailTabs"));
 
-  // --- Tab 0: General ---
-  auto* generalTab = new QWidget(m_detailTabs);
+  // --- Tab 0: General (scrollable for docked layouts) ---
+  auto* generalScroll = new QScrollArea(m_detailTabs);
+  generalScroll->setObjectName(QStringLiteral("detailGeneralScroll"));
+  generalScroll->setWidgetResizable(true);
+  generalScroll->setFrameShape(QFrame::NoFrame);
+  auto* generalTab = new QWidget(generalScroll);
   auto* genLayout = new QVBoxLayout(generalTab);
   genLayout->setContentsMargins(6, 8, 6, 6);
   genLayout->setSpacing(6);
@@ -212,13 +218,23 @@ void ExecutionControlDock::buildDetailCard(QVBoxLayout* parentLayout) {
   genLayout->addLayout(policyRow);
 
   genLayout->addWidget(new QLabel(tr("Configured actions"), generalTab));
-  m_actionPillsHost = new QWidget(generalTab);
+  auto* pillsScroll = new QScrollArea(generalTab);
+  pillsScroll->setObjectName(QStringLiteral("detailActionPillsScroll"));
+  pillsScroll->setWidgetResizable(true);
+  pillsScroll->setFrameShape(QFrame::NoFrame);
+  pillsScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  pillsScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+  pillsScroll->setMaximumHeight(36);
+  m_actionPillsHost = new QWidget(pillsScroll);
   m_actionPillsLayout = new QHBoxLayout(m_actionPillsHost);
   m_actionPillsLayout->setContentsMargins(0, 0, 0, 0);
   m_actionPillsLayout->setSpacing(6);
   m_actionPillsLayout->addStretch(1);
-  genLayout->addWidget(m_actionPillsHost);
-  m_detailTabs->addTab(generalTab, tr("General"));
+  pillsScroll->setWidget(m_actionPillsHost);
+  genLayout->addWidget(pillsScroll);
+  genLayout->addStretch(1);
+  generalScroll->setWidget(generalTab);
+  m_detailTabs->addTab(generalScroll, tr("General"));
 
   // --- Tab 1: Conditions ---
   auto* condTab = new QWidget(m_detailTabs);
@@ -256,17 +272,27 @@ void ExecutionControlDock::buildDetailCard(QVBoxLayout* parentLayout) {
   scopeLayout->setContentsMargins(6, 8, 6, 6);
   scopeLayout->addWidget(new QLabel(tr("Trigger scope:"), scopeTab), 0, 0);
   m_scopeKindCombo = new QComboBox(scopeTab);
-  m_scopeKindCombo->addItems(
-      {tr("All ranks"), tr("Rank range"), tr("Selected ranks"), tr("Current thread")});
-  connect(m_scopeKindCombo, &QComboBox::currentIndexChanged, this,
-          [this](int) { commitDetailEditsToRegistry(); });
+  m_scopeKindCombo->addItems({tr("All ranks"), tr("Rank range"), tr("Selected ranks"), tr("Current thread")});
+  connect(m_scopeKindCombo, &QComboBox::currentIndexChanged, this, [this](int idx) {
+    if (m_updatingDetailUi) return;
+    const bool isAll = (idx == 0);
+    if (m_scopeSpecEdit) {
+      m_scopeSpecEdit->setEnabled(!isAll);
+      if (isAll) { QSignalBlocker blk(m_scopeSpecEdit); m_scopeSpecEdit->clear(); }
+      else {
+        m_scopeSpecEdit->setPlaceholderText(idx == 1 ? QStringLiteral("0-7") : (idx == 2 ? QStringLiteral("0, 4, 8") : QStringLiteral("r0:t1")));
+        if (m_scopeSpecEdit->text().trimmed().isEmpty()) { m_scopeSpecEdit->setFocus(); return; }
+      }
+    }
+    commitDetailEditsToRegistry();
+  });
   scopeLayout->addWidget(m_scopeKindCombo, 0, 1);
 
   scopeLayout->addWidget(new QLabel(tr("Ranks / range:"), scopeTab), 1, 0);
   m_scopeSpecEdit = new QLineEdit(scopeTab);
   m_scopeSpecEdit->setPlaceholderText(QStringLiteral("0-7 or 0, 4, 8"));
-  connect(m_scopeSpecEdit, &QLineEdit::editingFinished, this,
-          [this]() { commitDetailEditsToRegistry(); });
+  m_scopeSpecEdit->setEnabled(false);
+  connect(m_scopeSpecEdit, &QLineEdit::editingFinished, this, [this]() { commitDetailEditsToRegistry(); });
   scopeLayout->addWidget(m_scopeSpecEdit, 1, 1);
   m_detailTabs->addTab(scopeTab, tr("Scope"));
 
@@ -279,8 +305,8 @@ void ExecutionControlDock::buildDetailCard(QVBoxLayout* parentLayout) {
   actLayout->setContentsMargins(6, 8, 6, 6);
   actLayout->setSpacing(6);
   m_actionPipelineEditor = new ActionPipelineEditorWidget(m_registry, actTab);
-  connect(m_actionPipelineEditor, &ActionPipelineEditorWidget::actionsChanged, this,
-          [this]() { commitDetailEditsToRegistry(); });
+  connect(m_actionPipelineEditor, &ActionPipelineEditorWidget::actionsChanged, this, [this]() { commitDetailEditsToRegistry(); });
+  syncActionCapabilities();
   actLayout->addWidget(m_actionPipelineEditor);
   actLayout->addStretch(1);
   actScroll->setWidget(actTab);
@@ -292,8 +318,7 @@ void ExecutionControlDock::buildDetailCard(QVBoxLayout* parentLayout) {
   depLayout->setContentsMargins(6, 8, 6, 6);
   depLayout->addWidget(new QLabel(tr("Enable after prerequisite event point hits:"), depTab));
   m_dependsOnCombo = new QComboBox(depTab);
-  connect(m_dependsOnCombo, &QComboBox::currentIndexChanged, this,
-          [this](int) { commitDetailEditsToRegistry(); });
+  connect(m_dependsOnCombo, &QComboBox::currentIndexChanged, this, [this](int) { commitDetailEditsToRegistry(); });
   depLayout->addWidget(m_dependsOnCombo);
   m_dependentsSummaryLabel = new QLabel(tr("Downstream dependents: none"), depTab);
   depLayout->addWidget(m_dependentsSummaryLabel);
@@ -304,8 +329,17 @@ void ExecutionControlDock::buildDetailCard(QVBoxLayout* parentLayout) {
   buildTimingMetricsTab();
 
   cardLayout->addWidget(m_detailTabs);
-  m_detailCard->setMinimumHeight(200);
+  m_detailCard->setMinimumHeight(isFloating() ? 200 : 120);
   if (parentLayout) parentLayout->addWidget(m_detailCard);
+}
+
+void ExecutionControlDock::syncActionCapabilities() {
+  if (!m_actionPipelineEditor) return;
+  core::execution::SessionRuntimeContext ctx;
+  ctx.backend = m_backendKind;
+  ctx.hasAttachedRankPid = (m_coordinator && m_coordinator->pidForRank(0) > 0);
+  ctx.activeRankCount = m_activeRankCount;
+  m_actionPipelineEditor->applyCapabilities(ctx);
 }
 
 void ExecutionControlDock::rebuildActionPills(const QVector<EventAction>& actions) {
@@ -372,14 +406,14 @@ void ExecutionControlDock::populateDetailCard(const EventPointSpec* spec) {
         m_timepointStartScopeEdit->setText(spec->effectiveStartScope().toDisplayString());
       }
       if (m_timepointStartFileEdit) m_timepointStartFileEdit->setText(spec->file);
-      if (m_timepointStartLineSpin) m_timepointStartLineSpin->setValue(std::max(1, spec->line));
+      if (m_timepointStartLineSpin) m_timepointStartLineSpin->setValue((std::max)(1, spec->line));
       if (m_timepointEndScopeEdit) {
         m_timepointEndScopeEdit->setText(spec->effectiveEndScope().toDisplayString());
       }
       if (m_timepointEndFileEdit) {
         m_timepointEndFileEdit->setText(spec->endFile.trimmed().isEmpty() ? spec->file : spec->endFile);
       }
-      if (m_timepointEndLineSpin) m_timepointEndLineSpin->setValue(std::max(0, spec->endLine));
+      if (m_timepointEndLineSpin) m_timepointEndLineSpin->setValue((std::max)(0, spec->endLine));
     }
   }
   if (m_generalConditionEdit) m_generalConditionEdit->setText(spec->condition);
@@ -411,10 +445,10 @@ void ExecutionControlDock::populateDetailCard(const EventPointSpec* spec) {
   }
 
   if (m_scopeKindCombo && m_scopeSpecEdit) {
+    const bool isAll = (spec->scope.kind == TriggerScopeKind::AllRanks);
     m_scopeKindCombo->setCurrentIndex(static_cast<int>(spec->scope.kind));
-    m_scopeSpecEdit->setText(spec->scope.kind == TriggerScopeKind::AllRanks
-                                 ? QString()
-                                 : spec->scope.toDisplayString());
+    m_scopeSpecEdit->setEnabled(!isAll);
+    m_scopeSpecEdit->setText(isAll ? QString() : spec->scope.toDisplayString());
   }
 
   if (m_actionPipelineEditor) {
@@ -501,45 +535,24 @@ void ExecutionControlDock::commitDetailEditsToRegistry() {
   if (m_groupNameEdit) updated.groupName = m_groupNameEdit->text().trimmed();
 
   if (m_hitPolicyCombo) {
-    const uint32_t n = m_hitThresholdSpin
-                           ? static_cast<uint32_t>(std::max(1, m_hitThresholdSpin->value()))
-                           : 1u;
+    const uint32_t n = m_hitThresholdSpin ? static_cast<uint32_t>((std::max)(1, m_hitThresholdSpin->value())) : 1u;
     switch (m_hitPolicyCombo->currentIndex()) {
-      case 1:
-        updated.hitPolicy = HitPolicy::everyNth(n);
-        break;
-      case 2:
-        updated.hitPolicy = HitPolicy::afterNth(n);
-        break;
-      case 3:
-        updated.hitPolicy = HitPolicy::once();
-        break;
-      default:
-        updated.hitPolicy = HitPolicy::always();
-        break;
+      case 1: updated.hitPolicy = HitPolicy::everyNth(n); break;
+      case 2: updated.hitPolicy = HitPolicy::afterNth(n); break;
+      case 3: updated.hitPolicy = HitPolicy::once(); break;
+      default: updated.hitPolicy = HitPolicy::always(); break;
     }
   }
-
   if (m_scopeKindCombo && m_scopeSpecEdit) {
     const QString rawScope = m_scopeSpecEdit->text().trimmed();
-    if (m_scopeKindCombo->currentIndex() == 0) {
-      updated.scope = TriggerScope::allRanks();
-    } else if (!rawScope.isEmpty()) {
-      updated.scope = TriggerScope::parseSpec(rawScope);
-    }
+    if (m_scopeKindCombo->currentIndex() == 0) updated.scope = TriggerScope::allRanks();
+    else if (!rawScope.isEmpty()) updated.scope = TriggerScope::parseSpec(rawScope);
   }
-
-  if (m_dependsOnCombo) {
-    updated.dependsOnId = m_dependsOnCombo->currentData().toULongLong();
-  }
-
+  if (m_dependsOnCombo) updated.dependsOnId = m_dependsOnCombo->currentData().toULongLong();
   if (m_actionPipelineEditor) {
     SuspendScope sc = SuspendScope::AllRanks;
-    if (m_suspendScopeCombo && m_suspendScopeCombo->currentIndex() == 1) {
-      sc = SuspendScope::TriggeringRank;
-    } else if (m_suspendScopeCombo && m_suspendScopeCombo->currentIndex() == 2) {
-      sc = SuspendScope::CommunicatorRanks;
-    }
+    if (m_suspendScopeCombo && m_suspendScopeCombo->currentIndex() == 1) sc = SuspendScope::TriggeringRank;
+    else if (m_suspendScopeCombo && m_suspendScopeCombo->currentIndex() == 2) sc = SuspendScope::CommunicatorRanks;
     const bool allowSuspend = (!m_suspendScopeCombo || m_suspendScopeCombo->currentIndex() != 3);
     updated.actions = m_actionPipelineEditor->buildActions(sc, allowSuspend);
   }
@@ -574,6 +587,8 @@ void ExecutionControlDock::buildSecondaryPages() {
                               QStringLiteral("SIGUSR2")};
     m_signalTable = new QTableWidget(sigs.size(), 4, v->parentWidget());
     m_signalTable->setObjectName(QStringLiteral("execSignalDispositionTable"));
+    m_signalTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_signalTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_signalTable->setHorizontalHeaderLabels({tr("Signal"), tr("Stop"), tr("Print"), tr("Pass")});
     m_signalTable->verticalHeader()->setVisible(false);
     m_signalTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
@@ -589,10 +604,12 @@ void ExecutionControlDock::buildSecondaryPages() {
       passCb->setChecked(defPass);
       const QString sigName = sigs[r];
       auto dispatchSig = [this, sigName, stopCb, printCb, passCb]() {
-        if (m_coordinator) {
-          m_coordinator->setSignalDisposition(sigName, stopCb->isChecked(), printCb->isChecked(),
-                                              passCb->isChecked());
-        }
+        if (!m_coordinator) return;
+        SignalDispositionFlags flags = SignalDispositionFlag::None;
+        if (stopCb->isChecked()) flags |= SignalDispositionFlag::Stop;
+        if (printCb->isChecked()) flags |= SignalDispositionFlag::Print;
+        if (passCb->isChecked()) flags |= SignalDispositionFlag::Pass;
+        m_coordinator->setSignalDisposition(sigName, flags);
       };
       connect(stopCb, &QCheckBox::toggled, this, [dispatchSig](bool) { dispatchSig(); });
       connect(printCb, &QCheckBox::toggled, this, [dispatchSig](bool) { dispatchSig(); });
@@ -665,8 +682,9 @@ void ExecutionControlDock::buildSecondaryPages() {
 
     m_checkpointsTable = new QTableWidget(0, 5, v->parentWidget());
     m_checkpointsTable->setObjectName(QStringLiteral("execCheckpointsTable"));
-    m_checkpointsTable->setHorizontalHeaderLabels(
-        {tr("ID"), tr("Event"), tr("Rank"), tr("Callsite"), tr("Timestamp")});
+    m_checkpointsTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_checkpointsTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_checkpointsTable->setHorizontalHeaderLabels({tr("ID"), tr("Event"), tr("Rank"), tr("Callsite"), tr("Timestamp")});
     m_checkpointsTable->verticalHeader()->setVisible(false);
     m_checkpointsTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
     v->addWidget(m_checkpointsTable, 1);
@@ -677,9 +695,11 @@ void ExecutionControlDock::buildSecondaryPages() {
   }
 
   // 4. Snapshots
-  if (auto* v = makePage(SidebarCategory::Snapshots,
-                         tr("Stack and memory buffer snapshots captured by `ActionPipeline` on hit."))) {
+  if (auto* v = makePage(SidebarCategory::Snapshots, tr("Stack and memory buffer snapshots captured by `ActionPipeline` on hit."))) {
     m_snapshotsTable = new QTableWidget(0, 4, v->parentWidget());
+    m_snapshotsTable->setObjectName(QStringLiteral("execSnapshotsTable"));
+    m_snapshotsTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_snapshotsTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_snapshotsTable->setHorizontalHeaderLabels({tr("Code"), tr("Rank"), tr("Frames"), tr("Memory Bytes")});
     m_snapshotsTable->verticalHeader()->setVisible(false);
     m_snapshotsTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
@@ -711,47 +731,34 @@ void ExecutionControlDock::buildSecondaryPages() {
   }
 
   // 6. Groups & Presets
-  if (auto* v = makePage(SidebarCategory::GroupsAndPresets,
-                         tr("Manage named event-point groups and export/import TOML or JSON presets."))) {
+  if (auto* v = makePage(SidebarCategory::GroupsAndPresets, tr("Manage named event-point groups and export/import TOML or JSON presets."))) {
     m_groupsSummaryLabel = new QLabel(tr("Active groups: (none)"), v->parentWidget());
-    v->addWidget(m_groupsSummaryLabel);
-    v->addStretch(1);
+    v->addWidget(m_groupsSummaryLabel); v->addStretch(1);
   }
-
-  // 7. Defaults
-  if (auto* v = makePage(SidebarCategory::Defaults,
-                         tr("Default creation settings for new breakpoints, watchpoints, and tracepoints."))) {
+  if (auto* v = makePage(SidebarCategory::Defaults, tr("Default creation settings for new breakpoints, watchpoints, and tracepoints."))) {
     auto* defScope = new QComboBox(v->parentWidget());
     defScope->addItems({tr("Suspend all ranks"), tr("Suspend triggering rank only")});
+    QSettings ini(core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+    defScope->setCurrentIndex(std::clamp(ini.value(QStringLiteral("execution_control/default_suspend_scope"), 0).toInt(), 0, 1));
+    connect(defScope, &QComboBox::currentIndexChanged, this, [](int idx) {
+      QSettings s(core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+      s.setValue(QStringLiteral("execution_control/default_suspend_scope"), std::clamp(idx, 0, 1));
+    });
     v->addWidget(new QLabel(tr("Default breakpoint suspend scope:"), v->parentWidget()));
-    v->addWidget(defScope);
-    v->addStretch(1);
+    v->addWidget(defScope); v->addStretch(1);
   }
 }
 
 void ExecutionControlDock::refreshSecondaryPages() {
   if (m_checkpointSafetyBadge && m_checkpointSafetySummary) {
-    const qint64 pid = m_coordinator ? m_coordinator->pidForRank(0) : 0;
-    const auto rep = inspectProcessCheckpointSafety(pid);
-    m_checkpointSafetyBadge->setText(rep.badgeText);
-    m_checkpointSafetySummary->setText(rep.summary);
+    const auto rep = inspectProcessCheckpointSafety(m_coordinator ? m_coordinator->pidForRank(0) : 0);
+    m_checkpointSafetyBadge->setText(rep.badgeText); m_checkpointSafetySummary->setText(rep.summary);
     const auto pal = core::managers::ThemeManager::activePalette();
-    QString bg = pal.surfaceHex;
-    QString fg = pal.mutedTextHex;
-    if (rep.level == SafetyLevel::Safe) {
-      bg = pal.successBgHex;
-      fg = pal.successHex;
-    } else if (rep.level == SafetyLevel::Warning) {
-      bg = pal.warningBgHex;
-      fg = pal.warningHex;
-    } else if (rep.level == SafetyLevel::BlockedOrUnsafe) {
-      bg = pal.errorBgHex;
-      fg = pal.errorHex;
-    }
-    m_checkpointSafetyBadge->setStyleSheet(
-        QStringLiteral("background: %1; color: %2; border: 1px solid %3; border-radius: 4px; "
-                       "padding: 2px 8px; font-weight: 700;")
-            .arg(bg, fg, pal.borderHex));
+    QString bg = pal.surfaceHex, fg = pal.mutedTextHex;
+    if (rep.level == SafetyLevel::Safe) { bg = pal.successBgHex; fg = pal.successHex; }
+    else if (rep.level == SafetyLevel::Warning) { bg = pal.warningBgHex; fg = pal.warningHex; }
+    else if (rep.level == SafetyLevel::BlockedOrUnsafe) { bg = pal.errorBgHex; fg = pal.errorHex; }
+    m_checkpointSafetyBadge->setStyleSheet(QStringLiteral("background: %1; color: %2; border: 1px solid %3; border-radius: 4px; padding: 2px 8px; font-weight: 700;").arg(bg, fg, pal.borderHex));
   }
   if (m_checkpointsTable && m_checkpointManager) {
     const auto ckpts = m_checkpointManager->records();
@@ -761,26 +768,15 @@ void ExecutionControlDock::refreshSecondaryPages() {
       m_checkpointsTable->setItem(i, 1, new QTableWidgetItem(ckpts[i].eventPointCode));
       m_checkpointsTable->setItem(i, 2, new QTableWidgetItem(QString::number(ckpts[i].rank)));
       m_checkpointsTable->setItem(i, 3, new QTableWidgetItem(ckpts[i].callsite));
-      m_checkpointsTable->setItem(
-          i, 4,
-          new QTableWidgetItem(
-              QDateTime::fromMSecsSinceEpoch(ckpts[i].timestampMs).toString(QStringLiteral("HH:mm:ss"))));
+      m_checkpointsTable->setItem(i, 4, new QTableWidgetItem(QDateTime::fromMSecsSinceEpoch(ckpts[i].timestampMs).toString(QStringLiteral("HH:mm:ss"))));
     }
-    if (m_checkpointRetentionSpin) {
-      m_checkpointRetentionSpin->blockSignals(true);
-      m_checkpointRetentionSpin->setValue(m_checkpointManager->maxRetainedPerRank());
-      m_checkpointRetentionSpin->blockSignals(false);
-    }
+    if (m_checkpointRetentionSpin) { QSignalBlocker sb(m_checkpointRetentionSpin); m_checkpointRetentionSpin->setValue(m_checkpointManager->maxRetainedPerRank()); }
   }
   if (m_groupsSummaryLabel && m_registry) {
     QSet<QString> groups;
-    for (const auto& ep : m_registry->allEventPoints()) {
-      if (!ep.groupName.trimmed().isEmpty()) groups.insert(ep.groupName.trimmed());
-    }
-    const QStringList sorted(groups.begin(), groups.end());
-    m_groupsSummaryLabel->setText(
-        sorted.isEmpty() ? tr("Active groups: (none)")
-                         : tr("Active groups: %1").arg(sorted.join(QStringLiteral(", "))));
+    for (const auto& ep : m_registry->allEventPoints()) if (!ep.groupName.trimmed().isEmpty()) groups.insert(ep.groupName.trimmed());
+    QStringList sorted(groups.begin(), groups.end()); sorted.sort(Qt::CaseInsensitive);
+    m_groupsSummaryLabel->setText(sorted.isEmpty() ? tr("Active groups: (none)") : tr("Active groups: %1").arg(sorted.join(QStringLiteral(", "))));
   }
   if (!m_historyStore) return;
   refreshHitHistoryTable();

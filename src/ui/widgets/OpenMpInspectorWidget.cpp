@@ -11,6 +11,7 @@
 #include <QColor>
 #include <QFileInfo>
 #include <QFont>
+#include <QFontMetrics>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -33,7 +34,7 @@ constexpr int kLineRole = Qt::UserRole + 3;
 constexpr int kAddrRole = Qt::UserRole + 4;
 constexpr int kTeamIdRole = Qt::UserRole + 5;
 
-enum ItemKind {
+enum ItemKind : int {
     KindRegion = 1,
     KindTeam = 2,
     KindThread = 3,
@@ -56,9 +57,8 @@ void OpenMpInspectorWidget::setupUi() {
 
     m_headerBar = new QWidget(this);
     m_headerBar->setObjectName(QStringLiteral("openMpHeaderBar"));
-    m_headerBar->setFixedHeight(26);
     auto* hdrLay = new QHBoxLayout(m_headerBar);
-    hdrLay->setContentsMargins(6, 1, 6, 1);
+    hdrLay->setContentsMargins(6, 2, 6, 2);
     hdrLay->setSpacing(6);
 
     auto* titleLbl = new QLabel(tr("OPENMP INSPECTOR"), m_headerBar);
@@ -68,12 +68,10 @@ void OpenMpInspectorWidget::setupUi() {
 
     m_focusThreadBtn = new QPushButton(tr("Focus Team Thread"), m_headerBar);
     m_focusThreadBtn->setObjectName(QStringLiteral("openMpFocusThreadBtn"));
-    m_focusThreadBtn->setFixedHeight(22);
     m_focusThreadBtn->setToolTip(tr("Switch debugger context to the selected OpenMP thread"));
 
     m_syncTeamBtn = new QPushButton(tr("Sync Team Threads"), m_headerBar);
     m_syncTeamBtn->setObjectName(QStringLiteral("openMpSyncTeamBtn"));
-    m_syncTeamBtn->setFixedHeight(22);
     m_syncTeamBtn->setToolTip(tr("Align OpenMP team threads (unlock scheduler-locking and focus team master)"));
 
     hdrLay->addWidget(titleLbl);
@@ -135,14 +133,14 @@ void OpenMpInspectorWidget::setupUi() {
 
     connect(m_focusThreadBtn, &QPushButton::clicked, this, &OpenMpInspectorWidget::onFocusSelectedThreadClicked);
     connect(m_syncTeamBtn, &QPushButton::clicked, this, &OpenMpInspectorWidget::onSyncTeamClicked);
-    connect(m_regionTree, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* item, int) {
+    connect(m_regionTree, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item, int) {
         if (!item || item->data(0, kItemKindRole).toInt() != KindThread) return;
         emit focusThreadRequested(item->data(0, kThreadIdRole).toInt(),
                                   item->data(0, kFileRole).toString(),
                                   item->data(0, kLineRole).toInt(),
                                   item->data(0, kAddrRole).toULongLong());
     });
-    connect(m_taskTree, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* item, int) {
+    connect(m_taskTree, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item, int) {
         if (!item || item->data(0, kItemKindRole).toInt() != KindTaskFrame) return;
         emit taskCreationFrameActivated(item->data(0, kFileRole).toString(),
                                         item->data(0, kLineRole).toInt(),
@@ -152,7 +150,7 @@ void OpenMpInspectorWidget::setupUi() {
 
 void OpenMpInspectorWidget::updateFromDebuggerThreads(
     const QVector<ThreadEntry>& threads,
-    const QMap<int, QVector<StackFrameEntry>>& perThreadStacks,
+    const QHash<int, QVector<StackFrameEntry>>& perThreadStacks,
     bool targetHasOpenMpRuntime,
     const QStringList& loadedLibraries) {
     displaySnapshot(
@@ -198,8 +196,19 @@ void OpenMpInspectorWidget::displaySnapshot(const gridlock::core::hpc::OmpdSnaps
             m_statusBadge->setToolTip(snapshot.statusMessage);
         }
     }
-    if (m_focusThreadBtn) m_focusThreadBtn->setEnabled(!snapshot.regions.isEmpty());
-    if (m_syncTeamBtn) m_syncTeamBtn->setEnabled(!snapshot.regions.isEmpty());
+    const bool hasRegions = !snapshot.regions.isEmpty();
+    if (m_focusThreadBtn) {
+        m_focusThreadBtn->setEnabled(hasRegions);
+        m_focusThreadBtn->setToolTip(
+            hasRegions ? tr("Switch debugger context to the selected OpenMP thread")
+                       : tr("Disabled: no active OpenMP parallel region or team detected"));
+    }
+    if (m_syncTeamBtn) {
+        m_syncTeamBtn->setEnabled(hasRegions);
+        m_syncTeamBtn->setToolTip(
+            hasRegions ? tr("Align OpenMP team threads (unlock scheduler-locking and focus team master)")
+                       : tr("Disabled: no active OpenMP parallel region or team detected"));
+    }
 
     if (m_regionTree) {
         const QSignalBlocker sb(m_regionTree);
@@ -240,7 +249,7 @@ void OpenMpInspectorWidget::displaySnapshot(const gridlock::core::hpc::OmpdSnaps
                     thItem->setText(2, th.barrierLabel.isEmpty() ? badge : QStringLiteral("%1: %2").arg(badge, th.barrierLabel));
                     const QString base = th.sourceFile.isEmpty() ? QString() : QFileInfo(th.sourceFile).fileName();
                     thItem->setText(3, (!base.isEmpty() && th.sourceLine > 0)
-                                           ? QStringLiteral("%1:%2").arg(base).arg(th.sourceLine)
+                                           ? QStringLiteral("%1:%2").arg(base, QString::number(th.sourceLine))
                                            : base);
                     thItem->setData(0, kItemKindRole, KindThread);
                     thItem->setData(0, kThreadIdRole, th.debuggerThreadId);
@@ -326,20 +335,32 @@ void OpenMpInspectorWidget::onSyncTeamClicked() {
 
 void OpenMpInspectorWidget::reloadStyle() {
     const auto pal = gridlock::core::ThemeManager::activePalette();
+    const QFont uiF = gridlock::core::ThemeManager::uiFont();
+    const QFont codeF = gridlock::core::ThemeManager::codeFont();
+    const int ctrlH = (std::max)(22, QFontMetrics(uiF).height() + 6);
+    const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
+    const QString codeStack = gridlock::core::ThemeManager::codeFontCssStack();
+    const QString uiPt = QString::number(uiF.pointSizeF(), 'g', 4);
+    const QString codePt = QString::number(codeF.pointSizeF(), 'g', 4);
+    if (m_headerBar) m_headerBar->setMinimumHeight(ctrlH + 4);
+    if (m_focusThreadBtn) m_focusThreadBtn->setMinimumHeight(ctrlH);
+    if (m_syncTeamBtn) m_syncTeamBtn->setMinimumHeight(ctrlH);
 
     setStyleSheet(QStringLiteral(
-        "#openMpHeaderBar { background-color: %1; border-bottom: 1px solid %2; } "
-        "#openMpTitleLabel { color: %3; font-size: 8.5pt; font-weight: 700; background: transparent; } "
-        "#openMpStatusBadge { color: %5; font-size: 8.5pt; font-weight: 600; background: transparent; } "
+        "#openMpHeaderBar { background-color: %1; border-bottom: 1px solid %2; font-family: %8; } "
+        "#openMpTitleLabel { color: %3; font-family: %8; font-size: %10pt; font-weight: 700; background: transparent; } "
+        "#openMpStatusBadge { color: %5; font-family: %8; font-size: %10pt; font-weight: 600; background: transparent; } "
         "QPushButton#openMpFocusThreadBtn, QPushButton#openMpSyncTeamBtn { background-color: %4; color: %3; "
-        "border: 1px solid %2; border-radius: 3px; padding: 1px 8px; font-size: 8.5pt; font-weight: 600; } "
+        "border: 1px solid %2; border-radius: 3px; padding: 2px 8px; font-family: %8; font-size: %10pt; font-weight: 600; } "
         "QPushButton#openMpFocusThreadBtn:hover, QPushButton#openMpSyncTeamBtn:hover { border-color: %5; } "
+        "QPushButton#openMpFocusThreadBtn:disabled, QPushButton#openMpSyncTeamBtn:disabled { background-color: %12; color: %13; border-color: %2; } "
         "QTreeWidget#openMpRegionTree, QTreeWidget#openMpTaskTree { background-color: %4; alternate-background-color: %6; "
-        "color: %3; border: none; font-family: 'JetBrains Mono', monospace; font-size: 9pt; } "
+        "color: %3; border: none; font-family: %9; font-size: %11pt; } "
         "QTreeWidget#openMpRegionTree::item:selected, QTreeWidget#openMpTaskTree::item:selected { background-color: %5; color: %7; } "
         "QHeaderView::section { background-color: %1; color: %3; border: none; border-right: 1px solid %2; "
-        "border-bottom: 1px solid %2; padding: 3px 6px; font-size: 8.5pt; font-weight: 600; }")
-        .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex, pal.altRowHex, pal.accentTextHex));
+        "border-bottom: 1px solid %2; padding: 3px 6px; font-family: %8; font-size: %10pt; font-weight: 600; }")
+        .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex, pal.altRowHex, pal.accentTextHex,
+             uiStack, codeStack, uiPt, codePt, pal.disabledBgHex, pal.disabledTextHex));
     displaySnapshot(m_snapshot);
 }
 

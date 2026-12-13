@@ -120,7 +120,7 @@ DifferentialGrid::DifferentialGrid(QWidget *parent) : QTableWidget(parent) {
         const int col = horizontalHeader()->logicalIndexAt(pos);
         showWatchContextMenu(-1, col >= 0 ? col : currentColumn(), horizontalHeader()->mapToGlobal(pos));
     });
-    connect(this, &QTableWidget::cellDoubleClicked, this, [this](int row, int col) {
+    connect(this, &QTableWidget::cellActivated, this, [this](int row, int col) {
         if (row >= 1 && col >= 1) showGridFullValueDialog(this, row, col);
     });
 
@@ -232,7 +232,7 @@ void DifferentialGrid::rebuildColumnIndexMap() {
 }
 
 void DifferentialGrid::setVariableData(int rankId, const QHash<QString, QString>& variables) {
-    if (variables.isEmpty()) return;
+    if (rankId < 0 || variables.isEmpty()) return;
     const bool prevUpdates = updatesEnabled();
     setUpdatesEnabled(false);
     for (auto it = variables.constBegin(); it != variables.constEnd(); ++it) {
@@ -320,7 +320,7 @@ void DifferentialGrid::clearWatches() {
 }
 
 void DifferentialGrid::resetWatchValues(int rankCount) {
-    const int cleanRanks = std::max(0, rankCount);
+    const int cleanRanks = (std::max)(0, rankCount);
     const bool prevSignals = blockSignals(true);
     const bool prevUpdates = updatesEnabled();
     setUpdatesEnabled(false);
@@ -350,15 +350,16 @@ void DifferentialGrid::styleCellForColumn(int row, int col, const QString& varNa
                                           double rank0Num, const QColor& divFg) {
     QTableWidgetItem* it = item(row, col);
     if (!it) return;
+    const auto pal = gridlock::core::ThemeManager::activePalette();
     const QString val = it->text();
     const bool hasDivergence = (stats.valueCounts.size() > 1);
     const bool divergent = (val != QLatin1String("-") && val != stats.majorityStr && hasDivergence);
     if (divergent) {
-        it->setBackground(QColor(255, 200, 200));
+        it->setBackground(QColor(pal.errorBgHex));
         it->setForeground(divFg);
     } else {
         it->setBackground(QBrush());
-        it->setForeground(val == QLatin1String("<Out of Scope>") ? QBrush(Qt::gray) : QBrush());
+        it->setForeground(val == QLatin1String("<Out of Scope>") ? QBrush(QColor(pal.mutedTextHex)) : QBrush());
     }
     QString tip = QStringLiteral("Rank %1: %2 = %3").arg(row - 1).arg(varName, val);
     double curNum = 0.0;
@@ -376,6 +377,7 @@ void DifferentialGrid::styleCellForColumn(int row, int col, const QString& varNa
 }
 
 void DifferentialGrid::updateVariableDisplay(int rankId, const QString& varName, const QString& value) {
+    if (rankId < 0) return;
     horizontalHeader()->setVisible(true);
     verticalHeader()->setVisible(true);
     const int targetRow = rankId + 1;
@@ -435,24 +437,21 @@ void DifferentialGrid::updateVariableDisplay(int rankId, const QString& varName,
             }
         }
         if (value != QLatin1String("-")) {
-            const int newCount = ++stats.valueCounts[value];
-            if (newCount > stats.maxCount || stats.majorityStr.isEmpty()) {
-                stats.maxCount = newCount;
-                stats.majorityStr = value;
-            }
-        }
-        if (oldVal == stats.majorityStr && oldVal != value) {
-            // Recompute majority over distinct value buckets in O(distinct values).
-            stats.majorityStr.clear();
-            stats.maxCount = 0;
-            for (auto it = stats.valueCounts.constBegin(); it != stats.valueCounts.constEnd(); ++it) {
-                if (it.value() > stats.maxCount) {
-                    stats.maxCount = it.value();
-                    stats.majorityStr = it.key();
-                }
-            }
+            ++stats.valueCounts[value];
         }
         if (targetRow == 1) stats.rank0Str = value;
+        stats.majorityStr.clear();
+        stats.maxCount = 0;
+        for (auto it = stats.valueCounts.constBegin(); it != stats.valueCounts.constEnd(); ++it) {
+            const bool better = (it.value() > stats.maxCount) ||
+                                (it.value() == stats.maxCount &&
+                                 (it.key() == stats.rank0Str ||
+                                  (stats.majorityStr != stats.rank0Str && it.key() < stats.majorityStr)));
+            if (better) {
+                stats.maxCount = it.value();
+                stats.majorityStr = it.key();
+            }
+        }
     }
 
     const bool nowDivergence = (stats.valueCounts.size() > 1);
@@ -462,8 +461,8 @@ void DifferentialGrid::updateVariableDisplay(int rankId, const QString& varName,
     if (columnWideChange) {
         updateColumnHighlights(col);
     } else {
-        const bool isDark = gridlock::core::ThemeManager::instance().isDarkMode();
-        const QColor divFg = isDark ? QColor(0x24, 0x0b, 0x0e) : QColor(0x6e, 0x11, 0x16);
+        const auto pal = gridlock::core::ThemeManager::activePalette();
+        const QColor divFg(pal.errorHex);
         double rank0Num = 0.0;
         const bool hasRank0Num = (stats.rank0Str != QLatin1String("-")) && parseLeadingNumber(stats.rank0Str, &rank0Num);
         styleCellForColumn(targetRow, col, varName, stats, hasRank0Num, rank0Num, divFg);
@@ -475,24 +474,30 @@ void DifferentialGrid::updateColumnHighlights(int col) {
     if (col < 1 || col >= columnCount()) return;
     ensureColumnStatsCapacity(columnCount());
     const bool prevSignals = blockSignals(true);
-    const bool isDark = gridlock::core::ThemeManager::instance().isDarkMode();
-    const QColor divFg = isDark ? QColor(0x24, 0x0b, 0x0e) : QColor(0x6e, 0x11, 0x16);
+    const auto pal = gridlock::core::ThemeManager::activePalette();
+    const QColor divFg(pal.errorHex);
     const QString varName = horizontalHeaderItem(col) ? horizontalHeaderItem(col)->text() : QString();
 
     ColumnStats& stats = m_columnStats[col];
     stats.valueCounts.clear();
     stats.majorityStr.clear();
     stats.maxCount = 0;
+    stats.rank0Str = (rowCount() > 1 && item(1, col)) ? item(1, col)->text() : QString();
     for (int row = 1; row < rowCount(); ++row) {
         if (const QTableWidgetItem* it = item(row, col); it && it->text() != QLatin1String("-")) {
-            const int cnt = ++stats.valueCounts[it->text()];
-            if (cnt > stats.maxCount) {
-                stats.maxCount = cnt;
-                stats.majorityStr = it->text();
-            }
+            ++stats.valueCounts[it->text()];
         }
     }
-    stats.rank0Str = (rowCount() > 1 && item(1, col)) ? item(1, col)->text() : QString();
+    for (auto it = stats.valueCounts.constBegin(); it != stats.valueCounts.constEnd(); ++it) {
+        const bool better = (it.value() > stats.maxCount) ||
+                            (it.value() == stats.maxCount &&
+                             (it.key() == stats.rank0Str ||
+                              (stats.majorityStr != stats.rank0Str && it.key() < stats.majorityStr)));
+        if (better) {
+            stats.maxCount = it.value();
+            stats.majorityStr = it.key();
+        }
+    }
     double rank0Num = 0.0;
     const bool hasRank0Num = (stats.rank0Str != QLatin1String("-")) && parseLeadingNumber(stats.rank0Str, &rank0Num);
 
@@ -527,7 +532,7 @@ void DifferentialGrid::reloadStyle() {
     const QColor canvasColor(pal.canvasHex);
     const QColor headerColor(pal.headerHex);
     const QColor textColor(pal.textHex);
-    const QColor altColor = pal.isDark ? QColor(0x18, 0x1b, 0x20) : QColor(0xf5, 0xef, 0xdc);
+    const QColor altColor(pal.altRowHex);
 
     QPalette p = palette();
     p.setColor(QPalette::Base, canvasColor);

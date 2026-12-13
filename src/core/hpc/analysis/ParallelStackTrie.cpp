@@ -16,21 +16,17 @@ namespace gridlock::core::hpc {
 
 namespace {
 
-bool isExitedState(const QString& state) {
-    const QString up = state.trimmed().toUpper();
-    return up.contains(QStringLiteral("EXIT")) || up.contains(QStringLiteral("TERMINAT"));
+bool isExitedState(gridlock::RankExecutionState state) noexcept {
+    return state == gridlock::RankExecutionState::Exited;
 }
 
-bool isStoppedState(const QString& state) {
-    const QString up = state.trimmed().toUpper();
-    return up.contains(QStringLiteral("STOP")) || up.contains(QStringLiteral("PAUS")) ||
-           up.contains(QStringLiteral("BREAK")) || up.contains(QStringLiteral("SIGNAL"));
+bool isStoppedState(gridlock::RankExecutionState state) noexcept {
+    return state == gridlock::RankExecutionState::Stopped;
 }
 
-bool isDivergedOrDeadlockedState(const QString& state) {
-    const QString up = state.trimmed().toUpper();
-    return up.contains(QStringLiteral("DIVERG")) || up.contains(QStringLiteral("DEADLOCK")) ||
-           up.contains(QStringLiteral("STALL"));
+bool isDivergedOrDeadlockedState(gridlock::RankExecutionState state) noexcept {
+    return state == gridlock::RankExecutionState::Diverged ||
+           state == gridlock::RankExecutionState::Deadlock;
 }
 
 QString frameMergeKey(const StackFrameEntry& f, StackGroupingMode mode) {
@@ -40,7 +36,7 @@ QString frameMergeKey(const StackFrameEntry& f, StackGroupingMode mode) {
     }
     const QString base = f.file.trimmed().isEmpty() ? QString() : QFileInfo(f.file).fileName();
     if (!base.isEmpty() && f.line > 0) {
-        return QStringLiteral("%1|%2:%3").arg(fn, base).arg(f.line);
+        return QStringLiteral("%1|%2:%3").arg(fn, base, QString::number(f.line));
     }
     if (!base.isEmpty()) {
         return QStringLiteral("%1|%2").arg(fn, base);
@@ -104,7 +100,7 @@ int ParallelStackTrie::activeRankCount() const {
 }
 
 std::shared_ptr<ParallelStackNode> ParallelStackTrie::buildMergedTree(int* outTotalRanks) const {
-    QMap<int, QVector<StackFrameEntry>> snapshot;
+    QHash<int, QVector<StackFrameEntry>> snapshot;
     StackGroupingMode mode = StackGroupingMode::FunctionAndLocation;
     {
         QMutexLocker locker(&m_mutex);
@@ -207,8 +203,8 @@ QSet<int> ParallelStackTrie::parseRankSubset(const QString& spec, int totalRanks
             const int a = tok.left(dashIdx).trimmed().toInt(&okA);
             const int b = tok.mid(dashIdx + 1).trimmed().toInt(&okB);
             if (!okA || !okB) continue;
-            const int lo = std::max(0, std::min(a, b));
-            const int hi = std::min(totalRanks - 1, std::max(a, b));
+            const int lo = (std::max)(0, (std::min)(a, b));
+            const int hi = (std::min)(totalRanks - 1, (std::max)(a, b));
             for (int r = lo; r <= hi; ++r) out.insert(r);
         } else {
             bool ok = false;
@@ -288,7 +284,9 @@ QSet<int> RankSubGroupResolver::resolveRanks(RankSubGroupKind kind,
             QString majorityKey;
             int majorityCount = 0;
             for (auto it = pcHistogram.constBegin(); it != pcHistogram.constEnd(); ++it) {
-                if (it.value() > majorityCount) {
+                if (it.value() > majorityCount ||
+                    (it.value() == majorityCount &&
+                     (majorityKey.isEmpty() || it.key() < majorityKey))) {
                     majorityCount = it.value();
                     majorityKey = it.key();
                 }
@@ -318,7 +316,7 @@ QSet<int> RankSubGroupResolver::resolveRanks(RankSubGroupKind kind,
 QString RankSubGroupResolver::displayLabel(RankSubGroupKind kind, int focusedRank, const QString& customSpec) {
     switch (kind) {
         case RankSubGroupKind::AllRanks: return QStringLiteral("All Ranks");
-        case RankSubGroupKind::FocusedRank: return QStringLiteral("Rank %1").arg(std::max(0, focusedRank));
+        case RankSubGroupKind::FocusedRank: return QStringLiteral("Rank %1").arg((std::max)(0, focusedRank));
         case RankSubGroupKind::Root: return QStringLiteral("Root (Rank 0)");
         case RankSubGroupKind::Workers: return QStringLiteral("Workers (1..N-1)");
         case RankSubGroupKind::Stopped: return QStringLiteral("Stopped");

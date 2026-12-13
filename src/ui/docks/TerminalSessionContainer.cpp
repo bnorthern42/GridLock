@@ -15,6 +15,7 @@
 #include <QInputDialog>
 #include <QKeyEvent>
 #include <QMenu>
+#include <QPointer>
 #include <QResizeEvent>
 #include <QShowEvent>
 #include <QTabBar>
@@ -52,9 +53,10 @@ TerminalSessionContainer::TerminalSessionContainer(QWidget* parent)
         connect(bar, &QWidget::customContextMenuRequested, this, [this, bar](const QPoint& pos) {
             const int tabIdx = bar->tabAt(pos);
             if (tabIdx < 0) return;
-            QMenu* menu = createTabContextMenu(tabIdx, this);
+            QPointer<QMenu> menu(createTabContextMenu(tabIdx, this));
+            if (!menu) return;
             menu->exec(bar->mapToGlobal(pos));
-            delete menu;
+            if (menu) menu->deleteLater();
         });
         bar->installEventFilter(this);
     }
@@ -431,10 +433,9 @@ void TerminalSessionContainer::syncTabBarGeometry() {
     if (!m_tabWidget) return;
     if (QTabBar* bar = m_tabWidget->tabBar()) {
         const int cornerW = m_newTabBtn ? m_newTabBtn->width() : 28;
-        const int targetW = std::max(0, width() - cornerW - 2);
-        if (targetW > 0) {
-            bar->setMinimumWidth(targetW);
-        }
+        const int targetW = (std::max)(0, width() - cornerW - 2);
+        bar->setMinimumWidth(0);
+        bar->setMaximumWidth(targetW > 0 ? targetW : QWIDGETSIZE_MAX);
     }
 }
 

@@ -55,7 +55,7 @@ bool isWorldWritablePosix(const QString& path) {
 LoadedPluginInfo makeStatusInfo(const QString& id, const QString& name, const QString& path,
                                 const QString& sha256Hex, PluginScope scope, bool trusted,
                                 const QString& error = QString()) {
-  LoadedPluginInfo info{};
+  LoadedPluginInfo info = {};
   info.id = id; info.name = name; info.libraryPath = path; info.sha256Hex = sha256Hex;
   info.scope = scope; info.trusted = trusted; info.enabled = false; info.errorMessage = error;
   return info;
@@ -198,7 +198,7 @@ void PluginManager::setCoordinator(gridlock::GdbRankCoordinator* coordinator) {
              int line, const QString& func, uint64_t pc) {
         const QByteArray reasonUtf8 = reason.isEmpty() ? QByteArrayLiteral("stopped") : reason.toUtf8();
         const QByteArray fileUtf8 = file.toUtf8(), funcUtf8 = func.toUtf8();
-        GridLockStopInfo info{};
+        GridLockStopInfo info = {};
         info.struct_size = static_cast<uint32_t>(sizeof(GridLockStopInfo));
         info.abi_major = GRIDLOCK_PLUGIN_ABI_MAJOR; info.abi_minor = GRIDLOCK_PLUGIN_ABI_MINOR;
         info.rank = static_cast<int32_t>(rankId);
@@ -231,7 +231,7 @@ QString PluginManager::computeFileSha256Hex(const QString& filePath) {
 }
 
 QStringList PluginManager::searchDirectories() const {
-  QStringList dirs{QDir::cleanPath(ConfigManager::configDirectory() + QStringLiteral("/plugins"))};
+  QStringList dirs = {QDir::cleanPath(ConfigManager::configDirectory() + QStringLiteral("/plugins"))};
   const QString wsRoot = ConfigManager::instance().workspacePath().trimmed();
   if (!wsRoot.isEmpty()) {
     const QString wsPlugins = QDir::cleanPath(wsRoot + QStringLiteral("/.gridlock/plugins"));
@@ -354,18 +354,21 @@ bool PluginManager::hasGnuUniqueSymbols(const QString& canonicalSoPath) {
   const size_t len = static_cast<size_t>(buf.size());
   if (len < sizeof(Elf64_Ehdr) || std::memcmp(raw, ELFMAG, SELFMAG) != 0) return false;
   if (raw[EI_CLASS] == ELFCLASS64 && raw[EI_DATA] == ELFDATA2LSB) {
-    Elf64_Ehdr eh{};
+    Elf64_Ehdr eh = {};
     std::memcpy(&eh, raw, sizeof(eh));
-    if (eh.e_shoff == 0 || eh.e_shentsize < sizeof(Elf64_Shdr) ||
-        eh.e_shoff + static_cast<uint64_t>(eh.e_shnum) * eh.e_shentsize > len) return false;
+    if (eh.e_shoff == 0 || eh.e_shentsize < sizeof(Elf64_Shdr) || eh.e_shoff > len ||
+        static_cast<uint64_t>(eh.e_shnum) * eh.e_shentsize > len - eh.e_shoff) return false;
     for (uint16_t i = 0; i < eh.e_shnum; ++i) {
-      Elf64_Shdr sh{};
+      Elf64_Shdr sh = {};
       std::memcpy(&sh, raw + eh.e_shoff + static_cast<size_t>(i) * eh.e_shentsize, sizeof(sh));
-      if (sh.sh_type != SHT_DYNSYM || sh.sh_entsize < sizeof(Elf64_Sym) || sh.sh_offset + sh.sh_size > len) continue;
-      for (uint64_t off = 0; off + sizeof(Elf64_Sym) <= sh.sh_size; off += sh.sh_entsize) {
-        Elf64_Sym sym{};
+      if (sh.sh_type != SHT_DYNSYM || sh.sh_entsize < sizeof(Elf64_Sym) ||
+          sh.sh_offset > len || sh.sh_size > len - sh.sh_offset) continue;
+      for (uint64_t off = 0; off <= sh.sh_size && (sh.sh_size - off) >= sizeof(Elf64_Sym);) {
+        Elf64_Sym sym = {};
         std::memcpy(&sym, raw + sh.sh_offset + off, sizeof(sym));
         if (sym.st_shndx != SHN_UNDEF && ELF64_ST_BIND(sym.st_info) == STB_GNU_UNIQUE) return true;
+        if (sh.sh_size - off < sh.sh_entsize) break;
+        off += sh.sh_entsize;
       }
     }
   }
@@ -431,7 +434,7 @@ bool PluginManager::loadPluginInternal(const QString& libraryPath, PluginScope s
   const QString sha256Hex = computeFileSha256Hex(canonical);
   auto& cfg = ConfigManager::instance();
   const bool isTrusted = (scope == PluginScope::UserGlobal) || cfg.isWorkspacePluginTrusted(canonical, sha256Hex);
-  LoadedPluginInfo cached{};
+  LoadedPluginInfo cached = {};
   const bool hasCached = lookupCachedMetadata(canonical, &cached);
 
   if (scope == PluginScope::Workspace && !isTrusted) {
@@ -484,7 +487,7 @@ bool PluginManager::loadPluginInternal(const QString& libraryPath, PluginScope s
   }
 
   const uint32_t numericId = m_nextNumericPluginId++;
-  gridlock_plugin_descriptor_t desc{};
+  gridlock_plugin_descriptor_t desc = {};
   desc.api_version = GRIDLOCK_PLUGIN_API_VERSION;
   desc.struct_size = static_cast<uint32_t>(sizeof(gridlock_plugin_descriptor_t));
   auto bindingCtx = std::make_unique<PluginBindingContext>();
@@ -633,7 +636,8 @@ bool PluginManager::setPluginEnabled(const QString& pluginId, bool enabled) {
         break;
       }
     }
-    info->enabled = false; emit pluginsChanged();
+    if (auto* refreshed = findInfoById(m_pluginInfos, trimmed); refreshed != nullptr) refreshed->enabled = false;
+    emit pluginsChanged();
     return true;
   }
   if (info->scope == PluginScope::Workspace && !info->trusted) return false;
@@ -715,8 +719,13 @@ void PluginManager::notifySessionStarted(int32_t rankCount) {
 }
 
 void PluginManager::notifyRankStopped(const GridLockStopInfo& stopInfo) {
-  PendingStopEvent ev{stopInfo.reserved_flags, stopInfo.rank, stopInfo.thread_id, stopInfo.line,
-                      stopInfo.frame_level, stopInfo.pc_address, {}, {}, {}, false, false, false};
+  PendingStopEvent ev;
+  ev.reservedFlags = stopInfo.reserved_flags;
+  ev.rank = stopInfo.rank;
+  ev.threadId = stopInfo.thread_id;
+  ev.line = stopInfo.line;
+  ev.frameLevel = stopInfo.frame_level;
+  ev.pcAddress = stopInfo.pc_address;
   if (stopInfo.reason_utf8 != nullptr) { ev.reasonUtf8 = QByteArray(stopInfo.reason_utf8); ev.hasReason = true; }
   if (stopInfo.file_utf8 != nullptr) { ev.fileUtf8 = QByteArray(stopInfo.file_utf8); ev.hasFile = true; }
   if (stopInfo.function_utf8 != nullptr) { ev.functionUtf8 = QByteArray(stopInfo.function_utf8); ev.hasFunction = true; }
@@ -727,7 +736,7 @@ void PluginManager::notifyRankStopped(const GridLockStopInfo& stopInfo) {
   ScopedCallbackDepth guard(this);
   while (!m_pendingStops.isEmpty() && !m_pendingUnloadAll && !m_pendingDiscoverAndLoad) {
     const PendingStopEvent cur = m_pendingStops.dequeue();
-    GridLockStopInfo info{static_cast<uint32_t>(sizeof(GridLockStopInfo)), GRIDLOCK_PLUGIN_ABI_MAJOR,
+    GridLockStopInfo info = {static_cast<uint32_t>(sizeof(GridLockStopInfo)), GRIDLOCK_PLUGIN_ABI_MAJOR,
                           GRIDLOCK_PLUGIN_ABI_MINOR, cur.reservedFlags, cur.rank, cur.threadId,
                           cur.line, cur.frameLevel, cur.pcAddress,
                           cur.hasReason ? cur.reasonUtf8.constData() : nullptr,
@@ -742,7 +751,7 @@ void PluginManager::notifyRankStopped(const GridLockStopInfo& stopInfo) {
     m_bridge.autocmdDispatcher()->dispatchRankStopped(
         cur.rank,
         cur.hasFile ? QString::fromUtf8(cur.fileUtf8) : QString(),
-        static_cast<uint32_t>(std::max(1, cur.line)),
+        static_cast<uint32_t>((std::max)(1, cur.line)),
         cur.hasReason ? QString::fromUtf8(cur.reasonUtf8) : QStringLiteral("stopped"));
   }
   m_dispatchingStop = false;
@@ -751,7 +760,7 @@ void PluginManager::notifyRankStopped(const GridLockStopInfo& stopInfo) {
 void PluginManager::notifyRankStopped(int32_t rank, const QString& file, int32_t line,
                                       const QString& function, uint64_t pcAddress, const QString& reason) {
   const QByteArray reasonUtf8 = reason.toUtf8(), fileUtf8 = file.toUtf8(), funcUtf8 = function.toUtf8();
-  GridLockStopInfo info{};
+  GridLockStopInfo info = {};
   info.struct_size = static_cast<uint32_t>(sizeof(GridLockStopInfo));
   info.abi_major = GRIDLOCK_PLUGIN_ABI_MAJOR; info.abi_minor = GRIDLOCK_PLUGIN_ABI_MINOR;
   info.rank = rank; info.thread_id = rank + 1; info.line = line; info.pc_address = pcAddress;

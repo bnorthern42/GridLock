@@ -1,10 +1,9 @@
-/**
- * @file TelemetryObfuscator.hpp
- * @brief Constant-rate, MTU-padded telemetry packet shaper against SSH traffic analysis.
- *
- * Buffers outgoing debugger telemetry and flushes fixed `1400`-byte frames every
- * `50 ms` padded with CSPRNG/PRNG noise to mask bursty GDB/MI inspection patterns.
- */
+// Constant-rate, MTU-padded telemetry packet shaper guarding SSH tunnels
+// against burst traffic analysis.
+//
+// Buffers outgoing debugger telemetry and emits fixed `1400`-byte frames every
+// `50 ms` padded with random tail noise so bursty GDB/MI inspection patterns
+// appear uniform on the wire.
 
 #pragma once
 
@@ -18,49 +17,44 @@
 
 namespace gridlock::core {
 
-/**
- * @class TelemetryObfuscator
- * @brief Shapes variable-length telemetry chunks into fixed-size 1400-byte packets at 20 Hz.
- */
+// Shapes variable-length telemetry chunks into constant-rate, fixed-size
+// `MTU_THRESHOLD` frames at 20 Hz.
+//
+// `pushData()` is thread-safe (`m_mutex`) for producer threads; `onFlush()`
+// runs on the owning Qt thread every `FLUSH_INTERVAL_MS` and emits a dummy
+// padded frame whenever `m_buffer` is empty.
 class TelemetryObfuscator : public QObject {
   Q_OBJECT
 
  public:
-  /// Fixed Ethernet/SSH-friendly packet size in bytes.
+  // Fixed Ethernet/SSH-friendly frame payload size in bytes.
   static constexpr size_t MTU_THRESHOLD = 1400;
-  /// Constant periodic flush interval in milliseconds (20 Hz).
+  // Constant periodic flush interval in milliseconds (20 Hz).
   static constexpr int FLUSH_INTERVAL_MS = 50;
 
-  /**
-   * @brief Starts the periodic 50 ms packet shaper timer and seeds the 64-bit PRNG.
-   */
+  // Starts the periodic `FLUSH_INTERVAL_MS` flush timer and seeds the 64-bit
+  // PRNG used for tail padding.
   explicit TelemetryObfuscator(QObject* parent = nullptr);
 
-  /**
-   * @brief Stops the periodic flush timer on destruction.
-   */
+  // Stops the periodic flush timer on destruction.
   ~TelemetryObfuscator() override;
 
-  /**
-   * @brief Appends raw telemetry bytes to the thread-safe outbound queue.
-   */
+  // Appends raw telemetry bytes to the mutex-protected outbound buffer.
   void pushData(const QByteArray& data);
 
  signals:
-  /**
-   * @brief Emitted every `FLUSH_INTERVAL_MS` with a length-prefixed, `MTU_THRESHOLD`-padded frame.
-   */
+  // Emitted every `FLUSH_INTERVAL_MS` with a length-prefixed frame padded to
+  // `MTU_THRESHOLD` bytes.
   void dataFlushed(const QByteArray& paddedData);
 
  private slots:
-  /** @brief Drains queued chunks (or emits a dummy frame) padded to `MTU_THRESHOLD`. */
   void onFlush();
 
  private:
-  QByteArray m_buffer;          ///< Queued unpadded telemetry payload bytes.
-  QTimer* m_timer = nullptr;    ///< Periodic 50 ms flush timer.
-  std::mt19937_64 m_prng;   ///< 64-bit Mersenne Twister used to generate random tail padding.
-  std::mutex m_mutex;       ///< Protects `m_buffer` across producer/consumer threads.
+  QByteArray m_buffer;
+  QTimer* m_timer = nullptr;
+  std::mt19937_64 m_prng;
+  std::mutex m_mutex;
 };
 
 }  // namespace gridlock::core

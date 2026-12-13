@@ -71,8 +71,9 @@ void PointerGraphDialog::setCoordinator(::IBackendCoordinator* coordinator) {
 }
 
 void PointerGraphDialog::pinRootExpression(const QString& expression) {
+  static constexpr qsizetype kMaxPinnedRoots = 256;
   const QString clean = expression.trimmed();
-  if (!clean.isEmpty() && !m_rootExpressions.contains(clean)) {
+  if (!clean.isEmpty() && !m_rootExpressions.contains(clean) && m_rootExpressions.size() < kMaxPinnedRoots) {
     m_rootExpressions.append(clean);
     syncNodeRootFlags();
   }
@@ -111,7 +112,7 @@ void PointerGraphDialog::refreshPinnedRoots() {
 }
 
 void PointerGraphDialog::onTargetStopped(int rankId) {
-  m_focusedRank = qMax(0, rankId);
+  m_focusedRank = (std::max)(0, rankId);
   if (!isAutoRefreshEnabled()) return;
   ++m_stopRefreshCount;
   refreshPinnedRoots();
@@ -203,7 +204,7 @@ void PointerGraphDialog::pruneUnreferencedNodes() {
 void PointerGraphDialog::reconcileEdgesForUpdatedNode(PointerGraphNodeItem* node,
                                                       const QVector<StructFieldEntry>& fields) {
   if (!node || fields.isEmpty()) return;
-  QMap<QString, StructFieldEntry> fieldMap;
+  QHash<QString, StructFieldEntry> fieldMap;
   for (const auto& f : fields) fieldMap.insert(f.name, f);
 
   QVector<PointerGraphEdgeItem*> outgoing;
@@ -289,6 +290,8 @@ void PointerGraphDialog::upsertStructNode(const QString& expression,
     cb.onSetFormat = [this](PointerGraphNodeItem* target, const QString& fmt) {
       setNodeFormatOverride(canonicalNodeKey(target), fmt);
     };
+    static constexpr qsizetype kMaxGraphNodes = 2048;
+    if (m_nodes.size() >= kMaxGraphNodes) return;
     node = new PointerGraphNodeItem(cleanExpr, typeName.trimmed(), normAddr, std::move(cb));
     m_scene->addItem(node);
     m_nodes.append(node);
@@ -371,6 +374,8 @@ bool PointerGraphDialog::connectPointerField(const QString& sourceExpr,
       return true;
     }
   }
+  static constexpr qsizetype kMaxGraphEdges = 4096;
+  if (m_edges.size() >= kMaxGraphEdges) return false;
   auto* edge = new PointerGraphEdgeItem(src, cleanField, dst);
   m_scene->addItem(edge);
   m_edges.append(edge);
@@ -398,7 +403,7 @@ void PointerGraphDialog::recomputeCyclesAndRefreshEdges() {
   for (const auto* e : m_edges) {
     const int s = indexOf.value(e->sourceNode(), -1);
     const int t = indexOf.value(e->targetNode(), -1);
-    const int row = (s >= 0) ? std::max(0, e->sourceNode()->indexOfField(e->sourceField())) : 0;
+    const int row = (s >= 0) ? (std::max)(0, e->sourceNode()->indexOfField(e->sourceField())) : 0;
     layoutEdges.append({s, t, row});
   }
 
@@ -516,10 +521,16 @@ void PointerGraphDialog::expandNodeField(const QString& nodeExpr, const QString&
 void PointerGraphDialog::expandAllPointersOneHop() {
   const bool prevBulk = m_inBulkAutoExpand;
   m_inBulkAutoExpand = true;
-  const auto snapshot = m_nodes;
-  for (auto* node : snapshot) {
-    for (const auto& f : node->fields()) {
-      if (isExpandableOrPointerField(f)) expandNodeField(node->expression(), f.name);
+  QVector<QPointer<PointerGraphNodeItem>> snapshot;
+  snapshot.reserve(m_nodes.size());
+  for (auto* node : m_nodes) snapshot.append(node);
+  for (const auto& nodeGuard : snapshot) {
+    if (!nodeGuard) continue;
+    const QString expr = nodeGuard->expression();
+    const auto fieldsCopy = nodeGuard->fields();
+    for (const auto& f : fieldsCopy) {
+      if (!nodeGuard) break;
+      if (isExpandableOrPointerField(f)) expandNodeField(expr, f.name);
     }
   }
   m_inBulkAutoExpand = prevBulk;

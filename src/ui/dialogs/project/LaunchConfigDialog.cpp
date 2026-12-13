@@ -11,9 +11,13 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QFrame>
 #include <QGroupBox>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QScreen>
+#include <QScrollArea>
 #include <QSignalBlocker>
 #include <QSplitter>
 #include <QVBoxLayout>
@@ -29,17 +33,36 @@ LaunchConfigDialog::LaunchConfigDialog(const QString& workspacePath, QWidget* pa
     : QDialog(parent), m_workspacePath(workspacePath.trimmed()) {
   setObjectName(QStringLiteral("LaunchConfigDialog"));
   setWindowTitle(tr("Run / Debug Configurations"));
-  setMinimumSize(780, 500);
-  resize(880, 560);
+  int minW = 680, minH = 460;
+  int targetW = 880, targetH = 560;
+  if (QGuiApplication::platformName() != QStringLiteral("offscreen")) {
+    if (const QScreen* scr = parent ? parent->screen() : QGuiApplication::primaryScreen()) {
+      const QRect avail = scr->availableGeometry();
+      if (avail.width() > 0 && avail.height() > 0) {
+        minW = (std::min)(minW, (std::max)(560, avail.width() - 40));
+        minH = (std::min)(minH, (std::max)(400, avail.height() - 40));
+        targetW = (std::min)(targetW, (std::max)(minW, avail.width() - 40));
+        targetH = (std::min)(targetH, (std::max)(minH, avail.height() - 40));
+      }
+    }
+  }
+  setMinimumSize(minW, minH);
+  resize(targetW, targetH);
 
-  const auto pal = gridlock::core::ThemeManager::activePalette();
-  setStyleSheet(workstationDialogStyleSheet() +
-                QStringLiteral(
-                    "QListWidget#launchConfigList { background-color: %1; color: %2; border: 1px solid %3; "
-                    "border-radius: 4px; font-size: 9.5pt; padding: 4px; }"
-                    "QListWidget#launchConfigList::item { padding: 6px 8px; border-radius: 3px; }"
-                    "QListWidget#launchConfigList::item:selected { background-color: %4; color: %5; }")
-                    .arg(pal.inputHex, pal.textHex, pal.borderHex, pal.selectionBgHex, pal.selectionTextHex));
+  auto applyLaunchStyle = [this]() {
+    const auto pal = gridlock::core::ThemeManager::activePalette();
+    const QString uiPt = QString::number(gridlock::core::ThemeManager::uiFont().pointSizeF(), 'g', 4);
+    setStyleSheet(workstationDialogStyleSheet() +
+                  QStringLiteral(
+                      "QListWidget#launchConfigList { background-color: %1; color: %2; border: 1px solid %3; "
+                      "border-radius: 4px; font-size: %6pt; padding: 4px; }"
+                      "QListWidget#launchConfigList::item { padding: 6px 8px; border-radius: 3px; }"
+                      "QListWidget#launchConfigList::item:selected { background-color: %4; color: %5; }")
+                      .arg(pal.inputHex, pal.textHex, pal.borderHex, pal.selectionBgHex, pal.selectionTextHex, uiPt));
+  };
+  applyLaunchStyle();
+  connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeModeChanged,
+          this, [applyLaunchStyle](bool) { applyLaunchStyle(); });
 
   auto* rootLayout = new QVBoxLayout(this);
   rootLayout->setContentsMargins(12, 12, 12, 12);
@@ -74,8 +97,12 @@ LaunchConfigDialog::LaunchConfigDialog(const QString& workspacePath, QWidget* pa
   leftBtns->addWidget(m_removeBtn);
   leftLayout->addLayout(leftBtns);
 
-  // Right pane: form + reusable EnvVarsEditorWidget.
-  auto* rightPane = new QGroupBox(tr("Configuration Settings"), splitter);
+  // Right pane: scrollable form + reusable EnvVarsEditorWidget.
+  auto* rightScroll = new QScrollArea(splitter);
+  rightScroll->setObjectName(QStringLiteral("launchConfigFormScrollArea"));
+  rightScroll->setWidgetResizable(true);
+  rightScroll->setFrameShape(QFrame::NoFrame);
+  auto* rightPane = new QGroupBox(tr("Configuration Settings"), rightScroll);
   auto* form = new QFormLayout(rightPane);
   form->setContentsMargins(10, 14, 10, 10);
   form->setSpacing(8);
@@ -150,8 +177,9 @@ LaunchConfigDialog::LaunchConfigDialog(const QString& workspacePath, QWidget* pa
   m_envEditor = new EnvVarsEditorWidget(rightPane);
   form->addRow(tr("Environment Variables:"), m_envEditor);
 
+  rightScroll->setWidget(rightPane);
   splitter->addWidget(leftPane);
-  splitter->addWidget(rightPane);
+  splitter->addWidget(rightScroll);
   splitter->setStretchFactor(0, 32);
   splitter->setStretchFactor(1, 68);
   rootLayout->addWidget(splitter, 1);
@@ -224,7 +252,7 @@ void LaunchConfigDialog::loadCurrentSelectionToForm() {
   m_targetCombo->setCurrentText(cfg.targetBinary);
   m_argsEdit->setText(cfg.programArgs);
   m_workDirEdit->setText(cfg.workingDirectory);
-  m_ranksSpin->setValue(std::max(1, cfg.mpiRanks));
+  m_ranksSpin->setValue((std::max)(1, cfg.mpiRanks));
   m_mpiArgsEdit->setText(cfg.mpiArgs);
   if (m_pmpiSidecarCheck) m_pmpiSidecarCheck->setChecked(cfg.enablePmpiQueueSidecar);
   const int pIdx = m_buildProfileCombo->findText(cfg.buildProfile, Qt::MatchFixedString);
@@ -250,39 +278,72 @@ void LaunchConfigDialog::commitFormToSelected() {
 
 void LaunchConfigDialog::addNewConfiguration() {
   commitFormToSelected();
+  auto hasId = [this](const QString& candidate) {
+    for (const auto& existing : m_configs) {
+      if (existing.id == candidate) return true;
+    }
+    return false;
+  };
+  int seq = static_cast<int>(m_configs.size()) + 1;
+  QString uniqueId = QStringLiteral("config_%1").arg(seq);
+  while (hasId(uniqueId)) {
+    ++seq;
+    uniqueId = QStringLiteral("config_%1").arg(seq);
+  }
   gridlock::core::LaunchConfiguration cfg;
-  cfg.id = QStringLiteral("config_%1").arg(m_configs.size() + 1);
-  cfg.name = tr("Configuration %1").arg(m_configs.size() + 1);
+  cfg.id = uniqueId;
+  cfg.name = tr("Configuration %1").arg(seq);
   cfg.workingDirectory = m_workspacePath;
   cfg.mpiRanks = 1;
   cfg.buildProfile = QStringLiteral("Debug");
   m_configs.append(std::move(cfg));
   refreshListLabels();
-  m_selectedIndex = m_configs.size() - 1;
-  m_configList->setCurrentRow(m_selectedIndex);
+  m_selectedIndex = static_cast<int>(m_configs.size()) - 1;
+  {
+    const QSignalBlocker blocker(m_configList);
+    m_configList->setCurrentRow(m_selectedIndex);
+  }
   loadCurrentSelectionToForm();
 }
 
 void LaunchConfigDialog::duplicateSelectedConfiguration() {
   if (m_selectedIndex < 0 || m_selectedIndex >= m_configs.size()) return;
   commitFormToSelected();
+  auto hasId = [this](const QString& candidate) {
+    for (const auto& existing : m_configs) {
+      if (existing.id == candidate) return true;
+    }
+    return false;
+  };
   auto copy = m_configs.at(m_selectedIndex);
-  copy.id = QStringLiteral("%1_copy_%2").arg(copy.id).arg(m_configs.size() + 1);
+  int seq = static_cast<int>(m_configs.size()) + 1;
+  QString uniqueId = QStringLiteral("%1_copy_%2").arg(copy.id).arg(seq);
+  while (hasId(uniqueId)) {
+    ++seq;
+    uniqueId = QStringLiteral("%1_copy_%2").arg(copy.id).arg(seq);
+  }
+  copy.id = uniqueId;
   copy.name = tr("%1 (Copy)").arg(copy.name);
   m_configs.append(std::move(copy));
   refreshListLabels();
-  m_selectedIndex = m_configs.size() - 1;
-  m_configList->setCurrentRow(m_selectedIndex);
+  m_selectedIndex = static_cast<int>(m_configs.size()) - 1;
+  {
+    const QSignalBlocker blocker(m_configList);
+    m_configList->setCurrentRow(m_selectedIndex);
+  }
   loadCurrentSelectionToForm();
 }
 
 void LaunchConfigDialog::removeSelectedConfiguration() {
   if (m_configs.size() <= 1 || m_selectedIndex < 0 || m_selectedIndex >= m_configs.size()) return;
   m_configs.removeAt(m_selectedIndex);
-  const int nextIdx = std::min(m_selectedIndex, static_cast<int>(m_configs.size()) - 1);
+  const int nextIdx = (std::min)(m_selectedIndex, static_cast<int>(m_configs.size()) - 1);
   refreshListLabels();
   m_selectedIndex = nextIdx;
-  m_configList->setCurrentRow(m_selectedIndex);
+  {
+    const QSignalBlocker blocker(m_configList);
+    m_configList->setCurrentRow(m_selectedIndex);
+  }
   loadCurrentSelectionToForm();
 }
 

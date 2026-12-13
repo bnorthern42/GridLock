@@ -11,13 +11,18 @@
 
 #include <QButtonGroup>
 #include <QCheckBox>
+#include <QCloseEvent>
 #include <QFormLayout>
+#include <QFrame>
 #include <QGridLayout>
 #include <QGroupBox>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLineEdit>
 #include <QProgressBar>
 #include <QRadioButton>
+#include <QScreen>
+#include <QScrollArea>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QSpinBox>
@@ -30,8 +35,21 @@ namespace gridlock::ui {
 UiShowcaseDialog::UiShowcaseDialog(QWidget *parent) : QDialog(parent) {
   setObjectName(QStringLiteral("UiShowcaseDialog"));
   setWindowTitle(tr("GridLock UI Control Showcase"));
-  setMinimumSize(960, 680);
-  resize(1200, 820);
+  int minW = 680, minH = 480;
+  int targetW = 1200, targetH = 820;
+  if (QGuiApplication::platformName() != QStringLiteral("offscreen")) {
+    if (const QScreen *scr = parent ? parent->screen() : QGuiApplication::primaryScreen()) {
+      const QRect avail = scr->availableGeometry();
+      if (avail.width() > 0 && avail.height() > 0) {
+        minW = (std::min)(minW, (std::max)(560, avail.width() - 32));
+        minH = (std::min)(minH, (std::max)(420, avail.height() - 32));
+        targetW = (std::min)(targetW, (std::max)(minW, avail.width() - 32));
+        targetH = (std::min)(targetH, (std::max)(minH, avail.height() - 32));
+      }
+    }
+  }
+  setMinimumSize(minW, minH);
+  resize(targetW, targetH);
 
   auto *rootLayout = new QVBoxLayout(this);
   rootLayout->setContentsMargins(0, 0, 0, 0);
@@ -59,10 +77,11 @@ UiShowcaseDialog::UiShowcaseDialog(QWidget *parent) : QDialog(parent) {
   m_themeCombo = new QComboBox(m_headerBar);
   m_themeCombo->setObjectName(QStringLiteral("showcaseThemeCombo"));
   auto &tm = core::managers::ThemeManager::instance();
+  m_initialThemeId = tm.activeThemeId();
   for (const auto &meta : tm.availableThemeMetadata()) {
     m_themeCombo->addItem(meta.displayName, meta.id);
   }
-  const int curIdx = m_themeCombo->findData(tm.activeThemeId());
+  const int curIdx = m_themeCombo->findData(m_initialThemeId);
   if (curIdx >= 0) m_themeCombo->setCurrentIndex(curIdx);
   connect(m_themeCombo, &QComboBox::currentIndexChanged, this, [this](int idx) {
     if (idx < 0 || !m_themeCombo) return;
@@ -73,7 +92,11 @@ UiShowcaseDialog::UiShowcaseDialog(QWidget *parent) : QDialog(parent) {
   hdrLayout->addWidget(m_themeCombo);
   rootLayout->addWidget(m_headerBar);
 
-  auto *body = new QWidget(this);
+  auto *bodyScroll = new QScrollArea(this);
+  bodyScroll->setObjectName(QStringLiteral("showcaseScrollArea"));
+  bodyScroll->setWidgetResizable(true);
+  bodyScroll->setFrameShape(QFrame::NoFrame);
+  auto *body = new QWidget(bodyScroll);
   body->setObjectName(QStringLiteral("showcaseBody"));
   auto *grid = new QGridLayout(body);
   grid->setContentsMargins(16, 14, 16, 14);
@@ -88,19 +111,32 @@ UiShowcaseDialog::UiShowcaseDialog(QWidget *parent) : QDialog(parent) {
   grid->setColumnStretch(0, 1);
   grid->setColumnStretch(1, 1);
   grid->setRowStretch(2, 1);
-  rootLayout->addWidget(body, 1);
+  bodyScroll->setWidget(body);
+  rootLayout->addWidget(bodyScroll, 1);
 
   auto *footerWrap = new QWidget(this);
   footerWrap->setObjectName(QStringLiteral("showcaseFooterWrap"));
   auto *footerLay = new QHBoxLayout(footerWrap);
   footerLay->setContentsMargins(16, 8, 16, 8);
-  m_footerBox = new QDialogButtonBox(QDialogButtonBox::Close, footerWrap);
+  m_footerBox = new QDialogButtonBox(QDialogButtonBox::Apply | QDialogButtonBox::Close, footerWrap);
   m_footerBox->setObjectName(QStringLiteral("showcaseFooter"));
+  if (QPushButton *applyBtn = m_footerBox->button(QDialogButtonBox::Apply)) {
+    applyBtn->setObjectName(QStringLiteral("showcaseApplyThemeBtn"));
+    applyBtn->setText(tr("Apply Theme"));
+    applyBtn->setToolTip(tr("Keep the currently previewed theme active after closing the showcase"));
+    connect(applyBtn, &QPushButton::clicked, this, [this]() {
+      m_themeApplied = true;
+      const QString tid = m_themeCombo ? m_themeCombo->currentData().toString() : QString();
+      if (!tid.isEmpty()) {
+        m_initialThemeId = tid;
+        core::managers::ThemeManager::instance().applyTheme(tid, true);
+      }
+    });
+  }
   if (QPushButton *closeBtn = m_footerBox->button(QDialogButtonBox::Close)) {
     closeBtn->setText(tr("Close"));
   }
   connect(m_footerBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
-  connect(m_footerBox, &QDialogButtonBox::clicked, this, &QDialog::accept);
   footerLay->addWidget(m_footerBox);
   rootLayout->addWidget(footerWrap);
 
@@ -113,6 +149,24 @@ UiShowcaseDialog::UiShowcaseDialog(QWidget *parent) : QDialog(parent) {
     }
     reloadStyle();
   });
+}
+
+void UiShowcaseDialog::revertPreviewIfUnapplied() {
+  if (m_themeApplied || m_initialThemeId.isEmpty()) return;
+  auto &tm = core::managers::ThemeManager::instance();
+  if (tm.activeThemeId() != m_initialThemeId) {
+    tm.applyTheme(m_initialThemeId, false);
+  }
+}
+
+void UiShowcaseDialog::done(int r) {
+  revertPreviewIfUnapplied();
+  QDialog::done(r);
+}
+
+void UiShowcaseDialog::closeEvent(QCloseEvent *event) {
+  revertPreviewIfUnapplied();
+  QDialog::closeEvent(event);
 }
 
 QWidget *UiShowcaseDialog::createCheckBoxCard(QWidget *parent) {
@@ -309,9 +363,35 @@ QWidget *UiShowcaseDialog::createTabsAndGroupsCard(QWidget *parent) {
   ovRow->addWidget(subLeft, 1);
   ovRow->addWidget(subRight, 1);
 
+  auto *memPage = new QWidget(tabs);
+  auto *memForm = new QFormLayout(memPage);
+  memForm->setContentsMargins(12, 10, 12, 10);
+  memForm->setSpacing(6);
+  auto *memSchemeCombo = new QComboBox(memPage);
+  memSchemeCombo->addItems({tr("Distinct (Default)"), tr("Colorblind Safe"), tr("Monochrome")});
+  auto *memGuardChk = new QCheckBox(tr("Highlight read-only .rodata and stack guard pages"), memPage);
+  memGuardChk->setChecked(true);
+  memForm->addRow(tr("Memory Map Palette:"), memSchemeCombo);
+  memForm->addRow(QString(), memGuardChk);
+
+  auto *telePage = new QWidget(tabs);
+  auto *teleForm = new QFormLayout(telePage);
+  teleForm->setContentsMargins(12, 10, 12, 10);
+  teleForm->setSpacing(6);
+  auto *deadlockSpin = new QSpinBox(telePage);
+  deadlockSpin->setRange(1, 300);
+  deadlockSpin->setValue(10);
+  deadlockSpin->setSuffix(tr(" s"));
+  auto *skewSpin = new QSpinBox(telePage);
+  skewSpin->setRange(10, 10000);
+  skewSpin->setValue(250);
+  skewSpin->setSuffix(tr(" ms"));
+  teleForm->addRow(tr("Deadlock Wait Threshold:"), deadlockSpin);
+  teleForm->addRow(tr("Collective Skew Alert:"), skewSpin);
+
   tabs->addTab(overviewPage, tr("Inspection Overview"));
-  tabs->addTab(new QWidget(tabs), tr("Memory Regions"));
-  tabs->addTab(new QWidget(tabs), tr("Telemetry Thresholds"));
+  tabs->addTab(memPage, tr("Memory Regions"));
+  tabs->addTab(telePage, tr("Telemetry Thresholds"));
   vbox->addWidget(tabs);
   return card;
 }
@@ -335,18 +415,18 @@ void UiShowcaseDialog::reloadStyle() {
                pal.mutedTextHex, pal.surfaceHex, pal.accentHex, pal.accentTextHex, pal.successBgHex)
           .arg(pal.successHex));
 
-  const int ctrlMinH = std::max(24, fontMetrics().height() + 8);
+  const int ctrlMinH = (std::max)(24, fontMetrics().height() + 8);
   for (QPushButton *btn : findChildren<QPushButton *>()) {
     btn->setMinimumHeight(ctrlMinH);
-    btn->setMinimumWidth(std::max(84, btn->sizeHint().width() + 16));
+    btn->setMinimumWidth((std::max)(84, btn->sizeHint().width() + 16));
   }
   for (QToolButton *tb : findChildren<QToolButton *>()) {
     tb->setMinimumHeight(ctrlMinH);
-    tb->setMinimumWidth(std::max(96, tb->sizeHint().width() + 16));
+    tb->setMinimumWidth((std::max)(96, tb->sizeHint().width() + 16));
   }
   if (m_themeCombo) {
     m_themeCombo->setMinimumHeight(ctrlMinH);
-    m_themeCombo->setMinimumWidth(std::max(210, m_themeCombo->sizeHint().width() + 20));
+    m_themeCombo->setMinimumWidth((std::max)(210, m_themeCombo->sizeHint().width() + 20));
   }
 }
 

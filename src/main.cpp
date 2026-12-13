@@ -50,13 +50,16 @@
 #include "ui/dialogs/tutorial/TutorialDialog.hpp"
 
 namespace {
-int g_signalPipeFds[2] = {-1, -1};
+volatile sig_atomic_t g_signalPipeWriteFd = -1;
 
-void handlePosixTerminationSignal(int sig) {
-  if (g_signalPipeFds[1] >= 0) {
+void handlePosixTerminationSignal(int sig) noexcept {
+  const int savedErrno = errno;
+  const int writeFd = static_cast<int>(g_signalPipeWriteFd);
+  if (writeFd >= 0) {
     const char byte = static_cast<char>(sig);
-    [[maybe_unused]] const ssize_t n = ::write(g_signalPipeFds[1], &byte, 1);
+    [[maybe_unused]] const ssize_t n = ::write(writeFd, &byte, 1);
   }
+  errno = savedErrno;
 }
 
 bool hasElfMagicHeader(const QString& path) {
@@ -247,22 +250,45 @@ int main(int argc, char* argv[]) {
 
   // Install async-signal-safe SIGTERM/SIGINT self-pipe so external CLI shutdown triggers full closeEvent() cleanup.
   QSocketNotifier* sigNotifier = nullptr;
-  if (::pipe2(g_signalPipeFds, O_NONBLOCK | O_CLOEXEC) == 0) {
+  int signalPipeReadFd = -1;
+  int pipeFds[2] = {-1, -1};
+  if (::pipe2(pipeFds, O_NONBLOCK | O_CLOEXEC) == 0) {
+    signalPipeReadFd = pipeFds[0];
+    g_signalPipeWriteFd = static_cast<sig_atomic_t>(pipeFds[1]);
     struct sigaction sa {};
     sa.sa_handler = handlePosixTerminationSignal;
     sigemptyset(&sa.sa_mask);
     sa.sa_flags = SA_RESTART;
     ::sigaction(SIGTERM, &sa, nullptr);
     ::sigaction(SIGINT, &sa, nullptr);
-    sigNotifier = new QSocketNotifier(g_signalPipeFds[0], QSocketNotifier::Read, &window);
-    QObject::connect(sigNotifier, &QSocketNotifier::activated, &window, [&window, &app, sigNotifier]() {
-      sigNotifier->setEnabled(false);
-      char buf[16];
-      while (::read(g_signalPipeFds[0], buf, sizeof(buf)) > 0) {}
-      window.close();
-      app.quit();
-    });
+    sigNotifier = new QSocketNotifier(signalPipeReadFd, QSocketNotifier::Read, &window);
+    QObject::connect(sigNotifier, &QSocketNotifier::activated, &window,
+                     [&window, &app, sigNotifier, &signalPipeReadFd]() {
+                       sigNotifier->setEnabled(false);
+                       char buf[16];
+                       if (signalPipeReadFd >= 0) {
+                         while (::read(signalPipeReadFd, buf, sizeof(buf)) > 0) {}
+                       }
+                       window.close();
+                       app.quit();
+                     });
   }
+
+  const auto cleanupSignalPipe = [&signalPipeReadFd, &sigNotifier]() {
+    struct sigaction saDfl {};
+    saDfl.sa_handler = SIG_DFL;
+    sigemptyset(&saDfl.sa_mask);
+    ::sigaction(SIGTERM, &saDfl, nullptr);
+    ::sigaction(SIGINT, &saDfl, nullptr);
+    if (sigNotifier != nullptr) sigNotifier->setEnabled(false);
+    const int writeFd = static_cast<int>(g_signalPipeWriteFd);
+    g_signalPipeWriteFd = -1;
+    const int readFd = signalPipeReadFd;
+    signalPipeReadFd = -1;
+    if (readFd >= 0) ::close(readFd);
+    if (writeFd >= 0) ::close(writeFd);
+  };
+  auto signalPipeGuard = qScopeGuard([&cleanupSignalPipe]() { cleanupSignalPipe(); });
 
   // Ensure initial geometry has suitable workstation dimensions before showing.
   if (window.width() < 1440 || window.height() < 900) {
@@ -346,7 +372,7 @@ int main(int argc, char* argv[]) {
     if (!parser.programArgs().isEmpty()) {
       window.applyCliLaunchOptions(QString(), parser.programArgs());
     }
-    const QString testFile = parser.getTestFilePath();
+    const QString testFile = parser.targetPath();
     if (!testFile.isEmpty()) {
       const QFileInfo fi(testFile);
       QString launchBin;
@@ -372,7 +398,13 @@ int main(int argc, char* argv[]) {
         launchBin = QDir::tempPath() + QLatin1Char('/') + fi.baseName() + QStringLiteral("_test_demo");
         QProcess proc;
         proc.start(compiler, {fi.absoluteFilePath(), QStringLiteral("-g"), QStringLiteral("-O0"), QStringLiteral("-o"), launchBin});
-        proc.waitForFinished(15000);
+        if (!proc.waitForFinished(15000)) {
+          proc.kill();
+          proc.waitForFinished(500);
+          fprintf(stderr, "gridlock: timed out compiling %s\n", testFile.toUtf8().constData());
+          window.close();
+          return 1;
+        }
         if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
           fprintf(stderr, "gridlock: failed to compile %s\n", testFile.toUtf8().constData());
           window.close();
@@ -383,7 +415,7 @@ int main(int argc, char* argv[]) {
       window.applyCliLaunchOptions(launchBin, parser.programArgs());
       const int configuredRanks = (parser.ranks() > 0)
                                       ? parser.ranks()
-                                      : std::max(1, gridlock::core::ConfigManager::instance().defaultRanks());
+                                      : (std::max)(1, gridlock::core::ConfigManager::instance().defaultRanks());
       if (parser.isHeadless() || QGuiApplication::platformName() == QStringLiteral("offscreen")) {
         auto* coord = window.coordinator();
         using CoordBase = std::remove_pointer_t<decltype(coord)>;
@@ -452,15 +484,16 @@ int main(int argc, char* argv[]) {
 
   // Guarantee clean background worker, pipe, and clangd teardown while QApplication is still alive.
   const QString cliExportMiTracePath = parser.exportMiTracePath().trimmed();
-  QObject::connect(&app, &QCoreApplication::aboutToQuit, [&window, cliExportMiTracePath]() {
-    if (!cliExportMiTracePath.isEmpty()) {
-      (void)window.exportSanitizedMiTrace(cliExportMiTracePath);
-    }
-    gridlock::core::ClangdLspClient::instance().shutdown();
-    QThreadPool::globalInstance()->waitForDone(500);
-    if (g_signalPipeFds[0] >= 0) { ::close(g_signalPipeFds[0]); g_signalPipeFds[0] = -1; }
-    if (g_signalPipeFds[1] >= 0) { ::close(g_signalPipeFds[1]); g_signalPipeFds[1] = -1; }
-  });
+  QObject::connect(&app, &QCoreApplication::aboutToQuit,
+                   [&window, cliExportMiTracePath, cleanupSignalPipe]() {
+                     if (!cliExportMiTracePath.isEmpty()) {
+                       (void)window.exportSanitizedMiTrace(cliExportMiTracePath);
+                     }
+                     gridlock::core::ClangdLspClient::instance().shutdown();
+                     QThreadPool::globalInstance()->waitForDone(500);
+                     cleanupSignalPipe();
+                   });
 
-  return app.exec();
+  const int rc = app.exec();
+  return rc;
 }

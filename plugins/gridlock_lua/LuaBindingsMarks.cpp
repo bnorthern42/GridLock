@@ -148,7 +148,7 @@ int l_marks_set(lua_State* L) {
       return 1;
     }
     std::string virtText, virtHl, signText, signHl, lineHl;
-    gridlock_extmark_desc_t desc{};
+    gridlock_extmark_desc_t desc = {};
     desc.struct_size = static_cast<uint32_t>(sizeof(desc));
     desc.line = line;
     desc.col = col;
@@ -190,7 +190,7 @@ int l_marks_set(lua_State* L) {
     lua_pop(L, 1);
     uint32_t nsId = 0u;
     if (((vt && vt[0] != '\0') || hasVl) && ensureMarksNamespace(rt, nsId)) {
-      gridlock_extmark_desc_t desc{};
+      gridlock_extmark_desc_t desc = {};
       desc.struct_size = static_cast<uint32_t>(sizeof(desc));
       desc.line = line;
       desc.col = col;
@@ -247,7 +247,7 @@ int l_marks_get(lua_State* L) {
   // Form 1: gl.marks.get(mark_char) -> { buffer_id, line, col, file }
   if (!rt->host()->marks_regs || !rt->host()->marks_regs->get_mark) return 0;
   const char* m = luaL_checkstring(L, 1);
-  gridlock_mark_info_t info{};
+  gridlock_mark_info_t info = {};
   info.struct_size = static_cast<uint32_t>(sizeof(info));
   if (rt->host()->marks_regs->get_mark(rt->host()->host_ctx, m[0], &info) != GRIDLOCK_OK) {
     lua_pushnil(L);

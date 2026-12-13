@@ -48,10 +48,10 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
         if (const QScreen* scr = parent ? parent->screen() : QGuiApplication::primaryScreen()) {
             const QRect avail = scr->availableGeometry();
             if (avail.width() > 0 && avail.height() > 0) {
-                const int maxW = std::max(760, avail.width() - 40);
-                const int maxH = std::max(560, avail.height() - 40);
-                minW = std::min(minW, maxW); minH = std::min(minH, maxH);
-                targetW = std::min(targetW, maxW); targetH = std::min(targetH, maxH);
+                const int maxW = (std::max)(760, avail.width() - 40);
+                const int maxH = (std::max)(560, avail.height() - 40);
+                minW = (std::min)(minW, maxW); minH = (std::min)(minH, maxH);
+                targetW = (std::min)(targetW, maxW); targetH = (std::min)(targetH, maxH);
             }
         }
     }
@@ -94,7 +94,8 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
 
     splitter->addWidget(m_categoryTree); splitter->addWidget(m_stack);
     splitter->setStretchFactor(0, 0); splitter->setStretchFactor(1, 1);
-    splitter->setSizes({200, std::max(720, targetW - 200)});
+    const int initialSideW = m_categoryTree ? m_categoryTree->minimumWidth() + 12 : 200;
+    splitter->setSizes({initialSideW, (std::max)(720, targetW - initialSideW)});
     rootLayout->addWidget(splitter, 1);
 
     auto* line = new QLabel(this); line->setFixedHeight(1); line->setObjectName(QStringLiteral("separator"));
@@ -102,7 +103,7 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
     setupButtonBox();
     rootLayout->addWidget(m_buttonBox);
 
-    const int ctrlMinH = std::max(26, fontMetrics().height() + 8);
+    const int ctrlMinH = (std::max)(26, fontMetrics().height() + 8);
     for (QPushButton* btn : findChildren<QPushButton*>()) {
         if (m_buttonBox && m_buttonBox->buttons().contains(btn)) continue;
         btn->setMinimumHeight(ctrlMinH);
@@ -138,23 +139,27 @@ void PreferencesDialog::setupSidebar() {
     m_categoryTree = new QTreeWidget(this);
     m_categoryTree->setObjectName(QStringLiteral("preferencesCategoryTree"));
     m_categoryTree->setHeaderHidden(true); m_categoryTree->setRootIsDecorated(true);
-    m_categoryTree->setIndentation(14); m_categoryTree->setMinimumWidth(195); m_categoryTree->setFixedWidth(200);
+    m_categoryTree->setIndentation(14);
     m_categoryTree->setIconSize(QSize(16, 16)); m_categoryTree->setFrameShape(QFrame::NoFrame);
     m_categoryTree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_categoryTree->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     m_categoryTree->setProperty("role", "sidebar");
     m_categoryTree->setAttribute(Qt::WA_StyledBackground, true); m_categoryTree->setAutoFillBackground(true);
     if (m_categoryTree->viewport()) m_categoryTree->viewport()->setAutoFillBackground(true);
-    QFont sideFont = m_categoryTree->font(); sideFont.setPixelSize(13); m_categoryTree->setFont(sideFont);
+    const QFont sideFont = gridlock::core::ThemeManager::uiFont();
+    m_categoryTree->setFont(sideFont);
+    const QFontMetrics sideFm(sideFont);
+    const int topRowH = (std::max)(30, sideFm.height() + 14);
+    const int childRowH = (std::max)(26, sideFm.height() + 10);
 
-    auto makeNode = [](const QString& label, int pageIndex, const QString& iconGlyph) {
+    auto makeNode = [topRowH](const QString& label, int pageIndex, const QString& iconGlyph) {
         auto* item = new QTreeWidgetItem(); item->setText(0, label);
         item->setData(0, Qt::UserRole, pageIndex); item->setData(0, Qt::UserRole + 1, iconGlyph);
-        item->setSizeHint(0, QSize(185, 34)); return item;
+        item->setSizeHint(0, QSize(0, topRowH)); return item;
     };
     auto* appearanceItem = makeNode(tr("Appearance"), 0, QStringLiteral("\uf1fc"));
     auto* toolbarChild = makeNode(tr("Toolbar"), 9, QStringLiteral("\uf0ad"));
-    toolbarChild->setSizeHint(0, QSize(170, 30)); appearanceItem->addChild(toolbarChild);
+    toolbarChild->setSizeHint(0, QSize(0, childRowH)); appearanceItem->addChild(toolbarChild);
     m_categoryTree->addTopLevelItem(appearanceItem);
 
     struct TopEntry { QString label; int pageIdx; QString iconGlyph; };
@@ -165,6 +170,15 @@ void PreferencesDialog::setupSidebar() {
                           TopEntry{tr("Plugins"), 10, QStringLiteral("\uf1e6")}}) {
         m_categoryTree->addTopLevelItem(makeNode(e.label, e.pageIdx, e.iconGlyph));
     }
+    int widestLabel = sideFm.horizontalAdvance(tr("HPC Integration"));
+    for (int i = 0; i < m_categoryTree->topLevelItemCount(); ++i) {
+        if (auto* it = m_categoryTree->topLevelItem(i)) {
+            widestLabel = (std::max)(widestLabel, sideFm.horizontalAdvance(it->text(0)));
+        }
+    }
+    const int minSideW = (std::max)(185, widestLabel + 64);
+    m_categoryTree->setMinimumWidth(minSideW);
+    m_categoryTree->setMaximumWidth((std::max)(minSideW + 100, 340));
     m_categoryTree->expandAll(); m_categoryTree->setCurrentItem(appearanceItem);
     connect(m_categoryTree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* current, QTreeWidgetItem*) {
         if (current && m_stack) {
@@ -270,6 +284,9 @@ void PreferencesDialog::apply() {
     s.setValue("appearance/code_font_family", m_appearancePage->codeFontFamily()); s.setValue("appearance/code_font_size", m_appearancePage->codeFontSize());
     s.sync();
     auto& cfg = gridlock::core::ConfigManager::instance();
+    if (m_appearancePage && !m_appearancePage->selectedTheme().trimmed().isEmpty()) {
+        cfg.setThemeName(m_appearancePage->selectedTheme());
+    }
     cfg.setMemoryMapColorScheme(m_appearancePage->memoryMapColorScheme());
     cfg.setReducedMotion(m_appearancePage->reducedMotion());
     auto& tm = gridlock::core::managers::ThemeManager::instance();
@@ -316,7 +333,7 @@ void PreferencesDialog::apply() {
         gridlock::core::ClangdLspClient::instance().restart();
     }
 
-    gridlock::core::DebuggerSettings ds{m_debuggerPage->gdbPath(), m_debuggerPage->mpiExecutable(),
+    gridlock::core::DebuggerSettings ds = {m_debuggerPage->gdbPath(), m_debuggerPage->mpiExecutable(),
                                         m_debuggerPage->mpiArgs(), m_debuggerPage->defaultRanks(),
                                         m_debuggerPage->trapFpe(), m_debuggerPage->loadUserGdbInit(),
                                         m_debuggerPage->mpiLauncherFamily(),
@@ -327,12 +344,12 @@ void PreferencesDialog::apply() {
     cfg.saveProjectSettings(ps);
 
     const int slurmRanks = m_hpcIntegrationPage ? (m_hpcIntegrationPage->slurmNodes() * m_hpcIntegrationPage->slurmTasks()) : 1;
-    const int configuredRanks = std::max({1, ds.defaultRanks, ps.mpiRanks, slurmRanks});
+    const int configuredRanks = (std::max)({1, ds.defaultRanks, ps.mpiRanks, slurmRanks});
     const bool portValid = m_hpcPage ? m_hpcPage->validatePortRange(configuredRanks) : true;
     const int savedBasePort = portValid ? m_hpcPage->baseGdbserverPort() : cfg.hpcSettings().baseGdbserverPort;
     cfg.saveHpcSettings({m_hpcPage->hostsFile(), m_hpcPage->envVars(), m_hpcPage->strictAffinity(),
                          m_hpcPage->enableSlurmMenu(), savedBasePort,
-                         m_hpcPage->attachRetryTimeoutSec()});
+                         m_hpcPage->attachRetryTimeout()});
     cfg.saveSshSettings({m_hpcIntegrationPage->sshHost(), m_hpcIntegrationPage->sshUser(), m_hpcIntegrationPage->sshKeyPath()});
     cfg.saveSlurmSettings(m_hpcIntegrationPage->toSlurmSettings());
 
@@ -384,15 +401,38 @@ void PreferencesDialog::syncCategoryTreeChrome() {
     if (m_toolbarPage) m_toolbarPage->syncThemeChrome(pal);
     if (!m_categoryTree) return;
 
+    const QFont uiF = gridlock::core::ThemeManager::uiFont();
+    m_categoryTree->setFont(uiF);
+    const QFontMetrics sideFm(uiF);
+    const int itemMinH = (std::max)(22, sideFm.height() + 8);
+    const int topRowH = (std::max)(30, sideFm.height() + 14);
+    const int childRowH = (std::max)(26, sideFm.height() + 10);
+    int widestLabel = sideFm.horizontalAdvance(tr("HPC Integration"));
+    for (int i = 0; i < m_categoryTree->topLevelItemCount(); ++i) {
+        if (auto* it = m_categoryTree->topLevelItem(i)) {
+            widestLabel = (std::max)(widestLabel, sideFm.horizontalAdvance(it->text(0)));
+            it->setSizeHint(0, QSize(0, topRowH));
+            for (int c = 0; c < it->childCount(); ++c) {
+                if (auto* ch = it->child(c)) ch->setSizeHint(0, QSize(0, childRowH));
+            }
+        }
+    }
+    const int minSideW = (std::max)(185, widestLabel + 64);
+    m_categoryTree->setMinimumWidth(minSideW);
+    m_categoryTree->setMaximumWidth((std::max)(minSideW + 100, 340));
+
+    const QString uiPt = QString::number(uiF.pointSizeF(), 'g', 4);
     const QString treeCss = QStringLiteral(
         "QTreeWidget, QTreeView, QTreeWidget#preferencesCategoryTree { background-color: %1; color: %4; selection-background-color: %3; selection-color: %7; "
-        "padding: 0px; margin: 0px; border: none; border-right: 1px solid %2; border-radius: 0px; outline: none; font-size: 10pt; }"
-        "QTreeWidget::item, QTreeView::item { padding: 5px 8px; min-height: 22px; background-color: %1; color: %4; }"
+        "padding: 0px; margin: 0px; border: 1px solid transparent; border-right: 1px solid %2; border-radius: 0px; font-size: %8pt; }"
+        "QTreeWidget#preferencesCategoryTree:focus { border: 1.5px solid %3; }"
+        "QTreeWidget::item, QTreeView::item { padding: 5px 8px; min-height: %9px; background-color: %1; color: %4; }"
         "QTreeWidget::item:hover, QTreeView::item:hover { background-color: %5; color: %6; }"
         "QTreeWidget::item:selected, QTreeWidget::item:selected:active, QTreeWidget::item:selected:!active, "
         "QTreeView::item:selected, QTreeView::item:selected:active, QTreeView::item:selected:!active { "
         "background-color: %3; selection-background-color: %3; color: %7; selection-color: %7; font-weight: 600; }")
-        .arg(pal.headerHex, pal.borderHex, pal.accentHex, pal.textHex, hoverBg, hoverFg, selFg);
+        .arg(pal.headerHex, pal.borderHex, pal.accentHex, pal.textHex, hoverBg, hoverFg, selFg,
+             uiPt, QString::number(itemMinH));
     if (m_categoryTree->styleSheet() != treeCss) {
         m_categoryTree->setStyleSheet(treeCss);
         m_categoryTree->ensurePolished();

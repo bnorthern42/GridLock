@@ -206,7 +206,7 @@ class TestMpiCollectiveAnalyzer : public QObject {
     for (int r = 0; r < 4; ++r) {
       gridlock::RankState st;
       st.rankId = r;
-      st.currentState = QStringLiteral("stopped");
+      st.currentState = gridlock::RankExecutionState::Stopped;
       st.currentFunction = QStringLiteral("opal_progress");
       st.registers[16] = QStringLiteral("0x7ffff7100120");
       emit mockCoord.stackTraceUpdated(r, allreduceStack);

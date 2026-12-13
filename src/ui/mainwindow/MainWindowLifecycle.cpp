@@ -9,6 +9,7 @@
 
 #include "MainWindow.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
+#include "../docks/ExecutionControlDock.hpp"
 #include "../../core/utils/BufferRecoveryJournal.hpp"
 
 #include <memory>
@@ -32,7 +33,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
-#include <QMap>
+#include <QHash>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -114,7 +115,7 @@ void MainWindow::loadPreviewFixture() {
     for (int i = 0; i < 8; ++i) {
         RankState st;
         st.rankId = i;
-        st.currentState = (i == 0) ? QStringLiteral("stopped") : QStringLiteral("running");
+        st.currentState = (i == 0) ? gridlock::RankExecutionState::Stopped : gridlock::RankExecutionState::Running;
         st.registers[16] = (i == 0) ? QStringLiteral("0x00401120")
                                     : (i == 1 ? QStringLiteral("0x00401155") : QStringLiteral("0x00401157"));
         st.totalRuntimeMs = 12 + i * 3;
@@ -124,7 +125,7 @@ void MainWindow::loadPreviewFixture() {
     if (m_serverRackView) {
         m_serverRackView->updateRanks(fixtureRanks);
     } else if (m_disassemblyView) {
-        QMap<int, uint64_t> pcs{{0, 0x00401120ULL}, {1, 0x00401155ULL}};
+        QHash<int, uint64_t> pcs{{0, 0x00401120ULL}, {1, 0x00401155ULL}};
         for (int i = 2; i < 8; ++i) pcs.insert(i, 0x00401157ULL);
         m_disassemblyView->setRankAddresses(pcs);
     }
@@ -186,7 +187,8 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                                static_cast<QObject*>(m_disassemblyView), static_cast<QObject*>(m_memView), static_cast<QObject*>(m_registerView),
                                static_cast<QObject*>(m_differentialGrid), static_cast<QObject*>(m_arrayPlotDialog), static_cast<QObject*>(m_pointerGraphDialog),
                                static_cast<QObject*>(m_gdbConsoleWidget), static_cast<QObject*>(m_expressionEvaluatorWidget),
-                               static_cast<QObject*>(m_signalCatchpointDialog), static_cast<QObject*>(m_checkpointDialog)}) {
+                               static_cast<QObject*>(m_signalCatchpointDialog), static_cast<QObject*>(m_checkpointDialog),
+                               static_cast<QObject*>(m_executionControlDock)}) {
             if (child) {
                 QObject::disconnect(m_coordinator, nullptr, child, nullptr);
                 QObject::disconnect(child, nullptr, m_coordinator, nullptr);
@@ -217,14 +219,14 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                 self->updateStatusTelemetry(QString(), QStringLiteral("RUNNING"));
                 for (int i = 0; i < dapGuard->processCount(); ++i) {
                     RankState rs = self->m_latestStates.contains(i) ? self->m_latestStates[i] : RankState{};
-                    rs.rankId = i; rs.currentState = "running"; rs.executionTimer.start(); self->onRankStateChanged(i, rs);
+                    rs.rankId = i; rs.currentState = gridlock::RankExecutionState::Running; rs.executionTimer.start(); self->onRankStateChanged(i, rs);
                 }
             } else if (state == SessionState::Paused) { self->updateStatusTelemetry(QString(), QStringLiteral("PAUSED")); }
         });
         connect(dapCoord, &DapCoordinator::executionStopped, this, [self](int rankId, const QString&) {
             if (!self || self->m_isShuttingDown || self->m_isClosing) return;
             RankState rs = self->m_latestStates.contains(rankId) ? self->m_latestStates[rankId] : RankState{};
-            rs.rankId = rankId; rs.currentState = "stopped";
+            rs.rankId = rankId; rs.currentState = gridlock::RankExecutionState::Stopped;
             rs.totalRuntimeMs += rs.executionTimer.isValid() ? rs.executionTimer.elapsed() : 0;
             self->onRankStateChanged(rankId, rs);
         });
@@ -236,6 +238,7 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
     if (m_pointerGraphDialog) m_pointerGraphDialog->setCoordinator(m_coordinator);
     if (m_signalCatchpointDialog) m_signalCatchpointDialog->setCoordinator(m_coordinator);
     if (m_checkpointDialog) m_checkpointDialog->setCoordinator(m_coordinator);
+    if (m_executionControlDock) m_executionControlDock->setCoordinator(m_coordinator);
     if (m_expressionEvaluatorWidget && m_coordinator && m_coordinator->processCount() > 0)
         m_expressionEvaluatorWidget->setAvailableRankCount(m_coordinator->processCount());
     if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
@@ -329,13 +332,13 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                     if (self->m_pluginManager && self->m_pluginManager->hostBridge()) {
                         self->m_pluginManager->hostBridge()->autocmdDispatcher()->dispatchFinalizeDetected(
                             static_cast<int32_t>(rankId), rs.currentFile,
-                            static_cast<uint32_t>(std::max(1, rs.currentLine)), rs.currentFunction);
+                            static_cast<uint32_t>((std::max)(1, rs.currentLine)), rs.currentFunction);
                     }
                 });
         connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::deadlockDetected, this, [self](const gridlock::core::DeadlockInfo& info) {
             if (!self || self->m_isShuttingDown || self->m_isClosing) return;
             RankState rs = self->m_latestStates.contains(info.rankId) ? self->m_latestStates[info.rankId] : RankState{};
-            rs.rankId = info.rankId; rs.currentState = QStringLiteral("deadlock"); rs.currentFunction = info.blockedFunction;
+            rs.rankId = info.rankId; rs.currentState = gridlock::RankExecutionState::Deadlock; rs.currentFunction = info.blockedFunction;
             self->m_latestStates[info.rankId] = rs;
             if (self->m_serverRackView) self->m_serverRackView->updateRankState(info.rankId, rs);
         });
@@ -344,7 +347,7 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
             if (!self || self->m_isShuttingDown || self->m_isClosing) return;
             const QString prevFile = self->m_latestStates.contains(rankId) ? self->m_latestStates[rankId].currentFile : QString();
             const int prevLine = self->m_latestStates.contains(rankId) ? self->m_latestStates[rankId].currentLine : -1;
-            const bool sameLoc = (prevFile == file && prevLine == line && self->m_latestStates[rankId].currentState == QLatin1String("stopped"));
+            const bool sameLoc = (prevFile == file && prevLine == line && self->m_latestStates[rankId].isStopped());
             self->m_latestStates[rankId].currentFile = file; self->m_latestStates[rankId].currentLine = line;
             if (rankId != self->m_focusedRank || line <= 0) return;
             if (self->m_suppressExecutionTabSwitch || sameLoc) {
@@ -478,7 +481,7 @@ void MainWindow::refreshStatusBarMemoryTelemetry() {
     const int idleIdx = base.indexOf(QStringLiteral(" | TARGET: IDLE"));
     if (idleIdx >= 0 && (cutIdx < 0 || idleIdx < cutIdx)) cutIdx = idleIdx;
     if (cutIdx >= 0) base = base.left(cutIdx);
-    m_statusTelemetryLabel->setText(base + QStringLiteral(" | ") + summary);
+    m_statusTelemetryLabel->setText(base + QStringLiteral(" | ") + summary); m_statusTelemetryLabel->setToolTip(m_statusTelemetryLabel->text());
 }
 
 /** @brief Handles application termination, cleans up sessions, and persists layout. */
@@ -502,6 +505,12 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     m_isClosing = true;
     if (qApp) qApp->removeEventFilter(this);
     if (m_telemetryTimer) m_telemetryTimer->stop();
+    if (m_activeCompileLoop && m_activeCompileLoop->isRunning()) m_activeCompileLoop->quit();
+    if (m_tutorialCompileProcess) {
+        m_tutorialCompileProcess->disconnect(this);
+        if (m_tutorialCompileProcess->state() != QProcess::NotRunning) { m_tutorialCompileProcess->kill(); m_tutorialCompileProcess->waitForFinished(500); }
+        m_tutorialCompileProcess->deleteLater(); m_tutorialCompileProcess.clear();
+    }
     if (m_buildDiagnosticsDock) m_buildDiagnosticsDock->cancelBuild();
     for (auto* t : findChildren<QTimer*>()) if (t) t->stop();
     if (m_memView && m_memView->isPoppedOut()) m_memView->setPoppedOut(false);
@@ -524,23 +533,13 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         settings.setValue(QStringLiteral("MainWindow/State_v9"), saveState());
         settings.setValue(QStringLiteral("MainWindow/Perspective_v9"), workspacePerspectiveToString(m_workspacePerspective));
         settings.setValue(QStringLiteral("MainWindow/DisassemblySplitPinned_v9"), m_disassemblySplitPinned);
-        const int disOri = !m_disassemblySplitOrientationOverride.has_value()
-                               ? 0
-                               : (*m_disassemblySplitOrientationOverride == Qt::Horizontal ? 1 : 2);
+        const int disOri = !m_disassemblySplitOrientationOverride.has_value() ? 0 : (*m_disassemblySplitOrientationOverride == Qt::Horizontal ? 1 : 2);
         settings.setValue(QStringLiteral("MainWindow/DisassemblySplitOrientation_v9"), disOri);
-        for (auto* splitter : findChildren<QSplitter*>()) {
-            if (!splitter->objectName().isEmpty()) {
-                settings.setValue(QStringLiteral("MainWindow/Splitter_v9_") + splitter->objectName(),
-                                  splitter->saveState());
-            }
-        }
+        for (auto* splitter : findChildren<QSplitter*>())
+            if (!splitter->objectName().isEmpty()) settings.setValue(QStringLiteral("MainWindow/Splitter_v9_") + splitter->objectName(), splitter->saveState());
         settings.sync();
     }
-    // Synchronously disconnect and reap active debug/MPI sessions and embedded terminal PTY before dock teardown.
-    if (interactive) {
-        gridlock::core::utils::BufferRecoveryJournal journal;
-        journal.markCleanShutdown();
-    }
+    if (interactive) { gridlock::core::utils::BufferRecoveryJournal journal; journal.markCleanShutdown(); }
     shutdownActiveSessionSync();
     if (m_terminalDock) m_terminalDock->shutdownTerminalSession();
     if (m_editorTabManager) QObject::disconnect(m_editorTabManager, nullptr, this, nullptr);
@@ -559,6 +558,7 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
         else if (dp->propertyName() == QByteArrayLiteral("gridlock_disasm_prefs_rev")) syncDisassemblyDecompilerVisibility(true);
         else if (dp->propertyName() == QByteArrayLiteral("gridlock_editor_highlight_rev") && m_editorTabManager) m_editorTabManager->rehighlightAllTabs();
         else if (dp->propertyName() == QByteArrayLiteral("gridlock_vim_mode_rev")) syncVimModeAcrossWorkspace();
+        else if (dp->propertyName() == QByteArrayLiteral("gridlock_reduced_motion_rev")) propagateThemeToAllWidgets();
     }
     if (event->type() == QEvent::Show || event->type() == QEvent::Polish) {
         if (auto* sv = qobject_cast<SourceCodeView*>(watched)) bindSourceViewGraphSignals(this, sv);
@@ -590,6 +590,7 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
             if (auto* prefs = qobject_cast<PreferencesDialog*>(watched)) {
                 gridlock::core::ShortcutManager::instance().syncMenuActionsFromMainWindow();
                 if (prefs->keybindingsPage()) prefs->keybindingsPage()->refreshBindings();
+                connect(prefs, &PreferencesDialog::preferencesChanged, this, &MainWindow::propagateThemeToAllWidgets, Qt::UniqueConnection);
                 connect(prefs, &PreferencesDialog::preferencesChanged, this, &MainWindow::syncCoordinatorWithConfig, Qt::UniqueConnection);
                 connect(prefs, &PreferencesDialog::preferencesChanged, this, &MainWindow::syncVcsStatusConfig, Qt::UniqueConnection);
                 connect(prefs, &PreferencesDialog::preferencesChanged, this, qOverload<>(&MainWindow::syncDisassemblyDecompilerVisibility), Qt::UniqueConnection);
@@ -616,23 +617,24 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
         }
     }
     if (event->type() == QEvent::KeyPress) {
+        auto* watchedWidget = qobject_cast<QWidget*>(watched);
+        if (QApplication::activeModalWidget() != nullptr || !watchedWidget || watchedWidget->window() != this) {
+            m_bareShiftArmed = false; m_lastBareShiftReleaseMs = 0;
+            return QMainWindow::eventFilter(watched, event);
+        }
         auto* ke = static_cast<QKeyEvent*>(event);
         const auto mods = ke->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
-        if (watched && watched->isWidgetType() && !ke->isAutoRepeat()) {
+        if (!ke->isAutoRepeat()) {
             if (ke->key() == Qt::Key_Shift && (mods & ~Qt::ShiftModifier) == 0) m_bareShiftArmed = true;
             else { m_bareShiftArmed = false; m_lastBareShiftReleaseMs = 0; }
         }
-        const bool inTerminal = m_terminalDock && watched &&
-                                (watched == m_terminalDock || m_terminalDock->isAncestorOf(qobject_cast<QWidget*>(watched)));
-        if (inTerminal && mods == Qt::ControlModifier && ke->key() >= Qt::Key_A && ke->key() <= Qt::Key_Z) {
+        const bool inTerminal = m_terminalDock && (watchedWidget == m_terminalDock || m_terminalDock->isAncestorOf(watchedWidget));
+        if (inTerminal && mods == Qt::ControlModifier && ke->key() >= Qt::Key_A && ke->key() <= Qt::Key_Z)
             return QMainWindow::eventFilter(watched, event);
-        }
         const auto isRecorder = [](const QObject* obj) {
-            return obj && (obj->inherits("QKeySequenceEdit") ||
-                           obj->inherits("KeySequenceRecorderWidget") ||
-                           obj->inherits("gridlock::ui::KeySequenceRecorderWidget"));
+            return obj && (obj->inherits("QKeySequenceEdit") || obj->inherits("KeySequenceRecorderWidget") || obj->inherits("gridlock::ui::KeySequenceRecorderWidget"));
         };
-        if (isRecorder(watched) || (watched && isRecorder(watched->parent()))) return false;
+        if (isRecorder(watched) || isRecorder(watchedWidget->parent())) return false;
         const QKeySequence pressed(ke->key() | mods);
         auto matchesAct = [this, &pressed](const QString& objName, const QKeySequence& fallback) {
             if (pressed.isEmpty()) return false;
@@ -684,7 +686,7 @@ void MainWindow::resetForTestReuse(int width, int height) {
     m_forceDecompilerFallback = false;
     m_activeWorkspaceDir.clear();
     m_loadedBinaryPath.clear();
-    m_elfInspector.reset();
+    setElfInspector(nullptr);
     m_dynamicLineToAddress.clear();
     m_dynamicAddressToLine.clear();
     m_dwarfLineToAddress.clear();

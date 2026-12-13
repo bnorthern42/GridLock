@@ -58,4 +58,19 @@ private slots:
      * @brief Tests atomic workspace.toml section preservation, confirm_quit INI unification, Slurm pruning, and ephemeral port probing.
      */
     void testSessionMergeConfirmQuitAndSlurmHardening();
+
+    /**
+     * @brief Tests session_breakpoints isolation, INI logpoint round-trip, non-table [terminal] recovery, and deep SearchEverywhere preview snippets.
+     */
+    void testSessionBreakpointsIniLogpointsTerminalRecoveryAndDeepPreview();
+
+    /**
+     * @brief Verifies ConfigManager::saveBreakpoints() preserves symbolic breakpoint_configs entries.
+     */
+    void testSaveBreakpointsPreservesSymbolicConfigs();
+
+    /**
+     * @brief Verifies ConfigManager::saveSourceSubstitutions() preserves workspace TOML sections and refuses to wipe corrupt TOML.
+     */
+    void testSaveSourceSubstitutionsPreservesTomlAndRejectsCorrupt();
 };

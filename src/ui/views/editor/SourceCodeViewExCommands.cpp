@@ -33,25 +33,18 @@ struct ParsedSubst {
   bool valid = false;
 };
 
-[[nodiscard]] bool splitDelimited(const QString& src, int startPos, QChar delim,
+[[nodiscard]] bool splitDelimited(const QString& src, int startPos, char16_t delim,
                                   QString* outField, int* outNextPos) {
   QString acc;
   int i = startPos;
   while (i < src.size()) {
-    if (src[i] == QLatin1Char('\\') && i + 1 < src.size() && src[i + 1] == delim) {
-      acc += delim;
-      i += 2;
-      continue;
+    if (src[i] == QLatin1Char('\\') && i + 1 < src.size() && src[i + 1].unicode() == delim) {
+      acc += QChar(delim); i += 2; continue;
     }
-    if (src[i] == delim) {
-      *outField = acc;
-      *outNextPos = i + 1;
-      return true;
-    }
+    if (src[i].unicode() == delim) { *outField = acc; *outNextPos = i + 1; return true; }
     acc += src[i++];
   }
-  *outField = acc;
-  *outNextPos = i;
+  *outField = acc; *outNextPos = i;
   return false;
 }
 
@@ -60,48 +53,36 @@ struct ParsedSubst {
   QString out;
   for (int i = 0; i < templ.size(); ++i) {
     if (templ[i] == QLatin1Char('\\') && i + 1 < templ.size()) {
-      const QChar nxt = templ[i + 1];
-      if (nxt == QLatin1Char('n')) { out += QLatin1Char('\n'); ++i; continue; }
-      if (nxt == QLatin1Char('t')) { out += QLatin1Char('\t'); ++i; continue; }
-      if (nxt == QLatin1Char('\\')) { out += QLatin1Char('\\'); ++i; continue; }
-      if (nxt >= QLatin1Char('0') && nxt <= QLatin1Char('9')) {
-        out += m.captured(nxt.unicode() - '0');
-        ++i;
-        continue;
-      }
+      const char16_t nxt = templ[i + 1].unicode();
+      if (nxt == u'n') { out += QLatin1Char('\n'); ++i; continue; }
+      if (nxt == u't') { out += QLatin1Char('\t'); ++i; continue; }
+      if (nxt == u'\\') { out += QLatin1Char('\\'); ++i; continue; }
+      if (nxt >= u'0' && nxt <= u'9') { out += m.captured(static_cast<int>(nxt - u'0')); ++i; continue; }
     }
-    if (templ[i] == QLatin1Char('&')) {
-      out += m.captured(0);
-      continue;
-    }
+    if (templ[i] == QLatin1Char('&')) { out += m.captured(0); continue; }
     out += templ[i];
   }
   return out;
 }
 
-[[nodiscard]] ParsedSubst parseSubstituteCommand(const QString& cmd,
-                                                 int curLineOneBased,
-                                                 int totalRealLines) {
+[[nodiscard]] ParsedSubst parseSubstituteCommand(const QString& cmd, int curLineOneBased,
+                                                 int totalRealLines, int visualStartLineOneBased,
+                                                 int visualEndLineOneBased) {
   QString rest = cmd.trimmed();
-  int startLn = curLineOneBased;
-  int endLn = curLineOneBased;
-
+  int startLn = curLineOneBased, endLn = curLineOneBased;
   if (rest.startsWith(QLatin1Char('%'))) {
-    startLn = 1;
-    endLn = std::max(1, totalRealLines);
-    rest = rest.mid(1).trimmed();
+    startLn = 1; endLn = (std::max)(1, totalRealLines); rest = rest.mid(1).trimmed();
   } else if (rest.startsWith(QStringLiteral("'<,'>"))) {
-    startLn = 1;
-    endLn = std::max(1, totalRealLines);
+    const bool hasMarks = (visualStartLineOneBased > 0 && visualEndLineOneBased >= visualStartLineOneBased);
+    startLn = hasMarks ? visualStartLineOneBased : 1;
+    endLn = hasMarks ? visualEndLineOneBased : (std::max)(1, totalRealLines);
     rest = rest.mid(5).trimmed();
   } else {
     static const QRegularExpression kRangeRe(QStringLiteral(R"(^(\d+)\s*,\s*(\d+|\$)\s*(.*)$)"));
-    const auto rm = kRangeRe.match(rest);
-    if (rm.hasMatch()) {
-      startLn = std::max(1, rm.captured(1).toInt());
-      endLn = (rm.captured(2) == QStringLiteral("$"))
-                  ? std::max(1, totalRealLines)
-                  : std::max(startLn, rm.captured(2).toInt());
+    if (const auto rm = kRangeRe.match(rest); rm.hasMatch()) {
+      startLn = (std::max)(1, rm.captured(1).toInt());
+      endLn = (rm.captured(2) == QStringLiteral("$")) ? (std::max)(1, totalRealLines)
+                                                      : (std::max)(startLn, rm.captured(2).toInt());
       rest = rm.captured(3);
     }
   }
@@ -116,7 +97,7 @@ struct ParsedSubst {
     return {};
   }
 
-  const QChar delim = rest[0];
+  const char16_t delim = rest[0].unicode();
   QString pat;
   QString rep;
   int posAfterPat = 0;
@@ -126,8 +107,8 @@ struct ParsedSubst {
   const QString flags = hadClosingDelim ? rest.mid(posAfterRep).trimmed() : QString();
 
   ParsedSubst res;
-  res.startLineOneBased = std::clamp(startLn, 1, std::max(1, totalRealLines));
-  res.endLineOneBased = std::clamp(endLn, res.startLineOneBased, std::max(1, totalRealLines));
+  res.startLineOneBased = std::clamp(startLn, 1, (std::max)(1, totalRealLines));
+  res.endLineOneBased = std::clamp(endLn, res.startLineOneBased, (std::max)(1, totalRealLines));
   res.pattern = pat;
   res.replacement = rep;
   res.global = flags.contains(QLatin1Char('g'));
@@ -168,8 +149,8 @@ bool SourceCodeView::executeExCommand(const QString& rawCmd) {
   if (isLineNumber && targetLine >= 0) {
     goToLine(std::clamp(targetLine, 1, realLines));
     if (isVimModeEnabled()) {
-      m_engine.set_cursor(core::editor::VimMotionEngine::clamp_normal_cursor_on_line(
-          m_engine.piece_table(), m_engine.selections().primary().active_byte));
+      setCursorByteOffset(core::editor::VimMotionEngine::clamp_normal_cursor_on_line(
+          m_engine.piece_table(), cursorByteOffset()));
     }
     return true;
   }
@@ -216,8 +197,11 @@ bool SourceCodeView::executeExCommand(const QString& rawCmd) {
     return true;
   }
   if (cmd == QStringLiteral("wq") || cmd == QStringLiteral("x") || cmd == QStringLiteral("wq!")) {
-    if (!m_readOnly && (!m_currentFilePath.isEmpty() || isModified())) {
-      if (!m_currentFilePath.isEmpty() && !saveToFile()) return false;
+    if (isModified() && (m_readOnly || m_currentFilePath.isEmpty())) {
+      return false;
+    }
+    if (!m_readOnly && !m_currentFilePath.isEmpty()) {
+      if ((cmd != QStringLiteral("x") || isModified()) && !saveToFile()) return false;
     }
     emit closeViewRequested(cmd == QStringLiteral("wq!"));
     if (!parentWidget()) close();
@@ -226,7 +210,23 @@ bool SourceCodeView::executeExCommand(const QString& rawCmd) {
 
   // 5. Substitute (`:s/pat/rep/[gi]`, `:%s/pat/rep/[gi]`, `:<a,b>s/pat/rep/[gi]`)
   if (!m_readOnly) {
-    const ParsedSubst sub = parseSubstituteCommand(cmd, getCurrentLineNumber(), realLines);
+    auto [visStart, visEnd] = m_editorController
+                                  ? m_editorController->vim_handler().last_visual_line_range()
+                                  : std::pair<int, int>{0, 0};
+    if (visStart <= 0 || visEnd < visStart) {
+      const auto& sels = m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
+      if (!sels.primary().is_caret()) {
+        const size_t sLn = m_engine.offset_to_point(sels.primary().start_byte()).line;
+        size_t eProbe = sels.primary().end_byte();
+        if (eProbe > sels.primary().start_byte() && eProbe <= pt.byte_length() && pt.byte_at(eProbe - 1) == '\n') {
+          --eProbe;
+        }
+        const size_t eLn = m_engine.offset_to_point(eProbe).line;
+        visStart = static_cast<int>((std::min)(sLn, eLn)) + 1;
+        visEnd = static_cast<int>((std::max)(sLn, eLn)) + 1;
+      }
+    }
+    const ParsedSubst sub = parseSubstituteCommand(cmd, currentLineNumber(), realLines, visStart, visEnd);
     if (sub.valid) {
       QRegularExpression::PatternOptions opts = QRegularExpression::NoPatternOption;
       if (sub.ignoreCase) opts |= QRegularExpression::CaseInsensitiveOption;
@@ -269,8 +269,8 @@ bool SourceCodeView::executeExCommand(const QString& rawCmd) {
       m_engine.end_undo_group();
       m_engine.seal_undo_coalescing();
       if (isVimModeEnabled()) {
-        m_engine.set_cursor(core::editor::VimMotionEngine::clamp_normal_cursor_on_line(
-            m_engine.piece_table(), m_engine.selections().primary().active_byte));
+        setCursorByteOffset(core::editor::VimMotionEngine::clamp_normal_cursor_on_line(
+            m_engine.piece_table(), cursorByteOffset()));
       }
       if (m_editorViewport && m_editorViewport->viewport()) m_editorViewport->viewport()->update();
       return changedAny || true;
@@ -300,93 +300,81 @@ bool timepointFileMatches(const QString& specFile, const QString& viewFile) {
 }
 }  // namespace
 
-QVector<GutterEventMarker> SourceCodeView::gutterEventMarkersForLine(int lineOneBased) const {
-  QVector<GutterEventMarker> out;
-  if (lineOneBased <= 0) return out;
+QHash<int, QVector<GutterEventMarker>> SourceCodeView::gutterEventMarkersByLine(
+    int firstLineOneBased, int lastLineOneBased) const {
+  QHash<int, QVector<GutterEventMarker>> byLine;
+  if (lastLineOneBased <= 0 || firstLineOneBased > lastLineOneBased) return byLine;
+  const int lo = (std::max)(1, firstLineOneBased);
   const auto& reg = core::execution::EventPointRegistry::instance();
-  bool hasRegistryBpOrTraceAtLine = false;
+  QSet<int> linesWithRegistryBpOrTrace;
 
   for (const auto& ep : reg.allEventPoints()) {
     if (ep.type == core::execution::EventPointType::Timepoint) {
-      if (ep.line == lineOneBased && timepointFileMatches(ep.file, m_currentFilePath)) {
+      if (ep.line >= lo && ep.line <= lastLineOneBased && timepointFileMatches(ep.file, m_currentFilePath)) {
         GutterEventMarker m;
-        m.eventPointId = ep.id;
-        m.displayCode = ep.displayCode;
-        m.type = ep.type;
-        m.scope = ep.effectiveStartScope();
-        m.enabled = ep.enabled;
-        m.badgeText = QStringLiteral("T0");
+        m.eventPointId = ep.id; m.displayCode = ep.displayCode; m.type = ep.type;
+        m.scope = ep.effectiveStartScope(); m.enabled = ep.enabled; m.badgeText = QStringLiteral("T0");
         m.tooltipLine = QStringLiteral("%1 (T0) %2").arg(ep.displayCode, ep.effectiveTargetLabel());
-        out.append(std::move(m));
+        byLine[ep.line].append(std::move(m));
       }
       const QString endF = ep.endFile.trimmed().isEmpty() ? ep.file : ep.endFile;
-      if (ep.endLine == lineOneBased && timepointFileMatches(endF, m_currentFilePath)) {
+      if (ep.endLine >= lo && ep.endLine <= lastLineOneBased && timepointFileMatches(endF, m_currentFilePath)) {
         GutterEventMarker m;
-        m.eventPointId = ep.id;
-        m.displayCode = ep.displayCode;
-        m.type = ep.type;
-        m.scope = ep.effectiveEndScope();
-        m.enabled = ep.enabled;
-        m.badgeText = QStringLiteral("T1");
+        m.eventPointId = ep.id; m.displayCode = ep.displayCode; m.type = ep.type;
+        m.scope = ep.effectiveEndScope(); m.enabled = ep.enabled; m.badgeText = QStringLiteral("T1");
         m.tooltipLine = QStringLiteral("%1 (T1) %2").arg(ep.displayCode, ep.effectiveTargetLabel());
-        out.append(std::move(m));
+        byLine[ep.endLine].append(std::move(m));
       }
       continue;
     }
-    if (ep.line == lineOneBased && timepointFileMatches(ep.file, m_currentFilePath)) {
+    if (ep.line >= lo && ep.line <= lastLineOneBased && timepointFileMatches(ep.file, m_currentFilePath)) {
       GutterEventMarker m;
-      m.eventPointId = ep.id;
-      m.displayCode = ep.displayCode;
-      m.type = ep.type;
-      m.scope = ep.scope;
-      m.enabled = ep.enabled;
-      m.conditionalDot = !ep.condition.trimmed().isEmpty();
+      m.eventPointId = ep.id; m.displayCode = ep.displayCode; m.type = ep.type;
+      m.scope = ep.scope; m.enabled = ep.enabled; m.conditionalDot = !ep.condition.trimmed().isEmpty();
       if (ep.type == core::execution::EventPointType::SourceBreakpoint ||
           ep.type == core::execution::EventPointType::Tracepoint) {
-        hasRegistryBpOrTraceAtLine = true;
-        if (isTemporaryBreakpointForLine(lineOneBased)) {
-          m.dashedBorder = true;
-          m.badgeText = QStringLiteral("T");
-        }
+        linesWithRegistryBpOrTrace.insert(ep.line);
+        if (isTemporaryBreakpointForLine(ep.line)) { m.dashedBorder = true; m.badgeText = QStringLiteral("T"); }
       }
       m.tooltipLine = QStringLiteral("%1 [%2] %3%4")
                           .arg(ep.displayCode, ep.scope.toDisplayString(), ep.effectiveTargetLabel(),
                                ep.condition.trimmed().isEmpty()
                                    ? QString()
                                    : QStringLiteral(" if (%1)").arg(ep.condition.trimmed()));
-      out.append(std::move(m));
+      byLine[ep.line].append(std::move(m));
     }
   }
 
   if (const auto& pending = core::execution::TimepointTracker::instance().pendingStart();
-      pending.has_value() && pending->line == lineOneBased &&
+      pending.has_value() && pending->line >= lo && pending->line <= lastLineOneBased &&
       timepointFileMatches(pending->file, m_currentFilePath)) {
     GutterEventMarker m;
-    m.displayCode = QStringLiteral("TM-pending");
-    m.type = core::execution::EventPointType::Timepoint;
-    m.scope = pending->rankScope;
-    m.enabled = true;
-    m.dashedBorder = true;
-    m.badgeText = QStringLiteral("T0");
+    m.displayCode = QStringLiteral("TM-pending"); m.type = core::execution::EventPointType::Timepoint;
+    m.scope = pending->rankScope; m.enabled = true; m.dashedBorder = true; m.badgeText = QStringLiteral("T0");
     m.tooltipLine = QStringLiteral("Armed T0 (%1) — Ctrl+Click another line to set T1")
                         .arg(core::execution::EventPointSpec::formatScopePrefix(pending->rankScope));
-    out.append(std::move(m));
+    byLine[pending->line].append(std::move(m));
   }
 
-  if (!hasRegistryBpOrTraceAtLine && hasBreakpoint(lineOneBased)) {
+  for (const auto& bp : m_anchoredBreakpoints) {
+    const int ln = resolvedBreakpointLine(bp);
+    if (ln < lo || ln > lastLineOneBased || linesWithRegistryBpOrTrace.contains(ln)) continue;
     GutterEventMarker m;
-    const auto info = breakpointInfoForLine(lineOneBased);
-    m.type = isLogpointForLine(lineOneBased) ? core::execution::EventPointType::Tracepoint
-                                             : core::execution::EventPointType::SourceBreakpoint;
-    m.scope = core::execution::TriggerScope::fromLegacyRankFilter(info.rankFilter);
-    m.enabled = info.enabled;
-    m.dashedBorder = info.temporary;
-    m.conditionalDot = !info.condition.trimmed().isEmpty();
-    if (info.temporary) m.badgeText = QStringLiteral("T");
-    m.tooltipLine = breakpointTooltipForLine(lineOneBased);
-    out.append(std::move(m));
+    m.type = !bp.info.logMessage.trimmed().isEmpty() ? core::execution::EventPointType::Tracepoint
+                                                     : core::execution::EventPointType::SourceBreakpoint;
+    m.scope = core::execution::TriggerScope::fromLegacyRankFilter(bp.info.rankFilter);
+    m.enabled = bp.info.enabled; m.dashedBorder = bp.info.temporary;
+    m.conditionalDot = !bp.info.condition.trimmed().isEmpty();
+    if (bp.info.temporary) m.badgeText = QStringLiteral("T");
+    m.tooltipLine = breakpointTooltipForLine(ln);
+    byLine[ln].append(std::move(m));
   }
-  return out;
+  return byLine;
+}
+
+QVector<GutterEventMarker> SourceCodeView::gutterEventMarkersForLine(int lineOneBased) const {
+  return (lineOneBased > 0) ? gutterEventMarkersByLine(lineOneBased, lineOneBased).value(lineOneBased)
+                            : QVector<GutterEventMarker>{};
 }
 
 int SourceCodeView::maxGutterMarkersOnAnyLine() const {
@@ -425,7 +413,7 @@ int SourceCodeView::maxGutterMarkersOnAnyLine() const {
   }
   int peak = 1;
   for (auto it = countsByLine.constBegin(); it != countsByLine.constEnd(); ++it) {
-    peak = std::max(peak, it.value());
+    peak = (std::max)(peak, it.value());
   }
   return peak;
 }
@@ -627,9 +615,15 @@ void SourceCodeView::openLogpointEditorAtLine(int lineOneBased) {
     return;
   }
   if (!wasPreviouslySet) toggleBreakpoint(lineOneBased);
-  handleBreakpointPopoverResult(lineOneBased, true, true, dlg.isBreakpointEnabled(),
-                                dlg.getCondition(), dlg.suspendScope(), false);
-  setBreakpointOptions(lineOneBased, dlg.getCondition(), dlg.ignoreCount(), dlg.logMessage());
+  handleBreakpointPopoverResult(BreakpointPopoverResult{
+      .lineOneBased = lineOneBased,
+      .wasPreviouslySet = true,
+      .accepted = true,
+      .enabledChecked = dlg.isBreakpointEnabled(),
+      .condition = dlg.condition(),
+      .suspendScope = dlg.suspendScope(),
+      .removeRequested = false});
+  setBreakpointOptions(lineOneBased, dlg.condition(), dlg.ignoreCount(), dlg.logMessage());
   setBreakpointCommands(lineOneBased, dlg.commands());
   if (dlg.isOpenExecutionControlRequested()) openExecutionControlForLine(lineOneBased);
   if (m_lineNumberArea) m_lineNumberArea->update();
@@ -737,21 +731,10 @@ QMenu* SourceCodeView::createBreakpointContextMenuAtLine(int lineOneBased, QWidg
   return gMenu;
 }
 
-void SourceCodeView::handleBreakpointPopoverResult(int lineOneBased, bool wasPreviouslySet,
-                                                   bool accepted, bool enabledChecked,
-                                                   const QString& condition,
-                                                   const QString& suspendScope) {
-  handleBreakpointPopoverResult(lineOneBased, wasPreviouslySet, accepted, enabledChecked,
-                                condition, suspendScope, !enabledChecked);
-}
-
-void SourceCodeView::handleBreakpointPopoverResult(int lineOneBased, bool wasPreviouslySet,
-                                                   bool accepted, bool enabledChecked,
-                                                   const QString& condition,
-                                                   const QString& suspendScope,
-                                                   bool removeRequested) {
+void SourceCodeView::handleBreakpointPopoverResult(const BreakpointPopoverResult& result) {
+  const int lineOneBased = result.lineOneBased;
   if (lineOneBased <= 0) return;
-  if ((!accepted && !wasPreviouslySet) || (accepted && removeRequested)) {
+  if ((!result.accepted && !result.wasPreviouslySet) || (result.accepted && result.removeRequested)) {
     if (hasBreakpoint(lineOneBased)) {
       const int prevRank = breakpointRankFilterForLine(lineOneBased);
       (void)eraseAnchoredBreakpoint(lineOneBased);
@@ -762,24 +745,24 @@ void SourceCodeView::handleBreakpointPopoverResult(int lineOneBased, bool wasPre
     }
     return;
   }
-  if (!accepted) return;
-  const QString cleanScope = suspendScope.trimmed();
+  if (!result.accepted) return;
+  const QString cleanScope = result.suspendScope.trimmed();
   int resolvedRank = breakpointRankFilterForLine(lineOneBased);
   if (cleanScope.compare(QStringLiteral("All"), Qt::CaseInsensitive) == 0) resolvedRank = -1;
   else if (cleanScope.compare(QStringLiteral("Rank"), Qt::CaseInsensitive) == 0) {
-    resolvedRank = std::max(0, m_activeFocusRank);
+    resolvedRank = (std::max)(0, m_activeFocusRank);
   } else if (cleanScope.startsWith(QStringLiteral("Rank "), Qt::CaseInsensitive)) {
     bool ok = false;
     const int parsed = cleanScope.mid(5).trimmed().toInt(&ok);
-    resolvedRank = ok ? std::max(0, parsed) : std::max(0, m_activeFocusRank);
+    resolvedRank = ok ? (std::max)(0, parsed) : (std::max)(0, m_activeFocusRank);
   }
-  setRankBreakpoint(lineOneBased, resolvedRank, condition.trimmed());
+  setRankBreakpoint(lineOneBased, resolvedRank, result.condition.trimmed());
   if (cleanScope.compare(QStringLiteral("None"), Qt::CaseInsensitive) == 0) {
     if (AnchoredBreakpoint* bp = findBreakpointMutable(lineOneBased)) {
       bp->suspendScope = QStringLiteral("None");
     }
   }
-  setBreakpointEnabled(lineOneBased, enabledChecked);
+  setBreakpointEnabled(lineOneBased, result.enabledChecked);
 }
 
 }  // namespace gridlock::ui

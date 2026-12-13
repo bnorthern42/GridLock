@@ -37,7 +37,7 @@ static size_t inferElementSizeFromType(const QString& typeStr) {
            s.endsWith(QLatin1String("__restrict__"))) {
       const qsizetype sp = s.lastIndexOf(QLatin1Char(' '));
       const qsizetype star = s.lastIndexOf(QLatin1Char('*'));
-      const qsizetype cut = std::max(sp, star);
+      const qsizetype cut = (std::max)(sp, star);
       if (cut < 0) break;
       s = s.left(cut + (star >= sp ? 1 : 0)).trimmed();
     }

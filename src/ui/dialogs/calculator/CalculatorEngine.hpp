@@ -44,6 +44,9 @@ bool evaluate(const QString& expr, uint64_t currentValue, int widthBits, bool is
 /** @brief Returns the bitmask corresponding to @p widthBits (8, 16, 32, or 64). */
 uint64_t widthMask(int widthBits);
 
+/** @brief Safely converts a floating-point value to a masked @p widthBits integer without UB on out-of-range/NaN/Inf inputs. */
+uint64_t doubleToMaskedUint64(double value, int widthBits, bool isSigned) noexcept;
+
 /** @brief Sign-extends @p val from @p widthBits to a signed 64-bit integer. */
 int64_t signExtend(uint64_t val, int widthBits);
 
@@ -90,7 +93,7 @@ bool parseBaseInput(const QString& raw, int radix, int widthBits, bool isSigned,
                     uint64_t* outValue, bool* outEmpty = nullptr);
 
 /** @brief Appends a validated radix digit with auto-prefix (0x/0o/0b) to @p currentExpr. */
-bool appendDigitToExpression(const QString& currentExpr, QChar digitChar, int inputRadix, QString* outExpr);
+bool appendDigitToExpression(const QString& currentExpr, char16_t digitChar, int inputRadix, QString* outExpr);
 
 /** @brief Appends a decimal point to @p currentExpr if valid in decimal input mode. */
 bool appendDotToExpression(const QString& currentExpr, QString* outExpr);

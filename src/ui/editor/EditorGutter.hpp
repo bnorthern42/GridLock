@@ -38,16 +38,16 @@ struct RankLocation {
  * @brief Theme-ready color tokens used by `EditorGutter`.
  */
 struct EditorGutterPalette {
-  QColor background{0x11, 0x14, 0x1B};
-  QColor active_line_bg{0x1E, 0x24, 0x32};
-  QColor border{0x26, 0x2C, 0x3A};
-  QColor line_number_fg{0x5C, 0x63, 0x70};
-  QColor active_line_fg{0xDC, 0xE2, 0xF0};
-  QColor breakpoint_fill{0xE0, 0x52, 0x52};
-  QColor active_rank_bg{0xE5, 0xC0, 0x7B};
-  QColor active_rank_fg{0x14, 0x17, 0x1F};
-  QColor inactive_rank_bg{0x2C, 0x42, 0x5E};
-  QColor inactive_rank_fg{0xD6, 0xE2, 0xF0};
+  QColor background = {0x11, 0x14, 0x1B};
+  QColor active_line_bg = {0x1E, 0x24, 0x32};
+  QColor border = {0x26, 0x2C, 0x3A};
+  QColor line_number_fg = {0x5C, 0x63, 0x70};
+  QColor active_line_fg = {0xDC, 0xE2, 0xF0};
+  QColor breakpoint_fill = {0xE0, 0x52, 0x52};
+  QColor active_rank_bg = {0xE5, 0xC0, 0x7B};
+  QColor active_rank_fg = {0x14, 0x17, 0x1F};
+  QColor inactive_rank_bg = {0x2C, 0x42, 0x5E};
+  QColor inactive_rank_fg = {0xD6, 0xE2, 0xF0};
 };
 
 /**
@@ -108,9 +108,12 @@ class EditorGutter : public QWidget {
     core::editor::AnchorId anchor_id = core::editor::kInvalidAnchorId;
   };
 
+  void clear_owned_anchors();
   void detach_buffer_listener();
   void handle_buffer_change(const core::editor::BufferChangeEvent& event);
   [[nodiscard]] int compute_gutter_width() const;
+  [[nodiscard]] int compute_rank_lane_width() const;
+  [[nodiscard]] QFont rank_pill_font() const;
   void sync_geometry_and_margins();
   [[nodiscard]] qreal line_height_px() const;
   [[nodiscard]] qreal top_padding_px() const;

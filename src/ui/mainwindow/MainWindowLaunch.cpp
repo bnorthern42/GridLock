@@ -28,6 +28,7 @@
 #include "../../core/hpc/gdb/MpiLauncherCommandBuilder.hpp"
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/LaunchConfigManager.hpp"
+#include "../../core/managers/ThemeManager.hpp"
 #include "../../core/plugins/PluginHostBridge.hpp"
 #include "../../core/plugins/loader/PluginManager.hpp"
 #include "../EditorTabManager.hpp"
@@ -51,24 +52,22 @@ bool validateTargetExecutableForLaunch(const QString& targetPath, bool wasJustCo
 namespace {
 class CompactToolbarComboBox final : public QComboBox {
 public:
-    CompactToolbarComboBox(int width, QWidget* parent = nullptr) : QComboBox(parent), m_width(width) {
-        setFixedSize(width, 26);
+    CompactToolbarComboBox(int width, QWidget* parent = nullptr) : QComboBox(parent) {
+        const int h = (std::max)(26, QFontMetrics(core::managers::ThemeManager::uiFont()).height() + 10);
+        setFixedSize(width, h);
     }
-    QSize sizeHint() const override { return QSize(m_width, 26); }
-    QSize minimumSizeHint() const override { return QSize(m_width, 26); }
-private:
-    int m_width;
+    QSize sizeHint() const override { return QSize(minimumWidth(), minimumHeight()); }
+    QSize minimumSizeHint() const override { return QSize(minimumWidth(), minimumHeight()); }
 };
 
 class CompactToolbarSpinBox final : public QSpinBox {
 public:
-    CompactToolbarSpinBox(int width, QWidget* parent = nullptr) : QSpinBox(parent), m_width(width) {
-        setFixedSize(width, 26);
+    CompactToolbarSpinBox(int width, QWidget* parent = nullptr) : QSpinBox(parent) {
+        const int h = (std::max)(26, QFontMetrics(core::managers::ThemeManager::uiFont()).height() + 10);
+        setFixedSize(width, h);
     }
-    QSize sizeHint() const override { return QSize(m_width, 26); }
-    QSize minimumSizeHint() const override { return QSize(m_width, 26); }
-private:
-    int m_width;
+    QSize sizeHint() const override { return QSize(minimumWidth(), minimumHeight()); }
+    QSize minimumSizeHint() const override { return QSize(minimumWidth(), minimumHeight()); }
 };
 /** @brief Returns true when @p workspacePath persists at least one explicit `[[launch_config]]` entry. */
 bool hasExplicitWorkspaceLaunchConfigs(const QString& workspacePath) {
@@ -86,7 +85,12 @@ QComboBox* createCompactToolbarComboBox(QWidget* parent, int width) { return new
 QSpinBox* createCompactToolbarSpinBox(QWidget* parent, int width) { return new CompactToolbarSpinBox(width, parent); }
 
 QComboBox* MainWindow::createLaunchConfigSelector(QToolBar* toolbar) {
-    m_launchConfigSelector = createCompactToolbarComboBox(toolbar, 74);
+    QFont selFont = core::managers::ThemeManager::uiFont();
+    selFont.setItalic(false);
+    selFont.setWeight(QFont::Medium);
+    const int lcW = (std::max)(96, QFontMetrics(selFont).horizontalAdvance(QStringLiteral("Debug MPI (8)")) + 28);
+    m_launchConfigSelector = createCompactToolbarComboBox(toolbar, lcW);
+    m_launchConfigSelector->setFont(selFont);
     m_launchConfigSelector->setObjectName(QStringLiteral("toolbarLaunchConfigSelector"));
     if (m_launchConfigSelector->view()) { m_launchConfigSelector->view()->setTextElideMode(Qt::ElideRight); m_launchConfigSelector->view()->setMinimumWidth(220); }
     m_launchConfigSelector->setToolTip(tr("Active Run / Debug Configuration"));
@@ -197,7 +201,7 @@ bool MainWindow::runTargetWithoutDebuggerWorkflow() {
         return false;
     }
 
-    const int ranks = std::max(1, m_rankCountSpin ? m_rankCountSpin->value() : ps.mpiRanks);
+    const int ranks = (std::max)(1, m_rankCountSpin ? m_rankCountSpin->value() : ps.mpiRanks);
     const QString rawArgs = !cfg.programArgs(binPath).isEmpty()
                                 ? cfg.programArgs(binPath)
                                 : (!ps.targetArguments.isEmpty()
@@ -260,6 +264,21 @@ bool MainWindow::runTargetWithoutDebuggerWorkflow() {
             flushProgramOutputBatch();
         }
     });
+    auto finalizeFailedStart = [this, proc, program](const QString& reason) {
+        if (!proc || proc->property("gridlock_start_failed_handled").toBool()) return;
+        proc->setProperty("gridlock_start_failed_handled", true);
+        appendProgramOutput(-1, QStringLiteral("[Failed to launch '%1': %2]").arg(program, reason), true);
+        flushProgramOutputBatch();
+        updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("IDLE"));
+        if (m_nonDebugRunProcess == proc) m_nonDebugRunProcess.clear();
+        proc->deleteLater();
+    };
+    connect(proc, &QProcess::errorOccurred, this,
+            [finalizeFailedStart, proc](QProcess::ProcessError err) {
+                if (err == QProcess::FailedToStart || proc->state() == QProcess::NotRunning) {
+                    finalizeFailedStart(proc->errorString());
+                }
+            });
     connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
             [this, proc](int code, QProcess::ExitStatus) {
                 const QString tail = QString::fromUtf8(proc->readAllStandardOutput());
@@ -271,8 +290,21 @@ bool MainWindow::runTargetWithoutDebuggerWorkflow() {
                 proc->deleteLater();
             });
     updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("RUNNING (NO DEBUG)"));
+    QPointer<QProcess> procGuard(proc);
     proc->start(program, execArgs);
-    return proc->waitForStarted(1500);
+    if (!proc->waitForStarted(1500)) {
+        if (procGuard && procGuard->state() == QProcess::NotRunning) {
+            const QString errStr = procGuard->errorString().isEmpty()
+                                       ? QStringLiteral("Process failed to start within timeout")
+                                       : procGuard->errorString();
+            finalizeFailedStart(errStr);
+        } else if (procGuard) {
+            procGuard->kill();
+            finalizeFailedStart(QStringLiteral("Process start timed out"));
+        }
+        return false;
+    }
+    return true;
 }
 
 bool MainWindow::attachToProcessWorkflow(qint64 explicitPid) { return attachToRunningProcesses(explicitPid > 0 ? QList<qint64>{explicitPid} : QList<qint64>{}); }
@@ -301,7 +333,7 @@ bool MainWindow::attachToRunningProcesses(const QList<qint64>& explicitPids) {
     const int rankCount = targets.size(); m_debugSessionActive = true; m_focusedRank = 0; m_latestStates.clear(); QList<RankState> rankStates;
     if (m_mpiDiagnosticsWidget) m_mpiDiagnosticsWidget->beginLiveSession(rankCount);
     for (int r = 0; r < rankCount; ++r) {
-        RankState st; st.rankId = r; st.currentState = QStringLiteral("stopped"); m_latestStates[r] = st; rankStates.append(st);
+        RankState st; st.rankId = r; st.currentState = gridlock::RankExecutionState::Stopped; m_latestStates[r] = st; rankStates.append(st);
         if (m_mpiDiagnosticsWidget) m_mpiDiagnosticsWidget->updateLiveRankRow(r, static_cast<qint64>(targets[r].pid), QStringLiteral("PAUSED"), QStringLiteral("attached"), QStringLiteral("LOCAL PID"), QStringLiteral("0x00000000"), rankCount);
     }
     if (m_serverRackView) m_serverRackView->updateRanks(rankStates);
@@ -362,7 +394,7 @@ bool MainWindow::attachToRemoteTargets(const QList<RemoteTargetSpec>& explicitTa
     QList<RankState> rankStates;
     if (m_mpiDiagnosticsWidget) m_mpiDiagnosticsWidget->beginLiveSession(rankCount);
     for (int r = 0; r < rankCount; ++r) {
-        RankState st; st.rankId = r; st.currentState = QStringLiteral("stopped"); m_latestStates[r] = st; rankStates.append(st);
+        RankState st; st.rankId = r; st.currentState = gridlock::RankExecutionState::Stopped; m_latestStates[r] = st; rankStates.append(st);
         if (m_mpiDiagnosticsWidget) m_mpiDiagnosticsWidget->updateLiveRankRow(r, 0, QStringLiteral("PAUSED"), QStringLiteral("remote"), explicitTargets[r].endpoint, QStringLiteral("0x00000000"), rankCount);
     }
     if (m_serverRackView) { m_serverRackView->updateRanks(rankStates); m_serverRackView->selectRank(0); }
@@ -390,6 +422,7 @@ void MainWindow::teardownMpiQueueRoutes() {
 }
 
 void MainWindow::bindMpiQueueRoutes() {
+    teardownMpiQueueRoutes();
     if (!m_coordinator) return;
     m_queueAnalyzer = new gridlock::core::MpiQueueAnalyzer(m_coordinator, this);
     m_queueAnalyzer->setElfInspector(m_elfInspector.get());

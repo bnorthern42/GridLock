@@ -9,13 +9,16 @@
 #include "GdbConsoleWidget.hpp"
 
 #include <algorithm>
+#include <QApplication>
 #include <QDir>
 #include <QEvent>
 #include <QFile>
 #include <QFileInfo>
+#include <QFontMetrics>
 #include <QFrame>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QMetaMethod>
 #include <QSaveFile>
 #include <QScrollBar>
 #include <QTextCursor>
@@ -61,7 +64,7 @@ QString GdbConsoleWidget::formatLogEntry(int rank, const QString& text,
     if (text.startsWith("~") || text.startsWith("@") || text.startsWith("&")) {
         QString content = text.mid(1);
         if (content.startsWith("\"") && content.endsWith("\"")) {
-            content = content.mid(1, content.length() - 2);
+            content = content.mid(1, content.size() - 2);
         }
         return content.replace("\\n", "\n")
             .replace("\\t", "\t")
@@ -83,10 +86,8 @@ GdbConsoleWidget::GdbConsoleWidget(QWidget* parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    // 1. Unified 26px top header control strip: Target rank selector, grep filter, Raw MI toggle, and Clear.
     m_headerBar = new QWidget(this);
     m_headerBar->setObjectName(QStringLiteral("gdbConsoleHeaderBar"));
-    m_headerBar->setFixedHeight(26);
 
     auto* topLayout = new QHBoxLayout(m_headerBar);
     topLayout->setContentsMargins(6, 2, 6, 2);
@@ -96,20 +97,22 @@ GdbConsoleWidget::GdbConsoleWidget(QWidget* parent)
     targetLabel->setObjectName(QStringLiteral("gdbConsoleTargetLabel"));
     m_rankCombo = new QComboBox(m_headerBar);
     m_rankCombo->setObjectName(QStringLiteral("gdbConsoleRankCombo"));
-    m_rankCombo->setFixedHeight(22);
+    m_rankCombo->setToolTip(tr("Filter console output and route commands to a specific MPI rank"));
     m_rankCombo->addItem(QStringLiteral("All Ranks"), -1);
 
     m_filterEdit = new QLineEdit(m_headerBar);
     m_filterEdit->setObjectName(QStringLiteral("gdbConsoleFilterEdit"));
     m_filterEdit->setPlaceholderText(tr("Filter GDB/MI stream..."));
-    m_filterEdit->setFixedHeight(22);
+    m_filterEdit->setToolTip(tr("Filter GDB console output by substring"));
+    m_filterEdit->setClearButtonEnabled(true);
 
     m_rawMiCheckbox = new QCheckBox(tr("Raw MI"), m_headerBar);
+    m_rawMiCheckbox->setToolTip(tr("Show raw GDB/MI protocol records instead of formatted output"));
     m_rawMiCheckbox->setChecked(false);
 
     m_clearButton = new QPushButton(tr("Clear"), m_headerBar);
     m_clearButton->setObjectName(QStringLiteral("gdbConsoleClearBtn"));
-    m_clearButton->setFixedHeight(22);
+    m_clearButton->setToolTip(tr("Clear GDB console output history"));
 
     topLayout->addWidget(targetLabel);
     topLayout->addWidget(m_rankCombo);
@@ -138,26 +141,20 @@ GdbConsoleWidget::GdbConsoleWidget(QWidget* parent)
     m_filterTimer->setInterval(120);
     connect(m_filterTimer, &QTimer::timeout, this, &GdbConsoleWidget::applyFilter);
 
-    // Inline (reverse-i-search) strip directly above the bottom prompt bar.
     m_reverseSearchLabel = new QLabel(this);
     m_reverseSearchLabel->setObjectName(QStringLiteral("gdbReverseSearchStrip"));
-    m_reverseSearchLabel->setFixedHeight(22);
     m_reverseSearchLabel->hide();
 
-    // Floating/anchored Tab completion popup list widget.
     m_completionPopup = new QListWidget(this);
     m_completionPopup->setObjectName(QStringLiteral("GdbCompletionPopup"));
     m_completionPopup->setWindowFlags(Qt::SubWindow);
-    // Non-focus-stealing autocomplete popup; Up/Down/Enter keys remain handled by console input.
     m_completionPopup->setFocusPolicy(Qt::NoFocus);
     m_completionPopup->hide();
     connect(m_completionPopup, &QListWidget::itemActivated, this, [this](QListWidgetItem*) { acceptSelectedCompletion(); });
     connect(m_completionPopup, &QListWidget::itemClicked, this, [this](QListWidgetItem*) { acceptSelectedCompletion(); });
 
-    // 3. Docked 26px bottom command prompt bar with styled 'gdb>' prefix and Execute button.
     m_promptBar = new QWidget(this);
     m_promptBar->setObjectName(QStringLiteral("gdbConsolePromptBar"));
-    m_promptBar->setFixedHeight(26);
 
     auto* promptLayout = new QHBoxLayout(m_promptBar);
     promptLayout->setContentsMargins(6, 2, 6, 2);
@@ -169,12 +166,11 @@ GdbConsoleWidget::GdbConsoleWidget(QWidget* parent)
     m_commandEdit = new QLineEdit(m_promptBar);
     m_commandEdit->setObjectName(QStringLiteral("gdbConsoleCommandEdit"));
     m_commandEdit->setPlaceholderText(tr("Enter GDB command (e.g., info registers, bt, x/16gx $rsp)..."));
-    m_commandEdit->setFixedHeight(22);
     m_commandEdit->installEventFilter(this);
 
     m_sendButton = new QPushButton(tr("Execute"), m_promptBar);
     m_sendButton->setObjectName(QStringLiteral("gdbConsoleExecuteBtn"));
-    m_sendButton->setFixedHeight(22);
+    m_sendButton->setToolTip(tr("Execute the entered GDB command (Enter)"));
 
     promptLayout->addWidget(promptLabel);
     promptLayout->addWidget(m_commandEdit, 1);
@@ -187,60 +183,68 @@ GdbConsoleWidget::GdbConsoleWidget(QWidget* parent)
 
     loadCommandHistory();
 
-    // Wire user interaction signals to corresponding filter and dispatch handlers.
-    connect(m_clearButton, &QPushButton::clicked, this,
-            &GdbConsoleWidget::onClearClicked);
-    connect(m_commandEdit, &QLineEdit::returnPressed, this,
-            &GdbConsoleWidget::onCommandReturnPressed);
-    connect(m_sendButton, &QPushButton::clicked, this,
-            &GdbConsoleWidget::onCommandReturnPressed);
-    connect(m_filterEdit, &QLineEdit::textChanged, this,
-            &GdbConsoleWidget::onFilterTextChanged);
-    connect(m_rankCombo, &QComboBox::currentIndexChanged, this,
-            &GdbConsoleWidget::onRankFilterChanged);
-    connect(m_rawMiCheckbox, &QCheckBox::toggled, this,
-            &GdbConsoleWidget::onRawMiToggled);
+    connect(m_clearButton, &QPushButton::clicked, this, &GdbConsoleWidget::onClearClicked);
+    connect(m_commandEdit, &QLineEdit::returnPressed, this, &GdbConsoleWidget::onCommandReturnPressed);
+    connect(m_sendButton, &QPushButton::clicked, this, &GdbConsoleWidget::onCommandReturnPressed);
+    connect(m_filterEdit, &QLineEdit::textChanged, this, &GdbConsoleWidget::onFilterTextChanged);
+    connect(m_rankCombo, &QComboBox::currentIndexChanged, this, &GdbConsoleWidget::onRankFilterChanged);
+    connect(m_rawMiCheckbox, &QCheckBox::toggled, this, &GdbConsoleWidget::onRawMiToggled);
     reloadStyle();
 }
 
 void GdbConsoleWidget::reloadStyle() {
     auto& tm = gridlock::core::ThemeManager::instance();
     const auto pal = tm.paletteForTheme(tm.activeThemeId());
+    const QFont uiF = gridlock::core::ThemeManager::uiFont();
+    const QFont codeF = gridlock::core::ThemeManager::codeFont();
+    const int ctrlH = (std::max)(22, QFontMetrics(uiF).height() + 6);
     const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
     const QString codeStack = gridlock::core::ThemeManager::codeFontCssStack();
+    const QString uiPt = QString::number(uiF.pointSizeF(), 'g', 4);
+    const QString codePt = QString::number(codeF.pointSizeF(), 'g', 4);
     if (m_headerBar) {
+        m_headerBar->setMinimumHeight(ctrlH + 4);
         m_headerBar->setStyleSheet(QStringLiteral(
             "#gdbConsoleHeaderBar { background-color: %1; border-bottom: 1px solid %2; font-family: %4; }"
-            "#gdbConsoleHeaderBar QLabel { color: %3; font-family: %4; font-size: 9pt; font-weight: 700; }")
-                                       .arg(pal.headerHex, pal.borderHex, pal.textHex, uiStack));
+            "#gdbConsoleHeaderBar QLabel { color: %3; font-family: %4; font-size: %5pt; font-weight: 700; }")
+                                       .arg(pal.headerHex, pal.borderHex, pal.textHex, uiStack, uiPt));
+    }
+    for (QWidget* w : {static_cast<QWidget*>(m_rankCombo), static_cast<QWidget*>(m_filterEdit),
+                       static_cast<QWidget*>(m_clearButton), static_cast<QWidget*>(m_reverseSearchLabel),
+                       static_cast<QWidget*>(m_commandEdit), static_cast<QWidget*>(m_sendButton)}) {
+        if (w) w->setMinimumHeight(ctrlH);
     }
     if (m_consoleEdit) {
         m_consoleEdit->setStyleSheet(QStringLiteral(
             "QPlainTextEdit#gdbConsoleViewport { background-color: %1; color: %2; border: none; "
-            "font-family: %3; font-size: 9pt; padding: 4px 6px; }")
-                                         .arg(pal.canvasHex, pal.textHex, codeStack));
+            "font-family: %3; font-size: %4pt; padding: 4px 6px; }")
+                                         .arg(pal.canvasHex, pal.textHex, codeStack, codePt));
     }
     if (m_reverseSearchLabel) {
         m_reverseSearchLabel->setStyleSheet(QStringLiteral(
             "QLabel#gdbReverseSearchStrip { background-color: %1; color: %2; border-top: 1px solid %3; "
-            "font-family: %4; font-size: 8.5pt; padding: 2px 8px; }")
-                                                .arg(pal.headerHex, pal.warningHex, pal.borderHex, codeStack));
+            "font-family: %4; font-size: %5pt; padding: 2px 8px; }")
+                                                .arg(pal.headerHex, pal.warningHex, pal.borderHex, codeStack, codePt));
     }
     if (m_completionPopup) {
         m_completionPopup->setStyleSheet(QStringLiteral(
             "QListWidget#GdbCompletionPopup { background-color: %1; color: %2; border: 1px solid %3; "
-            "font-family: %4; font-size: 8.5pt; }")
-                                             .arg(pal.headerHex, pal.textHex, pal.accentHex, codeStack));
+            "font-family: %4; font-size: %5pt; }"
+            "QListWidget#GdbCompletionPopup::item:selected { background-color: %6; color: %7; }"
+            "QListWidget#GdbCompletionPopup::item:hover { background-color: %8; }")
+                                             .arg(pal.headerHex, pal.textHex, pal.accentHex, codeStack, codePt,
+                                                  pal.selectionBgHex, pal.selectionTextHex, pal.hoverHex));
     }
     if (m_promptBar) {
+        m_promptBar->setMinimumHeight(ctrlH + 4);
         m_promptBar->setStyleSheet(QStringLiteral(
             "#gdbConsolePromptBar { background-color: %1; border-top: 1px solid %2; }")
                                        .arg(pal.headerHex, pal.borderHex));
     }
     if (m_promptLabel) {
         m_promptLabel->setStyleSheet(QStringLiteral(
-            "color: %1; font-family: %2; font-size: 9pt; font-weight: 700;")
-                                         .arg(pal.accentHex, codeStack));
+            "color: %1; font-family: %2; font-size: %3pt; font-weight: 700;")
+                                         .arg(pal.accentHex, codeStack, codePt));
     }
 }
 
@@ -308,13 +312,14 @@ void GdbConsoleWidget::ensureRankCount(int count) {
  * @param rank Rank index that produced output.
  * @param output Output payload string.
  */
-void GdbConsoleWidget::appendRetainedLog(int rank, const QString& text, bool isInput,
-                                         bool isRepl, bool isError) {
+void GdbConsoleWidget::appendRetainedLog(int rank, const QString& text, RetainedLogKind kind) {
     QString stored = (text.size() > kMaxLogLineChars)
                          ? (text.left(kMaxLogLineChars) + QStringLiteral("... [truncated]"))
                          : text;
     const qsizetype entryBytes = stored.size() * static_cast<qsizetype>(sizeof(QChar));
-    m_logs.push_back({rank, std::move(stored), isInput, isRepl, isError});
+    const bool isInput = (kind == RetainedLogKind::Input);
+    const bool isRepl = (kind == RetainedLogKind::ReplOutput || kind == RetainedLogKind::ReplError);
+    m_logs.push_back({rank, std::move(stored), isInput, isRepl, kind == RetainedLogKind::ReplError});
     m_totalLogBytes += entryBytes;
     while (static_cast<int>(m_logs.size()) > kMaxLogEntries ||
            (m_totalLogBytes > kMaxLogBytes && m_logs.size() > 1)) {
@@ -329,7 +334,7 @@ void GdbConsoleWidget::appendGdbOutput(int rank, const QString& output) {
     // Drop high-frequency OpenMP/pthread lifecycle spam when Raw MI mode is disabled.
     if (!showRaw && isThreadLifecycleSpam(output)) return;
 
-    appendRetainedLog(rank, output, false, false, false);
+    appendRetainedLog(rank, output, RetainedLogKind::Output);
     const QString& retained = m_logs.back().text;
     const int selectedRank = m_rankCombo->currentData().toInt();
     if (selectedRank != -1 && selectedRank != rank) return;
@@ -350,7 +355,7 @@ void GdbConsoleWidget::appendGdbOutput(int rank, const QString& output) {
  * @param input Command string dispatched.
  */
 void GdbConsoleWidget::appendGdbInput(int rank, const QString& input) {
-    appendRetainedLog(rank, input, true, false, false);
+    appendRetainedLog(rank, input, RetainedLogKind::Input);
     const QString& retained = m_logs.back().text;
     const int selectedRank = m_rankCombo->currentData().toInt();
     if (selectedRank != -1 && selectedRank != rank) return;
@@ -380,7 +385,7 @@ void GdbConsoleWidget::appendDebuggerConsoleOutput(int rank, const QString& outp
     const QString displayStr = isError
                                    ? QStringLiteral("[Rank %1 ERR] %2").arg(normRank).arg(trimmed)
                                    : QStringLiteral("[Rank %1] %2").arg(normRank).arg(trimmed);
-    appendRetainedLog(normRank, displayStr, false, true, isError);
+    appendRetainedLog(normRank, displayStr, isError ? RetainedLogKind::ReplError : RetainedLogKind::ReplOutput);
     const QString& retained = m_logs.back().text;
 
     const int selectedRank = m_rankCombo->currentData().toInt();
@@ -491,7 +496,7 @@ void GdbConsoleWidget::navigateHistory(int delta) {
     if (m_historyIndex == m_history.size() && delta < 0) {
         m_pendingDraft = m_commandEdit->text();
     }
-    const int nextIdx = qBound(0, m_historyIndex + delta, static_cast<int>(m_history.size()));
+    const int nextIdx = std::clamp(m_historyIndex + delta, 0, static_cast<int>(m_history.size()));
     if (nextIdx == m_historyIndex) return;
     m_historyIndex = nextIdx;
     if (m_historyIndex == m_history.size()) {
@@ -562,32 +567,19 @@ void GdbConsoleWidget::exitReverseSearch(bool restorePrior) {
 
 QStringList GdbConsoleWidget::offlineCompletionsForPrefix(const QString& prefix) {
     static const QStringList kDict = {
-        QStringLiteral("backtrace"),        QStringLiteral("break"),
-        QStringLiteral("catch"),            QStringLiteral("catch catch"),
-        QStringLiteral("catch load"),       QStringLiteral("catch rethrow"),
-        QStringLiteral("catch syscall"),    QStringLiteral("catch throw"),
-        QStringLiteral("catch unload"),     QStringLiteral("checkpoint"),
-        QStringLiteral("continue"),         QStringLiteral("delete"),
-        QStringLiteral("disable"),          QStringLiteral("disassemble"),
-        QStringLiteral("enable"),           QStringLiteral("finish"),
-        QStringLiteral("frame"),            QStringLiteral("handle"),
-        QStringLiteral("info"),             QStringLiteral("info args"),
-        QStringLiteral("info breakpoints"), QStringLiteral("info frame"),
-        QStringLiteral("info functions"),   QStringLiteral("info handle"),
-        QStringLiteral("info locals"),      QStringLiteral("info registers"),
-        QStringLiteral("info sharedlibrary"), QStringLiteral("info signals"),
-        QStringLiteral("info threads"),     QStringLiteral("info variables"),
-        QStringLiteral("jump"),             QStringLiteral("list"),
-        QStringLiteral("next"),             QStringLiteral("nexti"),
-        QStringLiteral("print"),            QStringLiteral("ptype"),
-        QStringLiteral("rbreak"),           QStringLiteral("record"),
-        QStringLiteral("record full"),      QStringLiteral("record stop"),
-        QStringLiteral("restart"),          QStringLiteral("return"),
-        QStringLiteral("run"),              QStringLiteral("set"),
-        QStringLiteral("set pagination off"), QStringLiteral("signal"),
-        QStringLiteral("step"),             QStringLiteral("stepi"),
-        QStringLiteral("tbreak"),           QStringLiteral("thread"),
-        QStringLiteral("until"),            QStringLiteral("watch"),
+        QStringLiteral("backtrace"), QStringLiteral("break"), QStringLiteral("catch"), QStringLiteral("catch catch"),
+        QStringLiteral("catch load"), QStringLiteral("catch rethrow"), QStringLiteral("catch syscall"), QStringLiteral("catch throw"),
+        QStringLiteral("catch unload"), QStringLiteral("checkpoint"), QStringLiteral("continue"), QStringLiteral("delete"),
+        QStringLiteral("disable"), QStringLiteral("disassemble"), QStringLiteral("enable"), QStringLiteral("finish"),
+        QStringLiteral("frame"), QStringLiteral("handle"), QStringLiteral("info"), QStringLiteral("info args"),
+        QStringLiteral("info breakpoints"), QStringLiteral("info frame"), QStringLiteral("info functions"), QStringLiteral("info handle"),
+        QStringLiteral("info locals"), QStringLiteral("info registers"), QStringLiteral("info sharedlibrary"), QStringLiteral("info signals"),
+        QStringLiteral("info threads"), QStringLiteral("info variables"), QStringLiteral("jump"), QStringLiteral("list"),
+        QStringLiteral("next"), QStringLiteral("nexti"), QStringLiteral("print"), QStringLiteral("ptype"),
+        QStringLiteral("rbreak"), QStringLiteral("record"), QStringLiteral("record full"), QStringLiteral("record stop"),
+        QStringLiteral("restart"), QStringLiteral("return"), QStringLiteral("run"), QStringLiteral("set"),
+        QStringLiteral("set pagination off"), QStringLiteral("signal"), QStringLiteral("step"), QStringLiteral("stepi"),
+        QStringLiteral("tbreak"), QStringLiteral("thread"), QStringLiteral("until"), QStringLiteral("watch"),
         QStringLiteral("x/")};
     const QString clean = prefix.trimmed();
     QStringList out;
@@ -603,26 +595,32 @@ QStringList GdbConsoleWidget::offlineCompletionsForPrefix(const QString& prefix)
 
 void GdbConsoleWidget::triggerTabCompletion() {
     if (!m_commandEdit) return;
-    if (m_completionPopup && m_completionPopup->isVisible() && m_completionPopup->count() > 0) {
-        acceptSelectedCompletion();
-        return;
-    }
+    if (m_completionPopup && m_completionPopup->isVisible() && m_completionPopup->count() > 0) { acceptSelectedCompletion(); return; }
     const QString prefix = m_commandEdit->text().left(m_commandEdit->cursorPosition());
     m_awaitingLiveCompletion = true;
-    emit completionRequested(prefix);
-    if (m_awaitingLiveCompletion) {
-        m_awaitingLiveCompletion = false;
-        applyCompletionCandidates(prefix, offlineCompletionsForPrefix(prefix));
+    m_pendingCompletionPrefix = prefix;
+    if (!m_completionFallbackTimer) {
+        m_completionFallbackTimer = new QTimer(this);
+        m_completionFallbackTimer->setSingleShot(true);
+        connect(m_completionFallbackTimer, &QTimer::timeout, this, [this]() {
+            if (!m_awaitingLiveCompletion || !m_commandEdit) return;
+            m_awaitingLiveCompletion = false;
+            if (m_commandEdit->text().left(m_commandEdit->cursorPosition()) == m_pendingCompletionPrefix)
+                applyCompletionCandidates(m_pendingCompletionPrefix, offlineCompletionsForPrefix(m_pendingCompletionPrefix));
+        });
     }
+    m_completionFallbackTimer->stop();
+    const bool hasLiveListener = isSignalConnected(QMetaMethod::fromSignal(&GdbConsoleWidget::completionRequested));
+    if (hasLiveListener) m_completionFallbackTimer->start(120);
+    emit completionRequested(prefix);
+    if (!hasLiveListener && m_awaitingLiveCompletion) { m_awaitingLiveCompletion = false; applyCompletionCandidates(prefix, offlineCompletionsForPrefix(prefix)); }
 }
 
 void GdbConsoleWidget::onConsoleCompletionsReady(const QString& prefix, const QStringList& completions) {
+    if (m_completionFallbackTimer) m_completionFallbackTimer->stop();
     m_awaitingLiveCompletion = false;
-    if (!m_commandEdit || m_commandEdit->text().left(m_commandEdit->cursorPosition()) != prefix) {
-        return;
-    }
-    const QStringList candidates = completions.isEmpty() ? offlineCompletionsForPrefix(prefix) : completions;
-    applyCompletionCandidates(prefix, candidates);
+    if (!m_commandEdit || m_commandEdit->text().left(m_commandEdit->cursorPosition()) != prefix) return;
+    applyCompletionCandidates(prefix, completions.isEmpty() ? offlineCompletionsForPrefix(prefix) : completions);
 }
 
 void GdbConsoleWidget::applyCompletionCandidates(const QString& prefix, const QStringList& candidates) {
@@ -654,9 +652,9 @@ void GdbConsoleWidget::applyCompletionCandidates(const QString& prefix, const QS
         m_completionPopup->clear();
         m_completionPopup->addItems(candidates);
         m_completionPopup->setCurrentRow(0);
-        const int popW = qMax(240, qMin(480, width() - 16));
-        const int popH = qMin(160, qMax(48, static_cast<int>(candidates.size()) * 22 + 8));
-        const int popY = qMax(0, height() - (m_promptBar ? m_promptBar->height() : 26) - popH - 2);
+        const int popW = (std::min)(480, (std::max)(120, width() - 16));
+        const int popH = (std::min)(160, (std::max)(48, static_cast<int>(candidates.size()) * 22 + 8));
+        const int popY = (std::max)(0, height() - (m_promptBar ? m_promptBar->height() : 26) - popH - 2);
         m_completionPopup->setGeometry(8, popY, popW, popH);
         m_completionPopup->raise();
         m_completionPopup->show();
@@ -679,6 +677,12 @@ void GdbConsoleWidget::hideCompletionPopup() {
 }
 
 bool GdbConsoleWidget::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == m_commandEdit && event && event->type() == QEvent::FocusOut) {
+        QWidget* fw = QApplication::focusWidget();
+        const bool toPopup = m_completionPopup && fw && (fw == m_completionPopup || m_completionPopup->isAncestorOf(fw));
+        if (!toPopup) hideCompletionPopup();
+        return false;
+    }
     if (watched == m_commandEdit && event && event->type() == QEvent::KeyPress) {
         auto* ke = static_cast<QKeyEvent*>(event);
         const int key = ke->key();
@@ -773,7 +777,7 @@ void GdbConsoleWidget::applyFilter() {
     const bool showRaw = m_rawMiCheckbox->isChecked();
 
     QStringList matching;
-    matching.reserve(qMin(static_cast<int>(m_logs.size()), kMaxRenderedFilterLines));
+    matching.reserve((std::min)(static_cast<int>(m_logs.size()), kMaxRenderedFilterLines));
     for (auto it = m_logs.rbegin(); it != m_logs.rend() && matching.size() < kMaxRenderedFilterLines; ++it) {
         const auto& log = *it;
         if (selectedRank != -1 && selectedRank != log.rank) continue;

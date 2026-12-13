@@ -1,73 +1,76 @@
-/**
- * @file RemoteTargetConfig.hpp
- * @brief Remote `gdbserver`/QEMU endpoint descriptors, range expansion, and `remote.toml` preset I/O.
- */
+// Remote `gdbserver` / QEMU endpoint descriptors, port-range expansion, and
+// versioned `remote.toml` preset serialization.
 
 #pragma once
 
+#include <utility>
+
 #include <QList>
-#include <QPair>
 #include <QString>
 
 namespace gridlock {
 
-/**
- * @struct RemoteTargetSpec
- * @brief Connection descriptor for a remote `gdbserver` or `qemu-user -g` stub.
- */
+// Connection descriptor for a single remote `gdbserver` or `qemu-user -g` stub.
 struct RemoteTargetSpec {
-  QString endpoint;                                  ///< Normalized `host:port` endpoint (e.g. `"localhost:1234"`).
-  QString localSymbolBinary;                         ///< Optional host ELF binary with DWARF debug symbols.
-  QString gdbBinary = QStringLiteral("gdb");         ///< Debugger binary (`"gdb"`, `"gdb-multiarch"`, etc.).
-  bool extendedRemote = false;                       ///< True for `-target-select extended-remote`, false for `remote`.
-  int mpiRank = 0;                                   ///< Zero-based MPI rank index assigned to this endpoint.
-  QList<QPair<QString, QString>> pathSubstitutions;  ///< Optional GDB `substitute-path` (`from`, `to`) pairs.
+  // Normalized `host:port` endpoint (for example, `"localhost:1234"`).
+  QString endpoint;
+  // Optional host ELF binary supplying local DWARF debug symbols.
+  QString localSymbolBinary;
+  // Debugger executable (`"gdb"`, `"gdb-multiarch"`, etc.).
+  QString gdbBinary = QStringLiteral("gdb");
+  // True to select `-target-select extended-remote`, false for `remote`.
+  bool extendedRemote = false;
+  // Zero-based MPI rank index assigned to this endpoint.
+  int mpiRank = 0;
+  // Optional GDB `set substitute-path` (`from`, `to`) remapping rules.
+  QList<std::pair<QString, QString>> pathSubstitutions;
 };
 
-/**
- * @struct RemoteTargetDialogState
- * @brief In-memory and `QSettings` state preserving Remote Target dialog inputs and `remote.toml` presets.
- */
+// Persistent Remote Target dialog state and `remote.toml` preset model.
 struct RemoteTargetDialogState {
-  QString targetName;                                    ///< Optional preset display name from `remote.toml`.
-  QString endpoints = QStringLiteral("localhost:1234");  ///< Raw endpoint/range input text.
-  QString localSymbolBinary;                             ///< Local ELF DWARF symbol path.
-  QString gdbBinary = QStringLiteral("gdb");             ///< Selected or custom GDB executable.
-  bool extendedRemote = false;                           ///< True when `extended-remote` is selected.
-  bool autoConnect = false;                              ///< Optional `target.auto_connect` flag from `remote.toml`.
-  bool remoteTabActive = false;                          ///< True when Tab 2 (Remote Target) was active.
-  bool initialized = false;                              ///< True once populated by user interaction or `QSettings`.
-  QList<QPair<QString, QString>> pathSubstitutions;      ///< Optional `paths.substitute` (`from`, `to`) rules.
+  // Optional display name stored in `remote.toml`.
+  QString targetName;
+  // Raw single, comma-separated, or port-range endpoint specification text.
+  QString endpoints = QStringLiteral("localhost:1234");
+  // Local ELF binary path used for symbol resolution.
+  QString localSymbolBinary;
+  // Selected or custom GDB executable path.
+  QString gdbBinary = QStringLiteral("gdb");
+  // True when `extended-remote` protocol mode is selected.
+  bool extendedRemote = false;
+  // Optional `target.auto_connect` flag from `remote.toml`.
+  bool autoConnect = false;
+  // True when the Remote Target tab was active in `AttachProcessDialog`.
+  bool remoteTabActive = false;
+  // True once populated by user edits or restored from `QSettings`.
+  bool initialized = false;
+  // Optional `paths.substitute` (`from`, `to`) source remapping pairs.
+  QList<std::pair<QString, QString>> pathSubstitutions;
 };
 
-/**
- * @class RemoteTargetConfig
- * @brief Stateless remote endpoint range expander and `version = 1` `remote.toml` preset serializer/deserializer.
- */
+// Stateless remote endpoint range expander and `version = 1` `remote.toml`
+// preset reader/writer.
 class RemoteTargetConfig {
  public:
-  /**
-   * @brief Parses and expands single, port-range (`host:1234..1237`), or comma-separated remote endpoints.
-   * @return Ordered list of `RemoteTargetSpec` (Rank `0..N-1`), or empty list if any token is invalid.
-   */
+  // Parses and expands single, port-range (`host:1234..1237`), or
+  // comma-separated endpoints in `specText` into ordered `RemoteTargetSpec`
+  // entries (`mpiRank` `0..N-1`), returning an empty list if any token is
+  // malformed or out of TCP port bounds.
   static QList<RemoteTargetSpec> expandRemoteEndpoints(
       const QString& specText,
       const QString& localSymbolBinary = QString(),
       const QString& gdbBinary = QStringLiteral("gdb"),
       bool extendedRemote = false,
-      const QList<QPair<QString, QString>>& pathSubstitutions = {});
+      const QList<std::pair<QString, QString>>& pathSubstitutions = {});
 
-  /**
-   * @brief Parses and validates a `remote.toml` preset file into @p outState.
-   * @return True on valid config; false with human-readable diagnostic in @p outError otherwise.
-   */
+  // Parses and validates a `version = 1` `remote.toml` preset at `filePath`
+  // into `outState`, returning false and populating `outError` on failure.
   static bool loadRemoteTomlPreset(const QString& filePath,
                                    RemoteTargetDialogState* outState,
                                    QString* outError = nullptr);
 
-  /**
-   * @brief Serializes @p state to @p filePath as a valid `version = 1` `remote.toml` preset file.
-   */
+  // Serializes `state` to `filePath` as a valid `version = 1` `remote.toml`
+  // preset, returning false and populating `outError` on write failure.
   static bool saveRemoteTomlPreset(const QString& filePath,
                                    const RemoteTargetDialogState& state,
                                    QString* outError = nullptr);

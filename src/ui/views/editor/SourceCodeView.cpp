@@ -5,13 +5,6 @@
  */
 
 #include "SourceCodeView.hpp"
-
-#include <algorithm>
-#include <cmath>
-#include <limits>
-
-#include <QtWidgets>
-
 #include "../../../core/execution_control/EventPointRegistry.hpp"
 #include "../../../core/execution_control/TimepointTracker.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
@@ -21,6 +14,12 @@
 #include "../../dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "../../widgets/editor/VimExCommandBar.hpp"
 #include "../../widgets/explorer/InlineFindBar.hpp"
+
+#include <QtWidgets>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
 
 namespace gridlock::ui {
 
@@ -42,7 +41,7 @@ QStringList activeAppSwatchColors() {
 
 size_t lineColToByteOffset(const core::editor::BufferEngine& engine, int lineOneBased, int colZeroBased) {
     if (engine.line_count() == 0) return 0;
-    const size_t ln = std::min(static_cast<size_t>(std::max(0, lineOneBased - 1)), engine.line_count() - 1);
+    const size_t ln = (std::min)(static_cast<size_t>((std::max)(0, lineOneBased - 1)), engine.line_count() - 1);
     const auto lr = engine.line_range(ln);
     if (colZeroBased <= 0) return lr.start_byte;
     const std::string utf8 = engine.line_text(ln);
@@ -71,7 +70,7 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
     m_treeSitter = new services::editor::TreeSitterService(this);
     m_treeSitter->attach(&m_engine, m_editorViewport);
 
-    setFocusPolicy(Qt::StrongFocus);
+    setFocusPolicy(Qt::ClickFocus);
     setFocusProxy(m_editorViewport);
     setMouseTracking(true);
     m_editorViewport->viewport()->setMouseTracking(true);
@@ -81,9 +80,10 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
     m_editorViewport->set_overlay_painter(
         [this](QPainter& p, const QRect& r) { paintViewportOverlays(p, r); });
     m_editorViewport->set_sticky_scroll_enabled(
-        QSettings(QStringLiteral("gridlock"), QStringLiteral("debugger"))
+        QSettings(core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat)
             .value(QStringLiteral("editor.sticky_scroll"), true)
             .toBool());
+    m_editorViewport->set_reduced_motion(core::ConfigManager::instance().reducedMotion());
 
     m_engineListenerId = m_engine.add_change_listener(
         [this](const core::editor::BufferChangeEvent& ev) { handleEngineChange(ev); });
@@ -92,7 +92,9 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
     connect(m_findBar, &InlineFindBar::matchesUpdated, this, qOverload<>(&SourceCodeView::highlightCurrentLine));
     m_exCommandBar = new VimExCommandBar(this);
     connect(m_exCommandBar, &VimExCommandBar::commandSubmitted, this, [this](const QString& cmd) {
-        (void)executeExCommand(cmd);
+        if (!executeExCommand(cmd) && m_exCommandBar) {
+            m_exCommandBar->showError(tr("E492: Not an editor command: %1").arg(cmd));
+        }
     });
     if (m_editorController) {
         m_editorController->vim_handler().set_ex_open_callback(
@@ -105,7 +107,11 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
         m_editorController->vim_handler().set_search_callbacks(
             [this](bool forward) {
                 if (!m_findBar) return;
-                m_editorController->vim_handler().set_active_search_pattern({}, forward, false);
+                m_editorController->vim_handler().set_active_search_pattern(
+                    {},
+                    forward ? editor::VimInputHandler::SearchDirection::Forward
+                            : editor::VimInputHandler::SearchDirection::Backward,
+                    editor::VimInputHandler::SearchMatchMode::Substring);
                 m_findBar->openAndFocus();
             },
             [this](bool forward) -> bool {
@@ -135,7 +141,7 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
     connect(m_foldRefreshTimer, &QTimer::timeout, this, &SourceCodeView::refreshFoldRegions);
     m_completionTimer = new QTimer(this); m_completionTimer->setSingleShot(true);
     connect(m_completionTimer, &QTimer::timeout, this, [this]() {
-        const int ln1 = getCurrentLineNumber();
+        const int ln1 = currentLineNumber();
         triggerCompletionPopupAtCursor(lineText(ln1).left(cursorColumnZeroBased()), ln1);
     });
 
@@ -195,7 +201,7 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
         syncCursorAndSelectionToPluginStore();
         highlightCurrentLine();
         if (m_pluginBridge && m_bufferId != 0u && !m_suppressPluginBufferSync) {
-            const auto ln = static_cast<uint32_t>(getCurrentLineNumber());
+            const auto ln = static_cast<uint32_t>(currentLineNumber());
             const auto col = static_cast<uint32_t>(cursorColumnZeroBased());
             if (ln != m_lastPluginCursorLine || col != m_lastPluginCursorCol) {
                 m_lastPluginCursorLine = ln;
@@ -228,6 +234,10 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
 }
 
 SourceCodeView::~SourceCodeView() {
+    for (const auto id : std::as_const(m_diagnosticAnchors)) {
+        if (id != core::editor::kInvalidAnchorId) (void)m_engine.remove_anchor(id);
+    }
+    m_diagnosticAnchors.clear();
     unbindEngineFromPluginStore();
     if (m_treeSitter) m_treeSitter->detach();
     if (m_lineNumberArea) m_lineNumberArea->attach_to(nullptr, nullptr);
@@ -285,7 +295,7 @@ bool SourceCodeView::isVimModeEnabled() const noexcept {
 }
 
 void SourceCodeView::setModified(bool modified) {
-    m_cleanUndoDepth = modified ? std::numeric_limits<size_t>::max() : m_engine.history().undo_depth();
+    m_cleanUndoDepth = modified ? (std::numeric_limits<size_t>::max)() : m_engine.history().undo_depth();
     updateModifiedFlag(modified);
 }
 
@@ -295,12 +305,49 @@ void SourceCodeView::updateModifiedFlag(bool modified) {
     emit modificationStateChanged(modified);
 }
 
-void SourceCodeView::undo() { if (!m_readOnly && m_engine.undo()) checkCursorAndSelectionSignals(); }
-void SourceCodeView::redo() { if (!m_readOnly && m_engine.redo()) checkCursorAndSelectionSignals(); }
+void SourceCodeView::undo() {
+    if (m_readOnly) return;
+    if (m_editorViewport && m_editorViewport->has_independent_selections()) {
+        m_editorViewport->set_suppress_delta_shift(true);
+        const bool ok = m_engine.undo();
+        m_editorViewport->set_suppress_delta_shift(false);
+        if (ok) {
+            m_editorViewport->pull_local_selections_from_engine();
+            m_editorViewport->viewport()->update();
+            checkCursorAndSelectionSignals();
+        }
+        return;
+    }
+    if (m_engine.undo()) checkCursorAndSelectionSignals();
+}
+void SourceCodeView::redo() {
+    if (m_readOnly) return;
+    if (m_editorViewport && m_editorViewport->has_independent_selections()) {
+        m_editorViewport->set_suppress_delta_shift(true);
+        const bool ok = m_engine.redo();
+        m_editorViewport->set_suppress_delta_shift(false);
+        if (ok) {
+            m_editorViewport->pull_local_selections_from_engine();
+            m_editorViewport->viewport()->update();
+            checkCursorAndSelectionSignals();
+        }
+        return;
+    }
+    if (m_engine.redo()) checkCursorAndSelectionSignals();
+}
 void SourceCodeView::cut() { if (!m_readOnly && m_editorController) { m_editorController->cut_to_clipboard(); checkCursorAndSelectionSignals(); } }
 void SourceCodeView::copy() { if (m_editorController) m_editorController->copy_to_clipboard(); }
 void SourceCodeView::paste() { if (!m_readOnly && m_editorController) { m_editorController->paste_from_clipboard(); checkCursorAndSelectionSignals(); } }
-void SourceCodeView::selectAll() { m_engine.select_all(); checkCursorAndSelectionSignals(); m_editorViewport->viewport()->update(); }
+void SourceCodeView::selectAll() {
+    if (m_editorViewport && m_editorViewport->has_independent_selections()) {
+        m_editorViewport->local_selections().set_single({0, m_engine.byte_length()});
+        m_editorViewport->push_local_selections_to_engine();
+    } else {
+        m_engine.select_all();
+    }
+    checkCursorAndSelectionSignals();
+    if (m_editorViewport) m_editorViewport->viewport()->update();
+}
 int SourceCodeView::blockCount() const noexcept { return static_cast<int>(std::max<size_t>(1, m_engine.line_count())); }
 
 QString SourceCodeView::lineText(int lineOneBased) const {
@@ -338,7 +385,7 @@ size_t SourceCodeView::cursorByteOffset() const noexcept {
 
 void SourceCodeView::setCursorByteOffset(size_t byteOffset) {
     const size_t clamped = m_engine.piece_table().clamp_to_char_boundary_left(
-        std::min(byteOffset, m_engine.byte_length()));
+        (std::min)(byteOffset, m_engine.byte_length()));
     if (m_editorViewport && m_editorViewport->has_independent_selections()) {
         m_editorViewport->local_selections().set_single(core::editor::SelectionRange::caret(clamped));
     } else {
@@ -374,12 +421,14 @@ QString SourceCodeView::selectedText() const {
 }
 
 QRect SourceCodeView::cursorRect() const {
-    const auto& sels = m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
+    if (!m_editorViewport) return {};
+    const auto& sels = m_editorViewport->active_selections();
     const QRect vpRect = m_editorViewport->byte_to_cursor_rect(sels.primary().active_byte);
     return viewport() ? QRect(viewport()->mapTo(this, vpRect.topLeft()), vpRect.size()) : vpRect;
 }
 
 QRect SourceCodeView::lineCursorRect(int lineOneBased) const {
+    if (!m_editorViewport) return {};
     const size_t byteOff = lineColToByteOffset(m_engine, lineOneBased, 0);
     const QRect vpRect = m_editorViewport->byte_to_cursor_rect(byteOff);
     return viewport() ? QRect(viewport()->mapTo(this, vpRect.topLeft()), vpRect.size()) : vpRect;
@@ -390,17 +439,27 @@ int SourceCodeView::lineTopY(int lineOneBased) const {
     const qreal lh = m_editorViewport->layout_cache().line_height();
     const qreal topPad = m_editorViewport->top_padding_px();
     const int scrollY = verticalScrollBar() ? verticalScrollBar()->value() : 0;
-    return static_cast<int>(std::round(topPad + static_cast<qreal>(std::max(0, lineOneBased - 1)) * lh)) - scrollY;
+    const size_t visRow = m_editorViewport->buffer_line_to_visual_row(
+        static_cast<size_t>((std::max)(0, lineOneBased - 1)));
+    return static_cast<int>(std::round(topPad + static_cast<qreal>(visRow) * lh)) - scrollY;
 }
 
-void SourceCodeView::ensureCursorVisible() { m_editorViewport->ensure_primary_caret_visible(); }
+void SourceCodeView::ensureCursorVisible() {
+    if (m_editorViewport) m_editorViewport->ensure_primary_caret_visible();
+}
 
 void SourceCodeView::centerCursor() {
-    const auto pt = m_engine.offset_to_point(m_engine.selections().primary().active_byte);
+    if (!m_editorViewport) return;
+    QWidget* vp = viewport();
+    QScrollBar* vsb = verticalScrollBar();
+    if (!vp || !vsb) return;
+    const auto& sels = m_editorViewport->active_selections();
+    const auto pt = m_engine.offset_to_point(sels.primary().active_byte);
     const qreal lineH = m_editorViewport->layout_cache().line_height();
-    const int targetY = static_cast<int>(m_editorViewport->top_padding_px() + static_cast<qreal>(pt.line) * lineH) -
-                        std::max(1, viewport()->height() / 2);
-    verticalScrollBar()->setValue(std::clamp(targetY, 0, verticalScrollBar()->maximum()));
+    const size_t visRow = m_editorViewport->buffer_line_to_visual_row(pt.line);
+    const int targetY = static_cast<int>(m_editorViewport->top_padding_px() + static_cast<qreal>(visRow) * lineH) -
+                        (std::max)(1, vp->height() / 2);
+    vsb->setValue(std::clamp(targetY, 0, vsb->maximum()));
 }
 
 QWidget* SourceCodeView::viewport() const noexcept { return m_editorViewport ? m_editorViewport->viewport() : nullptr; }
@@ -426,7 +485,7 @@ void SourceCodeView::loadFullBufferText(const QString& text, bool markClean) {
         m_cleanUndoDepth = m_engine.history().undo_depth();
         updateModifiedFlag(false);
     } else {
-        m_cleanUndoDepth = std::numeric_limits<size_t>::max();
+        m_cleanUndoDepth = (std::numeric_limits<size_t>::max)();
         updateModifiedFlag(true);
     }
     m_lastObservedUndoDepth = m_engine.history().undo_depth();
@@ -450,7 +509,7 @@ void SourceCodeView::handleEngineChange(const core::editor::BufferChangeEvent&) 
                             m_pluginBridge->bufferStore()->isApplyingPluginEdit(m_bufferId);
     const size_t curDepth = m_engine.history().undo_depth();
     if (!m_engine.history().can_redo() && m_lastObservedUndoDepth < m_cleanUndoDepth) {
-        m_cleanUndoDepth = std::numeric_limits<size_t>::max();
+        m_cleanUndoDepth = (std::numeric_limits<size_t>::max)();
     }
     m_lastObservedUndoDepth = curDepth;
     if (!m_foldedStartLines.isEmpty()) applyFoldVisibility();
@@ -470,8 +529,9 @@ void SourceCodeView::handleEngineChange(const core::editor::BufferChangeEvent&) 
 }
 
 void SourceCodeView::checkCursorAndSelectionSignals() {
-    const auto primary = m_engine.selections().primary();
-    const size_t count = m_engine.selections().size();
+    const auto& sels = m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
+    const auto primary = sels.primary();
+    const size_t count = sels.size();
     const bool curMoved = (primary.active_byte != m_lastPrimaryActiveByte);
     const bool selChanged = curMoved || (primary.anchor_byte != m_lastPrimaryAnchorByte) || (count != m_lastSelectionCount);
     m_lastPrimaryActiveByte = primary.active_byte;
@@ -488,7 +548,7 @@ void SourceCodeView::syncSubwidgetGeometry() {
     const int gutterW = lineNumberAreaWidth();
     m_editorViewport->set_left_gutter_margin(gutterW);
     if (m_lineNumberArea) {
-        const int vpH = viewport() ? std::max(1, viewport()->height()) : std::max(1, cr.height());
+        const int vpH = viewport() ? (std::max)(1, viewport()->height()) : (std::max)(1, cr.height());
         m_lineNumberArea->setGeometry(cr.left(), cr.top(), gutterW, vpH);
         m_lineNumberArea->raise();
     }
@@ -554,10 +614,19 @@ void SourceCodeView::reloadStyle() {
         editor::EditorViewportPalette vpPal;
         vpPal.background = canvasCol;
         vpPal.foreground = textCol;
-        vpPal.current_line_bg = isDark ? QColor("#1e222a") : canvasCol.darker(104);
+        vpPal.current_line_bg = isDark ? QColor(fallbackPal.surfaceHex) : canvasCol.darker(104);
         vpPal.selection_bg = isDark ? QColor(43, 76, 126, 184) : QColor(59, 130, 246, 84);
         vpPal.primary_caret = QColor(fallbackPal.accentHex);
         vpPal.secondary_caret = QColor(fallbackPal.successHex);
+        vpPal.virtual_text_fg = QColor(fallbackPal.mutedTextHex);
+        vpPal.virt_keyword_fg = QColor(isDark ? QStringLiteral("#c4b5fd") : QStringLiteral("#6d28d9"));
+        vpPal.virt_string_fg = QColor(isDark ? QStringLiteral("#86efac") : QStringLiteral("#15803d"));
+        vpPal.virt_number_fg = QColor(isDark ? QStringLiteral("#fdba74") : QStringLiteral("#b45309"));
+        vpPal.virt_function_fg = QColor(isDark ? QStringLiteral("#93c5fd") : QStringLiteral("#1d4ed8"));
+        vpPal.virt_type_fg = QColor(isDark ? QStringLiteral("#fde047") : QStringLiteral("#92400e"));
+        vpPal.virt_error_fg = QColor(isDark ? fallbackPal.errorHex : QStringLiteral("#b91c1c"));
+        vpPal.virt_warning_fg = QColor(isDark ? fallbackPal.warningHex : QStringLiteral("#92400e"));
+        vpPal.virt_info_fg = QColor(isDark ? fallbackPal.infoHex : QStringLiteral("#0e7490"));
         m_editorViewport->set_palette_colors(vpPal);
     }
     if (m_treeSitter) {

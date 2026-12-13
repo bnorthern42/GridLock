@@ -17,21 +17,37 @@ class IBackendCoordinator;
 
 namespace gridlock::core {
 
-/**
- * @struct TraceTelemetryRecord
- * @brief Timestamped per-rank tracepoint/logpoint sample recorded without halting MPI ranks.
- */
+// Timestamped per-rank tracepoint or logpoint sample captured without halting execution.
 struct TraceTelemetryRecord {
+  // Capture timestamp in milliseconds since Unix epoch.
   qint64 timestampMs = 0;
+  // 0-based MPI rank that triggered the logpoint/tracepoint.
   int rank = 0;
+  // Source location (`file:line`) or symbol target where the hit occurred.
   QString target;
+  // Formatted log message payload after expression interpolation.
   QString message;
 };
 
-/**
- * @class BreakpointManager
- * @brief Tracks symbolic/pending function breakpoints across sessions and MPI ranks.
- */
+// Bitmask flags translated into GDB/MI `-break-insert` options (`-t`, `-d`, `-f`).
+enum class BreakInsertFlag : uint8_t {
+  // Standard persistent enabled breakpoint.
+  None = 0,
+  // One-shot temporary breakpoint (`-t`) removed automatically after first hit.
+  Temporary = 1u << 0,
+  // Created in disabled state (`-d`) until explicitly armed.
+  Disabled = 1u << 1,
+  // Pending shared-library resolution (`-f`) for symbols loaded after startup.
+  Pending = 1u << 2,
+};
+Q_DECLARE_FLAGS(BreakInsertFlags, BreakInsertFlag)
+Q_DECLARE_OPERATORS_FOR_FLAGS(BreakInsertFlags)
+
+// Singleton manager for symbolic/pending function breakpoints, non-stopping logpoints,
+// and tracepoint telemetry across MPI debug sessions.
+// Persists entries via `ConfigManager` alongside file:line breakpoints and replays
+// them to active `IBackendCoordinator` instances on session launch. Must be accessed
+// on the GUI thread.
 class BreakpointManager : public QObject {
   Q_OBJECT
 
@@ -46,9 +62,7 @@ class BreakpointManager : public QObject {
   [[nodiscard]] static QString formatSymbolicBreakInsertMi(const QString& symbol,
                                                            const QString& condition = QString(),
                                                            int ignoreCount = 0,
-                                                           bool temporary = false,
-                                                           bool disabled = false,
-                                                           bool pending = true);
+                                                           BreakInsertFlags flags = BreakInsertFlag::Pending);
 
   /** @brief Adds or updates a symbolic function breakpoint (no file/line required). */
   bool addSymbolicBreakpoint(const QString& symbol,
@@ -89,7 +103,8 @@ class BreakpointManager : public QObject {
   [[nodiscard]] static QString formatDisplayLabel(const BreakpointConfig& bc);
 
   /** @brief Appends a timestamped rank telemetry record from a tracepoint/logpoint hit. */
-  void recordTraceTelemetry(int rank, const QString& target, const QString& message);
+  void recordTraceTelemetry(int rank, const QString& target, const QString& message,
+                            bool syncExecutionControl = true);
 
   /** @brief Returns recorded tracepoint/logpoint telemetry entries. */
   [[nodiscard]] const QVector<TraceTelemetryRecord>& traceTelemetry() const noexcept { return m_traceTelemetry; }

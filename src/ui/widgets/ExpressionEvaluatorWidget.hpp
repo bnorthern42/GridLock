@@ -13,13 +13,15 @@
 #include <QDockWidget>
 #include <QLabel>
 #include <QLineEdit>
-#include <QMap>
+#include <QHash>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSet>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 #include <QVector>
+#include <utility>
 
 namespace gridlock::ui {
 
@@ -72,7 +74,22 @@ signals:
     /** @brief Emitted when the user promotes an expression to the Watch Expressions dock. */
     void watchExpressionRequested(const QString& expression);
 
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
+    struct HistoryEntry {
+        bool isMultiRank = false;
+        int singleRankId = 0;
+        QString expr;
+        QString singleResult;
+        QVector<std::pair<int, QString>> multiResults;
+        bool divergent = false;
+    };
+
+    void updateInputActionStates();
+    void renderHistoryEntry(const HistoryEntry& entry);
+    void rerenderHistory();
     void flushPendingMultiRankBatch();
 
     QWidget* m_headerBar = nullptr;
@@ -86,9 +103,14 @@ private:
     QPushButton* m_clearBtn = nullptr;
     QPlainTextEdit* m_historyArea = nullptr;
 
+    QStringList m_commandHistory;
+    int m_historyCursor = -1;
+    QString m_historyDraft;
+    QVector<HistoryEntry> m_historyEntries;
+
     QString m_pendingBatchExpr;
     QSet<int> m_pendingBatchRanks;
-    QMap<int, QString> m_pendingBatchResults;
+    QHash<int, QString> m_pendingBatchResults;
     QTimer* m_batchFlushTimer = nullptr;
 };
 

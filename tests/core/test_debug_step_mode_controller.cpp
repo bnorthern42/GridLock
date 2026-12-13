@@ -78,6 +78,46 @@ class TestDebugStepModeController : public QObject {
     QCOMPARE(ctrl.miCommandFor(DebugStepModeController::StepAction::StepOver),
              QStringLiteral("-exec-next"));
   }
+
+  void testAssemblySourceFilesEnableInstructionSteppingWhilePreservingSourcePath() {
+    QTemporaryDir tmpDir;
+    QVERIFY(tmpDir.isValid());
+    const QString asmS = QDir(tmpDir.path()).filePath(QStringLiteral("kernel.s"));
+    const QString asmCapS = QDir(tmpDir.path()).filePath(QStringLiteral("boot.S"));
+    const QString asmExt = QDir(tmpDir.path()).filePath(QStringLiteral("vec.asm"));
+    const QString cppFile = QDir(tmpDir.path()).filePath(QStringLiteral("driver.cpp"));
+    for (const QString& p : {asmS, asmCapS, asmExt, cppFile}) {
+      QFile f(p);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+      f.write("nop\n");
+    }
+
+    QVERIFY(DebugStepModeController::isAssemblySourceFile(asmS));
+    QVERIFY(DebugStepModeController::isAssemblySourceFile(asmCapS));
+    QVERIFY(DebugStepModeController::isAssemblySourceFile(asmExt));
+    QVERIFY(!DebugStepModeController::isAssemblySourceFile(cppFile));
+
+    DebugStepModeController ctrl;
+    for (const QString& p : {asmS, asmCapS, asmExt}) {
+      QVERIFY(ctrl.updateForStoppedFrame(p, 1, {}));
+      QVERIFY(ctrl.isAssemblyStepMode());
+      QVERIFY(ctrl.isAssemblySourceFrame());
+      QVERIFY(!ctrl.isSourcelessFrame());
+      QCOMPARE(ctrl.resolvedSourcePath(), p);
+      QCOMPARE(ctrl.miCommandFor(DebugStepModeController::StepAction::StepInto),
+               QStringLiteral("-exec-step-instruction"));
+      QCOMPARE(ctrl.miCommandFor(DebugStepModeController::StepAction::StepOver),
+               QStringLiteral("-exec-next-instruction"));
+    }
+
+    // Returning to a C++ frame restores line-level stepping and clears assembly source flag.
+    QVERIFY(!ctrl.updateForStoppedFrame(cppFile, 1, {}));
+    QVERIFY(!ctrl.isAssemblyStepMode());
+    QVERIFY(!ctrl.isAssemblySourceFrame());
+    QVERIFY(!ctrl.isSourcelessFrame());
+    QCOMPARE(ctrl.miCommandFor(DebugStepModeController::StepAction::StepOver),
+             QStringLiteral("-exec-next"));
+  }
 };
 
 int run_debug_step_mode_controller(int argc, char** argv) {

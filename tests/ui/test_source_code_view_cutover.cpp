@@ -71,17 +71,17 @@ class SourceCodeViewCutoverTests : public QObject {
 
     QVERIFY(view.isModified());
     QVERIFY(modSpy.count() >= 1);
-    QVERIFY(view.getPlainText().contains(QStringLiteral("int rank_id = 1;")));
-    QVERIFY(view.getPlainText().contains(QStringLiteral("int next_val = rank_id + 2;")));
+    QVERIFY(view.toPlainText().contains(QStringLiteral("int rank_id = 1;")));
+    QVERIFY(view.toPlainText().contains(QStringLiteral("int next_val = rank_id + 2;")));
 
     // Undo restores "step_val" at both locations; Redo re-applies "rank_id"!
     QTest::keyClick(&view, Qt::Key_Z, Qt::ControlModifier);
-    QVERIFY(view.getPlainText().contains(QStringLiteral("int step_val = 1;")));
-    QVERIFY(view.getPlainText().contains(QStringLiteral("int next_val = step_val + 2;")));
+    QVERIFY(view.toPlainText().contains(QStringLiteral("int step_val = 1;")));
+    QVERIFY(view.toPlainText().contains(QStringLiteral("int next_val = step_val + 2;")));
 
     QTest::keyClick(&view, Qt::Key_Y, Qt::ControlModifier);
-    QVERIFY(view.getPlainText().contains(QStringLiteral("int rank_id = 1;")));
-    QVERIFY(view.getPlainText().contains(QStringLiteral("int next_val = rank_id + 2;")));
+    QVERIFY(view.toPlainText().contains(QStringLiteral("int rank_id = 1;")));
+    QVERIFY(view.toPlainText().contains(QStringLiteral("int next_val = rank_id + 2;")));
   }
 
   void testLargeBuffer50kLinesMultiCursorUndoRedoAndNoShadowDoc() {
@@ -112,7 +112,7 @@ class SourceCodeViewCutoverTests : public QObject {
     // Jump to line 25000, multi-cursor select both "target_sym" occurrences via Ctrl+D,
     // replace with "edited_sym", then verify Undo/Redo.
     view.goToLine(25000);
-    QCOMPARE(view.getCurrentLineNumber(), 25000);
+    QCOMPARE(view.currentLineNumber(), 25000);
     QTest::keyClick(&view, Qt::Key_Right, Qt::ControlModifier);  // after "double"
     QTest::keyClick(&view, Qt::Key_Right);                       // on "target_sym"
     QTest::keyClick(&view, Qt::Key_D, Qt::ControlModifier);
