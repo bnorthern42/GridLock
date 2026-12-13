@@ -1,3 +1,7 @@
+// Tracks whether the active stopped debug frame is sourceless or in an assembly
+// source file and routes Step Into / Step Over commands to instruction-level
+// GDB/MI stepping accordingly.
+
 #pragma once
 
 #include <QString>
@@ -7,63 +11,53 @@
 
 namespace gridlock::core {
 
-/**
- * @brief Tracks whether the active stopped debug frame lacks a local source file
- *        and routes Step Into / Step Over commands to instruction-level GDB/MI
- *        stepping until execution returns to a frame with an existing source file.
- */
+// Stateful stepping granularity router for stopped debugger frames.
+//
+// Automatically switches `StepInto` and `StepOver` to `-exec-step-instruction`
+// and `-exec-next-instruction` whenever the active frame maps to a stripped or
+// missing source file (`m_isSourcelessFrame`) or to an assembly source file
+// (`.s`, `.S`, `.asm`, `.inc`), restoring source-line stepping once execution
+// returns to a local C/C++/Fortran frame.
 class DebugStepModeController {
  public:
+  // User-initiated step direction mapped by `miCommandFor()`.
   enum class StepAction {
+    // Step into function calls (`-exec-step` or `-exec-step-instruction`).
     StepInto,
+    // Step over function calls (`-exec-next` or `-exec-next-instruction`).
     StepOver,
   };
 
-  /**
-   * @brief Evaluates whether @p rawFullname resolves to an existing local source file
-   *        after applying @p substitutions.
-   *
-   * @param rawFullname DWARF `fullname` reported by the debugger frame.
-   * @param substitutions Active DWARF build-prefix -> local directory rules.
-   * @param remappedOut Optional output receiving the remapped path.
-   * @return `true` if the frame is sourceless (empty, synthetic `<...>`, or missing on disk).
-   */
+  // Returns true if `rawFullname` is empty, synthetic (`<...>`), or absent on
+  // disk after applying DWARF build-prefix `substitutions`, writing the
+  // remapped path to `remappedOut` when non-null.
   [[nodiscard]] static bool isSourcelessFrame(
       const QString& rawFullname,
       const std::vector<utils::SourceSubstitution>& substitutions,
       QString* remappedOut = nullptr);
 
-  /** @brief Returns `true` when @p path has an assembly source extension (`.s`, `.S`, `.asm`, `.inc`). */
+  // Returns true when `path` carries an assembly source extension (`.s`, `.S`,
+  // `.asm`, or `.inc`).
   [[nodiscard]] static bool isAssemblySourceFile(const QString& path);
 
-  /**
-   * @brief Updates `assembly_step_mode` for a newly stopped frame.
-   *
-   * Enables instruction-level stepping both for sourceless frames (stripped binaries,
-   * system libraries) and for assembly source files (`.s`, `.S`, `.asm`).
-   *
-   * @param rawFullname DWARF `fullname` reported in `*stopped`.
-   * @param line Source line reported in `*stopped` (negative values force sourceless mode).
-   * @param substitutions Active source-path remapping rules.
-   * @return Current `isAssemblyStepMode()` state (`true` when sourceless or in assembly source).
-   */
+  // Recomputes instruction-stepping state for a stopped frame `(rawFullname,
+  // line)` using `substitutions` (`line < 0` forces sourceless mode) and
+  // returns `isAssemblyStepMode()`.
   bool updateForStoppedFrame(const QString& rawFullname,
                              int line,
                              const std::vector<utils::SourceSubstitution>& substitutions);
 
-  /** @brief Returns `true` when stepping is automatically routed to instruction granularity. */
+  // Returns true when stepping routes to instruction granularity.
   [[nodiscard]] bool isAssemblyStepMode() const noexcept { return m_assemblyStepMode; }
-
-  /** @brief Returns `true` when the active frame has no local source file on disk. */
+  // Returns true when the active frame has no existing local source file.
   [[nodiscard]] bool isSourcelessFrame() const noexcept { return m_isSourcelessFrame; }
-
-  /** @brief Returns `true` when the active frame maps to an existing assembly source file (`.s`/`.S`/`.asm`). */
+  // Returns true when the active frame maps to an assembly source file.
   [[nodiscard]] bool isAssemblySourceFrame() const noexcept { return m_isAssemblySourceFrame; }
-
-  /** @brief Returns the remapped source path from the most recent stopped frame (empty if sourceless). */
+  // Returns the remapped local source path from the most recent stop (empty if
+  // sourceless).
   [[nodiscard]] QString resolvedSourcePath() const { return m_resolvedSourcePath; }
 
-  /** @brief Resets back to normal source-level stepping (e.g. on session stop/exit). */
+  // Resets back to source-level stepping on session stop or exit.
   void reset() noexcept {
     m_assemblyStepMode = false;
     m_isSourcelessFrame = false;
@@ -71,11 +65,8 @@ class DebugStepModeController {
     m_resolvedSourcePath.clear();
   }
 
-  /**
-   * @brief Returns the GDB/MI stepping command for @p action under the current mode:
-   *        - Assembly step mode: `-exec-step-instruction` / `-exec-next-instruction`
-   *        - Source step mode: `-exec-step` / `-exec-next`
-   */
+  // Returns the GDB/MI stepping command for `action` under the active mode
+  // (`-exec-step-instruction`/`-exec-next-instruction` vs. `-exec-step`/`-exec-next`).
   [[nodiscard]] QString miCommandFor(StepAction action) const;
 
  private:

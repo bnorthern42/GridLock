@@ -1,50 +1,55 @@
-/**
- * @file ProcessScanner.hpp
- * @brief Linux `/proc` process scanner, MPI job rank grouper, and Yama ptrace_scope checker.
- *
- * Parses `/proc/[pid]/comm`, `/proc/[pid]/cmdline`, `/proc/[pid]/exe`, `/proc/[pid]/status`,
- * and `/proc/[pid]/environ` (`OMPI_COMM_WORLD_RANK`, `PMI_RANK`, `PMIX_RANK`, `SLURM_PROCID`)
- * to enumerate running user/system processes and group sibling ranks of active MPI jobs.
- */
+// Linux `/proc` process scanner, MPI rank-job grouper, and Yama LSM
+// `ptrace_scope` checker.
+//
+// Reads `/proc/[pid]/comm`, `cmdline`, `exe`, `status`, and `environ`
+// (`OMPI_COMM_WORLD_RANK`, `PMI_RANK`, `PMIX_RANK`, `SLURM_PROCID`) to
+// enumerate live processes and group sibling ranks of active MPI jobs for
+// multi-process attach.
 
 #pragma once
 
 #include <sys/types.h>
 #include <unistd.h>
+#include <utility>
+
 #include <QList>
 #include <QString>
 
 #include "RemoteTargetConfig.hpp"
-#include <utility>
 
 namespace gridlock {
 
-/**
- * @struct ProcessEntry
- * @brief Metadata for a single running OS process discovered under `/proc/[pid]`.
- */
+// Metadata for a single running OS process discovered under `/proc/[pid]`.
 struct ProcessEntry {
-  pid_t pid = 0;            ///< Operating system process ID.
-  pid_t ppid = 0;           ///< Parent process ID from `/proc/[pid]/status`.
-  uid_t uid = 0;            ///< Effective owner UID from `/proc/[pid]/status`.
-  QString name;             ///< Process short command name (`comm` or `Name:`).
-  QString cmdline;          ///< Space-joined command line arguments from `cmdline`.
-  QString executablePath;   ///< Resolved target binary path from `/proc/[pid]/exe`.
-  QString user;             ///< Resolved POSIX account username for `uid`.
-  int mpiRank = -1;         ///< Detected MPI world rank (`>= 0` when running under MPI).
-  int mpiWorldSize = -1;    ///< Detected MPI world size (`> 0` when running under MPI).
-  QString mpiJobTag;        ///< Shared job identifier grouping sibling MPI ranks together.
+  // Operating system process ID.
+  pid_t pid = 0;
+  // Parent process ID parsed from `/proc/[pid]/status`.
+  pid_t ppid = 0;
+  // Effective owner UID parsed from `/proc/[pid]/status`.
+  uid_t uid = 0;
+  // Short process command name from `/proc/[pid]/comm` or `Name:`.
+  QString name;
+  // Space-joined argument vector from `/proc/[pid]/cmdline`.
+  QString cmdline;
+  // Resolved target binary path from `/proc/[pid]/exe`.
+  QString executablePath;
+  // Resolved POSIX username for `uid`.
+  QString user;
+  // Detected zero-based MPI world rank (`>= 0` when running under MPI).
+  int mpiRank = -1;
+  // Detected MPI world communicator size (`> 0` when running under MPI).
+  int mpiWorldSize = -1;
+  // Shared job identifier grouping sibling ranks from the same MPI launch.
+  QString mpiJobTag;
 
-  /** @brief Returns true if this process belongs to a detected MPI communicator/job. */
+  // Returns true when this process belongs to a detected MPI job.
   bool isMpiProcess() const { return mpiRank >= 0 || !mpiJobTag.isEmpty(); }
 };
 
-/**
- * @brief Strict weak ordering comparator for multi-process attach targets.
- *
- * Orders MPI-ranked processes (`mpiRank >= 0`) ahead of unranked processes (`mpiRank < 0`),
- * then by ascending `mpiRank`, and finally by ascending OS `pid`.
- */
+// Strict weak ordering comparator for multi-process attach lists.
+//
+// Orders MPI-ranked processes (`mpiRank >= 0`) ahead of unranked processes,
+// then by ascending `mpiRank`, and finally by ascending OS `pid`.
 inline bool compareProcessEntriesForAttach(const ProcessEntry& a, const ProcessEntry& b) noexcept {
   const bool aUnranked = (a.mpiRank < 0);
   const bool bUnranked = (b.mpiRank < 0);
@@ -53,26 +58,30 @@ inline bool compareProcessEntriesForAttach(const ProcessEntry& a, const ProcessE
   return a.pid < b.pid;
 }
 
-/**
- * @class ProcessScanner
- * @brief Stateless `/proc` process discovery and `ptrace_scope` utility (forwarding remote preset helpers to `RemoteTargetConfig`).
- */
+// Stateless `/proc` process discovery and Linux Yama `ptrace_scope` inspector,
+// with forwarding helpers delegating remote preset operations to
+// `RemoteTargetConfig`.
+//
+// Platform caveats: reading `/proc/[pid]/environ` requires matching effective
+// UID or `CAP_SYS_PTRACE`; processes belonging to other users still appear in
+// scans when `currentUserOnly == false` but omit MPI rank/job metadata. On
+// Linux hosts with `/proc/sys/kernel/yama/ptrace_scope >= 1`, attaching to
+// non-descendant PIDs fails with `EPERM` unless `ptrace_scope` is lowered to `0`.
 class ProcessScanner {
  public:
-  /**
-   * @brief Scans @p procRoot for running processes and groups sibling MPI ranks by job tag.
-   */
+  // Scans `procRoot` for running processes, extracting MPI rank/world metadata
+  // and grouping sibling ranks by shared job tag. Set `currentUserOnly` to
+  // restrict results to `geteuid()`.
   static QList<ProcessEntry> scanRunningProcesses(
       const QString& procRoot = QStringLiteral("/proc"),
       bool currentUserOnly = false);
 
-  /**
-   * @brief Reads the Linux Yama LSM ptrace scope (`0` = permissive, `1` = restricted, `2` = admin, `3` = disabled).
-   */
+  // Reads Linux Yama LSM `ptrace_scope` (`0` = permissive, `1` = restricted to
+  // descendants, `2` = admin-only, `3` = disabled, `-1` = sysctl absent).
   static int checkPtraceScope(
       const QString& sysctlPath = QStringLiteral("/proc/sys/kernel/yama/ptrace_scope"));
 
-  /** @brief Forwarding wrapper delegating to `RemoteTargetConfig::expandRemoteEndpoints()`. */
+  // Forwarding wrapper delegating to `RemoteTargetConfig::expandRemoteEndpoints()`.
   static QList<RemoteTargetSpec> expandRemoteEndpoints(
       const QString& specText,
       const QString& localSymbolBinary = QString(),
@@ -83,14 +92,14 @@ class ProcessScanner {
         specText, localSymbolBinary, gdbBinary, extendedRemote, pathSubstitutions);
   }
 
-  /** @brief Forwarding wrapper delegating to `RemoteTargetConfig::loadRemoteTomlPreset()`. */
+  // Forwarding wrapper delegating to `RemoteTargetConfig::loadRemoteTomlPreset()`.
   static bool parseRemoteTomlFile(const QString& filePath,
                                   RemoteTargetDialogState* outState,
                                   QString* outError = nullptr) {
     return RemoteTargetConfig::loadRemoteTomlPreset(filePath, outState, outError);
   }
 
-  /** @brief Forwarding wrapper delegating to `RemoteTargetConfig::saveRemoteTomlPreset()`. */
+  // Forwarding wrapper delegating to `RemoteTargetConfig::saveRemoteTomlPreset()`.
   static bool exportRemoteTomlFile(const QString& filePath,
                                    const RemoteTargetDialogState& state,
                                    QString* outError = nullptr) {

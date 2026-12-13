@@ -1,11 +1,5 @@
-/**
- * @file DebugCommands.hpp
- * @brief Concrete IDebugCommand implementations for parallel MPI session control.
- *
- * Defines LaunchCommand, ContinueCommand, StepCommand, PauseCommand,
- * TerminateCommand, and ToggleBreakpointCommand used by MainWindow::executeCommand()
- * to route UI actions to IBackendCoordinator, GdbRankCoordinator, or DapCoordinator.
- */
+// Concrete `IDebugCommand` implementations routing UI actions to
+// `IBackendCoordinator`, `GdbRankCoordinator`, or `DapCoordinator`.
 
 #pragma once
 
@@ -20,25 +14,18 @@ class DapCoordinator;
 
 namespace gridlock::core::commands {
 
-/**
- * @brief Launches a parallel MPI debugging session across the configured rank count.
- */
+// Launches a parallel MPI debugging session across the configured rank count.
 class LaunchCommand : public IDebugCommand {
 public:
-    /**
-     * @brief Host callback that launches the debugging session and returns the active coordinator.
-     */
+    // Host callback that starts the debugging session for `(binaryPath, ranks)`
+    // and returns the active coordinator.
     using LaunchCallback = std::function<IBackendCoordinator*(const QString& binaryPath, int ranks)>;
 
-    /**
-     * @brief Constructs a launch command targeting the specified MPI executable.
-     * @param launchFn Host callback starting the debugging session and returning the active coordinator.
-     * @param binaryPath Filesystem path to the compiled MPI target binary.
-     * @param ranks Number of parallel MPI ranks to spawn.
-     */
+    // Constructs a launch command invoking `launchFn` for `binaryPath` across
+    // `ranks` parallel processes.
     LaunchCommand(LaunchCallback launchFn, const QString& binaryPath, int ranks);
 
-    /** @brief Starts the parallel session and configures optional SIGFPE trapping. */
+    // Starts the parallel session and enables optional `SIGFPE` trapping.
     void execute() override;
 
 private:
@@ -47,19 +34,14 @@ private:
     int m_ranks = 0;
 };
 
-/**
- * @brief Resumes execution of a paused MPI rank or all ranks (-1).
- */
+// Resumes execution of a paused MPI rank or all ranks (`threadId == -1`).
 class ContinueCommand : public IDebugCommand {
 public:
-    /**
-     * @brief Constructs a continue command for the specified thread or rank ID.
-     * @param coordinator Active backend coordinator.
-     * @param threadId Target rank/thread identifier (-1 for all ranks).
-     */
+    // Constructs a continue command targeting `threadId` (`-1` for all ranks)
+    // on `coordinator`.
     ContinueCommand(IBackendCoordinator* coordinator, int threadId);
 
-    /** @brief Dispatches continueExecution() to the backend coordinator. */
+    // Dispatches `continueExecution()` to `m_coordinator`.
     void execute() override;
 
 private:
@@ -67,20 +49,14 @@ private:
     int m_threadId = 0;
 };
 
-/**
- * @brief Steps execution by one source line (step over or step into).
- */
+// Steps execution by one source line (`stepInto == true` enters function calls;
+// `false` steps over).
 class StepCommand : public IDebugCommand {
 public:
-    /**
-     * @brief Constructs a step command for the specified thread or rank ID.
-     * @param coordinator Active backend coordinator.
-     * @param threadId Target rank/thread identifier.
-     * @param stepInto True to step into function calls; false to step over.
-     */
+    // Constructs a step command targeting `threadId` on `coordinator`.
     StepCommand(IBackendCoordinator* coordinator, int threadId, bool stepInto = false);
 
-    /** @brief Dispatches stepInto() or stepOver() to the backend coordinator. */
+    // Dispatches `stepInto()` or `stepOver()` to `m_coordinator`.
     void execute() override;
 
 private:
@@ -89,19 +65,13 @@ private:
     bool m_stepInto = false;
 };
 
-/**
- * @brief Interrupts and pauses execution of a running MPI rank or all ranks.
- */
+// Interrupts and pauses execution of a running MPI rank or all ranks.
 class PauseCommand : public IDebugCommand {
 public:
-    /**
-     * @brief Constructs a pause command for the specified thread or rank ID.
-     * @param coordinator Active backend coordinator.
-     * @param threadId Target rank/thread identifier.
-     */
+    // Constructs a pause command targeting `threadId` on `coordinator`.
     PauseCommand(IBackendCoordinator* coordinator, int threadId);
 
-    /** @brief Dispatches pauseExecution() to the backend coordinator. */
+    // Dispatches `pauseExecution()` to `m_coordinator`.
     void execute() override;
 
 private:
@@ -109,41 +79,30 @@ private:
     int m_threadId = 0;
 };
 
-/**
- * @brief Terminates the active debugging session via a registered host callback.
- */
+// Terminates the active debugging session through a host teardown callback.
 class TerminateCommand : public IDebugCommand {
 public:
-    /** @brief Host callback closing the active session or workstation window. */
+    // Callback invoked to tear down the active debugging session.
     using TerminateCallback = std::function<void()>;
 
-    /**
-     * @brief Constructs a terminate command bound to a host teardown callback.
-     * @param terminateFn Callback invoked to tear down the active session.
-     */
+    // Constructs a terminate command bound to `terminateFn`.
     explicit TerminateCommand(TerminateCallback terminateFn);
 
-    /** @brief Invokes the registered teardown callback. */
+    // Invokes `m_terminateFn`.
     void execute() override;
 
 private:
     TerminateCallback m_terminateFn;
 };
 
-/**
- * @brief Toggles a source-line breakpoint through the Debug Adapter Protocol coordinator.
- */
+// Toggles a source-line breakpoint through the LLDB-DAP coordinator.
 class ToggleBreakpointCommand : public IDebugCommand {
 public:
-    /**
-     * @brief Constructs a breakpoint toggle command for a source file and 1-based line.
-     * @param coordinator Active DapCoordinator instance.
-     * @param file Source file path.
-     * @param line 1-based source line number.
-     */
+    // Constructs a breakpoint toggle command for `file` at 1-based `line` on
+    // `coordinator`.
     ToggleBreakpointCommand(DapCoordinator* coordinator, const QString& file, int line);
 
-    /** @brief Invokes toggleBreakpoint() on the DAP coordinator. */
+    // Invokes `toggleBreakpoint()` on `m_coordinator`.
     void execute() override;
 
 private:

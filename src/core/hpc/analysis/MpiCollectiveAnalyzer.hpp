@@ -1,8 +1,5 @@
-/**
- * @file MpiCollectiveAnalyzer.hpp
- * @brief MPI runtime progress-spin unwinder, `[MPI WAIT]` classifier, collective alignment
- *        matrix builder, and single-rank collective resume guard.
- */
+// MPI runtime progress-spin unwinder, `[MPI WAIT]` classifier, Collective
+// Alignment Matrix builder, and single-rank collective resume guard.
 
 #pragma once
 
@@ -22,101 +19,136 @@ struct RankState;
 
 namespace gridlock::core {
 
-/**
- * @struct RankCollectiveState
- * @brief Per-rank unwound MPI progress/collective classification snapshot.
- */
+// Per-rank unwound MPI progress-engine and collective classification snapshot.
 struct RankCollectiveState {
-  int rank = 0;                   ///< Zero-based MPI rank index.
-  bool isActive = true;           ///< False when rank is idle or exited.
-  bool isRunning = false;         ///< True when rank is currently executing (`*running`).
-  bool inMpiWait = false;         ///< True when top frames spin/wait inside MPI/UCX/OFI/PAL runtime.
-  bool isCollective = false;      ///< True when `collective` is a collective routine (`MPI_Allreduce`, `MPI_Bcast`, `MPI_Barrier`, etc.).
-  QString collective;             ///< Canonical `MPI_*` primitive name (empty when at a user line).
-  QString callerFile;             ///< First non-runtime user/solver caller source path.
-  int callerLine = 0;             ///< 1-based line number of the first non-runtime caller frame.
-  QString callerFunc;             ///< Demangled function name of the first non-runtime caller frame.
-  quint64 callerAddress = 0;      ///< Instruction address of the first non-runtime caller frame.
-  bool mismatch = false;          ///< True when active stopped ranks diverge across collectives or user lines.
-  QString statusBadge;            ///< Formatted badge string (e.g. `"[MPI WAIT] (MPI_Allreduce)"`).
+  // Zero-based MPI rank index.
+  int rank = 0;
+  // False when the rank is idle or has exited.
+  bool isActive = true;
+  // True when the rank is actively executing (`*running`).
+  bool isRunning = false;
+  // True when top stack frames are spinning or polling inside MPI, OpenMPI
+  // PAL, UCX, Libfabric, or OS wait primitives.
+  bool inMpiWait = false;
+  // True when `collective` names an MPI collective (`MPI_Allreduce`,
+  // `MPI_Bcast`, `MPI_Barrier`, etc.).
+  bool isCollective = false;
+  // Canonical `MPI_*` primitive name, or empty when stopped in user code.
+  QString collective;
+  // Source path of the first non-runtime user caller frame.
+  QString callerFile;
+  // 1-based line number of the first non-runtime user caller frame.
+  int callerLine = 0;
+  // Demangled function name of the first non-runtime user caller frame.
+  QString callerFunc;
+  // Instruction address of the first non-runtime user caller frame.
+  quint64 callerAddress = 0;
+  // True when active stopped ranks diverge across collectives or user lines.
+  bool mismatch = false;
+  // Formatted UI badge string (for example, `"[MPI WAIT] (MPI_Allreduce)"`).
+  QString statusBadge;
 };
 
-/**
- * @struct CollectiveAlignmentGroup
- * @brief Groups ranks sharing the same `(Caller Location, MPI Collective)` state.
- */
+// Groups MPI ranks sharing the same `(callerLocation, collective)` alignment
+// bucket in the Collective Alignment Matrix.
 struct CollectiveAlignmentGroup {
-  QString callerLocation;   ///< Display caller `file:line` (or function name when sourceless).
-  QString callerFile;       ///< Full source path of representative caller frame.
-  int callerLine = 0;       ///< 1-based caller line number.
-  QString callerFunc;       ///< Representative demangled caller function.
-  QString collective;       ///< Canonical `MPI_*` collective or `"(User Code)"`.
-  QVector<int> ranks;       ///< Sorted rank indices in this alignment group.
-  QString rankSetLabel;     ///< Compact rank range summary (e.g. `"R0-R2, R4 (4)"`).
-  bool isMismatch = false;  ///< True when this group participates in a cross-rank collective mismatch.
-  QString status;           ///< `"ALIGNED"`, `"MISMATCH: SPLIT COLLECTIVES"`, or `"MISMATCH: PEER AT USER LINE"`.
+  // Display caller `file:line`, or function name when source metadata is absent.
+  QString callerLocation;
+  // Full source path of the representative caller frame.
+  QString callerFile;
+  // 1-based caller line number.
+  int callerLine = 0;
+  // Representative demangled caller function name.
+  QString callerFunc;
+  // Canonical `MPI_*` collective name or `"(User Code)"`.
+  QString collective;
+  // Sorted rank indices belonging to this alignment group.
+  QVector<int> ranks;
+  // Compact range summary (for example, `"R0-R2, R4 (4)"`).
+  QString rankSetLabel;
+  // True when this group participates in a cross-rank collective mismatch.
+  bool isMismatch = false;
+  // Alignment verdict (`"ALIGNED"`, `"MISMATCH: SPLIT COLLECTIVES"`, or
+  // `"MISMATCH: PEER AT USER LINE"`).
+  QString status;
 };
 
-/**
- * @class MpiCollectiveAnalyzer
- * @brief Classifies per-rank MPI/UCX/OFI progress-spin stacks, builds the Collective Alignment
- *        Matrix, and guards single-rank resumes inside collective barriers/reductions.
- */
+// Classifies per-rank MPI/UCX/OFI progress-spin stacks, maintains the
+// Collective Alignment Matrix, and guards single-rank resumes inside barriers
+// and reductions.
+//
+// Because high-speed fabrics (OpenMPI OPAL/UCX/Libfabric) busy-poll deep inside
+// runtime frames, `classifyFrames` strips transport and polling frames to
+// expose both the canonical `MPI_*` primitive (normalizing `PMPI_*`,
+// `ompi_mpi_*`, `MPIR_*`, and Fortran trailing-underscore wrappers) and the
+// enclosing user callsite. When a user attempts to resume only one rank parked
+// inside a collective while peers remain paused, `shouldGuardSingleRankContinue`
+// flags the inevitable self-induced barrier hang before the step is issued.
 class MpiCollectiveAnalyzer : public QObject {
   Q_OBJECT
 
  public:
+  // Constructs the analyzer optionally attached to `coordinator`.
   explicit MpiCollectiveAnalyzer(::IBackendCoordinator* coordinator = nullptr,
                                  QObject* parent = nullptr);
   ~MpiCollectiveAnalyzer() override = default;
 
+  // Binds or replaces the observed `IBackendCoordinator`.
   void setCoordinator(::IBackendCoordinator* coordinator);
 
-  /** @brief Classifies a single rank's stack frames without mutating analyzer state. */
+  // Classifies a single rank's stack `frames` into a `RankCollectiveState`
+  // without mutating analyzer state.
   static RankCollectiveState classifyFrames(int rankId, const QVector<StackFrameEntry>& frames);
 
-  /** @brief Returns true when @p frame belongs to MPI, OpenMPI PAL, UCX, Libfabric, or OS polling runtime. */
+  // Returns true when `frame` belongs to MPI, OpenMPI PAL, UCX, Libfabric, or
+  // OS polling runtime code rather than application logic.
   static bool isMpiOrFabricRuntimeFrame(const StackFrameEntry& frame);
 
-  /** @brief Extracts a canonical `MPI_*` symbol from @p rawSymbol (normalizing `PMPI_*`, `ompi_mpi_*`, `MPIR_*`, Fortran `_`), or empty if none. */
+  // Extracts a canonical `MPI_*` symbol from `rawSymbol` (normalizing `PMPI_*`,
+  // `ompi_mpi_*`, `MPIR_*`, and Fortran underscore wrappers), or empty if none.
   static QString extractCanonicalMpiSymbol(const QString& rawSymbol);
 
-  /** @brief Returns true when canonical @p mpiSymbol is a collective operation (`MPI_Allreduce`, `MPI_Bcast`, `MPI_Barrier`, etc.). */
+  // Returns true when canonical `mpiSymbol` is a collective MPI primitive
+  // (`MPI_Allreduce`, `MPI_Bcast`, `MPI_Barrier`, etc.).
   static bool isCollectiveMpiSymbol(const QString& mpiSymbol);
 
-  /** @brief Formats a sorted rank list as compact range notation (e.g. `"R0-R2, R5 (4)"`). */
+  // Formats `sortedRanks` as compact range notation (for example,
+  // `"R0-R2, R5 (4)"`).
   static QString formatCompactRankSet(const QVector<int>& sortedRanks);
 
-  /** @brief Resets all tracked rank states and alignment groups. */
+  // Resets all tracked rank states and alignment groups for `configuredRanks`.
   void reset(int configuredRanks = 0);
 
-  /** @brief Updates @p rankId from its latest unwound `StackFrameEntry` backtrace and recomputes alignment. */
+  // Updates `rankId` from its latest unwound `StackFrameEntry` backtrace and
+  // recomputes cross-rank alignment groups.
   void updateRankBacktrace(int rankId, const QVector<StackFrameEntry>& frames);
 
-  /** @brief Updates @p rankId execution lifecycle state (`running`, `stopped`, `exited`, `idle`). */
+  // Updates `rankId`'s execution lifecycle state (`running`, `stopped`,
+  // `exited`, `idle`) and recomputes alignment.
   void updateRankExecutionState(int rankId, const gridlock::RankState& state);
 
-  /** @brief Returns per-rank collective states ordered by rank ID. */
+  // Returns all per-rank collective states ordered by ascending rank ID.
   QVector<RankCollectiveState> rankStates() const;
 
-  /** @brief Returns the tracked state for @p rankId if present. */
+  // Returns the tracked state for `rankId`, or `std::nullopt` if unknown.
   std::optional<RankCollectiveState> rankState(int rankId) const;
 
-  /** @brief Returns the grouped Collective Alignment Matrix rows. */
+  // Returns the grouped Collective Alignment Matrix rows.
   QVector<CollectiveAlignmentGroup> alignmentGroups() const { return m_groups; }
 
-  /** @brief Returns true when active stopped ranks currently exhibit a collective mismatch. */
+  // Returns true when active stopped ranks currently exhibit a collective
+  // mismatch.
   bool hasCollectiveMismatch() const noexcept { return m_hasMismatch; }
 
-  /**
-   * @brief Returns true when resuming @p targetRank alone (`!isAllRanksScope` with `> 1` active ranks)
-   *        risks a collective deadlock because @p targetRank is inside `[MPI WAIT]` on an `MPI_*` collective.
-   */
+  // Returns true when resuming `targetRank` alone (`!isAllRanksScope` with
+  // more than one active rank) risks hanging inside an `MPI_*` collective;
+  // populates `outWarningMessage` with a user-facing explanation when non-null.
   bool shouldGuardSingleRankContinue(int targetRank,
                                      bool isAllRanksScope,
                                      QString* outWarningMessage = nullptr) const;
 
  signals:
+  // Emitted whenever per-rank states or alignment groups change.
   void collectiveAlignmentUpdated();
 
  private:

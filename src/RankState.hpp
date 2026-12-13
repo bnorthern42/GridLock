@@ -1,11 +1,8 @@
-/**
- * @file RankState.hpp
- * @brief Definition of execution telemetry and state models for an individual MPI rank.
- *
- * Encapsulates the execution state, current source location, disassembly slice,
- * active register file, variable watch values, and timing telemetry for an
- * individual rank within an HPC parallel debug session.
- */
+// Execution telemetry and state models for an individual MPI rank.
+//
+// Encapsulates the canonical `RankExecutionState`, active source/disassembly
+// location, `MPI_Finalize()` user-frame anchor, register and watch snapshots,
+// and timing telemetry synchronized between debugger coordinators and UI views.
 
 #pragma once
 
@@ -18,27 +15,43 @@
 
 namespace gridlock {
 
-/**
- * @enum RankExecutionState
- * @brief Strongly typed execution state for an individual MPI rank.
- */
+// Strongly typed execution state for an individual MPI rank.
+//
+// Ranks that enter `MPI_Finalize()` before peer ranks transition to
+// `Finalizing` instead of `Stopped` so UI views can anchor back to the user
+// call site rather than displaying sourceless `libmpi` disassembly.
 enum class RankExecutionState {
+    // Session configured but process has not started.
     Idle,
+    // Rank process disconnected or unreachable.
     Offline,
+    // Launcher or GDB/DAP startup is in progress.
     Launching,
+    // Rank is executing freely.
     Running,
+    // Rank is halted at a breakpoint, signal, step completion, or pause.
     Stopped,
+    // Rank is mid-step awaiting the next `*stopped` or DAP `stopped` event.
     Stepping,
+    // Rank is temporarily paused while flushing queued breakpoints before
+    // automatically resuming.
     SyncFlushing,
+    // Rank reached `MPI_Finalize()` while other ranks remain active.
     Finalizing,
+    // Rank stopped at a different program location or collective than peers.
     Diverged,
+    // Wait-for graph cycle or collective mismatch identified a deadlock.
     Deadlock,
+    // Rank process exited or terminated.
     Exited,
+    // Unrecoverable launcher, attach, or protocol error on this rank.
     Error,
+    // Initial sentinel before any state transition has been observed.
     Unknown,
 };
 
-/** @brief Parses a serialized or MI/DAP rank state token into RankExecutionState if recognized. */
+// Parses a case-insensitive serialized or MI/DAP state token into
+// `RankExecutionState`, returning `std::nullopt` when unrecognized.
 inline std::optional<RankExecutionState> tryParseRankExecutionState(QStringView state) noexcept {
     if (state.compare(u"stopped", Qt::CaseInsensitive) == 0 ||
         state.compare(u"paused", Qt::CaseInsensitive) == 0) {
@@ -68,12 +81,13 @@ inline std::optional<RankExecutionState> tryParseRankExecutionState(QStringView 
     return std::nullopt;
 }
 
-/** @brief Parses a rank state string, returning RankExecutionState::Unknown when unrecognized. */
+// Parses `state` into `RankExecutionState`, defaulting to
+// `RankExecutionState::Unknown` when unrecognized.
 inline RankExecutionState rankExecutionStateFromString(QStringView state) noexcept {
     return tryParseRankExecutionState(state).value_or(RankExecutionState::Unknown);
 }
 
-/** @brief Serializes a RankExecutionState to its canonical lowercase protocol token. */
+// Serializes `state` to its canonical lowercase protocol token.
 inline QString rankExecutionStateToString(RankExecutionState state) {
     switch (state) {
         case RankExecutionState::Idle:         return QStringLiteral("idle");
@@ -93,7 +107,7 @@ inline QString rankExecutionStateToString(RankExecutionState state) {
     return QStringLiteral("unknown");
 }
 
-/** @brief Returns an uppercase human-readable display badge for a RankExecutionState. */
+// Returns an uppercase human-readable display badge for `state`.
 inline QString toDisplayName(RankExecutionState state) {
     switch (state) {
         case RankExecutionState::Idle:         return QStringLiteral("IDLE");
@@ -113,90 +127,74 @@ inline QString toDisplayName(RankExecutionState state) {
     return QStringLiteral("UNKNOWN");
 }
 
-/**
- * @struct RankState
- * @brief Comprehensive snapshot of execution state for a single MPI rank.
- *
- * Maintained by GdbRankCoordinator and DapCoordinator to synchronize GUI
- * elements (ServerRackView, DisassemblyView, RegisterView, SourceCodeView).
- */
+// Comprehensive snapshot of execution state, source location, registers, and
+// telemetry for a single MPI rank.
+//
+// Maintained on the Qt GUI thread by `GdbRankCoordinator` and `DapCoordinator`
+// to drive `ServerRackView`, `DisassemblyView`, `RegisterView`, and
+// `SourceCodeView`.
 struct RankState {
-    /// Zero-based identifier of the MPI process rank (0 to N-1).
+    // Zero-based MPI process rank (`0..N-1`).
     int rankId = 0;
-
-    /// Canonical strongly typed execution state for this rank.
+    // Canonical strongly typed execution state for this rank.
     RankExecutionState currentState = RankExecutionState::Unknown;
 
-    /** @brief Returns the canonical RankExecutionState of this rank. */
+    // Returns the canonical `RankExecutionState`.
     RankExecutionState executionState() const noexcept { return currentState; }
-
-    /** @brief Updates currentState from a strongly typed RankExecutionState. */
+    // Updates `currentState` to `state`.
     void setExecutionState(RankExecutionState state) noexcept { currentState = state; }
-
-    /** @brief Serializes currentState to its canonical lowercase protocol string. */
+    // Serializes `currentState` to its canonical lowercase protocol string.
     QString stateString() const { return rankExecutionStateToString(currentState); }
-
-    /** @brief Returns the uppercase human-readable display badge for currentState. */
+    // Returns the uppercase display badge for `currentState`.
     QString displayStateName() const { return toDisplayName(currentState); }
 
-    /** @brief Returns true when this rank is stopped at a breakpoint, signal, or pause. */
+    // Returns true when halted at a breakpoint, signal, or pause.
     bool isStopped() const noexcept { return currentState == RankExecutionState::Stopped; }
-
-    /** @brief Returns true when this rank is actively running. */
+    // Returns true when executing freely.
     bool isRunning() const noexcept { return currentState == RankExecutionState::Running; }
-
-    /** @brief Returns true when this rank is parked waiting inside MPI_Finalize(). */
+    // Returns true when parked inside `MPI_Finalize()`.
     bool isFinalizing() const noexcept { return currentState == RankExecutionState::Finalizing; }
-
-    /** @brief Returns true when this rank has exited or terminated. */
+    // Returns true when the process has exited or terminated.
     bool isExited() const noexcept { return currentState == RankExecutionState::Exited; }
-
-    /** @brief Returns true when this rank is idle or not yet executing. */
+    // Returns true when idle or not yet executing.
     bool isIdle() const noexcept { return currentState == RankExecutionState::Idle; }
-
-    /** @brief Returns true when this rank is flushing queued breakpoints before resuming. */
+    // Returns true while flushing queued breakpoints before auto-resuming.
     bool isSyncFlushing() const noexcept { return currentState == RankExecutionState::SyncFlushing; }
-
-    /** @brief Returns true when this rank has no assigned execution state yet. */
+    // Returns true when no state transition has been observed yet.
     bool isUnknown() const noexcept { return currentState == RankExecutionState::Unknown; }
 
-    /// 1-based source line number corresponding to current program counter.
+    // 1-based source line corresponding to the active program counter.
     int currentLine = 0;
-
-    /// Absolute file system path to the active source file for this rank.
+    // Absolute filesystem path of the active source file.
     QString currentFile;
-
-    /// Demangled name of the currently executing function or subroutine.
+    // Demangled name of the active function or subroutine.
     QString currentFunction;
 
-    /// Nearest user-space caller frame (e.g. MPI_Finalize() in main) for FINALIZING ranks.
+    // Virtual address of the nearest user-space caller frame (for example
+    // `MPI_Finalize()` in `main`) for `Finalizing` ranks.
     uint64_t userAnchorAddress = 0;
+    // Source file path of the nearest user-space caller frame.
     QString userAnchorFile;
+    // 1-based source line of the nearest user-space caller frame.
     int userAnchorLine = 0;
+    // Demangled function name of the nearest user-space caller frame.
     QString userAnchorFunction;
 
-    /// Disassembly string representation around the active program counter.
+    // Disassembly text cached around the active program counter.
     QString disassemblyText;
-
-    /// Table mapping watched expression tokens to evaluated value strings.
+    // Map of watched expression strings to last evaluated values.
     QHash<QString, QString> variableWatches;
-
-    /// Map of active breakpoint numbers to symbol or address location strings.
+    // Map of backend breakpoint numbers to symbol or address strings.
     QHash<int, QString> breakpoints;
-
-    /// Hardware register map (register index to hexadecimal string value).
+    // Map of register indices to hexadecimal value strings.
     QHash<int, QString> registers;
-
-    /// Monotonic wall-clock timer tracking execution duration for this rank.
+    // Monotonic timer measuring active execution duration.
     QElapsedTimer executionTimer;
-
-    /// Accumulated runtime execution duration in milliseconds.
+    // Accumulated runtime execution duration in milliseconds.
     qint64 totalRuntimeMs = 0;
-
-    /// ISO timestamp string recording when the last breakpoint or event fired.
+    // ISO-8601 timestamp recorded when the last stop or event fired.
     QString lastFiredTimestamp;
-
-    /// Count of pending unacknowledged breakpoints queued for this rank.
+    // Count of pending unacknowledged breakpoints queued for this rank.
     int pendingBreakpoints = 0;
 };
 

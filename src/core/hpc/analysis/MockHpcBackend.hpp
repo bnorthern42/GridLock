@@ -1,10 +1,9 @@
-/**
- * @file MockHpcBackend.hpp
- * @brief Deterministic in-memory `HpcBackend` implementation for offline development and testing.
- *
- * Emits simulated Spack and SLURM responses asynchronously via `QTimer::singleShot`
- * so UI callers exercise realistic non-blocking signal delivery without live SSH.
- */
+// Deterministic in-memory `HpcBackend` implementation for offline development
+// and headless testing.
+//
+// Emits simulated Spack and SLURM responses asynchronously via
+// `QTimer::singleShot` so UI callers exercise realistic non-blocking signal
+// delivery without live SSH or cluster daemons.
 
 #pragma once
 
@@ -14,37 +13,37 @@
 
 namespace gridlock::core {
 
-/**
- * @class MockHpcBackend
- * @brief Simulates `spack find`, `sbatch`, and `scancel` cluster operations locally.
- */
+// Simulates `spack find`, `sbatch`, and `scancel` cluster operations locally
+// with deterministic responses and optional fault injection.
 class MockHpcBackend : public HpcBackend {
   Q_OBJECT
 
  public:
-  /**
-   * @brief Constructs the mock backend pre-populated with a realistic HPC Spack environment.
-   */
+  // Constructs the mock backend pre-populated with a representative HPC Spack
+  // environment.
   explicit MockHpcBackend(QObject* parent = nullptr);
 
-  /** @brief Asynchronously emits `packagesReady()` with `m_fakePackages`. */
+  // Asynchronously emits `packagesReady()` with the configured mock package
+  // specs.
   void fetchPackages() override;
 
-  /** @brief Asynchronously emits `slurmJobSubmitted()` with a synthetic SLURM job ID. */
+  // Asynchronously emits `slurmJobSubmitted()` with a synthetic job ID, or a
+  // simulated SLURM daemon error when fault injection is armed.
   void submitSlurmJob(const QString& script) override;
 
-  /** @brief Asynchronously emits `commandFinished("scancel", ...)` for @p jobId. */
+  // Asynchronously emits `commandFinished("scancel", ...)` for `jobId`.
   void cancelSlurmJob(int jobId) override;
 
-  /** @brief Overrides the list of Spack specs returned by `fetchPackages()`. */
+  // Overrides the list of Spack specs emitted by `fetchPackages()`.
   void setFakePackages(const QStringList& packages);
 
-  /** @brief Forces the next `submitSlurmJob()` call to simulate a SLURM daemon connection error. */
+  // Arms or clears one-shot fault injection for the next `submitSlurmJob()`
+  // call.
   void setNextSubmitFails(bool fail);
 
  private:
-  QStringList m_fakePackages;      ///< Simulated Spack package specs.
-  bool m_nextSubmitFails = false;  ///< One-shot fault injection flag for `submitSlurmJob()`.
+  QStringList m_fakePackages;
+  bool m_nextSubmitFails = false;
 };
 
 }  // namespace gridlock::core

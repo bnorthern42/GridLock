@@ -1,11 +1,11 @@
-/**
- * @file DeadlockAnalyzer.hpp
- * @brief Automatic MPI collective/point-to-point deadlock detector across stopped ranks.
- *
- * Inspects tokenized `StackFrameEntry` backtraces emitted by `IBackendCoordinator::stackTraceUpdated`
- * whenever an MPI rank enters the `stopped` state and flags ranks blocked inside synchronous MPI or
- * PMPI routines (`MPI_Barrier`, `MPI_Recv`, `MPI_Wait`, `MPI_Allreduce`, etc.).
- */
+// Automatic MPI collective and point-to-point deadlock detector across stopped
+// ranks.
+//
+// Observes tokenized `StackFrameEntry` backtraces emitted by
+// `IBackendCoordinator::stackTraceUpdated` whenever an MPI rank stops, flags
+// ranks stalled inside blocking MPI/PMPI routines, separates healthy
+// `MPI_Finalize` subset arrivals from true deadlocks, and detects both
+// collective mismatches and canonicalized directed wait-for cycles.
 
 #pragma once
 
@@ -27,122 +27,144 @@ struct RankState;
 
 namespace gridlock::core {
 
-/**
- * @struct DeadlockInfo
- * @brief Describes an MPI rank stalled inside a blocking point-to-point or collective MPI call.
- */
+// Describes a stopped MPI rank stalled inside a blocking point-to-point or
+// collective MPI call.
 struct DeadlockInfo {
-  int rankId = 0;                    ///< Zero-based MPI rank index.
-  QString blockedFunction;           ///< Blocking MPI/PMPI routine (`MPI_Recv`, `MPI_Bcast`, etc.).
-  QString file;                      ///< Source file path of the caller frame.
-  int line = 0;                      ///< 1-based source line number of the caller frame.
-  QString reason;                    ///< Human-readable wait-cycle or collective divergence summary.
-  bool isCollectiveMismatch = false; ///< True when paused ranks diverged across mismatched collectives.
+  // Zero-based MPI rank index.
+  int rankId = 0;
+  // Blocking MPI or PMPI routine name (`MPI_Recv`, `MPI_Bcast`, etc.).
+  QString blockedFunction;
+  // Source file path of the outermost user caller frame.
+  QString file;
+  // 1-based source line number of the outermost user caller frame.
+  int line = 0;
+  // Human-readable wait-cycle or collective divergence diagnostic summary.
+  QString reason;
+  // True when paused ranks diverged across incompatible collective primitives.
+  bool isCollectiveMismatch = false;
 };
 
-/**
- * @class DeadlockAnalyzer
- * @brief Observes live rank stack traces and detects point-to-point wait cycles and collective divergence.
- */
+// Observes live rank stack traces to detect MPI point-to-point wait cycles,
+// collective divergence, and non-deadlocking `MPI_Finalize` arrivals.
+//
+// Maintains deduplicated per-rank stall signatures (`m_lastEmittedRankState`,
+// `m_emittedCycleSignatures`, `m_lastDivergenceSignature`) so repeated stop
+// notifications across large communicators do not produce O(N^2) UI alert
+// storms. Ranks parked inside `MPI_Finalize` are routed to
+// `rankFinalizingDetected` with their unwound user-space anchor frame rather
+// than being misreported as deadlocks when peer ranks are still computing.
+//
+// Threading & lifetime: lives on the UI/coordinator Qt thread and holds a
+// guarded non-owning `QPointer<IBackendCoordinator>`.
 class DeadlockAnalyzer : public QObject {
   Q_OBJECT
   Q_PROPERTY(QString lastDiagnosticAlert READ lastDiagnosticAlert NOTIFY lastDiagnosticAlertChanged FINAL)
 
  public:
-  /**
-   * @brief Attaches the analyzer to a `GdbRankCoordinator` instance (preserving existing GDB hooks).
-   */
+  // Attaches the analyzer to a `GdbRankCoordinator` instance, preserving
+  // GDB-specific stack unwinding hooks.
   explicit DeadlockAnalyzer(gridlock::GdbRankCoordinator* coordinator,
                             QObject* parent = nullptr);
 
-  /**
-   * @brief Attaches the analyzer polymorphically to any `IBackendCoordinator` (`gdb` or `lldb-dap`).
-   */
+  // Attaches the analyzer polymorphically to any `IBackendCoordinator` (`gdb`
+  // or `lldb-dap`).
   explicit DeadlockAnalyzer(::IBackendCoordinator* coordinator,
                             QObject* parent = nullptr);
 
-  /** @brief Returns the latest human-readable cycle or collective divergence diagnostic summary. */
+  // Returns the latest human-readable wait-cycle or collective divergence alert.
   QString lastDiagnosticAlert() const { return m_lastDiagnosticAlert; }
 
-  /** @brief Returns true when @p rawSymbol is an MPI finalization routine (`MPI_Finalize`, `PMPI_Finalize`, `ompi_mpi_finalize`, `MPIR_Finalize`). */
+  // Returns true when `rawSymbol` identifies an MPI finalization routine
+  // (`MPI_Finalize`, `PMPI_Finalize`, `ompi_mpi_finalize`, or `MPIR_Finalize`).
   static bool isFinalizeFrame(const QString& rawSymbol);
 
-  /** @brief Returns true when any frame in @p frames is parked inside an MPI finalization routine. */
+  // Returns true when any frame in `frames` is parked inside an MPI
+  // finalization routine.
   static bool hasFinalizeFrame(const QVector<StackFrameEntry>& frames);
 
-  /** @brief Returns true when @p frame belongs to a system/MPI runtime library rather than user code. */
+  // Returns true when `frame` belongs to libc, libmpi, fabric/transport, or
+  // kernel polling runtime rather than user application code.
   static bool isSystemRuntimeFrame(const StackFrameEntry& frame);
 
-  /** @brief Unwinds a finalizing backtrace to the nearest user-code caller frame (`MPI_Finalize()` call site). */
+  // Unwinds a finalizing backtrace to the nearest user-code caller frame
+  // (`MPI_Finalize()` call site), or returns `std::nullopt` if none is found.
   static std::optional<StackFrameEntry> findFinalizeUserAnchorFrame(const QVector<StackFrameEntry>& frames);
 
-  /** @brief Returns true when @p rankId is currently tracked as waiting inside `MPI_Finalize()`. */
+  // Returns true when `rankId` is currently tracked as waiting inside
+  // `MPI_Finalize()`.
   bool isRankFinalizing(int rankId) const { return m_finalizingRanks.contains(rankId); }
 
-  /** @brief Returns the cached user-space `MPI_Finalize()` caller frame for @p rankId, if available. */
+  // Returns the cached user-space `MPI_Finalize()` caller frame for `rankId`,
+  // if available.
   std::optional<StackFrameEntry> finalizingAnchorFrame(int rankId) const {
     if (!m_finalizingAnchorFrames.contains(rankId)) return std::nullopt;
     return m_finalizingAnchorFrames.value(rankId);
   }
 
-  /** @brief Rotates @p ranks so the lowest rank ID is first, producing a canonical cycle ordering. */
+  // Rotates `ranks` so the lowest rank ID appears first, producing a canonical
+  // ordering for cycle comparison and deduplication.
   static QVector<int> canonicalizeCycle(const QVector<int>& ranks);
 
-  /** @brief Builds a stable canonical deduplication key for a cycle rank sequence and kind tag. */
+  // Builds a stable canonical deduplication key from a cycle's rank sequence
+  // (`ranks`) and classification `kindTag`.
   static QString canonicalCycleSignature(const QVector<int>& ranks, const QString& kindTag);
 
-  /**
-   * @brief Analyzes a directed wait-for graph (`rank -> waitingOnRank`), returning unique canonical cycles
-   *        and emitting `waitCycleDetected` once per unique cycle per pass.
-   */
+  // Searches the directed wait-for graph `waitForEdges` (`rank ->
+  // waitingOnRank`) for elementary cycles, returning each unique cycle in
+  // canonical rank-rotated order and emitting `waitCycleDetected` once per
+  // newly discovered cycle in the current pass.
   QVector<QVector<int>> analyzeWaitGraph(const QHash<int, int>& waitForEdges);
 
-  /** @brief Resets all cached per-rank MPI stall states and diagnostic summaries. */
+  // Resets all cached per-rank stall states, finalizing anchors, and
+  // deduplication signatures.
   void reset();
 
  public slots:
-  /**
-   * @brief Evaluates a rank's live unwound `StackFrameEntry` backtrace for MPI cycles and collective divergence.
-   */
+  // Evaluates `rankId`'s unwound `StackFrameEntry` backtrace for blocking MPI
+  // stalls, `MPI_Finalize` parking, collective divergence, and wait cycles.
   void updateRankBacktrace(int rankId, const QVector<StackFrameEntry>& frames);
 
  signals:
-  /** @brief Emitted when a stopped rank is confirmed to be stalled in a blocking MPI routine or divergence. */
+  // Emitted when a stopped rank is confirmed to be stalled in a blocking MPI
+  // call or collective divergence.
   void deadlockDetected(const gridlock::core::DeadlockInfo& info);
 
-  /** @brief Emitted when @p rankId resumes execution or stops outside any blocking MPI call. */
+  // Emitted when `rankId` resumes execution or stops outside any blocking MPI
+  // call.
   void rankCleared(int rankId);
 
-  /** @brief Emitted when @p rankId is parked waiting inside `MPI_Finalize()` without a deadlock cycle. */
+  // Emitted when `rankId` is waiting inside `MPI_Finalize()` with no deadlock
+  // cycle, reporting its unwound user callsite (`file`, `line`).
   void rankFinalizingDetected(int rankId, const QString& primitive, const QString& file, int line);
 
-  /** @brief Emitted when two or more paused ranks are stalled in mismatched MPI collective primitives. */
+  // Emitted when two or more paused ranks are stalled in mismatched MPI
+  // collective primitives.
   void collectiveDivergenceDetected(const QString& summary);
 
-  /** @brief Emitted once per unique canonical wait-for cycle detected across ranks. */
+  // Emitted once per unique canonical wait-for cycle detected across ranks.
   void waitCycleDetected(const QVector<int>& canonicalCycleRanks, const QString& summary);
 
-  /** @brief Emitted whenever `lastDiagnosticAlert` changes. */
+  // Emitted whenever `lastDiagnosticAlert` changes.
   void lastDiagnosticAlertChanged(const QString& alert);
 
  private slots:
-  /** @brief Requests tokenized stack unwinding via `requestStackAndThreads` when a rank stops, or clears its alert when running. */
+  // Requests stack unwinding when a rank stops, or clears cached stall alerts
+  // when the rank resumes or exits.
   void onRankStateChanged(int rankId, const gridlock::RankState& state);
 
  private:
-  /** @brief Evaluates cross-rank `m_activeBlockedRanks` for collective divergence or point-to-point wait cycles. */
   void evaluateClusterStalls(int updatedRankId);
   void setLastDiagnosticAlert(const QString& alert);
 
-  QPointer<::IBackendCoordinator> m_backend;             ///< Guarded non-owning pointer to polymorphic backend coordinator.
-  QHash<int, DeadlockInfo> m_activeBlockedRanks;          ///< Currently paused ranks stalled inside blocking MPI calls.
-  QHash<int, DeadlockInfo> m_finalizingRanks;             ///< Currently paused/waiting ranks parked inside MPI_Finalize.
-  QHash<int, StackFrameEntry> m_finalizingAnchorFrames;  ///< Outermost user-space caller frame for finalizing ranks.
-  QHash<int, QString> m_lastEmittedRankState;            ///< Per-rank deduplication key preventing quadratic re-broadcasts.
-  QHash<int, QString> m_lastEmittedFinalizingState;      ///< Per-rank deduplication key for rankFinalizingDetected emissions.
-  QSet<QString> m_emittedCycleSignatures;                ///< Canonical cycle signatures emitted in the current stall pass.
-  QString m_lastDivergenceSignature;                     ///< Deduplication signature for collective divergence alerts.
-  QString m_lastDiagnosticAlert;                         ///< Latest formatted cycle or collective mismatch summary.
+  QPointer<::IBackendCoordinator> m_backend;
+  QHash<int, DeadlockInfo> m_activeBlockedRanks;
+  QHash<int, DeadlockInfo> m_finalizingRanks;
+  QHash<int, StackFrameEntry> m_finalizingAnchorFrames;
+  QHash<int, QString> m_lastEmittedRankState;
+  QHash<int, QString> m_lastEmittedFinalizingState;
+  QSet<QString> m_emittedCycleSignatures;
+  QString m_lastDivergenceSignature;
+  QString m_lastDiagnosticAlert;
 };
 
 }  // namespace gridlock::core
