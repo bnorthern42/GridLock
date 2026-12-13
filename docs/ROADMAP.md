@@ -1,9 +1,20 @@
 # GridLock Engineering Roadmap
 
-GridLock is currently on **`v0.15.0`** (Wave 1 & Wave 2 stability/UX hardening, first-class x86/ARM assembly debugging & ELF symbol inspection, interactive multi-build-system installer, Execution & Stepping toolbar configurability, and right-hand Symbols/Strings inspection dock). For the complete history of shipped releases and capabilities, see [CHANGELOG.md](https://github.com/bnorthern42/GridLock/blob/master/CHANGELOG.md) and the user guides in `docs/` (published live at [bnorthern42.github.io/GridLock](https://bnorthern42.github.io/GridLock/)). For active quality-gate tracking, see [Stability Audit](Stability-Audit).
+GridLock is currently on **`v0.15.1`** (unified menu hierarchy, dock/perspective persistence, cross-pane debugging & EventPoint synchronization, local process attach parity, updated `2x` HiDPI/installer documentation, Wave 1 & Wave 2 stability/UX hardening, and first-class x86/ARM assembly debugging). For the complete history of shipped releases and capabilities, see [CHANGELOG.md](https://github.com/bnorthern42/GridLock/blob/master/CHANGELOG.md) and the user guides in `docs/` (published live at [bnorthern42.github.io/GridLock](https://bnorthern42.github.io/GridLock/)). For active quality-gate tracking, see [Stability Audit](Stability-Audit).
 
 > [!IMPORTANT]
 > **Scope Boundary:** GridLock focuses on local workstation MPI debugging, remote `gdbserver` / `qemu-user` target attachment (`remote.toml`), and opt-in Slurm batch submission (`sbatch` / `squeue` / `scontrol` with per-rank `gdbserver --multi` auto-attach, experimental on production clusters).
+
+---
+
+## Completed in `v0.15.1`
+
+- [x] **IDE Layout Ergonomics, Menu Hierarchy & Dock/Perspective Persistence:**
+  - Unified `&Debug` menu construction, canonical cross-platform shortcuts, grouped execution toolbar dividers, Command Palette parity, right-dock tab ordering (`Variables | Registers | Watch | Symbols` and `Call Stack | Breakpoints | Server Rack`), `SOURCE` default `Build` console, and screen-clamped window/dock state persistence.
+- [x] **Cross-Pane Debugging Workflows, Local Process Attach Parity & Full EventPoint Sync:**
+  - Unified local `/proc` attach with `DEBUG` perspective switching, ELF loading, and multi-rank chrome; synced all enabled EventPoint types and live hit history bidirectionally; added `DifferentialGrid` rank focus, `ServerRackView` blade actions, DWARF `Jump in MemView` / `Inspect Struct Layout...`, and Meson/CMake/Make build-before-run detection.
+- [x] **Documentation & HiDPI Visual Suite:**
+  - Regenerated all `2x` HiDPI Light & Dark screenshots, added interactive `scripts/install.sh` TUI & `--doctor` captures, created [Preferences Reference](Preferences), and updated `AboutDialog` to report `Plugin C99 ABI v2.0` from header macros.
 
 ---
 
@@ -57,10 +68,10 @@ GridLock is currently on **`v0.15.0`** (Wave 1 & Wave 2 stability/UX hardening, 
 
 ---
 
-## Post-`v0.15.0` Milestones (Planned & Exploratory)
+## Post-`v0.15.1` Milestones (Planned & Exploratory)
 
 > [!NOTE]
-> **Not Promised for Any Specific Version:** The items below outline post-`v0.15.0` engineering milestones and exploratory candidates. Each item is evaluated through feasibility checks, architectural audits, and headless test gates before landing, and many domain-specific inspectors can ship as out-of-tree plugins using GridLock's C99 ABI v2.0 or Lua `gl.*` API.
+> **Not Promised for Any Specific Version:** The items below outline post-`v0.15.1` engineering milestones and exploratory candidates. Each item is evaluated through feasibility checks, architectural audits, and headless test gates before landing, and many domain-specific inspectors can ship as out-of-tree plugins using GridLock's C99 ABI v2.0 or Lua `gl.*` API.
 
 ### Debugger Backends, Remote Clusters & Accelerators
 

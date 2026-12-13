@@ -1,5 +1,5 @@
 project('GridLock', 'cpp', 'c',
-  version : '0.15.0',
+  version : '0.15.1',
   meson_version : '>= 1.3.0',
   default_options : ['warning_level=3', 'cpp_std=c++23'],
   subproject_dir : 'external')

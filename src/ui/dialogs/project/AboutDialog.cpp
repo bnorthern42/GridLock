@@ -6,6 +6,7 @@
 #include "AboutDialog.hpp"
 #include "../../../core/Version.hpp"
 #include "ProjectDialogStyle.hpp"
+#include <gridlock/plugin_api.h>
 
 #include <QAbstractButton>
 #include <QClipboard>
@@ -53,6 +54,12 @@ QString compilerLabel() {
 #endif
 }
 
+QString pluginAbiVersionLabel() {
+    return QStringLiteral("v%1.%2")
+        .arg(static_cast<unsigned>(GRIDLOCK_PLUGIN_ABI_MAJOR))
+        .arg(static_cast<unsigned>(GRIDLOCK_PLUGIN_ABI_MINOR));
+}
+
 QString compiledFeaturesLabel() {
     QStringList features;
 #if defined(GRIDLOCK_HAS_QT_SQL) && GRIDLOCK_HAS_QT_SQL
@@ -63,6 +70,15 @@ QString compiledFeaturesLabel() {
 #endif
 #if defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6
     features << QStringLiteral("QTermWidget");
+#endif
+#if defined(GRIDLOCK_HAS_LUA) && GRIDLOCK_HAS_LUA
+    features << QStringLiteral("LuaJIT");
+#endif
+#if defined(GRIDLOCK_HAS_CAPSTONE) && GRIDLOCK_HAS_CAPSTONE
+    features << QStringLiteral("Capstone");
+#endif
+#if defined(GRIDLOCK_HAS_TREESITTER) && GRIDLOCK_HAS_TREESITTER
+    features << QStringLiteral("Tree-sitter");
 #endif
     features << QStringLiteral("DWARF/ELF")
              << QStringLiteral("OpenMP/OMPD")
@@ -87,14 +103,14 @@ QString AboutDialog::buildSystemInfoMarkdown() {
                                  : QGuiApplication::platformName();
     return QStringLiteral(
                "### GridLock System Information\n"
-               "- **GridLock Version:** v%1 (Plugin C99 ABI v1.0)\n"
-               "- **Qt Version:** %2 (built against %3, %4)\n"
-               "- **C++ Standard:** %5\n"
-               "- **Compiler:** %6\n"
-               "- **OS & Architecture:** %7\n"
-               "- **Windowing Platform:** %8\n"
-               "- **Compiled Features:** %9\n")
-        .arg(version, qtRuntime, qtCompile, buildType, cppStandardLabel(),
+               "- **GridLock Version:** v%1 (Plugin C99 ABI %2)\n"
+               "- **Qt Version:** %3 (built against %4, %5)\n"
+               "- **C++ Standard:** %6\n"
+               "- **Compiler:** %7\n"
+               "- **OS & Architecture:** %8\n"
+               "- **Windowing Platform:** %9\n"
+               "- **Compiled Features:** %10\n")
+        .arg(version, pluginAbiVersionLabel(), qtRuntime, qtCompile, buildType, cppStandardLabel(),
              compilerLabel(), osArch, platform, compiledFeaturesLabel());
 }
 
@@ -114,16 +130,17 @@ QString AboutDialog::buildSystemInfoHtml() {
                                  .toHtmlEscaped();
     return QStringLiteral(
                "<b>Build &amp; Runtime Environment:</b><ul>"
-               "<li><b>GridLock Version:</b> v%1 (Plugin C99 ABI v1.0)</li>"
-               "<li><b>Qt Version:</b> %2 (built against %3, %4)</li>"
-               "<li><b>C++ Standard:</b> %5</li>"
-               "<li><b>Compiler:</b> %6</li>"
-               "<li><b>OS &amp; Architecture:</b> %7</li>"
-               "<li><b>Windowing Platform:</b> %8</li>"
-               "<li><b>Compiled Features:</b> %9</li>"
+               "<li><b>GridLock Version:</b> v%1 (Plugin C99 ABI %2)</li>"
+               "<li><b>Qt Version:</b> %3 (built against %4, %5)</li>"
+               "<li><b>C++ Standard:</b> %6</li>"
+               "<li><b>Compiler:</b> %7</li>"
+               "<li><b>OS &amp; Architecture:</b> %8</li>"
+               "<li><b>Windowing Platform:</b> %9</li>"
+               "<li><b>Compiled Features:</b> %10</li>"
                "</ul>")
-        .arg(version.toHtmlEscaped(), qtRuntime.toHtmlEscaped(), qtCompile.toHtmlEscaped(),
-             buildType, cppStandardLabel().toHtmlEscaped(), compilerLabel().toHtmlEscaped(),
+        .arg(version.toHtmlEscaped(), pluginAbiVersionLabel().toHtmlEscaped(),
+             qtRuntime.toHtmlEscaped(), qtCompile.toHtmlEscaped(), buildType,
+             cppStandardLabel().toHtmlEscaped(), compilerLabel().toHtmlEscaped(),
              osArch, platform, compiledFeaturesLabel().toHtmlEscaped());
 }
 
@@ -209,6 +226,10 @@ void AboutDialog::execAboutDialog(QWidget* parent) {
                        "</ul><br>Special thanks to the <b>Spack</b>, <b>SLURM</b>, and <b>OpenMPI</b> communities for the tools that power our HPC environments.")
                        .arg(versionTag, buildSystemInfoHtml()));
     msgBox.setTextInteractionFlags(Qt::TextBrowserInteraction);
+    if (auto* msgLbl = msgBox.findChild<QLabel*>(QStringLiteral("qt_msgbox_label"))) {
+        msgLbl->setWordWrap(true);
+        msgLbl->setMinimumWidth(500);
+    }
     msgBox.addButton(QMessageBox::Ok);
     if (auto* btnBox = msgBox.findChild<QDialogButtonBox*>()) {
         if (auto* btnLay = qobject_cast<QHBoxLayout*>(btnBox->layout())) {

@@ -177,7 +177,7 @@ QWidget* PluginSettingsPage::createInstalledTab(QWidget* parent) {
 
   auto* desc = new QLabel(
       tr("Manage compiled native extensions (.so / .dylib / .dll) conforming to the frozen "
-         "GridLock Plugin ABI v1.x across Global and Workspace scopes."), tab);
+         "GridLock Plugin ABI v2.0 across Global and Workspace scopes."), tab);
   desc->setWordWrap(true);
   lay->addWidget(desc);
 
