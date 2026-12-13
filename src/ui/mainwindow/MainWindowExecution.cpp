@@ -17,7 +17,11 @@
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/LaunchConfigManager.hpp"
 #include "../../core/binary/ElfBinaryInspector.hpp"
+#include "../../core/execution_control/ActionPipeline.hpp"
+#include "../../core/execution_control/EventPointRegistry.hpp"
 #include "../EditorTabManager.hpp"
+#include "../dialogs/debugger/EventPointEditorDialog.hpp"
+#include "../docks/ExecutionControlDock.hpp"
 #include "../widgets/console/GdbConsoleWidget.hpp"
 #include "../dialogs/plotter/ArrayPlotDialog.hpp"
 #include "../dialogs/debugger/CheckpointDialog.hpp"
@@ -39,6 +43,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QComboBox>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -515,6 +520,51 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
                            (!hadPrev || !prev.isStopped() || prev.currentFile != effectiveState.currentFile ||
                             prev.currentLine != effectiveState.currentLine || prev.registers.value(16) != effectiveState.registers.value(16));
     m_latestStates[rankId] = effectiveState;
+    if (isNewStop) {
+        auto& reg = gridlock::core::execution::EventPointRegistry::instance();
+        const QString stopFileAbs = effectiveState.currentFile.trimmed().isEmpty()
+                                        ? QString()
+                                        : QFileInfo(effectiveState.currentFile.trimmed()).absoluteFilePath();
+        const QString stopFileBase = stopFileAbs.isEmpty() ? QString() : QFileInfo(stopFileAbs).fileName();
+        const QString stopFunc = effectiveState.currentFunction.trimmed();
+        bool recordedAnyHit = false;
+        for (const auto& ep : reg.allEventPoints()) {
+            using gridlock::core::execution::EventPointType;
+            if (!ep.enabled || ep.type == EventPointType::Timepoint) continue;
+            if (!ep.scope.matchesRank(rankId)) continue;
+            bool matched = false;
+            if ((ep.type == EventPointType::SourceBreakpoint || ep.type == EventPointType::Tracepoint) &&
+                ep.line > 0 && ep.line == effectiveState.currentLine && !stopFileAbs.isEmpty()) {
+                const QString epAbs = QFileInfo(ep.file.trimmed()).absoluteFilePath();
+                matched = (epAbs == stopFileAbs) || (!stopFileBase.isEmpty() && QFileInfo(epAbs).fileName() == stopFileBase);
+            } else if (ep.type == EventPointType::SymbolicBreakpoint && !ep.symbol.trimmed().isEmpty() && !stopFunc.isEmpty()) {
+                const QString sym = ep.symbol.trimmed();
+                matched = (stopFunc == sym || stopFunc.endsWith(QStringLiteral("::") + sym));
+            } else if (ep.type == EventPointType::MpiEvent && !ep.mpiSymbolFilter.trimmed().isEmpty() && !stopFunc.isEmpty()) {
+                const QString msym = ep.mpiSymbolFilter.trimmed();
+                matched = (stopFunc == msym || stopFunc == (QLatin1Char('P') + msym));
+            }
+            if (!matched) continue;
+            const uint64_t hitNum = reg.incrementHitCount(ep.id);
+            gridlock::core::execution::HitHistoryRecord rec;
+            rec.eventPointId = ep.id;
+            rec.displayCode = ep.displayCode;
+            rec.type = ep.type;
+            rec.target = ep.effectiveTargetLabel();
+            rec.rank = rankId;
+            rec.hitNumber = hitNum;
+            rec.timestampMs = QDateTime::currentMSecsSinceEpoch();
+            rec.suspended = true;
+            (void)gridlock::core::execution::HitHistoryStore::instance().append(std::move(rec));
+            for (uint64_t depId : reg.activateDependentsOf(ep.id)) {
+                if (const auto depSpec = reg.eventPoint(depId); depSpec.has_value() && m_coordinator) {
+                    EventPointEditorDialog::syncSpecToCoordinator(*depSpec, m_coordinator);
+                }
+            }
+            recordedAnyHit = true;
+        }
+        if (recordedAnyHit && m_executionControlDock) m_executionControlDock->refreshFromRegistry();
+    }
     if (effectiveState.isExited()) {
         m_cachedStackFrames.remove(rankId);
         if (m_callStackDockWidget) m_callStackDockWidget->removeParallelRank(rankId);

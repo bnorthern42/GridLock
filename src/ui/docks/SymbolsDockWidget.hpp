@@ -81,6 +81,14 @@ class SymbolsDockWidget : public QWidget {
    */
   void symbolAddressSelected(uint64_t address, const QString& label);
 
+  /**
+   * @brief Emitted when a symbol or string entry is activated, distinguishing string/data entries from code symbols.
+   * @param address Virtual address associated with the selected entry.
+   * @param label Symbol name or string snippet.
+   * @param isStringEntry True when activated from the Strings table rather than the Symbols table.
+   */
+  void symbolEntryActivated(uint64_t address, const QString& label, bool isStringEntry);
+
  private:
   void applyFilter(const QString& text);
   void populateSymbolsTable(const QString& filterText = QString());

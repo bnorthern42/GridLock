@@ -595,6 +595,63 @@ void MainWindow::setupExecutionControlDock() {
               }
             }
           });
+  auto syncEventPointToBreakpointsUi = [this](uint64_t epId) {
+    if (m_restoringEventPoints || m_isShuttingDown || m_isClosing) return;
+    const auto opt = gridlock::core::execution::EventPointRegistry::instance().eventPoint(epId);
+    if (!opt.has_value()) return;
+    const auto& ep = *opt;
+    using gridlock::core::execution::EventPointType;
+    using gridlock::core::execution::EventActionKind;
+    QScopedValueRollback<bool> guard(m_restoringEventPoints, true);
+    if ((ep.type == EventPointType::SourceBreakpoint || ep.type == EventPointType::Tracepoint) &&
+        !ep.file.trimmed().isEmpty() && ep.line > 0) {
+      const QFileInfo fi(ep.file.trimmed());
+      const QString absPath = fi.absoluteFilePath();
+      const QString canonPath = fi.canonicalFilePath().isEmpty() ? absPath : fi.canonicalFilePath();
+      m_persistentBreakpoints[absPath].insert(ep.line);
+      QString logMsg;
+      for (const auto& act : ep.actions) {
+        if (act.kind == EventActionKind::LogMessage && !act.payload.trimmed().isEmpty()) {
+          logMsg = act.payload.trimmed();
+          break;
+        }
+      }
+      auto& meta = m_breakpointRankMeta[absPath][ep.line];
+      meta.condition = ep.condition.trimmed();
+      meta.rankFilter = ep.scope.toLegacyRankFilter();
+      meta.enabled = ep.enabled;
+      if (!logMsg.isEmpty()) meta.logMessage = logMsg;
+      if (canonPath != absPath) m_breakpointRankMeta[canonPath][ep.line] = meta;
+      if (m_editorTabManager) {
+        for (SourceCodeView* sv : m_editorTabManager->viewsForFile(absPath)) {
+          if (!sv) continue;
+          if (!sv->hasBreakpoint(ep.line)) {
+            QSet<int> bps = sv->breakpoints();
+            bps.insert(ep.line);
+            sv->setBreakpoints(bps);
+          }
+          sv->setBreakpointEnabled(ep.line, ep.enabled);
+          sv->setBreakpointOptions(ep.line, meta.condition, meta.ignoreCount, meta.logMessage);
+        }
+      }
+      refreshBreakpointsDock();
+    } else if (ep.type == EventPointType::SymbolicBreakpoint && !ep.symbol.trimmed().isEmpty()) {
+      auto& bpMgr = gridlock::core::BreakpointManager::instance();
+      bool exists = false;
+      for (const auto& existing : bpMgr.symbolicBreakpoints()) {
+        if (existing.symbol == ep.symbol.trimmed()) { exists = true; break; }
+      }
+      if (!exists) {
+        (void)bpMgr.addSymbolicBreakpoint(ep.symbol.trimmed(), ep.scope.toLegacyRankFilter(), ep.condition, ep.pending);
+      }
+      (void)bpMgr.setSymbolicBreakpointEnabled(ep.symbol.trimmed(), ep.enabled);
+      refreshBreakpointsDock();
+    }
+  };
+  connect(&gridlock::core::execution::EventPointRegistry::instance(),
+          &gridlock::core::execution::EventPointRegistry::eventPointAdded, this, syncEventPointToBreakpointsUi);
+  connect(&gridlock::core::execution::EventPointRegistry::instance(),
+          &gridlock::core::execution::EventPointRegistry::eventPointUpdated, this, syncEventPointToBreakpointsUi);
   connect(&gridlock::core::execution::EventPointRegistry::instance(),
           &gridlock::core::execution::EventPointRegistry::registryChanged, this, [this]() {
             if (!m_restoringEventPoints && !m_isShuttingDown && !m_isClosing) {
@@ -657,7 +714,9 @@ void MainWindow::setupExecutionControlDock() {
             &MpiMessageQueueWidget::openMemoryAtAddressRequested, this,
             [this](int rankId, uint64_t addr) {
               if (!m_memView || addr == 0ULL) return;
-              m_memView->setFocusedRank((std::max)(0, rankId));
+              const int targetRank = (std::max)(0, rankId);
+              setFocusedRank(targetRank);
+              m_memView->setFocusedRank(targetRank);
               (void)m_memView->seekToAddress(addr);
               activateBottomTab(m_memView);
             });
@@ -763,9 +822,7 @@ void MainWindow::syncRegisteredEventPointsToCoordinator() {
   const auto all = gridlock::core::execution::EventPointRegistry::instance().allEventPoints();
   for (const auto& ep : all) {
     if (!ep.enabled) continue;
-    if (ep.type == gridlock::core::execution::EventPointType::Timepoint) {
-      EventPointEditorDialog::syncSpecToCoordinator(ep, m_coordinator);
-    }
+    EventPointEditorDialog::syncSpecToCoordinator(ep, m_coordinator);
   }
 }
 

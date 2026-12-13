@@ -198,6 +198,18 @@ signals:
      */
     void ranksUpdated(const QHash<int, uint64_t>& rankPcMap);
 
+    /** @brief Emitted when the user requests pausing a specific MPI rank from the blade context menu. */
+    void pauseRankRequested(int rankId);
+
+    /** @brief Emitted when the user requests continuing a specific MPI rank from the blade context menu. */
+    void continueRankRequested(int rankId);
+
+    /** @brief Emitted when the user requests isolating execution scope to a specific MPI rank. */
+    void isolateRankScopeRequested(int rankId);
+
+    /** @brief Emitted when the user requests opening Memory View focused on a specific MPI rank. */
+    void openMemoryAtRankRequested(int rankId);
+
 private slots:
     /**
      * @brief Handles user clicks on rank items in the list.

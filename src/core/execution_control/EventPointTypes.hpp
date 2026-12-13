@@ -124,6 +124,16 @@ struct TriggerScope {
   [[nodiscard]] static TriggerScope fromLegacyRankFilter(int rankFilter) {
     return (rankFilter < 0) ? allRanks() : rankList({rankFilter});
   }
+  /// @brief Converts this scope to a legacy single-rank filter (`-1` when matching multiple or all ranks).
+  [[nodiscard]] int toLegacyRankFilter() const noexcept {
+    switch (kind) {
+      case TriggerScopeKind::AllRanks: return -1;
+      case TriggerScopeKind::RankRange: return (rangeStart == rangeEnd) ? rangeStart : -1;
+      case TriggerScopeKind::RankList: return (ranks.size() == 1) ? ranks.first() : -1;
+      case TriggerScopeKind::CurrentThread: return targetRank;
+    }
+    return -1;
+  }
   /// @brief Returns true when `rank` falls within this scope (ignoring thread ID).
   [[nodiscard]] bool matchesRank(int rank) const noexcept {
     switch (kind) {

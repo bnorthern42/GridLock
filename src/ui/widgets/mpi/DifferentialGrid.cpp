@@ -137,6 +137,9 @@ DifferentialGrid::DifferentialGrid(QWidget *parent) : QTableWidget(parent) {
     setItem(0, 0, new QTableWidgetItem(""));
     setColumnWidth(0, 140);
     
+    connect(this, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
+        if (row >= 1) emit rankFocusRequested(row - 1);
+    });
     // When user types an expression in cell (0, 0), dispatch watchVariableAdded
     connect(this, &QTableWidget::cellChanged, this, [this](int row, int col) {
         if (row == 0 && col == 0) {
@@ -187,7 +190,14 @@ void DifferentialGrid::keyPressEvent(QKeyEvent* event) {
 void DifferentialGrid::showWatchContextMenu(int row, int col, const QPoint& globalPos) {
     const QString colExpr = (col >= 1 && horizontalHeaderItem(col)) ? horizontalHeaderItem(col)->text() : QString();
     const QString cellVal = (row >= 1 && col >= 1 && item(row, col)) ? item(row, col)->text() : QString();
+    const int rankId = (row >= 1) ? (row - 1) : -1;
     QMenu menu(this);
+    QAction* focusRankAct = nullptr;
+    if (rankId >= 0) {
+        focusRankAct = menu.addAction(tr("Focus Rank %1 (Source & Call Stack)").arg(rankId));
+        focusRankAct->setObjectName(QStringLiteral("diffGridFocusRankAction"));
+        menu.addSeparator();
+    }
     QAction* inspectAct = menu.addAction(tr("Inspect Full Value..."));
     inspectAct->setEnabled(col >= 1);
     QAction* copyAct = menu.addAction(tr("Copy Value (Ctrl+C)"));
@@ -204,7 +214,8 @@ void DifferentialGrid::showWatchContextMenu(int row, int col, const QPoint& glob
     graphAct->setEnabled(!colExpr.isEmpty());
 
     QAction* chosen = menu.exec(globalPos);
-    if (chosen == inspectAct && col >= 1) showGridFullValueDialog(this, row, col);
+    if (chosen && chosen == focusRankAct && rankId >= 0) emit rankFocusRequested(rankId);
+    else if (chosen == inspectAct && col >= 1) showGridFullValueDialog(this, row, col);
     else if (chosen == copyAct && !cellVal.isEmpty()) QApplication::clipboard()->setText(cellVal);
     else if (chosen == rmColAct && col >= 1) removeWatchColumn(col);
     else if (chosen == clearAct) clearWatches();

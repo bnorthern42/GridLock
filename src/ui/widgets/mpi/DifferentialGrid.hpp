@@ -137,6 +137,11 @@ signals:
      */
     void graphPointerRequested(const QString& expression, const QString& value);
 
+    /**
+     * @brief Emitted when the user chooses "Focus Rank N (Source & Call Stack)" or double-clicks a rank row.
+     */
+    void rankFocusRequested(int rankId);
+
 private:
     struct ColumnStats {
         QHash<QString, int> valueCounts;

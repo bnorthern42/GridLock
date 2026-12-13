@@ -492,20 +492,56 @@ QMenu* VariablesDockWidget::createContextMenuForIndex(const QModelIndex& proxyId
     const bool isContainerOrStatus = (varTyp == QLatin1String("group") ||
                                       varTyp == QLatin1String("assembly") ||
                                       varTyp == QLatin1String("status"));
-    const uint64_t memAddr = m_model->memoryAddressForIndex(srcIdx.siblingAtColumn(0));
+    const uint64_t rawMemAddr = m_model->memoryAddressForIndex(srcIdx.siblingAtColumn(0));
+    uint64_t resolvedMemAddr = rawMemAddr;
+    if (resolvedMemAddr == 0ULL && !varVal.isEmpty()) {
+        static const QRegularExpression kHexAddrRe(QStringLiteral("(?:^|[\\s(=])0x([0-9a-fA-F]{4,16})\\b"));
+        if (const auto hm = kHexAddrRe.match(varVal); hm.hasMatch()) {
+            bool ok = false;
+            const uint64_t parsed = hm.captured(1).toULongLong(&ok, 16);
+            if (ok && parsed != 0ULL) resolvedMemAddr = parsed;
+        }
+    }
+    auto extractStructTypeName = [](const QString& rawType) -> QString {
+        QString cleaned = rawType.trimmed();
+        if (cleaned.isEmpty()) return {};
+        static const QRegularExpression kQualRe(QStringLiteral("\\b(?:const|volatile|restrict|struct|class|union|enum)\\b"));
+        cleaned.remove(kQualRe);
+        cleaned.remove(QRegularExpression(QStringLiteral("\\[[^\\]]*\\]")));
+        cleaned.remove(QLatin1Char('*'));
+        cleaned.remove(QLatin1Char('&'));
+        cleaned = cleaned.trimmed();
+        if (cleaned.isEmpty()) return {};
+        static const QSet<QString> kPrimitives = {
+            QStringLiteral("void"), QStringLiteral("bool"), QStringLiteral("char"),
+            QStringLiteral("signed char"), QStringLiteral("unsigned char"),
+            QStringLiteral("short"), QStringLiteral("unsigned short"), QStringLiteral("short int"),
+            QStringLiteral("int"), QStringLiteral("unsigned"), QStringLiteral("unsigned int"),
+            QStringLiteral("long"), QStringLiteral("unsigned long"), QStringLiteral("long int"),
+            QStringLiteral("long long"), QStringLiteral("unsigned long long"),
+            QStringLiteral("float"), QStringLiteral("double"), QStringLiteral("long double"),
+            QStringLiteral("size_t"), QStringLiteral("ssize_t"), QStringLiteral("ptrdiff_t"),
+            QStringLiteral("int8_t"), QStringLiteral("uint8_t"), QStringLiteral("int16_t"), QStringLiteral("uint16_t"),
+            QStringLiteral("int32_t"), QStringLiteral("uint32_t"), QStringLiteral("int64_t"), QStringLiteral("uint64_t"),
+            QStringLiteral("intptr_t"), QStringLiteral("uintptr_t"), QStringLiteral("register"),
+            QStringLiteral("group"), QStringLiteral("assembly"), QStringLiteral("status")};
+        if (kPrimitives.contains(cleaned.toLower())) return {};
+        return cleaned;
+    };
+    const QString structTypeName = (!isSynth && !isContainerOrStatus) ? extractStructTypeName(varTyp) : QString();
     const bool isLeafEditable =
         srcIdx.isValid() && m_model->flags(srcIdx.siblingAtColumn(1)).testFlag(Qt::ItemIsEditable);
 
     auto* menu = new QMenu(menuParent ? menuParent : this);
     const QPersistentModelIndex persistentProxy(proxyIdx);
+    if (!isContainerOrStatus && resolvedMemAddr != 0ULL) {
+        QAction* jumpMemAct = menu->addAction(tr("Jump in MemView"));
+        jumpMemAct->setObjectName(QStringLiteral("varJumpMemViewAction"));
+        connect(jumpMemAct, &QAction::triggered, this, [this, resolvedMemAddr]() {
+            emit openMemoryAtAddressRequested(resolvedMemAddr);
+        });
+    }
     if (isSynth && !isContainerOrStatus) {
-        if (memAddr != 0ULL) {
-            QAction* jumpMemAct = menu->addAction(tr("Jump in MemView"));
-            jumpMemAct->setObjectName(QStringLiteral("varJumpMemViewAction"));
-            connect(jumpMemAct, &QAction::triggered, this, [this, memAddr]() {
-                emit openMemoryAtAddressRequested(memAddr);
-            });
-        }
         QAction* trackDiffAct = menu->addAction(tr("Track Across Ranks in Differential Grid"));
         trackDiffAct->setObjectName(QStringLiteral("varTrackDifferentialGridAction"));
         connect(trackDiffAct, &QAction::triggered, this, [this, exprPath]() {
@@ -523,6 +559,8 @@ QMenu* VariablesDockWidget::createContextMenuForIndex(const QModelIndex& proxyId
                 (void)promoteVariableToWatch(chosen);
             }
         });
+        menu->addSeparator();
+    } else if (!isContainerOrStatus && resolvedMemAddr != 0ULL) {
         menu->addSeparator();
     }
     QAction* setValAct = menu->addAction(tr("Set Value..."));
@@ -553,6 +591,13 @@ QMenu* VariablesDockWidget::createContextMenuForIndex(const QModelIndex& proxyId
     connect(graphAct, &QAction::triggered, this, [this, exprPath, varName, varVal, varTyp]() {
         emit visualizeInPointerGraphRequested(exprPath, varName, varVal, varTyp);
     });
+    if (!structTypeName.isEmpty()) {
+        QAction* layoutAct = menu->addAction(tr("Inspect Struct Layout..."));
+        layoutAct->setObjectName(QStringLiteral("varInspectStructLayoutAction"));
+        connect(layoutAct, &QAction::triggered, this, [this, structTypeName]() {
+            emit inspectStructLayoutRequested(structTypeName);
+        });
+    }
     QAction* calcAct = menu->addAction(tr("Open Value in Programmer's Calculator"));
     connect(calcAct, &QAction::triggered, this, [this, varVal, exprPath]() {
         emit sendToCalculatorRequested(varVal.isEmpty() ? exprPath : varVal);

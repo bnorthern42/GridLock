@@ -122,14 +122,18 @@ SymbolsDockWidget::SymbolsDockWidget(QWidget* parent) : QWidget(parent) {
 
   connect(m_symbolsTable, &QTableWidget::cellActivated, this, [this](int row, int) {
     if (auto* symItem = m_symbolsTable->item(row, 0)) {
-      emit symbolAddressSelected(symItem->data(Qt::UserRole).toULongLong(), symItem->text());
+      const uint64_t addr = symItem->data(Qt::UserRole).toULongLong();
+      emit symbolAddressSelected(addr, symItem->text());
+      emit symbolEntryActivated(addr, symItem->text(), false);
     }
   });
   connect(m_stringsTable, &QTableWidget::cellActivated, this, [this](int row, int) {
     auto* addrItem = m_stringsTable->item(row, 0);
     auto* strItem = m_stringsTable->item(row, 2);
     if (addrItem && strItem) {
-      emit symbolAddressSelected(addrItem->data(Qt::UserRole).toULongLong(), strItem->text());
+      const uint64_t addr = addrItem->data(Qt::UserRole).toULongLong();
+      emit symbolAddressSelected(addr, strItem->text());
+      emit symbolEntryActivated(addr, strItem->text(), true);
     }
   });
 
@@ -213,6 +217,7 @@ bool SymbolsDockWidget::activateSymbol(const QString& symbolName) {
         }
       }
       emit symbolAddressSelected(entry.address, entry.name);
+      emit symbolEntryActivated(entry.address, entry.name, false);
       return true;
     }
   }
@@ -235,6 +240,7 @@ bool SymbolsDockWidget::activateString(const QString& queryText) {
         }
       }
       emit symbolAddressSelected(entry.address, entry.value);
+      emit symbolEntryActivated(entry.address, entry.value, true);
       return true;
     }
   }

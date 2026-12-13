@@ -43,6 +43,7 @@
 #include <QDateTime>
 #include <QDialog>
 #include <QDir>
+#include <QDirIterator>
 #include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
@@ -311,28 +312,65 @@ void MainWindow::ensureTargetBinaryCompiledAsync(std::function<void(bool)> onCom
     const QString srcExt = srcInfo.suffix().toLower();
     const bool directElfSelected = binSibling.isEmpty() && m_targetSelector && resolveWorkspacePath(m_targetSelector->currentData().toString()) == binInfo.absoluteFilePath() && isRunnableElfExecutable(binPath);
     const bool compilableSrc = !directElfSelected && !srcPath.isEmpty() && srcInfo.exists() && srcInfo.isFile() && !isNonCodeDataExtension(srcExt) && isCompilableCxxSource(srcExt);
-    const bool needCompile = compilableSrc && (!binInfo.exists() || !binInfo.isFile() || binInfo.lastModified() < srcInfo.lastModified() || !binInfo.isExecutable());
-    if (!needCompile) { finish(finalizeTarget(false)); return; }
+
+    // Check if an active Meson/CMake/Make project build should run before launching (missing or stale binary).
+    const QString wsRoot = !m_activeWorkspaceDir.trimmed().isEmpty()
+                               ? m_activeWorkspaceDir
+                               : gridlock::core::ConfigManager::instance().workspacePath();
+    const auto projSettings = gridlock::core::ConfigManager::instance().loadProjectSettings();
+    const QString buildProbe = !srcPath.isEmpty() ? srcPath : binPath;
+    const auto detectedSys = !wsRoot.trimmed().isEmpty()
+                                 ? gridlock::core::BuildProfileManager::detectBuildSystem(buildProbe, wsRoot)
+                                 : gridlock::core::BuildToolKind::SingleFileMPI;
+    const bool isProjectBuildSys = (detectedSys == gridlock::core::BuildToolKind::Meson ||
+                                    detectedSys == gridlock::core::BuildToolKind::CMake ||
+                                    detectedSys == gridlock::core::BuildToolKind::Make);
+    const QString wsClean = wsRoot.trimmed().isEmpty() ? QString() : QDir(wsRoot).absolutePath();
+    const bool binInsideWs = !wsClean.isEmpty() && binInfo.absoluteFilePath().startsWith(wsClean + QLatin1Char('/'));
+    const bool useProjectBuild = isProjectBuildSys && binInsideWs && binSibling.isEmpty();
+
+    auto hasNewerProjectSource = [](const QString& rootDir, const QDateTime& binMtime) -> bool {
+        if (rootDir.isEmpty() || !binMtime.isValid()) return true;
+        static const QSet<QString> kSkipDirs = {
+            QStringLiteral(".git"), QStringLiteral(".gridlock"), QStringLiteral("external"),
+            QStringLiteral("subprojects"), QStringLiteral("node_modules"), QStringLiteral("graphify-out")};
+        static const QSet<QString> kSrcExts = {
+            QStringLiteral("c"), QStringLiteral("cc"), QStringLiteral("cpp"), QStringLiteral("cxx"),
+            QStringLiteral("h"), QStringLiteral("hh"), QStringLiteral("hpp"), QStringLiteral("hxx"),
+            QStringLiteral("f"), QStringLiteral("f90"), QStringLiteral("f95"), QStringLiteral("f03"),
+            QStringLiteral("s"), QStringLiteral("asm"), QStringLiteral("cu")};
+        QStringList queue{rootDir};
+        int inspected = 0;
+        while (!queue.isEmpty() && inspected < 2000) {
+            const QDir dir(queue.takeFirst());
+            const auto entries = dir.entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot);
+            for (const QFileInfo& fi : entries) {
+                if (fi.isDir()) {
+                    const QString dn = fi.fileName();
+                    if (!kSkipDirs.contains(dn) && !dn.startsWith(QStringLiteral("build"))) queue.append(fi.absoluteFilePath());
+                    continue;
+                }
+                ++inspected;
+                const QString ext = fi.suffix().toLower();
+                const QString fn = fi.fileName();
+                if ((kSrcExts.contains(ext) || fn == QLatin1String("meson.build") ||
+                     fn == QLatin1String("CMakeLists.txt") || fn == QLatin1String("Makefile")) &&
+                    fi.lastModified() > binMtime) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+
+    const bool needProjectBuild = useProjectBuild &&
+                                  (!binInfo.exists() || !binInfo.isFile() || !binInfo.isExecutable() ||
+                                   hasNewerProjectSource(wsClean, binInfo.lastModified()));
+    const bool needCompile = !needProjectBuild && compilableSrc &&
+                             (!binInfo.exists() || !binInfo.isFile() || binInfo.lastModified() < srcInfo.lastModified() || !binInfo.isExecutable());
+    if (!needProjectBuild && !needCompile) { finish(finalizeTarget(false)); return; }
     if (binInfo.exists() && binInfo.isDir()) { abortLaunch(QStringLiteral("[Launch Aborted] Target is a directory: %1").arg(binInfo.absoluteFilePath()), QStringLiteral("LAUNCH FAILED")); finish(false); return; }
-    const bool isAsmFile = gridlock::core::BuildProfileManager::isAssemblySourceExt(srcExt);
-    const bool isCFile = srcExt == QStringLiteral("c"), isFort = isFortranSourceExt(srcExt);
-    const bool asmUsesMpi = isAsmFile && gridlock::core::BuildProfileManager::assemblySourceUsesMpi(srcPath);
-    const bool asmStartOnly = isAsmFile && gridlock::core::BuildProfileManager::assemblySourceDefinesStartWithoutMain(srcPath);
-    using SrcLang = gridlock::core::BuildProfileManager::SourceLanguage;
-    const QString compiler = gridlock::core::BuildProfileManager::resolveCompilerExecutable(
-        isAsmFile ? (asmUsesMpi ? SrcLang::C : SrcLang::Assembly)
-                  : (isFort ? SrcLang::Fortran : (isCFile ? SrcLang::C : SrcLang::Cxx)));
-    if (compiler.isEmpty()) {
-        const QString expectedCc = isAsmFile
-                                       ? (asmUsesMpi ? QStringLiteral("mpicc/gcc") : QStringLiteral("gcc/clang"))
-                                       : (isFort ? QStringLiteral("mpifort/gfortran")
-                                                 : (isCFile ? QStringLiteral("mpicc/gcc") : QStringLiteral("mpicxx/g++")));
-        const QString errMsg = QStringLiteral("[Build Failed] No compiler (%1) found in PATH.").arg(expectedCc);
-        if (m_buildDiagnosticsDock) m_buildDiagnosticsDock->showStatusDiagnostic(QStringLiteral("Compiler Missing"), errMsg, srcPath);
-        abortBuild(errMsg, QStringLiteral("BUILD FAILED"));
-        finish(false);
-        return;
-    }
+
     if (!m_buildDiagnosticsDock) {
         abortBuild(QStringLiteral("[Build Failed] Build diagnostics runner is unavailable."), QStringLiteral("BUILD FAILED"));
         finish(false);
@@ -344,30 +382,67 @@ void MainWindow::ensureTargetBinaryCompiledAsync(std::function<void(bool)> onCom
         return;
     }
 
-    const bool useOpenMp = !isAsmFile && gridlock::core::BuildProfileManager::sourceFileUsesOpenMp(srcPath);
     gridlock::core::BuildCommandSpec spec;
-    spec.buildSystem = gridlock::core::BuildToolKind::SingleFileMPI;
-    spec.program = compiler;
-    if (isAsmFile) {
-        spec.arguments = {QStringLiteral("-g")};
-        if (!asmUsesMpi) spec.arguments << QStringLiteral("-no-pie");
-        if (asmStartOnly) spec.arguments << QStringLiteral("-nostartfiles");
-        if (srcExt == QStringLiteral("asm")) spec.arguments << QStringLiteral("-x") << QStringLiteral("assembler-with-cpp");
+    QString buildLabel = QStringLiteral("COMPILING...");
+    QString compiler = QStringLiteral("build");
+    int timeoutMs = 15000;
+    if (needProjectBuild) {
+        const QString profName = m_buildDiagnosticsDock->selectedProfile().isEmpty()
+                                     ? projSettings.buildProfile
+                                     : m_buildDiagnosticsDock->selectedProfile();
+        const auto prof = gridlock::core::BuildProfileManager::profileFromString(profName);
+        spec = gridlock::core::BuildProfileManager::buildCommand(buildProbe, wsClean, prof, projSettings.buildDirectory);
+        if (spec.program.isEmpty() && spec.shellCommand.isEmpty()) {
+            finish(finalizeTarget(false));
+            return;
+        }
+        compiler = spec.program.isEmpty() ? gridlock::core::BuildProfileManager::buildSystemName(spec.buildSystem) : spec.program;
+        buildLabel = QStringLiteral("BUILDING [%1]").arg(gridlock::core::BuildProfileManager::buildSystemName(spec.buildSystem));
+        timeoutMs = 60000;
     } else {
-        spec.arguments = {QStringLiteral("-g"), QStringLiteral("-O0")};
-        if (useOpenMp) spec.arguments << QStringLiteral("-fopenmp");
+        const bool isAsmFile = gridlock::core::BuildProfileManager::isAssemblySourceExt(srcExt);
+        const bool isCFile = srcExt == QStringLiteral("c"), isFort = isFortranSourceExt(srcExt);
+        const bool asmUsesMpi = isAsmFile && gridlock::core::BuildProfileManager::assemblySourceUsesMpi(srcPath);
+        const bool asmStartOnly = isAsmFile && gridlock::core::BuildProfileManager::assemblySourceDefinesStartWithoutMain(srcPath);
+        using SrcLang = gridlock::core::BuildProfileManager::SourceLanguage;
+        compiler = gridlock::core::BuildProfileManager::resolveCompilerExecutable(
+            isAsmFile ? (asmUsesMpi ? SrcLang::C : SrcLang::Assembly)
+                      : (isFort ? SrcLang::Fortran : (isCFile ? SrcLang::C : SrcLang::Cxx)));
+        if (compiler.isEmpty()) {
+            const QString expectedCc = isAsmFile
+                                           ? (asmUsesMpi ? QStringLiteral("mpicc/gcc") : QStringLiteral("gcc/clang"))
+                                           : (isFort ? QStringLiteral("mpifort/gfortran")
+                                                     : (isCFile ? QStringLiteral("mpicc/gcc") : QStringLiteral("mpicxx/g++")));
+            const QString errMsg = QStringLiteral("[Build Failed] No compiler (%1) found in PATH.").arg(expectedCc);
+            if (m_buildDiagnosticsDock) m_buildDiagnosticsDock->showStatusDiagnostic(QStringLiteral("Compiler Missing"), errMsg, srcPath);
+            abortBuild(errMsg, QStringLiteral("BUILD FAILED"));
+            finish(false);
+            return;
+        }
+        const bool useOpenMp = !isAsmFile && gridlock::core::BuildProfileManager::sourceFileUsesOpenMp(srcPath);
+        spec.buildSystem = gridlock::core::BuildToolKind::SingleFileMPI;
+        spec.program = compiler;
+        if (isAsmFile) {
+            spec.arguments = {QStringLiteral("-g")};
+            if (!asmUsesMpi) spec.arguments << QStringLiteral("-no-pie");
+            if (asmStartOnly) spec.arguments << QStringLiteral("-nostartfiles");
+            if (srcExt == QStringLiteral("asm")) spec.arguments << QStringLiteral("-x") << QStringLiteral("assembler-with-cpp");
+        } else {
+            spec.arguments = {QStringLiteral("-g"), QStringLiteral("-O0")};
+            if (useOpenMp) spec.arguments << QStringLiteral("-fopenmp");
+        }
+        const QString flagsSummary = spec.arguments.join(QLatin1Char(' '));
+        spec.arguments << srcPath << QStringLiteral("-o") << binPath;
+        spec.workingDirectory = srcInfo.absolutePath();
+        spec.shellCommand = QStringLiteral("%1 %2 \"%3\" -o \"%4\"").arg(compiler, flagsSummary, srcPath, binPath);
     }
-    const QString flagsSummary = spec.arguments.join(QLatin1Char(' '));
-    spec.arguments << srcPath << QStringLiteral("-o") << binPath;
-    spec.workingDirectory = srcInfo.absolutePath();
-    spec.shellCommand = QStringLiteral("%1 %2 \"%3\" -o \"%4\"").arg(compiler, flagsSummary, srcPath, binPath);
 
     auto completed = std::make_shared<bool>(false);
     auto timedOut = std::make_shared<bool>(false);
     auto connPtr = std::make_shared<QMetaObject::Connection>();
     auto* timeoutTimer = new QTimer(this);
     timeoutTimer->setSingleShot(true);
-    timeoutTimer->setInterval(15000);
+    timeoutTimer->setInterval(timeoutMs);
     const QPointer<MainWindow> self(this);
 
     auto settle = [self, timeoutTimer, connPtr, completed, timedOut, compiler, srcPath, binPath, abortBuild, finalizeTarget, finish](bool ok, int exitCode) mutable {
@@ -380,12 +455,14 @@ void MainWindow::ensureTargetBinaryCompiledAsync(std::function<void(bool)> onCom
         if (*timedOut || !ok) {
             const int code = *timedOut ? -1 : exitCode;
             const QString diag = self->m_buildDiagnosticsDock ? self->m_buildDiagnosticsDock->rawLogText().trimmed() : QString();
-            const QString detail = *timedOut ? QStringLiteral("Compiler timed out after 15 s.") : diag;
-            abortBuild(QStringLiteral("[Build Failed (exit %1)] %2 -g -O0 \"%3\" -o \"%4\"\n%5").arg(code).arg(compiler, srcPath, binPath, detail), QStringLiteral("BUILD FAILED"));
+            const QString detail = *timedOut ? QStringLiteral("Build timed out.") : diag;
+            abortBuild(QStringLiteral("[Build Failed (exit %1)] %2 \"%3\" -> \"%4\"\n%5").arg(code).arg(compiler, srcPath, binPath, detail), QStringLiteral("BUILD FAILED"));
             finish(false);
             return;
         }
-        QFile::setPermissions(binPath, QFile::permissions(binPath) | QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner | QFile::ReadGroup | QFile::ExeGroup | QFile::ReadOther | QFile::ExeOther);
+        if (QFileInfo::exists(binPath)) {
+            QFile::setPermissions(binPath, QFile::permissions(binPath) | QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner | QFile::ReadGroup | QFile::ExeGroup | QFile::ReadOther | QFile::ExeOther);
+        }
         finish(finalizeTarget(true));
     };
 
@@ -400,9 +477,9 @@ void MainWindow::ensureTargetBinaryCompiledAsync(std::function<void(bool)> onCom
     });
 
     activateBottomTab(m_buildDiagnosticsDock);
-    updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("COMPILING..."));
+    updateStatusTelemetry(m_currentSeekOrPc, buildLabel);
     timeoutTimer->start();
-    m_buildDiagnosticsDock->startBuildCommand(spec, QStringLiteral("COMPILING..."));
+    m_buildDiagnosticsDock->startBuildCommand(spec, buildLabel);
     updateDebugToolbarState();
 }
 

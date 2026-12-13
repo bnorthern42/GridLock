@@ -583,6 +583,7 @@ void MainWindow::openArrayPlotter(const QString& exprPath, const QString& typeHi
     }
     m_arrayPlotDialog->setCoordinator(m_coordinator);
     m_arrayPlotDialog->setFocusedRank(m_focusedRank);
+    refreshDialogCompleters(this);
     if (!typeHint.trimmed().isEmpty()) m_arrayPlotDialog->setElementTypeFromString(typeHint);
     if (!exprPath.trimmed().isEmpty()) { m_arrayPlotDialog->setExpression(exprPath.trimmed()); m_arrayPlotDialog->refreshPlot(); }
     m_arrayPlotDialog->show(); m_arrayPlotDialog->raise(); m_arrayPlotDialog->activateWindow();

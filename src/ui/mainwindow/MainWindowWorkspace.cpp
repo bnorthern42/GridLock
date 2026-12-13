@@ -179,6 +179,8 @@ void MainWindow::setupDocks() {
           [this](const QString& expr, const QString& typ) { openArrayPlotter(expr, typ); });
   connect(m_variablesDockWidget, &VariablesDockWidget::visualizeInPointerGraphRequested, this,
           [this](const QString& expr, const QString&, const QString& val, const QString& typ) { openPointerGraphVisualizer(expr, val, typ); });
+  connect(m_variablesDockWidget, &VariablesDockWidget::inspectStructLayoutRequested, this,
+          [this](const QString& typeName) { openStructLayoutInspector(typeName); });
   auto* variablesDock = new QDockWidget("Variables", this);
   variablesDock->setObjectName("VariablesDock");
   variablesDock->setWidget(m_variablesDockWidget);
@@ -232,6 +234,7 @@ void MainWindow::setupDocks() {
   connect(m_differentialGrid, &DifferentialGrid::plotArrayRequested, this, [this](const QString& expr) { openArrayPlotter(expr); });
   connect(m_differentialGrid, &DifferentialGrid::graphPointerRequested, this,
           [this](const QString& expr, const QString& val) { openPointerGraphVisualizer(expr, val); });
+  connect(m_differentialGrid, &DifferentialGrid::rankFocusRequested, this, &MainWindow::setFocusedRank);
 
   m_differentialGrid->setColumnHidden(0, true);
   m_differentialGrid->setRowHidden(0, true);
@@ -279,8 +282,27 @@ void MainWindow::setupDocks() {
   m_dockHomeSlots.insert(watchDock, {nullptr, -1, Qt::RightDockWidgetArea});
 
   m_symbolsDockWidget = new SymbolsDockWidget(this);
-  connect(m_symbolsDockWidget, &SymbolsDockWidget::symbolAddressSelected, this,
-          [this](uint64_t address, const QString&) { seekToAddressOrExpression(QStringLiteral("0x%1").arg(address, 8, 16, QChar('0'))); });
+  connect(m_symbolsDockWidget, &SymbolsDockWidget::symbolEntryActivated, this,
+          [this](uint64_t address, const QString&, bool isStringEntry) {
+            bool isData = isStringEntry;
+            if (!isData && m_elfInspector && m_elfInspector->isValid()) {
+              for (const auto& sym : m_elfInspector->symbols()) {
+                if (sym.address == address) { isData = !sym.isFunction; break; }
+              }
+            }
+            seekToAddressOrExpression(QStringLiteral("0x%1").arg(address, 8, 16, QChar('0')));
+            if (isData) {
+              if (m_memView) {
+                (void)m_memView->seekToAddress(address);
+                activateBottomTab(m_memView);
+                m_memView->setFocus();
+              }
+            } else if (m_disassemblyView) {
+              if (m_disassemblyView->isHidden()) setDisassemblySplitVisible(true);
+              (void)m_disassemblyView->seekToAddress(address);
+              m_disassemblyView->setFocus();
+            }
+          });
   auto* symbolsDock = new QDockWidget("Symbols", this);
   symbolsDock->setObjectName("SymbolsDock");
   symbolsDock->setWidget(m_symbolsDockWidget);
@@ -334,6 +356,26 @@ void MainWindow::setupDocks() {
   connect(m_serverRackView, &ServerRackView::rankSelected, this, [this](int rankId, uint64_t) {
     onRankSelected(rankId);
     if (m_disassemblyView) m_disassemblyView->setSelectedRank(rankId);
+  });
+  connect(m_serverRackView, &ServerRackView::pauseRankRequested, this, [this](int rankId) {
+    setFocusedRank(rankId);
+    if (m_coordinator) m_coordinator->pauseRank(rankId);
+  });
+  connect(m_serverRackView, &ServerRackView::continueRankRequested, this, [this](int rankId) {
+    setFocusedRank(rankId);
+    if (m_coordinator) m_coordinator->continueExecution(rankId + 1);
+  });
+  connect(m_serverRackView, &ServerRackView::isolateRankScopeRequested, this, [this](int rankId) {
+    setFocusedRank(rankId);
+    setExecutionScopeAllRanks(false);
+  });
+  connect(m_serverRackView, &ServerRackView::openMemoryAtRankRequested, this, [this](int rankId) {
+    setFocusedRank(rankId);
+    if (m_memView) {
+      m_memView->setFocusedRank(rankId);
+      activateBottomTab(m_memView);
+      m_memView->setFocus();
+    }
   });
   auto* serverRackDock = new QDockWidget("Server Rack", this);
   serverRackDock->setObjectName("ServerRackDock");

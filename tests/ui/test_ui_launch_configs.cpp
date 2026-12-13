@@ -7,22 +7,42 @@
 
 #include <QApplication>
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QDir>
+#include <QDockWidget>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPlainTextEdit>
+#include <QProcess>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QTableWidget>
 #include <QTemporaryDir>
+#include <QTreeView>
+#include <memory>
 
+#include "core/execution_control/ActionPipeline.hpp"
+#include "core/execution_control/EventPointRegistry.hpp"
+#include "core/hpc/gdb/GdbRankCoordinator.hpp"
+#include "core/managers/BreakpointManager.hpp"
 #include "core/managers/ConfigManager.hpp"
 #include "core/managers/LaunchConfigManager.hpp"
 #include "core/managers/ShortcutManager.hpp"
+#include "core/models/VariableTreeModel.hpp"
+#include "ui/dialogs/debugger/EventPointEditorDialog.hpp"
 #include "ui/dialogs/project/LaunchConfigDialog.hpp"
 #include "ui/dialogs/project/ProjectSettingsDialog.hpp"
 #include "ui/dialogs/search/CommandPaletteDialog.hpp"
+#include "ui/docks/SymbolsDockWidget.hpp"
+#include "ui/docks/VariablesDockWidget.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
+#include "ui/views/disassembly/DisassemblyView.hpp"
+#include "ui/views/memory/MemView.hpp"
+#include "ui/views/mpi/ServerRackView.hpp"
+#include "ui/widgets/mpi/DifferentialGrid.hpp"
 
 void TestMainWindowUI::testLaunchConfigDialogEnvEditorAndRunWithoutDebugger() {
   QTemporaryDir wsDir;
@@ -51,6 +71,12 @@ void TestMainWindowUI::testLaunchConfigDialogEnvEditorAndRunWithoutDebugger() {
   QApplication::processEvents();
   QVERIFY(mw.switchWorkspaceDirectory(wsDir.path()));
   QApplication::processEvents();
+
+  // 0. Fresh workspace without explicit [[launch_config]] keeps compact #toolbarLaunchConfigSelector visible.
+  if (auto* freshLcSel = mw.findChild<QComboBox*>(QStringLiteral("toolbarLaunchConfigSelector"))) {
+    QVERIFY2(freshLcSel->isVisible() && freshLcSel->count() >= 2,
+             "Fresh workspace must keep compact Config selector visible for one-click launch config creation");
+  }
 
   // 1. ProjectSettingsDialog exposes Environment Variables editor and persists KEY=VALUE pairs.
   {
@@ -125,6 +151,200 @@ void TestMainWindowUI::testLaunchConfigDialogEnvEditorAndRunWithoutDebugger() {
   QTRY_VERIFY_WITH_TIMEOUT(
       outputView->toPlainText().contains(QStringLiteral("TAG=HYDROGEN_42")), 15000);
   QTRY_VERIFY_WITH_TIMEOUT(!mw.isNonDebugRunActive(), 10000);
+
+  // 5. Local attach parity (LAYOUT-005): attachToRunningProcesses() switches to DEBUG and updates multi-rank chrome.
+  {
+    class StubAttachCoordinator final : public IBackendCoordinator {
+     public:
+      explicit StubAttachCoordinator(QObject* parent = nullptr) : IBackendCoordinator(parent) {}
+      QString activeEngineName() const override { return QStringLiteral("gdb"); }
+      void launchParallelSession(const QString&, int) override {}
+      bool attachToProcess(qint64) override { attached = true; return true; }
+      void stepInto(int) override {}
+      void stepInstruction(int) override {}
+      void stepOver(int) override {}
+      void stepOut(int) override {}
+      void continueExecution(int) override {}
+      void pauseExecution(int) override {}
+      void evaluateExpression(int, const QString&) override {}
+      void readMemory(int, const QString&, int) override {}
+      void terminateSession() override {}
+      void setBreakpoint(const QString& f, int l, const QString&, int) override { bps.append(QStringLiteral("%1:%2").arg(f).arg(l)); }
+      void removeBreakpoint(const QString&, int) override {}
+      void clearBreakpoints() override {}
+      QString currentBinaryPath() const override { return QString(); }
+      void setSymbolicBreakpoint(const QString& s, const QString&, int, bool) override { symBps.append(s); }
+      void setDataWatchpoint(const QString& e, WatchpointAccessMode, int) override { watchpoints.append(e); }
+      void insertCatchpoint(const CatchpointSpec& cp) override { catchpoints.append(cp.filter); }
+      int processCount() const override { return attached ? 2 : 0; }
+      qint64 pidForRank(int) const override { return QCoreApplication::applicationPid(); }
+      bool attached = false;
+      QStringList bps, symBps, watchpoints, catchpoints;
+    };
+
+    auto& reg = gridlock::core::execution::EventPointRegistry::instance();
+    auto& hist = gridlock::core::execution::HitHistoryStore::instance();
+    reg.clear();
+    hist.clear();
+
+    gridlock::core::execution::EventPointSpec wpSpec;
+    wpSpec.type = gridlock::core::execution::EventPointType::Watchpoint;
+    wpSpec.watchExpression = QStringLiteral("g_counter");
+    wpSpec.enabled = true;
+    const uint64_t wpId = reg.addEventPoint(wpSpec);
+
+    gridlock::core::execution::EventPointSpec cpSpec;
+    cpSpec.type = gridlock::core::execution::EventPointType::Catchpoint;
+    cpSpec.catchKind = gridlock::core::execution::CatchpointEventKind::CppThrow;
+    cpSpec.catchFilter = QStringLiteral("std::runtime_error");
+    cpSpec.enabled = true;
+    const uint64_t cpId = reg.addEventPoint(cpSpec);
+
+    gridlock::core::execution::EventPointSpec symSpec;
+    symSpec.type = gridlock::core::execution::EventPointType::SymbolicBreakpoint;
+    symSpec.symbol = QStringLiteral("compute_flux");
+    symSpec.enabled = true;
+    const uint64_t symId = reg.addEventPoint(symSpec);
+    QVERIFY(wpId > 0 && cpId > 0 && symId > 0);
+
+    mw.setWorkspacePerspective(QStringLiteral("Source"));
+    QApplication::processEvents();
+    StubAttachCoordinator stubCoord;
+    mw.setCoordinator(&stubCoord);
+    QProcess dummyProc;
+    dummyProc.start(QStringLiteral("/bin/sleep"), {QStringLiteral("30")});
+    const qint64 targetPid = dummyProc.waitForStarted(2000) ? dummyProc.processId() : QCoreApplication::applicationPid();
+    QVERIFY(mw.attachToRunningProcesses({targetPid, targetPid}));
+    QApplication::processEvents();
+    if (dummyProc.state() != QProcess::NotRunning) {
+      dummyProc.kill();
+      dummyProc.waitForFinished(1000);
+    }
+
+    QCOMPARE(mw.workspacePerspective(), QStringLiteral("Debug"));
+    auto* rackDock = mw.findChild<QDockWidget*>(QStringLiteral("ServerRackDock"));
+    auto* scopeCombo = mw.findChild<QComboBox*>(QStringLiteral("toolbarExecutionScopeCombo"));
+    QVERIFY(rackDock && rackDock->isVisible());
+    QVERIFY(scopeCombo && scopeCombo->isVisible());
+    QVERIFY2(stubCoord.watchpoints.contains(QStringLiteral("g_counter")),
+             "Non-Timepoint Watchpoint must sync to coordinator on session start/attach");
+    QVERIFY2(stubCoord.catchpoints.contains(QStringLiteral("std::runtime_error")),
+             "Non-Timepoint Catchpoint must sync to coordinator on session start/attach");
+    QVERIFY2(stubCoord.symBps.contains(QStringLiteral("compute_flux")),
+             "Non-Timepoint SymbolicBreakpoint must sync to coordinator on session start/attach");
+
+    // Live stop matching registered SymbolicBreakpoint increments hitCount and appends HitHistoryStore record.
+    gridlock::RankState stopSt;
+    stopSt.rankId = 0;
+    stopSt.setExecutionState(gridlock::RankExecutionState::Stopped);
+    stopSt.currentFunction = QStringLiteral("compute_flux");
+    stopSt.registers[16] = QStringLiteral("0x00401200");
+    mw.onRankStateChanged(0, stopSt);
+    QCOMPARE(reg.eventPoint(symId)->hitCount, static_cast<uint64_t>(1));
+    QVERIFY(!hist.recordsForEventPoint(symId).isEmpty());
+
+    // EventPointEditorDialog::accept() bidirectionally syncs SymbolicBreakpoint into BreakpointManager.
+    {
+      gridlock::ui::EventPointEditorDialog epDlg(&reg, &stubCoord, &mw);
+      epDlg.setEventType(gridlock::core::execution::EventPointType::SymbolicBreakpoint);
+      epDlg.setTargetInputText(QStringLiteral("solver_step"));
+      epDlg.accept();
+      bool foundInBpMgr = false;
+      for (const auto& bc : gridlock::core::BreakpointManager::instance().symbolicBreakpoints()) {
+        if (bc.symbol == QStringLiteral("solver_step")) { foundInBpMgr = true; break; }
+      }
+      QVERIFY2(foundInBpMgr, "EventPointEditorDialog::accept() must sync SymbolicBreakpoint to BreakpointManager");
+      (void)gridlock::core::BreakpointManager::instance().removeSymbolicBreakpoint(QStringLiteral("solver_step"));
+    }
+
+    mw.stopTargetWorkflow();
+    mw.setCoordinator(nullptr);
+    reg.clear();
+    hist.clear();
+  }
+
+  // 6. Cross-pane inspection actions (LAYOUT-013 & LAYOUT-014): VariablesDockWidget DWARF pointer/struct actions,
+  //    DifferentialGrid rank-focus emission, ServerRackView blade context actions, and SymbolsDockWidget routing.
+  {
+    auto* varsDockW = mw.variablesDockWidget();
+    auto* varsTree = varsDockW ? varsDockW->findChild<QTreeView*>() : nullptr;
+    auto* varModel = varsDockW ? varsDockW->findChild<gridlock::VariableTreeModel*>() : nullptr;
+    QVERIFY(varsDockW && varsTree && varModel);
+    auto mkVar = [](const char* n, const char* v, const char* t) {
+      return QJsonObject{{QStringLiteral("name"), QLatin1String(n)},
+                         {QStringLiteral("value"), QLatin1String(v)},
+                         {QStringLiteral("type"), QLatin1String(t)}};
+    };
+    varModel->onLocalsUpdated(0, 0,
+                              QJsonArray{mkVar("send_buf", "0x00404040", "double *"),
+                                         mkVar("particle", "{x = 1.0}", "const struct Particle *")});
+    QApplication::processEvents();
+    QVERIFY(varsTree->model() && varsTree->model()->rowCount() >= 2);
+
+    auto findRowByName = [&](const QString& targetName) -> QModelIndex {
+      auto* m = varsTree->model();
+      for (int r = 0; m && r < m->rowCount(); ++r) {
+        const QModelIndex idx = m->index(r, 0);
+        if (m->data(idx, Qt::DisplayRole).toString() == targetName) return idx;
+      }
+      return {};
+    };
+    const QModelIndex sendBufIdx = findRowByName(QStringLiteral("send_buf"));
+    const QModelIndex particleIdx = findRowByName(QStringLiteral("particle"));
+    QVERIFY2(sendBufIdx.isValid(), "send_buf row must be present in Variables tree");
+    QVERIFY2(particleIdx.isValid(), "particle row must be present in Variables tree");
+
+    QSignalSpy memSpy(varsDockW, &gridlock::VariablesDockWidget::openMemoryAtAddressRequested);
+    QSignalSpy structSpy(varsDockW, &gridlock::VariablesDockWidget::inspectStructLayoutRequested);
+    {
+      std::unique_ptr<QMenu> m0(varsDockW->createContextMenuForIndex(sendBufIdx));
+      QVERIFY(m0 != nullptr);
+      QAction* jumpAct = m0->findChild<QAction*>(QStringLiteral("varJumpMemViewAction"));
+      QVERIFY2(jumpAct != nullptr, "Standard DWARF pointer row must expose 'Jump in MemView'");
+      jumpAct->trigger();
+      QCOMPARE(memSpy.count(), 1);
+      QCOMPARE(memSpy.first().first().toULongLong(), static_cast<qulonglong>(0x00404040ULL));
+    }
+    {
+      std::unique_ptr<QMenu> m1(varsDockW->createContextMenuForIndex(particleIdx));
+      QVERIFY(m1 != nullptr);
+      QAction* layoutAct = m1->findChild<QAction*>(QStringLiteral("varInspectStructLayoutAction"));
+      QVERIFY2(layoutAct != nullptr, "Standard DWARF struct/class row must expose 'Inspect Struct Layout...'");
+      layoutAct->trigger();
+      QCOMPARE(structSpy.count(), 1);
+      QCOMPARE(structSpy.first().first().toString(), QStringLiteral("Particle"));
+    }
+
+    auto* diffGrid = mw.differentialGrid();
+    QVERIFY(diffGrid != nullptr);
+    diffGrid->addVariableColumn(QStringLiteral("rank"));
+    diffGrid->updateVariableDisplay(0, QStringLiteral("rank"), QStringLiteral("0"));
+    diffGrid->updateVariableDisplay(1, QStringLiteral("rank"), QStringLiteral("1"));
+    QSignalSpy rankFocusSpy(diffGrid, &gridlock::ui::DifferentialGrid::rankFocusRequested);
+    emit diffGrid->cellDoubleClicked(2, 1);
+    QCOMPARE(rankFocusSpy.count(), 1);
+    QCOMPARE(rankFocusSpy.first().first().toInt(), 1);
+
+    auto* rackView = mw.serverRackView();
+    QVERIFY(rackView != nullptr);
+    rackView->setSessionIdle(4);
+    std::unique_ptr<QMenu> rackMenu(rackView->createContextMenuForRank(1));
+    QVERIFY(rackMenu != nullptr);
+    QVERIFY(rackMenu->findChild<QAction*>(QStringLiteral("rankCtxPauseAction")) != nullptr);
+    QVERIFY(rackMenu->findChild<QAction*>(QStringLiteral("rankCtxContinueAction")) != nullptr);
+    QVERIFY(rackMenu->findChild<QAction*>(QStringLiteral("rankCtxIsolateScopeAction")) != nullptr);
+    QVERIFY(rackMenu->findChild<QAction*>(QStringLiteral("rankCtxOpenMemAction")) != nullptr);
+
+    auto* symDock = mw.symbolsDockWidget();
+    QVERIFY(symDock != nullptr);
+    symDock->seedDefaultSymbols();
+    symDock->seedDefaultStrings();
+    QVERIFY(symDock->activateString(QStringLiteral("MPI_COMM_WORLD")));
+    if (auto* bottomTabs = mw.findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs"))) {
+      QVERIFY2(bottomTabs->currentWidget() && bottomTabs->currentWidget()->objectName() == QStringLiteral("MemViewDock"),
+               "Activating a string in SymbolsDockWidget must surface MemView");
+    }
+  }
 
   mw.hide();
   cfg.setWorkspace(origWs);

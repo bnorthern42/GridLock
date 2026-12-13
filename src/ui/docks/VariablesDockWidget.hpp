@@ -165,6 +165,9 @@ signals:
     /** @brief Emitted when the user chooses "Jump in MemView" on an ELF symbol, stack slot, or pointer register. */
     void openMemoryAtAddressRequested(uint64_t address);
 
+    /** @brief Emitted when the user chooses "Inspect Struct Layout..." on a struct/class variable row. */
+    void inspectStructLayoutRequested(const QString& typeName);
+
 private slots:
     /**
      * @brief Handles rank selection changes from the dropdown combo box.

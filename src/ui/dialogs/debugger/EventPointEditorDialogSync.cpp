@@ -5,6 +5,7 @@
  */
 
 #include "EventPointEditorDialog.hpp"
+#include "../../../core/managers/BreakpointManager.hpp"
 
 #include <QClipboard>
 #include <QDebug>
@@ -339,6 +340,25 @@ void EventPointEditorDialog::accept() {
   if (m_registry) {
     m_createdId = m_registry->addEventPoint(spec);
     if (auto stored = m_registry->eventPoint(m_createdId)) spec = *stored;
+  }
+  auto& bpMgr = gridlock::core::BreakpointManager::instance();
+  if (spec.type == EventPointType::SymbolicBreakpoint && !spec.symbol.trimmed().isEmpty()) {
+    (void)bpMgr.addSymbolicBreakpoint(spec.symbol.trimmed(), spec.scope.toLegacyRankFilter(),
+                                      spec.condition, spec.pending);
+    (void)bpMgr.setSymbolicBreakpointEnabled(spec.symbol.trimmed(), spec.enabled);
+    bpMgr.saveToConfig();
+  } else if (spec.type == EventPointType::Tracepoint && !spec.file.trimmed().isEmpty() && spec.line > 0) {
+    QString logTpl;
+    bool hasSuspend = false;
+    for (const auto& act : spec.actions) {
+      if (act.kind == EventActionKind::LogMessage && !act.payload.trimmed().isEmpty()) logTpl = act.payload.trimmed();
+      if (act.kind == EventActionKind::Suspend) hasSuspend = true;
+    }
+    if (!logTpl.isEmpty()) {
+      (void)bpMgr.addLogpoint(spec.file.trimmed(), spec.line, logTpl, spec.scope.toLegacyRankFilter(),
+                              spec.condition, !hasSuspend);
+      bpMgr.saveToConfig();
+    }
   }
   syncSpecToCoordinator(spec, m_coordinator);
   if (m_createdId > 0) emit eventPointCreated(m_createdId);

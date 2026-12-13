@@ -108,6 +108,7 @@ QComboBox* MainWindow::createLaunchConfigSelector(QToolBar* toolbar) {
             openLaunchConfigurationsDialog();
             return;
         }
+        if (data.isEmpty()) return;
         const QString ws = !m_activeWorkspaceDir.isEmpty()
                                ? m_activeWorkspaceDir
                                : gridlock::core::ConfigManager::instance().workspacePath();
@@ -132,7 +133,7 @@ void MainWindow::refreshLaunchConfigSelector() {
     const bool hasExplicit = hasExplicitWorkspaceLaunchConfigs(ws);
     auto* mainTb = findChild<QToolBar*>(QStringLiteral("MainToolbar"));
     const bool onToolbar = !mainTb || !m_launchConfigSelectorAct || mainTb->actions().contains(m_launchConfigSelectorAct);
-    const bool shouldShow = hasExplicit && onToolbar;
+    const bool shouldShow = onToolbar;
     {
         const QSignalBlocker blocker(m_launchConfigSelector);
         m_launchConfigSelector->clear();
@@ -148,7 +149,9 @@ void MainWindow::refreshLaunchConfigSelector() {
             m_launchConfigSelector->addItem(tr("Edit Configurations..."), QStringLiteral("__edit_launch_configs__"));
             if (m_launchConfigSelector->count() > 1) m_launchConfigSelector->setCurrentIndex(activeIdx);
         } else {
-            m_launchConfigSelector->addItem(tr("Edit Configurations..."), QStringLiteral("__edit_launch_configs__"));
+            m_launchConfigSelector->addItem(tr("Default Config"), QString());
+            m_launchConfigSelector->addItem(tr("New / Edit Configurations..."), QStringLiteral("__edit_launch_configs__"));
+            m_launchConfigSelector->setCurrentIndex(0);
         }
     }
     if (m_launchConfigSelectorAct) m_launchConfigSelectorAct->setVisible(shouldShow);
@@ -330,22 +333,54 @@ bool MainWindow::attachToRunningProcesses(const QList<qint64>& explicitPids) {
         }
     }
     if (targets.isEmpty()) return false;
+    for (auto& t : targets) {
+        if (t.executablePath.trimmed().isEmpty() && t.pid > 0) {
+            t.executablePath = QFileInfo(QStringLiteral("/proc/%1/exe").arg(t.pid)).symLinkTarget();
+        }
+    }
     if (m_debugSessionActive || m_remoteAttachSession) stopTargetWorkflow();
     m_remoteAttachSession = false;
     syncCoordinatorWithConfig(); if (!m_coordinator) return false;
+
+    const QString exePath = targets.first().executablePath.trimmed();
+    if (!exePath.isEmpty() && QFileInfo::exists(exePath) && QFileInfo(exePath).isFile()) {
+        loadBinaryTarget(exePath);
+        if (const QString sibSrc = findSiblingSourceFile(exePath); !sibSrc.isEmpty() && QFileInfo::exists(sibSrc)) {
+            loadSourceFile(sibSrc);
+        }
+    }
+
     const bool attached = qobject_cast<GdbRankCoordinator*>(m_coordinator) ? qobject_cast<GdbRankCoordinator*>(m_coordinator)->attachToProcesses(targets)
                         : (qobject_cast<DapCoordinator*>(m_coordinator) ? qobject_cast<DapCoordinator*>(m_coordinator)->attachToProcesses(targets) : m_coordinator->attachToProcess(static_cast<qint64>(targets.first().pid)));
     if (!attached) return false;
+
+    if (m_editorTabManager) {
+        for (SourceCodeView* sv : m_editorTabManager->openViews()) {
+            if (!sv || sv->currentFile().isEmpty()) continue;
+            for (int bpLine : sv->breakpoints()) {
+                const auto bm = sv->breakpointInfoForLine(bpLine);
+                if (bm.temporary) m_coordinator->insertTemporaryBreakpoint(sv->currentFile(), bpLine, sv->breakpointCondition(bpLine), sv->breakpointRankFilterForLine(bpLine));
+                else m_coordinator->setBreakpoint(sv->currentFile(), bpLine, sv->breakpointCondition(bpLine), sv->breakpointRankFilterForLine(bpLine));
+                if (!bm.enabled) m_coordinator->setBreakpointEnabled(sv->currentFile(), bpLine, false);
+            }
+        }
+    }
+    syncRegisteredEventPointsToCoordinator();
+
     const int rankCount = targets.size(); m_debugSessionActive = true; m_focusedRank = 0; m_latestStates.clear(); QList<RankState> rankStates;
     if (m_mpiDiagnosticsWidget) m_mpiDiagnosticsWidget->beginLiveSession(rankCount);
     for (int r = 0; r < rankCount; ++r) {
         RankState st; st.rankId = r; st.currentState = gridlock::RankExecutionState::Stopped; m_latestStates[r] = st; rankStates.append(st);
         if (m_mpiDiagnosticsWidget) m_mpiDiagnosticsWidget->updateLiveRankRow(r, static_cast<qint64>(targets[r].pid), QStringLiteral("PAUSED"), QStringLiteral("attached"), QStringLiteral("LOCAL PID"), QStringLiteral("0x00000000"), rankCount);
     }
-    if (m_serverRackView) m_serverRackView->updateRanks(rankStates);
+    if (m_serverRackView) { m_serverRackView->updateRanks(rankStates); m_serverRackView->selectRank(0); }
+    if (m_workspacePerspective == WorkspacePerspective::Source) setWorkspacePerspective(WorkspacePerspective::Debug);
     if (m_memView) m_memView->setSourceModeLabel(QStringLiteral("LIVE RANK 0 (PID %1)").arg(targets.first().pid));
     if (m_gdbConsoleWidget) m_gdbConsoleWidget->ensureRankCount(rankCount);
-    m_coordinator->requestStackAndThreads(0); updateDebugToolbarState();
+    m_coordinator->requestStackAndThreads(0);
+    updateDebugToolbarState();
+    syncRankCountChrome(rankCount);
+    syncExecutionScopeUi();
     updateStatusTelemetry(QStringLiteral("0x00000000"), QStringLiteral("ATTACHED (%1 RANK%2)").arg(rankCount).arg(rankCount > 1 ? QStringLiteral("S") : QString()));
     refreshStatusBarMemoryTelemetry(); return true;
 }

@@ -687,6 +687,19 @@ QMenu* ServerRackView::createContextMenuForRank(int rankId, QWidget* menuParent)
     auto* menu = new QMenu(menuParent ? menuParent : this);
     menu->addAction(tr("Focus Rank %1 (%2)").arg(rankId).arg(badgeTextForState(stateStr)),
                     this, [this, rankId]() { selectRank(rankId); });
+    menu->addSeparator();
+    QAction* pauseAct = menu->addAction(tr("Pause Rank %1").arg(rankId),
+                                        this, [this, rankId]() { emit pauseRankRequested(rankId); });
+    pauseAct->setObjectName(QStringLiteral("rankCtxPauseAction"));
+    QAction* contAct = menu->addAction(tr("Continue Rank %1").arg(rankId),
+                                       this, [this, rankId]() { emit continueRankRequested(rankId); });
+    contAct->setObjectName(QStringLiteral("rankCtxContinueAction"));
+    QAction* isolateAct = menu->addAction(tr("Isolate Scope to Rank %1").arg(rankId),
+                                          this, [this, rankId]() { emit isolateRankScopeRequested(rankId); });
+    isolateAct->setObjectName(QStringLiteral("rankCtxIsolateScopeAction"));
+    QAction* memAct = menu->addAction(tr("Open Memory View at Rank %1").arg(rankId),
+                                      this, [this, rankId]() { emit openMemoryAtRankRequested(rankId); });
+    memAct->setObjectName(QStringLiteral("rankCtxOpenMemAction"));
 
     if (m_pluginBridge != nullptr) {
         const auto matches = m_pluginBridge->matchingContextActions(GRIDLOCK_SURFACE_RANK_LIST, stateStr.left(2048));
