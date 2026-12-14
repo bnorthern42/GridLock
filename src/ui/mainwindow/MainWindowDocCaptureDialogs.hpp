@@ -362,20 +362,67 @@ inline bool captureStandaloneDialogsAndTools(MainWindow* mw, const QDir& dir, co
     csDock->setMergedMode(false);
   }
 
-  // 10. OpenMP OMPD Inspector (spotlight on bottom MPI/OpenMP view).
+  // 10. OpenMP OMPD Inspector (nested teams, multi-scope ICVs, barrier straggler, task depend DAG, CPU/NUMA pinning).
   {
     using namespace gridlock::core::hpc;
-    const QByteArray mockOmpdJson = R"({
+    const QByteArray mockOmpdJson = R"JSON({
       "api_version": 201811, "status": "libompd active",
+      "icvs": [
+        {"scope": "global", "name": "max-active-levels-var", "value": 2, "entity_label": "Global"},
+        {"scope": "global", "name": "bind-var", "value": "spread", "entity_label": "Global"}
+      ],
       "regions": [{"id": 1, "name": "stencil_omp._omp_fn.0", "location": "stencil_omp.f90:42",
-        "teams": [{"team_id": 7, "parallel_level": 1, "threads": [
-          {"debugger_tid": 1, "os_tid": 3001, "omp_thread_num": 0, "is_master": true, "barrier": "explicit barrier", "function": "stencil_omp._omp_fn.0", "file": "/src/stencil_omp.f90", "line": 58, "address": "0x401200"},
-          {"debugger_tid": 2, "os_tid": 3002, "omp_thread_num": 1, "is_master": false, "barrier": "", "function": "stencil_omp._omp_fn.0", "file": "/src/stencil_omp.f90", "line": 51, "address": "0x401180"}
-        ]}]}],
-      "tasks": [{"task_id": 11, "parent_task_id": 3, "omp_thread_num": 1, "state": "suspended", "label": "omp task update_tile",
-        "creation_backtrace": [{"function": "enqueue_tiles", "file": "/src/tiles.cpp", "line": 77, "address": "0x402400"}]}]
-    })";
+        "teams": [{
+          "team_id": 7, "parallel_level": 1, "region_name": "stencil_omp._omp_fn.0", "location": "stencil_omp.f90:42",
+          "icvs": [
+            {"name": "nthreads-var", "value": "4,2"},
+            {"name": "run-sched-var", "value": "guided,16"}
+          ],
+          "threads": [
+            {"debugger_tid": 1, "os_tid": 3001, "omp_thread_num": 0, "is_master": true, "barrier": "explicit barrier", "function": "stencil_omp._omp_fn.0", "file": "/src/stencil_omp.f90", "line": 58, "address": "0x401200"},
+            {"debugger_tid": 2, "os_tid": 3002, "omp_thread_num": 1, "is_master": false, "barrier": "explicit barrier", "function": "stencil_omp._omp_fn.0", "file": "/src/stencil_omp.f90", "line": 58, "address": "0x401200"},
+            {"debugger_tid": 3, "os_tid": 3003, "omp_thread_num": 2, "is_master": false, "barrier": "", "function": "update_halo_tile", "file": "/src/stencil_omp.f90", "line": 51, "address": "0x401180"}
+          ],
+          "nested_teams": [{
+            "team_id": 12, "parallel_level": 2, "region_name": "subtile_kernel._omp_fn.1", "location": "stencil_omp.f90:72",
+            "icvs": [{"name": "bind-var", "value": "close"}],
+            "threads": [
+              {"debugger_tid": 4, "os_tid": 3004, "omp_thread_num": 0, "is_master": true, "barrier": "", "function": "subtile_kernel._omp_fn.1", "file": "/src/stencil_omp.f90", "line": 78, "address": "0x401320",
+               "icvs": [{"name": "place-partition-var", "value": "{0:4}"}]}
+            ]
+          }]
+        }]}],
+      "tasks": [
+        {"task_id": 10, "omp_thread_num": 0, "team_id": 7, "state": "executing", "label": "produce_halo", "tied": true, "final": false,
+         "depends": [{"kind": "out", "address": "0x70010000", "expr": "halo[0]"}],
+         "icvs": [{"name": "dyn-var", "value": false}],
+         "creation_backtrace": [{"function": "enqueue_tiles", "file": "/src/tiles.cpp", "line": 74, "address": "0x4023d0"}]},
+        {"task_id": 11, "parent_task_id": 10, "omp_thread_num": 1, "team_id": 7, "state": "suspended", "label": "update_tile", "untied": true, "final": false,
+         "depends": [{"kind": "in", "address": "0x70010000", "expr": "halo[0]", "satisfied": false},
+                     {"kind": "out", "address": "0x70020000", "expr": "flux[0]", "satisfied": false}],
+         "creation_backtrace": [{"function": "enqueue_tiles", "file": "/src/tiles.cpp", "line": 77, "address": "0x402400"}]},
+        {"task_id": 12, "parent_task_id": 10, "omp_thread_num": -1, "team_id": 7, "state": "queued", "label": "reduce_err", "tied": true, "final": true,
+         "depends": [{"kind": "inout", "address": "0x70020000", "expr": "flux[0]", "satisfied": false}]}
+      ]
+    })JSON";
     const auto snap = OmpdInspector::parseStructuredOmpdJson(mockOmpdJson, true);
+    NumaTopology demoTopo;
+    demoTopo.nodeCount = 2;
+    demoTopo.totalLogicalCpus = 8;
+    for (int c = 0; c < 4; ++c) { demoTopo.cpuToNode.insert(c, 0); demoTopo.onlineCpus.append(c); }
+    for (int c = 4; c < 8; ++c) { demoTopo.cpuToNode.insert(c, 1); demoTopo.onlineCpus.append(c); }
+    auto mkAff = [](int dbgTid, qint64 osTid, int ompNum, int cpu, const QVector<int>& allowed) {
+      ThreadAffinityInfo info;
+      info.debuggerThreadId = dbgTid; info.osTid = osTid; info.ompThreadNum = ompNum;
+      info.activeCpu = cpu; info.allowedCpus = allowed;
+      return info;
+    };
+    QHash<qint64, int> prevCpu;
+    prevCpu.insert(3003, 1);
+    const AffinityReport demoAff = ThreadAffinityProbe::analyzeAffinity(
+        {mkAff(1, 3001, 0, 0, {0}), mkAff(2, 3002, 1, 2, {2}),
+         mkAff(3, 3003, 2, 5, {0, 1, 2, 3, 4, 5, 6, 7}), mkAff(4, 3004, 0, 2, {2})},
+        demoTopo, prevCpu);
     const QString ompSrc = QDir::current().exists(QStringLiteral("tutorial/stencil_omp.f90"))
                                ? QDir::current().filePath(QStringLiteral("tutorial/stencil_omp.f90"))
                                : QDir(QStringLiteral("..")).filePath(QStringLiteral("tutorial/stencil_omp.f90"));
@@ -389,12 +436,16 @@ inline bool captureStandaloneDialogsAndTools(MainWindow* mw, const QDir& dir, co
     if (auto* csDock = mw->callStackDockWidget()) {
       csDock->setStackFrames({
           makeDemoFrame(0, QStringLiteral("stencil_omp._omp_fn.0"), QStringLiteral("tutorial/stencil_omp.f90"), 51, 0x401200ULL),
-          makeDemoFrame(1, QStringLiteral("GOMP_parallel"), QStringLiteral("parallel.c"), 170, 0x7f0100ULL),
-          makeDemoFrame(2, QStringLiteral("__kmp_fork_call"), QStringLiteral("kmp_runtime.cpp"), 210, 0x7f0200ULL),
-          makeDemoFrame(3, QStringLiteral("stencil_omp"), QStringLiteral("tutorial/stencil_omp.f90"), 20, 0x401000ULL)}, 0);
+          makeDemoFrame(1, QStringLiteral("gomp_thread_start"), QStringLiteral("team.c"), 129, 0x7f00c0ULL),
+          makeDemoFrame(2, QStringLiteral("GOMP_parallel"), QStringLiteral("parallel.c"), 170, 0x7f0100ULL),
+          makeDemoFrame(3, QStringLiteral("__kmpc_fork_call"), QStringLiteral("kmp_csupport.cpp"), 312, 0x7f0200ULL),
+          makeDemoFrame(4, QStringLiteral("stencil_omp"), QStringLiteral("tutorial/stencil_omp.f90"), 20, 0x401000ULL)}, 0);
       csDock->setCollapseOpenMpRuntimeFrames(true);
     }
-    if (auto* ompUi = mw->findChild<OpenMpInspectorWidget*>()) ompUi->displaySnapshot(snap);
+    if (auto* ompUi = mw->findChild<OpenMpInspectorWidget*>()) {
+      ompUi->displaySnapshot(snap);
+      ompUi->setAffinityReport(demoAff);
+    }
     if (auto* mpiDiag = mw->findChild<MpiDiagnosticsWidget*>()) {
       if (auto* tabs = mw->findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs"))) tabs->setCurrentWidget(mpiDiag);
       mpiDiag->setActiveSubView(MpiDiagnosticsWidget::DiagnosticsSubView::OpenMpInspector);

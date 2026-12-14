@@ -40,7 +40,7 @@ GridLock unifies editing, building, parallel debugging, memory analysis, and bin
 - **Simultaneous Multi-Rank Control:** Coordinate 1 to 256 MPI ranks via `mpirun`/`mpiexec`, switch across dynamic rank sub-groups (`All Ranks`, `Root`, `Workers`, `Stopped`, `Diverged`, custom ranges), attach to running `/proc` OpenMPI, MPICH, PMIx, and Slurm jobs (`Ctrl+Alt+P`), or connect to remote `gdbserver` / QEMU / SSH targets via [`remote.toml`](examples/remote.toml).
 - **`[MPI WAIT]` Collective Mismatch & Progress-Spin Analyzer:** Automatically unwinds MPI/OpenMPI-PAL/UCX/Libfabric progress loops to the exact user solver callsite, presents a 4-column **Collective Alignment Matrix** (`Caller Location`, `MPI Collective`, `Rank Set`, `Status`), and guards against single-rank collective resume deadlocks.
 - **Point-to-Point Message Queue & `MPI_Request` Inspector:** Inspects per-rank **Posted Receives**, **Unexpected Messages**, **Active Sends**, and **Open `MPI_Request` Handles** (`MPIR` queues + optional `LD_PRELOAD` `libgridlock_pmpi.so` POSIX SHM sidecar), flagging tag/partner mismatches and overwritten or orphaned requests before `MPI_Finalize`.
-- **Rank-Aware Editor & Topology Views:** Inline per-rank value lenses directly at end-of-line, automatic cross-rank control-flow and numerical divergence (`NaN`/`Inf`/outlier) highlights, STAT-style Merged Parallel Stack Trees, OpenMP OMPD barrier/task inspection, and the **Server Rack** cluster blade view.
+- **Rank-Aware Editor, OpenMP Inspector & Topology Views:** Inline per-rank value lenses directly at end-of-line, automatic cross-rank control-flow and numerical divergence (`NaN`/`Inf`/outlier) highlights, STAT-style Merged Parallel Stack Trees, nested OpenMP OMPD/`libgomp` team & multi-scope ICV inspection, `.omp_data_*` variable unpacking, barrier straggler jump, lock/critical deadlock detection, `depend(in|out|inout)` task DAG, single-host `/proc` CPU/NUMA pinning, and the **Server Rack** cluster blade view.
 
 ### 2. Custom Native Editor Engine (`PieceTable` + `TreeSitterService`)
 - **Zero-Copy Large-File Performance:** UTF-8 byte-addressed `PieceTable` backed by `QFile::map` (`mmap`) opens and paints `64+ MiB` / `1,000,000+`-line source files, solver logs, and disassembly dumps smoothly without hidden `QTextDocument` mirrors.
@@ -157,7 +157,7 @@ All pages in `docs/` are mirrored automatically to the [GridLock GitHub Wiki](ht
 * [Server Rack View](docs/Server-Rack-View.md)
 * [MPI Diagnostics and HPC Analysis](docs/MPI-Diagnostics-and-HPC-Analysis.md)
 * [MPI Message Queue (`MPIR` / `mqs_`) Inspector](docs/MPI-Message-Queue-Inspector.md)
-* [OpenMP Logical Region, Task, and Barrier Inspector (OMPD)](docs/OpenMP-OMPD-Inspector.md)
+* [OpenMP Logical Region, Task DAG, Sync, and CPU/NUMA Affinity Inspector (OMPD)](docs/OpenMP-OMPD-Inspector.md)
 * [Registers and SIMD Vector Inspection](docs/Registers-and-SIMD-Inspection.md)
 * [Memory, Reverse Engineering, and Profiling](docs/Memory-Reverse-Engineering-and-Profiling.md)
 * [Struct Layout, Cache-Line Inspector, and Typed Memory Overlays](docs/Struct-Layout-and-Cache-Line-Inspector.md)
