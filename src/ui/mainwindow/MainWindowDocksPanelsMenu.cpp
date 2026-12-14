@@ -30,17 +30,16 @@
 #include <QAction>
 #include <QApplication>
 #include <QDockWidget>
-#include <QMenu>
 #include <QMenuBar>
 #include <QPointer>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSplitter>
 #include <QStatusBar>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QToolBar>
 #include <QToolButton>
-#include <QWidgetAction>
 
 #include <functional>
 #include <utility>
@@ -50,15 +49,77 @@ namespace gridlock::ui {
 namespace {
 
 constexpr const char* kIconKindProp = "gl_panel_icon_kind";
-constexpr const char* kDockShownProp = "gl_dock_shown";
-
-bool isDockEffectivelyVisible(const QDockWidget* dock) {
-  if (!dock || dock->isHidden()) return false;
-  const QVariant tracked = dock->property(kDockShownProp);
-  return tracked.isValid() ? tracked.toBool() : dock->isVisible();
-}
+constexpr const char* kPanelColumnProp = "gl_panel_column";
+constexpr const char* kPanelGridActionProp = "gl_panel_grid_action";
 
 }  // namespace
+
+bool MainWindow::isDockTrulyVisible(const QDockWidget* dock) const {
+  if (!dock || dock->isHidden() || !dock->isVisibleTo(this)) {
+    return false;
+  }
+  if (!isDockFloating(dock)) {
+    const QList<QDockWidget*> tabSiblings = tabifiedDockWidgets(const_cast<QDockWidget*>(dock));
+    if (!tabSiblings.isEmpty()) {
+      const quintptr targetPtr = reinterpret_cast<quintptr>(dock);
+      for (QTabBar* tb : findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly)) {
+        if (!tb || tb->isHidden() || tb->count() == 0) continue;
+        bool containsGroup = false;
+        for (int i = 0; i < tb->count(); ++i) {
+          if (tb->tabData(i).value<quintptr>() == targetPtr) {
+            containsGroup = true;
+            break;
+          }
+        }
+        if (containsGroup) {
+          const int cur = tb->currentIndex();
+          if (cur < 0 || tb->tabData(cur).value<quintptr>() != targetPtr) {
+            return false;
+          }
+          break;
+        }
+      }
+    }
+    if (isVisible() && dock->visibleRegion().isEmpty()) {
+      return false;
+    }
+  } else if (dock->isVisible() && dock->visibleRegion().isEmpty()) {
+    return false;
+  }
+  return true;
+}
+
+bool MainWindow::isDisassemblyPanelTrulyVisible() const {
+  if (m_editorViewMode == EditorViewMode::SourceOnly && !m_disassemblySplitPinned) {
+    return false;
+  }
+  if (!m_disassemblyView || m_disassemblyView->isHidden() || !m_disassemblyView->isVisibleTo(this)) {
+    return false;
+  }
+  if (isVisible() && m_disassemblyView->visibleRegion().isEmpty()) {
+    return false;
+  }
+  return true;
+}
+
+void MainWindow::syncBottomRailVisibility() {
+  if (!m_bottomTabs || m_bottomRailButtons.isEmpty()) return;
+  for (auto it = m_bottomRailButtons.cbegin(); it != m_bottomRailButtons.cend(); ++it) {
+    const QString& groupId = it.key();
+    QToolButton* btn = it.value();
+    if (!btn) continue;
+    bool hasEnabledTab = false;
+    for (int i = 0; i < m_bottomTabs->count(); ++i) {
+      const QString objName = effectiveTabObjectName(m_bottomTabs->widget(i));
+      if (bottomToolGroupForTabIndex(i) == groupId && !objName.isEmpty() &&
+          !m_hiddenBottomTabs.contains(objName)) {
+        hasEnabledTab = true;
+        break;
+      }
+    }
+    btn->setVisible(hasEnabledTab);
+  }
+}
 
 void MainWindow::selectBottomToolGroup(const QString& groupName) {
   if (!m_bottomTabs || m_syncingBottomToolGroup) return;
@@ -119,6 +180,7 @@ void MainWindow::activateBottomTab(QWidget* page) {
   if (!grp.isEmpty()) selectBottomToolGroup(grp);
   m_bottomTabs->setTabVisible(idx, true);
   m_bottomTabs->setCurrentWidget(page);
+  syncBottomRailVisibility();
   syncViewMenuCheckStates();
 }
 
@@ -139,7 +201,7 @@ bool MainWindow::isBottomTabCurrentlyShown(const QString& targetObjName) const {
   }
   for (int i = 0; i < m_bottomTabs->count(); ++i) {
     if (effectiveTabObjectName(m_bottomTabs->widget(i)) == targetObjName) {
-      return m_bottomTabs->isTabVisible(i);
+      return true;
     }
   }
   return false;
@@ -167,6 +229,7 @@ void MainWindow::setBottomTabVisibleByName(const QString& targetObjName,
     if (page) {
       activateBottomTab(page);
     }
+    syncBottomRailVisibility();
     syncViewMenuCheckStates();
     return;
   }
@@ -181,6 +244,7 @@ void MainWindow::setBottomTabVisibleByName(const QString& targetObjName,
       break;
     }
   }
+  syncBottomRailVisibility();
 
   // 1. Prefer an adjacent already-visible tab in the current bottom rail group.
   int fallbackIdx = -1;
@@ -204,6 +268,7 @@ void MainWindow::setBottomTabVisibleByName(const QString& targetObjName,
       if (!otherGrp.isEmpty()) selectBottomToolGroup(otherGrp);
       m_bottomTabs->setTabVisible(i, true);
       m_bottomTabs->setCurrentIndex(i);
+      syncBottomRailVisibility();
       syncViewMenuCheckStates();
       return;
     }
@@ -262,6 +327,7 @@ void MainWindow::showActiveSessionPanels() {
   if (auto* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"))) {
     bottomContainer->setVisible(true);
   }
+  syncBottomRailVisibility();
   if (multiRank) {
     if (auto* mpi = ensureMpiDiagnosticsWidget()) {
       selectBottomToolGroup(QStringLiteral("MPI"));
@@ -274,34 +340,73 @@ void MainWindow::showActiveSessionPanels() {
   syncViewMenuCheckStates();
 }
 
-void MainWindow::populateDocksAndPanelsMenu(QMenu* docksMenu) {
-  if (!docksMenu) return;
-  docksMenu->clear();
-  for (QAction* oldAct : docksMenu->findChildren<QAction*>(QString(), Qt::FindDirectChildrenOnly)) {
-    if (oldAct && oldAct != docksMenu->menuAction() && oldAct->property("gl_panel_grid_action").toBool()) {
+void MainWindow::persistWindowLayoutState() const {
+  QSettings settings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+  settings.setValue(QStringLiteral("MainWindow/Geometry_v9"), saveGeometry());
+  settings.setValue(QStringLiteral("MainWindow/State_v9"), saveState());
+  settings.setValue(QStringLiteral("MainWindow/Perspective_v9"),
+                    workspacePerspectiveToString(m_workspacePerspective));
+  settings.setValue(QStringLiteral("MainWindow/DisassemblySplitPinned_v9"), m_disassemblySplitPinned);
+  const int disOri = !m_disassemblySplitOrientationOverride.has_value()
+                         ? 0
+                         : (*m_disassemblySplitOrientationOverride == Qt::Horizontal ? 1 : 2);
+  settings.setValue(QStringLiteral("MainWindow/DisassemblySplitOrientation_v9"), disOri);
+  settings.setValue(QStringLiteral("MainWindow/BottomRailGroup_v9"), m_activeBottomToolGroup);
+  settings.setValue(QStringLiteral("MainWindow/BottomActiveTab_v9"),
+                    (m_bottomTabs && m_bottomTabs->currentWidget())
+                        ? effectiveTabObjectName(m_bottomTabs->currentWidget())
+                        : QString());
+  QStringList hiddenTabs(m_hiddenBottomTabs.cbegin(), m_hiddenBottomTabs.cend());
+  hiddenTabs.sort();
+  settings.setValue(QStringLiteral("MainWindow/HiddenBottomTabs_v9"), hiddenTabs);
+
+  QStringList floatingDocks;
+  for (QDockWidget* dock : findChildren<QDockWidget*>()) {
+    if (!dock || dock->objectName().isEmpty() ||
+        dock->objectName() == QLatin1String("ExecutionControlDock")) {
+      continue;
+    }
+    if (!dock->isHidden() && isDockFloating(dock)) {
+      floatingDocks.append(dock->objectName());
+      settings.setValue(QStringLiteral("MainWindow/FloatingDockRect_v9_") + dock->objectName(),
+                        dock->geometry());
+    } else {
+      settings.remove(QStringLiteral("MainWindow/FloatingDockRect_v9_") + dock->objectName());
+    }
+  }
+  settings.setValue(QStringLiteral("MainWindow/FloatingDocks_v9"), floatingDocks);
+  for (auto* splitter : findChildren<QSplitter*>()) {
+    if (!splitter->objectName().isEmpty()) {
+      settings.setValue(QStringLiteral("MainWindow/Splitter_v9_") + splitter->objectName(),
+                        splitter->saveState());
+    }
+  }
+  settings.sync();
+}
+
+void MainWindow::registerDocksAndPanelsActions() {
+  for (QAction* oldAct : findChildren<QAction*>(QString(), Qt::FindDirectChildrenOnly)) {
+    if (oldAct && oldAct->property(kPanelGridActionProp).toBool()) {
+      removeAction(oldAct);
       delete oldAct;
     }
   }
-  docksMenu->setTitle(tr("&Docks && Panels"));
-  docksMenu->setObjectName(QStringLiteral("menuViewDocks"));
-  docksMenu->setToolTipsVisible(true);
-  m_docksAndPanelsGrid.clear();
-
-  connect(docksMenu, &QMenu::aboutToShow, this, &MainWindow::syncViewMenuCheckStates, Qt::UniqueConnection);
 
   const auto pal = gridlock::core::ThemeManager::activePalette();
   const QColor iconColor(pal.textHex);
 
-  auto makeToggleSpec = [&](const QString& objName, const QString& label, const char* iconKind,
-                            const QString& tip, std::function<bool()> isCheckedFn,
-                            std::function<void(bool)> onToggleFn) -> DocksAndPanelsGridWidget::PanelItemSpec {
+  auto registerToggle = [&](int colIdx, const QString& objName, const QString& label,
+                            const char* iconKind, const QString& tip,
+                            std::function<bool()> isCheckedFn,
+                            std::function<void(bool)> onToggleFn) {
     const bool initialChecked = isCheckedFn ? isCheckedFn() : false;
-    auto* act = new QAction(makeDockPanelIcon(QString::fromLatin1(iconKind), iconColor), label, docksMenu);
+    auto* act = new QAction(makeDockPanelIcon(QString::fromLatin1(iconKind), iconColor), label, this);
     act->setObjectName(objName);
     act->setCheckable(true);
     act->setChecked(initialChecked);
     act->setProperty(kIconKindProp, QString::fromLatin1(iconKind));
-    act->setProperty("gl_panel_grid_action", true);
+    act->setProperty(kPanelColumnProp, colIdx);
+    act->setProperty(kPanelGridActionProp, true);
     act->setToolTip(tip);
     addAction(act);
     connect(act, &QAction::triggered, this, [this, onToggleFn = std::move(onToggleFn)](bool checked) {
@@ -309,13 +414,10 @@ void MainWindow::populateDocksAndPanelsMenu(QMenu* docksMenu) {
       syncViewMenuCheckStates();
     });
     m_viewMenuCheckBindings.append({QPointer<QAction>(act), std::move(isCheckedFn)});
-    return DocksAndPanelsGridWidget::PanelItemSpec{objName, label, QString::fromLatin1(iconKind), tip,
-                                                   QPointer<QAction>(act)};
   };
 
-  auto appendDockSpec = [&](QVector<DocksAndPanelsGridWidget::PanelItemSpec>& col,
-                            const QString& dockObjName, const QString& label, const char* iconKind,
-                            const QString& tip) {
+  auto registerDock = [&](int colIdx, const QString& dockObjName, const QString& label,
+                          const char* iconKind, const QString& tip) {
     QDockWidget* dock = findChild<QDockWidget*>(dockObjName);
     if (!dock) return;
     dock->setWindowIcon(makeDockPanelIcon(QString::fromLatin1(iconKind), iconColor));
@@ -325,80 +427,80 @@ void MainWindow::populateDocksAndPanelsMenu(QMenu* docksMenu) {
     const QPointer<QDockWidget> dockGuard(dock);
     if (!dock->property("gl_dock_vis_tracked").toBool()) {
       dock->setProperty("gl_dock_vis_tracked", true);
-      dock->setProperty(kDockShownProp, !dock->isHidden());
-      connect(dock, &QDockWidget::visibilityChanged, this, [this, dockGuard](bool visible) {
-        if (dockGuard) dockGuard->setProperty(kDockShownProp, visible);
+      connect(dock, &QDockWidget::visibilityChanged, this, [this](bool) {
         syncViewMenuCheckStates();
       });
     }
-    col.append(makeToggleSpec(
-        QStringLiteral("actionDockToggle_") + dockObjName, label, iconKind, tip,
-        [dockGuard]() { return isDockEffectivelyVisible(dockGuard.data()); },
+    registerToggle(
+        colIdx, QStringLiteral("actionDockToggle_") + dockObjName, label, iconKind, tip,
+        [this, dockGuard]() { return isDockTrulyVisible(dockGuard.data()); },
         [dockGuard](bool on) {
           if (!dockGuard) return;
           dockGuard->setVisible(on);
           if (on) dockGuard->raise();
-          dockGuard->setProperty(kDockShownProp, on);
-        }));
+        });
   };
 
-  // --- Column 1: Core & Side Docks ---
-  QVector<DocksAndPanelsGridWidget::PanelItemSpec> col1;
-  appendDockSpec(col1, QStringLiteral("ProjectExplorerDock"), tr("Project / Files"), "project_files",
-                 tr("Toggle the Project & Workspace File Explorer dock"));
-  appendDockSpec(col1, QStringLiteral("VariablesDock"), tr("Variables"), "variables",
-                 tr("Toggle the Locals, OpenMP unpacked variables, and DWARF Variables dock"));
-  appendDockSpec(col1, QStringLiteral("WatchExpressionsDock"), tr("Watch"), "watch",
-                 tr("Toggle the Watch Expressions dock"));
-  appendDockSpec(col1, QStringLiteral("CallStackDock"), tr("Call Stack"), "call_stack",
-                 tr("Toggle the Single / Merged Parallel Call Stack dock"));
-  appendDockSpec(col1, QStringLiteral("BreakpointsDock"), tr("Breakpoints"), "breakpoints",
-                 tr("Toggle the Line, Conditional, and Symbolic Breakpoints dock"));
-  appendDockSpec(col1, QStringLiteral("SymbolsDock"), tr("Symbols"), "symbols",
-                 tr("Toggle the ELF Symbols & Strings dock"));
-  appendDockSpec(col1, QStringLiteral("ServerRackDock"), tr("Server Rack"), "server_rack",
-                 tr("Toggle the MPI Server Rack rank blade & Cartesian topology dock"));
+  // --- Column 1 (index 0): Core & Side Docks ---
+  registerDock(0, QStringLiteral("ProjectExplorerDock"), tr("Project / Files"), "project_files",
+               tr("Toggle the Project & Workspace File Explorer dock"));
+  registerDock(0, QStringLiteral("VariablesDock"), tr("Variables"), "variables",
+               tr("Toggle the Locals, OpenMP unpacked variables, and DWARF Variables dock"));
+  registerDock(0, QStringLiteral("WatchExpressionsDock"), tr("Watch"), "watch",
+               tr("Toggle the Watch Expressions dock"));
+  registerDock(0, QStringLiteral("CallStackDock"), tr("Call Stack"), "call_stack",
+               tr("Toggle the Single / Merged Parallel Call Stack dock"));
+  registerDock(0, QStringLiteral("BreakpointsDock"), tr("Breakpoints"), "breakpoints",
+               tr("Toggle the Line, Conditional, and Symbolic Breakpoints dock"));
+  registerDock(0, QStringLiteral("SymbolsDock"), tr("Symbols"), "symbols",
+               tr("Toggle the ELF Symbols & Strings dock"));
+  registerDock(0, QStringLiteral("ServerRackDock"), tr("Server Rack"), "server_rack",
+               tr("Toggle the MPI Server Rack rank blade & Cartesian topology dock"));
 
-  // --- Column 2: Code, Memory & Low-Level ---
-  QVector<DocksAndPanelsGridWidget::PanelItemSpec> col2;
-  col2.append(makeToggleSpec(
-      QStringLiteral("actionPanelToggleDisassemblyCfg"), tr("Disassembly / CFG"), "disassembly_cfg",
+  // --- Column 2 (index 1): Code, Memory & Low-Level ---
+  registerToggle(
+      1, QStringLiteral("actionPanelToggleDisassemblyCfg"), tr("Disassembly / CFG"), "disassembly_cfg",
       tr("Toggle the Disassembly & Control Flow Graph split pane"),
-      [this]() { return m_disassemblyView && !m_disassemblyView->isHidden(); },
-      [this](bool on) { setDisassemblySplitVisible(on); }));
-  appendDockSpec(col2, QStringLiteral("RegisterViewDock"), tr("Registers & SIMD"), "registers_simd",
-                 tr("Toggle the CPU Registers, FP Traps & AVX/NEON SIMD Vector dock"));
-  col2.append(makeToggleSpec(
-      QStringLiteral("actionPanelToggleMemoryView"), tr("Memory View"), "memory_view",
+      [this]() { return isDisassemblyPanelTrulyVisible(); },
+      [this](bool on) {
+        if (on) {
+          setDisassemblySplitVisible(true);
+        } else {
+          if (m_disassemblySplitPinned) setDisassemblySplitVisible(false);
+          if (m_editorViewMode != EditorViewMode::SourceOnly) setEditorViewMode(EditorViewMode::SourceOnly);
+        }
+      });
+  registerDock(1, QStringLiteral("RegisterViewDock"), tr("Registers & SIMD"), "registers_simd",
+               tr("Toggle the CPU Registers, FP Traps & AVX/NEON SIMD Vector dock"));
+  registerToggle(
+      1, QStringLiteral("actionPanelToggleMemoryView"), tr("Memory View"), "memory_view",
       tr("Show or hide the Hex Memory View & Rank Diff tab"),
       [this]() { return isBottomTabCurrentlyShown(QStringLiteral("MemViewDock")); },
-      [this](bool on) { setBottomTabVisibleByName(QStringLiteral("MemViewDock"), QStringLiteral("Debug"), on); }));
-  col2.append(makeToggleSpec(
-      QStringLiteral("actionPanelToggleGdbConsole"), tr("GDB / LLDB Console"), "gdb_console",
+      [this](bool on) { setBottomTabVisibleByName(QStringLiteral("MemViewDock"), QStringLiteral("Debug"), on); });
+  registerToggle(
+      1, QStringLiteral("actionPanelToggleGdbConsole"), tr("GDB / LLDB Console"), "gdb_console",
       tr("Show or hide the interactive GDB / LLDB multi-rank console tab"),
       [this]() { return isBottomTabCurrentlyShown(QStringLiteral("GdbConsoleWidget")); },
-      [this](bool on) { setBottomTabVisibleByName(QStringLiteral("GdbConsoleWidget"), QStringLiteral("Debug"), on); }));
-  col2.append(makeToggleSpec(
-      QStringLiteral("actionPanelToggleEvaluator"), tr("Evaluator"), "variables",
+      [this](bool on) { setBottomTabVisibleByName(QStringLiteral("GdbConsoleWidget"), QStringLiteral("Debug"), on); });
+  registerToggle(
+      1, QStringLiteral("actionPanelToggleEvaluator"), tr("Evaluator"), "variables",
       tr("Show or hide the Multi-Rank Expression Evaluator tab"),
       [this]() { return isBottomTabCurrentlyShown(QStringLiteral("ExpressionEvaluatorDock")); },
-      [this](bool on) { setBottomTabVisibleByName(QStringLiteral("ExpressionEvaluatorDock"), QStringLiteral("Debug"), on); }));
-  col2.append(makeToggleSpec(
-      QStringLiteral("actionPanelToggleDifferentialGrid"), tr("Differential Grid"), "differential_grid",
+      [this](bool on) { setBottomTabVisibleByName(QStringLiteral("ExpressionEvaluatorDock"), QStringLiteral("Debug"), on); });
+  registerToggle(
+      1, QStringLiteral("actionPanelToggleDifferentialGrid"), tr("Differential Grid"), "differential_grid",
       tr("Show or hide the cross-rank Differential Grid in the Watch dock"),
-      [this]() { return isDockEffectivelyVisible(findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"))); },
+      [this]() { return isDockTrulyVisible(findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"))); },
       [this](bool on) {
         if (auto* d = findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"))) {
           d->setVisible(on);
           if (on) d->raise();
-          d->setProperty(kDockShownProp, on);
         }
-      }));
+      });
 
-  // --- Column 3: Runtimes & Output ---
-  QVector<DocksAndPanelsGridWidget::PanelItemSpec> col3;
-  col3.append(makeToggleSpec(
-      QStringLiteral("actionPanelToggleMpiDiagnostics"), tr("MPI Diagnostics"), "mpi_diagnostics",
+  // --- Column 3 (index 2): Runtimes & Output ---
+  registerToggle(
+      2, QStringLiteral("actionPanelToggleMpiDiagnostics"), tr("MPI Diagnostics"), "mpi_diagnostics",
       tr("Show or hide the MPI Deadlock Analyzer & RMA Audit tab"),
       [this]() {
         return isBottomTabCurrentlyShown(QStringLiteral("MpiDiagnosticsWidget")) &&
@@ -412,9 +514,9 @@ void MainWindow::populateDocksAndPanelsMenu(QMenu* docksMenu) {
           }
         }
         setBottomTabVisibleByName(QStringLiteral("MpiDiagnosticsWidget"), QStringLiteral("MPI"), on);
-      }));
-  col3.append(makeToggleSpec(
-      QStringLiteral("actionPanelToggleMpiMessageQueue"), tr("MPI Message Queue"), "mpi_message_queue",
+      });
+  registerToggle(
+      2, QStringLiteral("actionPanelToggleMpiMessageQueue"), tr("MPI Message Queue"), "mpi_message_queue",
       tr("Show or hide the MPI Message Queue & Derived Datatype Preview"),
       [this]() {
         return m_mpiDiagnosticsWidget && isBottomTabCurrentlyShown(QStringLiteral("MpiDiagnosticsWidget")) &&
@@ -427,9 +529,9 @@ void MainWindow::populateDocksAndPanelsMenu(QMenu* docksMenu) {
           }
         }
         setBottomTabVisibleByName(QStringLiteral("MpiDiagnosticsWidget"), QStringLiteral("MPI"), on);
-      }));
-  col3.append(makeToggleSpec(
-      QStringLiteral("actionPanelToggleCollectiveAlignment"), tr("Collective Alignment"), "collective_alignment",
+      });
+  registerToggle(
+      2, QStringLiteral("actionPanelToggleCollectiveAlignment"), tr("Collective Alignment"), "collective_alignment",
       tr("Show or hide the MPI Collective Alignment Matrix & Semantic Validator"),
       [this]() {
         return m_mpiDiagnosticsWidget && isBottomTabCurrentlyShown(QStringLiteral("MpiDiagnosticsWidget")) &&
@@ -442,34 +544,34 @@ void MainWindow::populateDocksAndPanelsMenu(QMenu* docksMenu) {
           }
         }
         setBottomTabVisibleByName(QStringLiteral("MpiDiagnosticsWidget"), QStringLiteral("MPI"), on);
-      }));
-  col3.append(makeToggleSpec(
-      QStringLiteral("actionPanelToggleOpenMpInspector"), tr("OpenMP Inspector"), "openmp_inspector",
+      });
+  registerToggle(
+      2, QStringLiteral("actionPanelToggleOpenMpInspector"), tr("OpenMP Inspector"), "openmp_inspector",
       tr("Show or hide the OpenMP Teams & Barriers, Tasks & DAG, ICV Scopes, and CPU/NUMA Inspector"),
       [this]() { return isBottomTabCurrentlyShown(QStringLiteral("OpenMpInspectorWidget")); },
-      [this](bool on) { setOpenMpInspectorDockVisible(on); }));
-  col3.append(makeToggleSpec(
-      QStringLiteral("actionPanelTogglePackageManager"), tr("Package Manager"), "project_files",
+      [this](bool on) { setOpenMpInspectorDockVisible(on); });
+  registerToggle(
+      2, QStringLiteral("actionPanelTogglePackageManager"), tr("Package Manager"), "project_files",
       tr("Show or hide the Spack / HPC Package Manager tab"),
       [this]() { return isBottomTabCurrentlyShown(QStringLiteral("HpcConsoleDock")); },
-      [this](bool on) { setBottomTabVisibleByName(QStringLiteral("HpcConsoleDock"), QStringLiteral("Docs"), on); }));
-  col3.append(makeToggleSpec(
-      QStringLiteral("actionPanelToggleBuildOutput"), tr("Build Output"), "build_output",
+      [this](bool on) { setBottomTabVisibleByName(QStringLiteral("HpcConsoleDock"), QStringLiteral("Docs"), on); });
+  registerToggle(
+      2, QStringLiteral("actionPanelToggleBuildOutput"), tr("Build Output"), "build_output",
       tr("Show or hide the Build Output & Compiler Diagnostics tab"),
       [this]() { return isBottomTabCurrentlyShown(QStringLiteral("BuildDiagnosticsDock")); },
-      [this](bool on) { setBottomTabVisibleByName(QStringLiteral("BuildDiagnosticsDock"), QStringLiteral("Debug"), on); }));
-  col3.append(makeToggleSpec(
-      QStringLiteral("actionPanelToggleProgramOutput"), tr("Program Output"), "program_output",
+      [this](bool on) { setBottomTabVisibleByName(QStringLiteral("BuildDiagnosticsDock"), QStringLiteral("Debug"), on); });
+  registerToggle(
+      2, QStringLiteral("actionPanelToggleProgramOutput"), tr("Program Output"), "program_output",
       tr("Show or hide the target Program Output console tab"),
       [this]() { return isBottomTabCurrentlyShown(QStringLiteral("ProgramOutputDock")); },
-      [this](bool on) { setBottomTabVisibleByName(QStringLiteral("ProgramOutputDock"), QStringLiteral("Debug"), on); }));
-  col3.append(makeToggleSpec(
-      QStringLiteral("actionPanelToggleFindInFiles"), tr("Find in Files"), "find_in_files",
+      [this](bool on) { setBottomTabVisibleByName(QStringLiteral("ProgramOutputDock"), QStringLiteral("Debug"), on); });
+  registerToggle(
+      2, QStringLiteral("actionPanelToggleFindInFiles"), tr("Find in Files"), "find_in_files",
       tr("Show or hide the workspace Find & Replace in Files tab"),
       [this]() { return isBottomTabCurrentlyShown(QStringLiteral("FindInFilesDock")); },
-      [this](bool on) { setBottomTabVisibleByName(QStringLiteral("FindInFilesDock"), QStringLiteral("Debug"), on); }));
-  col3.append(makeToggleSpec(
-      QStringLiteral("actionPanelToggleTerminal"), tr("Terminal"), "terminal",
+      [this](bool on) { setBottomTabVisibleByName(QStringLiteral("FindInFilesDock"), QStringLiteral("Debug"), on); });
+  registerToggle(
+      2, QStringLiteral("actionPanelToggleTerminal"), tr("Terminal"), "terminal",
       tr("Show or hide the interactive PTY shell Terminal tab"),
       [this]() { return isBottomTabCurrentlyShown(QStringLiteral("TerminalDock")); },
       [this](bool on) {
@@ -477,9 +579,9 @@ void MainWindow::populateDocksAndPanelsMenu(QMenu* docksMenu) {
         if (on) {
           if (TerminalDockWidget* term = ensureTerminalDock()) term->ensureShellStarted();
         }
-      }));
-  col3.append(makeToggleSpec(
-      QStringLiteral("actionPanelToggleReferenceManual"), tr("Reference Manual"), "reference_manual",
+      });
+  registerToggle(
+      2, QStringLiteral("actionPanelToggleReferenceManual"), tr("Reference Manual"), "reference_manual",
       tr("Show or hide the offline Reference Manual & Docset viewer tab"),
       [this]() { return isBottomTabCurrentlyShown(QStringLiteral("ReferenceManualWidget")); },
       [this](bool on) {
@@ -487,37 +589,56 @@ void MainWindow::populateDocksAndPanelsMenu(QMenu* docksMenu) {
         if (on) {
           if (ReferenceManualWidget* ref = ensureReferenceManualWidget()) ref->ensureDocsetsInitialized();
         }
-      }));
+      });
 
   // --- Footer Actions ---
   auto* showActiveAct = new QAction(makeDockPanelIcon(u"active_panels", iconColor),
-                                    tr("Show Active Session Panels"), docksMenu);
+                                    tr("Show Active Session Panels"), this);
   showActiveAct->setObjectName(QStringLiteral("actionShowActiveSessionPanels"));
-  showActiveAct->setProperty("gl_panel_grid_action", true);
+  showActiveAct->setProperty(kPanelGridActionProp, true);
+  showActiveAct->setProperty(kPanelColumnProp, -1);
   showActiveAct->setToolTip(tr("Reveal the core panels relevant to the current single-rank or MPI session"));
   addAction(showActiveAct);
   connect(showActiveAct, &QAction::triggered, this, &MainWindow::showActiveSessionPanels);
 
   auto* resetAct = new QAction(makeDockPanelIcon(u"reset_layout", iconColor),
-                               tr("Reset Default Layout"), docksMenu);
+                               tr("Reset Default Layout"), this);
   resetAct->setObjectName(QStringLiteral("actionDocksResetDefaultLayout"));
-  resetAct->setProperty("gl_panel_grid_action", true);
+  resetAct->setProperty(kPanelGridActionProp, true);
+  resetAct->setProperty(kPanelColumnProp, -1);
   resetAct->setToolTip(tr("Restore default dock placement and hide optional runtime panels"));
   addAction(resetAct);
   connect(resetAct, &QAction::triggered, this, &MainWindow::resetDefaultWindowLayout);
+}
 
-  auto* gridWidget = new DocksAndPanelsGridWidget(docksMenu);
-  gridWidget->addColumn(tr("Core & Side Docks"), col1);
-  gridWidget->addColumn(tr("Code, Memory & Low-Level"), col2);
-  gridWidget->addColumn(tr("Runtimes & Output"), col3);
-  gridWidget->setFooterActions(showActiveAct, resetAct);
+void MainWindow::populateDocksAndPanelsGrid(DocksAndPanelsGridWidget* gridWidget) {
+  if (!gridWidget) return;
+  if (!findChild<QAction*>(QStringLiteral("actionDockToggle_ProjectExplorerDock"), Qt::FindDirectChildrenOnly)) {
+    registerDocksAndPanelsActions();
+  }
+  syncViewMenuCheckStates();
 
-  auto* widgetAction = new QWidgetAction(docksMenu);
-  widgetAction->setObjectName(QStringLiteral("actionDocksAndPanelsGrid"));
-  widgetAction->setDefaultWidget(gridWidget);
-  docksMenu->addAction(widgetAction);
+  QVector<DocksAndPanelsGridWidget::PanelItemSpec> cols[3];
+  for (QAction* act : findChildren<QAction*>(QString(), Qt::FindDirectChildrenOnly)) {
+    if (!act || !act->property(kPanelGridActionProp).toBool()) continue;
+    const int colIdx = act->property(kPanelColumnProp).toInt();
+    if (colIdx < 0 || colIdx > 2) continue;
+    cols[colIdx].append(DocksAndPanelsGridWidget::PanelItemSpec{
+        act->objectName(),
+        act->text(),
+        act->property(kIconKindProp).toString(),
+        act->toolTip(),
+        QPointer<QAction>(act),
+    });
+  }
+
+  gridWidget->addColumn(tr("Core & Side Docks"), cols[0]);
+  gridWidget->addColumn(tr("Code, Memory & Low-Level"), cols[1]);
+  gridWidget->addColumn(tr("Runtimes & Output"), cols[2]);
+  gridWidget->setFooterActions(
+      findChild<QAction*>(QStringLiteral("actionShowActiveSessionPanels"), Qt::FindDirectChildrenOnly),
+      findChild<QAction*>(QStringLiteral("actionDocksResetDefaultLayout"), Qt::FindDirectChildrenOnly));
   m_docksAndPanelsGrid = gridWidget;
-
   syncViewMenuCheckStates();
 }
 

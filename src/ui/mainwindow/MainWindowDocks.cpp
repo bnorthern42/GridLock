@@ -499,7 +499,9 @@ void MainWindow::resetDefaultWindowLayout() {
     resizeDocks({m_projectExplorerWidget}, {230}, Qt::Horizontal);
   }
   selectBottomToolGroup(QStringLiteral("Debug"));
+  syncBottomRailVisibility();
   syncDockHeaderVisibility();
+  syncViewMenuCheckStates();
 }
 
 /** @brief Intercepts and handles mouse/context-menu events on custom dock headers. */

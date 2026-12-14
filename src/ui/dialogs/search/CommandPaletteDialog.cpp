@@ -701,6 +701,16 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
         };
         for (QAction* top : mb->actions()) if (top && top->menu()) walk(top->menu(), cleanLabel(top->menu()->title()));
     }
+    for (QAction* act : mainWindow->actions()) {
+        if (!act || !act->property("gl_panel_grid_action").toBool()) continue;
+        const QString t = act->text().trimmed();
+        if (t.isEmpty()) continue;
+        const QString tip = act->toolTip().trimmed();
+        const QPointer<QAction> actGuard(act);
+        regAct(QStringLiteral("View: %1").arg(t),
+               !tip.isEmpty() ? tip : QStringLiteral("Preferences -> Docks & Panels"),
+               badgeForAction(act), [actGuard]() { if (actGuard) actGuard->trigger(); });
+    }
     const QPointer<MainWindow> mw(mainWindow);
     auto badgeForId = [&shortcutMgr](const QString& id, const QString& fallback = QString()) -> QString {
         const QKeySequence ks = shortcutMgr.shortcutForAction(id);

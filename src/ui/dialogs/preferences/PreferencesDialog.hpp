@@ -7,6 +7,7 @@
 
 #include "AppearanceSettingsPage.hpp"
 #include "DebuggerSettingsPage.hpp"
+#include "DocksPanelsSettingsPage.hpp"
 #include "EditingBehaviorPages.hpp"
 #include "HpcSettingsPages.hpp"
 #include "KeybindingsSettingsPage.hpp"
@@ -39,6 +40,11 @@ public:
     /// Returns the native C99 Plugins settings page.
     PluginSettingsPage* pluginPage() noexcept { return m_pluginPage; }
     const PluginSettingsPage* pluginPage() const noexcept { return m_pluginPage; }
+    /// Returns the Docks & Panels layout page.
+    DocksPanelsSettingsPage* docksPanelsPage() noexcept { return m_docksPanelsPage; }
+    const DocksPanelsSettingsPage* docksPanelsPage() const noexcept { return m_docksPanelsPage; }
+    /// Selects the sidebar category and stacked page matching @p pageIndex.
+    void selectCategoryPage(int pageIndex);
     /// Returns the hierarchical category navigation tree.
     QTreeWidget* categoryTree() noexcept { return m_categoryTree; }
     const QTreeWidget* categoryTree() const noexcept { return m_categoryTree; }
@@ -94,6 +100,7 @@ private:
     TerminalSettingsPage* m_terminalPage = nullptr;
     PluginSettingsPage* m_pluginPage = nullptr;
     ToolbarSettingsPage* m_toolbarPage = nullptr;
+    DocksPanelsSettingsPage* m_docksPanelsPage = nullptr;
     QComboBox* m_searchPopupSizeCombo = nullptr;
     QCheckBox* m_menuBarWindowControlsCheck = nullptr;
 };

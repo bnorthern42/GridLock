@@ -665,7 +665,9 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
     QVERIFY(seekBar && seekBar->placeholderText() == QStringLiteral("Go to Address / Symbol (Ctrl+G)"));
     auto* viewDocksMenu = mw.findChild<QMenu*>(QStringLiteral("menuViewDocks"));
     auto* viewBottomPanelsMenu = mw.findChild<QMenu*>(QStringLiteral("menuViewBottomPanels"));
-    QVERIFY(viewDocksMenu != nullptr && !viewDocksMenu->actions().isEmpty());
+    auto* docksPanelsAct = mw.findChild<QAction*>(QStringLiteral("actionViewDocksAndPanels"));
+    QVERIFY(docksPanelsAct != nullptr);
+    QVERIFY2(viewDocksMenu == nullptr, "3-column Docks & Panels popup must be moved into Preferences");
     QVERIFY2(viewBottomPanelsMenu == nullptr, "Bottom Panels submenu must be merged into Docks & Panels");
     {
         gridlock::ui::CommandPaletteDialog cp(&mw);

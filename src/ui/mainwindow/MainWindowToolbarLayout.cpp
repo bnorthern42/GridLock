@@ -580,7 +580,7 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
         if (act->parent() == viewMenu) delete act;
       }
     }
-    for (const char* subObj : {"menuViewToolbars", "menuViewDocks"}) {
+    for (const char* subObj : {"menuViewToolbars", "menuViewDocks", "menuViewBottomPanels"}) {
       if (auto* oldSub = viewMenu->findChild<QMenu*>(QString::fromLatin1(subObj), Qt::FindDirectChildrenOnly)) {
         delete oldSub;
       }
@@ -623,8 +623,9 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
     });
     resetTbAct->setObjectName(QStringLiteral("actionResetToolbars"));
 
-    QMenu* docksMenu = viewMenu->addMenu(tr("&Docks && Panels"));
-    docksMenu->setObjectName(QStringLiteral("menuViewDocks"));
+    QAction* docksPanelsAct = viewMenu->addAction(tr("&Docks && Panels..."), this, &MainWindow::openDocksAndPanelsPreferences);
+    docksPanelsAct->setObjectName(QStringLiteral("actionViewDocksAndPanels"));
+    docksPanelsAct->setToolTip(tr("Configure visible docks, bottom workspace tabs, and active session panels in Preferences"));
 
     viewMenu->addSeparator();
     auto* splitRightAct = viewMenu->addAction(tr("Split Editor &Right"), this, [this]() {
@@ -717,7 +718,7 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
     auto* resetLayoutAct = viewMenu->addAction(tr("Reset Default &Window Layout"), this, &MainWindow::resetDefaultWindowLayout);
     resetLayoutAct->setObjectName(QStringLiteral("actionResetDefaultWindowLayout"));
 
-    populateDocksAndPanelsMenu(docksMenu);
+    registerDocksAndPanelsActions();
   }
   for (auto* dock : findChildren<QDockWidget*>()) {
     dock->setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable);

@@ -126,6 +126,7 @@ void DocksAndPanelsGridWidget::setFooterActions(QAction* showActiveAction,
     const QPointer<QAction> actGuard(act);
     connect(btn, &QToolButton::clicked, this, [this, actGuard]() {
       if (actGuard) actGuard->trigger();
+      syncStatesAndTheme();
       for (QWidget* p = parentWidget(); p != nullptr; p = p->parentWidget()) {
         if (auto* menu = qobject_cast<QMenu*>(p)) {
           menu->close();
@@ -172,13 +173,16 @@ void DocksAndPanelsGridWidget::syncStatesAndTheme() {
   const QString checkedBorder = pal.accentHex;
   setStyleSheet(QStringLiteral(
                     "QWidget#docksAndPanelsGridWidget { background: %1; }"
-                    "QToolButton { background: transparent; color: %2; border: 1px solid transparent; "
-                    "border-radius: 4px; padding: 4px 8px; text-align: left; font-weight: 400; "
-                    "min-height: 0px; max-height: 48px; }"
-                    "QToolButton:hover { background: %3; color: %4; border: 1px solid %5; }"
-                    "QToolButton[panelActive=\"true\"], QToolButton:checked { background: %6; color: %4; "
+                    "QWidget#docksAndPanelsGridWidget QToolButton { background: transparent; color: %2; "
+                    "border: 1px solid transparent; border-radius: 4px; padding: 4px 8px; text-align: left; "
+                    "font-weight: 400; min-height: 0px; max-height: 48px; }"
+                    "QWidget#docksAndPanelsGridWidget QToolButton:hover { background: %3; color: %4; "
+                    "border: 1px solid %5; }"
+                    "QWidget#docksAndPanelsGridWidget QToolButton[panelActive=\"true\"], "
+                    "QWidget#docksAndPanelsGridWidget QToolButton:checked { background: %6; color: %4; "
                     "border: 1px solid %7; font-weight: 700; }"
-                    "QToolButton[panelActive=\"true\"]:hover, QToolButton:checked:hover { background: %6; "
+                    "QWidget#docksAndPanelsGridWidget QToolButton[panelActive=\"true\"]:hover, "
+                    "QWidget#docksAndPanelsGridWidget QToolButton:checked:hover { background: %6; "
                     "border: 1px solid %7; font-weight: 700; }")
                     .arg(pal.surfaceHex, pal.mutedTextHex, pal.hoverHex, pal.textHex,
                          pal.borderHex, checkedBg, checkedBorder));

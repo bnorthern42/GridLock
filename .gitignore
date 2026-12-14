@@ -71,6 +71,7 @@ scripts/bump_version.sh
 
 # Local agent/scratch/tutorial artifacts
 .agents/
+.gemini/
 scratch.lua
 skills-lock.json
 tetris.lua

@@ -62,6 +62,7 @@ namespace gridlock::ui {
 class BreakpointsDockWidget;
 class BuildDiagnosticsDockWidget;
 class CollectiveAlignmentWidget;
+class DocksAndPanelsGridWidget;
 class ExecutionControlDock;
 class FindInFilesDockWidget;
 class LazyDockHost;
@@ -446,11 +447,20 @@ public:
     QWidget* setupDockTitleBar(QDockWidget* dock, const QString& titleText);
     /** @brief Hides redundant `#customDockHeader` title bars on tabified dock groups and restores them when standalone or floating. */
     void syncDockHeaderVisibility();
-    void populateDocksAndPanelsMenu(QMenu* docksMenu);
+    void registerDocksAndPanelsActions();
+    void populateDocksAndPanelsGrid(DocksAndPanelsGridWidget* gridWidget);
     void refreshDockPanelMenuIcons();
-    /** @brief Synchronizes live checked states across View and View -> Docks & Panels. */
+    /** @brief Synchronizes live checked states across View and Preferences -> Docks & Panels. */
     void syncViewMenuCheckStates();
-    /** @brief Returns true when the bottom-workspace tab with @p targetObjName is currently visible. */
+    /** @brief Synchronizes bottom-left activity rail button visibility with enabled tabs per category. */
+    void syncBottomRailVisibility();
+    /** @brief Returns true when @p dock is genuinely visible on screen (not hidden or an inactive tabified tab). */
+    [[nodiscard]] bool isDockTrulyVisible(const QDockWidget* dock) const;
+    /** @brief Returns true when Disassembly / CFG is actively displayed in the current editor view mode. */
+    [[nodiscard]] bool isDisassemblyPanelTrulyVisible() const;
+    /** @brief Persists window geometry, QMainWindow::saveState(), splitters, and hidden bottom tabs. */
+    void persistWindowLayoutState() const;
+    /** @brief Returns true when the bottom-workspace tab with @p targetObjName is currently enabled/visible. */
     [[nodiscard]] bool isBottomTabCurrentlyShown(const QString& targetObjName) const;
     /** @brief Shows or hides a single bottom-workspace tab without collapsing other open bottom tabs. */
     void setBottomTabVisibleByName(const QString& targetObjName, const QString& group, bool visible);
@@ -562,6 +572,7 @@ public slots:
     void bindSourceCodeViewSignals(SourceCodeView* sv);
     void openFile();
     void openPreferences();
+    void openDocksAndPanelsPreferences();
     void loadSourceFile(const QString& filePath);
     /** @brief Opens @p filePath in the source editor and positions the cursor at 1-based `(lineOneBased, columnOneBased)`. */
     bool openFileAtLine(const QString& filePath, int lineOneBased, int columnOneBased = 1);
@@ -675,6 +686,7 @@ private:
     QString bottomToolGroupForTabIndex(int tabIndex) const;
     void updateBuildTabTitle();
     void ensureCommandPaletteDialog();
+    void openPreferencesPage(int initialPage);
     void updateStatusTelemetry(const QString& pcOrSeek = QString(), const QString& targetState = QString());
     void refreshStatusBarMemoryTelemetry();
     void updateGitBranchStatusBadge(const QString& branchDisplay, bool inGitRepo);

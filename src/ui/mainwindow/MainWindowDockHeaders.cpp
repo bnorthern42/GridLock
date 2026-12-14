@@ -301,6 +301,7 @@ void MainWindow::ensureDockTabBarContextMenus() {
     if (!tb || tb->property("gl_dock_tab_ctx_wired").toBool()) continue;
     tb->setProperty("gl_dock_tab_ctx_wired", true);
     tb->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(tb, &QTabBar::currentChanged, this, [this](int) { syncViewMenuCheckStates(); });
     const QPointer<QTabBar> tbGuard(tb);
     connect(tb, &QWidget::customContextMenuRequested, this, [this, tbGuard](const QPoint& pos) {
       if (!tbGuard) return;

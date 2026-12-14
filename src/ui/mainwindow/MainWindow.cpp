@@ -269,8 +269,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     QByteArray restoredMasterSplitterState;
     QStringList restoredFloatingDocks;
     QHash<QString, QRect> restoredFloatingRects;
+    QStringList restoredHiddenBottomTabs;
     {
         QSettings settings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+        restoredHiddenBottomTabs = settings.value(QStringLiteral("MainWindow/HiddenBottomTabs_v9")).toStringList();
         const bool hasSavedState = settings.contains(QStringLiteral("MainWindow/State_v9"));
         const bool hasSavedGeo = settings.contains(QStringLiteral("MainWindow/Geometry_v9"));
         if (QGuiApplication::platformName() != QStringLiteral("offscreen") || hasSavedState || hasSavedGeo) {
@@ -395,7 +397,27 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         if (m_perspSourceBtn) m_perspSourceBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Source);
         if (m_perspDebugBtn) m_perspDebugBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Debug);
         if (m_perspBinaryBtn) m_perspBinaryBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Binary);
+        if (!restoredHiddenBottomTabs.isEmpty()) {
+            for (const QString& obj : std::as_const(restoredHiddenBottomTabs)) {
+                if (!obj.isEmpty()) m_hiddenBottomTabs.insert(obj);
+            }
+            if (m_bottomTabs) {
+                bool anyVisible = false;
+                for (int i = 0; i < m_bottomTabs->count(); ++i) {
+                    const QString obj = effectiveTabObjectName(m_bottomTabs->widget(i));
+                    if (m_hiddenBottomTabs.contains(obj)) {
+                        m_bottomTabs->setTabVisible(i, false);
+                    } else if (m_bottomTabs->isTabVisible(i)) {
+                        anyVisible = true;
+                    }
+                }
+                if (!anyVisible) {
+                    if (auto* bc = findChild<QWidget*>(QStringLiteral("bottomDockContainer"))) bc->setVisible(false);
+                }
+            }
+        }
         if (!restoredBottomGroup.isEmpty()) selectBottomToolGroup(restoredBottomGroup);
+        syncBottomRailVisibility();
         if (!restoredBottomTabObj.isEmpty() && m_bottomTabs) {
             for (int i = 0; i < m_bottomTabs->count(); ++i) {
                 if (QWidget* w = m_bottomTabs->widget(i); w && effectiveTabObjectName(w) == restoredBottomTabObj) {

@@ -196,17 +196,11 @@ void MainWindow::harmonizeBottomConsoleTabs() {
             btn->setIconSize(QSize(16, 16));
             btn->setToolTip(QString::fromLatin1(sp.tip));
             connect(btn, &QToolButton::clicked, this, [this, groupId]() {
-                if (m_bottomTabs) {
-                    for (int i = 0; i < m_bottomTabs->count(); ++i) {
-                        if (bottomToolGroupForTabIndex(i) == groupId) {
-                            m_hiddenBottomTabs.remove(effectiveTabObjectName(m_bottomTabs->widget(i)));
-                        }
-                    }
-                }
                 if (auto* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"))) {
                     bottomContainer->setVisible(true);
                 }
                 selectBottomToolGroup(groupId);
+                syncBottomRailVisibility();
                 syncViewMenuCheckStates();
             });
             m_bottomRailButtons.insert(groupId, btn);
@@ -223,6 +217,7 @@ void MainWindow::harmonizeBottomConsoleTabs() {
         syncViewMenuCheckStates();
     });
     selectBottomToolGroup(QStringLiteral("Debug"));
+    syncBottomRailVisibility();
 }
 
 /** @brief Renders 2x HiDPI bottom rail icons using polarity-aware active ThemePalette tokens. */
@@ -321,8 +316,7 @@ bool MainWindow::lookupSymbolDocumentation(const QString& rawSymbol) {
     ReferenceManualWidget* ref = ensureReferenceManualWidget();
     if (!ref || !ref->lookupSymbol(normalized)) return false;
 
-    selectBottomToolGroup(QStringLiteral("Docs"));
-    m_bottomTabs->setCurrentWidget(ref);
+    activateBottomTab(ref);
     QCoreApplication::processEvents();
     return true;
 }

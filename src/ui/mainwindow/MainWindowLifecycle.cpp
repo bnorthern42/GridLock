@@ -606,30 +606,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     const bool persistLayout = interactive || property("gl_persist_window_state").toBool() ||
                                (qApp && qApp->property("gl_persist_window_state").toBool());
     if (persistLayout) {
-        QSettings settings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
-        settings.setValue(QStringLiteral("MainWindow/Geometry_v9"), saveGeometry());
-        settings.setValue(QStringLiteral("MainWindow/State_v9"), saveState());
-        settings.setValue(QStringLiteral("MainWindow/Perspective_v9"), workspacePerspectiveToString(m_workspacePerspective));
-        settings.setValue(QStringLiteral("MainWindow/DisassemblySplitPinned_v9"), m_disassemblySplitPinned);
-        const int disOri = !m_disassemblySplitOrientationOverride.has_value() ? 0 : (*m_disassemblySplitOrientationOverride == Qt::Horizontal ? 1 : 2);
-        settings.setValue(QStringLiteral("MainWindow/DisassemblySplitOrientation_v9"), disOri);
-        settings.setValue(QStringLiteral("MainWindow/BottomRailGroup_v9"), m_activeBottomToolGroup);
-        settings.setValue(QStringLiteral("MainWindow/BottomActiveTab_v9"),
-                          (m_bottomTabs && m_bottomTabs->currentWidget()) ? effectiveTabObjectName(m_bottomTabs->currentWidget()) : QString());
-        QStringList floatingDocks;
-        for (QDockWidget* dock : findChildren<QDockWidget*>()) {
-            if (!dock || dock->objectName().isEmpty() || dock->objectName() == QLatin1String("ExecutionControlDock")) continue;
-            if (!dock->isHidden() && isDockFloating(dock)) {
-                floatingDocks.append(dock->objectName());
-                settings.setValue(QStringLiteral("MainWindow/FloatingDockRect_v9_") + dock->objectName(), dock->geometry());
-            } else {
-                settings.remove(QStringLiteral("MainWindow/FloatingDockRect_v9_") + dock->objectName());
-            }
-        }
-        settings.setValue(QStringLiteral("MainWindow/FloatingDocks_v9"), floatingDocks);
-        for (auto* splitter : findChildren<QSplitter*>())
-            if (!splitter->objectName().isEmpty()) settings.setValue(QStringLiteral("MainWindow/Splitter_v9_") + splitter->objectName(), splitter->saveState());
-        settings.sync();
+        persistWindowLayoutState();
     }
     if (interactive) { gridlock::core::utils::BufferRecoveryJournal journal; journal.markCleanShutdown(); }
     shutdownActiveSessionSync();

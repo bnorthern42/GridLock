@@ -163,9 +163,10 @@ void MainWindow::loadSourceFile(const QString& filePath) {
     }
 }
 
-/** @brief Spawns modal Preferences dialog and hooks live theme/font reloading. */
-void MainWindow::openPreferences() {
+/** @brief Spawns modal Preferences dialog (optionally selecting @p initialPage) and hooks live reloading. */
+void MainWindow::openPreferencesPage(int initialPage) {
     PreferencesDialog dlg(this);
+    if (initialPage >= 0) dlg.selectCategoryPage(initialPage);
 
     connect(&dlg, &PreferencesDialog::preferencesChanged, this, [this]() {
         if (m_projectExplorerWidget) m_projectExplorerWidget->reloadStyle();
@@ -187,6 +188,16 @@ void MainWindow::openPreferences() {
     });
 
     dlg.exec();
+}
+
+/** @brief Spawns modal Preferences dialog and hooks live theme/font reloading. */
+void MainWindow::openPreferences() {
+    openPreferencesPage(-1);
+}
+
+/** @brief Spawns modal Preferences dialog directly on the Docks & Panels tab. */
+void MainWindow::openDocksAndPanelsPreferences() {
+    openPreferencesPage(11);
 }
 
 /** @brief Lazily constructs the unified Command Palette / Search Everywhere dialog and wires its handoff signals. */
