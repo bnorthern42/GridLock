@@ -14,6 +14,7 @@
 #include "../../core/hpc/openmp/LibgompFallbackInspector.hpp"
 #include "../../core/hpc/openmp/OmpConcurrencyAnalyzer.hpp"
 #include "../../core/hpc/openmp/OmpdInspector.hpp"
+#include "../../core/hpc/openmp/ThreadAffinityProbe.hpp"
 
 class QComboBox;
 class QFrame;
@@ -25,6 +26,8 @@ class QTreeWidget;
 class QTreeWidgetItem;
 
 namespace gridlock::ui {
+
+class OpenMpTaskWidget;
 
 /**
  * @class OpenMpInspectorWidget
@@ -53,7 +56,13 @@ public:
     /** @brief Updates explicit OpenMP lock/critical ownership & waiter records and refreshes deadlock diagnostics. */
     void setOpenMpLocks(const QVector<gridlock::core::hpc::OmpLockRecord>& locks);
 
-    /** @brief Clears active region, team, task, and ICV views (preserving OMPD library status). */
+    /** @brief Sets the local Linux target PID used for single-host `/proc` & `sched_getaffinity` CPU/NUMA probing. */
+    void setTargetProcessId(qint64 pid);
+
+    /** @brief Supplies a precomputed CPU/NUMA affinity report (for external probes or deterministic tests). */
+    void setAffinityReport(const gridlock::core::hpc::AffinityReport& report);
+
+    /** @brief Clears active region, team, task, affinity, and ICV views (preserving OMPD library status). */
     void clearInspector();
 
     /** @brief Returns the active `OmpdInspector` engine instance. */
@@ -65,11 +74,17 @@ public:
     /** @brief Returns the latest OpenMP barrier-straggler and lock/critical deadlock analysis report. */
     const gridlock::core::hpc::OmpConcurrencyReport& concurrencyReport() const { return m_concurrencyReport; }
 
+    /** @brief Returns the latest single-host CPU/NUMA pinning report. */
+    const gridlock::core::hpc::AffinityReport& affinityReport() const { return m_affinityReport; }
+
     /** @brief Returns the logical `Parallel Region -> Team (-> Nested Team) -> Thread` tree widget (`#openMpRegionTree`). */
     QTreeWidget* regionTreeWidget() const { return m_regionTree; }
 
+    /** @brief Returns the embedded OpenMP task & dependency inspector widget. */
+    OpenMpTaskWidget* taskWidget() const { return m_taskWidget; }
+
     /** @brief Returns the `omp task` lineage and creation-backtrace tree widget (`#openMpTaskTree`). */
-    QTreeWidget* taskTreeWidget() const { return m_taskTree; }
+    QTreeWidget* taskTreeWidget() const;
 
     /** @brief Returns the multi-scope ICV table widget (`#openMpIcvTable`). */
     QTableWidget* icvTableWidget() const { return m_icvTable; }
@@ -120,8 +135,12 @@ private:
     gridlock::core::hpc::OmpdInspector m_inspector;
     gridlock::core::hpc::OmpdSnapshot m_snapshot;
     gridlock::core::hpc::OmpConcurrencyReport m_concurrencyReport;
+    gridlock::core::hpc::AffinityReport m_affinityReport;
     QVector<gridlock::core::hpc::OmpLockRecord> m_explicitLocks;
     QHash<int, QVector<StackFrameEntry>> m_lastPerThreadStacks;
+    QHash<qint64, int> m_previousCpuByTid;
+    qint64 m_targetPid = 0;
+    bool m_hasManualAffinityOverride = false;
     QHash<int, int> m_stragglerWaitPeersByTid;
     QHash<int, QString> m_deadlockTitleByTid;
     QSet<QString> m_emittedDeadlockSigs;
@@ -137,7 +156,7 @@ private:
     QSplitter* m_splitter = nullptr;
     QSplitter* m_rightSplitter = nullptr;
     QTreeWidget* m_regionTree = nullptr;
-    QTreeWidget* m_taskTree = nullptr;
+    OpenMpTaskWidget* m_taskWidget = nullptr;
     QWidget* m_icvContainer = nullptr;
     QWidget* m_icvHeaderBar = nullptr;
     QComboBox* m_icvScopeFilter = nullptr;

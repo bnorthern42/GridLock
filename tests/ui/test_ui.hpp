@@ -161,6 +161,9 @@ private slots:
     /** @brief Verifies OpenMpInspectorWidget barrier straggler jump action and AB-BA lock / barrier-inside-critical deadlock banner. */
     void testOpenMpStragglerJumpAndDeadlockDetection();
 
+    /** @brief Verifies OpenMpTaskWidget depend(in|out|inout) blocker DAG/table and single-host CPU/NUMA pinning indicators. */
+    void testOpenMpTaskDependGraphAndCpuNumaAffinity();
+
     /** @brief Verifies WorkstationProxyStyle vector indicators, --ui-showcase, and captures 1200x820 dark/light control screenshots. */
     void testWorkstationProxyStyleAndUiShowcaseCapture();
 

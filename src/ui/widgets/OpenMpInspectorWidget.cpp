@@ -5,6 +5,7 @@
 
 #include "OpenMpInspectorWidget.hpp"
 
+#include "openmp/OpenMpTaskWidget.hpp"
 #include "../../core/managers/ThemeManager.hpp"
 
 #include <algorithm>
@@ -130,11 +131,12 @@ void OpenMpInspectorWidget::setupUi() {
 
     m_regionTree = new QTreeWidget(m_splitter);
     m_regionTree->setObjectName(QStringLiteral("openMpRegionTree"));
-    m_regionTree->setColumnCount(4);
+    m_regionTree->setColumnCount(5);
     m_regionTree->setHeaderLabels({QStringLiteral("Parallel Region / Nested Team / Thread"),
                                    QStringLiteral("OMP TID / OS TID"),
                                    QStringLiteral("Barrier / State"),
-                                   QStringLiteral("Location")});
+                                   QStringLiteral("Location"),
+                                   QStringLiteral("CPU / NUMA")});
     m_regionTree->setFrameShape(QFrame::NoFrame);
     m_regionTree->setAlternatingRowColors(true);
     m_regionTree->setUniformRowHeights(true);
@@ -146,32 +148,18 @@ void OpenMpInspectorWidget::setupUi() {
     regHdr->setSectionResizeMode(1, QHeaderView::Interactive);
     regHdr->setSectionResizeMode(2, QHeaderView::Interactive);
     regHdr->setSectionResizeMode(3, QHeaderView::Interactive);
+    regHdr->setSectionResizeMode(4, QHeaderView::Interactive);
     m_regionTree->setColumnWidth(1, 130);
     m_regionTree->setColumnWidth(2, 130);
-    m_regionTree->setColumnWidth(3, 140);
+    m_regionTree->setColumnWidth(3, 124);
+    m_regionTree->setColumnWidth(4, 156);
 
     m_rightSplitter = new QSplitter(Qt::Vertical, m_splitter);
     m_rightSplitter->setObjectName(QStringLiteral("openMpRightSplitter"));
     m_rightSplitter->setChildrenCollapsible(false);
 
-    m_taskTree = new QTreeWidget(m_rightSplitter);
-    m_taskTree->setObjectName(QStringLiteral("openMpTaskTree"));
-    m_taskTree->setColumnCount(3);
-    m_taskTree->setHeaderLabels({QStringLiteral("OpenMP Task / Lineage & Creation Backtrace"),
-                                 QStringLiteral("State / Thread"),
-                                 QStringLiteral("Location")});
-    m_taskTree->setFrameShape(QFrame::NoFrame);
-    m_taskTree->setAlternatingRowColors(true);
-    m_taskTree->setUniformRowHeights(true);
-    m_taskTree->setSelectionBehavior(QAbstractItemView::SelectRows);
-    QHeaderView* taskHdr = m_taskTree->header();
-    taskHdr->setMinimumSectionSize(56);
-    taskHdr->setStretchLastSection(true);
-    taskHdr->setSectionResizeMode(0, QHeaderView::Stretch);
-    taskHdr->setSectionResizeMode(1, QHeaderView::Interactive);
-    taskHdr->setSectionResizeMode(2, QHeaderView::Interactive);
-    m_taskTree->setColumnWidth(1, 120);
-    m_taskTree->setColumnWidth(2, 130);
+    m_taskWidget = new OpenMpTaskWidget(m_rightSplitter);
+    m_taskWidget->setObjectName(QStringLiteral("openMpTaskWidget"));
 
     m_icvContainer = new QWidget(m_rightSplitter);
     m_icvContainer->setObjectName(QStringLiteral("openMpIcvContainer"));
@@ -225,10 +213,10 @@ void OpenMpInspectorWidget::setupUi() {
     m_icvTable->setColumnWidth(2, 92);
     icvLay->addWidget(m_icvTable, 1);
 
-    m_rightSplitter->addWidget(m_taskTree);
+    m_rightSplitter->addWidget(m_taskWidget);
     m_rightSplitter->addWidget(m_icvContainer);
-    m_rightSplitter->setStretchFactor(0, 45);
-    m_rightSplitter->setStretchFactor(1, 55);
+    m_rightSplitter->setStretchFactor(0, 56);
+    m_rightSplitter->setStretchFactor(1, 44);
 
     m_splitter->addWidget(m_regionTree);
     m_splitter->addWidget(m_rightSplitter);
@@ -248,12 +236,12 @@ void OpenMpInspectorWidget::setupUi() {
                                   item->data(0, kLineRole).toInt(),
                                   item->data(0, kAddrRole).toULongLong());
     });
-    connect(m_taskTree, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item, int) {
-        if (!item || item->data(0, kItemKindRole).toInt() != KindTaskFrame) return;
-        emit taskCreationFrameActivated(item->data(0, kFileRole).toString(),
-                                        item->data(0, kLineRole).toInt(),
-                                        item->data(0, kAddrRole).toULongLong());
-    });
+    connect(m_taskWidget, &OpenMpTaskWidget::taskCreationFrameActivated, this,
+            &OpenMpInspectorWidget::taskCreationFrameActivated);
+}
+
+QTreeWidget* OpenMpInspectorWidget::taskTreeWidget() const {
+    return m_taskWidget ? m_taskWidget->taskTreeWidget() : nullptr;
 }
 
 void OpenMpInspectorWidget::updateFromDebuggerThreads(
@@ -279,10 +267,28 @@ void OpenMpInspectorWidget::setOpenMpLocks(const QVector<gridlock::core::hpc::Om
     displaySnapshot(m_snapshot);
 }
 
+void OpenMpInspectorWidget::setTargetProcessId(qint64 pid) {
+    if (m_targetPid != pid) {
+        m_targetPid = pid;
+        m_previousCpuByTid.clear();
+    }
+    m_hasManualAffinityOverride = false;
+}
+
+void OpenMpInspectorWidget::setAffinityReport(const gridlock::core::hpc::AffinityReport& report) {
+    m_affinityReport = report;
+    m_hasManualAffinityOverride = true;
+    displaySnapshot(m_snapshot);
+}
+
 void OpenMpInspectorWidget::clearInspector() {
     m_explicitLocks.clear();
     m_lastPerThreadStacks.clear();
     m_emittedDeadlockSigs.clear();
+    m_previousCpuByTid.clear();
+    m_targetPid = 0;
+    m_hasManualAffinityOverride = false;
+    m_affinityReport = {};
     gridlock::core::hpc::OmpdSnapshot empty;
     empty.hasOpenmpRuntime = false;
     empty.ompdLibraryLoaded = m_inspector.isOmpdLibraryAvailable();
@@ -312,8 +318,16 @@ void OpenMpInspectorWidget::populateTeamTreeItem(QTreeWidgetItem* parentItem,
         teamTitle += QStringLiteral(" - %1").arg(team.regionName);
     }
     int teamStragglerCnt = 0;
+    int teamOversubCnt = 0;
+    int teamUnboundCnt = 0;
     for (const auto& th : team.threads) {
         if (m_stragglerWaitPeersByTid.contains(th.debuggerThreadId)) ++teamStragglerCnt;
+        const auto* aff = m_affinityReport.findByOsTid(th.osTid);
+        if (!aff) aff = m_affinityReport.findByDebuggerTid(th.debuggerThreadId);
+        if (aff) {
+            if (aff->status == gridlock::core::hpc::OmpAffinityStatus::Oversubscribed) ++teamOversubCnt;
+            else if (aff->status == gridlock::core::hpc::OmpAffinityStatus::UnboundMigration) ++teamUnboundCnt;
+        }
     }
     teamItem->setText(0, teamTitle);
     teamItem->setText(1, (totalThreads > directThreads)
@@ -325,6 +339,16 @@ void OpenMpInspectorWidget::populateTeamTreeItem(QTreeWidgetItem* parentItem,
         teamItem->setText(2, waitCnt > 0 ? QStringLiteral("%1 AT BARRIER").arg(waitCnt) : QStringLiteral("RUNNING/STOPPED"));
     }
     teamItem->setText(3, team.sourceLocation);
+    if (teamOversubCnt > 0) {
+        teamItem->setText(4, QStringLiteral("%1 OVERSUBSCRIBED").arg(teamOversubCnt));
+        teamItem->setForeground(4, alertFg);
+    } else if (teamUnboundCnt > 0) {
+        teamItem->setText(4, QStringLiteral("%1 UNBOUND/MIGRATED").arg(teamUnboundCnt));
+        teamItem->setForeground(4, warnFg);
+    } else if (m_affinityReport.hasAffinityData) {
+        teamItem->setText(4, QStringLiteral("%1 NUMA node(s)").arg((std::max)(1, m_affinityReport.topology.nodeCount)));
+        teamItem->setForeground(4, activeFg);
+    }
     teamItem->setData(0, kItemKindRole, KindTeam);
     teamItem->setData(0, kTeamIdRole, static_cast<qulonglong>(team.teamId));
     teamItem->setForeground(2, waitCnt > 0 ? warnFg : activeFg);
@@ -379,6 +403,29 @@ void OpenMpInspectorWidget::populateTeamTreeItem(QTreeWidgetItem* parentItem,
             sf.setBold(true);
             thItem->setFont(2, sf);
         }
+
+        const auto* aff = m_affinityReport.findByOsTid(th.osTid);
+        if (!aff) aff = m_affinityReport.findByDebuggerTid(th.debuggerThreadId);
+        if (aff && !aff->summaryLabel.isEmpty()) {
+            thItem->setText(4, aff->summaryLabel);
+            thItem->setToolTip(4, aff->detailTooltip);
+            using AS = gridlock::core::hpc::OmpAffinityStatus;
+            if (aff->status == AS::Oversubscribed) {
+                thItem->setForeground(4, alertFg);
+                QFont af = thItem->font(4);
+                af.setBold(true);
+                thItem->setFont(4, af);
+            } else if (aff->status == AS::UnboundMigration) {
+                thItem->setForeground(4, warnFg);
+                QFont af = thItem->font(4);
+                af.setBold(true);
+                thItem->setFont(4, af);
+            } else if (aff->status == AS::Pinned) {
+                thItem->setForeground(4, activeFg);
+            } else {
+                thItem->setForeground(4, normalFg);
+            }
+        }
     }
 
     for (const auto& nested : team.nestedTeams) {
@@ -431,6 +478,15 @@ void OpenMpInspectorWidget::displaySnapshot(const gridlock::core::hpc::OmpdSnaps
     m_snapshot = snapshot;
     m_concurrencyReport = gridlock::core::hpc::OmpConcurrencyAnalyzer::analyze(
         m_snapshot, m_explicitLocks, m_lastPerThreadStacks);
+    if (!m_hasManualAffinityOverride && m_targetPid > 0) {
+        m_affinityReport = gridlock::core::hpc::ThreadAffinityProbe::probeSnapshot(
+            m_targetPid, m_snapshot, m_previousCpuByTid);
+        for (const auto& info : std::as_const(m_affinityReport.threads)) {
+            if (info.osTid > 0 && info.activeCpu >= 0) {
+                m_previousCpuByTid.insert(info.osTid, info.activeCpu);
+            }
+        }
+    }
     m_stragglerWaitPeersByTid.clear();
     for (const auto& s : std::as_const(m_concurrencyReport.stragglers)) {
         m_stragglerWaitPeersByTid.insert(s.debuggerThreadId, s.waitingPeerCount);
@@ -475,14 +531,21 @@ void OpenMpInspectorWidget::displaySnapshot(const gridlock::core::hpc::OmpdSnaps
             const QString stragglerTag = m_concurrencyReport.hasStragglers()
                                              ? QStringLiteral(" | %1 straggler(s)").arg(m_concurrencyReport.stragglers.size())
                                              : QString();
-            m_statusBadge->setText(QStringLiteral("%1 | %2 thread(s)%3 | %4 at barrier%5 | %6 task(s)%7")
+            QString affinityTag;
+            if (m_affinityReport.oversubscribedThreadCount > 0) {
+                affinityTag = QStringLiteral(" | %1 oversubscribed").arg(m_affinityReport.oversubscribedThreadCount);
+            } else if (m_affinityReport.unboundOrMigratedCount > 0) {
+                affinityTag = QStringLiteral(" | %1 unbound/migrated").arg(m_affinityReport.unboundOrMigratedCount);
+            }
+            m_statusBadge->setText(QStringLiteral("%1 | %2 thread(s)%3 | %4 at barrier%5 | %6 task(s)%7%8")
                                        .arg(modeTag)
                                        .arg(threadTotal)
                                        .arg(depthTag)
                                        .arg(barrierWaiters)
                                        .arg(stragglerTag)
                                        .arg(snapshot.tasks.size())
-                                       .arg(icvTag));
+                                       .arg(icvTag)
+                                       .arg(affinityTag));
             m_statusBadge->setToolTip(snapshot.statusMessage);
         }
     }
@@ -553,41 +616,8 @@ void OpenMpInspectorWidget::displaySnapshot(const gridlock::core::hpc::OmpdSnaps
         m_regionTree->expandAll();
     }
 
-    if (m_taskTree) {
-        const QSignalBlocker sb(m_taskTree);
-        m_taskTree->clear();
-        for (const auto& task : snapshot.tasks) {
-            auto* tkItem = new QTreeWidgetItem(m_taskTree);
-            QString lineageNote;
-            const uint64_t genId = task.generatingTaskId != 0 ? task.generatingTaskId : task.parentTaskId;
-            if (genId > 0 && task.schedulingTaskId > 0) {
-                lineageNote = QStringLiteral(" (gen #%1, sched #%2)").arg(genId).arg(task.schedulingTaskId);
-            } else if (genId > 0) {
-                lineageNote = QStringLiteral(" (parent #%1)").arg(genId);
-            } else if (task.schedulingTaskId > 0) {
-                lineageNote = QStringLiteral(" (sched #%1)").arg(task.schedulingTaskId);
-            }
-            tkItem->setText(0, QStringLiteral("Task #%1%2: %3").arg(task.taskId).arg(lineageNote, task.label));
-            const QString teamTag = (task.teamId > 0) ? QStringLiteral(", Team #%1").arg(task.teamId) : QString();
-            tkItem->setText(1, QStringLiteral("%1 (OMP #%2%3)").arg(task.state).arg(task.ompThreadNum).arg(teamTag));
-            tkItem->setText(2, QStringLiteral("%1 creator frame(s)").arg(task.creationBacktrace.size()));
-            tkItem->setData(0, kItemKindRole, KindTask);
-            tkItem->setForeground(1, task.state.contains(QStringLiteral("suspend"), Qt::CaseInsensitive) ? warnFg : activeFg);
-
-            for (int fi = 0; fi < task.creationBacktrace.size(); ++fi) {
-                const auto& fr = task.creationBacktrace.at(fi);
-                auto* frItem = new QTreeWidgetItem(tkItem);
-                const QString base = fr.file.isEmpty() ? QString() : QFileInfo(fr.file).fileName();
-                frItem->setText(0, QStringLiteral("#%1 %2").arg(fi).arg(fr.function));
-                frItem->setText(1, QStringLiteral("created at"));
-                frItem->setText(2, (!base.isEmpty() && fr.line > 0) ? QStringLiteral("%1:%2").arg(base).arg(fr.line) : base);
-                frItem->setData(0, kItemKindRole, KindTaskFrame);
-                frItem->setData(0, kFileRole, fr.file);
-                frItem->setData(0, kLineRole, fr.line);
-                frItem->setData(0, kAddrRole, static_cast<qulonglong>(fr.address));
-            }
-        }
-        m_taskTree->expandAll();
+    if (m_taskWidget) {
+        m_taskWidget->setTasks(snapshot.tasks);
     }
 
     populateIcvTable();
@@ -697,10 +727,12 @@ void OpenMpInspectorWidget::reloadStyle() {
     if (m_syncTeamBtn) m_syncTeamBtn->setMinimumHeight(ctrlH);
     if (m_deadlockJumpBtn) m_deadlockJumpBtn->setMinimumHeight(ctrlH);
     if (m_icvScopeFilter) m_icvScopeFilter->setMinimumHeight(ctrlH);
-    if (m_taskTree && m_taskTree->header()) {
-        m_taskTree->header()->setMinimumSectionSize(minSectionW);
-        m_taskTree->setColumnWidth(1, (std::max)(120, codeFm.horizontalAdvance(QStringLiteral("executing (OMP #0)")) + 18));
-        m_taskTree->setColumnWidth(2, (std::max)(120, codeFm.horizontalAdvance(QStringLiteral("9 creator frame(s)")) + 18));
+    if (m_regionTree && m_regionTree->header()) {
+        m_regionTree->header()->setMinimumSectionSize(minSectionW);
+        m_regionTree->setColumnWidth(4, (std::max)(156, codeFm.horizontalAdvance(QStringLiteral("CPU 15 / NUMA 1 [OVERSUBSCRIBED x2]")) + 14));
+    }
+    if (m_taskWidget) {
+        m_taskWidget->reloadStyle();
     }
     if (m_icvTable) {
         if (m_icvTable->verticalHeader()) {

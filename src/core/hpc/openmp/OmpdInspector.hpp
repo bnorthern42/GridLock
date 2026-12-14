@@ -92,7 +92,30 @@ struct OmpTaskFrame {
     uint64_t address = 0;
 };
 
-/// @brief Active or suspended OpenMP task with generating/scheduling lineage, frame addresses, and ICVs.
+/// @brief OpenMP `depend(...)` clause access direction.
+enum class OmpTaskDependKind {
+    In,
+    Out,
+    InOut,
+    MutexInOutSet,
+    DepObj
+};
+
+/// @brief Single `depend(in|out|inout)` clause attached to an OpenMP explicit task.
+struct OmpTaskDependency {
+    /// @brief Dependence direction (`in`, `out`, `inout`, `mutexinoutset`, or `depobj`).
+    OmpTaskDependKind kind = OmpTaskDependKind::In;
+    /// @brief Target memory address of the dependency locator (`0` if symbolic only).
+    uint64_t address = 0;
+    /// @brief Optional source expression or symbol name (e.g. `"A[0]"`, `"tile_buf"`).
+    QString expression;
+    /// @brief Explicit predecessor task ID blocking this clause (`0` for automatic conflict resolution).
+    uint64_t blockerTaskId = 0;
+    /// @brief True when this dependence has already been satisfied.
+    bool satisfied = false;
+};
+
+/// @brief Active, suspended, or queued OpenMP task with generating/scheduling lineage, flags, dependencies, and ICVs.
 struct OmpTaskInfo {
     /// @brief Runtime-assigned or canonicalized task identifier.
     uint64_t taskId = 0;
@@ -100,7 +123,7 @@ struct OmpTaskInfo {
     uint64_t parentTaskId = 0;
     /// @brief Logical OpenMP thread number (`omp_get_thread_num()`), or `-1` if unbound.
     int ompThreadNum = -1;
-    /// @brief Task execution state label (for example, `"executing"` or `"suspended"`).
+    /// @brief Task execution state label (for example, `"executing"`, `"suspended"`, or `"queued"`).
     QString state;
     /// @brief Display label for the task construct or function.
     QString label;
@@ -120,6 +143,12 @@ struct OmpTaskInfo {
     uint64_t exitFrameAddress = 0;
     /// @brief True when this task is an implicit parallel-region task.
     bool isImplicit = false;
+    /// @brief True for `tied` tasks (OpenMP default); false for `untied` tasks.
+    bool isTied = true;
+    /// @brief True when the task was created with a true `final(...)` clause.
+    bool isFinal = false;
+    /// @brief Explicit `depend(in|out|inout)` clauses declared on this task.
+    QVector<OmpTaskDependency> dependencies;
     /// @brief Task-scoped ICV values (`ompd_scope_task` / `ompd_scope_implicit_task`).
     QVector<OmpIcvEntry> icvs;
 };

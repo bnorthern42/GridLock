@@ -793,9 +793,33 @@ OmpdSnapshot OmpdInspector::parseStructuredOmpdJson(const QByteArray& jsonUtf8, 
         task.enterFrameAddress = tko.value(QStringLiteral("enter_frame")).toString().toULongLong(nullptr, 0);
         task.exitFrameAddress = tko.value(QStringLiteral("exit_frame")).toString().toULongLong(nullptr, 0);
         task.isImplicit = tko.value(QStringLiteral("is_implicit")).toBool(false);
+        const bool explicitUntied = tko.value(QStringLiteral("untied")).toBool(false);
+        task.isTied = tko.contains(QStringLiteral("tied"))
+                          ? tko.value(QStringLiteral("tied")).toBool(!explicitUntied)
+                          : !explicitUntied;
+        task.isFinal = tko.value(QStringLiteral("final")).toBool(false);
         task.ompThreadNum = tko.value(QStringLiteral("omp_thread_num")).toInt(-1);
         task.state = tko.value(QStringLiteral("state")).toString(QStringLiteral("executing"));
         task.label = tko.value(QStringLiteral("label")).toString(QStringLiteral("omp task"));
+        const QJsonArray depsArr = tko.contains(QStringLiteral("depends"))
+                                       ? tko.value(QStringLiteral("depends")).toArray()
+                                       : tko.value(QStringLiteral("dependencies")).toArray();
+        for (const QJsonValue& dv : depsArr) {
+            const QJsonObject depObj = dv.toObject();
+            OmpTaskDependency dep;
+            const QString k = depObj.value(QStringLiteral("kind")).toString().trimmed().toLower();
+            if (k == QLatin1String("inout")) dep.kind = OmpTaskDependKind::InOut;
+            else if (k == QLatin1String("out")) dep.kind = OmpTaskDependKind::Out;
+            else if (k == QLatin1String("mutexinoutset")) dep.kind = OmpTaskDependKind::MutexInOutSet;
+            else if (k == QLatin1String("depobj")) dep.kind = OmpTaskDependKind::DepObj;
+            else dep.kind = OmpTaskDependKind::In;
+            dep.address = depObj.value(QStringLiteral("address")).toString().toULongLong(nullptr, 0);
+            dep.expression = depObj.value(QStringLiteral("expr")).toString();
+            if (dep.expression.isEmpty()) dep.expression = depObj.value(QStringLiteral("expression")).toString();
+            dep.blockerTaskId = static_cast<uint64_t>(depObj.value(QStringLiteral("blocker_task_id")).toInteger(0));
+            dep.satisfied = depObj.value(QStringLiteral("satisfied")).toBool(false);
+            task.dependencies.append(std::move(dep));
+        }
         parseIcvArray(tko.value(QStringLiteral("icvs")).toArray(), OmpIcvScope::Task, task.taskId,
                       QStringLiteral("Task #%1 (%2)").arg(task.taskId).arg(task.label),
                       &task.icvs, &snap.icvs);

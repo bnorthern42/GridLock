@@ -27,6 +27,7 @@
 #include "../../src/ui/views/memory/RegisterView.hpp"
 #include "../../src/ui/views/mpi/ServerRackView.hpp"
 #include "../../src/ui/widgets/OpenMpInspectorWidget.hpp"
+#include "../../src/ui/widgets/openmp/OpenMpTaskWidget.hpp"
 #include "../../src/ui/widgets/explorer/FileIconProvider.hpp"
 #include "../../src/ui/widgets/explorer/ProjectExplorerWidget.hpp"
 
@@ -709,4 +710,159 @@ void TestMainWindowUI::testOpenMpStragglerJumpAndDeadlockDetection() {
     ompUi.clearInspector();
     QVERIFY(!stragglerBtn->isEnabled());
     QVERIFY(banner->isHidden());
+}
+
+void TestMainWindowUI::testOpenMpTaskDependGraphAndCpuNumaAffinity() {
+    using namespace gridlock::core::hpc;
+
+    const QByteArray depTaskJson = R"JSON({
+      "api_version": 201811,
+      "status": "libompd active",
+      "regions": [{
+        "id": 1, "name": "dag_wavefront._omp_fn.0", "location": "wavefront.cpp:42",
+        "teams": [{
+          "team_id": 21, "parallel_level": 1,
+          "threads": [
+            {"debugger_tid": 1, "os_tid": 9101, "omp_thread_num": 0, "is_master": true, "barrier": "", "function": "dag_wavefront._omp_fn.0", "file": "/src/wavefront.cpp", "line": 48, "address": "0x406100"},
+            {"debugger_tid": 2, "os_tid": 9102, "omp_thread_num": 1, "is_master": false, "barrier": "", "function": "dag_wavefront._omp_fn.0", "file": "/src/wavefront.cpp", "line": 52, "address": "0x406140"},
+            {"debugger_tid": 3, "os_tid": 9103, "omp_thread_num": 2, "is_master": false, "barrier": "", "function": "dag_wavefront._omp_fn.0", "file": "/src/wavefront.cpp", "line": 54, "address": "0x406180"},
+            {"debugger_tid": 4, "os_tid": 9104, "omp_thread_num": 3, "is_master": false, "barrier": "", "function": "dag_wavefront._omp_fn.0", "file": "/src/wavefront.cpp", "line": 56, "address": "0x4061c0"}
+          ]
+        }]
+      }],
+      "tasks": [
+        {
+          "task_id": 10, "omp_thread_num": 0, "team_id": 21, "state": "executing", "label": "produce_A",
+          "tied": true, "final": false,
+          "depends": [{"kind": "out", "address": "0x70010000", "expr": "A[0]"}]
+        },
+        {
+          "task_id": 11, "parent_task_id": 10, "omp_thread_num": 1, "team_id": 21, "state": "suspended", "label": "transform_AB",
+          "untied": true, "final": false,
+          "depends": [
+            {"kind": "in", "address": "0x70010000", "expr": "A[0]", "satisfied": false},
+            {"kind": "out", "address": "0x70020000", "expr": "B[0]", "satisfied": false}
+          ]
+        },
+        {
+          "task_id": 12, "parent_task_id": 10, "omp_thread_num": -1, "team_id": 21, "state": "queued", "label": "finalize_B",
+          "tied": true, "final": true,
+          "depends": [
+            {"kind": "inout", "address": "0x70020000", "expr": "B[0]", "satisfied": false}
+          ]
+        },
+        {
+          "task_id": 13, "omp_thread_num": -1, "team_id": 21, "state": "queued", "label": "audit_A",
+          "untied": true, "final": false,
+          "depends": [
+            {"kind": "in", "address": "0x70010000", "expr": "A[0]", "satisfied": true}
+          ]
+        }
+      ]
+    })JSON";
+
+    gridlock::ui::OpenMpInspectorWidget ompUi;
+    ompUi.resize(1024, 540);
+    ompUi.show();
+    ompUi.displaySnapshot(OmpdInspector::parseStructuredOmpdJson(depTaskJson, true));
+    QApplication::processEvents();
+
+    auto* taskWidget = ompUi.taskWidget();
+    QVERIFY(taskWidget != nullptr);
+    auto* taskTree = taskWidget->taskTreeWidget();
+    auto* stateFilter = taskWidget->stateFilterCombo();
+    auto* graphView = taskWidget->graphView();
+    auto* graphToggle = taskWidget->graphToggleButton();
+    auto* summaryLbl = taskWidget->summaryLabel();
+    QVERIFY(taskTree && stateFilter && graphView && graphToggle && summaryLbl);
+
+    // 1. Verify summary counts, parent-child hierarchy, flags, and unmet depend() blockers.
+    const auto& gSum = taskWidget->graphSummary();
+    QCOMPARE(gSum.activeCount, 1);
+    QCOMPARE(gSum.suspendedCount, 1);
+    QCOMPARE(gSum.queuedCount, 2);
+    QCOMPARE(gSum.parentEdges.size(), 2);
+    QCOMPARE(gSum.blockedTaskCount, 2);
+    QCOMPARE(gSum.unmetBlockerEdgeCount, 2);
+    QVERIFY2(summaryLbl->text().contains(QStringLiteral("1 active | 1 suspended | 2 queued | 2 unmet dep(s)")),
+             qPrintable(summaryLbl->text()));
+
+    // Parent task #10 has child tasks #11 and #12 nested underneath; sibling #13 is top-level.
+    QCOMPARE(taskTree->topLevelItemCount(), 2);
+    QTreeWidgetItem* t10 = taskTree->topLevelItem(0);
+    QVERIFY2(t10->text(0).contains(QStringLiteral("Task #10")) && t10->text(0).contains(QStringLiteral("[tied]")),
+             qPrintable(t10->text(0)));
+    QCOMPARE(t10->childCount(), 2);
+    QTreeWidgetItem* t11 = t10->child(0);
+    QTreeWidgetItem* t12 = t10->child(1);
+    QVERIFY2(t11->text(0).contains(QStringLiteral("[untied]")), qPrintable(t11->text(0)));
+    QVERIFY2(t11->text(2).contains(QStringLiteral("BLOCKED by #10")), qPrintable(t11->text(2)));
+    QVERIFY2(t12->text(0).contains(QStringLiteral("[tied, final]")), qPrintable(t12->text(0)));
+    QVERIFY2(t12->text(2).contains(QStringLiteral("depend(inout:B[0])")) &&
+                 t12->text(2).contains(QStringLiteral("BLOCKED by #11")),
+             qPrintable(t12->text(2)));
+
+    // 2. Verify state filter (`Blocked`, `Queued`, `All Tasks`) and compact DAG graph rendering/toggle.
+    stateFilter->setCurrentIndex(stateFilter->findText(QStringLiteral("Blocked")));
+    QApplication::processEvents();
+    QCOMPARE(taskTree->topLevelItemCount(), 2);  // #11 and #12 promoted to top-level while #10 is filtered out
+
+    stateFilter->setCurrentIndex(stateFilter->findText(QStringLiteral("All Tasks")));
+    QApplication::processEvents();
+    QCOMPARE(taskTree->topLevelItemCount(), 2);
+
+    QVERIFY(!graphView->isHidden());
+    const QPixmap dagPix = graphView->grab();
+    QVERIFY(!dagPix.isNull() && graphView->renderedNodeCount() == 4);
+    graphToggle->setChecked(false);
+    QApplication::processEvents();
+    QVERIFY(graphView->isHidden());
+    graphToggle->setChecked(true);
+    QApplication::processEvents();
+    QVERIFY(!graphView->isHidden());
+
+    // 3. Verify CPU / NUMA pinning column highlights pinned, oversubscribed, and cross-NUMA migrated threads.
+    NumaTopology topo;
+    topo.nodeCount = 2;
+    topo.totalLogicalCpus = 8;
+    for (int c = 0; c < 4; ++c) { topo.cpuToNode.insert(c, 0); topo.onlineCpus.append(c); }
+    for (int c = 4; c < 8; ++c) { topo.cpuToNode.insert(c, 1); topo.onlineCpus.append(c); }
+
+    auto mkSample = [](int dbgTid, qint64 osTid, int ompNum, int cpu, const QVector<int>& allowed) {
+        ThreadAffinityInfo info;
+        info.debuggerThreadId = dbgTid;
+        info.osTid = osTid;
+        info.ompThreadNum = ompNum;
+        info.activeCpu = cpu;
+        info.allowedCpus = allowed;
+        return info;
+    };
+    QHash<qint64, int> prevCpu;
+    prevCpu.insert(9104, 1);  // NUMA 0 -> NUMA 1 migration
+    const AffinityReport affReport = ThreadAffinityProbe::analyzeAffinity(
+        {
+            mkSample(1, 9101, 0, 0, {0}),
+            mkSample(2, 9102, 1, 2, {2}),
+            mkSample(3, 9103, 2, 2, {2}),
+            mkSample(4, 9104, 3, 5, {0, 1, 2, 3, 4, 5, 6, 7}),
+        },
+        topo, prevCpu);
+    ompUi.setAffinityReport(affReport);
+    QApplication::processEvents();
+
+    QTreeWidget* regTree = ompUi.regionTreeWidget();
+    QVERIFY(regTree && regTree->columnCount() == 5);
+    QTreeWidgetItem* teamItem = regTree->topLevelItem(0)->child(0);
+    QVERIFY2(teamItem->text(4).contains(QStringLiteral("2 OVERSUBSCRIBED")), qPrintable(teamItem->text(4)));
+    QVERIFY2(teamItem->child(0)->text(4).contains(QStringLiteral("CPU 0 / NUMA 0 (pinned)")),
+             qPrintable(teamItem->child(0)->text(4)));
+    QVERIFY2(teamItem->child(1)->text(4).contains(QStringLiteral("OVERSUBSCRIBED x2")),
+             qPrintable(teamItem->child(1)->text(4)));
+    QVERIFY2(teamItem->child(3)->text(4).contains(QStringLiteral("CROSS-NUMA MIGRATED 1->5")),
+             qPrintable(teamItem->child(3)->text(4)));
+
+    ompUi.clearInspector();
+    QCOMPARE(taskTree->topLevelItemCount(), 0);
+    QVERIFY(graphView->isHidden());
+    QVERIFY(!ompUi.affinityReport().hasAffinityData);
 }
