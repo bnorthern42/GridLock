@@ -392,7 +392,7 @@ class TestBatchMode : public QObject {
         const int mpiRc = runGridlockBatchCli(
             {QStringLiteral("--config-dir"), cfgDir, QStringLiteral("--batch"),
              QStringLiteral("--target"), mpiBin, QStringLiteral("--ranks"), QStringLiteral("2"),
-             QStringLiteral("--timeout"), QStringLiteral("2"), QStringLiteral("--checks"), QStringLiteral("deadlock,mpi"),
+             QStringLiteral("--timeout"), QStringLiteral("5"), QStringLiteral("--checks"), QStringLiteral("deadlock,mpi"),
              QStringLiteral("--format"), QStringLiteral("json"), QStringLiteral("--output"), mpiJson});
         QVERIFY(mpiRc != 0);
         QFile mf(mpiJson);
