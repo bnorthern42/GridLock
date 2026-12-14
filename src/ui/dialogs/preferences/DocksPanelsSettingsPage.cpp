@@ -67,13 +67,13 @@ DocksPanelsSettingsPage::DocksPanelsSettingsPage(MainWindow* mainWindow, QWidget
       if (btn) btn->setEnabled(false);
     }
   }
-  root->addWidget(m_gridWidget);
+  root->addWidget(m_gridWidget, 0);
   root->addStretch(1);
 }
 
 void DocksPanelsSettingsPage::syncFromMainWindow() {
   if (m_mainWindow) m_mainWindow->syncViewMenuCheckStates();
-  if (m_gridWidget) m_gridWidget->syncStatesAndTheme();
+  if (m_gridWidget) m_gridWidget->reloadStyle();
 }
 
 void DocksPanelsSettingsPage::applySettings() {

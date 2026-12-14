@@ -636,7 +636,9 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
     QSet<QString> seenLabels;
     for (QToolButton* btn : gridWidget->panelButtons()) {
         QVERIFY(btn != nullptr);
+        QCOMPARE(btn->objectName(), QStringLiteral("DocksPanelToggleBtn"));
         QVERIFY(btn->isCheckable());
+        QVERIFY2(!btn->text().trimmed().isEmpty(), "Panel toggle button must have non-empty text");
         QVERIFY2(!btn->icon().isNull(), qPrintable(QStringLiteral("Missing icon for panel button: %1").arg(btn->text())));
         QVERIFY2(!seenLabels.contains(btn->text()),
                  qPrintable(QStringLiteral("Duplicate panel label in Docks & Panels: %1").arg(btn->text())));
@@ -656,8 +658,80 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
         QVERIFY2(seenLabels.contains(expected),
                  qPrintable(QStringLiteral("Missing expected Docks & Panels entry: %1").arg(expected)));
     }
-    QVERIFY(gridWidget->findChild<QToolButton*>(QStringLiteral("panelFooterBtn_actionShowActiveSessionPanels")) != nullptr);
-    QVERIFY(gridWidget->findChild<QToolButton*>(QStringLiteral("panelFooterBtn_actionDocksResetDefaultLayout")) != nullptr);
+    auto* showActiveFooterBtn =
+        gridWidget->footerButtonForActionName(QStringLiteral("actionShowActiveSessionPanels"));
+    auto* resetLayoutFooterBtn =
+        gridWidget->footerButtonForActionName(QStringLiteral("actionDocksResetDefaultLayout"));
+    QVERIFY(showActiveFooterBtn != nullptr);
+    QVERIFY(resetLayoutFooterBtn != nullptr);
+    QCOMPARE(gridWidget->footerButtons().size(), 2);
+    QCOMPARE(showActiveFooterBtn->objectName(), QStringLiteral("DocksPanelFooterBtn"));
+    QCOMPARE(resetLayoutFooterBtn->objectName(), QStringLiteral("DocksPanelFooterBtn"));
+
+    // Verify offscreen geometry, visibility, and theme-switch QSS refresh under both dark and light themes.
+    {
+        using gridlock::core::managers::ThemeManager;
+        using gridlock::core::managers::ThemePolarity;
+        auto& tm = ThemeManager::instance();
+        const QString prevThemeId = tm.activeThemeId();
+        const ThemePolarity prevPolarity = tm.isDarkMode() ? ThemePolarity::Dark : ThemePolarity::Light;
+        auto restoreThemeGuard = qScopeGuard([&tm, prevThemeId, prevPolarity]() {
+            if (!prevThemeId.isEmpty()) {
+                tm.setTheme(prevThemeId, prevPolarity, ThemeManager::ThemePersistence::Transient);
+            }
+        });
+
+        auto verifyGridButtonGeometry = [&](const char* themeLabel) {
+            QApplication::processEvents();
+            QVERIFY2(gridWidget->panelButtons().size() >= 23, themeLabel);
+            for (QToolButton* btn : gridWidget->panelButtons()) {
+                QVERIFY(btn != nullptr);
+                QCOMPARE(btn->objectName(), QStringLiteral("DocksPanelToggleBtn"));
+                QVERIFY2(btn->isVisible(),
+                         qPrintable(QStringLiteral("[%1] Panel button not visible: %2").arg(QLatin1String(themeLabel), btn->text())));
+                QVERIFY2(!btn->text().trimmed().isEmpty(),
+                         qPrintable(QStringLiteral("[%1] Panel button has empty text").arg(QLatin1String(themeLabel))));
+                QVERIFY2(btn->height() >= 26,
+                         qPrintable(QStringLiteral("[%1] Panel button collapsed (%2px): %3")
+                                        .arg(QLatin1String(themeLabel)).arg(btn->height()).arg(btn->text())));
+                QVERIFY2(btn->width() >= 120,
+                         qPrintable(QStringLiteral("[%1] Panel button too narrow (%2px): %3")
+                                        .arg(QLatin1String(themeLabel)).arg(btn->width()).arg(btn->text())));
+            }
+            const QVector<QToolButton*> footerBtns = gridWidget->footerButtons();
+            QCOMPARE(footerBtns.size(), 2);
+            for (QToolButton* btn : footerBtns) {
+                QVERIFY(btn != nullptr);
+                QCOMPARE(btn->objectName(), QStringLiteral("DocksPanelFooterBtn"));
+                QVERIFY2(btn->isVisible(),
+                         qPrintable(QStringLiteral("[%1] Footer button not visible: %2").arg(QLatin1String(themeLabel), btn->text())));
+                QVERIFY2(!btn->text().trimmed().isEmpty(),
+                         qPrintable(QStringLiteral("[%1] Footer button has empty text").arg(QLatin1String(themeLabel))));
+                QVERIFY2(btn->height() >= 26,
+                         qPrintable(QStringLiteral("[%1] Footer button collapsed (%2px): %3")
+                                        .arg(QLatin1String(themeLabel)).arg(btn->height()).arg(btn->text())));
+                QVERIFY2(btn->width() >= 120,
+                         qPrintable(QStringLiteral("[%1] Footer button too narrow (%2px): %3")
+                                        .arg(QLatin1String(themeLabel)).arg(btn->width()).arg(btn->text())));
+            }
+        };
+
+        tm.setTheme(QStringLiteral("gridlock_slate"), ThemePolarity::Dark, ThemeManager::ThemePersistence::Transient);
+        QApplication::processEvents();
+        const QString darkCss = gridWidget->styleSheet();
+        QVERIFY(darkCss.contains(QStringLiteral("QToolButton#DocksPanelToggleBtn")));
+        QVERIFY(darkCss.contains(QStringLiteral("QToolButton#DocksPanelFooterBtn")));
+        verifyGridButtonGeometry("gridlock_slate");
+
+        tm.setTheme(QStringLiteral("one_light"), ThemePolarity::Light, ThemeManager::ThemePersistence::Transient);
+        QApplication::processEvents();
+        const QString lightCss = gridWidget->styleSheet();
+        QVERIFY(lightCss.contains(QStringLiteral("QToolButton#DocksPanelToggleBtn")));
+        QVERIFY(lightCss.contains(QStringLiteral("QToolButton#DocksPanelFooterBtn")));
+        QVERIFY2(lightCss != darkCss,
+                 "Theme switch must re-apply scoped Docks & Panels QSS with new palette tokens");
+        verifyGridButtonGeometry("one_light");
+    }
 
     // Verify no secondary stacked OpenMpInspectorDock sits below the bottom dock;
     // instead, Threading / OpenMP sits directly below MPI on the bottom-left activity rail.
