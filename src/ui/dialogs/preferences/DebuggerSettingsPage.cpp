@@ -4,6 +4,7 @@
  */
 
 #include "DebuggerSettingsPage.hpp"
+#include "../../../core/mpi/MpiLimits.hpp"
 #include "PreferencesFormHelpers.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 
@@ -109,7 +110,7 @@ DebuggerSettingsPage::DebuggerSettingsPage(QWidget* parent)
     // Initial rank allocation count.
     m_rankBox = new QSpinBox(this);
     m_rankBox->setObjectName(QStringLiteral("defaultRanksSpin"));
-    m_rankBox->setRange(1, 1024);
+    m_rankBox->setRange(1, gridlock::core::mpi::kMaxMpiRanks);
     m_rankBox->setToolTip(
         tr("Default number of MPI ranks for debugger sessions (minimum 1)."));
     form->addRow(tr("Default Rank Count:"), m_rankBox);

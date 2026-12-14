@@ -28,6 +28,7 @@
 #include "../../src/ui/views/mpi/ServerRackView.hpp"
 #include "../../src/core/analyzers/HybridMpiOmpAnalyzer.hpp"
 #include "../../src/core/mpi/MpiDeterministicReplay.hpp"
+#include "../../src/core/mpi/MpiLimits.hpp"
 #include "../../src/ui/dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "../../src/ui/dialogs/debugger/EventPointEditorDialog.hpp"
 #include "../../src/ui/widgets/mpi/DifferentialGrid.hpp"
@@ -1037,4 +1038,24 @@ void TestMainWindowUI::testHybridMpiOmpTeamDiffAndBreakpointFilters() {
     QVERIFY(kindCombo->findData(static_cast<int>(MpiEventKind::OpenMpParallelExit)) >= 0);
     QVERIFY(kindCombo->findData(static_cast<int>(MpiEventKind::OpenMpBarrierStall)) >= 0);
     QVERIFY(kindCombo->findData(static_cast<int>(MpiEventKind::OpenMpLockContention)) >= 0);
+
+    // 5. Unified 256-rank single-host cap enforced across toolbar spinbox, LaunchConfigDialog, and ServerRackView.
+    QCOMPARE(gridlock::core::mpi::kMaxMpiRanks, 256);
+    QCOMPARE(static_cast<int>(GRIDLOCK_PMPI_MAX_WORLD_RANKS), 256);
+    auto& mw = gridlock::tests::acquireSharedMainWindow(1280, 800);
+    if (auto* rankSpin = mw.findChild<QSpinBox*>(QStringLiteral("toolbarRankSpin"))) {
+        QCOMPARE(rankSpin->minimum(), 1);
+        QCOMPARE(rankSpin->maximum(), 256);
+    }
+    QTemporaryDir wsCapTmp;
+    QVERIFY(wsCapTmp.isValid());
+    LaunchConfigDialog capDlg(wsCapTmp.path());
+    auto* cfgRanksSpin = capDlg.findChild<QSpinBox*>(QStringLiteral("launchConfigRanksSpin"));
+    QVERIFY(cfgRanksSpin != nullptr);
+    QCOMPARE(cfgRanksSpin->minimum(), 1);
+    QCOMPARE(cfgRanksSpin->maximum(), 256);
+
+    ServerRackView rack;
+    rack.setSessionIdle(999);
+    QCOMPARE(rack.count(), 256);
 }

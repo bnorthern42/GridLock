@@ -5,6 +5,7 @@
 #pragma once
 
 #include "core/hpc/pmpi/GridlockPmpiReplay.h"
+#include "core/mpi/MpiLimits.hpp"
 
 #include <QHash>
 #include <QString>
@@ -17,7 +18,7 @@
 namespace gridlock::core::mpi {
 
 /// @brief Maximum single-host ranks (`0..255`) supported for local replay traces.
-inline constexpr int kMaxReplaySingleHostRanks = 256;
+inline constexpr int kMaxReplaySingleHostRanks = kMaxMpiRanks;
 
 /// @brief Deterministic wildcard record/replay execution mode.
 enum class MpiReplayMode {

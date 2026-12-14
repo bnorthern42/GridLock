@@ -8,6 +8,7 @@
  */
 
 #include "ServerRackView.hpp"
+#include "../../../core/mpi/MpiLimits.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../../core/plugins/PluginHostBridge.hpp"
 #include <memory>
@@ -297,7 +298,7 @@ void ServerRackView::resetRanks(int count) {
  * @param configuredRanks Number of configured MPI ranks (-np).
  */
 void ServerRackView::setSessionIdle(int configuredRanks) {
-    const int n = (std::max)(1, configuredRanks);
+    const int n = (std::clamp)(configuredRanks, 1, gridlock::core::mpi::kMaxMpiRanks);
     QList<RankState> idleRanks;
     idleRanks.reserve(n);
     for (int i = 0; i < n; ++i) {

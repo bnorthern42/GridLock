@@ -4,6 +4,7 @@
  */
 
 #include "AttachProcessDialog.hpp"
+#include "../../../core/mpi/MpiLimits.hpp"
 #include "../../mainwindow/MainWindowDocCaptureHelpers.hpp"
 
 #include <unistd.h>
@@ -776,6 +777,7 @@ QList<ProcessEntry> AttachProcessDialog::selectedProcesses() const {
 QList<qint64> AttachProcessDialog::selectedPids() const {
   QList<qint64> pids;
   for (const ProcessEntry& e : selectedProcesses()) {
+    if (pids.size() >= gridlock::core::mpi::kMaxMpiRanks) break;
     pids.append(static_cast<qint64>(e.pid));
   }
   return pids;

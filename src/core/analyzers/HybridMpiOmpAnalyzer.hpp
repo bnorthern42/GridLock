@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include "core/mpi/MpiLimits.hpp"
+
 #include <QString>
 #include <QStringView>
 #include <QVector>
@@ -13,7 +15,7 @@
 namespace gridlock::core::analyzers {
 
 /// @brief Single-host maximum MPI rank count correlated by `HybridMpiOmpAnalyzer`.
-inline constexpr int kMaxHybridSingleHostRanks = 256;
+inline constexpr int kMaxHybridSingleHostRanks = gridlock::core::mpi::kMaxMpiRanks;
 
 /// @brief Thread support level returned by `MPI_Init_thread` / `MPI_Query_thread`.
 enum class MpiThreadLevel : int {

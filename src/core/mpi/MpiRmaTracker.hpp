@@ -10,6 +10,7 @@
 #pragma once
 
 #include "core/hpc/pmpi/GridlockPmpiShm.h"
+#include "core/mpi/MpiLimits.hpp"
 
 #include <QHash>
 #include <QString>
@@ -20,7 +21,7 @@
 namespace gridlock::core::mpi {
 
 /// @brief Maximum single-host rank index (`0..255`) tracked by `MpiRmaTracker`.
-inline constexpr int kMaxRmaSingleHostRanks = 256;
+inline constexpr int kMaxRmaSingleHostRanks = kMaxMpiRanks;
 
 /// @brief Window allocation primitive category.
 enum class MpiWinCreateKind {

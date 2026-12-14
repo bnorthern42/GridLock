@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include "core/mpi/MpiLimits.hpp"
+
 #include <cstdint>
 #include <optional>
 
@@ -18,7 +20,7 @@
 namespace gridlock::core::mpi {
 
 /// @brief Maximum single-host `MPI_COMM_WORLD` rank count tracked by GridLock.
-inline constexpr int kMaxSingleHostMpiRanks = 256;
+inline constexpr int kMaxSingleHostMpiRanks = kMaxMpiRanks;
 
 /// @brief Creation primitive recorded by the PMPI interposer for an MPI communicator.
 enum class MpiCommCreationOp {

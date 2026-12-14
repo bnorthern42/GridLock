@@ -4,6 +4,7 @@
  */
 
 #include "LaunchConfigDialog.hpp"
+#include "../../../core/mpi/MpiLimits.hpp"
 
 #include <algorithm>
 
@@ -149,7 +150,7 @@ LaunchConfigDialog::LaunchConfigDialog(const QString& workspacePath, QWidget* pa
 
   m_ranksSpin = new QSpinBox(rightPane);
   m_ranksSpin->setObjectName(QStringLiteral("launchConfigRanksSpin"));
-  m_ranksSpin->setRange(1, 1024);
+  m_ranksSpin->setRange(1, gridlock::core::mpi::kMaxMpiRanks);
   m_mpiArgsEdit = new QLineEdit(rightPane);
   m_mpiArgsEdit->setObjectName(QStringLiteral("launchConfigMpiArgsEdit"));
   m_mpiArgsEdit->setPlaceholderText(tr("e.g., --oversubscribe --bind-to core"));

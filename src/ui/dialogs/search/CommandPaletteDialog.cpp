@@ -4,6 +4,7 @@
  */
 
 #include "CommandPaletteDialog.hpp"
+#include "../../../core/mpi/MpiLimits.hpp"
 #include "CommandPaletteMatcher.hpp"
 #include "../../../core/binary/ElfBinaryInspector.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
@@ -787,7 +788,7 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
                                  : static_cast<int>(states.size());
     const int rackRanks = mainWindow->serverRackView() ? mainWindow->serverRackView()->rankNodeCount() : 1;
     const int rankCount = std::clamp(
-        (std::max)({mainWindow->configuredRankCount(), rackRanks, sessionRanks}), 1, 4096);
+        (std::max)({mainWindow->configuredRankCount(), rackRanks, sessionRanks}), 1, gridlock::core::mpi::kMaxMpiRanks);
     for (int r = 0; r < rankCount; ++r) {
         QString st = QStringLiteral("IDLE");
         if (auto it = states.find(r); it != states.end() && !it->second.isUnknown()) st = it->second.displayStateName();

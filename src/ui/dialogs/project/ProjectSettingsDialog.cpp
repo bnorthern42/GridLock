@@ -4,6 +4,7 @@
  */
 
 #include "ProjectSettingsDialog.hpp"
+#include "../../../core/mpi/MpiLimits.hpp"
 #include "EnvVarsEditorWidget.hpp"
 #include "ProjectDialogStyle.hpp"
 #include "../calculator/ProgrammerCalculatorDialog.hpp"
@@ -223,7 +224,7 @@ ProjectSettingsDialog::ProjectSettingsDialog(QWidget* parent) : QDialog(parent) 
 
     m_mpiRanksSpin = new QSpinBox(card);
     m_mpiRanksSpin->setObjectName(QStringLiteral("mpiRanksSpin"));
-    m_mpiRanksSpin->setRange(1, 1024);
+    m_mpiRanksSpin->setRange(1, gridlock::core::mpi::kMaxMpiRanks);
     m_mpiArgsEdit = new QLineEdit(card);
     m_mpiArgsEdit->setObjectName(QStringLiteral("mpiArgsEdit"));
     m_mpiArgsEdit->setPlaceholderText(tr("e.g., --oversubscribe --bind-to core"));
