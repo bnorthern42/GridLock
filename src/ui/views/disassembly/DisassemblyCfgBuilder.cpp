@@ -69,7 +69,7 @@ QString normalizeDisassemblyLineText(const QString& rawLine) {
       QStringLiteral("([)>])(callq?|jmpq?|je|jz|jne|jnz|jg|jge|jl|jle|ja|jae|jb|jbe|js|jns|jo|jno|pushq?|popq?|mov[a-z]*|lea[a-z]*|cmp[a-z]*|test[a-z]*|xor[a-z]*|add[a-z]*|sub[a-z]*|retq?)\\b"),
       QRegularExpression::CaseInsensitiveOption);
   static const QRegularExpression bareTargetRe(
-      QStringLiteral("\\b(jmpq?|callq?|je|jz|jne|jnz|jg|jge|jl|jle|ja|jae|jb|jbe|js|jns|jo|jno)\\s+(?!0x)([0-9a-fA-F]{4,16})\\b"),
+      QStringLiteral("\\b(jmpq?|callq?|je|jz|jne|jnz|jg|jge|jl|jle|ja|jae|jb|jbe|js|jns|jo|jno|b(?:\\.[a-z]{2})?|bl|cbn?z|tbn?z)\\s+(?!0x)([0-9a-fA-F]{4,16})\\b"),
       QRegularExpression::CaseInsensitiveOption);
   const auto lm = leadAddrRe.match(rawLine.trimmed());
   if (!lm.hasMatch()) return rawLine;
@@ -304,11 +304,37 @@ DisassemblyCfgBuildResult buildDisassemblyCfg(const QString& asmCode,
   const QStringList lines = asmCode.split('\n');
   static const QRegularExpression targetHexRegex(QStringLiteral("(0x[0-9a-fA-F]+)"));
   static const QRegularExpression ripRegex(QStringLiteral("\\[rip\\s*([+-])\\s*(0x[0-9a-fA-F]+)\\]"));
+  static const QSet<QString> uncondBranches = {
+      QStringLiteral("jmp"),   QStringLiteral("jmpq"),  QStringLiteral("b"),
+      QStringLiteral("br"),    QStringLiteral("braa"),  QStringLiteral("braaz"),
+      QStringLiteral("brab"),  QStringLiteral("brabz")};
   static const QSet<QString> condBranches = {
-      QStringLiteral("je"),  QStringLiteral("jz"),  QStringLiteral("jne"), QStringLiteral("jnz"),
-      QStringLiteral("jg"),  QStringLiteral("jge"), QStringLiteral("jl"),  QStringLiteral("jle"),
-      QStringLiteral("ja"),  QStringLiteral("jae"), QStringLiteral("jb"),  QStringLiteral("jbe"),
-      QStringLiteral("js"),  QStringLiteral("jns"), QStringLiteral("jo"),  QStringLiteral("jno")};
+      QStringLiteral("je"),   QStringLiteral("jz"),   QStringLiteral("jne"),  QStringLiteral("jnz"),
+      QStringLiteral("jg"),   QStringLiteral("jge"),  QStringLiteral("jl"),   QStringLiteral("jle"),
+      QStringLiteral("ja"),   QStringLiteral("jae"),  QStringLiteral("jb"),   QStringLiteral("jbe"),
+      QStringLiteral("js"),   QStringLiteral("jns"),  QStringLiteral("jo"),   QStringLiteral("jno"),
+      QStringLiteral("cbz"),  QStringLiteral("cbnz"), QStringLiteral("tbz"),  QStringLiteral("tbnz"),
+      QStringLiteral("b.eq"), QStringLiteral("b.ne"), QStringLiteral("b.cs"), QStringLiteral("b.hs"),
+      QStringLiteral("b.cc"), QStringLiteral("b.lo"), QStringLiteral("b.mi"), QStringLiteral("b.pl"),
+      QStringLiteral("b.vs"), QStringLiteral("b.vc"), QStringLiteral("b.hi"), QStringLiteral("b.ls"),
+      QStringLiteral("b.ge"), QStringLiteral("b.lt"), QStringLiteral("b.gt"), QStringLiteral("b.le")};
+  static const QSet<QString> callMnemonics = {
+      QStringLiteral("call"),  QStringLiteral("callq"), QStringLiteral("bl"),
+      QStringLiteral("blr"),   QStringLiteral("blraa"), QStringLiteral("blraaz"),
+      QStringLiteral("blrab"), QStringLiteral("blrabz")};
+  static const QSet<QString> retMnemonics = {
+      QStringLiteral("ret"), QStringLiteral("retq"), QStringLiteral("retaa"),
+      QStringLiteral("retab"), QStringLiteral("eret")};
+  auto extractLastHexTarget = [&](const QString& ops) -> uint64_t {
+    uint64_t target = 0ULL;
+    auto it = targetHexRegex.globalMatch(ops);
+    while (it.hasNext()) {
+      bool tok = false;
+      const uint64_t parsed = it.next().captured(1).toULongLong(&tok, 16);
+      if (tok) target = parsed;
+    }
+    return target;
+  };
 
   struct PendingRipXref {
     int instIdx;
@@ -334,28 +360,23 @@ DisassemblyCfgBuildResult buildDisassemblyCfg(const QString& asmCode,
     inst.address = addr;
     inst.rawLine = line.trimmed();
     inst.mnemonic = mnem;
-    if (mnem == QStringLiteral("jmp") || mnem == QStringLiteral("jmpq")) {
+    if (uncondBranches.contains(mnem) || mnem == QStringLiteral("b.al") ||
+        mnem == QStringLiteral("b.nv")) {
       inst.isUnconditionalBranch = true;
     } else if (condBranches.contains(mnem)) {
       inst.isConditionalBranch = true;
-    } else if (mnem == QStringLiteral("ret") || mnem == QStringLiteral("retq")) {
+    } else if (retMnemonics.contains(mnem)) {
       inst.isRet = true;
     }
     if (inst.isUnconditionalBranch || inst.isConditionalBranch) {
-      const auto tMatch = targetHexRegex.match(operands);
-      if (tMatch.hasMatch()) {
-        bool tok = false;
-        const uint64_t target = tMatch.captured(1).toULongLong(&tok, 16);
-        if (tok) inst.targetAddr = target;
-      }
+      inst.targetAddr = extractLastHexTarget(operands);
     }
     out.addrToLine[addr] = i;
     out.lineToAddr[i] = addr;
     instructions.append(inst);
 
-    if (mnem == QStringLiteral("call") || mnem == QStringLiteral("callq")) {
-      const auto tMatch = targetHexRegex.match(operands);
-      const uint64_t toAddr = tMatch.hasMatch() ? tMatch.captured(1).toULongLong(nullptr, 16) : 0ULL;
+    if (callMnemonics.contains(mnem)) {
+      const uint64_t toAddr = extractLastHexTarget(operands);
       const int angOpen = operands.indexOf(QLatin1Char('<'));
       const int angClose = (angOpen >= 0) ? findClosingDisasmSymbolAngle(operands, angOpen) : -1;
       const QString calleeSym =

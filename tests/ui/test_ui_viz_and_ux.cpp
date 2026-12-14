@@ -235,6 +235,8 @@ void TestMainWindowUI::testCommandPaletteFuzzyAndNavigation() {
                  qPrintable(resolvedAsmPath));
         QCOMPARE(gridlock::ui::TutorialDialog::getBreakpointsForFile(QStringLiteral("tutorial/x86_64_asm_demo.s")),
                  (QSet<int>{117, 157, 164}));
+        QCOMPARE(gridlock::ui::TutorialDialog::getBreakpointsForFile(QStringLiteral("tutorial/armv8_asm_demo.s")),
+                 (QSet<int>{114, 154, 161}));
     }
 }
 /** @brief Verifies PointerGraphDialog layered DAG layout, manual drag preservation, incremental multi-root pinning, and dynamic alias splitting/merging. */

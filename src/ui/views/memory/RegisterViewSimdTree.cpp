@@ -77,6 +77,8 @@ void RegisterView::buildSimdTreeToolbarAndTabs(QWidget* layoutHost) {
   m_laneFormatCombo->setObjectName(QStringLiteral("simdLaneFormatCombo"));
   m_laneFormatCombo->addItem(QStringLiteral("f32"), static_cast<int>(SimdLaneFormat::Float32));
   m_laneFormatCombo->addItem(QStringLiteral("f64"), static_cast<int>(SimdLaneFormat::Float64));
+  m_laneFormatCombo->addItem(QStringLiteral("i8"), static_cast<int>(SimdLaneFormat::Int8));
+  m_laneFormatCombo->addItem(QStringLiteral("i16"), static_cast<int>(SimdLaneFormat::Int16));
   m_laneFormatCombo->addItem(QStringLiteral("i32"), static_cast<int>(SimdLaneFormat::Int32));
   m_laneFormatCombo->addItem(QStringLiteral("i64"), static_cast<int>(SimdLaneFormat::Int64));
   m_laneFormatCombo->addItem(QStringLiteral("hex"), static_cast<int>(SimdLaneFormat::Hex));

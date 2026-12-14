@@ -1456,17 +1456,7 @@ if mpif90_prog.found() and gfortran_prog.found()
   )
 endif
 
-if host_machine.cpu_family() == 'x86_64'
-  asm_cc_prog = find_program('gcc', 'clang', 'cc', required: false)
-  if asm_cc_prog.found()
-    custom_target('x86_64_asm_demo_bin',
-      input: 'tutorial/x86_64_asm_demo.s',
-      output: 'x86_64_asm_demo',
-      command: [asm_cc_prog, '-g', '-no-pie', '@INPUT@', '-o', '@OUTPUT@'],
-      build_by_default: true,
-    )
-  endif
-endif
+subdir('tutorial')
 
 # ---------------------------------------------------------------------------
 # Manual user-initiated sanitizer stress-soak targets (excluded from default
