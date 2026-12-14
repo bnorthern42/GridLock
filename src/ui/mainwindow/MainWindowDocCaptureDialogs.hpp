@@ -459,7 +459,7 @@ inline bool captureStandaloneDialogsAndTools(MainWindow* mw, const QDir& dir, co
       }
       QApplication::processEvents();
       if (!saveSpotlight(QStringLiteral("merged_parallel_stack_tree"), dockW, 6)) return false;
-      mw->resizeDocks({dockW}, {std::max(prevW, 310)}, Qt::Horizontal);
+      mw->resizeDocks({dockW}, {(std::max)(prevW, 310)}, Qt::Horizontal);
     }
     csDock->setMergedMode(false);
   }

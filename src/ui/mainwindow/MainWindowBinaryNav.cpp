@@ -193,13 +193,13 @@ protected:
         const int n = static_cast<int>(m_segments.size());
         if (n <= 0) { QWidget::keyPressEvent(ev); return; }
         if (ev->key() == Qt::Key_Left) {
-            setFocusedSegment((std::max(0, m_focusedIndex) + n - 1) % n);
+            setFocusedSegment(((std::max)(0, m_focusedIndex) + n - 1) % n);
             update();
             ev->accept();
             return;
         }
         if (ev->key() == Qt::Key_Right) {
-            setFocusedSegment((std::max(0, m_focusedIndex) + 1) % n);
+            setFocusedSegment(((std::max)(0, m_focusedIndex) + 1) % n);
             update();
             ev->accept();
             return;

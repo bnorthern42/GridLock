@@ -414,7 +414,7 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
       epDlg.setTargetInputText(QStringLiteral("tutorial/deadlock_ring.cpp:34"));
       epDlg.setConditionText(QStringLiteral("rank == 0 && iter > 10"));
       epDlg.adjustSize();
-      epDlg.resize(std::max(760, epDlg.width()), epDlg.height());
+      epDlg.resize((std::max)(760, epDlg.width()), epDlg.height());
       epDlg.show();
       QApplication::processEvents();
       if (!frameStandaloneDialogHiDpi(epDlg.grab(), canvasBg, accent, isDark, 1520)

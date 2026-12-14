@@ -31,6 +31,9 @@
 #include "../../core/execution_control/EventPointRegistry.hpp"
 #include "../../core/hpc/analysis/DeadlockAnalyzer.hpp"
 #include "../../core/hpc/analysis/MpiCollectiveAnalyzer.hpp"
+#include "../docks/CallStackDockWidget.hpp"
+#include "../docks/VariablesDockWidget.hpp"
+#include "../../core/analyzers/HybridMpiOmpAnalyzer.hpp"
 #include "../../core/hpc/analysis/MpiQueueAnalyzer.hpp"
 #include "../../core/hpc/dwarf/DwarfStructLayoutAnalyzer.hpp"
 #include "../../core/hpc/memory/MemoryDiffer.hpp"
@@ -509,10 +512,18 @@ QWidget* MainWindow::buildLazyOpenMpInspectorWidget() {
   if (m_openMpInspectorWidget) return m_openMpInspectorWidget;
   m_openMpInspectorWidget = new OpenMpInspectorWidget(m_bottomTabs);
   m_openMpInspectorWidget->setObjectName(QStringLiteral("OpenMpInspectorWidget"));
-  auto focusOpenMpThread = [this](int debuggerThreadId, const QString& file, int line, quint64 addr) {
-    if (m_coordinator && debuggerThreadId > 0) m_coordinator->selectStackFrame(m_focusedRank, debuggerThreadId, 0);
-    if (!file.isEmpty() && QFileInfo::exists(file) && line > 0) (void)openFileAtLine(file, line);
-    if (m_disassemblyView && addr != 0ULL) m_disassemblyView->setCurrentAddress(addr);
+  const QPointer<MainWindow> self(this);
+  auto focusOpenMpThread = [self](int debuggerThreadId, const QString& file, int line, quint64 addr) {
+    if (!self) return;
+    if (self->m_coordinator && debuggerThreadId > 0) {
+      self->m_coordinator->selectStackFrame(self->m_focusedRank, debuggerThreadId, 0);
+    }
+    const QString badge = gridlock::core::analyzers::HybridMpiOmpAnalyzer::formatCorrelationBadge(
+        self->m_focusedRank, 1, (std::max)(0, debuggerThreadId - 1));
+    if (self->m_callStackDockWidget) self->m_callStackDockWidget->setHybridContextLabel(badge);
+    if (self->m_variablesDockWidget) self->m_variablesDockWidget->setHybridContextBadge(badge);
+    if (!file.isEmpty() && QFileInfo::exists(file) && line > 0) (void)self->openFileAtLine(file, line);
+    if (self->m_disassemblyView && addr != 0ULL) self->m_disassemblyView->setCurrentAddress(addr);
   };
   connect(m_openMpInspectorWidget, &OpenMpInspectorWidget::focusThreadRequested, this, focusOpenMpThread);
   connect(m_openMpInspectorWidget, &OpenMpInspectorWidget::jumpToStragglerRequested, this, focusOpenMpThread);

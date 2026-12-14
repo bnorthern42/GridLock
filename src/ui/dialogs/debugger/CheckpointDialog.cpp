@@ -4,6 +4,7 @@
  */
 
 #include "CheckpointDialog.hpp"
+#include "../../../core/mpi/MpiLimits.hpp"
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -219,7 +220,7 @@ void CheckpointDialog::setupUi() {
   auto* rankLbl = new QLabel(tr("Rank:"), this);
   m_rankSpin = new QSpinBox(this);
   m_rankSpin->setObjectName(QStringLiteral("checkpointRankSpin"));
-  m_rankSpin->setRange(0, 4096);
+  m_rankSpin->setRange(0, gridlock::core::mpi::kMaxMpiRanks - 1);
   m_rankSpin->setValue(0);
   connect(m_rankSpin, qOverload<int>(&QSpinBox::valueChanged), this, [this](int r) { setFocusedRank(r); });
 

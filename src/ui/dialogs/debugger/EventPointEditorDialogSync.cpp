@@ -5,6 +5,7 @@
  */
 
 #include "EventPointEditorDialog.hpp"
+#include "../../../core/mpi/MpiLimits.hpp"
 #include "../../../core/managers/BreakpointManager.hpp"
 
 #include <QClipboard>
@@ -39,7 +40,7 @@ void parseFileLineSpec(const QString& raw, QString* outFile, int* outLine, QStri
 
 QVector<int> EventPointEditorDialog::expandRankTargets(const TriggerScope& scope,
                                                        const IBackendCoordinator* coordinator) {
-  constexpr int64_t kMaxExpandedRankSpan = 4096;
+  constexpr int64_t kMaxExpandedRankSpan = gridlock::core::mpi::kMaxMpiRanks;
   const int procCount = coordinator ? coordinator->processCount() : 0;
   switch (scope.kind) {
     case TriggerScopeKind::AllRanks:

@@ -188,20 +188,21 @@ void MainWindow::setupDocks() {
           [this](const QString& expr, const QString&, const QString& val, const QString& typ) { openPointerGraphVisualizer(expr, val, typ); });
   connect(m_variablesDockWidget, &VariablesDockWidget::inspectStructLayoutRequested, this,
           [this](const QString& typeName) { openStructLayoutInspector(typeName); });
+  const QPointer<MainWindow> selfOmpDiff(this);
   connect(m_variablesDockWidget, &VariablesDockWidget::trackAcrossOmpTeamThreadsRequested, this,
-          [this](const QString& expr) {
-            if (!m_differentialGrid || expr.trimmed().isEmpty()) return;
-            const int rank = m_variablesDockWidget ? m_variablesDockWidget->currentRankId() : 0;
+          [selfOmpDiff](const QString& expr) {
+            if (!selfOmpDiff || !selfOmpDiff->m_differentialGrid || expr.trimmed().isEmpty()) return;
+            const int rank = selfOmpDiff->m_variablesDockWidget ? selfOmpDiff->m_variablesDockWidget->currentRankId() : 0;
             int threads = 4;
-            if (m_openMpInspectorWidget) {
-              const auto& snap = m_openMpInspectorWidget->currentSnapshot();
+            if (selfOmpDiff->m_openMpInspectorWidget) {
+              const auto& snap = selfOmpDiff->m_openMpInspectorWidget->currentSnapshot();
               if (!snap.regions.isEmpty() && !snap.regions.first().teams.isEmpty()) {
                 threads = (std::max)(1, static_cast<int>(snap.regions.first().teams.first().threads.size()));
               }
             }
-            m_differentialGrid->setOpenMpTeamThreadMode(rank, 1, threads);
-            m_differentialGrid->addVariableColumn(expr);
-            if (auto* watchDock = findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"))) {
+            selfOmpDiff->m_differentialGrid->setOpenMpTeamThreadMode(rank, 1, threads);
+            selfOmpDiff->m_differentialGrid->addVariableColumn(expr);
+            if (auto* watchDock = selfOmpDiff->findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"))) {
               watchDock->setVisible(true);
               watchDock->raise();
             }

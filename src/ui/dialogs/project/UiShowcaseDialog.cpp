@@ -4,6 +4,7 @@
  */
 
 #include "UiShowcaseDialog.hpp"
+#include "../../../core/mpi/MpiLimits.hpp"
 
 #include "../../../core/managers/ThemeManager.hpp"
 
@@ -307,7 +308,7 @@ QWidget *UiShowcaseDialog::createInputsCard(QWidget *parent) {
   auto *dialectCombo = new QComboBox(card);
   dialectCombo->addItems({tr("OpenMPI"), tr("MPICH / Hydra"), tr("Custom Flags")});
   auto *ranksSpin = new QSpinBox(card);
-  ranksSpin->setRange(1, 1024);
+  ranksSpin->setRange(1, gridlock::core::mpi::kMaxMpiRanks);
   ranksSpin->setValue(16);
   comboSpinRow->addWidget(dialectCombo, 1);
   comboSpinRow->addWidget(ranksSpin);
