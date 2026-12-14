@@ -131,11 +131,16 @@ Browse the full [Screenshot Gallery](docs/Gallery.md) and [Preferences Reference
 | :--- | :--- | :--- |
 | **C** | First-class | GCC, Clang, Intel `icx`; multi-rank MPI debugging, `T[N]` introspection, row-major array plotting, and pointer graphs. |
 | **C++** | First-class | GCC, Clang, Intel `icpx`; STL introspection (`std::array`, `std::vector`, `std::span`, `std::valarray`), `libstdc++` pretty-printers, and `clangd` LSP. |
-| **Fortran** | First-class | GFortran, Intel `ifx`; automatic frame detection, 1-based inclusive slicing (`arr(1:16)`, `mat(2:5, 1:4)`), bounds parsing, and column-major heatmaps ([Fortran + OpenMP Tutorial](docs/Tutorial-Fortran-OpenMP.md)). |
+| **Fortran** | First-class | GFortran, Intel `ifx`, NVIDIA `nvfortran`, Cray `ftn`; `fortls` LSP (`F77`–`F2018`), `FortranArrayDescriptorResolver` (`gfortran` element-stride & `ifx`/`CFI_cdesc_t` byte-stride decoding with custom `lbound`), 1-based inclusive slicing (`arr(1:16)`, `mat(2:5, 1:4)`), and column-major heatmaps ([Fortran + OpenMP Tutorial](docs/Tutorial-Fortran-OpenMP.md)). |
 | **Assembly (`x86_64`, `i386`, `AArch64`, `ARM`)** | First-class | GCC/Clang/GNU `as`; single-file `.s`/`.S`/`.asm` builds (`-g -no-pie`, automatic `-nostartfiles` for `_start`, `mpicc -g` for MPI assembly, assembler diagnostics), automatic `Disassembly`/`Registers`/`MemView ($rsp/$sp)` focus, instruction-level stepping (`stepi`/`nexti`), and `[Registers & ELF Symbols]` inspection in **Variables** ([x86-64 Assembly Tutorial](docs/Tutorials-Walkthrough.md#tutorial-9-x86-64-assembly-registers--stack-inspection-tutorialx86_64_asm_demos)). |
 | **Rust, Zig, Odin** | Experimental | Standard DWARF debugging via `rustc`/`cargo` (`rsmpi`), `zig build -Doptimize=Debug -fllvm`, and `odin build . -debug`. |
 
-**Backends & Platforms:** GDB `10+` (`GDB/MI3`), `cuda-gdb`, `rocgdb`, LLDB (`lldb-dap`); OpenMPI, MPICH, and OpenMP; native Linux Wayland, X11, and `--headless` offscreen mode.
+**Backends & Platforms:** GDB `10+` (`GDB/MI3`), `cuda-gdb`, `rocgdb`, LLDB (`lldb-dap`); OpenMPI, MPICH, and OpenMP; native Linux `x86_64` and `aarch64` (Wayland, X11, and `--batch` / `--mcp-stdio` headless modes).
+
+**Verified Hardware Testbenches (Brad Northern / `@bnorthern42`):**
+* **`x86_64` Workstation:** AMD Ryzen 9 5900XT CPU and AMD Radeon RX 7700 XT GPU (including preliminary ROCm compatibility testing).
+* **`aarch64` Single-Board Computer:** Orange Pi 4 Pro / [Orange Pi 4 LTS](http://www.orangepi.org/html/hardWare/computerAndMicrocontrollers/details/orange-pi-4-LTS.html) (6 GB RAM) running Debian Bookworm (`aarch64`, Linux `5.15.147-sun60iw2`) — native runtime parity, AArch64 GPR/NEON/`FPCR`/`FPSR` decoding, Capstone AArch64 CFG, `tutorial/armv8_asm_demo.s`, native `arm64` `.deb`, `aarch64` AppImage, and `aarch64` Tutorials AppImage builds (alongside QEMU AArch64).
+* **RISC-V (`riscv64`) Policy:** Not currently on the official release roadmap, but may be added upon community request if enough users ask for it. GitHub Actions does not provide hosted `riscv64` runners; while local **StarFive VisionFive 2** hardware is available on-hand for testing, an official release carries board- and distro-specific packaging/runtime caveats—please specify the desired artifact type (`.deb`, AppImage, or source/tarball build) when opening a request.
 
 ---
 
@@ -178,6 +183,7 @@ All pages in `docs/` are mirrored automatically to the [GridLock GitHub Wiki](ht
 * [ARMv8-A (AArch64) Assembly Reference](docs/reference/asm-armv8.md)
 
 ### Customization, Architecture & Plugins
+* [CLI Batch Mode, MCP Server & Automation](docs/CLI-and-Automation.md)
 * [Configuration and Customization](docs/Configuration-and-Customization.md)
 * [Preferences Reference (`Ctrl+,`)](docs/Preferences.md)
 * [TOML Configuration Reference](docs/TOML-Configuration-Reference.md)

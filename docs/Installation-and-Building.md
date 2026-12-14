@@ -14,9 +14,12 @@ Each release on [GitHub Releases](https://github.com/bnorthern42/GridLock/releas
 
 ### Building Native ARM64 (`.deb` & `aarch64` AppImage)
 
-On an `aarch64` Linux host (for example, Debian Bookworm/Trixie on Orange Pi 4 Pro or Raspberry Pi 5):
+On an `aarch64` Linux host (for example, Debian Bookworm/Trixie on Orange Pi 4 Pro or Raspberry Pi 5), use `-j2` or `-j3` on 6 GB single-board computers to stay comfortably within physical RAM during parallel C++23 compilation:
 
 ```bash
+# 0. Compile cleanly within 6 GB RAM
+meson compile -C builddir -j 2
+
 # 1. Build Debian arm64 package (.deb + .sha256)
 ./scripts/build_deb.sh --build-dir builddir --out-dir dist
 
@@ -26,6 +29,17 @@ BUILD_JOBS=2 ./scripts/build_appimage.sh --output-dir dist
 # 3. Smoke-test headless version and batch CLI
 QT_QPA_PLATFORM=offscreen ./dist/GridLock-*-aarch64.AppImage --appimage-extract-and-run --version
 ```
+
+### Verified Hardware Testbenches
+
+GridLock's `x86_64` and native `aarch64` builds, runtime features, and packaging scripts are verified directly on physical hardware (in addition to CI and QEMU AArch64):
+
+* **`x86_64` Workstation Testbench (Brad Northern / `@bnorthern42`):** AMD Ryzen 9 5900XT CPU and AMD Radeon RX 7700 XT GPU (also used for preliminary ROCm compatibility testing).
+* **`aarch64` Single-Board Computer (Brad Northern / `@bnorthern42`):** Orange Pi 4 Pro / [Orange Pi 4 LTS](http://www.orangepi.org/html/hardWare/computerAndMicrocontrollers/details/orange-pi-4-LTS.html) (6 GB RAM) running Debian Bookworm (`aarch64`) on Linux `5.15.147-sun60iw2` — verified for native runtime parity, AArch64 GPR/NEON/`FPCR`/`FPSR` register decoding, Capstone AArch64 CFG, `tutorial/armv8_asm_demo.s`, native `arm64` `.deb`, `aarch64` AppImage, and `aarch64` Tutorials AppImage builds (alongside QEMU AArch64).
+
+### RISC-V (`riscv64`) Community-Request Policy
+
+**RISC-V (`riscv64`)** is **not currently on the official release roadmap**, though support may be added if enough community members request it. GitHub Actions does not provide hosted `riscv64` runners; while local **StarFive VisionFive 2** hardware is available on-hand (**Brad Northern / `@bnorthern42`**) for testing, bringing up an official `riscv64` release carries board- and distro-specific packaging and runtime caveats. If you would like `riscv64` support, please open an issue specifying which package artifact type you need (for example, `.deb`, AppImage, or source/tarball build).
 
 ### Running the AppImage
 
@@ -61,18 +75,22 @@ sudo pacman -S --needed \
   openmpi gdb lldb binutils elfutils man-db zeal patchelf xcb-util-cursor
 ```
 
-### Ubuntu 24.04+ / Debian Trixie (`apt`)
+### Ubuntu 24.04+ / Debian Bookworm & Trixie (`x86_64` & `aarch64` `apt`)
 
 ```bash
 sudo apt update
 sudo apt install -y \
-  build-essential g++ clang clangd cmake meson ninja-build pkg-config git \
-  qt6-base-dev qt6-base-dev-tools qt6-tools-dev qt6-tools-dev-tools \
-  qt6-declarative-dev qt6-wayland qt6-wayland-dev \
-  libqt6sql6-sqlite libqt6svg6-dev libqtermwidget6-dev libsqlite3-dev libluajit-5.1-dev \
-  openmpi-bin libopenmpi-dev gdb gdb-multiarch lldb llvm binutils elfutils libdw-dev \
-  libxcb-cursor0 libxcb-cursor-dev patchelf man-db
+  build-essential g++ gfortran clang clangd cmake meson ninja-build pkg-config git \
+  qt6-base-dev qt6-base-dev-tools qt6-declarative-dev qt6-svg-dev qt6-tools-dev qt6-tools-dev-tools \
+  qt6-wayland qt6-wayland-dev libgl1-mesa-dev \
+  libqt6sql6-sqlite libqtermwidget6-dev libsqlite3-dev libluajit-5.1-dev \
+  openmpi-bin libopenmpi-dev gdb gdb-multiarch lldb llvm binutils elfutils \
+  libcapstone-dev libdw-dev libelf-dev libhwloc-dev \
+  libxcb-cursor0 libxcb-cursor-dev dpkg-dev fakeroot patchelf libfuse2 zsync xvfb man-db
 ```
+
+> [!NOTE]
+> On **Debian Bookworm (`aarch64`)**, `qt6-svg-dev` may be provided as `libqt6svg6-dev`, and Meson `>= 1.3.0` can be run from a Python virtualenv or pure-Python tarball if the distro package is `1.0.x`. On 6 GB ARM64 SBCs, pass `-j 2` or `-j 3` to `meson compile -C builddir` to avoid memory pressure.
 
 > [!NOTE]
 > **`qtermwidget6` on Older Debian/Ubuntu Releases**: If `libqtermwidget6-dev` is not in your APT repositories, build `lxqt-build-tools` (`2.0.0`) and `qtermwidget` (`2.0.1`) from source with `-DCMAKE_INSTALL_PREFIX=/usr` (see `.github/workflows/release.yml` for exact commands).

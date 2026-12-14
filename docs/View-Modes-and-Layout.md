@@ -34,6 +34,23 @@ GridLock manages the central source editor (`EditorTabManager` / `SourceCodeView
 
 ---
 
+## Suckless ZEN Editing Mode (`Ctrl+Alt+Z`)
+
+**ZEN Editing Mode** (`View -> ZEN Editing Mode`, `Ctrl+Alt+Z`, or Command Palette `View: Toggle ZEN Editing Mode`) enforces a pure distraction-free **`EditorViewMode::SourceOnly`** canvas:
+
+- **Complete Pre-ZEN Snapshot & Pure Source-Only Canvas:** Entering ZEN Mode saves the active `EditorViewMode`, window/dock state, toolbar/menu/status visibility, and `bottomDockContainer` / `bottomToolWindowRail` visibility, then switches strictly to `SourceOnly` and hides `DISASM`/CFG/Decompiler panes, all side/floating docks, the bottom workspace & activity rail, toolbars, menu bar, and status bar so the source editor fills 100% of the viewport.
+- **Mid-ZEN Layout Guard & Vim-Safe Exit:** Background perspective or view-mode switches cannot re-open `DISASM` or bottom panels while ZEN Mode is active. Pressing **`Ctrl+Alt+Z`** or **`Escape`** (when not dismissing an inline Find bar, Vim Ex command bar, or Vim Insert/Visual sub-mode) restores the exact pre-ZEN `EditorViewMode`, splitter ratios, docks, and toolbars.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/zen-mode-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/zen-mode-light.png">
+  <img alt="GridLock Suckless ZEN Editing Mode showing pure source-only layout" src="screenshots/zen-mode-dark.png">
+</picture>
+
+- **Live `Preferences -> Docks & Panels` Sync & Terminal Shell Persistence:** Opening **Preferences -> Docks & Panels** synchronizes every toggle button directly from `MainWindow`'s live visible docks and bottom-rail tabs (ensuring hidden or tab-obscured docks never report false positives), and **Preferences -> Terminal** persists your chosen login shell (`zsh`, `/usr/bin/zsh`, `bash`, etc.) cleanly across restarts.
+
+---
+
 ## Related Guides
 
 - [User Manual: UI and Debugging](User-Manual-UI-and-Debugging)
