@@ -9,6 +9,7 @@
 #include "CollectiveAlignmentWidget.hpp"
 #include "MpiMessageQueueWidget.hpp"
 #include "MpiNetworkLogWidget.hpp"
+#include "MpiRmaAuditWidget.hpp"
 #include "../OpenMpInspectorWidget.hpp"
 #include <QAbstractItemView>
 #include <QButtonGroup>
@@ -69,6 +70,8 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
                                       tr("Inspect MPI collective alignment across active ranks"), false);
     m_messageQueuesModeBtn = makeModeBtn(tr("Message Queues"), QStringLiteral("mpiModeMessageQueuesBtn"),
                                          tr("Inspect posted receives, pending sends, and unexpected MPI messages"), false);
+    m_rmaModeBtn = makeModeBtn(tr("RMA & Requests"), QStringLiteral("mpiModeRmaBtn"),
+                               tr("Inspect MPI-3/4 RMA windows, epochs, persistent and partitioned request audits"), false);
     modeRow->addStretch(1);
 
     auto* modeGroup = new QButtonGroup(this);
@@ -78,6 +81,7 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
     modeGroup->addButton(m_openMpModeBtn, 2);
     modeGroup->addButton(m_collectiveModeBtn, 3);
     modeGroup->addButton(m_messageQueuesModeBtn, 4);
+    modeGroup->addButton(m_rmaModeBtn, 5);
 
     auto* statusRowWidget = new QWidget(headerBar);
     statusRowWidget->setObjectName(QStringLiteral("mpiDiagnosticsStatusRow"));
@@ -160,12 +164,14 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
     m_openMpPlaceholder->setObjectName(QStringLiteral("LazyOpenMpSubViewPlaceholder"));
     m_collectiveAlignmentWidget = new CollectiveAlignmentWidget(this);
     m_messageQueueWidget = new MpiMessageQueueWidget(this);
+    m_rmaAuditWidget = new MpiRmaAuditWidget(this);
 
     m_tabWidget->addTab(analyzerPage, "Deadlock Analyzer");
     m_tabWidget->addTab(m_networkLogWidget, "Network Log");
     m_tabWidget->addTab(m_openMpPlaceholder, QStringLiteral("OpenMP Inspector"));
     m_tabWidget->addTab(m_collectiveAlignmentWidget, QStringLiteral("Collective Alignment"));
     m_tabWidget->addTab(m_messageQueueWidget, QStringLiteral("MPI Message Queues"));
+    m_tabWidget->addTab(m_rmaAuditWidget, QStringLiteral("RMA & Requests"));
     if (m_tabWidget->tabBar()) m_tabWidget->tabBar()->hide();
     layout->addWidget(headerBar);
     layout->addWidget(m_tabWidget, 1);
@@ -175,6 +181,8 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
     connect(m_openMpModeBtn, &QPushButton::clicked, this, [this]() { setActiveSubView(DiagnosticsSubView::OpenMpInspector); });
     connect(m_collectiveModeBtn, &QPushButton::clicked, this, [this]() { setActiveSubView(DiagnosticsSubView::CollectiveAlignment); });
     connect(m_messageQueuesModeBtn, &QPushButton::clicked, this, [this]() { setActiveSubView(DiagnosticsSubView::MessageQueues); });
+    connect(m_rmaModeBtn, &QPushButton::clicked, this, [this]() { setActiveSubView(DiagnosticsSubView::RmaAndRequests); });
+    connect(m_rmaAuditWidget, &MpiRmaAuditWidget::jumpToRankRequested, this, &MpiDiagnosticsWidget::jumpToFrameRequested);
     connect(m_tabWidget, &QTabWidget::currentChanged, this, [this](int idx) {
         const auto view = static_cast<DiagnosticsSubView>(idx);
         if (m_analyzerModeBtn) m_analyzerModeBtn->setChecked(view == DiagnosticsSubView::DeadlockAnalyzer);
@@ -182,9 +190,11 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
         if (m_openMpModeBtn) m_openMpModeBtn->setChecked(view == DiagnosticsSubView::OpenMpInspector);
         if (m_collectiveModeBtn) m_collectiveModeBtn->setChecked(view == DiagnosticsSubView::CollectiveAlignment);
         if (m_messageQueuesModeBtn) m_messageQueuesModeBtn->setChecked(view == DiagnosticsSubView::MessageQueues);
+        if (m_rmaModeBtn) m_rmaModeBtn->setChecked(view == DiagnosticsSubView::RmaAndRequests);
         if (m_filterEdit) {
             const bool showFilter = (view == DiagnosticsSubView::DeadlockAnalyzer ||
-                                     view == DiagnosticsSubView::MessageQueues);
+                                     view == DiagnosticsSubView::MessageQueues ||
+                                     view == DiagnosticsSubView::RmaAndRequests);
             m_filterEdit->setVisible(showFilter);
         }
     });
@@ -275,6 +285,10 @@ void MpiDiagnosticsWidget::setActiveSubView(DiagnosticsSubView view) {
             if (m_messageQueueWidget) m_tabWidget->setCurrentWidget(m_messageQueueWidget);
             else m_tabWidget->setCurrentIndex(4);
             break;
+        case DiagnosticsSubView::RmaAndRequests:
+            if (m_rmaAuditWidget) m_tabWidget->setCurrentWidget(m_rmaAuditWidget);
+            else m_tabWidget->setCurrentIndex(5);
+            break;
     }
 }
 
@@ -285,8 +299,13 @@ MpiDiagnosticsWidget::DiagnosticsSubView MpiDiagnosticsWidget::activeSubView() c
         case 2: return DiagnosticsSubView::OpenMpInspector;
         case 3: return DiagnosticsSubView::CollectiveAlignment;
         case 4: return DiagnosticsSubView::MessageQueues;
+        case 5: return DiagnosticsSubView::RmaAndRequests;
         default: return DiagnosticsSubView::DeadlockAnalyzer;
     }
+}
+
+void MpiDiagnosticsWidget::updateRmaReport(const gridlock::core::mpi::MpiRmaAuditReport& report) {
+    if (m_rmaAuditWidget) m_rmaAuditWidget->updateReport(report);
 }
 
 void MpiDiagnosticsWidget::showOpenMpInspector() {
@@ -400,6 +419,7 @@ void MpiDiagnosticsWidget::reloadStyle() {
     if (m_openMpInspectorWidget) m_openMpInspectorWidget->reloadStyle();
     if (m_collectiveAlignmentWidget) m_collectiveAlignmentWidget->reloadStyle();
     if (m_messageQueueWidget) m_messageQueueWidget->reloadStyle();
+    if (m_rmaAuditWidget) m_rmaAuditWidget->reloadStyle();
 }
 
 void MpiDiagnosticsWidget::clear() {
@@ -408,6 +428,7 @@ void MpiDiagnosticsWidget::clear() {
     if (m_deadlockList) m_deadlockList->clear();
     if (m_rankWaitTable) m_rankWaitTable->setRowCount(0);
     if (m_messageQueueWidget) m_messageQueueWidget->clear();
+    if (m_rmaAuditWidget) m_rmaAuditWidget->clear();
     if (m_statusBadge) {
         m_statusBadge->setText(QStringLiteral("STATUS: NO CYCLE"));
         applyStatusBadgeStyle(false);
@@ -607,6 +628,7 @@ void MpiDiagnosticsWidget::updateRankStateRow(int rankId, const QString& stateTe
 
 void MpiDiagnosticsWidget::filterRankTable(const QString& filterText) {
     if (m_messageQueueWidget) m_messageQueueWidget->applyTextFilter(filterText);
+    if (m_rmaAuditWidget) m_rmaAuditWidget->setFilterText(filterText);
     if (!m_rankWaitTable) return;
     const QString q = filterText.trimmed();
     for (int row = 0; row < m_rankWaitTable->rowCount(); ++row) {

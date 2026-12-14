@@ -26,6 +26,9 @@
 #include "../../src/ui/views/memory/MemView.hpp"
 #include "../../src/ui/views/memory/RegisterView.hpp"
 #include "../../src/ui/views/mpi/ServerRackView.hpp"
+#include "../../src/core/mpi/MpiRmaTracker.hpp"
+#include "../../src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp"
+#include "../../src/ui/widgets/mpi/MpiRmaAuditWidget.hpp"
 #include "../../src/ui/widgets/OpenMpInspectorWidget.hpp"
 #include "../../src/ui/widgets/openmp/OpenMpTaskWidget.hpp"
 #include "../../src/ui/widgets/explorer/FileIconProvider.hpp"
@@ -865,4 +868,68 @@ void TestMainWindowUI::testOpenMpTaskDependGraphAndCpuNumaAffinity() {
     QCOMPARE(taskTree->topLevelItemCount(), 0);
     QVERIFY(graphView->isHidden());
     QVERIFY(!ompUi.affinityReport().hasAffinityData);
+}
+
+void TestMainWindowUI::testMpiRmaEpochsAndPersistentRequestAudit() {
+    using namespace gridlock::core::mpi;
+    using namespace gridlock::ui;
+
+    MpiDiagnosticsWidget diag;
+    diag.resize(920, 320);
+    diag.show();
+    QApplication::processEvents();
+
+    auto* rmaBtn = diag.findChild<QPushButton*>(QStringLiteral("mpiModeRmaBtn"));
+    QVERIFY(rmaBtn != nullptr);
+    QVERIFY(rmaBtn->focusPolicy() != Qt::NoFocus);
+    rmaBtn->click();
+    QApplication::processEvents();
+    QCOMPARE(diag.activeSubView(), MpiDiagnosticsWidget::DiagnosticsSubView::RmaAndRequests);
+
+    MpiRmaTracker tracker;
+    constexpr uint64_t kWin = 0x66001000ULL;
+    tracker.recordWindowCreate(0, kWin, MpiWinCreateKind::Allocate, 4096, 8,
+                               QStringLiteral("MPI_COMM_WORLD"), QStringLiteral("win#halo"));
+    tracker.recordWindowCreate(1, kWin, MpiWinCreateKind::Allocate, 4096, 8,
+                               QStringLiteral("MPI_COMM_WORLD"), QStringLiteral("win#halo"));
+    tracker.recordWindowEpoch(0, kWin, MpiRmaEpochKind::Lock, true, 2, false);
+    tracker.recordWindowEpoch(1, kWin, MpiRmaEpochKind::Lock, true, 2, false);
+    tracker.recordRmaOp(0, kWin, MpiRmaOpKind::Put, 2, 0, 64, QStringLiteral("put_a"));
+    tracker.recordRmaOp(1, kWin, MpiRmaOpKind::Put, 2, 16, 64, QStringLiteral("put_b"));
+
+    constexpr uint64_t kPsend = 0x7fff9000ULL;
+    tracker.recordPersistentInit(0, kPsend, MpiPersistentKind::PartitionedSend, 1, 77, 2048, 4);
+    tracker.recordPersistentStart(0, kPsend);
+    tracker.recordPersistentStart(0, kPsend);  // Double-start!
+
+    const MpiRmaAuditReport report = tracker.buildReport();
+    diag.updateRmaReport(report);
+    QApplication::processEvents();
+
+    MpiRmaAuditWidget* rmaUi = diag.rmaAuditWidget();
+    QVERIFY(rmaUi != nullptr);
+    QCOMPARE(rmaUi->windowRowCount(), 2);
+    QCOMPARE(rmaUi->persistentRowCount(), 1);
+    QVERIFY2(rmaUi->findingRowCount() >= 3,
+             qPrintable(QStringLiteral("Expected MissingWinFlush + ConflictingConcurrentPut + PersistentDoubleStart, got %1")
+                            .arg(rmaUi->findingRowCount())));
+
+    int jumpedRank = -1;
+    QObject::connect(&diag, &MpiDiagnosticsWidget::jumpToFrameRequested, &diag,
+                     [&](int r) { jumpedRank = r; });
+    emit rmaUi->findingsTable()->cellActivated(0, 0);
+    QCOMPARE(jumpedRank, 0);
+
+    // Filter narrows tables cleanly.
+    rmaUi->setFilterText(QStringLiteral("Double-Start"));
+    int visibleFindings = 0;
+    for (int r = 0; r < rmaUi->findingsTable()->rowCount(); ++r) {
+        if (!rmaUi->findingsTable()->isRowHidden(r)) ++visibleFindings;
+    }
+    QCOMPARE(visibleFindings, 1);
+
+    diag.clear();
+    QCOMPARE(rmaUi->windowRowCount(), 0);
+    QCOMPARE(rmaUi->persistentRowCount(), 0);
+    QCOMPARE(rmaUi->findingRowCount(), 0);
 }

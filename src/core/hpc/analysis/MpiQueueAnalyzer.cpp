@@ -362,6 +362,7 @@ bool MpiQueueAnalyzer::ingestSharedMemorySession(const QString& shmPrefix, int m
     PerRankQueueState state;
     state.finalizingFlagged = (copy.in_finalize != 0u);
     m_datatypeRegistry.ingestRankShmDtypes(r, copy);
+    m_rmaTracker.ingestRankShm(r, copy);
     const uint32_t limit = (std::min)(copy.slot_count, static_cast<uint32_t>(GRIDLOCK_PMPI_MAX_SLOTS));
     const auto boundedUtf8 = [](const char* buf, size_t maxLen) {
       return QString::fromUtf8(buf, static_cast<qsizetype>(::strnlen(buf, maxLen)));
@@ -856,6 +857,8 @@ void MpiQueueAnalyzer::recomputeAnalysis() {
                                 f.summary});
   }
 
+  snap.rmaReport = m_rmaTracker.buildReport();
+
   m_cachedSnapshot = std::move(snap);
   emit queuesUpdated();
 }
@@ -889,6 +892,7 @@ void MpiQueueAnalyzer::clear() {
   m_pendingMpirEvalTokens.clear();
   m_rankStates.clear();
   m_datatypeRegistry.clear();
+  m_rmaTracker.clear();
   m_dwarfReaders.clear();
   m_callsiteCache.clear();
   m_cachedSnapshot = {};

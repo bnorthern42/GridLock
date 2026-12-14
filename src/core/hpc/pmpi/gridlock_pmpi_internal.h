@@ -28,5 +28,7 @@ uint32_t gridlock_pmpi_format_dtype_signature_locked(MPI_Datatype dt, char* out_
 uint32_t gridlock_pmpi_capture_preview_bytes(const void* buf, int count, MPI_Datatype datatype,
                                              uint8_t* out_buf, uint32_t out_cap);
 void gridlock_pmpi_reset_comm_coll_seq_locked(uint64_t comm_handle);
+void gridlock_pmpi_on_request_completed_locked(gridlock_pmpi_rank_shm_t* shm, uint64_t req_ptr);
+void gridlock_pmpi_on_finalize_rma_locked(gridlock_pmpi_rank_shm_t* shm);
 
 #endif /* GRIDLOCK_PMPI_INTERNAL_H */

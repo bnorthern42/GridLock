@@ -22,12 +22,16 @@
 
 namespace gridlock::core {
 struct DeadlockInfo;
+namespace mpi {
+struct MpiRmaAuditReport;
+}
 }
 
 namespace gridlock::ui {
 class CollectiveAlignmentWidget;
 class MpiMessageQueueWidget;
 class MpiNetworkLogWidget;
+class MpiRmaAuditWidget;
 class OpenMpInspectorWidget;
 
 /**
@@ -45,6 +49,7 @@ public:
         OpenMpInspector = 2,
         CollectiveAlignment = 3,
         MessageQueues = 4,
+        RmaAndRequests = 5,
     };
 
     /** @brief Strongly typed rank wait-state badges rendered in MpiDiagnosticsWidget. */
@@ -143,6 +148,12 @@ public slots:
     /** @brief Returns the embedded Point-to-Point Message Queue & MPI_Request Inspector widget. */
     MpiMessageQueueWidget* messageQueueWidget() const { return m_messageQueueWidget; }
 
+    /** @brief Returns the embedded MPI-3/4 One-Sided RMA & Persistent/Partitioned Request Audit widget. */
+    MpiRmaAuditWidget* rmaAuditWidget() const { return m_rmaAuditWidget; }
+
+    /** @brief Updates the RMA & Persistent/Partitioned Request Audit sub-view with the latest report. */
+    void updateRmaReport(const gridlock::core::mpi::MpiRmaAuditReport& report);
+
     /** @brief Activates the embedded OpenMP Inspector sub-page. */
     void showOpenMpInspector();
 
@@ -230,6 +241,9 @@ private:
     /// Inline header button activating the Point-to-Point Message Queue & MPI_Request Inspector.
     QPushButton* m_messageQueuesModeBtn = nullptr;
 
+    /// Inline header button activating the MPI-3/4 RMA & Persistent/Partitioned Request Audit view.
+    QPushButton* m_rmaModeBtn = nullptr;
+
     /// Status badge label in the 26px control strip.
     QLabel* m_statusBadge = nullptr;
 
@@ -255,6 +269,9 @@ private:
 
     /// Integrated Point-to-Point Message Queue & MPI_Request Inspector widget.
     MpiMessageQueueWidget* m_messageQueueWidget = nullptr;
+
+    /// Integrated MPI-3/4 RMA Epoch & Persistent/Partitioned Request Audit widget.
+    MpiRmaAuditWidget* m_rmaAuditWidget = nullptr;
 
     /// Formats elapsed session time as MM:SS.mmm for live network log events.
     QString formatSessionTimestamp() const;

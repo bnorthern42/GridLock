@@ -5,6 +5,7 @@
 
 #include "core/mpi/MpiCollectiveValidator.hpp"
 #include "core/mpi/MpiDatatypeRegistry.hpp"
+#include "core/mpi/MpiRmaTracker.hpp"
 
 #include <QHash>
 #include <QObject>
@@ -203,6 +204,8 @@ struct MpiQueueSnapshot {
   QVector<mpi::MpiCollectiveSemanticFinding> collectiveFindings;
   /// @brief Latest-arriving rank across skewed collectives, if arrival skew exceeds threshold.
   std::optional<mpi::MpiLateRankInfo> lateRank = std::nullopt;
+  /// @brief Aggregated MPI-3/4 one-sided RMA windows/epochs and persistent/partitioned request audit report.
+  mpi::MpiRmaAuditReport rmaReport;
 };
 
 /// @brief Stateful analyzer correlating MPI point-to-point queues and non-blocking `MPI_Request` lifecycles across ranks.
@@ -311,6 +314,10 @@ class MpiQueueAnalyzer : public QObject {
   mpi::MpiDatatypeRegistry& datatypeRegistry() noexcept { return m_datatypeRegistry; }
   const mpi::MpiDatatypeRegistry& datatypeRegistry() const noexcept { return m_datatypeRegistry; }
 
+  /// @brief Accesses the MPI-3/4 RMA epoch and persistent/partitioned request tracker.
+  mpi::MpiRmaTracker& rmaTracker() noexcept { return m_rmaTracker; }
+  const mpi::MpiRmaTracker& rmaTracker() const noexcept { return m_rmaTracker; }
+
   /// @brief Correlates posted receives, unexpected messages, active sends, and open requests across all ranks to refresh `m_cachedSnapshot` and emit `queuesUpdated()`.
   void recomputeAnalysis();
 
@@ -346,6 +353,7 @@ class MpiQueueAnalyzer : public QObject {
   QHash<int, PerRankQueueState> m_rankStates;
   QHash<int, std::pair<int, bool>> m_pendingMpirEvalTokens;
   mpi::MpiDatatypeRegistry m_datatypeRegistry;
+  mpi::MpiRmaTracker m_rmaTracker;
   MpiQueueSnapshot m_cachedSnapshot;
   mutable std::map<QString, std::unique_ptr<hpc::LibdwDwarfReader>> m_dwarfReaders;
   mutable QHash<QString, std::pair<QString, int>> m_callsiteCache;

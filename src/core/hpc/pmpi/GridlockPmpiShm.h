@@ -19,8 +19,8 @@ extern "C" {
 
 /// @brief ASCII magic `"GLPQ"` validating a GridLock PMPI shared-memory segment.
 #define GRIDLOCK_PMPI_SHM_MAGIC       0x474C5051u /* "GLPQ" */
-/// @brief Wire-format schema version checked by `MpiQueueAnalyzer`, `MpiCommunicatorRegistry`, and `MpiDatatypeRegistry`.
-#define GRIDLOCK_PMPI_SHM_VERSION     3u
+/// @brief Wire-format schema version checked by `MpiQueueAnalyzer`, `MpiCommunicatorRegistry`, `MpiDatatypeRegistry`, and `MpiRmaTracker`.
+#define GRIDLOCK_PMPI_SHM_VERSION     4u
 /// @brief Fixed slot table capacity per rank shared-memory segment.
 #define GRIDLOCK_PMPI_MAX_SLOTS       256u
 /// @brief Maximum tracked live MPI communicators per rank shared-memory segment.
@@ -29,6 +29,12 @@ extern "C" {
 #define GRIDLOCK_PMPI_MAX_DTYPES      32u
 /// @brief Maximum tracked collective calls per rank shared-memory segment.
 #define GRIDLOCK_PMPI_MAX_COLLECTIVES 32u
+/// @brief Maximum tracked MPI-3 RMA windows per rank shared-memory segment.
+#define GRIDLOCK_PMPI_MAX_WINDOWS     16u
+/// @brief Maximum tracked MPI-3 RMA operations per rank shared-memory segment.
+#define GRIDLOCK_PMPI_MAX_RMA_OPS     64u
+/// @brief Maximum tracked persistent & MPI-4 partitioned requests per rank shared-memory segment.
+#define GRIDLOCK_PMPI_MAX_PERSIST_REQ 32u
 /// @brief Maximum leading payload bytes captured per point-to-point message for element decoding.
 #define GRIDLOCK_PMPI_PREVIEW_BYTES   64u
 /// @brief Maximum struct/indexed field entries stored per derived datatype record.
@@ -205,7 +211,133 @@ typedef struct gridlock_pmpi_comm_entry_t {
   char     label_utf8[48];
 } gridlock_pmpi_comm_entry_t;
 
-/// @brief Per-rank POSIX shared-memory header, request table, and communicator registry mapped at `/dev/shm/<prefix>_r<rank>`.
+/// @brief Intercepted MPI-3 RMA window creation category.
+typedef enum GridlockPmpiWinCreateKind {
+  GRIDLOCK_PMPI_WIN_CREATE          = 1,
+  GRIDLOCK_PMPI_WIN_ALLOCATE        = 2,
+  GRIDLOCK_PMPI_WIN_ALLOCATE_SHARED = 3
+} GridlockPmpiWinCreateKind;
+
+/// @brief Active MPI-3 RMA synchronization epoch category on a window.
+typedef enum GridlockPmpiRmaEpochKind {
+  GRIDLOCK_PMPI_RMA_EPOCH_NONE          = 0,
+  GRIDLOCK_PMPI_RMA_EPOCH_FENCE         = 1,
+  GRIDLOCK_PMPI_RMA_EPOCH_PSCW_ACCESS   = 2,
+  GRIDLOCK_PMPI_RMA_EPOCH_PSCW_EXPOSURE = 3,
+  GRIDLOCK_PMPI_RMA_EPOCH_LOCK          = 4,
+  GRIDLOCK_PMPI_RMA_EPOCH_LOCK_ALL      = 5
+} GridlockPmpiRmaEpochKind;
+
+/// @brief Intercepted MPI-3 RMA data-transfer operation category.
+typedef enum GridlockPmpiRmaOpKind {
+  GRIDLOCK_PMPI_RMA_OP_PUT              = 1,
+  GRIDLOCK_PMPI_RMA_OP_GET              = 2,
+  GRIDLOCK_PMPI_RMA_OP_ACCUMULATE       = 3,
+  GRIDLOCK_PMPI_RMA_OP_COMPARE_AND_SWAP = 4
+} GridlockPmpiRmaOpKind;
+
+/// @brief Bitmask flags for `gridlock_pmpi_win_entry_t::flags`.
+enum GridlockPmpiWinFlags {
+  GRIDLOCK_PMPI_WIN_FLAG_ACCESS_EPOCH       = 1u << 0,
+  GRIDLOCK_PMPI_WIN_FLAG_EXPOSURE_EPOCH     = 1u << 1,
+  GRIDLOCK_PMPI_WIN_FLAG_LOCK_EXCLUSIVE     = 1u << 2,
+  GRIDLOCK_PMPI_WIN_FLAG_UNFLUSHED_OPS      = 1u << 3,
+  GRIDLOCK_PMPI_WIN_FLAG_FREED_IN_EPOCH     = 1u << 4,
+  GRIDLOCK_PMPI_WIN_FLAG_LEAKED_AT_FINALIZE = 1u << 5
+};
+
+/// @brief Bitmask flags for `gridlock_pmpi_rma_op_t::flags`.
+enum GridlockPmpiRmaOpFlags {
+  GRIDLOCK_PMPI_RMA_OP_FLAG_OUT_OF_EPOCH = 1u << 0,
+  GRIDLOCK_PMPI_RMA_OP_FLAG_FLUSHED      = 1u << 1
+};
+
+/// @brief Fixed-size record describing one MPI-3 RMA window and its current epoch state.
+typedef struct gridlock_pmpi_win_entry_t {
+  uint32_t active;           /* 0 = empty, 1 = live, 2 = freed */
+  uint32_t create_kind;      /* GridlockPmpiWinCreateKind */
+  uint32_t epoch_kind;       /* GridlockPmpiRmaEpochKind */
+  uint32_t flags;            /* GridlockPmpiWinFlags */
+  uint32_t epoch_seq;        /* Monotonic per-window epoch counter */
+  int32_t  lock_target_rank; /* Target rank for MPI_Win_lock, -1 otherwise */
+  uint64_t win_handle;
+  uint64_t base_addr;
+  uint64_t size_bytes;
+  int32_t  disp_unit;
+  int32_t  unflushed_count;
+  char     comm_utf8[32];
+  char     label_utf8[48];
+} gridlock_pmpi_win_entry_t;
+
+/// @brief Fixed-size record describing one intercepted MPI-3 RMA operation (`Put`/`Get`/`Accumulate`/`CAS`).
+typedef struct gridlock_pmpi_rma_op_t {
+  uint32_t active;
+  uint32_t op_kind;       /* GridlockPmpiRmaOpKind */
+  uint32_t epoch_kind;    /* GridlockPmpiRmaEpochKind active on origin at call time */
+  uint32_t epoch_seq;     /* Window epoch_seq at call time */
+  uint32_t flags;         /* GridlockPmpiRmaOpFlags */
+  int32_t  origin_rank;
+  int32_t  target_rank;
+  int32_t  reserved0;
+  uint64_t win_handle;
+  uint64_t target_disp_bytes;
+  uint64_t bytes;
+  uint64_t timestamp_ns;
+  uint64_t caller_pc;
+  uint64_t elf_offset;
+  char     win_label_utf8[48];
+  char     func_utf8[64];
+  char     module_utf8[192];
+} gridlock_pmpi_rma_op_t;
+
+/// @brief Category of a tracked persistent or MPI-4 partitioned request.
+typedef enum GridlockPmpiPersistKind {
+  GRIDLOCK_PMPI_PERSIST_SEND  = 1,
+  GRIDLOCK_PMPI_PERSIST_RECV  = 2,
+  GRIDLOCK_PMPI_PERSIST_PSEND = 3,
+  GRIDLOCK_PMPI_PERSIST_PRECV = 4
+} GridlockPmpiPersistKind;
+
+/// @brief Lifecycle state of a tracked persistent or MPI-4 partitioned request.
+typedef enum GridlockPmpiPersistState {
+  GRIDLOCK_PMPI_PERSIST_STATE_EMPTY    = 0,
+  GRIDLOCK_PMPI_PERSIST_STATE_INACTIVE = 1,
+  GRIDLOCK_PMPI_PERSIST_STATE_ACTIVE   = 2,
+  GRIDLOCK_PMPI_PERSIST_STATE_FREED    = 3
+} GridlockPmpiPersistState;
+
+/// @brief Bitmask flags for `gridlock_pmpi_persist_req_t::flags`.
+enum GridlockPmpiPersistFlags {
+  GRIDLOCK_PMPI_PERSIST_FLAG_DOUBLE_START     = 1u << 0,
+  GRIDLOCK_PMPI_PERSIST_FLAG_UNFREED_FINALIZE = 1u << 1,
+  GRIDLOCK_PMPI_PERSIST_FLAG_PREADY_RANGE     = 1u << 2,
+  GRIDLOCK_PMPI_PERSIST_FLAG_PREADY_DUP       = 1u << 3,
+  GRIDLOCK_PMPI_PERSIST_FLAG_FREED_ACTIVE     = 1u << 4
+};
+
+/// @brief Fixed-size record describing one persistent (`MPI_Send_init`/`Recv_init`) or MPI-4 partitioned (`MPI_Psend_init`/`Precv_init`) request.
+typedef struct gridlock_pmpi_persist_req_t {
+  uint32_t state;       /* GridlockPmpiPersistState */
+  uint32_t kind;        /* GridlockPmpiPersistKind */
+  uint32_t flags;       /* GridlockPmpiPersistFlags */
+  uint32_t start_count;
+  int32_t  rank;
+  int32_t  peer;
+  int32_t  tag;
+  int32_t  partitions;     /* 0 for classic persistent, >= 1 for MPI-4 partitioned */
+  int32_t  pready_count;
+  int32_t  parrived_count;
+  uint64_t request_ptr;
+  uint64_t bytes;
+  uint64_t pready_mask;    /* Tracks partitions 0..63 marked ready in active cycle */
+  uint64_t caller_pc;
+  uint64_t elf_offset;
+  char     comm_utf8[32];
+  char     func_utf8[64];
+  char     module_utf8[192];
+} gridlock_pmpi_persist_req_t;
+
+/// @brief Per-rank POSIX shared-memory header, request table, communicator registry, and RMA/persistent tables mapped at `/dev/shm/<prefix>_r<rank>`.
 typedef struct gridlock_pmpi_rank_shm_t {
   /// @brief Must equal `GRIDLOCK_PMPI_SHM_MAGIC`.
   uint32_t magic;
@@ -231,6 +363,14 @@ typedef struct gridlock_pmpi_rank_shm_t {
   uint32_t dtype_count;
   /// @brief High-water populated collective call count (`<= GRIDLOCK_PMPI_MAX_COLLECTIVES`).
   uint32_t coll_count;
+  /// @brief High-water populated MPI-3 RMA window count (`<= GRIDLOCK_PMPI_MAX_WINDOWS`).
+  uint32_t win_count;
+  /// @brief High-water populated MPI-3 RMA operation count (`<= GRIDLOCK_PMPI_MAX_RMA_OPS`).
+  uint32_t rma_op_count;
+  /// @brief High-water populated persistent/partitioned request count (`<= GRIDLOCK_PMPI_MAX_PERSIST_REQ`).
+  uint32_t persist_req_count;
+  /// @brief Reserved padding maintaining 8-byte alignment.
+  uint32_t reserved_rma;
   /// @brief Fixed-capacity table of tracked MPI operations and requests.
   gridlock_pmpi_slot_t entries[GRIDLOCK_PMPI_MAX_SLOTS];
   /// @brief Fixed-capacity table of tracked live MPI communicators and Cartesian topologies.
@@ -239,6 +379,12 @@ typedef struct gridlock_pmpi_rank_shm_t {
   gridlock_pmpi_dtype_entry_t dtypes[GRIDLOCK_PMPI_MAX_DTYPES];
   /// @brief Fixed-capacity table of tracked collective calls for semantic & skew validation.
   gridlock_pmpi_coll_entry_t collectives[GRIDLOCK_PMPI_MAX_COLLECTIVES];
+  /// @brief Fixed-capacity table of tracked MPI-3 RMA windows and epoch states.
+  gridlock_pmpi_win_entry_t windows[GRIDLOCK_PMPI_MAX_WINDOWS];
+  /// @brief Fixed-capacity table of tracked MPI-3 RMA operations.
+  gridlock_pmpi_rma_op_t rma_ops[GRIDLOCK_PMPI_MAX_RMA_OPS];
+  /// @brief Fixed-capacity table of tracked persistent & MPI-4 partitioned requests.
+  gridlock_pmpi_persist_req_t persist_reqs[GRIDLOCK_PMPI_MAX_PERSIST_REQ];
 } gridlock_pmpi_rank_shm_t;
 
 #ifdef __cplusplus

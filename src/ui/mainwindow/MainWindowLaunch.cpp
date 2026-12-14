@@ -493,6 +493,9 @@ void MainWindow::bindMpiQueueRoutes() {
             self->m_mpiDiagnosticsWidget->collectiveAlignmentWidget()->updateSemanticValidation(
                 snap.collectiveFindings, snap.lateRank);
         }
+        if (self->m_mpiDiagnosticsWidget) {
+            self->m_mpiDiagnosticsWidget->updateRmaReport(snap.rmaReport);
+        }
         if (self->m_rackCollectiveWidget) {
             self->m_rackCollectiveWidget->updateSemanticValidation(
                 snap.collectiveFindings, snap.lateRank);

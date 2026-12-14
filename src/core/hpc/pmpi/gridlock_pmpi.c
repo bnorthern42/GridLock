@@ -410,6 +410,7 @@ static void complete_request_ptr(uint64_t req_ptr) {
       shm->entries[i].state = GRIDLOCK_PMPI_SLOT_COMPLETED;
     }
   }
+  gridlock_pmpi_on_request_completed_locked(shm, req_ptr);
   __atomic_fetch_add(&shm->seq, 1u, __ATOMIC_RELEASE);
   gridlock_pmpi_unlock();
 }
@@ -571,6 +572,7 @@ int MPI_Finalize(void) {
         shm->entries[i].state = GRIDLOCK_PMPI_SLOT_ORPHANED_FINALIZE;
       }
     }
+    gridlock_pmpi_on_finalize_rma_locked(shm);
     __atomic_fetch_add(&shm->seq, 1u, __ATOMIC_RELEASE);
     gridlock_pmpi_unlock();
   }
