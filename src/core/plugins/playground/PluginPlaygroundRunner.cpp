@@ -248,7 +248,13 @@ bool PluginPlaygroundRunner::reloadLuaScript(const QString& sourceCode, const QS
                                    ? QByteArrayLiteral("playground.lua")
                                    : QFileInfo(fileOrUri).fileName().toUtf8();
   char errBuf[1024]{};
-  const GridLockStatus st = evalFn(m_luaApi.get(), srcUtf8.constData(), chunkUtf8.constData(), errBuf, sizeof(errBuf));
+  GridLockStatus st = GRIDLOCK_ERR_UNSUPPORTED;
+  {
+    mcp::McpPluginBridge::ScopedActiveOwner mcpOwner(
+        bridge->mcpBridge(), kLuaPlaygroundNumericId, QStringLiteral("org.gridlock.playground.lua"),
+        QStringLiteral("lua"));
+    st = evalFn(m_luaApi.get(), srcUtf8.constData(), chunkUtf8.constData(), errBuf, sizeof(errBuf));
+  }
   if (st != GRIDLOCK_OK) {
     const QString errStr = QString::fromUtf8(errBuf).trimmed();
     const QString displayErr = errStr.isEmpty() ? QStringLiteral("Lua playground execution failed") : errStr;
@@ -358,10 +364,15 @@ bool PluginPlaygroundRunner::reloadC99Plugin(const QString& sourceCode, const QS
   m_c99Desc.struct_size = static_cast<uint32_t>(sizeof(gridlock_plugin_descriptor_t));
 
   GridLockStatus st = GRIDLOCK_ERR_UNSUPPORTED;
-  try {
-    st = reinterpret_cast<gridlock_plugin_init_fn_t>(rawSym)(m_c99Api.get(), &m_c99Desc);
-  } catch (...) {
-    st = GRIDLOCK_ERR_EVAL_FAILED;
+  {
+    mcp::McpPluginBridge::ScopedActiveOwner mcpOwner(
+        bridge->mcpBridge(), kC99PlaygroundNumericId, QStringLiteral("org.gridlock.playground.c99"),
+        QStringLiteral("c99"));
+    try {
+      st = reinterpret_cast<gridlock_plugin_init_fn_t>(rawSym)(m_c99Api.get(), &m_c99Desc);
+    } catch (...) {
+      st = GRIDLOCK_ERR_EVAL_FAILED;
+    }
   }
   if (st != GRIDLOCK_OK || m_c99Desc.api_version != GRIDLOCK_PLUGIN_API_VERSION) {
     bridge->notifyPluginUnloading(kC99PlaygroundNumericId, QStringLiteral("org.gridlock.playground.c99"));
@@ -374,11 +385,16 @@ bool PluginPlaygroundRunner::reloadC99Plugin(const QString& sourceCode, const QS
 
   m_c99Lib = std::move(lib);
   m_c99Active = true;
+  const QString resolvedC99Id = (m_c99Desc.plugin_id_utf8 && m_c99Desc.plugin_id_utf8[0] != '\0')
+                                    ? QString::fromUtf8(m_c99Desc.plugin_id_utf8).trimmed()
+                                    : QStringLiteral("org.gridlock.playground.c99");
+  m_c99Ctx->pluginId = resolvedC99Id;
+  bridge->notifyPluginLoaded(kC99PlaygroundNumericId, resolvedC99Id);
   m_activeLabel = QStringLiteral("C99: %1")
                       .arg(m_c99Desc.plugin_name_utf8 ? QString::fromUtf8(m_c99Desc.plugin_name_utf8)
                                                       : QFileInfo(fileOrUri).fileName());
   bridge->commandRegistry()->updatePluginIdentity(
-      kC99PlaygroundNumericId, QStringLiteral("org.gridlock.playground.c99"), m_activeLabel);
+      kC99PlaygroundNumericId, resolvedC99Id, m_activeLabel);
   emit diagnosticsProduced(diags);
   emit logMessage(QStringLiteral("[Playground] Compiled & loaded %1 cleanly.").arg(m_activeLabel), false);
   emit activePluginChanged(true, m_activeLabel);

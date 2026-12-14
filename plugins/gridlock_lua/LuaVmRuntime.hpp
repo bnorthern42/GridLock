@@ -167,6 +167,10 @@ class LuaVmRuntime {
   void trackStatusSegment(const std::string& segId);
   void trackVisualizer(const std::string& visId);
   void trackRankBadge(int32_t rank);
+  void trackMcpTool(const std::string& name, void* cbHandle);
+  void untrackMcpTool(const std::string& name);
+  void trackMcpResource(const std::string& uriSuffix, void* cbHandle);
+  void untrackMcpResource(const std::string& uriSuffix);
 
   std::string nextSyntheticCommandId();
   static LuaVmRuntime* fromLua(lua_State* L) noexcept;
@@ -208,6 +212,8 @@ class LuaVmRuntime {
   std::vector<std::string> m_trackedStatusSegments;
   std::vector<std::string> m_trackedVisualizers;
   std::vector<int32_t> m_trackedRankBadges;
+  std::unordered_map<std::string, void*> m_trackedMcpTools;
+  std::unordered_map<std::string, void*> m_trackedMcpResources;
 };
 
 void registerLuaCoreBindings(lua_State* L, LuaVmRuntime* rt, int glTableIdx);
@@ -222,5 +228,6 @@ void registerLuaEditorBindings(lua_State* L, LuaVmRuntime* rt, int glTableIdx);
 void registerLuaDbgUiBindings(lua_State* L, LuaVmRuntime* rt, int glTableIdx);
 void registerLuaDbgHelpers(lua_State* L, int dbgTableIdx);
 void registerLuaCanvasBindings(lua_State* L, int uiTableIdx);
+void registerLuaMcpBindings(lua_State* L, int glTableIdx);
 
 }  // namespace gridlock::lua_host

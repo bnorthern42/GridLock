@@ -4,6 +4,7 @@
  */
 
 #include "McpServerHost.hpp"
+#include "McpPluginBridge.hpp"
 
 #include <QEventLoop>
 #include <QJsonDocument>
@@ -96,6 +97,30 @@ void McpServerHost::setAnalyzers(DeadlockAnalyzer* deadlockAnalyzer,
   m_registry.setAnalyzers(deadlockAnalyzer, collectiveAnalyzer, queueAnalyzer);
 }
 
+void McpServerHost::setPluginManager(plugins::PluginManager* pluginManager) {
+  m_registry.setPluginManager(pluginManager);
+  if (McpPluginBridge* bridge = m_registry.pluginBridge()) {
+    const bool active = isSseRunning() || !m_activeStdioLoop.isNull();
+    bridge->setMcpServerState(active, m_registry.accessMode() == McpAccessMode::ReadWrite);
+  }
+}
+
+void McpServerHost::setPluginBridge(McpPluginBridge* pluginBridge) {
+  m_registry.setPluginBridge(pluginBridge);
+  if (pluginBridge) {
+    const bool active = isSseRunning() || !m_activeStdioLoop.isNull();
+    pluginBridge->setMcpServerState(active, m_registry.accessMode() == McpAccessMode::ReadWrite);
+  }
+}
+
+void McpServerHost::setAccessMode(McpAccessMode mode) noexcept {
+  m_registry.setAccessMode(mode);
+  if (McpPluginBridge* bridge = m_registry.pluginBridge()) {
+    const bool active = isSseRunning() || !m_activeStdioLoop.isNull();
+    bridge->setMcpServerState(active, mode == McpAccessMode::ReadWrite);
+  }
+}
+
 bool McpServerHost::startSseServer(quint16 port, QString* outError) {
   if (isSseRunning()) {
     if (port == 0 || m_tcpServer->serverPort() == port) {
@@ -115,6 +140,9 @@ bool McpServerHost::startSseServer(quint16 port, QString* outError) {
     return false;
   }
 
+  if (McpPluginBridge* bridge = m_registry.pluginBridge()) {
+    bridge->setMcpServerState(true, m_registry.accessMode() == McpAccessMode::ReadWrite);
+  }
   emit sseStateChanged(true, m_tcpServer->serverPort());
   return true;
 }
@@ -142,6 +170,10 @@ void McpServerHost::stopSseServer() {
 
   if (m_tcpServer && m_tcpServer->isListening()) {
     m_tcpServer->close();
+  }
+  if (McpPluginBridge* bridge = m_registry.pluginBridge()) {
+    const bool stillActive = !m_activeStdioLoop.isNull();
+    bridge->setMcpServerState(stillActive, stillActive && m_registry.accessMode() == McpAccessMode::ReadWrite);
   }
   if (wasRunning) {
     emit sseStateChanged(false, 0);
@@ -329,6 +361,9 @@ int McpServerHost::runStdioLoop() {
   QEventLoop loop;
   m_activeStdioLoop = &loop;
   m_pendingStdioEof = false;
+  if (McpPluginBridge* pb = m_registry.pluginBridge()) {
+    pb->setMcpServerState(true, m_registry.accessMode() == McpAccessMode::ReadWrite);
+  }
 
   auto bridge = std::make_shared<StdioBridge>();
   bridge->host = this;

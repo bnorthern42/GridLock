@@ -51,9 +51,13 @@ class McpServerHost : public QObject {
   void setAnalyzers(DeadlockAnalyzer* deadlockAnalyzer,
                     MpiCollectiveAnalyzer* collectiveAnalyzer,
                     MpiQueueAnalyzer* queueAnalyzer);
+  /// @brief Convenience passthrough binding the active `PluginManager` and `McpPluginBridge`.
+  void setPluginManager(plugins::PluginManager* pluginManager);
+  /// @brief Convenience passthrough directly binding a `McpPluginBridge`.
+  void setPluginBridge(McpPluginBridge* pluginBridge);
 
   /// @brief Configures read-only (default) vs. explicit opt-in read-write tool access.
-  void setAccessMode(McpAccessMode mode) noexcept { m_registry.setAccessMode(mode); }
+  void setAccessMode(McpAccessMode mode) noexcept;
   [[nodiscard]] McpAccessMode accessMode() const noexcept { return m_registry.accessMode(); }
 
   /// @brief Starts the localhost-only (`127.0.0.1`) HTTP / SSE server on `port` (`0` = ephemeral).

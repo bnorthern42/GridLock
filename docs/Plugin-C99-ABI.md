@@ -204,3 +204,14 @@ gcc -std=c99 -shared -fPIC -O2 -fvisibility=hidden \
     -Wl,--version-script=plugin.map -Iinclude hello_c99.c -o libhello_c99.so
 QT_QPA_PLATFORM=offscreen ./builddir/gridlock --verify-plugin ./libhello_c99.so
 ```
+
+---
+
+## MCP Extension Sub-Table (`plugin_mcp_api.h`, ABI v2.0 `0x00020000u`)
+
+GridLock claims one reserved slot in `gridlock_host_api_t` (keeping `GRIDLOCK_PLUGIN_API_VERSION == 0x00020000u` and `sizeof(gridlock_host_api_t)` unchanged with `void *reserved[3]` remaining) for `const gridlock_mcp_api_t *mcp;`, defined in `include/gridlock/plugin_mcp_api.h`:
+
+- **Reserved Slots:** `gridlock_mcp_api_t` includes `uint32_t struct_size` and `void *_reserved[6]`; `gridlock_mcp_tool_spec_t` and `gridlock_mcp_resource_spec_t` include `uint32_t struct_size` and `void *_reserved[4]`. Always zero-initialize specs (`{0}`) and set `spec.struct_size = sizeof(spec)`.
+- **Automatic Namespace & Ownership:** Tools are prefixed as `plugin.<plugin_id>.<name>` and resources as `gridlock://plugin/<plugin_id>/<uri_suffix>`. Attempts to shadow core MCP tools/resources or exceed `32` tools / `32` resources per plugin are rejected, serialized responses are capped at `256 KiB`, callbacks always execute on the Qt main thread, and all entries unregister automatically when the plugin unloads, disables, or hot-reloads.
+- **Read-Only vs. Read-Write Gating:** Tools with `read_only == 0` require MCP Read-Write mode (`--mcp-allow-write` or **Preferences -> Debugger -> Allow Mutating MCP Tools**).
+- **Upgrading GridLock (One-Click Local Recompile & Reload):** Whenever you upgrade GridLock, open **Preferences -> Plugins** and click **Reload / Recompile** to rebuild local C99 plugin sources (`.c` -> `.so`) against the current `include/gridlock/` headers and hot-reload all C99 and Lua plugins.

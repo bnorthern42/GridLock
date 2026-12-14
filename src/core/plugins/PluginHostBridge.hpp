@@ -5,6 +5,7 @@
 
 #include "../hpc/analysis/MpiCollectiveAnalyzer.hpp"
 #include "../hpc/analysis/MpiQueueAnalyzer.hpp"
+#include "../mcp/McpPluginBridge.hpp"
 #include "IPluginSubsystem.hpp"
 #include "PluginUiModels.hpp"
 #include "autocmds/AutocmdDispatcher.hpp"
@@ -115,6 +116,11 @@ class PluginHostBridge : public QObject {
   PluginDiagnosticsStore* diagnosticsStore() noexcept { return &m_diagnosticsStore; }
   /// @brief Returns the plugin diagnostics store (const overload).
   const PluginDiagnosticsStore* diagnosticsStore() const noexcept { return &m_diagnosticsStore; }
+
+  /// @brief Returns the unified C99/Lua MCP plugin tool & resource bridge (`host->mcp`).
+  gridlock::core::mcp::McpPluginBridge* mcpBridge() noexcept { return &m_mcpBridge; }
+  /// @brief Returns the MCP plugin bridge (const overload).
+  const gridlock::core::mcp::McpPluginBridge* mcpBridge() const noexcept { return &m_mcpBridge; }
 
   /// @brief Broadcasts `onPluginLoaded` to every registered `IPluginSubsystem`.
   /// @param numericPluginId Host-assigned numeric plugin identifier.
@@ -303,6 +309,7 @@ class PluginHostBridge : public QObject {
   DeclarativeUiRegistry m_uiRegistry;
   MarksAndRegistersStore m_marksRegsStore;
   PluginDiagnosticsStore m_diagnosticsStore;
+  gridlock::core::mcp::McpPluginBridge m_mcpBridge;
   std::vector<IPluginSubsystem*> m_subsystems;
 
   PluginBindingContext m_defaultContext = {};

@@ -176,8 +176,11 @@ QWidget* PluginSettingsPage::createInstalledTab(QWidget* parent) {
   lay->setContentsMargins(8, 10, 8, 8); lay->setSpacing(10);
 
   auto* desc = new QLabel(
-      tr("Manage compiled native extensions (.so / .dylib / .dll) conforming to the frozen "
-         "GridLock Plugin ABI v2.0 across Global and Workspace scopes."), tab);
+      tr("Manage compiled native extensions (.so / .dylib / .dll) and Lua plugins conforming to "
+         "GridLock Plugin ABI v2.0 across Global and Workspace scopes. After updating GridLock, "
+         "click Reload / Recompile to rebuild local C99 plugin sources (.c -> .so) and hot-reload plugins."),
+      tab);
+  desc->setObjectName(QStringLiteral("pluginUpgradeHintLabel"));
   desc->setWordWrap(true);
   lay->addWidget(desc);
 
@@ -199,9 +202,10 @@ QWidget* PluginSettingsPage::createInstalledTab(QWidget* parent) {
 
   auto* actionRow = new QHBoxLayout();
   actionRow->setSpacing(8); actionRow->addStretch(1);
-  m_reloadBtn = new QPushButton(tr("Reload Plugins"), tab);
+  m_reloadBtn = new QPushButton(tr("Reload / Recompile"), tab);
   m_reloadBtn->setObjectName(QStringLiteral("reloadPluginsBtn"));
-  m_reloadBtn->setToolTip(tr("Discard staged edits, unload active plugins, and rescan plugin directories."));
+  m_reloadBtn->setToolTip(
+      tr("Recompile local C99 plugin sources (.c -> .so) against GridLock ABI v2.0 headers and reload all C99/Lua plugins."));
   actionRow->addWidget(m_reloadBtn);
 
   m_updateAllBtn = new QPushButton(tr("Update All"), tab);
@@ -521,10 +525,24 @@ void PluginSettingsPage::setRestartBannerVisible(bool visible) {
 void PluginSettingsPage::reloadPlugins() {
   m_stagedStates.clear();
   m_customRestartWarning.clear();
+  PluginManager::LocalRecompileSummary summary;
   if (auto* mgr = resolvePluginManager()) {
-    mgr->setProperty("gl_restart_required", false); mgr->setProperty("gl_gnu_unique_warning", false); mgr->discoverAndLoad();
+    mgr->setProperty("gl_restart_required", false);
+    mgr->setProperty("gl_gnu_unique_warning", false);
+    summary = mgr->recompileAndReloadLocalPlugins();
   }
   setRestartBannerVisible(false);
+  if (m_installedStatusLabel && (summary.recompiledCount > 0 || summary.failedCount > 0)) {
+    QString msg = tr("Recompiled %1 local C99 plugin(s), %2 error(s); loaded %3 plugin(s).")
+                      .arg(summary.recompiledCount)
+                      .arg(summary.failedCount)
+                      .arg((std::max)(0, summary.loadedCount));
+    if (summary.failedCount > 0 && !summary.messages.isEmpty()) {
+      msg += QStringLiteral(" ") + summary.messages.last();
+    }
+    m_installedStatusLabel->setText(msg);
+    m_installedStatusLabel->setVisible(true);
+  }
   refreshTable();
 }
 

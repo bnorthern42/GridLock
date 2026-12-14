@@ -825,6 +825,7 @@ void MainWindow::syncMcpServerFromSettings() {
   }
   m_mcpServerHost->setCoordinator(m_coordinator);
   m_mcpServerHost->setAnalyzers(m_deadlockAnalyzer, m_collectiveAnalyzer, m_queueAnalyzer);
+  m_mcpServerHost->setPluginManager(m_pluginManager);
   m_mcpServerHost->setAccessMode(ds.mcpAllowWriteTools ? gridlock::core::mcp::McpAccessMode::ReadWrite
                                                        : gridlock::core::mcp::McpAccessMode::ReadOnly);
   QString err;

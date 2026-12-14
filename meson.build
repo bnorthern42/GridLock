@@ -344,12 +344,14 @@ hpc_src_files = [
   'src/core/models/VariableTreeModelOmp.cpp',
   'src/cli/BatchReportExporter.cpp',
   'src/cli/BatchRunner.cpp',
+  'src/core/mcp/McpPluginBridge.cpp',
   'src/core/mcp/McpToolRegistry.cpp',
   'src/core/mcp/McpServerHost.cpp',
 ]
 
 hpc_moc_headers = [
   'src/cli/BatchRunner.hpp',
+  'src/core/mcp/McpPluginBridge.hpp',
   'src/core/mcp/McpToolRegistry.hpp',
   'src/core/mcp/McpServerHost.hpp',
   'src/core/hpc/IBackendCoordinator.hpp',
@@ -971,13 +973,14 @@ gridlock_mcp_tests = executable('gridlock_mcp_tests',
   cpp_args : [
     '-DGRIDLOCK_BIN_PATH="' + gridlock_exe.full_path() + '"',
     '-DGRIDLOCK_SOURCE_DIR="' + meson.current_source_dir() + '"',
-  ],
-  dependencies : [gridlock_hpc_dep, qt6_test_dep],
+    '-DGRIDLOCK_PLAYGROUND_INCLUDE_DIR="' + meson.current_source_dir() + '/include"',
+  ] + (have_lua ? ['-DGRIDLOCK_LUA_PLUGIN_SO="' + gridlock_lua_plugin.full_path() + '"'] : []),
+  dependencies : [gridlock_hpc_dep, gridlock_plugins_dep, qt6_test_dep],
   build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
   build_by_default : false,
 )
 test('mcp_server_tests', gridlock_mcp_tests,
-  depends : [gridlock_exe],
+  depends : [gridlock_exe] + (have_lua ? [gridlock_lua_plugin] : []),
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 

@@ -41,6 +41,14 @@ static_assert(std::is_standard_layout_v<gridlock_dbg_api_t>);
 static_assert(std::is_standard_layout_v<gridlock_ui_api_t>);
 static_assert(std::is_standard_layout_v<gridlock_marks_regs_api_t>);
 static_assert(std::is_standard_layout_v<gridlock_diag_api_t>);
+static_assert(std::is_standard_layout_v<gridlock_mcp_api_t>);
+static_assert(std::is_standard_layout_v<gridlock_mcp_tool_spec_t>);
+static_assert(std::is_standard_layout_v<gridlock_mcp_resource_spec_t>);
+
+static_assert(sizeof(gridlock_host_api_t::reserved) == 3u * sizeof(void*));
+static_assert(sizeof(gridlock_mcp_api_t::_reserved) == 6u * sizeof(void*));
+static_assert(sizeof(gridlock_mcp_tool_spec_t::_reserved) == 4u * sizeof(void*));
+static_assert(sizeof(gridlock_mcp_resource_spec_t::_reserved) == 4u * sizeof(void*));
 
 static_assert(offsetof(gridlock_host_api_t, api_version) == 0u);
 static_assert(offsetof(gridlock_host_api_t, struct_size) == 4u);
@@ -653,6 +661,57 @@ class TestPluginAbi : public QObject {
     bool trusted = true;
     QCOMPARE(api.core->is_workspace_trusted(api.host_ctx, &trusted), GRIDLOCK_OK);
     QVERIFY(!trusted);
+  }
+
+  void testMcpPluginAbiVtableAndReservedSlots() {
+    gridlock::core::plugins::PluginHostBridge bridge;
+    gridlock::core::plugins::PluginBindingContext ctx;
+    ctx.bridge = &bridge;
+    ctx.numericPluginId = 42u;
+    ctx.pluginId = QStringLiteral("c99.abi_mcp_probe");
+    const gridlock_host_api_t api = bridge.makeHostApi(&ctx);
+    ctx.boundApi = &api;
+
+    QCOMPARE(api.api_version, 0x00020000u);
+    QCOMPARE(api.struct_size, static_cast<uint32_t>(sizeof(gridlock_host_api_t)));
+    QVERIFY(api.mcp != nullptr);
+    QCOMPARE(api.mcp->struct_size, static_cast<uint32_t>(sizeof(gridlock_mcp_api_t)));
+    for (void* slot : api.reserved) QCOMPARE(slot, nullptr);
+    for (void* slot : api.mcp->_reserved) QCOMPARE(slot, nullptr);
+
+    gridlock::core::mcp::McpPluginBridge::ScopedActiveOwner scope(
+        bridge.mcpBridge(), 42u, QStringLiteral("c99.abi_mcp_probe"), QStringLiteral("c99"));
+
+    auto toolCb = +[](const char*, char* outBuf, size_t cap, size_t* outLen, void*) -> int {
+      const char* json = "{\"ok\":true}";
+      const size_t n = std::strlen(json);
+      if (outLen) *outLen = n;
+      if (n > cap) return GRIDLOCK_ERR_BUFFER_TOO_SMALL;
+      std::memcpy(outBuf, json, n + 1u);
+      return GRIDLOCK_OK;
+    };
+    gridlock_mcp_tool_spec_t spec{};
+    spec.struct_size = static_cast<uint32_t>(sizeof(spec));
+    spec.name = "probe";
+    spec.description = "ABI v2.0 MCP probe tool";
+    spec.read_only = 1;
+    QCOMPARE(api.mcp->register_tool(&spec, toolCb, nullptr), GRIDLOCK_OK);
+    QVERIFY(bridge.mcpBridge()->hasPluginTool(QStringLiteral("plugin.c99.abi_mcp_probe.probe")));
+
+    // Reject core-tool shadowing and invalid names.
+    spec.name = "get_session_status";
+    QCOMPARE(api.mcp->register_tool(&spec, toolCb, nullptr), GRIDLOCK_ERR_INVALID_ARG);
+    spec.name = "../bad";
+    QCOMPARE(api.mcp->register_tool(&spec, toolCb, nullptr), GRIDLOCK_ERR_INVALID_ARG);
+
+    // Reject undersized struct_size.
+    spec.name = "ok_name";
+    spec.struct_size = 4u;
+    QCOMPARE(api.mcp->register_tool(&spec, toolCb, nullptr), GRIDLOCK_ERR_ABI_MISMATCH);
+
+    // Unload automatically removes all registered plugin MCP tools.
+    bridge.notifyPluginUnloading(42u, ctx.pluginId);
+    QVERIFY(!bridge.mcpBridge()->hasPluginTool(QStringLiteral("plugin.c99.abi_mcp_probe.probe")));
   }
 };
 

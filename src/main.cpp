@@ -51,6 +51,7 @@
 #include "core/managers/ConfigManager.hpp"
 #include "core/managers/ThemeManager.hpp"
 #include "core/mcp/McpServerHost.hpp"
+#include "core/plugins/loader/PluginManager.hpp"
 #include "core/mpi/MpiLimits.hpp"
 #include "core/plugins/PluginVerifier.hpp"
 #include "core/lsp/ClangdLspClient.hpp"
@@ -313,6 +314,8 @@ int main(int argc, char* argv[]) {
     std::unique_ptr<gridlock::core::DeadlockAnalyzer> deadlockAnalyzer;
     std::unique_ptr<gridlock::core::MpiCollectiveAnalyzer> collectiveAnalyzer;
     std::unique_ptr<gridlock::core::MpiQueueAnalyzer> queueAnalyzer;
+    gridlock::core::plugins::PluginManager pluginManager(nullptr);
+    host.setPluginManager(&pluginManager);
     QTimer pmpiPollTimer;
 
     if (!rawCliTarget.isEmpty()) {
@@ -323,6 +326,7 @@ int main(int argc, char* argv[]) {
       }
       coord = std::make_unique<gridlock::GdbRankCoordinator>();
       coord->setTargetExecutionContext(parser.programArgsString(), QDir::currentPath());
+      pluginManager.setCoordinator(coord.get());
       deadlockAnalyzer = std::make_unique<gridlock::core::DeadlockAnalyzer>(coord.get());
       collectiveAnalyzer = std::make_unique<gridlock::core::MpiCollectiveAnalyzer>(coord.get());
       queueAnalyzer = std::make_unique<gridlock::core::MpiQueueAnalyzer>(coord.get());
@@ -339,6 +343,7 @@ int main(int argc, char* argv[]) {
       pmpiPollTimer.start();
       coord->launchParallelSession(QFileInfo(rawCliTarget).absoluteFilePath(), ranks);
     }
+    (void)pluginManager.discoverAndLoad();
 
     onTerminationSignal = [&host]() { host.requestStdioStop(); };
     const int rc = host.runStdioLoop();

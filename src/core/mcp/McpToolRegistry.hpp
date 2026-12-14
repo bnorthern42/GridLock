@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "McpPluginBridge.hpp"
 #include "core/hpc/IBackendCoordinator.hpp"
 #include "core/hpc/analysis/ParallelStackTrie.hpp"
 #include "core/hpc/openmp/OmpConcurrencyAnalyzer.hpp"
@@ -26,6 +27,9 @@ namespace gridlock::core {
 class DeadlockAnalyzer;
 class MpiCollectiveAnalyzer;
 class MpiQueueAnalyzer;
+namespace plugins {
+class PluginManager;
+}  // namespace plugins
 }  // namespace gridlock::core
 
 namespace gridlock::core::mcp {
@@ -63,9 +67,15 @@ class McpToolRegistry : public QObject {
   void setAnalyzers(DeadlockAnalyzer* deadlockAnalyzer,
                     MpiCollectiveAnalyzer* collectiveAnalyzer,
                     MpiQueueAnalyzer* queueAnalyzer);
+  /// @brief Binds the active `PluginManager` (and its `McpPluginBridge`) for plugin MCP tools, resources, and `list_loaded_plugins`.
+  void setPluginManager(plugins::PluginManager* pluginManager);
+  /// @brief Directly binds a `McpPluginBridge` (useful for unit tests without a full `PluginManager`).
+  void setPluginBridge(McpPluginBridge* pluginBridge);
+  /// @brief Returns the currently bound `McpPluginBridge`, or null if none is bound.
+  [[nodiscard]] McpPluginBridge* pluginBridge() const noexcept { return m_pluginBridge.data(); }
 
   /// @brief Configures read-only (default) vs. explicit opt-in read-write tool access.
-  void setAccessMode(McpAccessMode mode) noexcept { m_accessMode = mode; }
+  void setAccessMode(McpAccessMode mode) noexcept;
   /// @brief Returns the active MCP access policy.
   [[nodiscard]] McpAccessMode accessMode() const noexcept { return m_accessMode; }
   /// @brief Returns `"read_only"` or `"read_write"`.
@@ -127,6 +137,8 @@ class McpToolRegistry : public QObject {
   QPointer<DeadlockAnalyzer> m_deadlockAnalyzer;
   QPointer<MpiCollectiveAnalyzer> m_collectiveAnalyzer;
   QPointer<MpiQueueAnalyzer> m_queueAnalyzer;
+  QPointer<plugins::PluginManager> m_pluginManager;
+  QPointer<McpPluginBridge> m_pluginBridge;
   McpAccessMode m_accessMode = McpAccessMode::ReadOnly;
 
   std::unordered_map<int, gridlock::RankState> m_rankStates;

@@ -4,6 +4,7 @@
  */
 
 #include "McpToolRegistry.hpp"
+#include "McpPluginBridge.hpp"
 
 #include "core/Version.hpp"
 #include "core/analyzers/FloatingPointDiagnostics.hpp"
@@ -13,6 +14,7 @@
 #include "core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "core/hpc/gdb/MiSanitizer.hpp"
 #include "core/mpi/MpiLimits.hpp"
+#include "core/plugins/loader/PluginManager.hpp"
 
 #include <QEventLoop>
 #include <QJsonDocument>
@@ -31,40 +33,29 @@ QJsonObject makeSchemaProperty(const QString& type, const QString& desc) {
   return QJsonObject{{QStringLiteral("type"), type}, {QStringLiteral("description"), desc}};
 }
 
-QJsonObject makeToolDescriptor(const QString& name,
-                               const QString& description,
-                               const QJsonObject& properties,
-                               const QStringList& required,
-                               bool mutating) {
-  QJsonObject schema;
-  schema[QStringLiteral("type")] = QStringLiteral("object");
-  schema[QStringLiteral("properties")] = properties;
+QJsonObject makeToolDescriptor(const QString& name, const QString& description,
+                               const QJsonObject& properties, const QStringList& required, bool mutating) {
+  QJsonObject schema{{QStringLiteral("type"), QStringLiteral("object")},
+                     {QStringLiteral("properties"), properties}};
   if (!required.isEmpty()) {
     QJsonArray reqArr;
     for (const QString& r : required) reqArr.append(r);
     schema[QStringLiteral("required")] = reqArr;
   }
-  QJsonObject annotations;
-  annotations[QStringLiteral("readOnlyHint")] = !mutating;
-  annotations[QStringLiteral("destructiveHint")] = mutating;
-
   return QJsonObject{
-      {QStringLiteral("name"), name},
-      {QStringLiteral("description"), description},
+      {QStringLiteral("name"), name}, {QStringLiteral("description"), description},
       {QStringLiteral("inputSchema"), schema},
-      {QStringLiteral("annotations"), annotations},
+      {QStringLiteral("annotations"), QJsonObject{{QStringLiteral("readOnlyHint"), !mutating},
+                                                  {QStringLiteral("destructiveHint"), mutating}}},
   };
 }
 
 QJsonObject wrapToolResult(const QJsonObject& structured, bool isError = false) {
   const QString text = QString::fromUtf8(QJsonDocument(structured).toJson(QJsonDocument::Indented));
-  QJsonArray content;
-  content.append(QJsonObject{{QStringLiteral("type"), QStringLiteral("text")},
-                             {QStringLiteral("text"), text}});
   return QJsonObject{
-      {QStringLiteral("content"), content},
-      {QStringLiteral("structuredContent"), structured},
-      {QStringLiteral("isError"), isError},
+      {QStringLiteral("content"), QJsonArray{QJsonObject{{QStringLiteral("type"), QStringLiteral("text")},
+                                                         {QStringLiteral("text"), text}}}},
+      {QStringLiteral("structuredContent"), structured}, {QStringLiteral("isError"), isError},
   };
 }
 
@@ -182,6 +173,15 @@ void McpToolRegistry::setAnalyzers(DeadlockAnalyzer* deadlockAnalyzer,
   }
 }
 
+void McpToolRegistry::setPluginManager(plugins::PluginManager* pluginManager) {
+  m_pluginManager = pluginManager;
+  setPluginBridge(pluginManager && pluginManager->hostBridge() ? pluginManager->hostBridge()->mcpBridge() : nullptr);
+}
+void McpToolRegistry::setPluginBridge(McpPluginBridge* pluginBridge) { m_pluginBridge = pluginBridge; }
+void McpToolRegistry::setAccessMode(McpAccessMode mode) noexcept {
+  m_accessMode = mode;
+  if (m_pluginBridge) m_pluginBridge->setMcpServerState(m_pluginBridge->isMcpEnabled(), mode == McpAccessMode::ReadWrite);
+}
 void McpToolRegistry::setOpenMpSnapshot(const hpc::OmpdSnapshot& snapshot) {
   m_openMpSnapshot = snapshot;
 }
@@ -228,7 +228,7 @@ QJsonArray McpToolRegistry::listTools() const {
   auto tool = [](const char* n, const char* d, QJsonObject p, QStringList r, bool mut) {
     return makeToolDescriptor(QString::fromLatin1(n), QString::fromLatin1(d), p, r, mut);
   };
-  return QJsonArray{
+  QJsonArray tools{
       tool("get_session_status", "Return active debugger engine, target binary, rank counts, access mode, and health flags.", {}, {}, false),
       tool("list_ranks", "List active MPI ranks (single-host <= 256) with PID, execution state, source location, and collective wait status.", {}, {}, false),
       tool("get_call_stack", "Inspect call stack frames for a single rank or a STAT-style merged parallel call stack tree across ranks.",
@@ -261,7 +261,12 @@ QJsonArray McpToolRegistry::listTools() const {
            {QStringLiteral("action")}, true),
       tool("get_mpi_diagnostics", "Return MPI deadlocks, wait cycles, collective alignment groups, queue mismatches, semantic validation, and RMA audits.", {}, {}, false),
       tool("get_openmp_state", "Return OpenMP teams, threads, tasks, ICVs, barrier stragglers, and lock/critical deadlock findings.", {}, {}, false),
+      tool("list_loaded_plugins", "List loaded C99 and Lua plugins with ABI version, enablement, and registered MCP tools/resources.", {}, {}, false),
   };
+  if (m_pluginBridge) {
+    for (const QJsonValue& v : m_pluginBridge->listPluginTools()) tools.append(v);
+  }
+  return tools;
 }
 
 QJsonArray McpToolRegistry::listResources() const {
@@ -271,33 +276,31 @@ QJsonArray McpToolRegistry::listResources() const {
                        {QStringLiteral("description"), QString::fromLatin1(desc)},
                        {QStringLiteral("mimeType"), QStringLiteral("application/json")}};
   };
-  return QJsonArray{
+  QJsonArray resources{
       res("gridlock://session/summary", "Session Summary", "Active debugger session status, target binary, access mode, and rank states."),
       res("gridlock://mpi/queues", "MPI Message Queues & RMA", "Posted receives, unexpected messages, open MPI_Requests, collective validation, and RMA epochs."),
       res("gridlock://openmp/teams", "OpenMP Teams & Concurrency", "OpenMP teams, threads, tasks, barrier stragglers, and lock deadlock report."),
       res("gridlock://diagnostics/report", "Consolidated Diagnostics Report", "Unified JSON report combining session summary, MPI diagnostics, OpenMP concurrency, and FP checks."),
   };
+  if (m_pluginBridge) {
+    for (const QJsonValue& v : m_pluginBridge->listPluginResources()) resources.append(v);
+  }
+  return resources;
 }
 
-QJsonObject McpToolRegistry::makeErrorResponse(const QJsonValue& id,
-                                               int code,
-                                               const QString& message,
-                                               const QJsonValue& data) {
+QJsonObject McpToolRegistry::makeErrorResponse(const QJsonValue& id, int code,
+                                               const QString& message, const QJsonValue& data) {
   QJsonObject errObj = {{QStringLiteral("code"), code}, {QStringLiteral("message"), message}};
   if (!data.isUndefined() && !data.isNull()) errObj[QStringLiteral("data")] = data;
-  return QJsonObject{
-      {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
-      {QStringLiteral("id"), id.isUndefined() ? QJsonValue(QJsonValue::Null) : id},
-      {QStringLiteral("error"), errObj},
-  };
+  return QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+                     {QStringLiteral("id"), id.isUndefined() ? QJsonValue(QJsonValue::Null) : id},
+                     {QStringLiteral("error"), errObj}};
 }
 
 QJsonObject McpToolRegistry::makeResultResponse(const QJsonValue& id, const QJsonValue& result) {
-  return QJsonObject{
-      {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
-      {QStringLiteral("id"), id.isUndefined() ? QJsonValue(QJsonValue::Null) : id},
-      {QStringLiteral("result"), result},
-  };
+  return QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+                     {QStringLiteral("id"), id.isUndefined() ? QJsonValue(QJsonValue::Null) : id},
+                     {QStringLiteral("result"), result}};
 }
 
 QJsonObject McpToolRegistry::buildDiscoveryPayload() const {
@@ -420,6 +423,17 @@ QJsonObject McpToolRegistry::handleToolCall(const QJsonValue& id, const QJsonObj
   if (name == QLatin1String("step_execution")) return executeStepExecution(id, args);
   if (name == QLatin1String("get_mpi_diagnostics")) return makeResultResponse(id, wrapToolResult(buildMpiDiagnosticsPayload()));
   if (name == QLatin1String("get_openmp_state")) return makeResultResponse(id, wrapToolResult(buildOpenMpStatePayload()));
+  if (name == QLatin1String("list_loaded_plugins")) {
+    const QJsonObject p = m_pluginBridge ? m_pluginBridge->buildLoadedPluginsPayload(m_pluginManager.data())
+                                         : QJsonObject{{QStringLiteral("plugins"), QJsonArray{}}, {QStringLiteral("plugin_count"), 0}};
+    return makeResultResponse(id, wrapToolResult(p));
+  }
+  if (m_pluginBridge && m_pluginBridge->hasPluginTool(name)) {
+    QJsonObject out; int ec = ErrorCode::kInternalError; QString em;
+    if (!m_pluginBridge->invokePluginTool(name, args, m_accessMode == McpAccessMode::ReadWrite, &out, &ec, &em))
+      return makeErrorResponse(id, ec, em);
+    return makeResultResponse(id, wrapToolResult(out));
+  }
   return makeErrorResponse(id, ErrorCode::kInvalidParams, QStringLiteral("Unknown MCP tool '%1'.").arg(name));
 }
 
@@ -435,6 +449,11 @@ QJsonObject McpToolRegistry::handleResourceRead(const QJsonValue& id, const QJso
     payload = buildOpenMpStatePayload();
   } else if (uri == QLatin1String("gridlock://diagnostics/report")) {
     payload = buildDiagnosticsReportPayload();
+  } else if (m_pluginBridge && m_pluginBridge->hasPluginResource(uri)) {
+    QString mime, text, em; int ec = ErrorCode::kInternalError;
+    if (!m_pluginBridge->readPluginResource(uri, &mime, &text, &ec, &em)) return makeErrorResponse(id, ec, em);
+    return makeResultResponse(id, QJsonObject{{QStringLiteral("contents"), QJsonArray{QJsonObject{
+        {QStringLiteral("uri"), uri}, {QStringLiteral("mimeType"), mime}, {QStringLiteral("text"), text}}}}});
   } else {
     return makeErrorResponse(id, ErrorCode::kResourceNotFound,
                              QStringLiteral("Unknown MCP resource URI '%1'.").arg(uri));
@@ -885,11 +904,6 @@ QJsonObject McpToolRegistry::executeStepExecution(const QJsonValue& id, const QJ
   }
   if (!m_coordinator) {
     return makeErrorResponse(id, ErrorCode::kInternalError, QStringLiteral("No active debugger coordinator connected."));
-  }
-  if (rank < -1 || rank >= mpi::kMaxMpiRanks) {
-    return makeErrorResponse(id, ErrorCode::kInvalidParams,
-                             QStringLiteral("Rank %1 out of single-host bounds (-1 or 0..%2).")
-                                 .arg(rank).arg(mpi::kMaxMpiRanks - 1));
   }
   if (rank >= 0) {
     m_cachedLocals.remove(rank);

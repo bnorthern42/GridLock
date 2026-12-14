@@ -17,6 +17,7 @@
 #include "plugin_dbg_api.h"
 #include "plugin_editor_extras_api.h"
 #include "plugin_keymap_api.h"
+#include "plugin_mcp_api.h"
 #include "plugin_ui_api.h"
 
 #ifdef __cplusplus
@@ -76,8 +77,10 @@ struct gridlock_host_api_s {
   const gridlock_marks_regs_api_t* marks_regs;
   /// @brief Namespaced per-buffer diagnostic squiggles and messages.
   const gridlock_diag_api_t* diag;
+  /// @brief Model Context Protocol (MCP) tool & resource extension vtable (claimed from reserved[0]).
+  const gridlock_mcp_api_t* mcp;
   /// @brief Zero-initialized padding reserved for future ABI v2.x sub-tables.
-  void* reserved[4];
+  void* reserved[3];
 };
 
 /// @brief Lifecycle hook invoked on the GUI thread when a debug session starts.

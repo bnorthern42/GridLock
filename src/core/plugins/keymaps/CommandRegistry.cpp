@@ -4,6 +4,7 @@
  */
 
 #include "CommandRegistry.hpp"
+#include "../PluginHostBridge.hpp"
 
 #include <QByteArray>
 
@@ -105,6 +106,11 @@ GridLockStatus CommandRegistry::invokeCommand(const QString& commandId, const QS
   }
   const QByteArray idUtf8 = target.commandId.toUtf8();
   const QByteArray argsUtf8 = args.toUtf8();
+  auto* hostBridge = qobject_cast<PluginHostBridge*>(parent());
+  mcp::McpPluginBridge::ScopedActiveOwner mcpOwner(
+      hostBridge ? hostBridge->mcpBridge() : nullptr,
+      target.ownerPluginId,
+      target.pluginIdStr.isEmpty() ? QStringLiteral("plugin_%1").arg(target.ownerPluginId) : target.pluginIdStr);
   try {
     return target.callback(target.pluginCtx, idUtf8.constData(),
                            args.isNull() ? nullptr : argsUtf8.constData());

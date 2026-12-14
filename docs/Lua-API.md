@@ -229,3 +229,38 @@ gl.ui.canvas_on_click(cid, function(ev)
   gl.api.log("info", string.format("Cell (%d, %d) = %.4f", ev.row, ev.col, val))
 end)
 ```
+
+---
+
+## Model Context Protocol (`gl.mcp`)
+
+GridLock exposes its C99 ABI v2.0 `host->mcp` extension vtable to Lua scripts and Plugin Playground buffers under the `gl.mcp` namespace. All tools are automatically namespaced as `plugin.<plugin_id>.<name>` and resources as `gridlock://plugin/<plugin_id>/<uri_suffix>`, capped at `32` tools / `32` resources per plugin and `256 KiB` per serialized response, executed on the Qt main thread under the Lua instruction watchdog, and cleaned up automatically on reload or unload.
+
+| Function | Signature | Description |
+| :--- | :--- | :--- |
+| `gl.mcp.status` | `gl.mcp.status() -> { available, enabled, read_write }` | Returns whether the host MCP vtable is available, whether a stdio/SSE transport is active, and whether Read-Write opt-in is enabled. |
+| `gl.mcp.register_tool` | `gl.mcp.register_tool(spec, handler_fn) -> ok, err` | Registers a namespaced MCP tool (`spec = { name, description?, input_schema? / input_schema_json?, read_only? }`). `handler_fn(args)` receives decoded JSON arguments as a Lua table and may return a Lua table (auto-serialized to JSON) or string. |
+| `gl.mcp.unregister_tool` | `gl.mcp.unregister_tool(name) -> bool` | Unregisters a previously registered Lua MCP tool by short or full prefixed name. |
+| `gl.mcp.register_resource` | `gl.mcp.register_resource(spec, handler_fn) -> ok, err` | Registers a namespaced MCP resource (`spec = { uri_suffix, name?, description?, mime_type? }`). `handler_fn()` returns a Lua table or string payload. |
+| `gl.mcp.unregister_resource` | `gl.mcp.unregister_resource(uri_suffix) -> bool` | Unregisters a previously registered Lua MCP resource by suffix or full URI. |
+
+```lua
+local st = gl.mcp.status()
+if st.available then
+  gl.mcp.register_tool({
+    name = "rank_summary",
+    description = "Summarize active focused rank from Lua",
+    read_only = true,
+  }, function(args)
+    return { active_rank = gl.dbg.active_rank(), tag = args.tag or "default" }
+  end)
+
+  gl.mcp.register_resource({
+    uri_suffix = "status",
+    name = "Lua Plugin Status",
+    description = "Returns live status JSON from init.lua",
+  }, function()
+    return { ok = true, active_rank = gl.dbg.active_rank() }
+  end)
+end
+```

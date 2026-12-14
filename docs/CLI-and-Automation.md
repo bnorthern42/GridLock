@@ -93,6 +93,15 @@ GridLock supports both classic stateful MCP handshakes and stateless discovery:
 | `step_execution` | **Read-Write** | Dispatch `continue`, `step_over`, `step_into`, or `pause` (surfaces collective single-rank resume warnings). |
 | `get_mpi_diagnostics` | Read-only | Deadlock alerts, wait-for cycles, collective alignment groups, message queues, semantic validation, and RMA epoch audits. |
 | `get_openmp_state` | Read-only | OpenMP teams, thread/task/ICV counts, barrier stragglers, and AB-BA lock/critical deadlock findings. |
+| `list_loaded_plugins` | Read-only | Lists loaded C99 and Lua plugins (`kind`, `abi_version`, `enabled`) along with their registered `mcp_tools` and `mcp_resources`. |
+
+### Plugin MCP Extensions (C99 & Lua)
+
+Both native C99 plugins (`host->mcp` in `include/gridlock/plugin_mcp_api.h`, ABI v2.0 `0x00020000u`) and Lua scripts (`gl.mcp.*` in `libgridlock_lua.so`) can register custom MCP tools (`plugin.<plugin_id>.<name>`) and resources (`gridlock://plugin/<plugin_id>/<uri_suffix>`):
+
+* **Namespace & Caps:** Plugin tools cannot shadow core tools; each plugin is capped at `32` tools, `32` resources, and `256 KiB` per serialized output payload.
+* **Read-Only Default:** Plugin tools with `read_only = false` (`0` in C99) are rejected with `-32003` (`PermissionDenied`) unless MCP Read-Write mode is explicitly enabled.
+* **Automatic Cleanup & Local Recompile:** Unloading, disabling, or hot-reloading a plugin automatically unregisters all of its MCP tools and resources. After updating GridLock, click **Reload / Recompile** in **Preferences -> Plugins** to rebuild local `.c` plugin sources against ABI v2.0 headers and reload all plugins.
 
 ### MCP Resources
 
