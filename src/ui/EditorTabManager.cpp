@@ -19,6 +19,7 @@
 #include <QVBoxLayout>
 
 #include "../core/lsp/ClangdLspClient.hpp"
+#include "../core/lsp/FortlsLspClient.hpp"
 #include "../core/managers/ConfigManager.hpp"
 #include "../core/utils/SafeFileLoader.hpp"
 #include "../core/utils/SourcePathMapper.hpp"
@@ -510,7 +511,11 @@ void EditorTabManager::closePaneTabUnchecked(QTabWidget* tabWidget, int index) {
     }
     if (auto* sv = qobject_cast<SourceCodeView*>(w); sv && !path.isEmpty() && viewsForFile(path).isEmpty()) {
         clearRecoverySnapshotForView(sv);
-        gridlock::core::ClangdLspClient::instance().closeDocument(path);
+        if (gridlock::core::FortlsLspClient::isFortranFile(path)) {
+            gridlock::core::FortlsLspClient::instance().closeDocument(path);
+        } else {
+            gridlock::core::ClangdLspClient::instance().closeDocument(path);
+        }
     }
     w->deleteLater();
     if (tabWidget == m_secondaryTabWidget) {

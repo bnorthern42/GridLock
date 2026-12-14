@@ -15,6 +15,8 @@
 #include <QVector>
 #include <vector>
 
+#include "../../../core/hpc/analysis/FortranArrayDescriptorResolver.hpp"
+
 namespace gridlock::ui {
 
 /**
@@ -95,6 +97,12 @@ public:
 
     /** @brief Updates a `private`/`firstprivate` variable value for OpenMP thread `ompTid` (`0..T-1`). */
     void updateOpenMpThreadVariable(int ompTid, const QString& varName, const QString& value);
+
+    /** @brief Populates cross-rank columns for a Fortran slice expression (`u(1:10, 5)`, `arr(:, j)`) in column-major order with 1-based/custom-`lbound` index headers. */
+    bool populateFortranSlice(int rankId,
+                              const QString& sliceExpr,
+                              const core::hpc::FortranArrayDescriptor& desc,
+                              const QVector<QString>& flatColumnMajorValues);
 
 protected:
     void paintEvent(QPaintEvent* event) override;

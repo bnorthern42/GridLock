@@ -65,6 +65,7 @@
 #include "../../core/mcp/McpServerHost.hpp"
 #include "../../core/plugins/loader/PluginManager.hpp"
 #include "../../core/lsp/ClangdLspClient.hpp"
+#include "../../core/lsp/FortlsLspClient.hpp"
 #include "../../core/binary/ElfBinaryInspector.hpp"
 #include "../EditorTabManager.hpp"
 #include "../docks/SymbolsDockWidget.hpp"
@@ -621,6 +622,8 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     if (m_editorTabManager) QObject::disconnect(m_editorTabManager, nullptr, this, nullptr);
     QObject::disconnect(&gridlock::core::ClangdLspClient::instance(), nullptr, this, nullptr);
     gridlock::core::ClangdLspClient::instance().shutdown();
+    QObject::disconnect(&gridlock::core::FortlsLspClient::instance(), nullptr, this, nullptr);
+    gridlock::core::FortlsLspClient::instance().shutdown();
     QThreadPool::globalInstance()->waitForDone(500);
     if (event) QMainWindow::closeEvent(event);
 }

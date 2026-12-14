@@ -8,6 +8,7 @@
 #include "../../../core/execution_control/EventPointRegistry.hpp"
 #include "../../../core/execution_control/TimepointTracker.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
+#include "../../../core/lsp/FortlsLspClient.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../../core/plugins/PluginHostBridge.hpp"
@@ -224,6 +225,21 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
                 const QString curCanon = QFileInfo::exists(m_currentFilePath) ? QFileInfo(m_currentFilePath).canonicalFilePath() : QFileInfo(m_currentFilePath).absoluteFilePath();
                 const QString msgCanon = QFileInfo::exists(filePath) ? QFileInfo(filePath).canonicalFilePath() : QFileInfo(filePath).absoluteFilePath();
                 if (curCanon != msgCanon) return;
+                ensureCompletionPopup(); m_completionPopup->setItems(items);
+                m_completionPopup->positionBelow(mapToGlobal(cursorRect().bottomLeft() + QPoint(0, 4)), m_completionPopup->preferredPopupWidth());
+                m_completionPopup->show();
+            });
+    connect(&core::FortlsLspClient::instance(), &core::FortlsLspClient::diagnosticsPublished,
+            this, [this](const QString& filePath, const QVector<core::LspDiagnostic>& diags) {
+                if (m_currentFilePath.isEmpty() || !core::FortlsLspClient::isFortranFile(m_currentFilePath)) return;
+                const QString curCanon = QFileInfo::exists(m_currentFilePath) ? QFileInfo(m_currentFilePath).canonicalFilePath() : QFileInfo(m_currentFilePath).absoluteFilePath();
+                const QString msgCanon = QFileInfo::exists(filePath) ? QFileInfo(filePath).canonicalFilePath() : QFileInfo(filePath).absoluteFilePath();
+                if (!curCanon.isEmpty() && curCanon == msgCanon) setDiagnostics(diags);
+            });
+    connect(&core::FortlsLspClient::instance(), &core::FortlsLspClient::completionReady,
+            this, [this](quint64 seq, const QVector<core::ClangdLspClient::LspCompletionItem>& items) {
+                if (seq != m_latestCompletionSeq || m_currentFilePath.isEmpty() || items.isEmpty()) return;
+                if (!core::FortlsLspClient::isFortranFile(m_currentFilePath)) return;
                 ensureCompletionPopup(); m_completionPopup->setItems(items);
                 m_completionPopup->positionBelow(mapToGlobal(cursorRect().bottomLeft() + QPoint(0, 4)), m_completionPopup->preferredPopupWidth());
                 m_completionPopup->show();
@@ -576,7 +592,11 @@ void SourceCodeView::setLargeFileMode(bool enabled) {
 }
 void SourceCodeView::syncLspDocument() {
     if (!m_largeFileMode && !m_currentFilePath.isEmpty() && !isPlainDataFile(m_currentFilePath)) {
-        core::ClangdLspClient::instance().syncDocument(m_currentFilePath, toPlainText());
+        if (core::FortlsLspClient::isFortranFile(m_currentFilePath)) {
+            core::FortlsLspClient::instance().syncDocument(m_currentFilePath, toPlainText());
+        } else {
+            core::ClangdLspClient::instance().syncDocument(m_currentFilePath, toPlainText());
+        }
     }
 }
 QColor SourceCodeView::activeCanvasBackgroundColor() const {

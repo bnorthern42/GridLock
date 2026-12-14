@@ -20,6 +20,7 @@
 #include <QJsonObject>
 
 #include "../analyzers/FloatingPointDiagnostics.hpp"
+#include "../hpc/analysis/FortranArrayDescriptorResolver.hpp"
 #include "../hpc/IBackendCoordinator.hpp"
 #include "../hpc/gdb/GdbMiParser.hpp"
 #include "../managers/ThemeManager.hpp"
@@ -137,6 +138,10 @@ QVariant VariableTreeModel::data(const QModelIndex& index, int role) const {
         if (index.column() == 0) return node->name;
         if (index.column() == 1) {
             if (role == Qt::DisplayRole) {
+                const auto fDesc = core::hpc::FortranArrayDescriptorResolver::parseFromGdbOutput(node->type, node->value);
+                if (fDesc.valid && (node->value.contains(QStringLiteral("dtype")) || node->value.contains(QStringLiteral("base_addr")) || node->value.isEmpty())) {
+                    return fDesc.formatSummary();
+                }
                 const auto fpDiag = core::analyzers::FloatingPointDiagnostics::analyzeVariableFpDiagnostic(
                     node->name, node->type, node->value);
                 if (fpDiag.has_value()) {

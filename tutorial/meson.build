@@ -17,3 +17,14 @@ if asm_cc_prog.found()
     )
   endif
 endif
+
+# Fortran 2008 allocatable-array stencil tutorial (built whenever gfortran is present).
+tutorial_gfortran = find_program('gfortran', required: false)
+if tutorial_gfortran.found()
+  custom_target('fortran_stencil_demo_bin',
+    input: 'fortran_stencil_demo.f90',
+    output: 'fortran_stencil_demo',
+    command: [tutorial_gfortran, '-g', '-O0', '-fcheck=all', '-fbacktrace', '-J', meson.current_build_dir(), '@INPUT@', '-o', '@OUTPUT@'],
+    build_by_default: true,
+  )
+endif

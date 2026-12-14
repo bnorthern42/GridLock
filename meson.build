@@ -256,6 +256,7 @@ core_src_files = [
   'src/core/utils/WorkspaceGitBranchProbe.cpp',
   'src/core/utils/WorkspaceReplaceEngine.cpp',
   'src/core/lsp/ClangdLspClient.cpp',
+  'src/core/lsp/FortlsLspClient.cpp',
   'src/core/lsp/ClangdLspNavigation.cpp',
   'src/core/project/BuildProfileManager.cpp',
   'src/core/project/ProjectScaffolder.cpp',
@@ -267,6 +268,7 @@ core_moc_headers = [
   'src/core/managers/DocsetManager.hpp',
   'src/core/managers/SessionManager.hpp',
   'src/core/lsp/ClangdLspClient.hpp',
+  'src/core/lsp/FortlsLspClient.hpp',
   'src/core/utils/WorkspaceGitBranchProbe.hpp',
 ]
 
@@ -306,6 +308,7 @@ hpc_src_files = [
   'src/core/hpc/analysis/MpiCollectiveAnalyzer.cpp',
   'src/core/hpc/analysis/MpiQueueAnalyzer.cpp',
   'src/core/hpc/analysis/RegisterCatalog.cpp',
+  'src/core/hpc/analysis/FortranArrayDescriptorResolver.cpp',
   'src/core/hpc/mpir/MpirMessageQueueAdapter.cpp',
   'src/core/hpc/analysis/MockHpcBackend.cpp',
   'src/core/hpc/analysis/ParallelStackTrie.cpp',
@@ -1385,6 +1388,19 @@ test_fp_diagnostics = executable('test_fp_diagnostics',
   build_by_default : false,
 )
 test('test_fp_diagnostics', test_fp_diagnostics,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+test_fortran_toolchain = executable('test_fortran_toolchain',
+  ['tests/core/test_fortran_toolchain.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_fortran_toolchain.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  cpp_args : ['-DGRIDLOCK_SOURCE_DIR="' + meson.current_source_dir() + '"'],
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_fortran_toolchain', test_fortran_toolchain,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 

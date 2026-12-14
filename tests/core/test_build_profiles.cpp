@@ -37,8 +37,8 @@ void TestBuildProfiles::testProfileCommandSynthesisAndDiagnosticParsing() {
   QVERIFY(cfgTmp.isValid() && wsTmp.isValid());
   qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgTmp.path().toUtf8());
 
-  // 1. Profile string round-trip & compiler flags across all 4 built-in profiles.
-  QCOMPARE(BuildProfileManager::availableProfiles().size(), 4);
+  // 1. Profile string round-trip & compiler flags across all 5 built-in profiles.
+  QCOMPARE(BuildProfileManager::availableProfiles().size(), 5);
   QCOMPARE(BuildProfileManager::profileFromString(QStringLiteral("Release")), BuildProfile::Release);
   QCOMPARE(BuildProfileManager::profileFromString(QStringLiteral("RelWithDebInfo")), BuildProfile::RelWithDebInfo);
   QCOMPARE(BuildProfileManager::profileFromString(QStringLiteral("Sanitizers")), BuildProfile::Sanitizers);

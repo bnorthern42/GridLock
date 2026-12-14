@@ -71,7 +71,8 @@ bool isBenignBuildLine(const QString& line) {
 
 QStringList BuildProfileManager::availableProfiles() {
   return {QStringLiteral("Debug"), QStringLiteral("Release"),
-          QStringLiteral("RelWithDebInfo"), QStringLiteral("Sanitizers")};
+          QStringLiteral("RelWithDebInfo"), QStringLiteral("Sanitizers"),
+          QStringLiteral("FP-Trap")};
 }
 
 QString BuildProfileManager::profileToString(BuildProfile profile) {
@@ -79,6 +80,7 @@ QString BuildProfileManager::profileToString(BuildProfile profile) {
     case BuildProfile::Release: return QStringLiteral("Release");
     case BuildProfile::RelWithDebInfo: return QStringLiteral("RelWithDebInfo");
     case BuildProfile::Sanitizers: return QStringLiteral("Sanitizers");
+    case BuildProfile::FpTrap: return QStringLiteral("FP-Trap");
     case BuildProfile::Debug:
     default: return QStringLiteral("Debug");
   }
@@ -90,6 +92,9 @@ BuildProfile BuildProfileManager::profileFromString(const QString& text) {
   if (norm == QStringLiteral("relwithdebinfo")) return BuildProfile::RelWithDebInfo;
   if (norm == QStringLiteral("sanitizers") || norm == QStringLiteral("asan") || norm == QStringLiteral("asan+ubsan")) {
     return BuildProfile::Sanitizers;
+  }
+  if (norm == QStringLiteral("fp-trap") || norm == QStringLiteral("fptrap") || norm == QStringLiteral("fpe")) {
+    return BuildProfile::FpTrap;
   }
   return BuildProfile::Debug;
 }
@@ -103,16 +108,107 @@ QStringList BuildProfileManager::compilerFlagsForProfile(BuildProfile profile) {
     case BuildProfile::Sanitizers:
       return {QStringLiteral("-fsanitize=address,undefined"), QStringLiteral("-fno-omit-frame-pointer"),
               QStringLiteral("-g"), QStringLiteral("-O1")};
+    case BuildProfile::FpTrap:
+      return {QStringLiteral("-g"), QStringLiteral("-O0"), QStringLiteral("-ffpe-trap=invalid,zero,overflow")};
     case BuildProfile::Debug:
     default:
       return {QStringLiteral("-g"), QStringLiteral("-O0")};
   }
 }
 
+FortranToolchain BuildProfileManager::detectFortranToolchain(const QString& compilerExe) {
+  const QString base = QFileInfo(compilerExe.trimmed()).fileName().toLower();
+  if (base.contains(QStringLiteral("ifx")) || base.contains(QStringLiteral("ifort")) ||
+      base.contains(QStringLiteral("mpiifort")) || base.contains(QStringLiteral("mpiifx"))) {
+    return FortranToolchain::IntelIfx;
+  }
+  if (base.contains(QStringLiteral("nvfortran")) || base.contains(QStringLiteral("pgf90")) ||
+      base.contains(QStringLiteral("pgfortran"))) {
+    return FortranToolchain::NvidiaNvfortran;
+  }
+  if (base == QLatin1String("ftn")) {
+    return FortranToolchain::CrayFtn;
+  }
+  return FortranToolchain::GFortran;
+}
+
+QStringList BuildProfileManager::fortranFlagsForProfile(BuildProfile profile,
+                                                        FortranToolchain toolchain) {
+  if (toolchain == FortranToolchain::Auto) toolchain = FortranToolchain::GFortran;
+  switch (toolchain) {
+    case FortranToolchain::IntelIfx:
+      switch (profile) {
+        case BuildProfile::Release:
+          return {QStringLiteral("-O3")};
+        case BuildProfile::RelWithDebInfo:
+          return {QStringLiteral("-O2"), QStringLiteral("-g"), QStringLiteral("-traceback")};
+        case BuildProfile::FpTrap:
+          return {QStringLiteral("-g"), QStringLiteral("-O0"), QStringLiteral("-fpe0"),
+                  QStringLiteral("-traceback")};
+        case BuildProfile::Sanitizers:
+        case BuildProfile::Debug:
+        default:
+          return {QStringLiteral("-g"), QStringLiteral("-O0"), QStringLiteral("-check"),
+                  QStringLiteral("all"), QStringLiteral("-traceback")};
+      }
+    case FortranToolchain::NvidiaNvfortran:
+      switch (profile) {
+        case BuildProfile::Release:
+          return {QStringLiteral("-O3")};
+        case BuildProfile::RelWithDebInfo:
+          return {QStringLiteral("-O2"), QStringLiteral("-g"), QStringLiteral("-traceback")};
+        case BuildProfile::FpTrap:
+          return {QStringLiteral("-g"), QStringLiteral("-O0"), QStringLiteral("-Ktrap=inv,divz,ovf"),
+                  QStringLiteral("-traceback")};
+        case BuildProfile::Sanitizers:
+        case BuildProfile::Debug:
+        default:
+          return {QStringLiteral("-g"), QStringLiteral("-O0"), QStringLiteral("-Mbounds"),
+                  QStringLiteral("-traceback")};
+      }
+    case FortranToolchain::CrayFtn:
+      switch (profile) {
+        case BuildProfile::Release:
+          return {QStringLiteral("-O3")};
+        case BuildProfile::RelWithDebInfo:
+          return {QStringLiteral("-O2"), QStringLiteral("-g")};
+        case BuildProfile::FpTrap:
+          return {QStringLiteral("-g"), QStringLiteral("-O0"), QStringLiteral("-K"),
+                  QStringLiteral("trap=fp")};
+        case BuildProfile::Sanitizers:
+        case BuildProfile::Debug:
+        default:
+          return {QStringLiteral("-g"), QStringLiteral("-O0"), QStringLiteral("-eD")};
+      }
+    case FortranToolchain::GFortran:
+    case FortranToolchain::Auto:
+    default:
+      switch (profile) {
+        case BuildProfile::Release:
+          return {QStringLiteral("-O3")};
+        case BuildProfile::RelWithDebInfo:
+          return {QStringLiteral("-O2"), QStringLiteral("-g"), QStringLiteral("-fbacktrace")};
+        case BuildProfile::FpTrap:
+          return {QStringLiteral("-g"), QStringLiteral("-O0"),
+                  QStringLiteral("-ffpe-trap=invalid,zero,overflow"), QStringLiteral("-fbacktrace")};
+        case BuildProfile::Sanitizers:
+          return {QStringLiteral("-g"), QStringLiteral("-O1"), QStringLiteral("-fsanitize=address,undefined"),
+                  QStringLiteral("-fcheck=all"), QStringLiteral("-fbacktrace")};
+        case BuildProfile::Debug:
+        default:
+          return {QStringLiteral("-g"), QStringLiteral("-O0"), QStringLiteral("-fcheck=all"),
+                  QStringLiteral("-fbacktrace")};
+      }
+  }
+}
+
 bool BuildProfileManager::isFortranSourceExt(const QString& extLower) {
   const QString ext = extLower.trimmed().toLower();
-  return ext == QStringLiteral("f90") || ext == QStringLiteral("f95") ||
-         ext == QStringLiteral("f03") || ext == QStringLiteral("f08");
+  return ext == QStringLiteral("f") || ext == QStringLiteral("for") ||
+         ext == QStringLiteral("f77") || ext == QStringLiteral("f90") ||
+         ext == QStringLiteral("f95") || ext == QStringLiteral("f03") ||
+         ext == QStringLiteral("f08") || ext == QStringLiteral("fpp") ||
+         ext == QStringLiteral("ftn");
 }
 
 bool BuildProfileManager::isAssemblySourceExt(const QString& extLower) {
@@ -124,7 +220,9 @@ bool BuildProfileManager::isCompilableSourceExt(const QString& extLower) {
   static const QSet<QString> kSrcExts = {
       QStringLiteral("c"), QStringLiteral("cc"), QStringLiteral("cpp"),
       QStringLiteral("cxx"), QStringLiteral("c++"), QStringLiteral("cp"),
-      QStringLiteral("f90"), QStringLiteral("f95"), QStringLiteral("f03"), QStringLiteral("f08"),
+      QStringLiteral("f"), QStringLiteral("for"), QStringLiteral("f77"),
+      QStringLiteral("f90"), QStringLiteral("f95"), QStringLiteral("f03"),
+      QStringLiteral("f08"), QStringLiteral("fpp"), QStringLiteral("ftn"),
       QStringLiteral("s"), QStringLiteral("asm")};
   return kSrcExts.contains(extLower.trimmed().toLower());
 }
@@ -212,7 +310,9 @@ QString BuildProfileManager::resolveCompilerExecutable(SourceLanguage language) 
     return cached;
   }
   if (isFortran) {
-    for (const QString& fc : {QStringLiteral("mpifort"), QStringLiteral("mpif90"), QStringLiteral("gfortran")}) {
+    for (const QString& fc : {QStringLiteral("mpifort"), QStringLiteral("mpif90"),
+                              QStringLiteral("ftn"), QStringLiteral("gfortran"),
+                              QStringLiteral("ifx"), QStringLiteral("nvfortran")}) {
       if (!(cached = QStandardPaths::findExecutable(fc)).isEmpty() ||
           !(cached = QStandardPaths::findExecutable(fc, dirs)).isEmpty()) {
         return cached;
@@ -480,7 +580,8 @@ BuildCommandSpec BuildProfileManager::buildCommand(const QString& targetPath,
   spec.program = resolvedCc.isEmpty()
                      ? (isFort ? QStringLiteral("mpifort") : (isC ? QStringLiteral("gcc") : QStringLiteral("g++")))
                      : resolvedCc;
-  QStringList flags = compilerFlagsForProfile(profile);
+  QStringList flags = isFort ? fortranFlagsForProfile(profile, detectFortranToolchain(spec.program))
+                             : compilerFlagsForProfile(profile);
   if (sourceFileUsesOpenMp(srcInfo.absoluteFilePath()) && !flags.contains(QStringLiteral("-fopenmp"))) {
     flags << QStringLiteral("-fopenmp");
   }
@@ -644,6 +745,43 @@ void CompilerDiagnosticParser::feedLine(const QString& rawLine) {
     m_pendingFortranFile = fl.captured(1);
     m_pendingFortranLine = fl.captured(2).toInt();
     m_pendingFortranCol = fl.captured(3).toInt();
+    return;
+  }
+
+  // 4b. Intel ifx / ifort diagnostics: file.f90(42): error #6404: ...
+  static const QRegularExpression kIfxDiag(
+      QStringLiteral("^(.+?)\\((\\d+)\\):\\s*(catastrophic error|error|warning|remark)\\s*(?:#\\d+)?:\\s*(.+)$"),
+      QRegularExpression::CaseInsensitiveOption);
+  if (const auto im = kIfxDiag.match(line); im.hasMatch()) {
+    m_hasPendingFortranLoc = false;
+    CompilerDiagnostic d;
+    d.filePath = resolveDiagnosticPath(im.captured(1));
+    d.line = im.captured(2).toInt();
+    d.column = 1;
+    const QString sev = im.captured(3).toLower();
+    if (sev == QLatin1String("warning")) d.severity = DiagnosticSeverity::Warning;
+    else if (sev == QLatin1String("remark")) d.severity = DiagnosticSeverity::Note;
+    else d.severity = DiagnosticSeverity::Error;
+    d.message = im.captured(4).trimmed();
+    appendDiagnostic(d);
+    return;
+  }
+
+  // 4c. NVIDIA nvfortran diagnostics: NVFORTRAN-S-0038-Message (file.f90: 42)
+  static const QRegularExpression kNvfortranDiag(
+      QStringLiteral("^NVFORTRAN-([SFWIE])-(\\d+)-(.+?)\\s*\\(([^:()]+):\\s*(\\d+)\\)\\s*$"));
+  if (const auto nm = kNvfortranDiag.match(line); nm.hasMatch()) {
+    m_hasPendingFortranLoc = false;
+    CompilerDiagnostic d;
+    d.filePath = resolveDiagnosticPath(nm.captured(4));
+    d.line = nm.captured(5).toInt();
+    d.column = 1;
+    const QString sevCode = nm.captured(1);
+    if (sevCode == QLatin1String("W")) d.severity = DiagnosticSeverity::Warning;
+    else if (sevCode == QLatin1String("I")) d.severity = DiagnosticSeverity::Note;
+    else d.severity = DiagnosticSeverity::Error;
+    d.message = QStringLiteral("[%1] %2").arg(nm.captured(2), nm.captured(3).trimmed());
+    appendDiagnostic(d);
     return;
   }
 

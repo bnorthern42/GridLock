@@ -694,5 +694,21 @@ void DifferentialGrid::updateOpenMpThreadVariable(int ompTid, const QString& var
     }
 }
 
+bool DifferentialGrid::populateFortranSlice(int rankId,
+                                            const QString& sliceExpr,
+                                            const core::hpc::FortranArrayDescriptor& desc,
+                                            const QVector<QString>& flatColumnMajorValues) {
+    if (rankId < 0 || rankId >= 256) return false;
+    const auto slice = core::hpc::FortranArrayDescriptorResolver::resolveSlice(sliceExpr, desc);
+    if (!slice.valid) return false;
+    for (int i = 0; i < slice.linearOffsets.size(); ++i) {
+        const int64_t off = slice.linearOffsets[i];
+        if (off < 0 || off >= flatColumnMajorValues.size()) continue;
+        const QString colHeader = QStringLiteral("%1%2").arg(slice.arrayName, slice.indexLabels[i]);
+        updateVariableDisplay(rankId, colHeader, flatColumnMajorValues[static_cast<qsizetype>(off)]);
+    }
+    return true;
+}
+
 }  // namespace gridlock::ui
 

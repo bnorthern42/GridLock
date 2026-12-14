@@ -20,6 +20,17 @@ enum class BuildProfile {
   RelWithDebInfo,
   /// @brief Debug build instrumented with AddressSanitizer and UBSan.
   Sanitizers,
+  /// @brief Debug build enabling hardware floating-point exception traps (invalid/zero/overflow).
+  FpTrap,
+};
+
+/// @brief Supported HPC Fortran compiler toolchain families.
+enum class FortranToolchain : uint8_t {
+  Auto = 0,
+  GFortran = 1,
+  IntelIfx = 2,
+  NvidiaNvfortran = 3,
+  CrayFtn = 4,
 };
 
 /// @brief Detected build backend driving configure, build, and clean commands.
@@ -89,6 +100,11 @@ class BuildProfileManager {
   static BuildProfile profileFromString(const QString& text);
   /// @brief Returns compiler flag arguments corresponding to `profile`.
   static QStringList compilerFlagsForProfile(BuildProfile profile);
+  /// @brief Detects the HPC Fortran compiler toolchain family from executable name (`gfortran`, `ifx`, `ifort`, `nvfortran`, `ftn`, `mpif90`/`mpifort`).
+  static FortranToolchain detectFortranToolchain(const QString& compilerExe);
+  /// @brief Returns Fortran compiler flag arguments for `profile` and `toolchain` (`Debug`, `Release`, `RelWithDebInfo`, `Sanitizers`, `FpTrap`).
+  static QStringList fortranFlagsForProfile(BuildProfile profile,
+                                            FortranToolchain toolchain = FortranToolchain::GFortran);
 
   /// @brief Source language classification for single-file builds.
   enum class SourceLanguage : uint8_t {

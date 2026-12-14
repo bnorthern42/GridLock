@@ -103,9 +103,9 @@ To step a single OpenMP worker cleanly line by line:
 
 ---
 
-## 5. Inspecting 1-Based Column-Major Fortran Arrays
+## 5. Inspecting 1-Based Column-Major Fortran Arrays & Descriptors
 
-When GDB stops inside `stencil_omp.f90`, GridLock detects Fortran automatically (via GDB language metadata and `.f90`/`.f08` extensions) and switches array inspection to **Fortran (1-based, column-major)** mode.
+When GDB stops inside `stencil_omp.f90` or `tutorial/fortran_stencil_demo.f90`, GridLock detects Fortran automatically (via GDB language metadata and `.f`/`.for`/`.f90`/`.f08` extensions) and switches array inspection to **Fortran (1-based, column-major)** mode. `FortranArrayDescriptorResolver` decodes both **`gfortran`** (`GFC_DESCRIPTOR_TYPE`) and **Intel `ifx`/`ifort`** (`DopeVector`) descriptors for `allocatable`, `pointer`, and assumed-shape arrays—preserving custom/negative lower bounds (`lbound != 1`), extents, and column-major strides across **Variables**, **DifferentialGrid** (`u(1:10, 5)` / `arr(:, j)`), and **ArrayPlotDialog**.
 
 ### 1-Based Fortran Slices in Watch, Evaluator & Hover Tooltips
 

@@ -75,6 +75,13 @@ static const std::vector<TutorialInfo> TUTORIAL_DATA = {
          "Build and launch single-file AArch64 .s assembly targets natively on ARM64 Linux with DWARF line info and ELF symbols.",
          "Inspect AArch64 GPRs (x0-x30, sp, pc), PSTATE/NZCV flags, 128-bit NEON lanes (v0-v31 in i8/i16/i32/i64/f32/f64), and 32-bit FPCR/FPSR floating-point control/status bitfields in the Registers dock.",
          "Step instruction-by-instruction (F11 stepi / F10 nexti) into weighted_accumulate to spot the off-by-one mov x8, #1 bug and inspect AArch64 b/bl/b.ge/cbz CFG edges."
+     }},
+    {"Fortran 2008 Allocatable Stencil & Descriptor Slicing",
+     "Modern Fortran 2008 allocatable 2D stencil with custom non-1 lower bounds (0:nx+1, -1:ny), assumed-shape subroutine arguments, derived types, and fortls LSP navigation.",
+     "tutorial/fortran_stencil_demo.f90",
+     {
+         "Build with gfortran/ifx/nvfortran Debug or FP-Trap profiles and inspect multi-line Fortran compiler diagnostics.",
+         "Inspect resolved Fortran array descriptor bounds, extents, and column-major strides in Variables, DifferentialGrid, and ArrayPlotDialog."
      }}
 };
 
@@ -278,6 +285,8 @@ QSet<int> TutorialDialog::getBreakpointsForFile(const QString& filePath) {
         return {117, 157, 164};
     } else if (filePath.endsWith("armv8_asm_demo.s")) {
         return {114, 154, 161};
+    } else if (filePath.endsWith("fortran_stencil_demo.f90")) {
+        return {34, 67};
     }
     return {};
 }

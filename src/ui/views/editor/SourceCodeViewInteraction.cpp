@@ -6,6 +6,7 @@
 
 #include "SourceCodeView.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
+#include "../../../core/lsp/FortlsLspClient.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../../core/plugins/PluginHostBridge.hpp"
@@ -709,8 +710,13 @@ void SourceCodeView::triggerCompletionPopupAtCursor(const QString& linePrefix, i
     }
     if (!m_currentFilePath.isEmpty()) {
         const int zeroCol = (currentLineNumber() == lineOneBased) ? cursorColumnZeroBased() : linePrefix.size();
-        m_latestCompletionSeq = core::ClangdLspClient::instance().requestDocumentCompletionAsync(
-            m_currentFilePath, toPlainText(), (std::max)(0, lineOneBased - 1), (std::max)(0, zeroCol), linePrefix.right(1));
+        if (core::FortlsLspClient::isFortranFile(m_currentFilePath)) {
+            m_latestCompletionSeq = core::FortlsLspClient::instance().requestDocumentCompletionAsync(
+                m_currentFilePath, toPlainText(), (std::max)(0, lineOneBased - 1), (std::max)(0, zeroCol), linePrefix.right(1));
+        } else {
+            m_latestCompletionSeq = core::ClangdLspClient::instance().requestDocumentCompletionAsync(
+                m_currentFilePath, toPlainText(), (std::max)(0, lineOneBased - 1), (std::max)(0, zeroCol), linePrefix.right(1));
+        }
     }
 }
 
@@ -764,7 +770,9 @@ bool SourceCodeView::triggerGoToDefinition() {
     const int curLine0 = cursorLineZeroBased();
     const int curCol0 = cursorColumnZeroBased();
     const auto loc = !m_currentFilePath.isEmpty()
-                         ? core::ClangdLspClient::instance().findDefinition(m_currentFilePath, toPlainText(), curLine0, curCol0)
+                         ? (core::FortlsLspClient::isFortranFile(m_currentFilePath)
+                                ? core::FortlsLspClient::instance().findDefinition(m_currentFilePath, toPlainText(), curLine0, curCol0)
+                                : core::ClangdLspClient::instance().findDefinition(m_currentFilePath, toPlainText(), curLine0, curCol0))
                          : core::ClangdLspClient::instance().findDefinition(toPlainText(), curLine0 + 1, curCol0);
     if (loc.line <= 0) return false;
     if (!m_currentFilePath.isEmpty() && !loc.filePath.isEmpty() && QFileInfo::exists(loc.filePath)) {
