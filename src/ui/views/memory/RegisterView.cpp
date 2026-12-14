@@ -696,7 +696,7 @@ void RegisterView::updateAbiSectionHighlightStyle() {
 
 void RegisterView::refreshAbiArgumentsTable() {
     if (!m_abiTable) return;
-    const bool isAmd64 = (m_detectedArch == core::hpc::CpuArch::X86_64 || m_detectedArch == core::hpc::CpuArch::Unknown);
+    const bool isAmd64 = (effectiveArchitecture() == core::hpc::CpuArch::X86_64);
     const auto abiSlots = isAmd64 ? core::hpc::SysVAmd64AbiDecoder::decodeArguments(m_currentRegisters)
                                   : QVector<core::hpc::AbiArgumentSlot>{};
     m_abiTable->setRowCount(abiSlots.size());

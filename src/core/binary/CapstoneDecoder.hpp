@@ -59,9 +59,18 @@ struct DecodedInstruction {
 /// so callers fall back cleanly to `objdump`.
 class CapstoneDecoder {
 public:
+    /// @brief Returns the native host disassembly architecture (`AArch64` on `aarch64`, `X86_64` otherwise).
+    static constexpr DisasmArchitecture hostDefaultArchitecture() noexcept {
+#if defined(__aarch64__)
+        return DisasmArchitecture::AArch64;
+#else
+        return DisasmArchitecture::X86_64;
+#endif
+    }
+
     /// @brief Opens a Capstone decode handle for `arch` with detail mode enabled.
-    /// @param arch Target CPU instruction-set architecture.
-    explicit CapstoneDecoder(DisasmArchitecture arch = DisasmArchitecture::X86_64);
+    /// @param arch Target CPU instruction-set architecture (defaults to native host architecture).
+    explicit CapstoneDecoder(DisasmArchitecture arch = hostDefaultArchitecture());
 
     /// @brief Closes the underlying Capstone handle if open.
     ~CapstoneDecoder();

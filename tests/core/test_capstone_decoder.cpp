@@ -32,6 +32,11 @@ void TestCapstoneDecoder::testX86AndArm64ByteDecodingBranchesAndRegisters() {
     QCOMPARE(CapstoneDecoder::architectureFromElfMachine(EM_X86_64), DisasmArchitecture::X86_64);
     QCOMPARE(CapstoneDecoder::architectureFromElfMachine(EM_AARCH64), DisasmArchitecture::AArch64);
     QCOMPARE(CapstoneDecoder::architectureFromElfMachine(EM_NONE), DisasmArchitecture::Unknown);
+#if defined(__aarch64__)
+    QCOMPARE(CapstoneDecoder::hostDefaultArchitecture(), DisasmArchitecture::AArch64);
+#else
+    QCOMPARE(CapstoneDecoder::hostDefaultArchitecture(), DisasmArchitecture::X86_64);
+#endif
 
 #if GRIDLOCK_HAS_CAPSTONE
     QVERIFY(CapstoneDecoder::isAvailable());

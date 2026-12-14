@@ -106,6 +106,15 @@ class RegisterCatalog {
   /// @brief Infers `CpuArch` from dynamically discovered register names.
   [[nodiscard]] static CpuArch detectArchitecture(const QVector<QString>& regNames);
 
+  /// @brief Returns the native host CPU architecture (`AArch64` on `aarch64`, `X86_64` otherwise).
+  [[nodiscard]] static constexpr CpuArch hostDefaultArchitecture() noexcept {
+#if defined(__aarch64__)
+    return CpuArch::AArch64;
+#else
+    return CpuArch::X86_64;
+#endif
+  }
+
   /// @brief Maps an ELF header `e_machine` constant (`EM_X86_64`, `EM_386`, `EM_AARCH64`, `EM_ARM`, `EM_RISCV`) to `CpuArch`.
   [[nodiscard]] static CpuArch architectureFromElfMachine(uint16_t eMachine) noexcept;
 

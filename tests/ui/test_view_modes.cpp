@@ -6,6 +6,7 @@
  *        toolbar/menu/disassembly toggle synchronization.
  */
 
+#include "core/binary/ElfBinaryInspector.hpp"
 #include "core/hpc/analysis/RegisterCatalog.hpp"
 #include "core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "core/managers/ConfigManager.hpp"
@@ -488,6 +489,50 @@ class TestViewModes : public QObject {
     mw.setEditorViewMode(gridlock::ui::MainWindow::EditorViewMode::SplitSourceAsm);
     QCoreApplication::processEvents();
     QCOMPARE(mw.editorViewMode(), gridlock::ui::MainWindow::EditorViewMode::SplitSourceAsm);
+
+    // Optional native ARM64 screenshot capture (when GRIDLOCK_CAPTURE_ARM64_SCREENSHOT is set).
+    if (const QString outPng = qEnvironmentVariable("GRIDLOCK_CAPTURE_ARM64_SCREENSHOT").trimmed();
+        !outPng.isEmpty()) {
+      QDir().mkpath(QFileInfo(outPng).absolutePath());
+      const QString asmSrc = QFileInfo(QStringLiteral("tutorial/armv8_asm_demo.s")).absoluteFilePath();
+      if (QFileInfo::exists(asmSrc)) mw.loadSourceFile(asmSrc);
+      mw.setEditorViewMode(gridlock::ui::MainWindow::EditorViewMode::SplitSourceAsm);
+      if (auto* dv = mw.disassemblyView()) {
+        gridlock::core::ElfBinaryInspector inspector;
+        const QString armBin = QFileInfo(QStringLiteral("builddir/tutorial/armv8_asm_demo")).absoluteFilePath();
+        if (QFileInfo::exists(armBin) && inspector.loadFile(armBin)) {
+          const QString disasmText = inspector.disassembleSymbol(QStringLiteral("main"));
+          if (!disasmText.trimmed().isEmpty()) {
+            dv->setDisassembly(disasmText);
+          }
+        }
+      }
+      if (auto* regDock = mw.findChild<QDockWidget*>(QStringLiteral("RegisterViewDock"))) {
+        regDock->show();
+        regDock->raise();
+      }
+      if (auto* regView = mw.findChild<gridlock::ui::RegisterView*>()) {
+        regView->setTargetElfMachine(183);  // EM_AARCH64
+        const QJsonArray armRegs = {
+            QJsonObject{{QStringLiteral("name"), QStringLiteral("x0")}, {QStringLiteral("value"), QStringLiteral("0x0000000000000001")}},
+            QJsonObject{{QStringLiteral("name"), QStringLiteral("x1")}, {QStringLiteral("value"), QStringLiteral("0x0000fffff7ff0810")}},
+            QJsonObject{{QStringLiteral("name"), QStringLiteral("x2")}, {QStringLiteral("value"), QStringLiteral("0x0000000000000004")}},
+            QJsonObject{{QStringLiteral("name"), QStringLiteral("x8")}, {QStringLiteral("value"), QStringLiteral("0x0000000000000000")}},
+            QJsonObject{{QStringLiteral("name"), QStringLiteral("x29")}, {QStringLiteral("value"), QStringLiteral("0x0000fffffffff2a0")}},
+            QJsonObject{{QStringLiteral("name"), QStringLiteral("x30")}, {QStringLiteral("value"), QStringLiteral("0x0000aaaaaaaa08dc")}},
+            QJsonObject{{QStringLiteral("name"), QStringLiteral("sp")}, {QStringLiteral("value"), QStringLiteral("0x0000fffffffff280")}},
+            QJsonObject{{QStringLiteral("name"), QStringLiteral("pc")}, {QStringLiteral("value"), QStringLiteral("0x0000aaaaaaaa0898")}},
+            QJsonObject{{QStringLiteral("name"), QStringLiteral("cpsr")}, {QStringLiteral("value"), QStringLiteral("0x60000000")}},
+            QJsonObject{{QStringLiteral("name"), QStringLiteral("fpcr")}, {QStringLiteral("value"), QStringLiteral("0x00000000")}},
+            QJsonObject{{QStringLiteral("name"), QStringLiteral("fpsr")}, {QStringLiteral("value"), QStringLiteral("0x00000000")}},
+        };
+        regView->updateRegisters(armRegs);
+      }
+      gridlock::core::managers::ThemeManager::instance().applyTheme(QStringLiteral("gridlock_slate"), false);
+      mw.propagateThemeToAllWidgets();
+      QCoreApplication::processEvents();
+      QVERIFY(mw.grab().save(outPng, "PNG"));
+    }
 
     auto* zenAct = mw.findChild<QAction*>(QStringLiteral("view.toggle_zen_mode"));
     QVERIFY(zenAct != nullptr);

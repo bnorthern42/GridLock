@@ -441,7 +441,8 @@ void DisassemblyView::rebuildCfgScene() {
       if (rawLine != instLine || fittedLine != (prefix + instLine)) txt->setToolTip(rawLine);
 
       static const QRegularExpression kBranchRe(QStringLiteral("\\b(je|jne|jg|jl|jmp|jz|jnz)\\b"));
-      static const QRegularExpression kCallRe(QStringLiteral("\\b(call|ret|leave)\\b"));
+      static const QRegularExpression kCallRe(
+          QStringLiteral("\\b(call|callq|bl|blr|ret|retq|retaa|retab|leave)\\b"));
       static const QRegularExpression kMoveRe(QStringLiteral("\\b(push|pop|sub|add|lea|mov)\\b"));
       if (isCurrentInst) txt->setBrush(isDark ? QColor("#ffffff") : bodyFg);
       else if (instLine.startsWith(QStringLiteral("(fcn)"))) txt->setBrush(isDark ? QColor("#dcdcaa") : QColor("#9a6700"));

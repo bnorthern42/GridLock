@@ -297,7 +297,7 @@ private:
     QHash<QString, uint64_t> m_opmaskValues;
     QString m_activeOpmaskReg;
     core::hpc::CpuArch m_detectedArch = core::hpc::CpuArch::Unknown;
-    core::hpc::CpuArch m_preferredArch = core::hpc::CpuArch::Unknown;
+    core::hpc::CpuArch m_preferredArch = core::hpc::RegisterCatalog::hostDefaultArchitecture();
     core::hpc::SimdLaneFormat m_laneFormat = core::hpc::SimdLaneFormat::Float32;
 
     /// Set of register names whose values changed in the most recent update.
