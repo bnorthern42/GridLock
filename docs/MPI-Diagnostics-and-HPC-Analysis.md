@@ -151,6 +151,12 @@ In the **MPI Diagnostics** header bar, click **`NETWORK LOG`** to switch from th
 
 ---
 
+## MPI-3/4 One-Sided RMA Audits & Deterministic Wildcard Replay
+
+In the **MPI Diagnostics** header bar, click **`RMA & Requests`** to inspect active MPI-3/4 RMA windows (`MPI_Win_create`/`allocate`/`allocate_shared`), active/passive epochs (`Fence`, `PSCW`, `Lock`/`Lock_all`, `Flush*`), persistent requests (`MPI_Send_init`/`Startall`), and MPI-4 partitioned requests (`MPI_Psend_init`/`Pready`), with automated checks for out-of-epoch RMA calls, missing `MPI_Win_flush`, conflicting concurrent `MPI_Put` overlaps, double-starts, and unfreed handles. Use the **`Replay: Off / Record / Enforce`** dropdown in the status strip (or **Launch Configurations**) to record and deterministically replay `MPI_ANY_SOURCE`, `MPI_ANY_TAG`, `MPI_Test`, `MPI_Waitany`, and `MPI_Waitsome` outcomes via local `.gridlock/mpi_replay_rank_<r>.bin` traces. See [MPI-3/4 One-Sided RMA Audits & Deterministic Wildcard Replay](MPI-RMA-and-Deterministic-Replay) for full details.
+
+---
+
 ## Reference
 
 ### Recognized Blocking MPI Primitives
