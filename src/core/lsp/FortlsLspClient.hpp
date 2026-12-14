@@ -18,6 +18,8 @@
 #include <QStringList>
 #include <QVector>
 
+#include <chrono>
+
 #include "ClangdLspClient.hpp"
 #include "../utils/JsonRpcFramer.hpp"
 
@@ -158,7 +160,7 @@ class FortlsLspClient : public QObject {
   void flushPendingOutboundFrames();
   void onProcessReadyRead();
   void handleIncomingMessage(const QJsonObject& msg);
-  QJsonObject waitForResponse(int requestId, int timeoutMs = 450);
+  QJsonObject waitForResponse(int requestId, std::chrono::milliseconds timeout = std::chrono::milliseconds(450));
 
   QPointer<QProcess> m_process;
   JsonRpcFramer m_framer;

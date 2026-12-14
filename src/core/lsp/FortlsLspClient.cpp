@@ -396,11 +396,15 @@ bool FortlsLspClient::ensureServerInitialized(const QString& rootDir) {
 
   auto* proc = new QProcess(this);
   proc->setWorkingDirectory(targetRoot);
-  connect(proc, &QProcess::readyReadStandardOutput, this, &FortlsLspClient::onProcessReadyRead);
+  const QPointer<FortlsLspClient> self(this);
+  connect(proc, &QProcess::readyReadStandardOutput, this, [self]() {
+    if (self) self->onProcessReadyRead();
+  });
   connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
-          [this](int, QProcess::ExitStatus) {
-            m_handshakeSent = false;
-            m_serverInitialized = false;
+          [self](int, QProcess::ExitStatus) {
+            if (!self) return;
+            self->m_handshakeSent = false;
+            self->m_serverInitialized = false;
           });
   proc->start(exe, buildLaunchArguments(targetRoot));
   if (!proc->waitForStarted(1500)) {
@@ -601,7 +605,7 @@ FortlsLspClient::LspLocation FortlsLspClient::findDefinition(const QString& file
                       QJsonObject{{QStringLiteral("line"), zeroBasedLine},
                                   {QStringLiteral("character"), zeroBasedCol}}}}},
     });
-    const QJsonObject resp = waitForResponse(reqId, 450);
+    const QJsonObject resp = waitForResponse(reqId, std::chrono::milliseconds(450));
     if (resp.contains(QStringLiteral("result"))) {
       const LspLocation loc = parseDefinitionLocation(resp.value(QStringLiteral("result")));
       if (!loc.filePath.isEmpty() && loc.line > 0) return loc;
@@ -625,7 +629,7 @@ QVector<FortlsDocumentSymbol> FortlsLspClient::requestDocumentSymbols(const QStr
          QJsonObject{{QStringLiteral("textDocument"),
                       QJsonObject{{QStringLiteral("uri"), localPathToUri(clean)}}}}},
     });
-    const QJsonObject resp = waitForResponse(reqId, 450);
+    const QJsonObject resp = waitForResponse(reqId, std::chrono::milliseconds(450));
     if (resp.contains(QStringLiteral("result"))) {
       const auto syms = parseDocumentSymbols(resp.value(QStringLiteral("result")));
       if (!syms.isEmpty()) {
@@ -701,10 +705,11 @@ void FortlsLspClient::handleIncomingMessage(const QJsonObject& msg) {
   m_completedResponses.insert(id, msg);
 }
 
-QJsonObject FortlsLspClient::waitForResponse(int requestId, int timeoutMs) {
+QJsonObject FortlsLspClient::waitForResponse(int requestId, std::chrono::milliseconds timeout) {
   QElapsedTimer timer;
   timer.start();
-  while (timer.elapsed() < timeoutMs) {
+  const qint64 limitMs = (std::max)(qint64{1}, static_cast<qint64>(timeout.count()));
+  while (timer.elapsed() < limitMs) {
     if (m_completedResponses.contains(requestId)) {
       return m_completedResponses.take(requestId);
     }

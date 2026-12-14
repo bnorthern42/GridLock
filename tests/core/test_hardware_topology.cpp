@@ -133,12 +133,60 @@ class TestHardwareTopology : public QObject {
   }
 
   void testLiveHostTopologyProbe() {
-    const HardwareTopology live = HardwareTopologyProbe::probeHostTopology();
+    HardwareTopologyProbe::invalidateHostTopologyCache();
+    const HardwareTopology live = HardwareTopologyProbe::cachedHostTopology();
     QVERIFY(live.valid);
     QVERIFY(live.logicalPuCount >= 1);
     QVERIFY(live.physicalCoreCount >= 1);
     QVERIFY(live.numaNodeCount >= 1);
     QVERIFY(live.socketCount >= 1);
+
+    // Verify range-list Cpus_allowed_list parsing (`0-3,8-11`).
+    QCOMPARE(HardwareTopologyProbe::parseCpuRangeList(QStringLiteral("0-3,8-11")),
+             (QVector<int>{0, 1, 2, 3, 8, 9, 10, 11}));
+
+    // Verify single-socket / VM host with PCIe numa_node == -1 resolves to Node 0 with ZERO false Remote PCIe warnings,
+    // and verify async /proc probing via probeBindingsAsync().
+    QTemporaryDir vmTmp;
+    QVERIFY(vmTmp.isValid());
+    const QString vmSys = vmTmp.filePath(QStringLiteral("sys"));
+    const QString vmProc = vmTmp.filePath(QStringLiteral("proc"));
+    writeFile(vmSys + QStringLiteral("/devices/system/node/node0/cpulist"), "0-1\n");
+    writeFile(vmSys + QStringLiteral("/devices/system/cpu/cpu0/topology/physical_package_id"), "0\n");
+    writeFile(vmSys + QStringLiteral("/devices/system/cpu/cpu0/topology/core_id"), "0\n");
+    writeFile(vmSys + QStringLiteral("/devices/system/cpu/cpu1/topology/physical_package_id"), "0\n");
+    writeFile(vmSys + QStringLiteral("/devices/system/cpu/cpu1/topology/core_id"), "1\n");
+    writeFile(vmSys + QStringLiteral("/bus/pci/devices/0000:00:03.0/class"), "0x020000\n");
+    writeFile(vmSys + QStringLiteral("/bus/pci/devices/0000:00:03.0/numa_node"), "-1\n");
+
+    const HardwareTopology vmTopo = HardwareTopologyProbe::probeSysfsTopology(vmSys);
+    QVERIFY(vmTopo.valid);
+    QCOMPARE(vmTopo.numaNodeCount, 1);
+    QCOMPARE(vmTopo.pcieDevices.size(), 1);
+    QCOMPARE(vmTopo.pcieDevices[0].numaNodeId, 0);
+
+    QStringList statFields;
+    statFields << QStringLiteral("2001") << QStringLiteral("(app)") << QStringLiteral("R");
+    for (int i = 0; i < 35; ++i) statFields << QStringLiteral("0");
+    statFields << QStringLiteral("0");
+    writeFile(vmProc + QStringLiteral("/2001/stat"), statFields.join(QLatin1Char(' ')).toUtf8() + "\n");
+    writeFile(vmProc + QStringLiteral("/2001/status"), "Name:\tapp\nCpus_allowed_list:\t0-1\n");
+    writeFile(vmProc + QStringLiteral("/2001/numa_maps"), "55550000 default N0=128\n");
+
+    QObject receiver;
+    bool callbackFired = false;
+    TopologyBindingAudit asyncAudit;
+    HardwareTopologyProbe::probeBindingsAsync(
+        {{0, 2001}}, vmTopo, &receiver,
+        [&](TopologyBindingAudit res) {
+          asyncAudit = std::move(res);
+          callbackFired = true;
+        },
+        vmProc);
+    QTRY_VERIFY_WITH_TIMEOUT(callbackFired, 3000);
+    QCOMPARE(asyncAudit.bindings.size(), 1);
+    QCOMPARE(asyncAudit.remotePcieCount, 0);
+    QVERIFY(!asyncAudit.bindings[0].remotePcieRoot);
   }
 };
 

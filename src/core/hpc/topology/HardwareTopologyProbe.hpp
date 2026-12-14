@@ -10,6 +10,10 @@
 #include <QVector>
 
 #include <cstdint>
+#include <functional>
+#include <utility>
+
+class QObject;
 
 namespace gridlock::core::hpc {
 
@@ -107,6 +111,12 @@ class HardwareTopologyProbe {
   /// @brief Probes the live host topology (using `libhwloc` when compiled in, else Linux `/sys` fallback).
   [[nodiscard]] static HardwareTopology probeHostTopology();
 
+  /// @brief Returns the cached static host topology (probing once per process unless invalidated).
+  [[nodiscard]] static HardwareTopology cachedHostTopology();
+
+  /// @brief Clears the cached static host topology so the next `cachedHostTopology()` call re-probes.
+  static void invalidateHostTopologyCache();
+
   /// @brief Probes hardware topology from a Linux sysfs root (`"/sys"` or a unit-test fixture root).
   [[nodiscard]] static HardwareTopology probeSysfsTopology(
       const QString& sysRoot = QStringLiteral("/sys"));
@@ -126,6 +136,14 @@ class HardwareTopologyProbe {
   [[nodiscard]] static TopologyBindingAudit auditBindings(
       const HardwareTopology& topo,
       const QVector<TopologyEntityBinding>& rawBindings);
+
+  /// @brief Runs per-rank `/proc/<pid>/numa_maps` + `/proc/<pid>/status` sampling off the GUI thread via `QtConcurrent::run` and marshals the audited result back onto `receiver`'s thread via `QPointer` + `Qt::QueuedConnection`.
+  static void probeBindingsAsync(
+      const QVector<std::pair<int, qint64>>& entityPids,
+      const HardwareTopology& topo,
+      QObject* receiver,
+      std::function<void(TopologyBindingAudit)> callback,
+      const QString& procRoot = QStringLiteral("/proc"));
 };
 
 }  // namespace gridlock::core::hpc

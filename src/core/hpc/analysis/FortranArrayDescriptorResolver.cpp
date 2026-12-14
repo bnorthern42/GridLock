@@ -69,8 +69,16 @@ QString ifxTypeName(uint64_t typeCode, uint64_t elemLen) {
 
 }  // namespace
 
+bool FortranArrayDescriptor::isZeroSized() const noexcept {
+  if (dims.isEmpty()) return true;
+  for (const auto& d : dims) {
+    if (d.extent() <= 0) return true;
+  }
+  return false;
+}
+
 uint64_t FortranArrayDescriptor::totalElements() const noexcept {
-  if (!valid || !allocated || dims.isEmpty()) return 0u;
+  if (!valid || !allocated || isZeroSized()) return 0u;
   uint64_t total = 1u;
   for (const auto& d : dims) {
     const int64_t ext = d.extent();
@@ -116,7 +124,10 @@ QString FortranArrayDescriptor::formatSummary() const {
 
 std::optional<int64_t> FortranArrayDescriptor::columnMajorElementOffset(
     const QVector<int64_t>& fortranCoords) const noexcept {
-  if (!valid || !allocated || fortranCoords.size() != dims.size()) return std::nullopt;
+  if (!valid || !allocated || isZeroSized() || fortranCoords.size() != dims.size()) {
+    return std::nullopt;
+  }
+  if (abi != FortranDescriptorAbi::Unknown && baseAddress == 0u) return std::nullopt;
   int64_t offset = 0;
   int64_t runningStride = 1;
   for (int i = 0; i < dims.size(); ++i) {
@@ -206,7 +217,9 @@ FortranArrayDescriptor FortranArrayDescriptorResolver::decodeGfortranDescriptorB
   for (int i = 0; i < desc.rank; ++i) {
     const int dimOff = 40 + i * 24;
     FortranDescriptorDim dim;
+    // gfortran GFC_DESCRIPTOR_TYPE stores strides in element units.
     dim.stride = readI64Le(rawBytes, dimOff + 0);
+    dim.byteStride = dim.stride * static_cast<int64_t>(elemLen);
     dim.lowerBound = readI64Le(rawBytes, dimOff + 8);
     dim.upperBound = readI64Le(rawBytes, dimOff + 16);
     desc.dims.append(dim);
@@ -247,7 +260,9 @@ FortranArrayDescriptor FortranArrayDescriptorResolver::decodeIfxDopeVectorBytes(
     FortranDescriptorDim dim;
     dim.lowerBound = lbound;
     dim.upperBound = (extent > 0) ? (lbound + extent - 1) : (lbound - 1);
-    dim.stride = (elemLen > 0u) ? (byteStride / static_cast<int64_t>(elemLen)) : byteStride;
+    // Intel ifx/ifort DopeVector (and CFI_cdesc_t) stores strides in byte units.
+    dim.byteStride = byteStride;
+    dim.stride = (elemLen > 0u) ? (byteStride / static_cast<int64_t>(elemLen)) : 0;
     desc.dims.append(dim);
   }
   return desc;
@@ -283,9 +298,11 @@ FortranArrayDescriptor FortranArrayDescriptorResolver::parseFromGdbOutput(
     auto it = kDimRe.globalMatch(val);
     while (it.hasNext() && desc.dims.size() < kMaxFortranRank) {
       const auto dm = it.next();
+      const int64_t elemStride = dm.captured(1).toLongLong();
       desc.dims.append(FortranDescriptorDim{dm.captured(2).toLongLong(),
                                             dm.captured(3).toLongLong(),
-                                            dm.captured(1).toLongLong()});
+                                            elemStride,
+                                            elemStride * static_cast<int64_t>(elemLen)});
     }
     if (!desc.dims.isEmpty()) {
       desc.rank = static_cast<int>(desc.dims.size());
@@ -321,7 +338,8 @@ FortranArrayDescriptor FortranArrayDescriptorResolver::parseFromGdbOutput(
       desc.dims.append(FortranDescriptorDim{
           lb,
           ext > 0 ? (lb + ext - 1) : (lb - 1),
-          elemLen > 0u ? (bStride / static_cast<int64_t>(elemLen)) : bStride});
+          elemLen > 0u ? (bStride / static_cast<int64_t>(elemLen)) : 0,
+          bStride});
     }
     if (!desc.dims.isEmpty()) {
       desc.rank = static_cast<int>(desc.dims.size());
@@ -355,7 +373,8 @@ FortranSliceSelection FortranArrayDescriptorResolver::resolveSlice(
     const FortranArrayDescriptor& desc,
     int maxElements) {
   FortranSliceSelection out;
-  if (!desc.valid || !desc.allocated || desc.dims.isEmpty()) return out;
+  if (!desc.valid || !desc.allocated || desc.isZeroSized()) return out;
+  if (desc.abi != FortranDescriptorAbi::Unknown && desc.baseAddress == 0u) return out;
 
   const QString trimmed = sliceExpr.trimmed();
   const int openIdx = trimmed.indexOf(QLatin1Char('('));

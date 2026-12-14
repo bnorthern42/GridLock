@@ -365,8 +365,14 @@ QByteArray RegisterCatalog::parseRegisterBytes(const QString& rawValue, int minB
     }
   }
 
+  if (bytes.size() > 64) {
+    bytes.truncate(64);
+  }
   if (minByteWidth > 0 && bytes.size() < minByteWidth) {
-    bytes.append(QByteArray(minByteWidth - bytes.size(), '\0'));
+    const int cappedWidth = (std::min)(minByteWidth, 64);
+    if (bytes.size() < cappedWidth) {
+      bytes.append(QByteArray(cappedWidth - bytes.size(), '\0'));
+    }
   }
   return bytes;
 }
@@ -600,6 +606,7 @@ QVector<StatusBitfield> RegisterCatalog::decodeAArch64Nzcv(uint64_t val) {
 }
 
 QVector<StatusBitfield> RegisterCatalog::decodeAArch64Fpcr(uint64_t val) {
+  val &= 0xFFFFFFFFULL;
   QVector<StatusBitfield> out;
   const bool fz16 = ((val >> 19) & 1ULL) != 0ULL;
   out.append(StatusBitfield{QStringLiteral("FZ16"), QStringLiteral("[19]"),
@@ -626,6 +633,7 @@ QVector<StatusBitfield> RegisterCatalog::decodeAArch64Fpcr(uint64_t val) {
 }
 
 QVector<StatusBitfield> RegisterCatalog::decodeAArch64Fpsr(uint64_t val) {
+  val &= 0xFFFFFFFFULL;
   struct BitDef {
     const char* name;
     int bit;

@@ -733,7 +733,8 @@ void ArrayPlotDialog::onTargetStopped(int rankId) {
 
 bool ArrayPlotDialog::configureFromFortranDescriptor(const QString& arrayName,
                                                      const core::hpc::FortranArrayDescriptor& desc) {
-    if (!desc.valid || !desc.allocated || desc.dims.isEmpty()) return false;
+    if (!desc.valid || !desc.allocated || desc.isZeroSized()) return false;
+    if (desc.abi != core::hpc::FortranDescriptorAbi::Unknown && desc.baseAddress == 0u) return false;
     setSourceLanguage(gridlock::SourceLanguage::Fortran);
     setExpression(arrayName);
     m_fortranLowerBounds.clear();

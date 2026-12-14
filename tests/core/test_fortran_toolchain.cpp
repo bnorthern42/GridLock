@@ -176,6 +176,27 @@ class TestFortranToolchain : public QObject {
     QCOMPARE(gfc.totalElements(), uint64_t{12});
     // Column-major: (2, -1) -> (2 - 0)*1 + (-1 - (-2))*4 = 2 + 4 = 6.
     QCOMPARE(gfc.columnMajorElementOffset({2, -1}).value_or(-1), int64_t{6});
+    QCOMPARE(gfc.dims[0].stride, int64_t{1});
+    QCOMPARE(gfc.dims[0].byteStride, int64_t{8});
+    QCOMPARE(gfc.dims[1].stride, int64_t{4});
+    QCOMPARE(gfc.dims[1].byteStride, int64_t{32});
+
+    // Unallocated (base_addr == 0) and zero-sized (ubound < lbound) descriptors must never resolve offsets/slices.
+    QByteArray unallocBytes = gfcBytes;
+    writeU64Le(unallocBytes, 0, 0ULL);
+    const auto unalloc = FortranArrayDescriptorResolver::decodeGfortranDescriptorBytes(unallocBytes);
+    QVERIFY(unalloc.valid && !unalloc.allocated);
+    QCOMPARE(unalloc.totalElements(), uint64_t{0});
+    QVERIFY(!unalloc.columnMajorElementOffset({0, -2}).has_value());
+    QVERIFY(!FortranArrayDescriptorResolver::resolveSlice(QStringLiteral("u(:, -1)"), unalloc).valid);
+
+    QByteArray zeroSizedBytes = gfcBytes;
+    writeI64Le(zeroSizedBytes, 48, 5);  // lbound = 5
+    writeI64Le(zeroSizedBytes, 56, 2);  // ubound = 2 (< lbound)
+    const auto zeroSized = FortranArrayDescriptorResolver::decodeGfortranDescriptorBytes(zeroSizedBytes);
+    QVERIFY(zeroSized.valid && zeroSized.isZeroSized());
+    QCOMPARE(zeroSized.totalElements(), uint64_t{0});
+    QVERIFY(!FortranArrayDescriptorResolver::resolveSlice(QStringLiteral("u(:, -1)"), zeroSized).valid);
 
     // 2. Intel ifx DopeVector 2D COMPLEX(8) descriptor: (1:5, -1:2) -> 5x4 = 20 elements.
     QByteArray ifxBytes(48 + 2 * 24, '\0');

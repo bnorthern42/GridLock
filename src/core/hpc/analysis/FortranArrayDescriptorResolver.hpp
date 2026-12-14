@@ -22,8 +22,9 @@ enum class FortranDescriptorAbi : int {
 /// @brief Resolved per-dimension bounds and stride metadata for a Fortran array.
 struct FortranDescriptorDim {
   int64_t lowerBound = 1;  ///< Inclusive lower bound (may be negative or 0).
-  int64_t upperBound = 0;  ///< Inclusive upper bound.
-  int64_t stride = 1;      ///< Element stride (in elements, column-major).
+  int64_t upperBound = 0;  ///< Inclusive upper bound (`< lowerBound` indicates zero-sized dimension).
+  int64_t stride = 1;      ///< Normalized element stride (in elements, column-major).
+  int64_t byteStride = 0;  ///< Normalized byte stride (`stride * elementByteSize`).
 
   [[nodiscard]] int64_t extent() const noexcept {
     return (upperBound >= lowerBound) ? (upperBound - lowerBound + 1) : 0;
@@ -41,7 +42,10 @@ struct FortranArrayDescriptor {
   int elementByteSize = 0;      ///< Element width in bytes.
   QVector<FortranDescriptorDim> dims;
 
-  /// @brief Returns total element count across all dimensions, or `0` when invalid/unallocated.
+  /// @brief Returns true when any dimension has `upperBound < lowerBound` (zero-sized array).
+  [[nodiscard]] bool isZeroSized() const noexcept;
+
+  /// @brief Returns total element count across all dimensions, or `0` when invalid/unallocated/zero-sized.
   [[nodiscard]] uint64_t totalElements() const noexcept;
 
   /// @brief Formats dimension bounds as `(l1:u1, l2:u2, ...)`.

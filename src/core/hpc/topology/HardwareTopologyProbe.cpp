@@ -9,12 +9,16 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QMetaObject>
+#include <QPointer>
 #include <QRegularExpression>
 #include <QSet>
 #include <QTextStream>
 #include <QThread>
+#include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
+#include <mutex>
 #include <utility>
 
 #if defined(GRIDLOCK_HAS_HWLOC) && GRIDLOCK_HAS_HWLOC
@@ -206,6 +210,29 @@ HardwareTopology HardwareTopologyProbe::probeHostTopology() {
   return probeSysfsTopology(QStringLiteral("/sys"));
 }
 
+namespace {
+std::mutex g_hostTopoMutex;
+HardwareTopology g_cachedHostTopo;
+}  // namespace
+
+HardwareTopology HardwareTopologyProbe::cachedHostTopology() {
+  {
+    std::lock_guard<std::mutex> lock(g_hostTopoMutex);
+    if (g_cachedHostTopo.valid) return g_cachedHostTopo;
+  }
+  HardwareTopology probed = probeHostTopology();
+  {
+    std::lock_guard<std::mutex> lock(g_hostTopoMutex);
+    g_cachedHostTopo = probed;
+  }
+  return probed;
+}
+
+void HardwareTopologyProbe::invalidateHostTopologyCache() {
+  std::lock_guard<std::mutex> lock(g_hostTopoMutex);
+  g_cachedHostTopo = HardwareTopology{};
+}
+
 HardwareTopology HardwareTopologyProbe::probeSysfsTopology(const QString& sysRoot) {
   HardwareTopology topo;
   const QDir nodeDir(sysRoot + QStringLiteral("/devices/system/node"));
@@ -315,6 +342,13 @@ HardwareTopology HardwareTopologyProbe::probeSysfsTopology(const QString& sysRoo
   topo.socketCount = (std::max)(1, static_cast<int>(sockets.size()));
   topo.numaNodeCount = (std::max)(1, static_cast<int>(topo.numaNodes.size()));
   topo.l3DomainCount = (std::max)(1, nextL3Id);
+  // Single-socket desktops / VMs without ACPI _PXM expose PCIe numa_node == -1;
+  // normalize to Node 0 on single-NUMA hosts so they never trigger false Remote PCIe warnings.
+  if (topo.numaNodeCount <= 1) {
+    for (auto& dev : topo.pcieDevices) {
+      if (dev.numaNodeId < 0) dev.numaNodeId = 0;
+    }
+  }
   topo.valid = true;
   return topo;
 }
@@ -490,6 +524,33 @@ TopologyBindingAudit HardwareTopologyProbe::auditBindings(
                           .arg(audit.crossSocketCount)
                           .arg(audit.remoteMemoryCount);
   return audit;
+}
+
+void HardwareTopologyProbe::probeBindingsAsync(
+    const QVector<std::pair<int, qint64>>& entityPids,
+    const HardwareTopology& topo,
+    QObject* receiver,
+    std::function<void(TopologyBindingAudit)> callback,
+    const QString& procRoot) {
+  if (!receiver || !callback) return;
+  const QPointer<QObject> guard(receiver);
+  (void)QtConcurrent::run(
+      [entityPids, topo, guard, cb = std::move(callback), procRoot]() mutable {
+        QVector<TopologyEntityBinding> raw;
+        const int cap = (std::min)(static_cast<int>(entityPids.size()), kMaxSingleHostEntities);
+        raw.reserve(cap);
+        for (int i = 0; i < cap; ++i) {
+          raw.append(probeProcessBinding(entityPids[i].first, entityPids[i].second, 0, false, procRoot));
+        }
+        TopologyBindingAudit audit = auditBindings(topo, raw);
+        if (!guard) return;
+        QMetaObject::invokeMethod(
+            guard.data(),
+            [guard, cb = std::move(cb), audit = std::move(audit)]() mutable {
+              if (guard && cb) cb(std::move(audit));
+            },
+            Qt::QueuedConnection);
+      });
 }
 
 }  // namespace gridlock::core::hpc
