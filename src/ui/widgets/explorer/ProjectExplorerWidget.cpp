@@ -289,7 +289,8 @@ ProjectExplorerWidget::~ProjectExplorerWidget() {
   m_indexingInProgress = false;
   if (m_treeView) m_treeView->setModel(nullptr);
   if (m_fileSystemModel) {
-    m_fileSystemModel->setIconProvider(nullptr);
+    // Delete QFileSystemModel before m_iconProvider without calling setIconProvider(nullptr),
+    // which dereferences null in Qt 6.4 (Debian Bookworm).
     delete m_fileSystemModel;
     m_fileSystemModel = nullptr;
   }

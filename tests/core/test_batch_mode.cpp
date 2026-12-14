@@ -332,11 +332,13 @@ class TestBatchMode : public QObject {
     {
       QFile f(fpeSrc);
       QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
-      f.write("#include <fenv.h>\n"
+      f.write("#include <csignal>\n"
+              "#include <fenv.h>\n"
               "int main() {\n"
-              "  feenableexcept(FE_DIVBYZERO);\n"
+              "  const bool trapped = (feenableexcept(FE_DIVBYZERO) != -1);\n"
               "  volatile double a = 1.0, b = 0.0;\n"
               "  volatile double c = a / b;\n"
+              "  if (!trapped || fetestexcept(FE_DIVBYZERO)) std::raise(SIGFPE);\n"
               "  return (c > 0.0) ? 0 : 1;\n"
               "}\n");
     }

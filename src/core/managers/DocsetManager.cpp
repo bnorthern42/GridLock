@@ -96,6 +96,8 @@ void DocsetManager::closeAndRemoveDatabase() {
     if (m_dbConnectionName.isEmpty()) return;
     const QString connName = m_dbConnectionName;
     m_dbConnectionName.clear();
+    // Guard against static teardown after QCoreApplication/QtSql globals are destroyed (Qt 6.4).
+    if (!QCoreApplication::instance()) return;
     if (QSqlDatabase::contains(connName)) {
         {
             QSqlDatabase db = QSqlDatabase::database(connName, false);
