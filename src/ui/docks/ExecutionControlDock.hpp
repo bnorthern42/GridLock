@@ -299,6 +299,7 @@ class ExecutionControlDock : public QDockWidget {
   QWidget* m_actionPillsHost = nullptr;
   QHBoxLayout* m_actionPillsLayout = nullptr;
   QStringList m_currentActionPills;
+  QStringList m_cachedFrameVariables;
   /// @}
 
   /// @name Tab 1: Conditions

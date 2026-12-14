@@ -305,6 +305,9 @@ void ExecutionControlDock::buildDetailCard(QVBoxLayout* parentLayout) {
   actLayout->setContentsMargins(6, 8, 6, 6);
   actLayout->setSpacing(6);
   m_actionPipelineEditor = new ActionPipelineEditorWidget(m_registry, actTab);
+  if (!m_cachedFrameVariables.isEmpty()) {
+    m_actionPipelineEditor->setAvailableFrameVariables(m_cachedFrameVariables);
+  }
   connect(m_actionPipelineEditor, &ActionPipelineEditorWidget::actionsChanged, this, [this]() { commitDetailEditsToRegistry(); });
   syncActionCapabilities();
   actLayout->addWidget(m_actionPipelineEditor);
@@ -351,11 +354,17 @@ void ExecutionControlDock::rebuildActionPills(const QVector<EventAction>& action
     delete item;
   }
   for (const auto& act : actions) {
-    const QString label = shortActionPillLabel(act.kind);
+    QString label = shortActionPillLabel(act.kind);
+    QString tooltip;
+    if (act.kind == EventActionKind::ExecuteLua && !act.luaArgs.isEmpty()) {
+      label = QStringLiteral("%1 (%2 args)").arg(label).arg(act.luaArgs.size());
+      tooltip = core::execution::LuaArgSpec::formatArgList(act.luaArgs);
+    }
     if (!m_currentActionPills.contains(label)) m_currentActionPills.append(label);
     auto* pill = new QLabel(
         QStringLiteral("%1 %2").arg(shortActionIcon(act.kind), label), m_actionPillsHost);
     pill->setProperty("gl_action_pill", true);
+    if (!tooltip.isEmpty()) pill->setToolTip(tooltip);
     m_actionPillsLayout->addWidget(pill);
   }
   if (actions.isEmpty()) {

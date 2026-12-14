@@ -264,3 +264,23 @@ if st.available then
   end)
 end
 ```
+
+---
+
+## Breakpoint `ExecuteLua` Arguments (`ctx`, `args`, `...`)
+
+When an EventPoint fires an **`ExecuteLua`** action, GridLock evaluates its configured `Args` bindings (`name=expr` or positional expressions, including C/C++ arrays `u[i]`, Fortran slices `u(1, 5)`, registers `$pc`, and literals) on the stopped rank and injects them into the watchdog-guarded Lua environment:
+
+- **`ctx`:** `{ event_id, code, rank, thread_id, file, line, ["function"], hit_count, timestamp_ns, args }`
+- **`args`:** Alias for `ctx.args` containing named keys (`args.residual`) and 1-based positional keys (`args[1]`).
+- **`arg` & `...`:** Standard Lua `arg` table (`arg[0]` = script path or `"<inline>"`, `arg[1..N]` = positional values) plus positional varargs (`local step, idx = ...`).
+- **Output Routing:** `print(...)` calls and non-nil return values are captured into `HitHistoryStore` and headless `--batch` logs without blocking the GUI thread.
+
+```lua
+-- Example Args: residual=err, u_cell=u(1, 5), tag="halo_check", iter
+local iter = ...
+if type(args.residual) == "number" and args.residual > 1e-4 then
+  print(string.format("[%s] R%d iter=%d u=%.6f err=%.3e",
+                      args.tag, ctx.rank, iter, args.u_cell, args.residual))
+end
+```

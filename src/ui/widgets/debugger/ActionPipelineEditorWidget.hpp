@@ -53,6 +53,10 @@ class ActionPipelineEditorWidget : public QWidget {
   void setLuaMode(core::execution::LuaExecutionMode mode);
   [[nodiscard]] core::execution::LuaExecutionMode luaMode() const;
 
+  void setAvailableFrameVariables(const QStringList& varNames);
+  void setLuaArgsText(const QString& text);
+  [[nodiscard]] QString luaArgsText() const;
+
   /// @name Introspection Accessors
   /// @{
   /// @brief Returns the log message template input.
@@ -69,6 +73,10 @@ class ActionPipelineEditorWidget : public QWidget {
   [[nodiscard]] QPushButton* luaBrowseButton() const noexcept { return m_luaBrowseBtn; }
   /// @brief Returns the inline Lua expression input.
   [[nodiscard]] QLineEdit* luaInlineEdit() const noexcept { return m_luaInlineEdit; }
+  /// @brief Returns the Lua arguments (`name=expr, ...`) input.
+  [[nodiscard]] QLineEdit* luaArgsEdit() const noexcept { return m_luaArgsEdit; }
+  /// @brief Returns the `+ Add Variable` quick-picker button for Lua arguments.
+  [[nodiscard]] QPushButton* luaAddVariableButton() const noexcept { return m_luaAddVarBtn; }
   /// @brief Returns the debugger commands input.
   [[nodiscard]] QLineEdit* debuggerCommandsEdit() const noexcept { return m_gdbCmdEdit; }
   /// @brief Returns the target eventpoint enable combo box.
@@ -87,6 +95,8 @@ class ActionPipelineEditorWidget : public QWidget {
   void updateParamVisibility();
   void updateLuaModeVisibility();
   void browseForLuaScript();
+  void showAddLuaVariableMenu();
+  void appendLuaVariableArg(const QString& varName, const QString& expr);
   void selectComboTargetId(QComboBox* combo, uint64_t targetId);
 
   core::execution::EventPointRegistry* m_registry = nullptr;
@@ -105,6 +115,9 @@ class ActionPipelineEditorWidget : public QWidget {
   QLineEdit* m_luaPathEdit = nullptr;
   QPushButton* m_luaBrowseBtn = nullptr;
   QLineEdit* m_luaInlineEdit = nullptr;
+  QLineEdit* m_luaArgsEdit = nullptr;
+  QPushButton* m_luaAddVarBtn = nullptr;
+  QStringList m_availableFrameVariables;
 
   QLineEdit* m_gdbCmdEdit = nullptr;
   QComboBox* m_enableTargetCombo = nullptr;

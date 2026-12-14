@@ -118,4 +118,32 @@ Both native C99 plugins (`host->mcp` in `include/gridlock/plugin_mcp_api.h`, ABI
 * **Read-Only by Default:** Execution-mutating tools (`set_breakpoint`, `remove_breakpoint`, `step_execution`, and side-effecting `evaluate_expression`) return JSON-RPC error `-32003` (`PermissionDenied`) unless explicitly opted in via `--mcp-allow-write` or **`Preferences -> Debugger -> Allow Mutating MCP Tools (Read-Write Mode)`**.
 * **Input & Size Ceilings:** All evaluated expressions pass through `MiSanitizer::isSafeUserInput()` / `MiSanitizer::sanitize()`, and HTTP request payloads are capped at `1 MiB`.
 
+---
+
+## Breakpoint `ExecuteLua` Variable & Expression Arguments
+
+EventPoints (breakpoints, watchpoints, catchpoints, and tracepoints) with an **`ExecuteLua`** action can pass live inferior variables, expressions, registers, and literals directly into inline Lua snippets or `.lua` script files. Configure them in **Execution Control -> Actions -> Args** (or via `lua_args` in `.gridlock/workspace.toml` / `--pipeline <file.toml>`):
+
+```toml
+[[event_points.actions]]
+kind = 5 # ExecuteLua
+lua_mode = 1 # InlineSnippet
+payload = """
+local iter = ...
+if args.residual > args.threshold then
+  print(string.format("Rank %d iter=%d residual=%.3e u[0]=%.4f", ctx.rank, iter, args.residual, args.u0))
+end
+"""
+lua_args = [
+  { name = "residual", expression = "err" },
+  { name = "u0", expression = "u[0]" },
+  { name = "threshold", expression = "1e-6" },
+  { name = "", expression = "step" },
+]
+```
+
+* **Hit-Time Context:** Scripts receive `ctx` (`event_id`, `code`, `rank`, `thread_id`, `file`, `line`, `function`, `hit_count`, `timestamp_ns`, and `ctx.args`), top-level `args` (`args.<name>` and `args[1..N]`), standard Lua `arg`, and positional varargs `...`.
+* **Safe Read-Only Evaluation & Coercion:** Expressions are evaluated on the hit `(rank, thread_id)` under `MiSanitizer` and read-only mutation guards, with integers, floats, booleans (including Fortran `.TRUE.`/`.FALSE.`), strings, hex pointer addresses, and error tables (`{ error = "..." }`) coerced automatically. `print(...)` and non-nil return values are routed into the EventPoint hit history and `--batch` report logs.
+
+
 See also: [User Manual: UI and Debugging](User-Manual-UI-and-Debugging), [MPI Diagnostics and HPC Analysis](MPI-Diagnostics-and-HPC-Analysis), and [OpenMP OMPD Inspector](OpenMP-OMPD-Inspector).

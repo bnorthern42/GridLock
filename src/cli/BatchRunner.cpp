@@ -762,7 +762,12 @@ BatchReport BatchRunner::run(const BatchRunConfig& config) {
                          matches = true;
                        }
                        if (!matches) continue;
-                       const TriggerContext tCtx{rankId, threadId > 0 ? threadId : 1, {}};
+                       TriggerContext tCtx;
+                       tCtx.rank = rankId;
+                       tCtx.threadId = threadId > 0 ? threadId : 1;
+                       tCtx.file = file;
+                       tCtx.line = lineNum;
+                       tCtx.function = func;
                        const auto res = pipeline.processHit(ep.id, tCtx, rtCtx);
                        if (res.fired) {
                          auto& sum = pipelineSummaryById[ep.id];

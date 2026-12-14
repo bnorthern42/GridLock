@@ -167,6 +167,10 @@ class EventPointActionsUiTests : public QObject {
 
     editor->luaScriptPathEdit()->setText(QStringLiteral("/tmp/rank_hook.lua"));
     emit editor->luaScriptPathEdit()->editingFinished();
+    QVERIFY(editor->luaArgsEdit() != nullptr);
+    QVERIFY(editor->luaAddVariableButton() != nullptr);
+    editor->luaArgsEdit()->setText(QStringLiteral("residual=err, idx=i"));
+    emit editor->luaArgsEdit()->editingFinished();
     QCoreApplication::processEvents();
 
     // 2. Run debugger commands.
@@ -204,6 +208,11 @@ class EventPointActionsUiTests : public QObject {
         sawLua = true;
         QCOMPARE(a.luaMode, LuaExecutionMode::ScriptFile);
         QCOMPARE(a.luaScriptPath, QStringLiteral("/tmp/rank_hook.lua"));
+        QCOMPARE(a.luaArgs.size(), 2);
+        QCOMPARE(a.luaArgs[0].name, QStringLiteral("residual"));
+        QCOMPARE(a.luaArgs[0].expression, QStringLiteral("err"));
+        QCOMPARE(a.luaArgs[1].name, QStringLiteral("idx"));
+        QCOMPARE(a.luaArgs[1].expression, QStringLiteral("i"));
       } else if (a.kind == EventActionKind::RunDebuggerCommands) {
         sawCmds = true;
         QCOMPARE(a.commands, QStringList({QStringLiteral("bt 4"), QStringLiteral("info locals")}));

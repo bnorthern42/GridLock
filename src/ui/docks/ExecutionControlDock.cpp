@@ -499,6 +499,13 @@ void ExecutionControlDock::setCoordinator(IBackendCoordinator* coordinator) {
             [this](int, const QVector<SignalDisposition>& dispositions) {
               if (m_uiBuilt) applySignalDispositions(dispositions);
             });
+    connect(m_coordinator, &IBackendCoordinator::stackVariableNamesListed, this,
+            [this](int, const QStringList& names) {
+              m_cachedFrameVariables = names;
+              if (m_uiBuilt && m_actionPipelineEditor) {
+                m_actionPipelineEditor->setAvailableFrameVariables(names);
+              }
+            });
   }
   if (m_uiBuilt) { refreshSecondaryPages(); syncActionCapabilities(); }
 }

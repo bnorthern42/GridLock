@@ -45,6 +45,16 @@ constexpr int kSupportedSchemaVersion = 1;
   if (a.kind == EventActionKind::ExecuteLua) {
     o[QStringLiteral("lua_mode")] = static_cast<int>(a.luaMode);
     o[QStringLiteral("lua_script_path")] = a.luaScriptPath;
+    if (!a.luaArgs.isEmpty()) {
+      QJsonArray luaArgsArr;
+      for (const auto& arg : a.luaArgs) {
+        QJsonObject ao;
+        ao[QStringLiteral("name")] = arg.name;
+        ao[QStringLiteral("expression")] = arg.expression;
+        luaArgsArr.append(ao);
+      }
+      o[QStringLiteral("lua_args")] = luaArgsArr;
+    }
   }
   return o;
 }
@@ -81,6 +91,20 @@ constexpr int kSupportedSchemaVersion = 1;
     a.luaMode = LuaExecutionMode::InlineSnippet;
   }
   a.luaScriptPath = o.value(QStringLiteral("lua_script_path")).toString();
+  if (o.contains(QStringLiteral("lua_args")) && o.value(QStringLiteral("lua_args")).isArray()) {
+    for (const auto& lv : o.value(QStringLiteral("lua_args")).toArray()) {
+      if (lv.isObject()) {
+        const QJsonObject lo = lv.toObject();
+        LuaArgSpec spec;
+        spec.name = lo.value(QStringLiteral("name")).toString().trimmed();
+        spec.expression = lo.value(QStringLiteral("expression")).toString().trimmed();
+        if (!spec.expression.isEmpty()) a.luaArgs.append(std::move(spec));
+      } else if (lv.isString()) {
+        const auto parsed = LuaArgSpec::parseArgList(lv.toString());
+        for (const auto& spec : parsed) a.luaArgs.append(spec);
+      }
+    }
+  }
   *out = std::move(a);
   return true;
 }
@@ -441,6 +465,16 @@ QString EventPointRegistry::exportToToml(const QString& presetName) const {
       if (a.kind == EventActionKind::ExecuteLua) {
         at.insert("lua_mode", static_cast<int64_t>(a.luaMode));
         at.insert("lua_script_path", a.luaScriptPath.toStdString());
+        if (!a.luaArgs.isEmpty()) {
+          toml::array luaArgsArr;
+          for (const auto& arg : a.luaArgs) {
+            toml::table argTbl;
+            argTbl.insert("name", arg.name.toStdString());
+            argTbl.insert("expression", arg.expression.toStdString());
+            luaArgsArr.push_back(std::move(argTbl));
+          }
+          at.insert("lua_args", std::move(luaArgsArr));
+        }
       }
       acts.push_back(std::move(at));
     }
@@ -596,6 +630,20 @@ bool EventPointRegistry::importFromToml(const QString& tomlText,
             }
             a.luaScriptPath =
                 QString::fromStdString((*at)["lua_script_path"].value_or(std::string{}));
+            if (const auto* luaArgsNode = (*at)["lua_args"].as_array()) {
+              for (const auto& lv : *luaArgsNode) {
+                if (const auto* lt = lv.as_table()) {
+                  LuaArgSpec spec;
+                  spec.name = QString::fromStdString((*lt)["name"].value_or(std::string{})).trimmed();
+                  spec.expression =
+                      QString::fromStdString((*lt)["expression"].value_or(std::string{})).trimmed();
+                  if (!spec.expression.isEmpty()) a.luaArgs.append(std::move(spec));
+                } else if (auto sv = lv.value<std::string>()) {
+                  const auto parsed = LuaArgSpec::parseArgList(QString::fromStdString(*sv));
+                  for (const auto& spec : parsed) a.luaArgs.append(spec);
+                }
+              }
+            }
             s.actions.append(std::move(a));
           }
         }
