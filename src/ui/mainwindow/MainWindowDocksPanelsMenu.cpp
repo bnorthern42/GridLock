@@ -66,14 +66,25 @@ void MainWindow::setOpenMpInspectorDockVisible(bool visible) {
 
 void MainWindow::syncViewMenuCheckStates() {
   if (m_isShuttingDown || m_isClosing) return;
+  const auto pal = gridlock::core::ThemeManager::activePalette();
+  const QColor iconColor(pal.textHex);
+  const QColor accentColor(pal.accentHex);
+  const QColor checkFg(pal.accentTextHex);
+  const QColor borderColor(pal.borderHex);
   for (auto it = m_viewMenuCheckBindings.begin(); it != m_viewMenuCheckBindings.end();) {
     if (!it->action) {
       it = m_viewMenuCheckBindings.erase(it);
       continue;
     }
     if (it->isChecked) {
+      const bool nowChecked = it->isChecked();
       const QSignalBlocker blocker(it->action.data());
-      it->action->setChecked(it->isChecked());
+      it->action->setChecked(nowChecked);
+      const QString kind = it->action->property(kIconKindProp).toString();
+      if (!kind.isEmpty()) {
+        it->action->setIcon(makeCheckableDockPanelIcon(
+            kind, /*checkable=*/true, nowChecked, iconColor, accentColor, checkFg, borderColor));
+      }
     }
     ++it;
   }
@@ -124,15 +135,26 @@ void MainWindow::populateDocksAndPanelsMenu(QMenu* docksMenu) {
 
   connect(docksMenu, &QMenu::aboutToShow, this, &MainWindow::syncViewMenuCheckStates, Qt::UniqueConnection);
 
-  const QColor iconColor(gridlock::core::ThemeManager::activePalette().textHex);
+  const auto pal = gridlock::core::ThemeManager::activePalette();
+  const QColor iconColor(pal.textHex);
+  const QColor accentColor(pal.accentHex);
+  const QColor checkFg(pal.accentTextHex);
+  const QColor borderColor(pal.borderHex);
+  docksMenu->setStyleSheet(QStringLiteral(
+      "QMenu#menuViewDocks::icon:checked { background: transparent; border: none; }"
+      "QMenu#menuViewDocks::indicator { width: 0px; height: 0px; }"));
 
   auto addCustomToggle = [&](const QString& objName, const QString& label, const char* iconKind,
                              const QString& tip, std::function<bool()> isCheckedFn,
                              std::function<void(bool)> onToggleFn) {
-    auto* act = new QAction(makeDockPanelIcon(QString::fromLatin1(iconKind), iconColor), label, docksMenu);
+    const bool initialChecked = isCheckedFn ? isCheckedFn() : false;
+    auto* act = new QAction(
+        makeCheckableDockPanelIcon(QString::fromLatin1(iconKind), /*checkable=*/true, initialChecked,
+                                   iconColor, accentColor, checkFg, borderColor),
+        label, docksMenu);
     act->setObjectName(objName);
     act->setCheckable(true);
-    act->setChecked(isCheckedFn ? isCheckedFn() : false);
+    act->setChecked(initialChecked);
     act->setProperty(kIconKindProp, QString::fromLatin1(iconKind));
     act->setToolTip(tip);
     connect(act, &QAction::triggered, this, [this, onToggleFn = std::move(onToggleFn)](bool checked) {
@@ -345,14 +367,18 @@ void MainWindow::populateDocksAndPanelsMenu(QMenu* docksMenu) {
   // --- Utility Footer ---
   docksMenu->addSeparator();
   auto* showActiveAct = docksMenu->addAction(
-      makeDockPanelIcon(u"active_panels", iconColor), tr("Show Active Session Panels"),
+      makeCheckableDockPanelIcon(u"active_panels", /*checkable=*/false, false,
+                                 iconColor, accentColor, checkFg, borderColor),
+      tr("Show Active Session Panels"),
       this, &MainWindow::showActiveSessionPanels);
   showActiveAct->setObjectName(QStringLiteral("actionShowActiveSessionPanels"));
   showActiveAct->setProperty(kIconKindProp, QStringLiteral("active_panels"));
   showActiveAct->setToolTip(tr("Reveal the core panels relevant to the current single-rank or MPI session"));
 
   auto* resetAct = docksMenu->addAction(
-      makeDockPanelIcon(u"reset_layout", iconColor), tr("Reset Default Layout"),
+      makeCheckableDockPanelIcon(u"reset_layout", /*checkable=*/false, false,
+                                 iconColor, accentColor, checkFg, borderColor),
+      tr("Reset Default Layout"),
       this, &MainWindow::resetDefaultWindowLayout);
   resetAct->setObjectName(QStringLiteral("actionDocksResetDefaultLayout"));
   resetAct->setProperty(kIconKindProp, QStringLiteral("reset_layout"));
@@ -362,14 +388,19 @@ void MainWindow::populateDocksAndPanelsMenu(QMenu* docksMenu) {
 }
 
 void MainWindow::refreshDockPanelMenuIcons() {
-  const QColor iconColor(gridlock::core::ThemeManager::activePalette().textHex);
+  const auto pal = gridlock::core::ThemeManager::activePalette();
+  const QColor iconColor(pal.textHex);
+  const QColor accentColor(pal.accentHex);
+  const QColor checkFg(pal.accentTextHex);
+  const QColor borderColor(pal.borderHex);
   if (auto* docksMenu = findChild<QMenu*>(QStringLiteral("menuViewDocks"))) {
     const QList<QAction*> menuActions = docksMenu->actions();
     for (QAction* act : menuActions) {
       if (!act || act->isSeparator()) continue;
       const QString kind = act->property(kIconKindProp).toString();
       if (!kind.isEmpty()) {
-        act->setIcon(makeDockPanelIcon(kind, iconColor));
+        act->setIcon(makeCheckableDockPanelIcon(
+            kind, act->isCheckable(), act->isChecked(), iconColor, accentColor, checkFg, borderColor));
       }
     }
   }

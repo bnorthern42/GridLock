@@ -214,4 +214,50 @@ QIcon makeDockPanelIcon(QStringView kind, const QColor& color, int logicalPx) {
   return QIcon(pm);
 }
 
+QIcon makeCheckableDockPanelIcon(QStringView kind,
+                                 bool checkable,
+                                 bool checked,
+                                 const QColor& iconColor,
+                                 const QColor& accentColor,
+                                 const QColor& checkFg,
+                                 const QColor& borderColor,
+                                 int logicalPx) {
+  const int px = (std::max)(12, logicalPx);
+  const int boxExtent = (std::max)(12, px - 2);
+  const int gap = 5;
+  const int totalW = boxExtent + gap + px;
+  QPixmap pm(totalW * 2, px * 2);
+  pm.setDevicePixelRatio(2.0);
+  pm.fill(Qt::transparent);
+
+  QPainter p(&pm);
+  p.setRenderHint(QPainter::Antialiasing, true);
+
+  if (checkable) {
+    const double yOff = (static_cast<double>(px) - static_cast<double>(boxExtent)) * 0.5;
+    const QRectF boxRect(0.75, yOff + 0.75, static_cast<double>(boxExtent) - 1.5, static_cast<double>(boxExtent) - 1.5);
+    if (checked) {
+      p.setPen(QPen(accentColor, 1.25));
+      p.setBrush(accentColor);
+      p.drawRoundedRect(boxRect, 2.5, 2.5);
+      p.setPen(QPen(checkFg, 1.85, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      p.setBrush(Qt::NoBrush);
+      QPainterPath check;
+      check.moveTo(boxRect.left() + boxRect.width() * 0.22, boxRect.top() + boxRect.height() * 0.52);
+      check.lineTo(boxRect.left() + boxRect.width() * 0.44, boxRect.top() + boxRect.height() * 0.74);
+      check.lineTo(boxRect.left() + boxRect.width() * 0.80, boxRect.top() + boxRect.height() * 0.28);
+      p.drawPath(check);
+    } else {
+      p.setPen(QPen(borderColor, 1.25));
+      p.setBrush(Qt::NoBrush);
+      p.drawRoundedRect(boxRect, 2.5, 2.5);
+    }
+  }
+
+  const QIcon panelIcon = makeDockPanelIcon(kind, iconColor, px);
+  panelIcon.paint(&p, QRect(boxExtent + gap, 0, px, px), Qt::AlignCenter);
+  p.end();
+  return QIcon(pm);
+}
+
 }  // namespace gridlock::ui

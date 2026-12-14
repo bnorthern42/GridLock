@@ -21,4 +21,19 @@ namespace gridlock::ui {
  */
 QIcon makeDockPanelIcon(QStringView kind, const QColor& color, int logicalPx = 16);
 
+/**
+ * @brief Renders a `@2x` HiDPI side-by-side `[checkbox] [icon]` composite icon for checkable `QMenu` rows.
+ *
+ * Prevents Qt 6 Fusion/QSS check-indicator overlap when a `QAction` carries both `setCheckable(true)` and an icon.
+ * Non-checkable footer actions pass `checkable = false` to align their icon in the same right-hand slot.
+ */
+QIcon makeCheckableDockPanelIcon(QStringView kind,
+                                 bool checkable,
+                                 bool checked,
+                                 const QColor& iconColor,
+                                 const QColor& accentColor,
+                                 const QColor& checkFg,
+                                 const QColor& borderColor,
+                                 int logicalPx = 16);
+
 }  // namespace gridlock::ui

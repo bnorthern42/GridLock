@@ -190,7 +190,9 @@ void MainWindow::harmonizeBottomConsoleTabs() {
             const QString groupId = QString::fromLatin1(sp.id);
             auto* btn = new QToolButton(m_bottomToolRail);
             btn->setObjectName(QStringLiteral("bottomRailBtn_") + groupId);
-            btn->setCheckable(true); btn->setIconSize(QSize(16, 16));
+            btn->setCheckable(true);
+            btn->setFocusPolicy(Qt::StrongFocus);
+            btn->setIconSize(QSize(16, 16));
             btn->setToolTip(QString::fromLatin1(sp.tip));
             connect(btn, &QToolButton::clicked, this, [this, groupId]() {
                 if (auto* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"))) {
@@ -220,26 +222,32 @@ void MainWindow::refreshBottomRailIcons() {
     if (m_bottomRailButtons.isEmpty()) return;
     const auto pal = core::ThemeManager::activePalette();
     const QColor railBg(pal.headerHex);
+    const QColor activeBg(pal.canvasHex);
     auto contrastStroke = [&](const QString& rawHex) -> QColor {
+        auto meetsAa = [&](const QColor& c) {
+            return core::ThemeManager::ThemePalette::wcagContrastRatio(c, railBg) >= 4.5 &&
+                   core::ThemeManager::ThemePalette::wcagContrastRatio(c, activeBg) >= 4.5;
+        };
         QColor col(rawHex);
-        if (core::ThemeManager::ThemePalette::wcagContrastRatio(col, railBg) >= 3.2) return col;
+        if (meetsAa(col)) return col;
         const QColor target = pal.isDark ? QColor(0xff, 0xff, 0xff) : QColor(0x00, 0x00, 0x00);
-        for (int step = 1; step <= 24; ++step) {
-            const double t = static_cast<double>(step) / 24.0;
+        for (int step = 1; step <= 32; ++step) {
+            const double t = static_cast<double>(step) / 32.0;
             const QColor cand = QColor::fromRgbF(
                 col.redF() * (1.0 - t) + target.redF() * t,
                 col.greenF() * (1.0 - t) + target.greenF() * t,
                 col.blueF() * (1.0 - t) + target.blueF() * t);
-            if (core::ThemeManager::ThemePalette::wcagContrastRatio(cand, railBg) >= 3.2) return cand;
+            if (meetsAa(cand)) return cand;
         }
         return QColor(pal.textHex);
     };
     const QColor debugCol = contrastStroke(pal.infoHex);
     const QColor mpiCol = contrastStroke(pal.successHex);
-    const QColor threadCol = contrastStroke(pal.isDark ? QStringLiteral("#2dd4bf") : QStringLiteral("#0d9488"));
+    const QColor threadCol = contrastStroke(pal.isDark ? QStringLiteral("#2dd4bf") : QStringLiteral("#0f766e"));
     const QColor termCol = contrastStroke(pal.warningHex);
-    const QColor docsCol = contrastStroke(pal.isDark ? QStringLiteral("#c678dd") : QStringLiteral("#8250df"));
+    const QColor docsCol = contrastStroke(pal.isDark ? QStringLiteral("#c678dd") : QStringLiteral("#7c3aed"));
 
+    // All 5 bottom-rail icons share a unified 11x11 logical optical bounding box (2.5..13.5) and 1.5px stroke.
     auto makeRailIcon = [&](int kind) -> QIcon {
         QPixmap px(32, 32);
         px.setDevicePixelRatio(2.0);
@@ -248,33 +256,33 @@ void MainWindow::refreshBottomRailIcons() {
         p.setRenderHint(QPainter::Antialiasing, true);
         QPen pen(QColor(pal.textHex), 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
         if (kind == 0) {
-            pen.setColor(debugCol); p.setPen(pen); p.drawEllipse(QRectF(3.0, 3.0, 10.0, 10.0));
-            p.drawLine(QPointF(8.0, 1.0), QPointF(8.0, 3.5)); p.drawLine(QPointF(8.0, 12.5), QPointF(8.0, 15.0));
-            p.setBrush(debugCol); p.drawEllipse(QPointF(8.0, 8.0), 1.5, 1.5);
+            pen.setColor(debugCol); p.setPen(pen); p.drawEllipse(QRectF(3.5, 3.5, 9.0, 9.0));
+            p.drawLine(QPointF(8.0, 2.5), QPointF(8.0, 4.2)); p.drawLine(QPointF(8.0, 11.8), QPointF(8.0, 13.5));
+            p.setBrush(debugCol); p.drawEllipse(QPointF(8.0, 8.0), 1.4, 1.4);
         } else if (kind == 1) {
             pen.setColor(mpiCol); p.setPen(pen);
-            p.drawLine(QPointF(8.0, 4.0), QPointF(3.5, 12.0));
-            p.drawLine(QPointF(8.0, 4.0), QPointF(12.5, 12.0));
-            p.drawLine(QPointF(3.5, 12.0), QPointF(12.5, 12.0));
+            p.drawLine(QPointF(8.0, 4.2), QPointF(4.0, 11.8));
+            p.drawLine(QPointF(8.0, 4.2), QPointF(12.0, 11.8));
+            p.drawLine(QPointF(4.0, 11.8), QPointF(12.0, 11.8));
             p.setBrush(railBg);
-            p.drawEllipse(QPointF(8.0, 4.0), 2.2, 2.2);
-            p.drawEllipse(QPointF(3.5, 12.0), 2.2, 2.2);
-            p.drawEllipse(QPointF(12.5, 12.0), 2.2, 2.2);
+            p.drawEllipse(QPointF(8.0, 4.2), 1.9, 1.9);
+            p.drawEllipse(QPointF(4.0, 11.8), 1.9, 1.9);
+            p.drawEllipse(QPointF(12.0, 11.8), 1.9, 1.9);
         } else if (kind == 4) {
-            // Parallel fork-join threads icon for Threading / OpenMP
+            // Parallel fork-join threads icon for Threading / OpenMP (2.5..13.5 optical bounds)
             pen.setColor(threadCol); p.setPen(pen);
-            p.drawLine(QPointF(2.0, 8.0), QPointF(5.2, 8.0));
-            p.drawLine(QPointF(5.2, 3.4), QPointF(5.2, 12.6));
-            p.drawLine(QPointF(5.2, 3.4), QPointF(10.8, 3.4));
+            p.drawLine(QPointF(2.5, 8.0), QPointF(5.2, 8.0));
+            p.drawLine(QPointF(5.2, 3.6), QPointF(5.2, 12.4));
+            p.drawLine(QPointF(5.2, 3.6), QPointF(10.8, 3.6));
             p.drawLine(QPointF(5.2, 8.0), QPointF(10.8, 8.0));
-            p.drawLine(QPointF(5.2, 12.6), QPointF(10.8, 12.6));
-            p.drawLine(QPointF(10.8, 3.4), QPointF(10.8, 12.6));
-            p.drawLine(QPointF(10.8, 8.0), QPointF(14.0, 8.0));
+            p.drawLine(QPointF(5.2, 12.4), QPointF(10.8, 12.4));
+            p.drawLine(QPointF(10.8, 3.6), QPointF(10.8, 12.4));
+            p.drawLine(QPointF(10.8, 8.0), QPointF(13.5, 8.0));
         } else if (kind == 2) {
             pen.setColor(termCol); p.setPen(pen);
-            p.drawLine(QPointF(3.0, 4.5), QPointF(7.5, 8.0));
-            p.drawLine(QPointF(7.5, 8.0), QPointF(3.0, 11.5));
-            p.drawLine(QPointF(9.0, 11.5), QPointF(13.5, 11.5));
+            p.drawLine(QPointF(3.0, 4.6), QPointF(7.2, 8.0));
+            p.drawLine(QPointF(7.2, 8.0), QPointF(3.0, 11.4));
+            p.drawLine(QPointF(8.8, 11.4), QPointF(13.2, 11.4));
         } else {
             pen.setColor(docsCol); p.setPen(pen);
             p.drawRoundedRect(QRectF(2.5, 3.0, 11.0, 10.0), 1.5, 1.5);

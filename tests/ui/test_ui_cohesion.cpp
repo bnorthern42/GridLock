@@ -632,6 +632,12 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
     auto* termRailBtn = mw.findChild<QToolButton*>(QStringLiteral("bottomRailBtn_Terminal"));
     QVERIFY(bottomRail && mpiRailBtn && threadRailBtn && termRailBtn);
     QVERIFY(!threadRailBtn->icon().isNull());
+    for (const char* railName : {"bottomRailBtn_Debug", "bottomRailBtn_MPI", "bottomRailBtn_Threading",
+                                 "bottomRailBtn_Terminal", "bottomRailBtn_Docs"}) {
+        auto* btn = mw.findChild<QToolButton*>(QLatin1String(railName));
+        QVERIFY2(btn != nullptr && !btn->icon().isNull(), railName);
+        QCOMPARE(btn->focusPolicy(), Qt::StrongFocus);
+    }
     QCOMPARE(mw.bottomToolGroups(),
              (QStringList{QStringLiteral("Debug"), QStringLiteral("MPI"), QStringLiteral("Threading"),
                           QStringLiteral("Terminal"), QStringLiteral("Docs")}));
@@ -667,6 +673,9 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
     QVERIFY2(!ompToggleAct->isChecked(), "Inactive OpenMP Inspector must start unchecked");
     QVERIFY2(!memToggleAct->isChecked(), "Inactive Memory View must start unchecked");
     QVERIFY2(!rackToggleAct->isChecked(), "Hidden Server Rack dock must start unchecked");
+    const QImage ompUncheckedImg = ompToggleAct->icon().pixmap(QSize(35, 16)).toImage();
+    QVERIFY2(ompUncheckedImg.width() > ompUncheckedImg.height(),
+             "Checkable Docks & Panels action must use side-by-side [checkbox][icon] composite icon");
 
     // Verify all View -> Bottom Panels entries are checkable and track active tab accurately.
     QAction* bottomOmpAct = nullptr;
@@ -689,6 +698,9 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
     QVERIFY(ompToggleAct->isChecked());
     QVERIFY(bottomOmpAct->isChecked());
     QVERIFY(!buildToggleAct->isChecked());
+    const QImage ompCheckedImg = ompToggleAct->icon().pixmap(QSize(35, 16)).toImage();
+    QVERIFY2(ompCheckedImg != ompUncheckedImg,
+             "Composite [checkbox][icon] pixmap must visually update when checked state changes");
 
     OpenMpInspectorWidget* ompUi = mw.openMpInspectorWidget();
     QVERIFY(ompUi != nullptr);
@@ -807,6 +819,13 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
     emit docksMenu->aboutToShow();
     QVERIFY(mpiToggleAct->isChecked());
     QVERIFY(!memToggleAct->isChecked());
+    if (auto* mpiTable = mw.findChild<QTableWidget*>(QStringLiteral("mpiRankWaitTable"))) {
+        const QFontMetrics tblFm(mpiTable->font());
+        QVERIFY2(mpiTable->columnWidth(1) >= tblFm.horizontalAdvance(QStringLiteral("DEADLOCK")) + 12,
+                 "MPI Rank Wait STATE column must not truncate DEADLOCK");
+        QVERIFY2(mpiTable->columnWidth(4) >= tblFm.horizontalAdvance(QStringLiteral("MPI_COMM_WORLD")) + 12,
+                 "MPI Rank Wait COMMUNICATOR column must not truncate MPI_COMM_WORLD");
+    }
 
     // Toggling a dock item reveals/checks and hides/unchecks cleanly.
     rackToggleAct->trigger();

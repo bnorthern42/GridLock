@@ -87,21 +87,26 @@ void OpenMpInspectorWidget::setupUi() {
     hdrLay->setContentsMargins(6, 2, 6, 2);
     hdrLay->setSpacing(6);
 
-    auto* titleLbl = new QLabel(tr("OPENMP INSPECTOR"), m_headerBar);
+    auto* titleLbl = new QLabel(tr("RUNTIME:"), m_headerBar);
     titleLbl->setObjectName(QStringLiteral("openMpTitleLabel"));
     m_statusBadge = new QLabel(m_headerBar);
     m_statusBadge->setObjectName(QStringLiteral("openMpStatusBadge"));
+    m_statusBadge->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_statusBadge->setMinimumWidth(0);
 
     m_jumpStragglerBtn = new QPushButton(tr("Jump to Straggler Thread"), m_headerBar);
     m_jumpStragglerBtn->setObjectName(QStringLiteral("openMpJumpStragglerBtn"));
+    m_jumpStragglerBtn->setFocusPolicy(Qt::StrongFocus);
     m_jumpStragglerBtn->setToolTip(tr("Focus the active straggler thread holding up peers at an OpenMP barrier"));
 
-    m_focusThreadBtn = new QPushButton(tr("Focus Team Thread"), m_headerBar);
+    m_focusThreadBtn = new QPushButton(tr("Focus Thread"), m_headerBar);
     m_focusThreadBtn->setObjectName(QStringLiteral("openMpFocusThreadBtn"));
+    m_focusThreadBtn->setFocusPolicy(Qt::StrongFocus);
     m_focusThreadBtn->setToolTip(tr("Switch debugger context to the selected OpenMP thread"));
 
-    m_syncTeamBtn = new QPushButton(tr("Sync Team Threads"), m_headerBar);
+    m_syncTeamBtn = new QPushButton(tr("Sync Team"), m_headerBar);
     m_syncTeamBtn->setObjectName(QStringLiteral("openMpSyncTeamBtn"));
+    m_syncTeamBtn->setFocusPolicy(Qt::StrongFocus);
     m_syncTeamBtn->setToolTip(tr("Align OpenMP team threads (unlock scheduler-locking and focus team master)"));
 
     hdrLay->addWidget(titleLbl);
@@ -124,6 +129,7 @@ void OpenMpInspectorWidget::setupUi() {
     m_deadlockBannerLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
     m_deadlockJumpBtn = new QPushButton(tr("Focus Deadlocked Thread"), m_deadlockBanner);
     m_deadlockJumpBtn->setObjectName(QStringLiteral("openMpDeadlockJumpBtn"));
+    m_deadlockJumpBtn->setFocusPolicy(Qt::StrongFocus);
     m_deadlockJumpBtn->setToolTip(tr("Jump debugger context to the primary thread involved in the OpenMP deadlock"));
     dlLay->addWidget(m_deadlockBannerLabel, 1);
     dlLay->addWidget(m_deadlockJumpBtn, 0, Qt::AlignVCenter);
@@ -577,29 +583,35 @@ void OpenMpInspectorWidget::refreshRegionAndStatusUi() {
                            ? m_inspector.availabilitySummary()
                            : tr("OMPD probe deferred until OpenMP inspection runs")));
         } else {
-            const QString depthTag = (maxDepth > 1) ? QStringLiteral(" | depth %1").arg(maxDepth) : QString();
+            const QString depthTag = (maxDepth > 1) ? QStringLiteral(" · depth %1").arg(maxDepth) : QString();
             const QString icvTag = !m_snapshot.icvs.isEmpty()
-                                       ? QStringLiteral(" | %1 ICV(s)").arg(m_snapshot.icvs.size())
+                                       ? QStringLiteral(" · %1 ICV%2")
+                                             .arg(m_snapshot.icvs.size())
+                                             .arg(m_snapshot.icvs.size() == 1 ? QString() : QStringLiteral("s"))
                                        : QString();
             const QString stragglerTag = m_concurrencyReport.hasStragglers()
-                                             ? QStringLiteral(" | %1 straggler(s)").arg(m_concurrencyReport.stragglers.size())
+                                             ? QStringLiteral(" · %1 straggler%2")
+                                                   .arg(m_concurrencyReport.stragglers.size())
+                                                   .arg(m_concurrencyReport.stragglers.size() == 1 ? QString() : QStringLiteral("s"))
                                              : QString();
             QString affinityTag;
             if (m_affinityReport.oversubscribedThreadCount > 0) {
-                affinityTag = QStringLiteral(" | %1 oversubscribed").arg(m_affinityReport.oversubscribedThreadCount);
+                affinityTag = QStringLiteral(" · %1 oversub").arg(m_affinityReport.oversubscribedThreadCount);
             } else if (m_affinityReport.unboundOrMigratedCount > 0) {
-                affinityTag = QStringLiteral(" | %1 unbound/migrated").arg(m_affinityReport.unboundOrMigratedCount);
+                affinityTag = QStringLiteral(" · %1 unbound").arg(m_affinityReport.unboundOrMigratedCount);
             }
-            m_statusBadge->setText(QStringLiteral("%1 | %2 thread(s)%3 | %4 at barrier%5 | %6 task(s)%7%8")
-                                       .arg(modeTag)
-                                       .arg(threadTotal)
-                                       .arg(depthTag)
-                                       .arg(barrierWaiters)
-                                       .arg(stragglerTag)
-                                       .arg(m_snapshot.tasks.size())
-                                       .arg(icvTag)
-                                       .arg(affinityTag));
-            m_statusBadge->setToolTip(m_snapshot.statusMessage);
+            const QString summary = QStringLiteral("%1 · %2 thread(s)%3 · %4 barrier%5 · %6 task%7%8%9")
+                                        .arg(modeTag)
+                                        .arg(threadTotal)
+                                        .arg(depthTag)
+                                        .arg(barrierWaiters)
+                                        .arg(stragglerTag)
+                                        .arg(m_snapshot.tasks.size())
+                                        .arg(m_snapshot.tasks.size() == 1 ? QString() : QStringLiteral("s"))
+                                        .arg(icvTag)
+                                        .arg(affinityTag);
+            m_statusBadge->setText(summary);
+            m_statusBadge->setToolTip(m_snapshot.statusMessage.isEmpty() ? summary : m_snapshot.statusMessage);
         }
     }
     const bool hasRegions = !m_snapshot.regions.isEmpty();

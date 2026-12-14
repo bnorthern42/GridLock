@@ -53,6 +53,7 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
         auto* btn = new QPushButton(text, modeRowWidget);
         btn->setObjectName(objName);
         btn->setToolTip(tip);
+        btn->setFocusPolicy(Qt::StrongFocus);
         btn->setCheckable(true);
         btn->setChecked(checked);
         modeRow->addWidget(btn);
@@ -325,12 +326,23 @@ void MpiDiagnosticsWidget::reloadStyle() {
             "#mpiDiagnosticsHeaderBar QLabel { color: %3; font-family: %6; font-size: %7pt; font-weight: 600; }"
             "#mpiDiagnosticsHeaderBar QPushButton { background-color: %4; color: %3; border: 1px solid %2; border-radius: 2px; padding: 2px 8px; font-family: %6; font-size: %7pt; font-weight: 600; min-height: %8px; text-transform: none; }"
             "#mpiDiagnosticsHeaderBar QPushButton:hover { background-color: %2; color: %3; border-color: %5; }"
+            "#mpiDiagnosticsHeaderBar QPushButton:focus { border: 1.5px solid %5; outline: none; }"
             "#mpiDiagnosticsHeaderBar QPushButton:checked { background-color: %4; color: %5; border: 1px solid %5; }")
                                        .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex, uiStack, uiPtStr)
                                        .arg(ctrlMinH));
     }
     if (m_filterEdit) m_filterEdit->setMinimumHeight(ctrlMinH);
-    if (m_rankWaitTable) m_rankWaitTable->verticalHeader()->setDefaultSectionSize(ctrlMinH);
+    if (m_rankWaitTable) {
+        m_rankWaitTable->verticalHeader()->setDefaultSectionSize(ctrlMinH);
+        QFont boldMetricF = uiF;
+        boldMetricF.setBold(true);
+        const QFontMetrics boldFm(boldMetricF);
+        m_rankWaitTable->setColumnWidth(0, (std::max)(120, boldFm.horizontalAdvance(QStringLiteral("Rank 12 (PID 4200)")) + 22));
+        m_rankWaitTable->setColumnWidth(1, (std::max)(115, boldFm.horizontalAdvance(QStringLiteral("DEADLOCKED")) + 24));
+        m_rankWaitTable->setColumnWidth(2, (std::max)(125, boldFm.horizontalAdvance(QStringLiteral("MPI_Allreduce")) + 22));
+        m_rankWaitTable->setColumnWidth(3, (std::max)(115, boldFm.horizontalAdvance(QStringLiteral("CYCLE WAIT")) + 22));
+        m_rankWaitTable->setColumnWidth(4, (std::max)(150, boldFm.horizontalAdvance(QStringLiteral("MPI_COMM_WORLD")) + 24));
+    }
     if (m_deadlockList) {
         m_deadlockList->setStyleSheet(QStringLiteral(
             "QListWidget#mpiDeadlockList { background-color: %1; color: %2; border: none; border-top: 1px solid %3; font-family: %4; font-size: %5pt; padding: 2px 6px; }")

@@ -192,6 +192,8 @@ void OpenMpInspectorWidget::reloadStyle() {
     if (m_icvScopeFilter) m_icvScopeFilter->setMinimumHeight(ctrlH);
     if (m_regionTree && m_regionTree->header()) {
         m_regionTree->header()->setMinimumSectionSize(minSectionW);
+        m_regionTree->setColumnWidth(0, (std::max)(185, codeFm.horizontalAdvance(QStringLiteral("Parallel Region #1: stencil")) + 24));
+        m_regionTree->setColumnWidth(3, (std::max)(130, codeFm.horizontalAdvance(QStringLiteral("stencil_omp.f90:58")) + 18));
     }
     if (m_taskWidget) {
         m_taskWidget->reloadStyle();
@@ -223,6 +225,8 @@ void OpenMpInspectorWidget::reloadStyle() {
         "border: 1px solid %2; border-radius: 3px; padding: 2px 8px; font-family: %8; font-size: %10pt; font-weight: 600; } "
         "QPushButton#openMpJumpStragglerBtn:hover, QPushButton#openMpFocusThreadBtn:hover, QPushButton#openMpSyncTeamBtn:hover, "
         "QPushButton#openMpDeadlockJumpBtn:hover, QComboBox#openMpIcvScopeFilter:hover { border-color: %5; } "
+        "QPushButton#openMpJumpStragglerBtn:focus, QPushButton#openMpFocusThreadBtn:focus, QPushButton#openMpSyncTeamBtn:focus, "
+        "QPushButton#openMpDeadlockJumpBtn:focus, QComboBox#openMpIcvScopeFilter:focus { border: 1.5px solid %5; outline: none; } "
         "QPushButton#openMpJumpStragglerBtn:disabled, QPushButton#openMpFocusThreadBtn:disabled, QPushButton#openMpSyncTeamBtn:disabled, "
         "QPushButton#openMpDeadlockJumpBtn:disabled { background-color: %12; color: %13; border-color: %2; } "
         "QTreeWidget#openMpRegionTree, QTreeWidget#openMpTaskTree, QTableWidget#openMpIcvTable, QTableWidget#openMpAffinityTable { background-color: %4; alternate-background-color: %6; "
