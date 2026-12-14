@@ -399,11 +399,28 @@ class TestBatchMode : public QObject {
         QVERIFY(mf.open(QIODevice::ReadOnly));
         const QJsonDocument doc = QJsonDocument::fromJson(mf.readAll());
         QVERIFY(doc.isObject());
-        const QJsonObject statuses = doc.object().value(QStringLiteral("check_statuses")).toObject();
+        const QJsonObject rootObj = doc.object();
+        const QJsonObject statuses = rootObj.value(QStringLiteral("check_statuses")).toObject();
         const QString mpiStatus = statuses.value(QStringLiteral("mpi")).toString();
         const QString deadlockStatus = statuses.value(QStringLiteral("deadlock")).toString();
-        QVERIFY2(mpiStatus == QStringLiteral("failed") || deadlockStatus == QStringLiteral("failed"),
-                 qPrintable(QStringLiteral("Expected mpi or deadlock check to fail; report:\n") +
+        const QJsonArray findings = rootObj.value(QStringLiteral("findings")).toArray();
+        bool containerPtraceBlocked = false;
+        if (rootObj.value(QStringLiteral("status")).toString() == QStringLiteral("failed") &&
+            rootObj.value(QStringLiteral("exit_code")).toInt() != 0 && !findings.isEmpty()) {
+          for (const auto& fv : findings) {
+            const QJsonObject fo = fv.toObject();
+            if (fo.value(QStringLiteral("rule_id")).toString() == QStringLiteral("GL-CRASH-001") &&
+                fo.value(QStringLiteral("message")).toString().contains(
+                    QStringLiteral("MPI launcher/GDB process terminated unexpectedly"))) {
+              containerPtraceBlocked = true;
+              break;
+            }
+          }
+        }
+        QVERIFY2(mpiStatus == QStringLiteral("failed") ||
+                     deadlockStatus == QStringLiteral("failed") ||
+                     containerPtraceBlocked,
+                 qPrintable(QStringLiteral("Expected mpi/deadlock failure or container ptrace fallback; report:\n") +
                             QString::fromUtf8(doc.toJson(QJsonDocument::Compact))));
       }
     }

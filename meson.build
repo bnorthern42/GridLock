@@ -59,8 +59,10 @@ if not capstone_opt.disabled()
       'CAPSTONE_ARCHITECTURE_DEFAULT': 'OFF',
       'CAPSTONE_X86_SUPPORT': 'ON',
       'CAPSTONE_ARM64_SUPPORT': 'ON',
+      'CMAKE_C_FLAGS': '-w',
     })
     cs_opts.set_override_option('warning_level', '0')
+    cs_opts.append_compile_args('c', ['-w'])
     cs_subproj = cmake_mod.subproject('capstone', options: cs_opts, required: capstone_opt)
     if cs_subproj.found()
       capstone_dep = cs_subproj.dependency('capstone_static')

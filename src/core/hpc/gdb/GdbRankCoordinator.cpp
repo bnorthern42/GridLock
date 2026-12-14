@@ -532,6 +532,16 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
   const QStringList splitExecArgs = execArgs.isEmpty() ? QStringList{} : QProcess::splitCommand(execArgs);
 
   QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+#ifdef Q_OS_LINUX
+  if (::geteuid() == 0) {
+    if (!env.contains(QStringLiteral("OMPI_ALLOW_RUN_AS_ROOT"))) {
+      env.insert(QStringLiteral("OMPI_ALLOW_RUN_AS_ROOT"), QStringLiteral("1"));
+    }
+    if (!env.contains(QStringLiteral("OMPI_ALLOW_RUN_AS_ROOT_CONFIRM"))) {
+      env.insert(QStringLiteral("OMPI_ALLOW_RUN_AS_ROOT_CONFIRM"), QStringLiteral("1"));
+    }
+  }
+#endif
   env.insert(QStringLiteral("PATH"), searchDirs.join(QLatin1Char(':')) + QLatin1Char(':') + env.value(QStringLiteral("PATH")));
   if (const QString resolvedLd = resolveMpiLdLibraryPath(env, mpiBin); !resolvedLd.isEmpty()) {
     env.insert(QStringLiteral("LD_LIBRARY_PATH"), resolvedLd);
