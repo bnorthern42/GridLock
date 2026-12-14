@@ -11,6 +11,7 @@ int run_adversarial_parsers(int argc, char** argv);
 int run_ompd_hierarchy(int argc, char** argv);
 int run_omp_concurrency(int argc, char** argv);
 int run_omp_task_affinity(int argc, char** argv);
+int run_mpi_communicator_registry(int argc, char** argv);
 
 int main(int argc, char** argv) {
   QApplication app(argc, argv);
@@ -26,5 +27,6 @@ int main(int argc, char** argv) {
   status |= run_ompd_hierarchy(argc, argv);
   status |= run_omp_concurrency(argc, argv);
   status |= run_omp_task_affinity(argc, argv);
+  status |= run_mpi_communicator_registry(argc, argv);
   return status;
 }

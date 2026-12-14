@@ -65,6 +65,7 @@
 #include "../widgets/ExpressionEvaluatorWidget.hpp"
 #include "../widgets/console/HpcConsoleWidget.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
+#include "../views/mpi/MpiCartesianGridWidget.hpp"
 #include "../widgets/OpenMpInspectorWidget.hpp"
 #include "../widgets/explorer/ProjectExplorerWidget.hpp"
 #include "../widgets/ReferenceManualWidget.hpp"
@@ -816,6 +817,7 @@ void MainWindow::propagateThemeToAllWidgets() {
   if (m_memView) m_memView->reloadStyle();
   if (m_differentialGrid) m_differentialGrid->reloadStyle();
   if (m_serverRackView) m_serverRackView->reloadStyle();
+  if (m_serverRackCartGrid) m_serverRackCartGrid->reloadStyle();
   if (m_disassemblyView) m_disassemblyView->reloadStyle();
   if (m_editorTabManager) m_editorTabManager->rehighlightAllTabs();
   else if (sourceCodeView()) sourceCodeView()->reloadStyle();

@@ -36,6 +36,7 @@
 #include <QTreeWidget>
 
 #include "core/hpc/dwarf/DwarfStructLayoutAnalyzer.hpp"
+#include "core/mpi/MpiCommunicatorRegistry.hpp"
 #include "core/managers/ConfigManager.hpp"
 #include "core/managers/ShortcutManager.hpp"
 #include "core/managers/ThemeManager.hpp"
@@ -63,7 +64,9 @@
 #include "ui/mainwindow/MainWindowInternal.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
 #include "ui/views/memory/MemView.hpp"
+#include "ui/views/mpi/MpiCartesianGridWidget.hpp"
 #include "ui/views/mpi/ServerRackView.hpp"
+#include "ui/widgets/mpi/DifferentialGrid.hpp"
 #include "ui/widgets/OpenMpInspectorWidget.hpp"
 #include "ui/widgets/explorer/ProjectExplorerWidget.hpp"
 
@@ -775,4 +778,142 @@ void TestMainWindowUI::testStructLayoutDialogChromeCloseAndAutocomplete() {
         QVERIFY(slTable->rowCount() >= 2);
         QCOMPARE(slTable->item(1, 0)->foreground().color(), QColor(lightPal.warningHex));
     }
+}
+
+void TestMainWindowUI::testMpiCommunicatorFilterAndCartesianOverlay() {
+    using namespace gridlock::core::mpi;
+
+    // 1. Standalone 2D & 3D MpiCartesianGridWidget rendering, Z-slice switching, and cell-click selection.
+    MpiCommunicatorInfo cart3d;
+    cart3d.id = QStringLiteral("cart_2x2x2");
+    cart3d.label = QStringLiteral("Cart 2x2x2 (8)");
+    cart3d.op = MpiCommCreationOp::CartCreate;
+    cart3d.worldRanks = {0, 1, 2, 3, 4, 5, 6, 7};
+    cart3d.cart.ndims = 3;
+    cart3d.cart.dims = {2, 2, 2};
+    cart3d.cart.periods = {true, false, true};
+    for (int r = 0; r < 8; ++r) {
+        cart3d.subRankByWorldRank.insert(r, r);
+        cart3d.cart.coordsByWorldRank.insert(r, {r / 4, (r / 2) % 2, r % 2});
+    }
+
+    gridlock::ui::MpiCartesianGridWidget cartWidget;
+    cartWidget.resize(280, 140);
+    cartWidget.show();
+    cartWidget.setCommunicator(cart3d);
+    QApplication::processEvents();
+    QVERIFY(cartWidget.hasCartesianTopology());
+    QVERIFY(!cartWidget.isHidden());
+    QVERIFY(!cartWidget.zSliceSpinBox()->isHidden());
+    QCOMPARE(cartWidget.zSliceSpinBox()->maximum(), 1);
+    QCOMPARE(cartWidget.canvas()->renderedCellCount(), 4);
+    QVERIFY(!cartWidget.grab().isNull());
+
+    cartWidget.setZSlice(1);
+    QApplication::processEvents();
+    QCOMPARE(cartWidget.zSlice(), 1);
+
+    QSignalSpy cartClickSpy(&cartWidget, &gridlock::ui::MpiCartesianGridWidget::rankSelected);
+    // Click top-left cell of Z=1 slice -> coords (0,0,1) -> world rank 1.
+    QTest::mouseClick(cartWidget.canvas(), Qt::LeftButton, Qt::NoModifier, QPoint(24, 24));
+    QCOMPARE(cartClickSpy.size(), 1);
+    QCOMPARE(cartClickSpy.takeFirst().at(0).toInt(), 1);
+
+    // 2. CallStackDockWidget Merged-mode Communicator Filter narrows STAT prefix trie strictly to sub-comm ranks.
+    gridlock::ui::CallStackDockWidget csDock;
+    csDock.setMergedMode(true);
+    auto mkFrame = [](int lvl, const QString& fn, const QString& file, int line, uint64_t addr) {
+        StackFrameEntry f;
+        f.level = lvl; f.function = fn; f.file = file; f.line = line; f.address = addr;
+        return f;
+    };
+    for (int r = 0; r < 4; ++r) {
+        csDock.updateParallelRankStack(
+            r, {mkFrame(0, r < 2 ? QStringLiteral("halo_even") : QStringLiteral("halo_odd"),
+                        QStringLiteral("/src/sim.cpp"), r < 2 ? 40 : 60, r < 2 ? 0x401000ULL : 0x402000ULL),
+                mkFrame(1, QStringLiteral("main"), QStringLiteral("/src/sim.cpp"), 12, 0x400900ULL)});
+    }
+
+    MpiCommunicatorRegistry reg;
+    QVERIFY(reg.ingestStructuredJson(R"JSON({
+      "world_size": 4,
+      "communicators": [
+        {"id": "split_odd", "label": "Split[c=1] (2)", "op": "split", "color": 1, "world_ranks": [2, 3]},
+        {"id": "cart_2x2", "label": "Cart 2x2 (4)", "op": "cart_create", "world_ranks": [0, 1, 2, 3],
+         "cart": {"dims": [2, 2], "periods": [true, false]}}
+      ]
+    })JSON"));
+
+    csDock.setCommunicators(reg.communicators());
+    auto* csCombo = csDock.communicatorFilterCombo();
+    QVERIFY(csCombo != nullptr);
+    QVERIFY(!csCombo->isHidden());
+    QCOMPARE(csDock.mergedTreeWidget()->topLevelItem(0)->childCount(), 2);
+
+    const int oddIdx = csCombo->findData(QStringLiteral("split_odd"));
+    QVERIFY(oddIdx >= 0);
+    csCombo->setCurrentIndex(oddIdx);
+    QApplication::processEvents();
+    QTreeWidgetItem* rootAfterFilter = csDock.mergedTreeWidget()->topLevelItem(0);
+    QVERIFY(rootAfterFilter != nullptr);
+    QCOMPARE(rootAfterFilter->childCount(), 1);
+    QCOMPARE(rootAfterFilter->child(0)->text(0), QStringLiteral("halo_odd"));
+    QVERIFY2(rootAfterFilter->child(0)->text(1).contains(QStringLiteral("(2/2)")),
+             qPrintable(rootAfterFilter->child(0)->text(1)));
+
+    // 3. MainWindow synchronized Communicator Filter dropdowns in ServerRackView + DifferentialGrid + Cartesian overlay.
+    auto& mw = gridlock::tests::acquireSharedMainWindow(1280, 800);
+    auto* mwReg = mw.mpiCommunicatorRegistry();
+    auto* rack = mw.serverRackView();
+    auto* diffGrid = mw.differentialGrid();
+    auto* rackCommCombo = mw.findChild<QComboBox*>(QStringLiteral("serverRackCommFilterCombo"));
+    auto* watchCommCombo = mw.findChild<QComboBox*>(QStringLiteral("watchCommFilterCombo"));
+    auto* rackCart = mw.serverRackCartesianGrid();
+    QVERIFY(mwReg && rack && diffGrid && rackCommCombo && watchCommCombo && rackCart);
+
+    rack->resetRanks(4);
+    diffGrid->clearWatches();
+    diffGrid->addVariableColumn(QStringLiteral("residual"));
+    for (int r = 0; r < 4; ++r) {
+        diffGrid->updateVariableDisplay(r, QStringLiteral("residual"), QString::number(r * 0.25));
+    }
+    QCOMPARE(rack->visibleRankCount(), 4);
+    QCOMPARE(diffGrid->visibleRankRowCount(), 4);
+
+    QVERIFY(mwReg->ingestStructuredJson(R"JSON({
+      "world_size": 4,
+      "communicators": [
+        {"id": "split_odd", "label": "Split[c=1] (2)", "op": "split", "color": 1, "world_ranks": [2, 3]},
+        {"id": "cart_2x2", "label": "Cart 2x2 (4)", "op": "cart_create", "world_ranks": [0, 1, 2, 3],
+         "cart": {"dims": [2, 2], "periods": [true, false]}}
+      ]
+    })JSON"));
+    QApplication::processEvents();
+
+    // Selecting Split[c=1] in ServerRackView & DifferentialGrid narrows both to 2 ranks (2, 3) and hides Cartesian grid.
+    const int rOdd = rackCommCombo->findData(QStringLiteral("split_odd"));
+    const int wOdd = watchCommCombo->findData(QStringLiteral("split_odd"));
+    QVERIFY(rOdd >= 0 && wOdd >= 0);
+    rackCommCombo->setCurrentIndex(rOdd);
+    watchCommCombo->setCurrentIndex(wOdd);
+    QApplication::processEvents();
+    QCOMPARE(rack->visibleRankCount(), 2);
+    QCOMPARE(diffGrid->visibleRankRowCount(), 2);
+    QVERIFY(rackCart->isHidden());
+
+    // Selecting Cart 2x2 shows all 4 ranks and activates the compact 2D Cartesian grid overlay.
+    const int rCart = rackCommCombo->findData(QStringLiteral("cart_2x2"));
+    QVERIFY(rCart >= 0);
+    rackCommCombo->setCurrentIndex(rCart);
+    QApplication::processEvents();
+    QCOMPARE(rack->visibleRankCount(), 4);
+    QVERIFY(!rackCart->isHidden());
+    QVERIFY(rackCart->hasCartesianTopology());
+
+    // Cleanly reset filters back to MPI_COMM_WORLD for subsequent shared-MainWindow tests.
+    mwReg->reset(4);
+    QApplication::processEvents();
+    QCOMPARE(rack->visibleRankCount(), 4);
+    QCOMPARE(diffGrid->visibleRankRowCount(), 4);
+    QVERIFY(rackCart->isHidden());
 }

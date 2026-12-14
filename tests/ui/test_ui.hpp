@@ -164,6 +164,9 @@ private slots:
     /** @brief Verifies OpenMpTaskWidget depend(in|out|inout) blocker DAG/table and single-host CPU/NUMA pinning indicators. */
     void testOpenMpTaskDependGraphAndCpuNumaAffinity();
 
+    /** @brief Verifies MPI Communicator Filter dropdowns across ServerRackView, DifferentialGrid, and CallStackDockWidget (Merged) plus 2D/3D Cartesian grid overlay. */
+    void testMpiCommunicatorFilterAndCartesianOverlay();
+
     /** @brief Verifies WorkstationProxyStyle vector indicators, --ui-showcase, and captures 1200x820 dark/light control screenshots. */
     void testWorkstationProxyStyleAndUiShowcaseCapture();
 

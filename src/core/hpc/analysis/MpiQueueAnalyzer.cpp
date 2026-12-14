@@ -336,13 +336,13 @@ bool MpiQueueAnalyzer::ingestSharedMemorySession(const QString& shmPrefix, int m
     ::close(fd);
     if (mapped == MAP_FAILED) continue;
 
-    gridlock_pmpi_rank_shm_t copy = {};
+    auto copyPtr = std::make_unique<gridlock_pmpi_rank_shm_t>();
     bool consistent = false;
     const auto* shmSeg = static_cast<const gridlock_pmpi_rank_shm_t*>(mapped);
     for (int attempt = 0; attempt < 4; ++attempt) {
       const uint32_t seq1 = __atomic_load_n(&shmSeg->seq, __ATOMIC_ACQUIRE);
       if ((seq1 & 1u) != 0u) continue;
-      std::memcpy(&copy, mapped, sizeof(copy));
+      std::memcpy(copyPtr.get(), mapped, sizeof(gridlock_pmpi_rank_shm_t));
       std::atomic_thread_fence(std::memory_order_acquire);
       const uint32_t seq2 = __atomic_load_n(&shmSeg->seq, __ATOMIC_ACQUIRE);
       if (seq1 == seq2) {
@@ -352,6 +352,7 @@ bool MpiQueueAnalyzer::ingestSharedMemorySession(const QString& shmPrefix, int m
     }
     ::munmap(mapped, sizeof(gridlock_pmpi_rank_shm_t));
     if (!consistent) continue;
+    const gridlock_pmpi_rank_shm_t& copy = *copyPtr;
     if (copy.magic != GRIDLOCK_PMPI_SHM_MAGIC || copy.version != GRIDLOCK_PMPI_SHM_VERSION) continue;
     anyLoaded = true;
 

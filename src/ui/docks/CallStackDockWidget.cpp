@@ -123,10 +123,19 @@ void CallStackDockWidget::setupUi() {
       tr("Fold internal OpenMP runtime frames (__kmpc_fork_call, GOMP_parallel, gomp_thread_start, GOMP_*, __kmp_*, ompc_*)"));
   m_collapseOmpCheck->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 
+  m_commFilterCombo = new QComboBox(m_headerBar);
+  m_commFilterCombo->setObjectName(QStringLiteral("callStackCommFilterCombo"));
+  m_commFilterCombo->setToolTip(tr("Filter Merged Parallel Stack ranks by MPI communicator"));
+  m_commFilterCombo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  m_commFilterCombo->setMinimumContentsLength(8);
+  m_commFilterCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+  m_commFilterCombo->addItem(tr("All (MPI_COMM_WORLD)"), QStringLiteral("MPI_COMM_WORLD"));
+  m_commFilterCombo->setVisible(false);
+
   modeRow->addWidget(m_singleModeBtn, 0);
   modeRow->addWidget(m_mergedModeBtn, 0);
   modeRow->addWidget(m_collapseOmpCheck, 0);
-  modeRow->addStretch(1);
+  modeRow->addWidget(m_commFilterCombo, 1);
   headerLayout->addLayout(modeRow);
   rootLayout->addWidget(m_headerBar);
 
@@ -188,8 +197,14 @@ void CallStackDockWidget::setupUi() {
 
   connect(m_singleModeBtn, &QToolButton::clicked, this, [this]() { setMergedMode(false); });
   connect(m_mergedModeBtn, &QToolButton::clicked, this, [this]() { setMergedMode(true); });
-  connect(m_groupSymbolCheck, &QCheckBox::toggled, this, &CallStackDockWidget::setMergedStackGroupBySymbolOnly);
-  connect(m_collapseOmpCheck, &QCheckBox::toggled, this, &CallStackDockWidget::setCollapseOpenMpRuntimeFrames);
+  connect(m_groupSymbolCheck, &QCheckBox::toggled, this, &CallStackDockWidget::setMergedStackGroupBySymbolOnly, Qt::UniqueConnection);
+  connect(m_collapseOmpCheck, &QCheckBox::toggled, this, &CallStackDockWidget::setCollapseOpenMpRuntimeFrames, Qt::UniqueConnection);
+  connect(m_commFilterCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
+    if (!m_commFilterCombo || idx < 0) return;
+    const QString cid = m_commFilterCombo->itemData(idx).toString();
+    setActiveCommunicatorFilter(cid);
+    emit communicatorFilterChanged(cid);
+  });
   auto onMergedActivate = [this](QTreeWidgetItem* item, int) {
     if (!item) return;
     const QString file = item->data(0, Qt::UserRole + 2).toString();
@@ -486,6 +501,7 @@ void CallStackDockWidget::reloadStyle() {
   const QString uiPtStr = QString::number(uiF.pointSizeF(), 'g', 4);
 
   if (m_threadCombo) m_threadCombo->setMinimumHeight(ctrlH);
+  if (m_commFilterCombo) m_commFilterCombo->setMinimumHeight(ctrlH);
   if (m_singleModeBtn) m_singleModeBtn->setMinimumHeight(ctrlH);
   if (m_mergedModeBtn) m_mergedModeBtn->setMinimumHeight(ctrlH);
   if (m_table) m_table->verticalHeader()->setDefaultSectionSize(ctrlH);
@@ -494,9 +510,9 @@ void CallStackDockWidget::reloadStyle() {
   setStyleSheet(QStringLiteral(
       "#callStackHeaderBar { background-color: %1; border-bottom: 1px solid %2; font-family: %8; } "
       "#callStackHeaderBar QLabel { color: %3; font-family: %8; font-size: %9pt; font-weight: 600; background: transparent; padding: 0px 2px 0px 0px; } "
-      "QComboBox#threadSelectorCombo { background-color: %4; color: %3; border: 1px solid %2; "
+      "QComboBox#threadSelectorCombo, QComboBox#callStackCommFilterCombo { background-color: %4; color: %3; border: 1px solid %2; "
       "border-radius: 3px; padding: 0px 5px; min-height: %10px; font-family: %8; font-size: %9pt; } "
-      "QComboBox#threadSelectorCombo:focus { border: 1px solid %5; } "
+      "QComboBox#threadSelectorCombo:focus, QComboBox#callStackCommFilterCombo:focus { border: 1px solid %5; } "
       "QTableWidget#callStackTable, QTreeWidget#mergedCallStackTree { background-color: %4; alternate-background-color: %6; "
       "color: %3; gridline-color: %2; border: none; font-family: %8; font-size: %9pt; } "
       "QTableWidget#callStackTable::item { padding: 1px 3px; } "
@@ -574,8 +590,80 @@ void CallStackDockWidget::setMergedMode(bool merged) {
     m_mergedModeBtn->setChecked(merged);
   }
   if (m_groupSymbolCheck) m_groupSymbolCheck->setVisible(merged);
+  if (m_commFilterCombo) m_commFilterCombo->setVisible(merged);
   if (m_modeStack) m_modeStack->setCurrentIndex(merged ? 1 : 0);
   if (merged) rebuildMergedTree();
+}
+
+void CallStackDockWidget::setCommunicators(const QVector<gridlock::core::mpi::MpiCommunicatorInfo>& comms) {
+  m_communicators = comms;
+  if (m_commFilterCombo) {
+    const QSignalBlocker sb(m_commFilterCombo);
+    const QString prevId = m_activeCommId;
+    m_commFilterCombo->clear();
+    bool hasWorld = false;
+    for (const auto& c : comms) {
+      if (c.id == QLatin1String("MPI_COMM_WORLD")) {
+        hasWorld = true;
+        break;
+      }
+    }
+    if (!hasWorld) {
+      m_commFilterCombo->addItem(tr("All (MPI_COMM_WORLD)"), QStringLiteral("MPI_COMM_WORLD"));
+    }
+    for (const auto& c : comms) {
+      m_commFilterCombo->addItem(c.label, c.id);
+    }
+    const int restoreIdx = prevId.isEmpty() ? 0 : m_commFilterCombo->findData(prevId);
+    m_commFilterCombo->setCurrentIndex(restoreIdx >= 0 ? restoreIdx : 0);
+  }
+  if (!m_activeCommId.isEmpty()) {
+    setActiveCommunicatorFilter(m_activeCommId);
+  }
+}
+
+void CallStackDockWidget::setActiveCommunicatorFilter(const QString& commId) {
+  const QString clean = commId.trimmed();
+  if (clean.isEmpty() || clean == QLatin1String("MPI_COMM_WORLD")) {
+    m_hasCommFilter = false;
+    m_activeCommId.clear();
+    m_commAllowedRanks.clear();
+  } else {
+    bool found = false;
+    for (const auto& c : std::as_const(m_communicators)) {
+      if (c.id == clean) {
+        m_hasCommFilter = true;
+        m_activeCommId = clean;
+        m_commAllowedRanks = c.worldRankSet();
+        found = true;
+        break;
+      }
+    }
+    if (!found) {
+      m_hasCommFilter = false;
+      m_activeCommId.clear();
+      m_commAllowedRanks.clear();
+    }
+  }
+  if (m_commFilterCombo) {
+    const QSignalBlocker sb(m_commFilterCombo);
+    const int idx = m_commFilterCombo->findData(m_activeCommId.isEmpty() ? QStringLiteral("MPI_COMM_WORLD")
+                                                                         : m_activeCommId);
+    if (idx >= 0) m_commFilterCombo->setCurrentIndex(idx);
+  }
+  rebuildParallelTrieFromRawStacks();
+  if (m_mergedMode) rebuildMergedTree();
+}
+
+void CallStackDockWidget::rebuildParallelTrieFromRawStacks() {
+  m_parallelTrie.clear();
+  for (auto it = m_rawRankStacks.constBegin(); it != m_rawRankStacks.constEnd(); ++it) {
+    if (m_hasCommFilter && !m_commAllowedRanks.contains(it.key())) continue;
+    const QVector<StackFrameEntry> effective =
+        m_collapseOmpRuntime ? gridlock::core::hpc::OmpdInspector::collapseRuntimeFrames(it.value())
+                             : it.value();
+    m_parallelTrie.updateRankStack(it.key(), effective);
+  }
 }
 
 void CallStackDockWidget::setMergedStackGroupBySymbolOnly(bool symbolOnly) {
@@ -596,23 +684,21 @@ void CallStackDockWidget::setCollapseOpenMpRuntimeFrames(bool collapse) {
   }
   setStackFrames(m_rawFrames, m_activeFrameLevel);
   if (!m_rawRankStacks.isEmpty()) {
-    m_parallelTrie.clear();
-    for (auto it = m_rawRankStacks.constBegin(); it != m_rawRankStacks.constEnd(); ++it) {
-      const QVector<StackFrameEntry> effective =
-          m_collapseOmpRuntime ? gridlock::core::hpc::OmpdInspector::collapseRuntimeFrames(it.value())
-                               : it.value();
-      m_parallelTrie.updateRankStack(it.key(), effective);
-    }
+    rebuildParallelTrieFromRawStacks();
     if (m_mergedMode) rebuildMergedTree();
   }
 }
 
 void CallStackDockWidget::updateParallelRankStack(int rank, const QVector<StackFrameEntry>& frames) {
   m_rawRankStacks.insert(rank, frames);
-  const QVector<StackFrameEntry> effective =
-      m_collapseOmpRuntime ? gridlock::core::hpc::OmpdInspector::collapseRuntimeFrames(frames)
-                           : frames;
-  m_parallelTrie.updateRankStack(rank, effective);
+  if (m_hasCommFilter && !m_commAllowedRanks.contains(rank)) {
+    m_parallelTrie.removeRank(rank);
+  } else {
+    const QVector<StackFrameEntry> effective =
+        m_collapseOmpRuntime ? gridlock::core::hpc::OmpdInspector::collapseRuntimeFrames(frames)
+                             : frames;
+    m_parallelTrie.updateRankStack(rank, effective);
+  }
   if (m_mergedMode) rebuildMergedTree();
 }
 

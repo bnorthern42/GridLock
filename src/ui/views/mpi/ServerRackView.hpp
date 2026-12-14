@@ -20,6 +20,7 @@
 #include <unordered_map>
 #include "../../../RankState.hpp"
 #include "../../../core/hpc/analysis/MpiCollectiveAnalyzer.hpp"
+#include "../../../core/mpi/MpiCommunicatorRegistry.hpp"
 #include "../../../core/plugins/PluginHostBridge.hpp"
 
 class QContextMenuEvent;
@@ -142,6 +143,18 @@ public:
     /** @brief Returns true when an explicit rank sub-group filter is active. */
     bool hasRankSubsetFilter() const { return m_hasRankSubsetFilter; }
 
+    /** @brief Restricts visible rank cards to world ranks belonging to @p comm (empty / `MPI_COMM_WORLD` clears). */
+    void setCommunicatorFilter(const std::optional<gridlock::core::mpi::MpiCommunicatorInfo>& comm);
+
+    /** @brief Clears any active MPI communicator filter. */
+    void clearCommunicatorFilter();
+
+    /** @brief Returns the active MPI communicator filter ID (empty when unfiltered). */
+    QString activeCommunicatorFilterId() const { return m_activeCommId; }
+
+    /** @brief Returns a map of world rank -> execution state token for topology overlays. */
+    QHash<int, QString> rankStateStrings() const;
+
     /** @brief Returns the active rank state filter key. */
     QString stateFilter() const { return m_stateFilter; }
 
@@ -241,6 +254,12 @@ private:
     /// Optional dynamic rank sub-group filter restricting visible rank cards.
     bool m_hasRankSubsetFilter = false;
     QSet<int> m_rankSubsetFilter;
+
+    /// Optional MPI sub-communicator filter restricting visible rank cards.
+    bool m_hasCommFilter = false;
+    QString m_activeCommId;
+    QSet<int> m_commRankFilter;
+    QHash<int, int> m_commSubRankByWorldRank;
 
     /// Internal cache of rank states indexed by rank ID.
     std::unordered_map<int, RankState> m_states;

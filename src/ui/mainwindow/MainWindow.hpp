@@ -44,6 +44,10 @@ class MpiCollectiveAnalyzer;
 class MpiQueueAnalyzer;
 }  // namespace gridlock::core
 
+namespace gridlock::core::mpi {
+class MpiCommunicatorRegistry;
+}  // namespace gridlock::core::mpi
+
 namespace gridlock::core::plugins {
 class PluginHostBridge;
 class PluginManager;
@@ -60,6 +64,7 @@ class BuildDiagnosticsDockWidget;
 class CollectiveAlignmentWidget;
 class ExecutionControlDock;
 class FindInFilesDockWidget;
+class MpiCartesianGridWidget;
 class PluginReportDockWidget;
 class SymbolsDockWidget;
 
@@ -134,6 +139,10 @@ public:
     const MpiDiagnosticsWidget* mpiDiagnosticsWidget() const noexcept { return m_mpiDiagnosticsWidget; }
     OpenMpInspectorWidget* openMpInspectorWidget() noexcept { return m_openMpInspectorWidget; }
     const OpenMpInspectorWidget* openMpInspectorWidget() const noexcept { return m_openMpInspectorWidget; }
+    gridlock::core::mpi::MpiCommunicatorRegistry* mpiCommunicatorRegistry() noexcept { return m_commRegistry; }
+    const gridlock::core::mpi::MpiCommunicatorRegistry* mpiCommunicatorRegistry() const noexcept { return m_commRegistry; }
+    MpiCartesianGridWidget* serverRackCartesianGrid() noexcept { return m_serverRackCartGrid; }
+    const MpiCartesianGridWidget* serverRackCartesianGrid() const noexcept { return m_serverRackCartGrid; }
     ArrayPlotDialog* arrayPlotDialog() noexcept { return m_arrayPlotDialog; }
     const ArrayPlotDialog* arrayPlotDialog() const noexcept { return m_arrayPlotDialog; }
     CheckpointDialog* checkpointDialog() noexcept { return m_checkpointDialog; }
@@ -646,6 +655,9 @@ private:
     void bindPluginCoordinatorSignals(IBackendCoordinator* coord);
     void bindMpiQueueRoutes();
     void teardownMpiQueueRoutes();
+    void syncCommunicatorViews();
+    void applyServerRackCommunicatorFilter(const QString& commId);
+    void applyWatchCommunicatorFilter(const QString& commId);
     void setElfInspector(std::unique_ptr<gridlock::core::ElfBinaryInspector> inspector);
     void bindShortcutManagerHooks();
     void populateDefaultShowcaseTargets();
@@ -670,6 +682,10 @@ private:
     ExecutionControlDock* m_executionControlDock = nullptr;
     MpiDiagnosticsWidget* m_mpiDiagnosticsWidget = nullptr;
     OpenMpInspectorWidget* m_openMpInspectorWidget = nullptr;
+    gridlock::core::mpi::MpiCommunicatorRegistry* m_commRegistry = nullptr;
+    QComboBox* m_serverRackCommCombo = nullptr;
+    QComboBox* m_watchCommCombo = nullptr;
+    MpiCartesianGridWidget* m_serverRackCartGrid = nullptr;
     QWidget* m_bottomToolRail = nullptr; QTabWidget* m_bottomTabs = nullptr;
     QLineEdit* m_programLaunchCommandEdit = nullptr; QPlainTextEdit* m_programOutputView = nullptr;
     QComboBox* m_programOutputRankFilter = nullptr;

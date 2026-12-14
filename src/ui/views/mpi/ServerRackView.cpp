@@ -591,6 +591,36 @@ void ServerRackView::clearRankSubsetFilter() {
     applyStateFilter();
 }
 
+void ServerRackView::setCommunicatorFilter(const std::optional<gridlock::core::mpi::MpiCommunicatorInfo>& comm) {
+    if (!comm.has_value() || comm->id.isEmpty() || comm->id == QLatin1String("MPI_COMM_WORLD")) {
+        clearCommunicatorFilter();
+        return;
+    }
+    m_hasCommFilter = true;
+    m_activeCommId = comm->id;
+    m_commRankFilter = comm->worldRankSet();
+    m_commSubRankByWorldRank = comm->subRankByWorldRank;
+    applyStateFilter();
+}
+
+void ServerRackView::clearCommunicatorFilter() {
+    if (!m_hasCommFilter && m_activeCommId.isEmpty()) return;
+    m_hasCommFilter = false;
+    m_activeCommId.clear();
+    m_commRankFilter.clear();
+    m_commSubRankByWorldRank.clear();
+    applyStateFilter();
+}
+
+QHash<int, QString> ServerRackView::rankStateStrings() const {
+    QHash<int, QString> out;
+    out.reserve(static_cast<qsizetype>(m_states.size()));
+    for (const auto& kv : m_states) {
+        out.insert(kv.first, kv.second.stateString());
+    }
+    return out;
+}
+
 void ServerRackView::applyStateFilter() {
     for (int i = 0; i < count(); ++i) {
         if (QListWidgetItem* it = item(i)) {
@@ -598,12 +628,18 @@ void ServerRackView::applyStateFilter() {
             const RankState st = it->data(Qt::UserRole + 1).value<RankState>();
             const bool stateOk = stateMatchesFilter(st.stateString(), m_stateFilter);
             const bool subsetOk = !m_hasRankSubsetFilter || m_rankSubsetFilter.contains(rankId);
-            it->setHidden(!(stateOk && subsetOk));
+            const bool commOk = !m_hasCommFilter || m_commRankFilter.contains(rankId);
+            it->setHidden(!(stateOk && subsetOk && commOk));
             const QString pc = st.registers.value(16);
-            it->setToolTip(QStringLiteral("Rank %1 (%2)%3")
+            QString commNote;
+            if (m_hasCommFilter && m_commSubRankByWorldRank.contains(rankId)) {
+                commNote = QStringLiteral("\nSub-comm rank: %1").arg(m_commSubRankByWorldRank.value(rankId));
+            }
+            it->setToolTip(QStringLiteral("Rank %1 (%2)%3%4")
                                .arg(rankId)
                                .arg(badgeTextForState(st.stateString()))
-                               .arg(pc.isEmpty() ? QString() : QStringLiteral("\nPC: %1").arg(pc)));
+                               .arg(pc.isEmpty() ? QString() : QStringLiteral("\nPC: %1").arg(pc))
+                               .arg(commNote));
         }
     }
     doItemsLayout();

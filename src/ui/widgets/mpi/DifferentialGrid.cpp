@@ -353,6 +353,43 @@ void DifferentialGrid::resetWatchValues(int rankCount) {
     }
     setUpdatesEnabled(prevUpdates);
     blockSignals(prevSignals);
+    applyRankRowFilter();
+    if (viewport()) viewport()->update();
+}
+
+void DifferentialGrid::setRankFilter(const QSet<int>& allowedWorldRanks, const QString& commId) {
+    if (commId == QLatin1String("MPI_COMM_WORLD")) {
+        clearRankFilter();
+        return;
+    }
+    m_hasRankFilter = true;
+    m_activeCommId = commId;
+    m_allowedWorldRanks = allowedWorldRanks;
+    applyRankRowFilter();
+}
+
+void DifferentialGrid::clearRankFilter() {
+    if (!m_hasRankFilter && m_activeCommId.isEmpty()) return;
+    m_hasRankFilter = false;
+    m_activeCommId.clear();
+    m_allowedWorldRanks.clear();
+    applyRankRowFilter();
+}
+
+int DifferentialGrid::visibleRankRowCount() const {
+    int visible = 0;
+    for (int r = 1; r < rowCount(); ++r) {
+        if (!isRowHidden(r)) ++visible;
+    }
+    return visible;
+}
+
+void DifferentialGrid::applyRankRowFilter() {
+    for (int r = 1; r < rowCount(); ++r) {
+        const int worldRank = r - 1;
+        const bool hide = m_hasRankFilter && !m_allowedWorldRanks.contains(worldRank);
+        setRowHidden(r, hide);
+    }
     if (viewport()) viewport()->update();
 }
 
@@ -422,6 +459,9 @@ void DifferentialGrid::updateVariableDisplay(int rankId, const QString& varName,
         for (int r = oldRow; r <= targetRow; ++r) {
             setVerticalHeaderItem(r, new QTableWidgetItem(QString("Rank %1").arg(r - 1)));
             for (int c = 0; c < columnCount(); ++c) setItem(r, c, new QTableWidgetItem("-"));
+            if (m_hasRankFilter && !m_allowedWorldRanks.contains(r - 1)) {
+                setRowHidden(r, true);
+            }
         }
     }
     ensureColumnStatsCapacity(columnCount());

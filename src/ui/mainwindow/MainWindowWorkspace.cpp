@@ -40,6 +40,8 @@
 #include "../widgets/console/HpcConsoleWidget.hpp"
 #include "../widgets/mpi/CollectiveAlignmentWidget.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
+#include "../../core/mpi/MpiCommunicatorRegistry.hpp"
+#include "../views/mpi/MpiCartesianGridWidget.hpp"
 #include "../widgets/OpenMpInspectorWidget.hpp"
 #include "../widgets/explorer/ProjectExplorerWidget.hpp"
 #include "../widgets/ReferenceManualWidget.hpp"
@@ -273,6 +275,18 @@ void MainWindow::setupDocks() {
   connect(watchInput, &QLineEdit::returnPressed, this, submitWatch);
   watchBarLayout->addWidget(watchInput, 1);
   watchBarLayout->addWidget(addWatchBtn);
+  m_watchCommCombo = new QComboBox(watchToolbar);
+  m_watchCommCombo->setObjectName(QStringLiteral("watchCommFilterCombo"));
+  m_watchCommCombo->setToolTip(tr("Filter Differential Watch rows by MPI communicator"));
+  m_watchCommCombo->setFixedHeight(22);
+  m_watchCommCombo->setMinimumContentsLength(8);
+  m_watchCommCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+  m_watchCommCombo->addItem(tr("All (MPI_COMM_WORLD)"), QStringLiteral("MPI_COMM_WORLD"));
+  connect(m_watchCommCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
+    if (!m_watchCommCombo || idx < 0) return;
+    applyWatchCommunicatorFilter(m_watchCommCombo->itemData(idx).toString());
+  });
+  watchBarLayout->addWidget(m_watchCommCombo);
   watchLayout->addWidget(watchToolbar);
   watchLayout->addWidget(m_differentialGrid, 1);
   auto* watchDock = new QDockWidget("Watch", this);
@@ -337,9 +351,31 @@ void MainWindow::setupDocks() {
   addRackFilterBtn(QStringLiteral("Deadlock"), QStringLiteral("serverRackFilterDeadlockBtn"), QStringLiteral("deadlock"), QStringLiteral("Show deadlocked or diverged ranks"), false);
   addRackFilterBtn(QStringLiteral("Stopped"), QStringLiteral("serverRackFilterStoppedBtn"), QStringLiteral("stopped"), QStringLiteral("Show paused / breakpoint-stopped ranks"), false);
   addRackFilterBtn(QStringLiteral("Running"), QStringLiteral("serverRackFilterRunningBtn"), QStringLiteral("running"), QStringLiteral("Show actively running ranks"), false);
-  rackFilterLay->addStretch(1);
+  m_serverRackCommCombo = new QComboBox(rackFilterBar);
+  m_serverRackCommCombo->setObjectName(QStringLiteral("serverRackCommFilterCombo"));
+  m_serverRackCommCombo->setToolTip(tr("Filter Server Rack ranks by MPI communicator and show Cartesian topology"));
+  m_serverRackCommCombo->setFixedHeight(20);
+  m_serverRackCommCombo->setMinimumContentsLength(8);
+  m_serverRackCommCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+  m_serverRackCommCombo->addItem(tr("All (MPI_COMM_WORLD)"), QStringLiteral("MPI_COMM_WORLD"));
+  connect(m_serverRackCommCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
+    if (!m_serverRackCommCombo || idx < 0) return;
+    applyServerRackCommunicatorFilter(m_serverRackCommCombo->itemData(idx).toString());
+  });
+  rackFilterLay->addWidget(m_serverRackCommCombo, 1);
   rackLayout->addWidget(rackFilterBar);
   rackLayout->addWidget(m_serverRackView, 1);
+  m_serverRackCartGrid = new MpiCartesianGridWidget(rackContainer);
+  m_serverRackCartGrid->setObjectName(QStringLiteral("serverRackCartesianGrid"));
+  m_serverRackCartGrid->setMaximumHeight(140);
+  connect(m_serverRackCartGrid, &MpiCartesianGridWidget::rankSelected, this, [this](int worldRank) {
+    if (m_serverRackView) m_serverRackView->selectRank(worldRank);
+    setFocusedRank(worldRank);
+  });
+  rackLayout->addWidget(m_serverRackCartGrid);
+  m_commRegistry = new gridlock::core::mpi::MpiCommunicatorRegistry(this);
+  connect(m_commRegistry, &gridlock::core::mpi::MpiCommunicatorRegistry::communicatorsChanged, this,
+          &MainWindow::syncCommunicatorViews, Qt::UniqueConnection);
   m_rackCollectiveWidget = new CollectiveAlignmentWidget(rackContainer);
   m_rackCollectiveWidget->setObjectName(QStringLiteral("serverRackCollectiveMatrix"));
   m_rackCollectiveWidget->setMaximumHeight(110);
@@ -352,10 +388,14 @@ void MainWindow::setupDocks() {
   rackLayout->addWidget(m_rackCollectiveWidget);
   connect(m_serverRackView, &ServerRackView::ranksUpdated, this, [this](const QHash<int, uint64_t>& rankPcMap) {
     if (m_disassemblyView) m_disassemblyView->setRankAddresses(rankPcMap);
+    if (m_serverRackCartGrid && m_serverRackView) {
+      m_serverRackCartGrid->setRankStateStrings(m_serverRackView->rankStateStrings());
+    }
   });
   connect(m_serverRackView, &ServerRackView::rankSelected, this, [this](int rankId, uint64_t) {
     onRankSelected(rankId);
     if (m_disassemblyView) m_disassemblyView->setSelectedRank(rankId);
+    if (m_serverRackCartGrid) m_serverRackCartGrid->setSelectedWorldRank(rankId);
   });
   connect(m_serverRackView, &ServerRackView::pauseRankRequested, this, [this](int rankId) {
     setFocusedRank(rankId);

@@ -28,6 +28,8 @@ static int g_host_managed = 0;
 static int g_rank = 0;
 static int g_world_size = 1;
 
+static void init_shm_once(void);
+
 static void copy_cstr(char* dst, size_t cap, const char* src) {
   if (!dst || cap == 0u) return;
   if (!src) {
@@ -43,11 +45,160 @@ static void copy_cstr(char* dst, size_t cap, const char* src) {
 static void format_comm_label(MPI_Comm comm, char* out, size_t cap) {
   if (comm == MPI_COMM_WORLD) {
     copy_cstr(out, cap, "MPI_COMM_WORLD");
-  } else if (comm == MPI_COMM_SELF) {
-    copy_cstr(out, cap, "MPI_COMM_SELF");
-  } else {
-    snprintf(out, cap, "0x%llx", (unsigned long long)(uintptr_t)comm);
+    return;
   }
+  if (comm == MPI_COMM_SELF) {
+    copy_cstr(out, cap, "MPI_COMM_SELF");
+    return;
+  }
+  if (g_shm != NULL) {
+    const uint64_t handle = (uint64_t)(uintptr_t)comm;
+    const uint32_t limit = g_shm->comm_count < GRIDLOCK_PMPI_MAX_COMMS ? g_shm->comm_count : GRIDLOCK_PMPI_MAX_COMMS;
+    for (uint32_t i = 0u; i < limit; ++i) {
+      if (g_shm->comms[i].active && g_shm->comms[i].comm_handle == handle && g_shm->comms[i].label_utf8[0] != '\0') {
+        copy_cstr(out, cap, g_shm->comms[i].label_utf8);
+        return;
+      }
+    }
+  }
+  snprintf(out, cap, "0x%llx", (unsigned long long)(uintptr_t)comm);
+}
+
+static void record_comm_create(MPI_Comm newcomm, MPI_Comm parent_comm, uint32_t op_kind,
+                               int color, int key, int cart_ndims,
+                               const int* cart_dims, const int* cart_periods) {
+  if (newcomm == MPI_COMM_NULL) return;
+  init_shm_once();
+  if (!g_shm) return;
+
+  int sub_rank = -1;
+  int sub_size = 0;
+  if (PMPI_Comm_rank(newcomm, &sub_rank) != MPI_SUCCESS ||
+      PMPI_Comm_size(newcomm, &sub_size) != MPI_SUCCESS || sub_size <= 0) {
+    return;
+  }
+  if (sub_size > (int)GRIDLOCK_PMPI_MAX_WORLD_RANKS) {
+    sub_size = (int)GRIDLOCK_PMPI_MAX_WORLD_RANKS;
+  }
+
+  int world_ranks[GRIDLOCK_PMPI_MAX_WORLD_RANKS];
+  for (int i = 0; i < sub_size; ++i) world_ranks[i] = -1;
+  if (newcomm == MPI_COMM_WORLD) {
+    for (int i = 0; i < sub_size; ++i) world_ranks[i] = i;
+  } else {
+    MPI_Group world_grp = MPI_GROUP_NULL;
+    MPI_Group sub_grp = MPI_GROUP_NULL;
+    if (PMPI_Comm_group(MPI_COMM_WORLD, &world_grp) == MPI_SUCCESS &&
+        PMPI_Comm_group(newcomm, &sub_grp) == MPI_SUCCESS) {
+      int sub_indices[GRIDLOCK_PMPI_MAX_WORLD_RANKS];
+      for (int i = 0; i < sub_size; ++i) sub_indices[i] = i;
+      (void)PMPI_Group_translate_ranks(sub_grp, sub_size, sub_indices, world_grp, world_ranks);
+    }
+    if (sub_grp != MPI_GROUP_NULL) (void)PMPI_Group_free(&sub_grp);
+    if (world_grp != MPI_GROUP_NULL) (void)PMPI_Group_free(&world_grp);
+  }
+
+  int clamped_ndims = 0;
+  int dims_buf[GRIDLOCK_PMPI_MAX_CART_DIMS] = {0, 0, 0};
+  int periods_buf[GRIDLOCK_PMPI_MAX_CART_DIMS] = {0, 0, 0};
+  int coords_buf[GRIDLOCK_PMPI_MAX_CART_DIMS] = {0, 0, 0};
+  if (op_kind == GRIDLOCK_PMPI_COMM_CART && cart_ndims > 0) {
+    clamped_ndims = cart_ndims <= (int)GRIDLOCK_PMPI_MAX_CART_DIMS
+                        ? cart_ndims
+                        : (int)GRIDLOCK_PMPI_MAX_CART_DIMS;
+    int topo_type = MPI_UNDEFINED;
+    if (PMPI_Topo_test(newcomm, &topo_type) == MPI_SUCCESS && topo_type == MPI_CART &&
+        cart_ndims <= (int)GRIDLOCK_PMPI_MAX_CART_DIMS) {
+      (void)PMPI_Cart_get(newcomm, clamped_ndims, dims_buf, periods_buf, coords_buf);
+    } else if (cart_dims && cart_periods) {
+      for (int d = 0; d < clamped_ndims; ++d) {
+        dims_buf[d] = cart_dims[d];
+        periods_buf[d] = cart_periods[d] ? 1 : 0;
+      }
+    }
+  }
+
+  const uint64_t handle = (uint64_t)(uintptr_t)newcomm;
+  const uint64_t parent_h = (parent_comm != MPI_COMM_NULL) ? (uint64_t)(uintptr_t)parent_comm : 0u;
+
+  __atomic_fetch_add(&g_shm->seq, 1u, __ATOMIC_ACQ_REL);
+  const uint32_t high = g_shm->comm_count;
+  int chosen = -1;
+  for (uint32_t i = 0u; i < high && i < GRIDLOCK_PMPI_MAX_COMMS; ++i) {
+    if (g_shm->comms[i].active && g_shm->comms[i].comm_handle == handle) {
+      chosen = (int)i;
+      break;
+    }
+  }
+  if (chosen < 0) {
+    for (uint32_t i = 0u; i < high && i < GRIDLOCK_PMPI_MAX_COMMS; ++i) {
+      if (!g_shm->comms[i].active) {
+        chosen = (int)i;
+        break;
+      }
+    }
+  }
+  if (chosen < 0 && high < GRIDLOCK_PMPI_MAX_COMMS) {
+    chosen = (int)high;
+    g_shm->comm_count = high + 1u;
+  }
+
+  if (chosen >= 0) {
+    gridlock_pmpi_comm_entry_t* c = &g_shm->comms[chosen];
+    memset(c, 0, sizeof(*c));
+    c->op_kind = op_kind;
+    c->comm_handle = handle;
+    c->parent_handle = parent_h;
+    c->local_rank = (int32_t)sub_rank;
+    c->comm_size = (int32_t)sub_size;
+    c->color = (int32_t)color;
+    c->key = (int32_t)key;
+    c->cart_ndims = (int32_t)clamped_ndims;
+    for (int d = 0; d < clamped_ndims; ++d) {
+      c->cart_dims[d] = (int32_t)dims_buf[d];
+      c->cart_periods[d] = (int32_t)periods_buf[d];
+      c->cart_coords[d] = (int32_t)coords_buf[d];
+    }
+    for (int i = 0; i < sub_size; ++i) {
+      c->world_ranks[i] = (int32_t)world_ranks[i];
+    }
+    if (op_kind == GRIDLOCK_PMPI_COMM_WORLD) {
+      copy_cstr(c->label_utf8, sizeof(c->label_utf8), "MPI_COMM_WORLD");
+    } else if (op_kind == GRIDLOCK_PMPI_COMM_SPLIT) {
+      snprintf(c->label_utf8, sizeof(c->label_utf8), "Split[c=%d]", color);
+    } else if (op_kind == GRIDLOCK_PMPI_COMM_SPLIT_TYPE) {
+      snprintf(c->label_utf8, sizeof(c->label_utf8), "SplitType[%d]", color);
+    } else if (op_kind == GRIDLOCK_PMPI_COMM_CREATE) {
+      snprintf(c->label_utf8, sizeof(c->label_utf8), "CommCreate[%d]", sub_size);
+    } else if (op_kind == GRIDLOCK_PMPI_COMM_CREATE_GRP) {
+      snprintf(c->label_utf8, sizeof(c->label_utf8), "CommCreateGroup[%d]", sub_size);
+    } else if (op_kind == GRIDLOCK_PMPI_COMM_DUP) {
+      snprintf(c->label_utf8, sizeof(c->label_utf8), "CommDup[%d]", sub_size);
+    } else if (op_kind == GRIDLOCK_PMPI_COMM_CART && clamped_ndims == 2) {
+      snprintf(c->label_utf8, sizeof(c->label_utf8), "Cart %dx%d", dims_buf[0], dims_buf[1]);
+    } else if (op_kind == GRIDLOCK_PMPI_COMM_CART && clamped_ndims == 3) {
+      snprintf(c->label_utf8, sizeof(c->label_utf8), "Cart %dx%dx%d", dims_buf[0], dims_buf[1], dims_buf[2]);
+    } else if (op_kind == GRIDLOCK_PMPI_COMM_CART && clamped_ndims == 1) {
+      snprintf(c->label_utf8, sizeof(c->label_utf8), "Cart %dD", dims_buf[0]);
+    } else {
+      snprintf(c->label_utf8, sizeof(c->label_utf8), "Comm[0x%llx]", (unsigned long long)handle);
+    }
+    __atomic_store_n(&c->active, 1u, __ATOMIC_RELEASE);
+  }
+  __atomic_fetch_add(&g_shm->seq, 1u, __ATOMIC_RELEASE);
+}
+
+static void record_comm_free(MPI_Comm comm) {
+  if (!g_shm || comm == MPI_COMM_NULL || comm == MPI_COMM_WORLD || comm == MPI_COMM_SELF) return;
+  const uint64_t handle = (uint64_t)(uintptr_t)comm;
+  __atomic_fetch_add(&g_shm->seq, 1u, __ATOMIC_ACQ_REL);
+  const uint32_t high = g_shm->comm_count;
+  for (uint32_t i = 0u; i < high && i < GRIDLOCK_PMPI_MAX_COMMS; ++i) {
+    if (g_shm->comms[i].active && g_shm->comms[i].comm_handle == handle) {
+      __atomic_store_n(&g_shm->comms[i].active, 0u, __ATOMIC_RELEASE);
+    }
+  }
+  __atomic_fetch_add(&g_shm->seq, 1u, __ATOMIC_RELEASE);
 }
 
 static uint64_t compute_payload_bytes(int count, MPI_Datatype datatype) {
@@ -200,13 +351,77 @@ static void complete_request_ptr(uint64_t req_ptr) {
 
 int MPI_Init(int* argc, char*** argv) {
   const int rc = PMPI_Init(argc, argv);
-  if (rc == MPI_SUCCESS) init_shm_once();
+  if (rc == MPI_SUCCESS) {
+    init_shm_once();
+    record_comm_create(MPI_COMM_WORLD, MPI_COMM_NULL, GRIDLOCK_PMPI_COMM_WORLD, -1, 0, 0, NULL, NULL);
+  }
   return rc;
 }
 
 int MPI_Init_thread(int* argc, char*** argv, int required, int* provided) {
   const int rc = PMPI_Init_thread(argc, argv, required, provided);
-  if (rc == MPI_SUCCESS) init_shm_once();
+  if (rc == MPI_SUCCESS) {
+    init_shm_once();
+    record_comm_create(MPI_COMM_WORLD, MPI_COMM_NULL, GRIDLOCK_PMPI_COMM_WORLD, -1, 0, 0, NULL, NULL);
+  }
+  return rc;
+}
+
+int MPI_Comm_split(MPI_Comm comm, int color, int key, MPI_Comm* newcomm) {
+  const int rc = PMPI_Comm_split(comm, color, key, newcomm);
+  if (rc == MPI_SUCCESS && newcomm && *newcomm != MPI_COMM_NULL) {
+    record_comm_create(*newcomm, comm, GRIDLOCK_PMPI_COMM_SPLIT, color, key, 0, NULL, NULL);
+  }
+  return rc;
+}
+
+int MPI_Comm_split_type(MPI_Comm comm, int split_type, int key, MPI_Info info, MPI_Comm* newcomm) {
+  const int rc = PMPI_Comm_split_type(comm, split_type, key, info, newcomm);
+  if (rc == MPI_SUCCESS && newcomm && *newcomm != MPI_COMM_NULL) {
+    record_comm_create(*newcomm, comm, GRIDLOCK_PMPI_COMM_SPLIT_TYPE, split_type, key, 0, NULL, NULL);
+  }
+  return rc;
+}
+
+int MPI_Comm_create(MPI_Comm comm, MPI_Group group, MPI_Comm* newcomm) {
+  const int rc = PMPI_Comm_create(comm, group, newcomm);
+  if (rc == MPI_SUCCESS && newcomm && *newcomm != MPI_COMM_NULL) {
+    record_comm_create(*newcomm, comm, GRIDLOCK_PMPI_COMM_CREATE, -1, 0, 0, NULL, NULL);
+  }
+  return rc;
+}
+
+int MPI_Comm_create_group(MPI_Comm comm, MPI_Group group, int tag, MPI_Comm* newcomm) {
+  const int rc = PMPI_Comm_create_group(comm, group, tag, newcomm);
+  if (rc == MPI_SUCCESS && newcomm && *newcomm != MPI_COMM_NULL) {
+    record_comm_create(*newcomm, comm, GRIDLOCK_PMPI_COMM_CREATE_GRP, tag, 0, 0, NULL, NULL);
+  }
+  return rc;
+}
+
+int MPI_Comm_dup(MPI_Comm comm, MPI_Comm* newcomm) {
+  const int rc = PMPI_Comm_dup(comm, newcomm);
+  if (rc == MPI_SUCCESS && newcomm && *newcomm != MPI_COMM_NULL) {
+    record_comm_create(*newcomm, comm, GRIDLOCK_PMPI_COMM_DUP, -1, 0, 0, NULL, NULL);
+  }
+  return rc;
+}
+
+int MPI_Cart_create(MPI_Comm comm_old, int ndims, const int dims[], const int periods[],
+                    int reorder, MPI_Comm* comm_cart) {
+  const int rc = PMPI_Cart_create(comm_old, ndims, dims, periods, reorder, comm_cart);
+  if (rc == MPI_SUCCESS && comm_cart && *comm_cart != MPI_COMM_NULL) {
+    record_comm_create(*comm_cart, comm_old, GRIDLOCK_PMPI_COMM_CART, -1, reorder, ndims, dims, periods);
+  }
+  return rc;
+}
+
+int MPI_Comm_free(MPI_Comm* comm) {
+  const MPI_Comm prev = comm ? *comm : MPI_COMM_NULL;
+  const int rc = PMPI_Comm_free(comm);
+  if (rc == MPI_SUCCESS && prev != MPI_COMM_NULL) {
+    record_comm_free(prev);
+  }
   return rc;
 }
 

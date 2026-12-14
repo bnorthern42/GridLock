@@ -12,11 +12,13 @@
 
 #include "../../core/hpc/IBackendCoordinator.hpp"
 #include "../../core/hpc/analysis/ParallelStackTrie.hpp"
+#include "../../core/mpi/MpiCommunicatorRegistry.hpp"
 
 #include <QCheckBox>
 #include <QComboBox>
 #include <QHash>
 #include <QLabel>
+#include <QSet>
 #include <QStackedWidget>
 #include <QTableWidget>
 #include <QToolButton>
@@ -129,6 +131,18 @@ class CallStackDockWidget : public QWidget {
   /** @brief Returns true when internal OpenMP runtime frames are collapsed in the call stack table. */
   bool collapseOpenMpRuntimeFrames() const { return m_collapseOmpRuntime; }
 
+  /** @brief Populates the Merged-mode MPI communicator filter dropdown (`#callStackCommFilterCombo`). */
+  void setCommunicators(const QVector<gridlock::core::mpi::MpiCommunicatorInfo>& comms);
+
+  /** @brief Restricts the Merged Parallel Stack tree to ranks belonging to communicator @p commId. */
+  void setActiveCommunicatorFilter(const QString& commId);
+
+  /** @brief Returns the active communicator filter ID (`""` or `"MPI_COMM_WORLD"` for all ranks). */
+  QString activeCommunicatorFilterId() const { return m_activeCommId; }
+
+  /** @brief Returns the Merged-mode MPI communicator filter dropdown (`#callStackCommFilterCombo`). */
+  QComboBox* communicatorFilterCombo() const { return m_commFilterCombo; }
+
  protected:
   void resizeEvent(QResizeEvent* event) override;
   bool eventFilter(QObject* watched, QEvent* event) override;
@@ -157,6 +171,9 @@ class CallStackDockWidget : public QWidget {
   /** @brief Emitted when a merged parallel stack trie node is clicked or activated. */
   void mergedFrameActivated(int representativeRank, int frameLevel, const QString& file,
                             int line, quint64 address);
+
+  /** @brief Emitted when the user chooses a communicator in `#callStackCommFilterCombo`. */
+  void communicatorFilterChanged(const QString& commId);
 
  private slots:
   /**
@@ -188,6 +205,8 @@ class CallStackDockWidget : public QWidget {
    */
   void rebalanceTableColumns();
 
+  void rebuildParallelTrieFromRawStacks();
+
   QWidget* m_headerBar = nullptr;         ///< Two-row compact control strip hosting Thread selector and mode toggles.
   QLabel* m_threadLabel = nullptr;        ///< `Thread:` prefix label on Row 1 (`#callStackThreadLabel`).
   QComboBox* m_threadCombo = nullptr;     ///< OS / OpenMP thread selector (`#threadSelectorCombo`).
@@ -195,12 +214,17 @@ class CallStackDockWidget : public QWidget {
   QToolButton* m_mergedModeBtn = nullptr; ///< Mode toggle button for STAT-style Merged Parallel Stack tree.
   QCheckBox* m_groupSymbolCheck = nullptr;///< Toggle to group merged stack frames by symbol only.
   QCheckBox* m_collapseOmpCheck = nullptr;///< Toggle to collapse internal OpenMP runtime frames (`#callStackCollapseOmpCheck`).
+  QComboBox* m_commFilterCombo = nullptr; ///< MPI communicator filter dropdown visible in Merged mode (`#callStackCommFilterCombo`).
   QStackedWidget* m_modeStack = nullptr;  ///< Switches between `#callStackTable` and `#mergedCallStackTree`.
   QTableWidget* m_table = nullptr;        ///< 4-column call-stack table (`#callStackTable`).
   QTreeWidget* m_mergedTree = nullptr;    ///< STAT-style merged parallel stack tree (`#mergedCallStackTree`).
   gridlock::core::hpc::ParallelStackTrie m_parallelTrie;
   bool m_mergedMode = false;
   bool m_collapseOmpRuntime = false;
+  bool m_hasCommFilter = false;
+  QString m_activeCommId;
+  QSet<int> m_commAllowedRanks;
+  QVector<gridlock::core::mpi::MpiCommunicatorInfo> m_communicators;
   bool m_rebalancingColumns = false;
   QVector<StackFrameEntry> m_rawFrames;   ///< Unfiltered unwound stack frames for the focused MPI rank.
   QVector<StackFrameEntry> m_frames;      ///< Displayed stack frames (filtered if OpenMP collapsing enabled).

@@ -37,7 +37,11 @@
 #include "../views/disassembly/DisassemblyView.hpp"
 #include "../views/editor/SourceCodeView.hpp"
 #include "../views/memory/MemView.hpp"
+#include "../../core/mpi/MpiCommunicatorRegistry.hpp"
+#include "../views/mpi/MpiCartesianGridWidget.hpp"
 #include "../views/mpi/ServerRackView.hpp"
+#include "../widgets/mpi/DifferentialGrid.hpp"
+#include "../docks/CallStackDockWidget.hpp"
 #include "../widgets/console/GdbConsoleWidget.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
 #include "../widgets/mpi/MpiMessageQueueWidget.hpp"
@@ -476,6 +480,11 @@ void MainWindow::bindMpiQueueRoutes() {
         if (self->m_mpiDiagnosticsWidget && self->m_mpiDiagnosticsWidget->messageQueueWidget()) {
             self->m_mpiDiagnosticsWidget->messageQueueWidget()->updateSnapshot(self->m_queueAnalyzer->snapshot());
         }
+        const QString pmpiPrefix = self->m_queueAnalyzer->activeSharedMemoryPrefix();
+        if (self->m_commRegistry && !pmpiPrefix.isEmpty()) {
+            const int maxR = self->m_coordinator ? (std::max)(8, self->m_coordinator->processCount()) : 64;
+            (void)self->m_commRegistry->ingestSharedMemorySession(pmpiPrefix, maxR);
+        }
     });
     if (m_mpiDiagnosticsWidget && m_mpiDiagnosticsWidget->messageQueueWidget()) {
         auto* qw = m_mpiDiagnosticsWidget->messageQueueWidget();
@@ -493,6 +502,69 @@ void MainWindow::bindMpiQueueRoutes() {
                     if (self && self->m_queueAnalyzer) self->m_queueAnalyzer->markRankFinalizing(rankId);
                 });
     }
+}
+
+void MainWindow::syncCommunicatorViews() {
+    if (!m_commRegistry) return;
+    const QVector<gridlock::core::mpi::MpiCommunicatorInfo> comms = m_commRegistry->communicators();
+
+    auto repopulateCombo = [&](QComboBox* combo) -> QString {
+        if (!combo) return QStringLiteral("MPI_COMM_WORLD");
+        const QSignalBlocker sb(combo);
+        const QString prev = combo->currentData().toString();
+        combo->clear();
+        bool hasWorld = false;
+        for (const auto& c : comms) {
+            if (c.id == QLatin1String("MPI_COMM_WORLD")) { hasWorld = true; break; }
+        }
+        if (!hasWorld) combo->addItem(tr("All (MPI_COMM_WORLD)"), QStringLiteral("MPI_COMM_WORLD"));
+        for (const auto& c : comms) combo->addItem(c.label, c.id);
+        const int idx = prev.isEmpty() ? 0 : combo->findData(prev);
+        combo->setCurrentIndex(idx >= 0 ? idx : 0);
+        return combo->currentData().toString();
+    };
+
+    const QString rackComm = repopulateCombo(m_serverRackCommCombo);
+    const QString watchComm = repopulateCombo(m_watchCommCombo);
+    applyServerRackCommunicatorFilter(rackComm);
+    applyWatchCommunicatorFilter(watchComm);
+    if (m_callStackDockWidget) {
+        m_callStackDockWidget->setCommunicators(comms);
+    }
+}
+
+void MainWindow::applyServerRackCommunicatorFilter(const QString& commId) {
+    const auto comm = (m_commRegistry && !commId.isEmpty())
+                          ? m_commRegistry->communicatorById(commId)
+                          : std::nullopt;
+    if (m_serverRackView) {
+        m_serverRackView->setCommunicatorFilter(comm);
+    }
+    if (m_serverRackCartGrid) {
+        if (comm.has_value() && comm->cart.isValid()) {
+            m_serverRackCartGrid->setCommunicator(comm);
+            if (m_serverRackView) {
+                m_serverRackCartGrid->setRankStateStrings(m_serverRackView->rankStateStrings());
+                m_serverRackCartGrid->setSelectedWorldRank(m_serverRackView->selectedRank());
+            }
+        } else {
+            m_serverRackCartGrid->setCommunicator(std::nullopt);
+        }
+    }
+}
+
+void MainWindow::applyWatchCommunicatorFilter(const QString& commId) {
+    if (!m_differentialGrid) return;
+    if (!m_commRegistry || commId.isEmpty() || commId == QLatin1String("MPI_COMM_WORLD")) {
+        m_differentialGrid->clearRankFilter();
+        return;
+    }
+    const auto comm = m_commRegistry->communicatorById(commId);
+    if (!comm.has_value()) {
+        m_differentialGrid->clearRankFilter();
+        return;
+    }
+    m_differentialGrid->setRankFilter(comm->worldRankSet(), comm->id);
 }
 
 }  // namespace gridlock::ui
