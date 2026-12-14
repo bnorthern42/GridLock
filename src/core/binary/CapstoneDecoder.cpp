@@ -67,15 +67,21 @@ void classifyX86Instruction(csh handle, const cs_insn* insn, DecodedInstruction&
 void classifyArm64Instruction(csh handle, const cs_insn* insn, DecodedInstruction& out) {
     if (!insn) return;
     if (cs_insn_group(handle, insn, CS_GRP_CALL) ||
-        insn->id == ARM64_INS_BL || insn->id == ARM64_INS_BLR ||
-        insn->id == ARM64_INS_BLRAA || insn->id == ARM64_INS_BLRAAZ ||
-        insn->id == ARM64_INS_BLRAB || insn->id == ARM64_INS_BLRABZ) {
+        insn->id == ARM64_INS_BL || insn->id == ARM64_INS_BLR
+#if CS_API_MAJOR >= 5
+        || insn->id == ARM64_INS_BLRAA || insn->id == ARM64_INS_BLRAAZ ||
+        insn->id == ARM64_INS_BLRAB || insn->id == ARM64_INS_BLRABZ
+#endif
+    ) {
         out.isCall = true;
     }
     if (cs_insn_group(handle, insn, CS_GRP_RET) ||
         cs_insn_group(handle, insn, CS_GRP_IRET) ||
-        insn->id == ARM64_INS_RET || insn->id == ARM64_INS_RETAA ||
-        insn->id == ARM64_INS_RETAB || insn->id == ARM64_INS_ERET) {
+        insn->id == ARM64_INS_RET || insn->id == ARM64_INS_ERET
+#if CS_API_MAJOR >= 5
+        || insn->id == ARM64_INS_RETAA || insn->id == ARM64_INS_RETAB
+#endif
+    ) {
         out.isReturn = true;
     }
     if (!out.isCall && !out.isReturn) {
@@ -87,9 +93,12 @@ void classifyArm64Instruction(csh handle, const cs_insn* insn, DecodedInstructio
             out.isJump = true;
             const arm64_cc cc = insn->detail ? insn->detail->arm64.cc : ARM64_CC_INVALID;
             out.isConditionalJump = (cc != ARM64_CC_INVALID && cc != ARM64_CC_AL && cc != ARM64_CC_NV);
-        } else if (insn->id == ARM64_INS_BR || insn->id == ARM64_INS_BRAA ||
-                   insn->id == ARM64_INS_BRAAZ || insn->id == ARM64_INS_BRAB ||
-                   insn->id == ARM64_INS_BRABZ || cs_insn_group(handle, insn, CS_GRP_JUMP)) {
+        } else if (insn->id == ARM64_INS_BR || cs_insn_group(handle, insn, CS_GRP_JUMP)
+#if CS_API_MAJOR >= 5
+                   || insn->id == ARM64_INS_BRAA || insn->id == ARM64_INS_BRAAZ ||
+                   insn->id == ARM64_INS_BRAB || insn->id == ARM64_INS_BRABZ
+#endif
+        ) {
             out.isJump = true;
             out.isConditionalJump = false;
         }
