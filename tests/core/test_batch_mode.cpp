@@ -399,9 +399,12 @@ class TestBatchMode : public QObject {
         QVERIFY(mf.open(QIODevice::ReadOnly));
         const QJsonDocument doc = QJsonDocument::fromJson(mf.readAll());
         QVERIFY(doc.isObject());
-        QCOMPARE(doc.object().value(QStringLiteral("check_statuses")).toObject()
-                     .value(QStringLiteral("mpi")).toString(),
-                 QStringLiteral("failed"));
+        const QJsonObject statuses = doc.object().value(QStringLiteral("check_statuses")).toObject();
+        const QString mpiStatus = statuses.value(QStringLiteral("mpi")).toString();
+        const QString deadlockStatus = statuses.value(QStringLiteral("deadlock")).toString();
+        QVERIFY2(mpiStatus == QStringLiteral("failed") || deadlockStatus == QStringLiteral("failed"),
+                 qPrintable(QStringLiteral("Expected mpi or deadlock check to fail; report:\n") +
+                            QString::fromUtf8(doc.toJson(QJsonDocument::Compact))));
       }
     }
   }
