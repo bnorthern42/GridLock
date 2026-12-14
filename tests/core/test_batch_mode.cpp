@@ -40,7 +40,7 @@ using gridlock::core::execution::EventPointType;
 
 BatchReport makeSampleReport() {
   BatchReport rep;
-  rep.toolVersion = QStringLiteral("0.15.1");
+  rep.toolVersion = QStringLiteral("0.16.0");
   rep.targetPath = QStringLiteral("/workspace/build/solver");
   rep.targetArgs = {QStringLiteral("--steps"), QStringLiteral("100")};
   rep.requestedRanks = 4;
