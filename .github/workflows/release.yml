@@ -24,9 +24,17 @@ permissions:
   contents: write
 
 jobs:
-  build-and-release:
-    name: Build, Test & Package GridLock (.deb + AppImage)
-    runs-on: ubuntu-24.04
+  build-and-package:
+    name: Build, Test & Package GridLock (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
 
     container:
       image: debian:trixie
@@ -79,6 +87,7 @@ jobs:
             libluajit-5.1-dev \
             libelf-dev \
             libdw-dev \
+            libhwloc-dev \
             libtomlplusplus-dev \
             openmpi-bin \
             libopenmpi-dev \
@@ -212,22 +221,37 @@ jobs:
       - name: Upload release build artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: gridlock-release-artifacts-${{ runner.arch }}
+          name: gridlock-release-artifacts-${{ matrix.arch }}
           path: |
             dist/*.deb
             dist/*.deb.sha256
             GridLock-*.AppImage
             GridLock-*.AppImage.sha256
 
+  publish-release:
+    name: Publish GitHub Release (x86_64 + aarch64)
+    needs: build-and-package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download x86_64 and aarch64 release artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: gridlock-release-artifacts-*
+          merge-multiple: true
+          path: release-assets
+
+      - name: List merged release assets
+        run: ls -lah release-assets
+
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
         with:
           files: |
-            dist/*.deb
-            dist/*.deb.sha256
-            GridLock-*.AppImage
-            GridLock-*.AppImage.sha256
+            release-assets/*.deb
+            release-assets/*.deb.sha256
+            release-assets/GridLock-*.AppImage
+            release-assets/GridLock-*.AppImage.sha256
           overwrite_files: true
           generate_release_notes: true
           draft: false
