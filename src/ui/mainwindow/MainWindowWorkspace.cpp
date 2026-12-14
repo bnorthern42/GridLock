@@ -122,6 +122,7 @@ void MainWindow::setupDocks() {
 
   // Instantiate multi-tab source code editor manager.
   m_editorTabManager = new EditorTabManager(masterHorizontalSplitter);
+  m_editorTabManager->setBreakpointRestoreHook([this](bool restoring) { setRestoringBreakpoints(restoring); });
   m_editorTabManager->setMinimumWidth(120);
   m_editorTabManager->setMaximumWidth(QWIDGETSIZE_MAX);
   m_editorTabManager->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);

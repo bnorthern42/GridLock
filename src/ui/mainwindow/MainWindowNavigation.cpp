@@ -143,6 +143,7 @@ void MainWindow::loadSourceFile(const QString& filePath) {
     }
     // Open the requested source file in EditorTabManager and synchronize live Clangd LSP state.
     if (m_editorTabManager) {
+        QScopedValueRollback<bool> restoreGuard(m_restoringEventPoints, true);
         if (auto* view = m_editorTabManager->openFile(filePath)) {
             m_currentFile = !view->currentFile().isEmpty() ? view->currentFile() : filePath;
             syncTabBreakpointMetadata(view);

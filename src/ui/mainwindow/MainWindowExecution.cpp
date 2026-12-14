@@ -53,6 +53,7 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QPushButton>
+#include <QScopedValueRollback>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QSplitter>
@@ -814,6 +815,7 @@ void MainWindow::onRankBreakpointChanged(const QString& file, int line, bool isS
 /** @brief Restores cached per-rank breakpoint colors/conditions onto an open SourceCodeView tab. */
 void MainWindow::syncTabBreakpointMetadata(SourceCodeView* view) const {
     if (!view || view->currentFile().isEmpty()) return;
+    QScopedValueRollback<bool> restoreGuard(m_restoringEventPoints, true);
     const QFileInfo fi(view->currentFile());
     const QString absPath = fi.absoluteFilePath(), canonPath = fi.canonicalFilePath().isEmpty() ? absPath : fi.canonicalFilePath();
     const QHash<int, BreakpointRankMeta>& stored = m_breakpointRankMeta.contains(canonPath) ? m_breakpointRankMeta[canonPath] : m_breakpointRankMeta.value(absPath);

@@ -207,6 +207,9 @@ private slots:
 
     /** @brief Verifies ParaView-style icon Docks & Panels submenu, hidden-by-default OpenMP dock toggle, 4 OpenMP sub-tabs, and zero-clipping alert/DAG metrics. */
     void testViewDocksPanelsIconsAndOpenMpSubTabs();
+
+    /** @brief Verifies persisted breakpoint/eventpoint restore performs zero workspace.toml rewrites while user toggles persist, and ThemeManager hits warm QSS disk cache. */
+    void testStartupBreakpointRestoreNoWriteStormAndThemeQssCache();
 };
 
 namespace gridlock::tests {

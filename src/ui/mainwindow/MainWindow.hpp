@@ -521,6 +521,8 @@ public slots:
     void onRankBreakpointChanged(const QString& file, int line, bool isSet, int rankFilter,
                                  const QString& condition);
     void syncTabBreakpointMetadata(SourceCodeView* view) const;
+    void setRestoringBreakpoints(bool restoring) noexcept { m_restoringEventPoints = restoring; }
+    [[nodiscard]] bool isRestoringBreakpoints() const noexcept { return m_restoringEventPoints; }
     void persistBreakpointMetadataToConfig(const QString& targetBinary = QString()) const;
     void loadBreakpointMetadataFromConfig(const QString& targetBinary = QString());
     void syncRegisteredEventPointsToCoordinator();
@@ -791,7 +793,7 @@ private:
     QString m_currentFile;
     QString m_activeWorkspaceDir;
     bool m_switchingWorkspace = false;
-    bool m_restoringEventPoints = false;
+    mutable bool m_restoringEventPoints = false;
     bool m_restoringSessionState = false;
     bool m_sessionDirty = false;
     QTimer* m_sessionAutoSaveTimer = nullptr;

@@ -9,6 +9,7 @@
 
 #include <QApplication>
 #include <QComboBox>
+#include <QDateTime>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QDockWidget>
@@ -32,8 +33,11 @@
 #include <QTreeWidget>
 #include <QtTest/QtTest>
 
+#include "../../src/core/Version.hpp"
+#include "../../src/core/execution_control/EventPointRegistry.hpp"
 #include "../../src/core/hpc/analysis/MpiQueueAnalyzer.hpp"
 #include "../../src/core/hpc/system/LocalSlurmBackend.hpp"
+#include "../../src/core/managers/BreakpointManager.hpp"
 #include "../../src/core/managers/ConfigManager.hpp"
 #include "../../src/core/managers/ThemeManager.hpp"
 #include "../../src/ui/dialogs/preferences/HpcSettingsPages.hpp"
@@ -724,4 +728,145 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
     QApplication::processEvents();
     QVERIFY(!ompDock->isVisible());
     QVERIFY(!ompToggleAct->isChecked());
+}
+
+void TestMainWindowUI::testStartupBreakpointRestoreNoWriteStormAndThemeQssCache() {
+    using namespace gridlock::core;
+    using namespace gridlock::core::execution;
+    using namespace gridlock::core::managers;
+    using namespace gridlock::ui;
+
+    // --- Part A: Breakpoint & EventPoint restore must perform ZERO writes to workspace.toml ---
+    QTemporaryDir wsTmp;
+    QVERIFY(wsTmp.isValid());
+    const QString wsRoot = wsTmp.path();
+    QVERIFY(QDir(wsRoot).mkpath(QStringLiteral(".gridlock")));
+    const QString srcPath = QDir(wsRoot).filePath(QStringLiteral("demo.cpp"));
+    {
+        QFile sf(srcPath);
+        QVERIFY(sf.open(QIODevice::WriteOnly | QIODevice::Text));
+        sf.write("int main() {\n  int a = 1;\n  int b = 2;\n  int c = a + b;\n  return c;\n}\n");
+    }
+
+    const QString wsTomlPath = QDir(wsRoot).filePath(QStringLiteral(".gridlock/workspace.toml"));
+    {
+        QFile wf(wsTomlPath);
+        QVERIFY(wf.open(QIODevice::WriteOnly | QIODevice::Text));
+        const QString escapedSrc = QString(srcPath).replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+        const QString tomlBody = QStringLiteral(
+            "[appearance]\n"
+            "theme_id = 'gridlock_slate'\n\n"
+            "[[breakpoint_configs.'']]\n"
+            "cond = 'a > 0'\n"
+            "enabled = true\n"
+            "file = '%1'\n"
+            "ignore = 0\n"
+            "line = 2\n"
+            "log = ''\n"
+            "rank = -1\n\n"
+            "[[breakpoint_configs.'']]\n"
+            "cond = ''\n"
+            "enabled = false\n"
+            "file = '%1'\n"
+            "ignore = 2\n"
+            "line = 4\n"
+            "log = ''\n"
+            "rank = -1\n\n"
+            "[[breakpoint_configs.'']]\n"
+            "cond = ''\n"
+            "enabled = true\n"
+            "file = ''\n"
+            "ignore = 0\n"
+            "line = 0\n"
+            "log = ''\n"
+            "pending = true\n"
+            "rank = -1\n"
+            "symbol = 'MPI_Barrier'\n\n"
+            "[breakpoints.'']\n"
+            "'%1' = [ 2, 4 ]\n\n"
+            "[event_points]\n"
+            "'' = '{\"event_points\":[],\"schema_version\":1}'\n").arg(escapedSrc);
+        wf.write(tomlBody.toUtf8());
+    }
+
+    // Backdate workspace.toml mtime by 60 seconds so any stray QSaveFile::commit() is immediately detectable.
+    const QDateTime pastTime = QDateTime::currentDateTimeUtc().addSecs(-60);
+    {
+        QFile wf(wsTomlPath);
+        QVERIFY(wf.open(QIODevice::ReadWrite));
+        QVERIFY(wf.setFileTime(pastTime, QFileDevice::FileModificationTime));
+    }
+    const qint64 mtimeBeforeRestore = QFileInfo(wsTomlPath).lastModified().toMSecsSinceEpoch();
+
+    EventPointRegistry::instance().clear();
+    MainWindow& mw = gridlock::tests::acquireSharedMainWindow(1440, 900);
+    auto& cfg = ConfigManager::instance();
+    const QString prevWs = cfg.workspacePath();
+    auto restoreWsGuard = qScopeGuard([&cfg, prevWs]() {
+        cfg.setWorkspace(prevWs);
+        EventPointRegistry::instance().clear();
+    });
+
+    cfg.setWorkspace(wsRoot);
+    mw.loadSourceFile(srcPath);
+    mw.loadBreakpointMetadataFromConfig();
+    QApplication::processEvents();
+
+    // Verify all breakpoints restored into SourceCodeView, BreakpointManager, and EventPointRegistry.
+    SourceCodeView* sv = mw.sourceCodeView();
+    QVERIFY(sv != nullptr);
+    QVERIFY(sv->hasBreakpoint(2));
+    QVERIFY(sv->hasBreakpoint(4));
+    QVERIFY(!sv->isBreakpointEnabledForLine(4));
+    QCOMPARE(sv->breakpointCondition(2), QStringLiteral("a > 0"));
+    QCOMPARE(BreakpointManager::instance().symbolicBreakpoints().size(), 1);
+    QCOMPARE(BreakpointManager::instance().symbolicBreakpoints().first().symbol, QStringLiteral("MPI_Barrier"));
+    QVERIFY(EventPointRegistry::instance().allEventPoints().size() >= 3);
+
+    // Zero writes to workspace.toml during startup/restore!
+    const qint64 mtimeAfterRestore = QFileInfo(wsTomlPath).lastModified().toMSecsSinceEpoch();
+    QCOMPARE(mtimeAfterRestore, mtimeBeforeRestore);
+
+    // Subsequent user toggle MUST still persist to workspace.toml.
+    sv->toggleBreakpoint(3);
+    QApplication::processEvents();
+    QVERIFY(sv->hasBreakpoint(3));
+    const qint64 mtimeAfterUserToggle = QFileInfo(wsTomlPath).lastModified().toMSecsSinceEpoch();
+    QVERIFY2(mtimeAfterUserToggle > mtimeBeforeRestore,
+             "User breakpoint toggle after restore must persist to workspace.toml");
+
+    // --- Part B: ThemeManager warm QSS disk cache hit on second initialize() / setTheme() ---
+    QTemporaryDir cfgTmp;
+    QVERIFY(cfgTmp.isValid());
+    const QByteArray prevTestCfgEnv = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    auto restoreCfgGuard = qScopeGuard([prevTestCfgEnv]() {
+        if (prevTestCfgEnv.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+        else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevTestCfgEnv);
+        ThemeManager::instance().clearInMemoryStyleCache();
+    });
+
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgTmp.path().toUtf8());
+    auto& tm = ThemeManager::instance();
+    tm.clearInMemoryStyleCache();
+    tm.setTheme(QStringLiteral("gridlock_slate"), ThemePolarity::Dark, ThemeManager::ThemePersistence::Transient);
+    QVERIFY(!tm.lastThemeLoadedFromDiskCache());
+
+    const QString qssCachePath = cfgTmp.path() + QStringLiteral("/acss/gridlock_slate-") + Version::string() + QStringLiteral(".qss");
+    QVERIFY(QFileInfo::exists(qssCachePath));
+    QVERIFY(QFileInfo::exists(cfgTmp.path() + QStringLiteral("/acss/qt_material/primary/close.svg")));
+
+    {
+        QFile qf(qssCachePath);
+        QVERIFY(qf.open(QIODevice::ReadWrite));
+        QVERIFY(qf.setFileTime(pastTime, QFileDevice::FileModificationTime));
+    }
+    const qint64 qssMtimeBefore = QFileInfo(qssCachePath).lastModified().toMSecsSinceEpoch();
+
+    // Simulate warm restart: clear in-memory QSS cache and re-apply theme.
+    tm.clearInMemoryStyleCache();
+    tm.setTheme(QStringLiteral("gridlock_slate"), ThemePolarity::Dark, ThemeManager::ThemePersistence::Transient);
+    QVERIFY2(tm.lastThemeLoadedFromDiskCache(),
+             "Second warm ThemeManager::setTheme() must hit the on-disk QSS cache");
+    QVERIFY(tm.lastThemeLoadedFromCache());
+    QCOMPARE(QFileInfo(qssCachePath).lastModified().toMSecsSinceEpoch(), qssMtimeBefore);
 }

@@ -478,6 +478,7 @@ void MainWindow::setupExecutionControlDock() {
   m_dockHomeSlots[m_executionControlDock] = {nullptr, -1, Qt::RightDockWidgetArea};
 
   addDockWidget(Qt::RightDockWidgetArea, m_executionControlDock);
+  m_executionControlDock->hide();
   m_executionControlDock->setFloating(true);
   m_executionControlDock->setWindowFlags(
       Qt::Window | Qt::CustomizeWindowHint | Qt::WindowTitleHint |

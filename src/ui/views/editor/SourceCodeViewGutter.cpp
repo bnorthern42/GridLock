@@ -58,6 +58,21 @@ void syncGutterBpToRegistry(const QString& filePath, int lineOneBased,
         if ((ep.type == core::execution::EventPointType::SourceBreakpoint ||
              ep.type == core::execution::EventPointType::Tracepoint) &&
             ep.file == absFile && ep.line == lineOneBased) {
+            if (ep.type == spec.type && ep.enabled == spec.enabled && ep.condition == spec.condition &&
+                ep.scope.kind == spec.scope.kind && ep.scope.ranks == spec.scope.ranks &&
+                ep.hitPolicy.kind == spec.hitPolicy.kind && ep.hitPolicy.threshold == spec.hitPolicy.threshold &&
+                ep.actions.size() == spec.actions.size()) {
+                bool sameActions = true;
+                for (qsizetype i = 0; i < ep.actions.size(); ++i) {
+                    if (ep.actions.at(i).kind != spec.actions.at(i).kind ||
+                        ep.actions.at(i).payload != spec.actions.at(i).payload ||
+                        ep.actions.at(i).commands != spec.actions.at(i).commands) {
+                        sameActions = false;
+                        break;
+                    }
+                }
+                if (sameActions) return;
+            }
             spec.id = ep.id;
             spec.displayCode = ep.displayCode;
             spec.hitCount = ep.hitCount;

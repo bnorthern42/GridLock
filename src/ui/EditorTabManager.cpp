@@ -340,12 +340,18 @@ SourceCodeView* EditorTabManager::openFile(const QString& filePath) {
     if (!shareExistingEngine) view->setSourceCode(code);
     view->setActiveFocusRank(m_activeFocusRank);
     view->setModified(seedModified);
+    const bool prevRestoring = m_restoringBreakpoints;
+    m_restoringBreakpoints = true;
+    if (m_breakpointRestoreHook) m_breakpointRestoreHook(true);
     if (shareExistingEngine) {
-        view->setBreakpoints(existingViews.first()->breakpoints());
-        view->syncBreakpointMetadata(existingViews.first()->breakpointVisualInfoMap());
+        const auto existingMeta = existingViews.first()->breakpointVisualInfoMap();
+        if (!existingMeta.isEmpty()) view->syncBreakpointMetadata(existingMeta);
+        else view->setBreakpoints(existingViews.first()->breakpoints());
     } else {
         applyPersistedBreakpoints(view, absolutePath);
     }
+    m_restoringBreakpoints = prevRestoring;
+    if (m_breakpointRestoreHook) m_breakpointRestoreHook(prevRestoring);
     wireEditorView(view);
 
     const QString baseName = resolvedInfo.fileName();

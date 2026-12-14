@@ -115,6 +115,15 @@ public:
     /// @brief Returns the currently active theme identifier string.
     QString activeThemeId() const { return m_activeThemeId; }
 
+    /// @brief Returns true if the most recent `setTheme()` reused an in-memory or on-disk cached QSS bundle.
+    bool lastThemeLoadedFromCache() const noexcept { return m_lastThemeLoadedFromCache; }
+
+    /// @brief Returns true if the most recent `setTheme()` loaded directly from the on-disk `.qss` cache without regenerating SVGs.
+    bool lastThemeLoadedFromDiskCache() const noexcept { return m_lastThemeLoadedFromDiskCache; }
+
+    /// @brief Clears in-memory compiled QSS caches (forcing the next `setTheme()` to check the on-disk cache).
+    void clearInMemoryStyleCache();
+
     /// @brief Maps @p themeId to its human-readable display name without underscores.
     static QString themeDisplayName(const QString& themeId);
 
@@ -438,6 +447,10 @@ private:
     bool m_darkMode = true;
     QString m_activeThemeId = QStringLiteral("gridlock_slate");
     QString m_currentStyleSheet;
+    QHash<QString, QString> m_compiledQssCache;
+    QHash<QString, QString> m_acssCache;
+    bool m_lastThemeLoadedFromCache = false;
+    bool m_lastThemeLoadedFromDiskCache = false;
 };
 
 } // namespace gridlock::core::managers

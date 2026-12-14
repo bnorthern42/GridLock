@@ -297,12 +297,18 @@ SourceCodeView* EditorTabManager::openFileInSplit(const QString& filePath, Qt::O
     }
     view->setActiveFocusRank(m_activeFocusRank);
     view->setModified(targetModified);
+    const bool prevRestoring = m_restoringBreakpoints;
+    m_restoringBreakpoints = true;
+    if (m_breakpointRestoreHook) m_breakpointRestoreHook(true);
     if (!openMatches.isEmpty() && openMatches.first()) {
-        view->setBreakpoints(openMatches.first()->breakpoints());
-        view->syncBreakpointMetadata(openMatches.first()->breakpointVisualInfoMap());
+        const auto existingMeta = openMatches.first()->breakpointVisualInfoMap();
+        if (!existingMeta.isEmpty()) view->syncBreakpointMetadata(existingMeta);
+        else view->setBreakpoints(openMatches.first()->breakpoints());
     } else {
         applyPersistedBreakpoints(view, absolutePath);
     }
+    m_restoringBreakpoints = prevRestoring;
+    if (m_breakpointRestoreHook) m_breakpointRestoreHook(prevRestoring);
     wireEditorView(view);
 
     const int secIdx = m_secondaryTabWidget->addTab(
@@ -317,6 +323,13 @@ SourceCodeView* EditorTabManager::openFileInSplit(const QString& filePath, Qt::O
 
 void EditorTabManager::applyPersistedBreakpoints(SourceCodeView* view, const QString& absolutePath) const {
     if (!view || absolutePath.isEmpty()) return;
+    const bool prevRestoring = m_restoringBreakpoints;
+    m_restoringBreakpoints = true;
+    if (m_breakpointRestoreHook) m_breakpointRestoreHook(true);
+    auto restoreExit = qScopeGuard([this, prevRestoring]() {
+        m_restoringBreakpoints = prevRestoring;
+        if (m_breakpointRestoreHook) m_breakpointRestoreHook(prevRestoring);
+    });
     QSettings prefs(core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
     if (prefs.value(QStringLiteral("behavior/restore_breakpoints"), QStringLiteral("Always"))
             .toString()

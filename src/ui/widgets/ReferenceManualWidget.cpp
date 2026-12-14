@@ -712,7 +712,7 @@ ReferenceManualWidget::ReferenceManualWidget(QWidget* parent) : QWidget(parent) 
     mainLayout->addWidget(m_headerBar);
     mainLayout->addWidget(m_stackedWidget, 1);
 
-    auto setModeIndex = [this](int index) {
+    auto setModeIndex = [this](int index, bool persist) {
         const bool isDocsets = (index == 0);
         m_docsetsModeBtn->setChecked(isDocsets);
         m_manPagesModeBtn->setChecked(!isDocsets);
@@ -721,17 +721,19 @@ ReferenceManualWidget::ReferenceManualWidget(QWidget* parent) : QWidget(parent) 
         if (m_docsetViewer && m_docsetViewer->searchEdit()) m_docsetViewer->searchEdit()->setVisible(isDocsets);
         if (m_manPageViewer && m_manPageViewer->searchEdit()) m_manPageViewer->searchEdit()->setVisible(!isDocsets);
         if (m_manPageViewer && m_manPageViewer->searchButton()) m_manPageViewer->searchButton()->setVisible(!isDocsets);
-        QSettings settings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
-        settings.setValue("ui/reference_manual_tab", isDocsets ? 0 : 1);
+        if (persist) {
+            QSettings settings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+            settings.setValue("ui/reference_manual_tab", isDocsets ? 0 : 1);
+        }
     };
 
-    connect(m_docsetsModeBtn, &QPushButton::clicked, this, [setModeIndex]() { setModeIndex(0); });
-    connect(m_manPagesModeBtn, &QPushButton::clicked, this, [setModeIndex]() { setModeIndex(1); });
+    connect(m_docsetsModeBtn, &QPushButton::clicked, this, [setModeIndex]() { setModeIndex(0, true); });
+    connect(m_manPagesModeBtn, &QPushButton::clicked, this, [setModeIndex]() { setModeIndex(1, true); });
 
-    // Restore last visited mode from persistent application settings.
+    // Restore last visited mode from persistent application settings without writing back on construction.
     QSettings settings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
     const int savedIndex = settings.value("ui/reference_manual_tab", 0).toInt();
-    setModeIndex(savedIndex == 1 ? 1 : 0);
+    setModeIndex(savedIndex == 1 ? 1 : 0, false);
     reloadStyle();
 }
 
