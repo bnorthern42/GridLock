@@ -804,7 +804,10 @@ OmpdSnapshot OmpdInspector::parseStructuredOmpdJson(const QByteArray& jsonUtf8, 
         const QJsonArray depsArr = tko.contains(QStringLiteral("depends"))
                                        ? tko.value(QStringLiteral("depends")).toArray()
                                        : tko.value(QStringLiteral("dependencies")).toArray();
+        constexpr qsizetype kMaxJsonArrayEntries = 4096;
         for (const QJsonValue& dv : depsArr) {
+            if (task.dependencies.size() >= kMaxJsonArrayEntries) break;
+            if (!dv.isObject()) continue;
             const QJsonObject depObj = dv.toObject();
             OmpTaskDependency dep;
             const QString k = depObj.value(QStringLiteral("kind")).toString().trimmed().toLower();
@@ -816,7 +819,8 @@ OmpdSnapshot OmpdInspector::parseStructuredOmpdJson(const QByteArray& jsonUtf8, 
             dep.address = depObj.value(QStringLiteral("address")).toString().toULongLong(nullptr, 0);
             dep.expression = depObj.value(QStringLiteral("expr")).toString();
             if (dep.expression.isEmpty()) dep.expression = depObj.value(QStringLiteral("expression")).toString();
-            dep.blockerTaskId = static_cast<uint64_t>(depObj.value(QStringLiteral("blocker_task_id")).toInteger(0));
+            const qint64 blockerRaw = depObj.value(QStringLiteral("blocker_task_id")).toInteger(0);
+            dep.blockerTaskId = (blockerRaw > 0) ? static_cast<uint64_t>(blockerRaw) : 0ULL;
             dep.satisfied = depObj.value(QStringLiteral("satisfied")).toBool(false);
             task.dependencies.append(std::move(dep));
         }
@@ -836,7 +840,10 @@ OmpdSnapshot OmpdInspector::parseStructuredOmpdJson(const QByteArray& jsonUtf8, 
     }
 
     const QJsonArray locksArr = root.value(QStringLiteral("locks")).toArray();
+    constexpr qsizetype kMaxLockRecords = 4096;
     for (const QJsonValue& lv : locksArr) {
+        if (snap.locks.size() >= kMaxLockRecords) break;
+        if (!lv.isObject()) continue;
         const QJsonObject lo = lv.toObject();
         OmpLockRecord rec;
         rec.lockId = lo.value(QStringLiteral("id")).toString();
@@ -846,11 +853,11 @@ OmpdSnapshot OmpdInspector::parseStructuredOmpdJson(const QByteArray& jsonUtf8, 
         else if (kindStr.contains(QStringLiteral("critical"))) rec.kind = OmpLockKind::Critical;
         else rec.kind = OmpLockKind::Lock;
         rec.address = lo.value(QStringLiteral("address")).toString().toULongLong(nullptr, 0);
-        rec.ownerThreadId = lo.value(QStringLiteral("owner_tid")).toInt(0);
+        rec.ownerThreadId = (std::max)(0, lo.value(QStringLiteral("owner_tid")).toInt(0));
         rec.ownerOmpThreadNum = lo.value(QStringLiteral("owner_omp_thread_num")).toInt(-1);
-        rec.nestingCount = lo.value(QStringLiteral("nesting_count")).toInt(1);
+        rec.nestingCount = (std::max)(0, lo.value(QStringLiteral("nesting_count")).toInt(rec.ownerThreadId > 0 ? 1 : 0));
         rec.sourceFile = lo.value(QStringLiteral("file")).toString();
-        rec.sourceLine = lo.value(QStringLiteral("line")).toInt(0);
+        rec.sourceLine = (std::max)(0, lo.value(QStringLiteral("line")).toInt(0));
         const QJsonArray waitersArr = lo.value(QStringLiteral("waiting_tids")).toArray();
         for (const QJsonValue& wv : waitersArr) {
             const int wt = wv.toInt(0);

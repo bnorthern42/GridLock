@@ -119,18 +119,34 @@ OpenMpTaskGraphView::OpenMpTaskGraphView(QWidget* parent) : QWidget(parent) {
 }
 
 QSize OpenMpTaskGraphView::sizeHint() const {
-    return QSize(320, 128);
+    QFont smallF = gridlock::core::ThemeManager::codeFont();
+    smallF.setPointSizeF((std::max)(7.5, smallF.pointSizeF() - 1.0));
+    const QFontMetrics fm(smallF);
+    const int minH = (std::max)(112, fm.height() * 6 + 32);
+    return QSize(320, minH);
 }
 
 QSize OpenMpTaskGraphView::minimumSizeHint() const {
-    return QSize(160, 86);
+    QFont smallF = gridlock::core::ThemeManager::codeFont();
+    smallF.setPointSizeF((std::max)(7.5, smallF.pointSizeF() - 1.0));
+    const QFontMetrics fm(smallF);
+    const int minH = (std::max)(76, fm.height() * 4 + 24);
+    return QSize(160, minH);
 }
 
 void OpenMpTaskGraphView::setTaskGraph(const QVector<gridlock::core::hpc::OmpTaskInfo>& tasks,
                                        const OmpTaskGraphSummary& summary) {
     m_tasks = tasks;
     m_summary = summary;
+    m_taskIndexById.clear();
+    m_taskIndexById.reserve(m_tasks.size());
+    for (qsizetype i = 0; i < m_tasks.size(); ++i) {
+        m_taskIndexById.insert(m_tasks.at(i).taskId, i);
+    }
     recomputeLayout();
+    if (m_selectedTaskId != 0ULL && !m_rectByTaskId.contains(m_selectedTaskId)) {
+        m_selectedTaskId = 0;
+    }
     update();
 }
 
@@ -138,6 +154,16 @@ void OpenMpTaskGraphView::setSelectedTaskId(uint64_t taskId) {
     if (m_selectedTaskId == taskId) return;
     m_selectedTaskId = taskId;
     update();
+}
+
+void OpenMpTaskGraphView::refreshLayout() {
+    recomputeLayout();
+    update();
+}
+
+void OpenMpTaskGraphView::resizeEvent(QResizeEvent* event) {
+    QWidget::resizeEvent(event);
+    recomputeLayout();
 }
 
 void OpenMpTaskGraphView::recomputeLayout() {
@@ -176,21 +202,29 @@ void OpenMpTaskGraphView::recomputeLayout() {
         columns[l].append(tk.taskId);
     }
 
-    const int w = (std::max)(width(), 300);
-    const int h = (std::max)(height(), 100);
-    const double padX = 12.0;
-    const double padY = 10.0;
+    QFont smallF = gridlock::core::ThemeManager::codeFont();
+    smallF.setPointSizeF((std::max)(7.5, smallF.pointSizeF() - 1.0));
+    const QFontMetrics fm(smallF);
+    const double minNodeH = static_cast<double>((std::max)(26, fm.height() * 2 + 8));
+    const double maxNodeH = static_cast<double>((std::max)(42, fm.height() * 2 + 18));
+
+    const int viewW = (width() > 0) ? width() : sizeHint().width();
+    const int viewH = (height() > 0) ? height() : sizeHint().height();
+    const double padX = 10.0;
+    const double padY = 8.0;
     const int colCount = maxLayer + 1;
-    const double availW = (std::max)(120.0, static_cast<double>(w) - 2.0 * padX);
+    const double availW = (std::max)(40.0, static_cast<double>(viewW) - 2.0 * padX);
     const double colStep = availW / static_cast<double>(colCount);
-    const double nodeW = (std::clamp)(colStep - 24.0, 82.0, 148.0);
+    const double maxColNodeW = (std::max)(36.0, colStep - 16.0);
+    const double nodeW = (std::min)(maxColNodeW, 148.0);
 
     for (int c = 0; c <= maxLayer; ++c) {
         const QVector<uint64_t> ids = columns.value(c);
         const int rows = (std::max)(1, static_cast<int>(ids.size()));
-        const double availH = (std::max)(48.0, static_cast<double>(h) - 2.0 * padY);
+        const double availH = (std::max)(minNodeH, static_cast<double>(viewH) - 2.0 * padY);
         const double rowStep = availH / static_cast<double>(rows);
-        const double nodeH = (std::clamp)(rowStep - 10.0, 26.0, 42.0);
+        const double fitH = (std::max)(minNodeH * 0.75, rowStep - 8.0);
+        const double nodeH = (std::min)(fitH, maxNodeH);
         const double x = padX + c * colStep + (std::max)(0.0, (colStep - nodeW) * 0.5);
 
         for (int r = 0; r < ids.size(); ++r) {
@@ -203,7 +237,6 @@ void OpenMpTaskGraphView::recomputeLayout() {
 }
 
 void OpenMpTaskGraphView::paintEvent(QPaintEvent* /*event*/) {
-    recomputeLayout();
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
 
@@ -220,9 +253,6 @@ void OpenMpTaskGraphView::paintEvent(QPaintEvent* /*event*/) {
         p.drawText(rect(), Qt::AlignCenter, tr("No active, suspended, or queued OpenMP tasks"));
         return;
     }
-
-    QHash<uint64_t, const gridlock::core::hpc::OmpTaskInfo*> taskById;
-    for (const auto& tk : std::as_const(m_tasks)) taskById.insert(tk.taskId, &tk);
 
     auto drawEdge = [&](const OmpTaskGraphEdge& e, const QColor& color, Qt::PenStyle style, const QString& tag) {
         if (!m_rectByTaskId.contains(e.fromTaskId) || !m_rectByTaskId.contains(e.toTaskId)) return;
@@ -275,8 +305,9 @@ void OpenMpTaskGraphView::paintEvent(QPaintEvent* /*event*/) {
     const QFontMetrics fm(smallF);
 
     for (const auto& nl : std::as_const(m_nodeRects)) {
-        const auto* tk = taskById.value(nl.taskId, nullptr);
-        if (!tk) continue;
+        const auto idxIt = m_taskIndexById.constFind(nl.taskId);
+        if (idxIt == m_taskIndexById.constEnd() || idxIt.value() < 0 || idxIt.value() >= m_tasks.size()) continue;
+        const gridlock::core::hpc::OmpTaskInfo* tk = &m_tasks.at(idxIt.value());
         const bool isBlocked = m_summary.unmetBlockersByTaskId.contains(tk->taskId);
         const auto cat = OpenMpTaskWidget::classifyTaskState(tk->state);
 
@@ -776,7 +807,7 @@ void OpenMpTaskWidget::reloadStyle() {
         .arg(codePt));
 
     populateTaskTree();
-    if (m_graphView) m_graphView->update();
+    if (m_graphView) m_graphView->refreshLayout();
 }
 
 }  // namespace gridlock::ui

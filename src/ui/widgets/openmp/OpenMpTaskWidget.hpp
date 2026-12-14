@@ -65,6 +65,7 @@ public:
     void setTaskGraph(const QVector<gridlock::core::hpc::OmpTaskInfo>& tasks,
                       const OmpTaskGraphSummary& summary);
     void setSelectedTaskId(uint64_t taskId);
+    void refreshLayout();
     uint64_t selectedTaskId() const { return m_selectedTaskId; }
     int renderedNodeCount() const { return m_nodeRects.size(); }
 
@@ -76,6 +77,7 @@ signals:
 
 protected:
     void paintEvent(QPaintEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
 
 private:
@@ -89,6 +91,7 @@ private:
 
     QVector<gridlock::core::hpc::OmpTaskInfo> m_tasks;
     OmpTaskGraphSummary m_summary;
+    QHash<uint64_t, qsizetype> m_taskIndexById;
     QVector<NodeLayout> m_nodeRects;
     QHash<uint64_t, QRectF> m_rectByTaskId;
     uint64_t m_selectedTaskId = 0;

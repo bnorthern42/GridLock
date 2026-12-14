@@ -244,7 +244,7 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
                 hasOmpRuntime = gridlock::core::hpc::OmpdInspector::detectOpenMpRuntimeForTarget(binPath, livePid);
                 s_ompRuntimeCache.insert(ompKey, hasOmpRuntime);
             }
-            m_openMpInspectorWidget->setTargetProcessId(livePid);
+            m_openMpInspectorWidget->setTargetProcessId(hasOmpRuntime ? livePid : 0);
             m_openMpInspectorWidget->updateFromDebuggerThreads(threads, stacksByTid, hasOmpRuntime);
         }
     });

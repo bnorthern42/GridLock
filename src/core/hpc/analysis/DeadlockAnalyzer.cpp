@@ -281,8 +281,12 @@ gridlock::core::hpc::OmpConcurrencyReport DeadlockAnalyzer::analyzeOpenMpConcurr
     const gridlock::core::hpc::OmpdSnapshot& snapshot,
     const QVector<gridlock::core::hpc::OmpLockRecord>& extraLocks,
     const QHash<int, QVector<StackFrameEntry>>& perThreadStacks) {
-  m_lastOmpReport = gridlock::core::hpc::OmpConcurrencyAnalyzer::analyze(snapshot, extraLocks, perThreadStacks);
-  for (const auto& finding : std::as_const(m_lastOmpReport.deadlocks)) {
+  const gridlock::core::hpc::OmpConcurrencyReport report =
+      gridlock::core::hpc::OmpConcurrencyAnalyzer::analyze(snapshot, extraLocks, perThreadStacks);
+  m_lastOmpReport = report;
+  const QPointer<DeadlockAnalyzer> self(this);
+  for (const auto& finding : report.deadlocks) {
+    if (!self) break;
     if (!finding.canonicalSignature.isEmpty() && m_emittedOmpDeadlockSignatures.contains(finding.canonicalSignature)) {
       continue;
     }
@@ -290,9 +294,10 @@ gridlock::core::hpc::OmpConcurrencyReport DeadlockAnalyzer::analyzeOpenMpConcurr
       m_emittedOmpDeadlockSignatures.insert(finding.canonicalSignature);
     }
     setLastDiagnosticAlert(finding.summary);
+    if (!self) break;
     emit openMpDeadlockDetected(finding);
   }
-  return m_lastOmpReport;
+  return report;
 }
 
 /**
@@ -335,6 +340,8 @@ void DeadlockAnalyzer::onRankStateChanged(int rankId,
       m_lastEmittedRankState.remove(rankId);
       m_lastEmittedFinalizingState.remove(rankId);
       m_emittedCycleSignatures.clear();
+      m_emittedOmpDeadlockSignatures.clear();
+      m_lastOmpReport = {};
       m_lastDivergenceSignature.clear();
       emit rankCleared(rankId);
       break;

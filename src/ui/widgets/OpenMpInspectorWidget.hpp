@@ -119,6 +119,10 @@ signals:
 
 private:
     void setupUi();
+    QVector<gridlock::core::hpc::OmpDeadlockFinding> runConcurrencyAnalysis();
+    void emitNewDeadlockFindings(const QVector<gridlock::core::hpc::OmpDeadlockFinding>& findings);
+    void scheduleAsyncAffinityProbe();
+    void refreshRegionAndStatusUi();
     void populateTeamTreeItem(QTreeWidgetItem* parentItem,
                               const gridlock::core::hpc::OmpTeamInfo& team,
                               const QColor& normalFg,
@@ -140,6 +144,7 @@ private:
     QHash<int, QVector<StackFrameEntry>> m_lastPerThreadStacks;
     QHash<qint64, int> m_previousCpuByTid;
     qint64 m_targetPid = 0;
+    uint64_t m_affinityProbeGeneration = 0;
     bool m_hasManualAffinityOverride = false;
     QHash<int, int> m_stragglerWaitPeersByTid;
     QHash<int, QString> m_deadlockTitleByTid;

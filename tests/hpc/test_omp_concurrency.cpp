@@ -167,17 +167,24 @@ private slots:
         QVERIFY(rep.deadlocks[0].summary.contains(QStringLiteral("critical(accum)")));
         QVERIFY(rep.deadlocks[0].summary.contains(QStringLiteral("1 peer thread(s)")));
 
-        // 2. Stack-frame heuristic: barrier stacked directly above GOMP_critical_start / __kmpc_critical.
+        // 2. Combined explicit critical lock + barrier-above-critical stack must emit exactly 1
+        // BarrierInsideCritical finding (no false AbBaLockCycle self-deadlock and no duplicate).
         QHash<int, QVector<StackFrameEntry>> stacks;
         stacks[1] = {
             makeFrame(0, QStringLiteral("GOMP_barrier"), QStringLiteral("barrier.c"), 41, 0x7f2000ULL),
             makeFrame(1, QStringLiteral("GOMP_critical_name_start"), QStringLiteral("critical.c"), 80, 0x7f2100ULL),
             makeFrame(2, QStringLiteral("reduce_step._omp_fn.0"), QStringLiteral("/src/reduce.cpp"), 31, 0x403100ULL),
         };
+        const OmpConcurrencyReport combinedRep = OmpConcurrencyAnalyzer::analyze(snap, {}, stacks);
+        QCOMPARE(combinedRep.deadlocks.size(), 1);
+        QCOMPARE(combinedRep.deadlocks.first().kind, OmpDeadlockKind::BarrierInsideCritical);
+
+        // 3. Stack-frame-only heuristic when explicit lock records are absent.
         OmpdSnapshot stackOnlySnap = snap;
         stackOnlySnap.locks.clear();
         const OmpConcurrencyReport stackRep = OmpConcurrencyAnalyzer::analyze(stackOnlySnap, {}, stacks);
         QVERIFY(stackRep.hasDeadlocks());
+        QCOMPARE(stackRep.deadlocks.size(), 1);
         QCOMPARE(stackRep.deadlocks.first().kind, OmpDeadlockKind::BarrierInsideCritical);
         QCOMPARE(stackRep.deadlocks.first().primaryThreadId, 1);
     }

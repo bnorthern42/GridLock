@@ -230,6 +230,11 @@ QVector<OmpLockRecord> OmpConcurrencyAnalyzer::extractLocksFromStacks(
         const QVector<StackFrameEntry> frames = perThreadStacks.value(tid);
         const int scanDepth = (std::min)(static_cast<int>(frames.size()), 6);
         for (int i = 0; i < scanDepth; ++i) {
+            // If an inner frame is already waiting in a barrier, any outer lock/critical frame is held
+            // rather than waited on (handled by barrier-inside-critical detection, not lock-waiter analysis).
+            if (OmpdInspector::classifyBarrierFromFrames({frames.at(i)}) != OmpBarrierState::None) {
+                break;
+            }
             OmpLockKind kind = OmpLockKind::Lock;
             bool isEnd = false;
             if (!classifyLockOrCriticalSymbol(frames.at(i).function, &kind, &isEnd) || isEnd) {
@@ -454,6 +459,7 @@ OmpConcurrencyReport OmpConcurrencyAnalyzer::analyze(
     }
 
     // 4. Detect barrier-inside-critical stalls (owned #pragma omp critical + active team barrier).
+    QSet<int> reportedBarrierInCritTids;
     for (const auto& lock : std::as_const(report.locks)) {
         if (lock.kind != OmpLockKind::Critical || lock.ownerThreadId <= 0) continue;
         if (!threadByTid.contains(lock.ownerThreadId)) continue;
@@ -465,6 +471,7 @@ OmpConcurrencyReport OmpConcurrencyAnalyzer::analyze(
         const QString sig = QStringLiteral("BARRIER_IN_CRIT:%1:%2").arg(owner.debuggerThreadId).arg(lock.lockId);
         if (seenSignatures.contains(sig)) continue;
         seenSignatures.insert(sig);
+        reportedBarrierInCritTids.insert(owner.debuggerThreadId);
 
         OmpDeadlockFinding f;
         f.kind = OmpDeadlockKind::BarrierInsideCritical;
@@ -498,6 +505,8 @@ OmpConcurrencyReport OmpConcurrencyAnalyzer::analyze(
     QList<int> stackTids = perThreadStacks.keys();
     std::sort(stackTids.begin(), stackTids.end());
     for (int tid : std::as_const(stackTids)) {
+        if (reportedBarrierInCritTids.contains(tid)) continue;
+        if (teamIdByTid.contains(tid) && teamSizeById.value(teamIdByTid.value(tid), 0) < 2) continue;
         QString barSym;
         QString critSym;
         if (!stackHasBarrierAboveCritical(perThreadStacks.value(tid), &barSym, &critSym)) continue;

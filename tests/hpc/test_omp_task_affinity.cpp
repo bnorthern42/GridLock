@@ -141,6 +141,19 @@ private slots:
         QVERIFY(a4Moved->crossNumaMigrated);
         QVERIFY2(a4Moved->summaryLabel.contains(QStringLiteral("CROSS-NUMA MIGRATED 1->5")),
                  qPrintable(a4Moved->summaryLabel));
+
+        // Mid-scan thread exit / missing mask must not be misclassified as NodeBound.
+        writeTextFile(QStringLiteral("%1/%2/task/9005/stat").arg(procRoot).arg(pid),
+                      makeProcStatLine(9005, QStringLiteral("exiting"), 3));
+        const AffinityReport r3 = ThreadAffinityProbe::probeProcessThreads(
+            pid, {mkTh(5, 9005, 4), mkTh(6, 9999, 5)}, {}, procRoot, sysRoot);
+        const auto* a5 = r3.findByOsTid(9005);
+        const auto* a6 = r3.findByOsTid(9999);
+        QVERIFY(a5 && a6);
+        QCOMPARE(a5->status, OmpAffinityStatus::Unknown);
+        QCOMPARE(a5->activeCpu, 3);
+        QCOMPARE(a6->status, OmpAffinityStatus::Unknown);
+        QCOMPARE(a6->activeCpu, -1);
     }
 
     void testLiveHostSelfThreadAffinityProbe() {
@@ -204,6 +217,17 @@ private slots:
         QVERIFY(!snap.tasks[1].dependencies[0].satisfied);
         QCOMPARE(snap.tasks[1].dependencies[1].kind, OmpTaskDependKind::InOut);
         QVERIFY(snap.tasks[1].dependencies[1].satisfied);
+
+        // Non-object entries in locks/depends must be ignored cleanly (no false runtime flag or negative wrap).
+        const QByteArray malformed = R"JSON({
+          "locks": [null, 42, "bad"],
+          "tasks": [{"task_id": 5, "depends": [null, {"kind": "in", "blocker_task_id": -7}]}]
+        })JSON";
+        const OmpdSnapshot badSnap = OmpdInspector::parseStructuredOmpdJson(malformed, true);
+        QCOMPARE(badSnap.locks.size(), 0);
+        QCOMPARE(badSnap.tasks.size(), 1);
+        QCOMPARE(badSnap.tasks[0].dependencies.size(), 1);
+        QCOMPARE(badSnap.tasks[0].dependencies[0].blockerTaskId, 0ULL);
     }
 };
 

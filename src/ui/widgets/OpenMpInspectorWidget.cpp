@@ -23,6 +23,8 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QMetaObject>
+#include <QPointer>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSplitter>
@@ -31,6 +33,7 @@
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QVBoxLayout>
+#include <QtConcurrent/QtConcurrentRun>
 
 namespace gridlock::ui {
 
@@ -46,9 +49,7 @@ constexpr int kTeamIdRole = Qt::UserRole + 5;
 enum ItemKind : int {
     KindRegion = 1,
     KindTeam = 2,
-    KindThread = 3,
-    KindTask = 4,
-    KindTaskFrame = 5
+    KindThread = 3
 };
 
 QTreeWidgetItem* findFirstThreadItem(QTreeWidgetItem* item) {
@@ -224,10 +225,14 @@ void OpenMpInspectorWidget::setupUi() {
     m_splitter->setStretchFactor(1, 44);
     rootLayout->addWidget(m_splitter, 1);
 
-    connect(m_jumpStragglerBtn, &QPushButton::clicked, this, &OpenMpInspectorWidget::onJumpToStragglerClicked);
-    connect(m_focusThreadBtn, &QPushButton::clicked, this, &OpenMpInspectorWidget::onFocusSelectedThreadClicked);
-    connect(m_syncTeamBtn, &QPushButton::clicked, this, &OpenMpInspectorWidget::onSyncTeamClicked);
-    connect(m_deadlockJumpBtn, &QPushButton::clicked, this, &OpenMpInspectorWidget::onJumpToDeadlockThreadClicked);
+    connect(m_jumpStragglerBtn, &QPushButton::clicked, this,
+            &OpenMpInspectorWidget::onJumpToStragglerClicked, Qt::UniqueConnection);
+    connect(m_focusThreadBtn, &QPushButton::clicked, this,
+            &OpenMpInspectorWidget::onFocusSelectedThreadClicked, Qt::UniqueConnection);
+    connect(m_syncTeamBtn, &QPushButton::clicked, this,
+            &OpenMpInspectorWidget::onSyncTeamClicked, Qt::UniqueConnection);
+    connect(m_deadlockJumpBtn, &QPushButton::clicked, this,
+            &OpenMpInspectorWidget::onJumpToDeadlockThreadClicked, Qt::UniqueConnection);
     connect(m_icvScopeFilter, &QComboBox::currentIndexChanged, this, [this](int) { populateIcvTable(); });
     connect(m_regionTree, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item, int) {
         if (!item || item->data(0, kItemKindRole).toInt() != KindThread) return;
@@ -237,7 +242,7 @@ void OpenMpInspectorWidget::setupUi() {
                                   item->data(0, kAddrRole).toULongLong());
     });
     connect(m_taskWidget, &OpenMpTaskWidget::taskCreationFrameActivated, this,
-            &OpenMpInspectorWidget::taskCreationFrameActivated);
+            &OpenMpInspectorWidget::taskCreationFrameActivated, Qt::UniqueConnection);
 }
 
 QTreeWidget* OpenMpInspectorWidget::taskTreeWidget() const {
@@ -264,24 +269,30 @@ void OpenMpInspectorWidget::updateFromLibgompFallback(const gridlock::core::hpc:
 
 void OpenMpInspectorWidget::setOpenMpLocks(const QVector<gridlock::core::hpc::OmpLockRecord>& locks) {
     m_explicitLocks = locks;
-    displaySnapshot(m_snapshot);
+    const auto newlyDetected = runConcurrencyAnalysis();
+    refreshRegionAndStatusUi();
+    emitNewDeadlockFindings(newlyDetected);
 }
 
 void OpenMpInspectorWidget::setTargetProcessId(qint64 pid) {
     if (m_targetPid != pid) {
         m_targetPid = pid;
+        ++m_affinityProbeGeneration;
         m_previousCpuByTid.clear();
+        m_affinityReport = {};
     }
     m_hasManualAffinityOverride = false;
 }
 
 void OpenMpInspectorWidget::setAffinityReport(const gridlock::core::hpc::AffinityReport& report) {
+    ++m_affinityProbeGeneration;
     m_affinityReport = report;
     m_hasManualAffinityOverride = true;
-    displaySnapshot(m_snapshot);
+    refreshRegionAndStatusUi();
 }
 
 void OpenMpInspectorWidget::clearInspector() {
+    ++m_affinityProbeGeneration;
     m_explicitLocks.clear();
     m_lastPerThreadStacks.clear();
     m_emittedDeadlockSigs.clear();
@@ -474,34 +485,66 @@ void OpenMpInspectorWidget::populateIcvTable() {
     }
 }
 
-void OpenMpInspectorWidget::displaySnapshot(const gridlock::core::hpc::OmpdSnapshot& snapshot) {
-    m_snapshot = snapshot;
+QVector<gridlock::core::hpc::OmpDeadlockFinding> OpenMpInspectorWidget::runConcurrencyAnalysis() {
     m_concurrencyReport = gridlock::core::hpc::OmpConcurrencyAnalyzer::analyze(
         m_snapshot, m_explicitLocks, m_lastPerThreadStacks);
-    if (!m_hasManualAffinityOverride && m_targetPid > 0) {
-        m_affinityReport = gridlock::core::hpc::ThreadAffinityProbe::probeSnapshot(
-            m_targetPid, m_snapshot, m_previousCpuByTid);
-        for (const auto& info : std::as_const(m_affinityReport.threads)) {
-            if (info.osTid > 0 && info.activeCpu >= 0) {
-                m_previousCpuByTid.insert(info.osTid, info.activeCpu);
-            }
-        }
-    }
     m_stragglerWaitPeersByTid.clear();
     for (const auto& s : std::as_const(m_concurrencyReport.stragglers)) {
         m_stragglerWaitPeersByTid.insert(s.debuggerThreadId, s.waitingPeerCount);
     }
     m_deadlockTitleByTid.clear();
+    QVector<gridlock::core::hpc::OmpDeadlockFinding> newlyDetected;
     for (const auto& dl : std::as_const(m_concurrencyReport.deadlocks)) {
         for (int tid : dl.involvedThreadIds) {
             if (!m_deadlockTitleByTid.contains(tid)) m_deadlockTitleByTid.insert(tid, dl.title);
         }
         if (!dl.canonicalSignature.isEmpty() && !m_emittedDeadlockSigs.contains(dl.canonicalSignature)) {
             m_emittedDeadlockSigs.insert(dl.canonicalSignature);
-            emit openMpDeadlockDetected(dl);
+            newlyDetected.append(dl);
         }
     }
+    return newlyDetected;
+}
 
+void OpenMpInspectorWidget::emitNewDeadlockFindings(
+    const QVector<gridlock::core::hpc::OmpDeadlockFinding>& findings) {
+    if (findings.isEmpty()) return;
+    const QPointer<OpenMpInspectorWidget> self(this);
+    for (const auto& dl : findings) {
+        if (!self) return;
+        emit openMpDeadlockDetected(dl);
+    }
+}
+
+void OpenMpInspectorWidget::scheduleAsyncAffinityProbe() {
+    if (m_hasManualAffinityOverride || m_targetPid <= 0 || m_snapshot.regions.isEmpty()) return;
+    const uint64_t gen = ++m_affinityProbeGeneration;
+    const qint64 pid = m_targetPid;
+    const gridlock::core::hpc::OmpdSnapshot snapCopy = m_snapshot;
+    const QHash<qint64, int> prevCpuCopy = m_previousCpuByTid;
+    const QPointer<OpenMpInspectorWidget> self(this);
+
+    (void)QtConcurrent::run([self, gen, pid, snapCopy, prevCpuCopy]() {
+        gridlock::core::hpc::AffinityReport report =
+            gridlock::core::hpc::ThreadAffinityProbe::probeSnapshot(pid, snapCopy, prevCpuCopy);
+        if (!self) return;
+        QMetaObject::invokeMethod(
+            self,
+            [self, gen, report = std::move(report)]() mutable {
+                if (!self || self->m_affinityProbeGeneration != gen || self->m_hasManualAffinityOverride) return;
+                self->m_affinityReport = std::move(report);
+                for (const auto& info : std::as_const(self->m_affinityReport.threads)) {
+                    if (info.osTid > 0 && info.activeCpu >= 0) {
+                        self->m_previousCpuByTid.insert(info.osTid, info.activeCpu);
+                    }
+                }
+                self->refreshRegionAndStatusUi();
+            },
+            Qt::QueuedConnection);
+    });
+}
+
+void OpenMpInspectorWidget::refreshRegionAndStatusUi() {
     const auto& tm = gridlock::core::ThemeManager::instance();
     const auto pal = tm.paletteForTheme(tm.activeThemeId());
     const QColor normalFg(pal.textHex);
@@ -509,24 +552,25 @@ void OpenMpInspectorWidget::displaySnapshot(const gridlock::core::hpc::OmpdSnaps
     const QColor warnFg(pal.warningHex);
     const QColor alertFg(pal.errorHex);
 
-    const bool hasActiveOpenMp = snapshot.hasOpenmpRuntime || !snapshot.regions.isEmpty() || !snapshot.tasks.isEmpty();
-    const int threadTotal = snapshot.totalOmpThreads();
-    const int barrierWaiters = snapshot.totalBarrierWaiters();
-    const int maxDepth = snapshot.maxParallelDepth();
-    const QString modeTag = snapshot.ompdLibraryLoaded
+    const bool hasActiveOpenMp =
+        m_snapshot.hasOpenmpRuntime || !m_snapshot.regions.isEmpty() || !m_snapshot.tasks.isEmpty();
+    const int threadTotal = m_snapshot.totalOmpThreads();
+    const int barrierWaiters = m_snapshot.totalBarrierWaiters();
+    const int maxDepth = m_snapshot.maxParallelDepth();
+    const QString modeTag = m_snapshot.ompdLibraryLoaded
                                 ? QStringLiteral("OMPD: libompd")
-                                : (snapshot.backendMode == QLatin1String("libgomp-fallback")
+                                : (m_snapshot.backendMode == QLatin1String("libgomp-fallback")
                                        ? QStringLiteral("OMPD: libgomp Fallback")
                                        : QStringLiteral("OMPD: GDB Fallback"));
     if (m_statusBadge) {
         if (!hasActiveOpenMp) {
             m_statusBadge->setText(tr("OpenMP Inspector: No OpenMP runtime detected in target"));
-            m_statusBadge->setToolTip(snapshot.statusMessage.isEmpty() ? m_inspector.availabilitySummary()
-                                                                       : snapshot.statusMessage);
+            m_statusBadge->setToolTip(m_snapshot.statusMessage.isEmpty() ? m_inspector.availabilitySummary()
+                                                                         : m_snapshot.statusMessage);
         } else {
             const QString depthTag = (maxDepth > 1) ? QStringLiteral(" | depth %1").arg(maxDepth) : QString();
-            const QString icvTag = !snapshot.icvs.isEmpty()
-                                       ? QStringLiteral(" | %1 ICV(s)").arg(snapshot.icvs.size())
+            const QString icvTag = !m_snapshot.icvs.isEmpty()
+                                       ? QStringLiteral(" | %1 ICV(s)").arg(m_snapshot.icvs.size())
                                        : QString();
             const QString stragglerTag = m_concurrencyReport.hasStragglers()
                                              ? QStringLiteral(" | %1 straggler(s)").arg(m_concurrencyReport.stragglers.size())
@@ -543,13 +587,13 @@ void OpenMpInspectorWidget::displaySnapshot(const gridlock::core::hpc::OmpdSnaps
                                        .arg(depthTag)
                                        .arg(barrierWaiters)
                                        .arg(stragglerTag)
-                                       .arg(snapshot.tasks.size())
+                                       .arg(m_snapshot.tasks.size())
                                        .arg(icvTag)
                                        .arg(affinityTag));
-            m_statusBadge->setToolTip(snapshot.statusMessage);
+            m_statusBadge->setToolTip(m_snapshot.statusMessage);
         }
     }
-    const bool hasRegions = !snapshot.regions.isEmpty();
+    const bool hasRegions = !m_snapshot.regions.isEmpty();
     const bool hasStragglers = m_concurrencyReport.hasStragglers();
     if (m_jumpStragglerBtn) {
         m_jumpStragglerBtn->setEnabled(hasStragglers);
@@ -598,7 +642,7 @@ void OpenMpInspectorWidget::displaySnapshot(const gridlock::core::hpc::OmpdSnaps
     if (m_regionTree) {
         const QSignalBlocker sb(m_regionTree);
         m_regionTree->clear();
-        for (const auto& reg : snapshot.regions) {
+        for (const auto& reg : std::as_const(m_snapshot.regions)) {
             auto* regItem = new QTreeWidgetItem(m_regionTree);
             regItem->setText(0, QStringLiteral("Parallel Region #%1: %2").arg(reg.regionId).arg(reg.name));
             regItem->setText(1, QStringLiteral("%1 team(s)").arg(reg.teams.size()));
@@ -615,12 +659,23 @@ void OpenMpInspectorWidget::displaySnapshot(const gridlock::core::hpc::OmpdSnaps
         }
         m_regionTree->expandAll();
     }
+}
 
-    if (m_taskWidget) {
-        m_taskWidget->setTasks(snapshot.tasks);
+void OpenMpInspectorWidget::displaySnapshot(const gridlock::core::hpc::OmpdSnapshot& snapshot) {
+    const gridlock::core::hpc::OmpdSnapshot snapCopy = snapshot;
+    m_snapshot = snapCopy;
+    if (!m_hasManualAffinityOverride && (m_targetPid <= 0 || m_snapshot.regions.isEmpty())) {
+        ++m_affinityProbeGeneration;
+        m_affinityReport = {};
     }
-
+    const auto newlyDetected = runConcurrencyAnalysis();
+    refreshRegionAndStatusUi();
+    if (m_taskWidget) {
+        m_taskWidget->setTasks(m_snapshot.tasks);
+    }
     populateIcvTable();
+    scheduleAsyncAffinityProbe();
+    emitNewDeadlockFindings(newlyDetected);
 }
 
 void OpenMpInspectorWidget::selectThreadInRegionTree(int debuggerThreadId) {
@@ -660,15 +715,20 @@ void OpenMpInspectorWidget::onJumpToStragglerClicked() {
             }
         }
     }
-    selectThreadInRegionTree(chosen->debuggerThreadId);
-    const quint64 addr = static_cast<quint64>(chosen->pcAddress);
-    emit jumpToStragglerRequested(chosen->debuggerThreadId, chosen->sourceFile, chosen->sourceLine, addr);
-    emit focusThreadRequested(chosen->debuggerThreadId, chosen->sourceFile, chosen->sourceLine, addr);
+    const int targetTid = chosen->debuggerThreadId;
+    const QString targetFile = chosen->sourceFile;
+    const int targetLine = chosen->sourceLine;
+    const quint64 targetAddr = static_cast<quint64>(chosen->pcAddress);
+    selectThreadInRegionTree(targetTid);
+    const QPointer<OpenMpInspectorWidget> self(this);
+    emit jumpToStragglerRequested(targetTid, targetFile, targetLine, targetAddr);
+    if (!self) return;
+    emit focusThreadRequested(targetTid, targetFile, targetLine, targetAddr);
 }
 
 void OpenMpInspectorWidget::onJumpToDeadlockThreadClicked() {
     if (m_concurrencyReport.deadlocks.isEmpty()) return;
-    const auto& primary = m_concurrencyReport.deadlocks.first();
+    const auto primary = m_concurrencyReport.deadlocks.first();
     if (primary.primaryThreadId <= 0) return;
     selectThreadInRegionTree(primary.primaryThreadId);
     emit focusThreadRequested(primary.primaryThreadId, primary.sourceFile, primary.sourceLine,
@@ -779,7 +839,8 @@ void OpenMpInspectorWidget::reloadStyle() {
         .arg(pal.disabledTextHex)
         .arg(pal.errorBgHex)
         .arg(pal.errorHex));
-    displaySnapshot(m_snapshot);
+    refreshRegionAndStatusUi();
+    populateIcvTable();
 }
 
 }  // namespace gridlock::ui

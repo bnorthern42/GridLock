@@ -4,6 +4,11 @@
 #include "ThreadAffinityProbe.hpp"
 
 #include <algorithm>
+#include <limits>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <span>
 #include <thread>
 #include <utility>
 
@@ -48,6 +53,27 @@ QByteArray readSmallFile(const QString& path) {
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) return {};
     return f.read(65536);
+}
+
+#ifdef __linux__
+struct CpuSetDeleter {
+    void operator()(cpu_set_t* ptr) const noexcept {
+        if (ptr) CPU_FREE(ptr);
+    }
+};
+#endif
+
+NumaTopology loadHostNumaTopologyCached(const QString& sysNodeRoot) {
+    if (sysNodeRoot != QLatin1String("/sys/devices/system/node")) {
+        return ThreadAffinityProbe::loadNumaTopology(sysNodeRoot);
+    }
+    static std::mutex s_cacheMu;
+    static std::optional<NumaTopology> s_cachedHostTopo = std::nullopt;
+    std::lock_guard<std::mutex> lock(s_cacheMu);
+    if (!s_cachedHostTopo.has_value()) {
+        s_cachedHostTopo = ThreadAffinityProbe::loadNumaTopology(sysNodeRoot);
+    }
+    return *s_cachedHostTopo;
 }
 
 }  // namespace
@@ -217,14 +243,19 @@ NumaTopology ThreadAffinityProbe::loadNumaTopology(const QString& sysNodeRoot) {
 QVector<int> ThreadAffinityProbe::querySchedAffinity(qint64 tid) {
     QVector<int> cpus;
 #ifdef __linux__
-    if (tid < 0) return cpus;
-    cpu_set_t mask;
-    CPU_ZERO(&mask);
-    if (::sched_getaffinity(static_cast<pid_t>(tid), sizeof(mask), &mask) != 0) {
+    if (tid < 0 || tid > static_cast<qint64>((std::numeric_limits<pid_t>::max)())) {
         return cpus;
     }
-    for (int c = 0; c < CPU_SETSIZE; ++c) {
-        if (CPU_ISSET(c, &mask)) cpus.append(c);
+    // Allocate dynamically up to kMaxCpuCount so kernels with NR_CPUS > 1024 succeed cleanly.
+    const size_t setSize = CPU_ALLOC_SIZE(kMaxCpuCount);
+    std::unique_ptr<cpu_set_t, CpuSetDeleter> mask(CPU_ALLOC(kMaxCpuCount));
+    if (!mask) return cpus;
+    CPU_ZERO_S(setSize, mask.get());
+    if (::sched_getaffinity(static_cast<pid_t>(tid), setSize, mask.get()) != 0) {
+        return cpus;
+    }
+    for (int c = 0; c < kMaxCpuCount; ++c) {
+        if (CPU_ISSET_S(static_cast<size_t>(c), setSize, mask.get())) cpus.append(c);
     }
 #else
     Q_UNUSED(tid);
@@ -322,8 +353,11 @@ AffinityReport ThreadAffinityProbe::analyzeAffinity(const QVector<ThreadAffinity
             ++report.unboundOrMigratedCount;
         } else if (info.allowedCpus.size() == 1) {
             info.status = OmpAffinityStatus::Pinned;
-        } else {
+        } else if (!info.allowedCpus.isEmpty() &&
+                   (info.allowedNumaNodes.size() == 1 || topology.nodeCount <= 1)) {
             info.status = OmpAffinityStatus::NodeBound;
+        } else {
+            info.status = OmpAffinityStatus::Unknown;
         }
 
         const QString cpuPart = (info.activeCpu >= 0)
@@ -368,7 +402,7 @@ AffinityReport ThreadAffinityProbe::analyzeAffinity(const QVector<ThreadAffinity
                 }
                 break;
             case OmpAffinityStatus::Unknown:
-                info.summaryLabel.clear();
+                info.summaryLabel = (info.activeCpu >= 0) ? baseLoc : QString();
                 break;
         }
 
@@ -399,20 +433,22 @@ AffinityReport ThreadAffinityProbe::probeProcessThreads(qint64 pid,
                                                         const QHash<qint64, int>& previousCpuByTid,
                                                         const QString& procRoot,
                                                         const QString& sysNodeRoot) {
-    const NumaTopology topology = loadNumaTopology(sysNodeRoot);
     if (pid <= 0 || ompThreads.isEmpty()) {
         AffinityReport empty;
         empty.pid = pid;
-        empty.topology = topology;
         return empty;
     }
 
+    const NumaTopology topology = loadHostNumaTopologyCached(sysNodeRoot);
     const bool isRealProc = (procRoot == QLatin1String("/proc"));
-    QVector<ThreadAffinityInfo> rawSamples;
-    rawSamples.reserve((std::min)(ompThreads.size(), static_cast<qsizetype>(kMaxSingleHostThreads)));
+    const std::span<const OmpThreadInfo> boundedThreads(
+        ompThreads.constData(),
+        static_cast<size_t>((std::min)(ompThreads.size(), static_cast<qsizetype>(kMaxSingleHostThreads))));
 
-    for (const auto& th : ompThreads) {
-        if (rawSamples.size() >= kMaxSingleHostThreads) break;
+    QVector<ThreadAffinityInfo> rawSamples;
+    rawSamples.reserve(static_cast<qsizetype>(boundedThreads.size()));
+
+    for (const auto& th : boundedThreads) {
         ThreadAffinityInfo sample;
         sample.debuggerThreadId = th.debuggerThreadId;
         sample.osTid = th.osTid;
@@ -421,14 +457,17 @@ AffinityReport ThreadAffinityProbe::probeProcessThreads(qint64 pid,
         if (th.osTid > 0) {
             const QString taskDir = QStringLiteral("%1/%2/task/%3").arg(procRoot).arg(pid).arg(th.osTid);
             const QByteArray statBytes = readSmallFile(taskDir + QStringLiteral("/stat"));
-            sample.activeCpu = parseProcStatProcessor(statBytes);
-
-            if (isRealProc) {
-                sample.allowedCpus = querySchedAffinity(th.osTid);
-            }
-            if (sample.allowedCpus.isEmpty()) {
-                const QByteArray statusBytes = readSmallFile(taskDir + QStringLiteral("/status"));
-                sample.allowedCpus = parseProcStatusCpusAllowedList(statusBytes);
+            // If /proc/<pid>/task/<tid>/stat vanished mid-scan (ENOENT), avoid global sched_getaffinity(tid)
+            // which could race against TID reuse in an unrelated process.
+            if (!statBytes.isEmpty()) {
+                sample.activeCpu = parseProcStatProcessor(statBytes);
+                if (isRealProc) {
+                    sample.allowedCpus = querySchedAffinity(th.osTid);
+                }
+                if (sample.allowedCpus.isEmpty()) {
+                    const QByteArray statusBytes = readSmallFile(taskDir + QStringLiteral("/status"));
+                    sample.allowedCpus = parseProcStatusCpusAllowedList(statusBytes);
+                }
             }
         }
         rawSamples.append(std::move(sample));
