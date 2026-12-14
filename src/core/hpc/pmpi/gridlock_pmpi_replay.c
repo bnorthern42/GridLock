@@ -56,7 +56,10 @@ static void record_event_locked(uint32_t op_kind, int source_rank, int tag,
 }
 
 static int consume_replay_event_locked(uint32_t expected_op, gridlock_mpi_replay_event_t* out_ev) {
-  if (g_replay_mode != REPLAY_MODE_REPLAY || !g_replay_events || !out_ev) return 0;
+  if (__atomic_load_n(&g_replay_mode, __ATOMIC_ACQUIRE) != REPLAY_MODE_REPLAY ||
+      !g_replay_events || !out_ev) {
+    return 0;
+  }
   if (g_replay_cursor >= g_replay_count) return 0;
   const gridlock_mpi_replay_event_t* cur = &g_replay_events[g_replay_cursor];
   if (cur->op_kind != expected_op) return 0;
@@ -132,23 +135,34 @@ void gridlock_pmpi_replay_init(void) {
       if (fread(&hdr, sizeof(hdr), 1u, fp) == 1u &&
           hdr.magic == GRIDLOCK_MPI_REPLAY_MAGIC &&
           hdr.version == GRIDLOCK_MPI_REPLAY_VERSION &&
+          hdr.rank == (int32_t)g_replay_rank &&
+          hdr.world_size >= 1 &&
           hdr.event_count <= GRIDLOCK_MPI_REPLAY_MAX_EVENTS) {
         if (hdr.event_count > 0u) {
           g_replay_events = (gridlock_mpi_replay_event_t*)calloc(
               hdr.event_count, sizeof(gridlock_mpi_replay_event_t));
-          if (g_replay_events) {
+          if (!g_replay_events) {
+            __atomic_store_n(&g_replay_mode, REPLAY_MODE_OFF, __ATOMIC_RELEASE);
+          } else {
             const size_t nread = fread(g_replay_events, sizeof(gridlock_mpi_replay_event_t),
                                        hdr.event_count, fp);
-            g_replay_count = (uint32_t)nread;
-            g_replay_cursor = 0u;
+            if (nread != hdr.event_count) {
+              free(g_replay_events);
+              g_replay_events = NULL;
+              g_replay_count = 0u;
+              __atomic_store_n(&g_replay_mode, REPLAY_MODE_OFF, __ATOMIC_RELEASE);
+            } else {
+              g_replay_count = (uint32_t)nread;
+              g_replay_cursor = 0u;
+            }
           }
         }
       } else {
-        g_replay_mode = REPLAY_MODE_OFF;
+        __atomic_store_n(&g_replay_mode, REPLAY_MODE_OFF, __ATOMIC_RELEASE);
       }
       fclose(fp);
     } else {
-      g_replay_mode = REPLAY_MODE_OFF;
+      __atomic_store_n(&g_replay_mode, REPLAY_MODE_OFF, __ATOMIC_RELEASE);
     }
   }
   gridlock_pmpi_unlock();
@@ -156,7 +170,7 @@ void gridlock_pmpi_replay_init(void) {
 
 void gridlock_pmpi_replay_finalize(void) {
   gridlock_pmpi_lock();
-  if (g_replay_mode == REPLAY_MODE_RECORD && g_record_fp) {
+  if (__atomic_load_n(&g_replay_mode, __ATOMIC_ACQUIRE) == REPLAY_MODE_RECORD && g_record_fp) {
     gridlock_mpi_replay_header_t hdr;
     memset(&hdr, 0, sizeof(hdr));
     hdr.magic = GRIDLOCK_MPI_REPLAY_MAGIC;
@@ -177,12 +191,12 @@ void gridlock_pmpi_replay_finalize(void) {
   }
   g_replay_count = 0u;
   g_replay_cursor = 0u;
-  g_replay_mode = REPLAY_MODE_OFF;
+  __atomic_store_n(&g_replay_mode, REPLAY_MODE_OFF, __ATOMIC_RELEASE);
   gridlock_pmpi_unlock();
 }
 
 int gridlock_pmpi_replay_is_active(void) {
-  return g_replay_mode != REPLAY_MODE_OFF;
+  return __atomic_load_n(&g_replay_mode, __ATOMIC_ACQUIRE) != REPLAY_MODE_OFF;
 }
 
 void gridlock_pmpi_replay_before_recv(int* io_source, int* io_tag, int is_nonblocking) {
@@ -190,13 +204,15 @@ void gridlock_pmpi_replay_before_recv(int* io_source, int* io_tag, int is_nonblo
   const int any_src = (*io_source == MPI_ANY_SOURCE);
   const int any_tag = (*io_tag == MPI_ANY_TAG);
   if (!any_src && !any_tag) return;
-  if (g_replay_mode != REPLAY_MODE_REPLAY) return;
+  if (__atomic_load_n(&g_replay_mode, __ATOMIC_ACQUIRE) != REPLAY_MODE_REPLAY) return;
 
   gridlock_pmpi_lock();
   gridlock_mpi_replay_event_t ev;
   const uint32_t op = is_nonblocking ? GRIDLOCK_MPI_REPLAY_OP_IRECV : GRIDLOCK_MPI_REPLAY_OP_RECV;
   if (consume_replay_event_locked(op, &ev)) {
-    if (any_src && ev.source_rank >= 0) *io_source = ev.source_rank;
+    if (any_src && ev.source_rank >= 0 && ev.source_rank < g_replay_world_size) {
+      *io_source = ev.source_rank;
+    }
     if (any_tag && ev.tag >= 0) *io_tag = ev.tag;
   }
   gridlock_pmpi_unlock();
@@ -207,7 +223,7 @@ void gridlock_pmpi_replay_after_recv(int orig_source, int orig_tag, const MPI_St
   const int any_src = (orig_source == MPI_ANY_SOURCE);
   const int any_tag = (orig_tag == MPI_ANY_TAG);
   if (!any_src && !any_tag) return;
-  if (g_replay_mode != REPLAY_MODE_RECORD) return;
+  if (__atomic_load_n(&g_replay_mode, __ATOMIC_ACQUIRE) != REPLAY_MODE_RECORD) return;
 
   const uint32_t flags = (any_src ? GRIDLOCK_MPI_REPLAY_FLAG_ANY_SOURCE : 0u) |
                          (any_tag ? GRIDLOCK_MPI_REPLAY_FLAG_ANY_TAG : 0u);
@@ -221,7 +237,7 @@ void gridlock_pmpi_replay_after_recv(int orig_source, int orig_tag, const MPI_St
 }
 
 int gridlock_pmpi_replay_test(MPI_Request* request, int* flag, MPI_Status* status) {
-  if (g_replay_mode == REPLAY_MODE_REPLAY) {
+  if (__atomic_load_n(&g_replay_mode, __ATOMIC_ACQUIRE) == REPLAY_MODE_REPLAY) {
     gridlock_pmpi_lock();
     gridlock_mpi_replay_event_t ev;
     const int have_ev = consume_replay_event_locked(GRIDLOCK_MPI_REPLAY_OP_TEST, &ev);
@@ -240,7 +256,8 @@ int gridlock_pmpi_replay_test(MPI_Request* request, int* flag, MPI_Status* statu
   MPI_Status local_st;
   MPI_Status* use_st = (status == MPI_STATUS_IGNORE || !status) ? &local_st : status;
   const int rc = PMPI_Test(request, flag, use_st);
-  if (rc == MPI_SUCCESS && g_replay_mode == REPLAY_MODE_RECORD && flag) {
+  if (rc == MPI_SUCCESS &&
+      __atomic_load_n(&g_replay_mode, __ATOMIC_ACQUIRE) == REPLAY_MODE_RECORD && flag) {
     const int done = (*flag != 0) ? 1 : 0;
     const int src = done ? use_st->MPI_SOURCE : -1;
     const int tag = done ? use_st->MPI_TAG : -1;
@@ -253,12 +270,14 @@ int gridlock_pmpi_replay_test(MPI_Request* request, int* flag, MPI_Status* statu
 }
 
 int MPI_Waitany(int count, MPI_Request array_of_requests[], int* indx, MPI_Status* status) {
-  if (g_replay_mode == REPLAY_MODE_REPLAY && array_of_requests && count > 0) {
+  if (__atomic_load_n(&g_replay_mode, __ATOMIC_ACQUIRE) == REPLAY_MODE_REPLAY &&
+      array_of_requests && count > 0) {
     gridlock_pmpi_lock();
     gridlock_mpi_replay_event_t ev;
     const int have_ev = consume_replay_event_locked(GRIDLOCK_MPI_REPLAY_OP_WAITANY, &ev);
     gridlock_pmpi_unlock();
-    if (have_ev && ev.completed_index >= 0 && ev.completed_index < count) {
+    if (have_ev && ev.completed_index >= 0 && ev.completed_index < count &&
+        array_of_requests[ev.completed_index] != MPI_REQUEST_NULL) {
       const int target_idx = ev.completed_index;
       const uint64_t req_ptr = (uint64_t)(uintptr_t)&array_of_requests[target_idx];
       const int rc = PMPI_Wait(&array_of_requests[target_idx], status);
@@ -277,7 +296,7 @@ int MPI_Waitany(int count, MPI_Request array_of_requests[], int* indx, MPI_Statu
     if (array_of_requests) {
       gridlock_pmpi_complete_request_ptr((uint64_t)(uintptr_t)&array_of_requests[*indx]);
     }
-    if (g_replay_mode == REPLAY_MODE_RECORD) {
+    if (__atomic_load_n(&g_replay_mode, __ATOMIC_ACQUIRE) == REPLAY_MODE_RECORD) {
       gridlock_pmpi_lock();
       record_event_locked(GRIDLOCK_MPI_REPLAY_OP_WAITANY, use_st->MPI_SOURCE, use_st->MPI_TAG,
                           *indx, 1, 0u);
@@ -289,14 +308,14 @@ int MPI_Waitany(int count, MPI_Request array_of_requests[], int* indx, MPI_Statu
 
 int MPI_Waitsome(int incount, MPI_Request array_of_requests[], int* outcount,
                  int array_of_indices[], MPI_Status array_of_statuses[]) {
-  if (g_replay_mode == REPLAY_MODE_REPLAY && array_of_requests && incount > 0 &&
-      outcount && array_of_indices) {
+  if (__atomic_load_n(&g_replay_mode, __ATOMIC_ACQUIRE) == REPLAY_MODE_REPLAY &&
+      array_of_requests && incount > 0 && outcount && array_of_indices) {
     gridlock_pmpi_lock();
     gridlock_mpi_replay_event_t first_ev;
     const int have_first = consume_replay_event_locked(GRIDLOCK_MPI_REPLAY_OP_WAITSOME, &first_ev);
     gridlock_pmpi_unlock();
     if (have_first && first_ev.batch_count > 0) {
-      const int batch = first_ev.batch_count;
+      const int batch = first_ev.batch_count < incount ? first_ev.batch_count : incount;
       int completed = 0;
       for (int k = 0; k < batch; ++k) {
         gridlock_mpi_replay_event_t ev = first_ev;
@@ -307,6 +326,7 @@ int MPI_Waitsome(int incount, MPI_Request array_of_requests[], int* outcount,
           if (!ok) break;
         }
         if (ev.completed_index < 0 || ev.completed_index >= incount) continue;
+        if (array_of_requests[ev.completed_index] == MPI_REQUEST_NULL) continue;
         MPI_Status* st_ptr =
             (array_of_statuses && array_of_statuses != MPI_STATUSES_IGNORE)
                 ? &array_of_statuses[completed]
@@ -317,8 +337,10 @@ int MPI_Waitsome(int incount, MPI_Request array_of_requests[], int* outcount,
         gridlock_pmpi_complete_request_ptr(req_ptr);
         array_of_indices[completed++] = ev.completed_index;
       }
-      *outcount = completed;
-      return MPI_SUCCESS;
+      if (completed > 0) {
+        *outcount = completed;
+        return MPI_SUCCESS;
+      }
     }
   }
 
@@ -332,7 +354,7 @@ int MPI_Waitsome(int incount, MPI_Request array_of_requests[], int* outcount,
         gridlock_pmpi_complete_request_ptr((uint64_t)(uintptr_t)&array_of_requests[idx]);
       }
     }
-    if (g_replay_mode == REPLAY_MODE_RECORD) {
+    if (__atomic_load_n(&g_replay_mode, __ATOMIC_ACQUIRE) == REPLAY_MODE_RECORD) {
       gridlock_pmpi_lock();
       for (int k = 0; k < n; ++k) {
         const int idx = array_of_indices[k];

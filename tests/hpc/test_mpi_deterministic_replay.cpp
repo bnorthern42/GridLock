@@ -76,6 +76,23 @@ private slots:
         QString err;
         QVERIFY(!MpiDeterministicReplay::loadTrace(badPath, &err).has_value());
         QVERIFY(!err.isEmpty());
+
+        // Valid header claiming 4 events, but truncated payload (0 events on disk) -> rejected.
+        const QString truncPath = tmp.filePath(QStringLiteral("trunc_trace.bin"));
+        {
+            QFile f(truncPath);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            gridlock_mpi_replay_header_t hdr{};
+            hdr.magic = GRIDLOCK_MPI_REPLAY_MAGIC;
+            hdr.version = GRIDLOCK_MPI_REPLAY_VERSION;
+            hdr.rank = 0;
+            hdr.world_size = 2;
+            hdr.event_count = 4u;
+            f.write(reinterpret_cast<const char*>(&hdr), static_cast<qint64>(sizeof(hdr)));
+        }
+        err.clear();
+        QVERIFY(!MpiDeterministicReplay::loadTrace(truncPath, &err).has_value());
+        QVERIFY(err.contains(QStringLiteral("size mismatch")));
     }
 
     void testModeParsingAndPmpiEnvironment() {

@@ -13,6 +13,7 @@
 
 static uint32_t g_rma_op_write_idx = 0u;
 static uint32_t g_win_seq = 0u;
+static uint64_t g_persist_req_handles[GRIDLOCK_PMPI_MAX_PERSIST_REQ];
 
 static uint64_t rma_now_ns(void) {
   struct timespec ts;
@@ -554,6 +555,7 @@ static void record_persist_init(uint32_t kind, int peer, int tag, int partitions
     gridlock_pmpi_copy_cstr(p->comm_utf8, sizeof(p->comm_utf8), comm_buf);
     gridlock_pmpi_copy_cstr(p->func_utf8, sizeof(p->func_utf8), func_buf);
     gridlock_pmpi_copy_cstr(p->module_utf8, sizeof(p->module_utf8), mod_buf);
+    g_persist_req_handles[chosen] = (uint64_t)(uintptr_t)(*request);
   }
 
   __atomic_fetch_add(&shm->seq, 1u, __ATOMIC_RELEASE);
@@ -673,6 +675,7 @@ int MPI_Pready(int partition, MPI_Request request) {
   const int rc = PMPI_Pready(partition, request);
   gridlock_pmpi_rank_shm_t* shm = gridlock_pmpi_get_shm();
   if (shm) {
+    const uint64_t req_val = (uint64_t)(uintptr_t)request;
     gridlock_pmpi_lock();
     __atomic_fetch_add(&shm->seq, 1u, __ATOMIC_ACQ_REL);
     const uint32_t lim = shm->persist_req_count < GRIDLOCK_PMPI_MAX_PERSIST_REQ
@@ -681,7 +684,8 @@ int MPI_Pready(int partition, MPI_Request request) {
     for (uint32_t i = 0u; i < lim; ++i) {
       gridlock_pmpi_persist_req_t* p = &shm->persist_reqs[i];
       if (p->kind == GRIDLOCK_PMPI_PERSIST_PSEND &&
-          p->state == GRIDLOCK_PMPI_PERSIST_STATE_ACTIVE) {
+          p->state == GRIDLOCK_PMPI_PERSIST_STATE_ACTIVE &&
+          g_persist_req_handles[i] == req_val) {
         if (partition < 0 || partition >= p->partitions) {
           p->flags |= GRIDLOCK_PMPI_PERSIST_FLAG_PREADY_RANGE;
         } else {
@@ -707,6 +711,7 @@ int MPI_Parrived(MPI_Request request, int partition, int* flag) {
   const int rc = PMPI_Parrived(request, partition, flag);
   gridlock_pmpi_rank_shm_t* shm = gridlock_pmpi_get_shm();
   if (rc == MPI_SUCCESS && shm && flag && *flag != 0) {
+    const uint64_t req_val = (uint64_t)(uintptr_t)request;
     gridlock_pmpi_lock();
     __atomic_fetch_add(&shm->seq, 1u, __ATOMIC_ACQ_REL);
     const uint32_t lim = shm->persist_req_count < GRIDLOCK_PMPI_MAX_PERSIST_REQ
@@ -715,7 +720,8 @@ int MPI_Parrived(MPI_Request request, int partition, int* flag) {
     for (uint32_t i = 0u; i < lim; ++i) {
       gridlock_pmpi_persist_req_t* p = &shm->persist_reqs[i];
       if (p->kind == GRIDLOCK_PMPI_PERSIST_PRECV &&
-          p->state == GRIDLOCK_PMPI_PERSIST_STATE_ACTIVE) {
+          p->state == GRIDLOCK_PMPI_PERSIST_STATE_ACTIVE &&
+          g_persist_req_handles[i] == req_val) {
         p->parrived_count += 1;
         break;
       }

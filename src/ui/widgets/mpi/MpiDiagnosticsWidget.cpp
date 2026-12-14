@@ -378,6 +378,15 @@ void MpiDiagnosticsWidget::reloadStyle() {
                                        .arg(ctrlMinH));
     }
     if (m_filterEdit) m_filterEdit->setMinimumHeight(ctrlMinH);
+    if (m_replayModeCombo) {
+        m_replayModeCombo->setMinimumHeight(ctrlMinH);
+        m_replayModeCombo->setStyleSheet(QStringLiteral(
+            "QComboBox#mpiReplayModeCombo { background-color: %1; color: %2; border: 1px solid %3; "
+            "border-radius: 2px; padding: 1px 6px; font-family: %4; font-size: %5pt; font-weight: 600; }"
+            "QComboBox#mpiReplayModeCombo:focus { border: 1.5px solid %6; outline: none; }")
+                                             .arg(pal.canvasHex, pal.textHex, pal.borderHex,
+                                                  uiStack, uiPtStr, pal.accentHex));
+    }
     if (m_rankWaitTable) {
         m_rankWaitTable->verticalHeader()->setDefaultSectionSize(ctrlMinH);
         QFont boldMetricF = uiF;

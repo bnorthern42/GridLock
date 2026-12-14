@@ -110,9 +110,9 @@ bool MpiDeterministicReplay::saveTrace(const QString& filePath,
         rec.tag = ev.tag;
         rec.completed_index = ev.completedIndex;
         rec.batch_count = (std::max)(1, ev.batchCount);
-        rec.flags = (ev.wasAnySource ? GRIDLOCK_MPI_REPLAY_FLAG_ANY_SOURCE : 0u) |
-                    (ev.wasAnyTag ? GRIDLOCK_MPI_REPLAY_FLAG_ANY_TAG : 0u) |
-                    (ev.testCompleted ? GRIDLOCK_MPI_REPLAY_FLAG_TEST_COMPLETED : 0u);
+        rec.flags = (ev.wasAnySource ? static_cast<uint32_t>(GRIDLOCK_MPI_REPLAY_FLAG_ANY_SOURCE) : 0u) |
+                    (ev.wasAnyTag ? static_cast<uint32_t>(GRIDLOCK_MPI_REPLAY_FLAG_ANY_TAG) : 0u) |
+                    (ev.testCompleted ? static_cast<uint32_t>(GRIDLOCK_MPI_REPLAY_FLAG_TEST_COMPLETED) : 0u);
         rec.reserved0 = 0u;
         if (out.write(reinterpret_cast<const char*>(&rec), static_cast<qint64>(sizeof(rec))) !=
             static_cast<qint64>(sizeof(rec))) {
@@ -148,6 +148,17 @@ std::optional<MpiReplayTrace> MpiDeterministicReplay::loadTrace(const QString& f
     if (hdr.rank < 0 || hdr.rank >= kMaxReplaySingleHostRanks ||
         hdr.event_count > GRIDLOCK_MPI_REPLAY_MAX_EVENTS) {
         if (errorOut) *errorOut = QStringLiteral("Replay trace header out of single-host bounds");
+        return std::nullopt;
+    }
+    const qint64 expectedSize =
+        static_cast<qint64>(sizeof(hdr)) +
+        static_cast<qint64>(hdr.event_count) * static_cast<qint64>(sizeof(gridlock_mpi_replay_event_t));
+    if (in.size() != expectedSize) {
+        if (errorOut) {
+            *errorOut = QStringLiteral("Replay trace size mismatch (expected %1 bytes, got %2)")
+                            .arg(expectedSize)
+                            .arg(in.size());
+        }
         return std::nullopt;
     }
 

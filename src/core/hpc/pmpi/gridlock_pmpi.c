@@ -594,6 +594,7 @@ int MPI_Finalize(void) {
 }
 
 __attribute__((destructor)) static void gridlock_pmpi_fini(void) {
+  gridlock_pmpi_replay_finalize();
   gridlock_pmpi_lock();
   gridlock_pmpi_rank_shm_t* shm = __atomic_exchange_n(&g_shm, NULL, __ATOMIC_ACQ_REL);
   gridlock_pmpi_unlock();
