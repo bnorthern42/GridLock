@@ -332,8 +332,11 @@ void MainWindow::setupDocks() {
   rackLayout->setSpacing(0);
   auto* rackFilterBar = new QWidget(rackContainer);
   rackFilterBar->setObjectName(QStringLiteral("serverRackFilterBar"));
-  auto* rackFilterLay = new QHBoxLayout(rackFilterBar);
-  rackFilterLay->setContentsMargins(3, 2, 3, 2);
+  auto* rackFilterOuter = new QVBoxLayout(rackFilterBar);
+  rackFilterOuter->setContentsMargins(3, 2, 3, 2);
+  rackFilterOuter->setSpacing(2);
+  auto* rackFilterLay = new QHBoxLayout();
+  rackFilterLay->setContentsMargins(0, 0, 0, 0);
   rackFilterLay->setSpacing(3);
   auto* rackFilterGrp = new QButtonGroup(rackFilterBar);
   rackFilterGrp->setExclusive(true);
@@ -343,7 +346,7 @@ void MainWindow::setupDocks() {
                               const QString& tip, bool checked) {
     auto* b = new QToolButton(rackFilterBar);
     b->setObjectName(objName); b->setText(label); b->setToolTip(tip);
-    b->setCheckable(true); b->setChecked(checked); b->setFixedHeight(20); b->setAutoRaise(false);
+    b->setCheckable(true); b->setChecked(checked); b->setMinimumHeight(commCtrlMinH); b->setAutoRaise(false);
     rackFilterGrp->addButton(b); rackFilterLay->addWidget(b);
     connect(b, &QToolButton::toggled, this, [this, filterKey](bool on) {
       if (on && m_serverRackView) m_serverRackView->setStateFilter(filterKey);
@@ -353,6 +356,14 @@ void MainWindow::setupDocks() {
   addRackFilterBtn(QStringLiteral("Deadlock"), QStringLiteral("serverRackFilterDeadlockBtn"), QStringLiteral("deadlock"), QStringLiteral("Show deadlocked or diverged ranks"), false);
   addRackFilterBtn(QStringLiteral("Stopped"), QStringLiteral("serverRackFilterStoppedBtn"), QStringLiteral("stopped"), QStringLiteral("Show paused / breakpoint-stopped ranks"), false);
   addRackFilterBtn(QStringLiteral("Running"), QStringLiteral("serverRackFilterRunningBtn"), QStringLiteral("running"), QStringLiteral("Show actively running ranks"), false);
+  rackFilterLay->addStretch(1);
+  rackFilterOuter->addLayout(rackFilterLay);
+
+  auto* rackCommRow = new QHBoxLayout();
+  rackCommRow->setContentsMargins(0, 0, 0, 0);
+  rackCommRow->setSpacing(4);
+  auto* rackCommLabel = new QLabel(tr("Comm:"), rackFilterBar);
+  rackCommLabel->setObjectName(QStringLiteral("serverRackCommFilterLabel"));
   m_serverRackCommCombo = new QComboBox(rackFilterBar);
   m_serverRackCommCombo->setObjectName(QStringLiteral("serverRackCommFilterCombo"));
   m_serverRackCommCombo->setToolTip(tr("Filter Server Rack ranks by MPI communicator and show Cartesian topology"));
@@ -364,7 +375,9 @@ void MainWindow::setupDocks() {
     if (!m_serverRackCommCombo || idx < 0) return;
     applyServerRackCommunicatorFilter(m_serverRackCommCombo->itemData(idx).toString());
   });
-  rackFilterLay->addWidget(m_serverRackCommCombo, 1);
+  rackCommRow->addWidget(rackCommLabel);
+  rackCommRow->addWidget(m_serverRackCommCombo, 1);
+  rackFilterOuter->addLayout(rackCommRow);
   rackLayout->addWidget(rackFilterBar);
   rackLayout->addWidget(m_serverRackView, 1);
   m_serverRackCartGrid = new MpiCartesianGridWidget(rackContainer);

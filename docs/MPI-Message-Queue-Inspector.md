@@ -1,12 +1,23 @@
-# MPI Message Queue (`MPIR` / `mqs_`) Inspector (`v0.14.1`)
+# MPI Message Queue (`MPIR` / `mqs_`) & Derived `MPI_Datatype` Inspector
 
-GridLock's **MPI Message Queue Inspector** (`MpirMessageQueueAdapter` + `MpiMessageQueueWidget`) diagnoses point-to-point stalls, tag mismatches, off-by-one partner ranks, and unexpected message backlogs using the standard **`MPIR` / `mqs_`** debugger queue interface (`libompi_dbg_msgq.so` for OpenMPI and `libtvmpich.so` for MPICH/MVAPICH/Intel MPI), alongside GridLock's optional `libgridlock_pmpi.so` shared-memory sidecar.
+GridLock's **MPI Message Queue Inspector** (`MpirMessageQueueAdapter` + `MpiDatatypeRegistry` + `MpiMessageQueueWidget`) diagnoses point-to-point stalls, tag mismatches, off-by-one partner ranks, derived `MPI_Datatype` signature mismatches, and unexpected message backlogs using the standard **`MPIR` / `mqs_`** debugger queue interface (`libompi_dbg_msgq.so` for OpenMPI and `libtvmpich.so` for MPICH/MVAPICH/Intel MPI), alongside GridLock's optional `libgridlock_pmpi.so` shared-memory sidecar.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/mpi_message_queue_inspector-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="screenshots/mpi_message_queue_inspector-light.png">
-  <img alt="MPI Message Queue Inspector showing posted receives, pending sends, unexpected messages, and tag mismatch diagnostics" src="screenshots/mpi_message_queue_inspector-dark.png">
+  <img alt="MPI Message Queue Inspector showing posted receives, pending sends, unexpected messages, derived datatype payload previews, and mismatch diagnostics" src="screenshots/mpi_message_queue_inspector-dark.png">
 </picture>
+
+---
+
+## Derived `MPI_Datatype` Payload Decoding & Signature Validation
+
+When the optional `libgridlock_pmpi.so` sidecar is active, GridLock tracks custom datatypes constructed via `MPI_Type_contiguous`, `MPI_Type_vector`, `MPI_Type_indexed`, `MPI_Type_create_struct`, `MPI_Type_create_subarray`, `MPI_Type_commit`, and `MPI_Type_free` (`MpiDatatypeRegistry`):
+
+1. **Leading Element Payload Previews (`DATATYPE / PREVIEW`):**
+   * On `MPI_Send` / `MPI_Isend`, the interposer captures up to 64 bounds-checked leading bytes (copying only provably contiguous fields/blocks without reading across unallocated holes) and decodes leading values directly in column 9 of **Unified & Requests** — for example, `vector(2,2,4,f64): [1.5, 2.25, 3.75, 4]` or `struct{i32,f64}: [{i32=42, f64=3.125}]`.
+2. **Sender vs. Receiver Type-Signature Validation (`DATATYPE MISMATCH`):**
+   * `MpiQueueAnalyzer` recursively flattens nested derived signatures into canonical primitive scalar type-maps (with nesting-depth and overflow guards) so structurally equivalent transfers (`vector(2,2,4,f64)` x1 -> `f64` x4 or `contiguous(4,f64)` x1) validate cleanly while incompatible signatures (`struct{i32,f64}` x1 -> `f64` x2) or receive-buffer truncations highlight both endpoints in crimson (`DATATYPE MISMATCH`).
 
 ---
 
@@ -26,7 +37,7 @@ Open **MPI Diagnostics** (`Alt+5`) and select the **MPI Message Queues** sub-vie
 
 | Tab | Columns | What to Look For |
 | :--- | :--- | :--- |
-| **Unified & Requests** | `Rank`, `Peer`, `Direction`, `Tag`, `Bytes`, `Request`, `Callsite`, `Status` | Combined view of queues, open `MPI_Request` handles (`MPI_Isend`/`MPI_Irecv`), and automated mismatch/orphan diagnostics. |
+| **Unified & Requests** | `Rank`, `Peer`, `Direction`, `Tag`, `Bytes`, `Request`, `Callsite`, `Status`, `Datatype / Preview` | Combined view of queues, decoded leading payload elements for predefined & derived `MPI_Datatype`s, open `MPI_Request` handles (`MPI_Isend`/`MPI_Irecv`), and automated tag/partner/datatype mismatch & orphan diagnostics. |
 | **Posted Receives** | `Rank`, `Comm`, `Source`, `Tag`, `Buffer Addr`, `Bytes`, `Status` | Receives waiting for an incoming matching send (`MPI_Irecv` / `MPI_Recv`). |
 | **Pending Sends** | `Rank`, `Comm`, `Dest`, `Tag`, `Buffer Addr`, `Bytes`, `Status` | Outgoing sends blocked waiting for receiver handshake or buffer completion. |
 | **Unexpected Messages** | `Rank`, `Comm`, `Source`, `Tag`, `Buffer Addr`, `Bytes`, `Age / Match Hint` | Messages that arrived at a rank without a matching posted receive—the most common root cause of point-to-point deadlocks and tag mismatches. |

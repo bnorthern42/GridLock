@@ -135,37 +135,135 @@ inline bool captureStandaloneDialogsAndTools(MainWindow* mw, const QDir& dir, co
                .save(outPath(QStringLiteral("tool_rail_mpi_diagnostics")), "PNG", 88)) return false;
     }
 
-    // 3. MPI Collective Alignment Matrix (spotlight).
+    // Temporarily give the bottom MPI Diagnostics panel generous height so header, tables, and
+    // semantic/datatype columns render cleanly without vertical clipping.
+    QSplitter* mainVSplit = mw->findChild<QSplitter*>(QStringLiteral("MainVerticalSplitter"));
+    const QList<int> savedVSizes = mainVSplit ? mainVSplit->sizes() : QList<int>{};
+    if (mainVSplit && savedVSizes.size() >= 2) {
+      const int totalH = savedVSizes.at(0) + savedVSizes.at(1);
+      const int botH = (std::min)(420, (std::max)(360, totalH / 2));
+      mainVSplit->setSizes({(std::max)(260, totalH - botH), botH});
+      QApplication::processEvents();
+    }
+
+    // 3. MPI Collective Alignment Matrix + Semantic Validation & Late-Rank Skew (spotlight).
     if (auto* alignW = mpiDiag->collectiveAlignmentWidget()) {
       gridlock::core::CollectiveAlignmentGroup g0;
       g0.callerLocation = QStringLiteral("collective_mismatch.cpp:28");
       g0.callerFile = QStringLiteral("tutorial/collective_mismatch.cpp");
-      g0.callerLine = 28; g0.collective = QStringLiteral("MPI_Bcast"); g0.ranks = {0, 1, 2}; g0.status = QStringLiteral("MISMATCH");
+      g0.callerLine = 28;
+      g0.collective = QStringLiteral("MPI_Bcast");
+      g0.ranks = {0, 1, 2};
+      g0.rankSetLabel = QStringLiteral("0-2");
+      g0.status = QStringLiteral("MISMATCH: SPLIT COLLECTIVES");
+      g0.isMismatch = true;
       gridlock::core::CollectiveAlignmentGroup g1;
       g1.callerLocation = QStringLiteral("collective_mismatch.cpp:35");
       g1.callerFile = QStringLiteral("tutorial/collective_mismatch.cpp");
-      g1.callerLine = 35; g1.collective = QStringLiteral("MPI_Reduce"); g1.ranks = {3}; g1.status = QStringLiteral("MISMATCH");
+      g1.callerLine = 35;
+      g1.collective = QStringLiteral("MPI_Reduce");
+      g1.ranks = {3};
+      g1.rankSetLabel = QStringLiteral("3");
+      g1.status = QStringLiteral("MISMATCH: SPLIT COLLECTIVES");
+      g1.isMismatch = true;
       alignW->updateGroups({g0, g1}, true);
+
+      using namespace gridlock::core::mpi;
+      QVector<MpiCollectiveSemanticFinding> findings;
+      MpiCollectiveSemanticFinding fOp;
+      fOp.kind = MpiCollectiveIssueKind::OpMismatch;
+      fOp.isError = true;
+      fOp.communicator = QStringLiteral("MPI_COMM_WORLD");
+      fOp.primitive = QStringLiteral("MPI_Allreduce");
+      fOp.involvedRanks = {0, 1, 2, 3};
+      fOp.summary = QStringLiteral("MPI_Op mismatch in MPI_Allreduce on MPI_COMM_WORLD (R0-R2=MPI_SUM vs R3=MPI_MAX)");
+      findings.append(fOp);
+
+      MpiCollectiveSemanticFinding fNbc;
+      fNbc.kind = MpiCollectiveIssueKind::NonBlockingOrderMismatch;
+      fNbc.isError = true;
+      fNbc.communicator = QStringLiteral("MPI_COMM_WORLD");
+      fNbc.primitive = QStringLiteral("MPI_Ibcast");
+      fNbc.involvedRanks = {0, 1, 2, 3};
+      fNbc.summary = QStringLiteral("Non-blocking order mismatch at seq #2: R0-R2=MPI_Ibcast vs R3=MPI_Iallreduce");
+      findings.append(fNbc);
+
+      MpiCollectiveSemanticFinding fSkew;
+      fSkew.kind = MpiCollectiveIssueKind::ArrivalSkew;
+      fSkew.isError = false;
+      fSkew.communicator = QStringLiteral("MPI_COMM_WORLD");
+      fSkew.primitive = QStringLiteral("MPI_Allreduce");
+      fSkew.involvedRanks = {3};
+      fSkew.summary = QStringLiteral("Late Rank 3 (+34.8 ms skew) in MPI_Allreduce");
+      findings.append(fSkew);
+
+      MpiLateRankInfo late;
+      late.rank = 3;
+      late.communicator = QStringLiteral("MPI_COMM_WORLD");
+      late.primitive = QStringLiteral("MPI_Allreduce");
+      late.skewMs = 34.8;
+      late.callsiteFile = QStringLiteral("tutorial/collective_mismatch.cpp");
+      late.callsiteLine = 35;
+      alignW->updateSemanticValidation(findings, late);
     }
     mpiDiag->setActiveSubView(MpiDiagnosticsWidget::DiagnosticsSubView::CollectiveAlignment);
     if (!saveSpotlight(QStringLiteral("mpi_collective_queue_inspector"), mpiDiag, 6)) return false;
 
-    // 4. MPI Message Queue (MPIR / mqs_) Inspector (spotlight).
+    // 4. MPI Message Queue (MPIR / mqs_ + Derived Datatype Payload Preview) Inspector (spotlight).
     if (auto* mqW = mpiDiag->messageQueueWidget()) {
       gridlock::core::MpiQueueSnapshot snap;
-      snap.postedReceives.push_back(gridlock::core::MpiQueueEntry::makePostedReceive(
-          0, 3, 100, 65536, QStringLiteral("MPI_COMM_WORLD"), 0x7fff2010ULL, QStringLiteral("halo_exchange.cpp"), 54));
-      snap.postedReceives.push_back(gridlock::core::MpiQueueEntry::makePostedReceive(
-          1, 0, 101, 65536, QStringLiteral("MPI_COMM_WORLD"), 0x7fff2020ULL, QStringLiteral("halo_exchange.cpp"), 54));
-      snap.activeSends.push_back(gridlock::core::MpiQueueEntry::makeActiveSend(
-          0, 1, 100, 65536, QStringLiteral("MPI_COMM_WORLD"), 0x7fff3010ULL, QStringLiteral("halo_exchange.cpp"), 42));
-      snap.unexpectedMessages.push_back(gridlock::core::MpiQueueEntry::makeUnexpected(
-          1, 0, 100, 65536, QStringLiteral("MPI_COMM_WORLD"), 0x7fff3010ULL, QStringLiteral("halo_exchange.cpp"), 42));
+      auto pr0 = gridlock::core::MpiQueueEntry::makePostedReceive(
+          0, 3, 100, 32, QStringLiteral("MPI_COMM_WORLD"), 0x7fff2010ULL, QStringLiteral("halo_exchange.cpp"), 54);
+      pr0.datatypeSignature = QStringLiteral("f64");
+      pr0.elementCount = 4;
+      snap.postedReceives.push_back(pr0);
+
+      auto pr1 = gridlock::core::MpiQueueEntry::makePostedReceive(
+          1, 0, 101, 16, QStringLiteral("MPI_COMM_WORLD"), 0x7fff2020ULL, QStringLiteral("halo_exchange.cpp"), 54);
+      pr1.datatypeSignature = QStringLiteral("f64");
+      pr1.elementCount = 2;
+      pr1.status = QStringLiteral("DATATYPE MISMATCH");
+      pr1.hasIssue = true;
+      snap.postedReceives.push_back(pr1);
+
+      auto s0 = gridlock::core::MpiQueueEntry::makeActiveSend(
+          0, 1, 100, 16, QStringLiteral("MPI_COMM_WORLD"), 0x7fff3010ULL, QStringLiteral("halo_exchange.cpp"), 42);
+      s0.datatypeSignature = QStringLiteral("struct{i32,f64}");
+      s0.elementCount = 1;
+      s0.payloadPreview = QStringLiteral("[{i32=42, f64=3.125}]");
+      s0.status = QStringLiteral("DATATYPE MISMATCH");
+      s0.hasIssue = true;
+      snap.activeSends.push_back(s0);
+
+      auto s1 = gridlock::core::MpiQueueEntry::makeActiveSend(
+          3, 0, 100, 32, QStringLiteral("MPI_COMM_WORLD"), 0x7fff3040ULL, QStringLiteral("halo_exchange.cpp"), 46);
+      s1.datatypeSignature = QStringLiteral("vector(2,2,4,f64)");
+      s1.elementCount = 1;
+      s1.payloadPreview = QStringLiteral("[1.5, 2.25, 3.75, 4]");
+      snap.activeSends.push_back(s1);
+
+      auto ux = gridlock::core::MpiQueueEntry::makeUnexpected(
+          1, 0, 100, 16, QStringLiteral("MPI_COMM_WORLD"), 0x7fff3010ULL, QStringLiteral("halo_exchange.cpp"), 42);
+      ux.datatypeSignature = QStringLiteral("struct{i32,f64}");
+      ux.elementCount = 1;
+      ux.payloadPreview = QStringLiteral("[{i32=42, f64=3.125}]");
+      ux.hasIssue = true;
+      ux.status = QStringLiteral("TAG MISMATCH (got 100, posted 101)");
+      snap.unexpectedMessages.push_back(ux);
+
       gridlock::core::MpiOpenRequestEntry req;
-      req.rank = 0; req.peer = 1; req.tag = 100; req.bytes = 65536;
+      req.rank = 0; req.peer = 1; req.tag = 100; req.bytes = 16;
       req.requestPtr = 0x7fff3010ULL; req.callsiteFile = QStringLiteral("halo_exchange.cpp"); req.callsiteLine = 42;
-      req.status = QStringLiteral("PENDING");
+      req.status = QStringLiteral("ACTIVE");
       snap.openRequests.push_back(req);
+
+      gridlock::core::MpiQueueDiagnostic dType;
+      dType.kind = gridlock::core::MpiQueueDiagnosticKind::DatatypeMismatch;
+      dType.rank = 1; dType.peer = 0; dType.callsiteFile = QStringLiteral("halo_exchange.cpp"); dType.callsiteLine = 54;
+      dType.status = QStringLiteral("DATATYPE MISMATCH");
+      dType.summary = QStringLiteral("Datatype Mismatch R0 -> R1: sender struct{i32,f64} x1 vs receiver f64 x2");
+      snap.diagnostics.push_back(dType);
+
       gridlock::core::MpiQueueDiagnostic diag;
       diag.kind = gridlock::core::MpiQueueDiagnosticKind::TagMismatch;
       diag.rank = 1; diag.peer = 0; diag.expectedTag = 101; diag.actualTag = 100;
@@ -176,6 +274,10 @@ inline bool captureStandaloneDialogsAndTools(MainWindow* mw, const QDir& dir, co
       mqW->updateSnapshot(snap);
       mpiDiag->setActiveSubView(MpiDiagnosticsWidget::DiagnosticsSubView::MessageQueues);
       if (!saveSpotlight(QStringLiteral("mpi_message_queue_inspector"), mpiDiag, 6)) return false;
+    }
+    if (mainVSplit && !savedVSizes.isEmpty()) {
+      mainVSplit->setSizes(savedVSizes);
+      QApplication::processEvents();
     }
   }
 
