@@ -580,7 +580,7 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
         if (act->parent() == viewMenu) delete act;
       }
     }
-    for (const char* subObj : {"menuViewToolbars", "menuViewBottomPanels", "menuViewDocks"}) {
+    for (const char* subObj : {"menuViewToolbars", "menuViewDocks"}) {
       if (auto* oldSub = viewMenu->findChild<QMenu*>(QString::fromLatin1(subObj), Qt::FindDirectChildrenOnly)) {
         delete oldSub;
       }
@@ -623,64 +623,7 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
     });
     resetTbAct->setObjectName(QStringLiteral("actionResetToolbars"));
 
-    QMenu* bottomPanelsMenu = viewMenu->addMenu(tr("Bottom &Panels"));
-    bottomPanelsMenu->setObjectName(QStringLiteral("menuViewBottomPanels"));
-    connect(bottomPanelsMenu, &QMenu::aboutToShow, this, &MainWindow::syncViewMenuCheckStates, Qt::UniqueConnection);
-    if (m_bottomTabs) {
-      const QList<std::pair<QString, QString>> panelMnemonicLabels = {
-          {QStringLiteral("Build"), tr("&Build")},
-          {QStringLiteral("Program Output"), tr("Program &Output")},
-          {QStringLiteral("Find in Files"), tr("&Find in Files")},
-          {QStringLiteral("GDB Console"), tr("&GDB Console")},
-          {QStringLiteral("Memory View"), tr("&Memory View")},
-          {QStringLiteral("Evaluator"), tr("&Evaluator")},
-          {QStringLiteral("MPI Diagnostics"), tr("MPI &Diagnostics")},
-          {QStringLiteral("OpenMP Inspector"), tr("Open&MP Inspector")},
-          {QStringLiteral("Package Manager"), tr("&Package Manager")},
-          {QStringLiteral("Terminal"), tr("&Terminal")},
-          {QStringLiteral("Reference Manual"), tr("&Reference Manual")},
-      };
-      for (int i = 0; i < m_bottomTabs->count(); ++i) {
-        QWidget* page = m_bottomTabs->widget(i);
-        if (!page) continue;
-        QString label = m_bottomTabs->tabText(i).trimmed();
-        for (const auto& [base, withMnem] : panelMnemonicLabels) {
-          if (label.startsWith(base, Qt::CaseInsensitive)) {
-            label = withMnem;
-            break;
-          }
-        }
-        const QString targetObjName = effectiveTabObjectName(page);
-        auto isTabActiveFn = [this, targetObjName]() -> bool {
-          auto* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"));
-          if (targetObjName.isEmpty() || !m_bottomTabs || !bottomContainer || !bottomContainer->isVisible()) {
-            return false;
-          }
-          return effectiveTabObjectName(m_bottomTabs->currentWidget()) == targetObjName;
-        };
-        QAction* pAct = bottomPanelsMenu->addAction(label);
-        pAct->setCheckable(true);
-        pAct->setChecked(isTabActiveFn());
-        if (!targetObjName.isEmpty()) {
-          pAct->setObjectName(QStringLiteral("actionPanel") + targetObjName);
-        }
-        connect(pAct, &QAction::triggered, this, [this, targetObjName](bool checked) {
-          auto* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"));
-          if (checked) {
-            if (QWidget* realPage = materializeBottomTabByName(targetObjName)) {
-              activateBottomTab(realPage);
-            }
-          } else if (bottomContainer && m_bottomTabs &&
-                     effectiveTabObjectName(m_bottomTabs->currentWidget()) == targetObjName) {
-            bottomContainer->setVisible(false);
-          }
-          syncViewMenuCheckStates();
-        });
-        m_viewMenuCheckBindings.append({QPointer<QAction>(pAct), std::move(isTabActiveFn)});
-      }
-    }
-
-    QMenu* docksMenu = viewMenu->addMenu(tr("&Docks"));
+    QMenu* docksMenu = viewMenu->addMenu(tr("&Docks && Panels"));
     docksMenu->setObjectName(QStringLiteral("menuViewDocks"));
 
     viewMenu->addSeparator();

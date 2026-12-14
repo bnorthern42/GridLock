@@ -9,6 +9,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "../widgets/LazyWidgetHost.hpp"
 #include "../docks/ExecutionControlDock.hpp"
 #include "../views/memory/RegisterView.hpp"
 #include "../../core/plugins/loader/PluginManager.hpp"
@@ -195,6 +196,13 @@ void MainWindow::harmonizeBottomConsoleTabs() {
             btn->setIconSize(QSize(16, 16));
             btn->setToolTip(QString::fromLatin1(sp.tip));
             connect(btn, &QToolButton::clicked, this, [this, groupId]() {
+                if (m_bottomTabs) {
+                    for (int i = 0; i < m_bottomTabs->count(); ++i) {
+                        if (bottomToolGroupForTabIndex(i) == groupId) {
+                            m_hiddenBottomTabs.remove(effectiveTabObjectName(m_bottomTabs->widget(i)));
+                        }
+                    }
+                }
                 if (auto* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"))) {
                     bottomContainer->setVisible(true);
                 }

@@ -665,16 +665,38 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
         };
         std::function<void(QMenu*, const QString&)> walk = [&](QMenu* menu, const QString& pfx) {
             if (!menu) return;
-            for (QAction* act : menu->actions()) {
-                if (!act || act->isSeparator() || !act->isVisible()) continue;
+            auto registerLeafAction = [&](QAction* act) {
+                if (!act || act->isSeparator() || !act->isVisible() || act->menu() != nullptr) return;
                 const QString t = cleanLabel(act->text());
-                if (t.isEmpty() || t.startsWith(QStringLiteral("(No "))) continue;
-                if (QMenu* sub = act->menu()) { walk(sub, pfx + QStringLiteral(" -> ") + t); continue; }
+                if (t.isEmpty() || t.startsWith(QStringLiteral("(No "))) return;
                 const QString tip = act->toolTip().trimmed();
                 const QPointer<QAction> actGuard(act);
                 regAct(QStringLiteral("%1: %2").arg(pfx.section(QStringLiteral(" -> "), -1), t),
                        (!tip.isEmpty() && tip != t) ? tip : (QStringLiteral("Menu -> ") + pfx),
                        badgeForAction(act), [actGuard]() { if (actGuard) actGuard->trigger(); });
+            };
+            bool hasWidgetAction = false;
+            for (QAction* act : menu->actions()) {
+                if (!act || act->isSeparator() || !act->isVisible()) continue;
+                if (QMenu* sub = act->menu()) {
+                    const QString t = cleanLabel(act->text());
+                    if (!t.isEmpty() && !t.startsWith(QStringLiteral("(No "))) {
+                        walk(sub, pfx + QStringLiteral(" -> ") + t);
+                    }
+                    continue;
+                }
+                if (act->inherits("QWidgetAction")) {
+                    hasWidgetAction = true;
+                    continue;
+                }
+                registerLeafAction(act);
+            }
+            if (hasWidgetAction) {
+                for (QAction* childAct : menu->findChildren<QAction*>(QString(), Qt::FindDirectChildrenOnly)) {
+                    if (childAct && !childAct->inherits("QWidgetAction")) {
+                        registerLeafAction(childAct);
+                    }
+                }
             }
         };
         for (QAction* top : mb->actions()) if (top && top->menu()) walk(top->menu(), cleanLabel(top->menu()->title()));

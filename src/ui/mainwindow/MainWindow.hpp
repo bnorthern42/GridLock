@@ -448,8 +448,12 @@ public:
     void syncDockHeaderVisibility();
     void populateDocksAndPanelsMenu(QMenu* docksMenu);
     void refreshDockPanelMenuIcons();
-    /** @brief Synchronizes live checked states across View, View -> Bottom Panels, and View -> Docks & Panels. */
+    /** @brief Synchronizes live checked states across View and View -> Docks & Panels. */
     void syncViewMenuCheckStates();
+    /** @brief Returns true when the bottom-workspace tab with @p targetObjName is currently visible. */
+    [[nodiscard]] bool isBottomTabCurrentlyShown(const QString& targetObjName) const;
+    /** @brief Shows or hides a single bottom-workspace tab without collapsing other open bottom tabs. */
+    void setBottomTabVisibleByName(const QString& targetObjName, const QString& group, bool visible);
     /** @brief Dispatches a debug command through the coordinator. */
     void executeCommand(std::unique_ptr<gridlock::core::commands::IDebugCommand> cmd);
     /** @brief Attaches a backend coordinator instance. */
@@ -906,6 +910,8 @@ private:
         std::function<bool()> isChecked;
     };
     QVector<ViewMenuCheckBinding> m_viewMenuCheckBindings;
+    QSet<QString> m_hiddenBottomTabs;
+    QPointer<QWidget> m_docksAndPanelsGrid;
     QString m_constructedThemeSignature;
     QString m_appliedThemeSignature;
 };

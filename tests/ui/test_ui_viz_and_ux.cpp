@@ -665,7 +665,8 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
     QVERIFY(seekBar && seekBar->placeholderText() == QStringLiteral("Go to Address / Symbol (Ctrl+G)"));
     auto* viewDocksMenu = mw.findChild<QMenu*>(QStringLiteral("menuViewDocks"));
     auto* viewBottomPanelsMenu = mw.findChild<QMenu*>(QStringLiteral("menuViewBottomPanels"));
-    QVERIFY(viewDocksMenu && !viewDocksMenu->actions().isEmpty() && viewBottomPanelsMenu && viewBottomPanelsMenu->actions().size() >= 8);
+    QVERIFY(viewDocksMenu != nullptr && !viewDocksMenu->actions().isEmpty());
+    QVERIFY2(viewBottomPanelsMenu == nullptr, "Bottom Panels submenu must be merged into Docks & Panels");
     {
         gridlock::ui::CommandPaletteDialog cp(&mw);
         cp.populateFromMainWindow(&mw);
