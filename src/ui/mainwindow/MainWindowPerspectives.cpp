@@ -729,6 +729,7 @@ void MainWindow::propagateThemeToAllWidgets() {
                                         .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex));
   }
   refreshBottomRailIcons();
+  refreshDockPanelMenuIcons();
   if (auto* launchPanel = findChild<QWidget*>(QStringLiteral("toolbarLaunchOptionsPanel"))) {
     launchPanel->setStyleSheet(QStringLiteral(
         "QWidget#toolbarLaunchOptionsPanel, QWidget#toolbarLaunchOptionsPanel QLabel, "

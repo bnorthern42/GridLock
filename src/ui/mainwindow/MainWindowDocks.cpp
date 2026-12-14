@@ -496,6 +496,7 @@ void MainWindow::resetDefaultWindowLayout() {
   if (m_projectExplorerWidget && !isDockFloating(m_projectExplorerWidget)) {
     resizeDocks({m_projectExplorerWidget}, {230}, Qt::Horizontal);
   }
+  setOpenMpInspectorDockVisible(false);
   syncDockHeaderVisibility();
 }
 

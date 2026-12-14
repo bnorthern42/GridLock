@@ -423,6 +423,8 @@ public:
     QWidget* setupDockTitleBar(QDockWidget* dock, const QString& titleText);
     /** @brief Hides redundant `#customDockHeader` title bars on tabified dock groups and restores them when standalone or floating. */
     void syncDockHeaderVisibility();
+    void populateDocksAndPanelsMenu(QMenu* docksMenu);
+    void refreshDockPanelMenuIcons();
     /** @brief Dispatches a debug command through the coordinator. */
     void executeCommand(std::unique_ptr<gridlock::core::commands::IDebugCommand> cmd);
     /** @brief Attaches a backend coordinator instance. */
@@ -574,8 +576,12 @@ public slots:
     void openStructLayoutInspector(const QString& initialStruct = QString());
     /** @brief Opens or raises the hidden UI Control Showcase inspection dialog. */
     void openUiControlShowcase();
-    /** @brief Activates the bottom OpenMP Logical Region, Task, and Barrier Inspector tab. */
+    /** @brief Activates the OpenMP Inspector dock (user-driven toggle, hidden by default on fresh startup). */
     void openOpenMpInspector();
+    /** @brief Explicitly shows or hides the dedicated OpenMP Inspector dock and persists visibility. */
+    void setOpenMpInspectorDockVisible(bool visible);
+    /** @brief Reveals core debugging and active-session panels without runtime auto-detection hooks. */
+    void showActiveSessionPanels();
     /** @brief Opens or raises the Signal Disposition Matrix & Catchpoints dialog (Ctrl+Alt+S). */
     void openSignalsAndCatchpoints();
     /** @brief Opens or raises the Copy-on-Write Process Checkpoints dialog (Ctrl+Alt+K). */
@@ -681,6 +687,7 @@ private:
     CallStackDockWidget* m_callStackDockWidget = nullptr; BreakpointsDockWidget* m_breakpointsDockWidget = nullptr;
     ExecutionControlDock* m_executionControlDock = nullptr;
     MpiDiagnosticsWidget* m_mpiDiagnosticsWidget = nullptr;
+    QDockWidget* m_openMpInspectorDock = nullptr;
     OpenMpInspectorWidget* m_openMpInspectorWidget = nullptr;
     gridlock::core::mpi::MpiCommunicatorRegistry* m_commRegistry = nullptr;
     QComboBox* m_serverRackCommCombo = nullptr;

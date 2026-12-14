@@ -204,6 +204,9 @@ private slots:
 
     /** @brief Verifies derived MPI_Datatype payload preview column, datatype mismatch highlighting, collective semantic validation, and Jump to Late Rank action. */
     void testMpiDatatypePreviewAndCollectiveValidation();
+
+    /** @brief Verifies ParaView-style icon Docks & Panels submenu, hidden-by-default OpenMP dock toggle, 4 OpenMP sub-tabs, and zero-clipping alert/DAG metrics. */
+    void testViewDocksPanelsIconsAndOpenMpSubTabs();
 };
 
 namespace gridlock::tests {

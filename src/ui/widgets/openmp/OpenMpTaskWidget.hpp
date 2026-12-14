@@ -68,6 +68,7 @@ public:
     void refreshLayout();
     uint64_t selectedTaskId() const { return m_selectedTaskId; }
     int renderedNodeCount() const { return m_nodeRects.size(); }
+    double minRenderedNodeHeight() const;
 
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;

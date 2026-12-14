@@ -544,14 +544,27 @@ inline bool captureStandaloneDialogsAndTools(MainWindow* mw, const QDir& dir, co
           makeDemoFrame(4, QStringLiteral("stencil_omp"), QStringLiteral("tutorial/stencil_omp.f90"), 20, 0x401000ULL)}, 0);
       csDock->setCollapseOpenMpRuntimeFrames(true);
     }
-    if (auto* ompUi = mw->findChild<OpenMpInspectorWidget*>()) {
+    if (auto* ompUi = mw->openMpInspectorWidget()) {
+      using gridlock::core::hpc::OmpLockKind;
+      using gridlock::core::hpc::OmpLockRecord;
+      OmpLockRecord lkA;
+      lkA.lockId = QStringLiteral("0x7f1000"); lkA.displayName = QStringLiteral("omp_lock_t halo_lock");
+      lkA.kind = OmpLockKind::Lock; lkA.ownerThreadId = 1; lkA.waitingThreadIds = {2};
+      OmpLockRecord lkB;
+      lkB.lockId = QStringLiteral("0x7f1040"); lkB.displayName = QStringLiteral("omp_lock_t flux_lock");
+      lkB.kind = OmpLockKind::Lock; lkB.ownerThreadId = 2; lkB.waitingThreadIds = {1};
       ompUi->displaySnapshot(snap);
       ompUi->setAffinityReport(demoAff);
+      ompUi->setOpenMpLocks({lkA, lkB});
+      if (auto* tabs = ompUi->tabWidget()) tabs->setCurrentIndex(0);
     }
-    if (auto* mpiDiag = mw->findChild<MpiDiagnosticsWidget*>()) {
-      if (auto* tabs = mw->findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs"))) tabs->setCurrentWidget(mpiDiag);
-      mpiDiag->setActiveSubView(MpiDiagnosticsWidget::DiagnosticsSubView::OpenMpInspector);
-      if (!saveSpotlight(QStringLiteral("openmp_ompd_inspector"), mpiDiag, 6)) return false;
+    if (auto* ompDock = mw->findChild<QDockWidget*>(QStringLiteral("OpenMpInspectorDock"))) {
+      mw->setOpenMpInspectorDockVisible(true);
+      mw->resizeDocks({ompDock}, {340}, Qt::Vertical);
+      QApplication::processEvents();
+      if (!saveSpotlight(QStringLiteral("openmp-inspector"), ompDock, 6)) return false;
+      if (!saveSpotlight(QStringLiteral("openmp_ompd_inspector"), ompDock, 6)) return false;
+      mw->setOpenMpInspectorDockVisible(false);
     }
     if (auto* tabMgr = mw->editorTabManager(); tabMgr && !deadlockSrc.isEmpty()) {
       tabMgr->clearAllTabs();

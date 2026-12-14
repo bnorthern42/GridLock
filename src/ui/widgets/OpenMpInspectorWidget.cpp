@@ -27,7 +27,9 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QSignalBlocker>
-#include <QSplitter>
+#include <QSizePolicy>
+#include <QTabBar>
+#include <QTabWidget>
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QTreeWidget>
@@ -112,30 +114,38 @@ void OpenMpInspectorWidget::setupUi() {
     m_deadlockBanner = new QFrame(this);
     m_deadlockBanner->setObjectName(QStringLiteral("openMpDeadlockBanner"));
     m_deadlockBanner->setFrameShape(QFrame::NoFrame);
+    m_deadlockBanner->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
     auto* dlLay = new QHBoxLayout(m_deadlockBanner);
-    dlLay->setContentsMargins(8, 3, 8, 3);
-    dlLay->setSpacing(8);
+    dlLay->setContentsMargins(10, 5, 10, 5);
+    dlLay->setSpacing(10);
     m_deadlockBannerLabel = new QLabel(m_deadlockBanner);
     m_deadlockBannerLabel->setObjectName(QStringLiteral("openMpDeadlockBannerLabel"));
     m_deadlockBannerLabel->setWordWrap(true);
+    m_deadlockBannerLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
     m_deadlockJumpBtn = new QPushButton(tr("Focus Deadlocked Thread"), m_deadlockBanner);
     m_deadlockJumpBtn->setObjectName(QStringLiteral("openMpDeadlockJumpBtn"));
     m_deadlockJumpBtn->setToolTip(tr("Jump debugger context to the primary thread involved in the OpenMP deadlock"));
     dlLay->addWidget(m_deadlockBannerLabel, 1);
-    dlLay->addWidget(m_deadlockJumpBtn, 0);
+    dlLay->addWidget(m_deadlockJumpBtn, 0, Qt::AlignVCenter);
     m_deadlockBanner->setVisible(false);
     rootLayout->addWidget(m_deadlockBanner);
 
-    m_splitter = new QSplitter(Qt::Horizontal, this);
-    m_splitter->setObjectName(QStringLiteral("openMpInspectorSplitter"));
-    m_splitter->setChildrenCollapsible(false);
+    m_tabs = new QTabWidget(this);
+    m_tabs->setObjectName(QStringLiteral("openMpInspectorTabs"));
+    m_tabs->setDocumentMode(true);
+    if (m_tabs->tabBar()) {
+        m_tabs->tabBar()->setUsesScrollButtons(true);
+        m_tabs->tabBar()->setElideMode(Qt::ElideNone);
+        m_tabs->tabBar()->setExpanding(false);
+    }
 
-    m_regionTree = new QTreeWidget(m_splitter);
+    // Tab 1: Teams & Barriers
+    m_regionTree = new QTreeWidget(m_tabs);
     m_regionTree->setObjectName(QStringLiteral("openMpRegionTree"));
     m_regionTree->setColumnCount(5);
     m_regionTree->setHeaderLabels({QStringLiteral("Parallel Region / Nested Team / Thread"),
                                    QStringLiteral("OMP TID / OS TID"),
-                                   QStringLiteral("Barrier / State"),
+                                   QStringLiteral("Barrier / Lock State"),
                                    QStringLiteral("Location"),
                                    QStringLiteral("CPU / NUMA")});
     m_regionTree->setFrameShape(QFrame::NoFrame);
@@ -143,26 +153,21 @@ void OpenMpInspectorWidget::setupUi() {
     m_regionTree->setUniformRowHeights(true);
     m_regionTree->setSelectionBehavior(QAbstractItemView::SelectRows);
     QHeaderView* regHdr = m_regionTree->header();
-    regHdr->setMinimumSectionSize(56);
-    regHdr->setStretchLastSection(true);
+    regHdr->setMinimumSectionSize(72);
+    regHdr->setStretchLastSection(false);
     regHdr->setSectionResizeMode(0, QHeaderView::Stretch);
-    regHdr->setSectionResizeMode(1, QHeaderView::Interactive);
-    regHdr->setSectionResizeMode(2, QHeaderView::Interactive);
+    regHdr->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    regHdr->setSectionResizeMode(2, QHeaderView::ResizeToContents);
     regHdr->setSectionResizeMode(3, QHeaderView::Interactive);
-    regHdr->setSectionResizeMode(4, QHeaderView::Interactive);
-    m_regionTree->setColumnWidth(1, 130);
-    m_regionTree->setColumnWidth(2, 130);
-    m_regionTree->setColumnWidth(3, 124);
-    m_regionTree->setColumnWidth(4, 156);
+    regHdr->setSectionResizeMode(4, QHeaderView::ResizeToContents);
+    m_regionTree->setColumnWidth(3, 180);
 
-    m_rightSplitter = new QSplitter(Qt::Vertical, m_splitter);
-    m_rightSplitter->setObjectName(QStringLiteral("openMpRightSplitter"));
-    m_rightSplitter->setChildrenCollapsible(false);
-
-    m_taskWidget = new OpenMpTaskWidget(m_rightSplitter);
+    // Tab 2: Tasks & DAG
+    m_taskWidget = new OpenMpTaskWidget(m_tabs);
     m_taskWidget->setObjectName(QStringLiteral("openMpTaskWidget"));
 
-    m_icvContainer = new QWidget(m_rightSplitter);
+    // Tab 3: ICV Scopes
+    m_icvContainer = new QWidget(m_tabs);
     m_icvContainer->setObjectName(QStringLiteral("openMpIcvContainer"));
     auto* icvLay = new QVBoxLayout(m_icvContainer);
     icvLay->setContentsMargins(0, 0, 0, 0);
@@ -171,8 +176,8 @@ void OpenMpInspectorWidget::setupUi() {
     m_icvHeaderBar = new QWidget(m_icvContainer);
     m_icvHeaderBar->setObjectName(QStringLiteral("openMpIcvHeaderBar"));
     auto* icvHdrLay = new QHBoxLayout(m_icvHeaderBar);
-    icvHdrLay->setContentsMargins(6, 2, 6, 2);
-    icvHdrLay->setSpacing(6);
+    icvHdrLay->setContentsMargins(8, 3, 8, 3);
+    icvHdrLay->setSpacing(8);
 
     auto* icvTitle = new QLabel(tr("ICV SCOPES"), m_icvHeaderBar);
     icvTitle->setObjectName(QStringLiteral("openMpIcvTitleLabel"));
@@ -203,27 +208,67 @@ void OpenMpInspectorWidget::setupUi() {
     m_icvTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_icvTable->verticalHeader()->setVisible(false);
     QHeaderView* icvHdr = m_icvTable->horizontalHeader();
-    icvHdr->setMinimumSectionSize(56);
+    icvHdr->setMinimumSectionSize(64);
     icvHdr->setStretchLastSection(true);
-    icvHdr->setSectionResizeMode(0, QHeaderView::Interactive);
-    icvHdr->setSectionResizeMode(1, QHeaderView::Interactive);
+    icvHdr->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    icvHdr->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     icvHdr->setSectionResizeMode(2, QHeaderView::Interactive);
     icvHdr->setSectionResizeMode(3, QHeaderView::Stretch);
-    m_icvTable->setColumnWidth(0, 74);
-    m_icvTable->setColumnWidth(1, 148);
-    m_icvTable->setColumnWidth(2, 92);
+    m_icvTable->setColumnWidth(2, 128);
     icvLay->addWidget(m_icvTable, 1);
 
-    m_rightSplitter->addWidget(m_taskWidget);
-    m_rightSplitter->addWidget(m_icvContainer);
-    m_rightSplitter->setStretchFactor(0, 56);
-    m_rightSplitter->setStretchFactor(1, 44);
+    // Tab 4: CPU & NUMA
+    m_affinityContainer = new QWidget(m_tabs);
+    m_affinityContainer->setObjectName(QStringLiteral("openMpAffinityContainer"));
+    auto* affLay = new QVBoxLayout(m_affinityContainer);
+    affLay->setContentsMargins(0, 0, 0, 0);
+    affLay->setSpacing(0);
 
-    m_splitter->addWidget(m_regionTree);
-    m_splitter->addWidget(m_rightSplitter);
-    m_splitter->setStretchFactor(0, 56);
-    m_splitter->setStretchFactor(1, 44);
-    rootLayout->addWidget(m_splitter, 1);
+    m_affinityHeaderBar = new QWidget(m_affinityContainer);
+    m_affinityHeaderBar->setObjectName(QStringLiteral("openMpAffinityHeaderBar"));
+    auto* affHdrLay = new QHBoxLayout(m_affinityHeaderBar);
+    affHdrLay->setContentsMargins(8, 3, 8, 3);
+    affHdrLay->setSpacing(8);
+    auto* affTitle = new QLabel(tr("CPU & NUMA PLACEMENT"), m_affinityHeaderBar);
+    affTitle->setObjectName(QStringLiteral("openMpAffinityTitleLabel"));
+    m_affinitySummaryLabel = new QLabel(tr("No single-host /proc affinity samples captured yet"), m_affinityHeaderBar);
+    m_affinitySummaryLabel->setObjectName(QStringLiteral("openMpAffinitySummaryLabel"));
+    m_affinitySummaryLabel->setWordWrap(true);
+    affHdrLay->addWidget(affTitle);
+    affHdrLay->addWidget(m_affinitySummaryLabel, 1);
+    affLay->addWidget(m_affinityHeaderBar);
+
+    m_affinityTable = new QTableWidget(0, 6, m_affinityContainer);
+    m_affinityTable->setObjectName(QStringLiteral("openMpAffinityTable"));
+    m_affinityTable->setHorizontalHeaderLabels({QStringLiteral("OMP TID"),
+                                                QStringLiteral("OS TID"),
+                                                QStringLiteral("CPU Core"),
+                                                QStringLiteral("NUMA Node"),
+                                                QStringLiteral("Affinity Mask"),
+                                                QStringLiteral("Placement Status")});
+    m_affinityTable->setFrameShape(QFrame::NoFrame);
+    m_affinityTable->setAlternatingRowColors(true);
+    m_affinityTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_affinityTable->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_affinityTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_affinityTable->verticalHeader()->setVisible(false);
+    QHeaderView* affHdr = m_affinityTable->horizontalHeader();
+    affHdr->setMinimumSectionSize(64);
+    affHdr->setStretchLastSection(true);
+    affHdr->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    affHdr->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    affHdr->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    affHdr->setSectionResizeMode(3, QHeaderView::ResizeToContents);
+    affHdr->setSectionResizeMode(4, QHeaderView::Interactive);
+    affHdr->setSectionResizeMode(5, QHeaderView::Stretch);
+    m_affinityTable->setColumnWidth(4, 148);
+    affLay->addWidget(m_affinityTable, 1);
+
+    m_tabs->addTab(m_regionTree, tr("Teams && Barriers"));
+    m_tabs->addTab(m_taskWidget, tr("Tasks && DAG"));
+    m_tabs->addTab(m_icvContainer, tr("ICV Scopes"));
+    m_tabs->addTab(m_affinityContainer, tr("CPU && NUMA"));
+    rootLayout->addWidget(m_tabs, 1);
 
     connect(m_jumpStragglerBtn, &QPushButton::clicked, this,
             &OpenMpInspectorWidget::onJumpToStragglerClicked, Qt::UniqueConnection);
@@ -444,47 +489,6 @@ void OpenMpInspectorWidget::populateTeamTreeItem(QTreeWidgetItem* parentItem,
     }
 }
 
-void OpenMpInspectorWidget::populateIcvTable() {
-    if (!m_icvTable) return;
-    const QSignalBlocker sb(m_icvTable);
-    m_icvTable->setRowCount(0);
-
-    const int filterData = m_icvScopeFilter ? m_icvScopeFilter->currentData().toInt() : -1;
-    const auto& tm = gridlock::core::ThemeManager::instance();
-    const auto pal = tm.paletteForTheme(tm.activeThemeId());
-    const QColor globalFg(pal.accentHex);
-    const QColor parallelFg(pal.successHex);
-    const QColor taskFg(pal.warningHex);
-    const QColor threadFg(pal.infoHex);
-
-    for (const auto& icv : std::as_const(m_snapshot.icvs)) {
-        if (filterData >= 0 && static_cast<int>(icv.scope) != filterData) continue;
-        const int row = m_icvTable->rowCount();
-        m_icvTable->insertRow(row);
-
-        const QString scopeLabel = gridlock::core::hpc::OmpdInspector::icvScopeName(icv.scope);
-        auto* scopeItem = new QTableWidgetItem(scopeLabel);
-        QFont sf = scopeItem->font();
-        sf.setBold(true);
-        scopeItem->setFont(sf);
-        switch (icv.scope) {
-            case gridlock::core::hpc::OmpIcvScope::Global: scopeItem->setForeground(globalFg); break;
-            case gridlock::core::hpc::OmpIcvScope::Parallel: scopeItem->setForeground(parallelFg); break;
-            case gridlock::core::hpc::OmpIcvScope::Task: scopeItem->setForeground(taskFg); break;
-            case gridlock::core::hpc::OmpIcvScope::Thread: scopeItem->setForeground(threadFg); break;
-        }
-        auto* nameItem = new QTableWidgetItem(icv.name);
-        auto* valItem = new QTableWidgetItem(icv.value);
-        const QString ctxText = icv.scopeEntityLabel.isEmpty() ? scopeLabel : icv.scopeEntityLabel;
-        auto* ctxItem = new QTableWidgetItem(ctxText);
-
-        m_icvTable->setItem(row, 0, scopeItem);
-        m_icvTable->setItem(row, 1, nameItem);
-        m_icvTable->setItem(row, 2, valItem);
-        m_icvTable->setItem(row, 3, ctxItem);
-    }
-}
-
 QVector<gridlock::core::hpc::OmpDeadlockFinding> OpenMpInspectorWidget::runConcurrencyAnalysis() {
     m_concurrencyReport = gridlock::core::hpc::OmpConcurrencyAnalyzer::analyze(
         m_snapshot, m_explicitLocks, m_lastPerThreadStacks);
@@ -659,6 +663,7 @@ void OpenMpInspectorWidget::refreshRegionAndStatusUi() {
         }
         m_regionTree->expandAll();
     }
+    populateAffinityTable();
 }
 
 void OpenMpInspectorWidget::displaySnapshot(const gridlock::core::hpc::OmpdSnapshot& snapshot) {
@@ -766,81 +771,6 @@ void OpenMpInspectorWidget::onSyncTeamClicked() {
             return;
         }
     }
-}
-
-void OpenMpInspectorWidget::reloadStyle() {
-    const auto pal = gridlock::core::ThemeManager::activePalette();
-    const QFont uiF = gridlock::core::ThemeManager::uiFont();
-    const QFont codeF = gridlock::core::ThemeManager::codeFont();
-    const QFontMetrics uiFm(uiF);
-    const QFontMetrics codeFm(codeF);
-    const int ctrlH = (std::max)(22, uiFm.height() + 6);
-    const int minSectionW = (std::max)(56, uiFm.horizontalAdvance(QStringLiteral("Scope")) + 20);
-    const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
-    const QString codeStack = gridlock::core::ThemeManager::codeFontCssStack();
-    const QString uiPt = QString::number(uiF.pointSizeF(), 'g', 4);
-    const QString codePt = QString::number(codeF.pointSizeF(), 'g', 4);
-    if (m_headerBar) m_headerBar->setMinimumHeight(ctrlH + 4);
-    if (m_icvHeaderBar) m_icvHeaderBar->setMinimumHeight(ctrlH + 2);
-    if (m_jumpStragglerBtn) m_jumpStragglerBtn->setMinimumHeight(ctrlH);
-    if (m_focusThreadBtn) m_focusThreadBtn->setMinimumHeight(ctrlH);
-    if (m_syncTeamBtn) m_syncTeamBtn->setMinimumHeight(ctrlH);
-    if (m_deadlockJumpBtn) m_deadlockJumpBtn->setMinimumHeight(ctrlH);
-    if (m_icvScopeFilter) m_icvScopeFilter->setMinimumHeight(ctrlH);
-    if (m_regionTree && m_regionTree->header()) {
-        m_regionTree->header()->setMinimumSectionSize(minSectionW);
-        m_regionTree->setColumnWidth(4, (std::max)(156, codeFm.horizontalAdvance(QStringLiteral("CPU 15 / NUMA 1 [OVERSUBSCRIBED x2]")) + 14));
-    }
-    if (m_taskWidget) {
-        m_taskWidget->reloadStyle();
-    }
-    if (m_icvTable) {
-        if (m_icvTable->verticalHeader()) {
-            m_icvTable->verticalHeader()->setDefaultSectionSize(ctrlH);
-        }
-        if (m_icvTable->horizontalHeader()) {
-            m_icvTable->horizontalHeader()->setMinimumSectionSize(minSectionW);
-        }
-        m_icvTable->setColumnWidth(0, (std::max)(74, codeFm.horizontalAdvance(QStringLiteral("Parallel")) + 24));
-        m_icvTable->setColumnWidth(1, (std::max)(148, codeFm.horizontalAdvance(QStringLiteral("max-active-levels-var")) + 22));
-        m_icvTable->setColumnWidth(2, (std::max)(92, codeFm.horizontalAdvance(QStringLiteral("{0:4},{4:4}")) + 22));
-    }
-
-    setStyleSheet(QStringLiteral(
-        "#openMpHeaderBar, #openMpIcvHeaderBar { background-color: %1; border-bottom: 1px solid %2; font-family: %8; } "
-        "#openMpTitleLabel, #openMpIcvTitleLabel { color: %3; font-family: %8; font-size: %10pt; font-weight: 700; background: transparent; } "
-        "#openMpStatusBadge { color: %5; font-family: %8; font-size: %10pt; font-weight: 600; background: transparent; } "
-        "#openMpDeadlockBanner { background-color: %14; border-bottom: 1px solid %15; font-family: %8; } "
-        "#openMpDeadlockBannerLabel { color: %15; font-family: %8; font-size: %10pt; font-weight: 700; background: transparent; } "
-        "QPushButton#openMpJumpStragglerBtn, QPushButton#openMpFocusThreadBtn, QPushButton#openMpSyncTeamBtn, "
-        "QPushButton#openMpDeadlockJumpBtn, QComboBox#openMpIcvScopeFilter { background-color: %4; color: %3; "
-        "border: 1px solid %2; border-radius: 3px; padding: 2px 8px; font-family: %8; font-size: %10pt; font-weight: 600; } "
-        "QPushButton#openMpJumpStragglerBtn:hover, QPushButton#openMpFocusThreadBtn:hover, QPushButton#openMpSyncTeamBtn:hover, "
-        "QPushButton#openMpDeadlockJumpBtn:hover, QComboBox#openMpIcvScopeFilter:hover { border-color: %5; } "
-        "QPushButton#openMpJumpStragglerBtn:disabled, QPushButton#openMpFocusThreadBtn:disabled, QPushButton#openMpSyncTeamBtn:disabled, "
-        "QPushButton#openMpDeadlockJumpBtn:disabled { background-color: %12; color: %13; border-color: %2; } "
-        "QTreeWidget#openMpRegionTree, QTreeWidget#openMpTaskTree, QTableWidget#openMpIcvTable { background-color: %4; alternate-background-color: %6; "
-        "color: %3; border: none; font-family: %9; font-size: %11pt; } "
-        "QTreeWidget#openMpRegionTree::item:selected, QTreeWidget#openMpTaskTree::item:selected, QTableWidget#openMpIcvTable::item:selected { background-color: %5; color: %7; } "
-        "QHeaderView::section { background-color: %1; color: %3; border: none; border-right: 1px solid %2; "
-        "border-bottom: 1px solid %2; padding: 3px 6px; font-family: %8; font-size: %10pt; font-weight: 600; }")
-        .arg(pal.headerHex)
-        .arg(pal.borderHex)
-        .arg(pal.textHex)
-        .arg(pal.canvasHex)
-        .arg(pal.accentHex)
-        .arg(pal.altRowHex)
-        .arg(pal.accentTextHex)
-        .arg(uiStack)
-        .arg(codeStack)
-        .arg(uiPt)
-        .arg(codePt)
-        .arg(pal.disabledBgHex)
-        .arg(pal.disabledTextHex)
-        .arg(pal.errorBgHex)
-        .arg(pal.errorHex));
-    refreshRegionAndStatusUi();
-    populateIcvTable();
 }
 
 }  // namespace gridlock::ui

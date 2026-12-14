@@ -271,6 +271,10 @@ void MpiDiagnosticsWidget::showOpenMpInspector() {
     setActiveSubView(DiagnosticsSubView::OpenMpInspector);
 }
 
+void MpiDiagnosticsWidget::setOpenMpTabVisible(bool visible) {
+    if (m_openMpModeBtn) m_openMpModeBtn->setVisible(visible);
+}
+
 void MpiDiagnosticsWidget::applyStatusBadgeStyle(bool alertActive) {
     m_hasActiveDeadlock = alertActive;
     if (!m_statusBadge) return;

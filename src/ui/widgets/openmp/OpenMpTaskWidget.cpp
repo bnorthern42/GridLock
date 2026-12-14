@@ -122,16 +122,25 @@ QSize OpenMpTaskGraphView::sizeHint() const {
     QFont smallF = gridlock::core::ThemeManager::codeFont();
     smallF.setPointSizeF((std::max)(7.5, smallF.pointSizeF() - 1.0));
     const QFontMetrics fm(smallF);
-    const int minH = (std::max)(112, fm.height() * 6 + 32);
-    return QSize(320, minH);
+    const int minH = (std::max)(156, fm.height() * 8 + 40);
+    return QSize(420, minH);
 }
 
 QSize OpenMpTaskGraphView::minimumSizeHint() const {
     QFont smallF = gridlock::core::ThemeManager::codeFont();
     smallF.setPointSizeF((std::max)(7.5, smallF.pointSizeF() - 1.0));
     const QFontMetrics fm(smallF);
-    const int minH = (std::max)(76, fm.height() * 4 + 24);
-    return QSize(160, minH);
+    const int minH = (std::max)(116, fm.height() * 5 + 32);
+    return QSize(180, minH);
+}
+
+double OpenMpTaskGraphView::minRenderedNodeHeight() const {
+    if (m_nodeRects.isEmpty()) return 0.0;
+    double minH = m_nodeRects.first().rect.height();
+    for (const auto& nl : std::as_const(m_nodeRects)) {
+        minH = (std::min)(minH, nl.rect.height());
+    }
+    return minH;
 }
 
 void OpenMpTaskGraphView::setTaskGraph(const QVector<gridlock::core::hpc::OmpTaskInfo>& tasks,
@@ -205,26 +214,26 @@ void OpenMpTaskGraphView::recomputeLayout() {
     QFont smallF = gridlock::core::ThemeManager::codeFont();
     smallF.setPointSizeF((std::max)(7.5, smallF.pointSizeF() - 1.0));
     const QFontMetrics fm(smallF);
-    const double minNodeH = static_cast<double>((std::max)(26, fm.height() * 2 + 8));
-    const double maxNodeH = static_cast<double>((std::max)(42, fm.height() * 2 + 18));
+    const double minNodeH = static_cast<double>((std::max)(36, fm.height() * 2 + 14));
+    const double maxNodeH = static_cast<double>((std::max)(52, fm.height() * 2 + 24));
 
     const int viewW = (width() > 0) ? width() : sizeHint().width();
     const int viewH = (height() > 0) ? height() : sizeHint().height();
-    const double padX = 10.0;
+    const double padX = 12.0;
     const double padY = 8.0;
     const int colCount = maxLayer + 1;
     const double availW = (std::max)(40.0, static_cast<double>(viewW) - 2.0 * padX);
     const double colStep = availW / static_cast<double>(colCount);
-    const double maxColNodeW = (std::max)(36.0, colStep - 16.0);
-    const double nodeW = (std::min)(maxColNodeW, 148.0);
+    const double maxColNodeW = (std::max)(48.0, colStep - 16.0);
+    const double nodeW = (std::min)(maxColNodeW, 184.0);
 
     for (int c = 0; c <= maxLayer; ++c) {
         const QVector<uint64_t> ids = columns.value(c);
         const int rows = (std::max)(1, static_cast<int>(ids.size()));
-        const double availH = (std::max)(minNodeH, static_cast<double>(viewH) - 2.0 * padY);
+        const double availH = (std::max)(minNodeH * rows + 6.0 * (rows - 1),
+                                         static_cast<double>(viewH) - 2.0 * padY);
         const double rowStep = availH / static_cast<double>(rows);
-        const double fitH = (std::max)(minNodeH * 0.75, rowStep - 8.0);
-        const double nodeH = (std::min)(fitH, maxNodeH);
+        const double nodeH = (std::max)(minNodeH, (std::min)(rowStep - 8.0, maxNodeH));
         const double x = padX + c * colStep + (std::max)(0.0, (colStep - nodeW) * 0.5);
 
         for (int r = 0; r < ids.size(); ++r) {
@@ -324,9 +333,11 @@ void OpenMpTaskGraphView::paintEvent(QPaintEvent* /*event*/) {
         const QString flags = OpenMpTaskWidget::formatTaskFlags(*tk);
         const QString title = QStringLiteral("#%1 %2").arg(tk->taskId).arg(tk->label);
         const QString sub = QStringLiteral("%1 %2").arg(tk->state).arg(flags).trimmed();
-        const int innerW = (std::max)(20, static_cast<int>(nl.rect.width()) - 10);
-        const QRectF topLine(nl.rect.left() + 5.0, nl.rect.top() + 2.0, innerW, nl.rect.height() * 0.52);
-        const QRectF botLine(nl.rect.left() + 5.0, nl.rect.top() + nl.rect.height() * 0.48, innerW, nl.rect.height() * 0.48);
+        const int innerW = (std::max)(24, static_cast<int>(nl.rect.width()) - 12);
+        const double lineH = static_cast<double>(fm.height() + 2);
+        const double topY = nl.rect.top() + (std::max)(3.0, (nl.rect.height() - lineH * 2.0) * 0.5);
+        const QRectF topLine(nl.rect.left() + 6.0, topY, innerW, lineH);
+        const QRectF botLine(nl.rect.left() + 6.0, topY + lineH, innerW, lineH);
 
         p.setPen(textCol);
         p.drawText(topLine, Qt::AlignLeft | Qt::AlignVCenter, fm.elidedText(title, Qt::ElideRight, innerW));

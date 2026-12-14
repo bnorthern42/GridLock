@@ -251,6 +251,10 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
 }
 
 void MainWindow::openOpenMpInspector() {
+    if (m_openMpInspectorDock) {
+        setOpenMpInspectorDockVisible(true);
+        return;
+    }
     selectBottomToolGroup(QStringLiteral("MPI"));
     if (m_bottomTabs && m_mpiDiagnosticsWidget) {
         m_bottomTabs->setCurrentWidget(m_mpiDiagnosticsWidget);

@@ -146,6 +146,9 @@ public slots:
     /** @brief Activates the embedded OpenMP Inspector sub-page. */
     void showOpenMpInspector();
 
+    /** @brief Shows or hides the inline OpenMP header button (hidden when MainWindow hosts a dedicated OpenMP dock). */
+    void setOpenMpTabVisible(bool visible);
+
     /**
      * @brief Clears static placeholder rows and prepares per-rank live telemetry rows.
      * @param rankCount Active number of MPI ranks in the newly launched or attached session.

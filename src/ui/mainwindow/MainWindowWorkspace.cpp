@@ -695,6 +695,7 @@ void MainWindow::setupDocks() {
           });
 
   m_mpiDiagnosticsWidget = new MpiDiagnosticsWidget(m_bottomTabs);
+  m_mpiDiagnosticsWidget->setOpenMpTabVisible(false);
   connect(m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::jumpToFrameRequested, this, &MainWindow::onRankSelected);
   if (auto* ca = m_mpiDiagnosticsWidget->collectiveAlignmentWidget()) {
     connect(ca, &CollectiveAlignmentWidget::jumpToCallerRequested,
@@ -704,13 +705,27 @@ void MainWindow::setupDocks() {
             });
   }
 
-  m_openMpInspectorWidget = m_mpiDiagnosticsWidget->openMpInspectorWidget();
-  connect(m_openMpInspectorWidget, &OpenMpInspectorWidget::focusThreadRequested, this,
-          [this](int debuggerThreadId, const QString& file, int line, quint64 addr) {
-            if (m_coordinator && debuggerThreadId > 0) m_coordinator->selectStackFrame(m_focusedRank, debuggerThreadId, 0);
-            if (!file.isEmpty() && QFileInfo::exists(file) && line > 0) (void)openFileAtLine(file, line);
-            if (m_disassemblyView && addr != 0ULL) m_disassemblyView->setCurrentAddress(addr);
-          });
+  m_openMpInspectorDock = new QDockWidget(tr("OpenMP Inspector"), this);
+  m_openMpInspectorDock->setObjectName(QStringLiteral("OpenMpInspectorDock"));
+  m_openMpInspectorWidget = new OpenMpInspectorWidget(m_openMpInspectorDock);
+  m_openMpInspectorWidget->setObjectName(QStringLiteral("OpenMpInspectorWidget"));
+  m_openMpInspectorDock->setWidget(m_openMpInspectorWidget);
+  setupDockTitleBar(m_openMpInspectorDock, QStringLiteral("OPENMP INSPECTOR"));
+  addDockWidget(Qt::BottomDockWidgetArea, m_openMpInspectorDock);
+  m_dockHomeSlots.insert(m_openMpInspectorDock, {nullptr, -1, Qt::BottomDockWidgetArea});
+  m_openMpInspectorDock->setVisible(false);
+  connect(m_openMpInspectorDock->toggleViewAction(), &QAction::triggered, this, [this](bool checked) {
+    if (checked && m_openMpInspectorDock) m_openMpInspectorDock->raise();
+    QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+    s.setValue(QStringLiteral("MainWindow/OpenMpInspectorVisible"), checked);
+  });
+  auto focusOpenMpThread = [this](int debuggerThreadId, const QString& file, int line, quint64 addr) {
+    if (m_coordinator && debuggerThreadId > 0) m_coordinator->selectStackFrame(m_focusedRank, debuggerThreadId, 0);
+    if (!file.isEmpty() && QFileInfo::exists(file) && line > 0) (void)openFileAtLine(file, line);
+    if (m_disassemblyView && addr != 0ULL) m_disassemblyView->setCurrentAddress(addr);
+  };
+  connect(m_openMpInspectorWidget, &OpenMpInspectorWidget::focusThreadRequested, this, focusOpenMpThread);
+  connect(m_openMpInspectorWidget, &OpenMpInspectorWidget::jumpToStragglerRequested, this, focusOpenMpThread);
   connect(m_openMpInspectorWidget, &OpenMpInspectorWidget::taskCreationFrameActivated, this,
           [this](const QString& file, int line, quint64 addr) {
             if (!file.isEmpty() && QFileInfo::exists(file) && line > 0) (void)openFileAtLine(file, line);

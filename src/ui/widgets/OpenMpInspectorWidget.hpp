@@ -20,8 +20,8 @@ class QComboBox;
 class QFrame;
 class QLabel;
 class QPushButton;
-class QSplitter;
 class QTableWidget;
+class QTabWidget;
 class QTreeWidget;
 class QTreeWidgetItem;
 
@@ -98,6 +98,18 @@ public:
     /** @brief Returns the inline OpenMP deadlock alert label (`#openMpDeadlockBannerLabel`). */
     QLabel* deadlockBannerLabel() const { return m_deadlockBannerLabel; }
 
+    /** @brief Returns the inline OpenMP deadlock alert banner frame (`#openMpDeadlockBanner`). */
+    QFrame* deadlockBannerFrame() const { return m_deadlockBanner; }
+
+    /** @brief Returns the 4-tab container (`Teams & Barriers`, `Tasks & DAG`, `ICV Scopes`, `CPU & NUMA`). */
+    QTabWidget* tabWidget() const { return m_tabs; }
+
+    /** @brief Returns the dedicated CPU & NUMA placement table (`#openMpAffinityTable`). */
+    QTableWidget* affinityTableWidget() const { return m_affinityTable; }
+
+    /** @brief Returns the CPU & NUMA diagnostics summary label (`#openMpAffinitySummaryLabel`). */
+    QLabel* affinitySummaryLabel() const { return m_affinitySummaryLabel; }
+
     /** @brief Re-applies active `ThemeManager` palette styling across header, trees, and ICV table. */
     Q_INVOKABLE void reloadStyle();
 
@@ -130,6 +142,7 @@ private:
                               const QColor& warnFg,
                               const QColor& alertFg);
     void populateIcvTable();
+    void populateAffinityTable();
     void selectThreadInRegionTree(int debuggerThreadId);
     void onFocusSelectedThreadClicked();
     void onJumpToStragglerClicked();
@@ -158,14 +171,17 @@ private:
     QFrame* m_deadlockBanner = nullptr;
     QLabel* m_deadlockBannerLabel = nullptr;
     QPushButton* m_deadlockJumpBtn = nullptr;
-    QSplitter* m_splitter = nullptr;
-    QSplitter* m_rightSplitter = nullptr;
+    QTabWidget* m_tabs = nullptr;
     QTreeWidget* m_regionTree = nullptr;
     OpenMpTaskWidget* m_taskWidget = nullptr;
     QWidget* m_icvContainer = nullptr;
     QWidget* m_icvHeaderBar = nullptr;
     QComboBox* m_icvScopeFilter = nullptr;
     QTableWidget* m_icvTable = nullptr;
+    QWidget* m_affinityContainer = nullptr;
+    QWidget* m_affinityHeaderBar = nullptr;
+    QLabel* m_affinitySummaryLabel = nullptr;
+    QTableWidget* m_affinityTable = nullptr;
 };
 
 }  // namespace gridlock::ui

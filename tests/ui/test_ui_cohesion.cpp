@@ -14,6 +14,8 @@
 #include <QDockWidget>
 #include <QFile>
 #include <QFileInfo>
+#include <QFontMetrics>
+#include <QFrame>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QLabel>
@@ -23,6 +25,7 @@
 #include <QSettings>
 #include <QSpinBox>
 #include <QSplitter>
+#include <QTabWidget>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QToolBar>
@@ -32,6 +35,7 @@
 #include "../../src/core/hpc/analysis/MpiQueueAnalyzer.hpp"
 #include "../../src/core/hpc/system/LocalSlurmBackend.hpp"
 #include "../../src/core/managers/ConfigManager.hpp"
+#include "../../src/core/managers/ThemeManager.hpp"
 #include "../../src/ui/dialogs/preferences/HpcSettingsPages.hpp"
 #include "../../src/ui/dialogs/preferences/PreferencesDialog.hpp"
 #include "../../src/ui/mainwindow/MainWindow.hpp"
@@ -39,8 +43,10 @@
 #include "../../src/ui/views/editor/SourceCodeView.hpp"
 #include "../../src/ui/views/memory/RegisterView.hpp"
 #include "../../src/ui/views/mpi/ServerRackView.hpp"
+#include "../../src/ui/widgets/OpenMpInspectorWidget.hpp"
 #include "../../src/ui/widgets/mpi/CollectiveAlignmentWidget.hpp"
 #include "../../src/ui/widgets/mpi/MpiMessageQueueWidget.hpp"
+#include "../../src/ui/widgets/openmp/OpenMpTaskWidget.hpp"
 
 /** @brief Verifies toolbar target/rank controls, debugger actions, and synchronized Run/Step/Stop loop. */
 void TestMainWindowUI::testEndToEndStepDebuggingWorkflowAndToolbarState() {
@@ -569,4 +575,153 @@ void TestMainWindowUI::testMpiDatatypePreviewAndCollectiveValidation() {
     collWidget.updateGroups({gBarrier, gStraggler}, true);
     QVERIFY(collWidget.jumpToLateRankButton()->isEnabled());
     QCOMPARE(collWidget.lateRankId(), 3);
+}
+
+void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
+    using namespace gridlock::core::hpc;
+    using namespace gridlock::ui;
+
+    MainWindow& mw = gridlock::tests::acquireSharedMainWindow(1440, 900);
+    mw.show();
+    QApplication::processEvents();
+
+    auto* docksMenu = mw.findChild<QMenu*>(QStringLiteral("menuViewDocks"));
+    QVERIFY(docksMenu != nullptr);
+    QVERIFY(docksMenu->title().contains(QStringLiteral("Docks")));
+    QVERIFY(docksMenu->title().contains(QStringLiteral("Panels")));
+
+    QStringList nonSepTexts;
+    QAction* ompToggleAct = nullptr;
+    for (QAction* act : docksMenu->actions()) {
+        QVERIFY(act != nullptr);
+        if (act->isSeparator()) continue;
+        QVERIFY2(!act->icon().isNull(), qPrintable(QStringLiteral("Missing icon for menu action: %1").arg(act->text())));
+        const QString clean = act->text().replace(QStringLiteral("&&"), QStringLiteral("&"));
+        nonSepTexts.append(clean);
+        if (clean == QLatin1String("OpenMP Inspector")) {
+            ompToggleAct = act;
+        }
+    }
+
+    for (const QString& expected : {
+             QStringLiteral("Project / Files"), QStringLiteral("Variables"), QStringLiteral("Watch"),
+             QStringLiteral("Call Stack"), QStringLiteral("Breakpoints"), QStringLiteral("Symbols"),
+             QStringLiteral("Disassembly / CFG"), QStringLiteral("Registers & SIMD"), QStringLiteral("Memory View"),
+             QStringLiteral("GDB / LLDB Console"), QStringLiteral("Server Rack"), QStringLiteral("MPI Diagnostics"),
+             QStringLiteral("MPI Message Queue"), QStringLiteral("Collective Alignment"),
+             QStringLiteral("Differential Grid"), QStringLiteral("OpenMP Inspector"), QStringLiteral("Build Output"),
+             QStringLiteral("Program Output"), QStringLiteral("Find in Files"),
+             QStringLiteral("Show Active Session Panels"), QStringLiteral("Reset Default Layout")}) {
+        QVERIFY2(nonSepTexts.contains(expected),
+                 qPrintable(QStringLiteral("Missing expected Docks & Panels entry: %1").arg(expected)));
+    }
+
+    auto* ompDock = mw.findChild<QDockWidget*>(QStringLiteral("OpenMpInspectorDock"));
+    QVERIFY(ompDock != nullptr);
+    QVERIFY(ompToggleAct != nullptr);
+    QVERIFY(ompToggleAct->isCheckable());
+    QVERIFY2(!ompDock->isVisible(), "OpenMP Inspector dock must stay hidden by default on fresh startup");
+    QVERIFY(!ompToggleAct->isChecked());
+
+    // Toggle OpenMP Inspector visible via the Docks & Panels menu action, then verify clean hide toggle.
+    ompToggleAct->trigger();
+    QApplication::processEvents();
+    QVERIFY(ompDock->isVisible());
+    QVERIFY(ompToggleAct->isChecked());
+
+    OpenMpInspectorWidget* ompUi = mw.openMpInspectorWidget();
+    QVERIFY(ompUi != nullptr);
+    QTabWidget* tabs = ompUi->tabWidget();
+    QVERIFY(tabs != nullptr);
+    QCOMPARE(tabs->count(), 4);
+    QVERIFY(tabs->tabText(0).contains(QStringLiteral("Teams")));
+    QVERIFY(tabs->tabText(1).contains(QStringLiteral("Tasks")));
+    QVERIFY(tabs->tabText(2).contains(QStringLiteral("ICV")));
+    QVERIFY(tabs->tabText(3).contains(QStringLiteral("CPU")));
+
+    const QByteArray mockJson = QByteArrayLiteral(R"JSON({
+      "ompd_available": true,
+      "regions": [{
+        "region_id": 1, "name": "stencil_loop", "location": "stencil.cpp:42",
+        "teams": [{
+          "team_id": 7, "nesting_level": 1, "num_threads": 2,
+          "threads": [
+            {"omp_thread_num": 0, "debugger_thread_id": 1, "os_tid": 4001, "barrier_state": "none", "file": "stencil.cpp", "line": 48},
+            {"omp_thread_num": 1, "debugger_thread_id": 2, "os_tid": 4002, "barrier_state": "explicit", "file": "stencil.cpp", "line": 55}
+          ]
+        }]
+      }],
+      "tasks": [
+        {"task_id": 10, "omp_thread_num": 0, "team_id": 7, "state": "executing", "label": "produce_halo", "tied": true,
+         "depends": [{"kind": "out", "address": "0x70010000", "expr": "halo[0]"}]},
+        {"task_id": 11, "parent_task_id": 10, "omp_thread_num": 1, "team_id": 7, "state": "queued", "label": "consume_halo", "untied": true,
+         "depends": [{"kind": "in", "address": "0x70010000", "expr": "halo[0]", "satisfied": false}]}
+      ]
+    })JSON");
+    ompUi->displaySnapshot(OmpdInspector::parseStructuredOmpdJson(mockJson, true));
+
+    OmpLockRecord lkA;
+    lkA.lockId = QStringLiteral("0x100"); lkA.displayName = QStringLiteral("omp_lock_t lockA");
+    lkA.kind = OmpLockKind::Lock; lkA.ownerThreadId = 1; lkA.waitingThreadIds = {2};
+    OmpLockRecord lkB;
+    lkB.lockId = QStringLiteral("0x200"); lkB.displayName = QStringLiteral("omp_lock_t lockB");
+    lkB.kind = OmpLockKind::Lock; lkB.ownerThreadId = 2; lkB.waitingThreadIds = {1};
+    ompUi->setOpenMpLocks({lkA, lkB});
+
+    NumaTopology topo;
+    topo.nodeCount = 2;
+    topo.totalLogicalCpus = 4;
+    topo.cpuToNode = {{0, 0}, {1, 0}, {2, 1}, {3, 1}};
+    topo.onlineCpus = {0, 1, 2, 3};
+    ThreadAffinityInfo a0; a0.debuggerThreadId = 1; a0.osTid = 4001; a0.ompThreadNum = 0; a0.activeCpu = 0; a0.allowedCpus = {0};
+    ThreadAffinityInfo a1; a1.debuggerThreadId = 2; a1.osTid = 4002; a1.ompThreadNum = 1; a1.activeCpu = 0; a1.allowedCpus = {0, 1, 2, 3};
+    ompUi->setAffinityReport(ThreadAffinityProbe::analyzeAffinity({a0, a1}, topo));
+    mw.resizeDocks({ompDock}, {320}, Qt::Vertical);
+    QApplication::processEvents();
+
+    // Verify alert banner renders with wordWrap and zero vertical clipping.
+    QVERIFY(ompUi->deadlockBannerFrame() != nullptr);
+    QVERIFY(ompUi->deadlockBannerFrame()->isVisible());
+    QVERIFY(ompUi->deadlockBannerLabel() != nullptr);
+    QVERIFY(ompUi->deadlockBannerLabel()->wordWrap());
+    const QFontMetrics uiFm(gridlock::core::ThemeManager::uiFont());
+    QVERIFY2(ompUi->deadlockBannerLabel()->height() >= uiFm.height() + 10,
+             qPrintable(QStringLiteral("Deadlock banner clipped: height=%1, fontH=%2")
+                            .arg(ompUi->deadlockBannerLabel()->height())
+                            .arg(uiFm.height())));
+
+    // Switch across all 4 tabs and verify DAG node height + CPU/NUMA table rows.
+    for (int i = 0; i < 4; ++i) {
+        tabs->setCurrentIndex(i);
+        QApplication::processEvents();
+        QCOMPARE(tabs->currentIndex(), i);
+    }
+
+    tabs->setCurrentIndex(1);  // Tasks & DAG
+    QApplication::processEvents();
+    QVERIFY(ompUi->taskWidget() != nullptr);
+    auto* graphView = ompUi->taskWidget()->graphView();
+    QVERIFY(graphView != nullptr);
+    graphView->refreshLayout();
+    QCOMPARE(graphView->renderedNodeCount(), 2);
+    QFont smallCodeF = gridlock::core::ThemeManager::codeFont();
+    smallCodeF.setPointSizeF((std::max)(7.5, smallCodeF.pointSizeF() - 1.0));
+    const QFontMetrics smallCodeFm(smallCodeF);
+    QVERIFY2(graphView->minRenderedNodeHeight() >= static_cast<double>(smallCodeFm.height() * 2 + 12),
+             qPrintable(QStringLiteral("DAG node height clipped: nodeH=%1, 2*fontH=%2")
+                            .arg(graphView->minRenderedNodeHeight())
+                            .arg(smallCodeFm.height() * 2)));
+
+    tabs->setCurrentIndex(3);  // CPU & NUMA
+    QApplication::processEvents();
+    QVERIFY(ompUi->affinityTableWidget() != nullptr);
+    QCOMPARE(ompUi->affinityTableWidget()->rowCount(), 2);
+    QCOMPARE(ompUi->affinityTableWidget()->columnCount(), 6);
+    QVERIFY(ompUi->affinitySummaryLabel()->text().contains(QStringLiteral("oversubscribed")));
+
+    // Toggle back hidden via the menu action.
+    ompToggleAct->trigger();
+    QApplication::processEvents();
+    QVERIFY(!ompDock->isVisible());
+    QVERIFY(!ompToggleAct->isChecked());
 }

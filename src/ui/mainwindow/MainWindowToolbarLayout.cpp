@@ -743,9 +743,7 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
     auto* resetLayoutAct = viewMenu->addAction(tr("Reset Default &Window Layout"), this, &MainWindow::resetDefaultWindowLayout);
     resetLayoutAct->setObjectName(QStringLiteral("actionResetDefaultWindowLayout"));
 
-    for (auto* dock : findChildren<QDockWidget*>()) {
-      docksMenu->addAction(dock->toggleViewAction());
-    }
+    populateDocksAndPanelsMenu(docksMenu);
   }
   for (auto* dock : findChildren<QDockWidget*>()) {
     dock->setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable);
