@@ -15,6 +15,7 @@
 
 #include <functional>
 
+class QEventLoop;
 class QTcpServer;
 class QTcpSocket;
 
@@ -32,6 +33,8 @@ class McpServerHost : public QObject {
   static constexpr quint16 kDefaultSsePort = 7331;
   /// @brief Hard ceiling on HTTP request body size (1 MiB) to prevent memory exhaustion.
   static constexpr int kMaxHttpBodyBytes = 1024 * 1024;
+  /// @brief Hard ceiling on HTTP header block size (16 KiB) before `\r\n\r\n`.
+  static constexpr int kMaxHttpHeaderBytes = 16 * 1024;
   /// @brief Hard ceiling on buffered stdio framing bytes (4 MiB).
   static constexpr int kMaxStdioBufferBytes = 4 * 1024 * 1024;
 
@@ -75,9 +78,12 @@ class McpServerHost : public QObject {
   /// @brief Feeds raw bytes into the stdio JSON-RPC parser (supports NDJSON and `Content-Length`).
   void feedStdioBytes(const QByteArray& bytes);
 
-  /// @brief Runs the blocking `stdio` JSON-RPC server loop on the Qt event loop until stdin EOF.
-  /// @returns `0` on clean EOF shutdown.
+  /// @brief Runs the blocking `stdio` JSON-RPC server loop on the Qt event loop until stdin EOF or stop request.
+  /// @returns `0` on clean EOF or signal-driven shutdown.
   int runStdioLoop();
+
+  /// @brief Requests clean termination of an active `runStdioLoop()` (e.g. on SIGTERM/SIGINT).
+  void requestStdioStop();
 
  signals:
   /// @brief Emitted whenever the localhost SSE server starts or stops.
@@ -89,12 +95,15 @@ class McpServerHost : public QObject {
   void dispatchJsonPayload(const QByteArray& payload,
                            const std::function<void(const QByteArray&)>& sendCompactJson);
   void emitStdioFrame(const QByteArray& compactJson);
+  void processStdioBuffer();
+  void finishStdioLoopIfIdle();
 
   void handleNewTcpConnection();
   void handleSocketReadyRead(QTcpSocket* socket);
   void processHttpRequest(QTcpSocket* socket,
                           const QByteArray& method,
                           const QByteArray& rawTarget,
+                          const QByteArray& contentType,
                           const QByteArray& body);
   void sendHttpResponse(QTcpSocket* socket,
                         int statusCode,
@@ -109,8 +118,13 @@ class McpServerHost : public QObject {
   QHash<QTcpSocket*, QByteArray> m_httpBuffers;
   QHash<QString, QPointer<QTcpSocket>> m_sseClients;
   QByteArray m_stdioBuffer;
+  QByteArray m_pendingStdioBytes;
   StdioWriteCallback m_stdioWriter;
   bool m_useContentLengthReply = false;
+  bool m_dispatchingStdio = false;
+  bool m_pendingStdioEof = false;
+  QPointer<QEventLoop> m_activeStdioLoop;
+  int m_stdioWakeupWriteFd = -1;
   quint64 m_nextSessionSeq = 1;
 };
 

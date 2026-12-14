@@ -72,8 +72,11 @@ DocksPanelsSettingsPage::DocksPanelsSettingsPage(MainWindow* mainWindow, QWidget
 }
 
 void DocksPanelsSettingsPage::syncFromMainWindow() {
-  if (m_mainWindow) m_mainWindow->syncViewMenuCheckStates();
-  if (m_gridWidget) m_gridWidget->reloadStyle();
+  if (m_mainWindow) {
+    m_mainWindow->syncViewMenuCheckStates();
+  } else if (m_gridWidget) {
+    m_gridWidget->reloadStyle();
+  }
 }
 
 void DocksPanelsSettingsPage::applySettings() {

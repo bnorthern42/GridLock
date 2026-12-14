@@ -8,10 +8,6 @@
 #include "openmp/OpenMpTaskWidget.hpp"
 #include "../../core/managers/ThemeManager.hpp"
 
-#include <algorithm>
-#include <functional>
-#include <utility>
-
 #include <QAbstractItemView>
 #include <QBrush>
 #include <QColor>
@@ -36,6 +32,10 @@
 #include <QTreeWidgetItem>
 #include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrentRun>
+
+#include <algorithm>
+#include <functional>
+#include <utility>
 
 namespace gridlock::ui {
 

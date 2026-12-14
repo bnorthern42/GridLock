@@ -81,6 +81,7 @@ class DocksAndPanelsGridWidget final : public QWidget {
   QVector<QToolButton*> m_buttons;
   QVector<ButtonBinding> m_bindings;
   QVector<QPointer<QToolButton>> m_footerButtons;
+  QString m_appliedStyleSheet;
   int m_nextColumn = 0;
 };
 

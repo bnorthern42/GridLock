@@ -184,6 +184,7 @@ void MainWindow::openPreferencesPage(int initialPage) {
         }
         if (m_registerView) m_registerView->update();
         if (m_disassemblyView) m_disassemblyView->reloadStyle();
+        syncMcpServerFromSettings();
         syncVcsStatusConfig();
     });
 

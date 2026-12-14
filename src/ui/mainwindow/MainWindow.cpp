@@ -418,7 +418,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         }
         if (!restoredBottomGroup.isEmpty()) selectBottomToolGroup(restoredBottomGroup);
         syncBottomRailVisibility();
-        if (!restoredBottomTabObj.isEmpty() && m_bottomTabs) {
+        if (!restoredBottomTabObj.isEmpty() && !m_hiddenBottomTabs.contains(restoredBottomTabObj) && m_bottomTabs) {
             for (int i = 0; i < m_bottomTabs->count(); ++i) {
                 if (QWidget* w = m_bottomTabs->widget(i); w && effectiveTabObjectName(w) == restoredBottomTabObj) {
                     activateBottomTab(materializeBottomTabAt(i));

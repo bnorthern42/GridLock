@@ -8,6 +8,7 @@
 #include "core/utils/CliParser.hpp"
 
 #include <QObject>
+#include <QPointer>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -61,6 +62,13 @@ class BatchRunner : public QObject {
 
   /// @brief Executes the headless batch run synchronously on a local `QEventLoop` and returns the report.
   [[nodiscard]] BatchReport run(const BatchRunConfig& config);
+
+  /// @brief Requests cancellation of an in-flight `run()` loop (e.g. on SIGTERM/SIGINT) so child MPI/GDB processes shut down cleanly.
+  void requestCancel();
+
+ private:
+  QPointer<QObject> m_activeLoop;
+  bool m_cancelRequested = false;
 };
 
 }  // namespace gridlock::cli

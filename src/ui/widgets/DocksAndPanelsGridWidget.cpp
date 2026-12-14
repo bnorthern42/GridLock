@@ -218,66 +218,72 @@ void DocksAndPanelsGridWidget::syncStatesAndTheme() {
   const QString inactiveBg = pal.isDark ? pal.headerHex : pal.surfaceHex;
   const QString footerBg = pal.surfaceHex;
 
-  setStyleSheet(
-      QStringLiteral(
-          "QWidget#docksAndPanelsGridWidget { background-color: %1; }"
-          "QWidget#docksAndPanelsGridWidget QToolButton#DocksPanelToggleBtn {"
-          " background-color: %2; color: %3; border: 1px solid %4; border-radius: 4px;"
-          " margin: 0px; padding: 5px 10px; text-align: left; font-weight: 400; font-size: %5pt;"
-          " min-height: %6px; height: %6px; max-height: %7px; }"
-          "QWidget#docksAndPanelsGridWidget QToolButton#DocksPanelToggleBtn:hover {"
-          " background-color: %8; color: %3; border: 1px solid %9;"
-          " margin: 0px; padding: 5px 10px; text-align: left;"
-          " min-height: %6px; height: %6px; max-height: %7px; }"
-          "QWidget#docksAndPanelsGridWidget QToolButton#DocksPanelToggleBtn:checked,"
-          "QWidget#docksAndPanelsGridWidget QToolButton#DocksPanelToggleBtn[panelActive=\"true\"] {"
-          " background-color: %10; color: %11; border: 1px solid %9; font-weight: 700;"
-          " margin: 0px; padding: 5px 10px; text-align: left;"
-          " min-height: %6px; height: %6px; max-height: %7px; }"
-          "QWidget#docksAndPanelsGridWidget QToolButton#DocksPanelToggleBtn:checked:hover,"
-          "QWidget#docksAndPanelsGridWidget QToolButton#DocksPanelToggleBtn[panelActive=\"true\"]:hover {"
-          " background-color: %12; color: %11; border: 1px solid %9; font-weight: 700;"
-          " margin: 0px; padding: 5px 10px; text-align: left;"
-          " min-height: %6px; height: %6px; max-height: %7px; }"
-          "QWidget#docksAndPanelsGridWidget QToolButton#DocksPanelToggleBtn:focus {"
-          " outline: none; border: 1.5px solid %9; }"
-          "QWidget#docksAndPanelsGridWidget QToolButton#DocksPanelToggleBtn:disabled {"
-          " background-color: %13; color: %14; border: 1px solid %4; }"
-          "QWidget#docksAndPanelsGridWidget QToolButton#DocksPanelFooterBtn {"
-          " background-color: %15; color: %3; border: 1px solid %4; border-radius: 4px;"
-          " margin: 0px; padding: 5px 10px; text-align: left; font-weight: 600; font-size: %5pt;"
-          " min-height: %6px; height: %6px; max-height: %7px; }"
-          "QWidget#docksAndPanelsGridWidget QToolButton#DocksPanelFooterBtn:hover {"
-          " background-color: %8; color: %3; border: 1px solid %9;"
-          " margin: 0px; padding: 5px 10px; text-align: left;"
-          " min-height: %6px; height: %6px; max-height: %7px; }"
-          "QWidget#docksAndPanelsGridWidget QToolButton#DocksPanelFooterBtn:pressed {"
-          " background-color: %10; color: %11; border: 1px solid %9;"
-          " margin: 0px; padding: 5px 10px; text-align: left;"
-          " min-height: %6px; height: %6px; max-height: %7px; }"
-          "QWidget#docksAndPanelsGridWidget QToolButton#DocksPanelFooterBtn:focus {"
-          " outline: none; border: 1.5px solid %9; }")
-          .arg(pal.canvasHex, inactiveBg, pal.textHex, pal.borderHex, uiPt,
-               QString::number(contentMinH), QString::number(contentMaxH), pal.hoverHex,
-               pal.accentHex, checkedBg, checkedText, checkedHoverBg, pal.disabledBgHex,
-               pal.disabledTextHex, footerBg));
+  const QString qss = QStringLiteral(
+      "QWidget#docksAndPanelsGridWidget { background-color: %1; }"
+      "QWidget#docksAndPanelsGridWidget QToolButton#DocksPanelToggleBtn {"
+      " background-color: %2; color: %3; border: 1px solid %4; border-radius: 4px;"
+      " margin: 0px; padding: 5px 10px; text-align: left; font-weight: 400; font-size: %5pt;"
+      " min-height: %6px; height: %6px; max-height: %7px; }"
+      "QWidget#docksAndPanelsGridWidget QToolButton#DocksPanelToggleBtn:hover {"
+      " background-color: %8; color: %3; border: 1px solid %9;"
+      " margin: 0px; padding: 5px 10px; text-align: left;"
+      " min-height: %6px; height: %6px; max-height: %7px; }"
+      "QWidget#docksAndPanelsGridWidget QToolButton#DocksPanelToggleBtn:checked,"
+      "QWidget#docksAndPanelsGridWidget QToolButton#DocksPanelToggleBtn[panelActive=\"true\"] {"
+      " background-color: %10; color: %11; border: 1px solid %9; font-weight: 700;"
+      " margin: 0px; padding: 5px 10px; text-align: left;"
+      " min-height: %6px; height: %6px; max-height: %7px; }"
+      "QWidget#docksAndPanelsGridWidget QToolButton#DocksPanelToggleBtn:checked:hover,"
+      "QWidget#docksAndPanelsGridWidget QToolButton#DocksPanelToggleBtn[panelActive=\"true\"]:hover {"
+      " background-color: %12; color: %11; border: 1px solid %9; font-weight: 700;"
+      " margin: 0px; padding: 5px 10px; text-align: left;"
+      " min-height: %6px; height: %6px; max-height: %7px; }"
+      "QWidget#docksAndPanelsGridWidget QToolButton#DocksPanelToggleBtn:focus {"
+      " outline: none; border: 1.5px solid %9; }"
+      "QWidget#docksAndPanelsGridWidget QToolButton#DocksPanelToggleBtn:disabled {"
+      " background-color: %13; color: %14; border: 1px solid %4; }"
+      "QWidget#docksAndPanelsGridWidget QToolButton#DocksPanelFooterBtn {"
+      " background-color: %15; color: %3; border: 1px solid %4; border-radius: 4px;"
+      " margin: 0px; padding: 5px 10px; text-align: left; font-weight: 600; font-size: %5pt;"
+      " min-height: %6px; height: %6px; max-height: %7px; }"
+      "QWidget#docksAndPanelsGridWidget QToolButton#DocksPanelFooterBtn:hover {"
+      " background-color: %8; color: %3; border: 1px solid %9;"
+      " margin: 0px; padding: 5px 10px; text-align: left;"
+      " min-height: %6px; height: %6px; max-height: %7px; }"
+      "QWidget#docksAndPanelsGridWidget QToolButton#DocksPanelFooterBtn:pressed {"
+      " background-color: %10; color: %11; border: 1px solid %9;"
+      " margin: 0px; padding: 5px 10px; text-align: left;"
+      " min-height: %6px; height: %6px; max-height: %7px; }"
+      "QWidget#docksAndPanelsGridWidget QToolButton#DocksPanelFooterBtn:focus {"
+      " outline: none; border: 1.5px solid %9; }")
+      .arg(pal.canvasHex, inactiveBg, pal.textHex, pal.borderHex, uiPt,
+           QString::number(contentMinH), QString::number(contentMaxH), pal.hoverHex,
+           pal.accentHex, checkedBg, checkedText, checkedHoverBg, pal.disabledBgHex,
+           pal.disabledTextHex, footerBg);
 
-  const QString headerStyle =
-      QStringLiteral("color: %1; letter-spacing: 0.4px; text-transform: uppercase;")
-          .arg(pal.mutedTextHex);
-  for (QLabel* hdr : std::as_const(m_columnHeaders)) {
-    if (hdr) hdr->setStyleSheet(headerStyle);
-  }
-  if (m_footerDivider) {
-    m_footerDivider->setStyleSheet(QStringLiteral("background: %1; border: none;").arg(pal.borderHex));
+  const bool themeChanged = (m_appliedStyleSheet != qss);
+  if (themeChanged) {
+    m_appliedStyleSheet = qss;
+    setStyleSheet(qss);
+    const QString headerStyle =
+        QStringLiteral("color: %1; letter-spacing: 0.4px; text-transform: uppercase;")
+            .arg(pal.mutedTextHex);
+    for (QLabel* hdr : std::as_const(m_columnHeaders)) {
+      if (hdr) hdr->setStyleSheet(headerStyle);
+    }
+    if (m_footerDivider) {
+      m_footerDivider->setStyleSheet(QStringLiteral("background: %1; border: none;").arg(pal.borderHex));
+    }
   }
 
   for (const ButtonBinding& binding : std::as_const(m_bindings)) {
-    if (binding.button) {
+    if (binding.button && themeChanged) {
       binding.button->setMinimumHeight(btnHeight);
     }
     applyButtonVisualState(binding);
   }
+
+  if (!themeChanged) return;
 
   const QColor footerIconCol(pal.textHex);
   const QFontMetrics fm(uiFont);

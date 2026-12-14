@@ -327,7 +327,8 @@ bool CliParser::syncAndValidateOptions(const QStringList& explicitProgramArgs,
         m_options.checks = kDefaultChecks;
     }
     if (m_parser.isSet(m_formatOption)) {
-        const QString fmt = m_parser.value(m_formatOption).trimmed().toLower();
+        QString fmt = m_parser.value(m_formatOption).trimmed().toLower();
+        if (fmt == QLatin1String("junit-xml")) fmt = QStringLiteral("junit");
         if (fmt != QLatin1String("sarif") && fmt != QLatin1String("junit") && fmt != QLatin1String("json")) {
             m_options.errorMessage = QStringLiteral("Invalid --format '%1' (expected sarif, junit, or json).").arg(fmt);
             return false;

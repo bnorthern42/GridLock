@@ -352,10 +352,16 @@ void MainWindow::persistWindowLayoutState() const {
                          : (*m_disassemblySplitOrientationOverride == Qt::Horizontal ? 1 : 2);
   settings.setValue(QStringLiteral("MainWindow/DisassemblySplitOrientation_v9"), disOri);
   settings.setValue(QStringLiteral("MainWindow/BottomRailGroup_v9"), m_activeBottomToolGroup);
-  settings.setValue(QStringLiteral("MainWindow/BottomActiveTab_v9"),
-                    (m_bottomTabs && m_bottomTabs->currentWidget())
-                        ? effectiveTabObjectName(m_bottomTabs->currentWidget())
-                        : QString());
+  const auto* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"));
+  QString activeBottomTabObj;
+  if (m_bottomTabs && m_bottomTabs->currentWidget() &&
+      (!bottomContainer || !bottomContainer->isHidden())) {
+    const QString candidate = effectiveTabObjectName(m_bottomTabs->currentWidget());
+    if (!m_hiddenBottomTabs.contains(candidate)) {
+      activeBottomTabObj = candidate;
+    }
+  }
+  settings.setValue(QStringLiteral("MainWindow/BottomActiveTab_v9"), activeBottomTabObj);
   QStringList hiddenTabs(m_hiddenBottomTabs.cbegin(), m_hiddenBottomTabs.cend());
   hiddenTabs.sort();
   settings.setValue(QStringLiteral("MainWindow/HiddenBottomTabs_v9"), hiddenTabs);
@@ -391,6 +397,10 @@ void MainWindow::registerDocksAndPanelsActions() {
       delete oldAct;
     }
   }
+  m_viewMenuCheckBindings.erase(
+      std::remove_if(m_viewMenuCheckBindings.begin(), m_viewMenuCheckBindings.end(),
+                     [](const ViewMenuCheckBinding& b) { return b.action.isNull(); }),
+      m_viewMenuCheckBindings.end());
 
   const auto pal = gridlock::core::ThemeManager::activePalette();
   const QColor iconColor(pal.textHex);

@@ -62,6 +62,7 @@
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/ShortcutManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
+#include "../../core/mcp/McpServerHost.hpp"
 #include "../../core/plugins/loader/PluginManager.hpp"
 #include "../../core/lsp/ClangdLspClient.hpp"
 #include "../../core/binary/ElfBinaryInspector.hpp"
@@ -281,6 +282,10 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
         m_deadlockAnalyzer = new gridlock::core::DeadlockAnalyzer(m_coordinator, this);
         m_collectiveAnalyzer = new gridlock::core::MpiCollectiveAnalyzer(m_coordinator, this);
         bindMpiQueueRoutes();
+        if (m_mcpServerHost && m_mcpServerHost->isSseRunning()) {
+            m_mcpServerHost->setCoordinator(m_coordinator);
+            m_mcpServerHost->setAnalyzers(m_deadlockAnalyzer, m_collectiveAnalyzer, m_queueAnalyzer);
+        }
         if (m_pluginManager && m_pluginManager->hostBridge()) {
             m_pluginManager->hostBridge()->setCollectiveAnalyzer(m_collectiveAnalyzer);
         }
@@ -688,6 +693,7 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
                 if (prefs->keybindingsPage()) prefs->keybindingsPage()->refreshBindings();
                 connect(prefs, &PreferencesDialog::preferencesChanged, this, &MainWindow::propagateThemeToAllWidgets, Qt::UniqueConnection);
                 connect(prefs, &PreferencesDialog::preferencesChanged, this, &MainWindow::syncCoordinatorWithConfig, Qt::UniqueConnection);
+                connect(prefs, &PreferencesDialog::preferencesChanged, this, &MainWindow::syncMcpServerFromSettings, Qt::UniqueConnection);
                 connect(prefs, &PreferencesDialog::preferencesChanged, this, &MainWindow::syncVcsStatusConfig, Qt::UniqueConnection);
                 connect(prefs, &PreferencesDialog::preferencesChanged, this, qOverload<>(&MainWindow::syncDisassemblyDecompilerVisibility), Qt::UniqueConnection);
                 if (m_editorTabManager) connect(prefs, &PreferencesDialog::preferencesChanged, m_editorTabManager, &EditorTabManager::rehighlightAllTabs, Qt::UniqueConnection);

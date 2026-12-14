@@ -227,9 +227,14 @@ void TestMcpServer::testReadOnlyPermissionGatingAndReadWriteOptIn() {
            ErrorCode::kPermissionDenied);
   QVERIFY(coord.lastAction.isEmpty());
 
-  // Side-effecting evaluate_expression must also be rejected in ReadOnly mode.
-  for (const QString& mutExpr : {QStringLiteral("x = 99"), QStringLiteral("++counter"), QStringLiteral("reset_state()")}) {
-    QVERIFY(McpToolRegistry::isPotentiallyMutatingExpression(mutExpr));
+  // Side-effecting evaluate_expression (including shift assignments and indirect/template calls)
+  // must be rejected in ReadOnly mode.
+  for (const QString& mutExpr : {QStringLiteral("x = 99"), QStringLiteral("++counter"),
+                                 QStringLiteral("x <<= 1"), QStringLiteral("x >>= 2"),
+                                 QStringLiteral("reset_state()"), QStringLiteral("(abort)()"),
+                                 QStringLiteral("(*fp)()"), QStringLiteral("vtable[0]()"),
+                                 QStringLiteral("fn<int>(1)")}) {
+    QVERIFY2(McpToolRegistry::isPotentiallyMutatingExpression(mutExpr), qPrintable(mutExpr));
     const QJsonObject evalDenied = reg.handleRequest(makeReq(
         13, QStringLiteral("tools/call"),
         QJsonObject{{QStringLiteral("name"), QStringLiteral("evaluate_expression")},
@@ -238,8 +243,16 @@ void TestMcpServer::testReadOnlyPermissionGatingAndReadWriteOptIn() {
              ErrorCode::kPermissionDenied);
   }
 
-  // Pure read-only expression succeeds in ReadOnly mode.
-  QVERIFY(!McpToolRegistry::isPotentiallyMutatingExpression(QStringLiteral("rank == 0 && cfg.seed != 1")));
+  // Standard JSON-RPC 2.0 notifications without "id" must produce an empty response (never MethodNotFound).
+  const QJsonObject cancelNotif = reg.handleRequest(QJsonObject{
+      {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+      {QStringLiteral("method"), QStringLiteral("notifications/cancelled")},
+  });
+  QVERIFY(cancelNotif.isEmpty());
+
+  // Pure read-only comparisons (==, !=, <=, >=) succeed in ReadOnly mode.
+  QVERIFY(!McpToolRegistry::isPotentiallyMutatingExpression(
+      QStringLiteral("rank == 0 && cfg.seed != 1 && i <= 10 && j >= 0")));
   const QJsonObject evalOk = reg.handleRequest(makeReq(
       14, QStringLiteral("tools/call"),
       QJsonObject{{QStringLiteral("name"), QStringLiteral("evaluate_expression")},
@@ -441,6 +454,17 @@ void TestMcpServer::testLocalhostSseHttpTransport() {
 
   QTRY_VERIFY_WITH_TIMEOUT(sseInit.contains("event: message"), 2000);
   QVERIFY(sseInit.contains("\"id\":42"));
+
+  // Security checks: non-loopback Origin/Host -> 403, non-JSON POST -> 415.
+  const QByteArray badOrigin = httpRoundTrip(
+      port, "GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: https://evil.example\r\n\r\n");
+  QVERIFY(badOrigin.startsWith("HTTP/1.1 403 Forbidden"));
+  const QByteArray badHost = httpRoundTrip(
+      port, "GET /health HTTP/1.1\r\nHost: evil.example:7331\r\n\r\n");
+  QVERIFY(badHost.startsWith("HTTP/1.1 403 Forbidden"));
+  const QByteArray badCt = httpRoundTrip(
+      port, "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n\r\n{}");
+  QVERIFY(badCt.startsWith("HTTP/1.1 415 Unsupported Media Type"));
 
   sseSock.disconnectFromHost();
   host.stopSseServer();

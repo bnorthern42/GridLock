@@ -14,6 +14,7 @@
 #include <csignal>
 #include <cstdio>
 #include <fcntl.h>
+#include <functional>
 #include <memory>
 #include <unistd.h>
 
@@ -245,10 +246,55 @@ int main(int argc, char* argv[]) {
   g_isVerbose = parser.isVerbose();
   qInstallMessageHandler(gridlockMessageHandler);
 
+  // Install async-signal-safe SIGTERM/SIGINT self-pipe before headless (--batch / --mcp-stdio) and GUI modes
+  // so external shutdown always tears down child GDB/MPI sessions cleanly.
+  std::function<void()> onTerminationSignal = [&app]() { app.quit(); };
+  QSocketNotifier* sigNotifier = nullptr;
+  int signalPipeReadFd = -1;
+  int pipeFds[2] = {-1, -1};
+  if (::pipe2(pipeFds, O_NONBLOCK | O_CLOEXEC) == 0) {
+    signalPipeReadFd = pipeFds[0];
+    g_signalPipeWriteFd = static_cast<sig_atomic_t>(pipeFds[1]);
+    struct sigaction sa {};
+    sa.sa_handler = handlePosixTerminationSignal;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = SA_RESTART;
+    ::sigaction(SIGTERM, &sa, nullptr);
+    ::sigaction(SIGINT, &sa, nullptr);
+    sigNotifier = new QSocketNotifier(signalPipeReadFd, QSocketNotifier::Read, &app);
+    QObject::connect(sigNotifier, &QSocketNotifier::activated, &app,
+                     [&onTerminationSignal, sigNotifier, &signalPipeReadFd]() {
+                       sigNotifier->setEnabled(false);
+                       char buf[16];
+                       if (signalPipeReadFd >= 0) {
+                         while (::read(signalPipeReadFd, buf, sizeof(buf)) > 0) {}
+                       }
+                       if (onTerminationSignal) onTerminationSignal();
+                     });
+  }
+
+  const auto cleanupSignalPipe = [&signalPipeReadFd, &sigNotifier]() {
+    struct sigaction saDfl {};
+    saDfl.sa_handler = SIG_DFL;
+    sigemptyset(&saDfl.sa_mask);
+    ::sigaction(SIGTERM, &saDfl, nullptr);
+    ::sigaction(SIGINT, &saDfl, nullptr);
+    if (sigNotifier != nullptr) sigNotifier->setEnabled(false);
+    const int writeFd = static_cast<int>(g_signalPipeWriteFd);
+    g_signalPipeWriteFd = -1;
+    const int readFd = signalPipeReadFd;
+    signalPipeReadFd = -1;
+    if (readFd >= 0) ::close(readFd);
+    if (writeFd >= 0) ::close(writeFd);
+  };
+  auto signalPipeGuard = qScopeGuard([&cleanupSignalPipe]() { cleanupSignalPipe(); });
+
   if (parser.isBatchMode()) {
     const auto batchCfg = gridlock::cli::BatchRunner::configFromCliOptions(parser.options());
     gridlock::cli::BatchRunner runner;
+    onTerminationSignal = [&runner]() { runner.requestCancel(); };
     const gridlock::cli::BatchReport report = runner.run(batchCfg);
+    onTerminationSignal = nullptr;
     QString exportErr;
     if (!gridlock::cli::BatchReportExporter::writeToFileOrStdout(
             report, batchCfg.format, batchCfg.outputPath, &exportErr)) {
@@ -283,7 +329,7 @@ int main(int argc, char* argv[]) {
       host.setCoordinator(coord.get());
       host.setAnalyzers(deadlockAnalyzer.get(), collectiveAnalyzer.get(), queueAnalyzer.get());
       pmpiPollTimer.setInterval(200);
-      QObject::connect(&pmpiPollTimer, &QTimer::timeout, &host, [&]() {
+      QObject::connect(&pmpiPollTimer, &QTimer::timeout, &host, [&coord, &queueAnalyzer, ranks]() {
         if (!coord || !queueAnalyzer) return;
         const QString prefix = coord->activePmpiShmPrefix();
         if (!prefix.isEmpty()) {
@@ -294,7 +340,9 @@ int main(int argc, char* argv[]) {
       coord->launchParallelSession(QFileInfo(rawCliTarget).absoluteFilePath(), ranks);
     }
 
+    onTerminationSignal = [&host]() { host.requestStdioStop(); };
     const int rc = host.runStdioLoop();
+    onTerminationSignal = nullptr;
     pmpiPollTimer.stop();
     host.setCoordinator(nullptr);
     host.setAnalyzers(nullptr, nullptr, nullptr);
@@ -319,48 +367,10 @@ int main(int argc, char* argv[]) {
 
   // Instantiate the primary workstation window (which synchronizes its live debugger coordinator internally).
   gridlock::ui::MainWindow window;
-
-  // Install async-signal-safe SIGTERM/SIGINT self-pipe so external CLI shutdown triggers full closeEvent() cleanup.
-  QSocketNotifier* sigNotifier = nullptr;
-  int signalPipeReadFd = -1;
-  int pipeFds[2] = {-1, -1};
-  if (::pipe2(pipeFds, O_NONBLOCK | O_CLOEXEC) == 0) {
-    signalPipeReadFd = pipeFds[0];
-    g_signalPipeWriteFd = static_cast<sig_atomic_t>(pipeFds[1]);
-    struct sigaction sa {};
-    sa.sa_handler = handlePosixTerminationSignal;
-    sigemptyset(&sa.sa_mask);
-    sa.sa_flags = SA_RESTART;
-    ::sigaction(SIGTERM, &sa, nullptr);
-    ::sigaction(SIGINT, &sa, nullptr);
-    sigNotifier = new QSocketNotifier(signalPipeReadFd, QSocketNotifier::Read, &window);
-    QObject::connect(sigNotifier, &QSocketNotifier::activated, &window,
-                     [&window, &app, sigNotifier, &signalPipeReadFd]() {
-                       sigNotifier->setEnabled(false);
-                       char buf[16];
-                       if (signalPipeReadFd >= 0) {
-                         while (::read(signalPipeReadFd, buf, sizeof(buf)) > 0) {}
-                       }
-                       window.close();
-                       app.quit();
-                     });
-  }
-
-  const auto cleanupSignalPipe = [&signalPipeReadFd, &sigNotifier]() {
-    struct sigaction saDfl {};
-    saDfl.sa_handler = SIG_DFL;
-    sigemptyset(&saDfl.sa_mask);
-    ::sigaction(SIGTERM, &saDfl, nullptr);
-    ::sigaction(SIGINT, &saDfl, nullptr);
-    if (sigNotifier != nullptr) sigNotifier->setEnabled(false);
-    const int writeFd = static_cast<int>(g_signalPipeWriteFd);
-    g_signalPipeWriteFd = -1;
-    const int readFd = signalPipeReadFd;
-    signalPipeReadFd = -1;
-    if (readFd >= 0) ::close(readFd);
-    if (writeFd >= 0) ::close(writeFd);
+  onTerminationSignal = [&window, &app]() {
+    window.close();
+    app.quit();
   };
-  auto signalPipeGuard = qScopeGuard([&cleanupSignalPipe]() { cleanupSignalPipe(); });
 
   // Ensure initial geometry has suitable workstation dimensions before showing.
   if (window.width() < 1440 || window.height() < 900) {

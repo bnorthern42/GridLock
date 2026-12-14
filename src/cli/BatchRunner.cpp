@@ -30,12 +30,15 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QMap>
 #include <QRegularExpression>
 #include <QScopeGuard>
 #include <QSet>
 #include <QTimer>
 
 #include <algorithm>
+#include <chrono>
+#include <utility>
 
 namespace gridlock::cli {
 
@@ -206,13 +209,13 @@ QString eventActionKindLabel(core::execution::EventActionKind kind) {
 
 void finalizeCheckStatuses(BatchReport* report) {
   if (!report) return;
-  for (const QString& chk : report->enabledChecks) {
+  for (const QString& chk : std::as_const(report->enabledChecks)) {
     report->checkStatuses.insert(chk, QStringLiteral("passed"));
   }
   if (!report->pipelinePath.isEmpty() || !report->pipelineEvents.isEmpty()) {
     report->checkStatuses.insert(QStringLiteral("pipeline"), QStringLiteral("passed"));
   }
-  for (const auto& f : report->findings) {
+  for (const auto& f : std::as_const(report->findings)) {
     if (!f.failure) continue;
     switch (f.category) {
       case BatchCheckKind::Deadlock:
@@ -358,7 +361,7 @@ BatchReport BatchRunner::run(const BatchRunConfig& config) {
   report.targetPath = config.targetPath.trimmed();
   report.targetArgs = config.programArgs;
   report.requestedRanks = config.ranks;
-  report.timeoutSeconds = (config.timeoutSeconds > 0) ? config.timeoutSeconds : 30;
+  report.timeoutSeconds = (config.timeoutSeconds > 0) ? std::clamp(config.timeoutSeconds, 1, 86400) : 30;
   report.pipelinePath = config.pipelinePath.trimmed();
   report.startedAtUtc = QDateTime::currentDateTimeUtc();
 
@@ -524,7 +527,8 @@ BatchReport BatchRunner::run(const BatchRunConfig& config) {
   };
   hooks.captureStack = [&](int rank, int /*threadId*/) {
     QStringList out;
-    for (const auto& fr : latestStacksByRank.value(rank)) {
+    const auto frames = latestStacksByRank.value(rank);
+    for (const auto& fr : frames) {
       out.append(QStringLiteral("%1 (%2:%3)").arg(fr.function, fr.file).arg(fr.line));
     }
     return out;
@@ -537,10 +541,13 @@ BatchReport BatchRunner::run(const BatchRunConfig& config) {
   QElapsedTimer wallTimer;
   wallTimer.start();
   QEventLoop loop;
+  m_cancelRequested = false;
+  m_activeLoop = &loop;
+  auto clearLoopGuard = qScopeGuard([this]() { m_activeLoop = nullptr; });
   bool finished = false;
   bool settleScheduled = false;
   QSet<int> exitedRanks;
-  QHash<int, int> rankExitCodes;
+  QMap<int, int> rankExitCodes;
   QSet<int> crashedRanks;
 
   auto scheduleSettleQuit = [&](int delayMs) {
@@ -824,10 +831,10 @@ BatchReport BatchRunner::run(const BatchRunConfig& config) {
         {}, {}, 0, {}, -1, {}, true});
     scheduleSettleQuit(500);
   });
-  timeoutTimer.start(report.timeoutSeconds * 1000);
+  timeoutTimer.start(std::chrono::seconds(report.timeoutSeconds));
 
   coordinator.launchParallelSession(targetAbs, config.ranks);
-  if (!finished && report.launchSucceeded) {
+  if (!finished && !m_cancelRequested && report.launchSucceeded) {
     loop.exec();
   }
   timeoutTimer.stop();
@@ -889,22 +896,31 @@ BatchReport BatchRunner::run(const BatchRunConfig& config) {
   }
 
   if (!config.exportMiTracePath.trimmed().isEmpty()) {
-    (void)coordinator.exportSanitizedMiTraceToFile(config.exportMiTracePath.trimmed());
+    QString traceErr;
+    if (!coordinator.exportSanitizedMiTraceToFile(config.exportMiTracePath.trimmed(), &traceErr)) {
+      appendUniqueFinding(&report, BatchFinding{
+          QStringLiteral("GL-TRACE-001"), QStringLiteral("MiTraceExportFailed"),
+          BatchCheckKind::TargetCrash, BatchSeverity::Error,
+          QStringLiteral("Failed to export MI trace to '%1': %2")
+              .arg(config.exportMiTracePath.trimmed(), traceErr),
+          {}, {}, 0, {}, -1, {}, true});
+    }
   }
 
   coordinator.stopAll(true);
 
-  for (const auto& ep : pipelineRegistry.allEventPoints()) {
+  const auto allEps = pipelineRegistry.allEventPoints();
+  for (const auto& ep : allEps) {
     if (pipelineSummaryById.contains(ep.id)) {
       report.pipelineEvents.append(pipelineSummaryById.value(ep.id));
     }
   }
 
   bool anyNonZeroExit = false;
-  for (int code : rankExitCodes) {
+  for (const int code : std::as_const(rankExitCodes)) {
     if (code != 0) { anyNonZeroExit = true; break; }
   }
-  report.targetExitedCleanly = report.launchSucceeded && !report.timedOut &&
+  report.targetExitedCleanly = report.launchSucceeded && !report.timedOut && !m_cancelRequested &&
                                crashedRanks.isEmpty() && !anyNonZeroExit &&
                                exitedRanks.size() >= config.ranks;
   report.durationMs = wallTimer.elapsed();
@@ -914,6 +930,13 @@ BatchReport BatchRunner::run(const BatchRunConfig& config) {
                              : (report.exitCode == 0 ? QStringLiteral("passed") : QStringLiteral("failed"));
   finalizeCheckStatuses(&report);
   return report;
+}
+
+void BatchRunner::requestCancel() {
+  m_cancelRequested = true;
+  if (auto* loop = qobject_cast<QEventLoop*>(m_activeLoop.data())) {
+    loop->quit();
+  }
 }
 
 }  // namespace gridlock::cli

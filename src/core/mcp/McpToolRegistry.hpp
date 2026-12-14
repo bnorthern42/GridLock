@@ -128,7 +128,6 @@ class McpToolRegistry : public QObject {
   QPointer<MpiCollectiveAnalyzer> m_collectiveAnalyzer;
   QPointer<MpiQueueAnalyzer> m_queueAnalyzer;
   McpAccessMode m_accessMode = McpAccessMode::ReadOnly;
-  bool m_initialized = false;
 
   std::unordered_map<int, gridlock::RankState> m_rankStates;
   QHash<int, QVector<StackFrameEntry>> m_cachedStacks;

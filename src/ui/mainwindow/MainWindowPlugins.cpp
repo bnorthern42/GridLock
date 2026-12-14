@@ -809,6 +809,8 @@ void MainWindow::syncMcpServerFromSettings() {
   if (!ds.mcpSseEnabled) {
     if (m_mcpServerHost) {
       m_mcpServerHost->stopSseServer();
+      m_mcpServerHost->setCoordinator(nullptr);
+      m_mcpServerHost->setAnalyzers(nullptr, nullptr, nullptr);
       m_mcpServerHost->setAccessMode(gridlock::core::mcp::McpAccessMode::ReadOnly);
     }
     if (m_toggleMcpServerAction) {
@@ -827,6 +829,10 @@ void MainWindow::syncMcpServerFromSettings() {
                                                        : gridlock::core::mcp::McpAccessMode::ReadOnly);
   QString err;
   const bool started = m_mcpServerHost->startSseServer(static_cast<quint16>(ds.mcpSsePort), &err);
+  if (!started) {
+    m_mcpServerHost->setCoordinator(nullptr);
+    m_mcpServerHost->setAnalyzers(nullptr, nullptr, nullptr);
+  }
   if (m_toggleMcpServerAction) {
     const QSignalBlocker sb(m_toggleMcpServerAction);
     m_toggleMcpServerAction->setChecked(started);
@@ -852,6 +858,10 @@ void MainWindow::toggleMcpSseServer(bool enabled) {
     cfg.saveDebuggerSettings(ds);
   }
   syncMcpServerFromSettings();
+  if (enabled && (!m_mcpServerHost || !m_mcpServerHost->isSseRunning())) {
+    ds.mcpSseEnabled = false;
+    cfg.saveDebuggerSettings(ds);
+  }
 }
 
 }  // namespace gridlock::ui

@@ -96,7 +96,10 @@ QString McpToolRegistry::accessModeString() const {
 }
 
 void McpToolRegistry::setCoordinator(::IBackendCoordinator* coordinator) {
-  for (const auto& c : m_coordConns) QObject::disconnect(c);
+  if (m_coordinator.data() == coordinator && (coordinator == nullptr || !m_coordConns.isEmpty())) {
+    return;
+  }
+  for (const auto& c : std::as_const(m_coordConns)) QObject::disconnect(c);
   m_coordConns.clear();
   m_coordinator = coordinator;
   m_rankStates.clear();
@@ -115,6 +118,10 @@ void McpToolRegistry::setCoordinator(::IBackendCoordinator* coordinator) {
                                 [this](int rankId, const gridlock::RankState& st) {
                                   if (rankId >= 0 && rankId < mpi::kMaxMpiRanks) {
                                     m_rankStates[rankId] = st;
+                                    if (st.isRunning() || st.isExited()) {
+                                      m_cachedLocals.remove(rankId);
+                                      m_cachedStacks.remove(rankId);
+                                    }
                                   }
                                 }));
     m_coordConns.append(connect(gdb, &gridlock::GdbRankCoordinator::localsUpdated, this,
@@ -129,7 +136,13 @@ void McpToolRegistry::setCoordinator(::IBackendCoordinator* coordinator) {
 void McpToolRegistry::setAnalyzers(DeadlockAnalyzer* deadlockAnalyzer,
                                    MpiCollectiveAnalyzer* collectiveAnalyzer,
                                    MpiQueueAnalyzer* queueAnalyzer) {
-  for (const auto& c : m_analyzerConns) QObject::disconnect(c);
+  if (m_deadlockAnalyzer.data() == deadlockAnalyzer &&
+      m_collectiveAnalyzer.data() == collectiveAnalyzer &&
+      m_queueAnalyzer.data() == queueAnalyzer &&
+      (deadlockAnalyzer == nullptr || !m_analyzerConns.isEmpty())) {
+    return;
+  }
+  for (const auto& c : std::as_const(m_analyzerConns)) QObject::disconnect(c);
   m_analyzerConns.clear();
   m_deadlockAnalyzer = deadlockAnalyzer;
   m_collectiveAnalyzer = collectiveAnalyzer;
@@ -155,12 +168,14 @@ void McpToolRegistry::setAnalyzers(DeadlockAnalyzer* deadlockAnalyzer,
                                    [this](const QVector<int>& ranks, const QString& summary) {
                                      QJsonArray rArr;
                                      for (int r : ranks) rArr.append(r);
+                                     if (m_waitCycles.size() >= 256) m_waitCycles.removeFirst();
                                      m_waitCycles.append(QJsonObject{{QStringLiteral("ranks"), rArr},
                                                                      {QStringLiteral("summary"), summary}});
                                    }));
     m_analyzerConns.append(connect(m_deadlockAnalyzer.data(), &DeadlockAnalyzer::collectiveDivergenceDetected, this,
                                    [this](const QString& summary) {
                                      if (!m_collectiveDivergences.contains(summary)) {
+                                       if (m_collectiveDivergences.size() >= 256) m_collectiveDivergences.removeFirst();
                                        m_collectiveDivergences.append(summary);
                                      }
                                    }));
@@ -174,23 +189,25 @@ void McpToolRegistry::setOpenMpSnapshot(const hpc::OmpdSnapshot& snapshot) {
 bool McpToolRegistry::isPotentiallyMutatingExpression(const QString& expr) {
   const QString s = expr.trimmed();
   if (s.isEmpty()) return false;
-  // Detect ++, --, compound assignments, or bare '=' (excluding ==, !=, <=, >=).
+  // Detect ++, --, shift/compound assignments (<<=, >>=), or bare '=' (allowing only ==, !=, <=, >=).
   if (s.contains(QLatin1String("++")) || s.contains(QLatin1String("--"))) return true;
   for (int i = 0; i < s.size(); ++i) {
-    if (s.at(i) == QLatin1Char('=')) {
-      const QChar prev = (i > 0) ? s.at(i - 1) : QChar();
-      const QChar next = (i + 1 < s.size()) ? s.at(i + 1) : QChar();
-      if (next == QLatin1Char('=')) {
+    if (s.at(i).unicode() == u'=') {
+      const char16_t prev = (i > 0) ? s.at(i - 1).unicode() : char16_t{0};
+      const char16_t prev2 = (i > 1) ? s.at(i - 2).unicode() : char16_t{0};
+      const char16_t next = (i + 1 < s.size()) ? s.at(i + 1).unicode() : char16_t{0};
+      if (next == u'=') {
         ++i;
         continue;
       }
-      if (prev == QLatin1Char('!') || prev == QLatin1Char('<') || prev == QLatin1Char('>')) {
+      if (prev == u'!') continue;
+      if ((prev == u'<' && prev2 != u'<') || (prev == u'>' && prev2 != u'>')) {
         continue;
       }
       return true;
     }
   }
-  // Detect function call invocations (`ident(`) other than pure `sizeof(...)` / casts.
+  // Detect direct function calls (`ident(`) other than pure `sizeof(...)` / `alignof(...)`.
   static const QRegularExpression kCallRe(QStringLiteral(R"(\b([A-Za-z_][A-Za-z0-9_]*)\s*\()"));
   auto it = kCallRe.globalMatch(s);
   while (it.hasNext()) {
@@ -199,6 +216,9 @@ bool McpToolRegistry::isPotentiallyMutatingExpression(const QString& expr) {
       return true;
     }
   }
+  // Detect indirect/parenthesized/subscripted/template calls: `(abort)()`, `(*fp)()`, `v[0]()`, `fn<int>(1)`.
+  static const QRegularExpression kIndirectCallRe(QStringLiteral(R"([\)\]>]\s*\()"));
+  if (kIndirectCallRe.match(s).hasMatch()) return true;
   static const QRegularExpression kAllocRe(QStringLiteral(R"(\b(?:new|delete)\b)"));
   return kAllocRe.match(s).hasMatch();
 }
@@ -263,7 +283,7 @@ QJsonObject McpToolRegistry::makeErrorResponse(const QJsonValue& id,
                                                int code,
                                                const QString& message,
                                                const QJsonValue& data) {
-  QJsonObject errObj{{QStringLiteral("code"), code}, {QStringLiteral("message"), message}};
+  QJsonObject errObj = {{QStringLiteral("code"), code}, {QStringLiteral("message"), message}};
   if (!data.isUndefined() && !data.isNull()) errObj[QStringLiteral("data")] = data;
   return QJsonObject{
       {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
@@ -312,14 +332,18 @@ QJsonObject McpToolRegistry::handleRequest(const QJsonObject& request) {
     return makeErrorResponse(id, ErrorCode::kInvalidRequest, QStringLiteral("Missing JSON-RPC 'method'."));
   }
   const QJsonObject params = request.value(QStringLiteral("params")).toObject();
+  const QPointer<McpToolRegistry> selfGuard(this);
 
   if (method == QLatin1String("notifications/initialized")) {
-    m_initialized = true;
     emit requestHandled(method, true);
     return hasId ? makeResultResponse(id, QJsonObject{}) : QJsonObject{};
   }
+  if (!hasId) {
+    // Per JSON-RPC 2.0 section 4.1, notifications without an "id" MUST NOT receive a response.
+    emit requestHandled(method, true);
+    return QJsonObject{};
+  }
   if (method == QLatin1String("initialize")) {
-    m_initialized = true;
     emit requestHandled(method, true);
     return handleInitialize(id, params);
   }
@@ -337,7 +361,7 @@ QJsonObject McpToolRegistry::handleRequest(const QJsonObject& request) {
   }
   if (method == QLatin1String("tools/call")) {
     const QJsonObject resp = handleToolCall(id, params);
-    emit requestHandled(method, !resp.contains(QStringLiteral("error")));
+    if (selfGuard) emit requestHandled(method, !resp.contains(QStringLiteral("error")));
     return resp;
   }
   if (method == QLatin1String("resources/list")) {
@@ -361,7 +385,7 @@ QJsonObject McpToolRegistry::handleInitialize(const QJsonValue& id, const QJsonO
   capabilities[QStringLiteral("tools")] = QJsonObject{{QStringLiteral("listChanged"), false}};
   capabilities[QStringLiteral("resources")] = QJsonObject{{QStringLiteral("subscribe"), false},
                                                           {QStringLiteral("listChanged"), false}};
-  QJsonObject result{
+  QJsonObject result = {
       {QStringLiteral("protocolVersion"), negotiated},
       {QStringLiteral("capabilities"), capabilities},
       {QStringLiteral("serverInfo"), QJsonObject{
@@ -381,42 +405,21 @@ QJsonObject McpToolRegistry::handleToolCall(const QJsonValue& id, const QJsonObj
   if (name.isEmpty()) {
     return makeErrorResponse(id, ErrorCode::kInvalidParams, QStringLiteral("Missing 'name' in tools/call params."));
   }
-
-  if (name == QLatin1String("get_session_status")) {
-    return makeResultResponse(id, wrapToolResult(buildSessionStatusPayload()));
-  }
-  if (name == QLatin1String("list_ranks")) {
-    return makeResultResponse(id, wrapToolResult(buildListRanksPayload()));
-  }
+  if (name == QLatin1String("get_session_status")) return makeResultResponse(id, wrapToolResult(buildSessionStatusPayload()));
+  if (name == QLatin1String("list_ranks")) return makeResultResponse(id, wrapToolResult(buildListRanksPayload()));
   if (name == QLatin1String("get_call_stack")) {
-    const int rank = args.value(QStringLiteral("rank")).toInt(0);
-    const bool merged = args.value(QStringLiteral("merged")).toBool(false);
-    const QString grouping = args.value(QStringLiteral("grouping")).toString(QStringLiteral("location"));
-    return makeResultResponse(id, wrapToolResult(buildCallStackPayload(rank, merged, grouping)));
+    return makeResultResponse(id, wrapToolResult(buildCallStackPayload(
+        args.value(QStringLiteral("rank")).toInt(0),
+        args.value(QStringLiteral("merged")).toBool(false),
+        args.value(QStringLiteral("grouping")).toString(QStringLiteral("location")))));
   }
-  if (name == QLatin1String("evaluate_expression")) {
-    return executeEvaluateExpression(id, args);
-  }
-  if (name == QLatin1String("list_variables")) {
-    const int rank = args.value(QStringLiteral("rank")).toInt(0);
-    return makeResultResponse(id, wrapToolResult(buildListVariablesPayload(rank)));
-  }
-  if (name == QLatin1String("set_breakpoint")) {
-    return executeSetBreakpoint(id, args);
-  }
-  if (name == QLatin1String("remove_breakpoint")) {
-    return executeRemoveBreakpoint(id, args);
-  }
-  if (name == QLatin1String("step_execution")) {
-    return executeStepExecution(id, args);
-  }
-  if (name == QLatin1String("get_mpi_diagnostics")) {
-    return makeResultResponse(id, wrapToolResult(buildMpiDiagnosticsPayload()));
-  }
-  if (name == QLatin1String("get_openmp_state")) {
-    return makeResultResponse(id, wrapToolResult(buildOpenMpStatePayload()));
-  }
-
+  if (name == QLatin1String("evaluate_expression")) return executeEvaluateExpression(id, args);
+  if (name == QLatin1String("list_variables")) return makeResultResponse(id, wrapToolResult(buildListVariablesPayload(args.value(QStringLiteral("rank")).toInt(0))));
+  if (name == QLatin1String("set_breakpoint")) return executeSetBreakpoint(id, args);
+  if (name == QLatin1String("remove_breakpoint")) return executeRemoveBreakpoint(id, args);
+  if (name == QLatin1String("step_execution")) return executeStepExecution(id, args);
+  if (name == QLatin1String("get_mpi_diagnostics")) return makeResultResponse(id, wrapToolResult(buildMpiDiagnosticsPayload()));
+  if (name == QLatin1String("get_openmp_state")) return makeResultResponse(id, wrapToolResult(buildOpenMpStatePayload()));
   return makeErrorResponse(id, ErrorCode::kInvalidParams, QStringLiteral("Unknown MCP tool '%1'.").arg(name));
 }
 
@@ -525,20 +528,13 @@ QJsonObject McpToolRegistry::buildCallStackPayload(int rank, bool merged, const 
   }
 
   QJsonArray framesArr;
-  for (const auto& fr : m_cachedStacks.value(rank)) {
-    framesArr.append(QJsonObject{
-        {QStringLiteral("level"), fr.level},
-        {QStringLiteral("function"), fr.function},
-        {QStringLiteral("file"), fr.file},
-        {QStringLiteral("line"), fr.line},
-        {QStringLiteral("address"), QStringLiteral("0x%1").arg(fr.address, 0, 16)},
-    });
+  const auto cachedFrames = m_cachedStacks.value(rank);
+  for (const auto& fr : cachedFrames) {
+    framesArr.append(QJsonObject{{QStringLiteral("level"), fr.level}, {QStringLiteral("function"), fr.function},
+                                 {QStringLiteral("file"), fr.file}, {QStringLiteral("line"), fr.line},
+                                 {QStringLiteral("address"), QStringLiteral("0x%1").arg(fr.address, 0, 16)}});
   }
-  return QJsonObject{
-      {QStringLiteral("merged"), false},
-      {QStringLiteral("rank"), rank},
-      {QStringLiteral("frames"), framesArr},
-  };
+  return QJsonObject{{QStringLiteral("merged"), false}, {QStringLiteral("rank"), rank}, {QStringLiteral("frames"), framesArr}};
 }
 
 QJsonObject McpToolRegistry::buildListVariablesPayload(int rank) const {
@@ -546,15 +542,11 @@ QJsonObject McpToolRegistry::buildListVariablesPayload(int rank) const {
   QJsonArray annotated;
   for (const auto& v : locals) {
     QJsonObject obj = v.toObject();
-    const QString name = obj.value(QStringLiteral("name")).toString();
-    const QString type = obj.value(QStringLiteral("type")).toString();
-    const QString val = obj.value(QStringLiteral("value")).toString();
-    if (const auto fp = analyzers::FloatingPointDiagnostics::analyzeVariableFpDiagnostic(name, type, val);
+    if (const auto fp = analyzers::FloatingPointDiagnostics::analyzeVariableFpDiagnostic(
+            obj.value(QStringLiteral("name")).toString(), obj.value(QStringLiteral("type")).toString(),
+            obj.value(QStringLiteral("value")).toString());
         fp.has_value()) {
-      obj[QStringLiteral("fp_diagnostic")] = QJsonObject{
-          {QStringLiteral("badge"), fp->badge},
-          {QStringLiteral("message"), fp->message},
-      };
+      obj[QStringLiteral("fp_diagnostic")] = QJsonObject{{QStringLiteral("badge"), fp->badge}, {QStringLiteral("message"), fp->message}};
     }
     annotated.append(obj);
   }
@@ -575,53 +567,32 @@ QJsonObject McpToolRegistry::buildMpiQueuesResourcePayload() const {
   auto serializeQueueList = [](const QVector<MpiQueueEntry>& list) {
     QJsonArray arr;
     for (const auto& e : list) {
-      arr.append(QJsonObject{
-          {QStringLiteral("rank"), e.rank},
-          {QStringLiteral("peer"), e.peer},
-          {QStringLiteral("tag"), e.tag},
-          {QStringLiteral("bytes"), static_cast<qint64>(e.bytes)},
-          {QStringLiteral("communicator"), e.comm},
-          {QStringLiteral("primitive"), e.primitive},
-          {QStringLiteral("callsite"), e.formattedCallsite()},
-      });
+      arr.append(QJsonObject{{QStringLiteral("rank"), e.rank}, {QStringLiteral("peer"), e.peer},
+                             {QStringLiteral("tag"), e.tag}, {QStringLiteral("bytes"), static_cast<qint64>(e.bytes)},
+                             {QStringLiteral("communicator"), e.comm}, {QStringLiteral("primitive"), e.primitive},
+                             {QStringLiteral("callsite"), e.formattedCallsite()}});
     }
     return arr;
   };
-  QJsonArray diagArr;
+  QJsonArray diagArr, collFindings, rmaFindings;
   for (const auto& d : snap.diagnostics) {
-    diagArr.append(QJsonObject{
-        {QStringLiteral("rank"), d.rank},
-        {QStringLiteral("peer"), d.peer},
-        {QStringLiteral("status"), d.status},
-        {QStringLiteral("summary"), d.summary},
-        {QStringLiteral("file"), d.callsiteFile},
-        {QStringLiteral("line"), d.callsiteLine},
-    });
+    diagArr.append(QJsonObject{{QStringLiteral("rank"), d.rank}, {QStringLiteral("peer"), d.peer},
+                               {QStringLiteral("status"), d.status}, {QStringLiteral("summary"), d.summary},
+                               {QStringLiteral("file"), d.callsiteFile}, {QStringLiteral("line"), d.callsiteLine}});
   }
-  QJsonArray collFindings;
   for (const auto& cf : snap.collectiveFindings) {
     QJsonArray rArr;
     for (int r : cf.involvedRanks) rArr.append(r);
-    collFindings.append(QJsonObject{
-        {QStringLiteral("is_error"), cf.isError},
-        {QStringLiteral("communicator"), cf.communicator},
-        {QStringLiteral("primitive"), cf.primitive},
-        {QStringLiteral("involved_ranks"), rArr},
-        {QStringLiteral("summary"), cf.summary},
-        {QStringLiteral("detail"), cf.detail},
-    });
+    collFindings.append(QJsonObject{{QStringLiteral("is_error"), cf.isError}, {QStringLiteral("communicator"), cf.communicator},
+                                    {QStringLiteral("primitive"), cf.primitive}, {QStringLiteral("involved_ranks"), rArr},
+                                    {QStringLiteral("summary"), cf.summary}, {QStringLiteral("detail"), cf.detail}});
   }
-  QJsonArray rmaFindings;
   for (const auto& rf : snap.rmaReport.findings) {
     QJsonArray rArr;
     for (int r : rf.involvedRanks) rArr.append(r);
-    rmaFindings.append(QJsonObject{
-        {QStringLiteral("is_error"), rf.isError},
-        {QStringLiteral("primary_rank"), rf.primaryRank},
-        {QStringLiteral("involved_ranks"), rArr},
-        {QStringLiteral("target"), rf.targetLabel},
-        {QStringLiteral("summary"), rf.summary},
-    });
+    rmaFindings.append(QJsonObject{{QStringLiteral("is_error"), rf.isError}, {QStringLiteral("primary_rank"), rf.primaryRank},
+                                   {QStringLiteral("involved_ranks"), rArr}, {QStringLiteral("target"), rf.targetLabel},
+                                   {QStringLiteral("summary"), rf.summary}});
   }
   return QJsonObject{
       {QStringLiteral("available"), true},
@@ -776,23 +747,31 @@ QJsonObject McpToolRegistry::executeEvaluateExpression(const QJsonValue& id, con
     }, true));
   }
 
-  // Fast path: match cached local variable if exact identifier name.
-  for (const auto& v : m_cachedLocals.value(rank)) {
-    const QJsonObject obj = v.toObject();
-    if (obj.value(QStringLiteral("name")).toString() == expr) {
-      return makeResultResponse(id, wrapToolResult(QJsonObject{
-          {QStringLiteral("rank"), rank},
-          {QStringLiteral("expression"), expr},
-          {QStringLiteral("value"), obj.value(QStringLiteral("value")).toString()},
-          {QStringLiteral("type"), obj.value(QStringLiteral("type")).toString()},
-          {QStringLiteral("source"), QStringLiteral("cached_local")},
-      }));
+  // Fast path: match cached local variable if exact identifier name (read-only expressions only).
+  const bool mutating = allowSideEffects || isPotentiallyMutatingExpression(expr);
+  if (!mutating) {
+    const QJsonArray cachedLocals = m_cachedLocals.value(rank);
+    for (const auto& v : cachedLocals) {
+      const QJsonObject obj = v.toObject();
+      if (obj.value(QStringLiteral("name")).toString() == expr) {
+        return makeResultResponse(id, wrapToolResult(QJsonObject{
+            {QStringLiteral("rank"), rank},
+            {QStringLiteral("expression"), expr},
+            {QStringLiteral("value"), obj.value(QStringLiteral("value")).toString()},
+            {QStringLiteral("type"), obj.value(QStringLiteral("type")).toString()},
+            {QStringLiteral("source"), QStringLiteral("cached_local")},
+        }));
+      }
     }
+  } else {
+    m_cachedLocals.remove(rank);
   }
 
   QString evalResult;
   bool gotResult = false;
   QEventLoop waitLoop;
+  const QPointer<McpToolRegistry> selfGuard(this);
+  const QPointer<::IBackendCoordinator> coordGuard(m_coordinator);
   QMetaObject::Connection conn = connect(
       m_coordinator.data(), &::IBackendCoordinator::expressionEvaluated, &waitLoop,
       [&](int r, const QString& e, const QString& res) {
@@ -802,10 +781,15 @@ QJsonObject McpToolRegistry::executeEvaluateExpression(const QJsonValue& id, con
           waitLoop.quit();
         }
       });
+  QMetaObject::Connection selfDestroyedConn = connect(this, &QObject::destroyed, &waitLoop, &QEventLoop::quit);
+  QMetaObject::Connection coordDestroyedConn =
+      connect(m_coordinator.data(), &QObject::destroyed, &waitLoop, &QEventLoop::quit);
   QTimer::singleShot(1200, &waitLoop, &QEventLoop::quit);
   m_coordinator->evaluateExpression(rank, expr);
-  if (!gotResult) waitLoop.exec();
+  if (!gotResult && selfGuard && coordGuard) waitLoop.exec();
   QObject::disconnect(conn);
+  QObject::disconnect(selfDestroyedConn);
+  QObject::disconnect(coordDestroyedConn);
 
   return makeResultResponse(id, wrapToolResult(QJsonObject{
       {QStringLiteral("rank"), rank},
@@ -826,6 +810,11 @@ QJsonObject McpToolRegistry::executeSetBreakpoint(const QJsonValue& id, const QJ
   const QString symbol = args.value(QStringLiteral("symbol")).toString().trimmed();
   const QString cond = args.value(QStringLiteral("condition")).toString().trimmed();
   const int rank = args.value(QStringLiteral("rank")).toInt(-1);
+  if (rank < -1 || rank >= mpi::kMaxMpiRanks) {
+    return makeErrorResponse(id, ErrorCode::kInvalidParams,
+                             QStringLiteral("Rank %1 out of single-host bounds (-1 or 0..%2).")
+                                 .arg(rank).arg(mpi::kMaxMpiRanks - 1));
+  }
   if (!m_coordinator) {
     return makeErrorResponse(id, ErrorCode::kInternalError, QStringLiteral("No active debugger coordinator connected."));
   }
@@ -889,12 +878,25 @@ QJsonObject McpToolRegistry::executeStepExecution(const QJsonValue& id, const QJ
   }
   const QString action = args.value(QStringLiteral("action")).toString().trimmed().toLower();
   const int rank = args.value(QStringLiteral("rank")).toInt(-1);
+  if (rank < -1 || rank >= mpi::kMaxMpiRanks) {
+    return makeErrorResponse(id, ErrorCode::kInvalidParams,
+                             QStringLiteral("Rank %1 out of single-host bounds (-1 or 0..%2).")
+                                 .arg(rank).arg(mpi::kMaxMpiRanks - 1));
+  }
   if (!m_coordinator) {
     return makeErrorResponse(id, ErrorCode::kInternalError, QStringLiteral("No active debugger coordinator connected."));
   }
-  if (rank >= mpi::kMaxMpiRanks) {
+  if (rank < -1 || rank >= mpi::kMaxMpiRanks) {
     return makeErrorResponse(id, ErrorCode::kInvalidParams,
-                             QStringLiteral("Rank %1 exceeds single-host limit.").arg(rank));
+                             QStringLiteral("Rank %1 out of single-host bounds (-1 or 0..%2).")
+                                 .arg(rank).arg(mpi::kMaxMpiRanks - 1));
+  }
+  if (rank >= 0) {
+    m_cachedLocals.remove(rank);
+    m_cachedStacks.remove(rank);
+  } else {
+    m_cachedLocals.clear();
+    m_cachedStacks.clear();
   }
   const int threadIdArg = (rank >= 0) ? (rank + 1) : 0;
   QString warning;
@@ -914,9 +916,9 @@ QJsonObject McpToolRegistry::executeStepExecution(const QJsonValue& id, const QJ
     return makeErrorResponse(id, ErrorCode::kInvalidParams,
                              QStringLiteral("Invalid 'action' '%1' (expected continue, step_over, step_into, pause).").arg(action));
   }
-  QJsonObject res{{QStringLiteral("status"), QStringLiteral("dispatched")},
-                  {QStringLiteral("action"), action},
-                  {QStringLiteral("rank"), rank}};
+  QJsonObject res = {{QStringLiteral("status"), QStringLiteral("dispatched")},
+                     {QStringLiteral("action"), action},
+                     {QStringLiteral("rank"), rank}};
   if (!warning.isEmpty()) res[QStringLiteral("warning")] = warning;
   return makeResultResponse(id, wrapToolResult(res));
 }

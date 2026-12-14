@@ -101,13 +101,27 @@ QString checkKeyForFinding(const BatchFinding& f) {
   return QStringLiteral("execution");
 }
 
+QString sanitizeXml10Text(const QString& input) {
+  QString out;
+  out.reserve(input.size());
+  for (const QChar ch : input) {
+    const char16_t u = ch.unicode();
+    if (u == 0x09 || u == 0x0A || u == 0x0D || (u >= 0x20 && u <= 0xD7FF) ||
+        (u >= 0xE000 && u <= 0xFFFD)) {
+      out.append(ch);
+    }
+  }
+  return out;
+}
+
 }  // namespace
 
 std::optional<BatchReportFormat> BatchReportExporter::parseFormat(QStringView text) noexcept {
-  const QString lower = text.toString().trimmed().toLower();
-  if (lower == QLatin1String("json")) return BatchReportFormat::Json;
-  if (lower == QLatin1String("sarif")) return BatchReportFormat::Sarif;
-  if (lower == QLatin1String("junit") || lower == QLatin1String("junit-xml")) {
+  const QStringView trimmed = text.trimmed();
+  if (trimmed.compare(u"json", Qt::CaseInsensitive) == 0) return BatchReportFormat::Json;
+  if (trimmed.compare(u"sarif", Qt::CaseInsensitive) == 0) return BatchReportFormat::Sarif;
+  if (trimmed.compare(u"junit", Qt::CaseInsensitive) == 0 ||
+      trimmed.compare(u"junit-xml", Qt::CaseInsensitive) == 0) {
     return BatchReportFormat::Junit;
   }
   return std::nullopt;
@@ -368,7 +382,7 @@ QByteArray BatchReportExporter::toJunitXml(const BatchReport& report) {
   }
   int failureCases = 0;
   int errorCases = 0;
-  for (const QString& cName : caseNames) {
+  for (const QString& cName : std::as_const(caseNames)) {
     const auto list = findingsByCase.value(cName);
     bool hasFailure = false;
     bool hasError = false;
@@ -433,7 +447,7 @@ QByteArray BatchReportExporter::toJunitXml(const BatchReport& report) {
   writeProp(QStringLiteral("exit_code"), QString::number(report.exitCode));
   w.writeEndElement();  // properties
 
-  for (const QString& cName : caseNames) {
+  for (const QString& cName : std::as_const(caseNames)) {
     w.writeStartElement(QStringLiteral("testcase"));
     w.writeAttribute(QStringLiteral("classname"), suiteName);
     w.writeAttribute(QStringLiteral("name"), cName);
@@ -454,7 +468,7 @@ QByteArray BatchReportExporter::toJunitXml(const BatchReport& report) {
       w.writeAttribute(QStringLiteral("type"), lead.ruleId.isEmpty() ? cName : lead.ruleId);
       QStringList blocks;
       blocks.reserve(failing.size());
-      for (const auto& f : failing) blocks.append(formatFindingLocationAndRanks(f));
+      for (const auto& f : std::as_const(failing)) blocks.append(formatFindingLocationAndRanks(f));
       w.writeCharacters(blocks.join(QStringLiteral("\n\n")));
       w.writeEndElement();
     } else if (cName == QLatin1String("execution") && !anyOtherFailure && report.exitCode != 0 &&
@@ -475,15 +489,18 @@ QByteArray BatchReportExporter::toJunitXml(const BatchReport& report) {
   }
 
   if (!report.stdoutText.isEmpty()) {
-    w.writeTextElement(QStringLiteral("system-out"), report.stdoutText);
+    w.writeTextElement(QStringLiteral("system-out"), sanitizeXml10Text(report.stdoutText));
   }
   if (!report.stderrText.isEmpty()) {
-    w.writeTextElement(QStringLiteral("system-err"), report.stderrText);
+    w.writeTextElement(QStringLiteral("system-err"), sanitizeXml10Text(report.stderrText));
   }
 
   w.writeEndElement();  // testsuite
   w.writeEndElement();  // testsuites
   w.writeEndDocument();
+  if (w.hasError()) {
+    return {};
+  }
   return xmlOut;
 }
 
@@ -501,13 +518,17 @@ bool BatchReportExporter::writeToFileOrStdout(const BatchReport& report,
                                               const QString& outputPath,
                                               QString* outError) {
   const QByteArray payload = render(report, format);
+  if (payload.isEmpty()) {
+    if (outError) *outError = QStringLiteral("Failed to serialize batch report payload.");
+    return false;
+  }
   const QString trimmed = outputPath.trimmed();
   if (trimmed.isEmpty() || trimmed == QLatin1String("-")) {
     const size_t written = std::fwrite(payload.constData(), 1, static_cast<size_t>(payload.size()), stdout);
-    if (!payload.endsWith('\n')) std::fputc('\n', stdout);
-    std::fflush(stdout);
-    if (written != static_cast<size_t>(payload.size())) {
-      if (outError) *outError = QStringLiteral("Failed to write full batch report to stdout.");
+    const bool nlOk = payload.endsWith('\n') || (std::fputc('\n', stdout) != EOF);
+    const bool flushOk = (std::fflush(stdout) == 0);
+    if (written != static_cast<size_t>(payload.size()) || !nlOk || !flushOk || std::ferror(stdout) != 0) {
+      if (outError) *outError = QStringLiteral("Failed to write or flush full batch report to stdout.");
       return false;
     }
     return true;
