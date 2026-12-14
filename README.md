@@ -62,7 +62,7 @@ GridLock unifies editing, building, parallel debugging, memory analysis, and bin
 
 ## Getting Started
 
-Download a standalone Linux `x86_64` AppImage or Debian `.deb` package from [GitHub Releases](https://github.com/bnorthern42/GridLock/releases), or run directly via Nix:
+Download a standalone Linux `x86_64` / `aarch64` (ARM64) AppImage or Debian `amd64` / `arm64` `.deb` package from [GitHub Releases](https://github.com/bnorthern42/GridLock/releases), or run directly via Nix:
 
 ```bash
 # Run or install declaratively via Nix Flake (full or minimal lite edition):

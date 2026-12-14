@@ -1,16 +1,31 @@
 # Installation and Building
 
-GridLock (`v0.15.1`) runs on x86_64 Linux systems under both native Wayland compositors (Niri, Sway, Hyprland, KDE Plasma, GNOME) and X11/XWayland servers. You can install a `.deb` package, run a standalone AppImage from GitHub Releases, or compile from source with Meson and Ninja.
+GridLock runs on **`x86_64`** and native **`aarch64` (ARM64)** Linux systems under both native Wayland compositors (Niri, Sway, Hyprland, KDE Plasma, GNOME) and X11/XWayland servers. You can install an `amd64` / `arm64` `.deb` package, run a standalone `x86_64` / `aarch64` AppImage from GitHub Releases, or compile from source with Meson and Ninja.
 
 ---
 
-## 1. Standalone AppImage & Debian `.deb` Packages (`x86_64` Linux)
+## 1. Standalone AppImage & Debian `.deb` Packages (`x86_64` & `aarch64` Linux)
 
-Each release on [GitHub Releases](https://github.com/bnorthern42/GridLock/releases) ships self-contained AppImage editions and a Debian/Ubuntu `.deb` package:
+Each release on [GitHub Releases](https://github.com/bnorthern42/GridLock/releases) ships self-contained AppImage editions and Debian/Ubuntu `.deb` packages:
 
-* **`GridLock-0.15.1-x86_64.AppImage` (Lite Edition)**: Bundles the `gridlock` binary, Qt6 Wayland (`libqwayland*.so`, `wayland-decoration-client`, `wayland-graphics-integration-client`, `wayland-shell-integration`) and XCB (`libqxcb.so`, `xcbglintegrations`, `libxcb-cursor.so.0`) platform plugins, `libqtadvancedcss`, `qtermwidget6` color schemes and keyboard layouts, and SQLite3 docset drivers without tutorial binaries.
-* **`GridLock-0.15.1-Tutorials-x86_64.AppImage` (Tutorials Edition)**: Includes everything in the Lite Edition plus all 15 C, C++, Fortran, and x86-64 Assembly tutorial source files and pre-compiled debug binaries under `usr/share/gridlock/tutorial/`.
-* **`gridlock_0.15.1_amd64.deb` (Ubuntu 24.04 / Debian)**: Installable via `sudo apt install ./gridlock_0.15.1_amd64.deb` (built via `scripts/build_deb.sh`).
+* **`GridLock-<ver>-x86_64.AppImage` / `GridLock-<ver>-aarch64.AppImage` (Lite Edition)**: Bundles the `gridlock` binary, Qt6 Wayland/XCB/offscreen platform plugins, `libqtadvancedcss`, `qtermwidget6` color schemes and keyboard layouts, and SQLite3 docset drivers without tutorial binaries.
+* **`GridLock-<ver>-Tutorials-x86_64.AppImage` / `GridLock-<ver>-Tutorials-aarch64.AppImage` (Tutorials Edition)**: Includes everything in the Lite Edition plus pre-compiled native debug binaries under `usr/share/gridlock/tutorial/` (including `x86_64_asm_demo` on `x86_64` and `armv8_asm_demo` on `aarch64`).
+* **`gridlock_<ver>_amd64.deb` / `gridlock_<ver>_arm64.deb` (Ubuntu 24.04 / Debian)**: Installable via `sudo apt install ./gridlock_<ver>_<arch>.deb` (built natively via `scripts/build_deb.sh`, which detects `uname -m` / `dpkg --print-architecture` and bundles `libgridlock_pmpi.so` and `libgridlock_lua.so`).
+
+### Building Native ARM64 (`.deb` & `aarch64` AppImage)
+
+On an `aarch64` Linux host (for example, Debian Bookworm/Trixie on Orange Pi 4 Pro or Raspberry Pi 5):
+
+```bash
+# 1. Build Debian arm64 package (.deb + .sha256)
+./scripts/build_deb.sh --build-dir builddir --out-dir dist
+
+# 2. Build native aarch64 AppImages (Lite + Tutorials with armv8_asm_demo)
+BUILD_JOBS=2 ./scripts/build_appimage.sh --output-dir dist
+
+# 3. Smoke-test headless version and batch CLI
+QT_QPA_PLATFORM=offscreen ./dist/GridLock-*-aarch64.AppImage --appimage-extract-and-run --version
+```
 
 ### Running the AppImage
 

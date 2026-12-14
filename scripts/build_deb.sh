@@ -53,6 +53,22 @@ if [[ -z "$ARCH" ]]; then
   fi
 fi
 
+MULTIARCH_TRIPLET=""
+if command -v dpkg-architecture >/dev/null 2>&1; then
+  MULTIARCH_TRIPLET="$(dpkg-architecture -qDEB_HOST_MULTIARCH 2>/dev/null || true)"
+fi
+if [[ -z "$MULTIARCH_TRIPLET" ]]; then
+  case "$ARCH" in
+    arm64) MULTIARCH_TRIPLET="aarch64-linux-gnu" ;;
+    amd64) MULTIARCH_TRIPLET="x86_64-linux-gnu" ;;
+  esac
+fi
+if [[ -n "$MULTIARCH_TRIPLET" ]]; then
+  GRIDLOCK_LIBDIR="usr/lib/${MULTIARCH_TRIPLET}/gridlock"
+else
+  GRIDLOCK_LIBDIR="usr/lib/gridlock"
+fi
+
 CLEANUP_STAGE=0
 if [[ -z "$STAGE_DIR" ]]; then
   STAGE_DIR="$(mktemp -d)"
@@ -72,15 +88,23 @@ trap cleanup EXIT
 if [[ -n "$MOCK_DESTDIR" ]]; then
   cp -a "${MOCK_DESTDIR}/." "${STAGE_DIR}/"
 else
-  DESTDIR="${STAGE_DIR}" meson install -C "${BUILD_DIR}" --no-rebuild
+  read -r -a MESON_CMD <<< "${MESON_BIN:-meson}"
+  DESTDIR="${STAGE_DIR}" "${MESON_CMD[@]}" install -C "${BUILD_DIR}" --no-rebuild
   if ! find "${STAGE_DIR}" -name "libgridlock_pmpi.so" -print -quit | grep -q .; then
     PMPI_SO="$(find "${BUILD_DIR}" -maxdepth 4 -name "libgridlock_pmpi.so" -print -quit 2>/dev/null || true)"
     if [[ -n "$PMPI_SO" ]]; then
-      install -Dm755 "${PMPI_SO}" "${STAGE_DIR}/usr/lib/gridlock/libgridlock_pmpi.so"
+      install -Dm755 "${PMPI_SO}" "${STAGE_DIR}/${GRIDLOCK_LIBDIR}/libgridlock_pmpi.so"
+    fi
+  fi
+  if ! find "${STAGE_DIR}" -name "libgridlock_lua.so" -print -quit | grep -q .; then
+    LUA_SO="$(find "${BUILD_DIR}" -maxdepth 4 -name "libgridlock_lua.so" -print -quit 2>/dev/null || true)"
+    if [[ -n "$LUA_SO" ]]; then
+      install -Dm755 "${LUA_SO}" "${STAGE_DIR}/${GRIDLOCK_LIBDIR}/libgridlock_lua.so"
     fi
   fi
 fi
 
+chmod 0755 "${STAGE_DIR}"
 DEBIAN_DIR="${STAGE_DIR}/DEBIAN"
 mkdir -p "${DEBIAN_DIR}"
 chmod 0755 "${DEBIAN_DIR}"
