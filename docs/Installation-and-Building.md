@@ -37,6 +37,8 @@ GridLock's `x86_64` and native `aarch64` builds, runtime features, and packaging
 * **`x86_64` Workstation Testbench (Brad Northern / `@bnorthern42`):** AMD Ryzen 9 5900XT CPU and AMD Radeon RX 7700 XT GPU (also used for preliminary ROCm compatibility testing).
 * **`aarch64` Single-Board Computer (Brad Northern / `@bnorthern42`):** Orange Pi 4 Pro / [Orange Pi 4 LTS](http://www.orangepi.org/html/hardWare/computerAndMicrocontrollers/details/orange-pi-4-LTS.html) (6 GB RAM) running Debian Bookworm (`aarch64`) on Linux `5.15.147-sun60iw2` — verified for native runtime parity, AArch64 GPR/NEON/`FPCR`/`FPSR` register decoding, Capstone AArch64 CFG, `tutorial/armv8_asm_demo.s`, native `arm64` `.deb`, `aarch64` AppImage, and `aarch64` Tutorials AppImage builds (alongside QEMU AArch64).
 
+![GridLock running natively on Orange Pi 4 Pro (aarch64) showing ARMv8-A disassembly and AArch64 registers](screenshots/arm64-armv8-disassembly.png)
+
 ### RISC-V (`riscv64`) Community-Request Policy
 
 **RISC-V (`riscv64`)** is **not currently on the official release roadmap**, though support may be added if enough community members request it. GitHub Actions does not provide hosted `riscv64` runners; while local **StarFive VisionFive 2** hardware is available on-hand (**Brad Northern / `@bnorthern42`**) for testing, bringing up an official `riscv64` release carries board- and distro-specific packaging and runtime caveats. If you would like `riscv64` support, please open an issue specifying which package artifact type you need (for example, `.deb`, AppImage, or source/tarball build).
