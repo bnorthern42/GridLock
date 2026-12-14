@@ -727,9 +727,9 @@ bool MainWindow::onSubmitSlurmJob(const QString& explicitBinaryPath) {
     }
 
     selectBottomToolGroup(QStringLiteral("Docs"));
-    if (m_spackManager && m_bottomTabs) {
-        m_bottomTabs->setCurrentWidget(m_spackManager);
-        if (auto* hpcCon = dynamic_cast<HpcConsoleWidget*>(m_spackManager)) hpcCon->setViewMode(QStringLiteral("Raw"));
+    if (SpackManager* hpcDock = ensureHpcConsoleWidget(); hpcDock && m_bottomTabs) {
+        m_bottomTabs->setCurrentWidget(hpcDock);
+        if (auto* hpcCon = dynamic_cast<HpcConsoleWidget*>(hpcDock)) hpcCon->setViewMode(QStringLiteral("Raw"));
     }
 
     if (!isUsableBinary(binPath)) {

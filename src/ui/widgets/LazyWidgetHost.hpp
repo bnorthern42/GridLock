@@ -16,6 +16,7 @@
 #include <QListWidget>
 #include <QPlainTextEdit>
 #include <QPointer>
+#include <QScopedValueRollback>
 #include <QShowEvent>
 #include <QSignalBlocker>
 #include <QSizePolicy>
@@ -85,12 +86,12 @@ class LazyTabPlaceholder final : public QWidget {
   QWidget* ensureMaterialized() {
     if (m_widget) return m_widget.data();
     if (m_materializing || !m_factory) return nullptr;
-    m_materializing = true;
+    const QPointer<LazyTabPlaceholder> self(this);
+    QScopedValueRollback<bool> guard(m_materializing, true);
     auto factory = std::move(m_factory);
     m_factory = {};
     QWidget* created = factory();
-    m_materializing = false;
-    if (!created) return nullptr;
+    if (!self || !created) return nullptr;
     m_widget = created;
     lazy_detail::harmonizeMaterializedTabChrome(created);
 
@@ -182,12 +183,12 @@ class LazyDockHost final : public QWidget {
   QWidget* ensureMaterialized() {
     if (m_widget) return m_widget.data();
     if (m_materializing || !m_factory) return nullptr;
-    m_materializing = true;
+    const QPointer<LazyDockHost> self(this);
+    QScopedValueRollback<bool> guard(m_materializing, true);
     auto factory = std::move(m_factory);
     m_factory = {};
     QWidget* created = factory();
-    m_materializing = false;
-    if (!created) return nullptr;
+    if (!self || !created) return nullptr;
     m_widget = created;
 
     if (m_ownerDock) {
@@ -206,10 +207,12 @@ class LazyDockHost final : public QWidget {
   bool eventFilter(QObject* watched, QEvent* event) override {
     if (watched == m_ownerDock && event &&
         (event->type() == QEvent::Show || event->type() == QEvent::ShowToParent)) {
+      const QPointer<LazyDockHost> self(this);
       QWidget* win = m_ownerDock ? m_ownerDock->window() : nullptr;
       if ((!win || win->property("gl_ctor_done").toBool()) && m_ownerDock && !m_ownerDock->isHidden()) {
         (void)ensureMaterialized();
       }
+      if (!self) return false;
     }
     return QWidget::eventFilter(watched, event);
   }

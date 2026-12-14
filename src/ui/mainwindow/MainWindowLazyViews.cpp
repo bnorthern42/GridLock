@@ -34,6 +34,7 @@
 #include "../../core/hpc/analysis/MpiQueueAnalyzer.hpp"
 #include "../../core/hpc/dwarf/DwarfStructLayoutAnalyzer.hpp"
 #include "../../core/hpc/memory/MemoryDiffer.hpp"
+#include "../../core/hpc/openmp/OmpdInspector.hpp"
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
 #include "../../core/mpi/MpiCommunicatorRegistry.hpp"
@@ -287,6 +288,12 @@ QWidget* MainWindow::buildLazyRegisterView() {
           });
   connect(m_registerView, &RegisterView::sendToCalculatorRequested, this,
           &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
+  m_registerView->setProperty("gl_reg_edit_bound", true);
+  m_registerView->setFocusedRank(m_focusedRank);
+  connect(m_registerView, &RegisterView::registerEditRequested, this,
+          [this](int rankId, const QString& regName, const QString& newVal) {
+            if (m_coordinator) m_coordinator->writeRegisterValue(rankId >= 0 ? rankId : m_focusedRank, regName, newVal);
+          });
 
   if (m_elfInspector && m_elfInspector->isValid()) {
     m_registerView->setTargetElfMachine(m_elfInspector->elfMachine());
@@ -526,6 +533,19 @@ QWidget* MainWindow::buildLazyOpenMpInspectorWidget() {
                   3500);
             }
           });
+  if (const auto thIt = m_cachedThreads.constFind(m_focusedRank);
+      thIt != m_cachedThreads.constEnd() && !thIt.value().isEmpty()) {
+    QHash<int, QVector<StackFrameEntry>> stacksByTid;
+    const auto focusedFrames = m_cachedStackFrames.value(m_focusedRank);
+    for (const auto& th : thIt.value()) {
+      if (th.isCurrent && !focusedFrames.isEmpty()) stacksByTid.insert(th.threadId, focusedFrames);
+    }
+    const qint64 livePid = m_coordinator ? m_coordinator->pidForRank(m_focusedRank) : 0;
+    const QString binPath = m_coordinator ? m_coordinator->currentBinaryPath() : QString();
+    const bool hasOmpRuntime = gridlock::core::hpc::OmpdInspector::detectOpenMpRuntimeForTarget(binPath, livePid);
+    m_openMpInspectorWidget->setTargetProcessId(hasOmpRuntime ? livePid : 0);
+    m_openMpInspectorWidget->updateFromDebuggerThreads(thIt.value(), stacksByTid, hasOmpRuntime);
+  }
   m_openMpInspectorWidget->reloadStyle();
   return m_openMpInspectorWidget;
 }
@@ -652,6 +672,12 @@ DisassemblyView* MainWindow::ensureDisassemblyView() {
   });
   connect(m_disassemblyView, &DisassemblyView::sendToCalculatorRequested, this,
           &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
+  m_disassemblyView->setProperty("gl_exec_wired", true);
+  connect(m_disassemblyView, &DisassemblyView::stepInstructionRequested, this, &MainWindow::stepInstructionWorkflow);
+  connect(m_disassemblyView, &DisassemblyView::nextInstructionRequested, this, &MainWindow::nextInstructionWorkflow);
+  connect(m_disassemblyView, &DisassemblyView::runToAddressRequested, this, &MainWindow::runToAddressWorkflow);
+  connect(m_disassemblyView, &DisassemblyView::jumpToAddressRequested, this,
+          [this](uint64_t a) { jumpToAddressWorkflow(a); });
 
   if (masterHorizontalSplitter) {
     const int phIdx = m_disassemblyPlaceholder ? masterHorizontalSplitter->indexOf(m_disassemblyPlaceholder) : -1;

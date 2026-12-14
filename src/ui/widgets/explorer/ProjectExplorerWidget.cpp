@@ -19,6 +19,7 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QPalette>
+#include <QPointer>
 #include <QShortcut>
 #include <QTableWidgetItem>
 #include <QTimer>
@@ -272,12 +273,13 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
           this, [this](bool) { reloadStyle(); });
 
   // Defer initial QFileSystemModel directory indexing until after MainWindow::show() paints the shell.
-  QTimer::singleShot(0, this, [this]() {
-    if (m_rootPathIndexed || !m_fileSystemModel || !m_treeView) return;
-    m_rootPathIndexed = true;
-    const QModelIndex rootIdx = m_fileSystemModel->setRootPath(m_rootPath);
-    if (m_treeView->model() == m_fileSystemModel && rootIdx.isValid()) {
-      m_treeView->setRootIndex(rootIdx);
+  const QPointer<ProjectExplorerWidget> self(this);
+  QTimer::singleShot(0, this, [self]() {
+    if (!self || self->m_rootPathIndexed || !self->m_fileSystemModel || !self->m_treeView) return;
+    self->m_rootPathIndexed = true;
+    const QModelIndex rootIdx = self->m_fileSystemModel->setRootPath(self->m_rootPath);
+    if (self && self->m_treeView && self->m_treeView->model() == self->m_fileSystemModel && rootIdx.isValid()) {
+      self->m_treeView->setRootIndex(rootIdx);
     }
   });
 }

@@ -256,9 +256,9 @@ void MainWindow::openOpenMpInspector() {
         return;
     }
     selectBottomToolGroup(QStringLiteral("MPI"));
-    if (m_bottomTabs && m_mpiDiagnosticsWidget) {
-        m_bottomTabs->setCurrentWidget(m_mpiDiagnosticsWidget);
-        m_mpiDiagnosticsWidget->showOpenMpInspector();
+    if (MpiDiagnosticsWidget* mpi = ensureMpiDiagnosticsWidget(); m_bottomTabs && mpi) {
+        m_bottomTabs->setCurrentWidget(mpi);
+        mpi->showOpenMpInspector();
     }
 }
 

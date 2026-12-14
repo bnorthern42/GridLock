@@ -317,7 +317,7 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
             connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankFinalizingDetected, m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onRankFinalizing, Qt::UniqueConnection);
         } else {
             connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::deadlockDetected, this, [self](const gridlock::core::DeadlockInfo& info) {
-                if (!self || self->m_isShuttingDown || self->m_isClosing) return;
+                if (!self || self->m_isShuttingDown || self->m_isClosing || self->m_mpiDiagnosticsWidget) return;
                 if (MpiDiagnosticsWidget* mpi = self->ensureMpiDiagnosticsWidget()) mpi->onDeadlockDetected(info);
             });
         }

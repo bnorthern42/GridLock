@@ -648,6 +648,10 @@ QWidget* MainWindow::buildLazyExpressionEvaluatorWidget() {
             m_differentialGrid->addVariableColumn(trimmed);
             if (m_coordinator) m_coordinator->registerWatchVariable(trimmed);
           });
+  if (m_coordinator) {
+    connect(m_coordinator, &IBackendCoordinator::expressionEvaluated,
+            m_expressionEvaluatorWidget, &ExpressionEvaluatorWidget::appendResult, Qt::UniqueConnection);
+  }
   const int ranks = (m_coordinator && m_coordinator->processCount() > 0)
                         ? m_coordinator->processCount()
                         : configuredRankCount();
@@ -681,6 +685,7 @@ QWidget* MainWindow::buildLazyMpiDiagnosticsWidget() {
             });
   }
   if (auto* mq = m_mpiDiagnosticsWidget->messageQueueWidget()) {
+    const QPointer<MainWindow> self(this);
     connect(mq, &MpiMessageQueueWidget::openMemoryAtAddressRequested, this,
             [this](int rankId, uint64_t addr) {
               if (addr == 0ULL) return;
@@ -692,6 +697,25 @@ QWidget* MainWindow::buildLazyMpiDiagnosticsWidget() {
                 activateBottomTab(mv);
               }
             });
+    connect(mq, &MpiMessageQueueWidget::jumpToCallsiteRequested, this,
+            [self](int rank, const QString& file, int line) {
+              if (!self || self->m_isShuttingDown || self->m_isClosing) return;
+              self->setFocusedRank(rank);
+              if (!file.isEmpty() && line > 0) (void)self->openFileAtLine(file, line);
+            });
+    if (m_queueAnalyzer) {
+      const auto snap = m_queueAnalyzer->snapshot();
+      mq->updateSnapshot(snap);
+      if (auto* ca = m_mpiDiagnosticsWidget->collectiveAlignmentWidget()) {
+        ca->updateSemanticValidation(snap.collectiveFindings, snap.lateRank);
+      }
+    }
+  }
+  if (m_collectiveAnalyzer) {
+    if (auto* ca = m_mpiDiagnosticsWidget->collectiveAlignmentWidget()) {
+      ca->updateGroups(m_collectiveAnalyzer->alignmentGroups(),
+                       m_collectiveAnalyzer->hasCollectiveMismatch());
+    }
   }
   if (m_deadlockAnalyzer) {
     connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::deadlockDetected,

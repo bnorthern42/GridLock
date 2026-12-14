@@ -220,15 +220,20 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
     // Defer fallback tutorial source load past MainWindow::show() so the shell paints immediately;
     // skipped automatically if CLI flags or user actions open a file before the first tick.
-    QTimer::singleShot(0, this, [this]() {
-        if (m_isClosing || m_isShuttingDown) return;
-        if (!m_currentFile.isEmpty() || (m_editorTabManager && m_editorTabManager->count() > 0)) return;
+    const QPointer<MainWindow> deferredSelf(this);
+    QTimer::singleShot(0, this, [deferredSelf]() {
+        if (!deferredSelf || deferredSelf->m_isClosing || deferredSelf->m_isShuttingDown) return;
+        if (!deferredSelf->m_currentFile.isEmpty() ||
+            (deferredSelf->m_editorTabManager && deferredSelf->m_editorTabManager->count() > 0)) {
+            return;
+        }
         const QString initialSource = resolveTutorialTarget(QStringLiteral("tutorial/inspection_demo.cpp"));
         if (QFileInfo::exists(initialSource)) {
-            loadSourceFile(initialSource);
-            bindSourceViewGraphSignals(this, sourceCodeView());
-            if (!m_persistentBreakpoints.isEmpty() || !m_breakpointRankMeta.isEmpty()) {
-                loadBreakpointMetadataFromConfig();
+            deferredSelf->loadSourceFile(initialSource);
+            if (!deferredSelf || deferredSelf->m_isClosing || deferredSelf->m_isShuttingDown) return;
+            bindSourceViewGraphSignals(deferredSelf.data(), deferredSelf->sourceCodeView());
+            if (!deferredSelf->m_persistentBreakpoints.isEmpty() || !deferredSelf->m_breakpointRankMeta.isEmpty()) {
+                deferredSelf->loadBreakpointMetadataFromConfig();
             }
         }
     });
@@ -248,8 +253,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     loadRemoteTargetDialogState();
     syncCoordinatorWithConfig();
     // Defer plugin discovery, symbol inspection, and dlopen() past MainWindow::show().
-    QTimer::singleShot(0, this, [this]() {
-        if (!m_isClosing && !m_isShuttingDown) initializePluginSubsystem();
+    QTimer::singleShot(0, this, [deferredSelf]() {
+        if (deferredSelf && !deferredSelf->m_isClosing && !deferredSelf->m_isShuttingDown) {
+            deferredSelf->initializePluginSubsystem();
+        }
     });
     bindLiveMemViewHandlers();
 
