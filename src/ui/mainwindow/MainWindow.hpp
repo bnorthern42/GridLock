@@ -357,6 +357,12 @@ public:
     void setDisassemblySplitVisible(bool visible, std::optional<Qt::Orientation> orientation = std::nullopt);
     /** @brief Toggles the pinned Source + Disassembly split view (`Ctrl+Alt+D`). */
     void toggleDisassemblySplit();
+    /// @brief Returns true when Suckless ZEN Editing Mode is currently active.
+    [[nodiscard]] bool isZenModeActive() const noexcept { return m_zenModeActive; }
+    /// @brief Enters or exits Suckless ZEN Editing Mode, snapshotting and restoring layout state.
+    void setZenMode(bool enabled);
+    /// @brief Toggles Suckless ZEN Editing Mode on or off.
+    void toggleZenMode();
     /** @brief Returns true when Source + Disassembly split coexistence is pinned across perspective switches. */
     bool isDisassemblySplitPinned() const noexcept { return m_disassemblySplitPinned; }
     /** @brief Resolves effective MasterHorizontalSplitter orientation respecting editor splits and window width. */
@@ -786,6 +792,13 @@ private:
     bool m_disassemblySplitPinned = false;
     std::optional<Qt::Orientation> m_disassemblySplitOrientationOverride = std::nullopt;
     QAction* m_toggleDisassemblySplitAction = nullptr;
+    QAction* m_zenModeAction = nullptr;
+    bool m_zenModeActive = false;
+    QByteArray m_zenSavedWindowState;
+    QHash<QString, bool> m_zenSavedToolbarVisibility;
+    bool m_zenSavedMenuBarVisible = true;
+    bool m_zenSavedStatusBarVisible = true;
+    [[nodiscard]] bool shouldEscapeExitZenMode() const;
     QAction* m_revertAllPatchesAction = nullptr;
     bool m_debugSessionActive = false, m_remoteAttachSession = false, m_attachingSlurmJob = false, m_suppressMemViewBroadcast = false, m_suppressExecutionTabSwitch = false, m_bottomConsoleMaximized = false;
     quint64 m_memInspectRequestSeq = 0;

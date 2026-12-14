@@ -14,6 +14,7 @@
 #include "../docks/TerminalDockWidget.hpp"
 #include "../utils/DockPanelIcons.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
+#include "../views/editor/SourceCodeView.hpp"
 #include "../views/memory/MemView.hpp"
 #include "../views/mpi/ServerRackView.hpp"
 #include "../widgets/LazyWidgetHost.hpp"
@@ -21,14 +22,19 @@
 #include "../widgets/ReferenceManualWidget.hpp"
 #include "../widgets/console/GdbConsoleWidget.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
+#include "../../../include/gridlock/plugin_api.h"
 
 #include <QAction>
+#include <QApplication>
 #include <QDockWidget>
 #include <QMenu>
+#include <QMenuBar>
 #include <QPointer>
 #include <QSettings>
 #include <QSignalBlocker>
+#include <QStatusBar>
 #include <QTabWidget>
+#include <QToolBar>
 
 #include <functional>
 #include <utility>
@@ -91,6 +97,10 @@ void MainWindow::syncViewMenuCheckStates() {
   if (m_toggleDisassemblySplitAction) {
     const QSignalBlocker blocker(m_toggleDisassemblySplitAction);
     m_toggleDisassemblySplitAction->setChecked(m_disassemblySplitPinned);
+  }
+  if (m_zenModeAction) {
+    const QSignalBlocker blocker(m_zenModeAction);
+    m_zenModeAction->setChecked(m_zenModeActive);
   }
 }
 
@@ -412,6 +422,98 @@ void MainWindow::refreshDockPanelMenuIcons() {
       dock->setWindowIcon(makeDockPanelIcon(kind, iconColor));
     }
   }
+}
+
+void MainWindow::setZenMode(bool enabled) {
+  if (enabled == m_zenModeActive) return;
+
+  if (enabled) {
+    // Snapshot complete window chrome and dock state before stripping chrome.
+    m_zenSavedWindowState = saveState();
+    m_zenSavedToolbarVisibility.clear();
+    const QList<QToolBar*> toolbars = findChildren<QToolBar*>();
+    for (QToolBar* tb : toolbars) {
+      if (!tb) continue;
+      const QString key = tb->objectName().isEmpty()
+                              ? QStringLiteral("toolbar_%1").arg(reinterpret_cast<quintptr>(tb), 0, 16)
+                              : tb->objectName();
+      m_zenSavedToolbarVisibility.insert(key, !tb->isHidden());
+      tb->setVisible(false);
+    }
+    m_zenSavedMenuBarVisible = (menuBar() != nullptr) ? !menuBar()->isHidden() : true;
+    m_zenSavedStatusBarVisible = (statusBar() != nullptr) ? !statusBar()->isHidden() : true;
+
+    const QList<QDockWidget*> docks = findChildren<QDockWidget*>();
+    for (QDockWidget* dock : docks) {
+      if (dock) dock->setVisible(false);
+    }
+    if (menuBar()) menuBar()->setVisible(false);
+    if (statusBar()) statusBar()->setVisible(false);
+
+    m_zenModeActive = true;
+    if (m_zenModeAction) {
+      const QSignalBlocker blocker(m_zenModeAction);
+      m_zenModeAction->setChecked(true);
+    }
+    if (SourceCodeView* sv = getSourceCodeView()) {
+      sv->setFocus(Qt::OtherFocusReason);
+    }
+  } else {
+    m_zenModeActive = false;
+    if (menuBar()) menuBar()->setVisible(m_zenSavedMenuBarVisible);
+    if (statusBar()) statusBar()->setVisible(m_zenSavedStatusBarVisible);
+    if (!m_zenSavedWindowState.isEmpty()) {
+      (void)restoreState(m_zenSavedWindowState);
+    }
+    const QList<QToolBar*> toolbars = findChildren<QToolBar*>();
+    for (QToolBar* tb : toolbars) {
+      if (!tb) continue;
+      const QString key = tb->objectName().isEmpty()
+                              ? QStringLiteral("toolbar_%1").arg(reinterpret_cast<quintptr>(tb), 0, 16)
+                              : tb->objectName();
+      if (m_zenSavedToolbarVisibility.contains(key)) {
+        tb->setVisible(m_zenSavedToolbarVisibility.value(key));
+      }
+    }
+    m_zenSavedWindowState.clear();
+    m_zenSavedToolbarVisibility.clear();
+    if (m_zenModeAction) {
+      const QSignalBlocker blocker(m_zenModeAction);
+      m_zenModeAction->setChecked(false);
+    }
+    syncViewMenuCheckStates();
+  }
+}
+
+void MainWindow::toggleZenMode() {
+  setZenMode(!m_zenModeActive);
+}
+
+bool MainWindow::shouldEscapeExitZenMode() const {
+  if (!m_zenModeActive) return false;
+  if (QApplication::activePopupWidget() != nullptr ||
+      QApplication::activeModalWidget() != nullptr) {
+    return false;
+  }
+  // Do not hijack Escape when an inline find bar or Vim Ex command bar holds focus.
+  if (QWidget* fw = QApplication::focusWidget()) {
+    for (QWidget* cur = fw; cur != nullptr; cur = cur->parentWidget()) {
+      const QString obj = cur->objectName();
+      if (obj.contains(QLatin1String("FindBar"), Qt::CaseInsensitive) ||
+          obj.contains(QLatin1String("VimEx"), Qt::CaseInsensitive) ||
+          cur->inherits("gridlock::ui::InlineFindBar") ||
+          cur->inherits("gridlock::ui::VimExCommandBar")) {
+        return false;
+      }
+    }
+  }
+  // Do not hijack Escape when Vim modal editing is in Insert / Visual / Command sub-state.
+  if (const SourceCodeView* sv = getSourceCodeView()) {
+    if (sv->isVimModeEnabled() && sv->editorMode() != GRIDLOCK_KEYMAP_MODE_NORMAL) {
+      return false;
+    }
+  }
+  return true;
 }
 
 }  // namespace gridlock::ui

@@ -21,11 +21,14 @@
 #include <QApplication>
 #include <QDockWidget>
 #include <QFile>
+#include <QMenuBar>
 #include <QPushButton>
 #include <QSettings>
 #include <QSplitter>
+#include <QStatusBar>
 #include <QTabWidget>
 #include <QTemporaryDir>
+#include <QToolBar>
 #include <QtTest/QtTest>
 
 using EditorViewMode = gridlock::ui::MainWindow::EditorViewMode;
@@ -472,6 +475,77 @@ class TestViewModes : public QObject {
     QCOMPARE(RegisterCatalog::stackPointerRegisterName(CpuArch::Arm32), QStringLiteral("$sp"));
     QCOMPARE(regView->stackPointerValue(&spOk), static_cast<uint64_t>(0xbefff100ULL));
     QVERIFY(spOk);
+  }
+
+  void testZenEditingModeRoundTripAndEscapeRestore() {
+    gridlock::ui::MainWindow mw;
+    mw.show();
+    QCoreApplication::processEvents();
+
+    auto* zenAct = mw.findChild<QAction*>(QStringLiteral("view.toggle_zen_mode"));
+    QVERIFY(zenAct != nullptr);
+    QVERIFY(zenAct->isCheckable());
+    QVERIFY(!zenAct->isChecked());
+    QVERIFY(!mw.isZenModeActive());
+
+    // Capture baseline chrome & dock visibility.
+    const bool origMenuVisible = mw.menuBar() && !mw.menuBar()->isHidden();
+    const bool origStatusVisible = mw.statusBar() && !mw.statusBar()->isHidden();
+    QHash<QDockWidget*, bool> origDockVis;
+    for (QDockWidget* dock : mw.findChildren<QDockWidget*>()) {
+      origDockVis.insert(dock, !dock->isHidden());
+    }
+    QHash<QToolBar*, bool> origToolbarVis;
+    for (QToolBar* tb : mw.findChildren<QToolBar*>()) {
+      origToolbarVis.insert(tb, !tb->isHidden());
+    }
+
+    // Enter ZEN Mode via View action trigger.
+    zenAct->trigger();
+    QCoreApplication::processEvents();
+    QVERIFY(mw.isZenModeActive());
+    QVERIFY(zenAct->isChecked());
+    QVERIFY(mw.menuBar() && mw.menuBar()->isHidden());
+    QVERIFY(mw.statusBar() && mw.statusBar()->isHidden());
+    for (QDockWidget* dock : mw.findChildren<QDockWidget*>()) {
+      QVERIFY2(dock->isHidden(), qPrintable(QStringLiteral("Dock not hidden in ZEN: ") + dock->objectName()));
+    }
+    for (QToolBar* tb : mw.findChildren<QToolBar*>()) {
+      QVERIFY2(tb->isHidden(), qPrintable(QStringLiteral("Toolbar not hidden in ZEN: ") + tb->objectName()));
+    }
+
+    // Escape must NOT exit ZEN Mode while Vim is in Insert sub-state.
+    if (auto* sv = mw.sourceCodeView()) {
+      sv->setVimModeEnabled(true);
+      sv->setEditorMode(2);  // GRIDLOCK_KEYMAP_MODE_INSERT
+      QKeyEvent escInsert(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+      QCoreApplication::sendEvent(sv, &escInsert);
+      QCoreApplication::processEvents();
+      QVERIFY(mw.isZenModeActive());
+
+      // Returning to Vim Normal mode allows Escape to exit ZEN Mode cleanly.
+      sv->setEditorMode(1);  // GRIDLOCK_KEYMAP_MODE_NORMAL
+      QKeyEvent escNormal(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+      QCoreApplication::sendEvent(sv, &escNormal);
+      QCoreApplication::processEvents();
+      QVERIFY(!mw.isZenModeActive());
+      sv->setVimModeEnabled(false);
+    } else {
+      mw.setZenMode(false);
+      QCoreApplication::processEvents();
+    }
+
+    // Verify exact layout restoration.
+    QVERIFY(!mw.isZenModeActive());
+    QVERIFY(!zenAct->isChecked());
+    QCOMPARE(mw.menuBar() && !mw.menuBar()->isHidden(), origMenuVisible);
+    QCOMPARE(mw.statusBar() && !mw.statusBar()->isHidden(), origStatusVisible);
+    for (auto it = origDockVis.cbegin(); it != origDockVis.cend(); ++it) {
+      QCOMPARE(!it.key()->isHidden(), it.value());
+    }
+    for (auto it = origToolbarVis.cbegin(); it != origToolbarVis.cend(); ++it) {
+      QCOMPARE(!it.key()->isHidden(), it.value());
+    }
   }
 };
 

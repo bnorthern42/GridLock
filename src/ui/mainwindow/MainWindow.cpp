@@ -832,6 +832,7 @@ void MainWindow::bindShortcutManagerHooks() {
     hooks.selectBottomToolGroup = [self](const QString& groupId) { if (self) self->selectBottomToolGroup(groupId); };
     hooks.toggleMaximizeBottomConsole = [self]() { if (self) self->toggleMaximizeBottomConsole(); };
     hooks.toggleDisassemblySplit = [self]() { if (self) self->toggleDisassemblySplit(); };
+    hooks.toggleZenMode = [self]() { if (self) self->toggleZenMode(); };
     hooks.revertAllPatches = [self]() { if (self) self->revertAllBinaryPatches(); };
     hooks.navigateBack = [self]() { if (self) self->navigateBack(); };
     hooks.navigateForward = [self]() { if (self) self->navigateForward(); };

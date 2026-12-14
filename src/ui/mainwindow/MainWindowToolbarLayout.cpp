@@ -701,6 +701,12 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
     m_toggleDisassemblySplitAction->setCheckable(true);
     m_toggleDisassemblySplitAction->setChecked(m_disassemblySplitPinned);
     m_toggleDisassemblySplitAction->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_D));
+    m_zenModeAction = viewMenu->addAction(tr("&ZEN Editing Mode"), this, &MainWindow::toggleZenMode);
+    m_zenModeAction->setObjectName(QStringLiteral("view.toggle_zen_mode"));
+    m_zenModeAction->setCheckable(true);
+    m_zenModeAction->setChecked(m_zenModeActive);
+    m_zenModeAction->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Z));
+    m_zenModeAction->setToolTip(tr("Distraction-free full-viewport editing mode (Esc to restore)"));
     auto* navBackAct = viewMenu->addAction(tr("Navigate &Back"), this, &MainWindow::navigateBack);
     navBackAct->setObjectName(QStringLiteral("actionNavigateBack"));
     navBackAct->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Left));

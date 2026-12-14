@@ -562,6 +562,7 @@ void MainWindow::refreshStatusBarMemoryTelemetry() {
 
 /** @brief Handles application termination, cleans up sessions, and persists layout. */
 void MainWindow::closeEvent(QCloseEvent* event) {
+    if (m_zenModeActive) setZenMode(false);
     const bool hadModified = m_editorTabManager && m_editorTabManager->hasModifiedTabs();
     if (m_editorTabManager && !m_editorTabManager->confirmCloseAllModifiedTabs()) {
         if (event) event->ignore();
@@ -740,6 +741,10 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
             return QMainWindow::eventFilter(watched, event);
         }
         auto* ke = static_cast<QKeyEvent*>(event);
+        if (ke->key() == Qt::Key_Escape && ke->modifiers() == Qt::NoModifier && shouldEscapeExitZenMode()) {
+            setZenMode(false);
+            return true;
+        }
         const auto mods = ke->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
         if (!ke->isAutoRepeat()) {
             if (ke->key() == Qt::Key_Shift && (mods & ~Qt::ShiftModifier) == 0) m_bareShiftArmed = true;
