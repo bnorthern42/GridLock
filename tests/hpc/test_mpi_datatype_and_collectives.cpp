@@ -11,6 +11,7 @@
 #include <QFile>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QScopeGuard>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
@@ -79,6 +80,22 @@ private slots:
         QVERIFY(reason.contains(QStringLiteral("mismatch"), Qt::CaseInsensitive));
         QVERIFY(!MpiDatatypeRegistry::signaturesCompatible(
             QStringLiteral("f64"), 8, QStringLiteral("f64"), 4, false, &reason));
+
+        // Hardening: reject overflowing nested signatures & survive malformed UINT64_MAX offsets.
+        QVERIFY(!MpiDatatypeRegistry::signaturesCompatible(
+            QStringLiteral("vector(2000000000,2000000000,1,vector(2000000000,2000000000,1,f64))"), 1,
+            QStringLiteral("f64"), 1, false, &reason));
+        QVERIFY(reason.contains(QStringLiteral("overflow"), Qt::CaseInsensitive));
+
+        MpiDatatypeInfo malformed;
+        malformed.kind = MpiDatatypeKind::Struct;
+        malformed.signature = QStringLiteral("struct{f64}");
+        malformed.fields.append(MpiTypeField{UINT64_MAX - 3ULL, MpiPrimitiveScalar::F64, 1});
+        const std::array<uint8_t, 16> rawBytes = {};
+        const QString safeOut = MpiDatatypeRegistry::decodeLeadingElements(
+            malformed, 1, std::span<const uint8_t>(rawBytes.data(), rawBytes.size()));
+        // Must not crash or invoke UB; falls back cleanly to packed f64 decoding.
+        QVERIFY(!safeOut.isEmpty());
     }
 
     void testQueueDatatypeMismatchDetection() {
@@ -312,7 +329,9 @@ int main(int argc, char** argv) {
 }
 )C";
         QFile f(srcPath);
-        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            QFAIL("Failed to open temporary MPI datatype probe source file");
+        }
         f.write(code);
         f.close();
 
@@ -322,6 +341,7 @@ int main(int argc, char** argv) {
 
         const QString prefix = QStringLiteral("/gridlock_pmpi_dtype_test_%1").arg(::getpid());
         MpiQueueAnalyzer::cleanupSharedMemorySession(prefix);
+        auto shmCleanup = qScopeGuard([&]() { MpiQueueAnalyzer::cleanupSharedMemorySession(prefix); });
 
         QProcess run;
         QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
@@ -365,8 +385,6 @@ int main(int argc, char** argv) {
         QVERIFY(sawIallreduce);
         QVERIFY(snap.lateRank.has_value());
         QCOMPARE(snap.lateRank->rank, 1);
-
-        MpiQueueAnalyzer::cleanupSharedMemorySession(prefix);
     }
 
     void testShmActivePayloadDecodingAndMismatch() {
@@ -374,14 +392,15 @@ int main(int argc, char** argv) {
 
         const QString prefix = QStringLiteral("/gridlock_pmpi_active_decode_%1").arg(::getpid());
         MpiQueueAnalyzer::cleanupSharedMemorySession(prefix);
+        auto shmCleanup = qScopeGuard([&]() { MpiQueueAnalyzer::cleanupSharedMemorySession(prefix); });
 
         auto writeRank = [&](int r) {
             const QByteArray seg = QStringLiteral("%1_r%2").arg(prefix).arg(r).toUtf8();
             const int fd = ::shm_open(seg.constData(), O_CREAT | O_RDWR, 0600);
             QVERIFY(fd >= 0);
+            auto fdClose = qScopeGuard([fd]() { ::close(fd); });
             QCOMPARE(::ftruncate(fd, static_cast<off_t>(sizeof(gridlock_pmpi_rank_shm_t))), 0);
             void* mapped = ::mmap(nullptr, sizeof(gridlock_pmpi_rank_shm_t), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-            ::close(fd);
             QVERIFY(mapped != MAP_FAILED);
             auto* shm = static_cast<gridlock_pmpi_rank_shm_t*>(mapped);
             std::memset(shm, 0, sizeof(*shm));

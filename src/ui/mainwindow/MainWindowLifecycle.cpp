@@ -298,7 +298,10 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                     }
                     if (self->m_rackCollectiveWidget) {
                         self->m_rackCollectiveWidget->updateGroups(groups, mismatch);
-                        self->m_rackCollectiveWidget->setVisible(!groups.isEmpty());
+                        self->m_rackCollectiveWidget->setVisible(
+                            !groups.isEmpty() ||
+                            self->m_rackCollectiveWidget->semanticFindingCount() > 0 ||
+                            self->m_rackCollectiveWidget->lateRankId() >= 0);
                     }
                     if (mismatch) {
                         if (auto* rackDock = self->findChild<QDockWidget*>(QStringLiteral("ServerRackDock"));

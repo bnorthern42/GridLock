@@ -16,6 +16,7 @@
 #include "../../core/hpc/memory/MemoryDiffer.hpp"
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/SessionManager.hpp"
+#include "../../core/managers/ThemeManager.hpp"
 #include "../../core/plugins/PluginHostBridge.hpp"
 #include "../../core/plugins/loader/PluginManager.hpp"
 #include "../../core/project/ProjectScaffolder.hpp"
@@ -275,10 +276,11 @@ void MainWindow::setupDocks() {
   connect(watchInput, &QLineEdit::returnPressed, this, submitWatch);
   watchBarLayout->addWidget(watchInput, 1);
   watchBarLayout->addWidget(addWatchBtn);
+  const int commCtrlMinH = (std::max)(22, QFontMetrics(gridlock::core::ThemeManager::uiFont()).height() + 6);
   m_watchCommCombo = new QComboBox(watchToolbar);
   m_watchCommCombo->setObjectName(QStringLiteral("watchCommFilterCombo"));
   m_watchCommCombo->setToolTip(tr("Filter Differential Watch rows by MPI communicator"));
-  m_watchCommCombo->setFixedHeight(22);
+  m_watchCommCombo->setMinimumHeight(commCtrlMinH);
   m_watchCommCombo->setMinimumContentsLength(8);
   m_watchCommCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
   m_watchCommCombo->addItem(tr("All (MPI_COMM_WORLD)"), QStringLiteral("MPI_COMM_WORLD"));
@@ -354,7 +356,7 @@ void MainWindow::setupDocks() {
   m_serverRackCommCombo = new QComboBox(rackFilterBar);
   m_serverRackCommCombo->setObjectName(QStringLiteral("serverRackCommFilterCombo"));
   m_serverRackCommCombo->setToolTip(tr("Filter Server Rack ranks by MPI communicator and show Cartesian topology"));
-  m_serverRackCommCombo->setFixedHeight(20);
+  m_serverRackCommCombo->setMinimumHeight(commCtrlMinH);
   m_serverRackCommCombo->setMinimumContentsLength(8);
   m_serverRackCommCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
   m_serverRackCommCombo->addItem(tr("All (MPI_COMM_WORLD)"), QStringLiteral("MPI_COMM_WORLD"));

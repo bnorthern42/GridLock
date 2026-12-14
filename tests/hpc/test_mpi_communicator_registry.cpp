@@ -110,9 +110,9 @@ private slots:
             if (!createdSegs.contains(segName)) createdSegs.append(segName);
             const int fd = ::shm_open(segName.constData(), O_CREAT | O_RDWR, 0600);
             QVERIFY(fd >= 0);
+            auto fdClose = qScopeGuard([fd]() { ::close(fd); });
             QCOMPARE(::ftruncate(fd, static_cast<off_t>(sizeof(gridlock_pmpi_rank_shm_t))), 0);
             void* mapped = ::mmap(nullptr, sizeof(gridlock_pmpi_rank_shm_t), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-            ::close(fd);
             QVERIFY(mapped != MAP_FAILED);
 
             auto* shm = static_cast<gridlock_pmpi_rank_shm_t*>(mapped);

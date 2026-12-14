@@ -100,8 +100,11 @@ void synthesizeCartCoordsIfMissing(MpiCommunicatorInfo& info) {
 bool MpiCartTopology::isValid() const {
     if (ndims < 1 || ndims > static_cast<int>(GRIDLOCK_PMPI_MAX_CART_DIMS)) return false;
     if (dims.size() != ndims) return false;
+    int product = 1;
     for (int d : dims) {
-        if (d <= 0) return false;
+        if (d <= 0 || d > kMaxSingleHostMpiRanks) return false;
+        if (product > kMaxSingleHostMpiRanks / d) return false;
+        product *= d;
     }
     return true;
 }
@@ -185,7 +188,8 @@ QString MpiCommunicatorRegistry::canonicalCommunicatorId(MpiCommCreationOp op,
     return keyParts.join(QLatin1Char(':'));
 }
 
-void MpiCommunicatorRegistry::normalizeCommunicatorInfo(MpiCommunicatorInfo& info) {
+void MpiCommunicatorRegistry::normalizeCommunicatorInfo(MpiCommunicatorInfo& info,
+                                                        bool synthesizeMissingCartCoords) {
     QVector<int> clamped;
     clamped.reserve((std::min)(info.worldRanks.size(), static_cast<qsizetype>(kMaxSingleHostMpiRanks)));
     QSet<int> seen;
@@ -202,7 +206,9 @@ void MpiCommunicatorRegistry::normalizeCommunicatorInfo(MpiCommunicatorInfo& inf
     }
     if (info.cart.isValid()) {
         while (info.cart.periods.size() < info.cart.ndims) info.cart.periods.append(false);
-        synthesizeCartCoordsIfMissing(info);
+        if (synthesizeMissingCartCoords) {
+            synthesizeCartCoordsIfMissing(info);
+        }
     }
     if (info.id.trimmed().isEmpty()) {
         info.id = canonicalCommunicatorId(info.op, info.color, info.worldRanks, info.cart);
@@ -241,7 +247,8 @@ void MpiCommunicatorRegistry::reset(int worldSize) {
 
 QString MpiCommunicatorRegistry::registerCommunicator(const MpiCommunicatorInfo& info) {
     MpiCommunicatorInfo copy = info;
-    normalizeCommunicatorInfo(copy);
+    const QHash<int, QVector<int>> explicitCoords = info.cart.coordsByWorldRank;
+    normalizeCommunicatorInfo(copy, /*synthesizeMissingCartCoords=*/false);
     if (copy.worldRanks.isEmpty()) return {};
 
     int maxRank = 0;
@@ -254,20 +261,27 @@ QString MpiCommunicatorRegistry::registerCommunicator(const MpiCommunicatorInfo&
 
     if (m_commsById.contains(copy.id)) {
         MpiCommunicatorInfo& existing = m_commsById[copy.id];
+        if (copy.op == MpiCommCreationOp::World && copy.worldRanks.size() > existing.worldRanks.size()) {
+            existing.worldRanks = copy.worldRanks;
+            existing.subRankByWorldRank = copy.subRankByWorldRank;
+            existing.label = QStringLiteral("MPI_COMM_WORLD (%1)").arg(existing.worldRanks.size());
+        }
         for (auto it = copy.handleByWorldRank.constBegin(); it != copy.handleByWorldRank.constEnd(); ++it) {
             existing.handleByWorldRank.insert(it.key(), it.value());
         }
         if (copy.cart.isValid()) {
-            if (!existing.cart.isValid()) existing.cart = copy.cart;
-            else {
-                for (auto it = copy.cart.coordsByWorldRank.constBegin();
-                     it != copy.cart.coordsByWorldRank.constEnd(); ++it) {
+            if (!existing.cart.isValid()) {
+                existing.cart = copy.cart;
+            } else {
+                for (auto it = explicitCoords.constBegin(); it != explicitCoords.constEnd(); ++it) {
                     existing.cart.coordsByWorldRank.insert(it.key(), it.value());
                 }
             }
+            synthesizeCartCoordsIfMissing(existing);
         }
         existing.active = true;
     } else {
+        if (copy.cart.isValid()) synthesizeCartCoordsIfMissing(copy);
         if (copy.id == QLatin1String("MPI_COMM_WORLD")) m_commOrder.prepend(copy.id);
         else m_commOrder.append(copy.id);
         m_commsById.insert(copy.id, copy);
@@ -396,7 +410,9 @@ bool MpiCommunicatorRegistry::ingestSharedMemorySession(const QString& shmPrefix
             if (copy.rank >= 0 && copy.rank < kMaxSingleHostMpiRanks && entry.comm_handle != 0ULL) {
                 info.handleByWorldRank.insert(copy.rank, entry.comm_handle);
             }
-            normalizeCommunicatorInfo(info);
+            // Do not synthesize missing Cartesian coords yet so real PMPI_Cart_get coordinates from
+            // other ranks are never overwritten during cross-rank merging.
+            normalizeCommunicatorInfo(info, /*synthesizeMissingCartCoords=*/false);
 
             if (nextComms.contains(info.id)) {
                 MpiCommunicatorInfo& merged = nextComms[info.id];
@@ -418,13 +434,48 @@ bool MpiCommunicatorRegistry::ingestSharedMemorySession(const QString& shmPrefix
     }
 
     if (!anyLoaded) return false;
+    for (auto it = nextComms.begin(); it != nextComms.end(); ++it) {
+        if (it->cart.isValid()) synthesizeCartCoordsIfMissing(it.value());
+    }
+    if (discoveredWorldSize > 0 && !nextComms.contains(QStringLiteral("MPI_COMM_WORLD"))) {
+        MpiCommunicatorInfo world;
+        world.id = QStringLiteral("MPI_COMM_WORLD");
+        world.op = MpiCommCreationOp::World;
+        world.worldRanks.reserve(discoveredWorldSize);
+        for (int r = 0; r < discoveredWorldSize; ++r) world.worldRanks.append(r);
+        world.label = QStringLiteral("MPI_COMM_WORLD (%1)").arg(discoveredWorldSize);
+        normalizeCommunicatorInfo(world, /*synthesizeMissingCartCoords=*/false);
+        nextOrder.prepend(world.id);
+        nextComms.insert(world.id, std::move(world));
+    }
+
+    auto sameCommunicatorState = [&]() -> bool {
+        if (m_worldSize != discoveredWorldSize || m_commOrder != nextOrder ||
+            m_commsById.size() != nextComms.size()) {
+            return false;
+        }
+        for (const QString& id : std::as_const(nextOrder)) {
+            const auto oldIt = m_commsById.constFind(id);
+            const auto newIt = nextComms.constFind(id);
+            if (oldIt == m_commsById.constEnd() || newIt == nextComms.constEnd()) return false;
+            const auto& a = oldIt.value();
+            const auto& b = newIt.value();
+            if (a.label != b.label || a.op != b.op || a.color != b.color ||
+                a.worldRanks != b.worldRanks || a.active != b.active ||
+                a.cart.ndims != b.cart.ndims || a.cart.dims != b.cart.dims ||
+                a.cart.periods != b.cart.periods ||
+                a.cart.coordsByWorldRank != b.cart.coordsByWorldRank) {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    const bool changed = !sameCommunicatorState();
     m_worldSize = discoveredWorldSize;
     m_commOrder = std::move(nextOrder);
     m_commsById = std::move(nextComms);
-    if (m_worldSize > 0 && !m_commsById.contains(QStringLiteral("MPI_COMM_WORLD"))) {
-        ensureWorldCommunicator(m_worldSize);
-    }
-    emit communicatorsChanged();
+    if (changed) emit communicatorsChanged();
     return true;
 }
 

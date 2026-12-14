@@ -4,11 +4,11 @@
 #include "core/mpi/MpiCollectiveValidator.hpp"
 #include "core/mpi/MpiDatatypeRegistry.hpp"
 
-#include <QMap>
 #include <QSet>
 #include <QStringList>
 
 #include <algorithm>
+#include <map>
 
 namespace gridlock::core::mpi {
 
@@ -80,27 +80,25 @@ MpiCollectiveValidationReport MpiCollectiveValidator::validate(const QVector<Mpi
     }
 
     // 2. Group calls by (communicator, seqOrder) and deduplicate per rank.
-    QMap<EpochKey, QMap<int, MpiCollectiveCallRecord>> epochs;
+    std::map<EpochKey, std::map<int, MpiCollectiveCallRecord>> epochs;
     for (const MpiCollectiveCallRecord& c : calls) {
         if (c.rank < 0) continue;
         EpochKey key;
         key.communicator = c.communicator.isEmpty() ? QStringLiteral("MPI_COMM_WORLD") : c.communicator;
         key.seqOrder = c.seqOrder;
-        epochs[key].insert(c.rank, c);
+        epochs[key][c.rank] = c;
     }
 
-    for (auto it = epochs.constBegin(); it != epochs.constEnd(); ++it) {
-        const EpochKey& key = it.key();
-        const QMap<int, MpiCollectiveCallRecord>& rankMap = it.value();
+    for (const auto& [key, rankMap] : epochs) {
         if (rankMap.size() < 2) continue;
 
         QVector<MpiCollectiveCallRecord> group;
-        group.reserve(rankMap.size());
+        group.reserve(static_cast<qsizetype>(rankMap.size()));
         QVector<int> allRanks;
-        allRanks.reserve(rankMap.size());
-        for (auto rit = rankMap.constBegin(); rit != rankMap.constEnd(); ++rit) {
-            group.append(rit.value());
-            allRanks.append(rit.key());
+        allRanks.reserve(static_cast<qsizetype>(rankMap.size()));
+        for (const auto& [rankId, rec] : rankMap) {
+            group.append(rec);
+            allRanks.append(rankId);
         }
 
         const MpiCollectiveCallRecord& base = group.first();

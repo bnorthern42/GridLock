@@ -179,10 +179,11 @@ pmpi_build_cpp_args = []
 if have_pmpi_sidecar
   c_dl_dep = c_compiler.find_library('dl', required: false)
   c_rt_dep = c_compiler.find_library('rt', required: false)
+  c_threads_dep = dependency('threads', required: false)
   gridlock_pmpi_sidecar = shared_library('gridlock_pmpi',
     ['src/core/hpc/pmpi/gridlock_pmpi.c', 'src/core/hpc/pmpi/gridlock_pmpi_types.c'],
     include_directories : inc,
-    dependencies : [mpi_c_dep, c_dl_dep, c_rt_dep],
+    dependencies : [mpi_c_dep, c_dl_dep, c_rt_dep, c_threads_dep],
     c_args : ['-Wall', '-Wextra', '-Wpedantic', '-Werror'],
     build_by_default : true,
     install : true,

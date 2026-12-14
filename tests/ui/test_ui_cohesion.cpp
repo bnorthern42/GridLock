@@ -540,11 +540,11 @@ void TestMainWindowUI::testMpiDatatypePreviewAndCollectiveValidation() {
     QSignalSpy lateSpy(&collWidget, &CollectiveAlignmentWidget::jumpToLateRankRequested);
     QSignalSpy callerSpy(&collWidget, &CollectiveAlignmentWidget::jumpToCallerRequested);
     collWidget.jumpToLateRankButton()->click();
-    QCOMPARE(lateSpy.count(), 1);
+    QCOMPARE(lateSpy.size(), 1);
     QCOMPARE(lateSpy.first().at(0).toInt(), 3);
     QCOMPARE(lateSpy.first().at(1).toString(), QStringLiteral("solver.cpp"));
     QCOMPARE(lateSpy.first().at(2).toInt(), 118);
-    QCOMPARE(callerSpy.count(), 1);
+    QCOMPARE(callerSpy.size(), 1);
 
     // Also verify straggler fallback from CollectiveAlignmentGroup when no SHM timestamps exist.
     collWidget.clearMatrix();

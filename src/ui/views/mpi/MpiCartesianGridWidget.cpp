@@ -65,8 +65,13 @@ QSize MpiCartesianGridCanvas::minimumSizeHint() const {
 
 void MpiCartesianGridCanvas::setCommunicator(
     const std::optional<gridlock::core::mpi::MpiCommunicatorInfo>& comm) {
+    const bool sameComm = m_comm.has_value() && comm.has_value() && m_comm->id == comm->id;
     m_comm = comm;
-    m_zSlice = 0;
+    if (sameComm && m_comm->cart.isValid() && m_comm->cart.ndims >= 3 && m_comm->cart.dims.at(2) > 0) {
+        m_zSlice = (std::clamp)(m_zSlice, 0, m_comm->cart.dims.at(2) - 1);
+    } else {
+        m_zSlice = 0;
+    }
     recomputeCellRects();
     update();
 }
@@ -104,26 +109,48 @@ void MpiCartesianGridCanvas::recomputeCellRects() {
     if (!m_comm.has_value() || !m_comm->cart.isValid()) return;
 
     const auto& cart = m_comm->cart;
-    const int rows = (std::max)(1, cart.dims.at(0));
-    const int cols = (cart.ndims >= 2) ? (std::max)(1, cart.dims.at(1)) : 1;
+    const int rows = (std::clamp)(cart.dims.at(0), 1, gridlock::core::mpi::kMaxSingleHostMpiRanks);
+    const int cols = (cart.ndims >= 2)
+                         ? (std::clamp)(cart.dims.at(1), 1, gridlock::core::mpi::kMaxSingleHostMpiRanks)
+                         : 1;
+    if (rows > gridlock::core::mpi::kMaxSingleHostMpiRanks / cols) return;
     const int zMax = (cart.ndims >= 3) ? (std::max)(1, cart.dims.at(2)) : 1;
     const int z = (std::clamp)(m_zSlice, 0, zMax - 1);
 
+    // Pre-index (r, c) -> worldRank for the active Z-slice in O(ranks) instead of scanning per cell.
+    QVector<int> rankGrid(rows * cols, -1);
+    for (auto it = cart.coordsByWorldRank.constBegin(); it != cart.coordsByWorldRank.constEnd(); ++it) {
+        const QVector<int>& coords = it.value();
+        if (coords.size() < cart.ndims) continue;
+        const int r = coords.at(0);
+        const int c = (cart.ndims >= 2) ? coords.at(1) : 0;
+        const int cz = (cart.ndims >= 3) ? coords.at(2) : 0;
+        if (cz == z && r >= 0 && r < rows && c >= 0 && c < cols) {
+            rankGrid[r * cols + c] = it.key();
+        }
+    }
+
     const int viewW = (width() > 0) ? width() : sizeHint().width();
     const int viewH = (height() > 0) ? height() : sizeHint().height();
-    const double pad = 8.0;
-    const double gap = 4.0;
-    const double availW = (std::max)(24.0, static_cast<double>(viewW) - 2.0 * pad - gap * (cols - 1));
-    const double availH = (std::max)(20.0, static_cast<double>(viewH) - 2.0 * pad - gap * (rows - 1));
+    const double pad = (viewW < 64 || viewH < 48) ? 2.0 : 8.0;
+    const double rawW = (std::max)(1.0, static_cast<double>(viewW) - 2.0 * pad);
+    const double rawH = (std::max)(1.0, static_cast<double>(viewH) - 2.0 * pad);
+    const double gapX = (cols > 1 && rawW > static_cast<double>(cols) * 14.0) ? 4.0
+                        : (cols > 1 && rawW > static_cast<double>(cols) * 6.0 ? 1.0 : 0.0);
+    const double gapY = (rows > 1 && rawH > static_cast<double>(rows) * 14.0) ? 4.0
+                        : (rows > 1 && rawH > static_cast<double>(rows) * 6.0 ? 1.0 : 0.0);
+    const double availW = (std::max)(1.0, rawW - gapX * static_cast<double>(cols - 1));
+    const double availH = (std::max)(1.0, rawH - gapY * static_cast<double>(rows - 1));
     const double cellW = availW / static_cast<double>(cols);
     const double cellH = availH / static_cast<double>(rows);
 
+    m_cells.reserve(rows * cols);
     for (int r = 0; r < rows; ++r) {
         for (int c = 0; c < cols; ++c) {
-            const int worldRank = cart.worldRankAt(r, c, z);
+            const int worldRank = rankGrid.at(r * cols + c);
             const int subRank = (worldRank >= 0) ? m_comm->subRankForWorldRank(worldRank) : -1;
-            const double x = pad + c * (cellW + gap);
-            const double y = pad + r * (cellH + gap);
+            const double x = pad + static_cast<double>(c) * (cellW + gapX);
+            const double y = pad + static_cast<double>(r) * (cellH + gapY);
             m_cells.append(CellHit{worldRank, subRank, r, c, z, QRectF(x, y, cellW, cellH)});
         }
     }
@@ -181,7 +208,10 @@ void MpiCartesianGridCanvas::paintEvent(QPaintEvent* /*event*/) {
         p.setPen(QPen(selected ? accentCol : stCol, selected ? 2.0 : 1.1));
         p.drawRoundedRect(cell.rect, 3.0, 3.0);
 
-        const int innerW = (std::max)(12, static_cast<int>(cell.rect.width()) - 6);
+        const int innerW = static_cast<int>(cell.rect.width()) - 6;
+        if (innerW < 8 || cell.rect.height() < fm.height()) {
+            continue;
+        }
         if (cell.worldRank < 0) {
             p.setPen(mutedCol);
             p.drawText(cell.rect, Qt::AlignCenter, QStringLiteral("-"));
@@ -273,8 +303,8 @@ MpiCartesianGridWidget::MpiCartesianGridWidget(QWidget* parent) : QWidget(parent
 
 void MpiCartesianGridWidget::setCommunicator(
     const std::optional<gridlock::core::mpi::MpiCommunicatorInfo>& comm) {
+    const bool sameComm = m_comm.has_value() && comm.has_value() && m_comm->id == comm->id;
     m_comm = comm;
-    m_zSlice = 0;
     const bool validCart = m_comm.has_value() && m_comm->cart.isValid();
     if (m_titleLabel) {
         m_titleLabel->setText(
@@ -282,14 +312,19 @@ void MpiCartesianGridWidget::setCommunicator(
                       : tr("CARTESIAN TOPOLOGY"));
     }
     const bool is3D = validCart && m_comm->cart.ndims >= 3 && m_comm->cart.dims.at(2) > 1;
+    const int maxZ = is3D ? (m_comm->cart.dims.at(2) - 1) : 0;
+    m_zSlice = (sameComm && is3D) ? (std::clamp)(m_zSlice, 0, maxZ) : 0;
     if (m_sliceLabel) m_sliceLabel->setVisible(is3D);
     if (m_sliceSpin) {
         const QSignalBlocker sb(m_sliceSpin);
-        m_sliceSpin->setRange(0, is3D ? (m_comm->cart.dims.at(2) - 1) : 0);
-        m_sliceSpin->setValue(0);
+        m_sliceSpin->setRange(0, maxZ);
+        m_sliceSpin->setValue(m_zSlice);
         m_sliceSpin->setVisible(is3D);
     }
-    if (m_canvas) m_canvas->setCommunicator(m_comm);
+    if (m_canvas) {
+        m_canvas->setCommunicator(m_comm);
+        if (m_zSlice > 0) m_canvas->setZSlice(m_zSlice);
+    }
     setVisible(validCart);
 }
 
@@ -322,6 +357,7 @@ void MpiCartesianGridWidget::reloadStyle() {
     const QString uiPt = QString::number(uiF.pointSizeF(), 'g', 4);
     if (m_headerBar) m_headerBar->setMinimumHeight(ctrlH + 2);
     if (m_sliceSpin) m_sliceSpin->setMinimumHeight(ctrlH);
+    setMaximumHeight((std::max)(140, ctrlH * 6 + 24));
 
     setStyleSheet(QStringLiteral(
         "#cartGridHeaderBar { background-color: %1; border-top: 1px solid %2; border-bottom: 1px solid %2; font-family: %5; } "

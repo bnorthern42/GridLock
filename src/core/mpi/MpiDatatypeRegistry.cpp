@@ -4,16 +4,28 @@
 #include "core/mpi/MpiDatatypeRegistry.hpp"
 #include "core/hpc/pmpi/GridlockPmpiShm.h"
 
+#include <QSet>
 #include <QStringList>
 
 #include <algorithm>
 #include <cstring>
+#include <limits>
 
 namespace gridlock::core::mpi {
 
 namespace {
 
 constexpr int kMaxFlattenedPrefix = 512;
+constexpr int kMaxSignatureLength = 256;
+constexpr int kMaxStructFields = 64;
+
+int clampI64ToInt(int64_t v) noexcept {
+    if (v <= 0) return 0;
+    if (v > static_cast<int64_t>((std::numeric_limits<int>::max)())) {
+        return (std::numeric_limits<int>::max)();
+    }
+    return static_cast<int>(v);
+}
 
 QStringList splitTopLevelArgs(const QString& text) {
     QStringList parts;
@@ -21,16 +33,16 @@ QStringList splitTopLevelArgs(const QString& text) {
     int depthBrace = 0;
     int start = 0;
     for (int i = 0; i < text.size(); ++i) {
-        const QChar ch = text.at(i);
-        if (ch == QLatin1Char('(')) {
+        const char16_t ch = text.at(i).unicode();
+        if (ch == u'(') {
             ++depthParen;
-        } else if (ch == QLatin1Char(')')) {
+        } else if (ch == u')') {
             if (depthParen > 0) --depthParen;
-        } else if (ch == QLatin1Char('{')) {
+        } else if (ch == u'{') {
             ++depthBrace;
-        } else if (ch == QLatin1Char('}')) {
+        } else if (ch == u'}') {
             if (depthBrace > 0) --depthBrace;
-        } else if (ch == QLatin1Char(',') && depthParen == 0 && depthBrace == 0) {
+        } else if (ch == u',' && depthParen == 0 && depthBrace == 0) {
             parts.append(text.mid(start, i - start).trimmed());
             start = i + 1;
         }
@@ -43,9 +55,26 @@ QStringList splitTopLevelArgs(const QString& text) {
 }
 
 void appendRepeated(MpiFlattenedSignature& dst, const MpiFlattenedSignature& unit, qint64 reps) {
+    if (unit.overflowed) {
+        dst.valid = false;
+        dst.overflowed = true;
+        return;
+    }
     if (!unit.valid || reps <= 0 || unit.totalScalars <= 0) return;
+    constexpr qint64 kMaxScalars = (std::numeric_limits<qint64>::max)();
+    if (unit.totalScalars > kMaxScalars / reps) {
+        dst.valid = false;
+        dst.overflowed = true;
+        return;
+    }
+    const qint64 delta = unit.totalScalars * reps;
+    if (dst.totalScalars > kMaxScalars - delta) {
+        dst.valid = false;
+        dst.overflowed = true;
+        return;
+    }
     dst.valid = true;
-    dst.totalScalars += unit.totalScalars * reps;
+    dst.totalScalars += delta;
     for (qint64 r = 0; r < reps && dst.prefix.size() < kMaxFlattenedPrefix; ++r) {
         for (const MpiPrimitiveScalar sc : unit.prefix) {
             if (dst.prefix.size() >= kMaxFlattenedPrefix) break;
@@ -56,7 +85,7 @@ void appendRepeated(MpiFlattenedSignature& dst, const MpiFlattenedSignature& uni
 
 MpiFlattenedSignature flattenOne(const QString& rawSig, int depth) {
     MpiFlattenedSignature out;
-    if (depth > 8) return out;
+    if (depth > 8 || rawSig.size() > kMaxSignatureLength) return out;
     const QString sig = rawSig.trimmed();
     if (sig.isEmpty() || sig.compare(QStringLiteral("opaque"), Qt::CaseInsensitive) == 0) {
         return out;
@@ -73,6 +102,7 @@ MpiFlattenedSignature flattenOne(const QString& rawSig, int depth) {
     if (sig.startsWith(QStringLiteral("struct{")) && sig.endsWith(QLatin1Char('}'))) {
         const QString inner = sig.mid(7, sig.size() - 8);
         const QStringList fields = splitTopLevelArgs(inner);
+        if (fields.size() > kMaxStructFields) return MpiFlattenedSignature{};
         for (const QString& f : fields) {
             int mul = 1;
             QString base = f;
@@ -86,8 +116,14 @@ MpiFlattenedSignature flattenOne(const QString& rawSig, int depth) {
                 }
             }
             const MpiFlattenedSignature sub = flattenOne(base, depth + 1);
+            if (sub.overflowed) {
+                MpiFlattenedSignature ov;
+                ov.overflowed = true;
+                return ov;
+            }
             if (!sub.valid) return MpiFlattenedSignature{};
             appendRepeated(out, sub, mul);
+            if (out.overflowed) return out;
         }
         return out;
     }
@@ -101,6 +137,7 @@ MpiFlattenedSignature flattenOne(const QString& rawSig, int depth) {
             bool ok = false;
             const int count = args.at(0).toInt(&ok);
             const MpiFlattenedSignature sub = flattenOne(args.at(1), depth + 1);
+            if (sub.overflowed) return sub;
             if (ok && count > 0 && sub.valid) {
                 appendRepeated(out, sub, count);
             }
@@ -112,6 +149,7 @@ MpiFlattenedSignature flattenOne(const QString& rawSig, int depth) {
             const int count = args.at(0).toInt(&okC);
             const int bl = args.at(1).toInt(&okB);
             const MpiFlattenedSignature sub = flattenOne(args.at(3), depth + 1);
+            if (sub.overflowed) return sub;
             if (okC && okB && count > 0 && bl > 0 && sub.valid) {
                 appendRepeated(out, sub, static_cast<qint64>(count) * static_cast<qint64>(bl));
             }
@@ -121,6 +159,7 @@ MpiFlattenedSignature flattenOne(const QString& rawSig, int depth) {
             bool ok = false;
             const int total = args.at(0).toInt(&ok);
             const MpiFlattenedSignature sub = flattenOne(args.at(1), depth + 1);
+            if (sub.overflowed) return sub;
             if (ok && total > 0 && sub.valid) {
                 appendRepeated(out, sub, total);
             }
@@ -136,6 +175,17 @@ MpiFlattenedSignature flattenOne(const QString& rawSig, int depth) {
 uint64_t MpiDatatypeRegistry::makeKey(int rank, uint64_t handle) noexcept {
     const uint64_t r = static_cast<uint64_t>(static_cast<uint32_t>(rank));
     return (r << 48) ^ (handle * 11400714819323198485ull) ^ handle;
+}
+
+void MpiDatatypeRegistry::upsertDatatype(const MpiDatatypeInfo& info) {
+    m_typesByKey.insert(makeKey(info.rank, info.handle), info);
+    for (qsizetype i = 0; i < m_orderedTypes.size(); ++i) {
+        if (m_orderedTypes[i].rank == info.rank && m_orderedTypes[i].handle == info.handle) {
+            m_orderedTypes[i] = info;
+            return;
+        }
+    }
+    m_orderedTypes.append(info);
 }
 
 void MpiDatatypeRegistry::clear() {
@@ -160,8 +210,7 @@ void MpiDatatypeRegistry::registerContiguous(int rank,
     info.signature = QStringLiteral("contiguous(%1,%2)").arg(info.elementCount).arg(oldSig);
     info.name = QStringLiteral("contiguous");
     info.fields.append(MpiTypeField{0, baseScalar, info.elementCount});
-    m_typesByKey.insert(makeKey(rank, handle), info);
-    m_orderedTypes.append(info);
+    upsertDatatype(info);
 }
 
 void MpiDatatypeRegistry::registerVector(int rank,
@@ -180,7 +229,7 @@ void MpiDatatypeRegistry::registerVector(int rank,
     const int safeCount = (std::max)(1, count);
     const int safeBl = (std::max)(1, blocklength);
     const int safeStride = (std::max)(1, stride);
-    info.elementCount = safeCount * safeBl;
+    info.elementCount = clampI64ToInt(static_cast<int64_t>(safeCount) * static_cast<int64_t>(safeBl));
     info.sizeBytes = scalarByteSize(baseScalar) * static_cast<uint64_t>(info.elementCount);
     const uint64_t stepBytes = (oldExtentBytes > 0 ? oldExtentBytes : scalarByteSize(baseScalar));
     info.extentBytes = (static_cast<uint64_t>(safeCount - 1) * static_cast<uint64_t>(safeStride)
@@ -199,8 +248,7 @@ void MpiDatatypeRegistry::registerVector(int rank,
         f.count = safeBl;
         info.fields.append(f);
     }
-    m_typesByKey.insert(makeKey(rank, handle), info);
-    m_orderedTypes.append(info);
+    upsertDatatype(info);
 }
 
 void MpiDatatypeRegistry::registerIndexed(int rank,
@@ -216,11 +264,11 @@ void MpiDatatypeRegistry::registerIndexed(int rank,
     info.kind = MpiDatatypeKind::Indexed;
     info.baseScalar = baseScalar;
     const uint64_t stepBytes = (oldExtentBytes > 0 ? oldExtentBytes : scalarByteSize(baseScalar));
-    int total = 0;
+    int64_t total = 0;
     const int n = static_cast<int>((std::min)(blocklengths.size(), displacements.size()));
     for (int i = 0; i < n; ++i) {
         const int bl = (std::max)(0, blocklengths.at(i));
-        total += bl;
+        total += static_cast<int64_t>(bl);
         if (i < static_cast<int>(GRIDLOCK_PMPI_MAX_TYPE_FIELDS)) {
             MpiTypeField f;
             f.offsetBytes = displacements.at(i) > 0
@@ -231,12 +279,11 @@ void MpiDatatypeRegistry::registerIndexed(int rank,
             info.fields.append(f);
         }
     }
-    info.elementCount = total;
-    info.sizeBytes = scalarByteSize(baseScalar) * static_cast<uint64_t>((std::max)(0, total));
-    info.signature = QStringLiteral("indexed(%1,%2)").arg(total).arg(oldSig);
+    info.elementCount = clampI64ToInt(total);
+    info.sizeBytes = scalarByteSize(baseScalar) * static_cast<uint64_t>(info.elementCount);
+    info.signature = QStringLiteral("indexed(%1,%2)").arg(info.elementCount).arg(oldSig);
     info.name = QStringLiteral("indexed");
-    m_typesByKey.insert(makeKey(rank, handle), info);
-    m_orderedTypes.append(info);
+    upsertDatatype(info);
 }
 
 void MpiDatatypeRegistry::registerStruct(int rank,
@@ -248,28 +295,27 @@ void MpiDatatypeRegistry::registerStruct(int rank,
     info.handle = handle;
     info.kind = MpiDatatypeKind::Struct;
     info.fields = fields;
-    int total = 0;
+    int64_t total = 0;
     uint64_t sz = 0;
     uint64_t maxEnd = 0;
     QStringList parts;
     for (const MpiTypeField& f : fields) {
         const int cnt = (std::max)(1, f.count);
-        total += cnt;
+        total += static_cast<int64_t>(cnt);
         const uint64_t fBytes = scalarByteSize(f.scalar) * static_cast<uint64_t>(cnt);
         sz += fBytes;
         maxEnd = (std::max)(maxEnd, f.offsetBytes + fBytes);
         const QString sname = scalarName(f.scalar);
         parts.append(cnt > 1 ? QStringLiteral("%1*%2").arg(sname).arg(cnt) : sname);
     }
-    info.elementCount = total;
+    info.elementCount = clampI64ToInt(total);
     info.sizeBytes = sz;
     info.extentBytes = maxEnd;
     info.signature = explicitSignature.isEmpty()
                          ? QStringLiteral("struct{%1}").arg(parts.join(QLatin1Char(',')))
                          : explicitSignature;
     info.name = QStringLiteral("struct");
-    m_typesByKey.insert(makeKey(rank, handle), info);
-    m_orderedTypes.append(info);
+    upsertDatatype(info);
 }
 
 void MpiDatatypeRegistry::registerSubarray(int rank,
@@ -287,19 +333,23 @@ void MpiDatatypeRegistry::registerSubarray(int rank,
     info.handle = handle;
     info.kind = MpiDatatypeKind::Subarray;
     info.baseScalar = baseScalar;
-    int total = 1;
+    int64_t total = 1;
     for (const int sub : subsizes) {
-        total *= (std::max)(1, sub);
+        const int64_t dim = static_cast<int64_t>((std::max)(1, sub));
+        if (total > static_cast<int64_t>((std::numeric_limits<int>::max)()) / dim) {
+            total = static_cast<int64_t>((std::numeric_limits<int>::max)());
+            break;
+        }
+        total *= dim;
     }
-    info.elementCount = total;
+    info.elementCount = clampI64ToInt(total);
     const uint64_t elemBytes = (oldExtentBytes > 0 ? oldExtentBytes : scalarByteSize(baseScalar));
-    info.sizeBytes = elemBytes * static_cast<uint64_t>(total);
+    info.sizeBytes = elemBytes * static_cast<uint64_t>(info.elementCount);
     info.extentBytes = info.sizeBytes;
-    info.signature = QStringLiteral("subarray(%1,%2)").arg(total).arg(oldSig);
+    info.signature = QStringLiteral("subarray(%1,%2)").arg(info.elementCount).arg(oldSig);
     info.name = QStringLiteral("subarray");
-    info.fields.append(MpiTypeField{0, baseScalar, total});
-    m_typesByKey.insert(makeKey(rank, handle), info);
-    m_orderedTypes.append(info);
+    info.fields.append(MpiTypeField{0, baseScalar, info.elementCount});
+    upsertDatatype(info);
 }
 
 bool MpiDatatypeRegistry::commitDatatype(int rank,
@@ -336,6 +386,7 @@ bool MpiDatatypeRegistry::freeDatatype(int rank, uint64_t handle) {
 }
 
 void MpiDatatypeRegistry::ingestRankShmDtypes(int rank, const gridlock_pmpi_rank_shm_t& shm) {
+    QSet<uint64_t> activeHandles;
     const uint32_t limit = (std::min)(shm.dtype_count, static_cast<uint32_t>(GRIDLOCK_PMPI_MAX_DTYPES));
     for (uint32_t i = 0; i < limit; ++i) {
         const gridlock_pmpi_dtype_entry_t& src = shm.dtypes[i];
@@ -360,17 +411,17 @@ void MpiDatatypeRegistry::ingestRankShmDtypes(int rank, const gridlock_pmpi_rank
             tf.count = src.field_counts[f];
             info.fields.append(tf);
         }
-        const uint64_t key = makeKey(rank, info.handle);
-        m_typesByKey.insert(key, info);
-        bool updated = false;
-        for (MpiDatatypeInfo& existing : m_orderedTypes) {
-            if (existing.rank == rank && existing.handle == info.handle) {
-                existing = info;
-                updated = true;
-                break;
-            }
+        if (info.active) activeHandles.insert(info.handle);
+        upsertDatatype(info);
+    }
+    // Deactivate handles previously seen on this rank whose SHM slots were freed/recycled.
+    for (qsizetype i = 0; i < m_orderedTypes.size(); ++i) {
+        if (m_orderedTypes[i].rank == rank && m_orderedTypes[i].active &&
+            !activeHandles.contains(m_orderedTypes[i].handle)) {
+            m_orderedTypes[i].active = false;
+            const auto it = m_typesByKey.find(makeKey(rank, m_orderedTypes[i].handle));
+            if (it != m_typesByKey.end()) it->active = false;
         }
-        if (!updated) m_orderedTypes.append(info);
     }
 }
 
@@ -485,6 +536,10 @@ MpiFlattenedSignature MpiDatatypeRegistry::flattenSignature(const QString& signa
     MpiFlattenedSignature out;
     if (repeatCount <= 0) return out;
     const MpiFlattenedSignature unit = flattenOne(signature, 0);
+    if (unit.overflowed) {
+        out.overflowed = true;
+        return out;
+    }
     if (!unit.valid) return out;
     appendRepeated(out, unit, repeatCount);
     return out;
@@ -503,6 +558,14 @@ bool MpiDatatypeRegistry::signaturesCompatible(const QString& sendSig,
     }
     const MpiFlattenedSignature lhs = flattenSignature(sendSig, (std::max)(1, sendCount));
     const MpiFlattenedSignature rhs = flattenSignature(recvSig, (std::max)(1, recvCount));
+    if (lhs.overflowed || rhs.overflowed) {
+        if (mismatchReason) {
+            *mismatchReason = QStringLiteral("Datatype signature scalar count overflow: '%1' vs '%2'")
+                                  .arg(sendSig)
+                                  .arg(recvSig);
+        }
+        return false;
+    }
     if (!lhs.valid || !rhs.valid) {
         if (sendSig.trimmed() != recvSig.trimmed()) {
             if (mismatchReason) {
@@ -619,34 +682,44 @@ QString MpiDatatypeRegistry::decodeLeadingElements(const MpiDatatypeInfo& info,
                                                    int maxElements) {
     if (previewBytes.empty() || maxElements <= 0) return {};
     const int safeCount = (std::max)(1, count);
+    const uint64_t totalBytes = static_cast<uint64_t>(previewBytes.size());
 
     if (info.kind == MpiDatatypeKind::Struct && !info.fields.isEmpty()) {
         QStringList structs;
         const uint64_t stride = info.extentBytes > 0 ? info.extentBytes : info.sizeBytes;
         const int maxStructs = (std::min)(safeCount, (std::max)(1, maxElements / 2));
         for (int s = 0; s < maxStructs; ++s) {
-            const uint64_t baseOff = static_cast<uint64_t>(s) * stride;
-            if (s > 0 && (stride == 0 || baseOff >= previewBytes.size())) break;
+            uint64_t baseOff = 0;
+            if (s > 0) {
+                if (stride == 0 || stride > totalBytes / static_cast<uint64_t>(s)) break;
+                baseOff = static_cast<uint64_t>(s) * stride;
+                if (baseOff >= totalBytes) break;
+            }
             QStringList fieldStrs;
             for (const MpiTypeField& f : info.fields) {
                 const uint64_t sz = scalarByteSize(f.scalar);
                 if (sz == 0) continue;
+                if (f.offsetBytes > totalBytes - baseOff) break;
                 const uint64_t fOff = baseOff + f.offsetBytes;
-                if (fOff + sz > previewBytes.size()) break;
+                if (sz > totalBytes - fOff) break;
                 const int cnt = (std::min)((std::max)(1, f.count), 3);
                 if (cnt == 1) {
                     fieldStrs.append(QStringLiteral("%1=%2")
-                                         .arg(scalarName(f.scalar),
-                                              formatScalarValue(f.scalar, previewBytes.subspan(fOff, sz))));
+                                         .arg(scalarName(f.scalar))
+                                         .arg(formatScalarValue(f.scalar, previewBytes.subspan(fOff, sz))));
                 } else {
                     QStringList arr;
                     for (int k = 0; k < cnt; ++k) {
-                        const uint64_t eOff = fOff + static_cast<uint64_t>(k) * sz;
-                        if (eOff + sz > previewBytes.size()) break;
+                        const uint64_t kOff = static_cast<uint64_t>(k) * sz;
+                        if (kOff > totalBytes - fOff) break;
+                        const uint64_t eOff = fOff + kOff;
+                        if (sz > totalBytes - eOff) break;
                         arr.append(formatScalarValue(f.scalar, previewBytes.subspan(eOff, sz)));
                     }
                     if (!arr.isEmpty()) {
-                        fieldStrs.append(QStringLiteral("%1=[%2]").arg(scalarName(f.scalar), arr.join(QStringLiteral(", "))));
+                        fieldStrs.append(QStringLiteral("%1=[%2]")
+                                             .arg(scalarName(f.scalar))
+                                             .arg(arr.join(QStringLiteral(", "))));
                     }
                 }
             }
@@ -655,8 +728,8 @@ QString MpiDatatypeRegistry::decodeLeadingElements(const MpiDatatypeInfo& info,
         }
         if (!structs.isEmpty()) {
             return QStringLiteral("[%1%2]")
-                .arg(structs.join(QStringLiteral(", ")),
-                     safeCount > structs.size() ? QStringLiteral(", ...") : QString());
+                .arg(structs.join(QStringLiteral(", ")))
+                .arg(safeCount > structs.size() ? QStringLiteral(", ...") : QString());
         }
     }
 
@@ -665,23 +738,33 @@ QString MpiDatatypeRegistry::decodeLeadingElements(const MpiDatatypeInfo& info,
         QStringList vals;
         const uint64_t typeStride = info.extentBytes > 0 ? info.extentBytes : info.sizeBytes;
         for (int c = 0; c < safeCount && vals.size() < maxElements; ++c) {
-            const uint64_t baseOff = static_cast<uint64_t>(c) * typeStride;
-            if (c > 0 && (typeStride == 0 || baseOff >= previewBytes.size())) break;
+            uint64_t baseOff = 0;
+            if (c > 0) {
+                if (typeStride == 0 || typeStride > totalBytes / static_cast<uint64_t>(c)) break;
+                baseOff = static_cast<uint64_t>(c) * typeStride;
+                if (baseOff >= totalBytes) break;
+            }
             for (const MpiTypeField& f : info.fields) {
                 const uint64_t sz = scalarByteSize(f.scalar);
                 if (sz == 0) continue;
+                if (f.offsetBytes > totalBytes - baseOff) break;
+                const uint64_t fBase = baseOff + f.offsetBytes;
                 for (int k = 0; k < f.count && vals.size() < maxElements; ++k) {
-                    const uint64_t off = baseOff + f.offsetBytes + static_cast<uint64_t>(k) * sz;
-                    if (off + sz > previewBytes.size()) break;
+                    const uint64_t kOff = static_cast<uint64_t>(k) * sz;
+                    if (kOff > totalBytes - fBase) break;
+                    const uint64_t off = fBase + kOff;
+                    if (sz > totalBytes - off) break;
                     vals.append(formatScalarValue(f.scalar, previewBytes.subspan(off, sz)));
                 }
             }
         }
         if (!vals.isEmpty()) {
-            const bool truncated = (info.elementCount * safeCount > vals.size());
+            const int64_t totalElems =
+                static_cast<int64_t>((std::max)(0, info.elementCount)) * static_cast<int64_t>(safeCount);
+            const bool truncated = (totalElems > static_cast<int64_t>(vals.size()));
             return QStringLiteral("[%1%2]")
-                .arg(vals.join(QStringLiteral(", ")),
-                     truncated ? QStringLiteral(", ...") : QString());
+                .arg(vals.join(QStringLiteral(", ")))
+                .arg(truncated ? QStringLiteral(", ...") : QString());
         }
     }
 
@@ -693,15 +776,15 @@ QString MpiDatatypeRegistry::decodeLeadingElements(const MpiDatatypeInfo& info,
     for (int i = 0; i < flat.prefix.size() && vals.size() < maxElements; ++i) {
         const MpiPrimitiveScalar sc = flat.prefix.at(i);
         const uint64_t sz = scalarByteSize(sc);
-        if (sz == 0 || off + sz > previewBytes.size()) break;
+        if (sz == 0 || sz > totalBytes - off) break;
         vals.append(formatScalarValue(sc, previewBytes.subspan(off, sz)));
         off += sz;
     }
     if (vals.isEmpty()) return {};
-    const bool truncated = (flat.totalScalars > vals.size());
+    const bool truncated = (flat.totalScalars > static_cast<qint64>(vals.size()));
     return QStringLiteral("[%1%2]")
-        .arg(vals.join(QStringLiteral(", ")),
-             truncated ? QStringLiteral(", ...") : QString());
+        .arg(vals.join(QStringLiteral(", ")))
+        .arg(truncated ? QStringLiteral(", ...") : QString());
 }
 
 QString MpiDatatypeRegistry::decodeLeadingElements(int rank,

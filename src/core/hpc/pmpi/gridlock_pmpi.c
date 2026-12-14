@@ -1,11 +1,11 @@
 /**
  * @file gridlock_pmpi.c
- * @brief Lightweight LD_PRELOAD PMPI shared-memory interposer (`libgridlock_pmpi.so`).
+ * @brief Thread-safe LD_PRELOAD PMPI shared-memory interposer (`libgridlock_pmpi.so`).
  *
  * Intercepts MPI_Init, MPI_Init_thread, communicator creation/free, point-to-point
  * send/recv/request operations, MPI_Wait/Waitall/Test, and MPI_Finalize via PMPI,
- * recording active queues, payload previews, and communicator topologies into a
- * lock-free POSIX shared-memory segment (`GridlockPmpiShm.h`).
+ * recording active queues, bounded payload previews, and communicator topologies into
+ * a per-rank POSIX shared-memory segment (`GridlockPmpiShm.h`).
  */
 
 #define _GNU_SOURCE
@@ -13,6 +13,7 @@
 
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,12 +21,26 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-gridlock_pmpi_rank_shm_t* g_gridlock_pmpi_shm = NULL;
 int g_gridlock_pmpi_rank = 0;
 
+static gridlock_pmpi_rank_shm_t* g_shm = NULL;
+static pthread_mutex_t g_pmpi_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_once_t g_shm_once = PTHREAD_ONCE_INIT;
 static char g_shm_name[256] = {0};
 static int g_host_managed = 0;
 static int g_world_size = 1;
+
+gridlock_pmpi_rank_shm_t* gridlock_pmpi_get_shm(void) {
+  return __atomic_load_n(&g_shm, __ATOMIC_ACQUIRE);
+}
+
+void gridlock_pmpi_lock(void) {
+  (void)pthread_mutex_lock(&g_pmpi_mu);
+}
+
+void gridlock_pmpi_unlock(void) {
+  (void)pthread_mutex_unlock(&g_pmpi_mu);
+}
 
 void gridlock_pmpi_copy_cstr(char* dst, size_t cap, const char* src) {
   if (!dst || cap == 0u) return;
@@ -39,7 +54,7 @@ void gridlock_pmpi_copy_cstr(char* dst, size_t cap, const char* src) {
   dst[n] = '\0';
 }
 
-void gridlock_pmpi_format_comm_label(MPI_Comm comm, char* out, size_t cap) {
+void gridlock_pmpi_format_comm_label_locked(MPI_Comm comm, char* out, size_t cap) {
   if (comm == MPI_COMM_WORLD) {
     gridlock_pmpi_copy_cstr(out, cap, "MPI_COMM_WORLD");
     return;
@@ -48,16 +63,17 @@ void gridlock_pmpi_format_comm_label(MPI_Comm comm, char* out, size_t cap) {
     gridlock_pmpi_copy_cstr(out, cap, "MPI_COMM_SELF");
     return;
   }
-  if (g_gridlock_pmpi_shm != NULL) {
+  gridlock_pmpi_rank_shm_t* shm = gridlock_pmpi_get_shm();
+  if (shm != NULL) {
     const uint64_t handle = (uint64_t)(uintptr_t)comm;
-    const uint32_t limit = g_gridlock_pmpi_shm->comm_count < GRIDLOCK_PMPI_MAX_COMMS
-                               ? g_gridlock_pmpi_shm->comm_count
+    const uint32_t limit = shm->comm_count < GRIDLOCK_PMPI_MAX_COMMS
+                               ? shm->comm_count
                                : GRIDLOCK_PMPI_MAX_COMMS;
     for (uint32_t i = 0u; i < limit; ++i) {
-      if (g_gridlock_pmpi_shm->comms[i].active &&
-          g_gridlock_pmpi_shm->comms[i].comm_handle == handle &&
-          g_gridlock_pmpi_shm->comms[i].label_utf8[0] != '\0') {
-        gridlock_pmpi_copy_cstr(out, cap, g_gridlock_pmpi_shm->comms[i].label_utf8);
+      if (shm->comms[i].active &&
+          shm->comms[i].comm_handle == handle &&
+          shm->comms[i].label_utf8[0] != '\0') {
+        gridlock_pmpi_copy_cstr(out, cap, shm->comms[i].label_utf8);
         return;
       }
     }
@@ -70,7 +86,7 @@ static void record_comm_create(MPI_Comm newcomm, MPI_Comm parent_comm, uint32_t 
                                const int* cart_dims, const int* cart_periods) {
   if (newcomm == MPI_COMM_NULL) return;
   gridlock_pmpi_init_shm_once();
-  gridlock_pmpi_rank_shm_t* shm = g_gridlock_pmpi_shm;
+  gridlock_pmpi_rank_shm_t* shm = gridlock_pmpi_get_shm();
   if (!shm) return;
 
   int sub_rank = -1;
@@ -123,6 +139,7 @@ static void record_comm_create(MPI_Comm newcomm, MPI_Comm parent_comm, uint32_t 
   const uint64_t handle = (uint64_t)(uintptr_t)newcomm;
   const uint64_t parent_h = (parent_comm != MPI_COMM_NULL) ? (uint64_t)(uintptr_t)parent_comm : 0u;
 
+  gridlock_pmpi_lock();
   __atomic_fetch_add(&shm->seq, 1u, __ATOMIC_ACQ_REL);
   const uint32_t high = shm->comm_count;
   int chosen = -1;
@@ -188,12 +205,14 @@ static void record_comm_create(MPI_Comm newcomm, MPI_Comm parent_comm, uint32_t 
     __atomic_store_n(&c->active, 1u, __ATOMIC_RELEASE);
   }
   __atomic_fetch_add(&shm->seq, 1u, __ATOMIC_RELEASE);
+  gridlock_pmpi_unlock();
 }
 
 static void record_comm_free(MPI_Comm comm) {
-  gridlock_pmpi_rank_shm_t* shm = g_gridlock_pmpi_shm;
+  gridlock_pmpi_rank_shm_t* shm = gridlock_pmpi_get_shm();
   if (!shm || comm == MPI_COMM_NULL || comm == MPI_COMM_WORLD || comm == MPI_COMM_SELF) return;
   const uint64_t handle = (uint64_t)(uintptr_t)comm;
+  gridlock_pmpi_lock();
   __atomic_fetch_add(&shm->seq, 1u, __ATOMIC_ACQ_REL);
   const uint32_t high = shm->comm_count;
   for (uint32_t i = 0u; i < high && i < GRIDLOCK_PMPI_MAX_COMMS; ++i) {
@@ -201,7 +220,9 @@ static void record_comm_free(MPI_Comm comm) {
       __atomic_store_n(&shm->comms[i].active, 0u, __ATOMIC_RELEASE);
     }
   }
+  gridlock_pmpi_reset_comm_coll_seq_locked(handle);
   __atomic_fetch_add(&shm->seq, 1u, __ATOMIC_RELEASE);
+  gridlock_pmpi_unlock();
 }
 
 uint64_t gridlock_pmpi_compute_payload_bytes(int count, MPI_Datatype datatype) {
@@ -211,9 +232,7 @@ uint64_t gridlock_pmpi_compute_payload_bytes(int count, MPI_Datatype datatype) {
   return (uint64_t)count * (uint64_t)dt_size;
 }
 
-void gridlock_pmpi_init_shm_once(void) {
-  if (g_gridlock_pmpi_shm != NULL) return;
-
+static void init_shm_impl(void) {
   int initialized = 0;
   if (PMPI_Initialized(&initialized) == MPI_SUCCESS && initialized) {
     (void)PMPI_Comm_rank(MPI_COMM_WORLD, &g_gridlock_pmpi_rank);
@@ -249,16 +268,21 @@ void gridlock_pmpi_init_shm_once(void) {
   close(fd);
   if (mapped == MAP_FAILED) return;
 
-  g_gridlock_pmpi_shm = (gridlock_pmpi_rank_shm_t*)mapped;
-  memset(g_gridlock_pmpi_shm, 0, sizeof(*g_gridlock_pmpi_shm));
+  gridlock_pmpi_rank_shm_t* local = (gridlock_pmpi_rank_shm_t*)mapped;
+  memset(local, 0, sizeof(*local));
   const char* host_pid_env = getenv("GRIDLOCK_PMPI_HOST_PID");
-  g_gridlock_pmpi_shm->host_pid =
+  local->host_pid =
       (host_pid_env && host_pid_env[0]) ? atoi(host_pid_env) : (int32_t)getppid();
-  g_gridlock_pmpi_shm->rank_pid = (int32_t)getpid();
-  g_gridlock_pmpi_shm->rank = (int32_t)g_gridlock_pmpi_rank;
-  g_gridlock_pmpi_shm->world_size = (int32_t)g_world_size;
-  g_gridlock_pmpi_shm->version = GRIDLOCK_PMPI_SHM_VERSION;
-  __atomic_store_n(&g_gridlock_pmpi_shm->magic, GRIDLOCK_PMPI_SHM_MAGIC, __ATOMIC_RELEASE);
+  local->rank_pid = (int32_t)getpid();
+  local->rank = (int32_t)g_gridlock_pmpi_rank;
+  local->world_size = (int32_t)g_world_size;
+  local->version = GRIDLOCK_PMPI_SHM_VERSION;
+  __atomic_store_n(&local->magic, GRIDLOCK_PMPI_SHM_MAGIC, __ATOMIC_RELEASE);
+  __atomic_store_n(&g_shm, local, __ATOMIC_RELEASE);
+}
+
+void gridlock_pmpi_init_shm_once(void) {
+  (void)pthread_once(&g_shm_once, init_shm_impl);
 }
 
 void gridlock_pmpi_capture_caller_info(void* ret_addr, uint64_t* out_pc, uint64_t* out_elf_off,
@@ -286,15 +310,29 @@ static int record_slot_begin(uint32_t op_kind, int peer, int tag, uint64_t bytes
                              const void* buf, int count, MPI_Datatype datatype,
                              MPI_Comm comm, uint64_t req_ptr, void* ret_addr) {
   gridlock_pmpi_init_shm_once();
-  gridlock_pmpi_rank_shm_t* shm = g_gridlock_pmpi_shm;
+  gridlock_pmpi_rank_shm_t* shm = gridlock_pmpi_get_shm();
   if (!shm) return -1;
 
-  char dtype_sig[48] = {0};
-  (void)gridlock_pmpi_format_dtype_signature(datatype, dtype_sig, sizeof(dtype_sig));
+  /* Perform dynamic loader & MPI_Type queries completely outside lock and seqlock. */
+  uint64_t caller_pc = 0u;
+  uint64_t elf_offset = 0u;
+  char func_buf[64] = {0};
+  char mod_buf[192] = {0};
+  gridlock_pmpi_capture_caller_info(ret_addr, &caller_pc, &elf_offset,
+                                    func_buf, sizeof(func_buf), mod_buf, sizeof(mod_buf));
+
+  uint8_t local_preview[GRIDLOCK_PMPI_PREVIEW_BYTES] = {0};
   uint32_t preview_len = 0u;
   if (op_kind == GRIDLOCK_PMPI_OP_ISEND || op_kind == GRIDLOCK_PMPI_OP_SEND) {
-    preview_len = gridlock_pmpi_compute_preview_copy_len(buf, count, datatype);
+    preview_len = gridlock_pmpi_capture_preview_bytes(buf, count, datatype,
+                                                      local_preview, sizeof(local_preview));
   }
+
+  gridlock_pmpi_lock();
+  char dtype_sig[48] = {0};
+  char comm_buf[32] = {0};
+  (void)gridlock_pmpi_format_dtype_signature_locked(datatype, dtype_sig, sizeof(dtype_sig));
+  gridlock_pmpi_format_comm_label_locked(comm, comm_buf, sizeof(comm_buf));
 
   __atomic_fetch_add(&shm->seq, 1u, __ATOMIC_ACQ_REL);
   const uint32_t high = shm->slot_count;
@@ -329,36 +367,41 @@ static int record_slot_begin(uint32_t op_kind, int peer, int tag, uint64_t bytes
     s->tag = (int32_t)tag;
     s->bytes = bytes;
     s->request_ptr = req_ptr;
+    s->caller_pc = caller_pc;
+    s->elf_offset = elf_offset;
     s->datatype_handle = (uint64_t)(uintptr_t)datatype;
     s->elem_count = (int32_t)count;
     s->preview_len = preview_len;
+    gridlock_pmpi_copy_cstr(s->comm_utf8, sizeof(s->comm_utf8), comm_buf);
+    gridlock_pmpi_copy_cstr(s->func_utf8, sizeof(s->func_utf8), func_buf);
+    gridlock_pmpi_copy_cstr(s->module_utf8, sizeof(s->module_utf8), mod_buf);
     gridlock_pmpi_copy_cstr(s->datatype_sig_utf8, sizeof(s->datatype_sig_utf8), dtype_sig);
-    if (preview_len > 0u && buf) {
-      memcpy(s->preview_bytes, buf, preview_len);
+    if (preview_len > 0u) {
+      memcpy(s->preview_bytes, local_preview, preview_len);
     }
-    gridlock_pmpi_format_comm_label(comm, s->comm_utf8, sizeof(s->comm_utf8));
-    gridlock_pmpi_capture_caller_info(ret_addr, &s->caller_pc, &s->elf_offset,
-                                      s->func_utf8, sizeof(s->func_utf8),
-                                      s->module_utf8, sizeof(s->module_utf8));
     __atomic_store_n(&s->state, GRIDLOCK_PMPI_SLOT_ACTIVE, __ATOMIC_RELEASE);
   }
   __atomic_fetch_add(&shm->seq, 1u, __ATOMIC_RELEASE);
+  gridlock_pmpi_unlock();
   return chosen;
 }
 
 static void complete_slot_index(int slot_idx) {
-  gridlock_pmpi_rank_shm_t* shm = g_gridlock_pmpi_shm;
+  gridlock_pmpi_rank_shm_t* shm = gridlock_pmpi_get_shm();
   if (!shm || slot_idx < 0 || (uint32_t)slot_idx >= GRIDLOCK_PMPI_MAX_SLOTS) return;
+  gridlock_pmpi_lock();
   __atomic_fetch_add(&shm->seq, 1u, __ATOMIC_ACQ_REL);
   if (shm->entries[slot_idx].state == GRIDLOCK_PMPI_SLOT_ACTIVE) {
     shm->entries[slot_idx].state = GRIDLOCK_PMPI_SLOT_COMPLETED;
   }
   __atomic_fetch_add(&shm->seq, 1u, __ATOMIC_RELEASE);
+  gridlock_pmpi_unlock();
 }
 
 static void complete_request_ptr(uint64_t req_ptr) {
-  gridlock_pmpi_rank_shm_t* shm = g_gridlock_pmpi_shm;
+  gridlock_pmpi_rank_shm_t* shm = gridlock_pmpi_get_shm();
   if (!shm || req_ptr == 0u) return;
+  gridlock_pmpi_lock();
   __atomic_fetch_add(&shm->seq, 1u, __ATOMIC_ACQ_REL);
   const uint32_t high = shm->slot_count;
   for (uint32_t i = 0u; i < high && i < GRIDLOCK_PMPI_MAX_SLOTS; ++i) {
@@ -368,6 +411,7 @@ static void complete_request_ptr(uint64_t req_ptr) {
     }
   }
   __atomic_fetch_add(&shm->seq, 1u, __ATOMIC_RELEASE);
+  gridlock_pmpi_unlock();
 }
 
 int MPI_Init(int* argc, char*** argv) {
@@ -515,8 +559,9 @@ int MPI_Test(MPI_Request* request, int* flag, MPI_Status* status) {
 }
 
 int MPI_Finalize(void) {
-  gridlock_pmpi_rank_shm_t* shm = g_gridlock_pmpi_shm;
+  gridlock_pmpi_rank_shm_t* shm = gridlock_pmpi_get_shm();
   if (shm) {
+    gridlock_pmpi_lock();
     __atomic_fetch_add(&shm->seq, 1u, __ATOMIC_ACQ_REL);
     shm->in_finalize = 1u;
     const uint32_t high = shm->slot_count;
@@ -527,14 +572,17 @@ int MPI_Finalize(void) {
       }
     }
     __atomic_fetch_add(&shm->seq, 1u, __ATOMIC_RELEASE);
+    gridlock_pmpi_unlock();
   }
   return PMPI_Finalize();
 }
 
 __attribute__((destructor)) static void gridlock_pmpi_fini(void) {
-  if (g_gridlock_pmpi_shm) {
-    munmap(g_gridlock_pmpi_shm, sizeof(gridlock_pmpi_rank_shm_t));
-    g_gridlock_pmpi_shm = NULL;
+  gridlock_pmpi_lock();
+  gridlock_pmpi_rank_shm_t* shm = __atomic_exchange_n(&g_shm, NULL, __ATOMIC_ACQ_REL);
+  gridlock_pmpi_unlock();
+  if (shm) {
+    munmap(shm, sizeof(gridlock_pmpi_rank_shm_t));
   }
   if (!g_host_managed && g_shm_name[0] != '\0') {
     shm_unlink(g_shm_name);

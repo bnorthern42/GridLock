@@ -61,6 +61,7 @@
 #include "../../core/hpc/analysis/RegisterCatalog.hpp"
 #include "../views/mpi/ServerRackView.hpp"
 #include "../views/editor/SourceCodeView.hpp"
+#include "../widgets/mpi/CollectiveAlignmentWidget.hpp"
 #include "../widgets/mpi/DifferentialGrid.hpp"
 #include "../widgets/ExpressionEvaluatorWidget.hpp"
 #include "../widgets/console/HpcConsoleWidget.hpp"
@@ -818,6 +819,9 @@ void MainWindow::propagateThemeToAllWidgets() {
   if (m_differentialGrid) m_differentialGrid->reloadStyle();
   if (m_serverRackView) m_serverRackView->reloadStyle();
   if (m_serverRackCartGrid) m_serverRackCartGrid->reloadStyle();
+  if (m_rackCollectiveWidget) m_rackCollectiveWidget->reloadStyle();
+  if (m_watchCommCombo) m_watchCommCombo->setMinimumHeight(bottomCtrlMinH);
+  if (m_serverRackCommCombo) m_serverRackCommCombo->setMinimumHeight(bottomCtrlMinH);
   if (m_disassemblyView) m_disassemblyView->reloadStyle();
   if (m_editorTabManager) m_editorTabManager->rehighlightAllTabs();
   else if (sourceCodeView()) sourceCodeView()->reloadStyle();

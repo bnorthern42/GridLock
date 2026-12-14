@@ -256,7 +256,7 @@ class MpiQueueAnalyzer : public QObject {
   /// @param shmPrefix Shared-memory session prefix to inspect.
   /// @param maxRanks Maximum number of rank segments to probe.
   /// @returns True if at least one valid rank segment was ingested.
-  bool ingestSharedMemorySession(const QString& shmPrefix, int maxRanks = 64);
+  bool ingestSharedMemorySession(const QString& shmPrefix, int maxRanks = 256);
 
   /// @brief Unlinks all POSIX shared-memory segments matching `shmPrefix`.
   static void cleanupSharedMemorySession(const QString& shmPrefix);

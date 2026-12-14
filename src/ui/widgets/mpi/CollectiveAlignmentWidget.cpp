@@ -121,11 +121,13 @@ void CollectiveAlignmentWidget::updateSemanticValidation(
   m_lateRank = lateRank;
   if (m_semanticList) {
     m_semanticList->clear();
-    for (const auto& f : m_semanticFindings) {
+    for (const auto& f : std::as_const(m_semanticFindings)) {
       const QString prefix = f.isError ? QStringLiteral("[ERR]") : QStringLiteral("[SKEW]");
       auto* item = new QListWidgetItem(
           QStringLiteral("%1 %2 — %3")
-              .arg(prefix, gridlock::core::mpi::MpiCollectiveValidator::issueKindLabel(f.kind), f.summary));
+              .arg(prefix)
+              .arg(gridlock::core::mpi::MpiCollectiveValidator::issueKindLabel(f.kind))
+              .arg(f.summary));
       item->setToolTip(f.detail);
       item->setData(Qt::UserRole, f.involvedRanks.isEmpty() ? -1 : f.involvedRanks.first());
       item->setData(Qt::UserRole + 1, QString());
@@ -162,8 +164,22 @@ int CollectiveAlignmentWidget::semanticFindingCount() const {
 }
 
 int CollectiveAlignmentWidget::lateRankId() const noexcept {
-  const auto late = effectiveLateRank();
-  return late.has_value() ? late->rank : -1;
+  if (m_lateRank.has_value() && m_lateRank->rank >= 0) return m_lateRank->rank;
+  bool anyInCollective = false;
+  for (const auto& g : m_cachedGroups) {
+    if (!g.collective.isEmpty() && g.collective.startsWith(QLatin1String("MPI_"))) {
+      anyInCollective = true;
+      break;
+    }
+  }
+  if (anyInCollective) {
+    for (const auto& g : m_cachedGroups) {
+      if ((g.collective.isEmpty() || !g.collective.startsWith(QLatin1String("MPI_"))) && !g.ranks.isEmpty()) {
+        return g.ranks.at(0);
+      }
+    }
+  }
+  return -1;
 }
 
 std::optional<gridlock::core::mpi::MpiLateRankInfo> CollectiveAlignmentWidget::effectiveLateRank() const {
@@ -194,7 +210,7 @@ std::optional<gridlock::core::mpi::MpiLateRankInfo> CollectiveAlignmentWidget::e
 
 void CollectiveAlignmentWidget::refreshSummaryAndLateButton() {
   int semanticErrors = 0;
-  for (const auto& f : m_semanticFindings) {
+  for (const auto& f : std::as_const(m_semanticFindings)) {
     if (f.isError) ++semanticErrors;
   }
 
@@ -239,7 +255,7 @@ void CollectiveAlignmentWidget::reloadStyle() {
   const QString uiPt = QString::number(uiF.pointSizeF(), 'g', 4);
 
   bool hasSemanticError = false;
-  for (const auto& f : m_semanticFindings) {
+  for (const auto& f : std::as_const(m_semanticFindings)) {
     if (f.isError) {
       hasSemanticError = true;
       break;
@@ -304,6 +320,7 @@ void CollectiveAlignmentWidget::reloadStyle() {
   }
 
   if (m_semanticList) {
+    m_semanticList->setMaximumHeight((std::max)(64, ctrlH * 3 + 8));
     m_semanticList->setStyleSheet(
         QStringLiteral(
             "QListWidget#collectiveSemanticFindingsList { background-color: %1; color: %2; "

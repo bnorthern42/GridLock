@@ -465,6 +465,13 @@ void MainWindow::teardownMpiQueueRoutes() {
         delete m_queueAnalyzer;
         m_queueAnalyzer = nullptr;
     }
+    if (!m_isShuttingDown && !m_isClosing) {
+        if (m_commRegistry) m_commRegistry->reset(0);
+        if (m_rackCollectiveWidget) {
+            m_rackCollectiveWidget->clearMatrix();
+            m_rackCollectiveWidget->setVisible(false);
+        }
+    }
 }
 
 void MainWindow::bindMpiQueueRoutes() {
@@ -489,10 +496,17 @@ void MainWindow::bindMpiQueueRoutes() {
         if (self->m_rackCollectiveWidget) {
             self->m_rackCollectiveWidget->updateSemanticValidation(
                 snap.collectiveFindings, snap.lateRank);
+            self->m_rackCollectiveWidget->setVisible(
+                self->m_rackCollectiveWidget->groupRowCount() > 0 ||
+                self->m_rackCollectiveWidget->semanticFindingCount() > 0 ||
+                self->m_rackCollectiveWidget->lateRankId() >= 0);
         }
         const QString pmpiPrefix = self->m_queueAnalyzer->activeSharedMemoryPrefix();
         if (self->m_commRegistry && !pmpiPrefix.isEmpty()) {
-            const int maxR = self->m_coordinator ? (std::max)(8, self->m_coordinator->processCount()) : 64;
+            const int maxR = self->m_coordinator
+                                 ? (std::clamp)(self->m_coordinator->processCount(), 8,
+                                                gridlock::core::mpi::kMaxSingleHostMpiRanks)
+                                 : gridlock::core::mpi::kMaxSingleHostMpiRanks;
             (void)self->m_commRegistry->ingestSharedMemorySession(pmpiPrefix, maxR);
         }
     });
@@ -515,7 +529,7 @@ void MainWindow::bindMpiQueueRoutes() {
 }
 
 void MainWindow::syncCommunicatorViews() {
-    if (!m_commRegistry) return;
+    if (m_isShuttingDown || m_isClosing || !m_commRegistry) return;
     const QVector<gridlock::core::mpi::MpiCommunicatorInfo> comms = m_commRegistry->communicators();
 
     auto repopulateCombo = [&](QComboBox* combo) -> QString {

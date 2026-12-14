@@ -56,7 +56,7 @@ void configureQueueTable(QTableWidget* table, const QString& objectName) {
 
 QString formatDatatypePreviewText(const gridlock::core::MpiQueueEntry& e) {
   if (!e.datatypeSignature.isEmpty() && !e.payloadPreview.isEmpty()) {
-    return QStringLiteral("%1: %2").arg(e.datatypeSignature, e.payloadPreview);
+    return QStringLiteral("%1: %2").arg(e.datatypeSignature).arg(e.payloadPreview);
   }
   if (!e.datatypeSignature.isEmpty()) {
     return e.elementCount > 1

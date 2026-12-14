@@ -215,6 +215,7 @@ QString MpiQueueAnalyzer::beginSharedMemorySession() {
                     .arg(::getuid()).arg(QCoreApplication::applicationPid()).arg(s_seq.fetch_add(1u));
   m_ownsShmPrefix = true;
   m_rankStates.clear();
+  m_datatypeRegistry.clear();
   m_cachedSnapshot = {};
   return m_shmPrefix;
 }
@@ -322,9 +323,11 @@ bool MpiQueueAnalyzer::ingestSharedMemorySession(const QString& shmPrefix, int m
   const QString clean = shmPrefix.trimmed();
   if (clean.isEmpty()) return false;
   const QString posixPrefix = clean.startsWith(QLatin1Char('/')) ? clean : (QLatin1Char('/') + clean);
+  const int rankCap = (std::clamp)(maxRanks, 1, static_cast<int>(GRIDLOCK_PMPI_MAX_WORLD_RANKS));
+  auto copyPtr = std::make_unique<gridlock_pmpi_rank_shm_t>();
   bool anyLoaded = false;
 
-  for (int r = 0; r < (std::max)(1, maxRanks); ++r) {
+  for (int r = 0; r < rankCap; ++r) {
     const QByteArray segName = QStringLiteral("%1_r%2").arg(posixPrefix).arg(r).toUtf8();
     const int fd = ::shm_open(segName.constData(), O_RDONLY, 0600);
     if (fd < 0) continue;
@@ -337,7 +340,6 @@ bool MpiQueueAnalyzer::ingestSharedMemorySession(const QString& shmPrefix, int m
     ::close(fd);
     if (mapped == MAP_FAILED) continue;
 
-    auto copyPtr = std::make_unique<gridlock_pmpi_rank_shm_t>();
     bool consistent = false;
     const auto* shmSeg = static_cast<const gridlock_pmpi_rank_shm_t*>(mapped);
     for (int attempt = 0; attempt < 4; ++attempt) {
@@ -636,8 +638,13 @@ void MpiQueueAnalyzer::recordCollectiveCall(const mpi::MpiCollectiveCallRecord& 
 void MpiQueueAnalyzer::setRankCollectiveCalls(int rank,
                                               const QVector<mpi::MpiCollectiveCallRecord>& calls) {
   auto& dst = m_rankStates[rank].collectiveCalls;
-  dst = calls;
-  for (auto& c : dst) c.rank = rank;
+  dst.clear();
+  dst.reserve(calls.size());
+  for (const auto& src : calls) {
+    auto copy = src;
+    copy.rank = rank;
+    dst.push_back(std::move(copy));
+  }
   recomputeAnalysis();
 }
 
@@ -649,7 +656,8 @@ void MpiQueueAnalyzer::recomputeAnalysis() {
     for (const auto& as : it.value().explicitActiveSends) snap.activeSends.push_back(as);
   }
 
-  for (auto& send : snap.activeSends) {
+  for (qsizetype si = 0; si < snap.activeSends.size(); ++si) {
+    auto& send = snap.activeSends[si];
     if (send.peer < 0 || !m_rankStates.contains(send.peer)) continue;
     int matchedPostedIdx = -1;
     for (int pi = 0; pi < snap.postedReceives.size(); ++pi) {

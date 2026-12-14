@@ -70,6 +70,7 @@ struct MpiFlattenedSignature {
     QVector<MpiPrimitiveScalar> prefix;
     qint64 totalScalars = 0;
     bool valid = false;
+    bool overflowed = false;
 };
 
 /// @brief Per-session registry of derived `MPI_Datatype` handles, signature compatibility, and payload decoders.
@@ -160,6 +161,7 @@ public:
                                      QString* mismatchReason = nullptr);
 
 private:
+    void upsertDatatype(const MpiDatatypeInfo& info);
     static QString formatScalarValue(MpiPrimitiveScalar scalar, std::span<const uint8_t> bytes);
 
     QHash<uint64_t, MpiDatatypeInfo> m_typesByKey;

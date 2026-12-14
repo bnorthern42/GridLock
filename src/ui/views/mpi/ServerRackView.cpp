@@ -402,6 +402,10 @@ void ServerRackView::updateRankState(int rank, const RankState& state) {
         auto* item = new QListWidgetItem(this);
         item->setData(Qt::UserRole, idx);
         item->setData(Qt::UserRole + 1, QVariant::fromValue(m_states[idx]));
+        const bool phStateOk = stateMatchesFilter(m_states[idx].stateString(), m_stateFilter);
+        const bool phSubsetOk = !m_hasRankSubsetFilter || m_rankSubsetFilter.contains(idx);
+        const bool phCommOk = !m_hasCommFilter || m_commRankFilter.contains(idx);
+        item->setHidden(!(phStateOk && phSubsetOk && phCommOk));
         addItem(item);
     }
     const uint64_t newPc = extractPcFromState(rank, normalized);
@@ -417,7 +421,18 @@ void ServerRackView::updateRankState(int rank, const RankState& state) {
         item->setData(Qt::UserRole + 1, QVariant::fromValue(normalized));
         const bool stateOk = stateMatchesFilter(normalized.stateString(), m_stateFilter);
         const bool subsetOk = !m_hasRankSubsetFilter || m_rankSubsetFilter.contains(rank);
-        item->setHidden(!(stateOk && subsetOk));
+        const bool commOk = !m_hasCommFilter || m_commRankFilter.contains(rank);
+        item->setHidden(!(stateOk && subsetOk && commOk));
+        const QString pc = normalized.registers.value(16);
+        QString commNote;
+        if (m_hasCommFilter && m_commSubRankByWorldRank.contains(rank)) {
+            commNote = QStringLiteral("\nSub-comm rank: %1").arg(m_commSubRankByWorldRank.value(rank));
+        }
+        item->setToolTip(QStringLiteral("Rank %1 (%2)%3%4")
+                             .arg(rank)
+                             .arg(badgeTextForState(normalized.stateString()))
+                             .arg(pc.isEmpty() ? QString() : QStringLiteral("\nPC: %1").arg(pc))
+                             .arg(commNote));
         doItemsLayout();
         viewport()->update();
         update();

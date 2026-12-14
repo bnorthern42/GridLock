@@ -142,7 +142,7 @@ signals:
 
 private:
     void ensureWorldCommunicator(int worldSize);
-    static void normalizeCommunicatorInfo(MpiCommunicatorInfo& info);
+    static void normalizeCommunicatorInfo(MpiCommunicatorInfo& info, bool synthesizeMissingCartCoords = true);
 
     int m_worldSize = 0;
     QVector<QString> m_commOrder;
