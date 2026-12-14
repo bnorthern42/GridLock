@@ -1252,6 +1252,18 @@ test_theme_icon_search_path = executable('test_theme_icon_search_path',
 )
 test('test_theme_icon_search_path', test_theme_icon_search_path, env : ['QT_QPA_PLATFORM=offscreen'])
 
+test_disasm_breakpoint_gutter = executable('test_disasm_breakpoint_gutter',
+  ['tests/ui/test_disasm_breakpoint_gutter.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_disasm_breakpoint_gutter.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  cpp_args : ['-DGRIDLOCK_SOURCE_DIR="' + meson.current_source_dir() + '"'],
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_disasm_breakpoint_gutter', test_disasm_breakpoint_gutter, env : ['QT_QPA_PLATFORM=offscreen'])
+
 test_view_modes = executable('test_view_modes',
   ['tests/ui/test_view_modes.cpp'],
   qt6.compile_moc(sources : 'tests/ui/test_view_modes.cpp', dependencies : qt6_dep),

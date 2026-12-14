@@ -386,6 +386,12 @@ void DisassemblyView::execAddressContextMenu(uint64_t addr, const QPoint& global
   QPointer<QMenu> menu(baseMenu ? baseMenu : new QMenu(this));
   const QPointer<DisassemblyView> self(this);
   if (!ownsMenu) menu->addSeparator();
+  if (addr != 0ULL) {
+    const QString bpLabel = hasBreakpointAtAddress(addr)
+                                ? QObject::tr("Remove Breakpoint (%1)").arg(addrHex)
+                                : QObject::tr("Toggle Breakpoint (%1)").arg(addrHex);
+    menu->addAction(bpLabel, this, [this, addr]() { (void)toggleBreakpointAtAddress(addr); });
+  }
   menu->addAction(QObject::tr("Run to Instruction Address (%1)").arg(addrHex), this, [this, addr]() { emit runToAddressRequested(addr); });
   menu->addAction(QObject::tr("Jump / Set PC to Address (%1)").arg(addrHex), this, [this, addr]() { emit jumpToAddressRequested(addr); });
   menu->addSeparator();

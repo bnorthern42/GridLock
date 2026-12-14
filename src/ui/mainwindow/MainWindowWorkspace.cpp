@@ -159,9 +159,17 @@ void MainWindow::setupDocks() {
             gridlock::core::ConfigManager::instance().saveBreakpoints(m_persistentBreakpoints);
             persistBreakpointMetadataToConfig();
             refreshBreakpointsDock();
+            const QString locKey = QStringLiteral("%1:%2").arg(absoluteFilePath).arg(line);
             if (m_disassemblyView) {
-              const uint64_t bpAddr = sourceLineToAddress(line);
-              if (bpAddr != 0ULL && m_disassemblyView->isBookmarked(bpAddr) != isSet) m_disassemblyView->toggleBookmark(bpAddr);
+              uint64_t bpAddr = isSet ? 0ULL : m_resolvedBpAddrByLoc.take(locKey);
+              if (bpAddr == 0ULL && m_elfInspector && m_elfInspector->isValid()) {
+                bpAddr = m_elfInspector->sourceLocationToAddress(absoluteFilePath, line);
+              }
+              if (bpAddr != 0ULL) {
+                m_disassemblyView->setBreakpointAddress(bpAddr, isSet);
+                if (isSet) m_resolvedBpAddrByLoc.insert(locKey, bpAddr);
+                else m_addressBreakpoints.remove(bpAddr);
+              }
             }
             if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
               gdbCoord->broadcastBreakpoint(absoluteFilePath, line, isSet, condition);

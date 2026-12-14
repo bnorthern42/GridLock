@@ -421,7 +421,7 @@ DisassemblyCfgBuildResult buildDisassemblyCfg(
 
   for (int i = 0; i < decodedInstructions.size(); ++i) {
     const auto& d = decodedInstructions[i];
-    int lineIdx = i;
+    int lineIdx = formattedLines.isEmpty() ? i : -1;
     QString rawLine;
     if (lineByAddr.contains(d.address)) {
       const auto pair = lineByAddr.value(d.address);
@@ -445,8 +445,10 @@ DisassemblyCfgBuildResult buildDisassemblyCfg(
         d.isJump && !d.isConditionalJump,
         d.isJump && d.isConditionalJump,
         d.isReturn};
-    out.addrToLine[d.address] = lineIdx;
-    out.lineToAddr[lineIdx] = d.address;
+    if (lineIdx >= 0) {
+      out.addrToLine[d.address] = lineIdx;
+      out.lineToAddr[lineIdx] = d.address;
+    }
     instructions.append(inst);
 
     if (d.isCall) {

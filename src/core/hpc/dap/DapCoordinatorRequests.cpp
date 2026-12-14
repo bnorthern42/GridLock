@@ -163,8 +163,10 @@ bool DapCoordinator::attachToProcesses(const QList<gridlock::ProcessEntry>& targ
 void DapCoordinator::sendFileBreakpoints(const QString& filePath) {
   if (filePath.trimmed().isEmpty()) return;
   QJsonArray breakpointsArray;
+  QList<int> requestedLines;
   const auto condIt = m_breakpointConditions.constFind(filePath);
-  for (int l : m_breakpoints.value(filePath)) {
+  const auto fileLines = m_breakpoints.value(filePath);
+  for (int l : fileLines) {
     const auto extra = m_breakpointExtras.value(QStringLiteral("%1:%2").arg(filePath).arg(l));
     if (!extra.enabled) continue;
     QJsonObject bp = {{QStringLiteral("line"), l}};
@@ -175,10 +177,27 @@ void DapCoordinator::sendFileBreakpoints(const QString& filePath) {
     if (extra.ignoreCount > 0) bp[QStringLiteral("hitCondition")] = QString::number(extra.ignoreCount);
     if (!extra.logMessage.isEmpty()) bp[QStringLiteral("logMessage")] = extra.logMessage;
     breakpointsArray.append(bp);
+    requestedLines.append(l);
   }
-  sendRequest(QStringLiteral("setBreakpoints"),
-              QJsonObject{{QStringLiteral("source"), QJsonObject{{QStringLiteral("path"), filePath}}},
-                          {QStringLiteral("breakpoints"), breakpointsArray}});
+  const int seq = sendRequest(QStringLiteral("setBreakpoints"),
+                              QJsonObject{{QStringLiteral("source"), QJsonObject{{QStringLiteral("path"), filePath}}},
+                                          {QStringLiteral("breakpoints"), breakpointsArray}});
+  if (seq > 0) m_setBreakpointsRequests.insert(seq, {filePath, requestedLines});
+}
+
+void DapCoordinator::setAddressBreakpoint(uint64_t address, bool enabled, int rankFilter) {
+  Q_UNUSED(rankFilter);
+  if (address == 0ULL) return;
+  if (enabled) m_instructionBreakpoints.insert(address);
+  else m_instructionBreakpoints.remove(address);
+  if (m_state != SessionState::Running && m_state != SessionState::Paused && m_state != SessionState::Queued) {
+    return;
+  }
+  QJsonArray arr;
+  for (uint64_t addr : std::as_const(m_instructionBreakpoints)) {
+    arr.append(QJsonObject{{QStringLiteral("instructionReference"), QStringLiteral("0x%1").arg(addr, 0, 16)}});
+  }
+  sendRequest(QStringLiteral("setInstructionBreakpoints"), QJsonObject{{QStringLiteral("breakpoints"), arr}});
 }
 
 /**
@@ -211,6 +230,10 @@ void DapCoordinator::setBreakpoint(const QString& file,
  */
 void DapCoordinator::clearBreakpoints() {
   if (m_state == SessionState::Running || m_state == SessionState::Paused || m_state == SessionState::Queued) {
+    if (!m_instructionBreakpoints.isEmpty()) {
+      sendRequest(QStringLiteral("setInstructionBreakpoints"),
+                  QJsonObject{{QStringLiteral("breakpoints"), QJsonArray{}}});
+    }
     for (auto it = m_breakpoints.constBegin(); it != m_breakpoints.constEnd(); ++it) {
       QJsonObject args;
       args["source"] = QJsonObject{{"path", it.key()}};
@@ -219,6 +242,8 @@ void DapCoordinator::clearBreakpoints() {
     }
   }
   m_breakpoints.clear();
+  m_instructionBreakpoints.clear();
+  m_setBreakpointsRequests.clear();
   m_breakpointConditions.clear();
   m_breakpointExtras.clear();
 }

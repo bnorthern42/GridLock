@@ -279,6 +279,8 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
         }
         bindCallStackCoordinatorRoutes();
         bindConsoleAndWatchpointRoutes();
+        connect(m_coordinator, &IBackendCoordinator::breakpointResolved,
+                this, &MainWindow::onBackendBreakpointResolved, Qt::UniqueConnection);
         m_deadlockAnalyzer = new gridlock::core::DeadlockAnalyzer(m_coordinator, this);
         m_collectiveAnalyzer = new gridlock::core::MpiCollectiveAnalyzer(m_coordinator, this);
         bindMpiQueueRoutes();

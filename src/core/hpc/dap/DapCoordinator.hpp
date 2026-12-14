@@ -302,6 +302,8 @@ class DapCoordinator : public IBackendCoordinator {
   void setBreakpointCommands(const QString& filePath, int line, const QStringList& commands) override {
     IBackendCoordinator::setBreakpointCommands(filePath, line, commands);
   }
+  /// @brief Installs or removes an instruction-address breakpoint via DAP `setInstructionBreakpoints`.
+  void setAddressBreakpoint(uint64_t address, bool enabled, int rankFilter = -1) override;
   /// @brief Clears all tracked breakpoints across source files.
   void clearBreakpoints() override;
 
@@ -432,6 +434,8 @@ class DapCoordinator : public IBackendCoordinator {
   gridlock::core::JsonRpcFramer m_framer;            ///< Bounded receive framer for partial DAP frames.
   std::atomic<int> m_sequenceNumber{1};              ///< Monotonic DAP `seq` counter.
   QHash<QString, QList<int>> m_breakpoints;           ///< Active breakpoints keyed by source file path.
+  QSet<uint64_t> m_instructionBreakpoints;            ///< Active instruction-address breakpoints.
+  QHash<int, std::pair<QString, QList<int>>> m_setBreakpointsRequests; ///< Maps `setBreakpoints` seq -> `(file, requestedLines)`.
   QHash<int, int> m_stackTraceRequests;               ///< Maps `request_seq` to `rankId`.
   QHash<int, int> m_scopesRequests;                   ///< Maps `request_seq` to `rankId`.
   QHash<int, std::pair<int, int>> m_variablesRequests;    ///< Maps `request_seq` to `(rankId, varRef)`.

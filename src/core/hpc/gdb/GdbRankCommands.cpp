@@ -63,6 +63,116 @@ bool matchesBkptLocation(const QString& recorded, const QString& locFull, const 
 
 }  // namespace
 
+bool GdbRankCoordinator::parseBreakpointMiRecord(const QString& line, ResolvedBreakpointInfo* out) {
+  if (!out) return false;
+  if (!line.startsWith(QLatin1String("^done,bkpt={")) &&
+      !line.startsWith(QLatin1String("=breakpoint-created,bkpt={")) &&
+      !line.startsWith(QLatin1String("=breakpoint-modified,bkpt={"))) {
+    return false;
+  }
+  static const QRegularExpression idRe(QStringLiteral("number=\"(\\d+)\""));
+  static const QRegularExpression addrRe(QStringLiteral("addr=\"0x([0-9a-fA-F]+)\""));
+  static const QRegularExpression fullRe(QStringLiteral("fullname=\"((?:\\\\.|[^\"])*)\""));
+  static const QRegularExpression fileRe(QStringLiteral("\\bfile=\"((?:\\\\.|[^\"])*)\""));
+  static const QRegularExpression lnRe(QStringLiteral("\\bline=\"(\\d+)\""));
+  static const QRegularExpression origRe(QStringLiteral("(?:original-location|pending)=\"((?:\\\\.|[^\"])*)\""));
+  static const QRegularExpression locRe(QStringLiteral("^(.+):(\\d+)$"));
+  static const QRegularExpression starAddrRe(QStringLiteral("^\\*\\s*0x([0-9a-fA-F]+)$"));
+
+  const auto idM = idRe.match(line);
+  if (!idM.hasMatch()) return false;
+
+  auto unescapeAndStripQuotes = [](QString s) {
+    s.replace(QStringLiteral("\\\""), QStringLiteral("\"")).replace(QStringLiteral("\\\\"), QStringLiteral("\\"));
+    s = s.trimmed();
+    if (s.size() >= 2 && ((s.startsWith(QLatin1Char('"')) && s.endsWith(QLatin1Char('"'))) ||
+                          (s.startsWith(QLatin1Char('\'')) && s.endsWith(QLatin1Char('\''))))) {
+      s = s.mid(1, s.size() - 2).trimmed();
+    }
+    return s;
+  };
+
+  ResolvedBreakpointInfo info;
+  info.backendId = idM.captured(1).toInt();
+  info.isTemporary = line.contains(QStringLiteral("disp=\"del\""));
+  info.isModified = line.startsWith(QLatin1String("=breakpoint-modified"));
+
+  if (const auto addrM = addrRe.match(line); addrM.hasMatch()) {
+    bool ok = false;
+    const uint64_t parsed = addrM.captured(1).toULongLong(&ok, 16);
+    if (ok) info.resolvedAddress = parsed;
+  }
+  if (const auto fm = fullRe.match(line); fm.hasMatch()) {
+    info.resolvedFile = unescapeAndStripQuotes(fm.captured(1));
+  } else if (const auto fm2 = fileRe.match(line); fm2.hasMatch()) {
+    info.resolvedFile = unescapeAndStripQuotes(fm2.captured(1));
+  }
+  if (const auto lm = lnRe.match(line); lm.hasMatch()) {
+    info.resolvedLine = lm.captured(1).toInt();
+  }
+  if (const auto om = origRe.match(line); om.hasMatch()) {
+    const QString orig = unescapeAndStripQuotes(om.captured(1));
+    if (const auto sm = starAddrRe.match(orig); sm.hasMatch()) {
+      info.isAddressBreakpoint = true;
+      if (info.resolvedAddress == 0ULL) {
+        bool ok = false;
+        const uint64_t parsed = sm.captured(1).toULongLong(&ok, 16);
+        if (ok) info.resolvedAddress = parsed;
+      }
+    } else if (const auto locM = locRe.match(orig); locM.hasMatch()) {
+      info.requestedFile = unescapeAndStripQuotes(locM.captured(1));
+      info.requestedLine = locM.captured(2).toInt();
+    }
+  }
+  *out = std::move(info);
+  return true;
+}
+
+void GdbRankCoordinator::setAddressBreakpoint(uint64_t address, bool enabled, int rankFilter) {
+  if (address == 0ULL) return;
+  if (!enabled) {
+    m_pendingAddressBreakpoints.remove(address);
+    const QString addrLoc = QStringLiteral("*0x%1").arg(address, 0, 16);
+    const uint64_t sessionGen = m_sessionGeneration;
+    for (size_t i = 0; i < m_processes.size(); ++i) {
+      if (m_sessionGeneration != sessionGen) return;
+      if (!m_processes[i]) continue;
+      const int r = static_cast<int>(i);
+      QSet<int> idsToDelete;
+      for (auto it = m_processes[i]->state.breakpoints.constBegin();
+           it != m_processes[i]->state.breakpoints.constEnd(); ++it) {
+        if (it.value().compare(addrLoc, Qt::CaseInsensitive) == 0) idsToDelete.insert(it.key());
+      }
+      if (m_rankBreakpointAddresses.contains(r)) {
+        const auto& addrMap = m_rankBreakpointAddresses[r];
+        for (auto it = addrMap.constBegin(); it != addrMap.constEnd(); ++it) {
+          if (it.value() == address) idsToDelete.insert(it.key());
+        }
+      }
+      for (int bkptId : std::as_const(idsToDelete)) {
+        if (!isRankValidForGen(r, sessionGen)) return;
+        m_processes[i]->state.breakpoints.remove(bkptId);
+        m_rankBreakpointAddresses[r].remove(bkptId);
+        m_rankTemporaryBkptIds[r].remove(bkptId);
+        queueOrWriteCmd(r, QStringLiteral("-break-delete %1\n").arg(bkptId));
+      }
+    }
+    return;
+  }
+
+  m_breakpointsCleared = false;
+  m_pendingAddressBreakpoints.insert(address, rankFilter);
+  const QString cmd = QStringLiteral("-break-insert *0x%1\n").arg(address, 0, 16);
+  const uint64_t sessionGen = m_sessionGeneration;
+  for (size_t i = 0; i < m_processes.size(); ++i) {
+    if (m_sessionGeneration != sessionGen) return;
+    if (!m_processes[i]) continue;
+    const int r = static_cast<int>(i);
+    if (rankFilter >= 0 && rankFilter != r) continue;
+    if (isRankValidForGen(r, sessionGen)) queueOrWriteCmd(r, cmd);
+  }
+}
+
 void GdbRankCoordinator::setBreakpoint(const QString& file, int line, const QString& condition, int rankFilter) {
   if (file.isEmpty() || line <= 0) return;
   m_breakpointsCleared = false;
@@ -270,14 +380,20 @@ void GdbRankCoordinator::broadcastBreakpoint(const QString& file, int line, bool
   for (size_t i = 0; i < m_processes.size(); ++i) {
     if (m_sessionGeneration != sessionGen) return;
     if (!m_processes[i]) continue;
-    QList<int> bkptIdsToDelete;
+    QSet<int> bkptIdsToDelete;
     for (auto it = m_processes[i]->state.breakpoints.constBegin(); it != m_processes[i]->state.breakpoints.constEnd(); ++it)
-      if (matchesBkptLocation(it.value(), locStr, locBase)) bkptIdsToDelete.append(it.key());
-    for (int bkptId : bkptIdsToDelete) {
-      if (!isRankValidForGen(static_cast<int>(i), sessionGen)) return;
+      if (matchesBkptLocation(it.value(), locStr, locBase)) bkptIdsToDelete.insert(it.key());
+    const int r = static_cast<int>(i);
+    if (m_rankSlidBreakpointIds.contains(r) && m_rankSlidBreakpointIds[r].contains(locBase)) {
+      const QSet<int> slid = m_rankSlidBreakpointIds[r].take(locBase);
+      for (int id : slid) bkptIdsToDelete.insert(id);
+    }
+    for (int bkptId : std::as_const(bkptIdsToDelete)) {
+      if (!isRankValidForGen(r, sessionGen)) return;
       m_processes[i]->state.breakpoints.remove(bkptId);
-      m_rankTemporaryBkptIds[static_cast<int>(i)].remove(bkptId);
-      queueOrWriteCmd(static_cast<int>(i), QStringLiteral("-break-delete %1\n").arg(bkptId));
+      m_rankBreakpointAddresses[r].remove(bkptId);
+      m_rankTemporaryBkptIds[r].remove(bkptId);
+      queueOrWriteCmd(r, QStringLiteral("-break-delete %1\n").arg(bkptId));
     }
   }
 }

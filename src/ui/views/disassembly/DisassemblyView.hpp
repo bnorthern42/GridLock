@@ -94,7 +94,7 @@ private:
 class DisassemblyView;
 class DisassemblyTextEdit;
 
-/** @brief Left gutter widget painting branch flow arcs, PC markers, and user bookmarks. */
+/** @brief Left gutter widget painting branch flow arcs, breakpoints, PC markers, and user bookmarks. */
 class BranchFlowGutter : public QWidget {
     Q_OBJECT
 public:
@@ -102,6 +102,8 @@ public:
     QSize sizeHint() const override;
 protected:
     void paintEvent(QPaintEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
 private:
     DisassemblyTextEdit* m_editor = nullptr;
     DisassemblyView* m_owner = nullptr;
@@ -112,9 +114,14 @@ class DisassemblyTextEdit : public QPlainTextEdit {
     Q_OBJECT
 public:
     explicit DisassemblyTextEdit(DisassemblyView* owner, QWidget* parent = nullptr);
-    int gutterWidth() const { return 46; }
+    int gutterWidth() const { return 52; }
     void updateGutter();
     void paintGutter(QPaintEvent* event);
+    int rowAtGutterY(int y) const;
+    QPoint gutterClickPointForRow(int row) const;
+    void handleGutterClick(const QPoint& pos);
+    void handleGutterHover(const QPoint& pos);
+    BranchFlowGutter* gutterWidget() const noexcept { return m_gutter; }
 protected:
     void resizeEvent(QResizeEvent* event) override;
 private:
@@ -288,6 +295,25 @@ public:
     /// Returns sorted list of all active user bookmark addresses.
     QVector<uint64_t> bookmarkedAddresses() const;
 
+    /// Replaces the displayed set of exact instruction-address breakpoints in the disassembly gutter.
+    void setBreakpointAddresses(const QSet<uint64_t>& addresses);
+    /// Sets or clears the disassembly gutter breakpoint marker for exact instruction @p address.
+    void setBreakpointAddress(uint64_t address, bool enabled);
+    /// Toggles the disassembly gutter breakpoint marker at exact instruction @p address and emits `addressBreakpointToggled`.
+    bool toggleBreakpointAtAddress(uint64_t address);
+    /// Returns true if an instruction-address breakpoint marker is active at @p address.
+    [[nodiscard]] bool hasBreakpointAtAddress(uint64_t address) const noexcept { return m_breakpointAddresses.contains(address); }
+    /// Returns all active instruction-address breakpoint markers displayed in the disassembly gutter.
+    [[nodiscard]] const QSet<uint64_t>& breakpointAddresses() const noexcept { return m_breakpointAddresses; }
+    /// Resolves a gutter Y coordinate to its 0-based `QTextBlock` row index (or `-1` if outside text blocks).
+    [[nodiscard]] int gutterRowAtY(int y) const;
+    /// Resolves a gutter Y coordinate to its exact instruction address, returning `0` on non-instruction header/label rows.
+    [[nodiscard]] uint64_t addressAtGutterY(int y) const;
+    /// Returns the gutter click point (in `gutterWidget()` coordinates) targeting exact instruction @p address.
+    [[nodiscard]] QPoint gutterClickPointForAddress(uint64_t address) const;
+    /// Returns the linear disassembly gutter widget (for layout/hit-testing).
+    [[nodiscard]] BranchFlowGutter* gutterWidget() const noexcept { return m_linearEdit ? m_linearEdit->gutterWidget() : nullptr; }
+
     /// Returns ordered list of cross-view context menu action labels for an instruction address.
     QStringList contextActionNamesForAddress(uint64_t address) const;
     /// Executes a named cross-view context menu action for the specified instruction address.
@@ -319,6 +345,8 @@ public:
 signals:
     /// Emitted when an instruction address is selected by click or seek.
     void addressSelected(uint64_t address);
+    /// Emitted when the user toggles a breakpoint directly on an instruction address in the disassembly gutter or menu.
+    void addressBreakpointToggled(uint64_t address, bool isSet);
     /// Emitted when the user selects "Seek in Memory View" on an instruction address.
     void seekInMemoryViewRequested(uint64_t address);
     /// Emitted when an assembly instruction is patched.
@@ -433,6 +461,7 @@ private:
     QHash<uint64_t, QString> m_patchedInstructions;
     QVector<int> m_deadlockCycleRanks;
     QSet<uint64_t> m_bookmarks;
+    QSet<uint64_t> m_breakpointAddresses;
     QString m_baseDisassembly;
     uint64_t m_currentAddress = 0ULL;
     int m_selectedRank = 0;

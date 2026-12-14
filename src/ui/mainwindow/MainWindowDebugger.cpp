@@ -277,6 +277,8 @@ void MainWindow::rebuildDynamicSourceLineMap() {
         connect(m_disassemblyView, &DisassemblyView::nextInstructionRequested, this, &MainWindow::nextInstructionWorkflow);
         connect(m_disassemblyView, &DisassemblyView::runToAddressRequested, this, &MainWindow::runToAddressWorkflow);
         connect(m_disassemblyView, &DisassemblyView::jumpToAddressRequested, this, [this](uint64_t a) { jumpToAddressWorkflow(a); });
+        connect(m_disassemblyView, &DisassemblyView::addressBreakpointToggled,
+                this, &MainWindow::onDisassemblyAddressBreakpointToggled);
     }
     wireTemporaryBreakpointHit();
     if (m_editorTabManager) {

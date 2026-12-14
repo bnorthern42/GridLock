@@ -477,6 +477,8 @@ public:
     /** @brief Cleans stale current-user `/dev/shm/psm3_shm.*` remnants when no MPI session is active. */
     int cleanHpcFabricRemnants(const QString& explicitShmDir = QString());
     /** @brief Instantiates or switches `m_coordinator` to match `ConfigManager::debuggerEngine()`. */
+    void onBackendBreakpointResolved(const ResolvedBreakpointInfo& info);
+    void onDisassemblyAddressBreakpointToggled(uint64_t address, bool isSet);
     void syncCoordinatorWithConfig();
     void syncMcpServerFromSettings();
     void toggleMcpSseServer(bool enabled);
@@ -881,6 +883,8 @@ private:
     QTimer* m_sessionAutoSaveTimer = nullptr;
     QHash<QString, QHash<int, BreakpointRankMeta>> m_breakpointRankMeta;
     QHash<QString, QSet<int>> m_persistentBreakpoints;
+    QSet<uint64_t> m_addressBreakpoints;
+    QHash<QString, uint64_t> m_resolvedBpAddrByLoc;
     std::unique_ptr<gridlock::core::ElfBinaryInspector> m_elfInspector;
     std::map<int, uint64_t> m_dynamicLineToAddress;
     std::map<uint64_t, int> m_dynamicAddressToLine;

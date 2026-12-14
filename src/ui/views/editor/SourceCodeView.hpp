@@ -344,6 +344,8 @@ public:
     QStringList breakpointCommandsForLine(int lineOneBased) const;
     /// @brief Removes a breakpoint at `lineOneBased` without triggering UI prompts.
     void removeBreakpointQuietly(int lineOneBased, bool syncRegistry = true);
+    bool setBreakpointQuietly(int lineOneBased, bool enabled, bool syncRegistry = true);
+    bool relocateBreakpointQuietly(int fromLineOneBased, int toLineOneBased, bool syncRegistry = true);
     /// @brief Returns true if `lineOneBased` hosts a logpoint.
     bool isLogpointForLine(int lineOneBased) const;
     /// @brief Returns the ignore count configured on `lineOneBased`.

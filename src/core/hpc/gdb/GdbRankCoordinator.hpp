@@ -163,6 +163,10 @@ class GdbRankCoordinator : public IBackendCoordinator {
   void setBreakpointCommands(const QString& filePath, int line, const QStringList& commands) override;
   /// @brief Returns breakpoints materialized by `rbreak` regex expansion.
   QVector<BreakpointSpec> regexCreatedBreakpoints() const { return m_regexCreatedBreakpoints; }
+  /// @brief Installs or removes an exact instruction-address breakpoint (`-break-insert *0x...`).
+  void setAddressBreakpoint(uint64_t address, bool enabled, int rankFilter = -1) override;
+  /// @brief Parses a GDB/MI `^done,bkpt` / `=breakpoint-created` / `=breakpoint-modified` record into `out`.
+  [[nodiscard]] static bool parseBreakpointMiRecord(const QString& line, ResolvedBreakpointInfo* out);
   /// @brief Deletes all breakpoints across every active rank.
   void clearBreakpoints() override;
 
@@ -488,13 +492,9 @@ class GdbRankCoordinator : public IBackendCoordinator {
     const uint64_t sessionGen = m_sessionGeneration;
     if (!isRankValidForGen(rankId, sessionGen)) return false;
     RankProcess* rp = m_processes[rankId].get();
-    auto parsePendingLoc = [](const QString& rawLoc, QString* outFile, int* outLine) {
-      static const QRegularExpression locRe(QStringLiteral("^(.+):(\\d+)$"));
-      if (const auto m = locRe.match(rawLoc.trimmed()); m.hasMatch()) { *outFile = m.captured(1); *outLine = m.captured(2).toInt(); }
-    };
     if (line.startsWith("^done,bkpt={") || line.startsWith("=breakpoint-created,bkpt={") || line.startsWith("=breakpoint-modified,bkpt={")) {
-      static const QRegularExpression idRe("number=\"(\\d+)\""), fileRe("(?:fullname|file)=\"([^\"]+)\""),
-          lnRe("line=\"(\\d+)\""), fnRe("func=\"([^\"]+)\""), pendRe("(?:pending|original-location)=\"((?:\\\\.|[^\"])*)\"");
+      static const QRegularExpression idRe("number=\"(\\d+)\""),
+          fnRe("func=\"([^\"]+)\""), pendRe("(?:pending|original-location)=\"((?:\\\\.|[^\"])*)\"");
       if (const auto idM = idRe.match(line); idM.hasMatch()) {
         const int bkptId = idM.captured(1).toInt();
         const bool isCatchpoint = line.contains(QStringLiteral("type=\"catchpoint\""));
@@ -524,9 +524,12 @@ class GdbRankCoordinator : public IBackendCoordinator {
             return true;
           }
         }
-        const auto fM = fileRe.match(line), lM = lnRe.match(line), fnM = fnRe.match(line), pM = pendRe.match(line);
-        QString fPath = fM.hasMatch() ? fM.captured(1) : QString();
-        int bkptLn = lM.hasMatch() ? lM.captured(1).toInt() : 0;
+        ResolvedBreakpointInfo resolved;
+        (void)parseBreakpointMiRecord(line, &resolved);
+        resolved.rank = rankId;
+        const QString fPath = !resolved.resolvedFile.isEmpty() ? resolved.resolvedFile : resolved.requestedFile;
+        const int bkptLn = (resolved.resolvedLine > 0) ? resolved.resolvedLine : resolved.requestedLine;
+        const auto fnM = fnRe.match(line), pM = pendRe.match(line);
         QString pendingRaw = pM.hasMatch() ? pM.captured(1) : QString();
         if (!pendingRaw.isEmpty()) {
           pendingRaw.replace(QStringLiteral("\\\""), QStringLiteral("\"")).replace(QStringLiteral("\\\\"), QStringLiteral("\\"));
@@ -537,11 +540,28 @@ class GdbRankCoordinator : public IBackendCoordinator {
             pendingRaw = pendingRaw.mid(1, pendingRaw.size() - 2).trimmed();
           }
         }
-        if ((fPath.isEmpty() || bkptLn <= 0) && !pendingRaw.isEmpty()) parsePendingLoc(pendingRaw, &fPath, &bkptLn);
-        const bool isModified = line.startsWith("=breakpoint-modified"), isTemp = line.contains(QStringLiteral("disp=\"del\"")), isCreated = line.startsWith("=breakpoint-created");
+        if (pendingRaw.isEmpty() && resolved.isAddressBreakpoint && resolved.resolvedAddress != 0ULL) {
+          pendingRaw = QStringLiteral("*0x%1").arg(resolved.resolvedAddress, 0, 16);
+        }
+        const bool isModified = resolved.isModified, isTemp = resolved.isTemporary, isCreated = line.startsWith("=breakpoint-created");
         if (!fPath.isEmpty() && bkptLn > 0) rp->state.breakpoints[bkptId] = QString("%1:%2").arg(fPath).arg(bkptLn);
+        else if (resolved.resolvedAddress != 0ULL) rp->state.breakpoints[bkptId] = QStringLiteral("*0x%1").arg(resolved.resolvedAddress, 0, 16);
         else if (fnM.hasMatch()) rp->state.breakpoints[bkptId] = fnM.captured(1);
         else if (!pendingRaw.isEmpty()) rp->state.breakpoints[bkptId] = pendingRaw;
+        if (resolved.resolvedAddress != 0ULL) {
+          m_rankBreakpointAddresses[rankId][bkptId] = resolved.resolvedAddress;
+        }
+        if (!resolved.requestedFile.isEmpty() && resolved.requestedLine > 0 &&
+            resolved.resolvedLine > 0 && resolved.requestedLine != resolved.resolvedLine) {
+          // Track slid line mapping so removing by original clicked line still deletes this GDB breakpoint ID.
+          m_rankSlidBreakpointIds[rankId][QStringLiteral("%1:%2").arg(QFileInfo(resolved.requestedFile).fileName()).arg(resolved.requestedLine)].insert(bkptId);
+          for (auto& pb : m_pendingBreakpoints) {
+            if (pb.line == resolved.requestedLine &&
+                QFileInfo(pb.file).fileName() == QFileInfo(resolved.requestedFile).fileName()) {
+              pb.line = resolved.resolvedLine;
+            }
+          }
+        }
         const QString fnName = fnM.hasMatch() ? fnM.captured(1).trimmed() : QString();
         for (const auto& pb : m_pendingBreakpoints) {
           if (pb.symbol.trimmed().isEmpty()) continue;
@@ -563,6 +583,10 @@ class GdbRankCoordinator : public IBackendCoordinator {
               pb.remainingRanks.insert(rankId);
             }
           }
+        }
+        if (resolved.resolvedAddress != 0ULL || resolved.resolvedLine > 0) {
+          emit breakpointResolved(resolved);
+          if (!isRankValidForGen(rankId, sessionGen)) return true;
         }
         if (isModified) { if (!rp->state.isStopped()) emit rankStateChanged(rankId, rp->state); return true; }
         if (isCreated) {
@@ -600,6 +624,15 @@ class GdbRankCoordinator : public IBackendCoordinator {
       if (const auto dm = delRe.match(line); dm.hasMatch()) {
         const int delId = dm.captured(1).toInt();
         const bool wasTempOnRank = m_rankTemporaryBkptIds[rankId].remove(delId);
+        m_rankBreakpointAddresses[rankId].remove(delId);
+        if (m_rankSlidBreakpointIds.contains(rankId)) {
+          auto& slidMap = m_rankSlidBreakpointIds[rankId];
+          for (auto sIt = slidMap.begin(); sIt != slidMap.end();) {
+            sIt.value().remove(delId);
+            if (sIt.value().isEmpty()) sIt = slidMap.erase(sIt);
+            else ++sIt;
+          }
+        }
         if (m_symbolicBreakpointIds.contains(rankId)) {
           auto& symMap = m_symbolicBreakpointIds[rankId];
           for (auto sIt = symMap.begin(); sIt != symMap.end();) {
@@ -708,6 +741,9 @@ class GdbRankCoordinator : public IBackendCoordinator {
   int m_pendingSiblingProbeRank = -1;
   std::vector<std::unique_ptr<RankProcess>> m_processes;
   std::vector<PendingBreakpoint> m_pendingBreakpoints;
+  QHash<uint64_t, int> m_pendingAddressBreakpoints;
+  QHash<int, QHash<int, uint64_t>> m_rankBreakpointAddresses;
+  QHash<int, QHash<QString, QSet<int>>> m_rankSlidBreakpointIds;
   std::vector<PendingWatchpoint> m_pendingWatchpoints;
   QString m_fifoTempDir, m_currentBinaryPath, m_lastLaunchCommandSummary, m_pmpiShmPrefix;
   QHash<int, QHash<QString, QString>> m_varNameMap, m_varNameRevMap;

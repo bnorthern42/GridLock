@@ -451,6 +451,67 @@ void SourceCodeView::removeBreakpointQuietly(int lineOneBased, bool syncRegistry
     if (m_lineNumberArea) m_lineNumberArea->update();
 }
 
+bool SourceCodeView::setBreakpointQuietly(int lineOneBased, bool enabled, bool syncRegistry) {
+    if (lineOneBased <= 0) return false;
+    if (!enabled) {
+        if (!hasBreakpoint(lineOneBased)) return false;
+        removeBreakpointQuietly(lineOneBased, syncRegistry);
+        return true;
+    }
+    if (hasBreakpoint(lineOneBased)) return false;
+    if (syncRegistry) {
+        upsertAnchoredBreakpoint(lineOneBased, BreakpointVisualInfo{}, QStringLiteral("all"));
+    } else {
+        AnchoredBreakpoint bp;
+        bp.requestedLineOneBased = lineOneBased;
+        bp.suspendScope = QStringLiteral("all");
+        const size_t zeroLine = static_cast<size_t>(lineOneBased - 1);
+        if (!m_engine.empty() && zeroLine < m_engine.line_count()) {
+            bp.anchorId = m_engine.create_anchor(
+                m_engine.line_range(zeroLine).start_byte, core::editor::Gravity::Right,
+                core::editor::AnchorCategory::Breakpoint);
+        }
+        m_anchoredBreakpoints.push_back(std::move(bp));
+        syncSubwidgetGeometry();
+    }
+    highlightCurrentLine();
+    if (m_lineNumberArea) m_lineNumberArea->update();
+    return true;
+}
+
+bool SourceCodeView::relocateBreakpointQuietly(int fromLineOneBased, int toLineOneBased, bool syncRegistry) {
+    if (fromLineOneBased <= 0 || toLineOneBased <= 0 || fromLineOneBased == toLineOneBased) return false;
+    const AnchoredBreakpoint* existing = findBreakpointConst(fromLineOneBased);
+    if (!existing) return false;
+    const BreakpointVisualInfo preservedInfo = existing->info;
+    const QString preservedScope = existing->suspendScope;
+    (void)eraseAnchoredBreakpoint(fromLineOneBased, syncRegistry);
+    if (syncRegistry) {
+        upsertAnchoredBreakpoint(toLineOneBased, preservedInfo, preservedScope);
+    } else {
+        if (AnchoredBreakpoint* dst = findBreakpointMutable(toLineOneBased)) {
+            dst->info = preservedInfo;
+            dst->suspendScope = preservedScope;
+        } else {
+            AnchoredBreakpoint bp;
+            bp.requestedLineOneBased = toLineOneBased;
+            bp.info = preservedInfo;
+            bp.suspendScope = preservedScope;
+            const size_t zeroLine = static_cast<size_t>(toLineOneBased - 1);
+            if (!m_engine.empty() && zeroLine < m_engine.line_count()) {
+                bp.anchorId = m_engine.create_anchor(
+                    m_engine.line_range(zeroLine).start_byte, core::editor::Gravity::Right,
+                    core::editor::AnchorCategory::Breakpoint);
+            }
+            m_anchoredBreakpoints.push_back(std::move(bp));
+        }
+        syncSubwidgetGeometry();
+    }
+    highlightCurrentLine();
+    if (m_lineNumberArea) m_lineNumberArea->update();
+    return true;
+}
+
 QString SourceCodeView::breakpointTooltipForLine(int lineOneBased) const {
     if (!hasBreakpoint(lineOneBased)) return QString();
     const BreakpointVisualInfo info = breakpointInfoForLine(lineOneBased);

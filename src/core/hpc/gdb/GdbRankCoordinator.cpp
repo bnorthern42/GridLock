@@ -312,6 +312,12 @@ bool GdbRankCoordinator::attachToRemoteTargets(const QList<RemoteTargetSpec>& ta
       if (bp.rankFilter < 0 || bp.rankFilter == r)
         writeCmd(r, detail::buildBreakInsertCmd(bp.file, bp.line, bp.condition, bp.ignoreCount, (bp.temporary ? core::BreakInsertFlag::Temporary : core::BreakInsertFlag::None) | (bp.enabled ? core::BreakInsertFlag::None : core::BreakInsertFlag::Disabled)));
     }
+    for (auto aIt = m_pendingAddressBreakpoints.constBegin(); aIt != m_pendingAddressBreakpoints.constEnd(); ++aIt) {
+      if (!isRankValidForGen(r, sessionGen)) return false;
+      if (aIt.value() < 0 || aIt.value() == r) {
+        writeCmd(r, QStringLiteral("-break-insert *0x%1\n").arg(aIt.key(), 0, 16));
+      }
+    }
     if (!m_currentBinaryPath.isEmpty()) {
       const auto cachedBps = core::ConfigManager::instance().breakpoints(m_currentBinaryPath);
       for (auto it = cachedBps.constBegin(); it != cachedBps.constEnd(); ++it) {
@@ -628,6 +634,12 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
         if (bc.symbol.trimmed().isEmpty() || (bc.rankFilter >= 0 && bc.rankFilter != id)) continue;
         const core::BreakInsertFlags bcFlags = (bc.enabled ? core::BreakInsertFlag::None : core::BreakInsertFlag::Disabled) | (bc.pending ? core::BreakInsertFlag::Pending : core::BreakInsertFlag::None);
         if (const QString cmd = core::BreakpointManager::formatSymbolicBreakInsertMi(bc.symbol, bc.condition, bc.ignoreCount, bcFlags); !cmd.isEmpty()) writeCmd(id, cmd);
+      }
+    }
+    for (auto aIt = m_pendingAddressBreakpoints.constBegin(); aIt != m_pendingAddressBreakpoints.constEnd(); ++aIt) {
+      if (!isRankValidForGen(id, sessionGen)) return;
+      if (aIt.value() < 0 || aIt.value() == id) {
+        writeCmd(id, QStringLiteral("-break-insert *0x%1\n").arg(aIt.key(), 0, 16));
       }
     }
     const QStringList pendingRegex = m_pendingRegexBreakpoints;
