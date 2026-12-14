@@ -17,16 +17,17 @@ namespace gridlock::core::hpc {
 
 namespace {
 
-uint64_t readU64Le(const QByteArray& bytes, int offset) noexcept {
+uint64_t readU64Le(const QByteArray& bytes, qsizetype offset) noexcept {
+  if (offset < 0 || bytes.size() - offset < 8) return 0;
   uint64_t v = 0;
-  std::memcpy(&v, bytes.constData() + offset, sizeof(v));
+  for (int i = 0; i < 8; ++i) {
+    v |= static_cast<uint64_t>(static_cast<uint8_t>(bytes[offset + i])) << (i * 8);
+  }
   return v;
 }
 
-int64_t readI64Le(const QByteArray& bytes, int offset) noexcept {
-  int64_t v = 0;
-  std::memcpy(&v, bytes.constData() + offset, sizeof(v));
-  return v;
+int64_t readI64Le(const QByteArray& bytes, qsizetype offset) noexcept {
+  return static_cast<int64_t>(readU64Le(bytes, offset));
 }
 
 QString gfortranTypeName(uint8_t typeCode, uint64_t elemLen) {
