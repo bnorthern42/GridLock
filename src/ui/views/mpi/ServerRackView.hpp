@@ -20,6 +20,7 @@
 #include <unordered_map>
 #include "../../../RankState.hpp"
 #include "../../../core/hpc/analysis/MpiCollectiveAnalyzer.hpp"
+#include "../../../core/hpc/topology/HardwareTopologyProbe.hpp"
 #include "../../../core/mpi/MpiCommunicatorRegistry.hpp"
 #include "../../../core/plugins/PluginHostBridge.hpp"
 
@@ -155,6 +156,21 @@ public:
     /** @brief Returns a map of world rank -> execution state token for topology overlays. */
     QHash<int, QString> rankStateStrings() const;
 
+    /** @brief Toggles the NUMA / L3 / PCIe hardware topology overlay on rank blades. */
+    void setTopologyOverlayEnabled(bool enabled);
+
+    /** @brief Returns true when the NUMA / L3 / PCIe topology overlay is active. */
+    bool isTopologyOverlayEnabled() const { return m_topologyOverlayEnabled; }
+
+    /** @brief Applies a single-host (`<= 256`) `HardwareTopologyProbe` audit to rank blades. */
+    void setTopologyBindings(const gridlock::core::hpc::TopologyBindingAudit& audit);
+
+    /** @brief Returns the resolved hardware topology binding for @p rankId, if available. */
+    std::optional<gridlock::core::hpc::TopologyEntityBinding> topologyBindingForRank(int rankId) const;
+
+    /** @brief Returns the concise hardware topology audit summary banner text. */
+    QString topologyAuditSummary() const { return m_topologySummary; }
+
     /** @brief Returns the active rank state filter key. */
     QString stateFilter() const { return m_stateFilter; }
 
@@ -274,6 +290,9 @@ private:
     QPointer<gridlock::core::plugins::PluginHostBridge> m_pluginBridge;
     QMetaObject::Connection m_rankBadgesConn;
     QHash<int, gridlock::core::RankCollectiveState> m_collectiveStates;
+    bool m_topologyOverlayEnabled = false;
+    QHash<int, gridlock::core::hpc::TopologyEntityBinding> m_topologyBindings;
+    QString m_topologySummary;
 };
 
 }  // namespace gridlock::ui

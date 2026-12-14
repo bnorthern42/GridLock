@@ -83,6 +83,10 @@ if not libdw_opt.disabled()
   endif
 endif
 add_project_arguments(have_libdw ? '-DGRIDLOCK_HAS_LIBDW=1' : '-DGRIDLOCK_HAS_LIBDW=0', language: 'cpp')
+hwloc_dep = dependency('hwloc', required: false)
+have_hwloc = hwloc_dep.found()
+hwloc_deps = have_hwloc ? [hwloc_dep] : []
+add_project_arguments(have_hwloc ? '-DGRIDLOCK_HAS_HWLOC=1' : '-DGRIDLOCK_HAS_HWLOC=0', language: 'cpp')
 treesitter_opt = get_option('treesitter')
 treesitter_deps = []
 have_treesitter = false
@@ -134,6 +138,7 @@ summary({
   'Terminal backend': have_qtermwidget6 ? 'qtermwidget6 (PTY)' : 'Qt6 built-in fallback',
   'Disassembly backend': have_capstone ? 'Capstone (x86_64/AArch64) + objdump fallback' : 'objdump fallback',
   'DWARF backend': have_libdw ? 'elfutils libdw (DWARF 4/5) + objdump/GDB fallback' : 'objdump/GDB fallback',
+  'Topology backend': have_hwloc ? 'libhwloc + Linux sysfs/proc fallback' : 'Linux sysfs/proc native probe',
   'Syntax engine': have_treesitter ? 'tree-sitter + lexical fallback' : 'built-in lexical fallback',
   'Lua plugin host': have_lua ? 'enabled (' + lua_provider_name + ', optional Tier-2 plugin)' : 'disabled',
   'Plugin Playground': have_plugin_playground,
@@ -309,6 +314,7 @@ hpc_src_files = [
   'src/core/hpc/analysis/MpiQueueAnalyzer.cpp',
   'src/core/hpc/analysis/RegisterCatalog.cpp',
   'src/core/hpc/analysis/FortranArrayDescriptorResolver.cpp',
+  'src/core/hpc/topology/HardwareTopologyProbe.cpp',
   'src/core/hpc/mpir/MpirMessageQueueAdapter.cpp',
   'src/core/hpc/analysis/MockHpcBackend.cpp',
   'src/core/hpc/analysis/ParallelStackTrie.cpp',
@@ -381,7 +387,7 @@ hpc_moc_files = qt6.compile_moc(
   dependencies : qt6_app_deps,
 )
 
-hpc_deps = have_lua ? [gridlock_core_dep, lua_dep] : [gridlock_core_dep]
+hpc_deps = (have_lua ? [gridlock_core_dep, lua_dep] : [gridlock_core_dep]) + hwloc_deps
 
 gridlock_hpc_lib = static_library('gridlock_hpc',
   hpc_src_files,
@@ -1401,6 +1407,18 @@ test_fortran_toolchain = executable('test_fortran_toolchain',
   build_by_default : false,
 )
 test('test_fortran_toolchain', test_fortran_toolchain,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+test_hardware_topology = executable('test_hardware_topology',
+  ['tests/core/test_hardware_topology.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_hardware_topology.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_hardware_topology', test_hardware_topology,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 

@@ -151,19 +151,59 @@ void OpenMpInspectorWidget::populateAffinityTable() {
         }
     }
 
-    if (m_affinitySummaryLabel) {
-        if (!m_affinityReport.hasAffinityData || m_affinityReport.threads.isEmpty()) {
-            m_affinitySummaryLabel->setText(tr("No single-host /proc affinity samples captured yet"));
-        } else {
-            m_affinitySummaryLabel->setText(
-                tr("%1 thread(s) | %2 NUMA node(s) / %3 CPU(s) | %4 oversubscribed | %5 unbound/migrated")
-                    .arg(m_affinityReport.threads.size())
-                    .arg((std::max)(1, m_affinityReport.topology.nodeCount))
-                    .arg(m_affinityReport.topology.totalLogicalCpus)
-                    .arg(m_affinityReport.oversubscribedThreadCount)
-                    .arg(m_affinityReport.unboundOrMigratedCount));
+        if (m_affinityReport.threads.isEmpty() && !m_hardwareTopologyAudit.bindings.isEmpty()) {
+            for (const auto& b : std::as_const(m_hardwareTopologyAudit.bindings)) {
+                const int row = m_affinityTable->rowCount();
+                m_affinityTable->insertRow(row);
+                const QStringList cols = {
+                    QStringLiteral("T%1").arg(b.entityId),
+                    QString::number(b.tid > 0 ? b.tid : b.pid),
+                    QStringLiteral("PU %1 (S%2 · L3#%3 · C%4)")
+                        .arg(b.activePu)
+                        .arg(b.socketId)
+                        .arg(b.l3DomainId)
+                        .arg(b.coreId),
+                    QStringLiteral("Node %1").arg(b.numaNodeId),
+                    b.badgeText,
+                    b.warningBadge.isEmpty() ? tr("Pinned / Local") : b.warningBadge,
+                };
+                for (int c = 0; c < cols.size(); ++c) {
+                    auto* it = new QTableWidgetItem(cols.at(c));
+                    if (c == 5 && !b.warningBadge.isEmpty()) {
+                        it->setForeground(QBrush(b.oversubscribed ? alertFg : warnFg));
+                    }
+                    if (!b.detailTooltip.isEmpty()) it->setToolTip(b.detailTooltip);
+                    m_affinityTable->setItem(row, c, it);
+                }
+            }
         }
-    }
+
+        if (m_affinitySummaryLabel) {
+            if (!m_affinityReport.hasAffinityData || m_affinityReport.threads.isEmpty()) {
+                m_affinitySummaryLabel->setText(
+                    m_hardwareTopologyAudit.topology.valid
+                        ? m_hardwareTopologyAudit.summaryText
+                        : tr("No single-host /proc affinity samples captured yet"));
+            } else {
+                const QString baseSummary =
+                    tr("%1 thread(s) | %2 NUMA node(s) / %3 CPU(s) | %4 oversubscribed | %5 unbound/migrated")
+                        .arg(m_affinityReport.threads.size())
+                        .arg((std::max)(1, m_affinityReport.topology.nodeCount))
+                        .arg(m_affinityReport.topology.totalLogicalCpus)
+                        .arg(m_affinityReport.oversubscribedThreadCount)
+                        .arg(m_affinityReport.unboundOrMigratedCount);
+                m_affinitySummaryLabel->setText(
+                    m_hardwareTopologyAudit.topology.valid
+                        ? QStringLiteral("%1  |  %2").arg(baseSummary, m_hardwareTopologyAudit.summaryText)
+                        : baseSummary);
+            }
+        }
+}
+
+void OpenMpInspectorWidget::setHardwareTopologyAudit(
+    const gridlock::core::hpc::TopologyBindingAudit& audit) {
+    m_hardwareTopologyAudit = audit;
+    populateAffinityTable();
 }
 
 void OpenMpInspectorWidget::reloadStyle() {

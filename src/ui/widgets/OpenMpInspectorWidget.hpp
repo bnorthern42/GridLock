@@ -16,6 +16,7 @@
 #include "../../core/hpc/openmp/OmpConcurrencyAnalyzer.hpp"
 #include "../../core/hpc/openmp/OmpdInspector.hpp"
 #include "../../core/hpc/openmp/ThreadAffinityProbe.hpp"
+#include "../../core/hpc/topology/HardwareTopologyProbe.hpp"
 
 class QComboBox;
 class QFrame;
@@ -123,6 +124,15 @@ public:
     /** @brief Re-applies active `ThemeManager` palette styling across header, trees, and ICV table. */
     Q_INVOKABLE void reloadStyle();
 
+    /** @brief Applies a `HardwareTopologyProbe` audit to enrich the `CPU & NUMA` tab with socket, L3 cache domain, and PCIe locality details. */
+    void setHardwareTopologyAudit(const gridlock::core::hpc::TopologyBindingAudit& audit);
+
+    /** @brief Returns the active hardware topology summary string, if set. */
+    QString hardwareTopologySummary() const { return m_hardwareTopologyAudit.summaryText; }
+
+    /** @brief Returns the underlying `CPU & NUMA` table widget for inspection and testing. */
+    QTableWidget* affinityTable() const { return m_affinityTable; }
+
 signals:
     /** @brief Emitted when the user clicks or activates a logical OpenMP thread or Focus Team Thread. */
     void focusThreadRequested(int debuggerThreadId, const QString& file, int line, quint64 address);
@@ -163,6 +173,7 @@ private:
     gridlock::core::hpc::OmpdSnapshot m_snapshot;
     gridlock::core::hpc::OmpConcurrencyReport m_concurrencyReport;
     gridlock::core::hpc::AffinityReport m_affinityReport;
+    gridlock::core::hpc::TopologyBindingAudit m_hardwareTopologyAudit;
     QVector<gridlock::core::hpc::OmpLockRecord> m_explicitLocks;
     QHash<int, QVector<StackFrameEntry>> m_lastPerThreadStacks;
     QHash<qint64, int> m_previousCpuByTid;

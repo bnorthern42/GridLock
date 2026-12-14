@@ -153,16 +153,36 @@ public:
         painter->setFont(badgeFont);
         painter->drawText(badgeRect, Qt::AlignCenter, badgeText);
 
-        // Bottom row: Program counter instruction pointer address (elided to fit card width)
+        // Bottom row: Program counter (or NUMA/L3/PCIe topology affinity badge when Topology Overlay is active)
         QFont pcFont = gridlock::core::ThemeManager::codeFont();
         pcFont.setPointSizeF((std::max)(8.0, pcFont.pointSizeF() - 1.5));
         painter->setFont(pcFont);
-        painter->setPen(isIdleOrExited ? QColor(pal.mutedTextHex)
-                                       : (isDeadlock ? QColor(pal.errorHex)
-                                                     : (isFinalizing ? ledColor
-                                                                     : (pal.isDark ? QColor(pal.successHex) : QColor(pal.accentHex)))));
+
+        QString bottomText = pcStr;
+        QColor bottomColor = isIdleOrExited
+                                 ? QColor(pal.mutedTextHex)
+                                 : (isDeadlock ? QColor(pal.errorHex)
+                                               : (isFinalizing ? ledColor
+                                                               : (pal.isDark ? QColor(pal.successHex) : QColor(pal.accentHex))));
+        if (m_view && m_view->isTopologyOverlayEnabled()) {
+            if (const auto topoBinding = m_view->topologyBindingForRank(rankId); topoBinding.has_value()) {
+                static const QColor kNumaColors[4] = {
+                    QColor("#38bdf8"), QColor("#a78bfa"), QColor("#34d399"), QColor("#fb923c")};
+                const bool hasTopoWarn = topoBinding->oversubscribed || topoBinding->crossSocketSplit ||
+                                         topoBinding->remoteNumaMemory || topoBinding->remotePcieRoot;
+                const QColor stripeColor = hasTopoWarn
+                                               ? QColor(topoBinding->oversubscribed ? pal.errorHex : pal.warningHex)
+                                               : kNumaColors[(std::max)(0, topoBinding->numaNodeId) % 4];
+                painter->fillRect(QRect(rect.left() + 1, rect.top() + 2, 3, rect.height() - 4), stripeColor);
+                bottomText = topoBinding->warningBadge.isEmpty()
+                                 ? topoBinding->badgeText
+                                 : QStringLiteral("%1 · %2").arg(topoBinding->warningBadge, topoBinding->badgeText);
+                bottomColor = hasTopoWarn ? stripeColor : QColor(pal.textHex);
+            }
+        }
+        painter->setPen(bottomColor);
         const QRect pcRect(rect.left() + 6, rect.bottom() - QFontMetrics(pcFont).height() - 2, rect.width() - 12, QFontMetrics(pcFont).height() + 2);
-        const QString elidedPc = QFontMetrics(pcFont).elidedText(pcStr, Qt::ElideMiddle, pcRect.width());
+        const QString elidedPc = QFontMetrics(pcFont).elidedText(bottomText, Qt::ElideMiddle, pcRect.width());
         painter->drawText(pcRect, Qt::AlignLeft | Qt::AlignVCenter, elidedPc);
 
         painter->restore();
@@ -828,6 +848,43 @@ void ServerRackView::reloadStyle() {
         viewport()->setStyleSheet(QStringLiteral("background-color: %1; border: none;").arg(pal.canvasHex));
     }
     update();
+}
+
+void ServerRackView::setTopologyOverlayEnabled(bool enabled) {
+    if (m_topologyOverlayEnabled == enabled) return;
+    m_topologyOverlayEnabled = enabled;
+    if (viewport()) viewport()->update();
+}
+
+void ServerRackView::setTopologyBindings(const gridlock::core::hpc::TopologyBindingAudit& audit) {
+    m_topologyBindings.clear();
+    m_topologySummary = audit.summaryText;
+    for (const auto& b : audit.bindings) {
+        if (b.entityId >= 0 && b.entityId < 256) {
+            m_topologyBindings.insert(b.entityId, b);
+        }
+    }
+    for (int i = 0; i < count(); ++i) {
+        if (auto* it = item(i)) {
+            const int r = it->data(Qt::UserRole).toInt();
+            if (m_topologyBindings.contains(r)) {
+                const auto& b = m_topologyBindings[r];
+                QString tip = it->toolTip();
+                if (!b.detailTooltip.isEmpty()) {
+                    if (!tip.isEmpty()) tip += QStringLiteral("\n\n");
+                    tip += b.detailTooltip;
+                    it->setToolTip(tip);
+                }
+            }
+        }
+    }
+    if (viewport()) viewport()->update();
+}
+
+std::optional<gridlock::core::hpc::TopologyEntityBinding> ServerRackView::topologyBindingForRank(
+    int rankId) const {
+    if (!m_topologyBindings.contains(rankId)) return std::nullopt;
+    return m_topologyBindings.value(rankId);
 }
 
 }  // namespace gridlock::ui

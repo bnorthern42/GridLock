@@ -98,3 +98,9 @@ When debugging hybrid MPI + OpenMP scientific applications on a single host (`<=
 
 > [!TIP]
 > **Extending with Custom Plugins:** Build custom thread/task summary panels (`gl.ui.create_panel`) or automated stop hooks (`gl.autocmd.create("RankStopped", ...)`) using the [Lua `gl.*` API Reference](Plugin-Lua-API) and [C++23 Plugin Guide](Plugin-CPP23-API).
+
+---
+
+## Hardware Topology Enrichment (`HardwareTopologyProbe`)
+
+The **CPU & NUMA** sub-tab shares `HardwareTopologyProbe` data (`libhwloc` when available, or native Linux `/sys` + `/proc`) with `ServerRackView`, displaying each OpenMP thread's Socket (`S#`), L3 cache domain (`L3#`), Core/PU, NUMA node, local PCIe device tag, and oversubscription / cross-NUMA / remote-memory alerts.

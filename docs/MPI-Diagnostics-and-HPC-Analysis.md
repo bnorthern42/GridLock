@@ -177,3 +177,9 @@ When a rank stops inside an internal MPI library frame without DWARF symbols (`?
 
 > [!TIP]
 > **Extending with Custom Plugins:** Automate custom MPI rank anomaly badges (`gl.dbg.set_rank_badge`), inspect collective alignment via `gl.mpi.collectives()` and point-to-point queues via `gl.mpi.queues()`, build multi-rank telemetry tables (`gl.ui.create_panel`), and subscribe to `RankStopped` / `FinalizeDetected` hooks in Lua or C++23. See the [Lua `gl.*` API Reference](Lua-API) and [C++23 Plugin Guide](Plugin-CPP23-API).
+
+---
+
+## Hardware Topology & NUMA Binding Overlay (`ServerRackView`)
+
+`HardwareTopologyProbe` discovers single-host sockets, NUMA nodes + distance matrices, shared L3 cache domains, physical cores/logical PUs, and local PCIe GPU/NIC affinity using optional `libhwloc` (`-DGRIDLOCK_HAS_HWLOC=1`) with an automatic zero-dependency Linux `/sys` + `/proc` fallback. When the **Topology / NUMA** overlay is enabled in `ServerRackView`, each rank blade displays a color-coded NUMA/L3 domain bar and compact affinity badge (`S0 · N0 · L3#0 · C4 · GPU local`), flagging **Core Oversubscription** (`OVERSUB`), **Cross-Socket Split** (`X-NUMA`), **Remote NUMA Memory** (`REM-MEM` from `/proc/<pid>/numa_maps`), and **Remote PCIe Root** (`REM-PCIe`) in tooltips.
