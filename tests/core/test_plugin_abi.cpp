@@ -45,10 +45,19 @@ static_assert(std::is_standard_layout_v<gridlock_mcp_api_t>);
 static_assert(std::is_standard_layout_v<gridlock_mcp_tool_spec_t>);
 static_assert(std::is_standard_layout_v<gridlock_mcp_resource_spec_t>);
 
-static_assert(sizeof(gridlock_host_api_t::reserved) == 3u * sizeof(void*));
-static_assert(sizeof(gridlock_mcp_api_t::_reserved) == 6u * sizeof(void*));
-static_assert(sizeof(gridlock_mcp_tool_spec_t::_reserved) == 4u * sizeof(void*));
-static_assert(sizeof(gridlock_mcp_resource_spec_t::_reserved) == 4u * sizeof(void*));
+static_assert(sizeof(gridlock_host_api_t::_reserved) == 12u * sizeof(void*));
+static_assert(sizeof(gridlock_plugin_descriptor_t::_reserved) == 12u * sizeof(void*));
+static_assert(sizeof(gridlock_core_api_t::_reserved) == 12u * sizeof(void*));
+static_assert(sizeof(gridlock_buf_api_t::_reserved) == 12u * sizeof(void*));
+static_assert(sizeof(gridlock_keymap_api_t::_reserved) == 12u * sizeof(void*));
+static_assert(sizeof(gridlock_autocmd_api_t::_reserved) == 12u * sizeof(void*));
+static_assert(sizeof(gridlock_dbg_api_t::_reserved) == 12u * sizeof(void*));
+static_assert(sizeof(gridlock_ui_api_t::_reserved) == 12u * sizeof(void*));
+static_assert(sizeof(gridlock_marks_regs_api_t::_reserved) == 12u * sizeof(void*));
+static_assert(sizeof(gridlock_diag_api_t::_reserved) == 12u * sizeof(void*));
+static_assert(sizeof(gridlock_mcp_api_t::_reserved) == 12u * sizeof(void*));
+static_assert(sizeof(gridlock_mcp_tool_spec_t::_reserved) == 12u * sizeof(void*));
+static_assert(sizeof(gridlock_mcp_resource_spec_t::_reserved) == 12u * sizeof(void*));
 
 static_assert(offsetof(gridlock_host_api_t, api_version) == 0u);
 static_assert(offsetof(gridlock_host_api_t, struct_size) == 4u);
@@ -672,11 +681,51 @@ class TestPluginAbi : public QObject {
     const gridlock_host_api_t api = bridge.makeHostApi(&ctx);
     ctx.boundApi = &api;
 
+    static_assert(GRIDLOCK_PLUGIN_API_VERSION == 0x00020000u,
+                  "C99 Plugin ABI version must stay at v2.0 (0x00020000u)");
+    static_assert(sizeof(gridlock_host_api_t::_reserved) / sizeof(void*) == 12u);
+    static_assert(sizeof(gridlock_plugin_descriptor_t::_reserved) / sizeof(void*) == 12u);
+    static_assert(sizeof(gridlock_core_api_t::_reserved) / sizeof(void*) == 12u);
+    static_assert(sizeof(gridlock_buf_api_t::_reserved) / sizeof(void*) == 12u);
+    static_assert(sizeof(gridlock_keymap_api_t::_reserved) / sizeof(void*) == 12u);
+    static_assert(sizeof(gridlock_autocmd_api_t::_reserved) / sizeof(void*) == 12u);
+    static_assert(sizeof(gridlock_dbg_api_t::_reserved) / sizeof(void*) == 12u);
+    static_assert(sizeof(gridlock_ui_api_t::_reserved) / sizeof(void*) == 12u);
+    static_assert(sizeof(gridlock_marks_regs_api_t::_reserved) / sizeof(void*) == 12u);
+    static_assert(sizeof(gridlock_diag_api_t::_reserved) / sizeof(void*) == 12u);
+    static_assert(sizeof(gridlock_mcp_api_t::_reserved) / sizeof(void*) == 12u);
+    static_assert(sizeof(gridlock_mcp_tool_spec_t::_reserved) / sizeof(void*) == 12u);
+    static_assert(sizeof(gridlock_mcp_resource_spec_t::_reserved) / sizeof(void*) == 12u);
+
     QCOMPARE(api.api_version, 0x00020000u);
     QCOMPARE(api.struct_size, static_cast<uint32_t>(sizeof(gridlock_host_api_t)));
+    QVERIFY(api.core != nullptr);
+    QVERIFY(api.buf != nullptr);
+    QVERIFY(api.keymap != nullptr);
+    QVERIFY(api.autocmd != nullptr);
+    QVERIFY(api.dbg != nullptr);
+    QVERIFY(api.ui != nullptr);
+    QVERIFY(api.marks_regs != nullptr);
+    QVERIFY(api.diag != nullptr);
     QVERIFY(api.mcp != nullptr);
+    QCOMPARE(api.core->struct_size, static_cast<uint32_t>(sizeof(gridlock_core_api_t)));
+    QCOMPARE(api.buf->struct_size, static_cast<uint32_t>(sizeof(gridlock_buf_api_t)));
+    QCOMPARE(api.keymap->struct_size, static_cast<uint32_t>(sizeof(gridlock_keymap_api_t)));
+    QCOMPARE(api.autocmd->struct_size, static_cast<uint32_t>(sizeof(gridlock_autocmd_api_t)));
+    QCOMPARE(api.dbg->struct_size, static_cast<uint32_t>(sizeof(gridlock_dbg_api_t)));
+    QCOMPARE(api.ui->struct_size, static_cast<uint32_t>(sizeof(gridlock_ui_api_t)));
+    QCOMPARE(api.marks_regs->struct_size, static_cast<uint32_t>(sizeof(gridlock_marks_regs_api_t)));
+    QCOMPARE(api.diag->struct_size, static_cast<uint32_t>(sizeof(gridlock_diag_api_t)));
     QCOMPARE(api.mcp->struct_size, static_cast<uint32_t>(sizeof(gridlock_mcp_api_t)));
-    for (void* slot : api.reserved) QCOMPARE(slot, nullptr);
+    for (void* slot : api._reserved) QCOMPARE(slot, nullptr);
+    for (void* slot : api.core->_reserved) QCOMPARE(slot, nullptr);
+    for (void* slot : api.buf->_reserved) QCOMPARE(slot, nullptr);
+    for (void* slot : api.keymap->_reserved) QCOMPARE(slot, nullptr);
+    for (void* slot : api.autocmd->_reserved) QCOMPARE(slot, nullptr);
+    for (void* slot : api.dbg->_reserved) QCOMPARE(slot, nullptr);
+    for (void* slot : api.ui->_reserved) QCOMPARE(slot, nullptr);
+    for (void* slot : api.marks_regs->_reserved) QCOMPARE(slot, nullptr);
+    for (void* slot : api.diag->_reserved) QCOMPARE(slot, nullptr);
     for (void* slot : api.mcp->_reserved) QCOMPARE(slot, nullptr);
 
     gridlock::core::mcp::McpPluginBridge::ScopedActiveOwner scope(

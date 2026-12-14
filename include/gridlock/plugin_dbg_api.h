@@ -512,6 +512,8 @@ typedef struct gridlock_dbg_api_s {
                                                    gridlock_timepoint_record_t* out_records,
                                                    size_t max_records,
                                                    size_t* out_count);
+  /// @brief Zero-initialized trailing reserved slots for ABI v2.x forward compatibility.
+  void* _reserved[12];
 } gridlock_dbg_api_t;
 
 #ifdef __cplusplus

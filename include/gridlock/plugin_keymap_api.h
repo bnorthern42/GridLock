@@ -127,6 +127,8 @@ typedef struct gridlock_keymap_api_s {
   /// @brief Enables or disables modal Vim editing across open editor views.
   GridLockStatus (GRIDLOCK_CALL *set_vim_mode)(void* host_ctx,
                                                bool enabled);
+  /// @brief Zero-initialized trailing reserved slots for ABI v2.x forward compatibility.
+  void* _reserved[12];
 } gridlock_keymap_api_t;
 
 #ifdef __cplusplus

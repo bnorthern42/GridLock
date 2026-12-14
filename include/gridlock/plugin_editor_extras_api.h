@@ -61,6 +61,8 @@ typedef struct gridlock_marks_regs_api_s {
   GridLockStatus (GRIDLOCK_CALL *set_register)(void* host_ctx,
                                                char reg_char,
                                                const char* content_utf8);
+  /// @brief Zero-initialized trailing reserved slots for ABI v2.x forward compatibility.
+  void* _reserved[12];
 } gridlock_marks_regs_api_t;
 
 /// @brief Diagnostic severity levels rendered as editor squiggles and gutter markers.
@@ -114,6 +116,8 @@ typedef struct gridlock_diag_api_s {
   GridLockStatus (GRIDLOCK_CALL *clear_diagnostics)(void* host_ctx,
                                                     gridlock_buf_id_t buf_id,
                                                     uint32_t ns_id);
+  /// @brief Zero-initialized trailing reserved slots for ABI v2.x forward compatibility.
+  void* _reserved[12];
 } gridlock_diag_api_t;
 
 #ifdef __cplusplus

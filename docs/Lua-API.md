@@ -234,7 +234,7 @@ end)
 
 ## Model Context Protocol (`gl.mcp`)
 
-GridLock exposes its C99 ABI v2.0 `host->mcp` extension vtable to Lua scripts and Plugin Playground buffers under the `gl.mcp` namespace. All tools are automatically namespaced as `plugin.<plugin_id>.<name>` and resources as `gridlock://plugin/<plugin_id>/<uri_suffix>`, capped at `32` tools / `32` resources per plugin and `256 KiB` per serialized response, executed on the Qt main thread under the Lua instruction watchdog, and cleaned up automatically on reload or unload.
+GridLock exposes its C99 ABI v2.0 (`0x00020000u`, with `12` trailing `_reserved` pointer slots per vtable) `host->mcp` extension vtable to Lua scripts and Plugin Playground buffers under the `gl.mcp` namespace. All tools are automatically namespaced as `plugin.<plugin_id>.<name>` and resources as `gridlock://plugin/<plugin_id>/<uri_suffix>`, capped at `32` tools / `32` resources per plugin and `256 KiB` per serialized response, executed on the Qt main thread under the Lua instruction watchdog, and cleaned up automatically on reload or unload. After updating GridLock, click **Reload / Recompile** in **Preferences -> Plugins** to rebuild local C99 `.so` plugins and hot-reload Lua plugins.
 
 | Function | Signature | Description |
 | :--- | :--- | :--- |

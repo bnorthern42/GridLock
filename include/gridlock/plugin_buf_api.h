@@ -190,6 +190,8 @@ typedef struct gridlock_buf_api_s {
                                                          char* out_json_utf8,
                                                          size_t cap,
                                                          size_t* out_len);
+  /// @brief Zero-initialized trailing reserved slots for ABI v2.x forward compatibility.
+  void* _reserved[12];
 } gridlock_buf_api_t;
 
 #ifdef __cplusplus

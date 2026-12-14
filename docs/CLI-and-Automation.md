@@ -97,7 +97,7 @@ GridLock supports both classic stateful MCP handshakes and stateless discovery:
 
 ### Plugin MCP Extensions (C99 & Lua)
 
-Both native C99 plugins (`host->mcp` in `include/gridlock/plugin_mcp_api.h`, ABI v2.0 `0x00020000u`) and Lua scripts (`gl.mcp.*` in `libgridlock_lua.so`) can register custom MCP tools (`plugin.<plugin_id>.<name>`) and resources (`gridlock://plugin/<plugin_id>/<uri_suffix>`):
+Both native C99 plugins (`host->mcp` in `include/gridlock/plugin_mcp_api.h`, ABI v2.0 `0x00020000u` with `12` trailing `_reserved` pointer slots per vtable) and Lua scripts (`gl.mcp.*` in `libgridlock_lua.so`) can register custom MCP tools (`plugin.<plugin_id>.<name>`) and resources (`gridlock://plugin/<plugin_id>/<uri_suffix>`):
 
 * **Namespace & Caps:** Plugin tools cannot shadow core tools; each plugin is capped at `32` tools, `32` resources, and `256 KiB` per serialized output payload.
 * **Read-Only Default:** Plugin tools with `read_only = false` (`0` in C99) are rejected with `-32003` (`PermissionDenied`) unless MCP Read-Write mode is explicitly enabled.

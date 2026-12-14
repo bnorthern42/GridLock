@@ -41,7 +41,7 @@ typedef struct gridlock_mcp_tool_spec {
   /// @brief Non-zero for read-only inspection tools; `0` for mutating tools requiring MCP Read-Write mode.
   int read_only;
   /// @brief Zero-initialized trailing reserved slots for ABI v2.x forward compatibility.
-  void* _reserved[4];
+  void* _reserved[12];
 } gridlock_mcp_tool_spec_t;
 
 /// @brief Specification for a plugin-provided MCP resource.
@@ -60,7 +60,7 @@ typedef struct gridlock_mcp_resource_spec {
   /// @brief Optional MIME type string (`NULL` defaults to `"application/json"`).
   const char* mime_type;
   /// @brief Zero-initialized trailing reserved slots for ABI v2.x forward compatibility.
-  void* _reserved[4];
+  void* _reserved[12];
 } gridlock_mcp_resource_spec_t;
 
 /// @brief Callback invoked on the host main thread when an MCP client calls a plugin tool.
@@ -116,7 +116,7 @@ typedef struct gridlock_mcp_api {
   /// @brief Unregisters a previously registered resource by @p uri_suffix or full URI (`0` on success).
   int (GRIDLOCK_CALL *unregister_resource)(const char* uri_suffix);
   /// @brief Zero-initialized trailing reserved slots for ABI v2.x forward compatibility.
-  void* _reserved[6];
+  void* _reserved[12];
 } gridlock_mcp_api_t;
 
 #ifdef __cplusplus

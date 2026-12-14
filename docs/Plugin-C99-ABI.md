@@ -25,7 +25,8 @@ typedef struct gridlock_host_api_s {
   const gridlock_ui_api_t* ui;
   const gridlock_marks_regs_api_t* marks_regs;
   const gridlock_diag_api_t* diag;
-  void* reserved[4];
+  const gridlock_mcp_api_t* mcp;
+  void* _reserved[12];
 } gridlock_host_api_t;
 ```
 
@@ -209,9 +210,9 @@ QT_QPA_PLATFORM=offscreen ./builddir/gridlock --verify-plugin ./libhello_c99.so
 
 ## MCP Extension Sub-Table (`plugin_mcp_api.h`, ABI v2.0 `0x00020000u`)
 
-GridLock claims one reserved slot in `gridlock_host_api_t` (keeping `GRIDLOCK_PLUGIN_API_VERSION == 0x00020000u` and `sizeof(gridlock_host_api_t)` unchanged with `void *reserved[3]` remaining) for `const gridlock_mcp_api_t *mcp;`, defined in `include/gridlock/plugin_mcp_api.h`:
+GridLock exposes `const gridlock_mcp_api_t *mcp;` on `gridlock_host_api_t` (defined in `include/gridlock/plugin_mcp_api.h`) while keeping `GRIDLOCK_PLUGIN_API_VERSION == 0x00020000u` (`v2.0`):
 
-- **Reserved Slots:** `gridlock_mcp_api_t` includes `uint32_t struct_size` and `void *_reserved[6]`; `gridlock_mcp_tool_spec_t` and `gridlock_mcp_resource_spec_t` include `uint32_t struct_size` and `void *_reserved[4]`. Always zero-initialize specs (`{0}`) and set `spec.struct_size = sizeof(spec)`.
+- **12 Reserved Slots Per Vtable:** `gridlock_host_api_t`, `gridlock_plugin_descriptor_t`, every sub-vtable (`gridlock_core_api_t`, `gridlock_buf_api_t`, `gridlock_keymap_api_t`, `gridlock_autocmd_api_t`, `gridlock_dbg_api_t`, `gridlock_ui_api_t`, `gridlock_marks_regs_api_t`, `gridlock_diag_api_t`, `gridlock_mcp_api_t`), and the MCP spec structs (`gridlock_mcp_tool_spec_t`, `gridlock_mcp_resource_spec_t`) each provide `uint32_t struct_size` as their first field and `12` zero-initialized trailing `void *_reserved[12]` pointer slots for forward compatibility without bumping ABI `v2.0`. Always zero-initialize specs (`{0}`) and set `spec.struct_size = sizeof(spec)`.
 - **Automatic Namespace & Ownership:** Tools are prefixed as `plugin.<plugin_id>.<name>` and resources as `gridlock://plugin/<plugin_id>/<uri_suffix>`. Attempts to shadow core MCP tools/resources or exceed `32` tools / `32` resources per plugin are rejected, serialized responses are capped at `256 KiB`, callbacks always execute on the Qt main thread, and all entries unregister automatically when the plugin unloads, disables, or hot-reloads.
 - **Read-Only vs. Read-Write Gating:** Tools with `read_only == 0` require MCP Read-Write mode (`--mcp-allow-write` or **Preferences -> Debugger -> Allow Mutating MCP Tools**).
 - **Upgrading GridLock (One-Click Local Recompile & Reload):** Whenever you upgrade GridLock, open **Preferences -> Plugins** and click **Reload / Recompile** to rebuild local C99 plugin sources (`.c` -> `.so`) against the current `include/gridlock/` headers and hot-reload all C99 and Lua plugins.

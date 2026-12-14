@@ -77,10 +77,10 @@ struct gridlock_host_api_s {
   const gridlock_marks_regs_api_t* marks_regs;
   /// @brief Namespaced per-buffer diagnostic squiggles and messages.
   const gridlock_diag_api_t* diag;
-  /// @brief Model Context Protocol (MCP) tool & resource extension vtable (claimed from reserved[0]).
+  /// @brief Model Context Protocol (MCP) tool & resource extension vtable.
   const gridlock_mcp_api_t* mcp;
   /// @brief Zero-initialized padding reserved for future ABI v2.x sub-tables.
-  void* reserved[3];
+  void* _reserved[12];
 };
 
 /// @brief Lifecycle hook invoked on the GUI thread when a debug session starts.
@@ -168,7 +168,7 @@ struct gridlock_plugin_descriptor_s {
   /// @brief Optional callback fired on live light/dark or palette switches.
   GridLockThemeChangedCallback on_theme_changed;
   /// @brief Zero-initialized padding reserved for future ABI v2.x extensions.
-  void* reserved[4];
+  void* _reserved[12];
 };
 
 /// @brief CamelCase compatibility alias for @ref gridlock_host_api_t.
