@@ -149,6 +149,8 @@ typedef struct gridlock_core_api_s {
                                            uint32_t delay_ms,
                                            gridlock_deferred_fn_t fn,
                                            void* user_data);
+  /// @brief Zero-initialized trailing reserved slots for ABI v2.x forward compatibility.
+  void* _reserved[12];
 } gridlock_core_api_t;
 
 #ifdef __cplusplus

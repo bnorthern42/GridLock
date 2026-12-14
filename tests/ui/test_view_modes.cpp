@@ -9,6 +9,7 @@
 #include "core/hpc/analysis/RegisterCatalog.hpp"
 #include "core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "core/managers/ConfigManager.hpp"
+#include "core/managers/ThemeManager.hpp"
 #include "services/editor/TreeSitterService.hpp"
 #include "ui/EditorTabManager.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
@@ -21,11 +22,14 @@
 #include <QApplication>
 #include <QDockWidget>
 #include <QFile>
+#include <QMenuBar>
 #include <QPushButton>
 #include <QSettings>
 #include <QSplitter>
+#include <QStatusBar>
 #include <QTabWidget>
 #include <QTemporaryDir>
+#include <QToolBar>
 #include <QtTest/QtTest>
 
 using EditorViewMode = gridlock::ui::MainWindow::EditorViewMode;
@@ -365,15 +369,13 @@ class TestViewModes : public QObject {
     QVERIFY(coord != nullptr);
     coord->initializeMockSession(1);
 
-    auto* regView = mw.findChild<gridlock::ui::RegisterView*>();
     auto* regsDock = mw.findChild<QDockWidget*>(QStringLiteral("RegisterViewDock"));
-    auto* memView = mw.findChild<gridlock::ui::MemView*>();
     auto* bottomTabs = mw.findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs"));
-    QVERIFY(regView && regsDock && memView && bottomTabs);
+    QVERIFY(regsDock && bottomTabs);
 
     mw.setEditorViewMode(EditorViewMode::SourceOnly);
     QApplication::processEvents();
-    QVERIFY(!mw.disassemblyView()->isVisible());
+    QVERIFY(!mw.isDisassemblyMaterialized() || !mw.disassemblyView()->isVisible());
 
     // 2. Stopping in a `.s` assembly file opens SplitSourceAsm, surfaces Registers + MemView, and syncs MemView to $rsp.
     gridlock::RankState asmStop;
@@ -388,6 +390,10 @@ class TestViewModes : public QObject {
     asmStop.disassemblyText = QStringLiteral("0x00401120 <main+0>: push %rbp\n0x00401121 <main+1>: mov %rsp,%rbp\n");
     emit coord->rankStateChanged(0, asmStop);
     QApplication::processEvents();
+
+    auto* regView = mw.findChild<gridlock::ui::RegisterView*>();
+    auto* memView = mw.findChild<gridlock::ui::MemView*>();
+    QVERIFY(regView && memView);
 
     QVERIFY(mw.isAssemblyStepMode());
     QCOMPARE(mw.editorViewMode(), EditorViewMode::SplitSourceAsm);
@@ -470,6 +476,128 @@ class TestViewModes : public QObject {
     QCOMPARE(RegisterCatalog::stackPointerRegisterName(CpuArch::Arm32), QStringLiteral("$sp"));
     QCOMPARE(regView->stackPointerValue(&spOk), static_cast<uint64_t>(0xbefff100ULL));
     QVERIFY(spOk);
+  }
+
+  void testZenEditingModeRoundTripAndEscapeRestore() {
+    gridlock::ui::MainWindow mw;
+    mw.resize(1600, 960);
+    mw.show();
+    QCoreApplication::processEvents();
+
+    // Start from SplitSourceAsm with visible DISASM, bottom workspace/rail, and side docks.
+    mw.setEditorViewMode(gridlock::ui::MainWindow::EditorViewMode::SplitSourceAsm);
+    QCoreApplication::processEvents();
+    QCOMPARE(mw.editorViewMode(), gridlock::ui::MainWindow::EditorViewMode::SplitSourceAsm);
+
+    auto* zenAct = mw.findChild<QAction*>(QStringLiteral("view.toggle_zen_mode"));
+    QVERIFY(zenAct != nullptr);
+    QVERIFY(zenAct->isCheckable());
+    QVERIFY(!zenAct->isChecked());
+    QVERIFY(!mw.isZenModeActive());
+
+    auto* bottomContainer = mw.findChild<QWidget*>(QStringLiteral("bottomDockContainer"));
+    auto* bottomRail = mw.findChild<QWidget*>(QStringLiteral("bottomToolWindowRail"));
+    auto* editorTabs = mw.findChild<QWidget*>(QStringLiteral("EditorTabManager"));
+    QVERIFY(bottomContainer != nullptr);
+    QVERIFY(bottomRail != nullptr);
+    QVERIFY(bottomContainer->isVisible());
+    QVERIFY(bottomRail->isVisible());
+
+    // Capture baseline chrome & dock visibility.
+    const bool origMenuVisible = mw.menuBar() && !mw.menuBar()->isHidden();
+    const bool origStatusVisible = mw.statusBar() && !mw.statusBar()->isHidden();
+    QHash<QDockWidget*, bool> origDockVis;
+    for (QDockWidget* dock : mw.findChildren<QDockWidget*>()) {
+      origDockVis.insert(dock, !dock->isHidden());
+    }
+    QHash<QToolBar*, bool> origToolbarVis;
+    for (QToolBar* tb : mw.findChildren<QToolBar*>()) {
+      origToolbarVis.insert(tb, !tb->isHidden());
+    }
+
+    // Enter ZEN Mode via View action trigger.
+    zenAct->trigger();
+    QCoreApplication::processEvents();
+    QVERIFY(mw.isZenModeActive());
+    QVERIFY(zenAct->isChecked());
+    QCOMPARE(mw.editorViewMode(), gridlock::ui::MainWindow::EditorViewMode::SourceOnly);
+    if (editorTabs) QVERIFY(editorTabs->isVisible());
+    if (auto* dv = mw.disassemblyView()) QVERIFY(!dv->isVisible());
+    QVERIFY(!bottomContainer->isVisible());
+    QVERIFY(!bottomRail->isVisible());
+    QVERIFY(mw.menuBar() && !mw.menuBar()->isVisible());
+    QVERIFY(mw.statusBar() && !mw.statusBar()->isVisible());
+    for (QDockWidget* dock : mw.findChildren<QDockWidget*>()) {
+      QVERIFY2(!dock->isVisible(), qPrintable(QStringLiteral("Dock still visible in ZEN: ") + dock->objectName()));
+    }
+    for (QToolBar* tb : mw.findChildren<QToolBar*>()) {
+      QVERIFY2(!tb->isVisible(), qPrintable(QStringLiteral("Toolbar still visible in ZEN: ") + tb->objectName()));
+    }
+
+    // Optional offscreen capture of zen-mode-dark.png & zen-mode-light.png when requested.
+    if (const QString capDir = qEnvironmentVariable("GRIDLOCK_CAPTURE_ZEN_DIR").trimmed(); !capDir.isEmpty()) {
+      QDir().mkpath(capDir);
+      const QString demoSrc = QFileInfo(QStringLiteral("tutorial/deadlock_ring.cpp")).absoluteFilePath();
+      if (QFileInfo::exists(demoSrc)) {
+        mw.loadSourceFile(demoSrc);
+      }
+      gridlock::core::managers::ThemeManager::instance().applyTheme(QStringLiteral("gridlock_slate"), false);
+      mw.propagateThemeToAllWidgets();
+      QCoreApplication::processEvents();
+      QVERIFY(mw.grab().save(QDir(capDir).filePath(QStringLiteral("zen-mode-dark.png")), "PNG"));
+
+      gridlock::core::managers::ThemeManager::instance().applyTheme(QStringLiteral("one_light"), false);
+      mw.propagateThemeToAllWidgets();
+      QCoreApplication::processEvents();
+      QVERIFY(mw.grab().save(QDir(capDir).filePath(QStringLiteral("zen-mode-light.png")), "PNG"));
+
+      gridlock::core::managers::ThemeManager::instance().applyTheme(QStringLiteral("gridlock_slate"), false);
+      mw.propagateThemeToAllWidgets();
+      QCoreApplication::processEvents();
+    }
+
+    // Guard: background view-mode switches during ZEN must not re-open DISASM or bottom panels.
+    mw.setEditorViewMode(gridlock::ui::MainWindow::EditorViewMode::SplitSourceAsm);
+    QCoreApplication::processEvents();
+    QCOMPARE(mw.editorViewMode(), gridlock::ui::MainWindow::EditorViewMode::SourceOnly);
+    if (auto* dv = mw.disassemblyView()) QVERIFY(!dv->isVisible());
+    QVERIFY(!bottomContainer->isVisible());
+
+    // Escape must NOT exit ZEN Mode while Vim is in Insert sub-state.
+    if (auto* sv = mw.sourceCodeView()) {
+      sv->setVimModeEnabled(true);
+      sv->setEditorMode(2);  // GRIDLOCK_KEYMAP_MODE_INSERT
+      QKeyEvent escInsert(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+      QCoreApplication::sendEvent(sv, &escInsert);
+      QCoreApplication::processEvents();
+      QVERIFY(mw.isZenModeActive());
+
+      // Returning to Vim Normal mode allows Escape to exit ZEN Mode cleanly.
+      sv->setEditorMode(1);  // GRIDLOCK_KEYMAP_MODE_NORMAL
+      QKeyEvent escNormal(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+      QCoreApplication::sendEvent(sv, &escNormal);
+      QCoreApplication::processEvents();
+      QVERIFY(!mw.isZenModeActive());
+      sv->setVimModeEnabled(false);
+    } else {
+      mw.setZenMode(false);
+      QCoreApplication::processEvents();
+    }
+
+    // Verify exact layout and SplitSourceAsm view-mode restoration.
+    QVERIFY(!mw.isZenModeActive());
+    QVERIFY(!zenAct->isChecked());
+    QCOMPARE(mw.editorViewMode(), gridlock::ui::MainWindow::EditorViewMode::SplitSourceAsm);
+    QVERIFY(bottomContainer->isVisible());
+    QVERIFY(bottomRail->isVisible());
+    QCOMPARE(mw.menuBar() && !mw.menuBar()->isHidden(), origMenuVisible);
+    QCOMPARE(mw.statusBar() && !mw.statusBar()->isHidden(), origStatusVisible);
+    for (auto it = origDockVis.cbegin(); it != origDockVis.cend(); ++it) {
+      QCOMPARE(!it.key()->isHidden(), it.value());
+    }
+    for (auto it = origToolbarVis.cbegin(); it != origToolbarVis.cend(); ++it) {
+      QCOMPARE(!it.key()->isHidden(), it.value());
+    }
   }
 };
 

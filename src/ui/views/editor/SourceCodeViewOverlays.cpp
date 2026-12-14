@@ -5,6 +5,7 @@
  */
 
 #include "SourceCodeView.hpp"
+#include "../../../core/lsp/FortlsLspClient.hpp"
 #include "SourceCodeEditingHelpers.hpp"
 
 #include <algorithm>
@@ -688,7 +689,9 @@ void SourceCodeView::setCurrentFile(const QString& filePath) {
     updateSyntaxServiceLanguage();
     if (m_largeFileMode) return;
     if (!plainData && !m_currentFilePath.isEmpty()) {
-        setDiagnostics(core::ClangdLspClient::instance().cachedDiagnosticsForFile(m_currentFilePath));
+        setDiagnostics(core::FortlsLspClient::isFortranFile(m_currentFilePath)
+                           ? core::FortlsLspClient::instance().cachedDiagnosticsForFile(m_currentFilePath)
+                           : core::ClangdLspClient::instance().cachedDiagnosticsForFile(m_currentFilePath));
         if (!toPlainText().trimmed().isEmpty()) syncLspDocument();
     }
     if (!plainData) {

@@ -649,6 +649,49 @@ void DapCoordinator::handleMessage(const QJsonObject& message) {
         const QString dataId = message["body"].toObject()["dataId"].toString();
         if (!dataId.isEmpty()) { m_activeDataBreakpoints[spec.first] = std::make_pair(dataId, spec.second); syncDataBreakpoints(); }
       }
+    } else if (command == "setBreakpoints") {
+      if (m_setBreakpointsRequests.contains(respSeq)) {
+        const auto req = m_setBreakpointsRequests.take(respSeq);
+        const QJsonArray bps = message["body"].toObject()["breakpoints"].toArray();
+        for (int i = 0; i < bps.size() && i < req.second.size(); ++i) {
+          const QJsonObject obj = bps.at(i).toObject();
+          ResolvedBreakpointInfo info;
+          info.rank = 0;
+          info.backendId = obj.value(QStringLiteral("id")).toInt(-1);
+          info.requestedFile = req.first;
+          info.requestedLine = req.second.at(i);
+          const QJsonObject srcObj = obj.value(QStringLiteral("source")).toObject();
+          info.resolvedFile = srcObj.value(QStringLiteral("path")).toString(req.first);
+          info.resolvedLine = obj.value(QStringLiteral("line")).toInt(info.requestedLine);
+          const QString ref = obj.value(QStringLiteral("instructionReference")).toString().trimmed();
+          if (ref.startsWith(QLatin1String("0x"), Qt::CaseInsensitive)) {
+            bool ok = false;
+            const uint64_t addr = ref.mid(2).toULongLong(&ok, 16);
+            if (ok) info.resolvedAddress = addr;
+          }
+          if (info.resolvedLine > 0 || info.resolvedAddress != 0ULL) {
+            emit breakpointResolved(info);
+          }
+        }
+      }
+    } else if (command == "setInstructionBreakpoints") {
+      const QJsonArray bps = message["body"].toObject()["breakpoints"].toArray();
+      for (const auto& v : bps) {
+        const QJsonObject obj = v.toObject();
+        ResolvedBreakpointInfo info;
+        info.rank = 0;
+        info.backendId = obj.value(QStringLiteral("id")).toInt(-1);
+        info.isAddressBreakpoint = true;
+        info.resolvedFile = obj.value(QStringLiteral("source")).toObject().value(QStringLiteral("path")).toString();
+        info.resolvedLine = obj.value(QStringLiteral("line")).toInt(0);
+        const QString ref = obj.value(QStringLiteral("instructionReference")).toString().trimmed();
+        if (ref.startsWith(QLatin1String("0x"), Qt::CaseInsensitive)) {
+          bool ok = false;
+          const uint64_t addr = ref.mid(2).toULongLong(&ok, 16);
+          if (ok) info.resolvedAddress = addr;
+        }
+        if (info.resolvedAddress != 0ULL) emit breakpointResolved(info);
+      }
     } else if (command == "setDataBreakpoints") {
       if (m_setDataBpRequests.contains(respSeq)) {
         const QStringList exprs = m_setDataBpRequests.take(respSeq);
@@ -666,6 +709,13 @@ void DapCoordinator::handleMessage(const QJsonObject& message) {
     if (event == "initialized") {
       for (auto it = m_breakpoints.constBegin(); it != m_breakpoints.constEnd(); ++it) {
         if (!it.value().isEmpty()) sendFileBreakpoints(it.key());
+      }
+      if (!m_instructionBreakpoints.isEmpty()) {
+        QJsonArray arr;
+        for (uint64_t addr : std::as_const(m_instructionBreakpoints)) {
+          arr.append(QJsonObject{{QStringLiteral("instructionReference"), QStringLiteral("0x%1").arg(addr, 0, 16)}});
+        }
+        sendRequest(QStringLiteral("setInstructionBreakpoints"), QJsonObject{{QStringLiteral("breakpoints"), arr}});
       }
       sendRequest("configurationDone");
       m_state = SessionState::Running;

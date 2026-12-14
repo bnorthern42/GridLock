@@ -34,6 +34,7 @@
 #include <QScrollArea>
 #include <QSet>
 #include <QSettings>
+#include <QShowEvent>
 #include <QSplitter>
 #include <QTreeWidgetItem>
 #include <QVBoxLayout>
@@ -163,7 +164,8 @@ void PreferencesDialog::setupSidebar() {
     m_categoryTree->addTopLevelItem(appearanceItem);
 
     struct TopEntry { QString label; int pageIdx; QString iconGlyph; };
-    for (const auto& e : {TopEntry{tr("Editing"), 1, QStringLiteral("\uf044")}, TopEntry{tr("Behavior"), 2, QStringLiteral("\uf085")},
+    for (const auto& e : {TopEntry{tr("Docks & Panels"), 11, QStringLiteral("\uf009")},
+                          TopEntry{tr("Editing"), 1, QStringLiteral("\uf044")}, TopEntry{tr("Behavior"), 2, QStringLiteral("\uf085")},
                           TopEntry{tr("Keybindings"), 3, QStringLiteral("\uf11c")}, TopEntry{tr("Debugger"), 4, QStringLiteral("\uf188")},
                           TopEntry{tr("HPC / Cluster"), 5, QStringLiteral("\uf233")}, TopEntry{tr("HPC Integration"), 6, QStringLiteral("\uf1c0")},
                           TopEntry{tr("Terminal"), 7, QStringLiteral("\uf120")}, TopEntry{tr("Docsets"), 8, QStringLiteral("\uf02d")},
@@ -214,8 +216,8 @@ void PreferencesDialog::setupPages() {
         appForm->addRow(tr("Window Chrome:"), m_menuBarWindowControlsCheck);
     }
 
-    gridlock::core::plugins::PluginManager* hostPlugMgr = nullptr;
-    if (auto* mw = qobject_cast<MainWindow*>(parentWidget())) hostPlugMgr = mw->pluginManager();
+    MainWindow* hostMainWin = qobject_cast<MainWindow*>(parentWidget());
+    gridlock::core::plugins::PluginManager* hostPlugMgr = hostMainWin ? hostMainWin->pluginManager() : nullptr;
 
     m_editingPage = new EditingSettingsPage(m_stack); m_behaviorPage = new BehaviorSettingsPage(m_stack);
     m_keybindingsPage = new KeybindingsSettingsPage(m_stack); m_debuggerPage = new DebuggerSettingsPage(m_stack);
@@ -231,13 +233,14 @@ void PreferencesDialog::setupPages() {
     });
     m_terminalPage = new TerminalSettingsPage(m_stack); m_docsetPage = new DocsetSettingsPage(m_stack);
     m_toolbarPage = new ToolbarSettingsPage(m_stack); m_pluginPage = new PluginSettingsPage(hostPlugMgr, m_stack);
+    m_docksPanelsPage = new DocksPanelsSettingsPage(hostMainWin, m_stack);
 
     for (QWidget* page : {static_cast<QWidget*>(m_appearancePage), static_cast<QWidget*>(m_editingPage),
                           static_cast<QWidget*>(m_behaviorPage), static_cast<QWidget*>(m_keybindingsPage),
                           static_cast<QWidget*>(m_debuggerPage), static_cast<QWidget*>(m_hpcPage),
                           static_cast<QWidget*>(m_hpcIntegrationPage), static_cast<QWidget*>(m_terminalPage),
                           static_cast<QWidget*>(m_docsetPage), static_cast<QWidget*>(m_toolbarPage),
-                          static_cast<QWidget*>(m_pluginPage)}) {
+                          static_cast<QWidget*>(m_pluginPage), static_cast<QWidget*>(m_docksPanelsPage)}) {
         page->setAttribute(Qt::WA_StyledBackground, true); page->setAutoFillBackground(true);
         auto* scroll = new QScrollArea(m_stack);
         scroll->setObjectName(QStringLiteral("preferencesPageScrollArea"));
@@ -247,6 +250,11 @@ void PreferencesDialog::setupPages() {
         scroll->setAttribute(Qt::WA_StyledBackground, true); scroll->setAutoFillBackground(true);
         scroll->setWidget(page); m_stack->addWidget(scroll);
     }
+    connect(m_stack, &QStackedWidget::currentChanged, this, [this](int idx) {
+        if (m_docksPanelsPage && idx == 11) {
+            m_docksPanelsPage->syncFromMainWindow();
+        }
+    });
     m_stack->setCurrentIndex(0);
 }
 
@@ -333,11 +341,18 @@ void PreferencesDialog::apply() {
         gridlock::core::ClangdLspClient::instance().restart();
     }
 
-    gridlock::core::DebuggerSettings ds = {m_debuggerPage->gdbPath(), m_debuggerPage->mpiExecutable(),
-                                        m_debuggerPage->mpiArgs(), m_debuggerPage->defaultRanks(),
-                                        m_debuggerPage->trapFpe(), m_debuggerPage->loadUserGdbInit(),
-                                        m_debuggerPage->mpiLauncherFamily(),
-                                        m_debuggerPage->sourceSubstitutions()};
+    gridlock::core::DebuggerSettings ds = cfg.debuggerSettings();
+    ds.gdbPath = m_debuggerPage->gdbPath();
+    ds.mpiExecutable = m_debuggerPage->mpiExecutable();
+    ds.mpiArgs = m_debuggerPage->mpiArgs();
+    ds.defaultRanks = m_debuggerPage->defaultRanks();
+    ds.trapFpe = m_debuggerPage->trapFpe();
+    ds.loadUserGdbInit = m_debuggerPage->loadUserGdbInit();
+    ds.mpiLauncherFamily = m_debuggerPage->mpiLauncherFamily();
+    ds.sourceSubstitutions = m_debuggerPage->sourceSubstitutions();
+    ds.mcpSseEnabled = m_debuggerPage->mcpSseEnabled();
+    ds.mcpSsePort = m_debuggerPage->mcpSsePort();
+    ds.mcpAllowWriteTools = m_debuggerPage->mcpAllowWriteTools();
     cfg.saveDebuggerSettings(ds);
     auto ps = cfg.loadProjectSettings();
     ps.customGdbPath = m_debuggerPage->gdbPath().toStdString();
@@ -360,6 +375,7 @@ void PreferencesDialog::apply() {
     if (m_terminalPage) m_terminalPage->setShellRestartNoticeVisible(prevShell != nextShell);
     if (m_keybindingsPage) m_keybindingsPage->applyPendingChanges();
     if (m_toolbarPage) m_toolbarPage->applySettings();
+    if (m_docksPanelsPage) m_docksPanelsPage->applySettings();
     if (m_pluginPage) (void)m_pluginPage->applyChanges();
 
     s.sync();
@@ -386,6 +402,13 @@ void PreferencesDialog::acceptAndApply() {
     accept();
 }
 
+void PreferencesDialog::showEvent(QShowEvent* event) {
+    QDialog::showEvent(event);
+    if (m_docksPanelsPage) {
+        m_docksPanelsPage->syncFromMainWindow();
+    }
+}
+
 void PreferencesDialog::reject() {
     if (m_appearancePage) m_appearancePage->revertThemePreview();
     if (m_toolbarPage) m_toolbarPage->revertExecutionToolbarPreview();
@@ -400,6 +423,7 @@ void PreferencesDialog::syncCategoryTreeChrome() {
     const QString hoverFg = pal.isDark ? pal.contrastLightTextHex : pal.textHex;
 
     if (m_toolbarPage) m_toolbarPage->syncThemeChrome(pal);
+    if (m_docksPanelsPage) m_docksPanelsPage->syncFromMainWindow();
     if (!m_categoryTree) return;
 
     const QFont uiF = gridlock::core::ThemeManager::uiFont();
@@ -519,6 +543,11 @@ void PreferencesDialog::syncCategoryTreeChrome() {
                 p.drawRoundedRect(QRectF(2.0, 3.5, 12.0, 9.0), 1.5, 1.5);
                 p.drawLine(QPointF(2.5, 6.5), QPointF(13.5, 6.5));
                 break;
+            case 11: // Docks & Panels
+                p.drawRoundedRect(QRectF(2.0, 2.5, 12.0, 11.0), 1.5, 1.5);
+                p.drawLine(QPointF(5.5, 2.5), QPointF(5.5, 13.5));
+                p.drawLine(QPointF(5.5, 9.5), QPointF(14.0, 9.5));
+                break;
             default: // Plugins
                 p.drawRoundedRect(QRectF(3.5, 5.5, 9.0, 7.0), 1.5, 1.5);
                 p.drawLine(QPointF(6.0, 3.0), QPointF(6.0, 5.5));
@@ -540,6 +569,31 @@ void PreferencesDialog::syncCategoryTreeChrome() {
     };
     for (int i = 0; i < m_categoryTree->topLevelItemCount(); ++i) paintIcon(paintIcon, m_categoryTree->topLevelItem(i));
     refreshSidebarIcons();
+}
+
+void PreferencesDialog::selectCategoryPage(int pageIndex) {
+    if (m_categoryTree) {
+        std::function<QTreeWidgetItem*(QTreeWidgetItem*)> findByPage = [&](QTreeWidgetItem* n) -> QTreeWidgetItem* {
+            if (!n) return nullptr;
+            if (n->data(0, Qt::UserRole).toInt() == pageIndex) return n;
+            for (int c = 0; c < n->childCount(); ++c) {
+                if (auto* hit = findByPage(n->child(c))) return hit;
+            }
+            return nullptr;
+        };
+        for (int i = 0; i < m_categoryTree->topLevelItemCount(); ++i) {
+            if (auto* hit = findByPage(m_categoryTree->topLevelItem(i))) {
+                m_categoryTree->setCurrentItem(hit);
+                break;
+            }
+        }
+    }
+    if (m_stack && pageIndex >= 0 && pageIndex < m_stack->count()) {
+        m_stack->setCurrentIndex(pageIndex);
+    }
+    if (m_docksPanelsPage && pageIndex == 11) {
+        m_docksPanelsPage->syncFromMainWindow();
+    }
 }
 
 QStringList PreferencesDialog::pendingToolbarLayout() const {

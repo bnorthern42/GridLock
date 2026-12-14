@@ -59,11 +59,17 @@ class PluginReportDockWidget : public QDockWidget {
    */
   void removePanelsForPlugin(const QString& pluginId);
 
+  /** @brief Returns true once the internal report container and tab widget have been materialized. */
+  [[nodiscard]] bool isUiBuilt() const noexcept { return m_uiBuilt; }
+
   /** @brief Returns the number of currently open report tabs. */
   int panelCount() const { return m_tabWidget ? m_tabWidget->count() : 0; }
 
-  /** @brief Returns the internal `QTabWidget` hosting report pages. */
-  QTabWidget* tabWidget() const { return m_tabWidget; }
+  /** @brief Returns the internal `QTabWidget` hosting report pages (materializing UI on demand). */
+  QTabWidget* tabWidget() const {
+    ensureUiBuilt();
+    return m_tabWidget;
+  }
 
   /** @brief Looks up the rendered widget (`QTextBrowser`, `QTableWidget`, or `QTreeWidget`) for @p panelId. */
   QWidget* panelWidget(const QString& panelId) const;
@@ -78,11 +84,17 @@ class PluginReportDockWidget : public QDockWidget {
   /** @brief Emitted when the user clicks the close button on a report tab. */
   void panelClosedByUser(const QString& pluginId, const QString& panelId);
 
+ protected:
+  void showEvent(QShowEvent* event) override;
+
  private slots:
   /** @brief Handles user tab close clicks on `#pluginReportTabWidget`. */
   void onTabCloseRequested(int index);
 
  private:
+  void ensureUiBuilt() const;
+  void buildUi();
+
   struct PanelEntry {
     QString pluginId;
     QString panelId;
@@ -100,6 +112,7 @@ class PluginReportDockWidget : public QDockWidget {
   static void populateKeyValueTable(QTableWidget* table, const QString& content);
   static void populateJsonTree(QTreeWidget* tree, const QString& content);
 
+  mutable bool m_uiBuilt = false;
   QWidget* m_container = nullptr;
   QTabWidget* m_tabWidget = nullptr;
   QHash<QString, PanelEntry> m_panelsById;

@@ -99,6 +99,9 @@ QStringList DocsetManager::defaultZealSearchPaths() const {
 void DocsetManager::loadDocsets() {
     m_activeDocsetPaths.clear();
 #ifdef GRIDLOCK_HAS_QT_SQL
+    if (!ensureDatabaseInitialized()) {
+        return;
+    }
     QSqlDatabase db = database();
     if (!db.isValid()) {
         return;
@@ -156,6 +159,9 @@ void DocsetManager::loadDocsets() {
 void DocsetManager::discoverAndLoadSystemDocsets() {
     m_activeDocsetPaths.clear();
 #ifdef GRIDLOCK_HAS_QT_SQL
+    if (!ensureDatabaseInitialized()) {
+        return;
+    }
     QSqlDatabase db = database();
     if (!db.isValid()) {
         return;

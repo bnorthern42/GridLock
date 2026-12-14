@@ -12,6 +12,11 @@
 #include "../pmpi/GridlockPmpiShm.h"
 #include "../../binary/ElfBinaryInspector.hpp"
 
+#include <QCoreApplication>
+#include <QDir>
+#include <QFileInfo>
+#include <QRegularExpression>
+
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
@@ -19,14 +24,10 @@
 #include <csignal>
 #include <cstring>
 #include <fcntl.h>
+#include <span>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
-
-#include <QCoreApplication>
-#include <QDir>
-#include <QFileInfo>
-#include <QRegularExpression>
 #include <utility>
 
 #ifndef GRIDLOCK_PMPI_BUILD_SO
@@ -214,6 +215,7 @@ QString MpiQueueAnalyzer::beginSharedMemorySession() {
                     .arg(::getuid()).arg(QCoreApplication::applicationPid()).arg(s_seq.fetch_add(1u));
   m_ownsShmPrefix = true;
   m_rankStates.clear();
+  m_datatypeRegistry.clear();
   m_cachedSnapshot = {};
   return m_shmPrefix;
 }
@@ -321,9 +323,11 @@ bool MpiQueueAnalyzer::ingestSharedMemorySession(const QString& shmPrefix, int m
   const QString clean = shmPrefix.trimmed();
   if (clean.isEmpty()) return false;
   const QString posixPrefix = clean.startsWith(QLatin1Char('/')) ? clean : (QLatin1Char('/') + clean);
+  const int rankCap = (std::clamp)(maxRanks, 1, static_cast<int>(GRIDLOCK_PMPI_MAX_WORLD_RANKS));
+  auto copyPtr = std::make_unique<gridlock_pmpi_rank_shm_t>();
   bool anyLoaded = false;
 
-  for (int r = 0; r < (std::max)(1, maxRanks); ++r) {
+  for (int r = 0; r < rankCap; ++r) {
     const QByteArray segName = QStringLiteral("%1_r%2").arg(posixPrefix).arg(r).toUtf8();
     const int fd = ::shm_open(segName.constData(), O_RDONLY, 0600);
     if (fd < 0) continue;
@@ -336,13 +340,12 @@ bool MpiQueueAnalyzer::ingestSharedMemorySession(const QString& shmPrefix, int m
     ::close(fd);
     if (mapped == MAP_FAILED) continue;
 
-    gridlock_pmpi_rank_shm_t copy = {};
     bool consistent = false;
     const auto* shmSeg = static_cast<const gridlock_pmpi_rank_shm_t*>(mapped);
     for (int attempt = 0; attempt < 4; ++attempt) {
       const uint32_t seq1 = __atomic_load_n(&shmSeg->seq, __ATOMIC_ACQUIRE);
       if ((seq1 & 1u) != 0u) continue;
-      std::memcpy(&copy, mapped, sizeof(copy));
+      std::memcpy(copyPtr.get(), mapped, sizeof(gridlock_pmpi_rank_shm_t));
       std::atomic_thread_fence(std::memory_order_acquire);
       const uint32_t seq2 = __atomic_load_n(&shmSeg->seq, __ATOMIC_ACQUIRE);
       if (seq1 == seq2) {
@@ -352,12 +355,15 @@ bool MpiQueueAnalyzer::ingestSharedMemorySession(const QString& shmPrefix, int m
     }
     ::munmap(mapped, sizeof(gridlock_pmpi_rank_shm_t));
     if (!consistent) continue;
+    const gridlock_pmpi_rank_shm_t& copy = *copyPtr;
     if (copy.magic != GRIDLOCK_PMPI_SHM_MAGIC || copy.version != GRIDLOCK_PMPI_SHM_VERSION) continue;
     anyLoaded = true;
 
     PerRankQueueState state;
     state.finalizingFlagged = (copy.in_finalize != 0u);
-    const uint32_t limit = std::min<uint32_t>(copy.slot_count, GRIDLOCK_PMPI_MAX_SLOTS);
+    m_datatypeRegistry.ingestRankShmDtypes(r, copy);
+    m_rmaTracker.ingestRankShm(r, copy);
+    const uint32_t limit = (std::min)(copy.slot_count, static_cast<uint32_t>(GRIDLOCK_PMPI_MAX_SLOTS));
     const auto boundedUtf8 = [](const char* buf, size_t maxLen) {
       return QString::fromUtf8(buf, static_cast<qsizetype>(::strnlen(buf, maxLen)));
     };
@@ -385,6 +391,14 @@ bool MpiQueueAnalyzer::ingestSharedMemorySession(const QString& shmPrefix, int m
             r, s.peer, s.tag, s.bytes, comm, s.request_ptr, file, line, prim);
         qe.callsitePc = s.caller_pc;
         qe.callsiteFunc = func;
+        qe.datatypeSignature = boundedUtf8(s.datatype_sig_utf8, sizeof(s.datatype_sig_utf8));
+        qe.elementCount = s.elem_count;
+        const uint32_t plen = (std::min)(s.preview_len, static_cast<uint32_t>(GRIDLOCK_PMPI_PREVIEW_BYTES));
+        if (plen > 0u) {
+          qe.payloadPreview = m_datatypeRegistry.decodeLeadingElements(
+              r, s.datatype_handle, qe.datatypeSignature, qe.elementCount,
+              std::span<const uint8_t>(s.preview_bytes, plen));
+        }
         if (isSend) state.explicitActiveSends.push_back(std::move(qe));
         else state.explicitPostedRecvs.push_back(std::move(qe));
       }
@@ -414,6 +428,30 @@ bool MpiQueueAnalyzer::ingestSharedMemorySession(const QString& shmPrefix, int m
           state.activeRequests.insert(req.requestPtr, std::move(req));
         }
       }
+    }
+    const uint32_t collLimit = (std::min)(copy.coll_count, static_cast<uint32_t>(GRIDLOCK_PMPI_MAX_COLLECTIVES));
+    for (uint32_t ci = 0u; ci < collLimit; ++ci) {
+      const auto& c = copy.collectives[ci];
+      if (c.active == 0u) continue;
+      mpi::MpiCollectiveCallRecord rec;
+      rec.rank = r;
+      rec.communicator = c.comm_utf8[0] ? boundedUtf8(c.comm_utf8, sizeof(c.comm_utf8))
+                                        : QStringLiteral("MPI_COMM_WORLD");
+      rec.primitive = boundedUtf8(c.primitive_utf8, sizeof(c.primitive_utf8));
+      rec.opName = boundedUtf8(c.op_utf8, sizeof(c.op_utf8));
+      rec.datatypeSignature = boundedUtf8(c.dtype_sig_utf8, sizeof(c.dtype_sig_utf8));
+      rec.elementCount = c.elem_count;
+      rec.root = c.root;
+      rec.isNonBlocking = (c.is_nonblocking != 0u);
+      rec.seqOrder = c.seq_order;
+      rec.inPlaceFlags = c.in_place_flags;
+      rec.requestPtr = c.request_ptr;
+      rec.enterNs = c.enter_ns;
+      rec.callsiteFunction = boundedUtf8(c.func_utf8, sizeof(c.func_utf8));
+      const QString cMod = boundedUtf8(c.module_utf8, sizeof(c.module_utf8));
+      resolveCallsiteIfNeeded(cMod, c.elf_offset, c.caller_pc,
+                              rec.callsiteFile, rec.callsiteLine, rec.callsiteFunction);
+      state.collectiveCalls.push_back(std::move(rec));
     }
     m_rankStates[r] = std::move(state);
   }
@@ -592,6 +630,25 @@ void MpiQueueAnalyzer::markRankFinalizing(int rank) {
   recomputeAnalysis();
 }
 
+void MpiQueueAnalyzer::recordCollectiveCall(const mpi::MpiCollectiveCallRecord& call) {
+  if (call.rank < 0) return;
+  m_rankStates[call.rank].collectiveCalls.push_back(call);
+  recomputeAnalysis();
+}
+
+void MpiQueueAnalyzer::setRankCollectiveCalls(int rank,
+                                              const QVector<mpi::MpiCollectiveCallRecord>& calls) {
+  auto& dst = m_rankStates[rank].collectiveCalls;
+  dst.clear();
+  dst.reserve(calls.size());
+  for (const auto& src : calls) {
+    auto copy = src;
+    copy.rank = rank;
+    dst.push_back(std::move(copy));
+  }
+  recomputeAnalysis();
+}
+
 void MpiQueueAnalyzer::recomputeAnalysis() {
   MpiQueueSnapshot snap;
   for (auto it = m_rankStates.constBegin(); it != m_rankStates.constEnd(); ++it) {
@@ -600,17 +657,41 @@ void MpiQueueAnalyzer::recomputeAnalysis() {
     for (const auto& as : it.value().explicitActiveSends) snap.activeSends.push_back(as);
   }
 
-  for (const auto& send : snap.activeSends) {
+  for (qsizetype si = 0; si < snap.activeSends.size(); ++si) {
+    auto& send = snap.activeSends[si];
     if (send.peer < 0 || !m_rankStates.contains(send.peer)) continue;
-    bool exactPostedFound = false;
-    for (const auto& pr : snap.postedReceives) {
+    int matchedPostedIdx = -1;
+    for (int pi = 0; pi < snap.postedReceives.size(); ++pi) {
+      const auto& pr = snap.postedReceives[pi];
       if (pr.rank == send.peer && peerMatchesPosted(pr.peer, send.rank) &&
           tagMatchesPosted(pr.tag, send.tag) && sameComm(pr.comm, send.comm)) {
-        exactPostedFound = true;
+        matchedPostedIdx = pi;
         break;
       }
     }
-    if (exactPostedFound) continue;
+    if (matchedPostedIdx >= 0) {
+      auto& pr = snap.postedReceives[matchedPostedIdx];
+      QString mismatchReason;
+      if (!mpi::MpiDatatypeRegistry::signaturesCompatible(
+              send.datatypeSignature, send.elementCount,
+              pr.datatypeSignature, pr.elementCount,
+              /*exactCount=*/false, &mismatchReason)) {
+        send.hasIssue = true;
+        send.status = QStringLiteral("DATATYPE MISMATCH");
+        pr.hasIssue = true;
+        pr.status = QStringLiteral("DATATYPE MISMATCH");
+        snap.diagnostics.push_back({MpiQueueDiagnosticKind::DatatypeMismatch, pr.rank, send.rank,
+                                    pr.tag, send.tag,
+                                    pr.requestPtr != 0ULL ? pr.requestPtr : send.requestPtr,
+                                    !pr.callsiteFile.isEmpty() ? pr.callsiteFile : send.callsiteFile,
+                                    pr.callsiteLine > 0 ? pr.callsiteLine : send.callsiteLine,
+                                    pr.callsitePc != 0ULL ? pr.callsitePc : send.callsitePc,
+                                    QStringLiteral("DATATYPE MISMATCH"),
+                                    QStringLiteral("Datatype Mismatch R%1 -> R%2 (tag=%3): %4")
+                                        .arg(send.rank).arg(pr.rank).arg(send.tag).arg(mismatchReason)});
+      }
+      continue;
+    }
     bool alreadyUnexpected = false;
     for (const auto& ux : snap.unexpectedMessages) {
       if (ux.rank == send.peer && ux.peer == send.rank && ux.tag == send.tag && sameComm(ux.comm, send.comm)) {
@@ -624,6 +705,9 @@ void MpiQueueAnalyzer::recomputeAnalysis() {
                                                  send.callsiteFile, send.callsiteLine);
       synth.callsitePc = send.callsitePc;
       synth.callsiteFunc = send.callsiteFunc;
+      synth.datatypeSignature = send.datatypeSignature;
+      synth.elementCount = send.elementCount;
+      synth.payloadPreview = send.payloadPreview;
       snap.unexpectedMessages.push_back(std::move(synth));
     }
   }
@@ -649,7 +733,28 @@ void MpiQueueAnalyzer::recomputeAnalysis() {
     }
 
     if (exactIdx >= 0) {
-      ux.status = QStringLiteral("MATCHABLE");
+      auto& pr = snap.postedReceives[exactIdx];
+      QString mismatchReason;
+      if (!mpi::MpiDatatypeRegistry::signaturesCompatible(
+              ux.datatypeSignature, ux.elementCount,
+              pr.datatypeSignature, pr.elementCount,
+              /*exactCount=*/false, &mismatchReason)) {
+        ux.hasIssue = true;
+        ux.status = QStringLiteral("DATATYPE MISMATCH");
+        pr.hasIssue = true;
+        pr.status = QStringLiteral("DATATYPE MISMATCH");
+        snap.diagnostics.push_back({MpiQueueDiagnosticKind::DatatypeMismatch, ux.rank, ux.peer,
+                                    pr.tag, ux.tag,
+                                    pr.requestPtr != 0ULL ? pr.requestPtr : ux.requestPtr,
+                                    !pr.callsiteFile.isEmpty() ? pr.callsiteFile : ux.callsiteFile,
+                                    pr.callsiteLine > 0 ? pr.callsiteLine : ux.callsiteLine,
+                                    pr.callsitePc != 0ULL ? pr.callsitePc : ux.callsitePc,
+                                    QStringLiteral("DATATYPE MISMATCH"),
+                                    QStringLiteral("Datatype Mismatch R%1 -> R%2 (tag=%3): %4")
+                                        .arg(ux.peer).arg(ux.rank).arg(ux.tag).arg(mismatchReason)});
+      } else {
+        ux.status = QStringLiteral("MATCHABLE");
+      }
       continue;
     }
     ux.hasIssue = true;
@@ -734,7 +839,25 @@ void MpiQueueAnalyzer::recomputeAnalysis() {
                                         .arg(req.peer).arg(req.tag).arg(req.formattedCallsite())});
       }
     }
+    for (const auto& coll : st.collectiveCalls) {
+      snap.collectiveCalls.push_back(coll);
+    }
   }
+
+  const mpi::MpiCollectiveValidationReport collReport =
+      mpi::MpiCollectiveValidator::validate(snap.collectiveCalls);
+  snap.collectiveFindings = collReport.findings;
+  snap.lateRank = collReport.lateRank;
+  for (const auto& f : snap.collectiveFindings) {
+    if (!f.isError) continue;
+    const int primaryRank = f.involvedRanks.isEmpty() ? 0 : f.involvedRanks.first();
+    snap.diagnostics.push_back({MpiQueueDiagnosticKind::CollectiveSemanticMismatch, primaryRank, -1,
+                                -1, -1, 0ULL, {}, 0, 0ULL,
+                                mpi::MpiCollectiveValidator::issueKindLabel(f.kind),
+                                f.summary});
+  }
+
+  snap.rmaReport = m_rmaTracker.buildReport();
 
   m_cachedSnapshot = std::move(snap);
   emit queuesUpdated();
@@ -748,6 +871,15 @@ MpiQueueSnapshot MpiQueueAnalyzer::snapshot(int rankFilter) const {
   for (const auto& e : m_cachedSnapshot.activeSends) if (e.rank == rankFilter) filtered.activeSends.push_back(e);
   for (const auto& r : m_cachedSnapshot.openRequests) if (r.rank == rankFilter) filtered.openRequests.push_back(r);
   for (const auto& d : m_cachedSnapshot.diagnostics) if (d.rank == rankFilter) filtered.diagnostics.push_back(d);
+  for (const auto& c : m_cachedSnapshot.collectiveCalls) if (c.rank == rankFilter) filtered.collectiveCalls.push_back(c);
+  for (const auto& f : m_cachedSnapshot.collectiveFindings) {
+    if (f.involvedRanks.isEmpty() || f.involvedRanks.contains(rankFilter)) {
+      filtered.collectiveFindings.push_back(f);
+    }
+  }
+  if (m_cachedSnapshot.lateRank.has_value() && m_cachedSnapshot.lateRank->rank == rankFilter) {
+    filtered.lateRank = m_cachedSnapshot.lateRank;
+  }
   return filtered;
 }
 
@@ -759,6 +891,8 @@ void MpiQueueAnalyzer::clear() {
   m_ownsShmPrefix = false;
   m_pendingMpirEvalTokens.clear();
   m_rankStates.clear();
+  m_datatypeRegistry.clear();
+  m_rmaTracker.clear();
   m_dwarfReaders.clear();
   m_callsiteCache.clear();
   m_cachedSnapshot = {};

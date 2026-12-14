@@ -48,6 +48,22 @@ struct CliOptions {
   QString sessionName;
   /// @brief Isolated configuration directory path when `--config-dir <path>` is set.
   QString configDir;
+  /// @brief True when `--batch` non-interactive verification mode is active.
+  bool batchMode = false;
+  /// @brief Batch execution timeout in seconds (`--timeout`, default `30`).
+  int timeoutSeconds = 30;
+  /// @brief EventPoint pipeline preset path (`--pipeline <eventpoints.toml>`).
+  QString pipelinePath;
+  /// @brief Enabled batch check domains (`deadlock`, `mpi`, `openmp`, `fp`, `leaks`).
+  QStringList checks;
+  /// @brief Batch report output format (`sarif`, `junit`, or `json`).
+  QString reportFormat = QStringLiteral("json");
+  /// @brief Batch report output file path (`--output <path>`), or empty/`"-"` for stdout.
+  QString outputPath;
+  /// @brief True when `--mcp-stdio` JSON-RPC MCP server mode is active.
+  bool mcpStdio = false;
+  /// @brief True when `--mcp-allow-write` explicitly opts into mutating MCP tools.
+  bool mcpAllowWrite = false;
   /// @brief Validation error detail populated when `CliParser::parse()` returns false.
   QString errorMessage;
 };
@@ -98,6 +114,22 @@ class CliParser {
   QString sessionName() const { return m_options.sessionName; }
   /// @brief Returns the isolated configuration directory from `--config-dir`.
   QString configDir() const { return m_options.configDir; }
+  /// @brief Returns true when `--batch` was passed.
+  bool isBatchMode() const;
+  /// @brief Returns the batch execution timeout in seconds (`--timeout`).
+  int batchTimeoutSeconds() const { return m_options.timeoutSeconds; }
+  /// @brief Returns the `--pipeline` TOML preset path, or empty if unset.
+  QString pipelinePath() const { return m_options.pipelinePath; }
+  /// @brief Returns the normalized `--checks` domain list.
+  QStringList batchChecks() const { return m_options.checks; }
+  /// @brief Returns the `--format` report format (`sarif`, `junit`, or `json`).
+  QString reportFormat() const { return m_options.reportFormat; }
+  /// @brief Returns the `--output` report path, or empty if unset.
+  QString outputPath() const { return m_options.outputPath; }
+  /// @brief Returns true when `--mcp-stdio` was passed.
+  bool isMcpStdio() const;
+  /// @brief Returns true when `--mcp-allow-write` was passed.
+  bool isMcpAllowWrite() const;
   /// @brief Returns the last validation error message recorded by `parse()`.
   QString errorMessage() const { return m_options.errorMessage; }
 
@@ -125,7 +157,10 @@ class CliParser {
   QCommandLineParser& getParser();
 
  private:
-  bool syncAndValidateOptions(const QStringList& explicitProgramArgs, bool hadArgSeparator);
+  bool syncAndValidateOptions(const QStringList& explicitProgramArgs,
+                              bool hadArgSeparator,
+                              const QString& batchArgsRaw,
+                              bool hasBatchArgs);
 
   QCommandLineParser m_parser;
   QCommandLineOption m_testModeOption;
@@ -142,6 +177,16 @@ class CliParser {
   QCommandLineOption m_coreOption;
   QCommandLineOption m_sessionOption;
   QCommandLineOption m_configDirOption;
+  QCommandLineOption m_batchOption;
+  QCommandLineOption m_targetOption;
+  QCommandLineOption m_argsValueOption;
+  QCommandLineOption m_timeoutOption;
+  QCommandLineOption m_pipelineOption;
+  QCommandLineOption m_checksOption;
+  QCommandLineOption m_formatOption;
+  QCommandLineOption m_outputOption;
+  QCommandLineOption m_mcpStdioOption;
+  QCommandLineOption m_mcpAllowWriteOption;
   CliOptions m_options;
 };
 

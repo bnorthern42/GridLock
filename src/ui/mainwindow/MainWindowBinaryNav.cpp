@@ -18,6 +18,7 @@
 
 #include <QAction>
 #include <QEvent>
+#include <QFileInfo>
 #include <QFocusEvent>
 #include <QFontMetrics>
 #include <QHelpEvent>
@@ -193,13 +194,13 @@ protected:
         const int n = static_cast<int>(m_segments.size());
         if (n <= 0) { QWidget::keyPressEvent(ev); return; }
         if (ev->key() == Qt::Key_Left) {
-            setFocusedSegment((std::max(0, m_focusedIndex) + n - 1) % n);
+            setFocusedSegment(((std::max)(0, m_focusedIndex) + n - 1) % n);
             update();
             ev->accept();
             return;
         }
         if (ev->key() == Qt::Key_Right) {
-            setFocusedSegment((std::max(0, m_focusedIndex) + 1) % n);
+            setFocusedSegment(((std::max)(0, m_focusedIndex) + 1) % n);
             update();
             ev->accept();
             return;
@@ -524,6 +525,7 @@ bool MainWindow::seekToAddressOrExpression(const QString& expr) {
 void MainWindow::enableDecompilerFallback(bool enabled) {
     m_forceDecompilerFallback = enabled;
     m_showingDecompilerFallback = enabled;
+    if (enabled) (void)ensureDisassemblyView();
     if (m_disassemblyView) m_disassemblyView->setSplitGraphDecompilerMode(enabled);
 }
 
@@ -557,10 +559,10 @@ void MainWindow::syncDisassemblySplitLayout() {
 
     const Qt::Orientation ori = effectiveDisassemblySplitOrientation();
     if (m_editorTabManager) m_editorTabManager->setVisible(true);
-    if (m_disassemblyView) {
-        m_disassemblyView->setMinimumWidth(120);
-        m_disassemblyView->setMinimumHeight(120);
-        m_disassemblyView->setVisible(true);
+    if (DisassemblyView* dv = ensureDisassemblyView()) {
+        dv->setMinimumWidth(120);
+        dv->setMinimumHeight(120);
+        dv->setVisible(true);
     }
     if (masterSplitter) {
         const bool oriChanged = (masterSplitter->orientation() != ori);
@@ -746,6 +748,123 @@ QByteArray MainWindow::synthesizeMemoryWindow(uint64_t addr, int length) const {
         result[i] = static_cast<char>((addr + static_cast<uint64_t>(i)) & 0xff);
     }
     return result;
+}
+
+void MainWindow::onDisassemblyAddressBreakpointToggled(uint64_t address, bool isSet) {
+    if (address == 0ULL) return;
+    if (isSet) m_addressBreakpoints.insert(address);
+    else m_addressBreakpoints.remove(address);
+    if (m_disassemblyView) m_disassemblyView->setBreakpointAddress(address, isSet);
+    if (m_coordinator) m_coordinator->setAddressBreakpoint(address, isSet);
+
+    if (m_elfInspector && m_elfInspector->isValid()) {
+        const auto loc = m_elfInspector->addressToSourceLocation(address);
+        if (loc.isValid()) {
+            const QString base = QFileInfo(loc.filePath).fileName();
+            auto syncView = [&](SourceCodeView* v) {
+                if (!v || v->currentFile().isEmpty()) return;
+                const QString vAbs = QFileInfo(v->currentFile()).absoluteFilePath();
+                if (vAbs == QFileInfo(loc.filePath).absoluteFilePath() ||
+                    QFileInfo(vAbs).fileName().compare(base, Qt::CaseInsensitive) == 0) {
+                    (void)v->setBreakpointQuietly(loc.line, isSet, false);
+                    const QString locKey = QStringLiteral("%1:%2").arg(vAbs).arg(loc.line);
+                    if (isSet) {
+                        m_persistentBreakpoints[vAbs].insert(loc.line);
+                        m_resolvedBpAddrByLoc.insert(locKey, address);
+                    } else {
+                        m_persistentBreakpoints[vAbs].remove(loc.line);
+                        m_resolvedBpAddrByLoc.remove(locKey);
+                    }
+                }
+            };
+            if (m_editorTabManager) {
+                for (SourceCodeView* v : m_editorTabManager->openViews()) syncView(v);
+            } else {
+                syncView(sourceCodeView());
+            }
+            refreshBreakpointsDock();
+        }
+    }
+}
+
+void MainWindow::onBackendBreakpointResolved(const ResolvedBreakpointInfo& info) {
+    if (m_isClosing || m_isShuttingDown) return;
+
+    const QString targetFile = !info.resolvedFile.isEmpty() ? info.resolvedFile : info.requestedFile;
+    const QString targetBase = QFileInfo(targetFile).fileName();
+    const bool lineSlid = (info.requestedLine > 0 && info.resolvedLine > 0 &&
+                           info.requestedLine != info.resolvedLine);
+
+    if (info.resolvedAddress != 0ULL) {
+        if (m_disassemblyView) {
+            if (lineSlid && !targetFile.isEmpty()) {
+                const QString oldKey = QStringLiteral("%1:%2")
+                                           .arg(QFileInfo(targetFile).absoluteFilePath())
+                                           .arg(info.requestedLine);
+                if (const uint64_t staleAddr = m_resolvedBpAddrByLoc.take(oldKey);
+                    staleAddr != 0ULL && staleAddr != info.resolvedAddress &&
+                    !m_addressBreakpoints.contains(staleAddr)) {
+                    m_disassemblyView->setBreakpointAddress(staleAddr, false);
+                }
+            }
+            m_disassemblyView->setBreakpointAddress(info.resolvedAddress, true);
+        }
+    }
+
+    if (targetFile.isEmpty() || info.resolvedLine <= 0) return;
+
+    const QString resolvedAbs = QFileInfo(targetFile).absoluteFilePath();
+    if (info.resolvedAddress != 0ULL) {
+        m_resolvedBpAddrByLoc.insert(QStringLiteral("%1:%2").arg(resolvedAbs).arg(info.resolvedLine),
+                                     info.resolvedAddress);
+    }
+
+    if (lineSlid) {
+        auto relocateInView = [&](SourceCodeView* v) {
+            if (!v || v->currentFile().isEmpty()) return;
+            const QString vAbs = QFileInfo(v->currentFile()).absoluteFilePath();
+            const bool fileMatch = (vAbs == resolvedAbs) ||
+                                   (!info.requestedFile.isEmpty() &&
+                                    vAbs == QFileInfo(info.requestedFile).absoluteFilePath()) ||
+                                   (!targetBase.isEmpty() &&
+                                    QFileInfo(vAbs).fileName().compare(targetBase, Qt::CaseInsensitive) == 0);
+            if (!fileMatch) return;
+            if (v->relocateBreakpointQuietly(info.requestedLine, info.resolvedLine, true)) {
+                m_persistentBreakpoints[vAbs].remove(info.requestedLine);
+                m_persistentBreakpoints[vAbs].insert(info.resolvedLine);
+                if (m_breakpointRankMeta[vAbs].contains(info.requestedLine)) {
+                    const auto meta = m_breakpointRankMeta[vAbs].take(info.requestedLine);
+                    m_breakpointRankMeta[vAbs].insert(info.resolvedLine, meta);
+                }
+                if (info.resolvedAddress != 0ULL) {
+                    m_resolvedBpAddrByLoc.insert(QStringLiteral("%1:%2").arg(vAbs).arg(info.resolvedLine),
+                                                 info.resolvedAddress);
+                }
+            }
+        };
+        if (m_editorTabManager) {
+            for (SourceCodeView* v : m_editorTabManager->openViews()) relocateInView(v);
+        } else {
+            relocateInView(sourceCodeView());
+        }
+        gridlock::core::ConfigManager::instance().saveBreakpoints(m_persistentBreakpoints);
+        persistBreakpointMetadataToConfig();
+        refreshBreakpointsDock();
+    } else if (info.isAddressBreakpoint) {
+        auto syncAddrView = [&](SourceCodeView* v) {
+            if (!v || v->currentFile().isEmpty()) return;
+            const QString vAbs = QFileInfo(v->currentFile()).absoluteFilePath();
+            if (vAbs == resolvedAbs ||
+                (!targetBase.isEmpty() && QFileInfo(vAbs).fileName().compare(targetBase, Qt::CaseInsensitive) == 0)) {
+                (void)v->setBreakpointQuietly(info.resolvedLine, true, false);
+            }
+        };
+        if (m_editorTabManager) {
+            for (SourceCodeView* v : m_editorTabManager->openViews()) syncAddrView(v);
+        } else {
+            syncAddrView(sourceCodeView());
+        }
+    }
 }
 
 }  // namespace gridlock::ui

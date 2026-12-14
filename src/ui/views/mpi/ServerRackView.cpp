@@ -8,6 +8,7 @@
  */
 
 #include "ServerRackView.hpp"
+#include "../../../core/mpi/MpiLimits.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../../core/plugins/PluginHostBridge.hpp"
 #include <memory>
@@ -152,16 +153,36 @@ public:
         painter->setFont(badgeFont);
         painter->drawText(badgeRect, Qt::AlignCenter, badgeText);
 
-        // Bottom row: Program counter instruction pointer address (elided to fit card width)
+        // Bottom row: Program counter (or NUMA/L3/PCIe topology affinity badge when Topology Overlay is active)
         QFont pcFont = gridlock::core::ThemeManager::codeFont();
         pcFont.setPointSizeF((std::max)(8.0, pcFont.pointSizeF() - 1.5));
         painter->setFont(pcFont);
-        painter->setPen(isIdleOrExited ? QColor(pal.mutedTextHex)
-                                       : (isDeadlock ? QColor(pal.errorHex)
-                                                     : (isFinalizing ? ledColor
-                                                                     : (pal.isDark ? QColor(pal.successHex) : QColor(pal.accentHex)))));
+
+        QString bottomText = pcStr;
+        QColor bottomColor = isIdleOrExited
+                                 ? QColor(pal.mutedTextHex)
+                                 : (isDeadlock ? QColor(pal.errorHex)
+                                               : (isFinalizing ? ledColor
+                                                               : (pal.isDark ? QColor(pal.successHex) : QColor(pal.accentHex))));
+        if (m_view && m_view->isTopologyOverlayEnabled()) {
+            if (const auto topoBinding = m_view->topologyBindingForRank(rankId); topoBinding.has_value()) {
+                static const QColor kNumaColors[4] = {
+                    QColor("#38bdf8"), QColor("#a78bfa"), QColor("#34d399"), QColor("#fb923c")};
+                const bool hasTopoWarn = topoBinding->oversubscribed || topoBinding->crossSocketSplit ||
+                                         topoBinding->remoteNumaMemory || topoBinding->remotePcieRoot;
+                const QColor stripeColor = hasTopoWarn
+                                               ? QColor(topoBinding->oversubscribed ? pal.errorHex : pal.warningHex)
+                                               : kNumaColors[(std::max)(0, topoBinding->numaNodeId) % 4];
+                painter->fillRect(QRect(rect.left() + 1, rect.top() + 2, 3, rect.height() - 4), stripeColor);
+                bottomText = topoBinding->warningBadge.isEmpty()
+                                 ? topoBinding->badgeText
+                                 : QStringLiteral("%1 · %2").arg(topoBinding->warningBadge, topoBinding->badgeText);
+                bottomColor = hasTopoWarn ? stripeColor : QColor(pal.textHex);
+            }
+        }
+        painter->setPen(bottomColor);
         const QRect pcRect(rect.left() + 6, rect.bottom() - QFontMetrics(pcFont).height() - 2, rect.width() - 12, QFontMetrics(pcFont).height() + 2);
-        const QString elidedPc = QFontMetrics(pcFont).elidedText(pcStr, Qt::ElideMiddle, pcRect.width());
+        const QString elidedPc = QFontMetrics(pcFont).elidedText(bottomText, Qt::ElideMiddle, pcRect.width());
         painter->drawText(pcRect, Qt::AlignLeft | Qt::AlignVCenter, elidedPc);
 
         painter->restore();
@@ -297,7 +318,7 @@ void ServerRackView::resetRanks(int count) {
  * @param configuredRanks Number of configured MPI ranks (-np).
  */
 void ServerRackView::setSessionIdle(int configuredRanks) {
-    const int n = (std::max)(1, configuredRanks);
+    const int n = (std::clamp)(configuredRanks, 1, gridlock::core::mpi::kMaxMpiRanks);
     QList<RankState> idleRanks;
     idleRanks.reserve(n);
     for (int i = 0; i < n; ++i) {
@@ -402,6 +423,10 @@ void ServerRackView::updateRankState(int rank, const RankState& state) {
         auto* item = new QListWidgetItem(this);
         item->setData(Qt::UserRole, idx);
         item->setData(Qt::UserRole + 1, QVariant::fromValue(m_states[idx]));
+        const bool phStateOk = stateMatchesFilter(m_states[idx].stateString(), m_stateFilter);
+        const bool phSubsetOk = !m_hasRankSubsetFilter || m_rankSubsetFilter.contains(idx);
+        const bool phCommOk = !m_hasCommFilter || m_commRankFilter.contains(idx);
+        item->setHidden(!(phStateOk && phSubsetOk && phCommOk));
         addItem(item);
     }
     const uint64_t newPc = extractPcFromState(rank, normalized);
@@ -417,7 +442,18 @@ void ServerRackView::updateRankState(int rank, const RankState& state) {
         item->setData(Qt::UserRole + 1, QVariant::fromValue(normalized));
         const bool stateOk = stateMatchesFilter(normalized.stateString(), m_stateFilter);
         const bool subsetOk = !m_hasRankSubsetFilter || m_rankSubsetFilter.contains(rank);
-        item->setHidden(!(stateOk && subsetOk));
+        const bool commOk = !m_hasCommFilter || m_commRankFilter.contains(rank);
+        item->setHidden(!(stateOk && subsetOk && commOk));
+        const QString pc = normalized.registers.value(16);
+        QString commNote;
+        if (m_hasCommFilter && m_commSubRankByWorldRank.contains(rank)) {
+            commNote = QStringLiteral("\nSub-comm rank: %1").arg(m_commSubRankByWorldRank.value(rank));
+        }
+        item->setToolTip(QStringLiteral("Rank %1 (%2)%3%4")
+                             .arg(rank)
+                             .arg(badgeTextForState(normalized.stateString()))
+                             .arg(pc.isEmpty() ? QString() : QStringLiteral("\nPC: %1").arg(pc))
+                             .arg(commNote));
         doItemsLayout();
         viewport()->update();
         update();
@@ -591,6 +627,36 @@ void ServerRackView::clearRankSubsetFilter() {
     applyStateFilter();
 }
 
+void ServerRackView::setCommunicatorFilter(const std::optional<gridlock::core::mpi::MpiCommunicatorInfo>& comm) {
+    if (!comm.has_value() || comm->id.isEmpty() || comm->id == QLatin1String("MPI_COMM_WORLD")) {
+        clearCommunicatorFilter();
+        return;
+    }
+    m_hasCommFilter = true;
+    m_activeCommId = comm->id;
+    m_commRankFilter = comm->worldRankSet();
+    m_commSubRankByWorldRank = comm->subRankByWorldRank;
+    applyStateFilter();
+}
+
+void ServerRackView::clearCommunicatorFilter() {
+    if (!m_hasCommFilter && m_activeCommId.isEmpty()) return;
+    m_hasCommFilter = false;
+    m_activeCommId.clear();
+    m_commRankFilter.clear();
+    m_commSubRankByWorldRank.clear();
+    applyStateFilter();
+}
+
+QHash<int, QString> ServerRackView::rankStateStrings() const {
+    QHash<int, QString> out;
+    out.reserve(static_cast<qsizetype>(m_states.size()));
+    for (const auto& kv : m_states) {
+        out.insert(kv.first, kv.second.stateString());
+    }
+    return out;
+}
+
 void ServerRackView::applyStateFilter() {
     for (int i = 0; i < count(); ++i) {
         if (QListWidgetItem* it = item(i)) {
@@ -598,12 +664,18 @@ void ServerRackView::applyStateFilter() {
             const RankState st = it->data(Qt::UserRole + 1).value<RankState>();
             const bool stateOk = stateMatchesFilter(st.stateString(), m_stateFilter);
             const bool subsetOk = !m_hasRankSubsetFilter || m_rankSubsetFilter.contains(rankId);
-            it->setHidden(!(stateOk && subsetOk));
+            const bool commOk = !m_hasCommFilter || m_commRankFilter.contains(rankId);
+            it->setHidden(!(stateOk && subsetOk && commOk));
             const QString pc = st.registers.value(16);
-            it->setToolTip(QStringLiteral("Rank %1 (%2)%3")
+            QString commNote;
+            if (m_hasCommFilter && m_commSubRankByWorldRank.contains(rankId)) {
+                commNote = QStringLiteral("\nSub-comm rank: %1").arg(m_commSubRankByWorldRank.value(rankId));
+            }
+            it->setToolTip(QStringLiteral("Rank %1 (%2)%3%4")
                                .arg(rankId)
                                .arg(badgeTextForState(st.stateString()))
-                               .arg(pc.isEmpty() ? QString() : QStringLiteral("\nPC: %1").arg(pc)));
+                               .arg(pc.isEmpty() ? QString() : QStringLiteral("\nPC: %1").arg(pc))
+                               .arg(commNote));
         }
     }
     doItemsLayout();
@@ -776,6 +848,43 @@ void ServerRackView::reloadStyle() {
         viewport()->setStyleSheet(QStringLiteral("background-color: %1; border: none;").arg(pal.canvasHex));
     }
     update();
+}
+
+void ServerRackView::setTopologyOverlayEnabled(bool enabled) {
+    if (m_topologyOverlayEnabled == enabled) return;
+    m_topologyOverlayEnabled = enabled;
+    if (viewport()) viewport()->update();
+}
+
+void ServerRackView::setTopologyBindings(const gridlock::core::hpc::TopologyBindingAudit& audit) {
+    m_topologyBindings.clear();
+    m_topologySummary = audit.summaryText;
+    for (const auto& b : audit.bindings) {
+        if (b.entityId >= 0 && b.entityId < 256) {
+            m_topologyBindings.insert(b.entityId, b);
+        }
+    }
+    for (int i = 0; i < count(); ++i) {
+        if (auto* it = item(i)) {
+            const int r = it->data(Qt::UserRole).toInt();
+            if (m_topologyBindings.contains(r)) {
+                const auto& b = m_topologyBindings[r];
+                QString tip = it->toolTip();
+                if (!b.detailTooltip.isEmpty()) {
+                    if (!tip.isEmpty()) tip += QStringLiteral("\n\n");
+                    tip += b.detailTooltip;
+                    it->setToolTip(tip);
+                }
+            }
+        }
+    }
+    if (viewport()) viewport()->update();
+}
+
+std::optional<gridlock::core::hpc::TopologyEntityBinding> ServerRackView::topologyBindingForRank(
+    int rankId) const {
+    if (!m_topologyBindings.contains(rankId)) return std::nullopt;
+    return m_topologyBindings.value(rankId);
 }
 
 }  // namespace gridlock::ui

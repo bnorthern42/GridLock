@@ -10,6 +10,7 @@
 #include "MainWindow.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/ExecutionControlDock.hpp"
+#include "../../core/analyzers/FloatingPointDiagnostics.hpp"
 #include "../../core/utils/BufferRecoveryJournal.hpp"
 
 #include <memory>
@@ -61,8 +62,10 @@
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/ShortcutManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
+#include "../../core/mcp/McpServerHost.hpp"
 #include "../../core/plugins/loader/PluginManager.hpp"
 #include "../../core/lsp/ClangdLspClient.hpp"
+#include "../../core/lsp/FortlsLspClient.hpp"
 #include "../../core/binary/ElfBinaryInspector.hpp"
 #include "../EditorTabManager.hpp"
 #include "../docks/SymbolsDockWidget.hpp"
@@ -85,6 +88,7 @@
 #include "../views/editor/SourceCodeView.hpp"
 #include "../widgets/mpi/DifferentialGrid.hpp"
 #include "../widgets/ExpressionEvaluatorWidget.hpp"
+#include "../widgets/LazyWidgetHost.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
 #include "../widgets/mpi/MpiNetworkLogWidget.hpp"
 #include "../widgets/explorer/ProjectExplorerWidget.hpp"
@@ -102,16 +106,16 @@ void MainWindow::loadPreviewFixture() {
     m_useRealBinaryTarget = false;
     if (m_workspacePerspective == WorkspacePerspective::Source) setWorkspacePerspective(QStringLiteral("Code"));
     syncRankCountChrome(8);
-    if (m_symbolsDockWidget) {
-        m_symbolsDockWidget->seedDefaultSymbols();
-        m_symbolsDockWidget->seedDefaultStrings();
+    if (SymbolsDockWidget* symDock = ensureSymbolsDockWidget()) {
+        symDock->seedDefaultSymbols();
+        symDock->seedDefaultStrings();
     }
-    if (m_disassemblyView) m_disassemblyView->loadSampleDisassembly();
-    if (m_registerView) m_registerView->seedPreviewRegisters();
-    if (m_mpiDiagnosticsWidget) m_mpiDiagnosticsWidget->populateDefaultRankTelemetry();
-    if (m_memView) {
+    if (DisassemblyView* dv = ensureDisassemblyView()) dv->loadSampleDisassembly();
+    if (RegisterView* rv = ensureRegisterView()) rv->seedPreviewRegisters();
+    if (MpiDiagnosticsWidget* mpi = ensureMpiDiagnosticsWidget()) mpi->populateDefaultRankTelemetry();
+    if (MemView* mv = ensureMemView()) {
         if (const QByteArray pm = synthesizeMemoryWindow(0x00401120ULL, 256); !pm.isEmpty()) {
-            m_memView->setMemoryData(QStringLiteral("0x00401120"), pm);
+            mv->setMemoryData(QStringLiteral("0x00401120"), pm);
         }
     }
     QList<RankState> fixtureRanks;
@@ -126,8 +130,8 @@ void MainWindow::loadPreviewFixture() {
         fixtureRanks.append(st);
         m_latestStates[i] = st;
     }
-    if (m_serverRackView) {
-        m_serverRackView->updateRanks(fixtureRanks);
+    if (ServerRackView* rack = ensureServerRackView()) {
+        rack->updateRanks(fixtureRanks);
     } else if (m_disassemblyView) {
         QHash<int, uint64_t> pcs{{0, 0x00401120ULL}, {1, 0x00401155ULL}};
         for (int i = 2; i < 8; ++i) pcs.insert(i, 0x00401157ULL);
@@ -276,9 +280,15 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
         }
         bindCallStackCoordinatorRoutes();
         bindConsoleAndWatchpointRoutes();
+        connect(m_coordinator, &IBackendCoordinator::breakpointResolved,
+                this, &MainWindow::onBackendBreakpointResolved, Qt::UniqueConnection);
         m_deadlockAnalyzer = new gridlock::core::DeadlockAnalyzer(m_coordinator, this);
         m_collectiveAnalyzer = new gridlock::core::MpiCollectiveAnalyzer(m_coordinator, this);
         bindMpiQueueRoutes();
+        if (m_mcpServerHost && m_mcpServerHost->isSseRunning()) {
+            m_mcpServerHost->setCoordinator(m_coordinator);
+            m_mcpServerHost->setAnalyzers(m_deadlockAnalyzer, m_collectiveAnalyzer, m_queueAnalyzer);
+        }
         if (m_pluginManager && m_pluginManager->hostBridge()) {
             m_pluginManager->hostBridge()->setCollectiveAnalyzer(m_collectiveAnalyzer);
         }
@@ -298,7 +308,10 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                     }
                     if (self->m_rackCollectiveWidget) {
                         self->m_rackCollectiveWidget->updateGroups(groups, mismatch);
-                        self->m_rackCollectiveWidget->setVisible(!groups.isEmpty());
+                        self->m_rackCollectiveWidget->setVisible(
+                            !groups.isEmpty() ||
+                            self->m_rackCollectiveWidget->semanticFindingCount() > 0 ||
+                            self->m_rackCollectiveWidget->lateRankId() >= 0);
                     }
                     if (mismatch) {
                         if (auto* rackDock = self->findChild<QDockWidget*>(QStringLiteral("ServerRackDock"));
@@ -308,9 +321,14 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                     }
                 });
         if (m_mpiDiagnosticsWidget) {
-            connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::deadlockDetected, m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onDeadlockDetected);
-            connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankCleared, m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onRankCleared);
-            connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankFinalizingDetected, m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onRankFinalizing);
+            connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::deadlockDetected, m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onDeadlockDetected, Qt::UniqueConnection);
+            connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankCleared, m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onRankCleared, Qt::UniqueConnection);
+            connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankFinalizingDetected, m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onRankFinalizing, Qt::UniqueConnection);
+        } else {
+            connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::deadlockDetected, this, [self](const gridlock::core::DeadlockInfo& info) {
+                if (!self || self->m_isShuttingDown || self->m_isClosing || self->m_mpiDiagnosticsWidget) return;
+                if (MpiDiagnosticsWidget* mpi = self->ensureMpiDiagnosticsWidget()) mpi->onDeadlockDetected(info);
+            });
         }
         connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankFinalizingDetected, this,
                 [self](int rankId, const QString& primitive, const QString& file, int line) {
@@ -402,7 +420,9 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                             (void)gridlock::core::execution::HitHistoryStore::instance().append(std::move(rec));
                             hitAny = true;
                         }
-                        if (hitAny && self->m_executionControlDock) self->m_executionControlDock->refreshFromRegistry();
+                        if (hitAny && self->m_executionControlDock && self->m_executionControlDock->isUiBuilt()) {
+                            self->m_executionControlDock->refreshFromRegistry();
+                        }
                     }
                     if (rankId == self->m_focusedRank && pc != 0ULL) {
                         if (gridlock::mi::isMissingSourceFile(file)) {
@@ -439,7 +459,31 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                 if (!self || self->m_isShuttingDown || self->m_isClosing) return;
                 if (output.contains("reason=\"signal-received\"") && output.contains("signal-name=\"SIGFPE\"")) {
                     self->setFocusedRank(rankId);
-                    if (self->networkLog()) self->networkLog()->appendError(QString("SIGFPE (Floating-Point Exception) detected on Rank %1!\n").arg(rankId));
+                    const auto arch = self->m_registerView ? self->m_registerView->effectiveArchitecture() : core::hpc::CpuArch::X86_64;
+                    const auto ordered = self->m_registerView ? self->m_registerView->orderedRegisters() : QList<std::pair<QString, QString>>{};
+                    std::optional<uint64_t> statusVal = std::nullopt;
+                    for (const auto& [rn, rv] : ordered) {
+                        const QString low = rn.trimmed().toLower();
+                        if (low == QLatin1String("mxcsr") || low == QLatin1String("fpcr")) {
+                            uint64_t parsed = 0ULL;
+                            if (core::hpc::RegisterCatalog::parseScalarValue(rv, &parsed)) statusVal = parsed;
+                            break;
+                        }
+                    }
+                    const auto report = core::analyzers::FloatingPointDiagnostics::parseSigfpeStop(rankId, output, statusVal, arch, ordered);
+                    if (!report.filePath.isEmpty() && report.lineNumber > 0) {
+                        (void)self->openFileAtLine(report.filePath, report.lineNumber);
+                    }
+                    if (report.faultingLane.has_value() && self->m_registerView) {
+                        self->m_registerView->highlightFaultingSimdLane(
+                            report.faultingLane->registerName, report.faultingLane->laneIndex, report.exceptionSummary);
+                    }
+                    if (self->networkLog()) {
+                        QString msg = QStringLiteral("SIGFPE (%1) on Rank %2").arg(report.exceptionSummary).arg(rankId);
+                        if (!report.filePath.isEmpty() && report.lineNumber > 0) msg += QStringLiteral(" at %1:%2").arg(report.filePath).arg(report.lineNumber);
+                        if (report.faultingLane.has_value()) msg += QStringLiteral(" [lane %1[%2]=%3]").arg(report.faultingLane->registerName).arg(report.faultingLane->laneIndex).arg(report.faultingLane->formattedValue);
+                        self->networkLog()->appendError(msg + QLatin1Char('\n'));
+                    }
                 }
             });
             connect(gdbCoord, &gridlock::GdbRankCoordinator::memoryDataReady, this, [self](int rankId, qint64 beginAddress, const QString& hexContents) {
@@ -472,6 +516,13 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                 const QString rn = ro.value(QStringLiteral("name")).toString().toLower(), rval = ro.value(QStringLiteral("value")).toString();
                 if (rn == QStringLiteral("rip") || rn == QStringLiteral("pc")) self->m_latestStates[rankId].registers[16] = rval;
                 else if (rn == QStringLiteral("rsp") || rn == QStringLiteral("sp")) self->m_latestStates[rankId].registers[7] = rval;
+                else if ((rn == QStringLiteral("mxcsr") || rn == QStringLiteral("fpcr")) && self->m_registerView) {
+                    uint64_t regNum = 0ULL;
+                    if (core::hpc::RegisterCatalog::parseScalarValue(rval, &regNum)) {
+                        const auto stArch = (rn == QStringLiteral("fpcr")) ? core::hpc::CpuArch::AArch64 : core::hpc::CpuArch::X86_64;
+                        self->m_registerView->recordFtzDazSample(rankId, QStringLiteral("Rank %1").arg(rankId), regNum, stArch);
+                    }
+                }
             }
             if (rankId == self->m_focusedRank) {
                 if (self->m_registerView) self->m_registerView->updateRegisters(registers);
@@ -520,6 +571,7 @@ void MainWindow::refreshStatusBarMemoryTelemetry() {
 
 /** @brief Handles application termination, cleans up sessions, and persists layout. */
 void MainWindow::closeEvent(QCloseEvent* event) {
+    if (m_zenModeActive) setZenMode(false);
     const bool hadModified = m_editorTabManager && m_editorTabManager->hasModifiedTabs();
     if (m_editorTabManager && !m_editorTabManager->confirmCloseAllModifiedTabs()) {
         if (event) event->ignore();
@@ -562,30 +614,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     const bool persistLayout = interactive || property("gl_persist_window_state").toBool() ||
                                (qApp && qApp->property("gl_persist_window_state").toBool());
     if (persistLayout) {
-        QSettings settings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
-        settings.setValue(QStringLiteral("MainWindow/Geometry_v9"), saveGeometry());
-        settings.setValue(QStringLiteral("MainWindow/State_v9"), saveState());
-        settings.setValue(QStringLiteral("MainWindow/Perspective_v9"), workspacePerspectiveToString(m_workspacePerspective));
-        settings.setValue(QStringLiteral("MainWindow/DisassemblySplitPinned_v9"), m_disassemblySplitPinned);
-        const int disOri = !m_disassemblySplitOrientationOverride.has_value() ? 0 : (*m_disassemblySplitOrientationOverride == Qt::Horizontal ? 1 : 2);
-        settings.setValue(QStringLiteral("MainWindow/DisassemblySplitOrientation_v9"), disOri);
-        settings.setValue(QStringLiteral("MainWindow/BottomRailGroup_v9"), m_activeBottomToolGroup);
-        settings.setValue(QStringLiteral("MainWindow/BottomActiveTab_v9"),
-                          (m_bottomTabs && m_bottomTabs->currentWidget()) ? m_bottomTabs->currentWidget()->objectName() : QString());
-        QStringList floatingDocks;
-        for (QDockWidget* dock : findChildren<QDockWidget*>()) {
-            if (!dock || dock->objectName().isEmpty() || dock->objectName() == QLatin1String("ExecutionControlDock")) continue;
-            if (!dock->isHidden() && isDockFloating(dock)) {
-                floatingDocks.append(dock->objectName());
-                settings.setValue(QStringLiteral("MainWindow/FloatingDockRect_v9_") + dock->objectName(), dock->geometry());
-            } else {
-                settings.remove(QStringLiteral("MainWindow/FloatingDockRect_v9_") + dock->objectName());
-            }
-        }
-        settings.setValue(QStringLiteral("MainWindow/FloatingDocks_v9"), floatingDocks);
-        for (auto* splitter : findChildren<QSplitter*>())
-            if (!splitter->objectName().isEmpty()) settings.setValue(QStringLiteral("MainWindow/Splitter_v9_") + splitter->objectName(), splitter->saveState());
-        settings.sync();
+        persistWindowLayoutState();
     }
     if (interactive) { gridlock::core::utils::BufferRecoveryJournal journal; journal.markCleanShutdown(); }
     shutdownActiveSessionSync();
@@ -593,6 +622,8 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     if (m_editorTabManager) QObject::disconnect(m_editorTabManager, nullptr, this, nullptr);
     QObject::disconnect(&gridlock::core::ClangdLspClient::instance(), nullptr, this, nullptr);
     gridlock::core::ClangdLspClient::instance().shutdown();
+    QObject::disconnect(&gridlock::core::FortlsLspClient::instance(), nullptr, this, nullptr);
+    gridlock::core::FortlsLspClient::instance().shutdown();
     QThreadPool::globalInstance()->waitForDone(500);
     if (event) QMainWindow::closeEvent(event);
 }
@@ -667,6 +698,7 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
                 if (prefs->keybindingsPage()) prefs->keybindingsPage()->refreshBindings();
                 connect(prefs, &PreferencesDialog::preferencesChanged, this, &MainWindow::propagateThemeToAllWidgets, Qt::UniqueConnection);
                 connect(prefs, &PreferencesDialog::preferencesChanged, this, &MainWindow::syncCoordinatorWithConfig, Qt::UniqueConnection);
+                connect(prefs, &PreferencesDialog::preferencesChanged, this, &MainWindow::syncMcpServerFromSettings, Qt::UniqueConnection);
                 connect(prefs, &PreferencesDialog::preferencesChanged, this, &MainWindow::syncVcsStatusConfig, Qt::UniqueConnection);
                 connect(prefs, &PreferencesDialog::preferencesChanged, this, qOverload<>(&MainWindow::syncDisassemblyDecompilerVisibility), Qt::UniqueConnection);
                 if (m_editorTabManager) connect(prefs, &PreferencesDialog::preferencesChanged, m_editorTabManager, &EditorTabManager::rehighlightAllTabs, Qt::UniqueConnection);
@@ -698,6 +730,10 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
             return QMainWindow::eventFilter(watched, event);
         }
         auto* ke = static_cast<QKeyEvent*>(event);
+        if (ke->key() == Qt::Key_Escape && ke->modifiers() == Qt::NoModifier && shouldEscapeExitZenMode()) {
+            setZenMode(false);
+            return true;
+        }
         const auto mods = ke->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
         if (!ke->isAutoRepeat()) {
             if (ke->key() == Qt::Key_Shift && (mods & ~Qt::ShiftModifier) == 0) m_bareShiftArmed = true;
@@ -858,6 +894,8 @@ void MainWindow::resetForTestReuse(int width, int height) {
 
     setWorkspacePerspective(QStringLiteral("Source"));
     selectBottomToolGroup(QStringLiteral("Debug"));
+    if (m_bottomTabs && m_buildDiagnosticsDock) m_bottomTabs->setCurrentWidget(m_buildDiagnosticsDock);
+    if (auto* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"))) bottomContainer->setVisible(true);
     applyPreferredScreenRouting(QString(), false);
     updateStatusTelemetry(QStringLiteral("0x00000000"), QStringLiteral("IDLE"));
     refreshStatusBarMemoryTelemetry();

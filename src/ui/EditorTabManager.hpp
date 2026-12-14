@@ -248,6 +248,13 @@ public:
     using EditorPluginMenuHook = std::function<void(QMenu*, const QString&, int, int, const QString&, const QString&)>;
     using BreakpointPluginMenuHook = std::function<void(QMenu*, const QString&, int, int)>;
 
+    /** @brief Sets an optional callback invoked when persisted breakpoints are restored into an opened view. */
+    void setBreakpointRestoreHook(std::function<void(bool)> hook) { m_breakpointRestoreHook = std::move(hook); }
+    /** @brief Marks whether persisted breakpoints are currently being restored (suppresses write-back). */
+    void setRestoringBreakpoints(bool restoring) noexcept { m_restoringBreakpoints = restoring; }
+    /** @brief Returns true while persisted breakpoints are being restored into a view. */
+    [[nodiscard]] bool isRestoringBreakpoints() const noexcept { return m_restoringBreakpoints; }
+
     /** @brief Installs plugin context-menu hooks across all open and newly created SourceCodeView tabs. */
     void setPluginMenuHooks(EditorPluginMenuHook editorHook, BreakpointPluginMenuHook breakpointHook);
 
@@ -401,6 +408,8 @@ private:
     UnsavedPromptHandler m_unsavedPromptHandler;
     EditorPluginMenuHook m_editorPluginMenuHook;
     BreakpointPluginMenuHook m_breakpointPluginMenuHook;
+    std::function<void(bool)> m_breakpointRestoreHook;
+    mutable bool m_restoringBreakpoints = false;
     QPointer<gridlock::core::plugins::PluginHostBridge> m_pluginBridge;
     QVector<QMetaObject::Connection> m_pluginBridgeConns;
     QSplitter* m_splitter = nullptr;

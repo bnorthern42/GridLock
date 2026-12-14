@@ -4,6 +4,7 @@
  */
 
 #include "DebuggerSettingsPage.hpp"
+#include "../../../core/mpi/MpiLimits.hpp"
 #include "PreferencesFormHelpers.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 
@@ -109,7 +110,7 @@ DebuggerSettingsPage::DebuggerSettingsPage(QWidget* parent)
     // Initial rank allocation count.
     m_rankBox = new QSpinBox(this);
     m_rankBox->setObjectName(QStringLiteral("defaultRanksSpin"));
-    m_rankBox->setRange(1, 1024);
+    m_rankBox->setRange(1, gridlock::core::mpi::kMaxMpiRanks);
     m_rankBox->setToolTip(
         tr("Default number of MPI ranks for debugger sessions (minimum 1)."));
     form->addRow(tr("Default Rank Count:"), m_rankBox);
@@ -135,6 +136,29 @@ DebuggerSettingsPage::DebuggerSettingsPage(QWidget* parent)
     showDecompCheck->setToolTip(
         tr("When unchecked, Disassembly displays pure assembly in CODE and MPI perspectives."));
     form->addRow(QString(), showDecompCheck);
+
+    // Localhost-only (127.0.0.1) opt-in Model Context Protocol (MCP) SSE server settings.
+    m_mcpSseEnabledCheck = new QCheckBox(tr("Enable Localhost MCP Server (127.0.0.1 SSE)"), this);
+    m_mcpSseEnabledCheck->setObjectName(QStringLiteral("mcpSseEnabledCheck"));
+    m_mcpSseEnabledCheck->setToolTip(
+        tr("Opt-in JSON-RPC 2.0 Model Context Protocol SSE server bound strictly to 127.0.0.1. "
+           "Defaults to read-only inspection mode."));
+    form->addRow(tr("MCP Server:"), m_mcpSseEnabledCheck);
+
+    m_mcpSsePortSpin = new QSpinBox(this);
+    m_mcpSsePortSpin->setObjectName(QStringLiteral("mcpSsePortSpin"));
+    m_mcpSsePortSpin->setRange(1024, 65535);
+    m_mcpSsePortSpin->setValue(7331);
+    m_mcpSsePortSpin->setToolTip(
+        tr("Localhost TCP port (127.0.0.1) for the MCP SSE endpoint (/sse, /message, /discover)."));
+    form->addRow(tr("MCP Localhost Port:"), m_mcpSsePortSpin);
+
+    m_mcpAllowWriteCheck = new QCheckBox(tr("Allow Mutating MCP Tools (Read-Write Mode)"), this);
+    m_mcpAllowWriteCheck->setObjectName(QStringLiteral("mcpAllowWriteCheck"));
+    m_mcpAllowWriteCheck->setToolTip(
+        tr("Explicit opt-in allowing MCP clients to install/remove breakpoints, step/pause execution, "
+           "and evaluate side-effecting expressions. Leave unchecked for safe read-only diagnostics."));
+    form->addRow(QString(), m_mcpAllowWriteCheck);
 
     // DWARF source-path remapping table (From Prefix -> Local Directory).
     auto* mapContainer = new QWidget(this);
@@ -220,6 +244,9 @@ QString DebuggerSettingsPage::mpiArgs() const { return m_mpiArgsEdit->text(); }
 int DebuggerSettingsPage::defaultRanks() const { return m_rankBox->value(); }
 bool DebuggerSettingsPage::trapFpe() const { return m_trapFpeCheck->isChecked(); }
 bool DebuggerSettingsPage::loadUserGdbInit() const { return m_loadUserGdbInitCheck && m_loadUserGdbInitCheck->isChecked(); }
+bool DebuggerSettingsPage::mcpSseEnabled() const { return m_mcpSseEnabledCheck && m_mcpSseEnabledCheck->isChecked(); }
+int DebuggerSettingsPage::mcpSsePort() const { return m_mcpSsePortSpin ? m_mcpSsePortSpin->value() : 7331; }
+bool DebuggerSettingsPage::mcpAllowWriteTools() const { return m_mcpAllowWriteCheck && m_mcpAllowWriteCheck->isChecked(); }
 
 std::vector<std::pair<QString, QString>> DebuggerSettingsPage::sourceSubstitutions() const {
     std::vector<std::pair<QString, QString>> rules;
@@ -270,6 +297,9 @@ void DebuggerSettingsPage::loadFromSettings() {
     m_rankBox->setValue(ds.defaultRanks);
     m_trapFpeCheck->setChecked(ds.trapFpe);
     if (m_loadUserGdbInitCheck) m_loadUserGdbInitCheck->setChecked(ds.loadUserGdbInit);
+    if (m_mcpSseEnabledCheck) m_mcpSseEnabledCheck->setChecked(ds.mcpSseEnabled);
+    if (m_mcpSsePortSpin) m_mcpSsePortSpin->setValue(ds.mcpSsePort);
+    if (m_mcpAllowWriteCheck) m_mcpAllowWriteCheck->setChecked(ds.mcpAllowWriteTools);
     if (m_sourceMapTable) {
         m_sourceMapTable->setRowCount(0);
         for (const auto& [from, to] : ds.sourceSubstitutions) {

@@ -137,6 +137,20 @@ struct ProcessCheckpoint {
   QString note;
 };
 
+/// @brief Resolved backend breakpoint record emitted on GDB/MI `^done,bkpt` / `=breakpoint-created` / `=breakpoint-modified` or DAP `setBreakpoints`.
+struct ResolvedBreakpointInfo {
+  int rank = 0;
+  int backendId = -1;
+  QString requestedFile;
+  int requestedLine = 0;
+  QString resolvedFile;
+  int resolvedLine = 0;
+  uint64_t resolvedAddress = 0;
+  bool isAddressBreakpoint = false;
+  bool isTemporary = false;
+  bool isModified = false;
+};
+
 Q_DECLARE_METATYPE(StackFrameEntry)
 Q_DECLARE_METATYPE(QVector<StackFrameEntry>)
 Q_DECLARE_METATYPE(ThreadEntry)
@@ -147,6 +161,7 @@ Q_DECLARE_METATYPE(CatchpointSpec)
 Q_DECLARE_METATYPE(QVector<CatchpointSpec>)
 Q_DECLARE_METATYPE(ProcessCheckpoint)
 Q_DECLARE_METATYPE(QVector<ProcessCheckpoint>)
+Q_DECLARE_METATYPE(ResolvedBreakpointInfo)
 
 /// @brief Polymorphic Qt interface for multi-rank debugger session engines (`GDB/MI3` and `LLDB-DAP`).
 /// @par Threading & Rank Indexing
@@ -346,6 +361,10 @@ class IBackendCoordinator : public QObject {
   /// @brief Returns configured extra breakpoint options for `filePath:line`.
   BreakpointExtraOptions breakpointExtraOptions(const QString& filePath, int line) const {
     return m_breakpointExtras.value(QStringLiteral("%1:%2").arg(filePath).arg(line));
+  }
+  /// @brief Installs or removes an exact instruction-address breakpoint (`*0x...`).
+  virtual void setAddressBreakpoint(uint64_t address, bool enabled, int rankFilter = -1) {
+    Q_UNUSED(address); Q_UNUSED(enabled); Q_UNUSED(rankFilter);
   }
   /// @brief Clears all active breakpoints tracked by this coordinator.
   virtual void clearBreakpoints() = 0;
@@ -559,6 +578,8 @@ class IBackendCoordinator : public QObject {
   void consoleCompletionsReady(const QString& prefix, const QStringList& completions);
   /// @brief Emitted when a backend breakpoint record (including `rbreak`) is created.
   void breakpointRecordCreated(int rank, const QString& file, int line, int gdbId, bool temporary);
+  /// @brief Emitted when GDB/LLDB resolves or modifies a breakpoint's exact instruction address and/or source line.
+  void breakpointResolved(const ResolvedBreakpointInfo& info);
   /// @brief Emitted when a one-shot temporary breakpoint fires and auto-deletes.
   void temporaryBreakpointHit(int rank, const QString& file, int line);
   /// @brief Emitted when the CoW process checkpoint list for `rank` updates.

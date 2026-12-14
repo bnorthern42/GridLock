@@ -9,6 +9,7 @@
  * `MainWindowToolbarLayout.cpp`.
  */
 
+#include "../../core/mpi/MpiLimits.hpp"
 #include "MainWindow.hpp"
 #include "../EditorTabManager.hpp"
 #include "../views/editor/SourceCodeView.hpp"
@@ -327,11 +328,11 @@ void MainWindow::setupToolbar() {
   m_launchOptionsAct = wrapToolbarWidget(m_launchOptionsBtn);
 
   // Compact self-labeled MPI rank count spin box ("np: 8").
-  const int rankSpinW = (std::max)(80, selFm.horizontalAdvance(QStringLiteral("np: 1024")) + 27);
+  const int rankSpinW = (std::max)(80, selFm.horizontalAdvance(QStringLiteral("np: 256")) + 27);
   m_rankCountSpin = createCompactToolbarSpinBox(toolbar, rankSpinW);
   m_rankCountSpin->setObjectName(QStringLiteral("toolbarRankSpin"));
   m_rankCountSpin->setPrefix(QStringLiteral("np: "));
-  m_rankCountSpin->setRange(1, 1024); m_rankCountSpin->setValue(8); m_rankCountSpin->setFont(selectorFont);
+  m_rankCountSpin->setRange(1, gridlock::core::mpi::kMaxMpiRanks); m_rankCountSpin->setValue(8); m_rankCountSpin->setFont(selectorFont);
   m_rankCountSpin->setFixedSize(rankSpinW, tbFixedH);
   m_rankCountSpin->setToolTip(tr("MPI Rank Count (-np): number of parallel processes spawned when launching the target"));
   connect(m_rankCountSpin, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int val) {

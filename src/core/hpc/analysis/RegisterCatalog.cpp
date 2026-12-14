@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <charconv>
 #include <cstring>
 #include <utility>
 
@@ -121,7 +122,8 @@ CpuArch RegisterCatalog::detectArchitecture(const QVector<QString>& regNames) {
     } else if (r == QLatin1String("eflags") || r.startsWith(QLatin1String("xmm")) ||
                r.startsWith(QLatin1String("ymm")) || r.startsWith(QLatin1String("zmm"))) {
       hasX86Generic = true;
-    } else if (r == QLatin1String("nzcv") || r == QLatin1String("fpcr") ||
+    } else if (r == QLatin1String("nzcv") || r == QLatin1String("pstate") ||
+               r == QLatin1String("fpcr") || r == QLatin1String("fpsr") ||
                r == QLatin1String("x29") || r == QLatin1String("x30") ||
                matchesPrefixDigits(r, QStringLiteral("x"), 28)) {
       hasArm64 = true;
@@ -222,7 +224,8 @@ bool RegisterCatalog::isStatusBitfieldRegister(const QString& regName) {
   const QString r = regName.trimmed().toLower();
   return r == QLatin1String("rflags") || r == QLatin1String("eflags") ||
          r == QLatin1String("mxcsr") || r == QLatin1String("cpsr") ||
-         r == QLatin1String("nzcv") || r == QLatin1String("fpcr") ||
+         r == QLatin1String("nzcv") || r == QLatin1String("pstate") ||
+         r == QLatin1String("fpcr") || r == QLatin1String("fpsr") ||
          r == QLatin1String("fcsr");
 }
 
@@ -290,21 +293,38 @@ QByteArray RegisterCatalog::parseRegisterBytes(const QString& rawValue, int minB
   const QString trimmed = rawValue.trimmed();
   QByteArray bytes;
 
-  // Handle GDB MI vector structs such as `{v4_int32 = {0x..., ...}, uint128 = 0x...}`
-  // or `{v8_int64 = {0x..., ...}}` or `{v16_int32 = {...}}`.
+  // Handle GDB MI vector structs such as x86 `{v4_int32 = {...}, uint128 = 0x...}`
+  // and AArch64 NEON `{d = {f = {...}, u = {...}}, b = {u = {0x..., ...}, s = {...}}, q = {u = {0x...}}}`.
   static const QRegularExpression kUint128Re(
       QStringLiteral(R"((?:uint128|u128)\s*=\s*(0x[0-9a-fA-F]+))"));
+  static const QRegularExpression kArm64QuadRe(
+      QStringLiteral(R"(\bq\s*=\s*\{\s*u\s*=\s*\{\s*(0x[0-9a-fA-F]+)\s*\})"));
+  static const QRegularExpression kArm64ByteListRe(
+      QStringLiteral(R"(\bb\s*=\s*\{\s*u\s*=\s*\{([^{}]+)\})"));
   static const QRegularExpression kByteListRe(
-      QStringLiteral(R"((?:v\d+_int8|b)\s*=\s*\{([^}]+)\})"));
+      QStringLiteral(R"((?:v\d+_int8|\bb)\s*=\s*\{([^{}]+)\})"));
   static const QRegularExpression kHexTokenRe(QStringLiteral(R"(0x[0-9a-fA-F]+)"));
 
-  if (const auto bm = kByteListRe.match(trimmed); bm.hasMatch()) {
-    const QStringList toks = bm.captured(1).split(QLatin1Char(','), Qt::SkipEmptyParts);
+  auto parseByteTokens = [&](const QString& csv) {
+    const QStringList toks = csv.split(QLatin1Char(','), Qt::SkipEmptyParts);
     for (const QString& tok : toks) {
-      bool ok = false;
-      const int v = tok.trimmed().toInt(&ok, 0);
-      if (ok) bytes.append(static_cast<char>(v & 0xFF));
+      uint64_t parsedByte = 0;
+      if (parseScalarValue(tok, &parsedByte)) {
+        bytes.append(static_cast<char>(parsedByte & 0xFFULL));
+      } else {
+        bool ok = false;
+        const int v = tok.trimmed().toInt(&ok, 0);
+        if (ok) bytes.append(static_cast<char>(v & 0xFF));
+      }
     }
+  };
+
+  if (const auto abm = kArm64ByteListRe.match(trimmed); abm.hasMatch()) {
+    parseByteTokens(abm.captured(1));
+  } else if (const auto bm = kByteListRe.match(trimmed); bm.hasMatch()) {
+    parseByteTokens(bm.captured(1));
+  } else if (const auto aqm = kArm64QuadRe.match(trimmed); aqm.hasMatch()) {
+    bytes = hexStringToLittleEndianBytes(aqm.captured(1));
   } else if (const auto um = kUint128Re.match(trimmed); um.hasMatch()) {
     bytes = hexStringToLittleEndianBytes(um.captured(1));
   } else if (trimmed.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive)) {
@@ -312,13 +332,16 @@ QByteArray RegisterCatalog::parseRegisterBytes(const QString& rawValue, int minB
     bytes = hexStringToLittleEndianBytes(firstTok);
   } else if (trimmed.contains(QLatin1Char('{'))) {
     // Fallback: parse space/comma-separated hex words in `{0x..., 0x...}`
+    static const QRegularExpression kArm64Int64ListRe(
+        QStringLiteral(R"(\bd\s*=\s*\{\s*u\s*=\s*\{([^{}]+)\})"));
     static const QRegularExpression kInt64ListRe(
-        QStringLiteral(R"((?:v\d+_int64|d)\s*=\s*\{([^}]+)\})"));
-    if (const auto qm = kInt64ListRe.match(trimmed); qm.hasMatch()) {
+        QStringLiteral(R"((?:v\d+_int64|\bd)\s*=\s*\{([^{}]+)\})"));
+    const auto aqm64 = kArm64Int64ListRe.match(trimmed);
+    const auto qm = aqm64.hasMatch() ? aqm64 : kInt64ListRe.match(trimmed);
+    if (qm.hasMatch()) {
       for (const QString& tok : qm.captured(1).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        bool ok = false;
-        const uint64_t val = tok.trimmed().toULongLong(&ok, 0);
-        if (ok) {
+        uint64_t val = 0;
+        if (parseScalarValue(tok, &val)) {
           char buf[8];
           std::memcpy(buf, &val, 8);
           bytes.append(buf, 8);
@@ -334,17 +357,22 @@ QByteArray RegisterCatalog::parseRegisterBytes(const QString& rawValue, int minB
       if (!longestHex.isEmpty()) bytes = hexStringToLittleEndianBytes(longestHex);
     }
   } else {
-    bool ok = false;
-    const uint64_t decVal = trimmed.toULongLong(&ok, 10);
-    if (ok) {
+    uint64_t decVal = 0;
+    if (parseScalarValue(trimmed, &decVal)) {
       char buf[8];
       std::memcpy(buf, &decVal, 8);
       bytes.append(buf, 8);
     }
   }
 
+  if (bytes.size() > 64) {
+    bytes.truncate(64);
+  }
   if (minByteWidth > 0 && bytes.size() < minByteWidth) {
-    bytes.append(QByteArray(minByteWidth - bytes.size(), '\0'));
+    const int cappedWidth = (std::min)(minByteWidth, 64);
+    if (bytes.size() < cappedWidth) {
+      bytes.append(QByteArray(cappedWidth - bytes.size(), '\0'));
+    }
   }
   return bytes;
 }
@@ -357,11 +385,22 @@ QVector<SimdLaneValue> RegisterCatalog::decodeSimdLanes(
   QVector<SimdLaneValue> lanes;
   if (rawBytes.isEmpty()) return lanes;
 
-  const int laneBytes =
-      (format == SimdLaneFormat::Float64 || format == SimdLaneFormat::Int64 ||
-       format == SimdLaneFormat::Hex)
-          ? 8
-          : 4;
+  const int laneBytes = [&]() {
+    switch (format) {
+      case SimdLaneFormat::Int8:
+        return 1;
+      case SimdLaneFormat::Int16:
+        return 2;
+      case SimdLaneFormat::Float32:
+      case SimdLaneFormat::Int32:
+        return 4;
+      case SimdLaneFormat::Float64:
+      case SimdLaneFormat::Int64:
+      case SimdLaneFormat::Hex:
+        return 8;
+    }
+    return 4;
+  }();
   const int laneCount = (std::max)(1, static_cast<int>(rawBytes.size()) / laneBytes);
   lanes.reserve(laneCount);
 
@@ -372,7 +411,18 @@ QVector<SimdLaneValue> RegisterCatalog::decodeSimdLanes(
     SimdLaneValue lv;
     lv.laneIndex = i;
     lv.byteWidth = laneBytes;
-    if (laneBytes == 4) {
+    if (laneBytes == 1) {
+      const uint8_t u8 = static_cast<uint8_t>(rawBytes.at(off));
+      lv.rawBits = u8;
+      lv.formatted = QStringLiteral("%1 (0x%2)")
+                         .arg(static_cast<int>(static_cast<int8_t>(u8)))
+                         .arg(u8, 2, 16, QLatin1Char('0'));
+    } else if (laneBytes == 2) {
+      uint16_t u16 = 0;
+      std::memcpy(&u16, rawBytes.constData() + off, 2);
+      lv.rawBits = u16;
+      lv.formatted = QString::number(static_cast<int>(static_cast<int16_t>(u16)));
+    } else if (laneBytes == 4) {
       uint32_t u32 = 0;
       std::memcpy(&u32, rawBytes.constData() + off, 4);
       lv.rawBits = u32;
@@ -421,6 +471,10 @@ QString RegisterCatalog::laneFormatLabel(SimdLaneFormat format) {
       return QStringLiteral("i64");
     case SimdLaneFormat::Hex:
       return QStringLiteral("hex");
+    case SimdLaneFormat::Int8:
+      return QStringLiteral("i8");
+    case SimdLaneFormat::Int16:
+      return QStringLiteral("i16");
   }
   return QStringLiteral("f32");
 }
@@ -437,17 +491,32 @@ uint64_t RegisterCatalog::toggleMaskBit(uint64_t maskValue, int bitIndex) noexce
 
 bool RegisterCatalog::parseScalarValue(const QString& rawValue, uint64_t* outValue) {
   QString tok = rawValue.trimmed();
-  const int sp = tok.indexOf(QLatin1Char(' '));
-  if (sp > 0) tok = tok.left(sp);
-  bool ok = false;
-  uint64_t parsed = 0;
-  if (tok.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive)) {
-    parsed = tok.mid(2).toULongLong(&ok, 16);
-  } else {
-    parsed = tok.toULongLong(&ok, 0);
+  if (tok.isEmpty()) return false;
+  int splitIdx = -1;
+  for (int i = 0; i < tok.size(); ++i) {
+    if (tok[i].isSpace() || tok[i] == QLatin1Char('[') || tok[i] == QLatin1Char('<')) {
+      splitIdx = i;
+      break;
+    }
   }
-  if (ok && outValue) *outValue = parsed;
-  return ok;
+  if (splitIdx > 0) tok = tok.left(splitIdx);
+  const QByteArray latin = tok.toLatin1();
+  if (latin.isEmpty()) return false;
+
+  const char* begin = latin.constData();
+  const char* end = begin + latin.size();
+  int base = 10;
+  if (latin.size() > 2 && begin[0] == '0' && (begin[1] == 'x' || begin[1] == 'X')) {
+    base = 16;
+    begin += 2;
+  }
+  if (begin >= end) return false;
+
+  uint64_t parsed = 0;
+  const auto [ptr, ec] = std::from_chars(begin, end, parsed, base);
+  if (ec != std::errc{} || ptr != end) return false;
+  if (outValue) *outValue = parsed;
+  return true;
 }
 
 QVector<StatusBitfield> RegisterCatalog::decodeRflags(uint64_t val) {
@@ -537,7 +606,12 @@ QVector<StatusBitfield> RegisterCatalog::decodeAArch64Nzcv(uint64_t val) {
 }
 
 QVector<StatusBitfield> RegisterCatalog::decodeAArch64Fpcr(uint64_t val) {
+  val &= 0xFFFFFFFFULL;
   QVector<StatusBitfield> out;
+  const bool fz16 = ((val >> 19) & 1ULL) != 0ULL;
+  out.append(StatusBitfield{QStringLiteral("FZ16"), QStringLiteral("[19]"),
+                            fz16 ? QStringLiteral("1") : QStringLiteral("0"), fz16,
+                            QStringLiteral("Flush-to-Zero (FP16)")});
   const uint64_t rmode = (val >> 22) & 0x3ULL;
   static const char* kRm[4] = {"RN (Nearest)", "RP (+Inf)", "RM (-Inf)", "RZ (Zero)"};
   out.append(StatusBitfield{QStringLiteral("RMode"), QStringLiteral("[23:22]"),
@@ -555,6 +629,35 @@ QVector<StatusBitfield> RegisterCatalog::decodeAArch64Fpcr(uint64_t val) {
   out.append(StatusBitfield{QStringLiteral("AHP"), QStringLiteral("[26]"),
                             ahp ? QStringLiteral("1") : QStringLiteral("0"), ahp,
                             QStringLiteral("Alternative Half-Precision")});
+  return out;
+}
+
+QVector<StatusBitfield> RegisterCatalog::decodeAArch64Fpsr(uint64_t val) {
+  val &= 0xFFFFFFFFULL;
+  struct BitDef {
+    const char* name;
+    int bit;
+    const char* desc;
+  };
+  static constexpr BitDef kBits[] = {
+      {"IOC", 0, "Invalid Operation Cumulative Flag"},
+      {"DZC", 1, "Divide-by-Zero Cumulative Flag"},
+      {"OFC", 2, "Overflow Cumulative Flag"},
+      {"UFC", 3, "Underflow Cumulative Flag"},
+      {"IXC", 4, "Inexact Cumulative Flag"},
+      {"IDC", 7, "Input Denormal Cumulative Flag"},
+      {"QC", 27, "Cumulative Saturation Flag"},
+  };
+  QVector<StatusBitfield> out;
+  out.reserve(7);
+  for (const auto& b : kBits) {
+    const bool set = ((val >> b.bit) & 1ULL) != 0ULL;
+    out.append(StatusBitfield{QString::fromLatin1(b.name),
+                              QStringLiteral("[%1]").arg(b.bit),
+                              set ? QStringLiteral("1") : QStringLiteral("0"),
+                              set,
+                              QString::fromLatin1(b.desc)});
+  }
   return out;
 }
 
@@ -591,8 +694,11 @@ QVector<StatusBitfield> RegisterCatalog::decodeStatusRegister(const QString& reg
   const QString r = regName.trimmed().toLower();
   if (r == QLatin1String("rflags") || r == QLatin1String("eflags")) return decodeRflags(val);
   if (r == QLatin1String("mxcsr")) return decodeMxcsr(val);
-  if (r == QLatin1String("cpsr") || r == QLatin1String("nzcv")) return decodeAArch64Nzcv(val);
+  if (r == QLatin1String("cpsr") || r == QLatin1String("nzcv") || r == QLatin1String("pstate")) {
+    return decodeAArch64Nzcv(val);
+  }
   if (r == QLatin1String("fpcr")) return decodeAArch64Fpcr(val);
+  if (r == QLatin1String("fpsr")) return decodeAArch64Fpsr(val);
   if (r == QLatin1String("fcsr")) return decodeRiscVFcsr(val);
   return {};
 }

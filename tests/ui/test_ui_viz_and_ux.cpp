@@ -235,6 +235,8 @@ void TestMainWindowUI::testCommandPaletteFuzzyAndNavigation() {
                  qPrintable(resolvedAsmPath));
         QCOMPARE(gridlock::ui::TutorialDialog::getBreakpointsForFile(QStringLiteral("tutorial/x86_64_asm_demo.s")),
                  (QSet<int>{117, 157, 164}));
+        QCOMPARE(gridlock::ui::TutorialDialog::getBreakpointsForFile(QStringLiteral("tutorial/armv8_asm_demo.s")),
+                 (QSet<int>{114, 154, 161}));
     }
 }
 /** @brief Verifies PointerGraphDialog layered DAG layout, manual drag preservation, incremental multi-root pinning, and dynamic alias splitting/merging. */
@@ -510,8 +512,26 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
     cfg.setWorkspace(isoCfgDir.path());
     auto& tm = gridlock::core::ThemeManager::instance(); tm.applyTheme(QStringLiteral("gridlock_slate"), true); const QString qssCache = tm.cachedQssFilePath(QStringLiteral("gridlock_slate")); QVERIFY(QFileInfo::exists(qssCache) && QFileInfo(qssCache).size() > 100);
     QElapsedTimer startupTimer; startupTimer.start(); tm.initialize(); gridlock::ui::MainWindow mw; mw.resize(1280, 800); mw.show(); const qint64 startupMs = startupTimer.elapsed(); QVERIFY2(startupMs < 2000, qPrintable(QStringLiteral("Startup took %1 ms").arg(startupMs)));
-    QApplication::processEvents(); auto* bottomTabs = mw.findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs")); auto* pm = static_cast<gridlock::ui::HpcConsoleWidget*>(mw.findChild<QWidget*>(QStringLiteral("HpcConsoleDock"))); auto* term = mw.findChild<gridlock::ui::TerminalDockWidget*>(); auto* ref = mw.findChild<gridlock::ui::ReferenceManualWidget*>();
-    QVERIFY(bottomTabs && pm && term && ref && !pm->isPackagesLoaded() && !term->isShellStarted() && !ref->isDocsetsInitialized());
+    QApplication::processEvents();
+    auto* bottomTabs = mw.findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs"));
+    QVERIFY(bottomTabs != nullptr);
+    QVERIFY(!mw.isBottomTabMaterialized(QStringLiteral("HpcConsoleDock")));
+    QVERIFY(!mw.isBottomTabMaterialized(QStringLiteral("TerminalDock")));
+    QVERIFY(!mw.isBottomTabMaterialized(QStringLiteral("ReferenceManualWidget")));
+    auto* term = mw.terminalDock();
+    auto* ref = mw.referenceManualWidget();
+    QVERIFY(term && ref && !term->isShellStarted() && !ref->isDocsetsInitialized());
+    gridlock::ui::HpcConsoleWidget* pm = nullptr;
+    for (int i = 0; i < bottomTabs->count(); ++i) {
+        if (bottomTabs->tabText(i).contains(QStringLiteral("Package"), Qt::CaseInsensitive)) {
+            bottomTabs->setTabVisible(i, true);
+            bottomTabs->setCurrentIndex(i);
+            QApplication::processEvents();
+            pm = static_cast<gridlock::ui::HpcConsoleWidget*>(mw.findChild<QWidget*>(QStringLiteral("HpcConsoleDock")));
+            break;
+        }
+    }
+    QVERIFY(pm != nullptr);
     bottomTabs->setCurrentWidget(term); QApplication::processEvents(); bottomTabs->setCurrentWidget(ref); QApplication::processEvents(); bottomTabs->setCurrentWidget(pm); QApplication::processEvents(); QVERIFY(term->isShellStarted() && ref->isDocsetsInitialized() && pm->isPackagesLoaded());
     // Package Manager lives under the last (Docs) vertical bottom rail tab and submits searches explicitly (no keystroke hotload).
     {
@@ -561,6 +581,7 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
     {
         const QString savedTheme = tm.activeThemeId();
         auto* profCombo = mw.findChild<QComboBox*>(QStringLiteral("buildProfileCombo"));
+        (void)mw.expressionEvaluatorWidget();
         QWidget* evalWidget = nullptr;
         for (int ti = 0; ti < bottomTabs->count(); ++ti) {
             if (bottomTabs->tabText(ti).contains(QStringLiteral("Evaluator"), Qt::CaseInsensitive)) { evalWidget = bottomTabs->widget(ti); break; }
@@ -646,7 +667,10 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
     QVERIFY(seekBar && seekBar->placeholderText() == QStringLiteral("Go to Address / Symbol (Ctrl+G)"));
     auto* viewDocksMenu = mw.findChild<QMenu*>(QStringLiteral("menuViewDocks"));
     auto* viewBottomPanelsMenu = mw.findChild<QMenu*>(QStringLiteral("menuViewBottomPanels"));
-    QVERIFY(viewDocksMenu && !viewDocksMenu->actions().isEmpty() && viewBottomPanelsMenu && viewBottomPanelsMenu->actions().size() >= 8);
+    auto* docksPanelsAct = mw.findChild<QAction*>(QStringLiteral("actionViewDocksAndPanels"));
+    QVERIFY(docksPanelsAct != nullptr);
+    QVERIFY2(viewDocksMenu == nullptr, "3-column Docks & Panels popup must be moved into Preferences");
+    QVERIFY2(viewBottomPanelsMenu == nullptr, "Bottom Panels submenu must be merged into Docks & Panels");
     {
         gridlock::ui::CommandPaletteDialog cp(&mw);
         cp.populateFromMainWindow(&mw);

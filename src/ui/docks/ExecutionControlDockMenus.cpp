@@ -59,8 +59,10 @@ void ExecutionControlDock::flushFloatingSizePersistence() {
   m_resizePersistDirty = false;
   if (m_lastFloatingSize.isValid() && m_lastFloatingSize.width() >= 760 && m_lastFloatingSize.height() >= 520) {
     QSettings s(core::ConfigManager::instance().debuggerSettingsPath(), QSettings::IniFormat);
-    s.setValue(QStringLiteral("ui/execution_control_popup_size"), m_lastFloatingSize);
-    s.sync();
+    if (s.value(QStringLiteral("ui/execution_control_popup_size")).toSize() != m_lastFloatingSize) {
+      s.setValue(QStringLiteral("ui/execution_control_popup_size"), m_lastFloatingSize);
+      s.sync();
+    }
   }
 }
 

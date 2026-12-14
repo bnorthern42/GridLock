@@ -90,8 +90,8 @@ void TestMainWindowUI::testBuildDiagnosticsDockJumpAndSquiggles() {
 
   auto* bottomTabs = mw.findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs"));
   auto* buildDock = mw.findChild<gridlock::ui::BuildDiagnosticsDockWidget*>(QStringLiteral("BuildDiagnosticsDock"));
-  auto* findDock = mw.findChild<gridlock::ui::FindInFilesDockWidget*>(QStringLiteral("FindInFilesDock"));
-  auto* termDock = mw.findChild<gridlock::ui::TerminalDockWidget*>();
+  auto* findDock = mw.findInFilesDock();
+  auto* termDock = mw.terminalDock();
   QVERIFY(bottomTabs && buildDock && findDock && termDock);
 
   // 1. Unified bottom pane hosting: zero separate BuildOutputDock / FindInFilesDockHost QDockWidgets.
@@ -268,7 +268,7 @@ void TestMainWindowUI::testBuildDiagnosticsDockJumpAndSquiggles() {
   // 7. UX-063: PluginReportDockWidget enables tab scroll buttons, Qt::ElideRight, and font-scaled QSS.
   {
     gridlock::ui::PluginReportDockWidget reportDock;
-    auto* tabs = reportDock.findChild<QTabWidget*>(QStringLiteral("pluginReportTabWidget"));
+    auto* tabs = reportDock.tabWidget();
     QVERIFY(tabs != nullptr && tabs->tabBar() != nullptr);
     QVERIFY(tabs->tabBar()->usesScrollButtons());
     QCOMPARE(tabs->tabBar()->elideMode(), Qt::ElideRight);

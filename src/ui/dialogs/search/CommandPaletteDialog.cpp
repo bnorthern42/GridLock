@@ -4,6 +4,7 @@
  */
 
 #include "CommandPaletteDialog.hpp"
+#include "../../../core/mpi/MpiLimits.hpp"
 #include "CommandPaletteMatcher.hpp"
 #include "../../../core/binary/ElfBinaryInspector.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
@@ -664,19 +665,51 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
         };
         std::function<void(QMenu*, const QString&)> walk = [&](QMenu* menu, const QString& pfx) {
             if (!menu) return;
-            for (QAction* act : menu->actions()) {
-                if (!act || act->isSeparator() || !act->isVisible()) continue;
+            auto registerLeafAction = [&](QAction* act) {
+                if (!act || act->isSeparator() || !act->isVisible() || act->menu() != nullptr) return;
                 const QString t = cleanLabel(act->text());
-                if (t.isEmpty() || t.startsWith(QStringLiteral("(No "))) continue;
-                if (QMenu* sub = act->menu()) { walk(sub, pfx + QStringLiteral(" -> ") + t); continue; }
+                if (t.isEmpty() || t.startsWith(QStringLiteral("(No "))) return;
                 const QString tip = act->toolTip().trimmed();
                 const QPointer<QAction> actGuard(act);
                 regAct(QStringLiteral("%1: %2").arg(pfx.section(QStringLiteral(" -> "), -1), t),
                        (!tip.isEmpty() && tip != t) ? tip : (QStringLiteral("Menu -> ") + pfx),
                        badgeForAction(act), [actGuard]() { if (actGuard) actGuard->trigger(); });
+            };
+            bool hasWidgetAction = false;
+            for (QAction* act : menu->actions()) {
+                if (!act || act->isSeparator() || !act->isVisible()) continue;
+                if (QMenu* sub = act->menu()) {
+                    const QString t = cleanLabel(act->text());
+                    if (!t.isEmpty() && !t.startsWith(QStringLiteral("(No "))) {
+                        walk(sub, pfx + QStringLiteral(" -> ") + t);
+                    }
+                    continue;
+                }
+                if (act->inherits("QWidgetAction")) {
+                    hasWidgetAction = true;
+                    continue;
+                }
+                registerLeafAction(act);
+            }
+            if (hasWidgetAction) {
+                for (QAction* childAct : menu->findChildren<QAction*>(QString(), Qt::FindDirectChildrenOnly)) {
+                    if (childAct && !childAct->inherits("QWidgetAction")) {
+                        registerLeafAction(childAct);
+                    }
+                }
             }
         };
         for (QAction* top : mb->actions()) if (top && top->menu()) walk(top->menu(), cleanLabel(top->menu()->title()));
+    }
+    for (QAction* act : mainWindow->actions()) {
+        if (!act || !act->property("gl_panel_grid_action").toBool()) continue;
+        const QString t = act->text().trimmed();
+        if (t.isEmpty()) continue;
+        const QString tip = act->toolTip().trimmed();
+        const QPointer<QAction> actGuard(act);
+        regAct(QStringLiteral("View: %1").arg(t),
+               !tip.isEmpty() ? tip : QStringLiteral("Preferences -> Docks & Panels"),
+               badgeForAction(act), [actGuard]() { if (actGuard) actGuard->trigger(); });
     }
     const QPointer<MainWindow> mw(mainWindow);
     auto badgeForId = [&shortcutMgr](const QString& id, const QString& fallback = QString()) -> QString {
@@ -687,6 +720,7 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
     for (const auto& a : {ActSpec{QStringLiteral("View: Switch to Source Perspective"), QStringLiteral("Full-width source editor workspace"), badgeForId(QStringLiteral("view.perspective_source"), QStringLiteral("Alt+1")), [mw]() { if (mw) mw->setWorkspacePerspective(QStringLiteral("Source")); }},
                           ActSpec{QStringLiteral("View: Switch to Debug Perspective"), QStringLiteral("Source editor + Variables + Call Stack"), badgeForId(QStringLiteral("view.perspective_debug"), QStringLiteral("Alt+2")), [mw]() { if (mw) mw->setWorkspacePerspective(QStringLiteral("Debug")); }},
                           ActSpec{QStringLiteral("View: Switch to Binary Perspective"), QStringLiteral("CFG disassembly, decompiler, registers, memory"), badgeForId(QStringLiteral("view.perspective_binary"), QStringLiteral("Alt+3")), [mw]() { if (mw) mw->setWorkspacePerspective(QStringLiteral("Binary")); }},
+                          ActSpec{QStringLiteral("View: Toggle ZEN Editing Mode"), QStringLiteral("Hide docks, toolbars, menu bar, and status bar for distraction-free editing (Esc to restore)"), badgeForId(QStringLiteral("view.toggle_zen_mode"), QStringLiteral("Ctrl+Alt+Z")), [mw]() { if (mw) mw->toggleZenMode(); }},
                           ActSpec{QStringLiteral("Edit: Find in Files..."), QStringLiteral("Search across workspace files with include/exclude globs"), badgeForId(QStringLiteral("edit.find_in_files"), QStringLiteral("Ctrl+Shift+F")), [mw]() { if (mw) mw->openFindInFilesDock(false); }},
                           ActSpec{QStringLiteral("Edit: Replace in Files..."), QStringLiteral("Search and replace across workspace files atomically"), badgeForId(QStringLiteral("edit.replace_in_files"), QStringLiteral("Ctrl+Shift+H")), [mw]() { if (mw) mw->openFindInFilesDock(true); }},
                           ActSpec{QStringLiteral("Tools: OpenMP Logical Region & Barrier Inspector"), QStringLiteral("Inspect OpenMP teams, thread IDs, barrier waits, and omp task backtraces"), QString(), [mw]() { if (mw) mw->openOpenMpInspector(); }},
@@ -787,7 +821,7 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
                                  : static_cast<int>(states.size());
     const int rackRanks = mainWindow->serverRackView() ? mainWindow->serverRackView()->rankNodeCount() : 1;
     const int rankCount = std::clamp(
-        (std::max)({mainWindow->configuredRankCount(), rackRanks, sessionRanks}), 1, 4096);
+        (std::max)({mainWindow->configuredRankCount(), rackRanks, sessionRanks}), 1, gridlock::core::mpi::kMaxMpiRanks);
     for (int r = 0; r < rankCount; ++r) {
         QString st = QStringLiteral("IDLE");
         if (auto it = states.find(r); it != states.end() && !it->second.isUnknown()) st = it->second.displayStateName();

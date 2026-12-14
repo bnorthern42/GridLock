@@ -16,6 +16,7 @@
 #include "../../core/hpc/gdb/MpiLauncherCommandBuilder.hpp"
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/LaunchConfigManager.hpp"
+#include "../../core/mcp/McpServerHost.hpp"
 #include "../../core/binary/ElfBinaryInspector.hpp"
 #include "../../core/execution_control/ActionPipeline.hpp"
 #include "../../core/execution_control/EventPointRegistry.hpp"
@@ -53,6 +54,7 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QPushButton>
+#include <QScopedValueRollback>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QSplitter>
@@ -111,13 +113,14 @@ void MainWindow::syncCoordinatorWithConfig() {
         const QString wd = QString::fromStdString(ps.workingDirectory).trimmed();
         m_coordinator->setTargetExecutionContext(args, wd.isEmpty() ? m_activeWorkspaceDir : wd);
     };
-    if (m_coordinator && m_coordinator->activeEngineName() == desired) { pushExecutionContext(); return; }
+    if (m_coordinator && m_coordinator->activeEngineName() == desired) { pushExecutionContext(); syncMcpServerFromSettings(); return; }
     setCoordinator(nullptr);
     if (m_ownedCoordinator) { m_ownedCoordinator->terminateSession(); delete m_ownedCoordinator; m_ownedCoordinator = nullptr; }
     m_ownedCoordinator = (desired == QStringLiteral("lldb-dap")) ? static_cast<IBackendCoordinator*>(new DapCoordinator(this))
                                                                  : static_cast<IBackendCoordinator*>(new gridlock::GdbRankCoordinator(this));
     setCoordinator(m_ownedCoordinator);
     pushExecutionContext();
+    syncMcpServerFromSettings();
 }
 
 bool MainWindow::isAllRanksExecutionScope() const {
@@ -441,8 +444,10 @@ bool MainWindow::insertRegexBreakpointWorkflow(const QString& explicitPattern, b
 
 /** @brief Opens and focuses DisassemblyView at @p pcVal when a stopped rank has no source file info. */
 void MainWindow::focusDisassemblyFallbackForStop(int rankId, uint64_t pcVal, const QString& funcName) {
-    if (!m_disassemblyView || pcVal == 0ULL) return;
-    if (m_disassemblyView->isHidden()) m_disassemblyView->setVisible(true);
+    if (pcVal == 0ULL) return;
+    DisassemblyView* disasm = ensureDisassemblyView();
+    if (!disasm) return;
+    if (disasm->isHidden()) disasm->setVisible(true);
     if (auto* splitter = qobject_cast<QSplitter*>(m_disassemblyView->parentWidget())) {
         const int idx = splitter->indexOf(m_disassemblyView);
         QList<int> sizes = splitter->sizes();
@@ -563,7 +568,9 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
             }
             recordedAnyHit = true;
         }
-        if (recordedAnyHit && m_executionControlDock) m_executionControlDock->refreshFromRegistry();
+        if (recordedAnyHit && m_executionControlDock && m_executionControlDock->isUiBuilt()) {
+            m_executionControlDock->refreshFromRegistry();
+        }
     }
     if (effectiveState.isExited()) {
         m_cachedStackFrames.remove(rankId);
@@ -814,6 +821,7 @@ void MainWindow::onRankBreakpointChanged(const QString& file, int line, bool isS
 /** @brief Restores cached per-rank breakpoint colors/conditions onto an open SourceCodeView tab. */
 void MainWindow::syncTabBreakpointMetadata(SourceCodeView* view) const {
     if (!view || view->currentFile().isEmpty()) return;
+    QScopedValueRollback<bool> restoreGuard(m_restoringEventPoints, true);
     const QFileInfo fi(view->currentFile());
     const QString absPath = fi.absoluteFilePath(), canonPath = fi.canonicalFilePath().isEmpty() ? absPath : fi.canonicalFilePath();
     const QHash<int, BreakpointRankMeta>& stored = m_breakpointRankMeta.contains(canonPath) ? m_breakpointRankMeta[canonPath] : m_breakpointRankMeta.value(absPath);
@@ -835,6 +843,7 @@ MainWindow::~MainWindow() {
     m_isClosing = true;
     if (m_buildDiagnosticsDock) m_buildDiagnosticsDock->cancelBuild();
     if (qApp) qApp->removeEventFilter(this);
+    if (m_mcpServerHost) { m_mcpServerHost->stopSseServer(); m_mcpServerHost->setCoordinator(nullptr); m_mcpServerHost->setAnalyzers(nullptr, nullptr, nullptr); }
     teardownMpiQueueRoutes(); setElfInspector(nullptr); delete m_deadlockAnalyzer; m_deadlockAnalyzer = nullptr; delete m_collectiveAnalyzer; m_collectiveAnalyzer = nullptr;
     if (m_coordinator) QObject::disconnect(m_coordinator, nullptr, this, nullptr);
     if (m_ownedCoordinator) {

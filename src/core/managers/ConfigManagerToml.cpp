@@ -510,26 +510,69 @@ void ConfigManager::setSearchPopupSize(const QString& preset) {
   }
 }
 
-/** @brief Retrieves embedded terminal shell and font settings from `config.toml`. */
+/** @brief Retrieves embedded terminal shell and font settings from `config.toml` (falling back to `QSettings` and `$SHELL`). */
 TerminalSettings ConfigManager::terminalSettings() const {
   TerminalSettings ts;
-  QString defaultShell = qEnvironmentVariable("SHELL");
+  QString defaultShell = qEnvironmentVariable("SHELL").trimmed();
   if (defaultShell.isEmpty()) {
-    defaultShell = "/bin/bash";
+    defaultShell = QStringLiteral("/bin/bash");
   }
-  ts.shellPath = QString::fromStdString(m_tomlState->config["terminal"]["shell_path"].value_or(defaultShell.toStdString()));
-  ts.fontFamily = QString::fromStdString(m_tomlState->config["terminal"]["font_family"].value_or("FiraCode Nerd Font"));
-  ts.fontSize = m_tomlState->config["terminal"]["font_size"].value_or(12);
+
+  QString shellPath;
+  if (const auto* termTbl = m_tomlState->config["terminal"].as_table()) {
+    if (auto sv = (*termTbl)["shell_path"].value<std::string>()) {
+      shellPath = QString::fromStdString(*sv).trimmed();
+    }
+    if (auto fv = (*termTbl)["font_family"].value<std::string>()) {
+      const QString f = QString::fromStdString(*fv).trimmed();
+      if (!f.isEmpty()) ts.fontFamily = f;
+    }
+    if (auto sz = (*termTbl)["font_size"].value<int64_t>(); sz && *sz > 0) {
+      ts.fontSize = static_cast<int>(*sz);
+    }
+  }
+
+  if (shellPath.isEmpty()) {
+    QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+    shellPath = s.value(QStringLiteral("terminal/shell_path")).toString().trimmed();
+  }
+  ts.shellPath = shellPath.isEmpty() ? defaultShell : shellPath;
+
+  if (ts.fontFamily.trimmed().isEmpty()) {
+    QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+    const QString iniFont = s.value(QStringLiteral("terminal/font_family")).toString().trimmed();
+    ts.fontFamily = iniFont.isEmpty() ? QStringLiteral("FiraCode Nerd Font") : iniFont;
+  }
+  if (ts.fontSize <= 0) {
+    QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+    ts.fontSize = (std::max)(1, s.value(QStringLiteral("terminal/font_size"), 12).toInt());
+  }
   return ts;
 }
 
-/** @brief Persists embedded terminal shell and font settings to `config.toml`. */
+/** @brief Persists embedded terminal shell and font settings to `config.toml` and `QSettings`. */
 void ConfigManager::saveTerminalSettings(const TerminalSettings& ts) {
+  const QString trimmedShell = ts.shellPath.trimmed();
+  const QString trimmedFont = ts.fontFamily.trimmed().isEmpty()
+                                  ? QStringLiteral("FiraCode Nerd Font")
+                                  : ts.fontFamily.trimmed();
+  const int safeSize = (std::max)(1, ts.fontSize);
+
   auto& table = ensureChildTable(m_tomlState->config, "terminal");
-  table.insert_or_assign("shell_path", ts.shellPath.toStdString());
-  table.insert_or_assign("font_family", ts.fontFamily.toStdString());
-  table.insert_or_assign("font_size", (std::max)(1, ts.fontSize));
+  table.insert_or_assign("shell_path", trimmedShell.toStdString());
+  table.insert_or_assign("font_family", trimmedFont.toStdString());
+  table.insert_or_assign("font_size", safeSize);
   saveGlobalConfig();
+
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (trimmedShell.isEmpty()) {
+    s.remove(QStringLiteral("terminal/shell_path"));
+  } else {
+    s.setValue(QStringLiteral("terminal/shell_path"), trimmedShell);
+  }
+  s.setValue(QStringLiteral("terminal/font_family"), trimmedFont);
+  s.setValue(QStringLiteral("terminal/font_size"), safeSize);
+  s.sync();
 }
 
 /** @brief Reads `[plugins] disabled_ids` from `config.toml` (falling back to `QSettings`). */

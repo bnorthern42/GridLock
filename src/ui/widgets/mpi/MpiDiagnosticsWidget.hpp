@@ -8,6 +8,7 @@
  * collective communication verification, and point-to-point network log tracking.
  */
 
+#include <QComboBox>
 #include <QElapsedTimer>
 #include <QHash>
 #include <QLabel>
@@ -22,12 +23,17 @@
 
 namespace gridlock::core {
 struct DeadlockInfo;
+namespace mpi {
+enum class MpiReplayMode;
+struct MpiRmaAuditReport;
+}
 }
 
 namespace gridlock::ui {
 class CollectiveAlignmentWidget;
 class MpiMessageQueueWidget;
 class MpiNetworkLogWidget;
+class MpiRmaAuditWidget;
 class OpenMpInspectorWidget;
 
 /**
@@ -45,6 +51,7 @@ public:
         OpenMpInspector = 2,
         CollectiveAlignment = 3,
         MessageQueues = 4,
+        RmaAndRequests = 5,
     };
 
     /** @brief Strongly typed rank wait-state badges rendered in MpiDiagnosticsWidget. */
@@ -105,6 +112,9 @@ signals:
      */
     void jumpToFrameRequested(int rankId);
 
+    /** @brief Emitted when the user switches deterministic wildcard replay mode ("off", "record", "replay"). */
+    void replayModeChanged(gridlock::core::mpi::MpiReplayMode mode);
+
 public slots:
     /**
      * @brief Handles a newly detected MPI deadlock condition alert.
@@ -143,8 +153,23 @@ public slots:
     /** @brief Returns the embedded Point-to-Point Message Queue & MPI_Request Inspector widget. */
     MpiMessageQueueWidget* messageQueueWidget() const { return m_messageQueueWidget; }
 
+    /** @brief Returns the embedded MPI-3/4 One-Sided RMA & Persistent/Partitioned Request Audit widget. */
+    MpiRmaAuditWidget* rmaAuditWidget() const { return m_rmaAuditWidget; }
+
+    /** @brief Updates the RMA & Persistent/Partitioned Request Audit sub-view with the latest report. */
+    void updateRmaReport(const gridlock::core::mpi::MpiRmaAuditReport& report);
+
+    /** @brief Returns the currently selected deterministic wildcard replay mode. */
+    gridlock::core::mpi::MpiReplayMode replayMode() const noexcept;
+
+    /** @brief Programmatically sets the deterministic wildcard replay mode selector without re-emitting. */
+    void setReplayMode(gridlock::core::mpi::MpiReplayMode mode);
+
     /** @brief Activates the embedded OpenMP Inspector sub-page. */
     void showOpenMpInspector();
+
+    /** @brief Shows or hides the inline OpenMP header button (hidden when MainWindow hosts a dedicated OpenMP dock). */
+    void setOpenMpTabVisible(bool visible);
 
     /**
      * @brief Clears static placeholder rows and prepares per-rank live telemetry rows.
@@ -227,11 +252,17 @@ private:
     /// Inline header button activating the Point-to-Point Message Queue & MPI_Request Inspector.
     QPushButton* m_messageQueuesModeBtn = nullptr;
 
+    /// Inline header button activating the MPI-3/4 RMA & Persistent/Partitioned Request Audit view.
+    QPushButton* m_rmaModeBtn = nullptr;
+
     /// Status badge label in the 26px control strip.
     QLabel* m_statusBadge = nullptr;
 
     /// Filter input box in the 26px control strip.
     QLineEdit* m_filterEdit = nullptr;
+
+    /// Compact deterministic wildcard record/replay mode selector.
+    QComboBox* m_replayModeCombo = nullptr;
 
     /// Structured 6-column rank wait-state table inside the Deadlock Analyzer tab.
     QTableWidget* m_rankWaitTable = nullptr;
@@ -242,7 +273,9 @@ private:
     /// Integrated MPI network packet/call log widget.
     MpiNetworkLogWidget* m_networkLogWidget = nullptr;
 
-    /// Integrated OpenMP logical region, task, and barrier inspector widget.
+    /// Integrated OpenMP logical region, task, and barrier inspector widget (lazily constructed on OpenMP sub-view activation).
+    OpenMpInspectorWidget* ensureOpenMpInspectorWidget();
+    QWidget* m_openMpPlaceholder = nullptr;
     OpenMpInspectorWidget* m_openMpInspectorWidget = nullptr;
 
     /// Integrated MPI Collective Alignment Matrix widget.
@@ -250,6 +283,9 @@ private:
 
     /// Integrated Point-to-Point Message Queue & MPI_Request Inspector widget.
     MpiMessageQueueWidget* m_messageQueueWidget = nullptr;
+
+    /// Integrated MPI-3/4 RMA Epoch & Persistent/Partitioned Request Audit widget.
+    MpiRmaAuditWidget* m_rmaAuditWidget = nullptr;
 
     /// Formats elapsed session time as MM:SS.mmm for live network log events.
     QString formatSessionTimestamp() const;

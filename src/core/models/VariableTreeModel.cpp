@@ -10,13 +10,17 @@
 
 #include "VariableTreeModel.hpp"
 
+#include <algorithm>
 #include <functional>
+#include <utility>
 
 #include <QColor>
 #include <QFont>
 #include <QJsonArray>
 #include <QJsonObject>
 
+#include "../analyzers/FloatingPointDiagnostics.hpp"
+#include "../hpc/analysis/FortranArrayDescriptorResolver.hpp"
 #include "../hpc/IBackendCoordinator.hpp"
 #include "../hpc/gdb/GdbMiParser.hpp"
 #include "../managers/ThemeManager.hpp"
@@ -132,8 +136,30 @@ QVariant VariableTreeModel::data(const QModelIndex& index, int role) const {
 
     if (role == Qt::DisplayRole || role == Qt::EditRole) {
         if (index.column() == 0) return node->name;
-        if (index.column() == 1) return node->value;
-        if (index.column() == 2) return node->type;
+        if (index.column() == 1) {
+            if (role == Qt::DisplayRole) {
+                const auto fDesc = core::hpc::FortranArrayDescriptorResolver::parseFromGdbOutput(node->type, node->value);
+                if (fDesc.valid && (node->value.contains(QStringLiteral("dtype")) || node->value.contains(QStringLiteral("base_addr")) || node->value.isEmpty())) {
+                    return fDesc.formatSummary();
+                }
+                const auto fpDiag = core::analyzers::FloatingPointDiagnostics::analyzeVariableFpDiagnostic(
+                    node->name, node->type, node->value);
+                if (fpDiag.has_value()) {
+                    return QStringLiteral("%1  %2").arg(node->value, fpDiag->badge);
+                }
+            }
+            return node->value;
+        }
+        if (index.column() == 2) {
+            if (role == Qt::DisplayRole && !node->ompSharingTag.isEmpty()) {
+                return node->type.isEmpty()
+                           ? QStringLiteral("[%1]").arg(node->ompSharingTag)
+                           : QStringLiteral("%1 [%2]").arg(node->type).arg(node->ompSharingTag);
+            }
+            return node->type;
+        }
+    } else if (role == OmpSharingRole) {
+        return node->ompSharingTag;
     } else if (role == Qt::FontRole) {
         if (index.column() == 1 || index.column() == 2) {
             return core::ThemeManager::codeFont();
@@ -146,11 +172,39 @@ QVariant VariableTreeModel::data(const QModelIndex& index, int role) const {
         const bool isContainerOrStatus = node->type == QLatin1String("group") ||
                                          node->type == QLatin1String("assembly") ||
                                          node->type == QLatin1String("status");
+        const QString prevVal = m_previousValues.value(key);
         const bool mutated = !isContainerOrStatus && m_previousValues.contains(key) &&
-                             m_previousValues.value(key) != node->value;
-        if (role == Qt::BackgroundRole) return mutated ? QVariant(QColor("#f38ba8")) : QVariant();
-        if (role == Qt::ForegroundRole) return mutated ? QVariant(QColor("#1e1e2e")) : QVariant();
-        return models::formatVariableTooltip(key, node->type, node->value, mutated, m_previousValues.value(key));
+                             prevVal != node->value;
+        const auto fpDiag = isContainerOrStatus
+                                ? std::nullopt
+                                : core::analyzers::FloatingPointDiagnostics::analyzeVariableFpDiagnostic(
+                                      key, node->type, node->value, prevVal);
+        if (role == Qt::BackgroundRole) {
+            if (mutated) return QVariant(QColor("#f38ba8"));
+            if (fpDiag.has_value()) {
+                return QVariant(QColor(fpDiag->severity == core::analyzers::FpDiagSeverity::Critical
+                                           ? QStringLiteral("#4a1d1d")
+                                           : QStringLiteral("#3f3116")));
+            }
+            return QVariant();
+        }
+        if (role == Qt::ForegroundRole) {
+            if (mutated) return QVariant(QColor("#1e1e2e"));
+            if (fpDiag.has_value()) {
+                return QVariant(QColor(fpDiag->severity == core::analyzers::FpDiagSeverity::Critical
+                                           ? QStringLiteral("#f38ba8")
+                                           : QStringLiteral("#f9e2af")));
+            }
+            return QVariant();
+        }
+        QString tip = models::formatVariableTooltip(key, node->type, node->value, mutated, prevVal);
+        if (!node->ompSharingTag.isEmpty()) {
+            tip += QStringLiteral("\nOpenMP: %1").arg(node->ompSharingTag);
+        }
+        if (fpDiag.has_value()) {
+            tip += QStringLiteral("\nFP Diagnostic %1: %2").arg(fpDiag->badge, fpDiag->message);
+        }
+        return tip;
     }
     return QVariant();
 }
@@ -497,8 +551,15 @@ void VariableTreeModel::onLocalsUpdated(int rankId, int parentVarRef, const QJso
         if (targetParent->childrenLoaded && !targetParent->children.empty()) return;
     }
 
+    if (tryPromoteDapOutlinedChildren(targetParent, variables)) return;
+
+    QVector<int> lazyOmpVarRefs;
+    const QJsonArray effectiveVars = (targetParent == m_rootNode.get())
+                                         ? normalizeDapLocalsForOpenMp(variables, &lazyOmpVarRefs)
+                                         : variables;
+
     std::vector<std::unique_ptr<VariableNode>> stagedNodes;
-    stagedNodes.reserve(static_cast<size_t>(variables.size()));
+    stagedNodes.reserve(static_cast<size_t>(effectiveVars.size()));
     QHash<QString, int> seenByName;
     for (int i = 0; i < static_cast<int>(targetParent->children.size()); ++i) {
         if (targetParent->children[static_cast<size_t>(i)]) {
@@ -506,7 +567,7 @@ void VariableTreeModel::onLocalsUpdated(int rankId, int parentVarRef, const QJso
         }
     }
 
-    for (const QJsonValue val : variables) {
+    for (const QJsonValue val : effectiveVars) {
         const QJsonObject var = val.toObject();
         const QString name = var["name"].toString();
         if (name.isEmpty() || name.contains(QStringLiteral("@entry"))) continue;
@@ -516,8 +577,12 @@ void VariableTreeModel::onLocalsUpdated(int rankId, int parentVarRef, const QJso
         }
         const QString type = var["type"].toString();
         const int varRef = var["variablesReference"].toInt(0);
+        const QString watchExpr = var[QStringLiteral("watchExpression")].toString();
+        const QString sharingTag = var[QStringLiteral("ompSharing")].toString();
 
         auto node = std::make_unique<VariableNode>(name, type, value, "", 0, varRef, targetParent);
+        node->watchExpression = watchExpr;
+        node->ompSharingTag = sharingTag;
         if (isCompositeVariable(node.get())) {
             node->numChildren = 1;
         }
@@ -536,6 +601,7 @@ void VariableTreeModel::onLocalsUpdated(int rankId, int parentVarRef, const QJso
                 prev->value = value;
                 if (!type.isEmpty()) prev->type = type;
             }
+            if (prev->ompSharingTag.isEmpty() && !sharingTag.isEmpty()) prev->ompSharingTag = sharingTag;
             continue;
         }
         seenByName.insert(name, static_cast<int>(stagedNodes.size()));
@@ -548,6 +614,11 @@ void VariableTreeModel::onLocalsUpdated(int rankId, int parentVarRef, const QJso
         }
         m_rootNode->numChildren = static_cast<int>(m_rootNode->children.size());
         endResetModel();
+        if (m_coordinator) {
+            for (int ref : std::as_const(lazyOmpVarRefs)) {
+                m_coordinator->requestVariablesForReference(rankId, ref);
+            }
+        }
         emit topLevelLocalsResolved(rankId, dwarfLocalCount());
     } else {
         const QModelIndex parentIdx = getIndexForNode(targetParent);
@@ -730,6 +801,9 @@ void VariableTreeModel::onVariableObjectCreated(int rankId,
         return;
     }
 
+    if (tryUnpackInlineOmpVarobj(varobjName, symbolName, type, value)) return;
+    const bool isOmpContainer = gridlock::core::hpc::LibgompFallbackInspector::isOutlinedOmpDataStruct(symbolName, type);
+
     VariableNode* targetNode = nullptr;
     for (const auto& ch : m_rootNode->children) {
         if (ch && ch->name == symbolName) {
@@ -738,6 +812,9 @@ void VariableTreeModel::onVariableObjectCreated(int rankId,
         }
     }
     if (targetNode) {
+        if (!targetNode->varobjName.isEmpty() && targetNode->varobjName != varobjName) {
+            m_varobjToNode.remove(targetNode->varobjName);
+        }
         targetNode->varobjName = varobjName;
         targetNode->numChildren = (std::max)(targetNode->numChildren, numChildren);
         if (!type.isEmpty() && (targetNode->type.isEmpty() || targetNode->type == QLatin1String("compound"))) {
@@ -763,6 +840,13 @@ void VariableTreeModel::onVariableObjectCreated(int rankId,
         }
         beginInsertRows(QModelIndex(), newRow, newRow);
         targetNode = new VariableNode(symbolName, type, value, varobjName, numChildren, 0, m_rootNode.get());
+        if (!isOmpContainer) {
+            using gridlock::core::hpc::LibgompFallbackInspector;
+            const auto kind = LibgompFallbackInspector::classifyVariableSharing(QString(), symbolName, type, value);
+            if (kind == gridlock::core::hpc::OmpDataSharingKind::Threadprivate || hasOpenMpTaggedLocals()) {
+                targetNode->ompSharingTag = LibgompFallbackInspector::sharingKindTag(kind);
+            }
+        }
         if (isCompositeVariable(targetNode) && targetNode->numChildren == 0) {
             targetNode->numChildren = 1;
         }
@@ -774,7 +858,9 @@ void VariableTreeModel::onVariableObjectCreated(int rankId,
         endInsertRows();
     }
 
-    if (m_coordinator && models::requiresAddressEvaluation(targetNode->value, type)) {
+    if (isOmpContainer && m_coordinator && targetNode->numChildren > 0) {
+        m_coordinator->listVariableObjectChildren(m_currentRankId, varobjName);
+    } else if (m_coordinator && models::requiresAddressEvaluation(targetNode->value, type)) {
         m_evalCounter++;
         m_evalTokenToVarobj[m_evalCounter] = varobjName;
         m_coordinator->evaluateTokenizedAddress(m_currentRankId, m_evalCounter, symbolName);
@@ -790,6 +876,7 @@ void VariableTreeModel::onVariableObjectChildrenListed(int rankId,
     VariableNode* parentNode = m_varobjToNode[parentVarobj];
     m_pendingChildFetches.remove(parentNode);
     if (parentNode->childrenLoaded) return;
+    if (tryPromoteVarobjOutlinedChildren(parentNode, children)) return;
 
     const QModelIndex parentIdx = getIndexForNode(parentNode);
     if (!children.isEmpty()) {

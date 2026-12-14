@@ -45,6 +45,13 @@ struct DebuggerSettings {
   bool loadUserGdbInit = false;             ///< Opt-in flag to omit `--nx` and load user `~/.gdbinit` / Python pretty-printers.
   QString mpiLauncherFamily = "auto";       ///< MPI launcher dialect (`auto`, `openmpi`, `mpich`, `custom`).
   std::vector<std::pair<QString, QString>> sourceSubstitutions;  ///< DWARF build-prefix -> local directory remapping rules.
+  bool trapFpInvalid = true;                ///< Enable FE_INVALID hardware FP trap when FP trapping is active.
+  bool trapFpDivByZero = true;              ///< Enable FE_DIVBYZERO hardware FP trap when FP trapping is active.
+  bool trapFpOverflow = true;               ///< Enable FE_OVERFLOW hardware FP trap when FP trapping is active.
+  bool trapFpUnderflow = false;             ///< Enable FE_UNDERFLOW hardware FP trap when FP trapping is active.
+  bool mcpSseEnabled = false;               ///< Opt-in toggle for localhost-only (127.0.0.1) MCP SSE server.
+  int mcpSsePort = 7331;                    ///< Localhost TCP port for the opt-in MCP SSE server (1024..65535).
+  bool mcpAllowWriteTools = false;          ///< Explicit opt-in enabling execution-mutating MCP tools.
 };
 
 /**
@@ -127,6 +134,7 @@ struct ProjectSettings {
   int mpiRanks = 0;                          ///< Workspace-scoped MPI rank count override (0 = debugger default).
   QString mpiArgs;                           ///< Workspace-scoped mpirun extra flags override.
   bool enablePmpiQueueSidecar = false;       ///< Preload libgridlock_pmpi.so for MPI queue & request inspection.
+  QString mpiReplayMode = QStringLiteral("off");  ///< Deterministic MPI wildcard replay mode ("off", "record", "replay").
   QString buildProfile = QStringLiteral("Debug"); ///< Active build profile (`Debug`, `Release`, `RelWithDebInfo`, `Sanitizers`).
   QString buildDirectory;                    ///< Optional custom build directory override (relative to workspace or absolute).
   std::vector<std::string> watchExpressions; ///< Persisted watch expressions evaluated on stops.

@@ -229,3 +229,58 @@ gl.ui.canvas_on_click(cid, function(ev)
   gl.api.log("info", string.format("Cell (%d, %d) = %.4f", ev.row, ev.col, val))
 end)
 ```
+
+---
+
+## Model Context Protocol (`gl.mcp`)
+
+GridLock exposes its C99 ABI v2.0 (`0x00020000u`, with `12` trailing `_reserved` pointer slots per vtable) `host->mcp` extension vtable to Lua scripts and Plugin Playground buffers under the `gl.mcp` namespace. All tools are automatically namespaced as `plugin.<plugin_id>.<name>` and resources as `gridlock://plugin/<plugin_id>/<uri_suffix>`, capped at `32` tools / `32` resources per plugin and `256 KiB` per serialized response, executed on the Qt main thread under the Lua instruction watchdog, and cleaned up automatically on reload or unload. After updating GridLock, click **Reload / Recompile** in **Preferences -> Plugins** to rebuild local C99 `.so` plugins and hot-reload Lua plugins.
+
+| Function | Signature | Description |
+| :--- | :--- | :--- |
+| `gl.mcp.status` | `gl.mcp.status() -> { available, enabled, read_write }` | Returns whether the host MCP vtable is available, whether a stdio/SSE transport is active, and whether Read-Write opt-in is enabled. |
+| `gl.mcp.register_tool` | `gl.mcp.register_tool(spec, handler_fn) -> ok, err` | Registers a namespaced MCP tool (`spec = { name, description?, input_schema? / input_schema_json?, read_only? }`). `handler_fn(args)` receives decoded JSON arguments as a Lua table and may return a Lua table (auto-serialized to JSON) or string. |
+| `gl.mcp.unregister_tool` | `gl.mcp.unregister_tool(name) -> bool` | Unregisters a previously registered Lua MCP tool by short or full prefixed name. |
+| `gl.mcp.register_resource` | `gl.mcp.register_resource(spec, handler_fn) -> ok, err` | Registers a namespaced MCP resource (`spec = { uri_suffix, name?, description?, mime_type? }`). `handler_fn()` returns a Lua table or string payload. |
+| `gl.mcp.unregister_resource` | `gl.mcp.unregister_resource(uri_suffix) -> bool` | Unregisters a previously registered Lua MCP resource by suffix or full URI. |
+
+```lua
+local st = gl.mcp.status()
+if st.available then
+  gl.mcp.register_tool({
+    name = "rank_summary",
+    description = "Summarize active focused rank from Lua",
+    read_only = true,
+  }, function(args)
+    return { active_rank = gl.dbg.active_rank(), tag = args.tag or "default" }
+  end)
+
+  gl.mcp.register_resource({
+    uri_suffix = "status",
+    name = "Lua Plugin Status",
+    description = "Returns live status JSON from init.lua",
+  }, function()
+    return { ok = true, active_rank = gl.dbg.active_rank() }
+  end)
+end
+```
+
+---
+
+## Breakpoint `ExecuteLua` Arguments (`ctx`, `args`, `...`)
+
+When an EventPoint fires an **`ExecuteLua`** action, GridLock evaluates its configured `Args` bindings (`name=expr` or positional expressions, including C/C++ arrays `u[i]`, Fortran slices `u(1, 5)`, registers `$pc`, and literals) on the stopped rank and injects them into the watchdog-guarded Lua environment:
+
+- **`ctx`:** `{ event_id, code, rank, thread_id, file, line, ["function"], hit_count, timestamp_ns, args }`
+- **`args`:** Alias for `ctx.args` containing named keys (`args.residual`) and 1-based positional keys (`args[1]`).
+- **`arg` & `...`:** Standard Lua `arg` table (`arg[0]` = script path or `"<inline>"`, `arg[1..N]` = positional values) plus positional varargs (`local step, idx = ...`).
+- **Output Routing:** `print(...)` calls and non-nil return values are captured into `HitHistoryStore` and headless `--batch` logs without blocking the GUI thread.
+
+```lua
+-- Example Args: residual=err, u_cell=u(1, 5), tag="halo_check", iter
+local iter = ...
+if type(args.residual) == "number" and args.residual > 1e-4 then
+  print(string.format("[%s] R%d iter=%d u=%.6f err=%.3e",
+                      args.tag, ctx.rank, iter, args.u_cell, args.residual))
+end
+```

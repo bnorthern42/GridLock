@@ -12,6 +12,7 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMenu>
 #include <QSet>
 #include <QVBoxLayout>
 #include <utility>
@@ -154,11 +155,38 @@ void ActionPipelineEditorWidget::buildUi() {
   luaV->addWidget(m_luaFileHost);
 
   m_luaInlineEdit = new QLineEdit(luaHost);
-  m_luaInlineEdit->setPlaceholderText(QStringLiteral("gl.api.log('event hit')"));
+  m_luaInlineEdit->setPlaceholderText(QStringLiteral("print(ctx.rank, args.residual)"));
   connect(m_luaInlineEdit, &QLineEdit::editingFinished, this, [this]() {
     if (!m_updatingUi) emit actionsChanged();
   });
   luaV->addWidget(m_luaInlineEdit);
+
+  auto* argsRow = new QWidget(luaHost);
+  auto* argsH = new QHBoxLayout(argsRow);
+  argsH->setContentsMargins(0, 0, 0, 0);
+  argsH->setSpacing(4);
+  auto* argsLbl = new QLabel(tr("Args:"), argsRow);
+  argsLbl->setProperty("gl_subtle", true);
+  m_luaArgsEdit = new QLineEdit(argsRow);
+  m_luaArgsEdit->setObjectName(QStringLiteral("luaArgsEdit"));
+  m_luaArgsEdit->setPlaceholderText(QStringLiteral("rank_val=my_rank, residual=err, idx=i"));
+  m_luaArgsEdit->setToolTip(tr(
+      "Comma- or semicolon-separated named (name=expr) or positional arguments evaluated on hit.\n"
+      "-- Access in Lua via args.residual, ctx.args, ctx.rank, or varargs (...)"));
+  connect(m_luaArgsEdit, &QLineEdit::editingFinished, this, [this]() {
+    if (!m_updatingUi) emit actionsChanged();
+  });
+  m_luaAddVarBtn = new QPushButton(tr("+ Add Variable"), argsRow);
+  m_luaAddVarBtn->setObjectName(QStringLiteral("luaAddVarBtn"));
+  m_luaAddVarBtn->setCursor(Qt::PointingHandCursor);
+  m_luaAddVarBtn->setToolTip(tr("Insert a local variable from the current paused frame or a register expression."));
+  connect(m_luaAddVarBtn, &QPushButton::clicked, this,
+          &ActionPipelineEditorWidget::showAddLuaVariableMenu);
+  argsH->addWidget(argsLbl);
+  argsH->addWidget(m_luaArgsEdit, 1);
+  argsH->addWidget(m_luaAddVarBtn);
+  luaV->addWidget(argsRow);
+
   makeParamRow(EventActionKind::ExecuteLua, tr("Lua script:"), luaHost);
 
   // Run debugger commands
@@ -240,6 +268,7 @@ void ActionPipelineEditorWidget::setActions(const QVector<EventAction>& actions)
   LuaExecutionMode luaMd = LuaExecutionMode::ScriptFile;
   QString luaPath;
   QString luaInline;
+  QString luaArgs;
   QString gdbCmds;
   uint64_t enableId = 0;
   uint64_t disableId = 0;
@@ -259,6 +288,7 @@ void ActionPipelineEditorWidget::setActions(const QVector<EventAction>& actions)
         luaMd = a.luaMode;
         luaPath = a.luaScriptPath;
         luaInline = a.payload;
+        luaArgs = LuaArgSpec::formatArgList(a.luaArgs);
         break;
       case EventActionKind::RunDebuggerCommands:
         gdbCmds = a.commands.join(QStringLiteral("; "));
@@ -286,6 +316,7 @@ void ActionPipelineEditorWidget::setActions(const QVector<EventAction>& actions)
   if (m_luaModeCombo) m_luaModeCombo->setCurrentIndex(static_cast<int>(luaMd));
   if (m_luaPathEdit) m_luaPathEdit->setText(luaPath);
   if (m_luaInlineEdit) m_luaInlineEdit->setText(luaInline);
+  if (m_luaArgsEdit) m_luaArgsEdit->setText(luaArgs);
   if (m_gdbCmdEdit) m_gdbCmdEdit->setText(gdbCmds);
   selectComboTargetId(m_enableTargetCombo, enableId);
   selectComboTargetId(m_disableTargetCombo, disableId);
@@ -314,14 +345,16 @@ QVector<EventAction> ActionPipelineEditorWidget::buildActions(SuspendScope suspe
         m_memBytesSpin ? static_cast<uint64_t>(m_memBytesSpin->value()) : 256u));
   }
   if (isActionChecked(EventActionKind::ExecuteLua)) {
+    const QVector<LuaArgSpec> parsedArgs =
+        m_luaArgsEdit ? LuaArgSpec::parseArgList(m_luaArgsEdit->text()) : QVector<LuaArgSpec>{};
     if (luaMode() == LuaExecutionMode::ScriptFile) {
-      EventAction act =
-          EventAction::executeLuaFile(m_luaPathEdit ? m_luaPathEdit->text().trimmed() : QString());
+      EventAction act = EventAction::executeLuaFile(
+          m_luaPathEdit ? m_luaPathEdit->text().trimmed() : QString(), parsedArgs);
       if (m_luaInlineEdit) act.payload = m_luaInlineEdit->text().trimmed();
       out.append(std::move(act));
     } else {
-      EventAction act =
-          EventAction::executeLua(m_luaInlineEdit ? m_luaInlineEdit->text().trimmed() : QString());
+      EventAction act = EventAction::executeLua(
+          m_luaInlineEdit ? m_luaInlineEdit->text().trimmed() : QString(), parsedArgs);
       if (m_luaPathEdit) act.luaScriptPath = m_luaPathEdit->text().trimmed();
       out.append(std::move(act));
     }
@@ -408,6 +441,57 @@ void ActionPipelineEditorWidget::setLuaMode(LuaExecutionMode mode) {
 LuaExecutionMode ActionPipelineEditorWidget::luaMode() const {
   if (!m_luaModeCombo) return LuaExecutionMode::ScriptFile;
   return static_cast<LuaExecutionMode>(m_luaModeCombo->currentData().toInt());
+}
+
+void ActionPipelineEditorWidget::setAvailableFrameVariables(const QStringList& varNames) {
+  m_availableFrameVariables = varNames;
+}
+
+void ActionPipelineEditorWidget::setLuaArgsText(const QString& text) {
+  if (m_luaArgsEdit && m_luaArgsEdit->text() != text) {
+    const bool wasUpdating = m_updatingUi;
+    m_updatingUi = true;
+    m_luaArgsEdit->setText(text);
+    m_updatingUi = wasUpdating;
+  }
+}
+
+QString ActionPipelineEditorWidget::luaArgsText() const {
+  return m_luaArgsEdit ? m_luaArgsEdit->text() : QString();
+}
+
+void ActionPipelineEditorWidget::appendLuaVariableArg(const QString& varName, const QString& expr) {
+  if (!m_luaArgsEdit) return;
+  const QString entry = varName.isEmpty() ? expr : QStringLiteral("%1=%2").arg(varName, expr);
+  const QString cur = m_luaArgsEdit->text().trimmed();
+  m_luaArgsEdit->setText(cur.isEmpty() ? entry : QStringLiteral("%1, %2").arg(cur, entry));
+  if (!m_updatingUi) emit actionsChanged();
+}
+
+void ActionPipelineEditorWidget::showAddLuaVariableMenu() {
+  if (!m_luaAddVarBtn) return;
+  QMenu menu(this);
+  if (!m_availableFrameVariables.isEmpty()) {
+    for (const QString& var : m_availableFrameVariables) {
+      const QString trimmed = var.trimmed();
+      if (trimmed.isEmpty()) continue;
+      menu.addAction(trimmed, this, [this, trimmed]() {
+        appendLuaVariableArg(trimmed, trimmed);
+      });
+    }
+    menu.addSeparator();
+  } else {
+    QAction* hint = menu.addAction(tr("(Pause debugger to list frame locals)"));
+    hint->setEnabled(false);
+    menu.addSeparator();
+  }
+  menu.addAction(QStringLiteral("pc = $pc"), this, [this]() {
+    appendLuaVariableArg(QStringLiteral("pc"), QStringLiteral("$pc"));
+  });
+  menu.addAction(QStringLiteral("sp = $sp"), this, [this]() {
+    appendLuaVariableArg(QStringLiteral("sp"), QStringLiteral("$sp"));
+  });
+  menu.exec(m_luaAddVarBtn->mapToGlobal(QPoint(0, m_luaAddVarBtn->height())));
 }
 
 void ActionPipelineEditorWidget::updateParamVisibility() {

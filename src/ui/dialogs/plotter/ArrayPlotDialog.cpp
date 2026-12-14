@@ -731,4 +731,41 @@ void ArrayPlotDialog::onTargetStopped(int rankId) {
     if (isAutoRefreshEnabled()) { ++m_stopRefreshCount; refreshPlot(); }
 }
 
+bool ArrayPlotDialog::configureFromFortranDescriptor(const QString& arrayName,
+                                                     const core::hpc::FortranArrayDescriptor& desc) {
+    if (!desc.valid || !desc.allocated || desc.isZeroSized()) return false;
+    if (desc.abi != core::hpc::FortranDescriptorAbi::Unknown && desc.baseAddress == 0u) return false;
+    setSourceLanguage(gridlock::SourceLanguage::Fortran);
+    setExpression(arrayName);
+    m_fortranLowerBounds.clear();
+    for (const auto& d : desc.dims) m_fortranLowerBounds.append(d.lowerBound);
+
+    const QString et = desc.elementType.toUpper();
+    if (et.startsWith(QLatin1String("COMPLEX(8)"))) setElementType(ElementType::Complex128);
+    else if (et.startsWith(QLatin1String("COMPLEX(4)"))) setElementType(ElementType::Complex64);
+    else if (et.startsWith(QLatin1String("REAL(4)"))) setElementType(ElementType::Float32);
+    else if (et.startsWith(QLatin1String("INTEGER(8)"))) setElementType(ElementType::Int64);
+    else if (et.startsWith(QLatin1String("INTEGER(4)"))) setElementType(ElementType::Int32);
+    else setElementType(ElementType::Float64);
+
+    setMemoryOrder(TensorSliceTableModel::MemoryOrder::FortranColMajor);
+    if (desc.dims.size() == 1) {
+        setPlotMode(PlotMode::Line1D);
+        setDimensions(1, static_cast<int>((std::max)(int64_t{1}, desc.dims[0].extent())));
+    } else if (desc.dims.size() == 2) {
+        setPlotMode(PlotMode::Heatmap2D);
+        setDimensions(static_cast<int>((std::max)(int64_t{1}, desc.dims[0].extent())),
+                      static_cast<int>((std::max)(int64_t{1}, desc.dims[1].extent())));
+    } else {
+        setPlotMode(PlotMode::Heatmap2D);
+        setTensorDimensions(static_cast<int>((std::max)(int64_t{1}, desc.dims[0].extent())),
+                            static_cast<int>((std::max)(int64_t{1}, desc.dims[1].extent())),
+                            static_cast<int>((std::max)(int64_t{1}, desc.dims[2].extent())));
+    }
+    if (m_languageBadge) {
+        m_languageBadge->setText(QStringLiteral("Fortran %1").arg(desc.boundsSummary()));
+    }
+    return true;
+}
+
 }  // namespace gridlock::ui

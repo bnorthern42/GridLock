@@ -1,6 +1,6 @@
 # Quickstart and Workflows
 
-This guide covers the five main workflows in GridLock (`v0.15.1`): local MPI debugging (with side-by-side Source + Assembly in `DEBUG` perspective), attaching to live `/proc` jobs, cross-architecture remote debugging (`gdbserver` / `qemu-user`), importing `#SBATCH` scripts, and live Lua/C99 plugin prototyping in the Plugin Playground.
+This guide covers the five main workflows in GridLock (`v0.16.0`): local MPI debugging (with side-by-side Source + Assembly in `DEBUG` perspective), attaching to live `/proc` jobs, cross-architecture remote debugging (`gdbserver` / `qemu-user`), importing `#SBATCH` scripts, and live Lua/C99 plugin prototyping in the Plugin Playground.
 1. Launching a local multi-rank MPI program or standalone ELF64 binary.
 2. Attaching to a running Linux process or live `mpirun` / SLURM MPI job (`Ctrl+Alt+P`).
 3. Connecting to `qemu-user -g` cross-architecture stubs and `gdbserver` instances (`target remote` / `extended-remote`).
@@ -161,6 +161,14 @@ The **`Endpoint(s):`** field accepts three forms (ports must satisfy `1 <= start
      * `extended-remote (gdbserver --multi)`: Sends `-target-select extended-remote <host:port>` for persistent `gdbserver --multi` listeners.
 3. Click **`Connect Remote Target`** to attach all resolved ranks and inspect disassembly, registers, stack frames, and memory.
 4. **Reusable `remote.toml` Presets**: Import or export [`examples/remote.toml`](../examples/remote.toml) presets inside **`Attach -> Remote Target`** to save explicit `host:port` endpoints, local symbol binaries, and source path substitutions for QEMU virtual machines, bare-metal `gdbserver --multi` targets, and SSH-tunneled sessions.
+
+### Deterministic MPI Wildcard Record & Replay (Single-Host `<= 256` Ranks)
+
+To reproduce intermittent `MPI_ANY_SOURCE` / `MPI_ANY_TAG` / `MPI_Waitany` / `MPI_Waitsome` races locally:
+
+1. Open **Run -> Launch Configurations...** and set **`Wildcard Replay`** to **`Record Wildcards`** (this automatically enables the `libgridlock_pmpi.so` sidecar), or switch the **`Replay`** dropdown in **`MPI Diagnostics`** to **`Replay: Record`**.
+2. Run the job once to capture `.gridlock/mpi_replay_rank_<r>.bin` traces.
+3. Switch **`Wildcard Replay`** to **`Deterministic Replay`** (`Replay: Enforce`) and re-run under the debugger to replay the exact message arrival and completion order. See [MPI-3/4 One-Sided RMA Audits & Deterministic Wildcard Replay](MPI-RMA-and-Deterministic-Replay).
 
 ---
 

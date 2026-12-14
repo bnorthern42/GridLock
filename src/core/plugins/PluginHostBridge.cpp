@@ -21,6 +21,7 @@ PluginHostBridge::PluginHostBridge(gridlock::GdbRankCoordinator* coordinator, QO
       m_uiRegistry(this),
       m_marksRegsStore(&m_bufferStore, this),
       m_diagnosticsStore(&m_bufferStore, this),
+      m_mcpBridge(this),
       m_coordinator(coordinator),
       m_ownedCollectiveAnalyzer(coordinator, this) {
   qRegisterMetaType<gridlock::core::plugins::PluginStatusItem>("gridlock::core::plugins::PluginStatusItem");
@@ -38,6 +39,7 @@ PluginHostBridge::PluginHostBridge(gridlock::GdbRankCoordinator* coordinator, QO
       &m_uiRegistry,
       &m_marksRegsStore,
       &m_diagnosticsStore,
+      &m_mcpBridge,
   };
 
   m_defaultContext.bridge = this;
@@ -81,6 +83,11 @@ gridlock_host_api_t PluginHostBridge::makeHostApi(PluginBindingContext* bindingC
   api.ui = m_uiRegistry.vtable();
   api.marks_regs = m_marksRegsStore.vtable();
   api.diag = m_diagnosticsStore.vtable();
+  api.mcp = m_mcpBridge.vtable();
+  if (bindingCtx != nullptr && !bindingCtx->pluginId.isEmpty() && bindingCtx->numericPluginId != 0u) {
+    const_cast<gridlock::core::mcp::McpPluginBridge&>(m_mcpBridge)
+        .setFallbackOwner(bindingCtx->numericPluginId, bindingCtx->pluginId);
+  }
   return api;
 }
 

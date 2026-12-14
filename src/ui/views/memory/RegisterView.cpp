@@ -657,6 +657,7 @@ void RegisterView::clearRegisters() {
     m_opmaskValues.clear();
     m_activeOpmaskReg.clear();
     m_modifiedRegisters.clear();
+    clearFtzDazSamples();
     m_detectedArch = core::hpc::CpuArch::Unknown;
     if (m_tree) m_tree->clear();
     if (m_archBadgeLabel) m_archBadgeLabel->setText(QStringLiteral("ARCH: —"));

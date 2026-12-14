@@ -24,7 +24,9 @@
 #include <QWidget>
 #include <cstdint>
 #include "../../../RankState.hpp"
+#include "../../../core/analyzers/FloatingPointDiagnostics.hpp"
 #include "../../../core/hpc/analysis/RegisterCatalog.hpp"
+#include <QCheckBox>
 #include <algorithm>
 #include <utility>
 
@@ -138,6 +140,22 @@ public:
                                                    QWidget* menuParent = nullptr);
     /// @}
 
+    /// @name Hardware Floating-Point Trap Controls & FTZ/DAZ Subnormal Audit
+    /// @{
+    [[nodiscard]] uint32_t fpTrapMask() const noexcept;
+    void setFpTrapMask(uint32_t trapMask, bool emitSignal = false);
+    void recordFtzDazSample(int rankId,
+                            const QString& contextLabel,
+                            uint64_t statusRegValue,
+                            core::hpc::CpuArch arch);
+    void clearFtzDazSamples();
+    [[nodiscard]] core::analyzers::FtzDazAuditReport ftzDazAuditReport() const {
+        return m_lastFtzDazReport;
+    }
+    [[nodiscard]] QLabel* ftzDazBannerLabel() const noexcept { return m_ftzDazBanner; }
+    void highlightFaultingSimdLane(const QString& regName, int laneIndex, const QString& reason = QString());
+    /// @}
+
 signals:
     /** @brief Emitted when a register value is edited in-place or via `Edit Register Value...`. */
     void registerEditRequested(int rankId, const QString& regName, const QString& newValue);
@@ -165,6 +183,11 @@ signals:
      * @param text Formatted hex/integer register value string.
      */
     void sendToCalculatorRequested(const QString& text);
+
+    /**
+     * @brief Emitted when the user toggles hardware FP exception traps (`FE_INVALID`, `FE_DIVBYZERO`, `FE_OVERFLOW`, `FE_UNDERFLOW`).
+     */
+    void fpTrapMaskChanged(int rankId, uint32_t trapMask);
 
 public slots:
     /**
@@ -238,6 +261,19 @@ private:
     QComboBox* m_opmaskCombo = nullptr;
     QTabWidget* m_viewTabs = nullptr;
     QTreeWidget* m_tree = nullptr;
+
+    // Hardware FP trap checkboxes & FTZ/DAZ subnormal audit strip.
+    QCheckBox* m_trapInvalidCheck = nullptr;
+    QCheckBox* m_trapDivZeroCheck = nullptr;
+    QCheckBox* m_trapOverflowCheck = nullptr;
+    QCheckBox* m_trapUnderflowCheck = nullptr;
+    QLabel* m_ftzDazBanner = nullptr;
+    QHash<QString, core::analyzers::FtzDazContextSample> m_ftzDazSamples;
+    core::analyzers::FtzDazAuditReport m_lastFtzDazReport;
+    QString m_faultingSimdReg;
+    int m_faultingSimdLane = -1;
+    QString m_faultingSimdReason;
+    void refreshFtzDazAuditBanner();
 
     /// System V AMD64 ABI entry-arguments section (auto-highlighted on stripped frames).
     QWidget* m_abiSection = nullptr;

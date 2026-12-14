@@ -37,6 +37,7 @@
 
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../core/managers/ConfigManager.hpp"
+#include "../../core/mcp/McpServerHost.hpp"
 #include "../../core/managers/ShortcutManager.hpp"
 #include "../widgets/explorer/SpackManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
@@ -188,6 +189,58 @@ bool MainWindow::openFileAtLine(const QString& filePath, int lineOneBased, int c
   return true;
 }
 
+void MainWindow::setupPluginRestartBanner() {
+  QStatusBar* bar = statusBar();
+  if (!bar || bar->findChild<QFrame*>(QStringLiteral("mainWindowPluginRestartBanner")) != nullptr) return;
+  const auto noticePal = gridlock::core::ThemeManager::activePalette();
+  auto* restartNotice = new QFrame(bar);
+  restartNotice->setObjectName(QStringLiteral("mainWindowPluginRestartBanner"));
+  restartNotice->setStyleSheet(QStringLiteral(
+      "QFrame#mainWindowPluginRestartBanner { background-color: %1; border: 1px solid %2; border-radius: 4px; } "
+      "QFrame#mainWindowPluginRestartBanner QLabel { color: %3; background: transparent; font-weight: 600; } "
+      "QFrame#mainWindowPluginRestartBanner QPushButton { background-color: %4; color: %3; border: 1px solid %5; border-radius: 3px; padding: 0px 8px; }")
+                                   .arg(noticePal.warningBgHex, noticePal.warningHex, noticePal.textHex, noticePal.surfaceHex, noticePal.borderHex));
+  auto* noticeLay = new QHBoxLayout(restartNotice);
+  noticeLay->setContentsMargins(8, 1, 6, 1); noticeLay->setSpacing(8);
+  auto* noticeLbl = new QLabel(tr("Plugin changes require restart"), restartNotice);
+  noticeLbl->setObjectName(QStringLiteral("mainWindowPluginRestartLabel"));
+  noticeLay->addWidget(noticeLbl);
+  auto* hotReloadBtn = new QPushButton(tr("Hot-Reload Now"), restartNotice);
+  hotReloadBtn->setObjectName(QStringLiteral("pluginHotReloadBtn")); hotReloadBtn->setFixedHeight(20);
+  noticeLay->addWidget(hotReloadBtn);
+  auto* restartBtn = new QPushButton(tr("Restart GridLock Now"), restartNotice);
+  restartBtn->setObjectName(QStringLiteral("mainWindowRestartGridLockBtn")); restartBtn->setFixedHeight(20);
+  noticeLay->addWidget(restartBtn);
+  restartNotice->setVisible(false);
+  bar->addPermanentWidget(restartNotice);
+
+  connect(restartBtn, &QPushButton::clicked, this, [this]() {
+    if (m_editorTabManager && !m_editorTabManager->confirmCloseAllModifiedTabs()) return;
+    if (!m_activeWorkspaceDir.isEmpty()) saveSession(false);
+    if (m_debugSessionActive) stopTargetWorkflow();
+    gridlock::core::ConfigManager::instance().saveGlobalConfig();
+    QSettings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat).sync();
+    if (qEnvironmentVariableIntValue("GRIDLOCK_DRY_RUN_SELF_RESTART") == 1) {
+      if (qApp != nullptr) qApp->setProperty("gridlock_restart_triggered", true);
+      return;
+    }
+    const QString appPath = QCoreApplication::applicationFilePath();
+    if (appPath.isEmpty() || !QProcess::startDetached(appPath, QCoreApplication::arguments().mid(1))) {
+      QMessageBox::warning(this, tr("Restart Failed"),
+                           tr("Could not launch a new GridLock instance (%1).").arg(appPath));
+      return;
+    }
+    QCoreApplication::quit();
+  });
+}
+
+gridlock::core::plugins::PluginManager* MainWindow::pluginManager() {
+  if (m_pluginManager == nullptr && !m_isShuttingDown && !m_isClosing) {
+    initializePluginSubsystem();
+  }
+  return m_pluginManager;
+}
+
 void MainWindow::initializePluginSubsystem() {
   if (m_pluginManager != nullptr) return;
 
@@ -195,6 +248,8 @@ void MainWindow::initializePluginSubsystem() {
   m_pluginManager = new gridlock::core::plugins::PluginManager(gdbCoord, this);
   auto* bridge = m_pluginManager->hostBridge();
   bridge->setActiveRank(m_focusedRank);
+  if (m_collectiveAnalyzer != nullptr) bridge->setCollectiveAnalyzer(m_collectiveAnalyzer);
+  if (m_queueAnalyzer != nullptr) bridge->setQueueAnalyzer(m_queueAnalyzer);
   auto uiState = std::make_shared<PluginUiRuntimeState>();
   const GridLockThemeInfo initialTheme = buildCurrentPluginThemeInfo();
   uiState->lastBroadcastThemeId = QString::fromUtf8(initialTheme.theme_id_utf8);
@@ -507,32 +562,11 @@ void MainWindow::initializePluginSubsystem() {
     });
   }
 
-  // Status-bar notification banner with "Hot-Reload Now" + "Restart GridLock Now" when plugin configuration changes.
-  QFrame* restartNotice = nullptr;
-  QLabel* noticeLbl = nullptr;
-  if (QStatusBar* bar = statusBar()) {
-    const auto noticePal = gridlock::core::ThemeManager::activePalette();
-    restartNotice = new QFrame(bar);
-    restartNotice->setObjectName(QStringLiteral("mainWindowPluginRestartBanner"));
-    restartNotice->setStyleSheet(QStringLiteral(
-        "QFrame#mainWindowPluginRestartBanner { background-color: %1; border: 1px solid %2; border-radius: 4px; } "
-        "QFrame#mainWindowPluginRestartBanner QLabel { color: %3; background: transparent; font-weight: 600; } "
-        "QFrame#mainWindowPluginRestartBanner QPushButton { background-color: %4; color: %3; border: 1px solid %5; border-radius: 3px; padding: 0px 8px; }")
-                                     .arg(noticePal.warningBgHex, noticePal.warningHex, noticePal.textHex, noticePal.surfaceHex, noticePal.borderHex));
-    auto* noticeLay = new QHBoxLayout(restartNotice);
-    noticeLay->setContentsMargins(8, 1, 6, 1); noticeLay->setSpacing(8);
-    noticeLbl = new QLabel(tr("Plugin changes require restart"), restartNotice);
-    noticeLbl->setObjectName(QStringLiteral("mainWindowPluginRestartLabel"));
-    noticeLay->addWidget(noticeLbl);
-    auto* hotReloadBtn = new QPushButton(tr("Hot-Reload Now"), restartNotice);
-    hotReloadBtn->setObjectName(QStringLiteral("pluginHotReloadBtn")); hotReloadBtn->setFixedHeight(20);
-    noticeLay->addWidget(hotReloadBtn);
-    auto* restartBtn = new QPushButton(tr("Restart GridLock Now"), restartNotice);
-    restartBtn->setObjectName(QStringLiteral("mainWindowRestartGridLockBtn")); restartBtn->setFixedHeight(20);
-    noticeLay->addWidget(restartBtn);
-    restartNotice->setVisible(false);
-    bar->addPermanentWidget(restartNotice);
-
+  // Wire up the pre-mounted status-bar notification banner ("Hot-Reload Now" + "Restart GridLock Now").
+  setupPluginRestartBanner();
+  QFrame* restartNotice = findChild<QFrame*>(QStringLiteral("mainWindowPluginRestartBanner"));
+  QLabel* noticeLbl = findChild<QLabel*>(QStringLiteral("mainWindowPluginRestartLabel"));
+  if (auto* hotReloadBtn = findChild<QPushButton*>(QStringLiteral("pluginHotReloadBtn"))) {
     connect(hotReloadBtn, &QPushButton::clicked, this, [this, restartNotice, noticeLbl, enqueueConsoleLine]() {
       if (!m_pluginManager) return;
       const int ranks = (m_coordinator != nullptr && m_coordinator->processCount() > 0)
@@ -559,28 +593,9 @@ void MainWindow::initializePluginSubsystem() {
       if (restartNotice) restartNotice->setVisible(false);
       if (statusBar()) statusBar()->showMessage(tr("Hot-reloaded %1 plugin(s) cleanly.").arg(rc), 5000);
     });
-
-    connect(restartBtn, &QPushButton::clicked, this, [this]() {
-      if (m_editorTabManager && !m_editorTabManager->confirmCloseAllModifiedTabs()) return;
-      if (!m_activeWorkspaceDir.isEmpty()) saveSession(false);
-      if (m_debugSessionActive) stopTargetWorkflow();
-      gridlock::core::ConfigManager::instance().saveGlobalConfig();
-      QSettings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat).sync();
-      if (qEnvironmentVariableIntValue("GRIDLOCK_DRY_RUN_SELF_RESTART") == 1) {
-        if (qApp != nullptr) qApp->setProperty("gridlock_restart_triggered", true);
-        return;
-      }
-      const QString appPath = QCoreApplication::applicationFilePath();
-      if (appPath.isEmpty() || !QProcess::startDetached(appPath, QCoreApplication::arguments().mid(1))) {
-        QMessageBox::warning(this, tr("Restart Failed"),
-                             tr("Could not launch a new GridLock instance (%1).").arg(appPath));
-        return;
-      }
-      QCoreApplication::quit();
-    });
   }
 
-  if (menuBar() != nullptr) {
+  if (!m_toolsPluginsMenu && menuBar() != nullptr) {
     for (QAction* topAct : menuBar()->actions()) {
       QMenu* m = topAct ? topAct->menu() : nullptr;
       if (m != nullptr && topAct->text().contains(QStringLiteral("Tools"), Qt::CaseInsensitive)) {
@@ -786,6 +801,67 @@ void MainWindow::rebuildToolsPluginsMenu() {
   if (hasPluginToolbarActions || property("gl_had_plugin_toolbar_actions").toBool()) {
     setProperty("gl_had_plugin_toolbar_actions", hasPluginToolbarActions);
     rebuildToolbarFromLayout(gridlock::core::ConfigManager::instance().toolbarLayout());
+  }
+}
+
+void MainWindow::syncMcpServerFromSettings() {
+  const auto ds = gridlock::core::ConfigManager::instance().debuggerSettings();
+  if (!ds.mcpSseEnabled) {
+    if (m_mcpServerHost) {
+      m_mcpServerHost->stopSseServer();
+      m_mcpServerHost->setCoordinator(nullptr);
+      m_mcpServerHost->setAnalyzers(nullptr, nullptr, nullptr);
+      m_mcpServerHost->setAccessMode(gridlock::core::mcp::McpAccessMode::ReadOnly);
+    }
+    if (m_toggleMcpServerAction) {
+      const QSignalBlocker sb(m_toggleMcpServerAction);
+      m_toggleMcpServerAction->setChecked(false);
+    }
+    return;
+  }
+
+  if (!m_mcpServerHost) {
+    m_mcpServerHost = new gridlock::core::mcp::McpServerHost(this);
+  }
+  m_mcpServerHost->setCoordinator(m_coordinator);
+  m_mcpServerHost->setAnalyzers(m_deadlockAnalyzer, m_collectiveAnalyzer, m_queueAnalyzer);
+  m_mcpServerHost->setPluginManager(m_pluginManager);
+  m_mcpServerHost->setAccessMode(ds.mcpAllowWriteTools ? gridlock::core::mcp::McpAccessMode::ReadWrite
+                                                       : gridlock::core::mcp::McpAccessMode::ReadOnly);
+  QString err;
+  const bool started = m_mcpServerHost->startSseServer(static_cast<quint16>(ds.mcpSsePort), &err);
+  if (!started) {
+    m_mcpServerHost->setCoordinator(nullptr);
+    m_mcpServerHost->setAnalyzers(nullptr, nullptr, nullptr);
+  }
+  if (m_toggleMcpServerAction) {
+    const QSignalBlocker sb(m_toggleMcpServerAction);
+    m_toggleMcpServerAction->setChecked(started);
+  }
+  if (statusBar()) {
+    if (started) {
+      statusBar()->showMessage(
+          tr("Localhost MCP SSE server listening on %1 (%2)")
+              .arg(m_mcpServerHost->sseEndpointUrl(),
+                   ds.mcpAllowWriteTools ? tr("read-write") : tr("read-only")),
+          4000);
+    } else if (!err.isEmpty()) {
+      statusBar()->showMessage(tr("Failed to start localhost MCP server: %1").arg(err), 5000);
+    }
+  }
+}
+
+void MainWindow::toggleMcpSseServer(bool enabled) {
+  auto& cfg = gridlock::core::ConfigManager::instance();
+  auto ds = cfg.debuggerSettings();
+  if (ds.mcpSseEnabled != enabled) {
+    ds.mcpSseEnabled = enabled;
+    cfg.saveDebuggerSettings(ds);
+  }
+  syncMcpServerFromSettings();
+  if (enabled && (!m_mcpServerHost || !m_mcpServerHost->isSseRunning())) {
+    ds.mcpSseEnabled = false;
+    cfg.saveDebuggerSettings(ds);
   }
 }
 

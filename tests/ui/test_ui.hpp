@@ -152,6 +152,21 @@ private slots:
     /** @brief Verifies OpenMpInspectorWidget region/team/task/barrier rendering and CallStackDockWidget OpenMP runtime frame collapsing. */
     void testOpenMpInspectorAndCallStackCollapsing();
 
+    /** @brief Verifies OpenMpInspectorWidget nested parallel team indented tree, generating/scheduling task lineage, and multi-scope ICV table filtering. */
+    void testOpenMpNestedHierarchyAndIcvTable();
+
+    /** @brief Verifies GCC libgomp fallback in OpenMpInspectorWidget, .omp_data_* unpacking in VariablesDockWidget, and Hide OMP folding in CallStackDockWidget. */
+    void testLibgompFallbackUnpackedVarsAndHideOmp();
+
+    /** @brief Verifies OpenMpInspectorWidget barrier straggler jump action and AB-BA lock / barrier-inside-critical deadlock banner. */
+    void testOpenMpStragglerJumpAndDeadlockDetection();
+
+    /** @brief Verifies OpenMpTaskWidget depend(in|out|inout) blocker DAG/table and single-host CPU/NUMA pinning indicators. */
+    void testOpenMpTaskDependGraphAndCpuNumaAffinity();
+
+    /** @brief Verifies MPI Communicator Filter dropdowns across ServerRackView, DifferentialGrid, and CallStackDockWidget (Merged) plus 2D/3D Cartesian grid overlay. */
+    void testMpiCommunicatorFilterAndCartesianOverlay();
+
     /** @brief Verifies WorkstationProxyStyle vector indicators, --ui-showcase, and captures 1200x820 dark/light control screenshots. */
     void testWorkstationProxyStyleAndUiShowcaseCapture();
 
@@ -186,6 +201,24 @@ private slots:
 
     /** @brief Verifies AddressSpaceNavBar Qt::StrongFocus + Left/Right/Enter navigation, live Reduced Motion propagation, Run state, and tooltips. */
     void testAddressSpaceNavBarReducedMotionAndRunFeedback();
+
+    /** @brief Verifies derived MPI_Datatype payload preview column, datatype mismatch highlighting, collective semantic validation, and Jump to Late Rank action. */
+    void testMpiDatatypePreviewAndCollectiveValidation();
+    void testMpiRmaEpochsAndPersistentRequestAudit();
+    void testMpiDeterministicReplayControlsAndPersistence();
+    void testHybridMpiOmpTeamDiffAndBreakpointFilters();
+
+    /** @brief Verifies ParaView-style icon Docks & Panels submenu, hidden-by-default OpenMP dock toggle, 4 OpenMP sub-tabs, and zero-clipping alert/DAG metrics. */
+    void testViewDocksPanelsIconsAndOpenMpSubTabs();
+
+    /** @brief Verifies persisted breakpoint/eventpoint restore performs zero workspace.toml rewrites while user toggles persist, and ThemeManager hits warm QSS disk cache. */
+    void testStartupBreakpointRestoreNoWriteStormAndThemeQssCache();
+
+    /** @brief Verifies hidden docks, inactive bottom tabs, DisassemblyView, and dlopen probes remain lazy at default startup and materialize cleanly on demand. */
+    void testLazyDocksBottomTabsAndDeferredDlopen();
+
+    /** @brief Verifies startup theme signature deduplication, runtime theme updates across materialized docks, and post-show plugin/workspace/tutorial deferral. */
+    void testStartupThemeDeduplicationAndDeferredPostShowInit();
 };
 
 namespace gridlock::tests {

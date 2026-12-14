@@ -58,6 +58,17 @@ All build triggers in GridLock—toolbar **`Build`** (`Ctrl+B`), the toolbar **B
 
 ---
 
+## Fortran & HPC Compiler Profiles (`gfortran`, `ifx`, `nvfortran`, Cray `ftn`)
+
+GridLock recognizes legacy fixed-form (`.f`, `.for`, `.f77`) and modern free-form (`.f90`, `.f95`, `.f03`, `.f08`) Fortran sources alongside `mpif90`/`mpifort` wrappers and synthesizes toolchain-specific flags for **Debug**, **Release**, and **FP-Trap** presets:
+
+* **`gfortran` / `mpif90`:** Debug (`-g -O0 -fcheck=all -fbacktrace`), Release (`-O3`), FP-Trap (`-g -O0 -ffpe-trap=invalid,zero,overflow -fbacktrace`).
+* **Intel `ifx` / `ifort`:** Debug (`-g -O0 -check all -traceback`), Release (`-O3`), FP-Trap (`-g -O0 -fpe0 -traceback`).
+* **NVIDIA `nvfortran`:** Debug (`-g -O0 -Mbounds -traceback`), Release (`-O3`), FP-Trap (`-g -O0 -Ktrap=inv,divz,ovf -traceback`).
+* **Cray `ftn`:** Debug (`-g -O0 -eD`), Release (`-O3`), FP-Trap (`-g -O0 -K trap=fp`).
+
+`CompilerDiagnosticParser` parses multi-line `gfortran` diagnostics (`file.f90:42:15:` + caret ruler), Intel `ifx`/`ifort` (`file.f90(42): error #6404:`), and NVIDIA `nvfortran` (`NVFORTRAN-S-0038-... (file.f90: 42)`) into clickable squiggles. When **`fortls`** is installed on `PATH`, GridLock automatically spawns it for Fortran workspaces (honoring `.fortls` / `.fortls.json`) to provide diagnostics, Go to Definition (`F12`), Hover, Document Symbols, and Autocomplete, falling back gracefully to local symbol/definition analysis when `fortls` is absent.
+
 ## See Also
 
 * [User Manual: UI and Debugging](User-Manual-UI-and-Debugging)

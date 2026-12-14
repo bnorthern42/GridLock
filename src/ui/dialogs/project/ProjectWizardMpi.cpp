@@ -6,6 +6,7 @@
 #include "ProjectWizard.hpp"
 
 #include "../../../core/hpc/gdb/MpiLauncherCommandBuilder.hpp"
+#include "../../../core/mpi/MpiLimits.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../utils/FileDialogHelper.hpp"
@@ -107,7 +108,7 @@ QWidget *ProjectWizard::createMpiSection(QWidget *parent) {
 
   m_ranksBox = new QSpinBox(group);
   m_ranksBox->setObjectName(QStringLiteral("wizardRanksSpin"));
-  m_ranksBox->setRange(1, 1024);
+  m_ranksBox->setRange(1, gridlock::core::mpi::kMaxMpiRanks);
   m_ranksBox->setMinimumWidth(112);
   m_ranksBox->setMaximumWidth(120);
   m_ranksBox->setValue(std::clamp(dbgSettings.defaultRanks > 0 ? dbgSettings.defaultRanks : 4, 1, 1024));

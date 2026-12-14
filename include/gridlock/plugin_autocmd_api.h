@@ -136,6 +136,8 @@ typedef struct gridlock_autocmd_api_s {
   /// @brief Removes all autocmds registered under `group_utf8` by the calling plugin.
   GridLockStatus (GRIDLOCK_CALL *clear_group)(void* host_ctx,
                                               const char* group_utf8);
+  /// @brief Zero-initialized trailing reserved slots for ABI v2.x forward compatibility.
+  void* _reserved[12];
 } gridlock_autocmd_api_t;
 
 #ifdef __cplusplus

@@ -31,6 +31,7 @@
 #include "ArrayPlotCanvas.hpp"
 #include "TensorSliceTableModel.hpp"
 #include "../../../core/hpc/IBackendCoordinator.hpp"
+#include "../../../core/hpc/analysis/FortranArrayDescriptorResolver.hpp"
 #include "../../../core/hpc/gdb/LanguageExpressionHelper.hpp"
 #include <utility>
 
@@ -116,6 +117,11 @@ public:
     void setElementType(ElementType type);
     /** @brief Infers and selects the element data type from a C/C++ type declaration string. */
     void setElementTypeFromString(const QString& cType);
+    /** @brief Configures 1D/2D/3D Fortran plotting directly from a decoded `gfortran`/`ifx` array descriptor, preserving column-major layout and non-1 `lbound` origins. */
+    bool configureFromFortranDescriptor(const QString& arrayName,
+                                        const core::hpc::FortranArrayDescriptor& desc);
+    /** @brief Returns the configured Fortran per-dimension lower bounds (`lbound`), if any. */
+    QVector<int64_t> fortranLowerBounds() const { return m_fortranLowerBounds; }
     /** @brief Returns the currently selected element data type. */
     ElementType elementType() const;
     /** @brief Returns true when @p type is `Complex64` or `Complex128`. */
@@ -433,6 +439,7 @@ private:
     QLabel* m_languageBadge = nullptr;
     QLabel* m_hoverLabel = nullptr;
     QString m_gnuplotExecutableOverride;
+    QVector<int64_t> m_fortranLowerBounds;
 };
 
 }  // namespace gridlock::ui

@@ -1,9 +1,42 @@
 # GridLock Engineering Roadmap
 
-GridLock is currently on **`v0.15.1`** (unified menu hierarchy, dock/perspective persistence, cross-pane debugging & EventPoint synchronization, local process attach parity, updated `2x` HiDPI/installer documentation, Wave 1 & Wave 2 stability/UX hardening, and first-class x86/ARM assembly debugging). For the complete history of shipped releases and capabilities, see [CHANGELOG.md](https://github.com/bnorthern42/GridLock/blob/master/CHANGELOG.md) and the user guides in `docs/` (published live at [bnorthern42.github.io/GridLock](https://bnorthern42.github.io/GridLock/)). For active quality-gate tracking, see [Stability Audit](Stability-Audit).
+GridLock is actively developing **`v0.16`** on top of the **`v0.15.1`** release baseline. For the complete history of shipped releases and capabilities, see [CHANGELOG.md](https://github.com/bnorthern42/GridLock/blob/master/CHANGELOG.md) and the user guides in `docs/` (published live at [bnorthern42.github.io/GridLock](https://bnorthern42.github.io/GridLock/)). For active quality-gate tracking, see [Stability Audit](Stability-Audit).
 
 > [!IMPORTANT]
-> **Scope Boundary:** GridLock focuses on local workstation MPI debugging, remote `gdbserver` / `qemu-user` target attachment (`remote.toml`), and opt-in Slurm batch submission (`sbatch` / `squeue` / `scontrol` with per-rank `gdbserver --multi` auto-attach, experimental on production clusters).
+> **Single-Host Scope Boundary (`v0.16`, `<= 256` Ranks):** GridLock `v0.16` targets single-host workstation CPU MPI and OpenMP debugging (`<= 256` local ranks), remote `gdbserver` / `qemu-user` target attachment (`remote.toml`), and opt-in local Slurm batch testing. Multi-node cluster orchestration (`> 256` ranks, distributed Slurm/PBS scheduling, and cross-node aggregation) is explicitly deferred to post-`v0.16` milestones.
+
+---
+
+## Active Milestone: `v0.16` (Single-Host CPU MPI & OpenMP, `<= 256` Ranks)
+
+### Completed (`v0.16`)
+
+- [x] **OpenMP Runtime Introspection & Sub-Tab Inspector** — *Completed (`v0.16`)* ([OpenMP OMPD Inspector](OpenMP-OMPD-Inspector)):
+  - Nested `#pragma omp parallel` team and task lineage traversal (`ompd_get_enclosing_parallel_handle`) with multi-scope **Global / Parallel / Task / Thread** ICV inspection (`nthreads-var`, `dyn-var`, `nest-var`, `max-active-levels-var`, `run-sched-var`, `bind-var`, `place-partition-var`).
+  - Lightweight GCC `libgomp` symbol/DWARF fallback (`gomp_thread`, `gomp_team`, `gomp_icv`) when `libompd.so` is unavailable.
+  - Compiler-outlined `.omp_data_*` variable unpacking into top-level `Variables` rows (`shared`, `private`, `firstprivate`, `threadprivate`) and `Call Stack` runtime frame folding (`Hide OMP`).
+  - Barrier straggler detection with `"Jump to Straggler Thread"`, plus `omp_lock_t`, `omp_nest_lock_t`, and `#pragma omp critical` AB–BA lock cycle and barrier-inside-critical deadlock analysis.
+  - Compact OpenMP Task & `depend(in|out|inout)` table/DAG view (`tied`/`untied`/`final`, parent-child edges, unmet dependency blockers) and single-host Linux `/proc` + `sched_getaffinity` + `/sys/devices/system/node` CPU core & NUMA pinning diagnostics.
+  - Grouped `View -> Docks & Panels` submenu with theme-tinted vector icons (with `OpenMP Inspector` hidden by default on fresh startup) and 4-tab `OpenMpInspectorWidget` layout (`Teams & Barriers`, `Tasks & DAG`, `ICV Scopes`, `CPU & NUMA`) with font-metric anti-clipping sizing.
+- [x] **Single-Host CPU MPI Communicators, Derived Datatypes & Collective Semantics** — *Completed (`v0.16`)* ([MPI Diagnostics and HPC Analysis](MPI-Diagnostics-and-HPC-Analysis), [MPI Message Queue Inspector](MPI-Message-Queue-Inspector), [Server Rack View](Server-Rack-View)):
+  - PMPI communicator registry (`MPI_Comm_split`, `MPI_Comm_split_type`, `MPI_Comm_create`, `MPI_Comm_create_group`, `MPI_Comm_dup`, `MPI_Cart_create`, `MPI_Comm_free`) mapping sub-communicator ranks back to `MPI_COMM_WORLD` (`0..255`), sub-communicator filtering across Server Rack, `DifferentialGrid`, and merged `Call Stack`, plus a 2D/3D Cartesian topology grid overlay.
+  - Derived `MPI_Datatype` tracking (`contiguous`, `vector`, `indexed`, `struct`, `subarray`), recursive leading payload element decoding in the MPI Message Queue, and sender/receiver datatype signature mismatch detection.
+  - Collective semantic validation (`MPI_Op`, datatype signature, element count, `root` rank, `MPI_IN_PLACE` buffer aliasing, non-blocking collective ordering) and `"Jump to Late Rank"` skew navigation.
+
+### In Progress (`v0.16`)
+
+- [ ] **Single-Host CPU MPI RMA, Persistent/Partitioned & Wildcard Replay** — *In Progress (`v0.16`)*:
+  - One-sided RMA (`MPI_Win_*`) epoch/synchronization audits and persistent/partitioned request lifecycle tracking (`MPI_Send_init`, `MPI_Recv_init`, `MPI_Psend_init`, `MPI_Precv_init`).
+  - Deterministic wildcard (`MPI_ANY_SOURCE` / `MPI_Waitany`) record and replay for reproducing non-deterministic message races.
+  - Unified `256`-rank single-host cap enforced consistently across backend coordinators, PMPI shared memory, and UI views.
+- [ ] **Hybrid MPI + OpenMP, Floating-Point, UX, Automation, MCP & ARM64** — *In Progress (`v0.16`)*:
+  - Hybrid `MPI_Init_thread` concurrency linter and team-thread `DifferentialGrid` comparison.
+  - Hardware floating-point traps (`feenableexcept`), `MXCSR`/`FPCR` FTZ/DAZ consistency auditing, and mixed-precision / IEEE-754 anomaly diagnostics.
+  - Suckless ZEN editing mode for distraction-free source navigation.
+  - Headless `gridlock --batch` CLI mode exporting SARIF, JUnit XML, and JSON reports for CI pipelines.
+  - Core MCP server (`stdio` and localhost `SSE`) for programmatic debugger control and inspection.
+  - Assembly breakpoint gutter alignment fix.
+  - Native ARM64 (`aarch64`) `.deb`, AppImage, and Tutorials AppImage release packaging.
 
 ---
 
@@ -68,20 +101,20 @@ GridLock is currently on **`v0.15.1`** (unified menu hierarchy, dock/perspective
 
 ---
 
-## Post-`v0.15.1` Milestones (Planned & Exploratory)
+## Post-`v0.16` Milestones (Deferred, Planned & Exploratory)
 
 > [!NOTE]
-> **Not Promised for Any Specific Version:** The items below outline post-`v0.15.1` engineering milestones and exploratory candidates. Each item is evaluated through feasibility checks, architectural audits, and headless test gates before landing, and many domain-specific inspectors can ship as out-of-tree plugins using GridLock's C99 ABI v2.0 or Lua `gl.*` API.
+> **Not Promised for Any Specific Version:** The items below outline deferred post-`v0.16` multi-node cluster milestones and exploratory candidates. Each item is evaluated through feasibility checks, architectural audits, and headless test gates before landing, and many domain-specific inspectors can ship as out-of-tree plugins using GridLock's C99 ABI v2.0 or Lua `gl.*` API.
 
-### Debugger Backends, Remote Clusters & Accelerators
+### Multi-Node Cluster Orchestration (`> 256` Ranks, Deferred Post-`v0.16`) & Backends
 
+* **Multi-Node Cluster Orchestration (`> 256` Ranks):** Distributed Slurm / PBS job scheduling, SSH jump-host tunnel management, remote multi-node process/telemetry aggregation, and hierarchical rank grouping beyond the `v0.16` `256`-rank single-host workstation boundary.
 * **DAP Adapter Bridge Expansion:** Deepen `DapCoordinator` parity with `GdbRankCoordinator` across multi-rank sessions, plugin `host->dbg` type visualizers, and async expression/memory inspection for `lldb-dap` and custom DAP servers.
-* **Multi-Node SLURM / SSH Remote Target Wizard:** Guided interactive setup for SSH jump-host tunnels, `sbatch` / `srun` allocation discovery, automatic `remote.toml` generation, and per-rank `gdbserver --multi` attachment across cluster compute nodes.
 * **GPU Kernel Warp Inspector (ROCm `rocgdb` / CUDA `cuda-gdb`):** Dedicated warp/wavefront lane-mask visualizer, divergent branch highlighting, shared/local memory inspection, and thread-block coordinate navigation built on `PluginCanvasWidget` and `IBackendCoordinator`.
 
 ### Memory & Post-Mortem Inspection
 
-* **Cross-Rank IEEE-754 Anomaly & Poison-Pattern Scanner** *(core or plugin candidate)*: Concurrent sweep across stopped ranks reporting per-rank `Min | Mean | Max | L2 Norm`, quiet/signaling `NaN`, `+-Inf`, subnormals, allocator poison patterns (`0xdeadbeef`, `0xcdcdcdcd`), and hardware FP trap toggles.
+* **Cross-Rank Memory Poison & Statistical Anomaly Scanner** *(core or plugin candidate)*: Concurrent sweep across stopped ranks reporting per-rank `Min | Mean | Max | L2 Norm` and allocator poison patterns (`0xdeadbeef`, `0xcdcdcdcd`) complementing `v0.16` hardware FP traps and mixed-precision diagnostics.
 * **Core Dump Post-Mortem Inspection:** Loading ELF executables paired with single or multi-rank core dump files (`core-file`, `core.*` globs) and `coredumpctl` crash listings with ELF `PT_NOTE` (`NT_GNU_BUILD_ID` / `NT_FILE`) matching.
 
 ### Large-Scale HPC Runtime Introspection & Workstation Ergonomics

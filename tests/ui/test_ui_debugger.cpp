@@ -146,7 +146,7 @@ void TestMainWindowUI::testRealCompiledTargetDwarfMappingBreakpointRunAndLatched
     const qint64 pid0 = mainWindow.coordinator()->pidForRank(0), pid1 = mainWindow.coordinator()->pidForRank(1);
     QVERIFY(pid0 > 0 && pid1 > 0 && pid0 != pid1 && pid0 != QCoreApplication::applicationPid() && pid1 != QCoreApplication::applicationPid());
     QVERIFY(QFileInfo::exists(QStringLiteral("/proc/%1/status").arg(pid0)) && QFileInfo::exists(QStringLiteral("/proc/%1/status").arg(pid1)));
-    auto* mpiDiag = mainWindow.findChild<gridlock::ui::MpiDiagnosticsWidget*>();
+    auto* mpiDiag = mainWindow.mpiDiagnosticsWidget();
     auto* waitTable = mpiDiag ? mpiDiag->findChild<QTableWidget*>(QStringLiteral("mpiRankWaitTable")) : nullptr;
     auto* dlList = mpiDiag ? mpiDiag->findChild<QListWidget*>(QStringLiteral("mpiDeadlockList")) : nullptr; auto* dlBadge = mpiDiag ? mpiDiag->findChild<QLabel*>(QStringLiteral("mpiDeadlockStatusBadge")) : nullptr;
     QVERIFY(mpiDiag && waitTable && dlList && dlBadge && mpiDiag->rankWaitTableRowCount() == 2);
@@ -170,7 +170,7 @@ void TestMainWindowUI::testRealCompiledTargetDwarfMappingBreakpointRunAndLatched
     QVERIFY(!mainWindow.isDebugSessionActive() && !mainWindow.isRunButtonLatched() && mainWindow.coordinator()->processCount() == 0 && mainWindow.coordinator()->pidForRank(0) == 0);
     auto* callStackDock = mainWindow.findChild<QDockWidget*>(QStringLiteral("CallStackDock")); QVERIFY2(callStackDock != nullptr, "MainWindow must expose docked CallStackDock");
     auto* threadCombo = callStackDock->findChild<QComboBox*>(QStringLiteral("threadSelectorCombo")); auto* callStackTable = callStackDock->findChild<QTableWidget*>(QStringLiteral("callStackTable"));
-    auto* varsDock = mainWindow.findChild<QDockWidget*>(QStringLiteral("VariablesDock")); auto* gdbConsole = mainWindow.findChild<gridlock::ui::GdbConsoleWidget*>();
+    auto* varsDock = mainWindow.findChild<QDockWidget*>(QStringLiteral("VariablesDock")); auto* gdbConsole = mainWindow.gdbConsoleWidget();
     auto* consoleCmdEdit = gdbConsole ? gdbConsole->findChild<QLineEdit*>(QStringLiteral("gdbConsoleCommandEdit")) : nullptr; auto* consoleExecBtn = gdbConsole ? gdbConsole->findChild<QPushButton*>(QStringLiteral("gdbConsoleExecuteBtn")) : nullptr; auto* consoleViewport = gdbConsole ? gdbConsole->findChild<QPlainTextEdit*>(QStringLiteral("gdbConsoleViewport")) : nullptr;
     QVERIFY(threadCombo && callStackTable && varsDock && gdbConsole && consoleCmdEdit && consoleExecBtn && consoleViewport);
     QTemporaryDir nestedDir; QVERIFY(nestedDir.isValid());
@@ -240,7 +240,11 @@ void TestMainWindowUI::testRealCompiledTargetDwarfMappingBreakpointRunAndLatched
     QSignalSpy wpHitSpy(mainWindow.coordinator(), SIGNAL(watchpointHit(int,QString,QString,QString))); QVERIFY2(QMetaObject::invokeMethod(mainWindow.coordinator(), "setDataWatchpoint", Q_ARG(QString, QStringLiteral("watchedCounter")), Q_ARG(int, 0), Q_ARG(int, -1)), "Coordinator must expose setDataWatchpoint"); QApplication::processEvents();
     QVERIFY(mainWindow.continueExecutionWorkflow()); QTRY_VERIFY_WITH_TIMEOUT(wpHitSpy.count() >= 1, 6000); QVERIFY(wpHitSpy.first().at(1).toString() == QStringLiteral("watchedCounter") && wpHitSpy.first().at(2).toString() == QStringLiteral("10") && wpHitSpy.first().at(3).toString() == QStringLiteral("77"));
     solverView->toggleBreakpoint(82); mainWindow.stopTargetWorkflow(); QCOMPARE(callStackTable->rowCount(), 0); QVERIFY(nestedSrcView->inlineGhostTextForLine(innerBpLine).isEmpty());
-    auto* memMapBtn = memView->findChild<QPushButton*>(QStringLiteral("memMapModeBtn")); auto* memProf = memView->findChild<QWidget*>(QStringLiteral("memoryProfilerWidget"));
+    auto* memMapBtn = memView->findChild<QPushButton*>(QStringLiteral("memMapModeBtn"));
+    QVERIFY(memMapBtn != nullptr);
+    memMapBtn->click();
+    QApplication::processEvents();
+    auto* memProf = memView->findChild<QWidget*>(QStringLiteral("memoryProfilerWidget"));
     auto* treemapCanvas = memView->findChild<QWidget*>(QStringLiteral("memoryTreemapCanvas")); auto* breakdownTable = memView->findChild<QTableWidget*>(QStringLiteral("memoryBreakdownTable"));
     auto* profSearch = memView->findChild<QLineEdit*>(QStringLiteral("memProfileSearchEdit")); auto* preloadCheck = memView->findChild<QCheckBox*>(QStringLiteral("memTrackPreloadCheck"));
     QVERIFY2(memMapBtn && memProf && treemapCanvas && breakdownTable && profSearch && preloadCheck && preloadCheck->isChecked() && breakdownTable->isSortingEnabled() && breakdownTable->horizontalHeader()->sectionResizeMode(0) == QHeaderView::Interactive, "MemView must expose #memMapModeBtn, MemoryProfilerWidget controls, and sortable Interactive columns");
@@ -368,7 +372,7 @@ static void testCleanExitWhileTargetRunning() {
     auto isGone = [](qint64 pid) { if (pid <= 0 || ::kill(static_cast<pid_t>(pid), 0) != 0) return true; QFile f(QStringLiteral("/proc/%1/status").arg(pid)); return !f.open(QIODevice::ReadOnly) || f.readAll().contains("State:\tZ"); };
     const int ranks = 1;
     auto mw = std::make_unique<gridlock::ui::MainWindow>(); mw->resize(1440, 900); mw->show(); QApplication::processEvents();
-    auto* td = mw->findChild<gridlock::ui::TerminalDockWidget*>(); QVERIFY(td != nullptr); td->ensureShellStarted(); td->sendCommand(QStringLiteral("trap '' HUP")); const int ptyPid = td->shellPid(); QVERIFY(ptyPid > 0 && !isGone(ptyPid));
+    auto* td = mw->terminalDock(); QVERIFY(td != nullptr); td->ensureShellStarted(); td->sendCommand(QStringLiteral("trap '' HUP")); const int ptyPid = td->shellPid(); QVERIFY(ptyPid > 0 && !isGone(ptyPid));
     auto* tc = mw->findChild<QComboBox*>(QStringLiteral("toolbarTargetSelector")); auto* rs = mw->findChild<QSpinBox*>(QStringLiteral("toolbarRankSpin")); QVERIFY(tc && rs); rs->setValue(ranks); tc->insertItem(0, QStringLiteral("spin_exit"), spinCpp); QVERIFY(mw->selectTargetByName(QStringLiteral("spin_exit")) && mw->ensureTargetBinaryCompiled());
     if (auto* sv = mw->sourceCodeView()) for (int bp : sv->breakpoints().values()) sv->toggleBreakpoint(bp);
     mw->startTargetWorkflow(); QVERIFY(mw->isDebugSessionActive() && mw->coordinator() != nullptr); QTRY_VERIFY_WITH_TIMEOUT(mw->coordinator()->pidForRank(0) > 0 && (ranks < 2 || mw->coordinator()->pidForRank(1) > 0), 10000);
@@ -377,7 +381,7 @@ static void testCleanExitWhileTargetRunning() {
     auto mw2 = std::make_unique<gridlock::ui::MainWindow>(); mw2->resize(1280, 800); mw2->show(); QApplication::processEvents();
     auto* tc2 = mw2->findChild<QComboBox*>(QStringLiteral("toolbarTargetSelector")); auto* rs2 = mw2->findChild<QSpinBox*>(QStringLiteral("toolbarRankSpin")); QVERIFY(tc2 && rs2); rs2->setValue(1); tc2->insertItem(0, QStringLiteral("spin_exit"), spinCpp); QVERIFY(mw2->selectTargetByName(QStringLiteral("spin_exit")) && mw2->ensureTargetBinaryCompiled());
     mw2->startTargetWorkflow(); QTRY_VERIFY_WITH_TIMEOUT(mw2->isDebugSessionActive() && mw2->coordinator() && mw2->coordinator()->pidForRank(0) > 0, 10000);
-    auto* td2 = mw2->findChild<gridlock::ui::TerminalDockWidget*>();
+    auto* td2 = mw2->terminalDock();
     if (td2) td2->ensureShellStarted();
     const qint64 pidDirect = mw2->coordinator()->pidForRank(0), ptyPid2 = td2 ? td2->shellPid() : 0;
     QVERIFY(::kill(static_cast<pid_t>(pidDirect), 0) == 0 && ptyPid2 > 0); mw2.reset(); QApplication::processEvents(); QTRY_VERIFY_WITH_TIMEOUT(isGone(pidDirect) && isGone(ptyPid2), 2500);
@@ -431,7 +435,7 @@ static void testMultiRankScopePauseAllAndRackFilter() {
     memView->setRankPinned(false); mw.setFocusedRank(4); QApplication::processEvents(); QVERIFY(memView->focusedRank() == 4);
     QVERIFY(varsDock->applyLocalsForRank(4, {QJsonObject{{QStringLiteral("name"), QStringLiteral("tag")}, {QStringLiteral("value"), QStringLiteral("400")}, {QStringLiteral("type"), QStringLiteral("int")}}}) && !varsDock->applyLocalsForRank(2, {QJsonObject{{QStringLiteral("name"), QStringLiteral("tag")}, {QStringLiteral("value"), QStringLiteral("200")}, {QStringLiteral("type"), QStringLiteral("int")}}}));
     if (auto* mpiW = mw.findChild<gridlock::ui::MpiDiagnosticsWidget*>()) { mpiW->beginLiveSession(8); if (auto* wt = mpiW->findChild<QTableWidget*>(QStringLiteral("mpiRankWaitTable"))) { emit wt->cellActivated(5, 0); QApplication::processEvents(); QCOMPARE(mw.focusedRank(), 5); } }
-    auto* evalW = mw.findChild<gridlock::ui::ExpressionEvaluatorWidget*>(QStringLiteral("ExpressionEvaluatorDock")); auto* evalHist = evalW ? evalW->findChild<QPlainTextEdit*>(QStringLiteral("evaluatorHistoryArea")) : nullptr;
+    auto* evalW = mw.expressionEvaluatorWidget(); auto* evalHist = evalW ? evalW->findChild<QPlainTextEdit*>(QStringLiteral("evaluatorHistoryArea")) : nullptr;
     QVERIFY(evalW && evalHist); mw.setCoordinator(&coord); stopAll3(); evalW->setSelectedTargetRank(-1); sent.clear(); mw.evaluateExpressionFromWidget(QStringLiteral("my_val")); for (int r = 0; r < 3; ++r) QVERIFY(sent[r].join(QLatin1Char('\n')).contains(QStringLiteral("-data-evaluate-expression \"my_val\"")));
     emit coord.expressionEvaluated(0, QStringLiteral("my_val"), QStringLiteral("42")); emit coord.expressionEvaluated(1, QStringLiteral("my_val"), QStringLiteral("43")); emit coord.expressionEvaluated(2, QStringLiteral("my_val"), QStringLiteral("42")); QApplication::processEvents();
     const QString hTxt = evalHist->toPlainText(); QVERIFY(hTxt.contains(QStringLiteral("[Rank 0]: 42")) && hTxt.contains(QStringLiteral("[Rank 1]: 43")) && hTxt.contains(QStringLiteral("[Rank 2]: 42")) && hTxt.contains(QStringLiteral("[DIVERGENT]"))); apDlg->close(); cpDlg->close(); mw.setCoordinator(nullptr);

@@ -167,7 +167,7 @@ void TestMainWindowUI::testInlineFindReplaceAndFindInFilesDockSync() {
            QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_H));
 
   auto* bottomTabs = mw.findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs"));
-  auto* findDock = mw.findChild<gridlock::ui::FindInFilesDockWidget*>(QStringLiteral("FindInFilesDock"));
+  auto* findDock = mw.findInFilesDock();
   QVERIFY(bottomTabs != nullptr && findDock != nullptr);
   QVERIFY2(mw.findChild<QDockWidget*>(QStringLiteral("FindInFilesDockHost")) == nullptr,
            "FindInFilesDockWidget must live inside #BottomConsoleTabs without a FindInFilesDockHost QDockWidget");

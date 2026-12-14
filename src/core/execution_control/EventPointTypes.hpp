@@ -66,6 +66,14 @@ enum class MpiEventKind : uint8_t {
   RankDivergence = 4,
   /// @brief Rank entered `MPI_Finalize()`.
   FinalizeReached = 5,
+  /// @brief OpenMP parallel region entered (`#pragma omp parallel` / `GOMP_parallel` / `__kmpc_fork_call`).
+  OpenMpParallelEnter = 6,
+  /// @brief OpenMP parallel region exited.
+  OpenMpParallelExit = 7,
+  /// @brief OpenMP barrier stall / straggler detected (`GOMP_barrier` / `__kmpc_barrier`).
+  OpenMpBarrierStall = 8,
+  /// @brief OpenMP lock or `#pragma omp critical` contention / AB-BA cycle detected.
+  OpenMpLockContention = 9,
 };
 
 /// @brief Rank or thread scope selector determining which execution contexts may trigger an event point.
@@ -234,6 +242,21 @@ enum class LuaExecutionMode : uint8_t {
   InlineSnippet = 1,
 };
 
+/// @brief Single named or positional argument evaluated on hit and passed to `ExecuteLua`.
+struct LuaArgSpec {
+  /// @brief Optional Lua identifier (`args.<name>` / `ctx.args.<name>`); empty for positional (`...` / `args[i]`).
+  QString name;
+  /// @brief Inferior variable/expression (e.g. `u[i]`, `$pc`) or literal (`"tag"`, `1e-6`, `true`).
+  QString expression;
+
+  bool operator==(const LuaArgSpec& other) const noexcept = default;
+
+  /// @brief Parses a comma- or semicolon-separated argument string (respecting quotes and brackets) into `LuaArgSpec` entries.
+  [[nodiscard]] static QVector<LuaArgSpec> parseArgList(const QString& specText);
+  /// @brief Formats `args` as a compact comma-separated string (`name=expr, expr2`).
+  [[nodiscard]] static QString formatArgList(const QVector<LuaArgSpec>& args);
+};
+
 /// @brief Single configurable action step inside an event point's ordered action pipeline.
 struct EventAction {
   /// @brief Action primitive kind.
@@ -252,6 +275,8 @@ struct EventAction {
   LuaExecutionMode luaMode = LuaExecutionMode::ScriptFile;
   /// @brief Filesystem path to a `.lua` script when `luaMode == LuaExecutionMode::ScriptFile`.
   QString luaScriptPath;
+  /// @brief Ordered named/positional variable or expression arguments evaluated on hit for `ExecuteLua`.
+  QVector<LuaArgSpec> luaArgs;
 
   /// @brief Builds a `Suspend` action halting `scope`.
   [[nodiscard]] static EventAction suspend(SuspendScope scope = SuspendScope::AllRanks) {
@@ -288,20 +313,22 @@ struct EventAction {
     a.captureByteCount = bytes;
     return a;
   }
-  /// @brief Builds an inline `ExecuteLua` action running `script`.
-  [[nodiscard]] static EventAction executeLua(QString script) {
+  /// @brief Builds an inline `ExecuteLua` action running `script` with optional `args`.
+  [[nodiscard]] static EventAction executeLua(QString script, QVector<LuaArgSpec> args = {}) {
     EventAction a;
     a.kind = EventActionKind::ExecuteLua;
     a.luaMode = LuaExecutionMode::InlineSnippet;
     a.payload = std::move(script);
+    a.luaArgs = std::move(args);
     return a;
   }
-  /// @brief Builds a script-file `ExecuteLua` action running `scriptPath`.
-  [[nodiscard]] static EventAction executeLuaFile(QString scriptPath) {
+  /// @brief Builds a script-file `ExecuteLua` action running `scriptPath` with optional `args`.
+  [[nodiscard]] static EventAction executeLuaFile(QString scriptPath, QVector<LuaArgSpec> args = {}) {
     EventAction a;
     a.kind = EventActionKind::ExecuteLua;
     a.luaMode = LuaExecutionMode::ScriptFile;
     a.luaScriptPath = std::move(scriptPath);
+    a.luaArgs = std::move(args);
     return a;
   }
   /// @brief Builds a `RunDebuggerCommands` action dispatching `cmds`.
@@ -457,6 +484,8 @@ struct HitHistoryRecord {
   QStringList capturedFrames;
   /// @brief Raw target memory bytes collected by `CaptureMemory` actions.
   QByteArray capturedMemory;
+  /// @brief Lines printed or returned by `ExecuteLua` actions on this hit.
+  QStringList luaOutputLines;
   /// @brief Non-fatal warnings (such as unsupported actions skipped on the active backend).
   QStringList warnings;
 };

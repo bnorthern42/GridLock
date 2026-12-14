@@ -284,7 +284,8 @@ QVector<IndexedFile> SearchEverywhereEngine::discoverPrioritizedFilesFromList(co
                                   QStringLiteral("tutorial/collective_mismatch.cpp"), QStringLiteral("tutorial/ghost_cell_drift.cpp"),
                                   QStringLiteral("tutorial/heap_imbalance.cpp"), QStringLiteral("tutorial/tag_mismatch_stall.cpp"),
                                   QStringLiteral("tutorial/simd_struct_watch.cpp"), QStringLiteral("tutorial/stencil_omp.f90"),
-                                  QStringLiteral("tutorial/x86_64_asm_demo.s")}) {
+                                  QStringLiteral("tutorial/x86_64_asm_demo.s"),
+                                  QStringLiteral("tutorial/armv8_asm_demo.s")}) {
         QString abs = rootDir.filePath(tutRel);
         if (!QFileInfo::exists(abs) && QFileInfo::exists(tutRel)) abs = QFileInfo(tutRel).absoluteFilePath();
         pushFile(tutRel, abs);

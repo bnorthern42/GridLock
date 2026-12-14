@@ -2,7 +2,7 @@
 
 *A native, zero-license IDE for C/C++, Fortran, x86/ARM Assembly, and scientific computing — built from the ground up with parallel and distributed programming as a first-class citizen.*
 
-[![release v0.15.1](https://img.shields.io/badge/release-v0.15.1-brightgreen?style=flat-square)](https://github.com/bnorthern42/GridLock/releases)
+[![release v0.16.0](https://img.shields.io/badge/release-v0.16.0-brightgreen?style=flat-square)](https://github.com/bnorthern42/GridLock/releases)
 [![docs](https://img.shields.io/badge/docs-GitHub%20Pages-0ea5e9?style=flat-square)](https://bnorthern42.github.io/GridLock/)
 ![C++ 23](https://img.shields.io/badge/C%2B%2B-23-blue?style=flat-square&logo=c%2B%2B)
 ![Qt 6](https://img.shields.io/badge/Qt-6-41CD52?style=flat-square&logo=qt)
@@ -14,7 +14,7 @@
 
 [Download](#getting-started) · [Docs Site](https://bnorthern42.github.io/GridLock/) · [Documentation](#documentation) · [Quickstart](docs/Quickstart-and-Workflows.md) · [Roadmap](#roadmap)
 
-> **Beta Status (`0.15.x`):** GridLock is in active beta on the road to `v1.0`. Core editing, parallel debugging, MPI diagnostics, and binary analysis workflows are usable today, while rough edges may still appear across diverse cluster, MPI, and Slurm environments. Feedback, bug reports, and sanitized GDB/MI traces are welcome via [Issues](https://github.com/bnorthern42/GridLock/issues) and [CONTRIBUTING.md](CONTRIBUTING.md).
+> **Beta Status (`0.16.x`):** GridLock is in active beta on the road to `v1.0`. Core editing, parallel debugging, MPI diagnostics, and binary analysis workflows are usable today, while rough edges may still appear across diverse cluster, MPI, and Slurm environments. Feedback, bug reports, and sanitized GDB/MI traces are welcome via [Issues](https://github.com/bnorthern42/GridLock/issues) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 
@@ -38,9 +38,9 @@ GridLock unifies editing, building, parallel debugging, memory analysis, and bin
 
 ### 1. Parallel & Distributed Debugging First
 - **Simultaneous Multi-Rank Control:** Coordinate 1 to 256 MPI ranks via `mpirun`/`mpiexec`, switch across dynamic rank sub-groups (`All Ranks`, `Root`, `Workers`, `Stopped`, `Diverged`, custom ranges), attach to running `/proc` OpenMPI, MPICH, PMIx, and Slurm jobs (`Ctrl+Alt+P`), or connect to remote `gdbserver` / QEMU / SSH targets via [`remote.toml`](examples/remote.toml).
-- **`[MPI WAIT]` Collective Mismatch & Progress-Spin Analyzer:** Automatically unwinds MPI/OpenMPI-PAL/UCX/Libfabric progress loops to the exact user solver callsite, presents a 4-column **Collective Alignment Matrix** (`Caller Location`, `MPI Collective`, `Rank Set`, `Status`), and guards against single-rank collective resume deadlocks.
-- **Point-to-Point Message Queue & `MPI_Request` Inspector:** Inspects per-rank **Posted Receives**, **Unexpected Messages**, **Active Sends**, and **Open `MPI_Request` Handles** (`MPIR` queues + optional `LD_PRELOAD` `libgridlock_pmpi.so` POSIX SHM sidecar), flagging tag/partner mismatches and overwritten or orphaned requests before `MPI_Finalize`.
-- **Rank-Aware Editor & Topology Views:** Inline per-rank value lenses directly at end-of-line, automatic cross-rank control-flow and numerical divergence (`NaN`/`Inf`/outlier) highlights, STAT-style Merged Parallel Stack Trees, OpenMP OMPD barrier/task inspection, and the **Server Rack** cluster blade view.
+- **`[MPI WAIT]` Collective Alignment, Semantic Validation & Late-Rank Skew:** Automatically unwinds MPI/OpenMPI-PAL/UCX/Libfabric progress loops to the exact user solver callsite, presents a **Collective Alignment Matrix** (`Caller Location`, `MPI Collective`, `Rank Set`, `Status`), validates cross-rank `MPI_Op`, datatype signature, element count, `root`, `MPI_IN_PLACE` aliasing, and non-blocking collective (`MPI_Ibcast`/`MPI_Iallreduce`) ordering with a `"Jump to Late Rank"` skew action, and guards against single-rank collective resume deadlocks.
+- **Point-to-Point Message Queue, Derived `MPI_Datatype` Decoding & `MPI_Request` Inspector:** Inspects per-rank **Posted Receives**, **Unexpected Messages**, **Active Sends**, and **Open `MPI_Request` Handles** (`MPIR` queues + optional `LD_PRELOAD` `libgridlock_pmpi.so` POSIX SHM sidecar), decodes leading payload elements for derived `contiguous`/`vector`/`indexed`/`struct`/`subarray` datatypes, and flags datatype-signature, tag, or partner mismatches plus overwritten or orphaned requests before `MPI_Finalize`.
+- **Rank-Aware Editor, Sub-Communicator Filtering, Cartesian Grid, OpenMP Inspector & Server Rack:** Inline per-rank value lenses directly at end-of-line, automatic cross-rank control-flow and numerical divergence (`NaN`/`Inf`/outlier) highlights, STAT-style Merged Parallel Stack Trees, sub-communicator filtering (`MPI_Comm_split`/`dup`/`create*`) across **Server Rack**, **Differential Grid**, and **Call Stack** with a 2D/3D `MPI_Cart_create` topology overlay, nested OpenMP OMPD/`libgomp` team & multi-scope ICV inspection, `.omp_data_*` variable unpacking, barrier straggler jump, lock/critical deadlock detection, `depend(in|out|inout)` task DAG, and single-host `/proc` CPU/NUMA pinning.
 
 ### 2. Custom Native Editor Engine (`PieceTable` + `TreeSitterService`)
 - **Zero-Copy Large-File Performance:** UTF-8 byte-addressed `PieceTable` backed by `QFile::map` (`mmap`) opens and paints `64+ MiB` / `1,000,000+`-line source files, solver logs, and disassembly dumps smoothly without hidden `QTextDocument` mirrors.
@@ -62,7 +62,7 @@ GridLock unifies editing, building, parallel debugging, memory analysis, and bin
 
 ## Getting Started
 
-Download a standalone Linux `x86_64` AppImage or Debian `.deb` package from [GitHub Releases](https://github.com/bnorthern42/GridLock/releases), or run directly via Nix:
+Download a standalone Linux `x86_64` / `aarch64` (ARM64) AppImage or Debian `amd64` / `arm64` `.deb` package from [GitHub Releases](https://github.com/bnorthern42/GridLock/releases), or run directly via Nix:
 
 ```bash
 # Run or install declaratively via Nix Flake (full or minimal lite edition):
@@ -131,11 +131,16 @@ Browse the full [Screenshot Gallery](docs/Gallery.md) and [Preferences Reference
 | :--- | :--- | :--- |
 | **C** | First-class | GCC, Clang, Intel `icx`; multi-rank MPI debugging, `T[N]` introspection, row-major array plotting, and pointer graphs. |
 | **C++** | First-class | GCC, Clang, Intel `icpx`; STL introspection (`std::array`, `std::vector`, `std::span`, `std::valarray`), `libstdc++` pretty-printers, and `clangd` LSP. |
-| **Fortran** | First-class | GFortran, Intel `ifx`; automatic frame detection, 1-based inclusive slicing (`arr(1:16)`, `mat(2:5, 1:4)`), bounds parsing, and column-major heatmaps ([Fortran + OpenMP Tutorial](docs/Tutorial-Fortran-OpenMP.md)). |
+| **Fortran** | First-class | GFortran, Intel `ifx`, NVIDIA `nvfortran`, Cray `ftn`; `fortls` LSP (`F77`–`F2018`), `FortranArrayDescriptorResolver` (`gfortran` element-stride & `ifx`/`CFI_cdesc_t` byte-stride decoding with custom `lbound`), 1-based inclusive slicing (`arr(1:16)`, `mat(2:5, 1:4)`), and column-major heatmaps ([Fortran + OpenMP Tutorial](docs/Tutorial-Fortran-OpenMP.md)). |
 | **Assembly (`x86_64`, `i386`, `AArch64`, `ARM`)** | First-class | GCC/Clang/GNU `as`; single-file `.s`/`.S`/`.asm` builds (`-g -no-pie`, automatic `-nostartfiles` for `_start`, `mpicc -g` for MPI assembly, assembler diagnostics), automatic `Disassembly`/`Registers`/`MemView ($rsp/$sp)` focus, instruction-level stepping (`stepi`/`nexti`), and `[Registers & ELF Symbols]` inspection in **Variables** ([x86-64 Assembly Tutorial](docs/Tutorials-Walkthrough.md#tutorial-9-x86-64-assembly-registers--stack-inspection-tutorialx86_64_asm_demos)). |
 | **Rust, Zig, Odin** | Experimental | Standard DWARF debugging via `rustc`/`cargo` (`rsmpi`), `zig build -Doptimize=Debug -fllvm`, and `odin build . -debug`. |
 
-**Backends & Platforms:** GDB `10+` (`GDB/MI3`), `cuda-gdb`, `rocgdb`, LLDB (`lldb-dap`); OpenMPI, MPICH, and OpenMP; native Linux Wayland, X11, and `--headless` offscreen mode.
+**Backends & Platforms:** GDB `10+` (`GDB/MI3`), `cuda-gdb`, `rocgdb`, LLDB (`lldb-dap`); OpenMPI, MPICH, and OpenMP; native Linux `x86_64` and `aarch64` (Wayland, X11, and `--batch` / `--mcp-stdio` headless modes).
+
+**Verified Hardware Testbenches (Brad Northern / `@bnorthern42`):**
+* **`x86_64` Workstation:** AMD Ryzen 9 5900XT CPU and AMD Radeon RX 7700 XT GPU (including preliminary ROCm compatibility testing).
+* **`aarch64` Single-Board Computer:** Orange Pi 4 Pro / [Orange Pi 4 LTS](http://www.orangepi.org/html/hardWare/computerAndMicrocontrollers/details/orange-pi-4-LTS.html) (6 GB RAM) running Debian Bookworm (`aarch64`, Linux `5.15.147-sun60iw2`) — native runtime parity, AArch64 GPR/NEON/`FPCR`/`FPSR` decoding, Capstone AArch64 CFG, `tutorial/armv8_asm_demo.s`, native `arm64` `.deb`, `aarch64` AppImage, and `aarch64` Tutorials AppImage builds (alongside QEMU AArch64).
+* **RISC-V (`riscv64`) Policy:** Not currently on the official release roadmap, but may be added upon community request if enough users ask for it. GitHub Actions does not provide hosted `riscv64` runners; while local **StarFive VisionFive 2** hardware is available on-hand for testing, an official release carries board- and distro-specific packaging/runtime caveats—please specify the desired artifact type (`.deb`, AppImage, or source/tarball build) when opening a request.
 
 ---
 
@@ -157,7 +162,9 @@ All pages in `docs/` are mirrored automatically to the [GridLock GitHub Wiki](ht
 * [Server Rack View](docs/Server-Rack-View.md)
 * [MPI Diagnostics and HPC Analysis](docs/MPI-Diagnostics-and-HPC-Analysis.md)
 * [MPI Message Queue (`MPIR` / `mqs_`) Inspector](docs/MPI-Message-Queue-Inspector.md)
-* [OpenMP Logical Region, Task, and Barrier Inspector (OMPD)](docs/OpenMP-OMPD-Inspector.md)
+* [MPI-3/4 One-Sided RMA Audits & Deterministic Wildcard Replay](docs/MPI-RMA-and-Deterministic-Replay.md)
+* [Hybrid MPI + OpenMP Debugging](docs/Hybrid-MPI-OpenMP-Debugging.md)
+* [OpenMP Logical Region, Task DAG, Sync, and CPU/NUMA Affinity Inspector (OMPD)](docs/OpenMP-OMPD-Inspector.md)
 * [Registers and SIMD Vector Inspection](docs/Registers-and-SIMD-Inspection.md)
 * [Memory, Reverse Engineering, and Profiling](docs/Memory-Reverse-Engineering-and-Profiling.md)
 * [Struct Layout, Cache-Line Inspector, and Typed Memory Overlays](docs/Struct-Layout-and-Cache-Line-Inspector.md)
@@ -176,6 +183,7 @@ All pages in `docs/` are mirrored automatically to the [GridLock GitHub Wiki](ht
 * [ARMv8-A (AArch64) Assembly Reference](docs/reference/asm-armv8.md)
 
 ### Customization, Architecture & Plugins
+* [CLI Batch Mode, MCP Server & Automation](docs/CLI-and-Automation.md)
 * [Configuration and Customization](docs/Configuration-and-Customization.md)
 * [Preferences Reference (`Ctrl+,`)](docs/Preferences.md)
 * [TOML Configuration Reference](docs/TOML-Configuration-Reference.md)
@@ -251,7 +259,7 @@ See [Installation and Building](docs/Installation-and-Building.md) for distro pa
 
 ## Roadmap
 
-During the `0.15.x` beta cycle, development is focused on hardening stability toward `v1.0`: Slurm staging and SSH port-forwarding resilience, golden GDB/MI regression fixtures across GDB/compiler releases, and community-driven DWARF container support for Rust, Zig, and Odin. See the [Engineering Roadmap](docs/ROADMAP.md) and [Stability and Dependency Audit](docs/Stability-Audit.md).
+During the `0.16.x` beta cycle, development is focused on hardening stability toward `v1.0`: Slurm staging and SSH port-forwarding resilience, golden GDB/MI regression fixtures across GDB/compiler releases, and community-driven DWARF container support for Rust, Zig, and Odin. See the [Engineering Roadmap](docs/ROADMAP.md) and [Stability and Dependency Audit](docs/Stability-Audit.md).
 
 ---
 

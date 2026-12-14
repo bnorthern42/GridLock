@@ -48,9 +48,11 @@ enum class SimdLaneFormat : int {
   Int32 = 2,
   Int64 = 3,
   Hex = 4,
+  Int8 = 5,
+  Int16 = 6,
 };
 
-/// @brief Single decoded flag or bitfield within `RFLAGS`, `MXCSR`, `NZCV`, `FPCR`, or `fcsr`.
+/// @brief Single decoded flag or bitfield within `RFLAGS`, `MXCSR`, `NZCV`/`PSTATE`, `FPCR`, `FPSR`, or `fcsr`.
 struct StatusBitfield {
   /// @brief Architectural flag mnemonic (for example, `"ZF"`, `"FTZ"`, `"RC"`).
   QString name;
@@ -127,7 +129,7 @@ class RegisterCatalog {
   /// @brief Returns true if `regName` is an AVX-512 opmask register (`k0` through `k7`).
   [[nodiscard]] static bool isMaskRegister(const QString& regName);
 
-  /// @brief Returns true if `regName` supports decoded status bitfields (`rflags`, `eflags`, `mxcsr`, `nzcv`, `cpsr`, `fpcr`, or `fcsr`).
+  /// @brief Returns true if `regName` supports decoded status bitfields (`rflags`, `eflags`, `mxcsr`, `nzcv`, `cpsr`, `pstate`, `fpcr`, `fpsr`, or `fcsr`).
   [[nodiscard]] static bool isStatusBitfieldRegister(const QString& regName);
 
   /// @brief Returns expected byte width for a vector register (`16` for XMM/V/Q, `32` for YMM, `64` for ZMM, or `0` for non-vectors).
@@ -167,8 +169,11 @@ class RegisterCatalog {
   /// @brief Decodes AArch64 `NZCV` / `CPSR` condition flags (`N`, `Z`, `C`, `V`).
   [[nodiscard]] static QVector<StatusBitfield> decodeAArch64Nzcv(uint64_t val);
 
-  /// @brief Decodes AArch64 `FPCR` rounding mode (`RMode`) and flush-to-zero (`FZ`, `DN`, `AHP`) flags.
+  /// @brief Decodes AArch64 `FPCR` rounding mode (`RMode`) and flush-to-zero (`FZ16`, `FZ`, `DN`, `AHP`) flags.
   [[nodiscard]] static QVector<StatusBitfield> decodeAArch64Fpcr(uint64_t val);
+
+  /// @brief Decodes AArch64 `FPSR` cumulative exception (`IOC`, `DZC`, `OFC`, `UFC`, `IXC`, `IDC`) and saturation (`QC`) flags.
+  [[nodiscard]] static QVector<StatusBitfield> decodeAArch64Fpsr(uint64_t val);
 
   /// @brief Decodes RISC-V `fcsr` accrued exception flags (`NX`, `UF`, `OF`, `DZ`, `NV`) and rounding mode (`FRM`).
   [[nodiscard]] static QVector<StatusBitfield> decodeRiscVFcsr(uint64_t val);

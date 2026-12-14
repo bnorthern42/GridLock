@@ -5,7 +5,7 @@ When an 8-rank or 64-rank MPI job stalls, you need to see at a glance which rank
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/server_rack_view_overview-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="screenshots/server_rack_view_overview-light.png">
-  <img alt="Server Rack View populated with 8 MPI ranks across execution states" src="screenshots/server_rack_view_overview-dark.png">
+  <img alt="Server Rack View populated with 8 MPI ranks, communicator filter selector, and 2D Cartesian topology overlay" src="screenshots/server_rack_view_overview-dark.png">
 </picture>
 
 ---
@@ -29,14 +29,19 @@ When an 8-rank or 64-rank MPI job stalls, you need to see at a glance which rank
 
 ---
 
-## Filter Large Rank Counts
+## Filter Large Rank Counts & Sub-Communicators
 
-When debugging dozens of ranks, use the filter strip along the top of the **Server Rack** panel to hide healthy ranks and focus only on outliers:
+When debugging dozens of ranks (up to `256` single-host ranks), use the two-row filter bar along the top of the **Server Rack** panel to isolate outliers or focus on a specific sub-communicator:
 
-1. Click **`Deadlock`** to show only deadlocked (`DLOCK`) and diverged (`DIV`) ranks.
-2. Click **`Stopped`** to view only paused or breakpoint-stopped (`BRK`) ranks.
-3. Click **`Running`** to isolate ranks that are still actively executing (`RUN`).
-4. Click **`All`** to restore the full `RANK 0 .. RANK N-1` grid.
+1. **Execution State Filter Row:**
+   * Click **`Deadlock`** to show only deadlocked (`DLOCK`) and diverged (`DIV`) ranks.
+   * Click **`Stopped`** to view only paused or breakpoint-stopped (`BRK`) ranks.
+   * Click **`Running`** to isolate ranks that are still actively executing (`RUN`).
+   * Click **`All`** to restore every rank in the active communicator.
+2. **Communicator Filter (`Comm:` Dropdown) & 2D/3D Cartesian Topology Overlay:**
+   * When the optional `libgridlock_pmpi.so` sidecar tracks `MPI_Comm_split`, `MPI_Comm_split_type`, `MPI_Comm_create`, `MPI_Comm_create_group`, `MPI_Comm_dup`, or `MPI_Cart_create`, open the **`Comm:`** dropdown to filter **Server Rack** cards strictly to that communicator's member ranks (displaying each card's sub-communicator rank alongside its `MPI_COMM_WORLD` rank in its tooltip).
+   * Selecting a communicator created by `MPI_Cart_create` automatically reveals the compact **Cartesian Topology** grid (`MpiCartesianGridWidget`) directly below the rank cards, displaying `(r, c)` / `(r, c, z)` coordinates, world/sub-rank IDs (`W0`, `r1 (W4)`), dashed periodic torus edges, live status borders, and a **`Z:`** slice spinner for 3D grids. Click any Cartesian cell to focus that rank across all panels.
+   * Matching **Communicator Filter** dropdowns in **Differential Grid** (`Watch` dock) and **Call Stack (`Merged`)** let you correlate watch values and merged call stacks for the same sub-communicator.
 
 ### Dynamic Execution Rank Sub-Groups
 

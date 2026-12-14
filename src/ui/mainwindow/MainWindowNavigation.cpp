@@ -143,6 +143,7 @@ void MainWindow::loadSourceFile(const QString& filePath) {
     }
     // Open the requested source file in EditorTabManager and synchronize live Clangd LSP state.
     if (m_editorTabManager) {
+        QScopedValueRollback<bool> restoreGuard(m_restoringEventPoints, true);
         if (auto* view = m_editorTabManager->openFile(filePath)) {
             m_currentFile = !view->currentFile().isEmpty() ? view->currentFile() : filePath;
             syncTabBreakpointMetadata(view);
@@ -162,9 +163,10 @@ void MainWindow::loadSourceFile(const QString& filePath) {
     }
 }
 
-/** @brief Spawns modal Preferences dialog and hooks live theme/font reloading. */
-void MainWindow::openPreferences() {
+/** @brief Spawns modal Preferences dialog (optionally selecting @p initialPage) and hooks live reloading. */
+void MainWindow::openPreferencesPage(int initialPage) {
     PreferencesDialog dlg(this);
+    if (initialPage >= 0) dlg.selectCategoryPage(initialPage);
 
     connect(&dlg, &PreferencesDialog::preferencesChanged, this, [this]() {
         if (m_projectExplorerWidget) m_projectExplorerWidget->reloadStyle();
@@ -174,6 +176,7 @@ void MainWindow::openPreferences() {
         if (m_terminalDock) {
             const auto ts = gridlock::core::ConfigManager::instance().terminalSettings();
             m_terminalDock->setCustomFont(ts.fontFamily, ts.fontSize);
+            m_terminalDock->setShellProgram(ts.shellPath);
         }
         if (m_editorTabManager) {
             for (SourceCodeView* view : m_editorTabManager->openViews()) {
@@ -182,10 +185,21 @@ void MainWindow::openPreferences() {
         }
         if (m_registerView) m_registerView->update();
         if (m_disassemblyView) m_disassemblyView->reloadStyle();
+        syncMcpServerFromSettings();
         syncVcsStatusConfig();
     });
 
     dlg.exec();
+}
+
+/** @brief Spawns modal Preferences dialog and hooks live theme/font reloading. */
+void MainWindow::openPreferences() {
+    openPreferencesPage(-1);
+}
+
+/** @brief Spawns modal Preferences dialog directly on the Docks & Panels tab. */
+void MainWindow::openDocksAndPanelsPreferences() {
+    openPreferencesPage(11);
 }
 
 /** @brief Lazily constructs the unified Command Palette / Search Everywhere dialog and wires its handoff signals. */
@@ -212,29 +226,31 @@ void MainWindow::openSearchEverywhere(int scope, const QString& initialQuery) {
 
 /** @brief Opens and focuses the workspace Find in Files tab inside BottomConsoleTabs (`Ctrl+Shift+F` / `Ctrl+Shift+H`). */
 void MainWindow::openFindInFilesDock(bool focusReplace) {
-    if (!m_findInFilesDock) return;
+    FindInFilesDockWidget* findDock = ensureFindInFilesDock();
+    if (!findDock) return;
     const QString root = gridlock::core::utils::SearchEverywhereEngine::resolveWorkspaceRoot(
         m_activeWorkspaceDir, m_projectExplorerWidget ? m_projectExplorerWidget->rootPath() : QString());
-    m_findInFilesDock->setWorkspaceRoot(root);
-    activateBottomTab(m_findInFilesDock);
+    findDock->setWorkspaceRoot(root);
+    activateBottomTab(findDock);
     QString seed;
     if (auto* sv = sourceCodeView()) {
         const QString sel = sv->selectedText();
         if (!sel.isEmpty() && !sel.contains(QChar(0x2029)) && !sel.contains(QLatin1Char('\n'))) seed = sel;
     }
-    m_findInFilesDock->focusInputs(focusReplace, seed);
+    findDock->focusInputs(focusReplace, seed);
 }
 
 /** @brief Activates Find in Files in BottomConsoleTabs, transfers query and match flags, and triggers search. */
 void MainWindow::openFindInFilesWithQuery(const QString& query,
                                           const gridlock::core::utils::SearchMatchOptions& options,
                                           gridlock::core::utils::FindFocusTarget focusTarget) {
-    if (!m_findInFilesDock) return;
+    FindInFilesDockWidget* findDock = ensureFindInFilesDock();
+    if (!findDock) return;
     const QString root = gridlock::core::utils::SearchEverywhereEngine::resolveWorkspaceRoot(
         m_activeWorkspaceDir, m_projectExplorerWidget ? m_projectExplorerWidget->rootPath() : QString());
-    m_findInFilesDock->setWorkspaceRoot(root);
-    activateBottomTab(m_findInFilesDock);
-    m_findInFilesDock->searchWithOptions(query, options, focusTarget);
+    findDock->setWorkspaceRoot(root);
+    activateBottomTab(findDock);
+    findDock->searchWithOptions(query, options, focusTarget);
 }
 
 /** @brief Opens and focuses the modeless Programmer's Calculator dialog. */

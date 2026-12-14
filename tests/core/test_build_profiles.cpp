@@ -37,8 +37,8 @@ void TestBuildProfiles::testProfileCommandSynthesisAndDiagnosticParsing() {
   QVERIFY(cfgTmp.isValid() && wsTmp.isValid());
   qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgTmp.path().toUtf8());
 
-  // 1. Profile string round-trip & compiler flags across all 4 built-in profiles.
-  QCOMPARE(BuildProfileManager::availableProfiles().size(), 4);
+  // 1. Profile string round-trip & compiler flags across all 5 built-in profiles.
+  QCOMPARE(BuildProfileManager::availableProfiles().size(), 5);
   QCOMPARE(BuildProfileManager::profileFromString(QStringLiteral("Release")), BuildProfile::Release);
   QCOMPARE(BuildProfileManager::profileFromString(QStringLiteral("RelWithDebInfo")), BuildProfile::RelWithDebInfo);
   QCOMPARE(BuildProfileManager::profileFromString(QStringLiteral("Sanitizers")), BuildProfile::Sanitizers);
@@ -303,6 +303,31 @@ void TestBuildProfiles::testSingleFileAssemblyBuildProfilesAndAssemblerDiagnosti
     const QString outBin = wsTmp.filePath(QStringLiteral("x86_64_asm_demo"));
     QProcess ccProc;
     ccProc.start(asmCc, {QStringLiteral("-g"), QStringLiteral("-no-pie"),
+                         QFileInfo(asmTutorialSrc).absoluteFilePath(),
+                         QStringLiteral("-o"), outBin});
+    QVERIFY2(ccProc.waitForFinished(15000), qPrintable(ccProc.errorString()));
+    QCOMPARE(ccProc.exitStatus(), QProcess::NormalExit);
+    QVERIFY2(ccProc.exitCode() == 0, qPrintable(QString::fromUtf8(ccProc.readAllStandardError())));
+    QVERIFY(QFileInfo::exists(outBin));
+
+    QProcess runProc;
+    runProc.start(outBin, {});
+    QVERIFY2(runProc.waitForFinished(5000), qPrintable(runProc.errorString()));
+    QCOMPARE(runProc.exitStatus(), QProcess::NormalExit);
+    QCOMPARE(runProc.exitCode(), 0);
+    const QString stdoutText = QString::fromUtf8(runProc.readAllStandardOutput());
+    QVERIFY2(stdoutText.contains(QStringLiteral("weighted_sum=185 (expected=205)")), qPrintable(stdoutText));
+  }
+#elif defined(__aarch64__)
+  // 6. Verify bundled tutorial/armv8_asm_demo.s builds and runs cleanly on native aarch64 hosts.
+  QString asmTutorialSrc = QStringLiteral("tutorial/armv8_asm_demo.s");
+  if (!QFileInfo::exists(asmTutorialSrc)) asmTutorialSrc = QStringLiteral("../tutorial/armv8_asm_demo.s");
+  QVERIFY2(QFileInfo::exists(asmTutorialSrc), qPrintable(asmTutorialSrc));
+  const QString asmCc = BuildProfileManager::resolveCompilerExecutable(BuildProfileManager::SourceLanguage::Assembly);
+  if (!asmCc.isEmpty()) {
+    const QString outBin = wsTmp.filePath(QStringLiteral("armv8_asm_demo"));
+    QProcess ccProc;
+    ccProc.start(asmCc, {QStringLiteral("-g"),
                          QFileInfo(asmTutorialSrc).absoluteFilePath(),
                          QStringLiteral("-o"), outBin});
     QVERIFY2(ccProc.waitForFinished(15000), qPrintable(ccProc.errorString()));

@@ -334,6 +334,14 @@ GridLock supports 19 dark and light themes (including High-Contrast Dark/Light) 
 
 ---
 
+### 6. C99 Plugin ABI v2.0 MCP Bridge (`plugin_mcp_api.h`) & Reserved Slot Policy
+
+* **ABI v2.0 (`0x00020000u`) & 12-Slot Reserved Vtable Policy:** `GRIDLOCK_PLUGIN_API_VERSION` remains `0x00020000u` (`v2.0`). `gridlock_host_api_t` (including `const gridlock_mcp_api_t* mcp` from `include/gridlock/plugin_mcp_api.h`), `gridlock_plugin_descriptor_t`, all nine sub-vtables (`core`, `buf`, `keymap`, `autocmd`, `dbg`, `ui`, `marks_regs`, `diag`, `mcp`), and both MCP spec structs (`gridlock_mcp_tool_spec_t`, `gridlock_mcp_resource_spec_t`) each carry `uint32_t struct_size` and `void* _reserved[12]` zero-initialized trailing pointer slots so upcoming GPU, parallel I/O, and hardware topology plugins have forward headroom without bumping the ABI version.
+* **Unified `McpPluginBridge` (`src/core/mcp/McpPluginBridge.*`):** Owned by `PluginHostBridge` as an `IPluginSubsystem`, ensuring `unregisterAllForOwner()` runs automatically on every unload, disable, or hot-reload. Enforces `plugin.<plugin_id>.<name>` / `gridlock://plugin/<plugin_id>/<uri_suffix>` prefixing, `<= 32` tools/resources per plugin, `<= 256 KiB` output caps, read-only gating, and Qt main-thread callback execution (`Qt::BlockingQueuedConnection` when invoked off-thread).
+* **Local Recompile & Reload:** `PluginManager::recompileAndReloadLocalPlugins()` (surfaced via **Preferences -> Plugins -> Reload / Recompile**) rebuilds local `.c` plugin sources into `.so` against GridLock's `include/` headers before reloading all C99 and Lua plugins after a GridLock update.
+
+---
+
 ## Official Qt 6 & C++23 Reference Links
 
 * [Qt 6 Official Documentation Home](https://doc.qt.io/qt-6/index.html)

@@ -247,6 +247,8 @@ class TestVimMotions : public QObject {
     QTemporaryDir cfgDir;
     QTemporaryDir wsDir;
     QVERIFY(cfgDir.isValid() && wsDir.isValid());
+    const bool hadPrevCfg = qEnvironmentVariableIsSet("GRIDLOCK_TEST_CONFIG_DIR");
+    const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
     qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
     auto& cfg = gridlock::core::ConfigManager::instance();
     cfg.loadConfig();
@@ -254,7 +256,9 @@ class TestVimMotions : public QObject {
     cfg.setWorkspace(wsDir.path());
     auto restore = qScopeGuard([&]() {
       cfg.setWorkspace(prevWs);
-      qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+      if (hadPrevCfg) qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg);
+      else qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+      cfg.loadConfig();
     });
 
     QVERIFY(!cfg.vimModeEnabled());

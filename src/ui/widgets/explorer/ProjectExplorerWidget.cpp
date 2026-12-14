@@ -19,8 +19,10 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QPalette>
+#include <QPointer>
 #include <QShortcut>
 #include <QTableWidgetItem>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include "../../../core/managers/ThemeManager.hpp"
@@ -184,7 +186,6 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
   QDir::Filters fsFilters = QDir::NoDotAndDotDot | QDir::AllDirs | QDir::Files;
   if (m_showHiddenFiles) fsFilters |= QDir::Hidden;
   m_fileSystemModel->setFilter(fsFilters);
-  m_fileSystemModel->setRootPath(m_rootPath);
   m_filteredFileModel = new QStandardItemModel(this);
   m_filteredFileModel->setHorizontalHeaderLabels({QStringLiteral("Name")});
   m_fileIndexDirty = true;
@@ -193,9 +194,6 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
   m_fileSystemModel->setIconProvider(m_iconProvider);
   m_treeView->setIconSize(QSize(16, 16));
   m_treeView->setModel(m_fileSystemModel);
-  m_treeView->setRootIndex(m_fileSystemModel->index(QDir::currentPath()));
-
-  reloadStyle();
 
   m_treeView->hideColumn(1);
   m_treeView->hideColumn(2);
@@ -226,9 +224,6 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
   content->setMinimumWidth(150); content->setMaximumWidth(QWIDGETSIZE_MAX); content->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
   setWidget(content);
   setMinimumWidth(150); setMaximumWidth(QWIDGETSIZE_MAX); setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-
-  populateSymbolsTable();
-  populateStringsTable();
 
   connect(m_filesModeBtn, &QPushButton::clicked, this, [this]() { setSymbolsMode(false); });
   connect(m_symbolsModeBtn, &QPushButton::clicked, this, [this]() { setSymbolsMode(true); });
@@ -276,6 +271,17 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
 
   connect(&gridlock::core::managers::ThemeManager::instance(), &gridlock::core::managers::ThemeManager::themeModeChanged,
           this, [this](bool) { reloadStyle(); });
+
+  // Defer initial QFileSystemModel directory indexing until after MainWindow::show() paints the shell.
+  const QPointer<ProjectExplorerWidget> self(this);
+  QTimer::singleShot(0, this, [self]() {
+    if (!self || self->m_rootPathIndexed || !self->m_fileSystemModel || !self->m_treeView) return;
+    self->m_rootPathIndexed = true;
+    const QModelIndex rootIdx = self->m_fileSystemModel->setRootPath(self->m_rootPath);
+    if (self && self->m_treeView && self->m_treeView->model() == self->m_fileSystemModel && rootIdx.isValid()) {
+      self->m_treeView->setRootIndex(rootIdx);
+    }
+  });
 }
 
 ProjectExplorerWidget::~ProjectExplorerWidget() {
@@ -283,7 +289,8 @@ ProjectExplorerWidget::~ProjectExplorerWidget() {
   m_indexingInProgress = false;
   if (m_treeView) m_treeView->setModel(nullptr);
   if (m_fileSystemModel) {
-    m_fileSystemModel->setIconProvider(nullptr);
+    // Delete QFileSystemModel before m_iconProvider without calling setIconProvider(nullptr),
+    // which dereferences null in Qt 6.4 (Debian Bookworm).
     delete m_fileSystemModel;
     m_fileSystemModel = nullptr;
   }

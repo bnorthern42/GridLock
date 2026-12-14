@@ -301,6 +301,7 @@ void MainWindow::ensureDockTabBarContextMenus() {
     if (!tb || tb->property("gl_dock_tab_ctx_wired").toBool()) continue;
     tb->setProperty("gl_dock_tab_ctx_wired", true);
     tb->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(tb, &QTabBar::currentChanged, this, [this](int) { syncViewMenuCheckStates(); });
     const QPointer<QTabBar> tbGuard(tb);
     connect(tb, &QWidget::customContextMenuRequested, this, [this, tbGuard](const QPoint& pos) {
       if (!tbGuard) return;
@@ -478,6 +479,7 @@ void MainWindow::setupExecutionControlDock() {
   m_dockHomeSlots[m_executionControlDock] = {nullptr, -1, Qt::RightDockWidgetArea};
 
   addDockWidget(Qt::RightDockWidgetArea, m_executionControlDock);
+  m_executionControlDock->hide();
   m_executionControlDock->setFloating(true);
   m_executionControlDock->setWindowFlags(
       Qt::Window | Qt::CustomizeWindowHint | Qt::WindowTitleHint |
@@ -839,7 +841,9 @@ void MainWindow::loadPersistedTimepoints(const QString& targetBinary) {
   QScopedValueRollback<bool> guard(m_restoringEventPoints, true);
   (void)gridlock::core::execution::EventPointRegistry::instance().importTimepointsFromJson(
       payload, /*replaceExistingTimepoints=*/true);
-  if (m_executionControlDock) m_executionControlDock->refreshFromRegistry();
+  if (m_executionControlDock && m_executionControlDock->isUiBuilt()) {
+    m_executionControlDock->refreshFromRegistry();
+  }
 }
 
 bool MainWindow::handleNonGdbTimepointStop(int rankId, const QString& file, int line) {

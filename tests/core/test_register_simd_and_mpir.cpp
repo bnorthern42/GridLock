@@ -244,7 +244,50 @@ class TestRegisterSimdAndMpir : public QObject {
     QVERIFY(mx[14].name == QStringLiteral("FTZ") && mx[14].active);
 
     QCOMPARE(RegisterCatalog::decodeAArch64Nzcv(1ULL << 30).size(), 4);
-    QCOMPARE(RegisterCatalog::decodeAArch64Fpcr(1ULL << 24).size(), 4);
+    const uint64_t fpcrVal = (1ULL << 19) | (2ULL << 22) | (1ULL << 24) | (1ULL << 25);
+    const auto fpcrBits = RegisterCatalog::decodeAArch64Fpcr(fpcrVal);
+    QCOMPARE(fpcrBits.size(), 5);
+    QVERIFY(fpcrBits[0].name == QStringLiteral("FZ16") && fpcrBits[0].active);
+    QVERIFY(fpcrBits[1].name == QStringLiteral("RMode") && fpcrBits[1].valueText.contains(QStringLiteral("RM")));
+    QVERIFY(fpcrBits[2].name == QStringLiteral("FZ") && fpcrBits[2].active);
+    QVERIFY(fpcrBits[3].name == QStringLiteral("DN") && fpcrBits[3].active);
+    QVERIFY(fpcrBits[4].name == QStringLiteral("AHP") && !fpcrBits[4].active);
+
+    const uint64_t fpsrVal = (1ULL << 0) | (1ULL << 1) | (1ULL << 2) | (1ULL << 3) | (1ULL << 4) | (1ULL << 27);
+    const auto fpsrBits = RegisterCatalog::decodeStatusRegister(QStringLiteral("fpsr"), fpsrVal, CpuArch::AArch64);
+    QCOMPARE(fpsrBits.size(), 7);
+    QVERIFY(RegisterCatalog::isStatusBitfieldRegister(QStringLiteral("fpsr")));
+    QVERIFY(RegisterCatalog::isStatusBitfieldRegister(QStringLiteral("pstate")));
+    QVERIFY(fpsrBits[0].name == QStringLiteral("IOC") && fpsrBits[0].active);
+    QVERIFY(fpsrBits[1].name == QStringLiteral("DZC") && fpsrBits[1].active);
+    QVERIFY(fpsrBits[2].name == QStringLiteral("OFC") && fpsrBits[2].active);
+    QVERIFY(fpsrBits[3].name == QStringLiteral("UFC") && fpsrBits[3].active);
+    QVERIFY(fpsrBits[4].name == QStringLiteral("IXC") && fpsrBits[4].active);
+    QVERIFY(fpsrBits[5].name == QStringLiteral("IDC") && !fpsrBits[5].active);
+    QVERIFY(fpsrBits[6].name == QStringLiteral("QC") && fpsrBits[6].active);
+
+    // AArch64 GDB NEON nested compound value (`b = {u = {...}}`) & `.16b`/`.8h` lane decoding.
+    const QString armNeonMi = QStringLiteral(
+        "{d = {f = {1.5, 2.5}, u = {0x3ff8000000000000, 0x4004000000000000}}, "
+        "b = {u = {0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, "
+        "0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10}}, "
+        "q = {u = {0x100f0e0d0c0b0a090807060504030201}}}");
+    const QByteArray neonBytes = RegisterCatalog::parseRegisterBytes(armNeonMi, 16);
+    QCOMPARE(neonBytes.size(), 16);
+    QCOMPARE(static_cast<uint8_t>(neonBytes.at(0)), uint8_t{0x01});
+    QCOMPARE(static_cast<uint8_t>(neonBytes.at(15)), uint8_t{0x10});
+    QCOMPARE(RegisterCatalog::decodeSimdLanes(neonBytes, SimdLaneFormat::Int8).size(), 16);
+    QCOMPARE(RegisterCatalog::decodeSimdLanes(neonBytes, SimdLaneFormat::Int16).size(), 8);
+    QCOMPARE(RegisterCatalog::decodeSimdLanes(neonBytes, SimdLaneFormat::Int32).size(), 4);
+    QCOMPARE(RegisterCatalog::decodeSimdLanes(neonBytes, SimdLaneFormat::Int64).size(), 2);
+
+    // std::from_chars hex-aware scalar parsing with trailing GDB annotations.
+    uint64_t parsedScalar = 0;
+    QVERIFY(RegisterCatalog::parseScalarValue(QStringLiteral("0x01000000 [ FZ ]"), &parsedScalar));
+    QCOMPARE(parsedScalar, 0x01000000ULL);
+    QVERIFY(RegisterCatalog::parseScalarValue(QStringLiteral("0x4005c0 <main>"), &parsedScalar));
+    QCOMPARE(parsedScalar, 0x4005c0ULL);
+
     QCOMPARE(RegisterCatalog::decodeRiscVFcsr((1ULL << 3) | (1ULL << 5)).size(), 6);
 
     // 4. RegisterView UI integration: dynamic MI update, AVX-512 opmask bit toggle, typed x/FMT + watchpoint menu.

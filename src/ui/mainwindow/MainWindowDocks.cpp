@@ -23,6 +23,7 @@
 #include "../views/editor/SourceCodeView.hpp"
 #include "../widgets/mpi/DifferentialGrid.hpp"
 #include "../widgets/ExpressionEvaluatorWidget.hpp"
+#include "../widgets/LazyWidgetHost.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
 #include "../widgets/OpenMpInspectorWidget.hpp"
 #include "../widgets/explorer/ProjectExplorerWidget.hpp"
@@ -444,6 +445,7 @@ void MainWindow::redockAllFloatingPanels() {
 }
 
 void MainWindow::resetDefaultWindowLayout() {
+  m_hiddenBottomTabs.clear();
   redockAllFloatingPanels();
   if (m_projectExplorerWidget) {
     removeDockWidget(m_projectExplorerWidget);
@@ -496,15 +498,13 @@ void MainWindow::resetDefaultWindowLayout() {
   if (m_projectExplorerWidget && !isDockFloating(m_projectExplorerWidget)) {
     resizeDocks({m_projectExplorerWidget}, {230}, Qt::Horizontal);
   }
+  selectBottomToolGroup(QStringLiteral("Debug"));
+  syncBottomRailVisibility();
   syncDockHeaderVisibility();
+  syncViewMenuCheckStates();
 }
 
-/**
- * @brief Intercepts and handles mouse/context-menu events on custom dock headers.
- * @param watched Target QObject emitting the event.
- * @param event QEvent payload to inspect.
- * @return True if event was handled and should be consumed.
- */
+/** @brief Intercepts and handles mouse/context-menu events on custom dock headers. */
 bool MainWindow::handleDockHeaderEvent(QObject* watched, QEvent* event) {
   QWidget* w = qobject_cast<QWidget*>(watched);
   if (!w) return false;
@@ -665,7 +665,7 @@ bool MainWindow::navigateForward() {
 
 /** @brief Returns the ordered list of bottom tool-window icon rail group identifiers. */
 QStringList MainWindow::bottomToolGroups() const {
-  return {QStringLiteral("Debug"), QStringLiteral("MPI"),
+  return {QStringLiteral("Debug"), QStringLiteral("MPI"), QStringLiteral("Threading"),
           QStringLiteral("Terminal"), QStringLiteral("Docs")};
 }
 
@@ -673,8 +673,10 @@ QStringList MainWindow::bottomToolGroups() const {
 QString MainWindow::bottomToolGroupForTabIndex(int tabIndex) const {
   if (!m_bottomTabs || tabIndex < 0 || tabIndex >= m_bottomTabs->count()) return {};
   const QWidget* page = m_bottomTabs->widget(tabIndex);
+  if (const QString lazyGroup = effectiveTabToolGroup(page); !lazyGroup.isEmpty()) return lazyGroup;
   if (page == m_terminalDock) return QStringLiteral("Terminal");
   if (page == m_referenceManualWidget || page == m_spackManager) return QStringLiteral("Docs");
+  if (page == m_openMpInspectorWidget) return QStringLiteral("Threading");
   if (page == m_mpiDiagnosticsWidget) return QStringLiteral("MPI");
   if (page == m_buildDiagnosticsDock || page == m_findInFilesDock ||
       page == m_gdbConsoleWidget || page == m_memView || page == m_expressionEvaluatorWidget ||
@@ -687,69 +689,11 @@ QString MainWindow::bottomToolGroupForTabIndex(int tabIndex) const {
   if (title.contains(QStringLiteral("Terminal"), Qt::CaseInsensitive)) return QStringLiteral("Terminal");
   if (title.contains(QStringLiteral("Reference"), Qt::CaseInsensitive) ||
       title.contains(QStringLiteral("Package"), Qt::CaseInsensitive)) return QStringLiteral("Docs");
+  if (title.contains(QStringLiteral("OpenMP"), Qt::CaseInsensitive) ||
+      title.contains(QStringLiteral("Thread"), Qt::CaseInsensitive)) return QStringLiteral("Threading");
   if (title.contains(QStringLiteral("MPI"), Qt::CaseInsensitive) ||
-      title.contains(QStringLiteral("HPC"), Qt::CaseInsensitive) ||
-      title.contains(QStringLiteral("OpenMP"), Qt::CaseInsensitive)) return QStringLiteral("MPI");
+      title.contains(QStringLiteral("HPC"), Qt::CaseInsensitive)) return QStringLiteral("MPI");
   return QStringLiteral("Debug");
-}
-
-/**
- * @brief Activates a bottom tool-window group, filtering visible tabs strictly to its linked views.
- * @param groupName Target group name ("Debug", "MPI", "Terminal", or "Docs").
- */
-void MainWindow::selectBottomToolGroup(const QString& groupName) {
-  if (!m_bottomTabs || m_syncingBottomToolGroup) return;
-  QString resolvedGroup;
-  for (const QString& g : bottomToolGroups()) {
-    if (g.compare(groupName.trimmed(), Qt::CaseInsensitive) == 0) { resolvedGroup = g; break; }
-  }
-  if (resolvedGroup.isEmpty()) return;
-
-  m_syncingBottomToolGroup = true;
-  m_activeBottomToolGroup = resolvedGroup;
-
-  for (auto it = m_bottomRailButtons.cbegin(); it != m_bottomRailButtons.cend(); ++it) {
-    if (it.value()) it.value()->setChecked(it.key() == resolvedGroup);
-  }
-
-  int firstTabInGroup = -1;
-  for (int i = 0; i < m_bottomTabs->count(); ++i) {
-    const bool match = (bottomToolGroupForTabIndex(i) == resolvedGroup);
-    m_bottomTabs->setTabVisible(i, match);
-    if (match && firstTabInGroup < 0) firstTabInGroup = i;
-  }
-  const int curIdx = m_bottomTabs->currentIndex();
-  if (firstTabInGroup >= 0 && bottomToolGroupForTabIndex(curIdx) != resolvedGroup) {
-    m_bottomTabs->setCurrentIndex(firstTabInGroup);
-  }
-  m_syncingBottomToolGroup = false;
-}
-
-/**
- * @brief Expands the bottom console panel if collapsed and selects @p page inside BottomConsoleTabs.
- */
-void MainWindow::activateBottomTab(QWidget* page) {
-  if (!m_bottomTabs || !page) return;
-  const int idx = m_bottomTabs->indexOf(page);
-  if (idx < 0) return;
-  if (auto* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"))) {
-    bottomContainer->show();
-  }
-  if (auto* mainVertSplitter = findChild<QSplitter*>(QStringLiteral("MainVerticalSplitter"));
-      mainVertSplitter && mainVertSplitter->count() >= 2) {
-    const QList<int> sizes = mainVertSplitter->sizes();
-    const int bottomH = sizes.value(1);
-    if (bottomH < 180) {
-      const int totalH = (std::max)(mainVertSplitter->height(), sizes.value(0) + bottomH);
-      const int targetBottom = (std::max)(260, totalH * 32 / 100);
-      const int targetTop = (std::max)(240, totalH - targetBottom);
-      mainVertSplitter->setSizes({targetTop, targetBottom});
-    }
-  }
-  const QString grp = bottomToolGroupForTabIndex(idx);
-  if (!grp.isEmpty()) selectBottomToolGroup(grp);
-  m_bottomTabs->setTabVisible(idx, true);
-  m_bottomTabs->setCurrentWidget(page);
 }
 
 /**

@@ -346,6 +346,7 @@ void LuaVmRuntime::registerGlobalGlTable() {
   registerLuaCoreBindings(m_L, this, glIdx);
   registerLuaEditorBindings(m_L, this, glIdx);
   registerLuaDbgUiBindings(m_L, this, glIdx);
+  registerLuaMcpBindings(m_L, glIdx);
   lua_setglobal(m_L, "gl");
 }
 
@@ -454,6 +455,23 @@ void LuaVmRuntime::cleanupTrackedUserResources() {
   m_trackedPanels.clear();
   m_trackedPopups.clear();
   m_trackedStatusSegments.clear();
+
+  if (m_host->mcp) {
+    if (m_host->mcp->unregister_tool) {
+      for (const auto& [name, handle] : m_trackedMcpTools) {
+        (void)m_host->mcp->unregister_tool(name.c_str());
+        releaseCallbackSlot(handle);
+      }
+    }
+    if (m_host->mcp->unregister_resource) {
+      for (const auto& [suffix, handle] : m_trackedMcpResources) {
+        (void)m_host->mcp->unregister_resource(suffix.c_str());
+        releaseCallbackSlot(handle);
+      }
+    }
+  }
+  m_trackedMcpTools.clear();
+  m_trackedMcpResources.clear();
 
   if (m_host->diag && m_host->diag->clear_diagnostics) {
     (void)m_host->diag->clear_diagnostics(m_host->host_ctx, GRIDLOCK_INVALID_BUF_ID, 0u);
@@ -725,6 +743,35 @@ void LuaVmRuntime::trackPopup(uint64_t popupId) { m_trackedPopups.push_back(popu
 void LuaVmRuntime::trackStatusSegment(const std::string& segId) { m_trackedStatusSegments.push_back(segId); }
 void LuaVmRuntime::trackVisualizer(const std::string& visId) { m_trackedVisualizers.push_back(visId); }
 void LuaVmRuntime::trackRankBadge(int32_t rank) { m_trackedRankBadges.push_back(rank); }
+
+void LuaVmRuntime::trackMcpTool(const std::string& name, void* cbHandle) {
+  if (auto it = m_trackedMcpTools.find(name); it != m_trackedMcpTools.end() && it->second != cbHandle) {
+    releaseCallbackSlot(it->second);
+  }
+  m_trackedMcpTools[name] = cbHandle;
+}
+
+void LuaVmRuntime::untrackMcpTool(const std::string& name) {
+  if (auto it = m_trackedMcpTools.find(name); it != m_trackedMcpTools.end()) {
+    releaseCallbackSlot(it->second);
+    m_trackedMcpTools.erase(it);
+  }
+}
+
+void LuaVmRuntime::trackMcpResource(const std::string& uriSuffix, void* cbHandle) {
+  if (auto it = m_trackedMcpResources.find(uriSuffix);
+      it != m_trackedMcpResources.end() && it->second != cbHandle) {
+    releaseCallbackSlot(it->second);
+  }
+  m_trackedMcpResources[uriSuffix] = cbHandle;
+}
+
+void LuaVmRuntime::untrackMcpResource(const std::string& uriSuffix) {
+  if (auto it = m_trackedMcpResources.find(uriSuffix); it != m_trackedMcpResources.end()) {
+    releaseCallbackSlot(it->second);
+    m_trackedMcpResources.erase(it);
+  }
+}
 
 std::string LuaVmRuntime::nextSyntheticCommandId() {
   return "lua.keymap_fn_" + std::to_string(m_synthCmdSeq++);

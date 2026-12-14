@@ -89,6 +89,8 @@ public:
     Q_INVOKABLE void reloadStyle() override;
     void setScrollbackLines(int lines) override;
     int scrollbackLines() const override;
+    void setShellProgram(const QString& shellPath) override;
+    QString shellProgram() const override;
     void setEnvironment(const QStringList& env) override;
     QStringList environment() const override;
     void sendCommand(const QString& command) override;
@@ -123,6 +125,7 @@ private:
     QString m_sharedColorScheme;
     int m_sharedScrollback = 1000;
     QStringList m_sharedEnvironment;
+    QString m_sharedShellProgram;
     int m_nextSessionNumber = 1;
     bool m_enforcingChromeFont = false;
 };

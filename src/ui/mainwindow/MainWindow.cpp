@@ -61,6 +61,7 @@
 #include "../views/mpi/ServerRackView.hpp"
 #include "../views/editor/SourceCodeView.hpp"
 #include "../widgets/ExpressionEvaluatorWidget.hpp"
+#include "../widgets/LazyWidgetHost.hpp"
 #include "../widgets/console/HpcConsoleWidget.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
 #include "../widgets/mpi/MpiNetworkLogWidget.hpp"
@@ -124,6 +125,9 @@ const SourceCodeView* MainWindow::getSourceCodeView() const { return sourceCodeV
  * @param parent Optional parent widget context.
  */
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
+    if (!gridlock::core::ThemeManager::instance().currentStyleSheet().isEmpty()) {
+        m_constructedThemeSignature = currentThemeStyleSignature();
+    }
     auto* slurmBackend = new gridlock::core::LocalSlurmBackend(this);
     m_hpcBackend = slurmBackend;
     setupUi();
@@ -133,6 +137,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     setupBreakpointsDock();
     registerViewMenuToolbarAndDockActions();
     setupStatusBar();
+    setupPluginRestartBanner();
 
     connect(slurmBackend, &gridlock::core::LocalSlurmBackend::statusMessage, this,
             [this](const QString& msg, bool isErr) {
@@ -210,12 +215,28 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             if (cb->itemData(i, Qt::ToolTipRole).toString().isEmpty()) cb->setItemData(i, cb->itemText(i), Qt::ToolTipRole);
         }
     }
-    const QString initialSource = resolveTutorialTarget(QStringLiteral("tutorial/inspection_demo.cpp"));
-    if (QFileInfo::exists(initialSource)) loadSourceFile(initialSource);
-    bindSourceViewGraphSignals(this, sourceCodeView());
-
     loadBreakpointMetadataFromConfig();
     if (m_editorTabManager) connect(m_editorTabManager, &EditorTabManager::rankBreakpointChanged, this, &MainWindow::onRankBreakpointChanged);
+
+    // Defer fallback tutorial source load past MainWindow::show() so the shell paints immediately;
+    // skipped automatically if CLI flags or user actions open a file before the first tick.
+    const QPointer<MainWindow> deferredSelf(this);
+    QTimer::singleShot(0, this, [deferredSelf]() {
+        if (!deferredSelf || deferredSelf->m_isClosing || deferredSelf->m_isShuttingDown) return;
+        if (!deferredSelf->m_currentFile.isEmpty() ||
+            (deferredSelf->m_editorTabManager && deferredSelf->m_editorTabManager->count() > 0)) {
+            return;
+        }
+        const QString initialSource = resolveTutorialTarget(QStringLiteral("tutorial/inspection_demo.cpp"));
+        if (QFileInfo::exists(initialSource)) {
+            deferredSelf->loadSourceFile(initialSource);
+            if (!deferredSelf || deferredSelf->m_isClosing || deferredSelf->m_isShuttingDown) return;
+            bindSourceViewGraphSignals(deferredSelf.data(), deferredSelf->sourceCodeView());
+            if (!deferredSelf->m_persistentBreakpoints.isEmpty() || !deferredSelf->m_breakpointRankMeta.isEmpty()) {
+                deferredSelf->loadBreakpointMetadataFromConfig();
+            }
+        }
+    });
 
     auto& cfg = gridlock::core::ConfigManager::instance();
     if (windowFlags() & Qt::FramelessWindowHint) {
@@ -231,7 +252,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     applyPreferredScreenRouting(cfg.preferredMonitor(), cfg.openUnfocused());
     loadRemoteTargetDialogState();
     syncCoordinatorWithConfig();
-    initializePluginSubsystem();
+    // Defer plugin discovery, symbol inspection, and dlopen() past MainWindow::show().
+    QTimer::singleShot(0, this, [deferredSelf]() {
+        if (deferredSelf && !deferredSelf->m_isClosing && !deferredSelf->m_isShuttingDown) {
+            deferredSelf->initializePluginSubsystem();
+        }
+    });
     bindLiveMemViewHandlers();
 
     // Restore saved desktop geometry, dock configuration, and splitter layout after all docks (including PluginReportDock) exist.
@@ -240,10 +266,13 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     QString restoredPerspective = QStringLiteral("Source");
     QString restoredBottomGroup;
     QString restoredBottomTabObj;
+    QByteArray restoredMasterSplitterState;
     QStringList restoredFloatingDocks;
     QHash<QString, QRect> restoredFloatingRects;
+    QStringList restoredHiddenBottomTabs;
     {
         QSettings settings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+        restoredHiddenBottomTabs = settings.value(QStringLiteral("MainWindow/HiddenBottomTabs_v9")).toStringList();
         const bool hasSavedState = settings.contains(QStringLiteral("MainWindow/State_v9"));
         const bool hasSavedGeo = settings.contains(QStringLiteral("MainWindow/Geometry_v9"));
         if (QGuiApplication::platformName() != QStringLiteral("offscreen") || hasSavedState || hasSavedGeo) {
@@ -297,6 +326,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                 if (splitter->objectName().isEmpty()) continue;
                 const QByteArray st = settings.value(QStringLiteral("MainWindow/Splitter_v9_") + splitter->objectName()).toByteArray();
                 if (gridlock::core::utils::BufferRecoveryJournal::isPlausibleQtStateBlob(st)) {
+                    if (splitter->objectName() == QLatin1String("MasterHorizontalSplitter")) {
+                        restoredMasterSplitterState = st;
+                        if (m_disassemblyPlaceholder) m_disassemblyPlaceholder->setVisible(true);
+                    }
                     splitter->restoreState(st);
                 }
             }
@@ -344,18 +377,51 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         else if (m_workspacePerspective == WorkspacePerspective::Source) setEditorViewMode(EditorViewMode::SourceOnly);
         else if (isBin) setEditorViewMode(EditorViewMode::BinaryHex);
         else if (auto* sp = findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"))) {
-            const bool showDis = (sp->sizes().value(1) > 0);
+            const QList<int> restoredSizes = sp->sizes();
+            const bool showDis = (restoredSizes.value(1) > 0);
             m_editorViewMode = showDis ? EditorViewMode::SplitSourceAsm : EditorViewMode::SourceOnly;
-            if (m_disassemblyView) m_disassemblyView->setVisible(showDis);
+            if (showDis) {
+                if (DisassemblyView* dv = ensureDisassemblyView()) {
+                    dv->setVisible(true);
+                    if (!isVisible()) {
+                        sp->resize((std::max)(sp->width(), sp->minimumSizeHint().width()), sp->height());
+                    }
+                    if (!restoredMasterSplitterState.isEmpty()) sp->restoreState(restoredMasterSplitterState);
+                    else sp->setSizes(restoredSizes);
+                }
+            } else {
+                if (m_disassemblyPlaceholder) m_disassemblyPlaceholder->hide();
+                if (m_disassemblyView) m_disassemblyView->setVisible(false);
+            }
         }
         if (m_perspSourceBtn) m_perspSourceBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Source);
         if (m_perspDebugBtn) m_perspDebugBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Debug);
         if (m_perspBinaryBtn) m_perspBinaryBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Binary);
+        if (!restoredHiddenBottomTabs.isEmpty()) {
+            for (const QString& obj : std::as_const(restoredHiddenBottomTabs)) {
+                if (!obj.isEmpty()) m_hiddenBottomTabs.insert(obj);
+            }
+            if (m_bottomTabs) {
+                bool anyEnabledTab = false;
+                for (int i = 0; i < m_bottomTabs->count(); ++i) {
+                    const QString obj = effectiveTabObjectName(m_bottomTabs->widget(i));
+                    if (m_hiddenBottomTabs.contains(obj)) {
+                        m_bottomTabs->setTabVisible(i, false);
+                    } else if (!obj.isEmpty()) {
+                        anyEnabledTab = true;
+                    }
+                }
+                if (!anyEnabledTab) {
+                    if (auto* bc = findChild<QWidget*>(QStringLiteral("bottomDockContainer"))) bc->setVisible(false);
+                }
+            }
+        }
         if (!restoredBottomGroup.isEmpty()) selectBottomToolGroup(restoredBottomGroup);
-        if (!restoredBottomTabObj.isEmpty() && m_bottomTabs) {
+        syncBottomRailVisibility();
+        if (!restoredBottomTabObj.isEmpty() && !m_hiddenBottomTabs.contains(restoredBottomTabObj) && m_bottomTabs) {
             for (int i = 0; i < m_bottomTabs->count(); ++i) {
-                if (QWidget* w = m_bottomTabs->widget(i); w && w->objectName() == restoredBottomTabObj) {
-                    activateBottomTab(w);
+                if (QWidget* w = m_bottomTabs->widget(i); w && effectiveTabObjectName(w) == restoredBottomTabObj) {
+                    activateBottomTab(materializeBottomTabAt(i));
                     break;
                 }
             }
@@ -363,6 +429,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         syncRankCountChrome();
         syncDisassemblyDecompilerVisibility(isBin);
         syncDockHeaderVisibility();
+        syncViewMenuCheckStates();
     }
     syncExecutionScopeUi();
     if (m_variablesDockWidget) connect(m_variablesDockWidget, &gridlock::VariablesDockWidget::rankSelectionChanged, this, &MainWindow::setFocusedRank, Qt::UniqueConnection);
@@ -377,6 +444,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     m_telemetryTimer->start(1500);
     setupSessionAutoSaveTimer();
     setProperty("gl_ctor_done", true);
+    if (hasRestoredStateV9) {
+        materializeVisibleLazyDocksAfterRestore();
+    }
 }
 
 int MainWindow::configuredRankCount() const {
@@ -609,10 +679,23 @@ void MainWindow::setupMenu() {
     cleanShmAction->setObjectName(QStringLiteral("actionCleanHpcShmRemnants"));
     connect(cleanShmAction, &QAction::triggered, this, [this]() { (void)cleanHpcFabricRemnants(); });
 
+    m_toggleMcpServerAction = toolsMenu->addAction(tr("Enable Localhost &MCP Server (127.0.0.1 SSE)"));
+    m_toggleMcpServerAction->setObjectName(QStringLiteral("actionToggleMcpSseServer"));
+    m_toggleMcpServerAction->setCheckable(true);
+    connect(m_toggleMcpServerAction, &QAction::toggled, this, &MainWindow::toggleMcpSseServer);
+
     QAction* uiShowcaseAct = toolsMenu->addAction(tr("UI Control Showcase"));
     uiShowcaseAct->setObjectName(QStringLiteral("ui.control_showcase"));
     uiShowcaseAct->setVisible(false);
     connect(uiShowcaseAct, &QAction::triggered, this, &MainWindow::openUiControlShowcase);
+
+    toolsMenu->addSeparator();
+    m_toolsPluginsMenu = toolsMenu->addMenu(tr("Plugins"));
+    m_toolsPluginsMenu->setObjectName(QStringLiteral("menuToolsPlugins"));
+    connect(m_toolsPluginsMenu, &QMenu::aboutToShow, this, [this]() {
+        initializePluginSubsystem();
+        rebuildToolsPluginsMenu();
+    });
 
     // Construct Help menu with Interactive Tutorials and About dialog.
     QMenu* helpMenu = menuBar->addMenu(tr("&Help"));
@@ -777,6 +860,7 @@ void MainWindow::bindShortcutManagerHooks() {
     hooks.selectBottomToolGroup = [self](const QString& groupId) { if (self) self->selectBottomToolGroup(groupId); };
     hooks.toggleMaximizeBottomConsole = [self]() { if (self) self->toggleMaximizeBottomConsole(); };
     hooks.toggleDisassemblySplit = [self]() { if (self) self->toggleDisassemblySplit(); };
+    hooks.toggleZenMode = [self]() { if (self) self->toggleZenMode(); };
     hooks.revertAllPatches = [self]() { if (self) self->revertAllBinaryPatches(); };
     hooks.navigateBack = [self]() { if (self) self->navigateBack(); };
     hooks.navigateForward = [self]() { if (self) self->navigateForward(); };
@@ -831,7 +915,9 @@ void MainWindow::populateDefaultShowcaseTargets() {
         {QStringLiteral("mpi_mm (C Master/Worker Matrix Multiply MPI)"), QStringLiteral("tutorial/mpi_mm.c")},
         {QStringLiteral("register_demo (Registers & ABI MPI)"), QStringLiteral("tutorial/register_demo.cpp")},
         {QStringLiteral("stencil_omp (Fortran MPI+OpenMP)"), QStringLiteral("tutorial/stencil_omp.f90")},
-        {QStringLiteral("x86_64_asm_demo (x86-64 Assembly)"), QStringLiteral("tutorial/x86_64_asm_demo.s")}};
+        {QStringLiteral("fortran_stencil_demo (Fortran 2008 Allocatable)"), QStringLiteral("tutorial/fortran_stencil_demo.f90")},
+        {QStringLiteral("x86_64_asm_demo (x86-64 Assembly)"), QStringLiteral("tutorial/x86_64_asm_demo.s")},
+        {QStringLiteral("armv8_asm_demo (ARM64 AArch64 Assembly)"), QStringLiteral("tutorial/armv8_asm_demo.s")}};
     for (const auto& entry : showcaseTargets) {
         const bool localExists = QFileInfo::exists(entry.second) || QFileInfo::exists(QStringLiteral("../") + entry.second);
         const QString targetData = localExists ? entry.second : resolveTutorialTarget(entry.second);

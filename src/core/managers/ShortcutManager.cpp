@@ -170,6 +170,10 @@ void ShortcutManager::initialize(HostHooks hostHooks) {
                        QStringLiteral("Toggle Disassembly Split"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_D),
                        [this, invokeHook]() { invokeHook(m_hostHooks.toggleDisassemblySplit); });
 
+  registerChordBinding(QStringLiteral("view.toggle_zen_mode"), QStringLiteral("View"),
+                       QStringLiteral("ZEN Editing Mode"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Z),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.toggleZenMode); });
+
   registerChordBinding(QStringLiteral("nav.back"), QStringLiteral("Navigation"),
                        QStringLiteral("Navigate Back in Address History"), QKeySequence(Qt::ALT | Qt::Key_Left),
                        [this, invokeHook]() { invokeHook(m_hostHooks.navigateBack); });

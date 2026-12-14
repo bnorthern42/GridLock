@@ -22,6 +22,51 @@ namespace gridlock::ui {
 
 namespace {
 
+void configureQueueTable(QTableWidget* table, const QString& objectName) {
+  table->setObjectName(objectName);
+  table->setFrameShape(QFrame::NoFrame);
+  table->setAlternatingRowColors(true);
+  table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+  table->setSelectionBehavior(QAbstractItemView::SelectRows);
+  table->setSelectionMode(QAbstractItemView::SingleSelection);
+  table->verticalHeader()->setVisible(false);
+  table->verticalHeader()->setDefaultSectionSize(22);
+  table->setHorizontalHeaderLabels({
+      QStringLiteral("RANK"),
+      QStringLiteral("PEER"),
+      QStringLiteral("DIRECTION"),
+      QStringLiteral("TAG"),
+      QStringLiteral("BYTES"),
+      QStringLiteral("REQUEST"),
+      QStringLiteral("CALLSITE"),
+      QStringLiteral("STATUS"),
+      QStringLiteral("DATATYPE / PREVIEW"),
+  });
+  table->horizontalHeader()->setStretchLastSection(true);
+  table->horizontalHeader()->setSectionsMovable(false);
+  table->setColumnWidth(0, 72);
+  table->setColumnWidth(1, 72);
+  table->setColumnWidth(2, 108);
+  table->setColumnWidth(3, 68);
+  table->setColumnWidth(4, 84);
+  table->setColumnWidth(5, 120);
+  table->setColumnWidth(6, 155);
+  table->setColumnWidth(7, 130);
+}
+
+QString formatDatatypePreviewText(const gridlock::core::MpiQueueEntry& e) {
+  if (!e.datatypeSignature.isEmpty() && !e.payloadPreview.isEmpty()) {
+    return QStringLiteral("%1: %2").arg(e.datatypeSignature).arg(e.payloadPreview);
+  }
+  if (!e.datatypeSignature.isEmpty()) {
+    return e.elementCount > 1
+               ? QStringLiteral("%1 x%2").arg(e.datatypeSignature).arg(e.elementCount)
+               : e.datatypeSignature;
+  }
+  if (!e.payloadPreview.isEmpty()) return e.payloadPreview;
+  return QStringLiteral("—");
+}
+
 void configureEightColumnTable(QTableWidget* table, const QString& objectName) {
   table->setObjectName(objectName);
   table->setFrameShape(QFrame::NoFrame);
@@ -129,8 +174,8 @@ MpiMessageQueueWidget::MpiMessageQueueWidget(QWidget* parent) : QWidget(parent) 
   auto* splitter = new QSplitter(Qt::Vertical, m_mpirTabs);
   splitter->setChildrenCollapsible(false);
 
-  m_queueTable = new QTableWidget(0, 8, splitter);
-  configureEightColumnTable(m_queueTable, QStringLiteral("mpiMessageQueueTable"));
+  m_queueTable = new QTableWidget(0, 9, splitter);
+  configureQueueTable(m_queueTable, QStringLiteral("mpiMessageQueueTable"));
 
   m_requestTable = new QTableWidget(0, 8, splitter);
   configureEightColumnTable(m_requestTable, QStringLiteral("mpiOpenRequestTable"));
@@ -308,6 +353,7 @@ void MpiMessageQueueWidget::rebuildTables() {
 
   auto appendQueueRow = [&](const gridlock::core::MpiQueueEntry& e, const QString& dirLabel) {
     if (!matchesPairFilter(e)) return;
+    const QString dtypePreview = formatDatatypePreviewText(e);
     const QStringList cells = {
         QStringLiteral("Rank %1").arg(e.rank),
         formatPeerText(e.peer),
@@ -317,6 +363,7 @@ void MpiMessageQueueWidget::rebuildTables() {
         formatPtrText(e.requestPtr),
         e.formattedCallsite(),
         e.status,
+        dtypePreview,
     };
     if (!rowMatchesTextFilter(cells, m_textFilter)) return;
     const int row = m_queueTable->rowCount();
@@ -331,12 +378,19 @@ void MpiMessageQueueWidget::rebuildTables() {
       if (e.hasIssue) {
         item->setForeground(issueFg);
         item->setBackground(issueBg);
-        if (col == 2 || col == 7) item->setFont(boldFont);
+        if (col == 2 || col == 7 || col == 8) item->setFont(boldFont);
       } else {
         item->setForeground(normalFg);
       }
-      item->setToolTip(QStringLiteral("%1 (%2) @ %3")
-                           .arg(e.primitive, e.comm, e.callsiteFile.isEmpty() ? e.formattedCallsite() : e.callsiteFile));
+      QString tip = QStringLiteral("%1 (%2) @ %3")
+                        .arg(e.primitive, e.comm, e.callsiteFile.isEmpty() ? e.formattedCallsite() : e.callsiteFile);
+      if (!e.datatypeSignature.isEmpty()) {
+        tip += QStringLiteral("\nDatatype: %1 (count=%2)").arg(e.datatypeSignature).arg(e.elementCount);
+      }
+      if (!e.payloadPreview.isEmpty()) {
+        tip += QStringLiteral("\nPayload: %1").arg(e.payloadPreview);
+      }
+      item->setToolTip(tip);
       m_queueTable->setItem(row, col, item);
     }
   };

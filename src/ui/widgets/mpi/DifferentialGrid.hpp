@@ -11,8 +11,11 @@
 #include <QTableWidget>
 #include <QString>
 #include <QHash>
+#include <QSet>
 #include <QVector>
 #include <vector>
+
+#include "../../../core/hpc/analysis/FortranArrayDescriptorResolver.hpp"
 
 namespace gridlock::ui {
 
@@ -67,6 +70,39 @@ public:
      * @brief Returns the empty-state placeholder guidance message shown when zero watches exist.
      */
     QString emptyPlaceholderText() const;
+
+    /** @brief Restricts visible rank rows to @p allowedWorldRanks (typically from a selected MPI communicator). */
+    void setRankFilter(const QSet<int>& allowedWorldRanks, const QString& commId = QString());
+
+    /** @brief Clears any active MPI communicator row filter so all rank rows are visible. */
+    void clearRankFilter();
+
+    /** @brief Returns true when a communicator/rank row filter is active. */
+    bool hasRankFilter() const { return m_hasRankFilter; }
+
+    /** @brief Returns the active communicator filter identifier (empty when unfiltered). */
+    QString activeCommunicatorId() const { return m_activeCommId; }
+
+    /** @brief Returns the count of currently visible MPI rank data rows (`1..rowCount()-1`). */
+    int visibleRankRowCount() const;
+
+    /** @brief Switches DifferentialGrid into OpenMP team-thread comparison mode (`tid 0..threadCount-1` for `mpiRank`/`teamId`). */
+    void setOpenMpTeamThreadMode(int mpiRank, uint64_t teamId, int threadCount);
+
+    /** @brief Exits OpenMP team-thread comparison mode and restores standard MPI rank rows. */
+    void clearOpenMpTeamThreadMode();
+
+    /** @brief Returns true when DifferentialGrid is comparing values across OpenMP team threads (`tid 0..T-1`). */
+    bool isOpenMpTeamThreadMode() const noexcept { return m_ompTeamMode; }
+
+    /** @brief Updates a `private`/`firstprivate` variable value for OpenMP thread `ompTid` (`0..T-1`). */
+    void updateOpenMpThreadVariable(int ompTid, const QString& varName, const QString& value);
+
+    /** @brief Populates cross-rank columns for a Fortran slice expression (`u(1:10, 5)`, `arr(:, j)`) in column-major order with 1-based/custom-`lbound` index headers. */
+    bool populateFortranSlice(int rankId,
+                              const QString& sliceExpr,
+                              const core::hpc::FortranArrayDescriptor& desc,
+                              const QVector<QString>& flatColumnMajorValues);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -157,10 +193,17 @@ private:
                             double rank0Num, const QColor& divFg);
     void updateColumnHighlights(int col);
     void updateHighlights();
+    void applyRankRowFilter();
     void showWatchContextMenu(int row, int col, const QPoint& globalPos);
 
     QHash<QString, int> m_colByName;
     QVector<ColumnStats> m_columnStats;
+    bool m_hasRankFilter = false;
+    QString m_activeCommId;
+    QSet<int> m_allowedWorldRanks;
+    bool m_ompTeamMode = false;
+    int m_ompMpiRank = 0;
+    uint64_t m_ompTeamId = 0;
 };
 
 }  // namespace gridlock::ui

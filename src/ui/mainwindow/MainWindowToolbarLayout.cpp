@@ -35,6 +35,7 @@
 #include "../../core/managers/ThemeManager.hpp"
 #include "../EditorTabManager.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
+#include "../widgets/LazyWidgetHost.hpp"
 
 namespace gridlock::ui {
 
@@ -571,13 +572,15 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
   }
   if (viewMenu) {
     m_viewMenu = viewMenu;
+    m_viewMenuCheckBindings.clear();
+    connect(viewMenu, &QMenu::aboutToShow, this, &MainWindow::syncViewMenuCheckStates, Qt::UniqueConnection);
     for (QAction* act : viewMenu->actions()) {
       if (act && act->objectName() != QLatin1String("actionCommandPalette")) {
         viewMenu->removeAction(act);
         if (act->parent() == viewMenu) delete act;
       }
     }
-    for (const char* subObj : {"menuViewToolbars", "menuViewBottomPanels", "menuViewDocks"}) {
+    for (const char* subObj : {"menuViewToolbars", "menuViewDocks", "menuViewBottomPanels"}) {
       if (auto* oldSub = viewMenu->findChild<QMenu*>(QString::fromLatin1(subObj), Qt::FindDirectChildrenOnly)) {
         delete oldSub;
       }
@@ -620,43 +623,9 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
     });
     resetTbAct->setObjectName(QStringLiteral("actionResetToolbars"));
 
-    QMenu* bottomPanelsMenu = viewMenu->addMenu(tr("Bottom &Panels"));
-    bottomPanelsMenu->setObjectName(QStringLiteral("menuViewBottomPanels"));
-    if (m_bottomTabs) {
-      const QList<std::pair<QString, QString>> panelMnemonicLabels = {
-          {QStringLiteral("Build"), tr("&Build")},
-          {QStringLiteral("Program Output"), tr("Program &Output")},
-          {QStringLiteral("Find in Files"), tr("&Find in Files")},
-          {QStringLiteral("GDB Console"), tr("&GDB Console")},
-          {QStringLiteral("Memory View"), tr("&Memory View")},
-          {QStringLiteral("Evaluator"), tr("&Evaluator")},
-          {QStringLiteral("MPI Diagnostics"), tr("MPI &Diagnostics")},
-          {QStringLiteral("Package Manager"), tr("&Package Manager")},
-          {QStringLiteral("Terminal"), tr("&Terminal")},
-          {QStringLiteral("Reference Manual"), tr("&Reference Manual")},
-      };
-      for (int i = 0; i < m_bottomTabs->count(); ++i) {
-        QWidget* page = m_bottomTabs->widget(i);
-        if (!page) continue;
-        QString label = m_bottomTabs->tabText(i).trimmed();
-        for (const auto& [base, withMnem] : panelMnemonicLabels) {
-          if (label.startsWith(base, Qt::CaseInsensitive)) {
-            label = withMnem;
-            break;
-          }
-        }
-        QPointer<QWidget> pageGuard(page);
-        QAction* pAct = bottomPanelsMenu->addAction(label, this, [this, pageGuard]() {
-          if (pageGuard) activateBottomTab(pageGuard.data());
-        });
-        if (!page->objectName().isEmpty()) {
-          pAct->setObjectName(QStringLiteral("actionPanel") + page->objectName());
-        }
-      }
-    }
-
-    QMenu* docksMenu = viewMenu->addMenu(tr("&Docks"));
-    docksMenu->setObjectName(QStringLiteral("menuViewDocks"));
+    QAction* docksPanelsAct = viewMenu->addAction(tr("&Docks && Panels..."), this, &MainWindow::openDocksAndPanelsPreferences);
+    docksPanelsAct->setObjectName(QStringLiteral("actionViewDocksAndPanels"));
+    docksPanelsAct->setToolTip(tr("Configure visible docks, bottom workspace tabs, and active session panels in Preferences"));
 
     viewMenu->addSeparator();
     auto* splitRightAct = viewMenu->addAction(tr("Split Editor &Right"), this, [this]() {
@@ -676,6 +645,12 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
     m_toggleDisassemblySplitAction->setCheckable(true);
     m_toggleDisassemblySplitAction->setChecked(m_disassemblySplitPinned);
     m_toggleDisassemblySplitAction->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_D));
+    m_zenModeAction = viewMenu->addAction(tr("&ZEN Editing Mode"), this, &MainWindow::toggleZenMode);
+    m_zenModeAction->setObjectName(QStringLiteral("view.toggle_zen_mode"));
+    m_zenModeAction->setCheckable(true);
+    m_zenModeAction->setChecked(m_zenModeActive);
+    m_zenModeAction->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Z));
+    m_zenModeAction->setToolTip(tr("Distraction-free full-viewport editing mode (Esc to restore)"));
     auto* navBackAct = viewMenu->addAction(tr("Navigate &Back"), this, &MainWindow::navigateBack);
     navBackAct->setObjectName(QStringLiteral("actionNavigateBack"));
     navBackAct->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Left));
@@ -743,9 +718,7 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
     auto* resetLayoutAct = viewMenu->addAction(tr("Reset Default &Window Layout"), this, &MainWindow::resetDefaultWindowLayout);
     resetLayoutAct->setObjectName(QStringLiteral("actionResetDefaultWindowLayout"));
 
-    for (auto* dock : findChildren<QDockWidget*>()) {
-      docksMenu->addAction(dock->toggleViewAction());
-    }
+    registerDocksAndPanelsActions();
   }
   for (auto* dock : findChildren<QDockWidget*>()) {
     dock->setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable);

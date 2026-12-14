@@ -119,13 +119,23 @@ void CallStackDockWidget::setupUi() {
 
   m_collapseOmpCheck = new QCheckBox(tr("Hide OMP"), m_headerBar);
   m_collapseOmpCheck->setObjectName(QStringLiteral("callStackCollapseOmpCheck"));
-  m_collapseOmpCheck->setToolTip(tr("Collapse internal OpenMP runtime frames (GOMP_*, __kmp_*, ompc_*)"));
+  m_collapseOmpCheck->setToolTip(
+      tr("Fold internal OpenMP runtime frames (__kmpc_fork_call, GOMP_parallel, gomp_thread_start, GOMP_*, __kmp_*, ompc_*)"));
   m_collapseOmpCheck->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+
+  m_commFilterCombo = new QComboBox(m_headerBar);
+  m_commFilterCombo->setObjectName(QStringLiteral("callStackCommFilterCombo"));
+  m_commFilterCombo->setToolTip(tr("Filter Merged Parallel Stack ranks by MPI communicator"));
+  m_commFilterCombo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  m_commFilterCombo->setMinimumContentsLength(8);
+  m_commFilterCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+  m_commFilterCombo->addItem(tr("All (MPI_COMM_WORLD)"), QStringLiteral("MPI_COMM_WORLD"));
+  m_commFilterCombo->setVisible(false);
 
   modeRow->addWidget(m_singleModeBtn, 0);
   modeRow->addWidget(m_mergedModeBtn, 0);
   modeRow->addWidget(m_collapseOmpCheck, 0);
-  modeRow->addStretch(1);
+  modeRow->addWidget(m_commFilterCombo, 1);
   headerLayout->addLayout(modeRow);
   rootLayout->addWidget(m_headerBar);
 
@@ -187,13 +197,20 @@ void CallStackDockWidget::setupUi() {
 
   connect(m_singleModeBtn, &QToolButton::clicked, this, [this]() { setMergedMode(false); });
   connect(m_mergedModeBtn, &QToolButton::clicked, this, [this]() { setMergedMode(true); });
-  connect(m_groupSymbolCheck, &QCheckBox::toggled, this, &CallStackDockWidget::setMergedStackGroupBySymbolOnly);
-  connect(m_collapseOmpCheck, &QCheckBox::toggled, this, &CallStackDockWidget::setCollapseOpenMpRuntimeFrames);
+  connect(m_groupSymbolCheck, &QCheckBox::toggled, this, &CallStackDockWidget::setMergedStackGroupBySymbolOnly, Qt::UniqueConnection);
+  connect(m_collapseOmpCheck, &QCheckBox::toggled, this, &CallStackDockWidget::setCollapseOpenMpRuntimeFrames, Qt::UniqueConnection);
+  connect(m_commFilterCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
+    if (!m_commFilterCombo || idx < 0) return;
+    const QString cid = m_commFilterCombo->itemData(idx).toString();
+    setActiveCommunicatorFilter(cid);
+    emit communicatorFilterChanged(cid);
+  });
   auto onMergedActivate = [this](QTreeWidgetItem* item, int) {
     if (!item) return;
+    const QString file = item->data(0, Qt::UserRole + 2).toString();
+    if (file == QLatin1String("<openmp-runtime>")) return;
     const int repRank = item->data(0, Qt::UserRole).toInt();
     const int frameLvl = item->data(0, Qt::UserRole + 1).toInt();
-    const QString file = item->data(0, Qt::UserRole + 2).toString();
     const int line = item->data(0, Qt::UserRole + 3).toInt();
     const quint64 addr = item->data(0, Qt::UserRole + 4).toULongLong();
     emit mergedFrameActivated(repRank, frameLvl, file, line, addr);
@@ -319,6 +336,7 @@ void CallStackDockWidget::setStackFrames(const QVector<StackFrameEntry>& frames,
 void CallStackDockWidget::clearFrames() {
   m_rawFrames.clear();
   m_frames.clear();
+  m_rawRankStacks.clear();
   m_threads.clear();
   m_parallelTrie.clear();
   m_activeThreadId = 1;
@@ -351,10 +369,12 @@ void CallStackDockWidget::refreshActiveRowHighlight() {
 
   const QSignalBlocker blocker(m_table);
   int selectedRow = -1;
-  // Decorate the active caller frame with a `▶` glyph and bold typography.
+  // Decorate the active caller frame with a `▶` glyph and bold typography, and italicize folded OMP markers.
+  const QColor mutedFg(pal.mutedTextHex);
   for (int row = 0; row < m_frames.size() && row < m_table->rowCount(); ++row) {
     const StackFrameEntry& f = m_frames.at(row);
-    const bool isActive = (f.level == m_activeFrameLevel);
+    const bool isOmpFoldMarker = (f.file == QLatin1String("<openmp-runtime>"));
+    const bool isActive = !isOmpFoldMarker && (f.level == m_activeFrameLevel);
     if (isActive) selectedRow = row;
 
     if (QTableWidgetItem* lvl = m_table->item(row, 0)) {
@@ -365,8 +385,9 @@ void CallStackDockWidget::refreshActiveRowHighlight() {
       if (QTableWidgetItem* it = m_table->item(row, col)) {
         QFont fnt = it->font();
         fnt.setBold(isActive);
+        fnt.setItalic(isOmpFoldMarker);
         it->setFont(fnt);
-        it->setForeground(QBrush(isActive && col == 0 ? activeFg : normalFg));
+        it->setForeground(QBrush(isOmpFoldMarker ? mutedFg : (isActive && col == 0 ? activeFg : normalFg)));
       }
     }
   }
@@ -404,6 +425,7 @@ void CallStackDockWidget::onFrameRowActivated(int row, int column) {
   Q_UNUSED(column);
   if (row < 0 || row >= m_frames.size()) return;
   const StackFrameEntry& entry = m_frames.at(row);
+  if (entry.file == QLatin1String("<openmp-runtime>")) return;
   m_activeFrameLevel = entry.level;
   refreshActiveRowHighlight();
   emit frameActivated(m_activeThreadId, entry.level, entry.file, entry.line, entry.address);
@@ -420,9 +442,13 @@ QMenu* CallStackDockWidget::createContextMenuForRow(int row, QWidget* menuParent
                               .arg(entry.function.isEmpty() ? QStringLiteral("??") : entry.function,
                                    entry.file.isEmpty() ? QStringLiteral("<unknown>") : entry.file)
                               .arg(entry.line);
+  const bool isOmpFoldMarker = (entry.file == QLatin1String("<openmp-runtime>"));
   QAction* copyAct = menu->addAction(tr("Copy Frame Summary"), this,
                                      [summary]() { QApplication::clipboard()->setText(summary); });
   copyAct->setObjectName(QStringLiteral("callStackCopyFrameAction"));
+  if (isOmpFoldMarker) {
+    return menu;
+  }
   QAction* forceRetAct = menu->addAction(tr("Force Early Return..."), this,
                                          [this, level = entry.level]() { emit forceEarlyReturnRequested(level); });
   forceRetAct->setObjectName(QStringLiteral("callStackForceEarlyReturnAction"));
@@ -475,6 +501,7 @@ void CallStackDockWidget::reloadStyle() {
   const QString uiPtStr = QString::number(uiF.pointSizeF(), 'g', 4);
 
   if (m_threadCombo) m_threadCombo->setMinimumHeight(ctrlH);
+  if (m_commFilterCombo) m_commFilterCombo->setMinimumHeight(ctrlH);
   if (m_singleModeBtn) m_singleModeBtn->setMinimumHeight(ctrlH);
   if (m_mergedModeBtn) m_mergedModeBtn->setMinimumHeight(ctrlH);
   if (m_table) m_table->verticalHeader()->setDefaultSectionSize(ctrlH);
@@ -483,9 +510,9 @@ void CallStackDockWidget::reloadStyle() {
   setStyleSheet(QStringLiteral(
       "#callStackHeaderBar { background-color: %1; border-bottom: 1px solid %2; font-family: %8; } "
       "#callStackHeaderBar QLabel { color: %3; font-family: %8; font-size: %9pt; font-weight: 600; background: transparent; padding: 0px 2px 0px 0px; } "
-      "QComboBox#threadSelectorCombo { background-color: %4; color: %3; border: 1px solid %2; "
+      "QComboBox#threadSelectorCombo, QComboBox#callStackCommFilterCombo { background-color: %4; color: %3; border: 1px solid %2; "
       "border-radius: 3px; padding: 0px 5px; min-height: %10px; font-family: %8; font-size: %9pt; } "
-      "QComboBox#threadSelectorCombo:focus { border: 1px solid %5; } "
+      "QComboBox#threadSelectorCombo:focus, QComboBox#callStackCommFilterCombo:focus { border: 1px solid %5; } "
       "QTableWidget#callStackTable, QTreeWidget#mergedCallStackTree { background-color: %4; alternate-background-color: %6; "
       "color: %3; gridline-color: %2; border: none; font-family: %8; font-size: %9pt; } "
       "QTableWidget#callStackTable::item { padding: 1px 3px; } "
@@ -563,8 +590,80 @@ void CallStackDockWidget::setMergedMode(bool merged) {
     m_mergedModeBtn->setChecked(merged);
   }
   if (m_groupSymbolCheck) m_groupSymbolCheck->setVisible(merged);
+  if (m_commFilterCombo) m_commFilterCombo->setVisible(merged);
   if (m_modeStack) m_modeStack->setCurrentIndex(merged ? 1 : 0);
   if (merged) rebuildMergedTree();
+}
+
+void CallStackDockWidget::setCommunicators(const QVector<gridlock::core::mpi::MpiCommunicatorInfo>& comms) {
+  m_communicators = comms;
+  if (m_commFilterCombo) {
+    const QSignalBlocker sb(m_commFilterCombo);
+    const QString prevId = m_activeCommId;
+    m_commFilterCombo->clear();
+    bool hasWorld = false;
+    for (const auto& c : comms) {
+      if (c.id == QLatin1String("MPI_COMM_WORLD")) {
+        hasWorld = true;
+        break;
+      }
+    }
+    if (!hasWorld) {
+      m_commFilterCombo->addItem(tr("All (MPI_COMM_WORLD)"), QStringLiteral("MPI_COMM_WORLD"));
+    }
+    for (const auto& c : comms) {
+      m_commFilterCombo->addItem(c.label, c.id);
+    }
+    const int restoreIdx = prevId.isEmpty() ? 0 : m_commFilterCombo->findData(prevId);
+    m_commFilterCombo->setCurrentIndex(restoreIdx >= 0 ? restoreIdx : 0);
+  }
+  if (!m_activeCommId.isEmpty()) {
+    setActiveCommunicatorFilter(m_activeCommId);
+  }
+}
+
+void CallStackDockWidget::setActiveCommunicatorFilter(const QString& commId) {
+  const QString clean = commId.trimmed();
+  if (clean.isEmpty() || clean == QLatin1String("MPI_COMM_WORLD")) {
+    m_hasCommFilter = false;
+    m_activeCommId.clear();
+    m_commAllowedRanks.clear();
+  } else {
+    bool found = false;
+    for (const auto& c : std::as_const(m_communicators)) {
+      if (c.id == clean) {
+        m_hasCommFilter = true;
+        m_activeCommId = clean;
+        m_commAllowedRanks = c.worldRankSet();
+        found = true;
+        break;
+      }
+    }
+    if (!found) {
+      m_hasCommFilter = false;
+      m_activeCommId.clear();
+      m_commAllowedRanks.clear();
+    }
+  }
+  if (m_commFilterCombo) {
+    const QSignalBlocker sb(m_commFilterCombo);
+    const int idx = m_commFilterCombo->findData(m_activeCommId.isEmpty() ? QStringLiteral("MPI_COMM_WORLD")
+                                                                         : m_activeCommId);
+    if (idx >= 0) m_commFilterCombo->setCurrentIndex(idx);
+  }
+  rebuildParallelTrieFromRawStacks();
+  if (m_mergedMode) rebuildMergedTree();
+}
+
+void CallStackDockWidget::rebuildParallelTrieFromRawStacks() {
+  m_parallelTrie.clear();
+  for (auto it = m_rawRankStacks.constBegin(); it != m_rawRankStacks.constEnd(); ++it) {
+    if (m_hasCommFilter && !m_commAllowedRanks.contains(it.key())) continue;
+    const QVector<StackFrameEntry> effective =
+        m_collapseOmpRuntime ? gridlock::core::hpc::OmpdInspector::collapseRuntimeFrames(it.value())
+                             : it.value();
+    m_parallelTrie.updateRankStack(it.key(), effective);
+  }
 }
 
 void CallStackDockWidget::setMergedStackGroupBySymbolOnly(bool symbolOnly) {
@@ -584,14 +683,27 @@ void CallStackDockWidget::setCollapseOpenMpRuntimeFrames(bool collapse) {
     m_collapseOmpCheck->setChecked(collapse);
   }
   setStackFrames(m_rawFrames, m_activeFrameLevel);
+  if (!m_rawRankStacks.isEmpty()) {
+    rebuildParallelTrieFromRawStacks();
+    if (m_mergedMode) rebuildMergedTree();
+  }
 }
 
 void CallStackDockWidget::updateParallelRankStack(int rank, const QVector<StackFrameEntry>& frames) {
-  m_parallelTrie.updateRankStack(rank, frames);
+  m_rawRankStacks.insert(rank, frames);
+  if (m_hasCommFilter && !m_commAllowedRanks.contains(rank)) {
+    m_parallelTrie.removeRank(rank);
+  } else {
+    const QVector<StackFrameEntry> effective =
+        m_collapseOmpRuntime ? gridlock::core::hpc::OmpdInspector::collapseRuntimeFrames(frames)
+                             : frames;
+    m_parallelTrie.updateRankStack(rank, effective);
+  }
   if (m_mergedMode) rebuildMergedTree();
 }
 
 void CallStackDockWidget::removeParallelRank(int rank) {
+  m_rawRankStacks.remove(rank);
   m_parallelTrie.removeRank(rank);
   if (m_mergedMode) rebuildMergedTree();
 }
@@ -608,8 +720,9 @@ void CallStackDockWidget::rebuildMergedTree() {
   const auto& tm = gridlock::core::ThemeManager::instance();
   const auto pal = tm.paletteForTheme(tm.activeThemeId());
   const QColor normalFg(pal.textHex);
-  const QColor divergedFg(pal.isDark ? QStringLiteral("#f59e0b") : QStringLiteral("#b45309"));
-  const QColor fullFg(pal.isDark ? QStringLiteral("#4ec9b0") : QStringLiteral("#1a7f37"));
+  const QColor mutedFg(pal.mutedTextHex);
+  const QColor divergedFg(pal.warningHex);
+  const QColor fullFg(pal.successHex);
 
   auto formatRankBadge = [](const QString& rankRanges, int count, int total) -> QString {
     if (count == 1) {
@@ -622,6 +735,7 @@ void CallStackDockWidget::rebuildMergedTree() {
       [&](const std::shared_ptr<gridlock::core::hpc::ParallelStackNode>& node, QTreeWidgetItem* parentItem) {
         for (const auto& ch : node->children) {
           auto* item = parentItem ? new QTreeWidgetItem(parentItem) : new QTreeWidgetItem(m_mergedTree);
+          const bool isOmpFoldMarker = (ch->file == QLatin1String("<openmp-runtime>"));
           const QString baseFile = ch->file.isEmpty() ? QString() : QFileInfo(ch->file).fileName();
           const QString locText = (!baseFile.isEmpty() && ch->line > 0)
                                       ? QStringLiteral("%1:%2").arg(baseFile).arg(ch->line)
@@ -629,7 +743,9 @@ void CallStackDockWidget::rebuildMergedTree() {
           const QString rankList = ch->formattedRankRanges();
           const QString ratioText = formatRankBadge(rankList, ch->ranks.size(), totalRanks);
           const QString tip = QStringLiteral("%1 (%2)\nRanks: %3 (%4 of %5)")
-                                  .arg(ch->function, locText, rankList)
+                                  .arg(ch->function)
+                                  .arg(locText)
+                                  .arg(rankList)
                                   .arg(ch->ranks.size())
                                   .arg(totalRanks);
 
@@ -638,9 +754,15 @@ void CallStackDockWidget::rebuildMergedTree() {
           item->setText(2, locText);
           for (int c = 0; c < 3; ++c) {
             item->setToolTip(c, tip);
-            item->setForeground(c, c == 1 ? (ch->isDiverged(totalRanks) ? divergedFg : fullFg) : normalFg);
+            item->setForeground(
+                c, isOmpFoldMarker ? mutedFg : (c == 1 ? (ch->isDiverged(totalRanks) ? divergedFg : fullFg) : normalFg));
+            if (isOmpFoldMarker) {
+              QFont mf = item->font(c);
+              mf.setItalic(true);
+              item->setFont(c, mf);
+            }
           }
-          if (ch->isDiverged(totalRanks)) {
+          if (!isOmpFoldMarker && ch->isDiverged(totalRanks)) {
             QFont f = item->font(0);
             f.setBold(true);
             item->setFont(0, f);
@@ -660,6 +782,15 @@ void CallStackDockWidget::rebuildMergedTree() {
   m_mergedTree->resizeColumnToContents(1);
   m_mergedTree->setColumnWidth(0, (std::max)(m_mergedTree->columnWidth(0) + 12, 112));
   m_mergedTree->setColumnWidth(1, (std::max)(m_mergedTree->columnWidth(1) + 10, 110));
+}
+
+void CallStackDockWidget::setHybridContextLabel(const QString& context) {
+  m_hybridContextLabel = context.trimmed();
+  if (m_threadCombo) {
+    m_threadCombo->setToolTip(m_hybridContextLabel.isEmpty()
+                                  ? tr("Active thread selector")
+                                  : tr("Hybrid Context: %1").arg(m_hybridContextLabel));
+  }
 }
 
 }  // namespace gridlock::ui

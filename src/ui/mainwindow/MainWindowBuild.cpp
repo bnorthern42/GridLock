@@ -21,6 +21,7 @@
 #include "../widgets/explorer/SpackManager.hpp"
 #include "../../core/plugins/loader/PluginManager.hpp"
 #include "../../core/lsp/ClangdLspClient.hpp"
+#include "../../core/lsp/FortlsLspClient.hpp"
 #include "../EditorTabManager.hpp"
 #include "../widgets/console/GdbConsoleWidget.hpp"
 #include "../dialogs/debugger/AttachProcessDialog.hpp"
@@ -603,6 +604,7 @@ bool MainWindow::switchWorkspaceDirectory(const QString& dirPath) {
     if (m_gitBranchProbe) m_gitBranchProbe->setWorkspaceRoot(m_activeWorkspaceDir);
     if (m_findInFilesDock) m_findInFilesDock->setWorkspaceRoot(resolvedDir);
     gridlock::core::ClangdLspClient::instance().setWorkspaceRoot(resolvedDir);
+    gridlock::core::FortlsLspClient::instance().setWorkspaceRoot(resolvedDir);
     if (m_projectExplorerWidget && (m_projectExplorerWidget->rootPath() != resolvedDir || m_projectExplorerWidget->isSymbolsMode() || m_projectExplorerWidget->isStringsMode()))
         m_projectExplorerWidget->setRootPath(resolvedDir);
     auto& cfg = gridlock::core::ConfigManager::instance();

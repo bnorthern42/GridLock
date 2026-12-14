@@ -310,8 +310,10 @@ void ProjectExplorerWidget::applyExplorerFilter(const QString& filterText) {
       m_treeView->hideColumn(2);
       m_treeView->hideColumn(3);
     }
-    const QModelIndex rootIdx = m_fileSystemModel->index(m_rootPath);
-    if (rootIdx.isValid()) m_treeView->setRootIndex(rootIdx);
+    if (m_rootPathIndexed) {
+      const QModelIndex rootIdx = m_fileSystemModel->index(m_rootPath);
+      if (rootIdx.isValid()) m_treeView->setRootIndex(rootIdx);
+    }
     m_treeView->collapseAll();
     return;
   }
@@ -541,6 +543,7 @@ void ProjectExplorerWidget::setRootPath(const QString& path) {
   m_fileIndexDirty = true;
 
   if (m_fileSystemModel && m_treeView) {
+    m_rootPathIndexed = true;
     m_fileSystemModel->setRootPath(QString());
     const QModelIndex rootIdx = m_fileSystemModel->setRootPath(resolvedDir);
     if (m_treeView->model() != m_fileSystemModel) {
@@ -578,6 +581,7 @@ void ProjectExplorerWidget::refreshTreeViewPath(const QString& focusPath) {
   m_indexingInProgress = false;
   m_fileIndexDirty = true;
   const QString root = !m_rootPath.isEmpty() ? m_rootPath : m_fileSystemModel->rootPath();
+  m_rootPathIndexed = true;
   m_fileSystemModel->setRootPath(QString());
   const QModelIndex rootIdx = m_fileSystemModel->setRootPath(root);
   if (m_explorerFilterEdit && !m_explorerFilterEdit->text().trimmed().isEmpty() && !isSymbolsMode() && !isStringsMode()) {

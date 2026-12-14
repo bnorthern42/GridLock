@@ -328,6 +328,52 @@ private slots:
         QCOMPARE(QString::fromUtf8(buf, static_cast<int>(len)),
                  QDir::cleanPath(cliDir.path() + QStringLiteral("/data")));
     }
+
+    /** @brief Verifies `--batch` mode flags, single-host rank cap (`<= 256`), `--args` splitting, and offscreen detection. */
+    void testBatchModeFlagsAndValidation() {
+        {
+            const char* argv[] = {"gridlock", "--batch", "--target", "/tmp/app", "--ranks", "4"};
+            QVERIFY(gridlock::core::utils::CliParser::shouldUseOffscreenPlatform(6, const_cast<char**>(argv)));
+        }
+        {
+            gridlock::core::utils::CliParser parser;
+            QVERIFY(parser.parse({"gridlock", "--batch", "--target", "/tmp/solver",
+                                  "--args", "--size 1024 --tag \"a b\"", "--ranks", "256",
+                                  "--timeout", "45", "--pipeline", "/tmp/eventpoints.toml",
+                                  "--checks", "deadlock,mpi,fp", "--format", "sarif",
+                                  "--output", "/tmp/out.sarif"}));
+            QVERIFY(parser.isBatchMode());
+            QVERIFY(parser.isHeadless());
+            QCOMPARE(parser.targetPath(), QStringLiteral("/tmp/solver"));
+            QCOMPARE(parser.programArgs(), (QStringList{"--size", "1024", "--tag", "a b"}));
+            QCOMPARE(parser.ranks(), 256);
+            QCOMPARE(parser.batchTimeoutSeconds(), 45);
+            QCOMPARE(parser.pipelinePath(), QStringLiteral("/tmp/eventpoints.toml"));
+            QCOMPARE(parser.batchChecks(), (QStringList{"deadlock", "mpi", "fp"}));
+            QCOMPARE(parser.reportFormat(), QStringLiteral("sarif"));
+            QCOMPARE(parser.outputPath(), QStringLiteral("/tmp/out.sarif"));
+        }
+        {
+            gridlock::core::utils::CliParser parser;
+            QVERIFY(parser.parse({"gridlock", "--batch", "--target", "/tmp/solver", "--checks", "all", "--format", "junit"}));
+            QCOMPARE(parser.ranks(), 1);
+            QCOMPARE(parser.batchTimeoutSeconds(), 30);
+            QCOMPARE(parser.reportFormat(), QStringLiteral("junit"));
+            QCOMPARE(parser.batchChecks().size(), 5);
+        }
+        for (const QStringList& bad : {
+                 QStringList{"gridlock", "--batch", "--ranks", "257"},
+                 QStringList{"gridlock", "--batch", "--ranks", "0"},
+                 QStringList{"gridlock", "--batch", "--timeout", "0"},
+                 QStringList{"gridlock", "--batch", "--timeout", "-5"},
+                 QStringList{"gridlock", "--batch", "--format", "xml"},
+                 QStringList{"gridlock", "--batch", "--checks", "deadlock,bogus"},
+                 QStringList{"gridlock", "--batch", "--target", "/tmp/a", "/tmp/b"}}) {
+            gridlock::core::utils::CliParser parser;
+            QVERIFY2(!parser.parse(bad), qPrintable(bad.join(QLatin1Char(' '))));
+            QVERIFY(!parser.errorMessage().isEmpty());
+        }
+    }
 };
 
 QTEST_MAIN(TestCliParser)

@@ -26,6 +26,7 @@
 #include <QVector>
 
 #include "../hpc/IBackendCoordinator.hpp"
+#include "../hpc/openmp/LibgompFallbackInspector.hpp"
 #include "VariableNode.hpp"
 
 namespace gridlock {
@@ -80,8 +81,14 @@ public:
     /// @brief Requests child fields from GDB/MI or LLDB-DAP when the user expands @p parent.
     void fetchMore(const QModelIndex& parent) override;
 
+    /// @brief Custom Qt role returning an OpenMP data-sharing tag (`"shared"`, `"private"`, `"firstprivate"`, `"threadprivate"`).
+    static constexpr int OmpSharingRole = Qt::UserRole + 10;
+
     /// @brief Returns the full C/C++ or explicit watch expression path for @p index.
     QString expressionPath(const QModelIndex& index) const;
+
+    /// @brief Returns the OpenMP data-sharing clause tag for @p index, or empty when untagged.
+    [[nodiscard]] QString ompSharingTag(const QModelIndex& index) const;
 
     /// @brief Returns true when @p index belongs to the synthetic `[Registers & ELF Symbols]` subtree.
     [[nodiscard]] bool isSyntheticNode(const QModelIndex& index) const;
@@ -199,6 +206,19 @@ private:
     void storePreviousValues(VariableNode* node);
     void unregisterSubtreeDescendants(VariableNode* node);
     void applyVisualizerToNode(VariableNode* node);
+    void tagRemainingOpenMpFrameLocals();
+    bool hasOpenMpTaggedLocals() const;
+    bool tryPromoteDapOutlinedChildren(VariableNode* targetParent, const QJsonArray& variables);
+    QJsonArray normalizeDapLocalsForOpenMp(const QJsonArray& variables, QVector<int>* outLazyVarRefs) const;
+    bool tryUnpackInlineOmpVarobj(const QString& varobjName,
+                                  const QString& symbolName,
+                                  const QString& type,
+                                  const QString& value);
+    bool tryPromoteVarobjOutlinedChildren(VariableNode* parentNode, const QVariantList& children);
+    bool promoteOutlinedStructChildrenToTopLevel(
+        VariableNode* containerNode,
+        const QVector<gridlock::core::hpc::UnpackedOmpVariable>& members,
+        const QStringList& childVarobjs = {});
 
     QPointer<IBackendCoordinator> m_coordinator;
     std::unique_ptr<VariableNode> m_rootNode;

@@ -15,14 +15,29 @@
 #include "../../src/core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../src/core/managers/ConfigManager.hpp"
 #include "../../src/core/managers/SessionManager.hpp"
+#include "../../src/core/managers/ThemeManager.hpp"
 #include "../../src/ui/dialogs/project/ProjectSettingsDialog.hpp"
+#include "../../src/ui/docks/CallStackDockWidget.hpp"
 #include "../../src/ui/docks/SymbolsDockWidget.hpp"
 #include "../../src/ui/docks/TerminalDockWidget.hpp"
+#include "../../src/ui/docks/VariablesDockWidget.hpp"
 #include "../../src/ui/mainwindow/MainWindow.hpp"
 #include "../../src/ui/views/disassembly/DisassemblyView.hpp"
 #include "../../src/ui/views/memory/MemView.hpp"
 #include "../../src/ui/views/memory/RegisterView.hpp"
 #include "../../src/ui/views/mpi/ServerRackView.hpp"
+#include "../../src/core/analyzers/HybridMpiOmpAnalyzer.hpp"
+#include "../../src/core/mpi/MpiDeterministicReplay.hpp"
+#include "../../src/core/mpi/MpiLimits.hpp"
+#include "../../src/ui/dialogs/debugger/ConditionalBreakpointDialog.hpp"
+#include "../../src/ui/dialogs/debugger/EventPointEditorDialog.hpp"
+#include "../../src/ui/widgets/mpi/DifferentialGrid.hpp"
+#include "../../src/core/mpi/MpiRmaTracker.hpp"
+#include "../../src/ui/dialogs/project/LaunchConfigDialog.hpp"
+#include "../../src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp"
+#include "../../src/ui/widgets/mpi/MpiRmaAuditWidget.hpp"
+#include "../../src/ui/widgets/OpenMpInspectorWidget.hpp"
+#include "../../src/ui/widgets/openmp/OpenMpTaskWidget.hpp"
 #include "../../src/ui/widgets/explorer/FileIconProvider.hpp"
 #include "../../src/ui/widgets/explorer/ProjectExplorerWidget.hpp"
 
@@ -159,7 +174,7 @@ void TestMainWindowUI::testProjectExplorerFileCrudAndBuildRegistration() {
     QFile::copy(elfBin, extDir.filePath(QStringLiteral("build_meson/meson-private/sanitycheckcpp.exe")));
     auto& mw = gridlock::tests::acquireSharedMainWindow(1440, 900); mw.show(); QCoreApplication::processEvents();
     const bool switchedViaMw = mw.switchWorkspaceDirectory(extDir.path());
-    auto* pe = mw.projectExplorerWidget(); auto* tree = pe ? pe->findChild<QTreeView*>() : nullptr; auto* targetCombo = mw.findChild<QComboBox*>(QStringLiteral("toolbarTargetSelector")); auto* rankSpin = mw.findChild<QSpinBox*>(QStringLiteral("toolbarRankSpin")); auto* termDock = mw.findChild<gridlock::ui::TerminalDockWidget*>();
+    auto* pe = mw.projectExplorerWidget(); auto* tree = pe ? pe->findChild<QTreeView*>() : nullptr; auto* targetCombo = mw.findChild<QComboBox*>(QStringLiteral("toolbarTargetSelector")); auto* rankSpin = mw.findChild<QSpinBox*>(QStringLiteral("toolbarRankSpin")); auto* termDock = mw.terminalDock();
     QVERIFY(pe != nullptr && tree != nullptr && tree->model() != nullptr && targetCombo != nullptr && rankSpin != nullptr && termDock != nullptr);
     QVERIFY2(switchedViaMw && !pe->isSymbolsMode() && !pe->isStringsMode(), "Opening external workspace must switch ProjectExplorerWidget to FILES mode via switchWorkspaceDirectory");
     QCOMPARE(termDock->workingDirectory(), QFileInfo(extDir.path()).canonicalFilePath());
@@ -257,4 +272,790 @@ void TestMainWindowUI::testProjectExplorerFileCrudAndBuildRegistration() {
     QVERIFY2(disasm && disasm->basicBlockCount() == 0 && !disasm->decompiledPseudocode().contains(QStringLiteral("var_4h")) && !disasm->toPlainText().contains(QStringLiteral("0x00401120")), "Unbuilt workspace must clear DisassemblyView");
     for (QLabel* segLbl : navBar ? navBar->findChildren<QLabel*>() : QList<QLabel*>()) QVERIFY2(!segLbl->text().contains(QStringLiteral("0x401000")) && !segLbl->text().contains(QStringLiteral("0x401120")) && !segLbl->text().contains(QStringLiteral("0x402000")) && !segLbl->text().contains(QStringLiteral("0x404000")), qPrintable(segLbl->text()));
     cfg.saveDebuggerSettings(origDs); cfg.setWorkspace(savedRepoRoot);
+}
+
+void TestMainWindowUI::testOpenMpNestedHierarchyAndIcvTable() {
+    using namespace gridlock::core::hpc;
+
+    const QByteArray nestedOmpdJson = R"({
+      "api_version": 201811,
+      "status": "libompd active",
+      "icvs": [
+        {"scope": "global", "name": "max-active-levels-var", "value": 3, "entity_label": "Global"},
+        {"scope": "global", "name": "nest-var", "value": true, "entity_label": "Global"},
+        {"scope": "global", "name": "place-partition-var", "value": "{0:4},{4:4}", "entity_label": "Global"}
+      ],
+      "regions": [{
+        "id": 1, "name": "outer_domain._omp_fn.0", "location": "solver.cpp:40",
+        "teams": [{
+          "team_id": 10, "parallel_level": 1, "region_name": "outer_domain._omp_fn.0", "location": "solver.cpp:40",
+          "icvs": [
+            {"name": "nthreads-var", "value": "4,2"},
+            {"name": "bind-var", "value": "spread"}
+          ],
+          "threads": [
+            {"debugger_tid": 1, "os_tid": 6001, "omp_thread_num": 0, "is_master": true, "barrier": "", "function": "outer_domain._omp_fn.0", "file": "/src/solver.cpp", "line": 48, "address": "0x401100"}
+          ],
+          "nested_teams": [{
+            "team_id": 20, "parallel_level": 2, "region_name": "inner_tile._omp_fn.1", "location": "solver.cpp:62",
+            "icvs": [
+              {"name": "nthreads-var", "value": "2"},
+              {"name": "bind-var", "value": "close"}
+            ],
+            "threads": [
+              {"debugger_tid": 2, "os_tid": 6002, "omp_thread_num": 0, "is_master": true, "barrier": "", "function": "inner_tile._omp_fn.1", "file": "/src/solver.cpp", "line": 70, "address": "0x401200",
+               "icvs": [{"name": "place-partition-var", "value": "{0:2}"}]},
+              {"debugger_tid": 3, "os_tid": 6003, "omp_thread_num": 1, "is_master": false, "barrier": "explicit barrier", "function": "inner_tile._omp_fn.1", "file": "/src/solver.cpp", "line": 74, "address": "0x401240"}
+            ],
+            "nested_teams": [{
+              "team_id": 30, "parallel_level": 3, "region_name": "leaf_kernel._omp_fn.2", "location": "solver.cpp:90",
+              "threads": [
+                {"debugger_tid": 4, "os_tid": 6004, "omp_thread_num": 0, "is_master": true, "barrier": "", "function": "leaf_kernel._omp_fn.2", "file": "/src/solver.cpp", "line": 94, "address": "0x401300"}
+              ]
+            }]
+          }]
+        }]
+      }],
+      "tasks": [{
+        "task_id": 71, "generating_task_id": 15, "scheduling_task_id": 22, "team_id": 20,
+        "omp_thread_num": 0, "state": "executing", "label": "tile_compute_task",
+        "icvs": [
+          {"name": "dyn-var", "value": false},
+          {"name": "run-sched-var", "value": "guided,8"}
+        ],
+        "creation_backtrace": [
+          {"function": "dispatch_tile", "file": "/src/solver.cpp", "line": 68, "address": "0x4011d0"}
+        ]
+      }]
+    })";
+
+    const OmpdSnapshot snap = OmpdInspector::parseStructuredOmpdJson(nestedOmpdJson, true);
+    gridlock::ui::OpenMpInspectorWidget ompUi;
+    ompUi.resize(960, 480);
+    ompUi.show();
+    ompUi.displaySnapshot(snap);
+    QApplication::processEvents();
+
+    QTreeWidget* regTree = ompUi.regionTreeWidget();
+    QTreeWidget* taskTree = ompUi.taskTreeWidget();
+    QTableWidget* icvTable = ompUi.icvTableWidget();
+    QComboBox* scopeCombo = ompUi.icvScopeFilterCombo();
+    QVERIFY(regTree && taskTree && icvTable && scopeCombo);
+
+    // 1. Verify indented nested team tree: Region -> Team #10 (L1) -> Nested Team #20 (L2) -> Nested Team #30 (L3).
+    QCOMPARE(regTree->topLevelItemCount(), 1);
+    QTreeWidgetItem* regItem = regTree->topLevelItem(0);
+    QCOMPARE(regItem->childCount(), 1);
+    QTreeWidgetItem* team10 = regItem->child(0);
+    QVERIFY(team10->text(0).contains(QStringLiteral("Team #10 (Level 1)")));
+    QCOMPARE(team10->childCount(), 2);  // 1 direct thread + 1 nested team (#20)
+
+    QTreeWidgetItem* team20 = team10->child(1);
+    QVERIFY2(team20->text(0).contains(QStringLiteral("Nested Team #20 (Level 2)")), qPrintable(team20->text(0)));
+    QCOMPARE(team20->childCount(), 3);  // 2 direct threads + 1 nested team (#30)
+
+    QTreeWidgetItem* team30 = team20->child(2);
+    QVERIFY2(team30->text(0).contains(QStringLiteral("Nested Team #30 (Level 3)")), qPrintable(team30->text(0)));
+    QCOMPARE(team30->childCount(), 1);
+
+    // Verify Focus & Sync actions work directly on a nested team selection.
+    QSignalSpy focusSpy(&ompUi, &gridlock::ui::OpenMpInspectorWidget::focusThreadRequested);
+    QSignalSpy syncSpy(&ompUi, &gridlock::ui::OpenMpInspectorWidget::syncTeamThreadsRequested);
+    auto* focusBtn = ompUi.findChild<QPushButton*>(QStringLiteral("openMpFocusThreadBtn"));
+    auto* syncBtn = ompUi.findChild<QPushButton*>(QStringLiteral("openMpSyncTeamBtn"));
+    QVERIFY(focusBtn && syncBtn);
+
+    regTree->setCurrentItem(team20);
+    focusBtn->click();
+    QCOMPARE(focusSpy.size(), 1);
+    QCOMPARE(focusSpy.takeFirst().at(0).toInt(), 2);
+
+    syncBtn->click();
+    QCOMPARE(syncSpy.size(), 1);
+    const auto syncArgs = syncSpy.takeFirst();
+    QCOMPARE(syncArgs.at(0).toULongLong(), 20ULL);
+    const auto syncedTids = syncArgs.at(1).value<QVector<int>>();
+    QVERIFY(syncedTids.contains(2) && syncedTids.contains(3) && syncedTids.contains(4));
+
+    // 2. Verify task tree renders generating + scheduling lineage & team association.
+    QCOMPARE(taskTree->topLevelItemCount(), 1);
+    QTreeWidgetItem* taskItem = taskTree->topLevelItem(0);
+    QVERIFY2(taskItem->text(0).contains(QStringLiteral("gen #15")), qPrintable(taskItem->text(0)));
+    QVERIFY2(taskItem->text(0).contains(QStringLiteral("sched #22")), qPrintable(taskItem->text(0)));
+    QVERIFY2(taskItem->text(1).contains(QStringLiteral("Team #20")), qPrintable(taskItem->text(1)));
+
+    // 3. Verify ICV scope table shows all 4 scopes & all 7 tracked OpenMP ICVs, and scope filter works.
+    QCOMPARE(icvTable->rowCount(), 10);
+    QSet<QString> tableIcvs;
+    for (int r = 0; r < icvTable->rowCount(); ++r) {
+        tableIcvs.insert(icvTable->item(r, 1)->text());
+    }
+    for (const QString& req : OmpdInspector::trackedIcvNames()) {
+        QVERIFY2(tableIcvs.contains(req), qPrintable(QStringLiteral("Missing ICV row: %1").arg(req)));
+    }
+
+    auto selectScope = [&](const QString& label) {
+        const int idx = scopeCombo->findText(label);
+        QVERIFY2(idx >= 0, qPrintable(label));
+        scopeCombo->setCurrentIndex(idx);
+        QApplication::processEvents();
+    };
+
+    selectScope(QStringLiteral("Global"));
+    QCOMPARE(icvTable->rowCount(), 3);
+    for (int r = 0; r < icvTable->rowCount(); ++r) QCOMPARE(icvTable->item(r, 0)->text(), QStringLiteral("Global"));
+
+    selectScope(QStringLiteral("Parallel"));
+    QCOMPARE(icvTable->rowCount(), 4);
+    for (int r = 0; r < icvTable->rowCount(); ++r) QCOMPARE(icvTable->item(r, 0)->text(), QStringLiteral("Parallel"));
+
+    selectScope(QStringLiteral("Task"));
+    QCOMPARE(icvTable->rowCount(), 2);
+    for (int r = 0; r < icvTable->rowCount(); ++r) QCOMPARE(icvTable->item(r, 0)->text(), QStringLiteral("Task"));
+
+    selectScope(QStringLiteral("Thread"));
+    QCOMPARE(icvTable->rowCount(), 1);
+    QCOMPARE(icvTable->item(0, 0)->text(), QStringLiteral("Thread"));
+    QCOMPARE(icvTable->item(0, 1)->text(), QStringLiteral("place-partition-var"));
+
+    selectScope(QStringLiteral("All Scopes"));
+    QCOMPARE(icvTable->rowCount(), 10);
+
+    // 4. Verify theme reload & clearInspector() clean up ICV rows.
+    auto& tm = gridlock::core::ThemeManager::instance();
+    const QString prevTheme = tm.activeThemeId();
+    tm.applyTheme(QStringLiteral("daylight_light"), false);
+    ompUi.reloadStyle();
+    QCOMPARE(icvTable->rowCount(), 10);
+    tm.applyTheme(prevTheme, false);
+    ompUi.reloadStyle();
+
+    ompUi.clearInspector();
+    QCOMPARE(regTree->topLevelItemCount(), 0);
+    QCOMPARE(taskTree->topLevelItemCount(), 0);
+    QCOMPARE(icvTable->rowCount(), 0);
+}
+
+void TestMainWindowUI::testLibgompFallbackUnpackedVarsAndHideOmp() {
+    using namespace gridlock::core::hpc;
+
+    // 1. OpenMpInspectorWidget populated via GCC libgomp fallback (gomp_thread / gomp_team / gomp_icv).
+    GompProbeSnapshot probe;
+    QVERIFY(LibgompFallbackInspector::parseGompIcvText(
+        QStringLiteral("{nthreads_var = 4, run_sched_var = GFS_STATIC, run_sched_chunk_size = 16, "
+                       "dyn_var = false, bind_var = omp_proc_bind_close, place_partition_var = \"{0:4}\"}"),
+        &probe.globalIcv, 2));
+    probe.hasGlobalIcv = true;
+
+    GompTeamStateRecord tOuter;
+    QVERIFY(LibgompFallbackInspector::parseGompTeamText(
+        QStringLiteral("{nthreads = 2, prev_ts = {team = 0x0, level = 0, active_level = 0}}"),
+        0x7f100000ULL, &tOuter));
+    tOuter.fnName = QStringLiteral("sweep._omp_fn.0");
+
+    GompTeamStateRecord tInner;
+    QVERIFY(LibgompFallbackInspector::parseGompTeamText(
+        QStringLiteral("{nthreads = 2, prev_ts = {team = 0x7f100000, level = 1, active_level = 1}}"),
+        0x7f200000ULL, &tInner));
+    tInner.fnName = QStringLiteral("subtile._omp_fn.1");
+    probe.teams = {tOuter, tInner};
+
+    GompThreadRecord gth1;
+    gth1.debuggerThreadId = 1; gth1.osTid = 8001;
+    QVERIFY(LibgompFallbackInspector::parseGompThreadText(
+        QStringLiteral("{fn = 0x401000, ts = {team = 0x7f100000, team_id = 0, level = 1, active_level = 1}, place = 0}"),
+        &gth1));
+    GompThreadRecord gth2;
+    gth2.debuggerThreadId = 2; gth2.osTid = 8002;
+    QVERIFY(LibgompFallbackInspector::parseGompThreadText(
+        QStringLiteral("{fn = 0x401200, ts = {team = 0x7f200000, team_id = 0, level = 2, active_level = 2}, place = 1}"),
+        &gth2));
+    probe.threads = {gth1, gth2};
+
+    gridlock::ui::OpenMpInspectorWidget ompUi;
+    ompUi.updateFromLibgompFallback(probe);
+    auto* badge = ompUi.findChild<QLabel*>(QStringLiteral("openMpStatusBadge"));
+    QVERIFY(badge != nullptr);
+    QVERIFY2(badge->text().contains(QStringLiteral("libgomp Fallback")), qPrintable(badge->text()));
+    QCOMPARE(ompUi.regionTreeWidget()->topLevelItemCount(), 1);
+    QTreeWidgetItem* outerItem = ompUi.regionTreeWidget()->topLevelItem(0)->child(0);
+    QCOMPARE(outerItem->childCount(), 2);  // 1 direct thread + 1 nested libgomp team
+    QVERIFY(outerItem->child(1)->text(0).contains(QStringLiteral("Nested Team")));
+    QVERIFY(ompUi.icvTableWidget()->rowCount() >= 6);
+
+    // 2. VariablesDockWidget unpacks .omp_data_i / .omp_data_s / .omp_data_o into top-level tagged rows.
+    gridlock::VariablesDockWidget varsDock;
+    varsDock.resize(560, 320);
+    varsDock.show();
+    QApplication::processEvents();
+
+    QJsonArray ompLocals;
+    ompLocals.append(QJsonObject{
+        {QStringLiteral("name"), QStringLiteral(".omp_data_i")},
+        {QStringLiteral("type"), QStringLiteral("struct .omp_data_s.0 *")},
+        {QStringLiteral("children"), QJsonArray{
+            QJsonObject{{QStringLiteral("name"), QStringLiteral("mesh")},
+                        {QStringLiteral("type"), QStringLiteral("double *")},
+                        {QStringLiteral("value"), QStringLiteral("0x55551000")}},
+            QJsonObject{{QStringLiteral("name"), QStringLiteral("dt")},
+                        {QStringLiteral("type"), QStringLiteral("double")},
+                        {QStringLiteral("value"), QStringLiteral("0.01")}}
+        }}
+    });
+    ompLocals.append(QJsonObject{
+        {QStringLiteral("name"), QStringLiteral(".omp_data_s")},
+        {QStringLiteral("type"), QStringLiteral("struct .omp_data_s.1")},
+        {QStringLiteral("value"), QStringLiteral("{steps = 100}")}
+    });
+    ompLocals.append(QJsonObject{
+        {QStringLiteral("name"), QStringLiteral(".omp_data_o")},
+        {QStringLiteral("type"), QStringLiteral("struct .omp_data_o.0")},
+        {QStringLiteral("value"), QStringLiteral("{err_norm = 0.002}")}
+    });
+    ompLocals.append(QJsonObject{
+        {QStringLiteral("name"), QStringLiteral("k")},
+        {QStringLiteral("type"), QStringLiteral("int")},
+        {QStringLiteral("value"), QStringLiteral("4")}
+    });
+    ompLocals.append(QJsonObject{
+        {QStringLiteral("name"), QStringLiteral("tls_scratch")},
+        {QStringLiteral("type"), QStringLiteral("thread_local float")},
+        {QStringLiteral("value"), QStringLiteral("1.25")}
+    });
+
+    QVERIFY(varsDock.applyLocalsForRank(0, ompLocals));
+    auto* vModel = varsDock.variableModel();
+    QVERIFY(vModel != nullptr);
+    QCOMPARE(vModel->rowCount(), 6);
+
+    QHash<QString, QString> col2ByName;
+    for (int r = 0; r < vModel->rowCount(); ++r) {
+        const QString nm = vModel->data(vModel->index(r, 0), Qt::DisplayRole).toString();
+        col2ByName.insert(nm, vModel->data(vModel->index(r, 2), Qt::DisplayRole).toString());
+    }
+    QVERIFY2(col2ByName.value(QStringLiteral("mesh")).contains(QStringLiteral("[shared]")), qPrintable(col2ByName.value(QStringLiteral("mesh"))));
+    QVERIFY2(col2ByName.value(QStringLiteral("dt")).contains(QStringLiteral("[firstprivate]")), qPrintable(col2ByName.value(QStringLiteral("dt"))));
+    QVERIFY2(col2ByName.value(QStringLiteral("steps")).contains(QStringLiteral("[firstprivate]")), qPrintable(col2ByName.value(QStringLiteral("steps"))));
+    QVERIFY2(col2ByName.value(QStringLiteral("err_norm")).contains(QStringLiteral("[shared]")), qPrintable(col2ByName.value(QStringLiteral("err_norm"))));
+    QVERIFY2(col2ByName.value(QStringLiteral("k")).contains(QStringLiteral("[private]")), qPrintable(col2ByName.value(QStringLiteral("k"))));
+    QVERIFY2(col2ByName.value(QStringLiteral("tls_scratch")).contains(QStringLiteral("[threadprivate]")), qPrintable(col2ByName.value(QStringLiteral("tls_scratch"))));
+
+    // Verify VariablesDockWidget search filter matches sharing tags cleanly.
+    auto* searchEdit = varsDock.findChild<QLineEdit*>(QStringLiteral("variableSearchEdit"));
+    auto* treeView = varsDock.findChild<QTreeView*>();
+    QVERIFY(searchEdit && treeView && treeView->model());
+    searchEdit->setText(QStringLiteral("threadprivate"));
+    QApplication::processEvents();
+    QCOMPARE(treeView->model()->rowCount(), 1);
+    searchEdit->setText(QStringLiteral("firstprivate"));
+    QApplication::processEvents();
+    QCOMPARE(treeView->model()->rowCount(), 2);
+    searchEdit->clear();
+    QApplication::processEvents();
+    QCOMPARE(treeView->model()->rowCount(), 6);
+
+    // 3. CallStackDockWidget Hide OMP folds __kmpc_fork_call, GOMP_parallel, and gomp_thread_start.
+    auto mkFrame = [](int lvl, const QString& fn, const QString& file, int line, uint64_t addr) {
+        StackFrameEntry f;
+        f.level = lvl; f.function = fn; f.file = file; f.line = line; f.address = addr;
+        return f;
+    };
+    const QVector<StackFrameEntry> frames = {
+        mkFrame(0, QStringLiteral("subtile._omp_fn.1"), QStringLiteral("/src/tile.cpp"), 70, 0x401200ULL),
+        mkFrame(1, QStringLiteral("gomp_thread_start (xdata=0x7fff10)"), QStringLiteral("team.c"), 129, 0x7f0100ULL),
+        mkFrame(2, QStringLiteral("GOMP_parallel"), QStringLiteral("parallel.c"), 170, 0x7f0200ULL),
+        mkFrame(3, QStringLiteral("__kmpc_fork_call"), QStringLiteral("kmp_csupport.cpp"), 312, 0x7f0300ULL),
+        mkFrame(4, QStringLiteral("main"), QStringLiteral("/src/tile.cpp"), 18, 0x401000ULL),
+    };
+
+    gridlock::ui::CallStackDockWidget csDock;
+    csDock.setStackFrames(frames, 0);
+    csDock.updateParallelRankStack(0, frames);
+    auto* tbl = csDock.findChild<QTableWidget*>(QStringLiteral("callStackTable"));
+    auto* hideOmpCheck = csDock.findChild<QCheckBox*>(QStringLiteral("callStackCollapseOmpCheck"));
+    QVERIFY(tbl && hideOmpCheck);
+    QCOMPARE(tbl->rowCount(), 5);
+
+    QSignalSpy frameSpy(&csDock, &gridlock::ui::CallStackDockWidget::frameActivated);
+    hideOmpCheck->setChecked(true);
+    QApplication::processEvents();
+    QCOMPARE(tbl->rowCount(), 3);
+    QVERIFY2(tbl->item(1, 1)->text().contains(QStringLiteral("3 OpenMP runtime frames collapsed")),
+             qPrintable(tbl->item(1, 1)->text()));
+    // Clicking the folded runtime summary row must not emit a bogus source jump.
+    csDock.selectFrameRow(1);
+    QCOMPARE(frameSpy.size(), 0);
+
+    // Merged Parallel Stack mode also respects Hide OMP.
+    csDock.setMergedMode(true);
+    QVERIFY(csDock.mergedTreeWidget()->topLevelItemCount() == 1);
+    QTreeWidgetItem* mergedRoot = csDock.mergedTreeWidget()->topLevelItem(0);
+    QCOMPARE(mergedRoot->text(0), QStringLiteral("main"));
+    QVERIFY2(mergedRoot->childCount() == 1 &&
+                 mergedRoot->child(0)->text(0).contains(QStringLiteral("3 OpenMP runtime frames collapsed")),
+             qPrintable(mergedRoot->childCount() > 0 ? mergedRoot->child(0)->text(0) : QStringLiteral("<none>")));
+
+    hideOmpCheck->setChecked(false);
+    QApplication::processEvents();
+    QCOMPARE(tbl->rowCount(), 5);
+    QCOMPARE(tbl->item(1, 1)->text(), QStringLiteral("gomp_thread_start (xdata=0x7fff10)"));
+}
+
+void TestMainWindowUI::testOpenMpStragglerJumpAndDeadlockDetection() {
+    using namespace gridlock::core::hpc;
+
+    gridlock::ui::OpenMpInspectorWidget ompUi;
+    ompUi.resize(960, 480);
+    ompUi.show();
+    QApplication::processEvents();
+
+    auto* stragglerBtn = ompUi.jumpStragglerButton();
+    auto* banner = ompUi.findChild<QFrame*>(QStringLiteral("openMpDeadlockBanner"));
+    auto* bannerLbl = ompUi.deadlockBannerLabel();
+    auto* bannerJumpBtn = ompUi.findChild<QPushButton*>(QStringLiteral("openMpDeadlockJumpBtn"));
+    QVERIFY(stragglerBtn && banner && bannerLbl && bannerJumpBtn);
+    QVERIFY(!stragglerBtn->isEnabled());
+    QVERIFY(banner->isHidden());
+
+    // 1. Barrier straggler detection: 3 threads at GOMP_barrier / __kmpc_barrier vs. 1 straggler in user code.
+    auto mkFrame = [](int lvl, const QString& fn, const QString& file, int line, uint64_t addr) {
+        StackFrameEntry f;
+        f.level = lvl; f.function = fn; f.file = file; f.line = line; f.address = addr;
+        return f;
+    };
+    ThreadEntry t1; t1.threadId = 1; t1.name = QStringLiteral("Thread 1 (LWP 7101)");
+    ThreadEntry t2; t2.threadId = 2; t2.name = QStringLiteral("Thread 2 (LWP 7102)");
+    ThreadEntry t3; t3.threadId = 3; t3.name = QStringLiteral("Thread 3 (LWP 7103)");
+    ThreadEntry t4; t4.threadId = 4; t4.name = QStringLiteral("Thread 4 (LWP 7104)");
+
+    QHash<int, QVector<StackFrameEntry>> stacks;
+    stacks[1] = {
+        mkFrame(0, QStringLiteral("GOMP_barrier"), QStringLiteral("barrier.c"), 41, 0x7f1000ULL),
+        mkFrame(1, QStringLiteral("stencil_omp._omp_fn.0"), QStringLiteral("/src/stencil.cpp"), 64, 0x401200ULL),
+    };
+    stacks[2] = {
+        mkFrame(0, QStringLiteral("__kmpc_barrier"), QStringLiteral("kmp_barrier.cpp"), 120, 0x7f1040ULL),
+        mkFrame(1, QStringLiteral("stencil_omp._omp_fn.0"), QStringLiteral("/src/stencil.cpp"), 64, 0x401200ULL),
+    };
+    stacks[3] = {
+        mkFrame(0, QStringLiteral("heavy_cell_solver"), QStringLiteral("/src/stencil.cpp"), 88, 0x402180ULL),
+        mkFrame(1, QStringLiteral("stencil_omp._omp_fn.0"), QStringLiteral("/src/stencil.cpp"), 58, 0x401180ULL),
+    };
+    stacks[4] = {
+        mkFrame(0, QStringLiteral("gomp_team_barrier_wait_end"), QStringLiteral("bar.c"), 92, 0x7f1080ULL),
+        mkFrame(1, QStringLiteral("stencil_omp._omp_fn.0"), QStringLiteral("/src/stencil.cpp"), 64, 0x401200ULL),
+    };
+
+    ompUi.updateFromDebuggerThreads({t1, t2, t3, t4}, stacks, true);
+    QApplication::processEvents();
+    QVERIFY(stragglerBtn->isEnabled());
+    QVERIFY(banner->isHidden());
+    QCOMPARE(ompUi.concurrencyReport().stragglers.size(), 1);
+    QTreeWidgetItem* teamItem = ompUi.regionTreeWidget()->topLevelItem(0)->child(0);
+    QVERIFY2(teamItem->text(2).contains(QStringLiteral("STRAGGLER")), qPrintable(teamItem->text(2)));
+    QVERIFY2(teamItem->child(2)->text(2).contains(QStringLiteral("STRAGGLER")), qPrintable(teamItem->child(2)->text(2)));
+
+    QSignalSpy stragglerSpy(&ompUi, &gridlock::ui::OpenMpInspectorWidget::jumpToStragglerRequested);
+    QSignalSpy focusSpy(&ompUi, &gridlock::ui::OpenMpInspectorWidget::focusThreadRequested);
+    stragglerBtn->click();
+    QCOMPARE(stragglerSpy.size(), 1);
+    QCOMPARE(focusSpy.size(), 1);
+    const QList<QVariant> jumpArgs = stragglerSpy.takeFirst();
+    QCOMPARE(jumpArgs.at(0).toInt(), 3);
+    QCOMPARE(jumpArgs.at(1).toString(), QStringLiteral("/src/stencil.cpp"));
+    QCOMPARE(jumpArgs.at(2).toInt(), 88);
+    QCOMPARE(jumpArgs.at(3).toULongLong(), 0x402180ULL);
+    focusSpy.clear();
+
+    // 2. AB-BA omp_lock_t + omp_nest_lock_t cycle banner & deadlock focus button.
+    const QByteArray abbaJson = R"({
+      "api_version": 201811,
+      "regions": [{
+        "id": 1, "name": "update._omp_fn.0", "location": "locks.cpp:30",
+        "teams": [{
+          "team_id": 12, "parallel_level": 1,
+          "threads": [
+            {"debugger_tid": 1, "os_tid": 8101, "omp_thread_num": 0, "is_master": true, "function": "swap_nodes", "file": "/src/locks.cpp", "line": 44, "address": "0x404100"},
+            {"debugger_tid": 2, "os_tid": 8102, "omp_thread_num": 1, "is_master": false, "function": "swap_nodes", "file": "/src/locks.cpp", "line": 56, "address": "0x404160"}
+          ]
+        }]
+      }],
+      "locks": [
+        {"id": "0x700100", "name": "omp_lock_t lockA", "kind": "lock", "owner_tid": 1, "waiting_tids": [2]},
+        {"id": "0x700140", "name": "omp_nest_lock_t lockB", "kind": "nest_lock", "owner_tid": 2, "waiting_tids": [1]}
+      ]
+    })";
+    QSignalSpy dlSpy(&ompUi, &gridlock::ui::OpenMpInspectorWidget::openMpDeadlockDetected);
+    ompUi.displaySnapshot(OmpdInspector::parseStructuredOmpdJson(abbaJson, true));
+    QApplication::processEvents();
+    QVERIFY(!banner->isHidden());
+    QVERIFY2(bannerLbl->text().contains(QStringLiteral("AB-BA")), qPrintable(bannerLbl->text()));
+    QCOMPARE(dlSpy.size(), 1);
+    bannerJumpBtn->click();
+    QCOMPARE(focusSpy.size(), 1);
+    QCOMPARE(focusSpy.takeFirst().at(0).toInt(), 1);
+
+    // 3. Barrier inside #pragma omp critical stall banner.
+    const QByteArray critJson = R"JSON({
+      "api_version": 201811,
+      "regions": [{
+        "id": 1, "name": "accum._omp_fn.0", "location": "crit.cpp:15",
+        "teams": [{
+          "team_id": 14, "parallel_level": 1,
+          "threads": [
+            {"debugger_tid": 1, "os_tid": 8201, "omp_thread_num": 0, "is_master": true, "barrier": "explicit barrier", "function": "accum._omp_fn.0", "file": "/src/crit.cpp", "line": 22, "address": "0x405100"},
+            {"debugger_tid": 2, "os_tid": 8202, "omp_thread_num": 1, "is_master": false, "barrier": "", "function": "accum._omp_fn.0", "file": "/src/crit.cpp", "line": 19, "address": "0x4050c0"}
+          ]
+        }]
+      }],
+      "locks": [
+        {"id": "critical:sum", "name": "#pragma omp critical(sum)", "kind": "critical", "owner_tid": 1, "waiting_tids": [2]}
+      ]
+    })JSON";
+    ompUi.displaySnapshot(OmpdInspector::parseStructuredOmpdJson(critJson, true));
+    QApplication::processEvents();
+    QVERIFY(!banner->isHidden());
+    QVERIFY2(bannerLbl->text().contains(QStringLiteral("critical(sum)")), qPrintable(bannerLbl->text()));
+
+    ompUi.clearInspector();
+    QVERIFY(!stragglerBtn->isEnabled());
+    QVERIFY(banner->isHidden());
+}
+
+void TestMainWindowUI::testOpenMpTaskDependGraphAndCpuNumaAffinity() {
+    using namespace gridlock::core::hpc;
+
+    const QByteArray depTaskJson = R"JSON({
+      "api_version": 201811,
+      "status": "libompd active",
+      "regions": [{
+        "id": 1, "name": "dag_wavefront._omp_fn.0", "location": "wavefront.cpp:42",
+        "teams": [{
+          "team_id": 21, "parallel_level": 1,
+          "threads": [
+            {"debugger_tid": 1, "os_tid": 9101, "omp_thread_num": 0, "is_master": true, "barrier": "", "function": "dag_wavefront._omp_fn.0", "file": "/src/wavefront.cpp", "line": 48, "address": "0x406100"},
+            {"debugger_tid": 2, "os_tid": 9102, "omp_thread_num": 1, "is_master": false, "barrier": "", "function": "dag_wavefront._omp_fn.0", "file": "/src/wavefront.cpp", "line": 52, "address": "0x406140"},
+            {"debugger_tid": 3, "os_tid": 9103, "omp_thread_num": 2, "is_master": false, "barrier": "", "function": "dag_wavefront._omp_fn.0", "file": "/src/wavefront.cpp", "line": 54, "address": "0x406180"},
+            {"debugger_tid": 4, "os_tid": 9104, "omp_thread_num": 3, "is_master": false, "barrier": "", "function": "dag_wavefront._omp_fn.0", "file": "/src/wavefront.cpp", "line": 56, "address": "0x4061c0"}
+          ]
+        }]
+      }],
+      "tasks": [
+        {
+          "task_id": 10, "omp_thread_num": 0, "team_id": 21, "state": "executing", "label": "produce_A",
+          "tied": true, "final": false,
+          "depends": [{"kind": "out", "address": "0x70010000", "expr": "A[0]"}]
+        },
+        {
+          "task_id": 11, "parent_task_id": 10, "omp_thread_num": 1, "team_id": 21, "state": "suspended", "label": "transform_AB",
+          "untied": true, "final": false,
+          "depends": [
+            {"kind": "in", "address": "0x70010000", "expr": "A[0]", "satisfied": false},
+            {"kind": "out", "address": "0x70020000", "expr": "B[0]", "satisfied": false}
+          ]
+        },
+        {
+          "task_id": 12, "parent_task_id": 10, "omp_thread_num": -1, "team_id": 21, "state": "queued", "label": "finalize_B",
+          "tied": true, "final": true,
+          "depends": [
+            {"kind": "inout", "address": "0x70020000", "expr": "B[0]", "satisfied": false}
+          ]
+        },
+        {
+          "task_id": 13, "omp_thread_num": -1, "team_id": 21, "state": "queued", "label": "audit_A",
+          "untied": true, "final": false,
+          "depends": [
+            {"kind": "in", "address": "0x70010000", "expr": "A[0]", "satisfied": true}
+          ]
+        }
+      ]
+    })JSON";
+
+    gridlock::ui::OpenMpInspectorWidget ompUi;
+    ompUi.resize(1024, 540);
+    ompUi.show();
+    ompUi.displaySnapshot(OmpdInspector::parseStructuredOmpdJson(depTaskJson, true));
+    QApplication::processEvents();
+
+    auto* taskWidget = ompUi.taskWidget();
+    QVERIFY(taskWidget != nullptr);
+    auto* taskTree = taskWidget->taskTreeWidget();
+    auto* stateFilter = taskWidget->stateFilterCombo();
+    auto* graphView = taskWidget->graphView();
+    auto* graphToggle = taskWidget->graphToggleButton();
+    auto* summaryLbl = taskWidget->summaryLabel();
+    QVERIFY(taskTree && stateFilter && graphView && graphToggle && summaryLbl);
+
+    // 1. Verify summary counts, parent-child hierarchy, flags, and unmet depend() blockers.
+    const auto& gSum = taskWidget->graphSummary();
+    QCOMPARE(gSum.activeCount, 1);
+    QCOMPARE(gSum.suspendedCount, 1);
+    QCOMPARE(gSum.queuedCount, 2);
+    QCOMPARE(gSum.parentEdges.size(), 2);
+    QCOMPARE(gSum.blockedTaskCount, 2);
+    QCOMPARE(gSum.unmetBlockerEdgeCount, 2);
+    QVERIFY2(summaryLbl->text().contains(QStringLiteral("1 active | 1 suspended | 2 queued | 2 unmet dep(s)")),
+             qPrintable(summaryLbl->text()));
+
+    // Parent task #10 has child tasks #11 and #12 nested underneath; sibling #13 is top-level.
+    QCOMPARE(taskTree->topLevelItemCount(), 2);
+    QTreeWidgetItem* t10 = taskTree->topLevelItem(0);
+    QVERIFY2(t10->text(0).contains(QStringLiteral("Task #10")) && t10->text(0).contains(QStringLiteral("[tied]")),
+             qPrintable(t10->text(0)));
+    QCOMPARE(t10->childCount(), 2);
+    QTreeWidgetItem* t11 = t10->child(0);
+    QTreeWidgetItem* t12 = t10->child(1);
+    QVERIFY2(t11->text(0).contains(QStringLiteral("[untied]")), qPrintable(t11->text(0)));
+    QVERIFY2(t11->text(2).contains(QStringLiteral("BLOCKED by #10")), qPrintable(t11->text(2)));
+    QVERIFY2(t12->text(0).contains(QStringLiteral("[tied, final]")), qPrintable(t12->text(0)));
+    QVERIFY2(t12->text(2).contains(QStringLiteral("depend(inout:B[0])")) &&
+                 t12->text(2).contains(QStringLiteral("BLOCKED by #11")),
+             qPrintable(t12->text(2)));
+
+    // 2. Verify state filter (`Blocked`, `Queued`, `All Tasks`) and compact DAG graph rendering/toggle.
+    stateFilter->setCurrentIndex(stateFilter->findText(QStringLiteral("Blocked")));
+    QApplication::processEvents();
+    QCOMPARE(taskTree->topLevelItemCount(), 2);  // #11 and #12 promoted to top-level while #10 is filtered out
+
+    stateFilter->setCurrentIndex(stateFilter->findText(QStringLiteral("All Tasks")));
+    QApplication::processEvents();
+    QCOMPARE(taskTree->topLevelItemCount(), 2);
+
+    QVERIFY(!graphView->isHidden());
+    const QPixmap dagPix = graphView->grab();
+    QVERIFY(!dagPix.isNull() && graphView->renderedNodeCount() == 4);
+    graphToggle->setChecked(false);
+    QApplication::processEvents();
+    QVERIFY(graphView->isHidden());
+    graphToggle->setChecked(true);
+    QApplication::processEvents();
+    QVERIFY(!graphView->isHidden());
+
+    // 3. Verify CPU / NUMA pinning column highlights pinned, oversubscribed, and cross-NUMA migrated threads.
+    NumaTopology topo;
+    topo.nodeCount = 2;
+    topo.totalLogicalCpus = 8;
+    for (int c = 0; c < 4; ++c) { topo.cpuToNode.insert(c, 0); topo.onlineCpus.append(c); }
+    for (int c = 4; c < 8; ++c) { topo.cpuToNode.insert(c, 1); topo.onlineCpus.append(c); }
+
+    auto mkSample = [](int dbgTid, qint64 osTid, int ompNum, int cpu, const QVector<int>& allowed) {
+        ThreadAffinityInfo info;
+        info.debuggerThreadId = dbgTid;
+        info.osTid = osTid;
+        info.ompThreadNum = ompNum;
+        info.activeCpu = cpu;
+        info.allowedCpus = allowed;
+        return info;
+    };
+    QHash<qint64, int> prevCpu;
+    prevCpu.insert(9104, 1);  // NUMA 0 -> NUMA 1 migration
+    const AffinityReport affReport = ThreadAffinityProbe::analyzeAffinity(
+        {
+            mkSample(1, 9101, 0, 0, {0}),
+            mkSample(2, 9102, 1, 2, {2}),
+            mkSample(3, 9103, 2, 2, {2}),
+            mkSample(4, 9104, 3, 5, {0, 1, 2, 3, 4, 5, 6, 7}),
+        },
+        topo, prevCpu);
+    ompUi.setAffinityReport(affReport);
+    QApplication::processEvents();
+
+    QTreeWidget* regTree = ompUi.regionTreeWidget();
+    QVERIFY(regTree && regTree->columnCount() == 5);
+    QTreeWidgetItem* teamItem = regTree->topLevelItem(0)->child(0);
+    QVERIFY2(teamItem->text(4).contains(QStringLiteral("2 OVERSUBSCRIBED")), qPrintable(teamItem->text(4)));
+    QVERIFY2(teamItem->child(0)->text(4).contains(QStringLiteral("CPU 0 / NUMA 0 (pinned)")),
+             qPrintable(teamItem->child(0)->text(4)));
+    QVERIFY2(teamItem->child(1)->text(4).contains(QStringLiteral("OVERSUBSCRIBED x2")),
+             qPrintable(teamItem->child(1)->text(4)));
+    QVERIFY2(teamItem->child(3)->text(4).contains(QStringLiteral("CROSS-NUMA MIGRATED 1->5")),
+             qPrintable(teamItem->child(3)->text(4)));
+
+    ompUi.clearInspector();
+    QCOMPARE(taskTree->topLevelItemCount(), 0);
+    QVERIFY(graphView->isHidden());
+    QVERIFY(!ompUi.affinityReport().hasAffinityData);
+}
+
+void TestMainWindowUI::testMpiRmaEpochsAndPersistentRequestAudit() {
+    using namespace gridlock::core::mpi;
+    using namespace gridlock::ui;
+
+    MpiDiagnosticsWidget diag;
+    diag.resize(920, 320);
+    diag.show();
+    QApplication::processEvents();
+
+    auto* rmaBtn = diag.findChild<QPushButton*>(QStringLiteral("mpiModeRmaBtn"));
+    QVERIFY(rmaBtn != nullptr);
+    QVERIFY(rmaBtn->focusPolicy() != Qt::NoFocus);
+    rmaBtn->click();
+    QApplication::processEvents();
+    QCOMPARE(diag.activeSubView(), MpiDiagnosticsWidget::DiagnosticsSubView::RmaAndRequests);
+
+    MpiRmaTracker tracker;
+    constexpr uint64_t kWin = 0x66001000ULL;
+    tracker.recordWindowCreate(0, kWin, MpiWinCreateKind::Allocate, 4096, 8,
+                               QStringLiteral("MPI_COMM_WORLD"), QStringLiteral("win#halo"));
+    tracker.recordWindowCreate(1, kWin, MpiWinCreateKind::Allocate, 4096, 8,
+                               QStringLiteral("MPI_COMM_WORLD"), QStringLiteral("win#halo"));
+    tracker.recordWindowEpoch(0, kWin, MpiRmaEpochKind::Lock, true, 2, false);
+    tracker.recordWindowEpoch(1, kWin, MpiRmaEpochKind::Lock, true, 2, false);
+    tracker.recordRmaOp(0, kWin, MpiRmaOpKind::Put, 2, 0, 64, QStringLiteral("put_a"));
+    tracker.recordRmaOp(1, kWin, MpiRmaOpKind::Put, 2, 16, 64, QStringLiteral("put_b"));
+
+    constexpr uint64_t kPsend = 0x7fff9000ULL;
+    tracker.recordPersistentInit(0, kPsend, MpiPersistentKind::PartitionedSend, 1, 77, 2048, 4);
+    tracker.recordPersistentStart(0, kPsend);
+    tracker.recordPersistentStart(0, kPsend);  // Double-start!
+
+    const MpiRmaAuditReport report = tracker.buildReport();
+    diag.updateRmaReport(report);
+    QApplication::processEvents();
+
+    MpiRmaAuditWidget* rmaUi = diag.rmaAuditWidget();
+    QVERIFY(rmaUi != nullptr);
+    QCOMPARE(rmaUi->windowRowCount(), 2);
+    QCOMPARE(rmaUi->persistentRowCount(), 1);
+    QVERIFY2(rmaUi->findingRowCount() >= 3,
+             qPrintable(QStringLiteral("Expected MissingWinFlush + ConflictingConcurrentPut + PersistentDoubleStart, got %1")
+                            .arg(rmaUi->findingRowCount())));
+
+    int jumpedRank = -1;
+    QObject::connect(&diag, &MpiDiagnosticsWidget::jumpToFrameRequested, &diag,
+                     [&](int r) { jumpedRank = r; });
+    emit rmaUi->findingsTable()->cellActivated(0, 0);
+    QCOMPARE(jumpedRank, 0);
+
+    // Filter narrows tables cleanly.
+    rmaUi->setFilterText(QStringLiteral("Double-Start"));
+    int visibleFindings = 0;
+    for (int r = 0; r < rmaUi->findingsTable()->rowCount(); ++r) {
+        if (!rmaUi->findingsTable()->isRowHidden(r)) ++visibleFindings;
+    }
+    QCOMPARE(visibleFindings, 1);
+
+    diag.clear();
+    QCOMPARE(rmaUi->windowRowCount(), 0);
+    QCOMPARE(rmaUi->persistentRowCount(), 0);
+    QCOMPARE(rmaUi->findingRowCount(), 0);
+}
+
+void TestMainWindowUI::testMpiDeterministicReplayControlsAndPersistence() {
+    using namespace gridlock::core;
+    using namespace gridlock::core::mpi;
+    using namespace gridlock::ui;
+
+    // 1. MpiDiagnosticsWidget replay mode selector updates and emits replayModeChanged.
+    MpiDiagnosticsWidget diag;
+    diag.resize(920, 320);
+    diag.show();
+    QApplication::processEvents();
+
+    auto* diagCombo = diag.findChild<QComboBox*>(QStringLiteral("mpiReplayModeCombo"));
+    QVERIFY(diagCombo != nullptr);
+    QCOMPARE(diag.replayMode(), MpiReplayMode::Off);
+
+    MpiReplayMode observed = MpiReplayMode::Off;
+    QObject::connect(&diag, &MpiDiagnosticsWidget::replayModeChanged, &diag,
+                     [&](MpiReplayMode m) { observed = m; });
+    diagCombo->setCurrentIndex(1);  // Record
+    QCOMPARE(diag.replayMode(), MpiReplayMode::Record);
+    QCOMPARE(observed, MpiReplayMode::Record);
+    diagCombo->setCurrentIndex(2);  // Replay
+    QCOMPARE(diag.replayMode(), MpiReplayMode::Replay);
+    QCOMPARE(observed, MpiReplayMode::Replay);
+
+    // 2. LaunchConfigDialog wildcard replay selector auto-enables PMPI sidecar and persists.
+    QTemporaryDir wsTmp;
+    QVERIFY(wsTmp.isValid());
+    {
+        LaunchConfigDialog dlg(wsTmp.path());
+        auto* replayCombo = dlg.findChild<QComboBox*>(QStringLiteral("launchConfigReplayModeCombo"));
+        auto* pmpiCheck = dlg.findChild<QCheckBox*>(QStringLiteral("launchConfigPmpiSidecarCheck"));
+        QVERIFY(replayCombo != nullptr && pmpiCheck != nullptr);
+        replayCombo->setCurrentIndex(2);  // Deterministic Replay
+        QApplication::processEvents();
+        QVERIFY2(pmpiCheck->isChecked(), "Selecting Replay must auto-enable PMPI sidecar");
+        dlg.accept();
+    }
+    const LaunchConfiguration persisted = LaunchConfigManager::instance().activeConfig(wsTmp.path());
+    QCOMPARE(persisted.mpiReplayMode, QStringLiteral("replay"));
+    QVERIFY(persisted.enablePmpiQueueSidecar);
+}
+
+void TestMainWindowUI::testHybridMpiOmpTeamDiffAndBreakpointFilters() {
+    using namespace gridlock::core::analyzers;
+    using namespace gridlock::core::execution;
+    using namespace gridlock::ui;
+
+    // 1. DifferentialGrid OpenMP Team Thread comparison mode (`R0 / T0..T3`).
+    DifferentialGrid grid;
+    grid.setOpenMpTeamThreadMode(2, 7, 4);
+    QVERIFY(grid.isOpenMpTeamThreadMode());
+    grid.updateOpenMpThreadVariable(0, QStringLiteral("local_sum"), QStringLiteral("10.0"));
+    grid.updateOpenMpThreadVariable(1, QStringLiteral("local_sum"), QStringLiteral("10.0"));
+    grid.updateOpenMpThreadVariable(2, QStringLiteral("local_sum"), QStringLiteral("99.5"));
+    grid.updateOpenMpThreadVariable(3, QStringLiteral("local_sum"), QStringLiteral("10.0"));
+    QCOMPARE(grid.item(1, 0)->text(), QStringLiteral("R2 / T0"));
+    QCOMPARE(grid.item(3, 0)->text(), QStringLiteral("R2 / T2"));
+    grid.clearOpenMpTeamThreadMode();
+    QVERIFY(!grid.isOpenMpTeamThreadMode());
+
+    // 2. Hybrid correlation badges & violation banner in OpenMpInspectorWidget / Variables / CallStack.
+    OpenMpInspectorWidget ompUi;
+    ompUi.setHybridMpiContext(1, MpiThreadLevel::Funneled);
+    HybridRankCorrelation rc;
+    rc.mpiRank = 1;
+    rc.providedThreadLevel = MpiThreadLevel::Funneled;
+    rc.threads = {{1, 7, 1, 2, 3, 4, 10, QStringLiteral("MPI_Send"), QStringLiteral("halo.cpp:42")}};
+    const auto hybridRep = HybridMpiOmpAnalyzer::analyze({rc});
+    QCOMPARE(hybridRep.violations.size(), 1);
+    ompUi.setHybridViolations(hybridRep.violations);
+    QCOMPARE(ompUi.hybridViolations().size(), 1);
+    QVERIFY(ompUi.deadlockBannerLabel()->text().contains(QStringLiteral("MPI_THREAD_FUNNELED")));
+
+    const QString badge = HybridMpiOmpAnalyzer::formatCorrelationBadge(1, 7, 2, 10);
+    gridlock::VariablesDockWidget varsDock;
+    varsDock.setHybridContextBadge(badge);
+    QCOMPARE(varsDock.hybridContextBadge(), badge);
+    gridlock::ui::CallStackDockWidget stackDock;
+    stackDock.setHybridContextLabel(badge);
+    QCOMPARE(stackDock.hybridContextLabel(), badge);
+
+    // 3. ConditionalBreakpointDialog OpenMP thread predicate (`tid == K`).
+    ConditionalBreakpointDialog bpDlg(QStringLiteral("iter > 5"));
+    QCOMPARE(bpDlg.ompThreadFilter(), -1);
+    bpDlg.setOmpThreadFilter(3);
+    QCOMPARE(bpDlg.ompThreadFilter(), 3);
+    QCOMPARE(bpDlg.effectiveCondition(), QStringLiteral("(iter > 5) && (omp_get_thread_num() == 3)"));
+
+    // 4. EventPointEditorDialog OpenMP trigger options.
+    EventPointEditorDialog epDlg;
+    auto* kindCombo = epDlg.findChild<QComboBox*>(QStringLiteral("eventPointMpiKindCombo"));
+    QVERIFY(kindCombo != nullptr);
+    QVERIFY(kindCombo->findData(static_cast<int>(MpiEventKind::OpenMpParallelEnter)) >= 0);
+    QVERIFY(kindCombo->findData(static_cast<int>(MpiEventKind::OpenMpParallelExit)) >= 0);
+    QVERIFY(kindCombo->findData(static_cast<int>(MpiEventKind::OpenMpBarrierStall)) >= 0);
+    QVERIFY(kindCombo->findData(static_cast<int>(MpiEventKind::OpenMpLockContention)) >= 0);
+
+    // 5. Unified 256-rank single-host cap enforced across toolbar spinbox, LaunchConfigDialog, and ServerRackView.
+    QCOMPARE(gridlock::core::mpi::kMaxMpiRanks, 256);
+    QCOMPARE(static_cast<int>(GRIDLOCK_PMPI_MAX_WORLD_RANKS), 256);
+    auto& mw = gridlock::tests::acquireSharedMainWindow(1280, 800);
+    if (auto* rankSpin = mw.findChild<QSpinBox*>(QStringLiteral("toolbarRankSpin"))) {
+        QCOMPARE(rankSpin->minimum(), 1);
+        QCOMPARE(rankSpin->maximum(), 256);
+    }
+    QTemporaryDir wsCapTmp;
+    QVERIFY(wsCapTmp.isValid());
+    LaunchConfigDialog capDlg(wsCapTmp.path());
+    auto* cfgRanksSpin = capDlg.findChild<QSpinBox*>(QStringLiteral("launchConfigRanksSpin"));
+    QVERIFY(cfgRanksSpin != nullptr);
+    QCOMPARE(cfgRanksSpin->minimum(), 1);
+    QCOMPARE(cfgRanksSpin->maximum(), 256);
+
+    ServerRackView rack;
+    rack.setSessionIdle(999);
+    QCOMPARE(rack.count(), 256);
 }

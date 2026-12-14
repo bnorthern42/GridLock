@@ -367,14 +367,21 @@ void EventPointEditorDialog::buildTargetStackPages() {
          QStringLiteral("MPI_Send"), QStringLiteral("MPI_Isend"),
          QStringLiteral("MPI_Irecv"), QStringLiteral("MPI_Wait"),
          QStringLiteral("MPI_Waitall"), QStringLiteral("MPI_Bcast"),
-         QStringLiteral("MPI_Reduce")});
+         QStringLiteral("MPI_Reduce"), QStringLiteral("GOMP_parallel"),
+         QStringLiteral("__kmpc_fork_call"), QStringLiteral("GOMP_barrier"),
+         QStringLiteral("__kmpc_barrier"), QStringLiteral("omp_set_lock")});
     m_mpiKindCombo = new QComboBox(p);
+    m_mpiKindCombo->setObjectName(QStringLiteral("eventPointMpiKindCombo"));
     m_mpiKindCombo->addItem(tr("Collective Call"), static_cast<int>(MpiEventKind::CollectiveCall));
     m_mpiKindCombo->addItem(tr("Point-to-Point Call"), static_cast<int>(MpiEventKind::PointToPointCall));
     m_mpiKindCombo->addItem(tr("Collective Mismatch"), static_cast<int>(MpiEventKind::CollectiveMismatch));
     m_mpiKindCombo->addItem(tr("Unmatched Request / Leak"), static_cast<int>(MpiEventKind::RequestLeak));
     m_mpiKindCombo->addItem(tr("Rank Divergence / Progress-Spin"), static_cast<int>(MpiEventKind::RankDivergence));
     m_mpiKindCombo->addItem(tr("MPI_Finalize Reached"), static_cast<int>(MpiEventKind::FinalizeReached));
+    m_mpiKindCombo->addItem(tr("OpenMP Parallel Enter"), static_cast<int>(MpiEventKind::OpenMpParallelEnter));
+    m_mpiKindCombo->addItem(tr("OpenMP Parallel Exit"), static_cast<int>(MpiEventKind::OpenMpParallelExit));
+    m_mpiKindCombo->addItem(tr("OpenMP Barrier Stall"), static_cast<int>(MpiEventKind::OpenMpBarrierStall));
+    m_mpiKindCombo->addItem(tr("OpenMP Lock Contention"), static_cast<int>(MpiEventKind::OpenMpLockContention));
     connect(m_mpiSymbolCombo, &QComboBox::currentTextChanged, this, [this](const QString&) {
       clearValidationMessage();
       updateLivePreview();

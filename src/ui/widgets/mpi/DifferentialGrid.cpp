@@ -8,6 +8,7 @@
  */
 
 #include "DifferentialGrid.hpp"
+#include "../../../core/analyzers/FloatingPointDiagnostics.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 
 #include <algorithm>
@@ -353,6 +354,43 @@ void DifferentialGrid::resetWatchValues(int rankCount) {
     }
     setUpdatesEnabled(prevUpdates);
     blockSignals(prevSignals);
+    applyRankRowFilter();
+    if (viewport()) viewport()->update();
+}
+
+void DifferentialGrid::setRankFilter(const QSet<int>& allowedWorldRanks, const QString& commId) {
+    if (commId == QLatin1String("MPI_COMM_WORLD")) {
+        clearRankFilter();
+        return;
+    }
+    m_hasRankFilter = true;
+    m_activeCommId = commId;
+    m_allowedWorldRanks = allowedWorldRanks;
+    applyRankRowFilter();
+}
+
+void DifferentialGrid::clearRankFilter() {
+    if (!m_hasRankFilter && m_activeCommId.isEmpty()) return;
+    m_hasRankFilter = false;
+    m_activeCommId.clear();
+    m_allowedWorldRanks.clear();
+    applyRankRowFilter();
+}
+
+int DifferentialGrid::visibleRankRowCount() const {
+    int visible = 0;
+    for (int r = 1; r < rowCount(); ++r) {
+        if (!isRowHidden(r)) ++visible;
+    }
+    return visible;
+}
+
+void DifferentialGrid::applyRankRowFilter() {
+    for (int r = 1; r < rowCount(); ++r) {
+        const int worldRank = r - 1;
+        const bool hide = m_hasRankFilter && !m_allowedWorldRanks.contains(worldRank);
+        setRowHidden(r, hide);
+    }
     if (viewport()) viewport()->update();
 }
 
@@ -365,14 +403,27 @@ void DifferentialGrid::styleCellForColumn(int row, int col, const QString& varNa
     const QString val = it->text();
     const bool hasDivergence = (stats.valueCounts.size() > 1);
     const bool divergent = (val != QLatin1String("-") && val != stats.majorityStr && hasDivergence);
-    if (divergent) {
+    const auto fpDiag = (val != QLatin1String("-") && val != QLatin1String("<Out of Scope>"))
+                            ? gridlock::core::analyzers::FloatingPointDiagnostics::analyzeVariableFpDiagnostic(
+                                  varName, QString(), val)
+                            : std::nullopt;
+    if (fpDiag.has_value() && fpDiag->severity == gridlock::core::analyzers::FpDiagSeverity::Critical) {
+        it->setBackground(QColor(pal.errorBgHex));
+        it->setForeground(QColor(pal.errorHex));
+    } else if (divergent) {
         it->setBackground(QColor(pal.errorBgHex));
         it->setForeground(divFg);
+    } else if (fpDiag.has_value()) {
+        it->setBackground(QColor(pal.warningBgHex));
+        it->setForeground(QColor(pal.warningHex));
     } else {
         it->setBackground(QBrush());
         it->setForeground(val == QLatin1String("<Out of Scope>") ? QBrush(QColor(pal.mutedTextHex)) : QBrush());
     }
     QString tip = QStringLiteral("Rank %1: %2 = %3").arg(row - 1).arg(varName, val);
+    if (fpDiag.has_value()) {
+        tip += QStringLiteral("\nFP Diagnostic %1: %2").arg(fpDiag->badge, fpDiag->message);
+    }
     double curNum = 0.0;
     if (row > 1 && hasRank0Num && val != QLatin1String("-") && parseLeadingNumber(val, &curNum)) {
         const double delta = curNum - rank0Num;
@@ -422,6 +473,9 @@ void DifferentialGrid::updateVariableDisplay(int rankId, const QString& varName,
         for (int r = oldRow; r <= targetRow; ++r) {
             setVerticalHeaderItem(r, new QTableWidgetItem(QString("Rank %1").arg(r - 1)));
             for (int c = 0; c < columnCount(); ++c) setItem(r, c, new QTableWidgetItem("-"));
+            if (m_hasRankFilter && !m_allowedWorldRanks.contains(r - 1)) {
+                setRowHidden(r, true);
+            }
         }
     }
     ensureColumnStatsCapacity(columnCount());
@@ -583,6 +637,77 @@ void DifferentialGrid::reloadStyle() {
 
     updateHighlights();
     update();
+}
+
+void DifferentialGrid::setOpenMpTeamThreadMode(int mpiRank, uint64_t teamId, int threadCount) {
+    m_ompTeamMode = true;
+    m_ompMpiRank = (std::max)(0, mpiRank);
+    m_ompTeamId = teamId;
+    const int safeThreads = (std::clamp)(threadCount, 1, 256);
+
+    if (auto* hdr = horizontalHeaderItem(0)) {
+        hdr->setText(tr("OMP Thread (R%1 Team #%2)").arg(m_ompMpiRank).arg(m_ompTeamId));
+    }
+    setRowCount(safeThreads + 1);
+    for (int tid = 0; tid < safeThreads; ++tid) {
+        const int row = tid + 1;
+        auto* idItem = item(row, 0);
+        if (!idItem) {
+            idItem = new QTableWidgetItem();
+            setItem(row, 0, idItem);
+        }
+        idItem->setText(QStringLiteral("R%1 / T%2").arg(m_ompMpiRank).arg(tid));
+        idItem->setData(Qt::UserRole, tid);
+        setRowHidden(row, false);
+    }
+    updateHighlights();
+}
+
+void DifferentialGrid::clearOpenMpTeamThreadMode() {
+    m_ompTeamMode = false;
+    m_ompMpiRank = 0;
+    m_ompTeamId = 0;
+    if (auto* hdr = horizontalHeaderItem(0)) {
+        hdr->setText(tr("Rank"));
+    }
+    for (int row = 1; row < rowCount(); ++row) {
+        if (auto* idItem = item(row, 0)) {
+            idItem->setText(QStringLiteral("Rank %1").arg(row - 1));
+            idItem->setData(Qt::UserRole, row - 1);
+        }
+    }
+    applyRankRowFilter();
+    updateHighlights();
+}
+
+void DifferentialGrid::updateOpenMpThreadVariable(int ompTid, const QString& varName, const QString& value) {
+    if (ompTid < 0 || ompTid >= 256) return;
+    if (!m_ompTeamMode) {
+        setOpenMpTeamThreadMode(0, 0, ompTid + 1);
+    } else if (ompTid + 1 >= rowCount()) {
+        setOpenMpTeamThreadMode(m_ompMpiRank, m_ompTeamId, ompTid + 1);
+    }
+    updateVariableDisplay(ompTid, varName, value);
+    if (auto* idItem = item(ompTid + 1, 0)) {
+        idItem->setText(QStringLiteral("R%1 / T%2").arg(m_ompMpiRank).arg(ompTid));
+        idItem->setData(Qt::UserRole, ompTid);
+    }
+}
+
+bool DifferentialGrid::populateFortranSlice(int rankId,
+                                            const QString& sliceExpr,
+                                            const core::hpc::FortranArrayDescriptor& desc,
+                                            const QVector<QString>& flatColumnMajorValues) {
+    if (rankId < 0 || rankId >= 256) return false;
+    const auto slice = core::hpc::FortranArrayDescriptorResolver::resolveSlice(sliceExpr, desc);
+    if (!slice.valid) return false;
+    for (int i = 0; i < slice.linearOffsets.size(); ++i) {
+        const int64_t off = slice.linearOffsets[i];
+        if (off < 0 || off >= flatColumnMajorValues.size()) continue;
+        const QString colHeader = QStringLiteral("%1%2").arg(slice.arrayName, slice.indexLabels[i]);
+        updateVariableDisplay(rankId, colHeader, flatColumnMajorValues[static_cast<qsizetype>(off)]);
+    }
+    return true;
 }
 
 }  // namespace gridlock::ui

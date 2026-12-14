@@ -1,5 +1,5 @@
 project('GridLock', 'cpp', 'c',
-  version : '0.15.1',
+  version : '0.16.0',
   meson_version : '>= 1.3.0',
   default_options : ['warning_level=3', 'cpp_std=c++23'],
   subproject_dir : 'external')
@@ -83,6 +83,10 @@ if not libdw_opt.disabled()
   endif
 endif
 add_project_arguments(have_libdw ? '-DGRIDLOCK_HAS_LIBDW=1' : '-DGRIDLOCK_HAS_LIBDW=0', language: 'cpp')
+hwloc_dep = dependency('hwloc', required: false)
+have_hwloc = hwloc_dep.found()
+hwloc_deps = have_hwloc ? [hwloc_dep] : []
+add_project_arguments(have_hwloc ? '-DGRIDLOCK_HAS_HWLOC=1' : '-DGRIDLOCK_HAS_HWLOC=0', language: 'cpp')
 treesitter_opt = get_option('treesitter')
 treesitter_deps = []
 have_treesitter = false
@@ -134,6 +138,7 @@ summary({
   'Terminal backend': have_qtermwidget6 ? 'qtermwidget6 (PTY)' : 'Qt6 built-in fallback',
   'Disassembly backend': have_capstone ? 'Capstone (x86_64/AArch64) + objdump fallback' : 'objdump fallback',
   'DWARF backend': have_libdw ? 'elfutils libdw (DWARF 4/5) + objdump/GDB fallback' : 'objdump/GDB fallback',
+  'Topology backend': have_hwloc ? 'libhwloc + Linux sysfs/proc fallback' : 'Linux sysfs/proc native probe',
   'Syntax engine': have_treesitter ? 'tree-sitter + lexical fallback' : 'built-in lexical fallback',
   'Lua plugin host': have_lua ? 'enabled (' + lua_provider_name + ', optional Tier-2 plugin)' : 'disabled',
   'Plugin Playground': have_plugin_playground,
@@ -179,10 +184,14 @@ pmpi_build_cpp_args = []
 if have_pmpi_sidecar
   c_dl_dep = c_compiler.find_library('dl', required: false)
   c_rt_dep = c_compiler.find_library('rt', required: false)
+  c_threads_dep = dependency('threads', required: false)
   gridlock_pmpi_sidecar = shared_library('gridlock_pmpi',
-    ['src/core/hpc/pmpi/gridlock_pmpi.c'],
+    ['src/core/hpc/pmpi/gridlock_pmpi.c',
+     'src/core/hpc/pmpi/gridlock_pmpi_types.c',
+     'src/core/hpc/pmpi/gridlock_pmpi_rma.c',
+     'src/core/hpc/pmpi/gridlock_pmpi_replay.c'],
     include_directories : inc,
-    dependencies : [mpi_c_dep, c_dl_dep, c_rt_dep],
+    dependencies : [mpi_c_dep, c_dl_dep, c_rt_dep, c_threads_dep],
     c_args : ['-Wall', '-Wextra', '-Wpedantic', '-Werror'],
     build_by_default : true,
     install : true,
@@ -252,6 +261,7 @@ core_src_files = [
   'src/core/utils/WorkspaceGitBranchProbe.cpp',
   'src/core/utils/WorkspaceReplaceEngine.cpp',
   'src/core/lsp/ClangdLspClient.cpp',
+  'src/core/lsp/FortlsLspClient.cpp',
   'src/core/lsp/ClangdLspNavigation.cpp',
   'src/core/project/BuildProfileManager.cpp',
   'src/core/project/ProjectScaffolder.cpp',
@@ -263,6 +273,7 @@ core_moc_headers = [
   'src/core/managers/DocsetManager.hpp',
   'src/core/managers/SessionManager.hpp',
   'src/core/lsp/ClangdLspClient.hpp',
+  'src/core/lsp/FortlsLspClient.hpp',
   'src/core/utils/WorkspaceGitBranchProbe.hpp',
 ]
 
@@ -302,6 +313,8 @@ hpc_src_files = [
   'src/core/hpc/analysis/MpiCollectiveAnalyzer.cpp',
   'src/core/hpc/analysis/MpiQueueAnalyzer.cpp',
   'src/core/hpc/analysis/RegisterCatalog.cpp',
+  'src/core/hpc/analysis/FortranArrayDescriptorResolver.cpp',
+  'src/core/hpc/topology/HardwareTopologyProbe.cpp',
   'src/core/hpc/mpir/MpirMessageQueueAdapter.cpp',
   'src/core/hpc/analysis/MockHpcBackend.cpp',
   'src/core/hpc/analysis/ParallelStackTrie.cpp',
@@ -310,6 +323,17 @@ hpc_src_files = [
   'src/core/hpc/DebugStepModeController.cpp',
   'src/core/hpc/dwarf/DwarfStructLayoutAnalyzer.cpp',
   'src/core/hpc/openmp/OmpdInspector.cpp',
+  'src/core/hpc/openmp/OmpdHierarchyTraversal.cpp',
+  'src/core/hpc/openmp/LibgompFallbackInspector.cpp',
+  'src/core/hpc/openmp/OmpConcurrencyAnalyzer.cpp',
+  'src/core/hpc/openmp/ThreadAffinityProbe.cpp',
+  'src/core/mpi/MpiCommunicatorRegistry.cpp',
+  'src/core/mpi/MpiDatatypeRegistry.cpp',
+  'src/core/mpi/MpiCollectiveValidator.cpp',
+  'src/core/mpi/MpiRmaTracker.cpp',
+  'src/core/mpi/MpiDeterministicReplay.cpp',
+  'src/core/analyzers/HybridMpiOmpAnalyzer.cpp',
+  'src/core/analyzers/FloatingPointDiagnostics.cpp',
   'src/core/hpc/system/ProcessScanner.cpp',
   'src/core/hpc/system/RemoteTargetConfig.cpp',
   'src/core/hpc/system/SlurmScriptBuilder.cpp',
@@ -322,13 +346,24 @@ hpc_src_files = [
   'src/core/execution_control/EventPointSerializer.cpp',
   'src/core/execution_control/TriggerEvaluator.cpp',
   'src/core/execution_control/ActionPipeline.cpp',
+  'src/core/execution_control/ActionPipelineLua.cpp',
   'src/core/execution_control/CheckpointManager.cpp',
   'src/core/execution_control/TimepointTracker.cpp',
   'src/core/models/AssemblyVariableProvider.cpp',
   'src/core/models/VariableTreeModel.cpp',
+  'src/core/models/VariableTreeModelOmp.cpp',
+  'src/cli/BatchReportExporter.cpp',
+  'src/cli/BatchRunner.cpp',
+  'src/core/mcp/McpPluginBridge.cpp',
+  'src/core/mcp/McpToolRegistry.cpp',
+  'src/core/mcp/McpServerHost.cpp',
 ]
 
 hpc_moc_headers = [
+  'src/cli/BatchRunner.hpp',
+  'src/core/mcp/McpPluginBridge.hpp',
+  'src/core/mcp/McpToolRegistry.hpp',
+  'src/core/mcp/McpServerHost.hpp',
   'src/core/hpc/IBackendCoordinator.hpp',
   'src/core/hpc/HpcBackend.hpp',
   'src/core/hpc/gdb/GdbRankCoordinator.hpp',
@@ -337,6 +372,7 @@ hpc_moc_headers = [
   'src/core/hpc/analysis/DeadlockAnalyzer.hpp',
   'src/core/hpc/analysis/MpiCollectiveAnalyzer.hpp',
   'src/core/hpc/analysis/MpiQueueAnalyzer.hpp',
+  'src/core/mpi/MpiCommunicatorRegistry.hpp',
   'src/core/hpc/analysis/MockHpcBackend.hpp',
   'src/core/hpc/system/LocalSlurmBackend.hpp',
   'src/core/managers/BreakpointManager.hpp',
@@ -352,7 +388,7 @@ hpc_moc_files = qt6.compile_moc(
   dependencies : qt6_app_deps,
 )
 
-hpc_deps = have_lua ? [gridlock_core_dep, lua_dep] : [gridlock_core_dep]
+hpc_deps = (have_lua ? [gridlock_core_dep, lua_dep] : [gridlock_core_dep]) + hwloc_deps
 
 gridlock_hpc_lib = static_library('gridlock_hpc',
   hpc_src_files,
@@ -481,14 +517,18 @@ gridlock_editor_services_dep = declare_dependency(
 # 4. UI library: MainWindow shell, views, docks, dialogs, widgets, Spack console widget
 ui_src_files = [
   'src/ui/mainwindow/MainWindow.cpp', 'src/ui/mainwindow/MainWindowLifecycle.cpp', 'src/ui/mainwindow/MainWindowWorkspace.cpp',
+  'src/ui/mainwindow/MainWindowLazyViews.cpp',
   'src/ui/mainwindow/MainWindowToolbar.cpp', 'src/ui/mainwindow/MainWindowToolbarLayout.cpp',
   'src/ui/mainwindow/MainWindowNavigation.cpp', 'src/ui/mainwindow/MainWindowBinaryNav.cpp',
   'src/ui/mainwindow/MainWindowCohesion.cpp', 'src/ui/mainwindow/MainWindowPerspectives.cpp',
   'src/ui/mainwindow/MainWindowDocCapture.cpp',
-  'src/ui/mainwindow/MainWindowDocks.cpp', 'src/ui/mainwindow/MainWindowDockHeaders.cpp', 'src/ui/mainwindow/MainWindowDebugger.cpp',
+  'src/ui/mainwindow/MainWindowDocks.cpp', 'src/ui/mainwindow/MainWindowDockHeaders.cpp', 'src/ui/mainwindow/MainWindowDocksPanelsMenu.cpp', 'src/ui/mainwindow/MainWindowDebugger.cpp',
+  'src/ui/utils/DockPanelIcons.cpp',
+  'src/ui/widgets/DocksAndPanelsGridWidget.cpp',
   'src/ui/mainwindow/MainWindowExecution.cpp', 'src/ui/mainwindow/MainWindowLaunch.cpp', 'src/ui/mainwindow/MainWindowInspection.cpp',
   'src/ui/mainwindow/MainWindowBuild.cpp', 'src/ui/mainwindow/MainWindowPlugins.cpp', 'src/ui/mainwindow/MainWindowPluginSurfaces.cpp',
-  'src/ui/views/mpi/ServerRackView.cpp', 'src/ui/views/editor/SourceCodeView.cpp', 'src/ui/views/editor/EventPointVisuals.cpp', 'src/ui/views/editor/SourceCodeViewGutter.cpp', 'src/ui/views/editor/SourceCodeViewOverlays.cpp', 'src/ui/views/editor/SourceCodeViewInteraction.cpp', 'src/ui/views/editor/SourceCodeEditingHelpers.cpp', 'src/ui/views/editor/EditorBreadcrumbBar.cpp',
+  'src/ui/views/mpi/ServerRackView.cpp',
+  'src/ui/views/mpi/MpiCartesianGridWidget.cpp', 'src/ui/views/editor/SourceCodeView.cpp', 'src/ui/views/editor/EventPointVisuals.cpp', 'src/ui/views/editor/SourceCodeViewGutter.cpp', 'src/ui/views/editor/SourceCodeViewOverlays.cpp', 'src/ui/views/editor/SourceCodeViewInteraction.cpp', 'src/ui/views/editor/SourceCodeEditingHelpers.cpp', 'src/ui/views/editor/EditorBreadcrumbBar.cpp',
   'src/ui/views/editor/CsvTablePreviewWidget.cpp',
   'src/ui/dialogs/plotter/ArrayPlotCanvas.cpp', 'src/ui/dialogs/plotter/ArrayPlotCanvasInput.cpp', 'src/ui/dialogs/plotter/ArrayPlotDialog.cpp',
   'src/ui/dialogs/plotter/ArrayPlotExport.cpp', 'src/ui/dialogs/plotter/TensorSliceTableModel.cpp',
@@ -512,9 +552,12 @@ ui_src_files = [
   'src/ui/views/disassembly/DisassemblyDecompiler.cpp', 'src/ui/views/disassembly/DisassemblyDecompilerPasses.cpp',
   'src/ui/widgets/ReferenceManualWidget.cpp', 'src/ui/widgets/mpi/DifferentialGrid.cpp',
   'src/ui/widgets/mpi/MpiNetworkLogWidget.cpp', 'src/ui/widgets/mpi/MpiDiagnosticsWidget.cpp',
+  'src/ui/widgets/mpi/MpiRmaAuditWidget.cpp',
   'src/ui/widgets/mpi/CollectiveAlignmentWidget.cpp',
   'src/ui/widgets/mpi/MpiMessageQueueWidget.cpp',
   'src/ui/widgets/OpenMpInspectorWidget.cpp',
+  'src/ui/widgets/openmp/OpenMpInspectorTabs.cpp',
+  'src/ui/widgets/openmp/OpenMpTaskWidget.cpp',
   'src/ui/docks/BuildDiagnosticsDockWidget.cpp', 'src/ui/docks/BreakpointsDockWidget.cpp', 'src/ui/docks/ExecutionControlDock.cpp', 'src/ui/docks/ExecutionControlDockPages.cpp', 'src/ui/docks/ExecutionControlDockMenus.cpp', 'src/ui/docks/FindInFilesDockWidget.cpp', 'src/ui/docks/TerminalDockWidget.cpp', 'src/ui/docks/TerminalSessionContainer.cpp', 'src/ui/docks/CallStackDockWidget.cpp',
   'src/ui/docks/PluginReportDockWidget.cpp', 'src/ui/docks/SymbolsDockWidget.cpp', 'src/ui/docks/VariablesDockWidget.cpp',
   'src/ui/widgets/console/GdbConsoleWidget.cpp',
@@ -526,6 +569,7 @@ ui_src_files = [
   'src/ui/dialogs/preferences/DebuggerSettingsPage.cpp', 'src/ui/dialogs/preferences/HpcSettingsPages.cpp',
   'src/ui/dialogs/preferences/SlurmBatchParser.cpp', 'src/ui/dialogs/preferences/TerminalDocsetsPages.cpp',
   'src/ui/dialogs/preferences/ToolbarSettingsPage.cpp',
+  'src/ui/dialogs/preferences/DocksPanelsSettingsPage.cpp',
   'src/ui/dialogs/preferences/PluginSettingsPage.cpp',
   'src/core/managers/ThemeManager.cpp', 'src/core/managers/ThemePalettes.cpp',
   'src/core/plugins/ui_surfaces/PluginCanvasWidget.cpp',
@@ -535,7 +579,7 @@ ui_src_files = [
 ] + (have_plugin_playground ? ['src/ui/widgets/plugins/PluginPlaygroundSidebarWidget.cpp'] : [])
 
 ui_moc_headers = [
-  'src/ui/mainwindow/MainWindow.hpp', 'src/ui/views/mpi/ServerRackView.hpp',
+  'src/ui/mainwindow/MainWindow.hpp', 'src/ui/views/mpi/ServerRackView.hpp', 'src/ui/views/mpi/MpiCartesianGridWidget.hpp',
   'src/ui/views/editor/SourceCodeView.hpp',
   'src/ui/views/editor/CsvTablePreviewWidget.hpp', 'src/ui/views/editor/EditorBreadcrumbBar.hpp',
   'src/ui/dialogs/plotter/ArrayPlotCanvas.hpp', 'src/ui/dialogs/plotter/ArrayPlotDialog.hpp', 'src/ui/dialogs/plotter/TensorSliceTableModel.hpp',
@@ -555,12 +599,13 @@ ui_moc_headers = [
   'src/ui/widgets/mpi/DifferentialGrid.hpp', 'src/ui/widgets/mpi/MpiNetworkLogWidget.hpp',
   'src/ui/docks/BuildDiagnosticsDockWidget.hpp', 'src/ui/docks/BreakpointsDockWidget.hpp', 'src/ui/docks/ExecutionControlDock.hpp', 'src/ui/docks/FindInFilesDockWidget.hpp', 'src/ui/docks/TerminalDockWidget.hpp', 'src/ui/docks/TerminalSessionContainer.hpp', 'src/ui/docks/CallStackDockWidget.hpp',
   'src/ui/docks/PluginReportDockWidget.hpp', 'src/ui/docks/SymbolsDockWidget.hpp', 'src/ui/docks/VariablesDockWidget.hpp',
-  'src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp', 'src/ui/widgets/mpi/CollectiveAlignmentWidget.hpp', 'src/ui/widgets/mpi/MpiMessageQueueWidget.hpp', 'src/ui/widgets/OpenMpInspectorWidget.hpp', 'src/ui/widgets/console/GdbConsoleWidget.hpp',
+  'src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp', 'src/ui/widgets/mpi/CollectiveAlignmentWidget.hpp', 'src/ui/widgets/mpi/MpiMessageQueueWidget.hpp', 'src/ui/widgets/mpi/MpiRmaAuditWidget.hpp', 'src/ui/widgets/OpenMpInspectorWidget.hpp', 'src/ui/widgets/openmp/OpenMpTaskWidget.hpp', 'src/ui/widgets/DocksAndPanelsGridWidget.hpp', 'src/ui/widgets/console/GdbConsoleWidget.hpp',
   'src/ui/views/memory/MemView.hpp', 'src/ui/views/memory/MemoryProfilerWidget.hpp', 'src/ui/views/memory/RegisterView.hpp',
   'src/ui/dialogs/preferences/PreferencesDialog.hpp', 'src/ui/dialogs/preferences/AppearanceSettingsPage.hpp',
   'src/ui/dialogs/preferences/EditingBehaviorPages.hpp', 'src/ui/dialogs/preferences/KeybindingsSettingsPage.hpp',
   'src/ui/dialogs/preferences/DebuggerSettingsPage.hpp', 'src/ui/dialogs/preferences/HpcSettingsPages.hpp',
   'src/ui/dialogs/preferences/TerminalDocsetsPages.hpp', 'src/ui/dialogs/preferences/ToolbarSettingsPage.hpp',
+  'src/ui/dialogs/preferences/DocksPanelsSettingsPage.hpp',
   'src/ui/dialogs/preferences/PluginSettingsPage.hpp',
   'src/ui/widgets/explorer/SpackManager.hpp',
   'src/core/managers/ThemeManager.hpp',
@@ -621,7 +666,7 @@ install_headers(
   subdir : 'gridlock',
 )
 
-executable('gridlock',
+gridlock_exe = executable('gridlock',
   app_src_files,
   app_moc_files,
   compiled_resources,
@@ -688,7 +733,7 @@ gridlock_ui_tests = executable('gridlock_ui_tests',
   [
     'tests/ui/test_ui_main.cpp',
     'tests/ui/test_ui.cpp', 'tests/ui/test_ui_aux.cpp', 'tests/ui/test_ui_workflows.cpp', 'tests/ui/test_ui_plugins.cpp',
-    'tests/ui/test_ui_cohesion.cpp', 'tests/ui/test_ui_capture.cpp',
+    'tests/ui/test_ui_cohesion.cpp', 'tests/ui/test_ui_lazy_startup.cpp', 'tests/ui/test_ui_capture.cpp',
     'tests/ui/test_ui_debugger.cpp', 'tests/ui/test_ui_viz_and_ux.cpp',
     'tests/ui/test_ui_splits.cpp', 'tests/ui/test_ui_docks_dialogs.cpp', 'tests/ui/test_ui_showcase.cpp',
     'tests/ui/test_ui_terminal_tabs.cpp',
@@ -770,6 +815,19 @@ test('ui_tests_part4', gridlock_ui_tests,
     'testCoordinatorSwitchDialogSafetyAndSplitPreviewCleanup',
     'testSlurmParserPersistenceAndLocalBackendWorkflow',
     'testOpenMpInspectorAndCallStackCollapsing',
+    'testOpenMpNestedHierarchyAndIcvTable',
+    'testLibgompFallbackUnpackedVarsAndHideOmp',
+    'testOpenMpStragglerJumpAndDeadlockDetection',
+    'testOpenMpTaskDependGraphAndCpuNumaAffinity',
+    'testMpiCommunicatorFilterAndCartesianOverlay',
+    'testMpiDatatypePreviewAndCollectiveValidation',
+    'testMpiRmaEpochsAndPersistentRequestAudit',
+    'testMpiDeterministicReplayControlsAndPersistence',
+    'testHybridMpiOmpTeamDiffAndBreakpointFilters',
+    'testViewDocksPanelsIconsAndOpenMpSubTabs',
+    'testStartupBreakpointRestoreNoWriteStormAndThemeQssCache',
+    'testLazyDocksBottomTabsAndDeferredDlopen',
+    'testStartupThemeDeduplicationAndDeferredPostShowInit',
     'testStartupStateV9PerspectiveAndSplitterPersistence',
     'testMultiTabTerminalCreateSwitchRenameAndClose',
     'testPluginAbiFirewallReclaimAndMiTraceExport',
@@ -845,6 +903,14 @@ test_hpc_core_suite = executable('test_hpc_core_suite',
     'tests/hpc/test_memory_export.cpp',
     'tests/hpc/test_finalize_wait_detection.cpp',
     'tests/hpc/test_adversarial_parsers.cpp',
+    'tests/hpc/test_ompd_hierarchy.cpp',
+    'tests/hpc/test_omp_concurrency.cpp',
+    'tests/hpc/test_omp_task_affinity.cpp',
+    'tests/hpc/test_mpi_communicator_registry.cpp',
+    'tests/hpc/test_mpi_datatype_and_collectives.cpp',
+    'tests/hpc/test_mpi_rma_and_persistent.cpp',
+    'tests/hpc/test_mpi_deterministic_replay.cpp',
+    'tests/hpc/test_hybrid_mpi_omp_analyzer.cpp',
   ],
   qt6.compile_moc(
     headers : [
@@ -858,6 +924,14 @@ test_hpc_core_suite = executable('test_hpc_core_suite',
       'tests/core/test_debug_step_mode_controller.cpp',
       'tests/hpc/test_finalize_wait_detection.cpp',
       'tests/hpc/test_adversarial_parsers.cpp',
+      'tests/hpc/test_ompd_hierarchy.cpp',
+      'tests/hpc/test_omp_concurrency.cpp',
+      'tests/hpc/test_omp_task_affinity.cpp',
+      'tests/hpc/test_mpi_communicator_registry.cpp',
+      'tests/hpc/test_mpi_datatype_and_collectives.cpp',
+      'tests/hpc/test_mpi_rma_and_persistent.cpp',
+      'tests/hpc/test_mpi_deterministic_replay.cpp',
+      'tests/hpc/test_hybrid_mpi_omp_analyzer.cpp',
     ],
     dependencies : qt6_dep,
   ),
@@ -887,6 +961,38 @@ gridlock_cliparser_tests = executable('gridlock_cliparser_tests', ['tests/core/t
   qt6.compile_moc(sources : 'tests/core/test_cliparser.cpp', dependencies : qt6_dep),
   dependencies : [gridlock_plugins_dep, qt6_test_dep], build_by_default : false)
 test('cliparser_tests', gridlock_cliparser_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_batch_mode_tests = executable('gridlock_batch_mode_tests',
+  ['tests/core/test_batch_mode.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_batch_mode.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  cpp_args : ['-DGRIDLOCK_BIN_PATH="' + gridlock_exe.full_path() + '"'],
+  dependencies : [gridlock_hpc_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('batch_mode_tests', gridlock_batch_mode_tests,
+  depends : [gridlock_exe],
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+gridlock_mcp_tests = executable('gridlock_mcp_tests',
+  ['tests/mcp/test_mcp_server.cpp'],
+  qt6.compile_moc(sources : 'tests/mcp/test_mcp_server.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  cpp_args : [
+    '-DGRIDLOCK_BIN_PATH="' + gridlock_exe.full_path() + '"',
+    '-DGRIDLOCK_SOURCE_DIR="' + meson.current_source_dir() + '"',
+    '-DGRIDLOCK_PLAYGROUND_INCLUDE_DIR="' + meson.current_source_dir() + '/include"',
+  ] + (have_lua ? ['-DGRIDLOCK_LUA_PLUGIN_SO="' + gridlock_lua_plugin.full_path() + '"'] : []),
+  dependencies : [gridlock_hpc_dep, gridlock_plugins_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('mcp_server_tests', gridlock_mcp_tests,
+  depends : [gridlock_exe] + (have_lua ? [gridlock_lua_plugin] : []),
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
 
 gridlock_project_scaffolder_tests = executable('gridlock_project_scaffolder_tests', ['tests/core/test_project_scaffolder.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_project_scaffolder.cpp', dependencies : qt6_dep),
@@ -1148,6 +1254,29 @@ test_split_syntax_highlighting = executable('test_split_syntax_highlighting',
 )
 test('test_split_syntax_highlighting', test_split_syntax_highlighting, env : ['QT_QPA_PLATFORM=offscreen'])
 
+test_theme_icon_search_path = executable('test_theme_icon_search_path',
+  ['tests/ui/test_theme_icon_search_path.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_theme_icon_search_path.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_theme_icon_search_path', test_theme_icon_search_path, env : ['QT_QPA_PLATFORM=offscreen'])
+
+test_disasm_breakpoint_gutter = executable('test_disasm_breakpoint_gutter',
+  ['tests/ui/test_disasm_breakpoint_gutter.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_disasm_breakpoint_gutter.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  cpp_args : ['-DGRIDLOCK_SOURCE_DIR="' + meson.current_source_dir() + '"'],
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_disasm_breakpoint_gutter', test_disasm_breakpoint_gutter, env : ['QT_QPA_PLATFORM=offscreen'])
+
 test_view_modes = executable('test_view_modes',
   ['tests/ui/test_view_modes.cpp'],
   qt6.compile_moc(sources : 'tests/ui/test_view_modes.cpp', dependencies : qt6_dep),
@@ -1257,6 +1386,43 @@ test('test_register_simd_and_mpir', test_register_simd_and_mpir,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 
+test_fp_diagnostics = executable('test_fp_diagnostics',
+  ['tests/core/test_fp_diagnostics.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_fp_diagnostics.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, gridlock_hpc_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_fp_diagnostics', test_fp_diagnostics,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+test_fortran_toolchain = executable('test_fortran_toolchain',
+  ['tests/core/test_fortran_toolchain.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_fortran_toolchain.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  cpp_args : ['-DGRIDLOCK_SOURCE_DIR="' + meson.current_source_dir() + '"'],
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_fortran_toolchain', test_fortran_toolchain,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+test_hardware_topology = executable('test_hardware_topology',
+  ['tests/core/test_hardware_topology.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_hardware_topology.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_hardware_topology', test_hardware_topology,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
 test_execution_control_core = executable('test_execution_control_core',
   ['tests/core/test_execution_control_core.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_execution_control_core.cpp', dependencies : qt6_dep),
@@ -1325,17 +1491,7 @@ if mpif90_prog.found() and gfortran_prog.found()
   )
 endif
 
-if host_machine.cpu_family() == 'x86_64'
-  asm_cc_prog = find_program('gcc', 'clang', 'cc', required: false)
-  if asm_cc_prog.found()
-    custom_target('x86_64_asm_demo_bin',
-      input: 'tutorial/x86_64_asm_demo.s',
-      output: 'x86_64_asm_demo',
-      command: [asm_cc_prog, '-g', '-no-pie', '@INPUT@', '-o', '@OUTPUT@'],
-      build_by_default: true,
-    )
-  endif
-endif
+subdir('tutorial')
 
 # ---------------------------------------------------------------------------
 # Manual user-initiated sanitizer stress-soak targets (excluded from default

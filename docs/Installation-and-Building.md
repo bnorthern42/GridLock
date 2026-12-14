@@ -1,28 +1,57 @@
 # Installation and Building
 
-GridLock (`v0.15.1`) runs on x86_64 Linux systems under both native Wayland compositors (Niri, Sway, Hyprland, KDE Plasma, GNOME) and X11/XWayland servers. You can install a `.deb` package, run a standalone AppImage from GitHub Releases, or compile from source with Meson and Ninja.
+GridLock runs on **`x86_64`** and native **`aarch64` (ARM64)** Linux systems under both native Wayland compositors (Niri, Sway, Hyprland, KDE Plasma, GNOME) and X11/XWayland servers. You can install an `amd64` / `arm64` `.deb` package, run a standalone `x86_64` / `aarch64` AppImage from GitHub Releases, or compile from source with Meson and Ninja.
 
 ---
 
-## 1. Standalone AppImage & Debian `.deb` Packages (`x86_64` Linux)
+## 1. Standalone AppImage & Debian `.deb` Packages (`x86_64` & `aarch64` Linux)
 
-Each release on [GitHub Releases](https://github.com/bnorthern42/GridLock/releases) ships self-contained AppImage editions and a Debian/Ubuntu `.deb` package:
+Each release on [GitHub Releases](https://github.com/bnorthern42/GridLock/releases) ships self-contained AppImage editions and Debian/Ubuntu `.deb` packages:
 
-* **`GridLock-0.15.1-x86_64.AppImage` (Lite Edition)**: Bundles the `gridlock` binary, Qt6 Wayland (`libqwayland*.so`, `wayland-decoration-client`, `wayland-graphics-integration-client`, `wayland-shell-integration`) and XCB (`libqxcb.so`, `xcbglintegrations`, `libxcb-cursor.so.0`) platform plugins, `libqtadvancedcss`, `qtermwidget6` color schemes and keyboard layouts, and SQLite3 docset drivers without tutorial binaries.
-* **`GridLock-0.15.1-Tutorials-x86_64.AppImage` (Tutorials Edition)**: Includes everything in the Lite Edition plus all 15 C, C++, Fortran, and x86-64 Assembly tutorial source files and pre-compiled debug binaries under `usr/share/gridlock/tutorial/`.
-* **`gridlock_0.15.1_amd64.deb` (Ubuntu 24.04 / Debian)**: Installable via `sudo apt install ./gridlock_0.15.1_amd64.deb` (built via `scripts/build_deb.sh`).
+* **`GridLock-<ver>-x86_64.AppImage` / `GridLock-<ver>-aarch64.AppImage` (Lite Edition)**: Bundles the `gridlock` binary, Qt6 Wayland/XCB/offscreen platform plugins, `libqtadvancedcss`, `qtermwidget6` color schemes and keyboard layouts, and SQLite3 docset drivers without tutorial binaries.
+* **`GridLock-<ver>-Tutorials-x86_64.AppImage` / `GridLock-<ver>-Tutorials-aarch64.AppImage` (Tutorials Edition)**: Includes everything in the Lite Edition plus pre-compiled native debug binaries under `usr/share/gridlock/tutorial/` (including `x86_64_asm_demo` on `x86_64` and `armv8_asm_demo` on `aarch64`).
+* **`gridlock_<ver>_amd64.deb` / `gridlock_<ver>_arm64.deb` (Ubuntu 24.04 / Debian)**: Installable via `sudo apt install ./gridlock_<ver>_<arch>.deb` (built natively via `scripts/build_deb.sh`, which detects `uname -m` / `dpkg --print-architecture` and bundles `libgridlock_pmpi.so` and `libgridlock_lua.so`).
+
+### Building Native ARM64 (`.deb` & `aarch64` AppImage)
+
+On an `aarch64` Linux host (for example, Debian Bookworm/Trixie on Orange Pi 4 Pro or Raspberry Pi 5), use `-j2` or `-j3` on 6 GB single-board computers to stay comfortably within physical RAM during parallel C++23 compilation:
+
+```bash
+# 0. Compile cleanly within 6 GB RAM
+meson compile -C builddir -j 2
+
+# 1. Build Debian arm64 package (.deb + .sha256)
+./scripts/build_deb.sh --build-dir builddir --out-dir dist
+
+# 2. Build native aarch64 AppImages (Lite + Tutorials with armv8_asm_demo)
+BUILD_JOBS=2 ./scripts/build_appimage.sh --output-dir dist
+
+# 3. Smoke-test headless version and batch CLI
+QT_QPA_PLATFORM=offscreen ./dist/GridLock-*-aarch64.AppImage --appimage-extract-and-run --version
+```
+
+### Verified Hardware Testbenches
+
+GridLock's `x86_64` and native `aarch64` builds, runtime features, and packaging scripts are verified directly on physical hardware (in addition to CI and QEMU AArch64):
+
+* **`x86_64` Workstation Testbench (Brad Northern / `@bnorthern42`):** AMD Ryzen 9 5900XT CPU and AMD Radeon RX 7700 XT GPU (also used for preliminary ROCm compatibility testing).
+* **`aarch64` Single-Board Computer (Brad Northern / `@bnorthern42`):** Orange Pi 4 Pro / [Orange Pi 4 LTS](http://www.orangepi.org/html/hardWare/computerAndMicrocontrollers/details/orange-pi-4-LTS.html) (6 GB RAM) running Debian Bookworm (`aarch64`) on Linux `5.15.147-sun60iw2` — verified for native runtime parity, AArch64 GPR/NEON/`FPCR`/`FPSR` register decoding, Capstone AArch64 CFG, `tutorial/armv8_asm_demo.s`, native `arm64` `.deb`, `aarch64` AppImage, and `aarch64` Tutorials AppImage builds (alongside QEMU AArch64).
+
+### RISC-V (`riscv64`) Community-Request Policy
+
+**RISC-V (`riscv64`)** is **not currently on the official release roadmap**, though support may be added if enough community members request it. GitHub Actions does not provide hosted `riscv64` runners; while local **StarFive VisionFive 2** hardware is available on-hand (**Brad Northern / `@bnorthern42`**) for testing, bringing up an official `riscv64` release carries board- and distro-specific packaging and runtime caveats. If you would like `riscv64` support, please open an issue specifying which package artifact type you need (for example, `.deb`, AppImage, or source/tarball build).
 
 ### Running the AppImage
 
 ```bash
-chmod +x GridLock-0.15.1-Tutorials-x86_64.AppImage
-./GridLock-0.15.1-Tutorials-x86_64.AppImage
+chmod +x GridLock-0.16.0-Tutorials-x86_64.AppImage
+./GridLock-0.16.0-Tutorials-x86_64.AppImage
 ```
 
 * **Wayland and X11 Selection**: `AppRun` configures `QT_PLUGIN_PATH="$APPDIR/usr/plugins"` and `usr/bin/qt.conf`. When both `WAYLAND_DISPLAY` and `DISPLAY` are active and `QT_QPA_PLATFORM` is unset, `AppRun` exports `QT_QPA_PLATFORM="wayland;xcb"` so Qt6 connects over Wayland first and falls back to X11/XCB if needed.
 * **Running Without `libfuse2`**: On containers or minimal hosts without FUSE, extract and run on the fly:
   ```bash
-  ./GridLock-0.15.1-x86_64.AppImage --appimage-extract-and-run
+  ./GridLock-0.16.0-x86_64.AppImage --appimage-extract-and-run
   # or export APPIMAGE_EXTRACT_AND_RUN=1
   ```
 * **External Host Tools Used at Runtime**: The AppImage bundles the GUI and Qt6 runtime. Host debugging, compilation, and LSP features invoke tools from your system `PATH` when present: `gdb` (or `gdb-multiarch`, `lldb-dap`, `cuda-gdb`, `rocgdb`), `mpirun` / `mpiexec`, `mpicxx` / `mpicc` / `g++`, `objdump` (`binutils`), `clangd`, and `man`.
@@ -46,18 +75,22 @@ sudo pacman -S --needed \
   openmpi gdb lldb binutils elfutils man-db zeal patchelf xcb-util-cursor
 ```
 
-### Ubuntu 24.04+ / Debian Trixie (`apt`)
+### Ubuntu 24.04+ / Debian Bookworm & Trixie (`x86_64` & `aarch64` `apt`)
 
 ```bash
 sudo apt update
 sudo apt install -y \
-  build-essential g++ clang clangd cmake meson ninja-build pkg-config git \
-  qt6-base-dev qt6-base-dev-tools qt6-tools-dev qt6-tools-dev-tools \
-  qt6-declarative-dev qt6-wayland qt6-wayland-dev \
-  libqt6sql6-sqlite libqt6svg6-dev libqtermwidget6-dev libsqlite3-dev libluajit-5.1-dev \
-  openmpi-bin libopenmpi-dev gdb gdb-multiarch lldb llvm binutils elfutils libdw-dev \
-  libxcb-cursor0 libxcb-cursor-dev patchelf man-db
+  build-essential g++ gfortran clang clangd cmake meson ninja-build pkg-config git \
+  qt6-base-dev qt6-base-dev-tools qt6-declarative-dev qt6-svg-dev qt6-tools-dev qt6-tools-dev-tools \
+  qt6-wayland qt6-wayland-dev libgl1-mesa-dev \
+  libqt6sql6-sqlite libqtermwidget6-dev libsqlite3-dev libluajit-5.1-dev \
+  openmpi-bin libopenmpi-dev gdb gdb-multiarch lldb llvm binutils elfutils \
+  libcapstone-dev libdw-dev libelf-dev libhwloc-dev \
+  libxcb-cursor0 libxcb-cursor-dev dpkg-dev fakeroot patchelf libfuse2 zsync xvfb man-db
 ```
+
+> [!NOTE]
+> On **Debian Bookworm (`aarch64`)**, `qt6-svg-dev` may be provided as `libqt6svg6-dev`, and Meson `>= 1.3.0` can be run from a Python virtualenv or pure-Python tarball if the distro package is `1.0.x`. On 6 GB ARM64 SBCs, pass `-j 2` or `-j 3` to `meson compile -C builddir` to avoid memory pressure.
 
 > [!NOTE]
 > **`qtermwidget6` on Older Debian/Ubuntu Releases**: If `libqtermwidget6-dev` is not in your APT repositories, build `lxqt-build-tools` (`2.0.0`) and `qtermwidget` (`2.0.1`) from source with `-DCMAKE_INSTALL_PREFIX=/usr` (see `.github/workflows/release.yml` for exact commands).
@@ -331,7 +364,7 @@ See [Tutorials Walkthrough](Tutorials-Walkthrough) for line-by-line instructions
 
 | Option | Description |
 | :--- | :--- |
-| `-v`, `--version` | Prints `gridlock 0.15.1` to `stdout` and exits `0` before initializing Qt/GUI plugins. |
+| `-v`, `--version` | Prints `gridlock 0.16.0` to `stdout` and exits `0` before initializing Qt/GUI plugins. |
 | `--config-dir <path>` | Isolates `config.toml`, `plugins/`, and `init.lua` to `<path>` without reading or modifying `~/.config/gridlock`. |
 | `-h`, `--help` | Prints command-line usage options and exits `0`. |
 | `--help-all` | Prints GridLock options plus standard Qt6 command-line flags. |

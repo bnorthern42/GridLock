@@ -244,17 +244,17 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
                 hasOmpRuntime = gridlock::core::hpc::OmpdInspector::detectOpenMpRuntimeForTarget(binPath, livePid);
                 s_ompRuntimeCache.insert(ompKey, hasOmpRuntime);
             }
+            m_openMpInspectorWidget->setTargetProcessId(hasOmpRuntime ? livePid : 0);
             m_openMpInspectorWidget->updateFromDebuggerThreads(threads, stacksByTid, hasOmpRuntime);
         }
     });
 }
 
 void MainWindow::openOpenMpInspector() {
-    selectBottomToolGroup(QStringLiteral("MPI"));
-    if (m_bottomTabs && m_mpiDiagnosticsWidget) {
-        m_bottomTabs->setCurrentWidget(m_mpiDiagnosticsWidget);
-        m_mpiDiagnosticsWidget->showOpenMpInspector();
+    if (OpenMpInspectorWidget* omp = ensureOpenMpInspectorWidget()) {
+        activateBottomTab(omp);
     }
+    syncViewMenuCheckStates();
 }
 
 /** @brief Binds `GdbConsoleWidget` REPL dispatch, hardware data watchpoint triggers, and `WATCH` dock controls. */
@@ -291,7 +291,9 @@ void MainWindow::bindConsoleAndWatchpointRoutes() {
         }
     }
     if (!m_coordinator) return;
-    if (m_gdbConsoleWidget) connect(m_coordinator, &IBackendCoordinator::debuggerConsoleOutput, m_gdbConsoleWidget, &GdbConsoleWidget::appendDebuggerConsoleOutput);
+    if (m_gdbConsoleWidget) {
+        connect(m_coordinator, &IBackendCoordinator::debuggerConsoleOutput, m_gdbConsoleWidget, &GdbConsoleWidget::appendDebuggerConsoleOutput, Qt::UniqueConnection);
+    }
     connect(m_coordinator, &IBackendCoordinator::watchpointHit, this,
             [this](int rank, const QString& expr, const QString& oldVal, const QString& newVal) {
                 const QString summary = QStringLiteral("Hardware watchpoint '%1' hit: %2 -> %3").arg(expr, oldVal, newVal);

@@ -61,10 +61,12 @@
 #include "../../core/hpc/analysis/RegisterCatalog.hpp"
 #include "../views/mpi/ServerRackView.hpp"
 #include "../views/editor/SourceCodeView.hpp"
+#include "../widgets/mpi/CollectiveAlignmentWidget.hpp"
 #include "../widgets/mpi/DifferentialGrid.hpp"
 #include "../widgets/ExpressionEvaluatorWidget.hpp"
 #include "../widgets/console/HpcConsoleWidget.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
+#include "../views/mpi/MpiCartesianGridWidget.hpp"
 #include "../widgets/OpenMpInspectorWidget.hpp"
 #include "../widgets/explorer/ProjectExplorerWidget.hpp"
 #include "../widgets/ReferenceManualWidget.hpp"
@@ -146,6 +148,12 @@ void MainWindow::setEditorViewMode(EditorViewMode mode) {
 }
 
 void MainWindow::applyEditorViewModeInternal(EditorViewMode mode, bool preserveAutoAsmBackup) {
+  if (m_zenModeActive && mode != EditorViewMode::SourceOnly) {
+    // Keep pure SourceOnly layout while ZEN Editing Mode is active;
+    // update the saved view mode so exiting ZEN restores the requested layout.
+    m_zenSavedEditorViewMode = mode;
+    return;
+  }
   if (!preserveAutoAsmBackup) m_preAutoAsmViewMode.reset();
   recordCurrentSplitRatio();
 
@@ -165,11 +173,13 @@ void MainWindow::applyEditorViewModeInternal(EditorViewMode mode, bool preserveA
     setWorkspacePerspective(WorkspacePerspective::Source);
     if (m_editorTabManager) { m_editorTabManager->setMinimumWidth(120); m_editorTabManager->setVisible(true); }
     if (m_disassemblyView) { m_disassemblyView->setMinimumWidth(0); m_disassemblyView->hide(); }
+    if (m_disassemblyPlaceholder) { m_disassemblyPlaceholder->setMinimumWidth(0); m_disassemblyPlaceholder->hide(); }
     if (masterSplitter) {
       masterSplitter->setOrientation(Qt::Horizontal);
       masterSplitter->setSizes({(std::max)(masterSplitter->width(), 800), 0});
     }
     syncViewModeControls();
+    syncViewMenuCheckStates();
     return;
   }
 
@@ -177,6 +187,7 @@ void MainWindow::applyEditorViewModeInternal(EditorViewMode mode, bool preserveA
     m_disassemblySplitPinned = false;
     setWorkspacePerspective(WorkspacePerspective::Debug, /*forceCodeMode=*/true);
     syncViewModeControls();
+    syncViewMenuCheckStates();
     return;
   }
 
@@ -214,22 +225,23 @@ void MainWindow::applyEditorViewModeInternal(EditorViewMode mode, bool preserveA
     }
   }
   if (m_editorTabManager) m_editorTabManager->hide();
-  if (m_disassemblyView) {
-    m_disassemblyView->setMinimumWidth(120);
-    m_disassemblyView->setVisible(true);
-    if (mode == EditorViewMode::AsmCfgOnly) m_disassemblyView->setGraphMode(true);
-    else if (mode == EditorViewMode::DecompilerOnly) m_disassemblyView->setDecompilerMode(true);
-    else m_disassemblyView->setSplitGraphDecompilerMode(true);
+  if (DisassemblyView* dv = ensureDisassemblyView()) {
+    dv->setMinimumWidth(120);
+    dv->setVisible(true);
+    if (mode == EditorViewMode::AsmCfgOnly) dv->setGraphMode(true);
+    else if (mode == EditorViewMode::DecompilerOnly) dv->setDecompilerMode(true);
+    else dv->setSplitGraphDecompilerMode(true);
   }
   if (masterSplitter) {
     masterSplitter->setOrientation(Qt::Horizontal);
     masterSplitter->setSizes({0, (std::max)(masterSplitter->width(), 640)});
   }
-  if (m_memView) activateBottomTab(m_memView);
+  if (MemView* mv = ensureMemView()) activateBottomTab(mv);
   syncRankCountChrome();
   syncDisassemblyDecompilerVisibility(false);
   syncDockHeaderVisibility();
   syncViewModeControls();
+  syncViewMenuCheckStates();
 }
 
 void MainWindow::autoSurfaceAssemblyInspectionDocks() {
@@ -238,16 +250,16 @@ void MainWindow::autoSurfaceAssemblyInspectionDocks() {
     if (!isDockFloating(regsDock)) regsDock->setVisible(true);
     regsDock->raise();
   }
-  if (m_registerView) {
+  if (RegisterView* rv = ensureRegisterView()) {
     if (m_elfInspector && m_elfInspector->isValid() &&
-        m_registerView->detectedArchitecture() == core::hpc::CpuArch::Unknown) {
-      m_registerView->setTargetElfMachine(m_elfInspector->elfMachine());
+        rv->detectedArchitecture() == core::hpc::CpuArch::Unknown) {
+      rv->setTargetElfMachine(m_elfInspector->elfMachine());
     }
-    m_registerView->expandPrimaryCpuGroups();
+    rv->expandPrimaryCpuGroups();
   }
-  if (m_memView) {
-    activateBottomTab(m_memView);
-    if (!m_initialAsmMemSyncDone && !m_memView->hasPinnedWatchAddress()) {
+  if (MemView* mv = ensureMemView()) {
+    activateBottomTab(mv);
+    if (!m_initialAsmMemSyncDone && !mv->hasPinnedWatchAddress()) {
       bool spOk = false;
       const uint64_t spVal = m_registerView ? m_registerView->stackPointerValue(&spOk) : 0ULL;
       core::hpc::CpuArch arch = m_registerView ? m_registerView->effectiveArchitecture()
@@ -257,11 +269,11 @@ void MainWindow::autoSurfaceAssemblyInspectionDocks() {
       }
       const QString spExpr = core::hpc::RegisterCatalog::stackPointerRegisterName(arch);
       if (spOk && spVal != 0ULL) {
-        if (m_memView->syncStackPointerIfUnpinned(spVal, spExpr)) {
+        if (mv->syncStackPointerIfUnpinned(spVal, spExpr)) {
           m_initialAsmMemSyncDone = true;
         }
       } else if (m_debugSessionActive) {
-        if (m_memView->syncStackPointerIfUnpinned(0ULL, spExpr)) {
+        if (mv->syncStackPointerIfUnpinned(0ULL, spExpr)) {
           m_initialAsmMemSyncDone = true;
         }
       }
@@ -293,6 +305,7 @@ void MainWindow::handleStoppedFrameViewMode(bool asmStep, int rankId, uint64_t p
 
 /** @brief Switches workstation between Source, Debug, Binary, and MPI without force-redocking floating panels. */
 void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool forceCodeMode) {
+  if (m_zenModeActive) return;
   recordCurrentSplitRatio();
   auto* masterSplitter = findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"));
   auto* mainVertSplitter = findChild<QSplitter*>(QStringLiteral("MainVerticalSplitter"));
@@ -368,9 +381,9 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
       } else {
         m_editorViewMode = EditorViewMode::BinaryHex;
         if (m_editorTabManager) m_editorTabManager->setVisible(false);
-        if (m_disassemblyView) { m_disassemblyView->setMinimumWidth(120); m_disassemblyView->setVisible(true); m_disassemblyView->setSplitGraphDecompilerMode(true); }
+        if (DisassemblyView* dv = ensureDisassemblyView()) { dv->setMinimumWidth(120); dv->setVisible(true); dv->setSplitGraphDecompilerMode(true); }
         if (masterSplitter) { masterSplitter->setOrientation(Qt::Horizontal); masterSplitter->setSizes({0, (std::max)(width() - 360, 640)}); }
-        if (m_memView) activateBottomTab(m_memView);
+        if (MemView* mv = ensureMemView()) activateBottomTab(mv);
       }
       break;
     case WorkspacePerspective::Debug:
@@ -380,12 +393,13 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
       } else {
         m_editorViewMode = showDis ? EditorViewMode::SplitSourceAsm : EditorViewMode::SourceOnly;
         if (m_editorTabManager) { m_editorTabManager->setMinimumWidth(120); m_editorTabManager->setVisible(true); }
-        if (m_disassemblyView) {
-          m_disassemblyView->setMinimumWidth(showDis ? 120 : 0);
-          m_disassemblyView->setVisible(showDis);
+        DisassemblyView* dv = showDis ? ensureDisassemblyView() : m_disassemblyView;
+        if (dv) {
+          dv->setMinimumWidth(showDis ? 120 : 0);
+          dv->setVisible(showDis);
           if (!core::ConfigManager::instance().showDecompilerWithSource()) {
-            m_disassemblyView->setSplitGraphDecompilerMode(false);
-            m_disassemblyView->setGraphMode(false);
+            dv->setSplitGraphDecompilerMode(false);
+            dv->setGraphMode(false);
           }
         }
         if (masterSplitter) {
@@ -406,6 +420,7 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
         m_editorViewMode = EditorViewMode::SourceOnly;
         if (m_editorTabManager) { m_editorTabManager->setMinimumWidth(120); m_editorTabManager->setVisible(true); }
         if (m_disassemblyView) { m_disassemblyView->setMinimumWidth(0); m_disassemblyView->setVisible(false); }
+        if (m_disassemblyPlaceholder) { m_disassemblyPlaceholder->setMinimumWidth(0); m_disassemblyPlaceholder->setVisible(false); }
         if (masterSplitter) { masterSplitter->setOrientation(Qt::Horizontal); masterSplitter->setSizes({(std::max)(masterSplitter->width(), 1020), 0}); }
       }
       ensureMainVertInitialized();
@@ -416,6 +431,7 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
   syncRankCountChrome();
   syncDisassemblyDecompilerVisibility((perspective == WorkspacePerspective::Binary && !m_disassemblySplitPinned) || wasBin);
   syncDockHeaderVisibility();
+  syncViewMenuCheckStates();
 
   if (showDis && m_disassemblyView && !m_disassemblyView->isHidden()) {
     if (const auto it = m_latestStates.find(m_focusedRank); it != m_latestStates.end()) {
@@ -558,9 +574,31 @@ void MainWindow::syncRankCountChrome(int rankCount) {
   syncDockHeaderVisibility();
 }
 
+QString MainWindow::currentThemeStyleSignature() {
+  auto& tm = gridlock::core::ThemeManager::instance();
+  const bool reducedMotion = core::ConfigManager::instance().reducedMotion();
+  const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
+  const QString codeStack = gridlock::core::ThemeManager::codeFontCssStack();
+  const qreal uiPt = gridlock::core::ThemeManager::uiFont().pointSizeF();
+  const qreal codePt = gridlock::core::ThemeManager::codeFont().pointSizeF();
+  return QStringLiteral("%1|%2|%3|%4|%5|%6")
+      .arg(tm.activeThemeId(), uiStack, codeStack, QString::number(uiPt, 'g', 4), QString::number(codePt, 'g', 4))
+      .arg(reducedMotion ? 1 : 0);
+}
+
 /** @brief Propagates the active ThemeManager palette across all chrome toolbars, dock headers, and views. */
 void MainWindow::propagateThemeToAllWidgets() {
   auto& tm = gridlock::core::ThemeManager::instance();
+  const QString themeSig = currentThemeStyleSignature();
+  if (m_appliedThemeSignature == themeSig) {
+    return;
+  }
+  const bool skipConstructedChildReload =
+      m_appliedThemeSignature.isEmpty() && !m_constructedThemeSignature.isEmpty() &&
+      (m_constructedThemeSignature == themeSig);
+  m_appliedThemeSignature = themeSig;
+  setProperty("gl_applied_theme_sig", themeSig);
+
   const auto pal = tm.paletteForTheme(tm.activeThemeId());
   const bool isDark = pal.isDark;
   const bool reducedMotion = core::ConfigManager::instance().reducedMotion();
@@ -586,13 +624,6 @@ void MainWindow::propagateThemeToAllWidgets() {
   const qreal uiPt = gridlock::core::ThemeManager::uiFont().pointSizeF(), codePt = gridlock::core::ThemeManager::codeFont().pointSizeF();
   const QString uiPtStr = QString::number(uiPt, 'g', 4), codePtStr = QString::number(codePt, 'g', 4),
                 perspPtStr = QString::number((std::max)(8.5, uiPt - 1.0), 'g', 4);
-  const QString themeSig = QStringLiteral("%1|%2|%3|%4|%5|%6")
-                               .arg(tm.activeThemeId(), uiStack, codeStack, uiPtStr, codePtStr)
-                               .arg(reducedMotion ? 1 : 0);
-  if (property("gl_applied_theme_sig").toString() == themeSig) {
-    return;
-  }
-  setProperty("gl_applied_theme_sig", themeSig);
   const QFont uiMetricFont = gridlock::core::ThemeManager::uiFont();
   const QFontMetrics uiFm(uiMetricFont);
   const int tbBtnH = (std::max)(24, uiFm.height() + 8), tbFixedH = (std::max)(26, uiFm.height() + 10),
@@ -727,6 +758,7 @@ void MainWindow::propagateThemeToAllWidgets() {
                                         .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex));
   }
   refreshBottomRailIcons();
+  refreshDockPanelMenuIcons();
   if (auto* launchPanel = findChild<QWidget*>(QStringLiteral("toolbarLaunchOptionsPanel"))) {
     launchPanel->setStyleSheet(QStringLiteral(
         "QWidget#toolbarLaunchOptionsPanel, QWidget#toolbarLaunchOptionsPanel QLabel, "
@@ -808,31 +840,37 @@ void MainWindow::propagateThemeToAllWidgets() {
     tb->setUsesScrollButtons(true); tb->setElideMode(Qt::ElideNone); tb->setExpanding(false);
     if (tb->parentWidget() == this) tb->setStyleSheet(dockTabStyle);
   }
-  if (m_variablesDockWidget) m_variablesDockWidget->reloadStyle();
-  if (m_callStackDockWidget) m_callStackDockWidget->reloadStyle();
-  if (m_breakpointsDockWidget) m_breakpointsDockWidget->reloadStyle();
-  if (m_buildDiagnosticsDock) m_buildDiagnosticsDock->reloadStyle();
-  if (m_findInFilesDock) m_findInFilesDock->reloadStyle();
-  if (m_memView) m_memView->reloadStyle();
-  if (m_differentialGrid) m_differentialGrid->reloadStyle();
-  if (m_serverRackView) m_serverRackView->reloadStyle();
-  if (m_disassemblyView) m_disassemblyView->reloadStyle();
-  if (m_editorTabManager) m_editorTabManager->rehighlightAllTabs();
-  else if (sourceCodeView()) sourceCodeView()->reloadStyle();
-  if (m_projectExplorerWidget) m_projectExplorerWidget->reloadStyle();
-  if (m_symbolsDockWidget) m_symbolsDockWidget->reloadStyle();
-  if (m_gdbConsoleWidget) m_gdbConsoleWidget->reloadStyle();
-  if (m_expressionEvaluatorWidget) m_expressionEvaluatorWidget->reloadStyle();
-  if (m_mpiDiagnosticsWidget) m_mpiDiagnosticsWidget->reloadStyle();
-  if (m_openMpInspectorWidget) m_openMpInspectorWidget->reloadStyle();
-  if (m_referenceManualWidget) m_referenceManualWidget->reloadStyle();
-  if (m_terminalDock) m_terminalDock->reloadStyle();
-  if (m_spackManager) {
-    m_spackManager->setStyleSheet(QStringLiteral(
-        "#HpcConsoleDock { background-color: %1; font-family: %5; } #HpcConsoleDock QLabel { color: %2; font-family: %5; font-size: %7pt; font-weight: 700; padding: 0px 4px; }"
-        "#HpcConsoleDock QTableWidget { background-color: %3; alternate-background-color: %1; color: %2; border: none; border-top: 1px solid %4; border-bottom: 1px solid %4; font-family: %5; font-size: %7pt; padding: 2px 4px; }"
-        "#HpcConsoleDock QTextBrowser, #HpcConsoleDock QPlainTextEdit { background-color: %3; alternate-background-color: %1; color: %2; border: none; border-top: 1px solid %4; border-bottom: 1px solid %4; font-family: %6; font-size: %8pt; padding: 2px 4px; }")
-                                      .arg(pal.headerHex, pal.textHex, pal.canvasHex, pal.borderHex, uiStack, codeStack, uiPtStr, codePtStr));
+  if (m_watchCommCombo) m_watchCommCombo->setMinimumHeight(bottomCtrlMinH);
+  if (m_serverRackCommCombo) m_serverRackCommCombo->setMinimumHeight(bottomCtrlMinH);
+  if (!skipConstructedChildReload) {
+    if (m_variablesDockWidget) m_variablesDockWidget->reloadStyle();
+    if (m_callStackDockWidget) m_callStackDockWidget->reloadStyle();
+    if (m_breakpointsDockWidget) m_breakpointsDockWidget->reloadStyle();
+    if (m_buildDiagnosticsDock) m_buildDiagnosticsDock->reloadStyle();
+    if (m_findInFilesDock) m_findInFilesDock->reloadStyle();
+    if (m_memView) m_memView->reloadStyle();
+    if (m_differentialGrid) m_differentialGrid->reloadStyle();
+    if (m_serverRackView) m_serverRackView->reloadStyle();
+    if (m_serverRackCartGrid) m_serverRackCartGrid->reloadStyle();
+    if (m_rackCollectiveWidget) m_rackCollectiveWidget->reloadStyle();
+    if (m_disassemblyView) m_disassemblyView->reloadStyle();
+    if (m_editorTabManager) m_editorTabManager->rehighlightAllTabs();
+    else if (sourceCodeView()) sourceCodeView()->reloadStyle();
+    if (m_projectExplorerWidget) m_projectExplorerWidget->reloadStyle();
+    if (m_symbolsDockWidget) m_symbolsDockWidget->reloadStyle();
+    if (m_gdbConsoleWidget) m_gdbConsoleWidget->reloadStyle();
+    if (m_expressionEvaluatorWidget) m_expressionEvaluatorWidget->reloadStyle();
+    if (m_mpiDiagnosticsWidget) m_mpiDiagnosticsWidget->reloadStyle();
+    if (m_openMpInspectorWidget) m_openMpInspectorWidget->reloadStyle();
+    if (m_referenceManualWidget) m_referenceManualWidget->reloadStyle();
+    if (m_terminalDock) m_terminalDock->reloadStyle();
+    if (m_spackManager) {
+      m_spackManager->setStyleSheet(QStringLiteral(
+          "#HpcConsoleDock { background-color: %1; font-family: %5; } #HpcConsoleDock QLabel { color: %2; font-family: %5; font-size: %7pt; font-weight: 700; padding: 0px 4px; }"
+          "#HpcConsoleDock QTableWidget { background-color: %3; alternate-background-color: %1; color: %2; border: none; border-top: 1px solid %4; border-bottom: 1px solid %4; font-family: %5; font-size: %7pt; padding: 2px 4px; }"
+          "#HpcConsoleDock QTextBrowser, #HpcConsoleDock QPlainTextEdit { background-color: %3; alternate-background-color: %1; color: %2; border: none; border-top: 1px solid %4; border-bottom: 1px solid %4; font-family: %6; font-size: %8pt; padding: 2px 4px; }")
+                                        .arg(pal.headerHex, pal.textHex, pal.canvasHex, pal.borderHex, uiStack, codeStack, uiPtStr, codePtStr));
+    }
   }
   if (m_statusGitBranchLabel) {
     const QColor infoFg = isDark ? QColor(pal.infoHex).lighter(108) : QColor(pal.infoHex).darker(125);

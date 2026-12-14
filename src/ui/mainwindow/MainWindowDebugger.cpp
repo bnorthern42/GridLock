@@ -23,6 +23,7 @@
 #include <QMenuBar>
 #include <QPointer>
 #include <QRegularExpression>
+#include <QScopedValueRollback>
 #include <QSet>
 #include <QSpinBox>
 #include <QTableWidget>
@@ -132,9 +133,9 @@ void MainWindow::bindSourceCodeViewSignals(SourceCodeView* sv) {
     connect(sv, &SourceCodeView::breakpointEnabledToggled, this, [this](const QString& f, int ln, bool en) {
         const QString absPath = QFileInfo(f).absoluteFilePath();
         m_breakpointRankMeta[absPath][ln].enabled = en;
-        persistBreakpointMetadataToConfig();
+        if (!m_restoringEventPoints) persistBreakpointMetadataToConfig();
         if (m_coordinator) m_coordinator->setBreakpointEnabled(f, ln, en);
-        refreshBreakpointsDock();
+        if (!m_restoringEventPoints) refreshBreakpointsDock();
     });
     connect(sv, &SourceCodeView::temporaryBreakpointInserted, this, [this](const QString& f, int ln, const QString& c, int rf) {
         wireTemporaryBreakpointHit();
@@ -149,9 +150,9 @@ void MainWindow::bindSourceCodeViewSignals(SourceCodeView* sv) {
         const QString absPath = QFileInfo(f).absoluteFilePath();
         auto& meta = m_breakpointRankMeta[absPath][ln];
         meta.ignoreCount = (std::max)(0, ign); meta.logMessage = logMsg;
-        persistBreakpointMetadataToConfig();
+        if (!m_restoringEventPoints) persistBreakpointMetadataToConfig();
         if (m_coordinator) m_coordinator->configureBreakpointOptions(f, ln, ign, logMsg);
-        refreshBreakpointsDock();
+        if (!m_restoringEventPoints) refreshBreakpointsDock();
     });
     if (!sv->property("gridlockSourceSyncBound").toBool()) {
         sv->setProperty("gridlockSourceSyncBound", true);
@@ -276,6 +277,8 @@ void MainWindow::rebuildDynamicSourceLineMap() {
         connect(m_disassemblyView, &DisassemblyView::nextInstructionRequested, this, &MainWindow::nextInstructionWorkflow);
         connect(m_disassemblyView, &DisassemblyView::runToAddressRequested, this, &MainWindow::runToAddressWorkflow);
         connect(m_disassemblyView, &DisassemblyView::jumpToAddressRequested, this, [this](uint64_t a) { jumpToAddressWorkflow(a); });
+        connect(m_disassemblyView, &DisassemblyView::addressBreakpointToggled,
+                this, &MainWindow::onDisassemblyAddressBreakpointToggled);
     }
     wireTemporaryBreakpointHit();
     if (m_editorTabManager) {
@@ -726,9 +729,9 @@ bool MainWindow::onSubmitSlurmJob(const QString& explicitBinaryPath) {
     }
 
     selectBottomToolGroup(QStringLiteral("Docs"));
-    if (m_spackManager && m_bottomTabs) {
-        m_bottomTabs->setCurrentWidget(m_spackManager);
-        if (auto* hpcCon = dynamic_cast<HpcConsoleWidget*>(m_spackManager)) hpcCon->setViewMode(QStringLiteral("Raw"));
+    if (SpackManager* hpcDock = ensureHpcConsoleWidget(); hpcDock && m_bottomTabs) {
+        m_bottomTabs->setCurrentWidget(hpcDock);
+        if (auto* hpcCon = dynamic_cast<HpcConsoleWidget*>(hpcDock)) hpcCon->setViewMode(QStringLiteral("Raw"));
     }
 
     if (!isUsableBinary(binPath)) {
@@ -764,6 +767,7 @@ bool MainWindow::onSubmitSlurmJob(const QString& explicitBinaryPath) {
 }
 
 void MainWindow::persistBreakpointMetadataToConfig(const QString& targetBinary) const {
+    if (m_restoringEventPoints) return;
     QList<gridlock::core::BreakpointConfig> configs;
     QSet<QString> seenKeys;
     for (auto fit = m_persistentBreakpoints.constBegin(); fit != m_persistentBreakpoints.constEnd(); ++fit) {
@@ -789,6 +793,7 @@ void MainWindow::persistBreakpointMetadataToConfig(const QString& targetBinary) 
 }
 
 void MainWindow::loadBreakpointMetadataFromConfig(const QString& targetBinary) {
+    QScopedValueRollback<bool> restoreGuard(m_restoringEventPoints, true);
     m_persistentBreakpoints.clear();
     m_breakpointRankMeta.clear();
     gridlock::core::BreakpointManager::instance().loadFromConfig(targetBinary);
@@ -818,9 +823,25 @@ void MainWindow::loadBreakpointMetadataFromConfig(const QString& targetBinary) {
             const QFileInfo sfi(sv->currentFile());
             const QString absPath = sfi.absoluteFilePath();
             const QString canonPath = sfi.canonicalFilePath().isEmpty() ? absPath : sfi.canonicalFilePath();
-            if (m_persistentBreakpoints.contains(absPath)) sv->setBreakpoints(m_persistentBreakpoints.value(absPath));
-            else if (m_persistentBreakpoints.contains(canonPath)) sv->setBreakpoints(m_persistentBreakpoints.value(canonPath));
-            syncTabBreakpointMetadata(sv);
+            const QSet<int> lineBps = m_persistentBreakpoints.contains(absPath)
+                                          ? m_persistentBreakpoints.value(absPath)
+                                          : m_persistentBreakpoints.value(canonPath);
+            const auto& stored = m_breakpointRankMeta.contains(canonPath)
+                                     ? m_breakpointRankMeta[canonPath]
+                                     : m_breakpointRankMeta.value(absPath);
+            if (!stored.isEmpty() || !lineBps.isEmpty()) {
+                QHash<int, SourceCodeView::BreakpointVisualInfo> mergedMeta;
+                for (int ln : lineBps) {
+                    if (ln > 0) mergedMeta.insert(ln, SourceCodeView::BreakpointVisualInfo{-1, QString(), 0, QString(), true});
+                }
+                for (auto it = stored.constBegin(); it != stored.constEnd(); ++it) {
+                    mergedMeta.insert(it.key(), SourceCodeView::BreakpointVisualInfo{
+                                                    it.value().rankFilter, it.value().condition,
+                                                    it.value().ignoreCount, it.value().logMessage,
+                                                    it.value().enabled});
+                }
+                sv->syncBreakpointMetadata(mergedMeta);
+            }
         }
     }
     refreshBreakpointsDock();

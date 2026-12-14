@@ -10,14 +10,20 @@
 #include <QAction>
 #include <QApplication>
 #include <QDir>
+#include <QFile>
+#include <QLineEdit>
 #include <QMenu>
 #include <QPointer>
+#include <QScopeGuard>
+#include <QStandardPaths>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QToolButton>
 
+#include "core/managers/ConfigManager.hpp"
 #include "core/managers/ThemeManager.hpp"
+#include "ui/dialogs/preferences/PreferencesDialog.hpp"
 #include "ui/docks/TerminalDockWidget.hpp"
 #include "ui/docks/TerminalSessionContainer.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
@@ -30,7 +36,7 @@ void TestMainWindowUI::testMultiTabTerminalCreateSwitchRenameAndClose() {
   mw.show();
   QApplication::processEvents();
 
-  auto* container = mw.findChild<gridlock::ui::TerminalSessionContainer*>();
+  auto* container = mw.terminalSessionContainer();
   QVERIFY2(container != nullptr, "MainWindow must host a TerminalSessionContainer in the Terminal dock");
   auto* tabWidget = container->findChild<QTabWidget*>(QStringLiteral("terminalTabWidget"));
   auto* newTabBtn = container->findChild<QToolButton*>(QStringLiteral("terminalNewTabBtn"));
@@ -152,4 +158,73 @@ void TestMainWindowUI::testMultiTabTerminalCreateSwitchRenameAndClose() {
 
   tm.applyTheme(origTheme, false);
   standaloneContainer.reloadStyle();
+
+  // 7. Terminal shell preference persistence across simulated restart (zsh and /usr/bin/zsh).
+  {
+    QTemporaryDir isoCfgDir;
+    QVERIFY(isoCfgDir.isValid());
+    const bool hadPrevCfg = qEnvironmentVariableIsSet("GRIDLOCK_TEST_CONFIG_DIR");
+    const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", isoCfgDir.path().toUtf8());
+    auto restoreCfg = qScopeGuard([hadPrevCfg, prevCfg]() {
+      if (hadPrevCfg) qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg);
+      else qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+      gridlock::core::ConfigManager::instance().loadConfig();
+    });
+
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    cfg.loadConfig();
+
+    const QString systemZsh = QStandardPaths::findExecutable(QStringLiteral("zsh"));
+    const QStringList shellCases = {QStringLiteral("zsh"), QStringLiteral("/usr/bin/zsh")};
+    for (const QString& targetShell : shellCases) {
+      {
+        gridlock::ui::PreferencesDialog prefs;
+        auto* shellEdit = prefs.findChild<QLineEdit*>(QStringLiteral("terminalShellPathEdit"));
+        QVERIFY(shellEdit != nullptr);
+        shellEdit->setText(targetShell);
+        prefs.apply();
+      }
+
+      // Simulate restart by reloading ConfigManager from disk into a fresh PreferencesDialog
+      // and a fresh TerminalSessionContainer.
+      cfg.loadConfig();
+      QCOMPARE(cfg.terminalSettings().shellPath, targetShell);
+
+      {
+        gridlock::ui::PreferencesDialog reopened;
+        auto* shellEdit = reopened.findChild<QLineEdit*>(QStringLiteral("terminalShellPathEdit"));
+        QVERIFY(shellEdit != nullptr);
+        QCOMPARE(shellEdit->text(), targetShell);
+      }
+
+      gridlock::ui::TerminalSessionContainer reloadedTerm;
+      if (!systemZsh.isEmpty()) {
+        QVERIFY2(reloadedTerm.shellProgram().endsWith(QStringLiteral("/zsh")),
+                 qPrintable(QStringLiteral("Expected resolved zsh shell for '%1', got '%2'")
+                                .arg(targetShell, reloadedTerm.shellProgram())));
+        QVERIFY2(reloadedTerm.shellProgram() != QStringLiteral("/bin/sh"),
+                 "Configured zsh shell must never fall back to /bin/sh");
+      }
+      reloadedTerm.shutdownTerminalSession();
+    }
+
+    // When zsh is installed on the host, verify TerminalSessionContainer actually spawns a live zsh PTY.
+    if (!systemZsh.isEmpty()) {
+      cfg.saveTerminalSettings({QStringLiteral("zsh"), QStringLiteral("Monospace"), 11});
+      cfg.loadConfig();
+      gridlock::ui::TerminalSessionContainer liveZshTerm;
+      liveZshTerm.ensureShellStarted();
+      QApplication::processEvents();
+      const int pid = liveZshTerm.shellPid();
+      if (pid > 0) {
+        QFile commFile(QStringLiteral("/proc/%1/comm").arg(pid));
+        if (commFile.open(QIODevice::ReadOnly)) {
+          const QString comm = QString::fromUtf8(commFile.readAll()).trimmed();
+          QCOMPARE(comm, QStringLiteral("zsh"));
+        }
+      }
+      liveZshTerm.shutdownTerminalSession();
+    }
+  }
 }

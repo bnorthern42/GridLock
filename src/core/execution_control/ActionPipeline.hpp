@@ -123,6 +123,10 @@ class ActionPipeline : public QObject {
   void setCheckpointManager(CheckpointManager* mgr) noexcept { m_checkpointManager = mgr; }
   /// @brief Returns the currently bound `CheckpointManager`, or null.
   [[nodiscard]] CheckpointManager* checkpointManager() const noexcept { return m_checkpointManager; }
+  /// @brief When true, allows potentially side-effecting expressions in `ExecuteLua` argument bindings.
+  bool allowLuaArgSideEffects = false;
+  /// @brief Per-expression evaluation timeout in milliseconds for `ExecuteLua` argument bindings.
+  int luaArgEvalTimeoutMs = 500;
   /// @brief Installs custom side-effect execution callbacks.
   void setHooks(ActionExecutionHooks hooks) { m_hooks = std::move(hooks); }
 

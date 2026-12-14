@@ -691,6 +691,120 @@ class TestExecutionControlCore : public QObject {
     QVERIFY(observedDepOnAdd != 100);
     QVERIFY(reg.contains(observedDepOnAdd));
   }
+
+  void testExecuteLuaArgsTomlRoundTripAndHitTimeEvaluation() {
+    // 1. Parse & format argument specs including Fortran subscripts and quoted commas.
+    const QVector<LuaArgSpec> parsed = LuaArgSpec::parseArgList(
+        QStringLiteral(R"(u_val=u(1, 5), err=residual, ptr=&buf[0], tag="step,check", threshold=1e-6, i, 42)"));
+    QCOMPARE(parsed.size(), 7);
+    QCOMPARE(parsed[0].name, QStringLiteral("u_val"));
+    QCOMPARE(parsed[0].expression, QStringLiteral("u(1, 5)"));
+    QCOMPARE(parsed[1].name, QStringLiteral("err"));
+    QCOMPARE(parsed[1].expression, QStringLiteral("residual"));
+    QCOMPARE(parsed[2].name, QStringLiteral("ptr"));
+    QCOMPARE(parsed[2].expression, QStringLiteral("&buf[0]"));
+    QCOMPARE(parsed[3].name, QStringLiteral("tag"));
+    QCOMPARE(parsed[3].expression, QStringLiteral("\"step,check\""));
+    QCOMPARE(parsed[4].name, QStringLiteral("threshold"));
+    QCOMPARE(parsed[4].expression, QStringLiteral("1e-6"));
+    QCOMPARE(parsed[5].name, QString());
+    QCOMPARE(parsed[5].expression, QStringLiteral("i"));
+    QCOMPARE(parsed[6].name, QString());
+    QCOMPARE(parsed[6].expression, QStringLiteral("42"));
+
+    // 2. TOML & JSON round-trip persistence of ExecuteLua lua_args.
+    EventPointRegistry srcReg;
+    EventPointSpec bp = makeSampleSpec(EventPointType::SourceBreakpoint, QStringLiteral("solver.cpp:88"));
+    bp.file = QStringLiteral("solver.cpp");
+    bp.line = 88;
+    bp.symbol = QStringLiteral("compute_step");
+    bp.actions = {EventAction::executeLua(
+        QStringLiteral(
+            "local p1, p2 = ...\n"
+            "assert(ctx.rank == 3)\n"
+            "assert(ctx.hit_count == 1)\n"
+            "assert(ctx.file == 'solver.cpp' and ctx.line == 88 and ctx['function'] == 'compute_step')\n"
+            "assert(args.u_val == 3.25 and ctx.args.u_val == 3.25)\n"
+            "assert(args.tag == 'step,check')\n"
+            "assert(args.ptr == '0x7fff1234')\n"
+            "assert(args.flag == true)\n"
+            "assert(type(args.bad) == 'table' and args.bad.error ~= nil)\n"
+            "assert(type(args.mut) == 'table' and string.find(args.mut.error, 'Read%-only') ~= nil)\n"
+            "assert(p1 == 7 and p2 == 42 and arg[1] == 7 and arg[2] == 42)\n"
+            "print(string.format('R%d u=%.2f p1=%d', ctx.rank, args.u_val, p1))\n"
+            "return 'lua-return-ok'"),
+        {
+            LuaArgSpec{QStringLiteral("u_val"), QStringLiteral("u(1, 5)")},
+            LuaArgSpec{QStringLiteral("tag"), QStringLiteral("\"step,check\"")},
+            LuaArgSpec{QStringLiteral("ptr"), QStringLiteral("&buf[0]")},
+            LuaArgSpec{QStringLiteral("flag"), QStringLiteral("is_converged")},
+            LuaArgSpec{QStringLiteral("bad"), QStringLiteral("missing_sym")},
+            LuaArgSpec{QStringLiteral("mut"), QStringLiteral("x = 99")},
+            LuaArgSpec{QString(), QStringLiteral("i")},
+            LuaArgSpec{QString(), QStringLiteral("42")},
+        })};
+    const uint64_t srcId = srcReg.addEventPoint(bp);
+    QVERIFY(srcId > 0);
+
+    const QString tomlText = srcReg.exportToToml(QStringLiteral("lua_args_test"));
+    QVERIFY(tomlText.contains(QStringLiteral("lua_args")));
+    EventPointRegistry dstReg;
+    QString err;
+    QVERIFY2(dstReg.importFromToml(tomlText, /*replaceExisting=*/true, &err), qPrintable(err));
+    QCOMPARE(dstReg.allEventPoints().size(), 1);
+    const EventPointSpec restored = dstReg.allEventPoints().front();
+    QCOMPARE(restored.actions.size(), 1);
+    QCOMPARE(restored.actions.front().luaArgs.size(), 8);
+    QCOMPARE(restored.actions.front().luaArgs[0].name, QStringLiteral("u_val"));
+    QCOMPARE(restored.actions.front().luaArgs[0].expression, QStringLiteral("u(1, 5)"));
+    QCOMPARE(restored.actions.front().luaArgs[6].name, QString());
+    QCOMPARE(restored.actions.front().luaArgs[6].expression, QStringLiteral("i"));
+
+    // 3. Execute on hit with mock expression evaluator and verify ctx, args, ..., type coercion & print capture.
+#if defined(GRIDLOCK_HAS_LUA) && GRIDLOCK_HAS_LUA
+    ActionPipeline pipeline(&dstReg);
+    QStringList loggedLines;
+    ActionExecutionHooks hooks;
+    hooks.evaluateExpression = [](int /*rank*/, const QString& expr) -> QString {
+      if (expr == QStringLiteral("u(1, 5)")) return QStringLiteral("3.25");
+      if (expr == QStringLiteral("&buf[0]")) return QStringLiteral("(double *) 0x7fff1234");
+      if (expr == QStringLiteral("is_converged")) return QStringLiteral(".TRUE.");
+      if (expr == QStringLiteral("i")) return QStringLiteral("7");
+      return QStringLiteral("No symbol \"%1\" in current context.").arg(expr);
+    };
+    hooks.logMessage = [&](int /*rank*/, const QString& /*target*/, const QString& msg) {
+      loggedLines.append(msg);
+    };
+    pipeline.setHooks(std::move(hooks));
+
+    SessionRuntimeContext rt;
+    rt.backend = DebuggerBackendKind::GdbMi3;
+    TriggerContext tCtx{3, 2, {}};
+    tCtx.file = QStringLiteral("solver.cpp");
+    tCtx.line = 88;
+    tCtx.function = QStringLiteral("compute_step");
+
+    const ActionPipelineResult res = pipeline.processHit(restored.id, tCtx, rt);
+    QVERIFY2(res.fired, "Expected EventPoint to fire");
+    QVERIFY2(res.executedActions.contains(EventActionKind::ExecuteLua),
+             qPrintable(res.historyRecord.warnings.join(QStringLiteral("; "))));
+    QCOMPARE(res.historyRecord.luaOutputLines.size(), 2);
+    QCOMPARE(res.historyRecord.luaOutputLines[0], QStringLiteral("R3 u=3.25 p1=7"));
+    QCOMPARE(res.historyRecord.luaOutputLines[1], QStringLiteral("lua-return-ok"));
+    QVERIFY(!loggedLines.isEmpty());
+    QVERIFY(loggedLines.front().contains(QStringLiteral("R3 u=3.25 p1=7")));
+
+    // 4. Watchdog aborts infinite loop even when arguments are supplied.
+    EventPointSpec loopBp = makeSampleSpec(EventPointType::SourceBreakpoint, QStringLiteral("loop.cpp:10"));
+    loopBp.actions = {EventAction::executeLua(
+        QStringLiteral("while true do local _ = args.x end"),
+        {LuaArgSpec{QStringLiteral("x"), QStringLiteral("1")}})};
+    const uint64_t loopId = dstReg.addEventPoint(loopBp);
+    const ActionPipelineResult loopRes = pipeline.processHit(loopId, TriggerContext{0, 1, {}}, rt);
+    QVERIFY(!loopRes.executedActions.contains(EventActionKind::ExecuteLua));
+    QVERIFY(!loopRes.historyRecord.warnings.isEmpty());
+#endif
+  }
 };
 
 QTEST_MAIN(TestExecutionControlCore)

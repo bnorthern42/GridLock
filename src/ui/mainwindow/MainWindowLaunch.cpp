@@ -23,6 +23,7 @@
 
 #include "../../core/hpc/analysis/DeadlockAnalyzer.hpp"
 #include "../../core/hpc/analysis/MpiQueueAnalyzer.hpp"
+#include "../../core/mpi/MpiDeterministicReplay.hpp"
 #include "../../core/hpc/dap/DapCoordinator.hpp"
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../core/hpc/gdb/MpiLauncherCommandBuilder.hpp"
@@ -37,8 +38,13 @@
 #include "../views/disassembly/DisassemblyView.hpp"
 #include "../views/editor/SourceCodeView.hpp"
 #include "../views/memory/MemView.hpp"
+#include "../../core/mpi/MpiCommunicatorRegistry.hpp"
+#include "../views/mpi/MpiCartesianGridWidget.hpp"
 #include "../views/mpi/ServerRackView.hpp"
+#include "../widgets/mpi/DifferentialGrid.hpp"
+#include "../docks/CallStackDockWidget.hpp"
 #include "../widgets/console/GdbConsoleWidget.hpp"
+#include "../widgets/mpi/CollectiveAlignmentWidget.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
 #include "../widgets/mpi/MpiMessageQueueWidget.hpp"
 
@@ -247,12 +253,19 @@ bool MainWindow::runTargetWithoutDebuggerWorkflow() {
     const auto envMap = gridlock::core::LaunchConfigManager::parseEnvironmentLines(
         QString::fromStdString(ps.environmentVariables));
     for (auto it = envMap.constBegin(); it != envMap.constEnd(); ++it) env.insert(it.key(), it.value());
-    if (ps.enablePmpiQueueSidecar) {
+    const auto replayMode = gridlock::core::mpi::MpiDeterministicReplay::modeFromString(ps.mpiReplayMode);
+    const bool needPmpi = ps.enablePmpiQueueSidecar || replayMode != gridlock::core::mpi::MpiReplayMode::Off;
+    if (needPmpi) {
         const QString pmpiSo = gridlock::core::MpiQueueAnalyzer::resolvePmpiLibraryPath();
         if (!pmpiSo.isEmpty()) {
             const QString prevPreload = env.value(QStringLiteral("LD_PRELOAD")).trimmed();
             env.insert(QStringLiteral("LD_PRELOAD"),
                        prevPreload.isEmpty() ? pmpiSo : (prevPreload + QLatin1Char(':') + pmpiSo));
+        }
+        const auto replayEnv = gridlock::core::mpi::MpiDeterministicReplay::buildPmpiEnvironment(
+            replayMode, gridlock::core::ConfigManager::instance().workspacePath());
+        for (auto it = replayEnv.constBegin(); it != replayEnv.constEnd(); ++it) {
+            env.insert(it.key(), it.value());
         }
     }
     proc->setProcessEnvironment(env);
@@ -460,6 +473,13 @@ void MainWindow::teardownMpiQueueRoutes() {
         delete m_queueAnalyzer;
         m_queueAnalyzer = nullptr;
     }
+    if (!m_isShuttingDown && !m_isClosing) {
+        if (m_commRegistry) m_commRegistry->reset(0);
+        if (m_rackCollectiveWidget) {
+            m_rackCollectiveWidget->clearMatrix();
+            m_rackCollectiveWidget->setVisible(false);
+        }
+    }
 }
 
 void MainWindow::bindMpiQueueRoutes() {
@@ -473,8 +493,32 @@ void MainWindow::bindMpiQueueRoutes() {
     const QPointer<MainWindow> self(this);
     connect(m_queueAnalyzer, &gridlock::core::MpiQueueAnalyzer::queuesUpdated, this, [self]() {
         if (!self || self->m_isShuttingDown || self->m_isClosing || !self->m_queueAnalyzer) return;
+        const auto snap = self->m_queueAnalyzer->snapshot();
         if (self->m_mpiDiagnosticsWidget && self->m_mpiDiagnosticsWidget->messageQueueWidget()) {
-            self->m_mpiDiagnosticsWidget->messageQueueWidget()->updateSnapshot(self->m_queueAnalyzer->snapshot());
+            self->m_mpiDiagnosticsWidget->messageQueueWidget()->updateSnapshot(snap);
+        }
+        if (self->m_mpiDiagnosticsWidget && self->m_mpiDiagnosticsWidget->collectiveAlignmentWidget()) {
+            self->m_mpiDiagnosticsWidget->collectiveAlignmentWidget()->updateSemanticValidation(
+                snap.collectiveFindings, snap.lateRank);
+        }
+        if (self->m_mpiDiagnosticsWidget) {
+            self->m_mpiDiagnosticsWidget->updateRmaReport(snap.rmaReport);
+        }
+        if (self->m_rackCollectiveWidget) {
+            self->m_rackCollectiveWidget->updateSemanticValidation(
+                snap.collectiveFindings, snap.lateRank);
+            self->m_rackCollectiveWidget->setVisible(
+                self->m_rackCollectiveWidget->groupRowCount() > 0 ||
+                self->m_rackCollectiveWidget->semanticFindingCount() > 0 ||
+                self->m_rackCollectiveWidget->lateRankId() >= 0);
+        }
+        const QString pmpiPrefix = self->m_queueAnalyzer->activeSharedMemoryPrefix();
+        if (self->m_commRegistry && !pmpiPrefix.isEmpty()) {
+            const int maxR = self->m_coordinator
+                                 ? (std::clamp)(self->m_coordinator->processCount(), 8,
+                                                gridlock::core::mpi::kMaxSingleHostMpiRanks)
+                                 : gridlock::core::mpi::kMaxSingleHostMpiRanks;
+            (void)self->m_commRegistry->ingestSharedMemorySession(pmpiPrefix, maxR);
         }
     });
     if (m_mpiDiagnosticsWidget && m_mpiDiagnosticsWidget->messageQueueWidget()) {
@@ -487,12 +531,91 @@ void MainWindow::bindMpiQueueRoutes() {
                     if (!file.isEmpty() && line > 0) (void)self->openFileAtLine(file, line);
                 });
     }
+    if (m_mpiDiagnosticsWidget) {
+        const auto curPs = gridlock::core::ConfigManager::instance().loadProjectSettings();
+        m_mpiDiagnosticsWidget->setReplayMode(
+            gridlock::core::mpi::MpiDeterministicReplay::modeFromString(curPs.mpiReplayMode));
+        QObject::disconnect(m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::replayModeChanged, this, nullptr);
+        connect(m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::replayModeChanged, this,
+                [self](gridlock::core::mpi::MpiReplayMode mode) {
+                    if (!self || self->m_isShuttingDown || self->m_isClosing) return;
+                    auto ps = gridlock::core::ConfigManager::instance().loadProjectSettings();
+                    ps.mpiReplayMode = gridlock::core::mpi::MpiDeterministicReplay::modeToString(mode);
+                    if (mode != gridlock::core::mpi::MpiReplayMode::Off) {
+                        ps.enablePmpiQueueSidecar = true;
+                    }
+                    gridlock::core::ConfigManager::instance().saveProjectSettings(ps);
+                });
+    }
     if (m_deadlockAnalyzer) {
         connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankFinalizingDetected, this,
                 [self](int rankId, const QString&, const QString&, int) {
                     if (self && self->m_queueAnalyzer) self->m_queueAnalyzer->markRankFinalizing(rankId);
                 });
     }
+}
+
+void MainWindow::syncCommunicatorViews() {
+    if (m_isShuttingDown || m_isClosing || !m_commRegistry) return;
+    const QVector<gridlock::core::mpi::MpiCommunicatorInfo> comms = m_commRegistry->communicators();
+
+    auto repopulateCombo = [&](QComboBox* combo) -> QString {
+        if (!combo) return QStringLiteral("MPI_COMM_WORLD");
+        const QSignalBlocker sb(combo);
+        const QString prev = combo->currentData().toString();
+        combo->clear();
+        bool hasWorld = false;
+        for (const auto& c : comms) {
+            if (c.id == QLatin1String("MPI_COMM_WORLD")) { hasWorld = true; break; }
+        }
+        if (!hasWorld) combo->addItem(tr("All (MPI_COMM_WORLD)"), QStringLiteral("MPI_COMM_WORLD"));
+        for (const auto& c : comms) combo->addItem(c.label, c.id);
+        const int idx = prev.isEmpty() ? 0 : combo->findData(prev);
+        combo->setCurrentIndex(idx >= 0 ? idx : 0);
+        return combo->currentData().toString();
+    };
+
+    const QString rackComm = repopulateCombo(m_serverRackCommCombo);
+    const QString watchComm = repopulateCombo(m_watchCommCombo);
+    applyServerRackCommunicatorFilter(rackComm);
+    applyWatchCommunicatorFilter(watchComm);
+    if (m_callStackDockWidget) {
+        m_callStackDockWidget->setCommunicators(comms);
+    }
+}
+
+void MainWindow::applyServerRackCommunicatorFilter(const QString& commId) {
+    const auto comm = (m_commRegistry && !commId.isEmpty())
+                          ? m_commRegistry->communicatorById(commId)
+                          : std::nullopt;
+    if (m_serverRackView) {
+        m_serverRackView->setCommunicatorFilter(comm);
+    }
+    if (m_serverRackCartGrid) {
+        if (comm.has_value() && comm->cart.isValid()) {
+            m_serverRackCartGrid->setCommunicator(comm);
+            if (m_serverRackView) {
+                m_serverRackCartGrid->setRankStateStrings(m_serverRackView->rankStateStrings());
+                m_serverRackCartGrid->setSelectedWorldRank(m_serverRackView->selectedRank());
+            }
+        } else {
+            m_serverRackCartGrid->setCommunicator(std::nullopt);
+        }
+    }
+}
+
+void MainWindow::applyWatchCommunicatorFilter(const QString& commId) {
+    if (!m_differentialGrid) return;
+    if (!m_commRegistry || commId.isEmpty() || commId == QLatin1String("MPI_COMM_WORLD")) {
+        m_differentialGrid->clearRankFilter();
+        return;
+    }
+    const auto comm = m_commRegistry->communicatorById(commId);
+    if (!comm.has_value()) {
+        m_differentialGrid->clearRankFilter();
+        return;
+    }
+    m_differentialGrid->setRankFilter(comm->worldRankSet(), comm->id);
 }
 
 }  // namespace gridlock::ui

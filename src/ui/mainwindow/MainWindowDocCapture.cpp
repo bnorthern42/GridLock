@@ -49,6 +49,7 @@
 #include "../../core/hpc/analysis/MpiQueueAnalyzer.hpp"
 #include "../../core/hpc/dwarf/DwarfStructLayoutAnalyzer.hpp"
 #include "../../core/hpc/openmp/OmpdInspector.hpp"
+#include "../../core/mpi/MpiCommunicatorRegistry.hpp"
 #include "../../core/lsp/ClangdLspClient.hpp"
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
@@ -413,7 +414,7 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
       epDlg.setTargetInputText(QStringLiteral("tutorial/deadlock_ring.cpp:34"));
       epDlg.setConditionText(QStringLiteral("rank == 0 && iter > 10"));
       epDlg.adjustSize();
-      epDlg.resize(std::max(760, epDlg.width()), epDlg.height());
+      epDlg.resize((std::max)(760, epDlg.width()), epDlg.height());
       epDlg.show();
       QApplication::processEvents();
       if (!frameStandaloneDialogHiDpi(epDlg.grab(), canvasBg, accent, isDark, 1520)
@@ -605,9 +606,35 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
       m_serverRackView->setStateFilter(QStringLiteral("all"));
       m_serverRackView->updateRanks(demoStates);
       m_serverRackView->selectRank(0);
+      if (m_commRegistry) {
+        m_commRegistry->reset(8);
+        gridlock::core::mpi::MpiCommunicatorInfo split0;
+        split0.op = gridlock::core::mpi::MpiCommCreationOp::Split;
+        split0.color = 0;
+        split0.worldRanks = {0, 1, 2, 3};
+        split0.label = QStringLiteral("Split[c=0] (4)");
+        m_commRegistry->registerCommunicator(split0);
+
+        gridlock::core::mpi::MpiCommunicatorInfo cart;
+        cart.op = gridlock::core::mpi::MpiCommCreationOp::CartCreate;
+        cart.worldRanks = {0, 1, 2, 3, 4, 5, 6, 7};
+        cart.cart.ndims = 2;
+        cart.cart.dims = {2, 4};
+        cart.cart.periods = {true, false};
+        cart.label = QStringLiteral("Cart 2x4 (8)");
+        const QString cartId = m_commRegistry->registerCommunicator(cart);
+        if (m_serverRackCommCombo) {
+          const int cIdx = m_serverRackCommCombo->findData(cartId);
+          if (cIdx >= 0) m_serverRackCommCombo->setCurrentIndex(cIdx);
+        }
+        applyServerRackCommunicatorFilter(cartId);
+      }
+      QApplication::processEvents();
       QWidget* rackTarget = findChild<QDockWidget*>(QStringLiteral("ServerRackDock"));
       if (!saveSpotlight(QStringLiteral("server_rack_view_overview"), rackTarget ? rackTarget : static_cast<QWidget*>(m_serverRackView), 6)) return false;
 
+      if (m_serverRackCommCombo) m_serverRackCommCombo->setCurrentIndex(0);
+      applyServerRackCommunicatorFilter(QStringLiteral("MPI_COMM_WORLD"));
       if (auto* dBtn = findChild<QToolButton*>(QStringLiteral("serverRackFilterDeadlockBtn"))) dBtn->setChecked(true);
       m_serverRackView->setStateFilter(QStringLiteral("deadlock"));
       m_serverRackView->selectRank(2);
@@ -631,6 +658,7 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
       }
       if (auto* aBtn = findChild<QToolButton*>(QStringLiteral("serverRackFilterAllBtn"))) aBtn->setChecked(true);
       m_serverRackView->setStateFilter(QStringLiteral("all"));
+      if (m_commRegistry) m_commRegistry->reset(0);
     }
 
     // Preferences (SLURM Auto-Detect + Toolbar Layout) & Search Everywhere (Overlay + Regex Filters).

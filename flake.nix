@@ -50,7 +50,7 @@
             in
             pkgs.stdenv.mkDerivation {
               pname = if lite then "gridlock-lite" else "gridlock";
-              version = "0.15.1";
+              version = "0.16.0";
               src = self;
 
               nativeBuildInputs = [

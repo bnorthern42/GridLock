@@ -135,37 +135,135 @@ inline bool captureStandaloneDialogsAndTools(MainWindow* mw, const QDir& dir, co
                .save(outPath(QStringLiteral("tool_rail_mpi_diagnostics")), "PNG", 88)) return false;
     }
 
-    // 3. MPI Collective Alignment Matrix (spotlight).
+    // Temporarily give the bottom MPI Diagnostics panel generous height so header, tables, and
+    // semantic/datatype columns render cleanly without vertical clipping.
+    QSplitter* mainVSplit = mw->findChild<QSplitter*>(QStringLiteral("MainVerticalSplitter"));
+    const QList<int> savedVSizes = mainVSplit ? mainVSplit->sizes() : QList<int>{};
+    if (mainVSplit && savedVSizes.size() >= 2) {
+      const int totalH = savedVSizes.at(0) + savedVSizes.at(1);
+      const int botH = (std::min)(420, (std::max)(360, totalH / 2));
+      mainVSplit->setSizes({(std::max)(260, totalH - botH), botH});
+      QApplication::processEvents();
+    }
+
+    // 3. MPI Collective Alignment Matrix + Semantic Validation & Late-Rank Skew (spotlight).
     if (auto* alignW = mpiDiag->collectiveAlignmentWidget()) {
       gridlock::core::CollectiveAlignmentGroup g0;
       g0.callerLocation = QStringLiteral("collective_mismatch.cpp:28");
       g0.callerFile = QStringLiteral("tutorial/collective_mismatch.cpp");
-      g0.callerLine = 28; g0.collective = QStringLiteral("MPI_Bcast"); g0.ranks = {0, 1, 2}; g0.status = QStringLiteral("MISMATCH");
+      g0.callerLine = 28;
+      g0.collective = QStringLiteral("MPI_Bcast");
+      g0.ranks = {0, 1, 2};
+      g0.rankSetLabel = QStringLiteral("0-2");
+      g0.status = QStringLiteral("MISMATCH: SPLIT COLLECTIVES");
+      g0.isMismatch = true;
       gridlock::core::CollectiveAlignmentGroup g1;
       g1.callerLocation = QStringLiteral("collective_mismatch.cpp:35");
       g1.callerFile = QStringLiteral("tutorial/collective_mismatch.cpp");
-      g1.callerLine = 35; g1.collective = QStringLiteral("MPI_Reduce"); g1.ranks = {3}; g1.status = QStringLiteral("MISMATCH");
+      g1.callerLine = 35;
+      g1.collective = QStringLiteral("MPI_Reduce");
+      g1.ranks = {3};
+      g1.rankSetLabel = QStringLiteral("3");
+      g1.status = QStringLiteral("MISMATCH: SPLIT COLLECTIVES");
+      g1.isMismatch = true;
       alignW->updateGroups({g0, g1}, true);
+
+      using namespace gridlock::core::mpi;
+      QVector<MpiCollectiveSemanticFinding> findings;
+      MpiCollectiveSemanticFinding fOp;
+      fOp.kind = MpiCollectiveIssueKind::OpMismatch;
+      fOp.isError = true;
+      fOp.communicator = QStringLiteral("MPI_COMM_WORLD");
+      fOp.primitive = QStringLiteral("MPI_Allreduce");
+      fOp.involvedRanks = {0, 1, 2, 3};
+      fOp.summary = QStringLiteral("MPI_Op mismatch in MPI_Allreduce on MPI_COMM_WORLD (R0-R2=MPI_SUM vs R3=MPI_MAX)");
+      findings.append(fOp);
+
+      MpiCollectiveSemanticFinding fNbc;
+      fNbc.kind = MpiCollectiveIssueKind::NonBlockingOrderMismatch;
+      fNbc.isError = true;
+      fNbc.communicator = QStringLiteral("MPI_COMM_WORLD");
+      fNbc.primitive = QStringLiteral("MPI_Ibcast");
+      fNbc.involvedRanks = {0, 1, 2, 3};
+      fNbc.summary = QStringLiteral("Non-blocking order mismatch at seq #2: R0-R2=MPI_Ibcast vs R3=MPI_Iallreduce");
+      findings.append(fNbc);
+
+      MpiCollectiveSemanticFinding fSkew;
+      fSkew.kind = MpiCollectiveIssueKind::ArrivalSkew;
+      fSkew.isError = false;
+      fSkew.communicator = QStringLiteral("MPI_COMM_WORLD");
+      fSkew.primitive = QStringLiteral("MPI_Allreduce");
+      fSkew.involvedRanks = {3};
+      fSkew.summary = QStringLiteral("Late Rank 3 (+34.8 ms skew) in MPI_Allreduce");
+      findings.append(fSkew);
+
+      MpiLateRankInfo late;
+      late.rank = 3;
+      late.communicator = QStringLiteral("MPI_COMM_WORLD");
+      late.primitive = QStringLiteral("MPI_Allreduce");
+      late.skewMs = 34.8;
+      late.callsiteFile = QStringLiteral("tutorial/collective_mismatch.cpp");
+      late.callsiteLine = 35;
+      alignW->updateSemanticValidation(findings, late);
     }
     mpiDiag->setActiveSubView(MpiDiagnosticsWidget::DiagnosticsSubView::CollectiveAlignment);
     if (!saveSpotlight(QStringLiteral("mpi_collective_queue_inspector"), mpiDiag, 6)) return false;
 
-    // 4. MPI Message Queue (MPIR / mqs_) Inspector (spotlight).
+    // 4. MPI Message Queue (MPIR / mqs_ + Derived Datatype Payload Preview) Inspector (spotlight).
     if (auto* mqW = mpiDiag->messageQueueWidget()) {
       gridlock::core::MpiQueueSnapshot snap;
-      snap.postedReceives.push_back(gridlock::core::MpiQueueEntry::makePostedReceive(
-          0, 3, 100, 65536, QStringLiteral("MPI_COMM_WORLD"), 0x7fff2010ULL, QStringLiteral("halo_exchange.cpp"), 54));
-      snap.postedReceives.push_back(gridlock::core::MpiQueueEntry::makePostedReceive(
-          1, 0, 101, 65536, QStringLiteral("MPI_COMM_WORLD"), 0x7fff2020ULL, QStringLiteral("halo_exchange.cpp"), 54));
-      snap.activeSends.push_back(gridlock::core::MpiQueueEntry::makeActiveSend(
-          0, 1, 100, 65536, QStringLiteral("MPI_COMM_WORLD"), 0x7fff3010ULL, QStringLiteral("halo_exchange.cpp"), 42));
-      snap.unexpectedMessages.push_back(gridlock::core::MpiQueueEntry::makeUnexpected(
-          1, 0, 100, 65536, QStringLiteral("MPI_COMM_WORLD"), 0x7fff3010ULL, QStringLiteral("halo_exchange.cpp"), 42));
+      auto pr0 = gridlock::core::MpiQueueEntry::makePostedReceive(
+          0, 3, 100, 32, QStringLiteral("MPI_COMM_WORLD"), 0x7fff2010ULL, QStringLiteral("halo_exchange.cpp"), 54);
+      pr0.datatypeSignature = QStringLiteral("f64");
+      pr0.elementCount = 4;
+      snap.postedReceives.push_back(pr0);
+
+      auto pr1 = gridlock::core::MpiQueueEntry::makePostedReceive(
+          1, 0, 101, 16, QStringLiteral("MPI_COMM_WORLD"), 0x7fff2020ULL, QStringLiteral("halo_exchange.cpp"), 54);
+      pr1.datatypeSignature = QStringLiteral("f64");
+      pr1.elementCount = 2;
+      pr1.status = QStringLiteral("DATATYPE MISMATCH");
+      pr1.hasIssue = true;
+      snap.postedReceives.push_back(pr1);
+
+      auto s0 = gridlock::core::MpiQueueEntry::makeActiveSend(
+          0, 1, 100, 16, QStringLiteral("MPI_COMM_WORLD"), 0x7fff3010ULL, QStringLiteral("halo_exchange.cpp"), 42);
+      s0.datatypeSignature = QStringLiteral("struct{i32,f64}");
+      s0.elementCount = 1;
+      s0.payloadPreview = QStringLiteral("[{i32=42, f64=3.125}]");
+      s0.status = QStringLiteral("DATATYPE MISMATCH");
+      s0.hasIssue = true;
+      snap.activeSends.push_back(s0);
+
+      auto s1 = gridlock::core::MpiQueueEntry::makeActiveSend(
+          3, 0, 100, 32, QStringLiteral("MPI_COMM_WORLD"), 0x7fff3040ULL, QStringLiteral("halo_exchange.cpp"), 46);
+      s1.datatypeSignature = QStringLiteral("vector(2,2,4,f64)");
+      s1.elementCount = 1;
+      s1.payloadPreview = QStringLiteral("[1.5, 2.25, 3.75, 4]");
+      snap.activeSends.push_back(s1);
+
+      auto ux = gridlock::core::MpiQueueEntry::makeUnexpected(
+          1, 0, 100, 16, QStringLiteral("MPI_COMM_WORLD"), 0x7fff3010ULL, QStringLiteral("halo_exchange.cpp"), 42);
+      ux.datatypeSignature = QStringLiteral("struct{i32,f64}");
+      ux.elementCount = 1;
+      ux.payloadPreview = QStringLiteral("[{i32=42, f64=3.125}]");
+      ux.hasIssue = true;
+      ux.status = QStringLiteral("TAG MISMATCH (got 100, posted 101)");
+      snap.unexpectedMessages.push_back(ux);
+
       gridlock::core::MpiOpenRequestEntry req;
-      req.rank = 0; req.peer = 1; req.tag = 100; req.bytes = 65536;
+      req.rank = 0; req.peer = 1; req.tag = 100; req.bytes = 16;
       req.requestPtr = 0x7fff3010ULL; req.callsiteFile = QStringLiteral("halo_exchange.cpp"); req.callsiteLine = 42;
-      req.status = QStringLiteral("PENDING");
+      req.status = QStringLiteral("ACTIVE");
       snap.openRequests.push_back(req);
+
+      gridlock::core::MpiQueueDiagnostic dType;
+      dType.kind = gridlock::core::MpiQueueDiagnosticKind::DatatypeMismatch;
+      dType.rank = 1; dType.peer = 0; dType.callsiteFile = QStringLiteral("halo_exchange.cpp"); dType.callsiteLine = 54;
+      dType.status = QStringLiteral("DATATYPE MISMATCH");
+      dType.summary = QStringLiteral("Datatype Mismatch R0 -> R1: sender struct{i32,f64} x1 vs receiver f64 x2");
+      snap.diagnostics.push_back(dType);
+
       gridlock::core::MpiQueueDiagnostic diag;
       diag.kind = gridlock::core::MpiQueueDiagnosticKind::TagMismatch;
       diag.rank = 1; diag.peer = 0; diag.expectedTag = 101; diag.actualTag = 100;
@@ -176,6 +274,10 @@ inline bool captureStandaloneDialogsAndTools(MainWindow* mw, const QDir& dir, co
       mqW->updateSnapshot(snap);
       mpiDiag->setActiveSubView(MpiDiagnosticsWidget::DiagnosticsSubView::MessageQueues);
       if (!saveSpotlight(QStringLiteral("mpi_message_queue_inspector"), mpiDiag, 6)) return false;
+    }
+    if (mainVSplit && !savedVSizes.isEmpty()) {
+      mainVSplit->setSizes(savedVSizes);
+      QApplication::processEvents();
     }
   }
 
@@ -357,25 +459,72 @@ inline bool captureStandaloneDialogsAndTools(MainWindow* mw, const QDir& dir, co
       }
       QApplication::processEvents();
       if (!saveSpotlight(QStringLiteral("merged_parallel_stack_tree"), dockW, 6)) return false;
-      mw->resizeDocks({dockW}, {std::max(prevW, 310)}, Qt::Horizontal);
+      mw->resizeDocks({dockW}, {(std::max)(prevW, 310)}, Qt::Horizontal);
     }
     csDock->setMergedMode(false);
   }
 
-  // 10. OpenMP OMPD Inspector (spotlight on bottom MPI/OpenMP view).
+  // 10. OpenMP OMPD Inspector (nested teams, multi-scope ICVs, barrier straggler, task depend DAG, CPU/NUMA pinning).
   {
     using namespace gridlock::core::hpc;
-    const QByteArray mockOmpdJson = R"({
+    const QByteArray mockOmpdJson = R"JSON({
       "api_version": 201811, "status": "libompd active",
+      "icvs": [
+        {"scope": "global", "name": "max-active-levels-var", "value": 2, "entity_label": "Global"},
+        {"scope": "global", "name": "bind-var", "value": "spread", "entity_label": "Global"}
+      ],
       "regions": [{"id": 1, "name": "stencil_omp._omp_fn.0", "location": "stencil_omp.f90:42",
-        "teams": [{"team_id": 7, "parallel_level": 1, "threads": [
-          {"debugger_tid": 1, "os_tid": 3001, "omp_thread_num": 0, "is_master": true, "barrier": "explicit barrier", "function": "stencil_omp._omp_fn.0", "file": "/src/stencil_omp.f90", "line": 58, "address": "0x401200"},
-          {"debugger_tid": 2, "os_tid": 3002, "omp_thread_num": 1, "is_master": false, "barrier": "", "function": "stencil_omp._omp_fn.0", "file": "/src/stencil_omp.f90", "line": 51, "address": "0x401180"}
-        ]}]}],
-      "tasks": [{"task_id": 11, "parent_task_id": 3, "omp_thread_num": 1, "state": "suspended", "label": "omp task update_tile",
-        "creation_backtrace": [{"function": "enqueue_tiles", "file": "/src/tiles.cpp", "line": 77, "address": "0x402400"}]}]
-    })";
+        "teams": [{
+          "team_id": 7, "parallel_level": 1, "region_name": "stencil_omp._omp_fn.0", "location": "stencil_omp.f90:42",
+          "icvs": [
+            {"name": "nthreads-var", "value": "4,2"},
+            {"name": "run-sched-var", "value": "guided,16"}
+          ],
+          "threads": [
+            {"debugger_tid": 1, "os_tid": 3001, "omp_thread_num": 0, "is_master": true, "barrier": "explicit barrier", "function": "stencil_omp._omp_fn.0", "file": "/src/stencil_omp.f90", "line": 58, "address": "0x401200"},
+            {"debugger_tid": 2, "os_tid": 3002, "omp_thread_num": 1, "is_master": false, "barrier": "explicit barrier", "function": "stencil_omp._omp_fn.0", "file": "/src/stencil_omp.f90", "line": 58, "address": "0x401200"},
+            {"debugger_tid": 3, "os_tid": 3003, "omp_thread_num": 2, "is_master": false, "barrier": "", "function": "update_halo_tile", "file": "/src/stencil_omp.f90", "line": 51, "address": "0x401180"}
+          ],
+          "nested_teams": [{
+            "team_id": 12, "parallel_level": 2, "region_name": "subtile_kernel._omp_fn.1", "location": "stencil_omp.f90:72",
+            "icvs": [{"name": "bind-var", "value": "close"}],
+            "threads": [
+              {"debugger_tid": 4, "os_tid": 3004, "omp_thread_num": 0, "is_master": true, "barrier": "", "function": "subtile_kernel._omp_fn.1", "file": "/src/stencil_omp.f90", "line": 78, "address": "0x401320",
+               "icvs": [{"name": "place-partition-var", "value": "{0:4}"}]}
+            ]
+          }]
+        }]}],
+      "tasks": [
+        {"task_id": 10, "omp_thread_num": 0, "team_id": 7, "state": "executing", "label": "produce_halo", "tied": true, "final": false,
+         "depends": [{"kind": "out", "address": "0x70010000", "expr": "halo[0]"}],
+         "icvs": [{"name": "dyn-var", "value": false}],
+         "creation_backtrace": [{"function": "enqueue_tiles", "file": "/src/tiles.cpp", "line": 74, "address": "0x4023d0"}]},
+        {"task_id": 11, "parent_task_id": 10, "omp_thread_num": 1, "team_id": 7, "state": "suspended", "label": "update_tile", "untied": true, "final": false,
+         "depends": [{"kind": "in", "address": "0x70010000", "expr": "halo[0]", "satisfied": false},
+                     {"kind": "out", "address": "0x70020000", "expr": "flux[0]", "satisfied": false}],
+         "creation_backtrace": [{"function": "enqueue_tiles", "file": "/src/tiles.cpp", "line": 77, "address": "0x402400"}]},
+        {"task_id": 12, "parent_task_id": 10, "omp_thread_num": -1, "team_id": 7, "state": "queued", "label": "reduce_err", "tied": true, "final": true,
+         "depends": [{"kind": "inout", "address": "0x70020000", "expr": "flux[0]", "satisfied": false}]}
+      ]
+    })JSON";
     const auto snap = OmpdInspector::parseStructuredOmpdJson(mockOmpdJson, true);
+    NumaTopology demoTopo;
+    demoTopo.nodeCount = 2;
+    demoTopo.totalLogicalCpus = 8;
+    for (int c = 0; c < 4; ++c) { demoTopo.cpuToNode.insert(c, 0); demoTopo.onlineCpus.append(c); }
+    for (int c = 4; c < 8; ++c) { demoTopo.cpuToNode.insert(c, 1); demoTopo.onlineCpus.append(c); }
+    auto mkAff = [](int dbgTid, qint64 osTid, int ompNum, int cpu, const QVector<int>& allowed) {
+      ThreadAffinityInfo info;
+      info.debuggerThreadId = dbgTid; info.osTid = osTid; info.ompThreadNum = ompNum;
+      info.activeCpu = cpu; info.allowedCpus = allowed;
+      return info;
+    };
+    QHash<qint64, int> prevCpu;
+    prevCpu.insert(3003, 1);
+    const AffinityReport demoAff = ThreadAffinityProbe::analyzeAffinity(
+        {mkAff(1, 3001, 0, 0, {0}), mkAff(2, 3002, 1, 2, {2}),
+         mkAff(3, 3003, 2, 5, {0, 1, 2, 3, 4, 5, 6, 7}), mkAff(4, 3004, 0, 2, {2})},
+        demoTopo, prevCpu);
     const QString ompSrc = QDir::current().exists(QStringLiteral("tutorial/stencil_omp.f90"))
                                ? QDir::current().filePath(QStringLiteral("tutorial/stencil_omp.f90"))
                                : QDir(QStringLiteral("..")).filePath(QStringLiteral("tutorial/stencil_omp.f90"));
@@ -389,16 +538,36 @@ inline bool captureStandaloneDialogsAndTools(MainWindow* mw, const QDir& dir, co
     if (auto* csDock = mw->callStackDockWidget()) {
       csDock->setStackFrames({
           makeDemoFrame(0, QStringLiteral("stencil_omp._omp_fn.0"), QStringLiteral("tutorial/stencil_omp.f90"), 51, 0x401200ULL),
-          makeDemoFrame(1, QStringLiteral("GOMP_parallel"), QStringLiteral("parallel.c"), 170, 0x7f0100ULL),
-          makeDemoFrame(2, QStringLiteral("__kmp_fork_call"), QStringLiteral("kmp_runtime.cpp"), 210, 0x7f0200ULL),
-          makeDemoFrame(3, QStringLiteral("stencil_omp"), QStringLiteral("tutorial/stencil_omp.f90"), 20, 0x401000ULL)}, 0);
+          makeDemoFrame(1, QStringLiteral("gomp_thread_start"), QStringLiteral("team.c"), 129, 0x7f00c0ULL),
+          makeDemoFrame(2, QStringLiteral("GOMP_parallel"), QStringLiteral("parallel.c"), 170, 0x7f0100ULL),
+          makeDemoFrame(3, QStringLiteral("__kmpc_fork_call"), QStringLiteral("kmp_csupport.cpp"), 312, 0x7f0200ULL),
+          makeDemoFrame(4, QStringLiteral("stencil_omp"), QStringLiteral("tutorial/stencil_omp.f90"), 20, 0x401000ULL)}, 0);
       csDock->setCollapseOpenMpRuntimeFrames(true);
     }
-    if (auto* ompUi = mw->findChild<OpenMpInspectorWidget*>()) ompUi->displaySnapshot(snap);
-    if (auto* mpiDiag = mw->findChild<MpiDiagnosticsWidget*>()) {
-      if (auto* tabs = mw->findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs"))) tabs->setCurrentWidget(mpiDiag);
-      mpiDiag->setActiveSubView(MpiDiagnosticsWidget::DiagnosticsSubView::OpenMpInspector);
-      if (!saveSpotlight(QStringLiteral("openmp_ompd_inspector"), mpiDiag, 6)) return false;
+    if (auto* ompUi = mw->openMpInspectorWidget()) {
+      using gridlock::core::hpc::OmpLockKind;
+      using gridlock::core::hpc::OmpLockRecord;
+      OmpLockRecord lkA;
+      lkA.lockId = QStringLiteral("0x7f1000"); lkA.displayName = QStringLiteral("omp_lock_t halo_lock");
+      lkA.kind = OmpLockKind::Lock; lkA.ownerThreadId = 1; lkA.waitingThreadIds = {2};
+      OmpLockRecord lkB;
+      lkB.lockId = QStringLiteral("0x7f1040"); lkB.displayName = QStringLiteral("omp_lock_t flux_lock");
+      lkB.kind = OmpLockKind::Lock; lkB.ownerThreadId = 2; lkB.waitingThreadIds = {1};
+      ompUi->displaySnapshot(snap);
+      ompUi->setAffinityReport(demoAff);
+      ompUi->setOpenMpLocks({lkA, lkB});
+      if (auto* tabs = ompUi->tabWidget()) tabs->setCurrentIndex(0);
+    }
+    if (auto* bottomContainer = mw->findChild<QWidget*>(QStringLiteral("bottomDockContainer"))) {
+      mw->openOpenMpInspector();
+      if (auto* mainVertSplitter = mw->findChild<QSplitter*>(QStringLiteral("MainVerticalSplitter"));
+          mainVertSplitter && mainVertSplitter->count() >= 2) {
+        mainVertSplitter->setSizes({480, 380});
+      }
+      QApplication::processEvents();
+      if (!saveSpotlight(QStringLiteral("openmp-inspector"), bottomContainer, 6)) return false;
+      if (!saveSpotlight(QStringLiteral("openmp_ompd_inspector"), bottomContainer, 6)) return false;
+      mw->selectBottomToolGroup(QStringLiteral("Debug"));
     }
     if (auto* tabMgr = mw->editorTabManager(); tabMgr && !deadlockSrc.isEmpty()) {
       tabMgr->clearAllTabs();

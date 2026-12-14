@@ -67,6 +67,21 @@ static const std::vector<TutorialInfo> TUTORIAL_DATA = {
          "Observe automatic layout focus on Disassembly, Registers & SIMD (x86-64 GPRs/flags), and Memory View synced to $rsp when stopped on an assembly frame.",
          "Expand [Registers & ELF Symbols] inside the Variables dock to inspect live GPRs, ELF .symtab data labels (sample_vec, accumulator, msg_banner), and top-of-stack words ([rsp + 0x00]..), then right-click any symbol to Jump in MemView or add a typed watch.",
          "Step instruction-by-instruction (F11 stepi / F10 nexti) into weighted_accumulate to catch the off-by-one mov r8, 1 bug, and press Space or SPLIT (CFG+DECOMP) to inspect the 2D Control Flow Graph and Pseudo-C Decompiler alongside raw assembly."
+     }},
+    {"ARM64 (AArch64) Assembly, NEON & FPCR Inspection",
+     "Self-contained AArch64 AAPCS64 assembly lab with NEON v0.2d vector ops, global .data/.bss ELF symbols (msg_banner, sample_vec, accumulator), explicit $sp stack slots, and an intentional off-by-one loop bug in weighted_accumulate.",
+     "tutorial/armv8_asm_demo.s",
+     {
+         "Build and launch single-file AArch64 .s assembly targets natively on ARM64 Linux with DWARF line info and ELF symbols.",
+         "Inspect AArch64 GPRs (x0-x30, sp, pc), PSTATE/NZCV flags, 128-bit NEON lanes (v0-v31 in i8/i16/i32/i64/f32/f64), and 32-bit FPCR/FPSR floating-point control/status bitfields in the Registers dock.",
+         "Step instruction-by-instruction (F11 stepi / F10 nexti) into weighted_accumulate to spot the off-by-one mov x8, #1 bug and inspect AArch64 b/bl/b.ge/cbz CFG edges."
+     }},
+    {"Fortran 2008 Allocatable Stencil & Descriptor Slicing",
+     "Modern Fortran 2008 allocatable 2D stencil with custom non-1 lower bounds (0:nx+1, -1:ny), assumed-shape subroutine arguments, derived types, and fortls LSP navigation.",
+     "tutorial/fortran_stencil_demo.f90",
+     {
+         "Build with gfortran/ifx/nvfortran Debug or FP-Trap profiles and inspect multi-line Fortran compiler diagnostics.",
+         "Inspect resolved Fortran array descriptor bounds, extents, and column-major strides in Variables, DifferentialGrid, and ArrayPlotDialog."
      }}
 };
 
@@ -268,6 +283,10 @@ QSet<int> TutorialDialog::getBreakpointsForFile(const QString& filePath) {
         return {30};
     } else if (filePath.endsWith("x86_64_asm_demo.s")) {
         return {117, 157, 164};
+    } else if (filePath.endsWith("armv8_asm_demo.s")) {
+        return {114, 154, 161};
+    } else if (filePath.endsWith("fortran_stencil_demo.f90")) {
+        return {34, 67};
     }
     return {};
 }

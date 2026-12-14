@@ -54,7 +54,48 @@ void DisassemblyTextEdit::updateGutter() {
     if (m_gutter) m_gutter->update();
 }
 
-/** @brief Renders gutter background, line dividers, PC badges, bookmarks, and branch arcs. */
+int DisassemblyTextEdit::rowAtGutterY(int y) const {
+    QTextBlock block = firstVisibleBlock();
+    while (block.isValid()) {
+        if (block.isVisible()) {
+            const QRectF geom = blockBoundingGeometry(block).translated(contentOffset());
+            if (geom.top() > height()) break;
+            if (y >= static_cast<int>(std::floor(geom.top())) &&
+                y < static_cast<int>(std::ceil(geom.bottom()))) {
+                return block.blockNumber();
+            }
+        }
+        block = block.next();
+    }
+    return -1;
+}
+
+QPoint DisassemblyTextEdit::gutterClickPointForRow(int row) const {
+    if (row < 0 || !document()) return QPoint(-1, -1);
+    const QTextBlock block = document()->findBlockByNumber(row);
+    if (!block.isValid() || !block.isVisible()) return QPoint(-1, -1);
+    const QRectF geom = blockBoundingGeometry(block).translated(contentOffset());
+    return QPoint(gutterWidth() / 2, static_cast<int>(std::round(geom.center().y())));
+}
+
+void DisassemblyTextEdit::handleGutterClick(const QPoint& pos) {
+    if (!m_owner) return;
+    const int row = rowAtGutterY(pos.y());
+    if (row < 0) return;
+    const uint64_t addr = m_owner->addressForLine(row);
+    // Ignore non-instruction banner, label, or section header rows cleanly.
+    if (addr == 0ULL) return;
+    (void)m_owner->toggleBreakpointAtAddress(addr);
+}
+
+void DisassemblyTextEdit::handleGutterHover(const QPoint& pos) {
+    if (!m_owner || !m_gutter) return;
+    const int row = rowAtGutterY(pos.y());
+    const uint64_t addr = (row >= 0) ? m_owner->addressForLine(row) : 0ULL;
+    m_gutter->setCursor(addr != 0ULL ? Qt::PointingHandCursor : Qt::ArrowCursor);
+}
+
+/** @brief Renders gutter background, line dividers, breakpoints, PC badges, bookmarks, and branch arcs. */
 void DisassemblyTextEdit::paintGutter(QPaintEvent* event) {
     QPainter painter(m_gutter);
     painter.setRenderHint(QPainter::Antialiasing, true);
@@ -67,38 +108,35 @@ void DisassemblyTextEdit::paintGutter(QPaintEvent* event) {
     if (!m_owner) return;
 
     QHash<int, int> lineCenterY;
-    QTextBlock block = firstVisibleBlock();
-    const int firstVisLine = block.blockNumber(), totalLines = document()->blockCount();
-    const qreal top = blockBoundingGeometry(block).translated(contentOffset()).top();
-    qreal lineH = blockBoundingRect(block).height();
-    if (lineH <= 0.0) lineH = fontMetrics().height();
-    for (int line = 0; line < totalLines; ++line) {
-        lineCenterY.insert(line, static_cast<int>(top + (line - firstVisLine) * lineH + lineH * 0.5));
-    }
-    const int activeLine = m_owner->lineForAddress(m_owner->currentAddress());
-    if (activeLine >= 0 && lineCenterY.contains(activeLine)) {
-        const int cy = lineCenterY.value(activeLine);
-        const QPolygon arrow({QPoint(m_gutter->width() - 10, cy - 4), QPoint(m_gutter->width() - 3, cy),
-                              QPoint(m_gutter->width() - 10, cy + 4), QPoint(m_gutter->width() - 8, cy)});
-        painter.setPen(QPen(QColor("#98c379"), 0.9)); painter.setBrush(QColor("#4ec9b0")); painter.drawPolygon(arrow);
-    }
-    for (uint64_t bmAddr : m_owner->bookmarkedAddresses()) {
-        const int bmLine = m_owner->lineForAddress(bmAddr);
-        if (bmLine >= 0 && lineCenterY.contains(bmLine)) {
-            const int cy = lineCenterY.value(bmLine);
-            const QPolygon diamond({QPoint(6, cy - 5), QPoint(11, cy), QPoint(6, cy + 5), QPoint(1, cy)});
-            painter.setPen(QPen(QColor("#f0d090"), 0.9)); painter.setBrush(QColor("#e5c07b")); painter.drawPolygon(diamond);
-            painter.setPen(Qt::NoPen); painter.setBrush(QColor("#16181d")); painter.drawEllipse(QPoint(6, cy), 1, 1);
+    QTextBlock firstVis = firstVisibleBlock();
+    const int firstVisLine = firstVis.isValid() ? firstVis.blockNumber() : 0;
+    const qreal firstTop = firstVis.isValid() ? blockBoundingGeometry(firstVis).translated(contentOffset()).top() : 0.0;
+    qreal fallbackLineH = firstVis.isValid() ? blockBoundingRect(firstVis).height() : 0.0;
+    if (fallbackLineH <= 0.0) fallbackLineH = fontMetrics().height();
+
+    // Populate exact per-block centers for every visible block so headers/wrapping never cause drift.
+    QTextBlock block = firstVis;
+    while (block.isValid()) {
+        const QRectF geom = blockBoundingGeometry(block).translated(contentOffset());
+        if (geom.top() > area.bottom() + fallbackLineH) break;
+        if (block.isVisible()) {
+            lineCenterY.insert(block.blockNumber(), static_cast<int>(std::round(geom.center().y())));
         }
+        block = block.next();
     }
+    auto resolveCenterY = [&](int line) -> int {
+        if (const auto it = lineCenterY.constFind(line); it != lineCenterY.cend()) return it.value();
+        return static_cast<int>(std::round(firstTop + (line - firstVisLine) * fallbackLineH + fallbackLineH * 0.5));
+    };
+
     const auto& arcs = m_owner->branchArcs();
     const int laneCount = (std::max)(1, static_cast<int>(arcs.size()));
     for (int idx = 0; idx < arcs.size(); ++idx) {
         const BranchArc& arc = arcs[idx];
-        if (!lineCenterY.contains(arc.fromLine) || !lineCenterY.contains(arc.toLine)) continue;
-        const int yFrom = lineCenterY.value(arc.fromLine), yTo = lineCenterY.value(arc.toLine);
-        const int xRight = m_gutter->width() - 11;
-        const int xLane = (std::max)(4, xRight - (7 + (idx % (std::min)(4, laneCount)) * 7));
+        if (!lineCenterY.contains(arc.fromLine) && !lineCenterY.contains(arc.toLine)) continue;
+        const int yFrom = resolveCenterY(arc.fromLine), yTo = resolveCenterY(arc.toLine);
+        const int xRight = m_gutter->width() - 12;
+        const int xLane = (std::max)(14, xRight - (6 + (idx % (std::min)(3, laneCount)) * 6));
         const bool isBackward = (yTo < yFrom);
         const QColor arcColor = !arc.isConditional ? QColor(0x56, 0x9c, 0xd6)
                               : (isBackward ? QColor(0xf4, 0x47, 0x47) : QColor(0x4e, 0xc9, 0xb0));
@@ -110,6 +148,32 @@ void DisassemblyTextEdit::paintGutter(QPaintEvent* event) {
         painter.drawEllipse(QPoint(xRight, yFrom), 2, 2);
         painter.drawPolygon(QPolygon({QPoint(xRight, yTo), QPoint(xRight - 5, yTo - 3), QPoint(xRight - 5, yTo + 3)}));
     }
+    for (uint64_t bmAddr : m_owner->bookmarkedAddresses()) {
+        const int bmLine = m_owner->lineForAddress(bmAddr);
+        if (bmLine >= 0 && lineCenterY.contains(bmLine)) {
+            const int cy = lineCenterY.value(bmLine);
+            const QPolygon diamond({QPoint(7, cy - 5), QPoint(12, cy), QPoint(7, cy + 5), QPoint(2, cy)});
+            painter.setPen(QPen(QColor("#f0d090"), 0.9)); painter.setBrush(QColor("#e5c07b")); painter.drawPolygon(diamond);
+            painter.setPen(Qt::NoPen); painter.setBrush(QColor("#16181d")); painter.drawEllipse(QPoint(7, cy), 1, 1);
+        }
+    }
+    // Paint exact instruction-address breakpoint markers aligned to the block's pixel center.
+    for (uint64_t bpAddr : m_owner->breakpointAddresses()) {
+        const int bpLine = m_owner->lineForAddress(bpAddr);
+        if (bpLine >= 0 && lineCenterY.contains(bpLine)) {
+            const int cy = lineCenterY.value(bpLine);
+            painter.setPen(QPen(isDark ? QColor("#ff9aa2") : QColor("#991b1b"), 1.0));
+            painter.setBrush(isDark ? QColor("#e06c75") : QColor("#dc2626"));
+            painter.drawEllipse(QPointF(8.0, static_cast<qreal>(cy)), 4.5, 4.5);
+        }
+    }
+    const int activeLine = m_owner->lineForAddress(m_owner->currentAddress());
+    if (activeLine >= 0 && lineCenterY.contains(activeLine)) {
+        const int cy = lineCenterY.value(activeLine);
+        const QPolygon arrow({QPoint(m_gutter->width() - 10, cy - 4), QPoint(m_gutter->width() - 3, cy),
+                              QPoint(m_gutter->width() - 10, cy + 4), QPoint(m_gutter->width() - 8, cy)});
+        painter.setPen(QPen(QColor("#98c379"), 0.9)); painter.setBrush(QColor("#4ec9b0")); painter.drawPolygon(arrow);
+    }
 }
 
 void DisassemblyTextEdit::resizeEvent(QResizeEvent* event) {
@@ -119,9 +183,63 @@ void DisassemblyTextEdit::resizeEvent(QResizeEvent* event) {
 }
 
 BranchFlowGutter::BranchFlowGutter(DisassemblyTextEdit* editor, DisassemblyView* owner)
-    : QWidget(editor), m_editor(editor), m_owner(owner) {}
-QSize BranchFlowGutter::sizeHint() const { return QSize(m_editor ? m_editor->gutterWidth() : 46, 0); }
+    : QWidget(editor), m_editor(editor), m_owner(owner) {
+    setMouseTracking(true);
+}
+QSize BranchFlowGutter::sizeHint() const { return QSize(m_editor ? m_editor->gutterWidth() : 52, 0); }
 void BranchFlowGutter::paintEvent(QPaintEvent* event) { if (m_editor) m_editor->paintGutter(event); }
+void BranchFlowGutter::mousePressEvent(QMouseEvent* event) {
+    if (event && event->button() == Qt::LeftButton && m_editor) {
+        m_editor->handleGutterClick(event->pos());
+        event->accept();
+        return;
+    }
+    QWidget::mousePressEvent(event);
+}
+void BranchFlowGutter::mouseMoveEvent(QMouseEvent* event) {
+    if (event && m_editor) m_editor->handleGutterHover(event->pos());
+    QWidget::mouseMoveEvent(event);
+}
+
+void DisassemblyView::setBreakpointAddresses(const QSet<uint64_t>& addresses) {
+    if (m_breakpointAddresses == addresses) return;
+    m_breakpointAddresses = addresses;
+    if (m_linearEdit) m_linearEdit->updateGutter();
+}
+
+void DisassemblyView::setBreakpointAddress(uint64_t address, bool enabled) {
+    if (address == 0ULL) return;
+    const bool changed = enabled ? !m_breakpointAddresses.contains(address) : m_breakpointAddresses.contains(address);
+    if (!changed) return;
+    if (enabled) m_breakpointAddresses.insert(address);
+    else m_breakpointAddresses.remove(address);
+    if (m_linearEdit) m_linearEdit->updateGutter();
+}
+
+bool DisassemblyView::toggleBreakpointAtAddress(uint64_t address) {
+    if (address == 0ULL) return false;
+    const bool nowSet = !m_breakpointAddresses.contains(address);
+    if (nowSet) m_breakpointAddresses.insert(address);
+    else m_breakpointAddresses.remove(address);
+    if (m_linearEdit) m_linearEdit->updateGutter();
+    emit addressBreakpointToggled(address, nowSet);
+    return nowSet;
+}
+
+int DisassemblyView::gutterRowAtY(int y) const {
+    return m_linearEdit ? m_linearEdit->rowAtGutterY(y) : -1;
+}
+
+uint64_t DisassemblyView::addressAtGutterY(int y) const {
+    const int row = gutterRowAtY(y);
+    return (row >= 0) ? addressForLine(row) : 0ULL;
+}
+
+QPoint DisassemblyView::gutterClickPointForAddress(uint64_t address) const {
+    if (!m_linearEdit || address == 0ULL) return QPoint(-1, -1);
+    const int row = lineForAddress(address);
+    return (row >= 0) ? m_linearEdit->gutterClickPointForRow(row) : QPoint(-1, -1);
+}
 
 /** @brief Constructs the disassembly view, top toolbar, CFG scene, and split pane. */
 DisassemblyView::DisassemblyView(QWidget* parent) : QWidget(parent) {

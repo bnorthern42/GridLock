@@ -9,6 +9,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "../widgets/LazyWidgetHost.hpp"
 #include "../docks/ExecutionControlDock.hpp"
 #include "../views/memory/RegisterView.hpp"
 #include "../../core/plugins/loader/PluginManager.hpp"
@@ -131,10 +132,12 @@ void MainWindow::harmonizeBottomConsoleTabs() {
         connect(m_variablesDockWidget, &gridlock::VariablesDockWidget::watchExpressionRequested, this, addPromotedWatch);
         connect(m_variablesDockWidget, &gridlock::VariablesDockWidget::openMemoryAtAddressRequested, this,
                 [this](uint64_t addr) {
-                    if (!m_memView || addr == 0ULL) return;
-                    m_memView->setPinnedWatchAddress(true);
-                    (void)m_memView->seekToAddress(addr);
-                    activateBottomTab(m_memView);
+                    if (addr == 0ULL) return;
+                    if (MemView* mv = ensureMemView()) {
+                        mv->setPinnedWatchAddress(true);
+                        (void)mv->seekToAddress(addr);
+                        activateBottomTab(mv);
+                    }
                 });
     }
     if (m_disassemblyView) {
@@ -179,7 +182,8 @@ void MainWindow::harmonizeBottomConsoleTabs() {
         struct RailSpec { const char* id; const char* tip; Qt::Key key; };
         static const RailSpec kSpecs[] = {
             {"Debug", "Build, Debug & Search: Build, Program Output, Find in Files, GDB Console, Memory View & Evaluator (Alt+4)", Qt::Key_4},
-            {"MPI", "MPI Telemetry: Deadlock Analyzer, OpenMP Inspector & Network Log (Alt+5)", Qt::Key_5},
+            {"MPI", "MPI Telemetry: Deadlock Analyzer, Collective Alignment, Message Queues & Network Log (Alt+5)", Qt::Key_5},
+            {"Threading", "Threading & OpenMP Inspector: Nested Teams, Barriers, Tasks/DAG, ICV Scopes & CPU/NUMA", Qt::Key_0},
             {"Terminal", "Interactive Shell Terminal (Alt+6)", Qt::Key_6},
             {"Docs", "Offline Reference Manual & Package Manager (Alt+7)", Qt::Key_7},
         };
@@ -187,9 +191,18 @@ void MainWindow::harmonizeBottomConsoleTabs() {
             const QString groupId = QString::fromLatin1(sp.id);
             auto* btn = new QToolButton(m_bottomToolRail);
             btn->setObjectName(QStringLiteral("bottomRailBtn_") + groupId);
-            btn->setCheckable(true); btn->setIconSize(QSize(16, 16));
+            btn->setCheckable(true);
+            btn->setFocusPolicy(Qt::StrongFocus);
+            btn->setIconSize(QSize(16, 16));
             btn->setToolTip(QString::fromLatin1(sp.tip));
-            connect(btn, &QToolButton::clicked, this, [this, groupId]() { selectBottomToolGroup(groupId); });
+            connect(btn, &QToolButton::clicked, this, [this, groupId]() {
+                if (auto* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"))) {
+                    bottomContainer->setVisible(true);
+                }
+                selectBottomToolGroup(groupId);
+                syncBottomRailVisibility();
+                syncViewMenuCheckStates();
+            });
             m_bottomRailButtons.insert(groupId, btn);
             railLayout->addWidget(btn, 0, Qt::AlignHCenter);
         }
@@ -201,8 +214,10 @@ void MainWindow::harmonizeBottomConsoleTabs() {
         if (m_syncingBottomToolGroup || index < 0) return;
         const QString grp = bottomToolGroupForTabIndex(index);
         if (!grp.isEmpty() && grp != m_activeBottomToolGroup) selectBottomToolGroup(grp);
+        syncViewMenuCheckStates();
     });
     selectBottomToolGroup(QStringLiteral("Debug"));
+    syncBottomRailVisibility();
 }
 
 /** @brief Renders 2x HiDPI bottom rail icons using polarity-aware active ThemePalette tokens. */
@@ -210,25 +225,32 @@ void MainWindow::refreshBottomRailIcons() {
     if (m_bottomRailButtons.isEmpty()) return;
     const auto pal = core::ThemeManager::activePalette();
     const QColor railBg(pal.headerHex);
+    const QColor activeBg(pal.canvasHex);
     auto contrastStroke = [&](const QString& rawHex) -> QColor {
+        auto meetsAa = [&](const QColor& c) {
+            return core::ThemeManager::ThemePalette::wcagContrastRatio(c, railBg) >= 4.5 &&
+                   core::ThemeManager::ThemePalette::wcagContrastRatio(c, activeBg) >= 4.5;
+        };
         QColor col(rawHex);
-        if (core::ThemeManager::ThemePalette::wcagContrastRatio(col, railBg) >= 3.2) return col;
+        if (meetsAa(col)) return col;
         const QColor target = pal.isDark ? QColor(0xff, 0xff, 0xff) : QColor(0x00, 0x00, 0x00);
-        for (int step = 1; step <= 24; ++step) {
-            const double t = static_cast<double>(step) / 24.0;
+        for (int step = 1; step <= 32; ++step) {
+            const double t = static_cast<double>(step) / 32.0;
             const QColor cand = QColor::fromRgbF(
                 col.redF() * (1.0 - t) + target.redF() * t,
                 col.greenF() * (1.0 - t) + target.greenF() * t,
                 col.blueF() * (1.0 - t) + target.blueF() * t);
-            if (core::ThemeManager::ThemePalette::wcagContrastRatio(cand, railBg) >= 3.2) return cand;
+            if (meetsAa(cand)) return cand;
         }
         return QColor(pal.textHex);
     };
     const QColor debugCol = contrastStroke(pal.infoHex);
     const QColor mpiCol = contrastStroke(pal.successHex);
+    const QColor threadCol = contrastStroke(pal.isDark ? QStringLiteral("#2dd4bf") : QStringLiteral("#0f766e"));
     const QColor termCol = contrastStroke(pal.warningHex);
-    const QColor docsCol = contrastStroke(pal.isDark ? QStringLiteral("#c678dd") : QStringLiteral("#8250df"));
+    const QColor docsCol = contrastStroke(pal.isDark ? QStringLiteral("#c678dd") : QStringLiteral("#7c3aed"));
 
+    // All 5 bottom-rail icons share a unified 11x11 logical optical bounding box (2.5..13.5) and 1.5px stroke.
     auto makeRailIcon = [&](int kind) -> QIcon {
         QPixmap px(32, 32);
         px.setDevicePixelRatio(2.0);
@@ -237,23 +259,33 @@ void MainWindow::refreshBottomRailIcons() {
         p.setRenderHint(QPainter::Antialiasing, true);
         QPen pen(QColor(pal.textHex), 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
         if (kind == 0) {
-            pen.setColor(debugCol); p.setPen(pen); p.drawEllipse(QRectF(3.0, 3.0, 10.0, 10.0));
-            p.drawLine(QPointF(8.0, 1.0), QPointF(8.0, 3.5)); p.drawLine(QPointF(8.0, 12.5), QPointF(8.0, 15.0));
-            p.setBrush(debugCol); p.drawEllipse(QPointF(8.0, 8.0), 1.5, 1.5);
+            pen.setColor(debugCol); p.setPen(pen); p.drawEllipse(QRectF(3.5, 3.5, 9.0, 9.0));
+            p.drawLine(QPointF(8.0, 2.5), QPointF(8.0, 4.2)); p.drawLine(QPointF(8.0, 11.8), QPointF(8.0, 13.5));
+            p.setBrush(debugCol); p.drawEllipse(QPointF(8.0, 8.0), 1.4, 1.4);
         } else if (kind == 1) {
             pen.setColor(mpiCol); p.setPen(pen);
-            p.drawLine(QPointF(8.0, 4.0), QPointF(3.5, 12.0));
-            p.drawLine(QPointF(8.0, 4.0), QPointF(12.5, 12.0));
-            p.drawLine(QPointF(3.5, 12.0), QPointF(12.5, 12.0));
+            p.drawLine(QPointF(8.0, 4.2), QPointF(4.0, 11.8));
+            p.drawLine(QPointF(8.0, 4.2), QPointF(12.0, 11.8));
+            p.drawLine(QPointF(4.0, 11.8), QPointF(12.0, 11.8));
             p.setBrush(railBg);
-            p.drawEllipse(QPointF(8.0, 4.0), 2.2, 2.2);
-            p.drawEllipse(QPointF(3.5, 12.0), 2.2, 2.2);
-            p.drawEllipse(QPointF(12.5, 12.0), 2.2, 2.2);
+            p.drawEllipse(QPointF(8.0, 4.2), 1.9, 1.9);
+            p.drawEllipse(QPointF(4.0, 11.8), 1.9, 1.9);
+            p.drawEllipse(QPointF(12.0, 11.8), 1.9, 1.9);
+        } else if (kind == 4) {
+            // Parallel fork-join threads icon for Threading / OpenMP (2.5..13.5 optical bounds)
+            pen.setColor(threadCol); p.setPen(pen);
+            p.drawLine(QPointF(2.5, 8.0), QPointF(5.2, 8.0));
+            p.drawLine(QPointF(5.2, 3.6), QPointF(5.2, 12.4));
+            p.drawLine(QPointF(5.2, 3.6), QPointF(10.8, 3.6));
+            p.drawLine(QPointF(5.2, 8.0), QPointF(10.8, 8.0));
+            p.drawLine(QPointF(5.2, 12.4), QPointF(10.8, 12.4));
+            p.drawLine(QPointF(10.8, 3.6), QPointF(10.8, 12.4));
+            p.drawLine(QPointF(10.8, 8.0), QPointF(13.5, 8.0));
         } else if (kind == 2) {
             pen.setColor(termCol); p.setPen(pen);
-            p.drawLine(QPointF(3.0, 4.5), QPointF(7.5, 8.0));
-            p.drawLine(QPointF(7.5, 8.0), QPointF(3.0, 11.5));
-            p.drawLine(QPointF(9.0, 11.5), QPointF(13.5, 11.5));
+            p.drawLine(QPointF(3.0, 4.6), QPointF(7.2, 8.0));
+            p.drawLine(QPointF(7.2, 8.0), QPointF(3.0, 11.4));
+            p.drawLine(QPointF(8.8, 11.4), QPointF(13.2, 11.4));
         } else {
             pen.setColor(docsCol); p.setPen(pen);
             p.drawRoundedRect(QRectF(2.5, 3.0, 11.0, 10.0), 1.5, 1.5);
@@ -265,6 +297,7 @@ void MainWindow::refreshBottomRailIcons() {
     static const std::pair<QLatin1StringView, int> kGroups[] = {
         {QLatin1StringView("Debug"), 0},
         {QLatin1StringView("MPI"), 1},
+        {QLatin1StringView("Threading"), 4},
         {QLatin1StringView("Terminal"), 2},
         {QLatin1StringView("Docs"), 3},
     };
@@ -279,11 +312,11 @@ void MainWindow::refreshBottomRailIcons() {
 /** @brief Resolves symbol documentation (stripping @plt/@got suffixes) and activates Reference Manual. */
 bool MainWindow::lookupSymbolDocumentation(const QString& rawSymbol) {
     const QString normalized = gridlock::core::DocsetManager::normalizeSymbolName(rawSymbol);
-    if (normalized.isEmpty() || !m_referenceManualWidget || !m_bottomTabs) return false;
-    if (!m_referenceManualWidget->lookupSymbol(normalized)) return false;
+    if (normalized.isEmpty() || !m_bottomTabs) return false;
+    ReferenceManualWidget* ref = ensureReferenceManualWidget();
+    if (!ref || !ref->lookupSymbol(normalized)) return false;
 
-    selectBottomToolGroup(QStringLiteral("Docs"));
-    m_bottomTabs->setCurrentWidget(m_referenceManualWidget);
+    activateBottomTab(ref);
     QCoreApplication::processEvents();
     return true;
 }
@@ -379,6 +412,8 @@ bool MainWindow::loadBinaryTarget(const QString& binaryPath) {
     for (const auto& s : m_elfInspector->symbols()) {
         if (s.isFunction && (s.name == QStringLiteral("main") || s.name == QStringLiteral("sym.main"))) { mainAddr = s.address; mainSymName = s.name; break; }
     }
+    (void)ensureDisassemblyView();
+    (void)ensureMemView();
     if (m_memView && !m_debugSessionActive) m_memView->clear();
     if (mainAddr != 0ULL && !sourceFilter.isEmpty()) {
         const QString disasm = m_elfInspector->disassembleSymbol(mainSymName, sourceFilter, &m_dwarfLineToAddress, &m_dwarfAddressToLine);

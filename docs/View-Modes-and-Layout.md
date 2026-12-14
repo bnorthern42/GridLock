@@ -21,12 +21,33 @@ GridLock manages the central source editor (`EditorTabManager` / `SourceCodeView
 1. **Full-Width `SOURCE` Guarantee:** Clicking the toolbar **`SOURCE`** button (`#perspectiveSourceBtn`) or triggering `View -> View Mode: Source Only` unconditionally clears `m_disassemblySplitPinned`, sets `DisassemblyView` minimum width to `0` and `isVisible() == false`, and gives `EditorTabManager` `100%` of `MasterHorizontalSplitter`.
 2. **Splitter Ratio Persistence:** Whenever both `EditorTabManager` and `DisassemblyView` are visible in `SplitSourceAsm`, dragging the `MasterHorizontalSplitter` handle records the exact horizontal proportion (`clamped` to `[0.15, 0.85]`). Toggling to `SOURCE`, `BINARY`, or `DECOMPILER` and back to `SPLIT` restores that user-chosen ratio instead of resetting to hardcoded pixel widths.
 3. **Mutually Exclusive Toggle State:**
-   - Top-level perspective buttons (`SOURCE`, `DEBUG`, `BINARY`) and the five `QActionGroup` items in `View -> View Mode` reflect `MainWindow::editorViewMode()` without signal feedback loops; MPI docks (**Server Rack**, **Collective Alignment**, **Message Queues**, **MPI Diagnostics**) remain accessible directly via dock tabs, the bottom **MPI** rail (`Alt+5`), and the `View` menu.
+   - Top-level perspective buttons (`SOURCE`, `DEBUG`, `BINARY`) and the five `QActionGroup` items in `View -> View Mode` reflect `MainWindow::editorViewMode()` without signal feedback loops; parallel runtime views live cleanly in the bottom activity rail (**Debug**, **MPI**, **Threading / OpenMP**, **Terminal**, **Docs**) and right-hand dock tabs (**Server Rack**, **Watch / Differential Grid**), with zero stacked secondary bottom docks.
    - Inside `DisassemblyView`, the three header mode buttons (`SPLIT (CFG+DECOMP)`, `CFG (Space)`, `DECOMPILER`) update `setChecked()` deterministically from `DisassemblyView::updateViewModeLayout()`.
-4. **Assembly & Sourceless Frame Recovery (`Auto-Assembly Step Mode`):**
+4. **Live `View -> Docks & Panels` and `View -> Bottom Panels` Checkmarks:**
+   - Every dock and bottom-panel item in **`View -> Docks & Panels`** (with grouped vector icons) and **`View -> Bottom Panels`** is checkable and synchronized dynamically on `aboutToShow`, dock `visibilityChanged`, and bottom tab/rail switches (`syncViewMenuCheckStates()`).
+   - Dockable panels (`Project / Files`, `Variables`, `Watch`, `Call Stack`, `Breakpoints`, `Symbols`, `Disassembly / CFG`, `Registers & SIMD`, `Server Rack`) display a checkmark whenever the dock is currently visible (including when raised as the active tab in a tabified dock group).
+   - Bottom-rail panels (`Build Output`, `Program Output`, `Find in Files`, `GDB / LLDB Console`, `Memory View`, `MPI Diagnostics`, `MPI Message Queue`, `Collective Alignment`, `OpenMP Inspector`, `Terminal`, `Reference Manual`) display a checkmark whenever the bottom workspace is visible and that panel/category is the active tab. Clicking an already-checked item hides that dock or bottom panel cleanly; clicking an unchecked item reveals and focuses it.
+5. **Assembly & Sourceless Frame Recovery (`Auto-Assembly Step Mode`):**
    - When stopping inside an `.s`/`.S`/`.asm` assembly source file, GridLock activates instruction-level stepping (`stepi`/`nexti`) while preserving the active `.s` editor line highlight, surfaces `SplitSourceAsm`, raises the **`Registers`** dock with the target architecture's register groups (`x86-64`, `i386`, `AArch64`, `ARM`) expanded, and syncs **`Memory View`** to `$rsp`/`$esp`/`$sp` on initial stop (unless a watch address is pinned or custom layout lock is enabled).
    - When `Step Into` (`F11`) enters a stripped or sourceless frame with no DWARF line table (or a missing source file after path substitution), `DebugStepModeController` enters `Auto-Assembly Step Mode`, saves the user's prior `EditorViewMode` in `m_preAutoAsmViewMode`, switches `SourceOnly` workspaces cleanly into `AsmCfgOnly`, and surfaces `Registers` + `Memory View ($rsp/$sp)`.
    - As soon as execution stops back in a frame with valid C/C++/Fortran source coordinates, GridLock restores `*m_preAutoAsmViewMode`—collapsing the assembly pane automatically if the user started in `SOURCE` mode, or preserving side-by-side panes if the user started in `SPLIT` mode.
+
+---
+
+## Suckless ZEN Editing Mode (`Ctrl+Alt+Z`)
+
+**ZEN Editing Mode** (`View -> ZEN Editing Mode`, `Ctrl+Alt+Z`, or Command Palette `View: Toggle ZEN Editing Mode`) enforces a pure distraction-free **`EditorViewMode::SourceOnly`** canvas:
+
+- **Complete Pre-ZEN Snapshot & Pure Source-Only Canvas:** Entering ZEN Mode saves the active `EditorViewMode`, window/dock state, toolbar/menu/status visibility, and `bottomDockContainer` / `bottomToolWindowRail` visibility, then switches strictly to `SourceOnly` and hides `DISASM`/CFG/Decompiler panes, all side/floating docks, the bottom workspace & activity rail, toolbars, menu bar, and status bar so the source editor fills 100% of the viewport.
+- **Mid-ZEN Layout Guard & Vim-Safe Exit:** Background perspective or view-mode switches cannot re-open `DISASM` or bottom panels while ZEN Mode is active. Pressing **`Ctrl+Alt+Z`** or **`Escape`** (when not dismissing an inline Find bar, Vim Ex command bar, or Vim Insert/Visual sub-mode) restores the exact pre-ZEN `EditorViewMode`, splitter ratios, docks, and toolbars.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/zen-mode-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/zen-mode-light.png">
+  <img alt="GridLock Suckless ZEN Editing Mode showing pure source-only layout" src="screenshots/zen-mode-dark.png">
+</picture>
+
+- **Live `Preferences -> Docks & Panels` Sync & Terminal Shell Persistence:** Opening **Preferences -> Docks & Panels** synchronizes every toggle button directly from `MainWindow`'s live visible docks and bottom-rail tabs (ensuring hidden or tab-obscured docks never report false positives), and **Preferences -> Terminal** persists your chosen login shell (`zsh`, `/usr/bin/zsh`, `bash`, etc.) cleanly across restarts.
 
 ---
 

@@ -20,6 +20,9 @@ QString buildBreakInsertCmd(const QString& file, int line, const QString& condit
 
 void GdbRankCoordinator::clearBreakpoints() {
   m_pendingBreakpoints.clear();
+  m_pendingAddressBreakpoints.clear();
+  m_rankBreakpointAddresses.clear();
+  m_rankSlidBreakpointIds.clear();
   m_pendingRegexBreakpoints.clear();
   m_regexCreatedBreakpoints.clear();
   m_breakpointExtras.clear();

@@ -521,6 +521,8 @@ typedef struct gridlock_ui_api_s {
                                                          gridlock_panel_id_t panel_id,
                                                          gridlock_canvas_key_cb cb,
                                                          void* user_data);
+  /// @brief Zero-initialized trailing reserved slots for ABI v2.x forward compatibility.
+  void* _reserved[12];
 } gridlock_ui_api_t;
 
 #ifdef __cplusplus

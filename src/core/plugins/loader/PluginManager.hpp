@@ -193,6 +193,18 @@ class PluginManager : public QObject {
   /// @returns Active rank count.
   int activeCoordinatorRankCount() const;
 
+  /// @brief Result summary for local C99 plugin `.c -> .so` recompilation and reload.
+  struct LocalRecompileSummary {
+    int recompiledCount = 0;
+    int failedCount = 0;
+    int loadedCount = 0;
+    QStringList messages;
+  };
+
+  /// @brief Unloads active plugins, recompiles any local C99 `.c` plugin sources found alongside plugin binaries
+  ///        against GridLock's `include/` headers, and reloads all C99/Lua plugins via `discoverAndLoad()`.
+  LocalRecompileSummary recompileAndReloadLocalPlugins();
+
   /// @brief Hot-reloads all discovered plugins in place and replays `on_session_start` when `activeSessionRankCount > 0`.
   /// @param activeSessionRankCount Active debugged rank count (`0` when no session is running).
   /// @returns Active loaded plugin count, or `-1` if refused because a plugin callback is currently executing (`m_callbackDepth > 0`).

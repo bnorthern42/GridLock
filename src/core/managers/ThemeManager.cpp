@@ -19,6 +19,7 @@
 #include <QMainWindow>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSet>
 #include <QSettings>
 #include <QTimer>
 #include <QWidget>
@@ -26,6 +27,34 @@
 #include "QtAdvancedStylesheet.h"
 
 namespace gridlock::core::managers {
+
+namespace {
+
+bool allReferencedSvgsExist(const QString& acssMaterialDir, const QString& qssText) {
+    if (!QDir(acssMaterialDir + QStringLiteral("/primary")).exists() ||
+        !QDir(acssMaterialDir + QStringLiteral("/disabled")).exists()) {
+        return false;
+    }
+    static const QRegularExpression kIconUrlRe(
+        QStringLiteral(R"re(icon:/([^)"'\s;]+\.svg))re"));
+    QSet<QString> checked;
+    auto it = kIconUrlRe.globalMatch(qssText);
+    while (it.hasNext()) {
+        const QString relPath = it.next().captured(1);
+        if (relPath.startsWith(QLatin1Char('/')) || relPath.contains(QStringLiteral(".."))) {
+            return false;
+        }
+        if (checked.contains(relPath)) continue;
+        checked.insert(relPath);
+        if (!QFileInfo::exists(acssMaterialDir + QLatin1Char('/') + relPath)) {
+            return false;
+        }
+    }
+    return !checked.isEmpty() ||
+           QFileInfo::exists(acssMaterialDir + QStringLiteral("/primary/close.svg"));
+}
+
+}  // namespace
 
 ThemeManager& ThemeManager::instance() {
     static ThemeManager instance;
@@ -57,6 +86,14 @@ void ThemeManager::applyTheme(const QString& themeName, bool persist) {
              persist ? ThemePersistence::Persist : ThemePersistence::Transient);
 }
 
+void ThemeManager::clearInMemoryStyleCache() {
+    m_compiledQssCache.clear();
+    m_acssCache.clear();
+    m_currentStyleSheet.clear();
+    m_lastThemeLoadedFromCache = false;
+    m_lastThemeLoadedFromDiskCache = false;
+}
+
 void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, ThemePersistence persistence) {
     if (themeName.trimmed().isEmpty()) return;
     gridlock::ui::WorkstationProxyStyle::ensureInstalled();
@@ -73,46 +110,51 @@ void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, Th
     const QString acssDir = gridlock::core::ConfigManager::configDirectory() + QStringLiteral("/acss");
 
     const QString acssTheme = m_darkMode ? QStringLiteral("dark_teal") : QStringLiteral("light_blue");
-    const QString svgThemeDir = acssDir + QStringLiteral("/qt_material/") + acssTheme;
+    const QString acssMaterialDir = acssDir + QStringLiteral("/qt_material");
     const QString qssCacheFile = cachedQssFilePath(m_activeThemeId);
-    const QString fontTag = QStringLiteral("/* gridlock-font:%1:%2:%3:%4:v15 */\n")
+    const QString fontTag = QStringLiteral("/* gridlock-font:%1:%2:%3:%4:%5:v16.1 */\n")
                                 .arg(uiFontFamily)
                                 .arg(uiFontSize)
                                 .arg(activeCodeFont.family().trimmed())
-                                .arg(qRound(activeCodeFont.pointSizeF() > 0.0 ? activeCodeFont.pointSizeF() : 10.0));
+                                .arg(qRound(activeCodeFont.pointSizeF() > 0.0 ? activeCodeFont.pointSizeF() : 10.0))
+                                .arg(gridlock::core::Version::string());
 
-    static QHash<QString, QString> s_compiledQssCache;
     const QString compiledKey =
-        fontTag + m_activeThemeId + (m_darkMode ? QLatin1String(":1") : QLatin1String(":0"));
+        acssDir + QLatin1Char('|') + fontTag + m_activeThemeId + (m_darkMode ? QLatin1String(":1") : QLatin1String(":0"));
 
     bool loadedFromMemoryOrDisk = false;
-    if (const auto memIt = s_compiledQssCache.constFind(compiledKey); memIt != s_compiledQssCache.constEnd()) {
+    m_lastThemeLoadedFromCache = false;
+    m_lastThemeLoadedFromDiskCache = false;
+    if (const auto memIt = m_compiledQssCache.constFind(compiledKey);
+        memIt != m_compiledQssCache.constEnd() && allReferencedSvgsExist(acssMaterialDir, memIt.value())) {
         m_currentStyleSheet = memIt.value();
         loadedFromMemoryOrDisk = true;
-    } else if (QFileInfo::exists(qssCacheFile) && QFileInfo(qssCacheFile).size() > 0 && QDir(svgThemeDir).exists()) {
+        m_lastThemeLoadedFromCache = true;
+    } else if (QFileInfo::exists(qssCacheFile) && QFileInfo(qssCacheFile).size() > 0) {
         QFile cf(qssCacheFile);
         if (cf.open(QIODevice::ReadOnly)) {
             const QString cached = QString::fromUtf8(cf.readAll());
-            if (cached.startsWith(fontTag)) {
+            if (cached.startsWith(fontTag) && allReferencedSvgsExist(acssMaterialDir, cached)) {
                 m_currentStyleSheet = cached;
-                s_compiledQssCache.insert(compiledKey, cached);
+                m_compiledQssCache.insert(compiledKey, cached);
                 loadedFromMemoryOrDisk = true;
+                m_lastThemeLoadedFromCache = true;
+                m_lastThemeLoadedFromDiskCache = true;
             }
         }
     }
 
     if (!loadedFromMemoryOrDisk) {
-        if (m_advancedStylesheet && m_advancedStylesheet->outputDirPath().isEmpty()) {
+        if (m_advancedStylesheet && m_advancedStylesheet->outputDirPath() != acssDir) {
             m_advancedStylesheet->setStylesDirPath(QStringLiteral(":/styles"));
             m_advancedStylesheet->setOutputDirPath(acssDir);
             m_advancedStylesheet->setCurrentStyle(QStringLiteral("qt_material"));
         }
-        static QHash<QString, QString> s_acssCache;
         QString baseAcss;
         if (m_advancedStylesheet) {
-            const QString cacheKey = acssTheme + QLatin1Char(':') + QString::number(uiFontSize);
-            if (s_acssCache.contains(cacheKey)) {
-                baseAcss = s_acssCache.value(cacheKey);
+            const QString cacheKey = acssDir + QLatin1Char('|') + acssTheme + QLatin1Char(':') + QString::number(uiFontSize);
+            if (m_acssCache.contains(cacheKey) && allReferencedSvgsExist(acssMaterialDir, m_acssCache.value(cacheKey))) {
+                baseAcss = m_acssCache.value(cacheKey);
             } else if (m_advancedStylesheet->themes().contains(acssTheme) ||
                        m_advancedStylesheet->themes().contains(acssTheme + ".xml")) {
                 m_advancedStylesheet->setCurrentTheme(
@@ -120,13 +162,13 @@ void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, Th
                 m_advancedStylesheet->setThemeVariableValue("font_size", QString("%1pt").arg(uiFontSize));
                 m_advancedStylesheet->updateStylesheet();
                 baseAcss = m_advancedStylesheet->styleSheet();
-                s_acssCache.insert(cacheKey, baseAcss);
+                m_acssCache.insert(cacheKey, baseAcss);
             }
         }
         m_currentStyleSheet =
             fontTag + detail::buildDynamicWorkstationQss(baseAcss, m_darkMode, uiFontSize, uiStack, codeStack, m_activeThemeId);
         if (!m_currentStyleSheet.isEmpty()) {
-            s_compiledQssCache.insert(compiledKey, m_currentStyleSheet);
+            m_compiledQssCache.insert(compiledKey, m_currentStyleSheet);
         }
     }
 
@@ -140,6 +182,10 @@ void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, Th
             }
         }
     }
+
+    // Register Qt's "icon:" resource search path before applying QSS so url(icon:/primary|disabled/*.svg)
+    // resolves under <acssDir>/qt_material instead of <cwd>/icon:/... on warm cache hits.
+    QDir::setSearchPaths(QStringLiteral("icon"), {acssMaterialDir});
 
     const ThemePalette activePal = paletteForTheme(m_activeThemeId);
     const auto sameUiFont = [](const QFont& a, const QFont& b) {
@@ -226,7 +272,10 @@ QString ThemeManager::loadPersistedTheme() {
         }
     }
     if (!themeId.trimmed().isEmpty()) {
-        if (m_activeThemeId != themeId.trimmed() || m_currentStyleSheet.isEmpty()) {
+        const QString acssMaterialDir =
+            gridlock::core::ConfigManager::configDirectory() + QStringLiteral("/acss/qt_material");
+        if (m_activeThemeId != themeId.trimmed() || m_currentStyleSheet.isEmpty() ||
+            QDir::searchPaths(QStringLiteral("icon")) != QStringList{acssMaterialDir}) {
             applyTheme(themeId, false);
         }
     }

@@ -18,6 +18,8 @@
 #include <QStringList>
 #include <QTextStream>
 
+#include <utility>
+
 #include "../dap/DapCoordinator.hpp"
 #include "../gdb/GdbRankCoordinator.hpp"
 
@@ -275,6 +277,29 @@ QVector<QVector<int>> DeadlockAnalyzer::analyzeWaitGraph(const QHash<int, int>& 
   return uniqueCycles;
 }
 
+gridlock::core::hpc::OmpConcurrencyReport DeadlockAnalyzer::analyzeOpenMpConcurrency(
+    const gridlock::core::hpc::OmpdSnapshot& snapshot,
+    const QVector<gridlock::core::hpc::OmpLockRecord>& extraLocks,
+    const QHash<int, QVector<StackFrameEntry>>& perThreadStacks) {
+  const gridlock::core::hpc::OmpConcurrencyReport report =
+      gridlock::core::hpc::OmpConcurrencyAnalyzer::analyze(snapshot, extraLocks, perThreadStacks);
+  m_lastOmpReport = report;
+  const QPointer<DeadlockAnalyzer> self(this);
+  for (const auto& finding : report.deadlocks) {
+    if (!self) break;
+    if (!finding.canonicalSignature.isEmpty() && m_emittedOmpDeadlockSignatures.contains(finding.canonicalSignature)) {
+      continue;
+    }
+    if (!finding.canonicalSignature.isEmpty()) {
+      m_emittedOmpDeadlockSignatures.insert(finding.canonicalSignature);
+    }
+    setLastDiagnosticAlert(finding.summary);
+    if (!self) break;
+    emit openMpDeadlockDetected(finding);
+  }
+  return report;
+}
+
 /**
  * @brief Clears all tracked rank stall descriptors and resets diagnostic alerts.
  */
@@ -286,6 +311,8 @@ void DeadlockAnalyzer::reset() {
   m_lastEmittedRankState.clear();
   m_lastEmittedFinalizingState.clear();
   m_emittedCycleSignatures.clear();
+  m_emittedOmpDeadlockSignatures.clear();
+  m_lastOmpReport = {};
   m_lastDivergenceSignature.clear();
   setLastDiagnosticAlert(QString());
   for (int r : prevRanks) emit rankCleared(r);
@@ -313,6 +340,8 @@ void DeadlockAnalyzer::onRankStateChanged(int rankId,
       m_lastEmittedRankState.remove(rankId);
       m_lastEmittedFinalizingState.remove(rankId);
       m_emittedCycleSignatures.clear();
+      m_emittedOmpDeadlockSignatures.clear();
+      m_lastOmpReport = {};
       m_lastDivergenceSignature.clear();
       emit rankCleared(rankId);
       break;

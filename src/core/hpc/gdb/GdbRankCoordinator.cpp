@@ -312,6 +312,12 @@ bool GdbRankCoordinator::attachToRemoteTargets(const QList<RemoteTargetSpec>& ta
       if (bp.rankFilter < 0 || bp.rankFilter == r)
         writeCmd(r, detail::buildBreakInsertCmd(bp.file, bp.line, bp.condition, bp.ignoreCount, (bp.temporary ? core::BreakInsertFlag::Temporary : core::BreakInsertFlag::None) | (bp.enabled ? core::BreakInsertFlag::None : core::BreakInsertFlag::Disabled)));
     }
+    for (auto aIt = m_pendingAddressBreakpoints.constBegin(); aIt != m_pendingAddressBreakpoints.constEnd(); ++aIt) {
+      if (!isRankValidForGen(r, sessionGen)) return false;
+      if (aIt.value() < 0 || aIt.value() == r) {
+        writeCmd(r, QStringLiteral("-break-insert *0x%1\n").arg(aIt.key(), 0, 16));
+      }
+    }
     if (!m_currentBinaryPath.isEmpty()) {
       const auto cachedBps = core::ConfigManager::instance().breakpoints(m_currentBinaryPath);
       for (auto it = cachedBps.constBegin(); it != cachedBps.constEnd(); ++it) {
@@ -586,6 +592,15 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
       writeCmd(id, QStringLiteral("-gdb-set environment GRIDLOCK_PMPI_RANK %1\n").arg(id));
       writeCmd(id, QStringLiteral("-gdb-set environment GRIDLOCK_PMPI_HOST_PID %1\n").arg(QCoreApplication::applicationPid()));
       writeCmd(id, QStringLiteral("-gdb-set environment GRIDLOCK_PMPI_HOST_MANAGED 1\n"));
+      const auto replayPs = core::ConfigManager::instance().loadProjectSettings();
+      const QString replayModeStr = replayPs.mpiReplayMode.trimmed().toLower();
+      if (replayModeStr == QLatin1String("record") || replayModeStr == QLatin1String("replay")) {
+        const QString wsRoot = core::ConfigManager::instance().workspacePath().trimmed();
+        const QString replayDir = QDir(wsRoot.isEmpty() ? QDir::currentPath() : wsRoot)
+                                      .filePath(QStringLiteral(".gridlock"));
+        writeCmd(id, QStringLiteral("-gdb-set environment GRIDLOCK_MPI_REPLAY_MODE %1\n").arg(replayModeStr));
+        writeCmd(id, QStringLiteral("-gdb-set environment GRIDLOCK_MPI_REPLAY_DIR %1\n").arg(replayDir));
+      }
     }
     if (!preloads.isEmpty())
       writeCmd(id, QStringLiteral("-gdb-set environment LD_PRELOAD %1\n").arg(preloads.join(QLatin1Char(':'))));
@@ -619,6 +634,12 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
         if (bc.symbol.trimmed().isEmpty() || (bc.rankFilter >= 0 && bc.rankFilter != id)) continue;
         const core::BreakInsertFlags bcFlags = (bc.enabled ? core::BreakInsertFlag::None : core::BreakInsertFlag::Disabled) | (bc.pending ? core::BreakInsertFlag::Pending : core::BreakInsertFlag::None);
         if (const QString cmd = core::BreakpointManager::formatSymbolicBreakInsertMi(bc.symbol, bc.condition, bc.ignoreCount, bcFlags); !cmd.isEmpty()) writeCmd(id, cmd);
+      }
+    }
+    for (auto aIt = m_pendingAddressBreakpoints.constBegin(); aIt != m_pendingAddressBreakpoints.constEnd(); ++aIt) {
+      if (!isRankValidForGen(id, sessionGen)) return;
+      if (aIt.value() < 0 || aIt.value() == id) {
+        writeCmd(id, QStringLiteral("-break-insert *0x%1\n").arg(aIt.key(), 0, 16));
       }
     }
     const QStringList pendingRegex = m_pendingRegexBreakpoints;

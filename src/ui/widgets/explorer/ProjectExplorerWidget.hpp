@@ -82,6 +82,11 @@ public:
     QString rootPath() const { return m_rootPath; }
 
     /**
+     * @brief Returns true once QFileSystemModel has been bound to the active workspace root path.
+     */
+    [[nodiscard]] bool isRootPathIndexed() const noexcept { return m_rootPathIndexed; }
+
+    /**
      * @brief Reloads fonts and palette settings from active ThemeManager theme.
      */
     Q_INVOKABLE void reloadStyle();
@@ -299,6 +304,7 @@ private:
     void refreshTreeViewPath(const QString& focusPath = QString());
 
     QString m_rootPath;
+    bool m_rootPathIndexed = false;
     QTreeView* m_treeView = nullptr;
     QFileSystemModel* m_fileSystemModel = nullptr;
     QStandardItemModel* m_filteredFileModel = nullptr;

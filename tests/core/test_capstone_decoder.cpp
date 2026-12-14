@@ -206,6 +206,51 @@ void TestCapstoneDecoder::testX86AndArm64ByteDecodingBranchesAndRegisters() {
     QCOMPARE(arm64Cfg.branchArcs.size(), 1);
     QCOMPARE(arm64Cfg.branchArcs[0].toAddr, 0x40201cULL);
     QVERIFY(arm64Cfg.branchArcs[0].isConditional);
+
+    // 3b. Verify Capstone AArch64 decoding of b, cbnz, tbz, tbnz, and b.ge + text CFG builder.
+    //     0x403000: cbnz x1, #0x14 (-> 0x403014)   (a1 00 00 b5)
+    //     0x403004: tbz  w0, #3, #0x10 (-> 0x403014)(80 00 18 36)
+    //     0x403008: tbnz w0, #1, #0x0c (-> 0x403014)(60 00 08 37)
+    //     0x40300c: b.ge #0x08 (-> 0x403014)        (4a 00 00 54)
+    //     0x403010: b    #0x04 (-> 0x403014)        (01 00 00 14)
+    //     0x403014: ret                             (c0 03 5f d6)
+    const QByteArray arm64BranchBytes = QByteArray::fromHex(
+        "a10000b5"
+        "80001836"
+        "60000837"
+        "4a000054"
+        "01000014"
+        "c0035fd6");
+    const auto armBranches = armDec.decode(arm64BranchBytes, 0x403000ULL);
+    QCOMPARE(armBranches.size(), 6);
+    QVERIFY(armBranches[0].isJump && armBranches[0].isConditionalJump && armBranches[0].branchTarget == 0x403014ULL);
+    QVERIFY(armBranches[1].isJump && armBranches[1].isConditionalJump && armBranches[1].branchTarget == 0x403014ULL);
+    QVERIFY(armBranches[2].isJump && armBranches[2].isConditionalJump && armBranches[2].branchTarget == 0x403014ULL);
+    QVERIFY(armBranches[3].isJump && armBranches[3].isConditionalJump && armBranches[3].branchTarget == 0x403014ULL);
+    QVERIFY(armBranches[4].isJump && !armBranches[4].isConditionalJump && armBranches[4].branchTarget == 0x403014ULL);
+    QVERIFY(armBranches[5].isReturn);
+
+    const QString armTextAsm = QStringLiteral(
+        "0x404000 <arm_fn+0>: cbz x0, 0x404018\n"
+        "0x404004 <arm_fn+4>: tbz w1, #0x3, 0x404018\n"
+        "0x404008 <arm_fn+8>: bl 0x404100 <helper>\n"
+        "0x40400c <arm_fn+12>: cmp x0, x1\n"
+        "0x404010 <arm_fn+16>: b.ge 0x404018\n"
+        "0x404014 <arm_fn+20>: b 0x404018\n"
+        "0x404018 <arm_fn+24>: ret\n");
+    const auto armTextCfg = gridlock::ui::buildDisassemblyCfg(armTextAsm, QStringLiteral("sym.arm_fn"));
+    QVERIFY(armTextCfg.hasInstructions);
+    QCOMPARE(armTextCfg.branchArcs.size(), 4);
+    for (const auto& arc : armTextCfg.branchArcs) {
+      QCOMPARE(arc.toAddr, 0x404018ULL);
+    }
+    bool sawBlCallXref = false;
+    for (const auto& xr : armTextCfg.xrefs) {
+      if (xr.type == QLatin1String("CALL") && xr.mnemonic == QLatin1String("bl") && xr.toAddress == 0x404100ULL) {
+        sawBlCallXref = true;
+      }
+    }
+    QVERIFY(sawBlCallXref);
 #else
     QVERIFY(!CapstoneDecoder::isAvailable());
     CapstoneDecoder disabledDec(DisasmArchitecture::X86_64);
@@ -234,7 +279,11 @@ void TestCapstoneDecoder::testX86AndArm64ByteDecodingBranchesAndRegisters() {
 
         ElfBinaryInspector inspector(binPath);
         QVERIFY(inspector.isValid());
+#if defined(__aarch64__)
+        QCOMPARE(inspector.elfMachine(), static_cast<uint16_t>(EM_AARCH64));
+#elif defined(__x86_64__)
         QCOMPARE(inspector.elfMachine(), static_cast<uint16_t>(EM_X86_64));
+#endif
 
         // Disassemble with default backend (Capstone if enabled, else objdump)
         std::map<int, uint64_t> lineToAddrDefault;

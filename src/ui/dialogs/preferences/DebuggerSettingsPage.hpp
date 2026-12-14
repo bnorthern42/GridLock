@@ -46,6 +46,12 @@ public:
     bool trapFpe() const;
     /// @brief Returns true if GDB should load `~/.gdbinit`.
     bool loadUserGdbInit() const;
+    /// @brief Returns true if the localhost (127.0.0.1) MCP SSE server is opted in.
+    bool mcpSseEnabled() const;
+    /// @brief Returns the localhost TCP port for the MCP SSE server (`1024..65535`).
+    int mcpSsePort() const;
+    /// @brief Returns true if execution-mutating MCP tools are explicitly opted in.
+    bool mcpAllowWriteTools() const;
     /// @brief Returns `(fromPrefix, toPrefix)` DWARF source path substitution rules.
     std::vector<std::pair<QString, QString>> sourceSubstitutions() const;
 
@@ -62,6 +68,9 @@ private:
     QSpinBox* m_rankBox = nullptr;
     QCheckBox* m_trapFpeCheck = nullptr;
     QCheckBox* m_loadUserGdbInitCheck = nullptr;
+    QCheckBox* m_mcpSseEnabledCheck = nullptr;
+    QSpinBox* m_mcpSsePortSpin = nullptr;
+    QCheckBox* m_mcpAllowWriteCheck = nullptr;
     QTableWidget* m_sourceMapTable = nullptr;
 };
 

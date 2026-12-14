@@ -25,6 +25,7 @@
 #include <utility>
 
 #include <QCryptographicHash>
+#include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
 #include <QFile>
@@ -285,6 +286,119 @@ int PluginManager::discoverAndLoad() {
   return activeCount;
 }
 
+PluginManager::LocalRecompileSummary PluginManager::recompileAndReloadLocalPlugins() {
+  LocalRecompileSummary summary;
+  if (m_callbackDepth > 0) {
+    summary.loadedCount = -1;
+    summary.messages.append(QStringLiteral("Refused recompile/reload while a plugin callback is active on the stack."));
+    return summary;
+  }
+
+  auto locateIncludeDir = []() -> QString {
+#ifdef GRIDLOCK_PLAYGROUND_INCLUDE_DIR
+    if (QFileInfo::exists(QDir(QStringLiteral(GRIDLOCK_PLAYGROUND_INCLUDE_DIR))
+                              .filePath(QStringLiteral("gridlock/plugin_api.h")))) {
+      return QStringLiteral(GRIDLOCK_PLAYGROUND_INCLUDE_DIR);
+    }
+#endif
+    const QString appDir = QCoreApplication::applicationDirPath();
+    for (const QString& cand : {
+             QDir(appDir).filePath(QStringLiteral("../include")),
+             QDir(appDir).filePath(QStringLiteral("include")),
+             QDir::current().filePath(QStringLiteral("include")),
+             QStringLiteral("/usr/local/include"),
+             QStringLiteral("/usr/include"),
+         }) {
+      if (QFileInfo::exists(QDir(cand).filePath(QStringLiteral("gridlock/plugin_api.h")))) {
+        return cand;
+      }
+    }
+    return {};
+  };
+
+  const QString incDir = locateIncludeDir();
+  const QString userRootClean = QDir::cleanPath(ConfigManager::configDirectory() + QStringLiteral("/plugins"));
+#if defined(Q_OS_WIN)
+  const QString sharedSuffix = QStringLiteral(".dll");
+#elif defined(Q_OS_MACOS) || defined(Q_OS_DARWIN)
+  const QString sharedSuffix = QStringLiteral(".dylib");
+#else
+  const QString sharedSuffix = QStringLiteral(".so");
+#endif
+
+  // Unload active shared libraries first so old MCP registrations are purged and dlopen picks up rebuilt inodes.
+  unloadAll();
+
+  if (!incDir.isEmpty()) {
+    for (const QString& dirPath : searchDirectories()) {
+      QDir dir(dirPath);
+      if (!dir.exists() || isWorldWritablePosix(dirPath)) continue;
+      const QString canonicalRoot = QFileInfo(dirPath).canonicalFilePath();
+      if (canonicalRoot.isEmpty()) continue;
+      const QString rootPrefix =
+          canonicalRoot.endsWith(QLatin1Char('/')) ? canonicalRoot : (canonicalRoot + QLatin1Char('/'));
+      const bool isUserGlobal = (QDir::cleanPath(dirPath) == userRootClean);
+
+      for (const QFileInfo& fi : dir.entryInfoList(
+               {QStringLiteral("*.c")}, QDir::Files | QDir::Readable, QDir::Name | QDir::IgnoreCase)) {
+        const QString srcCanon = fi.canonicalFilePath();
+        if (srcCanon.isEmpty() || !srcCanon.startsWith(rootPrefix)) continue;
+
+        const QString stem = fi.completeBaseName();
+        const QString libPrefixed = dir.filePath(QStringLiteral("lib") + stem + sharedSuffix);
+        const QString plainOut = dir.filePath(stem + sharedSuffix);
+        const QString targetSo = QFileInfo::exists(libPrefixed) ? libPrefixed : plainOut;
+
+        if (!isUserGlobal) {
+          const QString oldSha = QFileInfo::exists(targetSo) ? computeFileSha256Hex(targetSo) : QString();
+          if (oldSha.isEmpty() || !ConfigManager::instance().isWorkspacePluginTrusted(targetSo, oldSha)) {
+            continue;
+          }
+        }
+
+        const QString tmpOut = targetSo + QStringLiteral(".recompile.tmp");
+        QFile::remove(tmpOut);
+        QProcess cc;
+        cc.start(QStringLiteral("cc"),
+                 {QStringLiteral("-std=c99"), QStringLiteral("-shared"), QStringLiteral("-fPIC"),
+                  QStringLiteral("-Wall"), QStringLiteral("-Wextra"),
+                  QStringLiteral("-I") + incDir, srcCanon, QStringLiteral("-o"), tmpOut});
+        if (!cc.waitForFinished(15000)) {
+          cc.kill();
+          QFile::remove(tmpOut);
+          ++summary.failedCount;
+          summary.messages.append(QStringLiteral("Timed out recompiling %1").arg(fi.fileName()));
+          continue;
+        }
+        if (cc.exitStatus() != QProcess::NormalExit || cc.exitCode() != 0) {
+          const QString err = QString::fromUtf8(cc.readAllStandardError()).trimmed();
+          QFile::remove(tmpOut);
+          ++summary.failedCount;
+          summary.messages.append(QStringLiteral("Failed to compile %1: %2").arg(fi.fileName(), err));
+          continue;
+        }
+        QFile::remove(targetSo);
+        if (!QFile::rename(tmpOut, targetSo)) {
+          QFile::remove(tmpOut);
+          ++summary.failedCount;
+          summary.messages.append(QStringLiteral("Failed to install rebuilt %1").arg(QFileInfo(targetSo).fileName()));
+          continue;
+        }
+        if (!isUserGlobal) {
+          const QString newSha = computeFileSha256Hex(targetSo);
+          if (!newSha.isEmpty()) ConfigManager::instance().trustWorkspacePlugin(targetSo, newSha);
+        }
+        ++summary.recompiledCount;
+        summary.messages.append(QStringLiteral("Recompiled %1 -> %2")
+                                    .arg(fi.fileName(), QFileInfo(targetSo).fileName()));
+      }
+    }
+  }
+
+  summary.loadedCount = discoverAndLoad();
+  return summary;
+}
+
 void PluginManager::cachePluginMetadata(const QString& canonicalPath, const LoadedPluginInfo& info) {
   if (canonicalPath.isEmpty() || info.id.isEmpty()) return;
   m_pathMetadataCache.insert(canonicalPath, info);
@@ -502,6 +616,7 @@ bool PluginManager::loadPluginInternal(const QString& libraryPath, PluginScope s
   QString initExceptionMsg;
   {
     ScopedCallbackDepth guard(this);
+    mcp::McpPluginBridge::ScopedActiveOwner mcpOwner(m_bridge.mcpBridge(), numericId, bindingCtx->pluginId);
     try {
       status = reinterpret_cast<gridlock_plugin_init_fn_t>(rawSym)(pluginApi.get(), &desc);
     } catch (const std::exception& e) {
@@ -604,10 +719,12 @@ void PluginManager::shutdownAndUnloadHandle(ActivePluginHandle& handle) {
   const gridlock_host_api_t* api = handle.hostApi ? handle.hostApi.get() : m_bridge.hostApi();
   if (m_sessionActive && handle.descriptor.on_session_end != nullptr) {
     ScopedCallbackDepth guard(this);
+    mcp::McpPluginBridge::ScopedActiveOwner mcpOwner(m_bridge.mcpBridge(), handle.numericId, handle.id);
     invokePluginHook("on_session_end", handle.id, [&]() { (void)handle.descriptor.on_session_end(handle.descriptor.plugin_ctx, api); });
   }
   if (handle.descriptor.shutdown != nullptr) {
     ScopedCallbackDepth guard(this);
+    mcp::McpPluginBridge::ScopedActiveOwner mcpOwner(m_bridge.mcpBridge(), handle.numericId, handle.id);
     invokePluginHook("shutdown", handle.id, [&]() { handle.descriptor.shutdown(handle.descriptor.plugin_ctx, api); });
   }
   if (const size_t reclaimed = m_bridge.reclaimPluginAllocations(handle.bindingCtx.get()); reclaimed > 0u) {
@@ -713,6 +830,7 @@ void PluginManager::notifySessionStarted(int32_t rankCount) {
   for (size_t i = 0; i < m_activePlugins.size() && !m_pendingUnloadAll && !m_pendingDiscoverAndLoad; ++i) {
     auto& h = m_activePlugins[i];
     if (h.descriptor.on_session_start != nullptr) {
+      mcp::McpPluginBridge::ScopedActiveOwner mcpOwner(m_bridge.mcpBridge(), h.numericId, h.id);
       invokePluginHook("on_session_start", h.id, [&]() { (void)h.descriptor.on_session_start(h.descriptor.plugin_ctx, h.hostApi.get(), rankCount); });
     }
   }
@@ -745,6 +863,7 @@ void PluginManager::notifyRankStopped(const GridLockStopInfo& stopInfo) {
     for (size_t i = 0; i < m_activePlugins.size() && !m_pendingUnloadAll && !m_pendingDiscoverAndLoad; ++i) {
       auto& h = m_activePlugins[i];
       if (h.descriptor.on_rank_stopped != nullptr) {
+        mcp::McpPluginBridge::ScopedActiveOwner mcpOwner(m_bridge.mcpBridge(), h.numericId, h.id);
         invokePluginHook("on_rank_stopped", h.id, [&]() { (void)h.descriptor.on_rank_stopped(h.descriptor.plugin_ctx, h.hostApi.get(), &info); });
       }
     }
@@ -777,6 +896,7 @@ void PluginManager::notifySessionEnded() {
   for (size_t i = 0; i < m_activePlugins.size() && !m_pendingUnloadAll && !m_pendingDiscoverAndLoad; ++i) {
     auto& h = m_activePlugins[i];
     if (h.descriptor.on_session_end != nullptr) {
+      mcp::McpPluginBridge::ScopedActiveOwner mcpOwner(m_bridge.mcpBridge(), h.numericId, h.id);
       invokePluginHook("on_session_end", h.id, [&]() { (void)h.descriptor.on_session_end(h.descriptor.plugin_ctx, h.hostApi.get()); });
     }
   }
@@ -789,6 +909,7 @@ void PluginManager::notifyThemeChanged(const GridLockThemeInfo& theme) {
   for (size_t i = 0; i < m_activePlugins.size() && !m_pendingUnloadAll && !m_pendingDiscoverAndLoad; ++i) {
     auto& h = m_activePlugins[i];
     if (h.descriptor.on_theme_changed != nullptr) {
+      mcp::McpPluginBridge::ScopedActiveOwner mcpOwner(m_bridge.mcpBridge(), h.numericId, h.id);
       invokePluginHook("on_theme_changed", h.id, [&]() { h.descriptor.on_theme_changed(h.descriptor.plugin_ctx, &theme); });
     }
   }

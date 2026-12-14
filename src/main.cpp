@@ -10,9 +10,12 @@
  * or the standard GUI event loop.
  */
 
+#include <algorithm>
 #include <csignal>
 #include <cstdio>
 #include <fcntl.h>
+#include <functional>
+#include <memory>
 #include <unistd.h>
 
 #include <QApplication>
@@ -38,10 +41,18 @@
 
 #include "QtAdvancedStylesheet.h"
 #include "automation/GridLockAutomationRunner.hpp"
+#include "cli/BatchReportExporter.hpp"
+#include "cli/BatchRunner.hpp"
 #include "core/Version.hpp"
+#include "core/hpc/analysis/DeadlockAnalyzer.hpp"
+#include "core/hpc/analysis/MpiCollectiveAnalyzer.hpp"
+#include "core/hpc/analysis/MpiQueueAnalyzer.hpp"
 #include "core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "core/managers/ConfigManager.hpp"
 #include "core/managers/ThemeManager.hpp"
+#include "core/mcp/McpServerHost.hpp"
+#include "core/plugins/loader/PluginManager.hpp"
+#include "core/mpi/MpiLimits.hpp"
 #include "core/plugins/PluginVerifier.hpp"
 #include "core/lsp/ClangdLspClient.hpp"
 #include "core/utils/CliParser.hpp"
@@ -217,7 +228,7 @@ int main(int argc, char* argv[]) {
 
   // Fail fast with non-zero exit code when an explicit positional target does not exist or is an invalid/non-exec binary.
   const QString rawCliTarget = parser.targetPath().trimmed();
-  if (!rawCliTarget.isEmpty()) {
+  if (!rawCliTarget.isEmpty() && !parser.isBatchMode()) {
     const QFileInfo tInfo(rawCliTarget);
     if (!tInfo.exists()) {
       fprintf(stderr, "gridlock: target does not exist: %s\n", rawCliTarget.toUtf8().constData());
@@ -233,28 +244,12 @@ int main(int argc, char* argv[]) {
     }
   }
 
-  // Initialize the global workstation stylesheet and dark slate palette via ThemeManager.
-  gridlock::core::managers::ThemeManager::instance().initialize();
-
-  // Construct and display the startup splash screen only during interactive desktop launches.
-  QSplashScreen* splash = nullptr;
-  if (!gridlock::core::utils::CliParser::shouldUseOffscreenPlatform(argc, argv) &&
-      QGuiApplication::platformName() != QStringLiteral("offscreen")) {
-    QPixmap splashPixmap(":/icon.png");
-    splashPixmap = splashPixmap.scaled(256, 256, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    splash = new QSplashScreen(splashPixmap);
-    splash->show();
-    splash->showMessage("Loading environment...", Qt::AlignBottom | Qt::AlignCenter, Qt::white);
-    app.processEvents();
-  }
-
   g_isVerbose = parser.isVerbose();
   qInstallMessageHandler(gridlockMessageHandler);
 
-  // Instantiate the primary workstation window (which synchronizes its live debugger coordinator internally).
-  gridlock::ui::MainWindow window;
-
-  // Install async-signal-safe SIGTERM/SIGINT self-pipe so external CLI shutdown triggers full closeEvent() cleanup.
+  // Install async-signal-safe SIGTERM/SIGINT self-pipe before headless (--batch / --mcp-stdio) and GUI modes
+  // so external shutdown always tears down child GDB/MPI sessions cleanly.
+  std::function<void()> onTerminationSignal = [&app]() { app.quit(); };
   QSocketNotifier* sigNotifier = nullptr;
   int signalPipeReadFd = -1;
   int pipeFds[2] = {-1, -1};
@@ -267,16 +262,15 @@ int main(int argc, char* argv[]) {
     sa.sa_flags = SA_RESTART;
     ::sigaction(SIGTERM, &sa, nullptr);
     ::sigaction(SIGINT, &sa, nullptr);
-    sigNotifier = new QSocketNotifier(signalPipeReadFd, QSocketNotifier::Read, &window);
-    QObject::connect(sigNotifier, &QSocketNotifier::activated, &window,
-                     [&window, &app, sigNotifier, &signalPipeReadFd]() {
+    sigNotifier = new QSocketNotifier(signalPipeReadFd, QSocketNotifier::Read, &app);
+    QObject::connect(sigNotifier, &QSocketNotifier::activated, &app,
+                     [&onTerminationSignal, sigNotifier, &signalPipeReadFd]() {
                        sigNotifier->setEnabled(false);
                        char buf[16];
                        if (signalPipeReadFd >= 0) {
                          while (::read(signalPipeReadFd, buf, sizeof(buf)) > 0) {}
                        }
-                       window.close();
-                       app.quit();
+                       if (onTerminationSignal) onTerminationSignal();
                      });
   }
 
@@ -295,6 +289,93 @@ int main(int argc, char* argv[]) {
     if (writeFd >= 0) ::close(writeFd);
   };
   auto signalPipeGuard = qScopeGuard([&cleanupSignalPipe]() { cleanupSignalPipe(); });
+
+  if (parser.isBatchMode()) {
+    const auto batchCfg = gridlock::cli::BatchRunner::configFromCliOptions(parser.options());
+    gridlock::cli::BatchRunner runner;
+    onTerminationSignal = [&runner]() { runner.requestCancel(); };
+    const gridlock::cli::BatchReport report = runner.run(batchCfg);
+    onTerminationSignal = nullptr;
+    QString exportErr;
+    if (!gridlock::cli::BatchReportExporter::writeToFileOrStdout(
+            report, batchCfg.format, batchCfg.outputPath, &exportErr)) {
+      fprintf(stderr, "gridlock: failed to write batch report: %s\n",
+              exportErr.toUtf8().constData());
+      return report.exitCode != 0 ? report.exitCode : 1;
+    }
+    return report.exitCode;
+  }
+
+  if (parser.isMcpStdio()) {
+    gridlock::core::mcp::McpServerHost host;
+    host.setAccessMode(parser.isMcpAllowWrite() ? gridlock::core::mcp::McpAccessMode::ReadWrite
+                                                : gridlock::core::mcp::McpAccessMode::ReadOnly);
+    std::unique_ptr<gridlock::GdbRankCoordinator> coord;
+    std::unique_ptr<gridlock::core::DeadlockAnalyzer> deadlockAnalyzer;
+    std::unique_ptr<gridlock::core::MpiCollectiveAnalyzer> collectiveAnalyzer;
+    std::unique_ptr<gridlock::core::MpiQueueAnalyzer> queueAnalyzer;
+    gridlock::core::plugins::PluginManager pluginManager(nullptr);
+    host.setPluginManager(&pluginManager);
+    QTimer pmpiPollTimer;
+
+    if (!rawCliTarget.isEmpty()) {
+      const int ranks = std::clamp(parser.ranks() > 0 ? parser.ranks() : 1,
+                                   1, gridlock::core::mpi::kMaxMpiRanks);
+      if (!gridlock::core::MpiQueueAnalyzer::resolvePmpiLibraryPath().isEmpty()) {
+        qputenv("GRIDLOCK_ENABLE_PMPI_SIDECAR", "1");
+      }
+      coord = std::make_unique<gridlock::GdbRankCoordinator>();
+      coord->setTargetExecutionContext(parser.programArgsString(), QDir::currentPath());
+      pluginManager.setCoordinator(coord.get());
+      deadlockAnalyzer = std::make_unique<gridlock::core::DeadlockAnalyzer>(coord.get());
+      collectiveAnalyzer = std::make_unique<gridlock::core::MpiCollectiveAnalyzer>(coord.get());
+      queueAnalyzer = std::make_unique<gridlock::core::MpiQueueAnalyzer>(coord.get());
+      host.setCoordinator(coord.get());
+      host.setAnalyzers(deadlockAnalyzer.get(), collectiveAnalyzer.get(), queueAnalyzer.get());
+      pmpiPollTimer.setInterval(200);
+      QObject::connect(&pmpiPollTimer, &QTimer::timeout, &host, [&coord, &queueAnalyzer, ranks]() {
+        if (!coord || !queueAnalyzer) return;
+        const QString prefix = coord->activePmpiShmPrefix();
+        if (!prefix.isEmpty()) {
+          (void)queueAnalyzer->ingestSharedMemorySession(prefix, ranks);
+        }
+      });
+      pmpiPollTimer.start();
+      coord->launchParallelSession(QFileInfo(rawCliTarget).absoluteFilePath(), ranks);
+    }
+    (void)pluginManager.discoverAndLoad();
+
+    onTerminationSignal = [&host]() { host.requestStdioStop(); };
+    const int rc = host.runStdioLoop();
+    onTerminationSignal = nullptr;
+    pmpiPollTimer.stop();
+    host.setCoordinator(nullptr);
+    host.setAnalyzers(nullptr, nullptr, nullptr);
+    if (coord) coord->terminateSession();
+    return rc;
+  }
+
+  // Initialize the global workstation stylesheet and dark slate palette via ThemeManager.
+  gridlock::core::managers::ThemeManager::instance().initialize();
+
+  // Construct and display the startup splash screen only during interactive desktop launches.
+  QSplashScreen* splash = nullptr;
+  if (!gridlock::core::utils::CliParser::shouldUseOffscreenPlatform(argc, argv) &&
+      QGuiApplication::platformName() != QStringLiteral("offscreen")) {
+    QPixmap splashPixmap(":/icon.png");
+    splashPixmap = splashPixmap.scaled(256, 256, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    splash = new QSplashScreen(splashPixmap);
+    splash->show();
+    splash->showMessage("Loading environment...", Qt::AlignBottom | Qt::AlignCenter, Qt::white);
+    app.processEvents();
+  }
+
+  // Instantiate the primary workstation window (which synchronizes its live debugger coordinator internally).
+  gridlock::ui::MainWindow window;
+  onTerminationSignal = [&window, &app]() {
+    window.close();
+    app.quit();
+  };
 
   // Ensure initial geometry has suitable workstation dimensions before showing.
   if (window.width() < 1440 || window.height() < 900) {

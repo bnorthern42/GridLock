@@ -257,8 +257,13 @@ class TestMpiCollectiveAnalyzer : public QObject {
     QTemporaryDir cfgDir;
     QTemporaryDir wsDir;
     QVERIFY(cfgDir.isValid() && wsDir.isValid());
+    const bool hadPrevCfg = qEnvironmentVariableIsSet("GRIDLOCK_TEST_CONFIG_DIR");
+    const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
     qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
-    auto clearEnv = qScopeGuard([]() { qunsetenv("GRIDLOCK_TEST_CONFIG_DIR"); });
+    auto clearEnv = qScopeGuard([hadPrevCfg, prevCfg]() {
+      if (hadPrevCfg) qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg);
+      else qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    });
 
     const QByteArray initLua =
         "gl.keymap.register_command('test.dump_coll', 'Dump Collectives', function()\n"

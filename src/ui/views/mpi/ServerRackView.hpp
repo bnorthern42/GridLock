@@ -20,6 +20,8 @@
 #include <unordered_map>
 #include "../../../RankState.hpp"
 #include "../../../core/hpc/analysis/MpiCollectiveAnalyzer.hpp"
+#include "../../../core/hpc/topology/HardwareTopologyProbe.hpp"
+#include "../../../core/mpi/MpiCommunicatorRegistry.hpp"
 #include "../../../core/plugins/PluginHostBridge.hpp"
 
 class QContextMenuEvent;
@@ -142,6 +144,33 @@ public:
     /** @brief Returns true when an explicit rank sub-group filter is active. */
     bool hasRankSubsetFilter() const { return m_hasRankSubsetFilter; }
 
+    /** @brief Restricts visible rank cards to world ranks belonging to @p comm (empty / `MPI_COMM_WORLD` clears). */
+    void setCommunicatorFilter(const std::optional<gridlock::core::mpi::MpiCommunicatorInfo>& comm);
+
+    /** @brief Clears any active MPI communicator filter. */
+    void clearCommunicatorFilter();
+
+    /** @brief Returns the active MPI communicator filter ID (empty when unfiltered). */
+    QString activeCommunicatorFilterId() const { return m_activeCommId; }
+
+    /** @brief Returns a map of world rank -> execution state token for topology overlays. */
+    QHash<int, QString> rankStateStrings() const;
+
+    /** @brief Toggles the NUMA / L3 / PCIe hardware topology overlay on rank blades. */
+    void setTopologyOverlayEnabled(bool enabled);
+
+    /** @brief Returns true when the NUMA / L3 / PCIe topology overlay is active. */
+    bool isTopologyOverlayEnabled() const { return m_topologyOverlayEnabled; }
+
+    /** @brief Applies a single-host (`<= 256`) `HardwareTopologyProbe` audit to rank blades. */
+    void setTopologyBindings(const gridlock::core::hpc::TopologyBindingAudit& audit);
+
+    /** @brief Returns the resolved hardware topology binding for @p rankId, if available. */
+    std::optional<gridlock::core::hpc::TopologyEntityBinding> topologyBindingForRank(int rankId) const;
+
+    /** @brief Returns the concise hardware topology audit summary banner text. */
+    QString topologyAuditSummary() const { return m_topologySummary; }
+
     /** @brief Returns the active rank state filter key. */
     QString stateFilter() const { return m_stateFilter; }
 
@@ -242,6 +271,12 @@ private:
     bool m_hasRankSubsetFilter = false;
     QSet<int> m_rankSubsetFilter;
 
+    /// Optional MPI sub-communicator filter restricting visible rank cards.
+    bool m_hasCommFilter = false;
+    QString m_activeCommId;
+    QSet<int> m_commRankFilter;
+    QHash<int, int> m_commSubRankByWorldRank;
+
     /// Internal cache of rank states indexed by rank ID.
     std::unordered_map<int, RankState> m_states;
 
@@ -255,6 +290,9 @@ private:
     QPointer<gridlock::core::plugins::PluginHostBridge> m_pluginBridge;
     QMetaObject::Connection m_rankBadgesConn;
     QHash<int, gridlock::core::RankCollectiveState> m_collectiveStates;
+    bool m_topologyOverlayEnabled = false;
+    QHash<int, gridlock::core::hpc::TopologyEntityBinding> m_topologyBindings;
+    QString m_topologySummary;
 };
 
 }  // namespace gridlock::ui
