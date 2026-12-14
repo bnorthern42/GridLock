@@ -168,6 +168,16 @@ signals:
     /** @brief Emitted when the user chooses "Inspect Struct Layout..." on a struct/class variable row. */
     void inspectStructLayoutRequested(const QString& typeName);
 
+    /** @brief Emitted when the user chooses "Track Across OpenMP Team Threads" on a local/outlined variable. */
+    void trackAcrossOmpTeamThreadsRequested(const QString& expression);
+
+public:
+    /** @brief Updates the hybrid `MPI Rank -> OpenMP Team -> Thread/Task` correlation badge tooltip/label. */
+    void setHybridContextBadge(const QString& badgeText);
+
+    /** @brief Returns the active hybrid `MPI Rank -> OpenMP Team -> Thread/Task` correlation badge text. */
+    QString hybridContextBadge() const { return m_hybridContextBadge; }
+
 private slots:
     /**
      * @brief Handles rank selection changes from the dropdown combo box.
@@ -213,6 +223,7 @@ private:
     bool m_hasAssemblyStopContext = false;
     bool m_localsResolvedForStop = false;
     int m_lastResolvedLocalCount = 0;
+    QString m_hybridContextBadge;
 };
 
 }  // namespace gridlock

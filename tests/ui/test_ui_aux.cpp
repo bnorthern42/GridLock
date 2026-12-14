@@ -26,7 +26,11 @@
 #include "../../src/ui/views/memory/MemView.hpp"
 #include "../../src/ui/views/memory/RegisterView.hpp"
 #include "../../src/ui/views/mpi/ServerRackView.hpp"
+#include "../../src/core/analyzers/HybridMpiOmpAnalyzer.hpp"
 #include "../../src/core/mpi/MpiDeterministicReplay.hpp"
+#include "../../src/ui/dialogs/debugger/ConditionalBreakpointDialog.hpp"
+#include "../../src/ui/dialogs/debugger/EventPointEditorDialog.hpp"
+#include "../../src/ui/widgets/mpi/DifferentialGrid.hpp"
 #include "../../src/core/mpi/MpiRmaTracker.hpp"
 #include "../../src/ui/dialogs/project/LaunchConfigDialog.hpp"
 #include "../../src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp"
@@ -977,4 +981,60 @@ void TestMainWindowUI::testMpiDeterministicReplayControlsAndPersistence() {
     const LaunchConfiguration persisted = LaunchConfigManager::instance().activeConfig(wsTmp.path());
     QCOMPARE(persisted.mpiReplayMode, QStringLiteral("replay"));
     QVERIFY(persisted.enablePmpiQueueSidecar);
+}
+
+void TestMainWindowUI::testHybridMpiOmpTeamDiffAndBreakpointFilters() {
+    using namespace gridlock::core::analyzers;
+    using namespace gridlock::core::execution;
+    using namespace gridlock::ui;
+
+    // 1. DifferentialGrid OpenMP Team Thread comparison mode (`R0 / T0..T3`).
+    DifferentialGrid grid;
+    grid.setOpenMpTeamThreadMode(2, 7, 4);
+    QVERIFY(grid.isOpenMpTeamThreadMode());
+    grid.updateOpenMpThreadVariable(0, QStringLiteral("local_sum"), QStringLiteral("10.0"));
+    grid.updateOpenMpThreadVariable(1, QStringLiteral("local_sum"), QStringLiteral("10.0"));
+    grid.updateOpenMpThreadVariable(2, QStringLiteral("local_sum"), QStringLiteral("99.5"));
+    grid.updateOpenMpThreadVariable(3, QStringLiteral("local_sum"), QStringLiteral("10.0"));
+    QCOMPARE(grid.item(1, 0)->text(), QStringLiteral("R2 / T0"));
+    QCOMPARE(grid.item(3, 0)->text(), QStringLiteral("R2 / T2"));
+    grid.clearOpenMpTeamThreadMode();
+    QVERIFY(!grid.isOpenMpTeamThreadMode());
+
+    // 2. Hybrid correlation badges & violation banner in OpenMpInspectorWidget / Variables / CallStack.
+    OpenMpInspectorWidget ompUi;
+    ompUi.setHybridMpiContext(1, MpiThreadLevel::Funneled);
+    HybridRankCorrelation rc;
+    rc.mpiRank = 1;
+    rc.providedThreadLevel = MpiThreadLevel::Funneled;
+    rc.threads = {{1, 7, 1, 2, 3, 4, 10, QStringLiteral("MPI_Send"), QStringLiteral("halo.cpp:42")}};
+    const auto hybridRep = HybridMpiOmpAnalyzer::analyze({rc});
+    QCOMPARE(hybridRep.violations.size(), 1);
+    ompUi.setHybridViolations(hybridRep.violations);
+    QCOMPARE(ompUi.hybridViolations().size(), 1);
+    QVERIFY(ompUi.deadlockBannerLabel()->text().contains(QStringLiteral("MPI_THREAD_FUNNELED")));
+
+    const QString badge = HybridMpiOmpAnalyzer::formatCorrelationBadge(1, 7, 2, 10);
+    gridlock::VariablesDockWidget varsDock;
+    varsDock.setHybridContextBadge(badge);
+    QCOMPARE(varsDock.hybridContextBadge(), badge);
+    gridlock::ui::CallStackDockWidget stackDock;
+    stackDock.setHybridContextLabel(badge);
+    QCOMPARE(stackDock.hybridContextLabel(), badge);
+
+    // 3. ConditionalBreakpointDialog OpenMP thread predicate (`tid == K`).
+    ConditionalBreakpointDialog bpDlg(QStringLiteral("iter > 5"));
+    QCOMPARE(bpDlg.ompThreadFilter(), -1);
+    bpDlg.setOmpThreadFilter(3);
+    QCOMPARE(bpDlg.ompThreadFilter(), 3);
+    QCOMPARE(bpDlg.effectiveCondition(), QStringLiteral("(iter > 5) && (omp_get_thread_num() == 3)"));
+
+    // 4. EventPointEditorDialog OpenMP trigger options.
+    EventPointEditorDialog epDlg;
+    auto* kindCombo = epDlg.findChild<QComboBox*>(QStringLiteral("eventPointMpiKindCombo"));
+    QVERIFY(kindCombo != nullptr);
+    QVERIFY(kindCombo->findData(static_cast<int>(MpiEventKind::OpenMpParallelEnter)) >= 0);
+    QVERIFY(kindCombo->findData(static_cast<int>(MpiEventKind::OpenMpParallelExit)) >= 0);
+    QVERIFY(kindCombo->findData(static_cast<int>(MpiEventKind::OpenMpBarrierStall)) >= 0);
+    QVERIFY(kindCombo->findData(static_cast<int>(MpiEventKind::OpenMpLockContention)) >= 0);
 }

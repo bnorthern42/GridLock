@@ -790,4 +790,31 @@ void OpenMpInspectorWidget::onSyncTeamClicked() {
     }
 }
 
+void OpenMpInspectorWidget::setHybridMpiContext(
+    int mpiRank, gridlock::core::analyzers::MpiThreadLevel providedLevel) {
+    m_hybridMpiRank = mpiRank;
+    m_hybridThreadLevel = providedLevel;
+    if (m_statusBadge && m_hybridMpiRank >= 0) {
+        const QString prefix = QStringLiteral("Rank %1 (%2) · ")
+                                   .arg(m_hybridMpiRank)
+                                   .arg(gridlock::core::analyzers::HybridMpiOmpAnalyzer::threadLevelLabel(
+                                       m_hybridThreadLevel));
+        if (!m_statusBadge->text().startsWith(prefix)) {
+            m_statusBadge->setText(prefix + m_statusBadge->text());
+        }
+    }
+}
+
+void OpenMpInspectorWidget::setHybridViolations(
+    const QVector<gridlock::core::analyzers::HybridViolation>& violations) {
+    m_hybridViolations = violations;
+    if (!m_deadlockBanner || !m_deadlockBannerLabel) return;
+    if (!m_hybridViolations.isEmpty() && !m_concurrencyReport.hasDeadlocks()) {
+        QStringList msgs;
+        for (const auto& v : m_hybridViolations) msgs.append(v.summary);
+        m_deadlockBannerLabel->setText(msgs.join(QStringLiteral(" | ")));
+        m_deadlockBanner->setVisible(true);
+    }
+}
+
 }  // namespace gridlock::ui

@@ -625,5 +625,60 @@ void DifferentialGrid::reloadStyle() {
     update();
 }
 
+void DifferentialGrid::setOpenMpTeamThreadMode(int mpiRank, uint64_t teamId, int threadCount) {
+    m_ompTeamMode = true;
+    m_ompMpiRank = (std::max)(0, mpiRank);
+    m_ompTeamId = teamId;
+    const int safeThreads = (std::clamp)(threadCount, 1, 256);
+
+    if (auto* hdr = horizontalHeaderItem(0)) {
+        hdr->setText(tr("OMP Thread (R%1 Team #%2)").arg(m_ompMpiRank).arg(m_ompTeamId));
+    }
+    setRowCount(safeThreads + 1);
+    for (int tid = 0; tid < safeThreads; ++tid) {
+        const int row = tid + 1;
+        auto* idItem = item(row, 0);
+        if (!idItem) {
+            idItem = new QTableWidgetItem();
+            setItem(row, 0, idItem);
+        }
+        idItem->setText(QStringLiteral("R%1 / T%2").arg(m_ompMpiRank).arg(tid));
+        idItem->setData(Qt::UserRole, tid);
+        setRowHidden(row, false);
+    }
+    updateHighlights();
+}
+
+void DifferentialGrid::clearOpenMpTeamThreadMode() {
+    m_ompTeamMode = false;
+    m_ompMpiRank = 0;
+    m_ompTeamId = 0;
+    if (auto* hdr = horizontalHeaderItem(0)) {
+        hdr->setText(tr("Rank"));
+    }
+    for (int row = 1; row < rowCount(); ++row) {
+        if (auto* idItem = item(row, 0)) {
+            idItem->setText(QStringLiteral("Rank %1").arg(row - 1));
+            idItem->setData(Qt::UserRole, row - 1);
+        }
+    }
+    applyRankRowFilter();
+    updateHighlights();
+}
+
+void DifferentialGrid::updateOpenMpThreadVariable(int ompTid, const QString& varName, const QString& value) {
+    if (ompTid < 0 || ompTid >= 256) return;
+    if (!m_ompTeamMode) {
+        setOpenMpTeamThreadMode(0, 0, ompTid + 1);
+    } else if (ompTid + 1 >= rowCount()) {
+        setOpenMpTeamThreadMode(m_ompMpiRank, m_ompTeamId, ompTid + 1);
+    }
+    updateVariableDisplay(ompTid, varName, value);
+    if (auto* idItem = item(ompTid + 1, 0)) {
+        idItem->setText(QStringLiteral("R%1 / T%2").arg(m_ompMpiRank).arg(ompTid));
+        idItem->setData(Qt::UserRole, ompTid);
+    }
+}
+
 }  // namespace gridlock::ui
 

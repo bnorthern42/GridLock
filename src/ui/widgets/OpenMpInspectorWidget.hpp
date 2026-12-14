@@ -12,6 +12,7 @@
 #include <QWidget>
 
 #include "../../core/hpc/openmp/LibgompFallbackInspector.hpp"
+#include "../../core/analyzers/HybridMpiOmpAnalyzer.hpp"
 #include "../../core/hpc/openmp/OmpConcurrencyAnalyzer.hpp"
 #include "../../core/hpc/openmp/OmpdInspector.hpp"
 #include "../../core/hpc/openmp/ThreadAffinityProbe.hpp"
@@ -110,6 +111,15 @@ public:
     /** @brief Returns the CPU & NUMA diagnostics summary label (`#openMpAffinitySummaryLabel`). */
     QLabel* affinitySummaryLabel() const { return m_affinitySummaryLabel; }
 
+    /** @brief Correlates this OpenMP inspector with an MPI rank and `MPI_Init_thread` level. */
+    void setHybridMpiContext(int mpiRank, gridlock::core::analyzers::MpiThreadLevel providedLevel);
+
+    /** @brief Surfaces live `MPI_Init_thread` concurrency violations in the inspector banner. */
+    void setHybridViolations(const QVector<gridlock::core::analyzers::HybridViolation>& violations);
+
+    /** @brief Returns the currently surfaced hybrid `MPI_Init_thread` concurrency violations. */
+    const QVector<gridlock::core::analyzers::HybridViolation>& hybridViolations() const { return m_hybridViolations; }
+
     /** @brief Re-applies active `ThemeManager` palette styling across header, trees, and ICV table. */
     Q_INVOKABLE void reloadStyle();
 
@@ -162,6 +172,10 @@ private:
     QHash<int, int> m_stragglerWaitPeersByTid;
     QHash<int, QString> m_deadlockTitleByTid;
     QSet<QString> m_emittedDeadlockSigs;
+    int m_hybridMpiRank = -1;
+    gridlock::core::analyzers::MpiThreadLevel m_hybridThreadLevel =
+        gridlock::core::analyzers::MpiThreadLevel::Unknown;
+    QVector<gridlock::core::analyzers::HybridViolation> m_hybridViolations;
 
     QWidget* m_headerBar = nullptr;
     QLabel* m_statusBadge = nullptr;

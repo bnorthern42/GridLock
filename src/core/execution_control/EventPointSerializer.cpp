@@ -148,7 +148,7 @@ constexpr int kSupportedSchemaVersion = 1;
       !validateIntRange(endLineVal, 0, INT32_MAX, "end_line", outError) ||
       !validateIntRange(watchVal, 0, static_cast<qint64>(IBackendCoordinator::WatchpointAccessMode::ReadWrite), "watch_access", outError) ||
       !validateIntRange(catchVal, 0, static_cast<qint64>(CatchpointEventKind::UnloadLib), "catch_kind", outError) ||
-      !validateIntRange(mpiVal, 0, static_cast<qint64>(MpiEventKind::FinalizeReached), "mpi_kind", outError) ||
+      !validateIntRange(mpiVal, 0, static_cast<qint64>(MpiEventKind::OpenMpLockContention), "mpi_kind", outError) ||
       !validateIntRange(scopeVal, 0, static_cast<qint64>(TriggerScopeKind::CurrentThread), "scope_kind", outError) ||
       !validateIntRange(hitPolVal, 0, static_cast<qint64>(HitPolicyKind::Once), "hit_policy", outError) ||
       !validateIntRange(hitThrVal, 0, UINT32_MAX, "hit_threshold", outError) ||
@@ -497,7 +497,7 @@ bool EventPointRegistry::importFromToml(const QString& tomlText,
             !validateIntRange(endLineVal, 0, INT32_MAX, "end_line", outError) ||
             !validateIntRange(watchVal, 0, static_cast<qint64>(IBackendCoordinator::WatchpointAccessMode::ReadWrite), "watch_access", outError) ||
             !validateIntRange(catchVal, 0, static_cast<qint64>(CatchpointEventKind::UnloadLib), "catch_kind", outError) ||
-            !validateIntRange(mpiVal, 0, static_cast<qint64>(MpiEventKind::FinalizeReached), "mpi_kind", outError) ||
+            !validateIntRange(mpiVal, 0, static_cast<qint64>(MpiEventKind::OpenMpLockContention), "mpi_kind", outError) ||
             !validateIntRange(scopeVal, 0, static_cast<qint64>(TriggerScopeKind::CurrentThread), "scope_kind", outError) ||
             !validateIntRange(hitPolVal, 0, static_cast<qint64>(HitPolicyKind::Once), "hit_policy", outError) ||
             !validateIntRange(hitThrVal, 0, UINT32_MAX, "hit_threshold", outError) ||

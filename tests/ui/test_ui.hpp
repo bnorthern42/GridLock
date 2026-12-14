@@ -206,6 +206,7 @@ private slots:
     void testMpiDatatypePreviewAndCollectiveValidation();
     void testMpiRmaEpochsAndPersistentRequestAudit();
     void testMpiDeterministicReplayControlsAndPersistence();
+    void testHybridMpiOmpTeamDiffAndBreakpointFilters();
 
     /** @brief Verifies ParaView-style icon Docks & Panels submenu, hidden-by-default OpenMP dock toggle, 4 OpenMP sub-tabs, and zero-clipping alert/DAG metrics. */
     void testViewDocksPanelsIconsAndOpenMpSubTabs();

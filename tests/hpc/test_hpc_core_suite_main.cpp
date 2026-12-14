@@ -15,6 +15,7 @@ int run_mpi_communicator_registry(int argc, char** argv);
 int run_mpi_datatype_and_collectives(int argc, char** argv);
 int run_mpi_rma_and_persistent(int argc, char** argv);
 int run_mpi_deterministic_replay(int argc, char** argv);
+int run_hybrid_mpi_omp_analyzer(int argc, char** argv);
 
 int main(int argc, char** argv) {
   QApplication app(argc, argv);
@@ -34,5 +35,6 @@ int main(int argc, char** argv) {
   status |= run_mpi_datatype_and_collectives(argc, argv);
   status |= run_mpi_rma_and_persistent(argc, argv);
   status |= run_mpi_deterministic_replay(argc, argv);
+  status |= run_hybrid_mpi_omp_analyzer(argc, argv);
   return status;
 }

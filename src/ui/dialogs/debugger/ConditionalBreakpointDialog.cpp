@@ -268,6 +268,8 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
         QStringLiteral("rank == 0"),
         QStringLiteral("rank > 0"),
         QStringLiteral("rank == size - 1"),
+        QStringLiteral("omp_get_thread_num() == 0"),
+        QStringLiteral("omp_get_thread_num() > 0"),
         QStringLiteral("i == 0"),
         QStringLiteral("i == 2")
     });
@@ -275,6 +277,24 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     condRow->addWidget(m_conditionEdit, 1);
     condRow->addWidget(m_presetCombo);
     rootLayout->addLayout(condRow);
+
+    // OpenMP Thread Predicate row (`tid == K`).
+    auto* ompRow = new QHBoxLayout();
+    ompRow->setContentsMargins(0, 0, 0, 0);
+    ompRow->setSpacing(6);
+    m_ompTidCheck = new QCheckBox(tr("OpenMP Thread (tid ==):"), this);
+    m_ompTidCheck->setObjectName(QStringLiteral("bpOmpTidCheck"));
+    m_ompTidSpin = new QSpinBox(this);
+    m_ompTidSpin->setObjectName(QStringLiteral("bpOmpTidSpin"));
+    m_ompTidSpin->setRange(0, 255);
+    m_ompTidSpin->setValue(0);
+    m_ompTidSpin->setMinimumHeight(ctrlMinH);
+    m_ompTidSpin->setEnabled(false);
+    connect(m_ompTidCheck, &QCheckBox::toggled, m_ompTidSpin, &QSpinBox::setEnabled);
+    ompRow->addWidget(m_ompTidCheck);
+    ompRow->addWidget(m_ompTidSpin);
+    ompRow->addStretch(1);
+    rootLayout->addLayout(ompRow);
 
     // Ignore Count (Pass Count) row: skip first N hits before breaking.
     auto* ignoreRow = new QHBoxLayout();
@@ -755,6 +775,33 @@ void ConditionalBreakpointDialog::paintEvent(QPaintEvent* event) {
     painter.setPen(QPen(QColor(pal.borderHex), 1.2));
     painter.setBrush(cardBg);
     painter.drawPath(calloutShape);
+}
+
+int ConditionalBreakpointDialog::ompThreadFilter() const noexcept {
+    if (!m_ompTidCheck || !m_ompTidSpin || !m_ompTidCheck->isChecked()) return -1;
+    return m_ompTidSpin->value();
+}
+
+void ConditionalBreakpointDialog::setOmpThreadFilter(int tid) {
+    if (!m_ompTidCheck || !m_ompTidSpin) return;
+    if (tid >= 0) {
+        m_ompTidCheck->setChecked(true);
+        m_ompTidSpin->setValue((std::clamp)(tid, 0, 255));
+        m_ompTidSpin->setEnabled(true);
+    } else {
+        m_ompTidCheck->setChecked(false);
+        m_ompTidSpin->setEnabled(false);
+    }
+}
+
+QString ConditionalBreakpointDialog::effectiveCondition() const {
+    const QString base = condition();
+    const int tid = ompThreadFilter();
+    if (tid < 0) return base;
+    const QString ompPred = QStringLiteral("omp_get_thread_num() == %1").arg(tid);
+    if (base.isEmpty()) return ompPred;
+    if (base.contains(ompPred)) return base;
+    return QStringLiteral("(%1) && (%2)").arg(base, ompPred);
 }
 
 }  // namespace gridlock::ui

@@ -66,6 +66,14 @@ enum class MpiEventKind : uint8_t {
   RankDivergence = 4,
   /// @brief Rank entered `MPI_Finalize()`.
   FinalizeReached = 5,
+  /// @brief OpenMP parallel region entered (`#pragma omp parallel` / `GOMP_parallel` / `__kmpc_fork_call`).
+  OpenMpParallelEnter = 6,
+  /// @brief OpenMP parallel region exited.
+  OpenMpParallelExit = 7,
+  /// @brief OpenMP barrier stall / straggler detected (`GOMP_barrier` / `__kmpc_barrier`).
+  OpenMpBarrierStall = 8,
+  /// @brief OpenMP lock or `#pragma omp critical` contention / AB-BA cycle detected.
+  OpenMpLockContention = 9,
 };
 
 /// @brief Rank or thread scope selector determining which execution contexts may trigger an event point.

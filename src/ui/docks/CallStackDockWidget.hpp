@@ -210,6 +210,15 @@ class CallStackDockWidget : public QWidget {
   QWidget* m_headerBar = nullptr;         ///< Two-row compact control strip hosting Thread selector and mode toggles.
   QLabel* m_threadLabel = nullptr;        ///< `Thread:` prefix label on Row 1 (`#callStackThreadLabel`).
   QComboBox* m_threadCombo = nullptr;     ///< OS / OpenMP thread selector (`#threadSelectorCombo`).
+  QString m_hybridContextLabel;           ///< Correlated `Rank R -> Team #T -> OMP #K` hybrid context badge.
+
+ public:
+  /** @brief Updates the correlated `MPI Rank -> OpenMP Team -> Thread/Task` label tooltip. */
+  void setHybridContextLabel(const QString& context);
+  /** @brief Returns the active hybrid context label string. */
+  QString hybridContextLabel() const { return m_hybridContextLabel; }
+
+ private:
   QToolButton* m_singleModeBtn = nullptr; ///< Mode toggle button for Single-Rank call stack table.
   QToolButton* m_mergedModeBtn = nullptr; ///< Mode toggle button for STAT-style Merged Parallel Stack tree.
   QCheckBox* m_groupSymbolCheck = nullptr;///< Toggle to group merged stack frames by symbol only.

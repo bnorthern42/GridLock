@@ -84,6 +84,18 @@ public:
     /** @brief Returns the count of currently visible MPI rank data rows (`1..rowCount()-1`). */
     int visibleRankRowCount() const;
 
+    /** @brief Switches DifferentialGrid into OpenMP team-thread comparison mode (`tid 0..threadCount-1` for `mpiRank`/`teamId`). */
+    void setOpenMpTeamThreadMode(int mpiRank, uint64_t teamId, int threadCount);
+
+    /** @brief Exits OpenMP team-thread comparison mode and restores standard MPI rank rows. */
+    void clearOpenMpTeamThreadMode();
+
+    /** @brief Returns true when DifferentialGrid is comparing values across OpenMP team threads (`tid 0..T-1`). */
+    bool isOpenMpTeamThreadMode() const noexcept { return m_ompTeamMode; }
+
+    /** @brief Updates a `private`/`firstprivate` variable value for OpenMP thread `ompTid` (`0..T-1`). */
+    void updateOpenMpThreadVariable(int ompTid, const QString& varName, const QString& value);
+
 protected:
     void paintEvent(QPaintEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
@@ -181,6 +193,9 @@ private:
     bool m_hasRankFilter = false;
     QString m_activeCommId;
     QSet<int> m_allowedWorldRanks;
+    bool m_ompTeamMode = false;
+    int m_ompMpiRank = 0;
+    uint64_t m_ompTeamId = 0;
 };
 
 }  // namespace gridlock::ui

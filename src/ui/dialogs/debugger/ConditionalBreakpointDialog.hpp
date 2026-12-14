@@ -191,6 +191,13 @@ public:
     /** @brief Populates the multi-line GDB hit commands editor. */
     void setCommands(const QStringList& commands);
 
+    /** @brief Returns the active OpenMP thread predicate (`tid == K`), or `-1` when disabled. */
+    int ompThreadFilter() const noexcept;
+    /** @brief Enables (`tid >= 0`) or disables (`tid < 0`) the OpenMP thread predicate filter. */
+    void setOmpThreadFilter(int tid);
+    /** @brief Returns `condition()` combined with `omp_get_thread_num() == K` when the OpenMP thread filter is enabled. */
+    QString effectiveCondition() const;
+
     /**
      * @brief Positions the popover directly beneath a global gutter icon coordinate, clamped to screen bounds.
      * @param globalAnchorPos Global screen point at the bottom-center of the gutter breakpoint marker.
@@ -249,6 +256,8 @@ private:
     QRadioButton* m_suspendRankRadio = nullptr;  ///< Radio option suspending only the active rank/thread.
     QPushButton* m_makeDefaultBtn = nullptr; ///< Button persisting chosen suspend scope as default.
     QLineEdit* m_conditionEdit = nullptr;    ///< Single-line C/C++ boolean predicate input box.
+    QCheckBox* m_ompTidCheck = nullptr;      ///< Toggle enabling OpenMP thread predicate (`tid == K`).
+    QSpinBox* m_ompTidSpin = nullptr;        ///< Target OpenMP thread index `K` (`0..255`).
     QSpinBox* m_ignoreCountSpin = nullptr;   ///< Hit pass/ignore count spinbox (0 = stop immediately).
     QCheckBox* m_logpointCheck = nullptr;    ///< Toggle enabling Non-Suspending Logpoint mode.
     QLineEdit* m_logMessageEdit = nullptr;   ///< Trace expression message for non-suspending Logpoints.

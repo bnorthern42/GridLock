@@ -541,6 +541,13 @@ QMenu* VariablesDockWidget::createContextMenuForIndex(const QModelIndex& proxyId
             emit openMemoryAtAddressRequested(resolvedMemAddr);
         });
     }
+    if (!isContainerOrStatus && !exprPath.isEmpty()) {
+        QAction* trackOmpAct = menu->addAction(tr("Track Across OpenMP Team Threads"));
+        trackOmpAct->setObjectName(QStringLiteral("varTrackOmpTeamThreadsAction"));
+        connect(trackOmpAct, &QAction::triggered, this, [this, exprPath]() {
+            emit trackAcrossOmpTeamThreadsRequested(exprPath);
+        });
+    }
     if (isSynth && !isContainerOrStatus) {
         QAction* trackDiffAct = menu->addAction(tr("Track Across Ranks in Differential Grid"));
         trackDiffAct->setObjectName(QStringLiteral("varTrackDifferentialGridAction"));
@@ -831,6 +838,15 @@ void VariablesDockWidget::onRankStateChanged(int rankId, const RankState& state)
         }
     }
     m_lastRankStates[rankId] = state.stateString();
+}
+
+void VariablesDockWidget::setHybridContextBadge(const QString& badgeText) {
+    m_hybridContextBadge = badgeText.trimmed();
+    if (m_rankSelector) {
+        m_rankSelector->setToolTip(m_hybridContextBadge.isEmpty()
+                                       ? tr("Active rank/thread variable scope")
+                                       : tr("Hybrid Context: %1").arg(m_hybridContextBadge));
+    }
 }
 
 }  // namespace gridlock

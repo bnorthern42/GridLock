@@ -784,4 +784,13 @@ void CallStackDockWidget::rebuildMergedTree() {
   m_mergedTree->setColumnWidth(1, (std::max)(m_mergedTree->columnWidth(1) + 10, 110));
 }
 
+void CallStackDockWidget::setHybridContextLabel(const QString& context) {
+  m_hybridContextLabel = context.trimmed();
+  if (m_threadCombo) {
+    m_threadCombo->setToolTip(m_hybridContextLabel.isEmpty()
+                                  ? tr("Active thread selector")
+                                  : tr("Hybrid Context: %1").arg(m_hybridContextLabel));
+  }
+}
+
 }  // namespace gridlock::ui
