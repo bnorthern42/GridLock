@@ -1,0 +1,112 @@
+# CLI Batch Mode & Model Context Protocol (MCP) Server
+
+GridLock supports non-interactive headless verification for CI/CD pipelines (`gridlock --batch`) and a JSON-RPC 2.0 **Model Context Protocol (MCP)** server over `stdio` (`gridlock --mcp-stdio`) or localhost-only (`127.0.0.1`) HTTP / Server-Sent Events (SSE). Both run within GridLock's single-host `<= 256` MPI rank scope and initialize cleanly under `QT_QPA_PLATFORM=offscreen` without opening GUI windows.
+
+---
+
+## 1. Headless CI/CD Batch Mode (`gridlock --batch`)
+
+`gridlock --batch` runs before `QMainWindow` or theme initialization, executes composable `EventPointPipeline` rules alongside deadlock, collective, OpenMP, floating-point, and memory leak/sanitizer checks, emits structured **SARIF v2.1.0**, **JUnit XML**, or **JSON** reports, and exits with a non-zero status code whenever a failure occurs.
+
+### CLI Flags
+
+| Flag | Default | Description |
+| :--- | :--- | :--- |
+| `--batch` | off | Enable non-interactive headless verification mode (forces Qt `offscreen` platform). |
+| `--target <bin>` | positional | Target executable binary path to verify. |
+| `--args "<args>"` | empty | Command-line arguments passed to the target inferior. |
+| `--ranks <1..256>` / `-np <N>` | `1` | Single-host MPI rank count (`1..256`). |
+| `--timeout <sec>` | `30` | Maximum wall-clock execution window in seconds (`1..86400`). |
+| `--pipeline <eventpoints.toml>` | none | Optional `EventPointRegistry` TOML preset of breakpoints, watchpoints, tracepoints, or catchpoints. |
+| `--checks <list>` | `deadlock,mpi,openmp,fp,leaks` | Comma-separated subset (`deadlock`, `mpi`, `openmp`, `fp`, `leaks`, or `all`). |
+| `--format <fmt>` | `json` | Report format: `sarif` (SARIF v2.1.0), `junit` (JUnit XML), or `json`. |
+| `--output <path>` | stdout | Destination file path (`-` or omitted writes to `stdout`). |
+
+### Exit Codes
+
+| Code | Meaning |
+| :---: | :--- |
+| `0` | Target completed cleanly with zero blocking diagnostic failures. |
+| `1` | CLI argument validation error, launch failure, or report export failure. |
+| `2` | Diagnostic failure detected (MPI collective mismatch, sanitizer/leak finding, FP `SIGFPE`, or target crash). |
+| `3` | Deadlock or hang detected (MPI deadlock/wait-cycle, OpenMP lock deadlock, or `--timeout` exceeded). |
+
+### Example CI Invocations
+
+```bash
+# Run a 4-rank MPI verification and emit SARIF v2.1.0 for GitHub Code Scanning
+gridlock --batch \
+  --target ./build/solver \
+  --args "--steps 50 --tol 1e-6" \
+  --ranks 4 \
+  --timeout 60 \
+  --pipeline ./ci/eventpoints.toml \
+  --checks deadlock,mpi,openmp,fp,leaks \
+  --format sarif \
+  --output reports/gridlock.sarif
+
+# Emit JUnit XML for Jenkins / GitLab CI test dashboards
+gridlock --batch --target ./build/stencil_test --ranks 2 --format junit --output reports/junit.xml
+```
+
+---
+
+## 2. Core Model Context Protocol (MCP) Server
+
+GridLock's core MCP server (`McpServerHost`, `McpToolRegistry`) bridges AI coding agents and automation clients to `IBackendCoordinator`, `DeadlockAnalyzer`, `MpiCollectiveAnalyzer`, `MpiQueueAnalyzer`, `OmpConcurrencyAnalyzer`, and `FloatingPointDiagnostics` over **JSON-RPC 2.0**.
+
+### Transport Modes
+
+1. **Headless `stdio` (`gridlock --mcp-stdio`)**:
+   - Launches before `ThemeManager` or `MainWindow` construction and serves newline-delimited JSON-RPC (`NDJSON`) as well as `Content-Length` framed messages over `stdin` / `stdout` (diagnostics stay on `stderr`).
+   - Optionally attach a target binary and single-host rank count (`1..256`) at startup:
+     ```bash
+     # Safe read-only inspection (default)
+     gridlock --mcp-stdio --target ./build/collective_mismatch --ranks 2
+
+     # Explicit opt-in for execution-mutating tools
+     gridlock --mcp-stdio --mcp-allow-write --target ./build/solver --ranks 4
+     ```
+2. **Opt-In Localhost SSE (`127.0.0.1`) inside the IDE**:
+   - Disabled by default. Enable via **`Tools -> Enable Localhost MCP Server (127.0.0.1 SSE)`** or **`Preferences -> Debugger -> Enable Localhost MCP Server (127.0.0.1 SSE)`** (default port `7331`, configurable `1024..65535`).
+   - Exposes `GET /sse` (Server-Sent Events stream emitting `event: endpoint` + `event: message`), `POST /message?sessionId=<id>`, `POST /mcp`, `GET /discover`, and `GET /health`.
+
+### Protocol Discovery & Lifecycle
+
+GridLock supports both classic stateful MCP handshakes and stateless discovery:
+
+* `initialize` + `notifications/initialized` (negotiates `protocolVersion`, returns `serverInfo` and `capabilities`)
+* `server/discover` (stateless single-shot discovery returning `capabilities`, `accessMode`, `maxRanks`, `tools`, and `resources`)
+* `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read`
+
+### MCP Tools
+
+| Tool | Mode | Description |
+| :--- | :---: | :--- |
+| `get_session_status` | Read-only | Active engine (`gdb` / `lldb-dap`), target binary, rank counts, access mode, and deadlock/collective flags. |
+| `list_ranks` | Read-only | Single-host rank table (`0..255`) with OS PID, state, source `file:line`, function, and MPI wait status. |
+| `get_call_stack` | Read-only | Per-rank frames (`merged: false`) or STAT-style merged parallel prefix trie (`merged: true`, `grouping: "location" \| "function"`). |
+| `evaluate_expression` | Read-only* | Evaluates expressions sanitized by `MiSanitizer`; side-effecting expressions (`=`, `++`, `--`, function calls, or `allow_side_effects: true`) require Read-Write opt-in. |
+| `list_variables` | Read-only | Cached local variables for a rank annotated with `[NaN]`, `[±Inf]`, `[SUBNORMAL]`, and `[FP16-RANGE]`/`[BF16-TRUNC]` diagnostics. |
+| `set_breakpoint` | **Read-Write** | Install a `file:line` or symbolic breakpoint with optional condition and rank filter. |
+| `remove_breakpoint` | **Read-Write** | Remove an installed `file:line` or symbolic breakpoint. |
+| `step_execution` | **Read-Write** | Dispatch `continue`, `step_over`, `step_into`, or `pause` (surfaces collective single-rank resume warnings). |
+| `get_mpi_diagnostics` | Read-only | Deadlock alerts, wait-for cycles, collective alignment groups, message queues, semantic validation, and RMA epoch audits. |
+| `get_openmp_state` | Read-only | OpenMP teams, thread/task/ICV counts, barrier stragglers, and AB-BA lock/critical deadlock findings. |
+
+### MCP Resources
+
+| Resource URI | MIME Type | Contents |
+| :--- | :---: | :--- |
+| `gridlock://session/summary` | `application/json` | Session metadata, engine status, access mode, and full per-rank state list. |
+| `gridlock://mpi/queues` | `application/json` | Posted receives, unexpected messages, active sends, open `MPI_Request` count, collective validation, and RMA epochs/findings. |
+| `gridlock://openmp/teams` | `application/json` | Nested OpenMP teams, barrier waiters, straggler findings, and lock/critical deadlocks. |
+| `gridlock://diagnostics/report` | `application/json` | Consolidated snapshot combining session summary, ranks, MPI diagnostics, and OpenMP concurrency state. |
+
+### Security Guardrails
+
+* **Loopback-Only Binding:** The HTTP/SSE host binds strictly to `127.0.0.1` (`QHostAddress::LocalHost`) and rejects any non-loopback peer connection. No external network interfaces or cluster orchestration endpoints are exposed.
+* **Read-Only by Default:** Execution-mutating tools (`set_breakpoint`, `remove_breakpoint`, `step_execution`, and side-effecting `evaluate_expression`) return JSON-RPC error `-32003` (`PermissionDenied`) unless explicitly opted in via `--mcp-allow-write` or **`Preferences -> Debugger -> Allow Mutating MCP Tools (Read-Write Mode)`**.
+* **Input & Size Ceilings:** All evaluated expressions pass through `MiSanitizer::isSafeUserInput()` / `MiSanitizer::sanitize()`, and HTTP request payloads are capped at `1 MiB`.
+
+See also: [User Manual: UI and Debugging](User-Manual-UI-and-Debugging), [MPI Diagnostics and HPC Analysis](MPI-Diagnostics-and-HPC-Analysis), and [OpenMP OMPD Inspector](OpenMP-OMPD-Inspector).

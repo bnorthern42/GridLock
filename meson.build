@@ -344,10 +344,14 @@ hpc_src_files = [
   'src/core/models/VariableTreeModelOmp.cpp',
   'src/cli/BatchReportExporter.cpp',
   'src/cli/BatchRunner.cpp',
+  'src/core/mcp/McpToolRegistry.cpp',
+  'src/core/mcp/McpServerHost.cpp',
 ]
 
 hpc_moc_headers = [
   'src/cli/BatchRunner.hpp',
+  'src/core/mcp/McpToolRegistry.hpp',
+  'src/core/mcp/McpServerHost.hpp',
   'src/core/hpc/IBackendCoordinator.hpp',
   'src/core/hpc/HpcBackend.hpp',
   'src/core/hpc/gdb/GdbRankCoordinator.hpp',
@@ -956,6 +960,23 @@ gridlock_batch_mode_tests = executable('gridlock_batch_mode_tests',
   build_by_default : false,
 )
 test('batch_mode_tests', gridlock_batch_mode_tests,
+  depends : [gridlock_exe],
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+gridlock_mcp_tests = executable('gridlock_mcp_tests',
+  ['tests/mcp/test_mcp_server.cpp'],
+  qt6.compile_moc(sources : 'tests/mcp/test_mcp_server.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  cpp_args : [
+    '-DGRIDLOCK_BIN_PATH="' + gridlock_exe.full_path() + '"',
+    '-DGRIDLOCK_SOURCE_DIR="' + meson.current_source_dir() + '"',
+  ],
+  dependencies : [gridlock_hpc_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('mcp_server_tests', gridlock_mcp_tests,
   depends : [gridlock_exe],
   env : ['QT_QPA_PLATFORM=offscreen'],
 )

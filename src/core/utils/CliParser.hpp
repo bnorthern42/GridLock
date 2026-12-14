@@ -60,6 +60,10 @@ struct CliOptions {
   QString reportFormat = QStringLiteral("json");
   /// @brief Batch report output file path (`--output <path>`), or empty/`"-"` for stdout.
   QString outputPath;
+  /// @brief True when `--mcp-stdio` JSON-RPC MCP server mode is active.
+  bool mcpStdio = false;
+  /// @brief True when `--mcp-allow-write` explicitly opts into mutating MCP tools.
+  bool mcpAllowWrite = false;
   /// @brief Validation error detail populated when `CliParser::parse()` returns false.
   QString errorMessage;
 };
@@ -122,6 +126,10 @@ class CliParser {
   QString reportFormat() const { return m_options.reportFormat; }
   /// @brief Returns the `--output` report path, or empty if unset.
   QString outputPath() const { return m_options.outputPath; }
+  /// @brief Returns true when `--mcp-stdio` was passed.
+  bool isMcpStdio() const;
+  /// @brief Returns true when `--mcp-allow-write` was passed.
+  bool isMcpAllowWrite() const;
   /// @brief Returns the last validation error message recorded by `parse()`.
   QString errorMessage() const { return m_options.errorMessage; }
 
@@ -177,6 +185,8 @@ class CliParser {
   QCommandLineOption m_checksOption;
   QCommandLineOption m_formatOption;
   QCommandLineOption m_outputOption;
+  QCommandLineOption m_mcpStdioOption;
+  QCommandLineOption m_mcpAllowWriteOption;
   CliOptions m_options;
 };
 

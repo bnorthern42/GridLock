@@ -95,6 +95,9 @@ DebuggerSettings ConfigManager::debuggerSettings() const {
   ds.loadUserGdbInit = s.value("debugger/load_user_gdbinit", false).toBool();
   ds.mpiLauncherFamily = s.value("debugger/mpi_launcher_family", "auto").toString().trimmed().toLower();
   if (ds.mpiLauncherFamily.isEmpty()) ds.mpiLauncherFamily = QStringLiteral("auto");
+  ds.mcpSseEnabled = s.value("debugger/mcp_sse_enabled", false).toBool();
+  ds.mcpSsePort = std::clamp(s.value("debugger/mcp_sse_port", 7331).toInt(), 1024, 65535);
+  ds.mcpAllowWriteTools = s.value("debugger/mcp_allow_write_tools", false).toBool();
 
   if (ds.defaultRanks < 1) {
     ds.defaultRanks = 1;
@@ -118,6 +121,9 @@ void ConfigManager::saveDebuggerSettings(const DebuggerSettings& ds) {
   s.setValue("debugger/load_user_gdbinit", ds.loadUserGdbInit);
   s.setValue("debugger/mpi_launcher_family",
              ds.mpiLauncherFamily.trimmed().isEmpty() ? QStringLiteral("auto") : ds.mpiLauncherFamily.trimmed().toLower());
+  s.setValue("debugger/mcp_sse_enabled", ds.mcpSseEnabled);
+  s.setValue("debugger/mcp_sse_port", std::clamp(ds.mcpSsePort, 1024, 65535));
+  s.setValue("debugger/mcp_allow_write_tools", ds.mcpAllowWriteTools);
   s.sync();
   saveSourceSubstitutions(ds.sourceSubstitutions);
 }

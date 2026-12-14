@@ -37,6 +37,7 @@
 
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../core/managers/ConfigManager.hpp"
+#include "../../core/mcp/McpServerHost.hpp"
 #include "../../core/managers/ShortcutManager.hpp"
 #include "../widgets/explorer/SpackManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
@@ -801,6 +802,56 @@ void MainWindow::rebuildToolsPluginsMenu() {
     setProperty("gl_had_plugin_toolbar_actions", hasPluginToolbarActions);
     rebuildToolbarFromLayout(gridlock::core::ConfigManager::instance().toolbarLayout());
   }
+}
+
+void MainWindow::syncMcpServerFromSettings() {
+  const auto ds = gridlock::core::ConfigManager::instance().debuggerSettings();
+  if (!ds.mcpSseEnabled) {
+    if (m_mcpServerHost) {
+      m_mcpServerHost->stopSseServer();
+      m_mcpServerHost->setAccessMode(gridlock::core::mcp::McpAccessMode::ReadOnly);
+    }
+    if (m_toggleMcpServerAction) {
+      const QSignalBlocker sb(m_toggleMcpServerAction);
+      m_toggleMcpServerAction->setChecked(false);
+    }
+    return;
+  }
+
+  if (!m_mcpServerHost) {
+    m_mcpServerHost = new gridlock::core::mcp::McpServerHost(this);
+  }
+  m_mcpServerHost->setCoordinator(m_coordinator);
+  m_mcpServerHost->setAnalyzers(m_deadlockAnalyzer, m_collectiveAnalyzer, m_queueAnalyzer);
+  m_mcpServerHost->setAccessMode(ds.mcpAllowWriteTools ? gridlock::core::mcp::McpAccessMode::ReadWrite
+                                                       : gridlock::core::mcp::McpAccessMode::ReadOnly);
+  QString err;
+  const bool started = m_mcpServerHost->startSseServer(static_cast<quint16>(ds.mcpSsePort), &err);
+  if (m_toggleMcpServerAction) {
+    const QSignalBlocker sb(m_toggleMcpServerAction);
+    m_toggleMcpServerAction->setChecked(started);
+  }
+  if (statusBar()) {
+    if (started) {
+      statusBar()->showMessage(
+          tr("Localhost MCP SSE server listening on %1 (%2)")
+              .arg(m_mcpServerHost->sseEndpointUrl(),
+                   ds.mcpAllowWriteTools ? tr("read-write") : tr("read-only")),
+          4000);
+    } else if (!err.isEmpty()) {
+      statusBar()->showMessage(tr("Failed to start localhost MCP server: %1").arg(err), 5000);
+    }
+  }
+}
+
+void MainWindow::toggleMcpSseServer(bool enabled) {
+  auto& cfg = gridlock::core::ConfigManager::instance();
+  auto ds = cfg.debuggerSettings();
+  if (ds.mcpSseEnabled != enabled) {
+    ds.mcpSseEnabled = enabled;
+    cfg.saveDebuggerSettings(ds);
+  }
+  syncMcpServerFromSettings();
 }
 
 }  // namespace gridlock::ui

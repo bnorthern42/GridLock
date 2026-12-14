@@ -678,6 +678,11 @@ void MainWindow::setupMenu() {
     cleanShmAction->setObjectName(QStringLiteral("actionCleanHpcShmRemnants"));
     connect(cleanShmAction, &QAction::triggered, this, [this]() { (void)cleanHpcFabricRemnants(); });
 
+    m_toggleMcpServerAction = toolsMenu->addAction(tr("Enable Localhost &MCP Server (127.0.0.1 SSE)"));
+    m_toggleMcpServerAction->setObjectName(QStringLiteral("actionToggleMcpSseServer"));
+    m_toggleMcpServerAction->setCheckable(true);
+    connect(m_toggleMcpServerAction, &QAction::toggled, this, &MainWindow::toggleMcpSseServer);
+
     QAction* uiShowcaseAct = toolsMenu->addAction(tr("UI Control Showcase"));
     uiShowcaseAct->setObjectName(QStringLiteral("ui.control_showcase"));
     uiShowcaseAct->setVisible(false);

@@ -335,11 +335,18 @@ void PreferencesDialog::apply() {
         gridlock::core::ClangdLspClient::instance().restart();
     }
 
-    gridlock::core::DebuggerSettings ds = {m_debuggerPage->gdbPath(), m_debuggerPage->mpiExecutable(),
-                                        m_debuggerPage->mpiArgs(), m_debuggerPage->defaultRanks(),
-                                        m_debuggerPage->trapFpe(), m_debuggerPage->loadUserGdbInit(),
-                                        m_debuggerPage->mpiLauncherFamily(),
-                                        m_debuggerPage->sourceSubstitutions()};
+    gridlock::core::DebuggerSettings ds = cfg.debuggerSettings();
+    ds.gdbPath = m_debuggerPage->gdbPath();
+    ds.mpiExecutable = m_debuggerPage->mpiExecutable();
+    ds.mpiArgs = m_debuggerPage->mpiArgs();
+    ds.defaultRanks = m_debuggerPage->defaultRanks();
+    ds.trapFpe = m_debuggerPage->trapFpe();
+    ds.loadUserGdbInit = m_debuggerPage->loadUserGdbInit();
+    ds.mpiLauncherFamily = m_debuggerPage->mpiLauncherFamily();
+    ds.sourceSubstitutions = m_debuggerPage->sourceSubstitutions();
+    ds.mcpSseEnabled = m_debuggerPage->mcpSseEnabled();
+    ds.mcpSsePort = m_debuggerPage->mcpSsePort();
+    ds.mcpAllowWriteTools = m_debuggerPage->mcpAllowWriteTools();
     cfg.saveDebuggerSettings(ds);
     auto ps = cfg.loadProjectSettings();
     ps.customGdbPath = m_debuggerPage->gdbPath().toStdString();

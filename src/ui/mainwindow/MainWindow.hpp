@@ -48,6 +48,10 @@ namespace gridlock::core::mpi {
 class MpiCommunicatorRegistry;
 }  // namespace gridlock::core::mpi
 
+namespace gridlock::core::mcp {
+class McpServerHost;
+}  // namespace gridlock::core::mcp
+
 namespace gridlock::core::plugins {
 class PluginHostBridge;
 class PluginManager;
@@ -474,6 +478,8 @@ public:
     int cleanHpcFabricRemnants(const QString& explicitShmDir = QString());
     /** @brief Instantiates or switches `m_coordinator` to match `ConfigManager::debuggerEngine()`. */
     void syncCoordinatorWithConfig();
+    void syncMcpServerFromSettings();
+    void toggleMcpSseServer(bool enabled);
     /** @brief Renders the entire workspace offscreen to an image file. */
     bool captureWorkspaceSnapshot(const QString& outputPath);
     /** @brief Applies standard workstation dock arrangement and metric constraints. */
@@ -907,6 +913,8 @@ private:
     gridlock::core::plugins::PluginManager* m_pluginManager = nullptr;
     PluginReportDockWidget* m_pluginReportDock = nullptr;
     QPointer<QMenu> m_toolsPluginsMenu;
+    QPointer<QAction> m_toggleMcpServerAction;
+    gridlock::core::mcp::McpServerHost* m_mcpServerHost = nullptr;
     QList<QMetaObject::Connection> m_pluginCoordConns;
     bool m_pluginSessionActive = false;
     RemoteTargetDialogState m_remoteDialogState;

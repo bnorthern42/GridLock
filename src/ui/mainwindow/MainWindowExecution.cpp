@@ -16,6 +16,7 @@
 #include "../../core/hpc/gdb/MpiLauncherCommandBuilder.hpp"
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/LaunchConfigManager.hpp"
+#include "../../core/mcp/McpServerHost.hpp"
 #include "../../core/binary/ElfBinaryInspector.hpp"
 #include "../../core/execution_control/ActionPipeline.hpp"
 #include "../../core/execution_control/EventPointRegistry.hpp"
@@ -112,13 +113,14 @@ void MainWindow::syncCoordinatorWithConfig() {
         const QString wd = QString::fromStdString(ps.workingDirectory).trimmed();
         m_coordinator->setTargetExecutionContext(args, wd.isEmpty() ? m_activeWorkspaceDir : wd);
     };
-    if (m_coordinator && m_coordinator->activeEngineName() == desired) { pushExecutionContext(); return; }
+    if (m_coordinator && m_coordinator->activeEngineName() == desired) { pushExecutionContext(); syncMcpServerFromSettings(); return; }
     setCoordinator(nullptr);
     if (m_ownedCoordinator) { m_ownedCoordinator->terminateSession(); delete m_ownedCoordinator; m_ownedCoordinator = nullptr; }
     m_ownedCoordinator = (desired == QStringLiteral("lldb-dap")) ? static_cast<IBackendCoordinator*>(new DapCoordinator(this))
                                                                  : static_cast<IBackendCoordinator*>(new gridlock::GdbRankCoordinator(this));
     setCoordinator(m_ownedCoordinator);
     pushExecutionContext();
+    syncMcpServerFromSettings();
 }
 
 bool MainWindow::isAllRanksExecutionScope() const {
@@ -841,6 +843,7 @@ MainWindow::~MainWindow() {
     m_isClosing = true;
     if (m_buildDiagnosticsDock) m_buildDiagnosticsDock->cancelBuild();
     if (qApp) qApp->removeEventFilter(this);
+    if (m_mcpServerHost) { m_mcpServerHost->stopSseServer(); m_mcpServerHost->setCoordinator(nullptr); m_mcpServerHost->setAnalyzers(nullptr, nullptr, nullptr); }
     teardownMpiQueueRoutes(); setElfInspector(nullptr); delete m_deadlockAnalyzer; m_deadlockAnalyzer = nullptr; delete m_collectiveAnalyzer; m_collectiveAnalyzer = nullptr;
     if (m_coordinator) QObject::disconnect(m_coordinator, nullptr, this, nullptr);
     if (m_ownedCoordinator) {

@@ -49,6 +49,9 @@ struct DebuggerSettings {
   bool trapFpDivByZero = true;              ///< Enable FE_DIVBYZERO hardware FP trap when FP trapping is active.
   bool trapFpOverflow = true;               ///< Enable FE_OVERFLOW hardware FP trap when FP trapping is active.
   bool trapFpUnderflow = false;             ///< Enable FE_UNDERFLOW hardware FP trap when FP trapping is active.
+  bool mcpSseEnabled = false;               ///< Opt-in toggle for localhost-only (127.0.0.1) MCP SSE server.
+  int mcpSsePort = 7331;                    ///< Localhost TCP port for the opt-in MCP SSE server (1024..65535).
+  bool mcpAllowWriteTools = false;          ///< Explicit opt-in enabling execution-mutating MCP tools.
 };
 
 /**

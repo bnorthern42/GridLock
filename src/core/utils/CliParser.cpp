@@ -110,6 +110,8 @@ CliParser::CliParser()
     , m_checksOption("checks", "Comma-separated batch check list (deadlock,mpi,openmp,fp,leaks).", "list")
     , m_formatOption("format", "Batch report output format (sarif, junit, json; default: json).", "fmt")
     , m_outputOption("output", "Write batch report to <path> instead of stdout.", "path")
+    , m_mcpStdioOption("mcp-stdio", "Run headless Model Context Protocol (MCP) JSON-RPC 2.0 server over stdin/stdout.")
+    , m_mcpAllowWriteOption("mcp-allow-write", "Explicitly opt into mutating MCP tools (breakpoints, stepping, side-effecting evals).")
 {
     // Configure the CLI help banner with the current semantic version string.
     m_parser.setApplicationDescription(
@@ -145,6 +147,8 @@ CliParser::CliParser()
     m_parser.addOption(m_checksOption);
     m_parser.addOption(m_formatOption);
     m_parser.addOption(m_outputOption);
+    m_parser.addOption(m_mcpStdioOption);
+    m_parser.addOption(m_mcpAllowWriteOption);
 }
 
 bool CliParser::isValidRemoteEndpoint(const QString& endpoint) {
@@ -196,6 +200,8 @@ bool CliParser::syncAndValidateOptions(const QStringList& explicitProgramArgs,
     m_options.testMode = isTestMode();
     m_options.verbose = isVerbose();
     m_options.batchMode = isBatchMode();
+    m_options.mcpStdio = isMcpStdio();
+    m_options.mcpAllowWrite = isMcpAllowWrite();
     m_options.headless = isHeadless();
     m_options.snapshotPath = snapshotFilePath();
     m_options.verifyPluginPath = verifyPluginPath();
@@ -217,15 +223,16 @@ bool CliParser::syncAndValidateOptions(const QStringList& explicitProgramArgs,
     if (m_parser.isSet(m_ranksOption)) {
         bool ok = false;
         const int n = m_parser.value(m_ranksOption).trimmed().toInt(&ok);
-        const int maxRanks = m_options.batchMode ? gridlock::core::mpi::kMaxMpiRanks : 4096;
+        const bool singleHostCap = m_options.batchMode || m_options.mcpStdio;
+        const int maxRanks = singleHostCap ? gridlock::core::mpi::kMaxMpiRanks : 4096;
         if (!ok || n < 1 || n > maxRanks) {
-            m_options.errorMessage = m_options.batchMode
-                ? QStringLiteral("Invalid --ranks / -np value for --batch mode (expected integer 1..256).")
+            m_options.errorMessage = singleHostCap
+                ? QStringLiteral("Invalid --ranks / -np value for headless mode (expected integer 1..256).")
                 : QStringLiteral("Invalid --ranks / -np value (expected integer 1..4096).");
             return false;
         }
         m_options.ranks = n;
-    } else if (m_options.batchMode) {
+    } else if (m_options.batchMode || m_options.mcpStdio) {
         m_options.ranks = 1;
     }
     if (m_parser.isSet(m_attachOption)) {
@@ -385,9 +392,14 @@ bool CliParser::isUiShowcase() const { return m_parser.isSet(m_uiShowcaseOption)
 
 bool CliParser::isBatchMode() const { return m_parser.isSet(m_batchOption); }
 
+bool CliParser::isMcpStdio() const { return m_parser.isSet(m_mcpStdioOption); }
+
+bool CliParser::isMcpAllowWrite() const { return m_parser.isSet(m_mcpAllowWriteOption); }
+
 bool CliParser::isHeadless() const {
     return m_parser.isSet(m_headlessOption) || m_parser.isSet(m_snapshotOption) ||
-           m_parser.isSet(m_verifyPluginOption) || m_parser.isSet(m_batchOption);
+           m_parser.isSet(m_verifyPluginOption) || m_parser.isSet(m_batchOption) ||
+           m_parser.isSet(m_mcpStdioOption);
 }
 
 /** @brief Returns the output PNG path passed to `--snapshot <file>`. */
@@ -409,7 +421,7 @@ bool CliParser::shouldUseOffscreenPlatform(int argc, char* argv[]) {
         const QString arg = QString::fromLocal8Bit(argv[i]);
         if (arg == QLatin1String("--") || arg == QLatin1String("--args")) break;
         if (arg == QLatin1String("--headless") || arg == QLatin1String("--batch") ||
-            arg == QLatin1String("--snapshot") ||
+            arg == QLatin1String("--mcp-stdio") || arg == QLatin1String("--snapshot") ||
             arg.startsWith(QLatin1String("--snapshot=")) || arg == QLatin1String("--verify-plugin") ||
             arg.startsWith(QLatin1String("--verify-plugin="))) {
             return true;
