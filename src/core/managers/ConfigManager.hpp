@@ -45,6 +45,10 @@ struct DebuggerSettings {
   bool loadUserGdbInit = false;             ///< Opt-in flag to omit `--nx` and load user `~/.gdbinit` / Python pretty-printers.
   QString mpiLauncherFamily = "auto";       ///< MPI launcher dialect (`auto`, `openmpi`, `mpich`, `custom`).
   std::vector<std::pair<QString, QString>> sourceSubstitutions;  ///< DWARF build-prefix -> local directory remapping rules.
+  bool trapFpInvalid = true;                ///< Enable FE_INVALID hardware FP trap when FP trapping is active.
+  bool trapFpDivByZero = true;              ///< Enable FE_DIVBYZERO hardware FP trap when FP trapping is active.
+  bool trapFpOverflow = true;               ///< Enable FE_OVERFLOW hardware FP trap when FP trapping is active.
+  bool trapFpUnderflow = false;             ///< Enable FE_UNDERFLOW hardware FP trap when FP trapping is active.
 };
 
 /**

@@ -88,6 +88,10 @@ DebuggerSettings ConfigManager::debuggerSettings() const {
   ds.mpiArgs = s.value("debugger/mpi_args", tomlMpiArgs).toString();
   ds.defaultRanks = s.value("debugger/default_ranks", tomlRanks).toInt();
   ds.trapFpe = s.value("debugger/trap_fpe", false).toBool();
+  ds.trapFpInvalid = s.value("debugger/trap_fp_invalid", true).toBool();
+  ds.trapFpDivByZero = s.value("debugger/trap_fp_divbyzero", true).toBool();
+  ds.trapFpOverflow = s.value("debugger/trap_fp_overflow", true).toBool();
+  ds.trapFpUnderflow = s.value("debugger/trap_fp_underflow", false).toBool();
   ds.loadUserGdbInit = s.value("debugger/load_user_gdbinit", false).toBool();
   ds.mpiLauncherFamily = s.value("debugger/mpi_launcher_family", "auto").toString().trimmed().toLower();
   if (ds.mpiLauncherFamily.isEmpty()) ds.mpiLauncherFamily = QStringLiteral("auto");
@@ -107,6 +111,10 @@ void ConfigManager::saveDebuggerSettings(const DebuggerSettings& ds) {
   s.setValue("debugger/mpi_args", ds.mpiArgs);
   s.setValue("debugger/default_ranks", (std::max)(1, ds.defaultRanks));
   s.setValue("debugger/trap_fpe", ds.trapFpe);
+  s.setValue("debugger/trap_fp_invalid", ds.trapFpInvalid);
+  s.setValue("debugger/trap_fp_divbyzero", ds.trapFpDivByZero);
+  s.setValue("debugger/trap_fp_overflow", ds.trapFpOverflow);
+  s.setValue("debugger/trap_fp_underflow", ds.trapFpUnderflow);
   s.setValue("debugger/load_user_gdbinit", ds.loadUserGdbInit);
   s.setValue("debugger/mpi_launcher_family",
              ds.mpiLauncherFamily.trimmed().isEmpty() ? QStringLiteral("auto") : ds.mpiLauncherFamily.trimmed().toLower());

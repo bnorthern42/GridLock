@@ -324,6 +324,7 @@ hpc_src_files = [
   'src/core/mpi/MpiRmaTracker.cpp',
   'src/core/mpi/MpiDeterministicReplay.cpp',
   'src/core/analyzers/HybridMpiOmpAnalyzer.cpp',
+  'src/core/analyzers/FloatingPointDiagnostics.cpp',
   'src/core/hpc/system/ProcessScanner.cpp',
   'src/core/hpc/system/RemoteTargetConfig.cpp',
   'src/core/hpc/system/SlurmScriptBuilder.cpp',
@@ -1305,6 +1306,18 @@ test_register_simd_and_mpir = executable('test_register_simd_and_mpir',
   build_by_default : false,
 )
 test('test_register_simd_and_mpir', test_register_simd_and_mpir,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+test_fp_diagnostics = executable('test_fp_diagnostics',
+  ['tests/core/test_fp_diagnostics.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_fp_diagnostics.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, gridlock_hpc_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_fp_diagnostics', test_fp_diagnostics,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 

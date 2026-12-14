@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "../../core/analyzers/FloatingPointDiagnostics.hpp"
 #include "../../core/binary/ElfBinaryInspector.hpp"
 #include "../../core/execution_control/EventPointRegistry.hpp"
 #include "../../core/hpc/analysis/DeadlockAnalyzer.hpp"
@@ -228,6 +229,40 @@ QWidget* MainWindow::buildLazyRegisterView() {
   if (m_registerView) return m_registerView;
   m_registerView = new RegisterView(this);
   m_registerView->setObjectName(QStringLiteral("RegisterViewWidget"));
+  {
+    const auto ds = core::ConfigManager::instance().debuggerSettings();
+    uint32_t initMask = core::analyzers::kFpTrapNone;
+    if (ds.trapFpe) {
+      if (ds.trapFpInvalid) initMask |= core::analyzers::kFpTrapInvalid;
+      if (ds.trapFpDivByZero) initMask |= core::analyzers::kFpTrapDivByZero;
+      if (ds.trapFpOverflow) initMask |= core::analyzers::kFpTrapOverflow;
+      if (ds.trapFpUnderflow) initMask |= core::analyzers::kFpTrapUnderflow;
+    }
+    m_registerView->setFpTrapMask(initMask, false);
+  }
+  connect(m_registerView, &RegisterView::fpTrapMaskChanged, this,
+          [this](int rankId, uint32_t trapMask) {
+            if (!m_coordinator) return;
+            if (trapMask != core::analyzers::kFpTrapNone) {
+              m_coordinator->setSignalDisposition(QStringLiteral("SIGFPE"),
+                                                  SignalDispositionFlag::StopAndPrint);
+            }
+            const auto arch = m_registerView ? m_registerView->effectiveArchitecture()
+                                             : core::hpc::CpuArch::X86_64;
+            const QStringList cmds =
+                core::analyzers::FloatingPointDiagnostics::buildGdbTrapCommands(trapMask, arch);
+            const int targetRank = (std::max)(0, rankId);
+            for (const QString& cmd : cmds) {
+              m_coordinator->sendDebuggerCommand(targetRank, cmd);
+            }
+            if (statusBar()) {
+              statusBar()->showMessage(
+                  tr("FP Traps (Rank %1): %2")
+                      .arg(targetRank)
+                      .arg(core::analyzers::FloatingPointDiagnostics::formatTrapMaskSummary(trapMask)),
+                  3500);
+            }
+          });
   connect(m_registerView, &RegisterView::addressActivated, this,
           [this](uint64_t addr) { seekToAddressOrExpression(QStringLiteral("0x%1").arg(addr, 8, 16, QChar('0'))); });
   connect(m_registerView, &RegisterView::openMemoryAtAddressRequested, this, [this](uint64_t addr) {

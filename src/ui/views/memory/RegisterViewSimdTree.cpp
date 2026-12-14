@@ -11,8 +11,10 @@
 #include "../../../core/managers/ThemeManager.hpp"
 
 #include <QBrush>
+#include <QCheckBox>
 #include <QColor>
 #include <QFont>
+#include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QMenu>
@@ -97,6 +99,45 @@ void RegisterView::buildSimdTreeToolbarAndTabs(QWidget* layoutHost) {
   hb->addWidget(m_opmaskCombo);
   hb->addStretch(1);
   mainLayout->addWidget(bar);
+
+  // Compact hardware FP exception trap controls (FE_INVALID / FE_DIVBYZERO / FE_OVERFLOW / FE_UNDERFLOW).
+  auto* fpTrapBar = new QWidget(this);
+  fpTrapBar->setObjectName(QStringLiteral("registerFpTrapBar"));
+  auto* fhb = new QHBoxLayout(fpTrapBar);
+  fhb->setContentsMargins(4, 1, 4, 1);
+  fhb->setSpacing(6);
+  auto* fpLabel = new QLabel(tr("FP Traps:"), fpTrapBar);
+  fpLabel->setToolTip(tr("Hardware SIGFPE trap controls (via feenableexcept / GDB inferior call)"));
+  fhb->addWidget(fpLabel);
+
+  auto makeTrapCheck = [&](const QString& text, const QString& objName, const QString& tip) {
+    auto* cb = new QCheckBox(text, fpTrapBar);
+    cb->setObjectName(objName);
+    cb->setToolTip(tip);
+    connect(cb, &QCheckBox::toggled, this, [this](bool) {
+      emit fpTrapMaskChanged(m_focusedRank, fpTrapMask());
+    });
+    fhb->addWidget(cb);
+    return cb;
+  };
+  m_trapInvalidCheck = makeTrapCheck(tr("INV"), QStringLiteral("fpTrapInvalidCheck"),
+                                     tr("Trap FE_INVALID (0/0, Inf-Inf, sqrt(-1), sNaN)"));
+  m_trapDivZeroCheck = makeTrapCheck(tr("DIV0"), QStringLiteral("fpTrapDivZeroCheck"),
+                                     tr("Trap FE_DIVBYZERO (finite / 0.0)"));
+  m_trapOverflowCheck = makeTrapCheck(tr("OVF"), QStringLiteral("fpTrapOverflowCheck"),
+                                      tr("Trap FE_OVERFLOW (exponent overflow to Inf)"));
+  m_trapUnderflowCheck = makeTrapCheck(tr("UNF"), QStringLiteral("fpTrapUnderflowCheck"),
+                                       tr("Trap FE_UNDERFLOW (subnormal / flush to 0)"));
+  fhb->addStretch(1);
+  mainLayout->addWidget(fpTrapBar);
+
+  // Live MXCSR (FTZ/DAZ) / FPCR (FZ) subnormal flushing audit banner.
+  m_ftzDazBanner = new QLabel(this);
+  m_ftzDazBanner->setObjectName(QStringLiteral("fpFtzDazBanner"));
+  m_ftzDazBanner->setWordWrap(true);
+  m_ftzDazBanner->setMinimumHeight(QFontMetrics(core::ThemeManager::uiFont()).height() + 8);
+  m_ftzDazBanner->setVisible(false);
+  mainLayout->addWidget(m_ftzDazBanner);
 
   m_tree = new EmptyHintRegisterTree(this);
   m_tree->setObjectName(QStringLiteral("registerTreeWidget"));
@@ -414,15 +455,55 @@ void RegisterView::rebuildRegisterTree(const QList<std::pair<QString, QString>>&
         const QString laneLabel =
             QStringLiteral("[%1] (%2)").arg(lv.laneIndex).arg(RegisterCatalog::laneFormatLabel(m_laneFormat));
         li->setText(0, laneLabel);
-        li->setText(1, applyMask ? QStringLiteral("%1  [%2]")
-                                       .arg(lv.formatted, lv.maskedActive ? QStringLiteral("ACTIVE")
-                                                                          : QStringLiteral("MASKED"))
-                                 : lv.formatted);
+        const bool isExplicitFault =
+            !m_faultingSimdReg.isEmpty() &&
+            key.compare(m_faultingSimdReg, Qt::CaseInsensitive) == 0 &&
+            lv.laneIndex == m_faultingSimdLane;
+        const QString laneTypeStr =
+            (m_laneFormat == SimdLaneFormat::Float64) ? QStringLiteral("double")
+            : (m_laneFormat == SimdLaneFormat::Float32) ? QStringLiteral("float")
+                                                        : QString();
+        const auto laneDiag =
+            laneTypeStr.isEmpty()
+                ? std::nullopt
+                : core::analyzers::FloatingPointDiagnostics::analyzeVariableFpDiagnostic(
+                      QStringLiteral("%1[%2]").arg(key).arg(lv.laneIndex), laneTypeStr, lv.formatted);
+
+        QString laneText = applyMask ? QStringLiteral("%1  [%2]")
+                                           .arg(lv.formatted, lv.maskedActive ? QStringLiteral("ACTIVE")
+                                                                              : QStringLiteral("MASKED"))
+                                     : lv.formatted;
+        if (isExplicitFault) {
+          laneText += QStringLiteral("  [FAULT LANE%1]")
+                          .arg(m_faultingSimdReason.isEmpty()
+                                   ? QString()
+                                   : QStringLiteral(": ") + m_faultingSimdReason);
+        } else if (laneDiag.has_value()) {
+          laneText += QStringLiteral("  ") + laneDiag->badge;
+        }
+        li->setText(1, laneText);
+        if (laneDiag.has_value()) {
+          li->setToolTip(1, laneDiag->message);
+        }
         li->setData(0, kRoleRegName, key);
         const bool laneHasPtr = (lv.byteWidth == 8 && lv.rawBits >= 0x1000ULL);
         li->setData(0, kRoleHasAddr, laneHasPtr);
         li->setData(0, kRoleEffectiveAddr, QVariant::fromValue<qulonglong>(lv.rawBits));
-        if (lv.changed) {
+        if (isExplicitFault ||
+            (laneDiag.has_value() && laneDiag->severity == core::analyzers::FpDiagSeverity::Critical)) {
+          QFont boldLane = m_tree->font();
+          boldLane.setBold(true);
+          li->setFont(0, boldLane);
+          li->setFont(1, boldLane);
+          li->setForeground(0, QBrush(diffFg));
+          li->setForeground(1, QBrush(diffFg));
+          li->setBackground(0, QBrush(diffBg));
+          li->setBackground(1, QBrush(diffBg));
+        } else if (laneDiag.has_value()) {
+          const QColor warnFg(core::ThemeManager::activePalette().warningHex);
+          li->setForeground(0, QBrush(warnFg));
+          li->setForeground(1, QBrush(warnFg));
+        } else if (lv.changed) {
           li->setForeground(0, QBrush(diffFg));
           li->setForeground(1, QBrush(diffFg));
           li->setBackground(0, QBrush(diffBg));
@@ -454,6 +535,12 @@ void RegisterView::rebuildRegisterTree(const QList<std::pair<QString, QString>>&
         bi->setText(1, QStringLiteral("%1 — %2").arg(bf.valueText, bf.description));
         bi->setForeground(0, QBrush(bf.active ? activeBitFg : mutedFg));
         bi->setForeground(1, QBrush(bf.active ? activeBitFg : mutedFg));
+      }
+      if (key == QLatin1String("mxcsr") || key == QLatin1String("fpcr")) {
+        const CpuArch statusArch =
+            (key == QLatin1String("fpcr")) ? CpuArch::AArch64 : CpuArch::X86_64;
+        recordFtzDazSample(m_focusedRank, QStringLiteral("Rank %1").arg(m_focusedRank),
+                           scalarAddr, statusArch);
       }
     }
   }
@@ -553,6 +640,113 @@ QMenu* RegisterView::createRegisterContextMenu(const QString& regName,
     });
   }
   return menu;
+}
+
+uint32_t RegisterView::fpTrapMask() const noexcept {
+  uint32_t mask = core::analyzers::kFpTrapNone;
+  if (m_trapInvalidCheck && m_trapInvalidCheck->isChecked()) {
+    mask |= core::analyzers::kFpTrapInvalid;
+  }
+  if (m_trapDivZeroCheck && m_trapDivZeroCheck->isChecked()) {
+    mask |= core::analyzers::kFpTrapDivByZero;
+  }
+  if (m_trapOverflowCheck && m_trapOverflowCheck->isChecked()) {
+    mask |= core::analyzers::kFpTrapOverflow;
+  }
+  if (m_trapUnderflowCheck && m_trapUnderflowCheck->isChecked()) {
+    mask |= core::analyzers::kFpTrapUnderflow;
+  }
+  return mask;
+}
+
+void RegisterView::setFpTrapMask(uint32_t trapMask, bool emitSignal) {
+  auto setSilent = [](QCheckBox* cb, bool checked) {
+    if (!cb) return;
+    const bool prev = cb->blockSignals(true);
+    cb->setChecked(checked);
+    cb->blockSignals(prev);
+  };
+  setSilent(m_trapInvalidCheck, (trapMask & core::analyzers::kFpTrapInvalid) != 0U);
+  setSilent(m_trapDivZeroCheck, (trapMask & core::analyzers::kFpTrapDivByZero) != 0U);
+  setSilent(m_trapOverflowCheck, (trapMask & core::analyzers::kFpTrapOverflow) != 0U);
+  setSilent(m_trapUnderflowCheck, (trapMask & core::analyzers::kFpTrapUnderflow) != 0U);
+  if (emitSignal) {
+    emit fpTrapMaskChanged(m_focusedRank, fpTrapMask());
+  }
+}
+
+void RegisterView::recordFtzDazSample(int rankId,
+                                      const QString& contextLabel,
+                                      uint64_t statusRegValue,
+                                      CpuArch arch) {
+  const QString key =
+      contextLabel.isEmpty() ? QStringLiteral("Rank %1").arg(rankId) : contextLabel;
+  core::analyzers::FtzDazContextSample sample;
+  sample.rankId = rankId;
+  sample.contextLabel = key;
+  sample.status =
+      core::analyzers::FloatingPointDiagnostics::decodeFtzDazStatus(statusRegValue, arch);
+  m_ftzDazSamples.insert(key, sample);
+  refreshFtzDazAuditBanner();
+}
+
+void RegisterView::clearFtzDazSamples() {
+  m_ftzDazSamples.clear();
+  m_lastFtzDazReport = {};
+  m_faultingSimdReg.clear();
+  m_faultingSimdLane = -1;
+  m_faultingSimdReason.clear();
+  if (m_ftzDazBanner) {
+    m_ftzDazBanner->clear();
+    m_ftzDazBanner->setVisible(false);
+  }
+}
+
+void RegisterView::refreshFtzDazAuditBanner() {
+  if (!m_ftzDazBanner) return;
+  QVector<core::analyzers::FtzDazContextSample> samples;
+  samples.reserve(m_ftzDazSamples.size());
+  for (const auto& s : std::as_const(m_ftzDazSamples)) {
+    samples.append(s);
+  }
+  m_lastFtzDazReport =
+      core::analyzers::FloatingPointDiagnostics::auditFtzDazAcrossContexts(samples);
+  if (m_lastFtzDazReport.sampleCount == 0) {
+    m_ftzDazBanner->setVisible(false);
+    return;
+  }
+
+  const auto pal = core::ThemeManager::activePalette();
+  QString bgHex = pal.surfaceHex;
+  QString fgHex = pal.mutedTextHex;
+  QString borderHex = pal.borderHex;
+  if (m_lastFtzDazReport.inconsistentAcrossContexts) {
+    bgHex = pal.errorBgHex;
+    fgHex = pal.errorHex;
+    borderHex = pal.errorHex;
+  } else if (m_lastFtzDazReport.silentFlushActive) {
+    bgHex = pal.warningBgHex;
+    fgHex = pal.warningHex;
+    borderHex = pal.warningHex;
+  }
+  m_ftzDazBanner->setStyleSheet(
+      QStringLiteral("QLabel { background: %1; color: %2; border: 1px solid %3; "
+                     "border-radius: 3px; padding: 3px 6px; font-weight: 600; }")
+          .arg(bgHex, fgHex, borderHex));
+  m_ftzDazBanner->setText(m_lastFtzDazReport.summary);
+  m_ftzDazBanner->setToolTip(m_lastFtzDazReport.warnings.join(QLatin1Char('\n')));
+  m_ftzDazBanner->setVisible(true);
+}
+
+void RegisterView::highlightFaultingSimdLane(const QString& regName,
+                                             int laneIndex,
+                                             const QString& reason) {
+  m_faultingSimdReg = regName.trimmed().toLower();
+  m_faultingSimdLane = laneIndex;
+  m_faultingSimdReason = reason;
+  if (!m_lastOrderedRegs.isEmpty()) {
+    rebuildRegisterTree(m_lastOrderedRegs);
+  }
 }
 
 }  // namespace gridlock::ui

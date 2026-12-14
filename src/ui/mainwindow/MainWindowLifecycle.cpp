@@ -10,6 +10,7 @@
 #include "MainWindow.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/ExecutionControlDock.hpp"
+#include "../../core/analyzers/FloatingPointDiagnostics.hpp"
 #include "../../core/utils/BufferRecoveryJournal.hpp"
 
 #include <memory>
@@ -450,7 +451,30 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                 if (!self || self->m_isShuttingDown || self->m_isClosing) return;
                 if (output.contains("reason=\"signal-received\"") && output.contains("signal-name=\"SIGFPE\"")) {
                     self->setFocusedRank(rankId);
-                    if (self->networkLog()) self->networkLog()->appendError(QString("SIGFPE (Floating-Point Exception) detected on Rank %1!\n").arg(rankId));
+                    const auto arch = self->m_registerView ? self->m_registerView->effectiveArchitecture() : core::hpc::CpuArch::X86_64;
+                    const auto ordered = self->m_registerView ? self->m_registerView->orderedRegisters() : QList<std::pair<QString, QString>>{};
+                    uint64_t statusVal = 0ULL;
+                    for (const auto& [rn, rv] : ordered) {
+                        const QString low = rn.trimmed().toLower();
+                        if (low == QLatin1String("mxcsr") || low == QLatin1String("fpcr")) {
+                            (void)core::hpc::RegisterCatalog::parseScalarValue(rv, &statusVal);
+                            break;
+                        }
+                    }
+                    const auto report = core::analyzers::FloatingPointDiagnostics::parseSigfpeStop(rankId, output, statusVal, arch, ordered);
+                    if (!report.filePath.isEmpty() && report.lineNumber > 0) {
+                        (void)self->openFileAtLine(report.filePath, report.lineNumber);
+                    }
+                    if (report.faultingLane.has_value() && self->m_registerView) {
+                        self->m_registerView->highlightFaultingSimdLane(
+                            report.faultingLane->registerName, report.faultingLane->laneIndex, report.exceptionSummary);
+                    }
+                    if (self->networkLog()) {
+                        QString msg = QStringLiteral("SIGFPE (%1) on Rank %2").arg(report.exceptionSummary).arg(rankId);
+                        if (!report.filePath.isEmpty() && report.lineNumber > 0) msg += QStringLiteral(" at %1:%2").arg(report.filePath).arg(report.lineNumber);
+                        if (report.faultingLane.has_value()) msg += QStringLiteral(" [lane %1[%2]=%3]").arg(report.faultingLane->registerName).arg(report.faultingLane->laneIndex).arg(report.faultingLane->formattedValue);
+                        self->networkLog()->appendError(msg + QLatin1Char('\n'));
+                    }
                 }
             });
             connect(gdbCoord, &gridlock::GdbRankCoordinator::memoryDataReady, this, [self](int rankId, qint64 beginAddress, const QString& hexContents) {
@@ -483,6 +507,13 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                 const QString rn = ro.value(QStringLiteral("name")).toString().toLower(), rval = ro.value(QStringLiteral("value")).toString();
                 if (rn == QStringLiteral("rip") || rn == QStringLiteral("pc")) self->m_latestStates[rankId].registers[16] = rval;
                 else if (rn == QStringLiteral("rsp") || rn == QStringLiteral("sp")) self->m_latestStates[rankId].registers[7] = rval;
+                else if ((rn == QStringLiteral("mxcsr") || rn == QStringLiteral("fpcr")) && self->m_registerView) {
+                    uint64_t regNum = 0ULL;
+                    if (core::hpc::RegisterCatalog::parseScalarValue(rval, &regNum)) {
+                        const auto stArch = (rn == QStringLiteral("fpcr")) ? core::hpc::CpuArch::AArch64 : core::hpc::CpuArch::X86_64;
+                        self->m_registerView->recordFtzDazSample(rankId, QStringLiteral("Rank %1").arg(rankId), regNum, stArch);
+                    }
+                }
             }
             if (rankId == self->m_focusedRank) {
                 if (self->m_registerView) self->m_registerView->updateRegisters(registers);

@@ -8,6 +8,7 @@
  */
 
 #include "DifferentialGrid.hpp"
+#include "../../../core/analyzers/FloatingPointDiagnostics.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 
 #include <algorithm>
@@ -402,14 +403,27 @@ void DifferentialGrid::styleCellForColumn(int row, int col, const QString& varNa
     const QString val = it->text();
     const bool hasDivergence = (stats.valueCounts.size() > 1);
     const bool divergent = (val != QLatin1String("-") && val != stats.majorityStr && hasDivergence);
-    if (divergent) {
+    const auto fpDiag = (val != QLatin1String("-") && val != QLatin1String("<Out of Scope>"))
+                            ? gridlock::core::analyzers::FloatingPointDiagnostics::analyzeVariableFpDiagnostic(
+                                  varName, QString(), val)
+                            : std::nullopt;
+    if (fpDiag.has_value() && fpDiag->severity == gridlock::core::analyzers::FpDiagSeverity::Critical) {
+        it->setBackground(QColor(pal.errorBgHex));
+        it->setForeground(QColor(pal.errorHex));
+    } else if (divergent) {
         it->setBackground(QColor(pal.errorBgHex));
         it->setForeground(divFg);
+    } else if (fpDiag.has_value()) {
+        it->setBackground(QColor(pal.warningBgHex));
+        it->setForeground(QColor(pal.warningHex));
     } else {
         it->setBackground(QBrush());
         it->setForeground(val == QLatin1String("<Out of Scope>") ? QBrush(QColor(pal.mutedTextHex)) : QBrush());
     }
     QString tip = QStringLiteral("Rank %1: %2 = %3").arg(row - 1).arg(varName, val);
+    if (fpDiag.has_value()) {
+        tip += QStringLiteral("\nFP Diagnostic %1: %2").arg(fpDiag->badge, fpDiag->message);
+    }
     double curNum = 0.0;
     if (row > 1 && hasRank0Num && val != QLatin1String("-") && parseLeadingNumber(val, &curNum)) {
         const double delta = curNum - rank0Num;

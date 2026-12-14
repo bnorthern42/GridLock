@@ -19,6 +19,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 
+#include "../analyzers/FloatingPointDiagnostics.hpp"
 #include "../hpc/IBackendCoordinator.hpp"
 #include "../hpc/gdb/GdbMiParser.hpp"
 #include "../managers/ThemeManager.hpp"
@@ -134,7 +135,16 @@ QVariant VariableTreeModel::data(const QModelIndex& index, int role) const {
 
     if (role == Qt::DisplayRole || role == Qt::EditRole) {
         if (index.column() == 0) return node->name;
-        if (index.column() == 1) return node->value;
+        if (index.column() == 1) {
+            if (role == Qt::DisplayRole) {
+                const auto fpDiag = core::analyzers::FloatingPointDiagnostics::analyzeVariableFpDiagnostic(
+                    node->name, node->type, node->value);
+                if (fpDiag.has_value()) {
+                    return QStringLiteral("%1  %2").arg(node->value, fpDiag->badge);
+                }
+            }
+            return node->value;
+        }
         if (index.column() == 2) {
             if (role == Qt::DisplayRole && !node->ompSharingTag.isEmpty()) {
                 return node->type.isEmpty()
@@ -157,13 +167,37 @@ QVariant VariableTreeModel::data(const QModelIndex& index, int role) const {
         const bool isContainerOrStatus = node->type == QLatin1String("group") ||
                                          node->type == QLatin1String("assembly") ||
                                          node->type == QLatin1String("status");
+        const QString prevVal = m_previousValues.value(key);
         const bool mutated = !isContainerOrStatus && m_previousValues.contains(key) &&
-                             m_previousValues.value(key) != node->value;
-        if (role == Qt::BackgroundRole) return mutated ? QVariant(QColor("#f38ba8")) : QVariant();
-        if (role == Qt::ForegroundRole) return mutated ? QVariant(QColor("#1e1e2e")) : QVariant();
-        QString tip = models::formatVariableTooltip(key, node->type, node->value, mutated, m_previousValues.value(key));
+                             prevVal != node->value;
+        const auto fpDiag = isContainerOrStatus
+                                ? std::nullopt
+                                : core::analyzers::FloatingPointDiagnostics::analyzeVariableFpDiagnostic(
+                                      key, node->type, node->value, prevVal);
+        if (role == Qt::BackgroundRole) {
+            if (mutated) return QVariant(QColor("#f38ba8"));
+            if (fpDiag.has_value()) {
+                return QVariant(QColor(fpDiag->severity == core::analyzers::FpDiagSeverity::Critical
+                                           ? QStringLiteral("#4a1d1d")
+                                           : QStringLiteral("#3f3116")));
+            }
+            return QVariant();
+        }
+        if (role == Qt::ForegroundRole) {
+            if (mutated) return QVariant(QColor("#1e1e2e"));
+            if (fpDiag.has_value()) {
+                return QVariant(QColor(fpDiag->severity == core::analyzers::FpDiagSeverity::Critical
+                                           ? QStringLiteral("#f38ba8")
+                                           : QStringLiteral("#f9e2af")));
+            }
+            return QVariant();
+        }
+        QString tip = models::formatVariableTooltip(key, node->type, node->value, mutated, prevVal);
         if (!node->ompSharingTag.isEmpty()) {
             tip += QStringLiteral("\nOpenMP: %1").arg(node->ompSharingTag);
+        }
+        if (fpDiag.has_value()) {
+            tip += QStringLiteral("\nFP Diagnostic %1: %2").arg(fpDiag->badge, fpDiag->message);
         }
         return tip;
     }
