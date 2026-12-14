@@ -242,12 +242,14 @@ jobs:
           path: release-assets
 
       - name: List merged release assets
-        run: ls -lah release-assets
+        run: find release-assets -type f | sort
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
           files: |
+            release-assets/**/*.deb
+            release-assets/**/*.deb.sha256
             release-assets/*.deb
             release-assets/*.deb.sha256
             release-assets/GridLock-*.AppImage
