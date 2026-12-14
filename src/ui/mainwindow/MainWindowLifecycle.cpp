@@ -453,11 +453,12 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                     self->setFocusedRank(rankId);
                     const auto arch = self->m_registerView ? self->m_registerView->effectiveArchitecture() : core::hpc::CpuArch::X86_64;
                     const auto ordered = self->m_registerView ? self->m_registerView->orderedRegisters() : QList<std::pair<QString, QString>>{};
-                    uint64_t statusVal = 0ULL;
+                    std::optional<uint64_t> statusVal = std::nullopt;
                     for (const auto& [rn, rv] : ordered) {
                         const QString low = rn.trimmed().toLower();
                         if (low == QLatin1String("mxcsr") || low == QLatin1String("fpcr")) {
-                            (void)core::hpc::RegisterCatalog::parseScalarValue(rv, &statusVal);
+                            uint64_t parsed = 0ULL;
+                            if (core::hpc::RegisterCatalog::parseScalarValue(rv, &parsed)) statusVal = parsed;
                             break;
                         }
                     }

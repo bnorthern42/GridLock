@@ -161,7 +161,7 @@ class FloatingPointDiagnostics {
   [[nodiscard]] static SigfpeFaultReport parseSigfpeStop(
       int rankId,
       const QString& miOutput,
-      uint64_t statusRegVal,
+      std::optional<uint64_t> statusRegVal,
       hpc::CpuArch arch,
       const QList<std::pair<QString, QString>>& orderedRegs = {},
       hpc::SimdLaneFormat laneFmt = hpc::SimdLaneFormat::Float32);

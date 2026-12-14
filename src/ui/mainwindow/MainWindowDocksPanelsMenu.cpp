@@ -482,6 +482,13 @@ void MainWindow::setZenMode(bool enabled) {
       m_zenModeAction->setChecked(false);
     }
     syncViewMenuCheckStates();
+    if (QWidget* fw = QApplication::focusWidget(); !fw || fw->isHidden()) {
+      if (SourceCodeView* sv = getSourceCodeView()) {
+        sv->setFocus(Qt::OtherFocusReason);
+      } else {
+        setFocus(Qt::OtherFocusReason);
+      }
+    }
   }
 }
 

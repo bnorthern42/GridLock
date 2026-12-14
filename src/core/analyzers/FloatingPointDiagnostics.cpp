@@ -147,7 +147,13 @@ FtzDazStatus FloatingPointDiagnostics::decodeFtzDazStatus(uint64_t regVal,
     return st;
   }
 
-  // Default to x86-64 MXCSR layout when arch is X86_64 or Unknown.
+  if (arch == hpc::CpuArch::RiscV64 || arch == hpc::CpuArch::Arm32) {
+    // MXCSR/FPCR FTZ/DAZ decoding is specific to x86-64/x86-32 (MXCSR) and AArch64 (FPCR).
+    st.valid = false;
+    return st;
+  }
+
+  // x86-64 / x86-32 / Unknown MXCSR layout.
   st.valid = true;
   st.invalidFlag = ((regVal >> 0) & 1ULL) != 0ULL;
   st.denormalFlag = ((regVal >> 1) & 1ULL) != 0ULL;
@@ -170,19 +176,22 @@ FtzDazAuditReport FloatingPointDiagnostics::auditFtzDazAcrossContexts(
   FtzDazAuditReport report;
   const std::size_t count =
       (std::min)(samples.size(), static_cast<std::size_t>(mpi::kMaxMpiRanks));
-  report.sampleCount = static_cast<int>(count);
   if (count == 0) {
     report.summary = QStringLiteral("FTZ/DAZ: No MXCSR/FPCR samples");
     return report;
   }
 
-  const FtzDazStatus baseline = samples[0].status;
+  std::optional<FtzDazStatus> baseline = std::nullopt;
   QStringList flushLabels;
   QStringList cleanLabels;
 
   for (std::size_t i = 0; i < count; ++i) {
     const auto& sample = samples[i];
     if (!sample.status.valid) continue;
+    ++report.sampleCount;
+    if (!baseline.has_value()) {
+      baseline = sample.status;
+    }
     const QString label = sample.contextLabel.isEmpty()
                               ? QStringLiteral("Rank %1").arg(sample.rankId)
                               : sample.contextLabel;
@@ -200,9 +209,14 @@ FtzDazAuditReport FloatingPointDiagnostics::auditFtzDazAcrossContexts(
     } else {
       cleanLabels << label;
     }
-    if (!baseline.sameFlushMode(sample.status)) {
+    if (baseline.has_value() && !baseline->sameFlushMode(sample.status)) {
       report.inconsistentAcrossContexts = true;
     }
+  }
+
+  if (report.sampleCount == 0) {
+    report.summary = QStringLiteral("FTZ/DAZ: No valid MXCSR/FPCR samples");
+    return report;
   }
 
   report.silentFlushActive = (report.flushEnabledCount > 0);
@@ -249,8 +263,10 @@ QVector<SimdFaultLane> FloatingPointDiagnostics::findFaultingSimdLanes(
 
   for (const auto& [regName, regVal] : orderedRegs) {
     if (!isVectorRegisterName(regName, arch)) continue;
+    const QString trimmedVal = regVal.trimmed();
+    if (trimmedVal.isEmpty() || trimmedVal.startsWith(QLatin1Char('<'))) continue;
     const QByteArray bytes = hpc::RegisterCatalog::parseRegisterBytes(
-        regVal, hpc::RegisterCatalog::expectedVectorByteWidth(regName));
+        trimmedVal, hpc::RegisterCatalog::expectedVectorByteWidth(regName));
     const QVector<hpc::SimdLaneValue> lanes =
         hpc::RegisterCatalog::decodeSimdLanes(bytes, evalFormat);
     for (const auto& lane : lanes) {
@@ -267,7 +283,7 @@ QVector<SimdFaultLane> FloatingPointDiagnostics::findFaultingSimdLanes(
 SigfpeFaultReport FloatingPointDiagnostics::parseSigfpeStop(
     int rankId,
     const QString& miOutput,
-    uint64_t statusRegVal,
+    std::optional<uint64_t> statusRegVal,
     hpc::CpuArch arch,
     const QList<std::pair<QString, QString>>& orderedRegs,
     hpc::SimdLaneFormat laneFmt) {
@@ -280,14 +296,18 @@ SigfpeFaultReport FloatingPointDiagnostics::parseSigfpeStop(
   report.lineNumber = extractMiField(miOutput, QStringLiteral("line")).toInt();
   report.functionName = extractMiField(miOutput, QStringLiteral("func"));
   report.addressHex = extractMiField(miOutput, QStringLiteral("addr"));
-  report.status = decodeFtzDazStatus(statusRegVal, arch);
+  if (statusRegVal.has_value()) {
+    report.status = decodeFtzDazStatus(*statusRegVal, arch);
+  }
 
   QStringList causes;
-  if (report.status.invalidFlag) causes << QStringLiteral("FE_INVALID (IE)");
-  if (report.status.divByZeroFlag) causes << QStringLiteral("FE_DIVBYZERO (ZE)");
-  if (report.status.overflowFlag) causes << QStringLiteral("FE_OVERFLOW (OE)");
-  if (report.status.underflowFlag) causes << QStringLiteral("FE_UNDERFLOW (UE)");
-  if (report.status.denormalFlag) causes << QStringLiteral("DENORMAL (DE)");
+  if (report.status.valid) {
+    if (report.status.invalidFlag) causes << QStringLiteral("FE_INVALID (IE)");
+    if (report.status.divByZeroFlag) causes << QStringLiteral("FE_DIVBYZERO (ZE)");
+    if (report.status.overflowFlag) causes << QStringLiteral("FE_OVERFLOW (OE)");
+    if (report.status.underflowFlag) causes << QStringLiteral("FE_UNDERFLOW (UE)");
+    if (report.status.denormalFlag) causes << QStringLiteral("DENORMAL (DE)");
+  }
   report.exceptionSummary =
       causes.isEmpty() ? QStringLiteral("SIGFPE (Hardware FP Trap)")
                        : causes.join(QStringLiteral(", "));

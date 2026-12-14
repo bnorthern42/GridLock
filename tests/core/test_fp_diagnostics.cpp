@@ -78,6 +78,30 @@ class TestFpDiagnostics : public QObject {
     QVERIFY(mismatchReport.inconsistentAcrossContexts);
     QCOMPARE(mismatchReport.flushEnabledCount, 1);
     QVERIFY(!mismatchReport.warnings.isEmpty());
+
+    // Missing/unavailable register samples must be ignored gracefully without false mismatch.
+    const FtzDazStatus invalidSample = FloatingPointDiagnostics::decodeFtzDazStatus(0ULL, CpuArch::RiscV64);
+    QVERIFY(!invalidSample.valid);
+    const QVector<FtzDazContextSample> sparseSamples = {
+        FtzDazContextSample{0, QStringLiteral("Rank 0"), invalidSample},
+        FtzDazContextSample{1, QStringLiteral("Rank 1"), cleanX86},
+    };
+    const FtzDazAuditReport sparseReport =
+        FloatingPointDiagnostics::auditFtzDazAcrossContexts(sparseSamples);
+    QCOMPARE(sparseReport.sampleCount, 1);
+    QVERIFY(!sparseReport.inconsistentAcrossContexts);
+    QVERIFY(!sparseReport.silentFlushActive);
+
+    // Unavailable MXCSR/SIMD registers in SIGFPE stop must not crash or decode 0ULL as active traps.
+    const QList<std::pair<QString, QString>> unavailRegs = {
+        {QStringLiteral("xmm0"), QStringLiteral("<unavailable>")},
+    };
+    const SigfpeFaultReport unavailStop = FloatingPointDiagnostics::parseSigfpeStop(
+        0, QStringLiteral("*stopped,reason=\"signal-received\",signal-name=\"SIGFPE\""),
+        std::nullopt, CpuArch::X86_64, unavailRegs);
+    QVERIFY(!unavailStop.status.valid);
+    QVERIFY(!unavailStop.faultingLane.has_value());
+    QCOMPARE(unavailStop.exceptionSummary, QStringLiteral("SIGFPE (Hardware FP Trap)"));
   }
 
   void testSigfpeStopParsingAndFaultingSimdLane() {
