@@ -34,12 +34,14 @@
 #include <QRegularExpression>
 #include <QScrollBar>
 #include <QSizePolicy>
+#include <QStandardPaths>
 #include <QTextCursor>
 #include <QThread>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <csignal>
 #include <sys/wait.h>
+#include <utility>
 #if defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6
 #include <qtermwidget.h>
 #include <algorithm>
@@ -79,10 +81,78 @@ static QString stripAnsiEscapeSequences(QString text) {
 }
 #endif
 
+QString TerminalDockWidget::resolveShellExecutable(const QString& preferredShell) {
+    auto resolveCandidate = [](const QString& raw) -> QString {
+        QString candidate = raw.trimmed();
+        if (candidate.isEmpty()) return QString();
+        if (candidate.startsWith(QLatin1String("~/"))) {
+            candidate = QDir::homePath() + candidate.mid(1);
+        }
+        if (candidate.contains(QLatin1Char('/'))) {
+            const QFileInfo fi(candidate);
+            if (fi.isFile() && fi.isExecutable()) {
+                return fi.absoluteFilePath();
+            }
+            const QString base = fi.fileName();
+            if (!base.isEmpty()) {
+                const QString found = QStandardPaths::findExecutable(base);
+                if (!found.isEmpty()) return found;
+            }
+            return QString();
+        }
+        return QStandardPaths::findExecutable(candidate);
+    };
+
+    if (const QString resolved = resolveCandidate(preferredShell); !resolved.isEmpty()) {
+        return resolved;
+    }
+    if (const QString envShell = resolveCandidate(qEnvironmentVariable("SHELL")); !envShell.isEmpty()) {
+        return envShell;
+    }
+    if (const QString bash = resolveCandidate(QStringLiteral("bash")); !bash.isEmpty()) {
+        return bash;
+    }
+    for (const QString& fallback : {QStringLiteral("/bin/bash"), QStringLiteral("/usr/bin/bash"),
+                                    QStringLiteral("/bin/sh"), QStringLiteral("/usr/bin/sh")}) {
+        const QFileInfo fi(fallback);
+        if (fi.isFile() && fi.isExecutable()) return fi.absoluteFilePath();
+    }
+    return QStringLiteral("/bin/sh");
+}
+
+void TerminalDockWidget::applyShellProgramToBackend() {
+    QStringList env;
+    env.reserve(m_environment.size() + 1);
+    for (const QString& entry : std::as_const(m_environment)) {
+        if (!entry.startsWith(QLatin1String("SHELL="))) {
+            env.append(entry);
+        }
+    }
+    if (!m_shellProgram.isEmpty()) {
+        env.append(QStringLiteral("SHELL=") + m_shellProgram);
+    }
+    m_environment = env;
+#if defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6
+    if (m_termWidget) {
+        m_termWidget->setShellProgram(m_shellProgram);
+        m_termWidget->setEnvironment(m_environment);
+    }
+#endif
+}
+
+void TerminalDockWidget::setShellProgram(const QString& shellPath) {
+    m_explicitShellOverride = !shellPath.trimmed().isEmpty();
+    m_shellProgram = resolveShellExecutable(shellPath);
+    if (!m_shellStarted) {
+        applyShellProgramToBackend();
+    }
+}
+
 TerminalDockWidget::TerminalDockWidget(QWidget* parent, bool containerMode) : QWidget(parent) {
     Q_UNUSED(containerMode);
     const auto ts = gridlock::core::ConfigManager::instance().terminalSettings();
     m_activeFont = resolveMonospaceFont(ts.fontFamily, ts.fontSize);
+    m_shellProgram = resolveShellExecutable(ts.shellPath);
 }
 
 TerminalDockWidget::TerminalDockWidget(const QString& title, QWidget* parent) : QWidget(parent) {
@@ -92,14 +162,15 @@ TerminalDockWidget::TerminalDockWidget(const QString& title, QWidget* parent) : 
 
     const auto ts = gridlock::core::ConfigManager::instance().terminalSettings();
     m_activeFont = resolveMonospaceFont(ts.fontFamily, ts.fontSize);
+    m_shellProgram = resolveShellExecutable(ts.shellPath);
 
 #if defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6
     m_termWidget = new QTermWidget(0, this);
     m_termWidget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     m_termWidget->setStyleSheet(QStringLiteral(
         "QTermWidget, QTermWidget QWidget { padding: 0px; margin: 0px; border: none; font-family: monospace; }"));
-    m_termWidget->setShellProgram(ts.shellPath);
     setEnvironment({QStringLiteral("TERM=xterm-256color"), QStringLiteral("COLORTERM=truecolor")});
+    applyShellProgramToBackend();
     reloadStyle();
 
     setContextMenuPolicy(Qt::CustomContextMenu);
@@ -110,7 +181,6 @@ TerminalDockWidget::TerminalDockWidget(const QString& title, QWidget* parent) : 
     layout->addWidget(m_termWidget, 1);
     enforceMonospaceOnChildren();
 #else
-    m_shellProgram = ts.shellPath.trimmed().isEmpty() ? qEnvironmentVariable("SHELL", QStringLiteral("/bin/bash")) : ts.shellPath.trimmed();
     m_fallbackView = new QPlainTextEdit(this);
     m_fallbackView->setObjectName(QStringLiteral("fallbackTerminalView"));
     m_fallbackView->setFrameShape(QFrame::NoFrame);
@@ -164,9 +234,8 @@ void TerminalDockWidget::startFallbackShell() {
     connect(m_fallbackShell, &QProcess::readyReadStandardOutput, this, [this]() {
         if (m_fallbackShell) appendFallbackOutput(m_fallbackShell->readAllStandardOutput());
     });
-    const QString exe = (!m_shellProgram.isEmpty() && QFileInfo::exists(m_shellProgram))
-                            ? m_shellProgram
-                            : QStringLiteral("/bin/bash");
+    const QString exe = resolveShellExecutable(m_shellProgram);
+    m_shellProgram = exe;
     m_fallbackShell->start(exe, {});
     m_fallbackShell->waitForStarted(1500);
 }
@@ -388,6 +457,15 @@ void TerminalDockWidget::showTerminalContextMenu(const QPoint& globalPos) {
 }
 
 void TerminalDockWidget::ensureShellStarted() {
+    if (!m_shellStarted) {
+        if (!m_explicitShellOverride) {
+            const auto ts = gridlock::core::ConfigManager::instance().terminalSettings();
+            m_shellProgram = resolveShellExecutable(ts.shellPath);
+        } else {
+            m_shellProgram = resolveShellExecutable(m_shellProgram);
+        }
+        applyShellProgramToBackend();
+    }
 #if defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6
     if (m_shellStarted || !m_termWidget) return;
     if (m_currentWorkingDir.isEmpty() || !QDir(m_currentWorkingDir).exists()) {
@@ -593,9 +671,20 @@ int TerminalDockWidget::scrollbackLines() const {
 }
 
 void TerminalDockWidget::setEnvironment(const QStringList& env) {
-    m_environment = env;
+    QStringList normalized = env;
+    bool hasShell = false;
+    for (const QString& entry : std::as_const(normalized)) {
+        if (entry.startsWith(QLatin1String("SHELL="))) {
+            hasShell = true;
+            break;
+        }
+    }
+    if (!hasShell && !m_shellProgram.isEmpty()) {
+        normalized.append(QStringLiteral("SHELL=") + m_shellProgram);
+    }
+    m_environment = std::move(normalized);
 #if defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6
-    if (m_termWidget) m_termWidget->setEnvironment(env);
+    if (m_termWidget) m_termWidget->setEnvironment(m_environment);
 #endif
 }
 

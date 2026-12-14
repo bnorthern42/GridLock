@@ -34,6 +34,7 @@
 #include <QScrollArea>
 #include <QSet>
 #include <QSettings>
+#include <QShowEvent>
 #include <QSplitter>
 #include <QTreeWidgetItem>
 #include <QVBoxLayout>
@@ -249,6 +250,11 @@ void PreferencesDialog::setupPages() {
         scroll->setAttribute(Qt::WA_StyledBackground, true); scroll->setAutoFillBackground(true);
         scroll->setWidget(page); m_stack->addWidget(scroll);
     }
+    connect(m_stack, &QStackedWidget::currentChanged, this, [this](int idx) {
+        if (m_docksPanelsPage && idx == 11) {
+            m_docksPanelsPage->syncFromMainWindow();
+        }
+    });
     m_stack->setCurrentIndex(0);
 }
 
@@ -394,6 +400,13 @@ void PreferencesDialog::acceptAndApply() {
         return;
     }
     accept();
+}
+
+void PreferencesDialog::showEvent(QShowEvent* event) {
+    QDialog::showEvent(event);
+    if (m_docksPanelsPage) {
+        m_docksPanelsPage->syncFromMainWindow();
+    }
 }
 
 void PreferencesDialog::reject() {

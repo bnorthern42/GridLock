@@ -176,6 +176,7 @@ void MainWindow::openPreferencesPage(int initialPage) {
         if (m_terminalDock) {
             const auto ts = gridlock::core::ConfigManager::instance().terminalSettings();
             m_terminalDock->setCustomFont(ts.fontFamily, ts.fontSize);
+            m_terminalDock->setShellProgram(ts.shellPath);
         }
         if (m_editorTabManager) {
             for (SourceCodeView* view : m_editorTabManager->openViews()) {

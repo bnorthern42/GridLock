@@ -171,8 +171,19 @@ void TestConfig::testFallbacks() {
     QString oldCwd = QDir::currentPath();
     QDir::setCurrent(tempDir.path());
 
-    // Sandbox the global TOML config directory.
+    // Sandbox the global TOML config directory while preserving any prior test isolation dir.
+    const bool hadPrevTestCfg = qEnvironmentVariableIsSet("GRIDLOCK_TEST_CONFIG_DIR");
+    const QByteArray prevTestCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
     qputenv("GRIDLOCK_TEST_CONFIG_DIR", tempDir.path().toUtf8());
+    auto restoreCfgEnv = qScopeGuard([&]() {
+        if (hadPrevTestCfg) {
+            qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevTestCfg);
+        } else {
+            qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+        }
+        gridlock::core::ConfigManager::instance().loadConfig();
+        QDir::setCurrent(oldCwd);
+    });
 
     QSettings prod("gridlock", "debugger");
     prod.remove("debugger/default_ranks");
@@ -198,9 +209,6 @@ void TestConfig::testFallbacks() {
     QCOMPARE(manager.assemblyRegister(), QString("#ff7f50"));
     QCOMPARE(manager.assemblyAddress(), QString("#555555"));
     QCOMPARE(manager.breakpoints().size(), 0);
-
-    qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
-    QDir::setCurrent(oldCwd);
 }
 
 /**
@@ -640,6 +648,19 @@ void TestConfig::testSessionBreakpointsIniLogpointsTerminalRecoveryAndDeepPrevie
     QVERIFY(restoredLps[0].autoContinue);
 
     // 3. saveTerminalSettings recovers cleanly if `terminal` in config.toml was a non-table scalar.
+    QTemporaryDir termIsoCfgDir;
+    QVERIFY(termIsoCfgDir.isValid());
+    const bool hadPrevTermCfg = qEnvironmentVariableIsSet("GRIDLOCK_TEST_CONFIG_DIR");
+    const QByteArray prevTermCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", termIsoCfgDir.path().toUtf8());
+    auto restoreTermCfg = qScopeGuard([&]() {
+        if (hadPrevTermCfg) {
+            qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevTermCfg);
+        } else {
+            qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+        }
+        cfg.loadConfig();
+    });
     const QString cfgPath = QDir(gridlock::core::ConfigManager::configDirectory()).filePath(QStringLiteral("config.toml"));
     {
         QFile f(cfgPath);
@@ -808,6 +829,45 @@ void TestConfig::testExecutionToolbarSettingsTomlRoundTrip() {
     cfg.setShowExecutionButtonLabels(false);
     cfg.loadConfig();
     QCOMPARE(cfg.showExecutionButtonLabels(), false);
+}
+
+void TestConfig::testTerminalShellPersistenceRoundTrip() {
+    QTemporaryDir isoCfgDir;
+    QVERIFY(isoCfgDir.isValid());
+    const bool hadPrevCfg = qEnvironmentVariableIsSet("GRIDLOCK_TEST_CONFIG_DIR");
+    const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", isoCfgDir.path().toUtf8());
+    auto restore = qScopeGuard([hadPrevCfg, prevCfg]() {
+        if (hadPrevCfg) qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg);
+        else qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+        gridlock::core::ConfigManager::instance().loadConfig();
+    });
+
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    cfg.loadConfig();
+
+    // 1. Bare shell name "zsh" persists verbatim across full disk reload (never resets to /bin/sh).
+    cfg.saveTerminalSettings({QStringLiteral("zsh"), QStringLiteral("JetBrains Mono"), 13});
+    cfg.loadConfig();
+    auto loaded = cfg.terminalSettings();
+    QCOMPARE(loaded.shellPath, QStringLiteral("zsh"));
+    QCOMPARE(loaded.fontFamily, QStringLiteral("JetBrains Mono"));
+    QCOMPARE(loaded.fontSize, 13);
+
+    // 2. Absolute shell path "/usr/bin/zsh" persists verbatim across full disk reload.
+    cfg.saveTerminalSettings({QStringLiteral("/usr/bin/zsh"), QStringLiteral("FiraCode Nerd Font"), 12});
+    cfg.loadConfig();
+    loaded = cfg.terminalSettings();
+    QCOMPARE(loaded.shellPath, QStringLiteral("/usr/bin/zsh"));
+    QCOMPARE(loaded.fontFamily, QStringLiteral("FiraCode Nerd Font"));
+    QCOMPARE(loaded.fontSize, 12);
+
+    // 3. Clearing shell_path falls back cleanly to $SHELL or /bin/bash (never empty string).
+    cfg.saveTerminalSettings({QString(), QStringLiteral("Monospace"), 11});
+    cfg.loadConfig();
+    loaded = cfg.terminalSettings();
+    QVERIFY2(!loaded.shellPath.trimmed().isEmpty(),
+             "Empty shell_path must fall back to $SHELL or /bin/bash");
 }
 
 QTEST_MAIN(TestConfig)

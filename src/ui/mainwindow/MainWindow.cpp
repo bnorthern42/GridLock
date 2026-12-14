@@ -402,16 +402,16 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                 if (!obj.isEmpty()) m_hiddenBottomTabs.insert(obj);
             }
             if (m_bottomTabs) {
-                bool anyVisible = false;
+                bool anyEnabledTab = false;
                 for (int i = 0; i < m_bottomTabs->count(); ++i) {
                     const QString obj = effectiveTabObjectName(m_bottomTabs->widget(i));
                     if (m_hiddenBottomTabs.contains(obj)) {
                         m_bottomTabs->setTabVisible(i, false);
-                    } else if (m_bottomTabs->isTabVisible(i)) {
-                        anyVisible = true;
+                    } else if (!obj.isEmpty()) {
+                        anyEnabledTab = true;
                     }
                 }
-                if (!anyVisible) {
+                if (!anyEnabledTab) {
                     if (auto* bc = findChild<QWidget*>(QStringLiteral("bottomDockContainer"))) bc->setVisible(false);
                 }
             }
@@ -429,6 +429,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         syncRankCountChrome();
         syncDisassemblyDecompilerVisibility(isBin);
         syncDockHeaderVisibility();
+        syncViewMenuCheckStates();
     }
     syncExecutionScopeUi();
     if (m_variablesDockWidget) connect(m_variablesDockWidget, &gridlock::VariablesDockWidget::rankSelectionChanged, this, &MainWindow::setFocusedRank, Qt::UniqueConnection);

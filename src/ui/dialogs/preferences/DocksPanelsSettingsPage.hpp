@@ -28,6 +28,8 @@ class DocksPanelsSettingsPage final : public QWidget {
 
   /// @brief Refreshes button checked/bold/shaded states and theme colors from MainWindow.
   void syncFromMainWindow();
+  /// @brief Alias for syncFromMainWindow() syncing toggle states from the live workspace.
+  void syncFromLiveWorkspace() { syncFromMainWindow(); }
 
   /// @brief Persists the current MainWindow dock, bottom-tab, and splitter layout via QSettings.
   void applySettings();

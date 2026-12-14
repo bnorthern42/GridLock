@@ -147,6 +147,9 @@ TerminalDockWidget* TerminalSessionContainer::createSessionInternal(const QStrin
     if (!m_sharedEnvironment.isEmpty()) {
         session->setEnvironment(m_sharedEnvironment);
     }
+    if (!m_sharedShellProgram.isEmpty()) {
+        session->setShellProgram(m_sharedShellProgram);
+    }
     if (!m_sharedWorkingDir.isEmpty()) {
         session->setWorkingDirectory(m_sharedWorkingDir);
     }
@@ -303,6 +306,25 @@ void TerminalSessionContainer::setScrollbackLines(int lines) {
 int TerminalSessionContainer::scrollbackLines() const {
     if (const TerminalDockWidget* active = activeTerminal()) return active->scrollbackLines();
     return m_sharedScrollback;
+}
+
+void TerminalSessionContainer::setShellProgram(const QString& shellPath) {
+    m_sharedShellProgram = shellPath.trimmed();
+    for (int i = 0; i < sessionCount(); ++i) {
+        if (TerminalDockWidget* sess = sessionAt(i); sess && !sess->isShellStarted()) {
+            sess->setShellProgram(m_sharedShellProgram);
+        }
+    }
+}
+
+QString TerminalSessionContainer::shellProgram() const {
+    if (const TerminalDockWidget* active = activeTerminal()) {
+        return active->shellProgram();
+    }
+    return resolveShellExecutable(
+        m_sharedShellProgram.isEmpty()
+            ? gridlock::core::ConfigManager::instance().terminalSettings().shellPath
+            : m_sharedShellProgram);
 }
 
 void TerminalSessionContainer::setEnvironment(const QStringList& env) {

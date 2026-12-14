@@ -173,6 +173,7 @@ void MainWindow::applyEditorViewModeInternal(EditorViewMode mode, bool preserveA
       masterSplitter->setSizes({(std::max)(masterSplitter->width(), 800), 0});
     }
     syncViewModeControls();
+    syncViewMenuCheckStates();
     return;
   }
 
@@ -180,6 +181,7 @@ void MainWindow::applyEditorViewModeInternal(EditorViewMode mode, bool preserveA
     m_disassemblySplitPinned = false;
     setWorkspacePerspective(WorkspacePerspective::Debug, /*forceCodeMode=*/true);
     syncViewModeControls();
+    syncViewMenuCheckStates();
     return;
   }
 
@@ -233,6 +235,7 @@ void MainWindow::applyEditorViewModeInternal(EditorViewMode mode, bool preserveA
   syncDisassemblyDecompilerVisibility(false);
   syncDockHeaderVisibility();
   syncViewModeControls();
+  syncViewMenuCheckStates();
 }
 
 void MainWindow::autoSurfaceAssemblyInspectionDocks() {
@@ -421,6 +424,7 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
   syncRankCountChrome();
   syncDisassemblyDecompilerVisibility((perspective == WorkspacePerspective::Binary && !m_disassemblySplitPinned) || wasBin);
   syncDockHeaderVisibility();
+  syncViewMenuCheckStates();
 
   if (showDis && m_disassemblyView && !m_disassemblyView->isHidden()) {
     if (const auto it = m_latestStates.find(m_focusedRank); it != m_latestStates.end()) {

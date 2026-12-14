@@ -98,6 +98,22 @@ public:
     virtual int scrollbackLines() const;
 
     /**
+     * @brief Resolves a user-configured shell name or path (e.g. "zsh", "/usr/bin/zsh")
+     *        to a verified executable path, falling back to `$SHELL`, bash, then `/bin/sh`.
+     */
+    [[nodiscard]] static QString resolveShellExecutable(const QString& preferredShell);
+
+    /**
+     * @brief Updates the configured shell executable for unstarted sessions.
+     */
+    virtual void setShellProgram(const QString& shellPath);
+
+    /**
+     * @brief Returns the resolved shell executable path configured for this terminal.
+     */
+    [[nodiscard]] virtual QString shellProgram() const { return m_shellProgram; }
+
+    /**
      * @brief Injects custom environment variables into the terminal shell process.
      * @param env List of "KEY=VALUE" environment definitions.
      */
@@ -190,6 +206,8 @@ private:
     void enforceMonospaceOnChildren();
     /** @brief Displays the themed right-click terminal context menu at @p globalPos. */
     void showTerminalContextMenu(const QPoint& globalPos);
+    /** @brief Applies resolved `m_shellProgram` and `SHELL=` environment to the underlying backend. */
+    void applyShellProgramToBackend();
 
 #if defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6
     QTermWidget* m_termWidget{nullptr};    ///< Underlying QTermWidget instance.
@@ -198,9 +216,10 @@ private:
     void startFallbackShell();
     QPlainTextEdit* m_fallbackView{nullptr}; ///< Built-in Qt6 fallback terminal view.
     QProcess* m_fallbackShell{nullptr};      ///< Built-in Qt6 fallback shell process.
-    QString m_shellProgram;                  ///< Configured shell executable path.
     int m_inputStartPos = 0;                  ///< Document cursor offset where editable user input begins.
 #endif
+    QString m_shellProgram;                  ///< Resolved shell executable path for this session.
+    bool m_explicitShellOverride = false;    ///< True when setShellProgram() explicitly pinned a shell path.
     QFont m_requestedFont;                 ///< User-configured terminal font setting.
     QFont m_activeFont;                    ///< Active validated monospace font.
     QString m_colorScheme;                 ///< Active color scheme name.

@@ -197,8 +197,14 @@ class TestVimRepeatMacrosEx : public QObject {
   void testExCommandLineAndLuaEditorVimMode() {
     QTemporaryDir tmpDir;
     QVERIFY(tmpDir.isValid());
+    const bool hadPrevCfg = qEnvironmentVariableIsSet("GRIDLOCK_TEST_CONFIG_DIR");
+    const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
     qputenv("GRIDLOCK_TEST_CONFIG_DIR", tmpDir.path().toUtf8());
-    auto cleanupEnv = qScopeGuard([]() { qunsetenv("GRIDLOCK_TEST_CONFIG_DIR"); });
+    auto cleanupEnv = qScopeGuard([hadPrevCfg, prevCfg]() {
+      if (hadPrevCfg) qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg);
+      else qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+      gridlock::core::ConfigManager::instance().loadConfig();
+    });
     gridlock::core::ConfigManager::instance().loadConfig();
 
     const QString srcPath = tmpDir.filePath(QStringLiteral("solver.cpp"));

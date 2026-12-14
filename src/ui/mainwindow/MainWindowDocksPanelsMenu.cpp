@@ -52,41 +52,61 @@ constexpr const char* kIconKindProp = "gl_panel_icon_kind";
 constexpr const char* kPanelColumnProp = "gl_panel_column";
 constexpr const char* kPanelGridActionProp = "gl_panel_grid_action";
 
+bool isDockObscuredInTabGroup(const MainWindow* mw, const QDockWidget* dock) {
+  if (!mw || !dock) return false;
+  const QList<QDockWidget*> tabSiblings = mw->tabifiedDockWidgets(const_cast<QDockWidget*>(dock));
+  if (tabSiblings.isEmpty()) return false;
+  bool hasVisibleSibling = false;
+  for (const QDockWidget* sib : tabSiblings) {
+    if (sib && sib != dock && !sib->isHidden() && sib->isVisibleTo(mw) && !mw->isDockFloating(sib)) {
+      hasVisibleSibling = true;
+      break;
+    }
+  }
+  if (!hasVisibleSibling) return false;
+
+  const quintptr targetPtr = reinterpret_cast<quintptr>(dock);
+  const QString targetTitle = dock->windowTitle().trimmed();
+  const auto tabMatchesDock = [targetPtr, &targetTitle](const QTabBar* tb, int idx) {
+    if (!tb || idx < 0 || idx >= tb->count()) return false;
+    const quintptr rawPtr = tb->tabData(idx).value<quintptr>();
+    if (rawPtr != 0) return rawPtr == targetPtr;
+    if (targetTitle.isEmpty()) return false;
+    QString cleanLabel = tb->tabText(idx);
+    cleanLabel.remove(QLatin1Char('&'));
+    return cleanLabel.trimmed().compare(targetTitle, Qt::CaseInsensitive) == 0;
+  };
+
+  const QList<QTabBar*> directBars = mw->findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly);
+  for (QTabBar* tb : directBars) {
+    if (!tb || tb->isHidden() || tb->count() == 0) continue;
+    bool containsGroup = false;
+    for (int i = 0; i < tb->count(); ++i) {
+      if (tabMatchesDock(tb, i)) {
+        containsGroup = true;
+        break;
+      }
+    }
+    if (containsGroup) {
+      return !tabMatchesDock(tb, tb->currentIndex());
+    }
+  }
+  return false;
+}
+
 }  // namespace
 
 bool MainWindow::isDockTrulyVisible(const QDockWidget* dock) const {
-  if (!dock || dock->isHidden() || !dock->isVisibleTo(this)) {
+  if (!dock || dock->isHidden()) {
     return false;
   }
-  if (!isDockFloating(dock)) {
-    const QList<QDockWidget*> tabSiblings = tabifiedDockWidgets(const_cast<QDockWidget*>(dock));
-    if (!tabSiblings.isEmpty()) {
-      const quintptr targetPtr = reinterpret_cast<quintptr>(dock);
-      for (QTabBar* tb : findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly)) {
-        if (!tb || tb->isHidden() || tb->count() == 0) continue;
-        bool containsGroup = false;
-        for (int i = 0; i < tb->count(); ++i) {
-          if (tb->tabData(i).value<quintptr>() == targetPtr) {
-            containsGroup = true;
-            break;
-          }
-        }
-        if (containsGroup) {
-          const int cur = tb->currentIndex();
-          if (cur < 0 || tb->tabData(cur).value<quintptr>() != targetPtr) {
-            return false;
-          }
-          break;
-        }
-      }
-    }
-    if (isVisible() && dock->visibleRegion().isEmpty()) {
-      return false;
-    }
-  } else if (dock->isVisible() && dock->visibleRegion().isEmpty()) {
+  if (isDockFloating(dock)) {
+    return !dock->isHidden();
+  }
+  if (!dock->isVisibleTo(this)) {
     return false;
   }
-  return true;
+  return !isDockObscuredInTabGroup(this, dock);
 }
 
 bool MainWindow::isDisassemblyPanelTrulyVisible() const {
@@ -96,8 +116,12 @@ bool MainWindow::isDisassemblyPanelTrulyVisible() const {
   if (!m_disassemblyView || m_disassemblyView->isHidden() || !m_disassemblyView->isVisibleTo(this)) {
     return false;
   }
-  if (isVisible() && m_disassemblyView->visibleRegion().isEmpty()) {
-    return false;
+  if (const auto* masterSplitter = findChild<const QSplitter*>(QStringLiteral("MasterHorizontalSplitter"));
+      masterSplitter && masterSplitter->count() >= 2 && masterSplitter->width() > 0) {
+    const QList<int> sizes = masterSplitter->sizes();
+    if (sizes.size() >= 2 && sizes[1] <= 0) {
+      return false;
+    }
   }
   return true;
 }
@@ -192,15 +216,27 @@ void MainWindow::setOpenMpInspectorDockVisible(bool visible) {
 }
 
 bool MainWindow::isBottomTabCurrentlyShown(const QString& targetObjName) const {
-  auto* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"));
-  if (targetObjName.isEmpty() || !m_bottomTabs || !bottomContainer || bottomContainer->isHidden()) {
+  const auto* bottomContainer = findChild<const QWidget*>(QStringLiteral("bottomDockContainer"));
+  if (targetObjName.isEmpty() || !m_bottomTabs || !bottomContainer ||
+      bottomContainer->isHidden() || !bottomContainer->isVisibleTo(this)) {
     return false;
+  }
+  if (const auto* mainVertSplitter = findChild<const QSplitter*>(QStringLiteral("MainVerticalSplitter"));
+      mainVertSplitter && mainVertSplitter->count() >= 2 && mainVertSplitter->height() > 0) {
+    const QList<int> sizes = mainVertSplitter->sizes();
+    if (sizes.size() >= 2 && sizes[1] <= 0) {
+      return false;
+    }
   }
   if (m_hiddenBottomTabs.contains(targetObjName)) {
     return false;
   }
   for (int i = 0; i < m_bottomTabs->count(); ++i) {
     if (effectiveTabObjectName(m_bottomTabs->widget(i)) == targetObjName) {
+      const QString grp = bottomToolGroupForTabIndex(i);
+      if (!grp.isEmpty() && grp == m_activeBottomToolGroup && !m_bottomTabs->isTabVisible(i)) {
+        return false;
+      }
       return true;
     }
   }

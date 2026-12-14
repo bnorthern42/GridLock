@@ -78,4 +78,9 @@ private slots:
      * @brief Verifies TOML round-trip persistence and live listener notifications for Execution & Stepping toolbar settings.
      */
     void testExecutionToolbarSettingsTomlRoundTrip();
+
+    /**
+     * @brief Verifies terminal shell preferences (`zsh` and `/usr/bin/zsh`) persist cleanly across reloads without resetting to `/bin/sh`.
+     */
+    void testTerminalShellPersistenceRoundTrip();
 };

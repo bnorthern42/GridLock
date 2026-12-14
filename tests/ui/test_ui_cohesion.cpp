@@ -794,6 +794,63 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
     QVERIFY2(varsBtn->isChecked(), "Active front Variables dock must report true");
     QVERIFY2(csBtn->isChecked(), "Active front Call Stack dock must report true");
     QVERIFY2(!watchBtn->isChecked(), "Inactive tabified Watch dock behind Variables must report false");
+
+    // Live sync on PreferencesDialog::showEvent() and tab switch without manual syncFromMainWindow():
+    // hide Project / Files dock + Build Output bottom tab in DEBUG mode, open a fresh PreferencesDialog,
+    // and verify the 3-column grid matches live MainWindow visibility (no stale checked states).
+    {
+        auto* projDock = mw.findChild<QDockWidget*>(QStringLiteral("ProjectExplorerDock"));
+        QVERIFY(projDock != nullptr);
+        projDock->setVisible(false);
+        mw.setBottomTabVisibleByName(QStringLiteral("BuildDiagnosticsDock"), QStringLiteral("Debug"), false);
+        QApplication::processEvents();
+
+        PreferencesDialog livePrefs(&mw);
+        livePrefs.show();
+        QApplication::processEvents();
+        livePrefs.selectCategoryPage(11);
+        QApplication::processEvents();
+
+        auto* liveGrid = livePrefs.docksPanelsPage() ? livePrefs.docksPanelsPage()->gridWidget() : nullptr;
+        QVERIFY(liveGrid != nullptr);
+        auto* liveProjBtn = liveGrid->buttonForActionName(QStringLiteral("actionDockToggle_ProjectExplorerDock"));
+        auto* liveVarsBtn = liveGrid->buttonForActionName(QStringLiteral("actionDockToggle_VariablesDock"));
+        auto* liveWatchBtn = liveGrid->buttonForActionName(QStringLiteral("actionDockToggle_WatchExpressionsDock"));
+        auto* liveCsBtn = liveGrid->buttonForActionName(QStringLiteral("actionDockToggle_CallStackDock"));
+        auto* liveBuildBtn = liveGrid->buttonForActionName(QStringLiteral("actionPanelToggleBuildOutput"));
+        QVERIFY(liveProjBtn && liveVarsBtn && liveWatchBtn && liveCsBtn && liveBuildBtn);
+
+        QVERIFY2(!liveProjBtn->isChecked() && !liveProjBtn->font().bold(),
+                 "Hidden Project / Files dock in DEBUG mode must be unchecked in Docks & Panels");
+        QVERIFY2(liveVarsBtn->isChecked(), "Visible front Variables dock in DEBUG mode must be checked");
+        QVERIFY2(liveCsBtn->isChecked(), "Visible front Call Stack dock in DEBUG mode must be checked");
+        QVERIFY2(!liveWatchBtn->isChecked(), "Obscured tabified Watch dock must be unchecked");
+        QVERIFY2(!liveBuildBtn->isChecked(), "Hidden Build Output bottom tab must be unchecked");
+
+        // Re-opening a hidden PreferencesDialog after perspective switch must auto-resync via showEvent().
+        livePrefs.hide();
+        mw.setWorkspacePerspective(MainWindow::WorkspacePerspective::Source);
+        projDock->setVisible(true);
+        QApplication::processEvents();
+        livePrefs.show();
+        QApplication::processEvents();
+        QVERIFY2(liveProjBtn->isChecked(), "Re-shown Project / Files dock must sync on PreferencesDialog::showEvent()");
+        QVERIFY2(!liveVarsBtn->isChecked(), "Idle Variables dock hidden in SOURCE perspective must sync unchecked on showEvent()");
+
+        // Clicking footer 'Show Active Session Panels' and 'Reset Default Layout' must immediately update live grid buttons.
+        auto* liveShowActive = liveGrid->footerButtonForActionName(QStringLiteral("actionShowActiveSessionPanels"));
+        auto* liveResetBtn = liveGrid->footerButtonForActionName(QStringLiteral("actionDocksResetDefaultLayout"));
+        QVERIFY(liveShowActive && liveResetBtn);
+        liveShowActive->click();
+        QApplication::processEvents();
+        QVERIFY2(liveVarsBtn->isChecked() && liveCsBtn->isChecked() && liveBuildBtn->isChecked(),
+                 "Show Active Session Panels must immediately update live grid buttons");
+        liveResetBtn->click();
+        QApplication::processEvents();
+        QVERIFY2(liveProjBtn->isChecked() && !liveVarsBtn->isChecked() && !liveCsBtn->isChecked(),
+                 "Reset Default Layout in SOURCE mode must immediately update live grid buttons");
+    }
+
     mw.setEditorViewMode(MainWindow::EditorViewMode::SourceOnly);
     QApplication::processEvents();
     prefs.docksPanelsPage()->syncFromMainWindow();
