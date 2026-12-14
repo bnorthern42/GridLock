@@ -37,6 +37,7 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
     // Compact two-row header: mode selector tabs on row 1, cycle status badge + filter input on row 2.
     m_headerBar = new QWidget(this);
     m_headerBar->setObjectName(QStringLiteral("mpiDiagnosticsHeaderBar"));
+    m_headerBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     QWidget* headerBar = m_headerBar;
     auto* headerLayout = new QVBoxLayout(headerBar);
     headerLayout->setContentsMargins(6, 3, 6, 3);
@@ -118,6 +119,7 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
     m_rankWaitTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_rankWaitTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_rankWaitTable->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_rankWaitTable->setMinimumHeight(64);
     m_rankWaitTable->verticalHeader()->setVisible(false);
     m_rankWaitTable->verticalHeader()->setDefaultSectionSize(22);
     m_rankWaitTable->setHorizontalHeaderLabels({
@@ -317,6 +319,7 @@ void MpiDiagnosticsWidget::reloadStyle() {
     const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
     const QString uiPtStr = QString::number(uiF.pointSizeF(), 'g', 4);
     if (m_headerBar) {
+        m_headerBar->setMinimumHeight(ctrlMinH * 2 + 14);
         m_headerBar->setStyleSheet(QStringLiteral(
             "#mpiDiagnosticsHeaderBar { background-color: %1; border-bottom: 1px solid %2; font-family: %6; }"
             "#mpiDiagnosticsHeaderBar QLabel { color: %3; font-family: %6; font-size: %7pt; font-weight: 600; }"

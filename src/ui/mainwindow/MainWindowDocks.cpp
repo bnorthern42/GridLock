@@ -497,16 +497,11 @@ void MainWindow::resetDefaultWindowLayout() {
   if (m_projectExplorerWidget && !isDockFloating(m_projectExplorerWidget)) {
     resizeDocks({m_projectExplorerWidget}, {230}, Qt::Horizontal);
   }
-  setOpenMpInspectorDockVisible(false);
+  selectBottomToolGroup(QStringLiteral("Debug"));
   syncDockHeaderVisibility();
 }
 
-/**
- * @brief Intercepts and handles mouse/context-menu events on custom dock headers.
- * @param watched Target QObject emitting the event.
- * @param event QEvent payload to inspect.
- * @return True if event was handled and should be consumed.
- */
+/** @brief Intercepts and handles mouse/context-menu events on custom dock headers. */
 bool MainWindow::handleDockHeaderEvent(QObject* watched, QEvent* event) {
   QWidget* w = qobject_cast<QWidget*>(watched);
   if (!w) return false;
@@ -667,7 +662,7 @@ bool MainWindow::navigateForward() {
 
 /** @brief Returns the ordered list of bottom tool-window icon rail group identifiers. */
 QStringList MainWindow::bottomToolGroups() const {
-  return {QStringLiteral("Debug"), QStringLiteral("MPI"),
+  return {QStringLiteral("Debug"), QStringLiteral("MPI"), QStringLiteral("Threading"),
           QStringLiteral("Terminal"), QStringLiteral("Docs")};
 }
 
@@ -678,6 +673,7 @@ QString MainWindow::bottomToolGroupForTabIndex(int tabIndex) const {
   if (const QString lazyGroup = effectiveTabToolGroup(page); !lazyGroup.isEmpty()) return lazyGroup;
   if (page == m_terminalDock) return QStringLiteral("Terminal");
   if (page == m_referenceManualWidget || page == m_spackManager) return QStringLiteral("Docs");
+  if (page == m_openMpInspectorWidget) return QStringLiteral("Threading");
   if (page == m_mpiDiagnosticsWidget) return QStringLiteral("MPI");
   if (page == m_buildDiagnosticsDock || page == m_findInFilesDock ||
       page == m_gdbConsoleWidget || page == m_memView || page == m_expressionEvaluatorWidget ||
@@ -690,9 +686,10 @@ QString MainWindow::bottomToolGroupForTabIndex(int tabIndex) const {
   if (title.contains(QStringLiteral("Terminal"), Qt::CaseInsensitive)) return QStringLiteral("Terminal");
   if (title.contains(QStringLiteral("Reference"), Qt::CaseInsensitive) ||
       title.contains(QStringLiteral("Package"), Qt::CaseInsensitive)) return QStringLiteral("Docs");
+  if (title.contains(QStringLiteral("OpenMP"), Qt::CaseInsensitive) ||
+      title.contains(QStringLiteral("Thread"), Qt::CaseInsensitive)) return QStringLiteral("Threading");
   if (title.contains(QStringLiteral("MPI"), Qt::CaseInsensitive) ||
-      title.contains(QStringLiteral("HPC"), Qt::CaseInsensitive) ||
-      title.contains(QStringLiteral("OpenMP"), Qt::CaseInsensitive)) return QStringLiteral("MPI");
+      title.contains(QStringLiteral("HPC"), Qt::CaseInsensitive)) return QStringLiteral("MPI");
   return QStringLiteral("Debug");
 }
 
@@ -757,6 +754,7 @@ void MainWindow::activateBottomTab(QWidget* page) {
   if (!grp.isEmpty()) selectBottomToolGroup(grp);
   m_bottomTabs->setTabVisible(idx, true);
   m_bottomTabs->setCurrentWidget(page);
+  syncViewMenuCheckStates();
 }
 
 /**

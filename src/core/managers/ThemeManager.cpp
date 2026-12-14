@@ -83,7 +83,7 @@ void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, Th
     const QString acssTheme = m_darkMode ? QStringLiteral("dark_teal") : QStringLiteral("light_blue");
     const QString svgPrimaryDir = acssDir + QStringLiteral("/qt_material/primary");
     const QString qssCacheFile = cachedQssFilePath(m_activeThemeId);
-    const QString fontTag = QStringLiteral("/* gridlock-font:%1:%2:%3:%4:%5:v16 */\n")
+    const QString fontTag = QStringLiteral("/* gridlock-font:%1:%2:%3:%4:%5:v16.1 */\n")
                                 .arg(uiFontFamily)
                                 .arg(uiFontSize)
                                 .arg(activeCodeFont.family().trimmed())

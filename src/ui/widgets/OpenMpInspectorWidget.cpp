@@ -154,13 +154,14 @@ void OpenMpInspectorWidget::setupUi() {
     m_regionTree->setSelectionBehavior(QAbstractItemView::SelectRows);
     QHeaderView* regHdr = m_regionTree->header();
     regHdr->setMinimumSectionSize(72);
-    regHdr->setStretchLastSection(false);
-    regHdr->setSectionResizeMode(0, QHeaderView::Stretch);
+    regHdr->setStretchLastSection(true);
+    regHdr->setSectionResizeMode(0, QHeaderView::Interactive);
     regHdr->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     regHdr->setSectionResizeMode(2, QHeaderView::ResizeToContents);
     regHdr->setSectionResizeMode(3, QHeaderView::Interactive);
-    regHdr->setSectionResizeMode(4, QHeaderView::ResizeToContents);
-    m_regionTree->setColumnWidth(3, 180);
+    regHdr->setSectionResizeMode(4, QHeaderView::Interactive);
+    m_regionTree->setColumnWidth(0, 210);
+    m_regionTree->setColumnWidth(3, 145);
 
     // Tab 2: Tasks & DAG
     m_taskWidget = new OpenMpTaskWidget(m_tabs);

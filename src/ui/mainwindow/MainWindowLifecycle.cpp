@@ -869,6 +869,8 @@ void MainWindow::resetForTestReuse(int width, int height) {
 
     setWorkspacePerspective(QStringLiteral("Source"));
     selectBottomToolGroup(QStringLiteral("Debug"));
+    if (m_bottomTabs && m_buildDiagnosticsDock) m_bottomTabs->setCurrentWidget(m_buildDiagnosticsDock);
+    if (auto* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"))) bottomContainer->setVisible(true);
     applyPreferredScreenRouting(QString(), false);
     updateStatusTelemetry(QStringLiteral("0x00000000"), QStringLiteral("IDLE"));
     refreshStatusBarMemoryTelemetry();

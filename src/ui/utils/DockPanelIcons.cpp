@@ -185,6 +185,19 @@ QIcon makeDockPanelIcon(QStringView kind, const QColor& color, int logicalPx) {
   } else if (kind == u"find_in_files") {
     p.drawEllipse(QRectF(2.6, 2.6, 7.6, 7.6));
     p.drawLine(QPointF(9.2, 9.2), QPointF(13.4, 13.4));
+  } else if (kind == u"terminal") {
+    p.drawRoundedRect(QRectF(2.0, 2.6, 12.0, 10.8), 1.5, 1.5);
+    p.drawLine(QPointF(4.4, 5.8), QPointF(7.2, 8.0));
+    p.drawLine(QPointF(7.2, 8.0), QPointF(4.4, 10.2));
+    p.drawLine(QPointF(8.4, 10.2), QPointF(11.8, 10.2));
+  } else if (kind == u"reference_manual") {
+    p.drawRoundedRect(QRectF(2.2, 2.8, 11.6, 10.4), 1.4, 1.4);
+    p.drawLine(QPointF(8.0, 3.0), QPointF(8.0, 13.0));
+    p.setPen(thin);
+    p.drawLine(QPointF(4.2, 5.8), QPointF(6.6, 5.8));
+    p.drawLine(QPointF(4.2, 8.4), QPointF(6.6, 8.4));
+    p.drawLine(QPointF(9.4, 5.8), QPointF(11.8, 5.8));
+    p.drawLine(QPointF(9.4, 8.4), QPointF(11.8, 8.4));
   } else if (kind == u"active_panels") {
     p.drawRoundedRect(QRectF(2.2, 2.2, 11.6, 11.6), 1.6, 1.6);
     p.drawLine(QPointF(4.8, 8.2), QPointF(7.0, 10.4));

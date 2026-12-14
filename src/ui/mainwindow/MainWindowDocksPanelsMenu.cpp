@@ -11,11 +11,14 @@
 #include "../../core/managers/ThemeManager.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/FindInFilesDockWidget.hpp"
+#include "../docks/TerminalDockWidget.hpp"
 #include "../utils/DockPanelIcons.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
 #include "../views/memory/MemView.hpp"
 #include "../views/mpi/ServerRackView.hpp"
+#include "../widgets/LazyWidgetHost.hpp"
 #include "../widgets/OpenMpInspectorWidget.hpp"
+#include "../widgets/ReferenceManualWidget.hpp"
 #include "../widgets/console/GdbConsoleWidget.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
 
@@ -24,6 +27,7 @@
 #include <QMenu>
 #include <QPointer>
 #include <QSettings>
+#include <QSignalBlocker>
 #include <QTabWidget>
 
 #include <functional>
@@ -34,17 +38,49 @@ namespace gridlock::ui {
 namespace {
 
 constexpr const char* kIconKindProp = "gl_panel_icon_kind";
+constexpr const char* kDockShownProp = "gl_dock_shown";
+
+bool isDockEffectivelyVisible(const QDockWidget* dock) {
+  if (!dock || dock->isHidden()) return false;
+  const QVariant tracked = dock->property(kDockShownProp);
+  return tracked.isValid() ? tracked.toBool() : dock->isVisible();
+}
 
 }  // namespace
 
 void MainWindow::setOpenMpInspectorDockVisible(bool visible) {
-  if (m_openMpInspectorDock) {
-    if (visible) (void)ensureOpenMpInspectorWidget();
-    m_openMpInspectorDock->setVisible(visible);
-    if (visible) m_openMpInspectorDock->raise();
+  auto* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"));
+  if (visible) {
+    if (bottomContainer) bottomContainer->setVisible(true);
+    if (OpenMpInspectorWidget* omp = ensureOpenMpInspectorWidget()) {
+      activateBottomTab(omp);
+    }
+  } else if (bottomContainer && m_bottomTabs &&
+             effectiveTabObjectName(m_bottomTabs->currentWidget()) == QLatin1String("OpenMpInspectorWidget")) {
+    bottomContainer->setVisible(false);
   }
   QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
   s.setValue(QStringLiteral("MainWindow/OpenMpInspectorVisible"), visible);
+  syncViewMenuCheckStates();
+}
+
+void MainWindow::syncViewMenuCheckStates() {
+  if (m_isShuttingDown || m_isClosing) return;
+  for (auto it = m_viewMenuCheckBindings.begin(); it != m_viewMenuCheckBindings.end();) {
+    if (!it->action) {
+      it = m_viewMenuCheckBindings.erase(it);
+      continue;
+    }
+    if (it->isChecked) {
+      const QSignalBlocker blocker(it->action.data());
+      it->action->setChecked(it->isChecked());
+    }
+    ++it;
+  }
+  if (m_toggleDisassemblySplitAction) {
+    const QSignalBlocker blocker(m_toggleDisassemblySplitAction);
+    m_toggleDisassemblySplitAction->setChecked(m_disassemblySplitPinned);
+  }
 }
 
 void MainWindow::showActiveSessionPanels() {
@@ -76,6 +112,7 @@ void MainWindow::showActiveSessionPanels() {
     selectBottomToolGroup(QStringLiteral("Debug"));
     activateBottomTab(gdb);
   }
+  syncViewMenuCheckStates();
 }
 
 void MainWindow::populateDocksAndPanelsMenu(QMenu* docksMenu) {
@@ -85,20 +122,9 @@ void MainWindow::populateDocksAndPanelsMenu(QMenu* docksMenu) {
   docksMenu->setObjectName(QStringLiteral("menuViewDocks"));
   docksMenu->setToolTipsVisible(true);
 
-  const QColor iconColor(gridlock::core::ThemeManager::activePalette().textHex);
+  connect(docksMenu, &QMenu::aboutToShow, this, &MainWindow::syncViewMenuCheckStates, Qt::UniqueConnection);
 
-  auto addDockAction = [&](const QString& dockObjName, const QString& label, const char* iconKind,
-                           const QString& tip) {
-    QDockWidget* dock = findChild<QDockWidget*>(dockObjName);
-    if (!dock) return;
-    QAction* act = dock->toggleViewAction();
-    act->setText(label);
-    act->setIcon(makeDockPanelIcon(QString::fromLatin1(iconKind), iconColor));
-    act->setProperty(kIconKindProp, QString::fromLatin1(iconKind));
-    act->setToolTip(tip);
-    dock->setWindowIcon(act->icon());
-    docksMenu->addAction(act);
-  };
+  const QColor iconColor(gridlock::core::ThemeManager::activePalette().textHex);
 
   auto addCustomToggle = [&](const QString& objName, const QString& label, const char* iconKind,
                              const QString& tip, std::function<bool()> isCheckedFn,
@@ -109,29 +135,63 @@ void MainWindow::populateDocksAndPanelsMenu(QMenu* docksMenu) {
     act->setChecked(isCheckedFn ? isCheckedFn() : false);
     act->setProperty(kIconKindProp, QString::fromLatin1(iconKind));
     act->setToolTip(tip);
-    connect(act, &QAction::triggered, this, [onToggleFn = std::move(onToggleFn)](bool checked) {
+    connect(act, &QAction::triggered, this, [this, onToggleFn = std::move(onToggleFn)](bool checked) {
       if (onToggleFn) onToggleFn(checked);
+      syncViewMenuCheckStates();
     });
-    connect(docksMenu, &QMenu::aboutToShow, act, [act, isCheckedFn = std::move(isCheckedFn)]() {
-      if (isCheckedFn) act->setChecked(isCheckedFn());
-    });
+    m_viewMenuCheckBindings.append({QPointer<QAction>(act), std::move(isCheckedFn)});
     docksMenu->addAction(act);
   };
 
-  auto isBottomPageActive = [this](QWidget* page) -> bool {
+  auto addDockAction = [&](const QString& dockObjName, const QString& label, const char* iconKind,
+                           const QString& tip) {
+    QDockWidget* dock = findChild<QDockWidget*>(dockObjName);
+    if (!dock) return;
+    const QIcon ic = makeDockPanelIcon(QString::fromLatin1(iconKind), iconColor);
+    dock->setWindowIcon(ic);
+    if (QAction* rawAct = dock->toggleViewAction()) {
+      rawAct->setProperty(kIconKindProp, QString::fromLatin1(iconKind));
+    }
+    const QPointer<QDockWidget> dockGuard(dock);
+    if (!dock->property("gl_dock_vis_tracked").toBool()) {
+      dock->setProperty("gl_dock_vis_tracked", true);
+      dock->setProperty(kDockShownProp, !dock->isHidden());
+      connect(dock, &QDockWidget::visibilityChanged, this, [this, dockGuard](bool visible) {
+        if (dockGuard) dockGuard->setProperty(kDockShownProp, visible);
+        syncViewMenuCheckStates();
+      });
+    }
+    addCustomToggle(
+        QStringLiteral("actionDockToggle_") + dockObjName, label, iconKind, tip,
+        [dockGuard]() { return isDockEffectivelyVisible(dockGuard.data()); },
+        [dockGuard](bool on) {
+          if (!dockGuard) return;
+          if (on) {
+            dockGuard->setVisible(true);
+            dockGuard->raise();
+            dockGuard->setProperty(kDockShownProp, true);
+          } else {
+            dockGuard->setVisible(false);
+            dockGuard->setProperty(kDockShownProp, false);
+          }
+        });
+  };
+
+  auto isBottomPageActiveByName = [this](const QString& targetObjName) -> bool {
     auto* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"));
-    if (!page || !m_bottomTabs || !bottomContainer || !bottomContainer->isVisible()) return false;
-    return m_bottomTabs->currentWidget() == page;
+    if (targetObjName.isEmpty() || !m_bottomTabs || !bottomContainer || !bottomContainer->isVisible()) return false;
+    return effectiveTabObjectName(m_bottomTabs->currentWidget()) == targetObjName;
   };
 
   auto toggleBottomPage = [this](QWidget* page, const QString& group, bool checked) {
     auto* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"));
-    if (!page || !m_bottomTabs) return;
+    if (!m_bottomTabs) return;
     if (checked) {
+      if (!page) return;
       if (bottomContainer) bottomContainer->setVisible(true);
       if (!group.isEmpty()) selectBottomToolGroup(group);
       activateBottomTab(page);
-    } else if (bottomContainer && m_bottomTabs->currentWidget() == page) {
+    } else if (bottomContainer && page && m_bottomTabs->currentWidget() == page) {
       bottomContainer->setVisible(false);
     }
   };
@@ -163,12 +223,12 @@ void MainWindow::populateDocksAndPanelsMenu(QMenu* docksMenu) {
   addCustomToggle(
       QStringLiteral("actionPanelToggleMemoryView"), tr("Memory View"), "memory_view",
       tr("Show or hide the Hex Memory View & Rank Diff panel"),
-      [this, isBottomPageActive]() { return isBottomPageActive(m_memView); },
+      [isBottomPageActiveByName]() { return isBottomPageActiveByName(QStringLiteral("MemViewDock")); },
       [this, toggleBottomPage](bool on) { toggleBottomPage(on ? ensureMemView() : m_memView, QStringLiteral("Debug"), on); });
   addCustomToggle(
       QStringLiteral("actionPanelToggleGdbConsole"), tr("GDB / LLDB Console"), "gdb_console",
       tr("Show or hide the interactive GDB / LLDB multi-rank console"),
-      [this, isBottomPageActive]() { return isBottomPageActive(m_gdbConsoleWidget); },
+      [isBottomPageActiveByName]() { return isBottomPageActiveByName(QStringLiteral("GdbConsoleWidget")); },
       [this, toggleBottomPage](bool on) { toggleBottomPage(on ? ensureGdbConsoleWidget() : m_gdbConsoleWidget, QStringLiteral("Debug"), on); });
 
   // --- Group 3: Parallel & HPC Runtimes ---
@@ -178,9 +238,10 @@ void MainWindow::populateDocksAndPanelsMenu(QMenu* docksMenu) {
   addCustomToggle(
       QStringLiteral("actionPanelToggleMpiDiagnostics"), tr("MPI Diagnostics"), "mpi_diagnostics",
       tr("Show or hide the MPI Deadlock Analyzer panel"),
-      [this, isBottomPageActive]() {
-        return m_mpiDiagnosticsWidget && isBottomPageActive(m_mpiDiagnosticsWidget) &&
-               m_mpiDiagnosticsWidget->activeSubView() == MpiDiagnosticsWidget::DiagnosticsSubView::DeadlockAnalyzer;
+      [this, isBottomPageActiveByName]() {
+        return isBottomPageActiveByName(QStringLiteral("MpiDiagnosticsWidget")) &&
+               (!m_mpiDiagnosticsWidget ||
+                m_mpiDiagnosticsWidget->activeSubView() == MpiDiagnosticsWidget::DiagnosticsSubView::DeadlockAnalyzer);
       },
       [this, toggleBottomPage](bool on) {
         MpiDiagnosticsWidget* mpi = on ? ensureMpiDiagnosticsWidget() : m_mpiDiagnosticsWidget;
@@ -192,8 +253,8 @@ void MainWindow::populateDocksAndPanelsMenu(QMenu* docksMenu) {
   addCustomToggle(
       QStringLiteral("actionPanelToggleMpiMessageQueue"), tr("MPI Message Queue"), "mpi_message_queue",
       tr("Show or hide the MPI Message Queue, Derived Datatype Preview, and MPI_Request Inspector"),
-      [this, isBottomPageActive]() {
-        return m_mpiDiagnosticsWidget && isBottomPageActive(m_mpiDiagnosticsWidget) &&
+      [this, isBottomPageActiveByName]() {
+        return m_mpiDiagnosticsWidget && isBottomPageActiveByName(QStringLiteral("MpiDiagnosticsWidget")) &&
                m_mpiDiagnosticsWidget->activeSubView() == MpiDiagnosticsWidget::DiagnosticsSubView::MessageQueues;
       },
       [this, toggleBottomPage](bool on) {
@@ -206,8 +267,8 @@ void MainWindow::populateDocksAndPanelsMenu(QMenu* docksMenu) {
   addCustomToggle(
       QStringLiteral("actionPanelToggleCollectiveAlignment"), tr("Collective Alignment"), "collective_alignment",
       tr("Show or hide the MPI Collective Alignment Matrix & Semantic Validator"),
-      [this, isBottomPageActive]() {
-        return m_mpiDiagnosticsWidget && isBottomPageActive(m_mpiDiagnosticsWidget) &&
+      [this, isBottomPageActiveByName]() {
+        return m_mpiDiagnosticsWidget && isBottomPageActiveByName(QStringLiteral("MpiDiagnosticsWidget")) &&
                m_mpiDiagnosticsWidget->activeSubView() == MpiDiagnosticsWidget::DiagnosticsSubView::CollectiveAlignment;
       },
       [this, toggleBottomPage](bool on) {
@@ -220,32 +281,31 @@ void MainWindow::populateDocksAndPanelsMenu(QMenu* docksMenu) {
   addCustomToggle(
       QStringLiteral("actionPanelToggleDifferentialGrid"), tr("Differential Grid"), "differential_grid",
       tr("Show or hide the cross-rank Differential Grid in the Watch dock"),
-      [this]() {
-        auto* d = findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"));
-        return d && d->isVisible();
-      },
+      [this]() { return isDockEffectivelyVisible(findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"))); },
       [this](bool on) {
         if (auto* d = findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"))) {
           d->setVisible(on);
           if (on) d->raise();
+          d->setProperty(kDockShownProp, on);
         }
       });
-  addDockAction(QStringLiteral("OpenMpInspectorDock"), tr("OpenMP Inspector"), "openmp_inspector",
-                tr("Toggle the OpenMP Teams & Barriers, Tasks & DAG, ICV Scopes, and CPU/NUMA Inspector dock"));
+  addCustomToggle(
+      QStringLiteral("actionPanelToggleOpenMpInspector"), tr("OpenMP Inspector"), "openmp_inspector",
+      tr("Show or hide the OpenMP Teams & Barriers, Tasks & DAG, ICV Scopes, and CPU/NUMA Inspector"),
+      [isBottomPageActiveByName]() { return isBottomPageActiveByName(QStringLiteral("OpenMpInspectorWidget")); },
+      [this](bool on) { setOpenMpInspectorDockVisible(on); });
 
   // --- Group 4: Build & Output ---
   docksMenu->addSection(tr("Build && Output"));
   addCustomToggle(
       QStringLiteral("actionPanelToggleBuildOutput"), tr("Build Output"), "build_output",
       tr("Show or hide the Build Output & Compiler Diagnostics panel"),
-      [this, isBottomPageActive]() { return isBottomPageActive(m_buildDiagnosticsDock); },
-      [this, toggleBottomPage](bool on) { toggleBottomPage(m_buildDiagnosticsDock, QStringLiteral("Build"), on); });
+      [isBottomPageActiveByName]() { return isBottomPageActiveByName(QStringLiteral("BuildDiagnosticsDock")); },
+      [this, toggleBottomPage](bool on) { toggleBottomPage(m_buildDiagnosticsDock, QStringLiteral("Debug"), on); });
   addCustomToggle(
       QStringLiteral("actionPanelToggleProgramOutput"), tr("Program Output"), "program_output",
       tr("Show or hide the target Program Output console"),
-      [this, isBottomPageActive]() {
-        return isBottomPageActive(findChild<QWidget*>(QStringLiteral("ProgramOutputDock")));
-      },
+      [isBottomPageActiveByName]() { return isBottomPageActiveByName(QStringLiteral("ProgramOutputDock")); },
       [this, toggleBottomPage](bool on) {
         QWidget* progTab = findChild<QWidget*>(QStringLiteral("ProgramOutputDock"));
         if (!progTab && m_bottomTabs) {
@@ -261,8 +321,26 @@ void MainWindow::populateDocksAndPanelsMenu(QMenu* docksMenu) {
   addCustomToggle(
       QStringLiteral("actionPanelToggleFindInFiles"), tr("Find in Files"), "find_in_files",
       tr("Show or hide the workspace Find & Replace in Files panel"),
-      [this, isBottomPageActive]() { return isBottomPageActive(m_findInFilesDock); },
+      [isBottomPageActiveByName]() { return isBottomPageActiveByName(QStringLiteral("FindInFilesDock")); },
       [this, toggleBottomPage](bool on) { toggleBottomPage(on ? ensureFindInFilesDock() : m_findInFilesDock, QStringLiteral("Debug"), on); });
+  addCustomToggle(
+      QStringLiteral("actionPanelToggleTerminal"), tr("Terminal"), "terminal",
+      tr("Show or hide the interactive PTY shell Terminal panel"),
+      [isBottomPageActiveByName]() { return isBottomPageActiveByName(QStringLiteral("TerminalDock")); },
+      [this, toggleBottomPage](bool on) {
+        TerminalDockWidget* term = on ? ensureTerminalDock() : m_terminalDock;
+        toggleBottomPage(term, QStringLiteral("Terminal"), on);
+        if (on && term) term->ensureShellStarted();
+      });
+  addCustomToggle(
+      QStringLiteral("actionPanelToggleReferenceManual"), tr("Reference Manual"), "reference_manual",
+      tr("Show or hide the offline Reference Manual & Docset viewer"),
+      [isBottomPageActiveByName]() { return isBottomPageActiveByName(QStringLiteral("ReferenceManualWidget")); },
+      [this, toggleBottomPage](bool on) {
+        ReferenceManualWidget* ref = on ? ensureReferenceManualWidget() : m_referenceManualWidget;
+        toggleBottomPage(ref, QStringLiteral("Docs"), on);
+        if (on && ref) ref->ensureDocsetsInitialized();
+      });
 
   // --- Utility Footer ---
   docksMenu->addSeparator();
@@ -279,6 +357,8 @@ void MainWindow::populateDocksAndPanelsMenu(QMenu* docksMenu) {
   resetAct->setObjectName(QStringLiteral("actionDocksResetDefaultLayout"));
   resetAct->setProperty(kIconKindProp, QStringLiteral("reset_layout"));
   resetAct->setToolTip(tr("Restore default dock placement and hide optional runtime panels"));
+
+  syncViewMenuCheckStates();
 }
 
 void MainWindow::refreshDockPanelMenuIcons() {

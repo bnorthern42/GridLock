@@ -35,6 +35,7 @@
 #include "../../core/managers/ThemeManager.hpp"
 #include "../EditorTabManager.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
+#include "../widgets/LazyWidgetHost.hpp"
 
 namespace gridlock::ui {
 
@@ -571,6 +572,8 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
   }
   if (viewMenu) {
     m_viewMenu = viewMenu;
+    m_viewMenuCheckBindings.clear();
+    connect(viewMenu, &QMenu::aboutToShow, this, &MainWindow::syncViewMenuCheckStates, Qt::UniqueConnection);
     for (QAction* act : viewMenu->actions()) {
       if (act && act->objectName() != QLatin1String("actionCommandPalette")) {
         viewMenu->removeAction(act);
@@ -622,6 +625,7 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
 
     QMenu* bottomPanelsMenu = viewMenu->addMenu(tr("Bottom &Panels"));
     bottomPanelsMenu->setObjectName(QStringLiteral("menuViewBottomPanels"));
+    connect(bottomPanelsMenu, &QMenu::aboutToShow, this, &MainWindow::syncViewMenuCheckStates, Qt::UniqueConnection);
     if (m_bottomTabs) {
       const QList<std::pair<QString, QString>> panelMnemonicLabels = {
           {QStringLiteral("Build"), tr("&Build")},
@@ -631,6 +635,7 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
           {QStringLiteral("Memory View"), tr("&Memory View")},
           {QStringLiteral("Evaluator"), tr("&Evaluator")},
           {QStringLiteral("MPI Diagnostics"), tr("MPI &Diagnostics")},
+          {QStringLiteral("OpenMP Inspector"), tr("Open&MP Inspector")},
           {QStringLiteral("Package Manager"), tr("&Package Manager")},
           {QStringLiteral("Terminal"), tr("&Terminal")},
           {QStringLiteral("Reference Manual"), tr("&Reference Manual")},
@@ -645,13 +650,33 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
             break;
           }
         }
-        QPointer<QWidget> pageGuard(page);
-        QAction* pAct = bottomPanelsMenu->addAction(label, this, [this, pageGuard]() {
-          if (pageGuard) activateBottomTab(pageGuard.data());
-        });
-        if (!page->objectName().isEmpty()) {
-          pAct->setObjectName(QStringLiteral("actionPanel") + page->objectName());
+        const QString targetObjName = effectiveTabObjectName(page);
+        auto isTabActiveFn = [this, targetObjName]() -> bool {
+          auto* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"));
+          if (targetObjName.isEmpty() || !m_bottomTabs || !bottomContainer || !bottomContainer->isVisible()) {
+            return false;
+          }
+          return effectiveTabObjectName(m_bottomTabs->currentWidget()) == targetObjName;
+        };
+        QAction* pAct = bottomPanelsMenu->addAction(label);
+        pAct->setCheckable(true);
+        pAct->setChecked(isTabActiveFn());
+        if (!targetObjName.isEmpty()) {
+          pAct->setObjectName(QStringLiteral("actionPanel") + targetObjName);
         }
+        connect(pAct, &QAction::triggered, this, [this, targetObjName](bool checked) {
+          auto* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"));
+          if (checked) {
+            if (QWidget* realPage = materializeBottomTabByName(targetObjName)) {
+              activateBottomTab(realPage);
+            }
+          } else if (bottomContainer && m_bottomTabs &&
+                     effectiveTabObjectName(m_bottomTabs->currentWidget()) == targetObjName) {
+            bottomContainer->setVisible(false);
+          }
+          syncViewMenuCheckStates();
+        });
+        m_viewMenuCheckBindings.append({QPointer<QAction>(pAct), std::move(isTabActiveFn)});
       }
     }
 

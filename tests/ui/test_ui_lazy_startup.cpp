@@ -14,6 +14,7 @@
 #include <QSignalSpy>
 #include <QTabWidget>
 #include <QTemporaryDir>
+#include <QToolButton>
 
 #include "../../src/core/hpc/openmp/OmpdInspector.hpp"
 #include "../../src/core/managers/ThemeManager.hpp"
@@ -98,13 +99,14 @@ void TestMainWindowUI::testLazyDocksBottomTabsAndDeferredDlopen() {
     // Hidden dock shells exist with exact objectNames for saveState()/restoreState(),
     // while their heavy interiors remain unmaterialized placeholders.
     const QStringList hiddenDockNames = {
-        QStringLiteral("OpenMpInspectorDock"),
         QStringLiteral("ServerRackDock"),
         QStringLiteral("RegisterViewDock"),
         QStringLiteral("SymbolsDock"),
         QStringLiteral("PluginReportDock"),
         QStringLiteral("ExecutionControlDock"),
     };
+    QVERIFY2(mw.findChild<QDockWidget*>(QStringLiteral("OpenMpInspectorDock")) == nullptr,
+             "OpenMP Inspector must live in the bottom Threading rail category rather than a stacked bottom dock");
     for (const QString& dockName : hiddenDockNames) {
         auto* dock = mw.findChild<QDockWidget*>(dockName);
         QVERIFY2(dock != nullptr, qPrintable(QStringLiteral("Missing dock shell: %1").arg(dockName)));
@@ -124,6 +126,7 @@ void TestMainWindowUI::testLazyDocksBottomTabsAndDeferredDlopen() {
         QStringLiteral("TerminalDock"),
         QStringLiteral("ReferenceManualWidget"),
         QStringLiteral("MpiDiagnosticsWidget"),
+        QStringLiteral("OpenMpInspectorWidget"),
         QStringLiteral("MemViewDock"),
         QStringLiteral("GdbConsoleWidget"),
         QStringLiteral("ExpressionEvaluatorDock"),
@@ -144,12 +147,12 @@ void TestMainWindowUI::testLazyDocksBottomTabsAndDeferredDlopen() {
     const QByteArray initialState = mw.saveState();
     QVERIFY(!initialState.isEmpty());
 
-    auto* ompDock = mw.findChild<QDockWidget*>(QStringLiteral("OpenMpInspectorDock"));
-    QVERIFY(ompDock != nullptr);
-    ompDock->toggleViewAction()->trigger();
+    auto* threadRailBtn = mw.findChild<QToolButton*>(QStringLiteral("bottomRailBtn_Threading"));
+    QVERIFY2(threadRailBtn != nullptr, "Missing Threading/OpenMP bottom rail button");
+    threadRailBtn->click();
     QApplication::processEvents();
-    QVERIFY2(mw.isDockMaterialized(QStringLiteral("OpenMpInspectorDock")),
-             "Showing OpenMpInspectorDock must materialize OpenMpInspectorWidget");
+    QVERIFY2(mw.isBottomTabMaterialized(QStringLiteral("OpenMpInspectorWidget")),
+             "Clicking Threading bottom rail button must materialize OpenMpInspectorWidget");
     QVERIFY(mw.findChild<OpenMpInspectorWidget*>() != nullptr);
 
     auto* regDock = mw.findChild<QDockWidget*>(QStringLiteral("RegisterViewDock"));
@@ -171,10 +174,10 @@ void TestMainWindowUI::testLazyDocksBottomTabsAndDeferredDlopen() {
     const QByteArray materializedState = mw.saveState();
     QVERIFY(mw.restoreState(initialState));
     QApplication::processEvents();
-    QVERIFY(ompDock->isHidden());
+    QVERIFY(rackDock->isHidden());
     QVERIFY(mw.restoreState(materializedState));
     QApplication::processEvents();
-    QVERIFY(!ompDock->isHidden());
+    QVERIFY(!rackDock->isHidden());
 
     // Selecting inactive bottom tabs materializes them in-place with intact signal connections.
     auto* bottomTabs = mw.findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs"));

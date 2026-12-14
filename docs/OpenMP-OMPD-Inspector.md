@@ -15,18 +15,14 @@ When debugging hybrid MPI + OpenMP scientific applications on a single host (`<=
 **Why use it:** Understand nested `#pragma omp parallel` teams, verify effective OpenMP ICVs at every runtime scope, and retain full team/ICV visibility even on Linux hosts without `libompd.so`.
 
 1. Launch or attach to a target compiled with debug symbols (`-g -O0 -fopenmp` for GCC/GFortran or `-g -O0 -qopenmp` for Intel `ifx`/`icpx`) and pause execution inside a parallel region (`F6` or a breakpoint).
-2. Open the **MPI** bottom rail (`Alt+5`) -> **MPI Diagnostics** -> **`OPENMP INSPECTOR`** (or open Search Everywhere with `Ctrl+Shift+P` and choose **`OpenMP Logical Region & Barrier Inspector`**).
-3. Check the active inspection mode in the header status badge:
+2. Click the **Threading / OpenMP** parallel-fork icon on the bottom-left activity rail (positioned directly below the **MPI** icon and above **Terminal**), or toggle **`View -> Docks & Panels -> OpenMP Inspector`** / **`View -> Bottom Panels -> OpenMP Inspector`** (live checkmarks indicate active visibility).
+3. Check the active inspection mode in the single compact header status badge:
    * **`OMPD: libompd`** — dynamically loads `libompd.so` (`omp-tools.h`) and traverses `address_space` -> `thread` -> enclosing `parallel` handle chains (`ompd_get_enclosing_parallel_handle`) -> generating and scheduling `task` handles.
    * **`OMPD: libgomp Fallback`** — when `libompd.so` is absent on GCC targets, probes `gomp_thread`, `gomp_team`, and `gomp_icv` symbols/DWARF fields directly to reconstruct nested teams and ICVs.
    * **`OMPD: GDB Fallback`** — degrades cleanly to debugger thread-stack symbol analysis when neither `libompd.so` nor `libgomp` internals are available.
-4. Expand the left **`Parallel Region / Nested Team / Thread`** tree:
-   * Top-level **`Team #k (Level 1)`** rows nest child **`Nested Team #m (Level 2+)`** rows directly beneath their enclosing team.
-   * Each worker row displays its logical OpenMP ID (`OMP 0`, `OMP 1`, ..., `[master]`), OS `TID`, debugger thread ID, active user function, synchronization state (**`ACTIVE`**, **`IMP BARRIER`**, **`BARRIER`**, **`REDUCTION`**, **`TASKWAIT`**, **`STRAGGLER`**, or **`DEADLOCK`**), source location, and single-host **`CPU / NUMA`** placement.
-   * Click **`Focus Team Thread`** (or double-click any thread row) to switch **Call Stack**, **Variables**, **Source Editor**, and **Disassembly** directly to that thread.
-5. Inspect the lower-right **`ICV SCOPES`** table:
-   * Tracks `nthreads-var`, `dyn-var`, `nest-var`, `max-active-levels-var`, `run-sched-var`, `bind-var`, and `place-partition-var` across **Global**, **Parallel**, **Task**, and **Thread** scopes.
-   * Use the scope filter dropdown (`All Scopes`, `Global`, `Parallel`, `Task`, `Thread`) to isolate overrides at a specific parallel level or task.
+4. Use the four dedicated sub-tabs inside **`OPENMP INSPECTOR`** (`Teams & Barriers`, `Tasks & DAG`, `ICV Scopes`, and `CPU & NUMA`) sharing full bottom-panel height:
+   * **`Teams & Barriers`:** Expand top-level **`Team #k (Level 1)`** rows and nested child **`Nested Team #m (Level 2+)`** rows; each worker row displays its logical OpenMP ID (`OMP 0`, `OMP 1`, ..., `[master]`), OS `TID`, debugger thread ID, active user function, synchronization state (**`ACTIVE`**, **`IMP BARRIER`**, **`BARRIER`**, **`REDUCTION`**, **`TASKWAIT`**, **`STRAGGLER`**, or **`DEADLOCK`**), source location, and **`CPU / NUMA`** summary. Click **`Focus Team Thread`** (or double-click any thread row) to switch **Call Stack**, **Variables**, **Source Editor**, and **Disassembly** directly to that thread.
+   * **`ICV Scopes`:** Inspect `nthreads-var`, `dyn-var`, `nest-var`, `max-active-levels-var`, `run-sched-var`, `bind-var`, and `place-partition-var` across **Global**, **Parallel**, **Task**, and **Thread** scopes with the scope filter dropdown (`All Scopes`, `Global`, `Parallel`, `Task`, `Thread`).
 
 ---
 

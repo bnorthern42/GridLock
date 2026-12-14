@@ -181,7 +181,8 @@ void MainWindow::harmonizeBottomConsoleTabs() {
         struct RailSpec { const char* id; const char* tip; Qt::Key key; };
         static const RailSpec kSpecs[] = {
             {"Debug", "Build, Debug & Search: Build, Program Output, Find in Files, GDB Console, Memory View & Evaluator (Alt+4)", Qt::Key_4},
-            {"MPI", "MPI Telemetry: Deadlock Analyzer, OpenMP Inspector & Network Log (Alt+5)", Qt::Key_5},
+            {"MPI", "MPI Telemetry: Deadlock Analyzer, Collective Alignment, Message Queues & Network Log (Alt+5)", Qt::Key_5},
+            {"Threading", "Threading & OpenMP Inspector: Nested Teams, Barriers, Tasks/DAG, ICV Scopes & CPU/NUMA", Qt::Key_0},
             {"Terminal", "Interactive Shell Terminal (Alt+6)", Qt::Key_6},
             {"Docs", "Offline Reference Manual & Package Manager (Alt+7)", Qt::Key_7},
         };
@@ -191,7 +192,13 @@ void MainWindow::harmonizeBottomConsoleTabs() {
             btn->setObjectName(QStringLiteral("bottomRailBtn_") + groupId);
             btn->setCheckable(true); btn->setIconSize(QSize(16, 16));
             btn->setToolTip(QString::fromLatin1(sp.tip));
-            connect(btn, &QToolButton::clicked, this, [this, groupId]() { selectBottomToolGroup(groupId); });
+            connect(btn, &QToolButton::clicked, this, [this, groupId]() {
+                if (auto* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"))) {
+                    bottomContainer->setVisible(true);
+                }
+                selectBottomToolGroup(groupId);
+                syncViewMenuCheckStates();
+            });
             m_bottomRailButtons.insert(groupId, btn);
             railLayout->addWidget(btn, 0, Qt::AlignHCenter);
         }
@@ -203,6 +210,7 @@ void MainWindow::harmonizeBottomConsoleTabs() {
         if (m_syncingBottomToolGroup || index < 0) return;
         const QString grp = bottomToolGroupForTabIndex(index);
         if (!grp.isEmpty() && grp != m_activeBottomToolGroup) selectBottomToolGroup(grp);
+        syncViewMenuCheckStates();
     });
     selectBottomToolGroup(QStringLiteral("Debug"));
 }
@@ -228,6 +236,7 @@ void MainWindow::refreshBottomRailIcons() {
     };
     const QColor debugCol = contrastStroke(pal.infoHex);
     const QColor mpiCol = contrastStroke(pal.successHex);
+    const QColor threadCol = contrastStroke(pal.isDark ? QStringLiteral("#2dd4bf") : QStringLiteral("#0d9488"));
     const QColor termCol = contrastStroke(pal.warningHex);
     const QColor docsCol = contrastStroke(pal.isDark ? QStringLiteral("#c678dd") : QStringLiteral("#8250df"));
 
@@ -251,6 +260,16 @@ void MainWindow::refreshBottomRailIcons() {
             p.drawEllipse(QPointF(8.0, 4.0), 2.2, 2.2);
             p.drawEllipse(QPointF(3.5, 12.0), 2.2, 2.2);
             p.drawEllipse(QPointF(12.5, 12.0), 2.2, 2.2);
+        } else if (kind == 4) {
+            // Parallel fork-join threads icon for Threading / OpenMP
+            pen.setColor(threadCol); p.setPen(pen);
+            p.drawLine(QPointF(2.0, 8.0), QPointF(5.2, 8.0));
+            p.drawLine(QPointF(5.2, 3.4), QPointF(5.2, 12.6));
+            p.drawLine(QPointF(5.2, 3.4), QPointF(10.8, 3.4));
+            p.drawLine(QPointF(5.2, 8.0), QPointF(10.8, 8.0));
+            p.drawLine(QPointF(5.2, 12.6), QPointF(10.8, 12.6));
+            p.drawLine(QPointF(10.8, 3.4), QPointF(10.8, 12.6));
+            p.drawLine(QPointF(10.8, 8.0), QPointF(14.0, 8.0));
         } else if (kind == 2) {
             pen.setColor(termCol); p.setPen(pen);
             p.drawLine(QPointF(3.0, 4.5), QPointF(7.5, 8.0));
@@ -267,6 +286,7 @@ void MainWindow::refreshBottomRailIcons() {
     static const std::pair<QLatin1StringView, int> kGroups[] = {
         {QLatin1StringView("Debug"), 0},
         {QLatin1StringView("MPI"), 1},
+        {QLatin1StringView("Threading"), 4},
         {QLatin1StringView("Terminal"), 2},
         {QLatin1StringView("Docs"), 3},
     };

@@ -558,13 +558,16 @@ inline bool captureStandaloneDialogsAndTools(MainWindow* mw, const QDir& dir, co
       ompUi->setOpenMpLocks({lkA, lkB});
       if (auto* tabs = ompUi->tabWidget()) tabs->setCurrentIndex(0);
     }
-    if (auto* ompDock = mw->findChild<QDockWidget*>(QStringLiteral("OpenMpInspectorDock"))) {
-      mw->setOpenMpInspectorDockVisible(true);
-      mw->resizeDocks({ompDock}, {340}, Qt::Vertical);
+    if (auto* bottomContainer = mw->findChild<QWidget*>(QStringLiteral("bottomDockContainer"))) {
+      mw->openOpenMpInspector();
+      if (auto* mainVertSplitter = mw->findChild<QSplitter*>(QStringLiteral("MainVerticalSplitter"));
+          mainVertSplitter && mainVertSplitter->count() >= 2) {
+        mainVertSplitter->setSizes({480, 380});
+      }
       QApplication::processEvents();
-      if (!saveSpotlight(QStringLiteral("openmp-inspector"), ompDock, 6)) return false;
-      if (!saveSpotlight(QStringLiteral("openmp_ompd_inspector"), ompDock, 6)) return false;
-      mw->setOpenMpInspectorDockVisible(false);
+      if (!saveSpotlight(QStringLiteral("openmp-inspector"), bottomContainer, 6)) return false;
+      if (!saveSpotlight(QStringLiteral("openmp_ompd_inspector"), bottomContainer, 6)) return false;
+      mw->selectBottomToolGroup(QStringLiteral("Debug"));
     }
     if (auto* tabMgr = mw->editorTabManager(); tabMgr && !deadlockSrc.isEmpty()) {
       tabMgr->clearAllTabs();

@@ -379,25 +379,6 @@ void MainWindow::setupDocks() {
   bottomRowLayout->addWidget(m_bottomToolRail);
   bottomRowLayout->addWidget(m_bottomTabs, 1);
 
-  m_openMpInspectorDock = new QDockWidget(tr("OpenMP Inspector"), this);
-  m_openMpInspectorDock->setObjectName(QStringLiteral("OpenMpInspectorDock"));
-  auto* openMpLazyHost = new LazyDockHost(
-      QStringLiteral("OpenMpInspectorDock"), [this]() { return buildLazyOpenMpInspectorWidget(); }, m_openMpInspectorDock);
-  m_lazyDockHosts.insert(QStringLiteral("OpenMpInspectorDock"), openMpLazyHost);
-  m_openMpInspectorDock->setWidget(openMpLazyHost);
-  setupDockTitleBar(m_openMpInspectorDock, QStringLiteral("OPENMP INSPECTOR"));
-  addDockWidget(Qt::BottomDockWidgetArea, m_openMpInspectorDock);
-  m_dockHomeSlots.insert(m_openMpInspectorDock, {nullptr, -1, Qt::BottomDockWidgetArea});
-  m_openMpInspectorDock->setVisible(false);
-  connect(m_openMpInspectorDock->toggleViewAction(), &QAction::triggered, this, [this](bool checked) {
-    if (checked && m_openMpInspectorDock) {
-      (void)ensureOpenMpInspectorWidget();
-      m_openMpInspectorDock->raise();
-    }
-    QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
-    s.setValue(QStringLiteral("MainWindow/OpenMpInspectorVisible"), checked);
-  });
-
   m_buildDiagnosticsDock = new BuildDiagnosticsDockWidget(m_bottomTabs);
   m_buildDiagnosticsDock->setSelectedProfile(gridlock::core::ConfigManager::instance().loadProjectSettings().buildProfile);
   connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::profileSelected, this, [](const QString& prof) {
@@ -452,6 +433,8 @@ void MainWindow::setupDocks() {
                    [this]() { return buildLazyExpressionEvaluatorWidget(); });
   addLazyBottomTab(QStringLiteral("MpiDiagnosticsWidget"), QStringLiteral("MPI Diagnostics"), QStringLiteral("MPI"),
                    [this]() { return buildLazyMpiDiagnosticsWidget(); });
+  addLazyBottomTab(QStringLiteral("OpenMpInspectorWidget"), tr("OpenMP Inspector"), QStringLiteral("Threading"),
+                   [this]() { return buildLazyOpenMpInspectorWidget(); });
   addLazyBottomTab(QStringLiteral("HpcConsoleDock"), QStringLiteral("Package Manager"), QStringLiteral("Docs"),
                    [this]() { return buildLazyHpcConsoleWidget(); });
   addLazyBottomTab(QStringLiteral("TerminalDock"), QStringLiteral("Terminal"), QStringLiteral("Terminal"),
@@ -464,6 +447,7 @@ void MainWindow::setupDocks() {
     if (activeTab == m_terminalDock && m_terminalDock) m_terminalDock->ensureShellStarted();
     else if (activeTab == m_spackManager && m_spackManager) static_cast<HpcConsoleWidget*>(m_spackManager)->ensurePackagesLoaded();
     else if (activeTab == m_referenceManualWidget && m_referenceManualWidget) m_referenceManualWidget->ensureDocsetsInitialized();
+    syncViewMenuCheckStates();
   });
 
   harmonizeBottomConsoleTabs();

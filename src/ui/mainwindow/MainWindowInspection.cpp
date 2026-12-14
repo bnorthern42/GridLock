@@ -251,15 +251,10 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
 }
 
 void MainWindow::openOpenMpInspector() {
-    if (m_openMpInspectorDock) {
-        setOpenMpInspectorDockVisible(true);
-        return;
+    if (OpenMpInspectorWidget* omp = ensureOpenMpInspectorWidget()) {
+        activateBottomTab(omp);
     }
-    selectBottomToolGroup(QStringLiteral("MPI"));
-    if (MpiDiagnosticsWidget* mpi = ensureMpiDiagnosticsWidget(); m_bottomTabs && mpi) {
-        m_bottomTabs->setCurrentWidget(mpi);
-        mpi->showOpenMpInspector();
-    }
+    syncViewMenuCheckStates();
 }
 
 /** @brief Binds `GdbConsoleWidget` REPL dispatch, hardware data watchpoint triggers, and `WATCH` dock controls. */

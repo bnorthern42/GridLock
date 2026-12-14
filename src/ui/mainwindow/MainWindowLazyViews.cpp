@@ -99,7 +99,6 @@ bool MainWindow::isDockMaterialized(const QString& dockObjectName) const {
   if (dockObjectName == QLatin1String("RegisterViewDock")) return m_registerView != nullptr;
   if (dockObjectName == QLatin1String("ServerRackDock")) return m_serverRackView != nullptr;
   if (dockObjectName == QLatin1String("SymbolsDock")) return m_symbolsDockWidget != nullptr;
-  if (dockObjectName == QLatin1String("OpenMpInspectorDock")) return m_openMpInspectorWidget != nullptr;
   if (dockObjectName == QLatin1String("PluginReportDock")) {
     return m_pluginReportDock != nullptr && m_pluginReportDock->isUiBuilt();
   }
@@ -116,6 +115,7 @@ bool MainWindow::isBottomTabMaterialized(const QString& tabObjectName) const {
   if (tabObjectName == QLatin1String("ReferenceManualWidget")) return m_referenceManualWidget != nullptr;
   if (tabObjectName == QLatin1String("HpcConsoleDock")) return m_spackManager != nullptr;
   if (tabObjectName == QLatin1String("MpiDiagnosticsWidget")) return m_mpiDiagnosticsWidget != nullptr;
+  if (tabObjectName == QLatin1String("OpenMpInspectorWidget")) return m_openMpInspectorWidget != nullptr;
   if (tabObjectName == QLatin1String("GdbConsoleWidget")) return m_gdbConsoleWidget != nullptr;
   if (tabObjectName == QLatin1String("ExpressionEvaluatorDock")) return m_expressionEvaluatorWidget != nullptr;
   if (tabObjectName == QLatin1String("FindInFilesDock")) return m_findInFilesDock != nullptr;
@@ -499,15 +499,15 @@ QWidget* MainWindow::buildLazyServerRackContainer() {
 
 OpenMpInspectorWidget* MainWindow::ensureOpenMpInspectorWidget() {
   if (m_openMpInspectorWidget) return m_openMpInspectorWidget;
-  if (auto host = m_lazyDockHosts.value(QStringLiteral("OpenMpInspectorDock"))) {
-    (void)host->ensureMaterialized();
+  if (auto ph = m_lazyBottomTabs.value(QStringLiteral("OpenMpInspectorWidget"))) {
+    (void)ph->ensureMaterialized();
   }
   return m_openMpInspectorWidget;
 }
 
 QWidget* MainWindow::buildLazyOpenMpInspectorWidget() {
   if (m_openMpInspectorWidget) return m_openMpInspectorWidget;
-  m_openMpInspectorWidget = new OpenMpInspectorWidget(m_openMpInspectorDock);
+  m_openMpInspectorWidget = new OpenMpInspectorWidget(m_bottomTabs);
   m_openMpInspectorWidget->setObjectName(QStringLiteral("OpenMpInspectorWidget"));
   auto focusOpenMpThread = [this](int debuggerThreadId, const QString& file, int line, quint64 addr) {
     if (m_coordinator && debuggerThreadId > 0) m_coordinator->selectStackFrame(m_focusedRank, debuggerThreadId, 0);

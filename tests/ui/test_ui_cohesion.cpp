@@ -615,27 +615,85 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
              QStringLiteral("GDB / LLDB Console"), QStringLiteral("Server Rack"), QStringLiteral("MPI Diagnostics"),
              QStringLiteral("MPI Message Queue"), QStringLiteral("Collective Alignment"),
              QStringLiteral("Differential Grid"), QStringLiteral("OpenMP Inspector"), QStringLiteral("Build Output"),
-             QStringLiteral("Program Output"), QStringLiteral("Find in Files"),
-             QStringLiteral("Show Active Session Panels"), QStringLiteral("Reset Default Layout")}) {
+             QStringLiteral("Program Output"), QStringLiteral("Find in Files"), QStringLiteral("Terminal"),
+             QStringLiteral("Reference Manual"), QStringLiteral("Show Active Session Panels"),
+             QStringLiteral("Reset Default Layout")}) {
         QVERIFY2(nonSepTexts.contains(expected),
                  qPrintable(QStringLiteral("Missing expected Docks & Panels entry: %1").arg(expected)));
     }
 
-    auto* ompDock = mw.findChild<QDockWidget*>(QStringLiteral("OpenMpInspectorDock"));
-    QVERIFY(ompDock != nullptr);
-    QVERIFY(ompToggleAct != nullptr);
-    QVERIFY(ompToggleAct->isCheckable());
-    QVERIFY2(!ompDock->isVisible(), "OpenMP Inspector dock must stay hidden by default on fresh startup");
-    QVERIFY(!ompToggleAct->isChecked());
+    // Verify no secondary stacked OpenMpInspectorDock sits below the bottom dock;
+    // instead, Threading / OpenMP sits directly below MPI on the bottom-left activity rail.
+    QVERIFY2(mw.findChild<QDockWidget*>(QStringLiteral("OpenMpInspectorDock")) == nullptr,
+             "OpenMP Inspector must be hosted in the bottom Threading rail category, not a stacked bottom dock");
+    auto* bottomRail = mw.findChild<QWidget*>(QStringLiteral("bottomToolWindowRail"));
+    auto* mpiRailBtn = mw.findChild<QToolButton*>(QStringLiteral("bottomRailBtn_MPI"));
+    auto* threadRailBtn = mw.findChild<QToolButton*>(QStringLiteral("bottomRailBtn_Threading"));
+    auto* termRailBtn = mw.findChild<QToolButton*>(QStringLiteral("bottomRailBtn_Terminal"));
+    QVERIFY(bottomRail && mpiRailBtn && threadRailBtn && termRailBtn);
+    QVERIFY(!threadRailBtn->icon().isNull());
+    QCOMPARE(mw.bottomToolGroups(),
+             (QStringList{QStringLiteral("Debug"), QStringLiteral("MPI"), QStringLiteral("Threading"),
+                          QStringLiteral("Terminal"), QStringLiteral("Docs")}));
+    QVERIFY2(threadRailBtn->y() > mpiRailBtn->y() && threadRailBtn->y() < termRailBtn->y(),
+             "Threading/OpenMP rail icon must be positioned directly below MPI and above Terminal");
 
-    // Toggle OpenMP Inspector visible via the Docks & Panels menu action, then verify clean hide toggle.
-    ompToggleAct->trigger();
+    // Verify View & View -> Docks & Panels live checked states on aboutToShow.
+    auto* viewMenu = mw.findChild<QMenu*>(QStringLiteral("menuView"));
+    auto* bottomPanelsMenu = mw.findChild<QMenu*>(QStringLiteral("menuViewBottomPanels"));
+    QVERIFY(viewMenu && bottomPanelsMenu);
+    emit viewMenu->aboutToShow();
+    emit docksMenu->aboutToShow();
+    emit bottomPanelsMenu->aboutToShow();
+
+    auto findMenuActionByCleanText = [](QMenu* m, const QString& target) -> QAction* {
+        for (QAction* a : m->actions()) {
+            if (!a || a->isSeparator()) continue;
+            QString clean = a->text();
+            clean.remove(QLatin1Char('&'));
+            if (clean == target) return a;
+        }
+        return nullptr;
+    };
+    QAction* projToggleAct = findMenuActionByCleanText(docksMenu, QStringLiteral("Project / Files"));
+    QAction* buildToggleAct = findMenuActionByCleanText(docksMenu, QStringLiteral("Build Output"));
+    QAction* memToggleAct = findMenuActionByCleanText(docksMenu, QStringLiteral("Memory View"));
+    QAction* mpiToggleAct = findMenuActionByCleanText(docksMenu, QStringLiteral("MPI Diagnostics"));
+    QAction* rackToggleAct = findMenuActionByCleanText(docksMenu, QStringLiteral("Server Rack"));
+    QVERIFY(projToggleAct && buildToggleAct && memToggleAct && mpiToggleAct && rackToggleAct && ompToggleAct);
+    QVERIFY(ompToggleAct->isCheckable());
+    QVERIFY2(projToggleAct->isChecked(), "Visible Project / Files dock must be checked in Docks & Panels");
+    QVERIFY2(buildToggleAct->isChecked(), "Active Build Output bottom tab must be checked in Docks & Panels");
+    QVERIFY2(!ompToggleAct->isChecked(), "Inactive OpenMP Inspector must start unchecked");
+    QVERIFY2(!memToggleAct->isChecked(), "Inactive Memory View must start unchecked");
+    QVERIFY2(!rackToggleAct->isChecked(), "Hidden Server Rack dock must start unchecked");
+
+    // Verify all View -> Bottom Panels entries are checkable and track active tab accurately.
+    QAction* bottomOmpAct = nullptr;
+    for (QAction* a : bottomPanelsMenu->actions()) {
+        QVERIFY(a != nullptr);
+        QVERIFY2(a->isCheckable(), qPrintable(QStringLiteral("Bottom panel action not checkable: %1").arg(a->text())));
+        QString clean = a->text();
+        clean.remove(QLatin1Char('&'));
+        if (clean.contains(QStringLiteral("OpenMP"), Qt::CaseInsensitive)) bottomOmpAct = a;
+    }
+    QVERIFY(bottomOmpAct != nullptr);
+    QVERIFY(!bottomOmpAct->isChecked());
+
+    // Clicking the Threading / OpenMP rail button activates OpenMpInspectorWidget inside BottomConsoleTabs.
+    threadRailBtn->click();
     QApplication::processEvents();
-    QVERIFY(ompDock->isVisible());
+    emit docksMenu->aboutToShow();
+    emit bottomPanelsMenu->aboutToShow();
+    QVERIFY(threadRailBtn->isChecked());
     QVERIFY(ompToggleAct->isChecked());
+    QVERIFY(bottomOmpAct->isChecked());
+    QVERIFY(!buildToggleAct->isChecked());
 
     OpenMpInspectorWidget* ompUi = mw.openMpInspectorWidget();
     QVERIFY(ompUi != nullptr);
+    auto* bottomTabs = mw.findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs"));
+    QVERIFY(bottomTabs != nullptr && bottomTabs->currentWidget() == ompUi);
     QTabWidget* tabs = ompUi->tabWidget();
     QVERIFY(tabs != nullptr);
     QCOMPARE(tabs->count(), 4);
@@ -681,7 +739,10 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
     ThreadAffinityInfo a0; a0.debuggerThreadId = 1; a0.osTid = 4001; a0.ompThreadNum = 0; a0.activeCpu = 0; a0.allowedCpus = {0};
     ThreadAffinityInfo a1; a1.debuggerThreadId = 2; a1.osTid = 4002; a1.ompThreadNum = 1; a1.activeCpu = 0; a1.allowedCpus = {0, 1, 2, 3};
     ompUi->setAffinityReport(ThreadAffinityProbe::analyzeAffinity({a0, a1}, topo));
-    mw.resizeDocks({ompDock}, {320}, Qt::Vertical);
+    if (auto* mainVertSplitter = mw.findChild<QSplitter*>(QStringLiteral("MainVerticalSplitter"));
+        mainVertSplitter && mainVertSplitter->count() >= 2) {
+        mainVertSplitter->setSizes({480, 360});
+    }
     QApplication::processEvents();
 
     // Verify alert banner renders with wordWrap and zero vertical clipping.
@@ -724,11 +785,38 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
     QCOMPARE(ompUi->affinityTableWidget()->columnCount(), 6);
     QVERIFY(ompUi->affinitySummaryLabel()->text().contains(QStringLiteral("oversubscribed")));
 
-    // Toggle back hidden via the menu action.
+    // Toggling an already-checked bottom-panel action hides the bottom workspace cleanly;
+    // toggling Memory View or MPI Diagnostics reveals and checks that panel accurately.
+    auto* bottomContainer = mw.findChild<QWidget*>(QStringLiteral("bottomDockContainer"));
+    QVERIFY(bottomContainer != nullptr && bottomContainer->isVisible());
     ompToggleAct->trigger();
     QApplication::processEvents();
-    QVERIFY(!ompDock->isVisible());
+    emit docksMenu->aboutToShow();
+    QVERIFY(!bottomContainer->isVisible());
     QVERIFY(!ompToggleAct->isChecked());
+
+    memToggleAct->trigger();
+    QApplication::processEvents();
+    emit docksMenu->aboutToShow();
+    QVERIFY(bottomContainer->isVisible());
+    QVERIFY(memToggleAct->isChecked());
+    QVERIFY(!ompToggleAct->isChecked());
+
+    mpiToggleAct->trigger();
+    QApplication::processEvents();
+    emit docksMenu->aboutToShow();
+    QVERIFY(mpiToggleAct->isChecked());
+    QVERIFY(!memToggleAct->isChecked());
+
+    // Toggling a dock item reveals/checks and hides/unchecks cleanly.
+    rackToggleAct->trigger();
+    QApplication::processEvents();
+    emit docksMenu->aboutToShow();
+    QVERIFY(rackToggleAct->isChecked());
+    rackToggleAct->trigger();
+    QApplication::processEvents();
+    emit docksMenu->aboutToShow();
+    QVERIFY(!rackToggleAct->isChecked());
 }
 
 void TestMainWindowUI::testStartupBreakpointRestoreNoWriteStormAndThemeQssCache() {

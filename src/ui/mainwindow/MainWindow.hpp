@@ -442,6 +442,8 @@ public:
     void syncDockHeaderVisibility();
     void populateDocksAndPanelsMenu(QMenu* docksMenu);
     void refreshDockPanelMenuIcons();
+    /** @brief Synchronizes live checked states across View, View -> Bottom Panels, and View -> Docks & Panels. */
+    void syncViewMenuCheckStates();
     /** @brief Dispatches a debug command through the coordinator. */
     void executeCommand(std::unique_ptr<gridlock::core::commands::IDebugCommand> cmd);
     /** @brief Attaches a backend coordinator instance. */
@@ -735,7 +737,6 @@ private:
     CallStackDockWidget* m_callStackDockWidget = nullptr; BreakpointsDockWidget* m_breakpointsDockWidget = nullptr;
     ExecutionControlDock* m_executionControlDock = nullptr;
     MpiDiagnosticsWidget* m_mpiDiagnosticsWidget = nullptr;
-    QDockWidget* m_openMpInspectorDock = nullptr;
     OpenMpInspectorWidget* m_openMpInspectorWidget = nullptr;
     gridlock::core::mpi::MpiCommunicatorRegistry* m_commRegistry = nullptr;
     QComboBox* m_serverRackCommCombo = nullptr;
@@ -887,6 +888,11 @@ private:
     QPointer<QWidget> m_disassemblyPlaceholder;
     QHash<uint64_t, QByteArray> m_savedInstBytes;
     QSet<int> m_patchedRanks;
+    struct ViewMenuCheckBinding {
+        QPointer<QAction> action;
+        std::function<bool()> isChecked;
+    };
+    QVector<ViewMenuCheckBinding> m_viewMenuCheckBindings;
     QString m_constructedThemeSignature;
     QString m_appliedThemeSignature;
 };
