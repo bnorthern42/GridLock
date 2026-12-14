@@ -15,6 +15,7 @@
 #include "../../src/core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../src/core/managers/ConfigManager.hpp"
 #include "../../src/core/managers/SessionManager.hpp"
+#include "../../src/core/managers/ThemeManager.hpp"
 #include "../../src/ui/dialogs/project/ProjectSettingsDialog.hpp"
 #include "../../src/ui/docks/SymbolsDockWidget.hpp"
 #include "../../src/ui/docks/TerminalDockWidget.hpp"
@@ -23,6 +24,7 @@
 #include "../../src/ui/views/memory/MemView.hpp"
 #include "../../src/ui/views/memory/RegisterView.hpp"
 #include "../../src/ui/views/mpi/ServerRackView.hpp"
+#include "../../src/ui/widgets/OpenMpInspectorWidget.hpp"
 #include "../../src/ui/widgets/explorer/FileIconProvider.hpp"
 #include "../../src/ui/widgets/explorer/ProjectExplorerWidget.hpp"
 
@@ -257,4 +259,166 @@ void TestMainWindowUI::testProjectExplorerFileCrudAndBuildRegistration() {
     QVERIFY2(disasm && disasm->basicBlockCount() == 0 && !disasm->decompiledPseudocode().contains(QStringLiteral("var_4h")) && !disasm->toPlainText().contains(QStringLiteral("0x00401120")), "Unbuilt workspace must clear DisassemblyView");
     for (QLabel* segLbl : navBar ? navBar->findChildren<QLabel*>() : QList<QLabel*>()) QVERIFY2(!segLbl->text().contains(QStringLiteral("0x401000")) && !segLbl->text().contains(QStringLiteral("0x401120")) && !segLbl->text().contains(QStringLiteral("0x402000")) && !segLbl->text().contains(QStringLiteral("0x404000")), qPrintable(segLbl->text()));
     cfg.saveDebuggerSettings(origDs); cfg.setWorkspace(savedRepoRoot);
+}
+
+void TestMainWindowUI::testOpenMpNestedHierarchyAndIcvTable() {
+    using namespace gridlock::core::hpc;
+
+    const QByteArray nestedOmpdJson = R"({
+      "api_version": 201811,
+      "status": "libompd active",
+      "icvs": [
+        {"scope": "global", "name": "max-active-levels-var", "value": 3, "entity_label": "Global"},
+        {"scope": "global", "name": "nest-var", "value": true, "entity_label": "Global"},
+        {"scope": "global", "name": "place-partition-var", "value": "{0:4},{4:4}", "entity_label": "Global"}
+      ],
+      "regions": [{
+        "id": 1, "name": "outer_domain._omp_fn.0", "location": "solver.cpp:40",
+        "teams": [{
+          "team_id": 10, "parallel_level": 1, "region_name": "outer_domain._omp_fn.0", "location": "solver.cpp:40",
+          "icvs": [
+            {"name": "nthreads-var", "value": "4,2"},
+            {"name": "bind-var", "value": "spread"}
+          ],
+          "threads": [
+            {"debugger_tid": 1, "os_tid": 6001, "omp_thread_num": 0, "is_master": true, "barrier": "", "function": "outer_domain._omp_fn.0", "file": "/src/solver.cpp", "line": 48, "address": "0x401100"}
+          ],
+          "nested_teams": [{
+            "team_id": 20, "parallel_level": 2, "region_name": "inner_tile._omp_fn.1", "location": "solver.cpp:62",
+            "icvs": [
+              {"name": "nthreads-var", "value": "2"},
+              {"name": "bind-var", "value": "close"}
+            ],
+            "threads": [
+              {"debugger_tid": 2, "os_tid": 6002, "omp_thread_num": 0, "is_master": true, "barrier": "", "function": "inner_tile._omp_fn.1", "file": "/src/solver.cpp", "line": 70, "address": "0x401200",
+               "icvs": [{"name": "place-partition-var", "value": "{0:2}"}]},
+              {"debugger_tid": 3, "os_tid": 6003, "omp_thread_num": 1, "is_master": false, "barrier": "explicit barrier", "function": "inner_tile._omp_fn.1", "file": "/src/solver.cpp", "line": 74, "address": "0x401240"}
+            ],
+            "nested_teams": [{
+              "team_id": 30, "parallel_level": 3, "region_name": "leaf_kernel._omp_fn.2", "location": "solver.cpp:90",
+              "threads": [
+                {"debugger_tid": 4, "os_tid": 6004, "omp_thread_num": 0, "is_master": true, "barrier": "", "function": "leaf_kernel._omp_fn.2", "file": "/src/solver.cpp", "line": 94, "address": "0x401300"}
+              ]
+            }]
+          }]
+        }]
+      }],
+      "tasks": [{
+        "task_id": 71, "generating_task_id": 15, "scheduling_task_id": 22, "team_id": 20,
+        "omp_thread_num": 0, "state": "executing", "label": "tile_compute_task",
+        "icvs": [
+          {"name": "dyn-var", "value": false},
+          {"name": "run-sched-var", "value": "guided,8"}
+        ],
+        "creation_backtrace": [
+          {"function": "dispatch_tile", "file": "/src/solver.cpp", "line": 68, "address": "0x4011d0"}
+        ]
+      }]
+    })";
+
+    const OmpdSnapshot snap = OmpdInspector::parseStructuredOmpdJson(nestedOmpdJson, true);
+    gridlock::ui::OpenMpInspectorWidget ompUi;
+    ompUi.resize(960, 480);
+    ompUi.show();
+    ompUi.displaySnapshot(snap);
+    QApplication::processEvents();
+
+    QTreeWidget* regTree = ompUi.regionTreeWidget();
+    QTreeWidget* taskTree = ompUi.taskTreeWidget();
+    QTableWidget* icvTable = ompUi.icvTableWidget();
+    QComboBox* scopeCombo = ompUi.icvScopeFilterCombo();
+    QVERIFY(regTree && taskTree && icvTable && scopeCombo);
+
+    // 1. Verify indented nested team tree: Region -> Team #10 (L1) -> Nested Team #20 (L2) -> Nested Team #30 (L3).
+    QCOMPARE(regTree->topLevelItemCount(), 1);
+    QTreeWidgetItem* regItem = regTree->topLevelItem(0);
+    QCOMPARE(regItem->childCount(), 1);
+    QTreeWidgetItem* team10 = regItem->child(0);
+    QVERIFY(team10->text(0).contains(QStringLiteral("Team #10 (Level 1)")));
+    QCOMPARE(team10->childCount(), 2);  // 1 direct thread + 1 nested team (#20)
+
+    QTreeWidgetItem* team20 = team10->child(1);
+    QVERIFY2(team20->text(0).contains(QStringLiteral("Nested Team #20 (Level 2)")), qPrintable(team20->text(0)));
+    QCOMPARE(team20->childCount(), 3);  // 2 direct threads + 1 nested team (#30)
+
+    QTreeWidgetItem* team30 = team20->child(2);
+    QVERIFY2(team30->text(0).contains(QStringLiteral("Nested Team #30 (Level 3)")), qPrintable(team30->text(0)));
+    QCOMPARE(team30->childCount(), 1);
+
+    // Verify Focus & Sync actions work directly on a nested team selection.
+    QSignalSpy focusSpy(&ompUi, &gridlock::ui::OpenMpInspectorWidget::focusThreadRequested);
+    QSignalSpy syncSpy(&ompUi, &gridlock::ui::OpenMpInspectorWidget::syncTeamThreadsRequested);
+    auto* focusBtn = ompUi.findChild<QPushButton*>(QStringLiteral("openMpFocusThreadBtn"));
+    auto* syncBtn = ompUi.findChild<QPushButton*>(QStringLiteral("openMpSyncTeamBtn"));
+    QVERIFY(focusBtn && syncBtn);
+
+    regTree->setCurrentItem(team20);
+    focusBtn->click();
+    QCOMPARE(focusSpy.count(), 1);
+    QCOMPARE(focusSpy.takeFirst().at(0).toInt(), 2);
+
+    syncBtn->click();
+    QCOMPARE(syncSpy.count(), 1);
+    const auto syncArgs = syncSpy.takeFirst();
+    QCOMPARE(syncArgs.at(0).toULongLong(), 20ULL);
+    const auto syncedTids = syncArgs.at(1).value<QVector<int>>();
+    QVERIFY(syncedTids.contains(2) && syncedTids.contains(3) && syncedTids.contains(4));
+
+    // 2. Verify task tree renders generating + scheduling lineage & team association.
+    QCOMPARE(taskTree->topLevelItemCount(), 1);
+    QTreeWidgetItem* taskItem = taskTree->topLevelItem(0);
+    QVERIFY2(taskItem->text(0).contains(QStringLiteral("gen #15")), qPrintable(taskItem->text(0)));
+    QVERIFY2(taskItem->text(0).contains(QStringLiteral("sched #22")), qPrintable(taskItem->text(0)));
+    QVERIFY2(taskItem->text(1).contains(QStringLiteral("Team #20")), qPrintable(taskItem->text(1)));
+
+    // 3. Verify ICV scope table shows all 4 scopes & all 7 tracked OpenMP ICVs, and scope filter works.
+    QCOMPARE(icvTable->rowCount(), 10);
+    QSet<QString> tableIcvs;
+    for (int r = 0; r < icvTable->rowCount(); ++r) {
+        tableIcvs.insert(icvTable->item(r, 1)->text());
+    }
+    for (const QString& req : OmpdInspector::trackedIcvNames()) {
+        QVERIFY2(tableIcvs.contains(req), qPrintable(QStringLiteral("Missing ICV row: %1").arg(req)));
+    }
+
+    auto selectScope = [&](const QString& label) {
+        const int idx = scopeCombo->findText(label);
+        QVERIFY2(idx >= 0, qPrintable(label));
+        scopeCombo->setCurrentIndex(idx);
+        QApplication::processEvents();
+    };
+
+    selectScope(QStringLiteral("Global"));
+    QCOMPARE(icvTable->rowCount(), 3);
+    for (int r = 0; r < icvTable->rowCount(); ++r) QCOMPARE(icvTable->item(r, 0)->text(), QStringLiteral("Global"));
+
+    selectScope(QStringLiteral("Parallel"));
+    QCOMPARE(icvTable->rowCount(), 4);
+    for (int r = 0; r < icvTable->rowCount(); ++r) QCOMPARE(icvTable->item(r, 0)->text(), QStringLiteral("Parallel"));
+
+    selectScope(QStringLiteral("Task"));
+    QCOMPARE(icvTable->rowCount(), 2);
+    for (int r = 0; r < icvTable->rowCount(); ++r) QCOMPARE(icvTable->item(r, 0)->text(), QStringLiteral("Task"));
+
+    selectScope(QStringLiteral("Thread"));
+    QCOMPARE(icvTable->rowCount(), 1);
+    QCOMPARE(icvTable->item(0, 0)->text(), QStringLiteral("Thread"));
+    QCOMPARE(icvTable->item(0, 1)->text(), QStringLiteral("place-partition-var"));
+
+    selectScope(QStringLiteral("All Scopes"));
+    QCOMPARE(icvTable->rowCount(), 10);
+
+    // 4. Verify theme reload & clearInspector() clean up ICV rows.
+    auto& tm = gridlock::core::ThemeManager::instance();
+    const QString prevTheme = tm.activeThemeId();
+    tm.applyTheme(QStringLiteral("daylight_light"), false);
+    ompUi.reloadStyle();
+    QCOMPARE(icvTable->rowCount(), 10);
+    tm.applyTheme(prevTheme, false);
+    ompUi.reloadStyle();
+
+    ompUi.clearInspector();
+    QCOMPARE(regTree->topLevelItemCount(), 0);
+    QCOMPARE(taskTree->topLevelItemCount(), 0);
+    QCOMPARE(icvTable->rowCount(), 0);
 }

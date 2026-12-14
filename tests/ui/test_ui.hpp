@@ -152,6 +152,9 @@ private slots:
     /** @brief Verifies OpenMpInspectorWidget region/team/task/barrier rendering and CallStackDockWidget OpenMP runtime frame collapsing. */
     void testOpenMpInspectorAndCallStackCollapsing();
 
+    /** @brief Verifies OpenMpInspectorWidget nested parallel team indented tree, generating/scheduling task lineage, and multi-scope ICV table filtering. */
+    void testOpenMpNestedHierarchyAndIcvTable();
+
     /** @brief Verifies WorkstationProxyStyle vector indicators, --ui-showcase, and captures 1200x820 dark/light control screenshots. */
     void testWorkstationProxyStyleAndUiShowcaseCapture();
 

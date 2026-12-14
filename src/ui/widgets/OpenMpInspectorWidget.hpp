@@ -1,19 +1,22 @@
 /**
  * @file OpenMpInspectorWidget.hpp
- * @brief Interactive OpenMP Logical Region, Team, Task, and Barrier Inspector panel.
+ * @brief Interactive OpenMP Logical Region, Nested Team, Task Lineage, Barrier, and Multi-Scope ICV Inspector panel.
  */
 
 #pragma once
 
+#include <QColor>
 #include <QHash>
 #include <QVector>
 #include <QWidget>
 
 #include "../../core/hpc/openmp/OmpdInspector.hpp"
 
+class QComboBox;
 class QLabel;
 class QPushButton;
 class QSplitter;
+class QTableWidget;
 class QTreeWidget;
 class QTreeWidgetItem;
 
@@ -21,7 +24,8 @@ namespace gridlock::ui {
 
 /**
  * @class OpenMpInspectorWidget
- * @brief Displays OpenMP `Parallel Region -> Team -> Thread` hierarchy, barrier waits, and `omp task` creation backtraces.
+ * @brief Displays nested OpenMP `Parallel Region -> Team (-> Nested Team) -> Thread` hierarchy, barrier waits,
+ *        `omp task` generating/scheduling lineage and creation backtraces, and Global/Parallel/Task/Thread ICVs.
  */
 class OpenMpInspectorWidget : public QWidget {
     Q_OBJECT
@@ -39,7 +43,7 @@ public:
                                    bool targetHasOpenMpRuntime = false,
                                    const QStringList& loadedLibraries = {});
 
-    /** @brief Clears active region, team, and task views (preserving OMPD library status). */
+    /** @brief Clears active region, team, task, and ICV views (preserving OMPD library status). */
     void clearInspector();
 
     /** @brief Returns the active `OmpdInspector` engine instance. */
@@ -48,13 +52,19 @@ public:
     /** @brief Returns the latest rendered OpenMP telemetry snapshot. */
     const gridlock::core::hpc::OmpdSnapshot& currentSnapshot() const { return m_snapshot; }
 
-    /** @brief Returns the logical `Parallel Region -> Team -> Thread` tree widget (`#openMpRegionTree`). */
+    /** @brief Returns the logical `Parallel Region -> Team (-> Nested Team) -> Thread` tree widget (`#openMpRegionTree`). */
     QTreeWidget* regionTreeWidget() const { return m_regionTree; }
 
     /** @brief Returns the `omp task` lineage and creation-backtrace tree widget (`#openMpTaskTree`). */
     QTreeWidget* taskTreeWidget() const { return m_taskTree; }
 
-    /** @brief Re-applies active `ThemeManager` palette styling across header and trees. */
+    /** @brief Returns the multi-scope ICV table widget (`#openMpIcvTable`). */
+    QTableWidget* icvTableWidget() const { return m_icvTable; }
+
+    /** @brief Returns the ICV scope filter combo box (`#openMpIcvScopeFilter`). */
+    QComboBox* icvScopeFilterCombo() const { return m_icvScopeFilter; }
+
+    /** @brief Re-applies active `ThemeManager` palette styling across header, trees, and ICV table. */
     Q_INVOKABLE void reloadStyle();
 
 signals:
@@ -69,6 +79,13 @@ signals:
 
 private:
     void setupUi();
+    void populateTeamTreeItem(QTreeWidgetItem* parentItem,
+                              const gridlock::core::hpc::OmpTeamInfo& team,
+                              const QColor& normalFg,
+                              const QColor& activeFg,
+                              const QColor& warnFg,
+                              const QColor& alertFg);
+    void populateIcvTable();
     void onFocusSelectedThreadClicked();
     void onSyncTeamClicked();
 
@@ -80,8 +97,13 @@ private:
     QPushButton* m_focusThreadBtn = nullptr;
     QPushButton* m_syncTeamBtn = nullptr;
     QSplitter* m_splitter = nullptr;
+    QSplitter* m_rightSplitter = nullptr;
     QTreeWidget* m_regionTree = nullptr;
     QTreeWidget* m_taskTree = nullptr;
+    QWidget* m_icvContainer = nullptr;
+    QWidget* m_icvHeaderBar = nullptr;
+    QComboBox* m_icvScopeFilter = nullptr;
+    QTableWidget* m_icvTable = nullptr;
 };
 
 }  // namespace gridlock::ui
