@@ -586,6 +586,15 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
       writeCmd(id, QStringLiteral("-gdb-set environment GRIDLOCK_PMPI_RANK %1\n").arg(id));
       writeCmd(id, QStringLiteral("-gdb-set environment GRIDLOCK_PMPI_HOST_PID %1\n").arg(QCoreApplication::applicationPid()));
       writeCmd(id, QStringLiteral("-gdb-set environment GRIDLOCK_PMPI_HOST_MANAGED 1\n"));
+      const auto replayPs = core::ConfigManager::instance().loadProjectSettings();
+      const QString replayModeStr = replayPs.mpiReplayMode.trimmed().toLower();
+      if (replayModeStr == QLatin1String("record") || replayModeStr == QLatin1String("replay")) {
+        const QString wsRoot = core::ConfigManager::instance().workspacePath().trimmed();
+        const QString replayDir = QDir(wsRoot.isEmpty() ? QDir::currentPath() : wsRoot)
+                                      .filePath(QStringLiteral(".gridlock"));
+        writeCmd(id, QStringLiteral("-gdb-set environment GRIDLOCK_MPI_REPLAY_MODE %1\n").arg(replayModeStr));
+        writeCmd(id, QStringLiteral("-gdb-set environment GRIDLOCK_MPI_REPLAY_DIR %1\n").arg(replayDir));
+      }
     }
     if (!preloads.isEmpty())
       writeCmd(id, QStringLiteral("-gdb-set environment LD_PRELOAD %1\n").arg(preloads.join(QLatin1Char(':'))));

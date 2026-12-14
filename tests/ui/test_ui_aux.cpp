@@ -26,7 +26,9 @@
 #include "../../src/ui/views/memory/MemView.hpp"
 #include "../../src/ui/views/memory/RegisterView.hpp"
 #include "../../src/ui/views/mpi/ServerRackView.hpp"
+#include "../../src/core/mpi/MpiDeterministicReplay.hpp"
 #include "../../src/core/mpi/MpiRmaTracker.hpp"
+#include "../../src/ui/dialogs/project/LaunchConfigDialog.hpp"
 #include "../../src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp"
 #include "../../src/ui/widgets/mpi/MpiRmaAuditWidget.hpp"
 #include "../../src/ui/widgets/OpenMpInspectorWidget.hpp"
@@ -932,4 +934,47 @@ void TestMainWindowUI::testMpiRmaEpochsAndPersistentRequestAudit() {
     QCOMPARE(rmaUi->windowRowCount(), 0);
     QCOMPARE(rmaUi->persistentRowCount(), 0);
     QCOMPARE(rmaUi->findingRowCount(), 0);
+}
+
+void TestMainWindowUI::testMpiDeterministicReplayControlsAndPersistence() {
+    using namespace gridlock::core;
+    using namespace gridlock::core::mpi;
+    using namespace gridlock::ui;
+
+    // 1. MpiDiagnosticsWidget replay mode selector updates and emits replayModeChanged.
+    MpiDiagnosticsWidget diag;
+    diag.resize(920, 320);
+    diag.show();
+    QApplication::processEvents();
+
+    auto* diagCombo = diag.findChild<QComboBox*>(QStringLiteral("mpiReplayModeCombo"));
+    QVERIFY(diagCombo != nullptr);
+    QCOMPARE(diag.replayMode(), MpiReplayMode::Off);
+
+    MpiReplayMode observed = MpiReplayMode::Off;
+    QObject::connect(&diag, &MpiDiagnosticsWidget::replayModeChanged, &diag,
+                     [&](MpiReplayMode m) { observed = m; });
+    diagCombo->setCurrentIndex(1);  // Record
+    QCOMPARE(diag.replayMode(), MpiReplayMode::Record);
+    QCOMPARE(observed, MpiReplayMode::Record);
+    diagCombo->setCurrentIndex(2);  // Replay
+    QCOMPARE(diag.replayMode(), MpiReplayMode::Replay);
+    QCOMPARE(observed, MpiReplayMode::Replay);
+
+    // 2. LaunchConfigDialog wildcard replay selector auto-enables PMPI sidecar and persists.
+    QTemporaryDir wsTmp;
+    QVERIFY(wsTmp.isValid());
+    {
+        LaunchConfigDialog dlg(wsTmp.path());
+        auto* replayCombo = dlg.findChild<QComboBox*>(QStringLiteral("launchConfigReplayModeCombo"));
+        auto* pmpiCheck = dlg.findChild<QCheckBox*>(QStringLiteral("launchConfigPmpiSidecarCheck"));
+        QVERIFY(replayCombo != nullptr && pmpiCheck != nullptr);
+        replayCombo->setCurrentIndex(2);  // Deterministic Replay
+        QApplication::processEvents();
+        QVERIFY2(pmpiCheck->isChecked(), "Selecting Replay must auto-enable PMPI sidecar");
+        dlg.accept();
+    }
+    const LaunchConfiguration persisted = LaunchConfigManager::instance().activeConfig(wsTmp.path());
+    QCOMPARE(persisted.mpiReplayMode, QStringLiteral("replay"));
+    QVERIFY(persisted.enablePmpiQueueSidecar);
 }

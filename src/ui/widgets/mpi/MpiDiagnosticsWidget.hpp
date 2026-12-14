@@ -8,6 +8,7 @@
  * collective communication verification, and point-to-point network log tracking.
  */
 
+#include <QComboBox>
 #include <QElapsedTimer>
 #include <QHash>
 #include <QLabel>
@@ -23,6 +24,7 @@
 namespace gridlock::core {
 struct DeadlockInfo;
 namespace mpi {
+enum class MpiReplayMode;
 struct MpiRmaAuditReport;
 }
 }
@@ -110,6 +112,9 @@ signals:
      */
     void jumpToFrameRequested(int rankId);
 
+    /** @brief Emitted when the user switches deterministic wildcard replay mode ("off", "record", "replay"). */
+    void replayModeChanged(gridlock::core::mpi::MpiReplayMode mode);
+
 public slots:
     /**
      * @brief Handles a newly detected MPI deadlock condition alert.
@@ -153,6 +158,12 @@ public slots:
 
     /** @brief Updates the RMA & Persistent/Partitioned Request Audit sub-view with the latest report. */
     void updateRmaReport(const gridlock::core::mpi::MpiRmaAuditReport& report);
+
+    /** @brief Returns the currently selected deterministic wildcard replay mode. */
+    gridlock::core::mpi::MpiReplayMode replayMode() const noexcept;
+
+    /** @brief Programmatically sets the deterministic wildcard replay mode selector without re-emitting. */
+    void setReplayMode(gridlock::core::mpi::MpiReplayMode mode);
 
     /** @brief Activates the embedded OpenMP Inspector sub-page. */
     void showOpenMpInspector();
@@ -249,6 +260,9 @@ private:
 
     /// Filter input box in the 26px control strip.
     QLineEdit* m_filterEdit = nullptr;
+
+    /// Compact deterministic wildcard record/replay mode selector.
+    QComboBox* m_replayModeCombo = nullptr;
 
     /// Structured 6-column rank wait-state table inside the Deadlock Analyzer tab.
     QTableWidget* m_rankWaitTable = nullptr;

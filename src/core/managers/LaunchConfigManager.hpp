@@ -36,6 +36,8 @@ struct LaunchConfiguration {
   QString mpiArgs;
   /// @brief Preloads `libgridlock_pmpi.so` for MPI message-queue inspection when true.
   bool enablePmpiQueueSidecar = false;
+  /// @brief Deterministic MPI wildcard record/replay mode (`"off"`, `"record"`, `"replay"`).
+  QString mpiReplayMode = QStringLiteral("off");
   /// @brief Active build profile (`Debug`, `Release`, `RelWithDebInfo`, or `Sanitizers`).
   QString buildProfile = QStringLiteral("Debug");
 

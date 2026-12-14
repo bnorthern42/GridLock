@@ -127,6 +127,7 @@ struct ProjectSettings {
   int mpiRanks = 0;                          ///< Workspace-scoped MPI rank count override (0 = debugger default).
   QString mpiArgs;                           ///< Workspace-scoped mpirun extra flags override.
   bool enablePmpiQueueSidecar = false;       ///< Preload libgridlock_pmpi.so for MPI queue & request inspection.
+  QString mpiReplayMode = QStringLiteral("off");  ///< Deterministic MPI wildcard replay mode ("off", "record", "replay").
   QString buildProfile = QStringLiteral("Debug"); ///< Active build profile (`Debug`, `Release`, `RelWithDebInfo`, `Sanitizers`).
   QString buildDirectory;                    ///< Optional custom build directory override (relative to workspace or absolute).
   std::vector<std::string> watchExpressions; ///< Persisted watch expressions evaluated on stops.

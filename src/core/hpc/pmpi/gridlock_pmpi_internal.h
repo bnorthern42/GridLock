@@ -30,5 +30,13 @@ uint32_t gridlock_pmpi_capture_preview_bytes(const void* buf, int count, MPI_Dat
 void gridlock_pmpi_reset_comm_coll_seq_locked(uint64_t comm_handle);
 void gridlock_pmpi_on_request_completed_locked(gridlock_pmpi_rank_shm_t* shm, uint64_t req_ptr);
 void gridlock_pmpi_on_finalize_rma_locked(gridlock_pmpi_rank_shm_t* shm);
+void gridlock_pmpi_complete_request_ptr(uint64_t req_ptr);
+void gridlock_pmpi_replay_init(void);
+void gridlock_pmpi_replay_finalize(void);
+int gridlock_pmpi_replay_is_active(void);
+void gridlock_pmpi_replay_before_recv(int* io_source, int* io_tag, int is_nonblocking);
+void gridlock_pmpi_replay_after_recv(int orig_source, int orig_tag, const MPI_Status* status,
+                                     int is_nonblocking);
+int gridlock_pmpi_replay_test(MPI_Request* request, int* flag, MPI_Status* status);
 
 #endif /* GRIDLOCK_PMPI_INTERNAL_H */

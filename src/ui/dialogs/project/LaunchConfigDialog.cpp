@@ -168,6 +168,21 @@ LaunchConfigDialog::LaunchConfigDialog(const QString& workspacePath, QWidget* pa
          "Active Sends, and open/overwritten/orphaned MPI_Request handles in POSIX shared memory."));
   form->addRow(tr("MPI Queue Sidecar:"), m_pmpiSidecarCheck);
 
+  m_replayModeCombo = new QComboBox(rightPane);
+  m_replayModeCombo->setObjectName(QStringLiteral("launchConfigReplayModeCombo"));
+  m_replayModeCombo->addItem(tr("Off"), QStringLiteral("off"));
+  m_replayModeCombo->addItem(tr("Record Wildcards (.gridlock/mpi_replay_rank_*.bin)"), QStringLiteral("record"));
+  m_replayModeCombo->addItem(tr("Deterministic Replay"), QStringLiteral("replay"));
+  m_replayModeCombo->setToolTip(
+      tr("Records or replays resolved MPI_ANY_SOURCE, MPI_ANY_TAG, MPI_Test, MPI_Waitany, and MPI_Waitsome outcomes "
+         "using local .gridlock/mpi_replay_rank_<r>.bin traces (auto-enables PMPI sidecar when active)."));
+  form->addRow(tr("Wildcard Replay:"), m_replayModeCombo);
+  connect(m_replayModeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
+    if (!m_loadingForm && idx > 0 && m_pmpiSidecarCheck && !m_pmpiSidecarCheck->isChecked()) {
+      m_pmpiSidecarCheck->setChecked(true);
+    }
+  });
+
   m_buildProfileCombo = new QComboBox(rightPane);
   m_buildProfileCombo->setObjectName(QStringLiteral("launchConfigBuildProfileCombo"));
   m_buildProfileCombo->addItems(
@@ -255,6 +270,10 @@ void LaunchConfigDialog::loadCurrentSelectionToForm() {
   m_ranksSpin->setValue((std::max)(1, cfg.mpiRanks));
   m_mpiArgsEdit->setText(cfg.mpiArgs);
   if (m_pmpiSidecarCheck) m_pmpiSidecarCheck->setChecked(cfg.enablePmpiQueueSidecar);
+  if (m_replayModeCombo) {
+    const int rIdx = m_replayModeCombo->findData(cfg.mpiReplayMode.trimmed().toLower());
+    m_replayModeCombo->setCurrentIndex(rIdx >= 0 ? rIdx : 0);
+  }
   const int pIdx = m_buildProfileCombo->findText(cfg.buildProfile, Qt::MatchFixedString);
   m_buildProfileCombo->setCurrentIndex(pIdx >= 0 ? pIdx : 0);
   m_envEditor->setEnvironmentMap(cfg.environmentMap);
@@ -272,6 +291,10 @@ void LaunchConfigDialog::commitFormToSelected() {
   cfg.mpiRanks = m_ranksSpin->value();
   cfg.mpiArgs = m_mpiArgsEdit->text().trimmed();
   cfg.enablePmpiQueueSidecar = m_pmpiSidecarCheck ? m_pmpiSidecarCheck->isChecked() : false;
+  cfg.mpiReplayMode = m_replayModeCombo ? m_replayModeCombo->currentData().toString() : QStringLiteral("off");
+  if (cfg.mpiReplayMode != QLatin1String("off")) {
+    cfg.enablePmpiQueueSidecar = true;
+  }
   cfg.buildProfile = m_buildProfileCombo->currentText();
   cfg.environmentMap = m_envEditor->environmentMap();
 }

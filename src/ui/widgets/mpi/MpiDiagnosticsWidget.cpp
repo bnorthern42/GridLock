@@ -6,6 +6,7 @@
 #include "MpiDiagnosticsWidget.hpp"
 #include "../../../core/hpc/analysis/DeadlockAnalyzer.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
+#include "../../../core/mpi/MpiDeterministicReplay.hpp"
 #include "CollectiveAlignmentWidget.hpp"
 #include "MpiMessageQueueWidget.hpp"
 #include "MpiNetworkLogWidget.hpp"
@@ -93,6 +94,20 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
     m_statusBadge->setObjectName(QStringLiteral("mpiDeadlockStatusBadge"));
     statusRow->addWidget(m_statusBadge);
     statusRow->addStretch(1);
+
+    m_replayModeCombo = new QComboBox(statusRowWidget);
+    m_replayModeCombo->setObjectName(QStringLiteral("mpiReplayModeCombo"));
+    m_replayModeCombo->setFocusPolicy(Qt::StrongFocus);
+    m_replayModeCombo->addItem(tr("Replay: Off"), static_cast<int>(gridlock::core::mpi::MpiReplayMode::Off));
+    m_replayModeCombo->addItem(tr("Replay: Record"), static_cast<int>(gridlock::core::mpi::MpiReplayMode::Record));
+    m_replayModeCombo->addItem(tr("Replay: Enforce"), static_cast<int>(gridlock::core::mpi::MpiReplayMode::Replay));
+    m_replayModeCombo->setToolTip(
+        tr("Record or deterministically replay MPI_ANY_SOURCE / MPI_ANY_TAG / MPI_Test / MPI_Waitany / MPI_Waitsome "
+           "outcomes via local .gridlock/mpi_replay_rank_<r>.bin traces"));
+    statusRow->addWidget(m_replayModeCombo);
+    connect(m_replayModeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
+        emit replayModeChanged(replayMode());
+    });
 
     m_filterEdit = new QLineEdit(statusRowWidget);
     m_filterEdit->setObjectName(QStringLiteral("mpiDiagnosticsFilterEdit"));
@@ -306,6 +321,18 @@ MpiDiagnosticsWidget::DiagnosticsSubView MpiDiagnosticsWidget::activeSubView() c
 
 void MpiDiagnosticsWidget::updateRmaReport(const gridlock::core::mpi::MpiRmaAuditReport& report) {
     if (m_rmaAuditWidget) m_rmaAuditWidget->updateReport(report);
+}
+
+gridlock::core::mpi::MpiReplayMode MpiDiagnosticsWidget::replayMode() const noexcept {
+    if (!m_replayModeCombo) return gridlock::core::mpi::MpiReplayMode::Off;
+    return static_cast<gridlock::core::mpi::MpiReplayMode>(m_replayModeCombo->currentData().toInt());
+}
+
+void MpiDiagnosticsWidget::setReplayMode(gridlock::core::mpi::MpiReplayMode mode) {
+    if (!m_replayModeCombo) return;
+    const QSignalBlocker blocker(m_replayModeCombo);
+    const int idx = m_replayModeCombo->findData(static_cast<int>(mode));
+    m_replayModeCombo->setCurrentIndex(idx >= 0 ? idx : 0);
 }
 
 void MpiDiagnosticsWidget::showOpenMpInspector() {

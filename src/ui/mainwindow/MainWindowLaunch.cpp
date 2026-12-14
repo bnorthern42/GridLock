@@ -23,6 +23,7 @@
 
 #include "../../core/hpc/analysis/DeadlockAnalyzer.hpp"
 #include "../../core/hpc/analysis/MpiQueueAnalyzer.hpp"
+#include "../../core/mpi/MpiDeterministicReplay.hpp"
 #include "../../core/hpc/dap/DapCoordinator.hpp"
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../core/hpc/gdb/MpiLauncherCommandBuilder.hpp"
@@ -252,12 +253,19 @@ bool MainWindow::runTargetWithoutDebuggerWorkflow() {
     const auto envMap = gridlock::core::LaunchConfigManager::parseEnvironmentLines(
         QString::fromStdString(ps.environmentVariables));
     for (auto it = envMap.constBegin(); it != envMap.constEnd(); ++it) env.insert(it.key(), it.value());
-    if (ps.enablePmpiQueueSidecar) {
+    const auto replayMode = gridlock::core::mpi::MpiDeterministicReplay::modeFromString(ps.mpiReplayMode);
+    const bool needPmpi = ps.enablePmpiQueueSidecar || replayMode != gridlock::core::mpi::MpiReplayMode::Off;
+    if (needPmpi) {
         const QString pmpiSo = gridlock::core::MpiQueueAnalyzer::resolvePmpiLibraryPath();
         if (!pmpiSo.isEmpty()) {
             const QString prevPreload = env.value(QStringLiteral("LD_PRELOAD")).trimmed();
             env.insert(QStringLiteral("LD_PRELOAD"),
                        prevPreload.isEmpty() ? pmpiSo : (prevPreload + QLatin1Char(':') + pmpiSo));
+        }
+        const auto replayEnv = gridlock::core::mpi::MpiDeterministicReplay::buildPmpiEnvironment(
+            replayMode, gridlock::core::ConfigManager::instance().workspacePath());
+        for (auto it = replayEnv.constBegin(); it != replayEnv.constEnd(); ++it) {
+            env.insert(it.key(), it.value());
         }
     }
     proc->setProcessEnvironment(env);
@@ -521,6 +529,22 @@ void MainWindow::bindMpiQueueRoutes() {
                     if (!self || self->m_isShuttingDown || self->m_isClosing) return;
                     self->setFocusedRank(rank);
                     if (!file.isEmpty() && line > 0) (void)self->openFileAtLine(file, line);
+                });
+    }
+    if (m_mpiDiagnosticsWidget) {
+        const auto curPs = gridlock::core::ConfigManager::instance().loadProjectSettings();
+        m_mpiDiagnosticsWidget->setReplayMode(
+            gridlock::core::mpi::MpiDeterministicReplay::modeFromString(curPs.mpiReplayMode));
+        QObject::disconnect(m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::replayModeChanged, this, nullptr);
+        connect(m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::replayModeChanged, this,
+                [self](gridlock::core::mpi::MpiReplayMode mode) {
+                    if (!self || self->m_isShuttingDown || self->m_isClosing) return;
+                    auto ps = gridlock::core::ConfigManager::instance().loadProjectSettings();
+                    ps.mpiReplayMode = gridlock::core::mpi::MpiDeterministicReplay::modeToString(mode);
+                    if (mode != gridlock::core::mpi::MpiReplayMode::Off) {
+                        ps.enablePmpiQueueSidecar = true;
+                    }
+                    gridlock::core::ConfigManager::instance().saveProjectSettings(ps);
                 });
     }
     if (m_deadlockAnalyzer) {

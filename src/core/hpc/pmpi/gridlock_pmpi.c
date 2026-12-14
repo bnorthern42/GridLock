@@ -398,7 +398,7 @@ static void complete_slot_index(int slot_idx) {
   gridlock_pmpi_unlock();
 }
 
-static void complete_request_ptr(uint64_t req_ptr) {
+void gridlock_pmpi_complete_request_ptr(uint64_t req_ptr) {
   gridlock_pmpi_rank_shm_t* shm = gridlock_pmpi_get_shm();
   if (!shm || req_ptr == 0u) return;
   gridlock_pmpi_lock();
@@ -419,6 +419,7 @@ int MPI_Init(int* argc, char*** argv) {
   const int rc = PMPI_Init(argc, argv);
   if (rc == MPI_SUCCESS) {
     gridlock_pmpi_init_shm_once();
+    gridlock_pmpi_replay_init();
     record_comm_create(MPI_COMM_WORLD, MPI_COMM_NULL, GRIDLOCK_PMPI_COMM_WORLD, -1, 0, 0, NULL, NULL);
   }
   return rc;
@@ -428,6 +429,7 @@ int MPI_Init_thread(int* argc, char*** argv, int required, int* provided) {
   const int rc = PMPI_Init_thread(argc, argv, required, provided);
   if (rc == MPI_SUCCESS) {
     gridlock_pmpi_init_shm_once();
+    gridlock_pmpi_replay_init();
     record_comm_create(MPI_COMM_WORLD, MPI_COMM_NULL, GRIDLOCK_PMPI_COMM_WORLD, -1, 0, 0, NULL, NULL);
   }
   return rc;
@@ -505,10 +507,13 @@ int MPI_Isend(const void* buf, int count, MPI_Datatype datatype, int dest, int t
 int MPI_Irecv(void* buf, int count, MPI_Datatype datatype, int source, int tag,
               MPI_Comm comm, MPI_Request* request) {
   void* ret_addr = __builtin_extract_return_addr(__builtin_return_address(0));
+  int eff_source = source;
+  int eff_tag = tag;
+  gridlock_pmpi_replay_before_recv(&eff_source, &eff_tag, 1);
   const uint64_t bytes = gridlock_pmpi_compute_payload_bytes(count, datatype);
-  const int slot = record_slot_begin(GRIDLOCK_PMPI_OP_IRECV, source, tag, bytes,
+  const int slot = record_slot_begin(GRIDLOCK_PMPI_OP_IRECV, eff_source, eff_tag, bytes,
                                      buf, count, datatype, comm, (uint64_t)(uintptr_t)request, ret_addr);
-  const int rc = PMPI_Irecv(buf, count, datatype, source, tag, comm, request);
+  const int rc = PMPI_Irecv(buf, count, datatype, eff_source, eff_tag, comm, request);
   if (rc != MPI_SUCCESS) complete_slot_index(slot);
   return rc;
 }
@@ -527,10 +532,18 @@ int MPI_Send(const void* buf, int count, MPI_Datatype datatype, int dest, int ta
 int MPI_Recv(void* buf, int count, MPI_Datatype datatype, int source, int tag,
              MPI_Comm comm, MPI_Status* status) {
   void* ret_addr = __builtin_extract_return_addr(__builtin_return_address(0));
+  int eff_source = source;
+  int eff_tag = tag;
+  gridlock_pmpi_replay_before_recv(&eff_source, &eff_tag, 0);
   const uint64_t bytes = gridlock_pmpi_compute_payload_bytes(count, datatype);
-  const int slot = record_slot_begin(GRIDLOCK_PMPI_OP_RECV, source, tag, bytes,
+  const int slot = record_slot_begin(GRIDLOCK_PMPI_OP_RECV, eff_source, eff_tag, bytes,
                                      buf, count, datatype, comm, 0u, ret_addr);
-  const int rc = PMPI_Recv(buf, count, datatype, source, tag, comm, status);
+  MPI_Status local_st;
+  MPI_Status* use_st = (status == MPI_STATUS_IGNORE || !status) ? &local_st : status;
+  const int rc = PMPI_Recv(buf, count, datatype, eff_source, eff_tag, comm, use_st);
+  if (rc == MPI_SUCCESS) {
+    gridlock_pmpi_replay_after_recv(source, tag, use_st, 0);
+  }
   complete_slot_index(slot);
   return rc;
 }
@@ -538,7 +551,7 @@ int MPI_Recv(void* buf, int count, MPI_Datatype datatype, int source, int tag,
 int MPI_Wait(MPI_Request* request, MPI_Status* status) {
   const uint64_t req_ptr = (uint64_t)(uintptr_t)request;
   const int rc = PMPI_Wait(request, status);
-  if (rc == MPI_SUCCESS) complete_request_ptr(req_ptr);
+  if (rc == MPI_SUCCESS) gridlock_pmpi_complete_request_ptr(req_ptr);
   return rc;
 }
 
@@ -546,7 +559,7 @@ int MPI_Waitall(int count, MPI_Request array_of_requests[], MPI_Status array_of_
   const int rc = PMPI_Waitall(count, array_of_requests, array_of_statuses);
   if (rc == MPI_SUCCESS && array_of_requests && count > 0) {
     for (int i = 0; i < count; ++i) {
-      complete_request_ptr((uint64_t)(uintptr_t)&array_of_requests[i]);
+      gridlock_pmpi_complete_request_ptr((uint64_t)(uintptr_t)&array_of_requests[i]);
     }
   }
   return rc;
@@ -554,8 +567,8 @@ int MPI_Waitall(int count, MPI_Request array_of_requests[], MPI_Status array_of_
 
 int MPI_Test(MPI_Request* request, int* flag, MPI_Status* status) {
   const uint64_t req_ptr = (uint64_t)(uintptr_t)request;
-  const int rc = PMPI_Test(request, flag, status);
-  if (rc == MPI_SUCCESS && flag && *flag != 0) complete_request_ptr(req_ptr);
+  const int rc = gridlock_pmpi_replay_test(request, flag, status);
+  if (rc == MPI_SUCCESS && flag && *flag != 0) gridlock_pmpi_complete_request_ptr(req_ptr);
   return rc;
 }
 
@@ -576,6 +589,7 @@ int MPI_Finalize(void) {
     __atomic_fetch_add(&shm->seq, 1u, __ATOMIC_RELEASE);
     gridlock_pmpi_unlock();
   }
+  gridlock_pmpi_replay_finalize();
   return PMPI_Finalize();
 }
 
