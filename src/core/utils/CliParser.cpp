@@ -14,28 +14,64 @@
 
 #include <QCoreApplication>
 #include <QFileInfo>
+#include <QProcess>
 
 #include "../Version.hpp"
 #include "../managers/SessionManager.hpp"
+#include "../mpi/MpiLimits.hpp"
 
 namespace gridlock {
 namespace core {
 namespace utils {
 
 namespace {
+bool hasBatchFlagBeforeSeparator(const QStringList& args) {
+    for (int i = 1; i < args.size(); ++i) {
+        const QString& a = args[i];
+        if (a == QLatin1String("--")) break;
+        if (a == QLatin1String("--batch")) return true;
+        if (a == QLatin1String("--args")) return false;
+    }
+    return false;
+}
+
 void preprocessCliArgs(const QStringList& args, QStringList* outBefore,
-                       QStringList* outAfter, bool* outHadSeparator) {
+                       QStringList* outAfter, bool* outHadSeparator,
+                       QString* outBatchArgsRaw, bool* outHasBatchArgs) {
     outBefore->clear();
     outAfter->clear();
     *outHadSeparator = false;
+    outBatchArgsRaw->clear();
+    *outHasBatchArgs = false;
     if (args.isEmpty()) return;
+    const bool batchMode = hasBatchFlagBeforeSeparator(args);
     outBefore->append(args.first());
     for (int i = 1; i < args.size(); ++i) {
         const QString& a = args[i];
-        if (a == QLatin1String("--") || a == QLatin1String("--args")) {
+        if (a == QLatin1String("--")) {
             *outAfter = args.mid(i + 1);
             *outHadSeparator = true;
             return;
+        }
+        if (a == QLatin1String("--args")) {
+            if (batchMode) {
+                if (i + 1 < args.size()) {
+                    *outBatchArgsRaw = args[++i];
+                    *outHasBatchArgs = true;
+                    continue;
+                }
+                // Let QCommandLineParser report missing value for --args.
+                outBefore->append(a);
+                continue;
+            }
+            *outAfter = args.mid(i + 1);
+            *outHadSeparator = true;
+            return;
+        }
+        if (a.startsWith(QLatin1String("--args="))) {
+            *outBatchArgsRaw = a.mid(7);
+            *outHasBatchArgs = true;
+            continue;
         }
         if (a == QLatin1String("-np")) {
             outBefore->append(QStringLiteral("--ranks"));
@@ -66,6 +102,14 @@ CliParser::CliParser()
     , m_coreOption("core", "Load a readable core dump file for post-mortem inspection.", "file")
     , m_sessionOption("session", "Load a named session snapshot from .gridlock/sessions/<name>.toml.", "name")
     , m_configDirOption("config-dir", "Use an isolated configuration directory instead of ~/.config/gridlock.", "path")
+    , m_batchOption("batch", "Run non-interactive headless batch verification and emit a SARIF, JUnit XML, or JSON report.")
+    , m_targetOption("target", "Target executable binary path for --batch verification.", "bin")
+    , m_argsValueOption("args", "Target inferior command-line arguments string (when used with --batch).", "args")
+    , m_timeoutOption("timeout", "Batch execution timeout in seconds (1..86400; default: 30).", "sec")
+    , m_pipelineOption("pipeline", "EventPoint TOML preset file for --batch execution.", "eventpoints.toml")
+    , m_checksOption("checks", "Comma-separated batch check list (deadlock,mpi,openmp,fp,leaks).", "list")
+    , m_formatOption("format", "Batch report output format (sarif, junit, json; default: json).", "fmt")
+    , m_outputOption("output", "Write batch report to <path> instead of stdout.", "path")
 {
     // Configure the CLI help banner with the current semantic version string.
     m_parser.setApplicationDescription(
@@ -93,6 +137,14 @@ CliParser::CliParser()
     m_parser.addOption(m_coreOption);
     m_parser.addOption(m_sessionOption);
     m_parser.addOption(m_configDirOption);
+    m_parser.addOption(m_batchOption);
+    m_parser.addOption(m_targetOption);
+    m_parser.addOption(m_argsValueOption);
+    m_parser.addOption(m_timeoutOption);
+    m_parser.addOption(m_pipelineOption);
+    m_parser.addOption(m_checksOption);
+    m_parser.addOption(m_formatOption);
+    m_parser.addOption(m_outputOption);
 }
 
 bool CliParser::isValidRemoteEndpoint(const QString& endpoint) {
@@ -119,29 +171,62 @@ bool CliParser::isValidRemoteEndpoint(const QString& endpoint) {
 }
 
 /** @brief Synchronizes and validates `m_options` after `m_parser.parse()` or `m_parser.process()`. */
-bool CliParser::syncAndValidateOptions(const QStringList& explicitProgramArgs, bool hadArgSeparator) {
+bool CliParser::syncAndValidateOptions(const QStringList& explicitProgramArgs,
+                                       bool hadArgSeparator,
+                                       const QString& batchArgsRaw,
+                                       bool hasBatchArgs) {
     m_options = CliOptions{};
     const QStringList posArgs = m_parser.positionalArguments();
     m_options.targetPath = posArgs.isEmpty() ? QString() : posArgs.first();
-    m_options.programArgs = hadArgSeparator ? explicitProgramArgs
-                                            : (posArgs.size() > 1 ? posArgs.mid(1) : QStringList{});
+    QStringList parsedArgs;
+    if (hasBatchArgs) {
+        parsedArgs = batchArgsRaw.trimmed().isEmpty() ? QStringList{} : QProcess::splitCommand(batchArgsRaw);
+    } else if (m_parser.isSet(m_argsValueOption)) {
+        const QString v = m_parser.value(m_argsValueOption);
+        parsedArgs = v.trimmed().isEmpty() ? QStringList{} : QProcess::splitCommand(v);
+    }
+    if (hadArgSeparator) {
+        parsedArgs.append(explicitProgramArgs);
+    } else if (!hasBatchArgs && !m_parser.isSet(m_argsValueOption) && posArgs.size() > 1) {
+        parsedArgs = posArgs.mid(1);
+    }
+    m_options.programArgs = parsedArgs;
     m_options.tutorialMode = isTutorialMode();
     m_options.uiShowcase = isUiShowcase();
     m_options.testMode = isTestMode();
     m_options.verbose = isVerbose();
+    m_options.batchMode = isBatchMode();
     m_options.headless = isHeadless();
     m_options.snapshotPath = snapshotFilePath();
     m_options.verifyPluginPath = verifyPluginPath();
     m_options.exportMiTracePath = exportMiTracePath();
 
+    if (m_parser.isSet(m_targetOption)) {
+        const QString flagTarget = m_parser.value(m_targetOption).trimmed();
+        if (flagTarget.isEmpty()) {
+            m_options.errorMessage = QStringLiteral("Invalid --target path (must not be empty).");
+            return false;
+        }
+        if (!m_options.targetPath.isEmpty() && m_options.targetPath != flagTarget) {
+            m_options.errorMessage = QStringLiteral("Conflicting target paths provided via positional argument and --target.");
+            return false;
+        }
+        m_options.targetPath = flagTarget;
+    }
+
     if (m_parser.isSet(m_ranksOption)) {
         bool ok = false;
         const int n = m_parser.value(m_ranksOption).trimmed().toInt(&ok);
-        if (!ok || n < 1 || n > 4096) {
-            m_options.errorMessage = QStringLiteral("Invalid --ranks / -np value (expected integer 1..4096).");
+        const int maxRanks = m_options.batchMode ? gridlock::core::mpi::kMaxMpiRanks : 4096;
+        if (!ok || n < 1 || n > maxRanks) {
+            m_options.errorMessage = m_options.batchMode
+                ? QStringLiteral("Invalid --ranks / -np value for --batch mode (expected integer 1..256).")
+                : QStringLiteral("Invalid --ranks / -np value (expected integer 1..4096).");
             return false;
         }
         m_options.ranks = n;
+    } else if (m_options.batchMode) {
+        m_options.ranks = 1;
     }
     if (m_parser.isSet(m_attachOption)) {
         bool ok = false;
@@ -185,6 +270,71 @@ bool CliParser::syncAndValidateOptions(const QStringList& explicitProgramArgs, b
         }
         m_options.configDir = QFileInfo(rawCfg).absoluteFilePath();
     }
+    if (m_parser.isSet(m_timeoutOption)) {
+        bool ok = false;
+        const int sec = m_parser.value(m_timeoutOption).trimmed().toInt(&ok);
+        if (!ok || sec < 1 || sec > 86400) {
+            m_options.errorMessage = QStringLiteral("Invalid --timeout value (expected integer seconds 1..86400).");
+            return false;
+        }
+        m_options.timeoutSeconds = sec;
+    }
+    if (m_parser.isSet(m_pipelineOption)) {
+        const QString rawPipe = m_parser.value(m_pipelineOption).trimmed();
+        if (rawPipe.isEmpty()) {
+            m_options.errorMessage = QStringLiteral("Invalid --pipeline path (must not be empty).");
+            return false;
+        }
+        m_options.pipelinePath = QFileInfo(rawPipe).absoluteFilePath();
+    }
+    static const QStringList kDefaultChecks = {
+        QStringLiteral("deadlock"), QStringLiteral("mpi"),
+        QStringLiteral("openmp"), QStringLiteral("fp"), QStringLiteral("leaks")};
+    if (m_parser.isSet(m_checksOption)) {
+        const QString rawChecks = m_parser.value(m_checksOption).trimmed();
+        if (rawChecks.isEmpty()) {
+            m_options.errorMessage = QStringLiteral("Invalid --checks list (must not be empty).");
+            return false;
+        }
+        QStringList parsedChecks;
+        for (const QString& part : rawChecks.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const QString tok = part.trimmed().toLower();
+            if (tok == QLatin1String("all")) {
+                for (const QString& dc : kDefaultChecks) {
+                    if (!parsedChecks.contains(dc)) parsedChecks.append(dc);
+                }
+                continue;
+            }
+            if (!kDefaultChecks.contains(tok)) {
+                m_options.errorMessage = QStringLiteral("Unknown --checks entry '%1' (expected deadlock,mpi,openmp,fp,leaks).").arg(tok);
+                return false;
+            }
+            if (!parsedChecks.contains(tok)) parsedChecks.append(tok);
+        }
+        if (parsedChecks.isEmpty()) {
+            m_options.errorMessage = QStringLiteral("Invalid --checks list (no valid check specified).");
+            return false;
+        }
+        m_options.checks = parsedChecks;
+    } else if (m_options.batchMode) {
+        m_options.checks = kDefaultChecks;
+    }
+    if (m_parser.isSet(m_formatOption)) {
+        const QString fmt = m_parser.value(m_formatOption).trimmed().toLower();
+        if (fmt != QLatin1String("sarif") && fmt != QLatin1String("junit") && fmt != QLatin1String("json")) {
+            m_options.errorMessage = QStringLiteral("Invalid --format '%1' (expected sarif, junit, or json).").arg(fmt);
+            return false;
+        }
+        m_options.reportFormat = fmt;
+    }
+    if (m_parser.isSet(m_outputOption)) {
+        const QString rawOut = m_parser.value(m_outputOption).trimmed();
+        if (rawOut.isEmpty()) {
+            m_options.errorMessage = QStringLiteral("Invalid --output path (must not be empty).");
+            return false;
+        }
+        m_options.outputPath = rawOut;
+    }
     return true;
 }
 
@@ -194,13 +344,15 @@ bool CliParser::syncAndValidateOptions(const QStringList& explicitProgramArgs, b
 bool CliParser::parse(const QStringList& args) {
     QStringList beforeSep, afterSep;
     bool hadSep = false;
-    preprocessCliArgs(args, &beforeSep, &afterSep, &hadSep);
+    QString batchArgsRaw;
+    bool hasBatchArgs = false;
+    preprocessCliArgs(args, &beforeSep, &afterSep, &hadSep, &batchArgsRaw, &hasBatchArgs);
     if (!m_parser.parse(beforeSep)) {
         m_options = CliOptions{};
         m_options.errorMessage = m_parser.errorText();
         return false;
     }
-    return syncAndValidateOptions(afterSep, hadSep);
+    return syncAndValidateOptions(afterSep, hadSep, batchArgsRaw, hasBatchArgs);
 }
 
 /**
@@ -209,9 +361,11 @@ bool CliParser::parse(const QStringList& args) {
 void CliParser::process(const QCoreApplication& app) {
     QStringList beforeSep, afterSep;
     bool hadSep = false;
-    preprocessCliArgs(app.arguments(), &beforeSep, &afterSep, &hadSep);
+    QString batchArgsRaw;
+    bool hasBatchArgs = false;
+    preprocessCliArgs(app.arguments(), &beforeSep, &afterSep, &hadSep, &batchArgsRaw, &hasBatchArgs);
     m_parser.process(beforeSep);
-    if (!syncAndValidateOptions(afterSep, hadSep)) {
+    if (!syncAndValidateOptions(afterSep, hadSep, batchArgsRaw, hasBatchArgs)) {
         std::fprintf(stderr, "gridlock: %s\n", m_options.errorMessage.toUtf8().constData());
         std::exit(1);
     }
@@ -229,9 +383,11 @@ bool CliParser::isVerbose() const { return m_parser.isSet(m_verboseOption); }
 /** @brief Returns `true` if `--headless`, `--snapshot`, or `--verify-plugin` was passed. */
 bool CliParser::isUiShowcase() const { return m_parser.isSet(m_uiShowcaseOption); }
 
+bool CliParser::isBatchMode() const { return m_parser.isSet(m_batchOption); }
+
 bool CliParser::isHeadless() const {
     return m_parser.isSet(m_headlessOption) || m_parser.isSet(m_snapshotOption) ||
-           m_parser.isSet(m_verifyPluginOption);
+           m_parser.isSet(m_verifyPluginOption) || m_parser.isSet(m_batchOption);
 }
 
 /** @brief Returns the output PNG path passed to `--snapshot <file>`. */
@@ -252,7 +408,8 @@ bool CliParser::shouldUseOffscreenPlatform(int argc, char* argv[]) {
         if (!argv[i]) continue;
         const QString arg = QString::fromLocal8Bit(argv[i]);
         if (arg == QLatin1String("--") || arg == QLatin1String("--args")) break;
-        if (arg == QLatin1String("--headless") || arg == QLatin1String("--snapshot") ||
+        if (arg == QLatin1String("--headless") || arg == QLatin1String("--batch") ||
+            arg == QLatin1String("--snapshot") ||
             arg.startsWith(QLatin1String("--snapshot=")) || arg == QLatin1String("--verify-plugin") ||
             arg.startsWith(QLatin1String("--verify-plugin="))) {
             return true;

@@ -342,9 +342,12 @@ hpc_src_files = [
   'src/core/models/AssemblyVariableProvider.cpp',
   'src/core/models/VariableTreeModel.cpp',
   'src/core/models/VariableTreeModelOmp.cpp',
+  'src/cli/BatchReportExporter.cpp',
+  'src/cli/BatchRunner.cpp',
 ]
 
 hpc_moc_headers = [
+  'src/cli/BatchRunner.hpp',
   'src/core/hpc/IBackendCoordinator.hpp',
   'src/core/hpc/HpcBackend.hpp',
   'src/core/hpc/gdb/GdbRankCoordinator.hpp',
@@ -647,7 +650,7 @@ install_headers(
   subdir : 'gridlock',
 )
 
-executable('gridlock',
+gridlock_exe = executable('gridlock',
   app_src_files,
   app_moc_files,
   compiled_resources,
@@ -942,6 +945,20 @@ gridlock_cliparser_tests = executable('gridlock_cliparser_tests', ['tests/core/t
   qt6.compile_moc(sources : 'tests/core/test_cliparser.cpp', dependencies : qt6_dep),
   dependencies : [gridlock_plugins_dep, qt6_test_dep], build_by_default : false)
 test('cliparser_tests', gridlock_cliparser_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_batch_mode_tests = executable('gridlock_batch_mode_tests',
+  ['tests/core/test_batch_mode.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_batch_mode.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  cpp_args : ['-DGRIDLOCK_BIN_PATH="' + gridlock_exe.full_path() + '"'],
+  dependencies : [gridlock_hpc_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('batch_mode_tests', gridlock_batch_mode_tests,
+  depends : [gridlock_exe],
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
 
 gridlock_project_scaffolder_tests = executable('gridlock_project_scaffolder_tests', ['tests/core/test_project_scaffolder.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_project_scaffolder.cpp', dependencies : qt6_dep),

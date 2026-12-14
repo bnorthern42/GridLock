@@ -38,6 +38,8 @@
 
 #include "QtAdvancedStylesheet.h"
 #include "automation/GridLockAutomationRunner.hpp"
+#include "cli/BatchReportExporter.hpp"
+#include "cli/BatchRunner.hpp"
 #include "core/Version.hpp"
 #include "core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "core/managers/ConfigManager.hpp"
@@ -217,7 +219,7 @@ int main(int argc, char* argv[]) {
 
   // Fail fast with non-zero exit code when an explicit positional target does not exist or is an invalid/non-exec binary.
   const QString rawCliTarget = parser.targetPath().trimmed();
-  if (!rawCliTarget.isEmpty()) {
+  if (!rawCliTarget.isEmpty() && !parser.isBatchMode()) {
     const QFileInfo tInfo(rawCliTarget);
     if (!tInfo.exists()) {
       fprintf(stderr, "gridlock: target does not exist: %s\n", rawCliTarget.toUtf8().constData());
@@ -235,6 +237,20 @@ int main(int argc, char* argv[]) {
 
   g_isVerbose = parser.isVerbose();
   qInstallMessageHandler(gridlockMessageHandler);
+
+  if (parser.isBatchMode()) {
+    const auto batchCfg = gridlock::cli::BatchRunner::configFromCliOptions(parser.options());
+    gridlock::cli::BatchRunner runner;
+    const gridlock::cli::BatchReport report = runner.run(batchCfg);
+    QString exportErr;
+    if (!gridlock::cli::BatchReportExporter::writeToFileOrStdout(
+            report, batchCfg.format, batchCfg.outputPath, &exportErr)) {
+      fprintf(stderr, "gridlock: failed to write batch report: %s\n",
+              exportErr.toUtf8().constData());
+      return report.exitCode != 0 ? report.exitCode : 1;
+    }
+    return report.exitCode;
+  }
 
   // Initialize the global workstation stylesheet and dark slate palette via ThemeManager.
   gridlock::core::managers::ThemeManager::instance().initialize();
