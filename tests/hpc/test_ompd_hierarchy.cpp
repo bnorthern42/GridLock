@@ -4,14 +4,13 @@
  *        chain -> generating/scheduling `task` handles), multi-scope ICV queries, and nested fallback/JSON teams.
  */
 
-#include <cstring>
-#include <unordered_map>
-
-#include <QtTest/QtTest>
-
 #include "../../src/core/hpc/openmp/LibgompFallbackInspector.hpp"
 #include "../../src/core/hpc/openmp/OmpdInspector.hpp"
 #include "../../src/core/models/VariableTreeModel.hpp"
+
+#include <QtTest/QtTest>
+
+#include <cstring>
 
 namespace {
 
@@ -466,7 +465,7 @@ private slots:
         QHash<QString, QString> firstValueByKey;
         for (const auto& icv : snap.icvs) {
             observedIcvNames.insert(icv.name);
-            const QString key = QStringLiteral("%1:%2").arg(OmpdInspector::icvScopeName(icv.scope), icv.name);
+            const QString key = QStringLiteral("%1:%2").arg(OmpdInspector::icvScopeName(icv.scope)).arg(icv.name);
             if (!firstValueByKey.contains(key)) firstValueByKey.insert(key, icv.value);
         }
         for (const QString& req : OmpdInspector::trackedIcvNames()) {

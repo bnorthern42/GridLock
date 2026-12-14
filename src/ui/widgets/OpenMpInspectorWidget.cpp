@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <utility>
 
 #include <QAbstractItemView>
 #include <QBrush>
@@ -299,10 +300,10 @@ void OpenMpInspectorWidget::populateTeamTreeItem(QTreeWidgetItem* parentItem,
                                .arg(th.osTid)
                                .arg(th.debuggerThreadId));
         const QString badge = gridlock::core::hpc::OmpdInspector::barrierBadgeText(th.barrierState);
-        thItem->setText(2, th.barrierLabel.isEmpty() ? badge : QStringLiteral("%1: %2").arg(badge, th.barrierLabel));
+        thItem->setText(2, th.barrierLabel.isEmpty() ? badge : QStringLiteral("%1: %2").arg(badge).arg(th.barrierLabel));
         const QString base = th.sourceFile.isEmpty() ? QString() : QFileInfo(th.sourceFile).fileName();
         thItem->setText(3, (!base.isEmpty() && th.sourceLine > 0)
-                               ? QStringLiteral("%1:%2").arg(base, QString::number(th.sourceLine))
+                               ? QStringLiteral("%1:%2").arg(base).arg(th.sourceLine)
                                : base);
         thItem->setData(0, kItemKindRole, KindThread);
         thItem->setData(0, kThreadIdRole, th.debuggerThreadId);
@@ -333,11 +334,11 @@ void OpenMpInspectorWidget::populateIcvTable() {
     const auto& tm = gridlock::core::ThemeManager::instance();
     const auto pal = tm.paletteForTheme(tm.activeThemeId());
     const QColor globalFg(pal.accentHex);
-    const QColor parallelFg(pal.isDark ? QStringLiteral("#4ec9b0") : QStringLiteral("#1a7f37"));
-    const QColor taskFg(pal.isDark ? QStringLiteral("#f59e0b") : QStringLiteral("#b45309"));
-    const QColor threadFg(pal.isDark ? QStringLiteral("#60a5fa") : QStringLiteral("#1d4ed8"));
+    const QColor parallelFg(pal.successHex);
+    const QColor taskFg(pal.warningHex);
+    const QColor threadFg(pal.infoHex);
 
-    for (const auto& icv : m_snapshot.icvs) {
+    for (const auto& icv : std::as_const(m_snapshot.icvs)) {
         if (filterData >= 0 && static_cast<int>(icv.scope) != filterData) continue;
         const int row = m_icvTable->rowCount();
         m_icvTable->insertRow(row);
@@ -370,9 +371,9 @@ void OpenMpInspectorWidget::displaySnapshot(const gridlock::core::hpc::OmpdSnaps
     const auto& tm = gridlock::core::ThemeManager::instance();
     const auto pal = tm.paletteForTheme(tm.activeThemeId());
     const QColor normalFg(pal.textHex);
-    const QColor activeFg(pal.isDark ? QStringLiteral("#4ec9b0") : QStringLiteral("#1a7f37"));
-    const QColor warnFg(pal.isDark ? QStringLiteral("#f59e0b") : QStringLiteral("#b45309"));
-    const QColor alertFg(pal.isDark ? QStringLiteral("#f44747") : QStringLiteral("#b91c1c"));
+    const QColor activeFg(pal.successHex);
+    const QColor warnFg(pal.warningHex);
+    const QColor alertFg(pal.errorHex);
 
     const bool hasActiveOpenMp = snapshot.hasOpenmpRuntime || !snapshot.regions.isEmpty() || !snapshot.tasks.isEmpty();
     const int threadTotal = snapshot.totalOmpThreads();
@@ -498,7 +499,7 @@ void OpenMpInspectorWidget::onSyncTeamClicked() {
     if (m_regionTree && m_regionTree->currentItem()) {
         targetTeamId = m_regionTree->currentItem()->data(0, kTeamIdRole).toULongLong();
     }
-    for (const auto& reg : m_snapshot.regions) {
+    for (const auto& reg : std::as_const(m_snapshot.regions)) {
         for (const auto& team : reg.teams) {
             const gridlock::core::hpc::OmpTeamInfo* found =
                 (targetTeamId != 0ULL) ? team.findTeamById(targetTeamId) : &team;
@@ -515,7 +516,10 @@ void OpenMpInspectorWidget::reloadStyle() {
     const auto pal = gridlock::core::ThemeManager::activePalette();
     const QFont uiF = gridlock::core::ThemeManager::uiFont();
     const QFont codeF = gridlock::core::ThemeManager::codeFont();
-    const int ctrlH = (std::max)(22, QFontMetrics(uiF).height() + 6);
+    const QFontMetrics uiFm(uiF);
+    const QFontMetrics codeFm(codeF);
+    const int ctrlH = (std::max)(22, uiFm.height() + 6);
+    const int minSectionW = (std::max)(56, uiFm.horizontalAdvance(QStringLiteral("Scope")) + 20);
     const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
     const QString codeStack = gridlock::core::ThemeManager::codeFontCssStack();
     const QString uiPt = QString::number(uiF.pointSizeF(), 'g', 4);
@@ -525,8 +529,21 @@ void OpenMpInspectorWidget::reloadStyle() {
     if (m_focusThreadBtn) m_focusThreadBtn->setMinimumHeight(ctrlH);
     if (m_syncTeamBtn) m_syncTeamBtn->setMinimumHeight(ctrlH);
     if (m_icvScopeFilter) m_icvScopeFilter->setMinimumHeight(ctrlH);
-    if (m_icvTable && m_icvTable->verticalHeader()) {
-        m_icvTable->verticalHeader()->setDefaultSectionSize(ctrlH);
+    if (m_taskTree && m_taskTree->header()) {
+        m_taskTree->header()->setMinimumSectionSize(minSectionW);
+        m_taskTree->setColumnWidth(1, (std::max)(120, codeFm.horizontalAdvance(QStringLiteral("executing (OMP #0)")) + 18));
+        m_taskTree->setColumnWidth(2, (std::max)(120, codeFm.horizontalAdvance(QStringLiteral("9 creator frame(s)")) + 18));
+    }
+    if (m_icvTable) {
+        if (m_icvTable->verticalHeader()) {
+            m_icvTable->verticalHeader()->setDefaultSectionSize(ctrlH);
+        }
+        if (m_icvTable->horizontalHeader()) {
+            m_icvTable->horizontalHeader()->setMinimumSectionSize(minSectionW);
+        }
+        m_icvTable->setColumnWidth(0, (std::max)(74, codeFm.horizontalAdvance(QStringLiteral("Parallel")) + 24));
+        m_icvTable->setColumnWidth(1, (std::max)(148, codeFm.horizontalAdvance(QStringLiteral("max-active-levels-var")) + 22));
+        m_icvTable->setColumnWidth(2, (std::max)(92, codeFm.horizontalAdvance(QStringLiteral("{0:4},{4:4}")) + 22));
     }
 
     setStyleSheet(QStringLiteral(

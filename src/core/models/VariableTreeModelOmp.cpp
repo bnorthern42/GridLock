@@ -12,6 +12,20 @@
 
 namespace gridlock {
 
+namespace {
+
+constexpr qsizetype kMaxTrackedVarobjs = 4096;
+
+void recordCreatedVarobj(QStringList& created, const QString& varobj) {
+    if (varobj.isEmpty() || created.contains(varobj)) return;
+    if (created.size() >= kMaxTrackedVarobjs) {
+        created.removeFirst();
+    }
+    created.append(varobj);
+}
+
+}  // namespace
+
 QString VariableTreeModel::ompSharingTag(const QModelIndex& index) const {
     if (!index.isValid()) return QString();
     const VariableNode* node = getNode(index);
@@ -154,25 +168,44 @@ bool VariableTreeModel::tryUnpackInlineOmpVarobj(const QString& varobjName,
     const auto inlineMembers = LibgompFallbackInspector::parseInlineStructMembers(symbolName, type, value);
     if (inlineMembers.isEmpty()) return false;
 
-    m_createdVarobjs.append(varobjName);
+    recordCreatedVarobj(m_createdVarobjs, varobjName);
+    QSet<QString> existingNames;
     int insertPos = static_cast<int>(m_rootNode->children.size());
     for (size_t i = 0; i < m_rootNode->children.size(); ++i) {
-        if (m_rootNode->children[i] && m_rootNode->children[i]->isSynthetic) {
-            insertPos = static_cast<int>(i);
-            break;
+        if (m_rootNode->children[i]) {
+            existingNames.insert(m_rootNode->children[i]->name);
+            if (insertPos == static_cast<int>(m_rootNode->children.size()) && m_rootNode->children[i]->isSynthetic) {
+                insertPos = static_cast<int>(i);
+            }
         }
     }
-    beginInsertRows(QModelIndex(), insertPos, insertPos + inlineMembers.size() - 1);
-    for (int i = 0; i < inlineMembers.size(); ++i) {
-        const auto& m = inlineMembers.at(i);
+
+    std::vector<std::unique_ptr<VariableNode>> toInsert;
+    toInsert.reserve(static_cast<size_t>(inlineMembers.size()));
+    for (const auto& m : inlineMembers) {
+        if (m.name.isEmpty() || existingNames.contains(m.name)) continue;
+        existingNames.insert(m.name);
         auto child = std::make_unique<VariableNode>(
             m.name, m.type, m.value, QString(), m.numChildren, 0, m_rootNode.get());
         child->watchExpression = m.watchExpression;
         child->ompSharingTag = LibgompFallbackInspector::sharingKindTag(m.sharing);
-        m_rootNode->children.insert(m_rootNode->children.begin() + insertPos + i, std::move(child));
+        if (isCompositeVariable(child.get()) && child->numChildren == 0) {
+            child->numChildren = 1;
+        }
+        applyVisualizerToNode(child.get());
+        toInsert.push_back(std::move(child));
     }
-    m_rootNode->numChildren = static_cast<int>(m_rootNode->children.size());
-    endInsertRows();
+
+    if (!toInsert.empty()) {
+        const int lastRow = insertPos + static_cast<int>(toInsert.size()) - 1;
+        beginInsertRows(QModelIndex(), insertPos, lastRow);
+        for (size_t i = 0; i < toInsert.size(); ++i) {
+            m_rootNode->children.insert(m_rootNode->children.begin() + insertPos + static_cast<ptrdiff_t>(i),
+                                        std::move(toInsert[i]));
+        }
+        m_rootNode->numChildren = static_cast<int>(m_rootNode->children.size());
+        endInsertRows();
+    }
     tagRemainingOpenMpFrameLocals();
     return true;
 }
@@ -227,8 +260,24 @@ bool VariableTreeModel::promoteOutlinedStructChildrenToTopLevel(
 
     m_pendingChildFetches.remove(containerNode);
     unregisterSubtreeDescendants(containerNode);
+    QSet<QString> purgedVarobjs;
     if (!containerNode->varobjName.isEmpty()) {
-        m_varobjToNode.remove(containerNode->varobjName);
+        purgedVarobjs.insert(containerNode->varobjName);
+    }
+    for (auto it = m_varobjToNode.begin(); it != m_varobjToNode.end();) {
+        if (it.value() == containerNode || purgedVarobjs.contains(it.key())) {
+            purgedVarobjs.insert(it.key());
+            it = m_varobjToNode.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (auto it = m_evalTokenToVarobj.begin(); it != m_evalTokenToVarobj.end();) {
+        if (purgedVarobjs.contains(it.value())) {
+            it = m_evalTokenToVarobj.erase(it);
+        } else {
+            ++it;
+        }
     }
 
     beginRemoveRows(QModelIndex(), containerRow, containerRow);
@@ -268,7 +317,7 @@ bool VariableTreeModel::promoteOutlinedStructChildrenToTopLevel(
             VariableNode* raw = toInsert[i].get();
             if (!raw->varobjName.isEmpty()) {
                 m_varobjToNode[raw->varobjName] = raw;
-                m_createdVarobjs.append(raw->varobjName);
+                recordCreatedVarobj(m_createdVarobjs, raw->varobjName);
             }
             m_rootNode->children.insert(m_rootNode->children.begin() + firstRow + static_cast<ptrdiff_t>(i),
                                         std::move(toInsert[i]));

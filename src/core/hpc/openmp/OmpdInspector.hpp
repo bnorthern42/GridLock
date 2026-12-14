@@ -222,7 +222,7 @@ struct OmpdTargetContext {
     /// @brief Optional symbol lookup map for resolving task/parallel entry addresses.
     QHash<uint64_t, QString> symbolNameByAddress;
     /// @brief Optional OMPD host callbacks table passed to `ompd_initialize` when `useCallbacks` is true.
-    ompd_callbacks_t callbacks{};
+    ompd_callbacks_t callbacks = {};
     /// @brief When true, calls `ompd_initialize` with `callbacks` before `ompd_process_initialize`.
     bool useCallbacks = false;
 };

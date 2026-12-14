@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <utility>
 
 #include <QFileInfo>
 #include <QRegularExpression>
@@ -36,15 +37,15 @@ bool extractNestedBraceBlock(const QString& text, const QString& fieldName, QStr
     int depth = 0;
     bool inStr = false;
     for (int i = openPos; i < text.size(); ++i) {
-        const QChar c = text.at(i);
-        if (c == QLatin1Char('"') && (i == 0 || text.at(i - 1) != QLatin1Char('\\'))) {
+        const char16_t c = text.at(i).unicode();
+        if (c == u'"' && (i == 0 || text.at(i - 1).unicode() != u'\\')) {
             inStr = !inStr;
             continue;
         }
         if (inStr) continue;
-        if (c == QLatin1Char('{')) {
+        if (c == u'{') {
             ++depth;
-        } else if (c == QLatin1Char('}')) {
+        } else if (c == u'}') {
             --depth;
             if (depth == 0) {
                 *outBlock = text.mid(openPos, i - openPos + 1);
@@ -539,7 +540,7 @@ OmpdSnapshot LibgompFallbackInspector::buildSnapshot(const GompProbeSnapshot& pr
         OmpTeamInfo node = teamById.value(teamId);
         QVector<uint64_t> cids = childrenByParent.value(teamId);
         std::sort(cids.begin(), cids.end());
-        for (uint64_t cid : cids) {
+        for (uint64_t cid : std::as_const(cids)) {
             node.nestedTeams.append(assemble(cid));
         }
         return node;
@@ -547,7 +548,7 @@ OmpdSnapshot LibgompFallbackInspector::buildSnapshot(const GompProbeSnapshot& pr
 
     std::sort(rootIds.begin(), rootIds.end());
     uint64_t nextRegId = 1;
-    for (uint64_t rid : rootIds) {
+    for (uint64_t rid : std::as_const(rootIds)) {
         OmpTeamInfo rootTeam = assemble(rid);
         OmpParallelRegion reg;
         reg.regionId = nextRegId++;
@@ -641,17 +642,17 @@ QVector<UnpackedOmpVariable> LibgompFallbackInspector::parseInlineStructMembers(
     bool inStr = false;
     int segStart = 0;
     for (int i = 0; i < body.size(); ++i) {
-        const QChar c = body.at(i);
-        if (c == QLatin1Char('"') && (i == 0 || body.at(i - 1) != QLatin1Char('\\'))) {
+        const char16_t c = body.at(i).unicode();
+        if (c == u'"' && (i == 0 || body.at(i - 1).unicode() != u'\\')) {
             inStr = !inStr;
             continue;
         }
         if (inStr) continue;
-        if (c == QLatin1Char('{')) ++braceDepth;
-        else if (c == QLatin1Char('}')) --braceDepth;
-        else if (c == QLatin1Char('(')) ++parenDepth;
-        else if (c == QLatin1Char(')')) --parenDepth;
-        else if (c == QLatin1Char(',') && braceDepth == 0 && parenDepth == 0) {
+        if (c == u'{') ++braceDepth;
+        else if (c == u'}') --braceDepth;
+        else if (c == u'(') ++parenDepth;
+        else if (c == u')') --parenDepth;
+        else if (c == u',' && braceDepth == 0 && parenDepth == 0) {
             entries.append(body.mid(segStart, i - segStart).trimmed());
             segStart = i + 1;
         }
@@ -660,7 +661,7 @@ QVector<UnpackedOmpVariable> LibgompFallbackInspector::parseInlineStructMembers(
         entries.append(body.mid(segStart).trimmed());
     }
 
-    for (const QString& entry : entries) {
+    for (const QString& entry : std::as_const(entries)) {
         const int eqIdx = entry.indexOf(QLatin1Char('='));
         if (eqIdx <= 0) continue;
         const QString fName = entry.left(eqIdx).trimmed();

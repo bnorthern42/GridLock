@@ -192,9 +192,10 @@ void CallStackDockWidget::setupUi() {
   connect(m_collapseOmpCheck, &QCheckBox::toggled, this, &CallStackDockWidget::setCollapseOpenMpRuntimeFrames);
   auto onMergedActivate = [this](QTreeWidgetItem* item, int) {
     if (!item) return;
+    const QString file = item->data(0, Qt::UserRole + 2).toString();
+    if (file == QLatin1String("<openmp-runtime>")) return;
     const int repRank = item->data(0, Qt::UserRole).toInt();
     const int frameLvl = item->data(0, Qt::UserRole + 1).toInt();
-    const QString file = item->data(0, Qt::UserRole + 2).toString();
     const int line = item->data(0, Qt::UserRole + 3).toInt();
     const quint64 addr = item->data(0, Qt::UserRole + 4).toULongLong();
     emit mergedFrameActivated(repRank, frameLvl, file, line, addr);
@@ -354,7 +355,7 @@ void CallStackDockWidget::refreshActiveRowHighlight() {
   const QSignalBlocker blocker(m_table);
   int selectedRow = -1;
   // Decorate the active caller frame with a `▶` glyph and bold typography, and italicize folded OMP markers.
-  const QColor mutedFg(pal.disabledTextHex);
+  const QColor mutedFg(pal.mutedTextHex);
   for (int row = 0; row < m_frames.size() && row < m_table->rowCount(); ++row) {
     const StackFrameEntry& f = m_frames.at(row);
     const bool isOmpFoldMarker = (f.file == QLatin1String("<openmp-runtime>"));
@@ -426,9 +427,13 @@ QMenu* CallStackDockWidget::createContextMenuForRow(int row, QWidget* menuParent
                               .arg(entry.function.isEmpty() ? QStringLiteral("??") : entry.function,
                                    entry.file.isEmpty() ? QStringLiteral("<unknown>") : entry.file)
                               .arg(entry.line);
+  const bool isOmpFoldMarker = (entry.file == QLatin1String("<openmp-runtime>"));
   QAction* copyAct = menu->addAction(tr("Copy Frame Summary"), this,
                                      [summary]() { QApplication::clipboard()->setText(summary); });
   copyAct->setObjectName(QStringLiteral("callStackCopyFrameAction"));
+  if (isOmpFoldMarker) {
+    return menu;
+  }
   QAction* forceRetAct = menu->addAction(tr("Force Early Return..."), this,
                                          [this, level = entry.level]() { emit forceEarlyReturnRequested(level); });
   forceRetAct->setObjectName(QStringLiteral("callStackForceEarlyReturnAction"));
@@ -629,8 +634,9 @@ void CallStackDockWidget::rebuildMergedTree() {
   const auto& tm = gridlock::core::ThemeManager::instance();
   const auto pal = tm.paletteForTheme(tm.activeThemeId());
   const QColor normalFg(pal.textHex);
-  const QColor divergedFg(pal.isDark ? QStringLiteral("#f59e0b") : QStringLiteral("#b45309"));
-  const QColor fullFg(pal.isDark ? QStringLiteral("#4ec9b0") : QStringLiteral("#1a7f37"));
+  const QColor mutedFg(pal.mutedTextHex);
+  const QColor divergedFg(pal.warningHex);
+  const QColor fullFg(pal.successHex);
 
   auto formatRankBadge = [](const QString& rankRanges, int count, int total) -> QString {
     if (count == 1) {
@@ -643,6 +649,7 @@ void CallStackDockWidget::rebuildMergedTree() {
       [&](const std::shared_ptr<gridlock::core::hpc::ParallelStackNode>& node, QTreeWidgetItem* parentItem) {
         for (const auto& ch : node->children) {
           auto* item = parentItem ? new QTreeWidgetItem(parentItem) : new QTreeWidgetItem(m_mergedTree);
+          const bool isOmpFoldMarker = (ch->file == QLatin1String("<openmp-runtime>"));
           const QString baseFile = ch->file.isEmpty() ? QString() : QFileInfo(ch->file).fileName();
           const QString locText = (!baseFile.isEmpty() && ch->line > 0)
                                       ? QStringLiteral("%1:%2").arg(baseFile).arg(ch->line)
@@ -650,7 +657,9 @@ void CallStackDockWidget::rebuildMergedTree() {
           const QString rankList = ch->formattedRankRanges();
           const QString ratioText = formatRankBadge(rankList, ch->ranks.size(), totalRanks);
           const QString tip = QStringLiteral("%1 (%2)\nRanks: %3 (%4 of %5)")
-                                  .arg(ch->function, locText, rankList)
+                                  .arg(ch->function)
+                                  .arg(locText)
+                                  .arg(rankList)
                                   .arg(ch->ranks.size())
                                   .arg(totalRanks);
 
@@ -659,9 +668,15 @@ void CallStackDockWidget::rebuildMergedTree() {
           item->setText(2, locText);
           for (int c = 0; c < 3; ++c) {
             item->setToolTip(c, tip);
-            item->setForeground(c, c == 1 ? (ch->isDiverged(totalRanks) ? divergedFg : fullFg) : normalFg);
+            item->setForeground(
+                c, isOmpFoldMarker ? mutedFg : (c == 1 ? (ch->isDiverged(totalRanks) ? divergedFg : fullFg) : normalFg));
+            if (isOmpFoldMarker) {
+              QFont mf = item->font(c);
+              mf.setItalic(true);
+              item->setFont(c, mf);
+            }
           }
-          if (ch->isDiverged(totalRanks)) {
+          if (!isOmpFoldMarker && ch->isDiverged(totalRanks)) {
             QFont f = item->font(0);
             f.setBold(true);
             item->setFont(0, f);

@@ -356,11 +356,11 @@ void TestMainWindowUI::testOpenMpNestedHierarchyAndIcvTable() {
 
     regTree->setCurrentItem(team20);
     focusBtn->click();
-    QCOMPARE(focusSpy.count(), 1);
+    QCOMPARE(focusSpy.size(), 1);
     QCOMPARE(focusSpy.takeFirst().at(0).toInt(), 2);
 
     syncBtn->click();
-    QCOMPARE(syncSpy.count(), 1);
+    QCOMPARE(syncSpy.size(), 1);
     const auto syncArgs = syncSpy.takeFirst();
     QCOMPARE(syncArgs.at(0).toULongLong(), 20ULL);
     const auto syncedTids = syncArgs.at(1).value<QVector<int>>();
@@ -573,7 +573,7 @@ void TestMainWindowUI::testLibgompFallbackUnpackedVarsAndHideOmp() {
              qPrintable(tbl->item(1, 1)->text()));
     // Clicking the folded runtime summary row must not emit a bogus source jump.
     csDock.selectFrameRow(1);
-    QCOMPARE(frameSpy.count(), 0);
+    QCOMPARE(frameSpy.size(), 0);
 
     // Merged Parallel Stack mode also respects Hide OMP.
     csDock.setMergedMode(true);

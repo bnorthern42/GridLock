@@ -10,7 +10,9 @@
 
 #include "VariableTreeModel.hpp"
 
+#include <algorithm>
 #include <functional>
+#include <utility>
 
 #include <QColor>
 #include <QFont>
@@ -137,7 +139,7 @@ QVariant VariableTreeModel::data(const QModelIndex& index, int role) const {
             if (role == Qt::DisplayRole && !node->ompSharingTag.isEmpty()) {
                 return node->type.isEmpty()
                            ? QStringLiteral("[%1]").arg(node->ompSharingTag)
-                           : QStringLiteral("%1 [%2]").arg(node->type, node->ompSharingTag);
+                           : QStringLiteral("%1 [%2]").arg(node->type).arg(node->ompSharingTag);
             }
             return node->type;
         }
@@ -574,7 +576,7 @@ void VariableTreeModel::onLocalsUpdated(int rankId, int parentVarRef, const QJso
         m_rootNode->numChildren = static_cast<int>(m_rootNode->children.size());
         endResetModel();
         if (m_coordinator) {
-            for (int ref : lazyOmpVarRefs) {
+            for (int ref : std::as_const(lazyOmpVarRefs)) {
                 m_coordinator->requestVariablesForReference(rankId, ref);
             }
         }
@@ -771,6 +773,9 @@ void VariableTreeModel::onVariableObjectCreated(int rankId,
         }
     }
     if (targetNode) {
+        if (!targetNode->varobjName.isEmpty() && targetNode->varobjName != varobjName) {
+            m_varobjToNode.remove(targetNode->varobjName);
+        }
         targetNode->varobjName = varobjName;
         targetNode->numChildren = (std::max)(targetNode->numChildren, numChildren);
         if (!type.isEmpty() && (targetNode->type.isEmpty() || targetNode->type == QLatin1String("compound"))) {

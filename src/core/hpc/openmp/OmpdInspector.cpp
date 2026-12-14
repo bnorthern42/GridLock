@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <functional>
+#include <utility>
 
 #include <QFile>
 #include <QFileInfo>
@@ -564,7 +565,7 @@ OmpdSnapshot OmpdInspector::inspectFromDebuggerThreads(
         QVector<uint64_t> enclosingIds;
         for (int lvl = 0; lvl < innerToOuter.size(); ++lvl) {
             pathKey = pathKey.isEmpty() ? innerToOuter[lvl].name
-                                        : QStringLiteral("%1>%2").arg(pathKey, innerToOuter[lvl].name);
+                                        : QStringLiteral("%1>%2").arg(pathKey).arg(innerToOuter[lvl].name);
             if (!teamsByPathKey.contains(pathKey)) {
                 OmpTeamInfo created;
                 created.teamId = nextTeamId++;
@@ -614,7 +615,7 @@ OmpdSnapshot OmpdInspector::inspectFromDebuggerThreads(
     QHash<uint64_t, OmpTeamInfo> teamById;
     QHash<uint64_t, QVector<uint64_t>> childrenByParent;
     QVector<uint64_t> rootIds;
-    for (const QString& key : teamInsertionOrder) {
+    for (const QString& key : std::as_const(teamInsertionOrder)) {
         const OmpTeamInfo& t = teamsByPathKey[key];
         teamById.insert(t.teamId, t);
         if (t.parentTeamId == 0ULL) {
@@ -628,7 +629,7 @@ OmpdSnapshot OmpdInspector::inspectFromDebuggerThreads(
         OmpTeamInfo node = teamById.value(tid);
         QVector<uint64_t> cids = childrenByParent.value(tid);
         std::sort(cids.begin(), cids.end());
-        for (uint64_t cid : cids) {
+        for (uint64_t cid : std::as_const(cids)) {
             node.nestedTeams.append(assembleTree(cid));
         }
         return node;
@@ -636,7 +637,7 @@ OmpdSnapshot OmpdInspector::inspectFromDebuggerThreads(
 
     std::sort(rootIds.begin(), rootIds.end());
     uint64_t nextRegId = 1;
-    for (uint64_t rootId : rootIds) {
+    for (uint64_t rootId : std::as_const(rootIds)) {
         OmpTeamInfo rootTeam = assembleTree(rootId);
         OmpParallelRegion reg;
         reg.regionId = nextRegId++;
@@ -671,11 +672,16 @@ OmpdSnapshot OmpdInspector::parseStructuredOmpdJson(const QByteArray& jsonUtf8, 
     parseIcvArray(root.value(QStringLiteral("icvs")).toArray(), OmpIcvScope::Global, 0,
                   QStringLiteral("Global"), nullptr, &snap.icvs);
 
+    uint64_t nextFallbackTeamId = 1;
     std::function<OmpTeamInfo(const QJsonObject&, const QString&, const QString&, uint64_t, int)> parseTeamObj =
         [&](const QJsonObject& to, const QString& defaultName, const QString& defaultLoc,
             uint64_t inheritedParentId, int defaultLevel) -> OmpTeamInfo {
         OmpTeamInfo team;
-        team.teamId = static_cast<uint64_t>(to.value(QStringLiteral("team_id")).toInteger(1));
+        const QJsonValue idVal = to.value(QStringLiteral("team_id"));
+        team.teamId = (idVal.isDouble() && idVal.toInteger(0) > 0)
+                          ? static_cast<uint64_t>(idVal.toInteger())
+                          : nextFallbackTeamId++;
+        if (team.teamId >= nextFallbackTeamId) nextFallbackTeamId = team.teamId + 1;
         team.parentTeamId = static_cast<uint64_t>(
             to.value(QStringLiteral("parent_team_id")).toInteger(static_cast<qint64>(inheritedParentId)));
         team.parallelLevel = to.value(QStringLiteral("parallel_level")).toInt(defaultLevel);
@@ -685,7 +691,8 @@ OmpdSnapshot OmpdInspector::parseStructuredOmpdJson(const QByteArray& jsonUtf8, 
                       QStringLiteral("Team #%1 (Level %2)").arg(team.teamId).arg(team.parallelLevel),
                       &team.icvs, &snap.icvs);
 
-        for (const QJsonValue& thv : to.value(QStringLiteral("threads")).toArray()) {
+        const QJsonArray threadsArr = to.value(QStringLiteral("threads")).toArray();
+        for (const QJsonValue& thv : threadsArr) {
             const QJsonObject tho = thv.toObject();
             OmpThreadInfo th;
             th.debuggerThreadId = tho.value(QStringLiteral("debugger_tid")).toInt(1);
@@ -708,14 +715,16 @@ OmpdSnapshot OmpdInspector::parseStructuredOmpdJson(const QByteArray& jsonUtf8, 
             team.threads.append(std::move(th));
         }
 
-        for (const QJsonValue& ntv : to.value(QStringLiteral("nested_teams")).toArray()) {
+        const QJsonArray nestedArr = to.value(QStringLiteral("nested_teams")).toArray();
+        for (const QJsonValue& ntv : nestedArr) {
             team.nestedTeams.append(
                 parseTeamObj(ntv.toObject(), team.regionName, team.sourceLocation, team.teamId, team.parallelLevel + 1));
         }
         return team;
     };
 
-    for (const QJsonValue& rv : root.value(QStringLiteral("regions")).toArray()) {
+    const QJsonArray regionsArr = root.value(QStringLiteral("regions")).toArray();
+    for (const QJsonValue& rv : regionsArr) {
         const QJsonObject ro = rv.toObject();
         OmpParallelRegion reg;
         reg.regionId = static_cast<uint64_t>(ro.value(QStringLiteral("id")).toInteger(1));
@@ -723,20 +732,25 @@ OmpdSnapshot OmpdInspector::parseStructuredOmpdJson(const QByteArray& jsonUtf8, 
         reg.location = ro.value(QStringLiteral("location")).toString();
 
         QVector<OmpTeamInfo> parsedTeams;
-        for (const QJsonValue& tv : ro.value(QStringLiteral("teams")).toArray()) {
+        const QJsonArray teamsArr = ro.value(QStringLiteral("teams")).toArray();
+        for (const QJsonValue& tv : teamsArr) {
             parsedTeams.append(parseTeamObj(tv.toObject(), reg.name, reg.location, 0, 1));
         }
 
-        // Attach flat teams carrying `parent_team_id` into their parent's `nestedTeams`.
+        // Attach flat teams carrying `parent_team_id` into their parent's `nestedTeams`,
+        // guarding against duplicate IDs or cyclic parent references in untrusted JSON.
         QHash<uint64_t, OmpTeamInfo> byId;
         QVector<uint64_t> order;
-        for (const auto& t : parsedTeams) {
+        for (OmpTeamInfo& t : parsedTeams) {
+            while (byId.contains(t.teamId)) {
+                t.teamId = nextFallbackTeamId++;
+            }
             byId.insert(t.teamId, t);
             order.append(t.teamId);
         }
         QHash<uint64_t, QVector<uint64_t>> flatChildren;
         QVector<uint64_t> topIds;
-        for (uint64_t tid : order) {
+        for (uint64_t tid : std::as_const(order)) {
             const uint64_t pid = byId[tid].parentTeamId;
             if (pid != 0ULL && byId.contains(pid) && pid != tid) {
                 flatChildren[pid].append(tid);
@@ -744,20 +758,28 @@ OmpdSnapshot OmpdInspector::parseStructuredOmpdJson(const QByteArray& jsonUtf8, 
                 topIds.append(tid);
             }
         }
+        QSet<uint64_t> visited;
         std::function<OmpTeamInfo(uint64_t)> linkFlat = [&](uint64_t tid) -> OmpTeamInfo {
+            visited.insert(tid);
             OmpTeamInfo node = byId.value(tid);
-            for (uint64_t cid : flatChildren.value(tid)) {
-                node.nestedTeams.append(linkFlat(cid));
+            const QVector<uint64_t> children = flatChildren.value(tid);
+            for (uint64_t cid : children) {
+                if (!visited.contains(cid)) node.nestedTeams.append(linkFlat(cid));
             }
             return node;
         };
-        for (uint64_t topId : topIds) {
-            reg.teams.append(linkFlat(topId));
+        for (uint64_t topId : std::as_const(topIds)) {
+            if (!visited.contains(topId)) reg.teams.append(linkFlat(topId));
+        }
+        // Surface any cyclic flat teams rather than silently dropping them.
+        for (uint64_t tid : std::as_const(order)) {
+            if (!visited.contains(tid)) reg.teams.append(linkFlat(tid));
         }
         snap.regions.append(std::move(reg));
     }
 
-    for (const QJsonValue& tkv : root.value(QStringLiteral("tasks")).toArray()) {
+    const QJsonArray tasksArr = root.value(QStringLiteral("tasks")).toArray();
+    for (const QJsonValue& tkv : tasksArr) {
         const QJsonObject tko = tkv.toObject();
         OmpTaskInfo task;
         task.taskId = static_cast<uint64_t>(tko.value(QStringLiteral("task_id")).toInteger(0));
@@ -777,7 +799,8 @@ OmpdSnapshot OmpdInspector::parseStructuredOmpdJson(const QByteArray& jsonUtf8, 
         parseIcvArray(tko.value(QStringLiteral("icvs")).toArray(), OmpIcvScope::Task, task.taskId,
                       QStringLiteral("Task #%1 (%2)").arg(task.taskId).arg(task.label),
                       &task.icvs, &snap.icvs);
-        for (const QJsonValue& fv : tko.value(QStringLiteral("creation_backtrace")).toArray()) {
+        const QJsonArray btArr = tko.value(QStringLiteral("creation_backtrace")).toArray();
+        for (const QJsonValue& fv : btArr) {
             const QJsonObject fo = fv.toObject();
             task.creationBacktrace.append(OmpTaskFrame{
                 fo.value(QStringLiteral("function")).toString(),

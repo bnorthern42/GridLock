@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <functional>
+#include <utility>
 
 #include <QFileInfo>
 #include <QRegularExpression>
@@ -140,11 +141,13 @@ bool queryIcvFromHandle(const OmpdFunctionTable& abi,
 
 bool queryWordIcvByName(const OmpdFunctionTable& abi,
                         void* handle,
+                        OmpIcvScope expectedScope,
                         const QVector<EnumeratedIcv>& catalog,
                         const QStringList& candidateNames,
                         ompd_word_t* outValue) {
     if (!handle || !abi.get_icv_from_scope || !outValue) return false;
     for (const EnumeratedIcv& desc : catalog) {
+        if (desc.uiScope != expectedScope) continue;
         if (!candidateNames.contains(desc.name, Qt::CaseInsensitive)) continue;
         ompd_word_t val = 0;
         if (abi.get_icv_from_scope(handle, desc.rawScope, desc.id, &val) == ompd_rc_ok) {
@@ -269,7 +272,7 @@ int OmpTeamInfo::totalBarrierWaitingCount() const {
 int OmpTeamInfo::maxNestingDepth() const {
     int depth = parallelLevel;
     for (const auto& child : nestedTeams) {
-        depth = std::max(depth, child.maxNestingDepth());
+        depth = (std::max)(depth, child.maxNestingDepth());
     }
     return depth;
 }
@@ -286,7 +289,7 @@ int OmpdSnapshot::maxParallelDepth() const {
     int depth = 0;
     for (const auto& reg : regions) {
         for (const auto& team : reg.teams) {
-            depth = std::max(depth, team.maxNestingDepth());
+            depth = (std::max)(depth, team.maxNestingDepth());
         }
     }
     return depth;
@@ -341,6 +344,15 @@ OmpIcvScope OmpdInspector::parseIcvScope(const QString& text) {
 }
 
 OmpdSnapshot OmpdInspector::inspectFromOmpdAddressSpace(const OmpdTargetContext& ctx) const {
+    if (!hasFullOmpdTraversal()) {
+        OmpdSnapshot fallbackSnap = inspectFromDebuggerThreads(ctx.threads, ctx.perThreadStacks, false, {});
+        if (fallbackSnap.hasOpenmpRuntime) {
+            fallbackSnap.statusMessage =
+                QStringLiteral("OMPD handle traversal unavailable; using stack heuristics");
+        }
+        return fallbackSnap;
+    }
+
     OmpdSnapshot snap;
     const OmpdFunctionTable& abi = ompdAbi();
     snap.ompdLibraryLoaded = isOmpdLibraryAvailable();
@@ -348,11 +360,7 @@ OmpdSnapshot OmpdInspector::inspectFromOmpdAddressSpace(const OmpdTargetContext&
     snap.backendMode = snap.ompdLibraryLoaded ? QStringLiteral("libompd") : QStringLiteral("gdb-fallback");
     snap.libraryPath = loadedLibraryPath();
 
-    if (!hasFullOmpdTraversal()) {
-        snap.statusMessage = QStringLiteral("OMPD handle traversal unavailable; falling back to stack heuristics");
-        return inspectFromDebuggerThreads(ctx.threads, ctx.perThreadStacks, false, {});
-    }
-
+    bool initializedOmpd = false;
     if (ctx.useCallbacks && abi.initialize) {
         const ompd_word_t reqVer = (snap.ompdApiVersion > 0)
                                        ? static_cast<ompd_word_t>(snap.ompdApiVersion)
@@ -362,7 +370,11 @@ OmpdSnapshot OmpdInspector::inspectFromOmpdAddressSpace(const OmpdTargetContext&
             snap.statusMessage = QStringLiteral("ompd_initialize failed (rc=%1)").arg(static_cast<int>(initRc));
             return snap;
         }
+        initializedOmpd = true;
     }
+    const auto finalizeOmpdGuard = qScopeGuard([&]() {
+        if (initializedOmpd && abi.finalize) (void)abi.finalize();
+    });
 
     ompd_address_space_handle_t* aspace = nullptr;
     const ompd_rc_t procRc = abi.process_initialize(ctx.addressSpaceContext, &aspace);
@@ -410,7 +422,7 @@ OmpdSnapshot OmpdInspector::inspectFromOmpdAddressSpace(const OmpdTargetContext&
                                          QVector<OmpIcvEntry>* entityBucket) {
         if (!handle || !abi.hasIcvQuerySymbols()) return;
         QSet<QString> seenAtEntity;
-        for (const EnumeratedIcv& desc : trackedIcvs) {
+        for (const EnumeratedIcv& desc : std::as_const(trackedIcvs)) {
             if (desc.uiScope != targetScope) continue;
             if (seenAtEntity.contains(desc.name)) continue;
             QString val;
@@ -447,10 +459,10 @@ OmpdSnapshot OmpdInspector::inspectFromOmpdAddressSpace(const OmpdTargetContext&
     QVector<CanonicalParallel> parallels;
     QVector<CanonicalTask> tasks;
     const auto relHandlesGuard = qScopeGuard([&]() {
-        for (auto& p : parallels) {
+        for (const auto& p : std::as_const(parallels)) {
             if (p.handle && abi.rel_parallel_handle) (void)abi.rel_parallel_handle(p.handle);
         }
-        for (auto& t : tasks) {
+        for (const auto& t : std::as_const(tasks)) {
             if (t.handle && abi.rel_task_handle) (void)abi.rel_task_handle(t.handle);
         }
     });
@@ -459,13 +471,13 @@ OmpdSnapshot OmpdInspector::inspectFromOmpdAddressSpace(const OmpdTargetContext&
         if (!ownedHandle) return -1;
         for (int idx = 0; idx < parallels.size(); ++idx) {
             int cmp = 1;
-            if (abi.parallel_handle_compare) {
-                if (abi.parallel_handle_compare(parallels[idx].handle, ownedHandle, &cmp) == ompd_rc_ok && cmp == 0) {
-                    if (abi.rel_parallel_handle) (void)abi.rel_parallel_handle(ownedHandle);
-                    if (outIsNew) *outIsNew = false;
-                    return idx;
+            const bool equal = abi.parallel_handle_compare
+                                   ? (abi.parallel_handle_compare(parallels[idx].handle, ownedHandle, &cmp) == ompd_rc_ok && cmp == 0)
+                                   : (parallels[idx].handle == ownedHandle);
+            if (equal) {
+                if (ownedHandle != parallels[idx].handle && abi.rel_parallel_handle) {
+                    (void)abi.rel_parallel_handle(ownedHandle);
                 }
-            } else if (parallels[idx].handle == ownedHandle) {
                 if (outIsNew) *outIsNew = false;
                 return idx;
             }
@@ -480,30 +492,17 @@ OmpdSnapshot OmpdInspector::inspectFromOmpdAddressSpace(const OmpdTargetContext&
         return parallels.size() - 1;
     };
 
-    auto findParallelIdBorrowed = [&](ompd_parallel_handle_t* borrowed) -> uint64_t {
-        if (!borrowed) return 0;
-        for (const auto& p : parallels) {
-            int cmp = 1;
-            if (abi.parallel_handle_compare) {
-                if (abi.parallel_handle_compare(p.handle, borrowed, &cmp) == ompd_rc_ok && cmp == 0) return p.teamId;
-            } else if (p.handle == borrowed) {
-                return p.teamId;
-            }
-        }
-        return 0;
-    };
-
     auto findOrRegisterTask = [&](ompd_task_handle_t* ownedHandle, bool* outIsNew = nullptr) -> int {
         if (!ownedHandle) return -1;
         for (int idx = 0; idx < tasks.size(); ++idx) {
             int cmp = 1;
-            if (abi.task_handle_compare) {
-                if (abi.task_handle_compare(tasks[idx].handle, ownedHandle, &cmp) == ompd_rc_ok && cmp == 0) {
-                    if (abi.rel_task_handle) (void)abi.rel_task_handle(ownedHandle);
-                    if (outIsNew) *outIsNew = false;
-                    return idx;
+            const bool equal = abi.task_handle_compare
+                                   ? (abi.task_handle_compare(tasks[idx].handle, ownedHandle, &cmp) == ompd_rc_ok && cmp == 0)
+                                   : (tasks[idx].handle == ownedHandle);
+            if (equal) {
+                if (ownedHandle != tasks[idx].handle && abi.rel_task_handle) {
+                    (void)abi.rel_task_handle(ownedHandle);
                 }
-            } else if (tasks[idx].handle == ownedHandle) {
                 if (outIsNew) *outIsNew = false;
                 return idx;
             }
@@ -531,73 +530,70 @@ OmpdSnapshot OmpdInspector::inspectFromOmpdAddressSpace(const OmpdTargetContext&
         if (!isNew) return taskId;
 
         ompd_task_handle_t* canonHandle = tasks[idx].handle;
-        OmpTaskInfo& info = tasks[idx].info;
-        info.ompThreadNum = ompTid;
-        info.state = defaultState;
+        tasks[idx].info.ompThreadNum = ompTid;
+        tasks[idx].info.state = defaultState;
 
         if (abi.get_task_function) {
-            ompd_address_t entry{0, 0};
+            ompd_address_t entry = {0, 0};
             if (abi.get_task_function(canonHandle, &entry) == ompd_rc_ok) {
-                info.entryAddress = entry.address;
+                tasks[idx].info.entryAddress = entry.address;
                 const QString sym = ctx.symbolNameByAddress.value(entry.address);
-                info.label = sym.isEmpty()
-                                 ? QStringLiteral("omp task @0x%1").arg(entry.address, 0, 16)
-                                 : sym;
+                tasks[idx].info.label = sym.isEmpty()
+                                            ? QStringLiteral("omp task @0x%1").arg(entry.address, 0, 16)
+                                            : sym;
             }
         }
-        if (info.label.isEmpty()) info.label = QStringLiteral("omp task #%1").arg(taskId);
+        if (tasks[idx].info.label.isEmpty()) {
+            tasks[idx].info.label = QStringLiteral("omp task #%1").arg(taskId);
+        }
 
         if (abi.get_task_frame) {
-            ompd_frame_info_t exitFrame{{0, 0}, 0};
-            ompd_frame_info_t enterFrame{{0, 0}, 0};
+            ompd_frame_info_t exitFrame = {{0, 0}, 0};
+            ompd_frame_info_t enterFrame = {{0, 0}, 0};
             if (abi.get_task_frame(canonHandle, &exitFrame, &enterFrame) == ompd_rc_ok) {
-                info.exitFrameAddress = exitFrame.frame_address.address;
-                info.enterFrameAddress = enterFrame.frame_address.address;
-                if (info.enterFrameAddress != 0ULL) {
-                    const QString frameSym = ctx.symbolNameByAddress.value(info.enterFrameAddress);
-                    info.creationBacktrace.append(OmpTaskFrame{
-                        frameSym.isEmpty() ? QStringLiteral("task_enter_frame@0x%1").arg(info.enterFrameAddress, 0, 16)
-                                           : frameSym,
-                        QString(), 0, info.enterFrameAddress});
+                tasks[idx].info.exitFrameAddress = exitFrame.frame_address.address;
+                tasks[idx].info.enterFrameAddress = enterFrame.frame_address.address;
+                if (tasks[idx].info.enterFrameAddress != 0ULL) {
+                    const QString frameSym = ctx.symbolNameByAddress.value(tasks[idx].info.enterFrameAddress);
+                    tasks[idx].info.creationBacktrace.append(OmpTaskFrame{
+                        frameSym.isEmpty()
+                            ? QStringLiteral("task_enter_frame@0x%1").arg(tasks[idx].info.enterFrameAddress, 0, 16)
+                            : frameSym,
+                        QString(), 0, tasks[idx].info.enterFrameAddress});
                 }
             }
         }
 
         ompd_word_t implicitFlag = 0;
-        if (queryWordIcvByName(abi, canonHandle, allIcvs,
+        if (queryWordIcvByName(abi, canonHandle, OmpIcvScope::Task, allIcvs,
                                {QStringLiteral("implicit-task-var"), QStringLiteral("ompd-implicit-task-var"),
                                 QStringLiteral("ompd-implicit-var")},
                                &implicitFlag)) {
-            info.isImplicit = (implicitFlag != 0);
+            tasks[idx].info.isImplicit = (implicitFlag != 0);
         }
 
         if (abi.get_task_parallel_handle) {
             ompd_parallel_handle_t* taskPar = nullptr;
             if (abi.get_task_parallel_handle(canonHandle, &taskPar) == ompd_rc_ok && taskPar) {
-                const uint64_t existingTeam = findParallelIdBorrowed(taskPar);
-                if (existingTeam != 0) {
-                    info.teamId = existingTeam;
-                    if (abi.rel_parallel_handle) (void)abi.rel_parallel_handle(taskPar);
-                } else {
-                    const int pIdx = findOrRegisterParallel(taskPar);
-                    if (pIdx >= 0) info.teamId = parallels[pIdx].teamId;
-                }
+                const int pIdx = findOrRegisterParallel(taskPar);
+                if (pIdx >= 0) tasks[idx].info.teamId = parallels[pIdx].teamId;
             }
         }
 
         appendTrackedIcvsForScope(canonHandle, OmpIcvScope::Task, taskId,
-                                  QStringLiteral("Task #%1 (%2)").arg(taskId).arg(info.label),
-                                  &info.icvs);
+                                  QStringLiteral("Task #%1 (%2)").arg(taskId).arg(tasks[idx].info.label),
+                                  &tasks[idx].info.icvs);
 
         // Traverse generating task lineage (`ompd_get_generating_task_handle`).
         if (abi.get_generating_task_handle) {
             ompd_task_handle_t* genHandle = nullptr;
             if (abi.get_generating_task_handle(canonHandle, &genHandle) == ompd_rc_ok && genHandle) {
                 int cmp = 1;
-                const bool same = abi.task_handle_compare &&
-                                  abi.task_handle_compare(canonHandle, genHandle, &cmp) == ompd_rc_ok && cmp == 0;
+                const bool same = abi.task_handle_compare
+                                      ? (abi.task_handle_compare(canonHandle, genHandle, &cmp) == ompd_rc_ok && cmp == 0)
+                                      : (canonHandle == genHandle);
                 if (same) {
-                    if (abi.rel_task_handle) (void)abi.rel_task_handle(genHandle);
+                    if (genHandle != canonHandle && abi.rel_task_handle) (void)abi.rel_task_handle(genHandle);
                 } else {
                     const uint64_t genId = traverseTask(genHandle, ompTid, QStringLiteral("generating"), depth + 1);
                     tasks[idx].info.generatingTaskId = genId;
@@ -611,10 +607,11 @@ OmpdSnapshot OmpdInspector::inspectFromOmpdAddressSpace(const OmpdTargetContext&
             ompd_task_handle_t* schedHandle = nullptr;
             if (abi.get_scheduling_task_handle(canonHandle, &schedHandle) == ompd_rc_ok && schedHandle) {
                 int cmp = 1;
-                const bool same = abi.task_handle_compare &&
-                                  abi.task_handle_compare(canonHandle, schedHandle, &cmp) == ompd_rc_ok && cmp == 0;
+                const bool same = abi.task_handle_compare
+                                      ? (abi.task_handle_compare(canonHandle, schedHandle, &cmp) == ompd_rc_ok && cmp == 0)
+                                      : (canonHandle == schedHandle);
                 if (same) {
-                    if (abi.rel_task_handle) (void)abi.rel_task_handle(schedHandle);
+                    if (schedHandle != canonHandle && abi.rel_task_handle) (void)abi.rel_task_handle(schedHandle);
                 } else {
                     const uint64_t schedId = traverseTask(schedHandle, ompTid, QStringLiteral("suspended"), depth + 1);
                     tasks[idx].info.schedulingTaskId = schedId;
@@ -648,16 +645,20 @@ OmpdSnapshot OmpdInspector::inspectFromOmpdAddressSpace(const OmpdTargetContext&
             ompd_parallel_handle_t* cursorOwned = currPar;
             for (int depth = 0; depth < kMaxParallelNestingDepth && cursorOwned != nullptr; ++depth) {
                 bool isNewPar = false;
-                const int pIdx = findOrRegisterParallel(cursorOwned, &isNewPar);
+                ompd_parallel_handle_t* toRegister = cursorOwned;
+                cursorOwned = nullptr;
+                const int pIdx = findOrRegisterParallel(toRegister, &isNewPar);
                 if (pIdx < 0) break;
                 if (innerToOuterIndices.contains(pIdx)) break;
                 innerToOuterIndices.append(pIdx);
+                if (depth + 1 >= kMaxParallelNestingDepth) break;
 
                 ompd_parallel_handle_t* enclosing = nullptr;
                 const ompd_rc_t encRc = abi.get_enclosing_parallel_handle(parallels[pIdx].handle, &enclosing);
                 if (encRc != ompd_rc_ok || !enclosing) break;
                 cursorOwned = enclosing;
             }
+            if (cursorOwned && abi.rel_parallel_handle) (void)abi.rel_parallel_handle(cursorOwned);
         }
         if (innerToOuterIndices.isEmpty()) continue;
 
@@ -685,33 +686,40 @@ OmpdSnapshot OmpdInspector::inspectFromOmpdAddressSpace(const OmpdTargetContext&
         }
 
         const int innermostIdx = outerToInner.last();
-        OmpTeamInfo& targetTeam = parallels[innermostIdx].info;
 
         OmpThreadInfo tInfo;
         tInfo.debuggerThreadId = th.threadId;
         tInfo.osTid = osTid;
-        tInfo.teamId = targetTeam.teamId;
-        tInfo.parallelLevel = targetTeam.parallelLevel;
+        tInfo.teamId = parallels[innermostIdx].info.teamId;
+        tInfo.parallelLevel = parallels[innermostIdx].info.parallelLevel;
         tInfo.enclosingTeamIds = enclosingIds;
 
+        ompd_task_handle_t* currTask = nullptr;
+        const bool hasCurrTask = (abi.get_curr_task_handle(threadHandle, &currTask) == ompd_rc_ok && currTask);
+
         ompd_word_t ompTidVal = -1;
-        if (queryWordIcvByName(abi, threadHandle, allIcvs,
-                               {QStringLiteral("thread-num-var"), QStringLiteral("ompd-thread-num-var")},
-                               &ompTidVal) && ompTidVal >= 0) {
-            tInfo.ompThreadNum = static_cast<int>(ompTidVal);
-        } else {
-            tInfo.ompThreadNum = targetTeam.threads.size();
+        bool resolvedOmpTid = queryWordIcvByName(
+            abi, threadHandle, OmpIcvScope::Thread, allIcvs,
+            {QStringLiteral("thread-num-var"), QStringLiteral("ompd-thread-num-var")}, &ompTidVal);
+        if (!resolvedOmpTid && hasCurrTask) {
+            resolvedOmpTid = queryWordIcvByName(
+                abi, currTask, OmpIcvScope::Task, allIcvs,
+                {QStringLiteral("thread-num-var"), QStringLiteral("ompd-thread-num-var")}, &ompTidVal);
         }
+        tInfo.ompThreadNum = (resolvedOmpTid && ompTidVal >= 0)
+                                 ? static_cast<int>(ompTidVal)
+                                 : parallels[innermostIdx].info.threads.size();
         tInfo.isMaster = (tInfo.ompThreadNum == 0);
 
         pickFirstUserFrame(frames, tInfo);
         if (tInfo.activeFunction.isEmpty()) tInfo.activeFunction = th.topFrameSummary;
 
-        if (targetTeam.sourceLocation.isEmpty()) {
-            targetTeam.sourceLocation = formatTeamLoc(tInfo.sourceFile, tInfo.sourceLine);
+        if (parallels[innermostIdx].info.sourceLocation.isEmpty()) {
+            parallels[innermostIdx].info.sourceLocation = formatTeamLoc(tInfo.sourceFile, tInfo.sourceLine);
         }
-        if (targetTeam.regionName.startsWith(QStringLiteral("Parallel Region #")) && !tInfo.activeFunction.isEmpty()) {
-            targetTeam.regionName = tInfo.activeFunction;
+        if (parallels[innermostIdx].info.regionName.startsWith(QStringLiteral("Parallel Region #")) &&
+            !tInfo.activeFunction.isEmpty()) {
+            parallels[innermostIdx].info.regionName = tInfo.activeFunction;
         }
 
         if (abi.get_state) {
@@ -730,23 +738,23 @@ OmpdSnapshot OmpdInspector::inspectFromOmpdAddressSpace(const OmpdTargetContext&
             QStringLiteral("OMP Thread #%1 (GDB #%2)").arg(tInfo.ompThreadNum).arg(th.threadId),
             &tInfo.icvs);
 
-        // Traverse current task handle -> generating & scheduling task handles.
-        ompd_task_handle_t* currTask = nullptr;
-        if (abi.get_curr_task_handle(threadHandle, &currTask) == ompd_rc_ok && currTask) {
+        // Traverse current task handle -> generating & scheduling task handles (may append to `parallels`).
+        if (hasCurrTask) {
             const QString taskState = (tInfo.barrierState == OmpBarrierState::Taskwait)
                                           ? QStringLiteral("suspended")
                                           : QStringLiteral("executing");
             tInfo.activeTaskId = traverseTask(currTask, tInfo.ompThreadNum, taskState, 0);
         }
 
-        targetTeam.threads.append(std::move(tInfo));
+        // Re-index `parallels` after `traverseTask` to avoid dangling references across vector reallocation.
+        parallels[innermostIdx].info.threads.append(std::move(tInfo));
     }
 
     // 3. Assemble nested team hierarchy (Level 1 roots -> nestedTeams children).
     QHash<uint64_t, OmpTeamInfo> teamMap;
     QHash<uint64_t, QVector<uint64_t>> childrenByParent;
     QVector<uint64_t> rootIds;
-    for (const auto& cp : parallels) {
+    for (const auto& cp : std::as_const(parallels)) {
         teamMap.insert(cp.teamId, cp.info);
         if (cp.info.parentTeamId == 0ULL) {
             rootIds.append(cp.teamId);
@@ -759,7 +767,7 @@ OmpdSnapshot OmpdInspector::inspectFromOmpdAddressSpace(const OmpdTargetContext&
         OmpTeamInfo node = teamMap.value(teamId);
         QVector<uint64_t> childIds = childrenByParent.value(teamId);
         std::sort(childIds.begin(), childIds.end());
-        for (uint64_t cid : childIds) {
+        for (uint64_t cid : std::as_const(childIds)) {
             node.nestedTeams.append(buildTeamSubtree(cid));
         }
         return node;
@@ -767,7 +775,7 @@ OmpdSnapshot OmpdInspector::inspectFromOmpdAddressSpace(const OmpdTargetContext&
 
     std::sort(rootIds.begin(), rootIds.end());
     uint64_t nextRegionId = 1;
-    for (uint64_t rootId : rootIds) {
+    for (uint64_t rootId : std::as_const(rootIds)) {
         OmpTeamInfo rootTeam = buildTeamSubtree(rootId);
         OmpParallelRegion reg;
         reg.regionId = nextRegionId++;
@@ -777,7 +785,7 @@ OmpdSnapshot OmpdInspector::inspectFromOmpdAddressSpace(const OmpdTargetContext&
         snap.regions.append(std::move(reg));
     }
 
-    for (const auto& ct : tasks) {
+    for (const auto& ct : std::as_const(tasks)) {
         snap.tasks.append(ct.info);
     }
 
