@@ -15,6 +15,7 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QHash>
 #include <QLabel>
 #include <QStackedWidget>
 #include <QTableWidget>
@@ -203,6 +204,7 @@ class CallStackDockWidget : public QWidget {
   bool m_rebalancingColumns = false;
   QVector<StackFrameEntry> m_rawFrames;   ///< Unfiltered unwound stack frames for the focused MPI rank.
   QVector<StackFrameEntry> m_frames;      ///< Displayed stack frames (filtered if OpenMP collapsing enabled).
+  QHash<int, QVector<StackFrameEntry>> m_rawRankStacks;  ///< Unfiltered per-rank stacks for merged mode Hide OMP toggling.
   QVector<ThreadEntry> m_threads;         ///< Cached OS/OpenMP threads for the focused MPI rank.
   int m_activeThreadId = 1;               ///< Currently selected 1-based thread identifier.
   int m_activeFrameLevel = 0;             ///< Currently inspected 0-based stack frame level.

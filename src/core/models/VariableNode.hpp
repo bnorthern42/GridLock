@@ -55,6 +55,8 @@ struct VariableNode {
     size_t memoryAllocatedBytes = 0;
     /// @brief Optional explicit watch expression override (for example `"$rax"` or `"*(uint64_t*)0x404000"`).
     QString watchExpression;
+    /// @brief OpenMP data-sharing tag (`"shared"`, `"private"`, `"firstprivate"`, `"threadprivate"`, or empty).
+    QString ompSharingTag;
     /// @brief True when this node belongs to a synthetic inspection group such as `[Registers & ELF Symbols]`.
     bool isSynthetic = false;
 

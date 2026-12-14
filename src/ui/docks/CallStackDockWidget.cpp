@@ -119,7 +119,8 @@ void CallStackDockWidget::setupUi() {
 
   m_collapseOmpCheck = new QCheckBox(tr("Hide OMP"), m_headerBar);
   m_collapseOmpCheck->setObjectName(QStringLiteral("callStackCollapseOmpCheck"));
-  m_collapseOmpCheck->setToolTip(tr("Collapse internal OpenMP runtime frames (GOMP_*, __kmp_*, ompc_*)"));
+  m_collapseOmpCheck->setToolTip(
+      tr("Fold internal OpenMP runtime frames (__kmpc_fork_call, GOMP_parallel, gomp_thread_start, GOMP_*, __kmp_*, ompc_*)"));
   m_collapseOmpCheck->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 
   modeRow->addWidget(m_singleModeBtn, 0);
@@ -319,6 +320,7 @@ void CallStackDockWidget::setStackFrames(const QVector<StackFrameEntry>& frames,
 void CallStackDockWidget::clearFrames() {
   m_rawFrames.clear();
   m_frames.clear();
+  m_rawRankStacks.clear();
   m_threads.clear();
   m_parallelTrie.clear();
   m_activeThreadId = 1;
@@ -351,10 +353,12 @@ void CallStackDockWidget::refreshActiveRowHighlight() {
 
   const QSignalBlocker blocker(m_table);
   int selectedRow = -1;
-  // Decorate the active caller frame with a `▶` glyph and bold typography.
+  // Decorate the active caller frame with a `▶` glyph and bold typography, and italicize folded OMP markers.
+  const QColor mutedFg(pal.disabledTextHex);
   for (int row = 0; row < m_frames.size() && row < m_table->rowCount(); ++row) {
     const StackFrameEntry& f = m_frames.at(row);
-    const bool isActive = (f.level == m_activeFrameLevel);
+    const bool isOmpFoldMarker = (f.file == QLatin1String("<openmp-runtime>"));
+    const bool isActive = !isOmpFoldMarker && (f.level == m_activeFrameLevel);
     if (isActive) selectedRow = row;
 
     if (QTableWidgetItem* lvl = m_table->item(row, 0)) {
@@ -365,8 +369,9 @@ void CallStackDockWidget::refreshActiveRowHighlight() {
       if (QTableWidgetItem* it = m_table->item(row, col)) {
         QFont fnt = it->font();
         fnt.setBold(isActive);
+        fnt.setItalic(isOmpFoldMarker);
         it->setFont(fnt);
-        it->setForeground(QBrush(isActive && col == 0 ? activeFg : normalFg));
+        it->setForeground(QBrush(isOmpFoldMarker ? mutedFg : (isActive && col == 0 ? activeFg : normalFg)));
       }
     }
   }
@@ -404,6 +409,7 @@ void CallStackDockWidget::onFrameRowActivated(int row, int column) {
   Q_UNUSED(column);
   if (row < 0 || row >= m_frames.size()) return;
   const StackFrameEntry& entry = m_frames.at(row);
+  if (entry.file == QLatin1String("<openmp-runtime>")) return;
   m_activeFrameLevel = entry.level;
   refreshActiveRowHighlight();
   emit frameActivated(m_activeThreadId, entry.level, entry.file, entry.line, entry.address);
@@ -584,14 +590,29 @@ void CallStackDockWidget::setCollapseOpenMpRuntimeFrames(bool collapse) {
     m_collapseOmpCheck->setChecked(collapse);
   }
   setStackFrames(m_rawFrames, m_activeFrameLevel);
+  if (!m_rawRankStacks.isEmpty()) {
+    m_parallelTrie.clear();
+    for (auto it = m_rawRankStacks.constBegin(); it != m_rawRankStacks.constEnd(); ++it) {
+      const QVector<StackFrameEntry> effective =
+          m_collapseOmpRuntime ? gridlock::core::hpc::OmpdInspector::collapseRuntimeFrames(it.value())
+                               : it.value();
+      m_parallelTrie.updateRankStack(it.key(), effective);
+    }
+    if (m_mergedMode) rebuildMergedTree();
+  }
 }
 
 void CallStackDockWidget::updateParallelRankStack(int rank, const QVector<StackFrameEntry>& frames) {
-  m_parallelTrie.updateRankStack(rank, frames);
+  m_rawRankStacks.insert(rank, frames);
+  const QVector<StackFrameEntry> effective =
+      m_collapseOmpRuntime ? gridlock::core::hpc::OmpdInspector::collapseRuntimeFrames(frames)
+                           : frames;
+  m_parallelTrie.updateRankStack(rank, effective);
   if (m_mergedMode) rebuildMergedTree();
 }
 
 void CallStackDockWidget::removeParallelRank(int rank) {
+  m_rawRankStacks.remove(rank);
   m_parallelTrie.removeRank(rank);
   if (m_mergedMode) rebuildMergedTree();
 }

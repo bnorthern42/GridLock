@@ -10,6 +10,7 @@
 #include <QVector>
 #include <QWidget>
 
+#include "../../core/hpc/openmp/LibgompFallbackInspector.hpp"
 #include "../../core/hpc/openmp/OmpdInspector.hpp"
 
 class QComboBox;
@@ -42,6 +43,9 @@ public:
                                    const QHash<int, QVector<StackFrameEntry>>& perThreadStacks,
                                    bool targetHasOpenMpRuntime = false,
                                    const QStringList& loadedLibraries = {});
+
+    /** @brief Populates the inspector via GCC `libgomp` symbol/DWARF fallback (`gomp_thread`/`gomp_team`/`gomp_icv`) when `libompd.so` is absent. */
+    void updateFromLibgompFallback(const gridlock::core::hpc::GompProbeSnapshot& probe);
 
     /** @brief Clears active region, team, task, and ICV views (preserving OMPD library status). */
     void clearInspector();

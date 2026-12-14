@@ -17,8 +17,10 @@
 #include "../../src/core/managers/SessionManager.hpp"
 #include "../../src/core/managers/ThemeManager.hpp"
 #include "../../src/ui/dialogs/project/ProjectSettingsDialog.hpp"
+#include "../../src/ui/docks/CallStackDockWidget.hpp"
 #include "../../src/ui/docks/SymbolsDockWidget.hpp"
 #include "../../src/ui/docks/TerminalDockWidget.hpp"
+#include "../../src/ui/docks/VariablesDockWidget.hpp"
 #include "../../src/ui/mainwindow/MainWindow.hpp"
 #include "../../src/ui/views/disassembly/DisassemblyView.hpp"
 #include "../../src/ui/views/memory/MemView.hpp"
@@ -421,4 +423,169 @@ void TestMainWindowUI::testOpenMpNestedHierarchyAndIcvTable() {
     QCOMPARE(regTree->topLevelItemCount(), 0);
     QCOMPARE(taskTree->topLevelItemCount(), 0);
     QCOMPARE(icvTable->rowCount(), 0);
+}
+
+void TestMainWindowUI::testLibgompFallbackUnpackedVarsAndHideOmp() {
+    using namespace gridlock::core::hpc;
+
+    // 1. OpenMpInspectorWidget populated via GCC libgomp fallback (gomp_thread / gomp_team / gomp_icv).
+    GompProbeSnapshot probe;
+    QVERIFY(LibgompFallbackInspector::parseGompIcvText(
+        QStringLiteral("{nthreads_var = 4, run_sched_var = GFS_STATIC, run_sched_chunk_size = 16, "
+                       "dyn_var = false, bind_var = omp_proc_bind_close, place_partition_var = \"{0:4}\"}"),
+        &probe.globalIcv, 2));
+    probe.hasGlobalIcv = true;
+
+    GompTeamStateRecord tOuter;
+    QVERIFY(LibgompFallbackInspector::parseGompTeamText(
+        QStringLiteral("{nthreads = 2, prev_ts = {team = 0x0, level = 0, active_level = 0}}"),
+        0x7f100000ULL, &tOuter));
+    tOuter.fnName = QStringLiteral("sweep._omp_fn.0");
+
+    GompTeamStateRecord tInner;
+    QVERIFY(LibgompFallbackInspector::parseGompTeamText(
+        QStringLiteral("{nthreads = 2, prev_ts = {team = 0x7f100000, level = 1, active_level = 1}}"),
+        0x7f200000ULL, &tInner));
+    tInner.fnName = QStringLiteral("subtile._omp_fn.1");
+    probe.teams = {tOuter, tInner};
+
+    GompThreadRecord gth1;
+    gth1.debuggerThreadId = 1; gth1.osTid = 8001;
+    QVERIFY(LibgompFallbackInspector::parseGompThreadText(
+        QStringLiteral("{fn = 0x401000, ts = {team = 0x7f100000, team_id = 0, level = 1, active_level = 1}, place = 0}"),
+        &gth1));
+    GompThreadRecord gth2;
+    gth2.debuggerThreadId = 2; gth2.osTid = 8002;
+    QVERIFY(LibgompFallbackInspector::parseGompThreadText(
+        QStringLiteral("{fn = 0x401200, ts = {team = 0x7f200000, team_id = 0, level = 2, active_level = 2}, place = 1}"),
+        &gth2));
+    probe.threads = {gth1, gth2};
+
+    gridlock::ui::OpenMpInspectorWidget ompUi;
+    ompUi.updateFromLibgompFallback(probe);
+    auto* badge = ompUi.findChild<QLabel*>(QStringLiteral("openMpStatusBadge"));
+    QVERIFY(badge != nullptr);
+    QVERIFY2(badge->text().contains(QStringLiteral("libgomp Fallback")), qPrintable(badge->text()));
+    QCOMPARE(ompUi.regionTreeWidget()->topLevelItemCount(), 1);
+    QTreeWidgetItem* outerItem = ompUi.regionTreeWidget()->topLevelItem(0)->child(0);
+    QCOMPARE(outerItem->childCount(), 2);  // 1 direct thread + 1 nested libgomp team
+    QVERIFY(outerItem->child(1)->text(0).contains(QStringLiteral("Nested Team")));
+    QVERIFY(ompUi.icvTableWidget()->rowCount() >= 6);
+
+    // 2. VariablesDockWidget unpacks .omp_data_i / .omp_data_s / .omp_data_o into top-level tagged rows.
+    gridlock::VariablesDockWidget varsDock;
+    varsDock.resize(560, 320);
+    varsDock.show();
+    QApplication::processEvents();
+
+    QJsonArray ompLocals;
+    ompLocals.append(QJsonObject{
+        {QStringLiteral("name"), QStringLiteral(".omp_data_i")},
+        {QStringLiteral("type"), QStringLiteral("struct .omp_data_s.0 *")},
+        {QStringLiteral("children"), QJsonArray{
+            QJsonObject{{QStringLiteral("name"), QStringLiteral("mesh")},
+                        {QStringLiteral("type"), QStringLiteral("double *")},
+                        {QStringLiteral("value"), QStringLiteral("0x55551000")}},
+            QJsonObject{{QStringLiteral("name"), QStringLiteral("dt")},
+                        {QStringLiteral("type"), QStringLiteral("double")},
+                        {QStringLiteral("value"), QStringLiteral("0.01")}}
+        }}
+    });
+    ompLocals.append(QJsonObject{
+        {QStringLiteral("name"), QStringLiteral(".omp_data_s")},
+        {QStringLiteral("type"), QStringLiteral("struct .omp_data_s.1")},
+        {QStringLiteral("value"), QStringLiteral("{steps = 100}")}
+    });
+    ompLocals.append(QJsonObject{
+        {QStringLiteral("name"), QStringLiteral(".omp_data_o")},
+        {QStringLiteral("type"), QStringLiteral("struct .omp_data_o.0")},
+        {QStringLiteral("value"), QStringLiteral("{err_norm = 0.002}")}
+    });
+    ompLocals.append(QJsonObject{
+        {QStringLiteral("name"), QStringLiteral("k")},
+        {QStringLiteral("type"), QStringLiteral("int")},
+        {QStringLiteral("value"), QStringLiteral("4")}
+    });
+    ompLocals.append(QJsonObject{
+        {QStringLiteral("name"), QStringLiteral("tls_scratch")},
+        {QStringLiteral("type"), QStringLiteral("thread_local float")},
+        {QStringLiteral("value"), QStringLiteral("1.25")}
+    });
+
+    QVERIFY(varsDock.applyLocalsForRank(0, ompLocals));
+    auto* vModel = varsDock.variableModel();
+    QVERIFY(vModel != nullptr);
+    QCOMPARE(vModel->rowCount(), 6);
+
+    QHash<QString, QString> col2ByName;
+    for (int r = 0; r < vModel->rowCount(); ++r) {
+        const QString nm = vModel->data(vModel->index(r, 0), Qt::DisplayRole).toString();
+        col2ByName.insert(nm, vModel->data(vModel->index(r, 2), Qt::DisplayRole).toString());
+    }
+    QVERIFY2(col2ByName.value(QStringLiteral("mesh")).contains(QStringLiteral("[shared]")), qPrintable(col2ByName.value(QStringLiteral("mesh"))));
+    QVERIFY2(col2ByName.value(QStringLiteral("dt")).contains(QStringLiteral("[firstprivate]")), qPrintable(col2ByName.value(QStringLiteral("dt"))));
+    QVERIFY2(col2ByName.value(QStringLiteral("steps")).contains(QStringLiteral("[firstprivate]")), qPrintable(col2ByName.value(QStringLiteral("steps"))));
+    QVERIFY2(col2ByName.value(QStringLiteral("err_norm")).contains(QStringLiteral("[shared]")), qPrintable(col2ByName.value(QStringLiteral("err_norm"))));
+    QVERIFY2(col2ByName.value(QStringLiteral("k")).contains(QStringLiteral("[private]")), qPrintable(col2ByName.value(QStringLiteral("k"))));
+    QVERIFY2(col2ByName.value(QStringLiteral("tls_scratch")).contains(QStringLiteral("[threadprivate]")), qPrintable(col2ByName.value(QStringLiteral("tls_scratch"))));
+
+    // Verify VariablesDockWidget search filter matches sharing tags cleanly.
+    auto* searchEdit = varsDock.findChild<QLineEdit*>(QStringLiteral("variableSearchEdit"));
+    auto* treeView = varsDock.findChild<QTreeView*>();
+    QVERIFY(searchEdit && treeView && treeView->model());
+    searchEdit->setText(QStringLiteral("threadprivate"));
+    QApplication::processEvents();
+    QCOMPARE(treeView->model()->rowCount(), 1);
+    searchEdit->setText(QStringLiteral("firstprivate"));
+    QApplication::processEvents();
+    QCOMPARE(treeView->model()->rowCount(), 2);
+    searchEdit->clear();
+    QApplication::processEvents();
+    QCOMPARE(treeView->model()->rowCount(), 6);
+
+    // 3. CallStackDockWidget Hide OMP folds __kmpc_fork_call, GOMP_parallel, and gomp_thread_start.
+    auto mkFrame = [](int lvl, const QString& fn, const QString& file, int line, uint64_t addr) {
+        StackFrameEntry f;
+        f.level = lvl; f.function = fn; f.file = file; f.line = line; f.address = addr;
+        return f;
+    };
+    const QVector<StackFrameEntry> frames = {
+        mkFrame(0, QStringLiteral("subtile._omp_fn.1"), QStringLiteral("/src/tile.cpp"), 70, 0x401200ULL),
+        mkFrame(1, QStringLiteral("gomp_thread_start (xdata=0x7fff10)"), QStringLiteral("team.c"), 129, 0x7f0100ULL),
+        mkFrame(2, QStringLiteral("GOMP_parallel"), QStringLiteral("parallel.c"), 170, 0x7f0200ULL),
+        mkFrame(3, QStringLiteral("__kmpc_fork_call"), QStringLiteral("kmp_csupport.cpp"), 312, 0x7f0300ULL),
+        mkFrame(4, QStringLiteral("main"), QStringLiteral("/src/tile.cpp"), 18, 0x401000ULL),
+    };
+
+    gridlock::ui::CallStackDockWidget csDock;
+    csDock.setStackFrames(frames, 0);
+    csDock.updateParallelRankStack(0, frames);
+    auto* tbl = csDock.findChild<QTableWidget*>(QStringLiteral("callStackTable"));
+    auto* hideOmpCheck = csDock.findChild<QCheckBox*>(QStringLiteral("callStackCollapseOmpCheck"));
+    QVERIFY(tbl && hideOmpCheck);
+    QCOMPARE(tbl->rowCount(), 5);
+
+    QSignalSpy frameSpy(&csDock, &gridlock::ui::CallStackDockWidget::frameActivated);
+    hideOmpCheck->setChecked(true);
+    QApplication::processEvents();
+    QCOMPARE(tbl->rowCount(), 3);
+    QVERIFY2(tbl->item(1, 1)->text().contains(QStringLiteral("3 OpenMP runtime frames collapsed")),
+             qPrintable(tbl->item(1, 1)->text()));
+    // Clicking the folded runtime summary row must not emit a bogus source jump.
+    csDock.selectFrameRow(1);
+    QCOMPARE(frameSpy.count(), 0);
+
+    // Merged Parallel Stack mode also respects Hide OMP.
+    csDock.setMergedMode(true);
+    QVERIFY(csDock.mergedTreeWidget()->topLevelItemCount() == 1);
+    QTreeWidgetItem* mergedRoot = csDock.mergedTreeWidget()->topLevelItem(0);
+    QCOMPARE(mergedRoot->text(0), QStringLiteral("main"));
+    QVERIFY2(mergedRoot->childCount() == 1 &&
+                 mergedRoot->child(0)->text(0).contains(QStringLiteral("3 OpenMP runtime frames collapsed")),
+             qPrintable(mergedRoot->childCount() > 0 ? mergedRoot->child(0)->text(0) : QStringLiteral("<none>")));
+
+    hideOmpCheck->setChecked(false);
+    QApplication::processEvents();
+    QCOMPARE(tbl->rowCount(), 5);
+    QCOMPARE(tbl->item(1, 1)->text(), QStringLiteral("gomp_thread_start (xdata=0x7fff10)"));
 }

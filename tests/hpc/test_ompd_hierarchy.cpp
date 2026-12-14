@@ -9,7 +9,9 @@
 
 #include <QtTest/QtTest>
 
+#include "../../src/core/hpc/openmp/LibgompFallbackInspector.hpp"
 #include "../../src/core/hpc/openmp/OmpdInspector.hpp"
+#include "../../src/core/models/VariableTreeModel.hpp"
 
 namespace {
 
@@ -577,6 +579,202 @@ private slots:
             QVERIFY(hostInspector.hasFullOmpdTraversal());
             QVERIFY(hostInspector.ompdAbi().hasIcvQuerySymbols());
         }
+    }
+
+    void testLibgompFallbackAndOutlinedVariableUnpacking() {
+        QVERIFY(LibgompFallbackInspector::hasLibgompSymbols({QStringLiteral("/usr/lib64/libgomp.so.1")}));
+        QVERIFY(LibgompFallbackInspector::hasLibgompSymbols({QStringLiteral("gomp_tls_data")}));
+        QVERIFY(!LibgompFallbackInspector::hasLibgompSymbols({QStringLiteral("/usr/lib64/libmpi.so.40")}));
+        QVERIFY(LibgompFallbackInspector::gdbProbeExpressions().contains(QStringLiteral("gomp_global_icv")));
+        QVERIFY(LibgompFallbackInspector::gdbProbeExpressions().contains(QStringLiteral("gomp_tls_data")));
+
+        // 1. Parse real GCC libgomp DWARF struct text for gomp_global_icv, gomp_team, gomp_thread, and gomp_task.
+        GompProbeSnapshot probe;
+        probe.hasGlobalIcv = LibgompFallbackInspector::parseGompIcvText(
+            QStringLiteral("{nthreads_var = 4, run_sched_var = GFS_GUIDED, run_sched_chunk_size = 8, "
+                           "default_device_var = 0, dyn_var = false, bind_var = omp_proc_bind_spread, "
+                           "place_partition_var = \"{0:4}\"}"),
+            &probe.globalIcv, 3);
+        QVERIFY(probe.hasGlobalIcv);
+        QCOMPARE(probe.globalIcv.nthreadsVar, 4UL);
+        QCOMPARE(probe.globalIcv.maxActiveLevelsVar, 3UL);
+        QVERIFY(probe.globalIcv.nestVar);
+        QCOMPARE(probe.globalIcv.runSchedVar, QStringLiteral("guided,8"));
+        QCOMPARE(probe.globalIcv.bindVar, QStringLiteral("spread"));
+        QCOMPARE(probe.globalIcv.placePartitionVar, QStringLiteral("{0:4}"));
+
+        GompTeamStateRecord outerTeam;
+        QVERIFY(LibgompFallbackInspector::parseGompTeamText(
+            QStringLiteral("{nthreads = 2, prev_ts = {team = 0x0, level = 0, active_level = 0}}"),
+            0x7f001000ULL, &outerTeam));
+        outerTeam.fnAddress = 0x401100ULL;
+        outerTeam.fnName = QStringLiteral("outer_sweep._omp_fn.0");
+
+        GompTeamStateRecord innerTeam;
+        QVERIFY(LibgompFallbackInspector::parseGompTeamText(
+            QStringLiteral("{nthreads = 2, prev_ts = {team = 0x7f001000, level = 1, active_level = 1}, "
+                           "icv = {nthreads_var = 2, dyn_var = false, bind_var = omp_proc_bind_close}}"),
+            0x7f002000ULL, &innerTeam));
+        innerTeam.fnAddress = 0x401200ULL;
+        innerTeam.fnName = QStringLiteral("inner_tile._omp_fn.1");
+        probe.teams = {outerTeam, innerTeam};
+
+        GompThreadRecord th1;
+        th1.debuggerThreadId = 1;
+        th1.osTid = 7101;
+        QVERIFY(LibgompFallbackInspector::parseGompThreadText(
+            QStringLiteral("{fn = 0x401100, data = 0x7fff0100, ts = {team = 0x7f001000, team_id = 0, level = 1, active_level = 1}, "
+                           "task = 0x7f009000, place = 0}"),
+            &th1));
+
+        GompThreadRecord th2;
+        th2.debuggerThreadId = 2;
+        th2.osTid = 7102;
+        QVERIFY(LibgompFallbackInspector::parseGompThreadText(
+            QStringLiteral("{fn = 0x401200, data = 0x7fff0200, ts = {team = 0x7f002000, team_id = 0, level = 2, active_level = 2}, "
+                           "task = 0x7f009100, place = 2}"),
+            &th2));
+        StackFrameEntry barFr;
+        barFr.level = 0; barFr.function = QStringLiteral("GOMP_barrier"); barFr.file = QStringLiteral("barrier.c"); barFr.line = 42;
+        StackFrameEntry usrFr;
+        usrFr.level = 1; usrFr.function = QStringLiteral("inner_tile._omp_fn.1"); usrFr.file = QStringLiteral("/src/tile.cpp"); usrFr.line = 64;
+        th2.frames = {barFr, usrFr};
+        probe.threads = {th1, th2};
+
+        GompTaskRecord rootTask;
+        QVERIFY(LibgompFallbackInspector::parseGompTaskText(
+            QStringLiteral("{parent = 0x0, kind = GOMP_TASK_IMPLICIT}"), 0x7f009000ULL, &rootTask));
+        rootTask.teamAddress = 0x7f001000ULL;
+        rootTask.ompThreadNum = 0;
+
+        GompTaskRecord childTask;
+        QVERIFY(LibgompFallbackInspector::parseGompTaskText(
+            QStringLiteral("{parent = 0x7f009000, kind = GOMP_TASK_TIED, "
+                           "icv = {nthreads_var = 2, dyn_var = true, run_sched_var = GFS_DYNAMIC, run_sched_chunk_size = 4}}"),
+            0x7f009100ULL, &childTask));
+        childTask.teamAddress = 0x7f002000ULL;
+        childTask.ompThreadNum = 0;
+        childTask.label = QStringLiteral("tile_task");
+        probe.tasks = {rootTask, childTask};
+
+        const OmpdSnapshot snap = LibgompFallbackInspector::buildSnapshot(probe);
+        QVERIFY(snap.hasOpenmpRuntime);
+        QVERIFY(!snap.ompdLibraryLoaded);
+        QCOMPARE(snap.backendMode, QStringLiteral("libgomp-fallback"));
+        QCOMPARE(snap.maxParallelDepth(), 2);
+        QCOMPARE(snap.totalOmpThreads(), 2);
+        QCOMPARE(snap.totalBarrierWaiters(), 1);
+        QCOMPARE(snap.regions.size(), 1);
+        QCOMPARE(snap.regions[0].teams[0].nestedTeams.size(), 1);
+        QCOMPARE(snap.regions[0].teams[0].nestedTeams[0].threads[0].enclosingTeamIds.size(), 2);
+        QCOMPARE(snap.tasks.size(), 2);
+        QCOMPARE(snap.tasks[1].parentTaskId, snap.tasks[0].taskId);
+        QVERIFY(!snap.icvsForScope(OmpIcvScope::Global).isEmpty());
+        QVERIFY(!snap.icvsForScope(OmpIcvScope::Parallel).isEmpty());
+        QVERIFY(!snap.icvsForScope(OmpIcvScope::Task).isEmpty());
+        QVERIFY(!snap.icvsForScope(OmpIcvScope::Thread).isEmpty());
+
+        // 2. Verify compiler-outlined .omp_data_* variable unpacking across DAP & GDB/MI paths.
+        QVERIFY(LibgompFallbackInspector::isOutlinedOmpDataStruct(QStringLiteral(".omp_data_i")));
+        QVERIFY(LibgompFallbackInspector::isOutlinedOmpDataStruct(QStringLiteral(".omp_data_s.0")));
+        QVERIFY(LibgompFallbackInspector::isOutlinedOmpDataStruct(QStringLiteral(".omp_data_o")));
+        QVERIFY(!LibgompFallbackInspector::isOutlinedOmpDataStruct(QStringLiteral("grid_data")));
+
+        gridlock::VariableTreeModel model(nullptr);
+        QJsonArray dapLocals;
+        dapLocals.append(QJsonObject{
+            {QStringLiteral("name"), QStringLiteral(".omp_data_i")},
+            {QStringLiteral("type"), QStringLiteral("struct .omp_data_s.0 *")},
+            {QStringLiteral("value"), QStringLiteral("{grid = (double *) 0x7fff1000, alpha = 2.5}")}
+        });
+        dapLocals.append(QJsonObject{
+            {QStringLiteral("name"), QStringLiteral(".omp_data_s")},
+            {QStringLiteral("type"), QStringLiteral("struct .omp_data_s.1")},
+            {QStringLiteral("children"), QJsonArray{
+                QJsonObject{{QStringLiteral("name"), QStringLiteral("tile_n")},
+                            {QStringLiteral("type"), QStringLiteral("int")},
+                            {QStringLiteral("value"), QStringLiteral("64")}}
+            }}
+        });
+        dapLocals.append(QJsonObject{
+            {QStringLiteral("name"), QStringLiteral(".omp_data_o")},
+            {QStringLiteral("type"), QStringLiteral("struct .omp_data_o.0")},
+            {QStringLiteral("children"), QJsonArray{
+                QJsonObject{{QStringLiteral("name"), QStringLiteral("out_sum")},
+                            {QStringLiteral("type"), QStringLiteral("double")},
+                            {QStringLiteral("value"), QStringLiteral("12.0")}}
+            }}
+        });
+        dapLocals.append(QJsonObject{
+            {QStringLiteral("name"), QStringLiteral("local_idx")},
+            {QStringLiteral("type"), QStringLiteral("int")},
+            {QStringLiteral("value"), QStringLiteral("3")}
+        });
+        dapLocals.append(QJsonObject{
+            {QStringLiteral("name"), QStringLiteral("tls_accum")},
+            {QStringLiteral("type"), QStringLiteral("__thread double")},
+            {QStringLiteral("value"), QStringLiteral("9.5")}
+        });
+
+        model.onLocalsUpdated(0, 0, dapLocals);
+        QCOMPARE(model.rowCount(), 6);
+        QHash<QString, QString> tagByName;
+        QHash<QString, QString> exprByName;
+        for (int r = 0; r < model.rowCount(); ++r) {
+            const QModelIndex idx = model.index(r, 0);
+            const QString nm = model.data(idx, Qt::DisplayRole).toString();
+            tagByName.insert(nm, model.ompSharingTag(idx));
+            exprByName.insert(nm, model.expressionPath(idx));
+        }
+        QVERIFY(!tagByName.contains(QStringLiteral(".omp_data_i")));
+        QVERIFY(!tagByName.contains(QStringLiteral(".omp_data_s")));
+        QVERIFY(!tagByName.contains(QStringLiteral(".omp_data_o")));
+        QCOMPARE(tagByName.value(QStringLiteral("grid")), QStringLiteral("shared"));
+        QCOMPARE(tagByName.value(QStringLiteral("alpha")), QStringLiteral("firstprivate"));
+        QCOMPARE(tagByName.value(QStringLiteral("tile_n")), QStringLiteral("firstprivate"));
+        QCOMPARE(tagByName.value(QStringLiteral("out_sum")), QStringLiteral("shared"));
+        QCOMPARE(tagByName.value(QStringLiteral("local_idx")), QStringLiteral("private"));
+        QCOMPARE(tagByName.value(QStringLiteral("tls_accum")), QStringLiteral("threadprivate"));
+        QCOMPARE(exprByName.value(QStringLiteral("grid")), QStringLiteral("(.omp_data_i)->grid"));
+        QCOMPARE(exprByName.value(QStringLiteral("tile_n")), QStringLiteral("(.omp_data_s).tile_n"));
+        QCOMPARE(exprByName.value(QStringLiteral("out_sum")), QStringLiteral("(.omp_data_o).out_sum"));
+
+        // GDB/MI lazy varobj children unpacking path.
+        model.clear();
+        model.loadLocals(0);
+        model.onVariableObjectCreated(0, QStringLiteral("var_1_i"), QStringLiteral("i"), QStringLiteral("int"), QStringLiteral("7"), 0);
+        model.onVariableObjectCreated(0, QStringLiteral("var_1_omp"), QStringLiteral(".omp_data_i"),
+                                      QStringLiteral("struct .omp_data_s.0 *"), QStringLiteral("0x7fff0100"), 2);
+        QVariantList gdbChildren = {
+            QVariantMap{{QStringLiteral("varobjName"), QStringLiteral("var_1_omp.arr")},
+                        {QStringLiteral("exp"), QStringLiteral("arr")},
+                        {QStringLiteral("type"), QStringLiteral("double *")},
+                        {QStringLiteral("value"), QStringLiteral("0x55550000")},
+                        {QStringLiteral("numchild"), 1}},
+            QVariantMap{{QStringLiteral("varobjName"), QStringLiteral("var_1_omp.scale")},
+                        {QStringLiteral("exp"), QStringLiteral("scale")},
+                        {QStringLiteral("type"), QStringLiteral("double")},
+                        {QStringLiteral("value"), QStringLiteral("1.5")},
+                        {QStringLiteral("numchild"), 0}},
+        };
+        model.onVariableObjectChildrenListed(0, QStringLiteral("var_1_omp"), gdbChildren);
+        QCOMPARE(model.rowCount(), 3);
+        QHash<QString, QString> gdbTags;
+        for (int r = 0; r < model.rowCount(); ++r) {
+            const QModelIndex idx = model.index(r, 0);
+            gdbTags.insert(model.data(idx, Qt::DisplayRole).toString(), model.ompSharingTag(idx));
+        }
+        QCOMPARE(gdbTags.value(QStringLiteral("arr")), QStringLiteral("shared"));
+        QCOMPARE(gdbTags.value(QStringLiteral("scale")), QStringLiteral("firstprivate"));
+        QCOMPARE(gdbTags.value(QStringLiteral("i")), QStringLiteral("private"));
+
+        // 3. Verify runtime frame recognition for __kmpc_fork_call, GOMP_parallel, and gomp_thread_start.
+        QVERIFY(OmpdInspector::isOpenMpRuntimeFrame(QStringLiteral("__kmpc_fork_call")));
+        QVERIFY(OmpdInspector::isOpenMpRuntimeFrame(QStringLiteral("__kmpc_fork_call@plt")));
+        QVERIFY(OmpdInspector::isOpenMpRuntimeFrame(QStringLiteral("GOMP_parallel")));
+        QVERIFY(OmpdInspector::isOpenMpRuntimeFrame(QStringLiteral("gomp_thread_start")));
+        QVERIFY(OmpdInspector::isOpenMpRuntimeFrame(QStringLiteral("libgomp.so.1!gomp_thread_start (xdata=0x7fff00)")));
+        QVERIFY(!OmpdInspector::isOpenMpRuntimeFrame(QStringLiteral("inner_tile._omp_fn.1")));
     }
 };
 

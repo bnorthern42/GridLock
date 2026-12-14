@@ -240,6 +240,10 @@ void OpenMpInspectorWidget::updateFromDebuggerThreads(
         m_inspector.inspectFromDebuggerThreads(threads, perThreadStacks, targetHasOpenMpRuntime, loadedLibraries));
 }
 
+void OpenMpInspectorWidget::updateFromLibgompFallback(const gridlock::core::hpc::GompProbeSnapshot& probe) {
+    displaySnapshot(gridlock::core::hpc::LibgompFallbackInspector::buildSnapshot(probe));
+}
+
 void OpenMpInspectorWidget::clearInspector() {
     gridlock::core::hpc::OmpdSnapshot empty;
     empty.hasOpenmpRuntime = false;
@@ -374,8 +378,11 @@ void OpenMpInspectorWidget::displaySnapshot(const gridlock::core::hpc::OmpdSnaps
     const int threadTotal = snapshot.totalOmpThreads();
     const int barrierWaiters = snapshot.totalBarrierWaiters();
     const int maxDepth = snapshot.maxParallelDepth();
-    const QString modeTag = snapshot.ompdLibraryLoaded ? QStringLiteral("OMPD: libompd")
-                                                       : QStringLiteral("OMPD: GDB Fallback");
+    const QString modeTag = snapshot.ompdLibraryLoaded
+                                ? QStringLiteral("OMPD: libompd")
+                                : (snapshot.backendMode == QLatin1String("libgomp-fallback")
+                                       ? QStringLiteral("OMPD: libgomp Fallback")
+                                       : QStringLiteral("OMPD: GDB Fallback"));
     if (m_statusBadge) {
         if (!hasActiveOpenMp) {
             m_statusBadge->setText(tr("OpenMP Inspector: No OpenMP runtime detected in target"));

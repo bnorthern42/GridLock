@@ -309,7 +309,19 @@ QString OmpdInspector::availabilitySummary() const {
 }
 
 bool OmpdInspector::isOpenMpRuntimeFrame(const QString& functionName) {
-    const QString fn = functionName.trimmed();
+    QString fn = functionName.trimmed();
+    if (fn.isEmpty() || isOutlinedUserOmpFunction(fn)) return false;
+
+    // Strip optional module prefix (`libgomp.so.1!gomp_thread_start`), args (`(...)`), and PLT/version suffix (`@plt`).
+    if (const int bang = fn.lastIndexOf(QLatin1Char('!')); bang >= 0) {
+        fn = fn.mid(bang + 1).trimmed();
+    }
+    if (const int paren = fn.indexOf(QLatin1Char('(')); paren > 0) {
+        fn = fn.left(paren).trimmed();
+    }
+    if (const int at = fn.indexOf(QLatin1Char('@')); at > 0) {
+        fn = fn.left(at).trimmed();
+    }
     if (fn.isEmpty() || isOutlinedUserOmpFunction(fn)) return false;
 
     static const QStringList kExactOrPrefixes = {

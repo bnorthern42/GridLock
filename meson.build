@@ -311,6 +311,7 @@ hpc_src_files = [
   'src/core/hpc/dwarf/DwarfStructLayoutAnalyzer.cpp',
   'src/core/hpc/openmp/OmpdInspector.cpp',
   'src/core/hpc/openmp/OmpdHierarchyTraversal.cpp',
+  'src/core/hpc/openmp/LibgompFallbackInspector.cpp',
   'src/core/hpc/system/ProcessScanner.cpp',
   'src/core/hpc/system/RemoteTargetConfig.cpp',
   'src/core/hpc/system/SlurmScriptBuilder.cpp',
@@ -327,6 +328,7 @@ hpc_src_files = [
   'src/core/execution_control/TimepointTracker.cpp',
   'src/core/models/AssemblyVariableProvider.cpp',
   'src/core/models/VariableTreeModel.cpp',
+  'src/core/models/VariableTreeModelOmp.cpp',
 ]
 
 hpc_moc_headers = [
@@ -772,6 +774,7 @@ test('ui_tests_part4', gridlock_ui_tests,
     'testSlurmParserPersistenceAndLocalBackendWorkflow',
     'testOpenMpInspectorAndCallStackCollapsing',
     'testOpenMpNestedHierarchyAndIcvTable',
+    'testLibgompFallbackUnpackedVarsAndHideOmp',
     'testStartupStateV9PerspectiveAndSplitterPersistence',
     'testMultiTabTerminalCreateSwitchRenameAndClose',
     'testPluginAbiFirewallReclaimAndMiTraceExport',
