@@ -148,6 +148,12 @@ void MainWindow::setEditorViewMode(EditorViewMode mode) {
 }
 
 void MainWindow::applyEditorViewModeInternal(EditorViewMode mode, bool preserveAutoAsmBackup) {
+  if (m_zenModeActive && mode != EditorViewMode::SourceOnly) {
+    // Keep pure SourceOnly layout while ZEN Editing Mode is active;
+    // update the saved view mode so exiting ZEN restores the requested layout.
+    m_zenSavedEditorViewMode = mode;
+    return;
+  }
   if (!preserveAutoAsmBackup) m_preAutoAsmViewMode.reset();
   recordCurrentSplitRatio();
 
@@ -299,6 +305,7 @@ void MainWindow::handleStoppedFrameViewMode(bool asmStep, int rankId, uint64_t p
 
 /** @brief Switches workstation between Source, Debug, Binary, and MPI without force-redocking floating panels. */
 void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool forceCodeMode) {
+  if (m_zenModeActive) return;
   recordCurrentSplitRatio();
   auto* masterSplitter = findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"));
   auto* mainVertSplitter = findChild<QSplitter*>(QStringLiteral("MainVerticalSplitter"));

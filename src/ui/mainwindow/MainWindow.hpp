@@ -822,6 +822,9 @@ private:
     QHash<QString, bool> m_zenSavedToolbarVisibility;
     bool m_zenSavedMenuBarVisible = true;
     bool m_zenSavedStatusBarVisible = true;
+    EditorViewMode m_zenSavedEditorViewMode = EditorViewMode::SourceOnly;
+    bool m_zenSavedBottomContainerVisible = true;
+    QList<int> m_zenSavedVerticalSplitterSizes;
     [[nodiscard]] bool shouldEscapeExitZenMode() const;
     QAction* m_revertAllPatchesAction = nullptr;
     bool m_debugSessionActive = false, m_remoteAttachSession = false, m_attachingSlurmJob = false, m_suppressMemViewBroadcast = false, m_suppressExecutionTabSwitch = false, m_bottomConsoleMaximized = false;

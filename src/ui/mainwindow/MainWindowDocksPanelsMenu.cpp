@@ -708,8 +708,11 @@ void MainWindow::setZenMode(bool enabled) {
   if (enabled == m_zenModeActive) return;
 
   if (enabled) {
-    // Snapshot complete window chrome and dock state before stripping chrome.
+    // 1. Snapshot complete pre-ZEN layout, view mode, and chrome state before modifying anything.
     m_zenSavedWindowState = saveState();
+    m_zenSavedEditorViewMode = m_editorViewMode;
+    m_zenSavedMenuBarVisible = (menuBar() != nullptr) ? !menuBar()->isHidden() : true;
+    m_zenSavedStatusBarVisible = (statusBar() != nullptr) ? !statusBar()->isHidden() : true;
     m_zenSavedToolbarVisibility.clear();
     const QList<QToolBar*> toolbars = findChildren<QToolBar*>();
     for (QToolBar* tb : toolbars) {
@@ -718,14 +721,30 @@ void MainWindow::setZenMode(bool enabled) {
                               ? QStringLiteral("toolbar_%1").arg(reinterpret_cast<quintptr>(tb), 0, 16)
                               : tb->objectName();
       m_zenSavedToolbarVisibility.insert(key, !tb->isHidden());
-      tb->setVisible(false);
     }
-    m_zenSavedMenuBarVisible = (menuBar() != nullptr) ? !menuBar()->isHidden() : true;
-    m_zenSavedStatusBarVisible = (statusBar() != nullptr) ? !statusBar()->isHidden() : true;
+    QWidget* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"));
+    m_zenSavedBottomContainerVisible = bottomContainer ? !bottomContainer->isHidden() : true;
+    if (auto* vertSplit = qobject_cast<QSplitter*>(centralWidget())) {
+      m_zenSavedVerticalSplitterSizes = vertSplit->sizes();
+    } else {
+      m_zenSavedVerticalSplitterSizes.clear();
+    }
 
+    // 2. Enforce pure SourceOnly editor layout so DISASM / CFG / Decompiler / Hex panes are hidden.
+    applyEditorViewModeInternal(EditorViewMode::SourceOnly, /*preserveAutoAsmBackup=*/true);
+
+    // 3. Hide all toolbars, side/floating docks, bottom workspace/rail, menu bar, and status bar.
+    for (QToolBar* tb : toolbars) {
+      if (tb) tb->setVisible(false);
+    }
     const QList<QDockWidget*> docks = findChildren<QDockWidget*>();
     for (QDockWidget* dock : docks) {
       if (dock) dock->setVisible(false);
+    }
+    if (bottomContainer) bottomContainer->setVisible(false);
+    if (m_bottomToolRail) m_bottomToolRail->setVisible(false);
+    if (auto* vertSplit = qobject_cast<QSplitter*>(centralWidget())) {
+      vertSplit->setSizes({(std::max)(vertSplit->height(), 600), 0});
     }
     if (menuBar()) menuBar()->setVisible(false);
     if (statusBar()) statusBar()->setVisible(false);
@@ -740,6 +759,23 @@ void MainWindow::setZenMode(bool enabled) {
     }
   } else {
     m_zenModeActive = false;
+
+    // 1. Restore pre-ZEN editor view mode (e.g. SplitSourceAsm, AsmCfgOnly, BinaryHex).
+    setEditorViewMode(m_zenSavedEditorViewMode);
+
+    // 2. Restore bottom workspace container, rail, and vertical splitter proportions.
+    if (QWidget* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"))) {
+      bottomContainer->setVisible(m_zenSavedBottomContainerVisible);
+    }
+    if (m_bottomToolRail) {
+      m_bottomToolRail->setVisible(m_zenSavedBottomContainerVisible);
+    }
+    if (auto* vertSplit = qobject_cast<QSplitter*>(centralWidget());
+        vertSplit && !m_zenSavedVerticalSplitterSizes.isEmpty()) {
+      vertSplit->setSizes(m_zenSavedVerticalSplitterSizes);
+    }
+
+    // 3. Restore menu bar, status bar, docks, and toolbars.
     if (menuBar()) menuBar()->setVisible(m_zenSavedMenuBarVisible);
     if (statusBar()) statusBar()->setVisible(m_zenSavedStatusBarVisible);
     if (!m_zenSavedWindowState.isEmpty()) {
@@ -757,6 +793,7 @@ void MainWindow::setZenMode(bool enabled) {
     }
     m_zenSavedWindowState.clear();
     m_zenSavedToolbarVisibility.clear();
+    m_zenSavedVerticalSplitterSizes.clear();
     if (m_zenModeAction) {
       const QSignalBlocker blocker(m_zenModeAction);
       m_zenModeAction->setChecked(false);
