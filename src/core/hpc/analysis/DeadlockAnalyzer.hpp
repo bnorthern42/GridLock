@@ -13,6 +13,7 @@
 #include <QVector>
 
 #include "../IBackendCoordinator.hpp"
+#include "../openmp/OmpConcurrencyAnalyzer.hpp"
 
 namespace gridlock {
 class GdbRankCoordinator;
@@ -98,6 +99,16 @@ class DeadlockAnalyzer : public QObject {
   /// @returns Unique elementary cycles in canonical rank-rotated order; emits `waitCycleDetected` once per newly discovered cycle.
   QVector<QVector<int>> analyzeWaitGraph(const QHash<int, int>& waitForEdges);
 
+  /// @brief Evaluates an OpenMP snapshot (`omp_lock_t`, `omp_nest_lock_t`, `#pragma omp critical`, and barrier stragglers)
+  ///        for AB-BA lock cycles and barrier-inside-critical stalls, emitting `openMpDeadlockDetected` once per unique finding.
+  gridlock::core::hpc::OmpConcurrencyReport analyzeOpenMpConcurrency(
+      const gridlock::core::hpc::OmpdSnapshot& snapshot,
+      const QVector<gridlock::core::hpc::OmpLockRecord>& extraLocks = {},
+      const QHash<int, QVector<StackFrameEntry>>& perThreadStacks = {});
+
+  /// @brief Returns the latest OpenMP concurrency analysis report produced by `analyzeOpenMpConcurrency()`.
+  const gridlock::core::hpc::OmpConcurrencyReport& lastOpenMpReport() const { return m_lastOmpReport; }
+
   /// @brief Resets all cached per-rank stall states, finalizing anchors, and deduplication signatures.
   void reset();
 
@@ -123,6 +134,9 @@ class DeadlockAnalyzer : public QObject {
   /// @brief Emitted once per unique canonical wait-for cycle detected across ranks.
   void waitCycleDetected(const QVector<int>& canonicalCycleRanks, const QString& summary);
 
+  /// @brief Emitted once per unique OpenMP AB-BA lock cycle or barrier-inside-critical deadlock detected.
+  void openMpDeadlockDetected(const gridlock::core::hpc::OmpDeadlockFinding& finding);
+
   /// @brief Emitted whenever `lastDiagnosticAlert` changes.
   void lastDiagnosticAlertChanged(const QString& alert);
 
@@ -140,6 +154,8 @@ class DeadlockAnalyzer : public QObject {
   QHash<int, QString> m_lastEmittedRankState;
   QHash<int, QString> m_lastEmittedFinalizingState;
   QSet<QString> m_emittedCycleSignatures;
+  QSet<QString> m_emittedOmpDeadlockSignatures;
+  gridlock::core::hpc::OmpConcurrencyReport m_lastOmpReport;
   QString m_lastDivergenceSignature;
   QString m_lastDiagnosticAlert;
 };

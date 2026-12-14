@@ -7,13 +7,16 @@
 
 #include <QColor>
 #include <QHash>
+#include <QSet>
 #include <QVector>
 #include <QWidget>
 
 #include "../../core/hpc/openmp/LibgompFallbackInspector.hpp"
+#include "../../core/hpc/openmp/OmpConcurrencyAnalyzer.hpp"
 #include "../../core/hpc/openmp/OmpdInspector.hpp"
 
 class QComboBox;
+class QFrame;
 class QLabel;
 class QPushButton;
 class QSplitter;
@@ -47,6 +50,9 @@ public:
     /** @brief Populates the inspector via GCC `libgomp` symbol/DWARF fallback (`gomp_thread`/`gomp_team`/`gomp_icv`) when `libompd.so` is absent. */
     void updateFromLibgompFallback(const gridlock::core::hpc::GompProbeSnapshot& probe);
 
+    /** @brief Updates explicit OpenMP lock/critical ownership & waiter records and refreshes deadlock diagnostics. */
+    void setOpenMpLocks(const QVector<gridlock::core::hpc::OmpLockRecord>& locks);
+
     /** @brief Clears active region, team, task, and ICV views (preserving OMPD library status). */
     void clearInspector();
 
@@ -55,6 +61,9 @@ public:
 
     /** @brief Returns the latest rendered OpenMP telemetry snapshot. */
     const gridlock::core::hpc::OmpdSnapshot& currentSnapshot() const { return m_snapshot; }
+
+    /** @brief Returns the latest OpenMP barrier-straggler and lock/critical deadlock analysis report. */
+    const gridlock::core::hpc::OmpConcurrencyReport& concurrencyReport() const { return m_concurrencyReport; }
 
     /** @brief Returns the logical `Parallel Region -> Team (-> Nested Team) -> Thread` tree widget (`#openMpRegionTree`). */
     QTreeWidget* regionTreeWidget() const { return m_regionTree; }
@@ -68,12 +77,24 @@ public:
     /** @brief Returns the ICV scope filter combo box (`#openMpIcvScopeFilter`). */
     QComboBox* icvScopeFilterCombo() const { return m_icvScopeFilter; }
 
+    /** @brief Returns the `"Jump to Straggler Thread"` action button (`#openMpJumpStragglerBtn`). */
+    QPushButton* jumpStragglerButton() const { return m_jumpStragglerBtn; }
+
+    /** @brief Returns the inline OpenMP deadlock alert label (`#openMpDeadlockBannerLabel`). */
+    QLabel* deadlockBannerLabel() const { return m_deadlockBannerLabel; }
+
     /** @brief Re-applies active `ThemeManager` palette styling across header, trees, and ICV table. */
     Q_INVOKABLE void reloadStyle();
 
 signals:
     /** @brief Emitted when the user clicks or activates a logical OpenMP thread or Focus Team Thread. */
     void focusThreadRequested(int debuggerThreadId, const QString& file, int line, quint64 address);
+
+    /** @brief Emitted when the user activates `"Jump to Straggler Thread"` to focus a non-barrier straggler. */
+    void jumpToStragglerRequested(int debuggerThreadId, const QString& file, int line, quint64 address);
+
+    /** @brief Emitted when an OpenMP AB-BA lock cycle or barrier-inside-critical deadlock is detected. */
+    void openMpDeadlockDetected(const gridlock::core::hpc::OmpDeadlockFinding& finding);
 
     /** @brief Emitted when the user activates an originating `omp task` creation backtrace frame. */
     void taskCreationFrameActivated(const QString& file, int line, quint64 address);
@@ -90,16 +111,29 @@ private:
                               const QColor& warnFg,
                               const QColor& alertFg);
     void populateIcvTable();
+    void selectThreadInRegionTree(int debuggerThreadId);
     void onFocusSelectedThreadClicked();
+    void onJumpToStragglerClicked();
+    void onJumpToDeadlockThreadClicked();
     void onSyncTeamClicked();
 
     gridlock::core::hpc::OmpdInspector m_inspector;
     gridlock::core::hpc::OmpdSnapshot m_snapshot;
+    gridlock::core::hpc::OmpConcurrencyReport m_concurrencyReport;
+    QVector<gridlock::core::hpc::OmpLockRecord> m_explicitLocks;
+    QHash<int, QVector<StackFrameEntry>> m_lastPerThreadStacks;
+    QHash<int, int> m_stragglerWaitPeersByTid;
+    QHash<int, QString> m_deadlockTitleByTid;
+    QSet<QString> m_emittedDeadlockSigs;
 
     QWidget* m_headerBar = nullptr;
     QLabel* m_statusBadge = nullptr;
+    QPushButton* m_jumpStragglerBtn = nullptr;
     QPushButton* m_focusThreadBtn = nullptr;
     QPushButton* m_syncTeamBtn = nullptr;
+    QFrame* m_deadlockBanner = nullptr;
+    QLabel* m_deadlockBannerLabel = nullptr;
+    QPushButton* m_deadlockJumpBtn = nullptr;
     QSplitter* m_splitter = nullptr;
     QSplitter* m_rightSplitter = nullptr;
     QTreeWidget* m_regionTree = nullptr;

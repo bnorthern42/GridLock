@@ -18,6 +18,8 @@
 #include <QStringList>
 #include <QTextStream>
 
+#include <utility>
+
 #include "../dap/DapCoordinator.hpp"
 #include "../gdb/GdbRankCoordinator.hpp"
 
@@ -275,6 +277,24 @@ QVector<QVector<int>> DeadlockAnalyzer::analyzeWaitGraph(const QHash<int, int>& 
   return uniqueCycles;
 }
 
+gridlock::core::hpc::OmpConcurrencyReport DeadlockAnalyzer::analyzeOpenMpConcurrency(
+    const gridlock::core::hpc::OmpdSnapshot& snapshot,
+    const QVector<gridlock::core::hpc::OmpLockRecord>& extraLocks,
+    const QHash<int, QVector<StackFrameEntry>>& perThreadStacks) {
+  m_lastOmpReport = gridlock::core::hpc::OmpConcurrencyAnalyzer::analyze(snapshot, extraLocks, perThreadStacks);
+  for (const auto& finding : std::as_const(m_lastOmpReport.deadlocks)) {
+    if (!finding.canonicalSignature.isEmpty() && m_emittedOmpDeadlockSignatures.contains(finding.canonicalSignature)) {
+      continue;
+    }
+    if (!finding.canonicalSignature.isEmpty()) {
+      m_emittedOmpDeadlockSignatures.insert(finding.canonicalSignature);
+    }
+    setLastDiagnosticAlert(finding.summary);
+    emit openMpDeadlockDetected(finding);
+  }
+  return m_lastOmpReport;
+}
+
 /**
  * @brief Clears all tracked rank stall descriptors and resets diagnostic alerts.
  */
@@ -286,6 +306,8 @@ void DeadlockAnalyzer::reset() {
   m_lastEmittedRankState.clear();
   m_lastEmittedFinalizingState.clear();
   m_emittedCycleSignatures.clear();
+  m_emittedOmpDeadlockSignatures.clear();
+  m_lastOmpReport = {};
   m_lastDivergenceSignature.clear();
   setLastDiagnosticAlert(QString());
   for (int r : prevRanks) emit rankCleared(r);

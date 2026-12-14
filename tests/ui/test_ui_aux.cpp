@@ -589,3 +589,124 @@ void TestMainWindowUI::testLibgompFallbackUnpackedVarsAndHideOmp() {
     QCOMPARE(tbl->rowCount(), 5);
     QCOMPARE(tbl->item(1, 1)->text(), QStringLiteral("gomp_thread_start (xdata=0x7fff10)"));
 }
+
+void TestMainWindowUI::testOpenMpStragglerJumpAndDeadlockDetection() {
+    using namespace gridlock::core::hpc;
+
+    gridlock::ui::OpenMpInspectorWidget ompUi;
+    ompUi.resize(960, 480);
+    ompUi.show();
+    QApplication::processEvents();
+
+    auto* stragglerBtn = ompUi.jumpStragglerButton();
+    auto* banner = ompUi.findChild<QFrame*>(QStringLiteral("openMpDeadlockBanner"));
+    auto* bannerLbl = ompUi.deadlockBannerLabel();
+    auto* bannerJumpBtn = ompUi.findChild<QPushButton*>(QStringLiteral("openMpDeadlockJumpBtn"));
+    QVERIFY(stragglerBtn && banner && bannerLbl && bannerJumpBtn);
+    QVERIFY(!stragglerBtn->isEnabled());
+    QVERIFY(banner->isHidden());
+
+    // 1. Barrier straggler detection: 3 threads at GOMP_barrier / __kmpc_barrier vs. 1 straggler in user code.
+    auto mkFrame = [](int lvl, const QString& fn, const QString& file, int line, uint64_t addr) {
+        StackFrameEntry f;
+        f.level = lvl; f.function = fn; f.file = file; f.line = line; f.address = addr;
+        return f;
+    };
+    ThreadEntry t1; t1.threadId = 1; t1.name = QStringLiteral("Thread 1 (LWP 7101)");
+    ThreadEntry t2; t2.threadId = 2; t2.name = QStringLiteral("Thread 2 (LWP 7102)");
+    ThreadEntry t3; t3.threadId = 3; t3.name = QStringLiteral("Thread 3 (LWP 7103)");
+    ThreadEntry t4; t4.threadId = 4; t4.name = QStringLiteral("Thread 4 (LWP 7104)");
+
+    QHash<int, QVector<StackFrameEntry>> stacks;
+    stacks[1] = {
+        mkFrame(0, QStringLiteral("GOMP_barrier"), QStringLiteral("barrier.c"), 41, 0x7f1000ULL),
+        mkFrame(1, QStringLiteral("stencil_omp._omp_fn.0"), QStringLiteral("/src/stencil.cpp"), 64, 0x401200ULL),
+    };
+    stacks[2] = {
+        mkFrame(0, QStringLiteral("__kmpc_barrier"), QStringLiteral("kmp_barrier.cpp"), 120, 0x7f1040ULL),
+        mkFrame(1, QStringLiteral("stencil_omp._omp_fn.0"), QStringLiteral("/src/stencil.cpp"), 64, 0x401200ULL),
+    };
+    stacks[3] = {
+        mkFrame(0, QStringLiteral("heavy_cell_solver"), QStringLiteral("/src/stencil.cpp"), 88, 0x402180ULL),
+        mkFrame(1, QStringLiteral("stencil_omp._omp_fn.0"), QStringLiteral("/src/stencil.cpp"), 58, 0x401180ULL),
+    };
+    stacks[4] = {
+        mkFrame(0, QStringLiteral("gomp_team_barrier_wait_end"), QStringLiteral("bar.c"), 92, 0x7f1080ULL),
+        mkFrame(1, QStringLiteral("stencil_omp._omp_fn.0"), QStringLiteral("/src/stencil.cpp"), 64, 0x401200ULL),
+    };
+
+    ompUi.updateFromDebuggerThreads({t1, t2, t3, t4}, stacks, true);
+    QApplication::processEvents();
+    QVERIFY(stragglerBtn->isEnabled());
+    QVERIFY(banner->isHidden());
+    QCOMPARE(ompUi.concurrencyReport().stragglers.size(), 1);
+    QTreeWidgetItem* teamItem = ompUi.regionTreeWidget()->topLevelItem(0)->child(0);
+    QVERIFY2(teamItem->text(2).contains(QStringLiteral("STRAGGLER")), qPrintable(teamItem->text(2)));
+    QVERIFY2(teamItem->child(2)->text(2).contains(QStringLiteral("STRAGGLER")), qPrintable(teamItem->child(2)->text(2)));
+
+    QSignalSpy stragglerSpy(&ompUi, &gridlock::ui::OpenMpInspectorWidget::jumpToStragglerRequested);
+    QSignalSpy focusSpy(&ompUi, &gridlock::ui::OpenMpInspectorWidget::focusThreadRequested);
+    stragglerBtn->click();
+    QCOMPARE(stragglerSpy.size(), 1);
+    QCOMPARE(focusSpy.size(), 1);
+    const QList<QVariant> jumpArgs = stragglerSpy.takeFirst();
+    QCOMPARE(jumpArgs.at(0).toInt(), 3);
+    QCOMPARE(jumpArgs.at(1).toString(), QStringLiteral("/src/stencil.cpp"));
+    QCOMPARE(jumpArgs.at(2).toInt(), 88);
+    QCOMPARE(jumpArgs.at(3).toULongLong(), 0x402180ULL);
+    focusSpy.clear();
+
+    // 2. AB-BA omp_lock_t + omp_nest_lock_t cycle banner & deadlock focus button.
+    const QByteArray abbaJson = R"({
+      "api_version": 201811,
+      "regions": [{
+        "id": 1, "name": "update._omp_fn.0", "location": "locks.cpp:30",
+        "teams": [{
+          "team_id": 12, "parallel_level": 1,
+          "threads": [
+            {"debugger_tid": 1, "os_tid": 8101, "omp_thread_num": 0, "is_master": true, "function": "swap_nodes", "file": "/src/locks.cpp", "line": 44, "address": "0x404100"},
+            {"debugger_tid": 2, "os_tid": 8102, "omp_thread_num": 1, "is_master": false, "function": "swap_nodes", "file": "/src/locks.cpp", "line": 56, "address": "0x404160"}
+          ]
+        }]
+      }],
+      "locks": [
+        {"id": "0x700100", "name": "omp_lock_t lockA", "kind": "lock", "owner_tid": 1, "waiting_tids": [2]},
+        {"id": "0x700140", "name": "omp_nest_lock_t lockB", "kind": "nest_lock", "owner_tid": 2, "waiting_tids": [1]}
+      ]
+    })";
+    QSignalSpy dlSpy(&ompUi, &gridlock::ui::OpenMpInspectorWidget::openMpDeadlockDetected);
+    ompUi.displaySnapshot(OmpdInspector::parseStructuredOmpdJson(abbaJson, true));
+    QApplication::processEvents();
+    QVERIFY(!banner->isHidden());
+    QVERIFY2(bannerLbl->text().contains(QStringLiteral("AB-BA")), qPrintable(bannerLbl->text()));
+    QCOMPARE(dlSpy.size(), 1);
+    bannerJumpBtn->click();
+    QCOMPARE(focusSpy.size(), 1);
+    QCOMPARE(focusSpy.takeFirst().at(0).toInt(), 1);
+
+    // 3. Barrier inside #pragma omp critical stall banner.
+    const QByteArray critJson = R"JSON({
+      "api_version": 201811,
+      "regions": [{
+        "id": 1, "name": "accum._omp_fn.0", "location": "crit.cpp:15",
+        "teams": [{
+          "team_id": 14, "parallel_level": 1,
+          "threads": [
+            {"debugger_tid": 1, "os_tid": 8201, "omp_thread_num": 0, "is_master": true, "barrier": "explicit barrier", "function": "accum._omp_fn.0", "file": "/src/crit.cpp", "line": 22, "address": "0x405100"},
+            {"debugger_tid": 2, "os_tid": 8202, "omp_thread_num": 1, "is_master": false, "barrier": "", "function": "accum._omp_fn.0", "file": "/src/crit.cpp", "line": 19, "address": "0x4050c0"}
+          ]
+        }]
+      }],
+      "locks": [
+        {"id": "critical:sum", "name": "#pragma omp critical(sum)", "kind": "critical", "owner_tid": 1, "waiting_tids": [2]}
+      ]
+    })JSON";
+    ompUi.displaySnapshot(OmpdInspector::parseStructuredOmpdJson(critJson, true));
+    QApplication::processEvents();
+    QVERIFY(!banner->isHidden());
+    QVERIFY2(bannerLbl->text().contains(QStringLiteral("critical(sum)")), qPrintable(bannerLbl->text()));
+
+    ompUi.clearInspector();
+    QVERIFY(!stragglerBtn->isEnabled());
+    QVERIFY(banner->isHidden());
+}

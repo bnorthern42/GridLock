@@ -33,6 +33,37 @@ enum class OmpIcvScope {
     Thread = 3
 };
 
+/// @brief Synchronization primitive category tracked for OpenMP ownership and wait-for analysis.
+enum class OmpLockKind {
+    Lock,      ///< Non-recursive `omp_lock_t` (`omp_set_lock` / `__kmpc_set_lock` / `gomp_set_lock_*`).
+    NestLock,  ///< Re-entrant `omp_nest_lock_t` (`omp_set_nest_lock` / `__kmpc_set_nest_lock`).
+    Critical   ///< `#pragma omp critical [(name)]` (`GOMP_critical_*` / `__kmpc_critical*`).
+};
+
+/// @brief Ownership and waiter state for a single OpenMP lock or `#pragma omp critical` region.
+struct OmpLockRecord {
+    /// @brief Canonical identifier (hex address `"0x..."` or `"critical:<name>"`).
+    QString lockId;
+    /// @brief Human-readable display label (for example `"omp_lock_t lockA"` or `"#pragma omp critical(grid)"`).
+    QString displayName;
+    /// @brief Lock primitive category (`Lock`, `NestLock`, or `Critical`).
+    OmpLockKind kind = OmpLockKind::Lock;
+    /// @brief Target memory address of the lock object, if known.
+    uint64_t address = 0;
+    /// @brief Debugger thread ID currently owning the lock/critical (`0` if unowned/unknown).
+    int ownerThreadId = 0;
+    /// @brief Logical OpenMP thread number of the current owner, or `-1` if unknown.
+    int ownerOmpThreadNum = -1;
+    /// @brief Re-entrant nesting count (`>= 1` when owned, relevant for `omp_nest_lock_t`).
+    int nestingCount = 1;
+    /// @brief Debugger thread IDs currently blocked waiting to acquire this lock/critical.
+    QVector<int> waitingThreadIds;
+    /// @brief Source file path associated with lock wait or critical region, if known.
+    QString sourceFile;
+    /// @brief 1-based source line number associated with lock wait or critical region, if known.
+    int sourceLine = 0;
+};
+
 /// @brief Single OpenMP Internal Control Variable value sampled at a specific OMPD scope.
 struct OmpIcvEntry {
     /// @brief Canonical OpenMP ICV identifier (e.g. `nthreads-var`, `dyn-var`, `run-sched-var`).
@@ -194,6 +225,8 @@ struct OmpdSnapshot {
     QVector<OmpTaskInfo> tasks;
     /// @brief Consolidated multi-scope ICV values across Global, Parallel, Task, and Thread scopes.
     QVector<OmpIcvEntry> icvs;
+    /// @brief Tracked OpenMP lock (`omp_lock_t`, `omp_nest_lock_t`) and `#pragma omp critical` records.
+    QVector<OmpLockRecord> locks;
 
     /// @brief Returns the total number of OpenMP threads across all regions, teams, and nested teams.
     int totalOmpThreads() const;

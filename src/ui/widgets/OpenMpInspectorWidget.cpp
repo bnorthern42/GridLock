@@ -88,6 +88,10 @@ void OpenMpInspectorWidget::setupUi() {
     m_statusBadge = new QLabel(m_headerBar);
     m_statusBadge->setObjectName(QStringLiteral("openMpStatusBadge"));
 
+    m_jumpStragglerBtn = new QPushButton(tr("Jump to Straggler Thread"), m_headerBar);
+    m_jumpStragglerBtn->setObjectName(QStringLiteral("openMpJumpStragglerBtn"));
+    m_jumpStragglerBtn->setToolTip(tr("Focus the active straggler thread holding up peers at an OpenMP barrier"));
+
     m_focusThreadBtn = new QPushButton(tr("Focus Team Thread"), m_headerBar);
     m_focusThreadBtn->setObjectName(QStringLiteral("openMpFocusThreadBtn"));
     m_focusThreadBtn->setToolTip(tr("Switch debugger context to the selected OpenMP thread"));
@@ -98,9 +102,27 @@ void OpenMpInspectorWidget::setupUi() {
 
     hdrLay->addWidget(titleLbl);
     hdrLay->addWidget(m_statusBadge, 1);
+    hdrLay->addWidget(m_jumpStragglerBtn);
     hdrLay->addWidget(m_focusThreadBtn);
     hdrLay->addWidget(m_syncTeamBtn);
     rootLayout->addWidget(m_headerBar);
+
+    m_deadlockBanner = new QFrame(this);
+    m_deadlockBanner->setObjectName(QStringLiteral("openMpDeadlockBanner"));
+    m_deadlockBanner->setFrameShape(QFrame::NoFrame);
+    auto* dlLay = new QHBoxLayout(m_deadlockBanner);
+    dlLay->setContentsMargins(8, 3, 8, 3);
+    dlLay->setSpacing(8);
+    m_deadlockBannerLabel = new QLabel(m_deadlockBanner);
+    m_deadlockBannerLabel->setObjectName(QStringLiteral("openMpDeadlockBannerLabel"));
+    m_deadlockBannerLabel->setWordWrap(true);
+    m_deadlockJumpBtn = new QPushButton(tr("Focus Deadlocked Thread"), m_deadlockBanner);
+    m_deadlockJumpBtn->setObjectName(QStringLiteral("openMpDeadlockJumpBtn"));
+    m_deadlockJumpBtn->setToolTip(tr("Jump debugger context to the primary thread involved in the OpenMP deadlock"));
+    dlLay->addWidget(m_deadlockBannerLabel, 1);
+    dlLay->addWidget(m_deadlockJumpBtn, 0);
+    m_deadlockBanner->setVisible(false);
+    rootLayout->addWidget(m_deadlockBanner);
 
     m_splitter = new QSplitter(Qt::Horizontal, this);
     m_splitter->setObjectName(QStringLiteral("openMpInspectorSplitter"));
@@ -214,8 +236,10 @@ void OpenMpInspectorWidget::setupUi() {
     m_splitter->setStretchFactor(1, 44);
     rootLayout->addWidget(m_splitter, 1);
 
+    connect(m_jumpStragglerBtn, &QPushButton::clicked, this, &OpenMpInspectorWidget::onJumpToStragglerClicked);
     connect(m_focusThreadBtn, &QPushButton::clicked, this, &OpenMpInspectorWidget::onFocusSelectedThreadClicked);
     connect(m_syncTeamBtn, &QPushButton::clicked, this, &OpenMpInspectorWidget::onSyncTeamClicked);
+    connect(m_deadlockJumpBtn, &QPushButton::clicked, this, &OpenMpInspectorWidget::onJumpToDeadlockThreadClicked);
     connect(m_icvScopeFilter, &QComboBox::currentIndexChanged, this, [this](int) { populateIcvTable(); });
     connect(m_regionTree, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item, int) {
         if (!item || item->data(0, kItemKindRole).toInt() != KindThread) return;
@@ -237,15 +261,28 @@ void OpenMpInspectorWidget::updateFromDebuggerThreads(
     const QHash<int, QVector<StackFrameEntry>>& perThreadStacks,
     bool targetHasOpenMpRuntime,
     const QStringList& loadedLibraries) {
+    m_lastPerThreadStacks = perThreadStacks;
     displaySnapshot(
         m_inspector.inspectFromDebuggerThreads(threads, perThreadStacks, targetHasOpenMpRuntime, loadedLibraries));
 }
 
 void OpenMpInspectorWidget::updateFromLibgompFallback(const gridlock::core::hpc::GompProbeSnapshot& probe) {
+    m_lastPerThreadStacks.clear();
+    for (const auto& th : probe.threads) {
+        if (!th.frames.isEmpty()) m_lastPerThreadStacks.insert(th.debuggerThreadId, th.frames);
+    }
     displaySnapshot(gridlock::core::hpc::LibgompFallbackInspector::buildSnapshot(probe));
 }
 
+void OpenMpInspectorWidget::setOpenMpLocks(const QVector<gridlock::core::hpc::OmpLockRecord>& locks) {
+    m_explicitLocks = locks;
+    displaySnapshot(m_snapshot);
+}
+
 void OpenMpInspectorWidget::clearInspector() {
+    m_explicitLocks.clear();
+    m_lastPerThreadStacks.clear();
+    m_emittedDeadlockSigs.clear();
     gridlock::core::hpc::OmpdSnapshot empty;
     empty.hasOpenmpRuntime = false;
     empty.ompdLibraryLoaded = m_inspector.isOmpdLibraryAvailable();
@@ -274,11 +311,19 @@ void OpenMpInspectorWidget::populateTeamTreeItem(QTreeWidgetItem* parentItem,
     if (isNested && !team.regionName.isEmpty()) {
         teamTitle += QStringLiteral(" - %1").arg(team.regionName);
     }
+    int teamStragglerCnt = 0;
+    for (const auto& th : team.threads) {
+        if (m_stragglerWaitPeersByTid.contains(th.debuggerThreadId)) ++teamStragglerCnt;
+    }
     teamItem->setText(0, teamTitle);
     teamItem->setText(1, (totalThreads > directThreads)
                              ? QStringLiteral("%1 threads (+%2 nested)").arg(directThreads).arg(totalThreads - directThreads)
                              : QStringLiteral("%1 threads").arg(directThreads));
-    teamItem->setText(2, waitCnt > 0 ? QStringLiteral("%1 AT BARRIER").arg(waitCnt) : QStringLiteral("RUNNING/STOPPED"));
+    if (waitCnt > 0 && teamStragglerCnt > 0) {
+        teamItem->setText(2, QStringLiteral("%1 AT BARRIER / %2 STRAGGLER").arg(waitCnt).arg(teamStragglerCnt));
+    } else {
+        teamItem->setText(2, waitCnt > 0 ? QStringLiteral("%1 AT BARRIER").arg(waitCnt) : QStringLiteral("RUNNING/STOPPED"));
+    }
     teamItem->setText(3, team.sourceLocation);
     teamItem->setData(0, kItemKindRole, KindTeam);
     teamItem->setData(0, kTeamIdRole, static_cast<qulonglong>(team.teamId));
@@ -294,13 +339,23 @@ void OpenMpInspectorWidget::populateTeamTreeItem(QTreeWidgetItem* parentItem,
         const QString roleTag = th.isMaster ? QStringLiteral(" [master]") : QString();
         thItem->setText(0, QStringLiteral("OMP Thread #%1%2 - %3")
                                .arg(th.ompThreadNum)
-                               .arg(roleTag, th.activeFunction.isEmpty() ? QStringLiteral("??") : th.activeFunction));
+                               .arg(roleTag)
+                               .arg(th.activeFunction.isEmpty() ? QStringLiteral("??") : th.activeFunction));
         thItem->setText(1, QStringLiteral("OMP %1 / TID %2 (GDB #%3)")
                                .arg(th.ompThreadNum)
                                .arg(th.osTid)
                                .arg(th.debuggerThreadId));
         const QString badge = gridlock::core::hpc::OmpdInspector::barrierBadgeText(th.barrierState);
-        thItem->setText(2, th.barrierLabel.isEmpty() ? badge : QStringLiteral("%1: %2").arg(badge).arg(th.barrierLabel));
+        const bool isDeadlocked = m_deadlockTitleByTid.contains(th.debuggerThreadId);
+        const bool isStraggler = m_stragglerWaitPeersByTid.contains(th.debuggerThreadId);
+        if (isDeadlocked) {
+            thItem->setText(2, QStringLiteral("DEADLOCK: %1").arg(m_deadlockTitleByTid.value(th.debuggerThreadId)));
+        } else if (isStraggler) {
+            thItem->setText(2, QStringLiteral("STRAGGLER (blocking %1 at barrier)")
+                                   .arg(m_stragglerWaitPeersByTid.value(th.debuggerThreadId)));
+        } else {
+            thItem->setText(2, th.barrierLabel.isEmpty() ? badge : QStringLiteral("%1: %2").arg(badge).arg(th.barrierLabel));
+        }
         const QString base = th.sourceFile.isEmpty() ? QString() : QFileInfo(th.sourceFile).fileName();
         thItem->setText(3, (!base.isEmpty() && th.sourceLine > 0)
                                ? QStringLiteral("%1:%2").arg(base).arg(th.sourceLine)
@@ -312,12 +367,18 @@ void OpenMpInspectorWidget::populateTeamTreeItem(QTreeWidgetItem* parentItem,
         thItem->setData(0, kAddrRole, static_cast<qulonglong>(th.pcAddress));
         thItem->setData(0, kTeamIdRole, static_cast<qulonglong>(team.teamId));
         const QColor stateColor =
-            (th.barrierState == gridlock::core::hpc::OmpBarrierState::ExplicitBarrier ||
+            (isDeadlocked ||
+             th.barrierState == gridlock::core::hpc::OmpBarrierState::ExplicitBarrier ||
              th.barrierState == gridlock::core::hpc::OmpBarrierState::ReductionWait)
                 ? alertFg
-                : (th.barrierState != gridlock::core::hpc::OmpBarrierState::None ? warnFg : activeFg);
+                : ((isStraggler || th.barrierState != gridlock::core::hpc::OmpBarrierState::None) ? warnFg : activeFg);
         thItem->setForeground(2, stateColor);
         thItem->setForeground(0, normalFg);
+        if (isDeadlocked || isStraggler) {
+            QFont sf = thItem->font(2);
+            sf.setBold(true);
+            thItem->setFont(2, sf);
+        }
     }
 
     for (const auto& nested : team.nestedTeams) {
@@ -368,6 +429,23 @@ void OpenMpInspectorWidget::populateIcvTable() {
 
 void OpenMpInspectorWidget::displaySnapshot(const gridlock::core::hpc::OmpdSnapshot& snapshot) {
     m_snapshot = snapshot;
+    m_concurrencyReport = gridlock::core::hpc::OmpConcurrencyAnalyzer::analyze(
+        m_snapshot, m_explicitLocks, m_lastPerThreadStacks);
+    m_stragglerWaitPeersByTid.clear();
+    for (const auto& s : std::as_const(m_concurrencyReport.stragglers)) {
+        m_stragglerWaitPeersByTid.insert(s.debuggerThreadId, s.waitingPeerCount);
+    }
+    m_deadlockTitleByTid.clear();
+    for (const auto& dl : std::as_const(m_concurrencyReport.deadlocks)) {
+        for (int tid : dl.involvedThreadIds) {
+            if (!m_deadlockTitleByTid.contains(tid)) m_deadlockTitleByTid.insert(tid, dl.title);
+        }
+        if (!dl.canonicalSignature.isEmpty() && !m_emittedDeadlockSigs.contains(dl.canonicalSignature)) {
+            m_emittedDeadlockSigs.insert(dl.canonicalSignature);
+            emit openMpDeadlockDetected(dl);
+        }
+    }
+
     const auto& tm = gridlock::core::ThemeManager::instance();
     const auto pal = tm.paletteForTheme(tm.activeThemeId());
     const QColor normalFg(pal.textHex);
@@ -394,17 +472,53 @@ void OpenMpInspectorWidget::displaySnapshot(const gridlock::core::hpc::OmpdSnaps
             const QString icvTag = !snapshot.icvs.isEmpty()
                                        ? QStringLiteral(" | %1 ICV(s)").arg(snapshot.icvs.size())
                                        : QString();
-            m_statusBadge->setText(QStringLiteral("%1 | %2 thread(s)%3 | %4 at barrier | %5 task(s)%6")
+            const QString stragglerTag = m_concurrencyReport.hasStragglers()
+                                             ? QStringLiteral(" | %1 straggler(s)").arg(m_concurrencyReport.stragglers.size())
+                                             : QString();
+            m_statusBadge->setText(QStringLiteral("%1 | %2 thread(s)%3 | %4 at barrier%5 | %6 task(s)%7")
                                        .arg(modeTag)
                                        .arg(threadTotal)
                                        .arg(depthTag)
                                        .arg(barrierWaiters)
+                                       .arg(stragglerTag)
                                        .arg(snapshot.tasks.size())
                                        .arg(icvTag));
             m_statusBadge->setToolTip(snapshot.statusMessage);
         }
     }
     const bool hasRegions = !snapshot.regions.isEmpty();
+    const bool hasStragglers = m_concurrencyReport.hasStragglers();
+    if (m_jumpStragglerBtn) {
+        m_jumpStragglerBtn->setEnabled(hasStragglers);
+        if (hasStragglers) {
+            const auto& primary = m_concurrencyReport.stragglers.first();
+            m_jumpStragglerBtn->setToolTip(
+                tr("Jump to straggler OMP #%1 (GDB #%2) blocking %3 peer(s) at %4")
+                    .arg(primary.ompThreadNum)
+                    .arg(primary.debuggerThreadId)
+                    .arg(primary.waitingPeerCount)
+                    .arg(primary.barrierKindLabel));
+        } else {
+            m_jumpStragglerBtn->setToolTip(
+                tr("Disabled: no active OpenMP barrier straggler detected"));
+        }
+    }
+    if (m_deadlockBanner && m_deadlockBannerLabel) {
+        const bool hasDeadlocks = m_concurrencyReport.hasDeadlocks();
+        m_deadlockBanner->setVisible(hasDeadlocks);
+        if (hasDeadlocks) {
+            QStringList lines;
+            for (const auto& dl : std::as_const(m_concurrencyReport.deadlocks)) {
+                lines.append(dl.summary);
+            }
+            m_deadlockBannerLabel->setText(lines.join(QStringLiteral(" | ")));
+            if (m_deadlockJumpBtn) {
+                m_deadlockJumpBtn->setEnabled(m_concurrencyReport.deadlocks.first().primaryThreadId > 0);
+            }
+        } else {
+            m_deadlockBannerLabel->clear();
+        }
+    }
     if (m_focusThreadBtn) {
         m_focusThreadBtn->setEnabled(hasRegions);
         m_focusThreadBtn->setToolTip(
@@ -479,6 +593,58 @@ void OpenMpInspectorWidget::displaySnapshot(const gridlock::core::hpc::OmpdSnaps
     populateIcvTable();
 }
 
+void OpenMpInspectorWidget::selectThreadInRegionTree(int debuggerThreadId) {
+    if (!m_regionTree || debuggerThreadId <= 0) return;
+    std::function<QTreeWidgetItem*(QTreeWidgetItem*)> findByTid = [&](QTreeWidgetItem* item) -> QTreeWidgetItem* {
+        if (!item) return nullptr;
+        if (item->data(0, kItemKindRole).toInt() == KindThread &&
+            item->data(0, kThreadIdRole).toInt() == debuggerThreadId) {
+            return item;
+        }
+        for (int i = 0; i < item->childCount(); ++i) {
+            if (QTreeWidgetItem* found = findByTid(item->child(i))) return found;
+        }
+        return nullptr;
+    };
+    for (int i = 0; i < m_regionTree->topLevelItemCount(); ++i) {
+        if (QTreeWidgetItem* found = findByTid(m_regionTree->topLevelItem(i))) {
+            m_regionTree->setCurrentItem(found);
+            m_regionTree->scrollToItem(found);
+            return;
+        }
+    }
+}
+
+void OpenMpInspectorWidget::onJumpToStragglerClicked() {
+    if (m_concurrencyReport.stragglers.isEmpty()) return;
+    uint64_t preferredTeamId = 0;
+    if (m_regionTree && m_regionTree->currentItem()) {
+        preferredTeamId = m_regionTree->currentItem()->data(0, kTeamIdRole).toULongLong();
+    }
+    const gridlock::core::hpc::OmpBarrierStraggler* chosen = &m_concurrencyReport.stragglers.first();
+    if (preferredTeamId != 0ULL) {
+        for (const auto& s : std::as_const(m_concurrencyReport.stragglers)) {
+            if (s.teamId == preferredTeamId) {
+                chosen = &s;
+                break;
+            }
+        }
+    }
+    selectThreadInRegionTree(chosen->debuggerThreadId);
+    const quint64 addr = static_cast<quint64>(chosen->pcAddress);
+    emit jumpToStragglerRequested(chosen->debuggerThreadId, chosen->sourceFile, chosen->sourceLine, addr);
+    emit focusThreadRequested(chosen->debuggerThreadId, chosen->sourceFile, chosen->sourceLine, addr);
+}
+
+void OpenMpInspectorWidget::onJumpToDeadlockThreadClicked() {
+    if (m_concurrencyReport.deadlocks.isEmpty()) return;
+    const auto& primary = m_concurrencyReport.deadlocks.first();
+    if (primary.primaryThreadId <= 0) return;
+    selectThreadInRegionTree(primary.primaryThreadId);
+    emit focusThreadRequested(primary.primaryThreadId, primary.sourceFile, primary.sourceLine,
+                              static_cast<quint64>(primary.pcAddress));
+}
+
 void OpenMpInspectorWidget::onFocusSelectedThreadClicked() {
     if (!m_regionTree) return;
     QTreeWidgetItem* cur = m_regionTree->currentItem();
@@ -526,8 +692,10 @@ void OpenMpInspectorWidget::reloadStyle() {
     const QString codePt = QString::number(codeF.pointSizeF(), 'g', 4);
     if (m_headerBar) m_headerBar->setMinimumHeight(ctrlH + 4);
     if (m_icvHeaderBar) m_icvHeaderBar->setMinimumHeight(ctrlH + 2);
+    if (m_jumpStragglerBtn) m_jumpStragglerBtn->setMinimumHeight(ctrlH);
     if (m_focusThreadBtn) m_focusThreadBtn->setMinimumHeight(ctrlH);
     if (m_syncTeamBtn) m_syncTeamBtn->setMinimumHeight(ctrlH);
+    if (m_deadlockJumpBtn) m_deadlockJumpBtn->setMinimumHeight(ctrlH);
     if (m_icvScopeFilter) m_icvScopeFilter->setMinimumHeight(ctrlH);
     if (m_taskTree && m_taskTree->header()) {
         m_taskTree->header()->setMinimumSectionSize(minSectionW);
@@ -550,17 +718,35 @@ void OpenMpInspectorWidget::reloadStyle() {
         "#openMpHeaderBar, #openMpIcvHeaderBar { background-color: %1; border-bottom: 1px solid %2; font-family: %8; } "
         "#openMpTitleLabel, #openMpIcvTitleLabel { color: %3; font-family: %8; font-size: %10pt; font-weight: 700; background: transparent; } "
         "#openMpStatusBadge { color: %5; font-family: %8; font-size: %10pt; font-weight: 600; background: transparent; } "
-        "QPushButton#openMpFocusThreadBtn, QPushButton#openMpSyncTeamBtn, QComboBox#openMpIcvScopeFilter { background-color: %4; color: %3; "
+        "#openMpDeadlockBanner { background-color: %14; border-bottom: 1px solid %15; font-family: %8; } "
+        "#openMpDeadlockBannerLabel { color: %15; font-family: %8; font-size: %10pt; font-weight: 700; background: transparent; } "
+        "QPushButton#openMpJumpStragglerBtn, QPushButton#openMpFocusThreadBtn, QPushButton#openMpSyncTeamBtn, "
+        "QPushButton#openMpDeadlockJumpBtn, QComboBox#openMpIcvScopeFilter { background-color: %4; color: %3; "
         "border: 1px solid %2; border-radius: 3px; padding: 2px 8px; font-family: %8; font-size: %10pt; font-weight: 600; } "
-        "QPushButton#openMpFocusThreadBtn:hover, QPushButton#openMpSyncTeamBtn:hover, QComboBox#openMpIcvScopeFilter:hover { border-color: %5; } "
-        "QPushButton#openMpFocusThreadBtn:disabled, QPushButton#openMpSyncTeamBtn:disabled { background-color: %12; color: %13; border-color: %2; } "
+        "QPushButton#openMpJumpStragglerBtn:hover, QPushButton#openMpFocusThreadBtn:hover, QPushButton#openMpSyncTeamBtn:hover, "
+        "QPushButton#openMpDeadlockJumpBtn:hover, QComboBox#openMpIcvScopeFilter:hover { border-color: %5; } "
+        "QPushButton#openMpJumpStragglerBtn:disabled, QPushButton#openMpFocusThreadBtn:disabled, QPushButton#openMpSyncTeamBtn:disabled, "
+        "QPushButton#openMpDeadlockJumpBtn:disabled { background-color: %12; color: %13; border-color: %2; } "
         "QTreeWidget#openMpRegionTree, QTreeWidget#openMpTaskTree, QTableWidget#openMpIcvTable { background-color: %4; alternate-background-color: %6; "
         "color: %3; border: none; font-family: %9; font-size: %11pt; } "
         "QTreeWidget#openMpRegionTree::item:selected, QTreeWidget#openMpTaskTree::item:selected, QTableWidget#openMpIcvTable::item:selected { background-color: %5; color: %7; } "
         "QHeaderView::section { background-color: %1; color: %3; border: none; border-right: 1px solid %2; "
         "border-bottom: 1px solid %2; padding: 3px 6px; font-family: %8; font-size: %10pt; font-weight: 600; }")
-        .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex, pal.altRowHex, pal.accentTextHex,
-             uiStack, codeStack, uiPt, codePt, pal.disabledBgHex, pal.disabledTextHex));
+        .arg(pal.headerHex)
+        .arg(pal.borderHex)
+        .arg(pal.textHex)
+        .arg(pal.canvasHex)
+        .arg(pal.accentHex)
+        .arg(pal.altRowHex)
+        .arg(pal.accentTextHex)
+        .arg(uiStack)
+        .arg(codeStack)
+        .arg(uiPt)
+        .arg(codePt)
+        .arg(pal.disabledBgHex)
+        .arg(pal.disabledTextHex)
+        .arg(pal.errorBgHex)
+        .arg(pal.errorHex));
     displaySnapshot(m_snapshot);
 }
 

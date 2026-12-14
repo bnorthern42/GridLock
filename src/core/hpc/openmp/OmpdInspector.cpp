@@ -811,7 +811,31 @@ OmpdSnapshot OmpdInspector::parseStructuredOmpdJson(const QByteArray& jsonUtf8, 
         snap.tasks.append(std::move(task));
     }
 
-    snap.hasOpenmpRuntime = !snap.regions.isEmpty() || !snap.tasks.isEmpty() || !snap.icvs.isEmpty();
+    const QJsonArray locksArr = root.value(QStringLiteral("locks")).toArray();
+    for (const QJsonValue& lv : locksArr) {
+        const QJsonObject lo = lv.toObject();
+        OmpLockRecord rec;
+        rec.lockId = lo.value(QStringLiteral("id")).toString();
+        rec.displayName = lo.value(QStringLiteral("name")).toString();
+        const QString kindStr = lo.value(QStringLiteral("kind")).toString().trimmed().toLower();
+        if (kindStr.contains(QStringLiteral("nest"))) rec.kind = OmpLockKind::NestLock;
+        else if (kindStr.contains(QStringLiteral("critical"))) rec.kind = OmpLockKind::Critical;
+        else rec.kind = OmpLockKind::Lock;
+        rec.address = lo.value(QStringLiteral("address")).toString().toULongLong(nullptr, 0);
+        rec.ownerThreadId = lo.value(QStringLiteral("owner_tid")).toInt(0);
+        rec.ownerOmpThreadNum = lo.value(QStringLiteral("owner_omp_thread_num")).toInt(-1);
+        rec.nestingCount = lo.value(QStringLiteral("nesting_count")).toInt(1);
+        rec.sourceFile = lo.value(QStringLiteral("file")).toString();
+        rec.sourceLine = lo.value(QStringLiteral("line")).toInt(0);
+        const QJsonArray waitersArr = lo.value(QStringLiteral("waiting_tids")).toArray();
+        for (const QJsonValue& wv : waitersArr) {
+            const int wt = wv.toInt(0);
+            if (wt > 0 && !rec.waitingThreadIds.contains(wt)) rec.waitingThreadIds.append(wt);
+        }
+        snap.locks.append(std::move(rec));
+    }
+
+    snap.hasOpenmpRuntime = !snap.regions.isEmpty() || !snap.tasks.isEmpty() || !snap.icvs.isEmpty() || !snap.locks.isEmpty();
     return snap;
 }
 
