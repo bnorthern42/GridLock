@@ -21,6 +21,7 @@
 #include <QPalette>
 #include <QShortcut>
 #include <QTableWidgetItem>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include "../../../core/managers/ThemeManager.hpp"
@@ -184,7 +185,6 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
   QDir::Filters fsFilters = QDir::NoDotAndDotDot | QDir::AllDirs | QDir::Files;
   if (m_showHiddenFiles) fsFilters |= QDir::Hidden;
   m_fileSystemModel->setFilter(fsFilters);
-  m_fileSystemModel->setRootPath(m_rootPath);
   m_filteredFileModel = new QStandardItemModel(this);
   m_filteredFileModel->setHorizontalHeaderLabels({QStringLiteral("Name")});
   m_fileIndexDirty = true;
@@ -193,9 +193,6 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
   m_fileSystemModel->setIconProvider(m_iconProvider);
   m_treeView->setIconSize(QSize(16, 16));
   m_treeView->setModel(m_fileSystemModel);
-  m_treeView->setRootIndex(m_fileSystemModel->index(QDir::currentPath()));
-
-  reloadStyle();
 
   m_treeView->hideColumn(1);
   m_treeView->hideColumn(2);
@@ -226,9 +223,6 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
   content->setMinimumWidth(150); content->setMaximumWidth(QWIDGETSIZE_MAX); content->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
   setWidget(content);
   setMinimumWidth(150); setMaximumWidth(QWIDGETSIZE_MAX); setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-
-  populateSymbolsTable();
-  populateStringsTable();
 
   connect(m_filesModeBtn, &QPushButton::clicked, this, [this]() { setSymbolsMode(false); });
   connect(m_symbolsModeBtn, &QPushButton::clicked, this, [this]() { setSymbolsMode(true); });
@@ -276,6 +270,16 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
 
   connect(&gridlock::core::managers::ThemeManager::instance(), &gridlock::core::managers::ThemeManager::themeModeChanged,
           this, [this](bool) { reloadStyle(); });
+
+  // Defer initial QFileSystemModel directory indexing until after MainWindow::show() paints the shell.
+  QTimer::singleShot(0, this, [this]() {
+    if (m_rootPathIndexed || !m_fileSystemModel || !m_treeView) return;
+    m_rootPathIndexed = true;
+    const QModelIndex rootIdx = m_fileSystemModel->setRootPath(m_rootPath);
+    if (m_treeView->model() == m_fileSystemModel && rootIdx.isValid()) {
+      m_treeView->setRootIndex(rootIdx);
+    }
+  });
 }
 
 ProjectExplorerWidget::~ProjectExplorerWidget() {

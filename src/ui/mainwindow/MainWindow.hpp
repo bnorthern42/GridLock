@@ -169,8 +169,9 @@ public:
     const StructLayoutDialog* structLayoutDialog() const noexcept { return m_structLayoutDialog; }
     PluginReportDockWidget* pluginReportDockWidget() noexcept { return m_pluginReportDock; }
     const PluginReportDockWidget* pluginReportDockWidget() const noexcept { return m_pluginReportDock; }
-    gridlock::core::plugins::PluginManager* pluginManager() noexcept { return m_pluginManager; }
+    gridlock::core::plugins::PluginManager* pluginManager();
     const gridlock::core::plugins::PluginManager* pluginManager() const noexcept { return m_pluginManager; }
+    [[nodiscard]] bool isPluginSubsystemInitialized() const noexcept { return m_pluginManager != nullptr; }
     IBackendCoordinator* coordinator() noexcept { return m_coordinator; }
     const IBackendCoordinator* coordinator() const noexcept { return m_coordinator; }
     int focusedRank() const { return m_focusedRank; }
@@ -402,6 +403,10 @@ public:
     void activateBottomTab(QWidget* page);
     /** @brief Synchronizes the bottom tool rail button state with the specified tab index. */
     void syncBottomToolRailToTab(int tabIndex);
+    /** @brief Computes the current ThemeManager palette/typography/motion signature for deduplicating reloads. */
+    static QString currentThemeStyleSignature();
+    /** @brief Returns the last theme signature applied across MainWindow chrome and materialized widgets. */
+    [[nodiscard]] QString appliedThemeSignature() const { return m_appliedThemeSignature; }
     /** @brief Propagates the active ThemeManager palette across all chrome toolbars, docks, and views. */
     Q_INVOKABLE void propagateThemeToAllWidgets();
     /** @brief Reloads workstation theme styling according to ThemeManager palette. */
@@ -650,6 +655,7 @@ private:
     void ensureTwoZoneRightDocks(bool forceSplit = false);
     void ensureDockTabBarContextMenus();
     void setupStatusBar();
+    void setupPluginRestartBanner();
     void bindLiveMemViewHandlers();
     void bindCallStackCoordinatorRoutes();
     void bindConsoleAndWatchpointRoutes();
@@ -881,6 +887,8 @@ private:
     QPointer<QWidget> m_disassemblyPlaceholder;
     QHash<uint64_t, QByteArray> m_savedInstBytes;
     QSet<int> m_patchedRanks;
+    QString m_constructedThemeSignature;
+    QString m_appliedThemeSignature;
 };
 
 }  // namespace gridlock::ui

@@ -16,8 +16,11 @@
 #include <QTemporaryDir>
 
 #include "../../src/core/hpc/openmp/OmpdInspector.hpp"
+#include "../../src/core/managers/ThemeManager.hpp"
+#include "../../src/ui/EditorTabManager.hpp"
 #include "../../src/ui/mainwindow/MainWindow.hpp"
 #include "../../src/ui/views/disassembly/DisassemblyView.hpp"
+#include "../../src/ui/views/editor/SourceCodeView.hpp"
 #include "../../src/ui/views/memory/MemView.hpp"
 #include "../../src/ui/views/memory/MemoryProfilerWidget.hpp"
 #include "../../src/ui/views/memory/RegisterView.hpp"
@@ -25,6 +28,7 @@
 #include "../../src/ui/widgets/LazyWidgetHost.hpp"
 #include "../../src/ui/widgets/OpenMpInspectorWidget.hpp"
 #include "../../src/ui/widgets/ReferenceManualWidget.hpp"
+#include "../../src/ui/widgets/explorer/ProjectExplorerWidget.hpp"
 #include "../../src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp"
 #include "../../src/ui/docks/SymbolsDockWidget.hpp"
 #include "../../src/ui/docks/TerminalDockWidget.hpp"
@@ -212,6 +216,97 @@ void TestMainWindowUI::testLazyDocksBottomTabsAndDeferredDlopen() {
     QApplication::processEvents();
     QVERIFY2(mw.isDisassemblyMaterialized() && mw.findChild<DisassemblyView*>() != nullptr,
              "Switching to SplitSourceAsm must materialize DisassemblyView");
+
+    mw.close();
+}
+
+void TestMainWindowUI::testStartupThemeDeduplicationAndDeferredPostShowInit() {
+    using gridlock::core::managers::ThemeManager;
+    using gridlock::ui::MainWindow;
+    using gridlock::ui::OpenMpInspectorWidget;
+    using gridlock::ui::ProjectExplorerWidget;
+
+    QTemporaryDir cfgTmp;
+    QVERIFY(cfgTmp.isValid());
+    const QByteArray prevTestCfgEnv = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    auto& tm = ThemeManager::instance();
+    const QString prevTheme = tm.activeThemeId().isEmpty() ? QStringLiteral("gridlock_slate") : tm.activeThemeId();
+    auto restoreGuard = qScopeGuard([&tm, prevTheme, prevTestCfgEnv]() {
+        tm.setTheme(prevTheme);
+        if (prevTestCfgEnv.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+        else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevTestCfgEnv);
+    });
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgTmp.path().toUtf8());
+
+    // 1. Explicit ProjectExplorerWidget::setRootPath() before tick 0 supersedes deferred default root cleanly.
+    {
+        QTemporaryDir customRoot;
+        QVERIFY(customRoot.isValid());
+        ProjectExplorerWidget explorer;
+        QVERIFY2(!explorer.isRootPathIndexed(),
+                 "ProjectExplorerWidget must defer QFileSystemModel::setRootPath() past construction");
+        explorer.setRootPath(customRoot.path());
+        QVERIFY(explorer.isRootPathIndexed());
+        const QString expectedRoot = explorer.rootPath();
+        QApplication::processEvents();
+        QCOMPARE(explorer.rootPath(), expectedRoot);
+    }
+
+    // 2. Construct MainWindow with ThemeManager already initialized: verify deferred work stays off ctor path.
+    tm.setTheme(QStringLiteral("gridlock_slate"));
+    MainWindow mw;
+    QVERIFY2(!mw.isPluginSubsystemInitialized(),
+             "PluginManager::discoverAndLoad() must be deferred past MainWindow construction");
+    QVERIFY(mw.projectExplorerWidget() != nullptr);
+    QVERIFY2(!mw.projectExplorerWidget()->isRootPathIndexed(),
+             "ProjectExplorerWidget root indexing must be deferred past MainWindow construction");
+    QVERIFY(mw.editorTabManager() != nullptr);
+    QCOMPARE(mw.editorTabManager()->count(), 0);
+    QCOMPARE(mw.appliedThemeSignature(), MainWindow::currentThemeStyleSignature());
+
+    // 3. First event-loop tick after show() completes deferred plugin, explorer, and default tutorial init.
+    mw.resize(1440, 900);
+    mw.show();
+    QApplication::processEvents();
+    QApplication::processEvents();
+
+    QVERIFY2(mw.isPluginSubsystemInitialized(),
+             "Deferred plugin subsystem must initialize cleanly on first post-show event-loop tick");
+    QVERIFY2(mw.projectExplorerWidget()->isRootPathIndexed(),
+             "Deferred ProjectExplorerWidget root path indexing must complete on first post-show tick");
+    QVERIFY2(mw.editorTabManager()->count() >= 1 && mw.sourceCodeView() != nullptr,
+             "Deferred default tutorial source load must open cleanly on first post-show tick");
+    QVERIFY2(mw.sourceCodeView()->currentFile().endsWith(QStringLiteral("inspection_demo.cpp")),
+             qPrintable(QStringLiteral("Unexpected deferred file: %1").arg(mw.sourceCodeView()->currentFile())));
+
+    // 4. Runtime theme switches must update all materialized docks and newly materialized lazy docks.
+    const auto lightPal = tm.paletteForTheme(QStringLiteral("one_light"));
+    const auto darkPal = tm.paletteForTheme(QStringLiteral("gridlock_slate"));
+
+    tm.setTheme(QStringLiteral("one_light"));
+    QApplication::processEvents();
+    QVERIFY(mw.appliedThemeSignature().startsWith(QStringLiteral("one_light|")));
+    QVERIFY(mw.areAllChromeToolbarsAndDockHeadersThemeAligned());
+    QVERIFY(mw.projectExplorerWidget()->fileTreeView() != nullptr);
+    QVERIFY2(mw.projectExplorerWidget()->fileTreeView()->styleSheet().contains(lightPal.canvasHex, Qt::CaseInsensitive),
+             "Switching to light theme must update materialized ProjectExplorerWidget stylesheet");
+
+    // Materialize a lazy dock while in light theme, then switch back to dark and verify it updates too.
+    OpenMpInspectorWidget* ompW = mw.openMpInspectorWidget();
+    QVERIFY(ompW != nullptr);
+    QVERIFY2(ompW->styleSheet().contains(lightPal.canvasHex, Qt::CaseInsensitive) ||
+                 ompW->styleSheet().contains(lightPal.headerHex, Qt::CaseInsensitive),
+             "Lazily materialized OpenMpInspectorWidget must inherit active light theme");
+
+    tm.setTheme(QStringLiteral("gridlock_slate"));
+    QApplication::processEvents();
+    QVERIFY(mw.appliedThemeSignature().startsWith(QStringLiteral("gridlock_slate|")));
+    QVERIFY(mw.areAllChromeToolbarsAndDockHeadersThemeAligned());
+    QVERIFY2(mw.projectExplorerWidget()->fileTreeView()->styleSheet().contains(darkPal.canvasHex, Qt::CaseInsensitive),
+             "Switching back to dark theme must update materialized ProjectExplorerWidget stylesheet");
+    QVERIFY2(ompW->styleSheet().contains(darkPal.canvasHex, Qt::CaseInsensitive) ||
+                 ompW->styleSheet().contains(darkPal.headerHex, Qt::CaseInsensitive),
+             "Switching back to dark theme must update materialized OpenMpInspectorWidget stylesheet");
 
     mw.close();
 }

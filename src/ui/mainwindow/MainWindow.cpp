@@ -125,6 +125,9 @@ const SourceCodeView* MainWindow::getSourceCodeView() const { return sourceCodeV
  * @param parent Optional parent widget context.
  */
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
+    if (!gridlock::core::ThemeManager::instance().currentStyleSheet().isEmpty()) {
+        m_constructedThemeSignature = currentThemeStyleSignature();
+    }
     auto* slurmBackend = new gridlock::core::LocalSlurmBackend(this);
     m_hpcBackend = slurmBackend;
     setupUi();
@@ -134,6 +137,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     setupBreakpointsDock();
     registerViewMenuToolbarAndDockActions();
     setupStatusBar();
+    setupPluginRestartBanner();
 
     connect(slurmBackend, &gridlock::core::LocalSlurmBackend::statusMessage, this,
             [this](const QString& msg, bool isErr) {
@@ -211,12 +215,23 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             if (cb->itemData(i, Qt::ToolTipRole).toString().isEmpty()) cb->setItemData(i, cb->itemText(i), Qt::ToolTipRole);
         }
     }
-    const QString initialSource = resolveTutorialTarget(QStringLiteral("tutorial/inspection_demo.cpp"));
-    if (QFileInfo::exists(initialSource)) loadSourceFile(initialSource);
-    bindSourceViewGraphSignals(this, sourceCodeView());
-
     loadBreakpointMetadataFromConfig();
     if (m_editorTabManager) connect(m_editorTabManager, &EditorTabManager::rankBreakpointChanged, this, &MainWindow::onRankBreakpointChanged);
+
+    // Defer fallback tutorial source load past MainWindow::show() so the shell paints immediately;
+    // skipped automatically if CLI flags or user actions open a file before the first tick.
+    QTimer::singleShot(0, this, [this]() {
+        if (m_isClosing || m_isShuttingDown) return;
+        if (!m_currentFile.isEmpty() || (m_editorTabManager && m_editorTabManager->count() > 0)) return;
+        const QString initialSource = resolveTutorialTarget(QStringLiteral("tutorial/inspection_demo.cpp"));
+        if (QFileInfo::exists(initialSource)) {
+            loadSourceFile(initialSource);
+            bindSourceViewGraphSignals(this, sourceCodeView());
+            if (!m_persistentBreakpoints.isEmpty() || !m_breakpointRankMeta.isEmpty()) {
+                loadBreakpointMetadataFromConfig();
+            }
+        }
+    });
 
     auto& cfg = gridlock::core::ConfigManager::instance();
     if (windowFlags() & Qt::FramelessWindowHint) {
@@ -232,7 +247,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     applyPreferredScreenRouting(cfg.preferredMonitor(), cfg.openUnfocused());
     loadRemoteTargetDialogState();
     syncCoordinatorWithConfig();
-    initializePluginSubsystem();
+    // Defer plugin discovery, symbol inspection, and dlopen() past MainWindow::show().
+    QTimer::singleShot(0, this, [this]() {
+        if (!m_isClosing && !m_isShuttingDown) initializePluginSubsystem();
+    });
     bindLiveMemViewHandlers();
 
     // Restore saved desktop geometry, dock configuration, and splitter layout after all docks (including PluginReportDock) exist.
@@ -635,6 +653,14 @@ void MainWindow::setupMenu() {
     uiShowcaseAct->setObjectName(QStringLiteral("ui.control_showcase"));
     uiShowcaseAct->setVisible(false);
     connect(uiShowcaseAct, &QAction::triggered, this, &MainWindow::openUiControlShowcase);
+
+    toolsMenu->addSeparator();
+    m_toolsPluginsMenu = toolsMenu->addMenu(tr("Plugins"));
+    m_toolsPluginsMenu->setObjectName(QStringLiteral("menuToolsPlugins"));
+    connect(m_toolsPluginsMenu, &QMenu::aboutToShow, this, [this]() {
+        initializePluginSubsystem();
+        rebuildToolsPluginsMenu();
+    });
 
     // Construct Help menu with Interactive Tutorials and About dialog.
     QMenu* helpMenu = menuBar->addMenu(tr("&Help"));

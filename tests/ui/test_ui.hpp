@@ -213,6 +213,9 @@ private slots:
 
     /** @brief Verifies hidden docks, inactive bottom tabs, DisassemblyView, and dlopen probes remain lazy at default startup and materialize cleanly on demand. */
     void testLazyDocksBottomTabsAndDeferredDlopen();
+
+    /** @brief Verifies startup theme signature deduplication, runtime theme updates across materialized docks, and post-show plugin/workspace/tutorial deferral. */
+    void testStartupThemeDeduplicationAndDeferredPostShowInit();
 };
 
 namespace gridlock::tests {

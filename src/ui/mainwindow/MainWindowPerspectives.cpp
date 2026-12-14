@@ -563,9 +563,31 @@ void MainWindow::syncRankCountChrome(int rankCount) {
   syncDockHeaderVisibility();
 }
 
+QString MainWindow::currentThemeStyleSignature() {
+  auto& tm = gridlock::core::ThemeManager::instance();
+  const bool reducedMotion = core::ConfigManager::instance().reducedMotion();
+  const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
+  const QString codeStack = gridlock::core::ThemeManager::codeFontCssStack();
+  const qreal uiPt = gridlock::core::ThemeManager::uiFont().pointSizeF();
+  const qreal codePt = gridlock::core::ThemeManager::codeFont().pointSizeF();
+  return QStringLiteral("%1|%2|%3|%4|%5|%6")
+      .arg(tm.activeThemeId(), uiStack, codeStack, QString::number(uiPt, 'g', 4), QString::number(codePt, 'g', 4))
+      .arg(reducedMotion ? 1 : 0);
+}
+
 /** @brief Propagates the active ThemeManager palette across all chrome toolbars, dock headers, and views. */
 void MainWindow::propagateThemeToAllWidgets() {
   auto& tm = gridlock::core::ThemeManager::instance();
+  const QString themeSig = currentThemeStyleSignature();
+  if (m_appliedThemeSignature == themeSig) {
+    return;
+  }
+  const bool skipConstructedChildReload =
+      m_appliedThemeSignature.isEmpty() && !m_constructedThemeSignature.isEmpty() &&
+      (m_constructedThemeSignature == themeSig);
+  m_appliedThemeSignature = themeSig;
+  setProperty("gl_applied_theme_sig", themeSig);
+
   const auto pal = tm.paletteForTheme(tm.activeThemeId());
   const bool isDark = pal.isDark;
   const bool reducedMotion = core::ConfigManager::instance().reducedMotion();
@@ -591,13 +613,6 @@ void MainWindow::propagateThemeToAllWidgets() {
   const qreal uiPt = gridlock::core::ThemeManager::uiFont().pointSizeF(), codePt = gridlock::core::ThemeManager::codeFont().pointSizeF();
   const QString uiPtStr = QString::number(uiPt, 'g', 4), codePtStr = QString::number(codePt, 'g', 4),
                 perspPtStr = QString::number((std::max)(8.5, uiPt - 1.0), 'g', 4);
-  const QString themeSig = QStringLiteral("%1|%2|%3|%4|%5|%6")
-                               .arg(tm.activeThemeId(), uiStack, codeStack, uiPtStr, codePtStr)
-                               .arg(reducedMotion ? 1 : 0);
-  if (property("gl_applied_theme_sig").toString() == themeSig) {
-    return;
-  }
-  setProperty("gl_applied_theme_sig", themeSig);
   const QFont uiMetricFont = gridlock::core::ThemeManager::uiFont();
   const QFontMetrics uiFm(uiMetricFont);
   const int tbBtnH = (std::max)(24, uiFm.height() + 8), tbFixedH = (std::max)(26, uiFm.height() + 10),
@@ -814,35 +829,37 @@ void MainWindow::propagateThemeToAllWidgets() {
     tb->setUsesScrollButtons(true); tb->setElideMode(Qt::ElideNone); tb->setExpanding(false);
     if (tb->parentWidget() == this) tb->setStyleSheet(dockTabStyle);
   }
-  if (m_variablesDockWidget) m_variablesDockWidget->reloadStyle();
-  if (m_callStackDockWidget) m_callStackDockWidget->reloadStyle();
-  if (m_breakpointsDockWidget) m_breakpointsDockWidget->reloadStyle();
-  if (m_buildDiagnosticsDock) m_buildDiagnosticsDock->reloadStyle();
-  if (m_findInFilesDock) m_findInFilesDock->reloadStyle();
-  if (m_memView) m_memView->reloadStyle();
-  if (m_differentialGrid) m_differentialGrid->reloadStyle();
-  if (m_serverRackView) m_serverRackView->reloadStyle();
-  if (m_serverRackCartGrid) m_serverRackCartGrid->reloadStyle();
-  if (m_rackCollectiveWidget) m_rackCollectiveWidget->reloadStyle();
   if (m_watchCommCombo) m_watchCommCombo->setMinimumHeight(bottomCtrlMinH);
   if (m_serverRackCommCombo) m_serverRackCommCombo->setMinimumHeight(bottomCtrlMinH);
-  if (m_disassemblyView) m_disassemblyView->reloadStyle();
-  if (m_editorTabManager) m_editorTabManager->rehighlightAllTabs();
-  else if (sourceCodeView()) sourceCodeView()->reloadStyle();
-  if (m_projectExplorerWidget) m_projectExplorerWidget->reloadStyle();
-  if (m_symbolsDockWidget) m_symbolsDockWidget->reloadStyle();
-  if (m_gdbConsoleWidget) m_gdbConsoleWidget->reloadStyle();
-  if (m_expressionEvaluatorWidget) m_expressionEvaluatorWidget->reloadStyle();
-  if (m_mpiDiagnosticsWidget) m_mpiDiagnosticsWidget->reloadStyle();
-  if (m_openMpInspectorWidget) m_openMpInspectorWidget->reloadStyle();
-  if (m_referenceManualWidget) m_referenceManualWidget->reloadStyle();
-  if (m_terminalDock) m_terminalDock->reloadStyle();
-  if (m_spackManager) {
-    m_spackManager->setStyleSheet(QStringLiteral(
-        "#HpcConsoleDock { background-color: %1; font-family: %5; } #HpcConsoleDock QLabel { color: %2; font-family: %5; font-size: %7pt; font-weight: 700; padding: 0px 4px; }"
-        "#HpcConsoleDock QTableWidget { background-color: %3; alternate-background-color: %1; color: %2; border: none; border-top: 1px solid %4; border-bottom: 1px solid %4; font-family: %5; font-size: %7pt; padding: 2px 4px; }"
-        "#HpcConsoleDock QTextBrowser, #HpcConsoleDock QPlainTextEdit { background-color: %3; alternate-background-color: %1; color: %2; border: none; border-top: 1px solid %4; border-bottom: 1px solid %4; font-family: %6; font-size: %8pt; padding: 2px 4px; }")
-                                      .arg(pal.headerHex, pal.textHex, pal.canvasHex, pal.borderHex, uiStack, codeStack, uiPtStr, codePtStr));
+  if (!skipConstructedChildReload) {
+    if (m_variablesDockWidget) m_variablesDockWidget->reloadStyle();
+    if (m_callStackDockWidget) m_callStackDockWidget->reloadStyle();
+    if (m_breakpointsDockWidget) m_breakpointsDockWidget->reloadStyle();
+    if (m_buildDiagnosticsDock) m_buildDiagnosticsDock->reloadStyle();
+    if (m_findInFilesDock) m_findInFilesDock->reloadStyle();
+    if (m_memView) m_memView->reloadStyle();
+    if (m_differentialGrid) m_differentialGrid->reloadStyle();
+    if (m_serverRackView) m_serverRackView->reloadStyle();
+    if (m_serverRackCartGrid) m_serverRackCartGrid->reloadStyle();
+    if (m_rackCollectiveWidget) m_rackCollectiveWidget->reloadStyle();
+    if (m_disassemblyView) m_disassemblyView->reloadStyle();
+    if (m_editorTabManager) m_editorTabManager->rehighlightAllTabs();
+    else if (sourceCodeView()) sourceCodeView()->reloadStyle();
+    if (m_projectExplorerWidget) m_projectExplorerWidget->reloadStyle();
+    if (m_symbolsDockWidget) m_symbolsDockWidget->reloadStyle();
+    if (m_gdbConsoleWidget) m_gdbConsoleWidget->reloadStyle();
+    if (m_expressionEvaluatorWidget) m_expressionEvaluatorWidget->reloadStyle();
+    if (m_mpiDiagnosticsWidget) m_mpiDiagnosticsWidget->reloadStyle();
+    if (m_openMpInspectorWidget) m_openMpInspectorWidget->reloadStyle();
+    if (m_referenceManualWidget) m_referenceManualWidget->reloadStyle();
+    if (m_terminalDock) m_terminalDock->reloadStyle();
+    if (m_spackManager) {
+      m_spackManager->setStyleSheet(QStringLiteral(
+          "#HpcConsoleDock { background-color: %1; font-family: %5; } #HpcConsoleDock QLabel { color: %2; font-family: %5; font-size: %7pt; font-weight: 700; padding: 0px 4px; }"
+          "#HpcConsoleDock QTableWidget { background-color: %3; alternate-background-color: %1; color: %2; border: none; border-top: 1px solid %4; border-bottom: 1px solid %4; font-family: %5; font-size: %7pt; padding: 2px 4px; }"
+          "#HpcConsoleDock QTextBrowser, #HpcConsoleDock QPlainTextEdit { background-color: %3; alternate-background-color: %1; color: %2; border: none; border-top: 1px solid %4; border-bottom: 1px solid %4; font-family: %6; font-size: %8pt; padding: 2px 4px; }")
+                                        .arg(pal.headerHex, pal.textHex, pal.canvasHex, pal.borderHex, uiStack, codeStack, uiPtStr, codePtStr));
+    }
   }
   if (m_statusGitBranchLabel) {
     const QColor infoFg = isDark ? QColor(pal.infoHex).lighter(108) : QColor(pal.infoHex).darker(125);
