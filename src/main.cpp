@@ -233,6 +233,9 @@ int main(int argc, char* argv[]) {
     }
   }
 
+  g_isVerbose = parser.isVerbose();
+  qInstallMessageHandler(gridlockMessageHandler);
+
   // Initialize the global workstation stylesheet and dark slate palette via ThemeManager.
   gridlock::core::managers::ThemeManager::instance().initialize();
 
@@ -247,9 +250,6 @@ int main(int argc, char* argv[]) {
     splash->showMessage("Loading environment...", Qt::AlignBottom | Qt::AlignCenter, Qt::white);
     app.processEvents();
   }
-
-  g_isVerbose = parser.isVerbose();
-  qInstallMessageHandler(gridlockMessageHandler);
 
   // Instantiate the primary workstation window (which synchronizes its live debugger coordinator internally).
   gridlock::ui::MainWindow window;

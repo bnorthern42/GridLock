@@ -19,6 +19,7 @@
 #include <QMainWindow>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSet>
 #include <QSettings>
 #include <QTimer>
 #include <QWidget>
@@ -26,6 +27,34 @@
 #include "QtAdvancedStylesheet.h"
 
 namespace gridlock::core::managers {
+
+namespace {
+
+bool allReferencedSvgsExist(const QString& acssMaterialDir, const QString& qssText) {
+    if (!QDir(acssMaterialDir + QStringLiteral("/primary")).exists() ||
+        !QDir(acssMaterialDir + QStringLiteral("/disabled")).exists()) {
+        return false;
+    }
+    static const QRegularExpression kIconUrlRe(
+        QStringLiteral(R"re(icon:/([^)"'\s;]+\.svg))re"));
+    QSet<QString> checked;
+    auto it = kIconUrlRe.globalMatch(qssText);
+    while (it.hasNext()) {
+        const QString relPath = it.next().captured(1);
+        if (relPath.startsWith(QLatin1Char('/')) || relPath.contains(QStringLiteral(".."))) {
+            return false;
+        }
+        if (checked.contains(relPath)) continue;
+        checked.insert(relPath);
+        if (!QFileInfo::exists(acssMaterialDir + QLatin1Char('/') + relPath)) {
+            return false;
+        }
+    }
+    return !checked.isEmpty() ||
+           QFileInfo::exists(acssMaterialDir + QStringLiteral("/primary/close.svg"));
+}
+
+}  // namespace
 
 ThemeManager& ThemeManager::instance() {
     static ThemeManager instance;
@@ -81,7 +110,7 @@ void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, Th
     const QString acssDir = gridlock::core::ConfigManager::configDirectory() + QStringLiteral("/acss");
 
     const QString acssTheme = m_darkMode ? QStringLiteral("dark_teal") : QStringLiteral("light_blue");
-    const QString svgPrimaryDir = acssDir + QStringLiteral("/qt_material/primary");
+    const QString acssMaterialDir = acssDir + QStringLiteral("/qt_material");
     const QString qssCacheFile = cachedQssFilePath(m_activeThemeId);
     const QString fontTag = QStringLiteral("/* gridlock-font:%1:%2:%3:%4:%5:v16.1 */\n")
                                 .arg(uiFontFamily)
@@ -96,17 +125,16 @@ void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, Th
     bool loadedFromMemoryOrDisk = false;
     m_lastThemeLoadedFromCache = false;
     m_lastThemeLoadedFromDiskCache = false;
-    if (const auto memIt = m_compiledQssCache.constFind(compiledKey); memIt != m_compiledQssCache.constEnd()) {
+    if (const auto memIt = m_compiledQssCache.constFind(compiledKey);
+        memIt != m_compiledQssCache.constEnd() && allReferencedSvgsExist(acssMaterialDir, memIt.value())) {
         m_currentStyleSheet = memIt.value();
         loadedFromMemoryOrDisk = true;
         m_lastThemeLoadedFromCache = true;
-    } else if (QFileInfo::exists(qssCacheFile) && QFileInfo(qssCacheFile).size() > 0 &&
-               QDir(svgPrimaryDir).exists() &&
-               QFileInfo::exists(svgPrimaryDir + QStringLiteral("/close.svg"))) {
+    } else if (QFileInfo::exists(qssCacheFile) && QFileInfo(qssCacheFile).size() > 0) {
         QFile cf(qssCacheFile);
         if (cf.open(QIODevice::ReadOnly)) {
             const QString cached = QString::fromUtf8(cf.readAll());
-            if (cached.startsWith(fontTag)) {
+            if (cached.startsWith(fontTag) && allReferencedSvgsExist(acssMaterialDir, cached)) {
                 m_currentStyleSheet = cached;
                 m_compiledQssCache.insert(compiledKey, cached);
                 loadedFromMemoryOrDisk = true;
@@ -125,7 +153,7 @@ void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, Th
         QString baseAcss;
         if (m_advancedStylesheet) {
             const QString cacheKey = acssDir + QLatin1Char('|') + acssTheme + QLatin1Char(':') + QString::number(uiFontSize);
-            if (m_acssCache.contains(cacheKey)) {
+            if (m_acssCache.contains(cacheKey) && allReferencedSvgsExist(acssMaterialDir, m_acssCache.value(cacheKey))) {
                 baseAcss = m_acssCache.value(cacheKey);
             } else if (m_advancedStylesheet->themes().contains(acssTheme) ||
                        m_advancedStylesheet->themes().contains(acssTheme + ".xml")) {
@@ -154,6 +182,10 @@ void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, Th
             }
         }
     }
+
+    // Register Qt's "icon:" resource search path before applying QSS so url(icon:/primary|disabled/*.svg)
+    // resolves under <acssDir>/qt_material instead of <cwd>/icon:/... on warm cache hits.
+    QDir::setSearchPaths(QStringLiteral("icon"), {acssMaterialDir});
 
     const ThemePalette activePal = paletteForTheme(m_activeThemeId);
     const auto sameUiFont = [](const QFont& a, const QFont& b) {
@@ -240,7 +272,10 @@ QString ThemeManager::loadPersistedTheme() {
         }
     }
     if (!themeId.trimmed().isEmpty()) {
-        if (m_activeThemeId != themeId.trimmed() || m_currentStyleSheet.isEmpty()) {
+        const QString acssMaterialDir =
+            gridlock::core::ConfigManager::configDirectory() + QStringLiteral("/acss/qt_material");
+        if (m_activeThemeId != themeId.trimmed() || m_currentStyleSheet.isEmpty() ||
+            QDir::searchPaths(QStringLiteral("icon")) != QStringList{acssMaterialDir}) {
             applyTheme(themeId, false);
         }
     }
