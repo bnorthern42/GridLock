@@ -43,6 +43,7 @@
 #include "../widgets/mpi/DifferentialGrid.hpp"
 #include "../docks/CallStackDockWidget.hpp"
 #include "../widgets/console/GdbConsoleWidget.hpp"
+#include "../widgets/mpi/CollectiveAlignmentWidget.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
 #include "../widgets/mpi/MpiMessageQueueWidget.hpp"
 
@@ -477,8 +478,17 @@ void MainWindow::bindMpiQueueRoutes() {
     const QPointer<MainWindow> self(this);
     connect(m_queueAnalyzer, &gridlock::core::MpiQueueAnalyzer::queuesUpdated, this, [self]() {
         if (!self || self->m_isShuttingDown || self->m_isClosing || !self->m_queueAnalyzer) return;
+        const auto snap = self->m_queueAnalyzer->snapshot();
         if (self->m_mpiDiagnosticsWidget && self->m_mpiDiagnosticsWidget->messageQueueWidget()) {
-            self->m_mpiDiagnosticsWidget->messageQueueWidget()->updateSnapshot(self->m_queueAnalyzer->snapshot());
+            self->m_mpiDiagnosticsWidget->messageQueueWidget()->updateSnapshot(snap);
+        }
+        if (self->m_mpiDiagnosticsWidget && self->m_mpiDiagnosticsWidget->collectiveAlignmentWidget()) {
+            self->m_mpiDiagnosticsWidget->collectiveAlignmentWidget()->updateSemanticValidation(
+                snap.collectiveFindings, snap.lateRank);
+        }
+        if (self->m_rackCollectiveWidget) {
+            self->m_rackCollectiveWidget->updateSemanticValidation(
+                snap.collectiveFindings, snap.lateRank);
         }
         const QString pmpiPrefix = self->m_queueAnalyzer->activeSharedMemoryPrefix();
         if (self->m_commRegistry && !pmpiPrefix.isEmpty()) {

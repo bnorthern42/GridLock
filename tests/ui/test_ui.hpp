@@ -201,6 +201,9 @@ private slots:
 
     /** @brief Verifies AddressSpaceNavBar Qt::StrongFocus + Left/Right/Enter navigation, live Reduced Motion propagation, Run state, and tooltips. */
     void testAddressSpaceNavBarReducedMotionAndRunFeedback();
+
+    /** @brief Verifies derived MPI_Datatype payload preview column, datatype mismatch highlighting, collective semantic validation, and Jump to Late Rank action. */
+    void testMpiDatatypePreviewAndCollectiveValidation();
 };
 
 namespace gridlock::tests {

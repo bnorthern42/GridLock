@@ -227,7 +227,7 @@ class MpiQueueAnalyzerTest : public QObject {
 
     QVERIFY(widget.queueTable() != nullptr);
     QVERIFY(widget.requestTable() != nullptr);
-    QCOMPARE(widget.queueTable()->columnCount(), 8);
+    QCOMPARE(widget.queueTable()->columnCount(), 9);
     QCOMPARE(widget.requestTable()->columnCount(), 8);
     QCOMPARE(widget.queueTable()->rowCount(), 2);
     QCOMPARE(widget.requestTable()->rowCount(), 1);

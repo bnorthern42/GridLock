@@ -12,6 +12,7 @@ int run_ompd_hierarchy(int argc, char** argv);
 int run_omp_concurrency(int argc, char** argv);
 int run_omp_task_affinity(int argc, char** argv);
 int run_mpi_communicator_registry(int argc, char** argv);
+int run_mpi_datatype_and_collectives(int argc, char** argv);
 
 int main(int argc, char** argv) {
   QApplication app(argc, argv);
@@ -28,5 +29,6 @@ int main(int argc, char** argv) {
   status |= run_omp_concurrency(argc, argv);
   status |= run_omp_task_affinity(argc, argv);
   status |= run_mpi_communicator_registry(argc, argv);
+  status |= run_mpi_datatype_and_collectives(argc, argv);
   return status;
 }

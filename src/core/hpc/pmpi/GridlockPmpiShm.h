@@ -19,12 +19,20 @@ extern "C" {
 
 /// @brief ASCII magic `"GLPQ"` validating a GridLock PMPI shared-memory segment.
 #define GRIDLOCK_PMPI_SHM_MAGIC       0x474C5051u /* "GLPQ" */
-/// @brief Wire-format schema version checked by `MpiQueueAnalyzer` and `MpiCommunicatorRegistry` before reading.
-#define GRIDLOCK_PMPI_SHM_VERSION     2u
+/// @brief Wire-format schema version checked by `MpiQueueAnalyzer`, `MpiCommunicatorRegistry`, and `MpiDatatypeRegistry`.
+#define GRIDLOCK_PMPI_SHM_VERSION     3u
 /// @brief Fixed slot table capacity per rank shared-memory segment.
 #define GRIDLOCK_PMPI_MAX_SLOTS       256u
 /// @brief Maximum tracked live MPI communicators per rank shared-memory segment.
 #define GRIDLOCK_PMPI_MAX_COMMS       32u
+/// @brief Maximum tracked derived MPI datatypes per rank shared-memory segment.
+#define GRIDLOCK_PMPI_MAX_DTYPES      32u
+/// @brief Maximum tracked collective calls per rank shared-memory segment.
+#define GRIDLOCK_PMPI_MAX_COLLECTIVES 32u
+/// @brief Maximum leading payload bytes captured per point-to-point message for element decoding.
+#define GRIDLOCK_PMPI_PREVIEW_BYTES   64u
+/// @brief Maximum struct/indexed field entries stored per derived datatype record.
+#define GRIDLOCK_PMPI_MAX_TYPE_FIELDS 8u
 /// @brief Single-host maximum `MPI_COMM_WORLD` rank capacity tracked in sub-communicator translation tables.
 #define GRIDLOCK_PMPI_MAX_WORLD_RANKS 256u
 /// @brief Maximum Cartesian grid dimensions stored for 1D/2D/3D topology overlays.
@@ -75,7 +83,82 @@ typedef struct gridlock_pmpi_slot_t {
   char     func_utf8[64];
   /// @brief Null-terminated ELF binary or shared-object path containing `caller_pc`.
   char     module_utf8[192];
+  /// @brief Opaque `MPI_Datatype` handle encoded as `uint64_t`.
+  uint64_t datatype_handle;
+  /// @brief Element count argument passed to `MPI_Send`/`MPI_Recv`/`MPI_Isend`/`MPI_Irecv`.
+  int32_t  elem_count;
+  /// @brief Valid leading payload preview byte length (`<= GRIDLOCK_PMPI_PREVIEW_BYTES`).
+  uint32_t preview_len;
+  /// @brief Canonical flattened datatype signature (e.g. `"f64"`, `"i32"`, `"struct{i32,f64}"`).
+  char     datatype_sig_utf8[48];
+  /// @brief Leading payload bytes captured from the message buffer for element decoding.
+  uint8_t  preview_bytes[GRIDLOCK_PMPI_PREVIEW_BYTES];
 } gridlock_pmpi_slot_t;
+
+/// @brief Derived `MPI_Datatype` constructor category.
+typedef enum GridlockPmpiDtypeKind {
+  GRIDLOCK_PMPI_DTYPE_PREDEFINED = 0,
+  GRIDLOCK_PMPI_DTYPE_CONTIGUOUS = 1,
+  GRIDLOCK_PMPI_DTYPE_VECTOR     = 2,
+  GRIDLOCK_PMPI_DTYPE_INDEXED    = 3,
+  GRIDLOCK_PMPI_DTYPE_STRUCT     = 4,
+  GRIDLOCK_PMPI_DTYPE_SUBARRAY   = 5
+} GridlockPmpiDtypeKind;
+
+/// @brief Primitive scalar tag used for binary payload decoding of leading message elements.
+typedef enum GridlockPmpiScalarKind {
+  GRIDLOCK_PMPI_SCALAR_UNKNOWN = 0,
+  GRIDLOCK_PMPI_SCALAR_I8      = 1,
+  GRIDLOCK_PMPI_SCALAR_U8      = 2,
+  GRIDLOCK_PMPI_SCALAR_I16     = 3,
+  GRIDLOCK_PMPI_SCALAR_U16     = 4,
+  GRIDLOCK_PMPI_SCALAR_I32     = 5,
+  GRIDLOCK_PMPI_SCALAR_U32     = 6,
+  GRIDLOCK_PMPI_SCALAR_I64     = 7,
+  GRIDLOCK_PMPI_SCALAR_U64     = 8,
+  GRIDLOCK_PMPI_SCALAR_F32     = 9,
+  GRIDLOCK_PMPI_SCALAR_F64     = 10
+} GridlockPmpiScalarKind;
+
+/// @brief Fixed-size record describing one derived `MPI_Datatype` registered via PMPI.
+typedef struct gridlock_pmpi_dtype_entry_t {
+  uint32_t active;
+  uint32_t kind;        /* GridlockPmpiDtypeKind */
+  uint32_t committed;
+  uint32_t base_scalar; /* GridlockPmpiScalarKind */
+  uint64_t dtype_handle;
+  uint64_t type_size;
+  uint64_t extent;
+  int32_t  elem_count;
+  uint32_t field_count;
+  uint64_t field_offsets[GRIDLOCK_PMPI_MAX_TYPE_FIELDS];
+  uint32_t field_scalars[GRIDLOCK_PMPI_MAX_TYPE_FIELDS];
+  int32_t  field_counts[GRIDLOCK_PMPI_MAX_TYPE_FIELDS];
+  char     sig_utf8[48];
+  char     name_utf8[48];
+} gridlock_pmpi_dtype_entry_t;
+
+/// @brief Fixed-size record describing one intercepted blocking or non-blocking MPI collective call.
+typedef struct gridlock_pmpi_coll_entry_t {
+  uint32_t active;
+  uint32_t is_nonblocking;
+  uint32_t seq_order;        /* Monotonic per-rank collective order */
+  uint32_t in_place_flags;   /* Bit 0: MPI_IN_PLACE used; Bit 1: sendbuf==recvbuf aliasing; Bit 2: invalid IN_PLACE */
+  int32_t  rank;
+  int32_t  root;             /* Root rank for rooted collectives, -1 otherwise */
+  int32_t  elem_count;
+  int32_t  reserved0;
+  uint64_t request_ptr;      /* Non-zero for MPI_Ibcast / MPI_Iallreduce */
+  uint64_t enter_ns;         /* CLOCK_MONOTONIC timestamp for skew/late-rank detection */
+  uint64_t caller_pc;
+  uint64_t elf_offset;
+  char     primitive_utf8[32];
+  char     comm_utf8[32];
+  char     op_utf8[24];
+  char     dtype_sig_utf8[48];
+  char     func_utf8[64];
+  char     module_utf8[192];
+} gridlock_pmpi_coll_entry_t;
 
 /// @brief Intercepted MPI communicator creation category stored in `gridlock_pmpi_comm_entry_t::op_kind`.
 typedef enum GridlockPmpiCommOp {
@@ -144,10 +227,18 @@ typedef struct gridlock_pmpi_rank_shm_t {
   uint32_t slot_count;   /* High-water slot index <= GRIDLOCK_PMPI_MAX_SLOTS */
   /// @brief High-water populated communicator count (`<= GRIDLOCK_PMPI_MAX_COMMS`).
   uint32_t comm_count;   /* High-water communicator slot index <= GRIDLOCK_PMPI_MAX_COMMS */
+  /// @brief High-water populated derived datatype count (`<= GRIDLOCK_PMPI_MAX_DTYPES`).
+  uint32_t dtype_count;
+  /// @brief High-water populated collective call count (`<= GRIDLOCK_PMPI_MAX_COLLECTIVES`).
+  uint32_t coll_count;
   /// @brief Fixed-capacity table of tracked MPI operations and requests.
   gridlock_pmpi_slot_t entries[GRIDLOCK_PMPI_MAX_SLOTS];
   /// @brief Fixed-capacity table of tracked live MPI communicators and Cartesian topologies.
   gridlock_pmpi_comm_entry_t comms[GRIDLOCK_PMPI_MAX_COMMS];
+  /// @brief Fixed-capacity table of tracked derived `MPI_Datatype` definitions.
+  gridlock_pmpi_dtype_entry_t dtypes[GRIDLOCK_PMPI_MAX_DTYPES];
+  /// @brief Fixed-capacity table of tracked collective calls for semantic & skew validation.
+  gridlock_pmpi_coll_entry_t collectives[GRIDLOCK_PMPI_MAX_COLLECTIVES];
 } gridlock_pmpi_rank_shm_t;
 
 #ifdef __cplusplus

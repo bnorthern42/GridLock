@@ -29,6 +29,7 @@
 #include <QTreeWidget>
 #include <QtTest/QtTest>
 
+#include "../../src/core/hpc/analysis/MpiQueueAnalyzer.hpp"
 #include "../../src/core/hpc/system/LocalSlurmBackend.hpp"
 #include "../../src/core/managers/ConfigManager.hpp"
 #include "../../src/ui/dialogs/preferences/HpcSettingsPages.hpp"
@@ -38,6 +39,8 @@
 #include "../../src/ui/views/editor/SourceCodeView.hpp"
 #include "../../src/ui/views/memory/RegisterView.hpp"
 #include "../../src/ui/views/mpi/ServerRackView.hpp"
+#include "../../src/ui/widgets/mpi/CollectiveAlignmentWidget.hpp"
+#include "../../src/ui/widgets/mpi/MpiMessageQueueWidget.hpp"
 
 /** @brief Verifies toolbar target/rank controls, debugger actions, and synchronized Run/Step/Stop loop. */
 void TestMainWindowUI::testEndToEndStepDebuggingWorkflowAndToolbarState() {
@@ -461,4 +464,109 @@ void TestMainWindowUI::testStartupStateV9PerspectiveAndSplitterPersistence() {
         if (a && a->text().remove(QLatin1Char('&')).contains(QStringLiteral("Breakpoints"), Qt::CaseInsensitive)) hasBpToggle = true;
     }
     QVERIFY2(hasBpToggle, "View -> Docks must include Breakpoints dock toggle");
+}
+
+void TestMainWindowUI::testMpiDatatypePreviewAndCollectiveValidation() {
+    using namespace gridlock::core;
+    using namespace gridlock::core::mpi;
+    using namespace gridlock::ui;
+
+    MpiQueueAnalyzer analyzer;
+    MpiQueueEntry send = MpiQueueEntry::makeActiveSend(0, 1, 5, 16, QStringLiteral("MPI_COMM_WORLD"), 0xA010,
+                                                       QStringLiteral("halo.cpp"), 24);
+    send.datatypeSignature = QStringLiteral("struct{i32,f64}");
+    send.elementCount = 1;
+    send.payloadPreview = QStringLiteral("[{i32=42, f64=3.125}]");
+
+    MpiQueueEntry recv = MpiQueueEntry::makePostedReceive(1, 0, 5, 16, QStringLiteral("MPI_COMM_WORLD"), 0xA020,
+                                                          QStringLiteral("halo.cpp"), 31);
+    recv.datatypeSignature = QStringLiteral("f64");
+    recv.elementCount = 2;
+
+    analyzer.setRankQueueEntries(0, {}, {}, {send});
+    analyzer.setRankQueueEntries(1, {recv}, {}, {});
+
+    MpiCollectiveCallRecord c0;
+    c0.rank = 0;
+    c0.primitive = QStringLiteral("MPI_Allreduce");
+    c0.opName = QStringLiteral("MPI_SUM");
+    c0.datatypeSignature = QStringLiteral("f64");
+    c0.elementCount = 4;
+    c0.seqOrder = 0;
+    c0.enterNs = 2'000'000'000ULL;
+
+    MpiCollectiveCallRecord c3 = c0;
+    c3.rank = 3;
+    c3.opName = QStringLiteral("MPI_MAX");
+    c3.enterNs = 2'035'000'000ULL;
+    c3.callsiteFile = QStringLiteral("solver.cpp");
+    c3.callsiteLine = 118;
+
+    analyzer.recordCollectiveCall(c0);
+    analyzer.recordCollectiveCall(c3);
+
+    const MpiQueueSnapshot snap = analyzer.snapshot();
+
+    MpiMessageQueueWidget queueWidget;
+    queueWidget.updateSnapshot(snap);
+    auto* qTable = queueWidget.findChild<QTableWidget*>(QStringLiteral("mpiMessageQueueTable"));
+    QVERIFY(qTable != nullptr);
+    QCOMPARE(qTable->columnCount(), 9);
+    QCOMPARE(qTable->rowCount(), 2);
+
+    bool sawDecodedPreview = false;
+    bool sawDtypeMismatch = false;
+    for (int r = 0; r < qTable->rowCount(); ++r) {
+        const QString statusTxt = qTable->item(r, 7) ? qTable->item(r, 7)->text() : QString();
+        const QString previewTxt = qTable->item(r, 8) ? qTable->item(r, 8)->text() : QString();
+        if (previewTxt.contains(QStringLiteral("struct{i32,f64}: [{i32=42, f64=3.125}]"))) {
+            sawDecodedPreview = true;
+        }
+        if (statusTxt.contains(QStringLiteral("DATATYPE MISMATCH"))) {
+            sawDtypeMismatch = true;
+        }
+    }
+    QVERIFY(sawDecodedPreview);
+    QVERIFY(sawDtypeMismatch);
+
+    CollectiveAlignmentWidget collWidget;
+    collWidget.updateSemanticValidation(snap.collectiveFindings, snap.lateRank);
+    QVERIFY(collWidget.semanticFindingCount() >= 2);
+    QVERIFY(collWidget.jumpToLateRankButton() != nullptr);
+    QVERIFY(collWidget.jumpToLateRankButton()->isEnabled());
+    QCOMPARE(collWidget.lateRankId(), 3);
+    QVERIFY(collWidget.summaryLabel()->text().contains(QStringLiteral("SEMANTIC ERROR")));
+
+    QSignalSpy lateSpy(&collWidget, &CollectiveAlignmentWidget::jumpToLateRankRequested);
+    QSignalSpy callerSpy(&collWidget, &CollectiveAlignmentWidget::jumpToCallerRequested);
+    collWidget.jumpToLateRankButton()->click();
+    QCOMPARE(lateSpy.count(), 1);
+    QCOMPARE(lateSpy.first().at(0).toInt(), 3);
+    QCOMPARE(lateSpy.first().at(1).toString(), QStringLiteral("solver.cpp"));
+    QCOMPARE(lateSpy.first().at(2).toInt(), 118);
+    QCOMPARE(callerSpy.count(), 1);
+
+    // Also verify straggler fallback from CollectiveAlignmentGroup when no SHM timestamps exist.
+    collWidget.clearMatrix();
+    QVERIFY(!collWidget.jumpToLateRankButton()->isEnabled());
+    CollectiveAlignmentGroup gBarrier;
+    gBarrier.callerLocation = QStringLiteral("main.cpp:80");
+    gBarrier.callerFile = QStringLiteral("main.cpp");
+    gBarrier.callerLine = 80;
+    gBarrier.collective = QStringLiteral("MPI_Barrier");
+    gBarrier.ranks = {0, 1, 2};
+    gBarrier.rankSetLabel = QStringLiteral("0-2");
+    gBarrier.status = QStringLiteral("WAITING");
+    CollectiveAlignmentGroup gStraggler;
+    gStraggler.callerLocation = QStringLiteral("work.cpp:44");
+    gStraggler.callerFile = QStringLiteral("work.cpp");
+    gStraggler.callerLine = 44;
+    gStraggler.collective = QString();
+    gStraggler.ranks = {3};
+    gStraggler.rankSetLabel = QStringLiteral("3");
+    gStraggler.status = QStringLiteral("DIVERGED");
+    gStraggler.isMismatch = true;
+    collWidget.updateGroups({gBarrier, gStraggler}, true);
+    QVERIFY(collWidget.jumpToLateRankButton()->isEnabled());
+    QCOMPARE(collWidget.lateRankId(), 3);
 }

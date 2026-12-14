@@ -3,17 +3,20 @@
 
 #pragma once
 
-#include <cstdint>
-#include <map>
-#include <memory>
-#include <optional>
-#include <utility>
+#include "core/mpi/MpiCollectiveValidator.hpp"
+#include "core/mpi/MpiDatatypeRegistry.hpp"
 
 #include <QHash>
 #include <QObject>
 #include <QPointer>
 #include <QString>
 #include <QVector>
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
+#include <utility>
 
 class IBackendCoordinator;
 
@@ -46,6 +49,10 @@ enum class MpiQueueDiagnosticKind : int {
   OverwrittenRequest = 3,
   /// @brief Non-blocking `MPI_Request` handle remained uncompleted at `MPI_Finalize`.
   OrphanedRequest = 4,
+  /// @brief Matched sender and receiver disagree on flattened `MPI_Datatype` signature or receive capacity.
+  DatatypeMismatch = 5,
+  /// @brief Cross-rank collective call disagrees on `MPI_Op`, datatype, count, `root`, `MPI_IN_PLACE`, or NBC order.
+  CollectiveSemanticMismatch = 6,
 };
 
 /// @brief Single point-to-point MPI queue entry (Posted Receive, Unexpected Message, or Active Send).
@@ -80,6 +87,12 @@ struct MpiQueueEntry {
   QString status = QStringLiteral("PENDING");
   /// @brief Diagnostic hint describing matching peer/tag discrepancies or queue age.
   QString ageOrMatchHint;
+  /// @brief Canonical `MPI_Datatype` signature (e.g. `"f64"`, `"vector(2,2,4,f64)"`, `"struct{i32,f64}"`).
+  QString datatypeSignature;
+  /// @brief Element count passed to the MPI point-to-point call.
+  int elementCount = 0;
+  /// @brief Decoded leading message elements captured from payload preview bytes.
+  QString payloadPreview;
   /// @brief True when this entry participates in a detected queue or request anomaly.
   bool hasIssue = false;
 
@@ -184,6 +197,12 @@ struct MpiQueueSnapshot {
   QVector<MpiOpenRequestEntry> openRequests;
   /// @brief Cross-rank mismatch and request-leak diagnostics computed for this snapshot.
   QVector<MpiQueueDiagnostic> diagnostics;
+  /// @brief Recorded blocking and non-blocking MPI collective calls across ranks.
+  QVector<mpi::MpiCollectiveCallRecord> collectiveCalls;
+  /// @brief Semantic validation and arrival-skew findings computed across collective calls.
+  QVector<mpi::MpiCollectiveSemanticFinding> collectiveFindings;
+  /// @brief Latest-arriving rank across skewed collectives, if arrival skew exceeds threshold.
+  std::optional<mpi::MpiLateRankInfo> lateRank = std::nullopt;
 };
 
 /// @brief Stateful analyzer correlating MPI point-to-point queues and non-blocking `MPI_Request` lifecycles across ranks.
@@ -282,6 +301,16 @@ class MpiQueueAnalyzer : public QObject {
   /// @brief Flags any uncompleted `MPI_Request` handles on `rank` as `OrphanedRequest` leaks at `MPI_Finalize`.
   void markRankFinalizing(int rank);
 
+  /// @brief Appends a recorded MPI collective call for cross-rank semantic and skew validation.
+  void recordCollectiveCall(const mpi::MpiCollectiveCallRecord& call);
+
+  /// @brief Replaces all recorded MPI collective calls for `rank` and triggers recomputation.
+  void setRankCollectiveCalls(int rank, const QVector<mpi::MpiCollectiveCallRecord>& calls);
+
+  /// @brief Accesses the tracked derived `MPI_Datatype` registry for payload decoding and signature inspection.
+  mpi::MpiDatatypeRegistry& datatypeRegistry() noexcept { return m_datatypeRegistry; }
+  const mpi::MpiDatatypeRegistry& datatypeRegistry() const noexcept { return m_datatypeRegistry; }
+
   /// @brief Correlates posted receives, unexpected messages, active sends, and open requests across all ranks to refresh `m_cachedSnapshot` and emit `queuesUpdated()`.
   void recomputeAnalysis();
 
@@ -302,6 +331,7 @@ class MpiQueueAnalyzer : public QObject {
     QVector<MpiQueueEntry> explicitActiveSends;
     QHash<uint64_t, MpiOpenRequestEntry> activeRequests;
     QVector<MpiOpenRequestEntry> overwrittenRequests;
+    QVector<mpi::MpiCollectiveCallRecord> collectiveCalls;
     bool pausedFlagged = false;
     bool finalizingFlagged = false;
   };
@@ -315,6 +345,7 @@ class MpiQueueAnalyzer : public QObject {
   bool m_ownsShmPrefix = false;
   QHash<int, PerRankQueueState> m_rankStates;
   QHash<int, std::pair<int, bool>> m_pendingMpirEvalTokens;
+  mpi::MpiDatatypeRegistry m_datatypeRegistry;
   MpiQueueSnapshot m_cachedSnapshot;
   mutable std::map<QString, std::unique_ptr<hpc::LibdwDwarfReader>> m_dwarfReaders;
   mutable QHash<QString, std::pair<QString, int>> m_callsiteCache;
