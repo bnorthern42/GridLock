@@ -153,14 +153,14 @@ MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
     analyzerLayout->addWidget(m_deadlockList);
 
     m_networkLogWidget = new MpiNetworkLogWidget("Network Log", this);
-    m_openMpInspectorWidget = new OpenMpInspectorWidget(this);
-    m_openMpInspectorWidget->setObjectName(QStringLiteral("OpenMpInspectorWidget"));
+    m_openMpPlaceholder = new QWidget(this);
+    m_openMpPlaceholder->setObjectName(QStringLiteral("LazyOpenMpSubViewPlaceholder"));
     m_collectiveAlignmentWidget = new CollectiveAlignmentWidget(this);
     m_messageQueueWidget = new MpiMessageQueueWidget(this);
 
     m_tabWidget->addTab(analyzerPage, "Deadlock Analyzer");
     m_tabWidget->addTab(m_networkLogWidget, "Network Log");
-    m_tabWidget->addTab(m_openMpInspectorWidget, QStringLiteral("OpenMP Inspector"));
+    m_tabWidget->addTab(m_openMpPlaceholder, QStringLiteral("OpenMP Inspector"));
     m_tabWidget->addTab(m_collectiveAlignmentWidget, QStringLiteral("Collective Alignment"));
     m_tabWidget->addTab(m_messageQueueWidget, QStringLiteral("MPI Message Queues"));
     if (m_tabWidget->tabBar()) m_tabWidget->tabBar()->hide();
@@ -232,6 +232,25 @@ QString MpiDiagnosticsWidget::toDisplayName(RankTelemetryState state) {
     return QStringLiteral("UNKNOWN");
 }
 
+OpenMpInspectorWidget* MpiDiagnosticsWidget::ensureOpenMpInspectorWidget() {
+    if (m_openMpInspectorWidget) return m_openMpInspectorWidget;
+    m_openMpInspectorWidget = new OpenMpInspectorWidget(this);
+    m_openMpInspectorWidget->setObjectName(QStringLiteral("OpenMpInspectorWidget"));
+    if (m_tabWidget && m_openMpPlaceholder) {
+        const int idx = m_tabWidget->indexOf(m_openMpPlaceholder);
+        if (idx >= 0) {
+            const QSignalBlocker blocker(m_tabWidget);
+            const int prevIdx = m_tabWidget->currentIndex();
+            m_tabWidget->removeTab(idx);
+            m_tabWidget->insertTab(idx, m_openMpInspectorWidget, QStringLiteral("OpenMP Inspector"));
+            m_tabWidget->setCurrentIndex(prevIdx);
+            m_openMpPlaceholder->deleteLater();
+            m_openMpPlaceholder = nullptr;
+        }
+    }
+    return m_openMpInspectorWidget;
+}
+
 void MpiDiagnosticsWidget::setActiveSubView(DiagnosticsSubView view) {
     if (!m_tabWidget) return;
     switch (view) {
@@ -242,7 +261,7 @@ void MpiDiagnosticsWidget::setActiveSubView(DiagnosticsSubView view) {
             m_tabWidget->setCurrentIndex(1);
             break;
         case DiagnosticsSubView::OpenMpInspector:
-            if (m_openMpInspectorWidget) m_tabWidget->setCurrentWidget(m_openMpInspectorWidget);
+            if (auto* omp = ensureOpenMpInspectorWidget()) m_tabWidget->setCurrentWidget(omp);
             else m_tabWidget->setCurrentIndex(2);
             break;
         case DiagnosticsSubView::CollectiveAlignment:

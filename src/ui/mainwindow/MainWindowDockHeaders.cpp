@@ -840,7 +840,9 @@ void MainWindow::loadPersistedTimepoints(const QString& targetBinary) {
   QScopedValueRollback<bool> guard(m_restoringEventPoints, true);
   (void)gridlock::core::execution::EventPointRegistry::instance().importTimepointsFromJson(
       payload, /*replaceExistingTimepoints=*/true);
-  if (m_executionControlDock) m_executionControlDock->refreshFromRegistry();
+  if (m_executionControlDock && m_executionControlDock->isUiBuilt()) {
+    m_executionControlDock->refreshFromRegistry();
+  }
 }
 
 bool MainWindow::handleNonGdbTimepointStop(int rankId, const QString& file, int line) {

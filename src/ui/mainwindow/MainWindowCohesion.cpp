@@ -131,10 +131,12 @@ void MainWindow::harmonizeBottomConsoleTabs() {
         connect(m_variablesDockWidget, &gridlock::VariablesDockWidget::watchExpressionRequested, this, addPromotedWatch);
         connect(m_variablesDockWidget, &gridlock::VariablesDockWidget::openMemoryAtAddressRequested, this,
                 [this](uint64_t addr) {
-                    if (!m_memView || addr == 0ULL) return;
-                    m_memView->setPinnedWatchAddress(true);
-                    (void)m_memView->seekToAddress(addr);
-                    activateBottomTab(m_memView);
+                    if (addr == 0ULL) return;
+                    if (MemView* mv = ensureMemView()) {
+                        mv->setPinnedWatchAddress(true);
+                        (void)mv->seekToAddress(addr);
+                        activateBottomTab(mv);
+                    }
                 });
     }
     if (m_disassemblyView) {
@@ -279,11 +281,12 @@ void MainWindow::refreshBottomRailIcons() {
 /** @brief Resolves symbol documentation (stripping @plt/@got suffixes) and activates Reference Manual. */
 bool MainWindow::lookupSymbolDocumentation(const QString& rawSymbol) {
     const QString normalized = gridlock::core::DocsetManager::normalizeSymbolName(rawSymbol);
-    if (normalized.isEmpty() || !m_referenceManualWidget || !m_bottomTabs) return false;
-    if (!m_referenceManualWidget->lookupSymbol(normalized)) return false;
+    if (normalized.isEmpty() || !m_bottomTabs) return false;
+    ReferenceManualWidget* ref = ensureReferenceManualWidget();
+    if (!ref || !ref->lookupSymbol(normalized)) return false;
 
     selectBottomToolGroup(QStringLiteral("Docs"));
-    m_bottomTabs->setCurrentWidget(m_referenceManualWidget);
+    m_bottomTabs->setCurrentWidget(ref);
     QCoreApplication::processEvents();
     return true;
 }
@@ -379,6 +382,8 @@ bool MainWindow::loadBinaryTarget(const QString& binaryPath) {
     for (const auto& s : m_elfInspector->symbols()) {
         if (s.isFunction && (s.name == QStringLiteral("main") || s.name == QStringLiteral("sym.main"))) { mainAddr = s.address; mainSymName = s.name; break; }
     }
+    (void)ensureDisassemblyView();
+    (void)ensureMemView();
     if (m_memView && !m_debugSessionActive) m_memView->clear();
     if (mainAddr != 0ULL && !sourceFilter.isEmpty()) {
         const QString disasm = m_elfInspector->disassembleSymbol(mainSymName, sourceFilter, &m_dwarfLineToAddress, &m_dwarfAddressToLine);

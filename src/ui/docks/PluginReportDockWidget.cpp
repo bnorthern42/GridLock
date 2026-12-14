@@ -71,7 +71,25 @@ PluginReportDockWidget::PluginReportDockWidget(QWidget* parent)
   setObjectName(QStringLiteral("PluginReportDock"));
   setFeatures(QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable |
               QDockWidget::DockWidgetClosable);
+  auto* placeholder = new QWidget(this);
+  placeholder->setObjectName(QStringLiteral("LazyDockPlaceholder_PluginReportDock"));
+  setWidget(placeholder);
+}
 
+void PluginReportDockWidget::showEvent(QShowEvent* event) {
+  ensureUiBuilt();
+  QDockWidget::showEvent(event);
+}
+
+void PluginReportDockWidget::ensureUiBuilt() const {
+  if (m_uiBuilt) return;
+  auto* self = const_cast<PluginReportDockWidget*>(this);
+  self->m_uiBuilt = true;
+  self->buildUi();
+}
+
+void PluginReportDockWidget::buildUi() {
+  QWidget* prev = widget();
   m_container = new QWidget(this);
   m_container->setObjectName(QStringLiteral("pluginReportContainer"));
   m_container->setContentsMargins(0, 0, 0, 0);
@@ -95,10 +113,12 @@ PluginReportDockWidget::PluginReportDockWidget(QWidget* parent)
 
   layout->addWidget(m_tabWidget, 1);
   setWidget(m_container);
+  if (prev && prev != m_container) prev->deleteLater();
   reloadStyle();
 }
 
 void PluginReportDockWidget::upsertPanel(const gridlock::core::plugins::PluginReportPanel& panel) {
+  ensureUiBuilt();
   if (!m_tabWidget || panel.panelId.isEmpty()) return;
 
   const QString key = compositePanelKey(panel.pluginId, panel.panelId);
@@ -383,6 +403,7 @@ void PluginReportDockWidget::populateJsonTree(QTreeWidget* tree, const QString& 
 }
 
 void PluginReportDockWidget::reloadStyle() {
+  if (!m_uiBuilt || !m_container) return;
   const auto pal = gridlock::core::ThemeManager::activePalette();
   const QFont uiFont = gridlock::core::ThemeManager::uiFont();
   const QFont codeFont = gridlock::core::ThemeManager::codeFont();

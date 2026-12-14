@@ -37,15 +37,14 @@ QString DocsetManager::sqlSupportStatusMessage() {
 }
 
 /**
- * @brief Initializes the named QSQLITE connection (when Qt6::Sql is enabled) and discovers installed Zeal docsets.
+ * @brief Configures docset search defaults without eagerly loading Qt6::Sql (`libqsqlite.so`).
+ *
+ * The `QSQLITE` database driver is registered lazily on the first `loadDocsets()` or
+ * `discoverAndLoadSystemDocsets()` call (e.g. when `DocsetViewerWidget::ensureDocsetsInitialized()` runs).
  */
 DocsetManager::DocsetManager(QObject* parent) : QObject(parent) {
 #ifdef GRIDLOCK_HAS_QT_SQL
-    // Register a dedicated SQLite connection by name only (no member QSqlDatabase handle).
     m_dbConnectionName = QStringLiteral("DocsetDB");
-    if (!QSqlDatabase::contains(m_dbConnectionName)) {
-        (void)QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), m_dbConnectionName);
-    }
     if (QCoreApplication::instance()) {
         connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit,
                 this, &DocsetManager::closeAndRemoveDatabase);
@@ -56,7 +55,6 @@ DocsetManager::DocsetManager(QObject* parent) : QObject(parent) {
         // Fall back to the standard XDG Zeal docset storage path on Linux when unset or stale.
         m_docsetDir = QDir::homePath() + "/.local/share/Zeal/Zeal/docsets";
     }
-    discoverAndLoadSystemDocsets();
 }
 
 /**
@@ -68,7 +66,25 @@ DocsetManager::~DocsetManager() {
 #endif
 }
 
+bool DocsetManager::isDatabaseInitialized() const noexcept {
 #ifdef GRIDLOCK_HAS_QT_SQL
+    return !m_dbConnectionName.isEmpty() && QSqlDatabase::contains(m_dbConnectionName);
+#else
+    return false;
+#endif
+}
+
+#ifdef GRIDLOCK_HAS_QT_SQL
+bool DocsetManager::ensureDatabaseInitialized() {
+    if (m_dbConnectionName.isEmpty()) {
+        m_dbConnectionName = QStringLiteral("DocsetDB");
+    }
+    if (!QSqlDatabase::contains(m_dbConnectionName)) {
+        (void)QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), m_dbConnectionName);
+    }
+    return QSqlDatabase::contains(m_dbConnectionName);
+}
+
 QSqlDatabase DocsetManager::database() const {
     if (m_dbConnectionName.isEmpty() || !QSqlDatabase::contains(m_dbConnectionName)) {
         return QSqlDatabase();

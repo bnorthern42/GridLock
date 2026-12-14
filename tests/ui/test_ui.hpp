@@ -210,6 +210,9 @@ private slots:
 
     /** @brief Verifies persisted breakpoint/eventpoint restore performs zero workspace.toml rewrites while user toggles persist, and ThemeManager hits warm QSS disk cache. */
     void testStartupBreakpointRestoreNoWriteStormAndThemeQssCache();
+
+    /** @brief Verifies hidden docks, inactive bottom tabs, DisassemblyView, and dlopen probes remain lazy at default startup and materialize cleanly on demand. */
+    void testLazyDocksBottomTabsAndDeferredDlopen();
 };
 
 namespace gridlock::tests {

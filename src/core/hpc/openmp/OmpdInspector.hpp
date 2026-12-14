@@ -345,7 +345,7 @@ private:
 /// verified OpenMP runtime presence so pure MPI or plain C/C++ binaries never misreport helper pthreads.
 class OmpdInspector {
 public:
-    /// @brief Constructs the inspector and attempts to load `customLibraryPath` (or the default host `libompd.so`).
+    /// @brief Constructs the inspector without invoking `dlopen`; `libompd.so` is probed lazily on first `probe()` or inspection call.
     explicit OmpdInspector(const QString& customLibraryPath = QString());
 
     /// @brief Constructs an inspector bound to a caller-supplied OMPD C ABI table (for embedded adapters and unit tests).
@@ -356,17 +356,35 @@ public:
     /// @brief Default destructor.
     ~OmpdInspector() = default;
 
+    /// @brief Probes and loads `libompd.so` (if not already probed) and returns whether OMPD is available.
+    bool probe() const;
+
+    /// @brief Returns true once `probe()` has been executed (or a custom ABI table was supplied).
+    [[nodiscard]] bool isLibraryProbed() const noexcept { return m_hasCustomAbi || m_libraryProbed; }
+
     /// @brief Returns true if `libompd.so` (or a custom OMPD ABI table) is loaded and active.
-    bool isOmpdLibraryAvailable() const { return m_hasCustomAbi || m_library.isLoaded(); }
+    bool isOmpdLibraryAvailable() const { return m_hasCustomAbi || probe(); }
 
     /// @brief Returns the resolved path of `libompd.so`, or custom adapter label when bound to a custom ABI.
-    QString loadedLibraryPath() const { return m_hasCustomAbi ? m_customLabel : m_library.loadedPath(); }
+    QString loadedLibraryPath() const {
+        if (m_hasCustomAbi) return m_customLabel;
+        (void)probe();
+        return m_library.loadedPath();
+    }
 
     /// @brief Returns the OMPD API version reported by `ompd_get_api_version`, or `0`.
-    uint64_t ompdApiVersion() const { return m_hasCustomAbi ? m_customApiVersion : m_library.apiVersion(); }
+    uint64_t ompdApiVersion() const {
+        if (m_hasCustomAbi) return m_customApiVersion;
+        (void)probe();
+        return m_library.apiVersion();
+    }
 
     /// @brief Returns the active OMPD C ABI function table.
-    const OmpdFunctionTable& ompdAbi() const { return m_hasCustomAbi ? m_customAbi : m_library.abi(); }
+    const OmpdFunctionTable& ompdAbi() const {
+        if (m_hasCustomAbi) return m_customAbi;
+        (void)probe();
+        return m_library.abi();
+    }
 
     /// @brief Returns true when full `omp-tools.h` handle traversal entry points are available.
     bool hasFullOmpdTraversal() const { return isOmpdLibraryAvailable() && ompdAbi().hasCoreTraversalSymbols(); }
@@ -416,7 +434,9 @@ public:
     static OmpdSnapshot parseStructuredOmpdJson(const QByteArray& jsonUtf8, bool ompdLoaded = true);
 
 private:
-    OmpdLibraryHandle m_library;
+    QString m_customLibraryPath;
+    mutable bool m_libraryProbed = false;
+    mutable OmpdLibraryHandle m_library;
     OmpdFunctionTable m_customAbi;
     bool m_hasCustomAbi = false;
     uint64_t m_customApiVersion = 0;

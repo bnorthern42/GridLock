@@ -167,6 +167,7 @@ void MainWindow::applyEditorViewModeInternal(EditorViewMode mode, bool preserveA
     setWorkspacePerspective(WorkspacePerspective::Source);
     if (m_editorTabManager) { m_editorTabManager->setMinimumWidth(120); m_editorTabManager->setVisible(true); }
     if (m_disassemblyView) { m_disassemblyView->setMinimumWidth(0); m_disassemblyView->hide(); }
+    if (m_disassemblyPlaceholder) { m_disassemblyPlaceholder->setMinimumWidth(0); m_disassemblyPlaceholder->hide(); }
     if (masterSplitter) {
       masterSplitter->setOrientation(Qt::Horizontal);
       masterSplitter->setSizes({(std::max)(masterSplitter->width(), 800), 0});
@@ -216,18 +217,18 @@ void MainWindow::applyEditorViewModeInternal(EditorViewMode mode, bool preserveA
     }
   }
   if (m_editorTabManager) m_editorTabManager->hide();
-  if (m_disassemblyView) {
-    m_disassemblyView->setMinimumWidth(120);
-    m_disassemblyView->setVisible(true);
-    if (mode == EditorViewMode::AsmCfgOnly) m_disassemblyView->setGraphMode(true);
-    else if (mode == EditorViewMode::DecompilerOnly) m_disassemblyView->setDecompilerMode(true);
-    else m_disassemblyView->setSplitGraphDecompilerMode(true);
+  if (DisassemblyView* dv = ensureDisassemblyView()) {
+    dv->setMinimumWidth(120);
+    dv->setVisible(true);
+    if (mode == EditorViewMode::AsmCfgOnly) dv->setGraphMode(true);
+    else if (mode == EditorViewMode::DecompilerOnly) dv->setDecompilerMode(true);
+    else dv->setSplitGraphDecompilerMode(true);
   }
   if (masterSplitter) {
     masterSplitter->setOrientation(Qt::Horizontal);
     masterSplitter->setSizes({0, (std::max)(masterSplitter->width(), 640)});
   }
-  if (m_memView) activateBottomTab(m_memView);
+  if (MemView* mv = ensureMemView()) activateBottomTab(mv);
   syncRankCountChrome();
   syncDisassemblyDecompilerVisibility(false);
   syncDockHeaderVisibility();
@@ -240,16 +241,16 @@ void MainWindow::autoSurfaceAssemblyInspectionDocks() {
     if (!isDockFloating(regsDock)) regsDock->setVisible(true);
     regsDock->raise();
   }
-  if (m_registerView) {
+  if (RegisterView* rv = ensureRegisterView()) {
     if (m_elfInspector && m_elfInspector->isValid() &&
-        m_registerView->detectedArchitecture() == core::hpc::CpuArch::Unknown) {
-      m_registerView->setTargetElfMachine(m_elfInspector->elfMachine());
+        rv->detectedArchitecture() == core::hpc::CpuArch::Unknown) {
+      rv->setTargetElfMachine(m_elfInspector->elfMachine());
     }
-    m_registerView->expandPrimaryCpuGroups();
+    rv->expandPrimaryCpuGroups();
   }
-  if (m_memView) {
-    activateBottomTab(m_memView);
-    if (!m_initialAsmMemSyncDone && !m_memView->hasPinnedWatchAddress()) {
+  if (MemView* mv = ensureMemView()) {
+    activateBottomTab(mv);
+    if (!m_initialAsmMemSyncDone && !mv->hasPinnedWatchAddress()) {
       bool spOk = false;
       const uint64_t spVal = m_registerView ? m_registerView->stackPointerValue(&spOk) : 0ULL;
       core::hpc::CpuArch arch = m_registerView ? m_registerView->effectiveArchitecture()
@@ -259,11 +260,11 @@ void MainWindow::autoSurfaceAssemblyInspectionDocks() {
       }
       const QString spExpr = core::hpc::RegisterCatalog::stackPointerRegisterName(arch);
       if (spOk && spVal != 0ULL) {
-        if (m_memView->syncStackPointerIfUnpinned(spVal, spExpr)) {
+        if (mv->syncStackPointerIfUnpinned(spVal, spExpr)) {
           m_initialAsmMemSyncDone = true;
         }
       } else if (m_debugSessionActive) {
-        if (m_memView->syncStackPointerIfUnpinned(0ULL, spExpr)) {
+        if (mv->syncStackPointerIfUnpinned(0ULL, spExpr)) {
           m_initialAsmMemSyncDone = true;
         }
       }
@@ -370,9 +371,9 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
       } else {
         m_editorViewMode = EditorViewMode::BinaryHex;
         if (m_editorTabManager) m_editorTabManager->setVisible(false);
-        if (m_disassemblyView) { m_disassemblyView->setMinimumWidth(120); m_disassemblyView->setVisible(true); m_disassemblyView->setSplitGraphDecompilerMode(true); }
+        if (DisassemblyView* dv = ensureDisassemblyView()) { dv->setMinimumWidth(120); dv->setVisible(true); dv->setSplitGraphDecompilerMode(true); }
         if (masterSplitter) { masterSplitter->setOrientation(Qt::Horizontal); masterSplitter->setSizes({0, (std::max)(width() - 360, 640)}); }
-        if (m_memView) activateBottomTab(m_memView);
+        if (MemView* mv = ensureMemView()) activateBottomTab(mv);
       }
       break;
     case WorkspacePerspective::Debug:
@@ -382,12 +383,13 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
       } else {
         m_editorViewMode = showDis ? EditorViewMode::SplitSourceAsm : EditorViewMode::SourceOnly;
         if (m_editorTabManager) { m_editorTabManager->setMinimumWidth(120); m_editorTabManager->setVisible(true); }
-        if (m_disassemblyView) {
-          m_disassemblyView->setMinimumWidth(showDis ? 120 : 0);
-          m_disassemblyView->setVisible(showDis);
+        DisassemblyView* dv = showDis ? ensureDisassemblyView() : m_disassemblyView;
+        if (dv) {
+          dv->setMinimumWidth(showDis ? 120 : 0);
+          dv->setVisible(showDis);
           if (!core::ConfigManager::instance().showDecompilerWithSource()) {
-            m_disassemblyView->setSplitGraphDecompilerMode(false);
-            m_disassemblyView->setGraphMode(false);
+            dv->setSplitGraphDecompilerMode(false);
+            dv->setGraphMode(false);
           }
         }
         if (masterSplitter) {
@@ -408,6 +410,7 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
         m_editorViewMode = EditorViewMode::SourceOnly;
         if (m_editorTabManager) { m_editorTabManager->setMinimumWidth(120); m_editorTabManager->setVisible(true); }
         if (m_disassemblyView) { m_disassemblyView->setMinimumWidth(0); m_disassemblyView->setVisible(false); }
+        if (m_disassemblyPlaceholder) { m_disassemblyPlaceholder->setMinimumWidth(0); m_disassemblyPlaceholder->setVisible(false); }
         if (masterSplitter) { masterSplitter->setOrientation(Qt::Horizontal); masterSplitter->setSizes({(std::max)(masterSplitter->width(), 1020), 0}); }
       }
       ensureMainVertInitialized();

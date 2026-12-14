@@ -399,6 +399,7 @@ void TestMainWindowUI::testStartupStateV9PerspectiveAndSplitterPersistence() {
         auto* vSplit = mw1.findChild<QSplitter*>(QStringLiteral("MainVerticalSplitter"));
         QVERIFY(varsDock && pluginDock && hSplit && vSplit && mw1.disassemblyView());
         varsDock->setVisible(true); pluginDock->setVisible(true); mw1.disassemblyView()->setVisible(true);
+        (void)mw1.gdbConsoleWidget();
         if (auto* gdbConsole = mw1.findChild<QWidget*>(QStringLiteral("GdbConsoleWidget"))) {
             mw1.activateBottomTab(gdbConsole);
         }

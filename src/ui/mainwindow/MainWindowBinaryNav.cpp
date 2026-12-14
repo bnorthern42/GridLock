@@ -524,6 +524,7 @@ bool MainWindow::seekToAddressOrExpression(const QString& expr) {
 void MainWindow::enableDecompilerFallback(bool enabled) {
     m_forceDecompilerFallback = enabled;
     m_showingDecompilerFallback = enabled;
+    if (enabled) (void)ensureDisassemblyView();
     if (m_disassemblyView) m_disassemblyView->setSplitGraphDecompilerMode(enabled);
 }
 
@@ -557,10 +558,10 @@ void MainWindow::syncDisassemblySplitLayout() {
 
     const Qt::Orientation ori = effectiveDisassemblySplitOrientation();
     if (m_editorTabManager) m_editorTabManager->setVisible(true);
-    if (m_disassemblyView) {
-        m_disassemblyView->setMinimumWidth(120);
-        m_disassemblyView->setMinimumHeight(120);
-        m_disassemblyView->setVisible(true);
+    if (DisassemblyView* dv = ensureDisassemblyView()) {
+        dv->setMinimumWidth(120);
+        dv->setMinimumHeight(120);
+        dv->setVisible(true);
     }
     if (masterSplitter) {
         const bool oriChanged = (masterSplitter->orientation() != ori);

@@ -569,8 +569,12 @@ void OpenMpInspectorWidget::refreshRegionAndStatusUi() {
     if (m_statusBadge) {
         if (!hasActiveOpenMp) {
             m_statusBadge->setText(tr("OpenMP Inspector: No OpenMP runtime detected in target"));
-            m_statusBadge->setToolTip(m_snapshot.statusMessage.isEmpty() ? m_inspector.availabilitySummary()
-                                                                         : m_snapshot.statusMessage);
+            m_statusBadge->setToolTip(
+                !m_snapshot.statusMessage.isEmpty()
+                    ? m_snapshot.statusMessage
+                    : (m_inspector.isLibraryProbed()
+                           ? m_inspector.availabilitySummary()
+                           : tr("OMPD probe deferred until OpenMP inspection runs")));
         } else {
             const QString depthTag = (maxDepth > 1) ? QStringLiteral(" | depth %1").arg(maxDepth) : QString();
             const QString icvTag = !m_snapshot.icvs.isEmpty()

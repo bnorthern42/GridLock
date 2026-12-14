@@ -39,6 +39,7 @@ constexpr const char* kIconKindProp = "gl_panel_icon_kind";
 
 void MainWindow::setOpenMpInspectorDockVisible(bool visible) {
   if (m_openMpInspectorDock) {
+    if (visible) (void)ensureOpenMpInspectorWidget();
     m_openMpInspectorDock->setVisible(visible);
     if (visible) m_openMpInspectorDock->raise();
   }
@@ -66,12 +67,14 @@ void MainWindow::showActiveSessionPanels() {
   if (auto* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"))) {
     bottomContainer->setVisible(true);
   }
-  if (multiRank && m_mpiDiagnosticsWidget) {
-    selectBottomToolGroup(QStringLiteral("MPI"));
-    activateBottomTab(m_mpiDiagnosticsWidget);
-  } else if (m_gdbConsoleWidget) {
+  if (multiRank) {
+    if (auto* mpi = ensureMpiDiagnosticsWidget()) {
+      selectBottomToolGroup(QStringLiteral("MPI"));
+      activateBottomTab(mpi);
+    }
+  } else if (auto* gdb = ensureGdbConsoleWidget()) {
     selectBottomToolGroup(QStringLiteral("Debug"));
-    activateBottomTab(m_gdbConsoleWidget);
+    activateBottomTab(gdb);
   }
 }
 
@@ -161,12 +164,12 @@ void MainWindow::populateDocksAndPanelsMenu(QMenu* docksMenu) {
       QStringLiteral("actionPanelToggleMemoryView"), tr("Memory View"), "memory_view",
       tr("Show or hide the Hex Memory View & Rank Diff panel"),
       [this, isBottomPageActive]() { return isBottomPageActive(m_memView); },
-      [this, toggleBottomPage](bool on) { toggleBottomPage(m_memView, QStringLiteral("Debug"), on); });
+      [this, toggleBottomPage](bool on) { toggleBottomPage(on ? ensureMemView() : m_memView, QStringLiteral("Debug"), on); });
   addCustomToggle(
       QStringLiteral("actionPanelToggleGdbConsole"), tr("GDB / LLDB Console"), "gdb_console",
       tr("Show or hide the interactive GDB / LLDB multi-rank console"),
       [this, isBottomPageActive]() { return isBottomPageActive(m_gdbConsoleWidget); },
-      [this, toggleBottomPage](bool on) { toggleBottomPage(m_gdbConsoleWidget, QStringLiteral("Debug"), on); });
+      [this, toggleBottomPage](bool on) { toggleBottomPage(on ? ensureGdbConsoleWidget() : m_gdbConsoleWidget, QStringLiteral("Debug"), on); });
 
   // --- Group 3: Parallel & HPC Runtimes ---
   docksMenu->addSection(tr("Parallel && HPC Runtimes"));
@@ -176,40 +179,43 @@ void MainWindow::populateDocksAndPanelsMenu(QMenu* docksMenu) {
       QStringLiteral("actionPanelToggleMpiDiagnostics"), tr("MPI Diagnostics"), "mpi_diagnostics",
       tr("Show or hide the MPI Deadlock Analyzer panel"),
       [this, isBottomPageActive]() {
-        return isBottomPageActive(m_mpiDiagnosticsWidget) &&
+        return m_mpiDiagnosticsWidget && isBottomPageActive(m_mpiDiagnosticsWidget) &&
                m_mpiDiagnosticsWidget->activeSubView() == MpiDiagnosticsWidget::DiagnosticsSubView::DeadlockAnalyzer;
       },
       [this, toggleBottomPage](bool on) {
-        if (on && m_mpiDiagnosticsWidget) {
-          m_mpiDiagnosticsWidget->setActiveSubView(MpiDiagnosticsWidget::DiagnosticsSubView::DeadlockAnalyzer);
+        MpiDiagnosticsWidget* mpi = on ? ensureMpiDiagnosticsWidget() : m_mpiDiagnosticsWidget;
+        if (on && mpi) {
+          mpi->setActiveSubView(MpiDiagnosticsWidget::DiagnosticsSubView::DeadlockAnalyzer);
         }
-        toggleBottomPage(m_mpiDiagnosticsWidget, QStringLiteral("MPI"), on);
+        toggleBottomPage(mpi, QStringLiteral("MPI"), on);
       });
   addCustomToggle(
       QStringLiteral("actionPanelToggleMpiMessageQueue"), tr("MPI Message Queue"), "mpi_message_queue",
       tr("Show or hide the MPI Message Queue, Derived Datatype Preview, and MPI_Request Inspector"),
       [this, isBottomPageActive]() {
-        return isBottomPageActive(m_mpiDiagnosticsWidget) &&
+        return m_mpiDiagnosticsWidget && isBottomPageActive(m_mpiDiagnosticsWidget) &&
                m_mpiDiagnosticsWidget->activeSubView() == MpiDiagnosticsWidget::DiagnosticsSubView::MessageQueues;
       },
       [this, toggleBottomPage](bool on) {
-        if (on && m_mpiDiagnosticsWidget) {
-          m_mpiDiagnosticsWidget->setActiveSubView(MpiDiagnosticsWidget::DiagnosticsSubView::MessageQueues);
+        MpiDiagnosticsWidget* mpi = on ? ensureMpiDiagnosticsWidget() : m_mpiDiagnosticsWidget;
+        if (on && mpi) {
+          mpi->setActiveSubView(MpiDiagnosticsWidget::DiagnosticsSubView::MessageQueues);
         }
-        toggleBottomPage(m_mpiDiagnosticsWidget, QStringLiteral("MPI"), on);
+        toggleBottomPage(mpi, QStringLiteral("MPI"), on);
       });
   addCustomToggle(
       QStringLiteral("actionPanelToggleCollectiveAlignment"), tr("Collective Alignment"), "collective_alignment",
       tr("Show or hide the MPI Collective Alignment Matrix & Semantic Validator"),
       [this, isBottomPageActive]() {
-        return isBottomPageActive(m_mpiDiagnosticsWidget) &&
+        return m_mpiDiagnosticsWidget && isBottomPageActive(m_mpiDiagnosticsWidget) &&
                m_mpiDiagnosticsWidget->activeSubView() == MpiDiagnosticsWidget::DiagnosticsSubView::CollectiveAlignment;
       },
       [this, toggleBottomPage](bool on) {
-        if (on && m_mpiDiagnosticsWidget) {
-          m_mpiDiagnosticsWidget->setActiveSubView(MpiDiagnosticsWidget::DiagnosticsSubView::CollectiveAlignment);
+        MpiDiagnosticsWidget* mpi = on ? ensureMpiDiagnosticsWidget() : m_mpiDiagnosticsWidget;
+        if (on && mpi) {
+          mpi->setActiveSubView(MpiDiagnosticsWidget::DiagnosticsSubView::CollectiveAlignment);
         }
-        toggleBottomPage(m_mpiDiagnosticsWidget, QStringLiteral("MPI"), on);
+        toggleBottomPage(mpi, QStringLiteral("MPI"), on);
       });
   addCustomToggle(
       QStringLiteral("actionPanelToggleDifferentialGrid"), tr("Differential Grid"), "differential_grid",
@@ -256,7 +262,7 @@ void MainWindow::populateDocksAndPanelsMenu(QMenu* docksMenu) {
       QStringLiteral("actionPanelToggleFindInFiles"), tr("Find in Files"), "find_in_files",
       tr("Show or hide the workspace Find & Replace in Files panel"),
       [this, isBottomPageActive]() { return isBottomPageActive(m_findInFilesDock); },
-      [this, toggleBottomPage](bool on) { toggleBottomPage(m_findInFilesDock, QStringLiteral("Build"), on); });
+      [this, toggleBottomPage](bool on) { toggleBottomPage(on ? ensureFindInFilesDock() : m_findInFilesDock, QStringLiteral("Debug"), on); });
 
   // --- Utility Footer ---
   docksMenu->addSeparator();

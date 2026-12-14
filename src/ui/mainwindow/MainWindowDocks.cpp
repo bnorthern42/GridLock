@@ -23,6 +23,7 @@
 #include "../views/editor/SourceCodeView.hpp"
 #include "../widgets/mpi/DifferentialGrid.hpp"
 #include "../widgets/ExpressionEvaluatorWidget.hpp"
+#include "../widgets/LazyWidgetHost.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
 #include "../widgets/OpenMpInspectorWidget.hpp"
 #include "../widgets/explorer/ProjectExplorerWidget.hpp"
@@ -674,6 +675,7 @@ QStringList MainWindow::bottomToolGroups() const {
 QString MainWindow::bottomToolGroupForTabIndex(int tabIndex) const {
   if (!m_bottomTabs || tabIndex < 0 || tabIndex >= m_bottomTabs->count()) return {};
   const QWidget* page = m_bottomTabs->widget(tabIndex);
+  if (const QString lazyGroup = effectiveTabToolGroup(page); !lazyGroup.isEmpty()) return lazyGroup;
   if (page == m_terminalDock) return QStringLiteral("Terminal");
   if (page == m_referenceManualWidget || page == m_spackManager) return QStringLiteral("Docs");
   if (page == m_mpiDiagnosticsWidget) return QStringLiteral("MPI");
@@ -731,7 +733,11 @@ void MainWindow::selectBottomToolGroup(const QString& groupName) {
  */
 void MainWindow::activateBottomTab(QWidget* page) {
   if (!m_bottomTabs || !page) return;
-  const int idx = m_bottomTabs->indexOf(page);
+  int idx = m_bottomTabs->indexOf(page);
+  if (idx < 0) return;
+  page = materializeBottomTabAt(idx);
+  if (!page) return;
+  idx = m_bottomTabs->indexOf(page);
   if (idx < 0) return;
   if (auto* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"))) {
     bottomContainer->show();

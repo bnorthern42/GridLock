@@ -41,9 +41,12 @@
 #include "../widgets/console/HpcConsoleWidget.hpp"
 #include "../widgets/mpi/CollectiveAlignmentWidget.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
+#include "../widgets/mpi/MpiMessageQueueWidget.hpp"
+#include "../../core/hpc/analysis/DeadlockAnalyzer.hpp"
 #include "../../core/mpi/MpiCommunicatorRegistry.hpp"
 #include "../views/mpi/MpiCartesianGridWidget.hpp"
 #include "../widgets/OpenMpInspectorWidget.hpp"
+#include "../widgets/LazyWidgetHost.hpp"
 #include "../widgets/explorer/ProjectExplorerWidget.hpp"
 #include "../widgets/ReferenceManualWidget.hpp"
 
@@ -191,36 +194,12 @@ void MainWindow::setupDocks() {
   setupDockTitleBar(variablesDock, QStringLiteral("VARIABLES"));
   m_dockHomeSlots.insert(variablesDock, {nullptr, -1, Qt::RightDockWidgetArea});
 
-  m_registerView = new RegisterView(this);
-  m_registerView->setObjectName("RegisterViewWidget");
-  connect(m_registerView, &RegisterView::addressActivated, this,
-          [this](uint64_t addr) { seekToAddressOrExpression(QStringLiteral("0x%1").arg(addr, 8, 16, QChar('0'))); });
-  connect(m_registerView, &RegisterView::openMemoryAtAddressRequested, this, [this](uint64_t addr) {
-    const QString hex = QStringLiteral("0x%1").arg(addr, 0, 16);
-    seekToAddressOrExpression(hex);
-    if (m_memView) {
-      activateBottomTab(m_memView);
-      m_memView->setFocus();
-    }
-  });
-  connect(m_registerView, &RegisterView::castRegisterAsTypeRequested, this,
-          [this](const QString&, const QString&, const QString& castExpr) {
-            if (castExpr.isEmpty()) return;
-            if (m_expressionEvaluatorWidget) {
-              m_expressionEvaluatorWidget->setExpression(castExpr);
-              activateBottomTab(m_expressionEvaluatorWidget);
-            }
-            if (m_differentialGrid) {
-              m_differentialGrid->addVariableColumn(castExpr);
-              emit m_differentialGrid->watchVariableAdded(castExpr);
-            }
-            if (m_coordinator) {
-              m_coordinator->evaluateExpression(m_focusedRank, castExpr);
-            }
-          });
   auto* registersDock = new QDockWidget("Registers", this);
   registersDock->setObjectName("RegisterViewDock");
-  registersDock->setWidget(m_registerView);
+  auto* regLazyHost = new LazyDockHost(
+      QStringLiteral("RegisterViewDock"), [this]() { return buildLazyRegisterView(); }, registersDock);
+  m_lazyDockHosts.insert(QStringLiteral("RegisterViewDock"), regLazyHost);
+  registersDock->setWidget(regLazyHost);
   setupDockTitleBar(registersDock, QStringLiteral("REGISTERS"));
   m_dockHomeSlots.insert(registersDock, {nullptr, -1, Qt::RightDockWidgetArea});
 
@@ -298,144 +277,25 @@ void MainWindow::setupDocks() {
   setupDockTitleBar(watchDock, QStringLiteral("WATCH"));
   m_dockHomeSlots.insert(watchDock, {nullptr, -1, Qt::RightDockWidgetArea});
 
-  m_symbolsDockWidget = new SymbolsDockWidget(this);
-  connect(m_symbolsDockWidget, &SymbolsDockWidget::symbolEntryActivated, this,
-          [this](uint64_t address, const QString&, bool isStringEntry) {
-            bool isData = isStringEntry;
-            if (!isData && m_elfInspector && m_elfInspector->isValid()) {
-              for (const auto& sym : m_elfInspector->symbols()) {
-                if (sym.address == address) { isData = !sym.isFunction; break; }
-              }
-            }
-            seekToAddressOrExpression(QStringLiteral("0x%1").arg(address, 8, 16, QChar('0')));
-            if (isData) {
-              if (m_memView) {
-                (void)m_memView->seekToAddress(address);
-                activateBottomTab(m_memView);
-                m_memView->setFocus();
-              }
-            } else if (m_disassemblyView) {
-              if (m_disassemblyView->isHidden()) setDisassemblySplitVisible(true);
-              (void)m_disassemblyView->seekToAddress(address);
-              m_disassemblyView->setFocus();
-            }
-          });
   auto* symbolsDock = new QDockWidget("Symbols", this);
   symbolsDock->setObjectName("SymbolsDock");
-  symbolsDock->setWidget(m_symbolsDockWidget);
+  auto* symLazyHost = new LazyDockHost(
+      QStringLiteral("SymbolsDock"), [this]() { return buildLazySymbolsDockWidget(); }, symbolsDock);
+  m_lazyDockHosts.insert(QStringLiteral("SymbolsDock"), symLazyHost);
+  symbolsDock->setWidget(symLazyHost);
   setupDockTitleBar(symbolsDock, QStringLiteral("SYMBOLS / STRINGS"));
   m_dockHomeSlots.insert(symbolsDock, {nullptr, -1, Qt::RightDockWidgetArea});
 
-  // Server Rack Overview with compact state filter strip (All, Deadlocked/Diverged, Stopped, Running).
-  auto* rackContainer = new QWidget(this);
-  auto* rackLayout = new QVBoxLayout(rackContainer);
-  rackLayout->setContentsMargins(0, 0, 0, 0);
-  rackLayout->setSpacing(0);
-  auto* rackFilterBar = new QWidget(rackContainer);
-  rackFilterBar->setObjectName(QStringLiteral("serverRackFilterBar"));
-  auto* rackFilterOuter = new QVBoxLayout(rackFilterBar);
-  rackFilterOuter->setContentsMargins(3, 2, 3, 2);
-  rackFilterOuter->setSpacing(2);
-  auto* rackFilterLay = new QHBoxLayout();
-  rackFilterLay->setContentsMargins(0, 0, 0, 0);
-  rackFilterLay->setSpacing(3);
-  auto* rackFilterGrp = new QButtonGroup(rackFilterBar);
-  rackFilterGrp->setExclusive(true);
-  m_serverRackView = new ServerRackView(rackContainer);
-  m_serverRackView->setObjectName("ServerRackViewWidget");
-  auto addRackFilterBtn = [&](const QString& label, const QString& objName, const QString& filterKey,
-                              const QString& tip, bool checked) {
-    auto* b = new QToolButton(rackFilterBar);
-    b->setObjectName(objName); b->setText(label); b->setToolTip(tip);
-    b->setCheckable(true); b->setChecked(checked); b->setMinimumHeight(commCtrlMinH); b->setAutoRaise(false);
-    rackFilterGrp->addButton(b); rackFilterLay->addWidget(b);
-    connect(b, &QToolButton::toggled, this, [this, filterKey](bool on) {
-      if (on && m_serverRackView) m_serverRackView->setStateFilter(filterKey);
-    });
-  };
-  addRackFilterBtn(QStringLiteral("All"), QStringLiteral("serverRackFilterAllBtn"), QStringLiteral("all"), QStringLiteral("Show all MPI ranks"), true);
-  addRackFilterBtn(QStringLiteral("Deadlock"), QStringLiteral("serverRackFilterDeadlockBtn"), QStringLiteral("deadlock"), QStringLiteral("Show deadlocked or diverged ranks"), false);
-  addRackFilterBtn(QStringLiteral("Stopped"), QStringLiteral("serverRackFilterStoppedBtn"), QStringLiteral("stopped"), QStringLiteral("Show paused / breakpoint-stopped ranks"), false);
-  addRackFilterBtn(QStringLiteral("Running"), QStringLiteral("serverRackFilterRunningBtn"), QStringLiteral("running"), QStringLiteral("Show actively running ranks"), false);
-  rackFilterLay->addStretch(1);
-  rackFilterOuter->addLayout(rackFilterLay);
-
-  auto* rackCommRow = new QHBoxLayout();
-  rackCommRow->setContentsMargins(0, 0, 0, 0);
-  rackCommRow->setSpacing(4);
-  auto* rackCommLabel = new QLabel(tr("Comm:"), rackFilterBar);
-  rackCommLabel->setObjectName(QStringLiteral("serverRackCommFilterLabel"));
-  m_serverRackCommCombo = new QComboBox(rackFilterBar);
-  m_serverRackCommCombo->setObjectName(QStringLiteral("serverRackCommFilterCombo"));
-  m_serverRackCommCombo->setToolTip(tr("Filter Server Rack ranks by MPI communicator and show Cartesian topology"));
-  m_serverRackCommCombo->setMinimumHeight(commCtrlMinH);
-  m_serverRackCommCombo->setMinimumContentsLength(8);
-  m_serverRackCommCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-  m_serverRackCommCombo->addItem(tr("All (MPI_COMM_WORLD)"), QStringLiteral("MPI_COMM_WORLD"));
-  connect(m_serverRackCommCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
-    if (!m_serverRackCommCombo || idx < 0) return;
-    applyServerRackCommunicatorFilter(m_serverRackCommCombo->itemData(idx).toString());
-  });
-  rackCommRow->addWidget(rackCommLabel);
-  rackCommRow->addWidget(m_serverRackCommCombo, 1);
-  rackFilterOuter->addLayout(rackCommRow);
-  rackLayout->addWidget(rackFilterBar);
-  rackLayout->addWidget(m_serverRackView, 1);
-  m_serverRackCartGrid = new MpiCartesianGridWidget(rackContainer);
-  m_serverRackCartGrid->setObjectName(QStringLiteral("serverRackCartesianGrid"));
-  m_serverRackCartGrid->setMaximumHeight(140);
-  connect(m_serverRackCartGrid, &MpiCartesianGridWidget::rankSelected, this, [this](int worldRank) {
-    if (m_serverRackView) m_serverRackView->selectRank(worldRank);
-    setFocusedRank(worldRank);
-  });
-  rackLayout->addWidget(m_serverRackCartGrid);
   m_commRegistry = new gridlock::core::mpi::MpiCommunicatorRegistry(this);
   connect(m_commRegistry, &gridlock::core::mpi::MpiCommunicatorRegistry::communicatorsChanged, this,
           &MainWindow::syncCommunicatorViews, Qt::UniqueConnection);
-  m_rackCollectiveWidget = new CollectiveAlignmentWidget(rackContainer);
-  m_rackCollectiveWidget->setObjectName(QStringLiteral("serverRackCollectiveMatrix"));
-  m_rackCollectiveWidget->setMaximumHeight(110);
-  m_rackCollectiveWidget->setVisible(false);
-  connect(m_rackCollectiveWidget, &CollectiveAlignmentWidget::jumpToCallerRequested,
-          this, [this](int repRank, const QString& file, int line) {
-            setFocusedRank(repRank);
-            if (!file.isEmpty() && line > 0) (void)openFileAtLine(file, line);
-          });
-  rackLayout->addWidget(m_rackCollectiveWidget);
-  connect(m_serverRackView, &ServerRackView::ranksUpdated, this, [this](const QHash<int, uint64_t>& rankPcMap) {
-    if (m_disassemblyView) m_disassemblyView->setRankAddresses(rankPcMap);
-    if (m_serverRackCartGrid && m_serverRackView) {
-      m_serverRackCartGrid->setRankStateStrings(m_serverRackView->rankStateStrings());
-    }
-  });
-  connect(m_serverRackView, &ServerRackView::rankSelected, this, [this](int rankId, uint64_t) {
-    onRankSelected(rankId);
-    if (m_disassemblyView) m_disassemblyView->setSelectedRank(rankId);
-    if (m_serverRackCartGrid) m_serverRackCartGrid->setSelectedWorldRank(rankId);
-  });
-  connect(m_serverRackView, &ServerRackView::pauseRankRequested, this, [this](int rankId) {
-    setFocusedRank(rankId);
-    if (m_coordinator) m_coordinator->pauseRank(rankId);
-  });
-  connect(m_serverRackView, &ServerRackView::continueRankRequested, this, [this](int rankId) {
-    setFocusedRank(rankId);
-    if (m_coordinator) m_coordinator->continueExecution(rankId + 1);
-  });
-  connect(m_serverRackView, &ServerRackView::isolateRankScopeRequested, this, [this](int rankId) {
-    setFocusedRank(rankId);
-    setExecutionScopeAllRanks(false);
-  });
-  connect(m_serverRackView, &ServerRackView::openMemoryAtRankRequested, this, [this](int rankId) {
-    setFocusedRank(rankId);
-    if (m_memView) {
-      m_memView->setFocusedRank(rankId);
-      activateBottomTab(m_memView);
-      m_memView->setFocus();
-    }
-  });
+
   auto* serverRackDock = new QDockWidget("Server Rack", this);
   serverRackDock->setObjectName("ServerRackDock");
-  serverRackDock->setWidget(rackContainer);
+  auto* rackLazyHost = new LazyDockHost(
+      QStringLiteral("ServerRackDock"), [this]() { return buildLazyServerRackContainer(); }, serverRackDock);
+  m_lazyDockHosts.insert(QStringLiteral("ServerRackDock"), rackLazyHost);
+  serverRackDock->setWidget(rackLazyHost);
   setupDockTitleBar(serverRackDock, QStringLiteral("SERVER RACK"));
   m_dockHomeSlots.insert(serverRackDock, {nullptr, -1, Qt::RightDockWidgetArea});
 
@@ -473,140 +333,24 @@ void MainWindow::setupDocks() {
     if (statusBar()) statusBar()->showMessage(label, 6000);
   });
 
-  // Disassembly & CFG Graph View: Dual-mode linear assembly and basic-block graph renderer.
-  m_disassemblyView = new DisassemblyView(masterHorizontalSplitter);
-  m_disassemblyView->setMinimumWidth(120);
-  m_disassemblyView->setMaximumWidth(QWIDGETSIZE_MAX);
-  m_disassemblyView->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-  m_disassemblyView->setContentsMargins(0, 0, 0, 0);
-  connect(m_disassemblyView, &DisassemblyView::closeRequested, this, [this]() {
-    if (m_disassemblySplitPinned) setDisassemblySplitVisible(false);
-    else if (m_workspacePerspective == WorkspacePerspective::Binary) setWorkspacePerspective(WorkspacePerspective::Source);
-    else setDisassemblySplitVisible(false);
-  });
-  connect(m_disassemblyView, &DisassemblyView::patchesChanged, this, [this](bool hasPatches) {
-    if (m_revertAllPatchesAction) m_revertAllPatchesAction->setEnabled(hasPatches);
-  });
-  connect(m_disassemblyView, &DisassemblyView::addressSelected, this, [this](uint64_t addr) {
-    seekToAddressOrExpression(QStringLiteral("0x%1").arg(addr, 8, 16, QChar('0')));
-    QString targetFile;
-    int targetLine = -1;
-    if (m_elfInspector && m_elfInspector->isValid()) {
-      const auto loc = m_elfInspector->addressToSourceLocation(addr);
-      if (loc.isValid()) {
-        targetFile = loc.filePath;
-        targetLine = loc.line;
-      }
-    }
-    if (targetLine <= 0) targetLine = addressToSourceLine(addr);
-    if (targetLine <= 0) return;
-
-    if (!targetFile.isEmpty() && m_editorTabManager) {
-      QList<SourceCodeView*> matches = m_editorTabManager->viewsForFile(targetFile);
-      if (matches.isEmpty()) {
-        const QString targetBase = QFileInfo(targetFile).fileName();
-        for (SourceCodeView* sv : m_editorTabManager->openViews()) {
-          if (sv && !targetBase.isEmpty() &&
-              QFileInfo(sv->currentFile()).fileName().compare(targetBase, Qt::CaseInsensitive) == 0) {
-            matches.append(sv);
-          }
-        }
-      }
-      if (!matches.isEmpty()) {
-        auto* priTabs = m_editorTabManager->primaryTabWidget();
-        auto* secTabs = m_editorTabManager->secondaryTabWidget();
-        bool alreadyVisibleInAnyPane = false;
-        for (SourceCodeView* sv : matches) {
-          if (!sv) continue;
-          if ((priTabs && priTabs->currentWidget() == sv) ||
-              (secTabs && secTabs->isVisible() && secTabs->currentWidget() == sv)) {
-            alreadyVisibleInAnyPane = true;
-            break;
-          }
-        }
-        if (!alreadyVisibleInAnyPane) {
-          SourceCodeView* preferred = matches.first();
-          const bool preferSecondary = (m_editorTabManager->focusedPane() == EditorTabManager::SplitPane::Secondary);
-          for (SourceCodeView* sv : matches) {
-            if (!sv) continue;
-            if (preferSecondary && secTabs && secTabs->indexOf(sv) >= 0) { preferred = sv; break; }
-            if (!preferSecondary && priTabs && priTabs->indexOf(sv) >= 0) { preferred = sv; break; }
-          }
-          if (preferred) {
-            if (priTabs && priTabs->indexOf(preferred) >= 0) priTabs->setCurrentWidget(preferred);
-            else if (secTabs && secTabs->indexOf(preferred) >= 0) secTabs->setCurrentWidget(preferred);
-          }
-        }
-        for (SourceCodeView* sv : matches) {
-          if (sv) sv->highlightExecutionLine(targetLine);
-        }
-        return;
-      }
-      if (QFileInfo::exists(targetFile)) {
-        SourceCodeView* opened = (m_editorTabManager->focusedPane() == EditorTabManager::SplitPane::Secondary)
-                                     ? m_editorTabManager->openFileInSplit(targetFile, m_editorTabManager->splitOrientation())
-                                     : m_editorTabManager->openFile(targetFile);
-        if (opened) opened->highlightExecutionLine(targetLine);
-        return;
-      }
-    }
-    if (SourceCodeView* srcView = sourceCodeView()) srcView->highlightExecutionLine(targetLine);
-  });
-  connect(m_disassemblyView, &DisassemblyView::instructionPatched, this, [this](uint64_t addr, const QByteArray& bytes) {
-    if (m_elfInspector && m_elfInspector->isValid()) {
-      if (!m_savedInstBytes.contains(addr)) m_savedInstBytes.insert(addr, m_elfInspector->readVirtualMemory(addr, bytes.size()));
-      m_elfInspector->writeVirtualMemory(addr, bytes);
-    }
-    if (m_coordinator && (m_debugSessionActive || m_coordinator->processCount() > 0)) {
-      const int rk = activeSteppingRank();
-      m_patchedRanks.insert(rk);
-      m_coordinator->writeMemory(rk, addr, bytes);
-    }
-  });
-  connect(m_disassemblyView, &DisassemblyView::patchesReverted, this, [this]() {
-    for (auto it = m_savedInstBytes.cbegin(); it != m_savedInstBytes.cend(); ++it) {
-      if (it.value().isEmpty()) continue;
-      if (m_elfInspector && m_elfInspector->isValid()) m_elfInspector->writeVirtualMemory(it.key(), it.value());
-      if (m_coordinator && (m_debugSessionActive || m_coordinator->processCount() > 0)) {
-        if (m_patchedRanks.isEmpty()) {
-          m_coordinator->writeMemory(activeSteppingRank(), it.key(), it.value());
-        } else {
-          for (int rk : m_patchedRanks) m_coordinator->writeMemory(rk, it.key(), it.value());
-        }
-      }
-    }
-    m_savedInstBytes.clear();
-    m_patchedRanks.clear();
-  });
+  // Disassembly & CFG Graph View: lazily materialized on first non-SourceOnly view mode or accessor call.
+  auto* disasmPlaceholder = new QWidget(masterHorizontalSplitter);
+  disasmPlaceholder->setObjectName(QStringLiteral("LazyDisassemblyPlaceholder"));
+  disasmPlaceholder->setMinimumWidth(0);
+  disasmPlaceholder->setMaximumWidth(QWIDGETSIZE_MAX);
+  disasmPlaceholder->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+  disasmPlaceholder->hide();
+  m_disassemblyPlaceholder = disasmPlaceholder;
 
   masterHorizontalSplitter->addWidget(m_editorTabManager);
-  masterHorizontalSplitter->addWidget(m_disassemblyView);
+  masterHorizontalSplitter->addWidget(disasmPlaceholder);
   connect(masterHorizontalSplitter, &QSplitter::splitterMoved, this, [this](int, int) {
     recordCurrentSplitRatio();
   });
 
-  // Synchronize DisassemblyView decompiler suppression whenever Source Editor is shown or hidden.
-  class SourceEditorVisibilitySync final : public QObject {
-   public:
-    SourceEditorVisibilitySync(QWidget* ed, DisassemblyView* dv) : QObject(ed), m_ed(ed), m_dv(dv) {}
-    bool eventFilter(QObject* w, QEvent* ev) override {
-      if (w == m_ed && m_dv && (ev->type() == QEvent::Show || ev->type() == QEvent::ShowToParent ||
-                                ev->type() == QEvent::Hide || ev->type() == QEvent::HideToParent)) {
-        m_dv->setSourceEditorActive(!m_ed->isHidden());
-        if (auto* mw = qobject_cast<MainWindow*>(m_ed->window())) mw->syncDisassemblyDecompilerVisibility(false);
-      }
-      return QObject::eventFilter(w, ev);
-    }
-   private:
-    QWidget* m_ed = nullptr;
-    DisassemblyView* m_dv = nullptr;
-  };
-  m_editorTabManager->installEventFilter(new SourceEditorVisibilitySync(m_editorTabManager, m_disassemblyView));
-  m_disassemblyView->setSourceEditorActive(!m_editorTabManager->isHidden());
-
   masterHorizontalSplitter->setStretchFactor(0, 45);
   masterHorizontalSplitter->setStretchFactor(1, 55);
-  masterHorizontalSplitter->setSizes({430, 520});
+  masterHorizontalSplitter->setSizes({430, 0});
   mainVerticalSplitter->addWidget(masterHorizontalSplitter);
 
   // Bottom Zone: Left 36px vertical tool-window icon rail paired with linked contextual sub-tabs.
@@ -635,113 +379,24 @@ void MainWindow::setupDocks() {
   bottomRowLayout->addWidget(m_bottomToolRail);
   bottomRowLayout->addWidget(m_bottomTabs, 1);
 
-  m_terminalDock = new TerminalSessionContainer(m_bottomTabs);
-  m_terminalDock->setObjectName("TerminalDock");
-
-  m_expressionEvaluatorWidget = new ExpressionEvaluatorWidget(m_bottomTabs);
-  m_expressionEvaluatorWidget->setObjectName("ExpressionEvaluatorDock");
-  auto* emptyEvalTitle = new QWidget(m_expressionEvaluatorWidget);
-  emptyEvalTitle->setFixedSize(0, 0);
-  m_expressionEvaluatorWidget->setTitleBarWidget(emptyEvalTitle);
-  connect(m_expressionEvaluatorWidget, &ExpressionEvaluatorWidget::evaluateRequested, this,
-          [this](const QString& expr) { if (m_coordinator) m_coordinator->evaluateExpression(m_focusedRank, expr); });
-
-  m_referenceManualWidget = new ReferenceManualWidget(m_bottomTabs);
-  m_referenceManualWidget->setObjectName("ReferenceManualWidget");
-
-  m_gdbConsoleWidget = new GdbConsoleWidget(m_bottomTabs);
-  m_gdbConsoleWidget->setObjectName("GdbConsoleWidget");
-
-  m_memView = new MemView(m_bottomTabs);
-  m_memView->setObjectName("MemViewDock");
-  m_memView->setStructLayoutResolver([this](const QString& typeName) {
-    const QString bin = !m_loadedBinaryPath.isEmpty() ? m_loadedBinaryPath : activeTargetBinaryPath();
-    return gridlock::core::hpc::DwarfStructLayoutAnalyzer::analyzeStructFromBinary(bin, typeName);
-  });
-
-  m_spackManager = new HpcConsoleWidget(m_hpcBackend, m_bottomTabs);
-  m_spackManager->setObjectName("HpcConsoleDock");
-
-  connect(m_memView, &MemView::requestMemory, this, [this](const QString& address, int length) {
-    seekToAddressOrExpression(address);
-    if (m_coordinator) m_coordinator->readMemory(m_focusedRank, address, length);
-  });
-  connect(m_memView, &MemView::bytesPatched, this, [this](uint64_t addr, const QByteArray& bytes) {
-    if (m_elfInspector && m_elfInspector->isValid()) m_elfInspector->writeVirtualMemory(addr, bytes);
-    if (m_coordinator && (m_debugSessionActive || m_coordinator->processCount() > 0)) {
-      m_coordinator->writeMemory(activeSteppingRank(), addr, bytes);
-    }
-  });
-  connect(m_memView, &MemView::requestMemoryDiff, this,
-          [this](int baseRank, int targetRank, const QString& addrStr, int length) {
-            if (!m_coordinator) return;
-            const pid_t basePid = m_coordinator->pidForRank(baseRank);
-            const pid_t targetPid = m_coordinator->pidForRank(targetRank);
-            bool ok = false;
-            const quint64 addrInt = addrStr.toULongLong(&ok, 16);
-            if (!ok) return;
-            void* remoteAddr = reinterpret_cast<void*>(addrInt);
-            QPointer<MainWindow> weakThis(this);
-            (void)QtConcurrent::run([weakThis, basePid, targetPid, remoteAddr, length]() {
-              auto result = gridlock::core::hpc::MemoryDiffer::compareMemory(basePid, targetPid, remoteAddr, length);
-              if (QCoreApplication* app = QCoreApplication::instance()) {
-                QMetaObject::invokeMethod(
-                    app,
-                    [weakThis, result, remoteAddr]() {
-                      if (weakThis && weakThis->m_memView) weakThis->m_memView->displayMemoryDiff(result, remoteAddr);
-                    },
-                    Qt::QueuedConnection);
-              }
-            });
-          });
-
-  m_mpiDiagnosticsWidget = new MpiDiagnosticsWidget(m_bottomTabs);
-  m_mpiDiagnosticsWidget->setOpenMpTabVisible(false);
-  connect(m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::jumpToFrameRequested, this, &MainWindow::onRankSelected);
-  if (auto* ca = m_mpiDiagnosticsWidget->collectiveAlignmentWidget()) {
-    connect(ca, &CollectiveAlignmentWidget::jumpToCallerRequested,
-            this, [this](int repRank, const QString& file, int line) {
-              setFocusedRank(repRank);
-              if (!file.isEmpty() && line > 0) (void)openFileAtLine(file, line);
-            });
-  }
-
   m_openMpInspectorDock = new QDockWidget(tr("OpenMP Inspector"), this);
   m_openMpInspectorDock->setObjectName(QStringLiteral("OpenMpInspectorDock"));
-  m_openMpInspectorWidget = new OpenMpInspectorWidget(m_openMpInspectorDock);
-  m_openMpInspectorWidget->setObjectName(QStringLiteral("OpenMpInspectorWidget"));
-  m_openMpInspectorDock->setWidget(m_openMpInspectorWidget);
+  auto* openMpLazyHost = new LazyDockHost(
+      QStringLiteral("OpenMpInspectorDock"), [this]() { return buildLazyOpenMpInspectorWidget(); }, m_openMpInspectorDock);
+  m_lazyDockHosts.insert(QStringLiteral("OpenMpInspectorDock"), openMpLazyHost);
+  m_openMpInspectorDock->setWidget(openMpLazyHost);
   setupDockTitleBar(m_openMpInspectorDock, QStringLiteral("OPENMP INSPECTOR"));
   addDockWidget(Qt::BottomDockWidgetArea, m_openMpInspectorDock);
   m_dockHomeSlots.insert(m_openMpInspectorDock, {nullptr, -1, Qt::BottomDockWidgetArea});
   m_openMpInspectorDock->setVisible(false);
   connect(m_openMpInspectorDock->toggleViewAction(), &QAction::triggered, this, [this](bool checked) {
-    if (checked && m_openMpInspectorDock) m_openMpInspectorDock->raise();
+    if (checked && m_openMpInspectorDock) {
+      (void)ensureOpenMpInspectorWidget();
+      m_openMpInspectorDock->raise();
+    }
     QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
     s.setValue(QStringLiteral("MainWindow/OpenMpInspectorVisible"), checked);
   });
-  auto focusOpenMpThread = [this](int debuggerThreadId, const QString& file, int line, quint64 addr) {
-    if (m_coordinator && debuggerThreadId > 0) m_coordinator->selectStackFrame(m_focusedRank, debuggerThreadId, 0);
-    if (!file.isEmpty() && QFileInfo::exists(file) && line > 0) (void)openFileAtLine(file, line);
-    if (m_disassemblyView && addr != 0ULL) m_disassemblyView->setCurrentAddress(addr);
-  };
-  connect(m_openMpInspectorWidget, &OpenMpInspectorWidget::focusThreadRequested, this, focusOpenMpThread);
-  connect(m_openMpInspectorWidget, &OpenMpInspectorWidget::jumpToStragglerRequested, this, focusOpenMpThread);
-  connect(m_openMpInspectorWidget, &OpenMpInspectorWidget::taskCreationFrameActivated, this,
-          [this](const QString& file, int line, quint64 addr) {
-            if (!file.isEmpty() && QFileInfo::exists(file) && line > 0) (void)openFileAtLine(file, line);
-            if (m_disassemblyView && addr != 0ULL) m_disassemblyView->setCurrentAddress(addr);
-          });
-  connect(m_openMpInspectorWidget, &OpenMpInspectorWidget::syncTeamThreadsRequested, this,
-          [this](quint64 teamId, const QVector<int>& tids) {
-            if (m_coordinator) {
-              m_coordinator->sendDebuggerCommand(m_focusedRank, QStringLiteral("set scheduler-locking off"));
-              if (!tids.isEmpty()) m_coordinator->selectStackFrame(m_focusedRank, tids.first(), 0);
-            }
-            if (statusBar()) {
-              statusBar()->showMessage(QStringLiteral("Aligned OpenMP Team #%1 (%2 thread(s); scheduler-locking off)").arg(teamId).arg(tids.size()), 3500);
-            }
-          });
 
   m_buildDiagnosticsDock = new BuildDiagnosticsDockWidget(m_bottomTabs);
   m_buildDiagnosticsDock->setSelectedProfile(gridlock::core::ConfigManager::instance().loadProjectSettings().buildProfile);
@@ -778,26 +433,34 @@ void MainWindow::setupDocks() {
     }
   });
 
-  m_findInFilesDock = new FindInFilesDockWidget(m_bottomTabs);
-  connect(m_findInFilesDock, &FindInFilesDockWidget::navigateToMatchRequested, this,
-          [this](const QString& absPath, int line, int col) { (void)openFileAtLine(absPath, line, col + 1); });
-  connect(m_findInFilesDock, &FindInFilesDockWidget::filesModified, this, [this](const QStringList& paths) {
-    if (m_editorTabManager) m_editorTabManager->syncFilesFromDisk(paths);
-  });
+  auto addLazyBottomTab = [&](const QString& targetObjName, const QString& label, const QString& group,
+                              std::function<QWidget*()> factory) {
+    auto* ph = new LazyTabPlaceholder(targetObjName, group, std::move(factory), m_bottomTabs);
+    m_lazyBottomTabs.insert(targetObjName, ph);
+    m_bottomTabs->addTab(ph, label);
+  };
 
   m_bottomTabs->addTab(m_buildDiagnosticsDock, tr("Build"));
   m_bottomTabs->addTab(createProgramOutputTab(), QStringLiteral("Program Output"));
-  m_bottomTabs->addTab(m_findInFilesDock, tr("Find in Files"));
-  m_bottomTabs->addTab(m_gdbConsoleWidget, "GDB Console");
-  m_bottomTabs->addTab(m_memView, "Memory View");
-  m_bottomTabs->addTab(m_expressionEvaluatorWidget, "Evaluator");
-  m_bottomTabs->addTab(m_mpiDiagnosticsWidget, "MPI Diagnostics");
-  m_bottomTabs->addTab(m_spackManager, QStringLiteral("Package Manager"));
-  m_bottomTabs->addTab(m_terminalDock, "Terminal");
-  m_bottomTabs->addTab(m_referenceManualWidget, "Reference Manual");
+  addLazyBottomTab(QStringLiteral("FindInFilesDock"), tr("Find in Files"), QStringLiteral("Debug"),
+                   [this]() { return buildLazyFindInFilesDock(); });
+  addLazyBottomTab(QStringLiteral("GdbConsoleWidget"), QStringLiteral("GDB Console"), QStringLiteral("Debug"),
+                   [this]() { return buildLazyGdbConsoleWidget(); });
+  addLazyBottomTab(QStringLiteral("MemViewDock"), QStringLiteral("Memory View"), QStringLiteral("Debug"),
+                   [this]() { return buildLazyMemView(); });
+  addLazyBottomTab(QStringLiteral("ExpressionEvaluatorDock"), QStringLiteral("Evaluator"), QStringLiteral("Debug"),
+                   [this]() { return buildLazyExpressionEvaluatorWidget(); });
+  addLazyBottomTab(QStringLiteral("MpiDiagnosticsWidget"), QStringLiteral("MPI Diagnostics"), QStringLiteral("MPI"),
+                   [this]() { return buildLazyMpiDiagnosticsWidget(); });
+  addLazyBottomTab(QStringLiteral("HpcConsoleDock"), QStringLiteral("Package Manager"), QStringLiteral("Docs"),
+                   [this]() { return buildLazyHpcConsoleWidget(); });
+  addLazyBottomTab(QStringLiteral("TerminalDock"), QStringLiteral("Terminal"), QStringLiteral("Terminal"),
+                   [this]() { return buildLazyTerminalDock(); });
+  addLazyBottomTab(QStringLiteral("ReferenceManualWidget"), QStringLiteral("Reference Manual"), QStringLiteral("Docs"),
+                   [this]() { return buildLazyReferenceManualWidget(); });
   m_bottomTabs->setCurrentWidget(m_buildDiagnosticsDock);
-  connect(m_bottomTabs, &QTabWidget::currentChanged, this, [this](int) {
-    QWidget* activeTab = m_bottomTabs ? m_bottomTabs->currentWidget() : nullptr;
+  connect(m_bottomTabs, &QTabWidget::currentChanged, this, [this](int idx) {
+    QWidget* activeTab = materializeBottomTabAt(idx);
     if (activeTab == m_terminalDock && m_terminalDock) m_terminalDock->ensureShellStarted();
     else if (activeTab == m_spackManager && m_spackManager) static_cast<HpcConsoleWidget*>(m_spackManager)->ensurePackagesLoaded();
     else if (activeTab == m_referenceManualWidget && m_referenceManualWidget) m_referenceManualWidget->ensureDocsetsInitialized();
@@ -904,12 +567,239 @@ void MainWindow::openNewProjectWizard() {
   (void)applyScaffoldedProject(result, dialog.ranks());
 }
 
-TerminalSessionContainer* MainWindow::terminalSessionContainer() noexcept {
-  return qobject_cast<TerminalSessionContainer*>(m_terminalDock);
+MemView* MainWindow::ensureMemView() {
+  if (m_memView) return m_memView;
+  if (auto ph = m_lazyBottomTabs.value(QStringLiteral("MemViewDock"))) {
+    (void)ph->ensureMaterialized();
+  }
+  return m_memView;
 }
 
-const TerminalSessionContainer* MainWindow::terminalSessionContainer() const noexcept {
-  return qobject_cast<const TerminalSessionContainer*>(m_terminalDock);
+QWidget* MainWindow::buildLazyMemView() {
+  if (m_memView) return m_memView;
+  m_memView = new MemView(m_bottomTabs);
+  m_memView->setObjectName(QStringLiteral("MemViewDock"));
+  m_memView->setStructLayoutResolver([this](const QString& typeName) {
+    const QString bin = !m_loadedBinaryPath.isEmpty() ? m_loadedBinaryPath : activeTargetBinaryPath();
+    return gridlock::core::hpc::DwarfStructLayoutAnalyzer::analyzeStructFromBinary(bin, typeName);
+  });
+  connect(m_memView, &MemView::requestMemory, this, [this](const QString& address, int length) {
+    seekToAddressOrExpression(address);
+    if (m_coordinator) m_coordinator->readMemory(m_focusedRank, address, length);
+  });
+  connect(m_memView, &MemView::bytesPatched, this, [this](uint64_t addr, const QByteArray& bytes) {
+    if (m_elfInspector && m_elfInspector->isValid()) m_elfInspector->writeVirtualMemory(addr, bytes);
+    if (m_coordinator && (m_debugSessionActive || m_coordinator->processCount() > 0)) {
+      m_coordinator->writeMemory(activeSteppingRank(), addr, bytes);
+    }
+  });
+  connect(m_memView, &MemView::requestMemoryDiff, this,
+          [this](int baseRank, int targetRank, const QString& addrStr, int length) {
+            if (!m_coordinator) return;
+            const pid_t basePid = m_coordinator->pidForRank(baseRank);
+            const pid_t targetPid = m_coordinator->pidForRank(targetRank);
+            bool ok = false;
+            const quint64 addrInt = addrStr.toULongLong(&ok, 16);
+            if (!ok) return;
+            void* remoteAddr = reinterpret_cast<void*>(addrInt);
+            QPointer<MainWindow> weakThis(this);
+            (void)QtConcurrent::run([weakThis, basePid, targetPid, remoteAddr, length]() {
+              auto result = gridlock::core::hpc::MemoryDiffer::compareMemory(basePid, targetPid, remoteAddr, length);
+              if (QCoreApplication* app = QCoreApplication::instance()) {
+                QMetaObject::invokeMethod(
+                    app,
+                    [weakThis, result, remoteAddr]() {
+                      if (weakThis && weakThis->m_memView) weakThis->m_memView->displayMemoryDiff(result, remoteAddr);
+                    },
+                    Qt::QueuedConnection);
+              }
+            });
+          });
+  connect(m_memView, &MemView::sendToCalculatorRequested, this,
+          &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
+  connect(m_memView, &MemView::rankSelected, this, &MainWindow::setFocusedRank, Qt::UniqueConnection);
+  bindLiveMemViewHandlers();
+  m_memView->setFocusedRank(m_focusedRank, configuredRankCount());
+  m_memView->reloadStyle();
+  return m_memView;
+}
+
+ExpressionEvaluatorWidget* MainWindow::ensureExpressionEvaluatorWidget() {
+  if (m_expressionEvaluatorWidget) return m_expressionEvaluatorWidget;
+  if (auto ph = m_lazyBottomTabs.value(QStringLiteral("ExpressionEvaluatorDock"))) {
+    (void)ph->ensureMaterialized();
+  }
+  return m_expressionEvaluatorWidget;
+}
+
+QWidget* MainWindow::buildLazyExpressionEvaluatorWidget() {
+  if (m_expressionEvaluatorWidget) return m_expressionEvaluatorWidget;
+  m_expressionEvaluatorWidget = new ExpressionEvaluatorWidget(m_bottomTabs);
+  m_expressionEvaluatorWidget->setObjectName(QStringLiteral("ExpressionEvaluatorDock"));
+  auto* emptyEvalTitle = new QWidget(m_expressionEvaluatorWidget);
+  emptyEvalTitle->setFixedSize(0, 0);
+  m_expressionEvaluatorWidget->setTitleBarWidget(emptyEvalTitle);
+  connect(m_expressionEvaluatorWidget, &ExpressionEvaluatorWidget::evaluateRequested,
+          this, &MainWindow::evaluateExpressionFromWidget);
+  connect(m_expressionEvaluatorWidget, &ExpressionEvaluatorWidget::watchExpressionRequested, this,
+          [this](const QString& expr) {
+            const QString trimmed = expr.trimmed();
+            if (trimmed.isEmpty() || !m_differentialGrid) return;
+            m_differentialGrid->addVariableColumn(trimmed);
+            if (m_coordinator) m_coordinator->registerWatchVariable(trimmed);
+          });
+  const int ranks = (m_coordinator && m_coordinator->processCount() > 0)
+                        ? m_coordinator->processCount()
+                        : configuredRankCount();
+  m_expressionEvaluatorWidget->setAvailableRankCount(ranks);
+  if (QWidget* w = m_expressionEvaluatorWidget->findChild<QWidget*>(QStringLiteral("evaluatorRankCombo"))) {
+    w->setVisible(ranks > 1 || m_remoteAttachSession);
+  }
+  m_expressionEvaluatorWidget->reloadStyle();
+  return m_expressionEvaluatorWidget;
+}
+
+MpiDiagnosticsWidget* MainWindow::ensureMpiDiagnosticsWidget() {
+  if (m_mpiDiagnosticsWidget) return m_mpiDiagnosticsWidget;
+  if (auto ph = m_lazyBottomTabs.value(QStringLiteral("MpiDiagnosticsWidget"))) {
+    (void)ph->ensureMaterialized();
+  }
+  return m_mpiDiagnosticsWidget;
+}
+
+QWidget* MainWindow::buildLazyMpiDiagnosticsWidget() {
+  if (m_mpiDiagnosticsWidget) return m_mpiDiagnosticsWidget;
+  m_mpiDiagnosticsWidget = new MpiDiagnosticsWidget(m_bottomTabs);
+  m_mpiDiagnosticsWidget->setObjectName(QStringLiteral("MpiDiagnosticsWidget"));
+  m_mpiDiagnosticsWidget->setOpenMpTabVisible(false);
+  connect(m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::jumpToFrameRequested, this, &MainWindow::onRankSelected);
+  if (auto* ca = m_mpiDiagnosticsWidget->collectiveAlignmentWidget()) {
+    connect(ca, &CollectiveAlignmentWidget::jumpToCallerRequested,
+            this, [this](int repRank, const QString& file, int line) {
+              setFocusedRank(repRank);
+              if (!file.isEmpty() && line > 0) (void)openFileAtLine(file, line);
+            });
+  }
+  if (auto* mq = m_mpiDiagnosticsWidget->messageQueueWidget()) {
+    connect(mq, &MpiMessageQueueWidget::openMemoryAtAddressRequested, this,
+            [this](int rankId, uint64_t addr) {
+              if (addr == 0ULL) return;
+              const int targetRank = (std::max)(0, rankId);
+              setFocusedRank(targetRank);
+              if (MemView* mv = ensureMemView()) {
+                mv->setFocusedRank(targetRank);
+                (void)mv->seekToAddress(addr);
+                activateBottomTab(mv);
+              }
+            });
+  }
+  if (m_deadlockAnalyzer) {
+    connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::deadlockDetected,
+            m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onDeadlockDetected, Qt::UniqueConnection);
+    connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankCleared,
+            m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onRankCleared, Qt::UniqueConnection);
+    connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankFinalizingDetected,
+            m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onRankFinalizing, Qt::UniqueConnection);
+  }
+  if (m_coordinator && m_coordinator->processCount() > 0) {
+    const int ranks = m_coordinator->processCount();
+    m_mpiDiagnosticsWidget->beginLiveSession(ranks);
+    for (int r = 0; r < ranks; ++r) {
+      const qint64 livePid = m_coordinator->pidForRank(r);
+      const auto it = m_latestStates.find(r);
+      const QString stateLabel = (it != m_latestStates.end())
+                                     ? (it->second.isStopped() ? QStringLiteral("PAUSED")
+                                                               : (it->second.isExited() ? QStringLiteral("EXITED")
+                                                                                        : QStringLiteral("RUNNING")))
+                                     : QStringLiteral("RUNNING");
+      const QString fn = (it != m_latestStates.end() && !it->second.currentFunction.isEmpty())
+                             ? it->second.currentFunction
+                             : QStringLiteral("main");
+      const QString pcStr = (it != m_latestStates.end() && !it->second.registers.value(16).isEmpty())
+                                ? it->second.registers.value(16)
+                                : QStringLiteral("0x00000000");
+      m_mpiDiagnosticsWidget->updateLiveRankRow(r, livePid, stateLabel, fn, QStringLiteral("LIVE"), pcStr, ranks);
+    }
+  }
+  m_mpiDiagnosticsWidget->reloadStyle();
+  return m_mpiDiagnosticsWidget;
+}
+
+SpackManager* MainWindow::ensureHpcConsoleWidget() {
+  if (m_spackManager) return m_spackManager;
+  if (auto ph = m_lazyBottomTabs.value(QStringLiteral("HpcConsoleDock"))) {
+    (void)ph->ensureMaterialized();
+  }
+  return m_spackManager;
+}
+
+QWidget* MainWindow::buildLazyHpcConsoleWidget() {
+  if (m_spackManager) return m_spackManager;
+  m_spackManager = new HpcConsoleWidget(m_hpcBackend, m_bottomTabs);
+  m_spackManager->setObjectName(QStringLiteral("HpcConsoleDock"));
+  m_spackManager->setAttribute(Qt::WA_StyledBackground, true);
+  m_spackManager->setContentsMargins(0, 0, 0, 0);
+  if (QLayout* l = m_spackManager->layout()) {
+    l->setContentsMargins(0, 0, 0, 0);
+    l->setSpacing(0);
+    if (auto* vbox = qobject_cast<QVBoxLayout*>(l)) {
+      for (int i = 0; i < vbox->count(); ++i) {
+        if (QLayout* sub = vbox->itemAt(i)->layout()) {
+          sub->setContentsMargins(6, 2, 6, 2);
+          sub->setSpacing(6);
+        }
+      }
+    }
+  }
+  const auto pal = gridlock::core::ThemeManager::activePalette();
+  const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
+  const QString codeStack = gridlock::core::ThemeManager::codeFontCssStack();
+  const QString uiPtStr = QString::number(gridlock::core::ThemeManager::uiFont().pointSizeF(), 'g', 4);
+  const QString codePtStr = QString::number(gridlock::core::ThemeManager::codeFont().pointSizeF(), 'g', 4);
+  m_spackManager->setStyleSheet(QStringLiteral(
+      "#HpcConsoleDock { background-color: %1; font-family: %5; } "
+      "#HpcConsoleDock QLabel { color: %2; font-family: %5; font-size: %7pt; font-weight: 700; padding: 0px 4px; } "
+      "#HpcConsoleDock QTableWidget { background-color: %3; alternate-background-color: %1; color: %2; "
+      "border: none; border-top: 1px solid %4; border-bottom: 1px solid %4; font-family: %5; font-size: %7pt; padding: 2px 4px; } "
+      "#HpcConsoleDock QTextBrowser, #HpcConsoleDock QPlainTextEdit { background-color: %3; alternate-background-color: %1; "
+      "color: %2; border: none; border-top: 1px solid %4; border-bottom: 1px solid %4; font-family: %6; font-size: %8pt; padding: 2px 4px; }")
+                                    .arg(pal.headerHex, pal.textHex, pal.canvasHex, pal.borderHex, uiStack, codeStack, uiPtStr, codePtStr));
+  return m_spackManager;
+}
+
+TerminalDockWidget* MainWindow::ensureTerminalDock() {
+  if (m_terminalDock) return m_terminalDock;
+  if (auto ph = m_lazyBottomTabs.value(QStringLiteral("TerminalDock"))) {
+    (void)ph->ensureMaterialized();
+  }
+  return m_terminalDock;
+}
+
+QWidget* MainWindow::buildLazyTerminalDock() {
+  if (m_terminalDock) return m_terminalDock;
+  m_terminalDock = new TerminalSessionContainer(m_bottomTabs);
+  m_terminalDock->setObjectName(QStringLiteral("TerminalDock"));
+  if (!m_activeWorkspaceDir.isEmpty()) {
+    m_terminalDock->setWorkingDirectory(m_activeWorkspaceDir);
+  }
+  m_terminalDock->reloadStyle();
+  return m_terminalDock;
+}
+
+ReferenceManualWidget* MainWindow::ensureReferenceManualWidget() {
+  if (m_referenceManualWidget) return m_referenceManualWidget;
+  if (auto ph = m_lazyBottomTabs.value(QStringLiteral("ReferenceManualWidget"))) {
+    (void)ph->ensureMaterialized();
+  }
+  return m_referenceManualWidget;
+}
+
+QWidget* MainWindow::buildLazyReferenceManualWidget() {
+  if (m_referenceManualWidget) return m_referenceManualWidget;
+  m_referenceManualWidget = new ReferenceManualWidget(m_bottomTabs);
+  m_referenceManualWidget->setObjectName(QStringLiteral("ReferenceManualWidget"));
+  m_referenceManualWidget->reloadStyle();
+  return m_referenceManualWidget;
 }
 
 }  // namespace gridlock::ui

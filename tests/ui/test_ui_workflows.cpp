@@ -257,6 +257,7 @@ void TestMainWindowUI::testProgressiveDisclosurePerspectivesAndSingleRank() {
     mw.setWorkspacePerspective(QStringLiteral("Debug"));
     rankSpin->setValue(1); QApplication::processEvents();
     auto* varRankCombo = mw.findChild<QComboBox*>(QStringLiteral("variablesRankSelector"));
+    (void)mw.expressionEvaluatorWidget();
     auto* evalRankCombo = mw.findChild<QComboBox*>(QStringLiteral("evaluatorRankCombo"));
     QVERIFY(varsDock->isVisible() && cstackDock->isVisible() && !rackDock->isVisible());
     QVERIFY(varRankCombo && varRankCombo->isHidden() && evalRankCombo && evalRankCombo->isHidden());

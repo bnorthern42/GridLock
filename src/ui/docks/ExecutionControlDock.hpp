@@ -72,6 +72,9 @@ class ExecutionControlDock : public QDockWidget {
       QWidget* parent = nullptr);
   ~ExecutionControlDock() override;
 
+  /** @brief Returns true once the dock's inner layout and controls have been materialized. */
+  [[nodiscard]] bool isUiBuilt() const noexcept { return m_uiBuilt; }
+
   /** @brief Selects a left-sidebar navigation item and updates the main pane. */
   void selectCategory(SidebarCategory category);
   [[nodiscard]] SidebarCategory activeCategory() const noexcept { return m_activeCategory; }

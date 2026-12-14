@@ -245,7 +245,9 @@ private:
     /// Integrated MPI network packet/call log widget.
     MpiNetworkLogWidget* m_networkLogWidget = nullptr;
 
-    /// Integrated OpenMP logical region, task, and barrier inspector widget.
+    /// Integrated OpenMP logical region, task, and barrier inspector widget (lazily constructed on OpenMP sub-view activation).
+    OpenMpInspectorWidget* ensureOpenMpInspectorWidget();
+    QWidget* m_openMpPlaceholder = nullptr;
     OpenMpInspectorWidget* m_openMpInspectorWidget = nullptr;
 
     /// Integrated MPI Collective Alignment Matrix widget.

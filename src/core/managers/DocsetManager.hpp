@@ -100,6 +100,9 @@ public:
      */
     void setDocsetDirectory(const QString& path);
 
+    /** @brief Returns true once the optional Qt6::Sql QSQLITE connection has been initialized. */
+    [[nodiscard]] bool isDatabaseInitialized() const noexcept;
+
     /** @brief Returns the currently configured `.docset` root directory path. */
     QString docsetDirectory() const;
 
@@ -225,6 +228,7 @@ private:
     ~DocsetManager() override;
 
 #ifdef GRIDLOCK_HAS_QT_SQL
+    bool ensureDatabaseInitialized();
     QSqlDatabase database() const;
     void closeAndRemoveDatabase();
 #endif

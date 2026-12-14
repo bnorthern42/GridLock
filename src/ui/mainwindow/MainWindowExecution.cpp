@@ -442,8 +442,10 @@ bool MainWindow::insertRegexBreakpointWorkflow(const QString& explicitPattern, b
 
 /** @brief Opens and focuses DisassemblyView at @p pcVal when a stopped rank has no source file info. */
 void MainWindow::focusDisassemblyFallbackForStop(int rankId, uint64_t pcVal, const QString& funcName) {
-    if (!m_disassemblyView || pcVal == 0ULL) return;
-    if (m_disassemblyView->isHidden()) m_disassemblyView->setVisible(true);
+    if (pcVal == 0ULL) return;
+    DisassemblyView* disasm = ensureDisassemblyView();
+    if (!disasm) return;
+    if (disasm->isHidden()) disasm->setVisible(true);
     if (auto* splitter = qobject_cast<QSplitter*>(m_disassemblyView->parentWidget())) {
         const int idx = splitter->indexOf(m_disassemblyView);
         QList<int> sizes = splitter->sizes();
@@ -564,7 +566,9 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
             }
             recordedAnyHit = true;
         }
-        if (recordedAnyHit && m_executionControlDock) m_executionControlDock->refreshFromRegistry();
+        if (recordedAnyHit && m_executionControlDock && m_executionControlDock->isUiBuilt()) {
+            m_executionControlDock->refreshFromRegistry();
+        }
     }
     if (effectiveState.isExited()) {
         m_cachedStackFrames.remove(rankId);

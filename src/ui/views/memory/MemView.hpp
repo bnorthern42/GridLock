@@ -77,8 +77,10 @@ public:
     void setRankPinned(bool pinned);
     /// Returns true when the `LIBRARY MEMORY MAP` view is currently selected.
     bool isMemoryMapMode() const;
-    /// Returns the embedded visual library and heap memory profiler widget.
+    /// Returns the embedded visual library and heap memory profiler widget (nullptr until LIBRARY MEMORY MAP is opened or ensureMemoryProfiler() is called).
     MemoryProfilerWidget* memoryProfiler() const { return m_profilerWidget; }
+    /// Materializes and returns the embedded visual library and heap memory profiler widget on demand.
+    MemoryProfilerWidget* ensureMemoryProfiler();
 
     /// Updates the toolbar source badge label (`IDLE (NO BINARY)`, `STATIC ELF (READ-ONLY)`, `LIVE RANK ...`).
     void setSourceModeLabel(const QString& label);
@@ -180,7 +182,10 @@ private:
     QList<QWidget*> m_hexOnlyWidgets;
     QStackedWidget* m_viewStack = nullptr;
     QTextEdit* m_dumpEdit = nullptr;
+    QWidget* m_profilerPlaceholder = nullptr;
     MemoryProfilerWidget* m_profilerWidget = nullptr;
+    int m_lastProfilerRankCount = 1;
+    int m_lastProfilerRank = 0;
 
     QByteArray m_lastRawData;
     QByteArray m_previousRawData;

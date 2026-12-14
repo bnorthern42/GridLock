@@ -365,15 +365,13 @@ class TestViewModes : public QObject {
     QVERIFY(coord != nullptr);
     coord->initializeMockSession(1);
 
-    auto* regView = mw.findChild<gridlock::ui::RegisterView*>();
     auto* regsDock = mw.findChild<QDockWidget*>(QStringLiteral("RegisterViewDock"));
-    auto* memView = mw.findChild<gridlock::ui::MemView*>();
     auto* bottomTabs = mw.findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs"));
-    QVERIFY(regView && regsDock && memView && bottomTabs);
+    QVERIFY(regsDock && bottomTabs);
 
     mw.setEditorViewMode(EditorViewMode::SourceOnly);
     QApplication::processEvents();
-    QVERIFY(!mw.disassemblyView()->isVisible());
+    QVERIFY(!mw.isDisassemblyMaterialized() || !mw.disassemblyView()->isVisible());
 
     // 2. Stopping in a `.s` assembly file opens SplitSourceAsm, surfaces Registers + MemView, and syncs MemView to $rsp.
     gridlock::RankState asmStop;
@@ -388,6 +386,10 @@ class TestViewModes : public QObject {
     asmStop.disassemblyText = QStringLiteral("0x00401120 <main+0>: push %rbp\n0x00401121 <main+1>: mov %rsp,%rbp\n");
     emit coord->rankStateChanged(0, asmStop);
     QApplication::processEvents();
+
+    auto* regView = mw.findChild<gridlock::ui::RegisterView*>();
+    auto* memView = mw.findChild<gridlock::ui::MemView*>();
+    QVERIFY(regView && memView);
 
     QVERIFY(mw.isAssemblyStepMode());
     QCOMPARE(mw.editorViewMode(), EditorViewMode::SplitSourceAsm);

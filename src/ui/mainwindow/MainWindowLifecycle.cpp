@@ -85,6 +85,7 @@
 #include "../views/editor/SourceCodeView.hpp"
 #include "../widgets/mpi/DifferentialGrid.hpp"
 #include "../widgets/ExpressionEvaluatorWidget.hpp"
+#include "../widgets/LazyWidgetHost.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
 #include "../widgets/mpi/MpiNetworkLogWidget.hpp"
 #include "../widgets/explorer/ProjectExplorerWidget.hpp"
@@ -102,16 +103,16 @@ void MainWindow::loadPreviewFixture() {
     m_useRealBinaryTarget = false;
     if (m_workspacePerspective == WorkspacePerspective::Source) setWorkspacePerspective(QStringLiteral("Code"));
     syncRankCountChrome(8);
-    if (m_symbolsDockWidget) {
-        m_symbolsDockWidget->seedDefaultSymbols();
-        m_symbolsDockWidget->seedDefaultStrings();
+    if (SymbolsDockWidget* symDock = ensureSymbolsDockWidget()) {
+        symDock->seedDefaultSymbols();
+        symDock->seedDefaultStrings();
     }
-    if (m_disassemblyView) m_disassemblyView->loadSampleDisassembly();
-    if (m_registerView) m_registerView->seedPreviewRegisters();
-    if (m_mpiDiagnosticsWidget) m_mpiDiagnosticsWidget->populateDefaultRankTelemetry();
-    if (m_memView) {
+    if (DisassemblyView* dv = ensureDisassemblyView()) dv->loadSampleDisassembly();
+    if (RegisterView* rv = ensureRegisterView()) rv->seedPreviewRegisters();
+    if (MpiDiagnosticsWidget* mpi = ensureMpiDiagnosticsWidget()) mpi->populateDefaultRankTelemetry();
+    if (MemView* mv = ensureMemView()) {
         if (const QByteArray pm = synthesizeMemoryWindow(0x00401120ULL, 256); !pm.isEmpty()) {
-            m_memView->setMemoryData(QStringLiteral("0x00401120"), pm);
+            mv->setMemoryData(QStringLiteral("0x00401120"), pm);
         }
     }
     QList<RankState> fixtureRanks;
@@ -126,8 +127,8 @@ void MainWindow::loadPreviewFixture() {
         fixtureRanks.append(st);
         m_latestStates[i] = st;
     }
-    if (m_serverRackView) {
-        m_serverRackView->updateRanks(fixtureRanks);
+    if (ServerRackView* rack = ensureServerRackView()) {
+        rack->updateRanks(fixtureRanks);
     } else if (m_disassemblyView) {
         QHash<int, uint64_t> pcs{{0, 0x00401120ULL}, {1, 0x00401155ULL}};
         for (int i = 2; i < 8; ++i) pcs.insert(i, 0x00401157ULL);
@@ -311,9 +312,14 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                     }
                 });
         if (m_mpiDiagnosticsWidget) {
-            connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::deadlockDetected, m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onDeadlockDetected);
-            connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankCleared, m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onRankCleared);
-            connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankFinalizingDetected, m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onRankFinalizing);
+            connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::deadlockDetected, m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onDeadlockDetected, Qt::UniqueConnection);
+            connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankCleared, m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onRankCleared, Qt::UniqueConnection);
+            connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankFinalizingDetected, m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onRankFinalizing, Qt::UniqueConnection);
+        } else {
+            connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::deadlockDetected, this, [self](const gridlock::core::DeadlockInfo& info) {
+                if (!self || self->m_isShuttingDown || self->m_isClosing) return;
+                if (MpiDiagnosticsWidget* mpi = self->ensureMpiDiagnosticsWidget()) mpi->onDeadlockDetected(info);
+            });
         }
         connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankFinalizingDetected, this,
                 [self](int rankId, const QString& primitive, const QString& file, int line) {
@@ -405,7 +411,9 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                             (void)gridlock::core::execution::HitHistoryStore::instance().append(std::move(rec));
                             hitAny = true;
                         }
-                        if (hitAny && self->m_executionControlDock) self->m_executionControlDock->refreshFromRegistry();
+                        if (hitAny && self->m_executionControlDock && self->m_executionControlDock->isUiBuilt()) {
+                            self->m_executionControlDock->refreshFromRegistry();
+                        }
                     }
                     if (rankId == self->m_focusedRank && pc != 0ULL) {
                         if (gridlock::mi::isMissingSourceFile(file)) {
@@ -574,7 +582,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         settings.setValue(QStringLiteral("MainWindow/DisassemblySplitOrientation_v9"), disOri);
         settings.setValue(QStringLiteral("MainWindow/BottomRailGroup_v9"), m_activeBottomToolGroup);
         settings.setValue(QStringLiteral("MainWindow/BottomActiveTab_v9"),
-                          (m_bottomTabs && m_bottomTabs->currentWidget()) ? m_bottomTabs->currentWidget()->objectName() : QString());
+                          (m_bottomTabs && m_bottomTabs->currentWidget()) ? effectiveTabObjectName(m_bottomTabs->currentWidget()) : QString());
         QStringList floatingDocks;
         for (QDockWidget* dock : findChildren<QDockWidget*>()) {
             if (!dock || dock->objectName().isEmpty() || dock->objectName() == QLatin1String("ExecutionControlDock")) continue;

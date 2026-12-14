@@ -283,12 +283,13 @@ void OmpdLibraryHandle::unload() {
     m_abi = OmpdFunctionTable{};
 }
 
-OmpdInspector::OmpdInspector(const QString& customLibraryPath) {
-    (void)m_library.tryLoad(customLibraryPath);
-}
+OmpdInspector::OmpdInspector(const QString& customLibraryPath)
+    : m_customLibraryPath(customLibraryPath),
+      m_libraryProbed(false) {}
 
 OmpdInspector::OmpdInspector(OmpdFunctionTable customAbi, uint64_t apiVersion, const QString& label)
-    : m_customAbi(customAbi),
+    : m_libraryProbed(true),
+      m_customAbi(customAbi),
       m_hasCustomAbi(true),
       m_customApiVersion(apiVersion),
       m_customLabel(label) {
@@ -298,6 +299,15 @@ OmpdInspector::OmpdInspector(OmpdFunctionTable customAbi, uint64_t apiVersion, c
             m_customApiVersion = static_cast<uint64_t>(ver);
         }
     }
+}
+
+bool OmpdInspector::probe() const {
+    if (m_hasCustomAbi) return true;
+    if (!m_libraryProbed) {
+        m_libraryProbed = true;
+        (void)m_library.tryLoad(m_customLibraryPath);
+    }
+    return m_library.isLoaded();
 }
 
 QString OmpdInspector::availabilitySummary() const {

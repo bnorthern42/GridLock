@@ -30,7 +30,7 @@ void TestMainWindowUI::testMultiTabTerminalCreateSwitchRenameAndClose() {
   mw.show();
   QApplication::processEvents();
 
-  auto* container = mw.findChild<gridlock::ui::TerminalSessionContainer*>();
+  auto* container = mw.terminalSessionContainer();
   QVERIFY2(container != nullptr, "MainWindow must host a TerminalSessionContainer in the Terminal dock");
   auto* tabWidget = container->findChild<QTabWidget*>(QStringLiteral("terminalTabWidget"));
   auto* newTabBtn = container->findChild<QToolButton*>(QStringLiteral("terminalNewTabBtn"));

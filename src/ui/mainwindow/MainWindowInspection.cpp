@@ -296,7 +296,9 @@ void MainWindow::bindConsoleAndWatchpointRoutes() {
         }
     }
     if (!m_coordinator) return;
-    if (m_gdbConsoleWidget) connect(m_coordinator, &IBackendCoordinator::debuggerConsoleOutput, m_gdbConsoleWidget, &GdbConsoleWidget::appendDebuggerConsoleOutput);
+    if (m_gdbConsoleWidget) {
+        connect(m_coordinator, &IBackendCoordinator::debuggerConsoleOutput, m_gdbConsoleWidget, &GdbConsoleWidget::appendDebuggerConsoleOutput, Qt::UniqueConnection);
+    }
     connect(m_coordinator, &IBackendCoordinator::watchpointHit, this,
             [this](int rank, const QString& expr, const QString& oldVal, const QString& newVal) {
                 const QString summary = QStringLiteral("Hardware watchpoint '%1' hit: %2 -> %3").arg(expr, oldVal, newVal);

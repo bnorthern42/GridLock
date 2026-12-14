@@ -61,6 +61,7 @@
 #include "../views/mpi/ServerRackView.hpp"
 #include "../views/editor/SourceCodeView.hpp"
 #include "../widgets/ExpressionEvaluatorWidget.hpp"
+#include "../widgets/LazyWidgetHost.hpp"
 #include "../widgets/console/HpcConsoleWidget.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
 #include "../widgets/mpi/MpiNetworkLogWidget.hpp"
@@ -240,6 +241,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     QString restoredPerspective = QStringLiteral("Source");
     QString restoredBottomGroup;
     QString restoredBottomTabObj;
+    QByteArray restoredMasterSplitterState;
     QStringList restoredFloatingDocks;
     QHash<QString, QRect> restoredFloatingRects;
     {
@@ -297,6 +299,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                 if (splitter->objectName().isEmpty()) continue;
                 const QByteArray st = settings.value(QStringLiteral("MainWindow/Splitter_v9_") + splitter->objectName()).toByteArray();
                 if (gridlock::core::utils::BufferRecoveryJournal::isPlausibleQtStateBlob(st)) {
+                    if (splitter->objectName() == QLatin1String("MasterHorizontalSplitter")) {
+                        restoredMasterSplitterState = st;
+                        if (m_disassemblyPlaceholder) m_disassemblyPlaceholder->setVisible(true);
+                    }
                     splitter->restoreState(st);
                 }
             }
@@ -344,9 +350,22 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         else if (m_workspacePerspective == WorkspacePerspective::Source) setEditorViewMode(EditorViewMode::SourceOnly);
         else if (isBin) setEditorViewMode(EditorViewMode::BinaryHex);
         else if (auto* sp = findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"))) {
-            const bool showDis = (sp->sizes().value(1) > 0);
+            const QList<int> restoredSizes = sp->sizes();
+            const bool showDis = (restoredSizes.value(1) > 0);
             m_editorViewMode = showDis ? EditorViewMode::SplitSourceAsm : EditorViewMode::SourceOnly;
-            if (m_disassemblyView) m_disassemblyView->setVisible(showDis);
+            if (showDis) {
+                if (DisassemblyView* dv = ensureDisassemblyView()) {
+                    dv->setVisible(true);
+                    if (!isVisible()) {
+                        sp->resize((std::max)(sp->width(), sp->minimumSizeHint().width()), sp->height());
+                    }
+                    if (!restoredMasterSplitterState.isEmpty()) sp->restoreState(restoredMasterSplitterState);
+                    else sp->setSizes(restoredSizes);
+                }
+            } else {
+                if (m_disassemblyPlaceholder) m_disassemblyPlaceholder->hide();
+                if (m_disassemblyView) m_disassemblyView->setVisible(false);
+            }
         }
         if (m_perspSourceBtn) m_perspSourceBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Source);
         if (m_perspDebugBtn) m_perspDebugBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Debug);
@@ -354,8 +373,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         if (!restoredBottomGroup.isEmpty()) selectBottomToolGroup(restoredBottomGroup);
         if (!restoredBottomTabObj.isEmpty() && m_bottomTabs) {
             for (int i = 0; i < m_bottomTabs->count(); ++i) {
-                if (QWidget* w = m_bottomTabs->widget(i); w && w->objectName() == restoredBottomTabObj) {
-                    activateBottomTab(w);
+                if (QWidget* w = m_bottomTabs->widget(i); w && effectiveTabObjectName(w) == restoredBottomTabObj) {
+                    activateBottomTab(materializeBottomTabAt(i));
                     break;
                 }
             }
@@ -377,6 +396,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     m_telemetryTimer->start(1500);
     setupSessionAutoSaveTimer();
     setProperty("gl_ctor_done", true);
+    if (hasRestoredStateV9) {
+        materializeVisibleLazyDocksAfterRestore();
+    }
 }
 
 int MainWindow::configuredRankCount() const {

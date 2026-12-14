@@ -227,9 +227,10 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
     p.setColor(QPalette::Text, QColor(gridlock::core::ConfigManager::instance().sourceText()));
     m_dumpEdit->setPalette(p);
 
-    m_profilerWidget = new MemoryProfilerWidget(m_viewStack);
+    m_profilerPlaceholder = new QWidget(m_viewStack);
+    m_profilerPlaceholder->setObjectName(QStringLiteral("LazyMemoryProfilerPlaceholder"));
     m_viewStack->addWidget(m_dumpEdit);
-    m_viewStack->addWidget(m_profilerWidget);
+    m_viewStack->addWidget(m_profilerPlaceholder);
     containerLayout->addWidget(m_viewStack, 1);
     mainLayout->addWidget(m_contentContainer, 1);
 
@@ -257,17 +258,12 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
     });
     connect(m_mapModeBtn, &QPushButton::clicked, this, [this]() {
         m_mapModeBtn->setChecked(true); if (m_hexModeBtn) m_hexModeBtn->setChecked(false);
-        setHexControlsVisible(false); if (m_viewStack) m_viewStack->setCurrentIndex(1);
+        setHexControlsVisible(false);
+        MemoryProfilerWidget* prof = ensureMemoryProfiler();
+        if (m_viewStack) m_viewStack->setCurrentIndex(1);
         const int rank = focusedRank();
         const qint64 pid = m_pidGetter ? m_pidGetter(rank) : 0LL;
-        if (pid > 0 && m_profilerWidget) m_profilerWidget->refreshForPid(pid);
-    });
-    connect(m_profilerWidget, &MemoryProfilerWidget::inspectAddressRequested, this, [this](uint64_t addr) {
-        if (m_hexModeBtn) m_hexModeBtn->setChecked(true);
-        if (m_mapModeBtn) m_mapModeBtn->setChecked(false);
-        setHexControlsVisible(true);
-        if (m_viewStack) m_viewStack->setCurrentIndex(0);
-        seekToAddress(addr);
+        if (pid > 0 && prof) prof->refreshForPid(pid);
     });
 
     clear(); reloadStyle();
@@ -284,8 +280,35 @@ MemView::~MemView() {
     delete m_popOutWindow; m_popOutWindow = nullptr;
 }
 
+MemoryProfilerWidget* MemView::ensureMemoryProfiler() {
+    if (m_profilerWidget) return m_profilerWidget;
+    m_profilerWidget = new MemoryProfilerWidget(m_viewStack ? static_cast<QWidget*>(m_viewStack) : static_cast<QWidget*>(this));
+    if (m_viewStack && m_profilerPlaceholder) {
+        const int idx = m_viewStack->indexOf(m_profilerPlaceholder);
+        if (idx >= 0) {
+            const bool wasCurrent = (m_viewStack->currentIndex() == idx);
+            m_viewStack->removeWidget(m_profilerPlaceholder);
+            m_viewStack->insertWidget(idx, m_profilerWidget);
+            if (wasCurrent) m_viewStack->setCurrentIndex(idx);
+            m_profilerPlaceholder->deleteLater();
+            m_profilerPlaceholder = nullptr;
+        }
+    }
+    connect(m_profilerWidget, &MemoryProfilerWidget::inspectAddressRequested, this, [this](uint64_t addr) {
+        if (m_hexModeBtn) m_hexModeBtn->setChecked(true);
+        if (m_mapModeBtn) m_mapModeBtn->setChecked(false);
+        setHexControlsVisible(true);
+        if (m_viewStack) m_viewStack->setCurrentIndex(0);
+        seekToAddress(addr);
+    });
+    m_profilerWidget->setAvailableRanks(m_lastProfilerRankCount, m_lastProfilerRank, m_pidGetter);
+    return m_profilerWidget;
+}
+
 void MemView::setLiveMemoryCallbacks(RankAddressResolver resolver, RankBytesFetcher fetcher, RankPidGetter pidGetter) {
     m_addressResolver = std::move(resolver); m_bytesFetcher = std::move(fetcher); m_pidGetter = std::move(pidGetter);
+    m_lastProfilerRankCount = 1;
+    m_lastProfilerRank = 0;
     if (m_profilerWidget) m_profilerWidget->setAvailableRanks(1, 0, m_pidGetter);
 }
 
@@ -356,6 +379,8 @@ void MemView::setFocusedRank(int rank, int rankCount) {
 void MemView::notifyRankStoppedOrSelected(int rank, qint64 pid, int rankCount) {
     if (isRankPinned() && rank != focusedRank()) return;
     if (pid > 0) setSourceModeLabel(QStringLiteral("LIVE RANK %1 (PID %2)").arg(rank).arg(pid));
+    m_lastProfilerRankCount = (std::max)(1, rankCount);
+    m_lastProfilerRank = (std::max)(0, rank);
     if (!m_profilerWidget) return;
     m_profilerWidget->setAvailableRanks(rankCount, rank, m_pidGetter);
     if (isMemoryMapMode() && (isVisible() || m_isPoppedOut) && pid > 0) m_profilerWidget->refreshForPid(pid);

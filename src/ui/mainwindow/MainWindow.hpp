@@ -64,6 +64,8 @@ class BuildDiagnosticsDockWidget;
 class CollectiveAlignmentWidget;
 class ExecutionControlDock;
 class FindInFilesDockWidget;
+class LazyDockHost;
+class LazyTabPlaceholder;
 class MpiCartesianGridWidget;
 class PluginReportDockWidget;
 class SymbolsDockWidget;
@@ -95,7 +97,7 @@ public:
 
     /// @name Subview Accessors
     /// @{
-    ServerRackView* serverRackView() noexcept { return m_serverRackView; }
+    ServerRackView* serverRackView();
     const ServerRackView* serverRackView() const noexcept { return m_serverRackView; }
     EditorTabManager* editorTabManager() noexcept { return m_editorTabManager; }
     const EditorTabManager* editorTabManager() const noexcept { return m_editorTabManager; }
@@ -103,27 +105,27 @@ public:
     const SourceCodeView* sourceCodeView() const;
     SourceCodeView* getSourceCodeView();
     const SourceCodeView* getSourceCodeView() const;
-    DisassemblyView* disassemblyView() noexcept { return m_disassemblyView; }
+    DisassemblyView* disassemblyView();
     const DisassemblyView* disassemblyView() const noexcept { return m_disassemblyView; }
-    ReferenceManualWidget* referenceManualWidget() noexcept { return m_referenceManualWidget; }
+    ReferenceManualWidget* referenceManualWidget();
     const ReferenceManualWidget* referenceManualWidget() const noexcept { return m_referenceManualWidget; }
     DifferentialGrid* differentialGrid() noexcept { return m_differentialGrid; }
     const DifferentialGrid* differentialGrid() const noexcept { return m_differentialGrid; }
-    TerminalDockWidget* terminalDock() noexcept { return m_terminalDock; }
+    TerminalDockWidget* terminalDock();
     const TerminalDockWidget* terminalDock() const noexcept { return m_terminalDock; }
-    TerminalSessionContainer* terminalSessionContainer() noexcept;
+    TerminalSessionContainer* terminalSessionContainer();
     const TerminalSessionContainer* terminalSessionContainer() const noexcept;
     MpiNetworkLogWidget* networkLog();
     const MpiNetworkLogWidget* networkLog() const;
-    GdbConsoleWidget* gdbConsoleWidget() noexcept { return m_gdbConsoleWidget; }
+    GdbConsoleWidget* gdbConsoleWidget();
     const GdbConsoleWidget* gdbConsoleWidget() const noexcept { return m_gdbConsoleWidget; }
-    MemView* memView() noexcept { return m_memView; }
+    MemView* memView();
     const MemView* memView() const noexcept { return m_memView; }
-    RegisterView* registerView() noexcept { return m_registerView; }
+    RegisterView* registerView();
     const RegisterView* registerView() const noexcept { return m_registerView; }
     ProjectExplorerWidget* projectExplorerWidget() noexcept { return m_projectExplorerWidget; }
     const ProjectExplorerWidget* projectExplorerWidget() const noexcept { return m_projectExplorerWidget; }
-    SymbolsDockWidget* symbolsDockWidget() noexcept { return m_symbolsDockWidget; }
+    SymbolsDockWidget* symbolsDockWidget();
     const SymbolsDockWidget* symbolsDockWidget() const noexcept { return m_symbolsDockWidget; }
     gridlock::core::ElfBinaryInspector* elfInspector() noexcept { return m_elfInspector.get(); }
     const gridlock::core::ElfBinaryInspector* elfInspector() const noexcept { return m_elfInspector.get(); }
@@ -135,14 +137,24 @@ public:
     const BreakpointsDockWidget* breakpointsDockWidget() const noexcept { return m_breakpointsDockWidget; }
     ExecutionControlDock* executionControlDock() noexcept { return m_executionControlDock; }
     const ExecutionControlDock* executionControlDock() const noexcept { return m_executionControlDock; }
-    MpiDiagnosticsWidget* mpiDiagnosticsWidget() noexcept { return m_mpiDiagnosticsWidget; }
+    MpiDiagnosticsWidget* mpiDiagnosticsWidget();
     const MpiDiagnosticsWidget* mpiDiagnosticsWidget() const noexcept { return m_mpiDiagnosticsWidget; }
-    OpenMpInspectorWidget* openMpInspectorWidget() noexcept { return m_openMpInspectorWidget; }
+    OpenMpInspectorWidget* openMpInspectorWidget();
     const OpenMpInspectorWidget* openMpInspectorWidget() const noexcept { return m_openMpInspectorWidget; }
+    FindInFilesDockWidget* findInFilesDock();
+    const FindInFilesDockWidget* findInFilesDock() const noexcept { return m_findInFilesDock; }
+    ExpressionEvaluatorWidget* expressionEvaluatorWidget();
+    const ExpressionEvaluatorWidget* expressionEvaluatorWidget() const noexcept { return m_expressionEvaluatorWidget; }
     gridlock::core::mpi::MpiCommunicatorRegistry* mpiCommunicatorRegistry() noexcept { return m_commRegistry; }
     const gridlock::core::mpi::MpiCommunicatorRegistry* mpiCommunicatorRegistry() const noexcept { return m_commRegistry; }
-    MpiCartesianGridWidget* serverRackCartesianGrid() noexcept { return m_serverRackCartGrid; }
+    MpiCartesianGridWidget* serverRackCartesianGrid();
     const MpiCartesianGridWidget* serverRackCartesianGrid() const noexcept { return m_serverRackCartGrid; }
+    [[nodiscard]] bool isDockMaterialized(const QString& dockObjectName) const;
+    [[nodiscard]] bool isBottomTabMaterialized(const QString& tabObjectName) const;
+    [[nodiscard]] bool isDisassemblyMaterialized() const noexcept { return m_disassemblyView != nullptr; }
+    void openTerminal();
+    void openMemoryView();
+    void openReferenceManual();
     ArrayPlotDialog* arrayPlotDialog() noexcept { return m_arrayPlotDialog; }
     const ArrayPlotDialog* arrayPlotDialog() const noexcept { return m_arrayPlotDialog; }
     CheckpointDialog* checkpointDialog() noexcept { return m_checkpointDialog; }
@@ -670,6 +682,34 @@ private:
     void bindShortcutManagerHooks();
     void populateDefaultShowcaseTargets();
     static QString resolveWorkspacePath(const QString& rawPath);
+    RegisterView* ensureRegisterView();
+    QWidget* buildLazyRegisterView();
+    SymbolsDockWidget* ensureSymbolsDockWidget();
+    QWidget* buildLazySymbolsDockWidget();
+    ServerRackView* ensureServerRackView();
+    QWidget* buildLazyServerRackContainer();
+    OpenMpInspectorWidget* ensureOpenMpInspectorWidget();
+    QWidget* buildLazyOpenMpInspectorWidget();
+    DisassemblyView* ensureDisassemblyView();
+    FindInFilesDockWidget* ensureFindInFilesDock();
+    QWidget* buildLazyFindInFilesDock();
+    GdbConsoleWidget* ensureGdbConsoleWidget();
+    QWidget* buildLazyGdbConsoleWidget();
+    MemView* ensureMemView();
+    QWidget* buildLazyMemView();
+    ExpressionEvaluatorWidget* ensureExpressionEvaluatorWidget();
+    QWidget* buildLazyExpressionEvaluatorWidget();
+    MpiDiagnosticsWidget* ensureMpiDiagnosticsWidget();
+    QWidget* buildLazyMpiDiagnosticsWidget();
+    SpackManager* ensureHpcConsoleWidget();
+    QWidget* buildLazyHpcConsoleWidget();
+    TerminalDockWidget* ensureTerminalDock();
+    QWidget* buildLazyTerminalDock();
+    ReferenceManualWidget* ensureReferenceManualWidget();
+    QWidget* buildLazyReferenceManualWidget();
+    QWidget* materializeBottomTabAt(int index);
+    QWidget* materializeBottomTabByName(const QString& targetObjectName);
+    void materializeVisibleLazyDocksAfterRestore();
 
     /// @}
 
@@ -836,6 +876,9 @@ private:
     RemoteTargetDialogState m_remoteDialogState;
     bool m_inSeek = false;
     /// @}
+    QHash<QString, QPointer<LazyTabPlaceholder>> m_lazyBottomTabs;
+    QHash<QString, QPointer<LazyDockHost>> m_lazyDockHosts;
+    QPointer<QWidget> m_disassemblyPlaceholder;
     QHash<uint64_t, QByteArray> m_savedInstBytes;
     QSet<int> m_patchedRanks;
 };
