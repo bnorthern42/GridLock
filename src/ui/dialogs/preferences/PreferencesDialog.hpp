@@ -12,6 +12,7 @@
 #include "HpcSettingsPages.hpp"
 #include "KeybindingsSettingsPage.hpp"
 #include "PluginSettingsPage.hpp"
+#include "SnippetSettingsPage.hpp"
 #include "TerminalDocsetsPages.hpp"
 #include "ToolbarSettingsPage.hpp"
 
@@ -32,16 +33,19 @@ class PreferencesDialog : public QDialog {
     Q_OBJECT
 
 public:
-    explicit PreferencesDialog(QWidget* parent = nullptr);
+    explicit PreferencesDialog(QWidget* parent = nullptr, bool lazyPages = false, int initialPage = 0);
 
     /// Returns the editable Keybindings settings page.
-    KeybindingsSettingsPage* keybindingsPage() noexcept { return m_keybindingsPage; }
+    KeybindingsSettingsPage* keybindingsPage() { ensurePageCreated(3); return m_keybindingsPage; }
     const KeybindingsSettingsPage* keybindingsPage() const noexcept { return m_keybindingsPage; }
     /// Returns the native C99 Plugins settings page.
-    PluginSettingsPage* pluginPage() noexcept { return m_pluginPage; }
+    PluginSettingsPage* pluginPage() { ensurePageCreated(10); return m_pluginPage; }
     const PluginSettingsPage* pluginPage() const noexcept { return m_pluginPage; }
+    /// Returns the TOML Snippets & Pack Importer settings page.
+    SnippetSettingsPage* snippetPage() { ensurePageCreated(12); return m_snippetPage; }
+    const SnippetSettingsPage* snippetPage() const noexcept { return m_snippetPage; }
     /// Returns the Docks & Panels layout page.
-    DocksPanelsSettingsPage* docksPanelsPage() noexcept { return m_docksPanelsPage; }
+    DocksPanelsSettingsPage* docksPanelsPage() { ensurePageCreated(11); return m_docksPanelsPage; }
     const DocksPanelsSettingsPage* docksPanelsPage() const noexcept { return m_docksPanelsPage; }
     /// Selects the sidebar category and stacked page matching @p pageIndex.
     void selectCategoryPage(int pageIndex);
@@ -80,10 +84,16 @@ protected:
 private:
     void setupSidebar();
     void setupPages();
+    void ensurePageCreated(int pageIdx);
+    void normalizePageControls(QWidget* root);
     void setupButtonBox();
     void applyDialogThemeChrome();
     void refreshSidebarIcons();
     void syncCategoryTreeChrome();
+    void updateCategoryItemIcon(QTreeWidgetItem* item, bool selected);
+
+    bool m_lazyPages = false;
+    int m_initialPage = 0;
 
     QListWidget* m_sidebar = nullptr;
     QTreeWidget* m_categoryTree = nullptr;
@@ -102,6 +112,7 @@ private:
     PluginSettingsPage* m_pluginPage = nullptr;
     ToolbarSettingsPage* m_toolbarPage = nullptr;
     DocksPanelsSettingsPage* m_docksPanelsPage = nullptr;
+    SnippetSettingsPage* m_snippetPage = nullptr;
     QComboBox* m_searchPopupSizeCombo = nullptr;
     QCheckBox* m_menuBarWindowControlsCheck = nullptr;
 };

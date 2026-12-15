@@ -105,6 +105,11 @@ void EditorViewport::set_buffer(core::editor::BufferEngine* buffer) {
   m_stickyCacheValid = false;
   m_stickyScopesValid = false;
   m_cachedStickyScopes.clear();
+  m_inlayHintsByLine.clear();
+  m_inlaySuppressedLines.clear();
+  m_semanticTokensByLine.clear();
+  m_layoutCache.set_default_foreground(m_palette.foreground, 115);
+  m_layoutCache.set_semantic_overlays_enabled(m_semanticHighlightingEnabled);
 
   if (m_buffer != nullptr) {
     m_layoutCache.set_tab_width(m_buffer->tab_width());
@@ -129,6 +134,8 @@ void EditorViewport::set_editor_font(const QFont& font) {
 
 void EditorViewport::set_palette_colors(const EditorViewportPalette& palette) {
   m_palette = palette;
+  m_layoutCache.set_default_foreground(m_palette.foreground, 115);
+  reapply_cached_semantic_tokens();
   viewport()->update();
 }
 
@@ -161,7 +168,7 @@ size_t EditorViewport::point_to_byte(QPoint pos) const {
 
   const qreal doc_x = std::max<qreal>(
       0.0, static_cast<qreal>(pos.x() + horizontalScrollBar()->value()) - m_leftPaddingPx);
-  const size_t byte_col = m_layoutCache.x_to_utf8_byte(line, doc_x);
+  const size_t byte_col = visual_x_to_byte(line, doc_x);
   return m_buffer->line_range(line).start_byte + byte_col;
 }
 
@@ -174,7 +181,7 @@ QRect EditorViewport::byte_to_cursor_rect(size_t byte_offset) const {
   }
 
   const core::editor::TextPoint pt = m_buffer->offset_to_point(byte_offset);
-  const qreal x_col = m_layoutCache.utf8_byte_to_x(pt.line, pt.column);
+  const qreal x_col = byte_to_visual_x(pt.line, pt.column);
   const qreal x_doc = m_leftPaddingPx + x_col;
   const size_t vis_row = buffer_line_to_visual_row(pt.line);
   const qreal y_doc = m_topPaddingPx + static_cast<qreal>(vis_row) * line_h;
@@ -186,9 +193,10 @@ QRect EditorViewport::byte_to_cursor_rect(size_t byte_offset) const {
     if (byte_offset < lr.content_end_byte) {
       const size_t next_b = (std::min)(lr.content_end_byte,
                                      m_buffer->piece_table().next_codepoint_offset(byte_offset));
-      const qreal x_nxt = m_layoutCache.utf8_byte_to_x(pt.line, next_b - lr.start_byte);
+      const qreal raw_cur = m_layoutCache.utf8_byte_to_x(pt.line, pt.column);
+      const qreal raw_nxt = m_layoutCache.utf8_byte_to_x(pt.line, next_b - lr.start_byte);
       caret_w = (std::max)(static_cast<int>(std::round(space_w)),
-                         static_cast<int>(std::round(x_nxt - x_col)));
+                         static_cast<int>(std::round(raw_nxt - raw_cur)));
     } else {
       caret_w = static_cast<int>(std::round(space_w));
     }
@@ -210,7 +218,7 @@ void EditorViewport::ensure_primary_caret_visible() {
   const size_t vis_row = buffer_line_to_visual_row(pt.line);
   const qreal caret_top = m_topPaddingPx + static_cast<qreal>(vis_row) * line_h;
   const qreal caret_bottom = caret_top + line_h;
-  const qreal caret_x = m_leftPaddingPx + m_layoutCache.utf8_byte_to_x(pt.line, pt.column);
+  const qreal caret_x = m_leftPaddingPx + byte_to_visual_x(pt.line, pt.column);
 
   const int cur_v = verticalScrollBar()->value();
   const int vp_h = (std::max)(1, viewport()->height());
@@ -286,6 +294,44 @@ void EditorViewport::refresh_virtual_layout() {
   if (viewport() != nullptr) viewport()->update();
 }
 
+void EditorViewport::jump_to_line(size_t zero_based_line, size_t byte_col) {
+  if (m_buffer == nullptr || m_buffer->line_count() == 0) return;
+  const size_t clamped_line = (std::min)(zero_based_line, m_buffer->line_count() - 1);
+  if (m_buffer->unfold_line(clamped_line)) {
+    refresh_virtual_layout();
+  }
+  const core::editor::LineRange lr = m_buffer->line_range(clamped_line);
+  const size_t target_byte =
+      m_buffer->piece_table().clamp_to_char_boundary_left((std::min)(lr.start_byte + byte_col, lr.content_end_byte));
+  if (m_independentSelections) {
+    m_localSelections.set_single(core::editor::SelectionRange::caret(target_byte));
+  } else {
+    m_buffer->set_cursor(target_byte);
+  }
+  ensure_primary_caret_visible();
+  if (viewport() != nullptr) viewport()->update();
+}
+
+QString EditorViewport::collapsed_fold_badge_text(size_t zero_based_line) const {
+  if (m_buffer == nullptr) return {};
+  const size_t hidden_cnt = m_buffer->fold_tree().collapsed_line_count(zero_based_line);
+  if (hidden_cnt == 0) return {};
+  return QStringLiteral("... (%1 %2)")
+      .arg(hidden_cnt)
+      .arg(hidden_cnt == 1 ? QStringLiteral("line") : QStringLiteral("lines"));
+}
+
+qreal EditorViewport::collapsed_fold_badge_width(size_t zero_based_line) const {
+  const QString txt = collapsed_fold_badge_text(zero_based_line);
+  if (txt.isEmpty()) return 0.0;
+  QFont badge_font = font();
+  if (badge_font.pointSizeF() > 0.0) {
+    badge_font.setPointSizeF(std::max<qreal>(8.0, badge_font.pointSizeF() * 0.88));
+  }
+  const QFontMetricsF bfm(badge_font);
+  return bfm.horizontalAdvance(txt) + 14.0 + m_layoutCache.space_advance() * 1.5;
+}
+
 void EditorViewport::paintEvent(QPaintEvent* event) {
   QPainter painter(viewport());
   painter.setClipRect(event->rect());
@@ -330,6 +376,7 @@ void EditorViewport::paintEvent(QPaintEvent* event) {
   std::sort(active_lines.begin(), active_lines.end());
   active_lines.erase(std::unique(active_lines.begin(), active_lines.end()), active_lines.end());
   for (size_t ln : active_lines) {
+    if (m_buffer->is_line_hidden(ln)) continue;
     painter.fillRect(QRectF(0.0, line_y_vp(ln), static_cast<qreal>(viewport()->width()), line_h),
                      m_palette.current_line_bg);
   }
@@ -347,12 +394,11 @@ void EditorViewport::paintEvent(QPaintEvent* event) {
     const size_t vis_lo = (std::max)(start_pt.line, first_line);
     const size_t vis_hi = (std::min)(end_pt.line, last_line);
     for (size_t ln = vis_lo; ln <= vis_hi; ++ln) {
-      const core::editor::LineRange lr = m_buffer->line_range(ln);
-      const qreal x0 = (ln == start_pt.line) ? m_layoutCache.utf8_byte_to_x(ln, start_pt.column) : 0.0;
+      if (m_buffer->is_line_hidden(ln)) continue;
+      const qreal x0 = (ln == start_pt.line) ? byte_to_visual_x(ln, start_pt.column) : 0.0;
       const qreal x1 = (ln == end_pt.line)
-                           ? m_layoutCache.utf8_byte_to_x(ln, end_pt.column)
-                           : (m_layoutCache.utf8_byte_to_x(ln, lr.content_length()) +
-                              m_layoutCache.space_advance());
+                           ? byte_to_visual_x(ln, end_pt.column)
+                           : (line_visual_width(ln) + m_layoutCache.space_advance());
       if (x1 > x0) {
         const qreal draw_x = m_leftPaddingPx + x0 - static_cast<qreal>(scroll_x);
         painter.fillRect(QRectF(draw_x, line_y_vp(ln), x1 - x0, line_h), m_palette.selection_bg);
@@ -381,28 +427,60 @@ void EditorViewport::paintEvent(QPaintEvent* event) {
   const QFontMetricsF virt_fm(virt_font);
   const qreal virt_gap = m_layoutCache.space_advance() * 2.0;
 
+  QFont fold_badge_font = font();
+  if (fold_badge_font.pointSizeF() > 0.0) {
+    fold_badge_font.setPointSizeF(std::max<qreal>(8.0, fold_badge_font.pointSizeF() * 0.88));
+  }
+  const QFontMetricsF fold_bfm(fold_badge_font);
+  const qreal fold_gap = m_layoutCache.space_advance() * 1.5;
+
   painter.setPen(m_palette.foreground);
+  QColor dimmed_fg = m_palette.foreground;
+  dimmed_fg.setAlpha((dimmed_fg.alpha() * m_layoutCache.inactive_alpha()) / 255);
   bool width_grew = false;
   for (size_t ln = first_line; ln <= last_line; ++ln) {
+    if (m_buffer->is_line_hidden(ln)) continue;
     auto layout = m_layoutCache.layout_for_line(ln);
     if (!layout) {
       continue;
     }
-    qreal line_w = 0.0;
-    if (layout->lineCount() > 0) {
-      line_w = layout->lineAt(0).naturalTextWidth();
-      if (line_w > m_maxKnownWidthPx) {
-        m_maxKnownWidthPx = line_w;
-        width_grew = true;
-      }
-    }
+    painter.setPen(m_layoutCache.is_line_inactive_effective(ln) ? dimmed_fg : m_palette.foreground);
     const qreal y_top = line_y_vp(ln);
-    layout->draw(&painter, QPointF(m_leftPaddingPx - static_cast<qreal>(scroll_x), y_top));
+    const qreal line_w = paint_line_with_inlay_hints(
+        painter, ln, *layout, m_leftPaddingPx - static_cast<qreal>(scroll_x), y_top, line_h);
+    qreal post_line_w = line_w;
+
+    const QString fold_badge = collapsed_fold_badge_text(ln);
+    if (!fold_badge.isEmpty()) {
+      painter.save();
+      painter.setRenderHint(QPainter::Antialiasing, true);
+      const qreal pill_w = fold_bfm.horizontalAdvance(fold_badge) + 12.0;
+      const qreal pill_h = std::max<qreal>(13.0, line_h - 4.0);
+      const qreal pill_x = m_leftPaddingPx + line_w + fold_gap - static_cast<qreal>(scroll_x);
+      const QRectF pill_rect(pill_x, y_top + (line_h - pill_h) * 0.5, pill_w, pill_h);
+      QColor bg = m_palette.inlay_type_bg.isValid() ? m_palette.inlay_type_bg : m_palette.current_line_bg;
+      if (!m_palette.inlay_type_bg.isValid()) bg.setAlpha(210);
+      QColor brd = m_palette.inlay_border.isValid() ? m_palette.inlay_border : m_palette.virtual_text_fg;
+      if (!m_palette.inlay_border.isValid()) brd.setAlpha(90);
+      painter.setPen(QPen(brd, 1.0));
+      painter.setBrush(bg);
+      painter.drawRoundedRect(pill_rect, 3.5, 3.5);
+      painter.setFont(fold_badge_font);
+      painter.setPen(m_palette.virtual_text_fg);
+      painter.drawText(pill_rect, Qt::AlignCenter, fold_badge);
+      painter.restore();
+      post_line_w += fold_gap + pill_w;
+    }
+
+    if (post_line_w > m_maxKnownWidthPx) {
+      m_maxKnownWidthPx = post_line_w;
+      width_grew = true;
+    }
 
     if (const auto vit = virt_by_line.find(ln); vit != virt_by_line.end()) {
       painter.save();
       painter.setFont(virt_font);
-      qreal draw_x = m_leftPaddingPx + line_w + virt_gap - static_cast<qreal>(scroll_x);
+      qreal draw_x = m_leftPaddingPx + post_line_w + virt_gap - static_cast<qreal>(scroll_x);
       const qreal baseline_y = y_top + virt_fm.ascent();
       for (const auto* rec : vit->second) {
         painter.setPen(resolve_virt_hl_color(rec->virt_text_hl, m_palette));
@@ -458,7 +536,7 @@ void EditorViewport::paintEvent(QPaintEvent* event) {
     const bool vp_focused = hasFocus() || (viewport() && viewport()->hasFocus());
     for (size_t i = 0; i < ranges.size(); ++i) {
       const size_t ln = m_buffer->offset_to_point(ranges[i].active_byte).line;
-      if (ln < first_line || ln > last_line) {
+      if (ln < first_line || ln > last_line || m_buffer->is_line_hidden(ln)) {
         continue;
       }
       const QRect caret_rect = byte_to_cursor_rect(ranges[i].active_byte);
@@ -689,6 +767,47 @@ void EditorViewport::handle_buffer_change(const core::editor::BufferChangeEvent&
   }
 
   m_layoutCache.set_tab_width(m_buffer != nullptr ? m_buffer->tab_width() : 4);
+  if (!m_inlayHintsByLine.empty() && !event.deltas.empty() && m_buffer != nullptr) {
+    // Shift or evict line-keyed inlay hints across line insertions/deletions until LSP refreshes.
+    for (const auto& d : event.deltas) {
+      const size_t first_line = d.start_point.line;
+      const size_t old_line_count = (d.old_end_point.line - first_line) + 1;
+      const size_t new_line_count = (d.new_end_point.line - first_line) + 1;
+      const int64_t line_delta =
+          static_cast<int64_t>(new_line_count) - static_cast<int64_t>(old_line_count);
+      std::unordered_map<size_t, std::vector<EditorInlayHint>> next_map;
+      next_map.reserve(m_inlayHintsByLine.size());
+      for (auto& [ln, vec] : m_inlayHintsByLine) {
+        if (ln < first_line) {
+          next_map.emplace(ln, std::move(vec));
+        } else if (ln == first_line && old_line_count == 1 && new_line_count == 1) {
+          std::vector<EditorInlayHint> kept;
+          const int64_t col_delta = static_cast<int64_t>(d.new_end_point.column) -
+                                    static_cast<int64_t>(d.old_end_point.column);
+          for (auto& h : vec) {
+            if (h.byte_column <= d.start_point.column) {
+              kept.push_back(std::move(h));
+            } else if (h.byte_column >= d.old_end_point.column) {
+              const int64_t next_col = static_cast<int64_t>(h.byte_column) + col_delta;
+              if (next_col >= 0) {
+                h.byte_column = static_cast<size_t>(next_col);
+                kept.push_back(std::move(h));
+              }
+            }
+          }
+          if (!kept.empty()) next_map.emplace(ln, std::move(kept));
+        } else if (ln >= first_line + old_line_count) {
+          const int64_t shifted = static_cast<int64_t>(ln) + line_delta;
+          if (shifted >= 0 && static_cast<size_t>(shifted) < m_buffer->line_count()) {
+            for (auto& h : vec) h.line = static_cast<size_t>(shifted);
+            next_map.emplace(static_cast<size_t>(shifted), std::move(vec));
+          }
+        }
+      }
+      m_inlayHintsByLine = std::move(next_map);
+    }
+  }
+  shift_semantic_tokens_for_change(event);
   m_layoutCache.invalidate_for_change(event);
   m_maxKnownWidthPx = (std::max)(m_maxKnownWidthPx, m_layoutCache.max_cached_width());
   update_scrollbars();

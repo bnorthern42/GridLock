@@ -288,11 +288,11 @@ OmpdInspector::OmpdInspector(const QString& customLibraryPath)
       m_libraryProbed(false) {}
 
 OmpdInspector::OmpdInspector(OmpdFunctionTable customAbi, uint64_t apiVersion, const QString& label)
-    : m_libraryProbed(true),
-      m_customAbi(customAbi),
-      m_hasCustomAbi(true),
+    : m_customLabel(label),
       m_customApiVersion(apiVersion),
-      m_customLabel(label) {
+      m_customAbi(customAbi),
+      m_libraryProbed(true),
+      m_hasCustomAbi(true) {
     if (m_customAbi.get_api_version) {
         ompd_word_t ver = 0;
         if (m_customAbi.get_api_version(&ver) == ompd_rc_ok && ver >= 0) {

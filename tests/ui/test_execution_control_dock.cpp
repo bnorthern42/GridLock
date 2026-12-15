@@ -124,6 +124,7 @@ class TestExecutionControlDock : public QObject {
     mw.resize(1440, 900);
     mw.show();
     QTest::qWait(20);
+    EventPointRegistry::instance().clear();
 
     auto* dock = mw.executionControlDock();
     QVERIFY2(dock != nullptr, "MainWindow must instantiate ExecutionControlDock");
@@ -281,6 +282,7 @@ class TestExecutionControlDock : public QObject {
     mw.resize(1440, 900);
     mw.show();
     QTest::qWait(20);
+    EventPointRegistry::instance().clear();
 
     QVERIFY(mw.editorTabManager()->openFile(srcPath));
     auto* sv = mw.editorTabManager()->currentSourceCodeView();

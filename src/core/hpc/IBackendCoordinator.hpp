@@ -36,14 +36,14 @@ struct StackFrameEntry {
 
 /// @brief Live OS or OpenMP thread descriptor inside an MPI rank process.
 struct ThreadEntry {
-  /// @brief 1-based debugger thread identifier.
-  int threadId = 1;
   /// @brief Thread name or OS target descriptor (for example `"main"`).
   QString name;
   /// @brief Operational state token (`"stopped"`, `"running"`, etc.).
   QString state;
   /// @brief Summary of the thread's top frame (`func @ file:line`).
   QString topFrameSummary;
+  /// @brief 1-based debugger thread identifier.
+  int threadId = 1;
   /// @brief True when this thread is currently selected in the debugger.
   bool isCurrent = false;
 };
@@ -139,13 +139,13 @@ struct ProcessCheckpoint {
 
 /// @brief Resolved backend breakpoint record emitted on GDB/MI `^done,bkpt` / `=breakpoint-created` / `=breakpoint-modified` or DAP `setBreakpoints`.
 struct ResolvedBreakpointInfo {
+  QString requestedFile;
+  QString resolvedFile;
+  uint64_t resolvedAddress = 0;
   int rank = 0;
   int backendId = -1;
-  QString requestedFile;
   int requestedLine = 0;
-  QString resolvedFile;
   int resolvedLine = 0;
-  uint64_t resolvedAddress = 0;
   bool isAddressBreakpoint = false;
   bool isTemporary = false;
   bool isModified = false;
@@ -269,46 +269,46 @@ class IBackendCoordinator : public QObject {
 
   /// @brief Supplemental per-breakpoint options (`ignoreCount`, logpoint message, enablement, temporary one-shot flag, and hit commands).
   struct BreakpointExtraOptions {
-    /// @brief Hits to ignore before suspending (`0` stops immediately).
-    int ignoreCount = 0;
     /// @brief Non-empty trace template for non-suspending logpoints.
     QString logMessage;
+    /// @brief Automated GDB command lines executed on hit (`-break-commands`).
+    QStringList commands;
+    /// @brief Hits to ignore before suspending (`0` stops immediately).
+    int ignoreCount = 0;
     /// @brief False when non-destructively disabled via `-break-disable`.
     bool enabled = true;
     /// @brief True for one-shot temporary breakpoints (`-break-insert -t`).
     bool temporary = false;
-    /// @brief Automated GDB command lines executed on hit (`-break-commands`).
-    QStringList commands;
   };
 
   /// @brief Complete breakpoint specification tracked across ranks and UI models.
   struct BreakpointSpec {
     /// @brief Source file path (empty for pure regex or symbolic breakpoints).
     QString file;
-    /// @brief 1-based source line number.
-    int line = 0;
     /// @brief Optional boolean condition expression.
     QString condition;
-    /// @brief Zero-based MPI rank filter (`-1` = all ranks).
-    int rankFilter = -1;
-    /// @brief Hits to ignore before suspending.
-    int ignoreCount = 0;
     /// @brief Optional non-suspending logpoint template.
     QString logMessage;
-    /// @brief True when armed; false when disabled non-destructively.
-    bool enabled = true;
-    /// @brief True for one-shot temporary breakpoints.
-    bool temporary = false;
     /// @brief Automated GDB command list executed on hit.
     QStringList commands;
     /// @brief Regex pattern for `rbreak`-created breakpoints.
     QString regexPattern;
     /// @brief C++/Fortran symbol or signature for symbolic pending breakpoints.
     QString symbol;
-    /// @brief True when `-f` pending shared-library resolution is enabled.
-    bool pending = true;
+    /// @brief 1-based source line number.
+    int line = 0;
+    /// @brief Zero-based MPI rank filter (`-1` = all ranks).
+    int rankFilter = -1;
+    /// @brief Hits to ignore before suspending.
+    int ignoreCount = 0;
     /// @brief Backend-assigned breakpoint number (`> 0` once installed).
     int gdbId = -1;
+    /// @brief True when armed; false when disabled non-destructively.
+    bool enabled = true;
+    /// @brief True for one-shot temporary breakpoints.
+    bool temporary = false;
+    /// @brief True when `-f` pending shared-library resolution is enabled.
+    bool pending = true;
   };
 
   /// @brief Installs a breakpoint at `file:line` with optional `condition` and `rankFilter` (`-1` = all ranks).

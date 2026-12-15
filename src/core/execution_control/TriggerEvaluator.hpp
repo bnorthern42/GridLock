@@ -16,31 +16,31 @@ struct TriggerContext {
   /// @brief 1-based OS or debugger thread ID that reached the probe.
   int threadId = 1;
   /// @brief Callback evaluating an optional boolean debugger condition on `rank`.
-  std::function<bool(const QString& conditionExpr, int rank)> evaluateCondition;
+  std::function<bool(const QString& conditionExpr, int rank)> evaluateCondition{};
   /// @brief Optional resolved source file path at the hit location.
-  QString file;
+  QString file{};
   /// @brief Optional resolved 1-based source line at the hit location.
   int line = 0;
   /// @brief Optional resolved function/symbol name at the hit location.
-  QString function;
+  QString function{};
 };
 
 /// @brief Structured gate decision returned by `TriggerEvaluator::evaluate()`.
 struct TriggerDecision {
+  /// @brief Candidate 1-based hit count (`spec.hitCount + 1` when `countIncremented`).
+  uint64_t newHitCount = 0;
+  /// @brief Diagnostic reason populated whenever `shouldFire` is false.
+  QString skipReason;
   /// @brief True if `(rank, threadId)` matched `EventPointSpec::scope`.
   bool scopeMatched = false;
   /// @brief True if `EventPointSpec::condition` was empty or evaluated true.
   bool conditionMatched = false;
   /// @brief True if both scope and condition passed and the hit counter should increment.
   bool countIncremented = false;
-  /// @brief Candidate 1-based hit count (`spec.hitCount + 1` when `countIncremented`).
-  uint64_t newHitCount = 0;
   /// @brief True when `HitPolicy` also passed and the action pipeline should execute.
   bool shouldFire = false;
   /// @brief True when `HitPolicyKind::Once` fired and the caller must disable the event point.
   bool autoDisableAfterFire = false;
-  /// @brief Diagnostic reason populated whenever `shouldFire` is false.
-  QString skipReason;
 };
 
 /// @brief Stateless gate evaluator enforcing strict short-circuit order.

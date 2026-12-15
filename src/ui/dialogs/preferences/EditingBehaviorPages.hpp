@@ -8,6 +8,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QLineEdit>
+#include <QPushButton>
 #include <QSpinBox>
 #include <QString>
 #include <QWidget>
@@ -43,10 +44,18 @@ public:
     bool dataDocHighlighting() const;
     /// @brief Returns true if inline debugger variable ghost values are enabled.
     bool inlineVariableValues() const;
+    /// @brief Returns true if LSP inline type/parameter inlay hints are enabled.
+    bool inlayHints() const;
+    /// @brief Returns true if LSP inlay hints are hidden during ZEN Editing Mode.
+    bool hideInlayHintsInZenMode() const;
+    /// @brief Returns true if LSP semantic highlighting & inactive `#ifdef` dimming are enabled.
+    bool semanticHighlighting() const;
     /// @brief Returns true if Sticky Scroll scope headers are enabled.
     bool stickyScroll() const;
     /// @brief Returns true if Vim modal editing is enabled.
     bool vimMode() const;
+    /// @brief Returns true if automatic formatting on save is enabled.
+    bool formatOnSave() const;
     /// @brief Returns the minimum gutter width in pixels.
     int gutterMinWidthPx() const;
     /// @brief Returns the maximum gutter width in pixels.
@@ -65,8 +74,12 @@ private:
     QCheckBox* m_rainbowBracketsCheck = nullptr;
     QCheckBox* m_dataDocHighlightingCheck = nullptr;
     QCheckBox* m_inlineVarValuesCheck = nullptr;
+    QCheckBox* m_inlayHintsCheck = nullptr;
+    QCheckBox* m_hideInlayInZenCheck = nullptr;
+    QCheckBox* m_semanticHighlightingCheck = nullptr;
     QCheckBox* m_stickyScrollCheck = nullptr;
     QCheckBox* m_vimModeCheck = nullptr;
+    QCheckBox* m_formatOnSaveCheck = nullptr;
     QSpinBox* m_gutterMinWidthBox = nullptr;
     QSpinBox* m_gutterMaxWidthBox = nullptr;
 };
@@ -94,6 +107,8 @@ public:
     bool showVcsStatusBadge() const;
     /// @brief Returns the configured VCS (`git`) executable path.
     QString vcsExecutablePath() const;
+    /// @brief Returns the configured terminal logging level (`"off"`, `"warn"`, `"info"`, `"trace"`).
+    QString terminalLogLevel() const;
 
     /// @brief Populates controls from `ConfigManager`.
     void loadFromSettings();
@@ -105,6 +120,8 @@ private:
     QCheckBox* m_autoFocusStoppedRankCheck = nullptr;
     QCheckBox* m_vcsShowBadgeCheck = nullptr;
     QLineEdit* m_vcsExecutableEdit = nullptr;
+    QComboBox* m_terminalLogLevelCombo = nullptr;
+    QPushButton* m_terminalLogResetBtn = nullptr;
 };
 
 }  // namespace gridlock::ui

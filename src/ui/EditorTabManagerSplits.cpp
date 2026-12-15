@@ -695,7 +695,7 @@ void EditorTabManager::populateTabBarContextMenu(QMenu* menu, QTabWidget* tabWid
     });
     openDisasmDownAct->setObjectName(QStringLiteral("tabActionOpenDisassemblySplitDown"));
     menu->addSeparator();
-    menu->addAction(tr("Switch Header/Source (F4)"), this, &EditorTabManager::switchHeaderSource);
+    menu->addAction(tr("Switch to Header/Source (Alt+O)"), this, [this]() { (void)switchHeaderSource(); });
 }
 
 void EditorTabManager::showTabBarContextMenu(QTabWidget* tabWidget, const QPoint& pos) {
@@ -764,7 +764,12 @@ void EditorTabManager::scheduleRecoverySnapshot(SourceCodeView* view) {
             core::utils::BufferRecoveryJournal journal;
             (void)journal.recordSnapshot(entry);
         });
-        connect(view, &QObject::destroyed, this, [this, view]() { m_recoveryTimers.remove(view); });
+        const std::shared_ptr<bool> alive = m_alive;
+        connect(view, &QObject::destroyed, this, [this, alive, view]() {
+            if (alive && *alive) {
+                m_recoveryTimers.remove(view);
+            }
+        });
         timerRef = timer;
     }
     timerRef->start(800);
@@ -802,6 +807,60 @@ bool EditorTabManager::confirmCloseAllModifiedTabs() {
         }
     }
     return true;
+}
+
+void EditorTabManager::recordCurrentCursorJump() {
+    auto* view = currentSourceCodeView();
+    if (!view) return;
+    const QString path = view->currentFile();
+    if (path.isEmpty()) return;
+    m_jumpHistory.recordJump(core::editor::CursorJumpEntry{
+        .filePath = path.toStdString(),
+        .line = view->currentLineNumber(),
+        .column = view->cursorColumnZeroBased(),
+        .splitPaneId = (m_splitActive && m_focusedPane == SplitPane::Secondary) ? 1 : 0,
+    });
+}
+
+bool EditorTabManager::jumpBack() {
+    core::editor::CursorJumpEntry cur;
+    if (auto* view = currentSourceCodeView()) {
+        cur.filePath = view->currentFile().toStdString();
+        cur.line = view->currentLineNumber();
+        cur.column = view->cursorColumnZeroBased();
+        cur.splitPaneId = (m_splitActive && m_focusedPane == SplitPane::Secondary) ? 1 : 0;
+    }
+    while (const auto target = m_jumpHistory.jumpBack(cur)) {
+        const QString targetPath = QString::fromStdString(target->filePath);
+        const bool isOpen =
+            findTabIndexForPath(m_primaryTabWidget, targetPath) >= 0 ||
+            (m_secondaryTabWidget && findTabIndexForPath(m_secondaryTabWidget, targetPath) >= 0);
+        if (!QFileInfo::exists(targetPath) && !isOpen) {
+            cur = *target;
+            continue;
+        }
+        if (target->splitPaneId == 1 && m_splitActive) setFocusedPaneInternal(SplitPane::Secondary, true);
+        else setFocusedPaneInternal(SplitPane::Primary, true);
+        if (navigateToLocation(targetPath, target->line, target->column) != nullptr) return true;
+        cur = *target;
+    }
+    return false;
+}
+
+bool EditorTabManager::jumpForward() {
+    while (const auto target = m_jumpHistory.jumpForward()) {
+        const QString targetPath = QString::fromStdString(target->filePath);
+        const bool isOpen =
+            findTabIndexForPath(m_primaryTabWidget, targetPath) >= 0 ||
+            (m_secondaryTabWidget && findTabIndexForPath(m_secondaryTabWidget, targetPath) >= 0);
+        if (!QFileInfo::exists(targetPath) && !isOpen) {
+            continue;
+        }
+        if (target->splitPaneId == 1 && m_splitActive) setFocusedPaneInternal(SplitPane::Secondary, true);
+        else setFocusedPaneInternal(SplitPane::Primary, true);
+        if (navigateToLocation(targetPath, target->line, target->column) != nullptr) return true;
+    }
+    return false;
 }
 
 }  // namespace gridlock::ui

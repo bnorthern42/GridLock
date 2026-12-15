@@ -5,6 +5,7 @@
  */
 
 #include "SourceCodeView.hpp"
+#include "GitGutterPopovers.hpp"
 #include "../../../core/lsp/FortlsLspClient.hpp"
 #include "SourceCodeEditingHelpers.hpp"
 
@@ -14,12 +15,14 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QMainWindow>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPointer>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QScrollBar>
+#include <QStatusBar>
 #include <QTemporaryFile>
 #include <QThreadPool>
 
@@ -244,6 +247,9 @@ void SourceCodeView::setDiagnostics(const QVector<core::utils::LspDiagnostic>& d
             m_diagnosticAnchors.append(core::editor::kInvalidAnchorId);
         }
     }
+    m_probedCodeActionsByZeroLine.clear();
+    m_pendingProbeZeroLineBySeq.clear();
+    refreshCodeActionLightbulbsFromDiagnostics();
     highlightCurrentLine();
     if (m_lineNumberArea) m_lineNumberArea->update();
 }
@@ -264,9 +270,9 @@ void SourceCodeView::setBuildDiagnostics(const QVector<core::utils::LspDiagnosti
     setDiagnostics(m_lspDiagnostics);
 }
 
-void SourceCodeView::setInlineVariableValues(const QHash<QString, QString>& varValues) { m_inlineVarValues = varValues; if (viewport()) viewport()->update(); }
-void SourceCodeView::mergeInlineVariableValue(const QString& key, const QString& val) { if (!key.isEmpty() && !val.isEmpty()) { m_inlineVarValues.insert(key, val); if (viewport()) viewport()->update(); } }
-void SourceCodeView::clearInlineVariableValues() { if (!m_inlineVarValues.isEmpty()) { m_inlineVarValues.clear(); if (viewport()) viewport()->update(); } }
+void SourceCodeView::setInlineVariableValues(const QHash<QString, QString>& varValues) { m_inlineVarValues = varValues; syncDebuggerInlaySuppression(); if (viewport()) viewport()->update(); }
+void SourceCodeView::mergeInlineVariableValue(const QString& key, const QString& val) { if (!key.isEmpty() && !val.isEmpty()) { m_inlineVarValues.insert(key, val); syncDebuggerInlaySuppression(); if (viewport()) viewport()->update(); } }
+void SourceCodeView::clearInlineVariableValues() { if (!m_inlineVarValues.isEmpty()) { m_inlineVarValues.clear(); syncDebuggerInlaySuppression(); if (viewport()) viewport()->update(); } }
 
 QString SourceCodeView::inlineGhostTextForLine(int oneBasedLine) const {
     if (m_inlineVarValues.isEmpty() || !gridlock::core::ConfigManager::instance().inlineVariableValuesEnabled()) return QString();
@@ -333,8 +339,8 @@ void SourceCodeView::paintViewportOverlays(QPainter& painter, const QRect&) {
         const int e16 = std::clamp(span.endCol, s16, static_cast<int>(qline.size()));
         const size_t sByte = (s16 == 0) ? 0u : static_cast<size_t>(qline.left(s16).toUtf8().size());
         const size_t eByte = (e16 == 0) ? 0u : static_cast<size_t>(qline.left(e16).toUtf8().size());
-        const qreal x0 = leftPad + m_editorViewport->layout_cache().utf8_byte_to_x(ln, sByte) - scrollX;
-        const qreal x1 = leftPad + m_editorViewport->layout_cache().utf8_byte_to_x(ln, eByte) - scrollX;
+        const qreal x0 = leftPad + m_editorViewport->byte_to_visual_x(ln, sByte) - scrollX;
+        const qreal x1 = leftPad + m_editorViewport->byte_to_visual_x(ln, eByte) - scrollX;
         const qreal y = lineTop(ln);
         if (span.background.isValid()) {
             QColor bg = span.background;
@@ -360,19 +366,11 @@ void SourceCodeView::paintViewportOverlays(QPainter& painter, const QRect&) {
         const QColor ghostColor = inlineGhostTextColor();
         const QFontMetrics bfm(badgeFont), gfm(ghostFont);
         for (size_t ln = firstLn; ln <= lastLn && ln < m_engine.line_count(); ++ln) {
+            if (m_engine.is_line_hidden(ln)) continue;
             const int lineOneBased = static_cast<int>(ln) + 1;
-            const auto lr = m_engine.line_range(ln);
-            int curX = static_cast<int>(std::round(leftPad + m_editorViewport->layout_cache().utf8_byte_to_x(ln, lr.content_length()) - scrollX)) + 20;
+            const qreal foldBadgeW = m_editorViewport ? m_editorViewport->collapsed_fold_badge_width(ln) : 0.0;
+            int curX = static_cast<int>(std::round(leftPad + m_editorViewport->line_visual_width(ln) + foldBadgeW - scrollX)) + 20;
             const int top = static_cast<int>(std::round(lineTop(ln))), rowH = (std::max)(14, static_cast<int>(std::round(lh)));
-            if (drawFoldEllipsis && isLineFolded(lineOneBased) && curX < vpW - 28) {
-                const int pillW = bfm.horizontalAdvance(QStringLiteral("...")) + 10, pillH = (std::max)(14, rowH - 4);
-                const QRect pillRect(curX - 8, top + (rowH - pillH) / 2, pillW, pillH);
-                painter.setPen(QPen(QColor(themePal.borderHex), 1.0)); painter.setBrush(QColor(themePal.surfaceHex));
-                painter.drawRoundedRect(pillRect, 3.0, 3.0);
-                painter.setFont(badgeFont); painter.setPen(QColor(themePal.mutedTextHex));
-                painter.drawText(pillRect, Qt::AlignCenter, QStringLiteral("..."));
-                curX += pillW + 4;
-            }
             if (drawGhostVars) {
                 if (const QString ghost = inlineGhostTextForLine(lineOneBased); !ghost.isEmpty() && curX < vpW - 16) {
                     painter.setFont(ghostFont); painter.setPen(ghostColor); painter.setBrush(Qt::NoBrush);
@@ -659,12 +657,97 @@ void SourceCodeView::refreshGitDiffGutter() {
     QThreadPool::globalInstance()->start([self, seq, filePath, bufferText, dirty]() {
         const QString diff = computeUnifiedGitDiffForBuffer(filePath, bufferText, dirty);
         const auto states = diff.isEmpty() ? QHash<int, GitLineState>{} : parseUnifiedGitDiff(diff);
+        const auto hunks = diff.isEmpty() ? QVector<core::git::GitDiffHunk>{}
+                                          : core::git::GitGutterWorker::parseUnifiedDiffHunks(diff);
         if (QCoreApplication* app = QCoreApplication::instance()) {
-            QMetaObject::invokeMethod(app, [self, seq, states]() {
-                if (self && self->m_gitDiffSeq.load() == seq) self->setGitLineStates(states);
+            QMetaObject::invokeMethod(app, [self, seq, states, hunks]() {
+                if (self && self->m_gitDiffSeq.load() == seq) {
+                    self->m_gitDiffHunks = hunks;
+                    self->setGitLineStates(states);
+                }
             }, Qt::QueuedConnection);
         }
     });
+}
+
+void SourceCodeView::setGitBlameGutterEnabled(bool enabled) {
+    if (m_gitBlameEnabled == enabled) return;
+    m_gitBlameEnabled = enabled;
+    core::ConfigManager::instance().setShowGitBlameGutter(m_gitBlameEnabled);
+    if (!m_gitBlameEnabled) {
+        m_gitBlameByLine.clear();
+        m_hoveredBlameHash.clear();
+        if (m_gitBlameCard) m_gitBlameCard->hide();
+    } else {
+        refreshGitBlameGutter();
+    }
+    syncSubwidgetGeometry();
+    if (m_lineNumberArea) m_lineNumberArea->update();
+    if (auto* mw = qobject_cast<QMainWindow*>(window())) {
+        if (QStatusBar* sb = mw->statusBar()) {
+            sb->showMessage(
+                m_gitBlameEnabled ? tr("Git Blame gutter shown") : tr("Git Blame gutter hidden"),
+                2500);
+        }
+    }
+}
+
+void SourceCodeView::setGitBlameByLine(QHash<int, core::git::GitBlameLine> blame) {
+    ++m_gitBlameSeq;
+    m_gitBlameByLine = std::move(blame);
+    syncSubwidgetGeometry();
+    if (m_lineNumberArea) m_lineNumberArea->update();
+}
+
+void SourceCodeView::toggleGitBlameGutter() {
+    setGitBlameGutterEnabled(!m_gitBlameEnabled);
+}
+
+void SourceCodeView::refreshGitBlameGutter() {
+    if (!m_gitBlameEnabled || m_largeFileMode || m_currentFilePath.isEmpty()) return;
+    const quint64 seq = ++m_gitBlameSeq;
+    const QString filePath = m_currentFilePath;
+    QPointer<SourceCodeView> self(this);
+    QThreadPool::globalInstance()->start([self, seq, filePath]() {
+        const auto blame = core::git::GitGutterWorker::runGitBlameSync(filePath);
+        if (QCoreApplication* app = QCoreApplication::instance()) {
+            QMetaObject::invokeMethod(app, [self, seq, blame]() {
+                if (self && self->m_gitBlameEnabled && self->m_gitBlameSeq.load() == seq) {
+                    self->m_gitBlameByLine = blame;
+                    if (self->m_lineNumberArea) self->m_lineNumberArea->update();
+                }
+            }, Qt::QueuedConnection);
+        }
+    });
+}
+
+void SourceCodeView::showGitHunkPopoverAtLine(int lineOneBased) {
+    for (const auto& h : m_gitDiffHunks) {
+        const int endLine = h.startLine + (std::max)(1, h.lineCount) - 1;
+        if (lineOneBased >= h.startLine && lineOneBased <= endLine) {
+            if (!m_gitHunkPopover) {
+                m_gitHunkPopover = new GitHunkPopover(this);
+                connect(m_gitHunkPopover, &GitHunkPopover::revertRequested, this,
+                        [this](const core::git::GitDiffHunk& hunk) { revertGitHunk(hunk); });
+            }
+            const QPoint gp = mapToGlobal(QPoint(lineNumberAreaWidth() + 4, cursorRect().bottom() + 2));
+            m_gitHunkPopover->showHunk(h, gp);
+            return;
+        }
+    }
+}
+
+bool SourceCodeView::revertGitHunk(const core::git::GitDiffHunk& hunk) {
+    if (m_readOnly) return false;
+    const auto edit = core::git::GitGutterWorker::computeRevertHunkEdit(m_engine, hunk);
+    if (!edit.valid) return false;
+    {
+        core::editor::BufferEngine::ScopedUndoGroup grp(m_engine, true);
+        m_engine.replace_range(edit.startByte, edit.deleteBytes, edit.insertText);
+    }
+    if (m_editorViewport) m_editorViewport->viewport()->update();
+    refreshGitDiffGutter();
+    return true;
 }
 
 void SourceCodeView::updateSyntaxServiceLanguage() {
@@ -678,8 +761,14 @@ void SourceCodeView::updateSyntaxServiceLanguage() {
 }
 
 void SourceCodeView::setCurrentFile(const QString& filePath) {
+    m_probedCodeActionsByZeroLine.clear();
+    m_pendingProbeZeroLineBySeq.clear();
     const QFileInfo fi(filePath);
     m_currentFilePath = (!filePath.isEmpty() && fi.exists() && !fi.canonicalFilePath().isEmpty()) ? fi.canonicalFilePath() : filePath;
+    m_fileInGitRepo = core::git::GitGutterWorker::isFileInGitRepo(m_currentFilePath);
+    m_gitBlameByLine.clear();
+    m_gitDiffHunks.clear();
+    core::WorkspaceEditApplier::registerOpenBuffer(m_currentFilePath, &m_engine);
     const bool plainData = isPlainDataFile(m_currentFilePath);
     const qint64 limit = plainData ? (256 * 1024) : kLargeFileThresholdBytes;
     if (fi.exists() && fi.size() >= limit) setLargeFileMode(true);
@@ -696,6 +785,7 @@ void SourceCodeView::setCurrentFile(const QString& filePath) {
     }
     if (!plainData) {
         refreshGitDiffGutter();
+        if (m_gitBlameEnabled) refreshGitBlameGutter();
         refreshFoldRegions();
     }
 }

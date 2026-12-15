@@ -191,11 +191,11 @@ QString formatCfgBlockDisplayLine(const QString& rawLine) {
 namespace {
 
 struct ParsedCfgInst {
-  int lineIndex = -1;
   uint64_t address = 0;
+  uint64_t targetAddr = 0;
   QString rawLine;
   QString mnemonic;
-  uint64_t targetAddr = 0;
+  int lineIndex = -1;
   bool isUnconditionalBranch = false;
   bool isConditionalBranch = false;
   bool isRet = false;
@@ -337,12 +337,12 @@ DisassemblyCfgBuildResult buildDisassemblyCfg(const QString& asmCode,
   };
 
   struct PendingRipXref {
-    int instIdx;
     uint64_t addr;
-    bool isAdd;
     uint64_t offset;
     QString mnem;
     QString rawLine;
+    int instIdx;
+    bool isAdd;
   };
   QVector<PendingRipXref> pendingRipXrefs;
 
@@ -391,12 +391,12 @@ DisassemblyCfgBuildResult buildDisassemblyCfg(const QString& asmCode,
                                   QString()});
     } else if (const auto ripMatch = ripRegex.match(operands); ripMatch.hasMatch()) {
       const uint64_t offset = ripMatch.captured(2).toULongLong(nullptr, 16);
-      pendingRipXrefs.append(PendingRipXref{static_cast<int>(instructions.size()) - 1,
-                                            addr,
-                                            ripMatch.captured(1) == QStringLiteral("+"),
+      pendingRipXrefs.append(PendingRipXref{addr,
                                             offset,
                                             mnem,
-                                            inst.rawLine});
+                                            inst.rawLine,
+                                            static_cast<int>(instructions.size()) - 1,
+                                            ripMatch.captured(1) == QStringLiteral("+")});
     }
   }
 
@@ -458,11 +458,11 @@ DisassemblyCfgBuildResult buildDisassemblyCfg(
     }
 
     ParsedCfgInst inst = {
-        lineIdx,
         d.address,
+        d.branchTarget,
         rawLine,
         d.mnemonic,
-        d.branchTarget,
+        lineIdx,
         d.isJump && !d.isConditionalJump,
         d.isJump && d.isConditionalJump,
         d.isReturn};

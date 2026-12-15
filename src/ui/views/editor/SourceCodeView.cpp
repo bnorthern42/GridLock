@@ -5,6 +5,10 @@
  */
 
 #include "SourceCodeView.hpp"
+#include "LspCodeActionPopup.hpp"
+#include "LspDiagnosticHoverCard.hpp"
+#include "LspSignaturePopup.hpp"
+#include "../../../core/utils/ErrorLog.hpp"
 #include "../../../core/execution_control/EventPointRegistry.hpp"
 #include "../../../core/execution_control/TimepointTracker.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
@@ -84,7 +88,22 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
         QSettings(core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat)
             .value(QStringLiteral("editor.sticky_scroll"), true)
             .toBool());
+    m_editorViewport->set_inlay_hints_enabled(core::ConfigManager::instance().inlayHintsEnabled());
+    core::ConfigManager::instance().registerInlayHintsListener(this, [this](bool on) {
+        if (m_editorViewport) m_editorViewport->set_inlay_hints_enabled(on);
+        if (on) requestVisibleInlayHints();
+    });
+    m_editorViewport->set_semantic_highlighting_enabled(
+        core::ConfigManager::instance().semanticHighlightingEnabled());
+    core::ConfigManager::instance().registerSemanticHighlightingListener(this, [this](bool on) {
+        if (m_editorViewport) m_editorViewport->set_semantic_highlighting_enabled(on);
+        if (on) syncLspDocument();
+    });
     m_editorViewport->set_reduced_motion(core::ConfigManager::instance().reducedMotion());
+    m_gitBlameEnabled = core::ConfigManager::instance().showGitBlameGutter();
+    core::ConfigManager::instance().registerGitBlameGutterListener(this, [this](bool on) {
+        setGitBlameGutterEnabled(on);
+    });
 
     m_engineListenerId = m_engine.add_change_listener(
         [this](const core::editor::BufferChangeEvent& ev) { handleEngineChange(ev); });
@@ -105,6 +124,13 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
                 return m_treeSitter ? m_treeSitter->ancestorsAtByteOffset(pt, byteOff)
                                     : core::editor::ast_ancestors_at_byte_offset(pt, byteOff);
             });
+        m_editorController->vim_handler().set_fold_callbacks(
+            [this]() {
+                if ((m_foldRefreshTimer && m_foldRefreshTimer->isActive()) || m_engine.fold_tree().empty()) {
+                    refreshFoldRegions();
+                }
+            },
+            [this]() { applyFoldVisibility(); });
         m_editorController->vim_handler().set_search_callbacks(
             [this](bool forward) {
                 if (!m_findBar) return;
@@ -129,11 +155,155 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
             }
             emit vimStateChanged();
         });
+        connect(m_editorController, &editor::EditorController::codeActionRequested, this, [this]() {
+            (void)triggerCodeActionsAtCursor();
+        });
         setVimModeEnabled(core::ConfigManager::instance().vimModeEnabled());
     }
+    connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::codeActionsReady, this,
+            &SourceCodeView::handleCodeActionsReady);
+    connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::codeActionResolved, this,
+            [this](int reqId, const core::LspCodeActionItem& resolved) {
+                if (reqId != m_pendingCodeResolveReqId) return;
+                m_pendingCodeResolveReqId = 0;
+                (void)applyCodeAction(resolved);
+            });
+    connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::workspaceEditApplied, this,
+            [this](const QString&, const QStringList& modFiles, const QStringList& modDisk, bool ok, const QString& err) {
+                handleServerWorkspaceEditApplied(modFiles, modDisk, ok, err);
+            });
+    connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::commandExecuted, this,
+            [this](int reqId, const QString& cmd, bool ok, const QString& err) {
+                if (reqId != m_pendingExecuteCommandReqId) {
+                    glLogTrace("ui", QStringLiteral("Ignored commandExecuted for non-matching requestId"),
+                               QStringLiteral("reqId=%1 expected=%2 cmd='%3'")
+                                  .arg(reqId)
+                                  .arg(m_pendingExecuteCommandReqId)
+                                  .arg(cmd));
+                    return;
+                }
+                m_pendingExecuteCommandReqId = 0;
+                if (!ok) {
+                    glLogError("ui", QStringLiteral("Clangd commandExecuted failed"),
+                               QStringLiteral("cmd='%1' err='%2'").arg(cmd, err));
+                    emit timepointStatusMessage(
+                        tr("Refactor command '%1' failed: %2").arg(cmd, err.isEmpty() ? tr("unknown error") : err));
+                }
+            });
+    connect(&core::FortlsLspClient::instance(), &core::FortlsLspClient::codeActionsReady, this,
+            [this](quint64 seq, const QString& filePath,
+                   const QVector<core::LspCodeActionItem>& actions, const QPoint& globalPos) {
+                if (!core::FortlsLspClient::isFortranFile(filePath)) return;
+                handleCodeActionsReady(seq, filePath, actions, globalPos);
+            });
+    connect(&core::FortlsLspClient::instance(), &core::FortlsLspClient::codeActionResolved, this,
+            [this](int reqId, const core::LspCodeActionItem& resolved) {
+                if (reqId != m_pendingCodeResolveReqId) return;
+                m_pendingCodeResolveReqId = 0;
+                (void)applyCodeAction(resolved);
+            });
+    connect(&core::FortlsLspClient::instance(), &core::FortlsLspClient::workspaceEditApplied, this,
+            [this](const QString&, const QStringList& modFiles, const QStringList& modDisk, bool ok, const QString& err) {
+                handleServerWorkspaceEditApplied(modFiles, modDisk, ok, err);
+            });
+    connect(&core::FortlsLspClient::instance(), &core::FortlsLspClient::commandExecuted, this,
+            [this](int reqId, const QString& cmd, bool ok, const QString& err) {
+                if (reqId != m_pendingExecuteCommandReqId) {
+                    glLogTrace("ui", QStringLiteral("Ignored Fortls commandExecuted for non-matching requestId"),
+                               QStringLiteral("reqId=%1 expected=%2 cmd='%3'")
+                                  .arg(reqId)
+                                  .arg(m_pendingExecuteCommandReqId)
+                                  .arg(cmd));
+                    return;
+                }
+                m_pendingExecuteCommandReqId = 0;
+                if (!ok) {
+                    glLogError("ui", QStringLiteral("Fortls commandExecuted failed"),
+                               QStringLiteral("cmd='%1' err='%2'").arg(cmd, err));
+                    emit timepointStatusMessage(
+                        tr("Refactor command '%1' failed: %2").arg(cmd, err.isEmpty() ? tr("unknown error") : err));
+                }
+            });
+    connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::inlayHintsReady, this,
+            [this](quint64 gen, const QString& filePath, const core::LspRange& range,
+                   const QVector<core::LspInlayHint>& hints) {
+                if (gen == 0 || gen != m_latestInlayHintGen || m_currentFilePath.isEmpty()) return;
+                if (core::lsp_code_action::normalizeUriOrPath(m_currentFilePath) !=
+                    core::lsp_code_action::normalizeUriOrPath(filePath)) {
+                    return;
+                }
+                applyLspInlayHintsRange(range, hints);
+            });
+    connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::inlayHintRefreshRequested,
+            this, [this]() {
+                if (m_inlayHintTimer && !m_currentFilePath.isEmpty()) m_inlayHintTimer->start(60);
+            });
+    connect(&core::FortlsLspClient::instance(), &core::FortlsLspClient::inlayHintsReady, this,
+            [this](quint64 gen, const QString& filePath, const core::LspRange& range,
+                   const QVector<core::LspInlayHint>& hints) {
+                if (gen == 0 || gen != m_latestInlayHintGen || !core::FortlsLspClient::isFortranFile(m_currentFilePath)) return;
+                if (core::lsp_code_action::normalizeUriOrPath(m_currentFilePath) !=
+                    core::lsp_code_action::normalizeUriOrPath(filePath)) {
+                    return;
+                }
+                applyLspInlayHintsRange(range, hints);
+            });
+    connect(&core::FortlsLspClient::instance(), &core::FortlsLspClient::inlayHintRefreshRequested,
+            this, [this]() {
+                if (m_inlayHintTimer && core::FortlsLspClient::isFortranFile(m_currentFilePath)) {
+                    m_inlayHintTimer->start(60);
+                }
+            });
+    connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::signatureHelpReady, this,
+            [this](quint64 gen, const QString& filePath, const core::LspSignatureHelp& help) {
+                if (gen == 0 || gen != m_latestSignatureHelpGen || m_currentFilePath.isEmpty()) return;
+                if (core::lsp_code_action::normalizeUriOrPath(m_currentFilePath) !=
+                    core::lsp_code_action::normalizeUriOrPath(filePath)) {
+                    return;
+                }
+                positionAndShowSignaturePopup(help);
+            });
+    connect(&core::FortlsLspClient::instance(), &core::FortlsLspClient::signatureHelpReady, this,
+            [this](quint64 gen, const QString& filePath, const core::LspSignatureHelp& help) {
+                if (gen == 0 || gen != m_latestSignatureHelpGen || !core::FortlsLspClient::isFortranFile(m_currentFilePath)) return;
+                if (core::lsp_code_action::normalizeUriOrPath(m_currentFilePath) !=
+                    core::lsp_code_action::normalizeUriOrPath(filePath)) {
+                    return;
+                }
+                positionAndShowSignaturePopup(help);
+            });
+    connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::semanticTokensReady, this,
+            [this](quint64 gen, const QString& filePath,
+                   const QVector<core::LspSemanticToken>& tokens, bool isRange,
+                   const core::LspRange& range) {
+                if (gen == 0 || gen != m_latestSemanticTokensGen || m_currentFilePath.isEmpty()) return;
+                if (core::lsp_code_action::normalizeUriOrPath(m_currentFilePath) !=
+                    core::lsp_code_action::normalizeUriOrPath(filePath)) {
+                    return;
+                }
+                setSemanticTokens(tokens, isRange, range);
+            });
+    connect(&core::ClangdLspClient::instance(),
+            &core::ClangdLspClient::semanticTokensRefreshRequested, this, [this]() {
+                if (m_lspSyncTimer && !m_currentFilePath.isEmpty()) m_lspSyncTimer->start(80);
+            });
+    connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::inactiveRegionsPublished,
+            this, [this](const QString& filePath, const QVector<core::LspRange>& regions) {
+                if (m_currentFilePath.isEmpty()) return;
+                if (core::lsp_code_action::normalizeUriOrPath(m_currentFilePath) !=
+                    core::lsp_code_action::normalizeUriOrPath(filePath)) {
+                    return;
+                }
+                m_hasServerInactiveRegions = true;
+                setInactiveRegions(regions);
+            });
 
     m_hoverTimer = new QTimer(this); m_hoverTimer->setSingleShot(true);
     connect(m_hoverTimer, &QTimer::timeout, this, &SourceCodeView::handleHoverTimeout);
+    m_snippetHoverTimer = new QTimer(this); m_snippetHoverTimer->setSingleShot(true);
+    connect(m_snippetHoverTimer, &QTimer::timeout, this, [this]() {
+        (void)previewSnippetHoverAtPos(m_lastMousePos, m_lastGlobalMousePos);
+    });
     m_lspSyncTimer = new QTimer(this); m_lspSyncTimer->setSingleShot(true);
     connect(m_lspSyncTimer, &QTimer::timeout, this, &SourceCodeView::syncLspDocument);
     m_gitDiffTimer = new QTimer(this); m_gitDiffTimer->setSingleShot(true);
@@ -145,6 +315,8 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
         const int ln1 = currentLineNumber();
         triggerCompletionPopupAtCursor(lineText(ln1).left(cursorColumnZeroBased()), ln1);
     });
+    m_inlayHintTimer = new QTimer(this); m_inlayHintTimer->setSingleShot(true);
+    connect(m_inlayHintTimer, &QTimer::timeout, this, &SourceCodeView::requestVisibleInlayHints);
 
     auto refreshGutterGeometry = [this]() {
         updateLineNumberAreaWidth(0);
@@ -195,12 +367,20 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
         }
     });
     connect(m_editorViewport->verticalScrollBar(), &QScrollBar::valueChanged, this, [this](int) {
+        dismissDiagnosticHoverCard();
+        if (m_codeActionPopup && m_codeActionPopup->isVisible()) m_codeActionPopup->hide();
         if (m_lineNumberArea) m_lineNumberArea->update();
+        if (m_inlayHintTimer && !m_currentFilePath.isEmpty()) m_inlayHintTimer->start(120);
+    });
+    connect(m_editorViewport->horizontalScrollBar(), &QScrollBar::valueChanged, this, [this](int) {
+        dismissDiagnosticHoverCard();
+        if (m_codeActionPopup && m_codeActionPopup->isVisible()) m_codeActionPopup->hide();
     });
     connect(this, &SourceCodeView::selectionChanged, this, &SourceCodeView::syncCursorAndSelectionToPluginStore);
     connect(this, &SourceCodeView::cursorPositionChanged, this, [this]() {
         syncCursorAndSelectionToPluginStore();
         highlightCurrentLine();
+        updateSignaturePopupForCursorMove();
         if (m_pluginBridge && m_bufferId != 0u && !m_suppressPluginBufferSync) {
             const auto ln = static_cast<uint32_t>(currentLineNumber());
             const auto col = static_cast<uint32_t>(cursorColumnZeroBased());
@@ -225,9 +405,15 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
                 const QString curCanon = QFileInfo::exists(m_currentFilePath) ? QFileInfo(m_currentFilePath).canonicalFilePath() : QFileInfo(m_currentFilePath).absoluteFilePath();
                 const QString msgCanon = QFileInfo::exists(filePath) ? QFileInfo(filePath).canonicalFilePath() : QFileInfo(filePath).absoluteFilePath();
                 if (curCanon != msgCanon) return;
+                dismissSnippetHoverCard();
+                if (m_diagnosticHoverCard && m_diagnosticHoverCard->isVisible()) m_diagnosticHoverCard->hide();
                 ensureCompletionPopup(); m_completionPopup->setItems(items);
                 m_completionPopup->positionBelow(mapToGlobal(cursorRect().bottomLeft() + QPoint(0, 4)), m_completionPopup->preferredPopupWidth());
                 m_completionPopup->show();
+                if (m_signaturePopup && m_signaturePopup->isVisible() &&
+                    m_completionPopup->frameGeometry().intersects(m_signaturePopup->frameGeometry())) {
+                    positionAndShowSignaturePopup(m_signaturePopup->signatureHelp());
+                }
             });
     connect(&core::FortlsLspClient::instance(), &core::FortlsLspClient::diagnosticsPublished,
             this, [this](const QString& filePath, const QVector<core::LspDiagnostic>& diags) {
@@ -240,9 +426,15 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
             this, [this](quint64 seq, const QVector<core::ClangdLspClient::LspCompletionItem>& items) {
                 if (seq != m_latestCompletionSeq || m_currentFilePath.isEmpty() || items.isEmpty()) return;
                 if (!core::FortlsLspClient::isFortranFile(m_currentFilePath)) return;
+                dismissSnippetHoverCard();
+                if (m_diagnosticHoverCard && m_diagnosticHoverCard->isVisible()) m_diagnosticHoverCard->hide();
                 ensureCompletionPopup(); m_completionPopup->setItems(items);
                 m_completionPopup->positionBelow(mapToGlobal(cursorRect().bottomLeft() + QPoint(0, 4)), m_completionPopup->preferredPopupWidth());
                 m_completionPopup->show();
+                if (m_signaturePopup && m_signaturePopup->isVisible() &&
+                    m_completionPopup->frameGeometry().intersects(m_signaturePopup->frameGeometry())) {
+                    positionAndShowSignaturePopup(m_signaturePopup->signatureHelp());
+                }
             });
 
     reloadStyle();
@@ -250,6 +442,7 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
 }
 
 SourceCodeView::~SourceCodeView() {
+    core::WorkspaceEditApplier::unregisterOpenBuffer(&m_engine);
     for (const auto id : std::as_const(m_diagnosticAnchors)) {
         if (id != core::editor::kInvalidAnchorId) (void)m_engine.remove_anchor(id);
     }
@@ -493,7 +686,9 @@ void SourceCodeView::loadFullBufferText(const QString& text, bool markClean) {
         }
     }
     m_updatingFromLoad = true;
+    m_hasServerInactiveRegions = false;
     m_engine.load_text(text.toStdString());
+    refreshLocalIfZeroDimmingFallback();
     rebindBreakpointsAfterLoad();
     if (m_lineNumberArea && !m_cachedRankLocations.empty()) m_lineNumberArea->set_rank_locations(m_cachedRankLocations);
 
@@ -509,7 +704,11 @@ void SourceCodeView::loadFullBufferText(const QString& text, bool markClean) {
 
     syncSubwidgetGeometry();
     if (!m_largeFileMode && m_foldRefreshTimer) m_foldRefreshTimer->start(150);
-    if (!m_currentFilePath.isEmpty()) { m_lspSyncTimer->start(250); m_gitDiffTimer->start(350); }
+    if (!m_currentFilePath.isEmpty()) {
+        m_lspSyncTimer->start(250);
+        m_gitDiffTimer->start(350);
+        if (m_inlayHintTimer) m_inlayHintTimer->start(300);
+    }
     if (m_pluginBridge && m_bufferId != 0u && !m_suppressPluginBufferSync &&
         !m_pluginBridge->bufferStore()->isBoundToEngine(m_bufferId)) {
         m_pluginBridge->bufferStore()->syncHostBufferText(m_bufferId, text);
@@ -533,7 +732,11 @@ void SourceCodeView::handleEngineChange(const core::editor::BufferChangeEvent&) 
 
     syncSubwidgetGeometry();
     if (!m_largeFileMode && m_foldRefreshTimer) m_foldRefreshTimer->start(150);
-    if (!m_currentFilePath.isEmpty()) { m_lspSyncTimer->start(250); m_gitDiffTimer->start(350); }
+    if (!m_currentFilePath.isEmpty()) {
+        m_lspSyncTimer->start(250);
+        m_gitDiffTimer->start(350);
+        if (m_inlayHintTimer) m_inlayHintTimer->start(300);
+    }
     if (!fromPlugin && m_pluginBridge && m_bufferId != 0u && !m_suppressPluginBufferSync &&
         !m_pluginBridge->bufferStore()->isBoundToEngine(m_bufferId)) {
         m_pluginBridge->bufferStore()->syncHostBufferText(m_bufferId, toPlainText());
@@ -560,13 +763,18 @@ void SourceCodeView::checkCursorAndSelectionSignals() {
 void SourceCodeView::syncSubwidgetGeometry() {
     if (!m_editorViewport) return;
     const QRect cr = contentsRect();
-    m_editorViewport->setGeometry(cr);
+    if (m_editorViewport->geometry() != cr) {
+        m_editorViewport->setGeometry(cr);
+    }
     const int gutterW = lineNumberAreaWidth();
     m_editorViewport->set_left_gutter_margin(gutterW);
     if (m_lineNumberArea) {
         const int vpH = viewport() ? (std::max)(1, viewport()->height()) : (std::max)(1, cr.height());
-        m_lineNumberArea->setGeometry(cr.left(), cr.top(), gutterW, vpH);
-        m_lineNumberArea->raise();
+        const QRect gutterRect(cr.left(), cr.top(), gutterW, vpH);
+        if (m_lineNumberArea->geometry() != gutterRect) {
+            m_lineNumberArea->setGeometry(gutterRect);
+            m_lineNumberArea->raise();
+        }
     }
     if (m_findBar && m_findBar->isVisible()) {
         m_findBar->updatePositionAndStyle();
@@ -591,11 +799,18 @@ void SourceCodeView::setLargeFileMode(bool enabled) {
     updateSyntaxServiceLanguage();
 }
 void SourceCodeView::syncLspDocument() {
+    if (!m_hasServerInactiveRegions) refreshLocalIfZeroDimmingFallback();
     if (!m_largeFileMode && !m_currentFilePath.isEmpty() && !isPlainDataFile(m_currentFilePath)) {
+        const QString src = toPlainText();
         if (core::FortlsLspClient::isFortranFile(m_currentFilePath)) {
-            core::FortlsLspClient::instance().syncDocument(m_currentFilePath, toPlainText());
+            core::FortlsLspClient::instance().syncDocument(m_currentFilePath, src);
         } else {
-            core::ClangdLspClient::instance().syncDocument(m_currentFilePath, toPlainText());
+            core::ClangdLspClient::instance().syncDocument(m_currentFilePath, src);
+            if (core::ConfigManager::instance().semanticHighlightingEnabled()) {
+                m_latestSemanticTokensGen =
+                    core::ClangdLspClient::instance().requestSemanticTokensFullOrDeltaAsync(
+                        m_currentFilePath, src);
+            }
         }
     }
 }

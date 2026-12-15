@@ -56,6 +56,16 @@ typedef struct gridlock_mpi_replay_event_t {
   uint32_t reserved0;
 } gridlock_mpi_replay_event_t;
 
+#if defined(__LP64__)
+#if defined(__cplusplus)
+static_assert(sizeof(gridlock_mpi_replay_header_t) == 24u, "gridlock_mpi_replay_header_t LP64 layout");
+static_assert(sizeof(gridlock_mpi_replay_event_t) == 32u, "gridlock_mpi_replay_event_t LP64 layout");
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+_Static_assert(sizeof(gridlock_mpi_replay_header_t) == 24u, "gridlock_mpi_replay_header_t LP64 layout");
+_Static_assert(sizeof(gridlock_mpi_replay_event_t) == 32u, "gridlock_mpi_replay_event_t LP64 layout");
+#endif
+#endif
+
 #ifdef __cplusplus
 }
 #endif

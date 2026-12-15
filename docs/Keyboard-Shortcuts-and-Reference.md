@@ -40,10 +40,12 @@ Compact lookup reference for GridLock execution controls, Search Everywhere scop
 | `>` / `@` / `/` / `#` *(in Search Everywhere)* | Prefix shortcuts for Actions (`>`), Symbols (`@`), Live Text Grep (`/`), and MPI Ranks (`#`) | `CommandPaletteDialog` |
 | **`S` / `M` / `L` / `XL` Pill** *(in Search Everywhere)* | Cycle popup size preset (`Small`, `Medium`, `Large`, `X-Large`) | `CommandPaletteDialog` |
 | `Alt+1` / `Alt+2` / `Alt+3` | Switch workspace perspective: **`SOURCE`** / **`DEBUG`** / **`BINARY`** | Global (`MainWindow`) |
-| `Alt+4` / `Alt+5` / `Alt+6` / `Alt+7` | Focus Bottom Console group: **`Debug Tools`** / **`MPI Telemetry`** / **`Terminal`** / **`Reference Manual & Packages`** | Global (`MainWindow`) |
+| `Alt+4` / `Alt+5` / `Alt+6` / `Alt+7` | Focus Bottom Console group: **`Build / Debug Tools`** / **`MPI Telemetry`** / **`Terminal`** / **`Reference Manual & Packages`** | Global (`MainWindow`) |
+| `Alt+O` | **Switch Header / Source** (`clangd` `switchSourceHeader` + workspace `include/` <-> `src/` heuristic fallback) | Global / Editor |
+| `Ctrl+O` / `Ctrl+I` | Navigate backward / forward through cross-file **Cursor Jump-List History** | Editor (`CursorJumpHistory`) |
 | `Ctrl+Alt+D` | Toggle side-by-side Source + Disassembly **`SPLIT`** view mode | Global (`View` menu) |
 | `Ctrl+Shift+Alt+3` / `Ctrl+Shift+Alt+4` | Switch `DisassemblyView` sub-mode: **`CFG / ASM Only`** / **`Decompiler Only`** | Global (`View` menu) |
-| `Ctrl+\` | **Split Editor Right** (shared `std::shared_ptr<BufferEngine>`, independent scroll & cursors) | Global (`View` menu) |
+| `Ctrl+\` | **Split Editor Right** (`EditorSplitContainer`, independent scroll & cursors; also Vim `:vsp`, `:sp`, `:only`, `Ctrl+W`) | Global (`View` menu) |
 | `Ctrl+M` | Maximize or restore bottom console dock height | Global (`MainWindow`) |
 | `Ctrl+Shift+R` | Redock all floating dock panels back to home slots | Global (`View` menu) |
 | `Ctrl+W, H` / `Ctrl+W, L` | Focus central source editor / Focus `Project / Files` dock | Global 2-key chords |
@@ -83,16 +85,20 @@ Compact lookup reference for GridLock execution controls, Search Everywhere scop
 | `Alt+Up` / `Alt+Down` | **Expand / Shrink Selection** along enclosing Tree-sitter AST nodes | `EditorController` / `Edit` menu |
 | `Ctrl+D` / `Alt+Click` | **Add Next Occurrence** / Add arbitrary secondary cursor (`SelectionSet`) | `EditorController` / `Edit` menu |
 | `Shift+Alt+Drag` / `Ctrl+Shift+Alt+Up/Down` | **Column / Rectangular Box Selection** across aligned UTF-8 columns (`O(P+K)` batch edits) | `EditorController` |
-| `i`/`I`/`a`/`A`/`o`/`O`, `v`/`V`/`Ctrl+V`, `Esc`/`Ctrl+[` *(when `editor.vim_mode = true`)* | **Vim Modal Editing (`VimInputHandler`)** — `Normal`, `Insert`, `Visual`, `VisualLine`, and `VisualBlock` modes with block cursor, bottom-right status pill (`-- NORMAL --`, pending keys), counted UTF-8 motions (`[count]h/j/k/l`, `w/W/b/B/e/E`, `0/^/$`, `gg/[count]G`, `{/}`, `%`, `f/F/t/T/;/,`), `*`/`#`, and `/` / `?` / `n` / `N` search (`F5`/`F10`/`F11`/`Shift+F11` pass through) | `Preferences -> Editing` / `.gridlock.toml` |
-| `["reg][count1][op][count2][motion / textobj]` *(when `editor.vim_mode = true`)* | **Vim Composable Operators, Registers & AST Text Objects** — Atomic `EditHistory` transactions (`d`, `c`, `y`, `>`, `<`, `gU`, `gu`, `g~`, doubled linewise `dd`/`cc`/`yy`/`>>`/`<<`, plus `x`, `X`, `s`, `S`, `D`, `C`, `Y`, `J`, `r<ch>`, `~`, `u`, `Ctrl+R`), characterwise/linewise `p`/`P` across `""`, `"0`, `"a`–`"z`/`"A`–`"Z`, `"+`/`"*` clipboard, balanced `iw/aw`, `iW/aW`, `i"/a"`, `i'/a'`, `` i`/`a` ``, `i(/a(`, `i[/a[`, `i{/a{`, `i</a<`, and `TreeSitterService` AST text objects `if/af` (function), `ic/ac` (class/struct), and `il/al` (loop) | [Vim Modal Editing](Vim-Modal-Editing) |
-| `.`, `q<reg>...q`, `@<reg>` / `@@`, `Ctrl+V` `I`/`A`/`c`/`d`, `:` *(when `editor.vim_mode = true`)* | **Vim Dot-Repeat, Macros, Visual Block & `:ex` Bar** — `[count].` repeat, `q`/`@`/`@@` macros (`recording @a` status indicator), `Ctrl+V` rectangular multi-cursor `I`/`A`/`c`/`d`/`y`, and inline `:` Ex bar (`:w`, `:q`, `:q!`, `:wq`, `:<line>`, `:[%]s/pat/rep/g`, `:noh`, `:set vim`/`novim`, `Up`/`Down` history) | `VimInputHandler` / `VimExCommandBar` |
-| `Ctrl+Space` / `F12` | Trigger `clangd` completion popup / Go to Definition | `SourceCodeView` |
+| `i`/`I`/`a`/`A`/`o`/`O`, `v`/`V`/`Ctrl+V`, `Esc`/`Ctrl+[` *(when `editor.vim_mode = true`)* | **Vim Modal Editing (`VimInputHandler`)** - `Normal`, `Insert`, `Visual`, `VisualLine`, and `VisualBlock` modes with block cursor, bottom-right status pill (`-- NORMAL --`, pending keys), counted UTF-8 motions (`[count]h/j/k/l`, `w/W/b/B/e/E`, `0/^/$`, `gg/[count]G`, `{/}`, `%`, `f/F/t/T/;/,`), `*`/`#`, and `/` / `?` / `n` / `N` search (`F5`/`F10`/`F11`/`Shift+F11` pass through) | `Preferences -> Editing` / `.gridlock.toml` |
+| `["reg][count1][op][count2][motion / textobj]` *(when `editor.vim_mode = true`)* | **Vim Composable Operators, Registers & AST Text Objects** - Atomic `EditHistory` transactions (`d`, `c`, `y`, `>`, `<`, `gU`, `gu`, `g~`, doubled linewise `dd`/`cc`/`yy`/`>>`/`<<`, plus `x`, `X`, `s`, `S`, `D`, `C`, `Y`, `J`, `r<ch>`, `~`, `u`, `Ctrl+R`), characterwise/linewise `p`/`P` across `""`, `"0`, `"a`–`"z`/`"A`–`"Z`, `"+`/`"*` clipboard, balanced `iw/aw`, `iW/aW`, `i"/a"`, `i'/a'`, `` i`/`a` ``, `i(/a(`, `i[/a[`, `i{/a{`, `i</a<`, and `TreeSitterService` AST text objects `if/af` (function), `ic/ac` (class/struct), and `il/al` (loop) | [Vim Modal Editing](Vim-Modal-Editing) |
+| `.`, `q<reg>...q`, `@<reg>` / `@@`, `Ctrl+V` `I`/`A`/`c`/`d`, `:` *(when `editor.vim_mode = true`)* | **Vim Dot-Repeat, Macros, Folds, Visual Block & `:ex` Bar** - `[count].` repeat, `q`/`@`/`@@` macros, `za`/`zo`/`zc`/`zM`/`zR` code folding, `]c`/`[c` Git hunk jumps, `Ctrl+V` rectangular multi-cursor `I`/`A`/`c`/`d`/`y`, and inline `:` Ex bar (`:w`, `:q`, `:q!`, `:wq`, `:vsp`, `:sp`, `:only`, `:A`, `:AV`, `:AS`, `:Format`, `:<line>`, `:[%]s/pat/rep/g`, `:noh`, `:set vim`/`novim`) | `VimInputHandler` / `VimExCommandBar` |
+| `<leader> ...`, `Ctrl+K ...` | **Multi-Stroke `What-Key` Chord Dispatcher (`WhatKeyPopup`)** - `<leader> d` (`+Debug`), `<leader> m` (`+MPI`), `<leader> c` (`+Code`), `<leader> s` (`+Snippets`), `<leader> w` (`+Window`), `Ctrl+K Ctrl+F` (Format Selection), plus custom Lua/C99 plugin chords | `KeyChordDispatcher` / [Snippets Guide](snippets) |
+| `Ctrl+Space` / `Ctrl+Q` *(in completion)* / `F12` | Trigger `clangd` / `fortls` / snippet completion popup (`LspCompletionPopup`), toggle side-by-side preview drawer, or Go to Definition | `SourceCodeView` |
+| `Tab` / `Shift+Tab` *(in active snippet)* | Advance / step backward across `$1..$N` and `$0` snippet tab-stops (`Esc` exits `SnippetSession`) | `SnippetEngine` / [Snippets Guide](snippets) |
+| `Alt+Enter` / Vim `ga` | Open **LSP Code Actions & Quick Fixes** (`LspCodeActionPopup`) at cursor (`clangd` & `fortls`) | `SourceCodeView` / `CodeDiagnosticsPanel` |
+| `Ctrl+Shift+I` / `Ctrl+K Ctrl+F` | **Format Document** / **Format Selection** asynchronously via `clang-format` (C/C++) or `fprettify` (Fortran) in 1 undo step | `CodeFormatterService` |
+| `Alt+B` / `Alt+G` / `]c` / `[c` | **Show / Hide Git Blame** left-edge gutter column (synced across splits) / **Show Hunk Diff & Revert Popover** / Jump Next or Previous Git Hunk | `GitGutterWorker` / `Git` Context Menu |
 | `Ctrl+MouseWheel` | Zoom editor font size (`6pt .. 72pt`) | `SourceCodeView` |
 | Rebindable (`Keybindings`) | Toggle `CodeMinimap` visibility in `SourceCodeView` | `Preferences -> Editing / Keybindings` |
 | `Ctrl+LeftClick` or `DoubleClick` | Pin identifier to `WATCH` (`DifferentialGrid`) dock | `SourceCodeView` |
-| `F2` | Rename selected file or folder | `Project / Files` (`FILES`) |
-| `Alt+B` | Toggle breakpoint at current cursor line | Global (`ShortcutManager`) |
-| Left-Click Gutter | Toggle standard All-Ranks breakpoint (`●`) | `SourceCodeView` |
+| `F2` | Rename selected file or folder (or refactor-rename symbol in editor) | `Project / Files` / `SourceCodeView` |
+| `F9` / Left-Click Gutter | Toggle standard All-Ranks breakpoint (`●`) at cursor or clicked line | `SourceCodeView` |
 | Right-Click Gutter | Open line-anchored `ConditionalBreakpointDialog` popover | `SourceCodeView` |
 | `Shift+Right-Click` Gutter | Open quick gutter menu (`Disable`/`Enable`, `Temporary tbreak`, `Run to Cursor`, `Jump`) | `SourceCodeView` |
 | Uncheck **`Enabled`** (popover) | Non-destructively disable breakpoint (`-break-disable`) as hollow gutter ring | Preserves condition, ignore count, rank filter, and commands |
@@ -126,7 +132,7 @@ Compact lookup reference for GridLock execution controls, Search Everywhere scop
 | `Space` | Toggle between Linear Assembly and 2D Control Flow Graph (`CfgGraphView`) | `DisassemblyView` |
 | `Ctrl+Alt+D` | Toggle pinned side-by-side Source + Assembly (`DisassemblyView`) split across all perspectives | Global (`View` menu) |
 | `Ctrl+Shift+R` | Run / Reload active Lua or C99 tab in the **Plugin Playground** (`-Dplugin_playground=true`) | `PLAYGROUND` / Editor |
-| `<leader>...` / `C-c ...` | Modal & chorded plugin keymaps registered via `gl.keymap.set(mode, lhs, rhs)` (e.g. `<leader>mr`, `C-c m r`) | Plugin `KeymapTrieEngine` |
+| `<leader>...` / `Ctrl+K ...` | Modal & multi-stroke chorded keymaps registered via `gl.keymap.set`, `gl.keymap.register_group`, and `gl.keymap.bind_snippet` (automatically surfaced in `WhatKeyPopup`) | `KeyChordDispatcher` |
 | `Space` + Left-Drag / Middle-Drag | Pan the 2D CFG canvas | 2D CFG |
 | `Left` / `Right` / `Home` | Pan CFG horizontally (`±48px`) / Snap viewport back to active basic block | 2D CFG |
 | `X` | Open `XrefInspectorDialog` (`XREFS TO` and `XREFS FROM`) for selected address | `DisassemblyView` |

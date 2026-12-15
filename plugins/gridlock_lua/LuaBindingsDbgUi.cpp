@@ -495,6 +495,7 @@ int l_ui_create_panel(lua_State* L) {
   std::vector<std::string> colStorage;
   std::vector<const char*> colPtrs;
   uint64_t customBufId = 0u;
+  uint32_t faIconCode = 0u;
 
   if (argIsString) {
     title = lua_tostring(L, 1);
@@ -522,10 +523,12 @@ int l_ui_create_panel(lua_State* L) {
     }
     lua_pop(L, 1);
     customBufId = static_cast<uint64_t>(std::max<lua_Integer>(0, optFieldInt(L, 1, "custom_buffer_id", 0)));
+    faIconCode = static_cast<uint32_t>(std::max<lua_Integer>(0, optFieldInt(L, 1, "fa_icon", 0)));
   }
 
   gridlock_panel_desc_t desc = {};
   desc.struct_size = static_cast<uint32_t>(sizeof(desc));
+  desc.fa_icon_code = faIconCode;
   desc.panel_key_utf8 = key.c_str();
   desc.title_utf8 = title.c_str();
   desc.kind = parsePanelKind(kindStr.c_str());
@@ -653,6 +656,7 @@ int l_ui_set_status_segment(lua_State* L) {
     desc.tooltip_utf8 = optFieldString(L, 3, "tooltip", tip);
     desc.color_token_utf8 = optFieldString(L, 3, "color", color);
     desc.priority = static_cast<int32_t>(optFieldInt(L, 3, "priority", 0));
+    desc.fa_icon_code = static_cast<uint32_t>(std::max<lua_Integer>(0, optFieldInt(L, 3, "fa_icon", 0)));
     lua_getfield(L, 3, "on_click");
     if (lua_isfunction(L, -1)) {
       slot = rt->retainCallback(-1, segId);
@@ -695,6 +699,47 @@ int l_ui_prompt_input(lua_State* L) {
   return 1;
 }
 
+int l_ui_get_active_pane(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->ui || !rt->host()->ui->get_active_pane_id) return 0;
+  lua_pushinteger(L, static_cast<lua_Integer>(rt->host()->ui->get_active_pane_id(rt->host()->host_ctx)));
+  return 1;
+}
+
+int l_ui_split_pane(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->ui || !rt->host()->ui->split_pane) return 0;
+  int32_t ori = GRIDLOCK_SPLIT_VERTICAL;
+  if (lua_isnumber(L, 1)) {
+    ori = static_cast<int32_t>(lua_tointeger(L, 1));
+  } else if (lua_isstring(L, 1)) {
+    const std::string lo = toLowerCopy(lua_tostring(L, 1));
+    ori = (lo == "horizontal" || lo == "h" || lo == "sp") ? GRIDLOCK_SPLIT_HORIZONTAL
+                                                          : GRIDLOCK_SPLIT_VERTICAL;
+  }
+  const char* filePath = luaL_optstring(L, 2, nullptr);
+  const uint64_t newPane = rt->host()->ui->split_pane(rt->host()->host_ctx, ori, filePath);
+  if (newPane == 0u) lua_pushnil(L);
+  else lua_pushinteger(L, static_cast<lua_Integer>(newPane));
+  return 1;
+}
+
+int l_ui_focus_pane(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->ui || !rt->host()->ui->focus_pane) return 0;
+  const auto pid = static_cast<uint64_t>(luaL_checkinteger(L, 1));
+  lua_pushboolean(L, rt->host()->ui->focus_pane(rt->host()->host_ctx, pid) == GRIDLOCK_OK ? 1 : 0);
+  return 1;
+}
+
+int l_ui_close_pane(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->ui || !rt->host()->ui->close_pane) return 0;
+  const auto pid = static_cast<uint64_t>(luaL_checkinteger(L, 1));
+  lua_pushboolean(L, rt->host()->ui->close_pane(rt->host()->host_ctx, pid) == GRIDLOCK_OK ? 1 : 0);
+  return 1;
+}
+
 }  // namespace
 
 void registerLuaDbgUiBindings(lua_State* L, LuaVmRuntime* /*rt*/, int glTableIdx) {
@@ -726,6 +771,10 @@ void registerLuaDbgUiBindings(lua_State* L, LuaVmRuntime* /*rt*/, int glTableIdx
       {"set_status_segment", &l_ui_set_status_segment},
       {"remove_status_segment", &l_ui_remove_status_segment},
       {"prompt_input", &l_ui_prompt_input},
+      {"get_active_pane", &l_ui_get_active_pane},
+      {"split_pane", &l_ui_split_pane},
+      {"focus_pane", &l_ui_focus_pane},
+      {"close_pane", &l_ui_close_pane},
       {nullptr, nullptr},
   };
   lua_newtable(L);

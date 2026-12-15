@@ -163,6 +163,51 @@ bool SourceCodeView::executeExCommand(const QString& rawCmd) {
     return true;
   }
 
+  // 2b. `:Format` / `:format` / `:fmt` / `=`
+  if (cmd.compare(QStringLiteral("format"), Qt::CaseInsensitive) == 0 ||
+      cmd.compare(QStringLiteral("fmt"), Qt::CaseInsensitive) == 0) {
+    formatDocument();
+    return true;
+  }
+  if (cmd == QStringLiteral("=")) {
+    formatSelection();
+    return true;
+  }
+
+  // 2c. `:A` / `:AV` / `:AS` Header/Source alternate switching
+  if (cmd.compare(QStringLiteral("a"), Qt::CaseInsensitive) == 0) {
+    emit switchHeaderSourceRequested(0);
+    return true;
+  }
+  if (cmd.compare(QStringLiteral("av"), Qt::CaseInsensitive) == 0) {
+    emit switchHeaderSourceRequested(1);
+    return true;
+  }
+  if (cmd.compare(QStringLiteral("as"), Qt::CaseInsensitive) == 0) {
+    emit switchHeaderSourceRequested(2);
+    return true;
+  }
+
+  // 2d. `:vsp [file]` / `:vsplit [file]`, `:sp [file]` / `:split [file]`, `:only` / `:on`
+  if (cmd == QStringLiteral("vsp") || cmd == QStringLiteral("vsplit") ||
+      cmd.startsWith(QStringLiteral("vsp ")) || cmd.startsWith(QStringLiteral("vsplit "))) {
+    const int spIdx = cmd.indexOf(QLatin1Char(' '));
+    const QString target = (spIdx > 0) ? cmd.mid(spIdx + 1).trimmed() : QString();
+    emit splitCommandRequested(Qt::Horizontal, target);
+    return true;
+  }
+  if (cmd == QStringLiteral("sp") || cmd == QStringLiteral("split") ||
+      cmd.startsWith(QStringLiteral("sp ")) || cmd.startsWith(QStringLiteral("split "))) {
+    const int spIdx = cmd.indexOf(QLatin1Char(' '));
+    const QString target = (spIdx > 0) ? cmd.mid(spIdx + 1).trimmed() : QString();
+    emit splitCommandRequested(Qt::Vertical, target);
+    return true;
+  }
+  if (cmd == QStringLiteral("only") || cmd == QStringLiteral("on")) {
+    emit closeOtherPanesRequested();
+    return true;
+  }
+
   // 3. `:set vim` / `:set novim` / `:set vim!`
   if (cmd.startsWith(QStringLiteral("set "))) {
     const QString arg = cmd.mid(4).trimmed();
@@ -175,6 +220,35 @@ bool SourceCodeView::executeExCommand(const QString& rawCmd) {
       return true;
     }
     return false;
+  }
+
+  // 3b. `:fold`, `:foldopen[!]` / `:foldo[!]`, `:foldclose[!]` / `:foldc[!]` (with optional `%`)
+  if (cmd == QStringLiteral("fold") || cmd == QStringLiteral("foldclose") ||
+      cmd == QStringLiteral("foldc")) {
+    (void)foldBlockAtLine(currentLineNumber(), false);
+    return true;
+  }
+  if (cmd == QStringLiteral("foldclose!") || cmd == QStringLiteral("foldc!")) {
+    (void)foldBlockAtLine(currentLineNumber(), true);
+    return true;
+  }
+  if (cmd == QStringLiteral("%foldclose") || cmd == QStringLiteral("%foldclose!") ||
+      cmd == QStringLiteral("%foldc") || cmd == QStringLiteral("%foldc!")) {
+    foldAll();
+    return true;
+  }
+  if (cmd == QStringLiteral("foldopen") || cmd == QStringLiteral("foldo")) {
+    (void)unfoldBlockAtLine(currentLineNumber(), false);
+    return true;
+  }
+  if (cmd == QStringLiteral("foldopen!") || cmd == QStringLiteral("foldo!")) {
+    (void)unfoldBlockAtLine(currentLineNumber(), true);
+    return true;
+  }
+  if (cmd == QStringLiteral("%foldopen") || cmd == QStringLiteral("%foldopen!") ||
+      cmd == QStringLiteral("%foldo") || cmd == QStringLiteral("%foldo!")) {
+    unfoldAll();
+    return true;
   }
 
   // 4. `:w`, `:q`, `:q!`, `:wq`, `:x`
@@ -616,12 +690,12 @@ void SourceCodeView::openLogpointEditorAtLine(int lineOneBased) {
   }
   if (!wasPreviouslySet) toggleBreakpoint(lineOneBased);
   handleBreakpointPopoverResult(BreakpointPopoverResult{
+      .condition = dlg.condition(),
+      .suspendScope = dlg.suspendScope(),
       .lineOneBased = lineOneBased,
       .wasPreviouslySet = true,
       .accepted = true,
       .enabledChecked = dlg.isBreakpointEnabled(),
-      .condition = dlg.condition(),
-      .suspendScope = dlg.suspendScope(),
       .removeRequested = false});
   setBreakpointOptions(lineOneBased, dlg.condition(), dlg.ignoreCount(), dlg.logMessage());
   setBreakpointCommands(lineOneBased, dlg.commands());
@@ -670,6 +744,8 @@ QMenu* SourceCodeView::createTimepointLogpointContextMenuAtLine(int lineOneBased
   QAction* clearAct = menu->addAction(tr("Clear Timepoint / Logpoint"), this,
                                       [this, lineOneBased]() { (void)clearTimepointOrLogpointAtLine(lineOneBased); });
   clearAct->setEnabled(hasTimepointAtLine(lineOneBased) || isLogpointForLine(lineOneBased));
+  menu->addSeparator();
+  (void)populateGitContextSubmenu(menu, lineOneBased, QCursor::pos());
   return menu;
 }
 
@@ -705,6 +781,8 @@ QMenu* SourceCodeView::createGutterTimepointOrLogpointMenuAtLine(int lineOneBase
   menu->addSeparator();
   menu->addAction(tr("Remove Timepoint / Logpoint"), this,
                   [this, lineOneBased]() { (void)clearTimepointOrLogpointAtLine(lineOneBased); });
+  menu->addSeparator();
+  (void)populateGitContextSubmenu(menu, lineOneBased, QCursor::pos());
   return menu;
 }
 
@@ -724,6 +802,8 @@ QMenu* SourceCodeView::createBreakpointContextMenuAtLine(int lineOneBased, QWidg
   gMenu->addSeparator();
   gMenu->addAction(tr("Execution Control Center..."), this,
                    [this, lineOneBased]() { openExecutionControlForLine(lineOneBased); });
+  gMenu->addSeparator();
+  (void)populateGitContextSubmenu(gMenu, lineOneBased, QCursor::pos());
   if (m_breakpointPluginMenuHook) {
     m_breakpointPluginMenuHook(gMenu, m_currentFilePath, lineOneBased,
                                hasBreakpoint(lineOneBased) ? lineOneBased : -1);

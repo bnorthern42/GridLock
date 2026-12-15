@@ -15,7 +15,7 @@ Instead of relying on static hardcoded register tables, GridLock queries GDB/MI 
 | **Status & Control** | `rflags`/`eflags`, `mxcsr`, `cs`–`gs`, `fs_base`/`gs_base` | `cpsr`/`nzcv`, `fpcr`, `fpsr` | `fcsr` |
 | **FPU** | `st0`–`st7` | `s0`–`s31`, `d0`–`d31` | `f0`–`f31` (`fa*`, `ft*`, `fs*`) |
 | **SIMD / Vector** | `xmm0`–`xmm31`, `ymm0`–`ymm31`, `zmm0`–`zmm31` | `v0`–`v31`, `q0`–`q31` | `v0`–`v31` |
-| **Mask Registers** | `k0`–`k7` (AVX-512 opmasks) | — | — |
+| **Mask Registers** | `k0`–`k7` (AVX-512 opmasks) | - | - |
 
 The Register View provides both the **Grouped & SIMD** tree tab and a **Flat Table** tab, plus a live search bar (`#registerSearchEdit`) matching register names, decoded lane values, and flag mnemonics. When debugging `.s`/`.S`/`.asm` assembly files or stripped executables with no DWARF locals, core GPRs and flags also appear alongside ELF `.symtab` data symbols and top-of-stack words under **`[Registers & ELF Symbols]`** inside the **Variables** dock.
 
@@ -34,7 +34,7 @@ Expanding any vector register (`XMM` 128-bit, `YMM` 256-bit, `ZMM` 512-bit, AArc
 
 When running on x86-64 AVX-512 targets where `k0`–`k7` opmask registers are discovered:
 
-1. **Select Active Mask (`Mask:` dropdown):** Choose `k1`–`k7` (or `k0`) in the Register View toolbar to overlay mask state across all `ZMM` vector lanes—lanes with mask bit `1` highlight as **`[ACTIVE]`**, while lanes with mask bit `0` dim as **`[MASKED]`**.
+1. **Select Active Mask (`Mask:` dropdown):** Choose `k1`–`k7` (or `k0`) in the Register View toolbar to overlay mask state across all `ZMM` vector lanes-lanes with mask bit `1` highlight as **`[ACTIVE]`**, while lanes with mask bit `0` dim as **`[MASKED]`**.
 2. **Click-to-Toggle Mask Bits:** Expand any `k0`–`k7` register under **Mask Registers** and click individual `bit 0`–`bit 15` rows to flip the bit live and dispatch the register edit (`registerEditRequested`) to the active MPI rank.
 
 ---
@@ -55,12 +55,12 @@ Expanding status and floating-point control registers displays individual named 
 Right-click any pointer-sized scalar register or 64-bit SIMD vector lane (`i64`, `f64`, `hex`) to access:
 
 * **Open in Memory View (`x/FMT`):**
-  * `x/16gx` — 64-bit hexadecimal words (128 bytes)
-  * `x/16wx` — 32-bit hexadecimal / integer words (64 bytes)
-  * `x/16fx` — 32-bit IEEE-754 floats (64 bytes)
-  * `x/8gf` — 64-bit IEEE-754 doubles (64 bytes)
-  * `x/32bx` — Raw bytes (32 bytes)
-  * `x/16i` — Seeks **Disassembly View** to inspect machine instructions at that address
+  * `x/16gx` - 64-bit hexadecimal words (128 bytes)
+  * `x/16wx` - 32-bit hexadecimal / integer words (64 bytes)
+  * `x/16fx` - 32-bit IEEE-754 floats (64 bytes)
+  * `x/8gf` - 64-bit IEEE-754 doubles (64 bytes)
+  * `x/32bx` - Raw bytes (32 bytes)
+  * `x/16i` - Seeks **Disassembly View** to inspect machine instructions at that address
 * **Set Hardware Watchpoint at Address:** One-click creation of a **Write** (`-break-watch`), **Read** (`-break-watch -r`), or **Read/Write** (`-break-watch -a`) hardware watchpoint at `*(uint64_t*)0x<addr>` registered in the **Execution Control Center** and dispatched immediately to the focused rank.
 
 ---

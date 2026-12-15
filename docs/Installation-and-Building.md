@@ -35,9 +35,9 @@ QT_QPA_PLATFORM=offscreen ./dist/GridLock-*-aarch64.AppImage --appimage-extract-
 GridLock's `x86_64` and native `aarch64` builds, runtime features, and packaging scripts are verified directly on physical hardware (in addition to CI and QEMU AArch64):
 
 * **`x86_64` Workstation Testbench (Brad Northern / `@bnorthern42`):** AMD Ryzen 9 5900XT CPU and AMD Radeon RX 7700 XT GPU (also used for preliminary ROCm compatibility testing).
-* **`aarch64` Single-Board Computer (Brad Northern / `@bnorthern42`):** Orange Pi 4 Pro / [Orange Pi 4 LTS](http://www.orangepi.org/html/hardWare/computerAndMicrocontrollers/details/orange-pi-4-LTS.html) (6 GB RAM) running Debian Bookworm (`aarch64`) on Linux `5.15.147-sun60iw2` — verified for native runtime parity, AArch64 GPR/NEON/`FPCR`/`FPSR` register decoding, Capstone AArch64 CFG, `tutorial/armv8_asm_demo.s`, native `arm64` `.deb`, `aarch64` AppImage, and `aarch64` Tutorials AppImage builds (alongside QEMU AArch64).
+* **`aarch64` Single-Board Computer (Brad Northern / `@bnorthern42`):** Orange Pi 4 Pro / [Orange Pi 4 LTS](http://www.orangepi.org/html/hardWare/computerAndMicrocontrollers/details/orange-pi-4-LTS.html) (6 GB RAM) running Debian Bookworm (`aarch64`) on Linux `5.15.147-sun60iw2` - verified for native runtime parity, AArch64 GPR/NEON/`FPCR`/`FPSR` register decoding, Capstone AArch64 CFG, `tutorial/armv8_asm_demo.s`, native `arm64` `.deb`, `aarch64` AppImage, and `aarch64` Tutorials AppImage builds (alongside QEMU AArch64).
 
-![GridLock running natively on Orange Pi 4 Pro (aarch64) showing ARMv8-A disassembly and AArch64 registers](screenshots/arm64-armv8-disassembly.png)
+![GridLock running natively on Orange Pi 4 Pro (aarch64) showing side-by-side C stencil source, compiled ARMv8-A disassembly, and AArch64 registers at 2x HiDPI](screenshots/arm64-armv8-disassembly.png)
 
 ### RISC-V (`riscv64`) Community-Request Policy
 
@@ -46,14 +46,14 @@ GridLock's `x86_64` and native `aarch64` builds, runtime features, and packaging
 ### Running the AppImage
 
 ```bash
-chmod +x GridLock-0.16.0-Tutorials-x86_64.AppImage
-./GridLock-0.16.0-Tutorials-x86_64.AppImage
+chmod +x GridLock-0.17.0-Tutorials-x86_64.AppImage
+./GridLock-0.17.0-Tutorials-x86_64.AppImage
 ```
 
 * **Wayland and X11 Selection**: `AppRun` configures `QT_PLUGIN_PATH="$APPDIR/usr/plugins"` and `usr/bin/qt.conf`. When both `WAYLAND_DISPLAY` and `DISPLAY` are active and `QT_QPA_PLATFORM` is unset, `AppRun` exports `QT_QPA_PLATFORM="wayland;xcb"` so Qt6 connects over Wayland first and falls back to X11/XCB if needed.
 * **Running Without `libfuse2`**: On containers or minimal hosts without FUSE, extract and run on the fly:
   ```bash
-  ./GridLock-0.16.0-x86_64.AppImage --appimage-extract-and-run
+  ./GridLock-0.17.0-x86_64.AppImage --appimage-extract-and-run
   # or export APPIMAGE_EXTRACT_AND_RUN=1
   ```
 * **External Host Tools Used at Runtime**: The AppImage bundles the GUI and Qt6 runtime. Host debugging, compilation, and LSP features invoke tools from your system `PATH` when present: `gdb` (or `gdb-multiarch`, `lldb-dap`, `cuda-gdb`, `rocgdb`), `mpirun` / `mpiexec`, `mpicxx` / `mpicc` / `g++`, `objdump` (`binutils`), `clangd`, and `man`.
@@ -366,7 +366,7 @@ See [Tutorials Walkthrough](Tutorials-Walkthrough) for line-by-line instructions
 
 | Option | Description |
 | :--- | :--- |
-| `-v`, `--version` | Prints `gridlock 0.16.0` to `stdout` and exits `0` before initializing Qt/GUI plugins. |
+| `-v`, `--version` | Prints `gridlock 0.17.0` to `stdout` and exits `0` before initializing Qt/GUI plugins. |
 | `--config-dir <path>` | Isolates `config.toml`, `plugins/`, and `init.lua` to `<path>` without reading or modifying `~/.config/gridlock`. |
 | `-h`, `--help` | Prints command-line usage options and exits `0`. |
 | `--help-all` | Prints GridLock options plus standard Qt6 command-line flags. |

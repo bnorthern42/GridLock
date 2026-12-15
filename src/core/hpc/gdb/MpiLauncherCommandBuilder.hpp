@@ -64,10 +64,16 @@ inline MpiLauncherFamily mpiLauncherFamilyFromKey(const QString& rawKey) {
 
 /// @brief Portable MPI launch specification consumed by `MpiLauncherCommandBuilder`.
 struct MpiLaunchOptions {
-  /// @brief Configured dialect or `Auto`.
-  MpiLauncherFamily family = MpiLauncherFamily::Auto;
   /// @brief Launcher binary name or absolute path (`mpirun`, `mpiexec`, etc.).
   QString launcherExecutable = QStringLiteral("mpirun");
+  /// @brief Optional path to a machine/host file.
+  QString hostfile;
+  /// @brief Additional user-supplied raw launcher flags.
+  QString rawExtraFlags;
+  /// @brief Target executable path appended after launcher flags.
+  QString targetBinary;
+  /// @brief Configured dialect or `Auto`.
+  MpiLauncherFamily family = MpiLauncherFamily::Auto;
   /// @brief Number of parallel MPI ranks to spawn (`>= 1`).
   int ranks = 1;
   /// @brief Bind each rank to a dedicated physical CPU core.
@@ -86,12 +92,6 @@ struct MpiLaunchOptions {
   bool tagOutput = false;
   /// @brief Prefix stdout/stderr lines with timestamps (OpenMPI only).
   bool timestampOutput = false;
-  /// @brief Optional path to a machine/host file.
-  QString hostfile;
-  /// @brief Additional user-supplied raw launcher flags.
-  QString rawExtraFlags;
-  /// @brief Target executable path appended after launcher flags.
-  QString targetBinary;
 };
 
 /// @brief Stateless helper for MPI launcher dialect probing, thread-safe caching, and dialect-aware CLI flag synthesis.

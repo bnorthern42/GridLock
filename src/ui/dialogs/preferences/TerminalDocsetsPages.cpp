@@ -294,12 +294,27 @@ TerminalSettingsPage::TerminalSettingsPage(QWidget* parent)
     m_fontSizeBox->setToolTip(tr("Font size in points for the terminal."));
     form->addRow(tr("Font Size:"), m_fontSizeBox);
 
+    m_colorSchemeCombo = new QComboBox(this);
+    m_colorSchemeCombo->setObjectName(QStringLiteral("terminalColorSchemeCombo"));
+    m_colorSchemeCombo->addItem(tr("Match Active GridLock Theme (Automatic)"), QString());
+    for (const QString& preset : {QStringLiteral("DarkPastels"), QStringLiteral("Solarized"),
+                                  QStringLiteral("SolarizedLight"), QStringLiteral("Linux"),
+                                  QStringLiteral("BlackOnWhite"), QStringLiteral("GreenOnBlack")}) {
+        m_colorSchemeCombo->addItem(preset, preset);
+    }
+    m_colorSchemeCombo->setToolTip(
+        tr("Follow the active GridLock color theme and custom palette swatches automatically, or pin an explicit terminal color scheme."));
+    form->addRow(tr("Color Palette:"), m_colorSchemeCombo);
+
     loadFromSettings();
 }
 
 QString TerminalSettingsPage::shellPath() const { return m_shellPathEdit->text().trimmed(); }
 QString TerminalSettingsPage::fontFamily() const { return m_fontFamilyCombo->currentText(); }
 int TerminalSettingsPage::fontSize() const { return m_fontSizeBox->value(); }
+QString TerminalSettingsPage::colorSchemeOverride() const {
+    return m_colorSchemeCombo ? m_colorSchemeCombo->currentData().toString().trimmed() : QString();
+}
 
 void TerminalSettingsPage::setShellRestartNoticeVisible(bool visible) {
     if (m_shellRestartNoticeLabel) m_shellRestartNoticeLabel->setVisible(visible);
@@ -328,6 +343,15 @@ void TerminalSettingsPage::loadFromSettings() {
         m_fontFamilyCombo->setCurrentIndex(fIdx);
     }
     m_fontSizeBox->setValue(ts.fontSize);
+    if (m_colorSchemeCombo) {
+        const QString ov = ts.colorSchemeOverride.trimmed();
+        int cIdx = m_colorSchemeCombo->findData(ov);
+        if (cIdx < 0 && !ov.isEmpty()) {
+            m_colorSchemeCombo->addItem(ov, ov);
+            cIdx = m_colorSchemeCombo->count() - 1;
+        }
+        m_colorSchemeCombo->setCurrentIndex(cIdx >= 0 ? cIdx : 0);
+    }
 }
 
 }  // namespace gridlock::ui

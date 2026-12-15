@@ -32,6 +32,9 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
+#include <QCryptographicHash>
+#include <QPalette>
+#include <QSaveFile>
 #include <QScrollBar>
 #include <QSizePolicy>
 #include <QStandardPaths>
@@ -153,6 +156,13 @@ TerminalDockWidget::TerminalDockWidget(QWidget* parent, bool containerMode) : QW
     const auto ts = gridlock::core::ConfigManager::instance().terminalSettings();
     m_activeFont = resolveMonospaceFont(ts.fontFamily, ts.fontSize);
     m_shellProgram = resolveShellExecutable(ts.shellPath);
+    m_explicitColorScheme = ts.colorSchemeOverride.trimmed();
+    connect(&gridlock::core::managers::ThemeManager::instance(),
+            &gridlock::core::managers::ThemeManager::themeChanged,
+            this, [this](const QString&) {
+                gridlock::core::managers::ThemeManager::syncOrDeferTheme(
+                    this, [this]() { reloadStyle(); });
+            });
 }
 
 TerminalDockWidget::TerminalDockWidget(const QString& title, QWidget* parent) : QWidget(parent) {
@@ -163,6 +173,13 @@ TerminalDockWidget::TerminalDockWidget(const QString& title, QWidget* parent) : 
     const auto ts = gridlock::core::ConfigManager::instance().terminalSettings();
     m_activeFont = resolveMonospaceFont(ts.fontFamily, ts.fontSize);
     m_shellProgram = resolveShellExecutable(ts.shellPath);
+    m_explicitColorScheme = ts.colorSchemeOverride.trimmed();
+    connect(&gridlock::core::managers::ThemeManager::instance(),
+            &gridlock::core::managers::ThemeManager::themeChanged,
+            this, [this](const QString&) {
+                gridlock::core::managers::ThemeManager::syncOrDeferTheme(
+                    this, [this]() { reloadStyle(); });
+            });
 
 #if defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6
     m_termWidget = new QTermWidget(0, this);
@@ -631,27 +648,7 @@ QFont TerminalDockWidget::activeTerminalFont() const {
 
 QFont TerminalDockWidget::terminalFont() const { return !m_requestedFont.family().isEmpty() ? m_requestedFont : activeTerminalFont(); }
 
-void TerminalDockWidget::setColorScheme(const QString& scheme) {
-    m_colorScheme = scheme;
-#if defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6
-    if (m_termWidget) m_termWidget->setColorScheme(scheme);
-#else
-    if (m_fallbackView) {
-        const auto pal = gridlock::core::managers::ThemeManager::paletteForTheme(
-            gridlock::core::managers::ThemeManager::instance().activeThemeId());
-        m_fallbackView->setStyleSheet(QStringLiteral(
-            "QPlainTextEdit#fallbackTerminalView { background-color: %1; color: %2; border: none; padding: 4px; }")
-                                          .arg(pal.canvasHex, pal.textHex));
-    }
-#endif
-}
 
-QString TerminalDockWidget::colorScheme() const { return m_colorScheme; }
-
-void TerminalDockWidget::reloadStyle() {
-    const auto pal = gridlock::core::managers::ThemeManager::activePalette();
-    setColorScheme(pal.isDark ? QStringLiteral("DarkPastels") : QStringLiteral("BlackOnWhite"));
-}
 
 void TerminalDockWidget::setScrollbackLines(int lines) {
     m_scrollbackLines = lines;

@@ -51,14 +51,14 @@ struct GompIcvState {
 struct GompTeamStateRecord {
     uint64_t teamAddress = 0;
     uint64_t prevTeamAddress = 0;
-    uint32_t nthreads = 0;
-    uint32_t level = 1;
-    uint32_t activeLevel = 1;
     uint64_t fnAddress = 0;
     QString fnName;
     QString sourceLocation;
-    bool hasIcvOverride = false;
     GompIcvState icv;
+    uint32_t nthreads = 0;
+    uint32_t level = 1;
+    uint32_t activeLevel = 1;
+    bool hasIcvOverride = false;
 };
 
 /// @brief Parsed GCC `libgomp` `struct gomp_task` descriptor (`gomp_task*` + `parent` + `icv`).
@@ -66,29 +66,29 @@ struct GompTaskRecord {
     uint64_t taskAddress = 0;
     uint64_t parentTaskAddress = 0;
     uint64_t teamAddress = 0;
-    int ompThreadNum = -1;
     QString kind;
     QString label;
-    bool hasIcv = false;
     GompIcvState icv;
+    int ompThreadNum = -1;
+    bool hasIcv = false;
 };
 
 /// @brief Parsed GCC `libgomp` TLS `struct gomp_thread` (`gomp_tls_data`) descriptor.
 struct GompThreadRecord {
-    int debuggerThreadId = 0;
     qint64 osTid = 0;
     uint64_t teamAddress = 0;
     uint64_t prevTeamAddress = 0;
-    int teamIdNum = 0;
-    int level = 1;
-    int activeLevel = 1;
     uint64_t fnAddress = 0;
     uint64_t dataAddress = 0;
     uint64_t taskAddress = 0;
-    int placeIndex = -1;
     QVector<StackFrameEntry> frames;
-    bool hasIcv = false;
     GompIcvState icv;
+    int debuggerThreadId = 0;
+    int teamIdNum = 0;
+    int level = 1;
+    int activeLevel = 1;
+    int placeIndex = -1;
+    bool hasIcv = false;
 };
 
 /// @brief Aggregated GCC `libgomp` DWARF/symbol probe payload converted into an `OmpdSnapshot`.

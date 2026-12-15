@@ -8,6 +8,7 @@
 #include "TextLayoutCache.hpp"
 #include "core/editor/BufferEngine.hpp"
 #include "core/editor/StickyScopeResolver.hpp"
+#include "core/lsp/LspSemanticTokenTypes.hpp"
 
 #include <QAbstractScrollArea>
 #include <QColor>
@@ -18,9 +19,36 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
 
 namespace gridlock::ui::editor {
+
+/** @brief Classification for virtual inline LSP inlay pills (`Type = 1`, `Parameter = 2`). */
+enum class InlayHintKind : uint8_t {
+  Unspecified = 0,
+  Type = 1,
+  Parameter = 2,
+};
+
+/**
+ * @struct EditorInlayHint
+ * @brief Non-destructive virtual inline annotation rendered at `(line, byte_column)` without mutating `PieceTable`.
+ */
+struct EditorInlayHint {
+  QString label;
+  QString tooltip;
+  size_t line = 0;         ///< 0-based buffer line index.
+  size_t byte_column = 0;  ///< 0-based UTF-8 byte offset within `line`.
+  InlayHintKind kind = InlayHintKind::Unspecified;
+  bool padding_left = false;
+  bool padding_right = false;
+
+  bool operator==(const EditorInlayHint&) const noexcept = default;
+};
 
 /** @brief Caret visual shape painted by `EditorViewport` (`Bar` for Insert/standard, `Block` for Vim Normal/Visual). */
 enum class EditorCursorStyle : uint8_t {
@@ -48,6 +76,11 @@ struct EditorViewportPalette {
   QColor virt_error_fg;
   QColor virt_warning_fg;
   QColor virt_info_fg;
+  QColor inlay_type_bg;
+  QColor inlay_type_fg;
+  QColor inlay_param_bg;
+  QColor inlay_param_fg;
+  QColor inlay_border;
 };
 
 /**
@@ -98,6 +131,84 @@ class EditorViewport : public QAbstractScrollArea {
   /** @brief Computes the viewport-local caret rectangle for `byte_offset`. */
   [[nodiscard]] QRect byte_to_cursor_rect(size_t byte_offset) const;
 
+  /** @brief Maps a 0-based UTF-8 `byte_col` on `line` to its document-space visual X coordinate (accounting for inlay pills). */
+  [[nodiscard]] qreal byte_to_visual_x(size_t line, size_t byte_col) const;
+
+  /** @brief Maps a document-space visual X coordinate `doc_x` on `line` back to a 0-based UTF-8 byte column. */
+  [[nodiscard]] size_t visual_x_to_byte(size_t line, qreal doc_x) const;
+
+  /** @brief Returns total document-space visual width of `line` (natural text width plus active inlay pills). */
+  [[nodiscard]] qreal line_visual_width(size_t line) const;
+
+  /// @name Non-destructive LSP Inlay Hints
+  /// @{
+
+  /** @brief Enables or disables rendering of virtual LSP inlay-hint pills. */
+  void set_inlay_hints_enabled(bool enabled);
+  [[nodiscard]] bool inlay_hints_enabled() const noexcept { return m_inlayHintsEnabled; }
+
+  /** @brief Temporarily suppresses inlay hints while ZEN mode is active (when configured). */
+  void set_inlay_hints_zen_suppressed(bool suppressed);
+  [[nodiscard]] bool inlay_hints_zen_suppressed() const noexcept { return m_inlayZenSuppressed; }
+
+  /** @brief Replaces all virtual inlay hints in `[start_line, end_line]` with `hints`. */
+  void set_inlay_hints_for_range(size_t start_line,
+                                 size_t end_line,
+                                 const std::vector<EditorInlayHint>& hints);
+
+  /** @brief Replaces the entire viewport inlay-hint set with `hints`. */
+  void set_inlay_hints(const std::vector<EditorInlayHint>& hints);
+
+  /** @brief Clears all cached virtual inlay hints. */
+  void clear_inlay_hints();
+
+  /** @brief Updates 0-based lines where active debugger variable lenses suppress overlapping inlay pills. */
+  void set_inlay_suppressed_lines(std::unordered_set<size_t> lines);
+
+  /** @brief Returns active (unsuppressed) inlay hints on 0-based `line`, or empty if disabled/suppressed. */
+  [[nodiscard]] std::vector<EditorInlayHint> effective_inlay_hints_for_line(size_t line) const;
+
+  /** @brief Returns the tooltip of an inlay pill under viewport-local position `vp_pos`, or empty string. */
+  [[nodiscard]] QString inlay_hint_tooltip_at(QPoint vp_pos) const;
+
+  /// @}
+
+  /// @name LSP Semantic Token Modifiers & Inactive Preprocessor Dimming
+  /// @{
+
+  /** @brief Enables or disables LSP semantic token modifier styling and inactive `#if 0` / `#ifdef` dimming. */
+  void set_semantic_highlighting_enabled(bool enabled);
+  [[nodiscard]] bool semantic_highlighting_enabled() const noexcept { return m_semanticHighlightingEnabled; }
+
+  /** @brief Applies decoded LSP semantic tokens (full document or scoped `[range_start_line, range_end_line]`). */
+  void apply_semantic_tokens(const QVector<core::LspSemanticToken>& tokens,
+                             bool is_range = false,
+                             size_t range_start_line = 0,
+                             size_t range_end_line = 0);
+
+  /** @brief Clears all cached LSP semantic token overlays. */
+  void clear_semantic_tokens();
+
+  /** @brief Replaces the 0-based inactive preprocessor line set (`~45%` alpha foreground dimming). */
+  void set_inactive_lines(std::unordered_set<size_t> lines);
+
+  /** @brief Replaces inactive preprocessor lines from `clangd` `textDocument/inactiveRegions` ranges. */
+  void set_inactive_ranges(const QVector<core::LspRange>& ranges);
+
+  /** @brief Clears all inactive preprocessor line dimming ranges. */
+  void clear_inactive_lines();
+
+  /** @brief Returns true if 0-based `line` is currently dimmed as an inactive preprocessor region. */
+  [[nodiscard]] bool is_line_inactive(size_t line) const noexcept {
+    return m_layoutCache.is_line_inactive_effective(line);
+  }
+
+  /** @brief Builds the theme-polarity-aware `QTextCharFormat` overlay for `token`. */
+  [[nodiscard]] QTextCharFormat build_semantic_token_format(
+      const core::LspSemanticToken& token) const;
+
+  /// @}
+
   /** @brief Scrolls pixel scrollbars minimally so the primary caret is fully visible in `viewport()`. */
   void ensure_primary_caret_visible();
 
@@ -115,18 +226,32 @@ class EditorViewport : public QAbstractScrollArea {
                                                  bool* is_virtual_out = nullptr,
                                                  size_t* virt_line_index_out = nullptr) const;
 
-  /** @brief Total visual rows (`line_count() + total_virtual_lines()`). */
+  /** @brief Total visual rows (`line_count() - hidden_fold_lines + visible_virtual_lines()`). */
   [[nodiscard]] size_t total_visual_rows() const noexcept;
 
-  /** @brief Recomputes scrollbars and repaints after external anchor or `virt_lines` updates. */
+  /** @brief Recomputes scrollbars and repaints after external anchor, fold, or `virt_lines` updates. */
   void refresh_virtual_layout();
+
+  /** @brief Jumps to 0-based `(zero_based_line, byte_col)`, unfolding any collapsed fold hiding `zero_based_line`. */
+  void jump_to_line(size_t zero_based_line, size_t byte_col = 0);
+
+  /** @brief Returns the inline `... (N lines)` summary badge text for a collapsed header `zero_based_line` (empty if expanded). */
+  [[nodiscard]] QString collapsed_fold_badge_text(size_t zero_based_line) const;
+
+  /** @brief Returns the horizontal advance (including padding/gap) of the inline collapsed fold badge on `zero_based_line` (`0.0` if expanded). */
+  [[nodiscard]] qreal collapsed_fold_badge_width(size_t zero_based_line) const;
 
   /** @brief Exposes the underlying `TextLayoutCache` for syntax/diagnostic format attachment and tests. */
   [[nodiscard]] TextLayoutCache& layout_cache() noexcept { return m_layoutCache; }
   [[nodiscard]] const TextLayoutCache& layout_cache() const noexcept { return m_layoutCache; }
 
   /** @brief Reserves `width_px` on the left side of the scroll area for an attached `EditorGutter`. */
-  void set_left_gutter_margin(int width_px) { setViewportMargins(width_px > 0 ? width_px : 0, 0, 0, 0); }
+  void set_left_gutter_margin(int width_px) {
+    const int target = width_px > 0 ? width_px : 0;
+    if (viewportMargins().left() != target) {
+      setViewportMargins(target, 0, 0, 0);
+    }
+  }
 
   /** @brief Returns top and left document padding in pixels so attached gutters/overlays align. */
   [[nodiscard]] qreal top_padding_px() const noexcept { return m_topPaddingPx; }
@@ -177,6 +302,7 @@ class EditorViewport : public QAbstractScrollArea {
   void stickyHeaderClicked(size_t zero_based_line);
 
  protected:
+  bool viewportEvent(QEvent* event) override;
   void paintEvent(QPaintEvent* event) override;
   void mousePressEvent(QMouseEvent* event) override;
   void scrollContentsBy(int dx, int dy) override;
@@ -192,6 +318,29 @@ class EditorViewport : public QAbstractScrollArea {
   void repaint_carets();
   void refresh_sticky_headers();
   void paint_sticky_headers(QPainter& painter);
+  void reapply_cached_semantic_tokens();
+  void shift_semantic_tokens_for_change(const core::editor::BufferChangeEvent& event);
+
+  struct PositionedInlayPill {
+    QString label;
+    QString tooltip;
+    size_t anchor_byte_col = 0;
+    qreal raw_anchor_x = 0.0;
+    qreal visual_start_x = 0.0;
+    qreal pill_draw_x = 0.0;
+    qreal pill_width = 0.0;
+    qreal total_advance = 0.0;
+    InlayHintKind kind = InlayHintKind::Unspecified;
+  };
+
+  [[nodiscard]] QFont inlay_pill_font() const;
+  [[nodiscard]] std::vector<PositionedInlayPill> compute_line_inlay_pills(size_t line) const;
+  [[nodiscard]] qreal paint_line_with_inlay_hints(QPainter& painter,
+                                                  size_t line,
+                                                  QTextLayout& layout,
+                                                  qreal base_x_vp,
+                                                  qreal y_top_vp,
+                                                  qreal line_h) const;
 
   core::editor::BufferEngine* m_buffer = nullptr;
   core::editor::BufferEngine::ChangeListenerId m_listenerId = 0;
@@ -221,6 +370,12 @@ class EditorViewport : public QAbstractScrollArea {
   qreal m_bottomPaddingPx = 12.0;
   mutable qreal m_maxKnownWidthPx = 0.0;
   OverlayPainter m_overlayPainter;
+  std::unordered_map<size_t, std::vector<EditorInlayHint>> m_inlayHintsByLine;
+  std::unordered_set<size_t> m_inlaySuppressedLines;
+  std::unordered_map<size_t, std::vector<core::LspSemanticToken>> m_semanticTokensByLine;
+  bool m_inlayHintsEnabled = true;
+  bool m_inlayZenSuppressed = false;
+  bool m_semanticHighlightingEnabled = true;
 };
 
 }  // namespace gridlock::ui::editor

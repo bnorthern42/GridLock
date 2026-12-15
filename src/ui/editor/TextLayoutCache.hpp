@@ -8,14 +8,17 @@
 #include "core/editor/BufferEngine.hpp"
 #include "core/editor/EditorTypes.hpp"
 
+#include <QColor>
 #include <QFont>
 #include <QList>
+#include <QTextCharFormat>
 #include <QTextLayout>
 
 #include <cstddef>
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace gridlock::ui::editor {
 
@@ -63,9 +66,36 @@ class TextLayoutCache {
   /** @brief Applies selective line invalidation for every delta in `event.deltas`. */
   void invalidate_for_change(const core::editor::BufferChangeEvent& event);
 
-  /** @brief Attaches `QTextLayout::FormatRange` spans to `line` without reallocating other lines. */
+  /** @brief Attaches base syntax `QTextLayout::FormatRange` spans to `line` without reallocating other lines. */
   void set_line_formats(size_t line, QList<QTextLayout::FormatRange> formats);
   [[nodiscard]] QList<QTextLayout::FormatRange> line_formats(size_t line) const;
+
+  /** @brief Layers LSP semantic token `FormatRange` spans on top of `line`'s base syntax formats. */
+  void set_line_semantic_formats(size_t line, QList<QTextLayout::FormatRange> formats);
+  [[nodiscard]] QList<QTextLayout::FormatRange> line_semantic_formats(size_t line) const;
+  void clear_all_semantic_formats();
+  void clear_semantic_formats_in_range(size_t first_line, size_t last_line);
+
+  /** @brief Configures 0-based inactive preprocessor lines (`#if 0` / disabled `#ifdef`) for `~45%` alpha dimming. */
+  void set_inactive_lines(std::unordered_set<size_t> inactive_lines);
+  [[nodiscard]] const std::unordered_set<size_t>& inactive_lines() const noexcept { return m_inactiveLines; }
+  [[nodiscard]] bool is_line_inactive_effective(size_t line) const noexcept {
+    return m_semanticOverlaysEnabled && m_inactiveLines.contains(line);
+  }
+
+  /** @brief Enables or disables LSP semantic token format overlays and inactive preprocessor dimming. */
+  void set_semantic_overlays_enabled(bool enabled);
+  [[nodiscard]] bool semantic_overlays_enabled() const noexcept { return m_semanticOverlaysEnabled; }
+
+  /** @brief Sets the default unformatted text foreground and inactive dimming alpha (`0..255`, default `115` ~45%). */
+  void set_default_foreground(const QColor& fg, int inactive_alpha = 115);
+  [[nodiscard]] int inactive_alpha() const noexcept { return m_inactiveAlpha; }
+
+  /** @brief Returns the composed (base + semantic + inactive dimming) `FormatRange` list applied to `QTextLayout`. */
+  [[nodiscard]] QList<QTextLayout::FormatRange> effective_line_formats(size_t line) const;
+
+  /** @brief Merges all `effective_line_formats(line)` covering 0-based `utf16_offset` in Qt `QTextLayout` order. */
+  [[nodiscard]] QTextCharFormat resolved_char_format_at(size_t line, int utf16_offset) const;
 
   /** @brief Returns true if `line` currently holds a valid shaped `QTextLayout` in the cache. */
   [[nodiscard]] bool is_line_cached(size_t line) const noexcept;
@@ -85,22 +115,32 @@ class TextLayoutCache {
  private:
   struct CachedLine {
     std::string utf8_text;
-    bool ascii_only = true;
     QList<QTextLayout::FormatRange> formats;
+    QList<QTextLayout::FormatRange> semantic_formats;
     std::shared_ptr<QTextLayout> layout;
+    bool ascii_only = true;
   };
 
   CachedLine& ensure_line(size_t line);
-  void rebuild_line_layout(CachedLine& entry);
+  void rebuild_line_layout(size_t line, CachedLine& entry);
+  [[nodiscard]] QList<QTextLayout::FormatRange> compose_formats(size_t line,
+                                                                const CachedLine& entry,
+                                                                qsizetype utf16_len) const;
+  void apply_composed_formats_if_shaped(size_t line, CachedLine& entry);
+  void refresh_all_shaped_formats();
   void refresh_metrics();
 
   const core::editor::BufferEngine* m_buffer = nullptr;
   QFont m_font;
+  QColor m_defaultForeground = {0xDC, 0xE2, 0xF0};
   size_t m_tabWidth = 4;
   qreal m_lineHeight = 16.0;
   qreal m_spaceAdvance = 8.0;
   qreal m_maxCachedWidth = 0.0;
   std::unordered_map<size_t, CachedLine> m_entries;
+  std::unordered_set<size_t> m_inactiveLines;
+  int m_inactiveAlpha = 115;
+  bool m_semanticOverlaysEnabled = true;
 };
 
 }  // namespace gridlock::ui::editor

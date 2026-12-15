@@ -10,6 +10,7 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 
 #include <QHash>
 #include <QList>
@@ -22,6 +23,7 @@
 #include <QTabWidget>
 #include <QWidget>
 
+#include "../core/editor/CursorJumpHistory.hpp"
 #include "../core/plugins/PluginHostBridge.hpp"
 
 class QMenu;
@@ -57,7 +59,7 @@ public:
     explicit EditorTabManager(QWidget* parent = nullptr);
 
     /** @brief Virtual destructor. */
-    ~EditorTabManager() override = default;
+    ~EditorTabManager() override;
 
     /**
      * @brief Opens a source file in a new primary tab or activates its existing primary tab.
@@ -149,7 +151,7 @@ public:
     int saveAllModifiedTabs();
 
     /** @brief Toggles the active editor tab between corresponding C/C++ header and source files. */
-    bool switchHeaderSource();
+    bool switchHeaderSource(std::optional<Qt::Orientation> splitOrientation = std::nullopt);
 
     /** @brief Opens or activates @p filePath and places the cursor at `(oneBasedLine, zeroBasedColumn)`. */
     SourceCodeView* navigateToLocation(const QString& filePath, int oneBasedLine, int zeroBasedColumn = 0);
@@ -162,6 +164,13 @@ public:
 
     /** @brief Convenience alias for closeSplit(). */
     void closeSplitEditor() { closeSplit(); }
+
+    /** @brief Records the current cursor location into the cross-file jump list. */
+    void recordCurrentCursorJump();
+    /** @brief Navigates backward (`Ctrl+O`) in the cross-file jump list. */
+    bool jumpBack();
+    /** @brief Navigates forward (`Ctrl+I`) in the cross-file jump list. */
+    bool jumpForward();
 
     /**
      * @brief Moves the tab at @p tabIndex in @p sourceTabs directly into the opposite split QTabWidget
@@ -334,8 +343,19 @@ signals:
     /// Emitted when cross-file Go-to-Definition opens or switches to a target file and line.
     void definitionJumpRequested(const QString& filePath, int oneBasedLine, int zeroBasedColumn);
 
+    /// Emitted when the user invokes LSP Call Hierarchy at cursor.
+    void callHierarchyRequested(const QString& filePath, const QString& sourceText, int zeroBasedLine,
+                                int zeroBasedColumn);
+
+    /// Emitted when the user invokes LSP Type Hierarchy at cursor.
+    void typeHierarchyRequested(const QString& filePath, const QString& sourceText, int zeroBasedLine,
+                                int zeroBasedColumn);
+
     /// Emitted whenever a new SourceCodeView tab or split view is instantiated and wired.
     void sourceViewCreated(SourceCodeView* view);
+
+    /// Emitted when the last open view for `filePath` is closed.
+    void fileClosed(const QString& filePath);
 
     /// Emitted when the user requests opening Disassembly Split alongside the editor in a specific orientation.
     void disassemblySplitRequested(Qt::Orientation orientation);
@@ -423,10 +443,12 @@ private:
     bool m_lastBreadcrumbValid = false;
     QTabWidget* m_primaryTabWidget = nullptr;
     QTabWidget* m_secondaryTabWidget = nullptr;
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
     bool m_splitActive = false;
     SplitPane m_focusedPane = SplitPane::Primary;
     Qt::Orientation m_splitOrientation = Qt::Horizontal;
     int m_activeFocusRank = 0;
+    core::editor::CursorJumpHistory m_jumpHistory;
 };
 
 }  // namespace gridlock::ui

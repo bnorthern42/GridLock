@@ -126,7 +126,7 @@ Point-to-point messages match strictly on the 4-tuple **`(Communicator, Source R
 | **Synchronous** | `MPI_Ssend` | `MPI_Issend` | Always performs a handshake: completes only after the matching receive has started. Useful for exposing latent eager-buffer deadlocks during testing. |
 | **Buffered** | `MPI_Bsend` | `MPI_Ibsend` | Copies into user-attached buffer space (`MPI_Buffer_attach`); fails with `MPI_ERR_BUFFER` if insufficient space remains. |
 | **Ready** | `MPI_Rsend` | `MPI_Irsend` | Caller guarantees the matching receive is **already posted** before the send executes; undefined behavior otherwise. |
-| **Combined** | `MPI_Sendrecv` | — | Issues a send and a receive simultaneously (`MPI_Sendrecv_replace` reuses a single buffer), eliminating circular ring/shift deadlocks. |
+| **Combined** | `MPI_Sendrecv` | - | Issues a send and a receive simultaneously (`MPI_Sendrecv_replace` reuses a single buffer), eliminating circular ring/shift deadlocks. |
 
 ### Blocking Receive, Probing & Wildcards
 
@@ -271,7 +271,7 @@ void collect_variable_diagnostics(MPI_Comm world) {
 #### Derived Struct & Strided Vector Datatypes
 
 * **`MPI_Type_contiguous(count, oldtype, &newtype)`**: Contiguous fixed-size block.
-* **`MPI_Type_vector(count, blocklength, stride, oldtype, &newtype)`**: Non-contiguous column or strided slice (`count` blocks of `blocklength` elements separated by `stride` elements) — enables zero-copy column halo exchanges in row-major C/C++ 2D arrays!
+* **`MPI_Type_vector(count, blocklength, stride, oldtype, &newtype)`**: Non-contiguous column or strided slice (`count` blocks of `blocklength` elements separated by `stride` elements) - enables zero-copy column halo exchanges in row-major C/C++ 2D arrays!
 * **`MPI_Type_create_struct(count, blocklens, displs, types, &resized_type)`**: Always wrap structs used in arrays with **`MPI_Type_create_resized(raw_type, 0, sizeof(MyStruct), &final_type)`** so trailing compiler alignment padding is preserved across array elements, and call **`MPI_Type_commit(&final_type)`** before messaging:
 
 ```cpp
@@ -365,11 +365,11 @@ Never funnel multi-gigabyte checkpoints through Rank 0 over `MPI_Gather`! Use co
 
 | Function | Signature / Role |
 | :--- | :--- |
-| `MPI_File_open` | `(comm, path, MPI_MODE_CREATE \| MPI_MODE_WRONLY, MPI_INFO_NULL, &fh)` — collective open across `comm`. |
-| `MPI_File_set_view` | `(fh, disp, etype, filetype, "native", MPI_INFO_NULL)` — maps each rank's non-contiguous subarray (`MPI_Type_create_subarray`) onto the global file layout. |
-| `MPI_File_write_at_all` | `(fh, offset, buf, count, datatype, &status)` — collective explicit-offset write (enables two-phase collective buffering). |
-| `MPI_File_read_at_all` | `(fh, offset, buf, count, datatype, &status)` — collective explicit-offset read. |
-| `MPI_File_close` | `(&fh)` — flushes metadata and closes the shared file handle collectively. |
+| `MPI_File_open` | `(comm, path, MPI_MODE_CREATE \| MPI_MODE_WRONLY, MPI_INFO_NULL, &fh)` - collective open across `comm`. |
+| `MPI_File_set_view` | `(fh, disp, etype, filetype, "native", MPI_INFO_NULL)` - maps each rank's non-contiguous subarray (`MPI_Type_create_subarray`) onto the global file layout. |
+| `MPI_File_write_at_all` | `(fh, offset, buf, count, datatype, &status)` - collective explicit-offset write (enables two-phase collective buffering). |
+| `MPI_File_read_at_all` | `(fh, offset, buf, count, datatype, &status)` - collective explicit-offset read. |
+| `MPI_File_close` | `(&fh)` - flushes metadata and closes the shared file handle collectively. |
 
 ### Error Handlers & Human-Readable Diagnostics
 
@@ -425,14 +425,14 @@ if (rc != MPI_SUCCESS) {
 
 ## 9. Official Standards & Reference Links
 
-* [MPI Forum Official Standards (MPI-3.1, MPI-4.0, MPI-4.1 PDFs)](https://www.mpi-forum.org/docs/) — authoritative language-independent and C/Fortran specification.
-* [Open MPI Documentation & Man Pages](https://docs.open-mpi.org/) — MCA tuning parameters, `mpirun` affinity flags (`--map-by`, `--bind-to`), and UCX/OFI transports.
-* [MPICH User's Guide & API Man Pages](https://www.mpich.org/documentation/guides/) — Hydra process manager (`mpiexec.hydra`), CH4 netmods, and `MPIR` debugger interface.
-* [LLNL HPC MPI Tutorial](https://hpc-tutorials.llnl.gov/mpi/) — concise Lawrence Livermore National Laboratory reference with C and Fortran examples.
+* [MPI Forum Official Standards (MPI-3.1, MPI-4.0, MPI-4.1 PDFs)](https://www.mpi-forum.org/docs/) - authoritative language-independent and C/Fortran specification.
+* [Open MPI Documentation & Man Pages](https://docs.open-mpi.org/) - MCA tuning parameters, `mpirun` affinity flags (`--map-by`, `--bind-to`), and UCX/OFI transports.
+* [MPICH User's Guide & API Man Pages](https://www.mpich.org/documentation/guides/) - Hydra process manager (`mpiexec.hydra`), CH4 netmods, and `MPIR` debugger interface.
+* [LLNL HPC MPI Tutorial](https://hpc-tutorials.llnl.gov/mpi/) - concise Lawrence Livermore National Laboratory reference with C and Fortran examples.
 
 ---
 
 ## Video Tutorials & Walkthroughs
 
-* [Introduction to MPI - Part I (SHARCNET HPC)](https://www.youtube.com/watch?v=RoQJNx5npF4) — distributed-memory fundamentals, point-to-point messaging, and communicators.
-* [Introduction to Message Passing Interface (MPI) Lecture](https://www.youtube.com/watch?v=ekz3AGb4ebY) — rank execution model and collective communication walkthrough.
+* [Introduction to MPI - Part I (SHARCNET HPC)](https://www.youtube.com/watch?v=RoQJNx5npF4) - distributed-memory fundamentals, point-to-point messaging, and communicators.
+* [Introduction to Message Passing Interface (MPI) Lecture](https://www.youtube.com/watch?v=ekz3AGb4ebY) - rank execution model and collective communication walkthrough.

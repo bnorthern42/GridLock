@@ -10,6 +10,7 @@
 
 #include "ConfigManager.hpp"
 #include "ConfigTomlState.hpp"
+#include "../utils/GridlockLog.hpp"
 #include "../utils/SafeFileLoader.hpp"
 
 #include <exception>
@@ -785,6 +786,160 @@ void ConfigManager::clearRecentSessions() {
   saveGlobalConfig();
   QSettings ws(workstationSettingsPath(), QSettings::IniFormat); ws.remove(QStringLiteral("session/recent_sessions")); ws.sync();
   QSettings ds(debuggerSettingsPath(), QSettings::IniFormat); ds.remove(QStringLiteral("recentSessions")); ds.sync();
+}
+
+QString ConfigManager::terminalLogLevel() const {
+  QString raw;
+  const QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("logging/terminal_log_level"))) {
+    raw = s.value(QStringLiteral("logging/terminal_log_level"), QStringLiteral("warn")).toString();
+  } else if (const auto* tbl = m_tomlState->config["logging"].as_table()) {
+    if (const auto* v = tbl->get("terminal_log_level"); v && v->is_string()) {
+      raw = QString::fromStdString(v->as_string()->get());
+    }
+  }
+  const auto parsed = log::parseLogLevel(raw).value_or(log::LogLevel::Warn);
+  return log::logLevelToString(parsed);
+}
+
+namespace {
+bool readEditorBoolPref(const toml::table& root, const QString& iniPath,
+                        const QString& iniKey, std::string_view tomlKey, bool defVal) {
+  const QSettings s(iniPath, QSettings::IniFormat);
+  if (s.contains(iniKey)) return s.value(iniKey, defVal).toBool();
+  if (const auto* ed = root["editor"].as_table()) {
+    if (const auto* v = ed->get(tomlKey); v && v->is_boolean()) return v->as_boolean()->get();
+  }
+  return defVal;
+}
+}  // namespace
+
+bool ConfigManager::formatOnSaveEnabled() const {
+  return readEditorBoolPref(m_tomlState->config, debuggerSettingsPath(),
+                            QStringLiteral("editor/format_on_save"), "format_on_save", false);
+}
+
+void ConfigManager::setFormatOnSaveEnabled(bool enabled) {
+  toml::table edTbl;
+  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
+  edTbl.insert_or_assign("format_on_save", enabled);
+  m_tomlState->config.insert_or_assign("editor", edTbl);
+  saveGlobalConfig();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("editor/format_on_save"), enabled);
+  s.sync();
+  m_cachedDebuggerIniMtimeMs = -2;
+}
+
+bool ConfigManager::showGitBlameGutter() const {
+  return readEditorBoolPref(m_tomlState->config, debuggerSettingsPath(),
+                            QStringLiteral("editor/show_git_blame_gutter"), "show_git_blame_gutter", false);
+}
+
+void ConfigManager::setShowGitBlameGutter(bool enabled) {
+  toml::table edTbl;
+  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
+  edTbl.insert_or_assign("show_git_blame_gutter", enabled);
+  m_tomlState->config.insert_or_assign("editor", edTbl);
+  saveGlobalConfig();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("editor/show_git_blame_gutter"), enabled);
+  s.sync();
+  m_cachedDebuggerIniMtimeMs = -2;
+  const auto snap = m_gitBlameGutterListeners;
+  for (const auto& [ctx, cb] : snap) {
+    if (ctx && cb) cb(enabled);
+  }
+}
+
+QString ConfigManager::leaderKeyNotation() const {
+  const QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("editor/leader_key"))) {
+    const QString v = s.value(QStringLiteral("editor/leader_key"), QStringLiteral("Space")).toString().trimmed();
+    return v.isEmpty() ? QStringLiteral("Space") : v;
+  }
+  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (const auto* v = ed->get("leader_key"); v && v->is_string()) {
+      const QString str = QString::fromStdString(v->as_string()->get()).trimmed();
+      if (!str.isEmpty()) return str;
+    }
+  }
+  return QStringLiteral("Space");
+}
+
+void ConfigManager::setLeaderKeyNotation(const QString& notation) {
+  const QString clean = notation.trimmed().isEmpty() ? QStringLiteral("Space") : notation.trimmed();
+  toml::table edTbl;
+  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
+  edTbl.insert_or_assign("leader_key", clean.toStdString());
+  m_tomlState->config.insert_or_assign("editor", edTbl);
+  saveGlobalConfig();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("editor/leader_key"), clean);
+  s.sync();
+  m_cachedDebuggerIniMtimeMs = -2;
+}
+
+int ConfigManager::whatKeyDelayMs() const {
+  const QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("editor/what_key_delay_ms"))) {
+    return std::clamp(s.value(QStringLiteral("editor/what_key_delay_ms"), 350).toInt(), 50, 3000);
+  }
+  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (const auto* v = ed->get("what_key_delay_ms"); v && v->is_integer()) {
+      return std::clamp(static_cast<int>(v->as_integer()->get()), 50, 3000);
+    }
+  }
+  return 350;
+}
+
+void ConfigManager::setWhatKeyDelayMs(int delayMs) {
+  const int clamped = std::clamp(delayMs, 50, 3000);
+  toml::table edTbl;
+  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
+  edTbl.insert_or_assign("what_key_delay_ms", static_cast<int64_t>(clamped));
+  m_tomlState->config.insert_or_assign("editor", edTbl);
+  saveGlobalConfig();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("editor/what_key_delay_ms"), clamped);
+  s.sync();
+  m_cachedDebuggerIniMtimeMs = -2;
+}
+
+bool ConfigManager::showCompletionPreviewDrawer() const {
+  return readEditorBoolPref(m_tomlState->config, debuggerSettingsPath(),
+                            QStringLiteral("editor/completion_preview_drawer"), "completion_preview_drawer", true);
+}
+
+void ConfigManager::setShowCompletionPreviewDrawer(bool enabled) {
+  toml::table edTbl;
+  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
+  edTbl.insert_or_assign("completion_preview_drawer", enabled);
+  m_tomlState->config.insert_or_assign("editor", edTbl);
+  saveGlobalConfig();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("editor/completion_preview_drawer"), enabled);
+  s.sync();
+  m_cachedDebuggerIniMtimeMs = -2;
+}
+
+void ConfigManager::setTerminalLogLevel(const QString& level) {
+  const auto parsed = log::parseLogLevel(level).value_or(log::LogLevel::Warn);
+  const QString norm = log::logLevelToString(parsed);
+
+  toml::table logTbl;
+  if (const auto* ex = m_tomlState->config["logging"].as_table()) logTbl = *ex;
+  logTbl.insert_or_assign("terminal_log_level", norm.toStdString());
+  m_tomlState->config.insert_or_assign("logging", logTbl);
+  saveGlobalConfig();
+
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("logging/terminal_log_level"), norm);
+  s.sync();
+
+  if (!log::hasRuntimeLogLevelOverride()) {
+    log::setLogLevel(parsed);
+  }
 }
 
 }  // namespace gridlock::core

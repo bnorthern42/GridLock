@@ -24,16 +24,16 @@ namespace gridlock::core {
 
 /// @brief Describes a stopped MPI rank stalled inside a blocking point-to-point or collective MPI call.
 struct DeadlockInfo {
-  /// @brief Zero-based MPI rank index.
-  int rankId = 0;
   /// @brief Blocking MPI or PMPI routine name (`MPI_Recv`, `MPI_Bcast`, etc.).
   QString blockedFunction;
   /// @brief Source file path of the outermost user caller frame.
   QString file;
-  /// @brief 1-based source line number of the outermost user caller frame.
-  int line = 0;
   /// @brief Human-readable wait-cycle or collective divergence diagnostic summary.
   QString reason;
+  /// @brief Zero-based MPI rank index.
+  int rankId = 0;
+  /// @brief 1-based source line number of the outermost user caller frame.
+  int line = 0;
   /// @brief True when paused ranks diverged across incompatible collective primitives.
   bool isCollectiveMismatch = false;
 };

@@ -9,10 +9,12 @@
 
 #pragma once
 
+#include <QColor>
 #include <QElapsedTimer>
 #include <QFont>
 #include <QString>
 #include <QStringList>
+#include <QVector>
 #include <QWidget>
 
 class QMenu;
@@ -81,9 +83,26 @@ public:
     virtual QString colorScheme() const;
 
     /**
-     * @brief Re-applies active ThemeManager palette colors and scheme to the terminal.
+     * @brief Sets an explicit terminal color scheme override (pass empty or `"auto"` to follow `ThemeManager`).
+     */
+    virtual void setColorSchemeOverride(const QString& schemeOverride);
+    [[nodiscard]] virtual QString colorSchemeOverride() const { return m_explicitColorScheme; }
+
+    /**
+     * @brief Re-applies active ThemeManager palette colors (background, foreground, cursor, selection, 16-color ANSI) to the terminal.
      */
     Q_INVOKABLE virtual void reloadStyle();
+
+    /** @brief Active terminal background color synced with `ThemeManager` (or explicit scheme override). */
+    [[nodiscard]] virtual QColor activeBackgroundColor() const { return m_activeBgColor; }
+    /** @brief Active terminal foreground text color synced with `ThemeManager`. */
+    [[nodiscard]] virtual QColor activeForegroundColor() const { return m_activeFgColor; }
+    /** @brief Active terminal cursor color synced with `ThemeManager`. */
+    [[nodiscard]] virtual QColor activeCursorColor() const { return m_activeCursorColor; }
+    /** @brief Active terminal selection background color synced with `ThemeManager`. */
+    [[nodiscard]] virtual QColor activeSelectionBackgroundColor() const { return m_activeSelectionBgColor; }
+    /** @brief Active 16-color ANSI palette (`0..7` normal, `8..15` intense) synced with `ThemeManager`. */
+    [[nodiscard]] virtual QVector<QColor> activeAnsiPalette() const { return m_activeAnsiColors; }
 
     /**
      * @brief Configures maximum scrollback buffer history size in lines.
@@ -223,6 +242,12 @@ private:
     QFont m_requestedFont;                 ///< User-configured terminal font setting.
     QFont m_activeFont;                    ///< Active validated monospace font.
     QString m_colorScheme;                 ///< Active color scheme name.
+    QString m_explicitColorScheme;         ///< Non-empty when pinned to an explicit terminal color scheme override.
+    QColor m_activeBgColor;                ///< Active terminal canvas background color.
+    QColor m_activeFgColor;                ///< Active terminal primary text foreground color.
+    QColor m_activeCursorColor;            ///< Active terminal cursor highlight color.
+    QColor m_activeSelectionBgColor;       ///< Active terminal selection fill color.
+    QVector<QColor> m_activeAnsiColors;    ///< Active 16-entry ANSI terminal color table.
     QStringList m_environment;             ///< Shell process environment array.
     QString m_lastSentCommand;             ///< Most recent shell command sent via sendCommand().
     QString m_lastPastedText;              ///< Most recent clipboard payload pasted into the terminal.

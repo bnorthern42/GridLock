@@ -189,8 +189,8 @@ void GdbRankCoordinator::setBreakpoint(const QString& file, int line, const QStr
       }
     }
   }
-  m_pendingBreakpoints.push_back({file, line, condition.trimmed(), rankFilter, extra.ignoreCount, extra.logMessage,
-                                  extra.enabled, extra.temporary, extra.commands, tempRanks, QString(), true});
+  m_pendingBreakpoints.push_back({file, condition.trimmed(), extra.logMessage, extra.commands, tempRanks, QString(),
+                                  line, rankFilter, extra.ignoreCount, extra.enabled, extra.temporary, true});
   const QString locFull = QString("%1:%2").arg(file).arg(line);
   const QString locBase = QString("%1:%2").arg(QFileInfo(file).fileName()).arg(line);
   core::BreakInsertFlags insertFlags = core::BreakInsertFlag::None;

@@ -5,6 +5,7 @@
  */
 
 #include "EditorTabManager.hpp"
+#include "../services/editor/HeaderSourceSwitcher.hpp"
 
 #include <algorithm>
 
@@ -20,7 +21,9 @@
 
 #include "../core/lsp/ClangdLspClient.hpp"
 #include "../core/lsp/FortlsLspClient.hpp"
+#include "../core/lsp/WorkspaceEditApplier.hpp"
 #include "../core/managers/ConfigManager.hpp"
+#include "../core/managers/ThemeManager.hpp"
 #include "../core/utils/SafeFileLoader.hpp"
 #include "../core/utils/SourcePathMapper.hpp"
 #include "views/editor/CsvTablePreviewWidget.hpp"
@@ -99,6 +102,7 @@ EditorTabManager::EditorTabManager(QWidget* parent)
             setFocusedPaneInternal(SplitPane::Primary, false);
         }
         if (auto* view = qobject_cast<SourceCodeView*>(m_primaryTabWidget->widget(idx))) {
+            core::WorkspaceEditApplier::registerOpenBuffer(view->currentFile(), &view->bufferEngine());
             view->refreshGitDiffGutter();
         }
         emit currentChanged(idx);
@@ -109,6 +113,7 @@ EditorTabManager::EditorTabManager(QWidget* parent)
             setFocusedPaneInternal(SplitPane::Secondary, false);
         }
         if (auto* view = qobject_cast<SourceCodeView*>(m_secondaryTabWidget->widget(idx))) {
+            core::WorkspaceEditApplier::registerOpenBuffer(view->currentFile(), &view->bufferEngine());
             view->refreshGitDiffGutter();
         }
         emit currentChanged(currentIndex());
@@ -143,6 +148,13 @@ EditorTabManager::EditorTabManager(QWidget* parent)
     refreshBreadcrumbBar();
 }
 
+EditorTabManager::~EditorTabManager() {
+    *m_alive = false;
+    for (const auto& c : m_pluginBridgeConns) QObject::disconnect(c);
+    m_pluginBridgeConns.clear();
+    m_recoveryTimers.clear();
+}
+
 void EditorTabManager::syncPrimaryOpenFilesMap() {
     m_openFiles.clear();
     if (!m_primaryTabWidget) return;
@@ -161,11 +173,16 @@ void EditorTabManager::updateTabTitleForView(SourceCodeView* view) {
     const bool modified = view->isModified();
     const QString base = tabBaseTitleForWidget(view);
     const QString label = modified ? (QStringLiteral("● ") + base) : base;
+    const QIcon dirtyIcon = modified
+                                ? core::ThemeManager::iconForRole(
+                                      u"tab_dirty", QColor(core::ThemeManager::activePalette().accentHex))
+                                : QIcon();
     for (QTabWidget* tabs : {m_primaryTabWidget, m_secondaryTabWidget}) {
         if (!tabs) continue;
         const int idx = tabs->indexOf(view);
         if (idx >= 0) {
             tabs->setTabText(idx, label);
+            tabs->setTabIcon(idx, dirtyIcon);
         }
     }
 }
@@ -215,12 +232,45 @@ void EditorTabManager::wireEditorView(SourceCodeView* view) {
     connect(view, &SourceCodeView::openExecutionControlRequested, this, &EditorTabManager::openExecutionControlRequested);
     connect(view, &SourceCodeView::openTimepointHitLogRequested, this, &EditorTabManager::openTimepointHitLogRequested);
     connect(view, &SourceCodeView::timepointStatusMessage, this, &EditorTabManager::timepointStatusMessage);
+    connect(view, &SourceCodeView::switchHeaderSourceRequested, this, [this](int splitMode) {
+        recordCurrentCursorJump();
+        if (splitMode == 1) {
+            (void)switchHeaderSource(Qt::Horizontal);
+        } else if (splitMode == 2) {
+            (void)switchHeaderSource(Qt::Vertical);
+        } else {
+            (void)switchHeaderSource(std::nullopt);
+        }
+    });
+    connect(view, &SourceCodeView::splitCommandRequested, this,
+            [this](Qt::Orientation orient, const QString& filePath) {
+                if (!filePath.trimmed().isEmpty()) {
+                    (void)openFileInSplit(filePath.trimmed(), orient);
+                } else {
+                    splitEditor(orient);
+                }
+            });
+    connect(view, &SourceCodeView::closeOtherPanesRequested, this, &EditorTabManager::closeSplitEditor);
+    connect(view, &SourceCodeView::switchSplitPaneFocusRequested, this, [this]() {
+        if (!m_splitActive) return;
+        const SplitPane next = (m_focusedPane == SplitPane::Primary) ? SplitPane::Secondary : SplitPane::Primary;
+        setFocusedPaneInternal(next, true);
+        if (auto* v = currentSourceCodeView()) v->setFocus(Qt::ShortcutFocusReason);
+    });
+    connect(view, &SourceCodeView::jumpBackRequested, this, [this]() { (void)jumpBack(); });
+    connect(view, &SourceCodeView::jumpForwardRequested, this, [this]() { (void)jumpForward(); });
     connect(view, &SourceCodeView::timepointPairCreated, this, &EditorTabManager::timepointPairCreated);
     connect(view, &SourceCodeView::timepointRemoved, this, &EditorTabManager::timepointRemoved);
     connect(view, &SourceCodeView::hoverVariableRequested, this, &EditorTabManager::hoverVariableRequested);
     connect(view, &SourceCodeView::hideHoverTooltip, this, &EditorTabManager::hideHoverTooltip);
     connect(view, &SourceCodeView::pinVariableRequested, this, &EditorTabManager::pinVariableRequested);
-    connect(view, &SourceCodeView::definitionJumpRequested, this, &EditorTabManager::navigateToLocation);
+    connect(view, &SourceCodeView::definitionJumpRequested, this,
+            [this](const QString& f, int line, int col) {
+                recordCurrentCursorJump();
+                navigateToLocation(f, line, col);
+            });
+    connect(view, &SourceCodeView::callHierarchyRequested, this, &EditorTabManager::callHierarchyRequested);
+    connect(view, &SourceCodeView::typeHierarchyRequested, this, &EditorTabManager::typeHierarchyRequested);
     connect(view, &SourceCodeView::cursorPositionChanged, this, [this]() { refreshBreadcrumbBar(); });
     connect(view, &SourceCodeView::closeViewRequested, this, [this, view](bool force) { closeViewTab(view, force); });
     emit sourceViewCreated(view);
@@ -516,6 +566,7 @@ void EditorTabManager::closePaneTabUnchecked(QTabWidget* tabWidget, int index) {
         } else {
             gridlock::core::ClangdLspClient::instance().closeDocument(path);
         }
+        emit fileClosed(path);
     }
     w->deleteLater();
     if (tabWidget == m_secondaryTabWidget) {
@@ -649,27 +700,35 @@ int EditorTabManager::saveAllModifiedTabs() {
     return savedCount;
 }
 
-bool EditorTabManager::switchHeaderSource() {
+bool EditorTabManager::switchHeaderSource(std::optional<Qt::Orientation> splitOrientation) {
     auto* view = currentSourceCodeView();
     if (!view) return false;
-    const QFileInfo fi(view->property("absolutePath").toString());
+    const QString activePath = view->property("absolutePath").toString();
+    const QFileInfo fi(activePath);
     if (!fi.exists()) return false;
-    const QString ext = fi.suffix().toLower();
-    const bool isHeader = (ext == QStringLiteral("hpp") || ext == QStringLiteral("hxx") ||
-                           ext == QStringLiteral("hh") || ext == QStringLiteral("h"));
-    const QStringList candidates = isHeader
-                                       ? QStringList{QStringLiteral("cpp"), QStringLiteral("cxx"), QStringLiteral("cc"), QStringLiteral("c")}
-                                       : QStringList{QStringLiteral("hpp"), QStringLiteral("h"), QStringLiteral("hxx"), QStringLiteral("hh")};
-    for (const QString& targetExt : candidates) {
-        const QString candidatePath = fi.dir().filePath(fi.completeBaseName() + QLatin1Char('.') + targetExt);
-        if (QFileInfo::exists(candidatePath)) {
-            if (m_splitActive && m_focusedPane == SplitPane::Secondary) {
-                return openFileInSplit(candidatePath, m_splitOrientation) != nullptr;
-            }
-            return openFile(candidatePath) != nullptr;
-        }
+
+    QStringList openPaths;
+    for (SourceCodeView* v : openViews()) {
+        if (!v) continue;
+        const QString p = v->property("absolutePath").toString();
+        if (!p.isEmpty()) openPaths.append(p);
     }
-    return false;
+
+    const QString companion = services::editor::HeaderSourceSwitcher::resolveCompanion(
+        activePath, QDir::currentPath(), openPaths, true);
+    if (companion.isEmpty()) {
+        emit timepointStatusMessage(
+            tr("No companion header/source file found for '%1'.").arg(fi.fileName()));
+        return false;
+    }
+
+    if (splitOrientation.has_value()) {
+        return openFileInSplit(companion, *splitOrientation) != nullptr;
+    }
+    if (m_splitActive && m_focusedPane == SplitPane::Secondary) {
+        return openFileInSplit(companion, m_splitOrientation) != nullptr;
+    }
+    return openFile(companion) != nullptr;
 }
 
 SourceCodeView* EditorTabManager::navigateToLocation(const QString& filePath, int oneBasedLine, int zeroBasedColumn) {
@@ -688,7 +747,13 @@ SourceCodeView* EditorTabManager::navigateToLocation(const QString& filePath, in
 }
 
 void EditorTabManager::rehighlightAllTabs() {
-    for (SourceCodeView* view : openViews()) { if (view) view->reloadStyle(); }
+    for (SourceCodeView* view : openViews()) {
+        if (!view) continue;
+        const QPointer<SourceCodeView> guarded(view);
+        gridlock::core::ThemeManager::syncOrDeferTheme(view, [guarded]() {
+            if (guarded) guarded->reloadStyle();
+        });
+    }
     updateSplitFocusStyles();
     refreshBreadcrumbBar();
 }

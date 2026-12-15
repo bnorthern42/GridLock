@@ -26,7 +26,12 @@
 #include <vector>
 
 #include "../../../core/editor/BufferEngine.hpp"
+#include "../../../core/editor/SnippetEngine.hpp"
+#include "../../../core/git/GitGutterWorker.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
+#include "../../../core/lsp/LspInlayHintTypes.hpp"
+#include "../../../core/lsp/LspSignatureHelpTypes.hpp"
+#include "../../../core/lsp/WorkspaceEditApplier.hpp"
 #include "../../../core/utils/SourceCodeFoldEngine.hpp"
 #include "../../../core/utils/WorkspaceSecurityGuard.hpp"
 #include "../../../services/editor/TreeSitterService.hpp"
@@ -58,7 +63,10 @@ struct PluginDiagnosticRecord;
 namespace gridlock::ui {
 
 class InlineFindBar;
+class LspCodeActionPopup;
 class LspCompletionPopup;
+class LspDiagnosticHoverCard;
+class LspSignaturePopup;
 class VimExCommandBar;
 
 /// @class SourceCodeView
@@ -223,6 +231,10 @@ public:
     void closeExCommandBar();
     /// @brief Parses and executes a Vim Ex command string (`:w`, `:q`, `:%s/...`, line jumps).
     bool executeExCommand(const QString& rawCmd);
+    /// @brief Formats the full active document asynchronously via `clang-format` / `fprettify`.
+    void formatDocument();
+    /// @brief Formats the active selection line range asynchronously via `clang-format` / `fprettify`.
+    void formatSelection();
     /// @brief Returns the Vim Ex command bar widget.
     VimExCommandBar* exCommandBar() const noexcept { return m_exCommandBar; }
     /// @}
@@ -259,6 +271,8 @@ public:
     /// @{
     /// @brief Returns the pixel width of the breakpoint/timepoint icon lane.
     int gutterIconLaneWidth() const;
+    /// @brief Returns the pixel width of the quick-fix lightbulb lane (`15px` when active, `0` otherwise).
+    int gutterLightbulbLaneWidth() const;
     /// @brief Returns the pixel width of the fold-chevron lane (`14px`).
     int gutterFoldLaneWidth() const { return 14; }
     /// @brief Returns gutter event markers (breakpoints, timepoints, logpoints) for 1-based `lineOneBased`.
@@ -280,12 +294,12 @@ public:
     bool isFoldableLine(int lineOneBased) const;
     /// @brief Returns true if `lineOneBased` is currently collapsed.
     bool isLineFolded(int lineOneBased) const;
-    /// @brief Collapses the foldable region starting at `lineOneBased`.
-    bool foldBlockAtLine(int lineOneBased);
-    /// @brief Expands the foldable region starting at `lineOneBased`.
-    bool unfoldBlockAtLine(int lineOneBased);
-    /// @brief Toggles fold state at `lineOneBased`.
-    bool toggleFoldAtLine(int lineOneBased);
+    /// @brief Collapses the foldable region starting at or enclosing `lineOneBased` (optionally recursive).
+    bool foldBlockAtLine(int lineOneBased, bool recursive = false);
+    /// @brief Expands the foldable region starting at or enclosing `lineOneBased` (optionally recursive).
+    bool unfoldBlockAtLine(int lineOneBased, bool recursive = false);
+    /// @brief Toggles fold state at `lineOneBased` (optionally recursive).
+    bool toggleFoldAtLine(int lineOneBased, bool recursive = false);
     /// @brief Collapses all foldable regions in the buffer.
     void foldAll();
     /// @brief Expands all collapsed regions in the buffer.
@@ -462,12 +476,12 @@ public:
 
     /// @brief Result payload returned by the inline conditional-breakpoint popover.
     struct BreakpointPopoverResult {
+        QString condition;              ///< Condition expression.
+        QString suspendScope;           ///< Suspend scope (`"All"` or rank subset).
         int lineOneBased = 0;           ///< 1-based target source line.
         bool wasPreviouslySet = false;  ///< True if a breakpoint existed before opening the popover.
         bool accepted = false;          ///< True if the user confirmed changes.
         bool enabledChecked = true;     ///< Requested enabled state.
-        QString condition;              ///< Condition expression.
-        QString suspendScope;           ///< Suspend scope (`"All"` or rank subset).
         bool removeRequested = false;   ///< True if the user clicked Remove.
     };
 
@@ -484,6 +498,58 @@ public:
     QVector<core::utils::LspDiagnostic> diagnostics() const;
     /// @brief Requests go-to-definition at the primary cursor.
     bool triggerGoToDefinition();
+    /// @brief Requests LSP Call Hierarchy at the primary cursor (`Ctrl+Alt+H`).
+    void triggerCallHierarchyAtCursor();
+    /// @brief Requests LSP Type Hierarchy at the primary cursor (`Shift+Alt+H`).
+    void triggerTypeHierarchyAtCursor();
+    /// @brief Requests and opens the LSP Quick Fix / Code Action popup at the primary cursor (`Alt+Enter` / Vim `ga`).
+    bool triggerCodeActionsAtCursor();
+    /// @brief Requests and opens the LSP Quick Fix / Code Action popup for 1-based `lineOneBased` near `globalPos`.
+    bool triggerCodeActionsAtLine(int lineOneBased, const QPoint& globalPos = QPoint());
+    /// @brief Requests LSP `refactor.*` code actions at the primary cursor/selection (`Ctrl+Shift+R`).
+    bool triggerRefactorAtCursor();
+    /// @brief Requests LSP `refactor.*` code actions for `range` and `diagnostics` near `globalPos`.
+    bool triggerRefactorAtRange(const core::LspRange& range,
+                                const QVector<core::utils::LspDiagnostic>& diagnostics = {},
+                                const QPoint& globalPos = QPoint());
+    /// @brief Shows the interactive diagnostic hover card (`Quick Fix...` / `Refactor...`) for `lineOneBased`.
+    void showDiagnosticHoverCardAtLine(int lineOneBased, const QPoint& globalPos = QPoint());
+    /// @brief Hides the diagnostic hover card if currently visible.
+    void dismissDiagnosticHoverCard();
+    /// @brief Applies `action` (direct `WorkspaceEdit`, deferred `codeAction/resolve`, or `workspace/executeCommand`).
+    bool applyCodeAction(const core::LspCodeActionItem& action);
+    /// @brief Returns true if 1-based `lineOneBased` currently displays a quick-fix lightbulb in the gutter.
+    [[nodiscard]] bool hasCodeActionLightbulbAtLine(int lineOneBased, bool* isPreferredOut = nullptr) const;
+    /// @brief Returns the global screen rectangle of the gutter lightbulb icon on 1-based `lineOneBased` (or null rect if absent).
+    [[nodiscard]] QRect codeActionLightbulbGlobalRect(int lineOneBased) const;
+    /// @brief Applies an accepted LSP completion item (prefix replacement + `additionalTextEdits`) in one atomic undo group.
+    void acceptCompletionItem(const core::ClangdLspClient::LspCompletionItem& item);
+    /// @brief Returns the active `LspCompletionPopup` instance (or `nullptr` before first invocation).
+    [[nodiscard]] LspCompletionPopup* completionPopup() const noexcept { return m_completionPopup; }
+    /// @brief Returns the active `LspCodeActionPopup` instance (or `nullptr` before first invocation).
+    [[nodiscard]] LspCodeActionPopup* codeActionPopup() const noexcept { return m_codeActionPopup; }
+    /// @brief Returns the active `LspDiagnosticHoverCard` instance (or `nullptr` before first invocation).
+    [[nodiscard]] LspDiagnosticHoverCard* diagnosticHoverCard() const noexcept { return m_diagnosticHoverCard; }
+    /// @brief Converts and applies LSP `InlayHint` annotations directly onto `EditorViewport` without altering `BufferEngine`.
+    void setInlayHints(const QVector<core::LspInlayHint>& hints);
+    /// @brief Applies decoded LSP semantic tokens onto `EditorViewport` (full document or scoped range).
+    void setSemanticTokens(const QVector<core::LspSemanticToken>& tokens,
+                           bool isRange = false,
+                           const core::LspRange& range = {});
+    /// @brief Applies `clangd` `textDocument/inactiveRegions` preprocessor dimming ranges onto `EditorViewport`.
+    void setInactiveRegions(const QVector<core::LspRange>& regions);
+    /// @brief Updates deterministic local `#if 0` dimming when `clangd` `inactiveRegions` have not yet arrived.
+    void refreshLocalIfZeroDimmingFallback();
+    /// @brief Dispatches a debounced `textDocument/inlayHint` query scoped to the visible viewport range (+ margin).
+    void requestVisibleInlayHints();
+    /// @brief Triggers LSP `textDocument/signatureHelp` at the primary cursor (`Ctrl+Shift+Space` or `(`, `,`, `<`).
+    bool triggerSignatureHelpAtCursor(
+        core::LspSignatureTriggerKind triggerKind = core::LspSignatureTriggerKind::Invoked,
+        const QString& triggerChar = QString());
+    /// @brief Hides the active `LspSignaturePopup` if visible and cancels any pending request.
+    void dismissSignaturePopup();
+    /// @brief Returns the active `LspSignaturePopup` instance (or `nullptr` before first invocation).
+    [[nodiscard]] LspSignaturePopup* signaturePopup() const noexcept { return m_signaturePopup; }
 
     using GitLineState = SourceGitLineState;
     /// @brief Parses a unified git diff string into 1-based `GitLineState` entries.
@@ -495,7 +561,35 @@ public:
     /// @brief Returns the full map of 1-based lines to `GitLineState`.
     [[nodiscard]] QHash<int, GitLineState> gitLineStatesByLine() const;
     /// @brief Schedules an asynchronous git diff refresh for the active file.
+    /// @brief Expands a registered `SnippetRegistry` template matching `snippetPrefix` at the cursor and enters `SnippetSession`.
+    bool expandSnippetByPrefix(const QString& snippetPrefix);
+    /// @brief Opens `LspCompletionPopup` seeded with snippets/completions at the cursor.
+    void openSnippetCompletionPicker();
+    /// @brief Evaluates whether `viewPos` hovers an enabled snippet prefix and shows `SnippetHoverCard` (yielding to diagnostic errors).
+    bool previewSnippetHoverAtPos(const QPoint& viewPos, const QPoint& globalPos);
+    void dismissSnippetHoverCard();
+    [[nodiscard]] class SnippetHoverCard* snippetHoverCard() const noexcept { return m_snippetHoverCard; }
+    [[nodiscard]] core::editor::SnippetSession& snippetSession() noexcept { return m_snippetSession; }
     Q_INVOKABLE void refreshGitDiffGutter();
+    bool isGitBlameGutterEnabled() const noexcept { return m_gitBlameEnabled; }
+    bool isGitBlameGutterVisible() const noexcept { return m_gitBlameEnabled; }
+    void setGitBlameGutterEnabled(bool enabled);
+    void setGitBlameByLine(QHash<int, core::git::GitBlameLine> blame);
+    Q_INVOKABLE void toggleGitBlameGutter();
+    Q_INVOKABLE void refreshGitBlameGutter();
+    void showGitHunkPopoverAtLine(int lineOneBased);
+    bool revertGitHunk(const core::git::GitDiffHunk& hunk);
+    void setGitDiffHunks(QVector<core::git::GitDiffHunk> hunks) { m_gitDiffHunks = std::move(hunks); }
+    [[nodiscard]] const QVector<core::git::GitDiffHunk>& gitDiffHunks() const noexcept { return m_gitDiffHunks; }
+    [[nodiscard]] bool isCurrentFileInGitRepo() const noexcept { return m_fileInGitRepo; }
+    [[nodiscard]] std::optional<core::git::GitDiffHunk> gitHunkAtLine(int lineOneBased) const;
+    bool jumpToNextGitHunk();
+    bool jumpToPreviousGitHunk();
+    void showLineCommitDetails(int lineOneBased, const QPoint& globalPos);
+    void copyLineCommitHash(int lineOneBased);
+    void stageCurrentFileAsync();
+    QMenu* populateGitContextSubmenu(QMenu* parentMenu, int lineOneBased, const QPoint& globalPos);
+    core::git::GutterLaneGeometry gutterLaneGeometry() const;
     /// @brief Computes a unified diff between disk HEAD/working file and `bufferText`.
     static QString computeUnifiedGitDiffForBuffer(
         const QString& filePath, const QString& bufferText, bool isModified);
@@ -613,6 +707,13 @@ signals:
     void openExecutionControlRequested(const QString& file, int line);
     void openTimepointHitLogRequested(uint64_t eventPointId);
     void timepointStatusMessage(const QString& message);
+    /// @brief Emitted by Vim `:A` (`0`), `:AV` (`1`), or `:AS` (`2`) to switch to companion header/source.
+    void switchHeaderSourceRequested(int splitMode);
+    void splitCommandRequested(Qt::Orientation orientation, const QString& filePath);
+    void closeOtherPanesRequested();
+    void switchSplitPaneFocusRequested();
+    void jumpBackRequested();
+    void jumpForwardRequested();
     void timepointPairCreated(uint64_t eventPointId, const QString& startFile, int startLine,
                               const QString& endFile, int endLine);
     void timepointRemoved(uint64_t eventPointId, const QString& file, int startLine, int endLine);
@@ -624,6 +725,10 @@ signals:
     void sourceLineSelected(int lineOneBased);
     void modificationStateChanged(bool modified);
     void definitionJumpRequested(const QString& filePath, int oneBasedLine, int zeroBasedColumn);
+    void callHierarchyRequested(const QString& filePath, const QString& sourceText, int zeroBasedLine,
+                                int zeroBasedColumn);
+    void typeHierarchyRequested(const QString& filePath, const QString& sourceText, int zeroBasedLine,
+                                int zeroBasedColumn);
     void sendToCalculatorRequested(const QString& text);
     void graphExpressionRequested(const QString& expression);
     void graphStructTypeRequested(const QString& typeName);
@@ -687,6 +792,30 @@ private:
                                            int* outColUtf16 = nullptr) const;
 
     void ensureCompletionPopup();
+    void ensureCodeActionPopup();
+    void ensureDiagnosticHoverCard();
+    void ensureSignaturePopup();
+    void handleCodeActionsReady(quint64 seq,
+                                const QString& filePath,
+                                const QVector<core::LspCodeActionItem>& actions,
+                                const QPoint& globalPos);
+    void handleServerWorkspaceEditApplied(const QStringList& modifiedFiles,
+                                          const QStringList& modifiedDiskFiles,
+                                          bool success,
+                                          const QString& errorMessage);
+    void handlePostKeySignatureHelp(const QString& typedText);
+    void updateSignaturePopupForCursorMove();
+    void positionAndShowSignaturePopup(const core::LspSignatureHelp& help);
+    void refreshCodeActionLightbulbsFromDiagnostics();
+    void probeCodeActionsForDiagnosticLine(int lineOneBased,
+                                           const QString& fullText,
+                                           const QVector<core::utils::LspDiagnostic>& diags,
+                                           int docVersion);
+    void flushPendingLspSync();
+    [[nodiscard]] QPoint anchorGlobalRightOfGutter(int lineOneBased, const QPoint& rawGlobalPos) const;
+    void applyLspInlayHintsRange(const core::LspRange& range, const QVector<core::LspInlayHint>& hints);
+    void syncDebuggerInlaySuppression();
+    bool isInLightbulbLane(int gutterX) const;
     void syncCursorAndSelectionToPluginStore();
     void bindEngineToPluginStore();
     void unbindEngineFromPluginStore();
@@ -726,6 +855,9 @@ private:
     QString m_pendingCompletionText;
 
     LspCompletionPopup* m_completionPopup = nullptr;
+    LspCodeActionPopup* m_codeActionPopup = nullptr;
+    LspDiagnosticHoverCard* m_diagnosticHoverCard = nullptr;
+    LspSignaturePopup* m_signaturePopup = nullptr;
     InlineFindBar* m_findBar = nullptr;
     VimExCommandBar* m_exCommandBar = nullptr;
     QVector<core::editor::AnchorId> m_diagnosticAnchors;
@@ -747,7 +879,26 @@ private:
     QTimer* m_lspSyncTimer = nullptr;
     QTimer* m_gitDiffTimer = nullptr;
     QTimer* m_completionTimer = nullptr;
+    QTimer* m_inlayHintTimer = nullptr;
     quint64 m_latestCompletionSeq = 0;
+    quint64 m_latestCodeActionSeq = 0;
+    struct ProbedLineCodeActions {
+      int docVersion = -1;
+      int totalActions = 0;
+      int quickFixCount = 0;
+      int refactorCount = 0;
+      bool hasPreferred = false;
+    };
+    QHash<int, ProbedLineCodeActions> m_probedCodeActionsByZeroLine;
+    QHash<quint64, int> m_pendingProbeZeroLineBySeq;
+    quint64 m_latestInlayHintGen = 0;
+    quint64 m_latestSignatureHelpGen = 0;
+    quint64 m_latestSemanticTokensGen = 0;
+    int m_pendingCodeResolveReqId = 0;
+    int m_pendingExecuteCommandReqId = 0;
+    bool m_latestCodeActionIsRefactorOnly = false;
+    bool m_hasServerInactiveRegions = false;
+    core::CallSiteContext m_activeCallSite{};
     std::atomic<quint64> m_gitDiffSeq{0};
     QPoint m_lastMousePos;
     QPoint m_lastGlobalMousePos;
@@ -771,6 +922,18 @@ private:
     uint32_t m_lastPluginCursorLine = 0u;
     uint32_t m_lastPluginCursorCol = 0u;
     bool m_suppressPluginBufferSync = false;
+    core::editor::SnippetSession m_snippetSession;
+    bool m_gitBlameEnabled = false;
+    bool m_fileInGitRepo = false;
+    QHash<int, core::git::GitBlameLine> m_gitBlameByLine;
+    QVector<core::git::GitDiffHunk> m_gitDiffHunks;
+    QString m_hoveredBlameHash;
+    std::atomic<quint64> m_gitBlameSeq{0};
+    class GitBlameCommitCard* m_gitBlameCard = nullptr;
+    class GitHunkPopover* m_gitHunkPopover = nullptr;
+    class SnippetHoverCard* m_snippetHoverCard = nullptr;
+    QTimer* m_snippetHoverTimer = nullptr;
+    bool m_pendingCtrlW = false;
 };
 
 }  // namespace gridlock::ui

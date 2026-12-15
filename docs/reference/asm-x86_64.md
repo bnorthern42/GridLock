@@ -15,8 +15,8 @@ GNU `as` (`gas`) and `objdump -d` default to **AT&T syntax**, whereas Intel manu
 | **Operand Order** | **`op src, dst`** (`movq %rdi, %rax`) | **`op dst, src`** (`mov rax, rdi`) |
 | **Register Prefix** | `%` required (`%rax`, `%xmm0`, `%r12d`) | None (`rax`, `xmm0`, `r12d`) |
 | **Immediate Prefix** | `$` required (`$42`, `$0x100`, `$msg_banner`) | None (`42`, `0x100`, `OFFSET msg_banner` / `lea reg, [rip + msg_banner]`) |
-| **Operand Size Specifier** | Instruction mnemonic suffix: `b` (8b), `w` (16b), `l` (32b), `q` (64b) — e.g., `movl $0, (%rdi)` | Memory pointer qualifier: `BYTE PTR`, `WORD PTR`, `DWORD PTR`, `QWORD PTR` — e.g., `mov dword ptr [rdi], 0` |
-| **Memory Effective Address** | `disp(%base, %index, scale)` — e.g., `16(%rdi, %r8, 8)` | `[base + index*scale + disp]` — e.g., `[rdi + r8*8 + 16]` |
+| **Operand Size Specifier** | Instruction mnemonic suffix: `b` (8b), `w` (16b), `l` (32b), `q` (64b) - e.g., `movl $0, (%rdi)` | Memory pointer qualifier: `BYTE PTR`, `WORD PTR`, `DWORD PTR`, `QWORD PTR` - e.g., `mov dword ptr [rdi], 0` |
+| **Memory Effective Address** | `disp(%base, %index, scale)` - e.g., `16(%rdi, %r8, 8)` | `[base + index*scale + disp]` - e.g., `[rdi + r8*8 + 16]` |
 | **RIP-Relative Global Access** | `sample_vec(%rip)` | `[rip + sample_vec]` (NASM: `[rel sample_vec]`) |
 | **Sign/Zero Extension Mnemonics** | `movzbq`, `movslq`, `cltq` (`cdqe`), `cqto` (`cqo`) | `movzx`, `movsxd`, `cdqe`, `cqo` |
 | **Hexadecimal Literals** | `$0xdeadbeef` | `0xdeadbeef` (GAS Intel) or `0deadbeefh` (MASM/NASM) |
@@ -63,7 +63,7 @@ x86-64 provides **16 general-purpose 64-bit integer registers**, an instruction 
 | `r10` | `r10d` | `r10w` | `r10b` | Scratch / static chain pointer (`syscall` Arg #4!) | No (Caller-saved) |
 | `r11` | `r11d` | `r11w` | `r11b` | Scratch / PLT linker temporary; clobbered by `syscall` (saves `RFLAGS`) | No (Caller-saved) |
 | `r12`–`r15` | `r12d`–`r15d` | `r12w`–`r15w` | `r12b`–`r15b` | General-purpose local variables across calls | **Yes (Callee-saved)** |
-| `rip` | `eip` | — | — | **Instruction Pointer** (address of the *next* instruction during `[rip + disp32]` evaluation) | Implicit (`call`/`ret`) |
+| `rip` | `eip` | - | - | **Instruction Pointer** (address of the *next* instruction during `[rip + disp32]` evaluation) | Implicit (`call`/`ret`) |
 
 ### `RFLAGS` Status & Control Bits
 
@@ -132,7 +132,7 @@ Low Addresses
 Any memory operand encodes $\text{Addr} = \text{Base} + \text{Index} \times \text{Scale} + \text{Disp}$, where `Scale` $\in \{1, 2, 4, 8\}$ and `Disp` is an 8- or 32-bit signed offset:
 * **Array indexing (`uint64_t arr[i]`):** `mov rax, qword ptr [rdi + r8 * 8]`
 * **Struct field + array (`p->vec[i]` at offset `16`):** `vmovsd xmm0, qword ptr [rdi + r8 * 8 + 16]`
-* **`lea` (Load Effective Address — computes address arithmetic WITHOUT dereferencing memory or touching `RFLAGS`!):**
+* **`lea` (Load Effective Address - computes address arithmetic WITHOUT dereferencing memory or touching `RFLAGS`!):**
   * `lea rax, [rdi + rdi * 4]` $\implies \text{rax} = 5 \times \text{rdi}$ in 1 cycle!
   * `lea rdi, [rip + msg_banner]` $\implies$ position-independent pointer to `.rodata` label `msg_banner`.
 
@@ -170,9 +170,9 @@ Any memory operand encodes $\text{Addr} = \text{Base} + \text{Index} \times \tex
 | `.text` | `R X` | Executable machine instructions (`functions`, `_start`, `main`). |
 | `.rodata` | `R` | Read-only constants, string literals (`.asciz`), `switch` jump tables, floating-point constants. |
 | `.data` | `R W` | Initialized mutable global/static variables (`.quad`, `.long`, `.double`). |
-| `.bss` | `R W` | Zero-initialized mutable globals (`.zero N` / `.comm` — occupies zero bytes on disk!). |
+| `.bss` | `R W` | Zero-initialized mutable globals (`.zero N` / `.comm` - occupies zero bytes on disk!). |
 | `.plt` / `.got.plt` | `R X` / `R W` | Procedure Linkage Table & Global Offset Table for dynamic shared-library calls (`printf@PLT`). |
-| `.note.gnu.stack` | — | Always include `.section .note.gnu.stack,"",@progbits` so the linker marks the stack **non-executable (`NX`)**! |
+| `.note.gnu.stack` | - | Always include `.section .note.gnu.stack,"",@progbits` so the linker marks the stack **non-executable (`NX`)**! |
 
 ### GAS Assembler & DWARF `.cfi_*` Unwind Directives Cheat Sheet
 
@@ -386,7 +386,7 @@ _start:
 2. **Automatic Low-Level Focus & Instruction Stepping (`[ASM STEP]`):** Stopping inside an assembly file or sourceless frame automatically surfaces **`DisassemblyView`** alongside source, opens **`Registers`** with `x86-64` GPRs + decoded `RFLAGS`/`MXCSR` bitfields, syncs **`Memory View`** to **`$rsp`**, and routes **`F10` / `F11`** to **`nexti` / `stepi`** while keeping the `.s` editor line highlighted.
 3. **`[Registers & ELF Symbols]` in `Variables`:** Expand **`[Registers & ELF Symbols]`** inside the **Variables** dock to inspect:
    * **`Registers`**: `rax`–`r15`, `rsp`, `rbp`, `rip`, `eflags` formatted in hex + signed/unsigned decimal with live step-delta highlights.
-   * **`ELF Symbols`**: Global `.rodata`/`.data`/`.bss` labels (`sample_vec`, `g_accumulator`) with live memory word previews — right-click any row to **`Jump in MemView`**, **`Add Typed Watch...`**, or **`Track Across Ranks in Differential Grid`**.
+   * **`ELF Symbols`**: Global `.rodata`/`.data`/`.bss` labels (`sample_vec`, `g_accumulator`) with live memory word previews - right-click any row to **`Jump in MemView`**, **`Add Typed Watch...`**, or **`Track Across Ranks in Differential Grid`**.
    * **`Stack [$rsp]`**: Live top-of-stack 64-bit words (`[rsp + 0x00]`..`[rsp + 0x38]`) symbolized against `.symtab` return addresses.
 4. **2D Control Flow Graph (`Space`), Decompiler & SIMD Lanes:** Press **`Space`** in **DisassemblyView** to inspect basic-block loop/branch edges alongside the **Pseudo-C Decompiler**, inspect decoded `rdi..r9` / `xmm0..xmm7` callsite arguments in **Registers**, expand `xmm`/`ymm`/`zmm` into `f32`/`f64`/`i32`/`i64` lanes (and toggle AVX-512 `k0`–`k7` opmasks), or launch **`Help -> Interactive Tutorials... -> x86-64 Assembly, Registers & Stack Inspection`** (`tutorial/x86_64_asm_demo.s`).
 
@@ -394,14 +394,14 @@ _start:
 
 ## 7. Official Architecture & ABI Manuals
 
-* [Intel 64 and IA-32 Architectures Software Developer's Manuals (Volumes 1–4)](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html) — official instruction encodings, pseudocode, flags, and SIMD semantics.
-* [System V Application Binary Interface — AMD64 Architecture Processor Supplement (psABI PDF / GitLab)](https://gitlab.com/x86-psABIs/x86-64-ABI) — authoritative Linux/BSD x86-64 calling convention, stack frame, DWARF register numbers, and ELF64 relocation spec.
-* [Felix Cloutier's x86 and amd64 Instruction Reference](https://www.felixcloutier.com/x86/) — fast single-page HTML lookup generated from Intel SDM Volume 2.
-* [Agner Fog's Software Optimization Resources (Instruction Tables & Microarchitecture)](https://www.agner.org/optimize/) — per-CPU instruction latency, reciprocal throughput, and µop fusion tables.
+* [Intel 64 and IA-32 Architectures Software Developer's Manuals (Volumes 1–4)](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html) - official instruction encodings, pseudocode, flags, and SIMD semantics.
+* [System V Application Binary Interface - AMD64 Architecture Processor Supplement (psABI PDF / GitLab)](https://gitlab.com/x86-psABIs/x86-64-ABI) - authoritative Linux/BSD x86-64 calling convention, stack frame, DWARF register numbers, and ELF64 relocation spec.
+* [Felix Cloutier's x86 and amd64 Instruction Reference](https://www.felixcloutier.com/x86/) - fast single-page HTML lookup generated from Intel SDM Volume 2.
+* [Agner Fog's Software Optimization Resources (Instruction Tables & Microarchitecture)](https://www.agner.org/optimize/) - per-CPU instruction latency, reciprocal throughput, and µop fusion tables.
 
 ---
 
 ## Video Tutorials & Walkthroughs
 
-* [Learn Assembly for Beginners | x86-64 Architecture](https://www.youtube.com/watch?v=PxiMLtsuGO0) — registers, memory layout, and x86-64 machine code fundamentals.
-* [x86 NASM Assembly Crash Course (UMBC IEEE)](https://www.youtube.com/watch?v=DNPjBvZxE3E) — crash course on x86 assembly instructions, stack frames, and calling conventions.
+* [Learn Assembly for Beginners | x86-64 Architecture](https://www.youtube.com/watch?v=PxiMLtsuGO0) - registers, memory layout, and x86-64 machine code fundamentals.
+* [x86 NASM Assembly Crash Course (UMBC IEEE)](https://www.youtube.com/watch?v=DNPjBvZxE3E) - crash course on x86 assembly instructions, stack frames, and calling conventions.

@@ -49,26 +49,52 @@ struct BatchFinding {
   QString ruleId;
   /// @brief Short human/SARIF rule name (for example, `"MpiDeadlockOrWaitCycle"`).
   QString ruleName;
-  /// @brief Subsystem check category.
-  BatchCheckKind category = BatchCheckKind::Deadlock;
-  /// @brief Finding severity level.
-  BatchSeverity severity = BatchSeverity::Error;
   /// @brief Concise one-line diagnostic summary.
   QString message;
   /// @brief Extended multi-line diagnostic context or backtrace snippet.
   QString detail;
   /// @brief Source file path associated with the finding, if available.
   QString file;
-  /// @brief 1-based source line number (`0` if unavailable).
-  int line = 0;
   /// @brief Enclosing function symbol name, if available.
   QString function;
-  /// @brief Primary zero-based MPI rank index (`-1` for cross-rank or global findings).
-  int rank = -1;
   /// @brief Sorted list of zero-based MPI ranks participating in this finding.
   QVector<int> involvedRanks;
+  /// @brief Subsystem check category.
+  BatchCheckKind category = BatchCheckKind::Deadlock;
+  /// @brief Finding severity level.
+  BatchSeverity severity = BatchSeverity::Error;
+  /// @brief 1-based source line number (`0` if unavailable).
+  int line = 0;
+  /// @brief Primary zero-based MPI rank index (`-1` for cross-rank or global findings).
+  int rank = -1;
   /// @brief True when this finding causes `gridlock --batch` to return a non-zero exit code.
   bool failure = true;
+
+  BatchFinding() = default;
+  BatchFinding(QString rule,
+               QString name,
+               BatchCheckKind cat,
+               BatchSeverity sev,
+               QString msg,
+               QString det = {},
+               QString f = {},
+               int ln = 0,
+               QString fn = {},
+               int rk = -1,
+               QVector<int> ranks = {},
+               bool isFailure = true)
+      : ruleId(std::move(rule)),
+        ruleName(std::move(name)),
+        message(std::move(msg)),
+        detail(std::move(det)),
+        file(std::move(f)),
+        function(std::move(fn)),
+        involvedRanks(std::move(ranks)),
+        category(cat),
+        severity(sev),
+        line(ln),
+        rank(rk),
+        failure(isFailure) {}
 };
 
 /// @brief Summary of one `EventPointRegistry` rule executed through `ActionPipeline` in `--batch`.

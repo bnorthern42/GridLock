@@ -33,14 +33,14 @@ struct FortranDescriptorDim {
 
 /// @brief Decoded Fortran allocatable/pointer/assumed-shape array descriptor.
 struct FortranArrayDescriptor {
-  bool valid = false;
-  bool allocated = false;
-  FortranDescriptorAbi abi = FortranDescriptorAbi::Unknown;
-  int rank = 0;
   uint64_t baseAddress = 0;
   QString elementType;          ///< Normalized Fortran type (`REAL(4)`, `REAL(8)`, `COMPLEX(8)`, `INTEGER(4)`, `INTEGER(8)`, `LOGICAL`).
-  int elementByteSize = 0;      ///< Element width in bytes.
   QVector<FortranDescriptorDim> dims;
+  int rank = 0;
+  int elementByteSize = 0;      ///< Element width in bytes.
+  FortranDescriptorAbi abi = FortranDescriptorAbi::Unknown;
+  bool valid = false;
+  bool allocated = false;
 
   /// @brief Returns true when any dimension has `upperBound < lowerBound` (zero-sized array).
   [[nodiscard]] bool isZeroSized() const noexcept;

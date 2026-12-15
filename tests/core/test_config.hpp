@@ -83,4 +83,14 @@ private slots:
      * @brief Verifies terminal shell preferences (`zsh` and `/usr/bin/zsh`) persist cleanly across reloads without resetting to `/bin/sh`.
      */
     void testTerminalShellPersistenceRoundTrip();
+
+    /**
+     * @brief Verifies Kitpp-backed logger runtime filtering (`off`, `warn`, `info`, `trace`) and short-circuiting.
+     */
+    void testKitppLoggerLevelFiltering();
+
+    /**
+     * @brief Verifies `ConfigManager` persists `terminalLogLevel` across reload and updates live runtime threshold.
+     */
+    void testTerminalLogLevelPersistenceAndRuntimeSync();
 };

@@ -45,6 +45,10 @@ void PreferencesDialog::applyDialogThemeChrome() {
     const QString ctrlMinH = QString::number((std::max)(24, uiFm.height() + 8));
     const QString footerBtnMinH = QString::number((std::max)(20, uiFm.height() + 4));
 
+    const QString selRowBg = QStringLiteral("rgba(%1, %2, %3, 0.22)")
+                                 .arg(accentCol.red())
+                                 .arg(accentCol.green())
+                                 .arg(accentCol.blue());
     const QString dlgCss = QStringLiteral(
         "QDialog, QDialog#PreferencesDialog, QWidget#PreferencesDialog, "
         "QStackedWidget, QStackedWidget > QWidget, QScrollArea { background-color: %1; color: %5; font-family: %9; font-size: %10pt; }"
@@ -58,19 +62,24 @@ void PreferencesDialog::applyDialogThemeChrome() {
         "margin-top: 8px; padding-top: 10px; color: %5; font-family: %9; font-size: %10pt; font-weight: 600; }"
         "QLineEdit, QComboBox, QSpinBox { background-color: %1; color: %5; "
         "border: 1px solid %3; border-radius: 3px; padding: 1px 6px; min-height: %16px; font-family: %9; font-size: %10pt; }"
-        "QTableWidget { background-color: %1; alternate-background-color: %2; color: %5; selection-background-color: %4; selection-color: %8; gridline-color: %3; border: 1px solid %3; border-radius: 4px; }"
-        "QTableWidget::item { color: %5; padding: 2px 8px; }"
-        "QTableWidget::item:selected { background-color: %4; color: %8; }"
+        "QComboBox { padding-right: 22px; }"
+        "QSpinBox { padding-right: 24px; }"
+        "QSpinBox::up-button, QSpinBox::down-button { width: 20px; border-left: 1px solid %3; background: transparent; }"
+        "QSpinBox::up-button:hover, QSpinBox::down-button:hover { background-color: %6; }"
+        "QTableWidget { background-color: %1; alternate-background-color: %2; color: %5; selection-background-color: %8; selection-color: %5; gridline-color: %3; border: 1px solid %3; border-radius: 4px; }"
+        "QTableWidget::item { color: %5; padding: 2px 8px; border-top: 1px solid transparent; border-bottom: 1px solid transparent; }"
+        "QTableWidget::item:selected { background-color: %8; color: %5; border-top: 1px solid %4; border-bottom: 1px solid %4; }"
         "QHeaderView:vertical { min-height: 0px; max-height: 16777215px; }"
         "QHeaderView::section { background-color: %2; color: %5; border: none; border-bottom: 1px solid %3; border-right: 1px solid %3; padding: 4px 8px; font-weight: 600; }"
         "QStackedWidget QPushButton { background-color: %2; color: %5; border: 1px solid %3; "
         "border-radius: 3px; padding: 2px 10px; min-height: %16px; font-family: %9; font-size: %10pt; }"
         "QStackedWidget QPushButton:hover { background-color: %6; color: %7; border-color: %4; }"
         "QStackedWidget QPushButton:focus { border: 1.5px solid %4; }"
+        "QStackedWidget QPushButton:disabled { background-color: %1; color: %17; border-color: %3; }"
         "QLabel#separator { background-color: %3; }")
-                               .arg(canvas, header, border, accent, text, hoverBg, hoverFg, selFg,
+                               .arg(canvas, header, border, accent, text, hoverBg, hoverFg, selRowBg,
                                     uiStack, uiPt, notePt, pal.mutedTextHex, pal.warningHex,
-                                    pal.errorHex, pal.warningBgHex, ctrlMinH);
+                                    pal.errorHex, pal.warningBgHex, ctrlMinH, pal.disabledTextHex);
     if (styleSheet() != dlgCss) {
         setStyleSheet(dlgCss);
         ensurePolished();
@@ -106,38 +115,53 @@ void PreferencesDialog::applyDialogThemeChrome() {
         m_stack->setAttribute(Qt::WA_StyledBackground, true);
         m_stack->setPalette(dlgPal);
         m_stack->setAutoFillBackground(true);
-        for (int i = 0; i < m_stack->count(); ++i) {
-            if (QWidget* page = m_stack->widget(i)) {
-                page->setAttribute(Qt::WA_StyledBackground, true);
-                page->setPalette(dlgPal);
-                page->setAutoFillBackground(true);
-                if (auto* sa = qobject_cast<QScrollArea*>(page)) {
-                    if (sa->viewport()) {
-                        sa->viewport()->setPalette(dlgPal);
-                        sa->viewport()->setAutoFillBackground(true);
-                    }
-                    if (sa->widget()) {
-                        sa->widget()->setAttribute(Qt::WA_StyledBackground, true);
-                        sa->widget()->setPalette(dlgPal);
-                        sa->widget()->setAutoFillBackground(true);
-                    }
+        auto syncPagePalette = [dlgPal](QWidget* page) {
+            if (!page) return;
+            page->setAttribute(Qt::WA_StyledBackground, true);
+            page->setPalette(dlgPal);
+            page->setAutoFillBackground(true);
+            if (auto* sa = qobject_cast<QScrollArea*>(page)) {
+                if (sa->viewport()) {
+                    sa->viewport()->setPalette(dlgPal);
+                    sa->viewport()->setAutoFillBackground(true);
+                }
+                if (sa->widget()) {
+                    sa->widget()->setAttribute(Qt::WA_StyledBackground, true);
+                    sa->widget()->setPalette(dlgPal);
+                    sa->widget()->setAutoFillBackground(true);
                 }
             }
-        }
-        for (QTableWidget* tbl : m_stack->findChildren<QTableWidget*>()) {
-            tbl->setPalette(dlgPal);
-            if (QHeaderView* vh = tbl->verticalHeader()) {
-                vh->setStyleSheet(QStringLiteral("QHeaderView { min-height: 0px; max-height: 16777215px; height: auto; }"));
-                vh->setMaximumHeight(QWIDGETSIZE_MAX);
+            for (QTableWidget* tbl : page->findChildren<QTableWidget*>()) {
+                tbl->setPalette(dlgPal);
+                if (QHeaderView* vh = tbl->verticalHeader()) {
+                    vh->setStyleSheet(QStringLiteral("QHeaderView { min-height: 0px; max-height: 16777215px; height: auto; }"));
+                    vh->setMaximumHeight(QWIDGETSIZE_MAX);
+                }
+                if (tbl->viewport()) {
+                    tbl->viewport()->setPalette(dlgPal);
+                    tbl->viewport()->update();
+                }
             }
-            if (tbl->viewport()) {
-                tbl->viewport()->setPalette(dlgPal);
-                tbl->viewport()->update();
+        };
+        QWidget* activePage = m_stack->currentWidget();
+        for (int i = 0; i < m_stack->count(); ++i) {
+            QWidget* page = m_stack->widget(i);
+            if (!page) continue;
+            const QPointer<QWidget> guardedPage(page);
+            auto pageSyncFn = [guardedPage, syncPagePalette]() {
+                if (guardedPage) syncPagePalette(guardedPage.data());
+            };
+            if (page == activePage && page->isVisible()) {
+                pageSyncFn();
+                gridlock::core::managers::ThemeManager::markThemeSynced(page);
+                gridlock::core::managers::ThemeManager::installLazyThemeSync(page, pageSyncFn);
+            } else {
+                gridlock::core::managers::ThemeManager::syncOrDeferTheme(page, pageSyncFn);
             }
         }
     }
 
-    if (m_sidebar) {
+    if (m_sidebar && m_sidebar->isVisible()) {
         m_sidebar->setStyleSheet(QStringLiteral(
             "QListWidget, QListView, QListWidget#preferencesCategoryList { "
             "background-color: %1; color: %4; selection-background-color: %3; selection-color: %7; "
@@ -216,7 +240,7 @@ void PreferencesDialog::applyDialogThemeChrome() {
 }
 
 void PreferencesDialog::refreshSidebarIcons() {
-    if (!m_sidebar || !m_categoryTree) return;
+    if (!m_sidebar || !m_sidebar->isVisible() || !m_categoryTree) return;
     std::function<QIcon(QTreeWidgetItem*, int)> findTreeIcon = [&](QTreeWidgetItem* node, int targetPage) -> QIcon {
         if (!node) return QIcon();
         if (node->data(0, Qt::UserRole).toInt() == targetPage) return node->icon(0);

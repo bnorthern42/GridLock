@@ -35,7 +35,7 @@ See also: [Plugin API v2.0 Hub](Plugin-API-Hub) · [C99 ABI Reference](Plugin-C9
 
 ## 3. `gl.buf` (Direct `BufferEngine` & `AnchorStore` Bridge)
 
-All `gl.buf` operations read and mutate `BufferEngine` (`PieceTable` + `AnchorStore`) directly—with zero shadow text copies.
+All `gl.buf` operations read and mutate `BufferEngine` (`PieceTable` + `AnchorStore`) directly - with zero shadow text copies.
 
 | Symbol | Signature / Parameters | Return / Behavior |
 | :--- | :--- | :--- |
@@ -51,6 +51,12 @@ All `gl.buf` operations read and mutate `BufferEngine` (`PieceTable` + `AnchorSt
 | `gl.buf.create_namespace` | `(name)` | Creates or retrieves extmark namespace ID `ns_id` (or `nil`). |
 | `gl.buf.set_extmark` | `(buf_id, ns_id, desc)` where `desc = { id, line, col, sign_text, sign_hl, virt_text, virt_text_hl, virt_lines, line_hl, virt_text_pos = "eol" \| "overlay" }` (`line` is **1-based**; `virt_lines` is an array of virtual lines of `{ { text, hl_group }, ... }` chunks rendered below `line` without mutating `PieceTable`) | Adds or updates an `AnchorStore` extmark (and optional multi-line `virt_lines` block) and returns integer `extmark_id` (or `nil`). |
 | `gl.buf.clear_namespace` | `(buf_id, ns_id)` | Clears all extmarks in `ns_id` on `buf_id`. Returns boolean. |
+| `gl.buf.set_fold` | `(buf_id, start_line_1, end_line_1, [folded])` (`folded` defaults to `true`) | Sets folded/expanded state for 1-based range `[start_line_1, end_line_1]` in `buf_id`. Returns boolean. |
+| `gl.buf.toggle_fold` | `(buf_id, line_1)` | Toggles the enclosing fold block at 1-based `line_1` in `buf_id`. Returns boolean. |
+| `gl.buf.add_inlay_hint` | `(buf_id, opts)` (`opts = { line, col, label, kind = "type" \| "parameter" \| 1 \| 2, tooltip, padding_left, padding_right }`) | Attaches a plugin-owned inlay hint pill at 1-based `line`, 0-based `col` and returns integer `hint_id` (or `nil`). |
+| `gl.buf.clear_inlay_hints` | `(buf_id, [hint_id])` (`hint_id` defaults to `0` = clear all owned by this plugin) | Removes one or all inlay hints owned by this plugin on `buf_id`. Returns boolean. |
+| `gl.buf.insert_snippet` | `(buf_id, line_1, col_0, snippet_text)` | Expands a TextMate/LSP snippet template at 1-based `line_1`, 0-based `col_0` in `buf_id`. Returns boolean. |
+| `gl.buf.format` | `(buf_id, [start_line_1], [end_line_1])` (`0, 0` = whole buffer) | Triggers deterministic host formatting for 1-based range `[start_line_1, end_line_1]`. Returns boolean. |
 
 ---
 
@@ -58,16 +64,19 @@ All `gl.buf` operations read and mutate `BufferEngine` (`PieceTable` + `AnchorSt
 
 | Symbol | Signature / Parameters | Return / Behavior |
 | :--- | :--- | :--- |
-| `gl.keymap.register_command` | `(id, title, fn, [desc])` | Registers a command in Command Palette (`Ctrl+Shift+P`) and `Tools -> Plugins`. Returns boolean. |
-| `gl.keymap.set` | `(mode, lhs, rhs, [opts])` (`mode`: `"global" \| "normal" \| "insert" \| "visual" \| "debug"`; `rhs`: command ID string or `function()`; `opts`: `{ buffer, args, desc, silent, nowait }`) | Binds single key or multi-key chord (`"<leader>mr"`, `"C-c m r"`). Returns boolean. |
+| `gl.keymap.register_command` | `(id, title, fn, [desc], [fa_icon_or_opts])` | Registers a command in Command Palette (`Ctrl+Shift+P`) and `Tools -> Plugins` (optional Font Awesome 7 `fa_icon` codepoint). Returns boolean. |
+| `gl.keymap.set` | `(mode, lhs, rhs, [opts])` (`mode`: `"global" \| "normal" \| "insert" \| "visual" \| "debug"`; `rhs`: command ID string or `function()`; `opts`: `{ buffer, args, desc, silent, nowait }`) | Binds single key or multi-key chord (`"<leader>mr"`, `"C-c m r"`, `"ctrl+x m"`). Returns boolean. |
 | `gl.keymap.del` | `(mode, lhs, [buffer_id])` | Removes a keymap binding. Returns boolean. |
+| `gl.keymap.register_group` | `(prefix_lhs, label, [mode])` | Registers a `WhatKeyPopup` group label (for example `"+Git"`) at `prefix_lhs` (defaults to `"normal"` mode). Returns boolean. |
+| `gl.keymap.bind_snippet` | `(mode, lhs, snippet_prefix, [desc])` | Binds multi-stroke chord `lhs` directly to expanding snippet `snippet_prefix` in `SnippetSession` tab-stop mode. Returns boolean. |
 | `gl.autocmd.create` | `(event, fn_or_opts)` (`function(ev)` or `{ pattern = "*", group = "...", priority = 0, once = false, callback = function(ev) }`) | Subscribes to `event` and returns integer `handle` (or `nil`). |
+| `gl.autocmd.on` | `(event, fn_or_opts)` | Alias for `gl.autocmd.create`. Subscribes to `event` (including `"PaneFocusChanged"`) and returns integer `handle` (or `nil`). |
 | `gl.autocmd.delete` | `(handle)` | Unsubscribes `handle`. Returns boolean. |
 | `gl.editor.vim_mode` | `([enabled])` (omit `enabled` to query; pass boolean `true` or `false` to update `editor.vim_mode` and synchronize open source editors) | Queries or toggles [Vim Modal Editing](Vim-Modal-Editing). Returns current boolean state. |
 
-Supported autocmd events: `"BufReadPost"`, `"BufWritePre"` *(vetoable: return `true` or set `ev.veto = true` to cancel)*, `"BufWritePost"`, `"CursorMoved"`, `"ModeChanged"`, `"BuildFinished"`, `"ThemeChanged"`, `"DebugLaunchPre"` *(vetoable: return `true` or set `ev.veto = true`)*, `"DebugSessionStart"`, `"RankStopped"`, `"BreakpointHit"`, `"FinalizeDetected"`.
+Supported autocmd events: `"BufReadPost"`, `"BufWritePre"` *(vetoable: return `true` or set `ev.veto = true` to cancel)*, `"BufWritePost"`, `"CursorMoved"`, `"ModeChanged"`, `"BuildFinished"`, `"ThemeChanged"`, `"DebugLaunchPre"` *(vetoable: return `true` or set `ev.veto = true`)*, `"DebugSessionStart"`, `"RankStopped"`, `"BreakpointHit"`, `"FinalizeDetected"`, `"PaneFocusChanged"`.
 
-Callback event table `ev` fields: `{ event, buffer_id, file, line, col, old_mode, new_mode, exit_code, theme_id, is_dark_theme, rank_id, rank_count, reason, veto }`.
+Callback event table `ev` fields: `{ event, buffer_id, file, line, col, old_mode, new_mode, exit_code, theme_id, is_dark_theme, rank_id, rank_count, reason, veto, pane_id }`.
 
 ---
 
@@ -115,14 +124,18 @@ Callback event table `ev` fields: `{ event, buffer_id, file, line, col, old_mode
 
 | Symbol | Signature / Parameters | Return / Behavior |
 | :--- | :--- | :--- |
-| `gl.ui.create_panel` | `(title_or_opts, [dock, kind])` (`(title, [dock, kind])` or `{ key, title, kind = "table" \| "tree" \| "text" \| "custom_buffer" \| "canvas", dock = "bottom" \| "right" \| "popup", columns = { ... }, custom_buffer_id }`) | Creates declarative panel and returns integer `panel_id` (or `nil`). |
+| `gl.ui.create_panel` | `(title_or_opts, [dock, kind])` (`(title, [dock, kind])` or `{ key, title, kind = "table" \| "tree" \| "text" \| "custom_buffer" \| "canvas", dock = "bottom" \| "right" \| "popup", columns = { ... }, custom_buffer_id, fa_icon }`) | Creates declarative panel and returns integer `panel_id` (or `nil`). |
 | `gl.ui.update_panel_rows` | `(panel_id, rows)` (`rows = { { id = "r0", parent_id = nil, color = "accent", tooltip = "...", cells = { "0", "3.2e-9" } }, ... }`) | Replaces rows in `"table"` or `"tree"` panel `panel_id`. Returns boolean. |
 | `gl.ui.close_panel` | `(panel_id)` | Closes `panel_id` and releases its UI surface. Returns boolean. |
 | `gl.ui.open_popup` | `(opts)` (`opts = { title, body, buffer_id, line, col, width, height, border, focusable }`) | Opens anchored editor popup and returns integer `popup_id` (or `nil`). |
 | `gl.ui.close_popup` | `(popup_id)` | Closes anchored popup `popup_id`. Returns boolean. |
-| `gl.ui.set_status_segment` | `(segment_id, text, [opts])` (`opts = { tooltip, color, priority, on_click = function(id) }`) | Adds or updates clickable status-bar segment `segment_id`. Returns boolean. |
+| `gl.ui.set_status_segment` | `(segment_id, text, [opts])` (`opts = { tooltip, color, priority, fa_icon, on_click = function(id) }`) | Adds or updates clickable status-bar segment `segment_id`. Returns boolean. |
 | `gl.ui.remove_status_segment` | `(segment_id)` | Removes status-bar segment `segment_id`. Returns boolean. |
 | `gl.ui.prompt_input` | `(opts, cb)` (`opts = { title, label, default, placeholder }`; `cb = function(accepted, value)`) | Opens non-blocking input dialog and invokes `cb(accepted, value)` on completion. Returns boolean. |
+| `gl.ui.get_active_pane` | `()` | Returns the currently focused editor split pane ID (`1` = primary, `2` = secondary, `0` if none). |
+| `gl.ui.split_pane` | `([orientation], [file_path])` (`orientation`: `"vertical"` / `"horizontal"` or `1` / `0`) | Splits the active editor pane and returns the new `pane_id` (or `nil`). |
+| `gl.ui.focus_pane` | `(pane_id)` | Moves keyboard focus to split pane `pane_id`. Returns boolean. |
+| `gl.ui.close_pane` | `(pane_id)` | Closes split pane `pane_id`. Returns boolean. |
 
 ### Buffer Marks (`gl.marks.*`), Named Registers (`gl.regs.*`) & Diagnostics (`gl.diag.*`)
 

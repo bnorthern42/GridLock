@@ -9,6 +9,7 @@
 #include "AnchorStore.hpp"
 #include "EditHistory.hpp"
 #include "EditorTypes.hpp"
+#include "FoldTree.hpp"
 #include "PieceTable.hpp"
 #include "SelectionSet.hpp"
 
@@ -193,6 +194,31 @@ class BufferEngine {
   /// @brief Returns the underlying `EditHistory`.
   [[nodiscard]] const EditHistory& history() const noexcept { return m_history; }
 
+  /**
+   * @class ScopedUndoGroup
+   * @brief RAII guard that breaks any prior typing coalesce run, opens a compound `EditHistory`
+   *        group, and seals coalescing on exit so multi-edit operations undo in one step.
+   */
+  class ScopedUndoGroup {
+   public:
+    explicit ScopedUndoGroup(BufferEngine& engine, bool breakPriorCoalesce = true)
+        : m_engine(&engine) {
+      if (breakPriorCoalesce) m_engine->seal_undo_coalescing();
+      m_engine->begin_undo_group();
+    }
+    ~ScopedUndoGroup() {
+      if (m_engine) {
+        m_engine->end_undo_group();
+        m_engine->seal_undo_coalescing();
+      }
+    }
+    ScopedUndoGroup(const ScopedUndoGroup&) = delete;
+    ScopedUndoGroup& operator=(const ScopedUndoGroup&) = delete;
+
+   private:
+    BufferEngine* m_engine = nullptr;
+  };
+
   /// @}
 
   /// @name Persistent byte anchors
@@ -227,13 +253,22 @@ class BufferEngine {
 
   /// @}
 
-  /// @name Visual row projection (accounts for multi-line `virt_lines` without mutating PieceTable)
+  /// @name Visual row projection & hierarchical code folding (`FoldTree` + `virt_lines`)
   /// @{
 
-  /// @brief Returns total visual rows including virtual lines.
-  [[nodiscard]] size_t total_visual_rows() const noexcept {
-    return m_table.line_count() + m_anchors.total_virtual_lines();
+  /// @brief Returns the mutable per-buffer `FoldTree`.
+  [[nodiscard]] FoldTree& fold_tree() noexcept { return m_foldTree; }
+  /// @brief Returns the read-only per-buffer `FoldTree`.
+  [[nodiscard]] const FoldTree& fold_tree() const noexcept { return m_foldTree; }
+  /// @brief Returns true if 0-based `zero_based_line` is currently hidden inside a collapsed fold.
+  [[nodiscard]] bool is_line_hidden(size_t zero_based_line) const noexcept {
+    return m_foldTree.is_line_hidden(zero_based_line);
   }
+  /// @brief Unfolds any collapsed ancestor spans hiding `zero_based_line` (for debugger stops & jumps).
+  bool unfold_line(size_t zero_based_line) { return m_foldTree.unfold_containing_line(zero_based_line); }
+
+  /// @brief Returns total visual rows including visible virtual lines and excluding collapsed fold lines.
+  [[nodiscard]] size_t total_visual_rows() const noexcept;
   /// @brief Maps a 0-based buffer line to its 0-based visual row.
   [[nodiscard]] size_t buffer_line_to_visual_row(size_t zero_based_line) const;
   /// @brief Maps a 0-based visual row back to a 0-based buffer line and optional virtual-line index.
@@ -272,9 +307,11 @@ class BufferEngine {
   SelectionSet m_selections;
   EditHistory m_history;
   AnchorStore m_anchors;
+  FoldTree m_foldTree;
   uint64_t m_revision = 0;
   size_t m_tabWidth = 4;
   bool m_indentWithSpaces = true;
+  bool m_listeners_skip_fold_delta = false;
   ChangeListenerId m_nextListenerId = 1;
   std::vector<std::pair<ChangeListenerId, ChangeCallback>> m_listeners;
 };

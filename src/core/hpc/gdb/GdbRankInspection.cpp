@@ -529,7 +529,7 @@ void GdbRankCoordinator::requestVariableChildren(int rank, const QString& parent
   }
   const int qId = m_nextVarQueryId++;
   const int tok = m_nextVarQueryToken++;
-  m_varChildQueries[qId] = PendingVarChildQuery{rank, expr, QString(), 0, {}};
+  m_varChildQueries[qId] = PendingVarChildQuery{expr, QString(), {}, rank, 0};
   m_tokenToVarCreateQuery[tok] = qId;
   writeCmd(rank, QStringLiteral("%1-var-create - * %2\n").arg(tok).arg(detail::escapeGdbMiString(expr)));
 }

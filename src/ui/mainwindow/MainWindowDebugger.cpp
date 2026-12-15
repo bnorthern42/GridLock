@@ -399,8 +399,8 @@ void MainWindow::startTargetWorkflow() {
         QString preflightErr;
         if (!m_coordinator->validateLaunchEnvironment(rankCount, &preflightErr)) {
             appendProgramOutput(-1, QStringLiteral("[Launch Aborted] %1").arg(preflightErr), true);
-            flushProgramOutputBatch(); selectBottomToolGroup(QStringLiteral("Debug"));
-            if (auto* po = findChild<QWidget*>(QStringLiteral("ProgramOutputDock")); po && m_bottomTabs) m_bottomTabs->setCurrentWidget(po);
+            flushProgramOutputBatch();
+            if (auto* po = findChild<QWidget*>(QStringLiteral("ProgramOutputDock"))) activateBottomTab(po);
             updateStatusTelemetry(QStringLiteral("0x00000000"), QStringLiteral("LAUNCH FAILED")); updateDebugToolbarState(); return;
         }
         const QString mpiArgs = gridlock::core::ConfigManager::instance().mpiArgs();
@@ -813,7 +813,7 @@ void MainWindow::loadBreakpointMetadataFromConfig(const QString& targetBinary) {
         const QString absPath = fi.absoluteFilePath();
         const QString canonPath = fi.canonicalFilePath().isEmpty() ? absPath : fi.canonicalFilePath();
         m_persistentBreakpoints[absPath].insert(bc.line);
-        const BreakpointRankMeta meta{bc.rankFilter, bc.condition, bc.ignoreCount, bc.logMessage, bc.enabled};
+        const BreakpointRankMeta meta{bc.condition, bc.logMessage, bc.rankFilter, bc.ignoreCount, bc.enabled};
         m_breakpointRankMeta[absPath][bc.line] = meta;
         if (canonPath != absPath) m_breakpointRankMeta[canonPath][bc.line] = meta;
     }

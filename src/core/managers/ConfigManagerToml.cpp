@@ -17,6 +17,7 @@
 #include <iostream>
 #include <sstream>
 
+#include <QColor>
 #include <QDebug>
 
 #include <QDir>
@@ -28,6 +29,7 @@
 #include <QStandardPaths>
 #include <QTextStream>
 #include <algorithm>
+#include <array>
 #include <utility>
 
 namespace gridlock::core {
@@ -530,6 +532,17 @@ TerminalSettings ConfigManager::terminalSettings() const {
     if (auto sz = (*termTbl)["font_size"].value<int64_t>(); sz && *sz > 0) {
       ts.fontSize = static_cast<int>(*sz);
     }
+    if (auto cs = (*termTbl)["color_scheme"].value<std::string>()) {
+      ts.colorSchemeOverride = QString::fromStdString(*cs).trimmed();
+    }
+  }
+
+  if (ts.colorSchemeOverride.isEmpty()) {
+    QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+    ts.colorSchemeOverride = s.value(QStringLiteral("terminal/color_scheme")).toString().trimmed();
+  }
+  if (ts.colorSchemeOverride.compare(QStringLiteral("auto"), Qt::CaseInsensitive) == 0) {
+    ts.colorSchemeOverride.clear();
   }
 
   if (shellPath.isEmpty()) {
@@ -558,10 +571,16 @@ void ConfigManager::saveTerminalSettings(const TerminalSettings& ts) {
                                   : ts.fontFamily.trimmed();
   const int safeSize = (std::max)(1, ts.fontSize);
 
+  const QString trimmedScheme =
+      (ts.colorSchemeOverride.trimmed().compare(QStringLiteral("auto"), Qt::CaseInsensitive) == 0)
+          ? QString()
+          : ts.colorSchemeOverride.trimmed();
+
   auto& table = ensureChildTable(m_tomlState->config, "terminal");
   table.insert_or_assign("shell_path", trimmedShell.toStdString());
   table.insert_or_assign("font_family", trimmedFont.toStdString());
   table.insert_or_assign("font_size", safeSize);
+  table.insert_or_assign("color_scheme", trimmedScheme.toStdString());
   saveGlobalConfig();
 
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
@@ -569,6 +588,11 @@ void ConfigManager::saveTerminalSettings(const TerminalSettings& ts) {
     s.remove(QStringLiteral("terminal/shell_path"));
   } else {
     s.setValue(QStringLiteral("terminal/shell_path"), trimmedShell);
+  }
+  if (trimmedScheme.isEmpty()) {
+    s.remove(QStringLiteral("terminal/color_scheme"));
+  } else {
+    s.setValue(QStringLiteral("terminal/color_scheme"), trimmedScheme);
   }
   s.setValue(QStringLiteral("terminal/font_family"), trimmedFont);
   s.setValue(QStringLiteral("terminal/font_size"), safeSize);
@@ -746,6 +770,118 @@ void ConfigManager::saveEventPointsJson(const QByteArray& jsonUtf8, const QStrin
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   s.setValue(QStringLiteral("event_points/%1").arg(targetKey.isEmpty() ? QStringLiteral("default") : targetKey),
              jsonUtf8);
+}
+
+namespace {
+
+constexpr std::array<const char*, 5> kSwatchRoleKeys = {
+    "canvas", "header", "border", "accent", "text",
+};
+
+[[nodiscard]] QString normalizeHexColorOrEmpty(const QString& raw) {
+  const QString t = raw.trimmed();
+  if (t.isEmpty()) return {};
+  const QColor c(t);
+  return c.isValid() ? c.name(QColor::HexRgb).toLower() : QString();
+}
+
+}  // namespace
+
+QStringList ConfigManager::customThemeSwatchOverrides(const QString& themeId) const {
+  const QString id = themeId.trimmed().toLower();
+  QStringList out = {QString(), QString(), QString(), QString(), QString()};
+  if (id.isEmpty()) return out;
+
+  bool foundInToml = false;
+  if (const auto* appTbl = m_tomlState->config["appearance"].as_table()) {
+    if (const auto* ovRoot = (*appTbl)["palette_overrides"].as_table()) {
+      if (const auto* thTbl = (*ovRoot)[id.toStdString()].as_table()) {
+        for (int i = 0; i < 5; ++i) {
+          if (auto sv = (*thTbl)[kSwatchRoleKeys[static_cast<size_t>(i)]].value<std::string>()) {
+            const QString norm = normalizeHexColorOrEmpty(QString::fromStdString(*sv));
+            if (!norm.isEmpty()) {
+              out[i] = norm;
+              foundInToml = true;
+            }
+          }
+        }
+      }
+    }
+  }
+  if (foundInToml) return out;
+
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  for (int i = 0; i < 5; ++i) {
+    const QString key = QStringLiteral("appearance/palette_overrides/%1/%2")
+                            .arg(id, QLatin1String(kSwatchRoleKeys[static_cast<size_t>(i)]));
+    const QString norm = normalizeHexColorOrEmpty(s.value(key).toString());
+    if (!norm.isEmpty()) out[i] = norm;
+  }
+  return out;
+}
+
+void ConfigManager::setCustomThemeSwatchOverrides(const QString& themeId,
+                                                  const QStringList& swatchOverrides) {
+  const QString id = themeId.trimmed().toLower();
+  if (id.isEmpty()) return;
+
+  QStringList normalized = {QString(), QString(), QString(), QString(), QString()};
+  bool anyValid = false;
+  for (int i = 0; i < 5 && i < swatchOverrides.size(); ++i) {
+    normalized[i] = normalizeHexColorOrEmpty(swatchOverrides[i]);
+    if (!normalized[i].isEmpty()) anyValid = true;
+  }
+  if (!anyValid) {
+    clearCustomThemeSwatchOverrides(id);
+    return;
+  }
+
+  auto& appTbl = ensureChildTable(m_tomlState->config, "appearance");
+  auto& ovRoot = ensureChildTable(appTbl, "palette_overrides");
+  toml::table thTbl;
+  for (int i = 0; i < 5; ++i) {
+    if (!normalized[i].isEmpty()) {
+      thTbl.insert_or_assign(kSwatchRoleKeys[static_cast<size_t>(i)],
+                             normalized[i].toStdString());
+    }
+  }
+  ovRoot.insert_or_assign(id.toStdString(), std::move(thTbl));
+  saveGlobalConfig();
+
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  for (int i = 0; i < 5; ++i) {
+    const QString key = QStringLiteral("appearance/palette_overrides/%1/%2")
+                            .arg(id, QLatin1String(kSwatchRoleKeys[static_cast<size_t>(i)]));
+    if (normalized[i].isEmpty()) {
+      s.remove(key);
+    } else {
+      s.setValue(key, normalized[i]);
+    }
+  }
+  s.sync();
+}
+
+void ConfigManager::clearCustomThemeSwatchOverrides(const QString& themeId) {
+  const QString id = themeId.trimmed().toLower();
+  if (id.isEmpty()) return;
+
+  if (auto* appTbl = m_tomlState->config["appearance"].as_table()) {
+    if (auto* ovRoot = (*appTbl)["palette_overrides"].as_table()) {
+      ovRoot->erase(id.toStdString());
+    }
+  }
+  saveGlobalConfig();
+
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.remove(QStringLiteral("appearance/palette_overrides/%1").arg(id));
+  s.sync();
+}
+
+bool ConfigManager::hasCustomThemeSwatchOverrides(const QString& themeId) const {
+  for (const QString& hex : customThemeSwatchOverrides(themeId)) {
+    if (!hex.isEmpty()) return true;
+  }
+  return false;
 }
 
 }  // namespace gridlock::core

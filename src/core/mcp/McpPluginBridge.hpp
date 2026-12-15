@@ -151,7 +151,6 @@ class McpPluginBridge : public QObject, public plugins::IPluginSubsystem {
 
  private:
   struct RegisteredTool {
-    uint32_t numericPluginId = 0u;
     QString ownerId;
     QString ownerSlug;
     QString kind;
@@ -159,9 +158,10 @@ class McpPluginBridge : public QObject, public plugins::IPluginSubsystem {
     QString fullName;
     QString description;
     QJsonObject inputSchema;
-    bool readOnly = true;
     gridlock_mcp_tool_cb_t callback = nullptr;
     void* userData = nullptr;
+    uint32_t numericPluginId = 0u;
+    bool readOnly = true;
   };
 
   struct RegisteredResource {
@@ -215,7 +215,7 @@ class McpPluginBridge : public QObject, public plugins::IPluginSubsystem {
   gridlock_mcp_api_t m_vtable = {};
   std::atomic<bool> m_mcpEnabled{false};
   std::atomic<bool> m_readWriteEnabled{false};
-  mutable std::mutex m_mutex;
+  alignas(64) mutable std::mutex m_mutex;
   uint32_t m_fallbackNumericId = 0u;
   QString m_fallbackOwnerId;
   QString m_fallbackKind;

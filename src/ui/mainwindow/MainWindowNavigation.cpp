@@ -69,6 +69,109 @@ namespace gridlock::ui {
  * @return True on clean image grab and save, false on failure.
  */
 bool MainWindow::captureWorkspaceSnapshot(const QString& outputPath) {
+    if (qEnvironmentVariableIntValue("GRIDLOCK_ARM64_SPLIT_SNAPSHOT") > 0) {
+        resize(1600, 960);
+        setWorkspacePerspective(QStringLiteral("Debug"));
+        setEditorViewMode(EditorViewMode::SplitSourceAsm);
+        const QString cPath = QDir::tempPath() + QStringLiteral("/arm64_stencil_kernel.c");
+        const QString binPath = QDir::tempPath() + QStringLiteral("/arm64_stencil_kernel");
+        {
+            QFile cf(cPath);
+            if (cf.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                cf.write(
+                    "/* ARMv8-A AArch64 1D Halo AXPY Stencil Kernel (Orange Pi 4 Pro) */\n"
+                    "#include <stddef.h>\n"
+                    "#include <stdio.h>\n\n"
+                    "double stencil_axpy_arm64(const double* restrict x,\n"
+                    "                          double* restrict y,\n"
+                    "                          double alpha, size_t n) {\n"
+                    "  double l2_sum = 0.0;\n"
+                    "  for (size_t i = 1; i + 1 < n; ++i) {\n"
+                    "    const double lap = x[i - 1] - 2.0 * x[i] + x[i + 1];\n"
+                    "    y[i] += alpha * lap;\n"
+                    "    l2_sum += y[i] * y[i];\n"
+                    "  }\n"
+                    "  return l2_sum;\n"
+                    "}\n\n"
+                    "int main(void) {\n"
+                    "  double x[64] = {0}, y[64] = {0};\n"
+                    "  for (int i = 0; i < 64; ++i) x[i] = (double)(i + 1) * 0.25;\n"
+                    "  double norm = stencil_axpy_arm64(x, y, 0.125, 64);\n"
+                    "  printf(\"ARM64 L2 norm = %.6f\\n\", norm);\n"
+                    "  return 0;\n"
+                    "}\n");
+            }
+        }
+        QProcess cc;
+        cc.start(QStringLiteral("gcc"), {QStringLiteral("-g"), QStringLiteral("-O1"), QStringLiteral("-fno-inline"), cPath, QStringLiteral("-o"), binPath});
+        cc.waitForFinished(10000);
+
+        QString disasmOut;
+        uint64_t activePc = 0;
+        QProcess objd;
+        objd.start(QStringLiteral("objdump"), {QStringLiteral("-d"), QStringLiteral("--no-show-raw-insn"), binPath});
+        if (objd.waitForFinished(8000)) {
+            const QString raw = QString::fromUtf8(objd.readAllStandardOutput());
+            bool inFunc = false;
+            int idx = 0;
+            for (const QString& ln : raw.split(QLatin1Char('\n'))) {
+                if (ln.contains(QStringLiteral("<stencil_axpy_arm64>:"))) { inFunc = true; continue; }
+                if (inFunc && ln.trimmed().isEmpty()) break;
+                if (inFunc) {
+                    const int colon = ln.indexOf(QLatin1Char(':'));
+                    if (colon > 0) {
+                        bool ok = false;
+                        const uint64_t addr = ln.left(colon).trimmed().toULongLong(&ok, 16);
+                        const QString insn = ln.mid(colon + 1).trimmed();
+                        if (ok && !insn.isEmpty()) {
+                            disasmOut += QStringLiteral("0x%1 <stencil_axpy_arm64+%2>:  %3\n")
+                                             .arg(addr, 8, 16, QLatin1Char('0'))
+                                             .arg(idx * 4)
+                                             .arg(insn);
+                            if (idx == 6 || activePc == 0) activePc = addr;
+                            ++idx;
+                        }
+                    }
+                }
+            }
+        }
+        if (m_editorTabManager) {
+            m_editorTabManager->clearAllTabs();
+            if (auto* sv = m_editorTabManager->openFile(cPath)) {
+                if (!sv->hasBreakpoint(11)) sv->toggleBreakpoint(11);
+                sv->highlightExecutionLine(11);
+                sv->setCursorPosition(11, 0);
+            }
+        }
+        if (m_disassemblyView && !disasmOut.isEmpty()) {
+            m_disassemblyView->setDecompilerPaneVisible(false, DisassemblyView::DecompilerModePolicy::ApplyDefaultMode);
+            m_disassemblyView->setGraphMode(false);
+            m_disassemblyView->updateDisassembly(disasmOut.trimmed());
+            if (activePc != 0) {
+                m_disassemblyView->setRankAddresses({{0, activePc}});
+                m_disassemblyView->seekToAddress(activePc);
+            }
+        }
+        if (m_registerView) {
+            if (auto* regDock = findChild<QDockWidget*>(QStringLiteral("RegistersDock"))) {
+                regDock->show();
+                regDock->raise();
+            }
+            m_registerView->setPreferredArchitecture(gridlock::core::hpc::CpuArch::AArch64);
+            m_registerView->updateRegisters(QHash<QString, QString>{
+                {QStringLiteral("x0"), QStringLiteral("0x0000fffff3c04010")},
+                {QStringLiteral("x1"), QStringLiteral("0x0000fffff3c04210")},
+                {QStringLiteral("x2"), QStringLiteral("0x0000000000000040")},
+                {QStringLiteral("x3"), QStringLiteral("0x0000000000000008")},
+                {QStringLiteral("x19"), QStringLiteral("0x0000aaaae29107b4")},
+                {QStringLiteral("x29"), QStringLiteral("0x0000fffff3c03fd0")},
+                {QStringLiteral("x30"), QStringLiteral("0x0000aaaae291089c")},
+                {QStringLiteral("sp"), QStringLiteral("0x0000fffff3c03fb0")},
+                {QStringLiteral("pc"), QStringLiteral("0x%1").arg(activePc ? activePc : 0x4007b8ULL, 16, 16, QLatin1Char('0'))},
+                {QStringLiteral("cpsr"), QStringLiteral("0x60001000")},
+            });
+        }
+    }
     QToolTip::hideText();
     hideHoverTooltipPopup();
     for (QWidget* topLevel : QApplication::topLevelWidgets()) {
@@ -165,7 +268,7 @@ void MainWindow::loadSourceFile(const QString& filePath) {
 
 /** @brief Spawns modal Preferences dialog (optionally selecting @p initialPage) and hooks live reloading. */
 void MainWindow::openPreferencesPage(int initialPage) {
-    PreferencesDialog dlg(this);
+    PreferencesDialog dlg(this, true, initialPage >= 0 ? initialPage : 0);
     if (initialPage >= 0) dlg.selectCategoryPage(initialPage);
 
     connect(&dlg, &PreferencesDialog::preferencesChanged, this, [this]() {
@@ -177,6 +280,8 @@ void MainWindow::openPreferencesPage(int initialPage) {
             const auto ts = gridlock::core::ConfigManager::instance().terminalSettings();
             m_terminalDock->setCustomFont(ts.fontFamily, ts.fontSize);
             m_terminalDock->setShellProgram(ts.shellPath);
+            m_terminalDock->setColorSchemeOverride(ts.colorSchemeOverride);
+            m_terminalDock->reloadStyle();
         }
         if (m_editorTabManager) {
             for (SourceCodeView* view : m_editorTabManager->openViews()) {
@@ -707,7 +812,7 @@ bool MainWindow::loadNamedSessionSnapshot(const QString& name, bool showStatusMe
                 const QString canonPath = fi.canonicalFilePath().isEmpty() ? absPath : fi.canonicalFilePath();
                 m_persistentBreakpoints[absPath].insert(bp.line);
                 const int targetRank = bp.rankFilter.empty() ? -1 : bp.rankFilter.front();
-                const BreakpointRankMeta meta{targetRank, bp.condition, bp.ignoreCount, bp.logMessage, bp.enabled};
+                const BreakpointRankMeta meta{bp.condition, bp.logMessage, targetRank, bp.ignoreCount, bp.enabled};
                 m_breakpointRankMeta[absPath][bp.line] = meta;
                 if (canonPath != absPath) m_breakpointRankMeta[canonPath][bp.line] = meta;
                 if (m_coordinator && bp.enabled) {

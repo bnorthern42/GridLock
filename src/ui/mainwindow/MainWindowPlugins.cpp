@@ -4,6 +4,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "../input/KeyChordDispatcher.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -247,6 +248,7 @@ void MainWindow::initializePluginSubsystem() {
   auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator);
   m_pluginManager = new gridlock::core::plugins::PluginManager(gdbCoord, this);
   auto* bridge = m_pluginManager->hostBridge();
+  if (m_keyChordDispatcher) m_keyChordDispatcher->setPluginBridge(bridge);
   bridge->setActiveRank(m_focusedRank);
   if (m_collectiveAnalyzer != nullptr) bridge->setCollectiveAnalyzer(m_collectiveAnalyzer);
   if (m_queueAnalyzer != nullptr) bridge->setQueueAnalyzer(m_queueAnalyzer);
@@ -790,11 +792,7 @@ void MainWindow::rebuildToolsPluginsMenu() {
   QAction* manageAct = m_toolsPluginsMenu->addAction(tr("Manage Plugins..."));
   manageAct->setObjectName(QStringLiteral("actionManagePlugins"));
   connect(manageAct, &QAction::triggered, this, [this]() {
-    PreferencesDialog dlg(this);
-    if (QTreeWidget* tree = dlg.categoryTree()) {
-      for (int i = 0; i < tree->topLevelItemCount(); ++i)
-        if (tree->topLevelItem(i)->text(0) == tr("Plugins")) { tree->setCurrentItem(tree->topLevelItem(i)); break; }
-    }
+    PreferencesDialog dlg(this, true, 10);
     dlg.exec();
   });
   const bool hasPluginToolbarActions = !commands.isEmpty() || !nestedMenus.isEmpty() || addedV2Submenus;

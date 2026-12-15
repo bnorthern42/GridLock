@@ -20,4 +20,13 @@
 | Monolithic header-only wrapper | Direct pure-C99 headers under `include/gridlock/plugin_*.h` + lightweight C++23 RAII / `std::expected` helpers (see [C++23 Guide](Plugin-CPP23-API)) |
 | Report-only UI callbacks | Full declarative UI panels (`table`, `tree`, `text`, `custom_buffer`, `canvas`), floating `"popup"` `Qt::Tool` dialogs, 2D draw lists, scalar heatmaps, and click/key callbacks |
 
+## v0.17 Editor, Split-Pane & QtAwesome Additions (ABI `v2.0`)
+
+All additions preserve `GRIDLOCK_PLUGIN_API_VERSION = 0x00020000u`, `0 B` implicit LP64 padding, and `void* _reserved[12]` on every vtable:
+
+- **`gridlock_buf_api_t` (`include/gridlock/plugin_buf_api.h`):** `set_fold_state`, `toggle_fold_at`, `add_inlay_hint` (`gridlock_inlay_hint_desc_t`, 1-based line coordinates, plugin-namespace tagged), `clear_inlay_hints` (`0` clears only the calling plugin's hints), `insert_snippet`, and `format_buffer`.
+- **`gridlock_ui_api_t` (`include/gridlock/plugin_ui_api.h`):** `get_active_pane_id`, `split_pane`, `focus_pane`, `close_pane`, plus `fa_icon_code` on `gridlock_panel_desc_t` and `gridlock_status_segment_desc_t`.
+- **`gridlock_keymap_api_t` (`include/gridlock/plugin_keymap_api.h`):** `fa_icon_code` on `gridlock_command_desc_t`, `register_chord_group`, and `set_snippet_keymap`.
+- **`gridlock_autocmd_api_t` (`include/gridlock/plugin_autocmd_api.h`):** `GRIDLOCK_EVENT_PANE_FOCUS_CHANGED` and `uint64_t pane_id` on `gridlock_autocmd_event_t`.
+
 See [Plugin Architecture, Lifecycle & Security](Plugin-Architecture-and-Lifecycle) for host subsystem internals and [Using Plugins in GridLock](Plugins) for installation and trust management.

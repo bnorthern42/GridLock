@@ -24,7 +24,7 @@
 int g_gridlock_pmpi_rank = 0;
 
 static gridlock_pmpi_rank_shm_t* g_shm = NULL;
-static pthread_mutex_t g_pmpi_mu = PTHREAD_MUTEX_INITIALIZER;
+static GRIDLOCK_SHM_ALIGNAS(64) pthread_mutex_t g_pmpi_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_once_t g_shm_once = PTHREAD_ONCE_INIT;
 static char g_shm_name[256] = {0};
 static int g_host_managed = 0;

@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -21,6 +23,7 @@
 #include <QFont>
 #include <QFontDatabase>
 #include <QFontInfo>
+#include <QIcon>
 #include <QList>
 #include <QObject>
 #include <QSettings>
@@ -28,6 +31,8 @@
 #include <QStringView>
 
 #include "ConfigManager.hpp"
+
+class QWidget;
 
 namespace acss {
 class QtAdvancedStylesheet;
@@ -127,8 +132,64 @@ public:
     /// @brief Maps @p themeId to its human-readable display name without underscores.
     static QString themeDisplayName(const QString& themeId);
 
-    /// @brief Returns 5 `#RRGGBB` swatch colors (canvas, header, border, accent, text) for @p themeId.
+    /// @brief Returns the immutable built-in 5 `#RRGGBB` catalog swatches (canvas, header, border, accent, text) for @p themeId.
+    static QStringList defaultThemeSwatchColors(const QString& themeId);
+
+    /// @brief Returns the effective 5 `#RRGGBB` swatch colors (merging any user custom palette overrides) for @p themeId.
     static QStringList themeSwatchColors(const QString& themeId);
+
+    /// @brief Semantic token and modifier color tokens for LSP semantic highlighting & `#ifdef` dimming.
+    struct SemanticTokenPalette {
+        QColor deducedType;
+        QColor virtualMethod;
+        QColor readonlySymbol;
+        QColor mutableRefUnderline;
+        QColor namespaceColor;
+        QColor typeColor;
+        QColor typeParamColor;
+        QColor functionColor;
+        QColor parameterColor;
+        QColor propertyColor;
+        QColor enumMemberColor;
+        QColor macroColor;
+        int inactiveAlpha = 115;  ///< ~45% opacity (115 / 255) for inactive preprocessor regions.
+    };
+
+    /// @brief Returns WCAG-balanced LSP semantic token colors for dark (`true`) or light (`false`) themes.
+    static SemanticTokenPalette semanticTokenPaletteForPolarity(bool isDark) noexcept {
+        if (isDark) {
+            return SemanticTokenPalette{
+                .deducedType = QColor(0x7D, 0xCF, 0xFF),
+                .virtualMethod = QColor(0x7A, 0xA2, 0xF7),
+                .readonlySymbol = QColor(0x4F, 0xC1, 0xFF),
+                .mutableRefUnderline = QColor(0xF5, 0x9E, 0x0B),
+                .namespaceColor = QColor(0x56, 0xB6, 0xC2),
+                .typeColor = QColor(0xE5, 0xC0, 0x7B),
+                .typeParamColor = QColor(0xF0, 0xC6, 0x74),
+                .functionColor = QColor(0x61, 0xAF, 0xEF),
+                .parameterColor = QColor(0xD4, 0xBF, 0xA8),
+                .propertyColor = QColor(0x9C, 0xDC, 0xFE),
+                .enumMemberColor = QColor(0x4F, 0xC1, 0xFF),
+                .macroColor = QColor(0x56, 0xB6, 0xC2),
+                .inactiveAlpha = 115,
+            };
+        }
+        return SemanticTokenPalette{
+            .deducedType = QColor(0x03, 0x69, 0xA1),
+            .virtualMethod = QColor(0x1E, 0x40, 0xAF),
+            .readonlySymbol = QColor(0x02, 0x84, 0xC7),
+            .mutableRefUnderline = QColor(0xD9, 0x77, 0x06),
+            .namespaceColor = QColor(0x0F, 0x76, 0x6E),
+            .typeColor = QColor(0xB4, 0x53, 0x09),
+            .typeParamColor = QColor(0x92, 0x40, 0x0E),
+            .functionColor = QColor(0x1D, 0x4E, 0xD8),
+            .parameterColor = QColor(0x33, 0x41, 0x55),
+            .propertyColor = QColor(0x03, 0x69, 0xA1),
+            .enumMemberColor = QColor(0x02, 0x84, 0xC7),
+            .macroColor = QColor(0x0E, 0x74, 0x90),
+            .inactiveAlpha = 115,
+        };
+    }
 
     /// @brief Semantic `#RRGGBB` color tokens for a workstation theme.
     ///
@@ -236,6 +297,22 @@ public:
 
     /// @brief Returns @ref ThemePalette tokens for the currently active workstation theme.
     static ThemePalette activePalette() { return paletteForTheme(instance().activeThemeId()); }
+
+    /// @brief Returns a theme-aware Font Awesome 7 vector icon (`fa::fa_solid` / `fa::fa_regular` / `fa::fa_brands`).
+    ///
+    /// Uses a custom `QIconEngine` that resolves `ThemeManager::activePalette()` dynamically at
+    /// paint time so Dark/Light theme switches re-tint icons immediately without rebuilding widgets.
+    static QIcon faIcon(int style, int character, const QColor& overrideColor = {});
+
+    /// @brief Convenience overload defaulting to `fa::fa_solid` (`0`).
+    static QIcon faIcon(int character, const QColor& overrideColor = {});
+
+    /// @brief Returns a unified theme-aware Font Awesome 7 icon for a canonical IDE role key
+    ///        (e.g., `"run"`, `"pause"`, `"step_over"`, `"stop"`, `"zen_mode"`, `"folder"`, `"file_cpp"`).
+    static QIcon iconForRole(QStringView role, const QColor& overrideColor = {});
+
+    /// @brief Returns true if the Font Awesome 7 font resources loaded cleanly.
+    static bool isQtAwesomeReady();
 
     /// @brief Resolves the first installed proportional sans-serif UI font family once per process.
     ///
@@ -371,9 +448,26 @@ public:
     /// @brief Switches between dark (`true`) and light (`false`) workstation polarity.
     void setDarkMode(bool dark);
 
+    /// @brief Monotonic generation counter incremented whenever `setTheme()` commits a theme, swatch, or font change.
+    [[nodiscard]] uint64_t themeGeneration() const noexcept { return m_themeGeneration; }
+
+    /// @brief Returns true if `widget` has not yet synced to the current `themeGeneration()`.
+    [[nodiscard]] static bool needsThemeSync(const QWidget* widget);
+
+    /// @brief Records `themeGeneration()` on `widget` (`gridlock_applied_theme_gen` property).
+    static void markThemeSynced(QWidget* widget);
+
+    /// @brief Installs a lightweight `LazyThemeSyncFilter` on `widget` (`QEvent::Show`) invoking `syncFn` when dirty.
+    static void installLazyThemeSync(QWidget* widget, std::function<void()> syncFn);
+
+    /// @brief Syncs `widget` immediately if `widget->isVisible()`, or defers via `installLazyThemeSync` until shown.
+    static void syncOrDeferTheme(QWidget* widget, std::function<void()> syncFn);
+
 signals:
     /// @brief Emitted on the GUI thread whenever the active theme or polarity updates.
     void themeModeChanged(bool isDark);
+    /// @brief Emitted on the GUI thread whenever the active theme ID, custom palette swatches, or fonts update.
+    void themeChanged(const QString& themeId);
 
 private:
     struct TypographySnapshot {
@@ -449,6 +543,7 @@ private:
     QString m_currentStyleSheet;
     QHash<QString, QString> m_compiledQssCache;
     QHash<QString, QString> m_acssCache;
+    uint64_t m_themeGeneration = 1;
     bool m_lastThemeLoadedFromCache = false;
     bool m_lastThemeLoadedFromDiskCache = false;
 };

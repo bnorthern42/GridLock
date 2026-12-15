@@ -21,6 +21,9 @@
 #include <chrono>
 
 #include "ClangdLspClient.hpp"
+#include "LspInlayHintTypes.hpp"
+#include "LspSignatureHelpTypes.hpp"
+#include "WorkspaceEditApplier.hpp"
 #include "../utils/JsonRpcFramer.hpp"
 
 namespace gridlock::core {
@@ -113,6 +116,67 @@ class FortlsLspClient : public QObject {
   /// @brief Returns cached diagnostics published for `filePath`.
   QVector<LspDiagnostic> cachedDiagnosticsForFile(const QString& filePath) const;
 
+  /// @brief Returns the synchronized LSP document version for `filePath`, or 0 if not open.
+  int documentVersion(const QString& filePath) const;
+
+  /// @brief Returns the LSP `initialize` client capabilities advertised by `FortlsLspClient` (including `codeAction`).
+  static QJsonObject buildInitializeCapabilitiesJson();
+
+  /// @brief Queries `textDocument/codeAction` synchronously for `range` and overlapping diagnostics.
+  QVector<LspCodeActionItem> requestCodeActions(
+      const QString& filePath,
+      const QString& sourceText,
+      const LspRange& range,
+      const QVector<LspDiagnostic>& diagnostics = {},
+      std::chrono::milliseconds timeout = std::chrono::milliseconds(500));
+
+  /// @brief Dispatches an async `textDocument/codeAction` request (or emits local Fortran fallback).
+  quint64 requestCodeActionsAsync(const QString& filePath,
+                                  const QString& sourceText,
+                                  const LspRange& range,
+                                  const QVector<LspDiagnostic>& diagnostics = {},
+                                  const QPoint& globalPos = QPoint(),
+                                  const QStringList& onlyKinds = {});
+
+  /// @brief Resolves a deferred `CodeAction` via `codeAction/resolve`.
+  LspCodeActionItem resolveCodeAction(
+      const LspCodeActionItem& item,
+      std::chrono::milliseconds timeout = std::chrono::milliseconds(500));
+
+  /// @brief Dispatches an async `codeAction/resolve` request and emits `codeActionResolved`.
+  int resolveCodeActionAsync(const LspCodeActionItem& item);
+  int resolveCompletionItemAsync(const QJsonObject& rawCompletionItem);
+
+  /// @brief Dispatches an async `workspace/executeCommand` request to `fortls`.
+  int executeCommandAsync(const QString& command, const QJsonArray& arguments = {});
+
+  /// @brief Enables or disables in-memory outbound JSON-RPC capture for offline protocol tests.
+  void setOutboundCaptureEnabledForTest(bool enabled);
+
+  /// @brief Drains and returns captured outbound JSON-RPC payloads.
+  [[nodiscard]] QVector<QJsonObject> takeCapturedOutboundMessagesForTest();
+
+  /// @brief Dispatches an async `textDocument/inlayHint` request scoped to `visibleRange` with stale cancellation.
+  quint64 requestInlayHintsAsync(const QString& filePath,
+                                 const QString& sourceText,
+                                 const LspRange& visibleRange);
+
+  /// @brief Cancels any in-flight `textDocument/inlayHint` request for `filePath`.
+  bool cancelInlayHintsForFile(const QString& filePath);
+
+  /// @brief Dispatches an async `textDocument/signatureHelp` request for Fortran calls.
+  quint64 requestSignatureHelpAsync(
+      const QString& filePath,
+      const QString& sourceText,
+      const LspPosition& position,
+      LspSignatureTriggerKind triggerKind,
+      const QString& triggerCharacter = QString(),
+      bool isRetrigger = false,
+      const std::optional<LspSignatureHelp>& activeSignatureHelp = std::nullopt);
+
+  /// @brief Cancels any in-flight `textDocument/signatureHelp` request for `filePath`.
+  bool cancelSignatureHelpForFile(const QString& filePath);
+
   /// @brief Dispatches an async `textDocument/completion` request (or emits local fallback if `fortls` is absent).
   quint64 requestDocumentCompletionAsync(const QString& filePath,
                                          const QString& sourceText,
@@ -147,11 +211,52 @@ class FortlsLspClient : public QObject {
   void completionReady(quint64 completionSeq, const QVector<LspCompletionItem>& items);
   void hoverResultReceived(int requestId, const QString& filePath, const QString& markdown, const QPoint& globalPos);
   void documentSymbolsReady(const QString& filePath, const QVector<FortlsDocumentSymbol>& symbols);
+  void codeActionsReady(quint64 requestSeq,
+                        const QString& filePath,
+                        const QVector<gridlock::core::LspCodeActionItem>& actions,
+                        const QPoint& globalPos);
+  void codeActionResolved(int requestId, const gridlock::core::LspCodeActionItem& resolvedAction);
+  void completionItemResolved(int requestId, const QString& documentation, const QString& detail);
+  void commandExecuted(int requestId, const QString& command, bool success, const QString& errorMessage);
+  void workspaceEditApplied(const QString& label,
+                            const QStringList& modifiedFiles,
+                            const QStringList& modifiedDiskFiles,
+                            bool success,
+                            const QString& errorMessage);
+  void inlayHintsReady(quint64 generation,
+                       const QString& filePath,
+                       const gridlock::core::LspRange& requestedRange,
+                       const QVector<gridlock::core::LspInlayHint>& hints);
+  void inlayHintRefreshRequested();
+  void signatureHelpReady(quint64 generation,
+                          const QString& filePath,
+                          const gridlock::core::LspSignatureHelp& signatureHelp);
 
  private:
   struct PendingHover {
     QString filePath;
     QPoint globalPos;
+  };
+
+  struct PendingCodeAction {
+    QString filePath;
+    QString sourceText;
+    QVector<LspDiagnostic> diagnostics;
+    QStringList onlyKinds;
+    quint64 seq = 0;
+    LspRange range{};
+    QPoint globalPos;
+  };
+
+  struct PendingInlayHint {
+    QString filePath;
+    quint64 generation = 0;
+    LspRange range{};
+  };
+
+  struct PendingSignatureHelp {
+    QString filePath;
+    quint64 generation = 0;
   };
 
   bool ensureServerInitialized(const QString& rootDir);
@@ -160,6 +265,8 @@ class FortlsLspClient : public QObject {
   void flushPendingOutboundFrames();
   void onProcessReadyRead();
   void handleIncomingMessage(const QJsonObject& msg);
+  bool handleWorkspaceServerRequest(const QString& method, const QJsonObject& msg);
+  bool handleExecuteCommandResponse(int id, const QJsonObject& msg);
   QJsonObject waitForResponse(int requestId, std::chrono::milliseconds timeout = std::chrono::milliseconds(450));
 
   QPointer<QProcess> m_process;
@@ -169,9 +276,13 @@ class FortlsLspClient : public QObject {
   QString m_executableOverride;
   bool m_handshakeSent = false;
   bool m_serverInitialized = false;
+  bool m_captureOutboundForTest = false;
   int m_initializeRequestId = -1;
   int m_nextRequestId = 1;
   quint64 m_nextCompletionSeq = 1;
+  quint64 m_nextCodeActionSeq = 1;
+  quint64 m_nextInlayHintGen = 1;
+  quint64 m_nextSignatureHelpGen = 1;
 
   QVector<QByteArray> m_pendingOutboundFrames;
   QHash<QString, int> m_openDocumentVersions;
@@ -179,6 +290,17 @@ class FortlsLspClient : public QObject {
   QHash<QString, QVector<LspDiagnostic>> m_cachedDiagnostics;
   QHash<int, quint64> m_pendingCompletions;
   QHash<int, PendingHover> m_pendingHovers;
+  QHash<int, PendingCodeAction> m_pendingCodeActions;
+  QHash<int, LspCodeActionItem> m_pendingCodeResolves;
+  QSet<int> m_pendingCompletionResolves;
+  QHash<int, QString> m_pendingExecuteCommands;
+  QVector<QJsonObject> m_capturedOutboundForTest;
+  QHash<int, PendingInlayHint> m_pendingInlayHints;
+  QHash<int, PendingSignatureHelp> m_pendingSignatureHelps;
+  QHash<QString, int> m_activeInlayReqIdByFile;
+  QHash<QString, quint64> m_latestInlayGenByFile;
+  QHash<QString, int> m_activeSigReqIdByFile;
+  QHash<QString, quint64> m_latestSigGenByFile;
   QHash<int, QJsonObject> m_completedResponses;
 };
 

@@ -67,7 +67,7 @@ Never rely on `long` or plain `char` signedness for binary wire formats, file he
 
 ### Bitwise Idioms, Endianness & Operator-Precedence Traps
 
-Bitwise `&`, `^`, and `|` bind **more loosely than `==` and `!=`**—one of C's most notorious bug sources (`flags & MASK == 0` parses as `flags & (MASK == 0)`!). Always parenthesize bitwise tests (`(flags & MASK) == 0`):
+Bitwise `&`, `^`, and `|` bind **more loosely than `==` and `!=`**-one of C's most notorious bug sources (`flags & MASK == 0` parses as `flags & (MASK == 0)`!). Always parenthesize bitwise tests (`(flags & MASK) == 0`):
 
 ```c
 #include <endian.h>   // Linux/glibc: htobe32, be32toh, htole64, le64toh
@@ -99,9 +99,9 @@ static inline bool     is_pow2(uint64_t x)               { return x != 0 && (x &
 ### Arrays Are Not Pointers (Array-to-Pointer Decay Rules)
 
 An array `double a[128];` is a single contiguous `1024`-byte block of memory (`sizeof(a) == 1024`). In most expressions, `a` **decays** to `&a[0]` (`double*`), **except** as the operand of:
-1. **`sizeof(a)`** — yields total byte size of the array (`1024`), whereas inside `void f(double a[128])`, the parameter `a` is **actually adjusted to `double*`** (`sizeof(a) == 8`!). Always use `ARRAY_LEN(a)` only on true local/static arrays.
-2. **`_Alignof(a)` / `alignof(a)`** — yields alignment of the element type.
-3. **Unary `&a`** — yields `double (*)[128]` (pointer to the entire 128-double row; `&a + 1` advances by `1024` bytes, whereas `a + 1` advances by `8` bytes).
+1. **`sizeof(a)`** - yields total byte size of the array (`1024`), whereas inside `void f(double a[128])`, the parameter `a` is **actually adjusted to `double*`** (`sizeof(a) == 8`!). Always use `ARRAY_LEN(a)` only on true local/static arrays.
+2. **`_Alignof(a)` / `alignof(a)`** - yields alignment of the element type.
+3. **Unary `&a`** - yields `double (*)[128]` (pointer to the entire 128-double row; `&a + 1` advances by `1024` bytes, whereas `a + 1` advances by `8` bytes).
 
 ### Contiguous 2D Arrays vs. Pointer-to-Pointer (`double**`)
 
@@ -185,7 +185,7 @@ struct ThreadAccumulator {
 ```
 
 * **Designated Initializers (C99+):** Always initialize structs explicitly by field name (`struct PackedCell c = { .pressure = 101.325, .cell_id = 7 };`); unlisted fields are guaranteed zero-initialized.
-* **Bitfields & Unions:** Bitfield bit ordering (`uint32_t ready : 1;`) and padding are ABI/endianness-specific—prefer explicit masks/shifts (`flags & (1u << 3)`) for portable wire protocols and MMIO registers. Unlike C++, C99/C11/C17/C23 permit type-punning by reading a different `union` member than last written (implementation-defined byte representation), though `memcpy(&bits, &flt, sizeof(bits))` remains portable across both C and C++ and compiles to a single register move.
+* **Bitfields & Unions:** Bitfield bit ordering (`uint32_t ready : 1;`) and padding are ABI/endianness-specific-prefer explicit masks/shifts (`flags & (1u << 3)`) for portable wire protocols and MMIO registers. Unlike C++, C99/C11/C17/C23 permit type-punning by reading a different `union` member than last written (implementation-defined byte representation), though `memcpy(&bits, &flt, sizeof(bits))` remains portable across both C and C++ and compiles to a single register move.
 * **Inspecting Struct Padding in GridLock:** Open **Tools -> Struct Layout & Cache-Line Inspector...** (see [Struct Layout & Cache-Line Inspector](../Struct-Layout-and-Cache-Line-Inspector.md)) to visualize DWARF byte offsets, padding holes, 64-byte cache-line straddles, greedy field packing savings, and apply **`(struct PackedCell*)0x...` typed memory overlays** directly inside **Memory View**.
 
 ### Opaque Pointers, `container_of` & Frozen C99 Function-Pointer Vtables
@@ -219,9 +219,9 @@ typedef struct transport_vtable {
 
 | Function | Signature & Behavior | Critical Rules & Overflow Pitfalls |
 | :--- | :--- | :--- |
-| `malloc(size)` | `void *malloc(size_t size)` — **uninitialized** heap bytes (`alignof(max_align_t)`, 16 B on x86-64/AArch64). | Guard `n * sizeof(*p)` against `size_t` multiplication overflow (`if (n > SIZE_MAX / sizeof(*p)) return NULL;`) or prefer `calloc`! In C, **do not cast** `malloc` return (`double *p = malloc(n * sizeof(*p));` adapts automatically if `p`'s type changes). |
-| `calloc(nmemb, size)` | `void *calloc(size_t nmemb, size_t size)` — **zero-initialized** bytes (often kernel CoW zero pages for large arrays). | Checks `nmemb * size` for overflow internally! Note: all-bits-zero equals `0`, `NULL`, and IEEE-754 `+0.0` on POSIX targets. |
-| `realloc(ptr, new_size)` | Resizes allocation in place or allocates-copies-frees to a new address. | **Never write `p = realloc(p, new_sz);`**—if `realloc` returns `NULL`, `p` is **not** freed and overwriting `p` leaks the original block! Assign to `void *tmp = realloc(p, new_sz);` first. |
+| `malloc(size)` | `void *malloc(size_t size)` - **uninitialized** heap bytes (`alignof(max_align_t)`, 16 B on x86-64/AArch64). | Guard `n * sizeof(*p)` against `size_t` multiplication overflow (`if (n > SIZE_MAX / sizeof(*p)) return NULL;`) or prefer `calloc`! In C, **do not cast** `malloc` return (`double *p = malloc(n * sizeof(*p));` adapts automatically if `p`'s type changes). |
+| `calloc(nmemb, size)` | `void *calloc(size_t nmemb, size_t size)` - **zero-initialized** bytes (often kernel CoW zero pages for large arrays). | Checks `nmemb * size` for overflow internally! Note: all-bits-zero equals `0`, `NULL`, and IEEE-754 `+0.0` on POSIX targets. |
+| `realloc(ptr, new_size)` | Resizes allocation in place or allocates-copies-frees to a new address. | **Never write `p = realloc(p, new_sz);`**-if `realloc` returns `NULL`, `p` is **not** freed and overwriting `p` leaks the original block! Assign to `void *tmp = realloc(p, new_sz);` first. |
 | `aligned_alloc(align, size)` | `void *aligned_alloc(size_t alignment, size_t size)` (C11; or `posix_memalign`) | `alignment` must be a power of 2 (e.g., `64` for AVX-512 / cache lines); in C11 `size` should be a multiple of `alignment` (relaxed in C17 DR 460). Release with standard `free()`. |
 | `free(ptr)` | Releases heap block; `free(NULL)` is a guaranteed no-op. | Immediately set `ptr = NULL;` on long-lived structs to turn accidental double-free into a safe no-op or deterministic `NULL` fault. |
 
@@ -440,13 +440,13 @@ mpirun -np 4 valgrind --log-file=vg.rank.%q{OMPI_COMM_WORLD_RANK}.log ./mpi_kern
 
 ## 9. Official Standards & Reference Links
 
-* [cppreference.com — ISO C11 / C17 / C23 Reference](https://en.cppreference.com/w/c) — complete standard library headers, operator precedence, integer conversion rules, and C23 updates.
-* [SEI CERT C Coding Standard (Carnegie Mellon)](https://wiki.sei.cmu.edu/confluence/display/c/SEI+CERT+C+Coding+Standard) — authoritative secure systems rules for integer overflow (`INT32-C`), memory management (`MEM30-C`), and strings (`STR31-C`).
-* [Linux man-pages Project (`man7.org`, Sections 2 & 3)](https://man7.org/linux/man-pages/index.html) — canonical Linux syscall (`man 2`) and glibc/POSIX C library (`man 3`) specifications (also searchable offline via `F1` / **`MAN PAGES`** inside GridLock's **Reference Manual**).
+* [cppreference.com - ISO C11 / C17 / C23 Reference](https://en.cppreference.com/w/c) - complete standard library headers, operator precedence, integer conversion rules, and C23 updates.
+* [SEI CERT C Coding Standard (Carnegie Mellon)](https://wiki.sei.cmu.edu/confluence/display/c/SEI+CERT+C+Coding+Standard) - authoritative secure systems rules for integer overflow (`INT32-C`), memory management (`MEM30-C`), and strings (`STR31-C`).
+* [Linux man-pages Project (`man7.org`, Sections 2 & 3)](https://man7.org/linux/man-pages/index.html) - canonical Linux syscall (`man 2`) and glibc/POSIX C library (`man 3`) specifications (also searchable offline via `F1` / **`MAN PAGES`** inside GridLock's **Reference Manual**).
 
 ---
 
 ## Video Tutorials & Walkthroughs
 
-* [C Programming Tutorial for Beginners (freeCodeCamp.org Playlist)](https://m.youtube.com/playlist?list=PLeuIRKJDNouPhUsQidWnUNPiWsWpjhFvE) — freeCodeCamp's full C fundamentals course covering pointers, memory addresses, structs, and file I/O.
-* [C Programming Full Course for Beginners](https://www.youtube.com/watch?v=dnfHGWEOT0A) — complete walkthrough of C syntax, pointers, dynamic allocation, and data structures.
+* [C Programming Tutorial for Beginners (freeCodeCamp.org Playlist)](https://m.youtube.com/playlist?list=PLeuIRKJDNouPhUsQidWnUNPiWsWpjhFvE) - freeCodeCamp's full C fundamentals course covering pointers, memory addresses, structs, and file I/O.
+* [C Programming Full Course for Beginners](https://www.youtube.com/watch?v=dnfHGWEOT0A) - complete walkthrough of C syntax, pointers, dynamic allocation, and data structures.

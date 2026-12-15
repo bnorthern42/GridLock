@@ -16,6 +16,7 @@
 #include "../docks/FindInFilesDockWidget.hpp"
 #include "../docks/TerminalDockWidget.hpp"
 #include "../docks/VariablesDockWidget.hpp"
+#include "../views/CodeDiagnosticsPanel.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
 #include "../views/memory/MemView.hpp"
 #include "../views/memory/RegisterView.hpp"
@@ -613,6 +614,15 @@ void MainWindow::setupStatusBar() {
   m_statusVimModeLabel = new QLabel(bar); m_statusVimModeLabel->setObjectName(QStringLiteral("statusVimModePill"));
   m_statusVimModeLabel->setVisible(false); bar->addPermanentWidget(m_statusVimModeLabel, 0);
 
+  m_statusDiagnosticsBtn = new QToolButton(bar);
+  m_statusDiagnosticsBtn->setObjectName(QStringLiteral("statusCodeDiagnosticsPill"));
+  m_statusDiagnosticsBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+  m_statusDiagnosticsBtn->setIconSize(QSize(13, 13));
+  m_statusDiagnosticsBtn->setCursor(Qt::PointingHandCursor);
+  m_statusDiagnosticsBtn->setFocusPolicy(Qt::NoFocus);
+  connect(m_statusDiagnosticsBtn, &QToolButton::clicked, this, &MainWindow::toggleCodeDiagnosticsPanel);
+  bar->addPermanentWidget(m_statusDiagnosticsBtn, 0);
+
   m_statusGitBranchLabel = new QLabel(bar); m_statusGitBranchLabel->setObjectName(QStringLiteral("cutterStatusGitBranch"));
   m_statusGitBranchLabel->setAlignment(Qt::AlignVCenter | Qt::AlignRight);
   m_statusGitBranchLabel->setVisible(false); bar->addPermanentWidget(m_statusGitBranchLabel, 0);
@@ -625,6 +635,7 @@ void MainWindow::setupStatusBar() {
 
   updateStatusTelemetry(m_currentSeekOrPc, m_currentTargetState);
   updateVimStatusIndicator();
+  updateCodeDiagnosticsUi();
 }
 
 /** @brief Returns true if backward address history traversal is possible. */
@@ -665,8 +676,8 @@ bool MainWindow::navigateForward() {
 
 /** @brief Returns the ordered list of bottom tool-window icon rail group identifiers. */
 QStringList MainWindow::bottomToolGroups() const {
-  return {QStringLiteral("Debug"), QStringLiteral("MPI"), QStringLiteral("Threading"),
-          QStringLiteral("Terminal"), QStringLiteral("Docs")};
+  return {QStringLiteral("Build"), QStringLiteral("Debug"), QStringLiteral("MPI"),
+          QStringLiteral("Threading"), QStringLiteral("Terminal"), QStringLiteral("Docs")};
 }
 
 /** @brief Maps a BottomConsoleTabs index to its parent tool-window rail group name. */
@@ -678,11 +689,17 @@ QString MainWindow::bottomToolGroupForTabIndex(int tabIndex) const {
   if (page == m_referenceManualWidget || page == m_spackManager) return QStringLiteral("Docs");
   if (page == m_openMpInspectorWidget) return QStringLiteral("Threading");
   if (page == m_mpiDiagnosticsWidget) return QStringLiteral("MPI");
-  if (page == m_buildDiagnosticsDock || page == m_findInFilesDock ||
-      page == m_gdbConsoleWidget || page == m_memView || page == m_expressionEvaluatorWidget ||
+  if (page == m_buildDiagnosticsDock || page == m_codeDiagnosticsPanel || page == m_findInFilesDock ||
       (page && (page->objectName() == QStringLiteral("BuildDiagnosticsDock") ||
+                page->objectName() == QStringLiteral("CodeDiagnosticsDock") ||
                 page->objectName() == QStringLiteral("FindInFilesDock") ||
                 page->objectName() == QStringLiteral("ProgramOutputDock")))) {
+    return QStringLiteral("Build");
+  }
+  if (page == m_gdbConsoleWidget || page == m_memView || page == m_expressionEvaluatorWidget ||
+      (page && (page->objectName() == QStringLiteral("GdbConsoleWidget") ||
+                page->objectName() == QStringLiteral("MemViewDock") ||
+                page->objectName() == QStringLiteral("ExpressionEvaluatorDock")))) {
     return QStringLiteral("Debug");
   }
   const QString title = m_bottomTabs->tabText(tabIndex);
@@ -693,6 +710,12 @@ QString MainWindow::bottomToolGroupForTabIndex(int tabIndex) const {
       title.contains(QStringLiteral("Thread"), Qt::CaseInsensitive)) return QStringLiteral("Threading");
   if (title.contains(QStringLiteral("MPI"), Qt::CaseInsensitive) ||
       title.contains(QStringLiteral("HPC"), Qt::CaseInsensitive)) return QStringLiteral("MPI");
+  if (title.contains(QStringLiteral("Build"), Qt::CaseInsensitive) ||
+      title.contains(QStringLiteral("Code Diagnostics"), Qt::CaseInsensitive) ||
+      title.contains(QStringLiteral("Find in Files"), Qt::CaseInsensitive) ||
+      title.contains(QStringLiteral("Program Output"), Qt::CaseInsensitive)) {
+    return QStringLiteral("Build");
+  }
   return QStringLiteral("Debug");
 }
 

@@ -116,7 +116,15 @@ struct SlurmSettings {
 struct TerminalSettings {
   QString shellPath = "";                    ///< Shell executable path (defaults to `$SHELL` or `/bin/bash`).
   QString fontFamily = "FiraCode Nerd Font"; ///< Monospace font family for the embedded terminal.
+  QString colorSchemeOverride = "";          ///< Optional explicit terminal color scheme override (empty follows ThemeManager).
   int fontSize = 12;                         ///< Terminal font point size.
+
+  TerminalSettings() = default;
+  TerminalSettings(QString shell, QString family, int size, QString scheme = QString())
+      : shellPath(std::move(shell)),
+        fontFamily(std::move(family)),
+        colorSchemeOverride(std::move(scheme)),
+        fontSize(size) {}
 };
 
 /**
@@ -425,6 +433,46 @@ class ConfigManager {
   /** @brief Sets and persists `editor.vim_mode` and broadcasts live update across open editors. */
   void setVimModeEnabled(bool enabled);
 
+  /** @brief Returns whether LSP virtual inline type/parameter hints (`editor.inlay_hints`) are enabled (default: true). */
+  bool inlayHintsEnabled() const;
+  /** @brief Sets and persists `editor.inlay_hints` and notifies registered live observers. */
+  void setInlayHintsEnabled(bool enabled);
+  /** @brief Returns whether automatic code formatting on save (`editor.format_on_save`) is enabled (default: false). */
+  bool formatOnSaveEnabled() const;
+  /** @brief Sets and persists `editor.format_on_save`. */
+  void setFormatOnSaveEnabled(bool enabled);
+  /** @brief Returns whether the dedicated Git Blame gutter lane (`editor.show_git_blame_gutter`) is enabled (default: false). */
+  bool showGitBlameGutter() const;
+  /** @brief Sets and persists `editor.show_git_blame_gutter` and notifies registered live observers. */
+  void setShowGitBlameGutter(bool enabled);
+  /** @brief Registers a `QPointer`-guarded listener invoked whenever `showGitBlameGutter()` changes. */
+  void registerGitBlameGutterListener(QObject* context, std::function<void(bool)> callback);
+  /** @brief Returns the configured Vim `<leader>` key notation (`editor.leader_key`, default: `"Space"`). */
+  QString leaderKeyNotation() const;
+  /** @brief Sets and persists `editor.leader_key`. */
+  void setLeaderKeyNotation(const QString& notation);
+  /** @brief Returns the `WhatKeyPopup` activation delay in milliseconds (`editor.what_key_delay_ms`, default: 350). */
+  int whatKeyDelayMs() const;
+  /** @brief Sets and persists `editor.what_key_delay_ms`. */
+  void setWhatKeyDelayMs(int delayMs);
+  /** @brief Returns whether `LspCompletionPopup`'s side-by-side preview drawer (`editor.completion_preview_drawer`) is shown (default: true). */
+  bool showCompletionPreviewDrawer() const;
+  /** @brief Sets and persists `editor.completion_preview_drawer`. */
+  void setShowCompletionPreviewDrawer(bool enabled);
+  /** @brief Returns whether LSP inlay hints are hidden while ZEN Editing Mode is active (default: true). */
+  bool hideInlayHintsInZenMode() const;
+  /** @brief Sets and persists `editor.hide_inlay_hints_in_zen_mode`. */
+  void setHideInlayHintsInZenMode(bool enabled);
+  /** @brief Registers a `QPointer`-guarded listener invoked whenever `inlayHintsEnabled()` changes. */
+  void registerInlayHintsListener(QObject* context, std::function<void(bool)> callback);
+
+  /** @brief Returns whether LSP Semantic Highlighting & Inactive `#ifdef` Dimming (`editor.semantic_highlighting`) is enabled (default: true). */
+  bool semanticHighlightingEnabled() const;
+  /** @brief Sets and persists `editor.semantic_highlighting` and notifies registered live observers. */
+  void setSemanticHighlightingEnabled(bool enabled);
+  /** @brief Registers a `QPointer`-guarded listener invoked whenever `semanticHighlightingEnabled()` changes. */
+  void registerSemanticHighlightingListener(QObject* context, std::function<void(bool)> callback);
+
   /** @brief Returns the configured minimum source-editor marker gutter width in pixels (default: 28, clamped 20..64). */
   int gutterMinWidthPx() const;
   /** @brief Returns the configured maximum auto-expanding source-editor marker gutter width in pixels (default: 72, clamped min..160). */
@@ -436,6 +484,20 @@ class ConfigManager {
   QString memoryMapColorScheme() const;
   /** @brief Sets and persists the Memory Map treemap color scheme and broadcasts live update. */
   void setMemoryMapColorScheme(const QString& scheme);
+
+  /** @brief Returns the configured Kitpp terminal logging threshold (`"off"`, `"warn"`, `"info"`, `"trace"`, default `"warn"`). */
+  QString terminalLogLevel() const;
+  /** @brief Persists `logging.terminal_log_level` and updates the live runtime logger threshold. */
+  void setTerminalLogLevel(const QString& level);
+
+  /** @brief Returns 5 custom `#rrggbb` (or empty-string) swatch overrides (`canvas`, `header`, `border`, `accent`, `text`) for @p themeId. */
+  QStringList customThemeSwatchOverrides(const QString& themeId) const;
+  /** @brief Persists per-theme custom swatch overrides (5 entries; empty entries inherit base theme defaults). */
+  void setCustomThemeSwatchOverrides(const QString& themeId, const QStringList& swatchOverrides);
+  /** @brief Removes all custom palette swatch overrides for @p themeId. */
+  void clearCustomThemeSwatchOverrides(const QString& themeId);
+  /** @brief Returns true if @p themeId currently has any persisted custom palette swatch override. */
+  bool hasCustomThemeSwatchOverrides(const QString& themeId) const;
 
   /** @brief Returns persisted user-customized shortcut overrides keyed by stable action identifier. */
   QHash<QString, QKeySequence> customShortcuts() const;
@@ -544,7 +606,17 @@ class ConfigManager {
   ConfigManager(const ConfigManager&) = delete;
   ConfigManager& operator=(const ConfigManager&) = delete;
 
+  void ensureDebuggerIniCacheFresh() const;
+
   std::unique_ptr<ConfigTomlState> m_tomlState; ///< Opaque in-memory representation of global `config.toml`.
+  mutable QString m_cachedDebuggerIniPath;
+  mutable qint64 m_cachedDebuggerIniMtimeMs = -2;
+  mutable qint64 m_cachedDebuggerIniSize = -1;
+  mutable int m_cachedGutterMinPx = -1;
+  mutable int m_cachedGutterMaxPx = -1;
+  mutable int m_cachedInlineVarValues = -1;
+  mutable int m_cachedInlayHints = -1;
+  mutable int m_cachedSemanticHl = -1;
   QString m_workspacePath;    ///< Active project workspace root directory.
   QString m_globalConfigPath; ///< Absolute path to the active `config.toml` file.
   QString m_debuggerEngine = QStringLiteral("gdb"); ///< Active local debugger backend engine identifier.
@@ -554,6 +626,9 @@ class ConfigManager {
   std::vector<std::pair<QPointer<QObject>, std::function<void(const QString&)>>> m_searchPopupSizeListeners; ///< Live Search Everywhere size observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_menuBarWindowControlsListeners; ///< Live menu-bar window controls visibility observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_slurmMenuVisibilityListeners; ///< Live File-menu Submit Slurm Job visibility observers.
+  std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_inlayHintsListeners; ///< Live LSP inlay-hints visibility observers.
+  std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_semanticHighlightingListeners; ///< Live LSP semantic-highlighting & inactive-dimming observers.
+  std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_gitBlameGutterListeners; ///< Live multi-pane Git Blame gutter visibility observers.
 
   static constexpr const char* kOrg = "gridlock"; ///< QSettings organization identifier.
   static constexpr const char* kApp = "debugger"; ///< QSettings application identifier.

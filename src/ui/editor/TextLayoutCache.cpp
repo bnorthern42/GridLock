@@ -114,6 +114,7 @@ void TextLayoutCache::set_tab_width(size_t tab_width) {
 
 void TextLayoutCache::clear() {
   m_entries.clear();
+  m_inactiveLines.clear();
   m_maxCachedWidth = 0.0;
 }
 
@@ -147,6 +148,19 @@ void TextLayoutCache::invalidate_lines(size_t first_line,
     }
   }
   m_entries = std::move(shifted);
+
+  if (!m_inactiveLines.empty()) {
+    std::unordered_set<size_t> shifted_inactive;
+    shifted_inactive.reserve(m_inactiveLines.size());
+    for (size_t ln : m_inactiveLines) {
+      if (ln < first_line) {
+        shifted_inactive.insert(ln);
+      } else if (ln >= old_end) {
+        shifted_inactive.insert((ln - old_line_count) + new_line_count);
+      }
+    }
+    m_inactiveLines = std::move(shifted_inactive);
+  }
 }
 
 void TextLayoutCache::invalidate_for_change(const core::editor::BufferChangeEvent& event) {
@@ -169,16 +183,7 @@ void TextLayoutCache::set_line_formats(size_t line, QList<QTextLayout::FormatRan
 
   CachedLine& entry = it->second;
   entry.formats = std::move(formats);
-  if (entry.layout != nullptr) {
-    entry.layout->setFormats(entry.formats);
-    entry.layout->beginLayout();
-    QTextLine tl = entry.layout->createLine();
-    if (tl.isValid()) {
-      tl.setPosition(QPointF(0.0, 0.0));
-      m_maxCachedWidth = (std::max)(m_maxCachedWidth, tl.naturalTextWidth());
-    }
-    entry.layout->endLayout();
-  }
+  apply_composed_formats_if_shaped(line, entry);
 }
 
 QList<QTextLayout::FormatRange> TextLayoutCache::line_formats(size_t line) const {
@@ -187,6 +192,102 @@ QList<QTextLayout::FormatRange> TextLayoutCache::line_formats(size_t line) const
     return {};
   }
   return it->second.formats;
+}
+
+void TextLayoutCache::set_line_semantic_formats(size_t line,
+                                                QList<QTextLayout::FormatRange> formats) {
+  auto it = m_entries.find(line);
+  if (it == m_entries.end()) {
+    if (formats.isEmpty()) return;
+    CachedLine pending;
+    pending.semantic_formats = std::move(formats);
+    m_entries.emplace(line, std::move(pending));
+    return;
+  }
+  CachedLine& entry = it->second;
+  entry.semantic_formats = std::move(formats);
+  apply_composed_formats_if_shaped(line, entry);
+}
+
+QList<QTextLayout::FormatRange> TextLayoutCache::line_semantic_formats(size_t line) const {
+  const auto it = m_entries.find(line);
+  return (it != m_entries.end()) ? it->second.semantic_formats : QList<QTextLayout::FormatRange>{};
+}
+
+void TextLayoutCache::clear_all_semantic_formats() {
+  for (auto& [ln, entry] : m_entries) {
+    if (!entry.semantic_formats.isEmpty()) {
+      entry.semantic_formats.clear();
+      apply_composed_formats_if_shaped(ln, entry);
+    }
+  }
+}
+
+void TextLayoutCache::clear_semantic_formats_in_range(size_t first_line, size_t last_line) {
+  for (auto& [ln, entry] : m_entries) {
+    if (ln >= first_line && ln <= last_line && !entry.semantic_formats.isEmpty()) {
+      entry.semantic_formats.clear();
+      apply_composed_formats_if_shaped(ln, entry);
+    }
+  }
+}
+
+void TextLayoutCache::set_inactive_lines(std::unordered_set<size_t> inactive_lines) {
+  if (m_inactiveLines == inactive_lines) return;
+  std::unordered_set<size_t> dirty = m_inactiveLines;
+  for (size_t ln : inactive_lines) {
+    if (!dirty.erase(ln)) dirty.insert(ln);
+  }
+  m_inactiveLines = std::move(inactive_lines);
+  for (size_t ln : dirty) {
+    if (auto it = m_entries.find(ln); it != m_entries.end()) {
+      apply_composed_formats_if_shaped(ln, it->second);
+    }
+  }
+}
+
+void TextLayoutCache::set_semantic_overlays_enabled(bool enabled) {
+  if (m_semanticOverlaysEnabled == enabled) return;
+  m_semanticOverlaysEnabled = enabled;
+  refresh_all_shaped_formats();
+}
+
+void TextLayoutCache::set_default_foreground(const QColor& fg, int inactive_alpha) {
+  const int clampedAlpha = std::clamp(inactive_alpha, 16, 255);
+  if (m_defaultForeground == fg && m_inactiveAlpha == clampedAlpha) return;
+  m_defaultForeground = fg;
+  m_inactiveAlpha = clampedAlpha;
+  if (!m_inactiveLines.empty()) {
+    for (size_t ln : m_inactiveLines) {
+      if (auto it = m_entries.find(ln); it != m_entries.end()) {
+        apply_composed_formats_if_shaped(ln, it->second);
+      }
+    }
+  }
+}
+
+QList<QTextLayout::FormatRange> TextLayoutCache::effective_line_formats(size_t line) const {
+  const std::string lineUtf8 =
+      (m_buffer != nullptr && line < m_buffer->line_count()) ? m_buffer->line_text(line) : std::string{};
+  const qsizetype u16Len = QString::fromUtf8(lineUtf8.data(), static_cast<qsizetype>(lineUtf8.size())).size();
+  const auto it = m_entries.find(line);
+  if (it == m_entries.end()) {
+    CachedLine emptyEntry;
+    return compose_formats(line, emptyEntry, u16Len);
+  }
+  return compose_formats(line, it->second, u16Len);
+}
+
+QTextCharFormat TextLayoutCache::resolved_char_format_at(size_t line, int utf16_offset) const {
+  QTextCharFormat merged;
+  if (utf16_offset < 0) return merged;
+  const QList<QTextLayout::FormatRange> ranges = effective_line_formats(line);
+  for (const auto& r : ranges) {
+    if (utf16_offset >= r.start && utf16_offset < r.start + r.length) {
+      merged.merge(r.format);
+    }
+  }
+  return merged;
 }
 
 bool TextLayoutCache::is_line_cached(size_t line) const noexcept {
@@ -236,12 +337,77 @@ TextLayoutCache::CachedLine& TextLayoutCache::ensure_line(size_t line) {
                           ? m_buffer->line_text(line)
                           : std::string{};
     entry.ascii_only = check_ascii_only(entry.utf8_text);
-    rebuild_line_layout(entry);
+    rebuild_line_layout(line, entry);
   }
   return entry;
 }
 
-void TextLayoutCache::rebuild_line_layout(CachedLine& entry) {
+QList<QTextLayout::FormatRange> TextLayoutCache::compose_formats(size_t line,
+                                                                 const CachedLine& entry,
+                                                                 qsizetype utf16_len) const {
+  const bool inactive = is_line_inactive_effective(line);
+  const bool withSem = m_semanticOverlaysEnabled && !entry.semantic_formats.isEmpty();
+  if (!inactive && !withSem) {
+    return entry.formats;
+  }
+
+  auto dimColor = [alpha = m_inactiveAlpha](QColor c) noexcept {
+    if (!c.isValid()) return c;
+    c.setAlpha((c.alpha() * alpha) / 255);
+    return c;
+  };
+  auto maybeDimFormat = [&](QTextCharFormat fmt) {
+    if (!inactive) return fmt;
+    if (fmt.hasProperty(QTextFormat::ForegroundBrush)) {
+      fmt.setForeground(dimColor(fmt.foreground().color()));
+    }
+    if (fmt.hasProperty(QTextFormat::TextUnderlineColor)) {
+      fmt.setUnderlineColor(dimColor(fmt.underlineColor()));
+    }
+    return fmt;
+  };
+
+  QList<QTextLayout::FormatRange> out;
+  out.reserve(entry.formats.size() + (withSem ? entry.semantic_formats.size() : 0) +
+              (inactive ? 1 : 0));
+
+  if (inactive && utf16_len > 0) {
+    QTextCharFormat baseDim;
+    baseDim.setForeground(dimColor(m_defaultForeground));
+    out.push_back(QTextLayout::FormatRange{0, static_cast<int>(utf16_len), baseDim});
+  }
+  for (const auto& r : entry.formats) {
+    out.push_back(QTextLayout::FormatRange{r.start, r.length, maybeDimFormat(r.format)});
+  }
+  if (withSem) {
+    for (const auto& r : entry.semantic_formats) {
+      out.push_back(QTextLayout::FormatRange{r.start, r.length, maybeDimFormat(r.format)});
+    }
+  }
+  return out;
+}
+
+void TextLayoutCache::apply_composed_formats_if_shaped(size_t line, CachedLine& entry) {
+  if (entry.layout == nullptr) return;
+  const QList<QTextLayout::FormatRange> composed =
+      compose_formats(line, entry, entry.layout->text().size());
+  entry.layout->setFormats(composed);
+  entry.layout->beginLayout();
+  QTextLine tl = entry.layout->createLine();
+  if (tl.isValid()) {
+    tl.setPosition(QPointF(0.0, 0.0));
+    m_maxCachedWidth = (std::max)(m_maxCachedWidth, tl.naturalTextWidth());
+  }
+  entry.layout->endLayout();
+}
+
+void TextLayoutCache::refresh_all_shaped_formats() {
+  for (auto& [ln, entry] : m_entries) {
+    apply_composed_formats_if_shaped(ln, entry);
+  }
+}
+
+void TextLayoutCache::rebuild_line_layout(size_t line, CachedLine& entry) {
   const QString qtext = QString::fromUtf8(entry.utf8_text.data(),
                                           static_cast<qsizetype>(entry.utf8_text.size()));
   auto layout = std::make_shared<QTextLayout>(qtext, m_font);
@@ -251,8 +417,9 @@ void TextLayoutCache::rebuild_line_layout(CachedLine& entry) {
   opt.setTabStopDistance(std::max<qreal>(1.0, m_spaceAdvance * static_cast<qreal>(m_tabWidth)));
   layout->setTextOption(opt);
   layout->setCacheEnabled(true);
-  if (!entry.formats.isEmpty()) {
-    layout->setFormats(entry.formats);
+  const QList<QTextLayout::FormatRange> composed = compose_formats(line, entry, qtext.size());
+  if (!composed.isEmpty()) {
+    layout->setFormats(composed);
   }
 
   layout->beginLayout();

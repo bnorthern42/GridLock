@@ -26,9 +26,13 @@ namespace gridlock::ui::editor {
  * @brief Describes an MPI rank paused at a 0-based source `line` for gutter badge rendering.
  */
 struct RankLocation {
-  int rank_id = 0;            ///< MPI rank index (`0 .. N-1`).
-  size_t line = 0;            ///< 0-based source line index.
+  size_t line = 0;              ///< 0-based source line index.
+  int rank_id = 0;              ///< MPI rank index (`0 .. N-1`).
   bool is_active_rank = false;  ///< True when this rank is currently focused in the debugger UI.
+
+  constexpr RankLocation() noexcept = default;
+  constexpr RankLocation(int rank, size_t ln, bool active = false) noexcept
+      : line(ln), rank_id(rank), is_active_rank(active) {}
 
   constexpr bool operator==(const RankLocation&) const noexcept = default;
 };
@@ -48,6 +52,21 @@ struct EditorGutterPalette {
   QColor active_rank_fg = {0x14, 0x17, 0x1F};
   QColor inactive_rank_bg = {0x2C, 0x42, 0x5E};
   QColor inactive_rank_fg = {0xD6, 0xE2, 0xF0};
+  QColor lightbulb_fg = {0x61, 0xAF, 0xEF};
+  QColor preferred_lightbulb_fg = {0xF5, 0x9E, 0x0B};
+  QColor fold_chevron_fg = {0x7C, 0x86, 0x99};
+  QColor fold_chevron_active_fg = {0x61, 0xAF, 0xEF};
+};
+
+/**
+ * @struct CodeActionBulbLine
+ * @brief Describes an available LSP quick-fix/code-action lightbulb on a 0-based buffer `line`.
+ */
+struct CodeActionBulbLine {
+  size_t line = 0;
+  bool is_preferred = false;
+
+  constexpr bool operator==(const CodeActionBulbLine&) const noexcept = default;
 };
 
 /**
@@ -107,13 +126,33 @@ class EditorGutter : public QWidget {
 
   /// @}
 
+  /// @name LSP Code Action Lightbulbs (AnchorStore-backed)
+  /// @{
+
+  /// @brief Recomputed width is 0 because LSP code-action lightbulbs no longer occupy the gutter.
+  void set_code_action_lines(std::vector<CodeActionBulbLine> bulbs);
+  void clear_code_action_lines();
+  [[nodiscard]] bool has_code_action_bulb(size_t line, bool* is_preferred_out = nullptr) const;
+  [[nodiscard]] std::vector<CodeActionBulbLine> code_action_lines() const;
+  [[nodiscard]] QPoint lightbulb_click_point(size_t line) const;
+
+  /// @}
+
   /** @brief Returns the center point in gutter-local coordinates for clicking the breakpoint lane on `line`. */
   [[nodiscard]] QPoint breakpoint_click_point(size_t line) const;
+
+  /** @brief Returns the center point in gutter-local coordinates for clicking the fold chevron lane on `line`. */
+  [[nodiscard]] QPoint fold_click_point(size_t line) const;
+
+  /** @brief Recomputes gutter width/margins and schedules a repaint after `FoldTree` updates. */
+  void refresh_folds();
 
   [[nodiscard]] QSize sizeHint() const override;
 
  signals:
   void breakpointToggled(size_t line, bool enabled);
+  void codeActionBulbClicked(size_t line, QPoint globalPos);
+  void foldToggled(size_t line, bool collapsed);
 
  protected:
   bool eventFilter(QObject* watched, QEvent* event) override;
@@ -128,11 +167,18 @@ class EditorGutter : public QWidget {
     core::editor::AnchorId anchor_id = core::editor::kInvalidAnchorId;
   };
 
+  struct TrackedBulb {
+    core::editor::AnchorId anchor_id = core::editor::kInvalidAnchorId;
+    bool is_preferred = false;
+  };
+
   void clear_owned_anchors();
   void detach_buffer_listener();
   void handle_buffer_change(const core::editor::BufferChangeEvent& event);
   [[nodiscard]] int compute_gutter_width() const;
   [[nodiscard]] int compute_rank_lane_width() const;
+  [[nodiscard]] int compute_lightbulb_lane_width() const noexcept;
+  [[nodiscard]] int compute_fold_lane_width() const noexcept;
   [[nodiscard]] QFont rank_pill_font() const;
   void sync_geometry_and_margins();
   [[nodiscard]] qreal line_height_px() const;
@@ -146,6 +192,7 @@ class EditorGutter : public QWidget {
   std::vector<core::editor::AnchorId> m_breakpointAnchors;
   std::vector<core::editor::AnchorId> m_logpointAnchors;
   std::vector<TrackedRank> m_rankEntries;
+  std::vector<TrackedBulb> m_codeActionBulbs;
   int m_cachedWidth = 44;
 };
 

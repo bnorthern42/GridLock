@@ -66,6 +66,8 @@ public:
     QString fontFamily() const;
     /// @brief Returns the configured terminal font point size.
     int fontSize() const;
+    /// @brief Returns the optional explicit terminal color scheme override (empty follows ThemeManager).
+    QString colorSchemeOverride() const;
     /// @brief Shows or hides the shell-restart notice banner.
     void setShellRestartNoticeVisible(bool visible);
     /// @brief Returns the shell-restart notice banner text.
@@ -79,6 +81,7 @@ private:
     QLabel* m_shellRestartNoticeLabel = nullptr;
     QComboBox* m_fontFamilyCombo = nullptr;
     QSpinBox* m_fontSizeBox = nullptr;
+    QComboBox* m_colorSchemeCombo = nullptr;
 };
 
 }  // namespace gridlock::ui

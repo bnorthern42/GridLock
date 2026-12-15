@@ -121,14 +121,14 @@ typedef struct gridlock_draw_cmd_s {
   uint32_t rgba_stroke;
   /// @brief Packed `0xRRGGBBAA` fill or clear color (`0` = transparent).
   uint32_t rgba_fill;
-  /// @brief Optional vertex array for @ref GRIDLOCK_DRAW_POLYLINE.
-  const gridlock_point_f_t* points;
   /// @brief Number of vertices in `points`.
   uint32_t point_count;
-  /// @brief Optional NUL-terminated UTF-8 label for @ref GRIDLOCK_DRAW_TEXT.
-  const char* text_utf8;
   /// @brief Font point size for @ref GRIDLOCK_DRAW_TEXT (`<= 0` uses host UI font size).
   float font_pt;
+  /// @brief Optional vertex array for @ref GRIDLOCK_DRAW_POLYLINE.
+  const gridlock_point_f_t* points;
+  /// @brief Optional NUL-terminated UTF-8 label for @ref GRIDLOCK_DRAW_TEXT.
+  const char* text_utf8;
 } gridlock_draw_cmd_t;
 
 /// @brief Mouse click callback invoked on the GUI thread for @ref GRIDLOCK_PANEL_CANVAS.
@@ -336,6 +336,14 @@ typedef void (GRIDLOCK_CALL *gridlock_canvas_key_cb)(
     int32_t qt_key,
     uint32_t modifiers);
 
+/// @brief Split-pane orientation accepted by @ref gridlock_ui_api_t::split_pane.
+enum gridlock_split_orientation_e {
+  /// @brief Stacked top/bottom horizontal split (`:sp`).
+  GRIDLOCK_SPLIT_HORIZONTAL = 0,
+  /// @brief Side-by-side left/right vertical split (`:vsp`).
+  GRIDLOCK_SPLIT_VERTICAL = 1
+};
+
 /// @brief Creation descriptor passed to @ref gridlock_ui_api_t::create_panel.
 ///
 /// Re-creating a panel with an existing `(plugin_id, panel_key_utf8)` updates its
@@ -343,6 +351,8 @@ typedef void (GRIDLOCK_CALL *gridlock_canvas_key_cb)(
 typedef struct gridlock_panel_desc_s {
   /// @brief Caller-filled `sizeof(gridlock_panel_desc_t)`.
   uint32_t struct_size;
+  /// @brief Optional Font Awesome 7 / QtAwesome glyph codepoint (`0` = default host icon).
+  uint32_t fa_icon_code;
   /// @brief Stable per-plugin panel key used to deduplicate and restore layout state.
   const char* panel_key_utf8;
   /// @brief Dock or tab title displayed to the user (UTF-8, required).
@@ -363,6 +373,8 @@ typedef struct gridlock_panel_desc_s {
 typedef struct gridlock_panel_row_s {
   /// @brief Caller-filled `sizeof(gridlock_panel_row_t)`.
   uint32_t struct_size;
+  /// @brief Explicit alignment padding (`0`).
+  uint32_t _pad0;
   /// @brief Unique row identifier within the panel.
   const char* row_id_utf8;
   /// @brief Optional parent row ID for @ref GRIDLOCK_PANEL_TREE hierarchy (`NULL` = top-level).
@@ -381,14 +393,14 @@ typedef struct gridlock_panel_row_s {
 typedef struct gridlock_popup_desc_s {
   /// @brief Caller-filled `sizeof(gridlock_popup_desc_t)`.
   uint32_t struct_size;
+  /// @brief 0-based anchor line inside `anchor_buffer_id`.
+  uint32_t anchor_line;
+  /// @brief Anchor buffer handle (@ref GRIDLOCK_INVALID_BUF_ID centers over main window).
+  uint64_t anchor_buffer_id;
   /// @brief Optional popup header title (UTF-8).
   const char* title_utf8;
   /// @brief Popup body text or Markdown payload (UTF-8, required).
   const char* body_utf8;
-  /// @brief Anchor buffer handle (@ref GRIDLOCK_INVALID_BUF_ID centers over main window).
-  uint64_t anchor_buffer_id;
-  /// @brief 0-based anchor line inside `anchor_buffer_id`.
-  uint32_t anchor_line;
   /// @brief 0-based anchor column inside `anchor_buffer_id`.
   uint32_t anchor_col;
   /// @brief Preferred popup width in logical pixels (clamped to screen bounds).
@@ -399,12 +411,16 @@ typedef struct gridlock_popup_desc_s {
   bool border;
   /// @brief Allows keyboard focus and scrolling inside the popup when true.
   bool focusable;
+  /// @brief Explicit tail alignment padding (`0`).
+  uint8_t _pad[2];
 } gridlock_popup_desc_t;
 
 /// @brief Status-bar pill descriptor passed to @ref gridlock_ui_api_t::set_status_segment.
 typedef struct gridlock_status_segment_desc_s {
   /// @brief Caller-filled `sizeof(gridlock_status_segment_desc_t)`.
   uint32_t struct_size;
+  /// @brief Ordering weight among plugin segments (lower renders further left).
+  int32_t priority;
   /// @brief Unique per-plugin segment identifier.
   const char* segment_id_utf8;
   /// @brief Displayed status text (UTF-8, required).
@@ -413,18 +429,22 @@ typedef struct gridlock_status_segment_desc_s {
   const char* tooltip_utf8;
   /// @brief Optional semantic color token (`"accent"`, `"warning"`, `"error"`, `"success"`).
   const char* color_token_utf8;
-  /// @brief Ordering weight among plugin segments (lower renders further left).
-  int32_t priority;
   /// @brief Optional click callback invoked on the GUI thread.
   GridLockStatusItemCallback on_click;
   /// @brief Opaque plugin context passed to `on_click`.
   void* plugin_ctx;
+  /// @brief Optional Font Awesome 7 / QtAwesome glyph codepoint (`0` = no icon).
+  uint32_t fa_icon_code;
+  /// @brief Explicit tail alignment padding (`0`).
+  uint32_t _pad0;
 } gridlock_status_segment_desc_t;
 
 /// @brief Non-blocking input prompt configuration passed to @ref gridlock_ui_api_t::prompt_input.
 typedef struct gridlock_prompt_desc_s {
   /// @brief Caller-filled `sizeof(gridlock_prompt_desc_t)`.
   uint32_t struct_size;
+  /// @brief Explicit alignment padding (`0`).
+  uint32_t _pad0;
   /// @brief Dialog title (UTF-8, required).
   const char* title_utf8;
   /// @brief Field prompt label shown above the text input (UTF-8).
@@ -443,6 +463,8 @@ typedef struct gridlock_prompt_desc_s {
 typedef struct gridlock_ui_api_s {
   /// @brief Byte size of @ref gridlock_ui_api_t populated by the host.
   uint32_t struct_size;
+  /// @brief Reserved bitmask (`0` in ABI v2.0); ensures 8-byte alignment for function pointers.
+  uint32_t reserved_flags;
   /// @brief Creates or updates a declarative dock/canvas panel and returns `out_panel_id`.
   GridLockStatus (GRIDLOCK_CALL *create_panel)(void* host_ctx,
                                                const gridlock_panel_desc_t* desc,
@@ -521,6 +543,18 @@ typedef struct gridlock_ui_api_s {
                                                          gridlock_panel_id_t panel_id,
                                                          gridlock_canvas_key_cb cb,
                                                          void* user_data);
+  /// @brief Returns the currently focused editor split pane ID (`1` = primary, `2` = secondary, `0` if none).
+  uint64_t (GRIDLOCK_CALL *get_active_pane_id)(void* host_ctx);
+  /// @brief Splits the active editor pane with `orientation` (@ref gridlock_split_orientation_e) and optional `file_path_utf8`.
+  uint64_t (GRIDLOCK_CALL *split_pane)(void* host_ctx,
+                                       int32_t orientation,
+                                       const char* file_path_utf8);
+  /// @brief Moves keyboard focus to split pane `pane_id`.
+  GridLockStatus (GRIDLOCK_CALL *focus_pane)(void* host_ctx,
+                                             uint64_t pane_id);
+  /// @brief Closes split pane `pane_id` (restoring single-pane layout if the secondary split closes).
+  GridLockStatus (GRIDLOCK_CALL *close_pane)(void* host_ctx,
+                                             uint64_t pane_id);
   /// @brief Zero-initialized trailing reserved slots for ABI v2.x forward compatibility.
   void* _reserved[12];
 } gridlock_ui_api_t;

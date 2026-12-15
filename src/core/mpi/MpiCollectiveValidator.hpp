@@ -20,21 +20,21 @@ inline constexpr uint32_t kMpiCollFlagInvalidInPlace   = 1u << 2;
 
 /// @brief One rank's recorded invocation of a blocking or non-blocking MPI collective.
 struct MpiCollectiveCallRecord {
-    int rank = -1;
+    uint64_t requestPtr = 0;
+    uint64_t enterNs = 0;
     QString communicator = QStringLiteral("MPI_COMM_WORLD");
     QString primitive;
     QString opName;
     QString datatypeSignature;
+    QString callsiteFile;
+    QString callsiteFunction;
+    int rank = -1;
     int elementCount = 0;
     int root = -1;
-    bool isNonBlocking = false;
     uint32_t seqOrder = 0;
     uint32_t inPlaceFlags = 0;
-    uint64_t requestPtr = 0;
-    uint64_t enterNs = 0;
-    QString callsiteFile;
     int callsiteLine = 0;
-    QString callsiteFunction;
+    bool isNonBlocking = false;
 };
 
 /// @brief Category of semantic or performance anomaly detected across collective participants.
@@ -62,13 +62,13 @@ struct MpiCollectiveSemanticFinding {
 
 /// @brief Identifies the latest-arriving rank in a skewed collective for `"Jump to Late Rank"`.
 struct MpiLateRankInfo {
-    int rank = -1;
+    double skewMs = 0.0;
     QString communicator;
     QString primitive;
-    double skewMs = 0.0;
     QString callsiteFile;
-    int callsiteLine = 0;
     QString callsiteFunction;
+    int rank = -1;
+    int callsiteLine = 0;
 };
 
 /// @brief Aggregated result of validating all recorded collective calls across ranks.

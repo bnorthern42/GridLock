@@ -51,18 +51,18 @@ struct MpiTypeField {
 
 /// @brief Metadata describing one tracked `MPI_Datatype` on a specific MPI rank.
 struct MpiDatatypeInfo {
-    int rank = -1;
     uint64_t handle = 0;
+    uint64_t sizeBytes = 0;
+    uint64_t extentBytes = 0;
+    QString signature;
+    QString name;
+    QVector<MpiTypeField> fields;
+    int rank = -1;
+    int elementCount = 1;
     MpiDatatypeKind kind = MpiDatatypeKind::Predefined;
     MpiPrimitiveScalar baseScalar = MpiPrimitiveScalar::Unknown;
     bool committed = false;
     bool active = true;
-    uint64_t sizeBytes = 0;
-    uint64_t extentBytes = 0;
-    int elementCount = 1;
-    QString signature;
-    QString name;
-    QVector<MpiTypeField> fields;
 };
 
 /// @brief Flattened primitive type-map prefix plus exact total scalar count for signature comparison.

@@ -9,6 +9,7 @@
 
 #include "ClangdLspClient.hpp"
 #include "ClangdLspTextHelpers.hpp"
+#include "../utils/ErrorLog.hpp"
 
 #include <algorithm>
 #include <mutex>
@@ -176,6 +177,106 @@ QStringList ClangdLspClient::detectFallbackCompileFlags(const QString& workspace
     return flags;
 }
 
+void ClangdLspClient::ensureCompileDbSourceIndexLoaded() {
+    if (m_activeCompileCommandsDir.isEmpty()) {
+        m_cachedCompileDbJsonPath.clear();
+        m_cachedCompileDbSources.clear();
+        return;
+    }
+    const QString ccJson =
+        QDir(m_activeCompileCommandsDir).filePath(QStringLiteral("compile_commands.json"));
+    if (m_cachedCompileDbJsonPath == ccJson) return;
+
+    m_cachedCompileDbJsonPath = ccJson;
+    m_cachedCompileDbSources.clear();
+    QFile f(ccJson);
+    if (!f.open(QIODevice::ReadOnly)) return;
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    if (!doc.isArray()) return;
+    const QJsonArray arr = doc.array();
+    for (const QJsonValue& val : arr) {
+        if (!val.isObject()) continue;
+        const QJsonObject entry = val.toObject();
+        const QString dir = entry.value(QStringLiteral("directory")).toString();
+        const QString file = entry.value(QStringLiteral("file")).toString();
+        if (file.isEmpty()) continue;
+        const QString rawPath = QFileInfo(file).isAbsolute() ? file : QDir(dir).filePath(file);
+        const QString norm = normalizeLocalPath(rawPath);
+        if (!norm.isEmpty()) m_cachedCompileDbSources.insert(norm);
+    }
+}
+
+void ClangdLspClient::applyFallbackCompileDbOverride(const QString& normPath,
+                                                     const QString& sourceText) {
+    if (m_activeCompileCommandsDir.isEmpty() || normPath.isEmpty()) return;
+    if (m_sentCompileDbOverrides.contains(normPath)) return;
+
+    const QString ext = QFileInfo(normPath).suffix().toLower();
+    static const QSet<QString> kTranslationUnitExts = {
+        QStringLiteral("cpp"), QStringLiteral("cc"),  QStringLiteral("cxx"),
+        QStringLiteral("c"),   QStringLiteral("cu"),  QStringLiteral("c++"),
+        QStringLiteral("cp"),
+    };
+    if (!kTranslationUnitExts.contains(ext)) return;
+
+    const bool usesMpi = sourceText.contains(QLatin1String("mpi.h"));
+    const bool usesOmp = sourceText.contains(QLatin1String("omp.h"));
+    if (!usesMpi && !usesOmp) return;
+
+    ensureCompileDbSourceIndexLoaded();
+    if (m_cachedCompileDbSources.contains(normPath)) return;
+
+    const bool isCFile = (ext == QStringLiteral("c"));
+    auto findFirstCompiler = [](std::initializer_list<const char*> candidates,
+                                const QString& fallback) -> QString {
+        for (const char* name : candidates) {
+            const QString found = QStandardPaths::findExecutable(QLatin1String(name));
+            if (!found.isEmpty()) return found;
+        }
+        return fallback;
+    };
+    const QString compiler =
+        isCFile ? findFirstCompiler({"cc", "gcc", "clang"}, QStringLiteral("/usr/bin/cc"))
+                : findFirstCompiler({"c++", "g++", "clang++"}, QStringLiteral("/usr/bin/c++"));
+
+    QJsonArray cmd;
+    cmd.append(compiler);
+    if (isCFile) cmd.append(QStringLiteral("-std=c11"));
+    const QStringList fallbackFlags = detectFallbackCompileFlags(m_activeRootDir);
+    for (const QString& flag : fallbackFlags) {
+        if (isCFile && !flag.startsWith(QStringLiteral("-I")) &&
+            !flag.startsWith(QStringLiteral("-isystem")) && !flag.startsWith(QStringLiteral("-D"))) {
+            continue;
+        }
+        cmd.append(flag);
+    }
+    if (usesOmp && !fallbackFlags.contains(QStringLiteral("-fopenmp"))) {
+        cmd.append(QStringLiteral("-fopenmp"));
+    }
+    cmd.append(normPath);
+
+    const QString workDir =
+        !m_activeRootDir.isEmpty() ? m_activeRootDir : QFileInfo(normPath).absolutePath();
+    QJsonObject entry;
+    entry.insert(QStringLiteral("workingDirectory"), workDir);
+    entry.insert(QStringLiteral("compilationCommand"), cmd);
+    QJsonObject dbChanges;
+    dbChanges.insert(normPath, entry);
+
+    glLogInfo("lsp", QStringLiteral("Applying clangd compilationDatabaseChanges fallback for unindexed MPI/OpenMP file"),
+              normPath);
+    sendJsonRpc(QJsonObject{
+        {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+        {QStringLiteral("method"), QStringLiteral("workspace/didChangeConfiguration")},
+        {QStringLiteral("params"), QJsonObject{
+            {QStringLiteral("settings"), QJsonObject{
+                {QStringLiteral("compilationDatabaseChanges"), dbChanges}
+            }}
+        }}
+    });
+    m_sentCompileDbOverrides.insert(normPath);
+}
+
 /**
  * @brief Configures the active workspace root and restarts `clangd` whenever the workspace root changes.
  */
@@ -217,12 +318,21 @@ void ClangdLspClient::syncDocument(const QString& filePath, const QString& sourc
         return;
     }
 
-    m_openDocumentTexts.insert(normPath, sourceText);
     const QString docUri = QUrl::fromLocalFile(normPath).toString();
+    // Skip redundant `didChange` notifications when buffer contents have not changed so clangd
+    // quick-fix WorkspaceEdits remain aligned with the active open document version.
+    if (m_openDocumentVersions.contains(docUri) &&
+        m_openDocumentTexts.contains(normPath) &&
+        m_openDocumentTexts.value(normPath) == sourceText) {
+        return;
+    }
+
+    m_openDocumentTexts.insert(normPath, sourceText);
     const int version = m_documentVersion++;
 
     // Send `didOpen` the first time clangd sees this URI, and `didChange` on subsequent edits.
     if (!m_openDocumentVersions.contains(docUri)) {
+        applyFallbackCompileDbOverride(normPath, sourceText);
         m_openDocumentVersions.insert(docUri, version);
         sendJsonRpc(QJsonObject{
             {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
@@ -262,7 +372,15 @@ void ClangdLspClient::closeDocument(const QString& filePath) {
     const QString docUri = QUrl::fromLocalFile(normPath).toString();
     const bool wasOpen = m_openDocumentVersions.remove(docUri) > 0;
     m_openDocumentTexts.remove(normPath);
-    m_latestDiagnostics.remove(normPath);
+    const bool hadDiags = m_latestDiagnostics.remove(normPath) > 0;
+    m_semanticTokenCacheByFile.remove(normPath);
+    m_latestInactiveRegions.remove(normPath);
+    if (hadDiags) {
+        emit diagnosticsPublished(normPath, {});
+    }
+    if (const int semReq = m_activeSemanticReqIdByFile.take(normPath); semReq > 0) {
+        cancelRequest(semReq);
+    }
     if (wasOpen && isRunning() && m_handshakeSent) {
         sendJsonRpc(QJsonObject{
             {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
@@ -719,6 +837,36 @@ QHash<QString, QString> ClangdLspClient::applyWorkspaceEditJson(
         }
     }
     return updatedFiles;
+}
+
+QString ClangdLspClient::switchSourceHeader(const QString& filePath,
+                                            std::chrono::milliseconds timeout) {
+    const QString normPath = normalizeLocalPath(filePath);
+    if (normPath.isEmpty() || timeout.count() <= 0 || !isRunning() || !m_handshakeSent) {
+        return {};
+    }
+    const int reqId = m_nextRequestId++;
+    sendJsonRpc(QJsonObject{
+        {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+        {QStringLiteral("id"), reqId},
+        {QStringLiteral("method"), QStringLiteral("textDocument/switchSourceHeader")},
+        {QStringLiteral("params"),
+         QJsonObject{{QStringLiteral("uri"), QUrl::fromLocalFile(normPath).toString()}}},
+    });
+    const QJsonObject resp = readResponseForId(reqId, timeout);
+    if (resp.isEmpty() || resp.contains(QStringLiteral("error"))) {
+        return {};
+    }
+    const QJsonValue resVal = resp.value(QStringLiteral("result"));
+    if (!resVal.isString()) {
+        return {};
+    }
+    const QString uriStr = resVal.toString().trimmed();
+    if (uriStr.isEmpty()) {
+        return {};
+    }
+    const QUrl url(uriStr);
+    return url.isLocalFile() ? normalizeLocalPath(url.toLocalFile()) : normalizeLocalPath(uriStr);
 }
 
 }  // namespace gridlock::core

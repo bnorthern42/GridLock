@@ -60,7 +60,7 @@ DocksPanelsSettingsPage::DocksPanelsSettingsPage(MainWindow* mainWindow, QWidget
     addPlaceholderCol(tr("Runtimes & Output"),
                       {tr("MPI Diagnostics"), tr("MPI Message Queue"), tr("Collective Alignment"),
                        tr("OpenMP Inspector"), tr("Package Manager"), tr("Build Output"),
-                       tr("Program Output"), tr("Find in Files"), tr("Terminal"),
+                       tr("Code Diagnostics"), tr("Program Output"), tr("Find in Files"), tr("Terminal"),
                        tr("Reference Manual")});
     m_gridWidget->syncStatesAndTheme();
     for (QToolButton* btn : m_gridWidget->panelButtons()) {

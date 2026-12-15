@@ -58,28 +58,18 @@ enum class MpiQueueDiagnosticKind : int {
 
 /// @brief Single point-to-point MPI queue entry (Posted Receive, Unexpected Message, or Active Send).
 struct MpiQueueEntry {
-  /// @brief Queue bucket holding this message.
-  MpiQueueCategory category = MpiQueueCategory::PostedReceive;
-  /// @brief Local rank owning this entry (destination for receive/unexpected, source for send).
-  int rank = 0;
-  /// @brief Partner rank ID, or negative for `MPI_ANY_SOURCE`.
-  int peer = -1;
-  /// @brief Message tag, or negative for `MPI_ANY_TAG`.
-  int tag = 0;
   /// @brief Payload size in bytes.
   uint64_t bytes = 0;
-  /// @brief Communicator display label (default `"MPI_COMM_WORLD"`).
-  QString comm = QStringLiteral("MPI_COMM_WORLD");
   /// @brief Target-process buffer virtual address.
   uint64_t bufferAddr = 0;
   /// @brief Target-process `MPI_Request*` pointer address, if non-blocking.
   uint64_t requestPtr = 0;
   /// @brief Raw instruction pointer of the initiating MPI callsite.
   uint64_t callsitePc = 0;
+  /// @brief Communicator display label (default `"MPI_COMM_WORLD"`).
+  QString comm = QStringLiteral("MPI_COMM_WORLD");
   /// @brief Resolved source file path of the initiating callsite.
   QString callsiteFile;
-  /// @brief Resolved 1-based source line number of the initiating callsite.
-  int callsiteLine = 0;
   /// @brief Resolved caller function name.
   QString callsiteFunc;
   /// @brief Initiating MPI primitive name (`MPI_Irecv`, `MPI_Isend`, etc.).
@@ -90,10 +80,20 @@ struct MpiQueueEntry {
   QString ageOrMatchHint;
   /// @brief Canonical `MPI_Datatype` signature (e.g. `"f64"`, `"vector(2,2,4,f64)"`, `"struct{i32,f64}"`).
   QString datatypeSignature;
-  /// @brief Element count passed to the MPI point-to-point call.
-  int elementCount = 0;
   /// @brief Decoded leading message elements captured from payload preview bytes.
   QString payloadPreview;
+  /// @brief Queue bucket holding this message.
+  MpiQueueCategory category = MpiQueueCategory::PostedReceive;
+  /// @brief Local rank owning this entry (destination for receive/unexpected, source for send).
+  int rank = 0;
+  /// @brief Partner rank ID, or negative for `MPI_ANY_SOURCE`.
+  int peer = -1;
+  /// @brief Message tag, or negative for `MPI_ANY_TAG`.
+  int tag = 0;
+  /// @brief Resolved 1-based source line number of the initiating callsite.
+  int callsiteLine = 0;
+  /// @brief Element count passed to the MPI point-to-point call.
+  int elementCount = 0;
   /// @brief True when this entry participates in a detected queue or request anomaly.
   bool hasIssue = false;
 
@@ -123,38 +123,38 @@ struct MpiQueueEntry {
 
 /// @brief Tracked non-blocking `MPI_Request` handle from `MPI_Isend`/`MPI_Irecv` issuance until `MPI_Wait`, `MPI_Waitall`, or successful `MPI_Test`.
 struct MpiOpenRequestEntry {
-  /// @brief Owning zero-based MPI rank index.
-  int rank = 0;
-  /// @brief Target or source peer rank ID, or negative for `MPI_ANY_SOURCE`.
-  int peer = -1;
-  /// @brief Transfer direction (`"SEND"` or `"RECV"`).
-  QString direction = QStringLiteral("SEND");
-  /// @brief MPI message tag.
-  int tag = 0;
   /// @brief Payload size in bytes.
   uint64_t bytes = 0;
-  /// @brief Communicator display label.
-  QString comm = QStringLiteral("MPI_COMM_WORLD");
   /// @brief Address of the `MPI_Request` handle in target memory.
   uint64_t requestPtr = 0;
   /// @brief Raw instruction pointer of the request-issuing callsite.
   uint64_t callsitePc = 0;
+  /// @brief Transfer direction (`"SEND"` or `"RECV"`).
+  QString direction = QStringLiteral("SEND");
+  /// @brief Communicator display label.
+  QString comm = QStringLiteral("MPI_COMM_WORLD");
   /// @brief Resolved source file path of the callsite.
   QString callsiteFile;
-  /// @brief Resolved 1-based source line number of the callsite.
-  int callsiteLine = 0;
   /// @brief Resolved caller function name.
   QString callsiteFunc;
   /// @brief MPI primitive that allocated the handle (`MPI_Isend`, `MPI_Irecv`, etc.).
   QString primitive = QStringLiteral("MPI_Isend");
+  /// @brief Human-readable request lifecycle badge (`"ACTIVE"`, `"OVERWRITTEN"`, `"ORPHANED"`).
+  QString status = QStringLiteral("ACTIVE");
+  /// @brief Owning zero-based MPI rank index.
+  int rank = 0;
+  /// @brief Target or source peer rank ID, or negative for `MPI_ANY_SOURCE`.
+  int peer = -1;
+  /// @brief MPI message tag.
+  int tag = 0;
+  /// @brief Resolved 1-based source line number of the callsite.
+  int callsiteLine = 0;
   /// @brief True if a second non-blocking call reused `requestPtr` before completion.
   bool overwritten = false;
   /// @brief True if the request remained open when the rank entered `MPI_Finalize`.
   bool orphanedAtFinalize = false;
   /// @brief True if the request is currently flagged as leaked or unwaited.
   bool orphaned = false;
-  /// @brief Human-readable request lifecycle badge (`"ACTIVE"`, `"OVERWRITTEN"`, `"ORPHANED"`).
-  QString status = QStringLiteral("ACTIVE");
 
   /// @brief Formats `callsiteFile:callsiteLine`, falling back to function or hex PC.
   QString formattedCallsite() const;
@@ -162,6 +162,16 @@ struct MpiOpenRequestEntry {
 
 /// @brief Actionable diagnostic raised by `MpiQueueAnalyzer` for cross-rank message mismatches or `MPI_Request` lifecycle leaks.
 struct MpiQueueDiagnostic {
+  /// @brief Offending `MPI_Request*` pointer address when applicable.
+  uint64_t requestPtr = 0;
+  /// @brief Raw instruction pointer of the offending callsite.
+  uint64_t callsitePc = 0;
+  /// @brief Resolved source file path of the offending callsite.
+  QString callsiteFile;
+  /// @brief Short diagnostic status badge.
+  QString status;
+  /// @brief Human-readable explanation of the mismatch or request leak.
+  QString summary;
   /// @brief Anomaly category (`TagMismatch`, `PartnerMismatch`, `OverwrittenRequest`, etc.).
   MpiQueueDiagnosticKind kind = MpiQueueDiagnosticKind::TagMismatch;
   /// @brief Rank on which the anomaly was observed.
@@ -172,18 +182,8 @@ struct MpiQueueDiagnostic {
   int expectedTag = -1;
   /// @brief Observed peer message tag when `kind == TagMismatch`, or `-1`.
   int actualTag = -1;
-  /// @brief Offending `MPI_Request*` pointer address when applicable.
-  uint64_t requestPtr = 0;
-  /// @brief Resolved source file path of the offending callsite.
-  QString callsiteFile;
   /// @brief Resolved 1-based line number of the offending callsite.
   int callsiteLine = 0;
-  /// @brief Raw instruction pointer of the offending callsite.
-  uint64_t callsitePc = 0;
-  /// @brief Short diagnostic status badge.
-  QString status;
-  /// @brief Human-readable explanation of the mismatch or request leak.
-  QString summary;
 };
 
 /// @brief Aggregated queue, open-request, and diagnostic snapshot across all ranks or filtered to a single rank.

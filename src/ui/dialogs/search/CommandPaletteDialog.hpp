@@ -45,7 +45,7 @@ class MainWindow;
  * @brief Represents a single searchable, previewable, and executable entry in Search Everywhere.
  */
 struct PaletteItem {
-    enum class Category {
+    enum class Category : uint8_t {
         Action,  ///< Menu bar action, toolbar command, or debugger workflow (>).
         File,    ///< Workspace or tutorial source, header, script, or build file.
         Symbol,  ///< C/C++/Fortran/Python or ELF symbol entry (@).
@@ -54,15 +54,35 @@ struct PaletteItem {
         Text     ///< Live workspace line grep match (/).
     };
 
-    Category category = Category::Action;
     QString title;
     QString subtitle;
     QString badge;
     std::function<void()> callback;
     QString filePath = {};
-    int lineNumber = 1;
-    bool isRecent = false;
     std::function<void()> splitCallback = {};
+    int lineNumber = 1;
+    Category category = Category::Action;
+    bool isRecent = false;
+
+    PaletteItem() = default;
+    PaletteItem(Category cat,
+                QString t,
+                QString sub,
+                QString b,
+                std::function<void()> cb,
+                QString fp = {},
+                int ln = 1,
+                bool recent = false,
+                std::function<void()> scb = {})
+        : title(std::move(t)),
+          subtitle(std::move(sub)),
+          badge(std::move(b)),
+          callback(std::move(cb)),
+          filePath(std::move(fp)),
+          splitCallback(std::move(scb)),
+          lineNumber(ln),
+          category(cat),
+          isRecent(recent) {}
 };
 
 int fuzzyScore(const QString& pattern, const QString& candidate,

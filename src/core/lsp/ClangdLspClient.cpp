@@ -11,6 +11,7 @@
 #include "ClangdLspScopeAnalyzer.hpp"
 #include "ClangdLspTextHelpers.hpp"
 #include "../managers/ConfigManager.hpp"
+#include "../utils/ErrorLog.hpp"
 
 #include <algorithm>
 
@@ -109,6 +110,11 @@ void ClangdLspClient::handleUnexpectedServerCrash(int exitCode) {
     m_crashTimestampsMs.append(nowMs);
     ++m_consecutiveCrashes;
     const bool tripCircuit = (m_crashTimestampsMs.size() >= m_maxCrashesInWindow);
+    glLogWarn("lsp", QStringLiteral("clangd exited unexpectedly"),
+              QStringLiteral("exitCode=%1 crashes=%2 circuitOpen=%3")
+                  .arg(exitCode)
+                  .arg(m_consecutiveCrashes)
+                  .arg(tripCircuit));
     QString warningMsg;
     if (tripCircuit) {
         m_circuitOpen = true; m_restartScheduled = false;
@@ -146,14 +152,31 @@ void ClangdLspClient::resetSessionState(bool clearDocumentTexts) {
     m_activeDocumentUri.clear();
     m_pendingCompletions.clear();
     m_pendingHovers.clear();
+    m_pendingCodeActions.clear();
+    m_pendingCodeResolves.clear();
+    m_pendingCompletionResolves.clear();
+    m_pendingExecuteCommands.clear();
+    m_pendingInlayHints.clear();
+    m_pendingSignatureHelps.clear();
+    m_pendingHierarchyPrepares.clear();
+    m_pendingHierarchyExpands.clear();
+    m_pendingSemanticTokens.clear();
+    m_semanticTokenCacheByFile.clear();
+    m_activeSemanticReqIdByFile.clear();
+    m_activeInlayReqIdByFile.clear();
+    m_activeSigReqIdByFile.clear();
     m_pendingCompletionRequestId = -1;
     m_completedResponses.clear();
     m_completedResponseOrder.clear();
     m_openDocumentVersions.clear();
+    m_sentCompileDbOverrides.clear();
     if (clearDocumentTexts) {
         m_activeRootDir.clear();
         m_activeCompileCommandsDir.clear();
+        m_cachedCompileDbJsonPath.clear();
+        m_cachedCompileDbSources.clear();
         m_openDocumentTexts.clear();
+        m_latestInactiveRegions.clear();
     }
 }
 
@@ -334,6 +357,8 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
             args << QStringLiteral("--background-index=false");
         }
         m_process->start(clangdBin, args);
+        glLogInfo("lsp", QStringLiteral("Started clangd server"),
+                  QStringLiteral("bin=%1 ccDir=%2 root=%3").arg(clangdBin, ccDir, cleanRoot));
     }
 
     m_activeRootDir = cleanRoot;
@@ -355,23 +380,7 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
     params[QStringLiteral("processId")] = static_cast<qint64>(QCoreApplication::applicationPid());
     params[QStringLiteral("rootUri")] = QUrl::fromLocalFile(cleanRoot).toString();
     params[QStringLiteral("initializationOptions")] = initOptions;
-    params[QStringLiteral("capabilities")] = QJsonObject{
-        {QStringLiteral("textDocument"), QJsonObject{
-            {QStringLiteral("completion"), QJsonObject{
-                {QStringLiteral("completionItem"), QJsonObject{{QStringLiteral("snippetSupport"), false}}}
-            }},
-            {QStringLiteral("hover"), QJsonObject{
-                {QStringLiteral("contentFormat"), QJsonArray{QStringLiteral("markdown"), QStringLiteral("plaintext")}}
-            }},
-            {QStringLiteral("publishDiagnostics"), QJsonObject{{QStringLiteral("relatedInformation"), true}}},
-            {QStringLiteral("definition"), QJsonObject{{QStringLiteral("linkSupport"), true}}},
-            {QStringLiteral("references"), QJsonObject{}},
-            {QStringLiteral("rename"), QJsonObject{{QStringLiteral("prepareSupport"), true}}}
-        }},
-        {QStringLiteral("workspace"), QJsonObject{
-            {QStringLiteral("workspaceEdit"), QJsonObject{{QStringLiteral("documentChanges"), true}}}
-        }}
-    };
+    params[QStringLiteral("capabilities")] = buildInitializeCapabilitiesJson();
 
     // Queue or transmit `initialize` and `initialized` without blocking the GUI thread on startup.
     sendJsonRpc(QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("id"), initId},
@@ -382,6 +391,7 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
     if (spawnedFromStopped && !m_openDocumentTexts.isEmpty()) {
         const QHash<QString, QString> docs = m_openDocumentTexts;
         for (auto it = docs.constBegin(); it != docs.constEnd(); ++it) {
+            applyFallbackCompileDbOverride(it.key(), it.value());
             const QString docUri = QUrl::fromLocalFile(it.key()).toString();
             const int version = m_documentVersion++;
             m_openDocumentVersions.insert(docUri, version);
@@ -400,62 +410,6 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
     return true;
 }
 
-namespace {
-
-/**
- * @brief Extracts structured completion items from a clangd `textDocument/completion` response without fake `int` types.
- */
-void parseClangdCompletionResponse(const QJsonObject& compResp,
-                                   QVector<ClangdLspClient::LspCompletionItem>* intoItems) {
-    if (!intoItems) return;
-    const QJsonValue resultVal = compResp.value(QStringLiteral("result"));
-    const QJsonArray items = resultVal.isObject()
-                                 ? resultVal.toObject().value(QStringLiteral("items")).toArray()
-                                 : resultVal.toArray();
-    QSet<QString> seenLabels;
-    seenLabels.reserve(intoItems->size() + items.size());
-    for (const auto& existing : *intoItems) seenLabels.insert(existing.label);
-    for (const QJsonValue& val : items) {
-        const QJsonObject item = val.toObject();
-        const int kind = item.value(QStringLiteral("kind")).toInt(0);
-        // Retain Method (2), Function (3), Field (5), Variable (6), Class (7), Property (10), and Struct (22).
-        if (kind != 2 && kind != 3 && kind != 5 && kind != 6 && kind != 7 && kind != 10 && kind != 22) continue;
-        QString text = item.value(QStringLiteral("insertText")).toString().trimmed();
-        if (text.isEmpty()) {
-            text = item.value(QStringLiteral("textEdit")).toObject().value(QStringLiteral("newText")).toString().trimmed();
-        }
-        if (text.isEmpty()) text = item.value(QStringLiteral("filterText")).toString().trimmed();
-        if (text.isEmpty()) text = item.value(QStringLiteral("label")).toString().trimmed();
-        while (!text.isEmpty() && (text.startsWith(QLatin1Char('.')) || text.startsWith(QLatin1Char(' ')) ||
-                                   text.at(0).unicode() == 0x2022)) {
-            text.remove(0, 1);
-        }
-        const int parenPos = text.indexOf(QLatin1Char('('));
-        if (parenPos > 0) text = text.left(parenPos) + QStringLiteral("()");
-        if (text.isEmpty() || text.startsWith(QStringLiteral("__")) || text.startsWith(QStringLiteral("operator")) ||
-            text.startsWith(QLatin1Char('~'))) {
-            continue;
-        }
-        if (seenLabels.contains(text)) continue;
-        seenLabels.insert(text);
-
-        const QString kLabel = (kind == 2 || kind == 3) ? QStringLiteral("Method")
-                             : (kind == 5 || kind == 10) ? QStringLiteral("Field")
-                             : (kind == 6) ? QStringLiteral("Variable")
-                             : QStringLiteral("Struct");
-        QString dType = item.value(QStringLiteral("detail")).toString().trimmed();
-        if (dType.isEmpty()) {
-            const QJsonObject ld = item.value(QStringLiteral("labelDetails")).toObject();
-            dType = ld.value(QStringLiteral("detail")).toString().trimmed();
-            if (dType.isEmpty()) dType = ld.value(QStringLiteral("description")).toString().trimmed();
-        }
-        if (dType.isEmpty()) dType = kLabel.toLower();
-        intoItems->append({text, text, kLabel, dType});
-    }
-}
-
-}  // namespace
-
 void ClangdLspClient::flushPendingOutbound() {
     if (!m_process || m_process->state() != QProcess::Running || !m_process->isOpen() || !m_process->isWritable()) return;
     while (!m_pendingOutboundFrames.isEmpty()) {
@@ -468,6 +422,7 @@ void ClangdLspClient::flushPendingOutbound() {
  * @param payload JSON-RPC 2.0 request or notification object.
  */
 void ClangdLspClient::sendJsonRpc(const QJsonObject& payload) {
+    if (m_captureOutboundForTest) m_capturedOutboundForTest.append(payload);
     if (!m_process) return;
     const QByteArray frame = encodeLspMessage(payload);
     if (m_process->state() == QProcess::Starting) {
@@ -495,18 +450,34 @@ void ClangdLspClient::drainIncomingMessages() {
 void ClangdLspClient::processRawOutput(const QByteArray& data) {
     const auto framed = m_framer.feed(data);
     for (const QString& err : framed.errors) {
-        qWarning() << "[clangd LSP]" << err;
+        glLogError("lsp", QStringLiteral("clangd framing error"), err);
         emit protocolError(err);
     }
 
     // Dispatch every complete Content-Length frame extracted by the bounded framer.
     for (const QByteArray& bodyBytes : framed.payloads) {
         const QJsonDocument doc = QJsonDocument::fromJson(bodyBytes);
-        if (!doc.isObject()) continue;
+        if (!doc.isObject()) {
+            glLogWarn("lsp", QStringLiteral("clangd emitted non-object JSON-RPC frame"),
+                      QString::fromUtf8(bodyBytes.left(240)));
+            continue;
+        }
         const QJsonObject obj = doc.object();
 
         // Dispatch asynchronous `textDocument/publishDiagnostics` notifications to UI listeners.
-        if (obj.value(QStringLiteral("method")).toString() == QStringLiteral("textDocument/publishDiagnostics")) {
+        const QString rpcMethod = obj.value(QStringLiteral("method")).toString();
+        if (handleSemanticTokenNotificationOrRequest(rpcMethod, obj) ||
+            handleWorkspaceServerRequest(rpcMethod, obj)) {
+            continue;
+        }
+        if (rpcMethod == QStringLiteral("workspace/inlayHint/refresh")) {
+            if (obj.contains(QStringLiteral("id"))) {
+                sendJsonRpc(lsp_inlay_hint::buildRefreshAckResponseJson(obj.value(QStringLiteral("id"))));
+            }
+            emit inlayHintRefreshRequested();
+            continue;
+        }
+        if (rpcMethod == QStringLiteral("textDocument/publishDiagnostics")) {
             const QString uri = obj.value(QStringLiteral("params")).toObject().value(QStringLiteral("uri")).toString();
             QString localPath = QUrl(uri).toLocalFile();
             // Ignore transient virtual completion buffers so real editor diagnostics remain pristine.
@@ -517,6 +488,9 @@ void ClangdLspClient::processRawOutput(const QByteArray& data) {
                 }
                 const QVector<LspDiagnostic> diags = parsePublishDiagnostics(bodyBytes);
                 m_latestDiagnostics.insert(localPath, diags);
+                m_latestRawDiagnostics.insert(
+                    localPath,
+                    obj.value(QStringLiteral("params")).toObject().value(QStringLiteral("diagnostics")).toArray());
                 emit diagnosticsPublished(localPath, diags);
             }
             continue;
@@ -530,6 +504,8 @@ void ClangdLspClient::processRawOutput(const QByteArray& data) {
             const QJsonObject resultObj = obj.value(QStringLiteral("result")).toObject();
             if (!m_serverInitialized && (id == m_initializeRequestId || resultObj.contains(QStringLiteral("capabilities")))) {
                 m_serverInitialized = true;
+                updateSemanticTokensLegendFromCapabilities(
+                    resultObj.value(QStringLiteral("capabilities")).toObject());
                 if (!m_handshakeSent) {
                     sendJsonRpc(QJsonObject{
                         {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
@@ -556,9 +532,153 @@ void ClangdLspClient::processRawOutput(const QByteArray& data) {
                 if (m_pendingCompletionRequestId == id) m_pendingCompletionRequestId = -1;
                 if (pending.seq == m_activeCompletionSeq && !obj.contains(QStringLiteral("error"))) {
                     QVector<LspCompletionItem> items;
-                    parseClangdCompletionResponse(obj, &items);
+                    parseClangdCompletionResponseForRequests(obj, &items);
                     emit completionReady(pending.seq, pending.filePath, items);
                 }
+                continue;
+            }
+
+            if (m_pendingCodeActions.contains(id)) {
+                const PendingCodeAction pending = m_pendingCodeActions.take(id);
+                QVector<LspCodeActionItem> actions;
+                if (!obj.contains(QStringLiteral("error"))) {
+                    actions = lsp_code_action::parseCodeActionsResult(obj.value(QStringLiteral("result")));
+                } else {
+                    glLogError("lsp", QStringLiteral("textDocument/codeAction returned JSON-RPC error"),
+                               QStringLiteral("id=%1 file=%2 err=%3")
+                                   .arg(id)
+                                   .arg(pending.filePath,
+                                        QString::fromUtf8(QJsonDocument(obj.value(QStringLiteral("error")).toObject())
+                                                              .toJson(QJsonDocument::Compact))));
+                }
+                if (!pending.onlyKinds.isEmpty()) {
+                    actions.erase(std::remove_if(actions.begin(), actions.end(), [&](const LspCodeActionItem& it) {
+                        for (const QString& ok : pending.onlyKinds) {
+                            if (!ok.isEmpty() && (it.kind == ok || it.kind.startsWith(ok + QLatin1Char('.')))) return false;
+                        }
+                        return true;
+                    }), actions.end());
+                }
+                if (actions.isEmpty() && (pending.onlyKinds.isEmpty() || pending.onlyKinds.contains(QStringLiteral("quickfix")))) {
+                    actions = lsp_code_action::synthesizeLocalQuickFixes(
+                        pending.filePath, pending.sourceText, pending.range, pending.diagnostics);
+                }
+                if (actions.isEmpty()) {
+                    glLogTrace("lsp", QStringLiteral("textDocument/codeAction yielded 0 actions"),
+                               QStringLiteral("id=%1 file=%2 range=%3:%4..%5:%6 only=[%7]")
+                                  .arg(id)
+                                  .arg(pending.filePath)
+                                  .arg(pending.range.start.line + 1)
+                                  .arg(pending.range.start.character)
+                                  .arg(pending.range.end.line + 1)
+                                  .arg(pending.range.end.character)
+                                  .arg(pending.onlyKinds.join(QStringLiteral(","))));
+                }
+                emit codeActionsReady(pending.seq, pending.filePath, actions, pending.globalPos);
+                continue;
+            }
+
+            if (m_pendingCodeResolves.contains(id)) {
+                const LspCodeActionItem baseItem = m_pendingCodeResolves.take(id);
+                if (obj.contains(QStringLiteral("error"))) {
+                    glLogError("lsp", QStringLiteral("codeAction/resolve returned JSON-RPC error"),
+                               QStringLiteral("id=%1 title='%2' err=%3")
+                                   .arg(id)
+                                   .arg(baseItem.title,
+                                        QString::fromUtf8(QJsonDocument(obj.value(QStringLiteral("error")).toObject())
+                                                              .toJson(QJsonDocument::Compact))));
+                }
+                const LspCodeActionItem resolved = obj.contains(QStringLiteral("error"))
+                                                       ? baseItem
+                                                       : lsp_code_action::mergeResolvedCodeAction(
+                                                             baseItem, obj.value(QStringLiteral("result")));
+                emit codeActionResolved(id, resolved);
+                continue;
+            }
+
+            if (m_pendingCompletionResolves.remove(id)) {
+                if (!obj.contains(QStringLiteral("error"))) {
+                    const QJsonObject resObj = obj.value(QStringLiteral("result")).toObject();
+                    QString doc;
+                    const QJsonValue dv = resObj.value(QStringLiteral("documentation"));
+                    if (dv.isString()) doc = dv.toString().trimmed();
+                    else if (dv.isObject()) doc = dv.toObject().value(QStringLiteral("value")).toString().trimmed();
+                    const QString det = resObj.value(QStringLiteral("detail")).toString().trimmed();
+                    emit completionItemResolved(id, doc, det);
+                }
+                continue;
+            }
+
+            if (m_pendingInlayHints.contains(id)) {
+                const PendingInlayHint pending = m_pendingInlayHints.take(id);
+                if (m_activeInlayReqIdByFile.value(pending.filePath, -1) == id) {
+                    m_activeInlayReqIdByFile.remove(pending.filePath);
+                }
+                if (pending.generation == m_latestInlayGenByFile.value(pending.filePath, 0) &&
+                    !obj.contains(QStringLiteral("error"))) {
+                    const auto hints = lsp_inlay_hint::parseInlayHintsResult(obj.value(QStringLiteral("result")));
+                    emit inlayHintsReady(pending.generation, pending.filePath, pending.range, hints);
+                }
+                continue;
+            }
+
+            if (m_pendingSignatureHelps.contains(id)) {
+                const PendingSignatureHelp pending = m_pendingSignatureHelps.take(id);
+                if (m_activeSigReqIdByFile.value(pending.filePath, -1) == id) {
+                    m_activeSigReqIdByFile.remove(pending.filePath);
+                }
+                if (pending.generation == m_latestSigGenByFile.value(pending.filePath, 0) &&
+                    !obj.contains(QStringLiteral("error"))) {
+                    const auto help = lsp_signature_help::parseSignatureHelpResult(
+                        obj.value(QStringLiteral("result")));
+                    emit signatureHelpReady(pending.generation, pending.filePath, help);
+                }
+                continue;
+            }
+
+            if (m_pendingHierarchyPrepares.contains(id)) {
+                const PendingHierarchyPrepare pending = m_pendingHierarchyPrepares.take(id);
+                const QJsonValue resVal = obj.contains(QStringLiteral("error"))
+                                              ? QJsonValue::Null
+                                              : obj.value(QStringLiteral("result"));
+                if (pending.isTypeHierarchy) {
+                    emit typeHierarchyPrepared(
+                        pending.seq, pending.filePath,
+                        lsp_hierarchy::parseTypeHierarchyItems(resVal));
+                } else {
+                    emit callHierarchyPrepared(
+                        pending.seq, pending.filePath,
+                        lsp_hierarchy::parseCallHierarchyItems(resVal));
+                }
+                continue;
+            }
+
+            if (m_pendingHierarchyExpands.contains(id)) {
+                const HierarchyExpandKind kind = m_pendingHierarchyExpands.take(id);
+                const QJsonValue resVal = obj.contains(QStringLiteral("error"))
+                                              ? QJsonValue::Null
+                                              : obj.value(QStringLiteral("result"));
+                switch (kind) {
+                    case HierarchyExpandKind::IncomingCalls:
+                        emit callHierarchyIncomingReady(
+                            id, lsp_hierarchy::parseCallHierarchyIncomingCalls(resVal));
+                        break;
+                    case HierarchyExpandKind::OutgoingCalls:
+                        emit callHierarchyOutgoingReady(
+                            id, lsp_hierarchy::parseCallHierarchyOutgoingCalls(resVal));
+                        break;
+                    case HierarchyExpandKind::Supertypes:
+                        emit typeHierarchySupertypesReady(
+                            id, lsp_hierarchy::parseTypeHierarchyItems(resVal));
+                        break;
+                    case HierarchyExpandKind::Subtypes:
+                        emit typeHierarchySubtypesReady(
+                            id, lsp_hierarchy::parseTypeHierarchyItems(resVal));
+                        break;
+                }
+                continue;
+            }
+            if (handleSemanticTokenResponse(id, obj) || handleExecuteCommandResponse(id, obj)) {
                 continue;
             }
 
@@ -582,7 +702,12 @@ void ClangdLspClient::processRawOutput(const QByteArray& data) {
  */
 QJsonObject ClangdLspClient::readResponseForId(int requestId, std::chrono::milliseconds timeout) {
     if (m_completedResponses.contains(requestId)) {
-        return m_completedResponses.take(requestId);
+        const QJsonObject finalResp = m_completedResponses.take(requestId);
+    if (finalResp.isEmpty()) {
+        glLogWarn("lsp", QStringLiteral("readResponseForId timed out or process exited before reply"),
+                  QStringLiteral("requestId=%1 timeoutMs=%2").arg(requestId).arg(timeout.count()));
+    }
+    return finalResp;
     }
     QProcess* const proc = m_process;
     if (!proc) return {};
@@ -602,7 +727,12 @@ QJsonObject ClangdLspClient::readResponseForId(int requestId, std::chrono::milli
         if (!procAlive()) break;
         drainIncomingMessages();
         if (m_completedResponses.contains(requestId)) {
-            return m_completedResponses.take(requestId);
+            const QJsonObject finalResp = m_completedResponses.take(requestId);
+    if (finalResp.isEmpty()) {
+        glLogWarn("lsp", QStringLiteral("readResponseForId timed out or process exited before reply"),
+                  QStringLiteral("requestId=%1 timeoutMs=%2").arg(requestId).arg(timeout.count()));
+    }
+    return finalResp;
         }
         if (!procAlive()) break;
         const int remaining = static_cast<int>((std::max<qint64>)(10, deadline.remainingTime()));
@@ -610,180 +740,21 @@ QJsonObject ClangdLspClient::readResponseForId(int requestId, std::chrono::milli
             if (!procAlive()) break;
             drainIncomingMessages();
             if (m_completedResponses.contains(requestId)) {
-                return m_completedResponses.take(requestId);
+                const QJsonObject finalResp = m_completedResponses.take(requestId);
+    if (finalResp.isEmpty()) {
+        glLogWarn("lsp", QStringLiteral("readResponseForId timed out or process exited before reply"),
+                  QStringLiteral("requestId=%1 timeoutMs=%2").arg(requestId).arg(timeout.count()));
+    }
+    return finalResp;
             }
         }
     }
-    return m_completedResponses.take(requestId);
-}
-
-bool ClangdLspClient::cancelRequest(int requestId) {
-    if (requestId <= 0) return false;
-    m_pendingCompletions.remove(requestId);
-    m_pendingHovers.remove(requestId);
-    if (m_pendingCompletionRequestId == requestId) m_pendingCompletionRequestId = -1;
-    if (m_process && m_process->state() != QProcess::NotRunning) {
-        sendJsonRpc(QJsonObject{
-            {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
-            {QStringLiteral("method"), QStringLiteral("$/cancelRequest")},
-            {QStringLiteral("params"), QJsonObject{{QStringLiteral("id"), requestId}}}
-        });
+    const QJsonObject finalResp = m_completedResponses.take(requestId);
+    if (finalResp.isEmpty()) {
+        glLogWarn("lsp", QStringLiteral("readResponseForId timed out or process exited before reply"),
+                  QStringLiteral("requestId=%1 timeoutMs=%2").arg(requestId).arg(timeout.count()));
     }
-    return true;
-}
-
-bool ClangdLspClient::cancelCompletionSeq(quint64 completionSeq) {
-    int targetReqId = -1;
-    if (completionSeq == 0) {
-        targetReqId = m_pendingCompletionRequestId;
-    } else {
-        for (auto it = m_pendingCompletions.cbegin(); it != m_pendingCompletions.cend(); ++it) {
-            if (it.value().seq == completionSeq) { targetReqId = it.key(); break; }
-        }
-    }
-    if (completionSeq == 0 || completionSeq == m_activeCompletionSeq) ++m_activeCompletionSeq;
-    return targetReqId > 0 && cancelRequest(targetReqId);
-}
-
-quint64 ClangdLspClient::requestDocumentCompletionAsync(const QString& filePath,
-                                                        const QString& sourceText,
-                                                        int zeroBasedLine,
-                                                        int zeroBasedCol,
-                                                        const QString& triggerChar) {
-    const QString normPath = detail::normalizeLocalPath(filePath);
-    if (normPath.isEmpty() || QFileInfo(normPath).isDir()) return 0;
-
-    if (m_pendingCompletionRequestId > 0) cancelRequest(m_pendingCompletionRequestId);
-    syncDocument(normPath, sourceText);
-    if (!m_process || m_process->state() == QProcess::NotRunning || !m_handshakeSent) return 0;
-
-    const quint64 seq = ++m_activeCompletionSeq;
-    const int compId = m_nextRequestId++;
-    m_pendingCompletionRequestId = compId;
-    m_pendingCompletions.insert(compId, PendingCompletion{seq, normPath});
-
-    QJsonObject contextObj = {{QStringLiteral("triggerKind"), triggerChar.isEmpty() ? 1 : 2}};
-    if (!triggerChar.isEmpty()) contextObj[QStringLiteral("triggerCharacter")] = triggerChar.left(1);
-
-    const QString docUri = QUrl::fromLocalFile(normPath).toString();
-    sendJsonRpc(QJsonObject{
-        {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
-        {QStringLiteral("id"), compId},
-        {QStringLiteral("method"), QStringLiteral("textDocument/completion")},
-        {QStringLiteral("params"), QJsonObject{
-            {QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), docUri}}},
-            {QStringLiteral("position"), QJsonObject{{QStringLiteral("line"), (std::max)(0, zeroBasedLine)}, {QStringLiteral("character"), (std::max)(0, zeroBasedCol)}}},
-            {QStringLiteral("context"), contextObj}
-        }}
-    });
-    return seq;
-}
-
-quint64 ClangdLspClient::requestVirtualCompletionAsync(const QString& filePath,
-                                                       const QString& sourceCode,
-                                                       int targetLineOneBased,
-                                                       const QString& partialExpression) {
-    if (sourceCode.isEmpty() || partialExpression.trimmed().isEmpty()) return 0;
-    if (m_pendingCompletionRequestId > 0) cancelRequest(m_pendingCompletionRequestId);
-    const QString normFile = detail::normalizeLocalPath(filePath);
-    const QString fileParent = (!normFile.isEmpty() && !QFileInfo(normFile).isDir()) ? QFileInfo(normFile).absolutePath() : QString();
-    const QString rootDir = resolveEffectiveRootDir(fileParent);
-    if (!ensureServerInitialized(rootDir)) return 0;
-
-    int zeroLine = 0, zeroCol = 0;
-    const QString virtualDoc = buildVirtualCompletionDocument(sourceCode, targetLineOneBased, partialExpression, &zeroLine, &zeroCol);
-    const QString virtualDir = !fileParent.isEmpty() ? fileParent : rootDir;
-    const QString docUri = QUrl::fromLocalFile(virtualDir + QStringLiteral("/.__gridlock_virtual_comp.cpp")).toString();
-    if (!m_activeDocumentUri.isEmpty()) {
-        sendJsonRpc(QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("method"), QStringLiteral("textDocument/didClose")},
-                                {QStringLiteral("params"), QJsonObject{{QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), m_activeDocumentUri}}}}}});
-    }
-    m_activeDocumentUri = docUri;
-    sendJsonRpc(QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("method"), QStringLiteral("textDocument/didOpen")},
-                            {QStringLiteral("params"), QJsonObject{{QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), docUri}, {QStringLiteral("languageId"), QStringLiteral("cpp")}, {QStringLiteral("version"), m_documentVersion++}, {QStringLiteral("text"), virtualDoc}}}}}});
-    const quint64 seq = ++m_activeCompletionSeq;
-    const int compId = m_nextRequestId++;
-    m_pendingCompletionRequestId = compId;
-    m_pendingCompletions.insert(compId, PendingCompletion{seq, filePath});
-    sendJsonRpc(QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("id"), compId}, {QStringLiteral("method"), QStringLiteral("textDocument/completion")},
-                            {QStringLiteral("params"), QJsonObject{{QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), docUri}}},
-                                                                   {QStringLiteral("position"), QJsonObject{{QStringLiteral("line"), zeroLine}, {QStringLiteral("character"), zeroCol}}}}}});
-    return seq;
-}
-
-int ClangdLspClient::requestHoverAsync(const QString& filePath,
-                                       int zeroBasedLine,
-                                       int zeroBasedCol,
-                                       const QPoint& globalPos) {
-    if (!m_handshakeSent && !m_serverInitialized) {
-        return 0;
-    }
-    const QString normPath = detail::normalizeLocalPath(filePath);
-    const QString uriPath = normPath.isEmpty() ? filePath.trimmed() : normPath;
-    if (uriPath.isEmpty()) {
-        return 0;
-    }
-
-    const int reqId = m_nextRequestId++;
-    m_pendingHovers.insert(reqId, PendingHover{globalPos});
-    const QString docUri = QUrl::fromLocalFile(uriPath).toString();
-    sendJsonRpc(QJsonObject{
-        {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
-        {QStringLiteral("id"), reqId},
-        {QStringLiteral("method"), QStringLiteral("textDocument/hover")},
-        {QStringLiteral("params"), QJsonObject{
-            {QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), docUri}}},
-            {QStringLiteral("position"), QJsonObject{
-                {QStringLiteral("line"), (std::max)(0, zeroBasedLine)},
-                {QStringLiteral("character"), (std::max)(0, zeroBasedCol)}
-            }}
-        }}
-    });
-    return reqId;
-}
-QVector<ClangdLspClient::LspCompletionItem> ClangdLspClient::completeDetailedAtLine(
-    const QString& filePath, const QString& sourceCode, int targetLineOneBased,
-    const QString& partialExpression, std::chrono::milliseconds timeout) {
-    QVector<LspCompletionItem> filtered = detail::analyzeStructuralCompletions(sourceCode, targetLineOneBased, partialExpression);
-    if (timeout > std::chrono::milliseconds::zero()) {
-        int zeroLine = 0, zeroCol = 0;
-        const QString virtualDoc = buildVirtualCompletionDocument(sourceCode, targetLineOneBased, partialExpression, &zeroLine, &zeroCol);
-        auto& cli = ClangdLspClient::instance();
-        const QString normFile = detail::normalizeLocalPath(filePath);
-        const QString fileParent = (!normFile.isEmpty() && !QFileInfo(normFile).isDir()) ? QFileInfo(normFile).absolutePath() : QString();
-        const QString rootDir = cli.resolveEffectiveRootDir(fileParent);
-        if (cli.ensureServerInitialized(rootDir)) {
-            const QString virtualDir = !fileParent.isEmpty() ? fileParent : rootDir;
-            const QString docUri = QUrl::fromLocalFile(virtualDir + QStringLiteral("/.__gridlock_virtual_comp.cpp")).toString();
-            if (!cli.m_activeDocumentUri.isEmpty()) {
-                cli.sendJsonRpc(QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("method"), QStringLiteral("textDocument/didClose")},
-                                            {QStringLiteral("params"), QJsonObject{{QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), cli.m_activeDocumentUri}}}}}});
-            }
-            cli.m_activeDocumentUri = docUri;
-            cli.sendJsonRpc(QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("method"), QStringLiteral("textDocument/didOpen")},
-                                        {QStringLiteral("params"), QJsonObject{{QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), docUri}, {QStringLiteral("languageId"), QStringLiteral("cpp")}, {QStringLiteral("version"), cli.m_documentVersion++}, {QStringLiteral("text"), virtualDoc}}}}}});
-            const int compId = cli.m_nextRequestId++;
-            cli.sendJsonRpc(QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("id"), compId}, {QStringLiteral("method"), QStringLiteral("textDocument/completion")},
-                                        {QStringLiteral("params"), QJsonObject{{QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), docUri}}},
-                                                                               {QStringLiteral("position"), QJsonObject{{QStringLiteral("line"), zeroLine}, {QStringLiteral("character"), zeroCol}}}}}});
-            parseClangdCompletionResponse(cli.readResponseForId(compId, timeout), &filtered);
-        }
-    }
-    return filtered;
-}
-
-QStringList ClangdLspClient::analyzeInScopeCompletions(const QString& sourceCode, int targetLineOneBased, const QString& partialExpression) {
-    const auto detailed = completeDetailedAtLine(QString(), sourceCode, targetLineOneBased, partialExpression, std::chrono::milliseconds::zero());
-    QStringList labels; labels.reserve(detailed.size());
-    for (const auto& item : detailed) labels.append(item.label);
-    return labels;
-}
-
-QStringList ClangdLspClient::completeExpressionAtLine(const QString& filePath, const QString& sourceCode, int targetLineOneBased, const QString& partialExpression, std::chrono::milliseconds timeout) {
-    const auto detailed = completeDetailedAtLine(filePath, sourceCode, targetLineOneBased, partialExpression, timeout);
-    QStringList labels; labels.reserve(detailed.size());
-    for (const auto& item : detailed) labels.append(item.label);
-    return labels;
+    return finalResp;
 }
 
 }  // namespace gridlock::core

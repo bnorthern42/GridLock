@@ -9,6 +9,7 @@
 #include "../../core/hpc/IBackendCoordinator.hpp"
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
+#include "../EditorTabManager.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/FindInFilesDockWidget.hpp"
 #include "../docks/TerminalDockWidget.hpp"
@@ -605,17 +606,22 @@ void MainWindow::registerDocksAndPanelsActions() {
       2, QStringLiteral("actionPanelToggleBuildOutput"), tr("Build Output"), "build_output",
       tr("Show or hide the Build Output & Compiler Diagnostics tab"),
       [this]() { return isBottomTabCurrentlyShown(QStringLiteral("BuildDiagnosticsDock")); },
-      [this](bool on) { setBottomTabVisibleByName(QStringLiteral("BuildDiagnosticsDock"), QStringLiteral("Debug"), on); });
+      [this](bool on) { setBottomTabVisibleByName(QStringLiteral("BuildDiagnosticsDock"), QStringLiteral("Build"), on); });
+  registerToggle(
+      2, QStringLiteral("actionPanelToggleCodeDiagnostics"), tr("Code Diagnostics"), "code_diagnostics",
+      tr("Show or hide the live LSP Code Diagnostics panel"),
+      [this]() { return isBottomTabCurrentlyShown(QStringLiteral("CodeDiagnosticsDock")); },
+      [this](bool on) { setBottomTabVisibleByName(QStringLiteral("CodeDiagnosticsDock"), QStringLiteral("Build"), on); });
   registerToggle(
       2, QStringLiteral("actionPanelToggleProgramOutput"), tr("Program Output"), "program_output",
       tr("Show or hide the target Program Output console tab"),
       [this]() { return isBottomTabCurrentlyShown(QStringLiteral("ProgramOutputDock")); },
-      [this](bool on) { setBottomTabVisibleByName(QStringLiteral("ProgramOutputDock"), QStringLiteral("Debug"), on); });
+      [this](bool on) { setBottomTabVisibleByName(QStringLiteral("ProgramOutputDock"), QStringLiteral("Build"), on); });
   registerToggle(
       2, QStringLiteral("actionPanelToggleFindInFiles"), tr("Find in Files"), "find_in_files",
       tr("Show or hide the workspace Find & Replace in Files tab"),
       [this]() { return isBottomTabCurrentlyShown(QStringLiteral("FindInFilesDock")); },
-      [this](bool on) { setBottomTabVisibleByName(QStringLiteral("FindInFilesDock"), QStringLiteral("Debug"), on); });
+      [this](bool on) { setBottomTabVisibleByName(QStringLiteral("FindInFilesDock"), QStringLiteral("Build"), on); });
   registerToggle(
       2, QStringLiteral("actionPanelToggleTerminal"), tr("Terminal"), "terminal",
       tr("Show or hide the interactive PTY shell Terminal tab"),
@@ -750,6 +756,14 @@ void MainWindow::setZenMode(bool enabled) {
     if (statusBar()) statusBar()->setVisible(false);
 
     m_zenModeActive = true;
+    const bool hideInlayInZen = gridlock::core::ConfigManager::instance().hideInlayHintsInZenMode();
+    if (m_editorTabManager) {
+      for (SourceCodeView* sv : m_editorTabManager->openViews()) {
+        if (sv && sv->editorViewport()) sv->editorViewport()->set_inlay_hints_zen_suppressed(hideInlayInZen);
+      }
+    } else if (SourceCodeView* sv = getSourceCodeView(); sv && sv->editorViewport()) {
+      sv->editorViewport()->set_inlay_hints_zen_suppressed(hideInlayInZen);
+    }
     if (m_zenModeAction) {
       const QSignalBlocker blocker(m_zenModeAction);
       m_zenModeAction->setChecked(true);
@@ -759,6 +773,13 @@ void MainWindow::setZenMode(bool enabled) {
     }
   } else {
     m_zenModeActive = false;
+    if (m_editorTabManager) {
+      for (SourceCodeView* sv : m_editorTabManager->openViews()) {
+        if (sv && sv->editorViewport()) sv->editorViewport()->set_inlay_hints_zen_suppressed(false);
+      }
+    } else if (SourceCodeView* sv = getSourceCodeView(); sv && sv->editorViewport()) {
+      sv->editorViewport()->set_inlay_hints_zen_suppressed(false);
+    }
 
     // 1. Restore pre-ZEN editor view mode (e.g. SplitSourceAsm, AsmCfgOnly, BinaryHex).
     setEditorViewMode(m_zenSavedEditorViewMode);

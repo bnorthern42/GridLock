@@ -5,6 +5,9 @@
  */
 
 #include "EditorGutter.hpp"
+#include "../../core/utils/ErrorLog.hpp"
+
+#include "QtAwesome.h"
 
 #include <QEvent>
 #include <QFont>
@@ -27,7 +30,15 @@ namespace {
 
 constexpr int kBreakpointLaneWidthPx = 20;
 constexpr int kMinRankLaneWidthPx = 28;
+constexpr int kFoldLaneWidthPx = 15;
 constexpr int kNumberPaddingPx = 12;
+
+fa::QtAwesome& gutterQtAwesome() {
+  static fa::QtAwesome s_qa;
+  static const bool s_ok = s_qa.initFontAwesome();
+  (void)s_ok;
+  return s_qa;
+}
 
 [[nodiscard]] int count_base10_digits(size_t value) noexcept {
   int digits = 1;
@@ -60,10 +71,12 @@ void EditorGutter::clear_owned_anchors() {
     for (const auto id : m_breakpointAnchors) (void)m_buffer->remove_anchor(id);
     for (const auto id : m_logpointAnchors) (void)m_buffer->remove_anchor(id);
     for (const auto& entry : m_rankEntries) (void)m_buffer->remove_anchor(entry.anchor_id);
+    for (const auto& bulb : m_codeActionBulbs) (void)m_buffer->remove_anchor(bulb.anchor_id);
   }
   m_breakpointAnchors.clear();
   m_logpointAnchors.clear();
   m_rankEntries.clear();
+  m_codeActionBulbs.clear();
 }
 
 void EditorGutter::attach_to(EditorViewport* viewport, core::editor::BufferEngine* buffer) {
@@ -218,14 +231,30 @@ void EditorGutter::set_rank_locations(std::vector<RankLocation> ranks) {
   m_rankEntries.clear();
 
   if (m_buffer != nullptr && m_buffer->line_count() > 0) {
-    m_rankEntries.reserve(ranks.size());
+    bool hasExplicitActive = false;
     for (const auto& r : ranks) {
+      if (r.is_active_rank) {
+        hasExplicitActive = true;
+        break;
+      }
+    }
+    bool unfoldedAny = false;
+    m_rankEntries.reserve(ranks.size());
+    for (size_t idx = 0; idx < ranks.size(); ++idx) {
+      const auto& r = ranks[idx];
       const size_t clamped_line = (std::min)(r.line, m_buffer->line_count() - 1);
+      if ((r.is_active_rank || (!hasExplicitActive && idx == 0)) &&
+          m_buffer->unfold_line(clamped_line)) {
+        unfoldedAny = true;
+      }
       const size_t start_byte = m_buffer->line_range(clamped_line).start_byte;
       const auto id = m_buffer->create_anchor(
           start_byte, core::editor::Gravity::Right, core::editor::AnchorCategory::RankPC,
           static_cast<uint64_t>(r.rank_id));
       m_rankEntries.push_back(TrackedRank{r.rank_id, r.is_active_rank, id});
+    }
+    if (unfoldedAny && m_viewport != nullptr) {
+      m_viewport->refresh_virtual_layout();
     }
   }
 
@@ -249,6 +278,32 @@ std::vector<RankLocation> EditorGutter::rank_locations() const {
   return out;
 }
 
+void EditorGutter::set_code_action_lines(std::vector<CodeActionBulbLine>) {
+  clear_code_action_lines();
+}
+
+void EditorGutter::clear_code_action_lines() {
+  if (m_buffer != nullptr) {
+    for (const auto& bulb : m_codeActionBulbs) {
+      (void)m_buffer->remove_anchor(bulb.anchor_id);
+    }
+  }
+  m_codeActionBulbs.clear();
+}
+
+bool EditorGutter::has_code_action_bulb(size_t, bool* is_preferred_out) const {
+  if (is_preferred_out != nullptr) *is_preferred_out = false;
+  return false;
+}
+
+std::vector<CodeActionBulbLine> EditorGutter::code_action_lines() const {
+  return {};
+}
+
+QPoint EditorGutter::lightbulb_click_point(size_t line) const {
+  return breakpoint_click_point(line);
+}
+
 QPoint EditorGutter::breakpoint_click_point(size_t line) const {
   const size_t vis_row = (m_viewport != nullptr)
                              ? m_viewport->buffer_line_to_visual_row(line)
@@ -256,6 +311,23 @@ QPoint EditorGutter::breakpoint_click_point(size_t line) const {
   const qreal y = top_padding_px() + (static_cast<qreal>(vis_row) + 0.5) * line_height_px() -
                   static_cast<qreal>(scroll_y_px());
   return QPoint(kBreakpointLaneWidthPx / 2, static_cast<int>(std::round(y)));
+}
+
+QPoint EditorGutter::fold_click_point(size_t line) const {
+  const size_t vis_row = (m_viewport != nullptr)
+                             ? m_viewport->buffer_line_to_visual_row(line)
+                             : ((m_buffer != nullptr) ? m_buffer->buffer_line_to_visual_row(line) : line);
+  const qreal y = top_padding_px() + (static_cast<qreal>(vis_row) + 0.5) * line_height_px() -
+                  static_cast<qreal>(scroll_y_px());
+  const int fold_w = (std::max)(kFoldLaneWidthPx, compute_fold_lane_width());
+  return QPoint((std::max)(4, width() - (fold_w / 2) - 2), static_cast<int>(std::round(y)));
+}
+
+void EditorGutter::refresh_folds() {
+  if (compute_gutter_width() != m_cachedWidth) {
+    sync_geometry_and_margins();
+  }
+  update();
 }
 
 QSize EditorGutter::sizeHint() const { return QSize(compute_gutter_width(), 100); }
@@ -305,8 +377,8 @@ void EditorGutter::paintEvent(QPaintEvent* event) {
     }
 
     struct RankGroup {
-      int lead_rank = 0;
       size_t count = 0;
+      int lead_rank = 0;
       bool any_active = false;
     };
     std::map<size_t, RankGroup> rank_groups;
@@ -322,8 +394,10 @@ void EditorGutter::paintEvent(QPaintEvent* event) {
     std::sort(active_lines.begin(), active_lines.end());
 
     const int rank_lane_w = compute_rank_lane_width();
+    const int fold_lane_w = compute_fold_lane_width();
     const qreal num_left = static_cast<qreal>(kBreakpointLaneWidthPx + rank_lane_w);
-    const qreal num_w = std::max<qreal>(8.0, static_cast<qreal>(width()) - num_left - 6.0);
+    const qreal num_w = std::max<qreal>(
+        8.0, static_cast<qreal>(width()) - num_left - static_cast<qreal>(fold_lane_w) - 6.0);
 
     const QFont pill_font = rank_pill_font();
     const qreal pill_h = std::min<qreal>(
@@ -331,6 +405,7 @@ void EditorGutter::paintEvent(QPaintEvent* event) {
         std::max<qreal>(12.0, std::ceil(QFontMetricsF(pill_font).height()) + 2.0));
 
     for (size_t ln = first_line; ln <= last_line; ++ln) {
+      if (m_buffer->is_line_hidden(ln)) continue;
       const size_t vis_row = m_buffer->buffer_line_to_visual_row(ln);
       const qreal y = top_pad + static_cast<qreal>(vis_row) * line_h - static_cast<qreal>(scroll_y);
       const bool is_active = std::binary_search(active_lines.begin(), active_lines.end(), ln);
@@ -388,6 +463,23 @@ void EditorGutter::paintEvent(QPaintEvent* event) {
       painter.setPen(is_active ? m_palette.active_line_fg : m_palette.line_number_fg);
       painter.drawText(QRectF(num_left, y, num_w, line_h), Qt::AlignRight | Qt::AlignVCenter,
                        QString::number(ln + 1));
+
+      if (fold_lane_w > 0 && m_buffer->fold_tree().has_fold_at(ln)) {
+        painter.save();
+        const bool collapsed = m_buffer->fold_tree().is_collapsed(ln);
+        const int glyph_px = std::clamp(static_cast<int>(std::round(line_h * 0.56)), 9, 12);
+        QFont fa_font = gutterQtAwesome().font(fa::fa_solid, glyph_px);
+        fa_font.setPixelSize(glyph_px);
+        painter.setFont(fa_font);
+        painter.setPen((collapsed || is_active) ? m_palette.fold_chevron_active_fg
+                                                : m_palette.fold_chevron_fg);
+        const char32_t chev_cp =
+            static_cast<char32_t>(collapsed ? fa::fa_chevron_right : fa::fa_chevron_down);
+        painter.drawText(QRectF(static_cast<qreal>(width() - fold_lane_w - 2), y,
+                                static_cast<qreal>(fold_lane_w), line_h),
+                         Qt::AlignCenter, QString::fromUcs4(&chev_cp, 1));
+        painter.restore();
+      }
     }
   }
 
@@ -396,14 +488,31 @@ void EditorGutter::paintEvent(QPaintEvent* event) {
 }
 
 void EditorGutter::mousePressEvent(QMouseEvent* event) {
-  if (m_buffer != nullptr && event->button() == Qt::LeftButton &&
-      event->position().x() <= static_cast<qreal>(kBreakpointLaneWidthPx + 2)) {
+  if (m_buffer != nullptr && event->button() == Qt::LeftButton) {
     const qreal doc_y =
         std::max<qreal>(0.0, event->position().y() + static_cast<qreal>(scroll_y_px()) - top_padding_px());
     const size_t vis_row = static_cast<size_t>(std::floor(doc_y / line_height_px()));
     bool is_virtual = false;
     const size_t line = m_buffer->visual_row_to_buffer_line(vis_row, &is_virtual);
     if (!is_virtual && line < m_buffer->line_count()) {
+      const int fold_w = compute_fold_lane_width();
+      if (fold_w > 0 &&
+          event->position().x() >= static_cast<qreal>(width() - fold_w - 3) &&
+          m_buffer->fold_tree().has_fold_at(line)) {
+        if (m_buffer->fold_tree().toggle_fold_at(line, false).has_value()) {
+          const size_t caret_ln =
+              m_buffer->offset_to_point(m_buffer->selections().primary().active_byte).line;
+          if (m_buffer->is_line_hidden(caret_ln)) {
+            const size_t hdr = m_buffer->fold_tree().visible_header_for_line(caret_ln);
+            m_buffer->set_cursor(m_buffer->line_range(hdr).start_byte);
+          }
+          if (m_viewport != nullptr) m_viewport->refresh_virtual_layout();
+          update();
+          emit foldToggled(line, m_buffer->fold_tree().is_collapsed(line));
+        }
+        event->accept();
+        return;
+      }
       (void)toggle_breakpoint(line);
       event->accept();
       return;
@@ -464,12 +573,23 @@ int EditorGutter::compute_rank_lane_width() const {
   return std::max(kMinRankLaneWidthPx, static_cast<int>(std::ceil(max_w)) + 10);
 }
 
+int EditorGutter::compute_lightbulb_lane_width() const noexcept {
+  return 0;
+}
+
+int EditorGutter::compute_fold_lane_width() const noexcept {
+  return (m_buffer != nullptr && !m_buffer->fold_tree().empty()) ? kFoldLaneWidthPx : 0;
+}
+
 int EditorGutter::compute_gutter_width() const {
   const size_t lines = (m_buffer != nullptr) ? std::max<size_t>(1, m_buffer->line_count()) : 1;
   const int digits = count_base10_digits(lines);
   const qreal digit_adv = std::max<qreal>(7.0, std::ceil(QFontMetricsF(font()).horizontalAdvance(QLatin1Char('9'))));
   const int rank_w = compute_rank_lane_width();
-  return kBreakpointLaneWidthPx + rank_w + digits * static_cast<int>(digit_adv) + kNumberPaddingPx;
+  const int bulb_w = compute_lightbulb_lane_width();
+  const int fold_w = compute_fold_lane_width();
+  return kBreakpointLaneWidthPx + rank_w + bulb_w + digits * static_cast<int>(digit_adv) +
+         fold_w + kNumberPaddingPx;
 }
 
 void EditorGutter::sync_geometry_and_margins() {

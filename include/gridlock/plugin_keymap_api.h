@@ -48,6 +48,8 @@ typedef GridLockStatus (GRIDLOCK_CALL *gridlock_command_fn_t)(
 typedef struct gridlock_command_desc_s {
   /// @brief Caller-filled `sizeof(gridlock_command_desc_t)`.
   uint32_t struct_size;
+  /// @brief Optional Font Awesome 7 / QtAwesome glyph codepoint (`0` = default host icon).
+  uint32_t fa_icon_code;
   /// @brief Globally unique namespaced command ID such as `"myplugin.analyze"` (required).
   const char* command_id_utf8;
   /// @brief Human-readable title displayed in menus and the Command Palette (required).
@@ -86,6 +88,8 @@ typedef struct gridlock_keymap_desc_s {
   bool silent;
   /// @brief Fires immediately on exact match without waiting for longer chord prefixes.
   bool nowait;
+  /// @brief Explicit tail alignment padding (`0`).
+  uint8_t _pad0[6];
 } gridlock_keymap_desc_t;
 
 /// @brief Host vtable for commands, modal/chorded keymaps, leader key, and Vim mode state.
@@ -94,6 +98,8 @@ typedef struct gridlock_keymap_desc_s {
 typedef struct gridlock_keymap_api_s {
   /// @brief Byte size of @ref gridlock_keymap_api_t populated by the host.
   uint32_t struct_size;
+  /// @brief Reserved bitmask (`0` in ABI v2.0); ensures 8-byte alignment for function pointers.
+  uint32_t reserved_flags;
   /// @brief Registers or replaces a plugin command described by `desc`.
   GridLockStatus (GRIDLOCK_CALL *register_command)(void* host_ctx,
                                                    const gridlock_command_desc_t* desc);
@@ -127,6 +133,17 @@ typedef struct gridlock_keymap_api_s {
   /// @brief Enables or disables modal Vim editing across open editor views.
   GridLockStatus (GRIDLOCK_CALL *set_vim_mode)(void* host_ctx,
                                                bool enabled);
+  /// @brief Registers a `WhatKeyPopup` group label (for example `"+Git"`) at `prefix_lhs_utf8`.
+  GridLockStatus (GRIDLOCK_CALL *register_chord_group)(void* host_ctx,
+                                                       int32_t mode,
+                                                       const char* prefix_lhs_utf8,
+                                                       const char* group_label_utf8);
+  /// @brief Binds a multi-stroke chord `lhs_utf8` directly to expanding snippet `snippet_prefix_utf8`.
+  GridLockStatus (GRIDLOCK_CALL *set_snippet_keymap)(void* host_ctx,
+                                                     int32_t mode,
+                                                     const char* lhs_utf8,
+                                                     const char* snippet_prefix_utf8,
+                                                     const char* desc_utf8);
   /// @brief Zero-initialized trailing reserved slots for ABI v2.x forward compatibility.
   void* _reserved[12];
 } gridlock_keymap_api_t;

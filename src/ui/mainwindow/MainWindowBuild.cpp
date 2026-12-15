@@ -189,6 +189,10 @@ void discoverWorkspaceTargets(const QString& rootDir, QStringList* outElfs, QStr
     static const QRegularExpression mainRe(QStringLiteral("\\bmain\\s*\\("));
     static const QRegularExpression fortranProgRe(QStringLiteral("^\\s*program\\s+[A-Za-z_][A-Za-z0-9_]*"),
                                                   QRegularExpression::CaseInsensitiveOption | QRegularExpression::MultilineOption);
+    const QString cleanRoot = QDir::cleanPath(rootDir);
+    if (cleanRoot == QDir::cleanPath(QDir::tempPath()) || cleanRoot == QStringLiteral("/tmp")) {
+        return;
+    }
     QList<std::pair<QString, int>> queue = {{rootDir, 0}};
     for (const QString& sub : {QStringLiteral("build_meson"), QStringLiteral("build_cmake"), QStringLiteral("builddir"), QStringLiteral("build"), QStringLiteral("bin"), QStringLiteral("src")})
         if (const QString cand = QDir(rootDir).filePath(sub); QDir(cand).exists()) queue.append({cand, 1});

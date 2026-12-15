@@ -458,9 +458,10 @@ class GdbRankCoordinator : public IBackendCoordinator {
   }
 
   struct PendingBreakpoint {
-    QString file; int line = 0; QString condition; int rankFilter = -1; int ignoreCount = 0;
-    QString logMessage; bool enabled = true; bool temporary = false; QStringList commands;
-    QSet<int> remainingRanks; QString symbol; bool pending = true;
+    QString file; QString condition; QString logMessage; QStringList commands;
+    QSet<int> remainingRanks; QString symbol;
+    int line = 0; int rankFilter = -1; int ignoreCount = 0;
+    bool enabled = true; bool temporary = false; bool pending = true;
   };
   struct RankProcess {
     int id = 0; std::unique_ptr<QProcess> process; int fifoInFd = -1, fifoOutFd = -1;
@@ -476,7 +477,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
     QString expression; WatchpointAccessMode mode = WatchpointAccessMode::Write; int rankFilter = -1;
   };
   struct PendingVarChildQuery {
-    int rankId = 0; QString parentExpression, rootVarObj; int inFlightLists = 0; QVariantList resolved;
+    QString parentExpression, rootVarObj; QVariantList resolved; int rankId = 0; int inFlightLists = 0;
   };
   struct PendingCatchpointInstall {
     int token = 0; int handleId = 0; bool resolvedFromCreated = false; bool cancelled = false;
@@ -738,7 +739,6 @@ class GdbRankCoordinator : public IBackendCoordinator {
   std::unique_ptr<QProcess> m_mpirunProcess;
   QTimer* m_workerWatchdog = nullptr;
   QTimer* m_siblingFinalizeProbeTimer = nullptr;
-  int m_pendingSiblingProbeRank = -1;
   std::vector<std::unique_ptr<RankProcess>> m_processes;
   std::vector<PendingBreakpoint> m_pendingBreakpoints;
   QHash<uint64_t, int> m_pendingAddressBreakpoints;
@@ -761,8 +761,9 @@ class GdbRankCoordinator : public IBackendCoordinator {
   QSet<int> m_pendingPluginEvals;
   QHash<int, QString> m_pendingPluginTypeVars;
   QHash<int, QString> m_evalTokenExprs;
-  int m_evalSeq = 0;
   uint64_t m_sessionGeneration = 0;
+  int m_pendingSiblingProbeRank = -1;
+  int m_evalSeq = 0;
   int allocateWatchCreateToken(const QString& varName) {
     if (m_nextWatchCreateToken >= 399999) m_nextWatchCreateToken = 300000;
     const int tok = m_nextWatchCreateToken++;

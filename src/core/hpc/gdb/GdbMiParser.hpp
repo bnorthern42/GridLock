@@ -286,8 +286,6 @@ inline bool shouldAutoContinueStop(const QString& reason,
 
 /// @brief Parsed frame metadata and pause versus disassembly routing decision for a GDB/MI `*stopped` or `^connected` record.
 struct StopFrameEvaluation {
-  /// @brief True when a balanced `frame={...}` tuple was extracted.
-  bool hasFrameTuple = false;
   /// @brief MI `reason="..."` stop classification.
   QString reason;
   /// @brief Resolved `fullname` path (empty when missing or `"??"`).
@@ -300,14 +298,16 @@ struct StopFrameEvaluation {
   QString addr;
   /// @brief Target architecture token reported by GDB/MI (`arch="..."`).
   QString arch;
+  /// @brief Parsed numeric program counter (`0` when `hasPc` is false).
+  uint64_t pc = 0;
   /// @brief 1-based source line (`-1` when unavailable).
   int line = -1;
   /// @brief 1-based debugger thread ID (`-1` when absent).
   int threadId = -1;
   /// @brief GPU/SIMD lane ID when reported (`-1` when absent).
   int laneId = -1;
-  /// @brief Parsed numeric program counter (`0` when `hasPc` is false).
-  uint64_t pc = 0;
+  /// @brief True when a balanced `frame={...}` tuple was extracted.
+  bool hasFrameTuple = false;
   /// @brief True when `addr` parsed as a valid hexadecimal value.
   bool hasPc = false;
   /// @brief True when `resolvedFile` is empty or `"??"`.

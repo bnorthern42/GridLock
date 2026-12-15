@@ -35,16 +35,10 @@ struct VariableNode {
     QString rawValue;
     /// @brief Internal GDB/MI variable object identifier (for example `"var_1_data"`).
     QString varobjName;
-    /// @brief Number of child fields reported by the backend debugger or visualizer.
-    int numChildren = 0;
-    /// @brief Original backend child count preserved across visualizer toggles.
-    int rawNumChildren = 0;
-    /// @brief True once child nodes have been lazily fetched and populated.
-    bool childrenLoaded = false;
-    /// @brief True when a plugin type visualizer currently owns `value` and synthetic `children`.
-    bool hasVisualizerOverride = false;
-    /// @brief Positive LLDB-DAP `variablesReference` handle for structured expansion.
-    int variablesReference = 0;
+    /// @brief Optional explicit watch expression override (for example `"$rax"` or `"*(uint64_t*)0x404000"`).
+    QString watchExpression;
+    /// @brief OpenMP data-sharing tag (`"shared"`, `"private"`, `"firstprivate"`, `"threadprivate"`, or empty).
+    QString ompSharingTag;
     /// @brief Owned child @ref VariableNode instances for structs, classes, arrays, or synthetic groups.
     std::vector<std::unique_ptr<VariableNode>> children;
     /// @brief Non-owning pointer to the enclosing parent node (null for the root).
@@ -53,10 +47,16 @@ struct VariableNode {
     uintptr_t memoryBaseAddress = 0;
     /// @brief Known allocation byte capacity associated with `memoryBaseAddress`.
     size_t memoryAllocatedBytes = 0;
-    /// @brief Optional explicit watch expression override (for example `"$rax"` or `"*(uint64_t*)0x404000"`).
-    QString watchExpression;
-    /// @brief OpenMP data-sharing tag (`"shared"`, `"private"`, `"firstprivate"`, `"threadprivate"`, or empty).
-    QString ompSharingTag;
+    /// @brief Number of child fields reported by the backend debugger or visualizer.
+    int numChildren = 0;
+    /// @brief Original backend child count preserved across visualizer toggles.
+    int rawNumChildren = 0;
+    /// @brief Positive LLDB-DAP `variablesReference` handle for structured expansion.
+    int variablesReference = 0;
+    /// @brief True once child nodes have been lazily fetched and populated.
+    bool childrenLoaded = false;
+    /// @brief True when a plugin type visualizer currently owns `value` and synthetic `children`.
+    bool hasVisualizerOverride = false;
     /// @brief True when this node belongs to a synthetic inspection group such as `[Registers & ELF Symbols]`.
     bool isSynthetic = false;
 
@@ -68,9 +68,9 @@ struct VariableNode {
           type(t),
           value(v),
           varobjName(vName),
+          parent(p),
           numChildren(nChildren),
-          variablesReference(varRef),
-          parent(p) {}
+          variablesReference(varRef) {}
 
     VariableNode(const VariableNode&) = delete;
     VariableNode& operator=(const VariableNode&) = delete;

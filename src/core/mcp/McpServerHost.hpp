@@ -124,12 +124,12 @@ class McpServerHost : public QObject {
   QByteArray m_stdioBuffer;
   QByteArray m_pendingStdioBytes;
   StdioWriteCallback m_stdioWriter;
+  QPointer<QEventLoop> m_activeStdioLoop;
+  quint64 m_nextSessionSeq = 1;
+  int m_stdioWakeupWriteFd = -1;
   bool m_useContentLengthReply = false;
   bool m_dispatchingStdio = false;
   bool m_pendingStdioEof = false;
-  QPointer<QEventLoop> m_activeStdioLoop;
-  int m_stdioWakeupWriteFd = -1;
-  quint64 m_nextSessionSeq = 1;
 };
 
 }  // namespace gridlock::core::mcp

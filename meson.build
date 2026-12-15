@@ -1,5 +1,5 @@
 project('GridLock', 'cpp', 'c',
-  version : '0.16.0',
+  version : '0.17.0',
   meson_version : '>= 1.3.0',
   default_options : ['warning_level=3', 'cpp_std=c++23'],
   subproject_dir : 'external')
@@ -172,6 +172,19 @@ subdir('plugins/examples')
 # Include directories
 inc = include_directories('src', 'include')
 
+# Vendored Kitpp logging & systems utilities
+kitpp_lib = static_library('kitpp',
+  ['third_party/kitpp/src/kitpp.cpp'],
+  include_directories : include_directories('third_party/kitpp/include'),
+  override_options : ['warning_level=0'],
+  cpp_args : ['-w'],
+)
+
+kitpp_dep = declare_dependency(
+  link_with : kitpp_lib,
+  include_directories : include_directories('third_party/kitpp/include', is_system: true),
+)
+
 # Optional lightweight PMPI shared-memory queue/request sidecar (`libgridlock_pmpi.so`)
 c_compiler = meson.get_compiler('c')
 mpi_c_dep = dependency('mpi', language: 'c', required: false)
@@ -213,11 +226,15 @@ editor_core_src_files = [
   'src/core/editor/SelectionSet.cpp',
   'src/core/editor/AnchorStore.cpp',
   'src/core/editor/EditHistory.cpp',
+  'src/core/editor/FoldRangeEngine.cpp',
+  'src/core/editor/FoldTree.cpp',
   'src/core/editor/BufferEngine.cpp',
   'src/core/editor/AstOutline.cpp',
   'src/core/editor/StickyScopeResolver.cpp',
   'src/core/editor/VimMotionEngine.cpp',
   'src/core/editor/VimTextObjectResolver.cpp',
+  'src/core/editor/SnippetEngine.cpp',
+  'src/core/editor/CursorJumpHistory.cpp',
 ]
 
 gridlock_editor_core_lib = static_library('gridlock_editor_core',
@@ -241,6 +258,11 @@ test('test_editor_core', test_editor_core)
 # 1. Core library: configuration, sessions, shortcuts, docsets, themes, CLI, ELF, LSP
 core_src_files = [
   'src/core/Version.cpp',
+  'src/core/editor/SnippetRegistry.cpp',
+  'src/core/editor/SnippetPackImporter.cpp',
+  'src/core/editor/SnippetPackTreeFetcher.cpp',
+  'src/core/input/KeyChordTrie.cpp',
+  'src/core/git/GitGutterWorker.cpp',
   'src/core/managers/ConfigManager.cpp',
   'src/core/managers/ConfigManagerToml.cpp',
   'src/core/managers/ConfigManagerWorkspace.cpp',
@@ -263,14 +285,26 @@ core_src_files = [
   'src/core/utils/WorkspaceGitBranchProbe.cpp',
   'src/core/utils/WorkspaceReplaceEngine.cpp',
   'src/core/lsp/ClangdLspClient.cpp',
+  'src/core/lsp/ClangdLspRequests.cpp',
+  'src/core/lsp/ClangdLspCodeActions.cpp',
+  'src/core/lsp/ClangdLspSemanticTokens.cpp',
   'src/core/lsp/FortlsLspClient.cpp',
+  'src/core/lsp/FortlsLspCodeActions.cpp',
   'src/core/lsp/ClangdLspNavigation.cpp',
+  'src/core/lsp/LspInlayHintTypes.cpp',
+  'src/core/lsp/LspHierarchyTypes.cpp',
+  'src/core/lsp/LspSemanticTokenTypes.cpp',
+  'src/core/lsp/LspSignatureHelpTypes.cpp',
+  'src/core/lsp/WorkspaceEditApplier.cpp',
+  'src/core/lsp/WorkspaceEditParser.cpp',
   'src/core/project/BuildProfileManager.cpp',
   'src/core/project/ProjectScaffolder.cpp',
   'src/core/project/ProjectScaffolderTemplates.cpp',
 ]
 
 core_moc_headers = [
+  'src/core/editor/SnippetRegistry.hpp',
+  'src/core/editor/SnippetPackImporter.hpp',
   'src/core/managers/ShortcutManager.hpp',
   'src/core/managers/DocsetManager.hpp',
   'src/core/managers/SessionManager.hpp',
@@ -288,13 +322,13 @@ gridlock_core_lib = static_library('gridlock_core',
   core_src_files,
   core_moc_files,
   include_directories : inc,
-  dependencies : [gridlock_editor_core_dep] + qt6_app_deps + [tomlplusplus_dep] + capstone_deps + libdw_deps,
+  dependencies : [gridlock_editor_core_dep, kitpp_dep] + qt6_app_deps + [tomlplusplus_dep] + capstone_deps + libdw_deps,
 )
 
 gridlock_core_dep = declare_dependency(
   link_with : gridlock_core_lib,
   include_directories : inc,
-  dependencies : [gridlock_editor_core_dep] + qt6_app_deps + [tomlplusplus_dep] + capstone_deps + libdw_deps,
+  dependencies : [gridlock_editor_core_dep, kitpp_dep] + qt6_app_deps + [tomlplusplus_dep] + capstone_deps + libdw_deps,
 )
 
 # 2. HPC library: GDB/MI, LLDB-DAP, Slurm, /proc scanner, memory readers, deadlock, commands, variable model
@@ -314,6 +348,7 @@ hpc_src_files = [
   'src/core/hpc/analysis/DeadlockAnalyzer.cpp',
   'src/core/hpc/analysis/MpiCollectiveAnalyzer.cpp',
   'src/core/hpc/analysis/MpiQueueAnalyzer.cpp',
+  'src/core/hpc/analysis/MpiCollectiveMatcher.cpp',
   'src/core/hpc/analysis/RegisterCatalog.cpp',
   'src/core/hpc/analysis/FortranArrayDescriptorResolver.cpp',
   'src/core/hpc/topology/HardwareTopologyProbe.cpp',
@@ -353,11 +388,14 @@ hpc_src_files = [
   'src/core/execution_control/TimepointTracker.cpp',
   'src/core/models/AssemblyVariableProvider.cpp',
   'src/core/models/VariableTreeModel.cpp',
+  'src/core/models/VariableTreeFormatting.cpp',
   'src/core/models/VariableTreeModelOmp.cpp',
   'src/cli/BatchReportExporter.cpp',
   'src/cli/BatchRunner.cpp',
+  'src/cli/BatchRunnerExecution.cpp',
   'src/core/mcp/McpPluginBridge.cpp',
   'src/core/mcp/McpToolRegistry.cpp',
+  'src/core/mcp/McpBuiltinToolSchemas.cpp',
   'src/core/mcp/McpServerHost.cpp',
 ]
 
@@ -414,6 +452,7 @@ plugins_src_files = [
   'src/core/plugins/PluginVerifier.cpp',
   'src/core/plugins/loader/PluginManifestParser.cpp',
   'src/core/plugins/loader/PluginManager.cpp',
+  'src/core/plugins/loader/PluginDiscovery.cpp',
   'src/core/plugins/core_api/CoreApiSubSystem.cpp',
   'src/core/plugins/buffers/BufferExtensionStoreOps.cpp',
   'src/core/plugins/buffers/BufferExtensionStore.cpp',
@@ -475,10 +514,36 @@ editor_ui_moc_files = qt6.compile_moc(
   dependencies : qt6_app_deps,
 )
 
+qtawesome_moc_files = qt6.compile_moc(
+  headers : ['third_party/QtAwesome/QtAwesome.h', 'third_party/QtAwesome/QtAwesomeAnim.h'],
+  dependencies : qt6_app_deps,
+)
+
+qtawesome_res_files = qt6.compile_resources(
+  sources : ['third_party/QtAwesome/QtAwesomeFree.qrc'],
+)
+
+qtawesome_lib = static_library('qtawesome',
+  ['third_party/QtAwesome/QtAwesome.cpp', 'third_party/QtAwesome/QtAwesomeAnim.cpp'],
+  qtawesome_moc_files,
+  qtawesome_res_files,
+  include_directories : include_directories('third_party/QtAwesome'),
+  dependencies : qt6_app_deps,
+  override_options : ['warning_level=0'],
+  cpp_args : ['-w'],
+)
+
+qtawesome_dep = declare_dependency(
+  link_with : qtawesome_lib,
+  include_directories : include_directories('third_party/QtAwesome'),
+)
+
 gridlock_editor_ui_lib = static_library('gridlock_editor_ui',
   [
     'src/ui/editor/TextLayoutCache.cpp',
     'src/ui/editor/EditorViewport.cpp',
+    'src/ui/editor/EditorViewportInlayHints.cpp',
+    'src/ui/editor/EditorViewportSemanticTokens.cpp',
     'src/ui/editor/EditorController.cpp',
     'src/ui/editor/EditorGutter.cpp',
     'src/ui/editor/VimRegisterBank.cpp',
@@ -488,13 +553,13 @@ gridlock_editor_ui_lib = static_library('gridlock_editor_ui',
   ],
   editor_ui_moc_files,
   include_directories : inc,
-  dependencies : [gridlock_editor_core_dep] + qt6_app_deps,
+  dependencies : [gridlock_editor_core_dep, qtawesome_dep, kitpp_dep] + qt6_app_deps,
 )
 
 gridlock_editor_ui_dep = declare_dependency(
   link_with : gridlock_editor_ui_lib,
   include_directories : inc,
-  dependencies : [gridlock_editor_core_dep] + qt6_app_deps,
+  dependencies : [gridlock_editor_core_dep, qtawesome_dep, kitpp_dep] + qt6_app_deps,
 )
 
 # 3c. Editor Services library: asynchronous TreeSitterService + lexical fallback (`src/services/editor/`)
@@ -504,7 +569,7 @@ editor_services_moc_files = qt6.compile_moc(
 )
 
 gridlock_editor_services_lib = static_library('gridlock_editor_services',
-  ['src/services/editor/TreeSitterService.cpp', 'src/services/editor/InlineRankLensService.cpp', 'src/services/editor/MappedFileLoader.cpp'],
+  ['src/services/editor/TreeSitterService.cpp', 'src/services/editor/InlineRankLensService.cpp', 'src/services/editor/MappedFileLoader.cpp', 'src/services/editor/CodeFormatterService.cpp', 'src/services/editor/HeaderSourceSwitcher.cpp'],
   editor_services_moc_files,
   include_directories : inc,
   dependencies : [gridlock_editor_ui_dep] + treesitter_deps,
@@ -518,11 +583,11 @@ gridlock_editor_services_dep = declare_dependency(
 
 # 4. UI library: MainWindow shell, views, docks, dialogs, widgets, Spack console widget
 ui_src_files = [
-  'src/ui/mainwindow/MainWindow.cpp', 'src/ui/mainwindow/MainWindowLifecycle.cpp', 'src/ui/mainwindow/MainWindowWorkspace.cpp',
+  'src/ui/mainwindow/MainWindow.cpp', 'src/ui/mainwindow/MainWindowActions.cpp', 'src/ui/mainwindow/MainWindowLifecycle.cpp', 'src/ui/mainwindow/MainWindowSessionRestore.cpp', 'src/ui/mainwindow/MainWindowWorkspace.cpp',
   'src/ui/mainwindow/MainWindowLazyViews.cpp',
   'src/ui/mainwindow/MainWindowToolbar.cpp', 'src/ui/mainwindow/MainWindowToolbarLayout.cpp',
   'src/ui/mainwindow/MainWindowNavigation.cpp', 'src/ui/mainwindow/MainWindowBinaryNav.cpp',
-  'src/ui/mainwindow/MainWindowCohesion.cpp', 'src/ui/mainwindow/MainWindowPerspectives.cpp',
+  'src/ui/mainwindow/MainWindowCohesion.cpp', 'src/ui/mainwindow/MainWindowPerspectives.cpp', 'src/ui/mainwindow/MainWindowPerspectiveLayout.cpp',
   'src/ui/mainwindow/MainWindowDocCapture.cpp',
   'src/ui/mainwindow/MainWindowDocks.cpp', 'src/ui/mainwindow/MainWindowDockHeaders.cpp', 'src/ui/mainwindow/MainWindowDocksPanelsMenu.cpp', 'src/ui/mainwindow/MainWindowDebugger.cpp',
   'src/ui/utils/DockPanelIcons.cpp',
@@ -530,7 +595,7 @@ ui_src_files = [
   'src/ui/mainwindow/MainWindowExecution.cpp', 'src/ui/mainwindow/MainWindowLaunch.cpp', 'src/ui/mainwindow/MainWindowInspection.cpp',
   'src/ui/mainwindow/MainWindowBuild.cpp', 'src/ui/mainwindow/MainWindowPlugins.cpp', 'src/ui/mainwindow/MainWindowPluginSurfaces.cpp',
   'src/ui/views/mpi/ServerRackView.cpp',
-  'src/ui/views/mpi/MpiCartesianGridWidget.cpp', 'src/ui/views/editor/SourceCodeView.cpp', 'src/ui/views/editor/EventPointVisuals.cpp', 'src/ui/views/editor/SourceCodeViewGutter.cpp', 'src/ui/views/editor/SourceCodeViewOverlays.cpp', 'src/ui/views/editor/SourceCodeViewInteraction.cpp', 'src/ui/views/editor/SourceCodeEditingHelpers.cpp', 'src/ui/views/editor/EditorBreadcrumbBar.cpp',
+  'src/ui/views/mpi/MpiCartesianGridWidget.cpp', 'src/ui/views/editor/SourceCodeView.cpp', 'src/ui/views/editor/SourceCodeViewCodeActions.cpp', 'src/ui/views/editor/LspCodeActionPopup.cpp', 'src/ui/views/editor/LspDiagnosticHoverCard.cpp', 'src/ui/views/editor/LspSignaturePopup.cpp', 'src/ui/views/editor/GitGutterPopovers.cpp', 'src/ui/views/editor/SourceCodeViewGitMenu.cpp', 'src/ui/views/editor/SnippetHoverCard.cpp', 'src/ui/views/editor/SnippetSyntaxHighlighter.cpp', 'src/ui/widgets/WhatKeyPopup.cpp', 'src/ui/input/KeyChordDispatcher.cpp', 'src/ui/views/editor/EventPointVisuals.cpp', 'src/ui/views/editor/SourceCodeViewGutter.cpp', 'src/ui/views/editor/SourceCodeViewOverlays.cpp', 'src/ui/views/editor/SourceCodeViewInteraction.cpp', 'src/ui/views/editor/SourceCodeViewHover.cpp', 'src/ui/views/editor/SourceCodeEditingHelpers.cpp', 'src/ui/views/editor/EditorBreadcrumbBar.cpp',
   'src/ui/views/editor/CsvTablePreviewWidget.cpp',
   'src/ui/dialogs/plotter/ArrayPlotCanvas.cpp', 'src/ui/dialogs/plotter/ArrayPlotCanvasInput.cpp', 'src/ui/dialogs/plotter/ArrayPlotDialog.cpp',
   'src/ui/dialogs/plotter/ArrayPlotExport.cpp', 'src/ui/dialogs/plotter/TensorSliceTableModel.cpp',
@@ -560,8 +625,8 @@ ui_src_files = [
   'src/ui/widgets/OpenMpInspectorWidget.cpp',
   'src/ui/widgets/openmp/OpenMpInspectorTabs.cpp',
   'src/ui/widgets/openmp/OpenMpTaskWidget.cpp',
-  'src/ui/docks/BuildDiagnosticsDockWidget.cpp', 'src/ui/docks/BreakpointsDockWidget.cpp', 'src/ui/docks/ExecutionControlDock.cpp', 'src/ui/docks/ExecutionControlDockPages.cpp', 'src/ui/docks/ExecutionControlDockMenus.cpp', 'src/ui/docks/FindInFilesDockWidget.cpp', 'src/ui/docks/TerminalDockWidget.cpp', 'src/ui/docks/TerminalSessionContainer.cpp', 'src/ui/docks/CallStackDockWidget.cpp',
-  'src/ui/docks/PluginReportDockWidget.cpp', 'src/ui/docks/SymbolsDockWidget.cpp', 'src/ui/docks/VariablesDockWidget.cpp',
+  'src/ui/docks/BuildDiagnosticsDockWidget.cpp', 'src/ui/views/CodeDiagnosticsPanel.cpp', 'src/ui/docks/BreakpointsDockWidget.cpp', 'src/ui/docks/ExecutionControlDock.cpp', 'src/ui/docks/ExecutionControlDockPages.cpp', 'src/ui/docks/ExecutionControlDockMenus.cpp', 'src/ui/docks/FindInFilesDockWidget.cpp', 'src/ui/docks/TerminalDockWidget.cpp', 'src/ui/docks/TerminalThemeBridge.cpp', 'src/ui/docks/TerminalSessionContainer.cpp', 'src/ui/docks/CallStackDockWidget.cpp',
+  'src/ui/docks/PluginReportDockWidget.cpp', 'src/ui/docks/HierarchyExplorerWidget.cpp', 'src/ui/docks/SymbolsDockWidget.cpp', 'src/ui/docks/VariablesDockWidget.cpp',
   'src/ui/widgets/console/GdbConsoleWidget.cpp',
   'src/ui/views/memory/MemView.cpp', 'src/ui/views/memory/MemViewRender.cpp',
   'src/ui/views/memory/MemoryProfilerWidget.cpp', 'src/ui/views/memory/MemoryProfilerChart.cpp', 'src/ui/views/memory/RegisterView.cpp', 'src/ui/views/memory/RegisterViewSimdTree.cpp',
@@ -573,6 +638,8 @@ ui_src_files = [
   'src/ui/dialogs/preferences/ToolbarSettingsPage.cpp',
   'src/ui/dialogs/preferences/DocksPanelsSettingsPage.cpp',
   'src/ui/dialogs/preferences/PluginSettingsPage.cpp',
+  'src/ui/dialogs/preferences/SnippetSettingsPage.cpp',
+  'src/ui/dialogs/preferences/SnippetSettingsImportTab.cpp',
   'src/core/managers/ThemeManager.cpp', 'src/core/managers/ThemePalettes.cpp',
   'src/core/plugins/ui_surfaces/PluginCanvasWidget.cpp',
   'src/ui/dialogs/tutorial/TutorialDialog.cpp',
@@ -582,7 +649,7 @@ ui_src_files = [
 
 ui_moc_headers = [
   'src/ui/mainwindow/MainWindow.hpp', 'src/ui/views/mpi/ServerRackView.hpp', 'src/ui/views/mpi/MpiCartesianGridWidget.hpp',
-  'src/ui/views/editor/SourceCodeView.hpp',
+  'src/ui/views/editor/SourceCodeView.hpp', 'src/ui/views/editor/LspCodeActionPopup.hpp', 'src/ui/views/editor/LspDiagnosticHoverCard.hpp', 'src/ui/views/editor/LspSignaturePopup.hpp', 'src/ui/views/editor/GitGutterPopovers.hpp', 'src/ui/views/editor/SnippetHoverCard.hpp', 'src/ui/views/editor/SnippetSyntaxHighlighter.hpp', 'src/ui/widgets/WhatKeyPopup.hpp', 'src/ui/input/KeyChordDispatcher.hpp',
   'src/ui/views/editor/CsvTablePreviewWidget.hpp', 'src/ui/views/editor/EditorBreadcrumbBar.hpp',
   'src/ui/dialogs/plotter/ArrayPlotCanvas.hpp', 'src/ui/dialogs/plotter/ArrayPlotDialog.hpp', 'src/ui/dialogs/plotter/TensorSliceTableModel.hpp',
   'src/ui/dialogs/graph/PointerGraphDialog.hpp', 'src/ui/dialogs/graph/PointerGraphNodeItem.hpp', 'src/ui/dialogs/calculator/ProgrammerCalculatorDialog.hpp',
@@ -599,8 +666,8 @@ ui_moc_headers = [
   'src/ui/widgets/ExpressionEvaluatorWidget.hpp', 'src/ui/widgets/explorer/InlineFindBar.hpp',
   'src/ui/views/disassembly/DisassemblyView.hpp', 'src/ui/widgets/ReferenceManualWidget.hpp',
   'src/ui/widgets/mpi/DifferentialGrid.hpp', 'src/ui/widgets/mpi/MpiNetworkLogWidget.hpp',
-  'src/ui/docks/BuildDiagnosticsDockWidget.hpp', 'src/ui/docks/BreakpointsDockWidget.hpp', 'src/ui/docks/ExecutionControlDock.hpp', 'src/ui/docks/FindInFilesDockWidget.hpp', 'src/ui/docks/TerminalDockWidget.hpp', 'src/ui/docks/TerminalSessionContainer.hpp', 'src/ui/docks/CallStackDockWidget.hpp',
-  'src/ui/docks/PluginReportDockWidget.hpp', 'src/ui/docks/SymbolsDockWidget.hpp', 'src/ui/docks/VariablesDockWidget.hpp',
+  'src/ui/docks/BuildDiagnosticsDockWidget.hpp', 'src/ui/views/CodeDiagnosticsPanel.hpp', 'src/ui/docks/BreakpointsDockWidget.hpp', 'src/ui/docks/ExecutionControlDock.hpp', 'src/ui/docks/FindInFilesDockWidget.hpp', 'src/ui/docks/TerminalDockWidget.hpp', 'src/ui/docks/TerminalSessionContainer.hpp', 'src/ui/docks/CallStackDockWidget.hpp',
+  'src/ui/docks/PluginReportDockWidget.hpp', 'src/ui/docks/HierarchyExplorerWidget.hpp', 'src/ui/docks/SymbolsDockWidget.hpp', 'src/ui/docks/VariablesDockWidget.hpp',
   'src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp', 'src/ui/widgets/mpi/CollectiveAlignmentWidget.hpp', 'src/ui/widgets/mpi/MpiMessageQueueWidget.hpp', 'src/ui/widgets/mpi/MpiRmaAuditWidget.hpp', 'src/ui/widgets/OpenMpInspectorWidget.hpp', 'src/ui/widgets/openmp/OpenMpTaskWidget.hpp', 'src/ui/widgets/DocksAndPanelsGridWidget.hpp', 'src/ui/widgets/console/GdbConsoleWidget.hpp',
   'src/ui/views/memory/MemView.hpp', 'src/ui/views/memory/MemoryProfilerWidget.hpp', 'src/ui/views/memory/RegisterView.hpp',
   'src/ui/dialogs/preferences/PreferencesDialog.hpp', 'src/ui/dialogs/preferences/AppearanceSettingsPage.hpp',
@@ -609,6 +676,7 @@ ui_moc_headers = [
   'src/ui/dialogs/preferences/TerminalDocsetsPages.hpp', 'src/ui/dialogs/preferences/ToolbarSettingsPage.hpp',
   'src/ui/dialogs/preferences/DocksPanelsSettingsPage.hpp',
   'src/ui/dialogs/preferences/PluginSettingsPage.hpp',
+  'src/ui/dialogs/preferences/SnippetSettingsPage.hpp',
   'src/ui/widgets/explorer/SpackManager.hpp',
   'src/core/managers/ThemeManager.hpp',
   'src/core/plugins/ui_surfaces/PluginCanvasWidget.hpp',
@@ -626,13 +694,13 @@ gridlock_ui_lib = static_library('gridlock_ui',
   ui_src_files,
   ui_moc_files,
   include_directories : inc,
-  dependencies : [gridlock_editor_services_dep, gridlock_editor_ui_dep, gridlock_plugins_dep, acss_dep] + qtermwidget_deps,
+  dependencies : [gridlock_editor_services_dep, gridlock_editor_ui_dep, gridlock_plugins_dep, acss_dep, qtawesome_dep] + qtermwidget_deps,
 )
 
 gridlock_ui_dep = declare_dependency(
   link_with : gridlock_ui_lib,
   include_directories : inc,
-  dependencies : [gridlock_editor_services_dep, gridlock_editor_ui_dep, gridlock_plugins_dep, acss_dep] + qtermwidget_deps,
+  dependencies : [gridlock_editor_services_dep, gridlock_editor_ui_dep, gridlock_plugins_dep, acss_dep, qtawesome_dep] + qtermwidget_deps,
 )
 
 # Application entry point & resources
@@ -734,9 +802,11 @@ test_bad_abi_plugin = shared_module('test_bad_abi_plugin',
 gridlock_ui_tests = executable('gridlock_ui_tests',
   [
     'tests/ui/test_ui_main.cpp',
-    'tests/ui/test_ui.cpp', 'tests/ui/test_ui_aux.cpp', 'tests/ui/test_ui_workflows.cpp', 'tests/ui/test_ui_plugins.cpp',
-    'tests/ui/test_ui_cohesion.cpp', 'tests/ui/test_ui_lazy_startup.cpp', 'tests/ui/test_ui_capture.cpp',
-    'tests/ui/test_ui_debugger.cpp', 'tests/ui/test_ui_viz_and_ux.cpp',
+    'tests/ui/test_ui.cpp', 'tests/ui/test_ui_aux.cpp', 'tests/ui/test_ui_aux_ext.cpp',
+    'tests/ui/test_ui_workflows.cpp', 'tests/ui/test_ui_plugins.cpp',
+    'tests/ui/test_ui_cohesion.cpp', 'tests/ui/test_ui_cohesion_ext.cpp',
+    'tests/ui/test_ui_lazy_startup.cpp', 'tests/ui/test_ui_capture.cpp',
+    'tests/ui/test_ui_debugger.cpp', 'tests/ui/test_ui_viz_and_ux.cpp', 'tests/ui/test_ui_viz_and_ux_ext.cpp',
     'tests/ui/test_ui_splits.cpp', 'tests/ui/test_ui_docks_dialogs.cpp', 'tests/ui/test_ui_showcase.cpp',
     'tests/ui/test_ui_terminal_tabs.cpp',
     'tests/ui/test_ui_launch_configs.cpp', 'tests/ui/test_ui_build_diagnostics.cpp',
@@ -1003,13 +1073,38 @@ test('project_scaffolder_tests', gridlock_project_scaffolder_tests, env: ['QT_QP
 
 gridlock_code_folding_tests = executable('gridlock_code_folding_tests', ['tests/core/test_code_folding.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_code_folding.cpp', dependencies : qt6_dep),
-  dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
-test('code_folding_tests', gridlock_code_folding_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+  dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
+test('gridlock_code_folding_tests', gridlock_code_folding_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_workspace_replace_tests = executable('gridlock_workspace_replace_tests', ['tests/core/test_workspace_replace.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_workspace_replace.cpp', dependencies : qt6_dep),
   dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
 test('workspace_replace_tests', gridlock_workspace_replace_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_lsp_code_actions_tests = executable('gridlock_lsp_code_actions_tests', ['tests/core/test_lsp_code_actions.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_lsp_code_actions.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
+test('lsp_code_actions_tests', gridlock_lsp_code_actions_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_lsp_inlay_hints_tests = executable('gridlock_lsp_inlay_hints_tests', ['tests/core/test_lsp_inlay_hints.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_lsp_inlay_hints.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
+test('lsp_inlay_hints_tests', gridlock_lsp_inlay_hints_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_lsp_signature_help_tests = executable('gridlock_lsp_signature_help_tests', ['tests/core/test_lsp_signature_help.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_lsp_signature_help.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
+test('lsp_signature_help_tests', gridlock_lsp_signature_help_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_lsp_hierarchy_tests = executable('gridlock_lsp_hierarchy_tests', ['tests/core/test_lsp_hierarchy.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_lsp_hierarchy.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
+test('lsp_hierarchy_tests', gridlock_lsp_hierarchy_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_lsp_semantic_tokens_tests = executable('gridlock_lsp_semantic_tokens_tests', ['tests/core/test_lsp_semantic_tokens.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_lsp_semantic_tokens.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
+test('lsp_semantic_tokens_tests', gridlock_lsp_semantic_tokens_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_launch_config_tests = executable('gridlock_launch_config_tests', ['tests/core/test_launch_config.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_launch_config.cpp', dependencies : qt6_dep),
@@ -1030,6 +1125,15 @@ gridlock_plugin_abi_tests = executable('gridlock_plugin_abi_tests',
   build_by_default : false,
 )
 test('plugin_abi_tests', gridlock_plugin_abi_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_struct_layouts_tests = executable('gridlock_struct_layouts_tests',
+  ['tests/core/test_struct_layouts.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_struct_layouts.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_core_dep, gridlock_plugins_dep, gridlock_ui_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('struct_layouts_tests', gridlock_struct_layouts_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_plugin_manager_tests = executable('gridlock_plugin_manager_tests',
   ['tests/core/test_plugin_manager.cpp'],
@@ -1256,6 +1360,16 @@ test_split_syntax_highlighting = executable('test_split_syntax_highlighting',
 )
 test('test_split_syntax_highlighting', test_split_syntax_highlighting, env : ['QT_QPA_PLATFORM=offscreen'])
 
+test_qtawesome_icons = executable('test_qtawesome_icons',
+  ['tests/ui/test_qtawesome_icons.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_qtawesome_icons.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_qtawesome_icons', test_qtawesome_icons, env : ['QT_QPA_PLATFORM=offscreen'])
+
 test_theme_icon_search_path = executable('test_theme_icon_search_path',
   ['tests/ui/test_theme_icon_search_path.cpp'],
   qt6.compile_moc(sources : 'tests/ui/test_theme_icon_search_path.cpp', dependencies : qt6_dep),
@@ -1265,7 +1379,18 @@ test_theme_icon_search_path = executable('test_theme_icon_search_path',
   build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
   build_by_default : false,
 )
-test('test_theme_icon_search_path', test_theme_icon_search_path, env : ['QT_QPA_PLATFORM=offscreen'])
+test('test_theme_icon_search_path', test_theme_icon_search_path, env : ['QT_QPA_PLATFORM=offscreen'], is_parallel : false)
+
+test_appearance_and_terminal_theme = executable('test_appearance_and_terminal_theme',
+  ['tests/ui/test_appearance_and_terminal_theme.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_appearance_and_terminal_theme.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_appearance_and_terminal_theme', test_appearance_and_terminal_theme, env : ['QT_QPA_PLATFORM=offscreen'], is_parallel : false)
 
 test_disasm_breakpoint_gutter = executable('test_disasm_breakpoint_gutter',
   ['tests/ui/test_disasm_breakpoint_gutter.cpp'],
@@ -1278,6 +1403,17 @@ test_disasm_breakpoint_gutter = executable('test_disasm_breakpoint_gutter',
   build_by_default : false,
 )
 test('test_disasm_breakpoint_gutter', test_disasm_breakpoint_gutter, env : ['QT_QPA_PLATFORM=offscreen'])
+
+test_ui_bottom_dock_rail = executable('test_ui_bottom_dock_rail',
+  ['tests/ui/test_ui_bottom_dock_rail.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_ui_bottom_dock_rail.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_ui_bottom_dock_rail', test_ui_bottom_dock_rail, env : ['QT_QPA_PLATFORM=offscreen'])
 
 test_view_modes = executable('test_view_modes',
   ['tests/ui/test_view_modes.cpp'],
@@ -1325,6 +1461,64 @@ test_source_code_view_cutover = executable('test_source_code_view_cutover',
   build_by_default : false,
 )
 test('test_source_code_view_cutover', test_source_code_view_cutover, env : ['QT_QPA_PLATFORM=offscreen'])
+
+test_code_formatter = executable('test_code_formatter',
+  ['tests/core/test_code_formatter.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_code_formatter.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [qt6_dep, qt6_test_dep, gridlock_editor_services_dep],
+  build_by_default : false)
+test('test_code_formatter', test_code_formatter, env : ['QT_QPA_PLATFORM=offscreen'])
+
+test_header_source_switcher = executable('test_header_source_switcher',
+  ['tests/core/test_header_source_switcher.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_header_source_switcher.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false)
+test('test_header_source_switcher', test_header_source_switcher, env : ['QT_QPA_PLATFORM=offscreen'])
+
+test_snippets = executable('test_snippets',
+  ['tests/core/test_snippets.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_snippets.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, gridlock_core_dep, gridlock_editor_core_dep, qt6_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false)
+test('test_snippets', test_snippets, env : ['QT_QPA_PLATFORM=offscreen'])
+
+test_git_gutter = executable('test_git_gutter',
+  ['tests/core/test_git_gutter.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_git_gutter.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, gridlock_core_dep, gridlock_editor_core_dep, qt6_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false)
+test('test_git_gutter', test_git_gutter, env : ['QT_QPA_PLATFORM=offscreen'])
+
+test_split_and_jump_history = executable('test_split_and_jump_history',
+  ['tests/core/test_split_and_jump_history.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_split_and_jump_history.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, gridlock_editor_core_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false)
+test('test_split_and_jump_history', test_split_and_jump_history, env : ['QT_QPA_PLATFORM=offscreen'])
+
+test_what_key_and_previews = executable('test_what_key_and_previews',
+  ['tests/core/test_what_key_and_previews.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_what_key_and_previews.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, gridlock_plugins_dep, gridlock_core_dep, gridlock_editor_core_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false)
+test('test_what_key_and_previews', test_what_key_and_previews, env : ['QT_QPA_PLATFORM=offscreen'])
 
 test_models_and_teardown = executable('test_models_and_teardown',
   ['tests/ui/test_ui_models_and_teardown.cpp'],

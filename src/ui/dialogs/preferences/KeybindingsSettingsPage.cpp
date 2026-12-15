@@ -4,16 +4,19 @@
  */
 
 #include "KeybindingsSettingsPage.hpp"
+#include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ShortcutManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 
 #include <algorithm>
 
+#include <QComboBox>
 #include <QCoreApplication>
 #include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QItemSelectionModel>
+#include <QSpinBox>
 #include <QVBoxLayout>
 
 namespace gridlock::ui {
@@ -52,6 +55,34 @@ KeybindingsSettingsPage::KeybindingsSettingsPage(QWidget* parent) : QWidget(pare
     m_resetBtn->setToolTip(tr("Restore all keyboard shortcuts to their built-in defaults"));
     topRow->addWidget(m_resetBtn);
     layout->addLayout(topRow);
+
+    auto* chordRow = new QHBoxLayout();
+    chordRow->setSpacing(10);
+    m_leaderKeyCombo = new QComboBox(this);
+    m_leaderKeyCombo->setObjectName(QStringLiteral("leaderKeyCombo"));
+    m_leaderKeyCombo->setEditable(true);
+    m_leaderKeyCombo->addItem(tr("Space (SPC)"), QStringLiteral("Space"));
+    m_leaderKeyCombo->addItem(tr("Backslash (\\)"), QStringLiteral("\\"));
+    m_leaderKeyCombo->addItem(tr("Comma (,)"), QStringLiteral(","));
+    const QString curLeader = gridlock::core::ConfigManager::instance().leaderKeyNotation();
+    const int leaderIdx = m_leaderKeyCombo->findData(curLeader);
+    if (leaderIdx >= 0) m_leaderKeyCombo->setCurrentIndex(leaderIdx);
+    else m_leaderKeyCombo->setEditText(curLeader);
+
+    m_whatKeyDelaySpin = new QSpinBox(this);
+    m_whatKeyDelaySpin->setObjectName(QStringLiteral("whatKeyDelaySpin"));
+    m_whatKeyDelaySpin->setRange(50, 3000);
+    m_whatKeyDelaySpin->setSingleStep(50);
+    m_whatKeyDelaySpin->setSuffix(tr(" ms"));
+    m_whatKeyDelaySpin->setValue(gridlock::core::ConfigManager::instance().whatKeyDelayMs());
+
+    chordRow->addWidget(new QLabel(tr("Vim <leader> Key:"), this));
+    chordRow->addWidget(m_leaderKeyCombo);
+    chordRow->addSpacing(12);
+    chordRow->addWidget(new QLabel(tr("What-Key Popup Delay:"), this));
+    chordRow->addWidget(m_whatKeyDelaySpin);
+    chordRow->addStretch(1);
+    layout->addLayout(chordRow);
 
     m_conflictLabel = new QLabel(this);
     m_conflictLabel->setObjectName(QStringLiteral("keybindingsConflictLabel"));
@@ -231,6 +262,18 @@ void KeybindingsSettingsPage::applyPendingChanges() {
     }
     m_pendingResetToDefaults = false;
     m_pendingShortcuts.clear();
+
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    if (m_leaderKeyCombo) {
+        const int idx = m_leaderKeyCombo->currentIndex();
+        const QString dataVal = (idx >= 0 && m_leaderKeyCombo->itemText(idx) == m_leaderKeyCombo->currentText())
+                                    ? m_leaderKeyCombo->itemData(idx).toString()
+                                    : m_leaderKeyCombo->currentText().trimmed();
+        cfg.setLeaderKeyNotation(dataVal.isEmpty() ? QStringLiteral("Space") : dataVal);
+    }
+    if (m_whatKeyDelaySpin) {
+        cfg.setWhatKeyDelayMs(m_whatKeyDelaySpin->value());
+    }
 }
 
 void KeybindingsSettingsPage::filterRows(const QString& query) {

@@ -10,6 +10,8 @@
 #include <QtTest/QtTest>
 
 #include "core/hpc/gdb/GdbRankCoordinator.hpp"
+#include "core/hpc/pmpi/GridlockPmpiReplay.h"
+#include "core/hpc/pmpi/GridlockPmpiShm.h"
 #include "core/managers/ConfigManager.hpp"
 #include "core/plugins/PluginHostBridge.hpp"
 #include "core/plugins/autocmds/AutocmdDispatcher.hpp"
@@ -63,6 +65,93 @@ static_assert(offsetof(gridlock_host_api_t, api_version) == 0u);
 static_assert(offsetof(gridlock_host_api_t, struct_size) == 4u);
 static_assert(offsetof(gridlock_plugin_descriptor_t, api_version) == 0u);
 static_assert(offsetof(gridlock_plugin_descriptor_t, struct_size) == 4u);
+
+#if defined(__LP64__)
+#define GRIDLOCK_ABI_CHECK(T, ExpectedSize)                                     \
+  static_assert(std::is_standard_layout_v<T>, #T " must be standard-layout");   \
+  static_assert(std::is_trivially_copyable_v<T>, #T " must be trivially copy"); \
+  static_assert(sizeof(T) == (ExpectedSize), #T " LP64 sizeof mismatch")
+
+// 10 vtables (root + 9 sub-tables)
+GRIDLOCK_ABI_CHECK(gridlock_host_api_t, 184u);
+GRIDLOCK_ABI_CHECK(gridlock_core_api_t, 168u);
+GRIDLOCK_ABI_CHECK(gridlock_buf_api_t, 288u);
+GRIDLOCK_ABI_CHECK(gridlock_keymap_api_t, 200u);
+GRIDLOCK_ABI_CHECK(gridlock_autocmd_api_t, 128u);
+GRIDLOCK_ABI_CHECK(gridlock_dbg_api_t, 272u);
+GRIDLOCK_ABI_CHECK(gridlock_ui_api_t, 272u);
+GRIDLOCK_ABI_CHECK(gridlock_marks_regs_api_t, 144u);
+GRIDLOCK_ABI_CHECK(gridlock_diag_api_t, 120u);
+GRIDLOCK_ABI_CHECK(gridlock_mcp_api_t, 152u);
+
+// 36 C99 Plugin ABI descriptor & record structs
+GRIDLOCK_ABI_CHECK(gridlock_plugin_descriptor_t, 192u);
+GRIDLOCK_ABI_CHECK(gridlock_extmark_desc_t, 64u);
+GRIDLOCK_ABI_CHECK(gridlock_inlay_hint_desc_t, 48u);
+GRIDLOCK_ABI_CHECK(gridlock_virt_chunk_t, 16u);
+GRIDLOCK_ABI_CHECK(gridlock_virt_line_t, 16u);
+GRIDLOCK_ABI_CHECK(gridlock_command_desc_t, 48u);
+GRIDLOCK_ABI_CHECK(gridlock_keymap_desc_t, 56u);
+GRIDLOCK_ABI_CHECK(gridlock_autocmd_event_t, 88u);
+GRIDLOCK_ABI_CHECK(gridlock_autocmd_desc_t, 48u);
+GRIDLOCK_ABI_CHECK(GridLockStopInfo, 64u);
+GRIDLOCK_ABI_CHECK(GridLockVariableContext, 80u);
+GRIDLOCK_ABI_CHECK(GridLockTypeInfo, 288u);
+GRIDLOCK_ABI_CHECK(GridLockContiguousRange, 424u);
+GRIDLOCK_ABI_CHECK(gridlock_visualizer_input_t, 48u);
+GRIDLOCK_ABI_CHECK(gridlock_visualizer_output_t, 32u);
+GRIDLOCK_ABI_CHECK(gridlock_type_visualizer_desc_t, 40u);
+GRIDLOCK_ABI_CHECK(gridlock_rank_badge_desc_t, 32u);
+GRIDLOCK_ABI_CHECK(gridlock_mpi_collective_info_t, 468u);
+GRIDLOCK_ABI_CHECK(gridlock_mpi_queue_record_t, 728u);
+GRIDLOCK_ABI_CHECK(gridlock_event_point_record_t, 672u);
+GRIDLOCK_ABI_CHECK(gridlock_event_point_create_desc_t, 56u);
+GRIDLOCK_ABI_CHECK(gridlock_timepoint_rank_stat_t, 48u);
+GRIDLOCK_ABI_CHECK(gridlock_timepoint_record_t, 3544u);
+GRIDLOCK_ABI_CHECK(gridlock_point_f_t, 8u);
+GRIDLOCK_ABI_CHECK(gridlock_draw_cmd_t, 64u);
+GRIDLOCK_ABI_CHECK(GridLockCommandSpec, 56u);
+GRIDLOCK_ABI_CHECK(GridLockSurfaceContext, 80u);
+GRIDLOCK_ABI_CHECK(GridLockThemeInfo, 212u);
+GRIDLOCK_ABI_CHECK(gridlock_panel_desc_t, 56u);
+GRIDLOCK_ABI_CHECK(gridlock_panel_row_t, 56u);
+GRIDLOCK_ABI_CHECK(gridlock_popup_desc_t, 48u);
+GRIDLOCK_ABI_CHECK(gridlock_status_segment_desc_t, 64u);
+GRIDLOCK_ABI_CHECK(gridlock_prompt_desc_t, 40u);
+GRIDLOCK_ABI_CHECK(gridlock_mark_info_t, 536u);
+GRIDLOCK_ABI_CHECK(gridlock_diagnostic_item_t, 40u);
+GRIDLOCK_ABI_CHECK(gridlock_mcp_tool_spec_t, 128u);
+GRIDLOCK_ABI_CHECK(gridlock_mcp_resource_spec_t, 136u);
+
+// 10 PMPI Shared-Memory & Deterministic Replay wire structs
+GRIDLOCK_ABI_CHECK(gridlock_pmpi_slot_t, 472u);
+GRIDLOCK_ABI_CHECK(gridlock_pmpi_dtype_entry_t, 272u);
+GRIDLOCK_ABI_CHECK(gridlock_pmpi_coll_entry_t, 456u);
+GRIDLOCK_ABI_CHECK(gridlock_pmpi_comm_entry_t, 1152u);
+GRIDLOCK_ABI_CHECK(gridlock_pmpi_win_entry_t, 136u);
+GRIDLOCK_ABI_CHECK(gridlock_pmpi_rma_op_t, 384u);
+GRIDLOCK_ABI_CHECK(gridlock_pmpi_persist_req_t, 368u);
+GRIDLOCK_ABI_CHECK(gridlock_pmpi_rank_shm_t, 219712u);
+GRIDLOCK_ABI_CHECK(gridlock_mpi_replay_header_t, 24u);
+GRIDLOCK_ABI_CHECK(gridlock_mpi_replay_event_t, 32u);
+
+// Key offset invariants for reordered ABI v2.0 structs & PMPI SHM v5
+static_assert(offsetof(gridlock_draw_cmd_t, points) == 48u);
+static_assert(offsetof(gridlock_mcp_tool_spec_t, read_only) == 4u);
+static_assert(offsetof(gridlock_mcp_tool_spec_t, name) == 8u);
+static_assert(offsetof(gridlock_mcp_api_t, is_enabled) == 8u);
+static_assert(offsetof(gridlock_core_api_t, alloc_bytes) == 8u);
+static_assert(offsetof(gridlock_pmpi_rank_shm_t, seq) == 64u);
+static_assert(offsetof(gridlock_pmpi_rank_shm_t, in_finalize) == 128u);
+static_assert(offsetof(gridlock_pmpi_rank_shm_t, entries) == 192u);
+static_assert(offsetof(gridlock_inlay_hint_desc_t, line_one_based) == 8u);
+static_assert(offsetof(gridlock_inlay_hint_desc_t, label_utf8) == 24u);
+static_assert(offsetof(gridlock_panel_desc_t, fa_icon_code) == 4u);
+static_assert(offsetof(gridlock_command_desc_t, fa_icon_code) == 4u);
+static_assert(offsetof(gridlock_status_segment_desc_t, fa_icon_code) == 56u);
+static_assert(offsetof(gridlock_autocmd_event_t, pane_id) == 80u);
+#undef GRIDLOCK_ABI_CHECK
+#endif
 
 }  // namespace
 
@@ -389,36 +478,60 @@ class TestPluginAbi : public QObject {
       int32_t sessionRanks = 0;
     } evState;
     uint64_t hid = 0u;
-    gridlock_autocmd_desc_t launchPre{sizeof(gridlock_autocmd_desc_t), GRIDLOCK_AUTOCMD_DEBUG_LAUNCH_PRE, 10,
-                                      "*veto_launch*", "dbg", false,
-                                      +[](void*, const gridlock_autocmd_event_t* e) -> GridLockStatus {
-                                        if (e->veto) *e->veto = true;
-                                        return GRIDLOCK_OK;
-                                      }, nullptr};
-    gridlock_autocmd_desc_t sessStart{sizeof(gridlock_autocmd_desc_t), GRIDLOCK_AUTOCMD_DEBUG_SESSION_START, 10,
-                                      "*", "dbg", false,
-                                      +[](void* p, const gridlock_autocmd_event_t* e) -> GridLockStatus {
-                                        static_cast<DbgEvents*>(p)->sessionRanks = e->rank_count;
-                                        return GRIDLOCK_OK;
-                                      }, &evState};
-    gridlock_autocmd_desc_t rkStop{sizeof(gridlock_autocmd_desc_t), GRIDLOCK_AUTOCMD_RANK_STOPPED, 10,
-                                   "*", "dbg", false,
-                                   +[](void* p, const gridlock_autocmd_event_t* e) -> GridLockStatus {
-                                     static_cast<DbgEvents*>(p)->stoppedRank = e->rank_id;
-                                     return GRIDLOCK_OK;
-                                   }, &evState};
-    gridlock_autocmd_desc_t bpHit{sizeof(gridlock_autocmd_desc_t), GRIDLOCK_AUTOCMD_BREAKPOINT_HIT, 10,
-                                  "*", "dbg", false,
-                                  +[](void* p, const gridlock_autocmd_event_t* e) -> GridLockStatus {
-                                    static_cast<DbgEvents*>(p)->bpHitRank = e->rank_id;
-                                    return GRIDLOCK_OK;
-                                  }, &evState};
-    gridlock_autocmd_desc_t finDet{sizeof(gridlock_autocmd_desc_t), GRIDLOCK_AUTOCMD_FINALIZE_DETECTED, 10,
-                                   "*", "dbg", false,
-                                   +[](void* p, const gridlock_autocmd_event_t* e) -> GridLockStatus {
-                                     static_cast<DbgEvents*>(p)->finalizeRank = e->rank_id;
-                                     return GRIDLOCK_OK;
-                                   }, &evState};
+    gridlock_autocmd_desc_t launchPre{};
+    launchPre.struct_size = sizeof(gridlock_autocmd_desc_t);
+    launchPre.event_kind = GRIDLOCK_AUTOCMD_DEBUG_LAUNCH_PRE;
+    launchPre.priority = 10;
+    launchPre.pattern_utf8 = "*veto_launch*";
+    launchPre.group_utf8 = "dbg";
+    launchPre.callback = +[](void*, const gridlock_autocmd_event_t* e) -> GridLockStatus {
+      if (e->veto) *e->veto = true;
+      return GRIDLOCK_OK;
+    };
+    gridlock_autocmd_desc_t sessStart{};
+    sessStart.struct_size = sizeof(gridlock_autocmd_desc_t);
+    sessStart.event_kind = GRIDLOCK_AUTOCMD_DEBUG_SESSION_START;
+    sessStart.priority = 10;
+    sessStart.pattern_utf8 = "*";
+    sessStart.group_utf8 = "dbg";
+    sessStart.callback = +[](void* p, const gridlock_autocmd_event_t* e) -> GridLockStatus {
+      static_cast<DbgEvents*>(p)->sessionRanks = e->rank_count;
+      return GRIDLOCK_OK;
+    };
+    sessStart.plugin_ctx = &evState;
+    gridlock_autocmd_desc_t rkStop{};
+    rkStop.struct_size = sizeof(gridlock_autocmd_desc_t);
+    rkStop.event_kind = GRIDLOCK_AUTOCMD_RANK_STOPPED;
+    rkStop.priority = 10;
+    rkStop.pattern_utf8 = "*";
+    rkStop.group_utf8 = "dbg";
+    rkStop.callback = +[](void* p, const gridlock_autocmd_event_t* e) -> GridLockStatus {
+      static_cast<DbgEvents*>(p)->stoppedRank = e->rank_id;
+      return GRIDLOCK_OK;
+    };
+    rkStop.plugin_ctx = &evState;
+    gridlock_autocmd_desc_t bpHit{};
+    bpHit.struct_size = sizeof(gridlock_autocmd_desc_t);
+    bpHit.event_kind = GRIDLOCK_AUTOCMD_BREAKPOINT_HIT;
+    bpHit.priority = 10;
+    bpHit.pattern_utf8 = "*";
+    bpHit.group_utf8 = "dbg";
+    bpHit.callback = +[](void* p, const gridlock_autocmd_event_t* e) -> GridLockStatus {
+      static_cast<DbgEvents*>(p)->bpHitRank = e->rank_id;
+      return GRIDLOCK_OK;
+    };
+    bpHit.plugin_ctx = &evState;
+    gridlock_autocmd_desc_t finDet{};
+    finDet.struct_size = sizeof(gridlock_autocmd_desc_t);
+    finDet.event_kind = GRIDLOCK_AUTOCMD_FINALIZE_DETECTED;
+    finDet.priority = 10;
+    finDet.pattern_utf8 = "*";
+    finDet.group_utf8 = "dbg";
+    finDet.callback = +[](void* p, const gridlock_autocmd_event_t* e) -> GridLockStatus {
+      static_cast<DbgEvents*>(p)->finalizeRank = e->rank_id;
+      return GRIDLOCK_OK;
+    };
+    finDet.plugin_ctx = &evState;
     QCOMPARE(api.autocmd->subscribe(api.host_ctx, &launchPre, &hid), GRIDLOCK_OK);
     QCOMPARE(api.autocmd->subscribe(api.host_ctx, &sessStart, &hid), GRIDLOCK_OK);
     QCOMPARE(api.autocmd->subscribe(api.host_ctx, &rkStop, &hid), GRIDLOCK_OK);
@@ -529,10 +642,22 @@ class TestPluginAbi : public QObject {
     cmd.plugin_ctx = &firedArgs;
     QCOMPARE(api.keymap->register_command(api.host_ctx, &cmd), GRIDLOCK_OK);
 
-    gridlock_keymap_desc_t emacsKm{sizeof(gridlock_keymap_desc_t), GRIDLOCK_KEYMAP_MODE_GLOBAL,
-                                   "C-c m r", "mpi.inspect_ring", "from_emacs", "Emacs", 0u, true, false};
-    gridlock_keymap_desc_t vimKm{sizeof(gridlock_keymap_desc_t), GRIDLOCK_KEYMAP_MODE_NORMAL,
-                                 "<leader>mr", "mpi.inspect_ring", "from_vim", "Vim", 0u, true, false};
+    gridlock_keymap_desc_t emacsKm{};
+    emacsKm.struct_size = sizeof(gridlock_keymap_desc_t);
+    emacsKm.mode = GRIDLOCK_KEYMAP_MODE_GLOBAL;
+    emacsKm.lhs_utf8 = "C-c m r";
+    emacsKm.command_id_utf8 = "mpi.inspect_ring";
+    emacsKm.args_utf8 = "from_emacs";
+    emacsKm.desc_utf8 = "Emacs";
+    emacsKm.silent = true;
+    gridlock_keymap_desc_t vimKm{};
+    vimKm.struct_size = sizeof(gridlock_keymap_desc_t);
+    vimKm.mode = GRIDLOCK_KEYMAP_MODE_NORMAL;
+    vimKm.lhs_utf8 = "<leader>mr";
+    vimKm.command_id_utf8 = "mpi.inspect_ring";
+    vimKm.args_utf8 = "from_vim";
+    vimKm.desc_utf8 = "Vim";
+    vimKm.silent = true;
     QCOMPARE(api.keymap->set_keymap(api.host_ctx, &emacsKm), GRIDLOCK_OK);
     QCOMPARE(api.keymap->set_keymap(api.host_ctx, &vimKm), GRIDLOCK_OK);
 
@@ -563,19 +688,31 @@ class TestPluginAbi : public QObject {
       QVector<int> priorities;
       bool p50SawVeto = false;
     } ord;
-    gridlock_autocmd_desc_t h50{sizeof(gridlock_autocmd_desc_t), GRIDLOCK_AUTOCMD_BUF_WRITE_PRE, 50, "*.cpp", "g", false,
-                                +[](void* p, const gridlock_autocmd_event_t* ev) -> GridLockStatus {
-                                  auto* o = static_cast<OrderState*>(p);
-                                  o->priorities.append(50);
-                                  o->p50SawVeto = (ev->veto != nullptr && *ev->veto);
-                                  return GRIDLOCK_OK;
-                                }, &ord};
-    gridlock_autocmd_desc_t h10{sizeof(gridlock_autocmd_desc_t), GRIDLOCK_AUTOCMD_BUF_WRITE_PRE, 10, "*.cpp", "g", false,
-                                +[](void* p, const gridlock_autocmd_event_t* ev) -> GridLockStatus {
-                                  static_cast<OrderState*>(p)->priorities.append(10);
-                                  if (ev->veto) *ev->veto = true;
-                                  return GRIDLOCK_OK;
-                                }, &ord};
+    gridlock_autocmd_desc_t h50{};
+    h50.struct_size = sizeof(gridlock_autocmd_desc_t);
+    h50.event_kind = GRIDLOCK_AUTOCMD_BUF_WRITE_PRE;
+    h50.priority = 50;
+    h50.pattern_utf8 = "*.cpp";
+    h50.group_utf8 = "g";
+    h50.callback = +[](void* p, const gridlock_autocmd_event_t* ev) -> GridLockStatus {
+      auto* o = static_cast<OrderState*>(p);
+      o->priorities.append(50);
+      o->p50SawVeto = (ev->veto != nullptr && *ev->veto);
+      return GRIDLOCK_OK;
+    };
+    h50.plugin_ctx = &ord;
+    gridlock_autocmd_desc_t h10{};
+    h10.struct_size = sizeof(gridlock_autocmd_desc_t);
+    h10.event_kind = GRIDLOCK_AUTOCMD_BUF_WRITE_PRE;
+    h10.priority = 10;
+    h10.pattern_utf8 = "*.cpp";
+    h10.group_utf8 = "g";
+    h10.callback = +[](void* p, const gridlock_autocmd_event_t* ev) -> GridLockStatus {
+      static_cast<OrderState*>(p)->priorities.append(10);
+      if (ev->veto) *ev->veto = true;
+      return GRIDLOCK_OK;
+    };
+    h10.plugin_ctx = &ord;
     uint64_t id1 = 0u, id2 = 0u;
     QCOMPARE(api.autocmd->subscribe(api.host_ctx, &h50, &id1), GRIDLOCK_OK);
     QCOMPARE(api.autocmd->subscribe(api.host_ctx, &h10, &id2), GRIDLOCK_OK);
@@ -761,6 +898,44 @@ class TestPluginAbi : public QObject {
     // Unload automatically removes all registered plugin MCP tools.
     bridge.notifyPluginUnloading(42u, ctx.pluginId);
     QVERIFY(!bridge.mcpBridge()->hasPluginTool(QStringLiteral("plugin.c99.abi_mcp_probe.probe")));
+  }
+
+  void testV017FoldingInlayHintsSnippetsSplitPanesAndFaIcons() {
+    gridlock::core::plugins::PluginHostBridge bridge;
+    gridlock::core::plugins::PluginBindingContext ctxA, ctxB;
+    ctxA.bridge = &bridge; ctxA.pluginId = QStringLiteral("p.a"); ctxA.numericPluginId = 51u; ctxA.workspaceTrusted = true;
+    ctxB.bridge = &bridge; ctxB.pluginId = QStringLiteral("p.b"); ctxB.numericPluginId = 52u; ctxB.workspaceTrusted = true;
+    const gridlock_host_api_t apiA = bridge.makeHostApi(&ctxA), apiB = bridge.makeHostApi(&ctxB);
+    ctxA.boundApi = &apiA; ctxB.boundApi = &apiB;
+    const uint64_t bid = bridge.bufferStore()->registerOrUpdateFileBuffer(
+        QStringLiteral("/tmp/v17_abi.cpp"), QStringLiteral("int x = 1;\nint y = 2;\n"));
+    QCOMPARE(apiA.buf->set_fold_state(apiA.host_ctx, bid, 1u, 2u, true), GRIDLOCK_OK);
+    QCOMPARE(apiA.buf->toggle_fold_at(apiA.host_ctx, bid, 1u), GRIDLOCK_OK);
+    QCOMPARE(apiA.buf->insert_snippet(apiA.host_ctx, bid, 1u, 0u, "for ($1) { $0 }"), GRIDLOCK_OK);
+    QCOMPARE(apiA.buf->format_buffer(apiA.host_ctx, bid, 1u, 2u), GRIDLOCK_OK);
+    gridlock_inlay_hint_desc_t hA{sizeof(hA), GRIDLOCK_INLAY_HINT_TYPE, 1u, 5u, ": int", "type", 1u, 0u, {}};
+    gridlock_inlay_hint_desc_t hB{sizeof(hB), GRIDLOCK_INLAY_HINT_PARAMETER, 2u, 4u, "n:", nullptr, 0u, 1u, {}};
+    const uint64_t idA = apiA.buf->add_inlay_hint(apiA.host_ctx, bid, &hA), idB = apiB.buf->add_inlay_hint(apiB.host_ctx, bid, &hB);
+    QVERIFY(idA != 0u && idB != 0u);
+    QCOMPARE(bridge.bufferStore()->inlayHintsForBuffer(bid).size(), 2);
+    QCOMPARE(apiA.buf->clear_inlay_hints(apiA.host_ctx, bid, 0u), GRIDLOCK_OK);
+    QCOMPARE(bridge.bufferStore()->inlayHintsForBuffer(bid).size(), 1);
+    bridge.notifyPluginUnloading(52u, ctxB.pluginId);
+    QVERIFY(bridge.bufferStore()->inlayHintsForBuffer(bid).isEmpty());
+    uint64_t focusedPane = 0u; uint64_t hid = 0u;
+    gridlock_autocmd_desc_t ac{}; ac.struct_size = sizeof(ac); ac.event_kind = GRIDLOCK_EVENT_PANE_FOCUS_CHANGED;
+    ac.plugin_ctx = &focusedPane;
+    ac.callback = +[](void* ud, const gridlock_autocmd_event_t* ev) -> GridLockStatus { *static_cast<uint64_t*>(ud) = ev->pane_id; return GRIDLOCK_OK; };
+    QCOMPARE(apiA.autocmd->subscribe(apiA.host_ctx, &ac, &hid), GRIDLOCK_OK);
+    const uint64_t p2 = apiA.ui->split_pane(apiA.host_ctx, GRIDLOCK_SPLIT_VERTICAL, "/tmp/v17_abi.cpp");
+    QVERIFY(p2 > 1u); QCOMPARE(apiA.ui->get_active_pane_id(apiA.host_ctx), p2); QCOMPARE(focusedPane, p2);
+    QCOMPARE(apiA.ui->focus_pane(apiA.host_ctx, 1u), GRIDLOCK_OK); QCOMPARE(focusedPane, 1u);
+    QCOMPARE(apiA.ui->close_pane(apiA.host_ctx, p2), GRIDLOCK_OK);
+    gridlock_panel_desc_t pd{}; pd.struct_size = sizeof(pd); pd.fa_icon_code = 0xf0e8u;
+    pd.panel_key_utf8 = "fa.panel"; pd.title_utf8 = "FA";
+    gridlock_panel_id_t pid = 0u;
+    QCOMPARE(apiA.ui->create_panel(apiA.host_ctx, &pd, &pid), GRIDLOCK_OK);
+    QCOMPARE(bridge.uiRegistry()->panelInfo(pid)->faIconCode, 0xf0e8u);
   }
 };
 

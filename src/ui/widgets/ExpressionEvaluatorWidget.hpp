@@ -79,11 +79,11 @@ protected:
 
 private:
     struct HistoryEntry {
-        bool isMultiRank = false;
-        int singleRankId = 0;
         QString expr;
         QString singleResult;
         QVector<std::pair<int, QString>> multiResults;
+        int singleRankId = 0;
+        bool isMultiRank = false;
         bool divergent = false;
     };
 

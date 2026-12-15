@@ -50,6 +50,7 @@ int32_t parseAutocmdEvent(lua_State* L, int idx) {
   if (lo == "rankstopped") return GRIDLOCK_AUTOCMD_RANK_STOPPED;
   if (lo == "breakpointhit") return GRIDLOCK_AUTOCMD_BREAKPOINT_HIT;
   if (lo == "finalizedetected") return GRIDLOCK_AUTOCMD_FINALIZE_DETECTED;
+  if (lo == "panefocuschanged") return GRIDLOCK_EVENT_PANE_FOCUS_CHANGED;
   return -1;
 }
 
@@ -136,6 +137,8 @@ GridLockStatus GRIDLOCK_CALL trampolineAutocmdFn(void* pluginCtx,
     lua_setfield(L, -2, "reason");
     lua_pushboolean(L, (ev->veto && *ev->veto) ? 1 : 0);
     lua_setfield(L, -2, "veto");
+    lua_pushinteger(L, static_cast<lua_Integer>(ev->pane_id));
+    lua_setfield(L, -2, "pane_id");
 
     const int evTableRef = luaL_ref(L, LUA_REGISTRYINDEX);
     lua_rawgeti(L, LUA_REGISTRYINDEX, evTableRef);
@@ -418,10 +421,17 @@ int l_keymap_register_command(lua_State* L) {
   const char* title = luaL_checkstring(L, 2);
   luaL_checktype(L, 3, LUA_TFUNCTION);
   const char* descText = luaL_optstring(L, 4, "");
+  uint32_t faIcon = 0u;
+  if (lua_isnumber(L, 5)) {
+    faIcon = static_cast<uint32_t>(std::max<lua_Integer>(0, lua_tointeger(L, 5)));
+  } else if (lua_istable(L, 5)) {
+    faIcon = static_cast<uint32_t>(std::max<lua_Integer>(0, optFieldInt(L, 5, "fa_icon", 0)));
+  }
 
   void* slot = rt->retainCallback(3, cmdId);
   gridlock_command_desc_t desc = {};
   desc.struct_size = static_cast<uint32_t>(sizeof(desc));
+  desc.fa_icon_code = faIcon;
   desc.command_id_utf8 = cmdId;
   desc.title_utf8 = title;
   desc.description_utf8 = descText;
@@ -502,6 +512,35 @@ int l_keymap_del(lua_State* L) {
   const char* lhs = luaL_checkstring(L, 2);
   const auto bufId = static_cast<uint64_t>(std::max<lua_Integer>(0, luaL_optinteger(L, 3, 0)));
   lua_pushboolean(L, rt->host()->keymap->del_keymap(rt->host()->host_ctx, mode, lhs, bufId) == GRIDLOCK_OK ? 1 : 0);
+  return 1;
+}
+
+int l_keymap_register_group(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->keymap || !rt->host()->keymap->register_chord_group) return 0;
+  const char* prefix = luaL_checkstring(L, 1);
+  const char* label = luaL_checkstring(L, 2);
+  int32_t mode = GRIDLOCK_KEYMAP_MODE_NORMAL;
+  if (!lua_isnoneornil(L, 3)) {
+    mode = parseKeymapMode(L, 3);
+  }
+  const GridLockStatus st =
+      rt->host()->keymap->register_chord_group(rt->host()->host_ctx, mode, prefix, label);
+  lua_pushboolean(L, st == GRIDLOCK_OK ? 1 : 0);
+  return 1;
+}
+
+int l_keymap_bind_snippet(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->keymap || !rt->host()->keymap->set_snippet_keymap) return 0;
+  const int32_t mode = parseKeymapMode(L, 1);
+  const char* lhs = luaL_checkstring(L, 2);
+  const char* snipPfx = luaL_checkstring(L, 3);
+  const char* desc = luaL_optstring(L, 4, "");
+  const GridLockStatus st =
+      rt->host()->keymap->set_snippet_keymap(rt->host()->host_ctx, mode, lhs, snipPfx, desc);
+  if (st == GRIDLOCK_OK) rt->trackKeymap(mode, lhs, 0u);
+  lua_pushboolean(L, st == GRIDLOCK_OK ? 1 : 0);
   return 1;
 }
 
@@ -638,6 +677,88 @@ int l_diag_clear(lua_State* L) {
   return 1;
 }
 
+int l_buf_set_fold(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->buf || !rt->host()->buf->set_fold_state) return 0;
+  const auto bid = static_cast<uint64_t>(luaL_checkinteger(L, 1));
+  const auto startLine = static_cast<uint64_t>(luaL_checkinteger(L, 2));
+  const auto endLine = static_cast<uint64_t>(luaL_checkinteger(L, 3));
+  const bool folded = lua_isnoneornil(L, 4) ? true : (lua_toboolean(L, 4) != 0);
+  lua_pushboolean(L, rt->host()->buf->set_fold_state(rt->host()->host_ctx, bid, startLine, endLine, folded) == GRIDLOCK_OK ? 1 : 0);
+  return 1;
+}
+
+int l_buf_toggle_fold(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->buf || !rt->host()->buf->toggle_fold_at) return 0;
+  const auto bid = static_cast<uint64_t>(luaL_checkinteger(L, 1));
+  const auto line = static_cast<uint64_t>(luaL_checkinteger(L, 2));
+  lua_pushboolean(L, rt->host()->buf->toggle_fold_at(rt->host()->host_ctx, bid, line) == GRIDLOCK_OK ? 1 : 0);
+  return 1;
+}
+
+int l_buf_add_inlay_hint(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->buf || !rt->host()->buf->add_inlay_hint) return 0;
+  const auto bid = static_cast<uint64_t>(luaL_checkinteger(L, 1));
+  luaL_checktype(L, 2, LUA_TTABLE);
+  std::string label, tooltip, kindStr;
+  const char* labelPtr = optFieldString(L, 2, "label", label);
+  if (!labelPtr || labelPtr[0] == '\0') return luaL_error(L, "gl.buf.add_inlay_hint requires 'label'");
+  gridlock_inlay_hint_desc_t desc = {};
+  desc.struct_size = static_cast<uint32_t>(sizeof(desc));
+  desc.line_one_based = static_cast<uint64_t>(std::max<lua_Integer>(1, optFieldInt(L, 2, "line", 1)));
+  desc.column_zero_based = static_cast<uint64_t>(std::max<lua_Integer>(0, optFieldInt(L, 2, "col", optFieldInt(L, 2, "column", 0))));
+  desc.label_utf8 = labelPtr;
+  desc.tooltip_utf8 = optFieldString(L, 2, "tooltip", tooltip);
+  desc.padding_left = optFieldBool(L, 2, "padding_left", false) ? 1u : 0u;
+  desc.padding_right = optFieldBool(L, 2, "padding_right", false) ? 1u : 0u;
+  lua_getfield(L, 2, "kind");
+  if (lua_isnumber(L, -1)) {
+    desc.kind = static_cast<uint32_t>(lua_tointeger(L, -1));
+  } else if (lua_isstring(L, -1)) {
+    const std::string lo = toLowerCopy(lua_tostring(L, -1));
+    desc.kind = (lo == "parameter" || lo == "param") ? GRIDLOCK_INLAY_HINT_PARAMETER : GRIDLOCK_INLAY_HINT_TYPE;
+  } else {
+    desc.kind = GRIDLOCK_INLAY_HINT_TYPE;
+  }
+  lua_pop(L, 1);
+  const uint64_t hid = rt->host()->buf->add_inlay_hint(rt->host()->host_ctx, bid, &desc);
+  if (hid == 0u) lua_pushnil(L);
+  else lua_pushinteger(L, static_cast<lua_Integer>(hid));
+  return 1;
+}
+
+int l_buf_clear_inlay_hints(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->buf || !rt->host()->buf->clear_inlay_hints) return 0;
+  const auto bid = static_cast<uint64_t>(luaL_checkinteger(L, 1));
+  const auto hid = static_cast<uint64_t>(std::max<lua_Integer>(0, luaL_optinteger(L, 2, 0)));
+  lua_pushboolean(L, rt->host()->buf->clear_inlay_hints(rt->host()->host_ctx, bid, hid) == GRIDLOCK_OK ? 1 : 0);
+  return 1;
+}
+
+int l_buf_insert_snippet(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->buf || !rt->host()->buf->insert_snippet) return 0;
+  const auto bid = static_cast<uint64_t>(luaL_checkinteger(L, 1));
+  const auto line = static_cast<uint64_t>(luaL_checkinteger(L, 2));
+  const auto col = static_cast<uint64_t>(luaL_checkinteger(L, 3));
+  const char* snippet = luaL_checkstring(L, 4);
+  lua_pushboolean(L, rt->host()->buf->insert_snippet(rt->host()->host_ctx, bid, line, col, snippet) == GRIDLOCK_OK ? 1 : 0);
+  return 1;
+}
+
+int l_buf_format(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->buf || !rt->host()->buf->format_buffer) return 0;
+  const auto bid = static_cast<uint64_t>(luaL_checkinteger(L, 1));
+  const auto startLine = static_cast<uint64_t>(std::max<lua_Integer>(0, luaL_optinteger(L, 2, 0)));
+  const auto endLine = static_cast<uint64_t>(std::max<lua_Integer>(0, luaL_optinteger(L, 3, 0)));
+  lua_pushboolean(L, rt->host()->buf->format_buffer(rt->host()->host_ctx, bid, startLine, endLine) == GRIDLOCK_OK ? 1 : 0);
+  return 1;
+}
+
 }  // namespace
 
 void registerLuaCoreBindings(lua_State* L, LuaVmRuntime* /*rt*/, int glTableIdx) {
@@ -672,6 +793,12 @@ void registerLuaCoreBindings(lua_State* L, LuaVmRuntime* /*rt*/, int glTableIdx)
       {"create_namespace", &l_buf_create_namespace},
       {"set_extmark", &l_buf_set_extmark},
       {"clear_namespace", &l_buf_clear_namespace},
+      {"set_fold", &l_buf_set_fold},
+      {"toggle_fold", &l_buf_toggle_fold},
+      {"add_inlay_hint", &l_buf_add_inlay_hint},
+      {"clear_inlay_hints", &l_buf_clear_inlay_hints},
+      {"insert_snippet", &l_buf_insert_snippet},
+      {"format", &l_buf_format},
       {nullptr, nullptr},
   };
   lua_newtable(L);
@@ -682,6 +809,8 @@ void registerLuaCoreBindings(lua_State* L, LuaVmRuntime* /*rt*/, int glTableIdx)
       {"register_command", &l_keymap_register_command},
       {"set", &l_keymap_set},
       {"del", &l_keymap_del},
+      {"register_group", &l_keymap_register_group},
+      {"bind_snippet", &l_keymap_bind_snippet},
       {nullptr, nullptr},
   };
   lua_newtable(L);
@@ -690,6 +819,7 @@ void registerLuaCoreBindings(lua_State* L, LuaVmRuntime* /*rt*/, int glTableIdx)
 
   static constexpr luaL_Reg kAutocmdFuncs[] = {
       {"create", &l_autocmd_create},
+      {"on", &l_autocmd_create},
       {"delete", &l_autocmd_delete},
       {nullptr, nullptr},
   };

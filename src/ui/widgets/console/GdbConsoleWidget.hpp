@@ -231,8 +231,8 @@ private:
 
     /// Internal structure recording individual GDB MI and interactive REPL log events.
     struct LogEntry {
-        int rank = 0;
         QString text;
+        int rank = 0;
         bool isInput = false;
         bool isRepl = false;
         bool isError = false;

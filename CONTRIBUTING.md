@@ -1,6 +1,6 @@
 # Contributing to GridLock
 
-Thank you for your interest in contributing to GridLock (`v0.16.0`). GridLock is an open-source C++23 and Qt6 graphical debugger frontend for GDB (`GDB/MI3`) and LLDB (`DAP`) built for multi-rank MPI debugging, ELF64 binary inspection, and modular C99 / C++23 / Lua plugin extensibility.
+Thank you for your interest in contributing to GridLock (`v0.17.0`). GridLock is an open-source C++23 and Qt6 graphical debugger frontend for GDB (`GDB/MI3`) and LLDB (`DAP`) built for multi-rank MPI debugging, ELF64 binary inspection, and modular C99 / C++23 / Lua plugin extensibility.
 
 ---
 

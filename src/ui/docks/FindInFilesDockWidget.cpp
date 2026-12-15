@@ -170,7 +170,9 @@ FindInFilesDockWidget::FindInFilesDockWidget(QWidget* parent)
 
   reloadStyle();
   updateActionStates();
-  connect(&ThemeManager::instance(), &ThemeManager::themeModeChanged, this, [this](bool) { reloadStyle(); });
+  connect(&ThemeManager::instance(), &ThemeManager::themeModeChanged, this, [this](bool) {
+    ThemeManager::syncOrDeferTheme(this, [this]() { reloadStyle(); });
+  });
 }
 
 FindInFilesDockWidget::~FindInFilesDockWidget() {

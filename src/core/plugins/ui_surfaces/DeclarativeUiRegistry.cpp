@@ -59,6 +59,10 @@ DeclarativeUiRegistry::DeclarativeUiRegistry(QObject* parent) : QObject(parent) 
   m_vtable.canvas_blit_rgba = &DeclarativeUiRegistry::cbCanvasBlitRgba;
   m_vtable.canvas_set_click_handler = &DeclarativeUiRegistry::cbCanvasSetClickHandler;
   m_vtable.canvas_set_key_handler = &DeclarativeUiRegistry::cbCanvasSetKeyHandler;
+  m_vtable.get_active_pane_id = &DeclarativeUiRegistry::cbGetActivePaneId;
+  m_vtable.split_pane = &DeclarativeUiRegistry::cbSplitPane;
+  m_vtable.focus_pane = &DeclarativeUiRegistry::cbFocusPane;
+  m_vtable.close_pane = &DeclarativeUiRegistry::cbClosePane;
 }
 
 void DeclarativeUiRegistry::onPluginUnloading(uint32_t numericPluginId, const QString& pluginId) {
@@ -271,6 +275,7 @@ GridLockStatus GRIDLOCK_CALL DeclarativeUiRegistry::cbCreatePanel(
           existing.info.kind = kind;
           existing.info.dockArea = dockArea;
           existing.info.customBufferId = customBufferId;
+          existing.info.faIconCode = desc->fa_icon_code;
         } else {
           panelId = self->m_nextPanelId++;
           ManagedPanel mp;
@@ -282,6 +287,7 @@ GridLockStatus GRIDLOCK_CALL DeclarativeUiRegistry::cbCreatePanel(
           mp.info.kind = kind;
           mp.info.dockArea = dockArea;
           mp.info.customBufferId = customBufferId;
+          mp.info.faIconCode = desc->fa_icon_code;
           mp.model = std::make_unique<PluginPanelModel>(kind, headers);
           self->m_panels.emplace(panelId, std::move(mp));
           self->m_panelKeyToId.insert(key, panelId);
@@ -467,6 +473,7 @@ GridLockStatus GRIDLOCK_CALL DeclarativeUiRegistry::cbSetStatusSegment(
     seg.tooltip = desc->tooltip_utf8 ? QString::fromUtf8(desc->tooltip_utf8).trimmed() : text;
     seg.colorToken = desc->color_token_utf8 ? QString::fromUtf8(desc->color_token_utf8).trimmed() : QString();
     seg.priority = desc->priority;
+    seg.faIconCode = desc->fa_icon_code;
     seg.onClick = desc->on_click;
     seg.pluginCtx = desc->plugin_ctx;
     seg.hostApi = ctx->boundApi ? ctx->boundApi : ctx->bridge->hostApi();
@@ -587,6 +594,143 @@ GridLockStatus GRIDLOCK_CALL DeclarativeUiRegistry::cbEmitStructuredEvent(
       return GRIDLOCK_ERR_INVALID_ARG;
     }
     emit ctx->bridge->structuredEventEmitted(QString::fromUtf8(channelUtf8), QString::fromUtf8(jsonPayloadUtf8));
+    return GRIDLOCK_OK;
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+void DeclarativeUiRegistry::setSplitPaneHooks(
+    std::function<uint64_t()> getActivePaneFn,
+    std::function<uint64_t(int32_t, const QString&)> splitPaneFn,
+    std::function<GridLockStatus(uint64_t)> focusPaneFn,
+    std::function<GridLockStatus(uint64_t)> closePaneFn) {
+  std::lock_guard<std::mutex> lock(m_mutex);
+  m_getActivePaneFn = std::move(getActivePaneFn);
+  m_splitPaneFn = std::move(splitPaneFn);
+  m_focusPaneFn = std::move(focusPaneFn);
+  m_closePaneFn = std::move(closePaneFn);
+}
+
+uint64_t GRIDLOCK_CALL DeclarativeUiRegistry::cbGetActivePaneId(void* hostCtx) noexcept {
+  try {
+    DeclarativeUiRegistry* self = uiRegFromHostCtx(hostCtx);
+    if (!self) return 0u;
+    std::function<uint64_t()> fn;
+    uint64_t fallback = 1u;
+    {
+      std::lock_guard<std::mutex> lock(self->m_mutex);
+      fn = self->m_getActivePaneFn;
+      fallback = self->m_headlessActivePaneId;
+    }
+    if (fn) {
+      uint64_t res = 0u;
+      invokeOnUiRegistryThread(self, [&]() { res = fn(); });
+      return res;
+    }
+    return fallback;
+  } catch (...) {
+    return 0u;
+  }
+}
+
+uint64_t GRIDLOCK_CALL DeclarativeUiRegistry::cbSplitPane(void* hostCtx,
+                                                          int32_t orientation,
+                                                          const char* filePathUtf8) noexcept {
+  try {
+    PluginBindingContext* ctx = nullptr;
+    DeclarativeUiRegistry* self = uiRegFromHostCtx(hostCtx, &ctx);
+    if (!self) return 0u;
+    const QString path = filePathUtf8 ? QString::fromUtf8(filePathUtf8) : QString();
+    std::function<uint64_t(int32_t, const QString&)> fn;
+    {
+      std::lock_guard<std::mutex> lock(self->m_mutex);
+      fn = self->m_splitPaneFn;
+    }
+    if (fn) {
+      uint64_t newPaneId = 0u;
+      invokeOnUiRegistryThread(self, [&]() { newPaneId = fn(orientation, path); });
+      return newPaneId;
+    }
+    uint64_t newId = 0u;
+    {
+      std::lock_guard<std::mutex> lock(self->m_mutex);
+      newId = self->m_nextHeadlessPaneId++;
+      self->m_headlessPaneIds.insert(newId);
+      self->m_headlessActivePaneId = newId;
+    }
+    if (ctx && ctx->bridge && ctx->bridge->autocmdDispatcher()) {
+      ctx->bridge->autocmdDispatcher()->dispatchPaneFocusChanged(
+          newId, ctx->bridge->bufferStore()->activeBufferId(), path);
+    }
+    return newId;
+  } catch (...) {
+    return 0u;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL DeclarativeUiRegistry::cbFocusPane(void* hostCtx,
+                                                                uint64_t paneId) noexcept {
+  try {
+    PluginBindingContext* ctx = nullptr;
+    DeclarativeUiRegistry* self = uiRegFromHostCtx(hostCtx, &ctx);
+    if (!self || paneId == 0u) return GRIDLOCK_ERR_INVALID_ARG;
+    std::function<GridLockStatus(uint64_t)> fn;
+    {
+      std::lock_guard<std::mutex> lock(self->m_mutex);
+      fn = self->m_focusPaneFn;
+    }
+    if (fn) {
+      GridLockStatus st = GRIDLOCK_ERR_UNSUPPORTED;
+      invokeOnUiRegistryThread(self, [&]() { st = fn(paneId); });
+      return st;
+    }
+    {
+      std::lock_guard<std::mutex> lock(self->m_mutex);
+      if (!self->m_headlessPaneIds.contains(paneId)) return GRIDLOCK_ERR_NOT_FOUND;
+      self->m_headlessActivePaneId = paneId;
+    }
+    if (ctx && ctx->bridge && ctx->bridge->autocmdDispatcher()) {
+      ctx->bridge->autocmdDispatcher()->dispatchPaneFocusChanged(
+          paneId, ctx->bridge->bufferStore()->activeBufferId());
+    }
+    return GRIDLOCK_OK;
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL DeclarativeUiRegistry::cbClosePane(void* hostCtx,
+                                                                uint64_t paneId) noexcept {
+  try {
+    PluginBindingContext* ctx = nullptr;
+    DeclarativeUiRegistry* self = uiRegFromHostCtx(hostCtx, &ctx);
+    if (!self || paneId == 0u) return GRIDLOCK_ERR_INVALID_ARG;
+    std::function<GridLockStatus(uint64_t)> fn;
+    {
+      std::lock_guard<std::mutex> lock(self->m_mutex);
+      fn = self->m_closePaneFn;
+    }
+    if (fn) {
+      GridLockStatus st = GRIDLOCK_ERR_UNSUPPORTED;
+      invokeOnUiRegistryThread(self, [&]() { st = fn(paneId); });
+      return st;
+    }
+    uint64_t nextFocus = 1u;
+    {
+      std::lock_guard<std::mutex> lock(self->m_mutex);
+      if (!self->m_headlessPaneIds.contains(paneId)) return GRIDLOCK_ERR_NOT_FOUND;
+      if (self->m_headlessPaneIds.size() <= 1) return GRIDLOCK_ERR_UNSUPPORTED;
+      self->m_headlessPaneIds.remove(paneId);
+      if (self->m_headlessActivePaneId == paneId) {
+        self->m_headlessActivePaneId = *self->m_headlessPaneIds.constBegin();
+      }
+      nextFocus = self->m_headlessActivePaneId;
+    }
+    if (ctx && ctx->bridge && ctx->bridge->autocmdDispatcher()) {
+      ctx->bridge->autocmdDispatcher()->dispatchPaneFocusChanged(
+          nextFocus, ctx->bridge->bufferStore()->activeBufferId());
+    }
     return GRIDLOCK_OK;
   } catch (...) {
     return GRIDLOCK_ERR_UNSUPPORTED;

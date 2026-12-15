@@ -1,12 +1,27 @@
-# Build Diagnostics and Find in Files
+# Build, Code Diagnostics and Find in Files
 
-GridLock integrates both **compiler build diagnostics** and **workspace-wide Find & Replace** directly into the unified bottom panel (`#BottomConsoleTabs`, under the **`Debug`** bottom rail group / `Alt+4`). Neither workflow hijacks the interactive **`Terminal`** tab or spawns detached floating docks.
+GridLock groups **Build**, **Code Diagnostics**, **Find in Files**, and **Program Output** under their own dedicated **`Build`** vertical category icon on the bottom dock rail (`#BottomConsoleTabs`), keeping compiler, LSP, and workspace search workflows cleanly separated from the **`Debug`** bottom rail group (`GDB Console`, `Memory View`, `Evaluator`). Neither workflow hijacks the interactive **`Terminal`** tab or spawns detached floating docks.
+
+---
+
+## Live LSP Code Diagnostics Dock (`Quick Fix` & `Fix All`)
+
+The editor gutter stays dedicated exclusively to debugging and code structure (breakpoints, tracepoints, execution arrow, rank pills, line numbers, code folds, and optional Git Blame), while all live `clangd` (C/C++) and `fortls` (Fortran) diagnostics aggregate into the bottom **`Code Diagnostics`** tab and clickable status-bar `Errors / Warnings` counter pill:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/code_diagnostics_bottom_dock-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/code_diagnostics_bottom_dock-light.png">
+  <img alt="Dedicated Build bottom rail category showing Code Diagnostics dock with severity filter pills, clickable Quick Fix row buttons, Fix All toolbar button, and status-bar counter pill" src="screenshots/code_diagnostics_bottom_dock-dark.png">
+</picture>
+
+* **Severity Filter Pills & Instant Search:** Filter across **`All`**, **`Errors`**, **`Warnings`**, and **`Info/Hints`**, or type in the search bar to filter by message text, diagnostic code, or filename.
+* **Real Clickable `Quick Fix` Row Buttons & `Fix All`:** Diagnostic rows with available LSP quick fixes expose an inline **`Quick Fix`** button in the rightmost column, while the toolbar **`Fix All`** button applies all non-overlapping preferred quick fixes in bottom-to-top order inside a single atomic Piece Table undo transaction (`Ctrl+Z`) and immediately flushes `textDocument/didChange` so squiggles and counters refresh live.
 
 ---
 
 ## Unified Build Tab & Side-by-Side Splitter
 
-All build triggers in GridLock—toolbar **`Build`** (`Ctrl+B`), the toolbar **Build** dropdown menu, **`Tools -> Build Target / Clean Target / Rebuild Target / Reconfigure Build Directory`**, and pre-launch compilation when clicking **`Run`**—route exclusively into the **`Build`** tab inside `#BottomConsoleTabs`.
+All build triggers in GridLock-toolbar **`Build`** (`Ctrl+B`), the toolbar **Build** dropdown menu, **`Tools -> Build Target / Clean Target / Rebuild Target / Reconfigure Build Directory`**, and pre-launch compilation when clicking **`Run`**-route exclusively into the **`Build`** tab inside `#BottomConsoleTabs`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/build_diagnostics_splitter-dark.png">

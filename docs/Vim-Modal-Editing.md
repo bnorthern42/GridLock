@@ -1,8 +1,8 @@
 # Vim Modal Editing
 
-GridLock includes a native, UTF-8 byte-addressed **Vim Modal Editing Engine** (`VimInputHandler`, `VimMotionEngine`, `VimOperatorExecutor`, `VimTextObjectResolver`, `VimRegisterBank`, and `VimExCommandBar`) built directly on `PieceTable`, `SelectionSet`, `EditHistory`, and `TreeSitterService`—without interfering with multi-rank debugger shortcuts (`F5`, `F10`, `F11`, `Shift+F11`, `F12`).
+GridLock includes a native, UTF-8 byte-addressed **Vim Modal Editing Engine** (`VimInputHandler`, `VimMotionEngine`, `VimOperatorExecutor`, `VimTextObjectResolver`, `VimRegisterBank`, and `VimExCommandBar`) built directly on `PieceTable`, `SelectionSet`, `EditHistory`, and `TreeSitterService`-without interfering with multi-rank debugger shortcuts (`F5`, `F10`, `F11`, `Shift+F11`, `F12`).
 
-See also: [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Reference) · [Configuration and Customization](Configuration-and-Customization) · [Lua / LuaJIT `gl.*` API](Lua-API)
+See also: [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Reference) · [Snippets Guide](snippets) · [Configuration and Customization](Configuration-and-Customization) · [Lua / LuaJIT `gl.*` API](Lua-API)
 
 ---
 
@@ -54,12 +54,16 @@ All motions accept optional numeric prefixes (`[count]`) and compose uniformly a
 | **Bracket Match** | `%` | Jumps between balanced `()`, `[]`, and `{}` pairs |
 | **Character Find** | `f<ch>`, `F<ch>`, `t<ch>`, `T<ch>`, `;`, `,` | Intra-line forward/backward find (`f`/`F`) and till (`t`/`T`) with `;` (same direction) and `,` (reverse direction) repeats |
 | **Buffer Search** | `/`, `?`, `n`, `N`, `*`, `#` | `/` and `?` open `InlineFindBar`; `*` and `#` search whole-word identifier under cursor forward/backward; `n` and `N` step next/previous match |
+| **Code Folding** | `za`, `zo`, `zc`, `zM`, `zR` | Toggle fold under cursor (`za`), open fold (`zo`), close fold (`zc`), close all folds (`zM`), or open all folds (`zR`) across AST, preprocessor, and `#pragma region` spans |
+| **Git Hunk & Jump List** | `]c`, `[c`, `Ctrl+O`, `Ctrl+I` | Jump to next/previous modified Git diff hunk (`]c` / `[c`) and navigate backward/forward through cross-file cursor jump history (`Ctrl+O` / `Ctrl+I`) |
+| **Split Window Motions** | `Ctrl+W h/j/k/l/w`, `Ctrl+W v/s/c` | Move focus across split editor panes (`h`/`j`/`k`/`l`/`w`), split vertically (`v`), split horizontally (`s`), or close active split pane (`c`) |
+| **Code Actions & Format** | `ga`, `=` | Open LSP Code Actions / Quick Fixes at cursor (`ga`, matching `Alt+Enter`) or format selected lines via `CodeFormatterService` (`=`) |
 
 ---
 
 ## 4. Composable Operators, Shorthands & Atomic Undo
 
-GridLock parses the full Vim operator grammar `["<reg>][count1][operator][count2][motion | text-object]`, multiplying `count1 * count2` (for example, `2d3w` deletes 6 words) and recording every edit—including `c...<Esc>` Insert sessions—as a **single atomic `EditHistory` transaction** reverted by one `u` (`Ctrl+R` to redo).
+GridLock parses the full Vim operator grammar `["<reg>][count1][operator][count2][motion | text-object]`, multiplying `count1 * count2` (for example, `2d3w` deletes 6 words) and recording every edit-including `c...<Esc>` Insert sessions-as a **single atomic `EditHistory` transaction** reverted by one `u` (`Ctrl+R` to redo).
 
 | Operator / Key | Action |
 | :--- | :--- |
@@ -115,4 +119,27 @@ Press `:` in `Normal` or `Visual` mode to open `VimExCommandBar` at the bottom o
 | `:<N>`, `:$` | Jumps directly to 1-based line `<N>` or the last line of the buffer |
 | `:s/pat/rep/[gi]`, `:%s/pat/rep/[gi]`, `:<a,b>s/pat/rep/[gi]` | Performs regex/literal substitution on the current line, entire buffer (`%`), or line range `<a,b>` (supporting `\0`, `\1`–`\9`, `&`, `\n`, `\t`, `g` global, and `i` case-insensitive flags) in one undoable `EditHistory` transaction |
 | `:noh` / `:nohlsearch` | Dismisses active search match highlights |
+| `:vsp [file]`, `:sp [file]`, `:only` | Opens a vertical split (`:vsp`), horizontal split (`:sp`), or closes all other split panes (`:only`) |
+| `:A`, `:AV`, `:AS` | Switches between matching C/C++ header and source file in the current pane (`:A`), a vertical split (`:AV`), or a horizontal split (`:AS`) |
+| `:Format` | Formats the active C/C++ (`clang-format`) or Fortran (`fprettify`) document in a single undoable transaction |
 | `:set vim`, `:set novim`, `:set vim!` | Enables, disables, or toggles `editor.vim_mode` |
+
+---
+
+## 8. Multi-Stroke `What-Key` Chords (`<leader>` & `Ctrl+K`)
+
+When you press a multi-stroke chord prefix in `Normal` or `Visual` mode (default `<leader>` = `Space`, or global `Ctrl+K`) and pause for `what_key_delay_ms` (default `300 ms`, configurable in **`Edit -> Preferences -> Editing`**), GridLock displays the non-activating **`WhatKeyPopup`** overlay at the bottom-right of the editor showing every available sub-group and leaf binding:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/what_key_chord_popup-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/what_key_chord_popup-light.png">
+  <img alt="What-Key multi-column chord discovery popup showing leader snippet and editor groups" src="screenshots/what_key_chord_popup-dark.png">
+</picture>
+
+- **Default `<leader>` Groups (`Normal` / `Visual` Mode):**
+  - `<leader> d` (`+Debug`): Continue/Start, Step Over/Into/Out, Toggle Breakpoint, Execution Control Center.
+  - `<leader> m` (`+MPI`): Server Rack, Collective Alignment, Message Queues, Deadlock Scan.
+  - `<leader> c` (`+Code`): Code Actions (`Alt+Enter`), Format Document (`Ctrl+Shift+I`), Switch Header/Source (`Alt+O`), Toggle Git Blame (`Alt+B`), Show Hunk Diff (`Alt+G`), Call/Type Hierarchy.
+  - `<leader> s` (`+Snippets`): Expand pinned C/C++/Fortran/Assembly snippets directly at cursor (hovering a snippet entry previews its highlighted body in `SnippetHoverCard`), open `snippets.toml`, or open `Preferences -> Snippets`.
+  - `<leader> w` (`+Window`): Split Right, Split Down, Close Split, Maximize Bottom Dock.
+- **Custom Lua & C99 Plugin Chords:** Register custom chord groups and snippet triggers in `~/.config/gridlock/init.lua` via `gl.keymap.register_group("n", "<leader>p", "+Project")` and `gl.keymap.bind_snippet("n", "<leader>sh", "mpi_halo", "Insert MPI Halo")` (or via `gridlock_keymap_api_t` in C99 plugins). Press `Esc` or `Backspace` inside a chord sequence to cancel or step up one prefix level.

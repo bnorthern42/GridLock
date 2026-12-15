@@ -94,6 +94,35 @@ EditingSettingsPage::EditingSettingsPage(QWidget* parent)
         tr("Render live local variable values as muted italic ghost text after lines while paused."));
     form->addRow(QString(), m_inlineVarValuesCheck);
 
+    // Non-destructive LSP virtual type & parameter inlay pills (`editor.inlay_hints`).
+    m_inlayHintsCheck = new QCheckBox(
+        tr("Show LSP Inlay Hints (deduced C++ auto types & call-site parameter names)"), this);
+    m_inlayHintsCheck->setObjectName(QStringLiteral("inlayHintsCheck"));
+    m_inlayHintsCheck->setToolTip(
+        tr("Display non-destructive virtual type and parameter pills from clangd / fortls."));
+    form->addRow(QString(), m_inlayHintsCheck);
+
+    m_hideInlayInZenCheck = new QCheckBox(
+        tr("Hide LSP Inlay Hints in ZEN Editing Mode"), this);
+    m_hideInlayInZenCheck->setObjectName(QStringLiteral("hideInlayHintsInZenCheck"));
+    m_hideInlayInZenCheck->setToolTip(
+        tr("Suppress virtual LSP inlay-hint pills while distraction-free ZEN Editing Mode is active."));
+    form->addRow(QString(), m_hideInlayInZenCheck);
+
+    m_semanticHighlightingCheck = new QCheckBox(
+        tr("Enable LSP Semantic Highlighting & Inactive #ifdef Dimming"), this);
+    m_semanticHighlightingCheck->setObjectName(QStringLiteral("semanticHighlightingCheck"));
+    m_semanticHighlightingCheck->setToolTip(
+        tr("Layer clangd semantic token modifiers (deduced auto, virtual, readonly, deprecated, mutable T&) and dim inactive #if 0 / #ifdef preprocessor blocks."));
+    form->addRow(QString(), m_semanticHighlightingCheck);
+
+    m_formatOnSaveCheck = new QCheckBox(
+        tr("Format on Save (clang-format for C/C++, fprettify for Fortran)"), this);
+    m_formatOnSaveCheck->setObjectName(QStringLiteral("formatOnSaveCheck"));
+    m_formatOnSaveCheck->setToolTip(
+        tr("Automatically format supported C/C++ and Fortran files before writing to disk while preserving breakpoints."));
+    form->addRow(QString(), m_formatOnSaveCheck);
+
     // Sticky Scope Headers pinned at the top of EditorViewport while scrolling.
     m_stickyScrollCheck = new QCheckBox(
         tr("Pin Sticky Scope Headers at Top of Editor (editor.sticky_scroll)"), this);
@@ -152,8 +181,18 @@ int EditingSettingsPage::edgeColumn() const { return m_edgeColumnBox->value(); }
 bool EditingSettingsPage::rainbowBrackets() const { return m_rainbowBracketsCheck->isChecked(); }
 bool EditingSettingsPage::dataDocHighlighting() const { return m_dataDocHighlightingCheck->isChecked(); }
 bool EditingSettingsPage::inlineVariableValues() const { return m_inlineVarValuesCheck->isChecked(); }
+bool EditingSettingsPage::inlayHints() const { return !m_inlayHintsCheck || m_inlayHintsCheck->isChecked(); }
+bool EditingSettingsPage::semanticHighlighting() const {
+    return !m_semanticHighlightingCheck || m_semanticHighlightingCheck->isChecked();
+}
+bool EditingSettingsPage::hideInlayHintsInZenMode() const {
+    return !m_hideInlayInZenCheck || m_hideInlayInZenCheck->isChecked();
+}
 bool EditingSettingsPage::stickyScroll() const { return m_stickyScrollCheck->isChecked(); }
 bool EditingSettingsPage::vimMode() const { return m_vimModeCheck && m_vimModeCheck->isChecked(); }
+bool EditingSettingsPage::formatOnSave() const {
+    return m_formatOnSaveCheck && m_formatOnSaveCheck->isChecked();
+}
 int EditingSettingsPage::gutterMinWidthPx() const {
     return m_gutterMinWidthBox ? m_gutterMinWidthBox->value() : 28;
 }
@@ -180,8 +219,12 @@ void EditingSettingsPage::loadFromSettings() {
     m_rainbowBracketsCheck->setChecked(cfg.rainbowBracketsEnabled());
     m_dataDocHighlightingCheck->setChecked(cfg.dataDocHighlightingEnabled());
     m_inlineVarValuesCheck->setChecked(cfg.inlineVariableValuesEnabled());
+    if (m_inlayHintsCheck) m_inlayHintsCheck->setChecked(cfg.inlayHintsEnabled());
+    if (m_hideInlayInZenCheck) m_hideInlayInZenCheck->setChecked(cfg.hideInlayHintsInZenMode());
+    if (m_semanticHighlightingCheck) m_semanticHighlightingCheck->setChecked(cfg.semanticHighlightingEnabled());
     m_stickyScrollCheck->setChecked(s.value(QStringLiteral("editor.sticky_scroll"), true).toBool());
     if (m_vimModeCheck) m_vimModeCheck->setChecked(cfg.vimModeEnabled());
+    if (m_formatOnSaveCheck) m_formatOnSaveCheck->setChecked(cfg.formatOnSaveEnabled());
     if (m_gutterMinWidthBox && m_gutterMaxWidthBox) {
         const int minW = cfg.gutterMinWidthPx();
         const int maxW = cfg.gutterMaxWidthPx();
@@ -275,6 +318,30 @@ BehaviorSettingsPage::BehaviorSettingsPage(QWidget* parent)
     vcsPathLayout->addWidget(vcsBrowseBtn);
     form->addRow(tr("VCS CLI Path (Optional):"), vcsPathRow);
 
+    auto* logRow = new QWidget(this);
+    auto* logLayout = new QHBoxLayout(logRow);
+    logLayout->setContentsMargins(0, 0, 0, 0);
+    logLayout->setSpacing(6);
+    m_terminalLogLevelCombo = new QComboBox(logRow);
+    m_terminalLogLevelCombo->setObjectName(QStringLiteral("terminalLogLevelCombo"));
+    m_terminalLogLevelCombo->addItem(tr("Off (Silent)"), QStringLiteral("off"));
+    m_terminalLogLevelCombo->addItem(tr("Warnings & Errors (Default)"), QStringLiteral("warn"));
+    m_terminalLogLevelCombo->addItem(tr("Info (Operations)"), QStringLiteral("info"));
+    m_terminalLogLevelCombo->addItem(tr("Trace (Verbose Input & IPC)"), QStringLiteral("trace"));
+    m_terminalLogLevelCombo->setToolTip(
+        tr("Controls diagnostic terminal output verbosity emitted to stderr by Kitpp loggers."));
+    m_terminalLogResetBtn = new QPushButton(tr("Reset Default"), logRow);
+    m_terminalLogResetBtn->setObjectName(QStringLiteral("terminalLogLevelResetBtn"));
+    m_terminalLogResetBtn->setToolTip(tr("Reset terminal logging back to Warnings & Errors (Default)."));
+    connect(m_terminalLogResetBtn, &QPushButton::clicked, this, [this]() {
+        if (!m_terminalLogLevelCombo) return;
+        const int defIdx = m_terminalLogLevelCombo->findData(QStringLiteral("warn"));
+        if (defIdx >= 0) m_terminalLogLevelCombo->setCurrentIndex(defIdx);
+    });
+    logLayout->addWidget(m_terminalLogLevelCombo, 1);
+    logLayout->addWidget(m_terminalLogResetBtn);
+    form->addRow(tr("Terminal Logging:"), logRow);
+
     addFormNote(this, form,
                 tr("MPI executor and rank settings are "
                    "in the <b>Debugger</b> category."));
@@ -299,6 +366,9 @@ bool BehaviorSettingsPage::showVcsStatusBadge() const {
 }
 QString BehaviorSettingsPage::vcsExecutablePath() const {
     return m_vcsExecutableEdit ? m_vcsExecutableEdit->text().trimmed() : QString();
+}
+QString BehaviorSettingsPage::terminalLogLevel() const {
+    return m_terminalLogLevelCombo ? m_terminalLogLevelCombo->currentData().toString() : QStringLiteral("warn");
 }
 
 /**
@@ -326,6 +396,11 @@ void BehaviorSettingsPage::loadFromSettings() {
     }
     if (m_vcsExecutableEdit) {
         m_vcsExecutableEdit->setText(gridlock::core::ConfigManager::instance().vcsExecutablePath());
+    }
+    if (m_terminalLogLevelCombo) {
+        const QString lvl = gridlock::core::ConfigManager::instance().terminalLogLevel();
+        const int lvlIdx = m_terminalLogLevelCombo->findData(lvl);
+        m_terminalLogLevelCombo->setCurrentIndex(lvlIdx >= 0 ? lvlIdx : 1);
     }
 }
 

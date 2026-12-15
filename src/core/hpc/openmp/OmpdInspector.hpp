@@ -46,20 +46,20 @@ struct OmpLockRecord {
     QString lockId;
     /// @brief Human-readable display label (for example `"omp_lock_t lockA"` or `"#pragma omp critical(grid)"`).
     QString displayName;
-    /// @brief Lock primitive category (`Lock`, `NestLock`, or `Critical`).
-    OmpLockKind kind = OmpLockKind::Lock;
     /// @brief Target memory address of the lock object, if known.
     uint64_t address = 0;
+    /// @brief Debugger thread IDs currently blocked waiting to acquire this lock/critical.
+    QVector<int> waitingThreadIds;
+    /// @brief Source file path associated with lock wait or critical region, if known.
+    QString sourceFile;
+    /// @brief Lock primitive category (`Lock`, `NestLock`, or `Critical`).
+    OmpLockKind kind = OmpLockKind::Lock;
     /// @brief Debugger thread ID currently owning the lock/critical (`0` if unowned/unknown).
     int ownerThreadId = 0;
     /// @brief Logical OpenMP thread number of the current owner, or `-1` if unknown.
     int ownerOmpThreadNum = -1;
     /// @brief Re-entrant nesting count (`>= 1` when owned, relevant for `omp_nest_lock_t`).
     int nestingCount = 1;
-    /// @brief Debugger thread IDs currently blocked waiting to acquire this lock/critical.
-    QVector<int> waitingThreadIds;
-    /// @brief Source file path associated with lock wait or critical region, if known.
-    QString sourceFile;
     /// @brief 1-based source line number associated with lock wait or critical region, if known.
     int sourceLine = 0;
 };
@@ -68,14 +68,14 @@ struct OmpLockRecord {
 struct OmpIcvEntry {
     /// @brief Canonical OpenMP ICV identifier (e.g. `nthreads-var`, `dyn-var`, `run-sched-var`).
     QString name;
-    /// @brief OMPD scope at which the ICV was queried (`Global`, `Parallel`, `Task`, or `Thread`).
-    OmpIcvScope scope = OmpIcvScope::Global;
     /// @brief Formatted string representation of the ICV value.
     QString value;
     /// @brief Owning entity ID (`0` for Global, `teamId` for Parallel, `taskId` for Task, debugger TID for Thread).
     uint64_t scopeEntityId = 0;
     /// @brief Human-readable owning context label (e.g. `"Process"`, `"Team #10 (L2)"`, `"Task #42"`, `"OMP Thread #1"`).
     QString scopeEntityLabel;
+    /// @brief OMPD scope at which the ICV was queried (`Global`, `Parallel`, `Task`, or `Thread`).
+    OmpIcvScope scope = OmpIcvScope::Global;
     /// @brief True when the value originated from `ompd_get_icv_string_from_scope` or a string representation.
     bool isStringValue = false;
 };
@@ -103,14 +103,14 @@ enum class OmpTaskDependKind {
 
 /// @brief Single `depend(in|out|inout)` clause attached to an OpenMP explicit task.
 struct OmpTaskDependency {
-    /// @brief Dependence direction (`in`, `out`, `inout`, `mutexinoutset`, or `depobj`).
-    OmpTaskDependKind kind = OmpTaskDependKind::In;
     /// @brief Target memory address of the dependency locator (`0` if symbolic only).
     uint64_t address = 0;
     /// @brief Optional source expression or symbol name (e.g. `"A[0]"`, `"tile_buf"`).
     QString expression;
     /// @brief Explicit predecessor task ID blocking this clause (`0` for automatic conflict resolution).
     uint64_t blockerTaskId = 0;
+    /// @brief Dependence direction (`in`, `out`, `inout`, `mutexinoutset`, or `depobj`).
+    OmpTaskDependKind kind = OmpTaskDependKind::In;
     /// @brief True when this dependence has already been satisfied.
     bool satisfied = false;
 };
@@ -121,14 +121,6 @@ struct OmpTaskInfo {
     uint64_t taskId = 0;
     /// @brief Parent (generating) task identifier (`0` for implicit root tasks).
     uint64_t parentTaskId = 0;
-    /// @brief Logical OpenMP thread number (`omp_get_thread_num()`), or `-1` if unbound.
-    int ompThreadNum = -1;
-    /// @brief Task execution state label (for example, `"executing"`, `"suspended"`, or `"queued"`).
-    QString state;
-    /// @brief Display label for the task construct or function.
-    QString label;
-    /// @brief Originating task-creation stack frames.
-    QVector<OmpTaskFrame> creationBacktrace;
     /// @brief Generating task ID from `ompd_get_generating_task_handle` (`0` if none).
     uint64_t generatingTaskId = 0;
     /// @brief Scheduling task ID from `ompd_get_scheduling_task_handle` (`0` if none).
@@ -141,50 +133,58 @@ struct OmpTaskInfo {
     uint64_t enterFrameAddress = 0;
     /// @brief Exit-frame address from `ompd_get_task_frame`.
     uint64_t exitFrameAddress = 0;
+    /// @brief Task execution state label (for example, `"executing"`, `"suspended"`, or `"queued"`).
+    QString state;
+    /// @brief Display label for the task construct or function.
+    QString label;
+    /// @brief Originating task-creation stack frames.
+    QVector<OmpTaskFrame> creationBacktrace;
+    /// @brief Explicit `depend(in|out|inout)` clauses declared on this task.
+    QVector<OmpTaskDependency> dependencies;
+    /// @brief Task-scoped ICV values (`ompd_scope_task` / `ompd_scope_implicit_task`).
+    QVector<OmpIcvEntry> icvs;
+    /// @brief Logical OpenMP thread number (`omp_get_thread_num()`), or `-1` if unbound.
+    int ompThreadNum = -1;
     /// @brief True when this task is an implicit parallel-region task.
     bool isImplicit = false;
     /// @brief True for `tied` tasks (OpenMP default); false for `untied` tasks.
     bool isTied = true;
     /// @brief True when the task was created with a true `final(...)` clause.
     bool isFinal = false;
-    /// @brief Explicit `depend(in|out|inout)` clauses declared on this task.
-    QVector<OmpTaskDependency> dependencies;
-    /// @brief Task-scoped ICV values (`ompd_scope_task` / `ompd_scope_implicit_task`).
-    QVector<OmpIcvEntry> icvs;
 };
 
 /// @brief Logical OpenMP thread mapped onto its debugger thread ID and Linux OS TID.
 struct OmpThreadInfo {
-    /// @brief Debugger-local thread identifier (`ThreadEntry::threadId`).
-    int debuggerThreadId = 0;
     /// @brief Operating system LWP / thread ID.
     qint64 osTid = 0;
-    /// @brief Logical OpenMP thread index within its team, or `-1` if unknown.
-    int ompThreadNum = -1;
     /// @brief Innermost enclosing OpenMP team identifier.
     uint64_t teamId = 0;
-    /// @brief Nesting depth (`0` outside parallel regions, `>= 1` inside).
-    int parallelLevel = 0;
-    /// @brief Classified barrier or taskwait synchronization state.
-    OmpBarrierState barrierState = OmpBarrierState::None;
+    /// @brief Current instruction pointer address.
+    uint64_t pcAddress = 0;
+    /// @brief Currently executing OpenMP task ID (`0` if none).
+    uint64_t activeTaskId = 0;
     /// @brief Human-readable barrier label derived from runtime frames or `ompd_get_state`.
     QString barrierLabel;
     /// @brief Active non-runtime user function name.
     QString activeFunction;
     /// @brief Active user source file path.
     QString sourceFile;
-    /// @brief 1-based active user source line number.
-    int sourceLine = 0;
-    /// @brief Current instruction pointer address.
-    uint64_t pcAddress = 0;
-    /// @brief Currently executing OpenMP task ID (`0` if none).
-    uint64_t activeTaskId = 0;
-    /// @brief True for the primary (`omp_get_thread_num() == 0`) thread of the team.
-    bool isMaster = false;
     /// @brief Full enclosing team chain from outermost (Level 1) to innermost active team.
     QVector<uint64_t> enclosingTeamIds;
     /// @brief Thread-scoped ICV values (`ompd_scope_thread`).
     QVector<OmpIcvEntry> icvs;
+    /// @brief Debugger-local thread identifier (`ThreadEntry::threadId`).
+    int debuggerThreadId = 0;
+    /// @brief Logical OpenMP thread index within its team, or `-1` if unknown.
+    int ompThreadNum = -1;
+    /// @brief Nesting depth (`0` outside parallel regions, `>= 1` inside).
+    int parallelLevel = 0;
+    /// @brief 1-based active user source line number.
+    int sourceLine = 0;
+    /// @brief Classified barrier or taskwait synchronization state.
+    OmpBarrierState barrierState = OmpBarrierState::None;
+    /// @brief True for the primary (`omp_get_thread_num() == 0`) thread of the team.
+    bool isMaster = false;
 };
 
 /// @brief OpenMP team grouping logical threads and any nested `#pragma omp parallel` child teams.
@@ -435,12 +435,12 @@ public:
 
 private:
     QString m_customLibraryPath;
-    mutable bool m_libraryProbed = false;
+    QString m_customLabel;
+    uint64_t m_customApiVersion = 0;
     mutable OmpdLibraryHandle m_library;
     OmpdFunctionTable m_customAbi;
+    mutable bool m_libraryProbed = false;
     bool m_hasCustomAbi = false;
-    uint64_t m_customApiVersion = 0;
-    QString m_customLabel;
 };
 
 }  // namespace gridlock::core::hpc

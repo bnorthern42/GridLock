@@ -828,7 +828,7 @@ void MainWindow::syncTabBreakpointMetadata(SourceCodeView* view) const {
     if (stored.isEmpty()) return;
     QHash<int, SourceCodeView::BreakpointVisualInfo> meta;
     for (int line : view->breakpoints()) {
-        const auto s = stored.value(line, BreakpointRankMeta{-1, view->breakpointCondition(line), 0, QString(), true});
+        const auto s = stored.value(line, BreakpointRankMeta{view->breakpointCondition(line), QString(), -1, 0, true});
         meta[line] = SourceCodeView::BreakpointVisualInfo{s.rankFilter, s.condition, s.ignoreCount, s.logMessage, s.enabled};
     }
     for (auto it = stored.constBegin(); it != stored.constEnd(); ++it)

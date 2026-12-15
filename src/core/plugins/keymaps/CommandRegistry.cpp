@@ -54,6 +54,7 @@ GridLockStatus CommandRegistry::registerCommand(uint32_t ownerPluginId,
                     ? QString::fromUtf8(desc->title_utf8).trimmed()
                     : cmdId;
   entry.description = desc->description_utf8 ? QString::fromUtf8(desc->description_utf8).trimmed() : QString();
+  entry.faIconCode = desc->fa_icon_code;
   entry.hiddenFromMenu = cmdId.startsWith(QStringLiteral("lua.keymap_fn_"));
   entry.callback = desc->callback;
   entry.pluginCtx = desc->plugin_ctx;

@@ -17,10 +17,21 @@
 extern "C" {
 #endif
 
+#if defined(__cplusplus)
+#define GRIDLOCK_SHM_ALIGNAS(n) alignas(n)
+#define GRIDLOCK_SHM_STATIC_ASSERT(cond, msg) static_assert(cond, msg)
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+#define GRIDLOCK_SHM_ALIGNAS(n) _Alignas(n)
+#define GRIDLOCK_SHM_STATIC_ASSERT(cond, msg) _Static_assert(cond, msg)
+#else
+#define GRIDLOCK_SHM_ALIGNAS(n) __attribute__((aligned(n)))
+#define GRIDLOCK_SHM_STATIC_ASSERT(cond, msg) typedef char gridlock_static_assert_line_##__LINE__[(cond) ? 1 : -1]
+#endif
+
 /// @brief ASCII magic `"GLPQ"` validating a GridLock PMPI shared-memory segment.
 #define GRIDLOCK_PMPI_SHM_MAGIC       0x474C5051u /* "GLPQ" */
 /// @brief Wire-format schema version checked by `MpiQueueAnalyzer`, `MpiCommunicatorRegistry`, `MpiDatatypeRegistry`, and `MpiRmaTracker`.
-#define GRIDLOCK_PMPI_SHM_VERSION     4u
+#define GRIDLOCK_PMPI_SHM_VERSION     5u
 /// @brief Fixed slot table capacity per rank shared-memory segment.
 #define GRIDLOCK_PMPI_MAX_SLOTS       256u
 /// @brief Maximum tracked live MPI communicators per rank shared-memory segment.
@@ -203,8 +214,6 @@ typedef struct gridlock_pmpi_comm_entry_t {
   int32_t  cart_periods[GRIDLOCK_PMPI_MAX_CART_DIMS];
   /// @brief Calling rank's Cartesian coordinates (`coords[0..cart_ndims-1]`).
   int32_t  cart_coords[GRIDLOCK_PMPI_MAX_CART_DIMS];
-  /// @brief Explicit padding maintaining 8-byte alignment.
-  int32_t  reserved0;
   /// @brief Mapping from sub-communicator rank `i` (`0..comm_size-1`) to `MPI_COMM_WORLD` rank (`0..255`).
   int32_t  world_ranks[GRIDLOCK_PMPI_MAX_WORLD_RANKS];
   /// @brief Null-terminated display label for this communicator.
@@ -338,7 +347,11 @@ typedef struct gridlock_pmpi_persist_req_t {
 } gridlock_pmpi_persist_req_t;
 
 /// @brief Per-rank POSIX shared-memory header, request table, communicator registry, and RMA/persistent tables mapped at `/dev/shm/<prefix>_r<rank>`.
+/// @par Cache-Line Isolation (v5)
+/// The header occupies three dedicated 64-byte cache lines so the hot atomic seqlock counter (`seq`)
+/// never false-shares with read-mostly rank identity (CL 0) or mutable high-water counters (CL 2).
 typedef struct gridlock_pmpi_rank_shm_t {
+  /* Cache Line 0 (@0..63): read-mostly rank identity */
   /// @brief Must equal `GRIDLOCK_PMPI_SHM_MAGIC`.
   uint32_t magic;
   /// @brief Must equal `GRIDLOCK_PMPI_SHM_VERSION`.
@@ -351,10 +364,18 @@ typedef struct gridlock_pmpi_rank_shm_t {
   int32_t  rank;
   /// @brief Total `MPI_COMM_WORLD` communicator size.
   int32_t  world_size;
-  /// @brief Non-zero once this rank has entered `MPI_Finalize`.
-  uint32_t in_finalize;
+  /// @brief Explicit padding filling Cache Line 0 to 64 bytes.
+  uint32_t _pad_cl0[10];
+
+  /* Cache Line 1 (@64..127): hot atomic seqlock generation counter */
   /// @brief Seqlock generation counter incremented before and after writes (even = consistent snapshot).
-  uint32_t seq;          /* Incremented on updates (even = stable) */
+  GRIDLOCK_SHM_ALIGNAS(64) uint32_t seq; /* Incremented on updates (even = stable) */
+  /// @brief Explicit padding filling Cache Line 1 to 64 bytes.
+  uint32_t _pad_cl1[15];
+
+  /* Cache Line 2 (@128..191): mutable finalize flag and high-water table counts */
+  /// @brief Non-zero once this rank has entered `MPI_Finalize`.
+  GRIDLOCK_SHM_ALIGNAS(64) uint32_t in_finalize;
   /// @brief High-water populated slot count (`<= GRIDLOCK_PMPI_MAX_SLOTS`).
   uint32_t slot_count;   /* High-water slot index <= GRIDLOCK_PMPI_MAX_SLOTS */
   /// @brief High-water populated communicator count (`<= GRIDLOCK_PMPI_MAX_COMMS`).
@@ -369,8 +390,10 @@ typedef struct gridlock_pmpi_rank_shm_t {
   uint32_t rma_op_count;
   /// @brief High-water populated persistent/partitioned request count (`<= GRIDLOCK_PMPI_MAX_PERSIST_REQ`).
   uint32_t persist_req_count;
-  /// @brief Reserved padding maintaining 8-byte alignment.
-  uint32_t reserved_rma;
+  /// @brief Explicit padding filling Cache Line 2 to 64 bytes.
+  uint32_t _pad_cl2[8];
+
+  /* Fixed-capacity tables starting at @192 (3 x 64 B) */
   /// @brief Fixed-capacity table of tracked MPI operations and requests.
   gridlock_pmpi_slot_t entries[GRIDLOCK_PMPI_MAX_SLOTS];
   /// @brief Fixed-capacity table of tracked live MPI communicators and Cartesian topologies.
@@ -386,6 +409,21 @@ typedef struct gridlock_pmpi_rank_shm_t {
   /// @brief Fixed-capacity table of tracked persistent & MPI-4 partitioned requests.
   gridlock_pmpi_persist_req_t persist_reqs[GRIDLOCK_PMPI_MAX_PERSIST_REQ];
 } gridlock_pmpi_rank_shm_t;
+
+#if defined(__LP64__)
+GRIDLOCK_SHM_STATIC_ASSERT(sizeof(gridlock_pmpi_slot_t) == 472u, "gridlock_pmpi_slot_t LP64 layout");
+GRIDLOCK_SHM_STATIC_ASSERT(sizeof(gridlock_pmpi_dtype_entry_t) == 272u, "gridlock_pmpi_dtype_entry_t LP64 layout");
+GRIDLOCK_SHM_STATIC_ASSERT(sizeof(gridlock_pmpi_coll_entry_t) == 456u, "gridlock_pmpi_coll_entry_t LP64 layout");
+GRIDLOCK_SHM_STATIC_ASSERT(sizeof(gridlock_pmpi_comm_entry_t) == 1152u, "gridlock_pmpi_comm_entry_t LP64 layout");
+GRIDLOCK_SHM_STATIC_ASSERT(offsetof(gridlock_pmpi_comm_entry_t, world_ranks) == 80u, "comm_entry world_ranks offset");
+GRIDLOCK_SHM_STATIC_ASSERT(sizeof(gridlock_pmpi_win_entry_t) == 136u, "gridlock_pmpi_win_entry_t LP64 layout");
+GRIDLOCK_SHM_STATIC_ASSERT(sizeof(gridlock_pmpi_rma_op_t) == 384u, "gridlock_pmpi_rma_op_t LP64 layout");
+GRIDLOCK_SHM_STATIC_ASSERT(sizeof(gridlock_pmpi_persist_req_t) == 368u, "gridlock_pmpi_persist_req_t LP64 layout");
+GRIDLOCK_SHM_STATIC_ASSERT(offsetof(gridlock_pmpi_rank_shm_t, seq) == 64u, "rank_shm seq CL1 offset");
+GRIDLOCK_SHM_STATIC_ASSERT(offsetof(gridlock_pmpi_rank_shm_t, in_finalize) == 128u, "rank_shm counters CL2 offset");
+GRIDLOCK_SHM_STATIC_ASSERT(offsetof(gridlock_pmpi_rank_shm_t, entries) == 192u, "rank_shm entries offset");
+GRIDLOCK_SHM_STATIC_ASSERT(sizeof(gridlock_pmpi_rank_shm_t) == 219712u, "gridlock_pmpi_rank_shm_t LP64 layout");
+#endif
 
 #ifdef __cplusplus
 }

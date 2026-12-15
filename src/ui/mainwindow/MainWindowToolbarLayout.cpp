@@ -90,10 +90,10 @@ class WindowCloseHoverFilter final : public QObject {
     if (watched == m_btn && m_btn) {
       if (event->type() == QEvent::Enter) {
         const QColor hfg(m_btn->property("gl_hover_fg").toString());
-        m_btn->setIcon(makeToolbarVectorIcon(u"win_close", hfg.isValid() ? hfg : QColor(Qt::white)));
+        m_btn->setIcon(gridlock::core::ThemeManager::iconForRole(u"win_close", hfg.isValid() ? hfg : QColor(Qt::white)));
       } else if (event->type() == QEvent::Leave) {
         const QColor nfg(m_btn->property("gl_normal_fg").toString());
-        if (nfg.isValid()) m_btn->setIcon(makeToolbarVectorIcon(u"win_close", nfg));
+        if (nfg.isValid()) m_btn->setIcon(gridlock::core::ThemeManager::iconForRole(u"win_close", nfg));
       }
     }
     return QObject::eventFilter(watched, event);
@@ -187,18 +187,22 @@ void MainWindow::refreshToolbarIcons() {
   const QColor runFg(m_runAction && !m_runAction->isEnabled() ? pal.disabledTextHex : pal.accentTextHex);
   const QColor recFg(pal.errorHex);
   auto actFg = [&](const QAction* act) { return (act && !act->isEnabled()) ? disFg : fg; };
-  if (m_runAction) m_runAction->setIcon(makeToolbarVectorIcon(m_debugSessionActive ? u"running" : u"run", runFg, spec.iconPx));
-  if (m_continueAction) m_continueAction->setIcon(makeToolbarVectorIcon(u"continue", actFg(m_continueAction), spec.iconPx));
-  if (m_stepOverAction) m_stepOverAction->setIcon(makeToolbarVectorIcon(u"step_over", actFg(m_stepOverAction), spec.iconPx));
-  if (m_stepIntoAction) m_stepIntoAction->setIcon(makeToolbarVectorIcon(u"step_into", actFg(m_stepIntoAction), spec.iconPx));
-  if (m_stepOutAction) m_stepOutAction->setIcon(makeToolbarVectorIcon(u"step_out", actFg(m_stepOutAction), spec.iconPx));
-  if (m_runToCursorAction) m_runToCursorAction->setIcon(makeToolbarVectorIcon(u"run_to_cursor", actFg(m_runToCursorAction), spec.iconPx));
-  if (m_pauseAction) m_pauseAction->setIcon(makeToolbarVectorIcon(u"pause", actFg(m_pauseAction), spec.iconPx));
-  if (m_pauseAllAction) m_pauseAllAction->setIcon(makeToolbarVectorIcon(u"pause_all", actFg(m_pauseAllAction), spec.iconPx));
-  if (m_stopAction) m_stopAction->setIcon(makeToolbarVectorIcon(u"stop", actFg(m_stopAction), spec.iconPx));
+  auto faRole = [](QStringView kind, const QColor& col) {
+    return gridlock::core::ThemeManager::iconForRole(kind, col);
+  };
+  if (m_runAction) m_runAction->setIcon(faRole(m_debugSessionActive ? u"running" : u"run", runFg));
+  if (m_continueAction) m_continueAction->setIcon(faRole(u"continue", actFg(m_continueAction)));
+  if (m_stepOverAction) m_stepOverAction->setIcon(faRole(u"step_over", actFg(m_stepOverAction)));
+  if (m_stepIntoAction) m_stepIntoAction->setIcon(faRole(u"step_into", actFg(m_stepIntoAction)));
+  if (m_stepOutAction) m_stepOutAction->setIcon(faRole(u"step_out", actFg(m_stepOutAction)));
+  if (m_runToCursorAction) m_runToCursorAction->setIcon(faRole(u"run_to_cursor", actFg(m_runToCursorAction)));
+  if (m_pauseAction) m_pauseAction->setIcon(faRole(u"pause", actFg(m_pauseAction)));
+  if (m_pauseAllAction) m_pauseAllAction->setIcon(faRole(u"pause_all", actFg(m_pauseAllAction)));
+  if (m_stopAction) m_stopAction->setIcon(faRole(u"stop", actFg(m_stopAction)));
+  if (m_zenModeAction) m_zenModeAction->setIcon(faRole(u"zen_mode", actFg(m_zenModeAction)));
   auto syncExecBtnIcon = [&](const QString& objName, QStringView iconKind, const QAction* srcAct) {
     if (auto* btn = findChild<QToolButton*>(objName)) {
-      btn->setIcon(makeToolbarVectorIcon(iconKind, actFg(srcAct), spec.iconPx));
+      btn->setIcon(faRole(iconKind, actFg(srcAct)));
       btn->setIconSize(execIconSz);
     }
   };
@@ -210,17 +214,17 @@ void MainWindow::refreshToolbarIcons() {
   syncExecBtnIcon(QStringLiteral("toolbarPauseAllRanksBtn"), u"pause_all", m_pauseAllAction);
   syncExecBtnIcon(QStringLiteral("toolbarStopBtn"), u"stop", m_stopAction);
   if (auto* recBtn = findChild<QPushButton*>(QStringLiteral("toolbarRecordHistoryBtn"))) {
-    recBtn->setIcon(makeToolbarVectorIcon(u"record", recBtn->isChecked() ? recFg : fg));
+    recBtn->setIcon(faRole(u"record", recBtn->isChecked() ? recFg : fg));
     recBtn->setIconSize(QSize(12, 12));
   }
   if (auto* sbBtn = findChild<QPushButton*>(QStringLiteral("toolbarStepBackBtn"))) {
-    sbBtn->setIcon(makeToolbarVectorIcon(u"step_back", fg)); sbBtn->setIconSize(QSize(12, 12));
+    sbBtn->setIcon(faRole(u"step_back", fg)); sbBtn->setIconSize(QSize(12, 12));
   }
   if (auto* rcBtn = findChild<QPushButton*>(QStringLiteral("toolbarReverseContinueBtn"))) {
-    rcBtn->setIcon(makeToolbarVectorIcon(u"reverse_continue", fg)); rcBtn->setIconSize(QSize(12, 12));
+    rcBtn->setIcon(faRole(u"reverse_continue", fg)); rcBtn->setIconSize(QSize(12, 12));
   }
   if (auto* searchBtn = findChild<QPushButton*>(QStringLiteral("toolbarSearchEverywhereBtn"))) {
-    searchBtn->setIcon(makeToolbarVectorIcon(u"search", fg)); searchBtn->setIconSize(QSize(16, 16));
+    searchBtn->setIcon(faRole(u"search", fg)); searchBtn->setIconSize(QSize(16, 16));
   }
   const QString winBtnStyle = QStringLiteral(
       "QToolButton { background: transparent; border: none; border-radius: 3px; padding: 0px; } "
@@ -232,13 +236,13 @@ void MainWindow::refreshToolbarIcons() {
       "QToolButton:focus { border: 1.5px solid %2; outline: none; }").arg(pal.errorHex, pal.accentHex);
   if (m_windowMinimizeBtn) {
     m_windowMinimizeBtn->setText(QString());
-    m_windowMinimizeBtn->setIcon(makeToolbarVectorIcon(u"win_minimize", fg));
+    m_windowMinimizeBtn->setIcon(faRole(u"win_minimize", fg));
     m_windowMinimizeBtn->setIconSize(QSize(12, 12));
     m_windowMinimizeBtn->setStyleSheet(winBtnStyle);
   }
   if (m_windowMaximizeBtn) {
     m_windowMaximizeBtn->setText(QString());
-    m_windowMaximizeBtn->setIcon(makeToolbarVectorIcon(isMaximized() ? u"win_restore" : u"win_maximize", fg));
+    m_windowMaximizeBtn->setIcon(faRole(isMaximized() ? u"win_restore" : u"win_maximize", fg));
     m_windowMaximizeBtn->setIconSize(QSize(12, 12));
     m_windowMaximizeBtn->setStyleSheet(winBtnStyle);
   }
@@ -252,7 +256,7 @@ void MainWindow::refreshToolbarIcons() {
     }
     m_windowCloseBtn->setText(QString());
     m_windowCloseBtn->setIcon(
-        makeToolbarVectorIcon(u"win_close", m_windowCloseBtn->underMouse() ? closeHoverFg : fg));
+        faRole(u"win_close", m_windowCloseBtn->underMouse() ? closeHoverFg : fg));
     m_windowCloseBtn->setIconSize(QSize(12, 12));
     m_windowCloseBtn->setStyleSheet(closeBtnStyle);
   }
@@ -692,6 +696,21 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
       refreshInlineRankLenses();
     });
 
+    QAction* inlayAct = viewMenu->addAction(tr("Show LSP &Inlay Hints"));
+    inlayAct->setObjectName(QStringLiteral("actionToggleInlayHints"));
+    inlayAct->setCheckable(true);
+    inlayAct->setChecked(gridlock::core::ConfigManager::instance().inlayHintsEnabled());
+    connect(inlayAct, &QAction::toggled, this, [](bool on) {
+      gridlock::core::ConfigManager::instance().setInlayHintsEnabled(on);
+    });
+    gridlock::core::ConfigManager::instance().registerInlayHintsListener(
+        inlayAct, [inlayAct](bool on) {
+          if (inlayAct->isChecked() != on) {
+            const QSignalBlocker b(inlayAct);
+            inlayAct->setChecked(on);
+          }
+        });
+
     QAction* stickyAct = viewMenu->addAction(tr("Sticky Scope &Headers"));
     stickyAct->setObjectName(QStringLiteral("actionToggleStickyScroll"));
     stickyAct->setCheckable(true);
@@ -711,6 +730,22 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
         sv->editorViewport()->set_sticky_scroll_enabled(on);
       }
     });
+    QAction* gitBlameAct = viewMenu->addAction(tr("Show Git Blame"));
+    gitBlameAct->setObjectName(QStringLiteral("actionToggleGitBlameGutter"));
+    auto syncViewGitBlameLabel = [this, gitBlameAct]() {
+      const SourceCodeView* sv = getSourceCodeView();
+      const bool visible = sv && sv->isGitBlameGutterVisible();
+      gitBlameAct->setText(visible ? tr("Hide Git Blame") : tr("Show Git Blame"));
+    };
+    syncViewGitBlameLabel();
+    connect(viewMenu, &QMenu::aboutToShow, this, syncViewGitBlameLabel);
+    connect(gitBlameAct, &QAction::triggered, this, [this, syncViewGitBlameLabel]() {
+      if (SourceCodeView* sv = getSourceCodeView()) {
+        sv->toggleGitBlameGutter();
+      }
+      syncViewGitBlameLabel();
+    });
+
     viewMenu->addSeparator();
     auto* redockAct = viewMenu->addAction(tr("Redoc&k All Floating Panels"), this, &MainWindow::redockAllFloatingPanels);
     redockAct->setObjectName(QStringLiteral("actionRedockAllFloatingPanels"));

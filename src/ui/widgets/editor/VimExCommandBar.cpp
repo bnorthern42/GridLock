@@ -37,7 +37,7 @@ VimExCommandBar::VimExCommandBar(SourceCodeView* hostView)
   m_edit = new QLineEdit(this);
   m_edit->setObjectName(QStringLiteral("vimExLineEdit"));
   m_edit->setFrame(false);
-  m_edit->setPlaceholderText(tr("w, q, wq, <line>, %s/pat/rep/g, noh, set vim/novim"));
+  m_edit->setPlaceholderText(tr("w, q, wq, <line>, %s/pat/rep/g, foldo/foldc, noh, set vim/novim"));
   m_edit->installEventFilter(this);
   connect(m_edit, &QLineEdit::textChanged, this, [this]() { clearError(); });
   layout->addWidget(m_edit, 1);

@@ -473,4 +473,72 @@ VimMotionSpan VimMotionEngine::motion_search(const PieceTable& table, size_t cur
   return VimMotionSpan::exclusive(matches[chosen_idx]);
 }
 
+VimMotionSpan VimMotionEngine::motion_j_visible(
+    const PieceTable& table, const FoldTree& fold_tree, size_t cursor_byte, size_t count,
+    std::optional<size_t> preferred_visual_col, size_t tab_width) {
+  if (!fold_tree.has_collapsed()) {
+    return motion_j(table, cursor_byte, count, preferred_visual_col, tab_width);
+  }
+  const size_t total_lines = table.line_count();
+  if (total_lines == 0) return VimMotionSpan::invalid(0);
+  const TextPoint pt = table.offset_to_point((std::min)(cursor_byte, table.byte_length()));
+  const size_t vis_col = preferred_visual_col.value_or(table.visual_column(pt.line, pt.column, tab_width));
+  const size_t dst_line = fold_tree.step_visible_line(pt.line, +1, std::max<size_t>(1, count), total_lines);
+  if (dst_line == pt.line) return VimMotionSpan::invalid(cursor_byte);
+  const size_t dst_col = table.byte_col_for_visual_column(dst_line, vis_col, tab_width);
+  const size_t raw_target = table.point_to_offset(TextPoint{dst_line, dst_col});
+  return VimMotionSpan::linewise_at(clamp_normal_cursor_on_line(table, raw_target));
+}
+
+VimMotionSpan VimMotionEngine::motion_k_visible(
+    const PieceTable& table, const FoldTree& fold_tree, size_t cursor_byte, size_t count,
+    std::optional<size_t> preferred_visual_col, size_t tab_width) {
+  if (!fold_tree.has_collapsed()) {
+    return motion_k(table, cursor_byte, count, preferred_visual_col, tab_width);
+  }
+  const size_t total_lines = table.line_count();
+  if (total_lines == 0) return VimMotionSpan::invalid(0);
+  const TextPoint pt = table.offset_to_point((std::min)(cursor_byte, table.byte_length()));
+  const size_t vis_col = preferred_visual_col.value_or(table.visual_column(pt.line, pt.column, tab_width));
+  const size_t dst_line = fold_tree.step_visible_line(pt.line, -1, std::max<size_t>(1, count), total_lines);
+  if (dst_line == pt.line) return VimMotionSpan::invalid(cursor_byte);
+  const size_t dst_col = table.byte_col_for_visual_column(dst_line, vis_col, tab_width);
+  const size_t raw_target = table.point_to_offset(TextPoint{dst_line, dst_col});
+  return VimMotionSpan::linewise_at(clamp_normal_cursor_on_line(table, raw_target));
+}
+
+VimMotionSpan VimMotionEngine::motion_zj(
+    const PieceTable& table, const FoldTree& fold_tree, size_t cursor_byte, size_t count) {
+  if (table.empty() || fold_tree.empty()) return VimMotionSpan::invalid(cursor_byte);
+  size_t cur_line = table.offset_to_point((std::min)(cursor_byte, table.byte_length())).line;
+  const size_t steps = std::max<size_t>(1, count);
+  bool moved = false;
+  for (size_t i = 0; i < steps; ++i) {
+    const auto nxt = fold_tree.next_visible_fold_start(cur_line);
+    if (!nxt.has_value()) break;
+    cur_line = *nxt;
+    moved = true;
+  }
+  if (!moved) return VimMotionSpan::invalid(cursor_byte);
+  return VimMotionSpan::linewise_at(
+      clamp_normal_cursor_on_line(table, first_non_blank_on_line(table, cur_line)));
+}
+
+VimMotionSpan VimMotionEngine::motion_zk(
+    const PieceTable& table, const FoldTree& fold_tree, size_t cursor_byte, size_t count) {
+  if (table.empty() || fold_tree.empty()) return VimMotionSpan::invalid(cursor_byte);
+  size_t cur_line = table.offset_to_point((std::min)(cursor_byte, table.byte_length())).line;
+  const size_t steps = std::max<size_t>(1, count);
+  bool moved = false;
+  for (size_t i = 0; i < steps; ++i) {
+    const auto prv = fold_tree.prev_visible_fold_start(cur_line);
+    if (!prv.has_value()) break;
+    cur_line = *prv;
+    moved = true;
+  }
+  if (!moved) return VimMotionSpan::invalid(cursor_byte);
+  return VimMotionSpan::linewise_at(
+      clamp_normal_cursor_on_line(table, first_non_blank_on_line(table, cur_line)));
+}
+
 }  // namespace gridlock::core::editor

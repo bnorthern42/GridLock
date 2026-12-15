@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <type_traits>
 
 #include <QDateTime>
 #include <QFile>
@@ -74,6 +75,18 @@ bool isCompilerInternalElfSymbol(const QString& name) {
         if (name.startsWith(pfx)) return true;
     }
     return false;
+}
+
+template <typename T>
+bool readElfStruct(const QByteArray& buf, uint64_t offset, T& out) {
+    static_assert(std::is_trivially_copyable_v<T>);
+    uint64_t end = 0;
+    if (__builtin_add_overflow(offset, static_cast<uint64_t>(sizeof(T)), &end) ||
+        end > static_cast<uint64_t>(buf.size())) {
+        return false;
+    }
+    std::memcpy(&out, buf.constData() + offset, sizeof(T));
+    return true;
 }
 
 }  // namespace
@@ -161,65 +174,65 @@ bool ElfBinaryInspector::loadFromData(const QByteArray& data, const QString& sou
     m_filePath = sourcePath;
 
     // Step 2: Verify buffer is large enough to contain an ELF64 header
-    if (static_cast<size_t>(m_fileData.size()) < sizeof(Elf64_Ehdr)) {
+    Elf64_Ehdr ehdr{};
+    if (!readElfStruct(m_fileData, 0, ehdr)) {
         return false;
     }
 
-    const auto* ehdr = reinterpret_cast<const Elf64_Ehdr*>(m_fileData.constData());
-
     // Step 3: Validate ELF magic bytes: 0x7F, 'E', 'L', 'F'
-    if (ehdr->e_ident[EI_MAG0] != ELFMAG0 ||
-        ehdr->e_ident[EI_MAG1] != ELFMAG1 ||
-        ehdr->e_ident[EI_MAG2] != ELFMAG2 ||
-        ehdr->e_ident[EI_MAG3] != ELFMAG3) {
+    if (ehdr.e_ident[EI_MAG0] != ELFMAG0 ||
+        ehdr.e_ident[EI_MAG1] != ELFMAG1 ||
+        ehdr.e_ident[EI_MAG2] != ELFMAG2 ||
+        ehdr.e_ident[EI_MAG3] != ELFMAG3) {
         return false;
     }
 
     // Step 4: Require 64-bit ELF class (ELFCLASS64) and valid header size
-    if (ehdr->e_ident[EI_CLASS] != ELFCLASS64 ||
-        ehdr->e_ehsize < sizeof(Elf64_Ehdr) ||
-        static_cast<uint64_t>(ehdr->e_ehsize) > static_cast<uint64_t>(m_fileData.size())) {
+    if (ehdr.e_ident[EI_CLASS] != ELFCLASS64 ||
+        ehdr.e_ehsize < sizeof(Elf64_Ehdr) ||
+        static_cast<uint64_t>(ehdr.e_ehsize) > static_cast<uint64_t>(m_fileData.size())) {
         return false;
     }
 
     // Record entry point virtual memory address and ELF machine architecture
-    m_entryPoint = ehdr->e_entry;
-    m_elfMachine = ehdr->e_machine;
+    m_entryPoint = ehdr.e_entry;
+    m_elfMachine = ehdr.e_machine;
 
     // Step 5: Validate section header table presence and entry size consistency
     const uint64_t fileSize = static_cast<uint64_t>(m_fileData.size());
-    if (ehdr->e_shoff == 0) {
-        if (ehdr->e_shnum != 0) {
+    if (ehdr.e_shoff == 0) {
+        if (ehdr.e_shnum != 0) {
             return false;
         }
         m_valid = true;
         return true;
     }
-    if (ehdr->e_shentsize != sizeof(Elf64_Shdr) ||
-        ehdr->e_shoff < sizeof(Elf64_Ehdr) ||
-        ehdr->e_shoff >= fileSize) {
+    if (ehdr.e_shentsize != sizeof(Elf64_Shdr) ||
+        ehdr.e_shoff < sizeof(Elf64_Ehdr) ||
+        ehdr.e_shoff >= fileSize) {
         return false;
     }
 
     // Step 6: Overflow-safe verification that section header table resides within buffer bounds
     uint64_t shTableBytes = 0;
     uint64_t shTableEnd = 0;
-    if (__builtin_mul_overflow(static_cast<uint64_t>(ehdr->e_shnum),
+    if (__builtin_mul_overflow(static_cast<uint64_t>(ehdr.e_shnum),
                                static_cast<uint64_t>(sizeof(Elf64_Shdr)),
                                &shTableBytes) ||
-        __builtin_add_overflow(ehdr->e_shoff, shTableBytes, &shTableEnd) ||
+        __builtin_add_overflow(ehdr.e_shoff, shTableBytes, &shTableEnd) ||
         shTableEnd > fileSize) {
         return false;
     }
 
     // Validate section header string table index and each file-backed section span
-    if (ehdr->e_shstrndx != SHN_UNDEF && ehdr->e_shstrndx >= ehdr->e_shnum) {
+    if (ehdr.e_shstrndx != SHN_UNDEF && ehdr.e_shstrndx >= ehdr.e_shnum) {
         return false;
     }
-    const auto* shdrs = reinterpret_cast<const Elf64_Shdr*>(
-        m_fileData.constData() + ehdr->e_shoff);
-    for (uint16_t i = 0; i < ehdr->e_shnum; ++i) {
-        const auto& sh = shdrs[i];
+    for (uint16_t i = 0; i < ehdr.e_shnum; ++i) {
+        Elf64_Shdr sh{};
+        if (!readElfStruct(m_fileData, ehdr.e_shoff + static_cast<uint64_t>(i) * sizeof(Elf64_Shdr), sh)) {
+            return false;
+        }
         if (sh.sh_type != SHT_NOBITS && sh.sh_type != SHT_NULL) {
             uint64_t secEnd = 0;
             if (__builtin_add_overflow(sh.sh_offset, sh.sh_size, &secEnd) ||
@@ -245,18 +258,22 @@ bool ElfBinaryInspector::loadFromData(const QByteArray& data, const QString& sou
  * section names from the .shstrtab section header string table.
  */
 void ElfBinaryInspector::parseSections() {
-    const auto* ehdr = reinterpret_cast<const Elf64_Ehdr*>(m_fileData.constData());
-    const auto* shdrs = reinterpret_cast<const Elf64_Shdr*>(
-        m_fileData.constData() + ehdr->e_shoff);
+    Elf64_Ehdr ehdr{};
+    if (!readElfStruct(m_fileData, 0, ehdr)) {
+        return;
+    }
 
     // Locate section header string table (.shstrtab) if index is within range
     const char* shstrtab = nullptr;
     size_t shstrtabSize = 0;
-    if (ehdr->e_shstrndx < ehdr->e_shnum) {
-        const auto& strSec = shdrs[ehdr->e_shstrndx];
+    if (ehdr.e_shstrndx < ehdr.e_shnum) {
+        Elf64_Shdr strSec{};
         uint64_t strEnd = 0;
         // Ensure string table data is fully contained within the file buffer without overflow
-        if (!__builtin_add_overflow(strSec.sh_offset, strSec.sh_size, &strEnd) &&
+        if (readElfStruct(m_fileData,
+                          ehdr.e_shoff + static_cast<uint64_t>(ehdr.e_shstrndx) * sizeof(Elf64_Shdr),
+                          strSec) &&
+            !__builtin_add_overflow(strSec.sh_offset, strSec.sh_size, &strEnd) &&
             strEnd <= static_cast<uint64_t>(m_fileData.size())) {
             shstrtab = m_fileData.constData() + strSec.sh_offset;
             shstrtabSize = static_cast<size_t>(strSec.sh_size);
@@ -264,9 +281,12 @@ void ElfBinaryInspector::parseSections() {
     }
 
     // Allocate storage for each section entry
-    m_sections.reserve(ehdr->e_shnum);
-    for (uint16_t i = 0; i < ehdr->e_shnum; ++i) {
-        const auto& sh = shdrs[i];
+    m_sections.reserve(ehdr.e_shnum);
+    for (uint16_t i = 0; i < ehdr.e_shnum; ++i) {
+        Elf64_Shdr sh{};
+        if (!readElfStruct(m_fileData, ehdr.e_shoff + static_cast<uint64_t>(i) * sizeof(Elf64_Shdr), sh)) {
+            break;
+        }
         if (sh.sh_type == SHT_NULL) {
             continue;
         }
@@ -296,25 +316,34 @@ void ElfBinaryInspector::parseSections() {
  * virtual address, and deduplicating entries.
  */
 void ElfBinaryInspector::parseSymbols() {
-    const auto* ehdr = reinterpret_cast<const Elf64_Ehdr*>(m_fileData.constData());
-    const auto* shdrs = reinterpret_cast<const Elf64_Shdr*>(
-        m_fileData.constData() + ehdr->e_shoff);
+    Elf64_Ehdr ehdr{};
+    if (!readElfStruct(m_fileData, 0, ehdr)) {
+        return;
+    }
 
     const char* shstrtab = nullptr;
     size_t shstrtabSize = 0;
-    if (ehdr->e_shstrndx < ehdr->e_shnum) {
-        const auto& secStr = shdrs[ehdr->e_shstrndx];
+    if (ehdr.e_shstrndx < ehdr.e_shnum) {
+        Elf64_Shdr secStr{};
         uint64_t secStrEnd = 0;
-        if (!__builtin_add_overflow(secStr.sh_offset, secStr.sh_size, &secStrEnd) &&
+        if (readElfStruct(m_fileData,
+                          ehdr.e_shoff + static_cast<uint64_t>(ehdr.e_shstrndx) * sizeof(Elf64_Shdr),
+                          secStr) &&
+            !__builtin_add_overflow(secStr.sh_offset, secStr.sh_size, &secStrEnd) &&
             secStrEnd <= static_cast<uint64_t>(m_fileData.size())) {
             shstrtab = m_fileData.constData() + secStr.sh_offset;
             shstrtabSize = static_cast<size_t>(secStr.sh_size);
         }
     }
     auto sectionNameForIndex = [&](uint16_t shndx) -> QString {
-        if (shndx == SHN_UNDEF || shndx >= SHN_LORESERVE || shndx >= ehdr->e_shnum) return {};
+        if (shndx == SHN_UNDEF || shndx >= SHN_LORESERVE || shndx >= ehdr.e_shnum) return {};
         if (!shstrtab) return {};
-        const auto& targetSec = shdrs[shndx];
+        Elf64_Shdr targetSec{};
+        if (!readElfStruct(m_fileData,
+                           ehdr.e_shoff + static_cast<uint64_t>(shndx) * sizeof(Elf64_Shdr),
+                           targetSec)) {
+            return {};
+        }
         if (targetSec.sh_name >= shstrtabSize) return {};
         const size_t maxLen = shstrtabSize - targetSec.sh_name;
         const size_t nameLen = strnlen(shstrtab + targetSec.sh_name, maxLen);
@@ -322,20 +351,26 @@ void ElfBinaryInspector::parseSymbols() {
     };
 
     // Scan all sections looking for symbol tables (static symtab or dynamic dynsym)
-    for (uint16_t i = 0; i < ehdr->e_shnum; ++i) {
-        const auto& sh = shdrs[i];
+    for (uint16_t i = 0; i < ehdr.e_shnum; ++i) {
+        Elf64_Shdr sh{};
+        if (!readElfStruct(m_fileData, ehdr.e_shoff + static_cast<uint64_t>(i) * sizeof(Elf64_Shdr), sh)) {
+            break;
+        }
         if (sh.sh_type != SHT_SYMTAB && sh.sh_type != SHT_DYNSYM) {
             continue;
         }
         // Link field in section header points to associated string table section index
-        if (sh.sh_link >= ehdr->e_shnum) {
+        if (sh.sh_link >= ehdr.e_shnum) {
             continue;
         }
 
         // Linked section contains corresponding symbol string table
-        const auto& strSec = shdrs[sh.sh_link];
+        Elf64_Shdr strSec{};
         uint64_t strEnd = 0;
-        if (__builtin_add_overflow(strSec.sh_offset, strSec.sh_size, &strEnd) ||
+        if (!readElfStruct(m_fileData,
+                           ehdr.e_shoff + static_cast<uint64_t>(sh.sh_link) * sizeof(Elf64_Shdr),
+                           strSec) ||
+            __builtin_add_overflow(strSec.sh_offset, strSec.sh_size, &strEnd) ||
             strEnd > static_cast<uint64_t>(m_fileData.size())) {
             continue;
         }
@@ -350,13 +385,14 @@ void ElfBinaryInspector::parseSymbols() {
             continue;
         }
 
-        const size_t numSyms = sh.sh_size / sizeof(Elf64_Sym);
-        const auto* syms = reinterpret_cast<const Elf64_Sym*>(
-            m_fileData.constData() + sh.sh_offset);
+        const size_t numSyms = static_cast<size_t>(sh.sh_size / sh.sh_entsize);
 
-        // Iterate all symbol entries within the table
+        // Iterate all symbol entries within the table respecting sh_entsize stride
         for (size_t s = 0; s < numSyms; ++s) {
-            const auto& sym = syms[s];
+            Elf64_Sym sym{};
+            if (!readElfStruct(m_fileData, sh.sh_offset + static_cast<uint64_t>(s) * sh.sh_entsize, sym)) {
+                break;
+            }
             // Ensure symbol name index points within the string table bounds
             if (sym.st_name == 0 || sym.st_name >= strtabSize) {
                 continue;
@@ -390,9 +426,14 @@ void ElfBinaryInspector::parseSymbols() {
             }
 
             if (sym.st_value != 0 && sym.st_shndx != SHN_UNDEF &&
-                sym.st_shndx < SHN_LORESERVE && sym.st_shndx < ehdr->e_shnum &&
+                sym.st_shndx < SHN_LORESERVE && sym.st_shndx < ehdr.e_shnum &&
                 !isExcludedElfDataSection(secName) && !isCompilerInternalElfSymbol(symName)) {
-                const bool secIsExec = (shdrs[sym.st_shndx].sh_flags & SHF_EXECINSTR) != 0;
+                Elf64_Shdr symSec{};
+                const bool hasSymSec = readElfStruct(
+                    m_fileData,
+                    ehdr.e_shoff + static_cast<uint64_t>(sym.st_shndx) * sizeof(Elf64_Shdr),
+                    symSec);
+                const bool secIsExec = hasSymSec && ((symSec.sh_flags & SHF_EXECINSTR) != 0);
                 const bool isGlobalDataLabel =
                     isNotype && (bind == STB_GLOBAL || bind == STB_WEAK) && !secIsExec;
                 if (isObj || isGlobalDataLabel) {
@@ -640,5 +681,29 @@ bool ElfBinaryInspector::savePatchedBinary(const QString& outputPath) const {
     return true;
 }
 
+template <typename T>
+bool readElfStruct(const QByteArray& buf, uint64_t offset, T& out) {
+    static_assert(std::is_trivially_copyable_v<T>);
+    uint64_t end = 0;
+    if (__builtin_add_overflow(offset, static_cast<uint64_t>(sizeof(T)), &end) ||
+        end > static_cast<uint64_t>(buf.size())) {
+        return false;
+    }
+    std::memcpy(&out, buf.constData() + offset, sizeof(T));
+    return true;
+}
+
 }  // namespace core
+template <typename T>
+bool readElfStruct(const QByteArray& buf, uint64_t offset, T& out) {
+    static_assert(std::is_trivially_copyable_v<T>);
+    uint64_t end = 0;
+    if (__builtin_add_overflow(offset, static_cast<uint64_t>(sizeof(T)), &end) ||
+        end > static_cast<uint64_t>(buf.size())) {
+        return false;
+    }
+    std::memcpy(&out, buf.constData() + offset, sizeof(T));
+    return true;
+}
+
 }  // namespace gridlock

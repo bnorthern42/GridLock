@@ -319,7 +319,7 @@ void GdbConsoleWidget::appendRetainedLog(int rank, const QString& text, Retained
     const qsizetype entryBytes = stored.size() * static_cast<qsizetype>(sizeof(QChar));
     const bool isInput = (kind == RetainedLogKind::Input);
     const bool isRepl = (kind == RetainedLogKind::ReplOutput || kind == RetainedLogKind::ReplError);
-    m_logs.push_back({rank, std::move(stored), isInput, isRepl, kind == RetainedLogKind::ReplError});
+    m_logs.push_back({std::move(stored), rank, isInput, isRepl, kind == RetainedLogKind::ReplError});
     m_totalLogBytes += entryBytes;
     while (static_cast<int>(m_logs.size()) > kMaxLogEntries ||
            (m_totalLogBytes > kMaxLogBytes && m_logs.size() > 1)) {

@@ -121,8 +121,8 @@ public:
 private:
     void closeHandle() noexcept;
 
-    DisasmArchitecture m_arch = DisasmArchitecture::Unknown;
     uintptr_t m_handle = 0;
+    DisasmArchitecture m_arch = DisasmArchitecture::Unknown;
     bool m_valid = false;
 };
 

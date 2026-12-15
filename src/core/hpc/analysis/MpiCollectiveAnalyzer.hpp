@@ -21,8 +21,20 @@ namespace gridlock::core {
 
 /// @brief Per-rank unwound MPI progress-engine and collective classification snapshot.
 struct RankCollectiveState {
+  /// @brief Canonical `MPI_*` primitive name, or empty when stopped in user code.
+  QString collective;
+  /// @brief Source path of the first non-runtime user caller frame.
+  QString callerFile;
+  /// @brief Demangled function name of the first non-runtime user caller frame.
+  QString callerFunc;
+  /// @brief Instruction address of the first non-runtime user caller frame.
+  quint64 callerAddress = 0;
+  /// @brief Formatted UI badge string (for example, `"[MPI WAIT] (MPI_Allreduce)"`).
+  QString statusBadge;
   /// @brief Zero-based MPI rank index.
   int rank = 0;
+  /// @brief 1-based line number of the first non-runtime user caller frame.
+  int callerLine = 0;
   /// @brief False when the rank is idle or has exited.
   bool isActive = true;
   /// @brief True when the rank is actively executing (`*running`).
@@ -31,20 +43,8 @@ struct RankCollectiveState {
   bool inMpiWait = false;
   /// @brief True when `collective` names an MPI collective (`MPI_Allreduce`, `MPI_Bcast`, `MPI_Barrier`, etc.).
   bool isCollective = false;
-  /// @brief Canonical `MPI_*` primitive name, or empty when stopped in user code.
-  QString collective;
-  /// @brief Source path of the first non-runtime user caller frame.
-  QString callerFile;
-  /// @brief 1-based line number of the first non-runtime user caller frame.
-  int callerLine = 0;
-  /// @brief Demangled function name of the first non-runtime user caller frame.
-  QString callerFunc;
-  /// @brief Instruction address of the first non-runtime user caller frame.
-  quint64 callerAddress = 0;
   /// @brief True when active stopped ranks diverge across collectives or user lines.
   bool mismatch = false;
-  /// @brief Formatted UI badge string (for example, `"[MPI WAIT] (MPI_Allreduce)"`).
-  QString statusBadge;
 };
 
 /// @brief Groups MPI ranks sharing the same `(callerLocation, collective)` alignment bucket in the Collective Alignment Matrix.
@@ -53,8 +53,6 @@ struct CollectiveAlignmentGroup {
   QString callerLocation;
   /// @brief Full source path of the representative caller frame.
   QString callerFile;
-  /// @brief 1-based caller line number.
-  int callerLine = 0;
   /// @brief Representative demangled caller function name.
   QString callerFunc;
   /// @brief Canonical `MPI_*` collective name or `"(User Code)"`.
@@ -63,10 +61,12 @@ struct CollectiveAlignmentGroup {
   QVector<int> ranks;
   /// @brief Compact range summary (for example, `"R0-R2, R4 (4)"`).
   QString rankSetLabel;
-  /// @brief True when this group participates in a cross-rank collective mismatch.
-  bool isMismatch = false;
   /// @brief Alignment verdict (`"ALIGNED"`, `"MISMATCH: SPLIT COLLECTIVES"`, or `"MISMATCH: PEER AT USER LINE"`).
   QString status;
+  /// @brief 1-based caller line number.
+  int callerLine = 0;
+  /// @brief True when this group participates in a cross-rank collective mismatch.
+  bool isMismatch = false;
 };
 
 /// @brief Classifies per-rank MPI/UCX/OFI progress-spin stacks, maintains the Collective Alignment Matrix, and guards single-rank resumes inside barriers and reductions.

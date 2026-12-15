@@ -10,6 +10,7 @@
 #include "MainWindowDocCaptureDialogs.hpp"
 #include "MainWindowDocCaptureHelpers.hpp"
 #include "MainWindowDocCapturePrefs.hpp"
+#include "MainWindowDocCaptureV17.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -445,12 +446,12 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
     {
       LspCompletionPopup popup;
       popup.setItems({
-          {QStringLiteral("MPI_Comm_rank"), QStringLiteral("MPI_Comm_rank"), QStringLiteral("Function"), QStringLiteral("int (MPI_Comm comm, int *rank)")},
-          {QStringLiteral("MPI_Allreduce"), QStringLiteral("MPI_Allreduce"), QStringLiteral("Function"), QStringLiteral("int (const void *sendbuf, void *recvbuf, ...)")},
-          {QStringLiteral("MPI_Send"), QStringLiteral("MPI_Send"), QStringLiteral("Function"), QStringLiteral("int (const void *buf, int count, MPI_Datatype, ...)")},
-          {QStringLiteral("MPI_Recv"), QStringLiteral("MPI_Recv"), QStringLiteral("Function"), QStringLiteral("int (void *buf, int count, MPI_Datatype, ...)")},
-          {QStringLiteral("std::vector"), QStringLiteral("std::vector"), QStringLiteral("Class"), QStringLiteral("template<class T, class Allocator>")},
-          {QStringLiteral("send_buf"), QStringLiteral("send_buf"), QStringLiteral("Variable"), QStringLiteral("std::vector<int>")},
+          {QStringLiteral("MPI_Comm_rank"), QStringLiteral("MPI_Comm_rank"), QStringLiteral("Function"), QStringLiteral("int (MPI_Comm comm, int *rank)"), {}, std::nullopt},
+          {QStringLiteral("MPI_Allreduce"), QStringLiteral("MPI_Allreduce"), QStringLiteral("Function"), QStringLiteral("int (const void *sendbuf, void *recvbuf, ...)"), {}, std::nullopt},
+          {QStringLiteral("MPI_Send"), QStringLiteral("MPI_Send"), QStringLiteral("Function"), QStringLiteral("int (const void *buf, int count, MPI_Datatype, ...)"), {}, std::nullopt},
+          {QStringLiteral("MPI_Recv"), QStringLiteral("MPI_Recv"), QStringLiteral("Function"), QStringLiteral("int (void *buf, int count, MPI_Datatype, ...)"), {}, std::nullopt},
+          {QStringLiteral("std::vector"), QStringLiteral("std::vector"), QStringLiteral("Class"), QStringLiteral("template<class T, class Allocator>"), {}, std::nullopt},
+          {QStringLiteral("send_buf"), QStringLiteral("send_buf"), QStringLiteral("Variable"), QStringLiteral("std::vector<int>"), {}, std::nullopt},
       });
       popup.show();
       QApplication::processEvents();
@@ -720,6 +721,7 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
     if (!doc_capture::captureAllPreferencesTabs(this, dir, suffix)) return false;
     if (!doc_capture::captureAssemblyAndTutorialsShots(this, dir, suffix, deadlockSrc, bpLine)) return false;
     if (!AttachProcessDialog::captureDocumentationPreviews(this, outputDir, suffix)) return false;
+    if (!doc_capture::captureV17FeatureScreenshots(this, dir, suffix, deadlockSrc)) return false;
   }
 
   // Restore default theme.

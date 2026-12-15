@@ -210,6 +210,22 @@ void ShortcutManager::initialize(HostHooks hostHooks) {
                        QStringLiteral("Unfold All"), QKeySequence(Qt::CTRL | Qt::Key_K, Qt::CTRL | Qt::Key_J),
                        [this, invokeHook]() { invokeHook(m_hostHooks.unfoldAll); });
 
+  registerChordBinding(QStringLiteral("editor.quick_fix"), QStringLiteral("Edit"),
+                       QStringLiteral("Quick Fix / Code Action..."), QKeySequence(Qt::ALT | Qt::Key_Return),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.quickFix); });
+
+  registerChordBinding(QStringLiteral("editor.signature_help"), QStringLiteral("Edit"),
+                       QStringLiteral("Trigger Signature Help"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Space),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.signatureHelp); });
+
+  registerChordBinding(QStringLiteral("editor.call_hierarchy"), QStringLiteral("Navigate"),
+                       QStringLiteral("Show Call Hierarchy"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_H),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.callHierarchy); });
+
+  registerChordBinding(QStringLiteral("editor.type_hierarchy"), QStringLiteral("Navigate"),
+                       QStringLiteral("Show Type Hierarchy"), QKeySequence(Qt::SHIFT | Qt::ALT | Qt::Key_H),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.typeHierarchy); });
+
   registerChordBinding(QStringLiteral("edit.revert_all_patches"), QStringLiteral("Edit"),
                        QStringLiteral("Revert All Binary Patches"), QKeySequence(),
                        [this, invokeHook]() { invokeHook(m_hostHooks.revertAllPatches); });

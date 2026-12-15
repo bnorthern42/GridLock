@@ -432,17 +432,18 @@ void TestMainWindowUI::testWorkstationProxyStyleAndUiShowcaseCapture() {
     gridlock::ui::LspCompletionPopup popup;
     const QVector<gridlock::core::ClangdLspClient::LspCompletionItem> sampleItems = {
         {QStringLiteral("MPI_Comm_rank"), QStringLiteral("MPI_Comm_rank"), QStringLiteral("Function"),
-         QStringLiteral("int (MPI_Comm comm, int *rank)")},
+         QStringLiteral("int (MPI_Comm comm, int *rank)"), {}, std::nullopt},
         {QStringLiteral("MPI_Allreduce"), QStringLiteral("MPI_Allreduce"), QStringLiteral("Function"),
-         QStringLiteral("int (const void *sendbuf, void *recvbuf, int count, MPI_Datatype datatype, MPI_Op op, MPI_Comm comm)")},
+         QStringLiteral("int (const void *sendbuf, void *recvbuf, int count, MPI_Datatype datatype, MPI_Op op, MPI_Comm comm)"),
+         {}, std::nullopt},
         {QStringLiteral("std::vector"), QStringLiteral("std::vector"), QStringLiteral("Class"),
-         QStringLiteral("template<class T, class Allocator = std::allocator<T>>")},
+         QStringLiteral("template<class T, class Allocator = std::allocator<T>>"), {}, std::nullopt},
         {QStringLiteral("std::atomic"), QStringLiteral("std::atomic"), QStringLiteral("Class"),
-         QStringLiteral("template<class T>")},
+         QStringLiteral("template<class T>"), {}, std::nullopt},
         {QStringLiteral("DeeplyNested"), QStringLiteral("DeeplyNested"), QStringLiteral("Struct"),
-         QStringLiteral("struct DeeplyNested")},
+         QStringLiteral("struct DeeplyNested"), {}, std::nullopt},
         {QStringLiteral("double_buffer"), QStringLiteral("double_buffer"), QStringLiteral("Field"),
-         QStringLiteral("double[5]")},
+         QStringLiteral("double[5]"), {}, std::nullopt},
     };
     popup.setItems(sampleItems);
     popup.show();

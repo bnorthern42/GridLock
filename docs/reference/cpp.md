@@ -8,7 +8,7 @@ Authoritative engineering reference for modern **ISO C++17, C++20, and C++23** s
 
 ## 1. Compilation Model, Translation Units, Modules & Linkage
 
-Each `.cpp` source file—after `#include` expansion and conditional preprocessing—forms an independent **translation unit (TU)** compiled into an ELF relocatable object (`.o`), which the linker (`ld`, `lld`, `mold`) resolves against archives (`.a`) and shared objects (`.so`).
+Each `.cpp` source file-after `#include` expansion and conditional preprocessing-forms an independent **translation unit (TU)** compiled into an ELF relocatable object (`.o`), which the linker (`ld`, `lld`, `mold`) resolves against archives (`.a`) and shared objects (`.so`).
 
 ### Recommended Compiler & Diagnostic Flags (GCC / Clang)
 
@@ -39,7 +39,7 @@ g++ -std=c++23 -O3 -g -fno-omit-frame-pointer -march=x86-64-v3 -DNDEBUG \
 
 ### Storage Duration, Linkage & the One Definition Rule (ODR)
 
-Every entity across an entire program must satisfy the **ODR**: non-inline functions and variables with external linkage must have **exactly one** definition across all TUs, while `inline` functions/variables, class definitions, and templates may appear in multiple TUs only if every token sequence and lookup meaning is identical (violating this—e.g., mismatched `-D` flags altering struct fields across TUs—is **ill-formed, no diagnostic required**).
+Every entity across an entire program must satisfy the **ODR**: non-inline functions and variables with external linkage must have **exactly one** definition across all TUs, while `inline` functions/variables, class definitions, and templates may appear in multiple TUs only if every token sequence and lookup meaning is identical (violating this-e.g., mismatched `-D` flags altering struct fields across TUs-is **ill-formed, no diagnostic required**).
 
 | Specifier / Construct | Linkage | Storage Duration & Semantics |
 | :--- | :--- | :--- |
@@ -71,7 +71,7 @@ Every C++17+ expression has a **type** (never a reference type) and belongs to o
 
 ### `std::move`, `std::forward`, Reference Collapsing & the Rule of 0 / 5
 
-* **`std::move(x)` does not move anything at runtime**—it is strictly `static_cast<std::remove_reference_t<T>&&>(x)`, converting an `lvalue` into an `xvalue` so overload resolution selects a move constructor or move-assignment operator. A moved-from STL object remains in a **valid but unspecified** state (safe to destroy or reassign; unsafe to assume prior contents except where specified, such as `std::unique_ptr` becoming `nullptr`).
+* **`std::move(x)` does not move anything at runtime**-it is strictly `static_cast<std::remove_reference_t<T>&&>(x)`, converting an `lvalue` into an `xvalue` so overload resolution selects a move constructor or move-assignment operator. A moved-from STL object remains in a **valid but unspecified** state (safe to destroy or reassign; unsafe to assume prior contents except where specified, such as `std::unique_ptr` becoming `nullptr`).
 * **`std::forward<T>(arg)`** performs a conditional cast to `T&&` inside forwarding-reference templates (`template <class T> void f(T&& arg)`), preserving `lvalue` arguments (`T = U&` collapses `U& && -> U&`) and forwarding `rvalue` arguments (`T = U` yields `U&&`).
 * **Never write `return std::move(local);`** when returning a local automatic variable of the return type by value: it inhibits Named Return Value Optimization (**NRVO**). Plain `return local;` automatically performs NRVO or an implicit move in C++17/20/23.
 
@@ -140,19 +140,19 @@ Separate **resource ownership** (who allocates and destroys memory) from **borro
 ### Lifetime Trap Checklist for Views & Lambdas
 
 ```cpp
-// BUG 1 — Dangling string_view into destroyed temporary std::string:
+// BUG 1 - Dangling string_view into destroyed temporary std::string:
 std::string_view bad = std::string{"rank_"} + "0"; // temporary destroyed at semicolon!
 
-// FIX — Keep owning std::string alive across the view's entire scope:
+// FIX - Keep owning std::string alive across the view's entire scope:
 const std::string owner = std::string{"rank_"} + "0";
 std::string_view ok = owner;
 
-// BUG 2 — Async/deferred lambda capturing stack locals by reference [&]:
+// BUG 2 - Async/deferred lambda capturing stack locals by reference [&]:
 auto make_bad_callback(int rank_id) {
     return [&rank_id]() { return rank_id; }; // DANGLING reference after return!
 }
 
-// FIX — Capture values explicitly [rank_id] (or move-init [buf = std::move(v)]):
+// FIX - Capture values explicitly [rank_id] (or move-init [buf = std::move(v)]):
 auto make_safe_callback(int rank_id) {
     return [rank_id]() noexcept { return rank_id; };
 }
@@ -251,7 +251,7 @@ Cache locality dominates modern CPU throughput: **`std::vector<T>`** (and `std::
 | `std::unordered_map<K, V>` | Chained hash buckets + node allocations | N/A | Avg $O(1)$, worst $O(N)$ | Avg $O(1)$, worst $O(N)$ | If `insert` / `rehash` exceeds `max_load_factor()`, **all iterators** are invalidated, **but references and pointers to elements remain valid**! `erase` invalidates only the erased element. |
 
 > [!WARNING]
-> **Classic `std::vector` Self-Invalidation Bug:** Never hold `auto& elem = vec[0];` across `vec.push_back(...)` unless `vec.size() < vec.capacity()` is guaranteed, and never write `vec.push_back(vec[i]);` by reference without checking reallocation behavior (while `std::vector::push_back` handles self-aliasing carefully, any pre-stored `T*` or iterator into `vec` becomes a dangling use-after-free on growth—caught immediately by `-fsanitize=address` or `_GLIBCXX_DEBUG`).
+> **Classic `std::vector` Self-Invalidation Bug:** Never hold `auto& elem = vec[0];` across `vec.push_back(...)` unless `vec.size() < vec.capacity()` is guaranteed, and never write `vec.push_back(vec[i]);` by reference without checking reallocation behavior (while `std::vector::push_back` handles self-aliasing carefully, any pre-stored `T*` or iterator into `vec` becomes a dangling use-after-free on growth-caught immediately by `-fsanitize=address` or `_GLIBCXX_DEBUG`).
 
 ### C++20 `std::ranges`, C++23 `std::mdspan` & `std::format` / `std::print`
 
@@ -300,7 +300,7 @@ void log_step(int rank, int step, double l2_norm) {
 | Standard Algorithm / View (`Header`) | Complexity | Notes & HPC Best Practices |
 | :--- | :---: | :--- |
 | `std::ranges::sort(v, comp, proj)` (`<algorithm>`) | $O(N \log N)$ | Introsort; supports member projections (`std::ranges::sort(ranks, {}, &RankSample::elapsed_ms)`). |
-| `std::ranges::lower_bound(v, key)` (`<algorithm>`) | $O(\log N)$ | Binary search over sorted contiguous `vector`/`span`—often faster than `std::map` up to $10^4$ keys. |
+| `std::ranges::lower_bound(v, key)` (`<algorithm>`) | $O(\log N)$ | Binary search over sorted contiguous `vector`/`span`-often faster than `std::map` up to $10^4$ keys. |
 | `std::erase_if(container, pred)` (C++20) | $O(N)$ | Replaces error-prone `v.erase(std::remove_if(...), v.end())` uniformly across `vector`, `map`, `unordered_map`. |
 | `std::exclusive_scan` / `std::transform_reduce` (`<numeric>`) | $O(N)$ | Prefix-sum CSR row offsets and fused map-reduce (parallelizable via `std::execution::par_unseq`). |
 
@@ -308,7 +308,7 @@ void log_step(int rank, int step, double l2_norm) {
 
 ## 6. Concurrency Primitives & the C++ Memory Model
 
-Any concurrent access to the same non-atomic scalar/memory location by two or more threads where at least one access is a write—and the accesses are not ordered by *happens-before*—is a **data race** and constitutes **Undefined Behavior**.
+Any concurrent access to the same non-atomic scalar/memory location by two or more threads where at least one access is a write-and the accesses are not ordered by *happens-before*-is a **data race** and constitutes **Undefined Behavior**.
 
 ### Threads, Scoped Locks & Condition Variables
 
@@ -399,7 +399,7 @@ extern "C" int gridlock_plugin_step_hook(int rank_id, double* out_metric) noexce
 
 ## 7. Undefined Behavior (UB) Checklist & Sanitizer Matrix
 
-Compilers optimize aggressively under the assumption that UB **never occurs**—meaning a signed integer overflow or null-dereference check placed *after* a dereference can cause the optimizer to delete entire safety branches!
+Compilers optimize aggressively under the assumption that UB **never occurs**-meaning a signed integer overflow or null-dereference check placed *after* a dereference can cause the optimizer to delete entire safety branches!
 
 | UB Category | Common C++ Bug Pattern | Compiler / Sanitizer Flag to Detect Immediately |
 | :--- | :--- | :--- |
@@ -417,7 +417,7 @@ Compilers optimize aggressively under the assumption that UB **never occurs**—
 ### `-O0 -g3` vs. `-Og -g` vs. `-O2/-O3 -g` Tradeoffs
 
 * **`-O0 -g3`:** Every local variable occupies a dedicated stack slot (`[rbp - offset]`), inlining is disabled, and `#define` macros are recorded in `.debug_macro` (`info macro` / `print MACRO_NAME` works inside GridLock's **GDB Console** and **Expression Evaluator**).
-* **`-Og -g`:** Enables register allocation and dead-code elimination that do not scramble single-stepping—recommended when `-O0` makes an MPI/OpenMP stencil solver 10x too slow to reach iteration 5,000.
+* **`-Og -g`:** Enables register allocation and dead-code elimination that do not scramble single-stepping-recommended when `-O0` makes an MPI/OpenMP stencil solver 10x too slow to reach iteration 5,000.
 * **`-O2 / -O3 -g -fno-omit-frame-pointer`:** Variables may report `<optimized out>` once their live range ends, and inlined template calls collapse into caller basic blocks (though DWARF `.debug_info` inline subroutines still synthesize logical frames in GridLock's **Call Stack**). Switch to **`SPLIT (SOURCE + CFG/ASM)`** mode and open **Registers** (`RDI`, `RSI`, `RDX`, `XMM0`/`YMM0`/`ZMM0`) to inspect live values directly in hardware registers.
 
 ### GridLock C++ Inspection Workflows
@@ -430,7 +430,7 @@ Compilers optimize aggressively under the assumption that UB **never occurs**—
 3. **Traversing Trees, Graphs & Smart Pointers (`Pointer & Struct Graph Visualizer`):**
    * Open **Tools -> Pointer & Struct Graph Visualizer...** on root pointers (`root.get()`, `head_node`) to render live object graphs, detect corrupted links or unexpected cycles, and click any node to inspect its fields or raw hex memory.
 4. **DWARF Class Padding, vptr Overhead & Cache-Line Straddles (`Struct Layout & Cache-Line Inspector`):**
-   * Open **Tools -> Struct Layout & Cache-Line Inspector...** (see [Struct Layout & Cache-Line Inspector](../Struct-Layout-and-Cache-Line-Inspector.md)) and enter a C++ struct/class name (e.g., `Particle` or `gridlock::mpi::MessageEnvelope`) to inspect exact DWARF byte offsets, hidden 8-byte `_vptr` headers on polymorphic classes, alignment holes, and 64-byte cache-line boundaries—plus suggested greedy field reordering to shrink memory footprint.
+   * Open **Tools -> Struct Layout & Cache-Line Inspector...** (see [Struct Layout & Cache-Line Inspector](../Struct-Layout-and-Cache-Line-Inspector.md)) and enter a C++ struct/class name (e.g., `Particle` or `gridlock::mpi::MessageEnvelope`) to inspect exact DWARF byte offsets, hidden 8-byte `_vptr` headers on polymorphic classes, alignment holes, and 64-byte cache-line boundaries-plus suggested greedy field reordering to shrink memory footprint.
 5. **Catching C++ Exceptions Before Stack Unwinding (`GDB Console` / `Breakpoints`):**
    * When an unhandled exception aborts (`terminate called after throwing an instance of 'std::out_of_range'`), the stack may already be partially unwound in `abort()`. Issue `catch throw` (or `catch throw std::out_of_range`) in GridLock's **GDB Console** (`All Ranks` scope) to stop at the exact `__cxa_throw` site with the full offending C++ call stack intact!
 6. **Stopping on Sanitizer Traps:**
@@ -451,15 +451,15 @@ Compilers optimize aggressively under the assumption that UB **never occurs**—
 
 ## 9. Authoritative Standards & Reference Links
 
-* [cppreference.com — ISO C++17 / C++20 / C++23 / C++26 Reference](https://en.cppreference.com/w/cpp) — complete standard library, core language, memory model, and compiler support tables.
-* [C++ Core Guidelines (Bjarne Stroustrup & Herb Sutter)](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines) — engineering rules for type safety, lifetime safety, RAII, concurrency, and interfaces.
-* [Compiler Explorer (Godbolt)](https://godbolt.org/) — inspect generated x86-64 and ARMv8-A assembly for C++23 templates, `constexpr`, and SIMD loops.
-* [Itanium C++ ABI Specification](https://itanium-cxx-abi.github.io/cxx-abi/abi.html) — vtable layout, RTTI, exception unwinding, and `_Z` symbol mangling on Linux ELF64 (`c++filt` demangles raw ELF names).
+* [cppreference.com - ISO C++17 / C++20 / C++23 / C++26 Reference](https://en.cppreference.com/w/cpp) - complete standard library, core language, memory model, and compiler support tables.
+* [C++ Core Guidelines (Bjarne Stroustrup & Herb Sutter)](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines) - engineering rules for type safety, lifetime safety, RAII, concurrency, and interfaces.
+* [Compiler Explorer (Godbolt)](https://godbolt.org/) - inspect generated x86-64 and ARMv8-A assembly for C++23 templates, `constexpr`, and SIMD loops.
+* [Itanium C++ ABI Specification](https://itanium-cxx-abi.github.io/cxx-abi/abi.html) - vtable layout, RTTI, exception unwinding, and `_Z` symbol mangling on Linux ELF64 (`c++filt` demangles raw ELF names).
 
 ---
 
 ## Video Tutorials & Walkthroughs
 
-* [C++ Programming Course – Beginner to Advanced (freeCodeCamp.org)](https://www.youtube.com/watch?v=8jLOx1hD3_o) — comprehensive 31-hour freeCodeCamp C++20 course covering memory management, classes, templates, concepts, and STL fundamentals.
-* [Back to Basics: RAII and the Rule of Zero (CppCon / Arthur O'Dwyer)](https://www.youtube.com/watch?v=7Qgd9B1KuMQ) — practical walkthrough of C++ ownership, move semantics, and special member functions.
-* [C++ Atomics, from Basic to Advanced (CppCon / Fedor Pikus)](https://www.youtube.com/watch?v=ZQFzMfHIxng) — deep hardware-grounded explanation of `std::atomic`, acquire/release memory barriers, and lock-free hazards.
+* [C++ Programming Course – Beginner to Advanced (freeCodeCamp.org)](https://www.youtube.com/watch?v=8jLOx1hD3_o) - comprehensive 31-hour freeCodeCamp C++20 course covering memory management, classes, templates, concepts, and STL fundamentals.
+* [Back to Basics: RAII and the Rule of Zero (CppCon / Arthur O'Dwyer)](https://www.youtube.com/watch?v=7Qgd9B1KuMQ) - practical walkthrough of C++ ownership, move semantics, and special member functions.
+* [C++ Atomics, from Basic to Advanced (CppCon / Fedor Pikus)](https://www.youtube.com/watch?v=ZQFzMfHIxng) - deep hardware-grounded explanation of `std::atomic`, acquire/release memory barriers, and lock-free hazards.

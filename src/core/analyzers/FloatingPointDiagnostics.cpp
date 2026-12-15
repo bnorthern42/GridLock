@@ -273,7 +273,7 @@ QVector<SimdFaultLane> FloatingPointDiagnostics::findFaultingSimdLanes(
       const FpValueKind kind = classifyFloatValue(typeStr, lane.formatted);
       if (kind == FpValueKind::NaN || kind == FpValueKind::PosInf ||
           kind == FpValueKind::NegInf || kind == FpValueKind::Subnormal) {
-        faults.append(SimdFaultLane{regName, lane.laneIndex, lane.formatted, kind});
+        faults.append(SimdFaultLane{regName, lane.formatted, lane.laneIndex, kind});
       }
     }
   }

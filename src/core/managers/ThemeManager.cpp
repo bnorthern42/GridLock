@@ -5,6 +5,8 @@
 
 #include "ThemeManager.hpp"
 
+#include "QtAwesome.h"
+
 #include "../Version.hpp"
 #include "../../ui/style/WorkstationProxyStyle.hpp"
 #include "ConfigManager.hpp"
@@ -12,15 +14,22 @@
 
 #include <QApplication>
 #include <QDir>
+#include <QDockWidget>
+#include <QEvent>
 #include <QFile>
 #include <QFileInfo>
 #include <QFont>
 #include <QHash>
+#include <QIconEngine>
 #include <QMainWindow>
+#include <QPainter>
+#include <QPixmap>
+#include <QPointer>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
 #include <QSettings>
+#include <QTabWidget>
 #include <QTimer>
 #include <QWidget>
 
@@ -54,7 +63,333 @@ bool allReferencedSvgsExist(const QString& acssMaterialDir, const QString& qssTe
            QFileInfo::exists(acssMaterialDir + QStringLiteral("/primary/close.svg"));
 }
 
+QString sanitizeHexColor(const QString& hex, const QString& fallbackHex) {
+    const QColor c(hex.trimmed());
+    return c.isValid() ? c.name(QColor::HexRgb).toLower() : fallbackHex;
+}
+
+bool writeTextFileIfChanged(const QString& filePath, const QByteArray& content) {
+    QFile existing(filePath);
+    if (existing.open(QIODevice::ReadOnly) && existing.readAll() == content) {
+        return true;
+    }
+    QSaveFile sf(filePath);
+    if (sf.open(QIODevice::WriteOnly)) {
+        if (sf.write(content) == content.size() && sf.commit()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool isArrowResourceSvg(const QString& fileName) {
+    return fileName == QLatin1String("downarrow.svg") || fileName == QLatin1String("uparrow.svg") ||
+           fileName == QLatin1String("downarrow2.svg") || fileName == QLatin1String("uparrow2.svg") ||
+           fileName == QLatin1String("leftarrow.svg") || fileName == QLatin1String("rightarrow.svg") ||
+           fileName == QLatin1String("leftarrow2.svg") || fileName == QLatin1String("rightarrow2.svg");
+}
+
+QByteArray recolorAcssSvgBytes(const QByteArray& rawSvg,
+                               const QString& primaryHex,
+                               const QString& secondaryHex,
+                               const QString& prevPrimaryHex,
+                               const QString& prevSecondaryHex) {
+    QString text = QString::fromUtf8(rawSvg);
+    // Replace QtAdvancedStylesheet template placeholders if reading directly from :/styles/qt_material/resources
+    text.replace(QStringLiteral("#0000ff"), primaryHex, Qt::CaseInsensitive);
+    text.replace(QStringLiteral("#ff0000"), secondaryHex, Qt::CaseInsensitive);
+    text.replace(QStringLiteral("#000000"), QStringLiteral("#ffffff00"), Qt::CaseInsensitive);
+    // Also strip any hardcoded qt_material dark_teal / light_blue / previous theme colors from disk SVGs
+    for (const QString& legacy : {QStringLiteral("#1de9b6"), QStringLiteral("#6effe8"),
+                                  QStringLiteral("#10b981"), QStringLiteral("#00b894"),
+                                  QStringLiteral("#2979ff"), QStringLiteral("#75a7ff"),
+                                  QStringLiteral("#4f5b62")}) {
+        text.replace(legacy, primaryHex, Qt::CaseInsensitive);
+    }
+    if (!prevPrimaryHex.isEmpty()) {
+        text.replace(prevPrimaryHex, primaryHex, Qt::CaseInsensitive);
+    }
+    if (!prevSecondaryHex.isEmpty()) {
+        text.replace(prevSecondaryHex, secondaryHex, Qt::CaseInsensitive);
+    }
+    return text.toUtf8();
+}
+
+void syncAcssThemeSvgs(const QString& acssMaterialDir, const ThemeManager::ThemePalette& pal) {
+    const QString mutedHex = sanitizeHexColor(pal.mutedTextHex, pal.isDark ? QStringLiteral("#94a3b8") : QStringLiteral("#57606a"));
+    const QString accentHex = sanitizeHexColor(pal.accentHex, pal.isDark ? QStringLiteral("#528bff") : QStringLiteral("#0969da"));
+    const QString disabledHex = sanitizeHexColor(pal.disabledTextHex, pal.isDark ? QStringLiteral("#5c6370") : QStringLiteral("#8c959f"));
+    const QString headerHex = sanitizeHexColor(pal.headerHex, pal.isDark ? QStringLiteral("#21252b") : QStringLiteral("#eef1f5"));
+
+    const QString stampPath = acssMaterialDir + QStringLiteral("/.gridlock_svg_tint");
+    const QByteArray desiredStamp = QStringLiteral("%1|%2|%3|%4")
+                                        .arg(mutedHex, accentHex, disabledHex, headerHex)
+                                        .toUtf8();
+    QString prevMuted, prevAccent, prevDisabled, prevHeader;
+    {
+        QFile sf(stampPath);
+        if (sf.open(QIODevice::ReadOnly)) {
+            const QByteArray cur = sf.readAll();
+            if (cur == desiredStamp &&
+                QFileInfo::exists(acssMaterialDir + QStringLiteral("/accent/downarrow.svg")) &&
+                QFileInfo::exists(acssMaterialDir + QStringLiteral("/primary/downarrow.svg")) &&
+                QFileInfo::exists(acssMaterialDir + QStringLiteral("/disabled/downarrow.svg"))) {
+                return;
+            }
+            const QList<QByteArray> parts = cur.split('|');
+            if (parts.size() >= 4) {
+                prevMuted = QString::fromUtf8(parts[0]);
+                prevAccent = QString::fromUtf8(parts[1]);
+                prevDisabled = QString::fromUtf8(parts[2]);
+                prevHeader = QString::fromUtf8(parts[3]);
+            }
+        }
+    }
+
+    const QString primaryDir = acssMaterialDir + QStringLiteral("/primary");
+    const QString accentDir = acssMaterialDir + QStringLiteral("/accent");
+    const QString disabledDir = acssMaterialDir + QStringLiteral("/disabled");
+    QDir().mkpath(primaryDir);
+    QDir().mkpath(accentDir);
+    QDir().mkpath(disabledDir);
+
+    const QDir templateDir(QStringLiteral(":/styles/qt_material/resources"));
+    const QFileInfoList templateSvgs = templateDir.exists()
+                                           ? templateDir.entryInfoList({QStringLiteral("*.svg")}, QDir::Files)
+                                           : QFileInfoList{};
+
+    if (!templateSvgs.isEmpty()) {
+        for (const QFileInfo& fi : templateSvgs) {
+            QFile tf(fi.absoluteFilePath());
+            if (!tf.open(QIODevice::ReadOnly)) continue;
+            const QByteArray raw = tf.readAll();
+            const QString name = fi.fileName();
+            const QString primaryTarget = isArrowResourceSvg(name) ? mutedHex : accentHex;
+            (void)writeTextFileIfChanged(
+                primaryDir + QLatin1Char('/') + name,
+                recolorAcssSvgBytes(raw, primaryTarget, headerHex, {}, {}));
+            (void)writeTextFileIfChanged(
+                disabledDir + QLatin1Char('/') + name,
+                recolorAcssSvgBytes(raw, disabledHex, headerHex, {}, {}));
+            if (isArrowResourceSvg(name)) {
+                (void)writeTextFileIfChanged(
+                    accentDir + QLatin1Char('/') + name,
+                    recolorAcssSvgBytes(raw, accentHex, headerHex, {}, {}));
+            }
+        }
+    } else {
+        for (const QFileInfo& fi : QDir(primaryDir).entryInfoList({QStringLiteral("*.svg")}, QDir::Files)) {
+            QFile rf(fi.absoluteFilePath());
+            if (!rf.open(QIODevice::ReadOnly)) continue;
+            const QByteArray raw = rf.readAll();
+            const QString name = fi.fileName();
+            const QString targetHex = isArrowResourceSvg(name) ? mutedHex : accentHex;
+            const QString prevHex = isArrowResourceSvg(name) ? prevMuted : prevAccent;
+            (void)writeTextFileIfChanged(
+                fi.absoluteFilePath(),
+                recolorAcssSvgBytes(raw, targetHex, headerHex, prevHex, prevHeader));
+            if (isArrowResourceSvg(name)) {
+                (void)writeTextFileIfChanged(
+                    accentDir + QLatin1Char('/') + name,
+                    recolorAcssSvgBytes(raw, accentHex, headerHex, prevHex, prevHeader));
+            }
+        }
+        for (const QFileInfo& fi : QDir(disabledDir).entryInfoList({QStringLiteral("*.svg")}, QDir::Files)) {
+            QFile rf(fi.absoluteFilePath());
+            if (!rf.open(QIODevice::ReadOnly)) continue;
+            (void)writeTextFileIfChanged(
+                fi.absoluteFilePath(),
+                recolorAcssSvgBytes(rf.readAll(), disabledHex, headerHex, prevDisabled, prevHeader));
+        }
+    }
+
+    (void)writeTextFileIfChanged(stampPath, desiredStamp);
+}
+
 }  // namespace
+
+namespace {
+
+fa::QtAwesome& sharedQtAwesome() {
+    static fa::QtAwesome s_instance;
+    static const bool s_initialized = []() { return s_instance.initFontAwesome(); }();
+    (void)s_initialized;
+    return s_instance;
+}
+
+class ThemeAwareFaIconEngine final : public QIconEngine {
+public:
+    ThemeAwareFaIconEngine(int style, int character, QColor overrideColor)
+        : m_style(style), m_character(character), m_overrideColor(std::move(overrideColor)) {}
+
+    void paint(QPainter* painter, const QRect& rect, QIcon::Mode mode, QIcon::State state) override {
+        Q_UNUSED(state);
+        if (!painter || rect.isEmpty()) return;
+
+        const ThemeManager::ThemePalette pal = ThemeManager::activePalette();
+        QColor color;
+        if (mode == QIcon::Disabled) {
+            color = QColor(pal.disabledTextHex);
+        } else if (m_overrideColor.isValid()) {
+            color = m_overrideColor;
+        } else if (mode == QIcon::Selected) {
+            color = QColor(pal.selectionTextHex);
+        } else if (mode == QIcon::Active) {
+            color = QColor(pal.accentHex);
+        } else {
+            color = QColor(pal.textHex);
+        }
+
+        const int side = (std::max)(1, (std::min)(rect.width(), rect.height()));
+        QFont font = sharedQtAwesome().font(m_style, side);
+        font.setPixelSize((std::max)(1, qRound(static_cast<qreal>(side) * 0.84)));
+
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        painter->setRenderHint(QPainter::TextAntialiasing, true);
+        painter->setFont(font);
+        painter->setPen(color);
+        const char32_t cp = static_cast<char32_t>(m_character);
+        painter->drawText(rect, Qt::AlignCenter, QString::fromUcs4(&cp, 1));
+        painter->restore();
+    }
+
+    QPixmap pixmap(const QSize& size, QIcon::Mode mode, QIcon::State state) override {
+        return scaledPixmap(size, mode, state, 1.0);
+    }
+
+    QPixmap scaledPixmap(const QSize& size, QIcon::Mode mode, QIcon::State state, qreal scale) override {
+        if (size.isEmpty()) return QPixmap();
+        const qreal dpr = (scale > 0.0) ? scale : 1.0;
+        const QSize pxSize(qRound(size.width() * dpr), qRound(size.height() * dpr));
+        QPixmap pm(pxSize);
+        pm.setDevicePixelRatio(dpr);
+        pm.fill(Qt::transparent);
+        QPainter p(&pm);
+        paint(&p, QRect(QPoint(0, 0), size), mode, state);
+        return pm;
+    }
+
+    QIconEngine* clone() const override {
+        return new ThemeAwareFaIconEngine(m_style, m_character, m_overrideColor);
+    }
+
+    QString key() const override {
+        return QStringLiteral("GridLockThemeAwareFaIconEngine");
+    }
+
+private:
+    int m_style = fa::fa_solid;
+    int m_character = 0;
+    QColor m_overrideColor;
+};
+
+struct RoleIconEntry {
+    QStringView role;
+    int style;
+    int character;
+};
+
+}  // namespace
+
+QIcon ThemeManager::faIcon(int style, int character, const QColor& overrideColor) {
+    (void)sharedQtAwesome();
+    return QIcon(new ThemeAwareFaIconEngine(style, character, overrideColor));
+}
+
+QIcon ThemeManager::faIcon(int character, const QColor& overrideColor) {
+    return faIcon(fa::fa_solid, character, overrideColor);
+}
+
+bool ThemeManager::isQtAwesomeReady() {
+    const auto& qa = sharedQtAwesome();
+    return !qa.fontName(fa::fa_solid).isEmpty() && !qa.fontName(fa::fa_regular).isEmpty();
+}
+
+QIcon ThemeManager::iconForRole(QStringView role, const QColor& overrideColor) {
+    static constexpr RoleIconEntry kRoles[] = {
+        // Execution & Debugger Toolbar
+        {u"run",                fa::fa_solid,   fa::fa_play},
+        {u"running",            fa::fa_solid,   fa::fa_play},
+        {u"continue",           fa::fa_solid,   fa::fa_forward_step},
+        {u"pause",              fa::fa_solid,   fa::fa_pause},
+        {u"pause_all",          fa::fa_solid,   fa::fa_pause},
+        {u"step_over",          fa::fa_solid,   fa::fa_share},
+        {u"step_into",          fa::fa_solid,   fa::fa_arrow_down},
+        {u"step_out",           fa::fa_solid,   fa::fa_arrow_up},
+        {u"run_to_cursor",      fa::fa_solid,   fa::fa_location_crosshairs},
+        {u"restart",            fa::fa_solid,   fa::fa_rotate_right},
+        {u"stop",               fa::fa_solid,   fa::fa_stop},
+        {u"record",             fa::fa_solid,   fa::fa_circle_dot},
+        {u"step_back",          fa::fa_solid,   fa::fa_backward_step},
+        {u"reverse_continue",   fa::fa_solid,   fa::fa_backward},
+        {u"search",             fa::fa_solid,   fa::fa_magnifying_glass},
+        {u"zen_mode",           fa::fa_solid,   fa::fa_expand},
+        {u"build",              fa::fa_solid,   fa::fa_hammer},
+        {u"lightbulb",          fa::fa_solid,   fa::fa_lightbulb},
+        {u"lightbulb_subtle",   fa::fa_regular, fa::fa_lightbulb},
+        {u"quickfix",           fa::fa_solid,   fa::fa_lightbulb},
+        {u"refactor",           fa::fa_solid,   fa::fa_screwdriver_wrench},
+        {u"source_action",      fa::fa_solid,   fa::fa_file_import},
+        // Window Chrome
+        {u"win_minimize",       fa::fa_solid,   fa::fa_minus},
+        {u"win_maximize",       fa::fa_regular, fa::fa_square},
+        {u"win_restore",        fa::fa_regular, fa::fa_window_restore},
+        {u"win_close",          fa::fa_solid,   fa::fa_xmark},
+        // Editor Tabs
+        {u"tab_close",          fa::fa_solid,   fa::fa_xmark},
+        {u"tab_pin",            fa::fa_solid,   fa::fa_thumbtack},
+        {u"tab_dirty",          fa::fa_solid,   fa::fa_circle},
+        // Docks & Panels
+        {u"project_files",      fa::fa_solid,   fa::fa_folder_tree},
+        {u"variables",          fa::fa_solid,   fa::fa_cubes},
+        {u"call_stack",         fa::fa_solid,   fa::fa_layer_group},
+        {u"breakpoints",        fa::fa_solid,   fa::fa_circle_dot},
+        {u"terminal",           fa::fa_solid,   fa::fa_terminal},
+        {u"build_output",       fa::fa_solid,   fa::fa_hammer},
+        {u"gdb_console",        fa::fa_solid,   fa::fa_code},
+        {u"expression_eval",    fa::fa_solid,   fa::fa_calculator},
+        {u"find_in_files",      fa::fa_solid,   fa::fa_magnifying_glass},
+        {u"reference_manual",   fa::fa_solid,   fa::fa_book},
+        {u"spack_manager",      fa::fa_solid,   fa::fa_boxes_stacked},
+        {u"disassembly",        fa::fa_solid,   fa::fa_microchip},
+        {u"memory_view",        fa::fa_solid,   fa::fa_memory},
+        {u"registers",          fa::fa_solid,   fa::fa_table_cells},
+        {u"active_panels",      fa::fa_solid,   fa::fa_table_columns},
+        {u"reset_layout",       fa::fa_solid,   fa::fa_arrows_rotate},
+        // Project Explorer Files & Folders
+        {u"folder",             fa::fa_solid,   fa::fa_folder},
+        {u"folder_open",        fa::fa_solid,   fa::fa_folder_open},
+        {u"folder_src",         fa::fa_solid,   fa::fa_folder_open},
+        {u"file_cpp",           fa::fa_solid,   fa::fa_file_code},
+        {u"file_header",        fa::fa_regular, fa::fa_file_code},
+        {u"file_fortran",       fa::fa_solid,   fa::fa_square_root_variable},
+        {u"file_python",        fa::fa_brands,  fa::fa_python},
+        {u"file_build",         fa::fa_solid,   fa::fa_gears},
+        {u"file_script",        fa::fa_solid,   fa::fa_terminal},
+        {u"file_doc",           fa::fa_regular, fa::fa_file_lines},
+        {u"file_data",          fa::fa_solid,   fa::fa_database},
+        {u"file_binary",        fa::fa_solid,   fa::fa_cube},
+        {u"file_generic",       fa::fa_regular, fa::fa_file},
+        // Preferences Categories
+        {u"pref_appearance",    fa::fa_solid,   fa::fa_palette},
+        {u"pref_editor",        fa::fa_solid,   fa::fa_pen_to_square},
+        {u"pref_keybindings",   fa::fa_solid,   fa::fa_keyboard},
+        {u"pref_debugger",      fa::fa_solid,   fa::fa_bug},
+        {u"pref_hpc",           fa::fa_solid,   fa::fa_server},
+        {u"pref_terminal",      fa::fa_solid,   fa::fa_terminal},
+        {u"pref_docsets",       fa::fa_solid,   fa::fa_book_open},
+        {u"pref_toolbar",       fa::fa_solid,   fa::fa_sliders},
+        {u"pref_docks",         fa::fa_solid,   fa::fa_table_columns},
+        {u"pref_plugins",       fa::fa_solid,   fa::fa_plug},
+    };
+    for (const auto& entry : kRoles) {
+        if (entry.role == role) {
+            return faIcon(entry.style, entry.character, overrideColor);
+        }
+    }
+    return faIcon(fa::fa_solid, fa::fa_circle_question, overrideColor);
+}
 
 ThemeManager& ThemeManager::instance() {
     static ThemeManager instance;
@@ -111,12 +446,15 @@ void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, Th
 
     const QString acssTheme = m_darkMode ? QStringLiteral("dark_teal") : QStringLiteral("light_blue");
     const QString acssMaterialDir = acssDir + QStringLiteral("/qt_material");
+    const QStringList activeSwatches = themeSwatchColors(m_activeThemeId);
+    const ThemePalette activePal = paletteForTheme(m_activeThemeId);
     const QString qssCacheFile = cachedQssFilePath(m_activeThemeId);
-    const QString fontTag = QStringLiteral("/* gridlock-font:%1:%2:%3:%4:%5:v16.1 */\n")
+    const QString fontTag = QStringLiteral("/* gridlock-font:%1:%2:%3:%4:%5:%6:v17.2 */\n")
                                 .arg(uiFontFamily)
                                 .arg(uiFontSize)
                                 .arg(activeCodeFont.family().trimmed())
                                 .arg(qRound(activeCodeFont.pointSizeF() > 0.0 ? activeCodeFont.pointSizeF() : 10.0))
+                                .arg(activeSwatches.join(QLatin1Char(',')))
                                 .arg(gridlock::core::Version::string());
 
     const QString compiledKey =
@@ -152,13 +490,22 @@ void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, Th
         }
         QString baseAcss;
         if (m_advancedStylesheet) {
-            const QString cacheKey = acssDir + QLatin1Char('|') + acssTheme + QLatin1Char(':') + QString::number(uiFontSize);
+            const QString cacheKey = acssDir + QLatin1Char('|') + m_activeThemeId + QLatin1Char('|') +
+                                     activeSwatches.join(QLatin1Char(',')) + QLatin1Char(':') +
+                                     QString::number(uiFontSize);
             if (m_acssCache.contains(cacheKey) && allReferencedSvgsExist(acssMaterialDir, m_acssCache.value(cacheKey))) {
                 baseAcss = m_acssCache.value(cacheKey);
             } else if (m_advancedStylesheet->themes().contains(acssTheme) ||
                        m_advancedStylesheet->themes().contains(acssTheme + ".xml")) {
                 m_advancedStylesheet->setCurrentTheme(
                     m_advancedStylesheet->themes().contains(acssTheme + ".xml") ? acssTheme + ".xml" : acssTheme);
+                m_advancedStylesheet->setThemeVariableValue(QStringLiteral("primaryColor"), activePal.accentHex);
+                m_advancedStylesheet->setThemeVariableValue(QStringLiteral("primaryLightColor"), activePal.accentHex);
+                m_advancedStylesheet->setThemeVariableValue(QStringLiteral("secondaryColor"), activePal.headerHex);
+                m_advancedStylesheet->setThemeVariableValue(QStringLiteral("secondaryLightColor"), activePal.disabledTextHex);
+                m_advancedStylesheet->setThemeVariableValue(QStringLiteral("secondaryDarkColor"), activePal.canvasHex);
+                m_advancedStylesheet->setThemeVariableValue(QStringLiteral("primaryTextColor"), activePal.accentTextHex);
+                m_advancedStylesheet->setThemeVariableValue(QStringLiteral("secondaryTextColor"), activePal.textHex);
                 m_advancedStylesheet->setThemeVariableValue("font_size", QString("%1pt").arg(uiFontSize));
                 m_advancedStylesheet->updateStylesheet();
                 baseAcss = m_advancedStylesheet->styleSheet();
@@ -183,11 +530,11 @@ void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, Th
         }
     }
 
-    // Register Qt's "icon:" resource search path before applying QSS so url(icon:/primary|disabled/*.svg)
-    // resolves under <acssDir>/qt_material instead of <cwd>/icon:/... on warm cache hits.
+    // Retint QtAdvancedStylesheet SVGs (primary/disabled/accent) to match the active theme
+    // and register Qt's "icon:" resource search path before applying QSS.
+    syncAcssThemeSvgs(acssMaterialDir, activePal);
     QDir::setSearchPaths(QStringLiteral("icon"), {acssMaterialDir});
 
-    const ThemePalette activePal = paletteForTheme(m_activeThemeId);
     const auto sameUiFont = [](const QFont& a, const QFont& b) {
         return a.family() == b.family() &&
                qFuzzyCompare(a.pointSizeF() > 0.0 ? a.pointSizeF() : 10.0,
@@ -196,13 +543,18 @@ void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, Th
     };
     bool shouldEmitThemeChanged = true;
     if (qApp) {
+        const bool swatchesChanged = (qApp->property("gridlock_swatch_colors").toStringList() != activeSwatches);
         const bool themeOrQssChanged = (qApp->property("gridlock_active_theme").toString() != m_activeThemeId) ||
+                                       swatchesChanged ||
                                        (qApp->styleSheet() != m_currentStyleSheet);
         const bool fontNeedsSync = !sameUiFont(qApp->font(), activeUiFont);
         shouldEmitThemeChanged = themeOrQssChanged || fontNeedsSync;
+        if (shouldEmitThemeChanged) {
+            ++m_themeGeneration;
+        }
         qApp->setProperty("gridlock_active_theme", m_activeThemeId);
         qApp->setProperty("gridlock_dark_mode", m_darkMode);
-        qApp->setProperty("gridlock_swatch_colors", themeSwatchColors(m_activeThemeId));
+        qApp->setProperty("gridlock_swatch_colors", activeSwatches);
         if (fontNeedsSync) {
             QGuiApplication::setFont(activeUiFont);
             qApp->setFont(activeUiFont);
@@ -221,7 +573,12 @@ void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, Th
                 // Skip MainWindow and its child docks/views here: MainWindow::propagateThemeToAllWidgets()
                 // runs once via themeModeChanged below and refreshes its entire dock/view hierarchy cleanly.
                 if (qobject_cast<QMainWindow*>(w) || qobject_cast<QMainWindow*>(w->window())) continue;
-                QMetaObject::invokeMethod(w, "reloadStyle", Qt::DirectConnection);
+                const QPointer<QWidget> guarded(w);
+                syncOrDeferTheme(w, [guarded]() {
+                    if (guarded) {
+                        QMetaObject::invokeMethod(guarded.data(), "reloadStyle", Qt::DirectConnection);
+                    }
+                });
             }
             static uint64_t s_fontApplySeq = 0;
             const uint64_t seq = ++s_fontApplySeq;
@@ -233,11 +590,13 @@ void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, Th
             });
         }
     } else {
+        ++m_themeGeneration;
         detail::applyApplicationPalette(activePal);
     }
     if (persistence == ThemePersistence::Persist) savePersistedTheme();
     if (shouldEmitThemeChanged) {
         emit themeModeChanged(m_darkMode);
+        emit themeChanged(m_activeThemeId);
     }
 }
 
@@ -358,6 +717,86 @@ void ThemeManager::applyThemeAndFonts() {
             QGuiApplication::setFont(f);
             qApp->setFont(f);
         }
+    }
+}
+
+namespace {
+
+class LazyThemeSyncFilter final : public QObject {
+public:
+    LazyThemeSyncFilter(QWidget* target, std::function<void()> syncFn)
+        : QObject(target), m_target(target), m_syncFn(std::move(syncFn)) {
+        if (target) {
+            target->installEventFilter(this);
+            if (auto* dock = qobject_cast<QDockWidget*>(target)) {
+                connect(dock, &QDockWidget::visibilityChanged, this, [this](bool visible) {
+                    if (visible) syncIfNeeded();
+                });
+            }
+            if (auto* tabs = qobject_cast<QTabWidget*>(target)) {
+                connect(tabs, &QTabWidget::currentChanged, this, [this](int) {
+                    syncIfNeeded();
+                });
+            }
+        }
+    }
+
+    void setSyncFn(std::function<void()> syncFn) { m_syncFn = std::move(syncFn); }
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (watched == m_target && event && event->type() == QEvent::Show) {
+            syncIfNeeded();
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    void syncIfNeeded() {
+        if (!m_target || !m_syncFn || !m_target->isVisible()) return;
+        if (!ThemeManager::needsThemeSync(m_target)) return;
+        m_syncFn();
+        ThemeManager::markThemeSynced(m_target);
+    }
+
+    QPointer<QWidget> m_target;
+    std::function<void()> m_syncFn;
+};
+
+}  // namespace
+
+bool ThemeManager::needsThemeSync(const QWidget* widget) {
+    if (!widget) return false;
+    const QVariant v = widget->property("gridlock_applied_theme_gen");
+    if (!v.isValid()) return true;
+    return v.toULongLong() != instance().themeGeneration();
+}
+
+void ThemeManager::markThemeSynced(QWidget* widget) {
+    if (!widget) return;
+    widget->setProperty("gridlock_applied_theme_gen",
+                        static_cast<qulonglong>(instance().themeGeneration()));
+}
+
+void ThemeManager::installLazyThemeSync(QWidget* widget, std::function<void()> syncFn) {
+    if (!widget || !syncFn) return;
+    const QVariant existingVar = widget->property("gridlock_lazy_theme_filter");
+    if (auto* existing = existingVar.value<QObject*>()) {
+        if (auto* filter = dynamic_cast<LazyThemeSyncFilter*>(existing)) {
+            filter->setSyncFn(std::move(syncFn));
+            return;
+        }
+    }
+    auto* filter = new LazyThemeSyncFilter(widget, std::move(syncFn));
+    widget->setProperty("gridlock_lazy_theme_filter", QVariant::fromValue<QObject*>(filter));
+}
+
+void ThemeManager::syncOrDeferTheme(QWidget* widget, std::function<void()> syncFn) {
+    if (!widget || !syncFn) return;
+    installLazyThemeSync(widget, syncFn);
+    if (widget->isVisible()) {
+        syncFn();
+        markThemeSynced(widget);
     }
 }
 

@@ -4,6 +4,26 @@ Extended visual tour of GridLock's workstation tools, preferences, remote debugg
 
 ---
 
+## `v0.17` Code Editing, LSP 3.17, Snippets, Git Blame & Theme Customization
+
+| Bottom `Build` Rail & `Code Diagnostics` Dock (`Quick Fix` / `Fix All`) | Synchronized Multi-Pane Git Blame, Context Menu & Hunk Popover |
+| :---: | :---: |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/code_diagnostics_bottom_dock-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/code_diagnostics_bottom_dock-light.png"><img alt="Bottom Build category rail and Code Diagnostics dock with clickable Quick Fix row buttons and Fix All toolbar action" src="screenshots/code_diagnostics_bottom_dock-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/git_blame_split_panes-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/git_blame_split_panes-light.png"><img alt="Split editor panes with synchronized Git Blame gutter columns, Git context submenu, commit details card, and hunk revert popover" src="screenshots/git_blame_split_panes-dark.png"></picture> |
+
+| LSP Completion & Snippet Side-by-Side Preview Drawer | Floating `SnippetHoverCard` & `What-Key` Multi-Stroke Chords |
+| :---: | :---: |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/lsp_completion_preview_drawer-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/lsp_completion_preview_drawer-light.png"><img alt="LSP Completion Popup with attached side-by-side snippet and symbol documentation preview drawer" src="screenshots/lsp_completion_preview_drawer-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/what_key_chord_popup-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/what_key_chord_popup-light.png"><img alt="What-Key multi-column chord discovery popup showing leader snippet bindings" src="screenshots/what_key_chord_popup-dark.png"></picture> |
+
+| `Preferences -> Snippets` (`Installed Snippets` & Live TOML Preview) | Multi-Forge Snippet Pack Importer (`GitHub` / `GitLab` / `Codeberg` / `Gist`) |
+| :---: | :---: |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/prefs_snippets_installed-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/prefs_snippets_installed-light.png"><img alt="Preferences Snippets tab showing installed C++, Fortran, and Assembly snippets with syntax-highlighted TOML body and expanded preview" src="screenshots/prefs_snippets_installed-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/prefs_snippets_import-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/prefs_snippets_import-light.png"><img alt="Preferences Import Snippet Packs tab showing multi-pack repository discovery and editable trigger validation" src="screenshots/prefs_snippets_import-dark.png"></picture> |
+
+| Editor Token `SnippetHoverCard` Preview | Interactive Palette Swatch Color Picker & `Reset to Default` |
+| :---: | :---: |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/snippet_hover_card-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/snippet_hover_card-light.png"><img alt="Floating SnippetHoverCard previewing an ARMv8 NEON FMLA microkernel snippet" src="screenshots/snippet_hover_card-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/theme_customizer_color_picker-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/theme_customizer_color_picker-light.png"><img alt="Preferences Appearance page with interactive palette swatch QColorDialog picker and Reset to Default button" src="screenshots/theme_customizer_color_picker-dark.png"></picture> |
+
+---
+
 ## Navigation, Breakpoints & Workstation Ergonomics
 
 | Search Everywhere (`Double Shift` / `Ctrl+P`) | Customizable Toolbar Layout (`Appearance -> Toolbar`) |

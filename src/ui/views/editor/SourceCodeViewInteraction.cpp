@@ -5,13 +5,20 @@
  */
 
 #include "SourceCodeView.hpp"
+#include "GitGutterPopovers.hpp"
+#include "SnippetHoverCard.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
 #include "../../../core/lsp/FortlsLspClient.hpp"
+#include "../../../core/lsp/WorkspaceEditApplier.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../../core/plugins/PluginHostBridge.hpp"
+#include "../../../core/utils/ErrorLog.hpp"
 #include "../../../core/utils/SafeFileLoader.hpp"
 #include "../../dialogs/debugger/ConditionalBreakpointDialog.hpp"
+#include "LspCodeActionPopup.hpp"
+#include "LspDiagnosticHoverCard.hpp"
+#include "LspSignaturePopup.hpp"
 #include "SourceCodeEditingHelpers.hpp"
 
 #include <QtWidgets>
@@ -60,6 +67,8 @@ QString maskCommentsAndStringsPreservingOffsets(const QString& line) {
     return out;
 }
 
+}  // namespace
+
 QString extractMemberExprAtColumn(const QString& lineText, int colInBlock, bool strictHover) {
     if (lineText.isEmpty() || colInBlock < 0 || colInBlock > lineText.size()) return QString();
     const QString clean = maskCommentsAndStringsPreservingOffsets(lineText);
@@ -98,8 +107,6 @@ QString extractMemberExprAtColumn(const QString& lineText, int colInBlock, bool 
     }
     return QString();
 }
-
-}  // namespace
 
 QMenu* SourceCodeView::createStandardContextMenu() {
     auto* menu = new QMenu(this);
@@ -185,8 +192,48 @@ QMenu* SourceCodeView::createEditorContextMenuAt(const QPoint& editorPos) {
     if (!calcTok.isEmpty() && m_inlineVarValues.contains(calcTok)) calcTok = m_inlineVarValues.value(calcTok);
 
     QMenu* menu = createStandardContextMenu();
+    QVector<core::utils::LspDiagnostic> spanDiags;
+    int spanMinCol = -1;
+    int spanMaxCol = 0;
+    for (const auto& d : diagnostics()) {
+        if (d.line != clickedLine || d.message.trimmed().isEmpty()) continue;
+        const int sc = (std::max)(0, d.column);
+        const int ec = (std::max)(sc, d.endColumn);
+        const bool overlapsToken = (d.column < 0) || (clickedCol >= (std::max)(0, sc - 1) && clickedCol <= ec + 1);
+        if (overlapsToken) {
+            spanDiags.append(d);
+            spanMinCol = (spanMinCol < 0) ? sc : (std::min)(spanMinCol, sc);
+            spanMaxCol = (std::max)(spanMaxCol, ec);
+        }
+    }
+    const QPoint clickGlobalPos = mapToGlobal(editorPos);
+    menu->addSeparator();
+    if (!spanDiags.isEmpty()) {
+        const core::LspRange diagRange{{clickedLine - 1, (std::max)(0, spanMinCol)},
+                                      {clickedLine - 1, (std::max)(spanMaxCol, (std::max)(0, spanMinCol))}};
+        menu->addAction(tr("Quick Fix / Code Action..."), this,
+                        [this, clickedLine, clickGlobalPos]() {
+                            (void)triggerCodeActionsAtLine(clickedLine, clickGlobalPos);
+                        })
+            ->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Return));
+        menu->addAction(tr("Refactor..."), this,
+                        [this, diagRange, spanDiags, clickGlobalPos]() {
+                            (void)triggerRefactorAtRange(diagRange, spanDiags, clickGlobalPos);
+                        })
+            ->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R));
+    } else {
+        menu->addAction(tr("Quick Fix / Code Action..."), this, &SourceCodeView::triggerCodeActionsAtCursor)
+            ->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Return));
+        menu->addAction(tr("Refactor..."), this, &SourceCodeView::triggerRefactorAtCursor)
+            ->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R));
+    }
+    (void)populateGitContextSubmenu(menu, clickedLine, clickGlobalPos);
     menu->addSeparator();
     menu->addAction(tr("Go to Definition"), this, &SourceCodeView::triggerGoToDefinition)->setShortcut(QKeySequence(Qt::Key_F12));
+    menu->addAction(tr("Show Call Hierarchy"), this, &SourceCodeView::triggerCallHierarchyAtCursor)
+        ->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_H));
+    menu->addAction(tr("Show Type Hierarchy"), this, &SourceCodeView::triggerTypeHierarchyAtCursor)
+        ->setShortcut(QKeySequence(Qt::SHIFT | Qt::ALT | Qt::Key_H));
     if (!exprTok.isEmpty() && exprTok != structType) menu->addAction(tr("Graph '%1' in Pointer Graph").arg(exprTok), this, [this, exprTok]() { emit graphExpressionRequested(exprTok); });
     if (!structType.isEmpty()) menu->addAction(tr("Graph '%1' Struct Instances").arg(structType), this, [this, structType]() { emit graphStructTypeRequested(structType); });
     if (!calcTok.isEmpty()) menu->addAction(tr("Open Selection in Programmer's Calculator"), this, [this, calcTok]() { emit sendToCalculatorRequested(calcTok); });
@@ -284,6 +331,13 @@ void SourceCodeView::lineNumberAreaMousePressEvent(QMouseEvent* event) {
         return;
     }
     if (event->button() == Qt::RightButton) {
+        const auto lanes = gutterLaneGeometry();
+        const int gx = static_cast<int>(event->position().x());
+        if ((lanes.blameWidth > 0 && gx < lanes.blameWidth) || gx >= lanes.diffLeft - 2) {
+            std::unique_ptr<QMenu> gMenu(createBreakpointContextMenuAtLine(lineNum, this));
+            gMenu->exec(m_lineNumberArea->mapToGlobal(event->pos()));
+            return;
+        }
         const bool wasPreviouslySet = hasBreakpoint(lineNum);
         if (!wasPreviouslySet) toggleBreakpoint(lineNum);
         const QPoint iconGlobalPos = m_lineNumberArea->mapToGlobal(QPoint(gutterIconLaneWidth() / 2, top + ((std::max)(14, bottom - top) / 2) + 5));
@@ -296,12 +350,12 @@ void SourceCodeView::lineNumberAreaMousePressEvent(QMouseEvent* event) {
         dlg.positionNearAnchor(iconGlobalPos);
         const bool accepted = (dlg.exec() == QDialog::Accepted);
         handleBreakpointPopoverResult(BreakpointPopoverResult{
+            .condition = dlg.condition(),
+            .suspendScope = dlg.suspendScope(),
             .lineOneBased = lineNum,
             .wasPreviouslySet = wasPreviouslySet,
             .accepted = accepted,
             .enabledChecked = dlg.isBreakpointEnabled(),
-            .condition = dlg.condition(),
-            .suspendScope = dlg.suspendScope(),
             .removeRequested = dlg.isRemoveRequested()});
         if (accepted && !dlg.isRemoveRequested()) {
             setBreakpointOptions(lineNum, dlg.condition(), dlg.ignoreCount(), dlg.logMessage());
@@ -312,6 +366,21 @@ void SourceCodeView::lineNumberAreaMousePressEvent(QMouseEvent* event) {
     } else if (m_executionLine > 0 && lineNum == m_executionLine) {
         m_pcDragCandidate = true; m_draggingExecutionPc = false; m_pcDragPressPos = event->pos(); m_dragTargetLine = m_executionLine;
     } else {
+        const auto lanes = gutterLaneGeometry();
+        const int gx = static_cast<int>(event->position().x());
+        if (lanes.blameWidth > 0 && gx < lanes.blameWidth) {
+            if (const auto bit = m_gitBlameByLine.constFind(lineNum); bit != m_gitBlameByLine.constEnd()) {
+                m_hoveredBlameHash = bit->fullHash;
+                if (!m_gitBlameCard) m_gitBlameCard = new GitBlameCommitCard(this);
+                m_gitBlameCard->showCommit(*bit, m_lineNumberArea->mapToGlobal(event->pos() + QPoint(8, 8)));
+                m_lineNumberArea->update();
+                return;
+            }
+        }
+        if (gx >= lanes.diffLeft - 2) {
+            showGitHunkPopoverAtLine(lineNum);
+            return;
+        }
         toggleBreakpoint(lineNum);
     }
     m_lineNumberArea->update();
@@ -386,7 +455,27 @@ bool SourceCodeView::handleShortcutOverrideKey(QKeyEvent* ke) {
         ke->accept(); return true;
     }
     if (ke->key() >= Qt::Key_F1 && ke->key() <= Qt::Key_F35) return false;
+    if (m_codeActionPopup && m_codeActionPopup->isVisible() &&
+        (ke->key() == Qt::Key_Up || ke->key() == Qt::Key_Down ||
+         ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter ||
+         ke->key() == Qt::Key_Escape)) {
+        ke->accept(); return true;
+    }
     const Qt::KeyboardModifiers nm = ke->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+    if (nm == Qt::AltModifier && (ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter)) {
+        ke->accept(); return true;
+    }
+    if ((ke->modifiers() & Qt::ControlModifier) && (ke->modifiers() & Qt::ShiftModifier) &&
+        ke->key() == Qt::Key_Space) {
+        ke->accept(); return true;
+    }
+    if (m_signaturePopup && m_signaturePopup->isVisible()) {
+        if (ke->key() == Qt::Key_Escape) { ke->accept(); return true; }
+        if (nm == Qt::AltModifier && (ke->key() == Qt::Key_Up || ke->key() == Qt::Key_Down) &&
+            m_signaturePopup->overloadCount() > 1) {
+            ke->accept(); return true;
+        }
+    }
     if (m_editorController && m_editorController->is_vim_mode_enabled()) {
         if (ke->key() == Qt::Key_Escape || (nm == Qt::ControlModifier && ke->key() == Qt::Key_BracketLeft)) {
             ke->accept(); return true;
@@ -409,11 +498,95 @@ bool SourceCodeView::interceptKeyBeforeController(QKeyEvent* event) {
     if (event->key() == Qt::Key_F12 && !(event->modifiers() & Qt::ShiftModifier)) {
         triggerGoToDefinition(); event->accept(); return true;
     }
+    const Qt::KeyboardModifiers chordMods =
+        event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier | Qt::MetaModifier);
+    if (chordMods == Qt::AltModifier && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) {
+        (void)triggerCodeActionsAtCursor();
+        event->accept();
+        return true;
+    }
+    if (chordMods == (Qt::ControlModifier | Qt::AltModifier) && event->key() == Qt::Key_H) {
+        triggerCallHierarchyAtCursor();
+        event->accept();
+        return true;
+    }
+    if (chordMods == (Qt::ShiftModifier | Qt::AltModifier) && event->key() == Qt::Key_H) {
+        triggerTypeHierarchyAtCursor();
+        event->accept();
+        return true;
+    }
+    if (chordMods == (Qt::ControlModifier | Qt::ShiftModifier) && event->key() == Qt::Key_R) {
+        (void)triggerRefactorAtCursor();
+        event->accept();
+        return true;
+    }
+    if (m_diagnosticHoverCard && m_diagnosticHoverCard->isVisible() && event->key() == Qt::Key_Escape) {
+        dismissDiagnosticHoverCard();
+        event->accept();
+        return true;
+    }
+    if (m_codeActionPopup && m_codeActionPopup->isVisible()) {
+        if (event->key() == Qt::Key_Down) { m_codeActionPopup->selectNext(); event->accept(); return true; }
+        if (event->key() == Qt::Key_Up) { m_codeActionPopup->selectPrevious(); event->accept(); return true; }
+        if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && m_codeActionPopup->triggerCurrent()) {
+            event->accept(); return true;
+        }
+        if (event->key() == Qt::Key_Escape) { m_codeActionPopup->hide(); event->accept(); return true; }
+    }
+    if ((event->modifiers() & Qt::ControlModifier) && (event->modifiers() & Qt::ShiftModifier) &&
+        event->key() == Qt::Key_Space) {
+        (void)triggerSignatureHelpAtCursor(core::LspSignatureTriggerKind::Invoked, {});
+        event->accept();
+        return true;
+    }
+    if (m_signaturePopup && m_signaturePopup->isVisible()) {
+        if (chordMods == Qt::AltModifier && event->key() == Qt::Key_Up &&
+            m_signaturePopup->overloadCount() > 1) {
+            m_signaturePopup->cycleOverload(-1);
+            event->accept();
+            return true;
+        }
+        if (chordMods == Qt::AltModifier && event->key() == Qt::Key_Down &&
+            m_signaturePopup->overloadCount() > 1) {
+            m_signaturePopup->cycleOverload(+1);
+            event->accept();
+            return true;
+        }
+        if (event->key() == Qt::Key_Escape) {
+            dismissSignaturePopup();
+            event->accept();
+            return true;
+        }
+    }
     if (m_completionPopup && m_completionPopup->isVisible()) {
+        if ((event->modifiers() & Qt::ControlModifier) &&
+            (event->key() == Qt::Key_Space || event->key() == Qt::Key_Q)) {
+            m_completionPopup->togglePreviewDrawer(); event->accept(); return true;
+        }
         if (event->key() == Qt::Key_Down) { m_completionPopup->selectNext(); event->accept(); return true; }
         if (event->key() == Qt::Key_Up) { m_completionPopup->selectPrevious(); event->accept(); return true; }
         if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter || event->key() == Qt::Key_Tab) && m_completionPopup->selectCurrent()) { event->accept(); return true; }
         if (event->key() == Qt::Key_Escape) { m_completionPopup->hide(); event->accept(); return true; }
+    }
+    if (event->key() == Qt::Key_Escape && m_snippetHoverCard && m_snippetHoverCard->isVisible()) {
+        dismissSnippetHoverCard(); event->accept(); return true;
+    }
+    if (m_snippetSession.isActive()) {
+        if (event->key() == Qt::Key_Tab && (event->modifiers() & Qt::ShiftModifier) == 0) {
+            m_snippetSession.advanceTabStop(m_engine);
+            if (m_editorViewport) { m_editorViewport->pull_local_selections_from_engine(); m_editorViewport->viewport()->update(); }
+            event->accept(); return true;
+        }
+        if (event->key() == Qt::Key_Backtab || (event->key() == Qt::Key_Tab && (event->modifiers() & Qt::ShiftModifier) != 0)) {
+            m_snippetSession.previousTabStop(m_engine);
+            if (m_editorViewport) { m_editorViewport->pull_local_selections_from_engine(); m_editorViewport->viewport()->update(); }
+            event->accept(); return true;
+        }
+        if (event->key() == Qt::Key_Escape) {
+            m_snippetSession.cancel();
+            if (m_editorViewport) m_editorViewport->viewport()->update();
+            event->accept(); return true;
+        }
     }
     if (m_pluginBridge != nullptr) {
         const auto kmRes = m_pluginBridge->keymapEngine()->feedKeyEvent(m_editorMode, m_bufferId, event);
@@ -436,6 +609,51 @@ bool SourceCodeView::interceptKeyBeforeController(QKeyEvent* event) {
             if (foldBlockAtLine(currentLineNumber())) { event->accept(); return true; }
         } else if (event->key() == Qt::Key_BracketRight || event->key() == Qt::Key_BraceRight) {
             if (unfoldBlockAtLine(currentLineNumber())) { event->accept(); return true; }
+        }
+    }
+    if (m_pendingCtrlW) {
+        m_pendingCtrlW = false;
+        const int k = event->key();
+        if (k == Qt::Key_H || k == Qt::Key_J || k == Qt::Key_K || k == Qt::Key_L || k == Qt::Key_W) {
+            emit switchSplitPaneFocusRequested();
+            event->accept(); return true;
+        }
+        if (k == Qt::Key_V) {
+            emit splitCommandRequested(Qt::Horizontal, QString());
+            event->accept(); return true;
+        }
+        if (k == Qt::Key_S) {
+            emit splitCommandRequested(Qt::Vertical, QString());
+            event->accept(); return true;
+        }
+        if (k == Qt::Key_C || k == Qt::Key_O) {
+            emit closeOtherPanesRequested();
+            event->accept(); return true;
+        }
+    }
+    if ((event->modifiers() & Qt::ControlModifier) && !(event->modifiers() & Qt::AltModifier) &&
+        !(event->modifiers() & Qt::ShiftModifier)) {
+        if (event->key() == Qt::Key_W) {
+            m_pendingCtrlW = true;
+            event->accept(); return true;
+        }
+        if (event->key() == Qt::Key_O) {
+            emit jumpBackRequested();
+            event->accept(); return true;
+        }
+        if (event->key() == Qt::Key_I) {
+            emit jumpForwardRequested();
+            event->accept(); return true;
+        }
+    }
+    if ((event->modifiers() & Qt::AltModifier) && !(event->modifiers() & Qt::ControlModifier)) {
+        if (event->key() == Qt::Key_B) {
+            toggleGitBlameGutter();
+            event->accept(); return true;
+        }
+        if (event->key() == Qt::Key_G) {
+            showGitHunkPopoverAtLine(currentLineNumber());
+            event->accept(); return true;
         }
     }
     if ((event->modifiers() & Qt::ControlModifier) && event->key() == Qt::Key_Space) {
@@ -487,6 +705,7 @@ void SourceCodeView::triggerPostKeyCompletion(const QString& txt) {
                (txt.at(0).isLetterOrNumber() || txt.at(0) == QLatin1Char('_')) && m_completionTimer) {
         m_completionTimer->start(75);
     }
+    handlePostKeySignatureHelp(txt);
 }
 
 bool SourceCodeView::eventFilter(QObject* watched, QEvent* event) {
@@ -521,12 +740,20 @@ bool SourceCodeView::eventFilter(QObject* watched, QEvent* event) {
             m_lastMousePos = (watched == innerVp) ? innerVp->mapTo(this, me->position().toPoint()) : m_editorViewport->mapTo(this, me->position().toPoint());
             m_lastGlobalMousePos = me->globalPosition().toPoint();
             m_hoverTimer->start(400);
+            if (m_snippetHoverTimer) m_snippetHoverTimer->start(180);
             break;
         }
         case QEvent::Leave:
             m_hoverTimer->stop(); m_lastHoveredWord.clear(); emit hideHoverTooltip();
+            dismissSnippetHoverCard();
+            if (m_diagnosticHoverCard && m_diagnosticHoverCard->isVisible() &&
+                !m_diagnosticHoverCard->geometry().adjusted(-12, -12, 12, 12).contains(QCursor::pos())) {
+                dismissDiagnosticHoverCard();
+            }
             break;
         case QEvent::MouseButtonPress: {
+            dismissDiagnosticHoverCard();
+            dismissSnippetHoverCard();
             auto* me = static_cast<QMouseEvent*>(event);
             const QPoint viewPos = (watched == innerVp) ? innerVp->mapTo(this, me->position().toPoint()) : m_editorViewport->mapTo(this, me->position().toPoint());
             int clickedLine = 0;
@@ -550,6 +777,7 @@ bool SourceCodeView::eventFilter(QObject* watched, QEvent* event) {
             break;
         }
         case QEvent::Wheel: {
+            dismissSnippetHoverCard();
             auto* we = static_cast<QWheelEvent*>(event);
             if (we->modifiers() & Qt::ControlModifier) {
                 wheelEvent(we);
@@ -591,11 +819,13 @@ void SourceCodeView::keyPressEvent(QKeyEvent* event) {
 void SourceCodeView::mouseMoveEvent(QMouseEvent* event) {
     m_lastMousePos = event->pos(); m_lastGlobalMousePos = event->globalPosition().toPoint();
     m_hoverTimer->start(400);
+    if (m_snippetHoverTimer) m_snippetHoverTimer->start(180);
     QWidget::mouseMoveEvent(event);
 }
 
 void SourceCodeView::leaveEvent(QEvent* event) {
     m_hoverTimer->stop(); m_lastHoveredWord.clear();
+    dismissSnippetHoverCard();
     emit hideHoverTooltip(); QWidget::leaveEvent(event);
 }
 
@@ -639,168 +869,5 @@ void SourceCodeView::wheelEvent(QWheelEvent* event) {
     }
 }
 
-void SourceCodeView::handleHoverTimeout() {
-    int hoveredLine = 1;
-    int hoveredCol = 0;
-    (void)wordUnderViewPos(m_lastMousePos, &hoveredLine, &hoveredCol);
-    for (const auto& diag : diagnostics()) {
-        if (diag.line == hoveredLine && !diag.message.isEmpty()) { QToolTip::showText(m_lastGlobalMousePos, diag.message, this); break; }
-    }
-    for (const auto& ann : m_pluginAnnotations) {
-        if (ann.line == hoveredLine && (!ann.detailText.isEmpty() || !ann.badgeText.isEmpty())) {
-            const QString tip = ann.detailText.isEmpty() ? ann.badgeText : QStringLiteral("[%1] %2").arg(ann.badgeText, ann.detailText);
-            QToolTip::showText(m_lastGlobalMousePos, tip, this); break;
-        }
-    }
-    const QString word = extractMemberExprAtColumn(lineText(hoveredLine), hoveredCol, true);
-    if (!word.isEmpty() && word != m_lastHoveredWord) {
-        m_lastHoveredWord = word; emit hoverVariableRequested(word, m_lastGlobalMousePos);
-    } else if (word.isEmpty()) {
-        if (!m_lastHoveredWord.isEmpty()) emit hideHoverTooltip();
-        m_lastHoveredWord.clear();
-    }
-}
-
-QStringList SourceCodeView::editorCompletionsAtLine(int lineOneBased, const QString& linePrefix) const {
-    const auto items = core::ClangdLspClient::completeDetailedAtLine(
-        m_currentFilePath, toPlainText(), lineOneBased, linePrefix, std::chrono::milliseconds::zero());
-    QStringList labels; labels.reserve(items.size());
-    for (const auto& it : items) labels.append(it.label);
-    return labels;
-}
-
-void SourceCodeView::ensureCompletionPopup() {
-    if (m_completionPopup) return;
-    m_completionPopup = new LspCompletionPopup(this);
-    connect(m_completionPopup, &LspCompletionPopup::itemChosen, this, [this](const QString& insertText) {
-        const auto& sels = m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
-        const size_t activeByte = sels.primary().active_byte;
-        const auto pt = m_engine.offset_to_point(activeByte);
-        const std::string lineSlice = m_engine.slice(m_engine.line_range(pt.line).start_byte, pt.column);
-        const QString line = QString::fromUtf8(lineSlice.data(), static_cast<qsizetype>(lineSlice.size()));
-        const int arrowPos = line.lastIndexOf(QStringLiteral("->"));
-        const int scopePos = line.lastIndexOf(QStringLiteral("::"));
-        int sepPos = line.lastIndexOf(QLatin1Char('.'));
-        if (arrowPos >= 0) sepPos = (std::max)(sepPos, arrowPos + 1);
-        if (scopePos >= 0) sepPos = (std::max)(sepPos, scopePos + 1);
-        int identStart = static_cast<int>(line.size());
-        while (identStart > 0 && (QChar::isLetterOrNumber(line.at(identStart - 1).unicode()) || line.at(identStart - 1) == QLatin1Char('_'))) --identStart;
-        size_t replaceStart = activeByte;
-        if (sepPos >= 0 && identStart == sepPos + 1) replaceStart = m_engine.line_range(pt.line).start_byte + static_cast<size_t>(line.left(sepPos + 1).toUtf8().size());
-        else if (identStart < line.size()) replaceStart = m_engine.line_range(pt.line).start_byte + static_cast<size_t>(line.left(identStart).toUtf8().size());
-        const std::string insUtf8 = insertText.toStdString();
-        m_engine.replace_range(replaceStart, activeByte - replaceStart, insUtf8);
-        setCursorByteOffset(replaceStart + insUtf8.size());
-    });
-}
-
-void SourceCodeView::triggerCompletionPopupAtCursor(const QString& linePrefix, int lineOneBased) {
-    if (m_largeFileMode) return;
-    const auto items = (blockCount() <= 500)
-                           ? core::ClangdLspClient::completeDetailedAtLine(
-                                 m_currentFilePath, toPlainText(), lineOneBased, linePrefix,
-                                 std::chrono::milliseconds::zero())
-                           : QVector<core::ClangdLspClient::LspCompletionItem>{};
-    if (!items.isEmpty()) {
-        ensureCompletionPopup(); m_completionPopup->setItems(items);
-        m_completionPopup->positionBelow(mapToGlobal(cursorRect().bottomLeft() + QPoint(0, 4)), m_completionPopup->preferredPopupWidth());
-        m_completionPopup->show();
-    } else if (m_currentFilePath.isEmpty() && m_completionPopup) {
-        m_completionPopup->hide();
-    }
-    if (!m_currentFilePath.isEmpty()) {
-        const int zeroCol = (currentLineNumber() == lineOneBased) ? cursorColumnZeroBased() : linePrefix.size();
-        if (core::FortlsLspClient::isFortranFile(m_currentFilePath)) {
-            m_latestCompletionSeq = core::FortlsLspClient::instance().requestDocumentCompletionAsync(
-                m_currentFilePath, toPlainText(), (std::max)(0, lineOneBased - 1), (std::max)(0, zeroCol), linePrefix.right(1));
-        } else {
-            m_latestCompletionSeq = core::ClangdLspClient::instance().requestDocumentCompletionAsync(
-                m_currentFilePath, toPlainText(), (std::max)(0, lineOneBased - 1), (std::max)(0, zeroCol), linePrefix.right(1));
-        }
-    }
-}
-
-bool SourceCodeView::saveToFile(const QString& filePath) {
-    const QString target = filePath.isEmpty() ? m_currentFilePath : filePath;
-    if (target.isEmpty()) return false;
-    const auto curLine = static_cast<uint32_t>(currentLineNumber());
-    const auto curCol = static_cast<uint32_t>(cursorColumnZeroBased());
-    if (m_pluginBridge && m_pluginBridge->autocmdDispatcher()->dispatchBufferEvent(
-                              GRIDLOCK_AUTOCMD_BUF_WRITE_PRE, m_bufferId, target, curLine, curCol, true)) {
-        return false;
-    }
-    core::utils::SafeFileWriteOptions opts;
-    opts.sourceHadInvalidUtf8 = property("hasInvalidUtf8").toBool();
-    opts.allowLossyUtf8Overwrite = property("allowLossyUtf8Save").toBool();
-    opts.preserveUtf8Bom = property("hasUtf8Bom").toBool();
-    const auto res = core::utils::SafeFileLoader::writeTextAtomicChecked(target, toPlainText(), opts);
-    if (!res.isOk()) return false;
-    setProperty("hasInvalidUtf8", false);
-    setModified(false);
-    refreshGitDiffGutter();
-    if (m_pluginBridge) {
-        (void)m_pluginBridge->autocmdDispatcher()->dispatchBufferEvent(
-            GRIDLOCK_AUTOCMD_BUF_WRITE_POST, m_bufferId, target, curLine, curCol, false);
-    }
-    return true;
-}
-
-QString SourceCodeView::currentScopeBreadcrumb() const {
-    const QString fileLabel = m_currentFilePath.isEmpty() ? QStringLiteral("buffer.cpp") : QFileInfo(m_currentFilePath).fileName();
-    const int targetLineOneBased = currentLineNumber();
-    static const QRegularExpression typeRe(QStringLiteral("^\\s*(?:struct|class)\\s+([A-Za-z_][A-Za-z0-9_]*)"));
-    static const QRegularExpression funcRe(QStringLiteral("^\\s*(?:[A-Za-z_][A-Za-z0-9_:<>*&\\s]+\\s+)?([A-Za-z_][A-Za-z0-9_:]*)\\s*\\([^;]*\\)\\s*(?:const\\s*)?\\{?\\s*$"));
-    QString activeType, activeFunc;
-    const int limit = (std::min)(targetLineOneBased, blockCount());
-    for (int ln = 1; ln <= limit; ++ln) {
-        const QString line = lineText(ln);
-        if (const auto tm = typeRe.match(line); tm.hasMatch()) activeType = tm.captured(1);
-        if (const auto fm = funcRe.match(line); fm.hasMatch()) {
-            const QString fn = fm.captured(1);
-            if (fn != QStringLiteral("if") && fn != QStringLiteral("for") && fn != QStringLiteral("while") && fn != QStringLiteral("switch")) activeFunc = fn;
-        }
-    }
-    QStringList parts = {fileLabel};
-    if (!activeType.isEmpty()) parts.append(activeType);
-    if (!activeFunc.isEmpty()) parts.append(activeFunc);
-    return parts.join(QStringLiteral(" > "));
-}
-
-bool SourceCodeView::triggerGoToDefinition() {
-    const int curLine0 = cursorLineZeroBased();
-    const int curCol0 = cursorColumnZeroBased();
-    const auto loc = !m_currentFilePath.isEmpty()
-                         ? (core::FortlsLspClient::isFortranFile(m_currentFilePath)
-                                ? core::FortlsLspClient::instance().findDefinition(m_currentFilePath, toPlainText(), curLine0, curCol0)
-                                : core::ClangdLspClient::instance().findDefinition(m_currentFilePath, toPlainText(), curLine0, curCol0))
-                         : core::ClangdLspClient::instance().findDefinition(toPlainText(), curLine0 + 1, curCol0);
-    if (loc.line <= 0) return false;
-    if (!m_currentFilePath.isEmpty() && !loc.filePath.isEmpty() && QFileInfo::exists(loc.filePath)) {
-        const QString curCanon = QFileInfo::exists(m_currentFilePath) ? QFileInfo(m_currentFilePath).canonicalFilePath() : QFileInfo(m_currentFilePath).absoluteFilePath();
-        const QString dstCanon = QFileInfo(loc.filePath).canonicalFilePath();
-        if (!dstCanon.isEmpty() && dstCanon != curCanon) { emit definitionJumpRequested(dstCanon, loc.line, loc.column); return true; }
-    }
-    if (loc.line > blockCount()) return false;
-    setCursorPosition(loc.line, (std::max)(0, loc.column));
-    ensureCursorVisible();
-    return true;
-}
-
-bool SourceCodeView::renameSymbolAtCursor(const QString& newName) {
-    const int curLine0 = cursorLineZeroBased();
-    const int curCol0 = cursorColumnZeroBased();
-    if (!m_currentFilePath.isEmpty() && QFileInfo::exists(m_currentFilePath)) {
-        const auto edits = core::ClangdLspClient::instance().renameSymbol(m_currentFilePath, toPlainText(), curLine0, curCol0, newName);
-        const QString curCanon = QFileInfo(m_currentFilePath).canonicalFilePath();
-        if (edits.contains(curCanon) && edits.value(curCanon) != toPlainText()) {
-            loadFullBufferText(edits.value(curCanon), false);
-            return true;
-        }
-    }
-    const QString updated = core::ClangdLspClient::instance().renameSymbolInSource(toPlainText(), curLine0 + 1, curCol0, newName);
-    if (updated == toPlainText()) return false;
-    loadFullBufferText(updated, false);
-    return true;
-}
 
 }  // namespace gridlock::ui
