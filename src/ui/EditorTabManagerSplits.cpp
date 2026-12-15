@@ -809,4 +809,40 @@ bool EditorTabManager::confirmCloseAllModifiedTabs() {
     return true;
 }
 
+void EditorTabManager::recordCurrentCursorJump() {
+    auto* view = currentSourceCodeView();
+    if (!view) return;
+    const QString path = view->currentFile();
+    if (path.isEmpty()) return;
+    m_jumpHistory.recordJump(core::editor::CursorJumpEntry{
+        .filePath = path.toStdString(),
+        .line = view->currentLineNumber(),
+        .column = view->cursorColumnZeroBased(),
+        .splitPaneId = (m_splitActive && m_focusedPane == SplitPane::Secondary) ? 1 : 0,
+    });
+}
+
+bool EditorTabManager::jumpBack() {
+    core::editor::CursorJumpEntry cur;
+    if (auto* view = currentSourceCodeView()) {
+        cur.filePath = view->currentFile().toStdString();
+        cur.line = view->currentLineNumber();
+        cur.column = view->cursorColumnZeroBased();
+        cur.splitPaneId = (m_splitActive && m_focusedPane == SplitPane::Secondary) ? 1 : 0;
+    }
+    const auto target = m_jumpHistory.jumpBack(cur);
+    if (!target.has_value()) return false;
+    if (target->splitPaneId == 1 && m_splitActive) setFocusedPaneInternal(SplitPane::Secondary, true);
+    else setFocusedPaneInternal(SplitPane::Primary, true);
+    return navigateToLocation(QString::fromStdString(target->filePath), target->line, target->column) != nullptr;
+}
+
+bool EditorTabManager::jumpForward() {
+    const auto target = m_jumpHistory.jumpForward();
+    if (!target.has_value()) return false;
+    if (target->splitPaneId == 1 && m_splitActive) setFocusedPaneInternal(SplitPane::Secondary, true);
+    else setFocusedPaneInternal(SplitPane::Primary, true);
+    return navigateToLocation(QString::fromStdString(target->filePath), target->line, target->column) != nullptr;
+}
+
 }  // namespace gridlock::ui

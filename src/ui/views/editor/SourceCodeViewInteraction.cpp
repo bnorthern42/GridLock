@@ -594,6 +594,41 @@ bool SourceCodeView::interceptKeyBeforeController(QKeyEvent* event) {
             if (unfoldBlockAtLine(currentLineNumber())) { event->accept(); return true; }
         }
     }
+    if (m_pendingCtrlW) {
+        m_pendingCtrlW = false;
+        const int k = event->key();
+        if (k == Qt::Key_H || k == Qt::Key_J || k == Qt::Key_K || k == Qt::Key_L || k == Qt::Key_W) {
+            emit switchSplitPaneFocusRequested();
+            event->accept(); return true;
+        }
+        if (k == Qt::Key_V) {
+            emit splitCommandRequested(Qt::Horizontal, QString());
+            event->accept(); return true;
+        }
+        if (k == Qt::Key_S) {
+            emit splitCommandRequested(Qt::Vertical, QString());
+            event->accept(); return true;
+        }
+        if (k == Qt::Key_C || k == Qt::Key_O) {
+            emit closeOtherPanesRequested();
+            event->accept(); return true;
+        }
+    }
+    if ((event->modifiers() & Qt::ControlModifier) && !(event->modifiers() & Qt::AltModifier) &&
+        !(event->modifiers() & Qt::ShiftModifier)) {
+        if (event->key() == Qt::Key_W) {
+            m_pendingCtrlW = true;
+            event->accept(); return true;
+        }
+        if (event->key() == Qt::Key_O) {
+            emit jumpBackRequested();
+            event->accept(); return true;
+        }
+        if (event->key() == Qt::Key_I) {
+            emit jumpForwardRequested();
+            event->accept(); return true;
+        }
+    }
     if ((event->modifiers() & Qt::AltModifier) && !(event->modifiers() & Qt::ControlModifier)) {
         if (event->key() == Qt::Key_B) {
             toggleGitBlameGutter();

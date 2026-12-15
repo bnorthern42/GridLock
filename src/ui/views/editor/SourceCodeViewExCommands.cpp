@@ -188,6 +188,26 @@ bool SourceCodeView::executeExCommand(const QString& rawCmd) {
     return true;
   }
 
+  // 2d. `:vsp [file]` / `:vsplit [file]`, `:sp [file]` / `:split [file]`, `:only` / `:on`
+  if (cmd == QStringLiteral("vsp") || cmd == QStringLiteral("vsplit") ||
+      cmd.startsWith(QStringLiteral("vsp ")) || cmd.startsWith(QStringLiteral("vsplit "))) {
+    const int spIdx = cmd.indexOf(QLatin1Char(' '));
+    const QString target = (spIdx > 0) ? cmd.mid(spIdx + 1).trimmed() : QString();
+    emit splitCommandRequested(Qt::Horizontal, target);
+    return true;
+  }
+  if (cmd == QStringLiteral("sp") || cmd == QStringLiteral("split") ||
+      cmd.startsWith(QStringLiteral("sp ")) || cmd.startsWith(QStringLiteral("split "))) {
+    const int spIdx = cmd.indexOf(QLatin1Char(' '));
+    const QString target = (spIdx > 0) ? cmd.mid(spIdx + 1).trimmed() : QString();
+    emit splitCommandRequested(Qt::Vertical, target);
+    return true;
+  }
+  if (cmd == QStringLiteral("only") || cmd == QStringLiteral("on")) {
+    emit closeOtherPanesRequested();
+    return true;
+  }
+
   // 3. `:set vim` / `:set novim` / `:set vim!`
   if (cmd.startsWith(QStringLiteral("set "))) {
     const QString arg = cmd.mid(4).trimmed();

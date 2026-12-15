@@ -233,6 +233,7 @@ void EditorTabManager::wireEditorView(SourceCodeView* view) {
     connect(view, &SourceCodeView::openTimepointHitLogRequested, this, &EditorTabManager::openTimepointHitLogRequested);
     connect(view, &SourceCodeView::timepointStatusMessage, this, &EditorTabManager::timepointStatusMessage);
     connect(view, &SourceCodeView::switchHeaderSourceRequested, this, [this](int splitMode) {
+        recordCurrentCursorJump();
         if (splitMode == 1) {
             (void)switchHeaderSource(Qt::Horizontal);
         } else if (splitMode == 2) {
@@ -241,12 +242,33 @@ void EditorTabManager::wireEditorView(SourceCodeView* view) {
             (void)switchHeaderSource(std::nullopt);
         }
     });
+    connect(view, &SourceCodeView::splitCommandRequested, this,
+            [this](Qt::Orientation orient, const QString& filePath) {
+                if (!filePath.trimmed().isEmpty()) {
+                    (void)openFileInSplit(filePath.trimmed(), orient);
+                } else {
+                    splitEditor(orient);
+                }
+            });
+    connect(view, &SourceCodeView::closeOtherPanesRequested, this, &EditorTabManager::closeSplitEditor);
+    connect(view, &SourceCodeView::switchSplitPaneFocusRequested, this, [this]() {
+        if (!m_splitActive) return;
+        const SplitPane next = (m_focusedPane == SplitPane::Primary) ? SplitPane::Secondary : SplitPane::Primary;
+        setFocusedPaneInternal(next, true);
+        if (auto* v = currentSourceCodeView()) v->setFocus(Qt::ShortcutFocusReason);
+    });
+    connect(view, &SourceCodeView::jumpBackRequested, this, [this]() { (void)jumpBack(); });
+    connect(view, &SourceCodeView::jumpForwardRequested, this, [this]() { (void)jumpForward(); });
     connect(view, &SourceCodeView::timepointPairCreated, this, &EditorTabManager::timepointPairCreated);
     connect(view, &SourceCodeView::timepointRemoved, this, &EditorTabManager::timepointRemoved);
     connect(view, &SourceCodeView::hoverVariableRequested, this, &EditorTabManager::hoverVariableRequested);
     connect(view, &SourceCodeView::hideHoverTooltip, this, &EditorTabManager::hideHoverTooltip);
     connect(view, &SourceCodeView::pinVariableRequested, this, &EditorTabManager::pinVariableRequested);
-    connect(view, &SourceCodeView::definitionJumpRequested, this, &EditorTabManager::navigateToLocation);
+    connect(view, &SourceCodeView::definitionJumpRequested, this,
+            [this](const QString& f, int line, int col) {
+                recordCurrentCursorJump();
+                navigateToLocation(f, line, col);
+            });
     connect(view, &SourceCodeView::callHierarchyRequested, this, &EditorTabManager::callHierarchyRequested);
     connect(view, &SourceCodeView::typeHierarchyRequested, this, &EditorTabManager::typeHierarchyRequested);
     connect(view, &SourceCodeView::cursorPositionChanged, this, [this]() { refreshBreadcrumbBar(); });

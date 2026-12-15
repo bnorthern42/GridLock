@@ -688,6 +688,11 @@ signals:
     void timepointStatusMessage(const QString& message);
     /// @brief Emitted by Vim `:A` (`0`), `:AV` (`1`), or `:AS` (`2`) to switch to companion header/source.
     void switchHeaderSourceRequested(int splitMode);
+    void splitCommandRequested(Qt::Orientation orientation, const QString& filePath);
+    void closeOtherPanesRequested();
+    void switchSplitPaneFocusRequested();
+    void jumpBackRequested();
+    void jumpForwardRequested();
     void timepointPairCreated(uint64_t eventPointId, const QString& startFile, int startLine,
                               const QString& endFile, int endLine);
     void timepointRemoved(uint64_t eventPointId, const QString& file, int startLine, int endLine);
@@ -904,6 +909,7 @@ private:
     std::atomic<quint64> m_gitBlameSeq{0};
     class GitBlameCommitCard* m_gitBlameCard = nullptr;
     class GitHunkPopover* m_gitHunkPopover = nullptr;
+    bool m_pendingCtrlW = false;
 };
 
 }  // namespace gridlock::ui

@@ -234,6 +234,7 @@ editor_core_src_files = [
   'src/core/editor/VimMotionEngine.cpp',
   'src/core/editor/VimTextObjectResolver.cpp',
   'src/core/editor/SnippetEngine.cpp',
+  'src/core/editor/CursorJumpHistory.cpp',
 ]
 
 gridlock_editor_core_lib = static_library('gridlock_editor_core',
@@ -1473,6 +1474,16 @@ test_git_gutter = executable('test_git_gutter',
   dependencies : [gridlock_core_dep, gridlock_editor_core_dep, qt6_dep, qt6_test_dep],
   build_by_default : false)
 test('test_git_gutter', test_git_gutter, env : ['QT_QPA_PLATFORM=offscreen'])
+
+test_split_and_jump_history = executable('test_split_and_jump_history',
+  ['tests/core/test_split_and_jump_history.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_split_and_jump_history.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, gridlock_editor_core_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false)
+test('test_split_and_jump_history', test_split_and_jump_history, env : ['QT_QPA_PLATFORM=offscreen'])
 
 test_models_and_teardown = executable('test_models_and_teardown',
   ['tests/ui/test_ui_models_and_teardown.cpp'],

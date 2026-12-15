@@ -23,6 +23,7 @@
 #include <QTabWidget>
 #include <QWidget>
 
+#include "../core/editor/CursorJumpHistory.hpp"
 #include "../core/plugins/PluginHostBridge.hpp"
 
 class QMenu;
@@ -163,6 +164,13 @@ public:
 
     /** @brief Convenience alias for closeSplit(). */
     void closeSplitEditor() { closeSplit(); }
+
+    /** @brief Records the current cursor location into the cross-file jump list. */
+    void recordCurrentCursorJump();
+    /** @brief Navigates backward (`Ctrl+O`) in the cross-file jump list. */
+    bool jumpBack();
+    /** @brief Navigates forward (`Ctrl+I`) in the cross-file jump list. */
+    bool jumpForward();
 
     /**
      * @brief Moves the tab at @p tabIndex in @p sourceTabs directly into the opposite split QTabWidget
@@ -440,6 +448,7 @@ private:
     SplitPane m_focusedPane = SplitPane::Primary;
     Qt::Orientation m_splitOrientation = Qt::Horizontal;
     int m_activeFocusRank = 0;
+    core::editor::CursorJumpHistory m_jumpHistory;
 };
 
 }  // namespace gridlock::ui
