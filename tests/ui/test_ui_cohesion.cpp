@@ -896,7 +896,8 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
     auto* bottomTabs = mw.findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs"));
     QVERIFY(bottomTabs != nullptr);
     const QStringList allBottomObjNames = {
-        QStringLiteral("BuildDiagnosticsDock"), QStringLiteral("ProgramOutputDock"),
+        QStringLiteral("BuildDiagnosticsDock"), QStringLiteral("CodeDiagnosticsDock"),
+        QStringLiteral("ProgramOutputDock"),
         QStringLiteral("FindInFilesDock"),      QStringLiteral("GdbConsoleWidget"),
         QStringLiteral("MemViewDock"),          QStringLiteral("ExpressionEvaluatorDock"),
         QStringLiteral("MpiDiagnosticsWidget"), QStringLiteral("OpenMpInspectorWidget"),

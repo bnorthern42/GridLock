@@ -39,6 +39,7 @@
 #include "../docks/VariablesDockWidget.hpp"
 #include "../editor/EditorViewport.hpp"
 #include "../utils/FileDialogHelper.hpp"
+#include "../views/CodeDiagnosticsPanel.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
 #include "../views/editor/SourceCodeView.hpp"
 #include "../views/memory/MemView.hpp"
@@ -342,6 +343,7 @@ void MainWindow::propagateThemeToAllWidgets() {
     deferOrReload(m_callStackDockWidget);
     deferOrReload(m_breakpointsDockWidget);
     deferOrReload(m_buildDiagnosticsDock);
+    deferOrReload(m_codeDiagnosticsPanel);
     deferOrReload(m_findInFilesDock);
     deferOrReload(m_memView);
     deferOrReload(m_differentialGrid);
@@ -382,6 +384,7 @@ void MainWindow::propagateThemeToAllWidgets() {
         "padding: 0px 8px; font-family: %3; font-size: %4pt; font-weight: 600; }")
                                               .arg(infoFg.name(), pal.borderHex, uiStack, uiPtStr));
   }
+  updateCodeDiagnosticsUi();
   syncDockHeaderVisibility();
 }
 

@@ -534,6 +534,7 @@ void EditorTabManager::closePaneTabUnchecked(QTabWidget* tabWidget, int index) {
         } else {
             gridlock::core::ClangdLspClient::instance().closeDocument(path);
         }
+        emit fileClosed(path);
     }
     w->deleteLater();
     if (tabWidget == m_secondaryTabWidget) {

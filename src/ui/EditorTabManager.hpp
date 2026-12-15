@@ -346,6 +346,9 @@ signals:
     /// Emitted whenever a new SourceCodeView tab or split view is instantiated and wired.
     void sourceViewCreated(SourceCodeView* view);
 
+    /// Emitted when the last open view for `filePath` is closed.
+    void fileClosed(const QString& filePath);
+
     /// Emitted when the user requests opening Disassembly Split alongside the editor in a specific orientation.
     void disassemblySplitRequested(Qt::Orientation orientation);
 

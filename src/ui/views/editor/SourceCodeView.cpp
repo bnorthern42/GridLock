@@ -155,12 +155,6 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
         });
         setVimModeEnabled(core::ConfigManager::instance().vimModeEnabled());
     }
-    if (m_lineNumberArea) {
-        connect(m_lineNumberArea, &editor::EditorGutter::codeActionBulbClicked, this,
-                [this](size_t zeroLine, const QPoint& globalPos) {
-                    (void)triggerCodeActionsAtLine(static_cast<int>(zeroLine) + 1, globalPos);
-                });
-    }
     connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::codeActionsReady, this,
             &SourceCodeView::handleCodeActionsReady);
     connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::codeActionResolved, this,

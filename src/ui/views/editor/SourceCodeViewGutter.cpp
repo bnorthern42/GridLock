@@ -184,7 +184,7 @@ int SourceCodeView::gutterIconLaneWidth() const {
 }
 
 int SourceCodeView::gutterLightbulbLaneWidth() const {
-    return m_largeFileMode ? 0 : 15;
+    return 0;
 }
 
 int SourceCodeView::lineNumberAreaWidth() const {
@@ -629,23 +629,11 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
     const auto gutterThemePal = core::ThemeManager::activePalette();
 
     QHash<int, core::plugins::ExtmarkRecord> signByLine;
-    QHash<int, int32_t> diagSevByLine;
     if (m_pluginBridge && m_bufferId != 0u) {
         for (const auto& ext : m_pluginBridge->bufferStore()->extmarksInRange(
                  m_bufferId, static_cast<uint32_t>(firstLn + 1), static_cast<uint32_t>(std::max<size_t>(firstLn + 1, lastLn + 1)))) {
             if (!ext.signText.isEmpty()) signByLine.insert(static_cast<int>(ext.line), ext);
         }
-        for (const auto& pd : m_pluginBridge->diagnosticsStore()->diagnosticsForBuffer(m_bufferId)) {
-            diagSevByLine[static_cast<int>(pd.line)] = (std::max)(diagSevByLine.value(static_cast<int>(pd.line), -1), pd.severity);
-        }
-    }
-    for (const auto& ld : diagnostics()) {
-        if (ld.line <= 0) continue;
-        const int32_t mappedSev = (ld.severity <= 1)   ? GRIDLOCK_DIAG_ERROR
-                                  : (ld.severity == 2) ? GRIDLOCK_DIAG_WARNING
-                                  : (ld.severity == 3) ? GRIDLOCK_DIAG_INFO
-                                                       : GRIDLOCK_DIAG_HINT;
-        diagSevByLine[ld.line] = (std::max)(diagSevByLine.value(ld.line, -1), mappedSev);
     }
 
     struct RankSummary { int lead = 0; int count = 0; bool active = false; };
@@ -705,18 +693,6 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
             const GutterMarkerState markerKind = (lineOneBased == m_executionLine)
                 ? GutterMarkerState::ExecutionPc
                 : (isHovered ? GutterMarkerState::HoverPreview : GutterMarkerState::None);
-            const auto paintGutterDiagIcon = [&](int32_t sev) {
-                const QColor dc = (sev >= GRIDLOCK_DIAG_ERROR)     ? QColor(gutterThemePal.errorHex)
-                                  : (sev == GRIDLOCK_DIAG_WARNING) ? QColor(gutterThemePal.warningHex)
-                                                                   : QColor(gutterThemePal.infoHex);
-                const auto glyph = (sev >= GRIDLOCK_DIAG_ERROR)     ? fa::fa_circle_exclamation
-                                   : (sev == GRIDLOCK_DIAG_WARNING) ? fa::fa_triangle_exclamation
-                                                                    : fa::fa_circle_info;
-                const int iconSide = std::clamp(rowH - 4, 10, 12);
-                core::ThemeManager::faIcon(fa::fa_solid, glyph, dc)
-                    .paint(&painter, QRect(static_cast<int>(cx - iconSide * 0.5),
-                                           top + (rowH - iconSide) / 2, iconSide, iconSide));
-            };
             switch (markerKind) {
                 case GutterMarkerState::HoverPreview: {
                     QColor ring(gutterThemePal.isDark ? QStringLiteral("#F8FAFC") : QStringLiteral("#1E293B"));
@@ -724,9 +700,6 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
                     QColor fill(gutterThemePal.accentHex); fill.setAlpha(96);
                     painter.setPen(QPen(ring, 1.0)); painter.setBrush(fill);
                     painter.drawEllipse(QPointF(cx, cy), 4.8, 4.8);
-                    if (const auto dit = diagSevByLine.constFind(lineOneBased); dit != diagSevByLine.constEnd()) {
-                        paintGutterDiagIcon(*dit);
-                    }
                     break;
                 }
                 case GutterMarkerState::ExecutionPc: {
@@ -741,8 +714,6 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
                         QFont sFont = baseGutterFont; sFont.setBold(true); sFont.setPointSize((std::max)(7, baseGutterFont.pointSize() - 2));
                         painter.setFont(sFont); painter.setPen(resolveSignTokenColor(sit->signHlToken, gutterThemePal));
                         painter.drawText(QRectF(1.0, top, iconLaneW, rowH), Qt::AlignCenter, sit->signText.left(2));
-                    } else if (const auto dit = diagSevByLine.constFind(lineOneBased); dit != diagSevByLine.constEnd()) {
-                        paintGutterDiagIcon(*dit);
                     }
                     break;
             }
@@ -756,18 +727,6 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
             painter.setPen(Qt::NoPen); painter.setBrush(QColor(bgHex)); painter.drawRoundedRect(pillRect, 3.0, 3.0);
             painter.setFont(rankMetrics.font); painter.setPen(QColor(gutterThemePal.contrastTextFor(bgHex)));
             painter.drawText(pillRect, Qt::AlignCenter, label);
-        }
-
-        bool isPreferredBulb = false;
-        if (bulbLaneW > 0 && hasCodeActionLightbulbAtLine(lineOneBased, &isPreferredBulb)) {
-            const int bulbLeft = iconLaneW + rankLaneW;
-            const int iconSide = std::clamp(rowH - 4, 11, 13);
-            const QColor bulbColor(isPreferredBulb ? gutterThemePal.warningHex : gutterThemePal.accentHex);
-            const QIcon bulbIcon = core::ThemeManager::faIcon(
-                isPreferredBulb ? fa::fa_solid : fa::fa_regular, fa::fa_lightbulb, bulbColor);
-            bulbIcon.paint(&painter,
-                           QRect(bulbLeft + (bulbLaneW - iconSide) / 2,
-                                 top + (rowH - iconSide) / 2, iconSide, iconSide));
         }
 
         QFont rowFont = baseGutterFont; rowFont.setBold(isHovered || lineOneBased == m_executionLine); painter.setFont(rowFont);
@@ -797,23 +756,12 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
 }
 
 bool SourceCodeView::isInFoldLane(int gutterX) const { return gutterX >= (lineNumberAreaWidth() - gutterFoldLaneWidth() - 4); }
-bool SourceCodeView::isInLightbulbLane(int gutterX) const {
-    const int bulbW = gutterLightbulbLaneWidth();
-    if (bulbW <= 0) return false;
-    const int rankW = m_lineNumberArea ? computeRankBadgeMetrics(font(), m_lineNumberArea->rank_locations()).laneW : 0;
-    const int bulbLeft = gutterIconLaneWidth() + rankW;
-    return gutterX >= bulbLeft && gutterX < (bulbLeft + bulbW);
+bool SourceCodeView::isInLightbulbLane(int) const {
+    return false;
 }
 
-QRect SourceCodeView::codeActionLightbulbGlobalRect(int lineOneBased) const {
-    if (!m_lineNumberArea || !m_editorViewport || !hasCodeActionLightbulbAtLine(lineOneBased)) return {};
-    const int bulbW = gutterLightbulbLaneWidth();
-    if (bulbW <= 0) return {};
-    const int rankW = computeRankBadgeMetrics(font(), m_lineNumberArea->rank_locations()).laneW;
-    const int bulbLeft = gutterIconLaneWidth() + rankW;
-    const int rowH = (std::max)(14, static_cast<int>(std::round(m_editorViewport->layout_cache().line_height())));
-    const int top = lineTopY(lineOneBased);
-    return QRect(m_lineNumberArea->mapToGlobal(QPoint(bulbLeft, top)), QSize(bulbW, rowH));
+QRect SourceCodeView::codeActionLightbulbGlobalRect(int) const {
+    return {};
 }
 
 void SourceCodeView::refreshFoldRegions() {

@@ -529,7 +529,10 @@ void FortlsLspClient::closeDocument(const QString& filePath) {
   if (!isFortranFile(filePath)) return;
   const QString clean = QDir::cleanPath(QFileInfo(filePath).absoluteFilePath());
   m_openDocumentTexts.remove(clean);
-  m_cachedDiagnostics.remove(clean);
+  const bool hadDiags = m_cachedDiagnostics.remove(clean) > 0;
+  if (hadDiags) {
+    emit diagnosticsPublished(clean, {});
+  }
   if (!m_openDocumentVersions.contains(clean)) return;
   m_openDocumentVersions.remove(clean);
   sendJsonRpcMessage(QJsonObject{

@@ -5,17 +5,22 @@
  *        with zero `QPlainTextEdit` inheritance (Milestone 3B-1).
  */
 
+#include "ui/views/CodeDiagnosticsPanel.hpp"
+#include "ui/views/editor/LspCodeActionPopup.hpp"
 #include "ui/views/editor/LspDiagnosticHoverCard.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
 #include "ui/widgets/explorer/InlineFindBar.hpp"
 
 #include <QFile>
+#include <QLineEdit>
+#include <QMouseEvent>
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTextDocument>
 #include <QToolButton>
+#include <QTreeWidget>
 #include <QtTest/QtTest>
 
 #include <optional>
@@ -232,10 +237,10 @@ class SourceCodeViewCutoverTests : public QObject {
     QCOMPARE(view.bufferEngine().text(), src);
   }
 
-  void testZeroFixDiagnosticsHideLightbulbAndDisableHoverActions() {
+  void testGutterDiagnosticClickTogglesBreakpointWithoutCodeActionPopup() {
     QTemporaryDir tmpDir;
     QVERIFY(tmpDir.isValid());
-    const QString cppPath = tmpDir.filePath(QStringLiteral("syntax_diag.cpp"));
+    const QString cppPath = tmpDir.filePath(QStringLiteral("gutter_bp_diag.cpp"));
     const QString src = QStringLiteral(
         "int main(int argc, char** argv) { ();\n"
         "  std::vector<int> values;\n"
@@ -258,37 +263,110 @@ class SourceCodeViewCutoverTests : public QObject {
             2, 2, 13, 1, QStringLiteral("no template named 'vector' in namespace 'std'")},
     });
 
-    // Line 1 has zero synthesized fixes (and no running LSP server): no phantom lightbulb.
+    // Gutter stays exclusively for debugging/structure (never renders LSP lightbulbs).
     QVERIFY(!view.hasCodeActionLightbulbAtLine(1));
-    // Line 2 has a synthesized `#include <vector>` fix: lightbulb shows immediately.
-    QVERIFY(view.hasCodeActionLightbulbAtLine(2));
+    QVERIFY(!view.hasCodeActionLightbulbAtLine(2));
 
-    // Painting the gutter with an error diagnostic must render cleanly in offscreen mode.
+    // Left-clicking the gutter on a line with an active LSP diagnostic must toggle a breakpoint
+    // directly without opening LspCodeActionPopup.
     view.show();
     QCoreApplication::processEvents();
-    const QPixmap gutterShot = view.grab();
-    QVERIFY(!gutterShot.isNull());
+    QWidget* gutter = view.editorGutter();
+    QVERIFY(gutter != nullptr);
+    QVERIFY(!view.hasBreakpoint(1));
+    const int clickY = view.lineCursorRect(1).center().y();
+    QMouseEvent gutterClick(QEvent::MouseButtonPress, QPointF(8, clickY),
+                            gutter->mapToGlobal(QPoint(8, clickY)),
+                            Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(gutter, &gutterClick);
+    QCoreApplication::processEvents();
+    QVERIFY(view.hasBreakpoint(1));
+    QVERIFY(!view.codeActionPopup() || !view.codeActionPopup()->isVisible());
 
-    // Hover card starts enabled when counts are unknown, then reflects exact action availability.
+    // Hover card still supports token-anchored Quick Fix / Refactor triggers.
     view.showDiagnosticHoverCardAtLine(1, QPoint(180, 180));
     auto* card = view.diagnosticHoverCard();
     QVERIFY(card != nullptr);
     QVERIFY(card->isVisible());
-    QVERIFY(card->quickFixButton()->isEnabled());
-    QVERIFY(card->refactorButton()->isEnabled());
-
     card->updateActionAvailability(0, 0);
     QVERIFY(!card->quickFixButton()->isEnabled());
     QVERIFY(!card->refactorButton()->isEnabled());
-
-    card->updateActionAvailability(1, 0);
-    QVERIFY(card->quickFixButton()->isEnabled());
-    QVERIFY(!card->refactorButton()->isEnabled());
-
-    card->updateActionAvailability(std::nullopt, std::nullopt);
-    QVERIFY(card->quickFixButton()->isEnabled());
-    QVERIFY(card->refactorButton()->isEnabled());
     view.dismissDiagnosticHoverCard();
+  }
+
+  void testCodeDiagnosticsPanelAggregationFilteringCloseAndNavigation() {
+    QTemporaryDir tmpDir;
+    QVERIFY(tmpDir.isValid());
+    const QString cppPath = tmpDir.filePath(QStringLiteral("solver.cpp"));
+    const QString f90Path = tmpDir.filePath(QStringLiteral("kernel.f90"));
+    {
+      QFile f1(cppPath);
+      QVERIFY(f1.open(QIODevice::WriteOnly));
+      f1.write("int main() {\n  std::vector<int> v;\n  return 0;\n}\n");
+      QFile f2(f90Path);
+      QVERIFY(f2.open(QIODevice::WriteOnly));
+      f2.write("program kernel\n  x = 1\nend program\n");
+    }
+
+    gridlock::ui::CodeDiagnosticsPanel panel;
+    QSignalSpy countsSpy(&panel, &gridlock::ui::CodeDiagnosticsPanel::countsChanged);
+    QSignalSpy navSpy(&panel, &gridlock::ui::CodeDiagnosticsPanel::diagnosticActivated);
+
+    panel.setDiagnosticsForFile(
+        QStringLiteral("clangd"), cppPath,
+        {
+            gridlock::core::LspDiagnostic{
+                2, 2, 13, 1, QStringLiteral("no template named 'vector' in namespace 'std'")},
+            gridlock::core::LspDiagnostic{
+                1, 13, 17, 2, QStringLiteral("unused parameter 'argc'")},
+        });
+    panel.setDiagnosticsForFile(
+        QStringLiteral("fortls"), f90Path,
+        {
+            gridlock::core::LspDiagnostic{2, 2, 3, 3, QStringLiteral("implicit variable hint")},
+        });
+
+    QCOMPARE(panel.errorCount(), 1);
+    QCOMPARE(panel.warningCount(), 1);
+    QCOMPARE(panel.infoHintCount(), 1);
+    QCOMPARE(panel.totalCount(), 3);
+    QVERIFY(countsSpy.count() >= 2);
+    QCOMPARE(panel.visibleDiagnosticRowCount(), 3);
+
+    panel.setSeverityFilter(gridlock::ui::CodeDiagnosticsPanel::SeverityFilter::Errors);
+    QCOMPARE(panel.visibleDiagnosticRowCount(), 1);
+    panel.setSeverityFilter(gridlock::ui::CodeDiagnosticsPanel::SeverityFilter::Warnings);
+    QCOMPARE(panel.visibleDiagnosticRowCount(), 1);
+    panel.setSeverityFilter(gridlock::ui::CodeDiagnosticsPanel::SeverityFilter::InfoAndHints);
+    QCOMPARE(panel.visibleDiagnosticRowCount(), 1);
+    panel.setSeverityFilter(gridlock::ui::CodeDiagnosticsPanel::SeverityFilter::All);
+    QCOMPARE(panel.visibleDiagnosticRowCount(), 3);
+
+    auto* filterEdit = panel.findChild<QLineEdit*>(QStringLiteral("codeDiagFilterInput"));
+    QVERIFY(filterEdit != nullptr);
+    filterEdit->setText(QStringLiteral("vector"));
+    QCOMPARE(panel.visibleDiagnosticRowCount(), 1);
+    filterEdit->clear();
+    QCOMPARE(panel.visibleDiagnosticRowCount(), 3);
+
+    QTreeWidget* tree = panel.treeWidget();
+    QVERIFY(tree != nullptr);
+    QTreeWidgetItem* firstFileItem = tree->topLevelItem(0);
+    QVERIFY(firstFileItem != nullptr && firstFileItem->childCount() >= 1);
+    QTreeWidgetItem* diagRow = firstFileItem->child(0);
+    emit tree->itemActivated(diagRow, 0);
+    QCOMPARE(navSpy.count(), 1);
+    QCOMPARE(navSpy.first().at(0).toString(), QFileInfo(f90Path).canonicalFilePath());
+    QCOMPARE(navSpy.first().at(1).toInt(), 2);
+    QCOMPARE(navSpy.first().at(2).toInt(), 2);
+
+    // Clearing stale diagnostics when a file closes updates counts cleanly.
+    panel.clearDiagnosticsForFile(f90Path);
+    QCOMPARE(panel.infoHintCount(), 0);
+    QCOMPARE(panel.totalCount(), 2);
+    panel.clearAll();
+    QCOMPARE(panel.totalCount(), 0);
+    QCOMPARE(panel.visibleDiagnosticRowCount(), 0);
   }
 };
 

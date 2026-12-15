@@ -192,10 +192,9 @@ void SourceCodeView::dismissDiagnosticHoverCard() {
   }
 }
 
-bool SourceCodeView::hasCodeActionLightbulbAtLine(int lineOneBased, bool* isPreferredOut) const {
-  if (!m_lineNumberArea || lineOneBased <= 0) return false;
-  return m_lineNumberArea->has_code_action_bulb(static_cast<size_t>(lineOneBased - 1),
-                                                isPreferredOut);
+bool SourceCodeView::hasCodeActionLightbulbAtLine(int, bool* isPreferredOut) const {
+  if (isPreferredOut) *isPreferredOut = false;
+  return false;
 }
 
 void SourceCodeView::refreshCodeActionLightbulbsFromDiagnostics() {
@@ -203,93 +202,9 @@ void SourceCodeView::refreshCodeActionLightbulbsFromDiagnostics() {
   if (m_largeFileMode || m_diagnostics.isEmpty()) {
     m_probedCodeActionsByZeroLine.clear();
     m_pendingProbeZeroLineBySeq.clear();
-    m_lineNumberArea->clear_code_action_lines();
-    syncSubwidgetGeometry();
-    return;
   }
-
-  const QString fullText = (blockCount() <= 2000) ? toPlainText() : QString();
-  const auto diags = diagnostics();
-  const int docVer = resolveOpenLspVersion(m_currentFilePath).value_or(-1);
-  const bool canProbeLsp = lspServerReadyForProbing(m_currentFilePath) && !fullText.isEmpty();
-
-  QHash<int, QVector<core::utils::LspDiagnostic>> diagsByZeroLine;
-  for (const auto& d : diags) {
-    if (d.line <= 0 || d.line > blockCount()) continue;
-    diagsByZeroLine[d.line - 1].append(d);
-  }
-
-  std::vector<editor::CodeActionBulbLine> bulbs;
-  QHash<int, bool> preferredByZeroLine;
-  QVector<int> linesToProbe;
-
-  for (auto it = diagsByZeroLine.constBegin(); it != diagsByZeroLine.constEnd(); ++it) {
-    const int zeroLine = it.key();
-    const int lineOneBased = zeroLine + 1;
-    const auto& lineDiags = it.value();
-
-    bool hasSev1 = false;
-    for (const auto& d : lineDiags) {
-      if (d.severity == 1) {
-        hasSev1 = true;
-        break;
-      }
-    }
-
-    bool anyLocalPref = false;
-    int localFixCount = 0;
-    if (!fullText.isEmpty() && !m_currentFilePath.isEmpty()) {
-      const core::LspRange lineRange{{zeroLine, 0}, {zeroLine, 0}};
-      const auto localFixes = core::lsp_code_action::synthesizeLocalQuickFixes(
-          m_currentFilePath, fullText, lineRange, lineDiags);
-      localFixCount = static_cast<int>(localFixes.size());
-      for (const auto& fix : localFixes) {
-        if (fix.isPreferred) {
-          anyLocalPref = true;
-          break;
-        }
-      }
-    }
-    if (localFixCount > 0) {
-      preferredByZeroLine[zeroLine] = anyLocalPref || hasSev1;
-      continue;
-    }
-
-    if (canProbeLsp) {
-      if (const auto pIt = m_probedCodeActionsByZeroLine.constFind(zeroLine);
-          pIt != m_probedCodeActionsByZeroLine.constEnd() && pIt->docVersion == docVer) {
-        if (pIt->totalActions > 0) {
-          preferredByZeroLine[zeroLine] = pIt->hasPreferred;
-        }
-      } else {
-        bool alreadyPending = false;
-        for (auto sIt = m_pendingProbeZeroLineBySeq.constBegin();
-             sIt != m_pendingProbeZeroLineBySeq.constEnd(); ++sIt) {
-          if (sIt.value() == zeroLine) {
-            alreadyPending = true;
-            break;
-          }
-        }
-        if (!alreadyPending && linesToProbe.size() < 12) {
-          linesToProbe.append(lineOneBased);
-        }
-      }
-    }
-  }
-
-  bulbs.reserve(static_cast<size_t>(preferredByZeroLine.size()));
-  for (auto it = preferredByZeroLine.constBegin(); it != preferredByZeroLine.constEnd(); ++it) {
-    bulbs.push_back(editor::CodeActionBulbLine{
-        .line = static_cast<size_t>(it.key()),
-        .is_preferred = it.value(),
-    });
-  }
-  m_lineNumberArea->set_code_action_lines(std::move(bulbs));
+  m_lineNumberArea->clear_code_action_lines();
   syncSubwidgetGeometry();
-
-  for (const int lineOneBased : linesToProbe) {
-    probeCodeActionsForDiagnosticLine(lineOneBased, fullText, diags, docVer);
-  }
 }
 
 void SourceCodeView::probeCodeActionsForDiagnosticLine(
@@ -493,7 +408,6 @@ void SourceCodeView::handleCodeActionsReady(quint64 seq,
             .refactorCount = rfCount,
             .hasPreferred = hasPreferred,
         });
-    refreshCodeActionLightbulbsFromDiagnostics();
     if (m_diagnosticHoverCard && m_diagnosticHoverCard->isVisible() &&
         m_diagnosticHoverCard->diagnosticLine() == (probedZeroLine + 1)) {
       m_diagnosticHoverCard->updateActionAvailability(qfCount, rfCount);

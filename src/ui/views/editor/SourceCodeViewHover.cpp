@@ -30,7 +30,17 @@ void SourceCodeView::handleHoverTimeout() {
     (void)wordUnderViewPos(m_lastMousePos, &hoveredLine, &hoveredCol);
     bool hasLineDiag = false;
     for (const auto& diag : diagnostics()) {
-        if (diag.line == hoveredLine && !diag.message.isEmpty()) { hasLineDiag = true; break; }
+        if (diag.line != hoveredLine || diag.message.isEmpty()) continue;
+        if (diag.column < 0 || diag.endColumn < diag.column) {
+            hasLineDiag = true;
+            break;
+        }
+        const int spanStart = (std::max)(0, diag.column - 1);
+        const int spanEnd = (std::max)(spanStart + 2, diag.endColumn + 1);
+        if (hoveredCol >= spanStart && hoveredCol <= spanEnd) {
+            hasLineDiag = true;
+            break;
+        }
     }
     if (hasLineDiag) {
         showDiagnosticHoverCardAtLine(hoveredLine, m_lastGlobalMousePos);

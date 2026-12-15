@@ -9,6 +9,8 @@
  */
 
 #include "MainWindow.hpp"
+#include "QtAwesome.h"
+#include "../views/CodeDiagnosticsPanel.hpp"
 #include "../widgets/LazyWidgetHost.hpp"
 #include "../docks/ExecutionControlDock.hpp"
 #include "../views/memory/RegisterView.hpp"
@@ -649,6 +651,72 @@ void MainWindow::shutdownActiveSessionSync() {
     }
     if (m_debugSessionActive || (m_coordinator && m_coordinator->processCount() > 0)) stopTargetWorkflow();
     else if (m_coordinator) m_coordinator->terminateSession();
+}
+
+void MainWindow::toggleCodeDiagnosticsPanel() {
+  if (!m_codeDiagnosticsPanel || !m_bottomTabs) return;
+  const bool currentlyActive =
+      isBottomTabCurrentlyShown(QStringLiteral("CodeDiagnosticsDock")) &&
+      m_bottomTabs->currentWidget() == m_codeDiagnosticsPanel;
+  if (currentlyActive) {
+    setBottomTabVisibleByName(QStringLiteral("CodeDiagnosticsDock"), QStringLiteral("Debug"), false);
+    return;
+  }
+  setBottomTabVisibleByName(QStringLiteral("CodeDiagnosticsDock"), QStringLiteral("Debug"), true);
+  activateBottomTab(m_codeDiagnosticsPanel);
+  if (m_codeDiagnosticsPanel->treeWidget()) {
+    m_codeDiagnosticsPanel->treeWidget()->setFocus();
+  } else {
+    m_codeDiagnosticsPanel->focusFilterInput();
+  }
+}
+
+void MainWindow::updateCodeDiagnosticsUi() {
+  const int errs = m_codeDiagnosticsPanel ? m_codeDiagnosticsPanel->errorCount() : 0;
+  const int warns = m_codeDiagnosticsPanel ? m_codeDiagnosticsPanel->warningCount() : 0;
+  const int infos = m_codeDiagnosticsPanel ? m_codeDiagnosticsPanel->infoHintCount() : 0;
+  const int total = errs + warns + infos;
+
+  if (m_bottomTabs && m_codeDiagnosticsPanel) {
+    const int idx = m_bottomTabs->indexOf(m_codeDiagnosticsPanel);
+    if (idx >= 0) {
+      m_bottomTabs->setTabText(
+          idx, total > 0 ? tr("Code Diagnostics (%1)").arg(total) : tr("Code Diagnostics"));
+    }
+  }
+
+  if (m_statusDiagnosticsBtn) {
+    const auto pal = gridlock::core::ThemeManager::activePalette();
+    const QString uiFamily = gridlock::core::ThemeManager::uiFont().family();
+    const int uiPt = (std::max)(8, gridlock::core::ThemeManager::uiFont().pointSize() - 1);
+
+    const QColor iconCol = (errs > 0)    ? QColor(pal.errorHex)
+                           : (warns > 0) ? QColor(pal.warningHex)
+                                         : QColor(pal.mutedTextHex);
+    const auto iconGlyph = (errs > 0)    ? fa::fa_circle_exclamation
+                           : (warns > 0) ? fa::fa_triangle_exclamation
+                                         : fa::fa_circle_check;
+    m_statusDiagnosticsBtn->setIcon(
+        gridlock::core::ThemeManager::faIcon(fa::fa_solid, iconGlyph, iconCol));
+    m_statusDiagnosticsBtn->setText(tr("%1 Errors  %2 Warnings").arg(errs).arg(warns));
+    m_statusDiagnosticsBtn->setToolTip(
+        tr("Code Diagnostics: %1 Errors, %2 Warnings, %3 Info/Hints (Click to toggle dock)")
+            .arg(errs)
+            .arg(warns)
+            .arg(infos));
+
+    const QString fgHex = (errs > 0)    ? pal.errorHex
+                          : (warns > 0) ? pal.warningHex
+                                        : pal.mutedTextHex;
+    m_statusDiagnosticsBtn->setStyleSheet(QStringLiteral(
+        "QToolButton#statusCodeDiagnosticsPill { color: %1; background: %2; border: 1px solid %3; "
+        "border-radius: 3px; padding: 1px 8px; margin: 0px 4px; font-family: '%4'; font-size: %5pt; "
+        "font-weight: 600; }\n"
+        "QToolButton#statusCodeDiagnosticsPill:hover { background: %6; border-color: %7; color: %8; }")
+                                              .arg(fgHex, pal.surfaceHex, pal.borderHex, uiFamily)
+                                              .arg(uiPt)
+                                              .arg(pal.headerHex, pal.accentHex, pal.textHex));
+  }
 }
 
 }  // namespace gridlock::ui

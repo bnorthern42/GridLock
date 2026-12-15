@@ -190,11 +190,41 @@ QMenu* SourceCodeView::createEditorContextMenuAt(const QPoint& editorPos) {
     if (!calcTok.isEmpty() && m_inlineVarValues.contains(calcTok)) calcTok = m_inlineVarValues.value(calcTok);
 
     QMenu* menu = createStandardContextMenu();
+    QVector<core::utils::LspDiagnostic> spanDiags;
+    int spanMinCol = -1;
+    int spanMaxCol = 0;
+    for (const auto& d : diagnostics()) {
+        if (d.line != clickedLine || d.message.trimmed().isEmpty()) continue;
+        const int sc = (std::max)(0, d.column);
+        const int ec = (std::max)(sc, d.endColumn);
+        const bool overlapsToken = (d.column < 0) || (clickedCol >= (std::max)(0, sc - 1) && clickedCol <= ec + 1);
+        if (overlapsToken) {
+            spanDiags.append(d);
+            spanMinCol = (spanMinCol < 0) ? sc : (std::min)(spanMinCol, sc);
+            spanMaxCol = (std::max)(spanMaxCol, ec);
+        }
+    }
+    const QPoint clickGlobalPos = mapToGlobal(editorPos);
     menu->addSeparator();
-    menu->addAction(tr("Quick Fix / Code Action..."), this, &SourceCodeView::triggerCodeActionsAtCursor)
-        ->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Return));
-    menu->addAction(tr("Refactor..."), this, &SourceCodeView::triggerRefactorAtCursor)
-        ->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R));
+    if (!spanDiags.isEmpty()) {
+        const core::LspRange diagRange{{clickedLine - 1, (std::max)(0, spanMinCol)},
+                                      {clickedLine - 1, (std::max)(spanMaxCol, (std::max)(0, spanMinCol))}};
+        menu->addAction(tr("Quick Fix / Code Action..."), this,
+                        [this, clickedLine, clickGlobalPos]() {
+                            (void)triggerCodeActionsAtLine(clickedLine, clickGlobalPos);
+                        })
+            ->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Return));
+        menu->addAction(tr("Refactor..."), this,
+                        [this, diagRange, spanDiags, clickGlobalPos]() {
+                            (void)triggerRefactorAtRange(diagRange, spanDiags, clickGlobalPos);
+                        })
+            ->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R));
+    } else {
+        menu->addAction(tr("Quick Fix / Code Action..."), this, &SourceCodeView::triggerCodeActionsAtCursor)
+            ->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Return));
+        menu->addAction(tr("Refactor..."), this, &SourceCodeView::triggerRefactorAtCursor)
+            ->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R));
+    }
     menu->addAction(tr("Go to Definition"), this, &SourceCodeView::triggerGoToDefinition)->setShortcut(QKeySequence(Qt::Key_F12));
     menu->addAction(tr("Show Call Hierarchy"), this, &SourceCodeView::triggerCallHierarchyAtCursor)
         ->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_H));
@@ -322,28 +352,6 @@ void SourceCodeView::lineNumberAreaMousePressEvent(QMouseEvent* event) {
             setBreakpointCommands(lineNum, dlg.commands());
             if (dlg.isOpenExecutionControlRequested()) openExecutionControlForLine(lineNum);
         }
-    } else if (event->button() == Qt::LeftButton && isInLightbulbLane(event->pos().x())) {
-        if (hasCodeActionLightbulbAtLine(lineNum)) {
-            glLogTrace("ui", QStringLiteral("Gutter code-action lightbulb clicked"),
-                       QStringLiteral("line=%1 x=%2 y=%3")
-                          .arg(lineNum)
-                          .arg(event->pos().x())
-                          .arg(event->pos().y()));
-            if (m_editorViewport) {
-                m_editorViewport->setFocus(Qt::MouseFocusReason);
-            }
-            if (m_codeActionPopup && m_codeActionPopup->isVisible()) {
-                m_codeActionPopup->hide();
-            }
-            if (!triggerCodeActionsAtLine(lineNum, m_lineNumberArea->mapToGlobal(event->pos()))) {
-                glLogWarn("ui", QStringLiteral("triggerCodeActionsAtLine returned false after lightbulb click"),
-                          QStringLiteral("line=%1").arg(lineNum));
-            }
-            return;
-        }
-        glLogTrace("ui", QStringLiteral("Clicked in lightbulb lane on line without a lightbulb"),
-                   QStringLiteral("line=%1 x=%2").arg(lineNum).arg(event->pos().x()));
-        toggleBreakpoint(lineNum);
     } else if (m_executionLine > 0 && lineNum == m_executionLine) {
         m_pcDragCandidate = true; m_draggingExecutionPc = false; m_pcDragPressPos = event->pos(); m_dragTargetLine = m_executionLine;
     } else {

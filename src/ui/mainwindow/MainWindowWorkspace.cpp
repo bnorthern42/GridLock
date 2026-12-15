@@ -31,6 +31,7 @@
 #include "../docks/TerminalDockWidget.hpp"
 #include "../docks/TerminalSessionContainer.hpp"
 #include "../docks/VariablesDockWidget.hpp"
+#include "../views/CodeDiagnosticsPanel.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
 #include "../views/memory/MemView.hpp"
 #include "../views/memory/RegisterView.hpp"
@@ -441,6 +442,47 @@ void MainWindow::setupDocks() {
     }
   });
 
+  auto jumpToCodeDiagnostic = [this](const QString& path, int line, int col, int endCol, bool openFixes) {
+    loadSourceFile(path);
+    if (auto* sv = sourceCodeView()) {
+      sv->setCursorPosition((std::max)(1, line), (std::max)(0, col));
+      if (endCol > col && line >= 1 && static_cast<size_t>(line) <= sv->bufferEngine().line_count()) {
+        const size_t ln0 = static_cast<size_t>(line - 1);
+        const QString lineQ = sv->lineText(line);
+        const int s16 = std::clamp(col, 0, static_cast<int>(lineQ.size()));
+        const int e16 = std::clamp(endCol, s16, static_cast<int>(lineQ.size()));
+        const size_t lineStart = sv->bufferEngine().line_range(ln0).start_byte;
+        const size_t sByte = lineStart + static_cast<size_t>(lineQ.left(s16).toUtf8().size());
+        const size_t eByte = lineStart + static_cast<size_t>(lineQ.left(e16).toUtf8().size());
+        if (eByte > sByte) {
+          sv->bufferEngine().set_selection(gridlock::core::editor::SelectionRange{sByte, eByte});
+        }
+      }
+      sv->centerCursor();
+      sv->setFocus();
+      if (openFixes) {
+        const QPoint anchor = sv->mapToGlobal(sv->lineCursorRect((std::max)(1, line)).bottomLeft() + QPoint(0, 4));
+        (void)sv->triggerCodeActionsAtLine((std::max)(1, line), anchor);
+      }
+    }
+  };
+
+  m_codeDiagnosticsPanel = new CodeDiagnosticsPanel(m_bottomTabs);
+  connect(m_codeDiagnosticsPanel, &CodeDiagnosticsPanel::diagnosticActivated, this,
+          [jumpToCodeDiagnostic](const QString& path, int line, int col, int endCol) {
+            jumpToCodeDiagnostic(path, line, col, endCol, false);
+          });
+  connect(m_codeDiagnosticsPanel, &CodeDiagnosticsPanel::fixDiagnosticRequested, this,
+          [jumpToCodeDiagnostic](const QString& path, int line, int col, int endCol) {
+            jumpToCodeDiagnostic(path, line, col, endCol, true);
+          });
+  connect(m_codeDiagnosticsPanel, &CodeDiagnosticsPanel::countsChanged, this,
+          [this](int, int, int) { updateCodeDiagnosticsUi(); });
+  if (m_editorTabManager) {
+    connect(m_editorTabManager, &EditorTabManager::fileClosed, m_codeDiagnosticsPanel,
+            &CodeDiagnosticsPanel::clearDiagnosticsForFile);
+  }
+
   auto addLazyBottomTab = [&](const QString& targetObjName, const QString& label, const QString& group,
                               std::function<QWidget*()> factory) {
     auto* ph = new LazyTabPlaceholder(targetObjName, group, std::move(factory), m_bottomTabs);
@@ -449,6 +491,7 @@ void MainWindow::setupDocks() {
   };
 
   m_bottomTabs->addTab(m_buildDiagnosticsDock, tr("Build"));
+  m_bottomTabs->addTab(m_codeDiagnosticsPanel, tr("Code Diagnostics"));
   m_bottomTabs->addTab(createProgramOutputTab(), QStringLiteral("Program Output"));
   addLazyBottomTab(QStringLiteral("FindInFilesDock"), tr("Find in Files"), QStringLiteral("Debug"),
                    [this]() { return buildLazyFindInFilesDock(); });

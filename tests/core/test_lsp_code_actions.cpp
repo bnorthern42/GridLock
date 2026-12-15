@@ -416,33 +416,22 @@ void TestLspCodeActions::testWorkspaceEditVersionMismatchAbortsTransactionally()
 }
 
 void TestLspCodeActions::testGutterLightbulbPopupAndAltEnterVimGa() {
-  // 1. Standalone EditorGutter non-collision & lightbulb click signal test.
+  // 1. Standalone EditorGutter stays dedicated to breakpoints (no lightbulb hijacking) and Alt+Enter/ga trigger code actions.
   BufferEngine engine("int a = 1;\nstd::vector<int> v;\nreturn a;\n");
   gridlock::ui::editor::EditorViewport viewport(&engine);
   viewport.resize(640, 240);
   gridlock::ui::editor::EditorGutter gutter(&viewport, &engine);
   gridlock::ui::editor::EditorController controller(&viewport);
 
-  QVERIFY(gutter.toggle_breakpoint(1));
   gutter.set_code_action_lines({{1, true}});
-
-  bool isPref = false;
-  QVERIFY(gutter.has_code_action_bulb(1, &isPref));
-  QVERIFY(isPref);
+  QVERIFY(!gutter.has_code_action_bulb(1));
 
   const QPoint bpPt = gutter.breakpoint_click_point(1);
-  const QPoint bulbPt = gutter.lightbulb_click_point(1);
-  // Lightbulb sits strictly in its own horizontal lane to the right of the breakpoint lane.
-  QVERIFY2(bulbPt.x() > bpPt.x() + 10,
-           qPrintable(QStringLiteral("bpX=%1 bulbX=%2").arg(bpPt.x()).arg(bulbPt.x())));
-
   QSignalSpy bulbSpy(&gutter, &gridlock::ui::editor::EditorGutter::codeActionBulbClicked);
-  QMouseEvent pressEv(QEvent::MouseButtonPress, QPointF(bulbPt), gutter.mapToGlobal(bulbPt),
+  QMouseEvent pressEv(QEvent::MouseButtonPress, QPointF(bpPt), gutter.mapToGlobal(bpPt),
                       Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
   QCoreApplication::sendEvent(&gutter, &pressEv);
-  QCOMPARE(bulbSpy.count(), 1);
-  QCOMPARE(bulbSpy.first().at(0).value<size_t>(), size_t{1});
-  // Clicking the lightbulb must NOT toggle or clear the breakpoint on that line!
+  QCOMPARE(bulbSpy.count(), 0);
   QVERIFY(gutter.has_breakpoint(1));
 
   // Verify Alt+Enter and Vim Normal-mode `ga` emit `codeActionRequested`.
@@ -483,9 +472,7 @@ void TestLspCodeActions::testGutterLightbulbPopupAndAltEnterVimGa() {
   view.setDiagnostics({LspDiagnostic{
       3, 2, 13, 1, QStringLiteral("no template named 'vector' in namespace 'std'")}});
 
-  bool viewPref = false;
-  QVERIFY(view.hasCodeActionLightbulbAtLine(3, &viewPref));
-  QVERIFY(viewPref);
+  QVERIFY(!view.hasCodeActionLightbulbAtLine(3));
 
   // Test LspCodeActionPopup grouping, navigation skipping section headers, and Enter trigger.
   const auto localActions = lsp_code_action::synthesizeLocalQuickFixes(

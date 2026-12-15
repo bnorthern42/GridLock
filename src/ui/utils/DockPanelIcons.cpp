@@ -5,6 +5,8 @@
 
 #include "DockPanelIcons.hpp"
 
+#include "QtAwesome.h"
+
 #include "../../core/managers/ThemeManager.hpp"
 
 #include <QPainter>
@@ -25,6 +27,9 @@ QIcon makeDockPanelIcon(QStringView kind, const QColor& color, int logicalPx) {
       u"find_in_files", u"reference_manual", u"spack_manager", u"disassembly",
       u"memory_view", u"registers", u"active_panels", u"reset_layout",
   };
+  if (kind == u"code_diagnostics") {
+    return gridlock::core::ThemeManager::faIcon(fa::fa_solid, fa::fa_triangle_exclamation, color);
+  }
   for (const QStringView role : kStandardRoles) {
     if (kind == role) {
       return gridlock::core::ThemeManager::iconForRole(kind, color);

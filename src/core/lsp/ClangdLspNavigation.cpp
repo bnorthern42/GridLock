@@ -372,9 +372,12 @@ void ClangdLspClient::closeDocument(const QString& filePath) {
     const QString docUri = QUrl::fromLocalFile(normPath).toString();
     const bool wasOpen = m_openDocumentVersions.remove(docUri) > 0;
     m_openDocumentTexts.remove(normPath);
-    m_latestDiagnostics.remove(normPath);
+    const bool hadDiags = m_latestDiagnostics.remove(normPath) > 0;
     m_semanticTokenCacheByFile.remove(normPath);
     m_latestInactiveRegions.remove(normPath);
+    if (hadDiags) {
+        emit diagnosticsPublished(normPath, {});
+    }
     if (const int semReq = m_activeSemanticReqIdByFile.take(normPath); semReq > 0) {
         cancelRequest(semReq);
     }

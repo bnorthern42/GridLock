@@ -129,15 +129,11 @@ class EditorGutter : public QWidget {
   /// @name LSP Code Action Lightbulbs (AnchorStore-backed)
   /// @{
 
-  /// @brief Updates 0-based lines carrying a `QtAwesome` lightbulb indicator (`is_preferred` highlighted).
+  /// @brief Recomputed width is 0 because LSP code-action lightbulbs no longer occupy the gutter.
   void set_code_action_lines(std::vector<CodeActionBulbLine> bulbs);
-  /// @brief Clears all code-action lightbulb indicators.
   void clear_code_action_lines();
-  /// @brief Returns true if 0-based `line` has a code-action lightbulb indicator.
   [[nodiscard]] bool has_code_action_bulb(size_t line, bool* is_preferred_out = nullptr) const;
-  /// @brief Returns all active 0-based code-action lightbulb entries.
   [[nodiscard]] std::vector<CodeActionBulbLine> code_action_lines() const;
-  /// @brief Returns the center point in gutter-local coordinates for clicking the lightbulb lane on `line`.
   [[nodiscard]] QPoint lightbulb_click_point(size_t line) const;
 
   /// @}

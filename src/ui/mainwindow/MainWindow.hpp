@@ -252,6 +252,8 @@ public:
     bool reconfigureBuildWorkflow() { return reconfigureTargetWorkflow(); }
     /** @brief Returns the BuildDiagnosticsDockWidget mounted in BottomConsoleTabs. */
     BuildDiagnosticsDockWidget* buildDiagnosticsDock() const { return m_buildDiagnosticsDock; }
+    /** @brief Returns the live LSP CodeDiagnosticsPanel mounted in BottomConsoleTabs. */
+    CodeDiagnosticsPanel* codeDiagnosticsPanel() const { return m_codeDiagnosticsPanel; }
     /** @brief Selects an active target in `#toolbarTargetSelector` by name or path and syncs all views. */
     bool selectTargetByName(const QString& targetName);
     /** @brief Flushes all modified primary and split editor buffers to disk before compilation. */
@@ -568,6 +570,10 @@ public slots:
     void openProgrammerCalculatorWithText(const QString& text);
     /** @brief Refreshes the bottom-right Vim mode pill and pending count/operator indicator. */
     void updateVimStatusIndicator();
+    /** @brief Toggles or raises the bottom Code Diagnostics dock and focuses its view. */
+    void toggleCodeDiagnosticsPanel();
+    /** @brief Synchronizes the Code Diagnostics tab title badge and clickable status-bar counter pill. */
+    void updateCodeDiagnosticsUi();
     /** @brief Opens or raises the DWARF Struct Layout & Cache-Line Inspector dialog. */
     void openStructLayoutInspector(const QString& initialStruct = QString());
     /** @brief Opens or raises the hidden UI Control Showcase inspection dialog. */
@@ -708,6 +714,7 @@ private:
     SymbolsDockWidget* m_symbolsDockWidget = nullptr;
     HierarchyExplorerWidget* m_hierarchyExplorerWidget = nullptr; QDockWidget* m_hierarchyDock = nullptr;
     BuildDiagnosticsDockWidget* m_buildDiagnosticsDock = nullptr;
+    CodeDiagnosticsPanel* m_codeDiagnosticsPanel = nullptr;
     FindInFilesDockWidget* m_findInFilesDock = nullptr;
     GdbConsoleWidget* m_gdbConsoleWidget = nullptr; MemView* m_memView = nullptr; RegisterView* m_registerView = nullptr;
     ExpressionEvaluatorWidget* m_expressionEvaluatorWidget = nullptr;
@@ -756,6 +763,7 @@ private:
     QPushButton* m_navBackBtn = nullptr; QPushButton* m_navForwardBtn = nullptr;
     QLineEdit* m_seekBar = nullptr; QWidget* m_addressNavBar = nullptr; QLabel* m_statusTelemetryLabel = nullptr;
     QLabel* m_statusVimPendingLabel = nullptr; QLabel* m_statusVimModeLabel = nullptr;
+    QToolButton* m_statusDiagnosticsBtn = nullptr;
     QLabel* m_statusGitBranchLabel = nullptr;
     gridlock::core::utils::WorkspaceGitBranchProbe* m_gitBranchProbe = nullptr;
     QString m_currentSeekOrPc = QStringLiteral("0x00000000"), m_currentTargetState = QStringLiteral("IDLE"), m_preferredMonitorHint;
