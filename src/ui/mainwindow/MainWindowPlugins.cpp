@@ -792,11 +792,7 @@ void MainWindow::rebuildToolsPluginsMenu() {
   QAction* manageAct = m_toolsPluginsMenu->addAction(tr("Manage Plugins..."));
   manageAct->setObjectName(QStringLiteral("actionManagePlugins"));
   connect(manageAct, &QAction::triggered, this, [this]() {
-    PreferencesDialog dlg(this);
-    if (QTreeWidget* tree = dlg.categoryTree()) {
-      for (int i = 0; i < tree->topLevelItemCount(); ++i)
-        if (tree->topLevelItem(i)->text(0) == tr("Plugins")) { tree->setCurrentItem(tree->topLevelItem(i)); break; }
-    }
+    PreferencesDialog dlg(this, true, 10);
     dlg.exec();
   });
   const bool hasPluginToolbarActions = !commands.isEmpty() || !nestedMenus.isEmpty() || addedV2Submenus;

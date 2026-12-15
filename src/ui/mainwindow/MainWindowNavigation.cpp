@@ -165,7 +165,7 @@ void MainWindow::loadSourceFile(const QString& filePath) {
 
 /** @brief Spawns modal Preferences dialog (optionally selecting @p initialPage) and hooks live reloading. */
 void MainWindow::openPreferencesPage(int initialPage) {
-    PreferencesDialog dlg(this);
+    PreferencesDialog dlg(this, true, initialPage >= 0 ? initialPage : 0);
     if (initialPage >= 0) dlg.selectCategoryPage(initialPage);
 
     connect(&dlg, &PreferencesDialog::preferencesChanged, this, [this]() {

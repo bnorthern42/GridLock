@@ -23,6 +23,11 @@
 
 namespace gridlock::ui::prefs_detail {
 
+inline const QStringList& cachedSystemFontFamilies() {
+    static const QStringList s_sysFamilies = QFontDatabase::families();
+    return s_sysFamilies;
+}
+
 /**
  * @brief Returns a deduplicated list of curated and installed proportional UI sans font families.
  */
@@ -40,18 +45,20 @@ inline QStringList discoverUiSansFontFamilies() {
             QStringLiteral("IBM Plex Sans"),
             QStringLiteral("Source Sans 3"),
         };
-        const QStringList sysFamilies = QFontDatabase::families();
+        const QStringList& sysFamilies = cachedSystemFontFamilies();
         for (const QString& fam : sysFamilies) {
-            if (QFontDatabase::isFixedPitch(fam)) continue;
             const bool isSans = fam.contains(QStringLiteral("Sans"), Qt::CaseInsensitive) ||
                                 fam.contains(QStringLiteral("Inter"), Qt::CaseInsensitive) ||
                                 fam.contains(QStringLiteral("Cantarell"), Qt::CaseInsensitive) ||
                                 fam.contains(QStringLiteral("Ubuntu"), Qt::CaseInsensitive) ||
                                 fam.contains(QStringLiteral("Roboto"), Qt::CaseInsensitive) ||
                                 fam.contains(QStringLiteral("Segoe"), Qt::CaseInsensitive);
-            if (isSans && !families.contains(fam, Qt::CaseInsensitive)) {
-                families.append(fam);
+            if (!isSans || families.contains(fam, Qt::CaseInsensitive)) continue;
+            if (fam.contains(QStringLiteral("Mono"), Qt::CaseInsensitive) ||
+                QFontDatabase::isFixedPitch(fam)) {
+                continue;
             }
+            families.append(fam);
         }
         return families;
     }();
@@ -79,22 +86,20 @@ inline QStringList discoverMonospaceFontFamilies() {
             QStringLiteral("Inconsolata"),        QStringLiteral("Victor Mono"),
             QStringLiteral("Terminus"),           QStringLiteral("Monospace")
         };
-        // Merge all fixed-pitch or monospace-named system font families discovered via QFontDatabase once per process.
-        const QStringList sysFamilies = QFontDatabase::families();
+        // Merge monospace-named system font families discovered via QFontDatabase once per process.
+        const QStringList& sysFamilies = cachedSystemFontFamilies();
         for (const QString& fam : sysFamilies) {
-            const bool isMono = QFontDatabase::isFixedPitch(fam) ||
-                                fam.contains(QStringLiteral("Mono"), Qt::CaseInsensitive) ||
-                                fam.contains(QStringLiteral("Code"), Qt::CaseInsensitive) ||
-                                fam.contains(QStringLiteral("Console"), Qt::CaseInsensitive) ||
-                                fam.contains(QStringLiteral("Term"), Qt::CaseInsensitive) ||
-                                fam.contains(QStringLiteral("Nerd"), Qt::CaseInsensitive) ||
-                                fam.contains(QStringLiteral("Courier"), Qt::CaseInsensitive) ||
-                                fam.contains(QStringLiteral("Iosevka"), Qt::CaseInsensitive) ||
-                                fam.contains(QStringLiteral("Hack"), Qt::CaseInsensitive) ||
-                                fam.contains(QStringLiteral("Inconsolata"), Qt::CaseInsensitive);
-            if (isMono && !families.contains(fam, Qt::CaseInsensitive)) {
-                families.append(fam);
-            }
+            const bool nameIsMono = fam.contains(QStringLiteral("Mono"), Qt::CaseInsensitive) ||
+                                    fam.contains(QStringLiteral("Code"), Qt::CaseInsensitive) ||
+                                    fam.contains(QStringLiteral("Console"), Qt::CaseInsensitive) ||
+                                    fam.contains(QStringLiteral("Term"), Qt::CaseInsensitive) ||
+                                    fam.contains(QStringLiteral("Nerd"), Qt::CaseInsensitive) ||
+                                    fam.contains(QStringLiteral("Courier"), Qt::CaseInsensitive) ||
+                                    fam.contains(QStringLiteral("Iosevka"), Qt::CaseInsensitive) ||
+                                    fam.contains(QStringLiteral("Hack"), Qt::CaseInsensitive) ||
+                                    fam.contains(QStringLiteral("Inconsolata"), Qt::CaseInsensitive);
+            if (!nameIsMono || families.contains(fam, Qt::CaseInsensitive)) continue;
+            families.append(fam);
         }
         return families;
     }();

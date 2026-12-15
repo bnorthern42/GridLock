@@ -46,6 +46,7 @@ class AppearanceAndTerminalThemeTests : public QObject {
   void testTerminalDockWidgetSyncsLiveWithThemeChanged();
   void testLazyThemeSyncAndQssCacheHit();
   void testComboBoxHasNoCenterAccentTriangle();
+  void testLazyPreferencesDialogMaterializesPagesOnDemand();
 };
 
 void AppearanceAndTerminalThemeTests::testDeferredThemeSelectionApplyAndReject() {
@@ -436,6 +437,24 @@ void AppearanceAndTerminalThemeTests::testComboBoxHasNoCenterAccentTriangle() {
   combos[0]->setFocus();
   QApplication::processEvents();
   inspectCombo(combos[0], "focused theme QComboBox");
+}
+
+void AppearanceAndTerminalThemeTests::testLazyPreferencesDialogMaterializesPagesOnDemand() {
+  PreferencesDialog dlg(nullptr, true, 0);
+  QVERIFY(dlg.findChild<AppearanceSettingsPage*>() != nullptr);
+  QVERIFY(dlg.findChild<gridlock::ui::SnippetSettingsPage*>() == nullptr);
+  QVERIFY(dlg.findChild<gridlock::ui::PluginSettingsPage*>() == nullptr);
+  QVERIFY(dlg.findChild<gridlock::ui::KeybindingsSettingsPage*>() == nullptr);
+
+  // Applying while other pages are unvisited must succeed cleanly without constructing them.
+  dlg.apply();
+  QVERIFY(dlg.findChild<gridlock::ui::SnippetSettingsPage*>() == nullptr);
+  QVERIFY(dlg.findChild<gridlock::ui::PluginSettingsPage*>() == nullptr);
+
+  // Selecting Snippets materializes only that page on demand.
+  dlg.selectCategoryPage(12);
+  QVERIFY(dlg.findChild<gridlock::ui::SnippetSettingsPage*>() != nullptr);
+  QVERIFY(dlg.findChild<gridlock::ui::PluginSettingsPage*>() == nullptr);
 }
 
 }  // namespace

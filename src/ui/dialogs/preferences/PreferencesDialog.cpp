@@ -43,7 +43,8 @@
 
 namespace gridlock::ui {
 
-PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
+PreferencesDialog::PreferencesDialog(QWidget* parent, bool lazyPages, int initialPage)
+    : QDialog(parent), m_lazyPages(lazyPages), m_initialPage(std::clamp(initialPage, 0, 12)) {
     setObjectName(QStringLiteral("PreferencesDialog"));
     setWindowTitle(tr("Preferences - GridLock"));
     int minW = 1080, minH = 640, targetW = 1200, targetH = 720;
@@ -106,15 +107,28 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
     setupButtonBox();
     rootLayout->addWidget(m_buttonBox);
 
+    if (!m_lazyPages) {
+        normalizePageControls(this);
+    }
+    applyDialogThemeChrome(); syncCategoryTreeChrome();
+    if (m_initialPage != 0) {
+        selectCategoryPage(m_initialPage);
+    }
+    connect(&gridlock::core::managers::ThemeManager::instance(), &gridlock::core::managers::ThemeManager::themeChanged,
+            this, [this](const QString&) { applyDialogThemeChrome(); syncCategoryTreeChrome(); });
+}
+
+void PreferencesDialog::normalizePageControls(QWidget* root) {
+    if (!root) return;
     const int ctrlMinH = (std::max)(26, fontMetrics().height() + 8);
-    for (QPushButton* btn : findChildren<QPushButton*>()) {
+    for (QPushButton* btn : root->findChildren<QPushButton*>()) {
         if (m_buttonBox && m_buttonBox->buttons().contains(btn)) continue;
         btn->setMinimumHeight(ctrlMinH);
         if (btn->text().contains(QStringLiteral("Browse"), Qt::CaseInsensitive)) btn->setMinimumWidth(96);
     }
-    for (QLineEdit* edit : findChildren<QLineEdit*>()) edit->setMinimumHeight(ctrlMinH);
-    for (QSpinBox* spin : findChildren<QSpinBox*>()) spin->setMinimumHeight(ctrlMinH);
-    for (QComboBox* combo : findChildren<QComboBox*>()) {
+    for (QLineEdit* edit : root->findChildren<QLineEdit*>()) edit->setMinimumHeight(ctrlMinH);
+    for (QSpinBox* spin : root->findChildren<QSpinBox*>()) spin->setMinimumHeight(ctrlMinH);
+    for (QComboBox* combo : root->findChildren<QComboBox*>()) {
         combo->setMinimumHeight(ctrlMinH);
         if (combo->count() > 24) {
             combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -133,9 +147,6 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
             if (idx >= 0) combo->setToolTip(combo->itemData(idx, Qt::ToolTipRole).toString());
         });
     }
-    applyDialogThemeChrome(); syncCategoryTreeChrome();
-    connect(&gridlock::core::managers::ThemeManager::instance(), &gridlock::core::managers::ThemeManager::themeChanged,
-            this, [this](const QString&) { applyDialogThemeChrome(); syncCategoryTreeChrome(); });
 }
 
 void PreferencesDialog::setupSidebar() {
@@ -185,12 +196,16 @@ void PreferencesDialog::setupSidebar() {
     m_categoryTree->setMinimumWidth(minSideW);
     m_categoryTree->setMaximumWidth((std::max)(minSideW + 100, 340));
     m_categoryTree->expandAll(); m_categoryTree->setCurrentItem(appearanceItem);
-    connect(m_categoryTree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* current, QTreeWidgetItem*) {
+    connect(m_categoryTree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* current, QTreeWidgetItem* previous) {
         if (current && m_stack) {
             const int pageIdx = current->data(0, Qt::UserRole).toInt();
-            if (pageIdx >= 0 && pageIdx < m_stack->count()) m_stack->setCurrentIndex(pageIdx);
+            if (pageIdx >= 0 && pageIdx < m_stack->count()) {
+                ensurePageCreated(pageIdx);
+                m_stack->setCurrentIndex(pageIdx);
+            }
         }
-        syncCategoryTreeChrome();
+        updateCategoryItemIcon(previous, false);
+        updateCategoryItemIcon(current, true);
     });
 }
 
@@ -198,71 +213,109 @@ void PreferencesDialog::setupPages() {
     m_stack = new QStackedWidget(this);
     m_stack->setAttribute(Qt::WA_StyledBackground, true); m_stack->setAutoFillBackground(true);
 
-    m_appearancePage = new AppearanceSettingsPage(m_stack);
-    if (auto* appForm = qobject_cast<QFormLayout*>(m_appearancePage->layout())) {
-        m_searchPopupSizeCombo = new QComboBox(m_appearancePage);
-        m_searchPopupSizeCombo->setObjectName(QStringLiteral("searchPopupSizeCombo"));
-        for (const auto& p : {std::pair{tr("Small (760 × 440)"), QStringLiteral("small")},
-                              std::pair{tr("Medium (860 × 500)"), QStringLiteral("medium")},
-                              std::pair{tr("Large (960 × 560)"), QStringLiteral("large")},
-                              std::pair{tr("X-Large (1120 × 650)"), QStringLiteral("xlarge")}})
-            m_searchPopupSizeCombo->addItem(p.first, p.second);
-        const int szIdx = m_searchPopupSizeCombo->findData(gridlock::core::ConfigManager::instance().searchPopupSize());
-        m_searchPopupSizeCombo->setCurrentIndex(szIdx >= 0 ? szIdx : 2);
-        m_searchPopupSizeCombo->setToolTip(tr("Overlay footprint for Search Everywhere / Command Palette (Double Shift / Ctrl+P)."));
-        appForm->addRow(tr("Search Everywhere Popup Size:"), m_searchPopupSizeCombo);
-
-        m_menuBarWindowControlsCheck = new QCheckBox(tr("Show Window Controls in Menu Bar"), m_appearancePage);
-        m_menuBarWindowControlsCheck->setObjectName(QStringLiteral("menuBarWindowControlsCheck"));
-        m_menuBarWindowControlsCheck->setChecked(gridlock::core::ConfigManager::instance().showMenuBarWindowControls());
-        m_menuBarWindowControlsCheck->setToolTip(tr("Show Minimize, Maximize, and Close corner buttons and drag-to-move support on the menu bar."));
-        appForm->addRow(tr("Window Chrome:"), m_menuBarWindowControlsCheck);
-    }
-
-    MainWindow* hostMainWin = qobject_cast<MainWindow*>(parentWidget());
-    gridlock::core::plugins::PluginManager* hostPlugMgr = hostMainWin ? hostMainWin->pluginManager() : nullptr;
-
-    m_editingPage = new EditingSettingsPage(m_stack); m_behaviorPage = new BehaviorSettingsPage(m_stack);
-    m_keybindingsPage = new KeybindingsSettingsPage(m_stack); m_debuggerPage = new DebuggerSettingsPage(m_stack);
-    m_hpcPage = new HpcSettingsPage(m_stack); m_hpcIntegrationPage = new HpcIntegrationSettingsPage(m_stack);
-    connect(m_hpcPage, &HpcSettingsPage::openHpcIntegrationRequested, this, [this]() {
-        if (!m_categoryTree) return;
-        for (int i = 0; i < m_categoryTree->topLevelItemCount(); ++i) {
-            if (auto* item = m_categoryTree->topLevelItem(i); item && item->data(0, Qt::UserRole).toInt() == 6) {
-                m_categoryTree->setCurrentItem(item);
-                break;
-            }
-        }
-    });
-    m_terminalPage = new TerminalSettingsPage(m_stack); m_docsetPage = new DocsetSettingsPage(m_stack);
-    m_toolbarPage = new ToolbarSettingsPage(m_stack); m_pluginPage = new PluginSettingsPage(hostPlugMgr, m_stack);
-    m_docksPanelsPage = new DocksPanelsSettingsPage(hostMainWin, m_stack);
-    m_snippetPage = new SnippetSettingsPage(m_stack);
-
-    for (QWidget* page : {static_cast<QWidget*>(m_appearancePage), static_cast<QWidget*>(m_editingPage),
-                          static_cast<QWidget*>(m_behaviorPage), static_cast<QWidget*>(m_keybindingsPage),
-                          static_cast<QWidget*>(m_debuggerPage), static_cast<QWidget*>(m_hpcPage),
-                          static_cast<QWidget*>(m_hpcIntegrationPage), static_cast<QWidget*>(m_terminalPage),
-                          static_cast<QWidget*>(m_docsetPage), static_cast<QWidget*>(m_toolbarPage),
-                          static_cast<QWidget*>(m_pluginPage), static_cast<QWidget*>(m_docksPanelsPage),
-                          static_cast<QWidget*>(m_snippetPage)}) {
-        page->setAttribute(Qt::WA_StyledBackground, true); page->setAutoFillBackground(true);
+    constexpr int kPageCount = 13;
+    for (int i = 0; i < kPageCount; ++i) {
         auto* scroll = new QScrollArea(m_stack);
         scroll->setObjectName(QStringLiteral("preferencesPageScrollArea"));
         scroll->setWidgetResizable(true); scroll->setFrameShape(QFrame::NoFrame);
         scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
         scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
         scroll->setAttribute(Qt::WA_StyledBackground, true); scroll->setAutoFillBackground(true);
-        scroll->setWidget(page); m_stack->addWidget(scroll);
+        m_stack->addWidget(scroll);
     }
+
+    if (m_lazyPages) {
+        ensurePageCreated(m_initialPage);
+    } else {
+        for (int i = 0; i < kPageCount; ++i) ensurePageCreated(i);
+    }
+
     connect(m_stack, &QStackedWidget::currentChanged, this, [this](int idx) {
+        ensurePageCreated(idx);
         if (m_docksPanelsPage && idx == 11) {
             m_docksPanelsPage->syncFromMainWindow();
         } else if (m_snippetPage && idx == 12) {
             m_snippetPage->refreshAll();
         }
     });
-    m_stack->setCurrentIndex(0);
+    m_stack->setCurrentIndex(m_initialPage);
+}
+
+void PreferencesDialog::ensurePageCreated(int pageIdx) {
+    if (!m_stack || pageIdx < 0 || pageIdx >= m_stack->count()) return;
+    auto* scroll = qobject_cast<QScrollArea*>(m_stack->widget(pageIdx));
+    if (!scroll || scroll->widget() != nullptr) return;
+
+    MainWindow* hostMainWin = qobject_cast<MainWindow*>(parentWidget());
+    gridlock::core::plugins::PluginManager* hostPlugMgr = hostMainWin ? hostMainWin->pluginManager() : nullptr;
+    QWidget* page = nullptr;
+
+    switch (pageIdx) {
+        case 0: {
+            m_appearancePage = new AppearanceSettingsPage(scroll);
+            if (auto* appForm = qobject_cast<QFormLayout*>(m_appearancePage->layout())) {
+                m_searchPopupSizeCombo = new QComboBox(m_appearancePage);
+                m_searchPopupSizeCombo->setObjectName(QStringLiteral("searchPopupSizeCombo"));
+                for (const auto& p : {std::pair{tr("Small (760 × 440)"), QStringLiteral("small")},
+                                      std::pair{tr("Medium (860 × 500)"), QStringLiteral("medium")},
+                                      std::pair{tr("Large (960 × 560)"), QStringLiteral("large")},
+                                      std::pair{tr("X-Large (1120 × 650)"), QStringLiteral("xlarge")}})
+                    m_searchPopupSizeCombo->addItem(p.first, p.second);
+                const int szIdx = m_searchPopupSizeCombo->findData(gridlock::core::ConfigManager::instance().searchPopupSize());
+                m_searchPopupSizeCombo->setCurrentIndex(szIdx >= 0 ? szIdx : 2);
+                m_searchPopupSizeCombo->setToolTip(tr("Overlay footprint for Search Everywhere / Command Palette (Double Shift / Ctrl+P)."));
+                appForm->addRow(tr("Search Everywhere Popup Size:"), m_searchPopupSizeCombo);
+
+                m_menuBarWindowControlsCheck = new QCheckBox(tr("Show Window Controls in Menu Bar"), m_appearancePage);
+                m_menuBarWindowControlsCheck->setObjectName(QStringLiteral("menuBarWindowControlsCheck"));
+                m_menuBarWindowControlsCheck->setChecked(gridlock::core::ConfigManager::instance().showMenuBarWindowControls());
+                m_menuBarWindowControlsCheck->setToolTip(tr("Show Minimize, Maximize, and Close corner buttons and drag-to-move support on the menu bar."));
+                appForm->addRow(tr("Window Chrome:"), m_menuBarWindowControlsCheck);
+            }
+            page = m_appearancePage;
+            break;
+        }
+        case 1: m_editingPage = new EditingSettingsPage(scroll); page = m_editingPage; break;
+        case 2: m_behaviorPage = new BehaviorSettingsPage(scroll); page = m_behaviorPage; break;
+        case 3: m_keybindingsPage = new KeybindingsSettingsPage(scroll); page = m_keybindingsPage; break;
+        case 4: m_debuggerPage = new DebuggerSettingsPage(scroll); page = m_debuggerPage; break;
+        case 5: {
+            m_hpcPage = new HpcSettingsPage(scroll);
+            connect(m_hpcPage, &HpcSettingsPage::openHpcIntegrationRequested, this, [this]() {
+                if (!m_categoryTree) return;
+                for (int i = 0; i < m_categoryTree->topLevelItemCount(); ++i) {
+                    if (auto* item = m_categoryTree->topLevelItem(i); item && item->data(0, Qt::UserRole).toInt() == 6) {
+                        m_categoryTree->setCurrentItem(item);
+                        break;
+                    }
+                }
+            });
+            page = m_hpcPage;
+            break;
+        }
+        case 6: m_hpcIntegrationPage = new HpcIntegrationSettingsPage(scroll); page = m_hpcIntegrationPage; break;
+        case 7: m_terminalPage = new TerminalSettingsPage(scroll); page = m_terminalPage; break;
+        case 8: m_docsetPage = new DocsetSettingsPage(scroll); page = m_docsetPage; break;
+        case 9: m_toolbarPage = new ToolbarSettingsPage(scroll); page = m_toolbarPage; break;
+        case 10: m_pluginPage = new PluginSettingsPage(hostPlugMgr, scroll); page = m_pluginPage; break;
+        case 11: m_docksPanelsPage = new DocksPanelsSettingsPage(hostMainWin, scroll); page = m_docksPanelsPage; break;
+        case 12: m_snippetPage = new SnippetSettingsPage(scroll); page = m_snippetPage; break;
+        default: return;
+    }
+
+    if (!page) return;
+    page->setAttribute(Qt::WA_StyledBackground, true);
+    page->setAutoFillBackground(true);
+    scroll->setWidget(page);
+    if (m_lazyPages) {
+        normalizePageControls(page);
+        const QPalette dlgPal = palette();
+        page->setPalette(dlgPal);
+        if (scroll->viewport()) scroll->viewport()->setPalette(dlgPal);
+        if (pageIdx == 9 && m_toolbarPage) {
+            m_toolbarPage->syncThemeChrome(gridlock::core::managers::ThemeManager::activePalette());
+        }
+    }
 }
 
 void PreferencesDialog::setupButtonBox() {
@@ -293,109 +346,121 @@ void PreferencesDialog::setupButtonBox() {
 
 void PreferencesDialog::apply() {
     QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
-    s.setValue("appearance/theme", m_appearancePage->selectedTheme()); s.setValue("appearance/dark_mode", m_appearancePage->isDarkMode());
-    s.setValue("appearance/file_tree_style", m_appearancePage->fileTreeStyle()); s.setValue("appearance/colorize_icons", m_appearancePage->colorizeIcons());
-    s.setValue("appearance/ui_font_family", m_appearancePage->uiFontFamily()); s.setValue("appearance/ui_font_size", m_appearancePage->uiFontSize());
-    s.setValue("appearance/code_font_family", m_appearancePage->codeFontFamily()); s.setValue("appearance/code_font_size", m_appearancePage->codeFontSize());
-    s.sync();
     auto& cfg = gridlock::core::ConfigManager::instance();
-    if (m_appearancePage && !m_appearancePage->selectedTheme().trimmed().isEmpty()) {
-        cfg.setThemeName(m_appearancePage->selectedTheme());
-    }
-    cfg.setMemoryMapColorScheme(m_appearancePage->memoryMapColorScheme());
-    cfg.setReducedMotion(m_appearancePage->reducedMotion());
-    auto& tm = gridlock::core::managers::ThemeManager::instance();
-    const bool appearanceDirtyBeforeCommit =
-        !m_appearancePage || m_appearancePage->hasAppearanceOrFontChanges();
     if (m_appearancePage) {
+        s.setValue("appearance/theme", m_appearancePage->selectedTheme()); s.setValue("appearance/dark_mode", m_appearancePage->isDarkMode());
+        s.setValue("appearance/file_tree_style", m_appearancePage->fileTreeStyle()); s.setValue("appearance/colorize_icons", m_appearancePage->colorizeIcons());
+        s.setValue("appearance/ui_font_family", m_appearancePage->uiFontFamily()); s.setValue("appearance/ui_font_size", m_appearancePage->uiFontSize());
+        s.setValue("appearance/code_font_family", m_appearancePage->codeFontFamily()); s.setValue("appearance/code_font_size", m_appearancePage->codeFontSize());
+        s.sync();
+        if (!m_appearancePage->selectedTheme().trimmed().isEmpty()) {
+            cfg.setThemeName(m_appearancePage->selectedTheme());
+        }
+        cfg.setMemoryMapColorScheme(m_appearancePage->memoryMapColorScheme());
+        cfg.setReducedMotion(m_appearancePage->reducedMotion());
+        auto& tm = gridlock::core::managers::ThemeManager::instance();
+        const bool appearanceDirtyBeforeCommit = m_appearancePage->hasAppearanceOrFontChanges();
         m_appearancePage->commitStagedPaletteOverrides();
+        const bool themeOrFontsDirty =
+            appearanceDirtyBeforeCommit ||
+            tm.activeThemeId() != m_appearancePage->selectedTheme() ||
+            (qApp && qRound(qApp->font().pointSizeF() > 0.0 ? qApp->font().pointSizeF() : 10.0) != m_appearancePage->uiFontSize());
+        if (themeOrFontsDirty) {
+            tm.applyThemeAndFonts();
+            applyDialogThemeChrome();
+            syncCategoryTreeChrome();
+        } else {
+            tm.invalidateTypographyCache();
+        }
+        m_appearancePage->snapshotCurrentTheme();
     }
-    const bool themeOrFontsDirty =
-        appearanceDirtyBeforeCommit ||
-        tm.activeThemeId() != m_appearancePage->selectedTheme() ||
-        (qApp && qRound(qApp->font().pointSizeF() > 0.0 ? qApp->font().pointSizeF() : 10.0) != m_appearancePage->uiFontSize());
-    if (themeOrFontsDirty) {
-        tm.applyThemeAndFonts();
-        applyDialogThemeChrome();
-        syncCategoryTreeChrome();
-    } else {
-        tm.invalidateTypographyCache();
+
+    if (m_editingPage) {
+        s.setValue("editing/tab_width", m_editingPage->tabWidth()); s.setValue("editing/insert_spaces", m_editingPage->insertSpaces());
+        s.setValue("editing/show_whitespace", m_editingPage->showWhitespace()); s.setValue("editing/word_wrap", m_editingPage->wordWrap());
+        s.setValue("editing/show_edge_column", m_editingPage->showEdgeColumn()); s.setValue("editing/edge_column", m_editingPage->edgeColumn());
+        s.setValue("editing/rainbow_brackets", m_editingPage->rainbowBrackets()); s.setValue("editing/data_doc_highlighting", m_editingPage->dataDocHighlighting());
+        s.setValue("editor/inline_variable_values", m_editingPage->inlineVariableValues());
+        s.setValue(QStringLiteral("editor.sticky_scroll"), m_editingPage->stickyScroll());
+        cfg.setRainbowBracketsEnabled(m_editingPage->rainbowBrackets());
+        cfg.setDataDocHighlightingEnabled(m_editingPage->dataDocHighlighting());
+        cfg.setInlineVariableValuesEnabled(m_editingPage->inlineVariableValues());
+        cfg.setHideInlayHintsInZenMode(m_editingPage->hideInlayHintsInZenMode());
+        cfg.setInlayHintsEnabled(m_editingPage->inlayHints());
+        cfg.setFormatOnSaveEnabled(m_editingPage->formatOnSave());
+        cfg.setSemanticHighlightingEnabled(m_editingPage->semanticHighlighting());
+        cfg.setVimModeEnabled(m_editingPage->vimMode());
+        cfg.setGutterWidthBoundsPx(m_editingPage->gutterMinWidthPx(), m_editingPage->gutterMaxWidthPx());
     }
-    if (m_appearancePage) m_appearancePage->snapshotCurrentTheme();
-
-    s.setValue("editing/tab_width", m_editingPage->tabWidth()); s.setValue("editing/insert_spaces", m_editingPage->insertSpaces());
-    s.setValue("editing/show_whitespace", m_editingPage->showWhitespace()); s.setValue("editing/word_wrap", m_editingPage->wordWrap());
-    s.setValue("editing/show_edge_column", m_editingPage->showEdgeColumn()); s.setValue("editing/edge_column", m_editingPage->edgeColumn());
-    s.setValue("editing/rainbow_brackets", m_editingPage->rainbowBrackets()); s.setValue("editing/data_doc_highlighting", m_editingPage->dataDocHighlighting());
-    s.setValue("editor/inline_variable_values", m_editingPage->inlineVariableValues());
-    s.setValue(QStringLiteral("editor.sticky_scroll"), m_editingPage->stickyScroll());
-    s.setValue("behavior/restore_breakpoints", m_behaviorPage->restoreBreakpoints());
-    cfg.setConfirmQuitEnabled(m_behaviorPage->confirmQuit());
-    s.setValue("behavior/focus_on_stop", m_behaviorPage->focusOnStop());
-    cfg.setAutoFocusStoppedRank(m_behaviorPage->autoFocusStoppedRank());
-
-    cfg.setRainbowBracketsEnabled(m_editingPage->rainbowBrackets());
-    cfg.setDataDocHighlightingEnabled(m_editingPage->dataDocHighlighting());
-    cfg.setInlineVariableValuesEnabled(m_editingPage->inlineVariableValues());
-    cfg.setHideInlayHintsInZenMode(m_editingPage->hideInlayHintsInZenMode());
-    cfg.setInlayHintsEnabled(m_editingPage->inlayHints());
-    cfg.setFormatOnSaveEnabled(m_editingPage->formatOnSave());
-    cfg.setSemanticHighlightingEnabled(m_editingPage->semanticHighlighting());
-    cfg.setVimModeEnabled(m_editingPage->vimMode());
-    cfg.setGutterWidthBoundsPx(m_editingPage->gutterMinWidthPx(), m_editingPage->gutterMaxWidthPx());
+    if (m_behaviorPage) {
+        s.setValue("behavior/restore_breakpoints", m_behaviorPage->restoreBreakpoints());
+        cfg.setConfirmQuitEnabled(m_behaviorPage->confirmQuit());
+        s.setValue("behavior/focus_on_stop", m_behaviorPage->focusOnStop());
+        cfg.setAutoFocusStoppedRank(m_behaviorPage->autoFocusStoppedRank());
+        if (auto* c = m_behaviorPage->findChild<QComboBox*>(QStringLiteral("telemetryFormatCombo"))) cfg.setTelemetryDisplayFormat(c->currentData().toString());
+        cfg.setShowVcsStatusBadge(m_behaviorPage->showVcsStatusBadge());
+        cfg.setVcsExecutablePath(m_behaviorPage->vcsExecutablePath());
+        cfg.setTerminalLogLevel(m_behaviorPage->terminalLogLevel());
+    }
     if (m_searchPopupSizeCombo) cfg.setSearchPopupSize(m_searchPopupSizeCombo->currentData().toString());
     if (m_menuBarWindowControlsCheck) cfg.setShowMenuBarWindowControls(m_menuBarWindowControlsCheck->isChecked());
-    if (auto* c = m_behaviorPage->findChild<QComboBox*>(QStringLiteral("telemetryFormatCombo"))) cfg.setTelemetryDisplayFormat(c->currentData().toString());
-    cfg.setShowVcsStatusBadge(m_behaviorPage->showVcsStatusBadge());
-    cfg.setVcsExecutablePath(m_behaviorPage->vcsExecutablePath());
-    cfg.setTerminalLogLevel(m_behaviorPage->terminalLogLevel());
-    if (auto* c = m_debuggerPage->findChild<QComboBox*>(QStringLiteral("debuggerEngineCombo"))) cfg.setDebuggerEngine(c->currentData().toString());
-    if (auto* c = m_debuggerPage->findChild<QComboBox*>(QStringLiteral("defaultDisassemblyModeCombo"))) cfg.setDefaultDisassemblyMode(c->currentData().toString());
-    if (auto* c = m_debuggerPage->findChild<QCheckBox*>(QStringLiteral("showDecompilerWithSourceCheck"))) cfg.setShowDecompilerWithSource(c->isChecked());
-    const QString prevClangd = cfg.globalClangdPath().trimmed();
-    const QString nextClangd = m_debuggerPage->clangdPath().trimmed();
-    cfg.setGlobalClangdPath(nextClangd);
-    cfg.setGlobalDapAdapterPath(m_debuggerPage->dapAdapterPath());
-    if (prevClangd != nextClangd) {
-        gridlock::core::ClangdLspClient::instance().restart();
-    }
 
     gridlock::core::DebuggerSettings ds = cfg.debuggerSettings();
-    ds.gdbPath = m_debuggerPage->gdbPath();
-    ds.mpiExecutable = m_debuggerPage->mpiExecutable();
-    ds.mpiArgs = m_debuggerPage->mpiArgs();
-    ds.defaultRanks = m_debuggerPage->defaultRanks();
-    ds.trapFpe = m_debuggerPage->trapFpe();
-    ds.loadUserGdbInit = m_debuggerPage->loadUserGdbInit();
-    ds.mpiLauncherFamily = m_debuggerPage->mpiLauncherFamily();
-    ds.sourceSubstitutions = m_debuggerPage->sourceSubstitutions();
-    ds.mcpSseEnabled = m_debuggerPage->mcpSseEnabled();
-    ds.mcpSsePort = m_debuggerPage->mcpSsePort();
-    ds.mcpAllowWriteTools = m_debuggerPage->mcpAllowWriteTools();
-    cfg.saveDebuggerSettings(ds);
     auto ps = cfg.loadProjectSettings();
-    ps.customGdbPath = m_debuggerPage->gdbPath().toStdString();
-    cfg.saveProjectSettings(ps);
+    if (m_debuggerPage) {
+        if (auto* c = m_debuggerPage->findChild<QComboBox*>(QStringLiteral("debuggerEngineCombo"))) cfg.setDebuggerEngine(c->currentData().toString());
+        if (auto* c = m_debuggerPage->findChild<QComboBox*>(QStringLiteral("defaultDisassemblyModeCombo"))) cfg.setDefaultDisassemblyMode(c->currentData().toString());
+        if (auto* c = m_debuggerPage->findChild<QCheckBox*>(QStringLiteral("showDecompilerWithSourceCheck"))) cfg.setShowDecompilerWithSource(c->isChecked());
+        const QString prevClangd = cfg.globalClangdPath().trimmed();
+        const QString nextClangd = m_debuggerPage->clangdPath().trimmed();
+        cfg.setGlobalClangdPath(nextClangd);
+        cfg.setGlobalDapAdapterPath(m_debuggerPage->dapAdapterPath());
+        if (prevClangd != nextClangd) {
+            gridlock::core::ClangdLspClient::instance().restart();
+        }
+        ds.gdbPath = m_debuggerPage->gdbPath();
+        ds.mpiExecutable = m_debuggerPage->mpiExecutable();
+        ds.mpiArgs = m_debuggerPage->mpiArgs();
+        ds.defaultRanks = m_debuggerPage->defaultRanks();
+        ds.trapFpe = m_debuggerPage->trapFpe();
+        ds.loadUserGdbInit = m_debuggerPage->loadUserGdbInit();
+        ds.mpiLauncherFamily = m_debuggerPage->mpiLauncherFamily();
+        ds.sourceSubstitutions = m_debuggerPage->sourceSubstitutions();
+        ds.mcpSseEnabled = m_debuggerPage->mcpSseEnabled();
+        ds.mcpSsePort = m_debuggerPage->mcpSsePort();
+        ds.mcpAllowWriteTools = m_debuggerPage->mcpAllowWriteTools();
+        cfg.saveDebuggerSettings(ds);
+        ps.customGdbPath = m_debuggerPage->gdbPath().toStdString();
+        cfg.saveProjectSettings(ps);
+    }
 
-    const int slurmRanks = m_hpcIntegrationPage ? (m_hpcIntegrationPage->slurmNodes() * m_hpcIntegrationPage->slurmTasks()) : 1;
-    const int configuredRanks = (std::max)({1, ds.defaultRanks, ps.mpiRanks, slurmRanks});
-    const bool portValid = m_hpcPage ? m_hpcPage->validatePortRange(configuredRanks) : true;
-    const int savedBasePort = portValid ? m_hpcPage->baseGdbserverPort() : cfg.hpcSettings().baseGdbserverPort;
-    cfg.saveHpcSettings({m_hpcPage->hostsFile(), m_hpcPage->envVars(), m_hpcPage->strictAffinity(),
-                         m_hpcPage->enableSlurmMenu(), savedBasePort,
-                         m_hpcPage->attachRetryTimeout()});
-    cfg.saveSshSettings({m_hpcIntegrationPage->sshHost(), m_hpcIntegrationPage->sshUser(), m_hpcIntegrationPage->sshKeyPath()});
-    cfg.saveSlurmSettings(m_hpcIntegrationPage->toSlurmSettings());
+    if (m_hpcPage) {
+        const int slurmRanks = m_hpcIntegrationPage ? (m_hpcIntegrationPage->slurmNodes() * m_hpcIntegrationPage->slurmTasks()) : 1;
+        const int configuredRanks = (std::max)({1, ds.defaultRanks, ps.mpiRanks, slurmRanks});
+        const bool portValid = m_hpcPage->validatePortRange(configuredRanks);
+        const int savedBasePort = portValid ? m_hpcPage->baseGdbserverPort() : cfg.hpcSettings().baseGdbserverPort;
+        cfg.saveHpcSettings({m_hpcPage->hostsFile(), m_hpcPage->envVars(), m_hpcPage->strictAffinity(),
+                             m_hpcPage->enableSlurmMenu(), savedBasePort,
+                             m_hpcPage->attachRetryTimeout()});
+    }
+    if (m_hpcIntegrationPage) {
+        cfg.saveSshSettings({m_hpcIntegrationPage->sshHost(), m_hpcIntegrationPage->sshUser(), m_hpcIntegrationPage->sshKeyPath()});
+        cfg.saveSlurmSettings(m_hpcIntegrationPage->toSlurmSettings());
+    }
 
     if (m_docsetPage) m_docsetPage->applySettings();
-    const QString prevShell = cfg.terminalSettings().shellPath.trimmed();
-    const QString nextShell = m_terminalPage->shellPath().trimmed();
-    cfg.saveTerminalSettings({nextShell, m_terminalPage->fontFamily(),
-                              m_terminalPage->fontSize(), m_terminalPage->colorSchemeOverride()});
-    if (m_terminalPage) m_terminalPage->setShellRestartNoticeVisible(prevShell != nextShell);
-    if (m_keybindingsPage) m_keybindingsPage->applyPendingChanges();
-    if (auto* mw = qobject_cast<MainWindow*>(parentWidget()); mw && mw->keyChordDispatcher()) {
-        mw->keyChordDispatcher()->reloadBindings();
+    if (m_terminalPage) {
+        const QString prevShell = cfg.terminalSettings().shellPath.trimmed();
+        const QString nextShell = m_terminalPage->shellPath().trimmed();
+        cfg.saveTerminalSettings({nextShell, m_terminalPage->fontFamily(),
+                                  m_terminalPage->fontSize(), m_terminalPage->colorSchemeOverride()});
+        m_terminalPage->setShellRestartNoticeVisible(prevShell != nextShell);
+    }
+    if (m_keybindingsPage) {
+        m_keybindingsPage->applyPendingChanges();
+        if (auto* mw = qobject_cast<MainWindow*>(parentWidget()); mw && mw->keyChordDispatcher()) {
+            mw->keyChordDispatcher()->reloadBindings();
+        }
     }
     if (m_toolbarPage) m_toolbarPage->applySettings();
     if (m_docksPanelsPage) m_docksPanelsPage->applySettings();
@@ -496,41 +561,45 @@ void PreferencesDialog::syncCategoryTreeChrome() {
     m_categoryTree->setPalette(sidePal);
     if (m_categoryTree->viewport()) { m_categoryTree->viewport()->setPalette(sidePal); m_categoryTree->viewport()->setAutoFillBackground(true); }
 
-    const QColor selFgCol(selFg), textCol(pal.textHex);
-    auto roleForCategoryPage = [](int pageIdx) -> QStringView {
-        switch (pageIdx) {
-            case 0:  return u"pref_appearance";
-            case 1:  return u"pref_editor";
-            case 2:  return u"pref_editor";
-            case 3:  return u"pref_keybindings";
-            case 4:  return u"pref_debugger";
-            case 5:  return u"pref_hpc";
-            case 6:  return u"pref_hpc";
-            case 7:  return u"pref_terminal";
-            case 8:  return u"pref_docsets";
-            case 9:  return u"pref_toolbar";
-            case 11: return u"pref_docks";
-            default: return u"pref_plugins";
-        }
-    };
-
     QTreeWidgetItem* activeItem = m_categoryTree->currentItem();
     auto paintIcon = [&](auto& self, QTreeWidgetItem* item) -> void {
         if (!item) return;
-        const int pageIdx = item->data(0, Qt::UserRole).toInt();
-        const QColor fg = (item == activeItem) ? selFgCol : textCol;
-        if (pageIdx == 12) {
-            item->setIcon(0, gridlock::core::ThemeManager::faIcon(fa::fa_code, fg));
-        } else {
-            item->setIcon(0, gridlock::core::ThemeManager::iconForRole(roleForCategoryPage(pageIdx), fg));
-        }
+        updateCategoryItemIcon(item, item == activeItem);
         for (int c = 0; c < item->childCount(); ++c) self(self, item->child(c));
     };
     for (int i = 0; i < m_categoryTree->topLevelItemCount(); ++i) paintIcon(paintIcon, m_categoryTree->topLevelItem(i));
     refreshSidebarIcons();
 }
 
+void PreferencesDialog::updateCategoryItemIcon(QTreeWidgetItem* item, bool selected) {
+    if (!item) return;
+    const auto pal = gridlock::core::managers::ThemeManager::activePalette();
+    const QColor fg(selected ? pal.accentTextHex : pal.textHex);
+    const int pageIdx = item->data(0, Qt::UserRole).toInt();
+    if (pageIdx == 12) {
+        item->setIcon(0, gridlock::core::ThemeManager::faIcon(fa::fa_code, fg));
+        return;
+    }
+    QStringView role = u"pref_plugins";
+    switch (pageIdx) {
+        case 0:  role = u"pref_appearance"; break;
+        case 1:
+        case 2:  role = u"pref_editor"; break;
+        case 3:  role = u"pref_keybindings"; break;
+        case 4:  role = u"pref_debugger"; break;
+        case 5:
+        case 6:  role = u"pref_hpc"; break;
+        case 7:  role = u"pref_terminal"; break;
+        case 8:  role = u"pref_docsets"; break;
+        case 9:  role = u"pref_toolbar"; break;
+        case 11: role = u"pref_docks"; break;
+        default: break;
+    }
+    item->setIcon(0, gridlock::core::ThemeManager::iconForRole(role, fg));
+}
+
 void PreferencesDialog::selectCategoryPage(int pageIndex) {
+    ensurePageCreated(pageIndex);
     if (m_categoryTree) {
         std::function<QTreeWidgetItem*(QTreeWidgetItem*)> findByPage = [&](QTreeWidgetItem* n) -> QTreeWidgetItem* {
             if (!n) return nullptr;
@@ -561,9 +630,11 @@ QStringList PreferencesDialog::pendingToolbarLayout() const {
 }
 
 bool PreferencesDialog::parseSlurmBatchScript(const QString& scriptText) {
+    ensurePageCreated(6);
     return m_hpcIntegrationPage ? m_hpcIntegrationPage->parseSlurmBatchScript(scriptText) : false;
 }
 bool PreferencesDialog::loadSlurmBatchScriptFile(const QString& filePath) {
+    ensurePageCreated(6);
     return m_hpcIntegrationPage ? m_hpcIntegrationPage->loadSlurmBatchScriptFile(filePath) : false;
 }
 QString PreferencesDialog::generateSlurmBatchScript() const {

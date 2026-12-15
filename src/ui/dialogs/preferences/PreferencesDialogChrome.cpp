@@ -157,7 +157,7 @@ void PreferencesDialog::applyDialogThemeChrome() {
         }
     }
 
-    if (m_sidebar) {
+    if (m_sidebar && m_sidebar->isVisible()) {
         m_sidebar->setStyleSheet(QStringLiteral(
             "QListWidget, QListView, QListWidget#preferencesCategoryList { "
             "background-color: %1; color: %4; selection-background-color: %3; selection-color: %7; "
@@ -236,7 +236,7 @@ void PreferencesDialog::applyDialogThemeChrome() {
 }
 
 void PreferencesDialog::refreshSidebarIcons() {
-    if (!m_sidebar || !m_categoryTree) return;
+    if (!m_sidebar || !m_sidebar->isVisible() || !m_categoryTree) return;
     std::function<QIcon(QTreeWidgetItem*, int)> findTreeIcon = [&](QTreeWidgetItem* node, int targetPage) -> QIcon {
         if (!node) return QIcon();
         if (node->data(0, Qt::UserRole).toInt() == targetPage) return node->icon(0);
