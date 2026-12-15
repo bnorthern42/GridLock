@@ -157,28 +157,30 @@ LspCodeActionPopup::LspCodeActionPopup(QWidget* parent) : QFrame(parent) {
 void LspCodeActionPopup::reloadStyle() {
   const auto pal = core::ThemeManager::activePalette();
   const QColor accent(pal.accentHex);
-  const QColor selBg = pal.isDark ? accent.darker(165) : accent.lighter(175);
-  const QString selFg = pal.isDark ? pal.contrastLightTextHex : accent.darker(130).name();
+  const QString selBgCss = QStringLiteral("rgba(%1, %2, %3, 0.22)")
+                               .arg(accent.red())
+                               .arg(accent.green())
+                               .arg(accent.blue());
 
   setStyleSheet(QStringLiteral(
       "#lspCodeActionPopup { background: transparent; border: none; }\n"
       "#lspCodeActionFilterBar { background: transparent; }\n"
       "#lspCodeActionList { background: transparent; border: none; outline: none; }\n"
-      "#lspCodeActionList::item { padding: 4px 8px; border-radius: 5px; color: %1; }\n"
-      "#lspCodeActionList::item:selected { background: %2; color: %3; }\n"
-      "#lspCodeActionList::item:hover:!selected { background: %4; }\n"
-      "#lspCodeActionPreview { background: transparent; color: %5; border-top: 1px solid %6; "
+      "#lspCodeActionList::item { padding: 4px 8px; border-radius: 5px; border: 1px solid transparent; color: %1; }\n"
+      "#lspCodeActionList::item:selected { background: %2; color: %1; border: 1px solid %7; }\n"
+      "#lspCodeActionList::item:hover:!selected { background: %3; }\n"
+      "#lspCodeActionPreview { background: transparent; color: %4; border-top: 1px solid %5; "
       "padding: 5px 6px 2px 6px; font-size: 9pt; }\n"
       "QToolButton#codeActionFilterAllBtn, QToolButton#codeActionFilterQuickFixBtn, "
       "QToolButton#codeActionFilterRefactorBtn {"
-      "  background: %7; color: %1; border: 1px solid %6; border-radius: 5px;"
+      "  background: %6; color: %1; border: 1px solid %5; border-radius: 5px;"
       "  padding: 2px 8px; font-size: 8.5pt; font-weight: 600;"
       "}\n"
       "QToolButton#codeActionFilterAllBtn:checked, QToolButton#codeActionFilterQuickFixBtn:checked, "
       "QToolButton#codeActionFilterRefactorBtn:checked {"
-      "  background: %2; color: %3; border-color: %8;"
+      "  background: %2; color: %1; border-color: %7;"
       "}\n")
-                    .arg(pal.textHex, selBg.name(), selFg, pal.headerHex, pal.mutedTextHex,
+                    .arg(pal.textHex, selBgCss, pal.headerHex, pal.mutedTextHex,
                          pal.borderHex, pal.surfaceHex, pal.accentHex));
 
   if (m_filterQuickFixBtn) {

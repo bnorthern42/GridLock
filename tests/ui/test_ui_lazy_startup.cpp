@@ -307,6 +307,8 @@ void TestMainWindowUI::testStartupThemeDeduplicationAndDeferredPostShowInit() {
     QVERIFY(mw.areAllChromeToolbarsAndDockHeadersThemeAligned());
     QVERIFY2(mw.projectExplorerWidget()->fileTreeView()->styleSheet().contains(darkPal.canvasHex, Qt::CaseInsensitive),
              "Switching back to dark theme must update materialized ProjectExplorerWidget stylesheet");
+    ompW->show();
+    QApplication::processEvents();
     QVERIFY2(ompW->styleSheet().contains(darkPal.canvasHex, Qt::CaseInsensitive) ||
                  ompW->styleSheet().contains(darkPal.headerHex, Qt::CaseInsensitive),
              "Switching back to dark theme must update materialized OpenMpInspectorWidget stylesheet");

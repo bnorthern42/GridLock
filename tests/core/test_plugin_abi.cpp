@@ -902,58 +902,35 @@ class TestPluginAbi : public QObject {
 
   void testV017FoldingInlayHintsSnippetsSplitPanesAndFaIcons() {
     gridlock::core::plugins::PluginHostBridge bridge;
-    gridlock::core::plugins::PluginBindingContext ctxA;
-    ctxA.bridge = &bridge;
-    ctxA.pluginId = QStringLiteral("p.a");
-    ctxA.numericPluginId = 51u;
-    ctxA.workspaceTrusted = true;
-    gridlock::core::plugins::PluginBindingContext ctxB;
-    ctxB.bridge = &bridge;
-    ctxB.pluginId = QStringLiteral("p.b");
-    ctxB.numericPluginId = 52u;
-    ctxB.workspaceTrusted = true;
-    const gridlock_host_api_t apiA = bridge.makeHostApi(&ctxA);
-    const gridlock_host_api_t apiB = bridge.makeHostApi(&ctxB);
-    ctxA.boundApi = &apiA;
-    ctxB.boundApi = &apiB;
-
+    gridlock::core::plugins::PluginBindingContext ctxA, ctxB;
+    ctxA.bridge = &bridge; ctxA.pluginId = QStringLiteral("p.a"); ctxA.numericPluginId = 51u; ctxA.workspaceTrusted = true;
+    ctxB.bridge = &bridge; ctxB.pluginId = QStringLiteral("p.b"); ctxB.numericPluginId = 52u; ctxB.workspaceTrusted = true;
+    const gridlock_host_api_t apiA = bridge.makeHostApi(&ctxA), apiB = bridge.makeHostApi(&ctxB);
+    ctxA.boundApi = &apiA; ctxB.boundApi = &apiB;
     const uint64_t bid = bridge.bufferStore()->registerOrUpdateFileBuffer(
         QStringLiteral("/tmp/v17_abi.cpp"), QStringLiteral("int x = 1;\nint y = 2;\n"));
     QCOMPARE(apiA.buf->set_fold_state(apiA.host_ctx, bid, 1u, 2u, true), GRIDLOCK_OK);
     QCOMPARE(apiA.buf->toggle_fold_at(apiA.host_ctx, bid, 1u), GRIDLOCK_OK);
     QCOMPARE(apiA.buf->insert_snippet(apiA.host_ctx, bid, 1u, 0u, "for ($1) { $0 }"), GRIDLOCK_OK);
     QCOMPARE(apiA.buf->format_buffer(apiA.host_ctx, bid, 1u, 2u), GRIDLOCK_OK);
-
     gridlock_inlay_hint_desc_t hA{sizeof(hA), GRIDLOCK_INLAY_HINT_TYPE, 1u, 5u, ": int", "type", 1u, 0u, {}};
     gridlock_inlay_hint_desc_t hB{sizeof(hB), GRIDLOCK_INLAY_HINT_PARAMETER, 2u, 4u, "n:", nullptr, 0u, 1u, {}};
-    const uint64_t idA = apiA.buf->add_inlay_hint(apiA.host_ctx, bid, &hA);
-    const uint64_t idB = apiB.buf->add_inlay_hint(apiB.host_ctx, bid, &hB);
+    const uint64_t idA = apiA.buf->add_inlay_hint(apiA.host_ctx, bid, &hA), idB = apiB.buf->add_inlay_hint(apiB.host_ctx, bid, &hB);
     QVERIFY(idA != 0u && idB != 0u);
     QCOMPARE(bridge.bufferStore()->inlayHintsForBuffer(bid).size(), 2);
     QCOMPARE(apiA.buf->clear_inlay_hints(apiA.host_ctx, bid, 0u), GRIDLOCK_OK);
     QCOMPARE(bridge.bufferStore()->inlayHintsForBuffer(bid).size(), 1);
     bridge.notifyPluginUnloading(52u, ctxB.pluginId);
     QVERIFY(bridge.bufferStore()->inlayHintsForBuffer(bid).isEmpty());
-
-    uint64_t focusedPane = 0u;
-    gridlock_autocmd_desc_t ac{};
-    ac.struct_size = sizeof(ac);
-    ac.event_kind = GRIDLOCK_EVENT_PANE_FOCUS_CHANGED;
-    ac.callback = +[](void* ud, const gridlock_autocmd_event_t* ev) -> GridLockStatus {
-      *static_cast<uint64_t*>(ud) = ev->pane_id;
-      return GRIDLOCK_OK;
-    };
+    uint64_t focusedPane = 0u; uint64_t hid = 0u;
+    gridlock_autocmd_desc_t ac{}; ac.struct_size = sizeof(ac); ac.event_kind = GRIDLOCK_EVENT_PANE_FOCUS_CHANGED;
     ac.plugin_ctx = &focusedPane;
-    uint64_t hid = 0u;
+    ac.callback = +[](void* ud, const gridlock_autocmd_event_t* ev) -> GridLockStatus { *static_cast<uint64_t*>(ud) = ev->pane_id; return GRIDLOCK_OK; };
     QCOMPARE(apiA.autocmd->subscribe(apiA.host_ctx, &ac, &hid), GRIDLOCK_OK);
     const uint64_t p2 = apiA.ui->split_pane(apiA.host_ctx, GRIDLOCK_SPLIT_VERTICAL, "/tmp/v17_abi.cpp");
-    QVERIFY(p2 > 1u);
-    QCOMPARE(apiA.ui->get_active_pane_id(apiA.host_ctx), p2);
-    QCOMPARE(focusedPane, p2);
-    QCOMPARE(apiA.ui->focus_pane(apiA.host_ctx, 1u), GRIDLOCK_OK);
-    QCOMPARE(focusedPane, 1u);
+    QVERIFY(p2 > 1u); QCOMPARE(apiA.ui->get_active_pane_id(apiA.host_ctx), p2); QCOMPARE(focusedPane, p2);
+    QCOMPARE(apiA.ui->focus_pane(apiA.host_ctx, 1u), GRIDLOCK_OK); QCOMPARE(focusedPane, 1u);
     QCOMPARE(apiA.ui->close_pane(apiA.host_ctx, p2), GRIDLOCK_OK);
-
     gridlock_panel_desc_t pd{}; pd.struct_size = sizeof(pd); pd.fa_icon_code = 0xf0e8u;
     pd.panel_key_utf8 = "fa.panel"; pd.title_utf8 = "FA";
     gridlock_panel_id_t pid = 0u;

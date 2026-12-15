@@ -612,6 +612,12 @@ void CodeDiagnosticsPanel::reloadStyle() {
   const QString uiFamily = core::ThemeManager::uiFont().family();
   const int uiPt = (std::max)(8, core::ThemeManager::uiFont().pointSize());
 
+  const QColor accent(pal.accentHex);
+  const QString selBgCss = QStringLiteral("rgba(%1, %2, %3, 0.22)")
+                               .arg(accent.red())
+                               .arg(accent.green())
+                               .arg(accent.blue());
+
   setStyleSheet(QStringLiteral(
       "QWidget#CodeDiagnosticsDock { background-color: %1; color: %2; font-family: '%8'; font-size: %9pt; }\n"
       "QWidget#CodeDiagnosticsDock QLineEdit { background-color: %3; color: %2; border: 1px solid %4; "
@@ -627,6 +633,8 @@ void CodeDiagnosticsPanel::reloadStyle() {
       "  color: %7; border-color: %5; font-weight: 600; }\n"
       "QWidget#CodeDiagnosticsDock QTreeWidget#codeDiagnosticsTree { background-color: %3; color: %2; "
       "  alternate-background-color: %1; border: none; border-top: 1px solid %4; font-family: '%8'; font-size: %9pt; }\n"
+      "QWidget#CodeDiagnosticsDock QTreeWidget#codeDiagnosticsTree::item:selected { background-color: %11; "
+      "  color: %2; border: 1px solid %5; }\n"
       "QWidget#CodeDiagnosticsDock QPushButton#codeDiagRowQuickFixBtn { background-color: %1; color: %2; "
       "  border: 1px solid %4; border-radius: 3px; padding: 1px 8px; font-size: 8.5pt; font-weight: 600; }\n"
       "QWidget#CodeDiagnosticsDock QPushButton#codeDiagRowQuickFixBtn:hover { background-color: %6; border-color: %5; }\n")
@@ -634,7 +642,7 @@ void CodeDiagnosticsPanel::reloadStyle() {
                          pal.accentHex, pal.surfaceHex, pal.contrastTextFor(pal.accentHex),
                          uiFamily)
                     .arg(uiPt)
-                    .arg(pal.mutedTextHex));
+                    .arg(pal.mutedTextHex, selBgCss));
 
   if (m_fixAllBtn) {
     m_fixAllBtn->setIcon(

@@ -346,15 +346,17 @@ void LspCompletionPopup::reloadStyle() {
       core::managers::ThemeManager::instance().activeThemeId());
   const QColor accent(pal.accentHex);
   const QColor hoverBg(pal.headerHex);
-  const QColor selBg = pal.isDark ? accent.darker(170) : accent.lighter(175);
-  const QString selFg = pal.isDark ? pal.contrastLightTextHex : accent.darker(125).name();
+  const QString selBgCss = QStringLiteral("rgba(%1, %2, %3, 0.22)")
+                               .arg(accent.red())
+                               .arg(accent.green())
+                               .arg(accent.blue());
   setStyleSheet(QStringLiteral(
       "#lspCompletionPopup { background: %1; border: 1px solid %2; border-radius: 8px; padding: 3px 0px; outline: none; }\n"
-      "#lspCompletionPopup::item { padding: 2px 4px; color: %3; border: none; }\n"
-      "#lspCompletionPopup::item:selected { background: %4; color: %5; }\n"
-      "#lspCompletionPopup::item:hover:!selected { background: %6; }\n")
-      .arg(pal.canvasHex, pal.accentHex, pal.textHex, selBg.name(), selFg, hoverBg.name()));
-  const QColor detailFg = pal.isDark ? QColor(0x8c, 0x92, 0xa4) : QColor(0x57, 0x60, 0x6a);
+      "#lspCompletionPopup::item { padding: 2px 4px; color: %3; border: 1px solid transparent; border-radius: 4px; }\n"
+      "#lspCompletionPopup::item:selected { background: %4; color: %3; border: 1px solid %2; }\n"
+      "#lspCompletionPopup::item:hover:!selected { background: %5; }\n")
+      .arg(pal.canvasHex, pal.accentHex, pal.textHex, selBgCss, hoverBg.name()));
+  const QColor detailFg(pal.mutedTextHex);
   for (int i = 0; i < topLevelItemCount(); ++i) {
     if (auto* item = topLevelItem(i)) item->setForeground(2, detailFg);
   }
@@ -533,7 +535,7 @@ void LspCompletionPopup::updateColumnWidths() {
   const int detailW =
       (m_maxDetailWidth > 0) ? (std::min)(m_maxDetailWidth + 24, maxDetailAllowed) : 0;
   setColumnWidth(0, badgeW);
-  setColumnWidth(2, detailW + 24);
+  setColumnWidth(2, (std::min)(detailW + 16, maxDetailAllowed));
   if (m_drawerToggleBtn) {
     m_drawerToggleBtn->move(width() - m_drawerToggleBtn->width() - 6, 4);
     m_drawerToggleBtn->raise();
