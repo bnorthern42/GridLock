@@ -700,8 +700,7 @@ void MainWindow::propagateThemeToAllWidgets() {
              isDark ? pal.successBgHex : pal.accentHex, pal.disabledTextHex,
              isDark ? pal.contrastLightTextHex : pal.accentTextHex, uiStack)
         .arg(pal.accentTextHex, runCheckedBg, runCheckedFg, uiPtStr, perspPtStr)
-        .arg(tbBarH).arg(tbBtnH) +
-        gridlock::core::managers::ThemeManager::arrowControlsQssSnippet(pal));
+        .arg(tbBarH).arg(tbBtnH));
     for (QToolButton* btn : mainToolBar->findChildren<QToolButton*>()) { btn->setFixedHeight(tbFixedH); btn->setAttribute(Qt::WA_AlwaysShowToolTips, true); }
     for (QPushButton* btn : mainToolBar->findChildren<QPushButton*>()) {
       btn->setFixedHeight(tbFixedH);

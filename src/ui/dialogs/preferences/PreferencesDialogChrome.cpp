@@ -75,8 +75,7 @@ void PreferencesDialog::applyDialogThemeChrome() {
         "QLabel#separator { background-color: %3; }")
                                .arg(canvas, header, border, accent, text, hoverBg, hoverFg, selFg,
                                     uiStack, uiPt, notePt, pal.mutedTextHex, pal.warningHex,
-                                    pal.errorHex, pal.warningBgHex, ctrlMinH, pal.disabledTextHex) +
-        gridlock::core::managers::ThemeManager::arrowControlsQssSnippet(pal);
+                                    pal.errorHex, pal.warningBgHex, ctrlMinH, pal.disabledTextHex);
     if (styleSheet() != dlgCss) {
         setStyleSheet(dlgCss);
         ensurePolished();

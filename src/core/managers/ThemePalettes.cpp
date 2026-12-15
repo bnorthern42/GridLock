@@ -492,6 +492,13 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
                    "QComboBox { padding: 0px 22px 0px 8px; text-align: left; }\n"
                    "QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 20px; border: none; background: transparent; }\n"
                    "QComboBox::down-arrow { margin-right: 4px; }\n"
+                   "QComboBox:hover::down-arrow, QComboBox:on::down-arrow, QComboBox:focus::down-arrow { image: url(icon:/accent/downarrow.svg); }\n"
+                   "QSpinBox::up-button:hover, QSpinBox::up-button:pressed, "
+                   "QDoubleSpinBox::up-button:hover, QDoubleSpinBox::up-button:pressed, "
+                   "QDateTimeEdit::up-button:hover, QDateTimeEdit::up-button:pressed { image: url(icon:/accent/uparrow.svg); }\n"
+                   "QSpinBox::down-button:hover, QSpinBox::down-button:pressed, "
+                   "QDoubleSpinBox::down-button:hover, QDoubleSpinBox::down-button:pressed, "
+                   "QDateTimeEdit::down-button:hover, QDateTimeEdit::down-button:pressed { image: url(icon:/accent/downarrow.svg); }\n"
                    "QComboBox QAbstractItemView { background-color: %11; color: %6; border: 1px solid %5; border-radius: 6px; padding: 4px; padding-left: 4px; outline: none; selection-background-color: %15; selection-color: %6; }\n"
                    "QComboBox::item, QComboBox QAbstractItemView::item { text-align: left; min-height: %16px; padding: 5px 12px; margin: 1px 2px; border: none; border-left: 2px solid transparent; border-radius: 4px; color: %6; background-color: transparent; }\n"
                    "QComboBox::item:hover, QComboBox QAbstractItemView::item:hover { background-color: %10; color: %6; border: none; border-left: 2px solid transparent; border-radius: 4px; }\n"
@@ -570,7 +577,6 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
         QStringLiteral("rgba(41, 121, 255,"),
         QStringLiteral("rgba(%1, %2, %3,").arg(accCol.red()).arg(accCol.green()).arg(accCol.blue()),
         Qt::CaseInsensitive);
-    overlay += ThemeManager::arrowControlsQssSnippet(menuPal);
     return sanitizedBase + overlay;
 }
 

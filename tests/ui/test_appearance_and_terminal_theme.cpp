@@ -178,39 +178,67 @@ void AppearanceAndTerminalThemeTests::testComboAndSpinBoxArrowsHaveNoHardcodedGr
   auto& tm = ThemeManager::instance();
   tm.clearInMemoryStyleCache();
 
-  auto extractComboArrowUrl = [](const QString& qss) -> QString {
-    static const QRegularExpression re(
-        QStringLiteral(R"re(QComboBox::down-arrow\s*\{\s*image:\s*url\((icon:/gridlock/arrow_down_[0-9a-f]+\.svg)\))re"));
-    const auto m = re.match(qss);
-    return m.hasMatch() ? m.captured(1) : QString();
+  auto readSvg = [&](const QString& relPath) -> QString {
+    const QString fullPath =
+        ConfigManager::configDirectory() + QStringLiteral("/acss/qt_material/") + relPath;
+    QFile f(fullPath);
+    if (!f.open(QIODevice::ReadOnly)) return QString();
+    return QString::fromUtf8(f.readAll());
   };
 
   for (const QString& themeId :
        {QStringLiteral("gridlock_slate"), QStringLiteral("tokyo_night"),
-        QStringLiteral("dracula_dark"), QStringLiteral("daylight_light")}) {
+        QStringLiteral("dracula"), QStringLiteral("daylight_light")}) {
     tm.applyTheme(themeId, false);
     const QString qss = tm.currentStyleSheet();
     QVERIFY(!qss.isEmpty());
     // Must contain zero hardcoded greenish hex tokens from qt_material dark_teal or static green:
-    QVERIFY2(!qss.contains(QStringLiteral("#1de9b6"), Qt::CaseInsensitive),
-             qPrintable(QStringLiteral("Found #1de9b6 in QSS for ") + themeId));
-    QVERIFY2(!qss.contains(QStringLiteral("#6effe8"), Qt::CaseInsensitive),
-             qPrintable(QStringLiteral("Found #6effe8 in QSS for ") + themeId));
-    QVERIFY2(!qss.contains(QStringLiteral("#10b981"), Qt::CaseInsensitive),
-             qPrintable(QStringLiteral("Found #10b981 in QSS for ") + themeId));
-    QVERIFY2(!qss.contains(QStringLiteral("#00b894"), Qt::CaseInsensitive),
-             qPrintable(QStringLiteral("Found #00b894 in QSS for ") + themeId));
+    for (const QString& badHex : {QStringLiteral("#1de9b6"), QStringLiteral("#6effe8"),
+                                  QStringLiteral("#10b981"), QStringLiteral("#00b894")}) {
+      QVERIFY2(!qss.contains(badHex, Qt::CaseInsensitive),
+               qPrintable(QStringLiteral("Found %1 in QSS for %2").arg(badHex, themeId)));
+    }
+    // Must contain zero centered overlay chevron QSS overrides:
+    QVERIFY2(!qss.contains(QStringLiteral("icon:/gridlock/arrow_"), Qt::CaseInsensitive),
+             "Centered gridlock/arrow_ QSS override must be removed");
+    QVERIFY2(!qss.contains(QRegularExpression(
+                 QStringLiteral(R"re(QSpinBox::(?:up|down)-arrow\s*\{[^}]*image:)re"))),
+             "QSpinBox::up-arrow / down-arrow image: override must not exist");
+
+    // Generated SVG files must also have zero #1de9b6 / #6effe8 / #10b981 / #00b894:
+    for (const QString& svgRel : {QStringLiteral("primary/downarrow.svg"),
+                                  QStringLiteral("primary/uparrow.svg"),
+                                  QStringLiteral("accent/downarrow.svg"),
+                                  QStringLiteral("accent/uparrow.svg"),
+                                  QStringLiteral("disabled/downarrow.svg"),
+                                  QStringLiteral("disabled/uparrow.svg")}) {
+      const QString svg = readSvg(svgRel);
+      QVERIFY2(!svg.isEmpty(), qPrintable(QStringLiteral("Missing SVG: ") + svgRel));
+      for (const QString& badHex : {QStringLiteral("#1de9b6"), QStringLiteral("#6effe8"),
+                                    QStringLiteral("#10b981"), QStringLiteral("#00b894")}) {
+        QVERIFY2(!svg.contains(badHex, Qt::CaseInsensitive),
+                 qPrintable(QStringLiteral("Found %1 in %2 for %3").arg(badHex, svgRel, themeId)));
+      }
+    }
   }
 
   tm.applyTheme(QStringLiteral("tokyo_night"), false);
-  const QString darkArrowUrl = extractComboArrowUrl(tm.currentStyleSheet());
-  QVERIFY2(!darkArrowUrl.isEmpty(), "Expected dynamic gridlock arrow SVG rule on dark theme");
+  const auto darkPal = ThemeManager::paletteForTheme(QStringLiteral("tokyo_night"));
+  QVERIFY(readSvg(QStringLiteral("primary/downarrow.svg"))
+              .contains(darkPal.mutedTextHex, Qt::CaseInsensitive));
+  QVERIFY(readSvg(QStringLiteral("accent/downarrow.svg"))
+              .contains(darkPal.accentHex, Qt::CaseInsensitive));
+  QVERIFY(readSvg(QStringLiteral("disabled/downarrow.svg"))
+              .contains(darkPal.disabledTextHex, Qt::CaseInsensitive));
 
   tm.applyTheme(QStringLiteral("daylight_light"), false);
-  const QString lightArrowUrl = extractComboArrowUrl(tm.currentStyleSheet());
-  QVERIFY2(!lightArrowUrl.isEmpty(), "Expected dynamic gridlock arrow SVG rule on light theme");
-  QVERIFY2(darkArrowUrl != lightArrowUrl,
-           "ComboBox/SpinBox arrow SVG must update dynamically across dark/light themes");
+  const auto lightPal = ThemeManager::paletteForTheme(QStringLiteral("daylight_light"));
+  QVERIFY(readSvg(QStringLiteral("primary/downarrow.svg"))
+              .contains(lightPal.mutedTextHex, Qt::CaseInsensitive));
+  QVERIFY(readSvg(QStringLiteral("accent/downarrow.svg"))
+              .contains(lightPal.accentHex, Qt::CaseInsensitive));
+  QVERIFY(readSvg(QStringLiteral("disabled/downarrow.svg"))
+              .contains(lightPal.disabledTextHex, Qt::CaseInsensitive));
 }
 
 void AppearanceAndTerminalThemeTests::testTerminalDockWidgetSyncsLiveWithThemeChanged() {

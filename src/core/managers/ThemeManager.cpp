@@ -59,75 +59,150 @@ bool allReferencedSvgsExist(const QString& acssMaterialDir, const QString& qssTe
            QFileInfo::exists(acssMaterialDir + QStringLiteral("/primary/close.svg"));
 }
 
-QString sanitizeHex6(const QString& hex, const QString& fallbackHex6) {
+QString sanitizeHexColor(const QString& hex, const QString& fallbackHex) {
     const QColor c(hex.trimmed());
-    QString h = c.isValid() ? c.name(QColor::HexRgb).toLower() : fallbackHex6;
-    h.remove(QLatin1Char('#'));
-    return h.size() == 6 ? h : fallbackHex6;
+    return c.isValid() ? c.name(QColor::HexRgb).toLower() : fallbackHex;
 }
 
-void writeChevronSvgIfMissing(const QString& filePath, const QString& strokeHex6, bool isUp) {
-    if (QFileInfo::exists(filePath) && QFileInfo(filePath).size() > 32) return;
-    const QString pathD = isUp ? QStringLiteral("M2.5 7.75 L6 4.25 L9.5 7.75")
-                               : QStringLiteral("M2.5 4.25 L6 7.75 L9.5 4.25");
-    const QByteArray svg = QStringLiteral(
-                               "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"12\" height=\"12\" viewBox=\"0 0 12 12\">\n"
-                               "  <path d=\"%1\" fill=\"none\" stroke=\"#%2\" stroke-width=\"1.75\" "
-                               "stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n"
-                               "</svg>\n")
-                               .arg(pathD, strokeHex6)
-                               .toUtf8();
+bool writeTextFileIfChanged(const QString& filePath, const QByteArray& content) {
+    QFile existing(filePath);
+    if (existing.open(QIODevice::ReadOnly) && existing.readAll() == content) {
+        return true;
+    }
     QSaveFile sf(filePath);
-    if (sf.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        if (sf.write(svg) == svg.size()) {
-            (void)sf.commit();
+    if (sf.open(QIODevice::WriteOnly)) {
+        if (sf.write(content) == content.size() && sf.commit()) {
+            return true;
         }
     }
+    return false;
+}
+
+bool isArrowResourceSvg(const QString& fileName) {
+    return fileName == QLatin1String("downarrow.svg") || fileName == QLatin1String("uparrow.svg") ||
+           fileName == QLatin1String("downarrow2.svg") || fileName == QLatin1String("uparrow2.svg") ||
+           fileName == QLatin1String("leftarrow.svg") || fileName == QLatin1String("rightarrow.svg") ||
+           fileName == QLatin1String("leftarrow2.svg") || fileName == QLatin1String("rightarrow2.svg");
+}
+
+QByteArray recolorAcssSvgBytes(const QByteArray& rawSvg,
+                               const QString& primaryHex,
+                               const QString& secondaryHex,
+                               const QString& prevPrimaryHex,
+                               const QString& prevSecondaryHex) {
+    QString text = QString::fromUtf8(rawSvg);
+    // Replace QtAdvancedStylesheet template placeholders if reading directly from :/styles/qt_material/resources
+    text.replace(QStringLiteral("#0000ff"), primaryHex, Qt::CaseInsensitive);
+    text.replace(QStringLiteral("#ff0000"), secondaryHex, Qt::CaseInsensitive);
+    text.replace(QStringLiteral("#000000"), QStringLiteral("#ffffff00"), Qt::CaseInsensitive);
+    // Also strip any hardcoded qt_material dark_teal / light_blue / previous theme colors from disk SVGs
+    for (const QString& legacy : {QStringLiteral("#1de9b6"), QStringLiteral("#6effe8"),
+                                  QStringLiteral("#10b981"), QStringLiteral("#00b894"),
+                                  QStringLiteral("#2979ff"), QStringLiteral("#75a7ff"),
+                                  QStringLiteral("#4f5b62")}) {
+        text.replace(legacy, primaryHex, Qt::CaseInsensitive);
+    }
+    if (!prevPrimaryHex.isEmpty()) {
+        text.replace(prevPrimaryHex, primaryHex, Qt::CaseInsensitive);
+    }
+    if (!prevSecondaryHex.isEmpty()) {
+        text.replace(prevSecondaryHex, secondaryHex, Qt::CaseInsensitive);
+    }
+    return text.toUtf8();
+}
+
+void syncAcssThemeSvgs(const QString& acssMaterialDir, const ThemeManager::ThemePalette& pal) {
+    const QString mutedHex = sanitizeHexColor(pal.mutedTextHex, pal.isDark ? QStringLiteral("#94a3b8") : QStringLiteral("#57606a"));
+    const QString accentHex = sanitizeHexColor(pal.accentHex, pal.isDark ? QStringLiteral("#528bff") : QStringLiteral("#0969da"));
+    const QString disabledHex = sanitizeHexColor(pal.disabledTextHex, pal.isDark ? QStringLiteral("#5c6370") : QStringLiteral("#8c959f"));
+    const QString headerHex = sanitizeHexColor(pal.headerHex, pal.isDark ? QStringLiteral("#21252b") : QStringLiteral("#eef1f5"));
+
+    const QString stampPath = acssMaterialDir + QStringLiteral("/.gridlock_svg_tint");
+    const QByteArray desiredStamp = QStringLiteral("%1|%2|%3|%4")
+                                        .arg(mutedHex, accentHex, disabledHex, headerHex)
+                                        .toUtf8();
+    QString prevMuted, prevAccent, prevDisabled, prevHeader;
+    {
+        QFile sf(stampPath);
+        if (sf.open(QIODevice::ReadOnly)) {
+            const QByteArray cur = sf.readAll();
+            if (cur == desiredStamp &&
+                QFileInfo::exists(acssMaterialDir + QStringLiteral("/accent/downarrow.svg")) &&
+                QFileInfo::exists(acssMaterialDir + QStringLiteral("/primary/downarrow.svg")) &&
+                QFileInfo::exists(acssMaterialDir + QStringLiteral("/disabled/downarrow.svg"))) {
+                return;
+            }
+            const QList<QByteArray> parts = cur.split('|');
+            if (parts.size() >= 4) {
+                prevMuted = QString::fromUtf8(parts[0]);
+                prevAccent = QString::fromUtf8(parts[1]);
+                prevDisabled = QString::fromUtf8(parts[2]);
+                prevHeader = QString::fromUtf8(parts[3]);
+            }
+        }
+    }
+
+    const QString primaryDir = acssMaterialDir + QStringLiteral("/primary");
+    const QString accentDir = acssMaterialDir + QStringLiteral("/accent");
+    const QString disabledDir = acssMaterialDir + QStringLiteral("/disabled");
+    QDir().mkpath(primaryDir);
+    QDir().mkpath(accentDir);
+    QDir().mkpath(disabledDir);
+
+    const QDir templateDir(QStringLiteral(":/styles/qt_material/resources"));
+    const QFileInfoList templateSvgs = templateDir.exists()
+                                           ? templateDir.entryInfoList({QStringLiteral("*.svg")}, QDir::Files)
+                                           : QFileInfoList{};
+
+    if (!templateSvgs.isEmpty()) {
+        for (const QFileInfo& fi : templateSvgs) {
+            QFile tf(fi.absoluteFilePath());
+            if (!tf.open(QIODevice::ReadOnly)) continue;
+            const QByteArray raw = tf.readAll();
+            const QString name = fi.fileName();
+            const QString primaryTarget = isArrowResourceSvg(name) ? mutedHex : accentHex;
+            (void)writeTextFileIfChanged(
+                primaryDir + QLatin1Char('/') + name,
+                recolorAcssSvgBytes(raw, primaryTarget, headerHex, {}, {}));
+            (void)writeTextFileIfChanged(
+                disabledDir + QLatin1Char('/') + name,
+                recolorAcssSvgBytes(raw, disabledHex, headerHex, {}, {}));
+            if (isArrowResourceSvg(name)) {
+                (void)writeTextFileIfChanged(
+                    accentDir + QLatin1Char('/') + name,
+                    recolorAcssSvgBytes(raw, accentHex, headerHex, {}, {}));
+            }
+        }
+    } else {
+        for (const QFileInfo& fi : QDir(primaryDir).entryInfoList({QStringLiteral("*.svg")}, QDir::Files)) {
+            QFile rf(fi.absoluteFilePath());
+            if (!rf.open(QIODevice::ReadOnly)) continue;
+            const QByteArray raw = rf.readAll();
+            const QString name = fi.fileName();
+            const QString targetHex = isArrowResourceSvg(name) ? mutedHex : accentHex;
+            const QString prevHex = isArrowResourceSvg(name) ? prevMuted : prevAccent;
+            (void)writeTextFileIfChanged(
+                fi.absoluteFilePath(),
+                recolorAcssSvgBytes(raw, targetHex, headerHex, prevHex, prevHeader));
+            if (isArrowResourceSvg(name)) {
+                (void)writeTextFileIfChanged(
+                    accentDir + QLatin1Char('/') + name,
+                    recolorAcssSvgBytes(raw, accentHex, headerHex, prevHex, prevHeader));
+            }
+        }
+        for (const QFileInfo& fi : QDir(disabledDir).entryInfoList({QStringLiteral("*.svg")}, QDir::Files)) {
+            QFile rf(fi.absoluteFilePath());
+            if (!rf.open(QIODevice::ReadOnly)) continue;
+            (void)writeTextFileIfChanged(
+                fi.absoluteFilePath(),
+                recolorAcssSvgBytes(rf.readAll(), disabledHex, headerHex, prevDisabled, prevHeader));
+        }
+    }
+
+    (void)writeTextFileIfChanged(stampPath, desiredStamp);
 }
 
 }  // namespace
-
-QString ThemeManager::arrowControlsQssSnippet(const ThemePalette& pal) {
-    const QString acssMaterialDir =
-        gridlock::core::ConfigManager::configDirectory() + QStringLiteral("/acss/qt_material");
-    const QString arrowDir = acssMaterialDir + QStringLiteral("/gridlock");
-    QDir().mkpath(arrowDir);
-    if (QDir::searchPaths(QStringLiteral("icon")) != QStringList{acssMaterialDir}) {
-        QDir::setSearchPaths(QStringLiteral("icon"), {acssMaterialDir});
-    }
-
-    const QString normHex = sanitizeHex6(pal.mutedTextHex, pal.isDark ? QStringLiteral("94a3b8") : QStringLiteral("57606a"));
-    const QString accHex = sanitizeHex6(pal.accentHex, pal.isDark ? QStringLiteral("528bff") : QStringLiteral("0969da"));
-    const QString disHex = sanitizeHex6(pal.disabledTextHex, pal.isDark ? QStringLiteral("5c6370") : QStringLiteral("8c959f"));
-
-    writeChevronSvgIfMissing(arrowDir + QStringLiteral("/arrow_down_%1.svg").arg(normHex), normHex, false);
-    writeChevronSvgIfMissing(arrowDir + QStringLiteral("/arrow_down_%1.svg").arg(accHex), accHex, false);
-    writeChevronSvgIfMissing(arrowDir + QStringLiteral("/arrow_down_%1.svg").arg(disHex), disHex, false);
-    writeChevronSvgIfMissing(arrowDir + QStringLiteral("/arrow_up_%1.svg").arg(normHex), normHex, true);
-    writeChevronSvgIfMissing(arrowDir + QStringLiteral("/arrow_up_%1.svg").arg(accHex), accHex, true);
-    writeChevronSvgIfMissing(arrowDir + QStringLiteral("/arrow_up_%1.svg").arg(disHex), disHex, true);
-
-    return QStringLiteral(
-               "\nQComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 20px; border: none; background: transparent; }\n"
-               "QComboBox::down-arrow { image: url(icon:/gridlock/arrow_down_%1.svg); width: 11px; height: 11px; margin-right: 4px; border: none; }\n"
-               "QComboBox::down-arrow:hover, QComboBox::down-arrow:focus, QComboBox::down-arrow:on, "
-               "QComboBox:hover::down-arrow, QComboBox:focus::down-arrow { image: url(icon:/gridlock/arrow_down_%2.svg); }\n"
-               "QComboBox::down-arrow:disabled, QComboBox:disabled::down-arrow { image: url(icon:/gridlock/arrow_down_%3.svg); }\n"
-               "QSpinBox::up-arrow, QDoubleSpinBox::up-arrow, QAbstractSpinBox::up-arrow { image: url(icon:/gridlock/arrow_up_%1.svg); width: 9px; height: 9px; border: none; }\n"
-               "QSpinBox::up-arrow:hover, QDoubleSpinBox::up-arrow:hover, QAbstractSpinBox::up-arrow:hover, "
-               "QSpinBox:focus::up-arrow, QDoubleSpinBox:focus::up-arrow { image: url(icon:/gridlock/arrow_up_%2.svg); }\n"
-               "QSpinBox::up-arrow:disabled, QSpinBox::up-arrow:off, QDoubleSpinBox::up-arrow:disabled, QDoubleSpinBox::up-arrow:off, "
-               "QAbstractSpinBox::up-arrow:disabled, QAbstractSpinBox::up-arrow:off { image: url(icon:/gridlock/arrow_up_%3.svg); }\n"
-               "QSpinBox::down-arrow, QDoubleSpinBox::down-arrow, QAbstractSpinBox::down-arrow { image: url(icon:/gridlock/arrow_down_%1.svg); width: 9px; height: 9px; border: none; }\n"
-               "QSpinBox::down-arrow:hover, QDoubleSpinBox::down-arrow:hover, QAbstractSpinBox::down-arrow:hover, "
-               "QSpinBox:focus::down-arrow, QDoubleSpinBox:focus::down-arrow { image: url(icon:/gridlock/arrow_down_%2.svg); }\n"
-               "QSpinBox::down-arrow:disabled, QSpinBox::down-arrow:off, QDoubleSpinBox::down-arrow:disabled, QDoubleSpinBox::down-arrow:off, "
-               "QAbstractSpinBox::down-arrow:disabled, QAbstractSpinBox::down-arrow:off { image: url(icon:/gridlock/arrow_down_%3.svg); }\n"
-               "QToolButton::menu-arrow, QToolBar QToolButton::menu-arrow { image: url(icon:/gridlock/arrow_down_%1.svg); width: 9px; height: 9px; }\n"
-               "QToolButton::menu-arrow:hover, QToolBar QToolButton::menu-arrow:hover { image: url(icon:/gridlock/arrow_down_%2.svg); }\n"
-               "QToolButton::menu-arrow:disabled, QToolBar QToolButton::menu-arrow:disabled { image: url(icon:/gridlock/arrow_down_%3.svg); }\n")
-        .arg(normHex, accHex, disHex);
-}
 
 namespace {
 
@@ -369,9 +444,8 @@ void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, Th
     const QString acssMaterialDir = acssDir + QStringLiteral("/qt_material");
     const QStringList activeSwatches = themeSwatchColors(m_activeThemeId);
     const ThemePalette activePal = paletteForTheme(m_activeThemeId);
-    (void)arrowControlsQssSnippet(activePal);
     const QString qssCacheFile = cachedQssFilePath(m_activeThemeId);
-    const QString fontTag = QStringLiteral("/* gridlock-font:%1:%2:%3:%4:%5:%6:v17.0 */\n")
+    const QString fontTag = QStringLiteral("/* gridlock-font:%1:%2:%3:%4:%5:%6:v17.1 */\n")
                                 .arg(uiFontFamily)
                                 .arg(uiFontSize)
                                 .arg(activeCodeFont.family().trimmed())
@@ -412,13 +486,22 @@ void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, Th
         }
         QString baseAcss;
         if (m_advancedStylesheet) {
-            const QString cacheKey = acssDir + QLatin1Char('|') + acssTheme + QLatin1Char(':') + QString::number(uiFontSize);
+            const QString cacheKey = acssDir + QLatin1Char('|') + m_activeThemeId + QLatin1Char('|') +
+                                     activeSwatches.join(QLatin1Char(',')) + QLatin1Char(':') +
+                                     QString::number(uiFontSize);
             if (m_acssCache.contains(cacheKey) && allReferencedSvgsExist(acssMaterialDir, m_acssCache.value(cacheKey))) {
                 baseAcss = m_acssCache.value(cacheKey);
             } else if (m_advancedStylesheet->themes().contains(acssTheme) ||
                        m_advancedStylesheet->themes().contains(acssTheme + ".xml")) {
                 m_advancedStylesheet->setCurrentTheme(
                     m_advancedStylesheet->themes().contains(acssTheme + ".xml") ? acssTheme + ".xml" : acssTheme);
+                m_advancedStylesheet->setThemeVariableValue(QStringLiteral("primaryColor"), activePal.accentHex);
+                m_advancedStylesheet->setThemeVariableValue(QStringLiteral("primaryLightColor"), activePal.accentHex);
+                m_advancedStylesheet->setThemeVariableValue(QStringLiteral("secondaryColor"), activePal.headerHex);
+                m_advancedStylesheet->setThemeVariableValue(QStringLiteral("secondaryLightColor"), activePal.disabledTextHex);
+                m_advancedStylesheet->setThemeVariableValue(QStringLiteral("secondaryDarkColor"), activePal.canvasHex);
+                m_advancedStylesheet->setThemeVariableValue(QStringLiteral("primaryTextColor"), activePal.accentTextHex);
+                m_advancedStylesheet->setThemeVariableValue(QStringLiteral("secondaryTextColor"), activePal.textHex);
                 m_advancedStylesheet->setThemeVariableValue("font_size", QString("%1pt").arg(uiFontSize));
                 m_advancedStylesheet->updateStylesheet();
                 baseAcss = m_advancedStylesheet->styleSheet();
@@ -443,8 +526,9 @@ void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, Th
         }
     }
 
-    // Register Qt's "icon:" resource search path before applying QSS so url(icon:/primary|disabled/*.svg)
-    // resolves under <acssDir>/qt_material instead of <cwd>/icon:/... on warm cache hits.
+    // Retint QtAdvancedStylesheet SVGs (primary/disabled/accent) to match the active theme
+    // and register Qt's "icon:" resource search path before applying QSS.
+    syncAcssThemeSvgs(acssMaterialDir, activePal);
     QDir::setSearchPaths(QStringLiteral("icon"), {acssMaterialDir});
 
     const auto sameUiFont = [](const QFont& a, const QFont& b) {

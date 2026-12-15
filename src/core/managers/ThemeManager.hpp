@@ -291,9 +291,6 @@ public:
     /// @brief Returns structured @ref ThemePalette tokens for @p themeId (defaults to `gridlock_slate` if unknown).
     static ThemePalette paletteForTheme(const QString& themeId);
 
-    /// @brief Writes theme-tinted vector chevron SVGs under `<configDir>/acss/qt_material/gridlock/` and returns QSS arrow rules.
-    static QString arrowControlsQssSnippet(const ThemePalette& pal);
-
     /// @brief Returns @ref ThemePalette tokens for the currently active workstation theme.
     static ThemePalette activePalette() { return paletteForTheme(instance().activeThemeId()); }
 
