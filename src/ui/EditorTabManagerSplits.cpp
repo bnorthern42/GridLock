@@ -830,19 +830,37 @@ bool EditorTabManager::jumpBack() {
         cur.column = view->cursorColumnZeroBased();
         cur.splitPaneId = (m_splitActive && m_focusedPane == SplitPane::Secondary) ? 1 : 0;
     }
-    const auto target = m_jumpHistory.jumpBack(cur);
-    if (!target.has_value()) return false;
-    if (target->splitPaneId == 1 && m_splitActive) setFocusedPaneInternal(SplitPane::Secondary, true);
-    else setFocusedPaneInternal(SplitPane::Primary, true);
-    return navigateToLocation(QString::fromStdString(target->filePath), target->line, target->column) != nullptr;
+    while (const auto target = m_jumpHistory.jumpBack(cur)) {
+        const QString targetPath = QString::fromStdString(target->filePath);
+        const bool isOpen =
+            findTabIndexForPath(m_primaryTabWidget, targetPath) >= 0 ||
+            (m_secondaryTabWidget && findTabIndexForPath(m_secondaryTabWidget, targetPath) >= 0);
+        if (!QFileInfo::exists(targetPath) && !isOpen) {
+            cur = *target;
+            continue;
+        }
+        if (target->splitPaneId == 1 && m_splitActive) setFocusedPaneInternal(SplitPane::Secondary, true);
+        else setFocusedPaneInternal(SplitPane::Primary, true);
+        if (navigateToLocation(targetPath, target->line, target->column) != nullptr) return true;
+        cur = *target;
+    }
+    return false;
 }
 
 bool EditorTabManager::jumpForward() {
-    const auto target = m_jumpHistory.jumpForward();
-    if (!target.has_value()) return false;
-    if (target->splitPaneId == 1 && m_splitActive) setFocusedPaneInternal(SplitPane::Secondary, true);
-    else setFocusedPaneInternal(SplitPane::Primary, true);
-    return navigateToLocation(QString::fromStdString(target->filePath), target->line, target->column) != nullptr;
+    while (const auto target = m_jumpHistory.jumpForward()) {
+        const QString targetPath = QString::fromStdString(target->filePath);
+        const bool isOpen =
+            findTabIndexForPath(m_primaryTabWidget, targetPath) >= 0 ||
+            (m_secondaryTabWidget && findTabIndexForPath(m_secondaryTabWidget, targetPath) >= 0);
+        if (!QFileInfo::exists(targetPath) && !isOpen) {
+            continue;
+        }
+        if (target->splitPaneId == 1 && m_splitActive) setFocusedPaneInternal(SplitPane::Secondary, true);
+        else setFocusedPaneInternal(SplitPane::Primary, true);
+        if (navigateToLocation(targetPath, target->line, target->column) != nullptr) return true;
+    }
+    return false;
 }
 
 }  // namespace gridlock::ui

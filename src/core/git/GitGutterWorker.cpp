@@ -33,6 +33,13 @@ QString formatCompactDate(qint64 epochSec) {
   return dt.toString(QStringLiteral("MM/dd/yy"));
 }
 
+void reapProcessOnTimeout(QProcess& proc) {
+  if (proc.state() != QProcess::NotRunning) {
+    proc.kill();
+    proc.waitForFinished(500);
+  }
+}
+
 }  // namespace
 
 GutterLaneGeometry GitGutterWorker::computeGutterLaneGeometry(
@@ -280,7 +287,10 @@ QHash<int, GitBlameLine> GitGutterWorker::runGitBlameSync(const QString& filePat
   proc.start(QStringLiteral("git"),
              {QStringLiteral("blame"), QStringLiteral("--porcelain"),
               QStringLiteral("HEAD"), QStringLiteral("--"), fi.fileName()});
-  if (!proc.waitForStarted(1500) || !proc.waitForFinished(4000)) return {};
+  if (!proc.waitForStarted(1500) || !proc.waitForFinished(4000)) {
+    reapProcessOnTimeout(proc);
+    return {};
+  }
   if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) return {};
   return parseBlamePorcelain(QString::fromUtf8(proc.readAllStandardOutput()));
 }
@@ -299,7 +309,10 @@ std::optional<GitBlameLine> GitGutterWorker::runGitBlameLineSync(const QString& 
     if (useHead) args << QStringLiteral("HEAD");
     args << QStringLiteral("--") << fi.fileName();
     proc.start(QStringLiteral("git"), args);
-    if (!proc.waitForStarted(1500) || !proc.waitForFinished(4000)) return {};
+    if (!proc.waitForStarted(1500) || !proc.waitForFinished(4000)) {
+      reapProcessOnTimeout(proc);
+      return {};
+    }
     if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) return {};
     return parseBlamePorcelain(QString::fromUtf8(proc.readAllStandardOutput()));
   };
@@ -323,6 +336,7 @@ bool GitGutterWorker::stageFileSync(const QString& filePath, QString* errorOut) 
   proc.setWorkingDirectory(fi.absolutePath());
   proc.start(QStringLiteral("git"), {QStringLiteral("add"), QStringLiteral("--"), fi.fileName()});
   if (!proc.waitForStarted(1500) || !proc.waitForFinished(4000)) {
+    reapProcessOnTimeout(proc);
     if (errorOut) *errorOut = QStringLiteral("git add timed out.");
     return false;
   }
