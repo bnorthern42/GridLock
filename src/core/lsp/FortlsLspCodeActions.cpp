@@ -44,32 +44,38 @@ quint64 FortlsLspClient::requestCodeActionsAsync(const QString& filePath,
                                                  const QString& sourceText,
                                                  const LspRange& range,
                                                  const QVector<LspDiagnostic>& diagnostics,
-                                                 const QPoint& globalPos) {
+                                                 const QPoint& globalPos,
+                                                 const QStringList& onlyKinds) {
   if (!isFortranFile(filePath)) return 0;
   const quint64 seq = m_nextCodeActionSeq++;
   const QString clean = lsp_code_action::normalizeUriOrPath(filePath);
   const QVector<LspDiagnostic> effectiveDiags =
       !diagnostics.isEmpty() ? diagnostics : cachedDiagnosticsForFile(clean);
 
-  if (!ensureServerInitialized(QFileInfo(clean).absolutePath())) {
-    const auto fallback =
-        lsp_code_action::synthesizeLocalQuickFixes(clean, sourceText, range, effectiveDiags);
+  if (!m_captureOutboundForTest && !ensureServerInitialized(QFileInfo(clean).absolutePath())) {
+    const QVector<LspCodeActionItem> fallback =
+        (onlyKinds.isEmpty() || onlyKinds.contains(QStringLiteral("quickfix")))
+            ? lsp_code_action::synthesizeLocalQuickFixes(clean, sourceText, range, effectiveDiags)
+            : QVector<LspCodeActionItem>{};
     emit codeActionsReady(seq, clean, fallback, globalPos);
     return seq;
   }
 
-  syncDocument(clean, sourceText);
+  if (!m_captureOutboundForTest) {
+    syncDocument(clean, sourceText);
+  }
   const int reqId = m_nextRequestId++;
   m_pendingCodeActions.insert(reqId, PendingCodeAction{
                                          .filePath = clean,
                                          .sourceText = sourceText,
                                          .diagnostics = effectiveDiags,
+                                         .onlyKinds = onlyKinds,
                                          .seq = seq,
                                          .range = range,
                                          .globalPos = globalPos,
                                      });
   sendJsonRpcMessage(
-      lsp_code_action::buildCodeActionRequestJson(reqId, clean, range, effectiveDiags));
+      lsp_code_action::buildCodeActionRequestJson(reqId, clean, range, effectiveDiags, onlyKinds));
   return seq;
 }
 
@@ -84,11 +90,57 @@ LspCodeActionItem FortlsLspClient::resolveCodeAction(const LspCodeActionItem& it
 }
 
 int FortlsLspClient::resolveCodeActionAsync(const LspCodeActionItem& item) {
-  if (!item.needsResolve || item.hasEdit || !isRunning()) return 0;
+  if (!item.needsResolve || item.hasEdit || (!isRunning() && !m_captureOutboundForTest)) return 0;
   const int reqId = m_nextRequestId++;
   m_pendingCodeResolves.insert(reqId, item);
   sendJsonRpcMessage(lsp_code_action::buildCodeActionResolveRequestJson(reqId, item));
   return reqId;
+}
+
+int FortlsLspClient::executeCommandAsync(const QString& command, const QJsonArray& arguments) {
+  const QString cleanCmd = command.trimmed();
+  if (cleanCmd.isEmpty() || (!isRunning() && !m_captureOutboundForTest)) return 0;
+  const int reqId = m_nextRequestId++;
+  m_pendingExecuteCommands.insert(reqId, cleanCmd);
+  sendJsonRpcMessage(lsp_code_action::buildExecuteCommandRequestJson(reqId, cleanCmd, arguments));
+  return reqId;
+}
+
+void FortlsLspClient::setOutboundCaptureEnabledForTest(bool enabled) {
+  m_captureOutboundForTest = enabled;
+  if (!enabled) m_capturedOutboundForTest.clear();
+}
+
+QVector<QJsonObject> FortlsLspClient::takeCapturedOutboundMessagesForTest() {
+  QVector<QJsonObject> out = std::move(m_capturedOutboundForTest);
+  m_capturedOutboundForTest.clear();
+  return out;
+}
+
+bool FortlsLspClient::handleWorkspaceServerRequest(const QString& method, const QJsonObject& msg) {
+  if (method != QLatin1String("workspace/applyEdit")) return false;
+  QString label;
+  const LspWorkspaceEdit wsEdit = lsp_code_action::parseWorkspaceApplyEditParams(
+      msg.value(QStringLiteral("params")).toObject(), &label);
+  const auto res = WorkspaceEditApplier::applyWithRegisteredBuffers(wsEdit);
+  if (msg.contains(QStringLiteral("id"))) {
+    sendJsonRpcMessage(lsp_code_action::buildApplyEditResponseJson(
+        msg.value(QStringLiteral("id")), res.success, res.errorMessage));
+  }
+  emit workspaceEditApplied(label, res.modifiedFiles, res.modifiedDiskFiles, res.success,
+                            res.errorMessage);
+  return true;
+}
+
+bool FortlsLspClient::handleExecuteCommandResponse(int id, const QJsonObject& msg) {
+  if (!m_pendingExecuteCommands.contains(id)) return false;
+  const QString cmd = m_pendingExecuteCommands.take(id);
+  const bool ok = !msg.contains(QStringLiteral("error"));
+  const QString errMsg =
+      ok ? QString()
+         : msg.value(QStringLiteral("error")).toObject().value(QStringLiteral("message")).toString();
+  emit commandExecuted(id, cmd, ok, errMsg);
+  return true;
 }
 
 bool FortlsLspClient::cancelInlayHintsForFile(const QString& filePath) {

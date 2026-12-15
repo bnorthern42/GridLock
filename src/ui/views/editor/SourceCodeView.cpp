@@ -154,44 +154,32 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
                 });
     }
     connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::codeActionsReady, this,
-            [this](quint64 seq, const QString& filePath,
-                   const QVector<core::LspCodeActionItem>& actions, const QPoint& globalPos) {
-                if (seq != m_latestCodeActionSeq) return;
-                if (!m_currentFilePath.isEmpty() &&
-                    core::lsp_code_action::normalizeUriOrPath(m_currentFilePath) !=
-                        core::lsp_code_action::normalizeUriOrPath(filePath)) {
-                    return;
-                }
-                if (actions.isEmpty()) return;
-                ensureCodeActionPopup();
-                m_codeActionPopup->setActions(actions);
-                m_codeActionPopup->popupAt(globalPos);
-            });
+            &SourceCodeView::handleCodeActionsReady);
     connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::codeActionResolved, this,
             [this](int reqId, const core::LspCodeActionItem& resolved) {
                 if (reqId != m_pendingCodeResolveReqId) return;
                 m_pendingCodeResolveReqId = 0;
                 (void)applyCodeAction(resolved);
             });
+    connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::workspaceEditApplied, this,
+            [this](const QString&, const QStringList& modFiles, const QStringList& modDisk, bool ok, const QString& err) {
+                handleServerWorkspaceEditApplied(modFiles, modDisk, ok, err);
+            });
     connect(&core::FortlsLspClient::instance(), &core::FortlsLspClient::codeActionsReady, this,
             [this](quint64 seq, const QString& filePath,
                    const QVector<core::LspCodeActionItem>& actions, const QPoint& globalPos) {
-                if (seq != m_latestCodeActionSeq || !core::FortlsLspClient::isFortranFile(m_currentFilePath)) return;
-                if (!m_currentFilePath.isEmpty() &&
-                    core::lsp_code_action::normalizeUriOrPath(m_currentFilePath) !=
-                        core::lsp_code_action::normalizeUriOrPath(filePath)) {
-                    return;
-                }
-                if (actions.isEmpty()) return;
-                ensureCodeActionPopup();
-                m_codeActionPopup->setActions(actions);
-                m_codeActionPopup->popupAt(globalPos);
+                if (!core::FortlsLspClient::isFortranFile(filePath)) return;
+                handleCodeActionsReady(seq, filePath, actions, globalPos);
             });
     connect(&core::FortlsLspClient::instance(), &core::FortlsLspClient::codeActionResolved, this,
             [this](int reqId, const core::LspCodeActionItem& resolved) {
                 if (reqId != m_pendingCodeResolveReqId) return;
                 m_pendingCodeResolveReqId = 0;
                 (void)applyCodeAction(resolved);
+            });
+    connect(&core::FortlsLspClient::instance(), &core::FortlsLspClient::workspaceEditApplied, this,
+            [this](const QString&, const QStringList& modFiles, const QStringList& modDisk, bool ok, const QString& err) {
+                handleServerWorkspaceEditApplied(modFiles, modDisk, ok, err);
             });
     connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::inlayHintsReady, this,
             [this](quint64 gen, const QString& filePath, const core::LspRange& range,
@@ -332,6 +320,7 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
         }
     });
     connect(m_editorViewport->verticalScrollBar(), &QScrollBar::valueChanged, this, [this](int) {
+        dismissDiagnosticHoverCard();
         if (m_lineNumberArea) m_lineNumberArea->update();
         if (m_inlayHintTimer && !m_currentFilePath.isEmpty()) m_inlayHintTimer->start(120);
     });
@@ -389,6 +378,7 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
 }
 
 SourceCodeView::~SourceCodeView() {
+    core::WorkspaceEditApplier::unregisterOpenBuffer(&m_engine);
     for (const auto id : std::as_const(m_diagnosticAnchors)) {
         if (id != core::editor::kInvalidAnchorId) (void)m_engine.remove_anchor(id);
     }

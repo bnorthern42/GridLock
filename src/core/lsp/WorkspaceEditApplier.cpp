@@ -17,6 +17,7 @@
 #include <QUrl>
 
 #include <algorithm>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -280,7 +281,8 @@ QJsonObject buildClientCapabilityJson() {
       {QStringLiteral("isPreferredSupport"), true},
       {QStringLiteral("dataSupport"), true},
       {QStringLiteral("resolveSupport"),
-       QJsonObject{{QStringLiteral("properties"), QJsonArray{QStringLiteral("edit")}}}},
+       QJsonObject{{QStringLiteral("properties"),
+                    QJsonArray{QStringLiteral("edit"), QStringLiteral("command")}}}},
       {QStringLiteral("codeActionLiteralSupport"),
        QJsonObject{{QStringLiteral("codeActionKind"),
                     QJsonObject{{QStringLiteral("valueSet"),
@@ -486,9 +488,53 @@ LspCodeActionItem mergeResolvedCodeAction(const LspCodeActionItem& baseItem,
     resolved.kind = baseItem.kind;
     resolved.category = baseItem.category;
   }
+  if (resolved.commandId.isEmpty() && !baseItem.commandId.isEmpty()) {
+    resolved.commandId = baseItem.commandId;
+    resolved.commandTitle = baseItem.commandTitle;
+    resolved.commandArguments = baseItem.commandArguments;
+  }
   if (baseItem.isPreferred) resolved.isPreferred = true;
   resolved.needsResolve = false;
   return resolved;
+}
+
+QJsonObject buildExecuteCommandRequestJson(int requestId,
+                                           const QString& command,
+                                           const QJsonArray& arguments) {
+  QJsonObject params{{QStringLiteral("command"), command.trimmed()}};
+  if (!arguments.isEmpty()) {
+    params.insert(QStringLiteral("arguments"), arguments);
+  }
+  return QJsonObject{
+      {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+      {QStringLiteral("id"), requestId},
+      {QStringLiteral("method"), QStringLiteral("workspace/executeCommand")},
+      {QStringLiteral("params"), params},
+  };
+}
+
+LspWorkspaceEdit parseWorkspaceApplyEditParams(const QJsonObject& params, QString* outLabel) {
+  if (outLabel != nullptr) {
+    *outLabel = params.value(QStringLiteral("label")).toString().trimmed();
+  }
+  if (params.contains(QStringLiteral("edit")) && params.value(QStringLiteral("edit")).isObject()) {
+    return LspWorkspaceEdit::fromJson(params.value(QStringLiteral("edit")).toObject());
+  }
+  return LspWorkspaceEdit::fromJson(params);
+}
+
+QJsonObject buildApplyEditResponseJson(const QJsonValue& requestId,
+                                       bool applied,
+                                       const QString& failureReason) {
+  QJsonObject resultObj{{QStringLiteral("applied"), applied}};
+  if (!applied && !failureReason.trimmed().isEmpty()) {
+    resultObj.insert(QStringLiteral("failureReason"), failureReason.trimmed());
+  }
+  return QJsonObject{
+      {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+      {QStringLiteral("id"), requestId},
+      {QStringLiteral("result"), resultObj},
+  };
 }
 
 QVector<LspCodeActionItem> synthesizeLocalQuickFixes(const QString& filePath,
@@ -807,6 +853,92 @@ WorkspaceEditApplier::ApplyResult WorkspaceEditApplier::apply(const LspWorkspace
 
   result.success = true;
   return result;
+}
+
+namespace {
+
+struct RegisteredBufferEntry {
+  QString normalizedPath;
+  editor::BufferEngine* engine = nullptr;
+  WorkspaceEditApplier::VersionProviderFn versionProvider;
+};
+
+std::mutex& registeredBuffersMutex() {
+  static std::mutex s_mutex;
+  return s_mutex;
+}
+
+QVector<RegisteredBufferEntry>& registeredBuffersList() {
+  static QVector<RegisteredBufferEntry> s_entries;
+  return s_entries;
+}
+
+[[nodiscard]] std::optional<int> defaultOpenDocumentVersion(const QString& normPath) {
+  if (normPath.isEmpty()) return std::nullopt;
+  if (FortlsLspClient::isFortranFile(normPath)) {
+    const int ver = FortlsLspClient::instance().documentVersion(normPath);
+    return (ver > 0) ? std::optional<int>(ver) : std::nullopt;
+  }
+  const int ver = ClangdLspClient::instance().documentVersion(normPath);
+  return (ver > 0) ? std::optional<int>(ver) : std::nullopt;
+}
+
+}  // namespace
+
+void WorkspaceEditApplier::registerOpenBuffer(const QString& filePath,
+                                              editor::BufferEngine* engine,
+                                              VersionProviderFn versionProvider) {
+  if (engine == nullptr) return;
+  const QString norm = lsp_code_action::normalizeUriOrPath(filePath);
+  std::lock_guard<std::mutex> lock(registeredBuffersMutex());
+  auto& list = registeredBuffersList();
+  list.erase(std::remove_if(list.begin(), list.end(),
+                            [engine](const RegisteredBufferEntry& e) { return e.engine == engine; }),
+             list.end());
+  if (!norm.isEmpty()) {
+    list.append(RegisteredBufferEntry{norm, engine, std::move(versionProvider)});
+  }
+}
+
+void WorkspaceEditApplier::unregisterOpenBuffer(const editor::BufferEngine* engine) {
+  if (engine == nullptr) return;
+  std::lock_guard<std::mutex> lock(registeredBuffersMutex());
+  auto& list = registeredBuffersList();
+  list.erase(std::remove_if(list.begin(), list.end(),
+                            [engine](const RegisteredBufferEntry& e) { return e.engine == engine; }),
+             list.end());
+}
+
+WorkspaceEditApplier::ApplyResult WorkspaceEditApplier::applyWithRegisteredBuffers(
+    const LspWorkspaceEdit& workspaceEdit,
+    const BufferResolverFn& extraResolver) {
+  return apply(workspaceEdit,
+               [&extraResolver](const QString& normPath) -> OpenBufferTarget {
+                 if (extraResolver) {
+                   const OpenBufferTarget t = extraResolver(normPath);
+                   if (t.engine != nullptr) return t;
+                 }
+                 editor::BufferEngine* matchedEngine = nullptr;
+                 VersionProviderFn verFn;
+                 {
+                   std::lock_guard<std::mutex> lock(registeredBuffersMutex());
+                   const auto& list = registeredBuffersList();
+                   for (int i = list.size() - 1; i >= 0; --i) {
+                     if (list.at(i).normalizedPath == normPath && list.at(i).engine != nullptr) {
+                       matchedEngine = list.at(i).engine;
+                       verFn = list.at(i).versionProvider;
+                       break;
+                     }
+                   }
+                 }
+                 if (matchedEngine != nullptr) {
+                   return OpenBufferTarget{
+                       .engine = matchedEngine,
+                       .documentVersion = verFn ? verFn() : defaultOpenDocumentVersion(normPath),
+                   };
+                 }
+                 return {nullptr, std::nullopt};
+               });
 }
 
 }  // namespace gridlock::core

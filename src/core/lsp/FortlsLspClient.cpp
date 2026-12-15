@@ -462,6 +462,7 @@ void FortlsLspClient::stopServerProcess() {
 void FortlsLspClient::shutdown() { stopServerProcess(); }
 
 void FortlsLspClient::sendJsonRpcMessage(const QJsonObject& payload) {
+  if (m_captureOutboundForTest) m_capturedOutboundForTest.append(payload);
   const QByteArray frame = encodeLspMessage(payload);
   if (!m_process || m_process->state() != QProcess::Running) return;
   if (!m_serverInitialized) {
@@ -560,6 +561,9 @@ QJsonObject FortlsLspClient::buildInitializeCapabilitiesJson() {
        }},
       {QStringLiteral("workspace"),
        QJsonObject{
+           {QStringLiteral("applyEdit"), true},
+           {QStringLiteral("executeCommand"),
+            QJsonObject{{QStringLiteral("dynamicRegistration"), false}}},
            {QStringLiteral("workspaceEdit"),
             QJsonObject{{QStringLiteral("documentChanges"), true},
                         {QStringLiteral("failureHandling"), QStringLiteral("abort")}}},
@@ -702,6 +706,7 @@ void FortlsLspClient::onProcessReadyRead() {
 
 void FortlsLspClient::handleIncomingMessage(const QJsonObject& msg) {
   const QString method = msg.value(QStringLiteral("method")).toString();
+  if (handleWorkspaceServerRequest(method, msg)) return;
   if (method == QLatin1String("workspace/inlayHint/refresh")) {
     if (msg.contains(QStringLiteral("id"))) {
       sendJsonRpcMessage(lsp_inlay_hint::buildRefreshAckResponseJson(msg.value(QStringLiteral("id"))));
@@ -755,7 +760,15 @@ void FortlsLspClient::handleIncomingMessage(const QJsonObject& msg) {
     if (!msg.contains(QStringLiteral("error"))) {
       actions = lsp_code_action::parseCodeActionsResult(msg.value(QStringLiteral("result")));
     }
-    if (actions.isEmpty()) {
+    if (!pending.onlyKinds.isEmpty()) {
+      actions.erase(std::remove_if(actions.begin(), actions.end(), [&](const LspCodeActionItem& it) {
+        for (const QString& ok : pending.onlyKinds) {
+          if (!ok.isEmpty() && (it.kind == ok || it.kind.startsWith(ok + QLatin1Char('.')))) return false;
+        }
+        return true;
+      }), actions.end());
+    }
+    if (actions.isEmpty() && (pending.onlyKinds.isEmpty() || pending.onlyKinds.contains(QStringLiteral("quickfix")))) {
       actions = lsp_code_action::synthesizeLocalQuickFixes(
           pending.filePath, pending.sourceText, pending.range, pending.diagnostics);
     }
@@ -799,6 +812,8 @@ void FortlsLspClient::handleIncomingMessage(const QJsonObject& msg) {
     }
     return;
   }
+
+  if (handleExecuteCommandResponse(id, msg)) return;
 
   m_completedResponses.insert(id, msg);
 }

@@ -135,7 +135,8 @@ class FortlsLspClient : public QObject {
                                   const QString& sourceText,
                                   const LspRange& range,
                                   const QVector<LspDiagnostic>& diagnostics = {},
-                                  const QPoint& globalPos = QPoint());
+                                  const QPoint& globalPos = QPoint(),
+                                  const QStringList& onlyKinds = {});
 
   /// @brief Resolves a deferred `CodeAction` via `codeAction/resolve`.
   LspCodeActionItem resolveCodeAction(
@@ -144,6 +145,15 @@ class FortlsLspClient : public QObject {
 
   /// @brief Dispatches an async `codeAction/resolve` request and emits `codeActionResolved`.
   int resolveCodeActionAsync(const LspCodeActionItem& item);
+
+  /// @brief Dispatches an async `workspace/executeCommand` request to `fortls`.
+  int executeCommandAsync(const QString& command, const QJsonArray& arguments = {});
+
+  /// @brief Enables or disables in-memory outbound JSON-RPC capture for offline protocol tests.
+  void setOutboundCaptureEnabledForTest(bool enabled);
+
+  /// @brief Drains and returns captured outbound JSON-RPC payloads.
+  [[nodiscard]] QVector<QJsonObject> takeCapturedOutboundMessagesForTest();
 
   /// @brief Dispatches an async `textDocument/inlayHint` request scoped to `visibleRange` with stale cancellation.
   quint64 requestInlayHintsAsync(const QString& filePath,
@@ -205,6 +215,12 @@ class FortlsLspClient : public QObject {
                         const QVector<gridlock::core::LspCodeActionItem>& actions,
                         const QPoint& globalPos);
   void codeActionResolved(int requestId, const gridlock::core::LspCodeActionItem& resolvedAction);
+  void commandExecuted(int requestId, const QString& command, bool success, const QString& errorMessage);
+  void workspaceEditApplied(const QString& label,
+                            const QStringList& modifiedFiles,
+                            const QStringList& modifiedDiskFiles,
+                            bool success,
+                            const QString& errorMessage);
   void inlayHintsReady(quint64 generation,
                        const QString& filePath,
                        const gridlock::core::LspRange& requestedRange,
@@ -224,6 +240,7 @@ class FortlsLspClient : public QObject {
     QString filePath;
     QString sourceText;
     QVector<LspDiagnostic> diagnostics;
+    QStringList onlyKinds;
     quint64 seq = 0;
     LspRange range{};
     QPoint globalPos;
@@ -246,6 +263,8 @@ class FortlsLspClient : public QObject {
   void flushPendingOutboundFrames();
   void onProcessReadyRead();
   void handleIncomingMessage(const QJsonObject& msg);
+  bool handleWorkspaceServerRequest(const QString& method, const QJsonObject& msg);
+  bool handleExecuteCommandResponse(int id, const QJsonObject& msg);
   QJsonObject waitForResponse(int requestId, std::chrono::milliseconds timeout = std::chrono::milliseconds(450));
 
   QPointer<QProcess> m_process;
@@ -255,6 +274,7 @@ class FortlsLspClient : public QObject {
   QString m_executableOverride;
   bool m_handshakeSent = false;
   bool m_serverInitialized = false;
+  bool m_captureOutboundForTest = false;
   int m_initializeRequestId = -1;
   int m_nextRequestId = 1;
   quint64 m_nextCompletionSeq = 1;
@@ -270,6 +290,8 @@ class FortlsLspClient : public QObject {
   QHash<int, PendingHover> m_pendingHovers;
   QHash<int, PendingCodeAction> m_pendingCodeActions;
   QHash<int, LspCodeActionItem> m_pendingCodeResolves;
+  QHash<int, QString> m_pendingExecuteCommands;
+  QVector<QJsonObject> m_capturedOutboundForTest;
   QHash<int, PendingInlayHint> m_pendingInlayHints;
   QHash<int, PendingSignatureHelp> m_pendingSignatureHelps;
   QHash<QString, int> m_activeInlayReqIdByFile;

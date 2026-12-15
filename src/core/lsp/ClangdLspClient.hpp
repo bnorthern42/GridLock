@@ -378,7 +378,8 @@ public:
                                     const QString& sourceText,
                                     const LspRange& range,
                                     const QVector<LspDiagnostic>& diagnostics = {},
-                                    const QPoint& globalPos = QPoint());
+                                    const QPoint& globalPos = QPoint(),
+                                    const QStringList& onlyKinds = {});
 
     /**
      * @brief Resolves a deferred `CodeAction` (`codeAction/resolve`) synchronously when `edit` was omitted.
@@ -391,6 +392,18 @@ public:
      * @brief Dispatches an asynchronous `codeAction/resolve` request and emits `codeActionResolved`.
      */
     int resolveCodeActionAsync(const LspCodeActionItem& item);
+
+    /**
+     * @brief Dispatches an asynchronous `workspace/executeCommand` request (e.g. `clangd.applyTweak`).
+     * @return JSON-RPC request ID (`> 0`), or `0` if the server is unavailable.
+     */
+    int executeCommandAsync(const QString& command, const QJsonArray& arguments = {});
+
+    /** @brief Enables or disables in-memory outbound JSON-RPC message capture for offline protocol tests. */
+    void setOutboundCaptureEnabledForTest(bool enabled);
+
+    /** @brief Drains and returns outbound JSON-RPC payloads captured while test capture mode was enabled. */
+    [[nodiscard]] QVector<QJsonObject> takeCapturedOutboundMessagesForTest();
 
     /**
      * @brief Dispatches an asynchronous `textDocument/inlayHint` request for @p visibleRange, cancelling
@@ -586,6 +599,20 @@ signals:
                             const gridlock::core::LspCodeActionItem& resolvedAction);
 
     /**
+     * @brief Emitted when a `workspace/executeCommand` request completes.
+     */
+    void commandExecuted(int requestId, const QString& command, bool success, const QString& errorMessage);
+
+    /**
+     * @brief Emitted after handling a server-to-client `workspace/applyEdit` request.
+     */
+    void workspaceEditApplied(const QString& label,
+                              const QStringList& modifiedFiles,
+                              const QStringList& modifiedDiskFiles,
+                              bool success,
+                              const QString& errorMessage);
+
+    /**
      * @brief Emitted when a non-stale `textDocument/inlayHint` response arrives for @p filePath.
      */
     void inlayHintsReady(quint64 generation,
@@ -661,6 +688,7 @@ private:
         QString filePath;
         QString sourceText;
         QVector<LspDiagnostic> diagnostics;
+        QStringList onlyKinds;
         quint64 seq = 0;
         LspRange range{};
         QPoint globalPos;
@@ -707,6 +735,8 @@ private:
     void updateSemanticTokensLegendFromCapabilities(const QJsonObject& serverCapabilities);
     bool handleSemanticTokenNotificationOrRequest(const QString& rpcMethod, const QJsonObject& obj);
     bool handleSemanticTokenResponse(int id, const QJsonObject& obj);
+    bool handleWorkspaceServerRequest(const QString& rpcMethod, const QJsonObject& obj);
+    bool handleExecuteCommandResponse(int id, const QJsonObject& obj);
 
     /**
      * @brief Records an unexpected process crash, applying exponential backoff or opening the circuit breaker.
@@ -773,6 +803,8 @@ private:
     QHash<int, PendingHover> m_pendingHovers;              ///< In-flight async hover requests keyed by JSON-RPC `id`.
     QHash<int, PendingCodeAction> m_pendingCodeActions;    ///< In-flight async codeAction requests keyed by JSON-RPC `id`.
     QHash<int, LspCodeActionItem> m_pendingCodeResolves;   ///< In-flight async codeAction/resolve requests keyed by `id`.
+    QHash<int, QString> m_pendingExecuteCommands;          ///< In-flight `workspace/executeCommand` requests keyed by `id`.
+    QVector<QJsonObject> m_capturedOutboundForTest;        ///< Captured outbound JSON-RPC payloads for unit tests.
     QHash<int, PendingInlayHint> m_pendingInlayHints;      ///< In-flight async inlayHint requests keyed by JSON-RPC `id`.
     QHash<int, PendingSignatureHelp> m_pendingSignatureHelps; ///< In-flight async signatureHelp requests keyed by `id`.
     QHash<int, PendingHierarchyPrepare> m_pendingHierarchyPrepares; ///< In-flight prepareCall/TypeHierarchy requests.
@@ -811,6 +843,7 @@ private:
     int m_restartCount = 0;                               ///< Cumulative explicit `restart()` invocation count.
     bool m_circuitOpen = false;                           ///< True when auto-restarts are halted after repeated crashes.
     bool m_restartScheduled = false;                      ///< True while `m_restartTimer` is armed.
+    bool m_captureOutboundForTest = false;                ///< True when outbound JSON-RPC payloads are recorded for tests.
 };
 
 }  // namespace gridlock::core

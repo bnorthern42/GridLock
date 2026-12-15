@@ -159,6 +159,20 @@ namespace lsp_code_action {
 [[nodiscard]] LspCodeActionItem mergeResolvedCodeAction(const LspCodeActionItem& baseItem,
                                                         const QJsonValue& resolvedResultVal);
 
+/// @brief Builds a JSON-RPC 2.0 `workspace/executeCommand` request (`clangd.applyTweak`, etc.).
+[[nodiscard]] QJsonObject buildExecuteCommandRequestJson(int requestId,
+                                                         const QString& command,
+                                                         const QJsonArray& arguments = {});
+
+/// @brief Parses `ApplyWorkspaceEditParams` from an incoming `workspace/applyEdit` server request.
+[[nodiscard]] LspWorkspaceEdit parseWorkspaceApplyEditParams(const QJsonObject& params,
+                                                             QString* outLabel = nullptr);
+
+/// @brief Builds the JSON-RPC 2.0 `ApplyWorkspaceEditResult` reply for an incoming `workspace/applyEdit` request.
+[[nodiscard]] QJsonObject buildApplyEditResponseJson(const QJsonValue& requestId,
+                                                     bool applied,
+                                                     const QString& failureReason = QString());
+
 /// @brief Synthesizes deterministic offline quick fixes (missing C/C++ `#include`, Fortran `implicit none`) when no external server is running.
 [[nodiscard]] QVector<LspCodeActionItem> synthesizeLocalQuickFixes(
     const QString& filePath,
@@ -193,6 +207,7 @@ class WorkspaceEditApplier {
   };
 
   using BufferResolverFn = std::function<OpenBufferTarget(const QString& canonicalOrAbsPath)>;
+  using VersionProviderFn = std::function<std::optional<int>()>;
 
   /**
    * @struct ApplyResult
@@ -209,6 +224,19 @@ class WorkspaceEditApplier {
   /// @brief Converts an LSP 0-based `(line, UTF-16 character)` position to a `BufferEngine` UTF-8 byte offset.
   [[nodiscard]] static size_t lspPositionToByteOffset(const editor::BufferEngine& engine,
                                                       LspPosition pos);
+
+  /// @brief Registers an open `BufferEngine` for `filePath` so server-initiated `workspace/applyEdit` mutates live buffers directly.
+  static void registerOpenBuffer(const QString& filePath,
+                                 editor::BufferEngine* engine,
+                                 VersionProviderFn versionProvider = {});
+
+  /// @brief Unregisters all open-buffer bindings pointing to `engine`.
+  static void unregisterOpenBuffer(const editor::BufferEngine* engine);
+
+  /// @brief Applies `workspaceEdit` using any `extraResolver` plus registered open `BufferEngine`s and disk fallback.
+  [[nodiscard]] static ApplyResult applyWithRegisteredBuffers(
+      const LspWorkspaceEdit& workspaceEdit,
+      const BufferResolverFn& extraResolver = {});
 
   /// @brief Applies `workspaceEdit` transactionally across open buffers resolved by `resolver` and disk files.
   [[nodiscard]] static ApplyResult apply(const LspWorkspaceEdit& workspaceEdit,

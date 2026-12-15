@@ -13,6 +13,7 @@
 #include <QMouseEvent>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QToolButton>
 #include <QtTest>
 
 #include "core/editor/AnchorStore.hpp"
@@ -24,6 +25,7 @@
 #include "ui/editor/EditorGutter.hpp"
 #include "ui/editor/EditorViewport.hpp"
 #include "ui/views/editor/LspCodeActionPopup.hpp"
+#include "ui/views/editor/LspDiagnosticHoverCard.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
 
 using namespace gridlock::core;
@@ -38,6 +40,8 @@ class TestLspCodeActions : public QObject {
   void testMultiFileWorkspaceEditUndoGroupingAndAnchorPreservation();
   void testWorkspaceEditVersionMismatchAbortsTransactionally();
   void testGutterLightbulbPopupAndAltEnterVimGa();
+  void testExecuteCommandAndServerWorkspaceApplyEditPipeline();
+  void testDiagnosticHoverCardRefactorButtonEndToEnd();
 };
 
 void TestLspCodeActions::testClientCapabilitiesAndRequestSerialization() {
@@ -54,6 +58,7 @@ void TestLspCodeActions::testClientCapabilitiesAndRequestSerialization() {
                                         .value(QStringLiteral("properties"))
                                         .toArray();
     QVERIFY(resolveProps.contains(QStringLiteral("edit")));
+    QVERIFY(resolveProps.contains(QStringLiteral("command")));
 
     const QJsonArray kinds = ca.value(QStringLiteral("codeActionLiteralSupport"))
                                  .toObject()
@@ -66,10 +71,10 @@ void TestLspCodeActions::testClientCapabilitiesAndRequestSerialization() {
     QVERIFY(kinds.contains(QStringLiteral("source")));
     QVERIFY(kinds.contains(QStringLiteral("source.organizeImports")));
 
-    const QJsonObject wsEdit = caps.value(QStringLiteral("workspace"))
-                                   .toObject()
-                                   .value(QStringLiteral("workspaceEdit"))
-                                   .toObject();
+    const QJsonObject ws = caps.value(QStringLiteral("workspace")).toObject();
+    QVERIFY(ws.value(QStringLiteral("applyEdit")).toBool());
+    QVERIFY(ws.contains(QStringLiteral("executeCommand")));
+    const QJsonObject wsEdit = ws.value(QStringLiteral("workspaceEdit")).toObject();
     QVERIFY(wsEdit.value(QStringLiteral("documentChanges")).toBool());
   }
 
@@ -517,6 +522,279 @@ void TestLspCodeActions::testGutterLightbulbPopupAndAltEnterVimGa() {
   view.undo();
   QCOMPARE(view.toPlainText(), demoSrc);
   QVERIFY(view.breakpoints().contains(4));
+}
+
+void TestLspCodeActions::testExecuteCommandAndServerWorkspaceApplyEditPipeline() {
+  auto& clangd = ClangdLspClient::instance();
+  struct CaptureGuard {
+    ClangdLspClient& client;
+    ~CaptureGuard() { client.setOutboundCaptureEnabledForTest(false); }
+  } guard{clangd};
+  clangd.setOutboundCaptureEnabledForTest(true);
+  (void)clangd.takeCapturedOutboundMessagesForTest();
+
+  QTemporaryDir tempDir;
+  QVERIFY(tempDir.isValid());
+  const QString cppPath = tempDir.filePath(QStringLiteral("refactor_tweak.cpp"));
+  const QString initialSrc = QStringLiteral(
+      "double computeEnergy(double m, double c) {\n"
+      "  auto total = m * c * c;\n"
+      "  return total;\n"
+      "}\n");
+  {
+    QFile f(cppPath);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(initialSrc.toUtf8());
+  }
+
+  gridlock::ui::SourceCodeView view;
+  view.resize(720, 300);
+  view.setCurrentFile(cppPath);
+  view.setSourceCode(initialSrc);
+  view.setBreakpoints({3});  // Breakpoint on `  return total;` (1-based line 3)
+
+  // 1. Parse a clangd Refactor CodeAction carrying `command: { command: "clangd.applyTweak", arguments: [...] }` and no inline `edit`.
+  const QByteArray tweakActionJson = R"json([
+    {
+      "title": "Expand auto type",
+      "kind": "refactor.rewrite",
+      "command": {
+        "title": "Expand auto type",
+        "command": "clangd.applyTweak",
+        "arguments": [
+          {
+            "file": "file:///tmp/refactor_tweak.cpp",
+            "selection": {"start": {"line": 1, "character": 2}, "end": {"line": 1, "character": 6}},
+            "tweakID": "ExpandAutoType"
+          }
+        ]
+      }
+    }
+  ])json";
+  const auto parsed = lsp_code_action::parseCodeActionsResult(
+      QJsonDocument::fromJson(tweakActionJson).array());
+  QCOMPARE(parsed.size(), 1);
+  QCOMPARE(parsed.first().category, LspCodeActionCategory::Refactor);
+  QVERIFY(!parsed.first().hasEdit);
+  QVERIFY(!parsed.first().needsResolve);
+  QCOMPARE(parsed.first().commandId, QStringLiteral("clangd.applyTweak"));
+  QCOMPARE(parsed.first().commandArguments.size(), 1);
+
+  // Applying the Refactor CodeAction must dispatch JSON-RPC `workspace/executeCommand` to clangd.
+  (void)clangd.takeCapturedOutboundMessagesForTest();
+  QVERIFY(view.applyCodeAction(parsed.first()));
+  const QVector<QJsonObject> outboundExec = clangd.takeCapturedOutboundMessagesForTest();
+  QJsonObject execMsg;
+  for (const QJsonObject& m : outboundExec) {
+    if (m.value(QStringLiteral("method")).toString() == QStringLiteral("workspace/executeCommand")) {
+      execMsg = m;
+      break;
+    }
+  }
+  QVERIFY(!execMsg.isEmpty());
+  const QJsonObject execParams = execMsg.value(QStringLiteral("params")).toObject();
+  QCOMPARE(execParams.value(QStringLiteral("command")).toString(),
+           QStringLiteral("clangd.applyTweak"));
+  QCOMPARE(execParams.value(QStringLiteral("arguments")).toArray().size(), 1);
+  const int execReqId = execMsg.value(QStringLiteral("id")).toInt(-1);
+  QVERIFY(execReqId > 0);
+
+  // 2. Simulate clangd sending server-to-client `workspace/applyEdit` request (`id: 77`) followed by `executeCommand` response.
+  const QString fileUri = lsp_code_action::toFileUri(cppPath);
+  const QJsonObject serverApplyEditReq{
+      {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+      {QStringLiteral("id"), 77},
+      {QStringLiteral("method"), QStringLiteral("workspace/applyEdit")},
+      {QStringLiteral("params"),
+       QJsonObject{
+           {QStringLiteral("label"), QStringLiteral("Expand auto type")},
+           {QStringLiteral("edit"),
+            QJsonObject{
+                {QStringLiteral("changes"),
+                 QJsonObject{
+                     {fileUri,
+                      QJsonArray{
+                          QJsonObject{
+                              {QStringLiteral("range"), LspRange{{0, 0}, {0, 0}}.toJson()},
+                              {QStringLiteral("newText"),
+                               QStringLiteral("// Refactored by clangd\n")},
+                          },
+                          QJsonObject{
+                              {QStringLiteral("range"), LspRange{{1, 2}, {1, 6}}.toJson()},
+                              {QStringLiteral("newText"), QStringLiteral("double")},
+                          },
+                      }},
+                 }},
+            }},
+       }},
+  };
+
+  QSignalSpy editAppliedSpy(&clangd, &ClangdLspClient::workspaceEditApplied);
+  QSignalSpy cmdExecSpy(&clangd, &ClangdLspClient::commandExecuted);
+
+  clangd.processRawOutput(ClangdLspClient::encodeLspMessage(serverApplyEditReq));
+  clangd.processRawOutput(ClangdLspClient::encodeLspMessage(QJsonObject{
+      {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+      {QStringLiteral("id"), execReqId},
+      {QStringLiteral("result"), QJsonValue::Null},
+  }));
+
+  QCOMPARE(editAppliedSpy.count(), 1);
+  QCOMPARE(cmdExecSpy.count(), 1);
+  QVERIFY(cmdExecSpy.first().at(2).toBool());
+
+  // Verify JSON-RPC `{ "id": 77, "result": { "applied": true } }` reply was sent back to clangd!
+  const QVector<QJsonObject> applyReplies = clangd.takeCapturedOutboundMessagesForTest();
+  QJsonObject applyReplyMsg;
+  for (const QJsonObject& m : applyReplies) {
+    if (m.value(QStringLiteral("id")).toInt(-1) == 77 && !m.contains(QStringLiteral("method"))) {
+      applyReplyMsg = m;
+      break;
+    }
+  }
+  QVERIFY(!applyReplyMsg.isEmpty());
+  QVERIFY(applyReplyMsg
+              .value(QStringLiteral("result"))
+              .toObject()
+              .value(QStringLiteral("applied"))
+              .toBool());
+
+  // Verify live SourceCodeView buffer updated in ONE undo transaction and AnchorStore shifted breakpoint 3 -> 4!
+  const QString expectedRefactored = QStringLiteral(
+      "// Refactored by clangd\n"
+      "double computeEnergy(double m, double c) {\n"
+      "  double total = m * c * c;\n"
+      "  return total;\n"
+      "}\n");
+  QCOMPARE(view.toPlainText(), expectedRefactored);
+  QVERIFY(view.breakpoints().contains(4));
+  QVERIFY(!view.breakpoints().contains(3));
+
+  view.undo();
+  QCOMPARE(view.toPlainText(), initialSrc);
+  QVERIFY(view.breakpoints().contains(3));
+}
+
+void TestLspCodeActions::testDiagnosticHoverCardRefactorButtonEndToEnd() {
+  auto& clangd = ClangdLspClient::instance();
+  struct CaptureGuard {
+    ClangdLspClient& client;
+    ~CaptureGuard() { client.setOutboundCaptureEnabledForTest(false); }
+  } guard{clangd};
+  clangd.setOutboundCaptureEnabledForTest(true);
+  (void)clangd.takeCapturedOutboundMessagesForTest();
+
+  QTemporaryDir tempDir;
+  QVERIFY(tempDir.isValid());
+  const QString cppPath = tempDir.filePath(QStringLiteral("hover_refactor.cpp"));
+  const QString src = QStringLiteral(
+      "int compute(int x) {\n"
+      "  auto y = x * 2;\n"
+      "  return y;\n"
+      "}\n");
+  {
+    QFile f(cppPath);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(src.toUtf8());
+  }
+
+  gridlock::ui::SourceCodeView view;
+  view.resize(760, 320);
+  view.setCurrentFile(cppPath);
+  view.setSourceCode(src);
+  view.setDiagnostics({LspDiagnostic{
+      2, 2, 6, 2, QStringLiteral("use explicit type instead of 'auto' [hicpp-vararg]")}});
+
+  // Show diagnostic hover card on line 2 (`  auto y = x * 2;`).
+  view.showDiagnosticHoverCardAtLine(2, QPoint(200, 200));
+  gridlock::ui::LspDiagnosticHoverCard* card = view.diagnosticHoverCard();
+  QVERIFY(card != nullptr);
+  QVERIFY(card->isVisible());
+  QVERIFY(card->refactorButton() != nullptr);
+
+  QSignalSpy cardRefactorSpy(card, &gridlock::ui::LspDiagnosticHoverCard::refactorRequested);
+  (void)clangd.takeCapturedOutboundMessagesForTest();
+
+  // Click the diagnostic hover card's Refactor button!
+  QTest::mouseClick(card->refactorButton(), Qt::LeftButton);
+  QCOMPARE(cardRefactorSpy.count(), 1);
+  QCOMPARE(cardRefactorSpy.first().at(1).toInt(), 2);
+  QCoreApplication::processEvents();
+  QVERIFY(!card->isVisible());
+
+  // Verify `textDocument/codeAction` was dispatched with `context.only = ["refactor", ...]` and overlapping diagnostic.
+  const QVector<QJsonObject> codeActionOutbound = clangd.takeCapturedOutboundMessagesForTest();
+  QCOMPARE(codeActionOutbound.size(), 1);
+  QCOMPARE(codeActionOutbound.first().value(QStringLiteral("method")).toString(),
+           QStringLiteral("textDocument/codeAction"));
+  const int caReqId = codeActionOutbound.first().value(QStringLiteral("id")).toInt(-1);
+  QVERIFY(caReqId > 0);
+  const QJsonObject caContext = codeActionOutbound.first()
+                                    .value(QStringLiteral("params"))
+                                    .toObject()
+                                    .value(QStringLiteral("context"))
+                                    .toObject();
+  const QJsonArray onlyArr = caContext.value(QStringLiteral("only")).toArray();
+  QVERIFY(onlyArr.contains(QStringLiteral("refactor")));
+  QCOMPARE(caContext.value(QStringLiteral("diagnostics")).toArray().size(), 1);
+
+  // Feed clangd response containing two Refactor actions; popup must open filtered to Refactor.
+  const QJsonObject caResp{
+      {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+      {QStringLiteral("id"), caReqId},
+      {QStringLiteral("result"),
+       QJsonArray{
+           QJsonObject{
+               {QStringLiteral("title"), QStringLiteral("Expand auto type")},
+               {QStringLiteral("kind"), QStringLiteral("refactor.rewrite")},
+               {QStringLiteral("command"),
+                QJsonObject{
+                    {QStringLiteral("title"), QStringLiteral("Expand auto type")},
+                    {QStringLiteral("command"), QStringLiteral("clangd.applyTweak")},
+                    {QStringLiteral("arguments"),
+                     QJsonArray{QJsonObject{{QStringLiteral("tweakID"),
+                                             QStringLiteral("ExpandAutoType")}}}},
+                }},
+           },
+           QJsonObject{
+               {QStringLiteral("title"), QStringLiteral("Extract subexpression 'x * 2'")},
+               {QStringLiteral("kind"), QStringLiteral("refactor.extract")},
+               {QStringLiteral("command"),
+                QJsonObject{
+                    {QStringLiteral("title"), QStringLiteral("Extract variable")},
+                    {QStringLiteral("command"), QStringLiteral("clangd.applyTweak")},
+                    {QStringLiteral("arguments"),
+                     QJsonArray{QJsonObject{{QStringLiteral("tweakID"),
+                                             QStringLiteral("ExtractVariable")}}}},
+                }},
+           },
+       }},
+  };
+  clangd.processRawOutput(ClangdLspClient::encodeLspMessage(caResp));
+  QVERIFY(view.codeActionPopup() != nullptr);
+  QCOMPARE(view.codeActionPopup()->actions().size(), 2);
+  QVERIFY(view.codeActionPopup()->categoryFilter() == LspCodeActionCategory::Refactor);
+
+  // Trigger the selected Refactor action from the popup -> must send `workspace/executeCommand`.
+  QVERIFY(view.codeActionPopup()->triggerCurrent());
+  const QVector<QJsonObject> execOutbound = clangd.takeCapturedOutboundMessagesForTest();
+  QCOMPARE(execOutbound.size(), 1);
+  QCOMPARE(execOutbound.first().value(QStringLiteral("method")).toString(),
+           QStringLiteral("workspace/executeCommand"));
+
+  // Finally verify clear status-bar message emission when clangd returns zero refactorings.
+  QSignalSpy statusSpy(&view, &gridlock::ui::SourceCodeView::timepointStatusMessage);
+  QVERIFY(view.triggerRefactorAtCursor());
+  const QVector<QJsonObject> emptyReq = clangd.takeCapturedOutboundMessagesForTest();
+  QCOMPARE(emptyReq.size(), 1);
+  const int emptyReqId = emptyReq.first().value(QStringLiteral("id")).toInt(-1);
+  clangd.processRawOutput(ClangdLspClient::encodeLspMessage(QJsonObject{
+      {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+      {QStringLiteral("id"), emptyReqId},
+      {QStringLiteral("result"), QJsonArray{}},
+  }));
+  QCOMPARE(statusSpy.count(), 1);
+  QVERIFY(statusSpy.first().at(0).toString().contains(QStringLiteral("No refactorings available")));
 }
 
 QTEST_MAIN(TestLspCodeActions)

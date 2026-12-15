@@ -13,6 +13,7 @@
 #include "../../../core/plugins/PluginHostBridge.hpp"
 #include "../../EditorTabManager.hpp"
 #include "LspCodeActionPopup.hpp"
+#include "LspDiagnosticHoverCard.hpp"
 #include "LspSignaturePopup.hpp"
 
 #include <QDir>
@@ -46,6 +47,15 @@ namespace {
   return (ver > 0) ? std::optional<int>(ver) : std::nullopt;
 }
 
+[[nodiscard]] QStringList refactorOnlyKinds() {
+  return {
+      QStringLiteral("refactor"),
+      QStringLiteral("refactor.extract"),
+      QStringLiteral("refactor.inline"),
+      QStringLiteral("refactor.rewrite"),
+  };
+}
+
 }  // namespace
 
 void SourceCodeView::ensureCodeActionPopup() {
@@ -53,6 +63,64 @@ void SourceCodeView::ensureCodeActionPopup() {
   m_codeActionPopup = new LspCodeActionPopup(this);
   connect(m_codeActionPopup, &LspCodeActionPopup::actionTriggered, this,
           [this](const core::LspCodeActionItem& item) { (void)applyCodeAction(item); });
+  connect(m_codeActionPopup, &LspCodeActionPopup::refactorQueryRequested, this,
+          [this](const QPoint&) { (void)triggerRefactorAtCursor(); });
+}
+
+void SourceCodeView::ensureDiagnosticHoverCard() {
+  if (m_diagnosticHoverCard) return;
+  m_diagnosticHoverCard = new LspDiagnosticHoverCard(this);
+  connect(m_diagnosticHoverCard, &LspDiagnosticHoverCard::quickFixRequested, this,
+          [this](const QString&, int lineOneBased, const core::LspRange&,
+                 const QVector<core::LspDiagnostic>&, const QPoint& anchorPos) {
+            (void)triggerCodeActionsAtLine(lineOneBased, anchorPos);
+          });
+  connect(m_diagnosticHoverCard, &LspDiagnosticHoverCard::refactorRequested, this,
+          [this](const QString&, int, const core::LspRange& range,
+                 const QVector<core::LspDiagnostic>& diags, const QPoint& anchorPos) {
+            (void)triggerRefactorAtRange(range, diags, anchorPos);
+          });
+}
+
+void SourceCodeView::showDiagnosticHoverCardAtLine(int lineOneBased, const QPoint& globalPos) {
+  if (m_largeFileMode || lineOneBased <= 0 || lineOneBased > blockCount()) {
+    dismissDiagnosticHoverCard();
+    return;
+  }
+  QVector<core::LspDiagnostic> lineDiags;
+  int minCol = -1;
+  int maxCol = 0;
+  for (const auto& d : diagnostics()) {
+    if (d.line == lineOneBased && !d.message.trimmed().isEmpty()) {
+      lineDiags.append(d);
+      const int sc = (std::max)(0, d.column);
+      const int ec = (std::max)(sc, d.endColumn);
+      minCol = (minCol < 0) ? sc : (std::min)(minCol, sc);
+      maxCol = (std::max)(maxCol, ec);
+    }
+  }
+  if (lineDiags.isEmpty()) {
+    dismissDiagnosticHoverCard();
+    return;
+  }
+
+  const int zeroLine = lineOneBased - 1;
+  const int lineLen = static_cast<int>(lineText(lineOneBased).size());
+  const int startCol = (minCol >= 0) ? (std::min)(minCol, lineLen) : 0;
+  const int endCol = (maxCol > startCol) ? (std::min)(maxCol, lineLen) : lineLen;
+  const core::LspRange range{{zeroLine, startCol}, {zeroLine, endCol}};
+  const QPoint anchorGlobal =
+      globalPos.isNull() ? mapToGlobal(lineCursorRect(lineOneBased).bottomLeft() + QPoint(0, 4))
+                         : globalPos;
+  ensureDiagnosticHoverCard();
+  m_diagnosticHoverCard->showForDiagnostics(m_currentFilePath, lineOneBased, range, lineDiags,
+                                            anchorGlobal);
+}
+
+void SourceCodeView::dismissDiagnosticHoverCard() {
+  if (m_diagnosticHoverCard && m_diagnosticHoverCard->isVisible()) {
+    m_diagnosticHoverCard->hide();
+  }
 }
 
 bool SourceCodeView::hasCodeActionLightbulbAtLine(int lineOneBased, bool* isPreferredOut) const {
@@ -129,6 +197,7 @@ bool SourceCodeView::triggerCodeActionsAtCursor() {
   const QString src = toPlainText();
   const auto diags = diagnostics();
 
+  m_latestCodeActionIsRefactorOnly = false;
   if (core::FortlsLspClient::isFortranFile(path)) {
     m_latestCodeActionSeq = core::FortlsLspClient::instance().requestCodeActionsAsync(
         path, src, range, diags, anchorGlobal);
@@ -152,6 +221,7 @@ bool SourceCodeView::triggerCodeActionsAtLine(int lineOneBased, const QPoint& gl
   const QString src = toPlainText();
   const auto diags = diagnostics();
 
+  m_latestCodeActionIsRefactorOnly = false;
   if (core::FortlsLspClient::isFortranFile(path)) {
     m_latestCodeActionSeq = core::FortlsLspClient::instance().requestCodeActionsAsync(
         path, src, range, diags, anchorGlobal);
@@ -162,10 +232,104 @@ bool SourceCodeView::triggerCodeActionsAtLine(int lineOneBased, const QPoint& gl
   return m_latestCodeActionSeq != 0;
 }
 
+bool SourceCodeView::triggerRefactorAtCursor() {
+  if (m_largeFileMode) return false;
+  const auto& sels =
+      m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
+  const auto primary = sels.primary();
+  const auto startPt = m_engine.offset_to_point(primary.start_byte());
+  const auto endPt = m_engine.offset_to_point(primary.end_byte());
+
+  auto byteColToUtf16 = [this](size_t zeroLine, size_t byteCol) -> int {
+    if (byteCol == 0 || zeroLine >= m_engine.line_count()) return 0;
+    const std::string sub = m_engine.slice(m_engine.line_range(zeroLine).start_byte, byteCol);
+    return static_cast<int>(
+        QString::fromUtf8(sub.data(), static_cast<qsizetype>(sub.size())).size());
+  };
+
+  const core::LspRange range{
+      {static_cast<int>(startPt.line), byteColToUtf16(startPt.line, startPt.column)},
+      {static_cast<int>(endPt.line), byteColToUtf16(endPt.line, endPt.column)},
+  };
+  const QPoint anchorGlobal = mapToGlobal(cursorRect().bottomLeft() + QPoint(0, 4));
+  return triggerRefactorAtRange(range, diagnostics(), anchorGlobal);
+}
+
+bool SourceCodeView::triggerRefactorAtRange(const core::LspRange& range,
+                                            const QVector<core::utils::LspDiagnostic>& diags,
+                                            const QPoint& globalPos) {
+  if (m_largeFileMode) return false;
+  const QPoint anchorGlobal =
+      globalPos.isNull() ? mapToGlobal(cursorRect().bottomLeft() + QPoint(0, 4)) : globalPos;
+  const QString path = m_currentFilePath.isEmpty()
+                           ? QDir(QDir::currentPath()).filePath(QStringLiteral("__inline_buffer.cpp"))
+                           : m_currentFilePath;
+  const QString src = toPlainText();
+  const auto effectiveDiags = !diags.isEmpty() ? diags : diagnostics();
+
+  m_latestCodeActionIsRefactorOnly = true;
+  if (core::FortlsLspClient::isFortranFile(path)) {
+    m_latestCodeActionSeq = core::FortlsLspClient::instance().requestCodeActionsAsync(
+        path, src, range, effectiveDiags, anchorGlobal, refactorOnlyKinds());
+  } else {
+    m_latestCodeActionSeq = core::ClangdLspClient::instance().requestCodeActionsAsync(
+        path, src, range, effectiveDiags, anchorGlobal, refactorOnlyKinds());
+  }
+  return m_latestCodeActionSeq != 0;
+}
+
+void SourceCodeView::handleCodeActionsReady(quint64 seq,
+                                            const QString& filePath,
+                                            const QVector<core::LspCodeActionItem>& actions,
+                                            const QPoint& globalPos) {
+  if (seq == 0 || seq != m_latestCodeActionSeq) return;
+  if (!m_currentFilePath.isEmpty() &&
+      core::lsp_code_action::normalizeUriOrPath(m_currentFilePath) !=
+          core::lsp_code_action::normalizeUriOrPath(filePath)) {
+    return;
+  }
+
+  if (m_latestCodeActionIsRefactorOnly) {
+    QVector<core::LspCodeActionItem> refactors;
+    refactors.reserve(actions.size());
+    for (const auto& a : actions) {
+      if (a.category == core::LspCodeActionCategory::Refactor ||
+          a.kind.startsWith(QStringLiteral("refactor"))) {
+        refactors.append(a);
+      }
+    }
+    if (refactors.isEmpty()) {
+      const bool isFortran = core::FortlsLspClient::isFortranFile(filePath);
+      const bool serverActive = isFortran ? core::FortlsLspClient::instance().isRunning()
+                                          : core::ClangdLspClient::instance().isRunning();
+      emit timepointStatusMessage(
+          serverActive ? tr("No refactorings available for the selected range.")
+                       : tr("No refactorings available: clangd/fortls language server is offline."));
+      return;
+    }
+    if (refactors.size() == 1 && refactors.first().isPreferred) {
+      (void)applyCodeAction(refactors.first());
+      return;
+    }
+    ensureCodeActionPopup();
+    m_codeActionPopup->setActions(refactors, core::LspCodeActionCategory::Refactor);
+    m_codeActionPopup->popupAt(globalPos);
+    return;
+  }
+
+  if (actions.isEmpty()) {
+    emit timepointStatusMessage(tr("No code actions or quick fixes available at this location."));
+    return;
+  }
+  ensureCodeActionPopup();
+  m_codeActionPopup->setActions(actions, std::nullopt);
+  m_codeActionPopup->popupAt(globalPos);
+}
+
 bool SourceCodeView::applyCodeAction(const core::LspCodeActionItem& action) {
   if (m_readOnly) return false;
 
-  if (action.needsResolve && !action.hasEdit) {
+  if (action.needsResolve && !action.hasEdit && action.commandId.isEmpty()) {
     if (core::FortlsLspClient::isFortranFile(m_currentFilePath)) {
       m_pendingCodeResolveReqId = core::FortlsLspClient::instance().resolveCodeActionAsync(action);
     } else {
@@ -179,7 +343,7 @@ bool SourceCodeView::applyCodeAction(const core::LspCodeActionItem& action) {
     EditorTabManager* etm = findOwningTabManager(this);
     const QString selfNorm = core::lsp_code_action::normalizeUriOrPath(m_currentFilePath);
 
-    const auto applyRes = core::WorkspaceEditApplier::apply(
+    const auto applyRes = core::WorkspaceEditApplier::applyWithRegisteredBuffers(
         action.edit,
         [this, etm, &selfNorm](const QString& targetNormPath)
             -> core::WorkspaceEditApplier::OpenBufferTarget {
@@ -194,7 +358,12 @@ bool SourceCodeView::applyCodeAction(const core::LspCodeActionItem& action) {
           return {nullptr, std::nullopt};
         });
 
-    if (!applyRes.success) return false;
+    if (!applyRes.success) {
+      if (!applyRes.errorMessage.isEmpty()) {
+        emit timepointStatusMessage(tr("Code action failed: %1").arg(applyRes.errorMessage));
+      }
+      return false;
+    }
     appliedAny = (applyRes.appliedEditCount > 0 || action.edit.isEmpty());
     if (etm != nullptr && !applyRes.modifiedDiskFiles.isEmpty()) {
       etm->syncFilesFromDisk(applyRes.modifiedDiskFiles);
@@ -202,13 +371,53 @@ bool SourceCodeView::applyCodeAction(const core::LspCodeActionItem& action) {
     syncLspDocument();
   }
 
-  if (!action.commandId.isEmpty() && m_pluginBridge != nullptr &&
-      m_pluginBridge->commandRegistry() != nullptr) {
-    if (m_pluginBridge->commandRegistry()->executeCommand(action.commandId)) {
+  if (!action.commandId.isEmpty()) {
+    bool handledByPlugin = false;
+    if (m_pluginBridge != nullptr && m_pluginBridge->commandRegistry() != nullptr) {
+      handledByPlugin = m_pluginBridge->commandRegistry()->executeCommand(action.commandId);
+    }
+    if (handledByPlugin) {
       appliedAny = true;
+    } else {
+      const QString targetPath = m_currentFilePath;
+      const int execReqId = core::FortlsLspClient::isFortranFile(targetPath)
+                                ? core::FortlsLspClient::instance().executeCommandAsync(
+                                      action.commandId, action.commandArguments)
+                                : core::ClangdLspClient::instance().executeCommandAsync(
+                                      action.commandId, action.commandArguments);
+      if (execReqId > 0) {
+        appliedAny = true;
+      } else if (!appliedAny) {
+        emit timepointStatusMessage(
+            tr("Cannot execute refactor '%1': clangd/fortls language server is offline.")
+                .arg(action.title));
+      }
     }
   }
   return appliedAny;
+}
+
+void SourceCodeView::handleServerWorkspaceEditApplied(const QStringList& modifiedFiles,
+                                                      const QStringList& modifiedDiskFiles,
+                                                      bool success,
+                                                      const QString& errorMessage) {
+  if (!success) {
+    if (!errorMessage.isEmpty()) {
+      emit timepointStatusMessage(tr("Workspace edit failed: %1").arg(errorMessage));
+    }
+    return;
+  }
+  if (EditorTabManager* etm = findOwningTabManager(this);
+      etm != nullptr && !modifiedDiskFiles.isEmpty()) {
+    etm->syncFilesFromDisk(modifiedDiskFiles);
+  }
+  if (!m_currentFilePath.isEmpty()) {
+    const QString selfNorm = core::lsp_code_action::normalizeUriOrPath(m_currentFilePath);
+    if (modifiedFiles.contains(selfNorm)) {
+      syncLspDocument();
+      if (m_editorViewport) m_editorViewport->viewport()->update();
+    }
+  }
 }
 
 namespace {

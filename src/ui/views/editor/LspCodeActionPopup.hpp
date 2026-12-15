@@ -10,12 +10,15 @@
 #include <QPoint>
 #include <QVector>
 
+#include <optional>
+
 #include "../../../core/lsp/WorkspaceEditApplier.hpp"
 
 class QKeyEvent;
 class QLabel;
 class QListWidget;
 class QListWidgetItem;
+class QToolButton;
 
 namespace gridlock::ui {
 
@@ -31,7 +34,19 @@ class LspCodeActionPopup : public QFrame {
   ~LspCodeActionPopup() override = default;
 
   /// @brief Populates grouped `Quick Fix`, `Refactor`, and `Source Action` entries and selects the first preferred item.
-  void setActions(const QVector<core::LspCodeActionItem>& actions);
+  void setActions(const QVector<core::LspCodeActionItem>& actions,
+                  std::optional<core::LspCodeActionCategory> initialFilter = std::nullopt);
+
+  /// @brief Filters visible popup rows to `filter` (`std::nullopt` shows all categories).
+  void setCategoryFilter(std::optional<core::LspCodeActionCategory> filter);
+
+  [[nodiscard]] std::optional<core::LspCodeActionCategory> categoryFilter() const noexcept {
+    return m_categoryFilter;
+  }
+
+  [[nodiscard]] QToolButton* allFilterButton() const noexcept { return m_filterAllBtn; }
+  [[nodiscard]] QToolButton* quickFixFilterButton() const noexcept { return m_filterQuickFixBtn; }
+  [[nodiscard]] QToolButton* refactorFilterButton() const noexcept { return m_filterRefactorBtn; }
 
   /// @brief Returns the currently populated selectable actions.
   [[nodiscard]] const QVector<core::LspCodeActionItem>& actions() const noexcept {
@@ -61,18 +76,25 @@ class LspCodeActionPopup : public QFrame {
 
  signals:
   void actionTriggered(const gridlock::core::LspCodeActionItem& action);
+  void refactorQueryRequested(const QPoint& anchorGlobalPos);
 
  protected:
   void keyPressEvent(QKeyEvent* event) override;
   bool eventFilter(QObject* watched, QEvent* event) override;
 
  private:
+  void rebuildListRows();
+  void syncFilterButtonChecks();
   void moveSelectableRow(int delta);
   void updatePreviewFooter();
 
   QVector<core::LspCodeActionItem> m_actions;
   QListWidget* m_listWidget = nullptr;
   QLabel* m_previewLabel = nullptr;
+  QToolButton* m_filterAllBtn = nullptr;
+  QToolButton* m_filterQuickFixBtn = nullptr;
+  QToolButton* m_filterRefactorBtn = nullptr;
+  std::optional<core::LspCodeActionCategory> m_categoryFilter{};
 };
 
 }  // namespace gridlock::ui

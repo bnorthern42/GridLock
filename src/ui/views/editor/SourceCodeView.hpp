@@ -63,6 +63,7 @@ namespace gridlock::ui {
 class InlineFindBar;
 class LspCodeActionPopup;
 class LspCompletionPopup;
+class LspDiagnosticHoverCard;
 class LspSignaturePopup;
 class VimExCommandBar;
 
@@ -499,12 +500,24 @@ public:
     bool triggerCodeActionsAtCursor();
     /// @brief Requests and opens the LSP Quick Fix / Code Action popup for 1-based `lineOneBased` near `globalPos`.
     bool triggerCodeActionsAtLine(int lineOneBased, const QPoint& globalPos = QPoint());
-    /// @brief Applies `action` (resolving deferred `edit` via `codeAction/resolve` when required).
+    /// @brief Requests LSP `refactor.*` code actions at the primary cursor/selection (`Ctrl+Shift+R`).
+    bool triggerRefactorAtCursor();
+    /// @brief Requests LSP `refactor.*` code actions for `range` and `diagnostics` near `globalPos`.
+    bool triggerRefactorAtRange(const core::LspRange& range,
+                                const QVector<core::utils::LspDiagnostic>& diagnostics = {},
+                                const QPoint& globalPos = QPoint());
+    /// @brief Shows the interactive diagnostic hover card (`Quick Fix...` / `Refactor...`) for `lineOneBased`.
+    void showDiagnosticHoverCardAtLine(int lineOneBased, const QPoint& globalPos = QPoint());
+    /// @brief Hides the diagnostic hover card if currently visible.
+    void dismissDiagnosticHoverCard();
+    /// @brief Applies `action` (direct `WorkspaceEdit`, deferred `codeAction/resolve`, or `workspace/executeCommand`).
     bool applyCodeAction(const core::LspCodeActionItem& action);
     /// @brief Returns true if 1-based `lineOneBased` currently displays a quick-fix lightbulb in the gutter.
     [[nodiscard]] bool hasCodeActionLightbulbAtLine(int lineOneBased, bool* isPreferredOut = nullptr) const;
     /// @brief Returns the active `LspCodeActionPopup` instance (or `nullptr` before first invocation).
     [[nodiscard]] LspCodeActionPopup* codeActionPopup() const noexcept { return m_codeActionPopup; }
+    /// @brief Returns the active `LspDiagnosticHoverCard` instance (or `nullptr` before first invocation).
+    [[nodiscard]] LspDiagnosticHoverCard* diagnosticHoverCard() const noexcept { return m_diagnosticHoverCard; }
     /// @brief Converts and applies LSP `InlayHint` annotations directly onto `EditorViewport` without altering `BufferEngine`.
     void setInlayHints(const QVector<core::LspInlayHint>& hints);
     /// @brief Applies decoded LSP semantic tokens onto `EditorViewport` (full document or scoped range).
@@ -733,7 +746,16 @@ private:
 
     void ensureCompletionPopup();
     void ensureCodeActionPopup();
+    void ensureDiagnosticHoverCard();
     void ensureSignaturePopup();
+    void handleCodeActionsReady(quint64 seq,
+                                const QString& filePath,
+                                const QVector<core::LspCodeActionItem>& actions,
+                                const QPoint& globalPos);
+    void handleServerWorkspaceEditApplied(const QStringList& modifiedFiles,
+                                          const QStringList& modifiedDiskFiles,
+                                          bool success,
+                                          const QString& errorMessage);
     void handlePostKeySignatureHelp(const QString& typedText);
     void updateSignaturePopupForCursorMove();
     void positionAndShowSignaturePopup(const core::LspSignatureHelp& help);
@@ -781,6 +803,7 @@ private:
 
     LspCompletionPopup* m_completionPopup = nullptr;
     LspCodeActionPopup* m_codeActionPopup = nullptr;
+    LspDiagnosticHoverCard* m_diagnosticHoverCard = nullptr;
     LspSignaturePopup* m_signaturePopup = nullptr;
     InlineFindBar* m_findBar = nullptr;
     VimExCommandBar* m_exCommandBar = nullptr;
@@ -810,6 +833,7 @@ private:
     quint64 m_latestSignatureHelpGen = 0;
     quint64 m_latestSemanticTokensGen = 0;
     int m_pendingCodeResolveReqId = 0;
+    bool m_latestCodeActionIsRefactorOnly = false;
     bool m_hasServerInactiveRegions = false;
     core::CallSiteContext m_activeCallSite{};
     std::atomic<quint64> m_gitDiffSeq{0};

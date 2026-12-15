@@ -463,6 +463,7 @@ void ClangdLspClient::flushPendingOutbound() {
  * @param payload JSON-RPC 2.0 request or notification object.
  */
 void ClangdLspClient::sendJsonRpc(const QJsonObject& payload) {
+    if (m_captureOutboundForTest) m_capturedOutboundForTest.append(payload);
     if (!m_process) return;
     const QByteArray frame = encodeLspMessage(payload);
     if (m_process->state() == QProcess::Starting) {
@@ -502,7 +503,8 @@ void ClangdLspClient::processRawOutput(const QByteArray& data) {
 
         // Dispatch asynchronous `textDocument/publishDiagnostics` notifications to UI listeners.
         const QString rpcMethod = obj.value(QStringLiteral("method")).toString();
-        if (handleSemanticTokenNotificationOrRequest(rpcMethod, obj)) {
+        if (handleSemanticTokenNotificationOrRequest(rpcMethod, obj) ||
+            handleWorkspaceServerRequest(rpcMethod, obj)) {
             continue;
         }
         if (rpcMethod == QStringLiteral("workspace/inlayHint/refresh")) {
@@ -579,7 +581,15 @@ void ClangdLspClient::processRawOutput(const QByteArray& data) {
                 if (!obj.contains(QStringLiteral("error"))) {
                     actions = lsp_code_action::parseCodeActionsResult(obj.value(QStringLiteral("result")));
                 }
-                if (actions.isEmpty()) {
+                if (!pending.onlyKinds.isEmpty()) {
+                    actions.erase(std::remove_if(actions.begin(), actions.end(), [&](const LspCodeActionItem& it) {
+                        for (const QString& ok : pending.onlyKinds) {
+                            if (!ok.isEmpty() && (it.kind == ok || it.kind.startsWith(ok + QLatin1Char('.')))) return false;
+                        }
+                        return true;
+                    }), actions.end());
+                }
+                if (actions.isEmpty() && (pending.onlyKinds.isEmpty() || pending.onlyKinds.contains(QStringLiteral("quickfix")))) {
                     actions = lsp_code_action::synthesizeLocalQuickFixes(
                         pending.filePath, pending.sourceText, pending.range, pending.diagnostics);
                 }
@@ -666,7 +676,7 @@ void ClangdLspClient::processRawOutput(const QByteArray& data) {
                 }
                 continue;
             }
-            if (handleSemanticTokenResponse(id, obj)) {
+            if (handleSemanticTokenResponse(id, obj) || handleExecuteCommandResponse(id, obj)) {
                 continue;
             }
 

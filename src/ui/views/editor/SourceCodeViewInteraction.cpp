@@ -13,6 +13,7 @@
 #include "../../../core/utils/SafeFileLoader.hpp"
 #include "../../dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "LspCodeActionPopup.hpp"
+#include "LspDiagnosticHoverCard.hpp"
 #include "LspSignaturePopup.hpp"
 #include "SourceCodeEditingHelpers.hpp"
 
@@ -190,6 +191,8 @@ QMenu* SourceCodeView::createEditorContextMenuAt(const QPoint& editorPos) {
     menu->addSeparator();
     menu->addAction(tr("Quick Fix / Code Action..."), this, &SourceCodeView::triggerCodeActionsAtCursor)
         ->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Return));
+    menu->addAction(tr("Refactor..."), this, &SourceCodeView::triggerRefactorAtCursor)
+        ->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R));
     menu->addAction(tr("Go to Definition"), this, &SourceCodeView::triggerGoToDefinition)->setShortcut(QKeySequence(Qt::Key_F12));
     menu->addAction(tr("Show Call Hierarchy"), this, &SourceCodeView::triggerCallHierarchyAtCursor)
         ->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_H));
@@ -452,6 +455,16 @@ bool SourceCodeView::interceptKeyBeforeController(QKeyEvent* event) {
         event->accept();
         return true;
     }
+    if (chordMods == (Qt::ControlModifier | Qt::ShiftModifier) && event->key() == Qt::Key_R) {
+        (void)triggerRefactorAtCursor();
+        event->accept();
+        return true;
+    }
+    if (m_diagnosticHoverCard && m_diagnosticHoverCard->isVisible() && event->key() == Qt::Key_Escape) {
+        dismissDiagnosticHoverCard();
+        event->accept();
+        return true;
+    }
     if (m_codeActionPopup && m_codeActionPopup->isVisible()) {
         if (event->key() == Qt::Key_Down) { m_codeActionPopup->selectNext(); event->accept(); return true; }
         if (event->key() == Qt::Key_Up) { m_codeActionPopup->selectPrevious(); event->accept(); return true; }
@@ -602,8 +615,13 @@ bool SourceCodeView::eventFilter(QObject* watched, QEvent* event) {
         }
         case QEvent::Leave:
             m_hoverTimer->stop(); m_lastHoveredWord.clear(); emit hideHoverTooltip();
+            if (m_diagnosticHoverCard && m_diagnosticHoverCard->isVisible() &&
+                !m_diagnosticHoverCard->geometry().adjusted(-12, -12, 12, 12).contains(QCursor::pos())) {
+                dismissDiagnosticHoverCard();
+            }
             break;
         case QEvent::MouseButtonPress: {
+            dismissDiagnosticHoverCard();
             auto* me = static_cast<QMouseEvent*>(event);
             const QPoint viewPos = (watched == innerVp) ? innerVp->mapTo(this, me->position().toPoint()) : m_editorViewport->mapTo(this, me->position().toPoint());
             int clickedLine = 0;
@@ -720,8 +738,15 @@ void SourceCodeView::handleHoverTimeout() {
     int hoveredLine = 1;
     int hoveredCol = 0;
     (void)wordUnderViewPos(m_lastMousePos, &hoveredLine, &hoveredCol);
+    bool hasLineDiag = false;
     for (const auto& diag : diagnostics()) {
-        if (diag.line == hoveredLine && !diag.message.isEmpty()) { QToolTip::showText(m_lastGlobalMousePos, diag.message, this); break; }
+        if (diag.line == hoveredLine && !diag.message.isEmpty()) { hasLineDiag = true; break; }
+    }
+    if (hasLineDiag) {
+        showDiagnosticHoverCardAtLine(hoveredLine, m_lastGlobalMousePos);
+    } else if (m_diagnosticHoverCard && m_diagnosticHoverCard->isVisible() &&
+               !m_diagnosticHoverCard->geometry().adjusted(-12, -12, 12, 12).contains(QCursor::pos())) {
+        dismissDiagnosticHoverCard();
     }
     for (const auto& ann : m_pluginAnnotations) {
         if (ann.line == hoveredLine && (!ann.detailText.isEmpty() || !ann.badgeText.isEmpty())) {

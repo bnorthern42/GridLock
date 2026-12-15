@@ -43,6 +43,9 @@ QJsonObject ClangdLspClient::buildInitializeCapabilitiesJson() {
        }},
       {QStringLiteral("workspace"),
        QJsonObject{
+           {QStringLiteral("applyEdit"), true},
+           {QStringLiteral("executeCommand"),
+            QJsonObject{{QStringLiteral("dynamicRegistration"), false}}},
            {QStringLiteral("workspaceEdit"),
             QJsonObject{{QStringLiteral("documentChanges"), true},
                         {QStringLiteral("failureHandling"), QStringLiteral("abort")}}},
@@ -88,7 +91,8 @@ quint64 ClangdLspClient::requestCodeActionsAsync(const QString& filePath,
                                                  const QString& sourceText,
                                                  const LspRange& range,
                                                  const QVector<LspDiagnostic>& diagnostics,
-                                                 const QPoint& globalPos) {
+                                                 const QPoint& globalPos,
+                                                 const QStringList& onlyKinds) {
   const QString cleanPath = lsp_code_action::normalizeUriOrPath(filePath);
   if (cleanPath.isEmpty()) return 0;
 
@@ -96,21 +100,26 @@ quint64 ClangdLspClient::requestCodeActionsAsync(const QString& filePath,
   const QVector<LspDiagnostic> effectiveDiags =
       !diagnostics.isEmpty() ? diagnostics : cachedDiagnosticsForFile(cleanPath);
 
-  if (!ensureServerInitialized(QFileInfo(cleanPath).absolutePath())) {
-    const auto fallback =
-        lsp_code_action::synthesizeLocalQuickFixes(cleanPath, sourceText, range, effectiveDiags);
+  if (!m_captureOutboundForTest && !ensureServerInitialized(QFileInfo(cleanPath).absolutePath())) {
+    const QVector<LspCodeActionItem> fallback =
+        (onlyKinds.isEmpty() || onlyKinds.contains(QStringLiteral("quickfix")))
+            ? lsp_code_action::synthesizeLocalQuickFixes(cleanPath, sourceText, range, effectiveDiags)
+            : QVector<LspCodeActionItem>{};
     QTimer::singleShot(0, this, [this, seq, cleanPath, fallback, globalPos]() {
       emit codeActionsReady(seq, cleanPath, fallback, globalPos);
     });
     return seq;
   }
 
-  syncDocument(cleanPath, sourceText);
+  if (!m_captureOutboundForTest) {
+    syncDocument(cleanPath, sourceText);
+  }
   const int reqId = m_nextRequestId++;
   m_pendingCodeActions.insert(reqId, PendingCodeAction{
                                          .filePath = cleanPath,
                                          .sourceText = sourceText,
                                          .diagnostics = effectiveDiags,
+                                         .onlyKinds = onlyKinds,
                                          .seq = seq,
                                          .range = range,
                                          .globalPos = globalPos,
@@ -118,7 +127,7 @@ quint64 ClangdLspClient::requestCodeActionsAsync(const QString& filePath,
   const QJsonArray rawDiags =
       diagnostics.isEmpty() ? m_latestRawDiagnostics.value(cleanPath) : QJsonArray{};
   sendJsonRpc(lsp_code_action::buildCodeActionRequestJson(
-      reqId, cleanPath, range, effectiveDiags, {}, rawDiags));
+      reqId, cleanPath, range, effectiveDiags, onlyKinds, rawDiags));
   return seq;
 }
 
@@ -135,13 +144,62 @@ LspCodeActionItem ClangdLspClient::resolveCodeAction(const LspCodeActionItem& it
 }
 
 int ClangdLspClient::resolveCodeActionAsync(const LspCodeActionItem& item) {
-  if (!item.needsResolve || item.hasEdit || !isRunning()) {
+  if (!item.needsResolve || item.hasEdit || (!isRunning() && !m_captureOutboundForTest)) {
     return 0;
   }
   const int reqId = m_nextRequestId++;
   m_pendingCodeResolves.insert(reqId, item);
   sendJsonRpc(lsp_code_action::buildCodeActionResolveRequestJson(reqId, item));
   return reqId;
+}
+
+int ClangdLspClient::executeCommandAsync(const QString& command, const QJsonArray& arguments) {
+  const QString cleanCmd = command.trimmed();
+  if (cleanCmd.isEmpty() || (!isRunning() && !m_captureOutboundForTest)) {
+    return 0;
+  }
+  const int reqId = m_nextRequestId++;
+  m_pendingExecuteCommands.insert(reqId, cleanCmd);
+  sendJsonRpc(lsp_code_action::buildExecuteCommandRequestJson(reqId, cleanCmd, arguments));
+  return reqId;
+}
+
+void ClangdLspClient::setOutboundCaptureEnabledForTest(bool enabled) {
+  m_captureOutboundForTest = enabled;
+  if (!enabled) m_capturedOutboundForTest.clear();
+}
+
+QVector<QJsonObject> ClangdLspClient::takeCapturedOutboundMessagesForTest() {
+  QVector<QJsonObject> out = std::move(m_capturedOutboundForTest);
+  m_capturedOutboundForTest.clear();
+  return out;
+}
+
+bool ClangdLspClient::handleWorkspaceServerRequest(const QString& rpcMethod,
+                                                   const QJsonObject& obj) {
+  if (rpcMethod != QStringLiteral("workspace/applyEdit")) return false;
+  QString label;
+  const LspWorkspaceEdit wsEdit = lsp_code_action::parseWorkspaceApplyEditParams(
+      obj.value(QStringLiteral("params")).toObject(), &label);
+  const auto res = WorkspaceEditApplier::applyWithRegisteredBuffers(wsEdit);
+  if (obj.contains(QStringLiteral("id"))) {
+    sendJsonRpc(lsp_code_action::buildApplyEditResponseJson(
+        obj.value(QStringLiteral("id")), res.success, res.errorMessage));
+  }
+  emit workspaceEditApplied(label, res.modifiedFiles, res.modifiedDiskFiles, res.success,
+                            res.errorMessage);
+  return true;
+}
+
+bool ClangdLspClient::handleExecuteCommandResponse(int id, const QJsonObject& obj) {
+  if (!m_pendingExecuteCommands.contains(id)) return false;
+  const QString cmd = m_pendingExecuteCommands.take(id);
+  const bool ok = !obj.contains(QStringLiteral("error"));
+  const QString errMsg =
+      ok ? QString()
+         : obj.value(QStringLiteral("error")).toObject().value(QStringLiteral("message")).toString();
+  emit commandExecuted(id, cmd, ok, errMsg);
+  return true;
 }
 
 bool ClangdLspClient::cancelInlayHintsForFile(const QString& filePath) {
