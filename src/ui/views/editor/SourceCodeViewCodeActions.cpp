@@ -78,15 +78,14 @@ namespace {
   while (rangeStartCol < lineLen && lineStr.at(rangeStartCol).isSpace()) ++rangeStartCol;
   while (rangeEndCol > rangeStartCol && lineStr.at(rangeEndCol - 1).isSpace()) --rangeEndCol;
 
+  // Include all overlapping diagnostic columns while preserving the full trimmed statement span so
+  // clangd returns both diagnostic quick fixes and statement-level tweaks (e.g. ExtractFunction).
   for (const auto& d : diags) {
     if (d.line == lineOneBased && d.column >= 0) {
       const int ds = std::clamp(d.column, 0, lineLen);
       const int de = std::clamp(d.endColumn, ds, lineLen);
-      if (de > ds) {
-        rangeStartCol = ds;
-        rangeEndCol = de;
-        break;
-      }
+      rangeStartCol = (std::min)(rangeStartCol, ds);
+      rangeEndCol = (std::max)(rangeEndCol, de);
     }
   }
   return core::LspRange{{zeroLine, rangeStartCol}, {zeroLine, rangeEndCol}};
@@ -131,15 +130,9 @@ void SourceCodeView::showDiagnosticHoverCardAtLine(int lineOneBased, const QPoin
     return;
   }
   QVector<core::LspDiagnostic> lineDiags;
-  int minCol = -1;
-  int maxCol = 0;
   for (const auto& d : diagnostics()) {
     if (d.line == lineOneBased && !d.message.trimmed().isEmpty()) {
       lineDiags.append(d);
-      const int sc = (std::max)(0, d.column);
-      const int ec = (std::max)(sc, d.endColumn);
-      minCol = (minCol < 0) ? sc : (std::min)(minCol, sc);
-      maxCol = (std::max)(maxCol, ec);
     }
   }
   if (lineDiags.isEmpty()) {
@@ -148,10 +141,7 @@ void SourceCodeView::showDiagnosticHoverCardAtLine(int lineOneBased, const QPoin
   }
 
   const int zeroLine = lineOneBased - 1;
-  const int lineLen = static_cast<int>(lineText(lineOneBased).size());
-  const int startCol = (minCol >= 0) ? (std::min)(minCol, lineLen) : 0;
-  const int endCol = (maxCol > startCol) ? (std::min)(maxCol, lineLen) : lineLen;
-  const core::LspRange range{{zeroLine, startCol}, {zeroLine, endCol}};
+  const core::LspRange range = diagnosticRangeForLine(lineOneBased, lineText(lineOneBased), lineDiags);
   const QPoint anchorGlobal = anchorGlobalRightOfGutter(lineOneBased, globalPos);
   ensureDiagnosticHoverCard();
   m_diagnosticHoverCard->showForDiagnostics(m_currentFilePath, lineOneBased, range, lineDiags,
@@ -262,11 +252,6 @@ void SourceCodeView::refreshCodeActionLightbulbsFromDiagnostics() {
     }
     if (localFixCount > 0) {
       preferredByZeroLine[zeroLine] = anyLocalPref || hasSev1;
-      continue;
-    }
-
-    // Missing-header #include diagnostics with 0 synthesized fixes have no actionable clangd quick fixes.
-    if (lineText(lineOneBased).trimmed().startsWith(QStringLiteral("#include"))) {
       continue;
     }
 

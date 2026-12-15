@@ -639,6 +639,14 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
             diagSevByLine[static_cast<int>(pd.line)] = (std::max)(diagSevByLine.value(static_cast<int>(pd.line), -1), pd.severity);
         }
     }
+    for (const auto& ld : diagnostics()) {
+        if (ld.line <= 0) continue;
+        const int32_t mappedSev = (ld.severity <= 1)   ? GRIDLOCK_DIAG_ERROR
+                                  : (ld.severity == 2) ? GRIDLOCK_DIAG_WARNING
+                                  : (ld.severity == 3) ? GRIDLOCK_DIAG_INFO
+                                                       : GRIDLOCK_DIAG_HINT;
+        diagSevByLine[ld.line] = (std::max)(diagSevByLine.value(ld.line, -1), mappedSev);
+    }
 
     struct RankSummary { int lead = 0; int count = 0; bool active = false; };
     std::map<int, RankSummary> ranksByLine;
@@ -697,6 +705,18 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
             const GutterMarkerState markerKind = (lineOneBased == m_executionLine)
                 ? GutterMarkerState::ExecutionPc
                 : (isHovered ? GutterMarkerState::HoverPreview : GutterMarkerState::None);
+            const auto paintGutterDiagIcon = [&](int32_t sev) {
+                const QColor dc = (sev >= GRIDLOCK_DIAG_ERROR)     ? QColor(gutterThemePal.errorHex)
+                                  : (sev == GRIDLOCK_DIAG_WARNING) ? QColor(gutterThemePal.warningHex)
+                                                                   : QColor(gutterThemePal.infoHex);
+                const auto glyph = (sev >= GRIDLOCK_DIAG_ERROR)     ? fa::fa_circle_exclamation
+                                   : (sev == GRIDLOCK_DIAG_WARNING) ? fa::fa_triangle_exclamation
+                                                                    : fa::fa_circle_info;
+                const int iconSide = std::clamp(rowH - 4, 10, 12);
+                core::ThemeManager::faIcon(fa::fa_solid, glyph, dc)
+                    .paint(&painter, QRect(static_cast<int>(cx - iconSide * 0.5),
+                                           top + (rowH - iconSide) / 2, iconSide, iconSide));
+            };
             switch (markerKind) {
                 case GutterMarkerState::HoverPreview: {
                     QColor ring(gutterThemePal.isDark ? QStringLiteral("#F8FAFC") : QStringLiteral("#1E293B"));
@@ -704,6 +724,9 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
                     QColor fill(gutterThemePal.accentHex); fill.setAlpha(96);
                     painter.setPen(QPen(ring, 1.0)); painter.setBrush(fill);
                     painter.drawEllipse(QPointF(cx, cy), 4.8, 4.8);
+                    if (const auto dit = diagSevByLine.constFind(lineOneBased); dit != diagSevByLine.constEnd()) {
+                        paintGutterDiagIcon(*dit);
+                    }
                     break;
                 }
                 case GutterMarkerState::ExecutionPc: {
@@ -719,9 +742,7 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
                         painter.setFont(sFont); painter.setPen(resolveSignTokenColor(sit->signHlToken, gutterThemePal));
                         painter.drawText(QRectF(1.0, top, iconLaneW, rowH), Qt::AlignCenter, sit->signText.left(2));
                     } else if (const auto dit = diagSevByLine.constFind(lineOneBased); dit != diagSevByLine.constEnd()) {
-                        const QColor dc = (*dit == GRIDLOCK_DIAG_ERROR) ? QColor(gutterThemePal.errorHex)
-                                          : (*dit == GRIDLOCK_DIAG_WARNING) ? QColor(gutterThemePal.warningHex) : QColor(gutterThemePal.infoHex);
-                        painter.setPen(Qt::NoPen); painter.setBrush(dc); painter.drawEllipse(QPointF(cx, cy), 3.2, 3.2);
+                        paintGutterDiagIcon(*dit);
                     }
                     break;
             }

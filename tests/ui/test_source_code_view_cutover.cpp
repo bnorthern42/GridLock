@@ -263,6 +263,12 @@ class SourceCodeViewCutoverTests : public QObject {
     // Line 2 has a synthesized `#include <vector>` fix: lightbulb shows immediately.
     QVERIFY(view.hasCodeActionLightbulbAtLine(2));
 
+    // Painting the gutter with an error diagnostic must render cleanly in offscreen mode.
+    view.show();
+    QCoreApplication::processEvents();
+    const QPixmap gutterShot = view.grab();
+    QVERIFY(!gutterShot.isNull());
+
     // Hover card starts enabled when counts are unknown, then reflects exact action availability.
     view.showDiagnosticHoverCardAtLine(1, QPoint(180, 180));
     auto* card = view.diagnosticHoverCard();
