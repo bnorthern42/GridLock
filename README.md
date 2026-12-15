@@ -195,7 +195,7 @@ All pages in `docs/` are mirrored automatically to the [GridLock GitHub Wiki](ht
 * [Using Plugins in GridLock](docs/Plugins.md)
 * [Developer Architecture and Testing](docs/Developer-Architecture-and-Testing.md)
 * [C++23 Concepts and Qt 6 Developer Reference](docs/Cpp23-and-Qt6-Developer-Reference.md)
-* [Engineering Roadmap](docs/ROADMAP.md) · [Stability Audit](docs/Stability-Audit.md)
+* [Engineering Roadmap](docs/Roadmap.md) · [Stability Audit](docs/Stability-Audit.md)
 
 ---
 
@@ -259,7 +259,7 @@ See [Installation and Building](docs/Installation-and-Building.md) for distro pa
 
 ## Roadmap
 
-During the `0.16.x` beta cycle, development is focused on hardening stability toward `v1.0`: Slurm staging and SSH port-forwarding resilience, golden GDB/MI regression fixtures across GDB/compiler releases, and community-driven DWARF container support for Rust, Zig, and Odin. See the [Engineering Roadmap](docs/ROADMAP.md) and [Stability and Dependency Audit](docs/Stability-Audit.md).
+During the `0.16.x` beta cycle, development is focused on hardening stability toward `v1.0`: Slurm staging and SSH port-forwarding resilience, golden GDB/MI regression fixtures across GDB/compiler releases, and community-driven DWARF container support for Rust, Zig, and Odin. See the [Engineering Roadmap](docs/Roadmap.md) and [Stability and Dependency Audit](docs/Stability-Audit.md).
 
 ---
 

@@ -1,0 +1,33 @@
+# GridLock v0.17 Roadmap
+
+GridLock **`v0.17`** focuses on internal memory-layout hardening, C99 Plugin ABI `v2.0` / PMPI SHM `v5` alignment optimization, unified vector iconography, and non-AI code-editing ergonomics for C, C++, and Fortran workflows.
+
+> For released features through **`v0.16.0`**, see [CHANGELOG.md](../CHANGELOG.md) and [hpcdebug.com](https://hpcdebug.com).
+
+---
+
+## Completed in `v0.17`
+
+- [x] **LP64 Memory Alignment, C99 Plugin ABI `v2.0` & PMPI SHM `v5` Optimization** — Replaced unaligned ELF pointer casts with bounds-checked `std::memcpy`, aligned the `LD_PRELOAD` bootstrap buffer to 16 bytes, bumped PMPI shared memory to `v5` (`gridlock_pmpi_comm_entry_t` `1160 B -> 1152 B` and 3-cache-line header isolation), isolated contended atomics/mutexes on 64-byte cache lines, zeroed implicit padding across C99 Plugin ABI `v2.0` structs (`gridlock_draw_cmd_t` `72 B -> 64 B` + explicit `_pad` fields), reordered 67 hot-path and core C++ structs/classes (`EventPointSpec` `552 B -> 512 B`, `HitHistoryRecord` `-32 KiB`), and added LP64 `static_assert` layout verification.
+
+---
+
+## Planned & In Progress (`v0.17`)
+
+### Code Intelligence & LSP 3.17 (`clangd` / `fortls`)
+- [ ] **LSP Code Actions & Quick Fixes (`textDocument/codeAction`)** — Lightbulb and `Alt+Enter` quick-fix menu applying `clangd`/`fortls` fix-its, missing `#include` insertions, `clang-tidy` modernizations, and out-of-line method definitions via `WorkspaceEdit` (`textDocument/codeAction`, `WorkspaceEdit`, `EditorViewport`).
+- [ ] **LSP Inlay Hints (Type & Parameter Annotations)** — Inline virtual annotations in `EditorViewport` displaying deduced C++ `auto` types, function parameter names at call sites, and chained expression types without altering Piece Table offsets (`textDocument/inlayHint`, `EditorViewport` virtual lenses).
+- [ ] **LSP Signature Help & Overload Parameter Popup** — Active parameter overload popup triggered when typing `(` or `,` inside C/C++/Fortran function and template calls with active argument highlighting (`textDocument/signatureHelp`, `LspCompletionPopup`).
+- [ ] **LSP Call Hierarchy & Type Hierarchy Explorer** — Interactive tree view of incoming callers, outgoing callees, and C++ base/derived class inheritance hierarchies (`textDocument/prepareCallHierarchy`, `prepareTypeHierarchy`).
+- [ ] **LSP Semantic Token Modifiers & Inactive `#if 0` Dimming** — Dimming preprocessor-disabled `#ifdef` / `#if 0` blocks from `compile_commands.json` flags and styling deduced `auto`, virtual methods, and mutable reference parameters distinctly (`textDocument/semanticTokens`, `textDocument/inactiveRegions`).
+
+### Editor Ergonomics, Navigation & Source Control
+- [ ] **AST & Preprocessor Code Folding (with Vim Fold Motions)** — Collapsible gutter fold markers for functions, namespaces, loops, `#region` blocks, and multi-line comments integrated with Vim `za`, `zo`, `zc`, `zM`, and `zR` motions (`TreeSitterService`, `EditorViewport` gutter folds, `VimMotionEngine`).
+- [ ] **Deterministic Code Formatting (`clang-format` & `fprettify`)** — Format Document, Format Selection, and optional Format-on-Save honoring `.clang-format` and `fprettify` while preserving `AnchorStore` breakpoints and bookmarks (`textDocument/formatting`, `clang-format`, `fprettify`, `AnchorStore`).
+- [ ] **Header / Source Switching (`Alt+O` / `:A`)** — One-key toggle between `.h`/`.hpp` headers and `.cpp`/`.c` implementation files via `clangd` `switchSourceHeader` with workspace filename heuristic fallback (`textDocument/switchSourceHeader`, `VimExCommandBar` `:A`).
+- [ ] **Parameter-Placeholder Snippets & Live Templates** — Tab-stop snippet expansion (`forr`, `omp_par`, `mpi_init`, `struct`, Doxygen comments) with `Tab` and `Shift+Tab` placeholder jumping in Insert mode (`EditorViewport` snippet tab-stops, `LspCompletionPopup`).
+- [ ] **Git Gutter Diff Indicators, Hunk Popovers & Inline Blame** — Background git diff worker rendering added/modified/deleted gutter bars, inline hunk preview/revert popovers, and subtle current-line commit/author blame annotations (`QtConcurrent` git diff/blame worker, `EditorViewport` gutter).
+- [ ] **Split Editor Panes (`:vsp` / `:sp`) & Jump-List History (`Ctrl+O` / `:Ctrl+I`)** — Side-by-side and stacked editor splits for viewing multiple files or inline buffer diffs alongside browser-style `Ctrl+O` / `Ctrl+I` cross-file cursor jump history (`EditorSplitContainer` `:vsp`/`:sp`, `CursorJumpHistory`).
+
+### UI & Visual Polish
+- [ ] **Unified Vector Icon System via QtAwesome (Font Awesome 7)** — Integrate `Gamecreature/QtAwesome` (Font Awesome 7 glyph fonts) into `ThemeManager` for crisp HiDPI vector icons across toolbars, menus, docks, file trees, and dialog controls with dynamic dark/light theme and disabled-state tinting alongside custom HPC/MPI/NUMA SVG badges (`ThemeManager`, `MainWindowToolbarLayout`, `MainWindowDocksPanelsMenu`, `third_party/QtAwesome`).
