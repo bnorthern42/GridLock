@@ -116,6 +116,13 @@ EditingSettingsPage::EditingSettingsPage(QWidget* parent)
         tr("Layer clangd semantic token modifiers (deduced auto, virtual, readonly, deprecated, mutable T&) and dim inactive #if 0 / #ifdef preprocessor blocks."));
     form->addRow(QString(), m_semanticHighlightingCheck);
 
+    m_formatOnSaveCheck = new QCheckBox(
+        tr("Format on Save (clang-format for C/C++, fprettify for Fortran)"), this);
+    m_formatOnSaveCheck->setObjectName(QStringLiteral("formatOnSaveCheck"));
+    m_formatOnSaveCheck->setToolTip(
+        tr("Automatically format supported C/C++ and Fortran files before writing to disk while preserving breakpoints."));
+    form->addRow(QString(), m_formatOnSaveCheck);
+
     // Sticky Scope Headers pinned at the top of EditorViewport while scrolling.
     m_stickyScrollCheck = new QCheckBox(
         tr("Pin Sticky Scope Headers at Top of Editor (editor.sticky_scroll)"), this);
@@ -183,6 +190,9 @@ bool EditingSettingsPage::hideInlayHintsInZenMode() const {
 }
 bool EditingSettingsPage::stickyScroll() const { return m_stickyScrollCheck->isChecked(); }
 bool EditingSettingsPage::vimMode() const { return m_vimModeCheck && m_vimModeCheck->isChecked(); }
+bool EditingSettingsPage::formatOnSave() const {
+    return m_formatOnSaveCheck && m_formatOnSaveCheck->isChecked();
+}
 int EditingSettingsPage::gutterMinWidthPx() const {
     return m_gutterMinWidthBox ? m_gutterMinWidthBox->value() : 28;
 }
@@ -214,6 +224,7 @@ void EditingSettingsPage::loadFromSettings() {
     if (m_semanticHighlightingCheck) m_semanticHighlightingCheck->setChecked(cfg.semanticHighlightingEnabled());
     m_stickyScrollCheck->setChecked(s.value(QStringLiteral("editor.sticky_scroll"), true).toBool());
     if (m_vimModeCheck) m_vimModeCheck->setChecked(cfg.vimModeEnabled());
+    if (m_formatOnSaveCheck) m_formatOnSaveCheck->setChecked(cfg.formatOnSaveEnabled());
     if (m_gutterMinWidthBox && m_gutterMaxWidthBox) {
         const int minW = cfg.gutterMinWidthPx();
         const int maxW = cfg.gutterMaxWidthPx();

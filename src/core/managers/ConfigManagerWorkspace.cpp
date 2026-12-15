@@ -802,6 +802,31 @@ QString ConfigManager::terminalLogLevel() const {
   return log::logLevelToString(parsed);
 }
 
+bool ConfigManager::formatOnSaveEnabled() const {
+  const QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("editor/format_on_save"))) {
+    return s.value(QStringLiteral("editor/format_on_save"), false).toBool();
+  }
+  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (const auto* v = ed->get("format_on_save"); v && v->is_boolean()) {
+      return v->as_boolean()->get();
+    }
+  }
+  return false;
+}
+
+void ConfigManager::setFormatOnSaveEnabled(bool enabled) {
+  toml::table edTbl;
+  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
+  edTbl.insert_or_assign("format_on_save", enabled);
+  m_tomlState->config.insert_or_assign("editor", edTbl);
+  saveGlobalConfig();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("editor/format_on_save"), enabled);
+  s.sync();
+  m_cachedDebuggerIniMtimeMs = -2;
+}
+
 void ConfigManager::setTerminalLogLevel(const QString& level) {
   const auto parsed = log::parseLogLevel(level).value_or(log::LogLevel::Warn);
   const QString norm = log::logLevelToString(parsed);

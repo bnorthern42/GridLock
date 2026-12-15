@@ -8,8 +8,10 @@
 #include "../../../core/lsp/ClangdLspClient.hpp"
 #include "../../../core/lsp/FortlsLspClient.hpp"
 #include "../../../core/lsp/WorkspaceEditApplier.hpp"
+#include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/plugins/PluginHostBridge.hpp"
 #include "../../../core/utils/SafeFileLoader.hpp"
+#include "../../../services/editor/CodeFormatterService.hpp"
 #include "../../dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "LspDiagnosticHoverCard.hpp"
 #include "LspSignaturePopup.hpp"
@@ -111,6 +113,23 @@ void SourceCodeView::triggerCompletionPopupAtCursor(const QString& linePrefix, i
 bool SourceCodeView::saveToFile(const QString& filePath) {
     const QString target = filePath.isEmpty() ? m_currentFilePath : filePath;
     if (target.isEmpty()) return false;
+    if (!m_readOnly && !m_largeFileMode && core::ConfigManager::instance().formatOnSaveEnabled() &&
+        services::editor::CodeFormatterService::detectLanguage(target) !=
+            services::editor::FormatterLanguage::Unsupported) {
+        services::editor::FormatOptions opts;
+        opts.filePath = target;
+        opts.sourceText = toPlainText();
+        opts.timeoutMs = 2500;
+        const auto fmtRes = services::editor::CodeFormatterService::formatSync(opts);
+        if (fmtRes.ok) {
+            (void)services::editor::CodeFormatterService::applyFormattedTextToBuffer(
+                m_engine, fmtRes.formattedText.toStdString());
+            if (m_editorViewport) m_editorViewport->viewport()->update();
+        } else if (fmtRes.binaryMissing) {
+            emit timepointStatusMessage(
+                tr("Format on Save skipped: '%1' not found in PATH.").arg(fmtRes.missingBinaryName));
+        }
+    }
     const auto curLine = static_cast<uint32_t>(currentLineNumber());
     const auto curCol = static_cast<uint32_t>(cursorColumnZeroBased());
     if (m_pluginBridge && m_pluginBridge->autocmdDispatcher()->dispatchBufferEvent(
@@ -478,6 +497,67 @@ void SourceCodeView::triggerTypeHierarchyAtCursor() {
   if (m_currentFilePath.isEmpty()) return;
   emit typeHierarchyRequested(m_currentFilePath, toPlainText(), cursorLineZeroBased(),
                               cursorColumnZeroBased());
+}
+
+void SourceCodeView::formatDocument() {
+  if (m_readOnly || m_largeFileMode || m_currentFilePath.isEmpty()) return;
+  services::editor::FormatOptions opts;
+  opts.filePath = m_currentFilePath;
+  opts.sourceText = toPlainText();
+  const QString expectedPath = m_currentFilePath;
+  services::editor::CodeFormatterService::formatAsync(
+      this, opts, [this, expectedPath](services::editor::FormatResult res) {
+        if (m_currentFilePath != expectedPath || m_readOnly) return;
+        if (!res.ok) {
+          emit timepointStatusMessage(res.errorMessage);
+          return;
+        }
+        const size_t hunks = services::editor::CodeFormatterService::applyFormattedTextToBuffer(
+            m_engine, res.formattedText.toStdString());
+        if (hunks > 0) {
+          if (m_lspSyncTimer && m_lspSyncTimer->isActive()) m_lspSyncTimer->stop();
+          syncLspDocument();
+          if (m_editorViewport) m_editorViewport->viewport()->update();
+          emit timepointStatusMessage(tr("Formatted document (%1 change hunk(s)).").arg(hunks));
+        } else {
+          emit timepointStatusMessage(tr("Document is already formatted."));
+        }
+      });
+}
+
+void SourceCodeView::formatSelection() {
+  if (m_readOnly || m_largeFileMode || m_currentFilePath.isEmpty()) return;
+  const auto& sels =
+      m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
+  const auto primary = sels.primary();
+  if (primary.is_caret()) {
+    formatDocument();
+    return;
+  }
+  const auto startPt = m_engine.offset_to_point(primary.start_byte());
+  const auto endPt = m_engine.offset_to_point(primary.end_byte());
+  services::editor::FormatOptions opts;
+  opts.filePath = m_currentFilePath;
+  opts.sourceText = toPlainText();
+  opts.startLineOneBased = static_cast<int>(startPt.line) + 1;
+  opts.endLineOneBased = static_cast<int>(endPt.line) + 1;
+  const QString expectedPath = m_currentFilePath;
+  services::editor::CodeFormatterService::formatAsync(
+      this, opts, [this, expectedPath](services::editor::FormatResult res) {
+        if (m_currentFilePath != expectedPath || m_readOnly) return;
+        if (!res.ok) {
+          emit timepointStatusMessage(res.errorMessage);
+          return;
+        }
+        const size_t hunks = services::editor::CodeFormatterService::applyFormattedTextToBuffer(
+            m_engine, res.formattedText.toStdString());
+        if (hunks > 0) {
+          if (m_lspSyncTimer && m_lspSyncTimer->isActive()) m_lspSyncTimer->stop();
+          syncLspDocument();
+          if (m_editorViewport) m_editorViewport->viewport()->update();
+          emit timepointStatusMessage(tr("Formatted selection (%1 change hunk(s)).").arg(hunks));
+        }
+      });
 }
 
 }  // namespace gridlock::ui

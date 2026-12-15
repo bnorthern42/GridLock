@@ -622,6 +622,19 @@ void MainWindow::setupMenu() {
     gotoDefAction->setObjectName(QStringLiteral("actionGoToDefinition"));
     gotoDefAction->setShortcut(QKeySequence(Qt::Key_F12));
     connect(gotoDefAction, &QAction::triggered, this, &MainWindow::goToDefinitionAtCursor);
+    editMenu->addSeparator();
+    QAction* fmtDocAct = editMenu->addAction(tr("Format &Document"));
+    fmtDocAct->setObjectName(QStringLiteral("actionFormatDocument"));
+    fmtDocAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I));
+    connect(fmtDocAct, &QAction::triggered, this, [this]() {
+        if (auto* sv = sourceCodeView()) sv->formatDocument();
+    });
+    QAction* fmtSelAct = editMenu->addAction(tr("Format &Selection"));
+    fmtSelAct->setObjectName(QStringLiteral("actionFormatSelection"));
+    fmtSelAct->setShortcut(QKeySequence(QStringLiteral("Ctrl+K, Ctrl+F")));
+    connect(fmtSelAct, &QAction::triggered, this, [this]() {
+        if (auto* sv = sourceCodeView()) sv->formatSelection();
+    });
     registerEditMenuBinaryPatchActions(editMenu);
     editMenu->addSeparator();
     QAction* prefAction = editMenu->addAction(tr("Pre&ferences..."));

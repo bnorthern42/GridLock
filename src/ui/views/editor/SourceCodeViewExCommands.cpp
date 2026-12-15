@@ -163,6 +163,17 @@ bool SourceCodeView::executeExCommand(const QString& rawCmd) {
     return true;
   }
 
+  // 2b. `:Format` / `:format` / `:fmt` / `=`
+  if (cmd.compare(QStringLiteral("format"), Qt::CaseInsensitive) == 0 ||
+      cmd.compare(QStringLiteral("fmt"), Qt::CaseInsensitive) == 0) {
+    formatDocument();
+    return true;
+  }
+  if (cmd == QStringLiteral("=")) {
+    formatSelection();
+    return true;
+  }
+
   // 3. `:set vim` / `:set novim` / `:set vim!`
   if (cmd.startsWith(QStringLiteral("set "))) {
     const QString arg = cmd.mid(4).trimmed();

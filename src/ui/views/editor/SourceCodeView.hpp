@@ -229,6 +229,10 @@ public:
     void closeExCommandBar();
     /// @brief Parses and executes a Vim Ex command string (`:w`, `:q`, `:%s/...`, line jumps).
     bool executeExCommand(const QString& rawCmd);
+    /// @brief Formats the full active document asynchronously via `clang-format` / `fprettify`.
+    void formatDocument();
+    /// @brief Formats the active selection line range asynchronously via `clang-format` / `fprettify`.
+    void formatSelection();
     /// @brief Returns the Vim Ex command bar widget.
     VimExCommandBar* exCommandBar() const noexcept { return m_exCommandBar; }
     /// @}

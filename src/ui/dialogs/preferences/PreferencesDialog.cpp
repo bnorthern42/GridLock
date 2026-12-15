@@ -332,6 +332,7 @@ void PreferencesDialog::apply() {
     cfg.setInlineVariableValuesEnabled(m_editingPage->inlineVariableValues());
     cfg.setHideInlayHintsInZenMode(m_editingPage->hideInlayHintsInZenMode());
     cfg.setInlayHintsEnabled(m_editingPage->inlayHints());
+    cfg.setFormatOnSaveEnabled(m_editingPage->formatOnSave());
     cfg.setSemanticHighlightingEnabled(m_editingPage->semanticHighlighting());
     cfg.setVimModeEnabled(m_editingPage->vimMode());
     cfg.setGutterWidthBoundsPx(m_editingPage->gutterMinWidthPx(), m_editingPage->gutterMaxWidthPx());

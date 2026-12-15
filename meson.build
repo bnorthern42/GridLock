@@ -560,7 +560,7 @@ editor_services_moc_files = qt6.compile_moc(
 )
 
 gridlock_editor_services_lib = static_library('gridlock_editor_services',
-  ['src/services/editor/TreeSitterService.cpp', 'src/services/editor/InlineRankLensService.cpp', 'src/services/editor/MappedFileLoader.cpp'],
+  ['src/services/editor/TreeSitterService.cpp', 'src/services/editor/InlineRankLensService.cpp', 'src/services/editor/MappedFileLoader.cpp', 'src/services/editor/CodeFormatterService.cpp'],
   editor_services_moc_files,
   include_directories : inc,
   dependencies : [gridlock_editor_ui_dep] + treesitter_deps,
@@ -1436,6 +1436,14 @@ test_source_code_view_cutover = executable('test_source_code_view_cutover',
   build_by_default : false,
 )
 test('test_source_code_view_cutover', test_source_code_view_cutover, env : ['QT_QPA_PLATFORM=offscreen'])
+
+test_code_formatter = executable('test_code_formatter',
+  ['tests/core/test_code_formatter.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_code_formatter.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [qt6_dep, qt6_test_dep, gridlock_editor_services_dep],
+  build_by_default : false)
+test('test_code_formatter', test_code_formatter, env : ['QT_QPA_PLATFORM=offscreen'])
 
 test_models_and_teardown = executable('test_models_and_teardown',
   ['tests/ui/test_ui_models_and_teardown.cpp'],

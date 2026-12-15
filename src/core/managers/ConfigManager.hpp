@@ -437,6 +437,10 @@ class ConfigManager {
   bool inlayHintsEnabled() const;
   /** @brief Sets and persists `editor.inlay_hints` and notifies registered live observers. */
   void setInlayHintsEnabled(bool enabled);
+  /** @brief Returns whether automatic code formatting on save (`editor.format_on_save`) is enabled (default: false). */
+  bool formatOnSaveEnabled() const;
+  /** @brief Sets and persists `editor.format_on_save`. */
+  void setFormatOnSaveEnabled(bool enabled);
   /** @brief Returns whether LSP inlay hints are hidden while ZEN Editing Mode is active (default: true). */
   bool hideInlayHintsInZenMode() const;
   /** @brief Sets and persists `editor.hide_inlay_hints_in_zen_mode`. */
