@@ -369,34 +369,73 @@ void AppearanceAndTerminalThemeTests::testComboBoxHasNoCenterAccentTriangle() {
   auto& tm = ThemeManager::instance();
   tm.clearInMemoryStyleCache();
   tm.applyTheme(QStringLiteral("bluloco_dark"), false);
+  qApp->setStyleSheet(tm.currentStyleSheet());
   QApplication::processEvents();
 
-  QWidget host;
-  host.resize(400, 120);
-  QComboBox combo(&host);
-  combo.addItems({QStringLiteral("Bluloco Dark"), QStringLiteral("Tokyo Night")});
-  combo.setCurrentIndex(0);
-  combo.setGeometry(20, 30, 320, 32);
-  host.show();
-  combo.setFocus();
+  // Exercise a live PreferencesDialog (Appearance page) so both qApp QSS and PreferencesDialogChrome
+  // are active simultaneously, testing both unfocused and focused QComboBox instances.
+  PreferencesDialog dlg;
+  dlg.resize(960, 680);
+  dlg.show();
   QApplication::processEvents();
 
-  const QImage img = combo.grab().toImage().convertToFormat(QImage::Format_ARGB32);
-  QVERIFY(!img.isNull());
-  const int x0 = (img.width() * 40) / 100;
-  const int x1 = (img.width() * 60) / 100;
-  const int y0 = (img.height() * 25) / 100;
-  const int y1 = (img.height() * 75) / 100;
-  int accentBluePixels = 0;
-  for (int y = y0; y < y1; ++y) {
-    for (int x = x0; x < x1; ++x) {
-      const QColor c = img.pixelColor(x, y);
-      if (c.blue() > c.red() + 40 && c.blue() > c.green() + 20) {
-        ++accentBluePixels;
+  auto* appearance = dlg.findChild<AppearanceSettingsPage*>();
+  QVERIFY(appearance != nullptr);
+  const auto combos = appearance->findChildren<QComboBox*>();
+  QVERIFY2(combos.size() >= 2, "AppearanceSettingsPage must contain multiple QComboBox controls");
+
+  // Give focus to a different widget so every inspected QComboBox is unfocused (matching live bug),
+  // then also verify a focused QComboBox.
+  QPushButton* focusSink = dlg.findChild<QPushButton*>();
+  if (focusSink) focusSink->setFocus();
+  QApplication::processEvents();
+
+  auto inspectCombo = [&](QComboBox* combo, const char* label) {
+    QVERIFY(combo != nullptr);
+    const QImage img = combo->grab().toImage().convertToFormat(QImage::Format_ARGB32);
+    QVERIFY(!img.isNull());
+    const int x0 = (img.width() * 35) / 100;
+    const int x1 = (img.width() * 65) / 100;
+    const int y0 = (img.height() * 20) / 100;
+    const int y1 = (img.height() * 80) / 100;
+    int accentBluePixels = 0;
+    for (int y = y0; y < y1; ++y) {
+      for (int x = x0; x < x1; ++x) {
+        const QColor c = img.pixelColor(x, y);
+        if (c.blue() > c.red() + 40 && c.blue() > c.green() + 20) {
+          ++accentBluePixels;
+        }
       }
     }
-  }
-  QCOMPARE(accentBluePixels, 0);
+    QVERIFY2(accentBluePixels == 0,
+             qPrintable(QStringLiteral("%1 had %2 accent-blue pixels in center band")
+                            .arg(QLatin1String(label))
+                            .arg(accentBluePixels)));
+
+    // Verify the single right-aligned dropdown arrow is still rendered in the rightmost 28 px.
+    const QColor bgRef = img.pixelColor(img.width() - 2, img.height() / 2);
+    int rightArrowPixels = 0;
+    const int rx0 = (std::max)(0, img.width() - 28);
+    const int rx1 = (std::max)(rx0, img.width() - 2);
+    for (int y = y0; y < y1; ++y) {
+      for (int x = rx0; x < rx1; ++x) {
+        const QColor c = img.pixelColor(x, y);
+        const int diff = std::abs(c.red() - bgRef.red()) +
+                         std::abs(c.green() - bgRef.green()) +
+                         std::abs(c.blue() - bgRef.blue());
+        if (diff > 45) ++rightArrowPixels;
+      }
+    }
+    QVERIFY2(rightArrowPixels > 0,
+             qPrintable(QStringLiteral("%1 is missing its right-aligned dropdown arrow")
+                            .arg(QLatin1String(label))));
+  };
+
+  inspectCombo(combos[0], "unfocused theme QComboBox");
+  inspectCombo(combos[1], "unfocused secondary QComboBox");
+  combos[0]->setFocus();
+  QApplication::processEvents();
+  inspectCombo(combos[0], "focused theme QComboBox");
 }
 
 }  // namespace
