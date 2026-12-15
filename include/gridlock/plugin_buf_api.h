@@ -65,6 +65,8 @@ typedef struct gridlock_extmark_desc_s {
   const char* virt_text_hl_token_utf8;
   /// @brief Virtual text placement (@ref gridlock_virt_text_pos_e).
   int32_t virt_text_pos;
+  /// @brief Explicit alignment padding (`0`).
+  uint32_t _pad0;
   /// @brief Optional full-width background line highlight token (`NULL` to omit).
   const char* line_hl_token_utf8;
 } gridlock_extmark_desc_t;
@@ -94,6 +96,8 @@ typedef struct gridlock_virt_line_s {
 typedef struct gridlock_buf_api_s {
   /// @brief Byte size of @ref gridlock_buf_api_t populated by the host.
   uint32_t struct_size;
+  /// @brief Reserved bitmask (`0` in ABI v2.0); ensures 8-byte alignment for function pointers.
+  uint32_t reserved_flags;
   /// @brief Opens or reuses a virtual buffer keyed by `uri_utf8` with `flags`.
   GridLockStatus (GRIDLOCK_CALL *open_virtual)(void* host_ctx,
                                                const char* uri_utf8,

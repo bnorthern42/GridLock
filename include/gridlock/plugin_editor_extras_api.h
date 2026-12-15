@@ -23,6 +23,8 @@ typedef struct gridlock_mark_info_s {
   uint32_t struct_size;
   /// @brief ASCII mark identifier (`'a'..'z'` or `'A'..'Z'`).
   char mark_char;
+  /// @brief Explicit alignment padding (`0`).
+  uint8_t _pad0[3];
   /// @brief Target buffer handle if currently open, or @ref GRIDLOCK_INVALID_BUF_ID.
   gridlock_buf_id_t buffer_id;
   /// @brief 0-based anchor line number.
@@ -39,6 +41,8 @@ typedef struct gridlock_mark_info_s {
 typedef struct gridlock_marks_regs_api_s {
   /// @brief Byte size of @ref gridlock_marks_regs_api_t populated by the host.
   uint32_t struct_size;
+  /// @brief Reserved bitmask (`0` in ABI v2.0); ensures 8-byte alignment for function pointers.
+  uint32_t reserved_flags;
   /// @brief Sets mark `mark_char` at 0-based `(line, col)` inside `buf_id`.
   GridLockStatus (GRIDLOCK_CALL *set_mark)(void* host_ctx,
                                            char mark_char,
@@ -92,6 +96,8 @@ typedef struct gridlock_diagnostic_item_s {
   uint32_t end_col;
   /// @brief Severity level (@ref gridlock_diag_severity_e).
   int32_t severity;
+  /// @brief Explicit alignment padding (`0`).
+  uint32_t _pad0;
   /// @brief Optional short diagnostic code such as `"MPI001"` (UTF-8, may be `NULL`).
   const char* code_utf8;
   /// @brief Human-readable diagnostic message shown in hover tooltips (UTF-8, required).
@@ -105,6 +111,8 @@ typedef struct gridlock_diagnostic_item_s {
 typedef struct gridlock_diag_api_s {
   /// @brief Byte size of @ref gridlock_diag_api_t populated by the host.
   uint32_t struct_size;
+  /// @brief Reserved bitmask (`0` in ABI v2.0); ensures 8-byte alignment for function pointers.
+  uint32_t reserved_flags;
   /// @brief Atomically replaces all diagnostics in `(buf_id, ns_id)` with `items`.
   GridLockStatus (GRIDLOCK_CALL *set_diagnostics)(
       void* host_ctx,

@@ -232,10 +232,10 @@ public:
         QString label;
         uint64_t base = 0ULL;
         uint64_t end = 0ULL;
-        int weight = 20;
         const char* darkFill = "#1e3038";
         const char* darkFg = "#4ec9b0";
         const char* lightFg = "#1d4ed8";
+        int weight = 20;
         bool visible = true;
     };
 
@@ -270,11 +270,11 @@ public:
         setObjectName(QStringLiteral("dynamicAddressRibbonFilter"));
         // Initialize ribbon segments in idle 'No ELF loaded' state with zero fabricated addresses.
         m_segments = {
-            {QStringLiteral("plt"), QStringLiteral(".plt"), 0ULL, 0ULL, 14, "#2c2238", "#c586c0", "#9b1c1c", false},
-            {QStringLiteral("text"), QStringLiteral("No ELF loaded"), 0ULL, 0ULL, 34, "#1e3038", "#4ec9b0", "#1d4ed8", true},
-            {QStringLiteral("rodata"), QStringLiteral(".rodata"), 0ULL, 0ULL, 18, "#1e2836", "#569cd6", "#0f766e", false},
-            {QStringLiteral("data"), QStringLiteral(".data"), 0ULL, 0ULL, 16, "#2f291e", "#dcdcaa", "#15803d", false},
-            {QStringLiteral("stack"), QStringLiteral("stack"), 0ULL, 0ULL, 18, "#332222", "#ce9178", "#9a3412", false},
+            {QStringLiteral("plt"), QStringLiteral(".plt"), 0ULL, 0ULL, "#2c2238", "#c586c0", "#9b1c1c", 14, false},
+            {QStringLiteral("text"), QStringLiteral("No ELF loaded"), 0ULL, 0ULL, "#1e3038", "#4ec9b0", "#1d4ed8", 34, true},
+            {QStringLiteral("rodata"), QStringLiteral(".rodata"), 0ULL, 0ULL, "#1e2836", "#569cd6", "#0f766e", 18, false},
+            {QStringLiteral("data"), QStringLiteral(".data"), 0ULL, 0ULL, "#2f291e", "#dcdcaa", "#15803d", 16, false},
+            {QStringLiteral("stack"), QStringLiteral("stack"), 0ULL, 0ULL, "#332222", "#ce9178", "#9a3412", 18, false},
         };
         if (m_navBar) {
             m_navBar->setProperty("gl_ribbon_filter", true);

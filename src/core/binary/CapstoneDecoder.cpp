@@ -149,7 +149,7 @@ CapstoneDecoder::CapstoneDecoder(DisasmArchitecture arch) : m_arch(arch) {
 CapstoneDecoder::~CapstoneDecoder() { closeHandle(); }
 
 CapstoneDecoder::CapstoneDecoder(CapstoneDecoder&& other) noexcept
-    : m_arch(other.m_arch), m_handle(other.m_handle), m_valid(other.m_valid) {
+    : m_handle(other.m_handle), m_arch(other.m_arch), m_valid(other.m_valid) {
     other.m_handle = 0;
     other.m_valid = false;
     other.m_arch = DisasmArchitecture::Unknown;

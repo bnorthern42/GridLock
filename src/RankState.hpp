@@ -163,8 +163,6 @@ struct RankState {
     /// @brief Returns true when no state transition has been observed yet.
     bool isUnknown() const noexcept { return currentState == RankExecutionState::Unknown; }
 
-    /// @brief 1-based source line corresponding to the active program counter.
-    int currentLine = 0;
     /// @brief Absolute filesystem path of the active source file.
     QString currentFile;
     /// @brief Demangled name of the active function or subroutine.
@@ -174,8 +172,6 @@ struct RankState {
     uint64_t userAnchorAddress = 0;
     /// @brief Source file path of the nearest user-space caller frame.
     QString userAnchorFile;
-    /// @brief 1-based source line of the nearest user-space caller frame.
-    int userAnchorLine = 0;
     /// @brief Demangled function name of the nearest user-space caller frame.
     QString userAnchorFunction;
 
@@ -187,6 +183,10 @@ struct RankState {
     QHash<int, QString> breakpoints;
     /// @brief Map of register indices to hexadecimal value strings.
     QHash<int, QString> registers;
+    /// @brief 1-based source line corresponding to the active program counter.
+    int currentLine = 0;
+    /// @brief 1-based source line of the nearest user-space caller frame.
+    int userAnchorLine = 0;
     /// @brief Monotonic timer measuring active execution duration.
     QElapsedTimer executionTimer;
     /// @brief Accumulated runtime execution duration in milliseconds.

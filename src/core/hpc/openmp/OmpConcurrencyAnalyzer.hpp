@@ -20,30 +20,30 @@ namespace gridlock::core::hpc {
 struct OmpBarrierStraggler {
     /// @brief Enclosing OpenMP team identifier.
     uint64_t teamId = 0;
-    /// @brief Display name of the enclosing parallel region / team.
-    QString teamName;
-    /// @brief Parallel nesting level (`1+`).
-    int parallelLevel = 1;
-    /// @brief Debugger thread ID of the straggler thread.
-    int debuggerThreadId = 0;
     /// @brief OS LWP / TID of the straggler thread.
     qint64 osTid = 0;
-    /// @brief Logical `omp_get_thread_num()` of the straggler thread.
-    int ompThreadNum = -1;
+    /// @brief Current instruction pointer address of the straggler thread.
+    uint64_t pcAddress = 0;
+    /// @brief Display name of the enclosing parallel region / team.
+    QString teamName;
     /// @brief Active user function where the straggler is still executing.
     QString activeFunction;
     /// @brief Active user source file path.
     QString sourceFile;
+    /// @brief Barrier kind holding the waiting peer threads (for example `"Explicit Barrier (#pragma omp barrier)"`).
+    QString barrierKindLabel;
+    /// @brief Parallel nesting level (`1+`).
+    int parallelLevel = 1;
+    /// @brief Debugger thread ID of the straggler thread.
+    int debuggerThreadId = 0;
+    /// @brief Logical `omp_get_thread_num()` of the straggler thread.
+    int ompThreadNum = -1;
     /// @brief 1-based active user source line number.
     int sourceLine = 0;
-    /// @brief Current instruction pointer address of the straggler thread.
-    uint64_t pcAddress = 0;
     /// @brief Number of peer threads in this team currently stalled at a barrier.
     int waitingPeerCount = 0;
     /// @brief Total number of threads in this team.
     int teamSize = 0;
-    /// @brief Barrier kind holding the waiting peer threads (for example `"Explicit Barrier (#pragma omp barrier)"`).
-    QString barrierKindLabel;
 };
 
 /// @brief Classification of OpenMP concurrency deadlocks detected across team threads.
@@ -55,8 +55,6 @@ enum class OmpDeadlockKind {
 
 /// @brief Concrete OpenMP deadlock diagnostic with involved threads, locks, and jump target.
 struct OmpDeadlockFinding {
-    /// @brief Deadlock classification (`AbBaLockCycle` or `BarrierInsideCritical`).
-    OmpDeadlockKind kind = OmpDeadlockKind::None;
     /// @brief Short diagnostic headline.
     QString title;
     /// @brief Detailed human-readable cycle or barrier-in-critical explanation.
@@ -65,16 +63,18 @@ struct OmpDeadlockFinding {
     QVector<int> involvedThreadIds;
     /// @brief Canonical lock or critical region identifiers participating in the stall/cycle.
     QStringList involvedLockIds;
-    /// @brief Primary debugger thread ID to focus when the user clicks Jump.
-    int primaryThreadId = 0;
     /// @brief Source file of the primary thread frame.
     QString sourceFile;
-    /// @brief 1-based source line of the primary thread frame.
-    int sourceLine = 0;
     /// @brief Instruction pointer address of the primary thread frame.
     uint64_t pcAddress = 0;
     /// @brief Canonical deduplication signature for alert suppression.
     QString canonicalSignature;
+    /// @brief Deadlock classification (`AbBaLockCycle` or `BarrierInsideCritical`).
+    OmpDeadlockKind kind = OmpDeadlockKind::None;
+    /// @brief Primary debugger thread ID to focus when the user clicks Jump.
+    int primaryThreadId = 0;
+    /// @brief 1-based source line of the primary thread frame.
+    int sourceLine = 0;
 };
 
 /// @brief Consolidated OpenMP barrier-straggler and lock/critical deadlock report.

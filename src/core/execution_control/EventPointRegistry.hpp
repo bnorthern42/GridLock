@@ -17,16 +17,16 @@ namespace gridlock::core::execution {
 
 /// @brief Multi-axis query filter over `EventPointRegistry::query()`.
 struct EventPointFilter {
-  /// @brief Optional exact category filter.
-  std::optional<EventPointType> type = std::nullopt;
   /// @brief Case-insensitive substring matched against target, file, or symbol.
   QString targetSubstring;
-  /// @brief Optional MPI rank that must match `EventPointSpec::scope`.
-  std::optional<int> matchingRank = std::nullopt;
-  /// @brief Optional enabled-state filter.
-  std::optional<bool> enabledOnly = std::nullopt;
   /// @brief Optional exact `groupName` filter.
   QString groupName;
+  /// @brief Optional MPI rank that must match `EventPointSpec::scope`.
+  std::optional<int> matchingRank = std::nullopt;
+  /// @brief Optional exact category filter.
+  std::optional<EventPointType> type = std::nullopt;
+  /// @brief Optional enabled-state filter.
+  std::optional<bool> enabledOnly = std::nullopt;
   /// @brief When true, match only event points with `dependsOnId != 0`.
   bool dependentOnly = false;
 };

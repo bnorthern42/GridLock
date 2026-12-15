@@ -707,7 +707,7 @@ bool MainWindow::loadNamedSessionSnapshot(const QString& name, bool showStatusMe
                 const QString canonPath = fi.canonicalFilePath().isEmpty() ? absPath : fi.canonicalFilePath();
                 m_persistentBreakpoints[absPath].insert(bp.line);
                 const int targetRank = bp.rankFilter.empty() ? -1 : bp.rankFilter.front();
-                const BreakpointRankMeta meta{targetRank, bp.condition, bp.ignoreCount, bp.logMessage, bp.enabled};
+                const BreakpointRankMeta meta{bp.condition, bp.logMessage, targetRank, bp.ignoreCount, bp.enabled};
                 m_breakpointRankMeta[absPath][bp.line] = meta;
                 if (canonPath != absPath) m_breakpointRankMeta[canonPath][bp.line] = meta;
                 if (m_coordinator && bp.enabled) {

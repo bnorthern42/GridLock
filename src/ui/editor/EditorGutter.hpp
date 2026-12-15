@@ -26,9 +26,13 @@ namespace gridlock::ui::editor {
  * @brief Describes an MPI rank paused at a 0-based source `line` for gutter badge rendering.
  */
 struct RankLocation {
-  int rank_id = 0;            ///< MPI rank index (`0 .. N-1`).
-  size_t line = 0;            ///< 0-based source line index.
+  size_t line = 0;              ///< 0-based source line index.
+  int rank_id = 0;              ///< MPI rank index (`0 .. N-1`).
   bool is_active_rank = false;  ///< True when this rank is currently focused in the debugger UI.
+
+  constexpr RankLocation() noexcept = default;
+  constexpr RankLocation(int rank, size_t ln, bool active = false) noexcept
+      : line(ln), rank_id(rank), is_active_rank(active) {}
 
   constexpr bool operator==(const RankLocation&) const noexcept = default;
 };

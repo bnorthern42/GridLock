@@ -462,12 +462,12 @@ public:
 
     /// @brief Result payload returned by the inline conditional-breakpoint popover.
     struct BreakpointPopoverResult {
+        QString condition;              ///< Condition expression.
+        QString suspendScope;           ///< Suspend scope (`"All"` or rank subset).
         int lineOneBased = 0;           ///< 1-based target source line.
         bool wasPreviouslySet = false;  ///< True if a breakpoint existed before opening the popover.
         bool accepted = false;          ///< True if the user confirmed changes.
         bool enabledChecked = true;     ///< Requested enabled state.
-        QString condition;              ///< Condition expression.
-        QString suspendScope;           ///< Suspend scope (`"All"` or rank subset).
         bool removeRequested = false;   ///< True if the user clicked Remove.
     };
 

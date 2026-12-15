@@ -680,15 +680,15 @@ void MpiQueueAnalyzer::recomputeAnalysis() {
         send.status = QStringLiteral("DATATYPE MISMATCH");
         pr.hasIssue = true;
         pr.status = QStringLiteral("DATATYPE MISMATCH");
-        snap.diagnostics.push_back({MpiQueueDiagnosticKind::DatatypeMismatch, pr.rank, send.rank,
-                                    pr.tag, send.tag,
-                                    pr.requestPtr != 0ULL ? pr.requestPtr : send.requestPtr,
-                                    !pr.callsiteFile.isEmpty() ? pr.callsiteFile : send.callsiteFile,
-                                    pr.callsiteLine > 0 ? pr.callsiteLine : send.callsiteLine,
+        snap.diagnostics.push_back({pr.requestPtr != 0ULL ? pr.requestPtr : send.requestPtr,
                                     pr.callsitePc != 0ULL ? pr.callsitePc : send.callsitePc,
+                                    !pr.callsiteFile.isEmpty() ? pr.callsiteFile : send.callsiteFile,
                                     QStringLiteral("DATATYPE MISMATCH"),
                                     QStringLiteral("Datatype Mismatch R%1 -> R%2 (tag=%3): %4")
-                                        .arg(send.rank).arg(pr.rank).arg(send.tag).arg(mismatchReason)});
+                                        .arg(send.rank).arg(pr.rank).arg(send.tag).arg(mismatchReason),
+                                    MpiQueueDiagnosticKind::DatatypeMismatch, pr.rank, send.rank,
+                                    pr.tag, send.tag,
+                                    pr.callsiteLine > 0 ? pr.callsiteLine : send.callsiteLine});
       }
       continue;
     }
@@ -743,15 +743,15 @@ void MpiQueueAnalyzer::recomputeAnalysis() {
         ux.status = QStringLiteral("DATATYPE MISMATCH");
         pr.hasIssue = true;
         pr.status = QStringLiteral("DATATYPE MISMATCH");
-        snap.diagnostics.push_back({MpiQueueDiagnosticKind::DatatypeMismatch, ux.rank, ux.peer,
-                                    pr.tag, ux.tag,
-                                    pr.requestPtr != 0ULL ? pr.requestPtr : ux.requestPtr,
-                                    !pr.callsiteFile.isEmpty() ? pr.callsiteFile : ux.callsiteFile,
-                                    pr.callsiteLine > 0 ? pr.callsiteLine : ux.callsiteLine,
+        snap.diagnostics.push_back({pr.requestPtr != 0ULL ? pr.requestPtr : ux.requestPtr,
                                     pr.callsitePc != 0ULL ? pr.callsitePc : ux.callsitePc,
+                                    !pr.callsiteFile.isEmpty() ? pr.callsiteFile : ux.callsiteFile,
                                     QStringLiteral("DATATYPE MISMATCH"),
                                     QStringLiteral("Datatype Mismatch R%1 -> R%2 (tag=%3): %4")
-                                        .arg(ux.peer).arg(ux.rank).arg(ux.tag).arg(mismatchReason)});
+                                        .arg(ux.peer).arg(ux.rank).arg(ux.tag).arg(mismatchReason),
+                                    MpiQueueDiagnosticKind::DatatypeMismatch, ux.rank, ux.peer,
+                                    pr.tag, ux.tag,
+                                    pr.callsiteLine > 0 ? pr.callsiteLine : ux.callsiteLine});
       } else {
         ux.status = QStringLiteral("MATCHABLE");
       }
@@ -763,14 +763,14 @@ void MpiQueueAnalyzer::recomputeAnalysis() {
       pr.hasIssue = true;
       pr.status = QStringLiteral("TAG MISMATCH (expected %1, got %2)").arg(pr.tag).arg(ux.tag);
       ux.status = QStringLiteral("TAG MISMATCH (got %1, posted %2)").arg(ux.tag).arg(pr.tag);
-      snap.diagnostics.push_back({MpiQueueDiagnosticKind::TagMismatch, ux.rank, ux.peer, pr.tag, ux.tag,
-                                  pr.requestPtr != 0ULL ? pr.requestPtr : ux.requestPtr,
-                                  !pr.callsiteFile.isEmpty() ? pr.callsiteFile : ux.callsiteFile,
-                                  pr.callsiteLine > 0 ? pr.callsiteLine : ux.callsiteLine,
+      snap.diagnostics.push_back({pr.requestPtr != 0ULL ? pr.requestPtr : ux.requestPtr,
                                   pr.callsitePc != 0ULL ? pr.callsitePc : ux.callsitePc,
+                                  !pr.callsiteFile.isEmpty() ? pr.callsiteFile : ux.callsiteFile,
                                   QStringLiteral("TAG MISMATCH"),
                                   QStringLiteral("Tag Mismatch on Rank %1 from Rank %2: arrived tag=%3 vs PostedReceive tag=%4 (%5)")
-                                      .arg(ux.rank).arg(ux.peer).arg(ux.tag).arg(pr.tag).arg(pr.formattedCallsite())});
+                                      .arg(ux.rank).arg(ux.peer).arg(ux.tag).arg(pr.tag).arg(pr.formattedCallsite()),
+                                  MpiQueueDiagnosticKind::TagMismatch, ux.rank, ux.peer, pr.tag, ux.tag,
+                                  pr.callsiteLine > 0 ? pr.callsiteLine : ux.callsiteLine});
     } else if (peerMismatchIdx >= 0) {
       auto& pr = snap.postedReceives[peerMismatchIdx];
       pr.hasIssue = true;
@@ -778,20 +778,22 @@ void MpiQueueAnalyzer::recomputeAnalysis() {
       const QString label = offByOne ? QStringLiteral("OFF-BY-ONE PEER") : QStringLiteral("PEER MISMATCH");
       pr.status = QStringLiteral("%1 (expected %2, got %3)").arg(label).arg(pr.peer).arg(ux.peer);
       ux.status = pr.status;
-      snap.diagnostics.push_back({MpiQueueDiagnosticKind::PartnerMismatch, ux.rank, ux.peer, pr.tag, ux.tag,
-                                  pr.requestPtr,
+      snap.diagnostics.push_back({pr.requestPtr,
+                                  pr.callsitePc,
                                   !pr.callsiteFile.isEmpty() ? pr.callsiteFile : ux.callsiteFile,
-                                  pr.callsiteLine > 0 ? pr.callsiteLine : ux.callsiteLine,
-                                  pr.callsitePc, label,
+                                  label,
                                   QStringLiteral("%1 on Rank %2 (tag=%3): message from Rank %4 while PostedReceive waits on Rank %5 (%6)")
-                                      .arg(label).arg(ux.rank).arg(ux.tag).arg(ux.peer).arg(pr.peer).arg(pr.formattedCallsite())});
+                                      .arg(label).arg(ux.rank).arg(ux.tag).arg(ux.peer).arg(pr.peer).arg(pr.formattedCallsite()),
+                                  MpiQueueDiagnosticKind::PartnerMismatch, ux.rank, ux.peer, pr.tag, ux.tag,
+                                  pr.callsiteLine > 0 ? pr.callsiteLine : ux.callsiteLine});
     } else {
       ux.status = QStringLiteral("UNMATCHED UNEXPECTED");
-      snap.diagnostics.push_back({MpiQueueDiagnosticKind::UnmatchedUnexpected, ux.rank, ux.peer, -1, ux.tag,
-                                  ux.requestPtr, ux.callsiteFile, ux.callsiteLine, ux.callsitePc,
+      snap.diagnostics.push_back({ux.requestPtr, ux.callsitePc, ux.callsiteFile,
                                   QStringLiteral("UNMATCHED"),
                                   QStringLiteral("Unmatched Unexpected Message on Rank %1 from Rank %2 (tag=%3, %4 B)")
-                                      .arg(ux.rank).arg(ux.peer).arg(ux.tag).arg(ux.bytes)});
+                                      .arg(ux.rank).arg(ux.peer).arg(ux.tag).arg(ux.bytes),
+                                  MpiQueueDiagnosticKind::UnmatchedUnexpected, ux.rank, ux.peer, -1, ux.tag,
+                                  ux.callsiteLine});
     }
   }
 
@@ -810,12 +812,13 @@ void MpiQueueAnalyzer::recomputeAnalysis() {
     const auto& st = it.value();
     for (const auto& ov : st.overwrittenRequests) {
       snap.openRequests.push_back(ov);
-      snap.diagnostics.push_back({MpiQueueDiagnosticKind::OverwrittenRequest, rank, ov.peer, -1, ov.tag,
-                                  ov.requestPtr, ov.callsiteFile, ov.callsiteLine, ov.callsitePc,
+      snap.diagnostics.push_back({ov.requestPtr, ov.callsitePc, ov.callsiteFile,
                                   QStringLiteral("OVERWRITTEN LEAK"),
                                   QStringLiteral("Overwritten MPI_Request 0x%1 on Rank %2 (%3 -> peer %4, tag=%5 at %6) before MPI_Wait/Test")
                                       .arg(ov.requestPtr, 0, 16).arg(rank).arg(ov.primitive)
-                                      .arg(ov.peer).arg(ov.tag).arg(ov.formattedCallsite())});
+                                      .arg(ov.peer).arg(ov.tag).arg(ov.formattedCallsite()),
+                                  MpiQueueDiagnosticKind::OverwrittenRequest, rank, ov.peer, -1, ov.tag,
+                                  ov.callsiteLine});
     }
     for (auto reqIt = st.activeRequests.constBegin(); reqIt != st.activeRequests.constEnd(); ++reqIt) {
       MpiOpenRequestEntry req = reqIt.value();
@@ -831,12 +834,13 @@ void MpiQueueAnalyzer::recomputeAnalysis() {
       }
       snap.openRequests.push_back(req);
       if (req.orphanedAtFinalize || st.pausedFlagged) {
-        snap.diagnostics.push_back({MpiQueueDiagnosticKind::OrphanedRequest, rank, req.peer, -1, req.tag,
-                                    req.requestPtr, req.callsiteFile, req.callsiteLine, req.callsitePc, req.status,
+        snap.diagnostics.push_back({req.requestPtr, req.callsitePc, req.callsiteFile, req.status,
                                     QStringLiteral("%1 MPI_Request 0x%2 on Rank %3 (%4 peer %5, tag=%6 at %7)")
                                         .arg(req.orphanedAtFinalize ? QStringLiteral("Orphaned") : QStringLiteral("Unwaited"))
                                         .arg(req.requestPtr, 0, 16).arg(rank).arg(req.primitive)
-                                        .arg(req.peer).arg(req.tag).arg(req.formattedCallsite())});
+                                        .arg(req.peer).arg(req.tag).arg(req.formattedCallsite()),
+                                    MpiQueueDiagnosticKind::OrphanedRequest, rank, req.peer, -1, req.tag,
+                                    req.callsiteLine});
       }
     }
     for (const auto& coll : st.collectiveCalls) {
@@ -851,10 +855,11 @@ void MpiQueueAnalyzer::recomputeAnalysis() {
   for (const auto& f : snap.collectiveFindings) {
     if (!f.isError) continue;
     const int primaryRank = f.involvedRanks.isEmpty() ? 0 : f.involvedRanks.first();
-    snap.diagnostics.push_back({MpiQueueDiagnosticKind::CollectiveSemanticMismatch, primaryRank, -1,
-                                -1, -1, 0ULL, {}, 0, 0ULL,
+    snap.diagnostics.push_back({0ULL, 0ULL, {},
                                 mpi::MpiCollectiveValidator::issueKindLabel(f.kind),
-                                f.summary});
+                                f.summary,
+                                MpiQueueDiagnosticKind::CollectiveSemanticMismatch, primaryRank, -1,
+                                -1, -1, 0});
   }
 
   snap.rmaReport = m_rmaTracker.buildReport();

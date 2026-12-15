@@ -17,22 +17,22 @@ struct AbiArgumentSlot {
   QString roleLabel;
   /// @brief Canonical lowercase register mnemonic (for example, `"rdi"` or `"xmm0"`).
   QString regName;
-  /// @brief True for XMM floating-point slots (`xmm0`..`xmm3`).
-  bool isFloat = false;
   /// @brief Raw or normalized hexadecimal register string.
   QString rawHex;
+  /// @brief Human-readable hex, signed/unsigned, or floating-point summary.
+  QString decodedSummary;
   /// @brief Decoded unsigned 64-bit integer value.
   uint64_t uintVal = 0ULL;
   /// @brief Decoded signed 64-bit integer value.
   int64_t intVal = 0LL;
   /// @brief Decoded IEEE-754 double value for XMM slots.
   double doubleVal = 0.0;
+  /// @brief True for XMM floating-point slots (`xmm0`..`xmm3`).
+  bool isFloat = false;
   /// @brief True when `rawHex` parsed cleanly into numeric form.
   bool validNumeric = false;
   /// @brief True when `uintVal` falls within the canonical user-space pointer range.
   bool looksLikePointer = false;
-  /// @brief Human-readable hex, signed/unsigned, or floating-point summary.
-  QString decodedSummary;
 };
 
 /// @brief Stateless System V AMD64 ABI argument decoder and GDB cast-expression helper.

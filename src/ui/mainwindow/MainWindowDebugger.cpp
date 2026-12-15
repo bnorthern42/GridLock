@@ -813,7 +813,7 @@ void MainWindow::loadBreakpointMetadataFromConfig(const QString& targetBinary) {
         const QString absPath = fi.absoluteFilePath();
         const QString canonPath = fi.canonicalFilePath().isEmpty() ? absPath : fi.canonicalFilePath();
         m_persistentBreakpoints[absPath].insert(bc.line);
-        const BreakpointRankMeta meta{bc.rankFilter, bc.condition, bc.ignoreCount, bc.logMessage, bc.enabled};
+        const BreakpointRankMeta meta{bc.condition, bc.logMessage, bc.rankFilter, bc.ignoreCount, bc.enabled};
         m_breakpointRankMeta[absPath][bc.line] = meta;
         if (canonPath != absPath) m_breakpointRankMeta[canonPath][bc.line] = meta;
     }

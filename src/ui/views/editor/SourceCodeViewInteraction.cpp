@@ -296,12 +296,12 @@ void SourceCodeView::lineNumberAreaMousePressEvent(QMouseEvent* event) {
         dlg.positionNearAnchor(iconGlobalPos);
         const bool accepted = (dlg.exec() == QDialog::Accepted);
         handleBreakpointPopoverResult(BreakpointPopoverResult{
+            .condition = dlg.condition(),
+            .suspendScope = dlg.suspendScope(),
             .lineOneBased = lineNum,
             .wasPreviouslySet = wasPreviouslySet,
             .accepted = accepted,
             .enabledChecked = dlg.isBreakpointEnabled(),
-            .condition = dlg.condition(),
-            .suspendScope = dlg.suspendScope(),
             .removeRequested = dlg.isRemoveRequested()});
         if (accepted && !dlg.isRemoveRequested()) {
             setBreakpointOptions(lineNum, dlg.condition(), dlg.ignoreCount(), dlg.logMessage());

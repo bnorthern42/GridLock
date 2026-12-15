@@ -118,6 +118,8 @@ typedef void (GRIDLOCK_CALL *gridlock_deferred_fn_t)(void* user_data);
 typedef struct gridlock_core_api_s {
   /// @brief Byte size of @ref gridlock_core_api_t populated by the host.
   uint32_t struct_size;
+  /// @brief Reserved bitmask (`0` in ABI v2.0); ensures 8-byte alignment for function pointers.
+  uint32_t reserved_flags;
   /// @brief Allocates `num_bytes` from the host heap; release via `free_bytes`.
   void* (GRIDLOCK_CALL *alloc_bytes)(void* host_ctx, size_t num_bytes);
   /// @brief Frees a buffer previously returned by `alloc_bytes` (`NULL` is a no-op).

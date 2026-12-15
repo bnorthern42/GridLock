@@ -37,10 +37,18 @@ enum class OmpAffinityStatus {
 
 /// @brief Sampled CPU core, NUMA node, allowed CPU mask, and migration/oversubscription status for one thread.
 struct ThreadAffinityInfo {
-    /// @brief Debugger-local thread identifier (`ThreadEntry::threadId`).
-    int debuggerThreadId = 0;
     /// @brief Linux OS LWP / thread ID.
     qint64 osTid = 0;
+    /// @brief Sorted logical CPU IDs allowed by `sched_getaffinity` or `/proc/.../status`.
+    QVector<int> allowedCpus;
+    /// @brief Sorted NUMA node IDs spanned by `allowedCpus`.
+    QVector<int> allowedNumaNodes;
+    /// @brief Compact display label (e.g. `"CPU 2 / NUMA 0 (pinned)"`, `"CPU 2 / NUMA 0 [OVERSUBSCRIBED x2]"`).
+    QString summaryLabel;
+    /// @brief Detailed tooltip string including allowed CPU list and migration history.
+    QString detailTooltip;
+    /// @brief Debugger-local thread identifier (`ThreadEntry::threadId`).
+    int debuggerThreadId = 0;
     /// @brief Logical OpenMP thread number (`omp_get_thread_num()`), or `-1` if unknown.
     int ompThreadNum = -1;
     /// @brief Current logical CPU core from `/proc/<pid>/task/<tid>/stat` field 39 (`processor`), or `-1`.
@@ -49,22 +57,14 @@ struct ThreadAffinityInfo {
     int activeNumaNode = -1;
     /// @brief Previously observed logical CPU core from the prior refresh, or `-1`.
     int previousCpu = -1;
-    /// @brief True when `activeCpu` changed relative to `previousCpu`.
-    bool migratedSinceLastSample = false;
-    /// @brief True when `activeCpu` migrated across distinct NUMA nodes.
-    bool crossNumaMigrated = false;
-    /// @brief Sorted logical CPU IDs allowed by `sched_getaffinity` or `/proc/.../status`.
-    QVector<int> allowedCpus;
-    /// @brief Sorted NUMA node IDs spanned by `allowedCpus`.
-    QVector<int> allowedNumaNodes;
     /// @brief Number of OpenMP threads currently running on `activeCpu`.
     int sharingThreadCount = 0;
     /// @brief Classified pinning health status.
     OmpAffinityStatus status = OmpAffinityStatus::Unknown;
-    /// @brief Compact display label (e.g. `"CPU 2 / NUMA 0 (pinned)"`, `"CPU 2 / NUMA 0 [OVERSUBSCRIBED x2]"`).
-    QString summaryLabel;
-    /// @brief Detailed tooltip string including allowed CPU list and migration history.
-    QString detailTooltip;
+    /// @brief True when `activeCpu` changed relative to `previousCpu`.
+    bool migratedSinceLastSample = false;
+    /// @brief True when `activeCpu` migrated across distinct NUMA nodes.
+    bool crossNumaMigrated = false;
 };
 
 /// @brief Consolidated single-host CPU/NUMA pinning report across all inspected OpenMP threads.

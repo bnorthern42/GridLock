@@ -94,10 +94,10 @@ struct ResolvedLuaCallback {
 
 struct LuaBpHitContext {
   void* callbackHandle = nullptr;
-  int32_t rankFilter = -1;
   std::string fileFilter;
-  int32_t lineFilter = 0;
   std::string logExpr;
+  int32_t rankFilter = -1;
+  int32_t lineFilter = 0;
   bool autoContinue = false;
 };
 
@@ -194,10 +194,10 @@ class LuaVmRuntime {
 
   const gridlock_host_api_t* m_host = nullptr;
   lua_State* m_L = nullptr;
-  bool m_timedOut = false;
   uint64_t m_vmGeneration = 1u;
-  int m_pcallDepth = 0;
   uint64_t m_synthCmdSeq = 1u;
+  int m_pcallDepth = 0;
+  bool m_timedOut = false;
 
   std::unordered_map<lua_State*, int> m_statePcallDepth;
   std::vector<lua_State*> m_deferredCloseStates;

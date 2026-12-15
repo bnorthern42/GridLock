@@ -32,14 +32,14 @@ extern "C" {
 typedef struct gridlock_mcp_tool_spec {
   /// @brief Byte size of @ref gridlock_mcp_tool_spec_t populated by the caller (`sizeof(*spec)`).
   uint32_t struct_size;
+  /// @brief Non-zero for read-only inspection tools; `0` for mutating tools requiring MCP Read-Write mode.
+  int32_t read_only;
   /// @brief Short tool name; host prefixes as `"plugin.<plugin_id>.<name>"`.
   const char* name;
   /// @brief Human-readable tool summary surfaced in `tools/list`.
   const char* description;
   /// @brief Optional JSON Schema object string for `inputSchema` (`NULL` defaults to `"{}"`).
   const char* input_schema_json;
-  /// @brief Non-zero for read-only inspection tools; `0` for mutating tools requiring MCP Read-Write mode.
-  int read_only;
   /// @brief Zero-initialized trailing reserved slots for ABI v2.x forward compatibility.
   void* _reserved[12];
 } gridlock_mcp_tool_spec_t;
@@ -51,6 +51,8 @@ typedef struct gridlock_mcp_tool_spec {
 typedef struct gridlock_mcp_resource_spec {
   /// @brief Byte size of @ref gridlock_mcp_resource_spec_t populated by the caller (`sizeof(*spec)`).
   uint32_t struct_size;
+  /// @brief Explicit alignment padding (`0`).
+  uint32_t _pad0;
   /// @brief Resource path suffix; host prefixes as `"gridlock://plugin/<plugin_id>/<uri_suffix>"`.
   const char* uri_suffix;
   /// @brief Human-readable resource title surfaced in `resources/list`.
@@ -70,8 +72,8 @@ typedef struct gridlock_mcp_resource_spec {
 /// @param[in] out_json_buf_cap Capacity of @p out_json_buf in bytes (excluding trailing NUL).
 /// @param[out] out_written_len Optional byte count written into @p out_json_buf (excluding NUL).
 /// @param[in] user_data Opaque pointer passed to `register_tool`.
-/// @returns `0` (@ref GRIDLOCK_OK) on success, or a non-zero error status code.
-typedef int (GRIDLOCK_CALL *gridlock_mcp_tool_cb_t)(
+/// @returns `0` (@ref GRIDLOCK_OK) on success, or a negative @ref GridLockStatusCode.
+typedef GridLockStatus (GRIDLOCK_CALL *gridlock_mcp_tool_cb_t)(
     const char* args_json,
     char* out_json_buf,
     size_t out_json_buf_cap,
@@ -84,8 +86,8 @@ typedef int (GRIDLOCK_CALL *gridlock_mcp_tool_cb_t)(
 /// @param[in] out_buf_cap Capacity of @p out_buf in bytes (excluding trailing NUL).
 /// @param[out] out_written_len Optional byte count written into @p out_buf (excluding NUL).
 /// @param[in] user_data Opaque pointer passed to `register_resource`.
-/// @returns `0` (@ref GRIDLOCK_OK) on success, or a non-zero error status code.
-typedef int (GRIDLOCK_CALL *gridlock_mcp_resource_cb_t)(
+/// @returns `0` (@ref GRIDLOCK_OK) on success, or a negative @ref GridLockStatusCode.
+typedef GridLockStatus (GRIDLOCK_CALL *gridlock_mcp_resource_cb_t)(
     char* out_buf,
     size_t out_buf_cap,
     size_t* out_written_len,
@@ -99,22 +101,24 @@ typedef int (GRIDLOCK_CALL *gridlock_mcp_resource_cb_t)(
 typedef struct gridlock_mcp_api {
   /// @brief Byte size of @ref gridlock_mcp_api_t populated by the host (`sizeof(gridlock_mcp_api_t)`).
   uint32_t struct_size;
+  /// @brief Reserved bitmask (`0` in ABI v2.0); ensures 8-byte alignment for function pointers.
+  uint32_t reserved_flags;
   /// @brief Returns non-zero when an MCP server transport (stdio or localhost SSE) is active.
-  int (GRIDLOCK_CALL *is_enabled)(void);
+  int32_t (GRIDLOCK_CALL *is_enabled)(void);
   /// @brief Returns non-zero when MCP Read-Write mode has been explicitly enabled.
-  int (GRIDLOCK_CALL *is_read_write_enabled)(void);
+  int32_t (GRIDLOCK_CALL *is_read_write_enabled)(void);
   /// @brief Registers a namespaced MCP tool owned by the active plugin (`0` on success).
-  int (GRIDLOCK_CALL *register_tool)(const gridlock_mcp_tool_spec_t* spec,
-                                     gridlock_mcp_tool_cb_t callback,
-                                     void* user_data);
+  GridLockStatus (GRIDLOCK_CALL *register_tool)(const gridlock_mcp_tool_spec_t* spec,
+                                                gridlock_mcp_tool_cb_t callback,
+                                                void* user_data);
   /// @brief Unregisters a previously registered tool by short @p name or full prefixed name (`0` on success).
-  int (GRIDLOCK_CALL *unregister_tool)(const char* name);
+  GridLockStatus (GRIDLOCK_CALL *unregister_tool)(const char* name);
   /// @brief Registers a namespaced MCP resource owned by the active plugin (`0` on success).
-  int (GRIDLOCK_CALL *register_resource)(const gridlock_mcp_resource_spec_t* spec,
-                                         gridlock_mcp_resource_cb_t callback,
-                                         void* user_data);
+  GridLockStatus (GRIDLOCK_CALL *register_resource)(const gridlock_mcp_resource_spec_t* spec,
+                                                    gridlock_mcp_resource_cb_t callback,
+                                                    void* user_data);
   /// @brief Unregisters a previously registered resource by @p uri_suffix or full URI (`0` on success).
-  int (GRIDLOCK_CALL *unregister_resource)(const char* uri_suffix);
+  GridLockStatus (GRIDLOCK_CALL *unregister_resource)(const char* uri_suffix);
   /// @brief Zero-initialized trailing reserved slots for ABI v2.x forward compatibility.
   void* _reserved[12];
 } gridlock_mcp_api_t;

@@ -36,12 +36,12 @@ struct DwarfInlineFrame {
     QString functionName;
     /// @brief Caller source file (`DW_AT_call_file`).
     QString callFile;
-    /// @brief 1-based caller line (`DW_AT_call_line`, `-1` if unavailable).
-    int callLine = -1;
     /// @brief Inclusive low PC of the subprogram or inlined range.
     uint64_t lowPc = 0;
     /// @brief Exclusive high PC of the subprogram or inlined range.
     uint64_t highPc = 0;
+    /// @brief 1-based caller line (`DW_AT_call_line`, `-1` if unavailable).
+    int callLine = -1;
     /// @brief True for `DW_TAG_inlined_subroutine`; false for the enclosing concrete `DW_TAG_subprogram`.
     bool isInlined = false;
 };

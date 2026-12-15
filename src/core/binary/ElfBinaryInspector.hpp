@@ -37,14 +37,14 @@ struct ElfSectionInfo {
 struct ElfSymbolInfo {
     /// @brief Demangled or raw symbol name.
     QString name;
+    /// @brief Owning section name (for example `.text`, `.data`, `.bss`, `.rodata`).
+    QString sectionName;
     /// @brief Symbol virtual memory address (`st_value`).
     uint64_t address = 0;
     /// @brief Symbol byte size (`st_size`).
     uint64_t size = 0;
     /// @brief True when `ELF64_ST_TYPE(st_info) == STT_FUNC`.
     bool isFunction = false;
-    /// @brief Owning section name (for example `.text`, `.data`, `.bss`, `.rodata`).
-    QString sectionName;
     /// @brief Raw ELF symbol type (`STT_FUNC`, `STT_OBJECT`, `STT_NOTYPE`, etc.).
     uint8_t elfType = 0;
     /// @brief Raw ELF symbol binding (`STB_LOCAL`, `STB_GLOBAL`, `STB_WEAK`).
@@ -275,29 +275,29 @@ private:
     QString m_filePath;
     qint64 m_binaryMtimeMs = 0;
     QByteArray m_fileData;
-    bool m_valid = false;
-    uint16_t m_elfMachine = EM_NONE;
-    bool m_useCapstone = (GRIDLOCK_HAS_CAPSTONE != 0);
-    bool m_useLibdw = (GRIDLOCK_HAS_LIBDW != 0);
     uint64_t m_entryPoint = 0;
     QList<ElfSectionInfo> m_sections;
     QList<ElfSymbolInfo> m_symbols;
     QList<ElfSymbolInfo> m_dataSymbols;
     QList<ElfStringInfo> m_strings;
-    int m_patchedByteCount = 0;
     QString m_sourceFileFilter;
     mutable std::map<int, uint64_t> m_dwarfLineToAddr;
     mutable std::map<uint64_t, int> m_dwarfAddrToLine;
     mutable std::map<uint64_t, DwarfSourceLocation> m_dwarfAddrToLoc;
     mutable QHash<QString, std::map<int, uint64_t>> m_dwarfFileLineToAddr;
-    mutable bool m_dwarfLineTableLoaded = false;
     mutable uint64_t m_cachedDisasmStart = 0;
     mutable uint64_t m_cachedDisasmSize = 0;
-    mutable int m_cachedPatchGen = -1;
     mutable QString m_cachedDisasmText;
     mutable QString m_cachedDisasmFilter;
     mutable QVector<DecodedInstruction> m_cachedDecodedInstructions;
     mutable std::unique_ptr<hpc::LibdwDwarfReader> m_inlineDwarfReader;
+    int m_patchedByteCount = 0;
+    mutable int m_cachedPatchGen = -1;
+    uint16_t m_elfMachine = EM_NONE;
+    bool m_valid = false;
+    bool m_useCapstone = (GRIDLOCK_HAS_CAPSTONE != 0);
+    bool m_useLibdw = (GRIDLOCK_HAS_LIBDW != 0);
+    mutable bool m_dwarfLineTableLoaded = false;
 };
 
 namespace utils {

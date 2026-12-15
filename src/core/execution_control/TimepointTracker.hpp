@@ -39,20 +39,20 @@ struct PendingTimepointStart {
 struct TimepointHitEntry {
   /// @brief Wall-clock epoch timestamp in milliseconds.
   qint64 timestampMs = 0;
+  /// @brief Measured monotonic elapsed duration in milliseconds.
+  double elapsedMs = 0.0;
+  /// @brief Short timepoint code (`TM-1`, etc.).
+  QString displayCode;
+  /// @brief Formatted `start -> end` target summary.
+  QString targetRange;
+  /// @brief Preformatted log line for display in the Timepoints table and console.
+  QString formattedLine;
   /// @brief Primary rank associated with the hit (`endRank` for completed intervals).
   int rank = 0;
   /// @brief Rank that triggered the matching `T0` start probe.
   int startRank = 0;
   /// @brief Rank that triggered the `T1` end probe.
   int endRank = 0;
-  /// @brief Short timepoint code (`TM-1`, etc.).
-  QString displayCode;
-  /// @brief Formatted `start -> end` target summary.
-  QString targetRange;
-  /// @brief Measured monotonic elapsed duration in milliseconds.
-  double elapsedMs = 0.0;
-  /// @brief Preformatted log line for display in the Timepoints table and console.
-  QString formattedLine;
   /// @brief True when emitted on a `T0` start or log-only hit rather than a completed `T0 -> T1` interval.
   bool isLogOnly = false;
 };
@@ -69,8 +69,6 @@ struct TimepointHitDispatch {
 
 /// @brief Per-rank rolling latency statistics for one `EventPointType::Timepoint`.
 struct RankTimingStats {
-  /// @brief Zero-based MPI rank.
-  int rank = 0;
   /// @brief Most recent completed interval duration in milliseconds.
   double lastMs = 0.0;
   /// @brief Minimum observed interval duration in milliseconds.
@@ -83,6 +81,8 @@ struct RankTimingStats {
   uint64_t sampleCount = 0;
   /// @brief Count of `T0` starts overwritten before a matching `T1` arrived.
   uint64_t unmatchedStartCount = 0;
+  /// @brief Zero-based MPI rank.
+  int rank = 0;
   /// @brief True if a `T0` timestamp is currently open awaiting `T1`.
   bool hasActiveStart = false;
 };

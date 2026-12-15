@@ -182,6 +182,8 @@ typedef GridLockStatus (GRIDLOCK_CALL *gridlock_visualizer_emit_child_fn_t)(
 typedef struct gridlock_visualizer_output_s {
   /// @brief Byte size of @ref gridlock_visualizer_output_t populated by the host.
   uint32_t struct_size;
+  /// @brief Explicit alignment padding (`0`).
+  uint32_t _pad0;
   /// @brief Opaque host writer handle passed to `set_summary` and `add_child`.
   void* writer_ctx;
   /// @brief Overrides the parent row's display value string in the Variables tree.
@@ -206,12 +208,12 @@ typedef GridLockStatus (GRIDLOCK_CALL *gridlock_type_visualizer_fn_t)(
 typedef struct gridlock_type_visualizer_desc_s {
   /// @brief Caller-filled `sizeof(gridlock_type_visualizer_desc_t)`.
   uint32_t struct_size;
+  /// @brief Precedence weight (higher wins on overlapping type matches).
+  int32_t priority;
   /// @brief Unique visualizer identifier for updates and unregistration.
   const char* visualizer_id_utf8;
   /// @brief ECMAScript/PCRE regular expression matched against variable type strings.
   const char* type_regex_utf8;
-  /// @brief Precedence weight (higher wins on overlapping type matches).
-  int32_t priority;
   /// @brief Non-NULL formatting callback invoked on matching variables.
   gridlock_type_visualizer_fn_t format_fn;
   /// @brief Opaque plugin context passed to `format_fn`.
@@ -230,6 +232,8 @@ typedef struct gridlock_rank_badge_desc_s {
   const char* tooltip_utf8;
   /// @brief Semantic color severity (@ref GridLockBadgeSeverityCode).
   GridLockBadgeSeverity severity;
+  /// @brief Explicit tail alignment padding (`0`).
+  uint32_t _pad0;
 } gridlock_rank_badge_desc_t;
 
 /// @brief Per-rank MPI collective alignment snapshot returned by `query_mpi_collectives`.
@@ -314,14 +318,14 @@ typedef struct gridlock_mpi_queue_record_s {
 typedef struct gridlock_event_point_record_s {
   /// @brief Caller-filled `sizeof(gridlock_event_point_record_t)`.
   uint32_t struct_size;
-  /// @brief Unique monotonic EventPoint ID.
-  uint64_t id;
   /// @brief Internal `EventPointType` enumerator integer.
   int32_t type;
-  /// @brief Non-zero when the EventPoint is currently armed.
-  int32_t enabled;
+  /// @brief Unique monotonic EventPoint ID.
+  uint64_t id;
   /// @brief Cumulative trigger count recorded across all scoped ranks.
   uint64_t hit_count;
+  /// @brief Non-zero when the EventPoint is currently armed.
+  int32_t enabled;
   /// @brief 1-based source line number for line/timepoint EventPoints (`0` otherwise).
   int32_t line;
   /// @brief Short display code such as `"BP-001"` or `"TP-002"`.
@@ -340,6 +344,8 @@ typedef struct gridlock_event_point_record_s {
 typedef struct gridlock_event_point_create_desc_s {
   /// @brief Caller-filled `sizeof(gridlock_event_point_create_desc_t)`.
   uint32_t struct_size;
+  /// @brief Non-zero to suspend scoped ranks when the EventPoint triggers.
+  int32_t suspend;
   /// @brief EventPoint type string (`"line"`, `"symbol"`, `"watchpoint"`, `"tracepoint"`, `"timepoint"`).
   const char* type_utf8;
   /// @brief Target specification (`"file.cpp:42"`, symbol name, or watch expression).
@@ -350,8 +356,6 @@ typedef struct gridlock_event_point_create_desc_s {
   const char* scope_utf8;
   /// @brief Optional logpoint format template string (`NULL` to disable logging).
   const char* log_template_utf8;
-  /// @brief Non-zero to suspend scoped ranks when the EventPoint triggers.
-  int32_t suspend;
   /// @brief Non-zero to capture a CoW checkpoint automatically on hit.
   int32_t create_checkpoint;
   /// @brief Non-zero to record a stack trace snapshot on hit.
@@ -362,6 +366,8 @@ typedef struct gridlock_event_point_create_desc_s {
 typedef struct gridlock_timepoint_rank_stat_t {
   /// @brief 0-based MPI rank index.
   int32_t rank;
+  /// @brief Explicit alignment padding (`0`).
+  uint32_t _pad0;
   /// @brief Number of completed start->end timing samples on `rank`.
   uint64_t sample_count;
   /// @brief Most recent interval duration in milliseconds.
@@ -381,14 +387,10 @@ typedef struct gridlock_timepoint_rank_stat_t {
 typedef struct gridlock_timepoint_record_t {
   /// @brief Caller-filled `sizeof(gridlock_timepoint_record_t)`.
   uint32_t struct_size;
+  /// @brief Number of valid entries populated in `per_rank` (`<= GRIDLOCK_MAX_TIMEPOINT_RANK_STATS`).
+  uint32_t rank_stat_count;
   /// @brief Owning EventPoint ID.
   uint64_t id;
-  /// @brief Display code such as `"TP-001"`.
-  char display_code_utf8[32];
-  /// @brief Start anchor `file:line` or symbol specification.
-  char start_target_utf8[192];
-  /// @brief End anchor `file:line` or symbol specification.
-  char end_target_utf8[192];
   /// @brief Total completed timing samples across all ranks.
   uint64_t total_samples;
   /// @brief Global minimum duration across ranks in milliseconds.
@@ -399,10 +401,14 @@ typedef struct gridlock_timepoint_record_t {
   double max_ms;
   /// @brief Cross-rank straggler skew percentage `((max - min) / avg) * 100`.
   double skew_pct;
-  /// @brief Number of valid entries populated in `per_rank` (`<= GRIDLOCK_MAX_TIMEPOINT_RANK_STATS`).
-  uint32_t rank_stat_count;
   /// @brief Per-rank timing breakdowns.
   gridlock_timepoint_rank_stat_t per_rank[GRIDLOCK_MAX_TIMEPOINT_RANK_STATS];
+  /// @brief Display code such as `"TP-001"`.
+  char display_code_utf8[32];
+  /// @brief Start anchor `file:line` or symbol specification.
+  char start_target_utf8[192];
+  /// @brief End anchor `file:line` or symbol specification.
+  char end_target_utf8[192];
 } gridlock_timepoint_record_t;
 
 /// @brief Host vtable for debugger state queries, memory I/O, MPI telemetry, and visualizers.
@@ -414,6 +420,8 @@ typedef struct gridlock_timepoint_record_t {
 typedef struct gridlock_dbg_api_s {
   /// @brief Byte size of @ref gridlock_dbg_api_t populated by the host.
   uint32_t struct_size;
+  /// @brief Reserved bitmask (`0` in ABI v2.0); ensures 8-byte alignment for function pointers.
+  uint32_t reserved_flags;
   /// @brief Writes the currently focused 0-based MPI rank into `out_rank`.
   GridLockStatus (GRIDLOCK_CALL *active_rank)(void* host_ctx, int32_t* out_rank);
   /// @brief Writes the active session's MPI rank count (`0` when idle) into `out_ranks`.

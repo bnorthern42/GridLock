@@ -115,8 +115,8 @@ class EditHistory {
   size_t m_maxTransactions = 2000;
   std::vector<EditTransaction> m_undoStack;
   std::vector<EditTransaction> m_redoStack;
-  bool m_canCoalesceLast = false;
   size_t m_groupDepth = 0;
+  bool m_canCoalesceLast = false;
   bool m_groupHasInitialTx = false;
 };
 

@@ -25,20 +25,20 @@ struct StructFieldLayout {
     size_t byteSize = 0;
     /// @brief Natural alignment requirement in bytes (`>= 1`).
     size_t alignment = 1;
-    /// @brief True when this entry represents a C/C++ bitfield member.
-    bool isBitfield = false;
-    /// @brief Bit offset within the storage unit when `isBitfield` is true.
-    int bitOffset = 0;
-    /// @brief Bit width when `isBitfield` is true.
-    int bitWidth = 0;
-    /// @brief True for compiler-synthesized virtual table pointer (`_vptr$`) slots.
-    bool isVptr = false;
-    /// @brief True for synthesized internal or tail alignment padding holes.
-    bool isPaddingHole = false;
     /// @brief 0-based 64-byte cache-line index containing the first byte of this field.
     size_t cacheLineStart = 0;
     /// @brief 0-based 64-byte cache-line index containing the last byte of this field.
     size_t cacheLineEnd = 0;
+    /// @brief Bit offset within the storage unit when `isBitfield` is true.
+    int bitOffset = 0;
+    /// @brief Bit width when `isBitfield` is true.
+    int bitWidth = 0;
+    /// @brief True when this entry represents a C/C++ bitfield member.
+    bool isBitfield = false;
+    /// @brief True for compiler-synthesized virtual table pointer (`_vptr$`) slots.
+    bool isVptr = false;
+    /// @brief True for synthesized internal or tail alignment padding holes.
+    bool isPaddingHole = false;
     /// @brief True when `cacheLineStart != cacheLineEnd` (cache-line split).
     bool straddlesCacheLine = false;
 };

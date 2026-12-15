@@ -259,24 +259,24 @@ struct LuaArgSpec {
 
 /// @brief Single configurable action step inside an event point's ordered action pipeline.
 struct EventAction {
-  /// @brief Action primitive kind.
-  EventActionKind kind = EventActionKind::Suspend;
   /// @brief Primary template, expression, note, message, or inline Lua code.
   QString payload;
   /// @brief Raw debugger command list for `RunDebuggerCommands`.
   QStringList commands;
-  /// @brief Target event point ID for `EnableEventPoint` / `DisableEventPoint`.
-  uint64_t targetEventPointId = 0;
-  /// @brief Byte count to read for `CaptureMemory`.
-  uint64_t captureByteCount = 256;
-  /// @brief Halt granularity for `Suspend`.
-  SuspendScope suspendScope = SuspendScope::AllRanks;
-  /// @brief Script-file vs. inline-snippet mode for `ExecuteLua`.
-  LuaExecutionMode luaMode = LuaExecutionMode::ScriptFile;
   /// @brief Filesystem path to a `.lua` script when `luaMode == LuaExecutionMode::ScriptFile`.
   QString luaScriptPath;
   /// @brief Ordered named/positional variable or expression arguments evaluated on hit for `ExecuteLua`.
   QVector<LuaArgSpec> luaArgs;
+  /// @brief Target event point ID for `EnableEventPoint` / `DisableEventPoint`.
+  uint64_t targetEventPointId = 0;
+  /// @brief Byte count to read for `CaptureMemory`.
+  uint64_t captureByteCount = 256;
+  /// @brief Action primitive kind.
+  EventActionKind kind = EventActionKind::Suspend;
+  /// @brief Halt granularity for `Suspend`.
+  SuspendScope suspendScope = SuspendScope::AllRanks;
+  /// @brief Script-file vs. inline-snippet mode for `ExecuteLua`.
+  LuaExecutionMode luaMode = LuaExecutionMode::ScriptFile;
 
   /// @brief Builds a `Suspend` action halting `scope`.
   [[nodiscard]] static EventAction suspend(SuspendScope scope = SuspendScope::AllRanks) {
@@ -365,40 +365,26 @@ struct EventAction {
 struct EventPointSpec {
   /// @brief Monotonic unique identifier assigned by `EventPointRegistry`.
   uint64_t id = 0;
+  /// @brief Optional upstream event point ID that must fire to auto-enable this entry.
+  uint64_t dependsOnId = 0;
+  /// @brief Cumulative matching hit count since creation or reset.
+  uint64_t hitCount = 0;
   /// @brief Short human-readable code (for example `"BP-1"`, `"WP-2"`, `"TM-1"`).
   QString displayCode;
-  /// @brief Event point category.
-  EventPointType type = EventPointType::SourceBreakpoint;
   /// @brief Optional logical group label for bulk filtering and preset organization.
   QString groupName;
   /// @brief Canonical target summary string (`file:line`, symbol, expression, etc.).
   QString target;
-
   /// @brief Source file path for `SourceBreakpoint`, `Tracepoint`, or `Timepoint` start.
   QString file;
-  /// @brief 1-based source line for `SourceBreakpoint`, `Tracepoint`, or `Timepoint` start.
-  int line = 0;
   /// @brief Function or symbol name for `SymbolicBreakpoint` or symbolic `Timepoint`.
   QString symbol;
-  /// @brief Allow pending shared-library resolution when the target symbol is not yet loaded.
-  bool pending = true;
-
   /// @brief Watched C/C++/Fortran lvalue expression or address for `Watchpoint`.
   QString watchExpression;
-  /// @brief Hardware/software memory access trigger mode (`Write`, `Read`, `ReadWrite`).
-  IBackendCoordinator::WatchpointAccessMode watchAccess =
-      IBackendCoordinator::WatchpointAccessMode::Write;
-
-  /// @brief Catchpoint sub-category when `type == EventPointType::Catchpoint`.
-  CatchpointEventKind catchKind = CatchpointEventKind::CppThrow;
   /// @brief Optional regex or syscall/library name filter for `Catchpoint`.
   QString catchFilter;
-
-  /// @brief MPI semantic event kind when `type == EventPointType::MpiEvent`.
-  MpiEventKind mpiKind = MpiEventKind::CollectiveCall;
   /// @brief Optional MPI routine name filter (for example `"MPI_Allreduce"`).
   QString mpiSymbolFilter;
-
   /// @brief Optional start-probe rank scope override for paired `Timepoint` entries.
   TriggerScope startScope;
   /// @brief Optional end-probe rank scope override for paired `Timepoint` entries.
@@ -407,29 +393,37 @@ struct EventPointSpec {
   QString endTarget;
   /// @brief End-probe source file path for `Timepoint`.
   QString endFile;
-  /// @brief 1-based end-probe source line for `Timepoint`.
-  int endLine = 0;
   /// @brief End-probe symbol name for `Timepoint`.
   QString endSymbol;
-  /// @brief Whether to render an inline virtual-text latency lens at `endLine`.
-  bool showInlineLens = true;
-
-  /// @brief Whether this event point is currently armed.
-  bool enabled = true;
   /// @brief Optional debugger boolean condition evaluated before incrementing hits.
   QString condition;
   /// @brief Primary rank/thread trigger scope.
   TriggerScope scope;
-  /// @brief Hit-count gating rule (`Always`, `EveryNthHit`, `AfterNthHit`, `Once`).
-  HitPolicy hitPolicy;
-  /// @brief Default suspend scope when suspending execution.
-  SuspendScope suspendScope = SuspendScope::AllRanks;
-  /// @brief Optional upstream event point ID that must fire to auto-enable this entry.
-  uint64_t dependsOnId = 0;
   /// @brief Ordered action pipeline executed when this event point triggers.
   QVector<EventAction> actions;
-  /// @brief Cumulative matching hit count since creation or reset.
-  uint64_t hitCount = 0;
+  /// @brief Hit-count gating rule (`Always`, `EveryNthHit`, `AfterNthHit`, `Once`).
+  HitPolicy hitPolicy;
+  /// @brief 1-based source line for `SourceBreakpoint`, `Tracepoint`, or `Timepoint` start.
+  int line = 0;
+  /// @brief 1-based end-probe source line for `Timepoint`.
+  int endLine = 0;
+  /// @brief Hardware/software memory access trigger mode (`Write`, `Read`, `ReadWrite`).
+  IBackendCoordinator::WatchpointAccessMode watchAccess =
+      IBackendCoordinator::WatchpointAccessMode::Write;
+  /// @brief Event point category.
+  EventPointType type = EventPointType::SourceBreakpoint;
+  /// @brief Catchpoint sub-category when `type == EventPointType::Catchpoint`.
+  CatchpointEventKind catchKind = CatchpointEventKind::CppThrow;
+  /// @brief MPI semantic event kind when `type == EventPointType::MpiEvent`.
+  MpiEventKind mpiKind = MpiEventKind::CollectiveCall;
+  /// @brief Default suspend scope when suspending execution.
+  SuspendScope suspendScope = SuspendScope::AllRanks;
+  /// @brief Allow pending shared-library resolution when the target symbol is not yet loaded.
+  bool pending = true;
+  /// @brief Whether to render an inline virtual-text latency lens at `endLine`.
+  bool showInlineLens = true;
+  /// @brief Whether this event point is currently armed.
+  bool enabled = true;
 
   /// @brief Returns true if `actions` contains at least one entry of `kind`.
   [[nodiscard]] bool hasAction(EventActionKind kind) const noexcept {
@@ -462,22 +456,14 @@ struct HitHistoryRecord {
   uint64_t sequence = 0;
   /// @brief ID of the fired `EventPointSpec`.
   uint64_t eventPointId = 0;
-  /// @brief Short display code snapshot (`BP-1`, `WP-2`, etc.).
-  QString displayCode;
-  /// @brief Event point category at trigger time.
-  EventPointType type = EventPointType::SourceBreakpoint;
-  /// @brief Target description snapshot.
-  QString target;
-  /// @brief Triggering zero-based MPI rank.
-  int rank = 0;
-  /// @brief Triggering 1-based OS/debugger thread ID.
-  int threadId = 1;
   /// @brief 1-based hit count on the event point when this record fired.
   uint64_t hitNumber = 0;
   /// @brief Epoch timestamp in milliseconds.
   qint64 timestampMs = 0;
-  /// @brief True if execution suspended on this hit; false if auto-continued.
-  bool suspended = false;
+  /// @brief Short display code snapshot (`BP-1`, `WP-2`, etc.).
+  QString displayCode;
+  /// @brief Target description snapshot.
+  QString target;
   /// @brief Interpolated log message emitted by `LogMessage` actions.
   QString formattedLog;
   /// @brief Stack frames collected by `CaptureStack` actions.
@@ -488,6 +474,14 @@ struct HitHistoryRecord {
   QStringList luaOutputLines;
   /// @brief Non-fatal warnings (such as unsupported actions skipped on the active backend).
   QStringList warnings;
+  /// @brief Triggering zero-based MPI rank.
+  int rank = 0;
+  /// @brief Triggering 1-based OS/debugger thread ID.
+  int threadId = 1;
+  /// @brief Event point category at trigger time.
+  EventPointType type = EventPointType::SourceBreakpoint;
+  /// @brief True if execution suspended on this hit; false if auto-continued.
+  bool suspended = false;
 };
 
 /// @brief Converts `type` to its canonical serialized lowercase token.

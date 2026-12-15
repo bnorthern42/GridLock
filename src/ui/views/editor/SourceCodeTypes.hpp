@@ -31,13 +31,29 @@ class SourceCodeView;
  * @brief Visual and rank-filtering metadata stored for an active 1-based breakpoint line.
  */
 struct SourceBreakpointVisualInfo {
-    int rankFilter = -1;       ///< -1 for All Ranks, or >= 0 for a specific 0-based MPI rank.
     QString condition;         ///< Optional C/C++ boolean condition predicate.
-    int ignoreCount = 0;       ///< Number of hits to ignore before stopping (0 = stop immediately).
     QString logMessage;        ///< Non-empty trace expression message for non-suspending Logpoints.
+    QStringList commands = {}; ///< Automated GDB commands executed on hit (`commands ... end`).
+    int rankFilter = -1;       ///< -1 for All Ranks, or >= 0 for a specific 0-based MPI rank.
+    int ignoreCount = 0;       ///< Number of hits to ignore before stopping (0 = stop immediately).
     bool enabled = true;       ///< False when breakpoint is non-destructively disabled (hollow gutter ring).
     bool temporary = false;    ///< True for one-shot temporary (`tbreak`) breakpoints.
-    QStringList commands = {}; ///< Automated GDB commands executed on hit (`commands ... end`).
+
+    SourceBreakpointVisualInfo() = default;
+    SourceBreakpointVisualInfo(int rf,
+                               QString cond = {},
+                               int ign = 0,
+                               QString logMsg = {},
+                               bool en = true,
+                               bool temp = false,
+                               QStringList cmds = {})
+        : condition(std::move(cond)),
+          logMessage(std::move(logMsg)),
+          commands(std::move(cmds)),
+          rankFilter(rf),
+          ignoreCount(ign),
+          enabled(en),
+          temporary(temp) {}
 };
 
 /**

@@ -39,18 +39,18 @@ static void* (*real_malloc)(size_t) = NULL;
 static void* (*real_calloc)(size_t, size_t) = NULL;
 static void* (*real_realloc)(void*, size_t) = NULL;
 static void  (*real_free)(void*) = NULL;
-static unsigned char g_boot_buf[65536];
-static size_t g_boot_off = 0;
 static volatile int g_init_state = 0;
+static _Alignas(16) unsigned char g_boot_buf[65536];
+static _Alignas(64) size_t g_boot_off = 0;
 static __thread int g_in_init = 0;
 static __thread int g_in_hook = 0;
-static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
-static PtrRec g_ptrs[PTR_SLOTS];
-static uint32_t g_ptr_used = 0;
-static volatile uint32_t g_live_tracked = 0;
-static Bucket g_buckets[BUCKET_SLOTS];
+static _Alignas(64) pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+static _Alignas(64) volatile uint32_t g_live_tracked = 0;
+static _Alignas(64) uint32_t g_ptr_used = 0;
 static uint64_t g_unsaved_delta = 0, g_last_flush_ms = 0;
 static int g_ever_flushed = 0;
+static PtrRec g_ptrs[PTR_SLOTS];
+static Bucket g_buckets[BUCKET_SLOTS];
 static int is_boot_ptr(const void* p) { const unsigned char* b = (const unsigned char*)p; return b >= g_boot_buf && b < (g_boot_buf + sizeof(g_boot_buf)); }
 static void* boot_alloc(size_t sz) {
   if (sz > sizeof(g_boot_buf) - 32U) return NULL;

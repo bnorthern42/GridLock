@@ -472,14 +472,14 @@ class DapCoordinator : public IBackendCoordinator {
   };
   QHash<int, HeatmapRequest> m_heatmapRequests; ///< Maps `request_seq` to `HeatmapRequest`.
 
-  int m_slurmJobId = -1;       ///< Active SLURM job ID parsed from target output, or `-1`.
   qint64 m_pendingAttachPid = 0; ///< Target local OS PID queued for DAP `attach` after `initialize`.
-  bool m_isAttachedSession = false; ///< True when the active session attached to external OS process(es).
   QString m_currentBinaryPath; ///< Filesystem path of the target binary being debugged.
   QHash<QString, QHash<int, QString>> m_breakpointConditions; ///< Optional conditional expressions per `(file, line)`.
   QHash<int, PendingDapRequest> m_pendingRequests; ///< Pending outbound DAP requests keyed by `seq`.
   QElapsedTimer m_requestClock;                   ///< Monotonic clock for per-request timeout deadlines.
   QTimer* m_requestTimeoutTimer = nullptr;        ///< Periodic sweep timer for expired outbound DAP requests.
   std::chrono::milliseconds m_requestTimeout = std::chrono::milliseconds(15000); ///< Default per-request DAP timeout (15,000 ms).
+  int m_slurmJobId = -1;       ///< Active SLURM job ID parsed from target output, or `-1`.
+  bool m_isAttachedSession = false; ///< True when the active session attached to external OS process(es).
   bool m_shuttingDown = false; ///< Suppresses async adapter callbacks while stopping or destroying.
 };

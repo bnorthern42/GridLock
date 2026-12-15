@@ -103,10 +103,10 @@ struct DockHomeSlot {
 
 /** @brief Cached per-line rank filter and conditional expression metadata for breakpoints. */
 struct BreakpointRankMeta {
-    int rankFilter = -1;
     QString condition;
-    int ignoreCount = 0;
     QString logMessage;
+    int rankFilter = -1;
+    int ignoreCount = 0;
     bool enabled = true;
 };
 

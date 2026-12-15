@@ -29,10 +29,10 @@ static int g_replay_initialized = 0;
 static int g_replay_rank = 0;
 static int g_replay_world_size = 1;
 static FILE* g_record_fp = NULL;
-static uint32_t g_record_seq = 0u;
+static GRIDLOCK_SHM_ALIGNAS(64) uint32_t g_record_seq = 0u;
 static gridlock_mpi_replay_event_t* g_replay_events = NULL;
 static uint32_t g_replay_count = 0u;
-static uint32_t g_replay_cursor = 0u;
+static GRIDLOCK_SHM_ALIGNAS(64) uint32_t g_replay_cursor = 0u;
 
 static void ensure_dir_exists(const char* path) {
   if (!path || path[0] == '\0') return;

@@ -19,11 +19,11 @@ namespace gridlock::ui {
  */
 struct SearchQueryMatcher {
     QString pattern;
-    gridlock::core::utils::SearchMatchOptions options = {};
     QRegularExpression regex;
+    QString errorString;
+    gridlock::core::utils::SearchMatchOptions options = {};
     bool usesRegexEngine = false;
     bool valid = true;
-    QString errorString;
 
     /**
      * @brief Evaluates @p candidate against the compiled matcher.

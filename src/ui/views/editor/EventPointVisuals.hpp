@@ -44,13 +44,13 @@ struct EventPointColorStyle {
 struct GutterEventMarker {
   uint64_t eventPointId = 0;
   QString displayCode;
-  core::execution::EventPointType type = core::execution::EventPointType::SourceBreakpoint;
   core::execution::TriggerScope scope;
+  QString badgeText;
+  QString tooltipLine;
+  core::execution::EventPointType type = core::execution::EventPointType::SourceBreakpoint;
   bool enabled = true;
   bool dashedBorder = false;
   bool conditionalDot = false;
-  QString badgeText;
-  QString tooltipLine;
 };
 
 /** @brief Horizontal pitch in pixels between side-by-side event markers on the same line. */

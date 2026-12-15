@@ -1,5 +1,5 @@
 project('GridLock', 'cpp', 'c',
-  version : '0.16.0',
+  version : '0.17.0-dev',
   meson_version : '>= 1.3.0',
   default_options : ['warning_level=3', 'cpp_std=c++23'],
   subproject_dir : 'external')
@@ -1030,6 +1030,15 @@ gridlock_plugin_abi_tests = executable('gridlock_plugin_abi_tests',
   build_by_default : false,
 )
 test('plugin_abi_tests', gridlock_plugin_abi_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_struct_layouts_tests = executable('gridlock_struct_layouts_tests',
+  ['tests/core/test_struct_layouts.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_struct_layouts.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_core_dep, gridlock_plugins_dep, gridlock_ui_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('struct_layouts_tests', gridlock_struct_layouts_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_plugin_manager_tests = executable('gridlock_plugin_manager_tests',
   ['tests/core/test_plugin_manager.cpp'],

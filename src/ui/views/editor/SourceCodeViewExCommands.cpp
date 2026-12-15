@@ -616,12 +616,12 @@ void SourceCodeView::openLogpointEditorAtLine(int lineOneBased) {
   }
   if (!wasPreviouslySet) toggleBreakpoint(lineOneBased);
   handleBreakpointPopoverResult(BreakpointPopoverResult{
+      .condition = dlg.condition(),
+      .suspendScope = dlg.suspendScope(),
       .lineOneBased = lineOneBased,
       .wasPreviouslySet = true,
       .accepted = true,
       .enabledChecked = dlg.isBreakpointEnabled(),
-      .condition = dlg.condition(),
-      .suspendScope = dlg.suspendScope(),
       .removeRequested = false});
   setBreakpointOptions(lineOneBased, dlg.condition(), dlg.ignoreCount(), dlg.logMessage());
   setBreakpointCommands(lineOneBased, dlg.commands());

@@ -305,8 +305,8 @@ void EditorGutter::paintEvent(QPaintEvent* event) {
     }
 
     struct RankGroup {
-      int lead_rank = 0;
       size_t count = 0;
+      int lead_rank = 0;
       bool any_active = false;
     };
     std::map<size_t, RankGroup> rank_groups;

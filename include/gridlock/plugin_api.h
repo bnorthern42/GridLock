@@ -147,6 +147,8 @@ struct gridlock_plugin_descriptor_s {
   uint32_t struct_size;
   /// @brief Reserved bitmask; must be `0` in ABI v2.0.
   uint32_t reserved_flags;
+  /// @brief Explicit alignment padding (`0`).
+  uint32_t _pad0;
   /// @brief Unique reverse-DNS or slug plugin identifier (UTF-8, required).
   const char* plugin_id_utf8;
   /// @brief Human-readable plugin display name (UTF-8, required).

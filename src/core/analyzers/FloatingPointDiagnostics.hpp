@@ -100,21 +100,21 @@ struct FtzDazAuditReport {
 /// @brief Faulting SIMD vector lane identified during a `SIGFPE` stop or register scan.
 struct SimdFaultLane {
   QString registerName;
-  int laneIndex = -1;
   QString formattedValue;
+  int laneIndex = -1;
   FpValueKind kind = FpValueKind::Normal;
 };
 
 /// @brief Decoded `SIGFPE` stop event with source location, exception cause, and faulting SIMD lane.
 struct SigfpeFaultReport {
-  int rankId = 0;
   QString filePath;
-  int lineNumber = 0;
   QString functionName;
   QString addressHex;
   QString exceptionSummary;
   std::optional<SimdFaultLane> faultingLane = std::nullopt;
   FtzDazStatus status;
+  int rankId = 0;
+  int lineNumber = 0;
 };
 
 /// @brief Diagnostic attached to a variable, watch cell, or source line for FP / mixed-precision issues.

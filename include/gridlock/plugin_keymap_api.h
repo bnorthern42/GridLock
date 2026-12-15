@@ -48,6 +48,8 @@ typedef GridLockStatus (GRIDLOCK_CALL *gridlock_command_fn_t)(
 typedef struct gridlock_command_desc_s {
   /// @brief Caller-filled `sizeof(gridlock_command_desc_t)`.
   uint32_t struct_size;
+  /// @brief Explicit alignment padding (`0`).
+  uint32_t _pad0;
   /// @brief Globally unique namespaced command ID such as `"myplugin.analyze"` (required).
   const char* command_id_utf8;
   /// @brief Human-readable title displayed in menus and the Command Palette (required).
@@ -86,6 +88,8 @@ typedef struct gridlock_keymap_desc_s {
   bool silent;
   /// @brief Fires immediately on exact match without waiting for longer chord prefixes.
   bool nowait;
+  /// @brief Explicit tail alignment padding (`0`).
+  uint8_t _pad0[6];
 } gridlock_keymap_desc_t;
 
 /// @brief Host vtable for commands, modal/chorded keymaps, leader key, and Vim mode state.
@@ -94,6 +98,8 @@ typedef struct gridlock_keymap_desc_s {
 typedef struct gridlock_keymap_api_s {
   /// @brief Byte size of @ref gridlock_keymap_api_t populated by the host.
   uint32_t struct_size;
+  /// @brief Reserved bitmask (`0` in ABI v2.0); ensures 8-byte alignment for function pointers.
+  uint32_t reserved_flags;
   /// @brief Registers or replaces a plugin command described by `desc`.
   GridLockStatus (GRIDLOCK_CALL *register_command)(void* host_ctx,
                                                    const gridlock_command_desc_t* desc);
