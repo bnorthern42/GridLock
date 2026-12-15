@@ -441,6 +441,10 @@ class ConfigManager {
   bool formatOnSaveEnabled() const;
   /** @brief Sets and persists `editor.format_on_save`. */
   void setFormatOnSaveEnabled(bool enabled);
+  /** @brief Returns whether the dedicated Git Blame gutter lane (`editor.show_git_blame_gutter`) is enabled (default: false). */
+  bool showGitBlameGutter() const;
+  /** @brief Sets and persists `editor.show_git_blame_gutter`. */
+  void setShowGitBlameGutter(bool enabled);
   /** @brief Returns whether LSP inlay hints are hidden while ZEN Editing Mode is active (default: true). */
   bool hideInlayHintsInZenMode() const;
   /** @brief Sets and persists `editor.hide_inlay_hints_in_zen_mode`. */

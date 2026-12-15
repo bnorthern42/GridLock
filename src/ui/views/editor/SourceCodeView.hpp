@@ -27,6 +27,7 @@
 
 #include "../../../core/editor/BufferEngine.hpp"
 #include "../../../core/editor/SnippetEngine.hpp"
+#include "../../../core/git/GitGutterWorker.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
 #include "../../../core/lsp/LspInlayHintTypes.hpp"
 #include "../../../core/lsp/LspSignatureHelpTypes.hpp"
@@ -561,6 +562,13 @@ public:
     [[nodiscard]] QHash<int, GitLineState> gitLineStatesByLine() const;
     /// @brief Schedules an asynchronous git diff refresh for the active file.
     Q_INVOKABLE void refreshGitDiffGutter();
+    bool isGitBlameGutterEnabled() const noexcept { return m_gitBlameEnabled; }
+    void setGitBlameGutterEnabled(bool enabled);
+    Q_INVOKABLE void toggleGitBlameGutter();
+    Q_INVOKABLE void refreshGitBlameGutter();
+    void showGitHunkPopoverAtLine(int lineOneBased);
+    bool revertGitHunk(const core::git::GitDiffHunk& hunk);
+    core::git::GutterLaneGeometry gutterLaneGeometry() const;
     /// @brief Computes a unified diff between disk HEAD/working file and `bufferText`.
     static QString computeUnifiedGitDiffForBuffer(
         const QString& filePath, const QString& bufferText, bool isModified);
@@ -889,6 +897,13 @@ private:
     uint32_t m_lastPluginCursorCol = 0u;
     bool m_suppressPluginBufferSync = false;
     core::editor::SnippetSession m_snippetSession;
+    bool m_gitBlameEnabled = false;
+    QHash<int, core::git::GitBlameLine> m_gitBlameByLine;
+    QVector<core::git::GitDiffHunk> m_gitDiffHunks;
+    QString m_hoveredBlameHash;
+    std::atomic<quint64> m_gitBlameSeq{0};
+    class GitBlameCommitCard* m_gitBlameCard = nullptr;
+    class GitHunkPopover* m_gitHunkPopover = nullptr;
 };
 
 }  // namespace gridlock::ui

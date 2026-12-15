@@ -5,6 +5,7 @@
  */
 
 #include "SourceCodeView.hpp"
+#include "GitGutterPopovers.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
 #include "../../../core/lsp/FortlsLspClient.hpp"
 #include "../../../core/lsp/WorkspaceEditApplier.hpp"
@@ -355,6 +356,21 @@ void SourceCodeView::lineNumberAreaMousePressEvent(QMouseEvent* event) {
     } else if (m_executionLine > 0 && lineNum == m_executionLine) {
         m_pcDragCandidate = true; m_draggingExecutionPc = false; m_pcDragPressPos = event->pos(); m_dragTargetLine = m_executionLine;
     } else {
+        const auto lanes = gutterLaneGeometry();
+        const int gx = static_cast<int>(event->position().x());
+        if (lanes.blameWidth > 0 && gx < lanes.blameWidth) {
+            if (const auto bit = m_gitBlameByLine.constFind(lineNum); bit != m_gitBlameByLine.constEnd()) {
+                m_hoveredBlameHash = bit->fullHash;
+                if (!m_gitBlameCard) m_gitBlameCard = new GitBlameCommitCard(this);
+                m_gitBlameCard->showCommit(*bit, m_lineNumberArea->mapToGlobal(event->pos() + QPoint(8, 8)));
+                m_lineNumberArea->update();
+                return;
+            }
+        }
+        if (gx >= lanes.diffLeft - 2) {
+            showGitHunkPopoverAtLine(lineNum);
+            return;
+        }
         toggleBreakpoint(lineNum);
     }
     m_lineNumberArea->update();
@@ -576,6 +592,16 @@ bool SourceCodeView::interceptKeyBeforeController(QKeyEvent* event) {
             if (foldBlockAtLine(currentLineNumber())) { event->accept(); return true; }
         } else if (event->key() == Qt::Key_BracketRight || event->key() == Qt::Key_BraceRight) {
             if (unfoldBlockAtLine(currentLineNumber())) { event->accept(); return true; }
+        }
+    }
+    if ((event->modifiers() & Qt::AltModifier) && !(event->modifiers() & Qt::ControlModifier)) {
+        if (event->key() == Qt::Key_B) {
+            toggleGitBlameGutter();
+            event->accept(); return true;
+        }
+        if (event->key() == Qt::Key_G) {
+            showGitHunkPopoverAtLine(currentLineNumber());
+            event->accept(); return true;
         }
     }
     if ((event->modifiers() & Qt::ControlModifier) && event->key() == Qt::Key_Space) {

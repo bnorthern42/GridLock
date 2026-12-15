@@ -5,6 +5,7 @@
  */
 
 #include "SourceCodeView.hpp"
+#include "GitGutterPopovers.hpp"
 #include "../../../core/lsp/FortlsLspClient.hpp"
 #include "SourceCodeEditingHelpers.hpp"
 
@@ -654,12 +655,82 @@ void SourceCodeView::refreshGitDiffGutter() {
     QThreadPool::globalInstance()->start([self, seq, filePath, bufferText, dirty]() {
         const QString diff = computeUnifiedGitDiffForBuffer(filePath, bufferText, dirty);
         const auto states = diff.isEmpty() ? QHash<int, GitLineState>{} : parseUnifiedGitDiff(diff);
+        const auto hunks = diff.isEmpty() ? QVector<core::git::GitDiffHunk>{}
+                                          : core::git::GitGutterWorker::parseUnifiedDiffHunks(diff);
         if (QCoreApplication* app = QCoreApplication::instance()) {
-            QMetaObject::invokeMethod(app, [self, seq, states]() {
-                if (self && self->m_gitDiffSeq.load() == seq) self->setGitLineStates(states);
+            QMetaObject::invokeMethod(app, [self, seq, states, hunks]() {
+                if (self && self->m_gitDiffSeq.load() == seq) {
+                    self->m_gitDiffHunks = hunks;
+                    self->setGitLineStates(states);
+                }
             }, Qt::QueuedConnection);
         }
     });
+}
+
+void SourceCodeView::setGitBlameGutterEnabled(bool enabled) {
+    if (m_gitBlameEnabled == enabled) return;
+    m_gitBlameEnabled = enabled;
+    if (!m_gitBlameEnabled) {
+        m_gitBlameByLine.clear();
+        m_hoveredBlameHash.clear();
+        if (m_gitBlameCard) m_gitBlameCard->hide();
+    } else {
+        refreshGitBlameGutter();
+    }
+    syncSubwidgetGeometry();
+    if (m_lineNumberArea) m_lineNumberArea->update();
+}
+
+void SourceCodeView::toggleGitBlameGutter() {
+    setGitBlameGutterEnabled(!m_gitBlameEnabled);
+}
+
+void SourceCodeView::refreshGitBlameGutter() {
+    if (!m_gitBlameEnabled || m_largeFileMode || m_currentFilePath.isEmpty()) return;
+    const quint64 seq = ++m_gitBlameSeq;
+    const QString filePath = m_currentFilePath;
+    QPointer<SourceCodeView> self(this);
+    QThreadPool::globalInstance()->start([self, seq, filePath]() {
+        const auto blame = core::git::GitGutterWorker::runGitBlameSync(filePath);
+        if (QCoreApplication* app = QCoreApplication::instance()) {
+            QMetaObject::invokeMethod(app, [self, seq, blame]() {
+                if (self && self->m_gitBlameEnabled && self->m_gitBlameSeq.load() == seq) {
+                    self->m_gitBlameByLine = blame;
+                    if (self->m_lineNumberArea) self->m_lineNumberArea->update();
+                }
+            }, Qt::QueuedConnection);
+        }
+    });
+}
+
+void SourceCodeView::showGitHunkPopoverAtLine(int lineOneBased) {
+    for (const auto& h : m_gitDiffHunks) {
+        const int endLine = h.startLine + (std::max)(1, h.lineCount) - 1;
+        if (lineOneBased >= h.startLine && lineOneBased <= endLine) {
+            if (!m_gitHunkPopover) {
+                m_gitHunkPopover = new GitHunkPopover(this);
+                connect(m_gitHunkPopover, &GitHunkPopover::revertRequested, this,
+                        [this](const core::git::GitDiffHunk& hunk) { revertGitHunk(hunk); });
+            }
+            const QPoint gp = mapToGlobal(QPoint(lineNumberAreaWidth() + 4, cursorRect().bottom() + 2));
+            m_gitHunkPopover->showHunk(h, gp);
+            return;
+        }
+    }
+}
+
+bool SourceCodeView::revertGitHunk(const core::git::GitDiffHunk& hunk) {
+    if (m_readOnly) return false;
+    const auto edit = core::git::GitGutterWorker::computeRevertHunkEdit(m_engine, hunk);
+    if (!edit.valid) return false;
+    {
+        core::editor::BufferEngine::ScopedUndoGroup grp(m_engine, true);
+        m_engine.replace_range(edit.startByte, edit.deleteBytes, edit.insertText);
+    }
+    if (m_editorViewport) m_editorViewport->viewport()->update();
+    refreshGitDiffGutter();
+    return true;
 }
 
 void SourceCodeView::updateSyntaxServiceLanguage() {

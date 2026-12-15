@@ -187,11 +187,17 @@ int SourceCodeView::gutterLightbulbLaneWidth() const {
     return 0;
 }
 
-int SourceCodeView::lineNumberAreaWidth() const {
+core::git::GutterLaneGeometry SourceCodeView::gutterLaneGeometry() const {
     int digits = 3, maxBlocks = (std::max)(1, blockCount());
     while (maxBlocks >= 1000) { maxBlocks /= 10; ++digits; }
     const int rankW = m_lineNumberArea ? computeRankBadgeMetrics(font(), m_lineNumberArea->rank_locations()).laneW : 0;
-    return (std::max)(60, gutterIconLaneWidth() + rankW + gutterLightbulbLaneWidth() + fontMetrics().horizontalAdvance(QLatin1Char('9')) * digits + gutterFoldLaneWidth() + 14);
+    const int digitAdv = fontMetrics().horizontalAdvance(QLatin1Char('9'));
+    return core::git::GitGutterWorker::computeGutterLaneGeometry(
+        m_gitBlameEnabled, digitAdv, digitAdv, digits, gutterIconLaneWidth(), rankW, gutterFoldLaneWidth());
+}
+
+int SourceCodeView::lineNumberAreaWidth() const {
+    return (std::max)(60, gutterLaneGeometry().totalWidth);
 }
 
 void SourceCodeView::updateLineNumberAreaWidth(int) { syncSubwidgetGeometry(); }
@@ -611,14 +617,19 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
     painter.setRenderHint(QPainter::Antialiasing, true);
     painter.setRenderHint(QPainter::TextAntialiasing, true);
 
+    const core::git::GutterLaneGeometry lanes = gutterLaneGeometry();
     const int gutterW = m_lineNumberArea->width();
-    const int iconLaneW = gutterIconLaneWidth();
+    const int iconLaneW = lanes.iconWidth;
     const QFont baseGutterFont = painter.font();
 
     const bool isDark = isGutterDarkTheme();
     const QStringList sw = activeGutterSwatches();
     painter.fillRect(event->rect(), QColor(sw.value(0, isDark ? QStringLiteral("#16181d") : QStringLiteral("#f5f6f8"))));
     painter.setPen(QColor(sw.value(2, isDark ? QStringLiteral("#252932") : QStringLiteral("#d0d4dc"))));
+    if (lanes.blameWidth > 0) {
+        painter.drawLine(lanes.blameLeft + lanes.blameWidth - 1, event->rect().top(),
+                         lanes.blameLeft + lanes.blameWidth - 1, event->rect().bottom());
+    }
     painter.drawLine(gutterW - 1, event->rect().top(), gutterW - 1, event->rect().bottom());
 
     const qreal lh = m_editorViewport->layout_cache().line_height();
@@ -661,9 +672,25 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
         if (top > event->rect().bottom() || top + rowH < event->rect().top()) continue;
 
         const int lineOneBased = static_cast<int>(ln) + 1;
-        const qreal cx = iconLaneW * 0.5, cy = top + rowH * 0.5;
+        const qreal cx = lanes.iconLeft + iconLaneW * 0.5, cy = top + rowH * 0.5;
         const bool isHovered = (lineOneBased == m_hoveredGutterLine);
         painter.setBrush(Qt::NoBrush); painter.setPen(Qt::NoPen);
+
+        if (lanes.blameWidth > 0) {
+            if (const auto bit = m_gitBlameByLine.constFind(lineOneBased); bit != m_gitBlameByLine.constEnd()) {
+                const bool sameGroup = !m_hoveredBlameHash.isEmpty() && bit->fullHash == m_hoveredBlameHash;
+                QColor heatTint(gutterThemePal.accentHex);
+                heatTint.setAlpha(sameGroup ? 64 : (10 + bit->ageBucket * 9));
+                painter.fillRect(QRect(lanes.blameLeft, top, lanes.blameWidth - 1, rowH), heatTint);
+                QFont bf = baseGutterFont;
+                bf.setPointSize((std::max)(7, baseGutterFont.pointSize() - 1));
+                painter.setFont(bf);
+                painter.setPen(QColor(sameGroup ? gutterThemePal.textHex : gutterThemePal.mutedTextHex));
+                const QString cellText = QStringLiteral("%1  %2").arg(bit->formattedDate, bit->authorLastName.left(10));
+                painter.drawText(QRect(lanes.blameLeft + 6, top, lanes.blameWidth - 10, rowH),
+                                 Qt::AlignLeft | Qt::AlignVCenter, cellText);
+            }
+        }
 
         const bool isDragTarget = m_draggingExecutionPc && (lineOneBased == m_dragTargetLine);
         if (isDragTarget) {
@@ -731,13 +758,13 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
 
         QFont rowFont = baseGutterFont; rowFont.setBold(isHovered || lineOneBased == m_executionLine); painter.setFont(rowFont);
         painter.setPen((lineOneBased == m_executionLine) ? QColor(gutterThemePal.successHex) : hasTp ? QColor(gutterThemePal.accentHex) : isHovered ? QColor(gutterThemePal.accentHex) : hasBreakpoint(lineOneBased) ? bpColor : QColor(gutterThemePal.mutedTextHex));
-        const int numLeft = iconLaneW + rankLaneW + bulbLaneW + 2, numWidth = (std::max)(12, gutterW - numLeft - foldLaneW - 6);
+        const int numLeft = lanes.lineNumLeft, numWidth = lanes.lineNumWidth;
         painter.drawText(numLeft, top, numWidth, rowH, Qt::AlignRight | Qt::AlignVCenter, QString::number(lineOneBased));
 
         if (isFoldableLine(lineOneBased)) {
             const bool folded = isLineFolded(lineOneBased);
             const int iconSide = std::clamp(rowH - 6, 10, 12);
-            const int fLeft = gutterW - foldLaneW - 3 + (foldLaneW - iconSide) / 2;
+            const int fLeft = lanes.foldLeft + (lanes.foldWidth - iconSide) / 2;
             const int fTop = top + (rowH - iconSide) / 2;
             const QColor chevColor((folded || isHovered) ? gutterThemePal.accentHex : gutterThemePal.mutedTextHex);
             const QIcon chevIcon = core::ThemeManager::faIcon(
@@ -746,10 +773,10 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
         }
 
         const GitLineState gitState = gitByLine.value(lineOneBased, GitLineState::Unchanged);
-        if (gitState == GitLineState::Added) painter.fillRect(QRect(gutterW - 4, top, 3, rowH), QColor("#9ece6a"));
-        else if (gitState == GitLineState::Modified) painter.fillRect(QRect(gutterW - 4, top, 3, rowH), QColor("#7aa2f7"));
+        if (gitState == GitLineState::Added) painter.fillRect(QRect(lanes.diffLeft, top, lanes.diffWidth, rowH), QColor("#9ece6a"));
+        else if (gitState == GitLineState::Modified) painter.fillRect(QRect(lanes.diffLeft, top, lanes.diffWidth, rowH), QColor("#7aa2f7"));
         else if (gitState == GitLineState::Deleted) {
-            QPainterPath delTri; delTri.moveTo(gutterW - 6, top); delTri.lineTo(gutterW - 1, top + 4); delTri.lineTo(gutterW - 6, top + 8); delTri.closeSubpath();
+            QPainterPath delTri; delTri.moveTo(lanes.diffLeft - 2, top); delTri.lineTo(lanes.diffLeft + lanes.diffWidth, top + 4); delTri.lineTo(lanes.diffLeft - 2, top + 8); delTri.closeSubpath();
             painter.fillPath(delTri, QColor("#f7768e"));
         }
     }

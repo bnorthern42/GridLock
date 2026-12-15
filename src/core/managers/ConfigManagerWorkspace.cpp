@@ -827,6 +827,31 @@ void ConfigManager::setFormatOnSaveEnabled(bool enabled) {
   m_cachedDebuggerIniMtimeMs = -2;
 }
 
+bool ConfigManager::showGitBlameGutter() const {
+  const QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("editor/show_git_blame_gutter"))) {
+    return s.value(QStringLiteral("editor/show_git_blame_gutter"), false).toBool();
+  }
+  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (const auto* v = ed->get("show_git_blame_gutter"); v && v->is_boolean()) {
+      return v->as_boolean()->get();
+    }
+  }
+  return false;
+}
+
+void ConfigManager::setShowGitBlameGutter(bool enabled) {
+  toml::table edTbl;
+  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
+  edTbl.insert_or_assign("show_git_blame_gutter", enabled);
+  m_tomlState->config.insert_or_assign("editor", edTbl);
+  saveGlobalConfig();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("editor/show_git_blame_gutter"), enabled);
+  s.sync();
+  m_cachedDebuggerIniMtimeMs = -2;
+}
+
 void ConfigManager::setTerminalLogLevel(const QString& level) {
   const auto parsed = log::parseLogLevel(level).value_or(log::LogLevel::Warn);
   const QString norm = log::logLevelToString(parsed);
