@@ -27,6 +27,9 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <chrono>
+#include <memory>
+#include <optional>
 
 namespace gridlock::ui {
 
@@ -61,21 +64,18 @@ constexpr int kRoleEndColZeroBased = Qt::UserRole + 4;
   return true;
 }
 
-[[nodiscard]] bool diagnosticHasQuickFixHint(const QString& filePath,
-                                             const core::LspDiagnostic& diag) {
-  if (diag.message.contains(QStringLiteral("(fix available)"), Qt::CaseInsensitive) ||
-      diag.message.contains(QStringLiteral("did you mean"), Qt::CaseInsensitive)) {
-    return true;
+[[nodiscard]] std::optional<core::LspCodeActionItem> selectPreferredQuickFix(
+    const QVector<core::LspCodeActionItem>& actions) {
+  std::optional<core::LspCodeActionItem> fallback;
+  for (const core::LspCodeActionItem& item : actions) {
+    const bool isQuickFix =
+        item.category == core::LspCodeActionCategory::QuickFix ||
+        item.kind.startsWith(QStringLiteral("quickfix"));
+    if (!isQuickFix || !item.hasEdit || item.edit.isEmpty()) continue;
+    if (item.isPreferred) return item;
+    if (!fallback.has_value()) fallback = item;
   }
-  QFile f(filePath);
-  if (!f.exists() || f.size() > 512 * 1024 || !f.open(QIODevice::ReadOnly | QIODevice::Text)) {
-    return false;
-  }
-  const QString src = QString::fromUtf8(f.readAll());
-  const int zeroLine = (std::max)(0, diag.line - 1);
-  const core::LspRange range{{zeroLine, (std::max)(0, diag.column)},
-                             {zeroLine, (std::max)(diag.column, diag.endColumn)}};
-  return !core::lsp_code_action::synthesizeLocalQuickFixes(filePath, src, range, {diag}).isEmpty();
+  return fallback;
 }
 
 }  // namespace
@@ -138,6 +138,13 @@ void CodeDiagnosticsPanel::setupUi() {
     rebuildTree();
   });
 
+  m_fixAllBtn = new QPushButton(tr("Fix All"), this);
+  m_fixAllBtn->setObjectName(QStringLiteral("codeDiagFixAllBtn"));
+  m_fixAllBtn->setCursor(Qt::PointingHandCursor);
+  m_fixAllBtn->setEnabled(false);
+  m_fixAllBtn->setToolTip(tr("Apply all available preferred quick fixes across visible diagnostics"));
+  connect(m_fixAllBtn, &QPushButton::clicked, this, [this]() { (void)fixAllVisibleDiagnostics(); });
+
   m_collapseAllBtn = new QPushButton(tr("Collapse All"), this);
   m_collapseAllBtn->setObjectName(QStringLiteral("codeDiagCollapseAllBtn"));
   m_collapseAllBtn->setToolTip(tr("Collapse all file diagnostic groups"));
@@ -155,6 +162,7 @@ void CodeDiagnosticsPanel::setupUi() {
   toolbarRow->addWidget(m_warningsBtn);
   toolbarRow->addWidget(m_infoBtn);
   toolbarRow->addWidget(m_filterEdit, 1);
+  toolbarRow->addWidget(m_fixAllBtn);
   toolbarRow->addWidget(m_collapseAllBtn);
   toolbarRow->addWidget(m_clearBtn);
   root->addLayout(toolbarRow);
@@ -178,7 +186,8 @@ void CodeDiagnosticsPanel::setupUi() {
     hdr->setSectionResizeMode(1, QHeaderView::Stretch);
     hdr->setSectionResizeMode(2, QHeaderView::ResizeToContents);
     hdr->setSectionResizeMode(3, QHeaderView::ResizeToContents);
-    hdr->setSectionResizeMode(4, QHeaderView::ResizeToContents);
+    hdr->setSectionResizeMode(4, QHeaderView::Fixed);
+    m_tree->setColumnWidth(4, 108);
   }
 
   connect(m_tree, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* item, int col) {
@@ -299,6 +308,149 @@ void CodeDiagnosticsPanel::updateFilterButtonLabels() {
   if (m_errorsBtn) m_errorsBtn->setText(tr("Errors (%1)").arg(m_errorCount));
   if (m_warningsBtn) m_warningsBtn->setText(tr("Warnings (%1)").arg(m_warningCount));
   if (m_infoBtn) m_infoBtn->setText(tr("Info/Hints (%1)").arg(m_infoHintCount));
+  if (m_fixAllBtn) {
+    const int n = totalCount();
+    m_fixAllBtn->setEnabled(n > 0);
+    m_fixAllBtn->setText(n > 0 ? tr("Fix All (%1)").arg(n) : tr("Fix All"));
+    m_fixAllBtn->setToolTip(
+        n > 0 ? tr("Apply preferred quick fixes across %1 active diagnostic(s)").arg(n)
+              : tr("No diagnostics available to fix"));
+  }
+}
+
+void CodeDiagnosticsPanel::setFixAllActionResolver(FixAllActionResolverFn resolver) {
+  m_fixAllResolver = std::move(resolver);
+}
+
+int CodeDiagnosticsPanel::fixAllVisibleDiagnostics() {
+  if (m_entriesByPath.isEmpty()) {
+    emit statusMessageRequested(tr("No diagnostics available to fix."));
+    return 0;
+  }
+
+  int totalApplied = 0;
+  int skippedCount = 0;
+  QStringList modifiedFiles;
+
+  QStringList paths = m_entriesByPath.keys();
+  std::sort(paths.begin(), paths.end());
+
+  for (const QString& path : paths) {
+    const FileDiagEntry& entry = m_entriesByPath.value(path);
+    QVector<core::LspDiagnostic> visible;
+    for (const core::LspDiagnostic& d : entry.diagnostics) {
+      if (!matchesSeverityFilter(d.severity, m_severityFilter)) continue;
+      if (!m_filterText.isEmpty() &&
+          !d.message.contains(m_filterText, Qt::CaseInsensitive) &&
+          !path.contains(m_filterText, Qt::CaseInsensitive)) {
+        continue;
+      }
+      visible.append(d);
+    }
+    if (visible.isEmpty()) continue;
+
+    // Sort bottom-to-top (line desc, column desc) so earlier edits never shift later offsets.
+    std::stable_sort(visible.begin(), visible.end(),
+                     [](const core::LspDiagnostic& a, const core::LspDiagnostic& b) {
+                       if (a.line != b.line) return a.line > b.line;
+                       return a.column > b.column;
+                     });
+
+    core::editor::BufferEngine* openBuf = core::WorkspaceEditApplier::registeredOpenBuffer(path);
+    std::unique_ptr<core::editor::BufferEngine::ScopedUndoGroup> undoGroup;
+    if (openBuf != nullptr) {
+      undoGroup = std::make_unique<core::editor::BufferEngine::ScopedUndoGroup>(
+          *openBuf, /*breakPriorCoalesce=*/true);
+    }
+
+    int appliedForFile = 0;
+    for (const core::LspDiagnostic& d : visible) {
+      QString currentText;
+      if (openBuf != nullptr) {
+        currentText = QString::fromStdString(openBuf->text());
+      } else {
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+          ++skippedCount;
+          continue;
+        }
+        currentText = QString::fromUtf8(f.readAll());
+      }
+
+      const int zeroLine = (std::max)(0, d.line - 1);
+      const int startCol = (std::max)(0, d.column);
+      const int endCol = (std::max)(startCol, d.endColumn);
+      const core::LspRange range{{zeroLine, startCol}, {zeroLine, endCol}};
+
+      QVector<core::LspCodeActionItem> actions;
+      if (m_fixAllResolver) {
+        actions = m_fixAllResolver(path, currentText, range, {d});
+      } else if (core::FortlsLspClient::isFortranFile(path)) {
+        actions = core::FortlsLspClient::instance().requestCodeActions(
+            path, currentText, range, {d}, std::chrono::milliseconds(150));
+      } else {
+        actions = core::ClangdLspClient::instance().requestCodeActions(
+            path, currentText, range, {d}, std::chrono::milliseconds(150));
+      }
+
+      const auto chosen = selectPreferredQuickFix(actions);
+      if (!chosen.has_value()) {
+        ++skippedCount;
+        continue;
+      }
+
+      // Clear version guards inside a multi-edit batch since earlier bottom-to-top edits mutate the same buffer.
+      core::LspWorkspaceEdit batchEdit = chosen->edit;
+      for (auto& docEdit : batchEdit.documentEdits) {
+        docEdit.expectedVersion.reset();
+      }
+      const auto res = core::WorkspaceEditApplier::applyWithRegisteredBuffers(batchEdit);
+      if (res.success && res.appliedEditCount > 0) {
+        ++appliedForFile;
+        ++totalApplied;
+      } else {
+        ++skippedCount;
+      }
+    }
+
+    undoGroup.reset();
+
+    if (appliedForFile > 0) {
+      modifiedFiles.append(path);
+      QString updatedText;
+      if (openBuf != nullptr) {
+        updatedText = QString::fromStdString(openBuf->text());
+      } else {
+        QFile f(path);
+        if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+          updatedText = QString::fromUtf8(f.readAll());
+        }
+      }
+      if (!updatedText.isEmpty()) {
+        if (core::FortlsLspClient::isFortranFile(path)) {
+          core::FortlsLspClient::instance().syncDocument(path, updatedText);
+        } else {
+          core::ClangdLspClient::instance().syncDocument(path, updatedText);
+        }
+      }
+    }
+  }
+
+  if (totalApplied > 0) {
+    const QString summary =
+        (skippedCount > 0)
+            ? tr("Applied %1 quick fix(es) across %2 file(s) (%3 skipped).")
+                  .arg(totalApplied)
+                  .arg(modifiedFiles.size())
+                  .arg(skippedCount)
+            : tr("Applied %1 quick fix(es) across %2 file(s).")
+                  .arg(totalApplied)
+                  .arg(modifiedFiles.size());
+    emit statusMessageRequested(summary);
+  } else {
+    emit statusMessageRequested(tr("No automatic quick fixes available for the current diagnostics."));
+  }
+  return totalApplied;
 }
 
 void CodeDiagnosticsPanel::rebuildTree() {
@@ -389,22 +541,22 @@ void CodeDiagnosticsPanel::rebuildTree() {
       child->setData(0, kRoleColZeroBased, colZeroBased);
       child->setData(0, kRoleEndColZeroBased, endColZeroBased);
 
-      if (diagnosticHasQuickFixHint(path, d)) {
-        auto* fixBtn = new QToolButton(m_tree);
-        fixBtn->setObjectName(QStringLiteral("codeDiagInlineFixBtn"));
-        fixBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-        fixBtn->setIconSize(QSize(12, 12));
-        fixBtn->setIcon(fixIcon);
-        fixBtn->setText(tr("Fix"));
-        fixBtn->setCursor(Qt::PointingHandCursor);
-        fixBtn->setToolTip(tr("Jump to diagnostic and open Code Actions"));
-        connect(fixBtn, &QToolButton::clicked, this,
-                [this, path, lineOneBased, colZeroBased, endColZeroBased]() {
-                  emit diagnosticActivated(path, lineOneBased, colZeroBased, endColZeroBased);
-                  emit fixDiagnosticRequested(path, lineOneBased, colZeroBased, endColZeroBased);
-                });
-        m_tree->setItemWidget(child, 4, fixBtn);
-      }
+      auto* fixBtn = new QPushButton(tr("Quick Fix"), m_tree);
+      fixBtn->setObjectName(QStringLiteral("codeDiagRowQuickFixBtn"));
+      fixBtn->setIcon(fixIcon);
+      fixBtn->setIconSize(QSize(12, 12));
+      fixBtn->setCursor(Qt::PointingHandCursor);
+      fixBtn->setFocusPolicy(Qt::NoFocus);
+      fixBtn->setMinimumWidth(92);
+      fixBtn->setFixedHeight(22);
+      fixBtn->setToolTip(tr("Jump to %1:%2 and show Quick Fix / Code Actions")
+                             .arg(baseName)
+                             .arg(lineOneBased));
+      connect(fixBtn, &QPushButton::clicked, this,
+              [this, path, lineOneBased, colZeroBased, endColZeroBased]() {
+                emit fixDiagnosticRequested(path, lineOneBased, colZeroBased, endColZeroBased);
+              });
+      m_tree->setItemWidget(child, 4, fixBtn);
     }
     fileItem->setExpanded(true);
   }
@@ -467,6 +619,7 @@ void CodeDiagnosticsPanel::reloadStyle() {
       "QWidget#CodeDiagnosticsDock QPushButton { background-color: %3; color: %2; border: 1px solid %4; "
       "  border-radius: 3px; padding: 3px 9px; font-family: '%8'; font-size: %9pt; }\n"
       "QWidget#CodeDiagnosticsDock QPushButton:hover { background-color: %6; border-color: %5; }\n"
+      "QWidget#CodeDiagnosticsDock QPushButton:disabled { background-color: %1; color: %10; border-color: %4; }\n"
       "QWidget#CodeDiagnosticsDock QToolButton[gl_diag_filter_pill=\"true\"] { background-color: %3; color: %2; "
       "  border: 1px solid %4; border-radius: 3px; padding: 3px 8px; font-family: '%8'; font-size: %9pt; }\n"
       "QWidget#CodeDiagnosticsDock QToolButton[gl_diag_filter_pill=\"true\"]:hover { background-color: %6; border-color: %5; }\n"
@@ -474,13 +627,19 @@ void CodeDiagnosticsPanel::reloadStyle() {
       "  color: %7; border-color: %5; font-weight: 600; }\n"
       "QWidget#CodeDiagnosticsDock QTreeWidget#codeDiagnosticsTree { background-color: %3; color: %2; "
       "  alternate-background-color: %1; border: none; border-top: 1px solid %4; font-family: '%8'; font-size: %9pt; }\n"
-      "QWidget#CodeDiagnosticsDock QToolButton#codeDiagInlineFixBtn { background-color: %1; color: %2; "
-      "  border: 1px solid %4; border-radius: 3px; padding: 1px 6px; font-size: 8.5pt; }\n"
-      "QWidget#CodeDiagnosticsDock QToolButton#codeDiagInlineFixBtn:hover { background-color: %6; border-color: %5; }\n")
+      "QWidget#CodeDiagnosticsDock QPushButton#codeDiagRowQuickFixBtn { background-color: %1; color: %2; "
+      "  border: 1px solid %4; border-radius: 3px; padding: 1px 8px; font-size: 8.5pt; font-weight: 600; }\n"
+      "QWidget#CodeDiagnosticsDock QPushButton#codeDiagRowQuickFixBtn:hover { background-color: %6; border-color: %5; }\n")
                     .arg(pal.headerHex, pal.textHex, pal.canvasHex, pal.borderHex,
                          pal.accentHex, pal.surfaceHex, pal.contrastTextFor(pal.accentHex),
                          uiFamily)
-                    .arg(uiPt));
+                    .arg(uiPt)
+                    .arg(pal.mutedTextHex));
+
+  if (m_fixAllBtn) {
+    m_fixAllBtn->setIcon(
+        core::ThemeManager::faIcon(fa::fa_solid, fa::fa_wand_magic_sparkles, QColor(pal.accentHex)));
+  }
 
   if (m_errorsBtn) {
     m_errorsBtn->setIcon(

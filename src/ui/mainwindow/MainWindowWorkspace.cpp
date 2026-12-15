@@ -478,6 +478,10 @@ void MainWindow::setupDocks() {
           });
   connect(m_codeDiagnosticsPanel, &CodeDiagnosticsPanel::countsChanged, this,
           [this](int, int, int) { updateCodeDiagnosticsUi(); });
+  connect(m_codeDiagnosticsPanel, &CodeDiagnosticsPanel::statusMessageRequested, this,
+          [this](const QString& msg) {
+            if (statusBar()) statusBar()->showMessage(msg, 4500);
+          });
   if (m_editorTabManager) {
     connect(m_editorTabManager, &EditorTabManager::fileClosed, m_codeDiagnosticsPanel,
             &CodeDiagnosticsPanel::clearDiagnosticsForFile);

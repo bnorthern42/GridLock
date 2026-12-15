@@ -5,6 +5,8 @@
  *        with zero `QPlainTextEdit` inheritance (Milestone 3B-1).
  */
 
+#include "core/lsp/ClangdLspClient.hpp"
+#include "core/lsp/WorkspaceEditApplier.hpp"
 #include "ui/views/CodeDiagnosticsPanel.hpp"
 #include "ui/views/editor/LspCodeActionPopup.hpp"
 #include "ui/views/editor/LspDiagnosticHoverCard.hpp"
@@ -12,10 +14,13 @@
 #include "ui/widgets/explorer/InlineFindBar.hpp"
 
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QLineEdit>
 #include <QMouseEvent>
 #include <QPixmap>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTextDocument>
@@ -367,6 +372,144 @@ class SourceCodeViewCutoverTests : public QObject {
     panel.clearAll();
     QCOMPARE(panel.totalCount(), 0);
     QCOMPARE(panel.visibleDiagnosticRowCount(), 0);
+  }
+
+  void testQuickFixRowButtonsFixAllBottomToTopAndImmediateDidChangeRefresh() {
+    QTemporaryDir tmpDir;
+    QVERIFY(tmpDir.isValid());
+    const QString cppPath = tmpDir.filePath(QStringLiteral("multi_fix.cpp"));
+    const QString initialSrc = QStringLiteral(
+        "int main() {\n"
+        "  int a = 1\n"
+        "  int b = 2\n"
+        "  return a + b;\n"
+        "}\n");
+    {
+      QFile f(cppPath);
+      QVERIFY(f.open(QIODevice::WriteOnly));
+      f.write(initialSrc.toUtf8());
+    }
+    const QString canonPath = QFileInfo(cppPath).canonicalFilePath();
+    const QString fileUri = QUrl::fromLocalFile(canonPath).toString();
+
+    SourceCodeView view;
+    view.resize(760, 320);
+    view.setCurrentFile(cppPath);
+    view.setSourceCode(initialSrc);
+
+    gridlock::ui::CodeDiagnosticsPanel panel;
+    QVERIFY(panel.fixAllButton() != nullptr);
+    QVERIFY(!panel.fixAllButton()->isEnabled());
+
+    panel.setDiagnosticsForFile(
+        QStringLiteral("clangd"), cppPath,
+        {
+            gridlock::core::LspDiagnostic{2, 11, 11, 1, QStringLiteral("expected ';' (fix available)")},
+            gridlock::core::LspDiagnostic{3, 11, 11, 1, QStringLiteral("expected ';' (fix available)")},
+        });
+    QVERIFY(panel.fixAllButton()->isEnabled());
+
+    // 1. Real QPushButton attached via setItemWidget in Quick Fix column (>= 96 px) emits fixDiagnosticRequested.
+    QTreeWidget* tree = panel.treeWidget();
+    QVERIFY(tree != nullptr);
+    QVERIFY(tree->columnWidth(4) >= 96);
+    QTreeWidgetItem* fileItem = tree->topLevelItem(0);
+    QVERIFY(fileItem != nullptr && fileItem->childCount() == 2);
+    auto* rowFixBtn = qobject_cast<QPushButton*>(tree->itemWidget(fileItem->child(0), 4));
+    QVERIFY(rowFixBtn != nullptr);
+    QCOMPARE(rowFixBtn->text(), QStringLiteral("Quick Fix"));
+
+    QSignalSpy fixReqSpy(&panel, &gridlock::ui::CodeDiagnosticsPanel::fixDiagnosticRequested);
+    rowFixBtn->click();
+    QCOMPARE(fixReqSpy.count(), 1);
+    QCOMPARE(fixReqSpy.first().at(0).toString(), canonPath);
+    QCOMPARE(fixReqSpy.first().at(1).toInt(), 2);
+    QCOMPARE(fixReqSpy.first().at(2).toInt(), 11);
+
+    // 2. Fix All applies preferred quick fixes in bottom-to-top order and reverts in 1 atomic undo step.
+    QVector<int> resolvedLines;
+    panel.setFixAllActionResolver(
+        [&resolvedLines, canonPath, fileUri](const QString&,
+                                             const QString&,
+                                             const gridlock::core::LspRange& range,
+                                             const QVector<gridlock::core::LspDiagnostic>&) {
+          resolvedLines.append(range.start.line + 1);
+          gridlock::core::LspCodeActionItem item;
+          item.title = QStringLiteral("Insert ';'");
+          item.kind = QStringLiteral("quickfix");
+          item.category = gridlock::core::LspCodeActionCategory::QuickFix;
+          item.isPreferred = true;
+          item.hasEdit = true;
+          gridlock::core::LspTextDocumentEdit docEdit;
+          docEdit.uri = fileUri;
+          docEdit.filePath = canonPath;
+          docEdit.edits.append(gridlock::core::LspTextEdit{
+              .newText = QStringLiteral(";"),
+              .range = gridlock::core::LspRange{{range.start.line, 11}, {range.start.line, 11}},
+          });
+          item.edit.documentEdits.append(std::move(docEdit));
+          return QVector<gridlock::core::LspCodeActionItem>{item};
+        });
+
+    QSignalSpy statusSpy(&panel, &gridlock::ui::CodeDiagnosticsPanel::statusMessageRequested);
+    panel.fixAllButton()->click();
+    QCOMPARE(resolvedLines, (QVector<int>{3, 2}));  // Bottom-to-top order!
+    QCOMPARE(view.toPlainText(),
+             QStringLiteral("int main() {\n  int a = 1;\n  int b = 2;\n  return a + b;\n}\n"));
+    QCOMPARE(statusSpy.count(), 1);
+    QVERIFY(statusSpy.first().at(0).toString().contains(QStringLiteral("Applied 2 quick fix")));
+
+    // Single undo reverts all Fix All edits atomically.
+    QVERIFY(view.bufferEngine().undo());
+    QCOMPARE(view.toPlainText(), initialSrc);
+
+    // 3. Applying a WorkspaceEdit flushes textDocument/didChange immediately, and empty publishDiagnostics clears panel.
+    auto& clangd = gridlock::core::ClangdLspClient::instance();
+    struct CaptureGuard {
+      gridlock::core::ClangdLspClient& c;
+      ~CaptureGuard() { c.setOutboundCaptureEnabledForTest(false); }
+    } guard{clangd};
+    clangd.setOutboundCaptureEnabledForTest(true);
+    (void)clangd.takeCapturedOutboundMessagesForTest();
+
+    gridlock::core::LspCodeActionItem singleFix;
+    singleFix.title = QStringLiteral("Insert ';'");
+    singleFix.kind = QStringLiteral("quickfix");
+    singleFix.category = gridlock::core::LspCodeActionCategory::QuickFix;
+    singleFix.hasEdit = true;
+    gridlock::core::LspTextDocumentEdit oneDocEdit;
+    oneDocEdit.uri = fileUri;
+    oneDocEdit.filePath = canonPath;
+    oneDocEdit.edits.append(gridlock::core::LspTextEdit{
+        .newText = QStringLiteral(";"),
+        .range = gridlock::core::LspRange{{1, 11}, {1, 11}},
+    });
+    singleFix.edit.documentEdits.append(std::move(oneDocEdit));
+    QVERIFY(view.applyCodeAction(singleFix));
+
+    const QVector<QJsonObject> outbound = clangd.takeCapturedOutboundMessagesForTest();
+    bool sawSync = false;
+    for (const QJsonObject& msg : outbound) {
+      const QString m = msg.value(QStringLiteral("method")).toString();
+      if (m == QStringLiteral("textDocument/didChange") || m == QStringLiteral("textDocument/didOpen")) {
+        sawSync = true;
+        break;
+      }
+    }
+    QVERIFY2(sawSync, "Applying a WorkspaceEdit must immediately flush didChange/didOpen to clangd");
+
+    // Empty publishDiagnostics clears resolved diagnostics and disables Fix All immediately.
+    clangd.processRawOutput(gridlock::core::ClangdLspClient::encodeLspMessage(QJsonObject{
+        {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+        {QStringLiteral("method"), QStringLiteral("textDocument/publishDiagnostics")},
+        {QStringLiteral("params"), QJsonObject{
+                                       {QStringLiteral("uri"), fileUri},
+                                       {QStringLiteral("diagnostics"), QJsonArray{}},
+                                   }},
+    }));
+    QCOMPARE(panel.totalCount(), 0);
+    QCOMPARE(panel.visibleDiagnosticRowCount(), 0);
+    QVERIFY(!panel.fixAllButton()->isEnabled());
   }
 };
 

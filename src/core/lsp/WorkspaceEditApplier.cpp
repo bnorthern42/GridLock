@@ -331,6 +331,21 @@ void WorkspaceEditApplier::unregisterOpenBuffer(const editor::BufferEngine* engi
              list.end());
 }
 
+editor::BufferEngine* WorkspaceEditApplier::registeredOpenBuffer(const QString& filePath) {
+  const QString norm = lsp_code_action::normalizeUriOrPath(filePath);
+  if (norm.isEmpty()) return nullptr;
+  std::lock_guard<std::mutex> lock(registeredBuffersMutex());
+  const auto& list = registeredBuffersList();
+  for (int i = list.size() - 1; i >= 0; --i) {
+    if (list.at(i).engine == nullptr) continue;
+    if (list.at(i).normalizedPath == norm ||
+        lsp_code_action::normalizeUriOrPath(list.at(i).normalizedPath) == norm) {
+      return list.at(i).engine;
+    }
+  }
+  return nullptr;
+}
+
 WorkspaceEditApplier::ApplyResult WorkspaceEditApplier::applyWithRegisteredBuffers(
     const LspWorkspaceEdit& workspaceEdit,
     const BufferResolverFn& extraResolver) {

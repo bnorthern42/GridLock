@@ -529,6 +529,9 @@ bool SourceCodeView::applyCodeAction(const core::LspCodeActionItem& action) {
     if (etm != nullptr && !applyRes.modifiedDiskFiles.isEmpty()) {
       etm->syncFilesFromDisk(applyRes.modifiedDiskFiles);
     }
+    if (m_lspSyncTimer && m_lspSyncTimer->isActive()) {
+      m_lspSyncTimer->stop();
+    }
     syncLspDocument();
   }
 
@@ -594,6 +597,9 @@ void SourceCodeView::handleServerWorkspaceEditApplied(const QStringList& modifie
   if (!m_currentFilePath.isEmpty()) {
     const QString selfNorm = core::lsp_code_action::normalizeUriOrPath(m_currentFilePath);
     if (modifiedFiles.contains(selfNorm)) {
+      if (m_lspSyncTimer && m_lspSyncTimer->isActive()) {
+        m_lspSyncTimer->stop();
+      }
       syncLspDocument();
       if (m_editorViewport) m_editorViewport->viewport()->update();
     } else {

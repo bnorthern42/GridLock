@@ -233,6 +233,9 @@ class WorkspaceEditApplier {
   /// @brief Unregisters all open-buffer bindings pointing to `engine`.
   static void unregisterOpenBuffer(const editor::BufferEngine* engine);
 
+  /// @brief Returns the registered open `BufferEngine*` for `filePath`, or `nullptr` if not open.
+  [[nodiscard]] static editor::BufferEngine* registeredOpenBuffer(const QString& filePath);
+
   /// @brief Applies `workspaceEdit` using any `extraResolver` plus registered open `BufferEngine`s and disk fallback.
   [[nodiscard]] static ApplyResult applyWithRegisteredBuffers(
       const LspWorkspaceEdit& workspaceEdit,

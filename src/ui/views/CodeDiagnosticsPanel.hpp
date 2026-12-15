@@ -10,6 +10,8 @@
 #include <QVector>
 #include <QWidget>
 
+#include <functional>
+
 #include "../../core/lsp/ClangdLspClient.hpp"
 
 class QLineEdit;
@@ -54,6 +56,20 @@ class CodeDiagnosticsPanel : public QWidget {
   /// @brief Focuses the instant search filter input box.
   void focusFilterInput();
 
+  /// @brief Optional test/override resolver supplying candidate code actions during `fixAllVisibleDiagnostics()`.
+  using FixAllActionResolverFn = std::function<QVector<core::LspCodeActionItem>(
+      const QString& filePath,
+      const QString& sourceText,
+      const core::LspRange& range,
+      const QVector<core::LspDiagnostic>& diagnostics)>;
+
+  /// @brief Installs a custom code-action resolver for `Fix All` (pass empty function to restore default LSP lookup).
+  void setFixAllActionResolver(FixAllActionResolverFn resolver);
+
+  /// @brief Applies available preferred quick fixes across visible diagnostics in bottom-to-top order per file.
+  /// @return Total number of quick fixes applied.
+  int fixAllVisibleDiagnostics();
+
   /// @brief Re-applies active `ThemeManager` palette tokens and `QtAwesome` icons.
   Q_INVOKABLE void reloadStyle();
 
@@ -65,6 +81,7 @@ class CodeDiagnosticsPanel : public QWidget {
   }
   [[nodiscard]] SeverityFilter severityFilter() const noexcept { return m_severityFilter; }
   [[nodiscard]] QTreeWidget* treeWidget() const noexcept { return m_tree; }
+  [[nodiscard]] QPushButton* fixAllButton() const noexcept { return m_fixAllBtn; }
   [[nodiscard]] int visibleDiagnosticRowCount() const;
 
   void setSeverityFilter(SeverityFilter filter);
@@ -84,6 +101,9 @@ class CodeDiagnosticsPanel : public QWidget {
 
   /// @brief Emitted whenever aggregated diagnostic counts change.
   void countsChanged(int errorCount, int warningCount, int infoHintCount);
+
+  /// @brief Emitted to surface concise batch quick-fix summaries in `MainWindow`'s status bar.
+  void statusMessageRequested(const QString& message);
 
  protected:
   void showEvent(QShowEvent* event) override;
@@ -111,9 +131,11 @@ class CodeDiagnosticsPanel : public QWidget {
   QToolButton* m_warningsBtn = nullptr;
   QToolButton* m_infoBtn = nullptr;
   QLineEdit* m_filterEdit = nullptr;
+  QPushButton* m_fixAllBtn = nullptr;
   QPushButton* m_collapseAllBtn = nullptr;
   QPushButton* m_clearBtn = nullptr;
   QTreeWidget* m_tree = nullptr;
+  FixAllActionResolverFn m_fixAllResolver;
 
   int m_errorCount = 0;
   int m_warningCount = 0;
