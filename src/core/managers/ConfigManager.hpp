@@ -436,6 +436,13 @@ class ConfigManager {
   /** @brief Registers a `QPointer`-guarded listener invoked whenever `inlayHintsEnabled()` changes. */
   void registerInlayHintsListener(QObject* context, std::function<void(bool)> callback);
 
+  /** @brief Returns whether LSP Semantic Highlighting & Inactive `#ifdef` Dimming (`editor.semantic_highlighting`) is enabled (default: true). */
+  bool semanticHighlightingEnabled() const;
+  /** @brief Sets and persists `editor.semantic_highlighting` and notifies registered live observers. */
+  void setSemanticHighlightingEnabled(bool enabled);
+  /** @brief Registers a `QPointer`-guarded listener invoked whenever `semanticHighlightingEnabled()` changes. */
+  void registerSemanticHighlightingListener(QObject* context, std::function<void(bool)> callback);
+
   /** @brief Returns the configured minimum source-editor marker gutter width in pixels (default: 28, clamped 20..64). */
   int gutterMinWidthPx() const;
   /** @brief Returns the configured maximum auto-expanding source-editor marker gutter width in pixels (default: 72, clamped min..160). */
@@ -566,6 +573,7 @@ class ConfigManager {
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_menuBarWindowControlsListeners; ///< Live menu-bar window controls visibility observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_slurmMenuVisibilityListeners; ///< Live File-menu Submit Slurm Job visibility observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_inlayHintsListeners; ///< Live LSP inlay-hints visibility observers.
+  std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_semanticHighlightingListeners; ///< Live LSP semantic-highlighting & inactive-dimming observers.
 
   static constexpr const char* kOrg = "gridlock"; ///< QSettings organization identifier.
   static constexpr const char* kApp = "debugger"; ///< QSettings application identifier.

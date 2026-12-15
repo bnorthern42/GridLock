@@ -264,11 +264,13 @@ core_src_files = [
   'src/core/utils/WorkspaceReplaceEngine.cpp',
   'src/core/lsp/ClangdLspClient.cpp',
   'src/core/lsp/ClangdLspCodeActions.cpp',
+  'src/core/lsp/ClangdLspSemanticTokens.cpp',
   'src/core/lsp/FortlsLspClient.cpp',
   'src/core/lsp/FortlsLspCodeActions.cpp',
   'src/core/lsp/ClangdLspNavigation.cpp',
   'src/core/lsp/LspInlayHintTypes.cpp',
   'src/core/lsp/LspHierarchyTypes.cpp',
+  'src/core/lsp/LspSemanticTokenTypes.cpp',
   'src/core/lsp/LspSignatureHelpTypes.cpp',
   'src/core/lsp/WorkspaceEditApplier.cpp',
   'src/core/project/BuildProfileManager.cpp',
@@ -510,6 +512,7 @@ gridlock_editor_ui_lib = static_library('gridlock_editor_ui',
     'src/ui/editor/TextLayoutCache.cpp',
     'src/ui/editor/EditorViewport.cpp',
     'src/ui/editor/EditorViewportInlayHints.cpp',
+    'src/ui/editor/EditorViewportSemanticTokens.cpp',
     'src/ui/editor/EditorController.cpp',
     'src/ui/editor/EditorGutter.cpp',
     'src/ui/editor/VimRegisterBank.cpp',
@@ -1061,6 +1064,11 @@ gridlock_lsp_hierarchy_tests = executable('gridlock_lsp_hierarchy_tests', ['test
   qt6.compile_moc(sources : 'tests/core/test_lsp_hierarchy.cpp', dependencies : qt6_dep),
   dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
 test('lsp_hierarchy_tests', gridlock_lsp_hierarchy_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_lsp_semantic_tokens_tests = executable('gridlock_lsp_semantic_tokens_tests', ['tests/core/test_lsp_semantic_tokens.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_lsp_semantic_tokens.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
+test('lsp_semantic_tokens_tests', gridlock_lsp_semantic_tokens_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_launch_config_tests = executable('gridlock_launch_config_tests', ['tests/core/test_launch_config.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_launch_config.cpp', dependencies : qt6_dep),

@@ -263,6 +263,11 @@ void ClangdLspClient::closeDocument(const QString& filePath) {
     const bool wasOpen = m_openDocumentVersions.remove(docUri) > 0;
     m_openDocumentTexts.remove(normPath);
     m_latestDiagnostics.remove(normPath);
+    m_semanticTokenCacheByFile.remove(normPath);
+    m_latestInactiveRegions.remove(normPath);
+    if (const int semReq = m_activeSemanticReqIdByFile.take(normPath); semReq > 0) {
+        cancelRequest(semReq);
+    }
     if (wasOpen && isRunning() && m_handshakeSent) {
         sendJsonRpc(QJsonObject{
             {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},

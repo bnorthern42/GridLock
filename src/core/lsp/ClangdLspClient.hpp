@@ -27,6 +27,7 @@
 #include "../utils/JsonRpcFramer.hpp"
 #include "LspHierarchyTypes.hpp"
 #include "LspInlayHintTypes.hpp"
+#include "LspSemanticTokenTypes.hpp"
 #include "LspSignatureHelpTypes.hpp"
 #include "WorkspaceEditApplier.hpp"
 
@@ -451,6 +452,29 @@ public:
     /** @brief Dispatches `typeHierarchy/subtypes` and emits `typeHierarchySubtypesReady`. */
     int requestTypeHierarchySubtypesAsync(const LspTypeHierarchyItem& item);
 
+    /** @brief Dispatches `semanticTokens/full/delta` when a `previousResultId` is cached, else `semanticTokens/full`. */
+    quint64 requestSemanticTokensFullOrDeltaAsync(const QString& filePath, const QString& sourceText);
+    /** @brief Dispatches `textDocument/semanticTokens/full` and emits `semanticTokensReady`. */
+    quint64 requestSemanticTokensFullAsync(const QString& filePath, const QString& sourceText);
+    /** @brief Dispatches `textDocument/semanticTokens/full/delta` against `previousResultId`. */
+    quint64 requestSemanticTokensDeltaAsync(const QString& filePath,
+                                            const QString& sourceText,
+                                            const QString& previousResultId = QString());
+    /** @brief Dispatches `textDocument/semanticTokens/range` for `range` and emits `semanticTokensReady`. */
+    quint64 requestSemanticTokensRangeAsync(const QString& filePath,
+                                            const QString& sourceText,
+                                            const LspRange& range);
+    /** @brief Returns the active `LspSemanticTokensLegend` negotiated during `initialize`. */
+    [[nodiscard]] const LspSemanticTokensLegend& semanticTokensLegend() const noexcept {
+        return m_semanticTokensLegend;
+    }
+    /** @brief Overrides the active `LspSemanticTokensLegend` (for deterministic offline protocol tests). */
+    void setSemanticTokensLegend(LspSemanticTokensLegend legend) {
+        m_semanticTokensLegend = std::move(legend);
+    }
+    /** @brief Returns the latest `textDocument/inactiveRegions` ranges cached for `filePath`. */
+    [[nodiscard]] QVector<LspRange> cachedInactiveRegionsForFile(const QString& filePath) const;
+
     /**
      * @brief Terminates any active clangd background process cleanly on destruction.
      */
@@ -597,6 +621,15 @@ signals:
     void typeHierarchySubtypesReady(int requestId,
                                     const QVector<gridlock::core::LspTypeHierarchyItem>& items);
 
+    void semanticTokensReady(quint64 generation,
+                             const QString& filePath,
+                             const QVector<gridlock::core::LspSemanticToken>& tokens,
+                             bool isRange,
+                             const gridlock::core::LspRange& range);
+    void semanticTokensRefreshRequested();
+    void inactiveRegionsPublished(const QString& filePath,
+                                  const QVector<gridlock::core::LspRange>& regions);
+
     /**
      * @brief Emitted when malformed, oversized, or corrupted JSON-RPC framing is rejected.
      */
@@ -656,6 +689,24 @@ private:
         Supertypes = 2,
         Subtypes = 3,
     };
+
+    struct PendingSemanticTokens {
+        QString filePath;
+        QString sourceText;
+        quint64 generation = 0;
+        LspRange range{};
+        bool isDelta = false;
+        bool isRange = false;
+    };
+
+    struct CachedSemanticTokens {
+        QString resultId;
+        QVector<uint32_t> rawData;
+    };
+
+    void updateSemanticTokensLegendFromCapabilities(const QJsonObject& serverCapabilities);
+    bool handleSemanticTokenNotificationOrRequest(const QString& rpcMethod, const QJsonObject& obj);
+    bool handleSemanticTokenResponse(int id, const QJsonObject& obj);
 
     /**
      * @brief Records an unexpected process crash, applying exponential backoff or opening the circuit breaker.
@@ -726,6 +777,12 @@ private:
     QHash<int, PendingSignatureHelp> m_pendingSignatureHelps; ///< In-flight async signatureHelp requests keyed by `id`.
     QHash<int, PendingHierarchyPrepare> m_pendingHierarchyPrepares; ///< In-flight prepareCall/TypeHierarchy requests.
     QHash<int, HierarchyExpandKind> m_pendingHierarchyExpands;      ///< In-flight incoming/outgoing/super/subtype requests.
+    QHash<int, PendingSemanticTokens> m_pendingSemanticTokens;      ///< In-flight semanticTokens/{full,delta,range} requests.
+    QHash<QString, CachedSemanticTokens> m_semanticTokenCacheByFile; ///< Per-file last `resultId` + raw 5-tuple stream.
+    QHash<QString, QVector<LspRange>> m_latestInactiveRegions;      ///< Cached `textDocument/inactiveRegions` per file.
+    QHash<QString, int> m_activeSemanticReqIdByFile;       ///< Active in-flight semanticTokens request ID per file.
+    QHash<QString, quint64> m_latestSemanticGenByFile;     ///< Latest monotonic semanticTokens generation per file.
+    LspSemanticTokensLegend m_semanticTokensLegend = LspSemanticTokensLegend::defaultClangdLegend();
     QHash<QString, int> m_activeInlayReqIdByFile;          ///< Active in-flight inlayHint JSON-RPC `id` per canonical file.
     QHash<QString, quint64> m_latestInlayGenByFile;        ///< Latest monotonic inlayHint generation per canonical file.
     QHash<QString, int> m_activeSigReqIdByFile;            ///< Active in-flight signatureHelp JSON-RPC `id` per canonical file.
@@ -734,6 +791,7 @@ private:
     quint64 m_nextInlayHintGen = 1;                       ///< Monotonic async inlayHint generation counter.
     quint64 m_nextSignatureHelpGen = 1;                   ///< Monotonic async signatureHelp generation counter.
     quint64 m_nextHierarchySeq = 1;                       ///< Monotonic async hierarchy prepare sequence counter.
+    quint64 m_nextSemanticTokensGen = 1;                  ///< Monotonic async semanticTokens generation counter.
     QHash<int, QJsonObject> m_completedResponses;          ///< Bounded cache of completed JSON-RPC responses indexed by `id`.
     QVector<int> m_completedResponseOrder;                ///< Insertion order for evicting stale `m_completedResponses` entries.
     QHash<QString, int> m_openDocumentVersions;            ///< Tracks open document URI -> latest LSP version number.

@@ -131,6 +131,59 @@ public:
     /// @brief Returns 5 `#RRGGBB` swatch colors (canvas, header, border, accent, text) for @p themeId.
     static QStringList themeSwatchColors(const QString& themeId);
 
+    /// @brief Semantic token and modifier color tokens for LSP semantic highlighting & `#ifdef` dimming.
+    struct SemanticTokenPalette {
+        QColor deducedType;
+        QColor virtualMethod;
+        QColor readonlySymbol;
+        QColor mutableRefUnderline;
+        QColor namespaceColor;
+        QColor typeColor;
+        QColor typeParamColor;
+        QColor functionColor;
+        QColor parameterColor;
+        QColor propertyColor;
+        QColor enumMemberColor;
+        QColor macroColor;
+        int inactiveAlpha = 115;  ///< ~45% opacity (115 / 255) for inactive preprocessor regions.
+    };
+
+    /// @brief Returns WCAG-balanced LSP semantic token colors for dark (`true`) or light (`false`) themes.
+    static SemanticTokenPalette semanticTokenPaletteForPolarity(bool isDark) noexcept {
+        if (isDark) {
+            return SemanticTokenPalette{
+                .deducedType = QColor(0x7D, 0xCF, 0xFF),
+                .virtualMethod = QColor(0x7A, 0xA2, 0xF7),
+                .readonlySymbol = QColor(0x4F, 0xC1, 0xFF),
+                .mutableRefUnderline = QColor(0xF5, 0x9E, 0x0B),
+                .namespaceColor = QColor(0x56, 0xB6, 0xC2),
+                .typeColor = QColor(0xE5, 0xC0, 0x7B),
+                .typeParamColor = QColor(0xF0, 0xC6, 0x74),
+                .functionColor = QColor(0x61, 0xAF, 0xEF),
+                .parameterColor = QColor(0xD4, 0xBF, 0xA8),
+                .propertyColor = QColor(0x9C, 0xDC, 0xFE),
+                .enumMemberColor = QColor(0x4F, 0xC1, 0xFF),
+                .macroColor = QColor(0x56, 0xB6, 0xC2),
+                .inactiveAlpha = 115,
+            };
+        }
+        return SemanticTokenPalette{
+            .deducedType = QColor(0x03, 0x69, 0xA1),
+            .virtualMethod = QColor(0x1E, 0x40, 0xAF),
+            .readonlySymbol = QColor(0x02, 0x84, 0xC7),
+            .mutableRefUnderline = QColor(0xD9, 0x77, 0x06),
+            .namespaceColor = QColor(0x0F, 0x76, 0x6E),
+            .typeColor = QColor(0xB4, 0x53, 0x09),
+            .typeParamColor = QColor(0x92, 0x40, 0x0E),
+            .functionColor = QColor(0x1D, 0x4E, 0xD8),
+            .parameterColor = QColor(0x33, 0x41, 0x55),
+            .propertyColor = QColor(0x03, 0x69, 0xA1),
+            .enumMemberColor = QColor(0x02, 0x84, 0xC7),
+            .macroColor = QColor(0x0E, 0x74, 0x90),
+            .inactiveAlpha = 115,
+        };
+    }
+
     /// @brief Semantic `#RRGGBB` color tokens for a workstation theme.
     ///
     /// @par WCAG 2.1 AA Contrast Guarantees

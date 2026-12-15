@@ -47,6 +47,8 @@ public:
     bool inlayHints() const;
     /// @brief Returns true if LSP inlay hints are hidden during ZEN Editing Mode.
     bool hideInlayHintsInZenMode() const;
+    /// @brief Returns true if LSP semantic highlighting & inactive `#ifdef` dimming are enabled.
+    bool semanticHighlighting() const;
     /// @brief Returns true if Sticky Scroll scope headers are enabled.
     bool stickyScroll() const;
     /// @brief Returns true if Vim modal editing is enabled.
@@ -71,6 +73,7 @@ private:
     QCheckBox* m_inlineVarValuesCheck = nullptr;
     QCheckBox* m_inlayHintsCheck = nullptr;
     QCheckBox* m_hideInlayInZenCheck = nullptr;
+    QCheckBox* m_semanticHighlightingCheck = nullptr;
     QCheckBox* m_stickyScrollCheck = nullptr;
     QCheckBox* m_vimModeCheck = nullptr;
     QSpinBox* m_gutterMinWidthBox = nullptr;

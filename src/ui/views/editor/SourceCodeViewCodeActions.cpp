@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -467,6 +468,39 @@ void SourceCodeView::triggerTypeHierarchyAtCursor() {
   if (m_currentFilePath.isEmpty()) return;
   emit typeHierarchyRequested(m_currentFilePath, toPlainText(), cursorLineZeroBased(),
                               cursorColumnZeroBased());
+}
+
+void SourceCodeView::setSemanticTokens(const QVector<core::LspSemanticToken>& tokens,
+                                       bool isRange,
+                                       const core::LspRange& range) {
+  if (!m_editorViewport) return;
+  const size_t startLn = static_cast<size_t>((std::max)(0, range.start.line));
+  const size_t endLn = static_cast<size_t>((std::max)(range.start.line, range.end.line));
+  m_editorViewport->apply_semantic_tokens(tokens, isRange, startLn, endLn);
+}
+
+void SourceCodeView::setInactiveRegions(const QVector<core::LspRange>& regions) {
+  if (!m_editorViewport) return;
+  m_editorViewport->set_inactive_ranges(regions);
+}
+
+void SourceCodeView::refreshLocalIfZeroDimmingFallback() {
+  if (!m_editorViewport) return;
+  if (m_largeFileMode || isPlainDataFile(m_currentFilePath) ||
+      core::FortlsLspClient::isFortranFile(m_currentFilePath)) {
+    return;
+  }
+  const auto lang =
+      services::editor::TreeSitterService::detect_from_filename(m_currentFilePath.toStdString());
+  if (!m_currentFilePath.isEmpty() && lang != services::editor::EditorLanguage::C &&
+      lang != services::editor::EditorLanguage::Cpp &&
+      lang != services::editor::EditorLanguage::Assembly) {
+    return;
+  }
+  const std::vector<size_t> lines =
+      core::lsp_semantic_tokens::scanLocalIfZeroInactiveLines(m_engine.text());
+  std::unordered_set<size_t> lineSet(lines.begin(), lines.end());
+  m_editorViewport->set_inactive_lines(std::move(lineSet));
 }
 
 }  // namespace gridlock::ui

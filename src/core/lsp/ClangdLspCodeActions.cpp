@@ -36,6 +36,10 @@ QJsonObject ClangdLspClient::buildInitializeCapabilitiesJson() {
            {QStringLiteral("signatureHelp"), lsp_signature_help::buildClientCapabilityJson()},
            {QStringLiteral("callHierarchy"), lsp_hierarchy::buildCallHierarchyCapabilityJson()},
            {QStringLiteral("typeHierarchy"), lsp_hierarchy::buildTypeHierarchyCapabilityJson()},
+           {QStringLiteral("semanticTokens"),
+            lsp_semantic_tokens::buildTextDocumentSemanticTokensCapabilityJson()},
+           {QStringLiteral("inactiveRegionsCapabilities"),
+            lsp_semantic_tokens::buildClangdInactiveRegionsCapabilityJson()},
        }},
       {QStringLiteral("workspace"),
        QJsonObject{
@@ -43,7 +47,11 @@ QJsonObject ClangdLspClient::buildInitializeCapabilitiesJson() {
             QJsonObject{{QStringLiteral("documentChanges"), true},
                         {QStringLiteral("failureHandling"), QStringLiteral("abort")}}},
            {QStringLiteral("inlayHint"), lsp_inlay_hint::buildWorkspaceCapabilityJson()},
+           {QStringLiteral("semanticTokens"),
+            lsp_semantic_tokens::buildWorkspaceSemanticTokensCapabilityJson()},
        }},
+      {QStringLiteral("experimental"),
+       lsp_semantic_tokens::buildClangdInactiveRegionsCapabilityJson()},
   };
 }
 

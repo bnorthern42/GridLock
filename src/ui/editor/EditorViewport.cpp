@@ -107,6 +107,9 @@ void EditorViewport::set_buffer(core::editor::BufferEngine* buffer) {
   m_cachedStickyScopes.clear();
   m_inlayHintsByLine.clear();
   m_inlaySuppressedLines.clear();
+  m_semanticTokensByLine.clear();
+  m_layoutCache.set_default_foreground(m_palette.foreground, 115);
+  m_layoutCache.set_semantic_overlays_enabled(m_semanticHighlightingEnabled);
 
   if (m_buffer != nullptr) {
     m_layoutCache.set_tab_width(m_buffer->tab_width());
@@ -131,6 +134,8 @@ void EditorViewport::set_editor_font(const QFont& font) {
 
 void EditorViewport::set_palette_colors(const EditorViewportPalette& palette) {
   m_palette = palette;
+  m_layoutCache.set_default_foreground(m_palette.foreground, 115);
+  reapply_cached_semantic_tokens();
   viewport()->update();
 }
 
@@ -383,12 +388,15 @@ void EditorViewport::paintEvent(QPaintEvent* event) {
   const qreal virt_gap = m_layoutCache.space_advance() * 2.0;
 
   painter.setPen(m_palette.foreground);
+  QColor dimmed_fg = m_palette.foreground;
+  dimmed_fg.setAlpha((dimmed_fg.alpha() * m_layoutCache.inactive_alpha()) / 255);
   bool width_grew = false;
   for (size_t ln = first_line; ln <= last_line; ++ln) {
     auto layout = m_layoutCache.layout_for_line(ln);
     if (!layout) {
       continue;
     }
+    painter.setPen(m_layoutCache.is_line_inactive_effective(ln) ? dimmed_fg : m_palette.foreground);
     const qreal y_top = line_y_vp(ln);
     const qreal line_w = paint_line_with_inlay_hints(
         painter, ln, *layout, m_leftPaddingPx - static_cast<qreal>(scroll_x), y_top, line_h);
@@ -727,6 +735,7 @@ void EditorViewport::handle_buffer_change(const core::editor::BufferChangeEvent&
       m_inlayHintsByLine = std::move(next_map);
     }
   }
+  shift_semantic_tokens_for_change(event);
   m_layoutCache.invalidate_for_change(event);
   m_maxKnownWidthPx = (std::max)(m_maxKnownWidthPx, m_layoutCache.max_cached_width());
   update_scrollbars();

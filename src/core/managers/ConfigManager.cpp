@@ -497,6 +497,49 @@ void ConfigManager::registerInlayHintsListener(QObject* context, std::function<v
   m_inlayHintsListeners.emplace_back(QPointer<QObject>(context), std::move(callback));
 }
 
+bool ConfigManager::semanticHighlightingEnabled() const {
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("editor.semantic_highlighting"))) {
+    return s.value(QStringLiteral("editor.semantic_highlighting"), true).toBool();
+  }
+  if (s.contains(QStringLiteral("editor/semantic_highlighting"))) {
+    return s.value(QStringLiteral("editor/semantic_highlighting"), true).toBool();
+  }
+  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (const auto* v = ed->get("semantic_highlighting"); v && v->is_boolean()) {
+      return v->as_boolean()->get();
+    }
+  }
+  return true;
+}
+
+void ConfigManager::setSemanticHighlightingEnabled(bool enabled) {
+  toml::table edTbl;
+  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
+  edTbl.insert_or_assign("semantic_highlighting", enabled);
+  m_tomlState->config.insert_or_assign("editor", edTbl);
+  saveGlobalConfig();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("editor.semantic_highlighting"), enabled);
+  s.setValue(QStringLiteral("editor/semantic_highlighting"), enabled);
+  s.sync();
+  const auto snap = m_semanticHighlightingListeners;
+  for (const auto& [ctx, cb] : snap) {
+    if (ctx && cb) cb(enabled);
+  }
+}
+
+void ConfigManager::registerSemanticHighlightingListener(QObject* context,
+                                                         std::function<void(bool)> callback) {
+  if (!context || !callback) return;
+  m_semanticHighlightingListeners.erase(
+      std::remove_if(m_semanticHighlightingListeners.begin(),
+                     m_semanticHighlightingListeners.end(),
+                     [](const auto& entry) { return entry.first.isNull(); }),
+      m_semanticHighlightingListeners.end());
+  m_semanticHighlightingListeners.emplace_back(QPointer<QObject>(context), std::move(callback));
+}
+
 bool ConfigManager::vimModeEnabled() const {
   if (!m_workspacePath.isEmpty()) {
     for (const QString& rel : {QStringLiteral(".gridlock.toml"), QStringLiteral(".gridlock/settings.toml")}) {

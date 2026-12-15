@@ -507,6 +507,14 @@ public:
     [[nodiscard]] LspCodeActionPopup* codeActionPopup() const noexcept { return m_codeActionPopup; }
     /// @brief Converts and applies LSP `InlayHint` annotations directly onto `EditorViewport` without altering `BufferEngine`.
     void setInlayHints(const QVector<core::LspInlayHint>& hints);
+    /// @brief Applies decoded LSP semantic tokens onto `EditorViewport` (full document or scoped range).
+    void setSemanticTokens(const QVector<core::LspSemanticToken>& tokens,
+                           bool isRange = false,
+                           const core::LspRange& range = {});
+    /// @brief Applies `clangd` `textDocument/inactiveRegions` preprocessor dimming ranges onto `EditorViewport`.
+    void setInactiveRegions(const QVector<core::LspRange>& regions);
+    /// @brief Updates deterministic local `#if 0` dimming when `clangd` `inactiveRegions` have not yet arrived.
+    void refreshLocalIfZeroDimmingFallback();
     /// @brief Dispatches a debounced `textDocument/inlayHint` query scoped to the visible viewport range (+ margin).
     void requestVisibleInlayHints();
     /// @brief Triggers LSP `textDocument/signatureHelp` at the primary cursor (`Ctrl+Shift+Space` or `(`, `,`, `<`).
@@ -800,7 +808,9 @@ private:
     quint64 m_latestCodeActionSeq = 0;
     quint64 m_latestInlayHintGen = 0;
     quint64 m_latestSignatureHelpGen = 0;
+    quint64 m_latestSemanticTokensGen = 0;
     int m_pendingCodeResolveReqId = 0;
+    bool m_hasServerInactiveRegions = false;
     core::CallSiteContext m_activeCallSite{};
     std::atomic<quint64> m_gitDiffSeq{0};
     QPoint m_lastMousePos;

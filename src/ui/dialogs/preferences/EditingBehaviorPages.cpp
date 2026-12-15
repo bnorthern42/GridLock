@@ -109,6 +109,13 @@ EditingSettingsPage::EditingSettingsPage(QWidget* parent)
         tr("Suppress virtual LSP inlay-hint pills while distraction-free ZEN Editing Mode is active."));
     form->addRow(QString(), m_hideInlayInZenCheck);
 
+    m_semanticHighlightingCheck = new QCheckBox(
+        tr("Enable LSP Semantic Highlighting & Inactive #ifdef Dimming"), this);
+    m_semanticHighlightingCheck->setObjectName(QStringLiteral("semanticHighlightingCheck"));
+    m_semanticHighlightingCheck->setToolTip(
+        tr("Layer clangd semantic token modifiers (deduced auto, virtual, readonly, deprecated, mutable T&) and dim inactive #if 0 / #ifdef preprocessor blocks."));
+    form->addRow(QString(), m_semanticHighlightingCheck);
+
     // Sticky Scope Headers pinned at the top of EditorViewport while scrolling.
     m_stickyScrollCheck = new QCheckBox(
         tr("Pin Sticky Scope Headers at Top of Editor (editor.sticky_scroll)"), this);
@@ -168,6 +175,9 @@ bool EditingSettingsPage::rainbowBrackets() const { return m_rainbowBracketsChec
 bool EditingSettingsPage::dataDocHighlighting() const { return m_dataDocHighlightingCheck->isChecked(); }
 bool EditingSettingsPage::inlineVariableValues() const { return m_inlineVarValuesCheck->isChecked(); }
 bool EditingSettingsPage::inlayHints() const { return !m_inlayHintsCheck || m_inlayHintsCheck->isChecked(); }
+bool EditingSettingsPage::semanticHighlighting() const {
+    return !m_semanticHighlightingCheck || m_semanticHighlightingCheck->isChecked();
+}
 bool EditingSettingsPage::hideInlayHintsInZenMode() const {
     return !m_hideInlayInZenCheck || m_hideInlayInZenCheck->isChecked();
 }
@@ -201,6 +211,7 @@ void EditingSettingsPage::loadFromSettings() {
     m_inlineVarValuesCheck->setChecked(cfg.inlineVariableValuesEnabled());
     if (m_inlayHintsCheck) m_inlayHintsCheck->setChecked(cfg.inlayHintsEnabled());
     if (m_hideInlayInZenCheck) m_hideInlayInZenCheck->setChecked(cfg.hideInlayHintsInZenMode());
+    if (m_semanticHighlightingCheck) m_semanticHighlightingCheck->setChecked(cfg.semanticHighlightingEnabled());
     m_stickyScrollCheck->setChecked(s.value(QStringLiteral("editor.sticky_scroll"), true).toBool());
     if (m_vimModeCheck) m_vimModeCheck->setChecked(cfg.vimModeEnabled());
     if (m_gutterMinWidthBox && m_gutterMaxWidthBox) {

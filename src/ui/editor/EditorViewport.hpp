@@ -8,6 +8,7 @@
 #include "TextLayoutCache.hpp"
 #include "core/editor/BufferEngine.hpp"
 #include "core/editor/StickyScopeResolver.hpp"
+#include "core/lsp/LspSemanticTokenTypes.hpp"
 
 #include <QAbstractScrollArea>
 #include <QColor>
@@ -172,6 +173,42 @@ class EditorViewport : public QAbstractScrollArea {
 
   /// @}
 
+  /// @name LSP Semantic Token Modifiers & Inactive Preprocessor Dimming
+  /// @{
+
+  /** @brief Enables or disables LSP semantic token modifier styling and inactive `#if 0` / `#ifdef` dimming. */
+  void set_semantic_highlighting_enabled(bool enabled);
+  [[nodiscard]] bool semantic_highlighting_enabled() const noexcept { return m_semanticHighlightingEnabled; }
+
+  /** @brief Applies decoded LSP semantic tokens (full document or scoped `[range_start_line, range_end_line]`). */
+  void apply_semantic_tokens(const QVector<core::LspSemanticToken>& tokens,
+                             bool is_range = false,
+                             size_t range_start_line = 0,
+                             size_t range_end_line = 0);
+
+  /** @brief Clears all cached LSP semantic token overlays. */
+  void clear_semantic_tokens();
+
+  /** @brief Replaces the 0-based inactive preprocessor line set (`~45%` alpha foreground dimming). */
+  void set_inactive_lines(std::unordered_set<size_t> lines);
+
+  /** @brief Replaces inactive preprocessor lines from `clangd` `textDocument/inactiveRegions` ranges. */
+  void set_inactive_ranges(const QVector<core::LspRange>& ranges);
+
+  /** @brief Clears all inactive preprocessor line dimming ranges. */
+  void clear_inactive_lines();
+
+  /** @brief Returns true if 0-based `line` is currently dimmed as an inactive preprocessor region. */
+  [[nodiscard]] bool is_line_inactive(size_t line) const noexcept {
+    return m_layoutCache.is_line_inactive_effective(line);
+  }
+
+  /** @brief Builds the theme-polarity-aware `QTextCharFormat` overlay for `token`. */
+  [[nodiscard]] QTextCharFormat build_semantic_token_format(
+      const core::LspSemanticToken& token) const;
+
+  /// @}
+
   /** @brief Scrolls pixel scrollbars minimally so the primary caret is fully visible in `viewport()`. */
   void ensure_primary_caret_visible();
 
@@ -267,6 +304,8 @@ class EditorViewport : public QAbstractScrollArea {
   void repaint_carets();
   void refresh_sticky_headers();
   void paint_sticky_headers(QPainter& painter);
+  void reapply_cached_semantic_tokens();
+  void shift_semantic_tokens_for_change(const core::editor::BufferChangeEvent& event);
 
   struct PositionedInlayPill {
     QString label;
@@ -319,8 +358,10 @@ class EditorViewport : public QAbstractScrollArea {
   OverlayPainter m_overlayPainter;
   std::unordered_map<size_t, std::vector<EditorInlayHint>> m_inlayHintsByLine;
   std::unordered_set<size_t> m_inlaySuppressedLines;
+  std::unordered_map<size_t, std::vector<core::LspSemanticToken>> m_semanticTokensByLine;
   bool m_inlayHintsEnabled = true;
   bool m_inlayZenSuppressed = false;
+  bool m_semanticHighlightingEnabled = true;
 };
 
 }  // namespace gridlock::ui::editor

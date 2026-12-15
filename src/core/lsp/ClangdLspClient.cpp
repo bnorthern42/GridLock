@@ -152,6 +152,9 @@ void ClangdLspClient::resetSessionState(bool clearDocumentTexts) {
     m_pendingSignatureHelps.clear();
     m_pendingHierarchyPrepares.clear();
     m_pendingHierarchyExpands.clear();
+    m_pendingSemanticTokens.clear();
+    m_semanticTokenCacheByFile.clear();
+    m_activeSemanticReqIdByFile.clear();
     m_activeInlayReqIdByFile.clear();
     m_activeSigReqIdByFile.clear();
     m_pendingCompletionRequestId = -1;
@@ -499,6 +502,9 @@ void ClangdLspClient::processRawOutput(const QByteArray& data) {
 
         // Dispatch asynchronous `textDocument/publishDiagnostics` notifications to UI listeners.
         const QString rpcMethod = obj.value(QStringLiteral("method")).toString();
+        if (handleSemanticTokenNotificationOrRequest(rpcMethod, obj)) {
+            continue;
+        }
         if (rpcMethod == QStringLiteral("workspace/inlayHint/refresh")) {
             if (obj.contains(QStringLiteral("id"))) {
                 sendJsonRpc(lsp_inlay_hint::buildRefreshAckResponseJson(obj.value(QStringLiteral("id"))));
@@ -533,6 +539,8 @@ void ClangdLspClient::processRawOutput(const QByteArray& data) {
             const QJsonObject resultObj = obj.value(QStringLiteral("result")).toObject();
             if (!m_serverInitialized && (id == m_initializeRequestId || resultObj.contains(QStringLiteral("capabilities")))) {
                 m_serverInitialized = true;
+                updateSemanticTokensLegendFromCapabilities(
+                    resultObj.value(QStringLiteral("capabilities")).toObject());
                 if (!m_handshakeSent) {
                     sendJsonRpc(QJsonObject{
                         {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
@@ -658,6 +666,9 @@ void ClangdLspClient::processRawOutput(const QByteArray& data) {
                 }
                 continue;
             }
+            if (handleSemanticTokenResponse(id, obj)) {
+                continue;
+            }
 
             if (!m_completedResponses.contains(id)) {
                 m_completedResponseOrder.append(id);
@@ -728,6 +739,12 @@ bool ClangdLspClient::cancelRequest(int requestId) {
         const PendingSignatureHelp removed = m_pendingSignatureHelps.take(requestId);
         if (m_activeSigReqIdByFile.value(removed.filePath, -1) == requestId) {
             m_activeSigReqIdByFile.remove(removed.filePath);
+        }
+    }
+    if (m_pendingSemanticTokens.contains(requestId)) {
+        const PendingSemanticTokens removed = m_pendingSemanticTokens.take(requestId);
+        if (m_activeSemanticReqIdByFile.value(removed.filePath, -1) == requestId) {
+            m_activeSemanticReqIdByFile.remove(removed.filePath);
         }
     }
     if (m_pendingCompletionRequestId == requestId) m_pendingCompletionRequestId = -1;

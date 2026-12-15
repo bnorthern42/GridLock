@@ -91,6 +91,12 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
         if (m_editorViewport) m_editorViewport->set_inlay_hints_enabled(on);
         if (on) requestVisibleInlayHints();
     });
+    m_editorViewport->set_semantic_highlighting_enabled(
+        core::ConfigManager::instance().semanticHighlightingEnabled());
+    core::ConfigManager::instance().registerSemanticHighlightingListener(this, [this](bool on) {
+        if (m_editorViewport) m_editorViewport->set_semantic_highlighting_enabled(on);
+        if (on) syncLspDocument();
+    });
     m_editorViewport->set_reduced_motion(core::ConfigManager::instance().reducedMotion());
 
     m_engineListenerId = m_engine.add_change_listener(
@@ -234,6 +240,31 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
                     return;
                 }
                 positionAndShowSignaturePopup(help);
+            });
+    connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::semanticTokensReady, this,
+            [this](quint64 gen, const QString& filePath,
+                   const QVector<core::LspSemanticToken>& tokens, bool isRange,
+                   const core::LspRange& range) {
+                if (gen == 0 || gen != m_latestSemanticTokensGen || m_currentFilePath.isEmpty()) return;
+                if (core::lsp_code_action::normalizeUriOrPath(m_currentFilePath) !=
+                    core::lsp_code_action::normalizeUriOrPath(filePath)) {
+                    return;
+                }
+                setSemanticTokens(tokens, isRange, range);
+            });
+    connect(&core::ClangdLspClient::instance(),
+            &core::ClangdLspClient::semanticTokensRefreshRequested, this, [this]() {
+                if (m_lspSyncTimer && !m_currentFilePath.isEmpty()) m_lspSyncTimer->start(80);
+            });
+    connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::inactiveRegionsPublished,
+            this, [this](const QString& filePath, const QVector<core::LspRange>& regions) {
+                if (m_currentFilePath.isEmpty()) return;
+                if (core::lsp_code_action::normalizeUriOrPath(m_currentFilePath) !=
+                    core::lsp_code_action::normalizeUriOrPath(filePath)) {
+                    return;
+                }
+                m_hasServerInactiveRegions = true;
+                setInactiveRegions(regions);
             });
 
     m_hoverTimer = new QTimer(this); m_hoverTimer->setSingleShot(true);
@@ -601,7 +632,9 @@ void SourceCodeView::loadFullBufferText(const QString& text, bool markClean) {
         }
     }
     m_updatingFromLoad = true;
+    m_hasServerInactiveRegions = false;
     m_engine.load_text(text.toStdString());
+    refreshLocalIfZeroDimmingFallback();
     rebindBreakpointsAfterLoad();
     if (m_lineNumberArea && !m_cachedRankLocations.empty()) m_lineNumberArea->set_rank_locations(m_cachedRankLocations);
 
@@ -707,11 +740,18 @@ void SourceCodeView::setLargeFileMode(bool enabled) {
     updateSyntaxServiceLanguage();
 }
 void SourceCodeView::syncLspDocument() {
+    if (!m_hasServerInactiveRegions) refreshLocalIfZeroDimmingFallback();
     if (!m_largeFileMode && !m_currentFilePath.isEmpty() && !isPlainDataFile(m_currentFilePath)) {
+        const QString src = toPlainText();
         if (core::FortlsLspClient::isFortranFile(m_currentFilePath)) {
-            core::FortlsLspClient::instance().syncDocument(m_currentFilePath, toPlainText());
+            core::FortlsLspClient::instance().syncDocument(m_currentFilePath, src);
         } else {
-            core::ClangdLspClient::instance().syncDocument(m_currentFilePath, toPlainText());
+            core::ClangdLspClient::instance().syncDocument(m_currentFilePath, src);
+            if (core::ConfigManager::instance().semanticHighlightingEnabled()) {
+                m_latestSemanticTokensGen =
+                    core::ClangdLspClient::instance().requestSemanticTokensFullOrDeltaAsync(
+                        m_currentFilePath, src);
+            }
         }
     }
 }
