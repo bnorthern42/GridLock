@@ -21,6 +21,7 @@
 #include <chrono>
 
 #include "ClangdLspClient.hpp"
+#include "LspInlayHintTypes.hpp"
 #include "WorkspaceEditApplier.hpp"
 #include "../utils/JsonRpcFramer.hpp"
 
@@ -143,6 +144,14 @@ class FortlsLspClient : public QObject {
   /// @brief Dispatches an async `codeAction/resolve` request and emits `codeActionResolved`.
   int resolveCodeActionAsync(const LspCodeActionItem& item);
 
+  /// @brief Dispatches an async `textDocument/inlayHint` request scoped to `visibleRange` with stale cancellation.
+  quint64 requestInlayHintsAsync(const QString& filePath,
+                                 const QString& sourceText,
+                                 const LspRange& visibleRange);
+
+  /// @brief Cancels any in-flight `textDocument/inlayHint` request for `filePath`.
+  bool cancelInlayHintsForFile(const QString& filePath);
+
   /// @brief Dispatches an async `textDocument/completion` request (or emits local fallback if `fortls` is absent).
   quint64 requestDocumentCompletionAsync(const QString& filePath,
                                          const QString& sourceText,
@@ -182,6 +191,11 @@ class FortlsLspClient : public QObject {
                         const QVector<gridlock::core::LspCodeActionItem>& actions,
                         const QPoint& globalPos);
   void codeActionResolved(int requestId, const gridlock::core::LspCodeActionItem& resolvedAction);
+  void inlayHintsReady(quint64 generation,
+                       const QString& filePath,
+                       const gridlock::core::LspRange& requestedRange,
+                       const QVector<gridlock::core::LspInlayHint>& hints);
+  void inlayHintRefreshRequested();
 
  private:
   struct PendingHover {
@@ -196,6 +210,12 @@ class FortlsLspClient : public QObject {
     quint64 seq = 0;
     LspRange range{};
     QPoint globalPos;
+  };
+
+  struct PendingInlayHint {
+    QString filePath;
+    quint64 generation = 0;
+    LspRange range{};
   };
 
   bool ensureServerInitialized(const QString& rootDir);
@@ -217,6 +237,7 @@ class FortlsLspClient : public QObject {
   int m_nextRequestId = 1;
   quint64 m_nextCompletionSeq = 1;
   quint64 m_nextCodeActionSeq = 1;
+  quint64 m_nextInlayHintGen = 1;
 
   QVector<QByteArray> m_pendingOutboundFrames;
   QHash<QString, int> m_openDocumentVersions;
@@ -226,6 +247,9 @@ class FortlsLspClient : public QObject {
   QHash<int, PendingHover> m_pendingHovers;
   QHash<int, PendingCodeAction> m_pendingCodeActions;
   QHash<int, LspCodeActionItem> m_pendingCodeResolves;
+  QHash<int, PendingInlayHint> m_pendingInlayHints;
+  QHash<QString, int> m_activeInlayReqIdByFile;
+  QHash<QString, quint64> m_latestInlayGenByFile;
   QHash<int, QJsonObject> m_completedResponses;
 };
 

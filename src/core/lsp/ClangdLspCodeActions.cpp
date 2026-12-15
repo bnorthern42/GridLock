@@ -32,12 +32,14 @@ QJsonObject ClangdLspClient::buildInitializeCapabilitiesJson() {
            {QStringLiteral("references"), QJsonObject{}},
            {QStringLiteral("rename"), QJsonObject{{QStringLiteral("prepareSupport"), true}}},
            {QStringLiteral("codeAction"), lsp_code_action::buildClientCapabilityJson()},
+           {QStringLiteral("inlayHint"), lsp_inlay_hint::buildTextDocumentCapabilityJson()},
        }},
       {QStringLiteral("workspace"),
        QJsonObject{
            {QStringLiteral("workspaceEdit"),
             QJsonObject{{QStringLiteral("documentChanges"), true},
                         {QStringLiteral("failureHandling"), QStringLiteral("abort")}}},
+           {QStringLiteral("inlayHint"), lsp_inlay_hint::buildWorkspaceCapabilityJson()},
        }},
   };
 }
@@ -129,6 +131,70 @@ int ClangdLspClient::resolveCodeActionAsync(const LspCodeActionItem& item) {
   m_pendingCodeResolves.insert(reqId, item);
   sendJsonRpc(lsp_code_action::buildCodeActionResolveRequestJson(reqId, item));
   return reqId;
+}
+
+bool ClangdLspClient::cancelInlayHintsForFile(const QString& filePath) {
+  const QString cleanPath = lsp_code_action::normalizeUriOrPath(filePath);
+  if (cleanPath.isEmpty()) return false;
+  m_latestInlayGenByFile.insert(cleanPath, m_nextInlayHintGen++);
+  const int prevReqId = m_activeInlayReqIdByFile.take(cleanPath);
+  if (prevReqId > 0) {
+    return cancelRequest(prevReqId);
+  }
+  return false;
+}
+
+quint64 ClangdLspClient::latestInlayHintGeneration(const QString& filePath) const {
+  return m_latestInlayGenByFile.value(lsp_code_action::normalizeUriOrPath(filePath), 0);
+}
+
+int ClangdLspClient::registerPendingInlayHintForTest(const QString& filePath,
+                                                     const LspRange& visibleRange,
+                                                     quint64* outGeneration) {
+  const QString cleanPath = lsp_code_action::normalizeUriOrPath(filePath);
+  if (cleanPath.isEmpty()) return 0;
+  const int prevReqId = m_activeInlayReqIdByFile.take(cleanPath);
+  if (prevReqId > 0) (void)cancelRequest(prevReqId);
+
+  const quint64 gen = m_nextInlayHintGen++;
+  const int reqId = m_nextRequestId++;
+  m_latestInlayGenByFile.insert(cleanPath, gen);
+  m_activeInlayReqIdByFile.insert(cleanPath, reqId);
+  m_pendingInlayHints.insert(reqId, PendingInlayHint{
+                                        .filePath = cleanPath,
+                                        .generation = gen,
+                                        .range = visibleRange,
+                                    });
+  if (outGeneration) *outGeneration = gen;
+  return reqId;
+}
+
+quint64 ClangdLspClient::requestInlayHintsAsync(const QString& filePath,
+                                                const QString& sourceText,
+                                                const LspRange& visibleRange) {
+  const QString cleanPath = lsp_code_action::normalizeUriOrPath(filePath);
+  if (cleanPath.isEmpty()) return 0;
+
+  const int prevReqId = m_activeInlayReqIdByFile.take(cleanPath);
+  if (prevReqId > 0) (void)cancelRequest(prevReqId);
+
+  const quint64 gen = m_nextInlayHintGen++;
+  m_latestInlayGenByFile.insert(cleanPath, gen);
+
+  if (!ensureServerInitialized(QFileInfo(cleanPath).absolutePath())) {
+    return 0;
+  }
+
+  syncDocument(cleanPath, sourceText);
+  const int reqId = m_nextRequestId++;
+  m_activeInlayReqIdByFile.insert(cleanPath, reqId);
+  m_pendingInlayHints.insert(reqId, PendingInlayHint{
+                                        .filePath = cleanPath,
+                                        .generation = gen,
+                                        .range = visibleRange,
+                                    });
+  sendJsonRpc(lsp_inlay_hint::buildInlayHintRequestJson(reqId, cleanPath, visibleRange));
+  return gen;
 }
 
 }  // namespace gridlock::core

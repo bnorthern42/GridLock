@@ -696,6 +696,21 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
       refreshInlineRankLenses();
     });
 
+    QAction* inlayAct = viewMenu->addAction(tr("Show LSP &Inlay Hints"));
+    inlayAct->setObjectName(QStringLiteral("actionToggleInlayHints"));
+    inlayAct->setCheckable(true);
+    inlayAct->setChecked(gridlock::core::ConfigManager::instance().inlayHintsEnabled());
+    connect(inlayAct, &QAction::toggled, this, [](bool on) {
+      gridlock::core::ConfigManager::instance().setInlayHintsEnabled(on);
+    });
+    gridlock::core::ConfigManager::instance().registerInlayHintsListener(
+        inlayAct, [inlayAct](bool on) {
+          if (inlayAct->isChecked() != on) {
+            const QSignalBlocker b(inlayAct);
+            inlayAct->setChecked(on);
+          }
+        });
+
     QAction* stickyAct = viewMenu->addAction(tr("Sticky Scope &Headers"));
     stickyAct->setObjectName(QStringLiteral("actionToggleStickyScroll"));
     stickyAct->setCheckable(true);

@@ -9,6 +9,7 @@
 #include "../../../core/lsp/ClangdLspClient.hpp"
 #include "../../../core/lsp/FortlsLspClient.hpp"
 #include "../../../core/lsp/WorkspaceEditApplier.hpp"
+#include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/plugins/PluginHostBridge.hpp"
 #include "../../EditorTabManager.hpp"
 #include "LspCodeActionPopup.hpp"
@@ -206,6 +207,111 @@ bool SourceCodeView::applyCodeAction(const core::LspCodeActionItem& action) {
     }
   }
   return appliedAny;
+}
+
+namespace {
+
+[[nodiscard]] editor::InlayHintKind toViewportInlayKind(core::LspInlayHintKind k) noexcept {
+  switch (k) {
+    case core::LspInlayHintKind::Type:
+      return editor::InlayHintKind::Type;
+    case core::LspInlayHintKind::Parameter:
+      return editor::InlayHintKind::Parameter;
+    case core::LspInlayHintKind::Unspecified:
+      break;
+  }
+  return editor::InlayHintKind::Unspecified;
+}
+
+[[nodiscard]] std::vector<editor::EditorInlayHint> convertLspInlayHintsToViewport(
+    const core::editor::BufferEngine& engine,
+    const QVector<core::LspInlayHint>& hints) {
+  std::vector<editor::EditorInlayHint> out;
+  if (engine.line_count() == 0 || hints.isEmpty()) return out;
+  out.reserve(static_cast<size_t>(hints.size()));
+
+  for (const core::LspInlayHint& h : hints) {
+    if (h.position.line < 0 || static_cast<size_t>(h.position.line) >= engine.line_count()) {
+      continue;
+    }
+    const size_t ln = static_cast<size_t>(h.position.line);
+    const size_t absByte = core::WorkspaceEditApplier::lspPositionToByteOffset(engine, h.position);
+    const size_t lineStart = engine.line_range(ln).start_byte;
+    const size_t byteCol = (absByte >= lineStart) ? (absByte - lineStart) : 0u;
+    out.push_back(editor::EditorInlayHint{
+        .label = h.label,
+        .tooltip = h.tooltip,
+        .line = ln,
+        .byte_column = byteCol,
+        .kind = toViewportInlayKind(h.kind),
+        .padding_left = h.paddingLeft,
+        .padding_right = h.paddingRight,
+    });
+  }
+  return out;
+}
+
+}  // namespace
+
+void SourceCodeView::setInlayHints(const QVector<core::LspInlayHint>& hints) {
+  if (!m_editorViewport) return;
+  m_editorViewport->set_inlay_hints(convertLspInlayHintsToViewport(m_engine, hints));
+  syncDebuggerInlaySuppression();
+}
+
+void SourceCodeView::applyLspInlayHintsRange(const core::LspRange& range,
+                                             const QVector<core::LspInlayHint>& hints) {
+  if (!m_editorViewport || m_engine.line_count() == 0) return;
+  const size_t startLn = static_cast<size_t>((std::max)(0, range.start.line));
+  const size_t endLn =
+      (std::min)(static_cast<size_t>((std::max)(range.start.line, range.end.line)),
+                 m_engine.line_count() - 1);
+  m_editorViewport->set_inlay_hints_for_range(
+      startLn, endLn, convertLspInlayHintsToViewport(m_engine, hints));
+  syncDebuggerInlaySuppression();
+}
+
+void SourceCodeView::requestVisibleInlayHints() {
+  if (!m_editorViewport || m_largeFileMode || m_currentFilePath.isEmpty() ||
+      isPlainDataFile(m_currentFilePath) || !m_editorViewport->inlay_hints_enabled() ||
+      m_engine.line_count() == 0) {
+    return;
+  }
+
+  constexpr size_t kScrollMarginLines = 16;
+  const size_t firstVis = m_editorViewport->first_visible_line();
+  const size_t lastVis = m_editorViewport->last_visible_line();
+  const size_t startLn = (firstVis > kScrollMarginLines) ? (firstVis - kScrollMarginLines) : 0u;
+  const size_t endLn = (std::min)(m_engine.line_count() - 1, lastVis + kScrollMarginLines);
+  const int endLineUtf16Len = static_cast<int>(lineText(static_cast<int>(endLn) + 1).size());
+
+  const core::LspRange visRange{
+      {static_cast<int>(startLn), 0},
+      {static_cast<int>(endLn), endLineUtf16Len},
+  };
+  const QString src = toPlainText();
+  if (core::FortlsLspClient::isFortranFile(m_currentFilePath)) {
+    m_latestInlayHintGen = core::FortlsLspClient::instance().requestInlayHintsAsync(
+        m_currentFilePath, src, visRange);
+  } else {
+    m_latestInlayHintGen = core::ClangdLspClient::instance().requestInlayHintsAsync(
+        m_currentFilePath, src, visRange);
+  }
+}
+
+void SourceCodeView::syncDebuggerInlaySuppression() {
+  if (!m_editorViewport) return;
+  std::unordered_set<size_t> suppressed;
+  if (!m_inlineVarValues.isEmpty() &&
+      core::ConfigManager::instance().inlineVariableValuesEnabled()) {
+    const int total = blockCount();
+    for (int ln1 = 1; ln1 <= total; ++ln1) {
+      if (!inlineGhostTextForLine(ln1).isEmpty()) {
+        suppressed.insert(static_cast<size_t>(ln1 - 1));
+      }
+    }
+  }
+  m_editorViewport->set_inlay_suppressed_lines(std::move(suppressed));
 }
 
 }  // namespace gridlock::ui

@@ -451,6 +451,8 @@ void FortlsLspClient::stopServerProcess() {
   m_pendingHovers.clear();
   m_pendingCodeActions.clear();
   m_pendingCodeResolves.clear();
+  m_pendingInlayHints.clear();
+  m_activeInlayReqIdByFile.clear();
   m_completedResponses.clear();
   m_openDocumentVersions.clear();
 }
@@ -551,12 +553,14 @@ QJsonObject FortlsLspClient::buildInitializeCapabilitiesJson() {
            {QStringLiteral("documentSymbol"),
             QJsonObject{{QStringLiteral("hierarchicalDocumentSymbolSupport"), true}}},
            {QStringLiteral("codeAction"), lsp_code_action::buildClientCapabilityJson()},
+           {QStringLiteral("inlayHint"), lsp_inlay_hint::buildTextDocumentCapabilityJson()},
        }},
       {QStringLiteral("workspace"),
        QJsonObject{
            {QStringLiteral("workspaceEdit"),
             QJsonObject{{QStringLiteral("documentChanges"), true},
                         {QStringLiteral("failureHandling"), QStringLiteral("abort")}}},
+           {QStringLiteral("inlayHint"), lsp_inlay_hint::buildWorkspaceCapabilityJson()},
        }},
   };
 }
@@ -635,6 +639,47 @@ int FortlsLspClient::resolveCodeActionAsync(const LspCodeActionItem& item) {
   m_pendingCodeResolves.insert(reqId, item);
   sendJsonRpcMessage(lsp_code_action::buildCodeActionResolveRequestJson(reqId, item));
   return reqId;
+}
+
+bool FortlsLspClient::cancelInlayHintsForFile(const QString& filePath) {
+  const QString clean = lsp_code_action::normalizeUriOrPath(filePath);
+  if (clean.isEmpty()) return false;
+  m_latestInlayGenByFile.insert(clean, m_nextInlayHintGen++);
+  const int prevId = m_activeInlayReqIdByFile.take(clean);
+  if (prevId > 0) {
+    m_pendingInlayHints.remove(prevId);
+    sendJsonRpcMessage(QJsonObject{
+        {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+        {QStringLiteral("method"), QStringLiteral("$/cancelRequest")},
+        {QStringLiteral("params"), QJsonObject{{QStringLiteral("id"), prevId}}},
+    });
+    return true;
+  }
+  return false;
+}
+
+quint64 FortlsLspClient::requestInlayHintsAsync(const QString& filePath,
+                                                const QString& sourceText,
+                                                const LspRange& visibleRange) {
+  if (!isFortranFile(filePath)) return 0;
+  const QString clean = lsp_code_action::normalizeUriOrPath(filePath);
+  if (clean.isEmpty()) return 0;
+
+  (void)cancelInlayHintsForFile(clean);
+  const quint64 gen = m_nextInlayHintGen++;
+  m_latestInlayGenByFile.insert(clean, gen);
+
+  if (!ensureServerInitialized(QFileInfo(clean).absolutePath())) return 0;
+  syncDocument(clean, sourceText);
+  const int reqId = m_nextRequestId++;
+  m_activeInlayReqIdByFile.insert(clean, reqId);
+  m_pendingInlayHints.insert(reqId, PendingInlayHint{
+                                        .filePath = clean,
+                                        .generation = gen,
+                                        .range = visibleRange,
+                                    });
+  sendJsonRpcMessage(lsp_inlay_hint::buildInlayHintRequestJson(reqId, clean, visibleRange));
+  return gen;
 }
 
 quint64 FortlsLspClient::requestDocumentCompletionAsync(const QString& filePath,
@@ -771,6 +816,13 @@ void FortlsLspClient::onProcessReadyRead() {
 
 void FortlsLspClient::handleIncomingMessage(const QJsonObject& msg) {
   const QString method = msg.value(QStringLiteral("method")).toString();
+  if (method == QLatin1String("workspace/inlayHint/refresh")) {
+    if (msg.contains(QStringLiteral("id"))) {
+      sendJsonRpcMessage(lsp_inlay_hint::buildRefreshAckResponseJson(msg.value(QStringLiteral("id"))));
+    }
+    emit inlayHintRefreshRequested();
+    return;
+  }
   if (method == QLatin1String("textDocument/publishDiagnostics")) {
     QString path;
     const auto diags = parsePublishDiagnostics(msg.value(QStringLiteral("params")).toObject(), &path);
@@ -832,6 +884,19 @@ void FortlsLspClient::handleIncomingMessage(const QJsonObject& msg) {
             ? baseItem
             : lsp_code_action::mergeResolvedCodeAction(baseItem, msg.value(QStringLiteral("result")));
     emit codeActionResolved(id, resolved);
+    return;
+  }
+
+  if (m_pendingInlayHints.contains(id)) {
+    const PendingInlayHint pending = m_pendingInlayHints.take(id);
+    if (m_activeInlayReqIdByFile.value(pending.filePath, -1) == id) {
+      m_activeInlayReqIdByFile.remove(pending.filePath);
+    }
+    if (pending.generation == m_latestInlayGenByFile.value(pending.filePath, 0) &&
+        !msg.contains(QStringLiteral("error"))) {
+      emit inlayHintsReady(pending.generation, pending.filePath, pending.range,
+                           lsp_inlay_hint::parseInlayHintsResult(msg.value(QStringLiteral("result"))));
+    }
     return;
   }
 

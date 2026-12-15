@@ -148,6 +148,8 @@ void ClangdLspClient::resetSessionState(bool clearDocumentTexts) {
     m_pendingHovers.clear();
     m_pendingCodeActions.clear();
     m_pendingCodeResolves.clear();
+    m_pendingInlayHints.clear();
+    m_activeInlayReqIdByFile.clear();
     m_pendingCompletionRequestId = -1;
     m_completedResponses.clear();
     m_completedResponseOrder.clear();
@@ -492,7 +494,15 @@ void ClangdLspClient::processRawOutput(const QByteArray& data) {
         const QJsonObject obj = doc.object();
 
         // Dispatch asynchronous `textDocument/publishDiagnostics` notifications to UI listeners.
-        if (obj.value(QStringLiteral("method")).toString() == QStringLiteral("textDocument/publishDiagnostics")) {
+        const QString rpcMethod = obj.value(QStringLiteral("method")).toString();
+        if (rpcMethod == QStringLiteral("workspace/inlayHint/refresh")) {
+            if (obj.contains(QStringLiteral("id"))) {
+                sendJsonRpc(lsp_inlay_hint::buildRefreshAckResponseJson(obj.value(QStringLiteral("id"))));
+            }
+            emit inlayHintRefreshRequested();
+            continue;
+        }
+        if (rpcMethod == QStringLiteral("textDocument/publishDiagnostics")) {
             const QString uri = obj.value(QStringLiteral("params")).toObject().value(QStringLiteral("uri")).toString();
             QString localPath = QUrl(uri).toLocalFile();
             // Ignore transient virtual completion buffers so real editor diagnostics remain pristine.
@@ -575,6 +585,19 @@ void ClangdLspClient::processRawOutput(const QByteArray& data) {
                 continue;
             }
 
+            if (m_pendingInlayHints.contains(id)) {
+                const PendingInlayHint pending = m_pendingInlayHints.take(id);
+                if (m_activeInlayReqIdByFile.value(pending.filePath, -1) == id) {
+                    m_activeInlayReqIdByFile.remove(pending.filePath);
+                }
+                if (pending.generation == m_latestInlayGenByFile.value(pending.filePath, 0) &&
+                    !obj.contains(QStringLiteral("error"))) {
+                    const auto hints = lsp_inlay_hint::parseInlayHintsResult(obj.value(QStringLiteral("result")));
+                    emit inlayHintsReady(pending.generation, pending.filePath, pending.range, hints);
+                }
+                continue;
+            }
+
             if (!m_completedResponses.contains(id)) {
                 m_completedResponseOrder.append(id);
             }
@@ -634,6 +657,12 @@ bool ClangdLspClient::cancelRequest(int requestId) {
     if (requestId <= 0) return false;
     m_pendingCompletions.remove(requestId);
     m_pendingHovers.remove(requestId);
+    if (m_pendingInlayHints.contains(requestId)) {
+        const PendingInlayHint removed = m_pendingInlayHints.take(requestId);
+        if (m_activeInlayReqIdByFile.value(removed.filePath, -1) == requestId) {
+            m_activeInlayReqIdByFile.remove(removed.filePath);
+        }
+    }
     if (m_pendingCompletionRequestId == requestId) m_pendingCompletionRequestId = -1;
     if (m_process && m_process->state() != QProcess::NotRunning) {
         sendJsonRpc(QJsonObject{

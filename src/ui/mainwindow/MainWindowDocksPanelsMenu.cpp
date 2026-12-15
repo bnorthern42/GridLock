@@ -9,6 +9,7 @@
 #include "../../core/hpc/IBackendCoordinator.hpp"
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
+#include "../EditorTabManager.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/FindInFilesDockWidget.hpp"
 #include "../docks/TerminalDockWidget.hpp"
@@ -750,6 +751,14 @@ void MainWindow::setZenMode(bool enabled) {
     if (statusBar()) statusBar()->setVisible(false);
 
     m_zenModeActive = true;
+    const bool hideInlayInZen = gridlock::core::ConfigManager::instance().hideInlayHintsInZenMode();
+    if (m_editorTabManager) {
+      for (SourceCodeView* sv : m_editorTabManager->openViews()) {
+        if (sv && sv->editorViewport()) sv->editorViewport()->set_inlay_hints_zen_suppressed(hideInlayInZen);
+      }
+    } else if (SourceCodeView* sv = getSourceCodeView(); sv && sv->editorViewport()) {
+      sv->editorViewport()->set_inlay_hints_zen_suppressed(hideInlayInZen);
+    }
     if (m_zenModeAction) {
       const QSignalBlocker blocker(m_zenModeAction);
       m_zenModeAction->setChecked(true);
@@ -759,6 +768,13 @@ void MainWindow::setZenMode(bool enabled) {
     }
   } else {
     m_zenModeActive = false;
+    if (m_editorTabManager) {
+      for (SourceCodeView* sv : m_editorTabManager->openViews()) {
+        if (sv && sv->editorViewport()) sv->editorViewport()->set_inlay_hints_zen_suppressed(false);
+      }
+    } else if (SourceCodeView* sv = getSourceCodeView(); sv && sv->editorViewport()) {
+      sv->editorViewport()->set_inlay_hints_zen_suppressed(false);
+    }
 
     // 1. Restore pre-ZEN editor view mode (e.g. SplitSourceAsm, AsmCfgOnly, BinaryHex).
     setEditorViewMode(m_zenSavedEditorViewMode);

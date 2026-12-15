@@ -105,6 +105,8 @@ void EditorViewport::set_buffer(core::editor::BufferEngine* buffer) {
   m_stickyCacheValid = false;
   m_stickyScopesValid = false;
   m_cachedStickyScopes.clear();
+  m_inlayHintsByLine.clear();
+  m_inlaySuppressedLines.clear();
 
   if (m_buffer != nullptr) {
     m_layoutCache.set_tab_width(m_buffer->tab_width());
@@ -161,7 +163,7 @@ size_t EditorViewport::point_to_byte(QPoint pos) const {
 
   const qreal doc_x = std::max<qreal>(
       0.0, static_cast<qreal>(pos.x() + horizontalScrollBar()->value()) - m_leftPaddingPx);
-  const size_t byte_col = m_layoutCache.x_to_utf8_byte(line, doc_x);
+  const size_t byte_col = visual_x_to_byte(line, doc_x);
   return m_buffer->line_range(line).start_byte + byte_col;
 }
 
@@ -174,7 +176,7 @@ QRect EditorViewport::byte_to_cursor_rect(size_t byte_offset) const {
   }
 
   const core::editor::TextPoint pt = m_buffer->offset_to_point(byte_offset);
-  const qreal x_col = m_layoutCache.utf8_byte_to_x(pt.line, pt.column);
+  const qreal x_col = byte_to_visual_x(pt.line, pt.column);
   const qreal x_doc = m_leftPaddingPx + x_col;
   const size_t vis_row = buffer_line_to_visual_row(pt.line);
   const qreal y_doc = m_topPaddingPx + static_cast<qreal>(vis_row) * line_h;
@@ -186,9 +188,10 @@ QRect EditorViewport::byte_to_cursor_rect(size_t byte_offset) const {
     if (byte_offset < lr.content_end_byte) {
       const size_t next_b = (std::min)(lr.content_end_byte,
                                      m_buffer->piece_table().next_codepoint_offset(byte_offset));
-      const qreal x_nxt = m_layoutCache.utf8_byte_to_x(pt.line, next_b - lr.start_byte);
+      const qreal raw_cur = m_layoutCache.utf8_byte_to_x(pt.line, pt.column);
+      const qreal raw_nxt = m_layoutCache.utf8_byte_to_x(pt.line, next_b - lr.start_byte);
       caret_w = (std::max)(static_cast<int>(std::round(space_w)),
-                         static_cast<int>(std::round(x_nxt - x_col)));
+                         static_cast<int>(std::round(raw_nxt - raw_cur)));
     } else {
       caret_w = static_cast<int>(std::round(space_w));
     }
@@ -210,7 +213,7 @@ void EditorViewport::ensure_primary_caret_visible() {
   const size_t vis_row = buffer_line_to_visual_row(pt.line);
   const qreal caret_top = m_topPaddingPx + static_cast<qreal>(vis_row) * line_h;
   const qreal caret_bottom = caret_top + line_h;
-  const qreal caret_x = m_leftPaddingPx + m_layoutCache.utf8_byte_to_x(pt.line, pt.column);
+  const qreal caret_x = m_leftPaddingPx + byte_to_visual_x(pt.line, pt.column);
 
   const int cur_v = verticalScrollBar()->value();
   const int vp_h = (std::max)(1, viewport()->height());
@@ -347,12 +350,10 @@ void EditorViewport::paintEvent(QPaintEvent* event) {
     const size_t vis_lo = (std::max)(start_pt.line, first_line);
     const size_t vis_hi = (std::min)(end_pt.line, last_line);
     for (size_t ln = vis_lo; ln <= vis_hi; ++ln) {
-      const core::editor::LineRange lr = m_buffer->line_range(ln);
-      const qreal x0 = (ln == start_pt.line) ? m_layoutCache.utf8_byte_to_x(ln, start_pt.column) : 0.0;
+      const qreal x0 = (ln == start_pt.line) ? byte_to_visual_x(ln, start_pt.column) : 0.0;
       const qreal x1 = (ln == end_pt.line)
-                           ? m_layoutCache.utf8_byte_to_x(ln, end_pt.column)
-                           : (m_layoutCache.utf8_byte_to_x(ln, lr.content_length()) +
-                              m_layoutCache.space_advance());
+                           ? byte_to_visual_x(ln, end_pt.column)
+                           : (line_visual_width(ln) + m_layoutCache.space_advance());
       if (x1 > x0) {
         const qreal draw_x = m_leftPaddingPx + x0 - static_cast<qreal>(scroll_x);
         painter.fillRect(QRectF(draw_x, line_y_vp(ln), x1 - x0, line_h), m_palette.selection_bg);
@@ -388,16 +389,13 @@ void EditorViewport::paintEvent(QPaintEvent* event) {
     if (!layout) {
       continue;
     }
-    qreal line_w = 0.0;
-    if (layout->lineCount() > 0) {
-      line_w = layout->lineAt(0).naturalTextWidth();
-      if (line_w > m_maxKnownWidthPx) {
-        m_maxKnownWidthPx = line_w;
-        width_grew = true;
-      }
-    }
     const qreal y_top = line_y_vp(ln);
-    layout->draw(&painter, QPointF(m_leftPaddingPx - static_cast<qreal>(scroll_x), y_top));
+    const qreal line_w = paint_line_with_inlay_hints(
+        painter, ln, *layout, m_leftPaddingPx - static_cast<qreal>(scroll_x), y_top, line_h);
+    if (line_w > m_maxKnownWidthPx) {
+      m_maxKnownWidthPx = line_w;
+      width_grew = true;
+    }
 
     if (const auto vit = virt_by_line.find(ln); vit != virt_by_line.end()) {
       painter.save();
@@ -689,6 +687,46 @@ void EditorViewport::handle_buffer_change(const core::editor::BufferChangeEvent&
   }
 
   m_layoutCache.set_tab_width(m_buffer != nullptr ? m_buffer->tab_width() : 4);
+  if (!m_inlayHintsByLine.empty() && !event.deltas.empty() && m_buffer != nullptr) {
+    // Shift or evict line-keyed inlay hints across line insertions/deletions until LSP refreshes.
+    for (const auto& d : event.deltas) {
+      const size_t first_line = d.start_point.line;
+      const size_t old_line_count = (d.old_end_point.line - first_line) + 1;
+      const size_t new_line_count = (d.new_end_point.line - first_line) + 1;
+      const int64_t line_delta =
+          static_cast<int64_t>(new_line_count) - static_cast<int64_t>(old_line_count);
+      std::unordered_map<size_t, std::vector<EditorInlayHint>> next_map;
+      next_map.reserve(m_inlayHintsByLine.size());
+      for (auto& [ln, vec] : m_inlayHintsByLine) {
+        if (ln < first_line) {
+          next_map.emplace(ln, std::move(vec));
+        } else if (ln == first_line && old_line_count == 1 && new_line_count == 1) {
+          std::vector<EditorInlayHint> kept;
+          const int64_t col_delta = static_cast<int64_t>(d.new_end_point.column) -
+                                    static_cast<int64_t>(d.old_end_point.column);
+          for (auto& h : vec) {
+            if (h.byte_column <= d.start_point.column) {
+              kept.push_back(std::move(h));
+            } else if (h.byte_column >= d.old_end_point.column) {
+              const int64_t next_col = static_cast<int64_t>(h.byte_column) + col_delta;
+              if (next_col >= 0) {
+                h.byte_column = static_cast<size_t>(next_col);
+                kept.push_back(std::move(h));
+              }
+            }
+          }
+          if (!kept.empty()) next_map.emplace(ln, std::move(kept));
+        } else if (ln >= first_line + old_line_count) {
+          const int64_t shifted = static_cast<int64_t>(ln) + line_delta;
+          if (shifted >= 0 && static_cast<size_t>(shifted) < m_buffer->line_count()) {
+            for (auto& h : vec) h.line = static_cast<size_t>(shifted);
+            next_map.emplace(static_cast<size_t>(shifted), std::move(vec));
+          }
+        }
+      }
+      m_inlayHintsByLine = std::move(next_map);
+    }
+  }
   m_layoutCache.invalidate_for_change(event);
   m_maxKnownWidthPx = (std::max)(m_maxKnownWidthPx, m_layoutCache.max_cached_width());
   update_scrollbars();

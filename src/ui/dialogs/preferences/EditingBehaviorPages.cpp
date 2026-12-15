@@ -94,6 +94,21 @@ EditingSettingsPage::EditingSettingsPage(QWidget* parent)
         tr("Render live local variable values as muted italic ghost text after lines while paused."));
     form->addRow(QString(), m_inlineVarValuesCheck);
 
+    // Non-destructive LSP virtual type & parameter inlay pills (`editor.inlay_hints`).
+    m_inlayHintsCheck = new QCheckBox(
+        tr("Show LSP Inlay Hints (deduced C++ auto types & call-site parameter names)"), this);
+    m_inlayHintsCheck->setObjectName(QStringLiteral("inlayHintsCheck"));
+    m_inlayHintsCheck->setToolTip(
+        tr("Display non-destructive virtual type and parameter pills from clangd / fortls."));
+    form->addRow(QString(), m_inlayHintsCheck);
+
+    m_hideInlayInZenCheck = new QCheckBox(
+        tr("Hide LSP Inlay Hints in ZEN Editing Mode"), this);
+    m_hideInlayInZenCheck->setObjectName(QStringLiteral("hideInlayHintsInZenCheck"));
+    m_hideInlayInZenCheck->setToolTip(
+        tr("Suppress virtual LSP inlay-hint pills while distraction-free ZEN Editing Mode is active."));
+    form->addRow(QString(), m_hideInlayInZenCheck);
+
     // Sticky Scope Headers pinned at the top of EditorViewport while scrolling.
     m_stickyScrollCheck = new QCheckBox(
         tr("Pin Sticky Scope Headers at Top of Editor (editor.sticky_scroll)"), this);
@@ -152,6 +167,10 @@ int EditingSettingsPage::edgeColumn() const { return m_edgeColumnBox->value(); }
 bool EditingSettingsPage::rainbowBrackets() const { return m_rainbowBracketsCheck->isChecked(); }
 bool EditingSettingsPage::dataDocHighlighting() const { return m_dataDocHighlightingCheck->isChecked(); }
 bool EditingSettingsPage::inlineVariableValues() const { return m_inlineVarValuesCheck->isChecked(); }
+bool EditingSettingsPage::inlayHints() const { return !m_inlayHintsCheck || m_inlayHintsCheck->isChecked(); }
+bool EditingSettingsPage::hideInlayHintsInZenMode() const {
+    return !m_hideInlayInZenCheck || m_hideInlayInZenCheck->isChecked();
+}
 bool EditingSettingsPage::stickyScroll() const { return m_stickyScrollCheck->isChecked(); }
 bool EditingSettingsPage::vimMode() const { return m_vimModeCheck && m_vimModeCheck->isChecked(); }
 int EditingSettingsPage::gutterMinWidthPx() const {
@@ -180,6 +199,8 @@ void EditingSettingsPage::loadFromSettings() {
     m_rainbowBracketsCheck->setChecked(cfg.rainbowBracketsEnabled());
     m_dataDocHighlightingCheck->setChecked(cfg.dataDocHighlightingEnabled());
     m_inlineVarValuesCheck->setChecked(cfg.inlineVariableValuesEnabled());
+    if (m_inlayHintsCheck) m_inlayHintsCheck->setChecked(cfg.inlayHintsEnabled());
+    if (m_hideInlayInZenCheck) m_hideInlayInZenCheck->setChecked(cfg.hideInlayHintsInZenMode());
     m_stickyScrollCheck->setChecked(s.value(QStringLiteral("editor.sticky_scroll"), true).toBool());
     if (m_vimModeCheck) m_vimModeCheck->setChecked(cfg.vimModeEnabled());
     if (m_gutterMinWidthBox && m_gutterMaxWidthBox) {

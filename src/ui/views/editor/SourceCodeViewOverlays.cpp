@@ -265,9 +265,9 @@ void SourceCodeView::setBuildDiagnostics(const QVector<core::utils::LspDiagnosti
     setDiagnostics(m_lspDiagnostics);
 }
 
-void SourceCodeView::setInlineVariableValues(const QHash<QString, QString>& varValues) { m_inlineVarValues = varValues; if (viewport()) viewport()->update(); }
-void SourceCodeView::mergeInlineVariableValue(const QString& key, const QString& val) { if (!key.isEmpty() && !val.isEmpty()) { m_inlineVarValues.insert(key, val); if (viewport()) viewport()->update(); } }
-void SourceCodeView::clearInlineVariableValues() { if (!m_inlineVarValues.isEmpty()) { m_inlineVarValues.clear(); if (viewport()) viewport()->update(); } }
+void SourceCodeView::setInlineVariableValues(const QHash<QString, QString>& varValues) { m_inlineVarValues = varValues; syncDebuggerInlaySuppression(); if (viewport()) viewport()->update(); }
+void SourceCodeView::mergeInlineVariableValue(const QString& key, const QString& val) { if (!key.isEmpty() && !val.isEmpty()) { m_inlineVarValues.insert(key, val); syncDebuggerInlaySuppression(); if (viewport()) viewport()->update(); } }
+void SourceCodeView::clearInlineVariableValues() { if (!m_inlineVarValues.isEmpty()) { m_inlineVarValues.clear(); syncDebuggerInlaySuppression(); if (viewport()) viewport()->update(); } }
 
 QString SourceCodeView::inlineGhostTextForLine(int oneBasedLine) const {
     if (m_inlineVarValues.isEmpty() || !gridlock::core::ConfigManager::instance().inlineVariableValuesEnabled()) return QString();
@@ -334,8 +334,8 @@ void SourceCodeView::paintViewportOverlays(QPainter& painter, const QRect&) {
         const int e16 = std::clamp(span.endCol, s16, static_cast<int>(qline.size()));
         const size_t sByte = (s16 == 0) ? 0u : static_cast<size_t>(qline.left(s16).toUtf8().size());
         const size_t eByte = (e16 == 0) ? 0u : static_cast<size_t>(qline.left(e16).toUtf8().size());
-        const qreal x0 = leftPad + m_editorViewport->layout_cache().utf8_byte_to_x(ln, sByte) - scrollX;
-        const qreal x1 = leftPad + m_editorViewport->layout_cache().utf8_byte_to_x(ln, eByte) - scrollX;
+        const qreal x0 = leftPad + m_editorViewport->byte_to_visual_x(ln, sByte) - scrollX;
+        const qreal x1 = leftPad + m_editorViewport->byte_to_visual_x(ln, eByte) - scrollX;
         const qreal y = lineTop(ln);
         if (span.background.isValid()) {
             QColor bg = span.background;
@@ -362,8 +362,7 @@ void SourceCodeView::paintViewportOverlays(QPainter& painter, const QRect&) {
         const QFontMetrics bfm(badgeFont), gfm(ghostFont);
         for (size_t ln = firstLn; ln <= lastLn && ln < m_engine.line_count(); ++ln) {
             const int lineOneBased = static_cast<int>(ln) + 1;
-            const auto lr = m_engine.line_range(ln);
-            int curX = static_cast<int>(std::round(leftPad + m_editorViewport->layout_cache().utf8_byte_to_x(ln, lr.content_length()) - scrollX)) + 20;
+            int curX = static_cast<int>(std::round(leftPad + m_editorViewport->line_visual_width(ln) - scrollX)) + 20;
             const int top = static_cast<int>(std::round(lineTop(ln))), rowH = (std::max)(14, static_cast<int>(std::round(lh)));
             if (drawFoldEllipsis && isLineFolded(lineOneBased) && curX < vpW - 28) {
                 const int pillW = bfm.horizontalAdvance(QStringLiteral("...")) + 10, pillH = (std::max)(14, rowH - 4);

@@ -25,6 +25,7 @@
 #include <chrono>
 
 #include "../utils/JsonRpcFramer.hpp"
+#include "LspInlayHintTypes.hpp"
 #include "WorkspaceEditApplier.hpp"
 
 namespace gridlock::core {
@@ -389,6 +390,32 @@ public:
     int resolveCodeActionAsync(const LspCodeActionItem& item);
 
     /**
+     * @brief Dispatches an asynchronous `textDocument/inlayHint` request for @p visibleRange, cancelling
+     *        any older in-flight inlay-hint request for @p filePath.
+     * @return Monotonic request generation (`> 0`), or `0` if unavailable.
+     */
+    quint64 requestInlayHintsAsync(const QString& filePath,
+                                   const QString& sourceText,
+                                   const LspRange& visibleRange);
+
+    /** @brief Cancels any in-flight `textDocument/inlayHint` request for @p filePath and advances its generation. */
+    bool cancelInlayHintsForFile(const QString& filePath);
+
+    /** @brief Returns the latest monotonic inlay-hint generation issued for @p filePath (`0` if none). */
+    quint64 latestInlayHintGeneration(const QString& filePath) const;
+
+    /** @brief Returns true if JSON-RPC @p requestId is currently tracked in `m_pendingInlayHints`. */
+    bool hasPendingInlayHint(int requestId) const { return m_pendingInlayHints.contains(requestId); }
+
+    /**
+     * @brief Test hook registering an in-flight inlay-hint waiter (cancelling any prior waiter for @p filePath)
+     *        so offline framing tests can verify stale-generation cancellation via `processRawOutput()`.
+     */
+    int registerPendingInlayHintForTest(const QString& filePath,
+                                        const LspRange& visibleRange,
+                                        quint64* outGeneration = nullptr);
+
+    /**
      * @brief Terminates any active clangd background process cleanly on destruction.
      */
     ~ClangdLspClient() override;
@@ -499,6 +526,19 @@ signals:
                             const gridlock::core::LspCodeActionItem& resolvedAction);
 
     /**
+     * @brief Emitted when a non-stale `textDocument/inlayHint` response arrives for @p filePath.
+     */
+    void inlayHintsReady(quint64 generation,
+                         const QString& filePath,
+                         const gridlock::core::LspRange& requestedRange,
+                         const QVector<gridlock::core::LspInlayHint>& hints);
+
+    /**
+     * @brief Emitted when the LSP server sends `workspace/inlayHint/refresh`.
+     */
+    void inlayHintRefreshRequested();
+
+    /**
      * @brief Emitted when malformed, oversized, or corrupted JSON-RPC framing is rejected.
      */
     void protocolError(const QString& message);
@@ -532,6 +572,12 @@ private:
         quint64 seq = 0;
         LspRange range{};
         QPoint globalPos;
+    };
+
+    struct PendingInlayHint {
+        QString filePath;
+        quint64 generation = 0;
+        LspRange range{};
     };
 
     /**
@@ -599,7 +645,11 @@ private:
     QHash<int, PendingHover> m_pendingHovers;              ///< In-flight async hover requests keyed by JSON-RPC `id`.
     QHash<int, PendingCodeAction> m_pendingCodeActions;    ///< In-flight async codeAction requests keyed by JSON-RPC `id`.
     QHash<int, LspCodeActionItem> m_pendingCodeResolves;   ///< In-flight async codeAction/resolve requests keyed by `id`.
+    QHash<int, PendingInlayHint> m_pendingInlayHints;      ///< In-flight async inlayHint requests keyed by JSON-RPC `id`.
+    QHash<QString, int> m_activeInlayReqIdByFile;          ///< Active in-flight inlayHint JSON-RPC `id` per canonical file.
+    QHash<QString, quint64> m_latestInlayGenByFile;        ///< Latest monotonic inlayHint generation per canonical file.
     quint64 m_nextCodeActionSeq = 1;                      ///< Monotonic async codeAction sequence counter.
+    quint64 m_nextInlayHintGen = 1;                       ///< Monotonic async inlayHint generation counter.
     QHash<int, QJsonObject> m_completedResponses;          ///< Bounded cache of completed JSON-RPC responses indexed by `id`.
     QVector<int> m_completedResponseOrder;                ///< Insertion order for evicting stale `m_completedResponses` entries.
     QHash<QString, int> m_openDocumentVersions;            ///< Tracks open document URI -> latest LSP version number.

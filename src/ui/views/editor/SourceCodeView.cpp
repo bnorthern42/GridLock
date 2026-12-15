@@ -85,6 +85,11 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
         QSettings(core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat)
             .value(QStringLiteral("editor.sticky_scroll"), true)
             .toBool());
+    m_editorViewport->set_inlay_hints_enabled(core::ConfigManager::instance().inlayHintsEnabled());
+    core::ConfigManager::instance().registerInlayHintsListener(this, [this](bool on) {
+        if (m_editorViewport) m_editorViewport->set_inlay_hints_enabled(on);
+        if (on) requestVisibleInlayHints();
+    });
     m_editorViewport->set_reduced_motion(core::ConfigManager::instance().reducedMotion());
 
     m_engineListenerId = m_engine.add_change_listener(
@@ -181,6 +186,36 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
                 m_pendingCodeResolveReqId = 0;
                 (void)applyCodeAction(resolved);
             });
+    connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::inlayHintsReady, this,
+            [this](quint64 gen, const QString& filePath, const core::LspRange& range,
+                   const QVector<core::LspInlayHint>& hints) {
+                if (gen != m_latestInlayHintGen || m_currentFilePath.isEmpty()) return;
+                if (core::lsp_code_action::normalizeUriOrPath(m_currentFilePath) !=
+                    core::lsp_code_action::normalizeUriOrPath(filePath)) {
+                    return;
+                }
+                applyLspInlayHintsRange(range, hints);
+            });
+    connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::inlayHintRefreshRequested,
+            this, [this]() {
+                if (m_inlayHintTimer && !m_currentFilePath.isEmpty()) m_inlayHintTimer->start(60);
+            });
+    connect(&core::FortlsLspClient::instance(), &core::FortlsLspClient::inlayHintsReady, this,
+            [this](quint64 gen, const QString& filePath, const core::LspRange& range,
+                   const QVector<core::LspInlayHint>& hints) {
+                if (gen != m_latestInlayHintGen || !core::FortlsLspClient::isFortranFile(m_currentFilePath)) return;
+                if (core::lsp_code_action::normalizeUriOrPath(m_currentFilePath) !=
+                    core::lsp_code_action::normalizeUriOrPath(filePath)) {
+                    return;
+                }
+                applyLspInlayHintsRange(range, hints);
+            });
+    connect(&core::FortlsLspClient::instance(), &core::FortlsLspClient::inlayHintRefreshRequested,
+            this, [this]() {
+                if (m_inlayHintTimer && core::FortlsLspClient::isFortranFile(m_currentFilePath)) {
+                    m_inlayHintTimer->start(60);
+                }
+            });
 
     m_hoverTimer = new QTimer(this); m_hoverTimer->setSingleShot(true);
     connect(m_hoverTimer, &QTimer::timeout, this, &SourceCodeView::handleHoverTimeout);
@@ -195,6 +230,8 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
         const int ln1 = currentLineNumber();
         triggerCompletionPopupAtCursor(lineText(ln1).left(cursorColumnZeroBased()), ln1);
     });
+    m_inlayHintTimer = new QTimer(this); m_inlayHintTimer->setSingleShot(true);
+    connect(m_inlayHintTimer, &QTimer::timeout, this, &SourceCodeView::requestVisibleInlayHints);
 
     auto refreshGutterGeometry = [this]() {
         updateLineNumberAreaWidth(0);
@@ -246,6 +283,7 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
     });
     connect(m_editorViewport->verticalScrollBar(), &QScrollBar::valueChanged, this, [this](int) {
         if (m_lineNumberArea) m_lineNumberArea->update();
+        if (m_inlayHintTimer && !m_currentFilePath.isEmpty()) m_inlayHintTimer->start(120);
     });
     connect(this, &SourceCodeView::selectionChanged, this, &SourceCodeView::syncCursorAndSelectionToPluginStore);
     connect(this, &SourceCodeView::cursorPositionChanged, this, [this]() {
@@ -559,7 +597,11 @@ void SourceCodeView::loadFullBufferText(const QString& text, bool markClean) {
 
     syncSubwidgetGeometry();
     if (!m_largeFileMode && m_foldRefreshTimer) m_foldRefreshTimer->start(150);
-    if (!m_currentFilePath.isEmpty()) { m_lspSyncTimer->start(250); m_gitDiffTimer->start(350); }
+    if (!m_currentFilePath.isEmpty()) {
+        m_lspSyncTimer->start(250);
+        m_gitDiffTimer->start(350);
+        if (m_inlayHintTimer) m_inlayHintTimer->start(300);
+    }
     if (m_pluginBridge && m_bufferId != 0u && !m_suppressPluginBufferSync &&
         !m_pluginBridge->bufferStore()->isBoundToEngine(m_bufferId)) {
         m_pluginBridge->bufferStore()->syncHostBufferText(m_bufferId, text);
@@ -583,7 +625,11 @@ void SourceCodeView::handleEngineChange(const core::editor::BufferChangeEvent&) 
 
     syncSubwidgetGeometry();
     if (!m_largeFileMode && m_foldRefreshTimer) m_foldRefreshTimer->start(150);
-    if (!m_currentFilePath.isEmpty()) { m_lspSyncTimer->start(250); m_gitDiffTimer->start(350); }
+    if (!m_currentFilePath.isEmpty()) {
+        m_lspSyncTimer->start(250);
+        m_gitDiffTimer->start(350);
+        if (m_inlayHintTimer) m_inlayHintTimer->start(300);
+    }
     if (!fromPlugin && m_pluginBridge && m_bufferId != 0u && !m_suppressPluginBufferSync &&
         !m_pluginBridge->bufferStore()->isBoundToEngine(m_bufferId)) {
         m_pluginBridge->bufferStore()->syncHostBufferText(m_bufferId, toPlainText());

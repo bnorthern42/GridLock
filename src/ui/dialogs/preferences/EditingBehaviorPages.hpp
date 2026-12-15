@@ -43,6 +43,10 @@ public:
     bool dataDocHighlighting() const;
     /// @brief Returns true if inline debugger variable ghost values are enabled.
     bool inlineVariableValues() const;
+    /// @brief Returns true if LSP inline type/parameter inlay hints are enabled.
+    bool inlayHints() const;
+    /// @brief Returns true if LSP inlay hints are hidden during ZEN Editing Mode.
+    bool hideInlayHintsInZenMode() const;
     /// @brief Returns true if Sticky Scroll scope headers are enabled.
     bool stickyScroll() const;
     /// @brief Returns true if Vim modal editing is enabled.
@@ -65,6 +69,8 @@ private:
     QCheckBox* m_rainbowBracketsCheck = nullptr;
     QCheckBox* m_dataDocHighlightingCheck = nullptr;
     QCheckBox* m_inlineVarValuesCheck = nullptr;
+    QCheckBox* m_inlayHintsCheck = nullptr;
+    QCheckBox* m_hideInlayInZenCheck = nullptr;
     QCheckBox* m_stickyScrollCheck = nullptr;
     QCheckBox* m_vimModeCheck = nullptr;
     QSpinBox* m_gutterMinWidthBox = nullptr;

@@ -438,6 +438,65 @@ bool ConfigManager::inlineVariableValuesEnabled() const {
   return true;
 }
 
+bool ConfigManager::inlayHintsEnabled() const {
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("editor.inlay_hints"))) return s.value(QStringLiteral("editor.inlay_hints"), true).toBool();
+  if (s.contains(QStringLiteral("editor/inlay_hints"))) return s.value(QStringLiteral("editor/inlay_hints"), true).toBool();
+  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (const auto* v = ed->get("inlay_hints"); v && v->is_boolean()) return v->as_boolean()->get();
+  }
+  return true;
+}
+
+void ConfigManager::setInlayHintsEnabled(bool enabled) {
+  toml::table edTbl;
+  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
+  edTbl.insert_or_assign("inlay_hints", enabled);
+  m_tomlState->config.insert_or_assign("editor", edTbl);
+  saveGlobalConfig();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("editor.inlay_hints"), enabled);
+  s.setValue(QStringLiteral("editor/inlay_hints"), enabled);
+  s.sync();
+  const auto snap = m_inlayHintsListeners;
+  for (const auto& [ctx, cb] : snap) {
+    if (ctx && cb) cb(enabled);
+  }
+}
+
+bool ConfigManager::hideInlayHintsInZenMode() const {
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("editor/hide_inlay_hints_in_zen_mode"))) {
+    return s.value(QStringLiteral("editor/hide_inlay_hints_in_zen_mode"), true).toBool();
+  }
+  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (const auto* v = ed->get("hide_inlay_hints_in_zen_mode"); v && v->is_boolean()) {
+      return v->as_boolean()->get();
+    }
+  }
+  return true;
+}
+
+void ConfigManager::setHideInlayHintsInZenMode(bool enabled) {
+  toml::table edTbl;
+  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
+  edTbl.insert_or_assign("hide_inlay_hints_in_zen_mode", enabled);
+  m_tomlState->config.insert_or_assign("editor", edTbl);
+  saveGlobalConfig();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("editor/hide_inlay_hints_in_zen_mode"), enabled);
+  s.sync();
+}
+
+void ConfigManager::registerInlayHintsListener(QObject* context, std::function<void(bool)> callback) {
+  if (!context || !callback) return;
+  m_inlayHintsListeners.erase(
+      std::remove_if(m_inlayHintsListeners.begin(), m_inlayHintsListeners.end(),
+                     [](const auto& entry) { return entry.first.isNull(); }),
+      m_inlayHintsListeners.end());
+  m_inlayHintsListeners.emplace_back(QPointer<QObject>(context), std::move(callback));
+}
+
 bool ConfigManager::vimModeEnabled() const {
   if (!m_workspacePath.isEmpty()) {
     for (const QString& rel : {QStringLiteral(".gridlock.toml"), QStringLiteral(".gridlock/settings.toml")}) {

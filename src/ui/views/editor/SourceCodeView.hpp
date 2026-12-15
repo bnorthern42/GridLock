@@ -27,6 +27,7 @@
 
 #include "../../../core/editor/BufferEngine.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
+#include "../../../core/lsp/LspInlayHintTypes.hpp"
 #include "../../../core/lsp/WorkspaceEditApplier.hpp"
 #include "../../../core/utils/SourceCodeFoldEngine.hpp"
 #include "../../../core/utils/WorkspaceSecurityGuard.hpp"
@@ -498,6 +499,10 @@ public:
     [[nodiscard]] bool hasCodeActionLightbulbAtLine(int lineOneBased, bool* isPreferredOut = nullptr) const;
     /// @brief Returns the active `LspCodeActionPopup` instance (or `nullptr` before first invocation).
     [[nodiscard]] LspCodeActionPopup* codeActionPopup() const noexcept { return m_codeActionPopup; }
+    /// @brief Converts and applies LSP `InlayHint` annotations directly onto `EditorViewport` without altering `BufferEngine`.
+    void setInlayHints(const QVector<core::LspInlayHint>& hints);
+    /// @brief Dispatches a debounced `textDocument/inlayHint` query scoped to the visible viewport range (+ margin).
+    void requestVisibleInlayHints();
 
     using GitLineState = SourceGitLineState;
     /// @brief Parses a unified git diff string into 1-based `GitLineState` entries.
@@ -703,6 +708,8 @@ private:
     void ensureCompletionPopup();
     void ensureCodeActionPopup();
     void refreshCodeActionLightbulbsFromDiagnostics();
+    void applyLspInlayHintsRange(const core::LspRange& range, const QVector<core::LspInlayHint>& hints);
+    void syncDebuggerInlaySuppression();
     bool isInLightbulbLane(int gutterX) const;
     void syncCursorAndSelectionToPluginStore();
     void bindEngineToPluginStore();
@@ -765,8 +772,10 @@ private:
     QTimer* m_lspSyncTimer = nullptr;
     QTimer* m_gitDiffTimer = nullptr;
     QTimer* m_completionTimer = nullptr;
+    QTimer* m_inlayHintTimer = nullptr;
     quint64 m_latestCompletionSeq = 0;
     quint64 m_latestCodeActionSeq = 0;
+    quint64 m_latestInlayHintGen = 0;
     int m_pendingCodeResolveReqId = 0;
     std::atomic<quint64> m_gitDiffSeq{0};
     QPoint m_lastMousePos;

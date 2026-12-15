@@ -18,9 +18,36 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
 
 namespace gridlock::ui::editor {
+
+/** @brief Classification for virtual inline LSP inlay pills (`Type = 1`, `Parameter = 2`). */
+enum class InlayHintKind : uint8_t {
+  Unspecified = 0,
+  Type = 1,
+  Parameter = 2,
+};
+
+/**
+ * @struct EditorInlayHint
+ * @brief Non-destructive virtual inline annotation rendered at `(line, byte_column)` without mutating `PieceTable`.
+ */
+struct EditorInlayHint {
+  QString label;
+  QString tooltip;
+  size_t line = 0;         ///< 0-based buffer line index.
+  size_t byte_column = 0;  ///< 0-based UTF-8 byte offset within `line`.
+  InlayHintKind kind = InlayHintKind::Unspecified;
+  bool padding_left = false;
+  bool padding_right = false;
+
+  bool operator==(const EditorInlayHint&) const noexcept = default;
+};
 
 /** @brief Caret visual shape painted by `EditorViewport` (`Bar` for Insert/standard, `Block` for Vim Normal/Visual). */
 enum class EditorCursorStyle : uint8_t {
@@ -48,6 +75,11 @@ struct EditorViewportPalette {
   QColor virt_error_fg;
   QColor virt_warning_fg;
   QColor virt_info_fg;
+  QColor inlay_type_bg;
+  QColor inlay_type_fg;
+  QColor inlay_param_bg;
+  QColor inlay_param_fg;
+  QColor inlay_border;
 };
 
 /**
@@ -97,6 +129,48 @@ class EditorViewport : public QAbstractScrollArea {
 
   /** @brief Computes the viewport-local caret rectangle for `byte_offset`. */
   [[nodiscard]] QRect byte_to_cursor_rect(size_t byte_offset) const;
+
+  /** @brief Maps a 0-based UTF-8 `byte_col` on `line` to its document-space visual X coordinate (accounting for inlay pills). */
+  [[nodiscard]] qreal byte_to_visual_x(size_t line, size_t byte_col) const;
+
+  /** @brief Maps a document-space visual X coordinate `doc_x` on `line` back to a 0-based UTF-8 byte column. */
+  [[nodiscard]] size_t visual_x_to_byte(size_t line, qreal doc_x) const;
+
+  /** @brief Returns total document-space visual width of `line` (natural text width plus active inlay pills). */
+  [[nodiscard]] qreal line_visual_width(size_t line) const;
+
+  /// @name Non-destructive LSP Inlay Hints
+  /// @{
+
+  /** @brief Enables or disables rendering of virtual LSP inlay-hint pills. */
+  void set_inlay_hints_enabled(bool enabled);
+  [[nodiscard]] bool inlay_hints_enabled() const noexcept { return m_inlayHintsEnabled; }
+
+  /** @brief Temporarily suppresses inlay hints while ZEN mode is active (when configured). */
+  void set_inlay_hints_zen_suppressed(bool suppressed);
+  [[nodiscard]] bool inlay_hints_zen_suppressed() const noexcept { return m_inlayZenSuppressed; }
+
+  /** @brief Replaces all virtual inlay hints in `[start_line, end_line]` with `hints`. */
+  void set_inlay_hints_for_range(size_t start_line,
+                                 size_t end_line,
+                                 const std::vector<EditorInlayHint>& hints);
+
+  /** @brief Replaces the entire viewport inlay-hint set with `hints`. */
+  void set_inlay_hints(const std::vector<EditorInlayHint>& hints);
+
+  /** @brief Clears all cached virtual inlay hints. */
+  void clear_inlay_hints();
+
+  /** @brief Updates 0-based lines where active debugger variable lenses suppress overlapping inlay pills. */
+  void set_inlay_suppressed_lines(std::unordered_set<size_t> lines);
+
+  /** @brief Returns active (unsuppressed) inlay hints on 0-based `line`, or empty if disabled/suppressed. */
+  [[nodiscard]] std::vector<EditorInlayHint> effective_inlay_hints_for_line(size_t line) const;
+
+  /** @brief Returns the tooltip of an inlay pill under viewport-local position `vp_pos`, or empty string. */
+  [[nodiscard]] QString inlay_hint_tooltip_at(QPoint vp_pos) const;
+
+  /// @}
 
   /** @brief Scrolls pixel scrollbars minimally so the primary caret is fully visible in `viewport()`. */
   void ensure_primary_caret_visible();
@@ -177,6 +251,7 @@ class EditorViewport : public QAbstractScrollArea {
   void stickyHeaderClicked(size_t zero_based_line);
 
  protected:
+  bool viewportEvent(QEvent* event) override;
   void paintEvent(QPaintEvent* event) override;
   void mousePressEvent(QMouseEvent* event) override;
   void scrollContentsBy(int dx, int dy) override;
@@ -192,6 +267,27 @@ class EditorViewport : public QAbstractScrollArea {
   void repaint_carets();
   void refresh_sticky_headers();
   void paint_sticky_headers(QPainter& painter);
+
+  struct PositionedInlayPill {
+    QString label;
+    QString tooltip;
+    size_t anchor_byte_col = 0;
+    qreal raw_anchor_x = 0.0;
+    qreal visual_start_x = 0.0;
+    qreal pill_draw_x = 0.0;
+    qreal pill_width = 0.0;
+    qreal total_advance = 0.0;
+    InlayHintKind kind = InlayHintKind::Unspecified;
+  };
+
+  [[nodiscard]] QFont inlay_pill_font() const;
+  [[nodiscard]] std::vector<PositionedInlayPill> compute_line_inlay_pills(size_t line) const;
+  [[nodiscard]] qreal paint_line_with_inlay_hints(QPainter& painter,
+                                                  size_t line,
+                                                  QTextLayout& layout,
+                                                  qreal base_x_vp,
+                                                  qreal y_top_vp,
+                                                  qreal line_h) const;
 
   core::editor::BufferEngine* m_buffer = nullptr;
   core::editor::BufferEngine::ChangeListenerId m_listenerId = 0;
@@ -221,6 +317,10 @@ class EditorViewport : public QAbstractScrollArea {
   qreal m_bottomPaddingPx = 12.0;
   mutable qreal m_maxKnownWidthPx = 0.0;
   OverlayPainter m_overlayPainter;
+  std::unordered_map<size_t, std::vector<EditorInlayHint>> m_inlayHintsByLine;
+  std::unordered_set<size_t> m_inlaySuppressedLines;
+  bool m_inlayHintsEnabled = true;
+  bool m_inlayZenSuppressed = false;
 };
 
 }  // namespace gridlock::ui::editor

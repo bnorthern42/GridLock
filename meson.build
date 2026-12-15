@@ -266,6 +266,7 @@ core_src_files = [
   'src/core/lsp/ClangdLspCodeActions.cpp',
   'src/core/lsp/FortlsLspClient.cpp',
   'src/core/lsp/ClangdLspNavigation.cpp',
+  'src/core/lsp/LspInlayHintTypes.cpp',
   'src/core/lsp/WorkspaceEditApplier.cpp',
   'src/core/project/BuildProfileManager.cpp',
   'src/core/project/ProjectScaffolder.cpp',
@@ -505,6 +506,7 @@ gridlock_editor_ui_lib = static_library('gridlock_editor_ui',
   [
     'src/ui/editor/TextLayoutCache.cpp',
     'src/ui/editor/EditorViewport.cpp',
+    'src/ui/editor/EditorViewportInlayHints.cpp',
     'src/ui/editor/EditorController.cpp',
     'src/ui/editor/EditorGutter.cpp',
     'src/ui/editor/VimRegisterBank.cpp',
@@ -1041,6 +1043,11 @@ gridlock_lsp_code_actions_tests = executable('gridlock_lsp_code_actions_tests', 
   qt6.compile_moc(sources : 'tests/core/test_lsp_code_actions.cpp', dependencies : qt6_dep),
   dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
 test('lsp_code_actions_tests', gridlock_lsp_code_actions_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_lsp_inlay_hints_tests = executable('gridlock_lsp_inlay_hints_tests', ['tests/core/test_lsp_inlay_hints.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_lsp_inlay_hints.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
+test('lsp_inlay_hints_tests', gridlock_lsp_inlay_hints_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_launch_config_tests = executable('gridlock_launch_config_tests', ['tests/core/test_launch_config.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_launch_config.cpp', dependencies : qt6_dep),

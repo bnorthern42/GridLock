@@ -425,6 +425,17 @@ class ConfigManager {
   /** @brief Sets and persists `editor.vim_mode` and broadcasts live update across open editors. */
   void setVimModeEnabled(bool enabled);
 
+  /** @brief Returns whether LSP virtual inline type/parameter hints (`editor.inlay_hints`) are enabled (default: true). */
+  bool inlayHintsEnabled() const;
+  /** @brief Sets and persists `editor.inlay_hints` and notifies registered live observers. */
+  void setInlayHintsEnabled(bool enabled);
+  /** @brief Returns whether LSP inlay hints are hidden while ZEN Editing Mode is active (default: true). */
+  bool hideInlayHintsInZenMode() const;
+  /** @brief Sets and persists `editor.hide_inlay_hints_in_zen_mode`. */
+  void setHideInlayHintsInZenMode(bool enabled);
+  /** @brief Registers a `QPointer`-guarded listener invoked whenever `inlayHintsEnabled()` changes. */
+  void registerInlayHintsListener(QObject* context, std::function<void(bool)> callback);
+
   /** @brief Returns the configured minimum source-editor marker gutter width in pixels (default: 28, clamped 20..64). */
   int gutterMinWidthPx() const;
   /** @brief Returns the configured maximum auto-expanding source-editor marker gutter width in pixels (default: 72, clamped min..160). */
@@ -554,6 +565,7 @@ class ConfigManager {
   std::vector<std::pair<QPointer<QObject>, std::function<void(const QString&)>>> m_searchPopupSizeListeners; ///< Live Search Everywhere size observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_menuBarWindowControlsListeners; ///< Live menu-bar window controls visibility observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_slurmMenuVisibilityListeners; ///< Live File-menu Submit Slurm Job visibility observers.
+  std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_inlayHintsListeners; ///< Live LSP inlay-hints visibility observers.
 
   static constexpr const char* kOrg = "gridlock"; ///< QSettings organization identifier.
   static constexpr const char* kApp = "debugger"; ///< QSettings application identifier.

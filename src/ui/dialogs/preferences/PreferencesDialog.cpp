@@ -323,6 +323,8 @@ void PreferencesDialog::apply() {
     cfg.setRainbowBracketsEnabled(m_editingPage->rainbowBrackets());
     cfg.setDataDocHighlightingEnabled(m_editingPage->dataDocHighlighting());
     cfg.setInlineVariableValuesEnabled(m_editingPage->inlineVariableValues());
+    cfg.setHideInlayHintsInZenMode(m_editingPage->hideInlayHintsInZenMode());
+    cfg.setInlayHintsEnabled(m_editingPage->inlayHints());
     cfg.setVimModeEnabled(m_editingPage->vimMode());
     cfg.setGutterWidthBoundsPx(m_editingPage->gutterMinWidthPx(), m_editingPage->gutterMaxWidthPx());
     if (m_searchPopupSizeCombo) cfg.setSearchPopupSize(m_searchPopupSizeCombo->currentData().toString());
