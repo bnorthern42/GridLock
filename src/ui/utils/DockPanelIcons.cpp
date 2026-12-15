@@ -5,6 +5,8 @@
 
 #include "DockPanelIcons.hpp"
 
+#include "../../core/managers/ThemeManager.hpp"
+
 #include <QPainter>
 #include <QPainterPath>
 #include <QPen>
@@ -15,6 +17,20 @@
 namespace gridlock::ui {
 
 QIcon makeDockPanelIcon(QStringView kind, const QColor& color, int logicalPx) {
+  // Keep custom HPC/MPI/NUMA vector badges for domain-specific parallel panels;
+  // route standard IDE docks and toolbars through ThemeManager's Font Awesome 7 engine.
+  static constexpr QStringView kStandardRoles[] = {
+      u"project_files", u"variables", u"call_stack", u"breakpoints",
+      u"terminal", u"build_output", u"gdb_console", u"expression_eval",
+      u"find_in_files", u"reference_manual", u"spack_manager", u"disassembly",
+      u"memory_view", u"registers", u"active_panels", u"reset_layout",
+  };
+  for (const QStringView role : kStandardRoles) {
+    if (kind == role) {
+      return gridlock::core::ThemeManager::iconForRole(kind, color);
+    }
+  }
+
   const int px = (std::max)(12, logicalPx);
   QPixmap pm(px * 2, px * 2);
   pm.setDevicePixelRatio(2.0);

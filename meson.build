@@ -622,17 +622,41 @@ ui_moc_files = qt6.compile_moc(
   extra_args : have_plugin_playground ? ['-DGRIDLOCK_ENABLE_PLUGIN_PLAYGROUND=1'] : [],
 )
 
+qtawesome_moc_files = qt6.compile_moc(
+  headers : ['third_party/QtAwesome/QtAwesome.h', 'third_party/QtAwesome/QtAwesomeAnim.h'],
+  dependencies : qt6_app_deps,
+)
+
+qtawesome_res_files = qt6.compile_resources(
+  sources : ['third_party/QtAwesome/QtAwesomeFree.qrc'],
+)
+
+qtawesome_lib = static_library('qtawesome',
+  ['third_party/QtAwesome/QtAwesome.cpp', 'third_party/QtAwesome/QtAwesomeAnim.cpp'],
+  qtawesome_moc_files,
+  qtawesome_res_files,
+  include_directories : include_directories('third_party/QtAwesome'),
+  dependencies : qt6_app_deps,
+  override_options : ['warning_level=0'],
+  cpp_args : ['-w'],
+)
+
+qtawesome_dep = declare_dependency(
+  link_with : qtawesome_lib,
+  include_directories : include_directories('third_party/QtAwesome'),
+)
+
 gridlock_ui_lib = static_library('gridlock_ui',
   ui_src_files,
   ui_moc_files,
   include_directories : inc,
-  dependencies : [gridlock_editor_services_dep, gridlock_editor_ui_dep, gridlock_plugins_dep, acss_dep] + qtermwidget_deps,
+  dependencies : [gridlock_editor_services_dep, gridlock_editor_ui_dep, gridlock_plugins_dep, acss_dep, qtawesome_dep] + qtermwidget_deps,
 )
 
 gridlock_ui_dep = declare_dependency(
   link_with : gridlock_ui_lib,
   include_directories : inc,
-  dependencies : [gridlock_editor_services_dep, gridlock_editor_ui_dep, gridlock_plugins_dep, acss_dep] + qtermwidget_deps,
+  dependencies : [gridlock_editor_services_dep, gridlock_editor_ui_dep, gridlock_plugins_dep, acss_dep, qtawesome_dep] + qtermwidget_deps,
 )
 
 # Application entry point & resources
@@ -1264,6 +1288,16 @@ test_split_syntax_highlighting = executable('test_split_syntax_highlighting',
   build_by_default : false,
 )
 test('test_split_syntax_highlighting', test_split_syntax_highlighting, env : ['QT_QPA_PLATFORM=offscreen'])
+
+test_qtawesome_icons = executable('test_qtawesome_icons',
+  ['tests/ui/test_qtawesome_icons.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_qtawesome_icons.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_qtawesome_icons', test_qtawesome_icons, env : ['QT_QPA_PLATFORM=offscreen'])
 
 test_theme_icon_search_path = executable('test_theme_icon_search_path',
   ['tests/ui/test_theme_icon_search_path.cpp'],

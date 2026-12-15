@@ -21,6 +21,7 @@
 #include <QFont>
 #include <QFontDatabase>
 #include <QFontInfo>
+#include <QIcon>
 #include <QList>
 #include <QObject>
 #include <QSettings>
@@ -236,6 +237,22 @@ public:
 
     /// @brief Returns @ref ThemePalette tokens for the currently active workstation theme.
     static ThemePalette activePalette() { return paletteForTheme(instance().activeThemeId()); }
+
+    /// @brief Returns a theme-aware Font Awesome 7 vector icon (`fa::fa_solid` / `fa::fa_regular` / `fa::fa_brands`).
+    ///
+    /// Uses a custom `QIconEngine` that resolves `ThemeManager::activePalette()` dynamically at
+    /// paint time so Dark/Light theme switches re-tint icons immediately without rebuilding widgets.
+    static QIcon faIcon(int style, int character, const QColor& overrideColor = {});
+
+    /// @brief Convenience overload defaulting to `fa::fa_solid` (`0`).
+    static QIcon faIcon(int character, const QColor& overrideColor = {});
+
+    /// @brief Returns a unified theme-aware Font Awesome 7 icon for a canonical IDE role key
+    ///        (e.g., `"run"`, `"pause"`, `"step_over"`, `"stop"`, `"zen_mode"`, `"folder"`, `"file_cpp"`).
+    static QIcon iconForRole(QStringView role, const QColor& overrideColor = {});
+
+    /// @brief Returns true if the Font Awesome 7 font resources loaded cleanly.
+    static bool isQtAwesomeReady();
 
     /// @brief Resolves the first installed proportional sans-serif UI font family once per process.
     ///

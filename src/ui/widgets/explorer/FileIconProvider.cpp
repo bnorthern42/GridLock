@@ -11,6 +11,7 @@
 #include "FileIconProvider.hpp"
 
 #include "../../../core/managers/ConfigManager.hpp"
+#include "../../../core/managers/ThemeManager.hpp"
 
 #include <QColor>
 #include <QCoreApplication>
@@ -226,6 +227,33 @@ QIcon FileIconProvider::renderIconForKey(const QString &key, bool colorize) cons
         std::lock_guard<std::mutex> lock(m_cacheMutex);
         if (auto it = m_cache.constFind(cacheKey); it != m_cache.constEnd()) return it.value();
     }
+
+    auto faIconForKey = [&](QStringView role, const char *hex) -> QIcon {
+        const QColor col = colorize ? QColor(QString::fromLatin1(hex)) : QColor();
+        QIcon ic = gridlock::core::ThemeManager::iconForRole(role, col);
+        std::lock_guard<std::mutex> lock(m_cacheMutex);
+        m_cache.insert(cacheKey, ic);
+        return ic;
+    };
+
+    if (key == QLatin1String("dir_src")) return faIconForKey(u"folder_src", "#38bdf8");
+    if (key == QLatin1String("dir_tests")) return faIconForKey(u"folder", "#34d399");
+    if (key == QLatin1String("dir_scripts")) return faIconForKey(u"folder", "#2dd4bf");
+    if (key == QLatin1String("dir_docs")) return faIconForKey(u"folder", "#a78bfa");
+    if (key == QLatin1String("dir_build")) return faIconForKey(u"folder", "#64748b");
+    if (key == QLatin1String("dir")) return faIconForKey(u"folder", "#60a5fa");
+    if (key == QLatin1String("cpp")) return faIconForKey(u"file_cpp", "#38bdf8");
+    if (key == QLatin1String("hpp")) return faIconForKey(u"file_header", "#a78bfa");
+    if (key == QLatin1String("c")) return faIconForKey(u"file_cpp", "#60a5fa");
+    if (key == QLatin1String("sh")) return faIconForKey(u"file_script", "#34d399");
+    if (key == QLatin1String("build")) return faIconForKey(u"file_build", "#f59e0b");
+    if (key == QLatin1String("py")) return faIconForKey(u"file_python", "#eab308");
+    if (key == QLatin1String("fortran")) return faIconForKey(u"file_fortran", "#f472b6");
+    if (key == QLatin1String("config")) return faIconForKey(u"file_data", "#2dd4bf");
+    if (key == QLatin1String("md")) return faIconForKey(u"file_doc", "#818cf8");
+    if (key == QLatin1String("doc")) return faIconForKey(u"file_doc", "#94a3b8");
+    if (key == QLatin1String("artifact")) return faIconForKey(u"file_binary", "#94a3b8");
+    if (key == QLatin1String("file")) return faIconForKey(u"file_generic", "#94a3b8");
 
     // Never construct or paint QPixmap off the GUI thread (e.g. QFileSystemModel's QFileInfoGatherer).
     if (QCoreApplication::instance() != nullptr &&

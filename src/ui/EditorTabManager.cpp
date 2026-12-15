@@ -21,6 +21,7 @@
 #include "../core/lsp/ClangdLspClient.hpp"
 #include "../core/lsp/FortlsLspClient.hpp"
 #include "../core/managers/ConfigManager.hpp"
+#include "../core/managers/ThemeManager.hpp"
 #include "../core/utils/SafeFileLoader.hpp"
 #include "../core/utils/SourcePathMapper.hpp"
 #include "views/editor/CsvTablePreviewWidget.hpp"
@@ -161,11 +162,16 @@ void EditorTabManager::updateTabTitleForView(SourceCodeView* view) {
     const bool modified = view->isModified();
     const QString base = tabBaseTitleForWidget(view);
     const QString label = modified ? (QStringLiteral("● ") + base) : base;
+    const QIcon dirtyIcon = modified
+                                ? core::ThemeManager::iconForRole(
+                                      u"tab_dirty", QColor(core::ThemeManager::activePalette().accentHex))
+                                : QIcon();
     for (QTabWidget* tabs : {m_primaryTabWidget, m_secondaryTabWidget}) {
         if (!tabs) continue;
         const int idx = tabs->indexOf(view);
         if (idx >= 0) {
             tabs->setTabText(idx, label);
+            tabs->setTabIcon(idx, dirtyIcon);
         }
     }
 }
