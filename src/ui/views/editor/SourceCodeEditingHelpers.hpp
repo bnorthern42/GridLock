@@ -8,6 +8,8 @@
 
 #include "../../../core/editor/BufferEngine.hpp"
 
+#include <QString>
+
 class QKeyEvent;
 
 namespace gridlock::ui {
@@ -49,5 +51,8 @@ class SourceCodeEditingHelpers {
                                                 size_t byteOffset,
                                                 bool isFortran);
 };
+
+/** @brief Extracts a C/C++ member-access expression around @p colInBlock for hover/inspection. */
+QString extractMemberExprAtColumn(const QString& lineText, int colInBlock, bool strictHover);
 
 }  // namespace gridlock::ui

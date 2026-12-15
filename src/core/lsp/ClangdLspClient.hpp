@@ -739,6 +739,9 @@ private:
     bool handleSemanticTokenResponse(int id, const QJsonObject& obj);
     bool handleWorkspaceServerRequest(const QString& rpcMethod, const QJsonObject& obj);
     bool handleExecuteCommandResponse(int id, const QJsonObject& obj);
+    static void parseClangdCompletionResponseForRequests(
+        const QJsonObject& compResp,
+        QVector<LspCompletionItem>* intoItems);
 
     /**
      * @brief Records an unexpected process crash, applying exponential backoff or opening the circuit breaker.

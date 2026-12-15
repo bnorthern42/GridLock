@@ -16,65 +16,10 @@
 #include "../../core/hpc/analysis/ParallelStackTrie.hpp"
 #include "../../core/hpc/system/RemoteTargetConfig.hpp"
 #include "../../core/utils/SearchEverywhereEngine.hpp"
+#include "MainWindowFwd.hpp"
 #include "MainWindowInternal.hpp"
 
-#include <QDockWidget>
-#include <QEventLoop>
-#include <QMainWindow>
-#include <QHash>
-#include <QMenu>
-#include <QPoint>
-#include <QPointer>
-#include <QProcess>
-#include <QSet>
-#include <QString>
-#include <QStringList>
-#include <QVector>
-#include <QWidget>
-#include <functional>
-#include <map>
-#include <memory>
-#include <unordered_map>
-#include <utility>
-
-namespace gridlock::core {
-struct CompilerDiagnostic;
-struct ProjectScaffoldResult;
-class MpiCollectiveAnalyzer;
-class MpiQueueAnalyzer;
-}  // namespace gridlock::core
-
-namespace gridlock::core::mpi {
-class MpiCommunicatorRegistry;
-}  // namespace gridlock::core::mpi
-
-namespace gridlock::core::mcp {
-class McpServerHost;
-}  // namespace gridlock::core::mcp
-
-namespace gridlock::core::plugins {
-class PluginHostBridge;
-class PluginManager;
-}  // namespace gridlock::core::plugins
-
-namespace gridlock::core::utils {
-class WorkspaceGitBranchProbe;
-}  // namespace gridlock::core::utils
-
 namespace gridlock::ui {
-
-class BreakpointsDockWidget;
-class BuildDiagnosticsDockWidget;
-class CollectiveAlignmentWidget;
-class DocksAndPanelsGridWidget;
-class ExecutionControlDock;
-class FindInFilesDockWidget;
-class HierarchyExplorerWidget;
-class LazyDockHost;
-class LazyTabPlaceholder;
-class MpiCartesianGridWidget;
-class PluginReportDockWidget;
-class SymbolsDockWidget;
 
 /**
  * @class MainWindow
