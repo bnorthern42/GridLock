@@ -397,7 +397,7 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
                 .arg(menuPal.selectionBgHex, menuPal.selectionTextHex),
             Qt::CaseInsensitive);
     }
-    if (isDark && sw.size() >= 5 && id != QStringLiteral("gridlock_slate")) {
+    if (isDark && sw.size() >= 5) {
         overlay = replaceHexTokensSinglePass(
             overlay,
             {
@@ -429,7 +429,7 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
                 {QLatin1StringView("#9da5b4"), menuPal.mutedTextHex},
                 {QLatin1StringView("#7f848e"), menuPal.mutedTextHex},
             });
-    } else if (!isDark && sw.size() >= 5 && !id.contains(QStringLiteral("daylight"))) {
+    } else if (!isDark && sw.size() >= 5) {
         overlay = replaceHexTokensSinglePass(
             overlay,
             {
@@ -554,6 +554,23 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
     static const QRegularExpression kStripSvgIndicatorBlocksRe(
         QStringLiteral("(?:QMenu|QCheckBox|QRadioButton|QGroupBox|QTableView|QListView|QComboBox)::indicator[^{]*\\{[^}]*\\}"));
     sanitizedBase.remove(kStripSvgIndicatorBlocksRe);
+    // Replace qt_material's hardcoded dark_teal (#1de9b6 / #6effe8) and light_blue (#2979ff / #75a7ff)
+    // accent tokens and green arrow SVGs with the active theme's real palette tokens and vector arrows.
+    sanitizedBase.replace(QStringLiteral("#1de9b6"), menuPal.accentHex, Qt::CaseInsensitive);
+    sanitizedBase.replace(QStringLiteral("#6effe8"), menuPal.accentHex, Qt::CaseInsensitive);
+    sanitizedBase.replace(QStringLiteral("#10b981"), menuPal.accentHex, Qt::CaseInsensitive);
+    sanitizedBase.replace(QStringLiteral("#00b894"), menuPal.accentHex, Qt::CaseInsensitive);
+    sanitizedBase.replace(QStringLiteral("#2979ff"), menuPal.accentHex, Qt::CaseInsensitive);
+    sanitizedBase.replace(QStringLiteral("#75a7ff"), menuPal.accentHex, Qt::CaseInsensitive);
+    sanitizedBase.replace(
+        QStringLiteral("rgba(29, 233, 182,"),
+        QStringLiteral("rgba(%1, %2, %3,").arg(accCol.red()).arg(accCol.green()).arg(accCol.blue()),
+        Qt::CaseInsensitive);
+    sanitizedBase.replace(
+        QStringLiteral("rgba(41, 121, 255,"),
+        QStringLiteral("rgba(%1, %2, %3,").arg(accCol.red()).arg(accCol.green()).arg(accCol.blue()),
+        Qt::CaseInsensitive);
+    overlay += ThemeManager::arrowControlsQssSnippet(menuPal);
     return sanitizedBase + overlay;
 }
 
@@ -684,7 +701,7 @@ QString ThemeManager::themeDisplayName(const QString& themeId) {
     return QStringLiteral("GridLock Slate");
 }
 
-QStringList ThemeManager::themeSwatchColors(const QString& themeId) {
+QStringList ThemeManager::defaultThemeSwatchColors(const QString& themeId) {
     const QString id = themeId.trimmed().toLower();
     const ThemeDescriptor* d = findThemeDescriptor(id);
     if (!d) d = &kThemeCatalog[0];
@@ -693,6 +710,21 @@ QStringList ThemeManager::themeSwatchColors(const QString& themeId) {
             QString::fromLatin1(d->swatches[2].data(), d->swatches[2].size()),
             QString::fromLatin1(d->swatches[3].data(), d->swatches[3].size()),
             QString::fromLatin1(d->swatches[4].data(), d->swatches[4].size())};
+}
+
+QStringList ThemeManager::themeSwatchColors(const QString& themeId) {
+    const QString id = themeId.trimmed().toLower();
+    QStringList out = defaultThemeSwatchColors(id);
+    const QStringList overrides =
+        gridlock::core::ConfigManager::instance().customThemeSwatchOverrides(id);
+    for (int i = 0; i < 5 && i < overrides.size(); ++i) {
+        const QString ov = overrides[i].trimmed();
+        if (!ov.isEmpty()) {
+            const QColor c(ov);
+            if (c.isValid()) out[i] = c.name(QColor::HexRgb).toLower();
+        }
+    }
+    return out;
 }
 
 ThemeManager::ThemePalette ThemeManager::paletteForTheme(const QString& themeId) {

@@ -116,7 +116,15 @@ struct SlurmSettings {
 struct TerminalSettings {
   QString shellPath = "";                    ///< Shell executable path (defaults to `$SHELL` or `/bin/bash`).
   QString fontFamily = "FiraCode Nerd Font"; ///< Monospace font family for the embedded terminal.
+  QString colorSchemeOverride = "";          ///< Optional explicit terminal color scheme override (empty follows ThemeManager).
   int fontSize = 12;                         ///< Terminal font point size.
+
+  TerminalSettings() = default;
+  TerminalSettings(QString shell, QString family, int size, QString scheme = QString())
+      : shellPath(std::move(shell)),
+        fontFamily(std::move(family)),
+        colorSchemeOverride(std::move(scheme)),
+        fontSize(size) {}
 };
 
 /**
@@ -454,6 +462,15 @@ class ConfigManager {
   QString memoryMapColorScheme() const;
   /** @brief Sets and persists the Memory Map treemap color scheme and broadcasts live update. */
   void setMemoryMapColorScheme(const QString& scheme);
+
+  /** @brief Returns 5 custom `#rrggbb` (or empty-string) swatch overrides (`canvas`, `header`, `border`, `accent`, `text`) for @p themeId. */
+  QStringList customThemeSwatchOverrides(const QString& themeId) const;
+  /** @brief Persists per-theme custom swatch overrides (5 entries; empty entries inherit base theme defaults). */
+  void setCustomThemeSwatchOverrides(const QString& themeId, const QStringList& swatchOverrides);
+  /** @brief Removes all custom palette swatch overrides for @p themeId. */
+  void clearCustomThemeSwatchOverrides(const QString& themeId);
+  /** @brief Returns true if @p themeId currently has any persisted custom palette swatch override. */
+  bool hasCustomThemeSwatchOverrides(const QString& themeId) const;
 
   /** @brief Returns persisted user-customized shortcut overrides keyed by stable action identifier. */
   QHash<QString, QKeySequence> customShortcuts() const;

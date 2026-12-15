@@ -363,8 +363,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     }
     m_previewFixtureOnly = false;
     if (m_serverRackView) m_serverRackView->setSessionIdle(m_rankCountSpin ? m_rankCountSpin->value() : 8);
-    connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeModeChanged,
-            this, [this]() { if (!m_isShuttingDown && !m_isClosing) propagateThemeToAllWidgets(); });
+    connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeChanged,
+            this, [this](const QString&) { if (!m_isShuttingDown && !m_isClosing) propagateThemeToAllWidgets(); });
     if (gridlock::core::ThemeManager::instance().currentStyleSheet().isEmpty()) {
         gridlock::core::ThemeManager::instance().loadPersistedTheme();
     } else {

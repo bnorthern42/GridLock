@@ -132,8 +132,8 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
         });
     }
     applyDialogThemeChrome(); syncCategoryTreeChrome();
-    connect(&gridlock::core::managers::ThemeManager::instance(), &gridlock::core::managers::ThemeManager::themeModeChanged,
-            this, [this](bool) { applyDialogThemeChrome(); syncCategoryTreeChrome(); });
+    connect(&gridlock::core::managers::ThemeManager::instance(), &gridlock::core::managers::ThemeManager::themeChanged,
+            this, [this](const QString&) { applyDialogThemeChrome(); syncCategoryTreeChrome(); });
 }
 
 void PreferencesDialog::setupSidebar() {
@@ -298,12 +298,19 @@ void PreferencesDialog::apply() {
     cfg.setMemoryMapColorScheme(m_appearancePage->memoryMapColorScheme());
     cfg.setReducedMotion(m_appearancePage->reducedMotion());
     auto& tm = gridlock::core::managers::ThemeManager::instance();
+    const bool appearanceDirtyBeforeCommit =
+        !m_appearancePage || m_appearancePage->hasAppearanceOrFontChanges();
+    if (m_appearancePage) {
+        m_appearancePage->commitStagedPaletteOverrides();
+    }
     const bool themeOrFontsDirty =
-        !m_appearancePage || m_appearancePage->hasAppearanceOrFontChanges() ||
+        appearanceDirtyBeforeCommit ||
         tm.activeThemeId() != m_appearancePage->selectedTheme() ||
         (qApp && qRound(qApp->font().pointSizeF() > 0.0 ? qApp->font().pointSizeF() : 10.0) != m_appearancePage->uiFontSize());
     if (themeOrFontsDirty) {
         tm.applyThemeAndFonts();
+        applyDialogThemeChrome();
+        syncCategoryTreeChrome();
     } else {
         tm.invalidateTypographyCache();
     }
@@ -374,7 +381,8 @@ void PreferencesDialog::apply() {
     if (m_docsetPage) m_docsetPage->applySettings();
     const QString prevShell = cfg.terminalSettings().shellPath.trimmed();
     const QString nextShell = m_terminalPage->shellPath().trimmed();
-    cfg.saveTerminalSettings({nextShell, m_terminalPage->fontFamily(), m_terminalPage->fontSize()});
+    cfg.saveTerminalSettings({nextShell, m_terminalPage->fontFamily(),
+                              m_terminalPage->fontSize(), m_terminalPage->colorSchemeOverride()});
     if (m_terminalPage) m_terminalPage->setShellRestartNoticeVisible(prevShell != nextShell);
     if (m_keybindingsPage) m_keybindingsPage->applyPendingChanges();
     if (m_toolbarPage) m_toolbarPage->applySettings();

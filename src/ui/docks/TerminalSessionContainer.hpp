@@ -85,8 +85,15 @@ public:
     /// @{
     void setTerminalFont(const QString& family, int pointSize) override;
     void setColorScheme(const QString& scheme) override;
+    void setColorSchemeOverride(const QString& schemeOverride) override;
+    [[nodiscard]] QString colorSchemeOverride() const override;
     QString colorScheme() const override;
     Q_INVOKABLE void reloadStyle() override;
+    [[nodiscard]] QColor activeBackgroundColor() const override;
+    [[nodiscard]] QColor activeForegroundColor() const override;
+    [[nodiscard]] QColor activeCursorColor() const override;
+    [[nodiscard]] QColor activeSelectionBackgroundColor() const override;
+    [[nodiscard]] QVector<QColor> activeAnsiPalette() const override;
     void setScrollbackLines(int lines) override;
     int scrollbackLines() const override;
     void setShellProgram(const QString& shellPath) override;

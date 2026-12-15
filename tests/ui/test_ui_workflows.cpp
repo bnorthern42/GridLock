@@ -728,7 +728,7 @@ void TestMainWindowUI::testDialogCancelRollbackAndApplyStaging() {
         auto* detectZealBtn = prefs.findChild<QPushButton*>(QStringLiteral("docsetDetectZealBtn"));
         QVERIFY(themeCombo && kbTbl && clearBtn && docDirEdit && detectZealBtn);
         themeCombo->setCurrentIndex(themeCombo->findData(altThemeA)); QApplication::processEvents();
-        QCOMPARE(tm.activeThemeId(), altThemeA);
+        QCOMPARE(tm.activeThemeId(), origTheme);
         const int plotRow = findPlotRow(kbTbl); QVERIFY(plotRow >= 0);
         kbTbl->setCurrentCell(plotRow, 0); clearBtn->click(); QApplication::processEvents();
         QCOMPARE(sm.shortcutForAction(QStringLiteral("actionArrayPlotter")), origPlotSeq);
@@ -751,7 +751,7 @@ void TestMainWindowUI::testDialogCancelRollbackAndApplyStaging() {
         QCOMPARE(tm.activeThemeId(), altThemeA);
         QVERIFY(sm.shortcutForAction(QStringLiteral("actionArrayPlotter")).isEmpty());
         QCOMPARE(dm.docsetDirectory(), docTmpDir.path());
-        themeCombo->setCurrentIndex(themeCombo->findData(altThemeB)); QCOMPARE(tm.activeThemeId(), altThemeB);
+        themeCombo->setCurrentIndex(themeCombo->findData(altThemeB)); QCOMPARE(tm.activeThemeId(), altThemeA);
         prefs.reject(); QCOMPARE(tm.activeThemeId(), altThemeA);
     }
 

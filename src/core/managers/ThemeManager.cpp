@@ -59,6 +59,78 @@ bool allReferencedSvgsExist(const QString& acssMaterialDir, const QString& qssTe
            QFileInfo::exists(acssMaterialDir + QStringLiteral("/primary/close.svg"));
 }
 
+QString sanitizeHex6(const QString& hex, const QString& fallbackHex6) {
+    const QColor c(hex.trimmed());
+    QString h = c.isValid() ? c.name(QColor::HexRgb).toLower() : fallbackHex6;
+    h.remove(QLatin1Char('#'));
+    return h.size() == 6 ? h : fallbackHex6;
+}
+
+void writeChevronSvgIfMissing(const QString& filePath, const QString& strokeHex6, bool isUp) {
+    if (QFileInfo::exists(filePath) && QFileInfo(filePath).size() > 32) return;
+    const QString pathD = isUp ? QStringLiteral("M2.5 7.75 L6 4.25 L9.5 7.75")
+                               : QStringLiteral("M2.5 4.25 L6 7.75 L9.5 4.25");
+    const QByteArray svg = QStringLiteral(
+                               "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"12\" height=\"12\" viewBox=\"0 0 12 12\">\n"
+                               "  <path d=\"%1\" fill=\"none\" stroke=\"#%2\" stroke-width=\"1.75\" "
+                               "stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n"
+                               "</svg>\n")
+                               .arg(pathD, strokeHex6)
+                               .toUtf8();
+    QSaveFile sf(filePath);
+    if (sf.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        if (sf.write(svg) == svg.size()) {
+            (void)sf.commit();
+        }
+    }
+}
+
+}  // namespace
+
+QString ThemeManager::arrowControlsQssSnippet(const ThemePalette& pal) {
+    const QString acssMaterialDir =
+        gridlock::core::ConfigManager::configDirectory() + QStringLiteral("/acss/qt_material");
+    const QString arrowDir = acssMaterialDir + QStringLiteral("/gridlock");
+    QDir().mkpath(arrowDir);
+    if (QDir::searchPaths(QStringLiteral("icon")) != QStringList{acssMaterialDir}) {
+        QDir::setSearchPaths(QStringLiteral("icon"), {acssMaterialDir});
+    }
+
+    const QString normHex = sanitizeHex6(pal.mutedTextHex, pal.isDark ? QStringLiteral("94a3b8") : QStringLiteral("57606a"));
+    const QString accHex = sanitizeHex6(pal.accentHex, pal.isDark ? QStringLiteral("528bff") : QStringLiteral("0969da"));
+    const QString disHex = sanitizeHex6(pal.disabledTextHex, pal.isDark ? QStringLiteral("5c6370") : QStringLiteral("8c959f"));
+
+    writeChevronSvgIfMissing(arrowDir + QStringLiteral("/arrow_down_%1.svg").arg(normHex), normHex, false);
+    writeChevronSvgIfMissing(arrowDir + QStringLiteral("/arrow_down_%1.svg").arg(accHex), accHex, false);
+    writeChevronSvgIfMissing(arrowDir + QStringLiteral("/arrow_down_%1.svg").arg(disHex), disHex, false);
+    writeChevronSvgIfMissing(arrowDir + QStringLiteral("/arrow_up_%1.svg").arg(normHex), normHex, true);
+    writeChevronSvgIfMissing(arrowDir + QStringLiteral("/arrow_up_%1.svg").arg(accHex), accHex, true);
+    writeChevronSvgIfMissing(arrowDir + QStringLiteral("/arrow_up_%1.svg").arg(disHex), disHex, true);
+
+    return QStringLiteral(
+               "\nQComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 20px; border: none; background: transparent; }\n"
+               "QComboBox::down-arrow { image: url(icon:/gridlock/arrow_down_%1.svg); width: 11px; height: 11px; margin-right: 4px; border: none; }\n"
+               "QComboBox::down-arrow:hover, QComboBox::down-arrow:focus, QComboBox::down-arrow:on, "
+               "QComboBox:hover::down-arrow, QComboBox:focus::down-arrow { image: url(icon:/gridlock/arrow_down_%2.svg); }\n"
+               "QComboBox::down-arrow:disabled, QComboBox:disabled::down-arrow { image: url(icon:/gridlock/arrow_down_%3.svg); }\n"
+               "QSpinBox::up-arrow, QDoubleSpinBox::up-arrow, QAbstractSpinBox::up-arrow { image: url(icon:/gridlock/arrow_up_%1.svg); width: 9px; height: 9px; border: none; }\n"
+               "QSpinBox::up-arrow:hover, QDoubleSpinBox::up-arrow:hover, QAbstractSpinBox::up-arrow:hover, "
+               "QSpinBox:focus::up-arrow, QDoubleSpinBox:focus::up-arrow { image: url(icon:/gridlock/arrow_up_%2.svg); }\n"
+               "QSpinBox::up-arrow:disabled, QSpinBox::up-arrow:off, QDoubleSpinBox::up-arrow:disabled, QDoubleSpinBox::up-arrow:off, "
+               "QAbstractSpinBox::up-arrow:disabled, QAbstractSpinBox::up-arrow:off { image: url(icon:/gridlock/arrow_up_%3.svg); }\n"
+               "QSpinBox::down-arrow, QDoubleSpinBox::down-arrow, QAbstractSpinBox::down-arrow { image: url(icon:/gridlock/arrow_down_%1.svg); width: 9px; height: 9px; border: none; }\n"
+               "QSpinBox::down-arrow:hover, QDoubleSpinBox::down-arrow:hover, QAbstractSpinBox::down-arrow:hover, "
+               "QSpinBox:focus::down-arrow, QDoubleSpinBox:focus::down-arrow { image: url(icon:/gridlock/arrow_down_%2.svg); }\n"
+               "QSpinBox::down-arrow:disabled, QSpinBox::down-arrow:off, QDoubleSpinBox::down-arrow:disabled, QDoubleSpinBox::down-arrow:off, "
+               "QAbstractSpinBox::down-arrow:disabled, QAbstractSpinBox::down-arrow:off { image: url(icon:/gridlock/arrow_down_%3.svg); }\n"
+               "QToolButton::menu-arrow, QToolBar QToolButton::menu-arrow { image: url(icon:/gridlock/arrow_down_%1.svg); width: 9px; height: 9px; }\n"
+               "QToolButton::menu-arrow:hover, QToolBar QToolButton::menu-arrow:hover { image: url(icon:/gridlock/arrow_down_%2.svg); }\n"
+               "QToolButton::menu-arrow:disabled, QToolBar QToolButton::menu-arrow:disabled { image: url(icon:/gridlock/arrow_down_%3.svg); }\n")
+        .arg(normHex, accHex, disHex);
+}
+
+namespace {
+
 fa::QtAwesome& sharedQtAwesome() {
     static fa::QtAwesome s_instance;
     static const bool s_initialized = []() { return s_instance.initFontAwesome(); }();
@@ -295,12 +367,16 @@ void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, Th
 
     const QString acssTheme = m_darkMode ? QStringLiteral("dark_teal") : QStringLiteral("light_blue");
     const QString acssMaterialDir = acssDir + QStringLiteral("/qt_material");
+    const QStringList activeSwatches = themeSwatchColors(m_activeThemeId);
+    const ThemePalette activePal = paletteForTheme(m_activeThemeId);
+    (void)arrowControlsQssSnippet(activePal);
     const QString qssCacheFile = cachedQssFilePath(m_activeThemeId);
-    const QString fontTag = QStringLiteral("/* gridlock-font:%1:%2:%3:%4:%5:v16.1 */\n")
+    const QString fontTag = QStringLiteral("/* gridlock-font:%1:%2:%3:%4:%5:%6:v17.0 */\n")
                                 .arg(uiFontFamily)
                                 .arg(uiFontSize)
                                 .arg(activeCodeFont.family().trimmed())
                                 .arg(qRound(activeCodeFont.pointSizeF() > 0.0 ? activeCodeFont.pointSizeF() : 10.0))
+                                .arg(activeSwatches.join(QLatin1Char(',')))
                                 .arg(gridlock::core::Version::string());
 
     const QString compiledKey =
@@ -371,7 +447,6 @@ void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, Th
     // resolves under <acssDir>/qt_material instead of <cwd>/icon:/... on warm cache hits.
     QDir::setSearchPaths(QStringLiteral("icon"), {acssMaterialDir});
 
-    const ThemePalette activePal = paletteForTheme(m_activeThemeId);
     const auto sameUiFont = [](const QFont& a, const QFont& b) {
         return a.family() == b.family() &&
                qFuzzyCompare(a.pointSizeF() > 0.0 ? a.pointSizeF() : 10.0,
@@ -380,13 +455,15 @@ void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, Th
     };
     bool shouldEmitThemeChanged = true;
     if (qApp) {
+        const bool swatchesChanged = (qApp->property("gridlock_swatch_colors").toStringList() != activeSwatches);
         const bool themeOrQssChanged = (qApp->property("gridlock_active_theme").toString() != m_activeThemeId) ||
+                                       swatchesChanged ||
                                        (qApp->styleSheet() != m_currentStyleSheet);
         const bool fontNeedsSync = !sameUiFont(qApp->font(), activeUiFont);
         shouldEmitThemeChanged = themeOrQssChanged || fontNeedsSync;
         qApp->setProperty("gridlock_active_theme", m_activeThemeId);
         qApp->setProperty("gridlock_dark_mode", m_darkMode);
-        qApp->setProperty("gridlock_swatch_colors", themeSwatchColors(m_activeThemeId));
+        qApp->setProperty("gridlock_swatch_colors", activeSwatches);
         if (fontNeedsSync) {
             QGuiApplication::setFont(activeUiFont);
             qApp->setFont(activeUiFont);
@@ -422,6 +499,7 @@ void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, Th
     if (persistence == ThemePersistence::Persist) savePersistedTheme();
     if (shouldEmitThemeChanged) {
         emit themeModeChanged(m_darkMode);
+        emit themeChanged(m_activeThemeId);
     }
 }
 

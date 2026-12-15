@@ -554,7 +554,9 @@ void TestMainWindowUI::testBuildDiagnosticsDockJumpAndSquiggles() {
 
       tm.applyTheme(QStringLiteral("daylight_light"), false);
       gridlock::ui::TerminalDockWidget lightTerm(QStringLiteral("Terminal"));
-      QCOMPARE(lightTerm.colorScheme(), QStringLiteral("BlackOnWhite"));
+      QVERIFY(!lightTerm.colorScheme().isEmpty());
+      QCOMPARE(lightTerm.activeBackgroundColor().name().toLower(),
+               tm.paletteForTheme(QStringLiteral("daylight_light")).canvasHex.toLower());
       QObject* termFilterObj = &lightTerm;
       QKeyEvent ctrlVEv(QEvent::KeyPress, Qt::Key_V, Qt::ControlModifier);
       QVERIFY2(!termFilterObj->eventFilter(&lightTerm, &ctrlVEv),

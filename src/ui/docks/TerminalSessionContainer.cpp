@@ -33,6 +33,7 @@ TerminalSessionContainer::TerminalSessionContainer(QWidget* parent)
     const auto ts = gridlock::core::ConfigManager::instance().terminalSettings();
     m_sharedFontFamily = ts.fontFamily;
     m_sharedFontSize = ts.fontSize;
+    m_sharedColorScheme = ts.colorSchemeOverride.trimmed();
 
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -254,12 +255,56 @@ void TerminalSessionContainer::setColorScheme(const QString& scheme) {
     }
 }
 
+void TerminalSessionContainer::setColorSchemeOverride(const QString& schemeOverride) {
+    const QString trimmed = schemeOverride.trimmed();
+    m_sharedColorScheme =
+        (trimmed.compare(QStringLiteral("auto"), Qt::CaseInsensitive) == 0) ? QString() : trimmed;
+    for (int i = 0; i < sessionCount(); ++i) {
+        if (TerminalDockWidget* sess = sessionAt(i)) {
+            sess->setColorSchemeOverride(m_sharedColorScheme);
+        }
+    }
+}
+
+QString TerminalSessionContainer::colorSchemeOverride() const {
+    if (const TerminalDockWidget* active = activeTerminal()) return active->colorSchemeOverride();
+    return m_sharedColorScheme;
+}
+
 QString TerminalSessionContainer::colorScheme() const {
     if (const TerminalDockWidget* active = activeTerminal()) return active->colorScheme();
     return m_sharedColorScheme;
 }
 
+QColor TerminalSessionContainer::activeBackgroundColor() const {
+    if (const TerminalDockWidget* active = activeTerminal()) return active->activeBackgroundColor();
+    return TerminalDockWidget::activeBackgroundColor();
+}
+
+QColor TerminalSessionContainer::activeForegroundColor() const {
+    if (const TerminalDockWidget* active = activeTerminal()) return active->activeForegroundColor();
+    return TerminalDockWidget::activeForegroundColor();
+}
+
+QColor TerminalSessionContainer::activeCursorColor() const {
+    if (const TerminalDockWidget* active = activeTerminal()) return active->activeCursorColor();
+    return TerminalDockWidget::activeCursorColor();
+}
+
+QColor TerminalSessionContainer::activeSelectionBackgroundColor() const {
+    if (const TerminalDockWidget* active = activeTerminal()) {
+        return active->activeSelectionBackgroundColor();
+    }
+    return TerminalDockWidget::activeSelectionBackgroundColor();
+}
+
+QVector<QColor> TerminalSessionContainer::activeAnsiPalette() const {
+    if (const TerminalDockWidget* active = activeTerminal()) return active->activeAnsiPalette();
+    return TerminalDockWidget::activeAnsiPalette();
+}
+
 void TerminalSessionContainer::reloadStyle() {
+    TerminalDockWidget::reloadStyle();
     const auto pal = gridlock::core::managers::ThemeManager::activePalette();
     setStyleSheet(QStringLiteral(
         "QWidget#TerminalDock { background-color: %1; border: none; }"
@@ -280,11 +325,10 @@ void TerminalSessionContainer::reloadStyle() {
         "  font-size: 10pt; font-weight: 700; padding: 0px; margin: 0px; "
         "}"
         "QToolButton#terminalNewTabBtn:hover { background-color: %7; color: %6; }"
-        "QToolButton#terminalNewTabBtn:focus { border: 1px solid %6; }")
+        "QToolButton#terminalNewTabBtn:focus { border: 1.5px solid %6; }")
                       .arg(pal.canvasHex, pal.headerHex, pal.borderHex, pal.mutedTextHex,
                            pal.textHex, pal.accentHex, pal.hoverHex));
 
-    m_sharedColorScheme = pal.isDark ? QStringLiteral("DarkPastels") : QStringLiteral("BlackOnWhite");
     for (int i = 0; i < sessionCount(); ++i) {
         if (TerminalDockWidget* sess = sessionAt(i)) {
             sess->reloadStyle();

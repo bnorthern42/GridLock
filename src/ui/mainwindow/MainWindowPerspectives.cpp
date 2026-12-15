@@ -581,8 +581,11 @@ QString MainWindow::currentThemeStyleSignature() {
   const QString codeStack = gridlock::core::ThemeManager::codeFontCssStack();
   const qreal uiPt = gridlock::core::ThemeManager::uiFont().pointSizeF();
   const qreal codePt = gridlock::core::ThemeManager::codeFont().pointSizeF();
-  return QStringLiteral("%1|%2|%3|%4|%5|%6")
-      .arg(tm.activeThemeId(), uiStack, codeStack, QString::number(uiPt, 'g', 4), QString::number(codePt, 'g', 4))
+  const QString swatches =
+      gridlock::core::ThemeManager::themeSwatchColors(tm.activeThemeId()).join(QLatin1Char(','));
+  return QStringLiteral("%1|%2|%3|%4|%5|%6|%7")
+      .arg(tm.activeThemeId(), swatches, uiStack, codeStack, QString::number(uiPt, 'g', 4),
+           QString::number(codePt, 'g', 4))
       .arg(reducedMotion ? 1 : 0);
 }
 
@@ -697,7 +700,8 @@ void MainWindow::propagateThemeToAllWidgets() {
              isDark ? pal.successBgHex : pal.accentHex, pal.disabledTextHex,
              isDark ? pal.contrastLightTextHex : pal.accentTextHex, uiStack)
         .arg(pal.accentTextHex, runCheckedBg, runCheckedFg, uiPtStr, perspPtStr)
-        .arg(tbBarH).arg(tbBtnH));
+        .arg(tbBarH).arg(tbBtnH) +
+        gridlock::core::managers::ThemeManager::arrowControlsQssSnippet(pal));
     for (QToolButton* btn : mainToolBar->findChildren<QToolButton*>()) { btn->setFixedHeight(tbFixedH); btn->setAttribute(Qt::WA_AlwaysShowToolTips, true); }
     for (QPushButton* btn : mainToolBar->findChildren<QPushButton*>()) {
       btn->setFixedHeight(tbFixedH);

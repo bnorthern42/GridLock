@@ -58,6 +58,10 @@ void PreferencesDialog::applyDialogThemeChrome() {
         "margin-top: 8px; padding-top: 10px; color: %5; font-family: %9; font-size: %10pt; font-weight: 600; }"
         "QLineEdit, QComboBox, QSpinBox { background-color: %1; color: %5; "
         "border: 1px solid %3; border-radius: 3px; padding: 1px 6px; min-height: %16px; font-family: %9; font-size: %10pt; }"
+        "QComboBox { padding-right: 22px; }"
+        "QSpinBox { padding-right: 24px; }"
+        "QSpinBox::up-button, QSpinBox::down-button { width: 20px; border-left: 1px solid %3; background: transparent; }"
+        "QSpinBox::up-button:hover, QSpinBox::down-button:hover { background-color: %6; }"
         "QTableWidget { background-color: %1; alternate-background-color: %2; color: %5; selection-background-color: %4; selection-color: %8; gridline-color: %3; border: 1px solid %3; border-radius: 4px; }"
         "QTableWidget::item { color: %5; padding: 2px 8px; }"
         "QTableWidget::item:selected { background-color: %4; color: %8; }"
@@ -67,10 +71,12 @@ void PreferencesDialog::applyDialogThemeChrome() {
         "border-radius: 3px; padding: 2px 10px; min-height: %16px; font-family: %9; font-size: %10pt; }"
         "QStackedWidget QPushButton:hover { background-color: %6; color: %7; border-color: %4; }"
         "QStackedWidget QPushButton:focus { border: 1.5px solid %4; }"
+        "QStackedWidget QPushButton:disabled { background-color: %1; color: %17; border-color: %3; }"
         "QLabel#separator { background-color: %3; }")
                                .arg(canvas, header, border, accent, text, hoverBg, hoverFg, selFg,
                                     uiStack, uiPt, notePt, pal.mutedTextHex, pal.warningHex,
-                                    pal.errorHex, pal.warningBgHex, ctrlMinH);
+                                    pal.errorHex, pal.warningBgHex, ctrlMinH, pal.disabledTextHex) +
+        gridlock::core::managers::ThemeManager::arrowControlsQssSnippet(pal);
     if (styleSheet() != dlgCss) {
         setStyleSheet(dlgCss);
         ensurePolished();

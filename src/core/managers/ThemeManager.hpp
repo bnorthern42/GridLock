@@ -128,7 +128,10 @@ public:
     /// @brief Maps @p themeId to its human-readable display name without underscores.
     static QString themeDisplayName(const QString& themeId);
 
-    /// @brief Returns 5 `#RRGGBB` swatch colors (canvas, header, border, accent, text) for @p themeId.
+    /// @brief Returns the immutable built-in 5 `#RRGGBB` catalog swatches (canvas, header, border, accent, text) for @p themeId.
+    static QStringList defaultThemeSwatchColors(const QString& themeId);
+
+    /// @brief Returns the effective 5 `#RRGGBB` swatch colors (merging any user custom palette overrides) for @p themeId.
     static QStringList themeSwatchColors(const QString& themeId);
 
     /// @brief Semantic token and modifier color tokens for LSP semantic highlighting & `#ifdef` dimming.
@@ -288,6 +291,9 @@ public:
     /// @brief Returns structured @ref ThemePalette tokens for @p themeId (defaults to `gridlock_slate` if unknown).
     static ThemePalette paletteForTheme(const QString& themeId);
 
+    /// @brief Writes theme-tinted vector chevron SVGs under `<configDir>/acss/qt_material/gridlock/` and returns QSS arrow rules.
+    static QString arrowControlsQssSnippet(const ThemePalette& pal);
+
     /// @brief Returns @ref ThemePalette tokens for the currently active workstation theme.
     static ThemePalette activePalette() { return paletteForTheme(instance().activeThemeId()); }
 
@@ -444,6 +450,8 @@ public:
 signals:
     /// @brief Emitted on the GUI thread whenever the active theme or polarity updates.
     void themeModeChanged(bool isDark);
+    /// @brief Emitted on the GUI thread whenever the active theme ID, custom palette swatches, or fonts update.
+    void themeChanged(const QString& themeId);
 
 private:
     struct TypographySnapshot {
