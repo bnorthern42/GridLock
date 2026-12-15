@@ -10,6 +10,7 @@
 
 #include "ConfigManager.hpp"
 #include "ConfigTomlState.hpp"
+#include "../utils/GridlockLog.hpp"
 #include "../utils/SafeFileLoader.hpp"
 
 #include <exception>
@@ -785,6 +786,39 @@ void ConfigManager::clearRecentSessions() {
   saveGlobalConfig();
   QSettings ws(workstationSettingsPath(), QSettings::IniFormat); ws.remove(QStringLiteral("session/recent_sessions")); ws.sync();
   QSettings ds(debuggerSettingsPath(), QSettings::IniFormat); ds.remove(QStringLiteral("recentSessions")); ds.sync();
+}
+
+QString ConfigManager::terminalLogLevel() const {
+  QString raw;
+  const QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("logging/terminal_log_level"))) {
+    raw = s.value(QStringLiteral("logging/terminal_log_level"), QStringLiteral("warn")).toString();
+  } else if (const auto* tbl = m_tomlState->config["logging"].as_table()) {
+    if (const auto* v = tbl->get("terminal_log_level"); v && v->is_string()) {
+      raw = QString::fromStdString(v->as_string()->get());
+    }
+  }
+  const auto parsed = log::parseLogLevel(raw).value_or(log::LogLevel::Warn);
+  return log::logLevelToString(parsed);
+}
+
+void ConfigManager::setTerminalLogLevel(const QString& level) {
+  const auto parsed = log::parseLogLevel(level).value_or(log::LogLevel::Warn);
+  const QString norm = log::logLevelToString(parsed);
+
+  toml::table logTbl;
+  if (const auto* ex = m_tomlState->config["logging"].as_table()) logTbl = *ex;
+  logTbl.insert_or_assign("terminal_log_level", norm.toStdString());
+  m_tomlState->config.insert_or_assign("logging", logTbl);
+  saveGlobalConfig();
+
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("logging/terminal_log_level"), norm);
+  s.sync();
+
+  if (!log::hasRuntimeLogLevelOverride()) {
+    log::setLogLevel(parsed);
+  }
 }
 
 }  // namespace gridlock::core

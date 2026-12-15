@@ -8,6 +8,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QLineEdit>
+#include <QPushButton>
 #include <QSpinBox>
 #include <QString>
 #include <QWidget>
@@ -103,6 +104,8 @@ public:
     bool showVcsStatusBadge() const;
     /// @brief Returns the configured VCS (`git`) executable path.
     QString vcsExecutablePath() const;
+    /// @brief Returns the configured terminal logging level (`"off"`, `"warn"`, `"info"`, `"trace"`).
+    QString terminalLogLevel() const;
 
     /// @brief Populates controls from `ConfigManager`.
     void loadFromSettings();
@@ -114,6 +117,8 @@ private:
     QCheckBox* m_autoFocusStoppedRankCheck = nullptr;
     QCheckBox* m_vcsShowBadgeCheck = nullptr;
     QLineEdit* m_vcsExecutableEdit = nullptr;
+    QComboBox* m_terminalLogLevelCombo = nullptr;
+    QPushButton* m_terminalLogResetBtn = nullptr;
 };
 
 }  // namespace gridlock::ui

@@ -99,8 +99,8 @@ int FortlsLspClient::resolveCodeActionAsync(const LspCodeActionItem& item) {
   }
   const int reqId = m_nextRequestId++;
   m_pendingCodeResolves.insert(reqId, item);
-  glLogWarn("lsp", QStringLiteral("Fortls sending codeAction/resolve"),
-            QStringLiteral("id=%1 title='%2'").arg(reqId).arg(item.title));
+  glLogTrace("lsp", QStringLiteral("Fortls sending codeAction/resolve"),
+             QStringLiteral("id=%1 title='%2'").arg(reqId).arg(item.title));
   sendJsonRpcMessage(lsp_code_action::buildCodeActionResolveRequestJson(reqId, item));
   return reqId;
 }
@@ -114,7 +114,7 @@ int FortlsLspClient::executeCommandAsync(const QString& command, const QJsonArra
   }
   const int reqId = m_nextRequestId++;
   m_pendingExecuteCommands.insert(reqId, cleanCmd);
-  glLogWarn("lsp", QStringLiteral("Fortls sending workspace/executeCommand"),
+  glLogInfo("lsp", QStringLiteral("Fortls sending workspace/executeCommand"),
             QStringLiteral("id=%1 cmd='%2'").arg(reqId).arg(cleanCmd));
   sendJsonRpcMessage(lsp_code_action::buildExecuteCommandRequestJson(reqId, cleanCmd, arguments));
   return reqId;
@@ -137,11 +137,16 @@ bool FortlsLspClient::handleWorkspaceServerRequest(const QString& method, const 
   const LspWorkspaceEdit wsEdit = lsp_code_action::parseWorkspaceApplyEditParams(
       msg.value(QStringLiteral("params")).toObject(), &label);
   const auto res = WorkspaceEditApplier::applyWithRegisteredBuffers(wsEdit);
-  glLogWarn("lsp", QStringLiteral("Fortls handled server workspace/applyEdit"),
-            QStringLiteral("label='%1' ok=%2 modBuf=[%3] err='%4'")
-                .arg(label)
-                .arg(res.success)
-                .arg(res.modifiedFiles.join(QStringLiteral(", ")), res.errorMessage));
+  const QString fortlsApplyDetail =
+      QStringLiteral("label='%1' ok=%2 modBuf=[%3] err='%4'")
+          .arg(label)
+          .arg(res.success)
+          .arg(res.modifiedFiles.join(QStringLiteral(", ")), res.errorMessage);
+  if (res.success) {
+    glLogInfo("lsp", QStringLiteral("Fortls handled server workspace/applyEdit"), fortlsApplyDetail);
+  } else {
+    glLogWarn("lsp", QStringLiteral("Fortls handled server workspace/applyEdit"), fortlsApplyDetail);
+  }
   if (msg.contains(QStringLiteral("id"))) {
     sendJsonRpcMessage(lsp_code_action::buildApplyEditResponseJson(
         msg.value(QStringLiteral("id")), res.success, res.errorMessage));

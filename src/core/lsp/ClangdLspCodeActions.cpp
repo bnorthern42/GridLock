@@ -157,8 +157,8 @@ int ClangdLspClient::resolveCodeActionAsync(const LspCodeActionItem& item) {
   }
   const int reqId = m_nextRequestId++;
   m_pendingCodeResolves.insert(reqId, item);
-  glLogWarn("lsp", QStringLiteral("Sending codeAction/resolve"),
-            QStringLiteral("id=%1 title='%2' kind='%3'").arg(reqId).arg(item.title, item.kind));
+  glLogTrace("lsp", QStringLiteral("Sending codeAction/resolve"),
+             QStringLiteral("id=%1 title='%2' kind='%3'").arg(reqId).arg(item.title, item.kind));
   sendJsonRpc(lsp_code_action::buildCodeActionResolveRequestJson(reqId, item));
   return reqId;
 }
@@ -172,7 +172,7 @@ int ClangdLspClient::executeCommandAsync(const QString& command, const QJsonArra
   }
   const int reqId = m_nextRequestId++;
   m_pendingExecuteCommands.insert(reqId, cleanCmd);
-  glLogWarn("lsp", QStringLiteral("Sending workspace/executeCommand"),
+  glLogInfo("lsp", QStringLiteral("Sending workspace/executeCommand"),
             QStringLiteral("id=%1 cmd='%2' args=%3")
                 .arg(reqId)
                 .arg(cleanCmd,
@@ -203,14 +203,18 @@ bool ClangdLspClient::handleWorkspaceServerRequest(const QString& rpcMethod,
     targetSummary.append(QStringLiteral("%1(%2 edits)").arg(doc.filePath).arg(doc.edits.size()));
   }
   const auto res = WorkspaceEditApplier::applyWithRegisteredBuffers(wsEdit);
-  glLogWarn("lsp",
-            QStringLiteral("Handled server workspace/applyEdit"),
-            QStringLiteral("label='%1' targets=[%2] ok=%3 modBuf=[%4] modDisk=[%5] err='%6'")
-                .arg(label, targetSummary.join(QStringLiteral(", ")))
-                .arg(res.success)
-                .arg(res.modifiedFiles.join(QStringLiteral(", ")),
-                     res.modifiedDiskFiles.join(QStringLiteral(", ")),
-                     res.errorMessage));
+  const QString applyDetail =
+      QStringLiteral("label='%1' targets=[%2] ok=%3 modBuf=[%4] modDisk=[%5] err='%6'")
+          .arg(label, targetSummary.join(QStringLiteral(", ")))
+          .arg(res.success)
+          .arg(res.modifiedFiles.join(QStringLiteral(", ")),
+               res.modifiedDiskFiles.join(QStringLiteral(", ")),
+               res.errorMessage);
+  if (res.success) {
+    glLogInfo("lsp", QStringLiteral("Handled server workspace/applyEdit"), applyDetail);
+  } else {
+    glLogWarn("lsp", QStringLiteral("Handled server workspace/applyEdit"), applyDetail);
+  }
   if (obj.contains(QStringLiteral("id"))) {
     sendJsonRpc(lsp_code_action::buildApplyEditResponseJson(
         obj.value(QStringLiteral("id")), res.success, res.errorMessage));

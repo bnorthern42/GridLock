@@ -340,6 +340,7 @@ void PreferencesDialog::apply() {
     if (auto* c = m_behaviorPage->findChild<QComboBox*>(QStringLiteral("telemetryFormatCombo"))) cfg.setTelemetryDisplayFormat(c->currentData().toString());
     cfg.setShowVcsStatusBadge(m_behaviorPage->showVcsStatusBadge());
     cfg.setVcsExecutablePath(m_behaviorPage->vcsExecutablePath());
+    cfg.setTerminalLogLevel(m_behaviorPage->terminalLogLevel());
     if (auto* c = m_debuggerPage->findChild<QComboBox*>(QStringLiteral("debuggerEngineCombo"))) cfg.setDebuggerEngine(c->currentData().toString());
     if (auto* c = m_debuggerPage->findChild<QComboBox*>(QStringLiteral("defaultDisassemblyModeCombo"))) cfg.setDefaultDisassemblyMode(c->currentData().toString());
     if (auto* c = m_debuggerPage->findChild<QCheckBox*>(QStringLiteral("showDecompilerWithSourceCheck"))) cfg.setShowDecompilerWithSource(c->isChecked());

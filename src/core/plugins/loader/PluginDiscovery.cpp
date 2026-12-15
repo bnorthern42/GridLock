@@ -6,6 +6,7 @@
 #include "PluginManager.hpp"
 
 #include "PluginManifestParser.hpp"
+#include "../../utils/ErrorLog.hpp"
 
 #ifdef __linux__
 #include <elf.h>
@@ -165,6 +166,10 @@ void PluginManager::unloadAll() {
   m_pendingStops.clear();
   auto retiring = std::move(m_activePlugins);
   m_activePlugins.clear(); m_pluginInfos.clear(); m_loadDiagnostics.clear();
+  if (!retiring.empty()) {
+    glLogInfo("plugins", QStringLiteral("Unloading active plugins"),
+              QStringLiteral("count=%1").arg(static_cast<int>(retiring.size())));
+  }
   ScopedCallbackDepth guard(this);
   for (auto it = retiring.rbegin(); it != retiring.rend(); ++it) shutdownAndUnloadHandle(*it);
   m_sessionActive = false;

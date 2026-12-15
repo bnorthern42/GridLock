@@ -200,7 +200,7 @@ void SourceCodeView::refreshCodeActionLightbulbsFromDiagnostics() {
 
 bool SourceCodeView::triggerCodeActionsAtCursor() {
   if (m_largeFileMode) {
-    glLogWarn("ui", QStringLiteral("triggerCodeActionsAtCursor aborted: largeFileMode"), m_currentFilePath);
+    glLogTrace("ui", QStringLiteral("triggerCodeActionsAtCursor aborted: largeFileMode"), m_currentFilePath);
     return false;
   }
   flushPendingLspSync();
@@ -231,7 +231,7 @@ bool SourceCodeView::triggerCodeActionsAtCursor() {
                            ? QDir(QDir::currentPath()).filePath(QStringLiteral("__inline_buffer.cpp"))
                            : m_currentFilePath;
   if (m_currentFilePath.isEmpty()) {
-    glLogWarn("ui", QStringLiteral("triggerCodeActionsAtCursor using synthetic inline buffer path"), path);
+    glLogTrace("ui", QStringLiteral("triggerCodeActionsAtCursor using synthetic inline buffer path"), path);
   }
   const QString src = toPlainText();
   const auto diags = diagnostics();
@@ -252,7 +252,7 @@ bool SourceCodeView::triggerCodeActionsAtCursor() {
 
 bool SourceCodeView::triggerCodeActionsAtLine(int lineOneBased, const QPoint& globalPos) {
   if (m_largeFileMode || lineOneBased <= 0 || lineOneBased > blockCount()) {
-    glLogWarn("ui", QStringLiteral("triggerCodeActionsAtLine aborted early"),
+    glLogTrace("ui", QStringLiteral("triggerCodeActionsAtLine aborted early"),
               QStringLiteral("line=%1 blockCount=%2 largeFile=%3")
                   .arg(lineOneBased)
                   .arg(blockCount())
@@ -333,7 +333,7 @@ bool SourceCodeView::triggerRefactorAtRange(const core::LspRange& range,
                                             const QVector<core::utils::LspDiagnostic>& diags,
                                             const QPoint& globalPos) {
   if (m_largeFileMode) {
-    glLogWarn("ui", QStringLiteral("triggerRefactorAtRange aborted: largeFileMode"), m_currentFilePath);
+    glLogTrace("ui", QStringLiteral("triggerRefactorAtRange aborted: largeFileMode"), m_currentFilePath);
     return false;
   }
   flushPendingLspSync();
@@ -361,15 +361,15 @@ void SourceCodeView::handleCodeActionsReady(quint64 seq,
                                             const QVector<core::LspCodeActionItem>& actions,
                                             const QPoint& globalPos) {
   if (seq == 0 || seq != m_latestCodeActionSeq) {
-    glLogWarn("ui", QStringLiteral("Dropped stale codeActionsReady response"),
-              QStringLiteral("seq=%1 expected=%2 file=%3").arg(seq).arg(m_latestCodeActionSeq).arg(filePath));
+    glLogTrace("ui", QStringLiteral("Dropped stale codeActionsReady response"),
+               QStringLiteral("seq=%1 expected=%2 file=%3").arg(seq).arg(m_latestCodeActionSeq).arg(filePath));
     return;
   }
   if (!m_currentFilePath.isEmpty() &&
       core::lsp_code_action::normalizeUriOrPath(m_currentFilePath) !=
           core::lsp_code_action::normalizeUriOrPath(filePath)) {
-    glLogWarn("ui", QStringLiteral("Dropped codeActionsReady due to active file mismatch"),
-              QStringLiteral("current=%1 response=%2").arg(m_currentFilePath, filePath));
+    glLogTrace("ui", QStringLiteral("Dropped codeActionsReady due to active file mismatch"),
+               QStringLiteral("current=%1 response=%2").arg(m_currentFilePath, filePath));
     return;
   }
 
@@ -402,8 +402,8 @@ void SourceCodeView::handleCodeActionsReady(quint64 seq,
   }
 
   if (actions.isEmpty()) {
-    glLogWarn("ui", QStringLiteral("No code actions returned for location"),
-              QStringLiteral("file=%1 seq=%2 refactorOnly=%3")
+    glLogTrace("ui", QStringLiteral("No code actions returned for location"),
+               QStringLiteral("file=%1 seq=%2 refactorOnly=%3")
                   .arg(filePath)
                   .arg(seq)
                   .arg(m_latestCodeActionIsRefactorOnly));
@@ -483,7 +483,7 @@ bool SourceCodeView::applyCodeAction(const core::LspCodeActionItem& action) {
       }
     }
     if (handledByPlugin) {
-      glLogWarn("ui", QStringLiteral("Code action command handled by plugin registry"),
+      glLogInfo("ui", QStringLiteral("Code action command handled by plugin registry"),
                 action.commandId);
       appliedAny = true;
     } else {

@@ -9,6 +9,7 @@
 
 #include "ConfigManager.hpp"
 #include "ConfigTomlState.hpp"
+#include "../utils/GridlockLog.hpp"
 #include "../utils/SourcePathMapper.hpp"
 
 #include <memory>
@@ -43,6 +44,9 @@ ConfigManager::ConfigManager() : m_tomlState(std::make_unique<ConfigTomlState>()
   m_workspacePath = QDir::currentPath();
   m_debuggerEngine.clear();
   loadConfig();
+  if (!gridlock::core::log::hasRuntimeLogLevelOverride()) {
+    (void)gridlock::core::log::setLogLevel(terminalLogLevel());
+  }
 }
 
 ConfigManager::~ConfigManager() = default;

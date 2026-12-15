@@ -112,6 +112,7 @@ CliParser::CliParser()
     , m_outputOption("output", "Write batch report to <path> instead of stdout.", "path")
     , m_mcpStdioOption("mcp-stdio", "Run headless Model Context Protocol (MCP) JSON-RPC 2.0 server over stdin/stdout.")
     , m_mcpAllowWriteOption("mcp-allow-write", "Explicitly opt into mutating MCP tools (breakpoints, stepping, side-effecting evals).")
+    , m_logLevelOption("log-level", "Override terminal logging threshold (off, warn, info, trace).", "level")
 {
     // Configure the CLI help banner with the current semantic version string.
     m_parser.setApplicationDescription(
@@ -149,6 +150,7 @@ CliParser::CliParser()
     m_parser.addOption(m_outputOption);
     m_parser.addOption(m_mcpStdioOption);
     m_parser.addOption(m_mcpAllowWriteOption);
+    m_parser.addOption(m_logLevelOption);
 }
 
 bool CliParser::isValidRemoteEndpoint(const QString& endpoint) {
@@ -342,6 +344,15 @@ bool CliParser::syncAndValidateOptions(const QStringList& explicitProgramArgs,
             return false;
         }
         m_options.outputPath = rawOut;
+    }
+    if (m_parser.isSet(m_logLevelOption)) {
+        const QString lvl = m_parser.value(m_logLevelOption).trimmed().toLower();
+        if (lvl != QLatin1String("off") && lvl != QLatin1String("warn") &&
+            lvl != QLatin1String("info") && lvl != QLatin1String("trace")) {
+            m_options.errorMessage = QStringLiteral("Invalid --log-level '%1' (expected off, warn, info, or trace).").arg(lvl);
+            return false;
+        }
+        m_options.logLevel = lvl;
     }
     return true;
 }

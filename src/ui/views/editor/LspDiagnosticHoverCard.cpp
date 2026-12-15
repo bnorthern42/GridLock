@@ -168,7 +168,7 @@ void LspDiagnosticHoverCard::showForDiagnostics(const QString& filePath,
                                                 const QVector<core::LspDiagnostic>& diagnostics,
                                                 const QPoint& globalAnchor) {
   if (diagnostics.isEmpty()) {
-    glLogWarn("ui", QStringLiteral("showForDiagnostics skipped: empty diagnostics list"), filePath);
+    glLogTrace("ui", QStringLiteral("showForDiagnostics skipped: empty diagnostics list"), filePath);
     hide();
     return;
   }

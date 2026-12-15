@@ -463,6 +463,11 @@ class ConfigManager {
   /** @brief Sets and persists the Memory Map treemap color scheme and broadcasts live update. */
   void setMemoryMapColorScheme(const QString& scheme);
 
+  /** @brief Returns the configured Kitpp terminal logging threshold (`"off"`, `"warn"`, `"info"`, `"trace"`, default `"warn"`). */
+  QString terminalLogLevel() const;
+  /** @brief Persists `logging.terminal_log_level` and updates the live runtime logger threshold. */
+  void setTerminalLogLevel(const QString& level);
+
   /** @brief Returns 5 custom `#rrggbb` (or empty-string) swatch overrides (`canvas`, `header`, `border`, `accent`, `text`) for @p themeId. */
   QStringList customThemeSwatchOverrides(const QString& themeId) const;
   /** @brief Persists per-theme custom swatch overrides (5 entries; empty entries inherit base theme defaults). */

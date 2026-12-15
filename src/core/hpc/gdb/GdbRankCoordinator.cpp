@@ -5,6 +5,7 @@
 
 #include "GdbRankCoordinator.hpp"
 #include "../../managers/BreakpointManager.hpp"
+#include "../../utils/ErrorLog.hpp"
 #include "../../utils/SourcePathMapper.hpp"
 #include "../analysis/MpiQueueAnalyzer.hpp"
 #include "MpiLauncherCommandBuilder.hpp"
@@ -406,6 +407,12 @@ void GdbRankCoordinator::writeCmd(int rankId, const QString& cmd) {
 }
 
 void GdbRankCoordinator::stopAll(bool silentShutdown) {
+  if (!m_processes.empty() || m_mpirunProcess) {
+    glLogInfo("mpi", QStringLiteral("Stopping active MPI/GDB debug session"),
+              QStringLiteral("ranks=%1 silent=%2")
+                  .arg(static_cast<int>(m_processes.size()))
+                  .arg(silentShutdown));
+  }
   const bool prevShuttingDown = m_shuttingDown;
   m_shuttingDown = true;
   if (m_workerWatchdog) m_workerWatchdog->stop();
@@ -783,6 +790,11 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
             }
           });
   m_mpirunProcess->start(mpiBin, mpiArgs);
+  glLogInfo("mpi", QStringLiteral("Started MPI/GDB debug session"),
+            QStringLiteral("launcher=%1 ranks=%2 bin=%3")
+                .arg(QFileInfo(mpiBin).fileName())
+                .arg(rankCount)
+                .arg(executable));
   if (!m_workerWatchdog) {
     m_workerWatchdog = new QTimer(this);
     m_workerWatchdog->setInterval(80);

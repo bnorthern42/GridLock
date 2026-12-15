@@ -176,8 +176,8 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
     connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::commandExecuted, this,
             [this](int reqId, const QString& cmd, bool ok, const QString& err) {
                 if (reqId != m_pendingExecuteCommandReqId) {
-                    glLogWarn("ui", QStringLiteral("Ignored commandExecuted for non-matching requestId"),
-                              QStringLiteral("reqId=%1 expected=%2 cmd='%3'")
+                    glLogTrace("ui", QStringLiteral("Ignored commandExecuted for non-matching requestId"),
+                               QStringLiteral("reqId=%1 expected=%2 cmd='%3'")
                                   .arg(reqId)
                                   .arg(m_pendingExecuteCommandReqId)
                                   .arg(cmd));
@@ -210,8 +210,8 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
     connect(&core::FortlsLspClient::instance(), &core::FortlsLspClient::commandExecuted, this,
             [this](int reqId, const QString& cmd, bool ok, const QString& err) {
                 if (reqId != m_pendingExecuteCommandReqId) {
-                    glLogWarn("ui", QStringLiteral("Ignored Fortls commandExecuted for non-matching requestId"),
-                              QStringLiteral("reqId=%1 expected=%2 cmd='%3'")
+                    glLogTrace("ui", QStringLiteral("Ignored Fortls commandExecuted for non-matching requestId"),
+                               QStringLiteral("reqId=%1 expected=%2 cmd='%3'")
                                   .arg(reqId)
                                   .arg(m_pendingExecuteCommandReqId)
                                   .arg(cmd));

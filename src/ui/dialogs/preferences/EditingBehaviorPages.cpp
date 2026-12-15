@@ -307,6 +307,30 @@ BehaviorSettingsPage::BehaviorSettingsPage(QWidget* parent)
     vcsPathLayout->addWidget(vcsBrowseBtn);
     form->addRow(tr("VCS CLI Path (Optional):"), vcsPathRow);
 
+    auto* logRow = new QWidget(this);
+    auto* logLayout = new QHBoxLayout(logRow);
+    logLayout->setContentsMargins(0, 0, 0, 0);
+    logLayout->setSpacing(6);
+    m_terminalLogLevelCombo = new QComboBox(logRow);
+    m_terminalLogLevelCombo->setObjectName(QStringLiteral("terminalLogLevelCombo"));
+    m_terminalLogLevelCombo->addItem(tr("Off (Silent)"), QStringLiteral("off"));
+    m_terminalLogLevelCombo->addItem(tr("Warnings & Errors (Default)"), QStringLiteral("warn"));
+    m_terminalLogLevelCombo->addItem(tr("Info (Operations)"), QStringLiteral("info"));
+    m_terminalLogLevelCombo->addItem(tr("Trace (Verbose Input & IPC)"), QStringLiteral("trace"));
+    m_terminalLogLevelCombo->setToolTip(
+        tr("Controls diagnostic terminal output verbosity emitted to stderr by Kitpp loggers."));
+    m_terminalLogResetBtn = new QPushButton(tr("Reset Default"), logRow);
+    m_terminalLogResetBtn->setObjectName(QStringLiteral("terminalLogLevelResetBtn"));
+    m_terminalLogResetBtn->setToolTip(tr("Reset terminal logging back to Warnings & Errors (Default)."));
+    connect(m_terminalLogResetBtn, &QPushButton::clicked, this, [this]() {
+        if (!m_terminalLogLevelCombo) return;
+        const int defIdx = m_terminalLogLevelCombo->findData(QStringLiteral("warn"));
+        if (defIdx >= 0) m_terminalLogLevelCombo->setCurrentIndex(defIdx);
+    });
+    logLayout->addWidget(m_terminalLogLevelCombo, 1);
+    logLayout->addWidget(m_terminalLogResetBtn);
+    form->addRow(tr("Terminal Logging:"), logRow);
+
     addFormNote(this, form,
                 tr("MPI executor and rank settings are "
                    "in the <b>Debugger</b> category."));
@@ -331,6 +355,9 @@ bool BehaviorSettingsPage::showVcsStatusBadge() const {
 }
 QString BehaviorSettingsPage::vcsExecutablePath() const {
     return m_vcsExecutableEdit ? m_vcsExecutableEdit->text().trimmed() : QString();
+}
+QString BehaviorSettingsPage::terminalLogLevel() const {
+    return m_terminalLogLevelCombo ? m_terminalLogLevelCombo->currentData().toString() : QStringLiteral("warn");
 }
 
 /**
@@ -358,6 +385,11 @@ void BehaviorSettingsPage::loadFromSettings() {
     }
     if (m_vcsExecutableEdit) {
         m_vcsExecutableEdit->setText(gridlock::core::ConfigManager::instance().vcsExecutablePath());
+    }
+    if (m_terminalLogLevelCombo) {
+        const QString lvl = gridlock::core::ConfigManager::instance().terminalLogLevel();
+        const int lvlIdx = m_terminalLogLevelCombo->findData(lvl);
+        m_terminalLogLevelCombo->setCurrentIndex(lvlIdx >= 0 ? lvlIdx : 1);
     }
 }
 

@@ -10,6 +10,7 @@
 #include "../../src/RankState.hpp"
 #include "../../src/core/hpc/system/LocalSlurmBackend.hpp"
 #include "../../src/core/managers/ConfigManager.hpp"
+#include "../../src/core/utils/GridlockLog.hpp"
 #include "../../src/core/utils/SearchEverywhereEngine.hpp"
 
 #include <QDir>
@@ -19,6 +20,8 @@
 #include <QTemporaryDir>
 #include <QTextStream>
 #include <fstream>
+#include <iostream>
+#include <sstream>
 #include <toml++/toml.h>
 
 /**
@@ -868,6 +871,72 @@ void TestConfig::testTerminalShellPersistenceRoundTrip() {
     loaded = cfg.terminalSettings();
     QVERIFY2(!loaded.shellPath.trimmed().isEmpty(),
              "Empty shell_path must fall back to $SHELL or /bin/bash");
+}
+
+void TestConfig::testKitppLoggerLevelFiltering() {
+    using namespace gridlock::core::log;
+    const LogLevel prevLevel = currentLogLevel();
+    std::ostringstream capture;
+    std::streambuf* prevClogBuf = std::clog.rdbuf(capture.rdbuf());
+    auto restore = qScopeGuard([prevLevel, prevClogBuf]() { std::clog.rdbuf(prevClogBuf); setLogLevel(prevLevel); });
+    auto emitAll = [&]() {
+        capture.str(""); capture.clear();
+        int evalCount = 0;
+        auto mk = [&](const char* label) -> QString { ++evalCount; return QString::fromLatin1(label); };
+        glLogError("test", mk("err_msg"));
+        glLogWarn("test", mk("warn_msg"));
+        glLogInfo("test", mk("info_msg"));
+        glLogTrace("test", mk("trace_msg"));
+        return std::pair<QString, int>(QString::fromStdString(capture.str()), evalCount);
+    };
+
+    setLogLevel(LogLevel::Off);
+    const auto [offOut, offEval] = emitAll();
+    QVERIFY(offOut.isEmpty());
+    QCOMPARE(offEval, 0);
+
+    setLogLevel(LogLevel::Warn);
+    const auto [warnOut, warnEval] = emitAll();
+    QCOMPARE(warnEval, 2);
+    QVERIFY(warnOut.contains(QStringLiteral("[ERROR]")) && warnOut.contains(QStringLiteral("err_msg")));
+    QVERIFY(warnOut.contains(QStringLiteral("[WARNING]")) && warnOut.contains(QStringLiteral("warn_msg")));
+    QVERIFY(!warnOut.contains(QStringLiteral("info_msg")) && !warnOut.contains(QStringLiteral("trace_msg")));
+
+    setLogLevel(LogLevel::Info);
+    const auto [infoOut, infoEval] = emitAll();
+    QCOMPARE(infoEval, 3);
+    QVERIFY(infoOut.contains(QStringLiteral("[INFO]")) && infoOut.contains(QStringLiteral("info_msg")));
+    QVERIFY(infoOut.contains(QStringLiteral("[WARNING]")) && !infoOut.contains(QStringLiteral("trace_msg")));
+
+    setLogLevel(LogLevel::Trace);
+    const auto [traceOut, traceEval] = emitAll();
+    QCOMPARE(traceEval, 4);
+    QVERIFY(traceOut.contains(QStringLiteral("[TRACE]")) && traceOut.contains(QStringLiteral("trace_msg")));
+    QVERIFY(traceOut.contains(QStringLiteral("[gridlock][test]")));
+}
+
+void TestConfig::testTerminalLogLevelPersistenceAndRuntimeSync() {
+    using namespace gridlock::core::log;
+    QTemporaryDir isoCfgDir;
+    QVERIFY(isoCfgDir.isValid());
+    const bool hadPrevCfg = qEnvironmentVariableIsSet("GRIDLOCK_TEST_CONFIG_DIR");
+    const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    const LogLevel prevLevel = currentLogLevel();
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", isoCfgDir.path().toUtf8());
+    auto restore = qScopeGuard([hadPrevCfg, prevCfg, prevLevel]() {
+        if (hadPrevCfg) qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg); else qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+        gridlock::core::ConfigManager::instance().loadConfig();
+        setLogLevel(prevLevel);
+    });
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    cfg.loadConfig();
+    QCOMPARE(cfg.terminalLogLevel(), QStringLiteral("warn"));
+    for (const QString& lvl : {QStringLiteral("off"), QStringLiteral("info"), QStringLiteral("trace"), QStringLiteral("warn")}) {
+        cfg.setTerminalLogLevel(lvl);
+        QCOMPARE(logLevelToString(currentLogLevel()), lvl);
+        cfg.loadConfig();
+        QCOMPARE(cfg.terminalLogLevel(), lvl);
+    }
 }
 
 QTEST_MAIN(TestConfig)

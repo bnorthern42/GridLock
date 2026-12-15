@@ -110,6 +110,11 @@ void ClangdLspClient::handleUnexpectedServerCrash(int exitCode) {
     m_crashTimestampsMs.append(nowMs);
     ++m_consecutiveCrashes;
     const bool tripCircuit = (m_crashTimestampsMs.size() >= m_maxCrashesInWindow);
+    glLogWarn("lsp", QStringLiteral("clangd exited unexpectedly"),
+              QStringLiteral("exitCode=%1 crashes=%2 circuitOpen=%3")
+                  .arg(exitCode)
+                  .arg(m_consecutiveCrashes)
+                  .arg(tripCircuit));
     QString warningMsg;
     if (tripCircuit) {
         m_circuitOpen = true; m_restartScheduled = false;
@@ -351,6 +356,8 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
             args << QStringLiteral("--background-index=false");
         }
         m_process->start(clangdBin, args);
+        glLogInfo("lsp", QStringLiteral("Started clangd server"),
+                  QStringLiteral("bin=%1 ccDir=%2 root=%3").arg(clangdBin, ccDir, cleanRoot));
     }
 
     m_activeRootDir = cleanRoot;
@@ -556,8 +563,8 @@ void ClangdLspClient::processRawOutput(const QByteArray& data) {
                         pending.filePath, pending.sourceText, pending.range, pending.diagnostics);
                 }
                 if (actions.isEmpty()) {
-                    glLogWarn("lsp", QStringLiteral("textDocument/codeAction yielded 0 actions"),
-                              QStringLiteral("id=%1 file=%2 range=%3:%4..%5:%6 only=[%7]")
+                    glLogTrace("lsp", QStringLiteral("textDocument/codeAction yielded 0 actions"),
+                               QStringLiteral("id=%1 file=%2 range=%3:%4..%5:%6 only=[%7]")
                                   .arg(id)
                                   .arg(pending.filePath)
                                   .arg(pending.range.start.line + 1)

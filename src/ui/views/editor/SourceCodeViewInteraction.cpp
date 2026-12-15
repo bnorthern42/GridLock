@@ -324,8 +324,8 @@ void SourceCodeView::lineNumberAreaMousePressEvent(QMouseEvent* event) {
         }
     } else if (event->button() == Qt::LeftButton && isInLightbulbLane(event->pos().x())) {
         if (hasCodeActionLightbulbAtLine(lineNum)) {
-            glLogWarn("ui", QStringLiteral("Gutter code-action lightbulb clicked"),
-                      QStringLiteral("line=%1 x=%2 y=%3")
+            glLogTrace("ui", QStringLiteral("Gutter code-action lightbulb clicked"),
+                       QStringLiteral("line=%1 x=%2 y=%3")
                           .arg(lineNum)
                           .arg(event->pos().x())
                           .arg(event->pos().y()));
@@ -341,8 +341,8 @@ void SourceCodeView::lineNumberAreaMousePressEvent(QMouseEvent* event) {
             }
             return;
         }
-        glLogWarn("ui", QStringLiteral("Clicked in lightbulb lane on line without a lightbulb"),
-                  QStringLiteral("line=%1 x=%2").arg(lineNum).arg(event->pos().x()));
+        glLogTrace("ui", QStringLiteral("Clicked in lightbulb lane on line without a lightbulb"),
+                   QStringLiteral("line=%1 x=%2").arg(lineNum).arg(event->pos().x()));
         toggleBreakpoint(lineNum);
     } else if (m_executionLine > 0 && lineNum == m_executionLine) {
         m_pcDragCandidate = true; m_draggingExecutionPc = false; m_pcDragPressPos = event->pos(); m_dragTargetLine = m_executionLine;

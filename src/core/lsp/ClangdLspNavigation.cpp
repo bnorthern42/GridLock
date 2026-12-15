@@ -263,7 +263,7 @@ void ClangdLspClient::applyFallbackCompileDbOverride(const QString& normPath,
     QJsonObject dbChanges;
     dbChanges.insert(normPath, entry);
 
-    glLogWarn("lsp", QStringLiteral("Applying clangd compilationDatabaseChanges fallback for unindexed MPI/OpenMP file"),
+    glLogInfo("lsp", QStringLiteral("Applying clangd compilationDatabaseChanges fallback for unindexed MPI/OpenMP file"),
               normPath);
     sendJsonRpc(QJsonObject{
         {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},

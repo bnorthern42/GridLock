@@ -57,6 +57,7 @@
 #include "core/plugins/PluginVerifier.hpp"
 #include "core/lsp/ClangdLspClient.hpp"
 #include "core/utils/CliParser.hpp"
+#include "core/utils/GridlockLog.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
 #include "ui/dialogs/project/UiShowcaseDialog.hpp"
 #include "ui/dialogs/tutorial/TutorialDialog.hpp"
@@ -103,6 +104,7 @@ void gridlockMessageHandler(QtMsgType type, const QMessageLogContext& /*context*
 
   // Convert the UTF-16 QString into local 8-bit encoding for stderr stream output.
   const QByteArray localMsg = msg.toLocal8Bit();
+  std::clog.flush();
   switch (type) {
     case QtDebugMsg:
       fprintf(stderr, "[DEBUG] %s\n", localMsg.constData());
@@ -254,6 +256,24 @@ int main(int argc, char* argv[]) {
   QLoggingCategory::defaultCategory()->setEnabled(QtWarningMsg, true);
   QLoggingCategory::defaultCategory()->setEnabled(QtCriticalMsg, true);
   qInstallMessageHandler(gridlockMessageHandler);
+
+  if (!parser.logLevel().isEmpty()) {
+    if (const auto parsed = gridlock::core::log::parseLogLevel(parser.logLevel())) {
+      gridlock::core::log::setRuntimeLogLevelOverride(*parsed);
+    }
+  } else {
+    const QString envLevel = qEnvironmentVariable("GRIDLOCK_LOG_LEVEL").trimmed();
+    if (!envLevel.isEmpty()) {
+      if (const auto parsed = gridlock::core::log::parseLogLevel(envLevel)) {
+        gridlock::core::log::setRuntimeLogLevelOverride(*parsed);
+      } else {
+        fprintf(stderr, "gridlock: ignoring invalid GRIDLOCK_LOG_LEVEL='%s' (expected off, warn, info, trace)\n",
+                envLevel.toUtf8().constData());
+      }
+    } else {
+      (void)gridlock::core::log::setLogLevel(gridlock::core::ConfigManager::instance().terminalLogLevel());
+    }
+  }
 
   // Install async-signal-safe SIGTERM/SIGINT self-pipe before headless (--batch / --mcp-stdio) and GUI modes
   // so external shutdown always tears down child GDB/MPI sessions cleanly.

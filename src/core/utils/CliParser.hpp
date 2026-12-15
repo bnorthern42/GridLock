@@ -64,6 +64,8 @@ struct CliOptions {
   bool mcpStdio = false;
   /// @brief True when `--mcp-allow-write` explicitly opts into mutating MCP tools.
   bool mcpAllowWrite = false;
+  /// @brief Optional terminal log-level override (`--log-level <off|warn|info|trace>`).
+  QString logLevel;
   /// @brief Validation error detail populated when `CliParser::parse()` returns false.
   QString errorMessage;
 };
@@ -130,6 +132,8 @@ class CliParser {
   bool isMcpStdio() const;
   /// @brief Returns true when `--mcp-allow-write` was passed.
   bool isMcpAllowWrite() const;
+  /// @brief Returns the optional `--log-level` override (`"off"`, `"warn"`, `"info"`, `"trace"`), or empty if unset.
+  QString logLevel() const { return m_options.logLevel; }
   /// @brief Returns the last validation error message recorded by `parse()`.
   QString errorMessage() const { return m_options.errorMessage; }
 
@@ -187,6 +191,7 @@ class CliParser {
   QCommandLineOption m_outputOption;
   QCommandLineOption m_mcpStdioOption;
   QCommandLineOption m_mcpAllowWriteOption;
+  QCommandLineOption m_logLevelOption;
   CliOptions m_options;
 };
 

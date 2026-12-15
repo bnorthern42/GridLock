@@ -172,6 +172,19 @@ subdir('plugins/examples')
 # Include directories
 inc = include_directories('src', 'include')
 
+# Vendored Kitpp logging & systems utilities
+kitpp_lib = static_library('kitpp',
+  ['third_party/kitpp/src/kitpp.cpp'],
+  include_directories : include_directories('third_party/kitpp/include'),
+  override_options : ['warning_level=0'],
+  cpp_args : ['-w'],
+)
+
+kitpp_dep = declare_dependency(
+  link_with : kitpp_lib,
+  include_directories : include_directories('third_party/kitpp/include', is_system: true),
+)
+
 # Optional lightweight PMPI shared-memory queue/request sidecar (`libgridlock_pmpi.so`)
 c_compiler = meson.get_compiler('c')
 mpi_c_dep = dependency('mpi', language: 'c', required: false)
@@ -300,13 +313,13 @@ gridlock_core_lib = static_library('gridlock_core',
   core_src_files,
   core_moc_files,
   include_directories : inc,
-  dependencies : [gridlock_editor_core_dep] + qt6_app_deps + [tomlplusplus_dep] + capstone_deps + libdw_deps,
+  dependencies : [gridlock_editor_core_dep, kitpp_dep] + qt6_app_deps + [tomlplusplus_dep] + capstone_deps + libdw_deps,
 )
 
 gridlock_core_dep = declare_dependency(
   link_with : gridlock_core_lib,
   include_directories : inc,
-  dependencies : [gridlock_editor_core_dep] + qt6_app_deps + [tomlplusplus_dep] + capstone_deps + libdw_deps,
+  dependencies : [gridlock_editor_core_dep, kitpp_dep] + qt6_app_deps + [tomlplusplus_dep] + capstone_deps + libdw_deps,
 )
 
 # 2. HPC library: GDB/MI, LLDB-DAP, Slurm, /proc scanner, memory readers, deadlock, commands, variable model
@@ -531,13 +544,13 @@ gridlock_editor_ui_lib = static_library('gridlock_editor_ui',
   ],
   editor_ui_moc_files,
   include_directories : inc,
-  dependencies : [gridlock_editor_core_dep, qtawesome_dep] + qt6_app_deps,
+  dependencies : [gridlock_editor_core_dep, qtawesome_dep, kitpp_dep] + qt6_app_deps,
 )
 
 gridlock_editor_ui_dep = declare_dependency(
   link_with : gridlock_editor_ui_lib,
   include_directories : inc,
-  dependencies : [gridlock_editor_core_dep, qtawesome_dep] + qt6_app_deps,
+  dependencies : [gridlock_editor_core_dep, qtawesome_dep, kitpp_dep] + qt6_app_deps,
 )
 
 # 3c. Editor Services library: asynchronous TreeSitterService + lexical fallback (`src/services/editor/`)

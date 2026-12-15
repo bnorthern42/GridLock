@@ -6,6 +6,7 @@
 #include "PluginManager.hpp"
 
 #include "PluginManifestParser.hpp"
+#include "../../utils/ErrorLog.hpp"
 
 #ifdef __linux__
 #include <elf.h>
@@ -700,6 +701,8 @@ bool PluginManager::loadPluginInternal(const QString& libraryPath, PluginScope s
   m_activePlugins.push_back(ActivePluginHandle{
       numericId, pluginId, canonical, sha256Hex, scope, desc,
       std::move(bindingCtx), std::move(pluginApi), std::move(lib)});
+  glLogInfo("plugins", QStringLiteral("Loaded plugin"),
+            QStringLiteral("id=%1 path=%2").arg(pluginId, canonical));
   return true;
 }
 

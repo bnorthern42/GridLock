@@ -402,17 +402,22 @@ bool FortlsLspClient::ensureServerInitialized(const QString& rootDir) {
     if (self) self->onProcessReadyRead();
   });
   connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
-          [self](int, QProcess::ExitStatus) {
+          [self](int exitCode, QProcess::ExitStatus) {
             if (!self) return;
             self->m_handshakeSent = false;
             self->m_serverInitialized = false;
+            glLogInfo("lsp", QStringLiteral("fortls server process exited"),
+                      QStringLiteral("exitCode=%1 root=%2").arg(exitCode).arg(self->m_activeRootDir));
           });
   proc->start(exe, buildLaunchArguments(targetRoot));
   if (!proc->waitForStarted(1500)) {
+    glLogError("lsp", QStringLiteral("Failed to start fortls server"), exe);
     delete proc;
     return false;
   }
   m_process = proc;
+  glLogInfo("lsp", QStringLiteral("Started fortls server"),
+            QStringLiteral("bin=%1 root=%2").arg(exe, targetRoot));
 
   const int initId = m_nextRequestId++;
   m_initializeRequestId = initId;

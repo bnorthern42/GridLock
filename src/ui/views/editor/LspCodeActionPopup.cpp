@@ -141,10 +141,10 @@ LspCodeActionPopup::LspCodeActionPopup(QWidget* parent) : QFrame(parent) {
   });
   connect(m_listWidget, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
     if (!item || item->data(kIsHeaderRole).toBool()) {
-      glLogWarn("ui", QStringLiteral("Ignored code-action click on null or header row"));
+      glLogTrace("ui", QStringLiteral("Ignored code-action click on null or header row"));
       return;
     }
-    glLogWarn("ui", QStringLiteral("Code action item clicked"), item->text());
+    glLogTrace("ui", QStringLiteral("Code action item clicked"), item->text());
     m_listWidget->setCurrentItem(item);
     (void)triggerCurrent();
   });
@@ -259,7 +259,7 @@ void LspCodeActionPopup::setCategoryFilter(std::optional<core::LspCodeActionCate
 void LspCodeActionPopup::setActions(const QVector<core::LspCodeActionItem>& actions,
                                     std::optional<core::LspCodeActionCategory> initialFilter) {
   if (actions.isEmpty()) {
-    glLogWarn("ui", QStringLiteral("LspCodeActionPopup::setActions called with empty action list"));
+    glLogTrace("ui", QStringLiteral("LspCodeActionPopup::setActions called with empty action list"));
   }
   m_actions = actions;
   m_categoryFilter = initialFilter;
@@ -434,8 +434,8 @@ bool LspCodeActionPopup::triggerCurrent() {
   }
   // Copy the selected action by value and emit BEFORE hiding so no focus/deactivation handler can invalidate it.
   const core::LspCodeActionItem chosen = m_actions.at(idx);
-  glLogWarn("ui", QStringLiteral("Triggering selected code action"),
-            QStringLiteral("idx=%1 title=%2 command=%3 hasEdit=%4")
+  glLogTrace("ui", QStringLiteral("Triggering selected code action"),
+             QStringLiteral("idx=%1 title=%2 command=%3 hasEdit=%4")
                 .arg(idx)
                 .arg(chosen.title, chosen.commandId,
                      chosen.hasEdit ? QStringLiteral("1") : QStringLiteral("0")));
@@ -446,7 +446,7 @@ bool LspCodeActionPopup::triggerCurrent() {
 
 void LspCodeActionPopup::popupAt(const QPoint& globalAnchor) {
   if (m_actions.isEmpty()) {
-    glLogWarn("ui", QStringLiteral("popupAt skipped: m_actions is empty"));
+    glLogTrace("ui", QStringLiteral("popupAt skipped: m_actions is empty"));
     return;
   }
   QScreen* screen = QGuiApplication::screenAt(globalAnchor);
@@ -545,10 +545,10 @@ bool LspCodeActionPopup::eventFilter(QObject* watched, QEvent* event) {
           } else if (key == Qt::Key_Up) {
             selectPrevious();
           } else if (key == Qt::Key_Return || key == Qt::Key_Enter) {
-            glLogWarn("ui", QStringLiteral("Triggering code action via Enter key"));
+            glLogTrace("ui", QStringLiteral("Triggering code action via Enter key"));
             (void)triggerCurrent();
           } else if (key == Qt::Key_Escape) {
-            glLogWarn("ui", QStringLiteral("Dismissing code-action popup via Escape key"));
+            glLogTrace("ui", QStringLiteral("Dismissing code-action popup via Escape key"));
             hide();
           }
           ke->accept();
@@ -564,16 +564,16 @@ bool LspCodeActionPopup::eventFilter(QObject* watched, QEvent* event) {
           (watchedWidget != nullptr && (watchedWidget == this || isAncestorOf(watchedWidget))) ||
           (windowHandle() != nullptr && watchedWindow == windowHandle());
       if (!insidePopup) {
-        glLogWarn("ui", QStringLiteral("Dismissing code-action popup on outside mouse press"),
-                  watched ? QString::fromLatin1(watched->metaObject()->className())
-                          : QStringLiteral("null"));
+        glLogTrace("ui", QStringLiteral("Dismissing code-action popup on outside mouse press"),
+                   watched ? QString::fromLatin1(watched->metaObject()->className())
+                           : QStringLiteral("null"));
         // Dismiss without consuming the event so sibling gutter lightbulbs receive the click directly.
         hide();
       }
       return false;
     }
     if (event->type() == QEvent::ApplicationDeactivate) {
-      glLogWarn("ui", QStringLiteral("Dismissing code-action popup on ApplicationDeactivate"));
+      glLogTrace("ui", QStringLiteral("Dismissing code-action popup on ApplicationDeactivate"));
       hide();
       return false;
     }

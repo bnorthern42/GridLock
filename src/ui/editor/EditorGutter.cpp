@@ -584,8 +584,8 @@ void EditorGutter::mousePressEvent(QMouseEvent* event) {
           event->accept();
           return;
         }
-        glLogWarn("ui", QStringLiteral("EditorGutter lightbulb lane click found no bulb at line"),
-                  QStringLiteral("line=%1").arg(static_cast<qulonglong>(line) + 1));
+        glLogTrace("ui", QStringLiteral("EditorGutter lightbulb lane click found no bulb at line"),
+                   QStringLiteral("line=%1").arg(static_cast<qulonglong>(line) + 1));
       }
       if (event->position().x() <= static_cast<qreal>(kBreakpointLaneWidthPx + 2)) {
         (void)toggle_breakpoint(line);
