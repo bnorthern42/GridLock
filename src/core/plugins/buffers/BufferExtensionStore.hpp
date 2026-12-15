@@ -60,6 +60,19 @@ struct ExtmarkRecord {
   std::vector<core::editor::VirtualLine> virtLines;
 };
 
+/// @brief Plugin-contributed inline inlay hint pill stored per buffer and tagged by owning plugin.
+struct PluginInlayHintRecord {
+  uint64_t hintId = 0u;
+  uint32_t ownerPluginId = 0u;
+  uint32_t kind = GRIDLOCK_INLAY_HINT_TYPE;
+  uint64_t lineOneBased = 1u;
+  uint64_t columnZeroBased = 0u;
+  QString label;
+  QString tooltip;
+  bool paddingLeft = false;
+  bool paddingRight = false;
+};
+
 /// @brief Binds `gridlock_buf_api_t` (`gl.buf` and `gl.marks`) directly to live `SourceCodeView` `BufferEngine` instances or headless scratch engines using native UTF-8 byte offsets and `AnchorStore` tracking.
 /// @par Thread Marshaling & Feedback Guard
 /// Calls originating off the store's owning Qt thread on buffers bound to a live `BufferEngine` are
@@ -251,6 +264,9 @@ class BufferExtensionStore : public QObject, public IPluginSubsystem {
   /// @param anchorId Anchor handle to release.
   void removeBufferAnchor(uint64_t bufId, core::editor::AnchorId anchorId);
 
+  /// @brief Returns all plugin-contributed inlay hints currently attached to `bufId`.
+  [[nodiscard]] QVector<PluginInlayHintRecord> inlayHintsForBuffer(uint64_t bufId) const;
+
  signals:
   /// @brief Emitted when a plugin opens a new virtual buffer tab.
   void virtualBufferOpened(uint64_t bufferId,
@@ -272,6 +288,16 @@ class BufferExtensionStore : public QObject, public IPluginSubsystem {
                                 uint32_t endCol);
   /// @brief Emitted whenever extmarks or virtual lines change on `bufferId`.
   void bufferExtmarksChanged(uint64_t bufferId);
+  /// @brief Emitted whenever plugin inlay hints change on `bufferId`.
+  void bufferInlayHintsChanged(uint64_t bufferId);
+  /// @brief Emitted when a plugin requests folding or unfolding a 1-based line range.
+  void foldStateRequested(uint64_t bufferId, uint64_t startLine, uint64_t endLine, bool folded);
+  /// @brief Emitted when a plugin requests toggling the enclosing fold at a 1-based line.
+  void foldToggleRequested(uint64_t bufferId, uint64_t lineOneBased);
+  /// @brief Emitted when a plugin requests inserting/expanding a snippet template.
+  void snippetInsertRequested(uint64_t bufferId, uint64_t lineOneBased, uint64_t colZeroBased, const QString& snippet);
+  /// @brief Emitted when a plugin requests formatting a 1-based line range (`0, 0` = whole buffer).
+  void formatBufferRequested(uint64_t bufferId, uint64_t startLine, uint64_t endLine);
   /// @brief Emitted immediately before `bufferId` switches its bound `BufferEngine`.
   void bufferEngineAboutToRebind(uint64_t bufferId);
   /// @brief Emitted after `bufferId` binds or unbinds its `BufferEngine`.
@@ -295,6 +321,7 @@ class BufferExtensionStore : public QObject, public IPluginSubsystem {
     std::unique_ptr<core::editor::BufferEngine> ownedEngine;
     core::editor::BufferEngine* boundEngine = nullptr;
     std::vector<ExtmarkRecord> extmarks;
+    QVector<PluginInlayHintRecord> inlayHints;
 
     [[nodiscard]] core::editor::BufferEngine& engine() noexcept {
       return (boundEngine != nullptr) ? *boundEngine : *ownedEngine;
@@ -419,6 +446,29 @@ class BufferExtensionStore : public QObject, public IPluginSubsystem {
                                                             char* outJsonUtf8,
                                                             size_t cap,
                                                             size_t* outLen) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbSetFoldState(void* hostCtx,
+                                                     uint64_t bufId,
+                                                     uint64_t startLine,
+                                                     uint64_t endLine,
+                                                     bool folded) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbToggleFoldAt(void* hostCtx,
+                                                     uint64_t bufId,
+                                                     uint64_t line) noexcept;
+  static uint64_t GRIDLOCK_CALL cbAddInlayHint(void* hostCtx,
+                                               uint64_t bufId,
+                                               const gridlock_inlay_hint_desc_t* desc) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbClearInlayHints(void* hostCtx,
+                                                        uint64_t bufId,
+                                                        uint64_t hintIdOrZero) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbInsertSnippet(void* hostCtx,
+                                                      uint64_t bufId,
+                                                      uint64_t line,
+                                                      uint64_t col,
+                                                      const char* snippetUtf8) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbFormatBuffer(void* hostCtx,
+                                                     uint64_t bufId,
+                                                     uint64_t startLine,
+                                                     uint64_t endLine) noexcept;
 
   static QString normalizeUriOrPath(const QString& raw);
 
@@ -479,6 +529,7 @@ class BufferExtensionStore : public QObject, public IPluginSubsystem {
   mutable std::recursive_mutex m_mutex;
   std::atomic<uint64_t> m_applyingPluginBufId{GRIDLOCK_INVALID_BUF_ID};
   uint64_t m_nextBufferId = 1u;
+  uint64_t m_nextInlayHintId = 1u;
   uint32_t m_nextNamespaceId = 1u;
   uint32_t m_nextExtmarkId = 1u;
   uint64_t m_activeBufferId = GRIDLOCK_INVALID_BUF_ID;

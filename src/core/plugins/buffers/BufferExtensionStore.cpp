@@ -7,6 +7,7 @@
 
 #include "../PluginHostBridge.hpp"
 #include "../core_api/CoreApiSubSystem.hpp"
+#include "../../editor/SnippetEngine.hpp"
 
 #include <algorithm>
 
@@ -56,6 +57,12 @@ BufferExtensionStore::BufferExtensionStore(QObject* parent) : QObject(parent) {
   m_vtable.clear_namespace = &BufferExtensionStore::cbClearNamespace;
   m_vtable.set_extmark_virt_lines = &BufferExtensionStore::cbSetExtmarkVirtLines;
   m_vtable.get_extmark_virt_lines = &BufferExtensionStore::cbGetExtmarkVirtLines;
+  m_vtable.set_fold_state = &BufferExtensionStore::cbSetFoldState;
+  m_vtable.toggle_fold_at = &BufferExtensionStore::cbToggleFoldAt;
+  m_vtable.add_inlay_hint = &BufferExtensionStore::cbAddInlayHint;
+  m_vtable.clear_inlay_hints = &BufferExtensionStore::cbClearInlayHints;
+  m_vtable.insert_snippet = &BufferExtensionStore::cbInsertSnippet;
+  m_vtable.format_buffer = &BufferExtensionStore::cbFormatBuffer;
 }
 
 QString BufferExtensionStore::normalizeUriOrPath(const QString& raw) {
@@ -70,6 +77,7 @@ void BufferExtensionStore::onPluginUnloading(uint32_t numericPluginId, const QSt
   if (numericPluginId == 0u) return;
   QVector<std::pair<uint64_t, QString>> closedVirtual;
   QVector<uint64_t> extmarkTouched;
+  QVector<uint64_t> inlayTouched;
   {
     std::lock_guard<std::recursive_mutex> lock(m_mutex);
     for (auto it = m_buffers.begin(); it != m_buffers.end();) {
@@ -82,12 +90,18 @@ void BufferExtensionStore::onPluginUnloading(uint32_t numericPluginId, const QSt
         const size_t before = it->second.extmarks.size();
         purgeEntryPluginExtmarks(it->second, numericPluginId);
         if (it->second.extmarks.size() != before) extmarkTouched.append(it->first);
+        const qsizetype beforeHints = it->second.inlayHints.size();
+        it->second.inlayHints.removeIf([&](const PluginInlayHintRecord& h) {
+          return h.ownerPluginId == numericPluginId;
+        });
+        if (it->second.inlayHints.size() != beforeHints) inlayTouched.append(it->first);
         ++it;
       }
     }
   }
   for (const auto& [id, uri] : closedVirtual) emit bufferClosed(id, uri);
   for (uint64_t id : extmarkTouched) emit bufferExtmarksChanged(id);
+  for (uint64_t id : inlayTouched) emit bufferInlayHintsChanged(id);
 }
 
 void BufferExtensionStore::clearAll() {

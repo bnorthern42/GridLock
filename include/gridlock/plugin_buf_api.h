@@ -40,6 +40,38 @@ enum gridlock_virt_text_pos_e {
   GRIDLOCK_VIRT_TEXT_OVERLAY = 1
 };
 
+/// @brief Semantic kind for plugin-contributed inlay hints (`1 = Type`, `2 = Parameter`).
+enum gridlock_inlay_hint_kind_e {
+  /// @brief Inferred type annotation pill (for example `: double`).
+  GRIDLOCK_INLAY_HINT_TYPE = 1,
+  /// @brief Call-site parameter name pill (for example `comm:`).
+  GRIDLOCK_INLAY_HINT_PARAMETER = 2
+};
+
+/// @brief Descriptor for attaching a plugin-contributed inlay hint pill via `add_inlay_hint`.
+///
+/// Uses strictly 1-based `line_one_based` and 0-based `column_zero_based` buffer coordinates.
+typedef struct gridlock_inlay_hint_desc_s {
+  /// @brief Caller-filled `sizeof(gridlock_inlay_hint_desc_t)`.
+  uint32_t struct_size;
+  /// @brief Hint kind (@ref gridlock_inlay_hint_kind_e: `1 = Type`, `2 = Parameter`).
+  uint32_t kind;
+  /// @brief 1-based anchor line number inside the target buffer.
+  uint64_t line_one_based;
+  /// @brief 0-based UTF-8 column offset within `line_one_based`.
+  uint64_t column_zero_based;
+  /// @brief Displayed pill text (UTF-8, required).
+  const char* label_utf8;
+  /// @brief Optional hover tooltip text (UTF-8, `NULL` to omit).
+  const char* tooltip_utf8;
+  /// @brief Non-zero to add leading visual space before the pill.
+  uint8_t padding_left;
+  /// @brief Non-zero to add trailing visual space after the pill.
+  uint8_t padding_right;
+  /// @brief Explicit tail alignment padding (`0`).
+  uint8_t _pad[6];
+} gridlock_inlay_hint_desc_t;
+
 /// @brief Descriptor for creating or updating a buffer extmark via `set_extmark`.
 ///
 /// @par Coordinate & Highlight Semantics
@@ -194,6 +226,35 @@ typedef struct gridlock_buf_api_s {
                                                          char* out_json_utf8,
                                                          size_t cap,
                                                          size_t* out_len);
+  /// @brief Sets the folded/expanded state of a 1-based `[start_line, end_line]` range in `buf_id`.
+  GridLockStatus (GRIDLOCK_CALL *set_fold_state)(void* host_ctx,
+                                                 uint64_t buf_id,
+                                                 uint64_t start_line,
+                                                 uint64_t end_line,
+                                                 bool folded);
+  /// @brief Toggles the enclosing fold block at 1-based `line` in `buf_id`.
+  GridLockStatus (GRIDLOCK_CALL *toggle_fold_at)(void* host_ctx,
+                                                 uint64_t buf_id,
+                                                 uint64_t line);
+  /// @brief Attaches a plugin-owned inlay hint pill to `buf_id` and returns its non-zero hint ID (`0` on error).
+  uint64_t (GRIDLOCK_CALL *add_inlay_hint)(void* host_ctx,
+                                           uint64_t buf_id,
+                                           const gridlock_inlay_hint_desc_t* desc);
+  /// @brief Clears a single plugin-owned inlay hint (`hint_id > 0`) or all hints owned by this plugin (`0`).
+  GridLockStatus (GRIDLOCK_CALL *clear_inlay_hints)(void* host_ctx,
+                                                    uint64_t buf_id,
+                                                    uint64_t hint_id_or_zero_for_all);
+  /// @brief Expands a TextMate/LSP snippet template at 1-based `line`, 0-based `column` in `buf_id`.
+  GridLockStatus (GRIDLOCK_CALL *insert_snippet)(void* host_ctx,
+                                                 uint64_t buf_id,
+                                                 uint64_t line,
+                                                 uint64_t column,
+                                                 const char* snippet_utf8);
+  /// @brief Formats 1-based `[start_line, end_line]` (`0, 0` = whole buffer) asynchronously via host formatter.
+  GridLockStatus (GRIDLOCK_CALL *format_buffer)(void* host_ctx,
+                                                uint64_t buf_id,
+                                                uint64_t start_line,
+                                                uint64_t end_line);
   /// @brief Zero-initialized trailing reserved slots for ABI v2.x forward compatibility.
   void* _reserved[12];
 } gridlock_buf_api_t;

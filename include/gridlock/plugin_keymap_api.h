@@ -48,8 +48,8 @@ typedef GridLockStatus (GRIDLOCK_CALL *gridlock_command_fn_t)(
 typedef struct gridlock_command_desc_s {
   /// @brief Caller-filled `sizeof(gridlock_command_desc_t)`.
   uint32_t struct_size;
-  /// @brief Explicit alignment padding (`0`).
-  uint32_t _pad0;
+  /// @brief Optional Font Awesome 7 / QtAwesome glyph codepoint (`0` = default host icon).
+  uint32_t fa_icon_code;
   /// @brief Globally unique namespaced command ID such as `"myplugin.analyze"` (required).
   const char* command_id_utf8;
   /// @brief Human-readable title displayed in menus and the Command Palette (required).

@@ -8,6 +8,7 @@
 #include "gridlock/plugin_api.h"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -17,6 +18,7 @@
 #include <QImage>
 #include <QObject>
 #include <QPointF>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -91,6 +93,8 @@ struct DeclarativePanelInfo {
   GridLockPanelDockArea dockArea = GRIDLOCK_PANEL_DOCK_BOTTOM;
   /// @brief Associated `BufferExtensionStore` buffer ID for buffer-backed panels.
   uint64_t customBufferId = 0u;
+  /// @brief Optional Font Awesome 7 / QtAwesome glyph codepoint (`0` = default host icon).
+  uint32_t faIconCode = 0u;
 };
 
 /// @brief Geometry and content specification for a floating popup anchored to an editor buffer location.
@@ -137,6 +141,8 @@ struct DeclarativeStatusSegment {
   QString colorToken;
   /// @brief Display ordering priority.
   int32_t priority = 0;
+  /// @brief Optional Font Awesome 7 / QtAwesome glyph codepoint (`0` = no icon).
+  uint32_t faIconCode = 0u;
   /// @brief Optional click callback invoked when the segment is clicked.
   GridLockStatusItemCallback onClick = nullptr;
   /// @brief Opaque plugin-owned context pointer passed to `onClick`.
@@ -171,6 +177,12 @@ class DeclarativeUiRegistry : public QObject, public IPluginSubsystem {
 
   /// @brief Destroys every registered declarative UI object across all plugins.
   void clearAll() override;
+
+  /// @brief Installs host split-pane hooks (used by `MainWindow` / `EditorTabManager`).
+  void setSplitPaneHooks(std::function<uint64_t()> getActivePaneFn,
+                         std::function<uint64_t(int32_t, const QString&)> splitPaneFn,
+                         std::function<GridLockStatus(uint64_t)> focusPaneFn,
+                         std::function<GridLockStatus(uint64_t)> closePaneFn);
 
   /// @brief Returns the `PluginPanelModel` backing `panelId`, or null if absent.
   /// @param panelId Declarative panel identifier.
@@ -367,12 +379,25 @@ class DeclarativeUiRegistry : public QObject, public IPluginSubsystem {
                                                             gridlock_panel_id_t panelId,
                                                             gridlock_canvas_key_cb cb,
                                                             void* userData) noexcept;
+  static uint64_t GRIDLOCK_CALL cbGetActivePaneId(void* hostCtx) noexcept;
+  static uint64_t GRIDLOCK_CALL cbSplitPane(void* hostCtx,
+                                            int32_t orientation,
+                                            const char* filePathUtf8) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbFocusPane(void* hostCtx, uint64_t paneId) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbClosePane(void* hostCtx, uint64_t paneId) noexcept;
 
   gridlock_ui_api_t m_vtable = {};
   mutable std::mutex m_mutex;
   uint64_t m_nextPanelId = 1u;
   uint64_t m_nextPopupId = 1u;
   uint64_t m_nextPromptId = 1u;
+  uint64_t m_headlessActivePaneId = 1u;
+  uint64_t m_nextHeadlessPaneId = 2u;
+  QSet<uint64_t> m_headlessPaneIds{1u};
+  std::function<uint64_t()> m_getActivePaneFn;
+  std::function<uint64_t(int32_t, const QString&)> m_splitPaneFn;
+  std::function<GridLockStatus(uint64_t)> m_focusPaneFn;
+  std::function<GridLockStatus(uint64_t)> m_closePaneFn;
   std::unordered_map<uint64_t, ManagedPanel> m_panels;
   QHash<QString, uint64_t> m_panelKeyToId;
   std::unordered_map<uint64_t, DeclarativePopupSpec> m_popups;

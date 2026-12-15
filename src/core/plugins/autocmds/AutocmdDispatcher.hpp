@@ -160,6 +160,11 @@ class AutocmdDispatcher : public QObject, public IPluginSubsystem {
                                 uint32_t lineOneBased,
                                 const QString& primitive);
 
+  /// @brief Dispatches `GRIDLOCK_EVENT_PANE_FOCUS_CHANGED` when keyboard focus switches split panes.
+  void dispatchPaneFocusChanged(uint64_t paneId,
+                                uint64_t bufferId = 0u,
+                                const QString& fileOrUri = QString());
+
  private:
   static GridLockStatus GRIDLOCK_CALL cbSubscribe(void* hostCtx,
                                                   const gridlock_autocmd_desc_t* desc,
@@ -183,7 +188,8 @@ class AutocmdDispatcher : public QObject, public IPluginSubsystem {
                                HookVetoPolicy vetoPolicy,
                                int32_t rankId = -1,
                                int32_t rankCount = 0,
-                               const QString& reason = QString());
+                               const QString& reason = QString(),
+                               uint64_t paneId = 0u);
 
   gridlock_autocmd_api_t m_vtable = {};
   mutable std::mutex m_mutex;

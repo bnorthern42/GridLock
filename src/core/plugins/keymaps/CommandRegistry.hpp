@@ -30,6 +30,8 @@ struct RegisteredPluginCommand {
   QString title;
   /// @brief Optional one-line description shown in palette results.
   QString description;
+  /// @brief Optional Font Awesome 7 / QtAwesome glyph codepoint (`0` = default host icon).
+  uint32_t faIconCode = 0u;
   /// @brief When true, omitted from user-facing menus and palette listings while remaining invokable by keymaps or scripts.
   bool hiddenFromMenu = false;
   /// @brief C99 callback executed when the command is invoked.

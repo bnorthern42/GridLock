@@ -44,8 +44,10 @@ enum gridlock_autocmd_event_kind_e {
   GRIDLOCK_AUTOCMD_BREAKPOINT_HIT = 10,
   /// @brief Fired when a rank enters `MPI_Finalize` synchronization.
   GRIDLOCK_AUTOCMD_FINALIZE_DETECTED = 11,
+  /// @brief Fired when keyboard focus moves between editor split panes (`pane_id` populated).
+  GRIDLOCK_EVENT_PANE_FOCUS_CHANGED = 12,
   /// @brief Sentinel count of valid @ref gridlock_autocmd_event_kind_e enumerators.
-  GRIDLOCK_AUTOCMD_EVENT_COUNT = 12
+  GRIDLOCK_AUTOCMD_EVENT_COUNT = 13
 };
 
 /// @brief Event payload passed to @ref gridlock_autocmd_fn_t callbacks on the GUI thread.
@@ -84,8 +86,10 @@ typedef struct gridlock_autocmd_event_s {
   int32_t rank_count;
   /// @brief True when the active theme is dark for @ref GRIDLOCK_AUTOCMD_THEME_CHANGED.
   bool is_dark_theme;
-  /// @brief Explicit tail alignment padding (`0`).
+  /// @brief Explicit alignment padding (`0`) before `pane_id`.
   uint8_t _pad[3];
+  /// @brief Focused editor split pane ID for @ref GRIDLOCK_EVENT_PANE_FOCUS_CHANGED (`0` if not applicable).
+  uint64_t pane_id;
 } gridlock_autocmd_event_t;
 
 /// @brief Callback signature invoked synchronously in ascending priority order during dispatch.

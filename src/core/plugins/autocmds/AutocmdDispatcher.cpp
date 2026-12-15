@@ -130,7 +130,8 @@ bool AutocmdDispatcher::executeHooksOnGuiThread(int32_t eventKind,
                                                 HookVetoPolicy vetoPolicy,
                                                 int32_t rankId,
                                                 int32_t rankCount,
-                                                const QString& reason) {
+                                                const QString& reason,
+                                                uint64_t paneId) {
   if (eventKind < 0 || eventKind >= GRIDLOCK_AUTOCMD_EVENT_COUNT) return false;
 
   std::vector<AutocmdHook> snapshot;
@@ -167,6 +168,7 @@ bool AutocmdDispatcher::executeHooksOnGuiThread(int32_t eventKind,
     ev.rank_count = rankCount;
     ev.reason_utf8 = reasonUtf8.isEmpty() ? nullptr : reasonUtf8.constData();
     ev.veto = (vetoPolicy == HookVetoPolicy::AllowVeto) ? &vetoed : nullptr;
+    ev.pane_id = paneId;
 
     try {
       (void)hook.callback(hook.pluginCtx, &ev);
@@ -400,6 +402,29 @@ GridLockStatus GRIDLOCK_CALL AutocmdDispatcher::cbClearGroup(void* hostCtx, cons
   } catch (...) {
     return GRIDLOCK_ERR_UNSUPPORTED;
   }
+}
+
+void AutocmdDispatcher::dispatchPaneFocusChanged(uint64_t paneId,
+                                                 uint64_t bufferId,
+                                                 const QString& fileOrUri) {
+  if (QCoreApplication::instance() != nullptr && QThread::currentThread() != thread()) {
+    QPointer<AutocmdDispatcher> self(this);
+    QMetaObject::invokeMethod(
+        this,
+        [self, paneId, bufferId, fileOrUri]() {
+          if (self) {
+            (void)self->executeHooksOnGuiThread(GRIDLOCK_EVENT_PANE_FOCUS_CHANGED, bufferId,
+                                                fileOrUri, 0u, 0u, 0, 0, 0, QString(),
+                                                ThemePolarity::Light, HookVetoPolicy::NonVetoable,
+                                                -1, 0, QString(), paneId);
+          }
+        },
+        Qt::QueuedConnection);
+    return;
+  }
+  (void)executeHooksOnGuiThread(GRIDLOCK_EVENT_PANE_FOCUS_CHANGED, bufferId, fileOrUri, 0u, 0u, 0,
+                                0, 0, QString(), ThemePolarity::Light, HookVetoPolicy::NonVetoable,
+                                -1, 0, QString(), paneId);
 }
 
 }  // namespace gridlock::core::plugins
