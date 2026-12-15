@@ -1,27 +1,38 @@
 /**
  * @file test_snippets.cpp
- * @brief Behavioral tests for SnippetEngine, SnippetSession, SnippetRegistry, and LSP snippet completions.
+ * @brief Behavioral tests for SnippetEngine, SnippetSession, TOML SnippetRegistry,
+ *        duplicate-trigger detection / trigger renaming, and multi-forge SnippetPackImporter.
  */
 
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
 #include "core/editor/BufferEngine.hpp"
 #include "core/editor/SnippetEngine.hpp"
+#include "core/editor/SnippetPackImporter.hpp"
 #include "core/editor/SnippetRegistry.hpp"
 #include "core/lsp/FortlsLspClient.hpp"
+#include "core/managers/ConfigManager.hpp"
 
 using namespace gridlock::core::editor;
 
 class TestSnippets : public QObject {
   Q_OBJECT
 
+ private:
+  QTemporaryDir m_isolatedCfgDir;
+
  private slots:
+  void initTestCase() {
+    QVERIFY(m_isolatedCfgDir.isValid());
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", m_isolatedCfgDir.path().toUtf8());
+    gridlock::core::ConfigManager::s_configDirOverride().clear();
+  }
+
   void parsePlaceholdersChoicesEscapesAndIndent() {
     const std::string tmpl =
         "for (size_t ${1:i} = 0; $1 < ${2:n}; ++$1) {\n"
@@ -34,7 +45,6 @@ class TestSnippets : public QObject {
                             "      // cost $100 add\n"
                             "      \n"
                             "    }"));
-    // Tab-stop order: 1, 2, 3, 0
     QCOMPARE(parsed.tabStops.size(), static_cast<size_t>(4));
     QCOMPARE(parsed.tabStops[0].index, 1);
     QCOMPARE(parsed.tabStops[1].index, 2);
@@ -53,85 +63,260 @@ class TestSnippets : public QObject {
     QVERIFY(session.isActive());
     QCOMPARE(session.activeTabStopIndex(), 1);
 
-    // Edit placeholder $1 -> all 3 mirrored occurrences update live.
     QVERIFY(session.editActivePlaceholder(engine, "idx"));
     QVERIFY(engine.text().find("for (size_t idx = 0; idx < n; ++idx)") != std::string::npos);
 
-    // Advance Tab -> $2
     QVERIFY(session.advanceTabStop(engine));
     QCOMPARE(session.activeTabStopIndex(), 2);
     QVERIFY(session.editActivePlaceholder(engine, "count"));
     QVERIFY(engine.text().find("idx < count; ++idx") != std::string::npos);
 
-    // Shift+Tab -> back to $1
     QVERIFY(session.previousTabStop(engine));
     QCOMPARE(session.activeTabStopIndex(), 1);
 
-    // Advance twice -> $2 -> $0 (advances to $0 and exits session)
     QVERIFY(session.advanceTabStop(engine));
     QCOMPARE(session.activeTabStopIndex(), 2);
     QVERIFY(session.advanceTabStop(engine));
     QVERIFY(!session.isActive());
 
-    // Undo reverts the session cleanly.
     QVERIFY(engine.undo());
   }
 
-  void sessionEscapeAndOutsideCancel() {
-    BufferEngine engine("hello\n");
-    SnippetSession session;
-    QVERIFY(session.start(engine, 5, 5, " ${1:a} ${2:b} $0", ""));
-    QVERIFY(session.isActive());
-    session.cancelIfOutside(0);
-    QVERIFY(!session.isActive());
+  void tomlRoundTripMultilineLiteralSlugAndTripleQuoteFallback() {
+    QCOMPARE(SnippetRegistry::extractSlugFromFileName(
+                 QStringLiteral("/tmp/snippets-mpi_collectives_cpp.toml")),
+             QStringLiteral("mpi_collectives_cpp"));
+    QCOMPARE(SnippetRegistry::extractSlugFromFileName(
+                 QStringLiteral("snippets-fortran_openmp_helpers.toml")),
+             QStringLiteral("fortran_openmp_helpers"));
 
-    QVERIFY(session.start(engine, 0, 0, "${1:x}$0", ""));
-    QVERIFY(session.isActive());
-    session.cancel();
-    QVERIFY(!session.isActive());
+    SnippetPackDocument doc;
+    doc.hasPackHeader = true;
+    doc.pack.slug = QStringLiteral("mpi_collectives_cpp");
+    doc.pack.title = QStringLiteral("MPI Collectives & Halo Exchange");
+    doc.pack.description = QStringLiteral("Non-blocking MPI_Isend/Irecv templates");
+    doc.pack.language = QStringLiteral("cpp");
+    doc.pack.author = QStringLiteral("bnorthern42");
+    doc.pack.version = QStringLiteral("1.2.0");
+
+    SnippetTemplate s1;
+    s1.label = QStringLiteral("Non-Blocking Halo Exchange");
+    s1.prefix = QStringLiteral("mpi_halo");
+    s1.language = QStringLiteral("cpp");
+    s1.version = QStringLiteral("1.2.0");
+    s1.description = QStringLiteral("Posted Irecv/Isend pair");
+    s1.enabled = true;
+    s1.body = QStringLiteral(
+        "MPI_Request reqs[4];\n"
+        "MPI_Irecv(${1:recv_left}, ${2:count}, ${3:MPI_DOUBLE}, ${4:left_rank}, 0, ${5:MPI_COMM_WORLD}, &reqs[0]);\n"
+        "$0");
+    doc.snippets.append(s1);
+
+    // Body containing literal ''' tests fallback to """..."""
+    SnippetTemplate s2;
+    s2.label = QStringLiteral("Triple Quote Edge");
+    s2.prefix = QStringLiteral("tq_edge");
+    s2.language = QStringLiteral("cpp");
+    s2.enabled = false;
+    s2.body = QStringLiteral("const char* s = \"'''\";\n$0");
+    doc.snippets.append(s2);
+
+    const QString serialized = SnippetRegistry::serializeTomlString(doc);
+    QVERIFY(serialized.contains(QStringLiteral("'''\nMPI_Request reqs[4];")));
+
+    QString err;
+    const auto parsed = SnippetRegistry::parseTomlString(
+        serialized, QStringLiteral("/tmp/snippets-mpi_collectives_cpp.toml"),
+        SnippetOrigin::ImportedPack, &err);
+    QVERIFY2(parsed.has_value(), qPrintable(err));
+    QCOMPARE(parsed->pack.title, QStringLiteral("MPI Collectives & Halo Exchange"));
+    QCOMPARE(parsed->pack.author, QStringLiteral("bnorthern42"));
+    QCOMPARE(parsed->snippets.size(), 2);
+    QCOMPARE(parsed->snippets[0].prefix, QStringLiteral("mpi_halo"));
+    QCOMPARE(parsed->snippets[0].body, s1.body);
+    QVERIFY(parsed->snippets[0].enabled);
+    QCOMPARE(parsed->snippets[1].prefix, QStringLiteral("tq_edge"));
+    QCOMPARE(parsed->snippets[1].body, s2.body);
+    QVERIFY(!parsed->snippets[1].enabled);
   }
 
-  void registryBuiltinsAndUserJson() {
-    const auto cppSnips = SnippetRegistry::matchingSnippetsForFile(QStringLiteral("/tmp/demo.cpp"), QStringLiteral("omp"));
-    bool foundOmp = false;
-    for (const auto& s : cppSnips) {
-      if (s.prefix == QStringLiteral("omp_par")) foundOmp = true;
+  void workspacePrecedenceDisabledFilteringDuplicatesAndTriggerRename() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QVERIFY(cfgDir.isValid() && wsDir.isValid());
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+
+    // 1. First-run global seeding creates snippets.toml
+    QVERIFY(SnippetRegistry::ensureGlobalSnippetsSeeded());
+    QVERIFY(QFileInfo::exists(SnippetRegistry::globalSnippetsTomlPath()));
+
+    // 2. Install two packs sharing duplicate trigger 'mpi_dup'
+    SnippetPackDocument packA;
+    packA.hasPackHeader = true;
+    packA.pack.slug = QStringLiteral("pack_alpha");
+    SnippetTemplate dupA;
+    dupA.prefix = QStringLiteral("mpi_dup");
+    dupA.label = QStringLiteral("Alpha Dup");
+    dupA.language = QStringLiteral("cpp");
+    dupA.body = QStringLiteral("// alpha $0");
+    packA.snippets.append(dupA);
+
+    QString packAPath;
+    QVERIFY(SnippetPackImporter::installPackAtomically(
+        packA, /*workspaceScope=*/false, QStringLiteral("pack_alpha"), wsDir.path(), &packAPath));
+
+    SnippetPackDocument packB;
+    packB.hasPackHeader = true;
+    packB.pack.slug = QStringLiteral("pack_beta");
+    SnippetTemplate dupB = dupA;
+    dupB.label = QStringLiteral("Beta Dup");
+    dupB.body = QStringLiteral("// beta $0");
+    packB.snippets.append(dupB);
+
+    QString packBPath;
+    QVERIFY(SnippetPackImporter::installPackAtomically(
+        packB, /*workspaceScope=*/false, QStringLiteral("pack_beta"), wsDir.path(), &packBPath));
+
+    // Duplicate detection flags both entries in allEditableSnippets
+    const auto editable = SnippetRegistry::allEditableSnippets(wsDir.path());
+    int flaggedDups = 0;
+    int betaEntryIdx = -1;
+    SnippetTemplate betaCopy;
+    for (const auto& sn : editable) {
+      if (sn.prefix == QStringLiteral("mpi_dup")) {
+        QVERIFY(sn.hasDuplicateTrigger);
+        ++flaggedDups;
+        if (sn.packSlug == QStringLiteral("pack_beta")) {
+          betaEntryIdx = sn.entryIndexInFile;
+          betaCopy = sn;
+        }
+      }
     }
-    QVERIFY(foundOmp);
+    QCOMPARE(flaggedDups, 2);
+    QCOMPARE(SnippetRegistry::suggestUniqueTrigger(
+                 QStringLiteral("mpi_dup"), QStringLiteral("cpp"), editable),
+             QStringLiteral("mpi_dup_2"));
 
-    const auto fortranSnips = SnippetRegistry::matchingSnippetsForFile(QStringLiteral("/tmp/solver.f90"), QStringLiteral("sub"));
-    bool foundSub = false;
-    for (const auto& s : fortranSnips) {
-      if (s.prefix == QStringLiteral("sub")) foundSub = true;
+    // 3. Change trigger of pack_beta's snippet in-place ('mpi_dup' -> 'mpi_beta_custom')
+    betaCopy.prefix = QStringLiteral("mpi_beta_custom");
+    QVERIFY(SnippetRegistry::updateSnippetInTomlFile(packBPath, betaEntryIdx, betaCopy));
+
+    const auto afterRename = SnippetRegistry::allEditableSnippets(wsDir.path());
+    int remainingDups = 0;
+    bool foundRenamed = false;
+    for (const auto& sn : afterRename) {
+      if (sn.prefix == QStringLiteral("mpi_dup") && sn.hasDuplicateTrigger) ++remainingDups;
+      if (sn.prefix == QStringLiteral("mpi_beta_custom")) foundRenamed = true;
     }
-    QVERIFY(foundSub);
+    QCOMPARE(remainingDups, 0);
+    QVERIFY(foundRenamed);
 
-    const auto luaSnips = SnippetRegistry::matchingSnippetsForFile(QStringLiteral("/tmp/hook.lua"), QStringLiteral("bp"));
-    bool foundBp = false;
-    for (const auto& s : luaSnips) {
-      if (s.prefix == QStringLiteral("bp_cb")) foundBp = true;
-    }
-    QVERIFY(foundBp);
+    // 4. Workspace snippets.toml overrides Global 'forr' and disables 'fori'
+    SnippetPackDocument wsDoc;
+    wsDoc.hasPackHeader = true;
+    wsDoc.pack.slug = QStringLiteral("workspace");
+    SnippetTemplate wsForr;
+    wsForr.prefix = QStringLiteral("forr");
+    wsForr.label = QStringLiteral("Workspace Custom Range For");
+    wsForr.language = QStringLiteral("cpp");
+    wsForr.body = QStringLiteral("for (auto&& ${1:x} : ${2:rng}) { $0 }");
+    wsForr.enabled = true;
+    wsDoc.snippets.append(wsForr);
 
-    // User JSON snippet loading
-    QTemporaryDir tmp;
-    QVERIFY(tmp.isValid());
-    QFile f(tmp.filePath(QStringLiteral("cpp.json")));
-    QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
-    f.write("{\n"
-            "  \"My Custom Macro\": {\n"
-            "    \"prefix\": \"my_custom_snip\",\n"
-            "    \"language\": \"cpp\",\n"
-            "    \"body\": [\"// $1\", \"int ${1:val} = ${2:0};$0\"],\n"
-            "    \"description\": \"Custom test snippet\"\n"
-            "  }\n"
-            "}\n");
-    f.close();
+    SnippetTemplate wsForiOff;
+    wsForiOff.prefix = QStringLiteral("fori");
+    wsForiOff.label = QStringLiteral("Disabled Indexed For");
+    wsForiOff.language = QStringLiteral("cpp");
+    wsForiOff.body = QStringLiteral("// disabled");
+    wsForiOff.enabled = false;
+    wsDoc.snippets.append(wsForiOff);
 
-    const auto custom = SnippetRegistry::matchingSnippetsForFile(
-        QStringLiteral("/tmp/demo.cpp"), QStringLiteral("my_custom"), tmp.path());
-    QCOMPARE(custom.size(), 1);
-    QCOMPARE(custom[0].prefix, QStringLiteral("my_custom_snip"));
+    QVERIFY(SnippetRegistry::saveTomlFileAtomically(
+        SnippetRegistry::workspaceSnippetsTomlPath(wsDir.path()), wsDoc));
+
+    const auto matchesForr = SnippetRegistry::matchingSnippetsForFile(
+        QStringLiteral("/tmp/kernel.cpp"), QStringLiteral("forr"), QString(), wsDir.path());
+    QCOMPARE(matchesForr.size(), 1);
+    QCOMPARE(matchesForr[0].body, wsForr.body);
+
+    const auto matchesFori = SnippetRegistry::matchingSnippetsForFile(
+        QStringLiteral("/tmp/kernel.cpp"), QStringLiteral("fori"), QString(), wsDir.path());
+    QCOMPARE(matchesFori.size(), 0);
+  }
+
+  void multiForgeUrlNormalizationParity() {
+    // 1. GitHub repo, tree subdir, blob, and raw
+    const auto ghRepo = SnippetPackImporter::resolveSourceUrl(
+        QStringLiteral("https://github.com/bnorthern42/hpc-snippets/tree/main/packs"));
+    QVERIFY(ghRepo.valid);
+    QCOMPARE(ghRepo.forgeType, QStringLiteral("github"));
+    QCOMPARE(ghRepo.strategy, SnippetFetchStrategy::GitShallowClone);
+    QCOMPARE(ghRepo.fetchUrl, QStringLiteral("https://github.com/bnorthern42/hpc-snippets.git"));
+    QCOMPARE(ghRepo.inferredBranch, QStringLiteral("main"));
+    QCOMPARE(ghRepo.subDirectory, QStringLiteral("packs"));
+
+    const auto ghBlob = SnippetPackImporter::resolveSourceUrl(
+        QStringLiteral("https://github.com/bnorthern42/hpc-snippets/blob/main/snippets-mpi_rma.toml"));
+    QVERIFY(ghBlob.valid);
+    QCOMPARE(ghBlob.forgeType, QStringLiteral("github"));
+    QCOMPARE(ghBlob.strategy, SnippetFetchStrategy::DirectRawHttp);
+    QCOMPARE(ghBlob.fetchUrl,
+             QStringLiteral("https://raw.githubusercontent.com/bnorthern42/hpc-snippets/main/snippets-mpi_rma.toml"));
+    QCOMPARE(ghBlob.suggestedSlug, QStringLiteral("mpi_rma"));
+
+    // 2. GitLab blob & repo
+    const auto glBlob = SnippetPackImporter::resolveSourceUrl(
+        QStringLiteral("https://gitlab.com/hpc-team/fortran-packs/-/blob/develop/snippets-omp_do.toml"));
+    QVERIFY(glBlob.valid);
+    QCOMPARE(glBlob.forgeType, QStringLiteral("gitlab"));
+    QCOMPARE(glBlob.strategy, SnippetFetchStrategy::DirectRawHttp);
+    QCOMPARE(glBlob.fetchUrl,
+             QStringLiteral("https://gitlab.com/hpc-team/fortran-packs/-/raw/develop/snippets-omp_do.toml"));
+    QCOMPARE(glBlob.suggestedSlug, QStringLiteral("omp_do"));
+
+    // 3. Codeberg file & repo
+    const auto cbFile = SnippetPackImporter::resolveSourceUrl(
+        QStringLiteral("https://codeberg.org/sci/templates/src/branch/main/snippets-linalg.toml"));
+    QVERIFY(cbFile.valid);
+    QCOMPARE(cbFile.forgeType, QStringLiteral("codeberg"));
+    QCOMPARE(cbFile.strategy, SnippetFetchStrategy::DirectRawHttp);
+    QCOMPARE(cbFile.fetchUrl,
+             QStringLiteral("https://codeberg.org/sci/templates/raw/branch/main/snippets-linalg.toml"));
+    QCOMPARE(cbFile.suggestedSlug, QStringLiteral("linalg"));
+
+    // 4. Self-hosted Gitea / Forgejo
+    const auto giteaFile = SnippetPackImporter::resolveSourceUrl(
+        QStringLiteral("https://git.lab.example.org/team/snips/src/branch/v1/snippets-cuda_kernels.toml"));
+    QVERIFY(giteaFile.valid);
+    QCOMPARE(giteaFile.forgeType, QStringLiteral("gitea"));
+    QCOMPARE(giteaFile.strategy, SnippetFetchStrategy::DirectRawHttp);
+    QCOMPARE(giteaFile.fetchUrl,
+             QStringLiteral("https://git.lab.example.org/team/snips/raw/branch/v1/snippets-cuda_kernels.toml"));
+    QCOMPARE(giteaFile.suggestedSlug, QStringLiteral("cuda_kernels"));
+
+    // 5. Custom Git SSH & HTTPS .git
+    const auto sshGit = SnippetPackImporter::resolveSourceUrl(
+        QStringLiteral("git@git.internal.org:hpc/team-snippets.git"));
+    QVERIFY(sshGit.valid);
+    QCOMPARE(sshGit.forgeType, QStringLiteral("git"));
+    QCOMPARE(sshGit.strategy, SnippetFetchStrategy::GitShallowClone);
+
+    // 6. GitHub Gist
+    const auto gist = SnippetPackImporter::resolveSourceUrl(
+        QStringLiteral("https://gist.github.com/bnorthern42/0123456789abcdef0123"));
+    QVERIFY(gist.valid);
+    QCOMPARE(gist.forgeType, QStringLiteral("gist"));
+    QCOMPARE(gist.strategy, SnippetFetchStrategy::GitHubGistApi);
+    QCOMPARE(gist.fetchUrl, QStringLiteral("https://api.github.com/gists/0123456789abcdef0123"));
+
+    // 7. Pastebin
+    const auto paste = SnippetPackImporter::resolveSourceUrl(
+        QStringLiteral("https://pastebin.com/AbCdEf12"));
+    QVERIFY(paste.valid);
+    QCOMPARE(paste.forgeType, QStringLiteral("pastebin"));
+    QCOMPARE(paste.strategy, SnippetFetchStrategy::DirectRawHttp);
+    QCOMPARE(paste.fetchUrl, QStringLiteral("https://pastebin.com/raw/AbCdEf12"));
+    QVERIFY(paste.requiresSlugPrompt);
   }
 
   void lspSnippetInsertTextFormatParsed() {

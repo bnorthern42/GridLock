@@ -158,6 +158,7 @@ All pages in `docs/` are mirrored automatically to the [GridLock GitHub Wiki](ht
 * [User Manual: UI and Debugging](docs/User-Manual-UI-and-Debugging.md)
 * [View Modes and Central Workspace Layout](docs/View-Modes-and-Layout.md)
 * [Vim Modal Editing](docs/Vim-Modal-Editing.md)
+* [Snippets, Live Templates & Multi-Forge Pack Importer (`snippets.toml`)](docs/snippets.md)
 * [Build Diagnostics and Find in Files](docs/Build-and-Find-in-Files.md)
 * [Server Rack View](docs/Server-Rack-View.md)
 * [MPI Diagnostics and HPC Analysis](docs/MPI-Diagnostics-and-HPC-Analysis.md)

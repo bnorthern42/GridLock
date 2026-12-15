@@ -12,6 +12,7 @@
 #include "HpcSettingsPages.hpp"
 #include "KeybindingsSettingsPage.hpp"
 #include "PluginSettingsPage.hpp"
+#include "SnippetSettingsPage.hpp"
 #include "TerminalDocsetsPages.hpp"
 #include "ToolbarSettingsPage.hpp"
 
@@ -40,6 +41,9 @@ public:
     /// Returns the native C99 Plugins settings page.
     PluginSettingsPage* pluginPage() noexcept { return m_pluginPage; }
     const PluginSettingsPage* pluginPage() const noexcept { return m_pluginPage; }
+    /// Returns the TOML Snippets & Pack Importer settings page.
+    SnippetSettingsPage* snippetPage() noexcept { return m_snippetPage; }
+    const SnippetSettingsPage* snippetPage() const noexcept { return m_snippetPage; }
     /// Returns the Docks & Panels layout page.
     DocksPanelsSettingsPage* docksPanelsPage() noexcept { return m_docksPanelsPage; }
     const DocksPanelsSettingsPage* docksPanelsPage() const noexcept { return m_docksPanelsPage; }
@@ -102,6 +106,7 @@ private:
     PluginSettingsPage* m_pluginPage = nullptr;
     ToolbarSettingsPage* m_toolbarPage = nullptr;
     DocksPanelsSettingsPage* m_docksPanelsPage = nullptr;
+    SnippetSettingsPage* m_snippetPage = nullptr;
     QComboBox* m_searchPopupSizeCombo = nullptr;
     QCheckBox* m_menuBarWindowControlsCheck = nullptr;
 };

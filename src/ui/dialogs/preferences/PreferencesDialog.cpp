@@ -9,6 +9,7 @@
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/DocsetManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
+#include <QtAwesome.h>
 
 #include <algorithm>
 
@@ -165,7 +166,8 @@ void PreferencesDialog::setupSidebar() {
 
     struct TopEntry { QString label; int pageIdx; QString iconGlyph; };
     for (const auto& e : {TopEntry{tr("Docks & Panels"), 11, QStringLiteral("\uf009")},
-                          TopEntry{tr("Editing"), 1, QStringLiteral("\uf044")}, TopEntry{tr("Behavior"), 2, QStringLiteral("\uf085")},
+                          TopEntry{tr("Editing"), 1, QStringLiteral("\uf044")}, TopEntry{tr("Snippets"), 12, QStringLiteral("\uf121")},
+                          TopEntry{tr("Behavior"), 2, QStringLiteral("\uf085")},
                           TopEntry{tr("Keybindings"), 3, QStringLiteral("\uf11c")}, TopEntry{tr("Debugger"), 4, QStringLiteral("\uf188")},
                           TopEntry{tr("HPC / Cluster"), 5, QStringLiteral("\uf233")}, TopEntry{tr("HPC Integration"), 6, QStringLiteral("\uf1c0")},
                           TopEntry{tr("Terminal"), 7, QStringLiteral("\uf120")}, TopEntry{tr("Docsets"), 8, QStringLiteral("\uf02d")},
@@ -234,13 +236,15 @@ void PreferencesDialog::setupPages() {
     m_terminalPage = new TerminalSettingsPage(m_stack); m_docsetPage = new DocsetSettingsPage(m_stack);
     m_toolbarPage = new ToolbarSettingsPage(m_stack); m_pluginPage = new PluginSettingsPage(hostPlugMgr, m_stack);
     m_docksPanelsPage = new DocksPanelsSettingsPage(hostMainWin, m_stack);
+    m_snippetPage = new SnippetSettingsPage(m_stack);
 
     for (QWidget* page : {static_cast<QWidget*>(m_appearancePage), static_cast<QWidget*>(m_editingPage),
                           static_cast<QWidget*>(m_behaviorPage), static_cast<QWidget*>(m_keybindingsPage),
                           static_cast<QWidget*>(m_debuggerPage), static_cast<QWidget*>(m_hpcPage),
                           static_cast<QWidget*>(m_hpcIntegrationPage), static_cast<QWidget*>(m_terminalPage),
                           static_cast<QWidget*>(m_docsetPage), static_cast<QWidget*>(m_toolbarPage),
-                          static_cast<QWidget*>(m_pluginPage), static_cast<QWidget*>(m_docksPanelsPage)}) {
+                          static_cast<QWidget*>(m_pluginPage), static_cast<QWidget*>(m_docksPanelsPage),
+                          static_cast<QWidget*>(m_snippetPage)}) {
         page->setAttribute(Qt::WA_StyledBackground, true); page->setAutoFillBackground(true);
         auto* scroll = new QScrollArea(m_stack);
         scroll->setObjectName(QStringLiteral("preferencesPageScrollArea"));
@@ -389,6 +393,7 @@ void PreferencesDialog::apply() {
     if (m_keybindingsPage) m_keybindingsPage->applyPendingChanges();
     if (m_toolbarPage) m_toolbarPage->applySettings();
     if (m_docksPanelsPage) m_docksPanelsPage->applySettings();
+    if (m_snippetPage) m_snippetPage->applySettings();
     if (m_pluginPage) (void)m_pluginPage->applyChanges();
 
     s.sync();
@@ -508,7 +513,11 @@ void PreferencesDialog::syncCategoryTreeChrome() {
         if (!item) return;
         const int pageIdx = item->data(0, Qt::UserRole).toInt();
         const QColor fg = (item == activeItem) ? selFgCol : textCol;
-        item->setIcon(0, gridlock::core::ThemeManager::iconForRole(roleForCategoryPage(pageIdx), fg));
+        if (pageIdx == 12) {
+            item->setIcon(0, gridlock::core::ThemeManager::faIcon(fa::fa_code, fg));
+        } else {
+            item->setIcon(0, gridlock::core::ThemeManager::iconForRole(roleForCategoryPage(pageIdx), fg));
+        }
         for (int c = 0; c < item->childCount(); ++c) self(self, item->child(c));
     };
     for (int i = 0; i < m_categoryTree->topLevelItemCount(); ++i) paintIcon(paintIcon, m_categoryTree->topLevelItem(i));

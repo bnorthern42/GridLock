@@ -259,6 +259,7 @@ test('test_editor_core', test_editor_core)
 core_src_files = [
   'src/core/Version.cpp',
   'src/core/editor/SnippetRegistry.cpp',
+  'src/core/editor/SnippetPackImporter.cpp',
   'src/core/git/GitGutterWorker.cpp',
   'src/core/managers/ConfigManager.cpp',
   'src/core/managers/ConfigManagerToml.cpp',
@@ -300,6 +301,8 @@ core_src_files = [
 ]
 
 core_moc_headers = [
+  'src/core/editor/SnippetRegistry.hpp',
+  'src/core/editor/SnippetPackImporter.hpp',
   'src/core/managers/ShortcutManager.hpp',
   'src/core/managers/DocsetManager.hpp',
   'src/core/managers/SessionManager.hpp',
@@ -633,6 +636,8 @@ ui_src_files = [
   'src/ui/dialogs/preferences/ToolbarSettingsPage.cpp',
   'src/ui/dialogs/preferences/DocksPanelsSettingsPage.cpp',
   'src/ui/dialogs/preferences/PluginSettingsPage.cpp',
+  'src/ui/dialogs/preferences/SnippetSettingsPage.cpp',
+  'src/ui/dialogs/preferences/SnippetSettingsImportTab.cpp',
   'src/core/managers/ThemeManager.cpp', 'src/core/managers/ThemePalettes.cpp',
   'src/core/plugins/ui_surfaces/PluginCanvasWidget.cpp',
   'src/ui/dialogs/tutorial/TutorialDialog.cpp',
@@ -669,6 +674,7 @@ ui_moc_headers = [
   'src/ui/dialogs/preferences/TerminalDocsetsPages.hpp', 'src/ui/dialogs/preferences/ToolbarSettingsPage.hpp',
   'src/ui/dialogs/preferences/DocksPanelsSettingsPage.hpp',
   'src/ui/dialogs/preferences/PluginSettingsPage.hpp',
+  'src/ui/dialogs/preferences/SnippetSettingsPage.hpp',
   'src/ui/widgets/explorer/SpackManager.hpp',
   'src/core/managers/ThemeManager.hpp',
   'src/core/plugins/ui_surfaces/PluginCanvasWidget.hpp',
