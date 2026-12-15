@@ -10,6 +10,8 @@
 #include <QString>
 #include <QVector>
 
+#include <optional>
+
 #include "../../../core/lsp/ClangdLspClient.hpp"
 
 class QLabel;
@@ -38,6 +40,10 @@ class LspDiagnosticHoverCard : public QFrame {
 
   /// @brief Re-applies active workstation palette colors and vector button icons.
   void reloadStyle();
+
+  /// @brief Updates `Quick Fix...` and `Refactor...` enabled states when known (`std::nullopt` = unknown/enabled).
+  void updateActionAvailability(std::optional<int> quickFixCount,
+                                std::optional<int> refactorCount);
 
   [[nodiscard]] QToolButton* quickFixButton() const noexcept { return m_quickFixButton; }
   [[nodiscard]] QToolButton* refactorButton() const noexcept { return m_refactorButton; }

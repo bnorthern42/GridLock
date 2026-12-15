@@ -117,9 +117,12 @@ void LspDiagnosticHoverCard::reloadStyle() {
       "}\n"
       "QToolButton#diagHoverQuickFixBtn:hover, QToolButton#diagHoverRefactorBtn:hover {"
       "  background: %5; border-color: %6;"
+      "}\n"
+      "QToolButton#diagHoverQuickFixBtn:disabled, QToolButton#diagHoverRefactorBtn:disabled {"
+      "  background: %7; color: %8; border-color: %4;"
       "}\n")
                     .arg(sevColor, pal.textHex, pal.headerHex, pal.borderHex,
-                         btnHover.name(), pal.accentHex));
+                         btnHover.name(), pal.accentHex, pal.surfaceHex, pal.mutedTextHex));
 
   if (m_quickFixButton) {
     m_quickFixButton->setIcon(
@@ -196,6 +199,7 @@ void LspDiagnosticHoverCard::showForDiagnostics(const QString& filePath,
                                                      : tr("HINT");
   m_severityLabel->setText(tr("%1  •  Line %2").arg(sevName).arg(m_lineOneBased));
   m_messageLabel->setText(lines.join(QLatin1Char('\n')));
+  updateActionAvailability(std::nullopt, std::nullopt);
   reloadStyle();
   adjustSize();
 
@@ -212,6 +216,26 @@ void LspDiagnosticHoverCard::showForDiagnostics(const QString& filePath,
   move(pos);
   show();
   raise();
+}
+
+void LspDiagnosticHoverCard::updateActionAvailability(std::optional<int> quickFixCount,
+                                                      std::optional<int> refactorCount) {
+  if (m_quickFixButton) {
+    const bool enableQf = !quickFixCount.has_value() || (*quickFixCount > 0);
+    m_quickFixButton->setEnabled(enableQf);
+    m_quickFixButton->setCursor(enableQf ? Qt::PointingHandCursor : Qt::ArrowCursor);
+    m_quickFixButton->setToolTip(
+        enableQf ? tr("Show quick fixes for this diagnostic")
+                 : tr("No quick fixes available for this diagnostic"));
+  }
+  if (m_refactorButton) {
+    const bool enableRf = !refactorCount.has_value() || (*refactorCount > 0);
+    m_refactorButton->setEnabled(enableRf);
+    m_refactorButton->setCursor(enableRf ? Qt::PointingHandCursor : Qt::ArrowCursor);
+    m_refactorButton->setToolTip(
+        enableRf ? tr("Show refactorings for this diagnostic range")
+                 : tr("No refactorings available for this diagnostic"));
+  }
 }
 
 void LspDiagnosticHoverCard::onQuickFixClicked() {

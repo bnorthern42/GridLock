@@ -5,6 +5,7 @@
  *        with zero `QPlainTextEdit` inheritance (Milestone 3B-1).
  */
 
+#include "ui/views/editor/LspDiagnosticHoverCard.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
 #include "ui/widgets/explorer/InlineFindBar.hpp"
 
@@ -14,8 +15,10 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTextDocument>
+#include <QToolButton>
 #include <QtTest/QtTest>
 
+#include <optional>
 #include <type_traits>
 
 namespace {
@@ -227,6 +230,59 @@ class SourceCodeViewCutoverTests : public QObject {
     QCOMPARE(view.bufferEngine().text(), std::string("// φ phi\ndouble phi = phi + 1.0;\n"));
     QVERIFY(view.bufferEngine().undo());
     QCOMPARE(view.bufferEngine().text(), src);
+  }
+
+  void testZeroFixDiagnosticsHideLightbulbAndDisableHoverActions() {
+    QTemporaryDir tmpDir;
+    QVERIFY(tmpDir.isValid());
+    const QString cppPath = tmpDir.filePath(QStringLiteral("syntax_diag.cpp"));
+    const QString src = QStringLiteral(
+        "int main(int argc, char** argv) { ();\n"
+        "  std::vector<int> values;\n"
+        "  return 0;\n"
+        "}\n");
+    {
+      QFile f(cppPath);
+      QVERIFY(f.open(QIODevice::WriteOnly));
+      f.write(src.toUtf8());
+    }
+
+    SourceCodeView view;
+    view.resize(760, 320);
+    view.setCurrentFile(cppPath);
+    view.setSourceCode(src);
+    view.setDiagnostics({
+        gridlock::core::utils::LspDiagnostic{
+            1, 35, 36, 1, QStringLiteral("expected expression")},
+        gridlock::core::utils::LspDiagnostic{
+            2, 2, 13, 1, QStringLiteral("no template named 'vector' in namespace 'std'")},
+    });
+
+    // Line 1 has zero synthesized fixes (and no running LSP server): no phantom lightbulb.
+    QVERIFY(!view.hasCodeActionLightbulbAtLine(1));
+    // Line 2 has a synthesized `#include <vector>` fix: lightbulb shows immediately.
+    QVERIFY(view.hasCodeActionLightbulbAtLine(2));
+
+    // Hover card starts enabled when counts are unknown, then reflects exact action availability.
+    view.showDiagnosticHoverCardAtLine(1, QPoint(180, 180));
+    auto* card = view.diagnosticHoverCard();
+    QVERIFY(card != nullptr);
+    QVERIFY(card->isVisible());
+    QVERIFY(card->quickFixButton()->isEnabled());
+    QVERIFY(card->refactorButton()->isEnabled());
+
+    card->updateActionAvailability(0, 0);
+    QVERIFY(!card->quickFixButton()->isEnabled());
+    QVERIFY(!card->refactorButton()->isEnabled());
+
+    card->updateActionAvailability(1, 0);
+    QVERIFY(card->quickFixButton()->isEnabled());
+    QVERIFY(!card->refactorButton()->isEnabled());
+
+    card->updateActionAvailability(std::nullopt, std::nullopt);
+    QVERIFY(card->quickFixButton()->isEnabled());
+    QVERIFY(card->refactorButton()->isEnabled());
+    view.dismissDiagnosticHoverCard();
   }
 };
 

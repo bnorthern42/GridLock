@@ -766,6 +766,10 @@ private:
     void updateSignaturePopupForCursorMove();
     void positionAndShowSignaturePopup(const core::LspSignatureHelp& help);
     void refreshCodeActionLightbulbsFromDiagnostics();
+    void probeCodeActionsForDiagnosticLine(int lineOneBased,
+                                           const QString& fullText,
+                                           const QVector<core::utils::LspDiagnostic>& diags,
+                                           int docVersion);
     void flushPendingLspSync();
     [[nodiscard]] QPoint anchorGlobalRightOfGutter(int lineOneBased, const QPoint& rawGlobalPos) const;
     void applyLspInlayHintsRange(const core::LspRange& range, const QVector<core::LspInlayHint>& hints);
@@ -837,6 +841,15 @@ private:
     QTimer* m_inlayHintTimer = nullptr;
     quint64 m_latestCompletionSeq = 0;
     quint64 m_latestCodeActionSeq = 0;
+    struct ProbedLineCodeActions {
+      int docVersion = -1;
+      int totalActions = 0;
+      int quickFixCount = 0;
+      int refactorCount = 0;
+      bool hasPreferred = false;
+    };
+    QHash<int, ProbedLineCodeActions> m_probedCodeActionsByZeroLine;
+    QHash<quint64, int> m_pendingProbeZeroLineBySeq;
     quint64 m_latestInlayHintGen = 0;
     quint64 m_latestSignatureHelpGen = 0;
     quint64 m_latestSemanticTokensGen = 0;

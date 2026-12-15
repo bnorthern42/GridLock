@@ -20,6 +20,7 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QToolTip>
 #include <QVector>
 
 #include <algorithm>
@@ -56,6 +57,46 @@ namespace {
       QStringLiteral("refactor.inline"),
       QStringLiteral("refactor.rewrite"),
   };
+}
+
+[[nodiscard]] bool lspServerReadyForProbing(const QString& filePath) {
+  if (filePath.isEmpty()) return false;
+  if (core::FortlsLspClient::isFortranFile(filePath)) {
+    return core::FortlsLspClient::instance().isRunning();
+  }
+  return core::ClangdLspClient::instance().isRunning();
+}
+
+[[nodiscard]] core::LspRange diagnosticRangeForLine(
+    int lineOneBased,
+    const QString& lineStr,
+    const QVector<core::utils::LspDiagnostic>& diags) {
+  const int zeroLine = (std::max)(0, lineOneBased - 1);
+  const int lineLen = static_cast<int>(lineStr.size());
+  int rangeStartCol = 0;
+  int rangeEndCol = lineLen;
+  while (rangeStartCol < lineLen && lineStr.at(rangeStartCol).isSpace()) ++rangeStartCol;
+  while (rangeEndCol > rangeStartCol && lineStr.at(rangeEndCol - 1).isSpace()) --rangeEndCol;
+
+  for (const auto& d : diags) {
+    if (d.line == lineOneBased && d.column >= 0) {
+      const int ds = std::clamp(d.column, 0, lineLen);
+      const int de = std::clamp(d.endColumn, ds, lineLen);
+      if (de > ds) {
+        rangeStartCol = ds;
+        rangeEndCol = de;
+        break;
+      }
+    }
+  }
+  return core::LspRange{{zeroLine, rangeStartCol}, {zeroLine, rangeEndCol}};
+}
+
+void showEmptyActionFeedbackTooltip(QWidget* owner,
+                                    const QPoint& globalPos,
+                                    const QString& message) {
+  if (!owner || !owner->isVisible() || message.isEmpty() || globalPos.isNull()) return;
+  QToolTip::showText(globalPos, message, owner, {}, 2600);
 }
 
 }  // namespace
@@ -115,6 +156,23 @@ void SourceCodeView::showDiagnosticHoverCardAtLine(int lineOneBased, const QPoin
   ensureDiagnosticHoverCard();
   m_diagnosticHoverCard->showForDiagnostics(m_currentFilePath, lineOneBased, range, lineDiags,
                                             anchorGlobal);
+
+  const QString fullText = (blockCount() <= 2000) ? toPlainText() : QString();
+  int localFixCount = 0;
+  if (!fullText.isEmpty() && !m_currentFilePath.isEmpty()) {
+    localFixCount = static_cast<int>(
+        core::lsp_code_action::synthesizeLocalQuickFixes(
+            m_currentFilePath, fullText, core::LspRange{{zeroLine, 0}, {zeroLine, 0}}, lineDiags)
+            .size());
+  }
+  const int docVer = resolveOpenLspVersion(m_currentFilePath).value_or(-1);
+  if (const auto it = m_probedCodeActionsByZeroLine.constFind(zeroLine);
+      it != m_probedCodeActionsByZeroLine.constEnd() && it->docVersion == docVer) {
+    m_diagnosticHoverCard->updateActionAvailability(
+        (std::max)(localFixCount, it->quickFixCount), it->refactorCount);
+  } else if (lspServerReadyForProbing(m_currentFilePath) && localFixCount == 0) {
+    probeCodeActionsForDiagnosticLine(lineOneBased, fullText, lineDiags, docVer);
+  }
 }
 
 void SourceCodeView::flushPendingLspSync() {
@@ -153,38 +211,85 @@ bool SourceCodeView::hasCodeActionLightbulbAtLine(int lineOneBased, bool* isPref
 void SourceCodeView::refreshCodeActionLightbulbsFromDiagnostics() {
   if (!m_lineNumberArea) return;
   if (m_largeFileMode || m_diagnostics.isEmpty()) {
+    m_probedCodeActionsByZeroLine.clear();
+    m_pendingProbeZeroLineBySeq.clear();
     m_lineNumberArea->clear_code_action_lines();
     syncSubwidgetGeometry();
     return;
   }
 
   const QString fullText = (blockCount() <= 2000) ? toPlainText() : QString();
+  const auto diags = diagnostics();
+  const int docVer = resolveOpenLspVersion(m_currentFilePath).value_or(-1);
+  const bool canProbeLsp = lspServerReadyForProbing(m_currentFilePath) && !fullText.isEmpty();
+
+  QHash<int, QVector<core::utils::LspDiagnostic>> diagsByZeroLine;
+  for (const auto& d : diags) {
+    if (d.line <= 0 || d.line > blockCount()) continue;
+    diagsByZeroLine[d.line - 1].append(d);
+  }
+
   std::vector<editor::CodeActionBulbLine> bulbs;
   QHash<int, bool> preferredByZeroLine;
+  QVector<int> linesToProbe;
 
-  for (const auto& d : m_diagnostics) {
-    if (d.line <= 0 || d.line > blockCount()) continue;
-    const int zeroLine = d.line - 1;
-    bool isPref = (d.severity == 1);
+  for (auto it = diagsByZeroLine.constBegin(); it != diagsByZeroLine.constEnd(); ++it) {
+    const int zeroLine = it.key();
+    const int lineOneBased = zeroLine + 1;
+    const auto& lineDiags = it.value();
+
+    bool hasSev1 = false;
+    for (const auto& d : lineDiags) {
+      if (d.severity == 1) {
+        hasSev1 = true;
+        break;
+      }
+    }
+
+    bool anyLocalPref = false;
     int localFixCount = 0;
     if (!fullText.isEmpty() && !m_currentFilePath.isEmpty()) {
       const core::LspRange lineRange{{zeroLine, 0}, {zeroLine, 0}};
       const auto localFixes = core::lsp_code_action::synthesizeLocalQuickFixes(
-          m_currentFilePath, fullText, lineRange, {d});
+          m_currentFilePath, fullText, lineRange, lineDiags);
       localFixCount = static_cast<int>(localFixes.size());
       for (const auto& fix : localFixes) {
         if (fix.isPreferred) {
-          isPref = true;
+          anyLocalPref = true;
           break;
         }
       }
     }
-    // Missing-header #include diagnostics with 0 synthesized fixes have no actionable clangd quick fixes.
-    if (localFixCount == 0 &&
-        lineText(d.line).trimmed().startsWith(QStringLiteral("#include"))) {
+    if (localFixCount > 0) {
+      preferredByZeroLine[zeroLine] = anyLocalPref || hasSev1;
       continue;
     }
-    preferredByZeroLine[zeroLine] = preferredByZeroLine.value(zeroLine, false) || isPref;
+
+    // Missing-header #include diagnostics with 0 synthesized fixes have no actionable clangd quick fixes.
+    if (lineText(lineOneBased).trimmed().startsWith(QStringLiteral("#include"))) {
+      continue;
+    }
+
+    if (canProbeLsp) {
+      if (const auto pIt = m_probedCodeActionsByZeroLine.constFind(zeroLine);
+          pIt != m_probedCodeActionsByZeroLine.constEnd() && pIt->docVersion == docVer) {
+        if (pIt->totalActions > 0) {
+          preferredByZeroLine[zeroLine] = pIt->hasPreferred;
+        }
+      } else {
+        bool alreadyPending = false;
+        for (auto sIt = m_pendingProbeZeroLineBySeq.constBegin();
+             sIt != m_pendingProbeZeroLineBySeq.constEnd(); ++sIt) {
+          if (sIt.value() == zeroLine) {
+            alreadyPending = true;
+            break;
+          }
+        }
+        if (!alreadyPending && linesToProbe.size() < 12) {
+          linesToProbe.append(lineOneBased);
+        }
+      }
+    }
   }
 
   bulbs.reserve(static_cast<size_t>(preferredByZeroLine.size()));
@@ -196,6 +301,38 @@ void SourceCodeView::refreshCodeActionLightbulbsFromDiagnostics() {
   }
   m_lineNumberArea->set_code_action_lines(std::move(bulbs));
   syncSubwidgetGeometry();
+
+  for (const int lineOneBased : linesToProbe) {
+    probeCodeActionsForDiagnosticLine(lineOneBased, fullText, diags, docVer);
+  }
+}
+
+void SourceCodeView::probeCodeActionsForDiagnosticLine(
+    int lineOneBased,
+    const QString& fullText,
+    const QVector<core::utils::LspDiagnostic>& diags,
+    int docVersion) {
+  if (m_largeFileMode || lineOneBased <= 0 || lineOneBased > blockCount()) return;
+  if (!lspServerReadyForProbing(m_currentFilePath)) return;
+  const int zeroLine = lineOneBased - 1;
+  for (auto sIt = m_pendingProbeZeroLineBySeq.constBegin();
+       sIt != m_pendingProbeZeroLineBySeq.constEnd(); ++sIt) {
+    if (sIt.value() == zeroLine) return;
+  }
+  if (const auto pIt = m_probedCodeActionsByZeroLine.constFind(zeroLine);
+      pIt != m_probedCodeActionsByZeroLine.constEnd() && pIt->docVersion == docVersion) {
+    return;
+  }
+
+  const core::LspRange range = diagnosticRangeForLine(lineOneBased, lineText(lineOneBased), diags);
+  const quint64 seq = core::FortlsLspClient::isFortranFile(m_currentFilePath)
+                          ? core::FortlsLspClient::instance().requestCodeActionsAsync(
+                                m_currentFilePath, fullText, range, diags, QPoint())
+                          : core::ClangdLspClient::instance().requestCodeActionsAsync(
+                                m_currentFilePath, fullText, range, diags, QPoint());
+  if (seq != 0) {
+    m_pendingProbeZeroLineBySeq.insert(seq, zeroLine);
+  }
 }
 
 bool SourceCodeView::triggerCodeActionsAtCursor() {
@@ -264,27 +401,8 @@ bool SourceCodeView::triggerCodeActionsAtLine(int lineOneBased, const QPoint& gl
     m_codeActionPopup->hide();
   }
   dismissDiagnosticHoverCard();
-  const int zeroLine = lineOneBased - 1;
-  const QString lineStr = lineText(lineOneBased);
-  const int lineLen = static_cast<int>(lineStr.size());
-  int rangeStartCol = 0;
-  int rangeEndCol = lineLen;
-  while (rangeStartCol < lineLen && lineStr.at(rangeStartCol).isSpace()) ++rangeStartCol;
-  while (rangeEndCol > rangeStartCol && lineStr.at(rangeEndCol - 1).isSpace()) --rangeEndCol;
-
   const auto diags = diagnostics();
-  for (const auto& d : diags) {
-    if (d.line == lineOneBased && d.column >= 0) {
-      const int ds = std::clamp(d.column, 0, lineLen);
-      const int de = std::clamp(d.endColumn, ds, lineLen);
-      if (de > ds) {
-        rangeStartCol = ds;
-        rangeEndCol = de;
-        break;
-      }
-    }
-  }
-  const core::LspRange range{{zeroLine, rangeStartCol}, {zeroLine, rangeEndCol}};
+  const core::LspRange range = diagnosticRangeForLine(lineOneBased, lineText(lineOneBased), diags);
   const QPoint anchorGlobal = anchorGlobalRightOfGutter(lineOneBased, globalPos);
   const QString path = m_currentFilePath.isEmpty()
                            ? QDir(QDir::currentPath()).filePath(QStringLiteral("__inline_buffer.cpp"))
@@ -360,6 +478,44 @@ void SourceCodeView::handleCodeActionsReady(quint64 seq,
                                             const QString& filePath,
                                             const QVector<core::LspCodeActionItem>& actions,
                                             const QPoint& globalPos) {
+  if (const auto probeIt = m_pendingProbeZeroLineBySeq.constFind(seq);
+      probeIt != m_pendingProbeZeroLineBySeq.constEnd()) {
+    const int probedZeroLine = probeIt.value();
+    m_pendingProbeZeroLineBySeq.remove(seq);
+    if (!m_currentFilePath.isEmpty() &&
+        core::lsp_code_action::normalizeUriOrPath(m_currentFilePath) !=
+            core::lsp_code_action::normalizeUriOrPath(filePath)) {
+      return;
+    }
+    int qfCount = 0;
+    int rfCount = 0;
+    bool hasPreferred = false;
+    for (const auto& a : actions) {
+      if (a.category == core::LspCodeActionCategory::Refactor ||
+          a.kind.startsWith(QStringLiteral("refactor"))) {
+        ++rfCount;
+      } else {
+        ++qfCount;
+      }
+      if (a.isPreferred) hasPreferred = true;
+    }
+    m_probedCodeActionsByZeroLine.insert(
+        probedZeroLine,
+        ProbedLineCodeActions{
+            .docVersion = resolveOpenLspVersion(m_currentFilePath).value_or(-1),
+            .totalActions = static_cast<int>(actions.size()),
+            .quickFixCount = qfCount,
+            .refactorCount = rfCount,
+            .hasPreferred = hasPreferred,
+        });
+    refreshCodeActionLightbulbsFromDiagnostics();
+    if (m_diagnosticHoverCard && m_diagnosticHoverCard->isVisible() &&
+        m_diagnosticHoverCard->diagnosticLine() == (probedZeroLine + 1)) {
+      m_diagnosticHoverCard->updateActionAvailability(qfCount, rfCount);
+    }
+    return;
+  }
+
   if (seq == 0 || seq != m_latestCodeActionSeq) {
     glLogTrace("ui", QStringLiteral("Dropped stale codeActionsReady response"),
                QStringLiteral("seq=%1 expected=%2 file=%3").arg(seq).arg(m_latestCodeActionSeq).arg(filePath));
@@ -386,9 +542,16 @@ void SourceCodeView::handleCodeActionsReady(quint64 seq,
       const bool isFortran = core::FortlsLspClient::isFortranFile(filePath);
       const bool serverActive = isFortran ? core::FortlsLspClient::instance().isRunning()
                                           : core::ClangdLspClient::instance().isRunning();
-      emit timepointStatusMessage(
+      const QString msg =
           serverActive ? tr("No refactorings available for the selected range.")
-                       : tr("No refactorings available: clangd/fortls language server is offline."));
+                       : tr("No refactorings available: clangd/fortls language server is offline.");
+      glLogTrace("ui", QStringLiteral("No refactorings returned for location"),
+                 QStringLiteral("file=%1 seq=%2 refactorOnly=1 serverActive=%3")
+                     .arg(filePath)
+                     .arg(seq)
+                     .arg(serverActive));
+      emit timepointStatusMessage(msg);
+      showEmptyActionFeedbackTooltip(this, globalPos, msg);
       return;
     }
     if (refactors.size() == 1 && refactors.first().isPreferred) {
@@ -407,7 +570,9 @@ void SourceCodeView::handleCodeActionsReady(quint64 seq,
                   .arg(filePath)
                   .arg(seq)
                   .arg(m_latestCodeActionIsRefactorOnly));
-    emit timepointStatusMessage(tr("No code actions or quick fixes available at this location."));
+    const QString msg = tr("No code actions or quick fixes available at this location.");
+    emit timepointStatusMessage(msg);
+    showEmptyActionFeedbackTooltip(this, globalPos, msg);
     return;
   }
   ensureCodeActionPopup();
@@ -643,293 +808,6 @@ void SourceCodeView::syncDebuggerInlaySuppression() {
     }
   }
   m_editorViewport->set_inlay_suppressed_lines(std::move(suppressed));
-}
-
-void SourceCodeView::ensureSignaturePopup() {
-  if (!m_signaturePopup) {
-    m_signaturePopup = new LspSignaturePopup(this);
-  }
-}
-
-void SourceCodeView::dismissSignaturePopup() {
-  m_activeCallSite = {};
-  if (m_signaturePopup && m_signaturePopup->isVisible()) {
-    m_signaturePopup->hide();
-  }
-  if (!m_currentFilePath.isEmpty()) {
-    if (core::FortlsLspClient::isFortranFile(m_currentFilePath)) {
-      (void)core::FortlsLspClient::instance().cancelSignatureHelpForFile(m_currentFilePath);
-    } else {
-      (void)core::ClangdLspClient::instance().cancelSignatureHelpForFile(m_currentFilePath);
-    }
-  }
-}
-
-bool SourceCodeView::triggerSignatureHelpAtCursor(core::LspSignatureTriggerKind triggerKind,
-                                                  const QString& triggerChar) {
-  if (m_largeFileMode || m_currentFilePath.isEmpty() || isPlainDataFile(m_currentFilePath)) {
-    return false;
-  }
-  const QString src = toPlainText();
-  const int zeroLine = cursorLineZeroBased();
-  const int zeroCol = cursorColumnZeroBased();
-  m_activeCallSite = core::lsp_signature_help::findEnclosingCallSite(src, zeroLine, zeroCol);
-  if (!m_activeCallSite.insideCall && triggerKind != core::LspSignatureTriggerKind::Invoked) {
-    dismissSignaturePopup();
-    return false;
-  }
-
-  const bool isRetrigger = (m_signaturePopup && m_signaturePopup->isVisible());
-  const std::optional<core::LspSignatureHelp> activeHelp =
-      isRetrigger ? std::optional<core::LspSignatureHelp>(m_signaturePopup->signatureHelp())
-                  : std::nullopt;
-  const core::LspPosition pos{zeroLine, zeroCol};
-
-  if (core::FortlsLspClient::isFortranFile(m_currentFilePath)) {
-    m_latestSignatureHelpGen = core::FortlsLspClient::instance().requestSignatureHelpAsync(
-        m_currentFilePath, src, pos, triggerKind, triggerChar, isRetrigger, activeHelp);
-  } else {
-    m_latestSignatureHelpGen = core::ClangdLspClient::instance().requestSignatureHelpAsync(
-        m_currentFilePath, src, pos, triggerKind, triggerChar, isRetrigger, activeHelp);
-  }
-  return m_latestSignatureHelpGen != 0;
-}
-
-void SourceCodeView::positionAndShowSignaturePopup(const core::LspSignatureHelp& help) {
-  if (help.isEmpty()) {
-    dismissSignaturePopup();
-    return;
-  }
-  ensureSignaturePopup();
-  m_signaturePopup->setSignatureHelp(help);
-
-  // Anchor just above the opening `(` / `<` call site so it never obscures the active typing line.
-  const QString src = toPlainText();
-  const core::CallSiteContext ctx = core::lsp_signature_help::findEnclosingCallSite(
-      src, cursorLineZeroBased(), cursorColumnZeroBased());
-  int anchorLineOne = currentLineNumber();
-  int anchorColUtf16 = cursorColumnZeroBased();
-  if (ctx.insideCall) {
-    m_activeCallSite = ctx;
-    anchorLineOne = ctx.openLineZeroBased + 1;
-    anchorColUtf16 = ctx.openColUtf16;
-  }
-
-  QPoint globalAnchor;
-  int lineH = 18;
-  if (m_editorViewport && m_engine.line_count() > 0) {
-    const size_t ln0 =
-        (std::min)(static_cast<size_t>((std::max)(0, anchorLineOne - 1)), m_engine.line_count() - 1);
-    const std::string lineUtf8 = m_engine.line_text(ln0);
-    const QString lineQ = QString::fromUtf8(lineUtf8.data(), static_cast<qsizetype>(lineUtf8.size()));
-    const int clampedCol = std::clamp(anchorColUtf16, 0, static_cast<int>(lineQ.size()));
-    const size_t byteCol = static_cast<size_t>(lineQ.left(clampedCol).toUtf8().size());
-    const QRect vpCaret =
-        m_editorViewport->byte_to_cursor_rect(m_engine.line_range(ln0).start_byte + byteCol);
-    lineH = (std::max)(14, vpCaret.height());
-    globalAnchor = viewport() ? viewport()->mapToGlobal(vpCaret.topLeft())
-                              : mapToGlobal(vpCaret.topLeft());
-  } else {
-    globalAnchor = mapToGlobal(cursorRect().topLeft());
-  }
-
-  const QRect avoidRect =
-      (m_completionPopup && m_completionPopup->isVisible()) ? m_completionPopup->frameGeometry()
-                                                            : QRect();
-  m_signaturePopup->positionNearAnchor(globalAnchor, lineH, avoidRect);
-  m_signaturePopup->show();
-}
-
-void SourceCodeView::handlePostKeySignatureHelp(const QString& typedText) {
-  if (typedText.isEmpty()) return;
-  const QChar ch = typedText.at(0);
-  if (ch == QLatin1Char('(') || ch == QLatin1Char(',') || ch == QLatin1Char('<')) {
-    const QString src = toPlainText();
-    const core::CallSiteContext ctx = core::lsp_signature_help::findEnclosingCallSite(
-        src, cursorLineZeroBased(), cursorColumnZeroBased());
-    if (ctx.insideCall) {
-      if (m_signaturePopup && m_signaturePopup->isVisible() &&
-          ctx.openLineZeroBased == m_activeCallSite.openLineZeroBased &&
-          ctx.openColUtf16 == m_activeCallSite.openColUtf16) {
-        m_signaturePopup->setActiveParameterIndex(ctx.commaCount);
-      }
-      (void)triggerSignatureHelpAtCursor(core::LspSignatureTriggerKind::TriggerCharacter,
-                                         QString(ch));
-    }
-    return;
-  }
-  if (ch == QLatin1Char(')')) {
-    const QString src = toPlainText();
-    const core::CallSiteContext ctx = core::lsp_signature_help::findEnclosingCallSite(
-        src, cursorLineZeroBased(), cursorColumnZeroBased());
-    if (!ctx.insideCall) {
-      dismissSignaturePopup();
-    } else if (m_signaturePopup && m_signaturePopup->isVisible()) {
-      m_activeCallSite = ctx;
-      (void)triggerSignatureHelpAtCursor(core::LspSignatureTriggerKind::TriggerCharacter,
-                                         QStringLiteral(")"));
-    }
-  }
-}
-
-void SourceCodeView::updateSignaturePopupForCursorMove() {
-  if (!m_signaturePopup || !m_signaturePopup->isVisible()) return;
-  const core::CallSiteContext ctx = core::lsp_signature_help::findEnclosingCallSite(
-      toPlainText(), cursorLineZeroBased(), cursorColumnZeroBased());
-  if (!ctx.insideCall) {
-    dismissSignaturePopup();
-    return;
-  }
-  if (ctx.openLineZeroBased != m_activeCallSite.openLineZeroBased ||
-      ctx.openColUtf16 != m_activeCallSite.openColUtf16) {
-    m_activeCallSite = ctx;
-    (void)triggerSignatureHelpAtCursor(core::LspSignatureTriggerKind::ContentChange, {});
-  } else if (ctx.commaCount != m_activeCallSite.commaCount) {
-    m_activeCallSite.commaCount = ctx.commaCount;
-    m_signaturePopup->setActiveParameterIndex(ctx.commaCount);
-  }
-}
-
-void SourceCodeView::triggerCallHierarchyAtCursor() {
-  if (m_currentFilePath.isEmpty()) return;
-  emit callHierarchyRequested(m_currentFilePath, toPlainText(), cursorLineZeroBased(),
-                              cursorColumnZeroBased());
-}
-
-void SourceCodeView::triggerTypeHierarchyAtCursor() {
-  if (m_currentFilePath.isEmpty()) return;
-  emit typeHierarchyRequested(m_currentFilePath, toPlainText(), cursorLineZeroBased(),
-                              cursorColumnZeroBased());
-}
-
-void SourceCodeView::setSemanticTokens(const QVector<core::LspSemanticToken>& tokens,
-                                       bool isRange,
-                                       const core::LspRange& range) {
-  if (!m_editorViewport) return;
-  const size_t startLn = static_cast<size_t>((std::max)(0, range.start.line));
-  const size_t endLn = static_cast<size_t>((std::max)(range.start.line, range.end.line));
-  m_editorViewport->apply_semantic_tokens(tokens, isRange, startLn, endLn);
-}
-
-void SourceCodeView::setInactiveRegions(const QVector<core::LspRange>& regions) {
-  if (!m_editorViewport) return;
-  m_editorViewport->set_inactive_ranges(regions);
-}
-
-void SourceCodeView::refreshLocalIfZeroDimmingFallback() {
-  if (!m_editorViewport) return;
-  if (m_largeFileMode || isPlainDataFile(m_currentFilePath) ||
-      core::FortlsLspClient::isFortranFile(m_currentFilePath)) {
-    return;
-  }
-  const auto lang =
-      services::editor::TreeSitterService::detect_from_filename(m_currentFilePath.toStdString());
-  if (!m_currentFilePath.isEmpty() && lang != services::editor::EditorLanguage::C &&
-      lang != services::editor::EditorLanguage::Cpp &&
-      lang != services::editor::EditorLanguage::Assembly) {
-    return;
-  }
-  const std::vector<size_t> lines =
-      core::lsp_semantic_tokens::scanLocalIfZeroInactiveLines(m_engine.text());
-  std::unordered_set<size_t> lineSet(lines.begin(), lines.end());
-  m_editorViewport->set_inactive_lines(std::move(lineSet));
-}
-
-void SourceCodeView::acceptCompletionItem(const core::ClangdLspClient::LspCompletionItem& item) {
-  if (m_readOnly) return;
-  const QString insertText = item.insertText.isEmpty() ? item.label : item.insertText;
-  if (insertText.isEmpty() && !item.textEdit.has_value() && item.additionalTextEdits.isEmpty()) {
-    return;
-  }
-
-  if (m_editorViewport && m_editorViewport->has_independent_selections()) {
-    m_editorViewport->push_local_selections_to_engine();
-    m_editorViewport->set_suppress_delta_shift(true);
-  }
-
-  size_t finalCursorOffset = 0;
-  {
-    core::editor::BufferEngine::ScopedUndoGroup undoGroup(m_engine, /*breakPriorCoalesce=*/true);
-
-    const size_t activeByte = m_engine.selections().primary().active_byte;
-    size_t replaceStart = activeByte;
-    size_t replaceEnd = activeByte;
-    std::string insUtf8 = insertText.toStdString();
-
-    if (item.textEdit.has_value()) {
-      replaceStart =
-          core::WorkspaceEditApplier::lspPositionToByteOffset(m_engine, item.textEdit->range.start);
-      replaceEnd =
-          core::WorkspaceEditApplier::lspPositionToByteOffset(m_engine, item.textEdit->range.end);
-      if (replaceEnd < replaceStart) replaceEnd = replaceStart;
-      insUtf8 = item.textEdit->newText.toStdString();
-    } else {
-      const auto pt = m_engine.offset_to_point(activeByte);
-      const std::string lineSlice =
-          m_engine.slice(m_engine.line_range(pt.line).start_byte, pt.column);
-      const QString line =
-          QString::fromUtf8(lineSlice.data(), static_cast<qsizetype>(lineSlice.size()));
-      const int arrowPos = line.lastIndexOf(QStringLiteral("->"));
-      const int scopePos = line.lastIndexOf(QStringLiteral("::"));
-      int sepPos = line.lastIndexOf(QLatin1Char('.'));
-      if (arrowPos >= 0) sepPos = (std::max)(sepPos, arrowPos + 1);
-      if (scopePos >= 0) sepPos = (std::max)(sepPos, scopePos + 1);
-      int identStart = static_cast<int>(line.size());
-      while (identStart > 0 && (QChar::isLetterOrNumber(line.at(identStart - 1).unicode()) ||
-                                line.at(identStart - 1) == QLatin1Char('_'))) {
-        --identStart;
-      }
-      if (sepPos >= 0 && identStart == sepPos + 1) {
-        replaceStart = m_engine.line_range(pt.line).start_byte +
-                       static_cast<size_t>(line.left(sepPos + 1).toUtf8().size());
-      } else if (identStart < line.size()) {
-        replaceStart = m_engine.line_range(pt.line).start_byte +
-                       static_cast<size_t>(line.left(identStart).toUtf8().size());
-      }
-    }
-
-    struct PendingByteEdit {
-      size_t start = 0;
-      size_t end = 0;
-      std::string text;
-      bool isPrimary = false;
-    };
-    std::vector<PendingByteEdit> edits;
-    edits.reserve(1u + static_cast<size_t>(item.additionalTextEdits.size()));
-    edits.push_back(PendingByteEdit{replaceStart, replaceEnd, insUtf8, true});
-
-    for (const core::LspTextEdit& addEdit : item.additionalTextEdits) {
-      const size_t s =
-          core::WorkspaceEditApplier::lspPositionToByteOffset(m_engine, addEdit.range.start);
-      size_t e = core::WorkspaceEditApplier::lspPositionToByteOffset(m_engine, addEdit.range.end);
-      if (e < s) e = s;
-      edits.push_back(PendingByteEdit{s, e, addEdit.newText.toStdString(), false});
-    }
-
-    std::stable_sort(edits.begin(), edits.end(),
-                     [](const PendingByteEdit& a, const PendingByteEdit& b) {
-                       return a.start > b.start;
-                     });
-
-    size_t earlierDeltaBeforePrimary = 0;
-    for (const auto& ed : edits) {
-      m_engine.replace_range(ed.start, ed.end - ed.start, ed.text);
-      if (!ed.isPrimary && ed.end <= replaceStart) {
-        earlierDeltaBeforePrimary += ed.text.size();
-        earlierDeltaBeforePrimary -= (ed.end - ed.start);
-      }
-    }
-    finalCursorOffset = replaceStart + earlierDeltaBeforePrimary + insUtf8.size();
-    m_engine.set_cursor(finalCursorOffset);
-  }
-
-  if (m_editorViewport && m_editorViewport->has_independent_selections()) {
-    m_editorViewport->set_suppress_delta_shift(false);
-    m_editorViewport->pull_local_selections_from_engine();
-    m_editorViewport->viewport()->update();
-  } else {
-    setCursorByteOffset(finalCursorOffset);
-  }
 }
 
 }  // namespace gridlock::ui

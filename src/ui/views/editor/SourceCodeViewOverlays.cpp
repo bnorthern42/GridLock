@@ -244,6 +244,8 @@ void SourceCodeView::setDiagnostics(const QVector<core::utils::LspDiagnostic>& d
             m_diagnosticAnchors.append(core::editor::kInvalidAnchorId);
         }
     }
+    m_probedCodeActionsByZeroLine.clear();
+    m_pendingProbeZeroLineBySeq.clear();
     refreshCodeActionLightbulbsFromDiagnostics();
     highlightCurrentLine();
     if (m_lineNumberArea) m_lineNumberArea->update();
@@ -671,6 +673,8 @@ void SourceCodeView::updateSyntaxServiceLanguage() {
 }
 
 void SourceCodeView::setCurrentFile(const QString& filePath) {
+    m_probedCodeActionsByZeroLine.clear();
+    m_pendingProbeZeroLineBySeq.clear();
     const QFileInfo fi(filePath);
     m_currentFilePath = (!filePath.isEmpty() && fi.exists() && !fi.canonicalFilePath().isEmpty()) ? fi.canonicalFilePath() : filePath;
     core::WorkspaceEditApplier::registerOpenBuffer(m_currentFilePath, &m_engine);
