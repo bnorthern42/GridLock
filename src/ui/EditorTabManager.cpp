@@ -5,6 +5,7 @@
  */
 
 #include "EditorTabManager.hpp"
+#include "../services/editor/HeaderSourceSwitcher.hpp"
 
 #include <algorithm>
 
@@ -231,6 +232,15 @@ void EditorTabManager::wireEditorView(SourceCodeView* view) {
     connect(view, &SourceCodeView::openExecutionControlRequested, this, &EditorTabManager::openExecutionControlRequested);
     connect(view, &SourceCodeView::openTimepointHitLogRequested, this, &EditorTabManager::openTimepointHitLogRequested);
     connect(view, &SourceCodeView::timepointStatusMessage, this, &EditorTabManager::timepointStatusMessage);
+    connect(view, &SourceCodeView::switchHeaderSourceRequested, this, [this](int splitMode) {
+        if (splitMode == 1) {
+            (void)switchHeaderSource(Qt::Horizontal);
+        } else if (splitMode == 2) {
+            (void)switchHeaderSource(Qt::Vertical);
+        } else {
+            (void)switchHeaderSource(std::nullopt);
+        }
+    });
     connect(view, &SourceCodeView::timepointPairCreated, this, &EditorTabManager::timepointPairCreated);
     connect(view, &SourceCodeView::timepointRemoved, this, &EditorTabManager::timepointRemoved);
     connect(view, &SourceCodeView::hoverVariableRequested, this, &EditorTabManager::hoverVariableRequested);
@@ -668,27 +678,35 @@ int EditorTabManager::saveAllModifiedTabs() {
     return savedCount;
 }
 
-bool EditorTabManager::switchHeaderSource() {
+bool EditorTabManager::switchHeaderSource(std::optional<Qt::Orientation> splitOrientation) {
     auto* view = currentSourceCodeView();
     if (!view) return false;
-    const QFileInfo fi(view->property("absolutePath").toString());
+    const QString activePath = view->property("absolutePath").toString();
+    const QFileInfo fi(activePath);
     if (!fi.exists()) return false;
-    const QString ext = fi.suffix().toLower();
-    const bool isHeader = (ext == QStringLiteral("hpp") || ext == QStringLiteral("hxx") ||
-                           ext == QStringLiteral("hh") || ext == QStringLiteral("h"));
-    const QStringList candidates = isHeader
-                                       ? QStringList{QStringLiteral("cpp"), QStringLiteral("cxx"), QStringLiteral("cc"), QStringLiteral("c")}
-                                       : QStringList{QStringLiteral("hpp"), QStringLiteral("h"), QStringLiteral("hxx"), QStringLiteral("hh")};
-    for (const QString& targetExt : candidates) {
-        const QString candidatePath = fi.dir().filePath(fi.completeBaseName() + QLatin1Char('.') + targetExt);
-        if (QFileInfo::exists(candidatePath)) {
-            if (m_splitActive && m_focusedPane == SplitPane::Secondary) {
-                return openFileInSplit(candidatePath, m_splitOrientation) != nullptr;
-            }
-            return openFile(candidatePath) != nullptr;
-        }
+
+    QStringList openPaths;
+    for (SourceCodeView* v : openViews()) {
+        if (!v) continue;
+        const QString p = v->property("absolutePath").toString();
+        if (!p.isEmpty()) openPaths.append(p);
     }
-    return false;
+
+    const QString companion = services::editor::HeaderSourceSwitcher::resolveCompanion(
+        activePath, QDir::currentPath(), openPaths, true);
+    if (companion.isEmpty()) {
+        emit timepointStatusMessage(
+            tr("No companion header/source file found for '%1'.").arg(fi.fileName()));
+        return false;
+    }
+
+    if (splitOrientation.has_value()) {
+        return openFileInSplit(companion, *splitOrientation) != nullptr;
+    }
+    if (m_splitActive && m_focusedPane == SplitPane::Secondary) {
+        return openFileInSplit(companion, m_splitOrientation) != nullptr;
+    }
+    return openFile(companion) != nullptr;
 }
 
 SourceCodeView* EditorTabManager::navigateToLocation(const QString& filePath, int oneBasedLine, int zeroBasedColumn) {

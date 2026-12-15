@@ -150,7 +150,7 @@ public:
     int saveAllModifiedTabs();
 
     /** @brief Toggles the active editor tab between corresponding C/C++ header and source files. */
-    bool switchHeaderSource();
+    bool switchHeaderSource(std::optional<Qt::Orientation> splitOrientation = std::nullopt);
 
     /** @brief Opens or activates @p filePath and places the cursor at `(oneBasedLine, zeroBasedColumn)`. */
     SourceCodeView* navigateToLocation(const QString& filePath, int oneBasedLine, int zeroBasedColumn = 0);

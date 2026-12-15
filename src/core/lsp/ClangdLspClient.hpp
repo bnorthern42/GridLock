@@ -295,6 +295,13 @@ public:
                                std::chrono::milliseconds timeout = std::chrono::milliseconds(2000));
 
     /**
+     * @brief Queries clangd's `textDocument/switchSourceHeader` extension for @p filePath.
+     * @return Local filesystem path of the companion header/source, or empty string if unavailable.
+     */
+    QString switchSourceHeader(const QString& filePath,
+                               std::chrono::milliseconds timeout = std::chrono::milliseconds(400));
+
+    /**
      * @brief Resolves the declaration/definition location of the symbol in an inline buffer (1-based line).
      * @param sourceCode Full C/C++ source buffer text.
      * @param oneBasedLine 1-based line number of the symbol usage.

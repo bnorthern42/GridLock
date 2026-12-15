@@ -695,7 +695,7 @@ void EditorTabManager::populateTabBarContextMenu(QMenu* menu, QTabWidget* tabWid
     });
     openDisasmDownAct->setObjectName(QStringLiteral("tabActionOpenDisassemblySplitDown"));
     menu->addSeparator();
-    menu->addAction(tr("Switch Header/Source (F4)"), this, &EditorTabManager::switchHeaderSource);
+    menu->addAction(tr("Switch to Header/Source (Alt+O)"), this, [this]() { (void)switchHeaderSource(); });
 }
 
 void EditorTabManager::showTabBarContextMenu(QTabWidget* tabWidget, const QPoint& pos) {

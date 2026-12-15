@@ -839,4 +839,34 @@ QHash<QString, QString> ClangdLspClient::applyWorkspaceEditJson(
     return updatedFiles;
 }
 
+QString ClangdLspClient::switchSourceHeader(const QString& filePath,
+                                            std::chrono::milliseconds timeout) {
+    const QString normPath = normalizeLocalPath(filePath);
+    if (normPath.isEmpty() || timeout.count() <= 0 || !isRunning() || !m_handshakeSent) {
+        return {};
+    }
+    const int reqId = m_nextRequestId++;
+    sendJsonRpc(QJsonObject{
+        {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+        {QStringLiteral("id"), reqId},
+        {QStringLiteral("method"), QStringLiteral("textDocument/switchSourceHeader")},
+        {QStringLiteral("params"),
+         QJsonObject{{QStringLiteral("uri"), QUrl::fromLocalFile(normPath).toString()}}},
+    });
+    const QJsonObject resp = readResponseForId(reqId, timeout);
+    if (resp.isEmpty() || resp.contains(QStringLiteral("error"))) {
+        return {};
+    }
+    const QJsonValue resVal = resp.value(QStringLiteral("result"));
+    if (!resVal.isString()) {
+        return {};
+    }
+    const QString uriStr = resVal.toString().trimmed();
+    if (uriStr.isEmpty()) {
+        return {};
+    }
+    const QUrl url(uriStr);
+    return url.isLocalFile() ? normalizeLocalPath(url.toLocalFile()) : normalizeLocalPath(uriStr);
+}
+
 }  // namespace gridlock::core

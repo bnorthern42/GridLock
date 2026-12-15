@@ -174,6 +174,20 @@ bool SourceCodeView::executeExCommand(const QString& rawCmd) {
     return true;
   }
 
+  // 2c. `:A` / `:AV` / `:AS` Header/Source alternate switching
+  if (cmd.compare(QStringLiteral("a"), Qt::CaseInsensitive) == 0) {
+    emit switchHeaderSourceRequested(0);
+    return true;
+  }
+  if (cmd.compare(QStringLiteral("av"), Qt::CaseInsensitive) == 0) {
+    emit switchHeaderSourceRequested(1);
+    return true;
+  }
+  if (cmd.compare(QStringLiteral("as"), Qt::CaseInsensitive) == 0) {
+    emit switchHeaderSourceRequested(2);
+    return true;
+  }
+
   // 3. `:set vim` / `:set novim` / `:set vim!`
   if (cmd.startsWith(QStringLiteral("set "))) {
     const QString arg = cmd.mid(4).trimmed();

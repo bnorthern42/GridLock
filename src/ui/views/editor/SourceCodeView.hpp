@@ -677,6 +677,8 @@ signals:
     void openExecutionControlRequested(const QString& file, int line);
     void openTimepointHitLogRequested(uint64_t eventPointId);
     void timepointStatusMessage(const QString& message);
+    /// @brief Emitted by Vim `:A` (`0`), `:AV` (`1`), or `:AS` (`2`) to switch to companion header/source.
+    void switchHeaderSourceRequested(int splitMode);
     void timepointPairCreated(uint64_t eventPointId, const QString& startFile, int startLine,
                               const QString& endFile, int endLine);
     void timepointRemoved(uint64_t eventPointId, const QString& file, int startLine, int endLine);

@@ -569,9 +569,9 @@ void MainWindow::setupMenu() {
         if (m_editorTabManager) m_editorTabManager->saveAllModifiedTabs();
     });
 
-    QAction* switchHdrAct = fileMenu->addAction(tr("Switch &Header/Source"));
+    QAction* switchHdrAct = fileMenu->addAction(tr("Switch &Header / Source"));
     switchHdrAct->setObjectName(QStringLiteral("file.switch_header_source"));
-    switchHdrAct->setShortcut(QKeySequence(Qt::Key_F4));
+    switchHdrAct->setShortcuts({QKeySequence(Qt::ALT | Qt::Key_O), QKeySequence(Qt::Key_F4)});
     connect(switchHdrAct, &QAction::triggered, this, [this]() {
         if (m_editorTabManager) m_editorTabManager->switchHeaderSource();
     });
