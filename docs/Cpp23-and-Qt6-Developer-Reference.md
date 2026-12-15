@@ -191,7 +191,7 @@ void filterAndClamp(QList<QString>& names, std::vector<int>& ranks, int maxRank)
 
 ### 5. RAII, Deterministic Lifetimes, Concurrency & the C99 Plugin ABI Boundary
 
-* **Single Ownership (`std::unique_ptr`) & Scope Guards (`QScopeGuard`):** Use `std::unique_ptr<T>` for non-`QObject` heap ownership (and Qt parent-child ownership for `QObject` trees—never mix `std::unique_ptr` with a parented `QObject`!). Use `qScopeGuard([&] { ... })` (`<QScopeGuard>`) for deterministic state restoration in tests and exception-safe cleanup.
+* **Single Ownership (`std::unique_ptr`) & Scope Guards (`QScopeGuard`):** Use `std::unique_ptr<T>` for non-`QObject` heap ownership (and Qt parent-child ownership for `QObject` trees-never mix `std::unique_ptr` with a parented `QObject`!). Use `qScopeGuard([&] { ... })` (`<QScopeGuard>`) for deterministic state restoration in tests and exception-safe cleanup.
 * **Cooperative Cancellation (`std::jthread` + `std::stop_token`):** For dedicated non-Qt background workers (for example, FIFO/stream readers), prefer `std::jthread` over `std::thread` so destruction automatically calls `request_stop()` and `join()` without risking `std::terminate()`.
 * **Strongly Typed Durations (`std::chrono` + `QDeadlineTimer`):** Express timeouts with `std::chrono::milliseconds` / `std::chrono::seconds` (`using namespace std::chrono_literals;`, e.g., `250ms`, `5s`) and track elapsed budgets with `QDeadlineTimer` rather than raw `int timeoutMs` parameters.
 * **Respect the Frozen C99 Plugin ABI Boundary (`include/gridlock/plugin_*.h`):**
@@ -221,7 +221,7 @@ GridLock is a **pure Qt 6 Widgets** desktop application (zero QML or Qt Quick). 
 1. **Parent-Child Object Trees:** When a `QObject` / `QWidget` is constructed with a parent (`new QPushButton(tr("Inspect"), this)`), the parent owns it and destroys it automatically in `~QObject()`. Do **not** wrap parented `QObject`s in `std::unique_ptr` (double-free on teardown).
 2. **Never `delete` Synchronously Inside a Self-Emitted Slot:** Deleting an object while its own signal is still dispatching causes a deterministic use-after-free. Always call **`obj->deleteLater()`** when tearing down a `QObject` from a connected slot.
 3. **Guard Deferred, Async & Nested-Event-Loop Callbacks with `QPointer<T>`:**
-   * Any lambda posted via `QTimer::singleShot`, `QMetaObject::invokeMethod`, or `QFutureWatcher::finished` that outlives its receiver—or code running immediately after a nested event loop (`QMenu::exec()`, `QDialog::exec()`, `QMessageBox::warning()`)—**must** check a `QPointer<Self>` guard before touching `this` or child widgets.
+   * Any lambda posted via `QTimer::singleShot`, `QMetaObject::invokeMethod`, or `QFutureWatcher::finished` that outlives its receiver-or code running immediately after a nested event loop (`QMenu::exec()`, `QDialog::exec()`, `QMessageBox::warning()`)-**must** check a `QPointer<Self>` guard before touching `this` or child widgets.
 4. **Prevent Duplicate Connections:** When re-binding reusable widgets or coordinators across sessions, use `Qt::UniqueConnection` (or disconnect the stored `QMetaObject::Connection` handle) and prefer compile-time checked functor/PMF syntax (`connect(btn, &QPushButton::clicked, this, &MyWidget::onClicked)`).
 
 ```cpp
@@ -278,7 +278,7 @@ public:
     void startScan(const QString& filterText) {
         const std::uint64_t gen = ++m_activeGen;
         m_dispatchedGen = gen;
-        // Worker computes plain value structs only — zero QWidget/QPixmap/QSqlDatabase access!
+        // Worker computes plain value structs only - zero QWidget/QPixmap/QSqlDatabase access!
         m_watcher->setFuture(QtConcurrent::run([filterText]() -> std::vector<ProcEntry> {
             std::vector<ProcEntry> out;
             // ... scan /proc off the GUI thread ...
@@ -345,14 +345,14 @@ GridLock supports 19 dark and light themes (including High-Contrast Dark/Light) 
 ## Official Qt 6 & C++23 Reference Links
 
 * [Qt 6 Official Documentation Home](https://doc.qt.io/qt-6/index.html)
-* [Qt 6 Core (`Qt6::Core`)](https://doc.qt.io/qt-6/qtcore-index.html) — [Signals & Slots](https://doc.qt.io/qt-6/signalsandslots.html) · [Object Trees & Ownership](https://doc.qt.io/qt-6/objecttrees.html) · [Thread Support in Qt](https://doc.qt.io/qt-6/threads.html)
-* [Qt 6 Widgets (`Qt6::Widgets`)](https://doc.qt.io/qt-6/qtwidgets-index.html) — [Layout Management](https://doc.qt.io/qt-6/layout.html) · [Model/View Programming](https://doc.qt.io/qt-6/model-view-programming.html) · [Graphics View Framework](https://doc.qt.io/qt-6/graphicsview.html)
+* [Qt 6 Core (`Qt6::Core`)](https://doc.qt.io/qt-6/qtcore-index.html) - [Signals & Slots](https://doc.qt.io/qt-6/signalsandslots.html) · [Object Trees & Ownership](https://doc.qt.io/qt-6/objecttrees.html) · [Thread Support in Qt](https://doc.qt.io/qt-6/threads.html)
+* [Qt 6 Widgets (`Qt6::Widgets`)](https://doc.qt.io/qt-6/qtwidgets-index.html) - [Layout Management](https://doc.qt.io/qt-6/layout.html) · [Model/View Programming](https://doc.qt.io/qt-6/model-view-programming.html) · [Graphics View Framework](https://doc.qt.io/qt-6/graphicsview.html)
 * [Qt 6 Concurrent (`Qt6::Concurrent`)](https://doc.qt.io/qt-6/qtconcurrent-index.html) · [Qt 6 Test (`Qt6::Test`)](https://doc.qt.io/qt-6/qttest-index.html)
-* [cppreference.com — ISO C++23 Language & Library Support](https://en.cppreference.com/w/cpp/23)
+* [cppreference.com - ISO C++23 Language & Library Support](https://en.cppreference.com/w/cpp/23)
 
 ---
 
 ## Video References
 
-* [Introduction to Qt Widgets (Part 01) - Hello World (KDAB)](https://www.youtube.com/watch?v=g7yijWiZTmI) — KDAB's authoritative Qt Widgets series covering `QObject` parent-child ownership, layouts, signals/slots, and desktop architecture.
-* [C++ Programming Course – Beginner to Advanced (freeCodeCamp.org)](https://www.youtube.com/watch?v=8jLOx1hD3_o) — comprehensive C++20/modern C++ walkthrough covering memory ownership, templates, concepts, value categories, and STL idioms.
+* [Introduction to Qt Widgets (Part 01) - Hello World (KDAB)](https://www.youtube.com/watch?v=g7yijWiZTmI) - KDAB's authoritative Qt Widgets series covering `QObject` parent-child ownership, layouts, signals/slots, and desktop architecture.
+* [C++ Programming Course – Beginner to Advanced (freeCodeCamp.org)](https://www.youtube.com/watch?v=8jLOx1hD3_o) - comprehensive C++20/modern C++ walkthrough covering memory ownership, templates, concepts, value categories, and STL idioms.

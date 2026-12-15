@@ -70,7 +70,7 @@ struct KeyMatchResult {
   QString snippetPrefix;
 };
 
-/// @brief Exported summary of a plugin keymap leaf or chord group for `WhichKeyPopup` synchronization.
+/// @brief Exported summary of a plugin keymap leaf or chord group for `WhatKeyPopup` synchronization.
 struct ExportedPluginChordEntry {
   int32_t mode = GRIDLOCK_KEYMAP_MODE_GLOBAL;
   QString lhs;
@@ -139,7 +139,7 @@ class KeymapTrieEngine : public QObject, public IPluginSubsystem {
   /// @returns `GRIDLOCK_OK` if `leaderNotation` parses cleanly.
   GridLockStatus setLeaderKey(const QString& leaderNotation);
 
-  /// @brief Registers a `WhichKeyPopup` group label at `prefixLhs` in `mode`.
+  /// @brief Registers a `WhatKeyPopup` group label at `prefixLhs` in `mode`.
   GridLockStatus registerChordGroup(uint32_t ownerPluginId,
                                     const QString& pluginIdStr,
                                     int32_t mode,
@@ -154,7 +154,7 @@ class KeymapTrieEngine : public QObject, public IPluginSubsystem {
                                   const QString& snippetPrefix,
                                   const QString& description);
 
-  /// @brief Returns all registered plugin chord leaves and chord groups for `WhichKeyPopup`.
+  /// @brief Returns all registered plugin chord leaves and chord groups for `WhatKeyPopup`.
   [[nodiscard]] QVector<ExportedPluginChordEntry> exportedPluginChords() const;
 
   /// @brief Returns the current `GridLockEditorMode` value.

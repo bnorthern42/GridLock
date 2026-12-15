@@ -443,16 +443,18 @@ class ConfigManager {
   void setFormatOnSaveEnabled(bool enabled);
   /** @brief Returns whether the dedicated Git Blame gutter lane (`editor.show_git_blame_gutter`) is enabled (default: false). */
   bool showGitBlameGutter() const;
-  /** @brief Sets and persists `editor.show_git_blame_gutter`. */
+  /** @brief Sets and persists `editor.show_git_blame_gutter` and notifies registered live observers. */
   void setShowGitBlameGutter(bool enabled);
+  /** @brief Registers a `QPointer`-guarded listener invoked whenever `showGitBlameGutter()` changes. */
+  void registerGitBlameGutterListener(QObject* context, std::function<void(bool)> callback);
   /** @brief Returns the configured Vim `<leader>` key notation (`editor.leader_key`, default: `"Space"`). */
   QString leaderKeyNotation() const;
   /** @brief Sets and persists `editor.leader_key`. */
   void setLeaderKeyNotation(const QString& notation);
-  /** @brief Returns the `WhichKeyPopup` activation delay in milliseconds (`editor.which_key_delay_ms`, default: 350). */
-  int whichKeyDelayMs() const;
-  /** @brief Sets and persists `editor.which_key_delay_ms`. */
-  void setWhichKeyDelayMs(int delayMs);
+  /** @brief Returns the `WhatKeyPopup` activation delay in milliseconds (`editor.what_key_delay_ms`, default: 350). */
+  int whatKeyDelayMs() const;
+  /** @brief Sets and persists `editor.what_key_delay_ms`. */
+  void setWhatKeyDelayMs(int delayMs);
   /** @brief Returns whether `LspCompletionPopup`'s side-by-side preview drawer (`editor.completion_preview_drawer`) is shown (default: true). */
   bool showCompletionPreviewDrawer() const;
   /** @brief Sets and persists `editor.completion_preview_drawer`. */
@@ -626,6 +628,7 @@ class ConfigManager {
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_slurmMenuVisibilityListeners; ///< Live File-menu Submit Slurm Job visibility observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_inlayHintsListeners; ///< Live LSP inlay-hints visibility observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_semanticHighlightingListeners; ///< Live LSP semantic-highlighting & inactive-dimming observers.
+  std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_gitBlameGutterListeners; ///< Live multi-pane Git Blame gutter visibility observers.
 
   static constexpr const char* kOrg = "gridlock"; ///< QSettings organization identifier.
   static constexpr const char* kApp = "debugger"; ///< QSettings application identifier.

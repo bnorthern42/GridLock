@@ -846,6 +846,10 @@ void ConfigManager::setShowGitBlameGutter(bool enabled) {
   s.setValue(QStringLiteral("editor/show_git_blame_gutter"), enabled);
   s.sync();
   m_cachedDebuggerIniMtimeMs = -2;
+  const auto snap = m_gitBlameGutterListeners;
+  for (const auto& [ctx, cb] : snap) {
+    if (ctx && cb) cb(enabled);
+  }
 }
 
 QString ConfigManager::leaderKeyNotation() const {
@@ -876,28 +880,28 @@ void ConfigManager::setLeaderKeyNotation(const QString& notation) {
   m_cachedDebuggerIniMtimeMs = -2;
 }
 
-int ConfigManager::whichKeyDelayMs() const {
+int ConfigManager::whatKeyDelayMs() const {
   const QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
-  if (s.contains(QStringLiteral("editor/which_key_delay_ms"))) {
-    return std::clamp(s.value(QStringLiteral("editor/which_key_delay_ms"), 350).toInt(), 50, 3000);
+  if (s.contains(QStringLiteral("editor/what_key_delay_ms"))) {
+    return std::clamp(s.value(QStringLiteral("editor/what_key_delay_ms"), 350).toInt(), 50, 3000);
   }
   if (const auto* ed = m_tomlState->config["editor"].as_table()) {
-    if (const auto* v = ed->get("which_key_delay_ms"); v && v->is_integer()) {
+    if (const auto* v = ed->get("what_key_delay_ms"); v && v->is_integer()) {
       return std::clamp(static_cast<int>(v->as_integer()->get()), 50, 3000);
     }
   }
   return 350;
 }
 
-void ConfigManager::setWhichKeyDelayMs(int delayMs) {
+void ConfigManager::setWhatKeyDelayMs(int delayMs) {
   const int clamped = std::clamp(delayMs, 50, 3000);
   toml::table edTbl;
   if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
-  edTbl.insert_or_assign("which_key_delay_ms", static_cast<int64_t>(clamped));
+  edTbl.insert_or_assign("what_key_delay_ms", static_cast<int64_t>(clamped));
   m_tomlState->config.insert_or_assign("editor", edTbl);
   saveGlobalConfig();
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
-  s.setValue(QStringLiteral("editor/which_key_delay_ms"), clamped);
+  s.setValue(QStringLiteral("editor/what_key_delay_ms"), clamped);
   s.sync();
   m_cachedDebuggerIniMtimeMs = -2;
 }

@@ -219,7 +219,9 @@ LspCompletionPopup::LspCompletionPopup(QWidget* parent)
       m_resolveTimer(new QTimer(this)) {
   setObjectName(QStringLiteral("lspCompletionPopup"));
   setWindowFlags(Qt::ToolTip | Qt::FramelessWindowHint);
-  setAttribute(Qt::WA_TranslucentBackground, true);
+  setAttribute(Qt::WA_StyledBackground, true);
+  setAutoFillBackground(true);
+  if (viewport()) viewport()->setAutoFillBackground(true);
   setMouseTracking(true);
   setColumnCount(3);
   setHeaderHidden(true);
@@ -350,11 +352,24 @@ void LspCompletionPopup::reloadStyle() {
                                .arg(accent.red())
                                .arg(accent.green())
                                .arg(accent.blue());
+  QPalette p = palette();
+  for (auto cg : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
+    p.setColor(cg, QPalette::Window, QColor(pal.canvasHex));
+    p.setColor(cg, QPalette::Base, QColor(pal.canvasHex));
+    p.setColor(cg, QPalette::Text, QColor(pal.textHex));
+  }
+  setPalette(p);
+  if (viewport()) viewport()->setPalette(p);
+
   setStyleSheet(QStringLiteral(
-      "#lspCompletionPopup { background: %1; border: 1px solid %2; border-radius: 8px; padding: 3px 0px; outline: none; }\n"
-      "#lspCompletionPopup::item { padding: 2px 4px; color: %3; border: 1px solid transparent; border-radius: 4px; }\n"
-      "#lspCompletionPopup::item:selected { background: %4; color: %3; border: 1px solid %2; }\n"
-      "#lspCompletionPopup::item:hover:!selected { background: %5; }\n")
+      "QTreeWidget#lspCompletionPopup { background-color: %1; border: 1px solid %2; border-radius: 6px; "
+      "padding: 4px 28px 4px 2px; outline: none; show-decoration-selected: 1; }\n"
+      "QTreeWidget#lspCompletionPopup > QWidget { background-color: %1; }\n"
+      "QTreeWidget#lspCompletionPopup::item { padding: 3px 6px; color: %3; border: none; }\n"
+      "QTreeWidget#lspCompletionPopup::item:selected, "
+      "QTreeWidget#lspCompletionPopup::item:selected:active, "
+      "QTreeWidget#lspCompletionPopup::item:selected:!active { background-color: %4; color: %3; border: none; }\n"
+      "QTreeWidget#lspCompletionPopup::item:hover:!selected { background-color: %5; }\n")
       .arg(pal.canvasHex, pal.accentHex, pal.textHex, selBgCss, hoverBg.name()));
   const QColor detailFg(pal.mutedTextHex);
   for (int i = 0; i < topLevelItemCount(); ++i) {
@@ -362,9 +377,10 @@ void LspCompletionPopup::reloadStyle() {
   }
   if (m_drawerToggleBtn) {
     const QColor btnCol(m_previewDrawerEnabled ? pal.accentHex : pal.mutedTextHex);
-    m_drawerToggleBtn->setIcon(core::managers::ThemeManager::faIcon(fa::fa_circle_info, btnCol));
+    m_drawerToggleBtn->setIcon(core::managers::ThemeManager::faIcon(fa::fa_solid, fa::fa_circle_info, btnCol));
+    m_drawerToggleBtn->setIconSize(QSize(13, 13));
     m_drawerToggleBtn->setStyleSheet(
-        QStringLiteral("QToolButton { background: %1; border: 1px solid %2; border-radius: 4px; }")
+        QStringLiteral("QToolButton { background-color: %1; border: 1px solid %2; border-radius: 4px; padding: 1px; }")
             .arg(pal.headerHex, pal.borderHex));
   }
   if (m_previewDrawer) m_previewDrawer->reloadChrome();
@@ -505,21 +521,36 @@ void LspCompletionPopup::syncPreviewDrawerGeometry() {
   const QRect popupRect = frameGeometry();
   const QScreen* scr = QGuiApplication::screenAt(popupRect.topLeft());
   if (!scr) scr = screen() ? screen() : QGuiApplication::primaryScreen();
-  const QRect avail =
+  QRect avail =
       (scr && scr->availableGeometry().isValid()) ? scr->availableGeometry() : QRect(0, 0, 1440, 900);
+  if (parentWidget() && parentWidget()->window() &&
+      QGuiApplication::platformName() == QLatin1String("offscreen")) {
+    avail = avail.united(parentWidget()->window()->frameGeometry());
+  }
 
-  const int drawerW = m_previewDrawer->width();
+  const int drawerW = (std::min)(m_previewDrawer->width(), (std::max)(260, avail.width() - 12));
   const int drawerH = (std::max)(popupRect.height(), 170);
   int x = popupRect.right() + 5;
-  if (x + drawerW > avail.right() - 6) {
-    const int flippedLeft = popupRect.left() - drawerW - 5;
-    if (flippedLeft >= avail.left() + 6) {
-      x = flippedLeft;
-    } else {
-      x = (std::max)(avail.left() + 6, avail.right() - drawerW - 6);
-    }
-  }
   int y = popupRect.top();
+  if (x + drawerW <= avail.right() - 6) {
+    // Fits cleanly to the right of LspCompletionPopup.
+  } else if (popupRect.left() - drawerW - 5 >= avail.left() + 6) {
+    // Fits cleanly to the left of LspCompletionPopup.
+    x = popupRect.left() - drawerW - 5;
+  } else {
+    // Narrow screen: dock vertically below or above popupRect so the two windows never overlap.
+    x = std::clamp(popupRect.left(), avail.left() + 6,
+                   (std::max)(avail.left() + 6, avail.right() - drawerW - 6));
+    if (popupRect.bottom() + 5 + drawerH <= avail.bottom() - 6) {
+      y = popupRect.bottom() + 5;
+    } else if (popupRect.top() - drawerH - 5 >= avail.top() + 6) {
+      y = popupRect.top() - drawerH - 5;
+    } else {
+      y = popupRect.bottom() + 5;
+    }
+    m_previewDrawer->setGeometry(x, y, drawerW, drawerH);
+    return;
+  }
   if (y + drawerH > avail.bottom() - 6) {
     y = (std::max)(avail.top() + 6, avail.bottom() - drawerH - 6);
   }
@@ -540,6 +571,15 @@ void LspCompletionPopup::updateColumnWidths() {
     m_drawerToggleBtn->move(width() - m_drawerToggleBtn->width() - 6, 4);
     m_drawerToggleBtn->raise();
   }
+}
+
+void LspCompletionPopup::paintEvent(QPaintEvent* event) {
+  if (viewport()) {
+    const auto pal = core::managers::ThemeManager::activePalette();
+    QPainter bg(viewport());
+    bg.fillRect(viewport()->rect(), QColor(pal.canvasHex));
+  }
+  QTreeWidget::paintEvent(event);
 }
 
 void LspCompletionPopup::resizeEvent(QResizeEvent* event) {
@@ -596,8 +636,12 @@ void LspCompletionPopup::positionBelow(const QPoint& globalTopLeft, int preferre
                                        int anchorHeight) {
   const QScreen* scr = QGuiApplication::screenAt(globalTopLeft);
   if (!scr) scr = screen() ? screen() : QGuiApplication::primaryScreen();
-  const QRect avail = (scr && scr->availableGeometry().isValid()) ? scr->availableGeometry()
-                                                                  : QRect(0, 0, 1366, 768);
+  QRect avail = (scr && scr->availableGeometry().isValid()) ? scr->availableGeometry()
+                                                            : QRect(0, 0, 1366, 768);
+  if (parentWidget() && parentWidget()->window() &&
+      QGuiApplication::platformName() == QLatin1String("offscreen")) {
+    avail = avail.united(parentWidget()->window()->frameGeometry());
+  }
   const int targetW =
       (preferredWidth > 0) ? (std::max)(preferredWidth, m_preferredWidth) : m_preferredWidth;
   const QRect clamped = clampGeometryToScreen(globalTopLeft, targetW, avail, anchorHeight);

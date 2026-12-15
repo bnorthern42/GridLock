@@ -10,6 +10,7 @@
 #include "MainWindowDocCaptureDialogs.hpp"
 #include "MainWindowDocCaptureHelpers.hpp"
 #include "MainWindowDocCapturePrefs.hpp"
+#include "MainWindowDocCaptureV17.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -720,6 +721,7 @@ bool MainWindow::captureDocumentationScreenshots(const QString& outputDir) {
     if (!doc_capture::captureAllPreferencesTabs(this, dir, suffix)) return false;
     if (!doc_capture::captureAssemblyAndTutorialsShots(this, dir, suffix, deadlockSrc, bpLine)) return false;
     if (!AttachProcessDialog::captureDocumentationPreviews(this, outputDir, suffix)) return false;
+    if (!doc_capture::captureV17FeatureScreenshots(this, dir, suffix, deadlockSrc)) return false;
   }
 
   // Restore default theme.

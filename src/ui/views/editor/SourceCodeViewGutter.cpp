@@ -710,7 +710,10 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
             QPainterPath chev; chev.moveTo(cx - 3.6, cy - 4.5); chev.lineTo(cx + 4.6, cy); chev.lineTo(cx - 3.6, cy + 4.5); chev.lineTo(cx - 1.7, cy); chev.closeSubpath();
             painter.setPen(QPen(QColor("#fbbf24"), 1.1)); painter.setBrush(QColor(245, 158, 11, 185)); painter.drawPath(chev);
         } else if (!lineMarkers.isEmpty()) {
+            painter.save();
+            painter.translate(lanes.iconLeft, 0);
             (void)paintGutterEventMarkerRow(painter, lineMarkers, iconLaneW, cy, baseGutterFont);
+            painter.restore();
             if (lineOneBased == m_executionLine) {
                 painter.fillRect(QRect(gutterW - 3, top, 2, rowH), QColor(gutterThemePal.successHex));
             }
@@ -738,7 +741,7 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
                     if (const auto sit = signByLine.constFind(lineOneBased); sit != signByLine.constEnd()) {
                         QFont sFont = baseGutterFont; sFont.setBold(true); sFont.setPointSize((std::max)(7, baseGutterFont.pointSize() - 2));
                         painter.setFont(sFont); painter.setPen(resolveSignTokenColor(sit->signHlToken, gutterThemePal));
-                        painter.drawText(QRectF(1.0, top, iconLaneW, rowH), Qt::AlignCenter, sit->signText.left(2));
+                        painter.drawText(QRectF(lanes.iconLeft + 1.0, top, iconLaneW, rowH), Qt::AlignCenter, sit->signText.left(2));
                     }
                     break;
             }
@@ -747,7 +750,7 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
         if (const auto rit = ranksByLine.find(lineOneBased); rit != ranksByLine.end()) {
             const QString label = (rit->second.count > 1) ? QStringLiteral("R%1+%2").arg(rit->second.lead).arg(rit->second.count - 1) : QStringLiteral("R%1").arg(rit->second.lead);
             const qreal pillH = (std::min)(static_cast<qreal>(rowH) - 2.0, rankMetrics.pillH);
-            const QRectF pillRect(iconLaneW + 1.0, cy - pillH * 0.5, rankLaneW - 3.0, pillH);
+            const QRectF pillRect(lanes.rankLeft + 1.0, cy - pillH * 0.5, rankLaneW - 3.0, pillH);
             const QString bgHex = rit->second.active ? gutterThemePal.warningHex : gutterThemePal.surfaceHex;
             painter.setPen(Qt::NoPen); painter.setBrush(QColor(bgHex)); painter.drawRoundedRect(pillRect, 3.0, 3.0);
             painter.setFont(rankMetrics.font); painter.setPen(QColor(gutterThemePal.contrastTextFor(bgHex)));

@@ -1,7 +1,7 @@
 /**
  * @file KeyChordTrie.hpp
  * @brief Canonical multi-stroke `KeyStroke` normalization and prefix trie (`KeyChordTrie`)
- *        powering Emacs/Neovim-style key chords, snippet chords, and `WhichKeyPopup`.
+ *        powering Emacs/Neovim-style key chords, snippet chords, and `WhatKeyPopup`.
  */
 
 #pragma once

@@ -15,7 +15,7 @@ GridLock's **MPI Message Queue Inspector** (`MpirMessageQueueAdapter` + `MpiData
 When the optional `libgridlock_pmpi.so` sidecar is active, GridLock tracks custom datatypes constructed via `MPI_Type_contiguous`, `MPI_Type_vector`, `MPI_Type_indexed`, `MPI_Type_create_struct`, `MPI_Type_create_subarray`, `MPI_Type_commit`, and `MPI_Type_free` (`MpiDatatypeRegistry`):
 
 1. **Leading Element Payload Previews (`DATATYPE / PREVIEW`):**
-   * On `MPI_Send` / `MPI_Isend`, the interposer captures up to 64 bounds-checked leading bytes (copying only provably contiguous fields/blocks without reading across unallocated holes) and decodes leading values directly in column 9 of **Unified & Requests** — for example, `vector(2,2,4,f64): [1.5, 2.25, 3.75, 4]` or `struct{i32,f64}: [{i32=42, f64=3.125}]`.
+   * On `MPI_Send` / `MPI_Isend`, the interposer captures up to 64 bounds-checked leading bytes (copying only provably contiguous fields/blocks without reading across unallocated holes) and decodes leading values directly in column 9 of **Unified & Requests** - for example, `vector(2,2,4,f64): [1.5, 2.25, 3.75, 4]` or `struct{i32,f64}: [{i32=42, f64=3.125}]`.
 2. **Sender vs. Receiver Type-Signature Validation (`DATATYPE MISMATCH`):**
    * `MpiQueueAnalyzer` recursively flattens nested derived signatures into canonical primitive scalar type-maps (with nesting-depth and overflow guards) so structurally equivalent transfers (`vector(2,2,4,f64)` x1 -> `f64` x4 or `contiguous(4,f64)` x1) validate cleanly while incompatible signatures (`struct{i32,f64}` x1 -> `f64` x2) or receive-buffer truncations highlight both endpoints in crimson (`DATATYPE MISMATCH`).
 
@@ -40,7 +40,7 @@ Open **MPI Diagnostics** (`Alt+5`) and select the **MPI Message Queues** sub-vie
 | **Unified & Requests** | `Rank`, `Peer`, `Direction`, `Tag`, `Bytes`, `Request`, `Callsite`, `Status`, `Datatype / Preview` | Combined view of queues, decoded leading payload elements for predefined & derived `MPI_Datatype`s, open `MPI_Request` handles (`MPI_Isend`/`MPI_Irecv`), and automated tag/partner/datatype mismatch & orphan diagnostics. |
 | **Posted Receives** | `Rank`, `Comm`, `Source`, `Tag`, `Buffer Addr`, `Bytes`, `Status` | Receives waiting for an incoming matching send (`MPI_Irecv` / `MPI_Recv`). |
 | **Pending Sends** | `Rank`, `Comm`, `Dest`, `Tag`, `Buffer Addr`, `Bytes`, `Status` | Outgoing sends blocked waiting for receiver handshake or buffer completion. |
-| **Unexpected Messages** | `Rank`, `Comm`, `Source`, `Tag`, `Buffer Addr`, `Bytes`, `Age / Match Hint` | Messages that arrived at a rank without a matching posted receive—the most common root cause of point-to-point deadlocks and tag mismatches. |
+| **Unexpected Messages** | `Rank`, `Comm`, `Source`, `Tag`, `Buffer Addr`, `Bytes`, `Age / Match Hint` | Messages that arrived at a rank without a matching posted receive-the most common root cause of point-to-point deadlocks and tag mismatches. |
 | **2D Comm Matrix** | `Src R0..R(N-1)` × `Dst R0..R(N-1)` | Interactive $N \times N$ traffic heatmap showing pending + unexpected counts per `(Sender, Receiver)` rank pair. |
 
 ### One-Click Buffer Memory Inspection

@@ -19,6 +19,7 @@
 
 #include "core/editor/BufferEngine.hpp"
 #include "core/git/GitGutterWorker.hpp"
+#include "core/managers/ConfigManager.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
 
 using namespace gridlock::core::editor;
@@ -121,6 +122,10 @@ class TestGitGutter : public QObject {
   }
 
   void editorContextMenuGitSubmenuBlameSyncHunkEnablementAndNonRepoDisable() {
+    QTemporaryDir cfgDir;
+    QVERIFY(cfgDir.isValid());
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+    gridlock::core::ConfigManager::instance().setShowGitBlameGutter(false);
     QTemporaryDir repoDir;
     QVERIFY(repoDir.isValid());
     QVERIFY(QDir(repoDir.path()).mkdir(QStringLiteral(".git")));
@@ -269,6 +274,41 @@ class TestGitGutter : public QObject {
     QTRY_COMPARE_WITH_TIMEOUT(
         QGuiApplication::clipboard() ? QGuiApplication::clipboard()->text() : QString(),
         line2Info->fullHash, 4000);
+  }
+
+  void multiPaneGitBlameGutterSynchronizesAcrossSplits() {
+    QTemporaryDir cfgDir;
+    QVERIFY(cfgDir.isValid());
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+    gridlock::core::ConfigManager::instance().setShowGitBlameGutter(false);
+
+    gridlock::ui::SourceCodeView paneA;
+    gridlock::ui::SourceCodeView paneB;
+    paneA.resize(640, 360);
+    paneB.resize(640, 360);
+    QVERIFY(!paneA.isGitBlameGutterVisible());
+    QVERIFY(!paneB.isGitBlameGutterVisible());
+
+    // Toggling Git Blame in Pane A immediately synchronizes Pane B in lockstep.
+    paneA.toggleGitBlameGutter();
+    QVERIFY(paneA.isGitBlameGutterVisible());
+    QVERIFY(paneB.isGitBlameGutterVisible());
+    QVERIFY(paneA.gutterLaneGeometry().blameWidth > 0);
+    QVERIFY(paneB.gutterLaneGeometry().blameWidth > 0);
+
+    // A newly opened split pane inherits the active Git Blame gutter visibility immediately.
+    gridlock::ui::SourceCodeView paneC;
+    paneC.resize(640, 360);
+    QVERIFY(paneC.isGitBlameGutterVisible());
+    QVERIFY(paneC.gutterLaneGeometry().blameWidth > 0);
+
+    // Toggling off from Pane B turns off all open panes simultaneously.
+    paneB.toggleGitBlameGutter();
+    QVERIFY(!paneA.isGitBlameGutterVisible());
+    QVERIFY(!paneB.isGitBlameGutterVisible());
+    QVERIFY(!paneC.isGitBlameGutterVisible());
+    QCOMPARE(paneA.gutterLaneGeometry().blameWidth, 0);
+    QCOMPARE(paneB.gutterLaneGeometry().blameWidth, 0);
   }
 };
 

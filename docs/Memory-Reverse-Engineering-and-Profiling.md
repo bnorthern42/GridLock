@@ -137,7 +137,7 @@ Click **`Actions / Export`** on the right edge of the plotter toolbar to export 
 
 | Action | Output Format | Behavior & External Workflow |
 | :--- | :--- | :--- |
-| **`Export CSV...`** | `.csv` | Writes evaluated array samples atomically via `QSaveFile` (`index,value,prev_value,delta` for 1D slices—automatically appending per-rank `rank_<r>` columns whenever **Overlay Ranks** is active—`row,col,value` for 2D fields, or `stop,value` for Scalar History) for external analysis in Python/Pandas, R, Julia, or spreadsheets. |
+| **`Export CSV...`** | `.csv` | Writes evaluated array samples atomically via `QSaveFile` (`index,value,prev_value,delta` for 1D slices-automatically appending per-rank `rank_<r>` columns whenever **Overlay Ranks** is active-`row,col,value` for 2D fields, or `stop,value` for Scalar History) for external analysis in Python/Pandas, R, Julia, or spreadsheets. |
 | **`Save PNG...`** | `.png` | Renders and saves a high-resolution image of the current 1D line plot, stem chart, or 2D heatmap including axes, tick labels, multi-rank legend, and colorbar. |
 | **`Open in gnuplot`** | `.gp` script + `.dat` data | Generates a ready-to-run Gnuplot script (`plot ... with linespoints` for 1D series or `splot ... matrix with pm3d` for 2D fields) paired with a plain-text data file and launches `gnuplot -persist` (with executable and stderr diagnostics) for publication-quality offline plotting and custom post-processing. |
 

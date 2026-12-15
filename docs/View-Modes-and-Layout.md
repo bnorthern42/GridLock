@@ -30,7 +30,7 @@ GridLock manages the central source editor (`EditorTabManager` / `SourceCodeView
 5. **Assembly & Sourceless Frame Recovery (`Auto-Assembly Step Mode`):**
    - When stopping inside an `.s`/`.S`/`.asm` assembly source file, GridLock activates instruction-level stepping (`stepi`/`nexti`) while preserving the active `.s` editor line highlight, surfaces `SplitSourceAsm`, raises the **`Registers`** dock with the target architecture's register groups (`x86-64`, `i386`, `AArch64`, `ARM`) expanded, and syncs **`Memory View`** to `$rsp`/`$esp`/`$sp` on initial stop (unless a watch address is pinned or custom layout lock is enabled).
    - When `Step Into` (`F11`) enters a stripped or sourceless frame with no DWARF line table (or a missing source file after path substitution), `DebugStepModeController` enters `Auto-Assembly Step Mode`, saves the user's prior `EditorViewMode` in `m_preAutoAsmViewMode`, switches `SourceOnly` workspaces cleanly into `AsmCfgOnly`, and surfaces `Registers` + `Memory View ($rsp/$sp)`.
-   - As soon as execution stops back in a frame with valid C/C++/Fortran source coordinates, GridLock restores `*m_preAutoAsmViewMode`—collapsing the assembly pane automatically if the user started in `SOURCE` mode, or preserving side-by-side panes if the user started in `SPLIT` mode.
+   - As soon as execution stops back in a frame with valid C/C++/Fortran source coordinates, GridLock restores `*m_preAutoAsmViewMode`-collapsing the assembly pane automatically if the user started in `SOURCE` mode, or preserving side-by-side panes if the user started in `SPLIT` mode.
 
 ---
 

@@ -135,14 +135,14 @@ u(1:99:2, 1)    = -1.0_real64  ! Stride-2 slice: start=1, stop=99, step=2
 ```
 
 > [!IMPORTANT]
-> **Hidden Heap Temporary on MPI Non-Contiguous Slices:** Passing a **column** `u(:, 1)` to `MPI_Isend` is contiguous in Fortran memory, whereas passing a **row** `u(1, :)` is strided! If an `MPI_Isend` buffer is non-contiguous, the compiler may allocate a hidden **copy-in temporary array** (`-Warray-temporaries`) that is **freed immediately when `MPI_Isend` returns**—corrupting or crashing asynchronous RDMA before `MPI_Wait` completes! Always pack strided Fortran halo rows into a `contiguous` scratch buffer or use `MPI_Type_vector`, and mark asynchronous MPI buffers `asynchronous`!
+> **Hidden Heap Temporary on MPI Non-Contiguous Slices:** Passing a **column** `u(:, 1)` to `MPI_Isend` is contiguous in Fortran memory, whereas passing a **row** `u(1, :)` is strided! If an `MPI_Isend` buffer is non-contiguous, the compiler may allocate a hidden **copy-in temporary array** (`-Warray-temporaries`) that is **freed immediately when `MPI_Isend` returns**-corrupting or crashing asynchronous RDMA before `MPI_Wait` completes! Always pack strided Fortran halo rows into a `contiguous` scratch buffer or use `MPI_Type_vector`, and mark asynchronous MPI buffers `asynchronous`!
 
 ### Dummy Array Argument Passing Conventions
 
 | Dummy Declaration | Example | Descriptor Passed? | Safety, Contiguity & When to Use |
 | :--- | :--- | :---: | :--- |
 | **Assumed-Shape (Default!)** | `real(real64), intent(inout) :: a(:, :)` | Yes (`CFI_cdesc_t` / dope vector: base, bounds, strides) | **Recommended for modern Fortran:** handles arbitrary strided slices without copying; add `contiguous` attribute (`real(real64), contiguous, intent(inout) :: a(:, :)`) on hot kernels to guarantee unit stride-1 vectorization. |
-| **Explicit-Shape** | `real(real64), intent(inout) :: a(nx, ny)` | No (raw base address) | Requires caller buffer to be contiguous—passing a non-contiguous slice `u(1:nx:2, :)` silently triggers a **copy-in / copy-out heap temporary**! |
+| **Explicit-Shape** | `real(real64), intent(inout) :: a(nx, ny)` | No (raw base address) | Requires caller buffer to be contiguous-passing a non-contiguous slice `u(1:nx:2, :)` silently triggers a **copy-in / copy-out heap temporary**! |
 | **Assumed-Size (Legacy F77)** | `real(real64) :: a(lda, *)` | No (raw base address) | Upper bound of last dimension unknown (`size(a)` illegal, no bounds check). Use only when calling legacy BLAS/LAPACK F77 interfaces (`dgemm`). |
 | **Assumed-Rank (F2018)** | `type(*), dimension(..) :: buf` | Yes (any rank $0 \dots 15$) | Used by `use mpi_f08` choice-buffer interfaces and C `ISO_Fortran_binding.h` wrappers. |
 
@@ -153,7 +153,7 @@ u(1:99:2, 1)    = -1.0_real64  ! Stride-2 slice: start=1, stop=99, step=2
 | **Shape & Bounds Inquiry** | `size(a [, dim])`, `shape(a)`, `lbound(a [, dim])`, `ubound(a [, dim])`, `is_contiguous(a)` (F2008), `allocated(a)`, `associated(p)`. |
 | **Reductions (`mask=` & `dim=` optional)** | `sum(a, mask=a>0)`, `product(a)`, `minval(a)`, `maxval(a)`, `minloc(a)`, `maxloc(a)`, `any(mask)`, `all(mask)`, `count(mask)`, `norm2(v)` (F2008 overflow-safe Euclidean $L_2$ norm!). |
 | **Linear Algebra & Structural** | `dot_product(x, y)` (conjugates `x` if complex!), `matmul(A, B)` (prefer BLAS `dgemm` for large $N > 64$), `transpose(A)`, `reshape(src, [m, n])`, `pack(a, mask)`, `unpack(vec, mask, field)`, `spread(v, dim, ncopies)`. |
-| **Masked Assignment** | `where (u < 0.0_real64) u = 0.0_real64` (vectorizable elementwise mask; note **`forall` was obsolescent in Fortran 2018**—use `do concurrent` or standard `do` loops instead!). |
+| **Masked Assignment** | `where (u < 0.0_real64) u = 0.0_real64` (vectorizable elementwise mask; note **`forall` was obsolescent in Fortran 2018**-use `do concurrent` or standard `do` loops instead!). |
 
 ---
 
@@ -172,7 +172,7 @@ u(1:99:2, 1)    = -1.0_real64  ! Stride-2 slice: start=1, stop=99, step=2
 
 ### Prefer `allocatable` Over `pointer` (99% of Scientific Fortran)
 
-Unlike C pointers, a Fortran **`allocatable`** array owns its memory exclusively, **cannot alias** any other variable (giving the compiler automatic C-`restrict`-grade vectorization!), and **automatically deallocates itself on scope exit** (leak-free RAII semantics—even for `allocatable` components inside nested derived types!):
+Unlike C pointers, a Fortran **`allocatable`** array owns its memory exclusively, **cannot alias** any other variable (giving the compiler automatic C-`restrict`-grade vectorization!), and **automatically deallocates itself on scope exit** (leak-free RAII semantics-even for `allocatable` components inside nested derived types!):
 
 ```fortran
 subroutine step_workspace(nx, ny, status_ok)
@@ -192,7 +192,7 @@ subroutine step_workspace(nx, ny, status_ok)
     allocate(next_buf(nx, ny), source=1.0_real64)
     call move_alloc(from=next_buf, to=scratch) ! `scratch` now owns `next_buf`; `next_buf` becomes unallocated!
     status_ok = .true.
-    ! `scratch` is automatically deallocated here on return — zero memory leaks!
+    ! `scratch` is automatically deallocated here on return - zero memory leaks!
 end subroutine step_workspace
 ```
 
@@ -338,7 +338,7 @@ call co_sum(global_energy)                    ! F2018 intrinsic collective reduc
 
 ### 3. Modern `use mpi_f08` vs. Legacy `use mpi` / `include 'mpif.h'`
 
-**Never** use `include 'mpif.h'` in new Fortran code (zero compile-time argument checking—forgetting `ierr` corrupts the stack silently!). Prefer **`use mpi_f08`**:
+**Never** use `include 'mpif.h'` in new Fortran code (zero compile-time argument checking-forgetting `ierr` corrupts the stack silently!). Prefer **`use mpi_f08`**:
 * Distinct strongly typed handles (`type(MPI_Comm)`, `type(MPI_Request)`, `type(MPI_Status)`) instead of raw `integer` handles.
 * Assumed-rank `type(*), dimension(..)` choice buffers with compile-time checking and **optional `ierror`** argument!
 * Pass **`MPI_DOUBLE_PRECISION`** (or `MPI_REAL8`) matching `real(real64)` and mark non-blocking `MPI_Isend`/`MPI_Irecv` buffers with the **`asynchronous`** attribute so aggressive optimizers never hoist reads/writes across `MPI_Wait`!
@@ -427,11 +427,11 @@ Fortran compilers emit DWARF (`DW_LANG_Fortran08` / `DW_LANG_Fortran18`) with se
    * `gfortran` and `flang-new` lower variable and procedure identifiers to **lowercase** in DWARF (`TemperatureField` appears as `temperaturefield` in **Variables** and `print temperaturefield`).
    * Module-level variables and procedures inside `module mesh_kernels_mod` carry qualified DWARF names (`mesh_kernels_mod::axpy_2d`) while the underlying ELF symbol in **Symbols** / **Disassembly** mangles as `__mesh_kernels_mod_MOD_axpy_2d` (GFortran) or `mesh_kernels_mod_mp_axpy_2d_` (Intel `ifx`). GridLock resolves gutter breakpoints cleanly regardless of case.
 2. **1-Based Array Descriptors & Slicing in `Variables`, `Watch` & `GDB Console`:**
-   * Assumed-shape `(:)` and `allocatable` Fortran arrays carry full runtime DWARF lower/upper bound descriptors—expanding `u` in GridLock's **Variables** tree displays exact custom bounds (such as `(0:101, 0:101)`) automatically!
+   * Assumed-shape `(:)` and `allocatable` Fortran arrays carry full runtime DWARF lower/upper bound descriptors-expanding `u` in GridLock's **Variables** tree displays exact custom bounds (such as `(0:101, 0:101)`) automatically!
    * In **GDB Console** or **Watch (`DifferentialGrid`)** (when stopped in a Fortran frame where `show language` is `fortran`), index arrays with Fortran parentheses and 1-based slices:
-     * `print u(1, 1)` — single element
-     * `print u(1:8, 1)` — contiguous 8-element column slice across all MPI ranks in **Watch**!
-     * `whatis u` / `ptype u` — shows exact runtime dimensions, e.g., `real(kind=8) (0:101,0:101), allocatable`.
+     * `print u(1, 1)` - single element
+     * `print u(1:8, 1)` - contiguous 8-element column slice across all MPI ranks in **Watch**!
+     * `whatis u` / `ptype u` - shows exact runtime dimensions, e.g., `real(kind=8) (0:101,0:101), allocatable`.
 3. **Visualizing Column-Major Fields in `Array & Field Plotter` (`Ctrl+Alt+G`):**
    * Plot 1D profiles (`u(:, j_mid)`) across ranks to spot halo-exchange sign or boundary discontinuities, or plot 2D fields noting that Fortran's contiguous fast axis in memory is the first index `i` (`1..nx`).
 4. **OpenMP Private/Shared Fortran Variables (`OpenMP Inspector`):**
@@ -454,13 +454,13 @@ Fortran compilers emit DWARF (`DW_LANG_Fortran08` / `DW_LANG_Fortran18`) with se
 
 ## 8. Official Standards & Reference Links
 
-* [fortran-lang.org — Modern Fortran Community, Tutorials & Standard Library (`stdlib` / `fpm`)](https://fortran-lang.org/learn/) — idiomatic Fortran 2008/2018 best practices, package management, and quickstart guides.
-* [GNU Fortran (`gfortran`) Manual](https://gcc.gnu.org/onlinedocs/gfortran/) — complete intrinsic procedure reference, `-fcheck` / `-ffpe-trap` runtime diagnostics, and OpenMP/Coarray flags.
-* [ISO/IEC JTC1/SC22/WG5 Fortran Standards Committee](https://wg5-fortran.org/) — official Fortran 2018 and Fortran 2023 standard working drafts and feature summaries.
+* [fortran-lang.org - Modern Fortran Community, Tutorials & Standard Library (`stdlib` / `fpm`)](https://fortran-lang.org/learn/) - idiomatic Fortran 2008/2018 best practices, package management, and quickstart guides.
+* [GNU Fortran (`gfortran`) Manual](https://gcc.gnu.org/onlinedocs/gfortran/) - complete intrinsic procedure reference, `-fcheck` / `-ffpe-trap` runtime diagnostics, and OpenMP/Coarray flags.
+* [ISO/IEC JTC1/SC22/WG5 Fortran Standards Committee](https://wg5-fortran.org/) - official Fortran 2018 and Fortran 2023 standard working drafts and feature summaries.
 
 ---
 
 ## Video Tutorials & Walkthroughs
 
-* [Short Course: Introduction to Fortran (Texas A&M HPRC)](https://www.youtube.com/watch?v=4O5CPdi3VvY) — HPC-focused short course on Fortran 90/95 numerical computation, arrays, modules, and open-source compilers.
-* [Fortran Tutorial (Derek Banas)](https://www.youtube.com/watch?v=__2UgFNYgf8) — dense single-video walkthrough of Fortran types, arrays, subroutines, modules, and `gfortran` compilation.
+* [Short Course: Introduction to Fortran (Texas A&M HPRC)](https://www.youtube.com/watch?v=4O5CPdi3VvY) - HPC-focused short course on Fortran 90/95 numerical computation, arrays, modules, and open-source compilers.
+* [Fortran Tutorial (Derek Banas)](https://www.youtube.com/watch?v=__2UgFNYgf8) - dense single-video walkthrough of Fortran types, arrays, subroutines, modules, and `gfortran` compilation.

@@ -156,8 +156,12 @@ void SnippetHoverCard::showSnippet(const core::editor::SnippetTemplate& snippet,
 
   const QScreen* scr = QGuiApplication::screenAt(globalAnchor);
   if (!scr) scr = QGuiApplication::primaryScreen();
-  const QRect avail =
+  QRect avail =
       (scr && scr->availableGeometry().isValid()) ? scr->availableGeometry() : QRect(0, 0, 1440, 900);
+  if (parentWidget() && parentWidget()->window() &&
+      QGuiApplication::platformName() == QLatin1String("offscreen")) {
+    avail = avail.united(parentWidget()->window()->frameGeometry());
+  }
 
   int x = globalAnchor.x() + 6;
   int y = globalAnchor.y() + 14;

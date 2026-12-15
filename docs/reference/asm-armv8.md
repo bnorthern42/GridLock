@@ -12,7 +12,7 @@ Unlike variable-length x86-64 (`1–15` bytes) or legacy 32-bit ARM (`A32`/`T32`
 
 | Principle | A64 (`AArch64`) Syntax & Hardware Rule | Contrast with x86-64 |
 | :--- | :--- | :--- |
-| **Operand Order** | **`op dst, src1, src2[, shift/extend]`** — destination is **always leftmost** (except **`str` / `stp`**, where the value register(s) being stored come first and the `[mem]` target comes last: `str x0, [x1]`). | Single unified syntax across GNU `as`, Clang, and `objdump` (no AT&T vs. Intel split!). |
+| **Operand Order** | **`op dst, src1, src2[, shift/extend]`** - destination is **always leftmost** (except **`str` / `stp`**, where the value register(s) being stored come first and the `[mem]` target comes last: `str x0, [x1]`). | Single unified syntax across GNU `as`, Clang, and `objdump` (no AT&T vs. Intel split!). |
 | **Load / Store Isolation** | Only explicit load/store instructions (`ldr`, `str`, `ldp`, `stp`, atomics) touch memory. All arithmetic/logical ops operate strictly on registers and immediates. | x86-64 allows `add rax, [rdi + r8*8]` directly in ALU ops. |
 | **Immediates (`#imm`)** | Immediates (`#42`, `#0x1000`) must fit inside a 32-bit instruction word (12-bit unsigned shifted `#imm12` for `add`/`sub`; bitmask patterns for `and`/`orr`; `movz` + `movk` 16-bit chunks for arbitrary 64-bit constants). | x86-64 appends inline 32- or 64-bit immediate bytes after the opcode. |
 | **Flag Updates Are Opt-In** | Plain `add`, `sub`, `and` **never modify condition flags**! Append **`s`** (`adds`, `subs`, `ands`) or use `cmp`/`cmn`/`tst` to update `PSTATE.NZCV`. | Most x86-64 ALU instructions clobber `RFLAGS` unconditionally. |
@@ -41,30 +41,30 @@ AArch64 provides **31 general-purpose 64-bit integer registers** (`x0`–`x30`),
 ### 64-Bit (`xN`) vs. 32-Bit (`wN`) Register Views
 
 * **`x0`–`x30`**: Full 64-bit registers (`[63:0]`).
-* **`w0`–`w30`**: Lower 32-bit views (`[31:0]`) of `x0`–`x30`. **Every write to `wN` automatically zero-extends bits `[63:32]` of `xN`** (there are no 16-bit or 8-bit GPR sub-register names in A64 — byte/halfword loads zero- or sign-extend into `wN`/`xN`).
-* **Encoding `31` (`sp` vs. `xzr`/`wzr`):** In base-addressing and stack-pointer arithmetic (`add`/`sub` immediate/extended), register `31` refers to **`sp`** (`wsp`). In general ALU/logical/store value positions, register `31` is **`xzr`** (64-bit `0`) or **`wzr`** (32-bit `0`) — reads return `0` and writes discard the result (`cmp x0, x1` is literally encoded as `subs xzr, x0, x1`!).
+* **`w0`–`w30`**: Lower 32-bit views (`[31:0]`) of `x0`–`x30`. **Every write to `wN` automatically zero-extends bits `[63:32]` of `xN`** (there are no 16-bit or 8-bit GPR sub-register names in A64 - byte/halfword loads zero- or sign-extend into `wN`/`xN`).
+* **Encoding `31` (`sp` vs. `xzr`/`wzr`):** In base-addressing and stack-pointer arithmetic (`add`/`sub` immediate/extended), register `31` refers to **`sp`** (`wsp`). In general ALU/logical/store value positions, register `31` is **`xzr`** (64-bit `0`) or **`wzr`** (32-bit `0`) - reads return `0` and writes discard the result (`cmp x0, x1` is literally encoded as `subs xzr, x0, x1`!).
 
 ### Complete AAPCS64 General-Purpose Register Table
 
 | 64-bit | 32-bit | Alias | AAPCS64 Role & Calling-Convention Contract | Preserved Across `bl`? |
 | :--- | :--- | :---: | :--- | :---: |
-| `x0`–`x7` | `w0`–`w7` | — | **Integer / Pointer Arguments #1–#8**; **`x0` (`x0:x1`) = Return Value** (up to 16 B composite) | No (Caller-saved) |
-| **`x8`** | `w8` | `XR` | **Indirect Result Location Register** (caller passes hidden buffer pointer here when returning structs $> 16\text{ B}$ by value — **NOT** an argument register!); **Linux `svc #0` syscall number!** | No (Caller-saved) |
-| `x9`–`x15` | `w9`–`w15` | — | Caller-saved temporary / scratch registers | No (Caller-saved) |
-| `x16`, `x17` | `w16`, `w17` | `IP0`, `IP1` | **Intra-Procedure-Call Scratch** — dynamic linker PLT stubs and long-branch veneers **may clobber `x16`/`x17` between a `bl` and the first instruction of the callee**! | No (Linker-corruptible) |
+| `x0`–`x7` | `w0`–`w7` | - | **Integer / Pointer Arguments #1–#8**; **`x0` (`x0:x1`) = Return Value** (up to 16 B composite) | No (Caller-saved) |
+| **`x8`** | `w8` | `XR` | **Indirect Result Location Register** (caller passes hidden buffer pointer here when returning structs $> 16\text{ B}$ by value - **NOT** an argument register!); **Linux `svc #0` syscall number!** | No (Caller-saved) |
+| `x9`–`x15` | `w9`–`w15` | - | Caller-saved temporary / scratch registers | No (Caller-saved) |
+| `x16`, `x17` | `w16`, `w17` | `IP0`, `IP1` | **Intra-Procedure-Call Scratch** - dynamic linker PLT stubs and long-branch veneers **may clobber `x16`/`x17` between a `bl` and the first instruction of the callee**! | No (Linker-corruptible) |
 | `x18` | `w18` | `PR` | **Platform Register** (reserved on macOS/Windows/Android kernel; avoid in portable libraries; scratch on standard Linux user-space ABI) | Platform-reserved |
-| `x19`–`x28` | `w19`–`w28` | — | **Callee-saved local variables** (save/restore in pairs with `stp`/`ldp`) | **Yes (Callee-saved)** |
+| `x19`–`x28` | `w19`–`w28` | - | **Callee-saved local variables** (save/restore in pairs with `stp`/`ldp`) | **Yes (Callee-saved)** |
 | **`x29`** | `w29` | **`fp`** | **Frame Pointer** (must point to `{saved_x29, saved_x30}` frame-record chain for reliable backtraces) | **Yes (Callee-saved)** |
-| **`x30`** | `w30` | **`lr`** | **Link Register** (`bl` / `blr` writes return address here; `ret` defaults to `ret x30` — clobbered by nested `bl`!) | Caller/Prologue saves |
-| **`sp`** | `wsp` | — | **Stack Pointer** (**MUST be 16-byte aligned (`sp % 16 == 0`) at EVERY memory access via `sp`!**) | **Yes (Callee-saved)** |
-| `xzr` | `wzr` | — | Hardwired Zero Register (`0`; writes discarded) | Constant `0` |
-| `pc` | — | — | Program Counter (not directly addressable as a GPR operand; read via `adr`/`adrp`) | Implicit |
-| `tpidr_el0` | — | — | User-space Thread-Local Storage base (`mrs x0, tpidr_el0`) | Thread-specific |
+| **`x30`** | `w30` | **`lr`** | **Link Register** (`bl` / `blr` writes return address here; `ret` defaults to `ret x30` - clobbered by nested `bl`!) | Caller/Prologue saves |
+| **`sp`** | `wsp` | - | **Stack Pointer** (**MUST be 16-byte aligned (`sp % 16 == 0`) at EVERY memory access via `sp`!**) | **Yes (Callee-saved)** |
+| `xzr` | `wzr` | - | Hardwired Zero Register (`0`; writes discarded) | Constant `0` |
+| `pc` | - | - | Program Counter (not directly addressable as a GPR operand; read via `adr`/`adrp`) | Implicit |
+| `tpidr_el0` | - | - | User-space Thread-Local Storage base (`mrs x0, tpidr_el0`) | Thread-specific |
 
 ### `PSTATE` Condition Flags (`NZCV`)
 
 > [!WARNING]
-> **ARM Carry Flag Inversion on Subtraction (`cmp` / `subs`):** On ARM, `cmp a, b` computes `a + ~b + 1`. **`C = 1` means NO unsigned borrow occurred (`a >= b` unsigned)**, whereas **`C = 0` means unsigned borrow occurred (`a < b` unsigned)** — the **exact opposite** of x86-64's `CF`! Always rely on architectural condition suffixes (`hs`/`lo` for unsigned `>=`/`<`, `ge`/`lt` for signed `>=`/`<`).
+> **ARM Carry Flag Inversion on Subtraction (`cmp` / `subs`):** On ARM, `cmp a, b` computes `a + ~b + 1`. **`C = 1` means NO unsigned borrow occurred (`a >= b` unsigned)**, whereas **`C = 0` means unsigned borrow occurred (`a < b` unsigned)** - the **exact opposite** of x86-64's `CF`! Always rely on architectural condition suffixes (`hs`/`lo` for unsigned `>=`/`<`, `ge`/`lt` for signed `>=`/`<`).
 
 | Flag | Bit in `NZCV` | Meaning After `subs` / `cmp a, b` |
 | :---: | :---: | :--- |
@@ -84,7 +84,7 @@ Every 128-bit register `vN` can be addressed as a scalar FP value **or** as a pa
 | `vN.16b` (`16` lanes) | `vN.8b` (`8` lanes) | `8`-bit integers (`int8_t` / `uint8_t`) |
 | `vN.8h` (`8` lanes) | `vN.4h` (`4` lanes) | `16`-bit integers or IEEE-754 `fp16` / `bf16` |
 | `vN.4s` (`4` lanes) | `vN.2s` (`2` lanes) | `32`-bit integers or single-precision `float` |
-| `vN.2d` (`2` lanes) | — *(use scalar `dN`)* | `64`-bit integers or double-precision `double` |
+| `vN.2d` (`2` lanes) | - *(use scalar `dN`)* | `64`-bit integers or double-precision `double` |
 
 * **AAPCS64 Preservation Trap on `v8`–`v15`:**
   * `v0`–`v7`: **FP / SIMD Arguments #1–#8** and return values (caller-saved).
@@ -129,8 +129,8 @@ AAPCS64 classifies C/C++ struct arguments and return values differently from x86
 | Struct Shape | Argument Passing Rule | Return Value Rule |
 | :--- | :--- | :--- |
 | **Integer / Mixed Composite $\le 16\text{ B}$** (e.g., `struct Span { void *p; size_t n; }`) | Packed into `1` or `2` consecutive GPRs (`x0:x1`, `x2:x3`, ...) | Returned directly in **`x0`** (up to 8 B) or **`x0:x1`** (9..16 B). |
-| **Homogeneous FP Aggregate (HFA, 1–4 same-type floats/doubles, up to `64 B`!)** (e.g., `struct Vec4d { double v[4]; }`) | Passed in `1–4` consecutive FP registers (**`d0`–`d3`** or **`s0`–`s3`**)! | Returned directly in **`d0`–`d3`** (or **`s0`–`s3`**) — no memory copy! |
-| **Composite $> 16\text{ B}$ (non-HFA)** (e.g., `struct Box { int64_t a, b, c; }`) | Caller copies onto stack and passes **pointer** in the next `x0`–`x7` slot. | Caller passes output buffer address in **`x8` (`XR`)** — **does NOT shift `x0`–`x7` arguments!** |
+| **Homogeneous FP Aggregate (HFA, 1–4 same-type floats/doubles, up to `64 B`!)** (e.g., `struct Vec4d { double v[4]; }`) | Passed in `1–4` consecutive FP registers (**`d0`–`d3`** or **`s0`–`s3`**)! | Returned directly in **`d0`–`d3`** (or **`s0`–`s3`**) - no memory copy! |
+| **Composite $> 16\text{ B}$ (non-HFA)** (e.g., `struct Box { int64_t a, b, c; }`) | Caller copies onto stack and passes **pointer** in the next `x0`–`x7` slot. | Caller passes output buffer address in **`x8` (`XR`)** - **does NOT shift `x0`–`x7` arguments!** |
 
 ```asm
 // C++ prototype: struct Stats24 { int64_t min_v, max_v, sum_v; }; // 24 bytes (> 16 B)
@@ -174,7 +174,7 @@ When disassembling modern Linux AArch64 system libraries (`glibc`, OpenMPI, Fedo
 
 * **`bti c` / `bti j` / `bti jc`** *(ARMv8.5-A BTI)*: Marks valid indirect call (`blr`) and jump (`br`) landing pads (analogous to x86-64 CET `endbr64`).
 * **`paciasp`** *(ARMv8.3-A PAC, prologue)*: Cryptographically signs `x30` (`lr`) using `sp` as a context modifier and stores the Pointer Authentication Code in the unused top virtual-address bits of `x30` before `stp x29, x30, [sp, #-N]!`.
-* **`autiasp`** *(epilogue, or combined `retaa`)*: Verifies and strips the PAC signature from `x30` after `ldp x29, x30, [sp], #N` right before `ret` — tampering with `[sp + 8]` via a stack buffer overflow corrupts `x30` into a faulting address on `ret`!
+* **`autiasp`** *(epilogue, or combined `retaa`)*: Verifies and strips the PAC signature from `x30` after `ldp x29, x30, [sp], #N` right before `ret` - tampering with `[sp + 8]` via a stack buffer overflow corrupts `x30` into a faulting address on `ret`!
 
 ---
 
@@ -193,14 +193,14 @@ When disassembling modern Linux AArch64 system libraries (`glibc`, OpenMPI, Fedo
 | **PC-Relative $\pm 4\text{ GiB}$ Page** | `adrp x0, sym` + `add x0, x0, #:lo12:sym` *(or `ldr x1, [x0, #:lo12:sym]`)* | `adrp` loads 4 KiB page base of `sym`; `:lo12:` adds the 12-bit page offset (standard PIC/ELF64 global access). |
 
 * **Width & Sign-Extension Loads:** `ldrb w0, [x1]` (zero-ext 8 $\to$ 32/64), `ldrsb x0, [x1]` (sign-ext 8 $\to$ 64), `ldrh`/`ldrsh`, `ldr w0, [x1]` (zero-ext 32 $\to$ 64), **`ldrsw x0, [x1]`** (sign-ext 32 $\to$ 64).
-* **Hardware Atomics & Ordering:** Load-acquire / store-release (`ldar x0, [x1]` / `stlr x0, [x1]`), LL/SC exclusive pairs (`ldxr w0, [x1]` + `stxr w2, w0, [x1]` where `w2 == 0` on success), and ARMv8.1-A LSE single-instruction atomics (`ldadd`, `ldset`, `swp`, `cas` — enable with `-march=armv8.2-a` or `-moutline-atomics`).
+* **Hardware Atomics & Ordering:** Load-acquire / store-release (`ldar x0, [x1]` / `stlr x0, [x1]`), LL/SC exclusive pairs (`ldxr w0, [x1]` + `stxr w2, w0, [x1]` where `w2 == 0` on success), and ARMv8.1-A LSE single-instruction atomics (`ldadd`, `ldset`, `swp`, `cas` - enable with `-march=armv8.2-a` or `-moutline-atomics`).
 
 ### Arithmetic, Bitfields, Branches & Conditional Select
 
 | Category | Key A64 Instructions | Notes & Idioms |
 | :--- | :--- | :--- |
 | **64-Bit Constants** | `movz x0, #0x1234, lsl #16` + `movk x0, #0x5678` | `movz` writes 16 bits and zeroes the rest; `movk` ("move keep") patches another 16-bit quarter without disturbing other bits. |
-| **Integer ALU + Inline Barrel Shift** | `add x0, x1, x2, lsl #2` (`x1 + 4*x2`), `sub`/`subs`, `neg`, `mul`, **`madd x0, x1, x2, x3`** (`x3 + x1*x2`), `msub` (`x3 - x1*x2`), `smull x0, w1, w2` (32x32 $\to$ 64), `umulh`/`smulh` (high 64 of 64x64), `udiv`/`sdiv` | **Division by zero on A64 does NOT trap (`SIGFPE`)!** Hardware `udiv`/`sdiv` silently returns **`0`** — emit an explicit `cbz divisor, .Ldiv_zero` check if trapping is required! |
+| **Integer ALU + Inline Barrel Shift** | `add x0, x1, x2, lsl #2` (`x1 + 4*x2`), `sub`/`subs`, `neg`, `mul`, **`madd x0, x1, x2, x3`** (`x3 + x1*x2`), `msub` (`x3 - x1*x2`), `smull x0, w1, w2` (32x32 $\to$ 64), `umulh`/`smulh` (high 64 of 64x64), `udiv`/`sdiv` | **Division by zero on A64 does NOT trap (`SIGFPE`)!** Hardware `udiv`/`sdiv` silently returns **`0`** - emit an explicit `cbz divisor, .Ldiv_zero` check if trapping is required! |
 | **Bitwise & Bitfield** | `and`, `orr`, `eor`, `bic` (`a & ~b`), `orn`, `mvn` (`~b`), **`ubfx x0, x1, #lsb, #width`** (unsigned bitfield extract), **`sbfx`** (signed extract), **`bfi x0, x1, #lsb, #width`** (bitfield insert), `clz` (leading zeros), `rbit` (reverse bits) | `ubfx`/`bfi` replace multi-instruction shift-and-mask sequences in 1 cycle! |
 | **Compare & Test** | `cmp x0, x1` (`x0 - x1`), `cmn x0, x1` (`x0 + x1`), `tst x0, #mask` (`x0 & mask`), `ccmp` (chained `&&`/`\|\|` compare without branches!) | Sets `PSTATE.NZCV` without modifying GPRs. |
 | **Zero / Bit Branches** | **`cbz x0, lbl`** (`if (x0 == 0)`), **`cbnz x0, lbl`** (`if (x0 != 0)`), **`tbz x0, #bit, lbl`** (`if (!(x0 & (1<<bit)))`), **`tbnz`** | Test **and** branch in a single instruction **without reading or modifying `PSTATE.NZCV`**! |
@@ -392,14 +392,14 @@ sve_dot_f64:
 
 ## 8. Official Architecture & ABI Manuals
 
-* [Arm Architecture Reference Manual for A-profile Architecture (Arm ARM)](https://developer.arm.com/documentation/ddi0487/latest/) — definitive specification of A64 instruction encodings, `PSTATE`, memory model, NEON, and SVE/SVE2.
-* [Procedure Call Standard for the Arm 64-bit Architecture (AAPCS64 — `arm-software/abi-aa`)](https://github.com/arm-software/abi-aa/blob/main/aapcs64/aapcs64.rst) — official register roles, composite argument passing, `sp` alignment, and frame-record layout.
-* [Arm A64 Instruction Set Architecture Interactive Reference](https://developer.arm.com/architectures/instruction-sets/intrinsics/) — official searchable A64 instruction and NEON/SVE intrinsics guide.
-* [Learn the Architecture — A64 Instruction Set Architecture Guide (Arm Developer)](https://developer.arm.com/documentation/102374/latest/) — concise official engineering walkthrough from Arm.
+* [Arm Architecture Reference Manual for A-profile Architecture (Arm ARM)](https://developer.arm.com/documentation/ddi0487/latest/) - definitive specification of A64 instruction encodings, `PSTATE`, memory model, NEON, and SVE/SVE2.
+* [Procedure Call Standard for the Arm 64-bit Architecture (AAPCS64 - `arm-software/abi-aa`)](https://github.com/arm-software/abi-aa/blob/main/aapcs64/aapcs64.rst) - official register roles, composite argument passing, `sp` alignment, and frame-record layout.
+* [Arm A64 Instruction Set Architecture Interactive Reference](https://developer.arm.com/architectures/instruction-sets/intrinsics/) - official searchable A64 instruction and NEON/SVE intrinsics guide.
+* [Learn the Architecture - A64 Instruction Set Architecture Guide (Arm Developer)](https://developer.arm.com/documentation/102374/latest/) - concise official engineering walkthrough from Arm.
 
 ---
 
 ## Video Tutorials & Walkthroughs
 
-* [Assembly Language Programming with ARM – Full Tutorial for Beginners (freeCodeCamp.org)](https://www.youtube.com/watch?v=gfmRrPjnEw4) — full freeCodeCamp course covering ARM registers, addressing modes, branching, stack operations, and functions.
-* [You Can Learn ARM Assembly Language in 15 Minutes (Low Level)](https://www.youtube.com/watch?v=FV6P5eRmMh8) — rapid hands-on walkthrough of building and running ARM assembly on Linux.
+* [Assembly Language Programming with ARM – Full Tutorial for Beginners (freeCodeCamp.org)](https://www.youtube.com/watch?v=gfmRrPjnEw4) - full freeCodeCamp course covering ARM registers, addressing modes, branching, stack operations, and functions.
+* [You Can Learn ARM Assembly Language in 15 Minutes (Low Level)](https://www.youtube.com/watch?v=FV6P5eRmMh8) - rapid hands-on walkthrough of building and running ARM assembly on Linux.

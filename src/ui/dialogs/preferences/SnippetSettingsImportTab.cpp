@@ -34,9 +34,8 @@ QString buildThemeSafeTableStyle() {
                             .arg(accent.green())
                             .arg(accent.blue());
   return QStringLiteral(
-             "QTableWidget::item:selected { background-color: %1; color: %2; "
-             "border-top: 1px solid %3; border-bottom: 1px solid %3; }"
-             "QTableWidget::item:selected:active { background-color: %1; color: %2; "
+             "QTableWidget::item:selected, QTableWidget::item:selected:active, "
+             "QTableWidget::item:selected:!active { background-color: %1; color: %2; "
              "border-top: 1px solid %3; border-bottom: 1px solid %3; }")
       .arg(selBg, pal.textHex, pal.accentHex);
 }

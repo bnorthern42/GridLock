@@ -1,9 +1,9 @@
 /**
- * @file WhichKeyPopup.cpp
- * @brief Implementation of frameless non-activating multi-column `WhichKeyPopup`.
+ * @file WhatKeyPopup.cpp
+ * @brief Implementation of frameless non-activating multi-column `WhatKeyPopup`.
  */
 
-#include "WhichKeyPopup.hpp"
+#include "WhatKeyPopup.hpp"
 
 #include "../../core/editor/SnippetRegistry.hpp"
 #include "../../core/managers/ThemeManager.hpp"
@@ -22,11 +22,11 @@
 
 namespace gridlock::ui {
 
-WhichKeyPopup::WhichKeyPopup(QWidget* hostWindow)
+WhatKeyPopup::WhatKeyPopup(QWidget* hostWindow)
     : QFrame(hostWindow),
       m_hostWindow(hostWindow),
       m_hoverTimer(new QTimer(this)) {
-  setObjectName(QStringLiteral("whichKeyPopup"));
+  setObjectName(QStringLiteral("whatKeyPopup"));
   setWindowFlags(Qt::ToolTip | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
   setAttribute(Qt::WA_TranslucentBackground, true);
   setAttribute(Qt::WA_ShowWithoutActivating, true);
@@ -41,7 +41,7 @@ WhichKeyPopup::WhichKeyPopup(QWidget* hostWindow)
   });
 }
 
-void WhichKeyPopup::showChordMenu(const QString& breadcrumb,
+void WhatKeyPopup::showChordMenu(const QString& breadcrumb,
                                   const QVector<core::input::KeyChordChildEntry>& entries,
                                   const QString& activeFilePath) {
   if (entries.isEmpty()) {
@@ -59,14 +59,14 @@ void WhichKeyPopup::showChordMenu(const QString& breadcrumb,
   update();
 }
 
-void WhichKeyPopup::dismiss() {
+void WhatKeyPopup::dismiss() {
   m_hoverTimer->stop();
   m_hoveredIndex = -1;
   if (m_snippetHoverCard) m_snippetHoverCard->hide();
   hide();
 }
 
-void WhichKeyPopup::recomputeLayoutAndPlace() {
+void WhatKeyPopup::recomputeLayoutAndPlace() {
   const QFont uiFont = core::managers::ThemeManager::uiFont();
   setFont(uiFont);
   const QFontMetrics fm(uiFont);
@@ -117,7 +117,7 @@ void WhichKeyPopup::recomputeLayoutAndPlace() {
   move((std::max)(hostGlobal.left() + 12, x), (std::max)(hostGlobal.top() + 12, y));
 }
 
-bool WhichKeyPopup::previewSnippetAtEntry(int index, const QPoint& globalPos) {
+bool WhatKeyPopup::previewSnippetAtEntry(int index, const QPoint& globalPos) {
   if (index < 0 || index >= m_entries.size()) return false;
   const auto& entry = m_entries[index];
   if (!entry.isSnippet || entry.snippetPrefix.isEmpty()) {
@@ -144,7 +144,7 @@ bool WhichKeyPopup::previewSnippetAtEntry(int index, const QPoint& globalPos) {
   return true;
 }
 
-void WhichKeyPopup::paintEvent(QPaintEvent*) {
+void WhatKeyPopup::paintEvent(QPaintEvent*) {
   const auto pal = core::managers::ThemeManager::activePalette();
   QPainter p(this);
   p.setRenderHint(QPainter::Antialiasing, true);
@@ -163,7 +163,7 @@ void WhichKeyPopup::paintEvent(QPaintEvent*) {
   p.setPen(QColor(pal.accentHex));
   p.drawText(QRect(14, 4, width() / 2, m_headerHeight - 8),
              Qt::AlignLeft | Qt::AlignVCenter,
-             m_breadcrumb.isEmpty() ? QStringLiteral("Which-Key") : m_breadcrumb);
+             m_breadcrumb.isEmpty() ? QStringLiteral("What-Key") : m_breadcrumb);
 
   p.setFont(font());
   p.setPen(QColor(pal.mutedTextHex));
@@ -215,7 +215,7 @@ void WhichKeyPopup::paintEvent(QPaintEvent*) {
   }
 }
 
-void WhichKeyPopup::mouseMoveEvent(QMouseEvent* event) {
+void WhatKeyPopup::mouseMoveEvent(QMouseEvent* event) {
   if (!event) return;
   int hit = -1;
   for (const auto& c : m_cells) {
@@ -237,7 +237,7 @@ void WhichKeyPopup::mouseMoveEvent(QMouseEvent* event) {
   QFrame::mouseMoveEvent(event);
 }
 
-void WhichKeyPopup::leaveEvent(QEvent* event) {
+void WhatKeyPopup::leaveEvent(QEvent* event) {
   m_hoverTimer->stop();
   m_hoveredIndex = -1;
   if (m_snippetHoverCard) m_snippetHoverCard->hide();
@@ -245,7 +245,7 @@ void WhichKeyPopup::leaveEvent(QEvent* event) {
   QFrame::leaveEvent(event);
 }
 
-void WhichKeyPopup::hideEvent(QHideEvent* event) {
+void WhatKeyPopup::hideEvent(QHideEvent* event) {
   m_hoverTimer->stop();
   if (m_snippetHoverCard) m_snippetHoverCard->hide();
   QFrame::hideEvent(event);

@@ -1,6 +1,6 @@
 /**
- * @file WhichKeyPopup.hpp
- * @brief Non-activating theme-aware multi-column `which-key` chord overlay anchored inside `MainWindow`.
+ * @file WhatKeyPopup.hpp
+ * @brief Non-activating theme-aware multi-column `what-key` chord overlay anchored inside `MainWindow`.
  */
 
 #pragma once
@@ -18,12 +18,12 @@ namespace gridlock::ui {
 
 class SnippetHoverCard;
 
-class WhichKeyPopup : public QFrame {
+class WhatKeyPopup : public QFrame {
   Q_OBJECT
 
  public:
-  explicit WhichKeyPopup(QWidget* hostWindow = nullptr);
-  ~WhichKeyPopup() override = default;
+  explicit WhatKeyPopup(QWidget* hostWindow = nullptr);
+  ~WhatKeyPopup() override = default;
 
   /// @brief Populates and positions the overlay for `breadcrumb` and `entries`.
   void showChordMenu(const QString& breadcrumb,

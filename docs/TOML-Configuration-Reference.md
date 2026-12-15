@@ -666,7 +666,7 @@ Auto-maintained by `PluginManifest::upsertLockEntry()`; do not hand-edit. Each `
 
 ## 8. Related Guides
 
-* [Remote Target (`remote.toml`) Guide](Remote-TOML-Guide) — Full `remote.toml` schema, annotated templates, and tutorials for SSH + `gdbserver`, Slurm clusters, Bastion `ProxyJump`/`ControlMaster`, and QEMU/OpenOCD/Spike.
-* [Configuration and Customization](Configuration-and-Customization) — Preferences UI walkthrough, themes, toolbar customization, and keybindings.
-* [Using Plugins in GridLock](Plugins) — Plugin installation, workspace SHA-256 trust approval, and hot-reload workflows.
-* [Quickstart and Workflows](Quickstart-and-Workflows) — CLI flags (`--config-dir`, `--session`, `--remote`), local attach, and project scaffolding.
+* [Remote Target (`remote.toml`) Guide](Remote-TOML-Guide) - Full `remote.toml` schema, annotated templates, and tutorials for SSH + `gdbserver`, Slurm clusters, Bastion `ProxyJump`/`ControlMaster`, and QEMU/OpenOCD/Spike.
+* [Configuration and Customization](Configuration-and-Customization) - Preferences UI walkthrough, themes, toolbar customization, and keybindings.
+* [Using Plugins in GridLock](Plugins) - Plugin installation, workspace SHA-256 trust approval, and hot-reload workflows.
+* [Quickstart and Workflows](Quickstart-and-Workflows) - CLI flags (`--config-dir`, `--session`, `--remote`), local attach, and project scaffolding.

@@ -521,7 +521,7 @@ class TestSnippets : public QObject {
     QCOMPARE(table->rowCount(), expected.size());
   }
 
-  void whichKeySnippetsHaveCleanLabelsAndUpdateDynamically() {
+  void whatKeySnippetsHaveCleanLabelsAndUpdateDynamically() {
     QTemporaryDir cfgDir;
     QTemporaryDir wsDir;
     QVERIFY(cfgDir.isValid() && wsDir.isValid());

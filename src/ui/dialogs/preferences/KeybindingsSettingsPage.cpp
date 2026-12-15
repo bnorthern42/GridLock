@@ -69,18 +69,18 @@ KeybindingsSettingsPage::KeybindingsSettingsPage(QWidget* parent) : QWidget(pare
     if (leaderIdx >= 0) m_leaderKeyCombo->setCurrentIndex(leaderIdx);
     else m_leaderKeyCombo->setEditText(curLeader);
 
-    m_whichKeyDelaySpin = new QSpinBox(this);
-    m_whichKeyDelaySpin->setObjectName(QStringLiteral("whichKeyDelaySpin"));
-    m_whichKeyDelaySpin->setRange(50, 3000);
-    m_whichKeyDelaySpin->setSingleStep(50);
-    m_whichKeyDelaySpin->setSuffix(tr(" ms"));
-    m_whichKeyDelaySpin->setValue(gridlock::core::ConfigManager::instance().whichKeyDelayMs());
+    m_whatKeyDelaySpin = new QSpinBox(this);
+    m_whatKeyDelaySpin->setObjectName(QStringLiteral("whatKeyDelaySpin"));
+    m_whatKeyDelaySpin->setRange(50, 3000);
+    m_whatKeyDelaySpin->setSingleStep(50);
+    m_whatKeyDelaySpin->setSuffix(tr(" ms"));
+    m_whatKeyDelaySpin->setValue(gridlock::core::ConfigManager::instance().whatKeyDelayMs());
 
     chordRow->addWidget(new QLabel(tr("Vim <leader> Key:"), this));
     chordRow->addWidget(m_leaderKeyCombo);
     chordRow->addSpacing(12);
-    chordRow->addWidget(new QLabel(tr("Which-Key Popup Delay:"), this));
-    chordRow->addWidget(m_whichKeyDelaySpin);
+    chordRow->addWidget(new QLabel(tr("What-Key Popup Delay:"), this));
+    chordRow->addWidget(m_whatKeyDelaySpin);
     chordRow->addStretch(1);
     layout->addLayout(chordRow);
 
@@ -271,8 +271,8 @@ void KeybindingsSettingsPage::applyPendingChanges() {
                                     : m_leaderKeyCombo->currentText().trimmed();
         cfg.setLeaderKeyNotation(dataVal.isEmpty() ? QStringLiteral("Space") : dataVal);
     }
-    if (m_whichKeyDelaySpin) {
-        cfg.setWhichKeyDelayMs(m_whichKeyDelaySpin->value());
+    if (m_whatKeyDelaySpin) {
+        cfg.setWhatKeyDelayMs(m_whatKeyDelaySpin->value());
     }
 }
 

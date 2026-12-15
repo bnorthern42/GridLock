@@ -67,7 +67,7 @@ All `gl.buf` operations read and mutate `BufferEngine` (`PieceTable` + `AnchorSt
 | `gl.keymap.register_command` | `(id, title, fn, [desc], [fa_icon_or_opts])` | Registers a command in Command Palette (`Ctrl+Shift+P`) and `Tools -> Plugins` (optional Font Awesome 7 `fa_icon` codepoint). Returns boolean. |
 | `gl.keymap.set` | `(mode, lhs, rhs, [opts])` (`mode`: `"global" \| "normal" \| "insert" \| "visual" \| "debug"`; `rhs`: command ID string or `function()`; `opts`: `{ buffer, args, desc, silent, nowait }`) | Binds single key or multi-key chord (`"<leader>mr"`, `"C-c m r"`, `"ctrl+x m"`). Returns boolean. |
 | `gl.keymap.del` | `(mode, lhs, [buffer_id])` | Removes a keymap binding. Returns boolean. |
-| `gl.keymap.register_group` | `(prefix_lhs, label, [mode])` | Registers a `WhichKeyPopup` group label (for example `"+Git"`) at `prefix_lhs` (defaults to `"normal"` mode). Returns boolean. |
+| `gl.keymap.register_group` | `(prefix_lhs, label, [mode])` | Registers a `WhatKeyPopup` group label (for example `"+Git"`) at `prefix_lhs` (defaults to `"normal"` mode). Returns boolean. |
 | `gl.keymap.bind_snippet` | `(mode, lhs, snippet_prefix, [desc])` | Binds multi-stroke chord `lhs` directly to expanding snippet `snippet_prefix` in `SnippetSession` tab-stop mode. Returns boolean. |
 | `gl.autocmd.create` | `(event, fn_or_opts)` (`function(ev)` or `{ pattern = "*", group = "...", priority = 0, once = false, callback = function(ev) }`) | Subscribes to `event` and returns integer `handle` (or `nil`). |
 | `gl.autocmd.on` | `(event, fn_or_opts)` | Alias for `gl.autocmd.create`. Subscribes to `event` (including `"PaneFocusChanged"`) and returns integer `handle` (or `nil`). |

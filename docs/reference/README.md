@@ -1,6 +1,6 @@
 # Language, Runtime & Assembly Reference Manuals
 
-GridLock's standalone engineering reference manuals for parallel runtimes, multi-threading APIs, CPU architectures/calling conventions, systems and scientific programming languages, and command-line debugging—each tailored to Linux/HPC workloads and connected directly to GridLock's graphical inspectors.
+GridLock's standalone engineering reference manuals for parallel runtimes, multi-threading APIs, CPU architectures/calling conventions, systems and scientific programming languages, and command-line debugging-each tailored to Linux/HPC workloads and connected directly to GridLock's graphical inspectors.
 
 > [!TIP]
 > **In-App Offline Lookup (`F1`):** Press **`F1`** on any symbol or instruction inside GridLock (or open the bottom **Docs -> Reference Manual** panel via `Alt+7`) to browse offline Zeal/Dash `.docset` bundles, built-in MPI/ABI/ISA cards, these bundled reference guides, and asynchronous system `man` pages without leaving your debug session. See [Reference Manual and Package Manager Search](../Reference-Manual-and-Package-Search.md).

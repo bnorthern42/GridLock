@@ -6,6 +6,7 @@
 
 #include "SourceCodeView.hpp"
 #include "LspCodeActionPopup.hpp"
+#include "LspDiagnosticHoverCard.hpp"
 #include "LspSignaturePopup.hpp"
 #include "../../../core/utils/ErrorLog.hpp"
 #include "../../../core/execution_control/EventPointRegistry.hpp"
@@ -99,6 +100,10 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
         if (on) syncLspDocument();
     });
     m_editorViewport->set_reduced_motion(core::ConfigManager::instance().reducedMotion());
+    m_gitBlameEnabled = core::ConfigManager::instance().showGitBlameGutter();
+    core::ConfigManager::instance().registerGitBlameGutterListener(this, [this](bool on) {
+        setGitBlameGutterEnabled(on);
+    });
 
     m_engineListenerId = m_engine.add_change_listener(
         [this](const core::editor::BufferChangeEvent& ev) { handleEngineChange(ev); });
@@ -400,6 +405,8 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
                 const QString curCanon = QFileInfo::exists(m_currentFilePath) ? QFileInfo(m_currentFilePath).canonicalFilePath() : QFileInfo(m_currentFilePath).absoluteFilePath();
                 const QString msgCanon = QFileInfo::exists(filePath) ? QFileInfo(filePath).canonicalFilePath() : QFileInfo(filePath).absoluteFilePath();
                 if (curCanon != msgCanon) return;
+                dismissSnippetHoverCard();
+                if (m_diagnosticHoverCard && m_diagnosticHoverCard->isVisible()) m_diagnosticHoverCard->hide();
                 ensureCompletionPopup(); m_completionPopup->setItems(items);
                 m_completionPopup->positionBelow(mapToGlobal(cursorRect().bottomLeft() + QPoint(0, 4)), m_completionPopup->preferredPopupWidth());
                 m_completionPopup->show();
@@ -419,6 +426,8 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
             this, [this](quint64 seq, const QVector<core::ClangdLspClient::LspCompletionItem>& items) {
                 if (seq != m_latestCompletionSeq || m_currentFilePath.isEmpty() || items.isEmpty()) return;
                 if (!core::FortlsLspClient::isFortranFile(m_currentFilePath)) return;
+                dismissSnippetHoverCard();
+                if (m_diagnosticHoverCard && m_diagnosticHoverCard->isVisible()) m_diagnosticHoverCard->hide();
                 ensureCompletionPopup(); m_completionPopup->setItems(items);
                 m_completionPopup->positionBelow(mapToGlobal(cursorRect().bottomLeft() + QPoint(0, 4)), m_completionPopup->preferredPopupWidth());
                 m_completionPopup->show();

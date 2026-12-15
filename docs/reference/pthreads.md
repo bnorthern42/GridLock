@@ -125,7 +125,7 @@ double parallel_sum(const double *arr, size_t n, int num_threads) {
 * **Static initializer** (for file-scope or `static` mutexes with default attributes):
   `static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;`
 * **Dynamic initialization** (for heap structs or custom `pthread_mutexattr_t` types):
-  `pthread_mutex_init(&m, &attr)` ... `pthread_mutex_destroy(&m)` (never `memcpy` a `pthread_mutex_t` — copying a mutex by value is undefined behavior!).
+  `pthread_mutex_init(&m, &attr)` ... `pthread_mutex_destroy(&m)` (never `memcpy` a `pthread_mutex_t` - copying a mutex by value is undefined behavior!).
 
 | Function | Signature | Behavior |
 | :--- | :--- | :--- |
@@ -139,8 +139,8 @@ double parallel_sum(const double *arr, size_t n, int num_threads) {
 | Type Constant | Relock by Same Thread | Unlock by Non-Owner / Unlocked | Recommended Use |
 | :--- | :--- | :--- | :--- |
 | `PTHREAD_MUTEX_DEFAULT` / `NORMAL` | **Self-deadlock** (or UB) | **Undefined behavior** | Production fast path once locking invariants are verified. |
-| `PTHREAD_MUTEX_ERRORCHECK` | Returns **`EDEADLK`** | Returns **`EPERM`** | **Debug & testing builds** — catches self-deadlocks and foreign unlocks deterministically! |
-| `PTHREAD_MUTEX_RECURSIVE` | Increments recursion count (`unlock` matching times) | Returns **`EPERM`** | Legacy re-entrant callbacks (avoid pairing with `pthread_cond_wait` — `cond_wait` only unwinds 1 lock level!). |
+| `PTHREAD_MUTEX_ERRORCHECK` | Returns **`EDEADLK`** | Returns **`EPERM`** | **Debug & testing builds** - catches self-deadlocks and foreign unlocks deterministically! |
+| `PTHREAD_MUTEX_RECURSIVE` | Increments recursion count (`unlock` matching times) | Returns **`EPERM`** | Legacy re-entrant callbacks (avoid pairing with `pthread_cond_wait` - `cond_wait` only unwinds 1 lock level!). |
 
 * **Process-Shared & Robust Mutexes** (for `mmap` / `shm_open` shared memory across MPI ranks on the same node): set `pthread_mutexattr_setpshared(&attr, PTHREAD_PROCESS_SHARED)` and `pthread_mutexattr_setrobust(&attr, PTHREAD_MUTEX_ROBUST)` so if a peer process crashes while holding the lock, the next waiter receives **`EOWNERDEAD`** instead of hanging forever (recover state and call `pthread_mutex_consistent(&m)`).
 
@@ -263,7 +263,7 @@ void bq_close(BoundedQueue *q) {
 
 | Primitive | Key Functions | Semantics & Caveats |
 | :--- | :--- | :--- |
-| **`pthread_rwlock_t`** | `pthread_rwlock_init`, `rdlock`, `tryrdlock`, `wrlock`, `trywrlock`, `unlock`, `destroy` (`PTHREAD_RWLOCK_INITIALIZER`) | Allows concurrent readers or one exclusive writer. Higher atomic book-keeping overhead than `pthread_mutex_t` — only beneficial when read critical sections are **long** and writes are rare (`< 5%`). Under default `glibc` reader-preference, continuous readers can **starve writers** unless `pthread_rwlockattr_setkind_np(&a, PTHREAD_RWLOCK_PREFER_WRITER_NONRECURSIVE_NP)` is set. |
+| **`pthread_rwlock_t`** | `pthread_rwlock_init`, `rdlock`, `tryrdlock`, `wrlock`, `trywrlock`, `unlock`, `destroy` (`PTHREAD_RWLOCK_INITIALIZER`) | Allows concurrent readers or one exclusive writer. Higher atomic book-keeping overhead than `pthread_mutex_t` - only beneficial when read critical sections are **long** and writes are rare (`< 5%`). Under default `glibc` reader-preference, continuous readers can **starve writers** unless `pthread_rwlockattr_setkind_np(&a, PTHREAD_RWLOCK_PREFER_WRITER_NONRECURSIVE_NP)` is set. |
 | **`pthread_spinlock_t`** | `pthread_spin_init(&s, PTHREAD_PROCESS_PRIVATE)`, `pthread_spin_lock`, `unlock`, `destroy` | Busy-waits on CPU without `futex` sleep. **Dangerous if threads exceed physical cores**: spinning while the lock holder is preempted causes catastrophic priority/preemption convoys! Reserve strictly for sub-microsecond critical sections on pinned cores. |
 | **`pthread_barrier_t`** | `pthread_barrier_init(&b, NULL, count)`, `pthread_barrier_wait(&b)`, `pthread_barrier_destroy(&b)` | Reusable $N$-thread rendezvous barrier. On each phase, `count - 1` threads receive `0` and **exactly one** thread receives **`PTHREAD_BARRIER_SERIAL_THREAD`** (ideal for swapping double buffers or printing step summaries!). |
 | **`pthread_once_t`** | `static pthread_once_t flag = PTHREAD_ONCE_INIT; pthread_once(&flag, init_fn);` | Guarantees `init_fn()` runs **exactly once** across all threads before any caller proceeds (C equivalent of C++11 static local initialization / `std::call_once`). |
@@ -272,7 +272,7 @@ void bq_close(BoundedQueue *q) {
 
 | Mechanism | Syntax | Destructor on Thread Exit? | Speed & Best Fit |
 | :--- | :--- | :---: | :--- |
-| **C11 `_Thread_local` / C23 `thread_local`** | `_Thread_local uint64_t rng_state = 1;` | No (plain C POD) | **Fastest** (`%fs:offset` on x86-64, `tpidr_el0` on ARMv8-A — single instruction!). |
+| **C11 `_Thread_local` / C23 `thread_local`** | `_Thread_local uint64_t rng_state = 1;` | No (plain C POD) | **Fastest** (`%fs:offset` on x86-64, `tpidr_el0` on ARMv8-A - single instruction!). |
 | **C++11 `thread_local`** | `thread_local ScratchBuffer tls_buf;` | **Yes** (C++ RAII destructor runs on thread exit) | **Fastest + RAII cleanup** for C++23 codebases. |
 | **POSIX `pthread_key_t`** | `pthread_key_create(&key, free_fn)` + `pthread_setspecific` / `pthread_getspecific` | **Yes** (`void (*dtor)(void*)` invoked automatically if value $\neq \text{NULL}$) | Dynamic C libraries needing per-thread heap buffer cleanup on thread exit. |
 
@@ -343,8 +343,8 @@ static void *jacobi_phase_worker(void *raw) {
 
 | Feature | `pthread_mutex_t` + `pthread_cond_t` | POSIX `sem_t` (`sem_init`, `sem_wait`, `sem_post`) |
 | :--- | :--- | :--- |
-| **Ownership** | Strict thread ownership (only lock holder may `unlock`) | **No owner** — Thread A can `sem_wait` and Thread B (or an ISR/signal handler!) can `sem_post`. |
-| **Async-Signal-Safe?** | **No** (`pthread_cond_signal` is *not* async-signal-safe!) | **`sem_post()` IS async-signal-safe** (`man 7 signal-safety`) — safe inside a POSIX signal handler! |
+| **Ownership** | Strict thread ownership (only lock holder may `unlock`) | **No owner** - Thread A can `sem_wait` and Thread B (or an ISR/signal handler!) can `sem_post`. |
+| **Async-Signal-Safe?** | **No** (`pthread_cond_signal` is *not* async-signal-safe!) | **`sem_post()` IS async-signal-safe** (`man 7 signal-safety`) - safe inside a POSIX signal handler! |
 | **Arbitrary Compound Predicates** | **Native** (`while (!(q->count > 0 \|\| q->closed))`) | Awkward (tracks only a single non-negative integer token count). |
 
 ---
@@ -386,7 +386,7 @@ while (sigwait(&mask, &sig) == 0) {
     }
 }
 ```
-*(Never block synchronous hardware-fault signals `SIGSEGV`, `SIGBUS`, `SIGFPE`, or `SIGILL` — blocking a hardware trap causes undefined behavior!)*
+*(Never block synchronous hardware-fault signals `SIGSEGV`, `SIGBUS`, `SIGFPE`, or `SIGILL` - blocking a hardware trap causes undefined behavior!)*
 
 ### The Multi-Threaded `fork()` Hazard
 
@@ -401,7 +401,7 @@ Calling `fork()` inside a multi-threaded process **clones ONLY the calling threa
 | :--- | :--- |
 | **Inspecting All Threads & Switching Frames** | Pause execution (`Pause`) and use the **`Thread:`** dropdown in the **Call Stack** dock (shows LWP TID, thread name from `pthread_setname_np`, and top function). Selecting any thread updates **Call Stack**, **Variables**, **Registers**, and **SourceCodeView** immediately. In **GDB Console**, run `info threads` or `thread apply all bt`. |
 | **Tracing Deadlocked Mutex Wait Chains (AB-BA)** | When threads block inside `__lll_lock_wait` / `pthread_mutex_lock`, select frame `#1` or `#2` (your caller passing `&mtx`) in **Call Stack** and expand `mtx.__data` in **Variables** (or run `print mtx.__data.__owner` in **GDB Console**): on Linux `glibc` NPTL, **`__data.__owner` stores the exact kernel LWP TID of the thread currently holding that mutex!** Match that LWP ID in `info threads` / **Call Stack -> Thread** to jump straight to the culprit holder (and repeat if it is waiting on a second mutex!). |
-| **Stepping One Thread Without Sibling Interference** | By default (`scheduler-locking off`), stepping one thread resumes all threads. Run `set scheduler-locking step` (or `on`) in **GDB Console** (or configure execution policy in **Execution Control Center** `Ctrl+Shift+B`) to step a single thread deterministically — turn it `off` before stepping into `pthread_cond_wait`, `pthread_join`, or `pthread_barrier_wait`! |
+| **Stepping One Thread Without Sibling Interference** | By default (`scheduler-locking off`), stepping one thread resumes all threads. Run `set scheduler-locking step` (or `on`) in **GDB Console** (or configure execution policy in **Execution Control Center** `Ctrl+Shift+B`) to step a single thread deterministically - turn it `off` before stepping into `pthread_cond_wait`, `pthread_join`, or `pthread_barrier_wait`! |
 | **Thread-Specific Breakpoints & Watchpoints** | In **GDB Console**, bind a breakpoint to one GDB thread (`break worker.c:88 thread 3`), or attach a hardware **Write / Access Watchpoint** (`Variables -> Add Data Watchpoint`) to catch unsynchronized writes to shared struct fields. |
 | **Quieting `SIGUSR1`/`SIGPIPE` During Debugging** | Open **Debug -> Signals & Catchpoints...** (`Ctrl+Alt+S`) and uncheck **Stop** for `SIGUSR1`/`SIGUSR2`/`SIGPIPE` (or click **HPC Quiet Defaults**) so custom thread heartbeats and broken socket writes pass through without halting GDB. |
 | **Detecting Data Races & Lock-Order Inversions** | Build with `-fsanitize=thread -g -O1`: TSan catches concurrent unsynchronized memory accesses **even if they do not collide on the exact cycle**, and flags potential AB-BA lock-order inversions before they ever deadlock in production! |
@@ -410,14 +410,14 @@ Calling `fork()` inside a multi-threaded process **clones ONLY the calling threa
 
 ## 8. Official Standards & Man Pages
 
-* [POSIX.1-2017 (`<pthread.h>`) Specification — The Open Group](https://pubs.opengroup.org/onlinepubs/9699919799/basedefs/pthread.h.html) — normative standard for all `pthread_*` APIs and memory-synchronization guarantees.
-* [Linux `pthreads(7)` Overview Man Page](https://man7.org/linux/man-pages/man7/pthreads.7.html) — Linux NPTL implementation details, thread IDs (`gettid`), cancellation points, and signal semantics (`Press F1` or open GridLock's **Reference Manual -> Man Pages** to search `pthread_create`, `pthread_mutex_lock`, `pthread_cond_wait`, and `pthreads` offline!).
-* [LLNL POSIX Threads Programming Tutorial](https://hpc-tutorials.llnl.gov/posix/) — classic systems guide with C examples and thread-safety checklists.
-* [Clang / GCC ThreadSanitizer (TSan) Documentation](https://clang.llvm.org/docs/ThreadSanitizer.html) — runtime flags (`TSAN_OPTIONS`), annotations, and race report interpretation.
+* [POSIX.1-2017 (`<pthread.h>`) Specification - The Open Group](https://pubs.opengroup.org/onlinepubs/9699919799/basedefs/pthread.h.html) - normative standard for all `pthread_*` APIs and memory-synchronization guarantees.
+* [Linux `pthreads(7)` Overview Man Page](https://man7.org/linux/man-pages/man7/pthreads.7.html) - Linux NPTL implementation details, thread IDs (`gettid`), cancellation points, and signal semantics (`Press F1` or open GridLock's **Reference Manual -> Man Pages** to search `pthread_create`, `pthread_mutex_lock`, `pthread_cond_wait`, and `pthreads` offline!).
+* [LLNL POSIX Threads Programming Tutorial](https://hpc-tutorials.llnl.gov/posix/) - classic systems guide with C examples and thread-safety checklists.
+* [Clang / GCC ThreadSanitizer (TSan) Documentation](https://clang.llvm.org/docs/ThreadSanitizer.html) - runtime flags (`TSAN_OPTIONS`), annotations, and race report interpretation.
 
 ---
 
 ## Video Tutorials & Walkthroughs
 
-* [Introduction to Threads (pthreads) | C Programming Tutorial (Portfolio Courses)](https://www.youtube.com/watch?v=ldJ8WGZVXZk) — creating, joining, and passing arguments/return values with `pthread.h`.
-* [POSIX Threads (pthreads) Explained | C Programming](https://www.youtube.com/watch?v=S91b0lcQZd8) — practical walkthrough of thread management, mutex synchronization, and compilation flags.
+* [Introduction to Threads (pthreads) | C Programming Tutorial (Portfolio Courses)](https://www.youtube.com/watch?v=ldJ8WGZVXZk) - creating, joining, and passing arguments/return values with `pthread.h`.
+* [POSIX Threads (pthreads) Explained | C Programming](https://www.youtube.com/watch?v=S91b0lcQZd8) - practical walkthrough of thread management, mutex synchronization, and compilation flags.

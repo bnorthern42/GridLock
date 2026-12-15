@@ -1,6 +1,6 @@
 # Snippets, Live Templates & Multi-Forge Pack Importer (`snippets.toml`)
 
-GridLock provides a human-editable TOML snippet and live-template system for C, C++, Fortran, OpenMP, MPI, and Lua workflows, complete with `Tab` / `Shift+Tab` placeholder navigation, duplicate-trigger detection, one-click trigger renaming, and multi-forge pack imports.
+GridLock provides a human-editable TOML snippet and live-template system for C, C++, Fortran, OpenMP, MPI, x86-64 / ARMv8-A Assembly, Lua, and Markdown workflows, complete with `Tab` / `Shift+Tab` placeholder navigation, `What-Key` multi-stroke chord bindings, side-by-side LSP completion preview drawer, floating `SnippetHoverCard`, duplicate-trigger detection, one-click trigger renaming, and multi-forge pack imports.
 
 ---
 
@@ -19,7 +19,7 @@ All `snippets.toml` and `snippets-*.toml` files are monitored via `QFileSystemWa
 
 ## `snippets-<slug>.toml` Naming & TOML Schema
 
-Imported and shared snippet packs use the **`snippets-<slug>.toml`** filename convention (for example, `snippets-mpi_collectives_cpp.toml` or `snippets-fortran_openmp_helpers.toml`). When `[pack]` metadata omits `slug` or `title`, GridLock derives the pack slug directly from the filename suffix after `snippets-`.
+Imported and shared snippet packs use the **`snippets-<slug>.toml`** filename convention (for example, `snippets-mpi_collectives_cpp.toml`, `snippets-fortran_openmp_helpers.toml`, or `snippets-arm64_neon_asm.toml`). When `[pack]` metadata omits `slug` or `title`, GridLock derives the pack slug directly from the filename suffix after `snippets-`.
 
 Multiline snippet bodies use TOML triple-quoted literal strings (`'''...'''`) via `tomlplusplus` so backslashes, C/Fortran format strings, and `$1` placeholders require zero escaping:
 
@@ -30,39 +30,85 @@ title = "MPI Collectives & Halo Exchange"
 description = "Non-blocking MPI_Isend/Irecv and collective templates"
 language = "cpp"
 author = "bnorthern42"
-version = "1.0.0"
+version = "1.2.0"
 
 [[snippet]]
-name = "Non-Blocking Halo Exchange"
+name = "MPI Non-Blocking Halo Exchange"
 prefix = "mpi_halo"
 language = "cpp"
-version = "1.0.0"
-description = "Posted Irecv/Isend pair with Waitall"
+version = "1.2.0"
+description = "Posted Irecv/Isend pair with MPI_Waitall"
 enabled = true
+chord = "<leader> s h"
 body = '''
 MPI_Request reqs[4];
 MPI_Irecv(${1:recv_left}, ${2:count}, ${3:MPI_DOUBLE}, ${4:left_rank}, 0, ${5:MPI_COMM_WORLD}, &reqs[0]);
+MPI_Irecv(${6:recv_right}, ${2:count}, ${3:MPI_DOUBLE}, ${7:right_rank}, 1, ${5:MPI_COMM_WORLD}, &reqs[1]);
+MPI_Isend(${8:send_left}, ${2:count}, ${3:MPI_DOUBLE}, ${4:left_rank}, 1, ${5:MPI_COMM_WORLD}, &reqs[2]);
+MPI_Isend(${9:send_right}, ${2:count}, ${3:MPI_DOUBLE}, ${7:right_rank}, 0, ${5:MPI_COMM_WORLD}, &reqs[3]);
+MPI_Waitall(4, reqs, MPI_STATUSES_IGNORE);
 $0
 '''
 ```
 
+### `[[snippet]]` Fields & Supported Languages
+
+| Field | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| `name` | `string` | Recommended | Human-readable display title shown in `Preferences -> Snippets`, `LspCompletionPopup`, `WhatKeyPopup`, and `SnippetHoverCard`. |
+| `prefix` | `string` | **Yes** | Autocomplete trigger token typed in the editor (for example `mpi_halo` or `neon_fmla`). |
+| `language` | `string` | Recommended | Scope key: `"cpp"` (also matches `"c"`), `"fortran"`, `"lua"`, `"x86_asm"`, `"arm_asm"`, `"markdown"`, or `"all"`. |
+| `version` | `string` | Optional | Semantic version string (default `"1.0.0"`), used by pack update comparison (`New` vs `Update v1.0 -> v1.2`). |
+| `description` | `string` | Optional | Concise explanation displayed in the completion preview drawer and hover card. |
+| `enabled` | `bool` | Optional | Enables or disables the snippet without deleting it from `snippets.toml` (default `true`). |
+| `chord` | `string` | Optional | Multi-stroke `KeyChordDispatcher` sequence (for example `"<leader> s h"` or `"Ctrl+K s"`) registered automatically in `WhatKeyPopup`. |
+| `body` | `string` | **Yes** | Multiline template body (`'''...'''`) using TextMate/LSP tab-stop placeholders. |
+
 ### Placeholder Syntax
 
 - `$1`, `$2`, ... : Tab-stop cursor positions visited in ascending order via `Tab` (and backward via `Shift+Tab`).
-- `${1:default}` : Tab-stop with pre-selected default text. Repeating `$1` anywhere in `body` mirrors live edits across all occurrences.
+- `${1:default}` : Tab-stop with pre-selected default text. Repeating `$1` anywhere in `body` mirrors live edits across all occurrences inside a single atomic `EditHistory` undo group.
 - `${2|static,dynamic,guided|}` : Choice placeholder initialized to the first option.
-- `$0` : Final cursor exit position (exits the active snippet session; `Esc` cancels early).
+- `$0` : Final cursor exit position (exits the active snippet session; `Esc` or clicking outside cancels early).
 - `\$` : Escaped literal `$` character.
+
+---
+
+## In-Editor Completion Preview Drawer & Floating Snippet Hover Card
+
+When typing in `SourceCodeView` or triggering completion (`Ctrl+Space`), matching snippets appear alongside `clangd` and `fortls` symbols inside `LspCompletionPopup`:
+
+- **Side-by-Side Completion Preview Drawer:** Selecting any snippet or symbol displays an attached preview drawer showing the snippet's human name, trigger badge, language, version, source pack, description, and syntax-highlighted expanded code preview (or `completionItem/resolve` documentation for LSP symbols). Toggle the drawer at any time with **`Ctrl+Q`** or the info icon button. The drawer automatically positions to the right, left, or vertically below/above `LspCompletionPopup` so the two cards never overlap.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/lsp_completion_preview_drawer-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/lsp_completion_preview_drawer-light.png">
+  <img alt="In-editor LSP completion popup with attached side-by-side snippet preview drawer" src="screenshots/lsp_completion_preview_drawer-dark.png">
+</picture>
+
+- **Floating `SnippetHoverCard`:** Hovering over a snippet prefix in `SourceCodeView` (when no completion or diagnostic popup is active) or hovering a snippet entry inside the `What-Key` (`<leader> s`) chord popup displays a non-activating rounded `SnippetHoverCard` with full syntax highlighting.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/snippet_hover_card-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/snippet_hover_card-light.png">
+  <img alt="Floating SnippetHoverCard showing syntax-highlighted ARMv8 NEON snippet preview" src="screenshots/snippet_hover_card-dark.png">
+</picture>
 
 ---
 
 ## Managing Snippets, Duplicate Triggers & Trigger Remapping (`Preferences -> Snippets`)
 
-Open **Preferences -> Snippets** to manage templates across two tabs:
+Open **`Edit -> Preferences -> Snippets`** (`Ctrl+,`) to manage templates across two tabs:
 
 ### 1. Installed Snippets Tab
 
-- **Filter & Toggle:** Filter by scope (`All Scopes`, `Global`, `Workspace`, `Imported Packs`, or `Duplicate Triggers Only`), language (`All`, `C / C++`, `Fortran`, `Lua`), or search keyword, and check/uncheck the **On** column to enable or disable individual snippets immediately.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/prefs_snippets_installed-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/prefs_snippets_installed-light.png">
+  <img alt="Preferences Snippets Installed Snippets tab showing x86/ARM/MPI templates, trigger editor, and syntax-highlighted previews" src="screenshots/prefs_snippets_installed-dark.png">
+</picture>
+
+- **Filter & Toggle:** Filter by scope (`All Scopes`, `Global`, `Workspace`, `Imported Packs`, or `Duplicate Triggers Only`), language (`All Languages`, `C / C++`, `Fortran`, `Lua`, `x86_asm`, `arm_asm`, `Markdown`), or search keyword, and check/uncheck the **On** column to enable or disable individual snippets immediately.
 - **Change Any Trigger Prefix:** Select any snippet (Global, Workspace, or Imported Pack), edit **Trigger Prefix**, and click **Save Trigger & Snippet** (or **Apply** / **OK**) to update its trigger keyword in-place without leaving duplicate ghost entries behind.
 - **Duplicate Snippets & Conflict Resolution:**
   - Click **Duplicate** to clone an existing template with an automatically generated unique trigger (`<prefix>_2`, `<prefix>_3`, ...) and immediate focus on **Trigger Prefix**.
@@ -71,32 +117,73 @@ Open **Preferences -> Snippets** to manage templates across two tabs:
 
 ### 2. Import Snippet Packs Tab
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/prefs_snippets_import-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/prefs_snippets_import-light.png">
+  <img alt="Preferences Snippets Import Snippet Packs tab showing multi-pack Git repository discovery, editable metadata, and syntax-highlighted template preview" src="screenshots/prefs_snippets_import-dark.png">
+</picture>
+
 GridLock's multi-forge pack importer fetches, validates (`tomlplusplus` schema check requiring at least one valid `[[snippet]]` with non-empty `prefix` and `body`), previews, and atomically installs `snippets-<slug>.toml` packs from:
 
 - **GitHub (`github.com`):** Repository URLs (`https://github.com/<owner>/<repo>[/tree/<branch>/<dir>]`) scanned via the recursive Git Trees API (with automatic shallow `git clone` fallback), file blob URLs (`/blob/<branch>/.../snippets-<slug>.toml`), `github:<owner>/<repo>` shorthand, and `raw.githubusercontent.com` links.
-- **GitLab (`gitlab.com` & self-hosted GitLab):** Repository URLs (`https://gitlab.com/<group>/<repo>[/-/tree/<branch>/<dir>]`) scanned via the Repository Tree API (`/api/v4/projects/<id>/repository/tree?recursive=true`), blob URLs (`/-/blob/<branch>/.../snippets-<slug>.toml`), and `/-/raw/` links.
-- **Codeberg (`codeberg.org`):** Repository URLs (`https://codeberg.org/<owner>/<repo>[/src/branch/<branch>/<dir>]`) scanned via `/api/v1/repos/<owner>/<repo>/git/trees/<branch>?recursive=1`, file URLs (`/src/branch/<branch>/.../snippets-<slug>.toml`), and `/raw/` links.
-- **Gitea / Forgejo (Self-Hosted Instances):** Repository URLs (`https://<host>/<owner>/<repo>[/src/branch/<branch>/<dir>]`), file URLs (`/src/branch/<branch>/.../snippets-<slug>.toml`), and `/raw/` links.
+- **GitLab (`gitlab.com` & self-hosted GitLab):** Repository URLs (`https://gitlab.com/<group>/<repo>[/-/tree/<branch>/<dir>]`) scanned via `/api/v4/projects/<id>/repository/tree?recursive=true`, blob URLs (`/-/blob/<branch>/.../snippets-<slug>.toml`), and `/-/raw/` links.
+- **Codeberg (`codeberg.org`):** Repository URLs (`https://codeberg.org/<owner>/<repo>[/src/branch/<branch>/<dir>]`) scanned via `/api/v1/repos/<owner>/<repo>/git/trees/<branch>?recursive=1`, file URLs, and `/raw/` links.
+- **Gitea / Forgejo (Self-Hosted Instances):** Repository URLs (`https://<host>/<owner>/<repo>[/src/branch/<branch>/<dir>]`), file URLs, and `/raw/` links.
 - **Custom Git Repositories (HTTPS / SSH / Local):** Any `.git`, `git@host:org/snippets.git`, `ssh://`, or `file://` URL via shallow `git clone --depth 1 --single-branch`, recursively scanning the working tree (excluding `.git/`) for all `snippets-*.toml` files (with `.gridlock/snippets.toml` / `snippets.toml` fallback).
-- **GitHub Gist (`gist.github.com`):** Single-file or multi-file Gists (`https://gist.github.com/<user>/<gist_id>` or `https://gist.github.com/<gist_id>`), surfacing every `snippets-*.toml` (or `*.toml`) file in the Gist.
-- **Pastebin (`pastebin.com`):** `https://pastebin.com/<paste_id>` and `https://pastebin.com/raw/<paste_id>` (prompting for a pack slug when omitted from `[pack]`).
+- **GitHub Gist (`gist.github.com`):** Single-file or multi-file Gists (`https://gist.github.com/<user>/<gist_id>`), surfacing every `snippets-*.toml` (or `*.toml`) file in the Gist.
+- **Pastebin (`pastebin.com`):** `https://pastebin.com/<paste_id>` and `https://pastebin.com/raw/<paste_id>`.
 
-### Multi-Pack Repository & Gist Layouts
+---
 
-A single Git repository or multi-file GitHub Gist can host an entire collection of language- or domain-specific packs side-by-side:
+## Creating & Publishing Your Own Snippet Repository
 
-```text
-hpc-snippets/
-  snippets-cpp_mpi.toml
-  snippets-fortran_omp.toml
-  asm/
-    snippets-arm_neon.toml
-    snippets-avx2_kernels.toml
-```
+You can publish a single `snippets-<slug>.toml` Gist or host a multi-pack Git repository for your research lab, HPC team, or the wider community:
 
-When you paste the repository or Gist URL into **Preferences -> Snippets -> Import Snippet Packs** and click **Fetch & Preview**:
+1. **Create a Git Repository (GitHub, GitLab, Codeberg, Gitea/Forgejo, or SSH Git):**
+   Organize one or more `snippets-<slug>.toml` files at the root or in subdirectories:
+   ```text
+   my-hpc-snippets/
+     README.md
+     snippets-mpi_collectives_cpp.toml
+     snippets-fortran_openmp.toml
+     asm/
+       snippets-arm64_neon_asm.toml
+       snippets-x86_avx2_asm.toml
+   ```
+2. **Copy-Pasteable `snippets-<slug>.toml` Starter Template:**
+   ```toml
+   [pack]
+   slug = "arm64_neon_asm"
+   title = "ARMv8-A NEON & SVE Vector Microkernels"
+   description = "AArch64 AAPCS64 frame prologues and ASIMD float64 vector loops"
+   language = "arm_asm"
+   author = "your_handle"
+   version = "1.0.0"
 
-- GridLock discovers every `snippets-*.toml` pack in the tree (disambiguating duplicate filenames across subdirectories automatically and isolating any malformed TOML file without blocking valid packs).
-- Use the **Discovered Snippet Packs** master list checkboxes (or **Select All** / **Select None**) to pick which packs to install. Each row shows its slug/file, title, language(s), author/version, snippet count, and status (`New`, `Update v1.0 -> v1.2`, or `Invalid TOML`).
-- Click any pack row to inspect and edit its `[pack]` metadata (`Title`, `Slug`, `Author`, `Version`, `Description`), double-click any **Trigger (Editable)** cell to customize triggers, and inspect the syntax-highlighted template preview. Edits are preserved as you switch between packs.
-- Click **Install Selected Packs (N)** to write each checked pack atomically into `snippets.d/snippets-<slug>.toml` (recording `sourceUrl`, `relativePath`, `forgeType`, `gitRef`, and `installedAt` in `[pack]` so one-click **Update** re-fetches the matching pack cleanly), or click **Merge Selected Into snippets.toml** to append/update selected templates directly into your personal or workspace `snippets.toml`.
+   [[snippet]]
+   name = "ARMv8 NEON FMLA Stencil"
+   prefix = "neon_fmla"
+   language = "arm_asm"
+   version = "1.0.0"
+   description = "AArch64 ASIMD 2x float64 fmla vector accumulate"
+   enabled = true
+   chord = "<leader> s n"
+   body = '''
+   1:
+       ld1   {v0.2d}, [${1:x0}], #16
+       ld1   {v1.2d}, [${2:x1}], #16
+       fmla  v2.2d, v0.2d, v1.2d
+       subs  ${3:x2}, ${3:x2}, #2
+       b.gt  1b
+   $0
+   '''
+   ```
+3. **Import & Update in One Click:**
+   Paste your repository URL into **`Preferences -> Snippets -> Import Snippet Packs`**, click **Fetch & Preview**, select the packs you want (`Select All` or individual checkboxes), optionally customize `[pack]` metadata or triggers, and click **Install Selected Packs**. GridLock records the origin URL, relative path, and Git ref inside `[pack]` so teammates can pull future version bumps via **Update** in the Installed Packs table.
+
+## See Also
+
+- [Preferences Reference](Preferences)
+- [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Reference)
+- [Vim Modal Editing](Vim-Modal-Editing)
+- [Lua Scripting API Reference](Lua-API)

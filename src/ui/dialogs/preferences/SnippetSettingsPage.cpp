@@ -164,9 +164,8 @@ void SnippetSettingsPage::buildInstalledTab(QWidget* tab) {
                               .arg(accent.green())
                               .arg(accent.blue());
     m_snippetTable->setStyleSheet(
-        QStringLiteral("QTableWidget::item:selected { background-color: %1; color: %2; "
-                       "border-top: 1px solid %3; border-bottom: 1px solid %3; }"
-                       "QTableWidget::item:selected:active { background-color: %1; color: %2; "
+        QStringLiteral("QTableWidget::item:selected, QTableWidget::item:selected:active, "
+                       "QTableWidget::item:selected:!active { background-color: %1; color: %2; "
                        "border-top: 1px solid %3; border-bottom: 1px solid %3; }")
             .arg(selBg, pal.textHex, pal.accentHex));
     const QFontMetrics fm(m_snippetTable->font());

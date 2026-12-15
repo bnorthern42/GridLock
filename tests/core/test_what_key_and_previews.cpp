@@ -1,6 +1,6 @@
 /**
- * @file test_which_key_and_previews.cpp
- * @brief Focused behavioral tests for KeyChordDispatcher, WhichKeyPopup, Vim <leader> mode
+ * @file test_what_key_and_previews.cpp
+ * @brief Focused behavioral tests for KeyChordDispatcher, WhatKeyPopup, Vim <leader> mode
  *        isolation, LspCompletionPopup side-by-side preview drawer, SnippetHoverCard, and
  *        C99/Lua multi-stroke chord registration.
  */
@@ -21,7 +21,7 @@
 #include "ui/input/KeyChordDispatcher.hpp"
 #include "ui/views/editor/SnippetHoverCard.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
-#include "ui/widgets/WhichKeyPopup.hpp"
+#include "ui/widgets/WhatKeyPopup.hpp"
 
 using namespace gridlock;
 using namespace gridlock::core;
@@ -41,7 +41,7 @@ GridLockStatus GRIDLOCK_CALL testC99GitBlameCmd(void* /*ctx*/,
 
 }  // namespace
 
-class TestWhichKeyAndPreviews : public QObject {
+class TestWhatKeyAndPreviews : public QObject {
   Q_OBJECT
 
  private:
@@ -55,7 +55,7 @@ class TestWhichKeyAndPreviews : public QObject {
     QVERIFY(core::editor::SnippetRegistry::ensureGlobalSnippetsSeeded());
   }
 
-  void chordResolutionSnippetExpansionWhichKeyTimeoutAndCancellation() {
+  void chordResolutionSnippetExpansionWhatKeyTimeoutAndCancellation() {
     SourceCodeView view;
     view.resize(700, 420);
     view.setCurrentFile(QStringLiteral("/tmp/chord_test.cpp"));
@@ -68,7 +68,7 @@ class TestWhichKeyAndPreviews : public QObject {
 
     KeyChordDispatcher dispatcher;
     dispatcher.setStandaloneEditor(&view);
-    dispatcher.setWhichKeyDelayMs(30);
+    dispatcher.setWhatKeyDelayMs(30);
 
     // 1. Space -> d -> b toggles breakpoint on line 1 without mutating buffer text
     const QString initialText = view.toPlainText();
@@ -86,17 +86,17 @@ class TestWhichKeyAndPreviews : public QObject {
     QVERIFY(view.hasBreakpoint(1));
     QCOMPARE(view.toPlainText(), initialText);
 
-    // 2. Prefix timeout opens WhichKeyPopup, and Escape cancels cleanly without mutation
+    // 2. Prefix timeout opens WhatKeyPopup, and Escape cancels cleanly without mutation
     QVERIFY(dispatcher.processKeyEvent(&spc, &view));
     QVERIFY(dispatcher.processKeyEvent(&keyD, &view));
-    QTRY_VERIFY_WITH_TIMEOUT(dispatcher.whichKeyPopup()->isVisible(), 400);
-    QCOMPARE(dispatcher.whichKeyPopup()->breadcrumb(), QStringLiteral("SPC d -"));
-    QVERIFY(!dispatcher.whichKeyPopup()->entries().isEmpty());
+    QTRY_VERIFY_WITH_TIMEOUT(dispatcher.whatKeyPopup()->isVisible(), 400);
+    QCOMPARE(dispatcher.whatKeyPopup()->breadcrumb(), QStringLiteral("SPC d -"));
+    QVERIFY(!dispatcher.whatKeyPopup()->entries().isEmpty());
 
     QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
     QVERIFY(dispatcher.processKeyEvent(&esc, &view));
     QVERIFY(!dispatcher.hasPendingPrefix());
-    QVERIFY(!dispatcher.whichKeyPopup()->isVisible());
+    QVERIFY(!dispatcher.whatKeyPopup()->isVisible());
     QCOMPARE(view.toPlainText(), initialText);
 
     // 3. Dead-end unbound key cancels chord without leaking 'z' into buffer
@@ -177,6 +177,8 @@ class TestWhichKeyAndPreviews : public QObject {
 
     QVERIFY(popup.previewDrawerWidget() != nullptr);
     QVERIFY(popup.previewDrawerWidget()->isVisible());
+    // Preview drawer must NEVER overlap LspCompletionPopup itself (even on narrow screens).
+    QVERIFY(!popup.frameGeometry().intersects(popup.previewDrawerWidget()->frameGeometry()));
     QVERIFY(popup.previewDrawerTitleText().contains(QStringLiteral("MPI Boilerplate")));
     QVERIFY(popup.previewDrawerTitleText().contains(QStringLiteral("[mpi_init]")));
     QVERIFY(popup.previewDrawerMetaText().contains(QStringLiteral("CPP")));
@@ -198,7 +200,7 @@ class TestWhichKeyAndPreviews : public QObject {
     popup.hide();
   }
 
-  void snippetHoverCardInEditorAndWhichKey() {
+  void snippetHoverCardInEditorAndWhatKey() {
     SourceCodeView view;
     view.resize(700, 360);
     view.setCurrentFile(QStringLiteral("/tmp/hover_demo.cpp"));
@@ -219,13 +221,13 @@ class TestWhichKeyAndPreviews : public QObject {
     view.dismissSnippetHoverCard();
     QVERIFY(!view.snippetHoverCard()->isVisible());
 
-    // Hovering a snippet entry in WhichKeyPopup also triggers SnippetHoverCard
+    // Hovering a snippet entry in WhatKeyPopup also triggers SnippetHoverCard
     KeyChordTrie trie;
     trie.populateDefaults();
     const auto sMenu = trie.evaluate(KeyStroke::parseSequence(QStringLiteral("<leader> s")), true);
     QCOMPARE(sMenu.disposition, KeyChordDisposition::PendingPrefix);
 
-    WhichKeyPopup wk;
+    WhatKeyPopup wk;
     wk.showChordMenu(sMenu.breadcrumb, sMenu.children, QStringLiteral("/tmp/hover_demo.cpp"));
     int mpiIdx = -1;
     for (int i = 0; i < wk.entries().size(); ++i) {
@@ -318,5 +320,5 @@ class TestWhichKeyAndPreviews : public QObject {
   }
 };
 
-QTEST_MAIN(TestWhichKeyAndPreviews)
-#include "test_which_key_and_previews.moc"
+QTEST_MAIN(TestWhatKeyAndPreviews)
+#include "test_what_key_and_previews.moc"

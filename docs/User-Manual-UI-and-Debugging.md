@@ -24,7 +24,7 @@ Switch perspectives non-destructively from the right side of the main toolbar (`
 * **`DEBUG` (`Alt+2`)**: Side-by-side **Source + Assembly (`DisassemblyView`) split** synchronized to the focused rank's current PC (keeping `#decompilerPageContainer` collapsed unless `showDecompilerWithSource()` is enabled), paired with `Variables`, `CALL STACK`, `SERVER RACK`, `WATCH`, `REGISTERS`, and the active bottom console dock.
 * **`BINARY` (`Alt+3`)**: Full-width binary reverse-engineering layout hiding `EditorTabManager` and exposing `AddressNavToolbar` + `DisassemblyView` in 50/50 **`SPLIT (CFG+DECOMP)`** mode (2D basic-block Control Flow Graph paired with the pseudo-C/C++ decompiler). Inside `DisassemblyView`, switch sub-modes anytime via **`SPLIT`** (`Ctrl+Alt+D`), **`CFG / ASM`** (`Ctrl+Shift+Alt+3`), or **`DECOMPILER`** (`Ctrl+Shift+Alt+4`).
 * **MPI Docks (`Alt+5` & Dock Tabs)**: **Server Rack**, **Collective Alignment**, **Message Queues**, and **MPI Diagnostics** stay directly accessible from the right/bottom dock tabs (`Alt+5` for bottom **MPI Diagnostics**) and the `View` menu across all three perspectives.
-* **Bottom Console Group Shortcuts (`Alt+4` .. `Alt+7`, `Ctrl+M`)**: Jump straight to a bottom rail group without changing your central workspace perspective: **`Alt+4`** (`Debug` tools: Build, Program Output, Find in Files, GDB Console, Memory View, Evaluator), **`Alt+5`** (`MPI` telemetry: Deadlock Analyzer, Network Log, OpenMP Inspector), **`Alt+6`** (`Terminal`), **`Alt+7`** (`Docs`: Reference Manual & Package Manager), and **`Ctrl+M`** to maximize/restore bottom console height.
+* **Bottom Console Group Shortcuts (`Alt+4` .. `Alt+7`, `Ctrl+M`)**: Jump straight to a bottom rail group without changing your central workspace perspective: **`Build`** (`Build`, `Code Diagnostics`, `Find in Files`, `Program Output`), **`Alt+4`** (`Debug` tools: `GDB Console`, `Memory View`, `Evaluator`), **`Alt+5`** (`MPI` telemetry: Deadlock Analyzer, Network Log, OpenMP Inspector), **`Alt+6`** (`Terminal`), **`Alt+7`** (`Docs`: Reference Manual & Package Manager), and **`Ctrl+M`** to maximize/restore bottom console height. Clicking the status-bar error/warning counter pill immediately opens **`Code Diagnostics`** on the **`Build`** bottom rail.
 
 For the complete state-sync matrix, splitter ratio persistence, and automatic sourceless frame transitions, see [View Modes and Central Workspace Layout](View-Modes-and-Layout).
 
@@ -60,7 +60,7 @@ For the complete state-sync matrix, splitter ratio persistence, and automatic so
 | `Open Source File` | - | Opens a source or data file in `EditorTabManager` (using zero-copy `QFile::map` automatically for multi-megabyte files). |
 | `Quick Open...` | `Ctrl+P` | Opens `CommandPaletteDialog` in `Files` mode. |
 | `Save Source File` / `Save All` | `Ctrl+S` / `Ctrl+Shift+S` | Saves the active modified buffer (`SafeFileLoader` atomic write) or all dirty tabs (`●` indicator). |
-| `Switch Header/Source` | `F10` *(idle)* | Toggles between matching `.cpp`/`.c` and `.hpp`/`.h`/`.hxx`/`.hh` files in the same directory when no debug session is active. |
+| `Switch Header/Source` | `Alt+O` / `:A` | Toggles between matching `.cpp`/`.c` and `.hpp`/`.h`/`.hxx`/`.hh` files via `clangd` `switchSourceHeader` or workspace `include/` <-> `src/` heuristics (`:AV` / `:AS` open in splits). |
 | `Save Session` / `Save Session As...` / `Load Session...` | - | Saves or restores watched variables, active breakpoints, and focused rank via `.gridlock/workspace.toml`. |
 | `Session Snapshots` / `Recent Sessions` | - | Saves/switches rich named profiles in `.gridlock/sessions/<name>.toml` and lists up to 10 recent workspace/session paths. |
 | `Project Settings` | - | Opens `ProjectSettingsDialog` (`Target Binary`, per-target `Program Arguments`, `Working Directory`, `MPI Ranks (-np)`, `MPI Args`, and Programmer's Calculator defaults). |
@@ -77,11 +77,12 @@ For the complete state-sync matrix, splitter ratio persistence, and automatic so
 | `Edit -> Go to Symbol in File...` | `Ctrl+Shift+O` | Instant Tree-sitter AST symbol outline (`@`) for the active buffer. |
 | `Edit -> Expand / Shrink Selection` | `Alt+Up` / `Alt+Down` | Expands or shrinks the cursor selection along enclosing Tree-sitter AST nodes (`Identifier -> Call/BinaryExpr -> Statement -> CompoundBlock -> Function -> Class/Namespace`). |
 | `Edit -> Add Next Occurrence` | `Ctrl+D` | Adds a secondary cursor selecting the next matching identifier/selection; type or edit across all cursors in one undoable batch. |
-| `Edit -> Go to Definition` | `F12` *(in editor)* | Resolves the symbol under the cursor via `ClangdLspClient` (`textDocument/definition`). |
-| `Edit -> Preferences` | `Ctrl+,` | Opens `PreferencesDialog` (`Appearance -> Toolbar`, `Editing`, `Behavior`, `Keybindings`, `Debugger`, `Plugins`, `HPC / Cluster`, `Terminal`, `Docsets`). |
+| `Edit -> Go to Definition` / `Code Actions` / `Format Document` | `F12` / `Alt+Enter` / `Ctrl+Shift+I` | Jumps to definition, opens LSP Quick Fixes & Refactorings (`LspCodeActionPopup`), or formats C/C++ (`clang-format`) and Fortran (`fprettify`) asynchronously. |
+| `Edit -> Preferences` | `Ctrl+,` | Opens lazy-loaded `PreferencesDialog` (`Appearance -> Toolbar`, `Docks & Panels`, `Editing`, `Snippets`, `Behavior`, `Keybindings`, `Debugger`, `HPC / Cluster`, `HPC Integration`, `Terminal`, `Docsets`, `Plugins`). |
 | `View -> Command Palette...` | `Ctrl+Shift+P` | Opens `CommandPaletteDialog` in `Actions` mode (`>`). |
 | `View -> View Mode: Source Only` / `Toggle Disassembly Split` / `Assembly / CFG Only` / `Decompiler Only` | `Alt+1` / `Ctrl+Alt+D` / `Ctrl+Shift+Alt+3` / `Ctrl+Shift+Alt+4` | Deterministically switches central editor/disassembly/decompiler layout modes and keeps toolbar toggles synchronized. |
-| `View -> Split Editor Right` / `Split Editor Down` / `Close Split` | `Ctrl+\` / - / - | Opens a true shared-`BufferEngine` split editor pane (independent scroll & cursors; shared `PieceTable`, `EditHistory`, and `AnchorStore` breakpoints/extmarks) or closes secondary panes. |
+| `View -> Split Editor Right` / `Split Editor Down` / `Close Split` | `Ctrl+\` / `:vsp` / `:sp` | Opens side-by-side or stacked `EditorSplitContainer` panes (viewing independent files or sharing the same `BufferEngine`, folds, inlay hints, breakpoints, and synchronized Git Blame gutter) alongside `Ctrl+O` / `Ctrl+I` cross-file jump history. |
+| `View -> Show / Hide Git Blame` | `Alt+B` | Dynamically toggles the left-edge Git Blame commit/author column across all open split panes (also accessible from right-click `Git -> Show/Hide Git Blame`). |
 | `View -> Pin Sticky Scope Headers` | - | Toggles pinned enclosing `namespace` / `class` / `struct` / `function` / loop headers at the top of `EditorViewport` (`editor.sticky_scroll`). |
 | `View -> Inline Rank Value Lenses` | - | Toggles end-of-line per-rank variable value annotations (`// r0: iter=14 | r1..3: iter=15`) rendered via `AnchorStore` virtual text when paused. |
 | `View -> Redock All Floating Panels` | `Ctrl+Shift+R` | Docks all floating `QDockWidget` panels back into their home slots. |
@@ -99,7 +100,7 @@ For the complete state-sync matrix, splitter ratio persistence, and automatic so
 | `Debug -> Set Next Statement / Jump...` / `Force Early Return...` | - | Relocates execution PC (`-exec-jump`, with lexical scope hazard check) or returns early from the active stack frame (`-exec-return [expr]`). |
 | `Debug -> Process Checkpoints...` / `Signals & Catchpoints...` | `Ctrl+Alt+K` / `Ctrl+Alt+S` | Opens `CheckpointDialog` (CoW `checkpoint`/`restart` with `/proc` safety scanner) or `SignalCatchpointDialog` (`handle <SIG>` matrix + C++/syscall/`dlopen` catchpoints). |
 | `Tools -> Build Target` / `Clean Target` / `Rebuild Target` | `Ctrl+B` / - / - | Auto-detects `Meson`, `CMake`, `Make`, or `mpicxx`/`mpicc`/`mpifort` and streams diagnostics into the unified **`Build`** bottom tab (see [Build Diagnostics and Find in Files](Build-and-Find-in-Files)). |
-| `Tools -> Array & Field Plotter...` / `Pointer & Struct Graph Visualizer...` | `Ctrl+Alt+G` / - | Opens floating `ArrayPlotDialog` (1D multi-rank line graphs, 2D heatmaps, tensor tables, and **`Actions / Export`** for **CSV**, **PNG**, and **Gnuplot**—see [Memory, Reverse Engineering, and Profiling](Memory-Reverse-Engineering-and-Profiling)) or `PointerGraphDialog`. |
+| `Tools -> Array & Field Plotter...` / `Pointer & Struct Graph Visualizer...` | `Ctrl+Alt+G` / - | Opens floating `ArrayPlotDialog` (1D multi-rank line graphs, 2D heatmaps, tensor tables, and **`Actions / Export`** for **CSV**, **PNG**, and **Gnuplot**-see [Memory, Reverse Engineering, and Profiling](Memory-Reverse-Engineering-and-Profiling)) or `PointerGraphDialog`. |
 | `Tools -> Programmer's Calculator...` / `Struct Layout & Cache-Line Inspector...` | `Ctrl+Alt+C` / - | Opens floating `ProgrammerCalculatorDialog` or the DWARF byte-map & 64-byte cache-line analyzer (see [Struct Layout and Cache-Line Inspector](Struct-Layout-and-Cache-Line-Inspector)). |
 
 ---
@@ -149,14 +150,28 @@ When a rank pauses inside an `.s`/`.S`/`.asm` assembly file (x86 `x86_64`/`i386`
   * Incremental `TreeSitterService` (`-Dtreesitter=auto`) highlights C/C++/CUDA, x86/x86-64 & ARMv8/AArch64 Assembly, Fortran, Lua, Python, CMake, Meson, TOML, JSON, and Markdown.
   * Press **`Ctrl+Shift+O`** to jump to any namespace, struct/class, or function via `AstOutline`, or **`Alt+Up`** / **`Alt+Down`** to expand/shrink selection along enclosing AST nodes.
   * **Sticky Scope Headers** (`editor.sticky_scroll`, enabled by default in `Preferences -> Editing` and `View -> Pin Sticky Scope Headers`) pin up to `4` enclosing namespace/class/function/loop lines at the top of `EditorViewport`; click any pinned header line to jump to its opening declaration.
-* **Inline MPI Rank Value Lenses & `clangd` LSP**:
+* **Inline MPI Rank Value Lenses, Full LSP 3.17, Snippets, `What-Key` & Multi-Pane Git Blame**:
   * When paused, `InlineRankLensService` (`View -> Inline Rank Value Lenses`) renders compact per-rank variable summaries (`// r0: norm=3.2e-9 | r1..3: norm=3.4e-9`) as end-of-line `AnchorStore` virtual text, collapsing identical rank values into range notation.
-  * `ClangdLspClient` provides wavy diagnostic underlines, `Ctrl+Space` autocomplete (`LspCompletionPopup`), `400 ms` Doxygen/type hover cards, **`F12`** Go to Definition, `findReferences`, and cross-file `renameSymbol`.
+  * `ClangdLspClient` and `FortlsLspClient` provide inline diagnostic squiggles, a dedicated bottom **`Code Diagnostics`** dock with clickable **`Quick Fix`** row buttons and batch **`Fix All`**, `Alt+Enter` Code Actions (`LspCodeActionPopup`), non-destructive virtual **Inlay Hints**, active-parameter **Signature Help** (`LspSignaturePopup`), lazy-loaded **Call & Type Hierarchy** (`HierarchyExplorerWidget`), **Semantic Token** modifiers and `#if 0` dimming, and `Ctrl+Space` autocomplete (`LspCompletionPopup`) with an attached side-by-side snippet and symbol documentation preview drawer.
+  * Curated C/C++, Fortran, OpenMP, MPI, x86-64, and ARMv8-A `snippets.toml` templates expand with `$1..$N` tab-stops, hover previews (`SnippetHoverCard`), multi-stroke `WhatKeyPopup` chords (`<leader> s`), and multi-forge pack import (see [Snippets Guide](snippets)).
+  * Background `GitGutterWorker` diff and blame lanes keep the breakpoint margin uncluttered while painting slim 3 px added/modified/deleted bars, hunk preview & atomic Piece Table revert popovers (`Alt+G`), and a toggleable left-edge **Git Blame** column (`Alt+B`) synchronized across all split panes.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="screenshots/lsp_autocomplete_popup-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="screenshots/lsp_autocomplete_popup-light.png">
-  <img alt="clangd LSP Autocomplete Popup inside SourceCodeView" src="screenshots/lsp_autocomplete_popup-dark.png">
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/lsp_completion_preview_drawer-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/lsp_completion_preview_drawer-light.png">
+  <img alt="LSP Completion Popup with attached side-by-side snippet and symbol preview drawer" src="screenshots/lsp_completion_preview_drawer-dark.png">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/git_blame_split_panes-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/git_blame_split_panes-light.png">
+  <img alt="Multi-pane synchronized Git Blame gutter, right-click Git submenu, commit popover, and hunk revert card" src="screenshots/git_blame_split_panes-dark.png">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/code_diagnostics_bottom_dock-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/code_diagnostics_bottom_dock-light.png">
+  <img alt="Bottom Build rail category hosting Code Diagnostics with clickable Quick Fix buttons and Fix All" src="screenshots/code_diagnostics_bottom_dock-dark.png">
 </picture>
 
 ---
@@ -249,9 +264,10 @@ Select **Timepoints** under `EVENT POINTS` in the **Execution Control Center** (
 
 | Rail Button | Shortcut | Hosted Bottom Tabs |
 | :--- | :---: | :--- |
-| **`Debug`** | `Alt+4` | **`Build`**, **`Program Output`**, **`Find in Files`** (`Ctrl+Shift+F` / `Ctrl+Shift+H`), **`GDB Console`** (`Up`/`Down` persistent `~/.config/gridlock/gdb_history`, `Ctrl+R` reverse-i-search, live `Tab` completion), **`Memory View`** (`HEX DUMP` with `(StructType*)0x...` overlays & `LIBRARY MEMORY MAP`), and **`Evaluator`**. |
-| **`MPI`** | `Alt+5` | **`MPI Diagnostics`** (`Deadlock`, `Network Log`, `Collectives`, `Message Queues`, **`RMA & Requests`**, and the **`Replay: Off / Record / Enforce`** selector — see [MPI Diagnostics](MPI-Diagnostics-and-HPC-Analysis) and [MPI RMA & Deterministic Replay](MPI-RMA-and-Deterministic-Replay)). |
-| **`Threading`** | — | **`OpenMP Inspector`** (`Teams & Barriers`, `Tasks & DAG`, `ICV Scopes`, and `CPU & NUMA` sub-tabs with nested OMPD/`libgomp` teams, barrier straggler jump, lock/critical deadlock banner, `MPI_Init_thread` concurrency alerts, `depend(in|out|inout)` task DAG, and single-host `/proc` CPU/NUMA pinning — see [OpenMP Inspector](OpenMP-OMPD-Inspector)). |
+| **`Build`** *(Workspace)* | `Ctrl+B` / `Ctrl+Shift+F` | **`Build`** (compiler output + structured error table), **`Code Diagnostics`** (live `clangd` & `fortls` diagnostics with clickable **`Quick Fix`** row buttons and **`Fix All`**), **`Find in Files`** (`Ctrl+Shift+F` / `Ctrl+Shift+H`), and **`Program Output`** (see [Build, Code Diagnostics, and Find in Files](Build-and-Find-in-Files)). |
+| **`Debug`** | `Alt+4` | **`GDB Console`** (`Up`/`Down` persistent `~/.config/gridlock/gdb_history`, `Ctrl+R` reverse-i-search, live `Tab` completion), **`Memory View`** (`HEX DUMP` with `(StructType*)0x...` overlays & `LIBRARY MEMORY MAP`), and **`Evaluator`**. |
+| **`MPI`** | `Alt+5` | **`MPI Diagnostics`** (`Deadlock`, `Network Log`, `Collectives`, `Message Queues`, **`RMA & Requests`**, and the **`Replay: Off / Record / Enforce`** selector - see [MPI Diagnostics](MPI-Diagnostics-and-HPC-Analysis) and [MPI RMA & Deterministic Replay](MPI-RMA-and-Deterministic-Replay)). |
+| **`Threading`** | - | **`OpenMP Inspector`** (`Teams & Barriers`, `Tasks & DAG`, `ICV Scopes`, and `CPU & NUMA` sub-tabs with nested OMPD/`libgomp` teams, barrier straggler jump, lock/critical deadlock banner, `MPI_Init_thread` concurrency alerts, `depend(in|out|inout)` task DAG, and single-host `/proc` CPU/NUMA pinning - see [OpenMP Inspector](OpenMP-OMPD-Inspector)). |
 | **`Terminal`** | `Alt+6` | **`Terminal`** (`QTermWidget` `xterm-256color` PTY or Qt6 fallback console). |
 | **`Docs`** | `Alt+7` | **`Reference Manual`** (`F1`, Zeal `.docset` + `man -Thtml`) and **`Package Manager`** (`spack`, `dnf`, `pacman`, `apt`, `zypper`, `rpm`). |
 

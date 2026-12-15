@@ -517,6 +517,16 @@ void ConfigManager::registerInlayHintsListener(QObject* context, std::function<v
   m_inlayHintsListeners.emplace_back(QPointer<QObject>(context), std::move(callback));
 }
 
+void ConfigManager::registerGitBlameGutterListener(QObject* context,
+                                                   std::function<void(bool)> callback) {
+  if (!context || !callback) return;
+  m_gitBlameGutterListeners.erase(
+      std::remove_if(m_gitBlameGutterListeners.begin(), m_gitBlameGutterListeners.end(),
+                     [](const auto& entry) { return entry.first.isNull(); }),
+      m_gitBlameGutterListeners.end());
+  m_gitBlameGutterListeners.emplace_back(QPointer<QObject>(context), std::move(callback));
+}
+
 bool ConfigManager::semanticHighlightingEnabled() const {
   ensureDebuggerIniCacheFresh();
   if (m_cachedSemanticHl >= 0) return m_cachedSemanticHl != 0;

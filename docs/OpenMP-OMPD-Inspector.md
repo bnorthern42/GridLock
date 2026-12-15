@@ -1,6 +1,6 @@
 # OpenMP Logical Region, Task, Sync, and Affinity Inspector (OMPD)
 
-When debugging hybrid MPI + OpenMP scientific applications on a single host (`<= 256` ranks), raw OS thread IDs (`LWP` numbers) rarely match OpenMP's logical `omp_get_thread_num()` execution hierarchy, compiler-outlined closures hide shared/private variables inside `.omp_data_*` structs, and internal runtime frames (`GOMP_*`, `__kmpc_*`) bury user code inside call stacks. GridLock's **OpenMP Inspector** reveals nested parallel teams, multi-scope Internal Control Variables (ICVs), barrier stragglers, lock/critical deadlocks, `depend(in|out|inout)` task DAGs, and single-host Linux CPU/NUMA placement—backed automatically by `libompd.so` when available, with a GCC `libgomp` symbol/DWARF fallback and GDB/LLDB heuristic fallback when `libompd` is absent. See also the companion [OpenMP Reference](reference/openmp.md) and [POSIX Threads (Pthreads) Reference](reference/pthreads.md).
+When debugging hybrid MPI + OpenMP scientific applications on a single host (`<= 256` ranks), raw OS thread IDs (`LWP` numbers) rarely match OpenMP's logical `omp_get_thread_num()` execution hierarchy, compiler-outlined closures hide shared/private variables inside `.omp_data_*` structs, and internal runtime frames (`GOMP_*`, `__kmpc_*`) bury user code inside call stacks. GridLock's **OpenMP Inspector** reveals nested parallel teams, multi-scope Internal Control Variables (ICVs), barrier stragglers, lock/critical deadlocks, `depend(in|out|inout)` task DAGs, and single-host Linux CPU/NUMA placement-backed automatically by `libompd.so` when available, with a GCC `libgomp` symbol/DWARF fallback and GDB/LLDB heuristic fallback when `libompd` is absent. See also the companion [OpenMP Reference](reference/openmp.md) and [POSIX Threads (Pthreads) Reference](reference/pthreads.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/openmp_ompd_inspector-dark.png">
@@ -17,9 +17,9 @@ When debugging hybrid MPI + OpenMP scientific applications on a single host (`<=
 1. Launch or attach to a target compiled with debug symbols (`-g -O0 -fopenmp` for GCC/GFortran or `-g -O0 -qopenmp` for Intel `ifx`/`icpx`) and pause execution inside a parallel region (`F6` or a breakpoint).
 2. Click the **Threading / OpenMP** parallel-fork icon on the bottom-left activity rail (positioned directly below the **MPI** icon and above **Terminal**), or toggle **`View -> Docks & Panels -> OpenMP Inspector`** / **`View -> Bottom Panels -> OpenMP Inspector`** (live checkmarks indicate active visibility).
 3. Check the active inspection mode in the single compact header status badge:
-   * **`OMPD: libompd`** — dynamically loads `libompd.so` (`omp-tools.h`) and traverses `address_space` -> `thread` -> enclosing `parallel` handle chains (`ompd_get_enclosing_parallel_handle`) -> generating and scheduling `task` handles.
-   * **`OMPD: libgomp Fallback`** — when `libompd.so` is absent on GCC targets, probes `gomp_thread`, `gomp_team`, and `gomp_icv` symbols/DWARF fields directly to reconstruct nested teams and ICVs.
-   * **`OMPD: GDB Fallback`** — degrades cleanly to debugger thread-stack symbol analysis when neither `libompd.so` nor `libgomp` internals are available.
+   * **`OMPD: libompd`** - dynamically loads `libompd.so` (`omp-tools.h`) and traverses `address_space` -> `thread` -> enclosing `parallel` handle chains (`ompd_get_enclosing_parallel_handle`) -> generating and scheduling `task` handles.
+   * **`OMPD: libgomp Fallback`** - when `libompd.so` is absent on GCC targets, probes `gomp_thread`, `gomp_team`, and `gomp_icv` symbols/DWARF fields directly to reconstruct nested teams and ICVs.
+   * **`OMPD: GDB Fallback`** - degrades cleanly to debugger thread-stack symbol analysis when neither `libompd.so` nor `libgomp` internals are available.
 4. Use the four dedicated sub-tabs inside **`OPENMP INSPECTOR`** (`Teams & Barriers`, `Tasks & DAG`, `ICV Scopes`, and `CPU & NUMA`) sharing full bottom-panel height:
    * **`Teams & Barriers`:** Expand top-level **`Team #k (Level 1)`** rows and nested child **`Nested Team #m (Level 2+)`** rows; each worker row displays its logical OpenMP ID (`OMP 0`, `OMP 1`, ..., `[master]`), OS `TID`, debugger thread ID, active user function, synchronization state (**`ACTIVE`**, **`IMP BARRIER`**, **`BARRIER`**, **`REDUCTION`**, **`TASKWAIT`**, **`STRAGGLER`**, or **`DEADLOCK`**), source location, and **`CPU / NUMA`** summary. Click **`Focus Team Thread`** (or double-click any thread row) to switch **Call Stack**, **Variables**, **Source Editor**, and **Disassembly** directly to that thread.
    * **`ICV Scopes`:** Inspect `nthreads-var`, `dyn-var`, `nest-var`, `max-active-levels-var`, `run-sched-var`, `bind-var`, and `place-partition-var` across **Global**, **Parallel**, **Task**, and **Thread** scopes with the scope filter dropdown (`All Scopes`, `Global`, `Parallel`, `Task`, `Thread`).
@@ -62,10 +62,10 @@ When debugging hybrid MPI + OpenMP scientific applications on a single host (`<=
 
 1. While debugging a local OpenMP process, GridLock probes `/proc/<pid>/task/<tid>/stat` (field 39 `processor`), `sched_getaffinity` (with `/proc/<pid>/task/<tid>/status` `Cpus_allowed_list` fallback), and `/sys/devices/system/node/node*/cpulist` asynchronously off the GUI thread.
 2. Check the **`CPU / NUMA`** column in **`Parallel Region / Nested Team / Thread`**:
-   * **`CPU 0 / NUMA 0 (pinned)`** — thread is bound to a single logical core with no contention.
-   * **`CPU 3 / NUMA 0 (node-bound)`** — thread is constrained within a single NUMA domain without oversubscription.
-   * **`CPU 2 / NUMA 0 [OVERSUBSCRIBED x2]`** (highlighted in error red) — multiple OpenMP threads share the same active CPU core or exceed the union of allowed cores.
-   * **`CPU 5 / NUMA 1 [UNBOUND]`** / **`[MIGRATED 1->5]`** / **`[CROSS-NUMA MIGRATED 1->5]`** (highlighted in warning amber) — thread mask spans multiple NUMA nodes / all host cores, or the thread migrated across cores/NUMA nodes between stops.
+   * **`CPU 0 / NUMA 0 (pinned)`** - thread is bound to a single logical core with no contention.
+   * **`CPU 3 / NUMA 0 (node-bound)`** - thread is constrained within a single NUMA domain without oversubscription.
+   * **`CPU 2 / NUMA 0 [OVERSUBSCRIBED x2]`** (highlighted in error red) - multiple OpenMP threads share the same active CPU core or exceed the union of allowed cores.
+   * **`CPU 5 / NUMA 1 [UNBOUND]`** / **`[MIGRATED 1->5]`** / **`[CROSS-NUMA MIGRATED 1->5]`** (highlighted in warning amber) - thread mask spans multiple NUMA nodes / all host cores, or the thread migrated across cores/NUMA nodes between stops.
 3. Hover over any thread's **`CPU / NUMA`** cell to view its full allowed CPU list, allowed NUMA nodes, and previous-to-current CPU migration history.
 
 ---
@@ -93,7 +93,7 @@ When debugging hybrid MPI + OpenMP scientific applications on a single host (`<=
 | **Task & Dependence Tracking** | Active, suspended, and queued tasks; `[tied]`/`[untied]`/`[final]`/`[implicit]` flags; parent-child lineage; `depend(in|out|inout|mutexinoutset)` RAW/WAR/WAW unmet blockers; toggleable DAG view |
 | **Single-Host CPU/NUMA Probe** | Async Linux `/proc/<pid>/task/<tid>/stat`, `sched_getaffinity` (`CPU_ALLOC`), `/proc/.../status`, and `/sys/devices/system/node/node*/cpulist` classification (`pinned`, `node-bound`, `OVERSUBSCRIBED`, `UNBOUND`, `MIGRATED`, `CROSS-NUMA MIGRATED`) |
 | **Variables & Call Stack Ergonomics** | Automatic `.omp_data_i`/`.omp_data_s`/`.omp_data_o` unpacking (`[shared]`/`[private]`/`[firstprivate]`/`[threadprivate]`), **`Track Across OpenMP Team Threads`** (`DifferentialGrid` `R<rank> / T0..T<N-1>` comparison), and `Hide OMP` frame folding (`__kmpc_fork_call`, `GOMP_parallel`, `gomp_thread_start`, etc.) |
-| **Hybrid MPI + OpenMP & Breakpoints** | Correlated `MPI Rank -> OpenMP Team -> Thread/Task` badges (`HybridMpiOmpAnalyzer`), live `MPI_Init_thread` concurrency linting (`MPI_THREAD_SINGLE`, `FUNNELED`, `SERIALIZED`), `OpenMP Thread (tid == K)` predicates in `ConditionalBreakpointDialog`, and `OpenMP Parallel Enter/Exit`, `Barrier Stall`, and `Lock Contention` triggers in `EventPointEditorDialog` (single-host `<= 256` ranks) — see [Hybrid MPI + OpenMP Debugging](Hybrid-MPI-OpenMP-Debugging) |
+| **Hybrid MPI + OpenMP & Breakpoints** | Correlated `MPI Rank -> OpenMP Team -> Thread/Task` badges (`HybridMpiOmpAnalyzer`), live `MPI_Init_thread` concurrency linting (`MPI_THREAD_SINGLE`, `FUNNELED`, `SERIALIZED`), `OpenMP Thread (tid == K)` predicates in `ConditionalBreakpointDialog`, and `OpenMP Parallel Enter/Exit`, `Barrier Stall`, and `Lock Contention` triggers in `EventPointEditorDialog` (single-host `<= 256` ranks) - see [Hybrid MPI + OpenMP Debugging](Hybrid-MPI-OpenMP-Debugging) |
 | **Hands-On Walkthrough** | See [Hybrid MPI + OpenMP Fortran Tutorial](Tutorial-Fortran-OpenMP) |
 
 > [!TIP]

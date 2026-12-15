@@ -16,13 +16,13 @@ struct TriggerContext {
   /// @brief 1-based OS or debugger thread ID that reached the probe.
   int threadId = 1;
   /// @brief Callback evaluating an optional boolean debugger condition on `rank`.
-  std::function<bool(const QString& conditionExpr, int rank)> evaluateCondition;
+  std::function<bool(const QString& conditionExpr, int rank)> evaluateCondition{};
   /// @brief Optional resolved source file path at the hit location.
-  QString file;
+  QString file{};
   /// @brief Optional resolved 1-based source line at the hit location.
   int line = 0;
   /// @brief Optional resolved function/symbol name at the hit location.
-  QString function;
+  QString function{};
 };
 
 /// @brief Structured gate decision returned by `TriggerEvaluator::evaluate()`.

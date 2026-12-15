@@ -4,6 +4,7 @@
  */
 
 #include "SourceCodeView.hpp"
+#include "LspCodeActionPopup.hpp"
 #include "SourceCodeEditingHelpers.hpp"
 #include "../../../core/editor/SnippetRegistry.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
@@ -127,6 +128,8 @@ void SourceCodeView::triggerCompletionPopupAtCursor(const QString& linePrefix, i
     }
     if (!items.isEmpty()) {
         ensureCompletionPopup();
+        dismissSnippetHoverCard();
+        if (m_diagnosticHoverCard && m_diagnosticHoverCard->isVisible()) m_diagnosticHoverCard->hide();
         m_completionPopup->setFortranContext(core::FortlsLspClient::isFortranFile(m_currentFilePath));
         m_completionPopup->setItems(items);
         m_completionPopup->positionBelow(mapToGlobal(cursorRect().bottomLeft() + QPoint(0, 4)), m_completionPopup->preferredPopupWidth());
@@ -707,7 +710,10 @@ bool SourceCodeView::previewSnippetHoverAtPos(const QPoint& viewPos, const QPoin
       return false;
     }
   }
-  if (m_diagnosticHoverCard && m_diagnosticHoverCard->isVisible()) {
+  if ((m_completionPopup && m_completionPopup->isVisible()) ||
+      (m_codeActionPopup && m_codeActionPopup->isVisible()) ||
+      (m_diagnosticHoverCard && m_diagnosticHoverCard->isVisible())) {
+    dismissSnippetHoverCard();
     return false;
   }
 

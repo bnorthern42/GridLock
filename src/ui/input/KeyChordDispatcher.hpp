@@ -1,13 +1,13 @@
 /**
  * @file KeyChordDispatcher.hpp
  * @brief Event-filter multi-stroke key-chord state machine connecting `KeyChordTrie`,
- *        `WhichKeyPopup`, Vim `<leader>` mode isolation, `SnippetRegistry`, and `MainWindow`.
+ *        `WhatKeyPopup`, Vim `<leader>` mode isolation, `SnippetRegistry`, and `MainWindow`.
  */
 
 #pragma once
 
 #include "../../core/input/KeyChordTrie.hpp"
-#include "../widgets/WhichKeyPopup.hpp"
+#include "../widgets/WhatKeyPopup.hpp"
 
 #include <QObject>
 #include <QPointer>
@@ -36,7 +36,7 @@ class KeyChordDispatcher : public QObject {
   /// @brief Attaches an explicit target `SourceCodeView` (for standalone widget tests without `MainWindow`).
   void setStandaloneEditor(SourceCodeView* editor);
 
-  /// @brief Connects a `PluginHostBridge` so C99 and Lua plugin chords populate `WhichKeyPopup`.
+  /// @brief Connects a `PluginHostBridge` so C99 and Lua plugin chords populate `WhatKeyPopup`.
   void setPluginBridge(core::plugins::PluginHostBridge* bridge);
 
   /// @brief Rebuilds the `KeyChordTrie` from defaults, `ConfigManager`, `SnippetRegistry`, and plugins.
@@ -45,21 +45,21 @@ class KeyChordDispatcher : public QObject {
   /// @brief Directly feeds a `QKeyEvent` for `targetWidget`, returning true when consumed by a chord.
   bool processKeyEvent(QKeyEvent* event, QWidget* targetWidget);
 
-  /// @brief Cancels any in-flight chord prefix and hides `WhichKeyPopup`.
+  /// @brief Cancels any in-flight chord prefix and hides `WhatKeyPopup`.
   void resetChordState(bool emitCancelNotice = false);
 
   [[nodiscard]] bool hasPendingPrefix() const noexcept { return !m_pendingSequence.isEmpty(); }
   [[nodiscard]] core::input::KeyChordTrie& trie() noexcept { return m_trie; }
   [[nodiscard]] const core::input::KeyChordTrie& trie() const noexcept { return m_trie; }
-  [[nodiscard]] WhichKeyPopup* whichKeyPopup() noexcept { return m_popup; }
-  [[nodiscard]] int whichKeyDelayMs() const noexcept { return m_delayMs; }
-  void setWhichKeyDelayMs(int delayMs);
+  [[nodiscard]] WhatKeyPopup* whatKeyPopup() noexcept { return m_popup; }
+  [[nodiscard]] int whatKeyDelayMs() const noexcept { return m_delayMs; }
+  void setWhatKeyDelayMs(int delayMs);
 
  signals:
   void commandExecuted(const QString& commandId, const QString& args);
   void snippetExpanded(const QString& snippetPrefix);
   void chordCancelled(const QString& message);
-  void whichKeyShown(const QString& breadcrumb);
+  void whatKeyShown(const QString& breadcrumb);
 
  protected:
   bool eventFilter(QObject* watched, QEvent* event) override;
@@ -78,7 +78,7 @@ class KeyChordDispatcher : public QObject {
   QVector<core::input::KeyStroke> m_pendingSequence;
   bool m_pendingAllowLeader = false;
   QTimer* m_popupTimer = nullptr;
-  WhichKeyPopup* m_popup = nullptr;
+  WhatKeyPopup* m_popup = nullptr;
   core::input::KeyChordEvalResult m_lastPendingEval;
   int m_delayMs = 350;
 };

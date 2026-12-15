@@ -62,8 +62,8 @@ OpenMP starts execution on a single **initial thread**. Encountering `#pragma om
 | `#pragma omp parallel for [clauses]` | `!$omp parallel do` | **Yes** | Combined shortcut for `parallel` + `for` when the region contains a single loop. |
 | `#pragma omp sections` + `section` | `!$omp sections` / `!$omp section` | **Yes** (unless `nowait`) | Distributes independent non-iterative code blocks across team threads. |
 | `#pragma omp single [copyprivate(...)]` | `!$omp single ... !$omp end single` | **Yes** (unless `nowait`) | Executed by **whichever single thread** reaches the construct first; other threads wait at the implicit exit barrier unless `nowait` is specified. |
-| `#pragma omp masked [filter(tid)]` *(5.1+)* / `master` | `!$omp masked` / `!$omp master` | **No!** | Executed **only** by thread `0` (or thread `tid`). **Has NO implicit entry or exit barrier** — worker threads race straight past it! |
-| — | `!$omp workshare` | **Yes** (unless `nowait`) | Fortran-only: parallelizes array syntax (`A = B + C`), `WHERE`, and `FORALL` statements. |
+| `#pragma omp masked [filter(tid)]` *(5.1+)* / `master` | `!$omp masked` / `!$omp master` | **No!** | Executed **only** by thread `0` (or thread `tid`). **Has NO implicit entry or exit barrier** - worker threads race straight past it! |
+| - | `!$omp workshare` | **Yes** (unless `nowait`) | Fortran-only: parallelizes array syntax (`A = B + C`), `WHERE`, and `FORALL` statements. |
 | `#pragma omp simd [clauses]` | `!$omp simd` | N/A (vector lanes) | Vectorizes loop iterations across single-thread SIMD lanes (`SSE`/`AVX2`/`AVX-512`/`NEON`). Useful clauses: `simdlen(8)`, `safelen(16)`, `aligned(ptr:64)`, `linear(i:1)`, `reduction(+:acc)`. |
 | `#pragma omp parallel for simd` | `!$omp parallel do simd` | **Yes** | Distributes outer chunks across threads and vectorizes inner iterations across SIMD registers. |
 
@@ -83,7 +83,7 @@ for (int j = 1; j < ny - 1; ++j) {
 
 ### Side-by-Side C++23 vs. Fortran 2008 Worksharing & Memory Order
 
-Remember that **C/C++ arrays are row-major** (`u[j][i]` — rightmost index `i` is unit-stride), whereas **Fortran arrays are column-major** (`u(i, j)` — leftmost index `i` is unit-stride). Always parallelize the **outer** non-unit-stride loop and keep the **inner** loop unit-stride for SIMD vectorization:
+Remember that **C/C++ arrays are row-major** (`u[j][i]` - rightmost index `i` is unit-stride), whereas **Fortran arrays are column-major** (`u(i, j)` - leftmost index `i` is unit-stride). Always parallelize the **outer** non-unit-stride loop and keep the **inner** loop unit-stride for SIMD vectorization:
 
 ```fortran
 ! Fortran 2008: outer j loop distributed across threads, inner unit-stride i loop vectorized
@@ -132,7 +132,7 @@ void step_row(const double* __restrict u, double* __restrict out,
 
 | Schedule Kind | Default `chunk_size` | Scheduling Overhead | Cache / NUMA Reuse across Steps | Best Workload Fit |
 | :--- | :--- | :--- | :--- | :--- |
-| `static` | $\lceil N / T \rceil$ contiguous block per thread | **Lowest** (zero atomic queue) | **Deterministic** — identical iteration-to-thread mapping across time steps when $N$ and $T$ match | Uniform stencil/dense-matrix loops and **NUMA first-touch initialization**. |
+| `static` | $\lceil N / T \rceil$ contiguous block per thread | **Lowest** (zero atomic queue) | **Deterministic** - identical iteration-to-thread mapping across time steps when $N$ and $T$ match | Uniform stencil/dense-matrix loops and **NUMA first-touch initialization**. |
 | `static, C` | Round-robin cyclic chunks of `C` | Very low | Deterministic cyclic | Triangular loops ($j = 0 \dots i$) where iteration cost grows monotonically with $i$. |
 | `dynamic[, C]` | `1` (always tune `C >= 16..256`!) | Medium–High (atomic fetch-add per chunk) | Non-deterministic | Highly irregular work per item (ray tracing, adaptive mesh cells, sparse rows with extreme degree skew). |
 | `guided[, C]` | Exponentially shrinking chunks down to `C` (default `1`) | Low–Medium (few large chunks early, fine chunks at tail) | Non-deterministic | Moderate load imbalance where `dynamic,1` has excessive scheduling overhead. |
@@ -141,7 +141,7 @@ void step_row(const double* __restrict u, double* __restrict out,
 
 ### Two Classic Performance Pitfalls
 
-1. **NUMA Page Placement ("First-Touch" Rule):** Linux maps virtual memory pages (`4 KiB` / `2 MiB` THP) onto the physical NUMA node of the **thread that first writes to each page** — *not* the thread calling `malloc()` or `std::vector` allocation. Beware `std::vector<double> u(N, 0.0)`: the constructor zero-fills on thread `0`, pinning the entire array to Socket 0's memory controller! Instead, allocate raw uninitialized storage (or `std::unique_ptr<double[]>`) and initialize inside a `schedule(static)` parallel loop matching your solver loop:
+1. **NUMA Page Placement ("First-Touch" Rule):** Linux maps virtual memory pages (`4 KiB` / `2 MiB` THP) onto the physical NUMA node of the **thread that first writes to each page** - *not* the thread calling `malloc()` or `std::vector` allocation. Beware `std::vector<double> u(N, 0.0)`: the constructor zero-fills on thread `0`, pinning the entire array to Socket 0's memory controller! Instead, allocate raw uninitialized storage (or `std::unique_ptr<double[]>`) and initialize inside a `schedule(static)` parallel loop matching your solver loop:
    ```cpp
    // Pin OMP threads to cores first: OMP_PROC_BIND=spread OMP_PLACES=cores
    auto u      = std::make_unique_for_overwrite<double[]>(nx * ny);
@@ -239,7 +239,7 @@ Use explicit tasks inside `#pragma omp parallel` -> `#pragma omp single` so one 
 }
 ```
 
-* **`#pragma omp taskwait`**: Waits **only** for direct child tasks spawned by the current task (does *not* wait for grandchildren unless each child also executes `taskwait` — wrap recursive trees in **`#pragma omp taskgroup`** instead!).
+* **`#pragma omp taskwait`**: Waits **only** for direct child tasks spawned by the current task (does *not* wait for grandchildren unless each child also executes `taskwait` - wrap recursive trees in **`#pragma omp taskgroup`** instead!).
 * **Capture Warning inside `task`**: Scalar locals referenced inside a `task` without explicit clauses default to **`firstprivate`** (snapshot by value), whereas variables already `shared` in the enclosing `parallel` region remain **`shared`**! Ensure referenced stack variables outlive the task's completion (`taskwait` / `taskgroup` before the stack frame returns!).
 
 ### Recursive Divide-and-Conquer with `taskgroup` & `final` Cutoff
@@ -392,7 +392,7 @@ Keeping a single outer `#pragma omp parallel` open across solver iterations avoi
 | :--- | :--- |
 | **Inspecting Logical Regions, Teams, Threads & Barriers** | Pause execution (`Pause`) and open **MPI Diagnostics -> OpenMP Inspector** (`OpenMpInspectorWidget`, backed by `libompd.so` with automatic GDB/LLDB fallback): displays the `Parallel Region -> Team -> OMP Thread` tree alongside OS TIDs, active barrier state (`AT BARRIER` vs. `ACTIVE`), and `omp task` creation backtraces. See [OpenMP OMPD Inspector](../OpenMP-OMPD-Inspector.md). |
 | **Collapsing Compiler Runtime Frames (`GOMP_parallel` / `__kmp_fork_call`)** | Check **`Hide OMP`** in the **Call Stack** dock header to collapse internal `libgomp` / `libomp` trampoline frames into a compact `[N OMP runtime frames]` summary row so your outlined solver kernel (`solver._omp_fn.0`) and `main` line up cleanly. |
-| **Switching Between OpenMP Worker Threads & Isolating Single-Thread Steps** | Use the **`Thread:`** selector dropdown in **Call Stack** to inspect any worker thread's private locals in **Variables** (`i`, private accumulators, `omp_get_thread_num()`). To step a single OpenMP thread without sibling threads hitting the same breakpoint repeatedly, run `set scheduler-locking step` (or `on`) in **GDB Console** — remember to reset `set scheduler-locking off` before stepping across `#pragma omp barrier`! |
+| **Switching Between OpenMP Worker Threads & Isolating Single-Thread Steps** | Use the **`Thread:`** selector dropdown in **Call Stack** to inspect any worker thread's private locals in **Variables** (`i`, private accumulators, `omp_get_thread_num()`). To step a single OpenMP thread without sibling threads hitting the same breakpoint repeatedly, run `set scheduler-locking step` (or `on`) in **GDB Console** - remember to reset `set scheduler-locking off` before stepping across `#pragma omp barrier`! |
 | **Diagnosing Barrier Hangs** | In **OpenMP Inspector** (or `thread apply all bt` in **GDB Console**), compare threads marked `AT BARRIER` (`GOMP_barrier` / `__kmp_barrier`) against the active thread(s) stuck in an infinite loop, deadlocked `omp_set_lock`, or divergent conditional barrier. |
 | **Catching Shared-Variable Data Races** | Compile with `-fopenmp -fsanitize=thread -g -O1` to detect unsynchronized read/write pairs with exact double stack traces, or set a hardware data watchpoint (**Variables -> Add Data Watchpoint**, or `Execution Control Center` `Ctrl+Shift+B`) to trap the exact thread and instruction mutating a shared cell. |
 | **Hybrid MPI + OpenMP Debugging** | Combine **Server Rack** (select MPI rank $0 \dots P-1$) with **Call Stack -> Thread** and **OpenMP Inspector** (select OpenMP thread $0 \dots T-1$ inside that rank). Try the runnable [Hybrid MPI + OpenMP Fortran Tutorial](../Tutorial-Fortran-OpenMP.md) (`tutorial/stencil_omp.f90`). |
@@ -401,13 +401,13 @@ Keeping a single outer `#pragma omp parallel` open across solver iterations avoi
 
 ## 8. Official Specifications & Reference Cards
 
-* [OpenMP Official Specifications & Reference Guides (OpenMP ARB)](https://www.openmp.org/specifications/) — downloadable OpenMP 4.5, 5.0, 5.1, and 5.2 specifications plus printable C/C++ and Fortran API reference cards.
-* [OpenMP Examples Document (OpenMP ARB)](https://www.openmp.org/wp-content/uploads/openmp-examples-5.2.pdf) — official runnable C, C++, and Fortran examples for every directive and clause.
-* [GCC `libgomp` Manual](https://gcc.gnu.org/onlinedocs/libgomp/) — GNU OpenMP runtime implementation details and `GOMP_*` environment variables.
-* [LLVM `libomp` OpenMP Runtime Documentation](https://openmp.llvm.org/) — Clang/LLVM OpenMP runtime, OMPD debugging library (`libompd.so`), and `KMP_*` affinity controls.
+* [OpenMP Official Specifications & Reference Guides (OpenMP ARB)](https://www.openmp.org/specifications/) - downloadable OpenMP 4.5, 5.0, 5.1, and 5.2 specifications plus printable C/C++ and Fortran API reference cards.
+* [OpenMP Examples Document (OpenMP ARB)](https://www.openmp.org/wp-content/uploads/openmp-examples-5.2.pdf) - official runnable C, C++, and Fortran examples for every directive and clause.
+* [GCC `libgomp` Manual](https://gcc.gnu.org/onlinedocs/libgomp/) - GNU OpenMP runtime implementation details and `GOMP_*` environment variables.
+* [LLVM `libomp` OpenMP Runtime Documentation](https://openmp.llvm.org/) - Clang/LLVM OpenMP runtime, OMPD debugging library (`libompd.so`), and `KMP_*` affinity controls.
 
 ---
 
 ## Video Tutorials & Walkthroughs
 
-* [Introduction to OpenMP: 01 Introduction — Tim Mattson (OpenMP ARB)](https://www.youtube.com/watch?v=nE-xN4Bf8XI) — official OpenMP ARB course by Tim Mattson covering fork-join parallelism, worksharing, synchronization, and tasks.
+* [Introduction to OpenMP: 01 Introduction - Tim Mattson (OpenMP ARB)](https://www.youtube.com/watch?v=nE-xN4Bf8XI) - official OpenMP ARB course by Tim Mattson covering fork-join parallelism, worksharing, synchronization, and tasks.

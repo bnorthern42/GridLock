@@ -1,7 +1,7 @@
 /**
  * @file SnippetHoverCard.hpp
  * @brief Neovim-style non-activating rounded floating preview card for snippet hover in
- *        `SourceCodeView` and `WhichKeyPopup`.
+ *        `SourceCodeView` and `WhatKeyPopup`.
  */
 
 #pragma once

@@ -574,6 +574,7 @@ public:
     bool isGitBlameGutterEnabled() const noexcept { return m_gitBlameEnabled; }
     bool isGitBlameGutterVisible() const noexcept { return m_gitBlameEnabled; }
     void setGitBlameGutterEnabled(bool enabled);
+    void setGitBlameByLine(QHash<int, core::git::GitBlameLine> blame);
     Q_INVOKABLE void toggleGitBlameGutter();
     Q_INVOKABLE void refreshGitBlameGutter();
     void showGitHunkPopoverAtLine(int lineOneBased);

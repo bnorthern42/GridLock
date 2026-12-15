@@ -21,15 +21,15 @@ For global `config.toml` and workspace `.gridlock/*.toml` files, see the [TOML C
 | Key | Type | Required | Default | Validation / Notes |
 | :--- | :--- | :---: | :--- | :--- |
 | `version` | `integer` | Optional *(recommended)* | `1` | Must equal `1` if present; any other integer or type fails validation. |
-| `[target]` | `table` | **Yes** | — | Connection endpoints, local symbols, GDB binary, and protocol mode. |
-| `[paths]` | `table` | No | — | Optional DWARF source path substitution rules (`substitute`). |
+| `[target]` | `table` | **Yes** | - | Connection endpoints, local symbols, GDB binary, and protocol mode. |
+| `[paths]` | `table` | No | - | Optional DWARF source path substitution rules (`substitute`). |
 
 ### `[target]` Table
 
 | Key | Type | Required | Default | Description & Validation Rules |
 | :--- | :--- | :---: | :--- | :--- |
 | `name` | `string` | No | `""` | Human-readable preset label displayed in the Attach dialog's validation status line. |
-| `endpoints` | `string` or `array<string>` | **Yes** | — | Remote GDB stub endpoint(s). Accepts a single `host:port`, an inclusive port range (`host:start..end` or `host:start-end`), a comma-separated string, or a non-empty TOML array of `host:port` / range strings. Each expanded endpoint receives sequential zero-based `mpiRank` `0 .. N-1`. |
+| `endpoints` | `string` or `array<string>` | **Yes** | - | Remote GDB stub endpoint(s). Accepts a single `host:port`, an inclusive port range (`host:start..end` or `host:start-end`), a comma-separated string, or a non-empty TOML array of `host:port` / range strings. Each expanded endpoint receives sequential zero-based `mpiRank` `0 .. N-1`. |
 | `symbol_binary` | `string` | No | `""` | Path on the **local host** to the unstripped ELF binary containing DWARF debug symbols. Leave empty (`""`) for bare-metal or QEMU system stubs where symbols are loaded later or inspected in disassembly. |
 | `gdb_binary` | `string` | No | `"gdb"` | Host GDB executable name or absolute path (for example `"gdb"`, `"gdb-multiarch"`, `"aarch64-linux-gnu-gdb"`, `"riscv64-unknown-elf-gdb"`). |
 | `protocol_mode` | `string` | No | `"remote"` | GDB/MI `-target-select` mode: `"remote"` (standard attach/detach stub such as QEMU/OpenOCD/single-run `gdbserver`) or `"extended-remote"` (persistent `gdbserver --multi` supporting restart/re-attach). |
@@ -120,7 +120,7 @@ substitute = [
 
 ## 3. Step-by-Step `remote.toml` Tutorials
 
-### Tutorial 1 — Remote Linux Workstation / Compute Node (`ssh` + `gdbserver`)
+### Tutorial 1 - Remote Linux Workstation / Compute Node (`ssh` + `gdbserver`)
 
 **Goal:** Debug a binary running on a remote Linux host `compute01.lab.internal` from your local GridLock workstation with full local source editing and breakpoint resolution.
 
@@ -182,7 +182,7 @@ substitute = [
 
 ---
 
-### Tutorial 2 — Multi-Rank MPI Debugging on a Slurm Cluster (`sbatch` / `srun` + `scontrol`)
+### Tutorial 2 - Multi-Rank MPI Debugging on a Slurm Cluster (`sbatch` / `srun` + `scontrol`)
 
 **Goal:** Debug an 8-rank MPI job across 2 Slurm compute nodes (`--nodes=2 --ntasks-per-node=4`), resolving node hostnames with `scontrol` and connecting GridLock to all 8 per-rank `gdbserver` ports (`basePort + rank`).
 
@@ -270,7 +270,7 @@ Open **`Ctrl+Alt+P` -> `Remote Target` -> `Import remote.toml...`**, select `slu
 
 ---
 
-### Tutorial 3 — Multi-Hop Bastion / Login-Node Tunneling (`ProxyJump` & `ControlMaster`)
+### Tutorial 3 - Multi-Hop Bastion / Login-Node Tunneling (`ProxyJump` & `ControlMaster`)
 
 **Goal:** Debug MPI ranks running on private compute nodes (`compute-n01`, `compute-n02`) behind a bastion and cluster login node (`bastion.uni.edu` -> `login.hpc.uni.edu`) without triggering repeated Duo/MFA prompts.
 
@@ -348,7 +348,7 @@ When finished, cleanly close the master SSH socket with `ssh -O exit hpc-login`.
 
 ---
 
-### Tutorial 4 — QEMU / OpenOCD / Spike Bare-Metal & RISC-V Remote Debugging
+### Tutorial 4 - QEMU / OpenOCD / Spike Bare-Metal & RISC-V Remote Debugging
 
 **Goal:** Debug cross-architecture user-space binaries (`qemu-aarch64 -g 1234`), bare-metal QEMU/Spike RISC-V kernels (`localhost:1234`), or JTAG/SWD microcontrollers exposed by OpenOCD (`localhost:3333`).
 
@@ -416,7 +416,7 @@ When finished, cleanly close the master SSH socket with `ssh -O exit hpc-login`.
 
 ## 5. Related Guides
 
-* [TOML Configuration Reference](TOML-Configuration-Reference) — Complete schema for `config.toml`, `.gridlock/settings.toml`, `.gridlock/workspace.toml`, session snapshots, EventPoint TOML presets, and `plugins.toml`.
-* [Quickstart and Workflows](Quickstart-and-Workflows) — Local `/proc` MPI attach, Slurm `#SBATCH` import, and CLI launch flags.
-* [Configuration and Customization](Configuration-and-Customization) — `Preferences -> HPC Integration` SSH/Slurm/Spack settings and source path mappings.
-* [Registers and SIMD Vector Inspection](Registers-and-SIMD-Inspection) — Multi-architecture `x86_64`, `i386`, `AArch64`, `ARM`, and `RISC-V` register groups.
+* [TOML Configuration Reference](TOML-Configuration-Reference) - Complete schema for `config.toml`, `.gridlock/settings.toml`, `.gridlock/workspace.toml`, session snapshots, EventPoint TOML presets, and `plugins.toml`.
+* [Quickstart and Workflows](Quickstart-and-Workflows) - Local `/proc` MPI attach, Slurm `#SBATCH` import, and CLI launch flags.
+* [Configuration and Customization](Configuration-and-Customization) - `Preferences -> HPC Integration` SSH/Slurm/Spack settings and source path mappings.
+* [Registers and SIMD Vector Inspection](Registers-and-SIMD-Inspection) - Multi-architecture `x86_64`, `i386`, `AArch64`, `ARM`, and `RISC-V` register groups.

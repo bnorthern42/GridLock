@@ -1,7 +1,7 @@
 /**
  * @file KeyChordDispatcher.cpp
  * @brief Implementation of multi-stroke `KeyChordDispatcher` with Vim `<leader>` mode isolation,
- *        delayed `WhichKeyPopup` reveal, and direct snippet / command execution.
+ *        delayed `WhatKeyPopup` reveal, and direct snippet / command execution.
  */
 
 #include "KeyChordDispatcher.hpp"
@@ -31,15 +31,15 @@ KeyChordDispatcher::KeyChordDispatcher(MainWindow* mainWindow, QObject* parent)
     : QObject(parent ? parent : static_cast<QObject*>(mainWindow)),
       m_mainWindow(mainWindow),
       m_popupTimer(new QTimer(this)),
-      m_popup(new WhichKeyPopup(mainWindow)) {
-  m_delayMs = core::ConfigManager::instance().whichKeyDelayMs();
+      m_popup(new WhatKeyPopup(mainWindow)) {
+  m_delayMs = core::ConfigManager::instance().whatKeyDelayMs();
   m_popupTimer->setSingleShot(true);
   connect(m_popupTimer, &QTimer::timeout, this, [this]() {
     if (m_pendingSequence.isEmpty() || m_lastPendingEval.children.isEmpty()) return;
     SourceCodeView* ed = resolveActiveEditor(QApplication::focusWidget());
     m_popup->showChordMenu(m_lastPendingEval.breadcrumb, m_lastPendingEval.children,
                            ed ? ed->currentFile() : QString());
-    emit whichKeyShown(m_lastPendingEval.breadcrumb);
+    emit whatKeyShown(m_lastPendingEval.breadcrumb);
   });
 
   connect(&core::editor::SnippetRegistry::instance(),
@@ -73,13 +73,13 @@ void KeyChordDispatcher::setPluginBridge(core::plugins::PluginHostBridge* bridge
   reloadBindings();
 }
 
-void KeyChordDispatcher::setWhichKeyDelayMs(int delayMs) {
+void KeyChordDispatcher::setWhatKeyDelayMs(int delayMs) {
   m_delayMs = std::clamp(delayMs, 20, 3000);
 }
 
 void KeyChordDispatcher::reloadBindings() {
   const QString leader = core::ConfigManager::instance().leaderKeyNotation();
-  m_delayMs = core::ConfigManager::instance().whichKeyDelayMs();
+  m_delayMs = core::ConfigManager::instance().whatKeyDelayMs();
   const QString wsRoot =
       m_mainWindow ? m_mainWindow->activeWorkspaceDirectory()
                    : core::ConfigManager::instance().workspacePath().trimmed();
@@ -229,7 +229,7 @@ bool KeyChordDispatcher::processKeyEvent(QKeyEvent* event, QWidget* targetWidget
     m_popupTimer->stop();
     m_popup->showChordMenu(eval.breadcrumb, eval.children,
                            editor ? editor->currentFile() : QString());
-    emit whichKeyShown(eval.breadcrumb);
+    emit whatKeyShown(eval.breadcrumb);
   } else {
     m_popupTimer->start(m_delayMs);
   }

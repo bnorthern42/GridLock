@@ -692,6 +692,13 @@ void SourceCodeView::setGitBlameGutterEnabled(bool enabled) {
     }
 }
 
+void SourceCodeView::setGitBlameByLine(QHash<int, core::git::GitBlameLine> blame) {
+    ++m_gitBlameSeq;
+    m_gitBlameByLine = std::move(blame);
+    syncSubwidgetGeometry();
+    if (m_lineNumberArea) m_lineNumberArea->update();
+}
+
 void SourceCodeView::toggleGitBlameGutter() {
     setGitBlameGutterEnabled(!m_gitBlameEnabled);
 }
@@ -778,6 +785,7 @@ void SourceCodeView::setCurrentFile(const QString& filePath) {
     }
     if (!plainData) {
         refreshGitDiffGutter();
+        if (m_gitBlameEnabled) refreshGitBlameGutter();
         refreshFoldRegions();
     }
 }
