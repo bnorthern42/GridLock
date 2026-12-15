@@ -271,6 +271,12 @@ void WorkstationProxyStyle::drawPrimitive(PrimitiveElement element,
       }
       return;
     }
+    case PE_IndicatorArrowDown:
+      if (qobject_cast<const QComboBox *>(widget) &&
+          ((qApp && !qApp->styleSheet().isEmpty()) || !widget->styleSheet().isEmpty())) {
+        return;
+      }
+      break;
     case PE_FrameFocusRect:
       if (qobject_cast<const QCheckBox *>(widget) || qobject_cast<const QRadioButton *>(widget)) {
         return;

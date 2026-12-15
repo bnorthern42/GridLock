@@ -11,11 +11,13 @@
 #include "ui/dialogs/preferences/PreferencesDialog.hpp"
 #include "ui/docks/TerminalDockWidget.hpp"
 #include "ui/docks/TerminalSessionContainer.hpp"
+#include "ui/style/WorkstationProxyStyle.hpp"
 
 #include <QApplication>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFile>
+#include <QImage>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScopeGuard>
@@ -43,6 +45,7 @@ class AppearanceAndTerminalThemeTests : public QObject {
   void testComboAndSpinBoxArrowsHaveNoHardcodedGreenAndFollowTheme();
   void testTerminalDockWidgetSyncsLiveWithThemeChanged();
   void testLazyThemeSyncAndQssCacheHit();
+  void testComboBoxHasNoCenterAccentTriangle();
 };
 
 void AppearanceAndTerminalThemeTests::testDeferredThemeSelectionApplyAndReject() {
@@ -348,6 +351,52 @@ void AppearanceAndTerminalThemeTests::testLazyThemeSyncAndQssCacheHit() {
   QCOMPARE(themeChangedSpy.count(), 0);
   QCOMPARE(visibleSyncCount, 1);
   QCOMPARE(hiddenSyncCount, 1);
+}
+
+void AppearanceAndTerminalThemeTests::testComboBoxHasNoCenterAccentTriangle() {
+  QStandardPaths::setTestModeEnabled(true);
+  QTemporaryDir cfgTmp;
+  QVERIFY(cfgTmp.isValid());
+  const QByteArray prevEnv = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+  auto guard = qScopeGuard([prevEnv]() {
+    if (prevEnv.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevEnv);
+    ThemeManager::instance().clearInMemoryStyleCache();
+  });
+  qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgTmp.path().toUtf8());
+
+  gridlock::ui::WorkstationProxyStyle::ensureInstalled();
+  auto& tm = ThemeManager::instance();
+  tm.clearInMemoryStyleCache();
+  tm.applyTheme(QStringLiteral("bluloco_dark"), false);
+  QApplication::processEvents();
+
+  QWidget host;
+  host.resize(400, 120);
+  QComboBox combo(&host);
+  combo.addItems({QStringLiteral("Bluloco Dark"), QStringLiteral("Tokyo Night")});
+  combo.setCurrentIndex(0);
+  combo.setGeometry(20, 30, 320, 32);
+  host.show();
+  combo.setFocus();
+  QApplication::processEvents();
+
+  const QImage img = combo.grab().toImage().convertToFormat(QImage::Format_ARGB32);
+  QVERIFY(!img.isNull());
+  const int x0 = (img.width() * 40) / 100;
+  const int x1 = (img.width() * 60) / 100;
+  const int y0 = (img.height() * 25) / 100;
+  const int y1 = (img.height() * 75) / 100;
+  int accentBluePixels = 0;
+  for (int y = y0; y < y1; ++y) {
+    for (int x = x0; x < x1; ++x) {
+      const QColor c = img.pixelColor(x, y);
+      if (c.blue() > c.red() + 40 && c.blue() > c.green() + 20) {
+        ++accentBluePixels;
+      }
+    }
+  }
+  QCOMPARE(accentBluePixels, 0);
 }
 
 }  // namespace

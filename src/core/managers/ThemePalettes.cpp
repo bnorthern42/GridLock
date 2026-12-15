@@ -492,7 +492,7 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
                    "QComboBox { padding: 0px 22px 0px 8px; text-align: left; }\n"
                    "QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 20px; border: none; background: transparent; }\n"
                    "QComboBox::down-arrow { margin-right: 4px; }\n"
-                   "QComboBox:hover::down-arrow, QComboBox:on::down-arrow, QComboBox:focus::down-arrow { image: url(icon:/accent/downarrow.svg); }\n"
+                   "QComboBox::down-arrow:hover, QComboBox::down-arrow:on, QComboBox::down-arrow:focus { image: url(icon:/accent/downarrow.svg); }\n"
                    "QSpinBox::up-button:hover, QSpinBox::up-button:pressed, "
                    "QDoubleSpinBox::up-button:hover, QDoubleSpinBox::up-button:pressed, "
                    "QDateTimeEdit::up-button:hover, QDateTimeEdit::up-button:pressed { image: url(icon:/accent/uparrow.svg); }\n"
