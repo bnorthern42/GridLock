@@ -184,7 +184,7 @@ int SourceCodeView::gutterIconLaneWidth() const {
 }
 
 int SourceCodeView::gutterLightbulbLaneWidth() const {
-    return (m_lineNumberArea && !m_lineNumberArea->code_action_lines().empty()) ? 15 : 0;
+    return m_largeFileMode ? 0 : 15;
 }
 
 int SourceCodeView::lineNumberAreaWidth() const {
@@ -782,6 +782,17 @@ bool SourceCodeView::isInLightbulbLane(int gutterX) const {
     const int rankW = m_lineNumberArea ? computeRankBadgeMetrics(font(), m_lineNumberArea->rank_locations()).laneW : 0;
     const int bulbLeft = gutterIconLaneWidth() + rankW;
     return gutterX >= bulbLeft && gutterX < (bulbLeft + bulbW);
+}
+
+QRect SourceCodeView::codeActionLightbulbGlobalRect(int lineOneBased) const {
+    if (!m_lineNumberArea || !m_editorViewport || !hasCodeActionLightbulbAtLine(lineOneBased)) return {};
+    const int bulbW = gutterLightbulbLaneWidth();
+    if (bulbW <= 0) return {};
+    const int rankW = computeRankBadgeMetrics(font(), m_lineNumberArea->rank_locations()).laneW;
+    const int bulbLeft = gutterIconLaneWidth() + rankW;
+    const int rowH = (std::max)(14, static_cast<int>(std::round(m_editorViewport->layout_cache().line_height())));
+    const int top = lineTopY(lineOneBased);
+    return QRect(m_lineNumberArea->mapToGlobal(QPoint(bulbLeft, top)), QSize(bulbW, rowH));
 }
 
 void SourceCodeView::refreshFoldRegions() {

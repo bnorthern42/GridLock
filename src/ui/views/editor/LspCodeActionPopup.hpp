@@ -14,11 +14,15 @@
 
 #include "../../../core/lsp/WorkspaceEditApplier.hpp"
 
+class QHideEvent;
 class QKeyEvent;
 class QLabel;
 class QListWidget;
 class QListWidgetItem;
+class QPaintEvent;
+class QShowEvent;
 class QToolButton;
+class QWidget;
 
 namespace gridlock::ui {
 
@@ -47,6 +51,11 @@ class LspCodeActionPopup : public QFrame {
   [[nodiscard]] QToolButton* allFilterButton() const noexcept { return m_filterAllBtn; }
   [[nodiscard]] QToolButton* quickFixFilterButton() const noexcept { return m_filterQuickFixBtn; }
   [[nodiscard]] QToolButton* refactorFilterButton() const noexcept { return m_filterRefactorBtn; }
+  [[nodiscard]] bool isFilterBarVisible() const noexcept {
+    return m_filterBar != nullptr && m_filterBar->isVisible();
+  }
+  [[nodiscard]] QListWidget* actionListWidget() const noexcept { return m_listWidget; }
+  [[nodiscard]] QString previewFooterText() const;
 
   /// @brief Returns the currently populated selectable actions.
   [[nodiscard]] const QVector<core::LspCodeActionItem>& actions() const noexcept {
@@ -79,6 +88,9 @@ class LspCodeActionPopup : public QFrame {
   void refactorQueryRequested(const QPoint& anchorGlobalPos);
 
  protected:
+  void paintEvent(QPaintEvent* event) override;
+  void showEvent(QShowEvent* event) override;
+  void hideEvent(QHideEvent* event) override;
   void keyPressEvent(QKeyEvent* event) override;
   bool eventFilter(QObject* watched, QEvent* event) override;
 
@@ -89,12 +101,14 @@ class LspCodeActionPopup : public QFrame {
   void updatePreviewFooter();
 
   QVector<core::LspCodeActionItem> m_actions;
+  QWidget* m_filterBar = nullptr;
   QListWidget* m_listWidget = nullptr;
   QLabel* m_previewLabel = nullptr;
   QToolButton* m_filterAllBtn = nullptr;
   QToolButton* m_filterQuickFixBtn = nullptr;
   QToolButton* m_filterRefactorBtn = nullptr;
   std::optional<core::LspCodeActionCategory> m_categoryFilter{};
+  bool m_appFilterInstalled = false;
 };
 
 }  // namespace gridlock::ui

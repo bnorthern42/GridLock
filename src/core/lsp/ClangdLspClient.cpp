@@ -11,6 +11,7 @@
 #include "ClangdLspScopeAnalyzer.hpp"
 #include "ClangdLspTextHelpers.hpp"
 #include "../managers/ConfigManager.hpp"
+#include "../utils/ErrorLog.hpp"
 
 #include <algorithm>
 
@@ -162,9 +163,12 @@ void ClangdLspClient::resetSessionState(bool clearDocumentTexts) {
     m_completedResponses.clear();
     m_completedResponseOrder.clear();
     m_openDocumentVersions.clear();
+    m_sentCompileDbOverrides.clear();
     if (clearDocumentTexts) {
         m_activeRootDir.clear();
         m_activeCompileCommandsDir.clear();
+        m_cachedCompileDbJsonPath.clear();
+        m_cachedCompileDbSources.clear();
         m_openDocumentTexts.clear();
         m_latestInactiveRegions.clear();
     }
@@ -379,6 +383,7 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
     if (spawnedFromStopped && !m_openDocumentTexts.isEmpty()) {
         const QHash<QString, QString> docs = m_openDocumentTexts;
         for (auto it = docs.constBegin(); it != docs.constEnd(); ++it) {
+            maybeApplyFallbackCompileDbOverride(it.key(), it.value());
             const QString docUri = QUrl::fromLocalFile(it.key()).toString();
             const int version = m_documentVersion++;
             m_openDocumentVersions.insert(docUri, version);
@@ -493,14 +498,18 @@ void ClangdLspClient::drainIncomingMessages() {
 void ClangdLspClient::processRawOutput(const QByteArray& data) {
     const auto framed = m_framer.feed(data);
     for (const QString& err : framed.errors) {
-        qWarning() << "[clangd LSP]" << err;
+        glLogError("lsp", QStringLiteral("clangd framing error"), err);
         emit protocolError(err);
     }
 
     // Dispatch every complete Content-Length frame extracted by the bounded framer.
     for (const QByteArray& bodyBytes : framed.payloads) {
         const QJsonDocument doc = QJsonDocument::fromJson(bodyBytes);
-        if (!doc.isObject()) continue;
+        if (!doc.isObject()) {
+            glLogWarn("lsp", QStringLiteral("clangd emitted non-object JSON-RPC frame"),
+                      QString::fromUtf8(bodyBytes.left(240)));
+            continue;
+        }
         const QJsonObject obj = doc.object();
 
         // Dispatch asynchronous `textDocument/publishDiagnostics` notifications to UI listeners.
@@ -582,6 +591,13 @@ void ClangdLspClient::processRawOutput(const QByteArray& data) {
                 QVector<LspCodeActionItem> actions;
                 if (!obj.contains(QStringLiteral("error"))) {
                     actions = lsp_code_action::parseCodeActionsResult(obj.value(QStringLiteral("result")));
+                } else {
+                    glLogError("lsp", QStringLiteral("textDocument/codeAction returned JSON-RPC error"),
+                               QStringLiteral("id=%1 file=%2 err=%3")
+                                   .arg(id)
+                                   .arg(pending.filePath,
+                                        QString::fromUtf8(QJsonDocument(obj.value(QStringLiteral("error")).toObject())
+                                                              .toJson(QJsonDocument::Compact))));
                 }
                 if (!pending.onlyKinds.isEmpty()) {
                     actions.erase(std::remove_if(actions.begin(), actions.end(), [&](const LspCodeActionItem& it) {
@@ -595,12 +611,31 @@ void ClangdLspClient::processRawOutput(const QByteArray& data) {
                     actions = lsp_code_action::synthesizeLocalQuickFixes(
                         pending.filePath, pending.sourceText, pending.range, pending.diagnostics);
                 }
+                if (actions.isEmpty()) {
+                    glLogWarn("lsp", QStringLiteral("textDocument/codeAction yielded 0 actions"),
+                              QStringLiteral("id=%1 file=%2 range=%3:%4..%5:%6 only=[%7]")
+                                  .arg(id)
+                                  .arg(pending.filePath)
+                                  .arg(pending.range.start.line + 1)
+                                  .arg(pending.range.start.character)
+                                  .arg(pending.range.end.line + 1)
+                                  .arg(pending.range.end.character)
+                                  .arg(pending.onlyKinds.join(QStringLiteral(","))));
+                }
                 emit codeActionsReady(pending.seq, pending.filePath, actions, pending.globalPos);
                 continue;
             }
 
             if (m_pendingCodeResolves.contains(id)) {
                 const LspCodeActionItem baseItem = m_pendingCodeResolves.take(id);
+                if (obj.contains(QStringLiteral("error"))) {
+                    glLogError("lsp", QStringLiteral("codeAction/resolve returned JSON-RPC error"),
+                               QStringLiteral("id=%1 title='%2' err=%3")
+                                   .arg(id)
+                                   .arg(baseItem.title,
+                                        QString::fromUtf8(QJsonDocument(obj.value(QStringLiteral("error")).toObject())
+                                                              .toJson(QJsonDocument::Compact))));
+                }
                 const LspCodeActionItem resolved = obj.contains(QStringLiteral("error"))
                                                        ? baseItem
                                                        : lsp_code_action::mergeResolvedCodeAction(
@@ -702,7 +737,12 @@ void ClangdLspClient::processRawOutput(const QByteArray& data) {
  */
 QJsonObject ClangdLspClient::readResponseForId(int requestId, std::chrono::milliseconds timeout) {
     if (m_completedResponses.contains(requestId)) {
-        return m_completedResponses.take(requestId);
+        const QJsonObject finalResp = m_completedResponses.take(requestId);
+    if (finalResp.isEmpty()) {
+        glLogWarn("lsp", QStringLiteral("readResponseForId timed out or process exited before reply"),
+                  QStringLiteral("requestId=%1 timeoutMs=%2").arg(requestId).arg(timeout.count()));
+    }
+    return finalResp;
     }
     QProcess* const proc = m_process;
     if (!proc) return {};
@@ -722,7 +762,12 @@ QJsonObject ClangdLspClient::readResponseForId(int requestId, std::chrono::milli
         if (!procAlive()) break;
         drainIncomingMessages();
         if (m_completedResponses.contains(requestId)) {
-            return m_completedResponses.take(requestId);
+            const QJsonObject finalResp = m_completedResponses.take(requestId);
+    if (finalResp.isEmpty()) {
+        glLogWarn("lsp", QStringLiteral("readResponseForId timed out or process exited before reply"),
+                  QStringLiteral("requestId=%1 timeoutMs=%2").arg(requestId).arg(timeout.count()));
+    }
+    return finalResp;
         }
         if (!procAlive()) break;
         const int remaining = static_cast<int>((std::max<qint64>)(10, deadline.remainingTime()));
@@ -730,11 +775,21 @@ QJsonObject ClangdLspClient::readResponseForId(int requestId, std::chrono::milli
             if (!procAlive()) break;
             drainIncomingMessages();
             if (m_completedResponses.contains(requestId)) {
-                return m_completedResponses.take(requestId);
+                const QJsonObject finalResp = m_completedResponses.take(requestId);
+    if (finalResp.isEmpty()) {
+        glLogWarn("lsp", QStringLiteral("readResponseForId timed out or process exited before reply"),
+                  QStringLiteral("requestId=%1 timeoutMs=%2").arg(requestId).arg(timeout.count()));
+    }
+    return finalResp;
             }
         }
     }
-    return m_completedResponses.take(requestId);
+    const QJsonObject finalResp = m_completedResponses.take(requestId);
+    if (finalResp.isEmpty()) {
+        glLogWarn("lsp", QStringLiteral("readResponseForId timed out or process exited before reply"),
+                  QStringLiteral("requestId=%1 timeoutMs=%2").arg(requestId).arg(timeout.count()));
+    }
+    return finalResp;
 }
 
 }  // namespace gridlock::core

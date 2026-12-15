@@ -10,6 +10,7 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 
 #include <QHash>
 #include <QList>
@@ -57,7 +58,7 @@ public:
     explicit EditorTabManager(QWidget* parent = nullptr);
 
     /** @brief Virtual destructor. */
-    ~EditorTabManager() override = default;
+    ~EditorTabManager() override;
 
     /**
      * @brief Opens a source file in a new primary tab or activates its existing primary tab.
@@ -431,6 +432,7 @@ private:
     bool m_lastBreadcrumbValid = false;
     QTabWidget* m_primaryTabWidget = nullptr;
     QTabWidget* m_secondaryTabWidget = nullptr;
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
     bool m_splitActive = false;
     SplitPane m_focusedPane = SplitPane::Primary;
     Qt::Orientation m_splitOrientation = Qt::Horizontal;

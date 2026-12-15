@@ -13,6 +13,7 @@
 #include "../../../core/lsp/ClangdLspClient.hpp"
 
 class QLabel;
+class QPaintEvent;
 class QToolButton;
 
 namespace gridlock::ui {
@@ -59,6 +60,9 @@ class LspDiagnosticHoverCard : public QFrame {
                          const gridlock::core::LspRange& range,
                          const QVector<gridlock::core::LspDiagnostic>& diagnostics,
                          const QPoint& anchorGlobalPos);
+
+ protected:
+  void paintEvent(QPaintEvent* event) override;
 
  private:
   void onQuickFixClicked();

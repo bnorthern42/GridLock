@@ -20,6 +20,7 @@
 
 #include "../core/lsp/ClangdLspClient.hpp"
 #include "../core/lsp/FortlsLspClient.hpp"
+#include "../core/lsp/WorkspaceEditApplier.hpp"
 #include "../core/managers/ConfigManager.hpp"
 #include "../core/managers/ThemeManager.hpp"
 #include "../core/utils/SafeFileLoader.hpp"
@@ -100,6 +101,7 @@ EditorTabManager::EditorTabManager(QWidget* parent)
             setFocusedPaneInternal(SplitPane::Primary, false);
         }
         if (auto* view = qobject_cast<SourceCodeView*>(m_primaryTabWidget->widget(idx))) {
+            core::WorkspaceEditApplier::registerOpenBuffer(view->currentFile(), &view->bufferEngine());
             view->refreshGitDiffGutter();
         }
         emit currentChanged(idx);
@@ -110,6 +112,7 @@ EditorTabManager::EditorTabManager(QWidget* parent)
             setFocusedPaneInternal(SplitPane::Secondary, false);
         }
         if (auto* view = qobject_cast<SourceCodeView*>(m_secondaryTabWidget->widget(idx))) {
+            core::WorkspaceEditApplier::registerOpenBuffer(view->currentFile(), &view->bufferEngine());
             view->refreshGitDiffGutter();
         }
         emit currentChanged(currentIndex());
@@ -142,6 +145,13 @@ EditorTabManager::EditorTabManager(QWidget* parent)
 
     updateSplitFocusStyles();
     refreshBreadcrumbBar();
+}
+
+EditorTabManager::~EditorTabManager() {
+    *m_alive = false;
+    for (const auto& c : m_pluginBridgeConns) QObject::disconnect(c);
+    m_pluginBridgeConns.clear();
+    m_recoveryTimers.clear();
 }
 
 void EditorTabManager::syncPrimaryOpenFilesMap() {

@@ -11,6 +11,7 @@
 #include "../../../core/lsp/WorkspaceEditApplier.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/plugins/PluginHostBridge.hpp"
+#include "../../../core/utils/ErrorLog.hpp"
 #include "../../EditorTabManager.hpp"
 #include "../../dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "LspCodeActionPopup.hpp"
@@ -110,12 +111,31 @@ void SourceCodeView::showDiagnosticHoverCardAtLine(int lineOneBased, const QPoin
   const int startCol = (minCol >= 0) ? (std::min)(minCol, lineLen) : 0;
   const int endCol = (maxCol > startCol) ? (std::min)(maxCol, lineLen) : lineLen;
   const core::LspRange range{{zeroLine, startCol}, {zeroLine, endCol}};
-  const QPoint anchorGlobal =
-      globalPos.isNull() ? mapToGlobal(lineCursorRect(lineOneBased).bottomLeft() + QPoint(0, 4))
-                         : globalPos;
+  const QPoint anchorGlobal = anchorGlobalRightOfGutter(lineOneBased, globalPos);
   ensureDiagnosticHoverCard();
   m_diagnosticHoverCard->showForDiagnostics(m_currentFilePath, lineOneBased, range, lineDiags,
                                             anchorGlobal);
+}
+
+void SourceCodeView::flushPendingLspSync() {
+  if (m_lspSyncTimer && m_lspSyncTimer->isActive()) {
+    m_lspSyncTimer->stop();
+    syncLspDocument();
+  }
+}
+
+QPoint SourceCodeView::anchorGlobalRightOfGutter(int lineOneBased,
+                                                 const QPoint& rawGlobalPos) const {
+  const int gutterRightX = mapToGlobal(QPoint(lineNumberAreaWidth() + 6, 0)).x();
+  const int lineH = (std::max)(14, lineCursorRect(lineOneBased).height());
+  const int lineBottomY = mapToGlobal(QPoint(0, lineTopY(lineOneBased) + lineH + 2)).y();
+  if (rawGlobalPos.isNull()) {
+    const QPoint fallback = mapToGlobal(lineCursorRect(lineOneBased).bottomLeft() + QPoint(0, 4));
+    return QPoint((std::max)(fallback.x(), gutterRightX), fallback.y());
+  }
+  const bool cameFromGutter = (rawGlobalPos.x() < gutterRightX);
+  return QPoint((std::max)(rawGlobalPos.x(), gutterRightX),
+                cameFromGutter ? lineBottomY : rawGlobalPos.y());
 }
 
 void SourceCodeView::dismissDiagnosticHoverCard() {
@@ -146,16 +166,23 @@ void SourceCodeView::refreshCodeActionLightbulbsFromDiagnostics() {
     if (d.line <= 0 || d.line > blockCount()) continue;
     const int zeroLine = d.line - 1;
     bool isPref = (d.severity == 1);
+    int localFixCount = 0;
     if (!fullText.isEmpty() && !m_currentFilePath.isEmpty()) {
       const core::LspRange lineRange{{zeroLine, 0}, {zeroLine, 0}};
       const auto localFixes = core::lsp_code_action::synthesizeLocalQuickFixes(
           m_currentFilePath, fullText, lineRange, {d});
+      localFixCount = static_cast<int>(localFixes.size());
       for (const auto& fix : localFixes) {
         if (fix.isPreferred) {
           isPref = true;
           break;
         }
       }
+    }
+    // Missing-header #include diagnostics with 0 synthesized fixes have no actionable clangd quick fixes.
+    if (localFixCount == 0 &&
+        lineText(d.line).trimmed().startsWith(QStringLiteral("#include"))) {
+      continue;
     }
     preferredByZeroLine[zeroLine] = preferredByZeroLine.value(zeroLine, false) || isPref;
   }
@@ -172,7 +199,13 @@ void SourceCodeView::refreshCodeActionLightbulbsFromDiagnostics() {
 }
 
 bool SourceCodeView::triggerCodeActionsAtCursor() {
-  if (m_largeFileMode) return false;
+  if (m_largeFileMode) {
+    glLogWarn("ui", QStringLiteral("triggerCodeActionsAtCursor aborted: largeFileMode"), m_currentFilePath);
+    return false;
+  }
+  flushPendingLspSync();
+  if (m_codeActionPopup && m_codeActionPopup->isVisible()) m_codeActionPopup->hide();
+  dismissDiagnosticHoverCard();
   const auto& sels =
       m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
   const auto primary = sels.primary();
@@ -191,10 +224,15 @@ bool SourceCodeView::triggerCodeActionsAtCursor() {
       {static_cast<int>(endPt.line), byteColToUtf16(endPt.line, endPt.column)},
   };
 
-  const QPoint anchorGlobal = mapToGlobal(cursorRect().bottomLeft() + QPoint(0, 4));
+  const QPoint anchorGlobal = anchorGlobalRightOfGutter(
+      static_cast<int>(startPt.line) + 1,
+      mapToGlobal(cursorRect().bottomLeft() + QPoint(0, 4)));
   const QString path = m_currentFilePath.isEmpty()
                            ? QDir(QDir::currentPath()).filePath(QStringLiteral("__inline_buffer.cpp"))
                            : m_currentFilePath;
+  if (m_currentFilePath.isEmpty()) {
+    glLogWarn("ui", QStringLiteral("triggerCodeActionsAtCursor using synthetic inline buffer path"), path);
+  }
   const QString src = toPlainText();
   const auto diags = diagnostics();
 
@@ -206,21 +244,52 @@ bool SourceCodeView::triggerCodeActionsAtCursor() {
     m_latestCodeActionSeq = core::ClangdLspClient::instance().requestCodeActionsAsync(
         path, src, range, diags, anchorGlobal);
   }
+  if (m_latestCodeActionSeq == 0) {
+    glLogError("ui", QStringLiteral("requestCodeActionsAsync returned seq=0"), path);
+  }
   return m_latestCodeActionSeq != 0;
 }
 
 bool SourceCodeView::triggerCodeActionsAtLine(int lineOneBased, const QPoint& globalPos) {
-  if (m_largeFileMode || lineOneBased <= 0 || lineOneBased > blockCount()) return false;
+  if (m_largeFileMode || lineOneBased <= 0 || lineOneBased > blockCount()) {
+    glLogWarn("ui", QStringLiteral("triggerCodeActionsAtLine aborted early"),
+              QStringLiteral("line=%1 blockCount=%2 largeFile=%3")
+                  .arg(lineOneBased)
+                  .arg(blockCount())
+                  .arg(m_largeFileMode));
+    return false;
+  }
+  flushPendingLspSync();
+  if (m_codeActionPopup && m_codeActionPopup->isVisible()) {
+    m_codeActionPopup->hide();
+  }
+  dismissDiagnosticHoverCard();
   const int zeroLine = lineOneBased - 1;
-  const core::LspRange range{{zeroLine, 0}, {zeroLine, static_cast<int>(lineText(lineOneBased).size())}};
-  const QPoint anchorGlobal =
-      globalPos.isNull() ? mapToGlobal(lineCursorRect(lineOneBased).bottomLeft() + QPoint(0, 4))
-                         : globalPos;
+  const QString lineStr = lineText(lineOneBased);
+  const int lineLen = static_cast<int>(lineStr.size());
+  int rangeStartCol = 0;
+  int rangeEndCol = lineLen;
+  while (rangeStartCol < lineLen && lineStr.at(rangeStartCol).isSpace()) ++rangeStartCol;
+  while (rangeEndCol > rangeStartCol && lineStr.at(rangeEndCol - 1).isSpace()) --rangeEndCol;
+
+  const auto diags = diagnostics();
+  for (const auto& d : diags) {
+    if (d.line == lineOneBased && d.column >= 0) {
+      const int ds = std::clamp(d.column, 0, lineLen);
+      const int de = std::clamp(d.endColumn, ds, lineLen);
+      if (de > ds) {
+        rangeStartCol = ds;
+        rangeEndCol = de;
+        break;
+      }
+    }
+  }
+  const core::LspRange range{{zeroLine, rangeStartCol}, {zeroLine, rangeEndCol}};
+  const QPoint anchorGlobal = anchorGlobalRightOfGutter(lineOneBased, globalPos);
   const QString path = m_currentFilePath.isEmpty()
                            ? QDir(QDir::currentPath()).filePath(QStringLiteral("__inline_buffer.cpp"))
                            : m_currentFilePath;
   const QString src = toPlainText();
-  const auto diags = diagnostics();
 
   m_latestCodeActionIsRefactorOnly = false;
   if (core::FortlsLspClient::isFortranFile(path)) {
@@ -229,6 +298,10 @@ bool SourceCodeView::triggerCodeActionsAtLine(int lineOneBased, const QPoint& gl
   } else {
     m_latestCodeActionSeq = core::ClangdLspClient::instance().requestCodeActionsAsync(
         path, src, range, diags, anchorGlobal);
+  }
+  if (m_latestCodeActionSeq == 0) {
+    glLogError("ui", QStringLiteral("triggerCodeActionsAtLine returned seq=0"),
+               QStringLiteral("line=%1 path=%2").arg(lineOneBased).arg(path));
   }
   return m_latestCodeActionSeq != 0;
 }
@@ -259,9 +332,13 @@ bool SourceCodeView::triggerRefactorAtCursor() {
 bool SourceCodeView::triggerRefactorAtRange(const core::LspRange& range,
                                             const QVector<core::utils::LspDiagnostic>& diags,
                                             const QPoint& globalPos) {
-  if (m_largeFileMode) return false;
-  const QPoint anchorGlobal =
-      globalPos.isNull() ? mapToGlobal(cursorRect().bottomLeft() + QPoint(0, 4)) : globalPos;
+  if (m_largeFileMode) {
+    glLogWarn("ui", QStringLiteral("triggerRefactorAtRange aborted: largeFileMode"), m_currentFilePath);
+    return false;
+  }
+  flushPendingLspSync();
+  if (m_codeActionPopup && m_codeActionPopup->isVisible()) m_codeActionPopup->hide();
+  const QPoint anchorGlobal = anchorGlobalRightOfGutter(range.start.line + 1, globalPos);
   const QString path = m_currentFilePath.isEmpty()
                            ? QDir(QDir::currentPath()).filePath(QStringLiteral("__inline_buffer.cpp"))
                            : m_currentFilePath;
@@ -283,10 +360,16 @@ void SourceCodeView::handleCodeActionsReady(quint64 seq,
                                             const QString& filePath,
                                             const QVector<core::LspCodeActionItem>& actions,
                                             const QPoint& globalPos) {
-  if (seq == 0 || seq != m_latestCodeActionSeq) return;
+  if (seq == 0 || seq != m_latestCodeActionSeq) {
+    glLogWarn("ui", QStringLiteral("Dropped stale codeActionsReady response"),
+              QStringLiteral("seq=%1 expected=%2 file=%3").arg(seq).arg(m_latestCodeActionSeq).arg(filePath));
+    return;
+  }
   if (!m_currentFilePath.isEmpty() &&
       core::lsp_code_action::normalizeUriOrPath(m_currentFilePath) !=
           core::lsp_code_action::normalizeUriOrPath(filePath)) {
+    glLogWarn("ui", QStringLiteral("Dropped codeActionsReady due to active file mismatch"),
+              QStringLiteral("current=%1 response=%2").arg(m_currentFilePath, filePath));
     return;
   }
 
@@ -319,6 +402,11 @@ void SourceCodeView::handleCodeActionsReady(quint64 seq,
   }
 
   if (actions.isEmpty()) {
+    glLogWarn("ui", QStringLiteral("No code actions returned for location"),
+              QStringLiteral("file=%1 seq=%2 refactorOnly=%3")
+                  .arg(filePath)
+                  .arg(seq)
+                  .arg(m_latestCodeActionIsRefactorOnly));
     emit timepointStatusMessage(tr("No code actions or quick fixes available at this location."));
     return;
   }
@@ -328,13 +416,19 @@ void SourceCodeView::handleCodeActionsReady(quint64 seq,
 }
 
 bool SourceCodeView::applyCodeAction(const core::LspCodeActionItem& action) {
-  if (m_readOnly) return false;
+  if (m_readOnly) {
+    glLogWarn("ui", QStringLiteral("applyCodeAction aborted: buffer is readOnly"), action.title);
+    return false;
+  }
 
   if (action.needsResolve && !action.hasEdit && action.commandId.isEmpty()) {
     if (core::FortlsLspClient::isFortranFile(m_currentFilePath)) {
       m_pendingCodeResolveReqId = core::FortlsLspClient::instance().resolveCodeActionAsync(action);
     } else {
       m_pendingCodeResolveReqId = core::ClangdLspClient::instance().resolveCodeActionAsync(action);
+    }
+    if (m_pendingCodeResolveReqId == 0) {
+      glLogError("ui", QStringLiteral("resolveCodeActionAsync failed to dispatch"), action.title);
     }
     return m_pendingCodeResolveReqId != 0;
   }
@@ -360,6 +454,8 @@ bool SourceCodeView::applyCodeAction(const core::LspCodeActionItem& action) {
         });
 
     if (!applyRes.success) {
+      glLogError("ui", QStringLiteral("applyCodeAction WorkspaceEdit failed"),
+                 QStringLiteral("title='%1' err='%2'").arg(action.title, applyRes.errorMessage));
       if (!applyRes.errorMessage.isEmpty()) {
         emit timepointStatusMessage(tr("Code action failed: %1").arg(applyRes.errorMessage));
       }
@@ -374,10 +470,21 @@ bool SourceCodeView::applyCodeAction(const core::LspCodeActionItem& action) {
 
   if (!action.commandId.isEmpty()) {
     bool handledByPlugin = false;
-    if (m_pluginBridge != nullptr && m_pluginBridge->commandRegistry() != nullptr) {
-      handledByPlugin = m_pluginBridge->commandRegistry()->executeCommand(action.commandId);
+    if (m_pluginBridge != nullptr && m_pluginBridge->commandRegistry() != nullptr &&
+        m_pluginBridge->commandRegistry()->hasCommand(action.commandId)) {
+      const GridLockStatus pluginSt =
+          m_pluginBridge->commandRegistry()->executeCommand(action.commandId);
+      handledByPlugin = (pluginSt == GRIDLOCK_OK);
+      if (!handledByPlugin) {
+        glLogWarn("ui", QStringLiteral("Plugin command in codeAction failed"),
+                  QStringLiteral("cmd='%1' status=%2")
+                      .arg(action.commandId)
+                      .arg(static_cast<int>(pluginSt)));
+      }
     }
     if (handledByPlugin) {
+      glLogWarn("ui", QStringLiteral("Code action command handled by plugin registry"),
+                action.commandId);
       appliedAny = true;
     } else {
       const QString targetPath = m_currentFilePath;
@@ -390,11 +497,17 @@ bool SourceCodeView::applyCodeAction(const core::LspCodeActionItem& action) {
         m_pendingExecuteCommandReqId = execReqId;
         appliedAny = true;
       } else if (!appliedAny) {
+        glLogError("ui", QStringLiteral("executeCommandAsync failed (language server offline)"),
+                   QStringLiteral("title='%1' cmd='%2' file='%3'")
+                       .arg(action.title, action.commandId, targetPath));
         emit timepointStatusMessage(
             tr("Cannot execute refactor '%1': clangd/fortls language server is offline.")
                 .arg(action.title));
       }
     }
+  } else if (!appliedAny) {
+    glLogWarn("ui", QStringLiteral("applyCodeAction had neither edit nor commandId"),
+              action.title);
   }
   return appliedAny;
 }
@@ -404,6 +517,7 @@ void SourceCodeView::handleServerWorkspaceEditApplied(const QStringList& modifie
                                                       bool success,
                                                       const QString& errorMessage) {
   if (!success) {
+    glLogError("ui", QStringLiteral("Server workspace/applyEdit failed"), errorMessage);
     if (!errorMessage.isEmpty()) {
       emit timepointStatusMessage(tr("Workspace edit failed: %1").arg(errorMessage));
     }
@@ -418,6 +532,10 @@ void SourceCodeView::handleServerWorkspaceEditApplied(const QStringList& modifie
     if (modifiedFiles.contains(selfNorm)) {
       syncLspDocument();
       if (m_editorViewport) m_editorViewport->viewport()->update();
+    } else {
+      glLogWarn("ui", QStringLiteral("Server workspace/applyEdit modified files did not include active view"),
+                QStringLiteral("self=%1 modified=[%2]")
+                    .arg(selfNorm, modifiedFiles.join(QStringLiteral(", "))));
     }
   }
 }

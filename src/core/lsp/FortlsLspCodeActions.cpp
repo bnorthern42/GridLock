@@ -5,10 +5,12 @@
  */
 
 #include "FortlsLspClient.hpp"
+#include "../utils/ErrorLog.hpp"
 
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 
 #include <utility>
@@ -90,18 +92,30 @@ LspCodeActionItem FortlsLspClient::resolveCodeAction(const LspCodeActionItem& it
 }
 
 int FortlsLspClient::resolveCodeActionAsync(const LspCodeActionItem& item) {
-  if (!item.needsResolve || item.hasEdit || (!isRunning() && !m_captureOutboundForTest)) return 0;
+  if (!item.needsResolve || item.hasEdit || (!isRunning() && !m_captureOutboundForTest)) {
+    glLogWarn("lsp", QStringLiteral("Fortls resolveCodeActionAsync aborted early"),
+              QStringLiteral("title='%1' running=%2").arg(item.title).arg(isRunning()));
+    return 0;
+  }
   const int reqId = m_nextRequestId++;
   m_pendingCodeResolves.insert(reqId, item);
+  glLogWarn("lsp", QStringLiteral("Fortls sending codeAction/resolve"),
+            QStringLiteral("id=%1 title='%2'").arg(reqId).arg(item.title));
   sendJsonRpcMessage(lsp_code_action::buildCodeActionResolveRequestJson(reqId, item));
   return reqId;
 }
 
 int FortlsLspClient::executeCommandAsync(const QString& command, const QJsonArray& arguments) {
   const QString cleanCmd = command.trimmed();
-  if (cleanCmd.isEmpty() || (!isRunning() && !m_captureOutboundForTest)) return 0;
+  if (cleanCmd.isEmpty() || (!isRunning() && !m_captureOutboundForTest)) {
+    glLogError("lsp", QStringLiteral("Fortls executeCommandAsync aborted early"),
+               QStringLiteral("cmd='%1' running=%2").arg(cleanCmd).arg(isRunning()));
+    return 0;
+  }
   const int reqId = m_nextRequestId++;
   m_pendingExecuteCommands.insert(reqId, cleanCmd);
+  glLogWarn("lsp", QStringLiteral("Fortls sending workspace/executeCommand"),
+            QStringLiteral("id=%1 cmd='%2'").arg(reqId).arg(cleanCmd));
   sendJsonRpcMessage(lsp_code_action::buildExecuteCommandRequestJson(reqId, cleanCmd, arguments));
   return reqId;
 }
@@ -123,6 +137,11 @@ bool FortlsLspClient::handleWorkspaceServerRequest(const QString& method, const 
   const LspWorkspaceEdit wsEdit = lsp_code_action::parseWorkspaceApplyEditParams(
       msg.value(QStringLiteral("params")).toObject(), &label);
   const auto res = WorkspaceEditApplier::applyWithRegisteredBuffers(wsEdit);
+  glLogWarn("lsp", QStringLiteral("Fortls handled server workspace/applyEdit"),
+            QStringLiteral("label='%1' ok=%2 modBuf=[%3] err='%4'")
+                .arg(label)
+                .arg(res.success)
+                .arg(res.modifiedFiles.join(QStringLiteral(", ")), res.errorMessage));
   if (msg.contains(QStringLiteral("id"))) {
     sendJsonRpcMessage(lsp_code_action::buildApplyEditResponseJson(
         msg.value(QStringLiteral("id")), res.success, res.errorMessage));
@@ -139,6 +158,10 @@ bool FortlsLspClient::handleExecuteCommandResponse(int id, const QJsonObject& ms
   const QString errMsg =
       ok ? QString()
          : msg.value(QStringLiteral("error")).toObject().value(QStringLiteral("message")).toString();
+  if (!ok) {
+    glLogError("lsp", QStringLiteral("Fortls workspace/executeCommand error"),
+               QStringLiteral("id=%1 cmd='%2' err='%3'").arg(id).arg(cmd, errMsg));
+  }
   emit commandExecuted(id, cmd, ok, errMsg);
   return true;
 }

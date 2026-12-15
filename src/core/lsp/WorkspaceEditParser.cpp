@@ -4,6 +4,7 @@
  */
 
 #include "WorkspaceEditApplier.hpp"
+#include "../utils/ErrorLog.hpp"
 
 #include "ClangdLspClient.hpp"
 #include "FortlsLspClient.hpp"
@@ -135,6 +136,10 @@ LspWorkspaceEdit LspWorkspaceEdit::fromJson(const QJsonObject& obj) {
       if (!docEdit.edits.isEmpty()) out.documentEdits.append(std::move(docEdit));
     }
     if (!out.isEmpty()) return out;
+    if (!docChanges.isEmpty()) {
+      glLogWarn("lsp", QStringLiteral("WorkspaceEdit documentChanges yielded 0 valid edits"),
+                QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact)));
+    }
   }
 
   if (obj.contains(QStringLiteral("changes")) && obj.value(QStringLiteral("changes")).isObject()) {
@@ -147,6 +152,10 @@ LspWorkspaceEdit LspWorkspaceEdit::fromJson(const QJsonObject& obj) {
       docEdit.filePath = lsp_code_action::normalizeUriOrPath(uri);
       docEdit.edits = parseTextEditArray(changesObj.value(uri).toArray());
       if (!docEdit.edits.isEmpty()) out.documentEdits.append(std::move(docEdit));
+    }
+    if (out.isEmpty() && !changesObj.isEmpty()) {
+      glLogWarn("lsp", QStringLiteral("WorkspaceEdit changes map yielded 0 valid edits"),
+                QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact)));
     }
   }
   return out;
@@ -218,9 +227,11 @@ QString LspCodeActionItem::previewTooltip() const {
       lines.append(QStringLiteral("• ... +%1 more file(s)").arg(edit.documentEdits.size() - 4));
     }
   } else if (needsResolve) {
-    lines.append(QStringLiteral(" Workspace edit will be resolved on selection (codeAction/resolve)."));
+    lines.append(QStringLiteral("Applies refactoring or fix on selection."));
+  } else if (commandId == QLatin1String("clangd.applyTweak")) {
+    lines.append(QStringLiteral("Applies C++ refactoring directly in editor."));
   } else if (!commandId.isEmpty()) {
-    lines.append(QStringLiteral("Command: %1").arg(commandId));
+    lines.append(QStringLiteral("Executes server action."));
   }
   return lines.join(QLatin1Char('\n'));
 }
@@ -476,10 +487,15 @@ LspWorkspaceEdit parseWorkspaceApplyEditParams(const QJsonObject& params, QStrin
   if (outLabel != nullptr) {
     *outLabel = params.value(QStringLiteral("label")).toString().trimmed();
   }
-  if (params.contains(QStringLiteral("edit")) && params.value(QStringLiteral("edit")).isObject()) {
-    return LspWorkspaceEdit::fromJson(params.value(QStringLiteral("edit")).toObject());
+  const LspWorkspaceEdit out =
+      (params.contains(QStringLiteral("edit")) && params.value(QStringLiteral("edit")).isObject())
+          ? LspWorkspaceEdit::fromJson(params.value(QStringLiteral("edit")).toObject())
+          : LspWorkspaceEdit::fromJson(params);
+  if (out.isEmpty()) {
+    glLogWarn("lsp", QStringLiteral("workspace/applyEdit params produced empty WorkspaceEdit"),
+              QString::fromUtf8(QJsonDocument(params).toJson(QJsonDocument::Compact)));
   }
-  return LspWorkspaceEdit::fromJson(params);
+  return out;
 }
 
 QJsonObject buildApplyEditResponseJson(const QJsonValue& requestId,

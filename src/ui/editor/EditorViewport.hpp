@@ -246,7 +246,12 @@ class EditorViewport : public QAbstractScrollArea {
   [[nodiscard]] const TextLayoutCache& layout_cache() const noexcept { return m_layoutCache; }
 
   /** @brief Reserves `width_px` on the left side of the scroll area for an attached `EditorGutter`. */
-  void set_left_gutter_margin(int width_px) { setViewportMargins(width_px > 0 ? width_px : 0, 0, 0, 0); }
+  void set_left_gutter_margin(int width_px) {
+    const int target = width_px > 0 ? width_px : 0;
+    if (viewportMargins().left() != target) {
+      setViewportMargins(target, 0, 0, 0);
+    }
+  }
 
   /** @brief Returns top and left document padding in pixels so attached gutters/overlays align. */
   [[nodiscard]] qreal top_padding_px() const noexcept { return m_topPaddingPx; }

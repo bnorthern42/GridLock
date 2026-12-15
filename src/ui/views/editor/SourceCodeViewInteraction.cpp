@@ -11,6 +11,7 @@
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../../core/plugins/PluginHostBridge.hpp"
+#include "../../../core/utils/ErrorLog.hpp"
 #include "../../../core/utils/SafeFileLoader.hpp"
 #include "../../dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "LspCodeActionPopup.hpp"
@@ -321,10 +322,28 @@ void SourceCodeView::lineNumberAreaMousePressEvent(QMouseEvent* event) {
             setBreakpointCommands(lineNum, dlg.commands());
             if (dlg.isOpenExecutionControlRequested()) openExecutionControlForLine(lineNum);
         }
-    } else if (event->button() == Qt::LeftButton && isInLightbulbLane(event->pos().x()) &&
-               hasCodeActionLightbulbAtLine(lineNum)) {
-        (void)triggerCodeActionsAtLine(lineNum, m_lineNumberArea->mapToGlobal(event->pos()));
-        return;
+    } else if (event->button() == Qt::LeftButton && isInLightbulbLane(event->pos().x())) {
+        if (hasCodeActionLightbulbAtLine(lineNum)) {
+            glLogWarn("ui", QStringLiteral("Gutter code-action lightbulb clicked"),
+                      QStringLiteral("line=%1 x=%2 y=%3")
+                          .arg(lineNum)
+                          .arg(event->pos().x())
+                          .arg(event->pos().y()));
+            if (m_editorViewport) {
+                m_editorViewport->setFocus(Qt::MouseFocusReason);
+            }
+            if (m_codeActionPopup && m_codeActionPopup->isVisible()) {
+                m_codeActionPopup->hide();
+            }
+            if (!triggerCodeActionsAtLine(lineNum, m_lineNumberArea->mapToGlobal(event->pos()))) {
+                glLogWarn("ui", QStringLiteral("triggerCodeActionsAtLine returned false after lightbulb click"),
+                          QStringLiteral("line=%1").arg(lineNum));
+            }
+            return;
+        }
+        glLogWarn("ui", QStringLiteral("Clicked in lightbulb lane on line without a lightbulb"),
+                  QStringLiteral("line=%1 x=%2").arg(lineNum).arg(event->pos().x()));
+        toggleBreakpoint(lineNum);
     } else if (m_executionLine > 0 && lineNum == m_executionLine) {
         m_pcDragCandidate = true; m_draggingExecutionPc = false; m_pcDragPressPos = event->pos(); m_dragTargetLine = m_executionLine;
     } else {
@@ -402,6 +421,12 @@ bool SourceCodeView::handleShortcutOverrideKey(QKeyEvent* ke) {
         ke->accept(); return true;
     }
     if (ke->key() >= Qt::Key_F1 && ke->key() <= Qt::Key_F35) return false;
+    if (m_codeActionPopup && m_codeActionPopup->isVisible() &&
+        (ke->key() == Qt::Key_Up || ke->key() == Qt::Key_Down ||
+         ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter ||
+         ke->key() == Qt::Key_Escape)) {
+        ke->accept(); return true;
+    }
     const Qt::KeyboardModifiers nm = ke->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
     if (nm == Qt::AltModifier && (ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter)) {
         ke->accept(); return true;

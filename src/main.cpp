@@ -27,6 +27,7 @@
 #include <QFontDatabase>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QLoggingCategory>
 #include <QPalette>
 #include <QPixmap>
 #include <QProcess>
@@ -105,18 +106,23 @@ void gridlockMessageHandler(QtMsgType type, const QMessageLogContext& /*context*
   switch (type) {
     case QtDebugMsg:
       fprintf(stderr, "[DEBUG] %s\n", localMsg.constData());
+      fflush(stderr);
       break;
     case QtInfoMsg:
       fprintf(stderr, "[INFO] %s\n", localMsg.constData());
+      fflush(stderr);
       break;
     case QtWarningMsg:
       fprintf(stderr, "[WARNING] %s\n", localMsg.constData());
+      fflush(stderr);
       break;
     case QtCriticalMsg:
       fprintf(stderr, "[CRITICAL] %s\n", localMsg.constData());
+      fflush(stderr);
       break;
     case QtFatalMsg:
       fprintf(stderr, "[FATAL] %s\n", localMsg.constData());
+      fflush(stderr);
       abort();
   }
 }
@@ -245,6 +251,8 @@ int main(int argc, char* argv[]) {
   }
 
   g_isVerbose = parser.isVerbose();
+  QLoggingCategory::defaultCategory()->setEnabled(QtWarningMsg, true);
+  QLoggingCategory::defaultCategory()->setEnabled(QtCriticalMsg, true);
   qInstallMessageHandler(gridlockMessageHandler);
 
   // Install async-signal-safe SIGTERM/SIGINT self-pipe before headless (--batch / --mcp-stdio) and GUI modes

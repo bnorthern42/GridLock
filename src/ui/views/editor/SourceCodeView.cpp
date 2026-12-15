@@ -7,6 +7,7 @@
 #include "SourceCodeView.hpp"
 #include "LspCodeActionPopup.hpp"
 #include "LspSignaturePopup.hpp"
+#include "../../../core/utils/ErrorLog.hpp"
 #include "../../../core/execution_control/EventPointRegistry.hpp"
 #include "../../../core/execution_control/TimepointTracker.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
@@ -174,9 +175,18 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
             });
     connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::commandExecuted, this,
             [this](int reqId, const QString& cmd, bool ok, const QString& err) {
-                if (reqId != m_pendingExecuteCommandReqId) return;
+                if (reqId != m_pendingExecuteCommandReqId) {
+                    glLogWarn("ui", QStringLiteral("Ignored commandExecuted for non-matching requestId"),
+                              QStringLiteral("reqId=%1 expected=%2 cmd='%3'")
+                                  .arg(reqId)
+                                  .arg(m_pendingExecuteCommandReqId)
+                                  .arg(cmd));
+                    return;
+                }
                 m_pendingExecuteCommandReqId = 0;
                 if (!ok) {
+                    glLogError("ui", QStringLiteral("Clangd commandExecuted failed"),
+                               QStringLiteral("cmd='%1' err='%2'").arg(cmd, err));
                     emit timepointStatusMessage(
                         tr("Refactor command '%1' failed: %2").arg(cmd, err.isEmpty() ? tr("unknown error") : err));
                 }
@@ -199,9 +209,18 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
             });
     connect(&core::FortlsLspClient::instance(), &core::FortlsLspClient::commandExecuted, this,
             [this](int reqId, const QString& cmd, bool ok, const QString& err) {
-                if (reqId != m_pendingExecuteCommandReqId) return;
+                if (reqId != m_pendingExecuteCommandReqId) {
+                    glLogWarn("ui", QStringLiteral("Ignored Fortls commandExecuted for non-matching requestId"),
+                              QStringLiteral("reqId=%1 expected=%2 cmd='%3'")
+                                  .arg(reqId)
+                                  .arg(m_pendingExecuteCommandReqId)
+                                  .arg(cmd));
+                    return;
+                }
                 m_pendingExecuteCommandReqId = 0;
                 if (!ok) {
+                    glLogError("ui", QStringLiteral("Fortls commandExecuted failed"),
+                               QStringLiteral("cmd='%1' err='%2'").arg(cmd, err));
                     emit timepointStatusMessage(
                         tr("Refactor command '%1' failed: %2").arg(cmd, err.isEmpty() ? tr("unknown error") : err));
                 }
@@ -346,8 +365,13 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
     });
     connect(m_editorViewport->verticalScrollBar(), &QScrollBar::valueChanged, this, [this](int) {
         dismissDiagnosticHoverCard();
+        if (m_codeActionPopup && m_codeActionPopup->isVisible()) m_codeActionPopup->hide();
         if (m_lineNumberArea) m_lineNumberArea->update();
         if (m_inlayHintTimer && !m_currentFilePath.isEmpty()) m_inlayHintTimer->start(120);
+    });
+    connect(m_editorViewport->horizontalScrollBar(), &QScrollBar::valueChanged, this, [this](int) {
+        dismissDiagnosticHoverCard();
+        if (m_codeActionPopup && m_codeActionPopup->isVisible()) m_codeActionPopup->hide();
     });
     connect(this, &SourceCodeView::selectionChanged, this, &SourceCodeView::syncCursorAndSelectionToPluginStore);
     connect(this, &SourceCodeView::cursorPositionChanged, this, [this]() {
@@ -732,13 +756,18 @@ void SourceCodeView::checkCursorAndSelectionSignals() {
 void SourceCodeView::syncSubwidgetGeometry() {
     if (!m_editorViewport) return;
     const QRect cr = contentsRect();
-    m_editorViewport->setGeometry(cr);
+    if (m_editorViewport->geometry() != cr) {
+        m_editorViewport->setGeometry(cr);
+    }
     const int gutterW = lineNumberAreaWidth();
     m_editorViewport->set_left_gutter_margin(gutterW);
     if (m_lineNumberArea) {
         const int vpH = viewport() ? (std::max)(1, viewport()->height()) : (std::max)(1, cr.height());
-        m_lineNumberArea->setGeometry(cr.left(), cr.top(), gutterW, vpH);
-        m_lineNumberArea->raise();
+        const QRect gutterRect(cr.left(), cr.top(), gutterW, vpH);
+        if (m_lineNumberArea->geometry() != gutterRect) {
+            m_lineNumberArea->setGeometry(gutterRect);
+            m_lineNumberArea->raise();
+        }
     }
     if (m_findBar && m_findBar->isVisible()) {
         m_findBar->updatePositionAndStyle();

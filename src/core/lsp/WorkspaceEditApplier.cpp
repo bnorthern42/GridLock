@@ -4,6 +4,7 @@
  */
 
 #include "WorkspaceEditApplier.hpp"
+#include "../utils/ErrorLog.hpp"
 
 #include "ClangdLspClient.hpp"
 #include "FortlsLspClient.hpp"
@@ -119,6 +120,7 @@ WorkspaceEditApplier::ApplyResult WorkspaceEditApplier::apply(const LspWorkspace
                              : lsp_code_action::normalizeUriOrPath(docEdit.filePath);
     if (path.isEmpty()) {
       result.errorMessage = QStringLiteral("WorkspaceEdit contains an invalid or empty target URI.");
+      glLogError("lsp", result.errorMessage, docEdit.uri);
       return result;
     }
 
@@ -133,6 +135,7 @@ WorkspaceEditApplier::ApplyResult WorkspaceEditApplier::apply(const LspWorkspace
               .arg(QFileInfo(path).fileName())
               .arg(*docEdit.expectedVersion)
               .arg(*openTarget.documentVersion);
+      glLogError("lsp", result.errorMessage, path);
       return result;
     }
 
@@ -148,6 +151,7 @@ WorkspaceEditApplier::ApplyResult WorkspaceEditApplier::apply(const LspWorkspace
           result.errorMessage =
               QStringLiteral("Target workspace file '%1' could not be opened for reading.")
                   .arg(path);
+          glLogError("lsp", result.errorMessage, docEdit.uri);
           return result;
         }
         plan.originalDiskBytes = f.readAll();
@@ -175,6 +179,7 @@ WorkspaceEditApplier::ApplyResult WorkspaceEditApplier::apply(const LspWorkspace
       for (const QVector<LspTextEdit>& batch : plan.editBatches) {
         std::vector<ResolvedByteEdit> sorted;
         if (!resolveAndSortByteEdits(scratch, batch, &sorted, &result.errorMessage)) {
+          glLogError("lsp", result.errorMessage, plan.filePath);
           return result;
         }
         for (const auto& re : sorted) {
@@ -189,6 +194,7 @@ WorkspaceEditApplier::ApplyResult WorkspaceEditApplier::apply(const LspWorkspace
       for (const QVector<LspTextEdit>& batch : plan.editBatches) {
         std::vector<ResolvedByteEdit> sorted;
         if (!resolveAndSortByteEdits(diskScratch, batch, &sorted, &result.errorMessage)) {
+          glLogError("lsp", result.errorMessage, plan.filePath);
           return result;
         }
         for (const auto& re : sorted) {
@@ -245,6 +251,7 @@ WorkspaceEditApplier::ApplyResult WorkspaceEditApplier::apply(const LspWorkspace
         saveFile.write(dc.updatedBytes) != dc.updatedBytes.size() || !saveFile.commit()) {
       result.errorMessage =
           QStringLiteral("Failed to write WorkspaceEdit changes to '%1'.").arg(dc.filePath);
+      glLogError("lsp", result.errorMessage, saveFile.errorString());
       for (const auto& [prevPath, prevBytes] : committedDiskBackups) {
         QSaveFile rollbackFile(prevPath);
         if (rollbackFile.open(QIODevice::WriteOnly)) {
@@ -335,9 +342,14 @@ WorkspaceEditApplier::ApplyResult WorkspaceEditApplier::applyWithRegisteredBuffe
                  }
                  editor::BufferEngine* matchedEngine = nullptr;
                  VersionProviderFn verFn;
+                 QStringList registeredKeys;
                  {
                    std::lock_guard<std::mutex> lock(registeredBuffersMutex());
                    const auto& list = registeredBuffersList();
+                   registeredKeys.reserve(list.size());
+                   for (const auto& entry : list) {
+                     if (entry.engine != nullptr) registeredKeys.append(entry.normalizedPath);
+                   }
                    for (int i = list.size() - 1; i >= 0; --i) {
                      if (list.at(i).engine == nullptr) continue;
                      if (list.at(i).normalizedPath == normPath ||
@@ -355,6 +367,10 @@ WorkspaceEditApplier::ApplyResult WorkspaceEditApplier::applyWithRegisteredBuffe
                        .documentVersion = verFn ? verFn() : defaultOpenDocumentVersion(normPath),
                    };
                  }
+                 glLogWarn("lsp",
+                           QStringLiteral("No registered open BufferEngine matched WorkspaceEdit target; falling back to disk"),
+                           QStringLiteral("requested=%1 registered=[%2]")
+                               .arg(normPath, registeredKeys.join(QStringLiteral(", "))));
                  return {nullptr, std::nullopt};
                });
 }

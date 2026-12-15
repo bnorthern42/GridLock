@@ -21,6 +21,7 @@
 #include "core/lsp/ClangdLspClient.hpp"
 #include "core/lsp/FortlsLspClient.hpp"
 #include "core/lsp/WorkspaceEditApplier.hpp"
+#include "core/plugins/PluginHostBridge.hpp"
 #include "ui/editor/EditorController.hpp"
 #include "ui/editor/EditorGutter.hpp"
 #include "ui/editor/EditorViewport.hpp"
@@ -699,7 +700,9 @@ void TestLspCodeActions::testDiagnosticHoverCardRefactorButtonEndToEnd() {
     f.write(src.toUtf8());
   }
 
+  plugins::PluginHostBridge bridge;
   gridlock::ui::SourceCodeView view;
+  view.setPluginHostBridge(&bridge);
   view.resize(760, 320);
   view.setCurrentFile(cppPath);
   view.setSourceCode(src);
@@ -723,11 +726,16 @@ void TestLspCodeActions::testDiagnosticHoverCardRefactorButtonEndToEnd() {
   QCoreApplication::processEvents();
   QVERIFY(!card->isVisible());
 
-  // Verify `textDocument/codeAction` was dispatched with `context.only = ["refactor", ...]` and overlapping diagnostic.
-  const QVector<QJsonObject> codeActionOutbound = clangd.takeCapturedOutboundMessagesForTest();
+  // Verify `textDocument/codeAction` was dispatched (after any pending document sync flush) with
+  // `context.only = ["refactor", ...]` and the overlapping diagnostic.
+  const QVector<QJsonObject> allOutbound = clangd.takeCapturedOutboundMessagesForTest();
+  QVector<QJsonObject> codeActionOutbound;
+  for (const QJsonObject& msg : allOutbound) {
+    if (msg.value(QStringLiteral("method")).toString() == QStringLiteral("textDocument/codeAction")) {
+      codeActionOutbound.push_back(msg);
+    }
+  }
   QCOMPARE(codeActionOutbound.size(), 1);
-  QCOMPARE(codeActionOutbound.first().value(QStringLiteral("method")).toString(),
-           QStringLiteral("textDocument/codeAction"));
   const int caReqId = codeActionOutbound.first().value(QStringLiteral("id")).toInt(-1);
   QVERIFY(caReqId > 0);
   const QJsonObject caContext = codeActionOutbound.first()
@@ -806,10 +814,8 @@ void TestLspCodeActions::testBidirectionalApplyTweakDocumentChangesAndSymlinkUri
        QJsonObject{{QStringLiteral("file:///tmp/fallback.cpp"),
                     QJsonArray{QJsonObject{
                         {QStringLiteral("range"),
-                         QJsonObject{{QStringLiteral("start"), QJsonObject{{QStringLiteral("line"), 0},
-                                                                           {QStringLiteral("character"), 0}}},
-                                     {QStringLiteral("end"), QJsonObject{{QStringLiteral("line"), 0},
-                                                                         {QStringLiteral("character"), 4}}}}},
+                         QJsonObject{{QStringLiteral("start"), QJsonObject{{QStringLiteral("line"), 0}, {QStringLiteral("character"), 0}}},
+                                     {QStringLiteral("end"), QJsonObject{{QStringLiteral("line"), 0}, {QStringLiteral("character"), 4}}}}},
                         {QStringLiteral("newText"), QStringLiteral("int")},
                     }}}}},
   };
@@ -836,7 +842,9 @@ void TestLspCodeActions::testBidirectionalApplyTweakDocumentChangesAndSymlinkUri
     ~CaptureGuard() { c->setOutboundCaptureEnabledForTest(false); }
   } guard{&clangd};
 
+  plugins::PluginHostBridge bridge;
   gridlock::ui::SourceCodeView view;
+  view.setPluginHostBridge(&bridge);
   view.resize(760, 320);
   view.setCurrentFile(linkPath);
   view.setSourceCode(initialSrc);
@@ -871,34 +879,26 @@ void TestLspCodeActions::testBidirectionalApplyTweakDocumentChangesAndSymlinkUri
   //    using a percent-encoded `file://` URI BEFORE replying to `workspace/executeCommand`.
   const QString encodedUri = QUrl::fromLocalFile(realPath).toString(QUrl::FullyEncoded);
   QVERIFY(encodedUri.contains(QStringLiteral("%20")));
+  const QJsonObject editPayload{
+      {QStringLiteral("documentChanges"),
+       QJsonArray{QJsonObject{
+           {QStringLiteral("textDocument"),
+            QJsonObject{{QStringLiteral("uri"), encodedUri}, {QStringLiteral("version"), QJsonValue::Null}}},
+           {QStringLiteral("edits"),
+            QJsonArray{QJsonObject{
+                {QStringLiteral("range"),
+                 QJsonObject{{QStringLiteral("start"), QJsonObject{{QStringLiteral("line"), 1}, {QStringLiteral("character"), 2}}},
+                             {QStringLiteral("end"), QJsonObject{{QStringLiteral("line"), 1}, {QStringLiteral("character"), 6}}}}},
+                {QStringLiteral("newText"), QStringLiteral("int")},
+            }}},
+       }}},
+  };
   const QJsonObject serverApplyEdit{
       {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
       {QStringLiteral("id"), 777},
       {QStringLiteral("method"), QStringLiteral("workspace/applyEdit")},
-      {QStringLiteral("params"),
-       QJsonObject{
-           {QStringLiteral("label"), QStringLiteral("Expand auto type")},
-           {QStringLiteral("edit"),
-            QJsonObject{
-                {QStringLiteral("documentChanges"),
-                 QJsonArray{QJsonObject{
-                     {QStringLiteral("textDocument"),
-                      QJsonObject{{QStringLiteral("uri"), encodedUri},
-                                  {QStringLiteral("version"), QJsonValue::Null}}},
-                     {QStringLiteral("edits"),
-                      QJsonArray{QJsonObject{
-                          {QStringLiteral("range"),
-                           QJsonObject{
-                               {QStringLiteral("start"), QJsonObject{{QStringLiteral("line"), 1},
-                                                                     {QStringLiteral("character"), 2}}},
-                               {QStringLiteral("end"), QJsonObject{{QStringLiteral("line"), 1},
-                                                                   {QStringLiteral("character"), 6}}},
-                           }},
-                          {QStringLiteral("newText"), QStringLiteral("int")},
-                      }}},
-                 }}},
-            }},
-       }},
+      {QStringLiteral("params"), QJsonObject{{QStringLiteral("label"), QStringLiteral("Expand auto type")},
+                                             {QStringLiteral("edit"), editPayload}}},
   };
   QTimer::singleShot(0, [&clangd, serverApplyEdit]() {
     clangd.processRawOutput(ClangdLspClient::encodeLspMessage(serverApplyEdit));

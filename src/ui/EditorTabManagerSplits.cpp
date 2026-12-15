@@ -764,7 +764,12 @@ void EditorTabManager::scheduleRecoverySnapshot(SourceCodeView* view) {
             core::utils::BufferRecoveryJournal journal;
             (void)journal.recordSnapshot(entry);
         });
-        connect(view, &QObject::destroyed, this, [this, view]() { m_recoveryTimers.remove(view); });
+        const std::shared_ptr<bool> alive = m_alive;
+        connect(view, &QObject::destroyed, this, [this, alive, view]() {
+            if (alive && *alive) {
+                m_recoveryTimers.remove(view);
+            }
+        });
         timerRef = timer;
     }
     timerRef->start(800);

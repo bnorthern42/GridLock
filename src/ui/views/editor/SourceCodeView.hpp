@@ -514,6 +514,8 @@ public:
     bool applyCodeAction(const core::LspCodeActionItem& action);
     /// @brief Returns true if 1-based `lineOneBased` currently displays a quick-fix lightbulb in the gutter.
     [[nodiscard]] bool hasCodeActionLightbulbAtLine(int lineOneBased, bool* isPreferredOut = nullptr) const;
+    /// @brief Returns the global screen rectangle of the gutter lightbulb icon on 1-based `lineOneBased` (or null rect if absent).
+    [[nodiscard]] QRect codeActionLightbulbGlobalRect(int lineOneBased) const;
     /// @brief Applies an accepted LSP completion item (prefix replacement + `additionalTextEdits`) in one atomic undo group.
     void acceptCompletionItem(const core::ClangdLspClient::LspCompletionItem& item);
     /// @brief Returns the active `LspCompletionPopup` instance (or `nullptr` before first invocation).
@@ -764,6 +766,8 @@ private:
     void updateSignaturePopupForCursorMove();
     void positionAndShowSignaturePopup(const core::LspSignatureHelp& help);
     void refreshCodeActionLightbulbsFromDiagnostics();
+    void flushPendingLspSync();
+    [[nodiscard]] QPoint anchorGlobalRightOfGutter(int lineOneBased, const QPoint& rawGlobalPos) const;
     void applyLspInlayHintsRange(const core::LspRange& range, const QVector<core::LspInlayHint>& hints);
     void syncDebuggerInlaySuppression();
     bool isInLightbulbLane(int gutterX) const;

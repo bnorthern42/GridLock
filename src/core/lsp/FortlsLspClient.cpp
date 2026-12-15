@@ -4,6 +4,7 @@
  */
 
 #include "FortlsLspClient.hpp"
+#include "../utils/ErrorLog.hpp"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -346,7 +347,7 @@ QVector<FortlsLspClient::LspCompletionItem> FortlsLspClient::buildLocalFortranCo
   };
   for (const auto& sym : extractLocalFortranSymbols(sourceText)) {
     if (matchesPrefix(sym.name)) {
-      out.append(LspCompletionItem{sym.name, sym.name, sym.kind, sym.detail});
+      out.append(LspCompletionItem{sym.name, sym.name, sym.kind, sym.detail, {}, std::nullopt});
     }
   }
   static const QStringList kKeywords = {
@@ -358,7 +359,7 @@ QVector<FortlsLspClient::LspCompletionItem> FortlsLspClient::buildLocalFortranCo
       QStringLiteral("use"),         QStringLiteral("real(8)"),    QStringLiteral("integer(4)")};
   for (const QString& kw : kKeywords) {
     if (matchesPrefix(kw)) {
-      out.append(LspCompletionItem{kw, kw, QStringLiteral("Keyword"), QStringLiteral("Fortran")});
+      out.append(LspCompletionItem{kw, kw, QStringLiteral("Keyword"), QStringLiteral("Fortran"), {}, std::nullopt});
     }
   }
   return out;
@@ -484,6 +485,9 @@ void FortlsLspClient::flushPendingOutboundFrames() {
 void FortlsLspClient::syncDocument(const QString& filePath, const QString& sourceText) {
   if (!isFortranFile(filePath)) return;
   const QString clean = QDir::cleanPath(QFileInfo(filePath).absoluteFilePath());
+  const bool wasAlreadySynced = m_openDocumentVersions.contains(clean) &&
+                                m_openDocumentTexts.contains(clean) &&
+                                m_openDocumentTexts.value(clean) == sourceText;
   m_openDocumentTexts.insert(clean, sourceText);
   if (!ensureServerInitialized(QFileInfo(clean).absolutePath())) return;
 
@@ -501,6 +505,7 @@ void FortlsLspClient::syncDocument(const QString& filePath, const QString& sourc
                                   {QStringLiteral("text"), sourceText}}}}},
     });
   } else {
+    if (wasAlreadySynced) return;
     const int ver = m_openDocumentVersions.value(clean, 1) + 1;
     m_openDocumentVersions.insert(clean, ver);
     sendJsonRpcMessage(QJsonObject{
@@ -760,6 +765,9 @@ void FortlsLspClient::handleIncomingMessage(const QJsonObject& msg) {
     QVector<LspCodeActionItem> actions;
     if (!msg.contains(QStringLiteral("error"))) {
       actions = lsp_code_action::parseCodeActionsResult(msg.value(QStringLiteral("result")));
+    } else {
+      glLogError("lsp", QStringLiteral("Fortls textDocument/codeAction error"),
+                 QStringLiteral("id=%1 file=%2").arg(id).arg(pending.filePath));
     }
     if (!pending.onlyKinds.isEmpty()) {
       actions.erase(std::remove_if(actions.begin(), actions.end(), [&](const LspCodeActionItem& it) {
@@ -779,6 +787,10 @@ void FortlsLspClient::handleIncomingMessage(const QJsonObject& msg) {
 
   if (m_pendingCodeResolves.contains(id)) {
     const LspCodeActionItem baseItem = m_pendingCodeResolves.take(id);
+    if (msg.contains(QStringLiteral("error"))) {
+      glLogError("lsp", QStringLiteral("Fortls codeAction/resolve error"),
+                 QStringLiteral("id=%1 title='%2'").arg(id).arg(baseItem.title));
+    }
     const LspCodeActionItem resolved =
         msg.contains(QStringLiteral("error"))
             ? baseItem
@@ -825,14 +837,24 @@ QJsonObject FortlsLspClient::waitForResponse(int requestId, std::chrono::millise
   const qint64 limitMs = (std::max)(qint64{1}, static_cast<qint64>(timeout.count()));
   while (timer.elapsed() < limitMs) {
     if (m_completedResponses.contains(requestId)) {
-      return m_completedResponses.take(requestId);
+      const QJsonObject finalResp = m_completedResponses.take(requestId);
+  if (finalResp.isEmpty()) {
+    glLogWarn("lsp", QStringLiteral("Fortls waitForResponse timed out"),
+              QStringLiteral("requestId=%1 timeoutMs=%2").arg(requestId).arg(limitMs));
+  }
+  return finalResp;
     }
     if (!m_process || m_process->state() != QProcess::Running) break;
     if (m_process->waitForReadyRead(25)) {
       onProcessReadyRead();
     }
   }
-  return m_completedResponses.take(requestId);
+  const QJsonObject finalResp = m_completedResponses.take(requestId);
+  if (finalResp.isEmpty()) {
+    glLogWarn("lsp", QStringLiteral("Fortls waitForResponse timed out"),
+              QStringLiteral("requestId=%1 timeoutMs=%2").arg(requestId).arg(limitMs));
+  }
+  return finalResp;
 }
 
 }  // namespace gridlock::core

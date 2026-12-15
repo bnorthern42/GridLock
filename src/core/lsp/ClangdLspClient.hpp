@@ -17,6 +17,7 @@
 #include <QObject>
 #include <QPoint>
 #include <QProcess>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QTimer>
@@ -788,6 +789,17 @@ private:
      */
     QJsonObject readResponseForId(int requestId, std::chrono::milliseconds timeout);
 
+    /**
+     * @brief Loads and caches canonical translation-unit paths from the active `compile_commands.json`.
+     */
+    void ensureCompileDbSourceIndexLoaded();
+
+    /**
+     * @brief Supplies fallback MPI/OpenMP flags via `workspace/didChangeConfiguration` when an open
+     *        translation unit is absent from `compile_commands.json` so clangd avoids false missing-header errors.
+     */
+    void maybeApplyFallbackCompileDbOverride(const QString& normPath, const QString& sourceText);
+
     QProcess* m_process = nullptr;                        ///< Persistent clangd stdio child process.
     JsonRpcFramer m_framer;                               ///< Bounded accumulator for incoming Content-Length frames.
     QVector<QByteArray> m_pendingOutboundFrames;          ///< Outbound LSP frames queued while clangd is starting.
@@ -804,6 +816,9 @@ private:
     QString m_configuredCompileCommandsDir;               ///< Explicitly configured `--compile-commands-dir` override.
     QString m_activeRootDir;                              ///< Active workspace root passed to `initialize`.
     QString m_activeCompileCommandsDir;                   ///< Active `--compile-commands-dir` directory (empty if none).
+    QString m_cachedCompileDbJsonPath;                    ///< Path to parsed `compile_commands.json` for `m_cachedCompileDbSources`.
+    QSet<QString> m_cachedCompileDbSources;               ///< Canonical paths listed in active `compile_commands.json`.
+    QSet<QString> m_sentCompileDbOverrides;               ///< Files sent `compilationDatabaseChanges` in current session.
     QHash<int, PendingCompletion> m_pendingCompletions;    ///< In-flight async completion requests keyed by JSON-RPC `id`.
     QHash<int, PendingHover> m_pendingHovers;              ///< In-flight async hover requests keyed by JSON-RPC `id`.
     QHash<int, PendingCodeAction> m_pendingCodeActions;    ///< In-flight async codeAction requests keyed by JSON-RPC `id`.

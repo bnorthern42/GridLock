@@ -8,10 +8,15 @@
 #include "QtAwesome.h"
 
 #include "../../../core/managers/ThemeManager.hpp"
+#include "../../../core/utils/ErrorLog.hpp"
 
+#include <QFontMetrics>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPaintEvent>
+#include <QPainter>
+#include <QPainterPath>
 #include <QScreen>
 #include <QStringList>
 #include <QTimer>
@@ -22,14 +27,26 @@
 
 namespace gridlock::ui {
 
+namespace {
+constexpr int kHoverShadowMarginPx = 4;
+constexpr qreal kHoverCornerRadiusPx = 8.0;
+}  // namespace
+
 LspDiagnosticHoverCard::LspDiagnosticHoverCard(QWidget* parent) : QFrame(parent) {
   setObjectName(QStringLiteral("lspDiagnosticHoverCard"));
-  setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
+  setFrameShape(QFrame::NoFrame);
+  setWindowFlags(Qt::ToolTip | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
   setAttribute(Qt::WA_ShowWithoutActivating, true);
+  setAttribute(Qt::WA_TranslucentBackground, true);
+  setAutoFillBackground(false);
   setFocusPolicy(Qt::NoFocus);
 
+  const QFontMetrics fm(core::ThemeManager::uiFont());
+  const int padH = kHoverShadowMarginPx + (std::max)(8, fm.height() / 2);
+  const int padV = kHoverShadowMarginPx + (std::max)(6, fm.height() / 3);
+
   auto* root = new QVBoxLayout(this);
-  root->setContentsMargins(10, 8, 10, 8);
+  root->setContentsMargins(padH, padV, padH, padV);
   root->setSpacing(6);
 
   auto* headerRow = new QHBoxLayout();
@@ -91,18 +108,18 @@ void LspDiagnosticHoverCard::reloadStyle() {
                                      : QColor(pal.accentHex).lighter(175);
 
   setStyleSheet(QStringLiteral(
-      "#lspDiagnosticHoverCard { background: %1; border: 1px solid %2; border-radius: 6px; }\n"
-      "#diagHoverSeverityLabel { color: %3; font-weight: 700; font-size: 8.5pt; }\n"
-      "#diagHoverMessageLabel { color: %4; font-size: 9.5pt; background: transparent; }\n"
+      "#lspDiagnosticHoverCard { background: transparent; border: none; }\n"
+      "#diagHoverSeverityLabel { color: %1; font-weight: 700; font-size: 8.5pt; background: transparent; }\n"
+      "#diagHoverMessageLabel { color: %2; font-size: 9.5pt; background: transparent; }\n"
       "QToolButton#diagHoverQuickFixBtn, QToolButton#diagHoverRefactorBtn {"
-      "  background: %5; color: %4; border: 1px solid %6; border-radius: 4px;"
+      "  background: %3; color: %2; border: 1px solid %4; border-radius: 5px;"
       "  padding: 3px 8px; font-size: 9pt; font-weight: 600;"
       "}\n"
       "QToolButton#diagHoverQuickFixBtn:hover, QToolButton#diagHoverRefactorBtn:hover {"
-      "  background: %7; border-color: %8;"
+      "  background: %5; border-color: %6;"
       "}\n")
-                    .arg(pal.surfaceHex, sevColor, sevColor, pal.textHex, pal.headerHex,
-                         pal.borderHex, btnHover.name(), pal.accentHex));
+                    .arg(sevColor, pal.textHex, pal.headerHex, pal.borderHex,
+                         btnHover.name(), pal.accentHex));
 
   if (m_quickFixButton) {
     m_quickFixButton->setIcon(
@@ -112,6 +129,37 @@ void LspDiagnosticHoverCard::reloadStyle() {
     m_refactorButton->setIcon(
         core::ThemeManager::faIcon(fa::fa_solid, fa::fa_screwdriver_wrench, QColor(pal.accentHex)));
   }
+  update();
+}
+
+void LspDiagnosticHoverCard::paintEvent(QPaintEvent* /*event*/) {
+  const auto pal = core::ThemeManager::activePalette();
+  const QColor borderCol((m_primarySeverity == 1)   ? pal.errorHex
+                         : (m_primarySeverity == 2) ? pal.warningHex
+                                                    : pal.borderHex);
+  QPainter painter(this);
+  painter.setRenderHint(QPainter::Antialiasing, true);
+
+  const QRectF cardRect(kHoverShadowMarginPx, kHoverShadowMarginPx,
+                        (std::max)(1, width() - 2 * kHoverShadowMarginPx),
+                        (std::max)(1, height() - 2 * kHoverShadowMarginPx));
+
+  for (int layer = 2; layer >= 1; --layer) {
+    QColor shadowCol = pal.isDark ? QColor(0, 0, 0, layer == 2 ? 42 : 76)
+                                  : QColor(15, 23, 42, layer == 2 ? 20 : 38);
+    QPainterPath sp;
+    sp.addRoundedRect(cardRect.adjusted(-layer + 1, -layer + 2, layer - 1, layer),
+                      kHoverCornerRadiusPx + 1.0, kHoverCornerRadiusPx + 1.0);
+    painter.fillPath(sp, shadowCol);
+  }
+
+  QPainterPath cardPath;
+  cardPath.addRoundedRect(cardRect.adjusted(0.5, 0.5, -0.5, -0.5),
+                          kHoverCornerRadiusPx, kHoverCornerRadiusPx);
+  painter.fillPath(cardPath, QColor(pal.surfaceHex));
+  painter.setPen(QPen(borderCol, 1.0));
+  painter.setBrush(Qt::NoBrush);
+  painter.drawPath(cardPath);
 }
 
 void LspDiagnosticHoverCard::showForDiagnostics(const QString& filePath,
@@ -120,6 +168,7 @@ void LspDiagnosticHoverCard::showForDiagnostics(const QString& filePath,
                                                 const QVector<core::LspDiagnostic>& diagnostics,
                                                 const QPoint& globalAnchor) {
   if (diagnostics.isEmpty()) {
+    glLogWarn("ui", QStringLiteral("showForDiagnostics skipped: empty diagnostics list"), filePath);
     hide();
     return;
   }
@@ -150,7 +199,7 @@ void LspDiagnosticHoverCard::showForDiagnostics(const QString& filePath,
   reloadStyle();
   adjustSize();
 
-  QPoint pos = globalAnchor + QPoint(8, 12);
+  QPoint pos = globalAnchor + QPoint(8 - kHoverShadowMarginPx, 12 - kHoverShadowMarginPx);
   if (QScreen* screen = QGuiApplication::screenAt(globalAnchor)) {
     const QRect avail = screen->availableGeometry();
     if (pos.x() + width() > avail.right() - 6) {
@@ -166,6 +215,10 @@ void LspDiagnosticHoverCard::showForDiagnostics(const QString& filePath,
 }
 
 void LspDiagnosticHoverCard::onQuickFixClicked() {
+  if (m_diagnostics.isEmpty()) {
+    glLogWarn("ui", QStringLiteral("Hover card QuickFix clicked with empty diagnostics"));
+    return;
+  }
   const QString capturedFile = m_filePath;
   const int capturedLine = m_lineOneBased;
   const core::LspRange capturedRange = m_targetRange;
@@ -178,6 +231,9 @@ void LspDiagnosticHoverCard::onQuickFixClicked() {
 }
 
 void LspDiagnosticHoverCard::onRefactorClicked() {
+  if (m_filePath.isEmpty()) {
+    glLogWarn("ui", QStringLiteral("Hover card Refactor clicked with empty filePath"));
+  }
   const QString capturedFile = m_filePath;
   const int capturedLine = m_lineOneBased;
   const core::LspRange capturedRange = m_targetRange;

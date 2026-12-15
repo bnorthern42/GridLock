@@ -5,10 +5,12 @@
 
 #include "ClangdLspClient.hpp"
 #include "ClangdLspTextHelpers.hpp"
+#include "../utils/ErrorLog.hpp"
 
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QTimer>
 
@@ -124,8 +126,8 @@ quint64 ClangdLspClient::requestCodeActionsAsync(const QString& filePath,
                                          .range = range,
                                          .globalPos = globalPos,
                                      });
-  const QJsonArray rawDiags =
-      diagnostics.isEmpty() ? m_latestRawDiagnostics.value(cleanPath) : QJsonArray{};
+  const QJsonArray cachedRaw = m_latestRawDiagnostics.value(cleanPath);
+  const QJsonArray rawDiags = !cachedRaw.isEmpty() ? cachedRaw : QJsonArray{};
   sendJsonRpc(lsp_code_action::buildCodeActionRequestJson(
       reqId, cleanPath, range, effectiveDiags, onlyKinds, rawDiags));
   return seq;
@@ -145,10 +147,18 @@ LspCodeActionItem ClangdLspClient::resolveCodeAction(const LspCodeActionItem& it
 
 int ClangdLspClient::resolveCodeActionAsync(const LspCodeActionItem& item) {
   if (!item.needsResolve || item.hasEdit || (!isRunning() && !m_captureOutboundForTest)) {
+    glLogWarn("lsp", QStringLiteral("resolveCodeActionAsync aborted early"),
+              QStringLiteral("title='%1' needsResolve=%2 hasEdit=%3 running=%4")
+                  .arg(item.title)
+                  .arg(item.needsResolve)
+                  .arg(item.hasEdit)
+                  .arg(isRunning()));
     return 0;
   }
   const int reqId = m_nextRequestId++;
   m_pendingCodeResolves.insert(reqId, item);
+  glLogWarn("lsp", QStringLiteral("Sending codeAction/resolve"),
+            QStringLiteral("id=%1 title='%2' kind='%3'").arg(reqId).arg(item.title, item.kind));
   sendJsonRpc(lsp_code_action::buildCodeActionResolveRequestJson(reqId, item));
   return reqId;
 }
@@ -156,10 +166,17 @@ int ClangdLspClient::resolveCodeActionAsync(const LspCodeActionItem& item) {
 int ClangdLspClient::executeCommandAsync(const QString& command, const QJsonArray& arguments) {
   const QString cleanCmd = command.trimmed();
   if (cleanCmd.isEmpty() || (!isRunning() && !m_captureOutboundForTest)) {
+    glLogError("lsp", QStringLiteral("executeCommandAsync aborted early"),
+               QStringLiteral("cmd='%1' running=%2").arg(cleanCmd).arg(isRunning()));
     return 0;
   }
   const int reqId = m_nextRequestId++;
   m_pendingExecuteCommands.insert(reqId, cleanCmd);
+  glLogWarn("lsp", QStringLiteral("Sending workspace/executeCommand"),
+            QStringLiteral("id=%1 cmd='%2' args=%3")
+                .arg(reqId)
+                .arg(cleanCmd,
+                     QString::fromUtf8(QJsonDocument(arguments).toJson(QJsonDocument::Compact))));
   sendJsonRpc(lsp_code_action::buildExecuteCommandRequestJson(reqId, cleanCmd, arguments));
   return reqId;
 }
@@ -181,7 +198,19 @@ bool ClangdLspClient::handleWorkspaceServerRequest(const QString& rpcMethod,
   QString label;
   const LspWorkspaceEdit wsEdit = lsp_code_action::parseWorkspaceApplyEditParams(
       obj.value(QStringLiteral("params")).toObject(), &label);
+  QStringList targetSummary;
+  for (const auto& doc : wsEdit.documentEdits) {
+    targetSummary.append(QStringLiteral("%1(%2 edits)").arg(doc.filePath).arg(doc.edits.size()));
+  }
   const auto res = WorkspaceEditApplier::applyWithRegisteredBuffers(wsEdit);
+  glLogWarn("lsp",
+            QStringLiteral("Handled server workspace/applyEdit"),
+            QStringLiteral("label='%1' targets=[%2] ok=%3 modBuf=[%4] modDisk=[%5] err='%6'")
+                .arg(label, targetSummary.join(QStringLiteral(", ")))
+                .arg(res.success)
+                .arg(res.modifiedFiles.join(QStringLiteral(", ")),
+                     res.modifiedDiskFiles.join(QStringLiteral(", ")),
+                     res.errorMessage));
   if (obj.contains(QStringLiteral("id"))) {
     sendJsonRpc(lsp_code_action::buildApplyEditResponseJson(
         obj.value(QStringLiteral("id")), res.success, res.errorMessage));
@@ -198,6 +227,10 @@ bool ClangdLspClient::handleExecuteCommandResponse(int id, const QJsonObject& ob
   const QString errMsg =
       ok ? QString()
          : obj.value(QStringLiteral("error")).toObject().value(QStringLiteral("message")).toString();
+  if (!ok) {
+    glLogError("lsp", QStringLiteral("workspace/executeCommand returned JSON-RPC error"),
+               QStringLiteral("id=%1 cmd='%2' err='%3'").arg(id).arg(cmd, errMsg));
+  }
   emit commandExecuted(id, cmd, ok, errMsg);
   return true;
 }

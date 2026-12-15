@@ -16,6 +16,7 @@
 #include <string>
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
 #include <QSaveFile>
@@ -432,20 +433,33 @@ void ConfigManager::setDataDocHighlightingEnabled(bool enabled) {
 
 /** @brief Returns whether CLion-style inline variable ghost values are shown when paused (default: true). */
 bool ConfigManager::inlineVariableValuesEnabled() const {
+  ensureDebuggerIniCacheFresh();
+  if (m_cachedInlineVarValues >= 0) return m_cachedInlineVarValues != 0;
+  bool val = true;
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
-  if (s.contains(QStringLiteral("editor/inline_variable_values"))) return s.value(QStringLiteral("editor/inline_variable_values"), true).toBool();
-  if (auto* ed = m_tomlState->config["editor"].as_table()) if (auto v = ed->get("inline_variable_values"); v && v->is_boolean()) return v->as_boolean()->get();
-  return true;
+  if (s.contains(QStringLiteral("editor/inline_variable_values"))) {
+    val = s.value(QStringLiteral("editor/inline_variable_values"), true).toBool();
+  } else if (auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (auto v = ed->get("inline_variable_values"); v && v->is_boolean()) val = v->as_boolean()->get();
+  }
+  m_cachedInlineVarValues = val ? 1 : 0;
+  return val;
 }
 
 bool ConfigManager::inlayHintsEnabled() const {
+  ensureDebuggerIniCacheFresh();
+  if (m_cachedInlayHints >= 0) return m_cachedInlayHints != 0;
+  bool val = true;
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
-  if (s.contains(QStringLiteral("editor.inlay_hints"))) return s.value(QStringLiteral("editor.inlay_hints"), true).toBool();
-  if (s.contains(QStringLiteral("editor/inlay_hints"))) return s.value(QStringLiteral("editor/inlay_hints"), true).toBool();
-  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
-    if (const auto* v = ed->get("inlay_hints"); v && v->is_boolean()) return v->as_boolean()->get();
+  if (s.contains(QStringLiteral("editor.inlay_hints"))) {
+    val = s.value(QStringLiteral("editor.inlay_hints"), true).toBool();
+  } else if (s.contains(QStringLiteral("editor/inlay_hints"))) {
+    val = s.value(QStringLiteral("editor/inlay_hints"), true).toBool();
+  } else if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (const auto* v = ed->get("inlay_hints"); v && v->is_boolean()) val = v->as_boolean()->get();
   }
-  return true;
+  m_cachedInlayHints = val ? 1 : 0;
+  return val;
 }
 
 void ConfigManager::setInlayHintsEnabled(bool enabled) {
@@ -458,6 +472,8 @@ void ConfigManager::setInlayHintsEnabled(bool enabled) {
   s.setValue(QStringLiteral("editor.inlay_hints"), enabled);
   s.setValue(QStringLiteral("editor/inlay_hints"), enabled);
   s.sync();
+  m_cachedDebuggerIniMtimeMs = -2;
+  m_cachedInlayHints = enabled ? 1 : 0;
   const auto snap = m_inlayHintsListeners;
   for (const auto& [ctx, cb] : snap) {
     if (ctx && cb) cb(enabled);
@@ -498,19 +514,21 @@ void ConfigManager::registerInlayHintsListener(QObject* context, std::function<v
 }
 
 bool ConfigManager::semanticHighlightingEnabled() const {
+  ensureDebuggerIniCacheFresh();
+  if (m_cachedSemanticHl >= 0) return m_cachedSemanticHl != 0;
+  bool val = true;
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   if (s.contains(QStringLiteral("editor.semantic_highlighting"))) {
-    return s.value(QStringLiteral("editor.semantic_highlighting"), true).toBool();
-  }
-  if (s.contains(QStringLiteral("editor/semantic_highlighting"))) {
-    return s.value(QStringLiteral("editor/semantic_highlighting"), true).toBool();
-  }
-  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    val = s.value(QStringLiteral("editor.semantic_highlighting"), true).toBool();
+  } else if (s.contains(QStringLiteral("editor/semantic_highlighting"))) {
+    val = s.value(QStringLiteral("editor/semantic_highlighting"), true).toBool();
+  } else if (const auto* ed = m_tomlState->config["editor"].as_table()) {
     if (const auto* v = ed->get("semantic_highlighting"); v && v->is_boolean()) {
-      return v->as_boolean()->get();
+      val = v->as_boolean()->get();
     }
   }
-  return true;
+  m_cachedSemanticHl = val ? 1 : 0;
+  return val;
 }
 
 void ConfigManager::setSemanticHighlightingEnabled(bool enabled) {
@@ -523,6 +541,8 @@ void ConfigManager::setSemanticHighlightingEnabled(bool enabled) {
   s.setValue(QStringLiteral("editor.semantic_highlighting"), enabled);
   s.setValue(QStringLiteral("editor/semantic_highlighting"), enabled);
   s.sync();
+  m_cachedDebuggerIniMtimeMs = -2;
+  m_cachedSemanticHl = enabled ? 1 : 0;
   const auto snap = m_semanticHighlightingListeners;
   for (const auto& [ctx, cb] : snap) {
     if (ctx && cb) cb(enabled);
@@ -583,7 +603,27 @@ void ConfigManager::setVimModeEnabled(bool enabled) {
   }
 }
 
+void ConfigManager::ensureDebuggerIniCacheFresh() const {
+  const QString iniPath = debuggerSettingsPath();
+  const QFileInfo fi(iniPath);
+  const qint64 mtime = fi.exists() ? fi.lastModified().toMSecsSinceEpoch() : -1;
+  const qint64 size = fi.exists() ? fi.size() : -1;
+  if (m_cachedDebuggerIniPath != iniPath || m_cachedDebuggerIniMtimeMs != mtime ||
+      m_cachedDebuggerIniSize != size) {
+    m_cachedDebuggerIniPath = iniPath;
+    m_cachedDebuggerIniMtimeMs = mtime;
+    m_cachedDebuggerIniSize = size;
+    m_cachedGutterMinPx = -1;
+    m_cachedGutterMaxPx = -1;
+    m_cachedInlineVarValues = -1;
+    m_cachedInlayHints = -1;
+    m_cachedSemanticHl = -1;
+  }
+}
+
 int ConfigManager::gutterMinWidthPx() const {
+  ensureDebuggerIniCacheFresh();
+  if (m_cachedGutterMinPx >= 0) return m_cachedGutterMinPx;
   int raw = 28;
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   if (s.contains(QStringLiteral("editing/gutter_min_width_px"))) {
@@ -593,10 +633,13 @@ int ConfigManager::gutterMinWidthPx() const {
       raw = static_cast<int>(v->as_integer()->get());
     }
   }
-  return std::clamp(raw, 20, 64);
+  m_cachedGutterMinPx = std::clamp(raw, 20, 64);
+  return m_cachedGutterMinPx;
 }
 
 int ConfigManager::gutterMaxWidthPx() const {
+  ensureDebuggerIniCacheFresh();
+  if (m_cachedGutterMaxPx >= 0) return m_cachedGutterMaxPx;
   const int minW = gutterMinWidthPx();
   int raw = 72;
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
@@ -607,7 +650,8 @@ int ConfigManager::gutterMaxWidthPx() const {
       raw = static_cast<int>(v->as_integer()->get());
     }
   }
-  return std::clamp(raw, minW, 160);
+  m_cachedGutterMaxPx = std::clamp(raw, minW, 160);
+  return m_cachedGutterMaxPx;
 }
 
 void ConfigManager::setGutterWidthBoundsPx(int minWidthPx, int maxWidthPx) {
@@ -625,6 +669,9 @@ void ConfigManager::setGutterWidthBoundsPx(int minWidthPx, int maxWidthPx) {
   s.setValue(QStringLiteral("editing/gutter_min_width_px"), clampedMin);
   s.setValue(QStringLiteral("editing/gutter_max_width_px"), clampedMax);
   s.sync();
+  m_cachedDebuggerIniMtimeMs = -2;
+  m_cachedGutterMinPx = clampedMin;
+  m_cachedGutterMaxPx = clampedMax;
 }
 
 /** @brief Sets and persists whether inline variable ghost values are shown and broadcasts live update. */
@@ -632,6 +679,8 @@ void ConfigManager::setInlineVariableValuesEnabled(bool enabled) {
   toml::table edTbl; if (auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
   edTbl.insert_or_assign("inline_variable_values", enabled); m_tomlState->config.insert_or_assign("editor", edTbl); saveGlobalConfig();
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat); s.setValue(QStringLiteral("editor/inline_variable_values"), enabled); s.sync();
+  m_cachedDebuggerIniMtimeMs = -2;
+  m_cachedInlineVarValues = enabled ? 1 : 0;
   if (auto* app = QCoreApplication::instance()) {
     app->setProperty("gridlock_inline_var_values", enabled);
     app->setProperty("gridlock_editor_highlight_rev", app->property("gridlock_editor_highlight_rev").toInt() + 1);

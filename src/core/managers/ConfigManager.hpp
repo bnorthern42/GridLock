@@ -579,7 +579,17 @@ class ConfigManager {
   ConfigManager(const ConfigManager&) = delete;
   ConfigManager& operator=(const ConfigManager&) = delete;
 
+  void ensureDebuggerIniCacheFresh() const;
+
   std::unique_ptr<ConfigTomlState> m_tomlState; ///< Opaque in-memory representation of global `config.toml`.
+  mutable QString m_cachedDebuggerIniPath;
+  mutable qint64 m_cachedDebuggerIniMtimeMs = -2;
+  mutable qint64 m_cachedDebuggerIniSize = -1;
+  mutable int m_cachedGutterMinPx = -1;
+  mutable int m_cachedGutterMaxPx = -1;
+  mutable int m_cachedInlineVarValues = -1;
+  mutable int m_cachedInlayHints = -1;
+  mutable int m_cachedSemanticHl = -1;
   QString m_workspacePath;    ///< Active project workspace root directory.
   QString m_globalConfigPath; ///< Absolute path to the active `config.toml` file.
   QString m_debuggerEngine = QStringLiteral("gdb"); ///< Active local debugger backend engine identifier.

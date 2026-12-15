@@ -5,6 +5,7 @@
  */
 
 #include "EditorGutter.hpp"
+#include "../../core/utils/ErrorLog.hpp"
 
 #include "QtAwesome.h"
 
@@ -577,11 +578,14 @@ void EditorGutter::mousePressEvent(QMouseEvent* event) {
       const int bulb_w = compute_lightbulb_lane_width();
       const int bulb_left = kBreakpointLaneWidthPx + compute_rank_lane_width();
       if (bulb_w > 0 && event->position().x() >= static_cast<qreal>(bulb_left) &&
-          event->position().x() < static_cast<qreal>(bulb_left + bulb_w) &&
-          has_code_action_bulb(line)) {
-        emit codeActionBulbClicked(line, event->globalPosition().toPoint());
-        event->accept();
-        return;
+          event->position().x() < static_cast<qreal>(bulb_left + bulb_w)) {
+        if (has_code_action_bulb(line)) {
+          emit codeActionBulbClicked(line, event->globalPosition().toPoint());
+          event->accept();
+          return;
+        }
+        glLogWarn("ui", QStringLiteral("EditorGutter lightbulb lane click found no bulb at line"),
+                  QStringLiteral("line=%1").arg(static_cast<qulonglong>(line) + 1));
       }
       if (event->position().x() <= static_cast<qreal>(kBreakpointLaneWidthPx + 2)) {
         (void)toggle_breakpoint(line);

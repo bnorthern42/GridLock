@@ -7,6 +7,7 @@
 #include "SourceCodeEditingHelpers.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
 #include "../../../core/lsp/FortlsLspClient.hpp"
+#include "../../../core/lsp/WorkspaceEditApplier.hpp"
 #include "../../../core/plugins/PluginHostBridge.hpp"
 #include "../../../core/utils/SafeFileLoader.hpp"
 #include "../../dialogs/debugger/ConditionalBreakpointDialog.hpp"
@@ -112,6 +113,8 @@ bool SourceCodeView::saveToFile(const QString& filePath) {
     if (!res.isOk()) return false;
     setProperty("hasInvalidUtf8", false);
     setModified(false);
+    core::WorkspaceEditApplier::registerOpenBuffer(m_currentFilePath.isEmpty() ? target : m_currentFilePath,
+                                                   &m_engine);
     refreshGitDiffGutter();
     if (m_pluginBridge) {
         (void)m_pluginBridge->autocmdDispatcher()->dispatchBufferEvent(

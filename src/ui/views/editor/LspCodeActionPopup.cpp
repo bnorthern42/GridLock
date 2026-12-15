@@ -8,17 +8,27 @@
 #include "QtAwesome.h"
 
 #include "../../../core/managers/ThemeManager.hpp"
+#include "../../../core/utils/ErrorLog.hpp"
 
 #include <QAbstractItemView>
+#include <QApplication>
 #include <QFont>
+#include <QFontMetrics>
 #include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QHideEvent>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QListWidget>
 #include <QListWidgetItem>
+#include <QMouseEvent>
+#include <QPaintEvent>
+#include <QPainter>
+#include <QPainterPath>
 #include <QScreen>
+#include <QShowEvent>
 #include <QTimer>
+#include <QWindow>
 #include <QToolButton>
 #include <QToolTip>
 #include <QVBoxLayout>
@@ -30,23 +40,35 @@ namespace gridlock::ui {
 namespace {
 constexpr int kActionIndexRole = Qt::UserRole;
 constexpr int kIsHeaderRole = Qt::UserRole + 1;
+constexpr int kShadowMarginPx = 4;
+constexpr qreal kCornerRadiusPx = 8.0;
 }  // namespace
 
 LspCodeActionPopup::LspCodeActionPopup(QWidget* parent) : QFrame(parent) {
   setObjectName(QStringLiteral("lspCodeActionPopup"));
-  setWindowFlags(Qt::Popup | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
-  setFocusPolicy(Qt::StrongFocus);
+  setFrameShape(QFrame::NoFrame);
+  setWindowFlags(Qt::ToolTip | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
+  setAttribute(Qt::WA_ShowWithoutActivating, true);
+  setAttribute(Qt::WA_TranslucentBackground, true);
+  setAutoFillBackground(false);
+  setFocusPolicy(Qt::NoFocus);
+
+  const QFontMetrics initFm(core::ThemeManager::uiFont());
+  const int padH = kShadowMarginPx + (std::max)(6, initFm.height() / 3);
+  const int padV = kShadowMarginPx + (std::max)(5, initFm.height() / 4);
 
   auto* layout = new QVBoxLayout(this);
-  layout->setContentsMargins(4, 4, 4, 4);
-  layout->setSpacing(3);
+  layout->setContentsMargins(padH, padV, padH, padV);
+  layout->setSpacing(4);
 
-  auto* filterRow = new QHBoxLayout();
-  filterRow->setContentsMargins(2, 1, 2, 1);
+  m_filterBar = new QWidget(this);
+  m_filterBar->setObjectName(QStringLiteral("lspCodeActionFilterBar"));
+  auto* filterRow = new QHBoxLayout(m_filterBar);
+  filterRow->setContentsMargins(0, 0, 0, 2);
   filterRow->setSpacing(4);
 
   auto makeFilterBtn = [this](const QString& objName, const QString& text) {
-    auto* btn = new QToolButton(this);
+    auto* btn = new QToolButton(m_filterBar);
     btn->setObjectName(objName);
     btn->setText(text);
     btn->setCheckable(true);
@@ -65,7 +87,8 @@ LspCodeActionPopup::LspCodeActionPopup(QWidget* parent) : QFrame(parent) {
   filterRow->addWidget(m_filterQuickFixBtn);
   filterRow->addWidget(m_filterRefactorBtn);
   filterRow->addStretch(1);
-  layout->addLayout(filterRow);
+  m_filterBar->setVisible(false);
+  layout->addWidget(m_filterBar);
 
   connect(m_filterAllBtn, &QToolButton::clicked, this, [this]() { setCategoryFilter(std::nullopt); });
   connect(m_filterQuickFixBtn, &QToolButton::clicked, this, [this]() {
@@ -94,6 +117,7 @@ LspCodeActionPopup::LspCodeActionPopup(QWidget* parent) : QFrame(parent) {
   m_listWidget->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   m_listWidget->setSelectionMode(QAbstractItemView::SingleSelection);
   m_listWidget->setEditTriggers(QAbstractItemView::NoEditTriggers);
+  m_listWidget->setFocusPolicy(Qt::NoFocus);
   m_listWidget->setMouseTracking(true);
   m_listWidget->setIconSize(QSize(14, 14));
   m_listWidget->installEventFilter(this);
@@ -116,7 +140,11 @@ LspCodeActionPopup::LspCodeActionPopup(QWidget* parent) : QFrame(parent) {
     }
   });
   connect(m_listWidget, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
-    if (!item || item->data(kIsHeaderRole).toBool()) return;
+    if (!item || item->data(kIsHeaderRole).toBool()) {
+      glLogWarn("ui", QStringLiteral("Ignored code-action click on null or header row"));
+      return;
+    }
+    glLogWarn("ui", QStringLiteral("Code action item clicked"), item->text());
     m_listWidget->setCurrentItem(item);
     (void)triggerCurrent();
   });
@@ -133,24 +161,25 @@ void LspCodeActionPopup::reloadStyle() {
   const QString selFg = pal.isDark ? pal.contrastLightTextHex : accent.darker(130).name();
 
   setStyleSheet(QStringLiteral(
-      "#lspCodeActionPopup { background: %1; border: 1px solid %2; border-radius: 6px; }\n"
+      "#lspCodeActionPopup { background: transparent; border: none; }\n"
+      "#lspCodeActionFilterBar { background: transparent; }\n"
       "#lspCodeActionList { background: transparent; border: none; outline: none; }\n"
-      "#lspCodeActionList::item { padding: 4px 8px; border-radius: 4px; color: %3; }\n"
-      "#lspCodeActionList::item:selected { background: %4; color: %5; }\n"
-      "#lspCodeActionList::item:hover:!selected { background: %6; }\n"
-      "#lspCodeActionPreview { background: %7; color: %8; border-top: 1px solid %9; "
-      "padding: 4px 8px; border-radius: 3px; font-size: 9pt; }\n"
+      "#lspCodeActionList::item { padding: 4px 8px; border-radius: 5px; color: %1; }\n"
+      "#lspCodeActionList::item:selected { background: %2; color: %3; }\n"
+      "#lspCodeActionList::item:hover:!selected { background: %4; }\n"
+      "#lspCodeActionPreview { background: transparent; color: %5; border-top: 1px solid %6; "
+      "padding: 5px 6px 2px 6px; font-size: 9pt; }\n"
       "QToolButton#codeActionFilterAllBtn, QToolButton#codeActionFilterQuickFixBtn, "
       "QToolButton#codeActionFilterRefactorBtn {"
-      "  background: %7; color: %3; border: 1px solid %9; border-radius: 4px;"
-      "  padding: 2px 7px; font-size: 8.5pt; font-weight: 600;"
+      "  background: %7; color: %1; border: 1px solid %6; border-radius: 5px;"
+      "  padding: 2px 8px; font-size: 8.5pt; font-weight: 600;"
       "}\n"
       "QToolButton#codeActionFilterAllBtn:checked, QToolButton#codeActionFilterQuickFixBtn:checked, "
       "QToolButton#codeActionFilterRefactorBtn:checked {"
-      "  background: %4; color: %5; border-color: %2;"
+      "  background: %2; color: %3; border-color: %8;"
       "}\n")
-                    .arg(pal.canvasHex, pal.accentHex, pal.textHex, selBg.name(), selFg,
-                         pal.headerHex, pal.surfaceHex, pal.mutedTextHex, pal.borderHex));
+                    .arg(pal.textHex, selBg.name(), selFg, pal.headerHex, pal.mutedTextHex,
+                         pal.borderHex, pal.surfaceHex, pal.accentHex));
 
   if (m_filterQuickFixBtn) {
     m_filterQuickFixBtn->setIcon(
@@ -160,6 +189,55 @@ void LspCodeActionPopup::reloadStyle() {
     m_filterRefactorBtn->setIcon(
         core::ThemeManager::faIcon(fa::fa_solid, fa::fa_screwdriver_wrench, QColor(pal.infoHex)));
   }
+  update();
+}
+
+void LspCodeActionPopup::paintEvent(QPaintEvent* /*event*/) {
+  const auto pal = core::ThemeManager::activePalette();
+  QPainter painter(this);
+  painter.setRenderHint(QPainter::Antialiasing, true);
+
+  const QRectF cardRect(kShadowMarginPx, kShadowMarginPx,
+                        (std::max)(1, width() - 2 * kShadowMarginPx),
+                        (std::max)(1, height() - 2 * kShadowMarginPx));
+
+  // Soft translucent shadow kept strictly inside widget bounds so the 4 outer corner pixels remain alpha == 0.
+  for (int layer = 2; layer >= 1; --layer) {
+    QColor shadowCol = pal.isDark ? QColor(0, 0, 0, layer == 2 ? 42 : 76)
+                                  : QColor(15, 23, 42, layer == 2 ? 20 : 38);
+    QPainterPath sp;
+    sp.addRoundedRect(cardRect.adjusted(-layer + 1, -layer + 2, layer - 1, layer),
+                      kCornerRadiusPx + 1.0, kCornerRadiusPx + 1.0);
+    painter.fillPath(sp, shadowCol);
+  }
+
+  QPainterPath cardPath;
+  cardPath.addRoundedRect(cardRect.adjusted(0.5, 0.5, -0.5, -0.5),
+                          kCornerRadiusPx, kCornerRadiusPx);
+  painter.fillPath(cardPath, QColor(pal.canvasHex));
+  painter.setPen(QPen(QColor(pal.borderHex), 1.0));
+  painter.setBrush(Qt::NoBrush);
+  painter.drawPath(cardPath);
+}
+
+void LspCodeActionPopup::showEvent(QShowEvent* event) {
+  QFrame::showEvent(event);
+  if (qApp && !m_appFilterInstalled) {
+    qApp->installEventFilter(this);
+    m_appFilterInstalled = true;
+  }
+}
+
+void LspCodeActionPopup::hideEvent(QHideEvent* event) {
+  if (qApp && m_appFilterInstalled) {
+    qApp->removeEventFilter(this);
+    m_appFilterInstalled = false;
+  }
+  QFrame::hideEvent(event);
+}
+
+QString LspCodeActionPopup::previewFooterText() const {
+  return m_previewLabel ? m_previewLabel->text() : QString();
 }
 
 void LspCodeActionPopup::syncFilterButtonChecks() {
@@ -180,6 +258,9 @@ void LspCodeActionPopup::setCategoryFilter(std::optional<core::LspCodeActionCate
 
 void LspCodeActionPopup::setActions(const QVector<core::LspCodeActionItem>& actions,
                                     std::optional<core::LspCodeActionCategory> initialFilter) {
+  if (actions.isEmpty()) {
+    glLogWarn("ui", QStringLiteral("LspCodeActionPopup::setActions called with empty action list"));
+  }
   m_actions = actions;
   m_categoryFilter = initialFilter;
   syncFilterButtonChecks();
@@ -189,9 +270,32 @@ void LspCodeActionPopup::setActions(const QVector<core::LspCodeActionItem>& acti
 void LspCodeActionPopup::rebuildListRows() {
   m_listWidget->clear();
   if (m_actions.isEmpty()) {
+    if (m_filterBar) m_filterBar->setVisible(false);
     m_previewLabel->clear();
     hide();
     return;
+  }
+
+  int quickFixCount = 0;
+  int refactorCount = 0;
+  int sourceCount = 0;
+  for (const auto& act : m_actions) {
+    if (act.category == core::LspCodeActionCategory::QuickFix) ++quickFixCount;
+    else if (act.category == core::LspCodeActionCategory::Refactor) ++refactorCount;
+    else ++sourceCount;
+  }
+
+  const bool showFilterBar = (quickFixCount > 0 && refactorCount > 0);
+  if (m_filterBar) m_filterBar->setVisible(showFilterBar);
+
+  if (m_categoryFilter.has_value()) {
+    const int filteredCount = (*m_categoryFilter == core::LspCodeActionCategory::QuickFix) ? quickFixCount
+                              : (*m_categoryFilter == core::LspCodeActionCategory::Refactor) ? refactorCount
+                                                                                            : sourceCount;
+    if (filteredCount == 0) {
+      m_categoryFilter.reset();
+      syncFilterButtonChecks();
+    }
   }
 
   const auto pal = core::ThemeManager::activePalette();
@@ -209,6 +313,17 @@ void LspCodeActionPopup::rebuildListRows() {
       core::LspCodeActionCategory::SourceAction,
   };
 
+  int visibleCategoryCount = 0;
+  for (const auto cat : categories) {
+    if (m_categoryFilter.has_value() && *m_categoryFilter != cat) continue;
+    for (const auto& act : m_actions) {
+      if (act.category == cat) {
+        ++visibleCategoryCount;
+        break;
+      }
+    }
+  }
+
   int firstSelectableRow = -1;
   int firstPreferredRow = -1;
   int maxTextWidth = 240;
@@ -220,7 +335,7 @@ void LspCodeActionPopup::rebuildListRows() {
     for (int i = 0; i < m_actions.size(); ++i) {
       const auto& act = m_actions.at(i);
       if (act.category != cat) continue;
-      if (!emittedHeader) {
+      if (visibleCategoryCount > 1 && !emittedHeader) {
         auto* hdr = new QListWidgetItem(core::LspCodeActionItem::categoryDisplayName(cat).toUpper(),
                                         m_listWidget);
         hdr->setData(kIsHeaderRole, true);
@@ -266,12 +381,15 @@ void LspCodeActionPopup::rebuildListRows() {
   updatePreviewFooter();
 
   const int visibleRows = (std::min)(10, m_listWidget->count());
-  int listHeight = 8;
+  int listHeight = 6;
   for (int r = 0; r < visibleRows; ++r) {
     listHeight += (std::max)(22, m_listWidget->sizeHintForRow(r));
   }
-  const int popupW = std::clamp(maxTextWidth + 24, 320, 580);
-  const int popupH = std::clamp(listHeight + 82, 130, 440);
+  const int filterExtraH = showFilterBar ? (fm.height() + 18) : 0;
+  const int footerH = (std::max)(26, fm.height() + 14);
+  const int chromePad = 2 * kShadowMarginPx + 14;
+  const int popupW = std::clamp(maxTextWidth + 2 * kShadowMarginPx + 24, 300, 580);
+  const int popupH = std::clamp(listHeight + filterExtraH + footerH + chromePad, 88, 440);
   resize(popupW, popupH);
 }
 
@@ -309,15 +427,28 @@ void LspCodeActionPopup::selectPrevious() { moveSelectableRow(-1); }
 
 bool LspCodeActionPopup::triggerCurrent() {
   const int idx = selectedActionIndex();
-  if (idx < 0 || idx >= m_actions.size()) return false;
+  if (idx < 0 || idx >= m_actions.size()) {
+    glLogWarn("ui", QStringLiteral("triggerCurrent aborted: invalid selection index"),
+              QStringLiteral("idx=%1 count=%2").arg(idx).arg(m_actions.size()));
+    return false;
+  }
+  // Copy the selected action by value and emit BEFORE hiding so no focus/deactivation handler can invalidate it.
   const core::LspCodeActionItem chosen = m_actions.at(idx);
+  glLogWarn("ui", QStringLiteral("Triggering selected code action"),
+            QStringLiteral("idx=%1 title=%2 command=%3 hasEdit=%4")
+                .arg(idx)
+                .arg(chosen.title, chosen.commandId,
+                     chosen.hasEdit ? QStringLiteral("1") : QStringLiteral("0")));
   emit actionTriggered(chosen);
-  QTimer::singleShot(0, this, &QWidget::hide);
+  hide();
   return true;
 }
 
 void LspCodeActionPopup::popupAt(const QPoint& globalAnchor) {
-  if (m_actions.isEmpty()) return;
+  if (m_actions.isEmpty()) {
+    glLogWarn("ui", QStringLiteral("popupAt skipped: m_actions is empty"));
+    return;
+  }
   QScreen* screen = QGuiApplication::screenAt(globalAnchor);
   if (!screen) screen = QGuiApplication::primaryScreen();
   const QRect avail = screen ? screen->availableGeometry() : QRect(0, 0, 1600, 960);
@@ -326,8 +457,8 @@ void LspCodeActionPopup::popupAt(const QPoint& globalAnchor) {
   const int h = height();
   const int maxX = (std::max)(avail.left() + 8, avail.right() - w - 8);
   const int maxY = (std::max)(avail.top() + 8, avail.bottom() - h - 8);
-  const int x = std::clamp(globalAnchor.x(), avail.left() + 8, maxX);
-  int y = globalAnchor.y();
+  const int x = std::clamp(globalAnchor.x() - kShadowMarginPx, avail.left() + 8, maxX);
+  int y = globalAnchor.y() - kShadowMarginPx;
   if (y + h > avail.bottom() - 8 && (globalAnchor.y() - h - 24) >= avail.top() + 8) {
     y = globalAnchor.y() - h - 24;
   } else {
@@ -336,7 +467,6 @@ void LspCodeActionPopup::popupAt(const QPoint& globalAnchor) {
   move(x, y);
   show();
   raise();
-  m_listWidget->setFocus();
 }
 
 void LspCodeActionPopup::updatePreviewFooter() {
@@ -346,13 +476,16 @@ void LspCodeActionPopup::updatePreviewFooter() {
     m_previewLabel->clear();
     return;
   }
-  const QString fullTip = m_actions.at(idx).previewTooltip();
-  const QStringList tipLines = fullTip.split(QLatin1Char('\n'));
-  if (tipLines.size() <= 1) {
-    m_previewLabel->setText(tr("Enter to apply · Esc to dismiss"));
-  } else {
-    m_previewLabel->setText(tipLines.mid(1, 2).join(QLatin1Char('\n')));
+  const auto& act = m_actions.at(idx);
+  if (act.hasEdit && !act.edit.isEmpty()) {
+    const QString fullTip = act.previewTooltip();
+    const QStringList tipLines = fullTip.split(QLatin1Char('\n'));
+    if (tipLines.size() > 1) {
+      m_previewLabel->setText(tipLines.mid(1, 2).join(QLatin1Char('\n')));
+      return;
+    }
   }
+  m_previewLabel->setText(tr("Enter to apply  |  Esc to close"));
 }
 
 void LspCodeActionPopup::keyPressEvent(QKeyEvent* event) {
@@ -389,6 +522,61 @@ bool LspCodeActionPopup::eventFilter(QObject* watched, QEvent* event) {
   if (watched == m_listWidget && event && event->type() == QEvent::KeyPress) {
     keyPressEvent(static_cast<QKeyEvent*>(event));
     return true;
+  }
+  if (isVisible() && event != nullptr) {
+    if (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress) {
+      const bool isKeyTarget =
+          watched && (watched->isWidgetType() ||
+                      (qApp && !qApp->focusWidget() && watched->isWindowType()));
+      if (isKeyTarget) {
+        auto* ke = static_cast<QKeyEvent*>(event);
+        const int key = ke->key();
+        const bool isPopupNavKey =
+            (key == Qt::Key_Up || key == Qt::Key_Down || key == Qt::Key_Return ||
+             key == Qt::Key_Enter || key == Qt::Key_Escape);
+        if (event->type() == QEvent::ShortcutOverride) {
+          if (isPopupNavKey) {
+            ke->accept();
+            return true;
+          }
+        } else if (isPopupNavKey) {
+          if (key == Qt::Key_Down) {
+            selectNext();
+          } else if (key == Qt::Key_Up) {
+            selectPrevious();
+          } else if (key == Qt::Key_Return || key == Qt::Key_Enter) {
+            glLogWarn("ui", QStringLiteral("Triggering code action via Enter key"));
+            (void)triggerCurrent();
+          } else if (key == Qt::Key_Escape) {
+            glLogWarn("ui", QStringLiteral("Dismissing code-action popup via Escape key"));
+            hide();
+          }
+          ke->accept();
+          return true;
+        }
+      }
+    }
+    if (event->type() == QEvent::MouseButtonPress) {
+      auto* watchedWidget = qobject_cast<QWidget*>(watched);
+      auto* watchedWindow = qobject_cast<QWindow*>(watched);
+      const bool insidePopup =
+          (watched == this) ||
+          (watchedWidget != nullptr && (watchedWidget == this || isAncestorOf(watchedWidget))) ||
+          (windowHandle() != nullptr && watchedWindow == windowHandle());
+      if (!insidePopup) {
+        glLogWarn("ui", QStringLiteral("Dismissing code-action popup on outside mouse press"),
+                  watched ? QString::fromLatin1(watched->metaObject()->className())
+                          : QStringLiteral("null"));
+        // Dismiss without consuming the event so sibling gutter lightbulbs receive the click directly.
+        hide();
+      }
+      return false;
+    }
+    if (event->type() == QEvent::ApplicationDeactivate) {
+      glLogWarn("ui", QStringLiteral("Dismissing code-action popup on ApplicationDeactivate"));
+      hide();
+      return false;
+    }
   }
   return QFrame::eventFilter(watched, event);
 }
