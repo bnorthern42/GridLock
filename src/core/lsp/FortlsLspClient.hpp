@@ -145,6 +145,7 @@ class FortlsLspClient : public QObject {
 
   /// @brief Dispatches an async `codeAction/resolve` request and emits `codeActionResolved`.
   int resolveCodeActionAsync(const LspCodeActionItem& item);
+  int resolveCompletionItemAsync(const QJsonObject& rawCompletionItem);
 
   /// @brief Dispatches an async `workspace/executeCommand` request to `fortls`.
   int executeCommandAsync(const QString& command, const QJsonArray& arguments = {});
@@ -215,6 +216,7 @@ class FortlsLspClient : public QObject {
                         const QVector<gridlock::core::LspCodeActionItem>& actions,
                         const QPoint& globalPos);
   void codeActionResolved(int requestId, const gridlock::core::LspCodeActionItem& resolvedAction);
+  void completionItemResolved(int requestId, const QString& documentation, const QString& detail);
   void commandExecuted(int requestId, const QString& command, bool success, const QString& errorMessage);
   void workspaceEditApplied(const QString& label,
                             const QStringList& modifiedFiles,
@@ -290,6 +292,7 @@ class FortlsLspClient : public QObject {
   QHash<int, PendingHover> m_pendingHovers;
   QHash<int, PendingCodeAction> m_pendingCodeActions;
   QHash<int, LspCodeActionItem> m_pendingCodeResolves;
+  QSet<int> m_pendingCompletionResolves;
   QHash<int, QString> m_pendingExecuteCommands;
   QVector<QJsonObject> m_capturedOutboundForTest;
   QHash<int, PendingInlayHint> m_pendingInlayHints;

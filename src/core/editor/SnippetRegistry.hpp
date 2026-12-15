@@ -47,6 +47,7 @@ struct SnippetTemplate {
   QString language;     ///< `"cpp"`, `"fortran"`, `"lua"`, or `"all"`.
   QString version = QStringLiteral("1.0.0");
   QString packSlug;
+  QString chord;                ///< Optional multi-stroke chord notation (e.g. `"<leader> s h"`).
   QString sourceFilePath;
   int entryIndexInFile = -1;      ///< 0-based `[[snippet]]` index inside `sourceFilePath`.
   SnippetOrigin origin = SnippetOrigin::BuiltIn;

@@ -133,6 +133,17 @@ typedef struct gridlock_keymap_api_s {
   /// @brief Enables or disables modal Vim editing across open editor views.
   GridLockStatus (GRIDLOCK_CALL *set_vim_mode)(void* host_ctx,
                                                bool enabled);
+  /// @brief Registers a `WhichKeyPopup` group label (for example `"+Git"`) at `prefix_lhs_utf8`.
+  GridLockStatus (GRIDLOCK_CALL *register_chord_group)(void* host_ctx,
+                                                       int32_t mode,
+                                                       const char* prefix_lhs_utf8,
+                                                       const char* group_label_utf8);
+  /// @brief Binds a multi-stroke chord `lhs_utf8` directly to expanding snippet `snippet_prefix_utf8`.
+  GridLockStatus (GRIDLOCK_CALL *set_snippet_keymap)(void* host_ctx,
+                                                     int32_t mode,
+                                                     const char* lhs_utf8,
+                                                     const char* snippet_prefix_utf8,
+                                                     const char* desc_utf8);
   /// @brief Zero-initialized trailing reserved slots for ABI v2.x forward compatibility.
   void* _reserved[12];
 } gridlock_keymap_api_t;

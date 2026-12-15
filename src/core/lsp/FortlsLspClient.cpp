@@ -234,6 +234,10 @@ QVector<FortlsLspClient::LspCompletionItem> FortlsLspClient::parseCompletionItem
     item.detailType = obj.value(QStringLiteral("detail")).toString().trimmed();
     item.isSnippet = (obj.value(QStringLiteral("insertTextFormat")).toInt(1) == 2) ||
                      (obj.value(QStringLiteral("kind")).toInt(0) == 15);
+    const QJsonValue dv = obj.value(QStringLiteral("documentation"));
+    if (dv.isString()) item.documentation = dv.toString().trimmed();
+    else if (dv.isObject()) item.documentation = dv.toObject().value(QStringLiteral("value")).toString().trimmed();
+    item.rawLspItem = obj;
     if (!item.label.isEmpty()) out.append(std::move(item));
   }
   return out;
@@ -459,6 +463,7 @@ void FortlsLspClient::stopServerProcess() {
   m_pendingHovers.clear();
   m_pendingCodeActions.clear();
   m_pendingCodeResolves.clear();
+  m_pendingCompletionResolves.clear();
   m_pendingExecuteCommands.clear();
   m_pendingInlayHints.clear();
   m_pendingSignatureHelps.clear();
@@ -806,6 +811,19 @@ void FortlsLspClient::handleIncomingMessage(const QJsonObject& msg) {
             ? baseItem
             : lsp_code_action::mergeResolvedCodeAction(baseItem, msg.value(QStringLiteral("result")));
     emit codeActionResolved(id, resolved);
+    return;
+  }
+
+  if (m_pendingCompletionResolves.remove(id)) {
+    if (!msg.contains(QStringLiteral("error"))) {
+      const QJsonObject resObj = msg.value(QStringLiteral("result")).toObject();
+      QString doc;
+      const QJsonValue dv = resObj.value(QStringLiteral("documentation"));
+      if (dv.isString()) doc = dv.toString().trimmed();
+      else if (dv.isObject()) doc = dv.toObject().value(QStringLiteral("value")).toString().trimmed();
+      const QString det = resObj.value(QStringLiteral("detail")).toString().trimmed();
+      emit completionItemResolved(id, doc, det);
+    }
     return;
   }
 

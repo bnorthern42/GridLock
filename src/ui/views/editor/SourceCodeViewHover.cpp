@@ -16,6 +16,7 @@
 #include "../../dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "LspDiagnosticHoverCard.hpp"
 #include "LspSignaturePopup.hpp"
+#include "SnippetHoverCard.hpp"
 
 #include <QFileInfo>
 #include <QRegularExpression>
@@ -46,6 +47,7 @@ void SourceCodeView::handleHoverTimeout() {
         }
     }
     if (hasLineDiag) {
+        dismissSnippetHoverCard();
         showDiagnosticHoverCardAtLine(hoveredLine, m_lastGlobalMousePos);
     } else if (m_diagnosticHoverCard && m_diagnosticHoverCard->isVisible() &&
                !m_diagnosticHoverCard->geometry().adjusted(-12, -12, 12, 12).contains(QCursor::pos())) {
@@ -89,15 +91,21 @@ void SourceCodeView::triggerCompletionPopupAtCursor(const QString& linePrefix, i
                   m_currentFilePath, toPlainText(), lineOneBased, linePrefix,
                   std::chrono::milliseconds::zero())
             : QVector<core::ClangdLspClient::LspCompletionItem>{};
-    // Merge matching built-in & user live templates for the current file type.
+    // Merge matching built-in & user live templates (skip after `.`, `->`, or `::` member access).
     int identStart = static_cast<int>(linePrefix.size());
     while (identStart > 0 && (QChar::isLetterOrNumber(linePrefix.at(identStart - 1).unicode()) ||
                               linePrefix.at(identStart - 1) == QLatin1Char('_'))) {
         --identStart;
     }
+    const QString beforeIdent = linePrefix.left(identStart);
+    const bool isMemberAccess = beforeIdent.endsWith(QLatin1Char('.')) ||
+                                beforeIdent.endsWith(QStringLiteral("->")) ||
+                                beforeIdent.endsWith(QStringLiteral("::"));
     const QString wordPrefix = linePrefix.mid(identStart);
-    const auto snippets = core::editor::SnippetRegistry::matchingSnippetsForFile(
-        m_currentFilePath, wordPrefix);
+    const auto snippets = isMemberAccess
+                              ? QVector<core::editor::SnippetTemplate>{}
+                              : core::editor::SnippetRegistry::matchingSnippetsForFile(
+                                    m_currentFilePath, wordPrefix);
     for (const auto& sn : snippets) {
         core::ClangdLspClient::LspCompletionItem ci;
         ci.label = sn.prefix;
@@ -105,10 +113,22 @@ void SourceCodeView::triggerCompletionPopupAtCursor(const QString& linePrefix, i
         ci.kindLabel = QStringLiteral("Snippet");
         ci.detailType = sn.description;
         ci.isSnippet = true;
+        ci.documentation = sn.description;
+        ci.snippetName = sn.label;
+        ci.snippetVersion = sn.version;
+        ci.snippetLanguage = sn.language;
+        ci.snippetPackOrigin =
+            (sn.origin == core::editor::SnippetOrigin::Workspace) ? QStringLiteral("Workspace")
+          : (sn.origin == core::editor::SnippetOrigin::ImportedPack)
+              ? QStringLiteral("snippets-%1.toml").arg(sn.packSlug)
+          : (sn.origin == core::editor::SnippetOrigin::BuiltIn) ? QStringLiteral("Built-In")
+                                                                : QStringLiteral("Global");
         items.append(std::move(ci));
     }
     if (!items.isEmpty()) {
-        ensureCompletionPopup(); m_completionPopup->setItems(items);
+        ensureCompletionPopup();
+        m_completionPopup->setFortranContext(core::FortlsLspClient::isFortranFile(m_currentFilePath));
+        m_completionPopup->setItems(items);
         m_completionPopup->positionBelow(mapToGlobal(cursorRect().bottomLeft() + QPoint(0, 4)), m_completionPopup->preferredPopupWidth());
         m_completionPopup->show();
         if (m_signaturePopup && m_signaturePopup->isVisible() &&
@@ -600,6 +620,123 @@ void SourceCodeView::formatSelection() {
           emit timepointStatusMessage(tr("Formatted selection (%1 change hunk(s)).").arg(hunks));
         }
       });
+}
+
+void SourceCodeView::openSnippetCompletionPicker() {
+  const int ln1 = currentLineNumber();
+  triggerCompletionPopupAtCursor(lineText(ln1).left(cursorColumnZeroBased()), ln1);
+}
+
+bool SourceCodeView::expandSnippetByPrefix(const QString& snippetPrefix) {
+  if (m_readOnly || snippetPrefix.trimmed().isEmpty()) return false;
+  const QString targetPrefix = snippetPrefix.trimmed();
+  const QString fileLang = core::editor::SnippetRegistry::languageKeyForFile(m_currentFilePath);
+  const auto all = core::editor::SnippetRegistry::allResolvedSnippets();
+
+  const core::editor::SnippetTemplate* chosen = nullptr;
+  for (const auto& sn : all) {
+    if (sn.prefix != targetPrefix) continue;
+    if (!fileLang.isEmpty() && sn.language == fileLang) {
+      chosen = &sn;
+      break;
+    }
+    if (!chosen) chosen = &sn;
+  }
+  if (!chosen) return false;
+
+  if (m_editorController && m_editorController->is_vim_mode_enabled() &&
+      m_editorController->vim_mode() != core::editor::VimMode::Insert) {
+    m_editorController->vim_handler().set_mode(
+        core::editor::VimMode::Insert, &m_engine, m_editorViewport);
+  }
+  if (m_editorViewport && m_editorViewport->has_independent_selections()) {
+    m_editorViewport->push_local_selections_to_engine();
+    m_editorViewport->set_suppress_delta_shift(true);
+  }
+
+  const size_t activeByte = m_engine.selections().primary().active_byte;
+  const auto pt = m_engine.offset_to_point(activeByte);
+  const auto lr = m_engine.line_range(pt.line);
+  const std::string lineStr = m_engine.slice(lr.start_byte, lr.end_byte - lr.start_byte);
+  std::string baseIndent;
+  for (char ch : lineStr) {
+    if (ch == ' ' || ch == '\t') baseIndent.push_back(ch);
+    else break;
+  }
+
+  {
+    core::editor::BufferEngine::ScopedUndoGroup undoGroup(m_engine, /*breakPriorCoalesce=*/true);
+    if (!m_snippetSession.start(m_engine, activeByte, activeByte,
+                                chosen->body.toStdString(), baseIndent)) {
+      const std::string utf8 = chosen->body.toStdString();
+      m_engine.replace_range(activeByte, 0, utf8);
+      m_engine.set_cursor(activeByte + utf8.size());
+    }
+  }
+
+  if (m_editorViewport) {
+    if (m_editorViewport->has_independent_selections()) {
+      m_editorViewport->set_suppress_delta_shift(false);
+    }
+    m_editorViewport->pull_local_selections_from_engine();
+    m_editorViewport->viewport()->update();
+  }
+  return true;
+}
+
+bool SourceCodeView::previewSnippetHoverAtPos(const QPoint& viewPos, const QPoint& globalPos) {
+  int hoveredLine = 1;
+  int hoveredCol = 0;
+  const QString token = wordUnderViewPos(viewPos, &hoveredLine, &hoveredCol).trimmed();
+  if (token.isEmpty()) {
+    dismissSnippetHoverCard();
+    return false;
+  }
+
+  // Yield cleanly to diagnostic hover card when an error/warning spans this token.
+  for (const auto& diag : diagnostics()) {
+    if (diag.line != hoveredLine || diag.message.isEmpty()) continue;
+    if (diag.column < 0 || diag.endColumn < diag.column) {
+      dismissSnippetHoverCard();
+      return false;
+    }
+    const int spanStart = (std::max)(0, diag.column - 1);
+    const int spanEnd = (std::max)(spanStart + 2, diag.endColumn + 1);
+    if (hoveredCol >= spanStart && hoveredCol <= spanEnd) {
+      dismissSnippetHoverCard();
+      return false;
+    }
+  }
+  if (m_diagnosticHoverCard && m_diagnosticHoverCard->isVisible()) {
+    return false;
+  }
+
+  const QString fileLang =
+      m_currentFilePath.isEmpty()
+          ? QStringLiteral("cpp")
+          : core::editor::SnippetRegistry::languageKeyForFile(m_currentFilePath);
+  const auto resolved = core::editor::SnippetRegistry::allResolvedSnippets();
+  const core::editor::SnippetTemplate* hit = nullptr;
+  for (const auto& sn : resolved) {
+    if (sn.prefix != token) continue;
+    if (fileLang.isEmpty() || sn.language == fileLang || sn.language == QLatin1String("all")) {
+      hit = &sn;
+      break;
+    }
+  }
+  if (!hit) {
+    dismissSnippetHoverCard();
+    return false;
+  }
+
+  if (!m_snippetHoverCard) m_snippetHoverCard = new SnippetHoverCard(this);
+  m_snippetHoverCard->showSnippet(*hit, globalPos);
+  return true;
+}
+
+void SourceCodeView::dismissSnippetHoverCard() {
+  if (m_snippetHoverTimer) m_snippetHoverTimer->stop();
+  if (m_snippetHoverCard && m_snippetHoverCard->isVisible()) m_snippetHoverCard->hide();
 }
 
 }  // namespace gridlock::ui

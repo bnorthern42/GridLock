@@ -31,19 +31,28 @@ class QRadioButton;
 class QShowEvent;
 class QSpinBox;
 class QTimer;
+class QToolButton;
 class QTreeWidgetItem;
+class QHideEvent;
+class QMoveEvent;
 
 namespace gridlock::ui {
 
+class LspCompletionPreviewDrawer;
+
 /**
  * @class LspCompletionPopup
- * @brief Floating LSP completion card with kind badge, stretched symbol label, and capped type signature.
+ * @brief Floating LSP completion card with kind badge, symbol label, type signature, and an
+ *        attached JetBrains/VSCode-style side-by-side snippet & documentation preview drawer.
  */
 class LspCompletionPopup : public QTreeWidget {
     Q_OBJECT
 public:
     explicit LspCompletionPopup(QWidget* parent = nullptr);
+    ~LspCompletionPopup() override;
+
     void setItems(const QVector<core::ClangdLspClient::LspCompletionItem>& items);
+    void setFortranContext(bool isFortran) noexcept { m_isFortranContext = isFortran; }
     int preferredPopupWidth() const { return m_preferredWidth; }
     void positionBelow(const QPoint& globalTopLeft, int preferredWidth = 0, int anchorHeight = 26);
     QRect clampGeometryToScreen(const QPoint& globalTopLeft, int preferredWidth,
@@ -51,6 +60,17 @@ public:
     bool selectCurrent();
     void selectNext();
     void selectPrevious();
+
+    [[nodiscard]] bool isPreviewDrawerEnabled() const noexcept { return m_previewDrawerEnabled; }
+    void setPreviewDrawerEnabled(bool enabled, bool persist = true);
+    void togglePreviewDrawer();
+    [[nodiscard]] QWidget* previewDrawerWidget() const noexcept;
+    [[nodiscard]] QString previewDrawerTitleText() const;
+    [[nodiscard]] QString previewDrawerMetaText() const;
+    [[nodiscard]] QString previewDrawerBodyText() const;
+    void applyResolvedDocumentation(int itemIndex, const QString& documentation,
+                                    const QString& detail = QString());
+
     Q_INVOKABLE void reloadStyle();
 
 signals:
@@ -60,14 +80,27 @@ signals:
 protected:
     void keyPressEvent(QKeyEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
+    void moveEvent(QMoveEvent* event) override;
     void showEvent(QShowEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
 
 private:
     void updateColumnWidths();
+    void updatePreviewForIndex(int index);
+    void syncPreviewDrawerGeometry();
+    void requestDeferredResolveForCurrent();
 
     QVector<core::ClangdLspClient::LspCompletionItem> m_items;
+    LspCompletionPreviewDrawer* m_previewDrawer = nullptr;
+    QToolButton* m_drawerToggleBtn = nullptr;
+    QTimer* m_resolveTimer = nullptr;
+    int m_activePreviewIndex = -1;
+    int m_pendingResolveReqId = 0;
+    int m_pendingResolveIndex = -1;
     int m_preferredWidth = 360;
     int m_maxDetailWidth = 0;
+    bool m_previewDrawerEnabled = true;
+    bool m_isFortranContext = false;
 };
 
 /**

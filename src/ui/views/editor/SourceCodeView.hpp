@@ -561,6 +561,15 @@ public:
     /// @brief Returns the full map of 1-based lines to `GitLineState`.
     [[nodiscard]] QHash<int, GitLineState> gitLineStatesByLine() const;
     /// @brief Schedules an asynchronous git diff refresh for the active file.
+    /// @brief Expands a registered `SnippetRegistry` template matching `snippetPrefix` at the cursor and enters `SnippetSession`.
+    bool expandSnippetByPrefix(const QString& snippetPrefix);
+    /// @brief Opens `LspCompletionPopup` seeded with snippets/completions at the cursor.
+    void openSnippetCompletionPicker();
+    /// @brief Evaluates whether `viewPos` hovers an enabled snippet prefix and shows `SnippetHoverCard` (yielding to diagnostic errors).
+    bool previewSnippetHoverAtPos(const QPoint& viewPos, const QPoint& globalPos);
+    void dismissSnippetHoverCard();
+    [[nodiscard]] class SnippetHoverCard* snippetHoverCard() const noexcept { return m_snippetHoverCard; }
+    [[nodiscard]] core::editor::SnippetSession& snippetSession() noexcept { return m_snippetSession; }
     Q_INVOKABLE void refreshGitDiffGutter();
     bool isGitBlameGutterEnabled() const noexcept { return m_gitBlameEnabled; }
     void setGitBlameGutterEnabled(bool enabled);
@@ -909,6 +918,8 @@ private:
     std::atomic<quint64> m_gitBlameSeq{0};
     class GitBlameCommitCard* m_gitBlameCard = nullptr;
     class GitHunkPopover* m_gitHunkPopover = nullptr;
+    class SnippetHoverCard* m_snippetHoverCard = nullptr;
+    QTimer* m_snippetHoverTimer = nullptr;
     bool m_pendingCtrlW = false;
 };
 

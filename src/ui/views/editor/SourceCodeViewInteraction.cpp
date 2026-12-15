@@ -6,6 +6,7 @@
 
 #include "SourceCodeView.hpp"
 #include "GitGutterPopovers.hpp"
+#include "SnippetHoverCard.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
 #include "../../../core/lsp/FortlsLspClient.hpp"
 #include "../../../core/lsp/WorkspaceEditApplier.hpp"
@@ -549,10 +550,17 @@ bool SourceCodeView::interceptKeyBeforeController(QKeyEvent* event) {
         }
     }
     if (m_completionPopup && m_completionPopup->isVisible()) {
+        if ((event->modifiers() & Qt::ControlModifier) &&
+            (event->key() == Qt::Key_Space || event->key() == Qt::Key_Q)) {
+            m_completionPopup->togglePreviewDrawer(); event->accept(); return true;
+        }
         if (event->key() == Qt::Key_Down) { m_completionPopup->selectNext(); event->accept(); return true; }
         if (event->key() == Qt::Key_Up) { m_completionPopup->selectPrevious(); event->accept(); return true; }
         if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter || event->key() == Qt::Key_Tab) && m_completionPopup->selectCurrent()) { event->accept(); return true; }
         if (event->key() == Qt::Key_Escape) { m_completionPopup->hide(); event->accept(); return true; }
+    }
+    if (event->key() == Qt::Key_Escape && m_snippetHoverCard && m_snippetHoverCard->isVisible()) {
+        dismissSnippetHoverCard(); event->accept(); return true;
     }
     if (m_snippetSession.isActive()) {
         if (event->key() == Qt::Key_Tab && (event->modifiers() & Qt::ShiftModifier) == 0) {
@@ -723,10 +731,12 @@ bool SourceCodeView::eventFilter(QObject* watched, QEvent* event) {
             m_lastMousePos = (watched == innerVp) ? innerVp->mapTo(this, me->position().toPoint()) : m_editorViewport->mapTo(this, me->position().toPoint());
             m_lastGlobalMousePos = me->globalPosition().toPoint();
             m_hoverTimer->start(400);
+            if (m_snippetHoverTimer) m_snippetHoverTimer->start(180);
             break;
         }
         case QEvent::Leave:
             m_hoverTimer->stop(); m_lastHoveredWord.clear(); emit hideHoverTooltip();
+            dismissSnippetHoverCard();
             if (m_diagnosticHoverCard && m_diagnosticHoverCard->isVisible() &&
                 !m_diagnosticHoverCard->geometry().adjusted(-12, -12, 12, 12).contains(QCursor::pos())) {
                 dismissDiagnosticHoverCard();
@@ -734,6 +744,7 @@ bool SourceCodeView::eventFilter(QObject* watched, QEvent* event) {
             break;
         case QEvent::MouseButtonPress: {
             dismissDiagnosticHoverCard();
+            dismissSnippetHoverCard();
             auto* me = static_cast<QMouseEvent*>(event);
             const QPoint viewPos = (watched == innerVp) ? innerVp->mapTo(this, me->position().toPoint()) : m_editorViewport->mapTo(this, me->position().toPoint());
             int clickedLine = 0;
@@ -757,6 +768,7 @@ bool SourceCodeView::eventFilter(QObject* watched, QEvent* event) {
             break;
         }
         case QEvent::Wheel: {
+            dismissSnippetHoverCard();
             auto* we = static_cast<QWheelEvent*>(event);
             if (we->modifiers() & Qt::ControlModifier) {
                 wheelEvent(we);
@@ -798,11 +810,13 @@ void SourceCodeView::keyPressEvent(QKeyEvent* event) {
 void SourceCodeView::mouseMoveEvent(QMouseEvent* event) {
     m_lastMousePos = event->pos(); m_lastGlobalMousePos = event->globalPosition().toPoint();
     m_hoverTimer->start(400);
+    if (m_snippetHoverTimer) m_snippetHoverTimer->start(180);
     QWidget::mouseMoveEvent(event);
 }
 
 void SourceCodeView::leaveEvent(QEvent* event) {
     m_hoverTimer->stop(); m_lastHoveredWord.clear();
+    dismissSnippetHoverCard();
     emit hideHoverTooltip(); QWidget::leaveEvent(event);
 }
 

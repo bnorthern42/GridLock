@@ -154,6 +154,7 @@ void ClangdLspClient::resetSessionState(bool clearDocumentTexts) {
     m_pendingHovers.clear();
     m_pendingCodeActions.clear();
     m_pendingCodeResolves.clear();
+    m_pendingCompletionResolves.clear();
     m_pendingExecuteCommands.clear();
     m_pendingInlayHints.clear();
     m_pendingSignatureHelps.clear();
@@ -592,6 +593,19 @@ void ClangdLspClient::processRawOutput(const QByteArray& data) {
                                                        : lsp_code_action::mergeResolvedCodeAction(
                                                              baseItem, obj.value(QStringLiteral("result")));
                 emit codeActionResolved(id, resolved);
+                continue;
+            }
+
+            if (m_pendingCompletionResolves.remove(id)) {
+                if (!obj.contains(QStringLiteral("error"))) {
+                    const QJsonObject resObj = obj.value(QStringLiteral("result")).toObject();
+                    QString doc;
+                    const QJsonValue dv = resObj.value(QStringLiteral("documentation"));
+                    if (dv.isString()) doc = dv.toString().trimmed();
+                    else if (dv.isObject()) doc = dv.toObject().value(QStringLiteral("value")).toString().trimmed();
+                    const QString det = resObj.value(QStringLiteral("detail")).toString().trimmed();
+                    emit completionItemResolved(id, doc, det);
+                }
                 continue;
             }
 

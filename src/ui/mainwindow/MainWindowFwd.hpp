@@ -59,6 +59,7 @@ class DocksAndPanelsGridWidget;
 class ExecutionControlDock;
 class FindInFilesDockWidget;
 class HierarchyExplorerWidget;
+class KeyChordDispatcher;
 class LazyDockHost;
 class LazyTabPlaceholder;
 class MpiCartesianGridWidget;

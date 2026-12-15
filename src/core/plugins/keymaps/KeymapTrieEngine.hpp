@@ -66,6 +66,20 @@ struct KeyMatchResult {
   QString commandId;
   /// @brief Optional static argument string bound to the matched leaf.
   QString args;
+  /// @brief Non-empty when the matched leaf directly triggers a snippet expansion.
+  QString snippetPrefix;
+};
+
+/// @brief Exported summary of a plugin keymap leaf or chord group for `WhichKeyPopup` synchronization.
+struct ExportedPluginChordEntry {
+  int32_t mode = GRIDLOCK_KEYMAP_MODE_GLOBAL;
+  QString lhs;
+  QString commandId;
+  QString args;
+  QString snippetPrefix;
+  QString description;
+  QString groupLabel;
+  bool isGroup = false;
 };
 
 /// @brief Evaluates Emacs (`C-c m r`) and Vim (`<leader>mr`) multi-key chord sequences across all `GRIDLOCK_KEYMAP_MODE_COUNT` editor modes.
@@ -124,6 +138,24 @@ class KeymapTrieEngine : public QObject, public IPluginSubsystem {
   /// @param leaderNotation Key notation string (for example `"<space>"` or `"\\"`).
   /// @returns `GRIDLOCK_OK` if `leaderNotation` parses cleanly.
   GridLockStatus setLeaderKey(const QString& leaderNotation);
+
+  /// @brief Registers a `WhichKeyPopup` group label at `prefixLhs` in `mode`.
+  GridLockStatus registerChordGroup(uint32_t ownerPluginId,
+                                    const QString& pluginIdStr,
+                                    int32_t mode,
+                                    const QString& prefixLhs,
+                                    const QString& groupLabel);
+
+  /// @brief Binds multi-stroke chord `lhs` directly to expanding `snippetPrefix`.
+  GridLockStatus setSnippetKeymap(uint32_t ownerPluginId,
+                                  const QString& pluginIdStr,
+                                  int32_t mode,
+                                  const QString& lhs,
+                                  const QString& snippetPrefix,
+                                  const QString& description);
+
+  /// @brief Returns all registered plugin chord leaves and chord groups for `WhichKeyPopup`.
+  [[nodiscard]] QVector<ExportedPluginChordEntry> exportedPluginChords() const;
 
   /// @brief Returns the current `GridLockEditorMode` value.
   /// @returns Active editor mode enum value.
@@ -196,6 +228,7 @@ class KeymapTrieEngine : public QObject, public IPluginSubsystem {
     QString lhsDisplay;
     QString commandId;
     QString args;
+    QString snippetPrefix;
     QString description;
     bool silent = false;
     bool nowait = false;
@@ -204,6 +237,10 @@ class KeymapTrieEngine : public QObject, public IPluginSubsystem {
   struct TrieNode {
     std::map<KeyChord, std::unique_ptr<TrieNode>> children;
     std::map<uint64_t, KeymapLeafBinding> bindingsByBuffer;  ///< `0` = all buffers, `>0` = buffer-local.
+    QString groupLabel;
+    uint32_t groupOwnerPluginId = 0u;
+    QString groupPluginIdStr;
+    QString groupLhsDisplay;
   };
 
   static bool prunePluginFromNode(TrieNode& node, uint32_t numericPluginId, const QString& pluginId);
@@ -231,6 +268,15 @@ class KeymapTrieEngine : public QObject, public IPluginSubsystem {
   static GridLockStatus GRIDLOCK_CALL cbSetEditorMode(void* hostCtx, int32_t mode) noexcept;
   static GridLockStatus GRIDLOCK_CALL cbGetVimMode(void* hostCtx, bool* outEnabled) noexcept;
   static GridLockStatus GRIDLOCK_CALL cbSetVimMode(void* hostCtx, bool enabled) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbRegisterChordGroup(void* hostCtx,
+                                                           int32_t mode,
+                                                           const char* prefixLhsUtf8,
+                                                           const char* groupLabelUtf8) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbSetSnippetKeymap(void* hostCtx,
+                                                         int32_t mode,
+                                                         const char* lhsUtf8,
+                                                         const char* snippetPrefixUtf8,
+                                                         const char* descUtf8) noexcept;
 
   gridlock_keymap_api_t m_vtable = {};
   CommandRegistry* m_registry = nullptr;

@@ -122,6 +122,7 @@ public:
     const PluginReportDockWidget* pluginReportDockWidget() const noexcept { return m_pluginReportDock; }
     gridlock::core::plugins::PluginManager* pluginManager();
     const gridlock::core::plugins::PluginManager* pluginManager() const noexcept { return m_pluginManager; }
+    KeyChordDispatcher* keyChordDispatcher() noexcept { return m_keyChordDispatcher; }
     [[nodiscard]] bool isPluginSubsystemInitialized() const noexcept { return m_pluginManager != nullptr; }
     IBackendCoordinator* coordinator() noexcept { return m_coordinator; }
     const IBackendCoordinator* coordinator() const noexcept { return m_coordinator; }
@@ -897,6 +898,7 @@ private:
     QPointer<QWidget> m_docksAndPanelsGrid;
     QString m_constructedThemeSignature;
     QString m_appliedThemeSignature;
+    KeyChordDispatcher* m_keyChordDispatcher = nullptr;
 };
 
 }  // namespace gridlock::ui

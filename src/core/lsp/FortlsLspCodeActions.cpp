@@ -105,6 +105,19 @@ int FortlsLspClient::resolveCodeActionAsync(const LspCodeActionItem& item) {
   return reqId;
 }
 
+int FortlsLspClient::resolveCompletionItemAsync(const QJsonObject& rawCompletionItem) {
+  if (rawCompletionItem.isEmpty() || (!isRunning() && !m_captureOutboundForTest)) return 0;
+  const int reqId = m_nextRequestId++;
+  m_pendingCompletionResolves.insert(reqId);
+  QJsonObject req;
+  req.insert(QStringLiteral("jsonrpc"), QStringLiteral("2.0"));
+  req.insert(QStringLiteral("id"), reqId);
+  req.insert(QStringLiteral("method"), QStringLiteral("completionItem/resolve"));
+  req.insert(QStringLiteral("params"), rawCompletionItem);
+  sendJsonRpcMessage(req);
+  return reqId;
+}
+
 int FortlsLspClient::executeCommandAsync(const QString& command, const QJsonArray& arguments) {
   const QString cleanCmd = command.trimmed();
   if (cleanCmd.isEmpty() || (!isRunning() && !m_captureOutboundForTest)) {

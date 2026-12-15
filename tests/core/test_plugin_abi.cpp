@@ -76,7 +76,7 @@ static_assert(offsetof(gridlock_plugin_descriptor_t, struct_size) == 4u);
 GRIDLOCK_ABI_CHECK(gridlock_host_api_t, 184u);
 GRIDLOCK_ABI_CHECK(gridlock_core_api_t, 168u);
 GRIDLOCK_ABI_CHECK(gridlock_buf_api_t, 240u);
-GRIDLOCK_ABI_CHECK(gridlock_keymap_api_t, 184u);
+GRIDLOCK_ABI_CHECK(gridlock_keymap_api_t, 200u);
 GRIDLOCK_ABI_CHECK(gridlock_autocmd_api_t, 128u);
 GRIDLOCK_ABI_CHECK(gridlock_dbg_api_t, 272u);
 GRIDLOCK_ABI_CHECK(gridlock_ui_api_t, 240u);

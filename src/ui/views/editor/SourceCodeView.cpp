@@ -295,6 +295,10 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
 
     m_hoverTimer = new QTimer(this); m_hoverTimer->setSingleShot(true);
     connect(m_hoverTimer, &QTimer::timeout, this, &SourceCodeView::handleHoverTimeout);
+    m_snippetHoverTimer = new QTimer(this); m_snippetHoverTimer->setSingleShot(true);
+    connect(m_snippetHoverTimer, &QTimer::timeout, this, [this]() {
+        (void)previewSnippetHoverAtPos(m_lastMousePos, m_lastGlobalMousePos);
+    });
     m_lspSyncTimer = new QTimer(this); m_lspSyncTimer->setSingleShot(true);
     connect(m_lspSyncTimer, &QTimer::timeout, this, &SourceCodeView::syncLspDocument);
     m_gitDiffTimer = new QTimer(this); m_gitDiffTimer->setSingleShot(true);

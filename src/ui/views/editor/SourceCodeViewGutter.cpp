@@ -657,8 +657,6 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
     }
     const RankBadgeMetrics rankMetrics = computeRankBadgeMetrics(baseGutterFont, rankLocs);
     const int rankLaneW = rankMetrics.laneW;
-    const int bulbLaneW = gutterLightbulbLaneWidth();
-    const int foldLaneW = gutterFoldLaneWidth();
     const int firstLineOne = static_cast<int>(firstLn) + 1;
     const int lastLineOne = static_cast<int>((std::min)(lastLn, m_engine.line_count() > 0 ? m_engine.line_count() - 1 : 0)) + 1;
     const QHash<int, QVector<GutterEventMarker>> markersByLine = gutterEventMarkersByLine(firstLineOne, lastLineOne);

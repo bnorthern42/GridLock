@@ -445,6 +445,18 @@ class ConfigManager {
   bool showGitBlameGutter() const;
   /** @brief Sets and persists `editor.show_git_blame_gutter`. */
   void setShowGitBlameGutter(bool enabled);
+  /** @brief Returns the configured Vim `<leader>` key notation (`editor.leader_key`, default: `"Space"`). */
+  QString leaderKeyNotation() const;
+  /** @brief Sets and persists `editor.leader_key`. */
+  void setLeaderKeyNotation(const QString& notation);
+  /** @brief Returns the `WhichKeyPopup` activation delay in milliseconds (`editor.which_key_delay_ms`, default: 350). */
+  int whichKeyDelayMs() const;
+  /** @brief Sets and persists `editor.which_key_delay_ms`. */
+  void setWhichKeyDelayMs(int delayMs);
+  /** @brief Returns whether `LspCompletionPopup`'s side-by-side preview drawer (`editor.completion_preview_drawer`) is shown (default: true). */
+  bool showCompletionPreviewDrawer() const;
+  /** @brief Sets and persists `editor.completion_preview_drawer`. */
+  void setShowCompletionPreviewDrawer(bool enabled);
   /** @brief Returns whether LSP inlay hints are hidden while ZEN Editing Mode is active (default: true). */
   bool hideInlayHintsInZenMode() const;
   /** @brief Sets and persists `editor.hide_inlay_hints_in_zen_mode`. */

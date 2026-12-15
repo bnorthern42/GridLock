@@ -97,6 +97,12 @@ public:
         QVector<LspTextEdit> additionalTextEdits; ///< Optional side edits (e.g. auto-`#include` insertions).
         std::optional<LspTextEdit> textEdit;      ///< Optional explicit replacement range + text.
         bool isSnippet = false;                   ///< True when `insertText` uses TextMate/LSP snippet syntax.
+        QString documentation = {};               ///< Extracted symbol/snippet documentation markdown or plaintext.
+        QJsonObject rawLspItem = {};              ///< Raw `CompletionItem` JSON payload for `completionItem/resolve`.
+        QString snippetName = {};                 ///< Human-readable snippet title.
+        QString snippetVersion = {};              ///< Snippet version (`"1.0.0"`).
+        QString snippetLanguage = {};             ///< Snippet language key (`"cpp"`, `"fortran"`, `"lua"`).
+        QString snippetPackOrigin = {};           ///< Origin badge (`"Global"`, `"Workspace"`, `"snippets-<slug>.toml"`).
     };
     using CompletionEntry = LspCompletionItem;
 
@@ -403,6 +409,8 @@ public:
      * @brief Dispatches an asynchronous `codeAction/resolve` request and emits `codeActionResolved`.
      */
     int resolveCodeActionAsync(const LspCodeActionItem& item);
+    /// @brief Sends an async `completionItem/resolve` request for deferred documentation/detail.
+    int resolveCompletionItemAsync(const QJsonObject& rawCompletionItem);
 
     /**
      * @brief Dispatches an asynchronous `workspace/executeCommand` request (e.g. `clangd.applyTweak`).
@@ -608,6 +616,9 @@ signals:
      */
     void codeActionResolved(int requestId,
                             const gridlock::core::LspCodeActionItem& resolvedAction);
+    void completionItemResolved(int requestId,
+                                const QString& documentation,
+                                const QString& detail);
 
     /**
      * @brief Emitted when a `workspace/executeCommand` request completes.
@@ -831,6 +842,7 @@ private:
     QHash<int, PendingHover> m_pendingHovers;              ///< In-flight async hover requests keyed by JSON-RPC `id`.
     QHash<int, PendingCodeAction> m_pendingCodeActions;    ///< In-flight async codeAction requests keyed by JSON-RPC `id`.
     QHash<int, LspCodeActionItem> m_pendingCodeResolves;   ///< In-flight async codeAction/resolve requests keyed by `id`.
+    QSet<int> m_pendingCompletionResolves;                 ///< In-flight async completionItem/resolve request IDs.
     QHash<int, QString> m_pendingExecuteCommands;          ///< In-flight `workspace/executeCommand` requests keyed by `id`.
     QVector<QJsonObject> m_capturedOutboundForTest;        ///< Captured outbound JSON-RPC payloads for unit tests.
     QHash<int, PendingInlayHint> m_pendingInlayHints;      ///< In-flight async inlayHint requests keyed by JSON-RPC `id`.

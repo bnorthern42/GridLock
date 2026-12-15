@@ -35,7 +35,7 @@ See also: [Plugin API v2.0 Hub](Plugin-API-Hub) · [C99 ABI Reference](Plugin-C9
 
 ## 3. `gl.buf` (Direct `BufferEngine` & `AnchorStore` Bridge)
 
-All `gl.buf` operations read and mutate `BufferEngine` (`PieceTable` + `AnchorStore`) directly—with zero shadow text copies.
+All `gl.buf` operations read and mutate `BufferEngine` (`PieceTable` + `AnchorStore`) directly - with zero shadow text copies.
 
 | Symbol | Signature / Parameters | Return / Behavior |
 | :--- | :--- | :--- |
@@ -59,8 +59,10 @@ All `gl.buf` operations read and mutate `BufferEngine` (`PieceTable` + `AnchorSt
 | Symbol | Signature / Parameters | Return / Behavior |
 | :--- | :--- | :--- |
 | `gl.keymap.register_command` | `(id, title, fn, [desc])` | Registers a command in Command Palette (`Ctrl+Shift+P`) and `Tools -> Plugins`. Returns boolean. |
-| `gl.keymap.set` | `(mode, lhs, rhs, [opts])` (`mode`: `"global" \| "normal" \| "insert" \| "visual" \| "debug"`; `rhs`: command ID string or `function()`; `opts`: `{ buffer, args, desc, silent, nowait }`) | Binds single key or multi-key chord (`"<leader>mr"`, `"C-c m r"`). Returns boolean. |
+| `gl.keymap.set` | `(mode, lhs, rhs, [opts])` (`mode`: `"global" \| "normal" \| "insert" \| "visual" \| "debug"`; `rhs`: command ID string or `function()`; `opts`: `{ buffer, args, desc, silent, nowait }`) | Binds single key or multi-key chord (`"<leader>mr"`, `"C-c m r"`, `"ctrl+x m"`). Returns boolean. |
 | `gl.keymap.del` | `(mode, lhs, [buffer_id])` | Removes a keymap binding. Returns boolean. |
+| `gl.keymap.register_group` | `(prefix_lhs, label, [mode])` | Registers a `WhichKeyPopup` group label (for example `"+Git"`) at `prefix_lhs` (defaults to `"normal"` mode). Returns boolean. |
+| `gl.keymap.bind_snippet` | `(mode, lhs, snippet_prefix, [desc])` | Binds multi-stroke chord `lhs` directly to expanding snippet `snippet_prefix` in `SnippetSession` tab-stop mode. Returns boolean. |
 | `gl.autocmd.create` | `(event, fn_or_opts)` (`function(ev)` or `{ pattern = "*", group = "...", priority = 0, once = false, callback = function(ev) }`) | Subscribes to `event` and returns integer `handle` (or `nil`). |
 | `gl.autocmd.delete` | `(handle)` | Unsubscribes `handle`. Returns boolean. |
 | `gl.editor.vim_mode` | `([enabled])` (omit `enabled` to query; pass boolean `true` or `false` to update `editor.vim_mode` and synchronize open source editors) | Queries or toggles [Vim Modal Editing](Vim-Modal-Editing). Returns current boolean state. |

@@ -53,6 +53,7 @@
 #include "../dialogs/project/AboutDialog.hpp"
 #include "../dialogs/project/ProjectSettingsDialog.hpp"
 #include "../docks/HierarchyExplorerWidget.hpp"
+#include "../input/KeyChordDispatcher.hpp"
 #include "../docks/TerminalDockWidget.hpp"
 #include "../docks/VariablesDockWidget.hpp"
 #include "../utils/FileDialogHelper.hpp"
@@ -139,6 +140,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     registerViewMenuToolbarAndDockActions();
     setupStatusBar();
     setupPluginRestartBanner();
+    m_keyChordDispatcher = new KeyChordDispatcher(this, this);
 
     connect(slurmBackend, &gridlock::core::LocalSlurmBackend::statusMessage, this,
             [this](const QString& msg, bool isErr) {

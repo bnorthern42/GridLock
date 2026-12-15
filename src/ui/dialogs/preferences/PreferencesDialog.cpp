@@ -4,6 +4,7 @@
  */
 
 #include "PreferencesDialog.hpp"
+#include "../../input/KeyChordDispatcher.hpp"
 #include "../../mainwindow/MainWindow.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
@@ -391,6 +392,9 @@ void PreferencesDialog::apply() {
                               m_terminalPage->fontSize(), m_terminalPage->colorSchemeOverride()});
     if (m_terminalPage) m_terminalPage->setShellRestartNoticeVisible(prevShell != nextShell);
     if (m_keybindingsPage) m_keybindingsPage->applyPendingChanges();
+    if (auto* mw = qobject_cast<MainWindow*>(parentWidget()); mw && mw->keyChordDispatcher()) {
+        mw->keyChordDispatcher()->reloadBindings();
+    }
     if (m_toolbarPage) m_toolbarPage->applySettings();
     if (m_docksPanelsPage) m_docksPanelsPage->applySettings();
     if (m_snippetPage) m_snippetPage->applySettings();

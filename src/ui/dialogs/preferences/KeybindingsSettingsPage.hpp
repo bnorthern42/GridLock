@@ -17,6 +17,9 @@
 #include <QToolButton>
 #include <QWidget>
 
+class QComboBox;
+class QSpinBox;
+
 namespace gridlock::ui {
 
 /**
@@ -100,6 +103,8 @@ private slots:
 
 private:
     QLineEdit* m_filterEdit = nullptr;
+    QComboBox* m_leaderKeyCombo = nullptr;
+    QSpinBox* m_whichKeyDelaySpin = nullptr;
     QLabel* m_conflictLabel = nullptr;
     QTableWidget* m_table = nullptr;
     QPushButton* m_clearBtn = nullptr;

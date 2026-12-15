@@ -49,13 +49,36 @@ bool parseNamedKeyToken(const QString& tokUpper, int* outKey) {
 
 bool parseModifierPrefixedToken(QString body, KeyChord* outChord) {
   uint32_t mods = 0u;
-  while (body.size() >= 3 && body.at(1) == QLatin1Char('-')) {
-    const char16_t m = static_cast<char16_t>(QChar::toUpper(body.at(0).unicode()));
-    if (m == u'C') mods |= kModCtrl;
-    else if (m == u'M' || m == u'A') mods |= kModAlt;
-    else if (m == u'S') mods |= kModShift;
-    else break;
-    body = body.mid(2);
+  while (true) {
+    if (body.size() >= 3 && body.at(1) == QLatin1Char('-')) {
+      const char16_t m = static_cast<char16_t>(QChar::toUpper(body.at(0).unicode()));
+      if (m == u'C') mods |= kModCtrl;
+      else if (m == u'M' || m == u'A') mods |= kModAlt;
+      else if (m == u'S') mods |= kModShift;
+      else break;
+      body = body.mid(2);
+      continue;
+    }
+    const int plusIdx = body.indexOf(QLatin1Char('+'));
+    if (plusIdx > 0 && plusIdx + 1 < body.size()) {
+      const QString prefix = body.left(plusIdx).trimmed().toUpper();
+      if (prefix == QLatin1String("CTRL") || prefix == QLatin1String("CONTROL") || prefix == QLatin1String("C")) {
+        mods |= kModCtrl;
+        body = body.mid(plusIdx + 1);
+        continue;
+      }
+      if (prefix == QLatin1String("ALT") || prefix == QLatin1String("META") || prefix == QLatin1String("M") || prefix == QLatin1String("A")) {
+        mods |= kModAlt;
+        body = body.mid(plusIdx + 1);
+        continue;
+      }
+      if (prefix == QLatin1String("SHIFT") || prefix == QLatin1String("S")) {
+        mods |= kModShift;
+        body = body.mid(plusIdx + 1);
+        continue;
+      }
+    }
+    break;
   }
   if (body.isEmpty()) return false;
   int named = 0;
@@ -99,6 +122,8 @@ KeymapTrieEngine::KeymapTrieEngine(CommandRegistry* registry,
   m_vtable.set_editor_mode = &KeymapTrieEngine::cbSetEditorMode;
   m_vtable.get_vim_mode = &KeymapTrieEngine::cbGetVimMode;
   m_vtable.set_vim_mode = &KeymapTrieEngine::cbSetVimMode;
+  m_vtable.register_chord_group = &KeymapTrieEngine::cbRegisterChordGroup;
+  m_vtable.set_snippet_keymap = &KeymapTrieEngine::cbSetSnippetKeymap;
 }
 
 QVector<KeyChord> KeymapTrieEngine::parseKeySequence(const QString& lhs,
@@ -134,12 +159,23 @@ QVector<KeyChord> KeymapTrieEngine::parseKeySequence(const QString& lhs,
       }
     }
 
-    // Check Emacs whitespace-delimited modifier token (e.g. `C-c`, `C-M-x`).
+    // Check Emacs (`C-c`, `C-M-x`) or human (`ctrl+x`, `Ctrl+Shift+F`, `SPC`) whitespace-delimited token.
     int tokEnd = i;
     while (tokEnd < n && !s.at(tokEnd).isSpace() && s.at(tokEnd) != QLatin1Char('<')) ++tokEnd;
     const QString tok = s.mid(i, tokEnd - i);
+    if (tok.compare(QStringLiteral("leader"), Qt::CaseInsensitive) == 0) {
+      out.append(leaderChords);
+      i = tokEnd;
+      continue;
+    }
+    int namedTok = 0;
+    if (tok.size() > 1 && parseNamedKeyToken(tok.toUpper(), &namedTok)) {
+      out.append(KeyChord{namedTok, 0u});
+      i = tokEnd;
+      continue;
+    }
     KeyChord emacsChord;
-    if (tok.size() >= 3 && tok.at(1) == QLatin1Char('-') &&
+    if (((tok.size() >= 3 && tok.at(1) == QLatin1Char('-')) || tok.contains(QLatin1Char('+'))) &&
         parseModifierPrefixedToken(tok, &emacsChord)) {
       out.append(emacsChord);
       i = tokEnd;
@@ -219,9 +255,19 @@ bool KeymapTrieEngine::prunePluginFromNode(TrieNode& node,
       ++bit;
     }
   }
+  if (!node.groupLabel.isEmpty() &&
+      ((numericPluginId != 0u && node.groupOwnerPluginId == numericPluginId) ||
+       (!pluginId.isEmpty() && node.groupPluginIdStr == pluginId))) {
+    node.groupLabel.clear();
+    node.groupOwnerPluginId = 0u;
+    node.groupPluginIdStr.clear();
+    node.groupLhsDisplay.clear();
+    changed = true;
+  }
   for (auto cit = node.children.begin(); cit != node.children.end();) {
     if (prunePluginFromNode(*cit->second, numericPluginId, pluginId)) changed = true;
-    if (cit->second->children.empty() && cit->second->bindingsByBuffer.empty()) {
+    if (cit->second->children.empty() && cit->second->bindingsByBuffer.empty() &&
+        cit->second->groupLabel.isEmpty()) {
       cit = node.children.erase(cit);
     } else {
       ++cit;
@@ -332,6 +378,106 @@ GridLockStatus KeymapTrieEngine::setLeaderKey(const QString& leaderNotation) {
   return GRIDLOCK_OK;
 }
 
+GridLockStatus KeymapTrieEngine::registerChordGroup(uint32_t ownerPluginId,
+                                                    const QString& pluginIdStr,
+                                                    int32_t mode,
+                                                    const QString& prefixLhs,
+                                                    const QString& groupLabel) {
+  if (mode < 0 || mode >= GRIDLOCK_KEYMAP_MODE_COUNT ||
+      prefixLhs.trimmed().isEmpty() || groupLabel.trimmed().isEmpty()) {
+    return GRIDLOCK_ERR_INVALID_ARG;
+  }
+  {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    const QVector<KeyChord> seq = parseKeySequence(prefixLhs, m_leaderChords);
+    if (seq.isEmpty()) return GRIDLOCK_ERR_INVALID_ARG;
+    TrieNode* cur = &m_modeTries[static_cast<size_t>(mode)];
+    for (const KeyChord& ch : seq) {
+      auto& next = cur->children[ch];
+      if (!next) next = std::make_unique<TrieNode>();
+      cur = next.get();
+    }
+    cur->groupLabel = groupLabel.trimmed();
+    cur->groupOwnerPluginId = ownerPluginId;
+    cur->groupPluginIdStr = pluginIdStr;
+    cur->groupLhsDisplay = prefixLhs.trimmed();
+  }
+  emit keymapsChanged();
+  return GRIDLOCK_OK;
+}
+
+GridLockStatus KeymapTrieEngine::setSnippetKeymap(uint32_t ownerPluginId,
+                                                  const QString& pluginIdStr,
+                                                  int32_t mode,
+                                                  const QString& lhs,
+                                                  const QString& snippetPrefix,
+                                                  const QString& description) {
+  if (mode < 0 || mode >= GRIDLOCK_KEYMAP_MODE_COUNT ||
+      lhs.trimmed().isEmpty() || snippetPrefix.trimmed().isEmpty()) {
+    return GRIDLOCK_ERR_INVALID_ARG;
+  }
+  {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    const QVector<KeyChord> seq = parseKeySequence(lhs, m_leaderChords);
+    if (seq.isEmpty()) return GRIDLOCK_ERR_INVALID_ARG;
+    TrieNode* cur = &m_modeTries[static_cast<size_t>(mode)];
+    for (const KeyChord& ch : seq) {
+      auto& next = cur->children[ch];
+      if (!next) next = std::make_unique<TrieNode>();
+      cur = next.get();
+    }
+    KeymapLeafBinding leaf;
+    leaf.valid = true;
+    leaf.ownerPluginId = ownerPluginId;
+    leaf.pluginIdStr = pluginIdStr;
+    leaf.lhsDisplay = lhs.trimmed();
+    leaf.commandId = QStringLiteral("editor.snippet.expand");
+    leaf.args = snippetPrefix.trimmed();
+    leaf.snippetPrefix = snippetPrefix.trimmed();
+    leaf.description = description.trimmed().isEmpty()
+                           ? QStringLiteral("Expand snippet '%1'").arg(leaf.snippetPrefix)
+                           : description.trimmed();
+    cur->bindingsByBuffer[0u] = std::move(leaf);
+    m_pendingPrefix.clear();
+  }
+  emit keymapsChanged();
+  return GRIDLOCK_OK;
+}
+
+QVector<ExportedPluginChordEntry> KeymapTrieEngine::exportedPluginChords() const {
+  QVector<ExportedPluginChordEntry> out;
+  std::lock_guard<std::mutex> lock(m_mutex);
+  auto walk = [&](const auto& self, int32_t mode, const TrieNode& node) -> void {
+    if (!node.groupLabel.isEmpty() && !node.groupLhsDisplay.isEmpty()) {
+      ExportedPluginChordEntry g;
+      g.mode = mode;
+      g.lhs = node.groupLhsDisplay;
+      g.groupLabel = node.groupLabel;
+      g.isGroup = true;
+      out.append(std::move(g));
+    }
+    if (const auto git = node.bindingsByBuffer.find(0u);
+        git != node.bindingsByBuffer.end() && git->second.valid) {
+      ExportedPluginChordEntry e;
+      e.mode = mode;
+      e.lhs = git->second.lhsDisplay;
+      e.commandId = git->second.commandId;
+      e.args = git->second.args;
+      e.snippetPrefix = git->second.snippetPrefix;
+      e.description = git->second.description;
+      out.append(std::move(e));
+    }
+    for (const auto& [ch, child] : node.children) {
+      (void)ch;
+      self(self, mode, *child);
+    }
+  };
+  for (int32_t m = 0; m < GRIDLOCK_KEYMAP_MODE_COUNT; ++m) {
+    walk(walk, m, m_modeTries[static_cast<size_t>(m)]);
+  }
+  return out;
+}
+
 int32_t KeymapTrieEngine::editorMode() const {
   std::lock_guard<std::mutex> lock(m_mutex);
   return m_editorMode;
@@ -438,17 +584,18 @@ KeyMatchResult KeymapTrieEngine::advanceChord(int32_t activeMode,
       matchedLeaf = *leaf;
       m_pendingPrefix.clear();
     } else if (hasDeeper) {
-      return KeyMatchResult{KeyMatchDisposition::PendingPrefix, QString(), QString()};
+      return KeyMatchResult{KeyMatchDisposition::PendingPrefix, QString(), QString(), QString()};
     } else {
       m_pendingPrefix.clear();
-      return KeyMatchResult{KeyMatchDisposition::NoMatch, QString(), QString()};
+      return KeyMatchResult{KeyMatchDisposition::NoMatch, QString(), QString(), QString()};
     }
   }
 
-  if (m_registry != nullptr) {
+  if (m_registry != nullptr && matchedLeaf.snippetPrefix.isEmpty()) {
     (void)m_registry->invokeCommand(matchedLeaf.commandId, matchedLeaf.args);
   }
-  return KeyMatchResult{KeyMatchDisposition::Matched, matchedLeaf.commandId, matchedLeaf.args};
+  return KeyMatchResult{KeyMatchDisposition::Matched, matchedLeaf.commandId, matchedLeaf.args,
+                        matchedLeaf.snippetPrefix};
 }
 
 bool KeymapTrieEngine::wouldInterceptKeyEvent(int32_t activeMode,
@@ -685,6 +832,42 @@ GridLockStatus GRIDLOCK_CALL KeymapTrieEngine::cbSetVimMode(
       QMetaObject::invokeMethod(self, apply, Qt::QueuedConnection);
     }
     return GRIDLOCK_OK;
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL KeymapTrieEngine::cbRegisterChordGroup(
+    void* hostCtx, int32_t mode, const char* prefixLhsUtf8, const char* groupLabelUtf8) noexcept {
+  try {
+    PluginBindingContext* ctx = nullptr;
+    KeymapTrieEngine* self = keymapFromHostCtx(hostCtx, &ctx);
+    if (self == nullptr || prefixLhsUtf8 == nullptr || groupLabelUtf8 == nullptr ||
+        ctx->shuttingDown.load(std::memory_order_acquire)) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
+    return self->registerChordGroup(ctx->numericPluginId, ctx->pluginId, mode,
+                                    QString::fromUtf8(prefixLhsUtf8),
+                                    QString::fromUtf8(groupLabelUtf8));
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL KeymapTrieEngine::cbSetSnippetKeymap(
+    void* hostCtx, int32_t mode, const char* lhsUtf8, const char* snippetPrefixUtf8,
+    const char* descUtf8) noexcept {
+  try {
+    PluginBindingContext* ctx = nullptr;
+    KeymapTrieEngine* self = keymapFromHostCtx(hostCtx, &ctx);
+    if (self == nullptr || lhsUtf8 == nullptr || snippetPrefixUtf8 == nullptr ||
+        ctx->shuttingDown.load(std::memory_order_acquire)) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
+    return self->setSnippetKeymap(ctx->numericPluginId, ctx->pluginId, mode,
+                                  QString::fromUtf8(lhsUtf8),
+                                  QString::fromUtf8(snippetPrefixUtf8),
+                                  descUtf8 ? QString::fromUtf8(descUtf8) : QString());
   } catch (...) {
     return GRIDLOCK_ERR_UNSUPPORTED;
   }

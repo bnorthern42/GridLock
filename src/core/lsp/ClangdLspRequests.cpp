@@ -70,14 +70,36 @@ void ClangdLspClient::parseClangdCompletionResponseForRequests(
             if (dType.isEmpty()) dType = ld.value(QStringLiteral("description")).toString().trimmed();
         }
         if (dType.isEmpty()) dType = kLabel.toLower();
+        QString docText;
+        const QJsonValue docVal = item.value(QStringLiteral("documentation"));
+        if (docVal.isString()) {
+            docText = docVal.toString().trimmed();
+        } else if (docVal.isObject()) {
+            docText = docVal.toObject().value(QStringLiteral("value")).toString().trimmed();
+        }
         LspCompletionItem outItem;
         outItem.label = displayLabel;
         outItem.insertText = isSnippet && !rawInsert.isEmpty() ? rawInsert : text;
         outItem.kindLabel = kLabel;
         outItem.detailType = dType;
         outItem.isSnippet = isSnippet;
+        outItem.documentation = docText;
+        outItem.rawLspItem = item;
         intoItems->append(std::move(outItem));
     }
+}
+
+int ClangdLspClient::resolveCompletionItemAsync(const QJsonObject& rawCompletionItem) {
+    if (rawCompletionItem.isEmpty() || (!isRunning() && !m_captureOutboundForTest)) return 0;
+    const int reqId = m_nextRequestId++;
+    m_pendingCompletionResolves.insert(reqId);
+    QJsonObject req;
+    req.insert(QStringLiteral("jsonrpc"), QStringLiteral("2.0"));
+    req.insert(QStringLiteral("id"), reqId);
+    req.insert(QStringLiteral("method"), QStringLiteral("completionItem/resolve"));
+    req.insert(QStringLiteral("params"), rawCompletionItem);
+    sendJsonRpc(req);
+    return reqId;
 }
 
 bool ClangdLspClient::cancelRequest(int requestId) {

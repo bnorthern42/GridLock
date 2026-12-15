@@ -4,6 +4,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "../input/KeyChordDispatcher.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -247,6 +248,7 @@ void MainWindow::initializePluginSubsystem() {
   auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator);
   m_pluginManager = new gridlock::core::plugins::PluginManager(gdbCoord, this);
   auto* bridge = m_pluginManager->hostBridge();
+  if (m_keyChordDispatcher) m_keyChordDispatcher->setPluginBridge(bridge);
   bridge->setActiveRank(m_focusedRank);
   if (m_collectiveAnalyzer != nullptr) bridge->setCollectiveAnalyzer(m_collectiveAnalyzer);
   if (m_queueAnalyzer != nullptr) bridge->setQueueAnalyzer(m_queueAnalyzer);

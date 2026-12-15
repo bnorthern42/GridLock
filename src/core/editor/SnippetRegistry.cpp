@@ -28,6 +28,8 @@ namespace gridlock::core::editor {
 
 namespace {
 
+uint64_t g_snippetCacheEpoch = 1;
+
 QString tomlStr(const toml::table& tbl, std::string_view key, const QString& fallback = {}) {
   if (const auto* node = tbl.get(key); node && node->is_string()) {
     return QString::fromStdString(node->as_string()->get());
@@ -117,10 +119,12 @@ SnippetRegistry& SnippetRegistry::instance() {
 SnippetRegistry::SnippetRegistry(QObject* parent)
     : QObject(parent), m_watcher(new QFileSystemWatcher(this)) {
   connect(m_watcher, &QFileSystemWatcher::fileChanged, this, [this](const QString&) {
+    ++g_snippetCacheEpoch;
     rebuildWatchList(m_watchedWorkspaceRoot);
     emit snippetsChanged();
   });
   connect(m_watcher, &QFileSystemWatcher::directoryChanged, this, [this](const QString&) {
+    ++g_snippetCacheEpoch;
     rebuildWatchList(m_watchedWorkspaceRoot);
     emit snippetsChanged();
   });
@@ -264,6 +268,7 @@ std::optional<SnippetPackDocument> SnippetRegistry::parseTomlString(
       tpl.enabled = true;
     }
     tpl.packSlug = doc.pack.slug;
+    tpl.chord = tomlStr(st, "chord").trimmed();
     tpl.sourceFilePath = sourceFilePath;
     tpl.entryIndexInFile = static_cast<int>(doc.snippets.size());
     tpl.origin = origin;
@@ -352,6 +357,9 @@ QString SnippetRegistry::serializeTomlString(const SnippetPackDocument& doc) {
     if (!sn.description.trimmed().isEmpty()) {
       ts << "description = " << escapeTomlBasicLine(sn.description.trimmed()) << "\n";
     }
+    if (!sn.chord.trimmed().isEmpty()) {
+      ts << "chord = " << escapeTomlBasicLine(sn.chord.trimmed()) << "\n";
+    }
     ts << "enabled = " << (sn.enabled ? "true" : "false") << "\n";
     ts << "body = " << serializeMultilineBody(sn.body) << "\n";
     if (i + 1 < doc.snippets.size()) ts << "\n";
@@ -386,6 +394,7 @@ bool SnippetRegistry::saveTomlFileAtomically(const QString& filePath,
     if (errorOut) *errorOut = sf.errorString();
     return false;
   }
+  ++g_snippetCacheEpoch;
   return true;
 }
 
@@ -546,6 +555,7 @@ QVector<SnippetTemplate> SnippetRegistry::loadUserSnippets(const QString& langua
           .language = itemLang.isEmpty() ? QStringLiteral("all") : itemLang,
           .version = QStringLiteral("1.0.0"),
           .packSlug = QStringLiteral("legacy_json"),
+          .chord = obj.value(QStringLiteral("chord")).toString().trimmed(),
           .sourceFilePath = fullPath,
           .origin = SnippetOrigin::LegacyJson,
           .enabled = obj.value(QStringLiteral("enabled")).toBool(true),
@@ -800,6 +810,7 @@ QVector<SnippetTemplate> SnippetRegistry::matchingSnippetsForFile(const QString&
 }
 
 void SnippetRegistry::reloadAndWatch(const QString& workspaceRoot) {
+  ++g_snippetCacheEpoch;
   m_watchedWorkspaceRoot = workspaceRoot.trimmed().isEmpty()
                                ? ConfigManager::instance().workspacePath().trimmed()
                                : workspaceRoot.trimmed();

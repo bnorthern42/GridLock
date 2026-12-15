@@ -505,6 +505,35 @@ int l_keymap_del(lua_State* L) {
   return 1;
 }
 
+int l_keymap_register_group(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->keymap || !rt->host()->keymap->register_chord_group) return 0;
+  const char* prefix = luaL_checkstring(L, 1);
+  const char* label = luaL_checkstring(L, 2);
+  int32_t mode = GRIDLOCK_KEYMAP_MODE_NORMAL;
+  if (!lua_isnoneornil(L, 3)) {
+    mode = parseKeymapMode(L, 3);
+  }
+  const GridLockStatus st =
+      rt->host()->keymap->register_chord_group(rt->host()->host_ctx, mode, prefix, label);
+  lua_pushboolean(L, st == GRIDLOCK_OK ? 1 : 0);
+  return 1;
+}
+
+int l_keymap_bind_snippet(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->keymap || !rt->host()->keymap->set_snippet_keymap) return 0;
+  const int32_t mode = parseKeymapMode(L, 1);
+  const char* lhs = luaL_checkstring(L, 2);
+  const char* snipPfx = luaL_checkstring(L, 3);
+  const char* desc = luaL_optstring(L, 4, "");
+  const GridLockStatus st =
+      rt->host()->keymap->set_snippet_keymap(rt->host()->host_ctx, mode, lhs, snipPfx, desc);
+  if (st == GRIDLOCK_OK) rt->trackKeymap(mode, lhs, 0u);
+  lua_pushboolean(L, st == GRIDLOCK_OK ? 1 : 0);
+  return 1;
+}
+
 // --- gl.autocmd ---
 
 int l_autocmd_create(lua_State* L) {
@@ -682,6 +711,8 @@ void registerLuaCoreBindings(lua_State* L, LuaVmRuntime* /*rt*/, int glTableIdx)
       {"register_command", &l_keymap_register_command},
       {"set", &l_keymap_set},
       {"del", &l_keymap_del},
+      {"register_group", &l_keymap_register_group},
+      {"bind_snippet", &l_keymap_bind_snippet},
       {nullptr, nullptr},
   };
   lua_newtable(L);
