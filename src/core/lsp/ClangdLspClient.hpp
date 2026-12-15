@@ -26,6 +26,7 @@
 
 #include "../utils/JsonRpcFramer.hpp"
 #include "LspInlayHintTypes.hpp"
+#include "LspSignatureHelpTypes.hpp"
 #include "WorkspaceEditApplier.hpp"
 
 namespace gridlock::core {
@@ -416,6 +417,22 @@ public:
                                         quint64* outGeneration = nullptr);
 
     /**
+     * @brief Dispatches an asynchronous `textDocument/signatureHelp` request, cancelling any
+     *        older in-flight signature-help request for @p filePath.
+     */
+    quint64 requestSignatureHelpAsync(
+        const QString& filePath,
+        const QString& sourceText,
+        const LspPosition& position,
+        LspSignatureTriggerKind triggerKind,
+        const QString& triggerCharacter = QString(),
+        bool isRetrigger = false,
+        const std::optional<LspSignatureHelp>& activeSignatureHelp = std::nullopt);
+
+    /** @brief Cancels any in-flight `textDocument/signatureHelp` request for @p filePath. */
+    bool cancelSignatureHelpForFile(const QString& filePath);
+
+    /**
      * @brief Terminates any active clangd background process cleanly on destruction.
      */
     ~ClangdLspClient() override;
@@ -539,6 +556,13 @@ signals:
     void inlayHintRefreshRequested();
 
     /**
+     * @brief Emitted when a non-stale `textDocument/signatureHelp` response arrives for @p filePath.
+     */
+    void signatureHelpReady(quint64 generation,
+                            const QString& filePath,
+                            const gridlock::core::LspSignatureHelp& signatureHelp);
+
+    /**
      * @brief Emitted when malformed, oversized, or corrupted JSON-RPC framing is rejected.
      */
     void protocolError(const QString& message);
@@ -578,6 +602,11 @@ private:
         QString filePath;
         quint64 generation = 0;
         LspRange range{};
+    };
+
+    struct PendingSignatureHelp {
+        QString filePath;
+        quint64 generation = 0;
     };
 
     /**
@@ -646,10 +675,14 @@ private:
     QHash<int, PendingCodeAction> m_pendingCodeActions;    ///< In-flight async codeAction requests keyed by JSON-RPC `id`.
     QHash<int, LspCodeActionItem> m_pendingCodeResolves;   ///< In-flight async codeAction/resolve requests keyed by `id`.
     QHash<int, PendingInlayHint> m_pendingInlayHints;      ///< In-flight async inlayHint requests keyed by JSON-RPC `id`.
+    QHash<int, PendingSignatureHelp> m_pendingSignatureHelps; ///< In-flight async signatureHelp requests keyed by `id`.
     QHash<QString, int> m_activeInlayReqIdByFile;          ///< Active in-flight inlayHint JSON-RPC `id` per canonical file.
     QHash<QString, quint64> m_latestInlayGenByFile;        ///< Latest monotonic inlayHint generation per canonical file.
+    QHash<QString, int> m_activeSigReqIdByFile;            ///< Active in-flight signatureHelp JSON-RPC `id` per canonical file.
+    QHash<QString, quint64> m_latestSigGenByFile;          ///< Latest monotonic signatureHelp generation per canonical file.
     quint64 m_nextCodeActionSeq = 1;                      ///< Monotonic async codeAction sequence counter.
     quint64 m_nextInlayHintGen = 1;                       ///< Monotonic async inlayHint generation counter.
+    quint64 m_nextSignatureHelpGen = 1;                   ///< Monotonic async signatureHelp generation counter.
     QHash<int, QJsonObject> m_completedResponses;          ///< Bounded cache of completed JSON-RPC responses indexed by `id`.
     QVector<int> m_completedResponseOrder;                ///< Insertion order for evicting stale `m_completedResponses` entries.
     QHash<QString, int> m_openDocumentVersions;            ///< Tracks open document URI -> latest LSP version number.

@@ -13,6 +13,7 @@
 #include "../../../core/plugins/PluginHostBridge.hpp"
 #include "../../EditorTabManager.hpp"
 #include "LspCodeActionPopup.hpp"
+#include "LspSignaturePopup.hpp"
 
 #include <QDir>
 #include <QFileInfo>
@@ -312,6 +313,148 @@ void SourceCodeView::syncDebuggerInlaySuppression() {
     }
   }
   m_editorViewport->set_inlay_suppressed_lines(std::move(suppressed));
+}
+
+void SourceCodeView::ensureSignaturePopup() {
+  if (!m_signaturePopup) {
+    m_signaturePopup = new LspSignaturePopup(this);
+  }
+}
+
+void SourceCodeView::dismissSignaturePopup() {
+  m_activeCallSite = {};
+  if (m_signaturePopup && m_signaturePopup->isVisible()) {
+    m_signaturePopup->hide();
+  }
+  if (!m_currentFilePath.isEmpty()) {
+    if (core::FortlsLspClient::isFortranFile(m_currentFilePath)) {
+      (void)core::FortlsLspClient::instance().cancelSignatureHelpForFile(m_currentFilePath);
+    } else {
+      (void)core::ClangdLspClient::instance().cancelSignatureHelpForFile(m_currentFilePath);
+    }
+  }
+}
+
+bool SourceCodeView::triggerSignatureHelpAtCursor(core::LspSignatureTriggerKind triggerKind,
+                                                  const QString& triggerChar) {
+  if (m_largeFileMode || m_currentFilePath.isEmpty() || isPlainDataFile(m_currentFilePath)) {
+    return false;
+  }
+  const QString src = toPlainText();
+  const int zeroLine = cursorLineZeroBased();
+  const int zeroCol = cursorColumnZeroBased();
+  m_activeCallSite = core::lsp_signature_help::findEnclosingCallSite(src, zeroLine, zeroCol);
+  if (!m_activeCallSite.insideCall && triggerKind != core::LspSignatureTriggerKind::Invoked) {
+    dismissSignaturePopup();
+    return false;
+  }
+
+  const bool isRetrigger = (m_signaturePopup && m_signaturePopup->isVisible());
+  const std::optional<core::LspSignatureHelp> activeHelp =
+      isRetrigger ? std::optional<core::LspSignatureHelp>(m_signaturePopup->signatureHelp())
+                  : std::nullopt;
+  const core::LspPosition pos{zeroLine, zeroCol};
+
+  if (core::FortlsLspClient::isFortranFile(m_currentFilePath)) {
+    m_latestSignatureHelpGen = core::FortlsLspClient::instance().requestSignatureHelpAsync(
+        m_currentFilePath, src, pos, triggerKind, triggerChar, isRetrigger, activeHelp);
+  } else {
+    m_latestSignatureHelpGen = core::ClangdLspClient::instance().requestSignatureHelpAsync(
+        m_currentFilePath, src, pos, triggerKind, triggerChar, isRetrigger, activeHelp);
+  }
+  return m_latestSignatureHelpGen != 0;
+}
+
+void SourceCodeView::positionAndShowSignaturePopup(const core::LspSignatureHelp& help) {
+  if (help.isEmpty()) {
+    dismissSignaturePopup();
+    return;
+  }
+  ensureSignaturePopup();
+  m_signaturePopup->setSignatureHelp(help);
+
+  // Anchor just above the opening `(` / `<` call site so it never obscures the active typing line.
+  const QString src = toPlainText();
+  const core::CallSiteContext ctx = core::lsp_signature_help::findEnclosingCallSite(
+      src, cursorLineZeroBased(), cursorColumnZeroBased());
+  int anchorLineOne = currentLineNumber();
+  int anchorColUtf16 = cursorColumnZeroBased();
+  if (ctx.insideCall) {
+    m_activeCallSite = ctx;
+    anchorLineOne = ctx.openLineZeroBased + 1;
+    anchorColUtf16 = ctx.openColUtf16;
+  }
+
+  QPoint globalAnchor;
+  int lineH = 18;
+  if (m_editorViewport && m_engine.line_count() > 0) {
+    const size_t ln0 =
+        (std::min)(static_cast<size_t>((std::max)(0, anchorLineOne - 1)), m_engine.line_count() - 1);
+    const std::string lineUtf8 = m_engine.line_text(ln0);
+    const QString lineQ = QString::fromUtf8(lineUtf8.data(), static_cast<qsizetype>(lineUtf8.size()));
+    const int clampedCol = std::clamp(anchorColUtf16, 0, static_cast<int>(lineQ.size()));
+    const size_t byteCol = static_cast<size_t>(lineQ.left(clampedCol).toUtf8().size());
+    const QRect vpCaret =
+        m_editorViewport->byte_to_cursor_rect(m_engine.line_range(ln0).start_byte + byteCol);
+    lineH = (std::max)(14, vpCaret.height());
+    globalAnchor = viewport() ? viewport()->mapToGlobal(vpCaret.topLeft())
+                              : mapToGlobal(vpCaret.topLeft());
+  } else {
+    globalAnchor = mapToGlobal(cursorRect().topLeft());
+  }
+
+  m_signaturePopup->positionNearAnchor(globalAnchor, lineH);
+  m_signaturePopup->show();
+}
+
+void SourceCodeView::handlePostKeySignatureHelp(const QString& typedText) {
+  if (typedText.isEmpty()) return;
+  const QChar ch = typedText.at(0);
+  if (ch == QLatin1Char('(') || ch == QLatin1Char(',') || ch == QLatin1Char('<')) {
+    const QString src = toPlainText();
+    const core::CallSiteContext ctx = core::lsp_signature_help::findEnclosingCallSite(
+        src, cursorLineZeroBased(), cursorColumnZeroBased());
+    if (ctx.insideCall) {
+      if (m_signaturePopup && m_signaturePopup->isVisible() &&
+          ctx.openLineZeroBased == m_activeCallSite.openLineZeroBased &&
+          ctx.openColUtf16 == m_activeCallSite.openColUtf16) {
+        m_signaturePopup->setActiveParameterIndex(ctx.commaCount);
+      }
+      (void)triggerSignatureHelpAtCursor(core::LspSignatureTriggerKind::TriggerCharacter,
+                                         QString(ch));
+    }
+    return;
+  }
+  if (ch == QLatin1Char(')')) {
+    const QString src = toPlainText();
+    const core::CallSiteContext ctx = core::lsp_signature_help::findEnclosingCallSite(
+        src, cursorLineZeroBased(), cursorColumnZeroBased());
+    if (!ctx.insideCall) {
+      dismissSignaturePopup();
+    } else if (m_signaturePopup && m_signaturePopup->isVisible()) {
+      m_activeCallSite = ctx;
+      (void)triggerSignatureHelpAtCursor(core::LspSignatureTriggerKind::TriggerCharacter,
+                                         QStringLiteral(")"));
+    }
+  }
+}
+
+void SourceCodeView::updateSignaturePopupForCursorMove() {
+  if (!m_signaturePopup || !m_signaturePopup->isVisible()) return;
+  const core::CallSiteContext ctx = core::lsp_signature_help::findEnclosingCallSite(
+      toPlainText(), cursorLineZeroBased(), cursorColumnZeroBased());
+  if (!ctx.insideCall) {
+    dismissSignaturePopup();
+    return;
+  }
+  if (ctx.openLineZeroBased != m_activeCallSite.openLineZeroBased ||
+      ctx.openColUtf16 != m_activeCallSite.openColUtf16) {
+    m_activeCallSite = ctx;
+    (void)triggerSignatureHelpAtCursor(core::LspSignatureTriggerKind::ContentChange, {});
+  } else if (ctx.commaCount != m_activeCallSite.commaCount) {
+    m_activeCallSite.commaCount = ctx.commaCount;
+    m_signaturePopup->setActiveParameterIndex(ctx.commaCount);
+  }
 }
 
 }  // namespace gridlock::ui

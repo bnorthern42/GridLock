@@ -265,8 +265,10 @@ core_src_files = [
   'src/core/lsp/ClangdLspClient.cpp',
   'src/core/lsp/ClangdLspCodeActions.cpp',
   'src/core/lsp/FortlsLspClient.cpp',
+  'src/core/lsp/FortlsLspCodeActions.cpp',
   'src/core/lsp/ClangdLspNavigation.cpp',
   'src/core/lsp/LspInlayHintTypes.cpp',
+  'src/core/lsp/LspSignatureHelpTypes.cpp',
   'src/core/lsp/WorkspaceEditApplier.cpp',
   'src/core/project/BuildProfileManager.cpp',
   'src/core/project/ProjectScaffolder.cpp',
@@ -558,7 +560,7 @@ ui_src_files = [
   'src/ui/mainwindow/MainWindowExecution.cpp', 'src/ui/mainwindow/MainWindowLaunch.cpp', 'src/ui/mainwindow/MainWindowInspection.cpp',
   'src/ui/mainwindow/MainWindowBuild.cpp', 'src/ui/mainwindow/MainWindowPlugins.cpp', 'src/ui/mainwindow/MainWindowPluginSurfaces.cpp',
   'src/ui/views/mpi/ServerRackView.cpp',
-  'src/ui/views/mpi/MpiCartesianGridWidget.cpp', 'src/ui/views/editor/SourceCodeView.cpp', 'src/ui/views/editor/SourceCodeViewCodeActions.cpp', 'src/ui/views/editor/LspCodeActionPopup.cpp', 'src/ui/views/editor/EventPointVisuals.cpp', 'src/ui/views/editor/SourceCodeViewGutter.cpp', 'src/ui/views/editor/SourceCodeViewOverlays.cpp', 'src/ui/views/editor/SourceCodeViewInteraction.cpp', 'src/ui/views/editor/SourceCodeEditingHelpers.cpp', 'src/ui/views/editor/EditorBreadcrumbBar.cpp',
+  'src/ui/views/mpi/MpiCartesianGridWidget.cpp', 'src/ui/views/editor/SourceCodeView.cpp', 'src/ui/views/editor/SourceCodeViewCodeActions.cpp', 'src/ui/views/editor/LspCodeActionPopup.cpp', 'src/ui/views/editor/LspSignaturePopup.cpp', 'src/ui/views/editor/EventPointVisuals.cpp', 'src/ui/views/editor/SourceCodeViewGutter.cpp', 'src/ui/views/editor/SourceCodeViewOverlays.cpp', 'src/ui/views/editor/SourceCodeViewInteraction.cpp', 'src/ui/views/editor/SourceCodeEditingHelpers.cpp', 'src/ui/views/editor/EditorBreadcrumbBar.cpp',
   'src/ui/views/editor/CsvTablePreviewWidget.cpp',
   'src/ui/dialogs/plotter/ArrayPlotCanvas.cpp', 'src/ui/dialogs/plotter/ArrayPlotCanvasInput.cpp', 'src/ui/dialogs/plotter/ArrayPlotDialog.cpp',
   'src/ui/dialogs/plotter/ArrayPlotExport.cpp', 'src/ui/dialogs/plotter/TensorSliceTableModel.cpp',
@@ -610,7 +612,7 @@ ui_src_files = [
 
 ui_moc_headers = [
   'src/ui/mainwindow/MainWindow.hpp', 'src/ui/views/mpi/ServerRackView.hpp', 'src/ui/views/mpi/MpiCartesianGridWidget.hpp',
-  'src/ui/views/editor/SourceCodeView.hpp', 'src/ui/views/editor/LspCodeActionPopup.hpp',
+  'src/ui/views/editor/SourceCodeView.hpp', 'src/ui/views/editor/LspCodeActionPopup.hpp', 'src/ui/views/editor/LspSignaturePopup.hpp',
   'src/ui/views/editor/CsvTablePreviewWidget.hpp', 'src/ui/views/editor/EditorBreadcrumbBar.hpp',
   'src/ui/dialogs/plotter/ArrayPlotCanvas.hpp', 'src/ui/dialogs/plotter/ArrayPlotDialog.hpp', 'src/ui/dialogs/plotter/TensorSliceTableModel.hpp',
   'src/ui/dialogs/graph/PointerGraphDialog.hpp', 'src/ui/dialogs/graph/PointerGraphNodeItem.hpp', 'src/ui/dialogs/calculator/ProgrammerCalculatorDialog.hpp',
@@ -1048,6 +1050,11 @@ gridlock_lsp_inlay_hints_tests = executable('gridlock_lsp_inlay_hints_tests', ['
   qt6.compile_moc(sources : 'tests/core/test_lsp_inlay_hints.cpp', dependencies : qt6_dep),
   dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
 test('lsp_inlay_hints_tests', gridlock_lsp_inlay_hints_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_lsp_signature_help_tests = executable('gridlock_lsp_signature_help_tests', ['tests/core/test_lsp_signature_help.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_lsp_signature_help.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
+test('lsp_signature_help_tests', gridlock_lsp_signature_help_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_launch_config_tests = executable('gridlock_launch_config_tests', ['tests/core/test_launch_config.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_launch_config.cpp', dependencies : qt6_dep),

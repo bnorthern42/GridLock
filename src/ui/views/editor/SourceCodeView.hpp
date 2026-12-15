@@ -28,6 +28,7 @@
 #include "../../../core/editor/BufferEngine.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
 #include "../../../core/lsp/LspInlayHintTypes.hpp"
+#include "../../../core/lsp/LspSignatureHelpTypes.hpp"
 #include "../../../core/lsp/WorkspaceEditApplier.hpp"
 #include "../../../core/utils/SourceCodeFoldEngine.hpp"
 #include "../../../core/utils/WorkspaceSecurityGuard.hpp"
@@ -62,6 +63,7 @@ namespace gridlock::ui {
 class InlineFindBar;
 class LspCodeActionPopup;
 class LspCompletionPopup;
+class LspSignaturePopup;
 class VimExCommandBar;
 
 /// @class SourceCodeView
@@ -503,6 +505,14 @@ public:
     void setInlayHints(const QVector<core::LspInlayHint>& hints);
     /// @brief Dispatches a debounced `textDocument/inlayHint` query scoped to the visible viewport range (+ margin).
     void requestVisibleInlayHints();
+    /// @brief Triggers LSP `textDocument/signatureHelp` at the primary cursor (`Ctrl+Shift+Space` or `(`, `,`, `<`).
+    bool triggerSignatureHelpAtCursor(
+        core::LspSignatureTriggerKind triggerKind = core::LspSignatureTriggerKind::Invoked,
+        const QString& triggerChar = QString());
+    /// @brief Hides the active `LspSignaturePopup` if visible and cancels any pending request.
+    void dismissSignaturePopup();
+    /// @brief Returns the active `LspSignaturePopup` instance (or `nullptr` before first invocation).
+    [[nodiscard]] LspSignaturePopup* signaturePopup() const noexcept { return m_signaturePopup; }
 
     using GitLineState = SourceGitLineState;
     /// @brief Parses a unified git diff string into 1-based `GitLineState` entries.
@@ -707,6 +717,10 @@ private:
 
     void ensureCompletionPopup();
     void ensureCodeActionPopup();
+    void ensureSignaturePopup();
+    void handlePostKeySignatureHelp(const QString& typedText);
+    void updateSignaturePopupForCursorMove();
+    void positionAndShowSignaturePopup(const core::LspSignatureHelp& help);
     void refreshCodeActionLightbulbsFromDiagnostics();
     void applyLspInlayHintsRange(const core::LspRange& range, const QVector<core::LspInlayHint>& hints);
     void syncDebuggerInlaySuppression();
@@ -751,6 +765,7 @@ private:
 
     LspCompletionPopup* m_completionPopup = nullptr;
     LspCodeActionPopup* m_codeActionPopup = nullptr;
+    LspSignaturePopup* m_signaturePopup = nullptr;
     InlineFindBar* m_findBar = nullptr;
     VimExCommandBar* m_exCommandBar = nullptr;
     QVector<core::editor::AnchorId> m_diagnosticAnchors;
@@ -776,7 +791,9 @@ private:
     quint64 m_latestCompletionSeq = 0;
     quint64 m_latestCodeActionSeq = 0;
     quint64 m_latestInlayHintGen = 0;
+    quint64 m_latestSignatureHelpGen = 0;
     int m_pendingCodeResolveReqId = 0;
+    core::CallSiteContext m_activeCallSite{};
     std::atomic<quint64> m_gitDiffSeq{0};
     QPoint m_lastMousePos;
     QPoint m_lastGlobalMousePos;

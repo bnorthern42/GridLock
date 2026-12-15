@@ -33,6 +33,7 @@ QJsonObject ClangdLspClient::buildInitializeCapabilitiesJson() {
            {QStringLiteral("rename"), QJsonObject{{QStringLiteral("prepareSupport"), true}}},
            {QStringLiteral("codeAction"), lsp_code_action::buildClientCapabilityJson()},
            {QStringLiteral("inlayHint"), lsp_inlay_hint::buildTextDocumentCapabilityJson()},
+           {QStringLiteral("signatureHelp"), lsp_signature_help::buildClientCapabilityJson()},
        }},
       {QStringLiteral("workspace"),
        QJsonObject{
@@ -194,6 +195,46 @@ quint64 ClangdLspClient::requestInlayHintsAsync(const QString& filePath,
                                         .range = visibleRange,
                                     });
   sendJsonRpc(lsp_inlay_hint::buildInlayHintRequestJson(reqId, cleanPath, visibleRange));
+  return gen;
+}
+
+bool ClangdLspClient::cancelSignatureHelpForFile(const QString& filePath) {
+  const QString cleanPath = lsp_code_action::normalizeUriOrPath(filePath);
+  if (cleanPath.isEmpty()) return false;
+  m_latestSigGenByFile.insert(cleanPath, m_nextSignatureHelpGen++);
+  const int prevReqId = m_activeSigReqIdByFile.take(cleanPath);
+  if (prevReqId > 0) return cancelRequest(prevReqId);
+  return false;
+}
+
+quint64 ClangdLspClient::requestSignatureHelpAsync(
+    const QString& filePath,
+    const QString& sourceText,
+    const LspPosition& position,
+    LspSignatureTriggerKind triggerKind,
+    const QString& triggerCharacter,
+    bool isRetrigger,
+    const std::optional<LspSignatureHelp>& activeSignatureHelp) {
+  const QString cleanPath = lsp_code_action::normalizeUriOrPath(filePath);
+  if (cleanPath.isEmpty()) return 0;
+
+  const int prevReqId = m_activeSigReqIdByFile.take(cleanPath);
+  if (prevReqId > 0) (void)cancelRequest(prevReqId);
+
+  const quint64 gen = m_nextSignatureHelpGen++;
+  m_latestSigGenByFile.insert(cleanPath, gen);
+
+  if (!ensureServerInitialized(QFileInfo(cleanPath).absolutePath())) return 0;
+
+  syncDocument(cleanPath, sourceText);
+  const int reqId = m_nextRequestId++;
+  m_activeSigReqIdByFile.insert(cleanPath, reqId);
+  m_pendingSignatureHelps.insert(reqId, PendingSignatureHelp{
+                                            .filePath = cleanPath,
+                                            .generation = gen,
+                                        });
+  sendJsonRpc(lsp_signature_help::buildSignatureHelpRequestJson(
+      reqId, cleanPath, position, triggerKind, triggerCharacter, isRetrigger, activeSignatureHelp));
   return gen;
 }
 

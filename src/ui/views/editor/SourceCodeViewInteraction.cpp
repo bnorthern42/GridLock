@@ -13,6 +13,7 @@
 #include "../../../core/utils/SafeFileLoader.hpp"
 #include "../../dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "LspCodeActionPopup.hpp"
+#include "LspSignaturePopup.hpp"
 #include "SourceCodeEditingHelpers.hpp"
 
 #include <QtWidgets>
@@ -397,6 +398,17 @@ bool SourceCodeView::handleShortcutOverrideKey(QKeyEvent* ke) {
     if (nm == Qt::AltModifier && (ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter)) {
         ke->accept(); return true;
     }
+    if ((ke->modifiers() & Qt::ControlModifier) && (ke->modifiers() & Qt::ShiftModifier) &&
+        ke->key() == Qt::Key_Space) {
+        ke->accept(); return true;
+    }
+    if (m_signaturePopup && m_signaturePopup->isVisible()) {
+        if (ke->key() == Qt::Key_Escape) { ke->accept(); return true; }
+        if (nm == Qt::AltModifier && (ke->key() == Qt::Key_Up || ke->key() == Qt::Key_Down) &&
+            m_signaturePopup->overloadCount() > 1) {
+            ke->accept(); return true;
+        }
+    }
     if (m_editorController && m_editorController->is_vim_mode_enabled()) {
         if (ke->key() == Qt::Key_Escape || (nm == Qt::ControlModifier && ke->key() == Qt::Key_BracketLeft)) {
             ke->accept(); return true;
@@ -433,6 +445,31 @@ bool SourceCodeView::interceptKeyBeforeController(QKeyEvent* event) {
             event->accept(); return true;
         }
         if (event->key() == Qt::Key_Escape) { m_codeActionPopup->hide(); event->accept(); return true; }
+    }
+    if ((event->modifiers() & Qt::ControlModifier) && (event->modifiers() & Qt::ShiftModifier) &&
+        event->key() == Qt::Key_Space) {
+        (void)triggerSignatureHelpAtCursor(core::LspSignatureTriggerKind::Invoked, {});
+        event->accept();
+        return true;
+    }
+    if (m_signaturePopup && m_signaturePopup->isVisible()) {
+        if (chordMods == Qt::AltModifier && event->key() == Qt::Key_Up &&
+            m_signaturePopup->overloadCount() > 1) {
+            m_signaturePopup->cycleOverload(-1);
+            event->accept();
+            return true;
+        }
+        if (chordMods == Qt::AltModifier && event->key() == Qt::Key_Down &&
+            m_signaturePopup->overloadCount() > 1) {
+            m_signaturePopup->cycleOverload(+1);
+            event->accept();
+            return true;
+        }
+        if (event->key() == Qt::Key_Escape) {
+            dismissSignaturePopup();
+            event->accept();
+            return true;
+        }
     }
     if (m_completionPopup && m_completionPopup->isVisible()) {
         if (event->key() == Qt::Key_Down) { m_completionPopup->selectNext(); event->accept(); return true; }
@@ -512,6 +549,7 @@ void SourceCodeView::triggerPostKeyCompletion(const QString& txt) {
                (txt.at(0).isLetterOrNumber() || txt.at(0) == QLatin1Char('_')) && m_completionTimer) {
         m_completionTimer->start(75);
     }
+    handlePostKeySignatureHelp(txt);
 }
 
 bool SourceCodeView::eventFilter(QObject* watched, QEvent* event) {

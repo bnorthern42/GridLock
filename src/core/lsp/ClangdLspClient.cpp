@@ -149,7 +149,9 @@ void ClangdLspClient::resetSessionState(bool clearDocumentTexts) {
     m_pendingCodeActions.clear();
     m_pendingCodeResolves.clear();
     m_pendingInlayHints.clear();
+    m_pendingSignatureHelps.clear();
     m_activeInlayReqIdByFile.clear();
+    m_activeSigReqIdByFile.clear();
     m_pendingCompletionRequestId = -1;
     m_completedResponses.clear();
     m_completedResponseOrder.clear();
@@ -598,6 +600,20 @@ void ClangdLspClient::processRawOutput(const QByteArray& data) {
                 continue;
             }
 
+            if (m_pendingSignatureHelps.contains(id)) {
+                const PendingSignatureHelp pending = m_pendingSignatureHelps.take(id);
+                if (m_activeSigReqIdByFile.value(pending.filePath, -1) == id) {
+                    m_activeSigReqIdByFile.remove(pending.filePath);
+                }
+                if (pending.generation == m_latestSigGenByFile.value(pending.filePath, 0) &&
+                    !obj.contains(QStringLiteral("error"))) {
+                    const auto help = lsp_signature_help::parseSignatureHelpResult(
+                        obj.value(QStringLiteral("result")));
+                    emit signatureHelpReady(pending.generation, pending.filePath, help);
+                }
+                continue;
+            }
+
             if (!m_completedResponses.contains(id)) {
                 m_completedResponseOrder.append(id);
             }
@@ -661,6 +677,12 @@ bool ClangdLspClient::cancelRequest(int requestId) {
         const PendingInlayHint removed = m_pendingInlayHints.take(requestId);
         if (m_activeInlayReqIdByFile.value(removed.filePath, -1) == requestId) {
             m_activeInlayReqIdByFile.remove(removed.filePath);
+        }
+    }
+    if (m_pendingSignatureHelps.contains(requestId)) {
+        const PendingSignatureHelp removed = m_pendingSignatureHelps.take(requestId);
+        if (m_activeSigReqIdByFile.value(removed.filePath, -1) == requestId) {
+            m_activeSigReqIdByFile.remove(removed.filePath);
         }
     }
     if (m_pendingCompletionRequestId == requestId) m_pendingCompletionRequestId = -1;

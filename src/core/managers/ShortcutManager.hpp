@@ -73,6 +73,7 @@ class ShortcutManager : public QObject {
     std::function<void()> foldAll;
     std::function<void()> unfoldAll;
     std::function<void()> quickFix;
+    std::function<void()> signatureHelp;
     std::function<void()> runWithoutDebugger;
   };
 

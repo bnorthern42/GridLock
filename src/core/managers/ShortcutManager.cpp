@@ -214,6 +214,10 @@ void ShortcutManager::initialize(HostHooks hostHooks) {
                        QStringLiteral("Quick Fix / Code Action..."), QKeySequence(Qt::ALT | Qt::Key_Return),
                        [this, invokeHook]() { invokeHook(m_hostHooks.quickFix); });
 
+  registerChordBinding(QStringLiteral("editor.signature_help"), QStringLiteral("Edit"),
+                       QStringLiteral("Trigger Signature Help"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Space),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.signatureHelp); });
+
   registerChordBinding(QStringLiteral("edit.revert_all_patches"), QStringLiteral("Edit"),
                        QStringLiteral("Revert All Binary Patches"), QKeySequence(),
                        [this, invokeHook]() { invokeHook(m_hostHooks.revertAllPatches); });

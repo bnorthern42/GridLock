@@ -6,6 +6,7 @@
 
 #include "SourceCodeView.hpp"
 #include "LspCodeActionPopup.hpp"
+#include "LspSignaturePopup.hpp"
 #include "../../../core/execution_control/EventPointRegistry.hpp"
 #include "../../../core/execution_control/TimepointTracker.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
@@ -189,7 +190,7 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
     connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::inlayHintsReady, this,
             [this](quint64 gen, const QString& filePath, const core::LspRange& range,
                    const QVector<core::LspInlayHint>& hints) {
-                if (gen != m_latestInlayHintGen || m_currentFilePath.isEmpty()) return;
+                if (gen == 0 || gen != m_latestInlayHintGen || m_currentFilePath.isEmpty()) return;
                 if (core::lsp_code_action::normalizeUriOrPath(m_currentFilePath) !=
                     core::lsp_code_action::normalizeUriOrPath(filePath)) {
                     return;
@@ -203,7 +204,7 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
     connect(&core::FortlsLspClient::instance(), &core::FortlsLspClient::inlayHintsReady, this,
             [this](quint64 gen, const QString& filePath, const core::LspRange& range,
                    const QVector<core::LspInlayHint>& hints) {
-                if (gen != m_latestInlayHintGen || !core::FortlsLspClient::isFortranFile(m_currentFilePath)) return;
+                if (gen == 0 || gen != m_latestInlayHintGen || !core::FortlsLspClient::isFortranFile(m_currentFilePath)) return;
                 if (core::lsp_code_action::normalizeUriOrPath(m_currentFilePath) !=
                     core::lsp_code_action::normalizeUriOrPath(filePath)) {
                     return;
@@ -215,6 +216,24 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
                 if (m_inlayHintTimer && core::FortlsLspClient::isFortranFile(m_currentFilePath)) {
                     m_inlayHintTimer->start(60);
                 }
+            });
+    connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::signatureHelpReady, this,
+            [this](quint64 gen, const QString& filePath, const core::LspSignatureHelp& help) {
+                if (gen == 0 || gen != m_latestSignatureHelpGen || m_currentFilePath.isEmpty()) return;
+                if (core::lsp_code_action::normalizeUriOrPath(m_currentFilePath) !=
+                    core::lsp_code_action::normalizeUriOrPath(filePath)) {
+                    return;
+                }
+                positionAndShowSignaturePopup(help);
+            });
+    connect(&core::FortlsLspClient::instance(), &core::FortlsLspClient::signatureHelpReady, this,
+            [this](quint64 gen, const QString& filePath, const core::LspSignatureHelp& help) {
+                if (gen == 0 || gen != m_latestSignatureHelpGen || !core::FortlsLspClient::isFortranFile(m_currentFilePath)) return;
+                if (core::lsp_code_action::normalizeUriOrPath(m_currentFilePath) !=
+                    core::lsp_code_action::normalizeUriOrPath(filePath)) {
+                    return;
+                }
+                positionAndShowSignaturePopup(help);
             });
 
     m_hoverTimer = new QTimer(this); m_hoverTimer->setSingleShot(true);
@@ -289,6 +308,7 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
     connect(this, &SourceCodeView::cursorPositionChanged, this, [this]() {
         syncCursorAndSelectionToPluginStore();
         highlightCurrentLine();
+        updateSignaturePopupForCursorMove();
         if (m_pluginBridge && m_bufferId != 0u && !m_suppressPluginBufferSync) {
             const auto ln = static_cast<uint32_t>(currentLineNumber());
             const auto col = static_cast<uint32_t>(cursorColumnZeroBased());
