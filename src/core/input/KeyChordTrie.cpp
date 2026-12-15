@@ -7,6 +7,7 @@
 
 #include "../editor/SnippetRegistry.hpp"
 
+#include <QSet>
 #include <QStringList>
 
 namespace gridlock::core::input {
@@ -335,9 +336,7 @@ void KeyChordTrie::bindSnippet(const QString& chordNotation,
     n->leaf.commandId = QStringLiteral("editor.snippet.expand");
     n->leaf.args = snippetPrefix.trimmed();
     n->leaf.snippetPrefix = snippetPrefix.trimmed();
-    n->leaf.title = title.trimmed().isEmpty()
-                        ? QStringLiteral("Expand %1").arg(snippetPrefix.trimmed())
-                        : title.trimmed();
+    n->leaf.title = title.trimmed().isEmpty() ? snippetPrefix.trimmed() : title.trimmed();
     n->leaf.category = QStringLiteral("+Snippets");
   }
 }
@@ -385,24 +384,82 @@ void KeyChordTrie::populateDefaults(const QString& leaderNotation, const QString
   bindCommand(QStringLiteral("<leader> c d"), QStringLiteral("code.goto_definition"),
               QStringLiteral("Go to Definition"), QStringLiteral("+Code"), {}, true);
 
-  // <leader> s (+Snippets)
+  // <leader> s (+Snippets): clean labels (no "Expand " prefix) across all enabled snippets
   registerGroup(QStringLiteral("<leader> s"), QStringLiteral("+Snippets"), true);
   bindCommand(QStringLiteral("<leader> s i"), QStringLiteral("snippets.insert_picker"),
               QStringLiteral("Insert Snippet Picker"), QStringLiteral("+Snippets"), {}, true);
-  bindSnippet(QStringLiteral("<leader> s m"), QStringLiteral("mpi_init"),
-              QStringLiteral("Expand mpi_init"), true);
-  bindSnippet(QStringLiteral("<leader> s o"), QStringLiteral("omp_par"),
-              QStringLiteral("Expand omp_par"), true);
-  bindSnippet(QStringLiteral("<leader> s c"), QStringLiteral("class"),
-              QStringLiteral("Expand class"), true);
-  bindSnippet(QStringLiteral("<leader> s f"), QStringLiteral("fori"),
-              QStringLiteral("Expand fori"), true);
 
-  // Dynamic user snippet `chord` bindings from snippets.toml
-  for (const auto& sn : editor::SnippetRegistry::allResolvedSnippets(workspaceRoot, false)) {
-    if (!sn.chord.trimmed().isEmpty()) {
-      bindSnippet(sn.chord, sn.prefix, QStringLiteral("Expand %1 (%2)").arg(sn.prefix, sn.label),
-                  sn.chord.contains(QStringLiteral("<leader>"), Qt::CaseInsensitive));
+  auto cleanSnippetTitle = [](const editor::SnippetTemplate& sn) -> QString {
+    const QString lbl = sn.label.trimmed();
+    const QString pfx = sn.prefix.trimmed();
+    if (lbl.isEmpty() || lbl.compare(pfx, Qt::CaseInsensitive) == 0) return pfx;
+    return QStringLiteral("%1 (%2)").arg(lbl, pfx);
+  };
+
+  QSet<QChar> usedSnippetKeys{QLatin1Char('i')};
+  QSet<QString> boundPrefixes;
+  const auto resolvedSnippets = editor::SnippetRegistry::allResolvedSnippets(workspaceRoot, false);
+
+  // Pass 1: honor explicit `chord = "..."` bindings from snippets.toml
+  for (const auto& sn : resolvedSnippets) {
+    if (!sn.enabled || sn.prefix.trimmed().isEmpty()) continue;
+    const QString explicitChord = sn.chord.trimmed();
+    if (explicitChord.isEmpty()) continue;
+    bindSnippet(explicitChord, sn.prefix, cleanSnippetTitle(sn),
+                explicitChord.contains(QStringLiteral("<leader>"), Qt::CaseInsensitive));
+    boundPrefixes.insert(sn.prefix.trimmed());
+    const QStringList toks = explicitChord.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (toks.size() == 3 && toks[0].compare(QStringLiteral("<leader>"), Qt::CaseInsensitive) == 0 &&
+        toks[1].compare(QStringLiteral("s"), Qt::CaseInsensitive) == 0 && toks[2].size() == 1) {
+      usedSnippetKeys.insert(toks[2].at(0).toLower());
+    }
+  }
+
+  // Pass 2: reserve ergonomic defaults for core starter prefixes when present & unassigned
+  static const std::pair<QLatin1StringView, QChar> kPreferredKeys[] = {
+      {QLatin1StringView("mpi_init"), QLatin1Char('m')},
+      {QLatin1StringView("omp_par"), QLatin1Char('o')},
+      {QLatin1StringView("class"), QLatin1Char('c')},
+      {QLatin1StringView("fori"), QLatin1Char('f')},
+  };
+  for (const auto& [prefPrefix, prefKey] : kPreferredKeys) {
+    if (usedSnippetKeys.contains(prefKey)) continue;
+    for (const auto& sn : resolvedSnippets) {
+      if (!sn.enabled || boundPrefixes.contains(sn.prefix.trimmed())) continue;
+      if (sn.prefix.trimmed() == prefPrefix) {
+        usedSnippetKeys.insert(prefKey);
+        boundPrefixes.insert(sn.prefix.trimmed());
+        bindSnippet(QStringLiteral("<leader> s %1").arg(prefKey), sn.prefix, cleanSnippetTitle(sn),
+                    true);
+        break;
+      }
+    }
+  }
+
+  // Pass 3: deterministic single-key assignment for every remaining enabled snippet
+  static const QString kFallbackKeys = QStringLiteral("0123456789abcdefghjklmnopqrstuvwxyz");
+  for (const auto& sn : resolvedSnippets) {
+    const QString pfx = sn.prefix.trimmed();
+    if (!sn.enabled || pfx.isEmpty() || boundPrefixes.contains(pfx)) continue;
+    QChar chosen;
+    for (const QChar ch : pfx.toLower()) {
+      if (ch.isLetterOrNumber() && !usedSnippetKeys.contains(ch)) {
+        chosen = ch;
+        break;
+      }
+    }
+    if (chosen.isNull()) {
+      for (const QChar ch : kFallbackKeys) {
+        if (!usedSnippetKeys.contains(ch)) {
+          chosen = ch;
+          break;
+        }
+      }
+    }
+    if (!chosen.isNull()) {
+      usedSnippetKeys.insert(chosen);
+      boundPrefixes.insert(pfx);
+      bindSnippet(QStringLiteral("<leader> s %1").arg(chosen), pfx, cleanSnippetTitle(sn), true);
     }
   }
 

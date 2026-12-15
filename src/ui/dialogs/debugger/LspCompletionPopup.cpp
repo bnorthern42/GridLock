@@ -6,6 +6,7 @@
 
 #include "ConditionalBreakpointDialog.hpp"
 
+#include "../../views/editor/SnippetSyntaxHighlighter.hpp"
 #include "../../../core/editor/SnippetEngine.hpp"
 #include "../../../core/editor/SnippetRegistry.hpp"
 #include "../../../core/lsp/FortlsLspClient.hpp"
@@ -44,30 +45,10 @@ namespace gridlock::ui {
 
 namespace {
 
-QString formatHighlightedSnippetHtml(const QString& rawBody,
-                                     const core::managers::ThemeManager::ThemePalette& pal) {
+QString formatExpandedSnippetPreview(const QString& rawBody) {
   const auto parsed = core::editor::SnippetEngine::parse(rawBody.toStdString());
-  const QString expanded = QString::fromStdString(parsed.expandedText);
-  QString html = expanded.toHtmlEscaped();
+  QString text = QString::fromStdString(parsed.expandedText);
 
-  const QString kwCol = pal.isDark ? QStringLiteral("#c678dd") : QStringLiteral("#7c3aed");
-  const QString strCol = pal.isDark ? QStringLiteral("#98c379") : QStringLiteral("#15803d");
-  const QString ppCol = pal.isDark ? QStringLiteral("#e06c75") : QStringLiteral("#be123c");
-
-  static const QRegularExpression ppRe(
-      QStringLiteral("(^|\\n)(\\s*(?:#[A-Za-z_]+|!\\$omp[^\\n]*))"));
-  html.replace(
-      ppRe, QStringLiteral("\\1<span style=\"color:%1;font-weight:600;\">\\2</span>").arg(ppCol));
-
-  static const QRegularExpression kwRe(QStringLiteral(
-      "\\b(for|const|auto|size_t|int|struct|class|public|private|namespace|return|subroutine|"
-      "function|implicit|none|module|contains|end|do|local|then|if)\\b"));
-  html.replace(kwRe, QStringLiteral("<span style=\"color:%1;\">\\1</span>").arg(kwCol));
-
-  static const QRegularExpression strRe(QStringLiteral("(&quot;[^&]*&quot;)"));
-  html.replace(strRe, QStringLiteral("<span style=\"color:%1;\">\\1</span>").arg(strCol));
-
-  // Append compact tab-stop summary footer if active placeholders exist
   QStringList stopLabels;
   for (const auto& ts : parsed.tabStops) {
     if (ts.index > 0 && !ts.spans.empty()) {
@@ -80,18 +61,13 @@ QString formatHighlightedSnippetHtml(const QString& rawBody,
                             ? QStringLiteral("$%1").arg(ts.index)
                             : QStringLiteral("$%1=%2")
                                   .arg(ts.index)
-                                  .arg(QString::fromStdString(defVal).toHtmlEscaped()));
+                                  .arg(QString::fromStdString(defVal)));
     }
   }
-  QString footer;
   if (!stopLabels.isEmpty()) {
-    footer = QStringLiteral(
-                 "<div style=\"margin-top:6px;color:%1;font-size:9pt;\">Tab-stops: %2</div>")
-                 .arg(pal.accentHex, stopLabels.join(QStringLiteral("  →  ")));
+    text += QStringLiteral("\n// Tab-stops: ") + stopLabels.join(QStringLiteral(" -> "));
   }
-
-  return QStringLiteral("<pre style=\"margin:0;white-space:pre-wrap;color:%1;\">%2</pre>%3")
-      .arg(pal.textHex, html, footer);
+  return text;
 }
 
 }  // namespace
@@ -132,6 +108,7 @@ class LspCompletionPreviewDrawer final : public QFrame {
     m_bodyView->setReadOnly(true);
     m_bodyView->setFrameShape(QFrame::NoFrame);
     m_bodyView->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_syntaxHighlighter = new SnippetSyntaxHighlighter(m_bodyView->document());
     root->addWidget(m_bodyView, 1);
 
     reloadChrome();
@@ -148,12 +125,12 @@ class LspCompletionPreviewDrawer final : public QFrame {
     m_bodyView->setStyleSheet(
         QStringLiteral("QTextEdit { background: %1; color: %2; border-radius: 5px; padding: 5px; }")
             .arg(pal.headerHex, pal.textHex));
+    if (m_syntaxHighlighter) m_syntaxHighlighter->refreshColors();
     update();
   }
 
   void setSnippetContent(const core::ClangdLspClient::LspCompletionItem& item) {
     reloadChrome();
-    const auto pal = core::managers::ThemeManager::activePalette();
 
     QString name = item.snippetName;
     QString lang = item.snippetLanguage;
@@ -190,12 +167,12 @@ class LspCompletionPreviewDrawer final : public QFrame {
     m_descLabel->setText(desc);
     m_descLabel->setVisible(!desc.trimmed().isEmpty());
     const QString body = item.insertText.isEmpty() ? item.label : item.insertText;
-    m_bodyView->setHtml(formatHighlightedSnippetHtml(body, pal));
+    if (m_syntaxHighlighter) m_syntaxHighlighter->setLanguage(lang);
+    m_bodyView->setPlainText(formatExpandedSnippetPreview(body));
   }
 
   void setSymbolContent(const core::ClangdLspClient::LspCompletionItem& item, bool resolving) {
     reloadChrome();
-    const auto pal = core::managers::ThemeManager::activePalette();
     m_titleLabel->setText(item.label);
     m_metaLabel->setText(QStringLiteral("%1  •  %2")
                              .arg(item.kindLabel.isEmpty() ? QStringLiteral("Symbol") : item.kindLabel,
@@ -207,9 +184,8 @@ class LspCompletionPreviewDrawer final : public QFrame {
             ? item.documentation.trimmed()
             : (resolving ? QObject::tr("Resolving documentation...")
                          : QStringLiteral("Signature: %1 %2").arg(item.detailType, item.label));
-    m_bodyView->setHtml(
-        QStringLiteral("<pre style=\"margin:0;white-space:pre-wrap;color:%1;\">%2</pre>")
-            .arg(pal.textHex, doc.toHtmlEscaped()));
+    if (m_syntaxHighlighter) m_syntaxHighlighter->setLanguage(QStringLiteral("cpp"));
+    m_bodyView->setPlainText(doc);
   }
 
   [[nodiscard]] QString titleText() const { return m_titleLabel->text(); }
@@ -234,6 +210,7 @@ class LspCompletionPreviewDrawer final : public QFrame {
   QFrame* m_divider = nullptr;
   QLabel* m_descLabel = nullptr;
   QTextEdit* m_bodyView = nullptr;
+  SnippetSyntaxHighlighter* m_syntaxHighlighter = nullptr;
 };
 
 LspCompletionPopup::LspCompletionPopup(QWidget* parent)

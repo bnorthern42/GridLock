@@ -10,17 +10,20 @@
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../mainwindow/MainWindow.hpp"
+#include "../../views/editor/SnippetSyntaxHighlighter.hpp"
 
 #include <QtAwesome.h>
 
 #include <QApplication>
 #include <QDesktopServices>
 #include <QFileInfo>
+#include <QFontMetrics>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QMessageBox>
+#include <QShowEvent>
 #include <QSplitter>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -92,6 +95,11 @@ SnippetSettingsPage::SnippetSettingsPage(QWidget* parent)
   refreshAll();
 }
 
+void SnippetSettingsPage::showEvent(QShowEvent* event) {
+  QWidget::showEvent(event);
+  if (!m_editorDirty) refreshAll();
+}
+
 void SnippetSettingsPage::buildInstalledTab(QWidget* tab) {
   auto* vbox = new QVBoxLayout(tab);
   vbox->setContentsMargins(8, 8, 8, 8);
@@ -141,17 +149,36 @@ void SnippetSettingsPage::buildInstalledTab(QWidget* tab) {
 
   m_snippetTable = new QTableWidget(0, 5, leftPane);
   m_snippetTable->setObjectName(QStringLiteral("installedSnippetsTable"));
+  m_snippetTable->setMinimumHeight(240);
   m_snippetTable->setHorizontalHeaderLabels(
       {tr("On"), tr("Trigger"), tr("Name"), tr("Lang"), tr("Origin / Ver")});
   m_snippetTable->setSelectionBehavior(QAbstractItemView::SelectRows);
   m_snippetTable->setSelectionMode(QAbstractItemView::SingleSelection);
   m_snippetTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
   m_snippetTable->verticalHeader()->setVisible(false);
-  m_snippetTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
-  m_snippetTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-  m_snippetTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
-  m_snippetTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
-  m_snippetTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::ResizeToContents);
+  {
+    const auto pal = core::managers::ThemeManager::activePalette();
+    const QColor accent(pal.accentHex);
+    const QString selBg = QStringLiteral("rgba(%1, %2, %3, 56)")
+                              .arg(accent.red())
+                              .arg(accent.green())
+                              .arg(accent.blue());
+    m_snippetTable->setStyleSheet(
+        QStringLiteral("QTableWidget::item:selected { background-color: %1; color: %2; "
+                       "border-top: 1px solid %3; border-bottom: 1px solid %3; }"
+                       "QTableWidget::item:selected:active { background-color: %1; color: %2; "
+                       "border-top: 1px solid %3; border-bottom: 1px solid %3; }")
+            .arg(selBg, pal.textHex, pal.accentHex));
+    const QFontMetrics fm(m_snippetTable->font());
+    m_snippetTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);
+    m_snippetTable->setColumnWidth(0, (std::max)(34, fm.horizontalAdvance(tr("On")) + 18));
+    m_snippetTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Interactive);
+    m_snippetTable->setColumnWidth(1, (std::max)(92, fm.horizontalAdvance(QStringLiteral("mpi_init [dup]")) + 14));
+    m_snippetTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+    m_snippetTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Fixed);
+    m_snippetTable->setColumnWidth(3, (std::max)(66, fm.horizontalAdvance(QStringLiteral("FORTRAN")) + 14));
+    m_snippetTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::ResizeToContents);
+  }
   leftLayout->addWidget(m_snippetTable, 1);
 
   auto* actionRow = new QHBoxLayout();
@@ -227,6 +254,7 @@ void SnippetSettingsPage::buildInstalledTab(QWidget* tab) {
   m_editBody->setFont(mono);
   m_editBody->setPlaceholderText(
       tr("for (size_t ${1:i} = 0; $1 < ${2:n}; ++$1) {\n  $0\n}"));
+  m_editBodyHighlighter = new SnippetSyntaxHighlighter(m_editBody->document());
   rightLayout->addWidget(m_editBody, 2);
 
   rightLayout->addWidget(new QLabel(tr("Expanded Preview (default tab-stop values):"), rightPane));
@@ -234,6 +262,7 @@ void SnippetSettingsPage::buildInstalledTab(QWidget* tab) {
   m_expandedPreview->setFont(mono);
   m_expandedPreview->setReadOnly(true);
   m_expandedPreview->setMaximumHeight(105);
+  m_expandedPreviewHighlighter = new SnippetSyntaxHighlighter(m_expandedPreview->document());
   rightLayout->addWidget(m_expandedPreview, 1);
 
   auto* saveRow = new QHBoxLayout();
@@ -302,6 +331,7 @@ void SnippetSettingsPage::buildInstalledTab(QWidget* tab) {
 }
 
 void SnippetSettingsPage::refreshAll() {
+  (void)core::editor::SnippetRegistry::ensureGlobalSnippetsSeeded();
   m_allSnippets = core::editor::SnippetRegistry::allEditableSnippets(activeWorkspaceRoot());
   reloadSnippetList();
   reloadInstalledPacksTable();
@@ -401,6 +431,8 @@ void SnippetSettingsPage::populateEditorFromRow(int row) {
   m_editDescription->setText(sn.description);
   m_editEnabledCheck->setChecked(sn.enabled);
   m_editTargetScopeCombo->setCurrentIndex(0);
+  if (m_editBodyHighlighter) m_editBodyHighlighter->setLanguage(sn.language);
+  if (m_expandedPreviewHighlighter) m_expandedPreviewHighlighter->setLanguage(sn.language);
   m_editBody->setPlainText(sn.body);
   m_updatingForm = false;
   m_editorDirty = false;

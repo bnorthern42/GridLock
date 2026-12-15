@@ -258,6 +258,8 @@ void PreferencesDialog::setupPages() {
     connect(m_stack, &QStackedWidget::currentChanged, this, [this](int idx) {
         if (m_docksPanelsPage && idx == 11) {
             m_docksPanelsPage->syncFromMainWindow();
+        } else if (m_snippetPage && idx == 12) {
+            m_snippetPage->refreshAll();
         }
     });
     m_stack->setCurrentIndex(0);

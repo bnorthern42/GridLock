@@ -23,6 +23,7 @@
 namespace gridlock::ui {
 
 class MainWindow;
+class SnippetSyntaxHighlighter;
 
 class SnippetSettingsPage : public QWidget {
   Q_OBJECT
@@ -38,6 +39,9 @@ class SnippetSettingsPage : public QWidget {
 
   /// @brief Reloads both the Installed Snippets list and Installed Packs table from disk.
   void refreshAll();
+
+ protected:
+  void showEvent(QShowEvent* event) override;
 
  private:
   void buildInstalledTab(QWidget* tab);
@@ -91,6 +95,8 @@ class SnippetSettingsPage : public QWidget {
   QComboBox* m_editTargetScopeCombo = nullptr;
   QPlainTextEdit* m_editBody = nullptr;
   QPlainTextEdit* m_expandedPreview = nullptr;
+  SnippetSyntaxHighlighter* m_editBodyHighlighter = nullptr;
+  SnippetSyntaxHighlighter* m_expandedPreviewHighlighter = nullptr;
   QLabel* m_installedStatusLabel = nullptr;
 
   QPushButton* m_newBtn = nullptr;
@@ -124,6 +130,7 @@ class SnippetSettingsPage : public QWidget {
   QLineEdit* m_packMetaDescEdit = nullptr;
   QTableWidget* m_previewTable = nullptr;
   QPlainTextEdit* m_importSnippetPreview = nullptr;
+  SnippetSyntaxHighlighter* m_importPreviewHighlighter = nullptr;
   QPushButton* m_installPackBtn = nullptr;
   QPushButton* m_mergePackBtn = nullptr;
   QTableWidget* m_installedPacksTable = nullptr;

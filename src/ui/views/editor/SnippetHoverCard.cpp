@@ -5,6 +5,7 @@
 
 #include "SnippetHoverCard.hpp"
 
+#include "SnippetSyntaxHighlighter.hpp"
 #include "../../../core/editor/SnippetEngine.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 
@@ -40,30 +41,6 @@ QString originBadgeForSnippet(const core::editor::SnippetTemplate& sn) {
       return QStringLiteral("Built-In");
   }
   return QStringLiteral("Global");
-}
-
-QString buildTintedCodeHtml(const QString& expanded,
-                            const core::managers::ThemeManager::ThemePalette& pal) {
-  QString html = expanded.toHtmlEscaped();
-  const QString kwCol = pal.isDark ? QStringLiteral("#c678dd") : QStringLiteral("#7c3aed");
-  const QString strCol = pal.isDark ? QStringLiteral("#98c379") : QStringLiteral("#15803d");
-  const QString ppCol = pal.isDark ? QStringLiteral("#e06c75") : QStringLiteral("#be123c");
-
-  static const QRegularExpression ppRe(
-      QStringLiteral("(^|\\n)(\\s*(?:#[A-Za-z_]+|!\\$omp[^\\n]*))"));
-  html.replace(ppRe,
-               QStringLiteral("\\1<span style=\"color:%1;font-weight:600;\">\\2</span>").arg(ppCol));
-
-  static const QRegularExpression kwRe(QStringLiteral(
-      "\\b(for|const|auto|size_t|int|struct|class|public|private|namespace|return|subroutine|"
-      "function|implicit|none|module|contains|end|do|local|then|if)\\b"));
-  html.replace(kwRe, QStringLiteral("<span style=\"color:%1;\">\\1</span>").arg(kwCol));
-
-  static const QRegularExpression strRe(QStringLiteral("(&quot;[^&]*&quot;)"));
-  html.replace(strRe, QStringLiteral("<span style=\"color:%1;\">\\1</span>").arg(strCol));
-
-  return QStringLiteral("<pre style=\"margin:0;white-space:pre-wrap;color:%1;\">%2</pre>")
-      .arg(pal.textHex, html);
 }
 
 }  // namespace
@@ -111,6 +88,7 @@ SnippetHoverCard::SnippetHoverCard(QWidget* parent) : QFrame(parent) {
   m_codePreview->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
   m_codePreview->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   m_codePreview->setFont(core::managers::ThemeManager::codeFont());
+  m_syntaxHighlighter = new SnippetSyntaxHighlighter(m_codePreview->document());
   root->addWidget(m_codePreview);
 
   connect(&core::managers::ThemeManager::instance(),
@@ -146,12 +124,12 @@ void SnippetHoverCard::applyThemeChrome() {
         QStringLiteral("QTextEdit { background: %1; color: %2; border-radius: 4px; padding: 4px; }")
             .arg(pal.headerHex, pal.textHex));
   }
+  if (m_syntaxHighlighter) m_syntaxHighlighter->refreshColors();
 }
 
 void SnippetHoverCard::showSnippet(const core::editor::SnippetTemplate& snippet,
                                    const QPoint& globalAnchor) {
   applyThemeChrome();
-  const auto pal = core::managers::ThemeManager::activePalette();
   m_currentPrefix = snippet.prefix;
 
   const QString name = snippet.label.isEmpty() ? snippet.prefix : snippet.label;
@@ -166,7 +144,10 @@ void SnippetHoverCard::showSnippet(const core::editor::SnippetTemplate& snippet,
   m_div2->setVisible(hasDesc);
 
   const QString expanded = formatExpandedPreviewText(snippet.body);
-  m_codePreview->setHtml(buildTintedCodeHtml(expanded, pal));
+  if (m_syntaxHighlighter) {
+    m_syntaxHighlighter->setLanguage(snippet.language);
+  }
+  m_codePreview->setPlainText(expanded);
   const int lineCount = (std::max)(1, static_cast<int>(expanded.count(QLatin1Char('\n')) + 1));
   const int lineH = QFontMetrics(m_codePreview->font()).lineSpacing();
   m_codePreview->setFixedHeight(std::clamp(lineCount * lineH + 16, 44, 210));

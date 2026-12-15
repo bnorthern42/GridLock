@@ -8,15 +8,22 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QTableWidget>
 #include <QTemporaryDir>
+#include <QTextBlock>
+#include <QTextDocument>
+#include <QTextLayout>
 #include <QtTest/QtTest>
 
 #include "core/editor/BufferEngine.hpp"
 #include "core/editor/SnippetEngine.hpp"
 #include "core/editor/SnippetPackImporter.hpp"
 #include "core/editor/SnippetRegistry.hpp"
+#include "core/input/KeyChordTrie.hpp"
 #include "core/lsp/FortlsLspClient.hpp"
 #include "core/managers/ConfigManager.hpp"
+#include "ui/dialogs/preferences/SnippetSettingsPage.hpp"
+#include "ui/views/editor/SnippetSyntaxHighlighter.hpp"
 
 using namespace gridlock::core::editor;
 
@@ -499,6 +506,113 @@ class TestSnippets : public QObject {
         QVERIFY(!d.alreadyInstalled);
       }
     }
+  }
+
+  void snippetSettingsPagePopulatesImmediatelyOnConstruction() {
+    QTemporaryDir cfgDir;
+    QVERIFY(cfgDir.isValid());
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+
+    gridlock::ui::SnippetSettingsPage page;
+    auto* table = page.findChild<QTableWidget*>(QStringLiteral("installedSnippetsTable"));
+    QVERIFY(table != nullptr);
+    const auto expected = SnippetRegistry::allEditableSnippets();
+    QVERIFY(expected.size() >= 14);
+    QCOMPARE(table->rowCount(), expected.size());
+  }
+
+  void whichKeySnippetsHaveCleanLabelsAndUpdateDynamically() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QVERIFY(cfgDir.isValid() && wsDir.isValid());
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+
+    gridlock::core::input::KeyChordTrie trie;
+    trie.populateDefaults(QStringLiteral("Space"), wsDir.path());
+
+    const auto leaderS = gridlock::core::input::KeyStroke::parseSequence(
+        QStringLiteral("<leader> s"), trie.leaderStrokes());
+    const auto eval1 = trie.evaluate(leaderS, true);
+    QCOMPARE(eval1.disposition, gridlock::core::input::KeyChordDisposition::PendingPrefix);
+    QVERIFY(eval1.children.size() >= 14);
+
+    bool foundPicker = false;
+    for (const auto& child : eval1.children) {
+      QVERIFY2(!child.label.startsWith(QStringLiteral("Expand "), Qt::CaseInsensitive),
+               qPrintable(child.label));
+      if (child.keycap == QStringLiteral("i") &&
+          child.label == QStringLiteral("Insert Snippet Picker")) {
+        foundPicker = true;
+      }
+    }
+    QVERIFY(foundPicker);
+
+    // Add a new workspace snippet and verify <leader> s picks it up dynamically without "Expand ".
+    SnippetPackDocument wsDoc;
+    wsDoc.hasPackHeader = true;
+    wsDoc.pack.slug = QStringLiteral("workspace");
+    SnippetTemplate customSn;
+    customSn.prefix = QStringLiteral("zvec");
+    customSn.label = QStringLiteral("Zeroed Vector");
+    customSn.language = QStringLiteral("cpp");
+    customSn.body = QStringLiteral("std::vector<double> ${1:v}(${2:n}, 0.0);");
+    customSn.enabled = true;
+    wsDoc.snippets.append(customSn);
+    QVERIFY(SnippetRegistry::saveTomlFileAtomically(
+        SnippetRegistry::workspaceSnippetsTomlPath(wsDir.path()), wsDoc));
+
+    trie.populateDefaults(QStringLiteral("Space"), wsDir.path());
+    const auto eval2 = trie.evaluate(leaderS, true);
+    bool foundCustom = false;
+    for (const auto& child : eval2.children) {
+      QVERIFY(!child.label.startsWith(QStringLiteral("Expand "), Qt::CaseInsensitive));
+      if (child.isSnippet && child.snippetPrefix == QStringLiteral("zvec")) {
+        foundCustom = true;
+        QCOMPARE(child.label, QStringLiteral("Zeroed Vector (zvec)"));
+      }
+    }
+    QVERIFY(foundCustom);
+  }
+
+  void snippetPreviewSyntaxHighlighterFormatsFunctionsMacrosTypesAndKeywords() {
+    QTextDocument doc;
+    doc.setPlainText(QStringLiteral(
+        "#include <mpi.h>\n"
+        "const int rank = 0;\n"
+        "MPI_Init(&argc, &argv);\n"
+        "MPI_Comm_rank(MPI_COMM_WORLD, &rank);\n"));
+
+    gridlock::ui::SnippetSyntaxHighlighter hl(&doc, QStringLiteral("cpp"));
+    hl.rehighlight();
+
+    auto colorAtToken = [&](int blockIdx, const QString& token) -> QColor {
+      const QTextBlock blk = doc.findBlockByNumber(blockIdx);
+      const int pos = blk.text().indexOf(token);
+      if (pos < 0) return {};
+      const auto ranges = blk.layout()->formats();
+      for (const auto& r : ranges) {
+        if (pos >= r.start && pos < r.start + r.length) {
+          return r.format.foreground().color();
+        }
+      }
+      return {};
+    };
+
+    const QColor preprocCol = colorAtToken(0, QStringLiteral("#include"));
+    const QColor kwCol = colorAtToken(1, QStringLiteral("const"));
+    const QColor typeCol = colorAtToken(1, QStringLiteral("int"));
+    const QColor funcCol = colorAtToken(2, QStringLiteral("MPI_Init"));
+    const QColor macroCol = colorAtToken(3, QStringLiteral("MPI_COMM_WORLD"));
+
+    QVERIFY(preprocCol.isValid());
+    QVERIFY(kwCol.isValid());
+    QVERIFY(typeCol.isValid());
+    QVERIFY(funcCol.isValid());
+    QVERIFY(macroCol.isValid());
+    QVERIFY(kwCol != typeCol);
+    QVERIFY(funcCol != kwCol);
+    QVERIFY(funcCol != macroCol);
+    QVERIFY(macroCol != typeCol);
   }
 };
 

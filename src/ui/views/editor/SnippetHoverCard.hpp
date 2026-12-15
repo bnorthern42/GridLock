@@ -17,6 +17,8 @@ class QTextEdit;
 
 namespace gridlock::ui {
 
+class SnippetSyntaxHighlighter;
+
 class SnippetHoverCard : public QFrame {
   Q_OBJECT
 
@@ -47,6 +49,7 @@ class SnippetHoverCard : public QFrame {
   QLabel* m_descLabel = nullptr;
   QFrame* m_div2 = nullptr;
   QTextEdit* m_codePreview = nullptr;
+  SnippetSyntaxHighlighter* m_syntaxHighlighter = nullptr;
   QString m_currentPrefix;
 };
 

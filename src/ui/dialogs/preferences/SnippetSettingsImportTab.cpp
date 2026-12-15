@@ -9,6 +9,7 @@
 
 #include "../../../core/editor/SnippetEngine.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
+#include "../../views/editor/SnippetSyntaxHighlighter.hpp"
 
 #include <QFontDatabase>
 #include <QFormLayout>
@@ -17,68 +18,13 @@
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QMessageBox>
-#include <QRegularExpression>
 #include <QSet>
 #include <QSplitter>
-#include <QSyntaxHighlighter>
-#include <QTextCharFormat>
 #include <QVBoxLayout>
 
 namespace gridlock::ui {
 
 namespace {
-
-class SnippetPreviewHighlighter final : public QSyntaxHighlighter {
- public:
-  explicit SnippetPreviewHighlighter(QTextDocument* doc) : QSyntaxHighlighter(doc) {
-    refreshColors();
-  }
-
-  void refreshColors() {
-    const auto pal = core::managers::ThemeManager::activePalette();
-    m_keywordFmt.setForeground(QColor(pal.accentHex));
-    m_keywordFmt.setFontWeight(QFont::DemiBold);
-    m_placeholderFmt.setForeground(QColor(pal.warningHex));
-    m_placeholderFmt.setFontWeight(QFont::Bold);
-    m_stringFmt.setForeground(QColor(pal.successHex));
-    m_commentFmt.setForeground(QColor(pal.mutedTextHex));
-    m_commentFmt.setFontItalic(true);
-    m_preprocFmt.setForeground(QColor(pal.infoHex));
-  }
-
- protected:
-  void highlightBlock(const QString& text) override {
-    static const QRegularExpression kwRe(QStringLiteral(
-        "\\b(for|while|if|else|return|auto|const|struct|class|namespace|template|typename|"
-        "int|double|float|void|subroutine|function|module|end|do|implicit|none|use|local)\\b"));
-    static const QRegularExpression strRe(QStringLiteral("\"([^\"\\\\]|\\\\.)*\""));
-    static const QRegularExpression preprocRe(QStringLiteral("^\\s*#\\s*[A-Za-z_][A-Za-z0-9_]*"));
-    static const QRegularExpression commentRe(QStringLiteral("(//.*$|!.*$|--.*$)"));
-    static const QRegularExpression placeholderRe(
-        QStringLiteral("\\$\\{[0-9]+(?::[^}]*|\\|[^}]*\\|)?\\}|\\$[0-9]+"));
-
-    auto applyRe = [this, &text](const QRegularExpression& re, const QTextCharFormat& fmt) {
-      auto it = re.globalMatch(text);
-      while (it.hasNext()) {
-        const auto m = it.next();
-        setFormat(static_cast<int>(m.capturedStart()), static_cast<int>(m.capturedLength()), fmt);
-      }
-    };
-
-    applyRe(kwRe, m_keywordFmt);
-    applyRe(preprocRe, m_preprocFmt);
-    applyRe(strRe, m_stringFmt);
-    applyRe(commentRe, m_commentFmt);
-    applyRe(placeholderRe, m_placeholderFmt);
-  }
-
- private:
-  QTextCharFormat m_keywordFmt;
-  QTextCharFormat m_placeholderFmt;
-  QTextCharFormat m_stringFmt;
-  QTextCharFormat m_commentFmt;
-  QTextCharFormat m_preprocFmt;
-};
 
 QString buildThemeSafeTableStyle() {
   const auto pal = core::managers::ThemeManager::activePalette();
@@ -88,9 +34,11 @@ QString buildThemeSafeTableStyle() {
                             .arg(accent.green())
                             .arg(accent.blue());
   return QStringLiteral(
-             "QTableWidget::item:selected { background-color: %1; color: %2; }"
-             "QTableWidget::item:selected:active { background-color: %1; color: %2; }")
-      .arg(selBg, pal.textHex);
+             "QTableWidget::item:selected { background-color: %1; color: %2; "
+             "border-top: 1px solid %3; border-bottom: 1px solid %3; }"
+             "QTableWidget::item:selected:active { background-color: %1; color: %2; "
+             "border-top: 1px solid %3; border-bottom: 1px solid %3; }")
+      .arg(selBg, pal.textHex, pal.accentHex);
 }
 
 QString collectPackLanguages(const core::editor::DiscoveredSnippetPack& pack) {
@@ -270,7 +218,7 @@ void SnippetSettingsPage::buildImportTab(QWidget* tab) {
   m_importSnippetPreview->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
   m_importSnippetPreview->setPlaceholderText(
       tr("Select a snippet above to inspect its syntax-highlighted template and expanded preview."));
-  new SnippetPreviewHighlighter(m_importSnippetPreview->document());
+  m_importPreviewHighlighter = new SnippetSyntaxHighlighter(m_importSnippetPreview->document());
   inspectorLayout->addWidget(m_importSnippetPreview, 1);
 
   split->addWidget(m_discoveredPacksTable);
@@ -751,6 +699,7 @@ void SnippetSettingsPage::updateImportSnippetBodyPreview(int packIdx, int snipId
     return;
   }
   const auto& sn = pack.document.snippets[snipIdx];
+  if (m_importPreviewHighlighter) m_importPreviewHighlighter->setLanguage(sn.language);
   const std::string bodyUtf8 = sn.body.toUtf8().toStdString();
   const auto parsed = core::editor::SnippetEngine::parse(bodyUtf8);
   const QString expanded = QString::fromUtf8(parsed.expandedText.data(),
