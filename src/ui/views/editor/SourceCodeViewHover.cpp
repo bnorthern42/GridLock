@@ -122,8 +122,10 @@ bool SourceCodeView::saveToFile(const QString& filePath) {
         opts.timeoutMs = 2500;
         const auto fmtRes = services::editor::CodeFormatterService::formatSync(opts);
         if (fmtRes.ok) {
-            (void)services::editor::CodeFormatterService::applyFormattedTextToBuffer(
-                m_engine, fmtRes.formattedText.toStdString());
+            if (services::editor::CodeFormatterService::applyFormattedTextToBuffer(
+                    m_engine, fmtRes.formattedText.toStdString()) > 0) {
+                refreshFoldRegions();
+            }
             if (m_editorViewport) m_editorViewport->viewport()->update();
         } else if (fmtRes.binaryMissing) {
             emit timepointStatusMessage(
@@ -515,6 +517,7 @@ void SourceCodeView::formatDocument() {
         const size_t hunks = services::editor::CodeFormatterService::applyFormattedTextToBuffer(
             m_engine, res.formattedText.toStdString());
         if (hunks > 0) {
+          refreshFoldRegions();
           if (m_lspSyncTimer && m_lspSyncTimer->isActive()) m_lspSyncTimer->stop();
           syncLspDocument();
           if (m_editorViewport) m_editorViewport->viewport()->update();
@@ -552,6 +555,7 @@ void SourceCodeView::formatSelection() {
         const size_t hunks = services::editor::CodeFormatterService::applyFormattedTextToBuffer(
             m_engine, res.formattedText.toStdString());
         if (hunks > 0) {
+          refreshFoldRegions();
           if (m_lspSyncTimer && m_lspSyncTimer->isActive()) m_lspSyncTimer->stop();
           syncLspDocument();
           if (m_editorViewport) m_editorViewport->viewport()->update();

@@ -287,6 +287,11 @@ FormatResult CodeFormatterService::formatSync(const FormatOptions& options) {
     outputText = rebuilt.join(QLatin1Char('\n'));
   }
 
+  if (options.sourceText.contains(QStringLiteral("\r\n")) &&
+      !outputText.contains(QStringLiteral("\r\n"))) {
+    outputText.replace(QStringLiteral("\n"), QStringLiteral("\r\n"));
+  }
+
   res.ok = true;
   res.formattedText = std::move(outputText);
   return res;
