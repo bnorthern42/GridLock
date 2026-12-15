@@ -42,6 +42,7 @@ class TestLspCodeActions : public QObject {
   void testGutterLightbulbPopupAndAltEnterVimGa();
   void testExecuteCommandAndServerWorkspaceApplyEditPipeline();
   void testDiagnosticHoverCardRefactorButtonEndToEnd();
+  void testBidirectionalApplyTweakDocumentChangesAndSymlinkUri();
 };
 
 void TestLspCodeActions::testClientCapabilitiesAndRequestSerialization() {
@@ -795,6 +796,151 @@ void TestLspCodeActions::testDiagnosticHoverCardRefactorButtonEndToEnd() {
   }));
   QCOMPARE(statusSpy.count(), 1);
   QVERIFY(statusSpy.first().at(0).toString().contains(QStringLiteral("No refactorings available")));
+}
+
+void TestLspCodeActions::testBidirectionalApplyTweakDocumentChangesAndSymlinkUri() {
+  // Verify empty `documentChanges: []` falls through to `changes`.
+  const QJsonObject fallbackEditJson{
+      {QStringLiteral("documentChanges"), QJsonArray{}},
+      {QStringLiteral("changes"),
+       QJsonObject{{QStringLiteral("file:///tmp/fallback.cpp"),
+                    QJsonArray{QJsonObject{
+                        {QStringLiteral("range"),
+                         QJsonObject{{QStringLiteral("start"), QJsonObject{{QStringLiteral("line"), 0},
+                                                                           {QStringLiteral("character"), 0}}},
+                                     {QStringLiteral("end"), QJsonObject{{QStringLiteral("line"), 0},
+                                                                         {QStringLiteral("character"), 4}}}}},
+                        {QStringLiteral("newText"), QStringLiteral("int")},
+                    }}}}},
+  };
+  const LspWorkspaceEdit fallbackParsed = LspWorkspaceEdit::fromJson(fallbackEditJson);
+  QCOMPARE(fallbackParsed.totalEditCount(), 1);
+
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("dir with spaces")));
+  const QString realPath = dir.path() + QStringLiteral("/dir with spaces/tweak.cpp");
+  const QString linkPath = dir.path() + QStringLiteral("/link_tweak.cpp");
+  const QString initialSrc = QStringLiteral("int f(int x) {\n  auto y = x * 2;\n  return y;\n}\n");
+  {
+    QFile f(realPath);
+    QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    f.write(initialSrc.toUtf8());
+  }
+  QVERIFY(QFile::link(realPath, linkPath));
+
+  auto& clangd = ClangdLspClient::instance();
+  clangd.setOutboundCaptureEnabledForTest(true);
+  struct CaptureGuard {
+    ClangdLspClient* c;
+    ~CaptureGuard() { c->setOutboundCaptureEnabledForTest(false); }
+  } guard{&clangd};
+
+  gridlock::ui::SourceCodeView view;
+  view.resize(760, 320);
+  view.setCurrentFile(linkPath);
+  view.setSourceCode(initialSrc);
+
+  QSignalSpy cmdSpy(&clangd, &ClangdLspClient::commandExecuted);
+  QSignalSpy statusSpy(&view, &gridlock::ui::SourceCodeView::timepointStatusMessage);
+  (void)clangd.takeCapturedOutboundMessagesForTest();
+
+  // 1. Client dispatches `workspace/executeCommand` (`clangd.applyTweak`) strictly non-blocking.
+  QElapsedTimer timer;
+  timer.start();
+  LspCodeActionItem tweakAction;
+  tweakAction.title = QStringLiteral("Expand auto type");
+  tweakAction.kind = QStringLiteral("refactor.rewrite");
+  tweakAction.commandId = QStringLiteral("clangd.applyTweak");
+  tweakAction.commandArguments = QJsonArray{QJsonObject{
+      {QStringLiteral("tweakID"), QStringLiteral("ExpandAutoType")},
+      {QStringLiteral("file"), QUrl::fromLocalFile(realPath).toString()},
+  }};
+  QVERIFY(view.applyCodeAction(tweakAction));
+  QVERIFY2(timer.elapsed() < 250, "executeCommand must not block the GUI thread");
+
+  const QVector<QJsonObject> execOut = clangd.takeCapturedOutboundMessagesForTest();
+  QCOMPARE(execOut.size(), 1);
+  QCOMPARE(execOut.first().value(QStringLiteral("method")).toString(),
+           QStringLiteral("workspace/executeCommand"));
+  const int execReqId = execOut.first().value(QStringLiteral("id")).toInt(-1);
+  QVERIFY(execReqId > 0);
+  QCOMPARE(cmdSpy.count(), 0);  // Still in flight while server sends `workspace/applyEdit`.
+
+  // 2. Server sends `workspace/applyEdit` with `documentChanges` (`TextDocumentEdit`, `version: null`)
+  //    using a percent-encoded `file://` URI BEFORE replying to `workspace/executeCommand`.
+  const QString encodedUri = QUrl::fromLocalFile(realPath).toString(QUrl::FullyEncoded);
+  QVERIFY(encodedUri.contains(QStringLiteral("%20")));
+  const QJsonObject serverApplyEdit{
+      {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+      {QStringLiteral("id"), 777},
+      {QStringLiteral("method"), QStringLiteral("workspace/applyEdit")},
+      {QStringLiteral("params"),
+       QJsonObject{
+           {QStringLiteral("label"), QStringLiteral("Expand auto type")},
+           {QStringLiteral("edit"),
+            QJsonObject{
+                {QStringLiteral("documentChanges"),
+                 QJsonArray{QJsonObject{
+                     {QStringLiteral("textDocument"),
+                      QJsonObject{{QStringLiteral("uri"), encodedUri},
+                                  {QStringLiteral("version"), QJsonValue::Null}}},
+                     {QStringLiteral("edits"),
+                      QJsonArray{QJsonObject{
+                          {QStringLiteral("range"),
+                           QJsonObject{
+                               {QStringLiteral("start"), QJsonObject{{QStringLiteral("line"), 1},
+                                                                     {QStringLiteral("character"), 2}}},
+                               {QStringLiteral("end"), QJsonObject{{QStringLiteral("line"), 1},
+                                                                   {QStringLiteral("character"), 6}}},
+                           }},
+                          {QStringLiteral("newText"), QStringLiteral("int")},
+                      }}},
+                 }}},
+            }},
+       }},
+  };
+  QTimer::singleShot(0, [&clangd, serverApplyEdit]() {
+    clangd.processRawOutput(ClangdLspClient::encodeLspMessage(serverApplyEdit));
+  });
+  QTRY_VERIFY(view.toPlainText().contains(QStringLiteral("int y = x * 2;")));
+
+  // Verify client immediately replied `{"applied": true}` to unblock clangd.
+  const QVector<QJsonObject> ackOut = clangd.takeCapturedOutboundMessagesForTest();
+  bool foundAppliedAck = false;
+  for (const QJsonObject& msg : ackOut) {
+    if (msg.value(QStringLiteral("id")).toInt(-1) == 777 &&
+        msg.value(QStringLiteral("result")).toObject().value(QStringLiteral("applied")).toBool()) {
+      foundAppliedAck = true;
+      break;
+    }
+  }
+  QVERIFY2(foundAppliedAck, "Expected immediate workspace/applyEdit {applied:true} reply");
+
+  // 3. Server completes `workspace/executeCommand` -> emits `commandExecuted(..., true, "")`.
+  clangd.processRawOutput(ClangdLspClient::encodeLspMessage(QJsonObject{
+      {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+      {QStringLiteral("id"), execReqId},
+      {QStringLiteral("result"), QJsonValue::Null},
+  }));
+  QCOMPARE(cmdSpy.count(), 1);
+  QCOMPARE(cmdSpy.first().at(0).toInt(), execReqId);
+  QCOMPARE(cmdSpy.first().at(1).toString(), QStringLiteral("clangd.applyTweak"));
+  QCOMPARE(cmdSpy.first().at(2).toBool(), true);
+
+  // Verify error response on `workspace/executeCommand` surfaces status-bar feedback.
+  QVERIFY(view.applyCodeAction(tweakAction));
+  const QVector<QJsonObject> errExecOut = clangd.takeCapturedOutboundMessagesForTest();
+  const int errReqId = errExecOut.last().value(QStringLiteral("id")).toInt(-1);
+  clangd.processRawOutput(ClangdLspClient::encodeLspMessage(QJsonObject{
+      {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+      {QStringLiteral("id"), errReqId},
+      {QStringLiteral("error"),
+       QJsonObject{{QStringLiteral("code"), -32603},
+                   {QStringLiteral("message"), QStringLiteral("tweak unavailable")}}},
+  }));
+  QCOMPARE(statusSpy.count(), 1);
+  QVERIFY(statusSpy.first().at(0).toString().contains(QStringLiteral("tweak unavailable")));
 }
 
 QTEST_MAIN(TestLspCodeActions)

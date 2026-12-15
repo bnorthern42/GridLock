@@ -172,6 +172,15 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
             [this](const QString&, const QStringList& modFiles, const QStringList& modDisk, bool ok, const QString& err) {
                 handleServerWorkspaceEditApplied(modFiles, modDisk, ok, err);
             });
+    connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::commandExecuted, this,
+            [this](int reqId, const QString& cmd, bool ok, const QString& err) {
+                if (reqId != m_pendingExecuteCommandReqId) return;
+                m_pendingExecuteCommandReqId = 0;
+                if (!ok) {
+                    emit timepointStatusMessage(
+                        tr("Refactor command '%1' failed: %2").arg(cmd, err.isEmpty() ? tr("unknown error") : err));
+                }
+            });
     connect(&core::FortlsLspClient::instance(), &core::FortlsLspClient::codeActionsReady, this,
             [this](quint64 seq, const QString& filePath,
                    const QVector<core::LspCodeActionItem>& actions, const QPoint& globalPos) {
@@ -187,6 +196,15 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
     connect(&core::FortlsLspClient::instance(), &core::FortlsLspClient::workspaceEditApplied, this,
             [this](const QString&, const QStringList& modFiles, const QStringList& modDisk, bool ok, const QString& err) {
                 handleServerWorkspaceEditApplied(modFiles, modDisk, ok, err);
+            });
+    connect(&core::FortlsLspClient::instance(), &core::FortlsLspClient::commandExecuted, this,
+            [this](int reqId, const QString& cmd, bool ok, const QString& err) {
+                if (reqId != m_pendingExecuteCommandReqId) return;
+                m_pendingExecuteCommandReqId = 0;
+                if (!ok) {
+                    emit timepointStatusMessage(
+                        tr("Refactor command '%1' failed: %2").arg(cmd, err.isEmpty() ? tr("unknown error") : err));
+                }
             });
     connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::inlayHintsReady, this,
             [this](quint64 gen, const QString& filePath, const core::LspRange& range,

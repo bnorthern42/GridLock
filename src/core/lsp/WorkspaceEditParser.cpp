@@ -134,7 +134,7 @@ LspWorkspaceEdit LspWorkspaceEdit::fromJson(const QJsonObject& obj) {
       docEdit.edits = parseTextEditArray(entryObj.value(QStringLiteral("edits")).toArray());
       if (!docEdit.edits.isEmpty()) out.documentEdits.append(std::move(docEdit));
     }
-    return out;
+    if (!out.isEmpty()) return out;
   }
 
   if (obj.contains(QStringLiteral("changes")) && obj.value(QStringLiteral("changes")).isObject()) {
@@ -258,12 +258,19 @@ QString normalizeUriOrPath(const QString& uriOrPath) {
   QString local = trimmed;
   if (trimmed.startsWith(QStringLiteral("file://"), Qt::CaseInsensitive)) {
     local = QUrl(trimmed).toLocalFile();
+    if (local.isEmpty()) {
+      local = QUrl::fromPercentEncoding(trimmed.mid(7).toUtf8());
+    }
   }
   if (local.isEmpty()) return {};
   const QFileInfo fi(local);
   if (fi.exists()) {
     const QString canon = fi.canonicalFilePath();
     if (!canon.isEmpty()) return canon;
+  }
+  const QString canonParent = fi.dir().canonicalPath();
+  if (!canonParent.isEmpty() && !fi.fileName().isEmpty()) {
+    return QDir::cleanPath(canonParent + QLatin1Char('/') + fi.fileName());
   }
   return QDir::cleanPath(fi.absoluteFilePath());
 }

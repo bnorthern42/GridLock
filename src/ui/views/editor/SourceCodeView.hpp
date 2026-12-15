@@ -837,6 +837,7 @@ private:
     quint64 m_latestSignatureHelpGen = 0;
     quint64 m_latestSemanticTokensGen = 0;
     int m_pendingCodeResolveReqId = 0;
+    int m_pendingExecuteCommandReqId = 0;
     bool m_latestCodeActionIsRefactorOnly = false;
     bool m_hasServerInactiveRegions = false;
     core::CallSiteContext m_activeCallSite{};

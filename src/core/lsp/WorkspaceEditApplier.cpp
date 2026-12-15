@@ -339,7 +339,10 @@ WorkspaceEditApplier::ApplyResult WorkspaceEditApplier::applyWithRegisteredBuffe
                    std::lock_guard<std::mutex> lock(registeredBuffersMutex());
                    const auto& list = registeredBuffersList();
                    for (int i = list.size() - 1; i >= 0; --i) {
-                     if (list.at(i).normalizedPath == normPath && list.at(i).engine != nullptr) {
+                     if (list.at(i).engine == nullptr) continue;
+                     if (list.at(i).normalizedPath == normPath ||
+                         lsp_code_action::normalizeUriOrPath(list.at(i).normalizedPath) ==
+                             normPath) {
                        matchedEngine = list.at(i).engine;
                        verFn = list.at(i).versionProvider;
                        break;

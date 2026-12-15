@@ -387,6 +387,7 @@ bool SourceCodeView::applyCodeAction(const core::LspCodeActionItem& action) {
                                 : core::ClangdLspClient::instance().executeCommandAsync(
                                       action.commandId, action.commandArguments);
       if (execReqId > 0) {
+        m_pendingExecuteCommandReqId = execReqId;
         appliedAny = true;
       } else if (!appliedAny) {
         emit timepointStatusMessage(

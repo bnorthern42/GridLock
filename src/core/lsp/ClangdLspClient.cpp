@@ -148,6 +148,7 @@ void ClangdLspClient::resetSessionState(bool clearDocumentTexts) {
     m_pendingHovers.clear();
     m_pendingCodeActions.clear();
     m_pendingCodeResolves.clear();
+    m_pendingExecuteCommands.clear();
     m_pendingInlayHints.clear();
     m_pendingSignatureHelps.clear();
     m_pendingHierarchyPrepares.clear();
