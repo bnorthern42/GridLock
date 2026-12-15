@@ -5,6 +5,7 @@
 
 #include "SourceCodeView.hpp"
 #include "SourceCodeEditingHelpers.hpp"
+#include "../../../core/editor/SnippetRegistry.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
 #include "../../../core/lsp/FortlsLspClient.hpp"
 #include "../../../core/lsp/WorkspaceEditApplier.hpp"
@@ -82,11 +83,30 @@ void SourceCodeView::ensureCompletionPopup() {
 
 void SourceCodeView::triggerCompletionPopupAtCursor(const QString& linePrefix, int lineOneBased) {
     if (m_largeFileMode) return;
-    const auto items = (blockCount() <= 500)
-                           ? core::ClangdLspClient::completeDetailedAtLine(
-                                 m_currentFilePath, toPlainText(), lineOneBased, linePrefix,
-                                 std::chrono::milliseconds::zero())
-                           : QVector<core::ClangdLspClient::LspCompletionItem>{};
+    QVector<core::ClangdLspClient::LspCompletionItem> items =
+        (blockCount() <= 500)
+            ? core::ClangdLspClient::completeDetailedAtLine(
+                  m_currentFilePath, toPlainText(), lineOneBased, linePrefix,
+                  std::chrono::milliseconds::zero())
+            : QVector<core::ClangdLspClient::LspCompletionItem>{};
+    // Merge matching built-in & user live templates for the current file type.
+    int identStart = static_cast<int>(linePrefix.size());
+    while (identStart > 0 && (QChar::isLetterOrNumber(linePrefix.at(identStart - 1).unicode()) ||
+                              linePrefix.at(identStart - 1) == QLatin1Char('_'))) {
+        --identStart;
+    }
+    const QString wordPrefix = linePrefix.mid(identStart);
+    const auto snippets = core::editor::SnippetRegistry::matchingSnippetsForFile(
+        m_currentFilePath, wordPrefix);
+    for (const auto& sn : snippets) {
+        core::ClangdLspClient::LspCompletionItem ci;
+        ci.label = sn.prefix;
+        ci.insertText = sn.body;
+        ci.kindLabel = QStringLiteral("Snippet");
+        ci.detailType = sn.description;
+        ci.isSnippet = true;
+        items.append(std::move(ci));
+    }
     if (!items.isEmpty()) {
         ensureCompletionPopup(); m_completionPopup->setItems(items);
         m_completionPopup->positionBelow(mapToGlobal(cursorRect().bottomLeft() + QPoint(0, 4)), m_completionPopup->preferredPopupWidth());
@@ -300,39 +320,57 @@ void SourceCodeView::acceptCompletionItem(const core::ClangdLspClient::LspComple
       }
     }
 
-    struct PendingByteEdit {
-      size_t start = 0;
-      size_t end = 0;
-      std::string text;
-      bool isPrimary = false;
-    };
-    std::vector<PendingByteEdit> edits;
-    edits.reserve(1u + static_cast<size_t>(item.additionalTextEdits.size()));
-    edits.push_back(PendingByteEdit{replaceStart, replaceEnd, insUtf8, true});
-
-    for (const core::LspTextEdit& addEdit : item.additionalTextEdits) {
-      const size_t s =
-          core::WorkspaceEditApplier::lspPositionToByteOffset(m_engine, addEdit.range.start);
-      size_t e = core::WorkspaceEditApplier::lspPositionToByteOffset(m_engine, addEdit.range.end);
-      if (e < s) e = s;
-      edits.push_back(PendingByteEdit{s, e, addEdit.newText.toStdString(), false});
-    }
-
-    std::stable_sort(edits.begin(), edits.end(),
-                     [](const PendingByteEdit& a, const PendingByteEdit& b) {
-                       return a.start > b.start;
-                     });
-
-    size_t earlierDeltaBeforePrimary = 0;
-    for (const auto& ed : edits) {
-      m_engine.replace_range(ed.start, ed.end - ed.start, ed.text);
-      if (!ed.isPrimary && ed.end <= replaceStart) {
-        earlierDeltaBeforePrimary += ed.text.size();
-        earlierDeltaBeforePrimary -= (ed.end - ed.start);
+    if (item.isSnippet && item.additionalTextEdits.isEmpty()) {
+      const auto pt = m_engine.offset_to_point(replaceStart);
+      const auto lr = m_engine.line_range(pt.line);
+      const std::string lineStr = m_engine.slice(lr.start_byte, lr.end_byte - lr.start_byte);
+      std::string baseIndent;
+      for (char ch : lineStr) {
+        if (ch == ' ' || ch == '\t') baseIndent.push_back(ch);
+        else break;
       }
+      if (m_snippetSession.start(m_engine, replaceStart, replaceEnd, insUtf8, baseIndent)) {
+        finalCursorOffset = m_engine.selections().primary().active_byte;
+      } else {
+        m_engine.replace_range(replaceStart, replaceEnd - replaceStart, insUtf8);
+        finalCursorOffset = replaceStart + insUtf8.size();
+        m_engine.set_cursor(finalCursorOffset);
+      }
+    } else {
+      struct PendingByteEdit {
+        size_t start = 0;
+        size_t end = 0;
+        std::string text;
+        bool isPrimary = false;
+      };
+      std::vector<PendingByteEdit> edits;
+      edits.reserve(1u + static_cast<size_t>(item.additionalTextEdits.size()));
+      edits.push_back(PendingByteEdit{replaceStart, replaceEnd, insUtf8, true});
+
+      for (const core::LspTextEdit& addEdit : item.additionalTextEdits) {
+        const size_t s =
+            core::WorkspaceEditApplier::lspPositionToByteOffset(m_engine, addEdit.range.start);
+        size_t e = core::WorkspaceEditApplier::lspPositionToByteOffset(m_engine, addEdit.range.end);
+        if (e < s) e = s;
+        edits.push_back(PendingByteEdit{s, e, addEdit.newText.toStdString(), false});
+      }
+
+      std::stable_sort(edits.begin(), edits.end(),
+                       [](const PendingByteEdit& a, const PendingByteEdit& b) {
+                         return a.start > b.start;
+                       });
+
+      size_t earlierDeltaBeforePrimary = 0;
+      for (const auto& ed : edits) {
+        m_engine.replace_range(ed.start, ed.end - ed.start, ed.text);
+        if (!ed.isPrimary && ed.end <= replaceStart) {
+          earlierDeltaBeforePrimary += ed.text.size();
+          earlierDeltaBeforePrimary -= (ed.end - ed.start);
+        }
+      }
+      finalCursorOffset = replaceStart + earlierDeltaBeforePrimary + insUtf8.size();
+      m_engine.set_cursor(finalCursorOffset);
     }
-    finalCursorOffset = replaceStart + earlierDeltaBeforePrimary + insUtf8.size();
-    m_engine.set_cursor(finalCursorOffset);
   }
 
   if (m_editorViewport && m_editorViewport->has_independent_selections()) {

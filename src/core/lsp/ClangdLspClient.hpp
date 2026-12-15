@@ -96,6 +96,7 @@ public:
         QString detailType; ///< C++ type signature (e.g., "int", "double[5]", "float", "size_t").
         QVector<LspTextEdit> additionalTextEdits; ///< Optional side edits (e.g. auto-`#include` insertions).
         std::optional<LspTextEdit> textEdit;      ///< Optional explicit replacement range + text.
+        bool isSnippet = false;                   ///< True when `insertText` uses TextMate/LSP snippet syntax.
     };
     using CompletionEntry = LspCompletionItem;
 

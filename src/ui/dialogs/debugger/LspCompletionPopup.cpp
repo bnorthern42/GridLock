@@ -5,6 +5,7 @@
 
 #include "ConditionalBreakpointDialog.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
+#include <QtAwesome.h>
 
 #include <algorithm>
 
@@ -117,6 +118,10 @@ void LspCompletionPopup::setItems(const QVector<core::ClangdLspClient::LspComple
         } else if (it.kindLabel == QStringLiteral("Macro") || it.kindLabel == QStringLiteral("Constant")) {
             badge = QStringLiteral("[#]");
             badgeColor = pal.isDark ? QColor(0xd1, 0x9a, 0x66) : QColor(0xc2, 0x41, 0x0c);
+        } else if (it.isSnippet || it.kindLabel == QStringLiteral("Snippet")) {
+            badge = QString();
+            badgeColor = pal.isDark ? QColor(0x98, 0xc3, 0x79) : QColor(0x15, 0x80, 0x3d);
+            treeItem->setIcon(0, core::managers::ThemeManager::faIcon(fa::fa_puzzle_piece, badgeColor));
         }
         treeItem->setText(0, badge);
         treeItem->setForeground(0, badgeColor);

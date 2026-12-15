@@ -538,6 +538,23 @@ bool SourceCodeView::interceptKeyBeforeController(QKeyEvent* event) {
         if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter || event->key() == Qt::Key_Tab) && m_completionPopup->selectCurrent()) { event->accept(); return true; }
         if (event->key() == Qt::Key_Escape) { m_completionPopup->hide(); event->accept(); return true; }
     }
+    if (m_snippetSession.isActive()) {
+        if (event->key() == Qt::Key_Tab && (event->modifiers() & Qt::ShiftModifier) == 0) {
+            m_snippetSession.advanceTabStop(m_engine);
+            if (m_editorViewport) { m_editorViewport->pull_local_selections_from_engine(); m_editorViewport->viewport()->update(); }
+            event->accept(); return true;
+        }
+        if (event->key() == Qt::Key_Backtab || (event->key() == Qt::Key_Tab && (event->modifiers() & Qt::ShiftModifier) != 0)) {
+            m_snippetSession.previousTabStop(m_engine);
+            if (m_editorViewport) { m_editorViewport->pull_local_selections_from_engine(); m_editorViewport->viewport()->update(); }
+            event->accept(); return true;
+        }
+        if (event->key() == Qt::Key_Escape) {
+            m_snippetSession.cancel();
+            if (m_editorViewport) m_editorViewport->viewport()->update();
+            event->accept(); return true;
+        }
+    }
     if (m_pluginBridge != nullptr) {
         const auto kmRes = m_pluginBridge->keymapEngine()->feedKeyEvent(m_editorMode, m_bufferId, event);
         if (kmRes.disposition == core::plugins::KeyMatchDisposition::PendingPrefix ||

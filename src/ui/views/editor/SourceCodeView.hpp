@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "../../../core/editor/BufferEngine.hpp"
+#include "../../../core/editor/SnippetEngine.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
 #include "../../../core/lsp/LspInlayHintTypes.hpp"
 #include "../../../core/lsp/LspSignatureHelpTypes.hpp"
@@ -887,6 +888,7 @@ private:
     uint32_t m_lastPluginCursorLine = 0u;
     uint32_t m_lastPluginCursorCol = 0u;
     bool m_suppressPluginBufferSync = false;
+    core::editor::SnippetSession m_snippetSession;
 };
 
 }  // namespace gridlock::ui

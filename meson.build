@@ -233,6 +233,7 @@ editor_core_src_files = [
   'src/core/editor/StickyScopeResolver.cpp',
   'src/core/editor/VimMotionEngine.cpp',
   'src/core/editor/VimTextObjectResolver.cpp',
+  'src/core/editor/SnippetEngine.cpp',
 ]
 
 gridlock_editor_core_lib = static_library('gridlock_editor_core',
@@ -256,6 +257,7 @@ test('test_editor_core', test_editor_core)
 # 1. Core library: configuration, sessions, shortcuts, docsets, themes, CLI, ELF, LSP
 core_src_files = [
   'src/core/Version.cpp',
+  'src/core/editor/SnippetRegistry.cpp',
   'src/core/managers/ConfigManager.cpp',
   'src/core/managers/ConfigManagerToml.cpp',
   'src/core/managers/ConfigManagerWorkspace.cpp',
@@ -1454,6 +1456,14 @@ test_header_source_switcher = executable('test_header_source_switcher',
   build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
   build_by_default : false)
 test('test_header_source_switcher', test_header_source_switcher, env : ['QT_QPA_PLATFORM=offscreen'])
+
+test_snippets = executable('test_snippets',
+  ['tests/core/test_snippets.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_snippets.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_core_dep, gridlock_editor_core_dep, qt6_dep, qt6_test_dep],
+  build_by_default : false)
+test('test_snippets', test_snippets, env : ['QT_QPA_PLATFORM=offscreen'])
 
 test_models_and_teardown = executable('test_models_and_teardown',
   ['tests/ui/test_ui_models_and_teardown.cpp'],

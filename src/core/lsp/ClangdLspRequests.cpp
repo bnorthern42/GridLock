@@ -31,27 +31,35 @@ void ClangdLspClient::parseClangdCompletionResponseForRequests(
     for (const QJsonValue& val : items) {
         const QJsonObject item = val.toObject();
         const int kind = item.value(QStringLiteral("kind")).toInt(0);
-        if (kind != 2 && kind != 3 && kind != 5 && kind != 6 && kind != 7 && kind != 10 && kind != 22) continue;
-        QString text = item.value(QStringLiteral("insertText")).toString().trimmed();
-        if (text.isEmpty()) {
-            text = item.value(QStringLiteral("textEdit")).toObject().value(QStringLiteral("newText")).toString().trimmed();
+        const bool isSnippet = (item.value(QStringLiteral("insertTextFormat")).toInt(1) == 2) || (kind == 15);
+        if (kind != 2 && kind != 3 && kind != 5 && kind != 6 && kind != 7 && kind != 10 && kind != 15 && kind != 22) continue;
+        QString rawInsert = item.value(QStringLiteral("insertText")).toString();
+        if (rawInsert.isEmpty()) {
+            rawInsert = item.value(QStringLiteral("textEdit")).toObject().value(QStringLiteral("newText")).toString();
         }
+        QString text = rawInsert.trimmed();
         if (text.isEmpty()) text = item.value(QStringLiteral("filterText")).toString().trimmed();
         if (text.isEmpty()) text = item.value(QStringLiteral("label")).toString().trimmed();
         while (!text.isEmpty() && (text.startsWith(QLatin1Char('.')) || text.startsWith(QLatin1Char(' ')) ||
                                    text.at(0).unicode() == 0x2022)) {
             text.remove(0, 1);
         }
-        const int parenPos = text.indexOf(QLatin1Char('('));
-        if (parenPos > 0) text = text.left(parenPos) + QStringLiteral("()");
-        if (text.isEmpty() || text.startsWith(QStringLiteral("__")) || text.startsWith(QStringLiteral("operator")) ||
-            text.startsWith(QLatin1Char('~'))) {
+        QString displayLabel = isSnippet ? item.value(QStringLiteral("label")).toString().trimmed() : text;
+        if (displayLabel.isEmpty()) displayLabel = text;
+        if (!isSnippet) {
+            const int parenPos = text.indexOf(QLatin1Char('('));
+            if (parenPos > 0) text = text.left(parenPos) + QStringLiteral("()");
+            displayLabel = text;
+        }
+        if (displayLabel.isEmpty() || displayLabel.startsWith(QStringLiteral("__")) ||
+            displayLabel.startsWith(QStringLiteral("operator")) || displayLabel.startsWith(QLatin1Char('~'))) {
             continue;
         }
-        if (seenLabels.contains(text)) continue;
-        seenLabels.insert(text);
+        if (seenLabels.contains(displayLabel)) continue;
+        seenLabels.insert(displayLabel);
 
-        const QString kLabel = (kind == 2 || kind == 3) ? QStringLiteral("Method")
+        const QString kLabel = (kind == 15) ? QStringLiteral("Snippet")
+                             : (kind == 2 || kind == 3) ? QStringLiteral("Method")
                              : (kind == 5 || kind == 10) ? QStringLiteral("Field")
                              : (kind == 6) ? QStringLiteral("Variable")
                              : QStringLiteral("Struct");
@@ -62,7 +70,13 @@ void ClangdLspClient::parseClangdCompletionResponseForRequests(
             if (dType.isEmpty()) dType = ld.value(QStringLiteral("description")).toString().trimmed();
         }
         if (dType.isEmpty()) dType = kLabel.toLower();
-        intoItems->append({text, text, kLabel, dType, {}, std::nullopt});
+        LspCompletionItem outItem;
+        outItem.label = displayLabel;
+        outItem.insertText = isSnippet && !rawInsert.isEmpty() ? rawInsert : text;
+        outItem.kindLabel = kLabel;
+        outItem.detailType = dType;
+        outItem.isSnippet = isSnippet;
+        intoItems->append(std::move(outItem));
     }
 }
 

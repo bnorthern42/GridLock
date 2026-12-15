@@ -232,6 +232,8 @@ QVector<FortlsLspClient::LspCompletionItem> FortlsLspClient::parseCompletionItem
     if (item.insertText.isEmpty()) item.insertText = item.label;
     item.kindLabel = lspCompletionKindName(obj.value(QStringLiteral("kind")).toInt(0));
     item.detailType = obj.value(QStringLiteral("detail")).toString().trimmed();
+    item.isSnippet = (obj.value(QStringLiteral("insertTextFormat")).toInt(1) == 2) ||
+                     (obj.value(QStringLiteral("kind")).toInt(0) == 15);
     if (!item.label.isEmpty()) out.append(std::move(item));
   }
   return out;
