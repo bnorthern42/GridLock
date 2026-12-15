@@ -12,6 +12,7 @@
 #include "../../../core/plugins/PluginHostBridge.hpp"
 #include "../../../core/utils/SafeFileLoader.hpp"
 #include "../../dialogs/debugger/ConditionalBreakpointDialog.hpp"
+#include "LspCodeActionPopup.hpp"
 #include "SourceCodeEditingHelpers.hpp"
 
 #include <QtWidgets>
@@ -186,6 +187,8 @@ QMenu* SourceCodeView::createEditorContextMenuAt(const QPoint& editorPos) {
 
     QMenu* menu = createStandardContextMenu();
     menu->addSeparator();
+    menu->addAction(tr("Quick Fix / Code Action..."), this, &SourceCodeView::triggerCodeActionsAtCursor)
+        ->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Return));
     menu->addAction(tr("Go to Definition"), this, &SourceCodeView::triggerGoToDefinition)->setShortcut(QKeySequence(Qt::Key_F12));
     if (!exprTok.isEmpty() && exprTok != structType) menu->addAction(tr("Graph '%1' in Pointer Graph").arg(exprTok), this, [this, exprTok]() { emit graphExpressionRequested(exprTok); });
     if (!structType.isEmpty()) menu->addAction(tr("Graph '%1' Struct Instances").arg(structType), this, [this, structType]() { emit graphStructTypeRequested(structType); });
@@ -309,6 +312,10 @@ void SourceCodeView::lineNumberAreaMousePressEvent(QMouseEvent* event) {
             setBreakpointCommands(lineNum, dlg.commands());
             if (dlg.isOpenExecutionControlRequested()) openExecutionControlForLine(lineNum);
         }
+    } else if (event->button() == Qt::LeftButton && isInLightbulbLane(event->pos().x()) &&
+               hasCodeActionLightbulbAtLine(lineNum)) {
+        (void)triggerCodeActionsAtLine(lineNum, m_lineNumberArea->mapToGlobal(event->pos()));
+        return;
     } else if (m_executionLine > 0 && lineNum == m_executionLine) {
         m_pcDragCandidate = true; m_draggingExecutionPc = false; m_pcDragPressPos = event->pos(); m_dragTargetLine = m_executionLine;
     } else {
@@ -387,6 +394,9 @@ bool SourceCodeView::handleShortcutOverrideKey(QKeyEvent* ke) {
     }
     if (ke->key() >= Qt::Key_F1 && ke->key() <= Qt::Key_F35) return false;
     const Qt::KeyboardModifiers nm = ke->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+    if (nm == Qt::AltModifier && (ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter)) {
+        ke->accept(); return true;
+    }
     if (m_editorController && m_editorController->is_vim_mode_enabled()) {
         if (ke->key() == Qt::Key_Escape || (nm == Qt::ControlModifier && ke->key() == Qt::Key_BracketLeft)) {
             ke->accept(); return true;
@@ -408,6 +418,21 @@ bool SourceCodeView::interceptKeyBeforeController(QKeyEvent* event) {
     if (!event) return false;
     if (event->key() == Qt::Key_F12 && !(event->modifiers() & Qt::ShiftModifier)) {
         triggerGoToDefinition(); event->accept(); return true;
+    }
+    const Qt::KeyboardModifiers chordMods =
+        event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier | Qt::MetaModifier);
+    if (chordMods == Qt::AltModifier && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) {
+        (void)triggerCodeActionsAtCursor();
+        event->accept();
+        return true;
+    }
+    if (m_codeActionPopup && m_codeActionPopup->isVisible()) {
+        if (event->key() == Qt::Key_Down) { m_codeActionPopup->selectNext(); event->accept(); return true; }
+        if (event->key() == Qt::Key_Up) { m_codeActionPopup->selectPrevious(); event->accept(); return true; }
+        if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && m_codeActionPopup->triggerCurrent()) {
+            event->accept(); return true;
+        }
+        if (event->key() == Qt::Key_Escape) { m_codeActionPopup->hide(); event->accept(); return true; }
     }
     if (m_completionPopup && m_completionPopup->isVisible()) {
         if (event->key() == Qt::Key_Down) { m_completionPopup->selectNext(); event->accept(); return true; }

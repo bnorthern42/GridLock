@@ -263,8 +263,10 @@ core_src_files = [
   'src/core/utils/WorkspaceGitBranchProbe.cpp',
   'src/core/utils/WorkspaceReplaceEngine.cpp',
   'src/core/lsp/ClangdLspClient.cpp',
+  'src/core/lsp/ClangdLspCodeActions.cpp',
   'src/core/lsp/FortlsLspClient.cpp',
   'src/core/lsp/ClangdLspNavigation.cpp',
+  'src/core/lsp/WorkspaceEditApplier.cpp',
   'src/core/project/BuildProfileManager.cpp',
   'src/core/project/ProjectScaffolder.cpp',
   'src/core/project/ProjectScaffolderTemplates.cpp',
@@ -475,6 +477,30 @@ editor_ui_moc_files = qt6.compile_moc(
   dependencies : qt6_app_deps,
 )
 
+qtawesome_moc_files = qt6.compile_moc(
+  headers : ['third_party/QtAwesome/QtAwesome.h', 'third_party/QtAwesome/QtAwesomeAnim.h'],
+  dependencies : qt6_app_deps,
+)
+
+qtawesome_res_files = qt6.compile_resources(
+  sources : ['third_party/QtAwesome/QtAwesomeFree.qrc'],
+)
+
+qtawesome_lib = static_library('qtawesome',
+  ['third_party/QtAwesome/QtAwesome.cpp', 'third_party/QtAwesome/QtAwesomeAnim.cpp'],
+  qtawesome_moc_files,
+  qtawesome_res_files,
+  include_directories : include_directories('third_party/QtAwesome'),
+  dependencies : qt6_app_deps,
+  override_options : ['warning_level=0'],
+  cpp_args : ['-w'],
+)
+
+qtawesome_dep = declare_dependency(
+  link_with : qtawesome_lib,
+  include_directories : include_directories('third_party/QtAwesome'),
+)
+
 gridlock_editor_ui_lib = static_library('gridlock_editor_ui',
   [
     'src/ui/editor/TextLayoutCache.cpp',
@@ -488,13 +514,13 @@ gridlock_editor_ui_lib = static_library('gridlock_editor_ui',
   ],
   editor_ui_moc_files,
   include_directories : inc,
-  dependencies : [gridlock_editor_core_dep] + qt6_app_deps,
+  dependencies : [gridlock_editor_core_dep, qtawesome_dep] + qt6_app_deps,
 )
 
 gridlock_editor_ui_dep = declare_dependency(
   link_with : gridlock_editor_ui_lib,
   include_directories : inc,
-  dependencies : [gridlock_editor_core_dep] + qt6_app_deps,
+  dependencies : [gridlock_editor_core_dep, qtawesome_dep] + qt6_app_deps,
 )
 
 # 3c. Editor Services library: asynchronous TreeSitterService + lexical fallback (`src/services/editor/`)
@@ -530,7 +556,7 @@ ui_src_files = [
   'src/ui/mainwindow/MainWindowExecution.cpp', 'src/ui/mainwindow/MainWindowLaunch.cpp', 'src/ui/mainwindow/MainWindowInspection.cpp',
   'src/ui/mainwindow/MainWindowBuild.cpp', 'src/ui/mainwindow/MainWindowPlugins.cpp', 'src/ui/mainwindow/MainWindowPluginSurfaces.cpp',
   'src/ui/views/mpi/ServerRackView.cpp',
-  'src/ui/views/mpi/MpiCartesianGridWidget.cpp', 'src/ui/views/editor/SourceCodeView.cpp', 'src/ui/views/editor/EventPointVisuals.cpp', 'src/ui/views/editor/SourceCodeViewGutter.cpp', 'src/ui/views/editor/SourceCodeViewOverlays.cpp', 'src/ui/views/editor/SourceCodeViewInteraction.cpp', 'src/ui/views/editor/SourceCodeEditingHelpers.cpp', 'src/ui/views/editor/EditorBreadcrumbBar.cpp',
+  'src/ui/views/mpi/MpiCartesianGridWidget.cpp', 'src/ui/views/editor/SourceCodeView.cpp', 'src/ui/views/editor/SourceCodeViewCodeActions.cpp', 'src/ui/views/editor/LspCodeActionPopup.cpp', 'src/ui/views/editor/EventPointVisuals.cpp', 'src/ui/views/editor/SourceCodeViewGutter.cpp', 'src/ui/views/editor/SourceCodeViewOverlays.cpp', 'src/ui/views/editor/SourceCodeViewInteraction.cpp', 'src/ui/views/editor/SourceCodeEditingHelpers.cpp', 'src/ui/views/editor/EditorBreadcrumbBar.cpp',
   'src/ui/views/editor/CsvTablePreviewWidget.cpp',
   'src/ui/dialogs/plotter/ArrayPlotCanvas.cpp', 'src/ui/dialogs/plotter/ArrayPlotCanvasInput.cpp', 'src/ui/dialogs/plotter/ArrayPlotDialog.cpp',
   'src/ui/dialogs/plotter/ArrayPlotExport.cpp', 'src/ui/dialogs/plotter/TensorSliceTableModel.cpp',
@@ -582,7 +608,7 @@ ui_src_files = [
 
 ui_moc_headers = [
   'src/ui/mainwindow/MainWindow.hpp', 'src/ui/views/mpi/ServerRackView.hpp', 'src/ui/views/mpi/MpiCartesianGridWidget.hpp',
-  'src/ui/views/editor/SourceCodeView.hpp',
+  'src/ui/views/editor/SourceCodeView.hpp', 'src/ui/views/editor/LspCodeActionPopup.hpp',
   'src/ui/views/editor/CsvTablePreviewWidget.hpp', 'src/ui/views/editor/EditorBreadcrumbBar.hpp',
   'src/ui/dialogs/plotter/ArrayPlotCanvas.hpp', 'src/ui/dialogs/plotter/ArrayPlotDialog.hpp', 'src/ui/dialogs/plotter/TensorSliceTableModel.hpp',
   'src/ui/dialogs/graph/PointerGraphDialog.hpp', 'src/ui/dialogs/graph/PointerGraphNodeItem.hpp', 'src/ui/dialogs/calculator/ProgrammerCalculatorDialog.hpp',
@@ -620,30 +646,6 @@ ui_moc_files = qt6.compile_moc(
   headers : ui_moc_headers,
   dependencies : qt6_app_deps,
   extra_args : have_plugin_playground ? ['-DGRIDLOCK_ENABLE_PLUGIN_PLAYGROUND=1'] : [],
-)
-
-qtawesome_moc_files = qt6.compile_moc(
-  headers : ['third_party/QtAwesome/QtAwesome.h', 'third_party/QtAwesome/QtAwesomeAnim.h'],
-  dependencies : qt6_app_deps,
-)
-
-qtawesome_res_files = qt6.compile_resources(
-  sources : ['third_party/QtAwesome/QtAwesomeFree.qrc'],
-)
-
-qtawesome_lib = static_library('qtawesome',
-  ['third_party/QtAwesome/QtAwesome.cpp', 'third_party/QtAwesome/QtAwesomeAnim.cpp'],
-  qtawesome_moc_files,
-  qtawesome_res_files,
-  include_directories : include_directories('third_party/QtAwesome'),
-  dependencies : qt6_app_deps,
-  override_options : ['warning_level=0'],
-  cpp_args : ['-w'],
-)
-
-qtawesome_dep = declare_dependency(
-  link_with : qtawesome_lib,
-  include_directories : include_directories('third_party/QtAwesome'),
 )
 
 gridlock_ui_lib = static_library('gridlock_ui',
@@ -1034,6 +1036,11 @@ gridlock_workspace_replace_tests = executable('gridlock_workspace_replace_tests'
   qt6.compile_moc(sources : 'tests/core/test_workspace_replace.cpp', dependencies : qt6_dep),
   dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
 test('workspace_replace_tests', gridlock_workspace_replace_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_lsp_code_actions_tests = executable('gridlock_lsp_code_actions_tests', ['tests/core/test_lsp_code_actions.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_lsp_code_actions.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
+test('lsp_code_actions_tests', gridlock_lsp_code_actions_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_launch_config_tests = executable('gridlock_launch_config_tests', ['tests/core/test_launch_config.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_launch_config.cpp', dependencies : qt6_dep),

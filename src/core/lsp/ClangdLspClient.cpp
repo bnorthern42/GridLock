@@ -146,6 +146,8 @@ void ClangdLspClient::resetSessionState(bool clearDocumentTexts) {
     m_activeDocumentUri.clear();
     m_pendingCompletions.clear();
     m_pendingHovers.clear();
+    m_pendingCodeActions.clear();
+    m_pendingCodeResolves.clear();
     m_pendingCompletionRequestId = -1;
     m_completedResponses.clear();
     m_completedResponseOrder.clear();
@@ -355,23 +357,7 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
     params[QStringLiteral("processId")] = static_cast<qint64>(QCoreApplication::applicationPid());
     params[QStringLiteral("rootUri")] = QUrl::fromLocalFile(cleanRoot).toString();
     params[QStringLiteral("initializationOptions")] = initOptions;
-    params[QStringLiteral("capabilities")] = QJsonObject{
-        {QStringLiteral("textDocument"), QJsonObject{
-            {QStringLiteral("completion"), QJsonObject{
-                {QStringLiteral("completionItem"), QJsonObject{{QStringLiteral("snippetSupport"), false}}}
-            }},
-            {QStringLiteral("hover"), QJsonObject{
-                {QStringLiteral("contentFormat"), QJsonArray{QStringLiteral("markdown"), QStringLiteral("plaintext")}}
-            }},
-            {QStringLiteral("publishDiagnostics"), QJsonObject{{QStringLiteral("relatedInformation"), true}}},
-            {QStringLiteral("definition"), QJsonObject{{QStringLiteral("linkSupport"), true}}},
-            {QStringLiteral("references"), QJsonObject{}},
-            {QStringLiteral("rename"), QJsonObject{{QStringLiteral("prepareSupport"), true}}}
-        }},
-        {QStringLiteral("workspace"), QJsonObject{
-            {QStringLiteral("workspaceEdit"), QJsonObject{{QStringLiteral("documentChanges"), true}}}
-        }}
-    };
+    params[QStringLiteral("capabilities")] = buildInitializeCapabilitiesJson();
 
     // Queue or transmit `initialize` and `initialized` without blocking the GUI thread on startup.
     sendJsonRpc(QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("id"), initId},
@@ -517,6 +503,9 @@ void ClangdLspClient::processRawOutput(const QByteArray& data) {
                 }
                 const QVector<LspDiagnostic> diags = parsePublishDiagnostics(bodyBytes);
                 m_latestDiagnostics.insert(localPath, diags);
+                m_latestRawDiagnostics.insert(
+                    localPath,
+                    obj.value(QStringLiteral("params")).toObject().value(QStringLiteral("diagnostics")).toArray());
                 emit diagnosticsPublished(localPath, diags);
             }
             continue;
@@ -559,6 +548,30 @@ void ClangdLspClient::processRawOutput(const QByteArray& data) {
                     parseClangdCompletionResponse(obj, &items);
                     emit completionReady(pending.seq, pending.filePath, items);
                 }
+                continue;
+            }
+
+            if (m_pendingCodeActions.contains(id)) {
+                const PendingCodeAction pending = m_pendingCodeActions.take(id);
+                QVector<LspCodeActionItem> actions;
+                if (!obj.contains(QStringLiteral("error"))) {
+                    actions = lsp_code_action::parseCodeActionsResult(obj.value(QStringLiteral("result")));
+                }
+                if (actions.isEmpty()) {
+                    actions = lsp_code_action::synthesizeLocalQuickFixes(
+                        pending.filePath, pending.sourceText, pending.range, pending.diagnostics);
+                }
+                emit codeActionsReady(pending.seq, pending.filePath, actions, pending.globalPos);
+                continue;
+            }
+
+            if (m_pendingCodeResolves.contains(id)) {
+                const LspCodeActionItem baseItem = m_pendingCodeResolves.take(id);
+                const LspCodeActionItem resolved = obj.contains(QStringLiteral("error"))
+                                                       ? baseItem
+                                                       : lsp_code_action::mergeResolvedCodeAction(
+                                                             baseItem, obj.value(QStringLiteral("result")));
+                emit codeActionResolved(id, resolved);
                 continue;
             }
 

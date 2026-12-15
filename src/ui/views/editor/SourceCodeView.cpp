@@ -5,6 +5,7 @@
  */
 
 #include "SourceCodeView.hpp"
+#include "LspCodeActionPopup.hpp"
 #include "../../../core/execution_control/EventPointRegistry.hpp"
 #include "../../../core/execution_control/TimepointTracker.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
@@ -129,8 +130,57 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
             }
             emit vimStateChanged();
         });
+        connect(m_editorController, &editor::EditorController::codeActionRequested, this, [this]() {
+            (void)triggerCodeActionsAtCursor();
+        });
         setVimModeEnabled(core::ConfigManager::instance().vimModeEnabled());
     }
+    if (m_lineNumberArea) {
+        connect(m_lineNumberArea, &editor::EditorGutter::codeActionBulbClicked, this,
+                [this](size_t zeroLine, const QPoint& globalPos) {
+                    (void)triggerCodeActionsAtLine(static_cast<int>(zeroLine) + 1, globalPos);
+                });
+    }
+    connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::codeActionsReady, this,
+            [this](quint64 seq, const QString& filePath,
+                   const QVector<core::LspCodeActionItem>& actions, const QPoint& globalPos) {
+                if (seq != m_latestCodeActionSeq) return;
+                if (!m_currentFilePath.isEmpty() &&
+                    core::lsp_code_action::normalizeUriOrPath(m_currentFilePath) !=
+                        core::lsp_code_action::normalizeUriOrPath(filePath)) {
+                    return;
+                }
+                if (actions.isEmpty()) return;
+                ensureCodeActionPopup();
+                m_codeActionPopup->setActions(actions);
+                m_codeActionPopup->popupAt(globalPos);
+            });
+    connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::codeActionResolved, this,
+            [this](int reqId, const core::LspCodeActionItem& resolved) {
+                if (reqId != m_pendingCodeResolveReqId) return;
+                m_pendingCodeResolveReqId = 0;
+                (void)applyCodeAction(resolved);
+            });
+    connect(&core::FortlsLspClient::instance(), &core::FortlsLspClient::codeActionsReady, this,
+            [this](quint64 seq, const QString& filePath,
+                   const QVector<core::LspCodeActionItem>& actions, const QPoint& globalPos) {
+                if (seq != m_latestCodeActionSeq || !core::FortlsLspClient::isFortranFile(m_currentFilePath)) return;
+                if (!m_currentFilePath.isEmpty() &&
+                    core::lsp_code_action::normalizeUriOrPath(m_currentFilePath) !=
+                        core::lsp_code_action::normalizeUriOrPath(filePath)) {
+                    return;
+                }
+                if (actions.isEmpty()) return;
+                ensureCodeActionPopup();
+                m_codeActionPopup->setActions(actions);
+                m_codeActionPopup->popupAt(globalPos);
+            });
+    connect(&core::FortlsLspClient::instance(), &core::FortlsLspClient::codeActionResolved, this,
+            [this](int reqId, const core::LspCodeActionItem& resolved) {
+                if (reqId != m_pendingCodeResolveReqId) return;
+                m_pendingCodeResolveReqId = 0;
+                (void)applyCodeAction(resolved);
+            });
 
     m_hoverTimer = new QTimer(this); m_hoverTimer->setSingleShot(true);
     connect(m_hoverTimer, &QTimer::timeout, this, &SourceCodeView::handleHoverTimeout);

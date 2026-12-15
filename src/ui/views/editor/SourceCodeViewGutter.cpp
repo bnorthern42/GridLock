@@ -6,6 +6,8 @@
 
 #include "SourceCodeView.hpp"
 
+#include "QtAwesome.h"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -181,11 +183,15 @@ int SourceCodeView::gutterIconLaneWidth() const {
                                          cfg.gutterMaxWidthPx());
 }
 
+int SourceCodeView::gutterLightbulbLaneWidth() const {
+    return (m_lineNumberArea && !m_lineNumberArea->code_action_lines().empty()) ? 15 : 0;
+}
+
 int SourceCodeView::lineNumberAreaWidth() const {
     int digits = 3, maxBlocks = (std::max)(1, blockCount());
     while (maxBlocks >= 1000) { maxBlocks /= 10; ++digits; }
     const int rankW = m_lineNumberArea ? computeRankBadgeMetrics(font(), m_lineNumberArea->rank_locations()).laneW : 0;
-    return (std::max)(60, gutterIconLaneWidth() + rankW + fontMetrics().horizontalAdvance(QLatin1Char('9')) * digits + gutterFoldLaneWidth() + 14);
+    return (std::max)(60, gutterIconLaneWidth() + rankW + gutterLightbulbLaneWidth() + fontMetrics().horizontalAdvance(QLatin1Char('9')) * digits + gutterFoldLaneWidth() + 14);
 }
 
 void SourceCodeView::updateLineNumberAreaWidth(int) { syncSubwidgetGeometry(); }
@@ -644,6 +650,7 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
     }
     const RankBadgeMetrics rankMetrics = computeRankBadgeMetrics(baseGutterFont, rankLocs);
     const int rankLaneW = rankMetrics.laneW;
+    const int bulbLaneW = gutterLightbulbLaneWidth();
     const int foldLaneW = gutterFoldLaneWidth();
     const int firstLineOne = static_cast<int>(firstLn) + 1;
     const int lastLineOne = static_cast<int>((std::min)(lastLn, m_engine.line_count() > 0 ? m_engine.line_count() - 1 : 0)) + 1;
@@ -730,9 +737,21 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
             painter.drawText(pillRect, Qt::AlignCenter, label);
         }
 
+        bool isPreferredBulb = false;
+        if (bulbLaneW > 0 && hasCodeActionLightbulbAtLine(lineOneBased, &isPreferredBulb)) {
+            const int bulbLeft = iconLaneW + rankLaneW;
+            const int iconSide = std::clamp(rowH - 4, 11, 13);
+            const QColor bulbColor(isPreferredBulb ? gutterThemePal.warningHex : gutterThemePal.accentHex);
+            const QIcon bulbIcon = core::ThemeManager::faIcon(
+                isPreferredBulb ? fa::fa_solid : fa::fa_regular, fa::fa_lightbulb, bulbColor);
+            bulbIcon.paint(&painter,
+                           QRect(bulbLeft + (bulbLaneW - iconSide) / 2,
+                                 top + (rowH - iconSide) / 2, iconSide, iconSide));
+        }
+
         QFont rowFont = baseGutterFont; rowFont.setBold(isHovered || lineOneBased == m_executionLine); painter.setFont(rowFont);
         painter.setPen((lineOneBased == m_executionLine) ? QColor(gutterThemePal.successHex) : hasTp ? QColor(gutterThemePal.accentHex) : isHovered ? QColor(gutterThemePal.accentHex) : hasBreakpoint(lineOneBased) ? bpColor : QColor(gutterThemePal.mutedTextHex));
-        const int numLeft = iconLaneW + rankLaneW + 2, numWidth = (std::max)(12, gutterW - numLeft - foldLaneW - 6);
+        const int numLeft = iconLaneW + rankLaneW + bulbLaneW + 2, numWidth = (std::max)(12, gutterW - numLeft - foldLaneW - 6);
         painter.drawText(numLeft, top, numWidth, rowH, Qt::AlignRight | Qt::AlignVCenter, QString::number(lineOneBased));
 
         if (isFoldableLine(lineOneBased)) {
@@ -758,6 +777,13 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
 }
 
 bool SourceCodeView::isInFoldLane(int gutterX) const { return gutterX >= (lineNumberAreaWidth() - gutterFoldLaneWidth() - 4); }
+bool SourceCodeView::isInLightbulbLane(int gutterX) const {
+    const int bulbW = gutterLightbulbLaneWidth();
+    if (bulbW <= 0) return false;
+    const int rankW = m_lineNumberArea ? computeRankBadgeMetrics(font(), m_lineNumberArea->rank_locations()).laneW : 0;
+    const int bulbLeft = gutterIconLaneWidth() + rankW;
+    return gutterX >= bulbLeft && gutterX < (bulbLeft + bulbW);
+}
 
 void SourceCodeView::refreshFoldRegions() {
     if (m_foldRefreshTimer) m_foldRefreshTimer->stop();

@@ -52,6 +52,19 @@ struct EditorGutterPalette {
   QColor active_rank_fg = {0x14, 0x17, 0x1F};
   QColor inactive_rank_bg = {0x2C, 0x42, 0x5E};
   QColor inactive_rank_fg = {0xD6, 0xE2, 0xF0};
+  QColor lightbulb_fg = {0x61, 0xAF, 0xEF};
+  QColor preferred_lightbulb_fg = {0xF5, 0x9E, 0x0B};
+};
+
+/**
+ * @struct CodeActionBulbLine
+ * @brief Describes an available LSP quick-fix/code-action lightbulb on a 0-based buffer `line`.
+ */
+struct CodeActionBulbLine {
+  size_t line = 0;
+  bool is_preferred = false;
+
+  constexpr bool operator==(const CodeActionBulbLine&) const noexcept = default;
 };
 
 /**
@@ -111,6 +124,22 @@ class EditorGutter : public QWidget {
 
   /// @}
 
+  /// @name LSP Code Action Lightbulbs (AnchorStore-backed)
+  /// @{
+
+  /// @brief Updates 0-based lines carrying a `QtAwesome` lightbulb indicator (`is_preferred` highlighted).
+  void set_code_action_lines(std::vector<CodeActionBulbLine> bulbs);
+  /// @brief Clears all code-action lightbulb indicators.
+  void clear_code_action_lines();
+  /// @brief Returns true if 0-based `line` has a code-action lightbulb indicator.
+  [[nodiscard]] bool has_code_action_bulb(size_t line, bool* is_preferred_out = nullptr) const;
+  /// @brief Returns all active 0-based code-action lightbulb entries.
+  [[nodiscard]] std::vector<CodeActionBulbLine> code_action_lines() const;
+  /// @brief Returns the center point in gutter-local coordinates for clicking the lightbulb lane on `line`.
+  [[nodiscard]] QPoint lightbulb_click_point(size_t line) const;
+
+  /// @}
+
   /** @brief Returns the center point in gutter-local coordinates for clicking the breakpoint lane on `line`. */
   [[nodiscard]] QPoint breakpoint_click_point(size_t line) const;
 
@@ -118,6 +147,7 @@ class EditorGutter : public QWidget {
 
  signals:
   void breakpointToggled(size_t line, bool enabled);
+  void codeActionBulbClicked(size_t line, QPoint globalPos);
 
  protected:
   bool eventFilter(QObject* watched, QEvent* event) override;
@@ -132,11 +162,17 @@ class EditorGutter : public QWidget {
     core::editor::AnchorId anchor_id = core::editor::kInvalidAnchorId;
   };
 
+  struct TrackedBulb {
+    core::editor::AnchorId anchor_id = core::editor::kInvalidAnchorId;
+    bool is_preferred = false;
+  };
+
   void clear_owned_anchors();
   void detach_buffer_listener();
   void handle_buffer_change(const core::editor::BufferChangeEvent& event);
   [[nodiscard]] int compute_gutter_width() const;
   [[nodiscard]] int compute_rank_lane_width() const;
+  [[nodiscard]] int compute_lightbulb_lane_width() const noexcept;
   [[nodiscard]] QFont rank_pill_font() const;
   void sync_geometry_and_margins();
   [[nodiscard]] qreal line_height_px() const;
@@ -150,6 +186,7 @@ class EditorGutter : public QWidget {
   std::vector<core::editor::AnchorId> m_breakpointAnchors;
   std::vector<core::editor::AnchorId> m_logpointAnchors;
   std::vector<TrackedRank> m_rankEntries;
+  std::vector<TrackedBulb> m_codeActionBulbs;
   int m_cachedWidth = 44;
 };
 

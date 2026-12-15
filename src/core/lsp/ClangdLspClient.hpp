@@ -25,6 +25,7 @@
 #include <chrono>
 
 #include "../utils/JsonRpcFramer.hpp"
+#include "WorkspaceEditApplier.hpp"
 
 namespace gridlock::core {
 
@@ -353,6 +354,40 @@ public:
                                  const QString& newName,
                                  std::chrono::milliseconds timeout = std::chrono::milliseconds(2000));
 
+    /** @brief Returns the LSP `initialize` client capabilities advertised by `ClangdLspClient` (including `codeAction`). */
+    static QJsonObject buildInitializeCapabilitiesJson();
+
+    /**
+     * @brief Queries `textDocument/codeAction` synchronously for @p range and overlapping diagnostics.
+     */
+    QVector<LspCodeActionItem> requestCodeActions(
+        const QString& filePath,
+        const QString& sourceText,
+        const LspRange& range,
+        const QVector<LspDiagnostic>& diagnostics = {},
+        std::chrono::milliseconds timeout = std::chrono::milliseconds(800));
+
+    /**
+     * @brief Dispatches an asynchronous `textDocument/codeAction` request and emits `codeActionsReady`.
+     */
+    quint64 requestCodeActionsAsync(const QString& filePath,
+                                    const QString& sourceText,
+                                    const LspRange& range,
+                                    const QVector<LspDiagnostic>& diagnostics = {},
+                                    const QPoint& globalPos = QPoint());
+
+    /**
+     * @brief Resolves a deferred `CodeAction` (`codeAction/resolve`) synchronously when `edit` was omitted.
+     */
+    LspCodeActionItem resolveCodeAction(
+        const LspCodeActionItem& item,
+        std::chrono::milliseconds timeout = std::chrono::milliseconds(800));
+
+    /**
+     * @brief Dispatches an asynchronous `codeAction/resolve` request and emits `codeActionResolved`.
+     */
+    int resolveCodeActionAsync(const LspCodeActionItem& item);
+
     /**
      * @brief Terminates any active clangd background process cleanly on destruction.
      */
@@ -450,6 +485,20 @@ signals:
     void hoverResultReceived(const QString& markdown, const QPoint& globalPos);
 
     /**
+     * @brief Emitted asynchronously when a `requestCodeActionsAsync` response arrives (or local fallback resolves).
+     */
+    void codeActionsReady(quint64 requestSeq,
+                          const QString& filePath,
+                          const QVector<gridlock::core::LspCodeActionItem>& actions,
+                          const QPoint& globalPos);
+
+    /**
+     * @brief Emitted asynchronously when a `resolveCodeActionAsync` (`codeAction/resolve`) response arrives.
+     */
+    void codeActionResolved(int requestId,
+                            const gridlock::core::LspCodeActionItem& resolvedAction);
+
+    /**
      * @brief Emitted when malformed, oversized, or corrupted JSON-RPC framing is rejected.
      */
     void protocolError(const QString& message);
@@ -474,6 +523,15 @@ private:
 
     struct PendingHover {
         QPoint globalPos; ///< Global screen anchor associated with the async hover query.
+    };
+
+    struct PendingCodeAction {
+        QString filePath;
+        QString sourceText;
+        QVector<LspDiagnostic> diagnostics;
+        quint64 seq = 0;
+        LspRange range{};
+        QPoint globalPos;
     };
 
     /**
@@ -539,11 +597,15 @@ private:
     QString m_activeCompileCommandsDir;                   ///< Active `--compile-commands-dir` directory (empty if none).
     QHash<int, PendingCompletion> m_pendingCompletions;    ///< In-flight async completion requests keyed by JSON-RPC `id`.
     QHash<int, PendingHover> m_pendingHovers;              ///< In-flight async hover requests keyed by JSON-RPC `id`.
+    QHash<int, PendingCodeAction> m_pendingCodeActions;    ///< In-flight async codeAction requests keyed by JSON-RPC `id`.
+    QHash<int, LspCodeActionItem> m_pendingCodeResolves;   ///< In-flight async codeAction/resolve requests keyed by `id`.
+    quint64 m_nextCodeActionSeq = 1;                      ///< Monotonic async codeAction sequence counter.
     QHash<int, QJsonObject> m_completedResponses;          ///< Bounded cache of completed JSON-RPC responses indexed by `id`.
     QVector<int> m_completedResponseOrder;                ///< Insertion order for evicting stale `m_completedResponses` entries.
     QHash<QString, int> m_openDocumentVersions;            ///< Tracks open document URI -> latest LSP version number.
     QHash<QString, QString> m_openDocumentTexts;           ///< Tracks canonical local file path -> latest synced buffer text.
     QHash<QString, QVector<LspDiagnostic>> m_latestDiagnostics; ///< Cached diagnostics per canonical local file path.
+    QHash<QString, QJsonArray> m_latestRawDiagnostics;     ///< Cached raw LSP diagnostic JSON arrays per canonical file path.
     QElapsedTimer m_monotonicClock;                       ///< Monotonic clock for rolling crash-window accounting.
     QVector<qint64> m_crashTimestampsMs;                  ///< Monotonic timestamps of recent unexpected crashes.
     QTimer* m_restartTimer = nullptr;                     ///< Single-shot exponential backoff restart timer.

@@ -674,6 +674,10 @@ bool VimInputHandler::handle_pending_prefix(QKeyEvent* event,
       start_or_double_operator(VimOperatorKind::Lowercase, cur_byte, engine, viewport, read_only);
     } else if (sub_ch == '~' && !read_only) {
       start_or_double_operator(VimOperatorKind::ToggleCase, cur_byte, engine, viewport, read_only);
+    } else if (sub_ch == 'a') {
+      clear_pending();
+      reset_dot_stroke();
+      if (m_onCodeAction) m_onCodeAction();
     } else {
       clear_pending();
       reset_dot_stroke();

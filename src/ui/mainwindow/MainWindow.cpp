@@ -888,6 +888,7 @@ void MainWindow::bindShortcutManagerHooks() {
     };
     hooks.foldAll = [self]() { if (self) if (SourceCodeView* sv = self->sourceCodeView()) sv->foldAll(); };
     hooks.unfoldAll = [self]() { if (self) if (SourceCodeView* sv = self->sourceCodeView()) sv->unfoldAll(); };
+    hooks.quickFix = [self]() { if (self) if (SourceCodeView* sv = self->sourceCodeView()) (void)sv->triggerCodeActionsAtCursor(); };
     for (QShortcut* sc : findChildren<QShortcut*>(QString(), Qt::FindDirectChildrenOnly)) {
         if (sc->key() == QKeySequence(Qt::ALT | Qt::Key_Left) || sc->key() == QKeySequence(Qt::ALT | Qt::Key_Right)) {
             delete sc;

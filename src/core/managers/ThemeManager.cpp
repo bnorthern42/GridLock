@@ -175,6 +175,11 @@ QIcon ThemeManager::iconForRole(QStringView role, const QColor& overrideColor) {
         {u"search",             fa::fa_solid,   fa::fa_magnifying_glass},
         {u"zen_mode",           fa::fa_solid,   fa::fa_expand},
         {u"build",              fa::fa_solid,   fa::fa_hammer},
+        {u"lightbulb",          fa::fa_solid,   fa::fa_lightbulb},
+        {u"lightbulb_subtle",   fa::fa_regular, fa::fa_lightbulb},
+        {u"quickfix",           fa::fa_solid,   fa::fa_lightbulb},
+        {u"refactor",           fa::fa_solid,   fa::fa_screwdriver_wrench},
+        {u"source_action",      fa::fa_solid,   fa::fa_file_import},
         // Window Chrome
         {u"win_minimize",       fa::fa_solid,   fa::fa_minus},
         {u"win_maximize",       fa::fa_regular, fa::fa_square},

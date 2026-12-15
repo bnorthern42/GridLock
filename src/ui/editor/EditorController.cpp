@@ -81,6 +81,7 @@ EditorController::EditorController(EditorViewport* viewport, QObject* parent) : 
     QKeyEvent synth(QEvent::KeyPress, key, mods, text);
     (void)handle_key_press(&synth);
   });
+  m_vimHandler.set_code_action_callback([this]() { emit codeActionRequested(); });
   set_viewport(viewport);
 }
 
@@ -216,6 +217,15 @@ bool EditorController::eventFilter(QObject* watched, QEvent* event) {
 bool EditorController::handle_key_press(QKeyEvent* event) {
   auto* eng = engine();
   if (eng == nullptr) return false;
+
+  const Qt::KeyboardModifiers chord_mods =
+      event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier | Qt::MetaModifier);
+  if (chord_mods == Qt::AltModifier &&
+      (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) {
+    event->accept();
+    emit codeActionRequested();
+    return true;
+  }
 
   if (m_vimHandler.is_enabled()) {
     const auto prev_mode = m_vimHandler.mode();

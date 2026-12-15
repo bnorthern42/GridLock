@@ -72,6 +72,8 @@ class EditorController : public QObject {
   void interactionApplied();
   /** @brief Emitted when Vim mode or pending count/operator key prefix changes. */
   void vimStateChanged();
+  /** @brief Emitted when the user triggers Quick Fix / Code Actions (`Alt+Enter` or Vim Normal `ga`). */
+  void codeActionRequested();
 
  protected:
   bool eventFilter(QObject* watched, QEvent* event) override;

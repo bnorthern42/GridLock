@@ -27,6 +27,7 @@
 
 #include "../../../core/editor/BufferEngine.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
+#include "../../../core/lsp/WorkspaceEditApplier.hpp"
 #include "../../../core/utils/SourceCodeFoldEngine.hpp"
 #include "../../../core/utils/WorkspaceSecurityGuard.hpp"
 #include "../../../services/editor/TreeSitterService.hpp"
@@ -58,6 +59,7 @@ struct PluginDiagnosticRecord;
 namespace gridlock::ui {
 
 class InlineFindBar;
+class LspCodeActionPopup;
 class LspCompletionPopup;
 class VimExCommandBar;
 
@@ -259,6 +261,8 @@ public:
     /// @{
     /// @brief Returns the pixel width of the breakpoint/timepoint icon lane.
     int gutterIconLaneWidth() const;
+    /// @brief Returns the pixel width of the quick-fix lightbulb lane (`15px` when active, `0` otherwise).
+    int gutterLightbulbLaneWidth() const;
     /// @brief Returns the pixel width of the fold-chevron lane (`14px`).
     int gutterFoldLaneWidth() const { return 14; }
     /// @brief Returns gutter event markers (breakpoints, timepoints, logpoints) for 1-based `lineOneBased`.
@@ -484,6 +488,16 @@ public:
     QVector<core::utils::LspDiagnostic> diagnostics() const;
     /// @brief Requests go-to-definition at the primary cursor.
     bool triggerGoToDefinition();
+    /// @brief Requests and opens the LSP Quick Fix / Code Action popup at the primary cursor (`Alt+Enter` / Vim `ga`).
+    bool triggerCodeActionsAtCursor();
+    /// @brief Requests and opens the LSP Quick Fix / Code Action popup for 1-based `lineOneBased` near `globalPos`.
+    bool triggerCodeActionsAtLine(int lineOneBased, const QPoint& globalPos = QPoint());
+    /// @brief Applies `action` (resolving deferred `edit` via `codeAction/resolve` when required).
+    bool applyCodeAction(const core::LspCodeActionItem& action);
+    /// @brief Returns true if 1-based `lineOneBased` currently displays a quick-fix lightbulb in the gutter.
+    [[nodiscard]] bool hasCodeActionLightbulbAtLine(int lineOneBased, bool* isPreferredOut = nullptr) const;
+    /// @brief Returns the active `LspCodeActionPopup` instance (or `nullptr` before first invocation).
+    [[nodiscard]] LspCodeActionPopup* codeActionPopup() const noexcept { return m_codeActionPopup; }
 
     using GitLineState = SourceGitLineState;
     /// @brief Parses a unified git diff string into 1-based `GitLineState` entries.
@@ -687,6 +701,9 @@ private:
                                            int* outColUtf16 = nullptr) const;
 
     void ensureCompletionPopup();
+    void ensureCodeActionPopup();
+    void refreshCodeActionLightbulbsFromDiagnostics();
+    bool isInLightbulbLane(int gutterX) const;
     void syncCursorAndSelectionToPluginStore();
     void bindEngineToPluginStore();
     void unbindEngineFromPluginStore();
@@ -726,6 +743,7 @@ private:
     QString m_pendingCompletionText;
 
     LspCompletionPopup* m_completionPopup = nullptr;
+    LspCodeActionPopup* m_codeActionPopup = nullptr;
     InlineFindBar* m_findBar = nullptr;
     VimExCommandBar* m_exCommandBar = nullptr;
     QVector<core::editor::AnchorId> m_diagnosticAnchors;
@@ -748,6 +766,8 @@ private:
     QTimer* m_gitDiffTimer = nullptr;
     QTimer* m_completionTimer = nullptr;
     quint64 m_latestCompletionSeq = 0;
+    quint64 m_latestCodeActionSeq = 0;
+    int m_pendingCodeResolveReqId = 0;
     std::atomic<quint64> m_gitDiffSeq{0};
     QPoint m_lastMousePos;
     QPoint m_lastGlobalMousePos;

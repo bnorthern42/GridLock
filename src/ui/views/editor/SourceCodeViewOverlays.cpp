@@ -244,6 +244,7 @@ void SourceCodeView::setDiagnostics(const QVector<core::utils::LspDiagnostic>& d
             m_diagnosticAnchors.append(core::editor::kInvalidAnchorId);
         }
     }
+    refreshCodeActionLightbulbsFromDiagnostics();
     highlightCurrentLine();
     if (m_lineNumberArea) m_lineNumberArea->update();
 }
