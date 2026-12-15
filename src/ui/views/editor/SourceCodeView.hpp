@@ -577,6 +577,16 @@ public:
     Q_INVOKABLE void refreshGitBlameGutter();
     void showGitHunkPopoverAtLine(int lineOneBased);
     bool revertGitHunk(const core::git::GitDiffHunk& hunk);
+    void setGitDiffHunks(QVector<core::git::GitDiffHunk> hunks) { m_gitDiffHunks = std::move(hunks); }
+    [[nodiscard]] const QVector<core::git::GitDiffHunk>& gitDiffHunks() const noexcept { return m_gitDiffHunks; }
+    [[nodiscard]] bool isCurrentFileInGitRepo() const noexcept { return m_fileInGitRepo; }
+    [[nodiscard]] std::optional<core::git::GitDiffHunk> gitHunkAtLine(int lineOneBased) const;
+    bool jumpToNextGitHunk();
+    bool jumpToPreviousGitHunk();
+    void showLineCommitDetails(int lineOneBased, const QPoint& globalPos);
+    void copyLineCommitHash(int lineOneBased);
+    void stageCurrentFileAsync();
+    QMenu* populateGitContextSubmenu(QMenu* parentMenu, int lineOneBased, const QPoint& globalPos);
     core::git::GutterLaneGeometry gutterLaneGeometry() const;
     /// @brief Computes a unified diff between disk HEAD/working file and `bufferText`.
     static QString computeUnifiedGitDiffForBuffer(
@@ -912,6 +922,7 @@ private:
     bool m_suppressPluginBufferSync = false;
     core::editor::SnippetSession m_snippetSession;
     bool m_gitBlameEnabled = false;
+    bool m_fileInGitRepo = false;
     QHash<int, core::git::GitBlameLine> m_gitBlameByLine;
     QVector<core::git::GitDiffHunk> m_gitDiffHunks;
     QString m_hoveredBlameHash;

@@ -744,6 +744,8 @@ QMenu* SourceCodeView::createTimepointLogpointContextMenuAtLine(int lineOneBased
   QAction* clearAct = menu->addAction(tr("Clear Timepoint / Logpoint"), this,
                                       [this, lineOneBased]() { (void)clearTimepointOrLogpointAtLine(lineOneBased); });
   clearAct->setEnabled(hasTimepointAtLine(lineOneBased) || isLogpointForLine(lineOneBased));
+  menu->addSeparator();
+  (void)populateGitContextSubmenu(menu, lineOneBased, QCursor::pos());
   return menu;
 }
 
@@ -779,6 +781,8 @@ QMenu* SourceCodeView::createGutterTimepointOrLogpointMenuAtLine(int lineOneBase
   menu->addSeparator();
   menu->addAction(tr("Remove Timepoint / Logpoint"), this,
                   [this, lineOneBased]() { (void)clearTimepointOrLogpointAtLine(lineOneBased); });
+  menu->addSeparator();
+  (void)populateGitContextSubmenu(menu, lineOneBased, QCursor::pos());
   return menu;
 }
 
@@ -798,6 +802,8 @@ QMenu* SourceCodeView::createBreakpointContextMenuAtLine(int lineOneBased, QWidg
   gMenu->addSeparator();
   gMenu->addAction(tr("Execution Control Center..."), this,
                    [this, lineOneBased]() { openExecutionControlForLine(lineOneBased); });
+  gMenu->addSeparator();
+  (void)populateGitContextSubmenu(gMenu, lineOneBased, QCursor::pos());
   if (m_breakpointPluginMenuHook) {
     m_breakpointPluginMenuHook(gMenu, m_currentFilePath, lineOneBased,
                                hasBreakpoint(lineOneBased) ? lineOneBased : -1);

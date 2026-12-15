@@ -13,6 +13,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 
 #include "../editor/BufferEngine.hpp"
@@ -97,6 +98,16 @@ class GitGutterWorker {
 
   /// @brief Runs `git blame --porcelain HEAD -- <file>` synchronously (call from worker thread).
   [[nodiscard]] static QHash<int, GitBlameLine> runGitBlameSync(const QString& filePath);
+
+  /// @brief Resolves single-line blame metadata via `git blame --porcelain -L <line>,<line>` (call from worker thread).
+  [[nodiscard]] static std::optional<GitBlameLine> runGitBlameLineSync(const QString& filePath,
+                                                                       int lineOneBased);
+
+  /// @brief Stages `filePath` via `git add -- <file>` synchronously (call from worker thread).
+  [[nodiscard]] static bool stageFileSync(const QString& filePath, QString* errorOut = nullptr);
+
+  /// @brief Fast non-process check whether `filePath` resides inside a Git repository (`.git` dir or file).
+  [[nodiscard]] static bool isFileInGitRepo(const QString& filePath);
 };
 
 }  // namespace gridlock::core::git

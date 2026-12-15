@@ -285,4 +285,64 @@ QHash<int, GitBlameLine> GitGutterWorker::runGitBlameSync(const QString& filePat
   return parseBlamePorcelain(QString::fromUtf8(proc.readAllStandardOutput()));
 }
 
+std::optional<GitBlameLine> GitGutterWorker::runGitBlameLineSync(const QString& filePath,
+                                                                 int lineOneBased) {
+  const QFileInfo fi(filePath);
+  if (filePath.isEmpty() || !fi.exists() || lineOneBased <= 0) return std::nullopt;
+
+  const QString lineArg = QStringLiteral("%1,%1").arg(lineOneBased);
+  auto runOnce = [&](bool useHead) -> QHash<int, GitBlameLine> {
+    QProcess proc;
+    proc.setWorkingDirectory(fi.absolutePath());
+    QStringList args{QStringLiteral("blame"), QStringLiteral("--porcelain"),
+                     QStringLiteral("-L"), lineArg};
+    if (useHead) args << QStringLiteral("HEAD");
+    args << QStringLiteral("--") << fi.fileName();
+    proc.start(QStringLiteral("git"), args);
+    if (!proc.waitForStarted(1500) || !proc.waitForFinished(4000)) return {};
+    if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) return {};
+    return parseBlamePorcelain(QString::fromUtf8(proc.readAllStandardOutput()));
+  };
+
+  QHash<int, GitBlameLine> parsed = runOnce(true);
+  if (parsed.isEmpty()) parsed = runOnce(false);
+  if (parsed.isEmpty()) return std::nullopt;
+  if (const auto it = parsed.constFind(lineOneBased); it != parsed.constEnd()) {
+    return *it;
+  }
+  return *parsed.constBegin();
+}
+
+bool GitGutterWorker::stageFileSync(const QString& filePath, QString* errorOut) {
+  const QFileInfo fi(filePath);
+  if (filePath.isEmpty() || !fi.exists()) {
+    if (errorOut) *errorOut = QStringLiteral("File does not exist on disk.");
+    return false;
+  }
+  QProcess proc;
+  proc.setWorkingDirectory(fi.absolutePath());
+  proc.start(QStringLiteral("git"), {QStringLiteral("add"), QStringLiteral("--"), fi.fileName()});
+  if (!proc.waitForStarted(1500) || !proc.waitForFinished(4000)) {
+    if (errorOut) *errorOut = QStringLiteral("git add timed out.");
+    return false;
+  }
+  if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
+    if (errorOut) *errorOut = QString::fromUtf8(proc.readAllStandardError()).trimmed();
+    return false;
+  }
+  return true;
+}
+
+bool GitGutterWorker::isFileInGitRepo(const QString& filePath) {
+  if (filePath.trimmed().isEmpty()) return false;
+  const QFileInfo fi(filePath);
+  QDir dir = fi.isDir() ? QDir(fi.absoluteFilePath()) : QDir(fi.absolutePath());
+  if (!dir.exists()) return false;
+  for (int depth = 0; depth < 64; ++depth) {
+    if (dir.exists(QStringLiteral(".git"))) return true;
+    if (!dir.cdUp()) break;
+  }
+  return false;
+}
+
 }  // namespace gridlock::core::git

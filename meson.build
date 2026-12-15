@@ -595,7 +595,7 @@ ui_src_files = [
   'src/ui/mainwindow/MainWindowExecution.cpp', 'src/ui/mainwindow/MainWindowLaunch.cpp', 'src/ui/mainwindow/MainWindowInspection.cpp',
   'src/ui/mainwindow/MainWindowBuild.cpp', 'src/ui/mainwindow/MainWindowPlugins.cpp', 'src/ui/mainwindow/MainWindowPluginSurfaces.cpp',
   'src/ui/views/mpi/ServerRackView.cpp',
-  'src/ui/views/mpi/MpiCartesianGridWidget.cpp', 'src/ui/views/editor/SourceCodeView.cpp', 'src/ui/views/editor/SourceCodeViewCodeActions.cpp', 'src/ui/views/editor/LspCodeActionPopup.cpp', 'src/ui/views/editor/LspDiagnosticHoverCard.cpp', 'src/ui/views/editor/LspSignaturePopup.cpp', 'src/ui/views/editor/GitGutterPopovers.cpp', 'src/ui/views/editor/SnippetHoverCard.cpp', 'src/ui/widgets/WhichKeyPopup.cpp', 'src/ui/input/KeyChordDispatcher.cpp', 'src/ui/views/editor/EventPointVisuals.cpp', 'src/ui/views/editor/SourceCodeViewGutter.cpp', 'src/ui/views/editor/SourceCodeViewOverlays.cpp', 'src/ui/views/editor/SourceCodeViewInteraction.cpp', 'src/ui/views/editor/SourceCodeViewHover.cpp', 'src/ui/views/editor/SourceCodeEditingHelpers.cpp', 'src/ui/views/editor/EditorBreadcrumbBar.cpp',
+  'src/ui/views/mpi/MpiCartesianGridWidget.cpp', 'src/ui/views/editor/SourceCodeView.cpp', 'src/ui/views/editor/SourceCodeViewCodeActions.cpp', 'src/ui/views/editor/LspCodeActionPopup.cpp', 'src/ui/views/editor/LspDiagnosticHoverCard.cpp', 'src/ui/views/editor/LspSignaturePopup.cpp', 'src/ui/views/editor/GitGutterPopovers.cpp', 'src/ui/views/editor/SourceCodeViewGitMenu.cpp', 'src/ui/views/editor/SnippetHoverCard.cpp', 'src/ui/widgets/WhichKeyPopup.cpp', 'src/ui/input/KeyChordDispatcher.cpp', 'src/ui/views/editor/EventPointVisuals.cpp', 'src/ui/views/editor/SourceCodeViewGutter.cpp', 'src/ui/views/editor/SourceCodeViewOverlays.cpp', 'src/ui/views/editor/SourceCodeViewInteraction.cpp', 'src/ui/views/editor/SourceCodeViewHover.cpp', 'src/ui/views/editor/SourceCodeEditingHelpers.cpp', 'src/ui/views/editor/EditorBreadcrumbBar.cpp',
   'src/ui/views/editor/CsvTablePreviewWidget.cpp',
   'src/ui/dialogs/plotter/ArrayPlotCanvas.cpp', 'src/ui/dialogs/plotter/ArrayPlotCanvasInput.cpp', 'src/ui/dialogs/plotter/ArrayPlotDialog.cpp',
   'src/ui/dialogs/plotter/ArrayPlotExport.cpp', 'src/ui/dialogs/plotter/TensorSliceTableModel.cpp',
@@ -1478,8 +1478,10 @@ test('test_snippets', test_snippets, env : ['QT_QPA_PLATFORM=offscreen'])
 test_git_gutter = executable('test_git_gutter',
   ['tests/core/test_git_gutter.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_git_gutter.cpp', dependencies : qt6_dep),
+  compiled_resources,
   include_directories : inc,
-  dependencies : [gridlock_core_dep, gridlock_editor_core_dep, qt6_dep, qt6_test_dep],
+  dependencies : [gridlock_ui_dep, gridlock_core_dep, gridlock_editor_core_dep, qt6_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
   build_by_default : false)
 test('test_git_gutter', test_git_gutter, env : ['QT_QPA_PLATFORM=offscreen'])
 

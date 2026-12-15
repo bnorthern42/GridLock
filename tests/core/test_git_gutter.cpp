@@ -6,8 +6,20 @@
 
 #include <QtTest/QtTest>
 
+#include <QAction>
+#include <QClipboard>
+#include <QDir>
+#include <QFile>
+#include <QGuiApplication>
+#include <QMenu>
+#include <QProcess>
+#include <QTemporaryDir>
+
+#include <memory>
+
 #include "core/editor/BufferEngine.hpp"
 #include "core/git/GitGutterWorker.hpp"
+#include "ui/views/editor/SourceCodeView.hpp"
 
 using namespace gridlock::core::editor;
 using namespace gridlock::core::git;
@@ -106,6 +118,139 @@ class TestGitGutter : public QObject {
     QVERIFY(on.foldLeft >= on.lineNumLeft + on.lineNumWidth);
     QVERIFY(on.diffLeft >= on.foldLeft + on.foldWidth);
     QCOMPARE(on.diffWidth, 3);
+  }
+
+  void editorContextMenuGitSubmenuBlameSyncHunkEnablementAndNonRepoDisable() {
+    QTemporaryDir repoDir;
+    QVERIFY(repoDir.isValid());
+    QVERIFY(QDir(repoDir.path()).mkdir(QStringLiteral(".git")));
+    const QString repoFile = QDir(repoDir.path()).filePath(QStringLiteral("kernel.cpp"));
+    {
+      QFile f(repoFile);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+      f.write("int a = 1;\nint b = 2;\nint c = 3;\nint d = 4;\n");
+    }
+
+    gridlock::ui::SourceCodeView view;
+    view.resize(700, 400);
+    view.setPlainText(QStringLiteral("int a = 1;\nint b = 2;\nint c = 3;\nint d = 4;\n"));
+    view.setCurrentFile(repoFile);
+    QVERIFY(view.isCurrentFileInGitRepo());
+
+    // Seed a diff hunk covering line 3 only.
+    GitDiffHunk h;
+    h.kind = GitDiffKind::Modified;
+    h.startLine = 3;
+    h.lineCount = 1;
+    h.oldLines = {QStringLiteral("int c = 0;")};
+    h.newLines = {QStringLiteral("int c = 3;")};
+    view.setGitDiffHunks({h});
+
+    auto findAction = [](QMenu* menu, const char* objName) -> QAction* {
+      return menu ? menu->findChild<QAction*>(QString::fromLatin1(objName)) : nullptr;
+    };
+
+    // Line 1 (clean): Git submenu present, blame unchecked, hunk diff/revert disabled, next/prev enabled.
+    QPoint posLine1 = view.lineCursorRect(1).center();
+    posLine1.setX((std::max)(posLine1.x(), view.lineNumberAreaWidth() + 12));
+    std::unique_ptr<QMenu> menuLine1(view.createEditorContextMenuAt(posLine1));
+    QVERIFY(menuLine1 != nullptr);
+    QMenu* gitMenu1 = menuLine1->findChild<QMenu*>(QStringLiteral("editorGitSubmenu"));
+    QVERIFY(gitMenu1 != nullptr);
+
+    QAction* blameAct = findAction(gitMenu1, "actionGitShowBlame");
+    QAction* showHunkAct1 = findAction(gitMenu1, "actionGitShowHunkDiff");
+    QAction* revertHunkAct1 = findAction(gitMenu1, "actionGitRevertHunk");
+    QAction* nextChangeAct1 = findAction(gitMenu1, "actionGitNextChange");
+    QVERIFY(blameAct && showHunkAct1 && revertHunkAct1 && nextChangeAct1);
+    QVERIFY(blameAct->isCheckable());
+    QVERIFY(!blameAct->isChecked());
+    QVERIFY(!showHunkAct1->isEnabled());
+    QVERIFY(!revertHunkAct1->isEnabled());
+    QVERIFY(nextChangeAct1->isEnabled());
+
+    // Toggle Show Git Blame and verify gutter geometry & checked state sync.
+    blameAct->trigger();
+    QVERIFY(view.isGitBlameGutterEnabled());
+    QVERIFY(view.gutterLaneGeometry().blameWidth > 0);
+
+    // Line 3 (inside hunk): Show Hunk Diff & Revert Hunk enabled, Show Git Blame checked.
+    QPoint posLine3 = view.lineCursorRect(3).center();
+    posLine3.setX((std::max)(posLine3.x(), view.lineNumberAreaWidth() + 12));
+    std::unique_ptr<QMenu> menuLine3(view.createEditorContextMenuAt(posLine3));
+    QVERIFY(menuLine3 != nullptr);
+    QMenu* gitMenu3 = menuLine3->findChild<QMenu*>(QStringLiteral("editorGitSubmenu"));
+    QVERIFY(gitMenu3 != nullptr);
+    QVERIFY(findAction(gitMenu3, "actionGitShowBlame")->isChecked());
+    QVERIFY(findAction(gitMenu3, "actionGitShowHunkDiff")->isEnabled());
+    QVERIFY(findAction(gitMenu3, "actionGitRevertHunk")->isEnabled());
+
+    // Gutter menu also mirrors the Git submenu.
+    std::unique_ptr<QMenu> gutterMenu(view.createBreakpointContextMenuAtLine(3));
+    QVERIFY(gutterMenu != nullptr);
+    QVERIFY(gutterMenu->findChild<QMenu*>(QStringLiteral("editorGitSubmenu")) != nullptr);
+
+    // Non-repo file disables Git repository actions and shows "Not in a Git repository".
+    QTemporaryDir nonRepoDir;
+    QVERIFY(nonRepoDir.isValid());
+    const QString plainFile = QDir(nonRepoDir.path()).filePath(QStringLiteral("scratch.cpp"));
+    {
+      QFile f(plainFile);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+      f.write("int x = 0;\n");
+    }
+    view.setCurrentFile(plainFile);
+    QVERIFY(!view.isCurrentFileInGitRepo());
+    QPoint nonRepoPos = view.lineCursorRect(1).center();
+    nonRepoPos.setX((std::max)(nonRepoPos.x(), view.lineNumberAreaWidth() + 12));
+    std::unique_ptr<QMenu> nonRepoMenu(view.createEditorContextMenuAt(nonRepoPos));
+    QVERIFY(nonRepoMenu != nullptr);
+    QMenu* nonRepoGit = nonRepoMenu->findChild<QMenu*>(QStringLiteral("editorGitSubmenu"));
+    QVERIFY(nonRepoGit != nullptr);
+    QVERIFY(findAction(nonRepoGit, "actionGitNotInRepo") != nullptr);
+    QVERIFY(!findAction(nonRepoGit, "actionGitShowBlame")->isEnabled());
+    QVERIFY(!findAction(nonRepoGit, "actionGitCopyCommitHash")->isEnabled());
+    QVERIFY(!findAction(nonRepoGit, "actionGitStageFile")->isEnabled());
+  }
+
+  void singleLineBlameResolutionAndCopyCommitHash() {
+    QTemporaryDir repoDir;
+    QVERIFY(repoDir.isValid());
+    auto runGit = [&](const QStringList& args) -> bool {
+      QProcess p;
+      p.setWorkingDirectory(repoDir.path());
+      p.start(QStringLiteral("git"), args);
+      return p.waitForStarted(3000) && p.waitForFinished(5000) &&
+             p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0;
+    };
+
+    QVERIFY(runGit({QStringLiteral("init")}));
+    QVERIFY(runGit({QStringLiteral("config"), QStringLiteral("user.name"), QStringLiteral("Ada Lovelace")}));
+    QVERIFY(runGit({QStringLiteral("config"), QStringLiteral("user.email"), QStringLiteral("ada@example.org")}));
+
+    const QString srcFile = QDir(repoDir.path()).filePath(QStringLiteral("stencil.cpp"));
+    {
+      QFile f(srcFile);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+      f.write("int main() {\n  int rank = 0;\n  return rank;\n}\n");
+    }
+    QVERIFY(runGit({QStringLiteral("add"), QStringLiteral("stencil.cpp")}));
+    QVERIFY(runGit({QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("Initial stencil")}));
+
+    const auto line2Info = GitGutterWorker::runGitBlameLineSync(srcFile, 2);
+    QVERIFY(line2Info.has_value());
+    QCOMPARE(line2Info->fullHash.size(), 40);
+    QCOMPARE(line2Info->author, QStringLiteral("Ada Lovelace"));
+    QCOMPARE(line2Info->summary, QStringLiteral("Initial stencil"));
+
+    gridlock::ui::SourceCodeView view;
+    view.setPlainText(QStringLiteral("int main() {\n  int rank = 0;\n  return rank;\n}\n"));
+    view.setCurrentFile(srcFile);
+    if (QClipboard* cb = QGuiApplication::clipboard()) cb->clear();
+    view.copyLineCommitHash(2);
+    QTRY_COMPARE_WITH_TIMEOUT(
+        QGuiApplication::clipboard() ? QGuiApplication::clipboard()->text() : QString(),
+        line2Info->fullHash, 4000);
   }
 };
 

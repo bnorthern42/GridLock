@@ -227,6 +227,8 @@ QMenu* SourceCodeView::createEditorContextMenuAt(const QPoint& editorPos) {
         menu->addAction(tr("Refactor..."), this, &SourceCodeView::triggerRefactorAtCursor)
             ->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R));
     }
+    (void)populateGitContextSubmenu(menu, clickedLine, clickGlobalPos);
+    menu->addSeparator();
     menu->addAction(tr("Go to Definition"), this, &SourceCodeView::triggerGoToDefinition)->setShortcut(QKeySequence(Qt::Key_F12));
     menu->addAction(tr("Show Call Hierarchy"), this, &SourceCodeView::triggerCallHierarchyAtCursor)
         ->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_H));
@@ -329,6 +331,13 @@ void SourceCodeView::lineNumberAreaMousePressEvent(QMouseEvent* event) {
         return;
     }
     if (event->button() == Qt::RightButton) {
+        const auto lanes = gutterLaneGeometry();
+        const int gx = static_cast<int>(event->position().x());
+        if ((lanes.blameWidth > 0 && gx < lanes.blameWidth) || gx >= lanes.diffLeft - 2) {
+            std::unique_ptr<QMenu> gMenu(createBreakpointContextMenuAtLine(lineNum, this));
+            gMenu->exec(m_lineNumberArea->mapToGlobal(event->pos()));
+            return;
+        }
         const bool wasPreviouslySet = hasBreakpoint(lineNum);
         if (!wasPreviouslySet) toggleBreakpoint(lineNum);
         const QPoint iconGlobalPos = m_lineNumberArea->mapToGlobal(QPoint(gutterIconLaneWidth() / 2, top + ((std::max)(14, bottom - top) / 2) + 5));

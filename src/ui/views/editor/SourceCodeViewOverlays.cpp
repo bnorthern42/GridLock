@@ -748,6 +748,9 @@ void SourceCodeView::setCurrentFile(const QString& filePath) {
     m_pendingProbeZeroLineBySeq.clear();
     const QFileInfo fi(filePath);
     m_currentFilePath = (!filePath.isEmpty() && fi.exists() && !fi.canonicalFilePath().isEmpty()) ? fi.canonicalFilePath() : filePath;
+    m_fileInGitRepo = core::git::GitGutterWorker::isFileInGitRepo(m_currentFilePath);
+    m_gitBlameByLine.clear();
+    m_gitDiffHunks.clear();
     core::WorkspaceEditApplier::registerOpenBuffer(m_currentFilePath, &m_engine);
     const bool plainData = isPlainDataFile(m_currentFilePath);
     const qint64 limit = plainData ? (256 * 1024) : kLargeFileThresholdBytes;
