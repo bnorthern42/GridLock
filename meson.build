@@ -1402,6 +1402,17 @@ test_disasm_breakpoint_gutter = executable('test_disasm_breakpoint_gutter',
 )
 test('test_disasm_breakpoint_gutter', test_disasm_breakpoint_gutter, env : ['QT_QPA_PLATFORM=offscreen'])
 
+test_ui_bottom_dock_rail = executable('test_ui_bottom_dock_rail',
+  ['tests/ui/test_ui_bottom_dock_rail.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_ui_bottom_dock_rail.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_ui_bottom_dock_rail', test_ui_bottom_dock_rail, env : ['QT_QPA_PLATFORM=offscreen'])
+
 test_view_modes = executable('test_view_modes',
   ['tests/ui/test_view_modes.cpp'],
   qt6.compile_moc(sources : 'tests/ui/test_view_modes.cpp', dependencies : qt6_dep),

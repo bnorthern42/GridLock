@@ -496,9 +496,9 @@ void MainWindow::setupDocks() {
 
   m_bottomTabs->addTab(m_buildDiagnosticsDock, tr("Build"));
   m_bottomTabs->addTab(m_codeDiagnosticsPanel, tr("Code Diagnostics"));
-  m_bottomTabs->addTab(createProgramOutputTab(), QStringLiteral("Program Output"));
-  addLazyBottomTab(QStringLiteral("FindInFilesDock"), tr("Find in Files"), QStringLiteral("Debug"),
+  addLazyBottomTab(QStringLiteral("FindInFilesDock"), tr("Find in Files"), QStringLiteral("Build"),
                    [this]() { return buildLazyFindInFilesDock(); });
+  m_bottomTabs->addTab(createProgramOutputTab(), QStringLiteral("Program Output"));
   addLazyBottomTab(QStringLiteral("GdbConsoleWidget"), QStringLiteral("GDB Console"), QStringLiteral("Debug"),
                    [this]() { return buildLazyGdbConsoleWidget(); });
   addLazyBottomTab(QStringLiteral("MemViewDock"), QStringLiteral("Memory View"), QStringLiteral("Debug"),

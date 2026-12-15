@@ -606,22 +606,22 @@ void MainWindow::registerDocksAndPanelsActions() {
       2, QStringLiteral("actionPanelToggleBuildOutput"), tr("Build Output"), "build_output",
       tr("Show or hide the Build Output & Compiler Diagnostics tab"),
       [this]() { return isBottomTabCurrentlyShown(QStringLiteral("BuildDiagnosticsDock")); },
-      [this](bool on) { setBottomTabVisibleByName(QStringLiteral("BuildDiagnosticsDock"), QStringLiteral("Debug"), on); });
+      [this](bool on) { setBottomTabVisibleByName(QStringLiteral("BuildDiagnosticsDock"), QStringLiteral("Build"), on); });
   registerToggle(
       2, QStringLiteral("actionPanelToggleCodeDiagnostics"), tr("Code Diagnostics"), "code_diagnostics",
       tr("Show or hide the live LSP Code Diagnostics panel"),
       [this]() { return isBottomTabCurrentlyShown(QStringLiteral("CodeDiagnosticsDock")); },
-      [this](bool on) { setBottomTabVisibleByName(QStringLiteral("CodeDiagnosticsDock"), QStringLiteral("Debug"), on); });
+      [this](bool on) { setBottomTabVisibleByName(QStringLiteral("CodeDiagnosticsDock"), QStringLiteral("Build"), on); });
   registerToggle(
       2, QStringLiteral("actionPanelToggleProgramOutput"), tr("Program Output"), "program_output",
       tr("Show or hide the target Program Output console tab"),
       [this]() { return isBottomTabCurrentlyShown(QStringLiteral("ProgramOutputDock")); },
-      [this](bool on) { setBottomTabVisibleByName(QStringLiteral("ProgramOutputDock"), QStringLiteral("Debug"), on); });
+      [this](bool on) { setBottomTabVisibleByName(QStringLiteral("ProgramOutputDock"), QStringLiteral("Build"), on); });
   registerToggle(
       2, QStringLiteral("actionPanelToggleFindInFiles"), tr("Find in Files"), "find_in_files",
       tr("Show or hide the workspace Find & Replace in Files tab"),
       [this]() { return isBottomTabCurrentlyShown(QStringLiteral("FindInFilesDock")); },
-      [this](bool on) { setBottomTabVisibleByName(QStringLiteral("FindInFilesDock"), QStringLiteral("Debug"), on); });
+      [this](bool on) { setBottomTabVisibleByName(QStringLiteral("FindInFilesDock"), QStringLiteral("Build"), on); });
   registerToggle(
       2, QStringLiteral("actionPanelToggleTerminal"), tr("Terminal"), "terminal",
       tr("Show or hide the interactive PTY shell Terminal tab"),

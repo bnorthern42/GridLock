@@ -399,8 +399,8 @@ void MainWindow::startTargetWorkflow() {
         QString preflightErr;
         if (!m_coordinator->validateLaunchEnvironment(rankCount, &preflightErr)) {
             appendProgramOutput(-1, QStringLiteral("[Launch Aborted] %1").arg(preflightErr), true);
-            flushProgramOutputBatch(); selectBottomToolGroup(QStringLiteral("Debug"));
-            if (auto* po = findChild<QWidget*>(QStringLiteral("ProgramOutputDock")); po && m_bottomTabs) m_bottomTabs->setCurrentWidget(po);
+            flushProgramOutputBatch();
+            if (auto* po = findChild<QWidget*>(QStringLiteral("ProgramOutputDock"))) activateBottomTab(po);
             updateStatusTelemetry(QStringLiteral("0x00000000"), QStringLiteral("LAUNCH FAILED")); updateDebugToolbarState(); return;
         }
         const QString mpiArgs = gridlock::core::ConfigManager::instance().mpiArgs();

@@ -183,7 +183,8 @@ void MainWindow::harmonizeBottomConsoleTabs() {
 
         struct RailSpec { const char* id; const char* tip; Qt::Key key; };
         static const RailSpec kSpecs[] = {
-            {"Debug", "Build, Debug & Search: Build, Program Output, Find in Files, GDB Console, Memory View & Evaluator (Alt+4)", Qt::Key_4},
+            {"Build", "Build, Diagnostics & Search: Build, Code Diagnostics, Find in Files & Program Output", Qt::Key_3},
+            {"Debug", "Debugger Consoles & Memory: GDB Console, Memory View & Evaluator (Alt+4)", Qt::Key_4},
             {"MPI", "MPI Telemetry: Deadlock Analyzer, Collective Alignment, Message Queues & Network Log (Alt+5)", Qt::Key_5},
             {"Threading", "Threading & OpenMP Inspector: Nested Teams, Barriers, Tasks/DAG, ICV Scopes & CPU/NUMA", Qt::Key_0},
             {"Terminal", "Interactive Shell Terminal (Alt+6)", Qt::Key_6},
@@ -194,6 +195,7 @@ void MainWindow::harmonizeBottomConsoleTabs() {
             auto* btn = new QToolButton(m_bottomToolRail);
             btn->setObjectName(QStringLiteral("bottomRailBtn_") + groupId);
             btn->setCheckable(true);
+            btn->setCursor(Qt::PointingHandCursor);
             btn->setFocusPolicy(Qt::StrongFocus);
             btn->setIconSize(QSize(16, 16));
             btn->setToolTip(QString::fromLatin1(sp.tip));
@@ -218,7 +220,7 @@ void MainWindow::harmonizeBottomConsoleTabs() {
         if (!grp.isEmpty() && grp != m_activeBottomToolGroup) selectBottomToolGroup(grp);
         syncViewMenuCheckStates();
     });
-    selectBottomToolGroup(QStringLiteral("Debug"));
+    selectBottomToolGroup(QStringLiteral("Build"));
     syncBottomRailVisibility();
 }
 
@@ -246,6 +248,7 @@ void MainWindow::refreshBottomRailIcons() {
         }
         return QColor(pal.textHex);
     };
+    const QColor buildCol = contrastStroke(pal.accentHex);
     const QColor debugCol = contrastStroke(pal.infoHex);
     const QColor mpiCol = contrastStroke(pal.successHex);
     const QColor threadCol = contrastStroke(pal.isDark ? QStringLiteral("#2dd4bf") : QStringLiteral("#0f766e"));
@@ -296,6 +299,10 @@ void MainWindow::refreshBottomRailIcons() {
         return QIcon(px);
     };
 
+    if (QToolButton* buildBtn = m_bottomRailButtons.value(QStringLiteral("Build"))) {
+        buildBtn->setIcon(core::ThemeManager::faIcon(fa::fa_solid, fa::fa_hammer, buildCol));
+        buildBtn->setIconSize(QSize(15, 15));
+    }
     static const std::pair<QLatin1StringView, int> kGroups[] = {
         {QLatin1StringView("Debug"), 0},
         {QLatin1StringView("MPI"), 1},
@@ -659,10 +666,10 @@ void MainWindow::toggleCodeDiagnosticsPanel() {
       isBottomTabCurrentlyShown(QStringLiteral("CodeDiagnosticsDock")) &&
       m_bottomTabs->currentWidget() == m_codeDiagnosticsPanel;
   if (currentlyActive) {
-    setBottomTabVisibleByName(QStringLiteral("CodeDiagnosticsDock"), QStringLiteral("Debug"), false);
+    setBottomTabVisibleByName(QStringLiteral("CodeDiagnosticsDock"), QStringLiteral("Build"), false);
     return;
   }
-  setBottomTabVisibleByName(QStringLiteral("CodeDiagnosticsDock"), QStringLiteral("Debug"), true);
+  setBottomTabVisibleByName(QStringLiteral("CodeDiagnosticsDock"), QStringLiteral("Build"), true);
   activateBottomTab(m_codeDiagnosticsPanel);
   if (m_codeDiagnosticsPanel->treeWidget()) {
     m_codeDiagnosticsPanel->treeWidget()->setFocus();

@@ -743,15 +743,15 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
     auto* termRailBtn = mw.findChild<QToolButton*>(QStringLiteral("bottomRailBtn_Terminal"));
     QVERIFY(bottomRail && mpiRailBtn && threadRailBtn && termRailBtn);
     QVERIFY(!threadRailBtn->icon().isNull());
-    for (const char* railName : {"bottomRailBtn_Debug", "bottomRailBtn_MPI", "bottomRailBtn_Threading",
-                                 "bottomRailBtn_Terminal", "bottomRailBtn_Docs"}) {
+    for (const char* railName : {"bottomRailBtn_Build", "bottomRailBtn_Debug", "bottomRailBtn_MPI",
+                                 "bottomRailBtn_Threading", "bottomRailBtn_Terminal", "bottomRailBtn_Docs"}) {
         auto* btn = mw.findChild<QToolButton*>(QLatin1String(railName));
         QVERIFY2(btn != nullptr && !btn->icon().isNull(), railName);
         QCOMPARE(btn->focusPolicy(), Qt::StrongFocus);
     }
     QCOMPARE(mw.bottomToolGroups(),
-             (QStringList{QStringLiteral("Debug"), QStringLiteral("MPI"), QStringLiteral("Threading"),
-                          QStringLiteral("Terminal"), QStringLiteral("Docs")}));
+             (QStringList{QStringLiteral("Build"), QStringLiteral("Debug"), QStringLiteral("MPI"),
+                          QStringLiteral("Threading"), QStringLiteral("Terminal"), QStringLiteral("Docs")}));
     QVERIFY2(threadRailBtn->y() > mpiRailBtn->y() && threadRailBtn->y() < termRailBtn->y(),
              "Threading/OpenMP rail icon must be positioned directly below MPI and above Terminal");
 
@@ -802,7 +802,7 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
         auto* projDock = mw.findChild<QDockWidget*>(QStringLiteral("ProjectExplorerDock"));
         QVERIFY(projDock != nullptr);
         projDock->setVisible(false);
-        mw.setBottomTabVisibleByName(QStringLiteral("BuildDiagnosticsDock"), QStringLiteral("Debug"), false);
+        mw.setBottomTabVisibleByName(QStringLiteral("BuildDiagnosticsDock"), QStringLiteral("Build"), false);
         QApplication::processEvents();
 
         PreferencesDialog livePrefs(&mw);

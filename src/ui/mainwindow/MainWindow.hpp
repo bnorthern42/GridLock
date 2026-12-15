@@ -736,7 +736,7 @@ private:
     QStringList m_pendingProgramOutputBatch;
     QString m_activeSessionFilePath;
     QHash<QString, QToolButton*> m_bottomRailButtons;
-    QString m_activeBottomToolGroup = QStringLiteral("Debug");
+    QString m_activeBottomToolGroup = QStringLiteral("Build");
     bool m_syncingBottomToolGroup = false;
     bool m_syncingDockHeaders = false;
     bool m_isClosing = false;
