@@ -25,6 +25,7 @@
 #include <chrono>
 
 #include "../utils/JsonRpcFramer.hpp"
+#include "LspHierarchyTypes.hpp"
 #include "LspInlayHintTypes.hpp"
 #include "LspSignatureHelpTypes.hpp"
 #include "WorkspaceEditApplier.hpp"
@@ -432,6 +433,24 @@ public:
     /** @brief Cancels any in-flight `textDocument/signatureHelp` request for @p filePath. */
     bool cancelSignatureHelpForFile(const QString& filePath);
 
+    /** @brief Dispatches `textDocument/prepareCallHierarchy` and emits `callHierarchyPrepared`. */
+    quint64 prepareCallHierarchyAsync(const QString& filePath,
+                                      const QString& sourceText,
+                                      const LspPosition& position);
+    /** @brief Dispatches `callHierarchy/incomingCalls` and emits `callHierarchyIncomingReady`. */
+    int requestCallHierarchyIncomingAsync(const LspCallHierarchyItem& item);
+    /** @brief Dispatches `callHierarchy/outgoingCalls` and emits `callHierarchyOutgoingReady`. */
+    int requestCallHierarchyOutgoingAsync(const LspCallHierarchyItem& item);
+
+    /** @brief Dispatches `textDocument/prepareTypeHierarchy` and emits `typeHierarchyPrepared`. */
+    quint64 prepareTypeHierarchyAsync(const QString& filePath,
+                                      const QString& sourceText,
+                                      const LspPosition& position);
+    /** @brief Dispatches `typeHierarchy/supertypes` and emits `typeHierarchySupertypesReady`. */
+    int requestTypeHierarchySupertypesAsync(const LspTypeHierarchyItem& item);
+    /** @brief Dispatches `typeHierarchy/subtypes` and emits `typeHierarchySubtypesReady`. */
+    int requestTypeHierarchySubtypesAsync(const LspTypeHierarchyItem& item);
+
     /**
      * @brief Terminates any active clangd background process cleanly on destruction.
      */
@@ -562,6 +581,22 @@ signals:
                             const QString& filePath,
                             const gridlock::core::LspSignatureHelp& signatureHelp);
 
+    void callHierarchyPrepared(quint64 seq,
+                               const QString& filePath,
+                               const QVector<gridlock::core::LspCallHierarchyItem>& items);
+    void callHierarchyIncomingReady(int requestId,
+                                    const QVector<gridlock::core::LspCallHierarchyEdge>& calls);
+    void callHierarchyOutgoingReady(int requestId,
+                                    const QVector<gridlock::core::LspCallHierarchyEdge>& calls);
+
+    void typeHierarchyPrepared(quint64 seq,
+                               const QString& filePath,
+                               const QVector<gridlock::core::LspTypeHierarchyItem>& items);
+    void typeHierarchySupertypesReady(int requestId,
+                                      const QVector<gridlock::core::LspTypeHierarchyItem>& items);
+    void typeHierarchySubtypesReady(int requestId,
+                                    const QVector<gridlock::core::LspTypeHierarchyItem>& items);
+
     /**
      * @brief Emitted when malformed, oversized, or corrupted JSON-RPC framing is rejected.
      */
@@ -607,6 +642,19 @@ private:
     struct PendingSignatureHelp {
         QString filePath;
         quint64 generation = 0;
+    };
+
+    struct PendingHierarchyPrepare {
+        QString filePath;
+        quint64 seq = 0;
+        bool isTypeHierarchy = false;
+    };
+
+    enum class HierarchyExpandKind : uint8_t {
+        IncomingCalls = 0,
+        OutgoingCalls = 1,
+        Supertypes = 2,
+        Subtypes = 3,
     };
 
     /**
@@ -676,6 +724,8 @@ private:
     QHash<int, LspCodeActionItem> m_pendingCodeResolves;   ///< In-flight async codeAction/resolve requests keyed by `id`.
     QHash<int, PendingInlayHint> m_pendingInlayHints;      ///< In-flight async inlayHint requests keyed by JSON-RPC `id`.
     QHash<int, PendingSignatureHelp> m_pendingSignatureHelps; ///< In-flight async signatureHelp requests keyed by `id`.
+    QHash<int, PendingHierarchyPrepare> m_pendingHierarchyPrepares; ///< In-flight prepareCall/TypeHierarchy requests.
+    QHash<int, HierarchyExpandKind> m_pendingHierarchyExpands;      ///< In-flight incoming/outgoing/super/subtype requests.
     QHash<QString, int> m_activeInlayReqIdByFile;          ///< Active in-flight inlayHint JSON-RPC `id` per canonical file.
     QHash<QString, quint64> m_latestInlayGenByFile;        ///< Latest monotonic inlayHint generation per canonical file.
     QHash<QString, int> m_activeSigReqIdByFile;            ///< Active in-flight signatureHelp JSON-RPC `id` per canonical file.
@@ -683,6 +733,7 @@ private:
     quint64 m_nextCodeActionSeq = 1;                      ///< Monotonic async codeAction sequence counter.
     quint64 m_nextInlayHintGen = 1;                       ///< Monotonic async inlayHint generation counter.
     quint64 m_nextSignatureHelpGen = 1;                   ///< Monotonic async signatureHelp generation counter.
+    quint64 m_nextHierarchySeq = 1;                       ///< Monotonic async hierarchy prepare sequence counter.
     QHash<int, QJsonObject> m_completedResponses;          ///< Bounded cache of completed JSON-RPC responses indexed by `id`.
     QVector<int> m_completedResponseOrder;                ///< Insertion order for evicting stale `m_completedResponses` entries.
     QHash<QString, int> m_openDocumentVersions;            ///< Tracks open document URI -> latest LSP version number.

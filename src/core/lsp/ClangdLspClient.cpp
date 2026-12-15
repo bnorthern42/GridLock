@@ -150,6 +150,8 @@ void ClangdLspClient::resetSessionState(bool clearDocumentTexts) {
     m_pendingCodeResolves.clear();
     m_pendingInlayHints.clear();
     m_pendingSignatureHelps.clear();
+    m_pendingHierarchyPrepares.clear();
+    m_pendingHierarchyExpands.clear();
     m_activeInlayReqIdByFile.clear();
     m_activeSigReqIdByFile.clear();
     m_pendingCompletionRequestId = -1;
@@ -610,6 +612,49 @@ void ClangdLspClient::processRawOutput(const QByteArray& data) {
                     const auto help = lsp_signature_help::parseSignatureHelpResult(
                         obj.value(QStringLiteral("result")));
                     emit signatureHelpReady(pending.generation, pending.filePath, help);
+                }
+                continue;
+            }
+
+            if (m_pendingHierarchyPrepares.contains(id)) {
+                const PendingHierarchyPrepare pending = m_pendingHierarchyPrepares.take(id);
+                const QJsonValue resVal = obj.contains(QStringLiteral("error"))
+                                              ? QJsonValue::Null
+                                              : obj.value(QStringLiteral("result"));
+                if (pending.isTypeHierarchy) {
+                    emit typeHierarchyPrepared(
+                        pending.seq, pending.filePath,
+                        lsp_hierarchy::parseTypeHierarchyItems(resVal));
+                } else {
+                    emit callHierarchyPrepared(
+                        pending.seq, pending.filePath,
+                        lsp_hierarchy::parseCallHierarchyItems(resVal));
+                }
+                continue;
+            }
+
+            if (m_pendingHierarchyExpands.contains(id)) {
+                const HierarchyExpandKind kind = m_pendingHierarchyExpands.take(id);
+                const QJsonValue resVal = obj.contains(QStringLiteral("error"))
+                                              ? QJsonValue::Null
+                                              : obj.value(QStringLiteral("result"));
+                switch (kind) {
+                    case HierarchyExpandKind::IncomingCalls:
+                        emit callHierarchyIncomingReady(
+                            id, lsp_hierarchy::parseCallHierarchyIncomingCalls(resVal));
+                        break;
+                    case HierarchyExpandKind::OutgoingCalls:
+                        emit callHierarchyOutgoingReady(
+                            id, lsp_hierarchy::parseCallHierarchyOutgoingCalls(resVal));
+                        break;
+                    case HierarchyExpandKind::Supertypes:
+                        emit typeHierarchySupertypesReady(
+                            id, lsp_hierarchy::parseTypeHierarchyItems(resVal));
+                        break;
+                    case HierarchyExpandKind::Subtypes:
+                        emit typeHierarchySubtypesReady(
+                            id, lsp_hierarchy::parseTypeHierarchyItems(resVal));
+                        break;
                 }
                 continue;
             }

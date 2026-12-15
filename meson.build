@@ -268,6 +268,7 @@ core_src_files = [
   'src/core/lsp/FortlsLspCodeActions.cpp',
   'src/core/lsp/ClangdLspNavigation.cpp',
   'src/core/lsp/LspInlayHintTypes.cpp',
+  'src/core/lsp/LspHierarchyTypes.cpp',
   'src/core/lsp/LspSignatureHelpTypes.cpp',
   'src/core/lsp/WorkspaceEditApplier.cpp',
   'src/core/project/BuildProfileManager.cpp',
@@ -591,7 +592,7 @@ ui_src_files = [
   'src/ui/widgets/openmp/OpenMpInspectorTabs.cpp',
   'src/ui/widgets/openmp/OpenMpTaskWidget.cpp',
   'src/ui/docks/BuildDiagnosticsDockWidget.cpp', 'src/ui/docks/BreakpointsDockWidget.cpp', 'src/ui/docks/ExecutionControlDock.cpp', 'src/ui/docks/ExecutionControlDockPages.cpp', 'src/ui/docks/ExecutionControlDockMenus.cpp', 'src/ui/docks/FindInFilesDockWidget.cpp', 'src/ui/docks/TerminalDockWidget.cpp', 'src/ui/docks/TerminalSessionContainer.cpp', 'src/ui/docks/CallStackDockWidget.cpp',
-  'src/ui/docks/PluginReportDockWidget.cpp', 'src/ui/docks/SymbolsDockWidget.cpp', 'src/ui/docks/VariablesDockWidget.cpp',
+  'src/ui/docks/PluginReportDockWidget.cpp', 'src/ui/docks/HierarchyExplorerWidget.cpp', 'src/ui/docks/SymbolsDockWidget.cpp', 'src/ui/docks/VariablesDockWidget.cpp',
   'src/ui/widgets/console/GdbConsoleWidget.cpp',
   'src/ui/views/memory/MemView.cpp', 'src/ui/views/memory/MemViewRender.cpp',
   'src/ui/views/memory/MemoryProfilerWidget.cpp', 'src/ui/views/memory/MemoryProfilerChart.cpp', 'src/ui/views/memory/RegisterView.cpp', 'src/ui/views/memory/RegisterViewSimdTree.cpp',
@@ -630,7 +631,7 @@ ui_moc_headers = [
   'src/ui/views/disassembly/DisassemblyView.hpp', 'src/ui/widgets/ReferenceManualWidget.hpp',
   'src/ui/widgets/mpi/DifferentialGrid.hpp', 'src/ui/widgets/mpi/MpiNetworkLogWidget.hpp',
   'src/ui/docks/BuildDiagnosticsDockWidget.hpp', 'src/ui/docks/BreakpointsDockWidget.hpp', 'src/ui/docks/ExecutionControlDock.hpp', 'src/ui/docks/FindInFilesDockWidget.hpp', 'src/ui/docks/TerminalDockWidget.hpp', 'src/ui/docks/TerminalSessionContainer.hpp', 'src/ui/docks/CallStackDockWidget.hpp',
-  'src/ui/docks/PluginReportDockWidget.hpp', 'src/ui/docks/SymbolsDockWidget.hpp', 'src/ui/docks/VariablesDockWidget.hpp',
+  'src/ui/docks/PluginReportDockWidget.hpp', 'src/ui/docks/HierarchyExplorerWidget.hpp', 'src/ui/docks/SymbolsDockWidget.hpp', 'src/ui/docks/VariablesDockWidget.hpp',
   'src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp', 'src/ui/widgets/mpi/CollectiveAlignmentWidget.hpp', 'src/ui/widgets/mpi/MpiMessageQueueWidget.hpp', 'src/ui/widgets/mpi/MpiRmaAuditWidget.hpp', 'src/ui/widgets/OpenMpInspectorWidget.hpp', 'src/ui/widgets/openmp/OpenMpTaskWidget.hpp', 'src/ui/widgets/DocksAndPanelsGridWidget.hpp', 'src/ui/widgets/console/GdbConsoleWidget.hpp',
   'src/ui/views/memory/MemView.hpp', 'src/ui/views/memory/MemoryProfilerWidget.hpp', 'src/ui/views/memory/RegisterView.hpp',
   'src/ui/dialogs/preferences/PreferencesDialog.hpp', 'src/ui/dialogs/preferences/AppearanceSettingsPage.hpp',
@@ -1055,6 +1056,11 @@ gridlock_lsp_signature_help_tests = executable('gridlock_lsp_signature_help_test
   qt6.compile_moc(sources : 'tests/core/test_lsp_signature_help.cpp', dependencies : qt6_dep),
   dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
 test('lsp_signature_help_tests', gridlock_lsp_signature_help_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_lsp_hierarchy_tests = executable('gridlock_lsp_hierarchy_tests', ['tests/core/test_lsp_hierarchy.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_lsp_hierarchy.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
+test('lsp_hierarchy_tests', gridlock_lsp_hierarchy_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_launch_config_tests = executable('gridlock_launch_config_tests', ['tests/core/test_launch_config.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_launch_config.cpp', dependencies : qt6_dep),

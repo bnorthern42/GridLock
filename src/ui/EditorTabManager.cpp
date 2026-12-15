@@ -227,6 +227,8 @@ void EditorTabManager::wireEditorView(SourceCodeView* view) {
     connect(view, &SourceCodeView::hideHoverTooltip, this, &EditorTabManager::hideHoverTooltip);
     connect(view, &SourceCodeView::pinVariableRequested, this, &EditorTabManager::pinVariableRequested);
     connect(view, &SourceCodeView::definitionJumpRequested, this, &EditorTabManager::navigateToLocation);
+    connect(view, &SourceCodeView::callHierarchyRequested, this, &EditorTabManager::callHierarchyRequested);
+    connect(view, &SourceCodeView::typeHierarchyRequested, this, &EditorTabManager::typeHierarchyRequested);
     connect(view, &SourceCodeView::cursorPositionChanged, this, [this]() { refreshBreadcrumbBar(); });
     connect(view, &SourceCodeView::closeViewRequested, this, [this, view](bool force) { closeViewTab(view, force); });
     emit sourceViewCreated(view);

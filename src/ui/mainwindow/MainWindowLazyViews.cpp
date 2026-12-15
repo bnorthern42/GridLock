@@ -48,6 +48,7 @@
 #include "../docks/ExecutionControlDock.hpp"
 #include "../docks/FindInFilesDockWidget.hpp"
 #include "../docks/PluginReportDockWidget.hpp"
+#include "../docks/HierarchyExplorerWidget.hpp"
 #include "../docks/SymbolsDockWidget.hpp"
 #include "../docks/TerminalDockWidget.hpp"
 #include "../docks/TerminalSessionContainer.hpp"
@@ -390,6 +391,37 @@ QWidget* MainWindow::buildLazySymbolsDockWidget() {
   }
   m_symbolsDockWidget->reloadStyle();
   return m_symbolsDockWidget;
+}
+
+HierarchyExplorerWidget* MainWindow::ensureHierarchyExplorerWidget() {
+  if (!m_hierarchyExplorerWidget) {
+    m_hierarchyDock = new QDockWidget(tr("Hierarchy"), this);
+    m_hierarchyDock->setObjectName(QStringLiteral("HierarchyDock"));
+    m_hierarchyExplorerWidget = new HierarchyExplorerWidget(m_hierarchyDock);
+    m_hierarchyDock->setWidget(m_hierarchyExplorerWidget);
+    if (auto* symbolsDock = findChild<QDockWidget*>(QStringLiteral("SymbolsDock"))) {
+      tabifyDockWidget(symbolsDock, m_hierarchyDock);
+    } else {
+      addDockWidget(Qt::RightDockWidgetArea, m_hierarchyDock);
+    }
+    connect(m_hierarchyExplorerWidget, &HierarchyExplorerWidget::locationPreviewRequested, this,
+            [this](const QString& filePath, int lineOneBased, int colZeroBased) {
+              if (m_editorTabManager) {
+                m_editorTabManager->navigateToLocation(filePath, lineOneBased, colZeroBased);
+              }
+            });
+    connect(m_hierarchyExplorerWidget, &HierarchyExplorerWidget::locationJumpRequested, this,
+            [this](const QString& filePath, int lineOneBased, int colZeroBased) {
+              if (m_editorTabManager) {
+                m_editorTabManager->navigateToLocation(filePath, lineOneBased, colZeroBased);
+              }
+            });
+  }
+  if (m_hierarchyDock) {
+    m_hierarchyDock->show();
+    m_hierarchyDock->raise();
+  }
+  return m_hierarchyExplorerWidget;
 }
 
 ServerRackView* MainWindow::ensureServerRackView() {

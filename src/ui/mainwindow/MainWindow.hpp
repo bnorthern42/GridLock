@@ -69,6 +69,7 @@ class CollectiveAlignmentWidget;
 class DocksAndPanelsGridWidget;
 class ExecutionControlDock;
 class FindInFilesDockWidget;
+class HierarchyExplorerWidget;
 class LazyDockHost;
 class LazyTabPlaceholder;
 class MpiCartesianGridWidget;
@@ -724,6 +725,7 @@ private:
     QWidget* buildLazyRegisterView();
     SymbolsDockWidget* ensureSymbolsDockWidget();
     QWidget* buildLazySymbolsDockWidget();
+    HierarchyExplorerWidget* ensureHierarchyExplorerWidget();
     ServerRackView* ensureServerRackView();
     QWidget* buildLazyServerRackContainer();
     OpenMpInspectorWidget* ensureOpenMpInspectorWidget();
@@ -759,6 +761,7 @@ private:
     ReferenceManualWidget* m_referenceManualWidget = nullptr; DifferentialGrid* m_differentialGrid = nullptr;
     ProjectExplorerWidget* m_projectExplorerWidget = nullptr; TerminalDockWidget* m_terminalDock = nullptr;
     SymbolsDockWidget* m_symbolsDockWidget = nullptr;
+    HierarchyExplorerWidget* m_hierarchyExplorerWidget = nullptr; QDockWidget* m_hierarchyDock = nullptr;
     BuildDiagnosticsDockWidget* m_buildDiagnosticsDock = nullptr;
     FindInFilesDockWidget* m_findInFilesDock = nullptr;
     GdbConsoleWidget* m_gdbConsoleWidget = nullptr; MemView* m_memView = nullptr; RegisterView* m_registerView = nullptr;

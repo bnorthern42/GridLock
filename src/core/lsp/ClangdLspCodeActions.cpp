@@ -34,6 +34,8 @@ QJsonObject ClangdLspClient::buildInitializeCapabilitiesJson() {
            {QStringLiteral("codeAction"), lsp_code_action::buildClientCapabilityJson()},
            {QStringLiteral("inlayHint"), lsp_inlay_hint::buildTextDocumentCapabilityJson()},
            {QStringLiteral("signatureHelp"), lsp_signature_help::buildClientCapabilityJson()},
+           {QStringLiteral("callHierarchy"), lsp_hierarchy::buildCallHierarchyCapabilityJson()},
+           {QStringLiteral("typeHierarchy"), lsp_hierarchy::buildTypeHierarchyCapabilityJson()},
        }},
       {QStringLiteral("workspace"),
        QJsonObject{
@@ -236,6 +238,66 @@ quint64 ClangdLspClient::requestSignatureHelpAsync(
   sendJsonRpc(lsp_signature_help::buildSignatureHelpRequestJson(
       reqId, cleanPath, position, triggerKind, triggerCharacter, isRetrigger, activeSignatureHelp));
   return gen;
+}
+
+quint64 ClangdLspClient::prepareCallHierarchyAsync(const QString& filePath,
+                                                   const QString& sourceText,
+                                                   const LspPosition& position) {
+  const QString cleanPath = lsp_code_action::normalizeUriOrPath(filePath);
+  if (cleanPath.isEmpty()) return 0;
+  const quint64 seq = m_nextHierarchySeq++;
+  if (!ensureServerInitialized(QFileInfo(cleanPath).absolutePath())) return 0;
+  syncDocument(cleanPath, sourceText);
+  const int reqId = m_nextRequestId++;
+  m_pendingHierarchyPrepares.insert(reqId, PendingHierarchyPrepare{cleanPath, seq, false});
+  sendJsonRpc(lsp_hierarchy::buildPrepareCallHierarchyRequestJson(reqId, cleanPath, position));
+  return seq;
+}
+
+int ClangdLspClient::requestCallHierarchyIncomingAsync(const LspCallHierarchyItem& item) {
+  if (!isRunning()) return 0;
+  const int reqId = m_nextRequestId++;
+  m_pendingHierarchyExpands.insert(reqId, HierarchyExpandKind::IncomingCalls);
+  sendJsonRpc(lsp_hierarchy::buildCallHierarchyIncomingRequestJson(reqId, item));
+  return reqId;
+}
+
+int ClangdLspClient::requestCallHierarchyOutgoingAsync(const LspCallHierarchyItem& item) {
+  if (!isRunning()) return 0;
+  const int reqId = m_nextRequestId++;
+  m_pendingHierarchyExpands.insert(reqId, HierarchyExpandKind::OutgoingCalls);
+  sendJsonRpc(lsp_hierarchy::buildCallHierarchyOutgoingRequestJson(reqId, item));
+  return reqId;
+}
+
+quint64 ClangdLspClient::prepareTypeHierarchyAsync(const QString& filePath,
+                                                   const QString& sourceText,
+                                                   const LspPosition& position) {
+  const QString cleanPath = lsp_code_action::normalizeUriOrPath(filePath);
+  if (cleanPath.isEmpty()) return 0;
+  const quint64 seq = m_nextHierarchySeq++;
+  if (!ensureServerInitialized(QFileInfo(cleanPath).absolutePath())) return 0;
+  syncDocument(cleanPath, sourceText);
+  const int reqId = m_nextRequestId++;
+  m_pendingHierarchyPrepares.insert(reqId, PendingHierarchyPrepare{cleanPath, seq, true});
+  sendJsonRpc(lsp_hierarchy::buildPrepareTypeHierarchyRequestJson(reqId, cleanPath, position));
+  return seq;
+}
+
+int ClangdLspClient::requestTypeHierarchySupertypesAsync(const LspTypeHierarchyItem& item) {
+  if (!isRunning()) return 0;
+  const int reqId = m_nextRequestId++;
+  m_pendingHierarchyExpands.insert(reqId, HierarchyExpandKind::Supertypes);
+  sendJsonRpc(lsp_hierarchy::buildTypeHierarchySupertypesRequestJson(reqId, item));
+  return reqId;
+}
+
+int ClangdLspClient::requestTypeHierarchySubtypesAsync(const LspTypeHierarchyItem& item) {
+  if (!isRunning()) return 0;
+  const int reqId = m_nextRequestId++;
+  m_pendingHierarchyExpands.insert(reqId, HierarchyExpandKind::Subtypes);
+  sendJsonRpc(lsp_hierarchy::buildTypeHierarchySubtypesRequestJson(reqId, item));
+  return reqId;
 }
 
 }  // namespace gridlock::core

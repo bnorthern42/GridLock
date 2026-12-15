@@ -52,6 +52,7 @@
 #include "../EditorTabManager.hpp"
 #include "../dialogs/project/AboutDialog.hpp"
 #include "../dialogs/project/ProjectSettingsDialog.hpp"
+#include "../docks/HierarchyExplorerWidget.hpp"
 #include "../docks/TerminalDockWidget.hpp"
 #include "../docks/VariablesDockWidget.hpp"
 #include "../utils/FileDialogHelper.hpp"
@@ -203,6 +204,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                         networkLog()->appendText(QStringLiteral("Navigated to definition: %1:%2\n").arg(filePath).arg(oneBasedLine));
                     }
                 });
+        connect(m_editorTabManager, &EditorTabManager::callHierarchyRequested, this, [this](const QString& f, const QString& s, int l, int c) { if (auto* he = ensureHierarchyExplorerWidget()) he->showCallHierarchy(f, s, l, c); });
+        connect(m_editorTabManager, &EditorTabManager::typeHierarchyRequested, this, [this](const QString& f, const QString& s, int l, int c) { if (auto* he = ensureHierarchyExplorerWidget()) he->showTypeHierarchy(f, s, l, c); });
     }
 
     bindShortcutManagerHooks();
@@ -890,6 +893,8 @@ void MainWindow::bindShortcutManagerHooks() {
     hooks.unfoldAll = [self]() { if (self) if (SourceCodeView* sv = self->sourceCodeView()) sv->unfoldAll(); };
     hooks.quickFix = [self]() { if (self) if (SourceCodeView* sv = self->sourceCodeView()) (void)sv->triggerCodeActionsAtCursor(); };
     hooks.signatureHelp = [self]() { if (self) if (SourceCodeView* sv = self->sourceCodeView()) (void)sv->triggerSignatureHelpAtCursor(); };
+    hooks.callHierarchy = [self]() { if (self) if (SourceCodeView* sv = self->sourceCodeView()) sv->triggerCallHierarchyAtCursor(); };
+    hooks.typeHierarchy = [self]() { if (self) if (SourceCodeView* sv = self->sourceCodeView()) sv->triggerTypeHierarchyAtCursor(); };
     for (QShortcut* sc : findChildren<QShortcut*>(QString(), Qt::FindDirectChildrenOnly)) {
         if (sc->key() == QKeySequence(Qt::ALT | Qt::Key_Left) || sc->key() == QKeySequence(Qt::ALT | Qt::Key_Right)) {
             delete sc;

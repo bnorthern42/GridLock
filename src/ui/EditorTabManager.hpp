@@ -334,6 +334,14 @@ signals:
     /// Emitted when cross-file Go-to-Definition opens or switches to a target file and line.
     void definitionJumpRequested(const QString& filePath, int oneBasedLine, int zeroBasedColumn);
 
+    /// Emitted when the user invokes LSP Call Hierarchy at cursor.
+    void callHierarchyRequested(const QString& filePath, const QString& sourceText, int zeroBasedLine,
+                                int zeroBasedColumn);
+
+    /// Emitted when the user invokes LSP Type Hierarchy at cursor.
+    void typeHierarchyRequested(const QString& filePath, const QString& sourceText, int zeroBasedLine,
+                                int zeroBasedColumn);
+
     /// Emitted whenever a new SourceCodeView tab or split view is instantiated and wired.
     void sourceViewCreated(SourceCodeView* view);
 

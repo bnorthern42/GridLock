@@ -457,4 +457,16 @@ void SourceCodeView::updateSignaturePopupForCursorMove() {
   }
 }
 
+void SourceCodeView::triggerCallHierarchyAtCursor() {
+  if (m_currentFilePath.isEmpty()) return;
+  emit callHierarchyRequested(m_currentFilePath, toPlainText(), cursorLineZeroBased(),
+                              cursorColumnZeroBased());
+}
+
+void SourceCodeView::triggerTypeHierarchyAtCursor() {
+  if (m_currentFilePath.isEmpty()) return;
+  emit typeHierarchyRequested(m_currentFilePath, toPlainText(), cursorLineZeroBased(),
+                              cursorColumnZeroBased());
+}
+
 }  // namespace gridlock::ui

@@ -191,6 +191,10 @@ QMenu* SourceCodeView::createEditorContextMenuAt(const QPoint& editorPos) {
     menu->addAction(tr("Quick Fix / Code Action..."), this, &SourceCodeView::triggerCodeActionsAtCursor)
         ->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Return));
     menu->addAction(tr("Go to Definition"), this, &SourceCodeView::triggerGoToDefinition)->setShortcut(QKeySequence(Qt::Key_F12));
+    menu->addAction(tr("Show Call Hierarchy"), this, &SourceCodeView::triggerCallHierarchyAtCursor)
+        ->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_H));
+    menu->addAction(tr("Show Type Hierarchy"), this, &SourceCodeView::triggerTypeHierarchyAtCursor)
+        ->setShortcut(QKeySequence(Qt::SHIFT | Qt::ALT | Qt::Key_H));
     if (!exprTok.isEmpty() && exprTok != structType) menu->addAction(tr("Graph '%1' in Pointer Graph").arg(exprTok), this, [this, exprTok]() { emit graphExpressionRequested(exprTok); });
     if (!structType.isEmpty()) menu->addAction(tr("Graph '%1' Struct Instances").arg(structType), this, [this, structType]() { emit graphStructTypeRequested(structType); });
     if (!calcTok.isEmpty()) menu->addAction(tr("Open Selection in Programmer's Calculator"), this, [this, calcTok]() { emit sendToCalculatorRequested(calcTok); });
@@ -435,6 +439,16 @@ bool SourceCodeView::interceptKeyBeforeController(QKeyEvent* event) {
         event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier | Qt::MetaModifier);
     if (chordMods == Qt::AltModifier && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) {
         (void)triggerCodeActionsAtCursor();
+        event->accept();
+        return true;
+    }
+    if (chordMods == (Qt::ControlModifier | Qt::AltModifier) && event->key() == Qt::Key_H) {
+        triggerCallHierarchyAtCursor();
+        event->accept();
+        return true;
+    }
+    if (chordMods == (Qt::ShiftModifier | Qt::AltModifier) && event->key() == Qt::Key_H) {
+        triggerTypeHierarchyAtCursor();
         event->accept();
         return true;
     }
