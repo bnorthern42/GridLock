@@ -89,6 +89,10 @@ QString normalizeLangKey(const QString& raw) {
     return QStringLiteral("fortran");
   }
   if (low == QLatin1String("lua")) return QStringLiteral("lua");
+  if (low == QLatin1String("md") || low == QLatin1String("markdown") ||
+      low == QLatin1String("mdx") || low == QLatin1String("mkd")) {
+    return QStringLiteral("markdown");
+  }
   if (low == QLatin1String("all") || low == QLatin1String("*") || low == QLatin1String("global")) {
     return QStringLiteral("all");
   }
@@ -415,6 +419,10 @@ QString SnippetRegistry::languageKeyForFile(const QString& filePath) {
     return QStringLiteral("fortran");
   }
   if (ext == QLatin1String("lua")) return QStringLiteral("lua");
+  if (ext == QLatin1String("md") || ext == QLatin1String("markdown") ||
+      ext == QLatin1String("mdx") || ext == QLatin1String("mkd")) {
+    return QStringLiteral("markdown");
+  }
   if (ext == QLatin1String("c") || ext == QLatin1String("cc") ||
       ext == QLatin1String("cpp") || ext == QLatin1String("cxx") ||
       ext == QLatin1String("h") || ext == QLatin1String("hh") ||

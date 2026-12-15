@@ -96,6 +96,332 @@ constexpr std::array<std::string_view, 48> kAsmMnemonics = {
   return low.starts_with("xmm") || low.starts_with("ymm") || low.starts_with("zmm");
 }
 
+struct MarkdownLexState {
+  bool in_fence = false;
+  char fence_char = '`';
+  size_t fence_len = 0;
+  bool in_html_comment = false;
+};
+
+[[nodiscard]] bool is_md_word_char(char c) noexcept {
+  const auto uc = static_cast<unsigned char>(c);
+  return std::isalnum(uc) != 0 || c == '_';
+}
+
+void lex_markdown_inline(std::string_view line,
+                         size_t start_pos,
+                         MarkdownLexState& state,
+                         std::vector<HighlightSpan>& out) {
+  const size_t n = line.size();
+  auto push = [&](size_t s, size_t len, TokenKind k, uint8_t flags = HighlightStyle::None) {
+    if (len > 0) out.push_back(HighlightSpan{s, len, k, flags});
+  };
+
+  size_t i = start_pos;
+  while (i < n) {
+    const char c = line[i];
+
+    // Escaped Markdown punctuation (\*, \`, \[, etc.)
+    if (c == '\\' && i + 1 < n) {
+      i += 2;
+      continue;
+    }
+
+    // Inline or start of multi-line HTML comment: <!-- ... -->
+    if (c == '<' && i + 3 < n && line.substr(i, 4) == "<!--") {
+      const size_t close = line.find("-->", i + 4);
+      if (close == std::string_view::npos) {
+        push(i, n - i, TokenKind::Comment, HighlightStyle::Italic);
+        state.in_html_comment = true;
+        return;
+      }
+      push(i, close + 3 - i, TokenKind::Comment, HighlightStyle::Italic);
+      i = close + 3;
+      continue;
+    }
+
+    // Inline code spans: `code` or ``code with ` tick``
+    if (c == '`') {
+      size_t bt = 0;
+      while (i + bt < n && line[i + bt] == '`') ++bt;
+      size_t j = i + bt;
+      size_t close_pos = std::string_view::npos;
+      while (j < n) {
+        if (line[j] == '`') {
+          size_t run = 0;
+          while (j + run < n && line[j + run] == '`') ++run;
+          if (run == bt) {
+            close_pos = j;
+            break;
+          }
+          j += run;
+        } else {
+          ++j;
+        }
+      }
+      if (close_pos != std::string_view::npos) {
+        push(i, close_pos + bt - i, TokenKind::String);
+        i = close_pos + bt;
+        continue;
+      }
+      i += bt;
+      continue;
+    }
+
+    // Autolinks: <https://...>, <http://...>, <mailto:...>
+    if (c == '<' &&
+        (line.substr(i).starts_with("<https://") || line.substr(i).starts_with("<http://") ||
+         line.substr(i).starts_with("<mailto:"))) {
+      const size_t close = line.find('>', i + 1);
+      if (close != std::string_view::npos && line.substr(i + 1, close - i - 1).find(' ') == std::string_view::npos) {
+        push(i, 1, TokenKind::Operator);
+        push(i + 1, close - i - 1, TokenKind::String, HighlightStyle::Underline);
+        push(close, 1, TokenKind::Operator);
+        i = close + 1;
+        continue;
+      }
+    }
+
+    // Images ![alt](url) and Links [text](url) / [text][ref]
+    if ((c == '[' || (c == '!' && i + 1 < n && line[i + 1] == '['))) {
+      const bool is_img = (c == '!');
+      const size_t lbrack = is_img ? (i + 1) : i;
+      const size_t rbrack = line.find(']', lbrack + 1);
+      if (rbrack != std::string_view::npos && rbrack + 1 < n) {
+        const char next_ch = line[rbrack + 1];
+        if (next_ch == '(' || next_ch == '[') {
+          const char close_ch = (next_ch == '(') ? ')' : ']';
+          const size_t close = line.find(close_ch, rbrack + 2);
+          if (close != std::string_view::npos) {
+            if (is_img) push(i, 1, TokenKind::Operator);
+            push(lbrack, 1, TokenKind::Operator);
+            push(lbrack + 1, rbrack - lbrack - 1, TokenKind::Function);
+            push(rbrack, 2, TokenKind::Operator);
+            push(rbrack + 2, close - rbrack - 2, TokenKind::String,
+                 next_ch == '(' ? HighlightStyle::Underline : HighlightStyle::None);
+            push(close, 1, TokenKind::Operator);
+            i = close + 1;
+            continue;
+          }
+        }
+      }
+    }
+
+    // Strikethrough: ~~text~~
+    if (c == '~' && i + 1 < n && line[i + 1] == '~' && i + 2 < n && line[i + 2] != ' ') {
+      const size_t close = line.find("~~", i + 2);
+      if (close != std::string_view::npos && close > i + 2) {
+        push(i, 2, TokenKind::Comment);
+        push(i + 2, close - (i + 2), TokenKind::Comment, HighlightStyle::StrikeOut);
+        push(close, 2, TokenKind::Comment);
+        i = close + 2;
+        continue;
+      }
+    }
+
+    // Bold: **text** or __text__ (word-boundary guarded for __)
+    if ((c == '*' || c == '_') && i + 1 < n && line[i + 1] == c && i + 2 < n && line[i + 2] != ' ' &&
+        line[i + 2] != c) {
+      const bool prev_ok = (c == '*') || (i == 0 || !is_md_word_char(line[i - 1]));
+      if (prev_ok) {
+        const std::string_view marker = (c == '*') ? "**" : "__";
+        const size_t close = line.find(marker, i + 2);
+        const bool next_ok = (close != std::string_view::npos) &&
+                             ((c == '*') || (close + 2 >= n || !is_md_word_char(line[close + 2])));
+        if (close != std::string_view::npos && close > i + 2 && line[close - 1] != ' ' && next_ok) {
+          push(i, 2, TokenKind::Comment);
+          push(i + 2, close - (i + 2), TokenKind::Type, HighlightStyle::Bold);
+          push(close, 2, TokenKind::Comment);
+          i = close + 2;
+          continue;
+        }
+      }
+    }
+
+    // Italic: *text* or _text_ (strict word-boundary guard for _ so my_var_name never matches)
+    if ((c == '*' || c == '_') && i + 1 < n && line[i + 1] != ' ' && line[i + 1] != c) {
+      const bool prev_ok = (c == '*') || (i == 0 || !is_md_word_char(line[i - 1]));
+      if (prev_ok) {
+        size_t close = std::string_view::npos;
+        for (size_t j = i + 1; j < n; ++j) {
+          if (line[j] == '\\' && j + 1 < n) {
+            ++j;
+            continue;
+          }
+          if (line[j] == c) {
+            if (line[j - 1] != ' ' &&
+                ((c == '*') || (j + 1 >= n || !is_md_word_char(line[j + 1])))) {
+              close = j;
+              break;
+            }
+          }
+        }
+        if (close != std::string_view::npos && close > i + 1) {
+          push(i, 1, TokenKind::Comment);
+          push(i + 1, close - (i + 1), TokenKind::Preprocessor, HighlightStyle::Italic);
+          push(close, 1, TokenKind::Comment);
+          i = close + 1;
+          continue;
+        }
+      }
+    }
+
+    ++i;
+  }
+}
+
+void lex_markdown_line(std::string_view line,
+                       MarkdownLexState& state,
+                       std::vector<HighlightSpan>& out) {
+  out.clear();
+  if (line.empty()) return;
+
+  const size_t n = line.size();
+  auto push = [&](size_t s, size_t len, TokenKind k, uint8_t flags = HighlightStyle::None) {
+    if (len > 0) out.push_back(HighlightSpan{s, len, k, flags});
+  };
+
+  size_t pos = 0;
+
+  // 1. Continuation of multi-line HTML comment
+  if (state.in_html_comment) {
+    const size_t close = line.find("-->");
+    if (close == std::string_view::npos) {
+      push(0, n, TokenKind::Comment, HighlightStyle::Italic);
+      return;
+    }
+    push(0, close + 3, TokenKind::Comment, HighlightStyle::Italic);
+    state.in_html_comment = false;
+    pos = close + 3;
+    if (pos >= n) return;
+    lex_markdown_inline(line, pos, state, out);
+    return;
+  }
+
+  // Count leading spaces
+  size_t indent = 0;
+  while (indent < n && line[indent] == ' ') ++indent;
+
+  // 2. Fenced code block open/close/body (``` or ~~~)
+  if (indent <= 3 && indent < n && (line[indent] == '`' || line[indent] == '~')) {
+    const char fc = line[indent];
+    size_t run = 0;
+    while (indent + run < n && line[indent + run] == fc) ++run;
+    if (run >= 3) {
+      const std::string_view rest = line.substr(indent + run);
+      if (state.in_fence) {
+        const bool only_ws = std::all_of(rest.begin(), rest.end(), [](char ch) {
+          return ch == ' ' || ch == '\t' || ch == '\r';
+        });
+        if (fc == state.fence_char && run >= state.fence_len && only_ws) {
+          push(indent, run, TokenKind::Preprocessor);
+          state.in_fence = false;
+          state.fence_len = 0;
+          return;
+        }
+      } else if (fc == '~' || rest.find('`') == std::string_view::npos) {
+        push(indent, run, TokenKind::Preprocessor);
+        size_t info_s = indent + run;
+        while (info_s < n && (line[info_s] == ' ' || line[info_s] == '\t')) ++info_s;
+        if (info_s < n) {
+          size_t info_e = n;
+          while (info_e > info_s && (line[info_e - 1] == ' ' || line[info_e - 1] == '\t' || line[info_e - 1] == '\r')) {
+            --info_e;
+          }
+          push(info_s, info_e - info_s, TokenKind::Type, HighlightStyle::Bold);
+        }
+        state.in_fence = true;
+        state.fence_char = fc;
+        state.fence_len = run;
+        return;
+      }
+    }
+  }
+
+  if (state.in_fence) {
+    push(0, n, TokenKind::String);
+    return;
+  }
+
+  // 3. Horizontal rule: ---, ***, ___ (3+ matching markers, only spaces/tabs between)
+  if (indent <= 3 && indent < n && (line[indent] == '-' || line[indent] == '*' || line[indent] == '_')) {
+    const char hr = line[indent];
+    size_t count = 0;
+    bool valid_hr = true;
+    for (size_t j = indent; j < n; ++j) {
+      if (line[j] == hr) {
+        ++count;
+      } else if (line[j] != ' ' && line[j] != '\t' && line[j] != '\r') {
+        valid_hr = false;
+        break;
+      }
+    }
+    if (valid_hr && count >= 3) {
+      push(indent, n - indent, TokenKind::Operator);
+      return;
+    }
+  }
+
+  // 4. ATX Headings: # through ###### followed by space/tab or EOL
+  if (indent <= 3 && indent < n && line[indent] == '#') {
+    size_t level = 0;
+    while (indent + level < n && line[indent + level] == '#' && level < 7) ++level;
+    if (level >= 1 && level <= 6 &&
+        (indent + level == n || line[indent + level] == ' ' || line[indent + level] == '\t')) {
+      push(indent, level, TokenKind::Comment);
+      if (indent + level < n) {
+        const TokenKind heading_kind = (level <= 2) ? TokenKind::Keyword : TokenKind::Function;
+        push(indent + level, n - (indent + level), heading_kind, HighlightStyle::Bold);
+      }
+      return;
+    }
+  }
+
+  // 5. Blockquotes: > ...
+  if (indent <= 3 && indent < n && line[indent] == '>') {
+    size_t q_end = indent;
+    while (q_end < n && (line[q_end] == '>' || line[q_end] == ' ')) {
+      if (line[q_end] == '>') push(q_end, 1, TokenKind::Operator, HighlightStyle::Bold);
+      ++q_end;
+      if (q_end < n && line[q_end - 1] == ' ' && line[q_end] != '>') break;
+    }
+    if (q_end < n) push(q_end, n - q_end, TokenKind::Comment, HighlightStyle::Italic);
+    return;
+  }
+
+  // 6. Unordered lists (- , * , + ), Ordered lists (1. , 1) ), and Task checkboxes (- [ ] / - [x])
+  pos = indent;
+  bool matched_list = false;
+  if (pos + 1 < n && (line[pos] == '-' || line[pos] == '*' || line[pos] == '+') &&
+      (line[pos + 1] == ' ' || line[pos + 1] == '\t')) {
+    push(pos, 1, TokenKind::Operator, HighlightStyle::Bold);
+    pos += 2;
+    matched_list = true;
+  } else if (pos < n && std::isdigit(static_cast<unsigned char>(line[pos])) != 0) {
+    size_t d = pos;
+    while (d < n && std::isdigit(static_cast<unsigned char>(line[d])) != 0) ++d;
+    if (d + 1 < n && (line[d] == '.' || line[d] == ')') && (line[d + 1] == ' ' || line[d + 1] == '\t')) {
+      push(pos, d - pos + 1, TokenKind::Operator, HighlightStyle::Bold);
+      pos = d + 2;
+      matched_list = true;
+    }
+  }
+
+  if (matched_list) {
+    while (pos < n && (line[pos] == ' ' || line[pos] == '\t')) ++pos;
+    if (pos + 2 < n && line[pos] == '[' && line[pos + 2] == ']' &&
+        (line[pos + 1] == ' ' || line[pos + 1] == 'x' || line[pos + 1] == 'X') &&
+        (pos + 3 == n || line[pos + 3] == ' ' || line[pos + 3] == '\t')) {
+      const bool checked = (line[pos + 1] == 'x' || line[pos + 1] == 'X');
+      push(pos, 3, checked ? TokenKind::String : TokenKind::Keyword, HighlightStyle::Bold);
+      pos += 3;
+    }
+  }
+
+  // 7. Inline Markdown formatting
+  lex_markdown_inline(line, pos, state, out);
+}
+
 void lex_line(std::string_view line,
               EditorLanguage lang,
               bool& in_block_comment,
@@ -306,7 +632,21 @@ EditorLanguage TreeSitterService::detect_from_filename(std::string_view path) no
     return EditorLanguage::Fortran;
   if (ieq(".lua")) return EditorLanguage::Lua;
   if (ieq(".s") || ieq(".asm") || ieq(".inc")) return EditorLanguage::Assembly;
+  if (ieq(".md") || ieq(".markdown") || ieq(".mdx") || ieq(".mkd")) return EditorLanguage::Markdown;
   return EditorLanguage::PlainText;
+}
+
+std::string_view TreeSitterService::language_display_name(EditorLanguage lang) noexcept {
+  switch (lang) {
+    case EditorLanguage::C: return "C";
+    case EditorLanguage::Cpp: return "C++";
+    case EditorLanguage::Fortran: return "Fortran";
+    case EditorLanguage::Lua: return "Lua";
+    case EditorLanguage::Assembly: return "Assembly";
+    case EditorLanguage::Markdown: return "Markdown";
+    case EditorLanguage::PlainText:
+    default: return "Plain Text";
+  }
 }
 
 void TreeSitterService::attach(core::editor::BufferEngine* buffer,
@@ -441,8 +781,13 @@ void TreeSitterService::worker_loop(std::stop_token stop_token) {
     HighlightBatch batch = {job->revision, job->request_seq, job->language, first_ln, last_ln, {}};
     batch.line_spans.resize(span_cnt);
     bool in_block = false;
+    MarkdownLexState md_state;
     for (size_t i = 0; i < span_cnt; ++i) {
-      lex_line(job->snapshot.line_text(first_ln + i), job->language, in_block, batch.line_spans[i]);
+      if (job->language == EditorLanguage::Markdown) {
+        lex_markdown_line(job->snapshot.line_text(first_ln + i), md_state, batch.line_spans[i]);
+      } else {
+        lex_line(job->snapshot.line_text(first_ln + i), job->language, in_block, batch.line_spans[i]);
+      }
     }
 
     m_completedParseCount.fetch_add(1, std::memory_order_relaxed);
@@ -504,7 +849,14 @@ void TreeSitterService::apply_batch_on_ui_thread(HighlightBatch batch) {
         if (u16_e > u16_s) {
           QTextCharFormat fmt;
           fmt.setForeground(colors[static_cast<size_t>(sp.kind)]);
-          if (sp.kind == TokenKind::Keyword) fmt.setFontWeight(QFont::DemiBold);
+          if (sp.style_flags & HighlightStyle::Bold) {
+            fmt.setFontWeight(QFont::Bold);
+          } else if (sp.kind == TokenKind::Keyword) {
+            fmt.setFontWeight(QFont::DemiBold);
+          }
+          if (sp.style_flags & HighlightStyle::Italic) fmt.setFontItalic(true);
+          if (sp.style_flags & HighlightStyle::Underline) fmt.setFontUnderline(true);
+          if (sp.style_flags & HighlightStyle::StrikeOut) fmt.setFontStrikeOut(true);
           formats.push_back(QTextLayout::FormatRange{u16_s, u16_e - u16_s, fmt});
         }
       }

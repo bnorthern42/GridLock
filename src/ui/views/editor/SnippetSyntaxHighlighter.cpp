@@ -90,6 +90,9 @@ void SnippetSyntaxHighlighter::highlightBlock(const QString& text) {
       (m_language == QLatin1String("asm") || m_language == QLatin1String("x86") ||
        m_language == QLatin1String("x86_64") || m_language == QLatin1String("arm") ||
        m_language == QLatin1String("arm64") || m_language == QLatin1String("aarch64"));
+  const bool isMarkdown =
+      (m_language == QLatin1String("markdown") || m_language == QLatin1String("md") ||
+       m_language == QLatin1String("mdx") || m_language == QLatin1String("mkd"));
 
   auto applyRe = [this, &text](const QRegularExpression& re, const QTextCharFormat& fmt,
                                int group = 0) {
@@ -101,6 +104,64 @@ void SnippetSyntaxHighlighter::highlightBlock(const QString& text) {
       if (start >= 0 && len > 0) setFormat(start, len, fmt);
     }
   };
+
+  if (isMarkdown) {
+    static const QRegularExpression kFenceRe(QStringLiteral("^\\s{0,3}(`{3,}|~{3,})(.*)$"));
+    static const QRegularExpression kPlaceholderRe(
+        QStringLiteral("\\$\\{[0-9]+(?::[^}]*|\\|[^}]*\\|)?\\}|\\$[0-9]+"));
+    const int prevState = previousBlockState();
+    const bool inFence = (prevState == 1);
+    const auto fenceMatch = kFenceRe.match(text);
+    if (fenceMatch.hasMatch()) {
+      setFormat(static_cast<int>(fenceMatch.capturedStart(1)),
+                static_cast<int>(fenceMatch.capturedLength(1)), m_preprocFmt);
+      if (!inFence && fenceMatch.capturedLength(2) > 0) {
+        setFormat(static_cast<int>(fenceMatch.capturedStart(2)),
+                  static_cast<int>(fenceMatch.capturedLength(2)), m_typeFmt);
+      }
+      setCurrentBlockState(inFence ? 0 : 1);
+      applyRe(kPlaceholderRe, m_placeholderFmt);
+      return;
+    }
+    setCurrentBlockState(inFence ? 1 : 0);
+    if (inFence) {
+      setFormat(0, static_cast<int>(text.size()), m_stringFmt);
+      applyRe(kPlaceholderRe, m_placeholderFmt);
+      return;
+    }
+    static const QRegularExpression kHeadingRe(QStringLiteral("^\\s{0,3}(#{1,6})(\\s+.*)?$"));
+    if (const auto hm = kHeadingRe.match(text); hm.hasMatch()) {
+      setFormat(static_cast<int>(hm.capturedStart(1)), static_cast<int>(hm.capturedLength(1)),
+                m_commentFmt);
+      if (hm.capturedLength(2) > 0) {
+        setFormat(static_cast<int>(hm.capturedStart(2)), static_cast<int>(hm.capturedLength(2)),
+                  hm.capturedLength(1) <= 2 ? m_keywordFmt : m_functionFmt);
+      }
+      applyRe(kPlaceholderRe, m_placeholderFmt);
+      return;
+    }
+    static const QRegularExpression kQuoteRe(QStringLiteral("^\\s{0,3}>.*$"));
+    if (kQuoteRe.match(text).hasMatch()) {
+      setFormat(0, static_cast<int>(text.size()), m_commentFmt);
+      applyRe(kPlaceholderRe, m_placeholderFmt);
+      return;
+    }
+    static const QRegularExpression kListRe(QStringLiteral("^\\s*(?:[-*+]|\\d+[.)])\\s+(\\[[ xX]\\])?"));
+    if (const auto lm = kListRe.match(text); lm.hasMatch()) {
+      setFormat(0, static_cast<int>(lm.capturedLength(0)), m_keywordFmt);
+      if (lm.capturedLength(1) > 0) {
+        setFormat(static_cast<int>(lm.capturedStart(1)), static_cast<int>(lm.capturedLength(1)),
+                  m_stringFmt);
+      }
+    }
+    static const QRegularExpression kLinkRe(QStringLiteral("!?\\[([^\\]]+)\\]\\(([^)]+)\\)"));
+    applyRe(kLinkRe, m_functionFmt, 1);
+    applyRe(kLinkRe, m_stringFmt, 2);
+    static const QRegularExpression kInlineCodeRe(QStringLiteral("`[^`]+`"));
+    applyRe(kInlineCodeRe, m_stringFmt);
+    applyRe(kPlaceholderRe, m_placeholderFmt);
+    return;
+  }
 
   // 1. Numbers (hex, binary, float, int)
   static const QRegularExpression kNumberRe(

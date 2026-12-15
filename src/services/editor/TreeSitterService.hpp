@@ -45,6 +45,7 @@ enum class EditorLanguage : uint8_t {
   Fortran = 3,
   Lua = 4,
   Assembly = 5,
+  Markdown = 6,
 };
 
 /** @brief Semantic/lexical highlight token categories. */
@@ -60,11 +61,21 @@ enum class TokenKind : uint8_t {
   Operator = 8,
 };
 
+/** @brief Optional typographic emphasis flags on a `HighlightSpan`. */
+namespace HighlightStyle {
+inline constexpr uint8_t None = 0u;
+inline constexpr uint8_t Bold = 1u << 0;
+inline constexpr uint8_t Italic = 1u << 1;
+inline constexpr uint8_t Underline = 1u << 2;
+inline constexpr uint8_t StrikeOut = 1u << 3;
+}  // namespace HighlightStyle
+
 /** @brief UTF-8 byte span `[byte_start, byte_start + byte_len)` within a single line. */
 struct HighlightSpan {
   size_t byte_start = 0;
   size_t byte_len = 0;
   TokenKind kind = TokenKind::Keyword;
+  uint8_t style_flags = HighlightStyle::None;
 
   constexpr bool operator==(const HighlightSpan&) const noexcept = default;
 };
@@ -104,8 +115,11 @@ class TreeSitterService : public QObject {
   explicit TreeSitterService(QObject* parent = nullptr);
   ~TreeSitterService() override;
 
-  /** @brief Infers `EditorLanguage` from file path extension (`.cpp`, `.f90`, `.lua`, `.s`, etc.). */
+  /** @brief Infers `EditorLanguage` from file path extension (`.cpp`, `.f90`, `.lua`, `.s`, `.md`, etc.). */
   [[nodiscard]] static EditorLanguage detect_from_filename(std::string_view path) noexcept;
+
+  /** @brief Returns a human-readable display name for `lang` (e.g., `"C++"`, `"Markdown"`). */
+  [[nodiscard]] static std::string_view language_display_name(EditorLanguage lang) noexcept;
 
   /** @brief Extracts document symbols (functions, methods, classes, structs, namespaces) with 0-based lines & UTF-8 byte spans. */
   [[nodiscard]] static std::vector<AstSymbol> extractSymbols(

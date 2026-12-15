@@ -36,6 +36,13 @@ class TreeSitterServiceTests : public QObject {
     QCOMPARE(TreeSitterService::detect_from_filename("scripts/init.lua"), EditorLanguage::Lua);
     QCOMPARE(TreeSitterService::detect_from_filename("arch/boot.s"), EditorLanguage::Assembly);
     QCOMPARE(TreeSitterService::detect_from_filename("arch/entry.S"), EditorLanguage::Assembly);
+    QCOMPARE(TreeSitterService::detect_from_filename("docs/Roadmap.md"), EditorLanguage::Markdown);
+    QCOMPARE(TreeSitterService::detect_from_filename("CHANGELOG.MD"), EditorLanguage::Markdown);
+    QCOMPARE(TreeSitterService::detect_from_filename("guide.markdown"), EditorLanguage::Markdown);
+    QCOMPARE(TreeSitterService::detect_from_filename("page.mdx"), EditorLanguage::Markdown);
+    QCOMPARE(TreeSitterService::detect_from_filename("notes.mkd"), EditorLanguage::Markdown);
+    QCOMPARE(TreeSitterService::language_display_name(EditorLanguage::Markdown),
+             std::string_view("Markdown"));
     QCOMPARE(TreeSitterService::detect_from_filename("notes/README.txt"),
              EditorLanguage::PlainText);
   }
@@ -109,6 +116,84 @@ class TreeSitterServiceTests : public QObject {
     QTRY_COMPARE_WITH_TIMEOUT(service.last_applied_revision(), target_rev, 2000);
     QCOMPARE(service.completed_parse_count() - initial_passes, size_t{1});
     QVERIFY(!viewport.layout_cache().line_formats(10).isEmpty());
+  }
+
+  void testMarkdownHighlightingHeadingsFencesInlineCodeLinksEmphasisAndTasks() {
+    namespace HighlightStyle = gridlock::services::editor::HighlightStyle;
+    const char* md_src =
+        "# Title Heading\n"
+        "### Subsection\n"
+        "```bash\n"
+        "# not a markdown heading\n"
+        "echo **not_bold**\n"
+        "```\n"
+        "Use `inline_code` with **bold**, *italic*, ~~strike~~, and my_var_name.\n"
+        "See [GridLock](https://example.org/gridlock) for details.\n"
+        "- [x] Completed task\n"
+        "- [ ] Pending task\n"
+        "> Quoted text\n";
+    BufferEngine engine(md_src);
+    EditorViewport viewport(&engine);
+    QFont font = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    font.setPointSize(11);
+    viewport.set_editor_font(font);
+    viewport.resize(640, 360);
+    viewport.show();
+
+    TreeSitterService service;
+    QSignalSpy spy(&service, &TreeSitterService::highlightBatchApplied);
+    service.set_language(EditorLanguage::Markdown);
+    service.attach(&engine, &viewport);
+    QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 1, 2000);
+
+    const auto has_span = [&](size_t line, TokenKind kind, uint8_t style = HighlightStyle::None) {
+      const auto spans = service.spans_for_line(line);
+      return std::any_of(spans.begin(), spans.end(), [kind, style](const auto& sp) {
+        return sp.kind == kind && ((style == HighlightStyle::None) || ((sp.style_flags & style) == style));
+      });
+    };
+
+    // Line 0: `# Title Heading` -> muted `#` + bold Keyword heading
+    QVERIFY(has_span(0, TokenKind::Comment));
+    QVERIFY(has_span(0, TokenKind::Keyword, HighlightStyle::Bold));
+    // Line 1: `### Subsection` -> muted `###` + bold Function heading (distinct from H1/H2)
+    QVERIFY(has_span(1, TokenKind::Function, HighlightStyle::Bold));
+    // Line 2: ```bash -> Preprocessor fence + bold Type info string
+    QVERIFY(has_span(2, TokenKind::Preprocessor));
+    QVERIFY(has_span(2, TokenKind::Type, HighlightStyle::Bold));
+    // Line 3: `# not a markdown heading` inside fence -> String only, never Keyword/Bold heading
+    QVERIFY(has_span(3, TokenKind::String));
+    QVERIFY(!has_span(3, TokenKind::Keyword, HighlightStyle::Bold));
+    // Line 5: closing ``` -> Preprocessor fence
+    QVERIFY(has_span(5, TokenKind::Preprocessor));
+    // Line 6: inline code, bold, italic, strikethrough, and snake_case guard
+    QVERIFY(has_span(6, TokenKind::String));
+    QVERIFY(has_span(6, TokenKind::Type, HighlightStyle::Bold));
+    QVERIFY(has_span(6, TokenKind::Preprocessor, HighlightStyle::Italic));
+    QVERIFY(has_span(6, TokenKind::Comment, HighlightStyle::StrikeOut));
+    // Confirm `my_var_name` was NOT highlighted as italic
+    const std::string line6 = engine.line_text(6);
+    const size_t snake_pos = line6.find("my_var_name");
+    QVERIFY(snake_pos != std::string::npos);
+    for (const auto& sp : service.spans_for_line(6)) {
+      QVERIFY(sp.byte_start + sp.byte_len <= snake_pos || sp.byte_start >= snake_pos + 11);
+    }
+    // Line 7: [GridLock](https://example.org/gridlock)
+    QVERIFY(has_span(7, TokenKind::Function));
+    QVERIFY(has_span(7, TokenKind::String, HighlightStyle::Underline));
+    // Line 8-9: task list markers `[x]` and `[ ]`
+    QVERIFY(has_span(8, TokenKind::Operator, HighlightStyle::Bold));
+    QVERIFY(has_span(8, TokenKind::String, HighlightStyle::Bold));
+    QVERIFY(has_span(9, TokenKind::Keyword, HighlightStyle::Bold));
+    // Line 10: blockquote `> Quoted text`
+    QVERIFY(has_span(10, TokenKind::Operator, HighlightStyle::Bold));
+    QVERIFY(has_span(10, TokenKind::Comment, HighlightStyle::Italic));
+
+    // Verify QTextLayout::FormatRange received bold weight on heading line 0
+    const auto fmts0 = viewport.layout_cache().line_formats(0);
+    QVERIFY(std::any_of(fmts0.begin(), fmts0.end(), [](const QTextLayout::FormatRange& r) {
+      return r.format.fontWeight() == QFont::Bold;
+    }));
   }
 };
 
