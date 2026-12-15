@@ -208,14 +208,19 @@ QMenu* SourceCodeView::populateGitContextSubmenu(QMenu* parentMenu,
     gitMenu->addSeparator();
   }
 
-  QAction* blameAct = gitMenu->addAction(
-      core::managers::ThemeManager::faIcon(fa::fa_user_clock, iconColor), tr("Show Git Blame"),
-      this, [this](bool checked) { setGitBlameGutterEnabled(checked); });
+  QAction* blameAct = gitMenu->addAction(QString(), this, &SourceCodeView::toggleGitBlameGutter);
   blameAct->setObjectName(QStringLiteral("actionGitShowBlame"));
-  blameAct->setCheckable(true);
-  blameAct->setChecked(m_gitBlameEnabled);
+  blameAct->setCheckable(false);
   blameAct->setShortcut(QKeySequence(Qt::ALT | Qt::Key_B));
   blameAct->setEnabled(inRepo);
+  auto syncBlameAction = [this, blameAct, iconColor]() {
+    const bool visible = isGitBlameGutterVisible();
+    blameAct->setText(visible ? tr("Hide Git Blame") : tr("Show Git Blame"));
+    blameAct->setIcon(core::managers::ThemeManager::faIcon(
+        visible ? fa::fa_eye_slash : fa::fa_eye, iconColor));
+  };
+  syncBlameAction();
+  connect(gitMenu, &QMenu::aboutToShow, this, syncBlameAction);
 
   gitMenu->addSeparator();
 

@@ -163,32 +163,50 @@ class TestGitGutter : public QObject {
     QAction* revertHunkAct1 = findAction(gitMenu1, "actionGitRevertHunk");
     QAction* nextChangeAct1 = findAction(gitMenu1, "actionGitNextChange");
     QVERIFY(blameAct && showHunkAct1 && revertHunkAct1 && nextChangeAct1);
-    QVERIFY(blameAct->isCheckable());
-    QVERIFY(!blameAct->isChecked());
+    QVERIFY(!blameAct->isCheckable());
+    QCOMPARE(blameAct->text(), QStringLiteral("Show Git Blame"));
+    QVERIFY(!view.isGitBlameGutterVisible());
     QVERIFY(!showHunkAct1->isEnabled());
     QVERIFY(!revertHunkAct1->isEnabled());
     QVERIFY(nextChangeAct1->isEnabled());
 
-    // Toggle Show Git Blame and verify gutter geometry & checked state sync.
+    // Toggle Show Git Blame and verify gutter geometry & dynamic label switch to "Hide Git Blame".
     blameAct->trigger();
-    QVERIFY(view.isGitBlameGutterEnabled());
+    QVERIFY(view.isGitBlameGutterVisible());
     QVERIFY(view.gutterLaneGeometry().blameWidth > 0);
 
-    // Line 3 (inside hunk): Show Hunk Diff & Revert Hunk enabled, Show Git Blame checked.
+    // Line 3 (inside hunk): Show Hunk Diff & Revert Hunk enabled, blame label reads "Hide Git Blame".
     QPoint posLine3 = view.lineCursorRect(3).center();
     posLine3.setX((std::max)(posLine3.x(), view.lineNumberAreaWidth() + 12));
     std::unique_ptr<QMenu> menuLine3(view.createEditorContextMenuAt(posLine3));
     QVERIFY(menuLine3 != nullptr);
     QMenu* gitMenu3 = menuLine3->findChild<QMenu*>(QStringLiteral("editorGitSubmenu"));
     QVERIFY(gitMenu3 != nullptr);
-    QVERIFY(findAction(gitMenu3, "actionGitShowBlame")->isChecked());
+    QAction* blameAct3 = findAction(gitMenu3, "actionGitShowBlame");
+    QVERIFY(blameAct3 != nullptr);
+    QVERIFY(!blameAct3->isCheckable());
+    QCOMPARE(blameAct3->text(), QStringLiteral("Hide Git Blame"));
     QVERIFY(findAction(gitMenu3, "actionGitShowHunkDiff")->isEnabled());
     QVERIFY(findAction(gitMenu3, "actionGitRevertHunk")->isEnabled());
 
-    // Gutter menu also mirrors the Git submenu.
+    // Gutter menu also mirrors the Git submenu with "Hide Git Blame" and toggles back to "Show Git Blame".
     std::unique_ptr<QMenu> gutterMenu(view.createBreakpointContextMenuAtLine(3));
     QVERIFY(gutterMenu != nullptr);
-    QVERIFY(gutterMenu->findChild<QMenu*>(QStringLiteral("editorGitSubmenu")) != nullptr);
+    QMenu* gutterGitMenu = gutterMenu->findChild<QMenu*>(QStringLiteral("editorGitSubmenu"));
+    QVERIFY(gutterGitMenu != nullptr);
+    QAction* gutterBlameAct = findAction(gutterGitMenu, "actionGitShowBlame");
+    QVERIFY(gutterBlameAct != nullptr);
+    QCOMPARE(gutterBlameAct->text(), QStringLiteral("Hide Git Blame"));
+    gutterBlameAct->trigger();
+    QVERIFY(!view.isGitBlameGutterVisible());
+    QCOMPARE(view.gutterLaneGeometry().blameWidth, 0);
+
+    std::unique_ptr<QMenu> menuAfterHide(view.createEditorContextMenuAt(posLine3));
+    QVERIFY(menuAfterHide != nullptr);
+    QMenu* gitMenuAfterHide = menuAfterHide->findChild<QMenu*>(QStringLiteral("editorGitSubmenu"));
+    QVERIFY(gitMenuAfterHide != nullptr);
+    QCOMPARE(findAction(gitMenuAfterHide, "actionGitShowBlame")->text(),
+             QStringLiteral("Show Git Blame"));
 
     // Non-repo file disables Git repository actions and shows "Not in a Git repository".
     QTemporaryDir nonRepoDir;

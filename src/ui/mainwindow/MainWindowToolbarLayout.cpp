@@ -730,6 +730,22 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
         sv->editorViewport()->set_sticky_scroll_enabled(on);
       }
     });
+    QAction* gitBlameAct = viewMenu->addAction(tr("Show Git Blame"));
+    gitBlameAct->setObjectName(QStringLiteral("actionToggleGitBlameGutter"));
+    auto syncViewGitBlameLabel = [this, gitBlameAct]() {
+      const SourceCodeView* sv = getSourceCodeView();
+      const bool visible = sv && sv->isGitBlameGutterVisible();
+      gitBlameAct->setText(visible ? tr("Hide Git Blame") : tr("Show Git Blame"));
+    };
+    syncViewGitBlameLabel();
+    connect(viewMenu, &QMenu::aboutToShow, this, syncViewGitBlameLabel);
+    connect(gitBlameAct, &QAction::triggered, this, [this, syncViewGitBlameLabel]() {
+      if (SourceCodeView* sv = getSourceCodeView()) {
+        sv->toggleGitBlameGutter();
+      }
+      syncViewGitBlameLabel();
+    });
+
     viewMenu->addSeparator();
     auto* redockAct = viewMenu->addAction(tr("Redoc&k All Floating Panels"), this, &MainWindow::redockAllFloatingPanels);
     redockAct->setObjectName(QStringLiteral("actionRedockAllFloatingPanels"));

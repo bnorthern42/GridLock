@@ -572,6 +572,7 @@ public:
     [[nodiscard]] core::editor::SnippetSession& snippetSession() noexcept { return m_snippetSession; }
     Q_INVOKABLE void refreshGitDiffGutter();
     bool isGitBlameGutterEnabled() const noexcept { return m_gitBlameEnabled; }
+    bool isGitBlameGutterVisible() const noexcept { return m_gitBlameEnabled; }
     void setGitBlameGutterEnabled(bool enabled);
     Q_INVOKABLE void toggleGitBlameGutter();
     Q_INVOKABLE void refreshGitBlameGutter();

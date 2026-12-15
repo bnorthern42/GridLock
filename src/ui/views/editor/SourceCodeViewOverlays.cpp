@@ -15,12 +15,14 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QMainWindow>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPointer>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QScrollBar>
+#include <QStatusBar>
 #include <QTemporaryFile>
 #include <QThreadPool>
 
@@ -671,6 +673,7 @@ void SourceCodeView::refreshGitDiffGutter() {
 void SourceCodeView::setGitBlameGutterEnabled(bool enabled) {
     if (m_gitBlameEnabled == enabled) return;
     m_gitBlameEnabled = enabled;
+    core::ConfigManager::instance().setShowGitBlameGutter(m_gitBlameEnabled);
     if (!m_gitBlameEnabled) {
         m_gitBlameByLine.clear();
         m_hoveredBlameHash.clear();
@@ -680,6 +683,13 @@ void SourceCodeView::setGitBlameGutterEnabled(bool enabled) {
     }
     syncSubwidgetGeometry();
     if (m_lineNumberArea) m_lineNumberArea->update();
+    if (auto* mw = qobject_cast<QMainWindow*>(window())) {
+        if (QStatusBar* sb = mw->statusBar()) {
+            sb->showMessage(
+                m_gitBlameEnabled ? tr("Git Blame gutter shown") : tr("Git Blame gutter hidden"),
+                2500);
+        }
+    }
 }
 
 void SourceCodeView::toggleGitBlameGutter() {
