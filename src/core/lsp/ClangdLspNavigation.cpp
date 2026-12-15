@@ -206,8 +206,8 @@ void ClangdLspClient::ensureCompileDbSourceIndexLoaded() {
     }
 }
 
-void ClangdLspClient::maybeApplyFallbackCompileDbOverride(const QString& normPath,
-                                                          const QString& sourceText) {
+void ClangdLspClient::applyFallbackCompileDbOverride(const QString& normPath,
+                                                     const QString& sourceText) {
     if (m_activeCompileCommandsDir.isEmpty() || normPath.isEmpty()) return;
     if (m_sentCompileDbOverrides.contains(normPath)) return;
 
@@ -332,7 +332,7 @@ void ClangdLspClient::syncDocument(const QString& filePath, const QString& sourc
 
     // Send `didOpen` the first time clangd sees this URI, and `didChange` on subsequent edits.
     if (!m_openDocumentVersions.contains(docUri)) {
-        maybeApplyFallbackCompileDbOverride(normPath, sourceText);
+        applyFallbackCompileDbOverride(normPath, sourceText);
         m_openDocumentVersions.insert(docUri, version);
         sendJsonRpc(QJsonObject{
             {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},

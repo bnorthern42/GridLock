@@ -798,7 +798,7 @@ private:
      * @brief Supplies fallback MPI/OpenMP flags via `workspace/didChangeConfiguration` when an open
      *        translation unit is absent from `compile_commands.json` so clangd avoids false missing-header errors.
      */
-    void maybeApplyFallbackCompileDbOverride(const QString& normPath, const QString& sourceText);
+    void applyFallbackCompileDbOverride(const QString& normPath, const QString& sourceText);
 
     QProcess* m_process = nullptr;                        ///< Persistent clangd stdio child process.
     JsonRpcFramer m_framer;                               ///< Bounded accumulator for incoming Content-Length frames.

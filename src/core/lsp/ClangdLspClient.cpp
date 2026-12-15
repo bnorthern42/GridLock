@@ -383,7 +383,7 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
     if (spawnedFromStopped && !m_openDocumentTexts.isEmpty()) {
         const QHash<QString, QString> docs = m_openDocumentTexts;
         for (auto it = docs.constBegin(); it != docs.constEnd(); ++it) {
-            maybeApplyFallbackCompileDbOverride(it.key(), it.value());
+            applyFallbackCompileDbOverride(it.key(), it.value());
             const QString docUri = QUrl::fromLocalFile(it.key()).toString();
             const int version = m_documentVersion++;
             m_openDocumentVersions.insert(docUri, version);
@@ -401,62 +401,6 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
     }
     return true;
 }
-
-namespace {
-
-/**
- * @brief Extracts structured completion items from a clangd `textDocument/completion` response without fake `int` types.
- */
-void parseClangdCompletionResponse(const QJsonObject& compResp,
-                                   QVector<ClangdLspClient::LspCompletionItem>* intoItems) {
-    if (!intoItems) return;
-    const QJsonValue resultVal = compResp.value(QStringLiteral("result"));
-    const QJsonArray items = resultVal.isObject()
-                                 ? resultVal.toObject().value(QStringLiteral("items")).toArray()
-                                 : resultVal.toArray();
-    QSet<QString> seenLabels;
-    seenLabels.reserve(intoItems->size() + items.size());
-    for (const auto& existing : *intoItems) seenLabels.insert(existing.label);
-    for (const QJsonValue& val : items) {
-        const QJsonObject item = val.toObject();
-        const int kind = item.value(QStringLiteral("kind")).toInt(0);
-        // Retain Method (2), Function (3), Field (5), Variable (6), Class (7), Property (10), and Struct (22).
-        if (kind != 2 && kind != 3 && kind != 5 && kind != 6 && kind != 7 && kind != 10 && kind != 22) continue;
-        QString text = item.value(QStringLiteral("insertText")).toString().trimmed();
-        if (text.isEmpty()) {
-            text = item.value(QStringLiteral("textEdit")).toObject().value(QStringLiteral("newText")).toString().trimmed();
-        }
-        if (text.isEmpty()) text = item.value(QStringLiteral("filterText")).toString().trimmed();
-        if (text.isEmpty()) text = item.value(QStringLiteral("label")).toString().trimmed();
-        while (!text.isEmpty() && (text.startsWith(QLatin1Char('.')) || text.startsWith(QLatin1Char(' ')) ||
-                                   text.at(0).unicode() == 0x2022)) {
-            text.remove(0, 1);
-        }
-        const int parenPos = text.indexOf(QLatin1Char('('));
-        if (parenPos > 0) text = text.left(parenPos) + QStringLiteral("()");
-        if (text.isEmpty() || text.startsWith(QStringLiteral("__")) || text.startsWith(QStringLiteral("operator")) ||
-            text.startsWith(QLatin1Char('~'))) {
-            continue;
-        }
-        if (seenLabels.contains(text)) continue;
-        seenLabels.insert(text);
-
-        const QString kLabel = (kind == 2 || kind == 3) ? QStringLiteral("Method")
-                             : (kind == 5 || kind == 10) ? QStringLiteral("Field")
-                             : (kind == 6) ? QStringLiteral("Variable")
-                             : QStringLiteral("Struct");
-        QString dType = item.value(QStringLiteral("detail")).toString().trimmed();
-        if (dType.isEmpty()) {
-            const QJsonObject ld = item.value(QStringLiteral("labelDetails")).toObject();
-            dType = ld.value(QStringLiteral("detail")).toString().trimmed();
-            if (dType.isEmpty()) dType = ld.value(QStringLiteral("description")).toString().trimmed();
-        }
-        if (dType.isEmpty()) dType = kLabel.toLower();
-        intoItems->append({text, text, kLabel, dType});
-    }
-}
-
-}  // namespace
 
 void ClangdLspClient::flushPendingOutbound() {
     if (!m_process || m_process->state() != QProcess::Running || !m_process->isOpen() || !m_process->isWritable()) return;
