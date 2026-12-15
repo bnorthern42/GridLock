@@ -269,13 +269,19 @@ class EditorVimCorrectnessTest : public QObject {
     view.triggerCompletionPopupAtCursor(QStringLiteral("pri"), 3);
     auto* popup = view.findChild<gridlock::ui::LspCompletionPopup*>();
     QVERIFY(popup != nullptr);
-    emit popup->itemChosen(QStringLiteral("printf"));
+    gridlock::core::ClangdLspClient::LspCompletionItem printfItem;
+    printfItem.label = QStringLiteral("printf");
+    printfItem.insertText = QStringLiteral("printf");
+    emit popup->completionAccepted(printfItem);
     QCOMPARE(view.toPlainText(), QStringLiteral("void demo() {\n  int printf = 0;\n  int x = printf\n}\n"));
 
     // Earlier member operator (`.`) on the same line must not swallow the expression before trailing identifier.
     view.setPlainText(QStringLiteral("data[i].x > 0 && ran"));
     view.setCursorPosition(1, 20);
-    emit popup->itemChosen(QStringLiteral("rank"));
+    gridlock::core::ClangdLspClient::LspCompletionItem rankItem;
+    rankItem.label = QStringLiteral("rank");
+    rankItem.insertText = QStringLiteral("rank");
+    emit popup->completionAccepted(rankItem);
     QCOMPARE(view.toPlainText(), QStringLiteral("data[i].x > 0 && rank"));
   }
 

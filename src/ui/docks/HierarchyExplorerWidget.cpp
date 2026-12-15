@@ -65,8 +65,8 @@ QString HierarchyTreeModel::Node::detailText() const {
   const core::LspPosition jp = jumpPosition();
   QString loc = file.isEmpty() ? QString() : QStringLiteral("%1:%2").arg(file).arg(jp.line + 1);
   if (isCycle) {
-    return loc.isEmpty() ? QStringLiteral("(recursive cycle)")
-                         : QStringLiteral("%1 · (recursive cycle)").arg(loc);
+    const QString cycleTag = HierarchyTreeModel::tr("(recursive cycle)");
+    return loc.isEmpty() ? cycleTag : QStringLiteral("%1 · %2").arg(loc, cycleTag);
   }
   if (!baseDetail.isEmpty() && !loc.isEmpty()) {
     return QStringLiteral("%1 · %2").arg(baseDetail, loc);
@@ -442,7 +442,11 @@ void HierarchyExplorerWidget::showCallHierarchy(const QString& filePath,
   m_pendingPrepareSeq = core::ClangdLspClient::instance().prepareCallHierarchyAsync(
       filePath, sourceText, core::LspPosition{zeroLine, zeroCol});
   if (m_pendingPrepareSeq == 0) {
-    m_statusLabel->setText(tr("clangd is not running; open a C/C++ project to query Call Hierarchy."));
+    m_cachedCallRoots.clear();
+    m_model->clear();
+    if (m_statusLabel) {
+      m_statusLabel->setText(tr("clangd is not running; open a C/C++ project to query Call Hierarchy."));
+    }
   }
 }
 
@@ -460,7 +464,11 @@ void HierarchyExplorerWidget::showTypeHierarchy(const QString& filePath,
   m_pendingPrepareSeq = core::ClangdLspClient::instance().prepareTypeHierarchyAsync(
       filePath, sourceText, core::LspPosition{zeroLine, zeroCol});
   if (m_pendingPrepareSeq == 0) {
-    m_statusLabel->setText(tr("clangd is not running; open a C/C++ project to query Type Hierarchy."));
+    m_cachedTypeRoots.clear();
+    m_model->clear();
+    if (m_statusLabel) {
+      m_statusLabel->setText(tr("clangd is not running; open a C/C++ project to query Type Hierarchy."));
+    }
   }
 }
 
@@ -477,14 +485,28 @@ HierarchyExplorerMode HierarchyExplorerWidget::mode() const noexcept {
 void HierarchyExplorerWidget::reDispatchRootsForCurrentMode() {
   m_pendingNodeByReqId.clear();
   const auto m = m_model->mode();
-  if ((m == HierarchyExplorerMode::IncomingCalls || m == HierarchyExplorerMode::OutgoingCalls) &&
-      !m_cachedCallRoots.isEmpty()) {
-    m_model->setCallRoots(m_cachedCallRoots);
-    m_treeView->expand(m_model->index(0, 0));
-  } else if ((m == HierarchyExplorerMode::Supertypes || m == HierarchyExplorerMode::Subtypes) &&
-             !m_cachedTypeRoots.isEmpty()) {
-    m_model->setTypeRoots(m_cachedTypeRoots);
-    m_treeView->expand(m_model->index(0, 0));
+  if (m == HierarchyExplorerMode::IncomingCalls || m == HierarchyExplorerMode::OutgoingCalls) {
+    if (!m_cachedCallRoots.isEmpty()) {
+      m_model->setCallRoots(m_cachedCallRoots);
+      if (m_treeView) m_treeView->expand(m_model->index(0, 0));
+      if (m_statusLabel) m_statusLabel->setText(tr("%1 root symbol(s) loaded.").arg(m_cachedCallRoots.size()));
+    } else {
+      m_model->clear();
+      if (m_statusLabel) {
+        m_statusLabel->setText(tr("No call hierarchy loaded. Press Ctrl+Alt+H on a symbol."));
+      }
+    }
+  } else {
+    if (!m_cachedTypeRoots.isEmpty()) {
+      m_model->setTypeRoots(m_cachedTypeRoots);
+      if (m_treeView) m_treeView->expand(m_model->index(0, 0));
+      if (m_statusLabel) m_statusLabel->setText(tr("%1 root type(s) loaded.").arg(m_cachedTypeRoots.size()));
+    } else {
+      m_model->clear();
+      if (m_statusLabel) {
+        m_statusLabel->setText(tr("No type hierarchy loaded. Press Shift+Alt+H on a class or struct."));
+      }
+    }
   }
 }
 

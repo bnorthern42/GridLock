@@ -356,6 +356,10 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
                 ensureCompletionPopup(); m_completionPopup->setItems(items);
                 m_completionPopup->positionBelow(mapToGlobal(cursorRect().bottomLeft() + QPoint(0, 4)), m_completionPopup->preferredPopupWidth());
                 m_completionPopup->show();
+                if (m_signaturePopup && m_signaturePopup->isVisible() &&
+                    m_completionPopup->frameGeometry().intersects(m_signaturePopup->frameGeometry())) {
+                    positionAndShowSignaturePopup(m_signaturePopup->signatureHelp());
+                }
             });
     connect(&core::FortlsLspClient::instance(), &core::FortlsLspClient::diagnosticsPublished,
             this, [this](const QString& filePath, const QVector<core::LspDiagnostic>& diags) {
@@ -371,6 +375,10 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
                 ensureCompletionPopup(); m_completionPopup->setItems(items);
                 m_completionPopup->positionBelow(mapToGlobal(cursorRect().bottomLeft() + QPoint(0, 4)), m_completionPopup->preferredPopupWidth());
                 m_completionPopup->show();
+                if (m_signaturePopup && m_signaturePopup->isVisible() &&
+                    m_completionPopup->frameGeometry().intersects(m_signaturePopup->frameGeometry())) {
+                    positionAndShowSignaturePopup(m_signaturePopup->signatureHelp());
+                }
             });
 
     reloadStyle();

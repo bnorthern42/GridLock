@@ -220,23 +220,50 @@ void LspSignaturePopup::refreshDisplay() {
   adjustSize();
 }
 
-void LspSignaturePopup::positionNearAnchor(const QPoint& globalAnchorTopLeft, int lineHeightPx) {
+void LspSignaturePopup::positionNearAnchor(const QPoint& globalAnchorTopLeft,
+                                             int lineHeightPx,
+                                             const QRect& avoidGlobalRect) {
   if (m_help.signatures.isEmpty()) return;
   adjustSize();
   QScreen* screen = QGuiApplication::screenAt(globalAnchorTopLeft);
   if (!screen) screen = QGuiApplication::primaryScreen();
-  const QRect avail = screen ? screen->availableGeometry() : QRect(0, 0, 1600, 960);
+  const QRect avail = (screen && screen->availableGeometry().isValid())
+                          ? screen->availableGeometry()
+                          : QRect(0, 0, 1600, 960);
 
-  const int w = width();
-  const int h = height();
-  const int maxX = (std::max)(avail.left() + 8, avail.right() - w - 8);
-  const int x = std::clamp(globalAnchorTopLeft.x(), avail.left() + 8, maxX);
+  const int w = (std::min)(width(), (std::max)(120, avail.width() - 16));
+  const int h = (std::min)(height(), (std::max)(60, avail.height() - 16));
+  const int minX = avail.left() + 8;
+  const int maxX = (std::max)(minX, avail.right() - w - 8);
+  const int x = std::clamp(globalAnchorTopLeft.x(), minX, maxX);
 
-  // Anchor just above the opening `(` / `<` call site; flip below only if near top edge.
-  int y = globalAnchorTopLeft.y() - h - 4;
-  if (y < avail.top() + 8) {
-    y = std::clamp(globalAnchorTopLeft.y() + (std::max)(14, lineHeightPx) + 4,
-                   avail.top() + 8, (std::max)(avail.top() + 8, avail.bottom() - h - 8));
+  const int minY = avail.top() + 8;
+  const int maxY = (std::max)(minY, avail.bottom() - h - 8);
+  const int aboveY = globalAnchorTopLeft.y() - h - 4;
+  const int belowY = globalAnchorTopLeft.y() + (std::max)(14, lineHeightPx) + 4;
+
+  const auto fitsCleanly = [&](int candY) {
+    if (candY < minY || candY > maxY) return false;
+    return avoidGlobalRect.isNull() || !QRect(x, candY, w, h).intersects(avoidGlobalRect);
+  };
+
+  int y = aboveY;
+  if (fitsCleanly(aboveY)) {
+    y = aboveY;
+  } else if (fitsCleanly(belowY)) {
+    y = belowY;
+  } else if (!avoidGlobalRect.isNull()) {
+    const int aboveAvoidY = avoidGlobalRect.top() - h - 4;
+    const int belowAvoidY = avoidGlobalRect.bottom() + 4;
+    if (aboveAvoidY >= minY) {
+      y = aboveAvoidY;
+    } else if (belowAvoidY <= maxY) {
+      y = belowAvoidY;
+    } else {
+      y = std::clamp(aboveY, minY, maxY);
+    }
+  } else {
+    y = std::clamp(belowY, minY, maxY);
   }
   move(x, y);
 }

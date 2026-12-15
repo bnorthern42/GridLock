@@ -12,6 +12,7 @@
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/plugins/PluginHostBridge.hpp"
 #include "../../EditorTabManager.hpp"
+#include "../../dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "LspCodeActionPopup.hpp"
 #include "LspDiagnosticHoverCard.hpp"
 #include "LspSignaturePopup.hpp"
@@ -613,7 +614,10 @@ void SourceCodeView::positionAndShowSignaturePopup(const core::LspSignatureHelp&
     globalAnchor = mapToGlobal(cursorRect().topLeft());
   }
 
-  m_signaturePopup->positionNearAnchor(globalAnchor, lineH);
+  const QRect avoidRect =
+      (m_completionPopup && m_completionPopup->isVisible()) ? m_completionPopup->frameGeometry()
+                                                            : QRect();
+  m_signaturePopup->positionNearAnchor(globalAnchor, lineH, avoidRect);
   m_signaturePopup->show();
 }
 

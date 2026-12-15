@@ -7,6 +7,7 @@
 
 #include <QFrame>
 #include <QPoint>
+#include <QRect>
 
 #include "../../../core/lsp/LspSignatureHelpTypes.hpp"
 
@@ -54,8 +55,10 @@ class LspSignaturePopup : public QFrame {
   /// @brief Returns the rich HTML string rendered for the active signature (used by tests).
   [[nodiscard]] QString renderedSignatureHtml() const;
 
-  /// @brief Anchors the popup just above `globalAnchorTopLeft` (flipping below if near the screen top).
-  void positionNearAnchor(const QPoint& globalAnchorTopLeft, int lineHeightPx);
+  /// @brief Anchors the popup just above `globalAnchorTopLeft` (flipping below or avoiding `avoidGlobalRect`).
+  void positionNearAnchor(const QPoint& globalAnchorTopLeft,
+                          int lineHeightPx,
+                          const QRect& avoidGlobalRect = {});
 
   /// @brief Re-applies active workstation theme colors and typography.
   void reloadStyle();

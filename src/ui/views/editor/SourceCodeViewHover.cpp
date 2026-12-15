@@ -11,6 +11,7 @@
 #include "../../../core/utils/SafeFileLoader.hpp"
 #include "../../dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "LspDiagnosticHoverCard.hpp"
+#include "LspSignaturePopup.hpp"
 
 #include <QFileInfo>
 #include <QRegularExpression>
@@ -75,6 +76,10 @@ void SourceCodeView::triggerCompletionPopupAtCursor(const QString& linePrefix, i
         ensureCompletionPopup(); m_completionPopup->setItems(items);
         m_completionPopup->positionBelow(mapToGlobal(cursorRect().bottomLeft() + QPoint(0, 4)), m_completionPopup->preferredPopupWidth());
         m_completionPopup->show();
+        if (m_signaturePopup && m_signaturePopup->isVisible() &&
+            m_completionPopup->frameGeometry().intersects(m_signaturePopup->frameGeometry())) {
+            positionAndShowSignaturePopup(m_signaturePopup->signatureHelp());
+        }
     } else if (m_currentFilePath.isEmpty() && m_completionPopup) {
         m_completionPopup->hide();
     }

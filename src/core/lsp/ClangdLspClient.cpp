@@ -165,6 +165,7 @@ void ClangdLspClient::resetSessionState(bool clearDocumentTexts) {
         m_activeRootDir.clear();
         m_activeCompileCommandsDir.clear();
         m_openDocumentTexts.clear();
+        m_latestInactiveRegions.clear();
     }
 }
 
