@@ -58,6 +58,11 @@ class SnippetSettingsPage : public QWidget {
   // Tab 2: Import Snippet Packs
   void onFetchPreviewClicked();
   void onPreviewReady(const core::editor::SnippetImportPreviewResult& result);
+  void populateDiscoveredPacksTable();
+  void selectDiscoveredPack(int packIdx);
+  void commitActivePackMetadataEdits();
+  void updateDiscoveredSelectionSummary();
+  void updateImportSnippetBodyPreview(int packIdx, int snipIdx);
   void onInstallFetchedPacksClicked();
   void onMergeFetchedPacksClicked();
   void reloadInstalledPacksTable();
@@ -108,13 +113,27 @@ class SnippetSettingsPage : public QWidget {
   QPushButton* m_fetchPreviewBtn = nullptr;
   QLabel* m_importStatusLabel = nullptr;
   QLabel* m_previewSummaryLabel = nullptr;
+  QLabel* m_selectionCounterLabel = nullptr;
+  QPushButton* m_selectAllPacksBtn = nullptr;
+  QPushButton* m_selectNonePacksBtn = nullptr;
+  QTableWidget* m_discoveredPacksTable = nullptr;
+  QLineEdit* m_packMetaTitleEdit = nullptr;
+  QLineEdit* m_packMetaSlugEdit = nullptr;
+  QLineEdit* m_packMetaAuthorEdit = nullptr;
+  QLineEdit* m_packMetaVersionEdit = nullptr;
+  QLineEdit* m_packMetaDescEdit = nullptr;
   QTableWidget* m_previewTable = nullptr;
+  QPlainTextEdit* m_importSnippetPreview = nullptr;
   QPushButton* m_installPackBtn = nullptr;
   QPushButton* m_mergePackBtn = nullptr;
   QTableWidget* m_installedPacksTable = nullptr;
 
   core::editor::SnippetImportPreviewResult m_lastPreview;
+  int m_selectedDiscoveredPackIdx = -1;
+  bool m_updatingPackEditor = false;
   QString m_pendingUpdatePackPath;
+  QString m_pendingUpdateRelativePath;
+  QString m_pendingUpdateSlug;
 };
 
 }  // namespace gridlock::ui

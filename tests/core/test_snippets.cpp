@@ -331,6 +331,175 @@ class TestSnippets : public QObject {
     QCOMPARE(parsed.size(), 1);
     QVERIFY(parsed[0].isSnippet);
   }
+
+  void multiPackDiscoverySlugDisambiguationAndInvalidTomlIsolation() {
+    QTemporaryDir repoDir;
+    QVERIFY(repoDir.isValid());
+    const QDir root(repoDir.path());
+    QVERIFY(root.mkpath(QStringLiteral("cpp")));
+    QVERIFY(root.mkpath(QStringLiteral("fortran")));
+    QVERIFY(root.mkpath(QStringLiteral("broken")));
+
+    auto writeText = [](const QString& path, const QByteArray& data) {
+      QFile f(path);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+      QCOMPARE(f.write(data), data.size());
+      f.close();
+    };
+
+    writeText(root.filePath(QStringLiteral("cpp/snippets-mpi.toml")),
+              "[pack]\ntitle = \"C++ MPI\"\nlanguage = \"cpp\"\nversion = \"1.1.0\"\n\n"
+              "[[snippet]]\nname = \"Allreduce\"\nprefix = \"mpi_ar\"\nlanguage = \"cpp\"\n"
+              "body = '''MPI_Allreduce($1);'''\n");
+
+    writeText(root.filePath(QStringLiteral("fortran/snippets-mpi.toml")),
+              "[pack]\ntitle = \"Fortran MPI\"\nlanguage = \"fortran\"\nversion = \"1.0.0\"\n\n"
+              "[[snippet]]\nname = \"Fortran Barrier\"\nprefix = \"fmpi_bar\"\nlanguage = \"fortran\"\n"
+              "body = '''call MPI_Barrier(MPI_COMM_WORLD, ierr)'''\n");
+
+    writeText(root.filePath(QStringLiteral("broken/snippets-bad.toml")),
+              "[pack\ntitle = \"Unterminated header\"\n");
+
+    const auto src = SnippetPackImporter::resolveSourceUrl(repoDir.path());
+    QVERIFY(src.valid);
+
+    const auto discovered = SnippetPackImporter::scanDirectoryForDiscoveredPacks(
+        repoDir.path(), QString(), src, QStringLiteral("main"));
+    QCOMPARE(discovered.size(), 3);
+
+    int validCount = 0;
+    int invalidCount = 0;
+    QSet<QString> validSlugs;
+    for (const auto& d : discovered) {
+      if (d.valid) {
+        ++validCount;
+        QVERIFY(d.selected);
+        validSlugs.insert(d.slug);
+      } else {
+        ++invalidCount;
+        QVERIFY(!d.selected);
+        QVERIFY(!d.errorMessage.isEmpty());
+        QCOMPARE(d.relativePath, QStringLiteral("broken/snippets-bad.toml"));
+      }
+    }
+    QCOMPARE(validCount, 2);
+    QCOMPARE(invalidCount, 1);
+    // Duplicate filename `snippets-mpi.toml` in `cpp/` and `fortran/` must get distinct slugs.
+    QCOMPARE(validSlugs.size(), 2);
+    QVERIFY(validSlugs.contains(QStringLiteral("cpp_mpi")));
+    QVERIFY(validSlugs.contains(QStringLiteral("fortran_mpi")));
+
+    // Verify GitHub & GitLab recursive tree API JSON parsers discover all snippets-*.toml files.
+    const QByteArray ghTreeJson =
+        R"({"tree":[
+            {"path":"README.md","type":"blob"},
+            {"path":"snippets-cpp_mpi.toml","type":"blob"},
+            {"path":"asm/snippets-arm_neon.toml","type":"blob"},
+            {"path":".git/snippets-ignored.toml","type":"blob"}
+        ]})";
+    const QStringList ghPaths =
+        SnippetPackImporter::parseForgeTreeApiJson(ghTreeJson, QStringLiteral("github"));
+    QCOMPARE(ghPaths, (QStringList{QStringLiteral("asm/snippets-arm_neon.toml"),
+                                   QStringLiteral("snippets-cpp_mpi.toml")}));
+
+    const QByteArray glTreeJson =
+        R"([
+            {"path":"packs/snippets-fortran_omp.toml","type":"blob"},
+            {"path":"packs/snippets-avx2.toml","type":"blob"},
+            {"path":"packs","type":"tree"}
+        ])";
+    const QStringList glPaths = SnippetPackImporter::parseForgeTreeApiJson(
+        glTreeJson, QStringLiteral("gitlab"), QStringLiteral("packs"));
+    QCOMPARE(glPaths, (QStringList{QStringLiteral("packs/snippets-avx2.toml"),
+                                   QStringLiteral("packs/snippets-fortran_omp.toml")}));
+  }
+
+  void batchInstallSelectedPacksPreservesEditsAndMetadata() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QTemporaryDir repoDir;
+    QVERIFY(cfgDir.isValid() && wsDir.isValid() && repoDir.isValid());
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+
+    const QDir root(repoDir.path());
+    auto writePack = [&](const QString& name, const QByteArray& data) {
+      QFile f(root.filePath(name));
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+      QCOMPARE(f.write(data), data.size());
+      f.close();
+    };
+    writePack(QStringLiteral("snippets-cpp_mpi.toml"),
+              "[pack]\ntitle = \"MPI C++\"\nauthor = \"hpc\"\nversion = \"1.0.0\"\n\n"
+              "[[snippet]]\nname = \"Halo\"\nprefix = \"mpi_halo\"\nlanguage = \"cpp\"\n"
+              "body = '''MPI_Irecv($1);'''\n");
+    writePack(QStringLiteral("snippets-fortran_omp.toml"),
+              "[pack]\ntitle = \"Fortran OMP\"\nauthor = \"hpc\"\nversion = \"2.0.0\"\n\n"
+              "[[snippet]]\nname = \"OMP Do\"\nprefix = \"fomp_do\"\nlanguage = \"fortran\"\n"
+              "body = '''!$omp parallel do\n$0\n!$omp end parallel do'''\n");
+    writePack(QStringLiteral("snippets-skip_me.toml"),
+              "[pack]\ntitle = \"Skip Pack\"\nversion = \"1.0.0\"\n\n"
+              "[[snippet]]\nname = \"Skip\"\nprefix = \"skip_trig\"\nlanguage = \"cpp\"\n"
+              "body = '''// skip'''\n");
+
+    ResolvedSnippetSource src =
+        SnippetPackImporter::resolveSourceUrl(QStringLiteral("https://github.com/org/hpc-packs"));
+    auto discovered = SnippetPackImporter::scanDirectoryForDiscoveredPacks(
+        repoDir.path(), QString(), src, QStringLiteral("main"), wsDir.path());
+    QCOMPARE(discovered.size(), 3);
+
+    // Edit metadata & trigger on cpp_mpi, uncheck skip_me, keep fortran_omp selected.
+    for (auto& d : discovered) {
+      if (d.slug == QStringLiteral("cpp_mpi")) {
+        d.document.pack.title = QStringLiteral("Custom MPI C++");
+        d.document.pack.version = QStringLiteral("1.2.0");
+        d.document.snippets[0].prefix = QStringLiteral("mpi_halo_custom");
+      } else if (d.slug == QStringLiteral("skip_me")) {
+        d.selected = false;
+      }
+    }
+
+    const auto batchRes =
+        SnippetPackImporter::installSelectedPacksAtomically(discovered, true, wsDir.path());
+    QCOMPARE(batchRes.installedCount, 2);
+    QCOMPARE(batchRes.failedCount, 0);
+    QCOMPARE(batchRes.installedPaths.size(), 2);
+
+    const auto installed = SnippetRegistry::discoverInstalledPacks(wsDir.path());
+    QCOMPARE(installed.size(), 2);
+
+    bool foundEditedCpp = false;
+    bool foundFortran = false;
+    for (const auto& inst : installed) {
+      if (inst.pack.slug == QStringLiteral("cpp_mpi")) {
+        foundEditedCpp = true;
+        QCOMPARE(inst.pack.title, QStringLiteral("Custom MPI C++"));
+        QCOMPARE(inst.pack.version, QStringLiteral("1.2.0"));
+        QCOMPARE(inst.pack.sourceUrl, QStringLiteral("https://github.com/org/hpc-packs"));
+        QCOMPARE(inst.pack.relativePath, QStringLiteral("snippets-cpp_mpi.toml"));
+        QCOMPARE(inst.pack.gitRef, QStringLiteral("main"));
+        QCOMPARE(inst.pack.forgeType, QStringLiteral("github"));
+        QVERIFY(!inst.pack.installedAt.isEmpty());
+        QCOMPARE(inst.snippets.size(), 1);
+        QCOMPARE(inst.snippets[0].prefix, QStringLiteral("mpi_halo_custom"));
+      } else if (inst.pack.slug == QStringLiteral("fortran_omp")) {
+        foundFortran = true;
+        QCOMPARE(inst.pack.relativePath, QStringLiteral("snippets-fortran_omp.toml"));
+      }
+    }
+    QVERIFY(foundEditedCpp);
+    QVERIFY(foundFortran);
+
+    // Re-annotating discovered packs detects already-installed status & versions.
+    SnippetPackImporter::annotateInstalledStatus(discovered, wsDir.path());
+    for (const auto& d : discovered) {
+      if (d.slug == QStringLiteral("cpp_mpi")) {
+        QVERIFY(d.alreadyInstalled);
+        QCOMPARE(d.installedVersion, QStringLiteral("1.2.0"));
+      } else if (d.slug == QStringLiteral("skip_me")) {
+        QVERIFY(!d.alreadyInstalled);
+      }
+    }
+  }
 };
 
 QTEST_MAIN(TestSnippets)

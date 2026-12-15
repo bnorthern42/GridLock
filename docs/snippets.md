@@ -73,12 +73,30 @@ Open **Preferences -> Snippets** to manage templates across two tabs:
 
 GridLock's multi-forge pack importer fetches, validates (`tomlplusplus` schema check requiring at least one valid `[[snippet]]` with non-empty `prefix` and `body`), previews, and atomically installs `snippets-<slug>.toml` packs from:
 
-- **GitHub (`github.com`):** Repository URLs (`https://github.com/<owner>/<repo>[/tree/<branch>/<dir>]`), file blob URLs (`/blob/<branch>/.../snippets-<slug>.toml`), `github:<owner>/<repo>` shorthand, and `raw.githubusercontent.com` links.
-- **GitLab (`gitlab.com` & self-hosted GitLab):** Repository URLs (`https://gitlab.com/<group>/<repo>[/-/tree/<branch>/<dir>]`), blob URLs (`/-/blob/<branch>/.../snippets-<slug>.toml`), and `/-/raw/` links.
-- **Codeberg (`codeberg.org`):** Repository URLs (`https://codeberg.org/<owner>/<repo>[/src/branch/<branch>/<dir>]`), file URLs (`/src/branch/<branch>/.../snippets-<slug>.toml`), and `/raw/` links.
+- **GitHub (`github.com`):** Repository URLs (`https://github.com/<owner>/<repo>[/tree/<branch>/<dir>]`) scanned via the recursive Git Trees API (with automatic shallow `git clone` fallback), file blob URLs (`/blob/<branch>/.../snippets-<slug>.toml`), `github:<owner>/<repo>` shorthand, and `raw.githubusercontent.com` links.
+- **GitLab (`gitlab.com` & self-hosted GitLab):** Repository URLs (`https://gitlab.com/<group>/<repo>[/-/tree/<branch>/<dir>]`) scanned via the Repository Tree API (`/api/v4/projects/<id>/repository/tree?recursive=true`), blob URLs (`/-/blob/<branch>/.../snippets-<slug>.toml`), and `/-/raw/` links.
+- **Codeberg (`codeberg.org`):** Repository URLs (`https://codeberg.org/<owner>/<repo>[/src/branch/<branch>/<dir>]`) scanned via `/api/v1/repos/<owner>/<repo>/git/trees/<branch>?recursive=1`, file URLs (`/src/branch/<branch>/.../snippets-<slug>.toml`), and `/raw/` links.
 - **Gitea / Forgejo (Self-Hosted Instances):** Repository URLs (`https://<host>/<owner>/<repo>[/src/branch/<branch>/<dir>]`), file URLs (`/src/branch/<branch>/.../snippets-<slug>.toml`), and `/raw/` links.
-- **Custom Git Repositories (HTTPS / SSH / Local):** Any `.git`, `git@host:org/snippets.git`, `ssh://`, or `file://` URL via shallow `git clone --depth 1 --single-branch`, scanning root and `.gridlock/` for `snippets-*.toml` and `snippets.toml`.
-- **GitHub Gist (`gist.github.com`):** `https://gist.github.com/<user>/<gist_id>` or `https://gist.github.com/<gist_id>`.
+- **Custom Git Repositories (HTTPS / SSH / Local):** Any `.git`, `git@host:org/snippets.git`, `ssh://`, or `file://` URL via shallow `git clone --depth 1 --single-branch`, recursively scanning the working tree (excluding `.git/`) for all `snippets-*.toml` files (with `.gridlock/snippets.toml` / `snippets.toml` fallback).
+- **GitHub Gist (`gist.github.com`):** Single-file or multi-file Gists (`https://gist.github.com/<user>/<gist_id>` or `https://gist.github.com/<gist_id>`), surfacing every `snippets-*.toml` (or `*.toml`) file in the Gist.
 - **Pastebin (`pastebin.com`):** `https://pastebin.com/<paste_id>` and `https://pastebin.com/raw/<paste_id>` (prompting for a pack slug when omitted from `[pack]`).
 
-Before clicking **Install Pack** or **Merge Into snippets.toml**, you can double-click any cell in the **Trigger (Editable)** column of the **Fetched Pack Preview** table to customize or de-conflict triggers prior to installation. Installed packs record `sourceUrl`, `forgeType`, `gitRef`, and `installedAt` in `[pack]` metadata for one-click **Update** and **Remove**.
+### Multi-Pack Repository & Gist Layouts
+
+A single Git repository or multi-file GitHub Gist can host an entire collection of language- or domain-specific packs side-by-side:
+
+```text
+hpc-snippets/
+  snippets-cpp_mpi.toml
+  snippets-fortran_omp.toml
+  asm/
+    snippets-arm_neon.toml
+    snippets-avx2_kernels.toml
+```
+
+When you paste the repository or Gist URL into **Preferences -> Snippets -> Import Snippet Packs** and click **Fetch & Preview**:
+
+- GridLock discovers every `snippets-*.toml` pack in the tree (disambiguating duplicate filenames across subdirectories automatically and isolating any malformed TOML file without blocking valid packs).
+- Use the **Discovered Snippet Packs** master list checkboxes (or **Select All** / **Select None**) to pick which packs to install. Each row shows its slug/file, title, language(s), author/version, snippet count, and status (`New`, `Update v1.0 -> v1.2`, or `Invalid TOML`).
+- Click any pack row to inspect and edit its `[pack]` metadata (`Title`, `Slug`, `Author`, `Version`, `Description`), double-click any **Trigger (Editable)** cell to customize triggers, and inspect the syntax-highlighted template preview. Edits are preserved as you switch between packs.
+- Click **Install Selected Packs (N)** to write each checked pack atomically into `snippets.d/snippets-<slug>.toml` (recording `sourceUrl`, `relativePath`, `forgeType`, `gitRef`, and `installedAt` in `[pack]` so one-click **Update** re-fetches the matching pack cleanly), or click **Merge Selected Into snippets.toml** to append/update selected templates directly into your personal or workspace `snippets.toml`.

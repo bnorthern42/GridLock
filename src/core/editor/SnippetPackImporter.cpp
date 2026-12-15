@@ -1,6 +1,7 @@
 /**
  * @file SnippetPackImporter.cpp
- * @brief Implementation of multi-forge and custom Git snippet pack discovery, validation, and atomic install.
+ * @brief Implementation of multi-forge URL normalization, TOML validation, recursive multi-pack
+ *        directory scanning, slug disambiguation, and atomic single/batch pack installation.
  */
 
 #include "SnippetPackImporter.hpp"
@@ -12,13 +13,12 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QNetworkRequest>
+#include <QHash>
 #include <QRegularExpression>
-#include <QTimeZone>
-#include <QTimer>
+#include <QSet>
 #include <QUrl>
+
+#include <algorithm>
 
 namespace gridlock::core::editor {
 
@@ -47,10 +47,29 @@ QString utcTimestampIso() {
   return QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
 }
 
+QString normalizeRelPath(QString path) {
+  path.replace(QLatin1Char('\\'), QLatin1Char('/'));
+  while (path.startsWith(QStringLiteral("./"))) path.remove(0, 2);
+  while (path.startsWith(QLatin1Char('/'))) path.remove(0, 1);
+  while (path.endsWith(QLatin1Char('/'))) path.chop(1);
+  return path;
+}
+
+bool isSnippetPackFileName(const QString& fileName) {
+  return fileName.startsWith(QStringLiteral("snippets-"), Qt::CaseInsensitive) &&
+         fileName.endsWith(QStringLiteral(".toml"), Qt::CaseInsensitive);
+}
+
+bool isFallbackSnippetsFileName(const QString& fileName) {
+  return fileName.compare(QStringLiteral("snippets.toml"), Qt::CaseInsensitive) == 0;
+}
+
 }  // namespace
 
 SnippetPackImporter::SnippetPackImporter(QObject* parent)
     : QObject(parent), m_nam(new QNetworkAccessManager(this)) {
+  qRegisterMetaType<gridlock::core::editor::DiscoveredSnippetPack>(
+      "gridlock::core::editor::DiscoveredSnippetPack");
   qRegisterMetaType<gridlock::core::editor::SnippetImportPreviewResult>(
       "gridlock::core::editor::SnippetImportPreviewResult");
 }
@@ -253,6 +272,14 @@ ResolvedSnippetSource SnippetPackImporter::resolveSourceUrl(const QString& rawIn
     out.valid = true;
     out.strategy = SnippetFetchStrategy::GitShallowClone;
     out.fetchUrl = QStringLiteral("https://github.com/%1/%2.git").arg(owner, repo);
+    out.repoDefaultBranchApiUrl =
+        QStringLiteral("https://api.github.com/repos/%1/%2").arg(owner, repo);
+    out.repoApiTreeUrl =
+        QStringLiteral("https://api.github.com/repos/%1/%2/git/trees/{branch}?recursive=1")
+            .arg(owner, repo);
+    out.rawUrlTemplate =
+        QStringLiteral("https://raw.githubusercontent.com/%1/%2/{branch}/{path}")
+            .arg(owner, repo);
     out.suggestedSlug = SnippetRegistry::sanitizePackSlug(repo);
     return out;
   }
@@ -277,11 +304,19 @@ ResolvedSnippetSource SnippetPackImporter::resolveSourceUrl(const QString& rawIn
         return out;
       }
       if (action == QLatin1String("tree")) {
+        const QString encodedProj = QString::fromUtf8(QUrl::toPercentEncoding(repoPath));
         out.valid = true;
         out.strategy = SnippetFetchStrategy::GitShallowClone;
         out.inferredBranch = branch;
         out.subDirectory = rest;
         out.fetchUrl = QStringLiteral("%1/%2.git").arg(origin, repoPath);
+        out.repoDefaultBranchApiUrl =
+            QStringLiteral("%1/api/v4/projects/%2").arg(origin, encodedProj);
+        out.repoApiTreeUrl =
+            QStringLiteral("%1/api/v4/projects/%2/repository/tree?recursive=true&per_page=100&ref={branch}")
+                .arg(origin, encodedProj);
+        out.rawUrlTemplate =
+            QStringLiteral("%1/%2/-/raw/{branch}/{path}").arg(origin, repoPath);
         out.suggestedSlug = SnippetRegistry::sanitizePackSlug(segs[glDashIdx - 1]);
         return out;
       }
@@ -291,12 +326,18 @@ ResolvedSnippetSource SnippetPackImporter::resolveSourceUrl(const QString& rawIn
       return out;
     }
     QString repoPath = segs.join(QLatin1Char('/'));
-    if (!repoPath.endsWith(QStringLiteral(".git"), Qt::CaseInsensitive)) {
-      repoPath += QStringLiteral(".git");
-    }
+    if (repoPath.endsWith(QStringLiteral(".git"), Qt::CaseInsensitive)) repoPath.chop(4);
+    const QString encodedProj = QString::fromUtf8(QUrl::toPercentEncoding(repoPath));
     out.valid = true;
     out.strategy = SnippetFetchStrategy::GitShallowClone;
-    out.fetchUrl = QStringLiteral("%1/%2").arg(origin, repoPath);
+    out.fetchUrl = QStringLiteral("%1/%2.git").arg(origin, repoPath);
+    out.repoDefaultBranchApiUrl =
+        QStringLiteral("%1/api/v4/projects/%2").arg(origin, encodedProj);
+    out.repoApiTreeUrl =
+        QStringLiteral("%1/api/v4/projects/%2/repository/tree?recursive=true&per_page=100&ref={branch}")
+            .arg(origin, encodedProj);
+    out.rawUrlTemplate =
+        QStringLiteral("%1/%2/-/raw/{branch}/{path}").arg(origin, repoPath);
     out.suggestedSlug = slugFromUrlTail(segs.last(), QStringLiteral("gitlab_pack"));
     return out;
   }
@@ -341,6 +382,13 @@ ResolvedSnippetSource SnippetPackImporter::resolveSourceUrl(const QString& rawIn
     out.valid = true;
     out.strategy = SnippetFetchStrategy::GitShallowClone;
     out.fetchUrl = QStringLiteral("%1/%2/%3.git").arg(origin, owner, repo);
+    out.repoDefaultBranchApiUrl =
+        QStringLiteral("%1/api/v1/repos/%2/%3").arg(origin, owner, repo);
+    out.repoApiTreeUrl =
+        QStringLiteral("%1/api/v1/repos/%2/%3/git/trees/{branch}?recursive=1")
+            .arg(origin, owner, repo);
+    out.rawUrlTemplate =
+        QStringLiteral("%1/%2/%3/raw/branch/{branch}/{path}").arg(origin, owner, repo);
     out.suggestedSlug = SnippetRegistry::sanitizePackSlug(repo);
     return out;
   }
@@ -401,6 +449,194 @@ bool SnippetPackImporter::validatePackToml(const QString& tomlText,
   return true;
 }
 
+QStringList SnippetPackImporter::filterCandidatePackPaths(const QStringList& allPaths,
+                                                          const QString& subDirectory) {
+  const QString normSub = normalizeRelPath(subDirectory);
+  const QString subPrefix = normSub.isEmpty() ? QString() : normSub + QLatin1Char('/');
+
+  QStringList primary;
+  QStringList fallback;
+  QSet<QString> seen;
+
+  for (const QString& raw : allPaths) {
+    const QString rel = normalizeRelPath(raw);
+    if (rel.isEmpty() || rel.startsWith(QStringLiteral(".git/")) ||
+        rel.contains(QStringLiteral("/.git/"))) {
+      continue;
+    }
+    if (!subPrefix.isEmpty() && rel != normSub && !rel.startsWith(subPrefix)) continue;
+    if (seen.contains(rel)) continue;
+    seen.insert(rel);
+
+    const QString fileName = rel.section(QLatin1Char('/'), -1);
+    if (isSnippetPackFileName(fileName)) {
+      primary.append(rel);
+    } else if (isFallbackSnippetsFileName(fileName)) {
+      fallback.append(rel);
+    }
+  }
+
+  std::sort(primary.begin(), primary.end());
+  if (!primary.isEmpty()) return primary;
+  std::sort(fallback.begin(), fallback.end());
+  return fallback;
+}
+
+void SnippetPackImporter::disambiguatePackSlugs(QVector<DiscoveredSnippetPack>& packs) {
+  QHash<QString, int> baseCounts;
+  for (const auto& p : packs) {
+    const QString base = SnippetRegistry::sanitizePackSlug(p.slug);
+    baseCounts[base] += 1;
+  }
+
+  QSet<QString> usedSlugs;
+  for (auto& p : packs) {
+    const QString base = SnippetRegistry::sanitizePackSlug(p.slug);
+    QString candidate = base;
+    if (baseCounts.value(base, 0) > 1) {
+      const QString relDir = QFileInfo(normalizeRelPath(p.relativePath)).path();
+      if (!relDir.isEmpty() && relDir != QLatin1String(".")) {
+        const QString dirTag = SnippetRegistry::sanitizePackSlug(
+            relDir.section(QLatin1Char('/'), -1));
+        if (!dirTag.isEmpty() && !base.startsWith(dirTag + QLatin1Char('_'))) {
+          candidate = SnippetRegistry::sanitizePackSlug(
+              QStringLiteral("%1_%2").arg(dirTag, base));
+        }
+      }
+    }
+    if (usedSlugs.contains(candidate)) {
+      int suffix = 2;
+      while (usedSlugs.contains(QStringLiteral("%1_%2").arg(candidate).arg(suffix))) {
+        ++suffix;
+      }
+      candidate = QStringLiteral("%1_%2").arg(candidate).arg(suffix);
+    }
+    usedSlugs.insert(candidate);
+    p.slug = candidate;
+    if (p.valid) {
+      p.document.pack.slug = candidate;
+      for (auto& sn : p.document.snippets) sn.packSlug = candidate;
+    }
+  }
+}
+
+void SnippetPackImporter::annotateInstalledStatus(QVector<DiscoveredSnippetPack>& packs,
+                                                  const QString& workspaceRoot) {
+  const auto installed = SnippetRegistry::discoverInstalledPacks(workspaceRoot);
+  for (auto& p : packs) {
+    p.alreadyInstalled = false;
+    p.installedVersion.clear();
+    p.installedFilePath.clear();
+    for (const auto& inst : installed) {
+      const bool slugMatch =
+          !p.slug.isEmpty() &&
+          inst.pack.slug.compare(p.slug, Qt::CaseInsensitive) == 0;
+      const bool pathMatch =
+          !p.sourceRepoUrl.isEmpty() && !p.relativePath.isEmpty() &&
+          inst.pack.sourceUrl == p.sourceRepoUrl &&
+          inst.pack.relativePath == p.relativePath;
+      if (slugMatch || pathMatch) {
+        p.alreadyInstalled = true;
+        p.installedVersion = inst.pack.version;
+        p.installedFilePath = inst.pack.filePath;
+        break;
+      }
+    }
+  }
+}
+
+QVector<DiscoveredSnippetPack> SnippetPackImporter::scanDirectoryForDiscoveredPacks(
+    const QString& rootDir,
+    const QString& subDirectory,
+    const ResolvedSnippetSource& src,
+    const QString& effectiveRef,
+    const QString& workspaceRoot) {
+  QVector<DiscoveredSnippetPack> discovered;
+  const QString startDir =
+      subDirectory.trimmed().isEmpty() ? rootDir : QDir(rootDir).filePath(subDirectory.trimmed());
+  const QFileInfo startFi(startDir);
+  if (!startFi.exists()) return discovered;
+
+  const QDir baseDir(rootDir);
+  auto processFile = [&](const QFileInfo& fi) {
+    if (!fi.isFile() || fi.isSymLink()) return;
+    const QString relPath =
+        startFi.isFile() ? fi.fileName() : normalizeRelPath(baseDir.relativeFilePath(fi.absoluteFilePath()));
+
+    DiscoveredSnippetPack entry;
+    entry.relativePath = relPath;
+    entry.rawUrl = fi.absoluteFilePath();
+    entry.sourceRepoUrl = src.originalUrl;
+    entry.branch = effectiveRef;
+    entry.forgeType = src.forgeType;
+
+    const QString extracted = SnippetRegistry::extractSlugFromFileName(fi.fileName());
+    ResolvedSnippetSource fileSrc = src;
+    if (!extracted.isEmpty() && extracted != QLatin1String("snippets")) {
+      fileSrc.suggestedSlug = extracted;
+    }
+
+    QFile f(fi.absoluteFilePath());
+    if (!f.open(QIODevice::ReadOnly)) {
+      entry.slug = SnippetRegistry::sanitizePackSlug(fileSrc.suggestedSlug);
+      entry.valid = false;
+      entry.selected = false;
+      entry.errorMessage = QStringLiteral("Cannot open file: %1").arg(relPath);
+      discovered.append(std::move(entry));
+      return;
+    }
+
+    SnippetPackDocument doc;
+    QString err;
+    if (validatePackToml(QString::fromUtf8(f.readAll()), fileSrc, effectiveRef, &doc, &err)) {
+      if (isFallbackSnippetsFileName(fi.fileName()) && doc.pack.slug == QLatin1String("snippets")) {
+        doc.pack.slug = SnippetRegistry::sanitizePackSlug(src.suggestedSlug);
+      }
+      doc.pack.relativePath = relPath;
+      entry.slug = doc.pack.slug;
+      entry.document = std::move(doc);
+      entry.valid = true;
+      entry.selected = true;
+    } else {
+      entry.slug = SnippetRegistry::sanitizePackSlug(fileSrc.suggestedSlug);
+      entry.valid = false;
+      entry.selected = false;
+      entry.errorMessage = err;
+    }
+    discovered.append(std::move(entry));
+  };
+
+  if (startFi.isFile()) {
+    processFile(startFi);
+    disambiguatePackSlugs(discovered);
+    annotateInstalledStatus(discovered, workspaceRoot);
+    return discovered;
+  }
+
+  QStringList allRelPaths;
+  QHash<QString, QFileInfo> relToInfo;
+  QDirIterator it(startDir,
+                  {QStringLiteral("snippets-*.toml"), QStringLiteral("snippets.toml")},
+                  QDir::Files | QDir::NoSymLinks, QDirIterator::Subdirectories);
+  while (it.hasNext()) {
+    const QString p = it.next();
+    if (p.contains(QStringLiteral("/.git/"))) continue;
+    const QFileInfo fi(p);
+    const QString rel = normalizeRelPath(baseDir.relativeFilePath(fi.absoluteFilePath()));
+    allRelPaths.append(rel);
+    relToInfo.insert(rel, fi);
+  }
+
+  const QStringList selectedPaths = filterCandidatePackPaths(allRelPaths, subDirectory);
+  for (const QString& rel : selectedPaths) {
+    if (relToInfo.contains(rel)) processFile(relToInfo.value(rel));
+  }
+
+  disambiguatePackSlugs(discovered);
+  annotateInstalledStatus(discovered, workspaceRoot);
+  return discovered;
+}
+
 QVector<SnippetPackDocument> SnippetPackImporter::scanDirectoryForPacks(
     const QString& rootDir,
     const QString& subDirectory,
@@ -408,73 +644,12 @@ QVector<SnippetPackDocument> SnippetPackImporter::scanDirectoryForPacks(
     const QString& effectiveRef,
     QStringList* warningsOut) {
   QVector<SnippetPackDocument> packs;
-  const QString startDir =
-      subDirectory.trimmed().isEmpty() ? rootDir : QDir(rootDir).filePath(subDirectory.trimmed());
-  const QFileInfo startFi(startDir);
-  if (!startFi.exists()) return packs;
-
-  auto tryFile = [&](const QFileInfo& fi) {
-    if (!fi.isFile() || fi.isSymLink()) return;
-    QFile f(fi.absoluteFilePath());
-    if (!f.open(QIODevice::ReadOnly)) return;
-    ResolvedSnippetSource fileSrc = src;
-    const QString extracted = SnippetRegistry::extractSlugFromFileName(fi.fileName());
-    if (!extracted.isEmpty() && extracted != QLatin1String("snippets")) {
-      fileSrc.suggestedSlug = extracted;
-    }
-    SnippetPackDocument doc;
-    QString err;
-    if (validatePackToml(QString::fromUtf8(f.readAll()), fileSrc, effectiveRef, &doc, &err)) {
-      if (!fi.fileName().compare(QStringLiteral("snippets.toml"), Qt::CaseInsensitive) &&
-          doc.pack.slug == QLatin1String("snippets")) {
-        doc.pack.slug = SnippetRegistry::sanitizePackSlug(src.suggestedSlug);
-      }
-      packs.append(std::move(doc));
+  auto discovered = scanDirectoryForDiscoveredPacks(rootDir, subDirectory, src, effectiveRef);
+  for (auto& d : discovered) {
+    if (d.valid) {
+      packs.append(std::move(d.document));
     } else if (warningsOut) {
-      warningsOut->append(QStringLiteral("%1: %2").arg(fi.fileName(), err));
-    }
-  };
-
-  if (startFi.isFile()) {
-    tryFile(startFi);
-    return packs;
-  }
-
-  QStringList visited;
-  auto scanFolder = [&](const QString& dirPath) {
-    const QDir d(dirPath);
-    if (!d.exists()) return;
-    const QFileInfoList entries =
-        d.entryInfoList({QStringLiteral("snippets-*.toml"), QStringLiteral("snippets.toml")},
-                        QDir::Files | QDir::NoSymLinks, QDir::Name);
-    for (const QFileInfo& fi : entries) {
-      const QString canon = fi.canonicalFilePath().isEmpty() ? fi.absoluteFilePath()
-                                                             : fi.canonicalFilePath();
-      if (visited.contains(canon)) continue;
-      visited.append(canon);
-      tryFile(fi);
-    }
-  };
-
-  scanFolder(startDir);
-  scanFolder(QDir(startDir).filePath(QStringLiteral(".gridlock")));
-  scanFolder(QDir(startDir).filePath(QStringLiteral(".gridlock/snippets.d")));
-  scanFolder(QDir(startDir).filePath(QStringLiteral("snippets")));
-  scanFolder(QDir(startDir).filePath(QStringLiteral("snippets.d")));
-
-  if (packs.isEmpty()) {
-    QDirIterator it(startDir,
-                    {QStringLiteral("snippets-*.toml"), QStringLiteral("snippets.toml")},
-                    QDir::Files | QDir::NoSymLinks, QDirIterator::Subdirectories);
-    while (it.hasNext()) {
-      const QString p = it.next();
-      if (p.contains(QStringLiteral("/.git/"))) continue;
-      const QFileInfo fi(p);
-      const QString canon = fi.canonicalFilePath().isEmpty() ? fi.absoluteFilePath()
-                                                             : fi.canonicalFilePath();
-      if (visited.contains(canon)) continue;
-      visited.append(canon);
-      tryFile(fi);
+      warningsOut->append(QStringLiteral("%1: %2").arg(d.relativePath, d.errorMessage));
     }
   }
   return packs;
@@ -520,6 +695,44 @@ bool SnippetPackImporter::installPackAtomically(SnippetPackDocument doc,
   if (installedPathOut) *installedPathOut = destPath;
   SnippetRegistry::instance().reloadAndWatch(workspaceRootOverride);
   return true;
+}
+
+BatchInstallResult SnippetPackImporter::installSelectedPacksAtomically(
+    const QVector<DiscoveredSnippetPack>& packs,
+    bool workspaceScope,
+    const QString& workspaceRootOverride) {
+  BatchInstallResult res;
+  for (const auto& discovered : packs) {
+    if (!discovered.valid || !discovered.selected) continue;
+    SnippetPackDocument doc = discovered.document;
+    const QString finalSlug = SnippetRegistry::sanitizePackSlug(
+        discovered.slug.trimmed().isEmpty() ? doc.pack.slug : discovered.slug);
+    doc.pack.slug = finalSlug;
+    if (!discovered.sourceRepoUrl.trimmed().isEmpty()) {
+      doc.pack.sourceUrl = discovered.sourceRepoUrl.trimmed();
+    }
+    if (!discovered.relativePath.trimmed().isEmpty()) {
+      doc.pack.relativePath = discovered.relativePath.trimmed();
+    }
+    if (!discovered.branch.trimmed().isEmpty()) {
+      doc.pack.gitRef = discovered.branch.trimmed();
+    }
+    if (!discovered.forgeType.trimmed().isEmpty()) {
+      doc.pack.forgeType = discovered.forgeType.trimmed();
+    }
+
+    QString installedPath;
+    QString err;
+    if (installPackAtomically(std::move(doc), workspaceScope, finalSlug, workspaceRootOverride,
+                              &installedPath, &err)) {
+      ++res.installedCount;
+      res.installedPaths.append(installedPath);
+    } else {
+      ++res.failedCount;
+      res.errors.append(QStringLiteral("%1: %2").arg(finalSlug, err));
+    }
+  }
+  return res;
 }
 
 bool SnippetPackImporter::mergePackIntoSnippetsToml(const SnippetPackDocument& doc,
@@ -589,242 +802,6 @@ bool SnippetPackImporter::removeInstalledPack(const QString& packFilePath, QStri
   }
   SnippetRegistry::instance().reloadAndWatch();
   return true;
-}
-
-void SnippetPackImporter::cancel() {
-  m_running = false;
-  if (m_activeReply) {
-    m_activeReply->disconnect(this);
-    m_activeReply->abort();
-    m_activeReply->deleteLater();
-    m_activeReply.clear();
-  }
-  if (m_gitProcess) {
-    m_gitProcess->disconnect(this);
-    if (m_gitProcess->state() != QProcess::NotRunning) {
-      m_gitProcess->terminate();
-      if (!m_gitProcess->waitForFinished(400)) m_gitProcess->kill();
-    }
-    m_gitProcess->deleteLater();
-    m_gitProcess = nullptr;
-  }
-  m_tempDir.reset();
-}
-
-bool SnippetPackImporter::startFetchPreview(const QString& rawUrl, const QString& gitRef) {
-  if (m_running) cancel();
-
-  const ResolvedSnippetSource src = resolveSourceUrl(rawUrl, gitRef);
-  if (!src.valid) {
-    SnippetImportPreviewResult res;
-    res.source = src;
-    res.error = src.error;
-    emit previewReady(res);
-    return false;
-  }
-
-  const QString effectiveRef =
-      gitRef.trimmed().isEmpty() ? src.inferredBranch : gitRef.trimmed();
-  m_running = true;
-
-  switch (src.strategy) {
-    case SnippetFetchStrategy::LocalFilesystem: {
-      emit statusMessage(tr("Scanning local path %1...").arg(src.fetchUrl));
-      QStringList warns;
-      SnippetImportPreviewResult res;
-      res.source = src;
-      res.effectiveRef = effectiveRef;
-      res.packs = scanDirectoryForPacks(src.fetchUrl, src.subDirectory, src, effectiveRef, &warns);
-      res.success = !res.packs.isEmpty();
-      if (!res.success) {
-        res.error = warns.isEmpty()
-                        ? tr("No valid snippets-*.toml or snippets.toml files found at %1.")
-                              .arg(src.fetchUrl)
-                        : warns.join(QStringLiteral("; "));
-      }
-      QTimer::singleShot(0, this, [this, r = std::move(res)]() mutable {
-        finishWithResult(std::move(r));
-      });
-      return true;
-    }
-    case SnippetFetchStrategy::DirectRawHttp:
-      startHttpFetch(src, effectiveRef);
-      return true;
-    case SnippetFetchStrategy::GitHubGistApi:
-      startGistFetch(src, effectiveRef);
-      return true;
-    case SnippetFetchStrategy::GitShallowClone:
-      startGitShallowClone(src, src.fetchUrl, effectiveRef);
-      return true;
-  }
-  return false;
-}
-
-void SnippetPackImporter::startHttpFetch(const ResolvedSnippetSource& src, const QString& ref) {
-  emit statusMessage(tr("Downloading %1...").arg(src.fetchUrl));
-  QNetworkRequest req{QUrl(src.fetchUrl)};
-  req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("GridLock-SnippetImporter/0.17"));
-  req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                   QNetworkRequest::NoLessSafeRedirectPolicy);
-  req.setTransferTimeout(15000);
-
-  QNetworkReply* reply = m_nam->get(req);
-  m_activeReply = reply;
-  connect(reply, &QNetworkReply::finished, this, [this, reply, src, ref]() {
-    reply->deleteLater();
-    if (m_activeReply == reply) m_activeReply.clear();
-
-    SnippetImportPreviewResult res;
-    res.source = src;
-    res.effectiveRef = ref;
-    if (reply->error() != QNetworkReply::NoError) {
-      res.error = tr("HTTP fetch failed: %1").arg(reply->errorString());
-      finishWithResult(std::move(res));
-      return;
-    }
-    const QString payload = QString::fromUtf8(reply->readAll());
-    SnippetPackDocument doc;
-    QString valErr;
-    if (!validatePackToml(payload, src, ref, &doc, &valErr)) {
-      res.error = valErr;
-      finishWithResult(std::move(res));
-      return;
-    }
-    res.packs.append(std::move(doc));
-    res.success = true;
-    finishWithResult(std::move(res));
-  });
-}
-
-void SnippetPackImporter::startGistFetch(const ResolvedSnippetSource& src, const QString& ref) {
-  emit statusMessage(tr("Querying GitHub Gist %1...").arg(src.fetchUrl));
-  QNetworkRequest req{QUrl(src.fetchUrl)};
-  req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("GridLock-SnippetImporter/0.17"));
-  req.setRawHeader("Accept", "application/vnd.github+json");
-  req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                   QNetworkRequest::NoLessSafeRedirectPolicy);
-  req.setTransferTimeout(15000);
-
-  QNetworkReply* reply = m_nam->get(req);
-  m_activeReply = reply;
-  connect(reply, &QNetworkReply::finished, this, [this, reply, src, ref]() {
-    reply->deleteLater();
-    if (m_activeReply == reply) m_activeReply.clear();
-
-    if (reply->error() != QNetworkReply::NoError) {
-      if (!src.fallbackGitUrl.isEmpty()) {
-        startGitShallowClone(src, src.fallbackGitUrl, ref);
-        return;
-      }
-      SnippetImportPreviewResult res;
-      res.source = src;
-      res.error = tr("GitHub Gist request failed: %1").arg(reply->errorString());
-      finishWithResult(std::move(res));
-      return;
-    }
-
-    const QJsonDocument json = QJsonDocument::fromJson(reply->readAll());
-    const QJsonObject filesObj = json.object().value(QStringLiteral("files")).toObject();
-    SnippetImportPreviewResult res;
-    res.source = src;
-    res.effectiveRef = ref;
-    QStringList errs;
-
-    for (auto it = filesObj.constBegin(); it != filesObj.constEnd(); ++it) {
-      const QString fileName = it.key();
-      const QJsonObject fObj = it.value().toObject();
-      const QString content = fObj.value(QStringLiteral("content")).toString();
-      if (content.trimmed().isEmpty()) continue;
-      if (filesObj.size() > 1 && !fileName.endsWith(QStringLiteral(".toml"), Qt::CaseInsensitive)) {
-        continue;
-      }
-      ResolvedSnippetSource fileSrc = src;
-      const QString fileSlug = SnippetRegistry::extractSlugFromFileName(fileName);
-      if (!fileSlug.isEmpty() && fileSlug != QLatin1String("snippets")) {
-        fileSrc.suggestedSlug = fileSlug;
-      }
-      SnippetPackDocument doc;
-      QString err;
-      if (validatePackToml(content, fileSrc, ref, &doc, &err)) {
-        res.packs.append(std::move(doc));
-      } else {
-        errs.append(QStringLiteral("%1: %2").arg(fileName, err));
-      }
-    }
-
-    res.success = !res.packs.isEmpty();
-    if (!res.success) {
-      res.error = errs.isEmpty() ? tr("No valid TOML snippet files found in Gist.")
-                                 : errs.join(QStringLiteral("; "));
-    }
-    finishWithResult(std::move(res));
-  });
-}
-
-void SnippetPackImporter::startGitShallowClone(const ResolvedSnippetSource& src,
-                                               const QString& cloneUrl,
-                                               const QString& ref) {
-  m_tempDir = std::make_unique<QTemporaryDir>();
-  if (!m_tempDir->isValid()) {
-    SnippetImportPreviewResult res;
-    res.source = src;
-    res.error = tr("Could not create temporary staging directory for git clone.");
-    finishWithResult(std::move(res));
-    return;
-  }
-
-  const QString destDir = QDir(m_tempDir->path()).filePath(QStringLiteral("repo"));
-  QStringList args{QStringLiteral("clone"), QStringLiteral("--depth"), QStringLiteral("1"),
-                   QStringLiteral("--single-branch")};
-  if (!ref.isEmpty()) {
-    args << QStringLiteral("--branch") << ref;
-  }
-  args << QStringLiteral("--") << cloneUrl << destDir;
-
-  emit statusMessage(tr("Cloning %1...").arg(cloneUrl));
-  m_gitProcess = new QProcess(this);
-  QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-  env.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
-  m_gitProcess->setProcessEnvironment(env);
-
-  connect(m_gitProcess, &QProcess::finished, this,
-          [this, src, ref, destDir](int exitCode, QProcess::ExitStatus status) {
-            const QString errOut =
-                m_gitProcess ? QString::fromUtf8(m_gitProcess->readAllStandardError()).trimmed()
-                             : QString();
-            if (m_gitProcess) {
-              m_gitProcess->deleteLater();
-              m_gitProcess = nullptr;
-            }
-
-            SnippetImportPreviewResult res;
-            res.source = src;
-            res.effectiveRef = ref;
-            if (status != QProcess::NormalExit || exitCode != 0) {
-              res.error = tr("git clone failed: %1")
-                              .arg(errOut.isEmpty() ? QString::number(exitCode) : errOut);
-              finishWithResult(std::move(res));
-              return;
-            }
-
-            QStringList warns;
-            res.packs = scanDirectoryForPacks(destDir, src.subDirectory, src, ref, &warns);
-            res.success = !res.packs.isEmpty();
-            if (!res.success) {
-              res.error = warns.isEmpty()
-                              ? tr("Repository cloned, but no valid snippets-*.toml or snippets.toml files were found.")
-                              : warns.join(QStringLiteral("; "));
-            }
-            finishWithResult(std::move(res));
-          });
-
-  m_gitProcess->start(QStringLiteral("git"), args);
-}
-
-void SnippetPackImporter::finishWithResult(SnippetImportPreviewResult result) {
-  m_running = false;
-  m_tempDir.reset();
-  emit previewReady(result);
 }
 
 }  // namespace gridlock::core::editor

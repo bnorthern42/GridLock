@@ -260,6 +260,7 @@ core_src_files = [
   'src/core/Version.cpp',
   'src/core/editor/SnippetRegistry.cpp',
   'src/core/editor/SnippetPackImporter.cpp',
+  'src/core/editor/SnippetPackTreeFetcher.cpp',
   'src/core/input/KeyChordTrie.cpp',
   'src/core/git/GitGutterWorker.cpp',
   'src/core/managers/ConfigManager.cpp',

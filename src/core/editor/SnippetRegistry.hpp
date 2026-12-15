@@ -32,6 +32,7 @@ struct SnippetPackMeta {
   QString author;
   QString version = QStringLiteral("1.0.0");
   QString sourceUrl;
+  QString relativePath;
   QString forgeType;
   QString gitRef;
   QString installedAt;

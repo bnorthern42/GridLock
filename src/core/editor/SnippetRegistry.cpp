@@ -233,15 +233,21 @@ std::optional<SnippetPackDocument> SnippetRegistry::parseTomlString(
 
   if (const auto* packTbl = root["pack"].as_table()) {
     doc.hasPackHeader = true;
-    doc.pack.slug = sanitizePackSlug(tomlStr(*packTbl, "slug", fallbackSlug));
+    const QString rawSlug = tomlStr(*packTbl, "slug", fallbackSlug).trimmed();
+    doc.pack.slug = rawSlug.isEmpty() ? QString() : sanitizePackSlug(rawSlug);
     doc.pack.title = tomlStr(*packTbl, "title");
     doc.pack.description = tomlStr(*packTbl, "description");
     doc.pack.language = normalizeLangKey(tomlStr(*packTbl, "language"));
     doc.pack.author = tomlStr(*packTbl, "author");
     doc.pack.version = tomlStr(*packTbl, "version", QStringLiteral("1.0.0"));
-    doc.pack.sourceUrl = tomlStr(*packTbl, "sourceUrl", tomlStr(*packTbl, "source_url"));
+    doc.pack.sourceUrl = tomlStr(
+        *packTbl, "sourceUrl",
+        tomlStr(*packTbl, "source_url",
+                tomlStr(*packTbl, "sourceRepoUrl", tomlStr(*packTbl, "source_repo_url"))));
+    doc.pack.relativePath = tomlStr(*packTbl, "relativePath", tomlStr(*packTbl, "relative_path"));
     doc.pack.forgeType = tomlStr(*packTbl, "forgeType", tomlStr(*packTbl, "forge_type"));
-    doc.pack.gitRef = tomlStr(*packTbl, "gitRef", tomlStr(*packTbl, "git_ref"));
+    doc.pack.gitRef =
+        tomlStr(*packTbl, "gitRef", tomlStr(*packTbl, "git_ref", tomlStr(*packTbl, "branch")));
     doc.pack.installedAt = tomlStr(*packTbl, "installedAt", tomlStr(*packTbl, "installed_at"));
   } else if (!fallbackSlug.isEmpty()) {
     doc.pack.slug = fallbackSlug;
@@ -327,6 +333,9 @@ QString SnippetRegistry::serializeTomlString(const SnippetPackDocument& doc) {
     }
     if (!doc.pack.sourceUrl.isEmpty()) {
       ts << "sourceUrl = " << escapeTomlBasicLine(doc.pack.sourceUrl) << "\n";
+    }
+    if (!doc.pack.relativePath.isEmpty()) {
+      ts << "relativePath = " << escapeTomlBasicLine(doc.pack.relativePath) << "\n";
     }
     if (!doc.pack.forgeType.isEmpty()) {
       ts << "forgeType = " << escapeTomlBasicLine(doc.pack.forgeType) << "\n";
