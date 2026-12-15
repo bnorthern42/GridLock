@@ -216,8 +216,17 @@ void TestLspInlayHints::testMultiPillScreenToBufferHitTestingAndNonDestructiveBu
   QCOMPARE(engine.revision(), initialRev);
 
   // Offscreen render pass exercising segmented QTextLayout clipping + rounded pill drawing.
-  QPixmap rendered = viewport.viewport()->grab();
+  const QPixmap rendered = viewport.viewport()->grab();
   QVERIFY(!rendered.isNull());
+  const QImage img = rendered.toImage();
+  const int yMidCheck = viewport.byte_to_cursor_rect(24).center().y();
+  // Verify the text region *before* the first pill and the pill interior do not bleed into each other.
+  // Specifically, pixels past `line_visual_width(0) + left_padding_px + 8` must remain pure background.
+  const int pastEndX =
+      static_cast<int>(std::ceil(viewport.left_padding_px() + viewport.line_visual_width(0))) + 10;
+  if (pastEndX < img.width() && yMidCheck >= 0 && yMidCheck < img.height()) {
+    QCOMPARE(img.pixelColor(pastEndX, yMidCheck), viewport.palette_colors().current_line_bg);
+  }
 
   // Verify cumulative rightward shift across all 4 pills on line 0.
   const qreal shiftAt10 = viewport.byte_to_visual_x(0, 10) - rawXAt10;

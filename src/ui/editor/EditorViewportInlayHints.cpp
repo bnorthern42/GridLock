@@ -256,8 +256,11 @@ qreal EditorViewport::paint_line_with_inlay_hints(QPainter& painter,
     if (p.raw_anchor_x > prev_raw_x + 0.05) {
       const QRectF seg_clip(base_x_vp + cum_shift + prev_raw_x, y_top_vp,
                             p.raw_anchor_x - prev_raw_x, line_h + 2.0);
+      painter.save();
+      painter.setClipRect(seg_clip, Qt::IntersectClip);
       painter.setPen(m_palette.foreground);
       layout.draw(&painter, QPointF(base_x_vp + cum_shift, y_top_vp), {}, seg_clip);
+      painter.restore();
     }
 
     // Draw muted rounded virtual pill badge.
@@ -280,8 +283,11 @@ qreal EditorViewport::paint_line_with_inlay_hints(QPainter& painter,
   if (natural_w > prev_raw_x + 0.05) {
     const QRectF tail_clip(base_x_vp + cum_shift + prev_raw_x, y_top_vp,
                            (natural_w - prev_raw_x) + 16.0, line_h + 2.0);
+    painter.save();
+    painter.setClipRect(tail_clip, Qt::IntersectClip);
     painter.setPen(m_palette.foreground);
     layout.draw(&painter, QPointF(base_x_vp + cum_shift, y_top_vp), {}, tail_clip);
+    painter.restore();
   }
 
   return natural_w + cum_shift;
