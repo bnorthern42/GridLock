@@ -111,33 +111,48 @@ void PreferencesDialog::applyDialogThemeChrome() {
         m_stack->setAttribute(Qt::WA_StyledBackground, true);
         m_stack->setPalette(dlgPal);
         m_stack->setAutoFillBackground(true);
-        for (int i = 0; i < m_stack->count(); ++i) {
-            if (QWidget* page = m_stack->widget(i)) {
-                page->setAttribute(Qt::WA_StyledBackground, true);
-                page->setPalette(dlgPal);
-                page->setAutoFillBackground(true);
-                if (auto* sa = qobject_cast<QScrollArea*>(page)) {
-                    if (sa->viewport()) {
-                        sa->viewport()->setPalette(dlgPal);
-                        sa->viewport()->setAutoFillBackground(true);
-                    }
-                    if (sa->widget()) {
-                        sa->widget()->setAttribute(Qt::WA_StyledBackground, true);
-                        sa->widget()->setPalette(dlgPal);
-                        sa->widget()->setAutoFillBackground(true);
-                    }
+        auto syncPagePalette = [dlgPal](QWidget* page) {
+            if (!page) return;
+            page->setAttribute(Qt::WA_StyledBackground, true);
+            page->setPalette(dlgPal);
+            page->setAutoFillBackground(true);
+            if (auto* sa = qobject_cast<QScrollArea*>(page)) {
+                if (sa->viewport()) {
+                    sa->viewport()->setPalette(dlgPal);
+                    sa->viewport()->setAutoFillBackground(true);
+                }
+                if (sa->widget()) {
+                    sa->widget()->setAttribute(Qt::WA_StyledBackground, true);
+                    sa->widget()->setPalette(dlgPal);
+                    sa->widget()->setAutoFillBackground(true);
                 }
             }
-        }
-        for (QTableWidget* tbl : m_stack->findChildren<QTableWidget*>()) {
-            tbl->setPalette(dlgPal);
-            if (QHeaderView* vh = tbl->verticalHeader()) {
-                vh->setStyleSheet(QStringLiteral("QHeaderView { min-height: 0px; max-height: 16777215px; height: auto; }"));
-                vh->setMaximumHeight(QWIDGETSIZE_MAX);
+            for (QTableWidget* tbl : page->findChildren<QTableWidget*>()) {
+                tbl->setPalette(dlgPal);
+                if (QHeaderView* vh = tbl->verticalHeader()) {
+                    vh->setStyleSheet(QStringLiteral("QHeaderView { min-height: 0px; max-height: 16777215px; height: auto; }"));
+                    vh->setMaximumHeight(QWIDGETSIZE_MAX);
+                }
+                if (tbl->viewport()) {
+                    tbl->viewport()->setPalette(dlgPal);
+                    tbl->viewport()->update();
+                }
             }
-            if (tbl->viewport()) {
-                tbl->viewport()->setPalette(dlgPal);
-                tbl->viewport()->update();
+        };
+        QWidget* activePage = m_stack->currentWidget();
+        for (int i = 0; i < m_stack->count(); ++i) {
+            QWidget* page = m_stack->widget(i);
+            if (!page) continue;
+            const QPointer<QWidget> guardedPage(page);
+            auto pageSyncFn = [guardedPage, syncPagePalette]() {
+                if (guardedPage) syncPagePalette(guardedPage.data());
+            };
+            if (page == activePage && page->isVisible()) {
+                pageSyncFn();
+                gridlock::core::managers::ThemeManager::markThemeSynced(page);
+                gridlock::core::managers::ThemeManager::installLazyThemeSync(page, pageSyncFn);
+            } else {
+                gridlock::core::managers::ThemeManager::syncOrDeferTheme(page, pageSyncFn);
             }
         }
     }

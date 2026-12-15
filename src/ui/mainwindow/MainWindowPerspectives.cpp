@@ -25,7 +25,9 @@
 #include <QListWidget>
 #include <QPainter>
 #include <QPixmap>
+#include <QPointer>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QSplitter>
 #include <QTabBar>
@@ -601,6 +603,11 @@ void MainWindow::propagateThemeToAllWidgets() {
       (m_constructedThemeSignature == themeSig);
   m_appliedThemeSignature = themeSig;
   setProperty("gl_applied_theme_sig", themeSig);
+  setProperty("gridlock_applied_theme_gen", static_cast<qulonglong>(tm.themeGeneration()));
+
+  const bool prevUpdatesEnabled = updatesEnabled();
+  setUpdatesEnabled(false);
+  auto restoreUpdates = qScopeGuard([this, prevUpdatesEnabled]() { setUpdatesEnabled(prevUpdatesEnabled); });
 
   const auto pal = tm.paletteForTheme(tm.activeThemeId());
   const bool isDark = pal.isDark;
@@ -846,33 +853,50 @@ void MainWindow::propagateThemeToAllWidgets() {
   if (m_watchCommCombo) m_watchCommCombo->setMinimumHeight(bottomCtrlMinH);
   if (m_serverRackCommCombo) m_serverRackCommCombo->setMinimumHeight(bottomCtrlMinH);
   if (!skipConstructedChildReload) {
-    if (m_variablesDockWidget) m_variablesDockWidget->reloadStyle();
-    if (m_callStackDockWidget) m_callStackDockWidget->reloadStyle();
-    if (m_breakpointsDockWidget) m_breakpointsDockWidget->reloadStyle();
-    if (m_buildDiagnosticsDock) m_buildDiagnosticsDock->reloadStyle();
-    if (m_findInFilesDock) m_findInFilesDock->reloadStyle();
-    if (m_memView) m_memView->reloadStyle();
-    if (m_differentialGrid) m_differentialGrid->reloadStyle();
-    if (m_serverRackView) m_serverRackView->reloadStyle();
-    if (m_serverRackCartGrid) m_serverRackCartGrid->reloadStyle();
-    if (m_rackCollectiveWidget) m_rackCollectiveWidget->reloadStyle();
-    if (m_disassemblyView) m_disassemblyView->reloadStyle();
-    if (m_editorTabManager) m_editorTabManager->rehighlightAllTabs();
-    else if (sourceCodeView()) sourceCodeView()->reloadStyle();
-    if (m_projectExplorerWidget) m_projectExplorerWidget->reloadStyle();
-    if (m_symbolsDockWidget) m_symbolsDockWidget->reloadStyle();
-    if (m_gdbConsoleWidget) m_gdbConsoleWidget->reloadStyle();
-    if (m_expressionEvaluatorWidget) m_expressionEvaluatorWidget->reloadStyle();
-    if (m_mpiDiagnosticsWidget) m_mpiDiagnosticsWidget->reloadStyle();
-    if (m_openMpInspectorWidget) m_openMpInspectorWidget->reloadStyle();
-    if (m_referenceManualWidget) m_referenceManualWidget->reloadStyle();
-    if (m_terminalDock) m_terminalDock->reloadStyle();
+    auto deferOrReload = [](auto* widget) {
+      if (!widget) return;
+      const QPointer<QWidget> guarded(widget);
+      gridlock::core::ThemeManager::syncOrDeferTheme(widget, [guarded]() {
+        if (guarded) {
+          QMetaObject::invokeMethod(guarded.data(), "reloadStyle", Qt::DirectConnection);
+        }
+      });
+    };
+    deferOrReload(m_variablesDockWidget);
+    deferOrReload(m_callStackDockWidget);
+    deferOrReload(m_breakpointsDockWidget);
+    deferOrReload(m_buildDiagnosticsDock);
+    deferOrReload(m_findInFilesDock);
+    deferOrReload(m_memView);
+    deferOrReload(m_differentialGrid);
+    deferOrReload(m_serverRackView);
+    deferOrReload(m_serverRackCartGrid);
+    deferOrReload(m_rackCollectiveWidget);
+    deferOrReload(m_disassemblyView);
+    if (m_editorTabManager) {
+      m_editorTabManager->rehighlightAllTabs();
+    } else if (SourceCodeView* sv = sourceCodeView()) {
+      deferOrReload(sv);
+    }
+    deferOrReload(m_projectExplorerWidget);
+    deferOrReload(m_symbolsDockWidget);
+    deferOrReload(m_gdbConsoleWidget);
+    deferOrReload(m_expressionEvaluatorWidget);
+    deferOrReload(m_mpiDiagnosticsWidget);
+    deferOrReload(m_openMpInspectorWidget);
+    deferOrReload(m_referenceManualWidget);
+    deferOrReload(m_terminalDock);
     if (m_spackManager) {
-      m_spackManager->setStyleSheet(QStringLiteral(
-          "#HpcConsoleDock { background-color: %1; font-family: %5; } #HpcConsoleDock QLabel { color: %2; font-family: %5; font-size: %7pt; font-weight: 700; padding: 0px 4px; }"
-          "#HpcConsoleDock QTableWidget { background-color: %3; alternate-background-color: %1; color: %2; border: none; border-top: 1px solid %4; border-bottom: 1px solid %4; font-family: %5; font-size: %7pt; padding: 2px 4px; }"
-          "#HpcConsoleDock QTextBrowser, #HpcConsoleDock QPlainTextEdit { background-color: %3; alternate-background-color: %1; color: %2; border: none; border-top: 1px solid %4; border-bottom: 1px solid %4; font-family: %6; font-size: %8pt; padding: 2px 4px; }")
-                                        .arg(pal.headerHex, pal.textHex, pal.canvasHex, pal.borderHex, uiStack, codeStack, uiPtStr, codePtStr));
+      const QPointer<QWidget> spackGuarded(m_spackManager);
+      gridlock::core::ThemeManager::syncOrDeferTheme(
+          m_spackManager, [spackGuarded, pal, uiStack, codeStack, uiPtStr, codePtStr]() {
+            if (!spackGuarded) return;
+            spackGuarded->setStyleSheet(QStringLiteral(
+                "#HpcConsoleDock { background-color: %1; font-family: %5; } #HpcConsoleDock QLabel { color: %2; font-family: %5; font-size: %7pt; font-weight: 700; padding: 0px 4px; }"
+                "#HpcConsoleDock QTableWidget { background-color: %3; alternate-background-color: %1; color: %2; border: none; border-top: 1px solid %4; border-bottom: 1px solid %4; font-family: %5; font-size: %7pt; padding: 2px 4px; }"
+                "#HpcConsoleDock QTextBrowser, #HpcConsoleDock QPlainTextEdit { background-color: %3; alternate-background-color: %1; color: %2; border: none; border-top: 1px solid %4; border-bottom: 1px solid %4; font-family: %6; font-size: %8pt; padding: 2px 4px; }")
+                                            .arg(pal.headerHex, pal.textHex, pal.canvasHex, pal.borderHex, uiStack, codeStack, uiPtStr, codePtStr));
+          });
     }
   }
   if (m_statusGitBranchLabel) {

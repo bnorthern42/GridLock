@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -29,6 +31,8 @@
 #include <QStringView>
 
 #include "ConfigManager.hpp"
+
+class QWidget;
 
 namespace acss {
 class QtAdvancedStylesheet;
@@ -444,6 +448,21 @@ public:
     /// @brief Switches between dark (`true`) and light (`false`) workstation polarity.
     void setDarkMode(bool dark);
 
+    /// @brief Monotonic generation counter incremented whenever `setTheme()` commits a theme, swatch, or font change.
+    [[nodiscard]] uint64_t themeGeneration() const noexcept { return m_themeGeneration; }
+
+    /// @brief Returns true if `widget` has not yet synced to the current `themeGeneration()`.
+    [[nodiscard]] static bool needsThemeSync(const QWidget* widget);
+
+    /// @brief Records `themeGeneration()` on `widget` (`gridlock_applied_theme_gen` property).
+    static void markThemeSynced(QWidget* widget);
+
+    /// @brief Installs a lightweight `LazyThemeSyncFilter` on `widget` (`QEvent::Show`) invoking `syncFn` when dirty.
+    static void installLazyThemeSync(QWidget* widget, std::function<void()> syncFn);
+
+    /// @brief Syncs `widget` immediately if `widget->isVisible()`, or defers via `installLazyThemeSync` until shown.
+    static void syncOrDeferTheme(QWidget* widget, std::function<void()> syncFn);
+
 signals:
     /// @brief Emitted on the GUI thread whenever the active theme or polarity updates.
     void themeModeChanged(bool isDark);
@@ -524,6 +543,7 @@ private:
     QString m_currentStyleSheet;
     QHash<QString, QString> m_compiledQssCache;
     QHash<QString, QString> m_acssCache;
+    uint64_t m_themeGeneration = 1;
     bool m_lastThemeLoadedFromCache = false;
     bool m_lastThemeLoadedFromDiskCache = false;
 };

@@ -97,7 +97,8 @@ ExecutionControlDock::ExecutionControlDock(
   setTimepointTracker(&core::execution::TimepointTracker::instance());
   connect(&core::managers::ThemeManager::instance(),
           &core::managers::ThemeManager::themeModeChanged, this, [this](bool) {
-            if (m_uiBuilt) reloadStyle();
+            if (!m_uiBuilt) return;
+            core::managers::ThemeManager::syncOrDeferTheme(this, [this]() { reloadStyle(); });
           });
 }
 

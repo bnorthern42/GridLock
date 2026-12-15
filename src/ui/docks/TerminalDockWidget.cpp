@@ -159,7 +159,10 @@ TerminalDockWidget::TerminalDockWidget(QWidget* parent, bool containerMode) : QW
     m_explicitColorScheme = ts.colorSchemeOverride.trimmed();
     connect(&gridlock::core::managers::ThemeManager::instance(),
             &gridlock::core::managers::ThemeManager::themeChanged,
-            this, [this](const QString&) { reloadStyle(); });
+            this, [this](const QString&) {
+                gridlock::core::managers::ThemeManager::syncOrDeferTheme(
+                    this, [this]() { reloadStyle(); });
+            });
 }
 
 TerminalDockWidget::TerminalDockWidget(const QString& title, QWidget* parent) : QWidget(parent) {
@@ -173,7 +176,10 @@ TerminalDockWidget::TerminalDockWidget(const QString& title, QWidget* parent) : 
     m_explicitColorScheme = ts.colorSchemeOverride.trimmed();
     connect(&gridlock::core::managers::ThemeManager::instance(),
             &gridlock::core::managers::ThemeManager::themeChanged,
-            this, [this](const QString&) { reloadStyle(); });
+            this, [this](const QString&) {
+                gridlock::core::managers::ThemeManager::syncOrDeferTheme(
+                    this, [this]() { reloadStyle(); });
+            });
 
 #if defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6
     m_termWidget = new QTermWidget(0, this);

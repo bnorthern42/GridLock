@@ -595,7 +595,10 @@ DisassemblyView::DisassemblyView(QWidget* parent) : QWidget(parent) {
   installEventFilter(this);
   reloadStyle();
   connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeModeChanged,
-          this, [this](bool) { reloadStyle(); });
+          this, [this](bool) {
+            gridlock::core::ThemeManager::syncOrDeferTheme(
+                this, [this]() { reloadStyle(); });
+          });
   clear();
 }
 

@@ -14,6 +14,8 @@
 
 #include <QApplication>
 #include <QDir>
+#include <QDockWidget>
+#include <QEvent>
 #include <QFile>
 #include <QFileInfo>
 #include <QFont>
@@ -22,10 +24,12 @@
 #include <QMainWindow>
 #include <QPainter>
 #include <QPixmap>
+#include <QPointer>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
 #include <QSettings>
+#include <QTabWidget>
 #include <QTimer>
 #include <QWidget>
 
@@ -545,6 +549,9 @@ void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, Th
                                        (qApp->styleSheet() != m_currentStyleSheet);
         const bool fontNeedsSync = !sameUiFont(qApp->font(), activeUiFont);
         shouldEmitThemeChanged = themeOrQssChanged || fontNeedsSync;
+        if (shouldEmitThemeChanged) {
+            ++m_themeGeneration;
+        }
         qApp->setProperty("gridlock_active_theme", m_activeThemeId);
         qApp->setProperty("gridlock_dark_mode", m_darkMode);
         qApp->setProperty("gridlock_swatch_colors", activeSwatches);
@@ -566,7 +573,12 @@ void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, Th
                 // Skip MainWindow and its child docks/views here: MainWindow::propagateThemeToAllWidgets()
                 // runs once via themeModeChanged below and refreshes its entire dock/view hierarchy cleanly.
                 if (qobject_cast<QMainWindow*>(w) || qobject_cast<QMainWindow*>(w->window())) continue;
-                QMetaObject::invokeMethod(w, "reloadStyle", Qt::DirectConnection);
+                const QPointer<QWidget> guarded(w);
+                syncOrDeferTheme(w, [guarded]() {
+                    if (guarded) {
+                        QMetaObject::invokeMethod(guarded.data(), "reloadStyle", Qt::DirectConnection);
+                    }
+                });
             }
             static uint64_t s_fontApplySeq = 0;
             const uint64_t seq = ++s_fontApplySeq;
@@ -578,6 +590,7 @@ void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, Th
             });
         }
     } else {
+        ++m_themeGeneration;
         detail::applyApplicationPalette(activePal);
     }
     if (persistence == ThemePersistence::Persist) savePersistedTheme();
@@ -704,6 +717,86 @@ void ThemeManager::applyThemeAndFonts() {
             QGuiApplication::setFont(f);
             qApp->setFont(f);
         }
+    }
+}
+
+namespace {
+
+class LazyThemeSyncFilter final : public QObject {
+public:
+    LazyThemeSyncFilter(QWidget* target, std::function<void()> syncFn)
+        : QObject(target), m_target(target), m_syncFn(std::move(syncFn)) {
+        if (target) {
+            target->installEventFilter(this);
+            if (auto* dock = qobject_cast<QDockWidget*>(target)) {
+                connect(dock, &QDockWidget::visibilityChanged, this, [this](bool visible) {
+                    if (visible) syncIfNeeded();
+                });
+            }
+            if (auto* tabs = qobject_cast<QTabWidget*>(target)) {
+                connect(tabs, &QTabWidget::currentChanged, this, [this](int) {
+                    syncIfNeeded();
+                });
+            }
+        }
+    }
+
+    void setSyncFn(std::function<void()> syncFn) { m_syncFn = std::move(syncFn); }
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (watched == m_target && event && event->type() == QEvent::Show) {
+            syncIfNeeded();
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    void syncIfNeeded() {
+        if (!m_target || !m_syncFn || !m_target->isVisible()) return;
+        if (!ThemeManager::needsThemeSync(m_target)) return;
+        m_syncFn();
+        ThemeManager::markThemeSynced(m_target);
+    }
+
+    QPointer<QWidget> m_target;
+    std::function<void()> m_syncFn;
+};
+
+}  // namespace
+
+bool ThemeManager::needsThemeSync(const QWidget* widget) {
+    if (!widget) return false;
+    const QVariant v = widget->property("gridlock_applied_theme_gen");
+    if (!v.isValid()) return true;
+    return v.toULongLong() != instance().themeGeneration();
+}
+
+void ThemeManager::markThemeSynced(QWidget* widget) {
+    if (!widget) return;
+    widget->setProperty("gridlock_applied_theme_gen",
+                        static_cast<qulonglong>(instance().themeGeneration()));
+}
+
+void ThemeManager::installLazyThemeSync(QWidget* widget, std::function<void()> syncFn) {
+    if (!widget || !syncFn) return;
+    const QVariant existingVar = widget->property("gridlock_lazy_theme_filter");
+    if (auto* existing = existingVar.value<QObject*>()) {
+        if (auto* filter = dynamic_cast<LazyThemeSyncFilter*>(existing)) {
+            filter->setSyncFn(std::move(syncFn));
+            return;
+        }
+    }
+    auto* filter = new LazyThemeSyncFilter(widget, std::move(syncFn));
+    widget->setProperty("gridlock_lazy_theme_filter", QVariant::fromValue<QObject*>(filter));
+}
+
+void ThemeManager::syncOrDeferTheme(QWidget* widget, std::function<void()> syncFn) {
+    if (!widget || !syncFn) return;
+    installLazyThemeSync(widget, syncFn);
+    if (widget->isVisible()) {
+        syncFn();
+        markThemeSynced(widget);
     }
 }
 

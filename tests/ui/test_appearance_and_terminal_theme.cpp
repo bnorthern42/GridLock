@@ -42,6 +42,7 @@ class AppearanceAndTerminalThemeTests : public QObject {
   void testPaletteSwatchOverridesAndResetToDefault();
   void testComboAndSpinBoxArrowsHaveNoHardcodedGreenAndFollowTheme();
   void testTerminalDockWidgetSyncsLiveWithThemeChanged();
+  void testLazyThemeSyncAndQssCacheHit();
 };
 
 void AppearanceAndTerminalThemeTests::testDeferredThemeSelectionApplyAndReject() {
@@ -260,6 +261,8 @@ void AppearanceAndTerminalThemeTests::testTerminalDockWidgetSyncsLiveWithThemeCh
   tm.applyTheme(QStringLiteral("tokyo_night"), true);
 
   TerminalSessionContainer container;
+  container.show();
+  QApplication::processEvents();
   TerminalDockWidget* term = container.activeTerminal();
   QVERIFY(term != nullptr);
 
@@ -287,6 +290,64 @@ void AppearanceAndTerminalThemeTests::testTerminalDockWidgetSyncsLiveWithThemeCh
 
   QCOMPARE(term->activeBackgroundColor().name().toLower(), QStringLiteral("#142230"));
   QCOMPARE(term->activeCursorColor().name().toLower(), QStringLiteral("#ff8800"));
+}
+
+void AppearanceAndTerminalThemeTests::testLazyThemeSyncAndQssCacheHit() {
+  QStandardPaths::setTestModeEnabled(true);
+  QTemporaryDir cfgTmp;
+  QVERIFY(cfgTmp.isValid());
+  const QByteArray prevEnv = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+  auto guard = qScopeGuard([prevEnv]() {
+    if (prevEnv.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevEnv);
+    ThemeManager::instance().clearInMemoryStyleCache();
+  });
+  qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgTmp.path().toUtf8());
+
+  auto& tm = ThemeManager::instance();
+  tm.clearInMemoryStyleCache();
+  tm.applyTheme(QStringLiteral("gridlock_slate"), false);
+
+  QWidget visibleWidget;
+  visibleWidget.show();
+  QWidget hiddenWidget;
+  QVERIFY(!hiddenWidget.isVisible());
+
+  int visibleSyncCount = 0;
+  int hiddenSyncCount = 0;
+  QObject::connect(&tm, &ThemeManager::themeChanged, &visibleWidget, [&](const QString&) {
+    ThemeManager::syncOrDeferTheme(&visibleWidget, [&]() { ++visibleSyncCount; });
+  });
+  QObject::connect(&tm, &ThemeManager::themeChanged, &hiddenWidget, [&](const QString&) {
+    ThemeManager::syncOrDeferTheme(&hiddenWidget, [&]() { ++hiddenSyncCount; });
+  });
+
+  const uint64_t genBefore = tm.themeGeneration();
+  tm.applyTheme(QStringLiteral("tokyo_night"), false);
+  QApplication::processEvents();
+
+  // Visible widget synced immediately; hidden widget remains dirty at prior generation until shown:
+  QVERIFY(tm.themeGeneration() > genBefore);
+  QCOMPARE(visibleSyncCount, 1);
+  QVERIFY(!ThemeManager::needsThemeSync(&visibleWidget));
+  QCOMPARE(hiddenSyncCount, 0);
+  QVERIFY(ThemeManager::needsThemeSync(&hiddenWidget));
+
+  // Showing the hidden widget triggers LazyThemeSyncFilter on demand:
+  hiddenWidget.show();
+  QApplication::processEvents();
+  QCOMPARE(hiddenSyncCount, 1);
+  QVERIFY(!ThemeManager::needsThemeSync(&hiddenWidget));
+
+  // Re-applying the exact same (themeId, swatches, font) hits the cache without incrementing generation:
+  const uint64_t genAfter = tm.themeGeneration();
+  QSignalSpy themeChangedSpy(&tm, &ThemeManager::themeChanged);
+  tm.applyTheme(QStringLiteral("tokyo_night"), false);
+  QApplication::processEvents();
+  QCOMPARE(tm.themeGeneration(), genAfter);
+  QCOMPARE(themeChangedSpy.count(), 0);
+  QCOMPARE(visibleSyncCount, 1);
+  QCOMPARE(hiddenSyncCount, 1);
 }
 
 }  // namespace

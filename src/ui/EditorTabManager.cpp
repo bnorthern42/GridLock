@@ -696,7 +696,13 @@ SourceCodeView* EditorTabManager::navigateToLocation(const QString& filePath, in
 }
 
 void EditorTabManager::rehighlightAllTabs() {
-    for (SourceCodeView* view : openViews()) { if (view) view->reloadStyle(); }
+    for (SourceCodeView* view : openViews()) {
+        if (!view) continue;
+        const QPointer<SourceCodeView> guarded(view);
+        gridlock::core::ThemeManager::syncOrDeferTheme(view, [guarded]() {
+            if (guarded) guarded->reloadStyle();
+        });
+    }
     updateSplitFocusStyles();
     refreshBreadcrumbBar();
 }
