@@ -361,18 +361,11 @@ void SourceCodeView::paintViewportOverlays(QPainter& painter, const QRect&) {
         const QColor ghostColor = inlineGhostTextColor();
         const QFontMetrics bfm(badgeFont), gfm(ghostFont);
         for (size_t ln = firstLn; ln <= lastLn && ln < m_engine.line_count(); ++ln) {
+            if (m_engine.is_line_hidden(ln)) continue;
             const int lineOneBased = static_cast<int>(ln) + 1;
-            int curX = static_cast<int>(std::round(leftPad + m_editorViewport->line_visual_width(ln) - scrollX)) + 20;
+            const qreal foldBadgeW = m_editorViewport ? m_editorViewport->collapsed_fold_badge_width(ln) : 0.0;
+            int curX = static_cast<int>(std::round(leftPad + m_editorViewport->line_visual_width(ln) + foldBadgeW - scrollX)) + 20;
             const int top = static_cast<int>(std::round(lineTop(ln))), rowH = (std::max)(14, static_cast<int>(std::round(lh)));
-            if (drawFoldEllipsis && isLineFolded(lineOneBased) && curX < vpW - 28) {
-                const int pillW = bfm.horizontalAdvance(QStringLiteral("...")) + 10, pillH = (std::max)(14, rowH - 4);
-                const QRect pillRect(curX - 8, top + (rowH - pillH) / 2, pillW, pillH);
-                painter.setPen(QPen(QColor(themePal.borderHex), 1.0)); painter.setBrush(QColor(themePal.surfaceHex));
-                painter.drawRoundedRect(pillRect, 3.0, 3.0);
-                painter.setFont(badgeFont); painter.setPen(QColor(themePal.mutedTextHex));
-                painter.drawText(pillRect, Qt::AlignCenter, QStringLiteral("..."));
-                curX += pillW + 4;
-            }
             if (drawGhostVars) {
                 if (const QString ghost = inlineGhostTextForLine(lineOneBased); !ghost.isEmpty() && curX < vpW - 16) {
                     painter.setFont(ghostFont); painter.setPen(ghostColor); painter.setBrush(Qt::NoBrush);

@@ -288,12 +288,12 @@ public:
     bool isFoldableLine(int lineOneBased) const;
     /// @brief Returns true if `lineOneBased` is currently collapsed.
     bool isLineFolded(int lineOneBased) const;
-    /// @brief Collapses the foldable region starting at `lineOneBased`.
-    bool foldBlockAtLine(int lineOneBased);
-    /// @brief Expands the foldable region starting at `lineOneBased`.
-    bool unfoldBlockAtLine(int lineOneBased);
-    /// @brief Toggles fold state at `lineOneBased`.
-    bool toggleFoldAtLine(int lineOneBased);
+    /// @brief Collapses the foldable region starting at or enclosing `lineOneBased` (optionally recursive).
+    bool foldBlockAtLine(int lineOneBased, bool recursive = false);
+    /// @brief Expands the foldable region starting at or enclosing `lineOneBased` (optionally recursive).
+    bool unfoldBlockAtLine(int lineOneBased, bool recursive = false);
+    /// @brief Toggles fold state at `lineOneBased` (optionally recursive).
+    bool toggleFoldAtLine(int lineOneBased, bool recursive = false);
     /// @brief Collapses all foldable regions in the buffer.
     void foldAll();
     /// @brief Expands all collapsed regions in the buffer.

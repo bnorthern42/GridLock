@@ -297,6 +297,7 @@ QString VimInputHandler::pending_keys_text() const {
     case PendingPrefix::TextObjAround: out += QLatin1Char('a'); break;
     case PendingPrefix::MacroRecordReg: out += QLatin1Char('q'); break;
     case PendingPrefix::MacroPlayReg: out += QLatin1Char('@'); break;
+    case PendingPrefix::Z: out += QLatin1Char('z'); break;
   }
   return out;
 }
@@ -576,6 +577,13 @@ void VimInputHandler::apply_motion(const VimMotionSpan& span,
   if (!span.valid || !engine) return;
 
   const size_t target = VimMotionEngine::clamp_normal_cursor_on_line(engine->piece_table(), span.target_byte);
+  const size_t target_line = engine->offset_to_point(target).line;
+  if (engine->is_line_hidden(target_line)) {
+    if (engine->unfold_line(target_line)) {
+      if (viewport) viewport->refresh_virtual_layout();
+      if (m_onFoldChanged) m_onFoldChanged();
+    }
+  }
   if (!preserve_visual_col) m_preferredVisualCol.reset();
 
   if (m_mode == VimMode::Normal) {
@@ -682,6 +690,80 @@ bool VimInputHandler::handle_pending_prefix(QKeyEvent* event,
       clear_pending();
       reset_dot_stroke();
     }
+    event->accept();
+    return true;
+  }
+  if (pref == PendingPrefix::Z) {
+    if (!m_replayingDot) m_strokeCoreKeys.push_back(to_rec_key(event));
+    if (m_onFoldEnsure) {
+      m_onFoldEnsure();
+    } else if (engine->fold_tree().empty()) {
+      engine->fold_tree().set_spans(core::editor::FoldRangeEngine::extract(pt));
+    }
+
+    if (sub_ch == 'j' || sub_ch == 'k') {
+      const auto sp = (sub_ch == 'j')
+                          ? VimMotionEngine::motion_zj(pt, engine->fold_tree(), cur_byte, effective_count())
+                          : VimMotionEngine::motion_zk(pt, engine->fold_tree(), cur_byte, effective_count());
+      apply_motion(sp, cur_byte, engine, viewport);
+      event->accept();
+      return true;
+    }
+
+    if (m_pendingOp == VimOperatorKind::None) {
+      const size_t cur_ln = pt.offset_to_point(cur_byte).line;
+      bool fold_changed = false;
+      switch (sub_ch) {
+        case 'a':
+        case 'A':
+          fold_changed = engine->fold_tree().toggle_fold_at(cur_ln, sub_ch == 'A').has_value();
+          break;
+        case 'o':
+        case 'O':
+          fold_changed = engine->fold_tree().open_fold_at(cur_ln, sub_ch == 'O');
+          break;
+        case 'c':
+        case 'C':
+          fold_changed = engine->fold_tree().close_fold_at(cur_ln, sub_ch == 'C').has_value();
+          break;
+        case 'M':
+          fold_changed = engine->fold_tree().close_all();
+          break;
+        case 'R':
+          fold_changed = engine->fold_tree().open_all();
+          break;
+        case 'z':
+        case 't':
+        case 'b':
+          break;
+        default:
+          break;
+      }
+      clear_pending();
+      reset_dot_stroke();
+      if (fold_changed) {
+        const size_t caret_ln = pt.offset_to_point(engine->selections().primary().active_byte).line;
+        if (engine->is_line_hidden(caret_ln)) {
+          const size_t hdr = engine->fold_tree().visible_header_for_line(caret_ln);
+          const size_t dst = VimMotionEngine::clamp_normal_cursor_on_line(
+              pt, VimMotionEngine::first_non_blank_on_line(pt, hdr));
+          if (m_mode == VimMode::Normal) {
+            engine->set_cursor(dst);
+          } else {
+            m_visualActiveByte = dst;
+            sync_visual_selection(engine);
+          }
+        }
+        if (viewport) viewport->refresh_virtual_layout();
+        if (m_onFoldChanged) m_onFoldChanged();
+      }
+      refresh_vp(viewport);
+      event->accept();
+      return true;
+    }
+
+    clear_pending();
+    reset_dot_stroke();
     event->accept();
     return true;
   }

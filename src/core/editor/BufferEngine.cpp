@@ -73,7 +73,9 @@ void BufferEngine::load_text(std::string_view utf8) {
   m_selections.set_single(SelectionRange::caret(0));
   m_history.clear();
   m_anchors.clamp_all(m_table.byte_length());
+  m_foldTree.clear();
   ++m_revision;
+  m_listeners_skip_fold_delta = true;
 
   const BufferEditDelta full_delta{
       0,       old_len,    m_table.byte_length(),
@@ -90,7 +92,9 @@ void BufferEngine::reset_mapped(PieceTable::MappedBuffer mapped) {
   m_selections.set_single(SelectionRange::caret(0));
   m_history.clear();
   m_anchors.clamp_all(m_table.byte_length());
+  m_foldTree.clear();
   ++m_revision;
+  m_listeners_skip_fold_delta = true;
 
   const BufferEditDelta full_delta{
       0,       old_len,    m_table.byte_length(),
@@ -149,12 +153,48 @@ void BufferEngine::move_right(bool extend) {
 
 void BufferEngine::move_up(bool extend) {
   m_history.seal_coalescing();
-  m_selections.move_up(m_table, extend, m_tabWidth);
+  if (!m_foldTree.has_collapsed()) {
+    m_selections.move_up(m_table, extend, m_tabWidth);
+    return;
+  }
+  std::vector<SelectionRange> next;
+  next.reserve(m_selections.size());
+  for (SelectionRange r : m_selections.ranges()) {
+    const TextPoint pt = m_table.offset_to_point(r.active_byte);
+    const size_t visCol =
+        r.preferred_visual_col.value_or(m_table.visual_column(pt.line, pt.column, m_tabWidth));
+    const size_t dstLine = m_foldTree.step_visible_line(pt.line, -1, 1, m_table.line_count());
+    const size_t dstByte = m_table.point_to_offset(
+        TextPoint{dstLine, m_table.byte_col_for_visual_column(dstLine, visCol, m_tabWidth)});
+    r.preferred_visual_col = visCol;
+    r.active_byte = dstByte;
+    if (!extend) r.anchor_byte = dstByte;
+    next.push_back(r);
+  }
+  m_selections.set_ranges(std::move(next), m_selections.primary_index());
 }
 
 void BufferEngine::move_down(bool extend) {
   m_history.seal_coalescing();
-  m_selections.move_down(m_table, extend, m_tabWidth);
+  if (!m_foldTree.has_collapsed()) {
+    m_selections.move_down(m_table, extend, m_tabWidth);
+    return;
+  }
+  std::vector<SelectionRange> next;
+  next.reserve(m_selections.size());
+  for (SelectionRange r : m_selections.ranges()) {
+    const TextPoint pt = m_table.offset_to_point(r.active_byte);
+    const size_t visCol =
+        r.preferred_visual_col.value_or(m_table.visual_column(pt.line, pt.column, m_tabWidth));
+    const size_t dstLine = m_foldTree.step_visible_line(pt.line, +1, 1, m_table.line_count());
+    const size_t dstByte = m_table.point_to_offset(
+        TextPoint{dstLine, m_table.byte_col_for_visual_column(dstLine, visCol, m_tabWidth)});
+    r.preferred_visual_col = visCol;
+    r.active_byte = dstByte;
+    if (!extend) r.anchor_byte = dstByte;
+    next.push_back(r);
+  }
+  m_selections.set_ranges(std::move(next), m_selections.primary_index());
 }
 
 void BufferEngine::move_word_left(bool extend) {
@@ -359,20 +399,45 @@ void BufferEngine::clear_virtual_text(uint64_t tag) {
   m_anchors.clear_by_tag(AnchorCategory::Extmark, tag);
 }
 
-size_t BufferEngine::buffer_line_to_visual_row(size_t zero_based_line) const {
+size_t BufferEngine::total_visual_rows() const noexcept {
+  const size_t total_lines = m_table.line_count();
+  if (total_lines == 0) return 0;
+  const size_t hidden = m_foldTree.total_hidden_lines();
+  const size_t visible_real = (total_lines > hidden) ? (total_lines - hidden) : 1;
   if (!m_anchors.has_virtual_lines()) {
-    return zero_based_line;
+    return visible_real;
+  }
+  if (!m_foldTree.has_collapsed()) {
+    return visible_real + m_anchors.total_virtual_lines();
+  }
+  size_t visible_virt = 0;
+  for (const auto& rec : m_anchors.with_virtual_lines()) {
+    const size_t aln = m_table.offset_to_point(rec.byte_offset).line;
+    if (!m_foldTree.is_line_hidden(aln)) {
+      visible_virt += rec.virt_lines.size();
+    }
+  }
+  return visible_real + visible_virt;
+}
+
+size_t BufferEngine::buffer_line_to_visual_row(size_t zero_based_line) const {
+  const size_t vis_ln = m_foldTree.visible_header_for_line(zero_based_line);
+  const size_t base_row = vis_ln - m_foldTree.hidden_lines_before(vis_ln);
+  if (!m_anchors.has_virtual_lines()) {
+    return base_row;
   }
   size_t extra = 0;
   for (const auto& rec : m_anchors.with_virtual_lines()) {
     const size_t anchor_line = m_table.offset_to_point(rec.byte_offset).line;
-    if (anchor_line < zero_based_line) {
-      extra += rec.virt_lines.size();
+    if (anchor_line < vis_ln) {
+      if (!m_foldTree.is_line_hidden(anchor_line)) {
+        extra += rec.virt_lines.size();
+      }
     } else {
       break;
     }
   }
-  return zero_based_line + extra;
+  return base_row + extra;
 }
 
 size_t BufferEngine::visual_row_to_buffer_line(size_t visual_row,
@@ -386,13 +451,14 @@ size_t BufferEngine::visual_row_to_buffer_line(size_t visual_row,
     return 0;
   }
   if (!m_anchors.has_virtual_lines()) {
-    return (std::min)(visual_row, total_lines - 1);
+    return m_foldTree.nth_visible_buffer_line(visual_row, total_lines);
   }
 
-  // Group virtual line counts by resolved buffer line (sorted ascending).
+  // Group virtual line counts by resolved visible buffer line (sorted ascending).
   std::vector<std::pair<size_t, size_t>> line_vcounts;
   for (const auto& rec : m_anchors.with_virtual_lines()) {
     const size_t ln = m_table.offset_to_point(rec.byte_offset).line;
+    if (m_foldTree.is_line_hidden(ln)) continue;
     if (!line_vcounts.empty() && line_vcounts.back().first == ln) {
       line_vcounts.back().second += rec.virt_lines.size();
     } else {
@@ -402,9 +468,9 @@ size_t BufferEngine::visual_row_to_buffer_line(size_t visual_row,
 
   size_t cumulative_virt = 0;
   for (const auto& [ln, vcount] : line_vcounts) {
-    const size_t real_row = ln + cumulative_virt;
+    const size_t real_row = (ln - m_foldTree.hidden_lines_before(ln)) + cumulative_virt;
     if (visual_row <= real_row) {
-      return (std::min)(visual_row - cumulative_virt, total_lines - 1);
+      return m_foldTree.nth_visible_buffer_line(visual_row - cumulative_virt, total_lines);
     }
     if (visual_row <= real_row + vcount) {
       if (is_virtual_out != nullptr) *is_virtual_out = true;
@@ -414,7 +480,7 @@ size_t BufferEngine::visual_row_to_buffer_line(size_t visual_row,
     cumulative_virt += vcount;
   }
 
-  return (std::min)(visual_row - cumulative_virt, total_lines - 1);
+  return m_foldTree.nth_visible_buffer_line(visual_row - cumulative_virt, total_lines);
 }
 
 std::vector<VirtualLine> BufferEngine::virtual_lines_on_line(size_t zero_based_line) const {
@@ -592,6 +658,12 @@ void BufferEngine::apply_replacements(std::vector<PendingReplacement> replacemen
 }
 
 void BufferEngine::notify_listeners(std::span<const BufferEditDelta> deltas) {
+  if (!m_listeners_skip_fold_delta && !m_foldTree.empty()) {
+    for (const auto& d : deltas) {
+      m_foldTree.apply_edit(d.start_point.line, d.old_end_point.line, d.new_end_point.line);
+    }
+  }
+  m_listeners_skip_fold_delta = false;
   if (m_listeners.empty()) return;
   const BufferChangeEvent ev{m_revision, deltas};
   const auto snapshot_listeners = m_listeners;

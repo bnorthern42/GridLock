@@ -177,6 +177,35 @@ bool SourceCodeView::executeExCommand(const QString& rawCmd) {
     return false;
   }
 
+  // 3b. `:fold`, `:foldopen[!]` / `:foldo[!]`, `:foldclose[!]` / `:foldc[!]` (with optional `%`)
+  if (cmd == QStringLiteral("fold") || cmd == QStringLiteral("foldclose") ||
+      cmd == QStringLiteral("foldc")) {
+    (void)foldBlockAtLine(currentLineNumber(), false);
+    return true;
+  }
+  if (cmd == QStringLiteral("foldclose!") || cmd == QStringLiteral("foldc!")) {
+    (void)foldBlockAtLine(currentLineNumber(), true);
+    return true;
+  }
+  if (cmd == QStringLiteral("%foldclose") || cmd == QStringLiteral("%foldclose!") ||
+      cmd == QStringLiteral("%foldc") || cmd == QStringLiteral("%foldc!")) {
+    foldAll();
+    return true;
+  }
+  if (cmd == QStringLiteral("foldopen") || cmd == QStringLiteral("foldo")) {
+    (void)unfoldBlockAtLine(currentLineNumber(), false);
+    return true;
+  }
+  if (cmd == QStringLiteral("foldopen!") || cmd == QStringLiteral("foldo!")) {
+    (void)unfoldBlockAtLine(currentLineNumber(), true);
+    return true;
+  }
+  if (cmd == QStringLiteral("%foldopen") || cmd == QStringLiteral("%foldopen!") ||
+      cmd == QStringLiteral("%foldo") || cmd == QStringLiteral("%foldo!")) {
+    unfoldAll();
+    return true;
+  }
+
   // 4. `:w`, `:q`, `:q!`, `:wq`, `:x`
   if (cmd == QStringLiteral("w") || cmd == QStringLiteral("write") ||
       cmd.startsWith(QStringLiteral("w ")) || cmd.startsWith(QStringLiteral("write "))) {

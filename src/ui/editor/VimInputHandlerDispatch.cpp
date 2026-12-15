@@ -224,8 +224,8 @@ bool VimInputHandler::handle_key_press(QKeyEvent* event,
         m_preferredVisualCol = pt.visual_column(tpt.line, tpt.column);
       }
       const auto sp = (event->key() == Qt::Key_Down)
-                          ? VimMotionEngine::motion_j(pt, cur_byte, effective_count(), m_preferredVisualCol)
-                          : VimMotionEngine::motion_k(pt, cur_byte, effective_count(), m_preferredVisualCol);
+                          ? VimMotionEngine::motion_j_visible(pt, engine->fold_tree(), cur_byte, effective_count(), m_preferredVisualCol)
+                          : VimMotionEngine::motion_k_visible(pt, engine->fold_tree(), cur_byte, effective_count(), m_preferredVisualCol);
       apply_motion(sp, cur_byte, engine, viewport, true);
       event->accept();
       return true;
@@ -615,8 +615,8 @@ bool VimInputHandler::handle_key_press(QKeyEvent* event,
         m_preferredVisualCol = pt.visual_column(tpt.line, tpt.column);
       }
       const auto sp = (ch == 'j')
-                          ? VimMotionEngine::motion_j(pt, cur_byte, effective_count(), m_preferredVisualCol)
-                          : VimMotionEngine::motion_k(pt, cur_byte, effective_count(), m_preferredVisualCol);
+                          ? VimMotionEngine::motion_j_visible(pt, engine->fold_tree(), cur_byte, effective_count(), m_preferredVisualCol)
+                          : VimMotionEngine::motion_k_visible(pt, engine->fold_tree(), cur_byte, effective_count(), m_preferredVisualCol);
       apply_motion(sp, cur_byte, engine, viewport, true);
       event->accept();
       return true;
@@ -643,6 +643,7 @@ bool VimInputHandler::handle_key_press(QKeyEvent* event,
     case '^': apply_motion(VimMotionEngine::motion_first_non_blank(pt, cur_byte), cur_byte, engine, viewport); event->accept(); return true;
     case '$': apply_motion(VimMotionEngine::motion_line_end(pt, cur_byte, effective_count()), cur_byte, engine, viewport); event->accept(); return true;
     case 'g': m_pendingPrefix = PendingPrefix::G; event->accept(); return true;
+    case 'z': m_pendingPrefix = PendingPrefix::Z; event->accept(); return true;
     case 'G': {
       std::optional<size_t> g_cnt = explicit_count();
       if (!g_cnt.has_value() && pt.line_count() >= 2 && pt.byte_length() > 0 &&

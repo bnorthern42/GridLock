@@ -755,15 +755,14 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
         painter.drawText(numLeft, top, numWidth, rowH, Qt::AlignRight | Qt::AlignVCenter, QString::number(lineOneBased));
 
         if (isFoldableLine(lineOneBased)) {
-            painter.save();
             const bool folded = isLineFolded(lineOneBased);
-            const qreal fcx = gutterW - (foldLaneW * 0.5) - 3.5, fcy = top + (rowH * 0.5);
-            QPainterPath foldChev;
-            if (folded) { foldChev.moveTo(fcx - 2.5, fcy - 3.8); foldChev.lineTo(fcx + 3.0, fcy); foldChev.lineTo(fcx - 2.5, fcy + 3.8); foldChev.closeSubpath(); }
-            else { foldChev.moveTo(fcx - 3.8, fcy - 2.2); foldChev.lineTo(fcx + 3.8, fcy - 2.2); foldChev.lineTo(fcx, fcy + 3.0); foldChev.closeSubpath(); }
-            painter.setPen(Qt::NoPen); painter.setBrush(QColor((folded || isHovered) ? gutterThemePal.accentHex : gutterThemePal.mutedTextHex));
-            painter.drawPath(foldChev);
-            painter.restore();
+            const int iconSide = std::clamp(rowH - 6, 10, 12);
+            const int fLeft = gutterW - foldLaneW - 3 + (foldLaneW - iconSide) / 2;
+            const int fTop = top + (rowH - iconSide) / 2;
+            const QColor chevColor((folded || isHovered) ? gutterThemePal.accentHex : gutterThemePal.mutedTextHex);
+            const QIcon chevIcon = core::ThemeManager::faIcon(
+                fa::fa_solid, folded ? fa::fa_chevron_right : fa::fa_chevron_down, chevColor);
+            chevIcon.paint(&painter, QRect(fLeft, fTop, iconSide, iconSide));
         }
 
         const GitLineState gitState = gitByLine.value(lineOneBased, GitLineState::Unchanged);
@@ -788,8 +787,9 @@ bool SourceCodeView::isInLightbulbLane(int gutterX) const {
 void SourceCodeView::refreshFoldRegions() {
     if (m_foldRefreshTimer) m_foldRefreshTimer->stop();
     if (m_largeFileMode) {
-        if (!m_foldRegions.isEmpty() || !m_foldedStartLines.isEmpty()) {
+        if (!m_foldRegions.isEmpty() || !m_foldedStartLines.isEmpty() || !m_engine.fold_tree().empty()) {
             m_foldRegions.clear(); m_foldRegionEndByStart.clear(); m_foldedStartLines.clear();
+            m_engine.fold_tree().clear();
             applyFoldVisibility();
         }
         return;
@@ -798,91 +798,109 @@ void SourceCodeView::refreshFoldRegions() {
     if (lang == core::utils::FoldLanguage::PlainText && (m_currentFilePath.isEmpty() || languageMode() == LanguageMode::Cpp)) {
         lang = core::utils::FoldLanguage::Cpp;
     }
-    m_foldRegions = core::utils::SourceCodeFoldEngine::computeFoldRegions(toPlainText(), lang);
-    m_foldRegionEndByStart.clear();
-    m_foldRegionEndByStart.reserve(m_foldRegions.size());
-    for (const auto& r : std::as_const(m_foldRegions)) m_foldRegionEndByStart.insert(r.startLine, r.endLine);
+    const auto srcLang = static_cast<core::editor::FoldSourceLanguage>(lang);
+    const auto spans = core::editor::FoldRangeEngine::extract(m_engine.piece_table(), srcLang);
+    m_engine.fold_tree().set_spans(spans);
 
-    QSet<int> validFolded;
-    for (int startLn : std::as_const(m_foldedStartLines)) if (m_foldRegionEndByStart.contains(startLn)) validFolded.insert(startLn);
-    m_foldedStartLines = std::move(validFolded);
+    m_foldRegions.clear();
+    m_foldRegionEndByStart.clear();
+    m_foldedStartLines.clear();
+    m_foldRegions.reserve(static_cast<qsizetype>(m_engine.fold_tree().spans().size()));
+    m_foldRegionEndByStart.reserve(static_cast<qsizetype>(m_engine.fold_tree().spans().size()));
+    for (const auto& s : m_engine.fold_tree().spans()) {
+        const int s1 = static_cast<int>(s.start_line) + 1;
+        const int e1 = static_cast<int>(s.end_line) + 1;
+        m_foldRegions.append(core::utils::FoldRegion{
+            s1, e1, static_cast<int>(s.depth),
+            static_cast<core::utils::FoldRegionKind>(s.kind)});
+        m_foldRegionEndByStart.insert(s1, e1);
+        if (s.collapsed) m_foldedStartLines.insert(s1);
+    }
     applyFoldVisibility();
 }
 
 void SourceCodeView::applyFoldVisibility() {
-    QVector<std::pair<int, int>> hiddenSpans;
-    hiddenSpans.reserve(m_foldedStartLines.size());
-    for (int startLn : std::as_const(m_foldedStartLines)) {
-        const int endLn = m_foldRegionEndByStart.value(startLn, 0);
-        if (endLn > startLn) hiddenSpans.append({startLn + 1, endLn});
+    m_foldedStartLines.clear();
+    for (const auto& s : m_engine.fold_tree().spans()) {
+        if (s.collapsed) m_foldedStartLines.insert(static_cast<int>(s.start_line) + 1);
     }
-    std::sort(hiddenSpans.begin(), hiddenSpans.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    QVector<std::pair<int, int>> hiddenSpans;
+    hiddenSpans.reserve(static_cast<qsizetype>(m_engine.fold_tree().hidden_intervals().size()));
+    for (const auto& [hStart0, hEnd0] : m_engine.fold_tree().hidden_intervals()) {
+        hiddenSpans.append({static_cast<int>(hStart0) + 1, static_cast<int>(hEnd0) + 1});
+    }
 
     const bool changed = (m_hiddenFoldSpans != hiddenSpans);
     m_hiddenFoldSpans = std::move(hiddenSpans);
+    if (m_editorViewport) m_editorViewport->refresh_virtual_layout();
     if (changed) syncSubwidgetGeometry();
     if (m_lineNumberArea) m_lineNumberArea->update();
     if (viewport()) viewport()->update();
 }
 
-bool SourceCodeView::isFoldableLine(int lineOneBased) const { return m_foldRegionEndByStart.contains(lineOneBased); }
-bool SourceCodeView::isLineFolded(int lineOneBased) const { return m_foldedStartLines.contains(lineOneBased); }
+bool SourceCodeView::isFoldableLine(int lineOneBased) const {
+    return lineOneBased > 0 && m_engine.fold_tree().has_fold_at(static_cast<size_t>(lineOneBased - 1));
+}
+bool SourceCodeView::isLineFolded(int lineOneBased) const {
+    return lineOneBased > 0 && m_engine.fold_tree().is_collapsed(static_cast<size_t>(lineOneBased - 1));
+}
 
-bool SourceCodeView::foldBlockAtLine(int lineOneBased) {
+bool SourceCodeView::foldBlockAtLine(int lineOneBased, bool recursive) {
     if (lineOneBased <= 0) return false;
-    int targetStart = -1;
-    if (m_foldRegionEndByStart.contains(lineOneBased) && !m_foldedStartLines.contains(lineOneBased)) targetStart = lineOneBased;
-    else {
-        int bestSpan = (std::numeric_limits<int>::max)();
-        for (const auto& r : std::as_const(m_foldRegions)) {
-            if (r.startLine <= lineOneBased && lineOneBased <= r.endLine && !m_foldedStartLines.contains(r.startLine)) {
-                const int span = r.endLine - r.startLine;
-                if (span < bestSpan || (span == bestSpan && r.startLine > targetStart)) { bestSpan = span; targetStart = r.startLine; }
-            }
-        }
-    }
-    if (targetStart <= 0) return false;
-    m_foldedStartLines.insert(targetStart);
+    if (m_engine.fold_tree().empty()) refreshFoldRegions();
+    const auto hdrOpt = m_engine.fold_tree().close_fold_at(static_cast<size_t>(lineOneBased - 1), recursive);
+    if (!hdrOpt.has_value()) return false;
     applyFoldVisibility();
     const int curLine = currentLineNumber();
-    if (curLine > targetStart && curLine <= m_foldRegionEndByStart.value(targetStart, 0)) setCursorPosition(targetStart, 0);
+    if (curLine > 0 && m_engine.is_line_hidden(static_cast<size_t>(curLine - 1))) {
+        const size_t visHdr = m_engine.fold_tree().visible_header_for_line(static_cast<size_t>(curLine - 1));
+        setCursorPosition(static_cast<int>(visHdr) + 1, 0);
+    }
     return true;
 }
 
-bool SourceCodeView::unfoldBlockAtLine(int lineOneBased) {
+bool SourceCodeView::unfoldBlockAtLine(int lineOneBased, bool recursive) {
     if (lineOneBased <= 0) return false;
-    int targetStart = -1;
-    if (m_foldedStartLines.contains(lineOneBased)) targetStart = lineOneBased;
-    else {
-        int bestSpan = (std::numeric_limits<int>::max)();
-        for (int startLn : m_foldedStartLines) {
-            const int endLn = m_foldRegionEndByStart.value(startLn, 0);
-            if (startLn <= lineOneBased && lineOneBased <= endLn) {
-                const int span = endLn - startLn;
-                if (span < bestSpan || (span == bestSpan && startLn > targetStart)) { bestSpan = span; targetStart = startLn; }
-            }
-        }
-    }
-    if (targetStart <= 0) return false;
-    m_foldedStartLines.remove(targetStart);
+    if (!m_engine.fold_tree().open_fold_at(static_cast<size_t>(lineOneBased - 1), recursive)) return false;
     applyFoldVisibility();
     return true;
 }
 
-bool SourceCodeView::toggleFoldAtLine(int lineOneBased) { return isLineFolded(lineOneBased) ? unfoldBlockAtLine(lineOneBased) : foldBlockAtLine(lineOneBased); }
+bool SourceCodeView::toggleFoldAtLine(int lineOneBased, bool recursive) {
+    if (lineOneBased <= 0) return false;
+    if (m_engine.fold_tree().empty()) refreshFoldRegions();
+    const auto hdrOpt = m_engine.fold_tree().toggle_fold_at(static_cast<size_t>(lineOneBased - 1), recursive);
+    if (!hdrOpt.has_value()) return false;
+    applyFoldVisibility();
+    const int curLine = currentLineNumber();
+    if (curLine > 0 && m_engine.is_line_hidden(static_cast<size_t>(curLine - 1))) {
+        const size_t visHdr = m_engine.fold_tree().visible_header_for_line(static_cast<size_t>(curLine - 1));
+        setCursorPosition(static_cast<int>(visHdr) + 1, 0);
+    }
+    return true;
+}
 
 void SourceCodeView::foldAll() {
-    if (m_foldRegionEndByStart.isEmpty()) return;
-    for (auto it = m_foldRegionEndByStart.constBegin(); it != m_foldRegionEndByStart.constEnd(); ++it) m_foldedStartLines.insert(it.key());
+    if (m_engine.fold_tree().empty()) refreshFoldRegions();
+    if (!m_engine.fold_tree().close_all()) return;
+    applyFoldVisibility();
+    const int curLine = currentLineNumber();
+    if (curLine > 0 && m_engine.is_line_hidden(static_cast<size_t>(curLine - 1))) {
+        const size_t visHdr = m_engine.fold_tree().visible_header_for_line(static_cast<size_t>(curLine - 1));
+        setCursorPosition(static_cast<int>(visHdr) + 1, 0);
+    }
+}
+
+void SourceCodeView::unfoldAll() {
+    if (!m_engine.fold_tree().open_all()) return;
     applyFoldVisibility();
 }
-void SourceCodeView::unfoldAll() { if (m_foldedStartLines.isEmpty()) return; m_foldedStartLines.clear(); applyFoldVisibility(); }
+
 void SourceCodeView::unfoldEnclosingLine(int lineOneBased) {
-    if (lineOneBased <= 0 || m_foldedStartLines.isEmpty()) return;
-    QVector<int> toUnfold;
-    for (int startLn : m_foldedStartLines) if (startLn < lineOneBased && lineOneBased <= m_foldRegionEndByStart.value(startLn, 0)) toUnfold.append(startLn);
-    for (int startLn : toUnfold) m_foldedStartLines.remove(startLn);
-    if (!toUnfold.isEmpty()) applyFoldVisibility();
+    if (lineOneBased <= 0) return;
+    if (m_engine.unfold_line(static_cast<size_t>(lineOneBased - 1))) {
+        applyFoldVisibility();
+    }
 }
 
 }  // namespace gridlock::ui

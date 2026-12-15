@@ -132,6 +132,25 @@ class TreeSitterService : public QObject {
     return core::editor::StickyScopeResolver::extract_scopes(table);
   }
 
+  /** @brief Extracts AST, preprocessor (`#if`/`#endif`, `#region`), and multi-line comment fold spans. */
+  [[nodiscard]] static std::vector<core::editor::FoldSpan> extractFoldSpans(
+      const core::editor::PieceTable& table,
+      EditorLanguage language = EditorLanguage::Cpp) {
+    core::editor::FoldSourceLanguage fl = core::editor::FoldSourceLanguage::PlainText;
+    if (language == EditorLanguage::C || language == EditorLanguage::Cpp) {
+      fl = core::editor::FoldSourceLanguage::Cpp;
+    } else if (language == EditorLanguage::Fortran) {
+      fl = core::editor::FoldSourceLanguage::Fortran;
+    }
+    return core::editor::FoldRangeEngine::extract(table, fl);
+  }
+
+  /** @brief Convenience overload extracting fold spans from the currently attached `BufferEngine`. */
+  [[nodiscard]] std::vector<core::editor::FoldSpan> extractFoldSpans() const {
+    return m_buffer ? extractFoldSpans(m_buffer->piece_table(), m_language)
+                    : std::vector<core::editor::FoldSpan>{};
+  }
+
   /** @brief Convenience overload extracting symbols from the currently attached `BufferEngine`. */
   [[nodiscard]] std::vector<AstSymbol> extractSymbols() const {
     return m_buffer ? extractSymbols(m_buffer->piece_table(), m_language)

@@ -118,6 +118,13 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
                 return m_treeSitter ? m_treeSitter->ancestorsAtByteOffset(pt, byteOff)
                                     : core::editor::ast_ancestors_at_byte_offset(pt, byteOff);
             });
+        m_editorController->vim_handler().set_fold_callbacks(
+            [this]() {
+                if ((m_foldRefreshTimer && m_foldRefreshTimer->isActive()) || m_engine.fold_tree().empty()) {
+                    refreshFoldRegions();
+                }
+            },
+            [this]() { applyFoldVisibility(); });
         m_editorController->vim_handler().set_search_callbacks(
             [this](bool forward) {
                 if (!m_findBar) return;

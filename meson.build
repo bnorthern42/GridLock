@@ -213,6 +213,8 @@ editor_core_src_files = [
   'src/core/editor/SelectionSet.cpp',
   'src/core/editor/AnchorStore.cpp',
   'src/core/editor/EditHistory.cpp',
+  'src/core/editor/FoldRangeEngine.cpp',
+  'src/core/editor/FoldTree.cpp',
   'src/core/editor/BufferEngine.cpp',
   'src/core/editor/AstOutline.cpp',
   'src/core/editor/StickyScopeResolver.cpp',
@@ -1044,8 +1046,8 @@ test('project_scaffolder_tests', gridlock_project_scaffolder_tests, env: ['QT_QP
 
 gridlock_code_folding_tests = executable('gridlock_code_folding_tests', ['tests/core/test_code_folding.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_code_folding.cpp', dependencies : qt6_dep),
-  dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
-test('code_folding_tests', gridlock_code_folding_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+  dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
+test('gridlock_code_folding_tests', gridlock_code_folding_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_workspace_replace_tests = executable('gridlock_workspace_replace_tests', ['tests/core/test_workspace_replace.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_workspace_replace.cpp', dependencies : qt6_dep),

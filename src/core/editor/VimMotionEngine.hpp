@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "FoldTree.hpp"
 #include "PieceTable.hpp"
 
 #include <cstddef>
@@ -124,6 +125,20 @@ class VimMotionEngine {
   [[nodiscard]] static VimMotionSpan motion_search(const PieceTable& table, size_t cursor_byte,
                                                    std::string_view pattern, bool forward,
                                                    bool whole_word, size_t count = 1);
+
+  /** @brief Fold-aware vertical `j` / `k` motions stepping over collapsed `FoldTree` intervals. */
+  [[nodiscard]] static VimMotionSpan motion_j_visible(
+      const PieceTable& table, const FoldTree& fold_tree, size_t cursor_byte, size_t count = 1,
+      std::optional<size_t> preferred_visual_col = std::nullopt, size_t tab_width = 4);
+  [[nodiscard]] static VimMotionSpan motion_k_visible(
+      const PieceTable& table, const FoldTree& fold_tree, size_t cursor_byte, size_t count = 1,
+      std::optional<size_t> preferred_visual_col = std::nullopt, size_t tab_width = 4);
+
+  /** @brief Moves downward (`zj`) or upward (`zk`) by `count` visible fold start lines in `fold_tree`. */
+  [[nodiscard]] static VimMotionSpan motion_zj(
+      const PieceTable& table, const FoldTree& fold_tree, size_t cursor_byte, size_t count = 1);
+  [[nodiscard]] static VimMotionSpan motion_zk(
+      const PieceTable& table, const FoldTree& fold_tree, size_t cursor_byte, size_t count = 1);
 };
 
 }  // namespace gridlock::core::editor

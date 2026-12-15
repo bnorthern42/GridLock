@@ -38,6 +38,8 @@ class VimInputHandler {
   using SearchStepCallback = std::function<bool(bool forward)>;
   using ExOpenCallback = std::function<void(const QString& initialPrefix)>;
   using CodeActionCallback = std::function<void()>;
+  using FoldEnsureCallback = std::function<void()>;
+  using FoldChangeCallback = std::function<void()>;
   using KeyReplayCallback = std::function<void(int key, Qt::KeyboardModifiers mods, const QString& text)>;
   using AstAncestorFn = core::editor::VimTextObjectResolver::AstAncestorFn;
 
@@ -72,6 +74,10 @@ class VimInputHandler {
   }
   void set_ex_open_callback(ExOpenCallback on_ex_open) { m_onExOpen = std::move(on_ex_open); }
   void set_code_action_callback(CodeActionCallback on_code_action) { m_onCodeAction = std::move(on_code_action); }
+  void set_fold_callbacks(FoldEnsureCallback on_ensure, FoldChangeCallback on_changed) {
+    m_onFoldEnsure = std::move(on_ensure);
+    m_onFoldChanged = std::move(on_changed);
+  }
   void set_key_replay_callback(KeyReplayCallback replay_fn) { m_keyReplayFn = std::move(replay_fn); }
   void set_ast_ancestor_provider(AstAncestorFn fn) { m_astAncestorFn = std::move(fn); }
 
@@ -100,6 +106,7 @@ class VimInputHandler {
     TextObjAround = 9,
     MacroRecordReg = 10,
     MacroPlayReg = 11,
+    Z = 12,
   };
 
   [[nodiscard]] std::optional<size_t> explicit_count() const;
@@ -189,6 +196,8 @@ class VimInputHandler {
   SearchStepCallback m_onSearchStep;
   ExOpenCallback m_onExOpen;
   CodeActionCallback m_onCodeAction;
+  FoldEnsureCallback m_onFoldEnsure;
+  FoldChangeCallback m_onFoldChanged;
   KeyReplayCallback m_keyReplayFn;
   AstAncestorFn m_astAncestorFn;
 };

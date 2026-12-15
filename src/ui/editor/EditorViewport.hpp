@@ -226,11 +226,20 @@ class EditorViewport : public QAbstractScrollArea {
                                                  bool* is_virtual_out = nullptr,
                                                  size_t* virt_line_index_out = nullptr) const;
 
-  /** @brief Total visual rows (`line_count() + total_virtual_lines()`). */
+  /** @brief Total visual rows (`line_count() - hidden_fold_lines + visible_virtual_lines()`). */
   [[nodiscard]] size_t total_visual_rows() const noexcept;
 
-  /** @brief Recomputes scrollbars and repaints after external anchor or `virt_lines` updates. */
+  /** @brief Recomputes scrollbars and repaints after external anchor, fold, or `virt_lines` updates. */
   void refresh_virtual_layout();
+
+  /** @brief Jumps to 0-based `(zero_based_line, byte_col)`, unfolding any collapsed fold hiding `zero_based_line`. */
+  void jump_to_line(size_t zero_based_line, size_t byte_col = 0);
+
+  /** @brief Returns the inline `... (N lines)` summary badge text for a collapsed header `zero_based_line` (empty if expanded). */
+  [[nodiscard]] QString collapsed_fold_badge_text(size_t zero_based_line) const;
+
+  /** @brief Returns the horizontal advance (including padding/gap) of the inline collapsed fold badge on `zero_based_line` (`0.0` if expanded). */
+  [[nodiscard]] qreal collapsed_fold_badge_width(size_t zero_based_line) const;
 
   /** @brief Exposes the underlying `TextLayoutCache` for syntax/diagnostic format attachment and tests. */
   [[nodiscard]] TextLayoutCache& layout_cache() noexcept { return m_layoutCache; }

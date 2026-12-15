@@ -54,6 +54,8 @@ struct EditorGutterPalette {
   QColor inactive_rank_fg = {0xD6, 0xE2, 0xF0};
   QColor lightbulb_fg = {0x61, 0xAF, 0xEF};
   QColor preferred_lightbulb_fg = {0xF5, 0x9E, 0x0B};
+  QColor fold_chevron_fg = {0x7C, 0x86, 0x99};
+  QColor fold_chevron_active_fg = {0x61, 0xAF, 0xEF};
 };
 
 /**
@@ -143,11 +145,18 @@ class EditorGutter : public QWidget {
   /** @brief Returns the center point in gutter-local coordinates for clicking the breakpoint lane on `line`. */
   [[nodiscard]] QPoint breakpoint_click_point(size_t line) const;
 
+  /** @brief Returns the center point in gutter-local coordinates for clicking the fold chevron lane on `line`. */
+  [[nodiscard]] QPoint fold_click_point(size_t line) const;
+
+  /** @brief Recomputes gutter width/margins and schedules a repaint after `FoldTree` updates. */
+  void refresh_folds();
+
   [[nodiscard]] QSize sizeHint() const override;
 
  signals:
   void breakpointToggled(size_t line, bool enabled);
   void codeActionBulbClicked(size_t line, QPoint globalPos);
+  void foldToggled(size_t line, bool collapsed);
 
  protected:
   bool eventFilter(QObject* watched, QEvent* event) override;
@@ -173,6 +182,7 @@ class EditorGutter : public QWidget {
   [[nodiscard]] int compute_gutter_width() const;
   [[nodiscard]] int compute_rank_lane_width() const;
   [[nodiscard]] int compute_lightbulb_lane_width() const noexcept;
+  [[nodiscard]] int compute_fold_lane_width() const noexcept;
   [[nodiscard]] QFont rank_pill_font() const;
   void sync_geometry_and_margins();
   [[nodiscard]] qreal line_height_px() const;
