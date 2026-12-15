@@ -19,12 +19,12 @@ GridLock **`v0.17`** focuses on internal memory-layout hardening, C99 Plugin ABI
 - [x] **AST & Preprocessor Code Folding (with Vim Fold Motions)** - Collapsible gutter fold markers for functions, namespaces, loops, `#region` blocks, and multi-line comments integrated with Vim `za`, `zo`, `zc`, `zM`, and `zR` motions (`TreeSitterService`, `EditorViewport` gutter folds, `VimMotionEngine`).
 - [x] **Deterministic Code Formatting (`clang-format` & `fprettify`)** - Format Document (`Ctrl+Shift+I`), Format Selection (`Ctrl+K Ctrl+F`), Vim `:Format` / `=`, and optional Format-on-Save honoring `.clang-format` and `fprettify` with minimal line-diff edits and `AnchorStore` breakpoint preservation (`CodeFormatterService`, `AnchorStore`).
 - [x] **Header / Source Switching (`Alt+O` / `:A`)** - One-key toggle between `.h`/`.hpp` headers and `.cpp`/`.c` implementation files via `clangd` `switchSourceHeader` with workspace `include/` <-> `src/` mirror fallback and Vim `:A` / `:AV` / `:AS` commands (`HeaderSourceSwitcher`, `EditorTabManager`).
+- [x] **Parameter-Placeholder Snippets, `snippets.toml` Manager & Multi-Forge Pack Importer** - Tab-stop snippet expansion (`$1`, `${1:default}`, `${2|a,b|}`, `$0` with `Tab` / `Shift+Tab`), global (`~/.config/gridlock/snippets.toml`), workspace (`.gridlock/snippets.toml`), and `snippets.d/snippets-<slug>.toml` TOML registry with `'''...'''` multiline templates, two-tab `Preferences -> Snippets` manager (live preview, duplicate-trigger detection, and trigger renaming), and multi-forge pack importer across GitHub, GitLab, Codeberg, Gitea/Forgejo, custom Git, Gist, and Pastebin ([Snippets Guide](snippets.md)).
 
 ---
 
 ## Planned & In Progress (`v0.17`)
 
 ### Editor Ergonomics, Navigation & Source Control
-- [ ] **Parameter-Placeholder Snippets & Live Templates** - Tab-stop snippet expansion (`forr`, `omp_par`, `mpi_init`, `struct`, Doxygen comments) with `Tab` and `Shift+Tab` placeholder jumping in Insert mode (`EditorViewport` snippet tab-stops, `LspCompletionPopup`).
 - [ ] **Git Gutter Diff Indicators, Hunk Popovers & Inline Blame** - Background git diff worker rendering added/modified/deleted gutter bars, inline hunk preview/revert popovers, and subtle current-line commit/author blame annotations (`QtConcurrent` git diff/blame worker, `EditorViewport` gutter).
 - [ ] **Split Editor Panes (`:vsp` / `:sp`) & Jump-List History (`Ctrl+O` / `Ctrl+I`)** - Side-by-side and stacked editor splits for viewing multiple files or inline buffer diffs alongside browser-style `Ctrl+O` / `Ctrl+I` cross-file cursor jump history (`EditorSplitContainer` `:vsp`/`:sp`, `CursorJumpHistory`).
