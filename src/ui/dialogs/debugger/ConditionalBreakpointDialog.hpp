@@ -55,6 +55,7 @@ public:
 
 signals:
     void itemChosen(const QString& insertText);
+    void completionAccepted(const gridlock::core::ClangdLspClient::LspCompletionItem& item);
 
 protected:
     void keyPressEvent(QKeyEvent* event) override;
@@ -64,6 +65,7 @@ protected:
 private:
     void updateColumnWidths();
 
+    QVector<core::ClangdLspClient::LspCompletionItem> m_items;
     int m_preferredWidth = 360;
     int m_maxDetailWidth = 0;
 };

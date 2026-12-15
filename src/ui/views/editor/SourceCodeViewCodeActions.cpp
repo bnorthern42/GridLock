@@ -712,4 +712,101 @@ void SourceCodeView::refreshLocalIfZeroDimmingFallback() {
   m_editorViewport->set_inactive_lines(std::move(lineSet));
 }
 
+void SourceCodeView::acceptCompletionItem(const core::ClangdLspClient::LspCompletionItem& item) {
+  if (m_readOnly) return;
+  const QString insertText = item.insertText.isEmpty() ? item.label : item.insertText;
+  if (insertText.isEmpty() && !item.textEdit.has_value() && item.additionalTextEdits.isEmpty()) {
+    return;
+  }
+
+  if (m_editorViewport && m_editorViewport->has_independent_selections()) {
+    m_editorViewport->push_local_selections_to_engine();
+    m_editorViewport->set_suppress_delta_shift(true);
+  }
+
+  size_t finalCursorOffset = 0;
+  {
+    core::editor::BufferEngine::ScopedUndoGroup undoGroup(m_engine, /*breakPriorCoalesce=*/true);
+
+    const size_t activeByte = m_engine.selections().primary().active_byte;
+    size_t replaceStart = activeByte;
+    size_t replaceEnd = activeByte;
+    std::string insUtf8 = insertText.toStdString();
+
+    if (item.textEdit.has_value()) {
+      replaceStart =
+          core::WorkspaceEditApplier::lspPositionToByteOffset(m_engine, item.textEdit->range.start);
+      replaceEnd =
+          core::WorkspaceEditApplier::lspPositionToByteOffset(m_engine, item.textEdit->range.end);
+      if (replaceEnd < replaceStart) replaceEnd = replaceStart;
+      insUtf8 = item.textEdit->newText.toStdString();
+    } else {
+      const auto pt = m_engine.offset_to_point(activeByte);
+      const std::string lineSlice =
+          m_engine.slice(m_engine.line_range(pt.line).start_byte, pt.column);
+      const QString line =
+          QString::fromUtf8(lineSlice.data(), static_cast<qsizetype>(lineSlice.size()));
+      const int arrowPos = line.lastIndexOf(QStringLiteral("->"));
+      const int scopePos = line.lastIndexOf(QStringLiteral("::"));
+      int sepPos = line.lastIndexOf(QLatin1Char('.'));
+      if (arrowPos >= 0) sepPos = (std::max)(sepPos, arrowPos + 1);
+      if (scopePos >= 0) sepPos = (std::max)(sepPos, scopePos + 1);
+      int identStart = static_cast<int>(line.size());
+      while (identStart > 0 && (QChar::isLetterOrNumber(line.at(identStart - 1).unicode()) ||
+                                line.at(identStart - 1) == QLatin1Char('_'))) {
+        --identStart;
+      }
+      if (sepPos >= 0 && identStart == sepPos + 1) {
+        replaceStart = m_engine.line_range(pt.line).start_byte +
+                       static_cast<size_t>(line.left(sepPos + 1).toUtf8().size());
+      } else if (identStart < line.size()) {
+        replaceStart = m_engine.line_range(pt.line).start_byte +
+                       static_cast<size_t>(line.left(identStart).toUtf8().size());
+      }
+    }
+
+    struct PendingByteEdit {
+      size_t start = 0;
+      size_t end = 0;
+      std::string text;
+      bool isPrimary = false;
+    };
+    std::vector<PendingByteEdit> edits;
+    edits.reserve(1u + static_cast<size_t>(item.additionalTextEdits.size()));
+    edits.push_back(PendingByteEdit{replaceStart, replaceEnd, insUtf8, true});
+
+    for (const core::LspTextEdit& addEdit : item.additionalTextEdits) {
+      const size_t s =
+          core::WorkspaceEditApplier::lspPositionToByteOffset(m_engine, addEdit.range.start);
+      size_t e = core::WorkspaceEditApplier::lspPositionToByteOffset(m_engine, addEdit.range.end);
+      if (e < s) e = s;
+      edits.push_back(PendingByteEdit{s, e, addEdit.newText.toStdString(), false});
+    }
+
+    std::stable_sort(edits.begin(), edits.end(),
+                     [](const PendingByteEdit& a, const PendingByteEdit& b) {
+                       return a.start > b.start;
+                     });
+
+    size_t earlierDeltaBeforePrimary = 0;
+    for (const auto& ed : edits) {
+      m_engine.replace_range(ed.start, ed.end - ed.start, ed.text);
+      if (!ed.isPrimary && ed.end <= replaceStart) {
+        earlierDeltaBeforePrimary += ed.text.size();
+        earlierDeltaBeforePrimary -= (ed.end - ed.start);
+      }
+    }
+    finalCursorOffset = replaceStart + earlierDeltaBeforePrimary + insUtf8.size();
+    m_engine.set_cursor(finalCursorOffset);
+  }
+
+  if (m_editorViewport && m_editorViewport->has_independent_selections()) {
+    m_editorViewport->set_suppress_delta_shift(false);
+    m_editorViewport->pull_local_selections_from_engine();
+    m_editorViewport->viewport()->update();
+  } else {
+    setCursorByteOffset(finalCursorOffset);
+  }
+}
+
 }  // namespace gridlock::ui

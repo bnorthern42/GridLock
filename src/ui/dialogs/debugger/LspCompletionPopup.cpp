@@ -49,7 +49,13 @@ LspCompletionPopup::LspCompletionPopup(QWidget* parent) : QTreeWidget(parent) {
 
     connect(this, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* item) {
         if (item) {
-            emit itemChosen(item->data(1, Qt::UserRole).toString());
+            const QString ins = item->data(1, Qt::UserRole).toString();
+            bool ok = false;
+            const int idx = item->data(1, Qt::UserRole + 1).toInt(&ok);
+            emit itemChosen(ins);
+            if (ok && idx >= 0 && idx < m_items.size()) {
+                emit completionAccepted(m_items.at(idx));
+            }
             hide();
         }
     });
@@ -77,6 +83,7 @@ void LspCompletionPopup::reloadStyle() {
 
 void LspCompletionPopup::setItems(const QVector<core::ClangdLspClient::LspCompletionItem>& items) {
     clear();
+    m_items = items;
     m_maxDetailWidth = 0;
     if (items.isEmpty()) {
         hide();
@@ -117,6 +124,7 @@ void LspCompletionPopup::setItems(const QVector<core::ClangdLspClient::LspComple
 
         treeItem->setText(1, it.label);
         treeItem->setData(1, Qt::UserRole, it.insertText.isEmpty() ? it.label : it.insertText);
+        treeItem->setData(1, Qt::UserRole + 1, static_cast<int>(topLevelItemCount() - 1));
         treeItem->setFont(1, labelFont);
         treeItem->setTextAlignment(1, Qt::AlignLeft | Qt::AlignVCenter);
         maxLabelW = (std::max)(maxLabelW, labelFm.horizontalAdvance(it.label));
@@ -201,7 +209,13 @@ void LspCompletionPopup::positionBelow(const QPoint& globalTopLeft, int preferre
 bool LspCompletionPopup::selectCurrent() {
     auto* cur = currentItem();
     if (cur) {
-        emit itemChosen(cur->data(1, Qt::UserRole).toString());
+        const QString ins = cur->data(1, Qt::UserRole).toString();
+        bool ok = false;
+        const int idx = cur->data(1, Qt::UserRole + 1).toInt(&ok);
+        emit itemChosen(ins);
+        if (ok && idx >= 0 && idx < m_items.size()) {
+            emit completionAccepted(m_items.at(idx));
+        }
         hide();
         return true;
     }

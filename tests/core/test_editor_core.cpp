@@ -454,6 +454,52 @@ void testUnifiedFiveCategoryAnchorsShiftAndUndo(TestContext& ctx) {
   EXPECT_EQ(ctx, eng.anchors().by_category(AnchorCategory::Breakpoint).size(), size_t{1});
 }
 
+void testAutocompleteInsertionSingleAtomicUndoStep(TestContext& ctx) {
+  BufferEngine eng("int main() {\n  std::\n  return 0;\n}\n");
+  // Place a breakpoint anchor on `  return 0;` (0-based line 2).
+  const AnchorId bpId =
+      eng.create_anchor(eng.line_range(2).start_byte, Gravity::Right, AnchorCategory::Breakpoint);
+
+  // Simulate user typing "vec" character-by-character after `std::` (coalesced into undo step 1).
+  const size_t afterScope = eng.text().find("std::") + 5;
+  eng.set_cursor(afterScope);
+  eng.insert_text("v");
+  eng.insert_text("e");
+  eng.insert_text("c");
+  EXPECT_EQ(ctx, eng.text(), std::string("int main() {\n  std::vec\n  return 0;\n}\n"));
+  EXPECT_EQ(ctx, eng.history().undo_depth(), size_t{1});
+
+  // Accept completion `vector<int>` replacing prefix `"vec"` + inserting `#include <vector>\n`
+  // via ScopedUndoGroup: must break prior typing coalesce and group into ONE atomic undo step!
+  {
+    BufferEngine::ScopedUndoGroup undoGroup(eng, /*breakPriorCoalesce=*/true);
+    const size_t activeByte = eng.selections().primary().active_byte;
+    const size_t prefixStart = activeByte - 3;  // "vec"
+    eng.replace_range(prefixStart, 3, "vector<int>");
+    eng.replace_range(0, 0, "#include <vector>\n");
+    eng.set_cursor(prefixStart + std::string("#include <vector>\n").size() +
+                   std::string("vector<int>").size());
+  }
+
+  const std::string acceptedText =
+      "#include <vector>\nint main() {\n  std::vector<int>\n  return 0;\n}\n";
+  EXPECT_EQ(ctx, eng.text(), acceptedText);
+  EXPECT_EQ(ctx, eng.history().undo_depth(), size_t{2});
+  EXPECT_EQ(ctx, eng.offset_to_point(*eng.anchor_offset(bpId)).line, size_t{3});
+
+  // ONE undo() reverts the entire completion (both `vector<int>` -> `vec` and `#include <vector>\n`)
+  // and leaves pre-completion typing `"vec"` intact as its own undo step!
+  EXPECT_TRUE(ctx, eng.undo());
+  EXPECT_EQ(ctx, eng.text(), std::string("int main() {\n  std::vec\n  return 0;\n}\n"));
+  EXPECT_EQ(ctx, eng.offset_to_point(*eng.anchor_offset(bpId)).line, size_t{2});
+  EXPECT_EQ(ctx, eng.history().undo_depth(), size_t{1});
+
+  // ONE redo() re-applies the entire completion atomically!
+  EXPECT_TRUE(ctx, eng.redo());
+  EXPECT_EQ(ctx, eng.text(), acceptedText);
+  EXPECT_EQ(ctx, eng.offset_to_point(*eng.anchor_offset(bpId)).line, size_t{3});
+}
+
 }  // namespace
 
 int main() {
@@ -471,6 +517,7 @@ int main() {
       {"testAnchorStoreGravityAcrossInsertDeleteUndoRedo", &testAnchorStoreGravityAcrossInsertDeleteUndoRedo},
       {"testBufferEngineWordMotionBackspaceDeleteAndDeltas", &testBufferEngineWordMotionBackspaceDeleteAndDeltas},
       {"testUnifiedFiveCategoryAnchorsShiftAndUndo", &testUnifiedFiveCategoryAnchorsShiftAndUndo},
+      {"testAutocompleteInsertionSingleAtomicUndoStep", &testAutocompleteInsertionSingleAtomicUndoStep},
   };
 
   for (const auto& tc : cases) {

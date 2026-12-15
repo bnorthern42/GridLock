@@ -514,6 +514,10 @@ public:
     bool applyCodeAction(const core::LspCodeActionItem& action);
     /// @brief Returns true if 1-based `lineOneBased` currently displays a quick-fix lightbulb in the gutter.
     [[nodiscard]] bool hasCodeActionLightbulbAtLine(int lineOneBased, bool* isPreferredOut = nullptr) const;
+    /// @brief Applies an accepted LSP completion item (prefix replacement + `additionalTextEdits`) in one atomic undo group.
+    void acceptCompletionItem(const core::ClangdLspClient::LspCompletionItem& item);
+    /// @brief Returns the active `LspCompletionPopup` instance (or `nullptr` before first invocation).
+    [[nodiscard]] LspCompletionPopup* completionPopup() const noexcept { return m_completionPopup; }
     /// @brief Returns the active `LspCodeActionPopup` instance (or `nullptr` before first invocation).
     [[nodiscard]] LspCodeActionPopup* codeActionPopup() const noexcept { return m_codeActionPopup; }
     /// @brief Returns the active `LspDiagnosticHoverCard` instance (or `nullptr` before first invocation).

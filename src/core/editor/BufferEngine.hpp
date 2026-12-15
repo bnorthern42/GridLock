@@ -193,6 +193,31 @@ class BufferEngine {
   /// @brief Returns the underlying `EditHistory`.
   [[nodiscard]] const EditHistory& history() const noexcept { return m_history; }
 
+  /**
+   * @class ScopedUndoGroup
+   * @brief RAII guard that breaks any prior typing coalesce run, opens a compound `EditHistory`
+   *        group, and seals coalescing on exit so multi-edit operations undo in one step.
+   */
+  class ScopedUndoGroup {
+   public:
+    explicit ScopedUndoGroup(BufferEngine& engine, bool breakPriorCoalesce = true)
+        : m_engine(&engine) {
+      if (breakPriorCoalesce) m_engine->seal_undo_coalescing();
+      m_engine->begin_undo_group();
+    }
+    ~ScopedUndoGroup() {
+      if (m_engine) {
+        m_engine->end_undo_group();
+        m_engine->seal_undo_coalescing();
+      }
+    }
+    ScopedUndoGroup(const ScopedUndoGroup&) = delete;
+    ScopedUndoGroup& operator=(const ScopedUndoGroup&) = delete;
+
+   private:
+    BufferEngine* m_engine = nullptr;
+  };
+
   /// @}
 
   /// @name Persistent byte anchors

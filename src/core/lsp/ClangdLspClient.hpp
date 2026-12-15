@@ -93,6 +93,8 @@ public:
         QString insertText; ///< Suffix text inserted into code editor or condition input.
         QString kindLabel;  ///< Kind category ("Field", "Method", "Variable", "Struct", "Keyword").
         QString detailType; ///< C++ type signature (e.g., "int", "double[5]", "float", "size_t").
+        QVector<LspTextEdit> additionalTextEdits; ///< Optional side edits (e.g. auto-`#include` insertions).
+        std::optional<LspTextEdit> textEdit;      ///< Optional explicit replacement range + text.
     };
     using CompletionEntry = LspCompletionItem;
 

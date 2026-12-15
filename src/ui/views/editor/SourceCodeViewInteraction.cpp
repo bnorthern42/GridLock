@@ -7,6 +7,7 @@
 #include "SourceCodeView.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
 #include "../../../core/lsp/FortlsLspClient.hpp"
+#include "../../../core/lsp/WorkspaceEditApplier.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../../core/plugins/PluginHostBridge.hpp"
@@ -774,26 +775,8 @@ QStringList SourceCodeView::editorCompletionsAtLine(int lineOneBased, const QStr
 void SourceCodeView::ensureCompletionPopup() {
     if (m_completionPopup) return;
     m_completionPopup = new LspCompletionPopup(this);
-    connect(m_completionPopup, &LspCompletionPopup::itemChosen, this, [this](const QString& insertText) {
-        const auto& sels = m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
-        const size_t activeByte = sels.primary().active_byte;
-        const auto pt = m_engine.offset_to_point(activeByte);
-        const std::string lineSlice = m_engine.slice(m_engine.line_range(pt.line).start_byte, pt.column);
-        const QString line = QString::fromUtf8(lineSlice.data(), static_cast<qsizetype>(lineSlice.size()));
-        const int arrowPos = line.lastIndexOf(QStringLiteral("->"));
-        const int scopePos = line.lastIndexOf(QStringLiteral("::"));
-        int sepPos = line.lastIndexOf(QLatin1Char('.'));
-        if (arrowPos >= 0) sepPos = (std::max)(sepPos, arrowPos + 1);
-        if (scopePos >= 0) sepPos = (std::max)(sepPos, scopePos + 1);
-        int identStart = static_cast<int>(line.size());
-        while (identStart > 0 && (QChar::isLetterOrNumber(line.at(identStart - 1).unicode()) || line.at(identStart - 1) == QLatin1Char('_'))) --identStart;
-        size_t replaceStart = activeByte;
-        if (sepPos >= 0 && identStart == sepPos + 1) replaceStart = m_engine.line_range(pt.line).start_byte + static_cast<size_t>(line.left(sepPos + 1).toUtf8().size());
-        else if (identStart < line.size()) replaceStart = m_engine.line_range(pt.line).start_byte + static_cast<size_t>(line.left(identStart).toUtf8().size());
-        const std::string insUtf8 = insertText.toStdString();
-        m_engine.replace_range(replaceStart, activeByte - replaceStart, insUtf8);
-        setCursorByteOffset(replaceStart + insUtf8.size());
-    });
+    connect(m_completionPopup, &LspCompletionPopup::completionAccepted, this,
+            &SourceCodeView::acceptCompletionItem);
 }
 
 void SourceCodeView::triggerCompletionPopupAtCursor(const QString& linePrefix, int lineOneBased) {
