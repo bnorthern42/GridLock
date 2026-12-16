@@ -487,6 +487,7 @@ void MainWindow::setMenuBarWindowControlsVisible(bool visible) {
  */
 void MainWindow::setupMenu() {
     QMenuBar* menuBar = new QMenuBar(this);
+    menuBar->setNativeMenuBar(false);
     setMenuBar(menuBar);
     class MenuBarDragFilter final : public QObject {
     public:

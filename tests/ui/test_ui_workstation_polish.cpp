@@ -444,6 +444,7 @@ void TestMainWindowUI::testModalShortcutIsolationEditRoutingMnemonicsAndFocusRin
 
   // 1. UX-012: All 6 top-level menus expose '&' keyboard mnemonics.
   QVERIFY(mw.menuBar() != nullptr);
+  QVERIFY(!mw.menuBar()->isNativeMenuBar());
   QStringList topMenuTitles;
   for (QAction* act : mw.menuBar()->actions()) {
     if (act && act->menu()) topMenuTitles.append(act->menu()->title());
