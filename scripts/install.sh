@@ -42,6 +42,7 @@ NO_DEPS=0
 DRY_RUN=0
 WIPE=0
 ASSUME_YES=0
+CLEAN_LEGACY=0
 INTERACTIVE=0
 REPLAY_CONFIG=0
 JOBS="$(nproc 2>/dev/null || echo 4)"
@@ -107,6 +108,8 @@ Dependency Backend Options:
       --system                 Force native Linux package manager (dnf/apt-get/pacman/zypper)
       --spack-install          Run 'spack install' for missing entries in SPACK_SPECS
       --no-deps                Skip package-manager/Spack dependency installation
+      --clean-legacy           Remove stale GridLock installs in alternate prefixes (/usr/local vs ~/.local)
+      --uninstall              Remove GridLock installation from --prefix and exit
       --dry-run                Print planned commands without modifying the system
   -h, --help                   Show this help message and exit
 
@@ -319,6 +322,7 @@ parse_args() {
             --spack-install) SPACK_INSTALL=1; BACKEND="spack"; EXPLICIT_FLAGS+=("BACKEND=spack" "SPACK_INSTALL=1"); shift ;;
             --no-deps) NO_DEPS=1; EXPLICIT_FLAGS+=("NO_DEPS=1"); shift ;;
             --wipe) WIPE=1; shift ;;
+            --clean-legacy) CLEAN_LEGACY=1; shift ;;
             --dry-run) DRY_RUN=1; shift ;;
             --with-playground) FEAT_PLAYGROUND="true"; EXPLICIT_FLAGS+=("FEAT_PLAYGROUND=true"); shift ;;
             --without-playground) FEAT_PLAYGROUND="false"; EXPLICIT_FLAGS+=("FEAT_PLAYGROUND=false"); shift ;;
@@ -673,64 +677,125 @@ run_doctor() {
 # ---------------------------------------------------------------------------
 # --uninstall: Remove installed GridLock & Qt-Advanced-Stylesheets artifacts
 # ---------------------------------------------------------------------------
+remove_gridlock_from_prefix() {
+    local target_prefix="$1"
+    [[ -z "${target_prefix}" ]] && return 0
+
+    local -a matched=()
+    local p
+    shopt -s nullglob
+    local -a candidates=(
+        "${target_prefix}/bin/gridlock"
+        "${target_prefix}"/lib/libgridlock*
+        "${target_prefix}"/lib64/libgridlock*
+        "${target_prefix}"/lib/*/libgridlock*
+        "${target_prefix}/lib/gridlock"
+        "${target_prefix}/lib64/gridlock"
+        "${target_prefix}"/lib/*/gridlock
+        "${target_prefix}/include/gridlock"
+        "${target_prefix}/share/gridlock"
+        "${target_prefix}"/share/applications/*gridlock*.desktop
+        "${target_prefix}"/share/icons/hicolor/*/apps/*gridlock*
+        "${target_prefix}"/share/metainfo/*gridlock*
+    )
+    shopt -u nullglob
+
+    for p in "${candidates[@]}"; do
+        if [[ -e "${p}" || -L "${p}" ]]; then
+            matched+=("${p}")
+        fi
+    done
+
+    if [[ "${#matched[@]}" -eq 0 ]]; then
+        echo "No GridLock artifacts found under ${target_prefix}."
+        return 0
+    fi
+
+    echo "Matched GridLock artifacts under ${target_prefix}:"
+    for p in "${matched[@]}"; do
+        echo "  - ${p}"
+    done
+
+    if [[ "${ASSUME_YES}" -ne 1 && "${DRY_RUN}" -ne 1 ]]; then
+        local reply
+        read -r -p "Remove these ${#matched[@]} item(s) from ${target_prefix}? [y/N] " reply
+        case "${reply}" in
+            [yY]|[yY][eE][sS]) ;;
+            *)
+                echo "Skipped removal for ${target_prefix}."
+                return 0
+                ;;
+        esac
+    fi
+
+    local use_sudo=0
+    if [[ ! -w "${target_prefix}" ]]; then
+        use_sudo=1
+    fi
+
+    for p in "${matched[@]}"; do
+        if [[ "${DRY_RUN}" -eq 1 ]]; then
+            if [[ "${use_sudo}" -eq 1 ]]; then
+                log_cmd sudo rm -rf "${p}"
+            else
+                log_cmd rm -rf "${p}"
+            fi
+        else
+            if [[ "${use_sudo}" -eq 1 ]]; then
+                sudo rm -rf "${p}"
+            else
+                rm -rf "${p}"
+            fi
+        fi
+    done
+
+    if command -v update-desktop-database >/dev/null 2>&1 && [[ -d "${target_prefix}/share/applications" || "${DRY_RUN}" -eq 1 ]]; then
+        if [[ "${DRY_RUN}" -eq 1 ]]; then
+            if [[ "${use_sudo}" -eq 1 ]]; then
+                log_cmd sudo update-desktop-database "${target_prefix}/share/applications"
+            else
+                log_cmd update-desktop-database "${target_prefix}/share/applications"
+            fi
+        else
+            if [[ "${use_sudo}" -eq 1 ]]; then
+                sudo update-desktop-database "${target_prefix}/share/applications" || true
+            else
+                update-desktop-database "${target_prefix}/share/applications" || true
+            fi
+        fi
+    fi
+
+    if command -v gtk-update-icon-cache >/dev/null 2>&1 && [[ -d "${target_prefix}/share/icons/hicolor" || "${DRY_RUN}" -eq 1 ]]; then
+        if [[ "${DRY_RUN}" -eq 1 ]]; then
+            if [[ "${use_sudo}" -eq 1 ]]; then
+                log_cmd sudo gtk-update-icon-cache -f -t "${target_prefix}/share/icons/hicolor"
+            else
+                log_cmd gtk-update-icon-cache -f -t "${target_prefix}/share/icons/hicolor"
+            fi
+        else
+            if [[ "${use_sudo}" -eq 1 ]]; then
+                sudo gtk-update-icon-cache -f -t "${target_prefix}/share/icons/hicolor" || true
+            else
+                gtk-update-icon-cache -f -t "${target_prefix}/share/icons/hicolor" || true
+            fi
+        fi
+    fi
+}
+
 run_uninstall() {
     echo "=== GridLock Uninstaller ==="
-    echo "  Prefix  : ${PREFIX}"
-    echo "  Dry Run : ${DRY_RUN}"
+    echo "  Prefix      : ${PREFIX}"
+    echo "  Clean Legacy: ${CLEAN_LEGACY}"
+    echo "  Dry Run     : ${DRY_RUN}"
 
-    local removed_any=0
-    remove_path() {
-        local p="$1"
-        if [[ -e "${p}" || -L "${p}" ]] || [[ "${DRY_RUN}" -eq 1 ]]; then
-            if [[ -e "${p}" || -L "${p}" ]]; then
-                removed_any=1
-            fi
-            run_install_cmd rm -rf "${p}"
+    if [[ "${CLEAN_LEGACY}" -eq 1 ]]; then
+        remove_gridlock_from_prefix "/usr/local"
+        remove_gridlock_from_prefix "${HOME}/.local"
+        if [[ "${PREFIX}" != "/usr/local" && "${PREFIX}" != "${HOME}/.local" ]]; then
+            remove_gridlock_from_prefix "${PREFIX}"
         fi
-    }
-
-    remove_path "${PREFIX}/bin/gridlock"
-    remove_path "${PREFIX}/lib/gridlock"
-    remove_path "${PREFIX}/lib64/gridlock"
-    remove_path "${PREFIX}/include/gridlock"
-    remove_path "${PREFIX}/include/qtadvancedstylesheets"
-    remove_path "${PREFIX}/lib/cmake/qtadvancedstylesheets"
-    remove_path "${PREFIX}/lib64/cmake/qtadvancedstylesheets"
-    remove_path "${PREFIX}/share/applications/gridlock.desktop"
-    local icon_size
-    for icon_size in 16 32 48 64 128 256 512; do
-        remove_path "${PREFIX}/share/icons/hicolor/${icon_size}x${icon_size}/apps/gridlock.png"
-    done
-    remove_path "${PREFIX}/share/pixmaps/gridlock.png"
-    remove_path "${PREFIX}/share/icons/hicolor/scalable/apps/gridlock.svg"
-
-    local libdir f
-    for libdir in "${PREFIX}/lib" "${PREFIX}/lib64"; do
-        if [[ -d "${libdir}" ]]; then
-            shopt -s nullglob
-            for f in "${libdir}"/libqtadvancedcss*; do
-                removed_any=1
-                run_install_cmd rm -rf "${f}"
-            done
-            shopt -u nullglob
-        elif [[ "${DRY_RUN}" -eq 1 && "${libdir}" == "${PREFIX}/lib" ]]; then
-            log_cmd rm -rf "${libdir}/libqtadvancedcss*"
-        fi
-    done
-
-    if command -v update-desktop-database >/dev/null 2>&1 && [[ -d "${PREFIX}/share/applications" || "${DRY_RUN}" -eq 1 ]]; then
-        run_install_cmd update-desktop-database "${PREFIX}/share/applications" || true
-    fi
-    if command -v gtk-update-icon-cache >/dev/null 2>&1 && [[ -d "${PREFIX}/share/icons/hicolor" || "${DRY_RUN}" -eq 1 ]]; then
-        run_install_cmd gtk-update-icon-cache -f -t "${PREFIX}/share/icons/hicolor" || true
-    fi
-
-    if [[ "${DRY_RUN}" -eq 1 ]]; then
-        echo "Dry-run uninstall complete for ${PREFIX}."
-    elif [[ "${removed_any}" -eq 1 ]]; then
-        echo "GridLock artifacts removed cleanly from ${PREFIX}."
     else
-        echo "No GridLock artifacts were found under ${PREFIX}."
+        remove_gridlock_from_prefix "${PREFIX}"
     fi
 }
 
@@ -1168,6 +1233,14 @@ fi
 resolve_build_system
 resolve_build_dir
 
+if [[ "${CLEAN_LEGACY}" -eq 1 ]]; then
+    if [[ "${PREFIX}" == "${HOME}/.local" ]]; then
+        remove_gridlock_from_prefix "/usr/local"
+    elif [[ "${PREFIX}" == "/usr/local" ]]; then
+        remove_gridlock_from_prefix "${HOME}/.local"
+    fi
+fi
+
 PKG_MGR="$(detect_pkg_manager)"
 if [[ "${BACKEND}" == "auto" ]]; then
     if [[ -n "${SPACK_ROOT:-}" ]]; then
@@ -1345,4 +1418,11 @@ echo "Saved configuration: ${BUILD_DIR}/install-config.env (replay with: ./scrip
 if [[ ":${PATH}:" != *":${PREFIX}/bin:"* ]]; then
     echo "Tip: add '${PREFIX}/bin' to PATH to launch 'gridlock' directly:"
     echo "  export PATH=\"${PREFIX}/bin:\${PATH}\""
+fi
+
+resolved_gridlock="$(command -v gridlock 2>/dev/null || true)"
+if [[ -n "${resolved_gridlock}" && "${resolved_gridlock}" != "${PREFIX}/bin/gridlock" ]]; then
+    echo ""
+    echo "$(c_yellow "WARNING: 'gridlock' in PATH resolves to '${resolved_gridlock}', which shadows '${PREFIX}/bin/gridlock'.") "
+    echo "         Re-run with '--clean-legacy' (or '--uninstall --prefix $(dirname "$(dirname "${resolved_gridlock}")")') to remove the stale installation."
 fi
