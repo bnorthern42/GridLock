@@ -43,6 +43,9 @@ DRY_RUN=0
 WIPE=0
 ASSUME_YES=0
 CLEAN_LEGACY=0
+MIN_QT6_VER="6.5.0"
+MIN_MESON_VER="1.3.0"
+MIN_CMAKE_VER="3.25"
 INTERACTIVE=0
 REPLAY_CONFIG=0
 JOBS="$(nproc 2>/dev/null || echo 4)"
@@ -1092,21 +1095,57 @@ run_interactive_wizard() {
 install_system_deps() {
     case "${PKG_MGR}" in
         dnf)
-            local pkgs=(gcc-c++ cmake meson ninja-build pkgconf-pkg-config git qt6-qtbase-devel gdb binutils)
-            if [[ "${MODE}" == "full" ]]; then
-                pkgs+=(clang clang-tools-extra qt6-qtdeclarative-devel qt6-qtsvg-devel qt6-qttools-devel qt6-qtwayland-devel qtermwidget-qt6-devel tomlplusplus-devel sqlite-devel openmpi openmpi-devel elfutils patchelf xcb-util-cursor)
+            local qt6_ok=0 meson_ok=0 cmake_ok=0
+            if command -v pkg-config >/dev/null 2>&1 && pkg-config --atleast-version="${MIN_QT6_VER}" Qt6Core Qt6Widgets 2>/dev/null; then
+                if [[ "${FEAT_SVG}" == "disabled" ]] || pkg-config --atleast-version="${MIN_QT6_VER}" Qt6Svg 2>/dev/null; then
+                    qt6_ok=1
+                fi
             fi
-            local missing_pkgs=()
-            local pkg
-            for pkg in "${pkgs[@]}"; do
+            if command -v meson >/dev/null 2>&1; then
+                local cur_meson
+                cur_meson="$(meson --version 2>/dev/null | head -n1)"
+                if [[ -n "${cur_meson}" && "$(printf '%s\n%s\n' "${MIN_MESON_VER}" "${cur_meson}" | sort -V | head -n1)" == "${MIN_MESON_VER}" ]]; then
+                    meson_ok=1
+                fi
+            fi
+            if command -v cmake >/dev/null 2>&1; then
+                local cur_cmake
+                cur_cmake="$(cmake --version 2>/dev/null | head -n1 | awk '{print $3}')"
+                if [[ -n "${cur_cmake}" && "$(printf '%s\n%s\n' "${MIN_CMAKE_VER}" "${cur_cmake}" | sort -V | head -n1)" == "${MIN_CMAKE_VER}" ]]; then
+                    cmake_ok=1
+                fi
+            fi
+
+            local required_pkgs=(gcc-c++ cmake meson ninja-build pkgconf-pkg-config git qt6-qtbase-devel gdb binutils)
+            local optional_pkgs=()
+            if [[ "${MODE}" == "full" ]]; then
+                required_pkgs+=(clang clang-tools-extra qt6-qtdeclarative-devel qt6-qtsvg-devel qt6-qttools-devel tomlplusplus-devel sqlite-devel openmpi openmpi-devel elfutils patchelf xcb-util-cursor)
+                optional_pkgs+=(qt6-qtwayland-devel qtermwidget-qt6-devel)
+            fi
+
+            local missing_required=() missing_optional=() pkg
+            for pkg in "${required_pkgs[@]}"; do
+                [[ "${qt6_ok}" -eq 1 && "${pkg}" == qt6-* ]] && continue
+                [[ "${meson_ok}" -eq 1 && "${pkg}" == "meson" ]] && continue
+                [[ "${cmake_ok}" -eq 1 && "${pkg}" == "cmake" ]] && continue
                 if ! rpm -q "$pkg" >/dev/null 2>&1; then
-                    missing_pkgs+=("$pkg")
+                    missing_required+=("$pkg")
                 fi
             done
-            if [[ ${#missing_pkgs[@]} -eq 0 ]]; then
-                echo "All required RPM packages are already installed."
+            for pkg in "${optional_pkgs[@]}"; do
+                [[ "${qt6_ok}" -eq 1 && "${pkg}" == qt6-* ]] && continue
+                if ! rpm -q "$pkg" >/dev/null 2>&1; then
+                    missing_optional+=("$pkg")
+                fi
+            done
+
+            if [[ ${#missing_required[@]} -eq 0 ]]; then
+                echo "All required RPM packages are already satisfied."
             else
-                run_root dnf install -y --skip-unavailable --skip-broken --no-best "${missing_pkgs[@]}"
+                run_root dnf install -y --skip-unavailable --no-best "${missing_required[@]}"
+            fi
+            if [[ ${#missing_optional[@]} -gt 0 ]]; then
+                run_root dnf install -y --skip-unavailable --skip-broken --no-best "${missing_optional[@]}" || true
             fi
             if [[ "${MODE}" == "full" && -d /usr/lib64/openmpi/bin ]]; then
                 export PATH="/usr/lib64/openmpi/bin:${PATH}"
