@@ -782,6 +782,7 @@ void MainWindow::syncVimModeAcrossWorkspace() {
     }
   }
   updateVimStatusIndicator();
+  if (m_zenModeActive) syncZenStatusBarVisibility();
 }
 
 void MainWindow::updateVimStatusIndicator() {

@@ -779,6 +779,8 @@ private:
     QHash<QString, bool> m_zenSavedToolbarVisibility;
     bool m_zenSavedMenuBarVisible = true;
     bool m_zenSavedStatusBarVisible = true;
+    QList<QPair<QPointer<QWidget>, bool>> m_zenSavedStatusWidgetVisibility;
+    void syncZenStatusBarVisibility();
     EditorViewMode m_zenSavedEditorViewMode = EditorViewMode::SourceOnly;
     bool m_zenSavedBottomContainerVisible = true;
     QList<int> m_zenSavedVerticalSplitterSizes;

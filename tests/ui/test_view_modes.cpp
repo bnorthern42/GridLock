@@ -644,6 +644,55 @@ class TestViewModes : public QObject {
       QCOMPARE(!it.key()->isHidden(), it.value());
     }
   }
+
+  void testZenModeKeepsVimIndicatorAndExBarVisible() {
+    gridlock::ui::MainWindow mw;
+    mw.resize(1280, 800);
+    mw.show();
+    QCoreApplication::processEvents();
+
+    auto* sv = mw.getSourceCodeView();
+    QVERIFY(sv != nullptr);
+    auto* vimPill = mw.findChild<QWidget*>(QStringLiteral("statusVimModePill"));
+    QVERIFY(vimPill != nullptr);
+
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    const bool origVim = cfg.vimModeEnabled();
+    cfg.setVimModeEnabled(true);
+    QCoreApplication::processEvents();
+    QVERIFY(vimPill->isVisible());
+
+    mw.setZenMode(true);
+    QCoreApplication::processEvents();
+    QVERIFY(mw.isZenModeActive());
+    QVERIFY(mw.statusBar() != nullptr && mw.statusBar()->isVisible());
+    QVERIFY(vimPill->isVisible());
+
+    sv->openExCommandBar(QString());
+    QCoreApplication::processEvents();
+    auto* exBar = sv->findChild<QWidget*>(QStringLiteral("VimExCommandBar"));
+    QVERIFY(exBar != nullptr && exBar->isVisible());
+    sv->closeExCommandBar();
+    QCoreApplication::processEvents();
+    QVERIFY(!exBar->isVisible());
+
+    cfg.setVimModeEnabled(false);
+    QCoreApplication::processEvents();
+    QVERIFY(!mw.statusBar()->isVisible());
+
+    cfg.setVimModeEnabled(true);
+    QCoreApplication::processEvents();
+    QVERIFY(mw.statusBar()->isVisible());
+    QVERIFY(vimPill->isVisible());
+
+    mw.setZenMode(false);
+    QCoreApplication::processEvents();
+    QVERIFY(!mw.isZenModeActive());
+    QVERIFY(mw.statusBar()->isVisible());
+
+    cfg.setVimModeEnabled(origVim);
+    QCoreApplication::processEvents();
+  }
 };
 
 QTEST_MAIN(TestViewModes)

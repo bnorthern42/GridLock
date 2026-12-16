@@ -719,6 +719,14 @@ void MainWindow::setZenMode(bool enabled) {
     m_zenSavedEditorViewMode = m_editorViewMode;
     m_zenSavedMenuBarVisible = (menuBar() != nullptr) ? !menuBar()->isHidden() : true;
     m_zenSavedStatusBarVisible = (statusBar() != nullptr) ? !statusBar()->isHidden() : true;
+    m_zenSavedStatusWidgetVisibility.clear();
+    if (QStatusBar* sb = statusBar()) {
+      for (QObject* child : sb->children()) {
+        auto* w = qobject_cast<QWidget*>(child);
+        if (!w || w == m_statusVimModeLabel || w == m_statusVimPendingLabel || w->inherits("QSizeGrip")) continue;
+        m_zenSavedStatusWidgetVisibility.append({QPointer<QWidget>(w), !w->isHidden()});
+      }
+    }
     m_zenSavedToolbarVisibility.clear();
     const QList<QToolBar*> toolbars = findChildren<QToolBar*>();
     for (QToolBar* tb : toolbars) {
@@ -753,9 +761,10 @@ void MainWindow::setZenMode(bool enabled) {
       vertSplit->setSizes({(std::max)(vertSplit->height(), 600), 0});
     }
     if (menuBar()) menuBar()->setVisible(false);
-    if (statusBar()) statusBar()->setVisible(false);
 
     m_zenModeActive = true;
+    syncZenStatusBarVisibility();
+    updateVimStatusIndicator();
     const bool hideInlayInZen = gridlock::core::ConfigManager::instance().hideInlayHintsInZenMode();
     if (m_editorTabManager) {
       for (SourceCodeView* sv : m_editorTabManager->openViews()) {
@@ -798,7 +807,12 @@ void MainWindow::setZenMode(bool enabled) {
 
     // 3. Restore menu bar, status bar, docks, and toolbars.
     if (menuBar()) menuBar()->setVisible(m_zenSavedMenuBarVisible);
+    for (const auto& entry : m_zenSavedStatusWidgetVisibility) {
+      if (entry.first) entry.first->setVisible(entry.second);
+    }
+    m_zenSavedStatusWidgetVisibility.clear();
     if (statusBar()) statusBar()->setVisible(m_zenSavedStatusBarVisible);
+    updateVimStatusIndicator();
     if (!m_zenSavedWindowState.isEmpty()) {
       (void)restoreState(m_zenSavedWindowState);
     }
@@ -859,6 +873,25 @@ bool MainWindow::shouldEscapeExitZenMode() const {
     }
   }
   return true;
+}
+
+void MainWindow::syncZenStatusBarVisibility() {
+  if (!m_zenModeActive) return;
+  QStatusBar* sb = statusBar();
+  if (!sb) return;
+  SourceCodeView* sv = getSourceCodeView();
+  const bool vimEnabled = (sv != nullptr) ? sv->isVimModeEnabled()
+                                          : gridlock::core::ConfigManager::instance().vimModeEnabled();
+  if (vimEnabled) {
+    for (QObject* child : sb->children()) {
+      auto* w = qobject_cast<QWidget*>(child);
+      if (!w || w == m_statusVimModeLabel || w == m_statusVimPendingLabel || w->inherits("QSizeGrip")) continue;
+      w->setVisible(false);
+    }
+    sb->setVisible(true);
+  } else {
+    sb->setVisible(false);
+  }
 }
 
 }  // namespace gridlock::ui
