@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-16
+
+### Fixed
+- **BUG-001 (Zen Mode + Vim):** Kept the Vim mode indicator and `:` Ex command bar visible and functional while Zen Mode is active, restoring the normal status bar on exit.
+- **BUG-002 (KDE Plasma Menu Bar):** Disabled `QMenuBar::nativeMenuBar` in `MainWindow::setupMenu()` so `File / Edit / View / Debug / Tools / Help` render in-window on KDE Plasma instead of exporting over D-Bus.
+- **Installer (`scripts/install.sh`):** Hardened Fedora/Ultramarine (`dnf5`) installs with minimum-version preflight for Qt6/Meson/CMake via `pkg-config`, skipping already-installed RPMs, isolating optional packages with `--skip-unavailable --skip-broken --no-best`, adding `--clean-legacy` / `--uninstall` and `--build-system bazel` support, and auto-cleaning stale `CMakeCache.txt` on generator mismatch.
+
+### Documentation & UI Polish
+- **Preferences:** Noted in the `PreferencesDialog` tooltip that **Show Window Controls in Menu Bar** is intended for tiling and scrolling window managers without native titlebars.
+
 ## [0.17.0] - 2026-12-15
 
 ### Added

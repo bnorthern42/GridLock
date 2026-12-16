@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(GridLock
-  VERSION 0.17.0
+  VERSION 0.17.1
   LANGUAGES C CXX
 )
 
