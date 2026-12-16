@@ -11,7 +11,8 @@
 .ninja_log
 compile_commands.json
 .mesonbuilder/
-
+.idea/
+.venv-docs/
 # Compiled Object Files & Libraries
 *.o
 *.obj
@@ -78,3 +79,7 @@ tetris.lua
 tutorial/mpi_mm
 tutorial/simd_struct_watch
 wiki_tmp/
+TODO.csv
+TODO.txt
+scratch.lua
+tetris.lua
