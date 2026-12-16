@@ -1013,7 +1013,18 @@ install_system_deps() {
             if [[ "${MODE}" == "full" ]]; then
                 pkgs+=(clang clang-tools-extra qt6-qtdeclarative-devel qt6-qtsvg-devel qt6-qttools-devel qt6-qtwayland-devel qtermwidget-qt6-devel tomlplusplus-devel sqlite-devel openmpi openmpi-devel elfutils patchelf xcb-util-cursor)
             fi
-            run_root dnf install -y "${pkgs[@]}"
+            local missing_pkgs=()
+            local pkg
+            for pkg in "${pkgs[@]}"; do
+                if ! rpm -q "$pkg" >/dev/null 2>&1; then
+                    missing_pkgs+=("$pkg")
+                fi
+            done
+            if [[ ${#missing_pkgs[@]} -eq 0 ]]; then
+                echo "All required RPM packages are already installed."
+            else
+                run_root dnf install -y --skip-unavailable --no-best "${missing_pkgs[@]}"
+            fi
             if [[ "${MODE}" == "full" && -d /usr/lib64/openmpi/bin ]]; then
                 export PATH="/usr/lib64/openmpi/bin:${PATH}"
             fi
