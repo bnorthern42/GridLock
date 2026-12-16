@@ -269,7 +269,7 @@ void PreferencesDialog::ensurePageCreated(int pageIdx) {
                 m_menuBarWindowControlsCheck = new QCheckBox(tr("Show Window Controls in Menu Bar"), m_appearancePage);
                 m_menuBarWindowControlsCheck->setObjectName(QStringLiteral("menuBarWindowControlsCheck"));
                 m_menuBarWindowControlsCheck->setChecked(gridlock::core::ConfigManager::instance().showMenuBarWindowControls());
-                m_menuBarWindowControlsCheck->setToolTip(tr("Show Minimize, Maximize, and Close corner buttons and drag-to-move support on the menu bar."));
+                m_menuBarWindowControlsCheck->setToolTip(tr("Show Minimize, Maximize, and Close corner buttons and drag-to-move support on the menu bar (recommended for tiling/scrolling WMs without native titlebars; leave off on KDE/GNOME to avoid duplicate controls)."));
                 appForm->addRow(tr("Window Chrome:"), m_menuBarWindowControlsCheck);
             }
             page = m_appearancePage;
