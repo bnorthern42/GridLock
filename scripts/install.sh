@@ -1364,9 +1364,24 @@ cd "${ROOT_DIR}"
 echo "Syncing Git submodules..."
 run_cmd git submodule update --init --recursive
 
+prepare_cmake_build_dir() {
+    local build_dir="$1"
+    local generator="$2"
+    local cache_file="${build_dir}/CMakeCache.txt"
+    if [[ -f "${cache_file}" ]]; then
+        local cached_gen
+        cached_gen="$(grep -m1 '^CMAKE_GENERATOR:INTERNAL=' "${cache_file}" 2>/dev/null | cut -d= -f2- || true)"
+        if [[ -n "${cached_gen}" && "${cached_gen}" != "${generator}" ]]; then
+            echo "Stale CMake generator (${cached_gen} != ${generator}) in ${build_dir}; cleaning cache..."
+            run_cmd rm -rf "${cache_file}" "${build_dir}/CMakeFiles"
+        fi
+    fi
+}
+
 ACSS_SRC="${ROOT_DIR}/external/Qt-Advanced-Stylesheets"
 ACSS_BUILD="${ACSS_SRC}/build"
 echo "Configuring and building Qt-Advanced-Stylesheets into ${PREFIX}..."
+prepare_cmake_build_dir "${ACSS_BUILD}" "Ninja"
 run_cmd cmake -S "${ACSS_SRC}" -B "${ACSS_BUILD}" -GNinja \
     -DQT_VERSION_MAJOR=6 \
     -DACSS_BUILD_EXAMPLES=OFF \
@@ -1485,6 +1500,7 @@ else
     )
 
     echo "Configuring CMake (${BUILD_DIR})..."
+    prepare_cmake_build_dir "${BUILD_DIR}" "Ninja"
     run_cmd cmake "${CMAKE_ARGS[@]}"
 
     echo "Compiling GridLock with CMake/Ninja (-j ${JOBS})..."
