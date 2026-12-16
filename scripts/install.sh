@@ -31,7 +31,7 @@ c_dim()    { if [[ "${USE_COLOR}" -eq 1 ]]; then printf '\033[2m%s\033[0m' "$*";
 ACTION="install"       # install | doctor | uninstall
 PRESET="workstation"   # workstation | hpc | lite
 MODE="full"            # full | lite
-BUILD_SYSTEM="auto"    # auto | meson | cmake
+BUILD_SYSTEM="auto"    # auto | meson | cmake | bazel
 PREFIX="${HOME}/.local"
 BACKEND="auto"         # auto | spack | system
 COMPILER="auto"        # auto | g++ | clang++ | mpicxx
@@ -81,7 +81,7 @@ Profile & Build System Options:
       --preset <workstation|hpc|lite>
                                Apply preset defaults (workstation=full, hpc=full+spack, lite=minimal)
       --mode <full|lite>       Build full workstation features (default) or headless/minimal lite build
-      --build-system <auto|meson|cmake>
+      --build-system <auto|meson|cmake|bazel>
                                Select build system (default: auto -> meson)
       --buildtype <release|debugoptimized|debug>
                                Compiler optimization / debug-info profile (default: release)
@@ -390,8 +390,10 @@ detect_pkg_manager() {
 resolve_build_system() {
     local has_meson=0
     local has_cmake=0
+    local has_bazel=0
     [[ -f "${ROOT_DIR}/meson.build" ]] && has_meson=1
     [[ -f "${ROOT_DIR}/CMakeLists.txt" ]] && has_cmake=1
+    [[ -f "${ROOT_DIR}/BUILD.bazel" ]] && has_bazel=1
 
     case "${BUILD_SYSTEM}" in
         auto)
@@ -399,8 +401,10 @@ resolve_build_system() {
                 BUILD_SYSTEM="meson"
             elif [[ "${has_cmake}" -eq 1 ]]; then
                 BUILD_SYSTEM="cmake"
+            elif [[ "${has_bazel}" -eq 1 ]]; then
+                BUILD_SYSTEM="bazel"
             else
-                echo "ERROR: Neither meson.build nor CMakeLists.txt found in ${ROOT_DIR}." >&2
+                echo "ERROR: Neither meson.build, CMakeLists.txt, nor BUILD.bazel found in ${ROOT_DIR}." >&2
                 exit 1
             fi
             ;;
@@ -416,8 +420,14 @@ resolve_build_system() {
                 exit 1
             fi
             ;;
+        bazel)
+            if [[ "${has_bazel}" -eq 0 ]]; then
+                echo "ERROR: --build-system bazel requested, but ${ROOT_DIR}/BUILD.bazel does not exist." >&2
+                exit 1
+            fi
+            ;;
         *)
-            echo "ERROR: Unsupported --build-system '${BUILD_SYSTEM}'. Expected 'auto', 'meson', or 'cmake'." >&2
+            echo "ERROR: Unsupported --build-system '${BUILD_SYSTEM}'. Expected 'auto', 'meson', 'cmake', or 'bazel'." >&2
             exit 1
             ;;
     esac
@@ -427,6 +437,8 @@ resolve_build_dir() {
     if [[ -z "${BUILD_DIR}" ]]; then
         if [[ "${BUILD_SYSTEM}" == "cmake" ]]; then
             BUILD_DIR="${ROOT_DIR}/build-cmake"
+        elif [[ "${BUILD_SYSTEM}" == "bazel" ]]; then
+            BUILD_DIR="${ROOT_DIR}/bazel-bin"
         else
             BUILD_DIR="${ROOT_DIR}/builddir"
         fi
@@ -978,16 +990,22 @@ run_interactive_wizard() {
     # Step 2: Build System
     local meson_avail="missing"
     local cmake_avail="missing"
+    local bazel_avail="missing"
     command -v meson >/dev/null 2>&1 && meson_avail="available"
     command -v cmake >/dev/null 2>&1 && cmake_avail="available"
+    (command -v bazelisk >/dev/null 2>&1 || command -v bazel >/dev/null 2>&1) && bazel_avail="available"
     local bs_options=("meson (canonical - meson.build, tool: ${meson_avail})")
     if [[ -f "${ROOT_DIR}/CMakeLists.txt" ]]; then
         bs_options+=("cmake (optional - CMakeLists.txt, tool: ${cmake_avail})")
+    fi
+    if [[ -f "${ROOT_DIR}/BUILD.bazel" ]]; then
+        bs_options+=("bazel (optional - BUILD.bazel, tool: ${bazel_avail})")
     fi
     local bs_choice
     bs_choice="$(tui_choose "${tui}" "2/4 Select Build System:" "${bs_options[0]}" "${bs_options[@]}")" || exit 1
     case "${bs_choice}" in
         cmake*) BUILD_SYSTEM="cmake" ;;
+        bazel*) BUILD_SYSTEM="bazel" ;;
         *)      BUILD_SYSTEM="meson" ;;
     esac
 
@@ -1088,7 +1106,7 @@ install_system_deps() {
             if [[ ${#missing_pkgs[@]} -eq 0 ]]; then
                 echo "All required RPM packages are already installed."
             else
-                run_root dnf install -y --skip-unavailable --no-best "${missing_pkgs[@]}"
+                run_root dnf install -y --skip-unavailable --skip-broken --no-best "${missing_pkgs[@]}"
             fi
             if [[ "${MODE}" == "full" && -d /usr/lib64/openmpi/bin ]]; then
                 export PATH="/usr/lib64/openmpi/bin:${PATH}"
@@ -1356,6 +1374,45 @@ if [[ "${BUILD_SYSTEM}" == "meson" ]]; then
 
     echo "Installing GridLock into ${PREFIX}..."
     run_install_cmd meson install -C "${BUILD_DIR}"
+elif [[ "${BUILD_SYSTEM}" == "bazel" ]]; then
+    BAZEL_BIN=""
+    if command -v bazelisk >/dev/null 2>&1; then
+        BAZEL_BIN="bazelisk"
+    elif command -v bazel >/dev/null 2>&1; then
+        BAZEL_BIN="bazel"
+    elif [[ "${DRY_RUN}" -eq 1 ]]; then
+        BAZEL_BIN="bazel"
+    else
+        echo "ERROR: Neither 'bazelisk' nor 'bazel' was found on PATH." >&2
+        echo "       Install Bazelisk (https://github.com/bazelbuild/bazelisk) or Bazel and retry." >&2
+        exit 1
+    fi
+
+    BAZEL_FLAGS=("--jobs=${JOBS}")
+    case "${BUILDTYPE}" in
+        release)        BAZEL_FLAGS+=("-c" "opt") ;;
+        debug)          BAZEL_FLAGS+=("-c" "dbg") ;;
+        debugoptimized) BAZEL_FLAGS+=("-c" "opt" "--copt=-g") ;;
+    esac
+
+    if [[ "${WIPE}" -eq 1 ]]; then
+        run_cmd "${BAZEL_BIN}" clean --expunge
+    fi
+
+    echo "Compiling GridLock with ${BAZEL_BIN} (-j ${JOBS}, ${BUILDTYPE})..."
+    run_cmd "${BAZEL_BIN}" build "${BAZEL_FLAGS[@]}" //:gridlock //:libgridlock_pmpi.so //:libgridlock_lua.so
+
+    echo "Installing GridLock Bazel artifacts into ${PREFIX}..."
+    run_install_cmd install -Dm755 "${ROOT_DIR}/bazel-bin/gridlock" "${PREFIX}/bin/gridlock"
+    if [[ -d "${ROOT_DIR}/include/gridlock" ]]; then
+        run_install_cmd mkdir -p "${PREFIX}/include/gridlock"
+        run_install_cmd cp -a "${ROOT_DIR}/include/gridlock/." "${PREFIX}/include/gridlock/"
+    fi
+    for so_file in libgridlock_pmpi.so libgridlock_lua.so; do
+        if [[ -f "${ROOT_DIR}/bazel-bin/${so_file}" || "${DRY_RUN}" -eq 1 ]]; then
+            run_install_cmd install -Dm755 "${ROOT_DIR}/bazel-bin/${so_file}" "${PREFIX}/lib/gridlock/${so_file}"
+        fi
+    done
 else
     CMAKE_BUILD_TYPE="Release"
     [[ "${BUILDTYPE}" == "debugoptimized" ]] && CMAKE_BUILD_TYPE="RelWithDebInfo"
