@@ -11,7 +11,9 @@ struct DeeplyNested {
 
 int main(int argc, char** argv) {
     MPI_Init(&argc, &argv);
-    int rank = 0, size = 1; MPI_Comm_rank(MPI_COMM_WORLD, &rank); MPI_Comm_size(MPI_COMM_WORLD, &size);
+    int rank = 0, size = 1;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank); 
+    MPI_Comm_size(MPI_COMM_WORLD, &size);
     DeeplyNested data[3];
     for (int i = 0; i < 3; i++) {
         data[i].id = i;
