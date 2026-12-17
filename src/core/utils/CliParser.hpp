@@ -66,6 +66,10 @@ struct CliOptions {
   bool mcpAllowWrite = false;
   /// @brief Optional terminal log-level override (`--log-level <off|warn|info|trace>`).
   QString logLevel;
+  /// @brief True when `--perf-hud` is set to show the developer frame-time overlay.
+  bool perfHud = false;
+  /// @brief Optional CSV telemetry output path when `--perf-log <path>` is set.
+  QString perfLogPath;
   /// @brief Validation error detail populated when `CliParser::parse()` returns false.
   QString errorMessage;
 };
@@ -134,6 +138,10 @@ class CliParser {
   bool isMcpAllowWrite() const;
   /// @brief Returns the optional `--log-level` override (`"off"`, `"warn"`, `"info"`, `"trace"`), or empty if unset.
   QString logLevel() const { return m_options.logLevel; }
+  /// @brief Returns true when `--perf-hud` was passed.
+  bool isPerfHudEnabled() const;
+  /// @brief Returns the `--perf-log` CSV output path, or empty if unset.
+  QString perfLogPath() const;
   /// @brief Returns the last validation error message recorded by `parse()`.
   QString errorMessage() const { return m_options.errorMessage; }
 
@@ -192,6 +200,8 @@ class CliParser {
   QCommandLineOption m_mcpStdioOption;
   QCommandLineOption m_mcpAllowWriteOption;
   QCommandLineOption m_logLevelOption;
+  QCommandLineOption m_perfHudOption;
+  QCommandLineOption m_perfLogOption;
   CliOptions m_options;
 };
 

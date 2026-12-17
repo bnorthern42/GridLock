@@ -49,6 +49,7 @@
 #include "../../core/managers/ShortcutManager.hpp"
 #include "../widgets/explorer/SpackManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
+#include "../widgets/PerfHudOverlay.hpp"
 #include "../EditorTabManager.hpp"
 #include "../dialogs/project/AboutDialog.hpp"
 #include "../dialogs/project/ProjectSettingsDialog.hpp"
@@ -727,6 +728,27 @@ void MainWindow::setupMenu() {
     connect(aboutAction, &QAction::triggered, this, [this]() {
         AboutDialog::execAboutDialog(this);
     });
+}
+
+void MainWindow::configurePerfHud(bool cliPerfHudFlag, const QString& perfLogPath,
+                                  bool screenshotModeActive) {
+    if (!PerfHudOverlay::shouldEnableOverlay(cliPerfHudFlag, screenshotModeActive)) {
+        if (m_perfHud) {
+            m_perfHud->hide();
+            m_perfHud->deleteLater();
+            m_perfHud = nullptr;
+        }
+        return;
+    }
+    if (!m_perfHud) {
+        m_perfHud = new PerfHudOverlay(this);
+    }
+    if (!perfLogPath.isEmpty()) {
+        m_perfHud->setPerfLogPath(perfLogPath);
+    }
+    m_perfHud->repositionInParent();
+    m_perfHud->show();
+    m_perfHud->raise();
 }
 
 }  // namespace gridlock::ui

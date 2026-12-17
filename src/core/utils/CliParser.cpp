@@ -113,6 +113,8 @@ CliParser::CliParser()
     , m_mcpStdioOption("mcp-stdio", "Run headless Model Context Protocol (MCP) JSON-RPC 2.0 server over stdin/stdout.")
     , m_mcpAllowWriteOption("mcp-allow-write", "Explicitly opt into mutating MCP tools (breakpoints, stepping, side-effecting evals).")
     , m_logLevelOption("log-level", "Override terminal logging threshold (off, warn, info, trace).", "level")
+    , m_perfHudOption("perf-hud", "Display real-time frame-time and render-stats developer HUD overlay.")
+    , m_perfLogOption("perf-log", "Append frame-time CSV telemetry (timestamp_ms,frame_ms,paint_ms,backend) to <path>.", "path")
 {
     // Configure the CLI help banner with the current semantic version string.
     m_parser.setApplicationDescription(
@@ -151,6 +153,8 @@ CliParser::CliParser()
     m_parser.addOption(m_mcpStdioOption);
     m_parser.addOption(m_mcpAllowWriteOption);
     m_parser.addOption(m_logLevelOption);
+    m_parser.addOption(m_perfHudOption);
+    m_parser.addOption(m_perfLogOption);
 }
 
 bool CliParser::isValidRemoteEndpoint(const QString& endpoint) {
@@ -208,6 +212,8 @@ bool CliParser::syncAndValidateOptions(const QStringList& explicitProgramArgs,
     m_options.snapshotPath = snapshotFilePath();
     m_options.verifyPluginPath = verifyPluginPath();
     m_options.exportMiTracePath = exportMiTracePath();
+    m_options.perfHud = isPerfHudEnabled();
+    m_options.perfLogPath = perfLogPath();
 
     if (m_parser.isSet(m_targetOption)) {
         const QString flagTarget = m_parser.value(m_targetOption).trimmed();
@@ -422,6 +428,12 @@ QString CliParser::verifyPluginPath() const { return m_parser.value(m_verifyPlug
 
 /** @brief Returns the output file path passed to `--export-mi-trace <file>`. */
 QString CliParser::exportMiTracePath() const { return m_parser.value(m_exportMiTraceOption); }
+
+/** @brief Returns `true` if `--perf-hud` was passed. */
+bool CliParser::isPerfHudEnabled() const { return m_parser.isSet(m_perfHudOption); }
+
+/** @brief Returns the optional CSV output path passed to `--perf-log <path>`. */
+QString CliParser::perfLogPath() const { return m_parser.value(m_perfLogOption).trimmed(); }
 
 /**
  * @brief Inspects raw `argv` prior to `QApplication` creation for `--headless`, `--snapshot`, or `--verify-plugin`.

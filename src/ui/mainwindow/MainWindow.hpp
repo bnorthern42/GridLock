@@ -433,6 +433,11 @@ public:
     void toggleMcpSseServer(bool enabled);
     /** @brief Renders the entire workspace offscreen to an image file. */
     bool captureWorkspaceSnapshot(const QString& outputPath);
+    /** @brief Enables or suppresses the opt-in developer frame-time HUD overlay. */
+    void configurePerfHud(bool cliPerfHudFlag, const QString& perfLogPath = QString(),
+                          bool screenshotModeActive = false);
+    /** @brief Returns the active developer PerfHudOverlay widget, or nullptr when disabled/suppressed. */
+    class PerfHudOverlay* perfHudOverlay() const { return m_perfHud; }
     /** @brief Applies standard workstation dock arrangement and metric constraints. */
     void applyCutterWorkspaceLayout();
     /** @brief Reorders, shows/hides, and inserts spacers/separators on `#MainToolbar` from @p layout tokens. */
@@ -901,6 +906,7 @@ private:
     QString m_constructedThemeSignature;
     QString m_appliedThemeSignature;
     KeyChordDispatcher* m_keyChordDispatcher = nullptr;
+    class PerfHudOverlay* m_perfHud = nullptr;
 };
 
 }  // namespace gridlock::ui
