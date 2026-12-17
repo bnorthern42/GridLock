@@ -47,6 +47,8 @@
 #include "../../core/mpi/MpiCommunicatorRegistry.hpp"
 #include "../views/mpi/MpiCartesianGridWidget.hpp"
 #include "../widgets/OpenMpInspectorWidget.hpp"
+#include "../widgets/CaliperReportWidget.hpp"
+#include "../../core/hpc/analysis/CaliperQueryParser.hpp"
 #include "../widgets/LazyWidgetHost.hpp"
 #include "../widgets/explorer/ProjectExplorerWidget.hpp"
 #include "../widgets/ReferenceManualWidget.hpp"
@@ -85,7 +87,17 @@ void MainWindow::setupDocks() {
           this, [this](const QString& dir) { switchWorkspaceDirectory(dir); m_sessionRestoredEmptyBps = m_persistentBreakpoints.isEmpty(); });
   connect(m_projectExplorerWidget, &ProjectExplorerWidget::workspaceRootChanged, this, &MainWindow::switchWorkspaceDirectory);
   connect(m_projectExplorerWidget, &ProjectExplorerWidget::fileDoubleClicked, this,
-          [this](const QString& filePath) { if (m_editorTabManager) loadSourceFile(filePath); });
+          [this](const QString& filePath) {
+            if (gridlock::core::CaliperQueryParser::isCaliFilePath(filePath)) {
+              openCaliperReport(filePath);
+            } else if (m_editorTabManager) {
+              loadSourceFile(filePath);
+            }
+          });
+  connect(m_projectExplorerWidget, &ProjectExplorerWidget::openCaliperReportRequested, this,
+          &MainWindow::openCaliperReport);
+  connect(m_projectExplorerWidget, &ProjectExplorerWidget::runCaliQueryInTerminalRequested, this,
+          &MainWindow::runCaliQueryInTerminal);
   connect(m_projectExplorerWidget, &ProjectExplorerWidget::openFileRequested, this,
           [this](const QString& filePath) { if (m_editorTabManager) loadSourceFile(filePath); });
   connect(m_projectExplorerWidget, &ProjectExplorerWidget::splitFileRequested, this,
@@ -507,6 +519,8 @@ void MainWindow::setupDocks() {
                    [this]() { return buildLazyExpressionEvaluatorWidget(); });
   addLazyBottomTab(QStringLiteral("MpiDiagnosticsWidget"), QStringLiteral("MPI Diagnostics"), QStringLiteral("MPI"),
                    [this]() { return buildLazyMpiDiagnosticsWidget(); });
+  addLazyBottomTab(QStringLiteral("CaliperReportWidget"), tr("Caliper Report"), QStringLiteral("MPI"),
+                   [this]() { return buildLazyCaliperReportWidget(); });
   addLazyBottomTab(QStringLiteral("OpenMpInspectorWidget"), tr("OpenMP Inspector"), QStringLiteral("Threading"),
                    [this]() { return buildLazyOpenMpInspectorWidget(); });
   addLazyBottomTab(QStringLiteral("HpcConsoleDock"), QStringLiteral("Package Manager"), QStringLiteral("Docs"),

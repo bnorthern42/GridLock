@@ -223,6 +223,9 @@ public:
     /** @brief Returns true when `SYMBOLS` and `STRINGS` tabs are visible in the left pane mode bar. */
     bool areBinaryTabsVisible() const noexcept { return m_binaryTabsVisible; }
 
+    /** @brief Appends `.cali` specific actions to @p menu when @p filePath ends with `.cali`. */
+    bool appendCaliContextMenuActions(QMenu* menu, const QString& filePath);
+
 #ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
     /** @brief Mounts the opt-in Plugin Playground widget as the 4th left-sidebar tab (`PLAYGROUND`). */
     void attachPlaygroundTab(QWidget* playgroundWidget);
@@ -281,6 +284,12 @@ signals:
      * @param rootDir Canonical or absolute path to the selected workspace root directory.
      */
     void workspaceRootChanged(const QString& rootDir);
+
+    /** @brief Emitted when "Open in Caliper Report (cali-query)" is chosen on a `.cali` file. */
+    void openCaliperReportRequested(const QString& filePath);
+
+    /** @brief Emitted when "Run cali-query in Terminal" is chosen on a `.cali` file. */
+    void runCaliQueryInTerminalRequested(const QString& filePath);
 
 private slots:
     void onOpenFolder();

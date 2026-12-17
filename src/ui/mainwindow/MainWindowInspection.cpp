@@ -29,6 +29,13 @@
 #include "../widgets/ExpressionEvaluatorWidget.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
 #include "../widgets/OpenMpInspectorWidget.hpp"
+#include "../widgets/CaliperReportWidget.hpp"
+#include "../docks/TerminalDockWidget.hpp"
+#include "../../core/hpc/system/CaliperEnv.hpp"
+#include "../../core/managers/ConfigManager.hpp"
+#include <QFileDialog>
+#include <QGuiApplication>
+#include <QStatusBar>
 #include "../widgets/mpi/MpiNetworkLogWidget.hpp"
 #include "../widgets/explorer/ProjectExplorerWidget.hpp"
 
@@ -253,6 +260,57 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
 void MainWindow::openOpenMpInspector() {
     if (OpenMpInspectorWidget* omp = ensureOpenMpInspectorWidget()) {
         activateBottomTab(omp);
+    }
+    syncViewMenuCheckStates();
+}
+
+void MainWindow::openCaliperReport(const QString& filePath) {
+    QString targetPath = filePath.trimmed();
+    if (targetPath.isEmpty()) {
+        if (QGuiApplication::platformName() != QLatin1String("offscreen")) {
+            const QString startDir = !m_activeWorkspaceDir.isEmpty()
+                                         ? m_activeWorkspaceDir
+                                         : gridlock::core::ConfigManager::instance().workspacePath();
+            targetPath = QFileDialog::getOpenFileName(
+                this, tr("Open Caliper Report (.cali)"), startDir,
+                tr("Caliper Captures (*.cali);;All Files (*)")).trimmed();
+        } else {
+            const QString cfgPath = gridlock::core::ConfigManager::instance().caliperConfig().outputFilePath.trimmed();
+            if (!cfgPath.isEmpty() && QFileInfo::exists(cfgPath)) {
+                targetPath = cfgPath;
+            }
+        }
+    }
+    setBottomTabVisibleByName(QStringLiteral("CaliperReportWidget"), QStringLiteral("MPI"), true);
+    if (CaliperReportWidget* cali = ensureCaliperReportWidget()) {
+        activateBottomTab(cali);
+        if (!targetPath.isEmpty()) {
+            cali->loadCaliFile(targetPath);
+        }
+    }
+    if (!gridlock::core::isCaliQueryAvailable() && statusBar()) {
+        statusBar()->showMessage(tr("cali-query not found on PATH; install LLNL Caliper to inspect .cali files."), 5000);
+    }
+    syncViewMenuCheckStates();
+}
+
+void MainWindow::runCaliQueryInTerminal(const QString& filePath) {
+    const QString cleaned = filePath.trimmed();
+    if (cleaned.isEmpty()) return;
+    if (!gridlock::core::isCaliQueryAvailable()) {
+        if (statusBar()) {
+            statusBar()->showMessage(
+                tr("cali-query was not found on PATH. Install LLNL Caliper to run cali-query in Terminal."), 6000);
+        }
+        return;
+    }
+    setBottomTabVisibleByName(QStringLiteral("TerminalDock"), QStringLiteral("Terminal"), true);
+    if (TerminalDockWidget* term = ensureTerminalDock()) {
+        activateBottomTab(term);
+        term->ensureShellStarted();
+        QString escaped = cleaned;
+        escaped.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
+        term->sendCommand(QStringLiteral("cali-query -t '%1'").arg(escaped));
     }
     syncViewMenuCheckStates();
 }

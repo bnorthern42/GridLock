@@ -59,7 +59,7 @@ DocksPanelsSettingsPage::DocksPanelsSettingsPage(MainWindow* mainWindow, QWidget
                        tr("GDB / LLDB Console"), tr("Evaluator"), tr("Differential Grid")});
     addPlaceholderCol(tr("Runtimes & Output"),
                       {tr("MPI Diagnostics"), tr("MPI Message Queue"), tr("Collective Alignment"),
-                       tr("OpenMP Inspector"), tr("Package Manager"), tr("Build Output"),
+                       tr("OpenMP Inspector"), tr("Caliper Report"), tr("Package Manager"), tr("Build Output"),
                        tr("Code Diagnostics"), tr("Program Output"), tr("Find in Files"), tr("Terminal"),
                        tr("Reference Manual")});
     m_gridWidget->syncStatesAndTheme();

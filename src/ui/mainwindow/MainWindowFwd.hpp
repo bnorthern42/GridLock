@@ -53,6 +53,7 @@ namespace gridlock::ui {
 
 class BreakpointsDockWidget;
 class BuildDiagnosticsDockWidget;
+class CaliperReportWidget;
 class CodeDiagnosticsPanel;
 class CollectiveAlignmentWidget;
 class DocksAndPanelsGridWidget;

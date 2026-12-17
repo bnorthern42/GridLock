@@ -1,0 +1,81 @@
+/// @file CaliperReportWidget.hpp
+/// @brief Interactive `cali-query` report viewer widget styled via ThemeManager.
+
+#pragma once
+
+#include <QPointer>
+#include <QProcess>
+#include <QString>
+#include <QWidget>
+
+class QLabel;
+class QLineEdit;
+class QMenu;
+class QPushButton;
+class QStackedWidget;
+class QTableWidget;
+
+namespace gridlock::ui {
+
+/// @brief Sortable tabular viewer running `cali-query` asynchronously on `.cali` captures.
+class CaliperReportWidget : public QWidget {
+  Q_OBJECT
+
+ public:
+  explicit CaliperReportWidget(QWidget* parent = nullptr);
+  ~CaliperReportWidget() override;
+
+  /// @brief Asynchronously runs `cali-query` on @p filePath without blocking the GUI thread.
+  void loadCaliFile(const QString& filePath);
+
+  /// @brief Re-runs `cali-query` on the currently loaded `.cali` file path, if any.
+  void refreshReport();
+
+  /// @brief Populates the viewer directly from raw `cali-query` stdout text.
+  void populateFromRawOutput(const QString& rawOutput, const QString& sourceLabel = QString());
+
+  /// @brief Filters visible table rows case-insensitively across all columns.
+  void setFilterText(const QString& text);
+
+  /// @brief Overrides `cali-query` binary lookup for deterministic testing (`"__missing__"` forces missing state).
+  void setCaliQueryExecutableOverride(const QString& overridePath);
+
+  /// @brief Builds the row right-click context menu (`Copy Row`, `Copy Region Path`, `Filter by Region`).
+  [[nodiscard]] QMenu* createRowContextMenu(int row, QWidget* menuParent = nullptr);
+
+  /// @brief Re-applies active ThemeManager colors and typography.
+  Q_INVOKABLE void reloadStyle();
+
+  /// @name Introspection Accessors (Used by Unit/UI Tests)
+  /// @{
+  [[nodiscard]] QTableWidget* reportTable() const noexcept { return m_table; }
+  [[nodiscard]] QLineEdit* filterEdit() const noexcept { return m_filterEdit; }
+  [[nodiscard]] QLabel* emptyStateLabel() const noexcept { return m_emptyStateLabel; }
+  [[nodiscard]] QLabel* statusBannerLabel() const noexcept { return m_statusLabel; }
+  [[nodiscard]] QString currentFilePath() const { return m_currentFilePath; }
+  [[nodiscard]] QString rawOutput() const { return m_rawOutput; }
+  [[nodiscard]] bool isEmptyStateVisible() const;
+  /// @}
+
+ private:
+  QString resolveCaliQueryExecutable() const;
+  void showEmptyState(const QString& message);
+  void applyRowFilter();
+  void cancelRunningQuery();
+
+  QPushButton* m_openBtn = nullptr;
+  QPushButton* m_refreshBtn = nullptr;
+  QLineEdit* m_filterEdit = nullptr;
+  QPushButton* m_copyRawBtn = nullptr;
+  QLabel* m_statusLabel = nullptr;
+  QStackedWidget* m_stack = nullptr;
+  QLabel* m_emptyStateLabel = nullptr;
+  QTableWidget* m_table = nullptr;
+
+  QPointer<QProcess> m_queryProcess;
+  QString m_currentFilePath;
+  QString m_rawOutput;
+  QString m_executableOverride;
+};
+
+}  // namespace gridlock::ui

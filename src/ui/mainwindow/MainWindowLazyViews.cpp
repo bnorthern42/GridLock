@@ -61,6 +61,7 @@
 #include "../widgets/ExpressionEvaluatorWidget.hpp"
 #include "../widgets/LazyWidgetHost.hpp"
 #include "../widgets/OpenMpInspectorWidget.hpp"
+#include "../widgets/CaliperReportWidget.hpp"
 #include "../widgets/ReferenceManualWidget.hpp"
 #include "../widgets/console/GdbConsoleWidget.hpp"
 #include "../widgets/console/HpcConsoleWidget.hpp"
@@ -121,6 +122,7 @@ bool MainWindow::isBottomTabMaterialized(const QString& tabObjectName) const {
   if (tabObjectName == QLatin1String("HpcConsoleDock")) return m_spackManager != nullptr;
   if (tabObjectName == QLatin1String("MpiDiagnosticsWidget")) return m_mpiDiagnosticsWidget != nullptr;
   if (tabObjectName == QLatin1String("OpenMpInspectorWidget")) return m_openMpInspectorWidget != nullptr;
+  if (tabObjectName == QLatin1String("CaliperReportWidget")) return m_caliperReportWidget != nullptr;
   if (tabObjectName == QLatin1String("GdbConsoleWidget")) return m_gdbConsoleWidget != nullptr;
   if (tabObjectName == QLatin1String("ExpressionEvaluatorDock")) return m_expressionEvaluatorWidget != nullptr;
   if (tabObjectName == QLatin1String("FindInFilesDock")) return m_findInFilesDock != nullptr;
@@ -152,6 +154,7 @@ RegisterView* MainWindow::registerView() { return ensureRegisterView(); }
 SymbolsDockWidget* MainWindow::symbolsDockWidget() { return ensureSymbolsDockWidget(); }
 MpiDiagnosticsWidget* MainWindow::mpiDiagnosticsWidget() { return ensureMpiDiagnosticsWidget(); }
 OpenMpInspectorWidget* MainWindow::openMpInspectorWidget() { return ensureOpenMpInspectorWidget(); }
+CaliperReportWidget* MainWindow::caliperReportWidget() { return ensureCaliperReportWidget(); }
 FindInFilesDockWidget* MainWindow::findInFilesDock() { return ensureFindInFilesDock(); }
 ExpressionEvaluatorWidget* MainWindow::expressionEvaluatorWidget() { return ensureExpressionEvaluatorWidget(); }
 
@@ -573,6 +576,21 @@ OpenMpInspectorWidget* MainWindow::ensureOpenMpInspectorWidget() {
     (void)ph->ensureMaterialized();
   }
   return m_openMpInspectorWidget;
+}
+
+CaliperReportWidget* MainWindow::ensureCaliperReportWidget() {
+  if (m_caliperReportWidget) return m_caliperReportWidget;
+  if (auto ph = m_lazyBottomTabs.value(QStringLiteral("CaliperReportWidget"))) {
+    (void)ph->ensureMaterialized();
+  }
+  return m_caliperReportWidget;
+}
+
+QWidget* MainWindow::buildLazyCaliperReportWidget() {
+  if (m_caliperReportWidget) return m_caliperReportWidget;
+  m_caliperReportWidget = new CaliperReportWidget(m_bottomTabs);
+  m_caliperReportWidget->setObjectName(QStringLiteral("CaliperReportWidget"));
+  return m_caliperReportWidget;
 }
 
 QWidget* MainWindow::buildLazyOpenMpInspectorWidget() {

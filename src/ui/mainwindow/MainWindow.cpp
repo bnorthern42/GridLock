@@ -690,6 +690,10 @@ void MainWindow::setupMenu() {
     progCalcAction->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_C));
     connect(progCalcAction, &QAction::triggered, this, &MainWindow::openProgrammerCalculator);
 
+    QAction* caliperReportAction = toolsMenu->addAction(tr("Open &Caliper Report (.cali)..."));
+    caliperReportAction->setObjectName(QStringLiteral("actionOpenCaliperReport"));
+    connect(caliperReportAction, &QAction::triggered, this, [this]() { openCaliperReport(); });
+
     toolsMenu->addSeparator();
     QAction* exportMiTraceAction = toolsMenu->addAction(tr("&Export Sanitized GDB/MI Trace..."));
     exportMiTraceAction->setObjectName(QStringLiteral("actionExportSanitizedMiTrace"));

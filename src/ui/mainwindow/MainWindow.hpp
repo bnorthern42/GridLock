@@ -92,6 +92,8 @@ public:
     const MpiDiagnosticsWidget* mpiDiagnosticsWidget() const noexcept { return m_mpiDiagnosticsWidget; }
     OpenMpInspectorWidget* openMpInspectorWidget();
     const OpenMpInspectorWidget* openMpInspectorWidget() const noexcept { return m_openMpInspectorWidget; }
+    CaliperReportWidget* caliperReportWidget();
+    const CaliperReportWidget* caliperReportWidget() const noexcept { return m_caliperReportWidget; }
     FindInFilesDockWidget* findInFilesDock();
     const FindInFilesDockWidget* findInFilesDock() const noexcept { return m_findInFilesDock; }
     ExpressionEvaluatorWidget* expressionEvaluatorWidget();
@@ -589,6 +591,10 @@ public slots:
     void openOpenMpInspector();
     /** @brief Explicitly shows or hides the dedicated OpenMP Inspector dock and persists visibility. */
     void setOpenMpInspectorDockVisible(bool visible);
+    /** @brief Opens or focuses the Caliper Report (`cali-query`) viewer dock, optionally loading @p filePath. */
+    void openCaliperReport(const QString& filePath = QString());
+    /** @brief Runs `cali-query -t <filePath>` inside the embedded Terminal dock when available. */
+    void runCaliQueryInTerminal(const QString& filePath);
     /** @brief Reveals core debugging and active-session panels without runtime auto-detection hooks. */
     void showActiveSessionPanels();
     /** @brief Opens or raises the Signal Disposition Matrix & Catchpoints dialog (Ctrl+Alt+S). */
@@ -688,6 +694,8 @@ private:
     QWidget* buildLazyServerRackContainer();
     OpenMpInspectorWidget* ensureOpenMpInspectorWidget();
     QWidget* buildLazyOpenMpInspectorWidget();
+    CaliperReportWidget* ensureCaliperReportWidget();
+    QWidget* buildLazyCaliperReportWidget();
     DisassemblyView* ensureDisassemblyView();
     FindInFilesDockWidget* ensureFindInFilesDock();
     QWidget* buildLazyFindInFilesDock();
@@ -730,6 +738,7 @@ private:
     ExecutionControlDock* m_executionControlDock = nullptr;
     MpiDiagnosticsWidget* m_mpiDiagnosticsWidget = nullptr;
     OpenMpInspectorWidget* m_openMpInspectorWidget = nullptr;
+    CaliperReportWidget* m_caliperReportWidget = nullptr;
     gridlock::core::mpi::MpiCommunicatorRegistry* m_commRegistry = nullptr;
     QComboBox* m_serverRackCommCombo = nullptr;
     QComboBox* m_watchCommCombo = nullptr;

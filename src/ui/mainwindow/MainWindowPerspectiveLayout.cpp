@@ -33,6 +33,7 @@
 #include "../docks/FindInFilesDockWidget.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
 #include "../widgets/OpenMpInspectorWidget.hpp"
+#include "../widgets/CaliperReportWidget.hpp"
 #include "../widgets/explorer/ProjectExplorerWidget.hpp"
 #include "../docks/SymbolsDockWidget.hpp"
 #include "../docks/TerminalDockWidget.hpp"
@@ -362,6 +363,7 @@ void MainWindow::propagateThemeToAllWidgets() {
     deferOrReload(m_expressionEvaluatorWidget);
     deferOrReload(m_mpiDiagnosticsWidget);
     deferOrReload(m_openMpInspectorWidget);
+    deferOrReload(m_caliperReportWidget);
     deferOrReload(m_referenceManualWidget);
     deferOrReload(m_terminalDock);
     if (m_spackManager) {

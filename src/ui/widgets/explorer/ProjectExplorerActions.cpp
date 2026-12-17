@@ -8,6 +8,7 @@
  */
 
 #include "ProjectExplorerWidget.hpp"
+#include "../../../core/hpc/analysis/CaliperQueryParser.hpp"
 
 #include <algorithm>
 
@@ -724,6 +725,26 @@ QModelIndex ProjectExplorerWidget::modelIndexForFilePath(const QString& filePath
   return m_fileSystemModel ? m_fileSystemModel->index(absPath) : QModelIndex();
 }
 
+bool ProjectExplorerWidget::appendCaliContextMenuActions(QMenu* menu, const QString& filePath) {
+  if (!menu || !core::CaliperQueryParser::isCaliFilePath(filePath)) {
+    return false;
+  }
+  const QString cleaned = filePath.trimmed();
+  QAction* openCaliAct = menu->addAction(tr("Open in Caliper Report (cali-query)"));
+  openCaliAct->setObjectName(QStringLiteral("explorerOpenCaliperReportAction"));
+  connect(openCaliAct, &QAction::triggered, this, [this, cleaned]() {
+    emit openCaliperReportRequested(cleaned);
+  });
+
+  QAction* termCaliAct = menu->addAction(tr("Run cali-query in Terminal"));
+  termCaliAct->setObjectName(QStringLiteral("explorerRunCaliQueryTerminalAction"));
+  connect(termCaliAct, &QAction::triggered, this, [this, cleaned]() {
+    emit runCaliQueryInTerminalRequested(cleaned);
+  });
+  menu->addSeparator();
+  return true;
+}
+
 void ProjectExplorerWidget::populateTreeContextMenu(QMenu* menu, const QModelIndex& idx) {
   if (!menu) return;
   const QFileInfo selInfo = idx.isValid() ? fileInfoForIndex(idx) : QFileInfo(m_rootPath);
@@ -731,6 +752,7 @@ void ProjectExplorerWidget::populateTreeContextMenu(QMenu* menu, const QModelInd
 
   if (idx.isValid() && selInfo.isFile()) {
     const QString absFilePath = selInfo.absoluteFilePath();
+    (void)appendCaliContextMenuActions(menu, absFilePath);
     QAction* openTabAct = menu->addAction(tr("Open in New Tab"));
     openTabAct->setObjectName(QStringLiteral("explorerOpenInNewTabAction"));
     QAction* splitRightAct = menu->addAction(tr("Split Right"));

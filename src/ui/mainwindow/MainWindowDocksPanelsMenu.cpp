@@ -598,6 +598,11 @@ void MainWindow::registerDocksAndPanelsActions() {
       [this]() { return isBottomTabCurrentlyShown(QStringLiteral("OpenMpInspectorWidget")); },
       [this](bool on) { setOpenMpInspectorDockVisible(on); });
   registerToggle(
+      2, QStringLiteral("actionPanelToggleCaliperReport"), tr("Caliper Report"), "openmp_inspector",
+      tr("Show or hide the LLNL Caliper (cali-query) performance report viewer tab"),
+      [this]() { return isBottomTabCurrentlyShown(QStringLiteral("CaliperReportWidget")); },
+      [this](bool on) { setBottomTabVisibleByName(QStringLiteral("CaliperReportWidget"), QStringLiteral("MPI"), on); });
+  registerToggle(
       2, QStringLiteral("actionPanelTogglePackageManager"), tr("Package Manager"), "project_files",
       tr("Show or hide the Spack / HPC Package Manager tab"),
       [this]() { return isBottomTabCurrentlyShown(QStringLiteral("HpcConsoleDock")); },
