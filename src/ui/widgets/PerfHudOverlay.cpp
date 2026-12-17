@@ -13,8 +13,11 @@
 #include <QFileInfo>
 #include <QFontMetrics>
 #include <QGuiApplication>
+#include <QMainWindow>
+#include <QMetaObject>
 #include <QPainter>
 #include <QPaintEvent>
+#include <QStatusBar>
 #include <QTimer>
 
 #include "../../core/managers/ThemeManager.hpp"
@@ -37,8 +40,7 @@ bool isTruthyEnvVar(const char* name) {
 PerfHudOverlay::PerfHudOverlay(QWidget* parent) : QWidget(parent) {
   setObjectName(QStringLiteral("GridlockPerfHudOverlay"));
   setAttribute(Qt::WA_TransparentForMouseEvents, true);
-  setAttribute(Qt::WA_NoSystemBackground, true);
-  setAttribute(Qt::WA_TranslucentBackground, true);
+  setAttribute(Qt::WA_OpaquePaintEvent, true);
   setFocusPolicy(Qt::NoFocus);
 
   applyThemeTokens();
@@ -187,8 +189,14 @@ void PerfHudOverlay::repositionInParent() {
   if (!host) {
     return;
   }
+  int bottomInset = 0;
+  if (auto* mw = qobject_cast<QMainWindow*>(host)) {
+    if (QStatusBar* sb = mw->statusBar(); sb && sb->isVisible()) {
+      bottomInset = sb->height();
+    }
+  }
   const int x = std::max(kOverlayMarginPx, host->width() - width() - kOverlayMarginPx);
-  const int y = kOverlayMarginPx;
+  const int y = std::max(kOverlayMarginPx, host->height() - bottomInset - height() - kOverlayMarginPx);
   move(x, y);
   raise();
 }
@@ -201,6 +209,15 @@ bool PerfHudOverlay::eventFilter(QObject* watched, QEvent* event) {
         repositionInParent();
         break;
       case QEvent::Paint: {
+        // Ignore repaints caused by the HUD's own refresh timer or strictly within the HUD rect.
+        if (m_hudSelfRepaint) {
+          break;
+        }
+        if (auto* pe = static_cast<QPaintEvent*>(event)) {
+          if (geometry().adjusted(-2, -2, 2, 2).contains(pe->rect())) {
+            break;
+          }
+        }
         const auto now = std::chrono::steady_clock::now();
         double frameMs = 0.0;
         if (m_hasLastFrameTime) {
@@ -208,19 +225,24 @@ bool PerfHudOverlay::eventFilter(QObject* watched, QEvent* event) {
         }
         m_lastFrameTime = now;
         m_hasLastFrameTime = true;
-        m_hostPaintStart = now;
-        m_inHostPaint = true;
-        // Record frame delta immediately; paint duration will be updated on next cycle or via estimate.
-        if (frameMs > 0.0) {
-          recordFrameSample(frameMs, m_lastPaintMs);
+        if (!m_inHostPaint) {
+          m_hostPaintStart = now;
+          m_inHostPaint = true;
+          QMetaObject::invokeMethod(
+              this,
+              [this]() {
+                if (m_inHostPaint) {
+                  const auto end = std::chrono::steady_clock::now();
+                  m_lastPaintMs =
+                      std::chrono::duration<double, std::milli>(end - m_hostPaintStart).count();
+                  m_inHostPaint = false;
+                }
+              },
+              Qt::QueuedConnection);
         }
-        break;
-      }
-      case QEvent::UpdateRequest: {
-        if (m_inHostPaint) {
-          const auto now = std::chrono::steady_clock::now();
-          m_lastPaintMs = std::chrono::duration<double, std::milli>(now - m_hostPaintStart).count();
-          m_inHostPaint = false;
+        // Exclude long idle gaps (> 1000ms) so idle windows do not skew frame-time stats.
+        if (frameMs > 0.0 && frameMs <= kIdleGapThresholdMs) {
+          recordFrameSample(frameMs, m_lastPaintMs);
         }
         break;
       }
@@ -233,17 +255,38 @@ bool PerfHudOverlay::eventFilter(QObject* watched, QEvent* event) {
 
 void PerfHudOverlay::applyThemeTokens() {
   QFont mono = gridlock::core::managers::ThemeManager::codeFont();
+  mono.setStyleHint(QFont::Monospace);
+  mono.setFixedPitch(true);
   mono.setPointSizeF(std::max(8.5, mono.pointSizeF() - 1.5));
   setFont(mono);
 }
 
 void PerfHudOverlay::refreshDisplayText() {
   const FrameStats s = computeStats();
-  m_cachedLine1 = QStringLiteral("FPS %1 | avg %2ms p95 %3ms max %4ms")
-                      .arg(s.fps, 0, 'f', 1)
-                      .arg(s.avgMs, 0, 'f', 2)
-                      .arg(s.p95Ms, 0, 'f', 2)
-                      .arg(s.maxMs, 0, 'f', 2);
+  bool isIdle = (s.sampleCount == 0);
+  if (!isIdle && m_hasLastFrameTime) {
+    const double sinceLastMs =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - m_lastFrameTime)
+            .count();
+    if (sinceLastMs > kIdleGapThresholdMs) {
+      isIdle = true;
+    }
+  }
+
+  if (isIdle) {
+    m_cachedLine1 = (s.sampleCount > 0)
+                        ? QStringLiteral("IDLE | avg %1ms p95 %2ms max %3ms")
+                              .arg(s.avgMs, 0, 'f', 2)
+                              .arg(s.p95Ms, 0, 'f', 2)
+                              .arg(s.maxMs, 0, 'f', 2)
+                        : QStringLiteral("IDLE | avg 0.00ms p95 0.00ms max 0.00ms");
+  } else {
+    m_cachedLine1 = QStringLiteral("FPS %1 | avg %2ms p95 %3ms max %4ms")
+                        .arg(s.fps, 0, 'f', 1)
+                        .arg(s.avgMs, 0, 'f', 2)
+                        .arg(s.p95Ms, 0, 'f', 2)
+                        .arg(s.maxMs, 0, 'f', 2);
+  }
   m_cachedLine2 = QStringLiteral("Paint %1ms | Backend: %2")
                       .arg(s.lastPaintMs, 0, 'f', 2)
                       .arg(m_backendLabel);
@@ -260,21 +303,28 @@ void PerfHudOverlay::refreshDisplayText() {
   if (m_loggingEnabled && m_logFile.isOpen()) {
     m_logStream.flush();
   }
+  m_hudSelfRepaint = true;
   update();
 }
 
 void PerfHudOverlay::paintEvent(QPaintEvent* /*event*/) {
+  m_hudSelfRepaint = false;
   QPainter p(this);
   p.setRenderHint(QPainter::Antialiasing, true);
 
   const auto pal = gridlock::core::managers::ThemeManager::activePalette();
-  QColor bg(pal.surfaceHex);
-  bg.setAlpha(215);
-  QColor border(pal.borderHex);
-  border.setAlpha(230);
+  const QColor baseBg(pal.canvasHex);
+  const QColor surface(pal.surfaceHex);
+  // Composite ~92% surface over canvas so WA_OpaquePaintEvent never repaints parent.
+  const QColor bg(
+      static_cast<int>(surface.red() * 0.92 + baseBg.red() * 0.08),
+      static_cast<int>(surface.green() * 0.92 + baseBg.green() * 0.08),
+      static_cast<int>(surface.blue() * 0.92 + baseBg.blue() * 0.08));
+  const QColor border(pal.borderHex);
   const QColor fg(pal.textHex);
   const QColor muted(pal.mutedTextHex);
 
+  p.fillRect(rect(), baseBg);
   const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
   p.setPen(QPen(border, 1.0));
   p.setBrush(bg);

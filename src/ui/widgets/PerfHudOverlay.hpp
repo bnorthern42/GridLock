@@ -28,6 +28,8 @@ class PerfHudOverlay : public QWidget {
  public:
   /// @brief Fixed rolling ring-buffer capacity in frames.
   static constexpr std::size_t kRingCapacity = 120;
+  /// @brief Idle gap threshold in milliseconds above which inter-frame gaps are excluded.
+  static constexpr double kIdleGapThresholdMs = 1000.0;
 
   /// @brief Aggregated rolling frame-time statistics.
   struct FrameStats {
@@ -68,15 +70,17 @@ class PerfHudOverlay : public QWidget {
   /// @brief Computes rolling average, p95, max, and FPS statistics from the ring buffer.
   [[nodiscard]] FrameStats computeStats() const;
 
-  /// @brief Repositions the overlay to the top-right corner of its parent widget.
+  /// @brief Repositions the overlay to the bottom-right corner above any status bar.
   void repositionInParent();
+
+  /// @brief Triggers a throttled HUD display refresh without polluting frame metrics.
+  void refreshDisplayText();
 
  protected:
   bool eventFilter(QObject* watched, QEvent* event) override;
   void paintEvent(QPaintEvent* event) override;
 
  private:
-  void refreshDisplayText();
   void applyThemeTokens();
 
   std::array<double, kRingCapacity> m_frameMsRing{};
@@ -88,6 +92,7 @@ class PerfHudOverlay : public QWidget {
   std::chrono::steady_clock::time_point m_lastFrameTime{};
   bool m_inHostPaint = false;
   std::chrono::steady_clock::time_point m_hostPaintStart{};
+  bool m_hudSelfRepaint = false;
 
   QString m_backendLabel = QStringLiteral("QPainter");
   QString m_cachedLine1;

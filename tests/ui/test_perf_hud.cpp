@@ -2,6 +2,9 @@
 /// @brief Unit tests for PerfHudOverlay gating, auto-suppression, CLI flags, and rolling metrics.
 
 #include <QFile>
+#include <QMainWindow>
+#include <QPaintEvent>
+#include <QStatusBar>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -107,6 +110,32 @@ class TestPerfHud : public QObject {
     QVERIFY(content.startsWith(QStringLiteral("timestamp_ms,frame_ms,paint_ms,backend\n")));
     QVERIFY(content.contains(QStringLiteral(",16.000,2.500,QPainter\n")));
     QVERIFY(content.contains(QStringLiteral(",24.000,4.000,QPainter\n")));
+  }
+
+  void testRefreshTicksDoNotPolluteRingBufferAndPlacementBelowTop() {
+    QMainWindow host;
+    host.resize(1200, 800);
+    host.statusBar()->show();
+    host.show();
+    QCoreApplication::processEvents();
+
+    gridlock::ui::PerfHudOverlay hud(&host);
+    hud.show();
+    QCoreApplication::processEvents();
+
+    // Verify bottom-right placement (well below top toolbar, above status bar).
+    QVERIFY(hud.y() > host.height() / 2);
+    QVERIFY(hud.y() + hud.height() <= host.height() - host.statusBar()->height());
+
+    const std::size_t beforeCount = hud.computeStats().sampleCount;
+    // Simulate multiple HUD refresh ticks and parent paint events scoped to HUD rect.
+    for (int i = 0; i < 4; ++i) {
+      hud.refreshDisplayText();
+      QPaintEvent hudOnlyPaint(hud.geometry());
+      QCoreApplication::sendEvent(&host, &hudOnlyPaint);
+      QCoreApplication::processEvents();
+    }
+    QCOMPARE(hud.computeStats().sampleCount, beforeCount);
   }
 };
 
