@@ -62,6 +62,8 @@ public:
     void selectPrevious();
 
     [[nodiscard]] bool isPreviewDrawerEnabled() const noexcept { return m_previewDrawerEnabled; }
+    [[nodiscard]] bool canShowPopup() const;
+    void setVisible(bool visible) override;
     void setPreviewDrawerEnabled(bool enabled, bool persist = true);
     void togglePreviewDrawer();
     [[nodiscard]] QWidget* previewDrawerWidget() const noexcept;
@@ -87,7 +89,6 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
-    [[nodiscard]] bool canShowPopup() const;
     void updateColumnWidths();
     void updatePreviewForIndex(int index);
     void syncPreviewDrawerGeometry();

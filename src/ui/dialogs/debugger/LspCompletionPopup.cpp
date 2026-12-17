@@ -339,7 +339,7 @@ void LspCompletionPopup::setPreviewDrawerEnabled(bool enabled, bool persist) {
   if (persist) core::ConfigManager::instance().setShowCompletionPreviewDrawer(enabled);
   if (!enabled && m_previewDrawer) {
     m_previewDrawer->hide();
-  } else if (enabled && isVisible() && m_activePreviewIndex >= 0) {
+  } else if (enabled && isVisible() && m_activePreviewIndex >= 0 && canShowPopup()) {
     updatePreviewForIndex(m_activePreviewIndex);
     syncPreviewDrawerGeometry();
     m_previewDrawer->show();
@@ -650,14 +650,18 @@ bool LspCompletionPopup::eventFilter(QObject* watched, QEvent* event) {
   return QTreeWidget::eventFilter(watched, event);
 }
 
-void LspCompletionPopup::showEvent(QShowEvent* event) {
-  if (!canShowPopup()) {
-    hide();
+void LspCompletionPopup::setVisible(bool visible) {
+  if (visible && !canShowPopup()) {
+    if (m_previewDrawer && m_previewDrawer->isVisible()) m_previewDrawer->hide();
     return;
   }
+  QTreeWidget::setVisible(visible);
+}
+
+void LspCompletionPopup::showEvent(QShowEvent* event) {
   QTreeWidget::showEvent(event);
   updateColumnWidths();
-  if (m_previewDrawerEnabled && m_previewDrawer && !m_items.isEmpty()) {
+  if (m_previewDrawerEnabled && m_previewDrawer && !m_items.isEmpty() && canShowPopup()) {
     syncPreviewDrawerGeometry();
     m_previewDrawer->show();
   }

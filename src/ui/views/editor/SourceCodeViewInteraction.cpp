@@ -698,6 +698,10 @@ bool SourceCodeView::interceptKeyBeforeController(QKeyEvent* event) {
 }
 
 void SourceCodeView::triggerPostKeyCompletion(const QString& txt) {
+    if (isVimCommandOrNonInsertMode()) {
+        cancelPendingCompletionAndHide();
+        return;
+    }
     if (txt == QStringLiteral(".") || txt == QStringLiteral(">") || txt == QStringLiteral(":")) {
         const int ln1 = currentLineNumber();
         triggerCompletionPopupAtCursor(lineText(ln1).left(cursorColumnZeroBased()), ln1);

@@ -120,6 +120,7 @@ struct ParsedSubst {
 }  // namespace
 
 void SourceCodeView::openExCommandBar(const QString& initialText) {
+  cancelPendingCompletionAndHide();
   if (m_exCommandBar) m_exCommandBar->openAndFocus(initialText);
 }
 

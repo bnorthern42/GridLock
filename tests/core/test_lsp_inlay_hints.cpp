@@ -24,6 +24,7 @@
 #include "ui/dialogs/preferences/EditingBehaviorPages.hpp"
 #include "ui/editor/EditorViewport.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
+#include "ui/widgets/editor/VimExCommandBar.hpp"
 
 using namespace gridlock::core;
 using namespace gridlock::core::editor;
@@ -40,6 +41,7 @@ class TestLspInlayHints : public QObject {
   void testCalmClangdYamlAndVersionGating();
   void testCommentStringFilterAndTriggerSuppression();
   void testCompletionPopupWindowFlagsAndDismissal();
+  void testVimCommandModeZeroBlinkCompletion();
 };
 
 void TestLspInlayHints::testInlayHintCapabilitiesAndParsing() {
@@ -434,6 +436,62 @@ void TestLspInlayHints::testCompletionPopupWindowFlagsAndDismissal() {
   popup.show();
   QCoreApplication::processEvents();
   QVERIFY(!popup.isVisible());
+}
+
+void TestLspInlayHints::testVimCommandModeZeroBlinkCompletion() {
+  struct ShowSpy : public QObject {
+    int showCount = 0;
+    bool eventFilter(QObject* o, QEvent* e) override {
+      if (e && e->type() == QEvent::Show) ++showCount;
+      return QObject::eventFilter(o, e);
+    }
+  };
+
+  gridlock::ui::SourceCodeView view;
+  view.resize(720, 320);
+  view.setSourceCode(QStringLiteral("int main() {\n  for\n}\n"));
+  view.setVimModeEnabled(true);
+  view.show();
+  QCoreApplication::processEvents();
+
+  // Ensure popup exists so we can spy on every QEvent::Show on both popup & drawer.
+  view.triggerCompletionPopupAtCursor(QStringLiteral("  for"), 2, true);
+  if (auto* pop = view.completionPopup()) {
+    pop->hide();
+    ShowSpy popupSpy;
+    ShowSpy drawerSpy;
+    pop->installEventFilter(&popupSpy);
+    if (pop->previewDrawerWidget()) pop->previewDrawerWidget()->installEventFilter(&drawerSpy);
+
+    // Press ':' in Vim Normal mode to enter Ex command mode.
+    QVERIFY(view.isVimCommandOrNonInsertMode());
+    QKeyEvent colonKey(QEvent::KeyPress, Qt::Key_Colon, Qt::NoModifier, QStringLiteral(":"));
+    QCoreApplication::sendEvent(view.editorViewport(), &colonKey);
+    QCoreApplication::processEvents();
+
+    QVERIFY(view.exCommandBar() != nullptr);
+    QVERIFY(view.exCommandBar()->isVisible());
+    QCOMPARE(popupSpy.showCount, 0);
+    QCOMPARE(drawerSpy.showCount, 0);
+    QVERIFY(!pop->isVisible());
+
+    // Even a late trigger while Ex command bar is open must not blink open.
+    view.triggerCompletionPopupAtCursor(QStringLiteral("  for"), 2, false);
+    QCoreApplication::processEvents();
+    QCOMPARE(popupSpy.showCount, 0);
+    QCOMPARE(drawerSpy.showCount, 0);
+    QVERIFY(!pop->isVisible());
+
+    // Late async completionReady signal while in Vim command mode must be dropped.
+    ClangdLspClient::LspCompletionItem ci;
+    ci.label = QStringLiteral("for_each");
+    ci.insertText = QStringLiteral("for_each");
+    emit ClangdLspClient::instance().completionReady(1, QStringLiteral("/tmp/fake.cpp"), {ci});
+    QCoreApplication::processEvents();
+    QCOMPARE(popupSpy.showCount, 0);
+    QCOMPARE(drawerSpy.showCount, 0);
+    QVERIFY(!pop->isVisible());
+  }
 }
 
 QTEST_MAIN(TestLspInlayHints)

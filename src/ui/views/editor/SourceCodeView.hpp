@@ -435,6 +435,8 @@ public:
     /// @brief Opens the LSP/fallback completion popup anchored at the cursor.
     void triggerCompletionPopupAtCursor(const QString& linePrefix, int lineOneBased,
                                         bool manualTrigger = false);
+    [[nodiscard]] bool isVimCommandOrNonInsertMode() const;
+    void cancelPendingCompletionAndHide();
     /// @brief Saves buffer contents to `filePath` (or `m_currentFilePath` if empty).
     bool saveToFile(const QString& filePath = QString());
     /// @brief Returns the enclosing function/class scope breadcrumb for the primary cursor.

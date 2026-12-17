@@ -133,6 +133,7 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
             [this]() { applyFoldVisibility(); });
         m_editorController->vim_handler().set_search_callbacks(
             [this](bool forward) {
+                cancelPendingCompletionAndHide();
                 if (!m_findBar) return;
                 m_editorController->vim_handler().set_active_search_pattern(
                     {},
@@ -152,6 +153,9 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
                                        : (vm == core::editor::VimMode::Normal) ? GRIDLOCK_KEYMAP_MODE_NORMAL
                                                                                : GRIDLOCK_KEYMAP_MODE_VISUAL;
                 setEditorMode(kmMode);
+                if (isVimCommandOrNonInsertMode()) {
+                    cancelPendingCompletionAndHide();
+                }
             }
             emit vimStateChanged();
         });
@@ -312,6 +316,10 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
     connect(m_foldRefreshTimer, &QTimer::timeout, this, &SourceCodeView::refreshFoldRegions);
     m_completionTimer = new QTimer(this); m_completionTimer->setSingleShot(true);
     connect(m_completionTimer, &QTimer::timeout, this, [this]() {
+        if (isVimCommandOrNonInsertMode()) {
+            cancelPendingCompletionAndHide();
+            return;
+        }
         const int ln1 = currentLineNumber();
         triggerCompletionPopupAtCursor(lineText(ln1).left(cursorColumnZeroBased()), ln1);
     });
@@ -402,12 +410,15 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
     connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::completionReady,
             this, [this](quint64 seq, const QString& filePath, const QVector<core::ClangdLspClient::LspCompletionItem>& items) {
                 if (seq != m_latestCompletionSeq || m_currentFilePath.isEmpty() || items.isEmpty()) return;
+                if (isVimCommandOrNonInsertMode()) return;
                 const QString curCanon = QFileInfo::exists(m_currentFilePath) ? QFileInfo(m_currentFilePath).canonicalFilePath() : QFileInfo(m_currentFilePath).absoluteFilePath();
                 const QString msgCanon = QFileInfo::exists(filePath) ? QFileInfo(filePath).canonicalFilePath() : QFileInfo(filePath).absoluteFilePath();
                 if (curCanon != msgCanon) return;
+                ensureCompletionPopup();
+                if (!m_completionPopup->canShowPopup()) return;
                 dismissSnippetHoverCard();
                 if (m_diagnosticHoverCard && m_diagnosticHoverCard->isVisible()) m_diagnosticHoverCard->hide();
-                ensureCompletionPopup(); m_completionPopup->setItems(items);
+                m_completionPopup->setItems(items);
                 m_completionPopup->positionBelow(mapToGlobal(cursorRect().bottomLeft() + QPoint(0, 4)), m_completionPopup->preferredPopupWidth());
                 m_completionPopup->show();
                 if (m_signaturePopup && m_signaturePopup->isVisible() &&
@@ -425,10 +436,13 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
     connect(&core::FortlsLspClient::instance(), &core::FortlsLspClient::completionReady,
             this, [this](quint64 seq, const QVector<core::ClangdLspClient::LspCompletionItem>& items) {
                 if (seq != m_latestCompletionSeq || m_currentFilePath.isEmpty() || items.isEmpty()) return;
+                if (isVimCommandOrNonInsertMode()) return;
                 if (!core::FortlsLspClient::isFortranFile(m_currentFilePath)) return;
+                ensureCompletionPopup();
+                if (!m_completionPopup->canShowPopup()) return;
                 dismissSnippetHoverCard();
                 if (m_diagnosticHoverCard && m_diagnosticHoverCard->isVisible()) m_diagnosticHoverCard->hide();
-                ensureCompletionPopup(); m_completionPopup->setItems(items);
+                m_completionPopup->setItems(items);
                 m_completionPopup->positionBelow(mapToGlobal(cursorRect().bottomLeft() + QPoint(0, 4)), m_completionPopup->preferredPopupWidth());
                 m_completionPopup->show();
                 if (m_signaturePopup && m_signaturePopup->isVisible() &&

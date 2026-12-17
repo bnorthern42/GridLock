@@ -19,7 +19,10 @@
 #include "LspDiagnosticHoverCard.hpp"
 #include "LspSignaturePopup.hpp"
 #include "SnippetHoverCard.hpp"
+#include "../../widgets/editor/VimExCommandBar.hpp"
+#include "../../widgets/explorer/InlineFindBar.hpp"
 
+#include <QApplication>
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QToolTip>
@@ -85,12 +88,42 @@ void SourceCodeView::ensureCompletionPopup() {
             &SourceCodeView::acceptCompletionItem);
 }
 
+bool SourceCodeView::isVimCommandOrNonInsertMode() const {
+    if (m_exCommandBar && m_exCommandBar->isVisible()) return true;
+    if (QWidget* fw = QApplication::focusWidget()) {
+        if (m_exCommandBar && (fw == m_exCommandBar || m_exCommandBar->isAncestorOf(fw))) return true;
+        if (m_findBar && (fw == m_findBar || m_findBar->isAncestorOf(fw))) return true;
+    }
+    if (m_editorController && m_editorController->is_vim_mode_enabled()) {
+        if (m_editorController->vim_mode() != core::editor::VimMode::Insert) return true;
+        if (!m_editorController->vim_handler().pending_keys_text().isEmpty()) return true;
+    }
+    return false;
+}
+
+void SourceCodeView::cancelPendingCompletionAndHide() {
+    if (m_completionTimer) m_completionTimer->stop();
+    m_pendingCompletionText.clear();
+    ++m_latestCompletionSeq;
+    if (m_completionPopup && m_completionPopup->isVisible()) {
+        m_completionPopup->hide();
+    }
+}
+
 void SourceCodeView::triggerCompletionPopupAtCursor(const QString& linePrefix,
                                                     int lineOneBased,
                                                     bool manualTrigger) {
     if (m_largeFileMode) return;
     if (window() && window()->isMinimized()) {
-        if (m_completionPopup && m_completionPopup->isVisible()) m_completionPopup->hide();
+        cancelPendingCompletionAndHide();
+        return;
+    }
+    if (m_exCommandBar && m_exCommandBar->isVisible()) {
+        cancelPendingCompletionAndHide();
+        return;
+    }
+    if (!manualTrigger && isVimCommandOrNonInsertMode()) {
+        cancelPendingCompletionAndHide();
         return;
     }
     const QString fullText = toPlainText();
@@ -158,8 +191,10 @@ void SourceCodeView::triggerCompletionPopupAtCursor(const QString& linePrefix,
         if (m_diagnosticHoverCard && m_diagnosticHoverCard->isVisible()) m_diagnosticHoverCard->hide();
         m_completionPopup->setFortranContext(core::FortlsLspClient::isFortranFile(m_currentFilePath));
         m_completionPopup->setItems(items);
-        m_completionPopup->positionBelow(mapToGlobal(cursorRect().bottomLeft() + QPoint(0, 4)), m_completionPopup->preferredPopupWidth());
-        m_completionPopup->show();
+        if (m_completionPopup->canShowPopup()) {
+            m_completionPopup->positionBelow(mapToGlobal(cursorRect().bottomLeft() + QPoint(0, 4)), m_completionPopup->preferredPopupWidth());
+            m_completionPopup->show();
+        }
         if (m_signaturePopup && m_signaturePopup->isVisible() &&
             m_completionPopup->frameGeometry().intersects(m_signaturePopup->frameGeometry())) {
             positionAndShowSignaturePopup(m_signaturePopup->signatureHelp());
