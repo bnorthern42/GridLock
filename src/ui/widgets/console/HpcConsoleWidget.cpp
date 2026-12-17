@@ -44,7 +44,8 @@ void resolveLocalQueryCommand(const QString& backend, const QString& q,
         !QStandardPaths::findExecutable(QStringLiteral("rpm")).isEmpty()) {
         *outProg = QStringLiteral("rpm");
         *outParseTag = QStringLiteral("rpm");
-        *outArgs = {QStringLiteral("-qa"), QStringLiteral("--qf"),
+        *outArgs = {QStringLiteral("-qa"), QStringLiteral("--nosignature"), QStringLiteral("--nodigest"),
+                    QStringLiteral("--qf"),
                     QStringLiteral("%{NAME}|%{VERSION}-%{RELEASE}|%{ARCH}|installed|Installed|%{SUMMARY}\n")};
     } else if ((pm == QLatin1String("apt") || pm == QLatin1String("dpkg")) &&
                !QStandardPaths::findExecutable(QStringLiteral("dpkg-query")).isEmpty()) {
