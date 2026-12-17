@@ -8,6 +8,9 @@
 #include <QPointer>
 #include <QWidget>
 
+class QComboBox;
+class QPushButton;
+
 namespace gridlock::ui {
 
 class DocksAndPanelsGridWidget;
@@ -38,8 +41,18 @@ class DocksPanelsSettingsPage final : public QWidget {
   void showEvent(QShowEvent* event) override;
 
  private:
+  void refreshProfileList();
+  void applySelectedProfile();
+  QStringList collectVisibleDockNames() const;
+
   QPointer<MainWindow> m_mainWindow;
   DocksAndPanelsGridWidget* m_gridWidget = nullptr;
+  QComboBox* m_profileCombo = nullptr;
+  QPushButton* m_saveProfileBtn = nullptr;
+  QPushButton* m_newProfileBtn = nullptr;
+  QPushButton* m_renameProfileBtn = nullptr;
+  QPushButton* m_deleteProfileBtn = nullptr;
+  QPushButton* m_resetProfilesBtn = nullptr;
 };
 
 }  // namespace gridlock::ui

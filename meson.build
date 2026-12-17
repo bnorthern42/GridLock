@@ -265,6 +265,7 @@ core_src_files = [
   'src/core/git/GitGutterWorker.cpp',
   'src/core/managers/ConfigManager.cpp',
   'src/core/managers/ConfigManagerToml.cpp',
+  'src/core/managers/ConfigManagerLayoutProfiles.cpp',
   'src/core/managers/ConfigManagerWorkspace.cpp',
   'src/core/managers/LaunchConfigManager.cpp',
   'src/core/managers/SessionManager.cpp',
@@ -940,6 +941,14 @@ gridlock_config_tests = executable('gridlock_config_tests',
   build_by_default : false,
 )
 test('config_tests', gridlock_config_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_layout_profiles_tests = executable('gridlock_layout_profiles_tests',
+  ['tests/core/test_layout_profiles.cpp'],
+  qt6.compile_moc(sources : ['tests/core/test_layout_profiles.cpp'], dependencies : qt6_dep),
+  dependencies : [gridlock_core_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('layout_profiles_tests', gridlock_layout_profiles_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_docset_tests = executable('gridlock_docset_tests',
   ['tests/core/test_docset.cpp'],

@@ -28,6 +28,7 @@
 #include <utility>
 #include <vector>
 
+#include "LayoutProfile.hpp"
 #include "../hpc/system/CaliperEnv.hpp"
 
 namespace gridlock::core {
@@ -608,6 +609,27 @@ class ConfigManager {
   }
   /// @brief Returns mutable reference to the test-only GDB history path override.
   static QString& s_gdbHistoryPathOverride() { static QString p; return p; }
+
+  /** @brief Returns all layout profiles (seeding built-in Source/Debug/Binary if missing). */
+  QVector<LayoutProfile> layoutProfiles() const;
+  /** @brief Returns the active layout profile id (default: `"source"`). */
+  QString activeLayoutProfileId() const;
+  /** @brief Sets and persists the active layout profile id. */
+  bool setActiveLayoutProfile(const QString& id);
+  /** @brief Adds a new custom layout profile; returns its id or empty if invalid/duplicate. */
+  QString addLayoutProfile(const QString& name,
+                           const QString& windowStateBase64 = {},
+                           const QStringList& visibleDocks = {});
+  /** @brief Updates the saved Qt window state and visible dock list of an existing profile. */
+  bool updateLayoutProfileState(const QString& id,
+                                const QString& windowStateBase64,
+                                const QStringList& visibleDocks = {});
+  /** @brief Renames an existing layout profile (rejects empty or duplicate names). */
+  bool renameLayoutProfile(const QString& id, const QString& newName);
+  /** @brief Deletes a custom layout profile (protects built-in profiles and falls back to `"source"`). */
+  bool deleteLayoutProfile(const QString& id);
+  /** @brief Resets built-in Source, Debug, and Binary profiles to factory defaults. */
+  void resetBuiltInLayoutProfiles();
 
   /** @brief Registers a `QPointer`-guarded listener invoked whenever `hpc/enable_slurm_menu` changes. */
   void registerSlurmMenuVisibilityListener(QObject* context, std::function<void(bool)> callback);
