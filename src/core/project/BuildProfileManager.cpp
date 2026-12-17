@@ -370,12 +370,46 @@ QString BuildProfileManager::buildSystemName(BuildToolKind kind) {
   }
 }
 
+QString BuildProfileManager::findMesonProjectRoot(const QString& startPath) {
+  const QString trimmed = startPath.trimmed();
+  if (trimmed.isEmpty()) return {};
+  const QFileInfo fi(trimmed);
+  QDir dir(fi.isDir() ? fi.absoluteFilePath() : fi.absolutePath());
+  if (!dir.exists()) return {};
+
+  auto hasProjectHeader = [](const QString& mesonFilePath) -> bool {
+    QFile f(mesonFilePath);
+    if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return false;
+    while (!f.atEnd()) {
+      const QString line = QString::fromUtf8(f.readLine()).trimmed();
+      if (line.isEmpty() || line.startsWith(QLatin1Char('#'))) continue;
+      return line.startsWith(QStringLiteral("project("));
+    }
+    return false;
+  };
+
+  while (true) {
+    const QString candidate = dir.filePath(QStringLiteral("meson.build"));
+    if (QFileInfo::exists(candidate) && hasProjectHeader(candidate)) {
+      return QDir::cleanPath(dir.absolutePath());
+    }
+    if (!dir.cdUp()) break;
+  }
+  return {};
+}
+
 QString BuildProfileManager::resolveProjectRoot(const QString& targetPath, const QString& workspaceDir) {
   const QString wsClean = workspaceDir.trimmed().isEmpty() ? QString() : QDir::cleanPath(QFileInfo(workspaceDir.trimmed()).absoluteFilePath());
   const QString root = !wsClean.isEmpty() ? wsClean : QDir::cleanPath(QDir::currentPath());
   const QString resolved = targetPath.trimmed().isEmpty() ? root : QDir::cleanPath(QFileInfo(targetPath.trimmed()).absoluteFilePath());
   const QFileInfo info(resolved);
   const QString leafDir = QDir::cleanPath(info.isDir() ? info.absoluteFilePath() : info.absolutePath());
+
+  // Always prefer walking up to the true Meson project() root so subdirectory
+  // meson.build files (e.g. tutorial/meson.build) never become the Meson source root.
+  if (const QString mesonRoot = findMesonProjectRoot(leafDir); !mesonRoot.isEmpty()) {
+    return mesonRoot;
+  }
 
   QStringList chain;
   if (!wsClean.isEmpty() && (leafDir == wsClean || leafDir.startsWith(wsClean + QLatin1Char('/')))) {
@@ -394,7 +428,11 @@ QString BuildProfileManager::resolveProjectRoot(const QString& targetPath, const
 
   for (const QString& dirStr : chain) {
     const QDir d(dirStr);
-    if (d.exists(QStringLiteral("meson.build")) || d.exists(QStringLiteral("CMakeLists.txt")) ||
+    if (d.exists(QStringLiteral("meson.build"))) {
+      const QString mesonRoot = findMesonProjectRoot(dirStr);
+      return !mesonRoot.isEmpty() ? mesonRoot : dirStr;
+    }
+    if (d.exists(QStringLiteral("CMakeLists.txt")) ||
         d.exists(QStringLiteral("Makefile")) || d.exists(QStringLiteral("GNUmakefile"))) {
       return dirStr;
     }

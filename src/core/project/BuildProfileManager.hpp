@@ -142,6 +142,9 @@ class BuildProfileManager {
   /// @brief Returns the human-readable name for `kind`.
   static QString buildSystemName(BuildToolKind kind);
 
+  /// @brief Walks upward from `startPath` until finding a `meson.build` whose first non-comment, non-blank statement starts with `project(`.
+  static QString findMesonProjectRoot(const QString& startPath);
+
   /// @brief Walks upward from `targetPath` (bounded by `workspaceDir`) to locate the project root containing `meson.build`, `CMakeLists.txt`, or `Makefile`.
   static QString resolveProjectRoot(const QString& targetPath, const QString& workspaceDir = QString());
 

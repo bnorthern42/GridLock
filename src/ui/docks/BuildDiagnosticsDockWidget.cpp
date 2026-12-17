@@ -470,6 +470,22 @@ void BuildDiagnosticsDockWidget::finishBuild(int exitCode, QProcess::ExitStatus 
   emit diagnosticsUpdated(this->diagnostics());
 
   const bool ok = (!failedToStart && exitStatus == QProcess::NormalExit && exitCode == 0);
+  if (!ok && m_rawLogView) {
+    const QString logText = m_rawLogView->toPlainText();
+    if (logText.contains(QStringLiteral("Permission denied"), Qt::CaseInsensitive) ||
+        logText.contains(QStringLiteral("Read-only file system"), Qt::CaseInsensitive) ||
+        logText.contains(QStringLiteral("PermissionError"), Qt::CaseInsensitive)) {
+      const QString hintDir = !m_activeSpec.workingDirectory.isEmpty()
+                                  ? m_activeSpec.workingDirectory
+                                  : m_workspaceRoot;
+      m_rawLogView->appendPlainText(
+          tr("\n[GridLock Hint] Build directory write permission denied. "
+             "If a previous install ran with sudo, fix ownership with:\n"
+             "  sudo chown -R $USER:$USER \"%1/builddir\"\n"
+             "Or configure a separate writable build directory in Build Settings.")
+              .arg(hintDir));
+    }
+  }
   if (m_statusLabel) {
     m_statusLabel->setText(ok ? tr("Build Succeeded") : tr("Build Failed (exit %1)").arg(exitCode));
   }

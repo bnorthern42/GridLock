@@ -1044,6 +1044,11 @@ gridlock_mpi_diag_ts_tests = executable('gridlock_mpi_diag_ts_tests', ['tests/ui
   dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
 test('mpi_diagnostics_timestamp_tests', gridlock_mpi_diag_ts_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
+gridlock_meson_root_tests = executable('gridlock_meson_root_tests', ['tests/core/test_meson_root_discovery.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_meson_root_discovery.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
+test('meson_root_discovery_tests', gridlock_meson_root_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
 gridlock_batch_mode_tests = executable('gridlock_batch_mode_tests',
   ['tests/core/test_batch_mode.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_batch_mode.cpp', dependencies : qt6_dep),
@@ -1698,6 +1703,7 @@ if mpif90_prog.found() and gfortran_prog.found()
 endif
 
 subdir('tutorial')
+install_subdir('tutorial', install_dir : get_option('datadir') / 'gridlock')
 
 # ---------------------------------------------------------------------------
 # Manual user-initiated sanitizer stress-soak targets (excluded from default

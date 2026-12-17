@@ -339,6 +339,12 @@ void TutorialDialog::onLaunchClicked() {
     if (!fi.exists()) {
         fi = QFileInfo(QCoreApplication::applicationDirPath() + QStringLiteral("/../share/gridlock/") + relativePath);
     }
+    if (!fi.exists()) {
+        fi = QFileInfo(QStringLiteral("/usr/local/share/gridlock/") + relativePath);
+    }
+    if (!fi.exists()) {
+        fi = QFileInfo(QStringLiteral("/usr/share/gridlock/") + relativePath);
+    }
 
     // Display error dialog if sample source cannot be found.
     if (!fi.exists()) {

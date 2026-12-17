@@ -1412,19 +1412,28 @@ if [[ "${BUILD_SYSTEM}" == "meson" ]]; then
         "-Dtreesitter=${FEAT_TREESITTER}"
     )
 
+    # Avoid creating a root-owned builddir if install.sh was invoked under sudo.
+    run_build_cmd() {
+        if [[ "${EUID}" -eq 0 && -n "${SUDO_USER:-}" ]]; then
+            run_cmd sudo -u "${SUDO_USER}" "$@"
+        else
+            run_cmd "$@"
+        fi
+    }
+
     echo "Configuring Meson (${BUILD_DIR})..."
     if [[ -d "${BUILD_DIR}" ]]; then
         if [[ "${WIPE}" -eq 1 ]]; then
-            run_cmd meson setup "${BUILD_DIR}" --wipe "${MESON_ARGS[@]}"
+            run_build_cmd meson setup "${BUILD_DIR}" --wipe "${MESON_ARGS[@]}"
         else
-            run_cmd meson setup "${BUILD_DIR}" --reconfigure "${MESON_ARGS[@]}"
+            run_build_cmd meson setup "${BUILD_DIR}" --reconfigure "${MESON_ARGS[@]}"
         fi
     else
-        run_cmd meson setup "${BUILD_DIR}" "${MESON_ARGS[@]}"
+        run_build_cmd meson setup "${BUILD_DIR}" "${MESON_ARGS[@]}"
     fi
 
     echo "Compiling GridLock with Ninja (-j ${JOBS})..."
-    run_cmd ninja -C "${BUILD_DIR}" -j "${JOBS}"
+    run_build_cmd ninja -C "${BUILD_DIR}" -j "${JOBS}"
 
     echo "Installing GridLock into ${PREFIX}..."
     run_install_cmd meson install -C "${BUILD_DIR}"
@@ -1461,6 +1470,10 @@ elif [[ "${BUILD_SYSTEM}" == "bazel" ]]; then
     if [[ -d "${ROOT_DIR}/include/gridlock" ]]; then
         run_install_cmd mkdir -p "${PREFIX}/include/gridlock"
         run_install_cmd cp -a "${ROOT_DIR}/include/gridlock/." "${PREFIX}/include/gridlock/"
+    fi
+    if [[ -d "${ROOT_DIR}/tutorial" ]]; then
+        run_install_cmd mkdir -p "${PREFIX}/share/gridlock/tutorial"
+        run_install_cmd cp -a "${ROOT_DIR}/tutorial/." "${PREFIX}/share/gridlock/tutorial/"
     fi
     for so_file in libgridlock_pmpi.so libgridlock_lua.so; do
         if [[ -f "${ROOT_DIR}/bazel-bin/${so_file}" || "${DRY_RUN}" -eq 1 ]]; then
@@ -1511,6 +1524,10 @@ else
     if [[ -d "${ROOT_DIR}/include/gridlock" ]]; then
         run_install_cmd mkdir -p "${PREFIX}/include/gridlock"
         run_install_cmd cp -a "${ROOT_DIR}/include/gridlock/." "${PREFIX}/include/gridlock/"
+    fi
+    if [[ -d "${ROOT_DIR}/tutorial" ]]; then
+        run_install_cmd mkdir -p "${PREFIX}/share/gridlock/tutorial"
+        run_install_cmd cp -a "${ROOT_DIR}/tutorial/." "${PREFIX}/share/gridlock/tutorial/"
     fi
     for so_file in libgridlock_pmpi.so libgridlock_memtrack.so libgridlock_lua.so; do
         if [[ -f "${BUILD_DIR}/${so_file}" || "${DRY_RUN}" -eq 1 ]]; then
