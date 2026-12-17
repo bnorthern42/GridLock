@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <cstdlib>
 #include <functional>
 #include <optional>
 
@@ -141,6 +142,13 @@ struct SourceOverlaySpan {
 using EditorPluginMenuHook = std::function<void(QMenu*, const QString&, int, int, const QString&, const QString&)>;
 using BreakpointPluginMenuHook = std::function<void(QMenu*, const QString&, int, int)>;
 
+[[nodiscard]] inline QString formatGutterLineNumber(int lineOneBased, int cursorLineOneBased, bool relative) {
+    if (!relative || cursorLineOneBased <= 0 || lineOneBased == cursorLineOneBased) {
+        return QString::number(lineOneBased);
+    }
+    return QString::number(std::abs(lineOneBased - cursorLineOneBased));
+}
+
 /**
  * @class LineNumberArea
  * @brief Gutter widget subclassing `editor::EditorGutter` for line numbers, hover previews,
@@ -154,6 +162,8 @@ public:
 
     int userGutterWidth() const noexcept { return m_userGutterWidth; }
     void setUserGutterWidth(int px) noexcept { m_userGutterWidth = (px > 0) ? px : 0; }
+    bool relativeLineNumbers() const noexcept { return m_relativeLineNumbers; }
+    void setRelativeLineNumbers(bool on) noexcept { m_relativeLineNumbers = on; }
     bool isResizingGutter() const noexcept { return m_resizingGutter; }
     void setResizingGutter(bool on) noexcept { m_resizingGutter = on; }
     bool isResizeHandleHovered() const noexcept { return m_resizeHandleHovered; }
@@ -183,6 +193,7 @@ private:
     int m_resizeStartWidth = 0;
     bool m_resizingGutter = false;
     bool m_resizeHandleHovered = false;
+    bool m_relativeLineNumbers = false;
 };
 
 }  // namespace gridlock::ui

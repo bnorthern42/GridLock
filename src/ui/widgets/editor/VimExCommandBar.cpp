@@ -37,15 +37,23 @@ VimExCommandBar::VimExCommandBar(SourceCodeView* hostView)
   m_edit = new QLineEdit(this);
   m_edit->setObjectName(QStringLiteral("vimExLineEdit"));
   m_edit->setFrame(false);
-  m_edit->setPlaceholderText(tr("w, q, wq, <line>, %s/pat/rep/g, foldo/foldc, noh, set vim/novim"));
+  m_edit->setPlaceholderText(tr("w, q, wq, <line>, %s/pat/rep/g, foldo/foldc, noh, set vim/rnu"));
   m_edit->installEventFilter(this);
-  connect(m_edit, &QLineEdit::textChanged, this, [this]() { clearError(); });
+  connect(m_edit, &QLineEdit::textChanged, this, [this]() {
+    clearError();
+    clearInfo();
+  });
   layout->addWidget(m_edit, 1);
 
   m_errorLabel = new QLabel(this);
   m_errorLabel->setObjectName(QStringLiteral("vimExErrorLabel"));
   m_errorLabel->hide();
   layout->addWidget(m_errorLabel);
+
+  m_infoLabel = new QLabel(this);
+  m_infoLabel->setObjectName(QStringLiteral("vimExInfoLabel"));
+  m_infoLabel->hide();
+  layout->addWidget(m_infoLabel);
   hide();
 }
 
@@ -53,6 +61,7 @@ void VimExCommandBar::openAndFocus(const QString& initialText) {
   m_historyIndex = m_history.size();
   m_draftText = initialText;
   clearError();
+  clearInfo();
   m_edit->setText(initialText);
   updatePositionAndStyle();
   show();
@@ -63,6 +72,7 @@ void VimExCommandBar::openAndFocus(const QString& initialText) {
 
 void VimExCommandBar::closeBar() {
   clearError();
+  clearInfo();
   if (!isVisible()) return;
   hide();
   if (m_hostView && m_hostView->editorViewport()) {
@@ -80,6 +90,7 @@ void VimExCommandBar::updatePositionAndStyle() {
   if (m_colonLabel) m_colonLabel->setFont(codeFont);
   if (m_edit) m_edit->setFont(codeFont);
   if (m_errorLabel) m_errorLabel->setFont(codeFont);
+  if (m_infoLabel) m_infoLabel->setFont(codeFont);
 
   const QString bg = pal.surfaceHex;
   const QString border = pal.borderHex;
@@ -90,7 +101,8 @@ void VimExCommandBar::updatePositionAndStyle() {
       "#VimExCommandBar { background: %1; border-top: 1px solid %2; }"
       "#vimExColonLabel { color: %3; font-weight: bold; }"
       "#vimExLineEdit { background: transparent; color: %4; border: none; }"
-      "#vimExErrorLabel { color: %5; font-weight: 600; padding-left: 8px; }")
+      "#vimExErrorLabel { color: %5; font-weight: 600; padding-left: 8px; }"
+      "#vimExInfoLabel { color: %3; font-weight: 600; padding-left: 8px; }")
                     .arg(bg, border, accent, fg, err));
 
   const QRect cr = m_hostView->contentsRect();
@@ -121,6 +133,23 @@ QString VimExCommandBar::errorText() const {
   return m_errorLabel ? m_errorLabel->text() : QString();
 }
 
+void VimExCommandBar::showInfo(const QString& message) {
+  if (!m_infoLabel) return;
+  clearError();
+  m_infoLabel->setText(message);
+  m_infoLabel->setVisible(!message.isEmpty());
+}
+
+void VimExCommandBar::clearInfo() {
+  if (!m_infoLabel) return;
+  m_infoLabel->clear();
+  m_infoLabel->hide();
+}
+
+QString VimExCommandBar::infoText() const {
+  return m_infoLabel ? m_infoLabel->text() : QString();
+}
+
 void VimExCommandBar::submitCurrentCommand() {
   const QString cmd = commandText().trimmed();
   if (cmd.isEmpty()) {
@@ -133,8 +162,9 @@ void VimExCommandBar::submitCurrentCommand() {
   }
   m_historyIndex = m_history.size();
   clearError();
+  clearInfo();
   emit commandSubmitted(cmd);
-  if (errorText().isEmpty()) {
+  if (errorText().isEmpty() && infoText().isEmpty()) {
     closeBar();
   }
 }

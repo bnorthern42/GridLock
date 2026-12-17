@@ -306,6 +306,16 @@ bool SourceCodeView::isInGutterResizeHandle(int gutterX) const {
   return gutterX >= (lineNumberAreaWidth() - 6);
 }
 
+bool SourceCodeView::relativeLineNumbers() const {
+  return m_lineNumberArea && m_lineNumberArea->relativeLineNumbers();
+}
+
+void SourceCodeView::setRelativeLineNumbers(bool enabled) {
+  if (!m_lineNumberArea || m_lineNumberArea->relativeLineNumbers() == enabled) return;
+  m_lineNumberArea->setRelativeLineNumbers(enabled);
+  m_lineNumberArea->update();
+}
+
 int SourceCodeView::lineNumberAreaWidth() const {
   const int floorW = computeDynamicGutterWidth();
   const int userW = m_lineNumberArea ? m_lineNumberArea->userGutterWidth() : 0;

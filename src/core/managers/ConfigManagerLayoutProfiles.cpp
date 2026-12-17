@@ -271,4 +271,40 @@ void ConfigManager::setUserGutterWidthPx(int widthPx) {
   saveGlobalConfig();
 }
 
+bool ConfigManager::relativeLineNumbersEnabled() const {
+  if (!m_tomlState) return false;
+  if (m_globalConfigPath.isEmpty()) const_cast<ConfigManager*>(this)->loadConfig();
+  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (const auto* v = ed->get("relative_line_numbers"); v && v->is_boolean()) {
+      return v->as_boolean()->get();
+    }
+  }
+  return false;
+}
+
+void ConfigManager::setRelativeLineNumbersEnabled(bool enabled) {
+  if (!m_tomlState) return;
+  if (m_globalConfigPath.isEmpty()) loadConfig();
+  toml::table edTbl;
+  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
+  edTbl.insert_or_assign("relative_line_numbers", enabled);
+  m_tomlState->config.insert_or_assign("editor", edTbl);
+  saveGlobalConfig();
+  const auto snap = m_relativeLineNumbersListeners;
+  for (const auto& [ctx, cb] : snap) {
+    if (!ctx.isNull() && cb) cb(enabled);
+  }
+}
+
+void ConfigManager::registerRelativeLineNumbersListener(QObject* context,
+                                                        std::function<void(bool)> callback) {
+  if (!context || !callback) return;
+  m_relativeLineNumbersListeners.erase(
+      std::remove_if(m_relativeLineNumbersListeners.begin(),
+                     m_relativeLineNumbersListeners.end(),
+                     [](const auto& entry) { return entry.first.isNull(); }),
+      m_relativeLineNumbersListeners.end());
+  m_relativeLineNumbersListeners.emplace_back(QPointer<QObject>(context), std::move(callback));
+}
+
 }  // namespace gridlock::core

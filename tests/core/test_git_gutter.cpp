@@ -21,7 +21,9 @@
 #include "core/editor/BufferEngine.hpp"
 #include "core/git/GitGutterWorker.hpp"
 #include "core/managers/ConfigManager.hpp"
+#include "ui/dialogs/preferences/EditingBehaviorPages.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
+#include "ui/widgets/editor/VimExCommandBar.hpp"
 
 using namespace gridlock::core::editor;
 using namespace gridlock::core::git;
@@ -429,6 +431,113 @@ class TestGitGutter : public QObject {
     cfg.loadConfig();
     QCOMPARE(cfg.userGutterWidthPx(), 0);
 
+    if (prevCfg.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg);
+  }
+
+  void relativeLineNumbersPreferencesGutterAndVimSetCommands() {
+    // 1. Pure gutter label helper: absolute on cursor line, |line - cursorLine| elsewhere.
+    QCOMPARE(gridlock::ui::formatGutterLineNumber(10, 10, true), QStringLiteral("10"));
+    QCOMPARE(gridlock::ui::formatGutterLineNumber(7, 10, true), QStringLiteral("3"));
+    QCOMPARE(gridlock::ui::formatGutterLineNumber(15, 10, true), QStringLiteral("5"));
+    QCOMPARE(gridlock::ui::formatGutterLineNumber(7, 10, false), QStringLiteral("7"));
+    QCOMPARE(gridlock::ui::formatGutterLineNumber(15, 10, false), QStringLiteral("15"));
+
+    QTemporaryDir cfgDir;
+    QVERIFY(cfgDir.isValid());
+    const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    cfg.loadConfig();
+    cfg.setRelativeLineNumbersEnabled(false);
+    QVERIFY(!cfg.relativeLineNumbersEnabled());
+
+    // 2. ConfigManager TOML round-trip persistence.
+    cfg.setRelativeLineNumbersEnabled(true);
+    cfg.loadConfig();
+    QVERIFY(cfg.relativeLineNumbersEnabled());
+    cfg.setRelativeLineNumbersEnabled(false);
+    cfg.loadConfig();
+    QVERIFY(!cfg.relativeLineNumbersEnabled());
+
+    // 3. Live sync across open editors & Preferences > Editing checkbox.
+    gridlock::ui::SourceCodeView viewA;
+    gridlock::ui::SourceCodeView viewB;
+    gridlock::ui::EditingSettingsPage editPage;
+    viewA.resize(700, 400);
+    viewA.setPlainText(QStringLiteral("line1\nline2\nline3\nline4\nline5\n"));
+    viewA.show();
+
+    QVERIFY(!viewA.relativeLineNumbers());
+    QVERIFY(!viewB.relativeLineNumbers());
+    QVERIFY(!editPage.relativeLineNumbers());
+
+    // 4. Cursor movement triggers a gutter repaint when relative line numbers are active.
+    auto* gutterA = viewA.findChild<gridlock::ui::LineNumberArea*>();
+    QVERIFY(gutterA != nullptr);
+    struct PaintCounter : public QObject {
+      int paints = 0;
+      bool eventFilter(QObject*, QEvent* ev) override {
+        if (ev && (ev->type() == QEvent::Paint || ev->type() == QEvent::UpdateRequest)) ++paints;
+        return false;
+      }
+    } paintCounter;
+    gutterA->installEventFilter(&paintCounter);
+
+    // 5. Vim Ex :set commands (enable, disable, toggle, compound, query).
+    QVERIFY(viewA.executeExCommand(QStringLiteral("set rnu")));
+    QVERIFY(viewA.relativeLineNumbers());
+    QVERIFY(viewB.relativeLineNumbers());
+    QVERIFY(editPage.relativeLineNumbers());
+    QVERIFY(cfg.relativeLineNumbersEnabled());
+
+    paintCounter.paints = 0;
+    viewA.goToLine(4);
+    QCoreApplication::processEvents();
+    QVERIFY2(paintCounter.paints > 0, "Expected cursor move to trigger gutter repaint in relative mode");
+
+    QVERIFY(viewA.executeExCommand(QStringLiteral("set rnu?")));
+    QVERIFY(viewA.exCommandBar() != nullptr);
+    QCOMPARE(viewA.exCommandBar()->infoText(), QStringLiteral("relativenumber"));
+
+    QVERIFY(viewA.executeExCommand(QStringLiteral("set nornu")));
+    QVERIFY(!viewA.relativeLineNumbers());
+    QVERIFY(!viewB.relativeLineNumbers());
+    QVERIFY(!editPage.relativeLineNumbers());
+
+    QVERIFY(viewA.executeExCommand(QStringLiteral("set relativenumber?")));
+    QCOMPARE(viewA.exCommandBar()->infoText(), QStringLiteral("norelativenumber"));
+
+    QVERIFY(viewA.executeExCommand(QStringLiteral("set relativenumber")));
+    QVERIFY(viewA.relativeLineNumbers());
+
+    QVERIFY(viewA.executeExCommand(QStringLiteral("set norelativenumber")));
+    QVERIFY(!viewA.relativeLineNumbers());
+
+    QVERIFY(viewA.executeExCommand(QStringLiteral("set rnu!")));
+    QVERIFY(viewA.relativeLineNumbers());
+
+    QVERIFY(viewA.executeExCommand(QStringLiteral("set invrnu")));
+    QVERIFY(!viewA.relativeLineNumbers());
+
+    QVERIFY(viewA.executeExCommand(QStringLiteral("set invrelativenumber")));
+    QVERIFY(viewA.relativeLineNumbers());
+
+    QVERIFY(viewA.executeExCommand(QStringLiteral("set relativenumber!")));
+    QVERIFY(!viewA.relativeLineNumbers());
+
+    // Compound :set arguments (`:set nu rnu` and `:set number nornu`).
+    QVERIFY(viewA.executeExCommand(QStringLiteral("set nu rnu")));
+    QVERIFY(viewA.relativeLineNumbers());
+    QVERIFY(viewA.executeExCommand(QStringLiteral("set number nornu")));
+    QVERIFY(!viewA.relativeLineNumbers());
+
+    // Unknown :set option still returns false cleanly.
+    QVERIFY(!viewA.executeExCommand(QStringLiteral("set unknownoptionxyz")));
+
+    // Persist clean false state and restore env.
+    cfg.setRelativeLineNumbersEnabled(false);
     if (prevCfg.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
     else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg);
   }

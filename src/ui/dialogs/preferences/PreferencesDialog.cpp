@@ -393,6 +393,7 @@ void PreferencesDialog::apply() {
         cfg.setFormatOnSaveEnabled(m_editingPage->formatOnSave());
         cfg.setSemanticHighlightingEnabled(m_editingPage->semanticHighlighting());
         cfg.setVimModeEnabled(m_editingPage->vimMode());
+        cfg.setRelativeLineNumbersEnabled(m_editingPage->relativeLineNumbers());
         cfg.setGutterWidthBoundsPx(m_editingPage->gutterMinWidthPx(), m_editingPage->gutterMaxWidthPx());
     }
     if (m_behaviorPage) {

@@ -48,6 +48,12 @@ class VimExCommandBar : public QWidget {
   void clearError();
   /// @brief Returns the active inline error message.
   [[nodiscard]] QString errorText() const;
+  /// @brief Displays an inline status/query feedback message (e.g. `:set rnu?`).
+  void showInfo(const QString& message);
+  /// @brief Clears any visible inline status/query feedback message.
+  void clearInfo();
+  /// @brief Returns the active inline status/query feedback message.
+  [[nodiscard]] QString infoText() const;
 
   /// @brief Returns the previously submitted Ex commands.
   [[nodiscard]] const QStringList& history() const noexcept { return m_history; }
@@ -69,6 +75,7 @@ class VimExCommandBar : public QWidget {
   QLabel* m_colonLabel = nullptr;
   QLineEdit* m_edit = nullptr;
   QLabel* m_errorLabel = nullptr;
+  QLabel* m_infoLabel = nullptr;
   QStringList m_history;
   int m_historyIndex = -1;
   QString m_draftText;

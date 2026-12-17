@@ -60,6 +60,8 @@ public:
     bool stickyScroll() const;
     /// @brief Returns true if Vim modal editing is enabled.
     bool vimMode() const;
+    /// @brief Returns true if hybrid relative line numbers are enabled.
+    bool relativeLineNumbers() const;
     /// @brief Returns true if automatic formatting on save is enabled.
     bool formatOnSave() const;
     /// @brief Returns the minimum gutter width in pixels.
@@ -88,6 +90,7 @@ private:
     QCheckBox* m_semanticHighlightingCheck = nullptr;
     QCheckBox* m_stickyScrollCheck = nullptr;
     QCheckBox* m_vimModeCheck = nullptr;
+    QCheckBox* m_relativeLineNumbersCheck = nullptr;
     QCheckBox* m_formatOnSaveCheck = nullptr;
     QSpinBox* m_gutterMinWidthBox = nullptr;
     QSpinBox* m_gutterMaxWidthBox = nullptr;

@@ -209,18 +209,60 @@ bool SourceCodeView::executeExCommand(const QString& rawCmd) {
     return true;
   }
 
-  // 3. `:set vim` / `:set novim` / `:set vim!`
-  if (cmd.startsWith(QStringLiteral("set "))) {
-    const QString arg = cmd.mid(4).trimmed();
-    if (arg == QStringLiteral("vim") || arg == QStringLiteral("novim") ||
-        arg == QStringLiteral("vim!")) {
-      const bool next = (arg == QStringLiteral("vim!")) ? !isVimModeEnabled()
-                                                        : (arg == QStringLiteral("vim"));
-      core::ConfigManager::instance().setVimModeEnabled(next);
-      setVimModeEnabled(next);
-      return true;
+  // 3. `:set` / `:setlocal` options (`vim`, `relativenumber`/`rnu`, `number`/`nu`, compound args)
+  if (cmd.startsWith(QStringLiteral("set ")) || cmd.startsWith(QStringLiteral("setlocal ")) ||
+      cmd.startsWith(QStringLiteral("setl "))) {
+    const int spIdx = static_cast<int>(cmd.indexOf(QLatin1Char(' ')));
+    const QStringList tokens =
+        cmd.mid(spIdx + 1).trimmed().split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+    if (tokens.isEmpty()) return false;
+    auto isSupportedSetToken = [](const QString& tok) -> bool {
+      return tok == QStringLiteral("vim") || tok == QStringLiteral("novim") ||
+             tok == QStringLiteral("vim!") || tok == QStringLiteral("invvim") ||
+             tok == QStringLiteral("vim?") ||
+             tok == QStringLiteral("relativenumber") || tok == QStringLiteral("rnu") ||
+             tok == QStringLiteral("norelativenumber") || tok == QStringLiteral("nornu") ||
+             tok == QStringLiteral("relativenumber!") || tok == QStringLiteral("rnu!") ||
+             tok == QStringLiteral("invrelativenumber") || tok == QStringLiteral("invrnu") ||
+             tok == QStringLiteral("relativenumber?") || tok == QStringLiteral("rnu?") ||
+             tok == QStringLiteral("number") || tok == QStringLiteral("nu") ||
+             tok == QStringLiteral("number?") || tok == QStringLiteral("nu?");
+    };
+    for (const QString& tok : tokens) {
+      if (!isSupportedSetToken(tok)) return false;
     }
-    return false;
+    QStringList feedback;
+    for (const QString& tok : tokens) {
+      if (tok == QStringLiteral("vim") || tok == QStringLiteral("novim") ||
+          tok == QStringLiteral("vim!") || tok == QStringLiteral("invvim")) {
+        const bool next = (tok == QStringLiteral("vim!") || tok == QStringLiteral("invvim"))
+                              ? !isVimModeEnabled()
+                              : (tok == QStringLiteral("vim"));
+        core::ConfigManager::instance().setVimModeEnabled(next);
+        setVimModeEnabled(next);
+      } else if (tok == QStringLiteral("vim?")) {
+        feedback.append(isVimModeEnabled() ? QStringLiteral("vim") : QStringLiteral("novim"));
+      } else if (tok == QStringLiteral("relativenumber") || tok == QStringLiteral("rnu") ||
+                 tok == QStringLiteral("norelativenumber") || tok == QStringLiteral("nornu") ||
+                 tok == QStringLiteral("relativenumber!") || tok == QStringLiteral("rnu!") ||
+                 tok == QStringLiteral("invrelativenumber") || tok == QStringLiteral("invrnu")) {
+        const bool isToggle = (tok == QStringLiteral("relativenumber!") || tok == QStringLiteral("rnu!") ||
+                               tok == QStringLiteral("invrelativenumber") || tok == QStringLiteral("invrnu"));
+        const bool next = isToggle ? !relativeLineNumbers()
+                                   : (tok == QStringLiteral("relativenumber") || tok == QStringLiteral("rnu"));
+        core::ConfigManager::instance().setRelativeLineNumbersEnabled(next);
+        setRelativeLineNumbers(next);
+      } else if (tok == QStringLiteral("relativenumber?") || tok == QStringLiteral("rnu?")) {
+        feedback.append(relativeLineNumbers() ? QStringLiteral("relativenumber")
+                                              : QStringLiteral("norelativenumber"));
+      } else if (tok == QStringLiteral("number?") || tok == QStringLiteral("nu?")) {
+        feedback.append(QStringLiteral("number"));
+      }
+    }
+    if (!feedback.isEmpty() && m_exCommandBar) {
+      m_exCommandBar->showInfo(feedback.join(QStringLiteral("  ")));
+    }
+    return true;
   }
 
   // 3b. `:fold`, `:foldopen[!]` / `:foldo[!]`, `:foldclose[!]` / `:foldc[!]` (with optional `%`)

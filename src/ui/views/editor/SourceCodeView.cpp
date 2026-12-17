@@ -73,6 +73,10 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
     m_lineNumberArea = new LineNumberArea(this);
     m_lineNumberArea->attach_to(m_editorViewport, &m_engine);
     m_lineNumberArea->setUserGutterWidth(core::ConfigManager::instance().userGutterWidthPx());
+    m_lineNumberArea->setRelativeLineNumbers(core::ConfigManager::instance().relativeLineNumbersEnabled());
+    core::ConfigManager::instance().registerRelativeLineNumbersListener(this, [this](bool on) {
+        setRelativeLineNumbers(on);
+    });
     m_treeSitter = new services::editor::TreeSitterService(this);
     m_treeSitter->attach(&m_engine, m_editorViewport);
 
@@ -389,6 +393,7 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
     connect(this, &SourceCodeView::cursorPositionChanged, this, [this]() {
         syncCursorAndSelectionToPluginStore();
         highlightCurrentLine();
+        if (m_lineNumberArea && m_lineNumberArea->relativeLineNumbers()) m_lineNumberArea->update();
         updateSignaturePopupForCursorMove();
         if (m_pluginBridge && m_bufferId != 0u && !m_suppressPluginBufferSync) {
             const auto ln = static_cast<uint32_t>(currentLineNumber());

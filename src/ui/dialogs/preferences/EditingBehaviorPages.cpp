@@ -156,6 +156,21 @@ EditingSettingsPage::EditingSettingsPage(QWidget* parent)
         tr("Enable Normal, Insert, and Visual modes, counted Vim motions, and block cursor rendering."));
     form->addRow(QString(), m_vimModeCheck);
 
+    // Hybrid relative line numbers (`editor.relative_line_numbers`).
+    m_relativeLineNumbersCheck = new QCheckBox(
+        tr("Relative line numbers"), this);
+    m_relativeLineNumbersCheck->setObjectName(QStringLiteral("relativeLineNumbersCheck"));
+    m_relativeLineNumbersCheck->setToolTip(
+        tr("Show line distances relative to the cursor line; keep the current line absolute."));
+    form->addRow(QString(), m_relativeLineNumbersCheck);
+    gridlock::core::ConfigManager::instance().registerRelativeLineNumbersListener(
+        this, [this](bool enabled) {
+            if (!m_relativeLineNumbersCheck) return;
+            m_relativeLineNumbersCheck->blockSignals(true);
+            m_relativeLineNumbersCheck->setChecked(enabled);
+            m_relativeLineNumbersCheck->blockSignals(false);
+        });
+
     // Dynamic multi-point editor gutter width bounds (min / max px).
     m_gutterMinWidthBox = new QSpinBox(this);
     m_gutterMinWidthBox->setObjectName(QStringLiteral("gutterMinWidthSpin"));
@@ -216,6 +231,9 @@ int EditingSettingsPage::inlayHintTypeNameLimit() const {
 }
 bool EditingSettingsPage::stickyScroll() const { return m_stickyScrollCheck->isChecked(); }
 bool EditingSettingsPage::vimMode() const { return m_vimModeCheck && m_vimModeCheck->isChecked(); }
+bool EditingSettingsPage::relativeLineNumbers() const {
+    return m_relativeLineNumbersCheck && m_relativeLineNumbersCheck->isChecked();
+}
 bool EditingSettingsPage::formatOnSave() const {
     return m_formatOnSaveCheck && m_formatOnSaveCheck->isChecked();
 }
@@ -253,6 +271,9 @@ void EditingSettingsPage::loadFromSettings() {
     if (m_semanticHighlightingCheck) m_semanticHighlightingCheck->setChecked(cfg.semanticHighlightingEnabled());
     m_stickyScrollCheck->setChecked(s.value(QStringLiteral("editor.sticky_scroll"), true).toBool());
     if (m_vimModeCheck) m_vimModeCheck->setChecked(cfg.vimModeEnabled());
+    if (m_relativeLineNumbersCheck) {
+        m_relativeLineNumbersCheck->setChecked(cfg.relativeLineNumbersEnabled());
+    }
     if (m_formatOnSaveCheck) m_formatOnSaveCheck->setChecked(cfg.formatOnSaveEnabled());
     if (m_gutterMinWidthBox && m_gutterMaxWidthBox) {
         const int minW = cfg.gutterMinWidthPx();

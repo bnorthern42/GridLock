@@ -500,6 +500,12 @@ class ConfigManager {
   int userGutterWidthPx() const;
   /** @brief Persists `[editor] user_gutter_width_px` to `config.toml` (0 resets to auto-fit). */
   void setUserGutterWidthPx(int widthPx);
+  /** @brief Returns whether hybrid relative line numbers (`editor.relative_line_numbers`) are enabled (default: false). */
+  bool relativeLineNumbersEnabled() const;
+  /** @brief Persists `[editor] relative_line_numbers` to `config.toml` and notifies live observers. */
+  void setRelativeLineNumbersEnabled(bool enabled);
+  /** @brief Registers a `QPointer`-guarded listener invoked whenever `relativeLineNumbersEnabled()` changes. */
+  void registerRelativeLineNumbersListener(QObject* context, std::function<void(bool)> callback);
 
   /** @brief Returns the active Memory Map treemap color scheme (`Distinct`, `Viridis`, `Plasma`, `Ocean`, `HighContrast`). */
   QString memoryMapColorScheme() const;
@@ -671,6 +677,7 @@ class ConfigManager {
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_inlayHintsListeners; ///< Live LSP inlay-hints visibility observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_semanticHighlightingListeners; ///< Live LSP semantic-highlighting & inactive-dimming observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_gitBlameGutterListeners; ///< Live multi-pane Git Blame gutter visibility observers.
+  std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_relativeLineNumbersListeners; ///< Live hybrid relative line number observers.
 
   static constexpr const char* kOrg = "gridlock"; ///< QSettings organization identifier.
   static constexpr const char* kApp = "debugger"; ///< QSettings application identifier.

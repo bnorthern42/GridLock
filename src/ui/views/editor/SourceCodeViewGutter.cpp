@@ -680,6 +680,8 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
     const int lastLineOne = static_cast<int>((std::min)(lastLn, m_engine.line_count() > 0 ? m_engine.line_count() - 1 : 0)) + 1;
     const QHash<int, QVector<GutterEventMarker>> markersByLine = gutterEventMarkersByLine(firstLineOne, lastLineOne);
     const QHash<int, GitLineState> gitByLine = gitLineStatesByLine();
+    const bool useRelativeNums = m_lineNumberArea->relativeLineNumbers();
+    const int cursorLineOne = currentLineNumber();
 
     for (size_t ln = firstLn; ln <= lastLn && ln < m_engine.line_count(); ++ln) {
         if (!isLineVisible(static_cast<int>(ln) + 1)) continue;
@@ -776,10 +778,12 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
             painter.drawText(pillRect, Qt::AlignCenter, label);
         }
 
-        QFont rowFont = baseGutterFont; rowFont.setBold(isHovered || lineOneBased == m_executionLine); painter.setFont(rowFont);
-        painter.setPen((lineOneBased == m_executionLine) ? QColor(gutterThemePal.successHex) : hasTp ? QColor(gutterThemePal.accentHex) : isHovered ? QColor(gutterThemePal.accentHex) : hasBreakpoint(lineOneBased) ? bpColor : QColor(gutterThemePal.mutedTextHex));
+        const bool isCursorLine = (lineOneBased == cursorLineOne);
+        QFont rowFont = baseGutterFont; rowFont.setBold(isHovered || lineOneBased == m_executionLine || (useRelativeNums && isCursorLine)); painter.setFont(rowFont);
+        painter.setPen((lineOneBased == m_executionLine) ? QColor(gutterThemePal.successHex) : hasTp ? QColor(gutterThemePal.accentHex) : isHovered ? QColor(gutterThemePal.accentHex) : hasBreakpoint(lineOneBased) ? bpColor : (useRelativeNums && isCursorLine) ? QColor(gutterThemePal.accentHex) : QColor(gutterThemePal.mutedTextHex));
         const int numLeft = lanes.lineNumLeft, numWidth = lanes.lineNumWidth;
-        painter.drawText(numLeft, top, numWidth, rowH, Qt::AlignRight | Qt::AlignVCenter, QString::number(lineOneBased));
+        painter.drawText(numLeft, top, numWidth, rowH, Qt::AlignRight | Qt::AlignVCenter,
+                         formatGutterLineNumber(lineOneBased, cursorLineOne, useRelativeNums));
 
         if (isFoldableLine(lineOneBased)) {
             const bool folded = isLineFolded(lineOneBased);

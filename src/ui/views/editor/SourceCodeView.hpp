@@ -475,6 +475,8 @@ public:
     void setUserGutterWidth(int widthPx, bool persist = false);
     void resetUserGutterWidth(bool persist = false);
     bool isInGutterResizeHandle(int gutterX) const;
+    bool relativeLineNumbers() const;
+    void setRelativeLineNumbers(bool enabled);
     /// @brief Returns true while dragging the execution-PC arrow in the gutter.
     bool isDraggingExecutionPc() const { return m_draggingExecutionPc; }
     /// @brief Returns the 1-based target line under an active execution-PC drag.
