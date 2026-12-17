@@ -412,7 +412,8 @@ int main(int argc, char* argv[]) {
 
   // Apply standard CLI target / workspace / `-- <program_args...>` and automation flags before optional snapshot capture.
   const bool screenshotModeActive = !parser.snapshotFilePath().isEmpty();
-  window.configurePerfHud(parser.isPerfHudEnabled(), parser.perfLogPath(), screenshotModeActive);
+  window.configurePerfHud(parser.isPerfHudEnabled(), parser.perfLogPath(), screenshotModeActive,
+                          parser.isCapturePerfHudEnabled());
   if (!parser.isTestMode() && (!parser.targetPath().isEmpty() || !parser.programArgs().isEmpty())) {
     window.applyCliLaunchOptions(parser.targetPath(), parser.programArgs());
   }

@@ -69,23 +69,30 @@ PerfHudOverlay::~PerfHudOverlay() {
   }
 }
 
-bool PerfHudOverlay::shouldEnableOverlay(bool cliPerfHudFlag, bool screenshotModeActive) {
-  // Auto-suppress rule: never show HUD during screenshot runs or offscreen captures.
-  if (screenshotModeActive) {
-    return false;
-  }
-  if (isTruthyEnvVar("GRIDLOCK_SCREENSHOT_MODE")) {
-    return false;
-  }
-  if (qgetenv("QT_QPA_PLATFORM").trimmed().compare("offscreen", Qt::CaseInsensitive) == 0) {
-    return false;
-  }
-  if (QCoreApplication::instance() != nullptr &&
-      QGuiApplication::platformName().compare(QStringLiteral("offscreen"), Qt::CaseInsensitive) == 0) {
+bool PerfHudOverlay::shouldEnableOverlay(bool cliPerfHudFlag,
+                                         bool screenshotModeActive,
+                                         bool capturePerfHudOverride) {
+  const bool requested = cliPerfHudFlag || isTruthyEnvVar("GRIDLOCK_PERF_HUD");
+  if (!requested) {
     return false;
   }
 
-  return cliPerfHudFlag || isTruthyEnvVar("GRIDLOCK_PERF_HUD");
+  const bool captureOverride =
+      capturePerfHudOverride || isTruthyEnvVar("GRIDLOCK_CAPTURE_PERF_HUD");
+
+  // Auto-suppress rule: hide HUD during screenshot runs or offscreen captures unless
+  // explicitly overridden with --capture-perf-hud or GRIDLOCK_CAPTURE_PERF_HUD=1.
+  const bool isSuppressedEnv =
+      screenshotModeActive ||
+      isTruthyEnvVar("GRIDLOCK_SCREENSHOT_MODE") ||
+      (qgetenv("QT_QPA_PLATFORM").trimmed().compare("offscreen", Qt::CaseInsensitive) == 0) ||
+      (QCoreApplication::instance() != nullptr &&
+       QGuiApplication::platformName().compare(QStringLiteral("offscreen"), Qt::CaseInsensitive) == 0);
+
+  if (isSuppressedEnv) {
+    return captureOverride;
+  }
+  return true;
 }
 
 void PerfHudOverlay::setBackendLabel(const QString& backend) {

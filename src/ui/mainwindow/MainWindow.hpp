@@ -435,7 +435,8 @@ public:
     bool captureWorkspaceSnapshot(const QString& outputPath);
     /** @brief Enables or suppresses the opt-in developer frame-time HUD overlay. */
     void configurePerfHud(bool cliPerfHudFlag, const QString& perfLogPath = QString(),
-                          bool screenshotModeActive = false);
+                          bool screenshotModeActive = false,
+                          bool capturePerfHudOverride = false);
     /** @brief Returns the active developer PerfHudOverlay widget, or nullptr when disabled/suppressed. */
     class PerfHudOverlay* perfHudOverlay() const { return m_perfHud; }
     /** @brief Applies standard workstation dock arrangement and metric constraints. */

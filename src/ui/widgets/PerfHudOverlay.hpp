@@ -45,11 +45,13 @@ class PerfHudOverlay : public QWidget {
 
   /// @brief Evaluates whether the HUD overlay should be created and enabled.
   ///
-  /// Returns false when @p screenshotModeActive is true, `GRIDLOCK_SCREENSHOT_MODE=1`,
-  /// or `QT_QPA_PLATFORM=offscreen` (via env or active QPA platform), even if
-  /// @p cliPerfHudFlag or `GRIDLOCK_PERF_HUD=1` is set.
+  /// Returns false by default. When @p screenshotModeActive is true, `GRIDLOCK_SCREENSHOT_MODE=1`,
+  /// or `QT_QPA_PLATFORM=offscreen` (via env or active QPA platform), suppresses the HUD even
+  /// when @p cliPerfHudFlag or `GRIDLOCK_PERF_HUD=1` is set, unless @p capturePerfHudOverride
+  /// or `GRIDLOCK_CAPTURE_PERF_HUD=1` explicitly overrides suppression for a HUD capture shot.
   [[nodiscard]] static bool shouldEnableOverlay(bool cliPerfHudFlag,
-                                                bool screenshotModeActive = false);
+                                                bool screenshotModeActive = false,
+                                                bool capturePerfHudOverride = false);
 
   /// @brief Sets the active rendering backend label (default `"QPainter"`, extensible for `"QRhi"`).
   void setBackendLabel(const QString& backend);

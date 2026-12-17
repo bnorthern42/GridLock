@@ -114,6 +114,7 @@ CliParser::CliParser()
     , m_mcpAllowWriteOption("mcp-allow-write", "Explicitly opt into mutating MCP tools (breakpoints, stepping, side-effecting evals).")
     , m_logLevelOption("log-level", "Override terminal logging threshold (off, warn, info, trace).", "level")
     , m_perfHudOption("perf-hud", "Display real-time frame-time and render-stats developer HUD overlay.")
+    , m_capturePerfHudOption("capture-perf-hud", "Override screenshot/offscreen suppression to capture the developer Perf HUD.")
     , m_perfLogOption("perf-log", "Append frame-time CSV telemetry (timestamp_ms,frame_ms,paint_ms,backend) to <path>.", "path")
 {
     // Configure the CLI help banner with the current semantic version string.
@@ -154,6 +155,7 @@ CliParser::CliParser()
     m_parser.addOption(m_mcpAllowWriteOption);
     m_parser.addOption(m_logLevelOption);
     m_parser.addOption(m_perfHudOption);
+    m_parser.addOption(m_capturePerfHudOption);
     m_parser.addOption(m_perfLogOption);
 }
 
@@ -213,6 +215,7 @@ bool CliParser::syncAndValidateOptions(const QStringList& explicitProgramArgs,
     m_options.verifyPluginPath = verifyPluginPath();
     m_options.exportMiTracePath = exportMiTracePath();
     m_options.perfHud = isPerfHudEnabled();
+    m_options.capturePerfHud = isCapturePerfHudEnabled();
     m_options.perfLogPath = perfLogPath();
 
     if (m_parser.isSet(m_targetOption)) {
@@ -431,6 +434,9 @@ QString CliParser::exportMiTracePath() const { return m_parser.value(m_exportMiT
 
 /** @brief Returns `true` if `--perf-hud` was passed. */
 bool CliParser::isPerfHudEnabled() const { return m_parser.isSet(m_perfHudOption); }
+
+/** @brief Returns `true` if `--capture-perf-hud` was passed. */
+bool CliParser::isCapturePerfHudEnabled() const { return m_parser.isSet(m_capturePerfHudOption); }
 
 /** @brief Returns the optional CSV output path passed to `--perf-log <path>`. */
 QString CliParser::perfLogPath() const { return m_parser.value(m_perfLogOption).trimmed(); }

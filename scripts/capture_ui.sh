@@ -35,11 +35,13 @@ PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 if [[ "${DOCS_MODE}" == "1" ]]; then
     if [[ -d "${PROJECT_ROOT}/builddir" ]]; then
-        ninja -C "${PROJECT_ROOT}/builddir" gridlock_ui_tests
+        ninja -C "${PROJECT_ROOT}/builddir" gridlock_ui_tests gridlock
         UI_TESTS_BIN="${PROJECT_ROOT}/builddir/gridlock_ui_tests"
+        GRIDLOCK_BIN="${PROJECT_ROOT}/builddir/gridlock"
     elif [[ -d "${PROJECT_ROOT}/build" ]]; then
-        ninja -C "${PROJECT_ROOT}/build" gridlock_ui_tests
+        ninja -C "${PROJECT_ROOT}/build" gridlock_ui_tests gridlock
         UI_TESTS_BIN="${PROJECT_ROOT}/build/gridlock_ui_tests"
+        GRIDLOCK_BIN="${PROJECT_ROOT}/build/gridlock"
     else
         echo "Error: builddir/ or build/ not found." >&2
         exit 1
@@ -47,6 +49,9 @@ if [[ "${DOCS_MODE}" == "1" ]]; then
     TMP_CFG_DIR="$(mktemp -d /tmp/gridlock_capture_cfg_XXXXXX)"
     trap 'rm -rf "${TMP_CFG_DIR}"' EXIT
     GRIDLOCK_TEST_CONFIG_DIR="${TMP_CFG_DIR}" GRIDLOCK_UPDATE_SCREENSHOTS=1 QT_QPA_PLATFORM=offscreen "${UI_TESTS_BIN}" testWorkstationProxyStyleAndUiShowcaseCapture
+    # Capture one dedicated showcase shot of the developer Perf HUD while keeping all other screenshots HUD-free.
+    GRIDLOCK_TEST_CONFIG_DIR="${TMP_CFG_DIR}" GRIDLOCK_SCREENSHOT_MODE=1 GRIDLOCK_CAPTURE_PERF_HUD=1 QT_QPA_PLATFORM=offscreen \
+        "${GRIDLOCK_BIN}" --headless --perf-hud --capture-perf-hud --snapshot "${PROJECT_ROOT}/docs/screenshots/perf_hud.png"
     echo "Regenerated all documentation screenshots in ${PROJECT_ROOT}/docs/screenshots/"
     exit 0
 fi

@@ -68,6 +68,8 @@ struct CliOptions {
   QString logLevel;
   /// @brief True when `--perf-hud` is set to show the developer frame-time overlay.
   bool perfHud = false;
+  /// @brief True when `--capture-perf-hud` is set to allow HUD rendering during a screenshot run.
+  bool capturePerfHud = false;
   /// @brief Optional CSV telemetry output path when `--perf-log <path>` is set.
   QString perfLogPath;
   /// @brief Validation error detail populated when `CliParser::parse()` returns false.
@@ -140,6 +142,8 @@ class CliParser {
   QString logLevel() const { return m_options.logLevel; }
   /// @brief Returns true when `--perf-hud` was passed.
   bool isPerfHudEnabled() const;
+  /// @brief Returns true when `--capture-perf-hud` was passed.
+  bool isCapturePerfHudEnabled() const;
   /// @brief Returns the `--perf-log` CSV output path, or empty if unset.
   QString perfLogPath() const;
   /// @brief Returns the last validation error message recorded by `parse()`.
@@ -201,6 +205,7 @@ class CliParser {
   QCommandLineOption m_mcpAllowWriteOption;
   QCommandLineOption m_logLevelOption;
   QCommandLineOption m_perfHudOption;
+  QCommandLineOption m_capturePerfHudOption;
   QCommandLineOption m_perfLogOption;
   CliOptions m_options;
 };

@@ -731,8 +731,10 @@ void MainWindow::setupMenu() {
 }
 
 void MainWindow::configurePerfHud(bool cliPerfHudFlag, const QString& perfLogPath,
-                                  bool screenshotModeActive) {
-    if (!PerfHudOverlay::shouldEnableOverlay(cliPerfHudFlag, screenshotModeActive)) {
+                                  bool screenshotModeActive,
+                                  bool capturePerfHudOverride) {
+    if (!PerfHudOverlay::shouldEnableOverlay(cliPerfHudFlag, screenshotModeActive,
+                                             capturePerfHudOverride)) {
         if (m_perfHud) {
             m_perfHud->hide();
             m_perfHud->deleteLater();

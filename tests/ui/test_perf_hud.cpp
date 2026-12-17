@@ -16,44 +16,64 @@ class TestPerfHud : public QObject {
     gridlock::core::utils::CliParser defaultParser;
     QVERIFY(defaultParser.parse({QStringLiteral("gridlock")}));
     QVERIFY(!defaultParser.isPerfHudEnabled());
+    QVERIFY(!defaultParser.isCapturePerfHudEnabled());
     QVERIFY(defaultParser.perfLogPath().isEmpty());
 
     gridlock::core::utils::CliParser enabledParser;
     QVERIFY(enabledParser.parse({
         QStringLiteral("gridlock"),
         QStringLiteral("--perf-hud"),
+        QStringLiteral("--capture-perf-hud"),
         QStringLiteral("--perf-log"),
         QStringLiteral("/tmp/gridlock_perf.csv"),
     }));
     QVERIFY(enabledParser.isPerfHudEnabled());
+    QVERIFY(enabledParser.isCapturePerfHudEnabled());
     QCOMPARE(enabledParser.perfLogPath(), QStringLiteral("/tmp/gridlock_perf.csv"));
   }
 
   void testDisabledByDefaultAndSuppressedOnScreenshotOrOffscreen() {
     const QByteArray prevPerfHud = qgetenv("GRIDLOCK_PERF_HUD");
     const QByteArray prevScreenshot = qgetenv("GRIDLOCK_SCREENSHOT_MODE");
+    const QByteArray prevCaptureOverride = qgetenv("GRIDLOCK_CAPTURE_PERF_HUD");
 
     qunsetenv("GRIDLOCK_PERF_HUD");
     qunsetenv("GRIDLOCK_SCREENSHOT_MODE");
+    qunsetenv("GRIDLOCK_CAPTURE_PERF_HUD");
     // Disabled by default.
-    QVERIFY(!gridlock::ui::PerfHudOverlay::shouldEnableOverlay(false, false));
+    QVERIFY(!gridlock::ui::PerfHudOverlay::shouldEnableOverlay(false, false, false));
+    // Capture override alone does not enable HUD without --perf-hud or GRIDLOCK_PERF_HUD=1.
+    QVERIFY(!gridlock::ui::PerfHudOverlay::shouldEnableOverlay(false, true, true));
 
     // Even when GRIDLOCK_PERF_HUD=1 and CLI flag is true, offscreen platform or
-    // screenshot mode forces the HUD disabled.
+    // screenshot mode forces the HUD disabled when override is not set.
     qputenv("GRIDLOCK_PERF_HUD", "1");
-    QVERIFY(!gridlock::ui::PerfHudOverlay::shouldEnableOverlay(true, true));
+    QVERIFY(!gridlock::ui::PerfHudOverlay::shouldEnableOverlay(true, true, false));
 
     qputenv("GRIDLOCK_SCREENSHOT_MODE", "1");
-    QVERIFY(!gridlock::ui::PerfHudOverlay::shouldEnableOverlay(true, false));
+    QVERIFY(!gridlock::ui::PerfHudOverlay::shouldEnableOverlay(true, false, false));
 
-    // Under QT_QPA_PLATFORM=offscreen (this test runner), HUD is also suppressed.
-    qunsetenv("GRIDLOCK_SCREENSHOT_MODE");
-    QVERIFY(!gridlock::ui::PerfHudOverlay::shouldEnableOverlay(true, false));
+    // Explicit CLI override (--capture-perf-hud) allows HUD during screenshot/offscreen run.
+    QVERIFY(gridlock::ui::PerfHudOverlay::shouldEnableOverlay(true, true, true));
+
+    // Explicit env override (GRIDLOCK_CAPTURE_PERF_HUD=1) also allows HUD during screenshot run.
+    qputenv("GRIDLOCK_CAPTURE_PERF_HUD", "1");
+    QVERIFY(gridlock::ui::PerfHudOverlay::shouldEnableOverlay(true, true, false));
+
+    // Verify widget can be created and shown safely under QT_QPA_PLATFORM=offscreen.
+    QWidget host;
+    host.resize(800, 600);
+    host.show();
+    gridlock::ui::PerfHudOverlay hud(&host);
+    hud.show();
+    QVERIFY(hud.isVisible());
 
     if (prevPerfHud.isEmpty()) qunsetenv("GRIDLOCK_PERF_HUD");
     else qputenv("GRIDLOCK_PERF_HUD", prevPerfHud);
     if (prevScreenshot.isEmpty()) qunsetenv("GRIDLOCK_SCREENSHOT_MODE");
     else qputenv("GRIDLOCK_SCREENSHOT_MODE", prevScreenshot);
+    if (prevCaptureOverride.isEmpty()) qunsetenv("GRIDLOCK_CAPTURE_PERF_HUD");
+    else qputenv("GRIDLOCK_CAPTURE_PERF_HUD", prevCaptureOverride);
   }
 
   void testRollingStatsAndCsvLog() {
