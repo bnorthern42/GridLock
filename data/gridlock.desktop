@@ -1,9 +1,11 @@
 [Desktop Entry]
 Type=Application
 Name=GridLock
-Comment=High-performance computing debugger
-Exec=gridlock
+GenericName=Parallel MPI/OpenMP Debugger
+Comment=High-performance computing debugger for MPI, OpenMP, and binary analysis
+Exec=gridlock %F
 Icon=gridlock
+Terminal=false
 StartupWMClass=gridlock
 Categories=Development;Debugger;
-Terminal=false
+Keywords=MPI;OpenMP;HPC;GDB;LLDB;Debugger;

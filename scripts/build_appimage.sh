@@ -372,20 +372,16 @@ if [ -d "/usr/share/qtermwidget6" ]; then
     cp -af /usr/share/qtermwidget6/* "${APPDIR}/usr/share/qtermwidget6/" || true
 fi
 
-echo "Generating AppDir/gridlock.desktop and multi-resolution hicolor PNG icons..."
-mkdir -p "${APPDIR}/usr/share/applications" "${APPDIR}/usr/share/pixmaps"
-cat << 'EOF' > "${APPDIR}/gridlock.desktop"
-[Desktop Entry]
-Type=Application
-Name=GridLock
-Comment=HPC MPI & Reverse Engineering Workstation
-Exec=gridlock
-Icon=gridlock
-StartupWMClass=gridlock
-Categories=Development;Debugger;IDE;
-Terminal=false
-EOF
-cp -af "${APPDIR}/gridlock.desktop" "${APPDIR}/usr/share/applications/gridlock.desktop"
+echo "Installing AppDir/gridlock.desktop, AppStream metainfo, and multi-resolution hicolor PNG icons..."
+mkdir -p "${APPDIR}/usr/share/applications" "${APPDIR}/usr/share/metainfo" "${APPDIR}/usr/share/pixmaps"
+cp -af "${ROOT_DIR}/data/gridlock.desktop" "${APPDIR}/gridlock.desktop"
+cp -af "${ROOT_DIR}/data/gridlock.desktop" "${APPDIR}/usr/share/applications/gridlock.desktop"
+if [ -f "${ROOT_DIR}/data/gridlock.metainfo.xml" ]; then
+    cp -af "${ROOT_DIR}/data/gridlock.metainfo.xml" "${APPDIR}/usr/share/metainfo/gridlock.metainfo.xml"
+    if [ -n "${VERSION:-}" ]; then
+        sed -i -E "s|<release version=\"[^\"]+\"|<release version=\"${VERSION}\"|" "${APPDIR}/usr/share/metainfo/gridlock.metainfo.xml"
+    fi
+fi
 
 ICON_SRC="${ROOT_DIR}/resources/icon.png"
 
@@ -408,7 +404,7 @@ if [ -f "${ROOT_DIR}/resources/icons/hicolor/128x128/apps/gridlock.png" ]; then
     cp -af "${ROOT_DIR}/resources/icons/hicolor/128x128/apps/gridlock.png" "${APPDIR}/usr/share/pixmaps/gridlock.png"
 fi
 cp -af "${ICON_SRC}" "${APPDIR}/gridlock.png"
-cp -af "${ICON_SRC}" "${APPDIR}/.DirIcon"
+ln -sf gridlock.png "${APPDIR}/.DirIcon"
 
 echo "Writing AppDir/AppRun launcher with QT_PLUGIN_PATH, LD_LIBRARY_PATH, and graceful Wayland/XCB fallback..."
 cat << 'EOF' > "${APPDIR}/AppRun"
@@ -495,20 +491,25 @@ fi
 
 package_appimage() {
     local target_name="$1"
+    local zsync_pattern="$2"
+    local update_info="gh-releases-zsync|bnorthern42|GridLock|latest|${zsync_pattern}"
     echo "Packaging AppDir into ${OUTPUT_DIR}/${target_name} via appimagetool (ARCH=${APPIMAGE_ARCH})..."
     rm -f "${OUTPUT_DIR}/${target_name}"
-    ARCH="${APPIMAGE_ARCH}" APPIMAGE_EXTRACT_AND_RUN=1 "${APPIMAGETOOL}" --appimage-extract-and-run "${APPDIR}" "${OUTPUT_DIR}/${target_name}"
+    ARCH="${APPIMAGE_ARCH}" APPIMAGE_EXTRACT_AND_RUN=1 "${APPIMAGETOOL}" \
+        --appimage-extract-and-run \
+        -u "${update_info}" \
+        "${APPDIR}" "${OUTPUT_DIR}/${target_name}"
     chmod +x "${OUTPUT_DIR}/${target_name}"
 }
 
 if [ "${BUILD_LITE}" -eq 1 ]; then
     clean_tutorials
-    package_appimage "${APP_NAME}-${VERSION}-${APPIMAGE_ARCH}.AppImage"
+    package_appimage "${APP_NAME}-${VERSION}-${APPIMAGE_ARCH}.AppImage" "GridLock-*${APPIMAGE_ARCH}.AppImage.zsync"
 fi
 
 if [ "${BUILD_TUTORIALS}" -eq 1 ]; then
     bundle_tutorials
-    package_appimage "${APP_NAME}-${VERSION}-Tutorials-${APPIMAGE_ARCH}.AppImage"
+    package_appimage "${APP_NAME}-${VERSION}-Tutorials-${APPIMAGE_ARCH}.AppImage" "GridLock-*-Tutorials-${APPIMAGE_ARCH}.AppImage.zsync"
 fi
 
 echo "Created AppImage artifacts:"

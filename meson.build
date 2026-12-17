@@ -753,6 +753,9 @@ gridlock_exe = executable('gridlock',
 install_data('data/gridlock.desktop',
              install_dir: get_option('datadir') / 'applications')
 
+install_data('data/gridlock.metainfo.xml',
+             install_dir: get_option('datadir') / 'metainfo')
+
 foreach icon_size : ['16', '32', '48', '64', '128', '256', '512']
   install_data('resources/icons/hicolor/@0@x@0@/apps/gridlock.png'.format(icon_size),
                install_dir: get_option('datadir') / 'icons/hicolor/@0@x@0@/apps'.format(icon_size))

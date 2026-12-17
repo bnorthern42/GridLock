@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.hpcdebug.GridLock</id>
+  <launchable type="desktop-id">gridlock.desktop</launchable>
+  <name>GridLock</name>
+  <summary>Parallel MPI/OpenMP debugger and HPC workstation</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="com.hpcdebug">
+    <name>bnorthern42</name>
+  </developer>
+  <description>
+    <p>
+      GridLock is a native C++23 and Qt6 Widgets debugger and development
+      workstation designed for high-performance computing workloads.
+    </p>
+    <p>
+      It provides multi-rank MPI debugging, OpenMP region and barrier
+      inspection, binary disassembly and register telemetry, and optional
+      LLNL Caliper performance report inspection.
+    </p>
+  </description>
+  <url type="homepage">https://hpcdebug.com</url>
+  <url type="bugtracker">https://github.com/bnorthern42/GridLock/issues</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.17.1" date="2026-12-17"/>
+  </releases>
+</component>
