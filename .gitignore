@@ -67,6 +67,9 @@ site/
 external/capstone-5.0.6/
 external/packagecache/capstone-*.tar.gz
 
+# Profiling outputs
+*.cali
+
 # Local developer scripts
 scripts/bump_version.sh
 
