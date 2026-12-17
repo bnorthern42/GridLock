@@ -3,6 +3,7 @@
 
 #include "CaliperEnv.hpp"
 
+#include <QFileInfo>
 #include <QStandardPaths>
 #include <QStringList>
 
@@ -23,6 +24,30 @@ QString normalizeLeadingPrefix(QString raw) {
 }
 }  // namespace
 
+bool isCaliperPreloadPreset(CaliperPreset preset) noexcept {
+  return preset == CaliperPreset::MpiReportPreload ||
+         preset == CaliperPreset::CallpathSampleReportPreload;
+}
+
+QString resolveCaliperPreloadLibPath(const QString& userOverride) {
+  const QString trimmed = userOverride.trimmed();
+  if (!trimmed.isEmpty()) {
+    return QFileInfo::exists(trimmed) ? trimmed : QString();
+  }
+  static const QStringList kCommonPaths = {
+      QStringLiteral("/usr/lib64/libcaliper.so"),
+      QStringLiteral("/usr/lib/libcaliper.so"),
+      QStringLiteral("/usr/lib/x86_64-linux-gnu/libcaliper.so"),
+      QStringLiteral("/usr/lib/aarch64-linux-gnu/libcaliper.so"),
+      QStringLiteral("/usr/local/lib64/libcaliper.so"),
+      QStringLiteral("/usr/local/lib/libcaliper.so"),
+  };
+  for (const QString& p : kCommonPaths) {
+    if (QFileInfo::exists(p)) return p;
+  }
+  return {};
+}
+
 QString caliperPresetToString(CaliperPreset preset) {
   switch (preset) {
     case CaliperPreset::RuntimeReport:
@@ -31,6 +56,10 @@ QString caliperPresetToString(CaliperPreset preset) {
       return QStringLiteral("runtime-profile");
     case CaliperPreset::OpenMpReport:
       return QStringLiteral("openmp-report");
+    case CaliperPreset::MpiReportPreload:
+      return QStringLiteral("mpi-report-preload");
+    case CaliperPreset::CallpathSampleReportPreload:
+      return QStringLiteral("callpath-sample-report-preload");
     case CaliperPreset::Custom:
       return QStringLiteral("custom");
     case CaliperPreset::Off:
@@ -44,6 +73,8 @@ CaliperPreset caliperPresetFromString(QStringView text) noexcept {
   if (norm == QLatin1String("runtime-report")) return CaliperPreset::RuntimeReport;
   if (norm == QLatin1String("runtime-profile")) return CaliperPreset::RuntimeProfile;
   if (norm == QLatin1String("openmp-report")) return CaliperPreset::OpenMpReport;
+  if (norm == QLatin1String("mpi-report-preload")) return CaliperPreset::MpiReportPreload;
+  if (norm == QLatin1String("callpath-sample-report-preload")) return CaliperPreset::CallpathSampleReportPreload;
   if (norm == QLatin1String("custom")) return CaliperPreset::Custom;
   return CaliperPreset::Off;
 }
@@ -61,6 +92,12 @@ QString buildCaliConfigValue(const CaliperConfig& cfg) {
       break;
     case CaliperPreset::OpenMpReport:
       base = QStringLiteral("openmp-report,show_threads=true,show_regions=false");
+      break;
+    case CaliperPreset::MpiReportPreload:
+      base = QStringLiteral("mpi-report");
+      break;
+    case CaliperPreset::CallpathSampleReportPreload:
+      base = QStringLiteral("callpath-sample-report");
       break;
     case CaliperPreset::Custom:
       base = normalizeLeadingPrefix(cfg.customConfig);
@@ -88,6 +125,18 @@ void applyCaliperEnv(QProcessEnvironment& env, const CaliperConfig& cfg) {
   }
   if (cfg.preset == CaliperPreset::OpenMpReport) {
     env.insert(QStringLiteral("CALI_USE_OMPT"), QStringLiteral("1"));
+  }
+  if (isCaliperPreloadPreset(cfg.preset)) {
+    const QString explicitLib = cfg.preloadLibPath.trimmed();
+    const QString libPath = !explicitLib.isEmpty() ? explicitLib : resolveCaliperPreloadLibPath();
+    if (!libPath.isEmpty()) {
+      QStringList entries =
+          env.value(QStringLiteral("LD_PRELOAD")).split(QLatin1Char(':'), Qt::SkipEmptyParts);
+      if (!entries.contains(libPath)) {
+        entries.prepend(libPath);
+      }
+      env.insert(QStringLiteral("LD_PRELOAD"), entries.join(QLatin1Char(':')));
+    }
   }
 }
 

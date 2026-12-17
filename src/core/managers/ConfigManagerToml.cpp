@@ -892,6 +892,7 @@ CaliperConfig ConfigManager::caliperConfig() const {
     cfg.preset = caliperPresetFromString(QString::fromStdString(presetStr));
     cfg.customConfig = QString::fromStdString((*tbl)["custom_config"].value_or(std::string()));
     cfg.outputFilePath = QString::fromStdString((*tbl)["output_path"].value_or(std::string()));
+    cfg.preloadLibPath = QString::fromStdString((*tbl)["preload_lib_path"].value_or(std::string()));
   }
   return cfg;
 }
@@ -905,6 +906,7 @@ void ConfigManager::saveCaliperConfig(const CaliperConfig& cfg) {
   tbl.insert_or_assign("preset", caliperPresetToString(cfg.preset).toStdString());
   tbl.insert_or_assign("custom_config", cfg.customConfig.trimmed().toStdString());
   tbl.insert_or_assign("output_path", cfg.outputFilePath.trimmed().toStdString());
+  tbl.insert_or_assign("preload_lib_path", cfg.preloadLibPath.trimmed().toStdString());
   m_tomlState->config.insert_or_assign("caliper", std::move(tbl));
   saveGlobalConfig();
 }

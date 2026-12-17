@@ -393,9 +393,12 @@ QWidget* ExecutionControlDock::buildCaliperBar(QWidget* parent) {
   m_caliperPresetCombo->addItem(QStringLiteral("runtime-report"), static_cast<int>(core::CaliperPreset::RuntimeReport));
   m_caliperPresetCombo->addItem(QStringLiteral("runtime-profile"), static_cast<int>(core::CaliperPreset::RuntimeProfile));
   m_caliperPresetCombo->addItem(QStringLiteral("openmp-report"), static_cast<int>(core::CaliperPreset::OpenMpReport));
+  m_caliperPresetCombo->addItem(QStringLiteral("mpi-report (LD_PRELOAD)"), static_cast<int>(core::CaliperPreset::MpiReportPreload));
+  m_caliperPresetCombo->addItem(QStringLiteral("callpath-sample-report (LD_PRELOAD)"), static_cast<int>(core::CaliperPreset::CallpathSampleReportPreload));
   m_caliperPresetCombo->addItem(QStringLiteral("Custom"), static_cast<int>(core::CaliperPreset::Custom));
   m_caliperPresetCombo->setToolTip(
-      tr("Select a Caliper profiling preset (Off, runtime-report, runtime-profile, openmp-report, or Custom)."));
+      tr("Select a Caliper profiling preset. LD_PRELOAD presets work on unmodified dynamically "
+         "linked binaries (non-setuid) at launch and cannot attach to already-running processes."));
   h->addWidget(m_caliperPresetCombo);
 
   m_caliperCustomEdit = new QLineEdit(m_caliperFrame);
@@ -424,6 +427,26 @@ QWidget* ExecutionControlDock::buildCaliperBar(QWidget* parent) {
   m_caliperBrowseBtn->setFixedWidth(26);
   m_caliperBrowseBtn->setToolTip(tr("Choose .cali output file path."));
   h->addWidget(m_caliperBrowseBtn);
+
+  m_caliperPreloadEdit = new QLineEdit(m_caliperFrame);
+  m_caliperPreloadEdit->setObjectName(QStringLiteral("execCaliperPreloadEdit"));
+  m_caliperPreloadEdit->setMinimumWidth(0);
+  const QString detectedLib = core::resolveCaliperPreloadLibPath();
+  m_caliperPreloadEdit->setPlaceholderText(
+      detectedLib.isEmpty() ? tr("libcaliper.so path (auto-detect)")
+                            : tr("Auto: %1").arg(detectedLib));
+  m_caliperPreloadEdit->setToolTip(
+      tr("Optional explicit libcaliper.so path for LD_PRELOAD presets. Works on unmodified "
+         "dynamically linked binaries (non-setuid); cannot attach to already-running processes."));
+  m_caliperPreloadEdit->setClearButtonEnabled(true);
+  h->addWidget(m_caliperPreloadEdit, 1);
+
+  m_caliperPreloadBrowseBtn = new QPushButton(tr(".so"), m_caliperFrame);
+  m_caliperPreloadBrowseBtn->setObjectName(QStringLiteral("execCaliperPreloadBrowseBtn"));
+  m_caliperPreloadBrowseBtn->setMinimumWidth(0);
+  m_caliperPreloadBrowseBtn->setFixedWidth(30);
+  m_caliperPreloadBrowseBtn->setToolTip(tr("Browse for libcaliper.so."));
+  h->addWidget(m_caliperPreloadBrowseBtn);
 
   m_caliperWarningLabel = new QLabel(tr("cali-query not in PATH"), m_caliperFrame);
   m_caliperWarningLabel->setObjectName(QStringLiteral("execCaliperWarningBadge"));
@@ -475,6 +498,20 @@ QWidget* ExecutionControlDock::buildCaliperBar(QWidget* parent) {
       m_caliperOutputEdit->setText(chosen.trimmed());
     }
   });
+  connect(m_caliperPreloadEdit, &QLineEdit::editingFinished, this, [this]() {
+    syncAndPersistCaliperControls(true);
+  });
+  connect(m_caliperPreloadBrowseBtn, &QPushButton::clicked, this, [this]() {
+    if (!m_caliperPreloadEdit) return;
+    if (QGuiApplication::platformName() == QLatin1String("offscreen")) return;
+    const QString chosen = QFileDialog::getOpenFileName(
+        this, tr("Select libcaliper.so"), m_caliperPreloadEdit->text().trimmed(),
+        tr("Shared Libraries (*.so *.so.*);;All Files (*)"));
+    if (!chosen.trimmed().isEmpty()) {
+      m_caliperPreloadEdit->setText(chosen.trimmed());
+      syncAndPersistCaliperControls(true);
+    }
+  });
 
   return m_caliperFrame;
 }
@@ -489,6 +526,10 @@ void ExecutionControlDock::loadCaliperControlsFromConfig() {
   m_caliperPresetCombo->setCurrentIndex(idx >= 0 ? idx : 0);
   m_caliperCustomEdit->setText(cfg.customConfig);
   m_caliperOutputEdit->setText(cfg.outputFilePath);
+  if (m_caliperPreloadEdit) {
+    QSignalBlocker bPreload(m_caliperPreloadEdit);
+    m_caliperPreloadEdit->setText(cfg.preloadLibPath);
+  }
   if (m_caliperDefaultOutBtn) {
     QSignalBlocker b4(m_caliperDefaultOutBtn);
     m_caliperDefaultOutBtn->setChecked(!cfg.outputFilePath.trimmed().isEmpty());
@@ -501,6 +542,7 @@ void ExecutionControlDock::syncAndPersistCaliperControls(bool persist) {
   const auto preset = static_cast<core::CaliperPreset>(m_caliperPresetCombo->currentData().toInt());
   const bool active = (preset != core::CaliperPreset::Off);
   const bool isCustom = (preset == core::CaliperPreset::Custom);
+  const bool isPreload = core::isCaliperPreloadPreset(preset);
 
   if (m_caliperCustomEdit) {
     m_caliperCustomEdit->setEnabled(isCustom);
@@ -509,15 +551,33 @@ void ExecutionControlDock::syncAndPersistCaliperControls(bool persist) {
   if (m_caliperOutputEdit) m_caliperOutputEdit->setEnabled(active);
   if (m_caliperDefaultOutBtn) m_caliperDefaultOutBtn->setEnabled(active);
   if (m_caliperBrowseBtn) m_caliperBrowseBtn->setEnabled(active);
+  if (m_caliperPreloadEdit) {
+    m_caliperPreloadEdit->setEnabled(isPreload);
+    m_caliperPreloadEdit->setVisible(isPreload);
+  }
+  if (m_caliperPreloadBrowseBtn) {
+    m_caliperPreloadBrowseBtn->setEnabled(isPreload);
+    m_caliperPreloadBrowseBtn->setVisible(isPreload);
+  }
 
   if (m_caliperWarningLabel) {
+    const QString preloadText = m_caliperPreloadEdit ? m_caliperPreloadEdit->text().trimmed() : QString();
+    const bool missingPreloadLib = isPreload && core::resolveCaliperPreloadLibPath(preloadText).isEmpty();
     const bool missingTool = active && !core::isCaliQueryAvailable();
     const auto pal = core::managers::ThemeManager::activePalette();
     m_caliperWarningLabel->setStyleSheet(
         QStringLiteral("background: %1; color: %2; border: 1px solid %3; border-radius: 3px; "
                        "padding: 1px 5px; font-size: 8pt; font-weight: 600;")
             .arg(pal.warningBgHex, pal.warningHex, pal.borderHex));
-    m_caliperWarningLabel->setVisible(missingTool);
+    if (missingPreloadLib) {
+      m_caliperWarningLabel->setText(tr("libcaliper.so not found"));
+      m_caliperWarningLabel->setVisible(true);
+    } else if (missingTool) {
+      m_caliperWarningLabel->setText(tr("cali-query not in PATH"));
+      m_caliperWarningLabel->setVisible(true);
+    } else {
+      m_caliperWarningLabel->setVisible(false);
+    }
   }
 
   if (persist) {
@@ -525,6 +585,7 @@ void ExecutionControlDock::syncAndPersistCaliperControls(bool persist) {
     cfg.preset = preset;
     cfg.customConfig = m_caliperCustomEdit ? m_caliperCustomEdit->text().trimmed() : QString();
     cfg.outputFilePath = m_caliperOutputEdit ? m_caliperOutputEdit->text().trimmed() : QString();
+    cfg.preloadLibPath = m_caliperPreloadEdit ? m_caliperPreloadEdit->text().trimmed() : QString();
     core::ConfigManager::instance().saveCaliperConfig(cfg);
   }
 }

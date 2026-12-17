@@ -141,6 +141,61 @@ class TestCaliperPresets : public QObject {
     if (prevCfg.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
     else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg);
   }
+
+  void testLdPreloadPresetsAndPersistence() {
+    using gridlock::core::CaliperConfig;
+    using gridlock::core::CaliperPreset;
+    using gridlock::core::applyCaliperEnv;
+
+    // 1. mpi-report (LD_PRELOAD) prepends libcaliper.so while preserving existing LD_PRELOAD.
+    {
+      QProcessEnvironment env;
+      env.insert(QStringLiteral("LD_PRELOAD"), QStringLiteral("/usr/lib/libfoo.so:/usr/lib/libbar.so"));
+      CaliperConfig cfg;
+      cfg.preset = CaliperPreset::MpiReportPreload;
+      cfg.preloadLibPath = QStringLiteral("/opt/caliper/lib/libcaliper.so");
+      applyCaliperEnv(env, cfg);
+      QCOMPARE(env.value(QStringLiteral("CALI_CONFIG")), QStringLiteral("mpi-report"));
+      QCOMPARE(env.value(QStringLiteral("LD_PRELOAD")),
+               QStringLiteral("/opt/caliper/lib/libcaliper.so:/usr/lib/libfoo.so:/usr/lib/libbar.so"));
+    }
+
+    // 2. callpath-sample-report (LD_PRELOAD) deduplicates when libcaliper.so is already present.
+    {
+      QProcessEnvironment env;
+      env.insert(QStringLiteral("LD_PRELOAD"),
+                 QStringLiteral("/usr/lib/libfoo.so:/opt/caliper/lib/libcaliper.so"));
+      CaliperConfig cfg;
+      cfg.preset = CaliperPreset::CallpathSampleReportPreload;
+      cfg.preloadLibPath = QStringLiteral("/opt/caliper/lib/libcaliper.so");
+      applyCaliperEnv(env, cfg);
+      QCOMPARE(env.value(QStringLiteral("CALI_CONFIG")),
+               QStringLiteral("callpath-sample-report"));
+      QCOMPARE(env.value(QStringLiteral("LD_PRELOAD")),
+               QStringLiteral("/usr/lib/libfoo.so:/opt/caliper/lib/libcaliper.so"));
+    }
+
+    // 3. ConfigManager round-trip persistence of preloadLibPath.
+    QTemporaryDir tmpCfg;
+    QVERIFY(tmpCfg.isValid());
+    const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", tmpCfg.path().toUtf8());
+
+    auto& cm = gridlock::core::ConfigManager::instance();
+    cm.loadConfig();
+    CaliperConfig saved;
+    saved.preset = CaliperPreset::MpiReportPreload;
+    saved.preloadLibPath = QStringLiteral("/opt/caliper/lib64/libcaliper.so");
+    cm.saveCaliperConfig(saved);
+
+    cm.loadConfig();
+    const auto reloaded = cm.caliperConfig();
+    QCOMPARE(reloaded.preset, CaliperPreset::MpiReportPreload);
+    QCOMPARE(reloaded.preloadLibPath, QStringLiteral("/opt/caliper/lib64/libcaliper.so"));
+
+    if (prevCfg.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg);
+  }
 };
 
 QTEST_MAIN(TestCaliperPresets)

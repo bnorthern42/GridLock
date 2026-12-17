@@ -184,6 +184,7 @@ class ExecutionControlDock : public QDockWidget {
   [[nodiscard]] QComboBox* caliperPresetCombo() const { ensureUiBuilt(); return m_caliperPresetCombo; }
   [[nodiscard]] QLineEdit* caliperCustomEdit() const { ensureUiBuilt(); return m_caliperCustomEdit; }
   [[nodiscard]] QLineEdit* caliperOutputEdit() const { ensureUiBuilt(); return m_caliperOutputEdit; }
+  [[nodiscard]] QLineEdit* caliperPreloadEdit() const { ensureUiBuilt(); return m_caliperPreloadEdit; }
   [[nodiscard]] QLabel* caliperWarningBadge() const { ensureUiBuilt(); return m_caliperWarningLabel; }
   [[nodiscard]] QString checkpointSafetyBadgeText() const;
   [[nodiscard]] QString checkpointScopeTitleText() const;
@@ -367,6 +368,8 @@ class ExecutionControlDock : public QDockWidget {
   QLineEdit* m_caliperOutputEdit = nullptr;
   QPushButton* m_caliperDefaultOutBtn = nullptr;
   QPushButton* m_caliperBrowseBtn = nullptr;
+  QLineEdit* m_caliperPreloadEdit = nullptr;
+  QPushButton* m_caliperPreloadBrowseBtn = nullptr;
   QLabel* m_caliperWarningLabel = nullptr;
   QFrame* m_footerFrame = nullptr;
   QLabel* m_backendLabel = nullptr;

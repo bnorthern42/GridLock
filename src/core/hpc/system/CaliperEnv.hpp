@@ -15,6 +15,8 @@ enum class CaliperPreset {
   RuntimeReport,
   RuntimeProfile,
   OpenMpReport,
+  MpiReportPreload,
+  CallpathSampleReportPreload,
   Custom,
 };
 
@@ -26,9 +28,17 @@ struct CaliperConfig {
   QString customConfig;
   /// @brief Optional `.cali` output file path injected as `spot(output=...)`.
   QString outputFilePath;
+  /// @brief Optional explicit `libcaliper.so` path used by LD_PRELOAD diagnostic presets.
+  QString preloadLibPath;
 
   bool operator==(const CaliperConfig&) const = default;
 };
+
+/// @brief Returns true when @p preset injects `libcaliper.so` via `LD_PRELOAD`.
+[[nodiscard]] bool isCaliperPreloadPreset(CaliperPreset preset) noexcept;
+
+/// @brief Resolves `libcaliper.so` from @p userOverride or common system library directories.
+[[nodiscard]] QString resolveCaliperPreloadLibPath(const QString& userOverride = QString());
 
 /// @brief Converts a @ref CaliperPreset enum to its canonical TOML serialization token.
 [[nodiscard]] QString caliperPresetToString(CaliperPreset preset);
