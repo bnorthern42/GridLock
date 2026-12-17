@@ -884,4 +884,29 @@ bool ConfigManager::hasCustomThemeSwatchOverrides(const QString& themeId) const 
   return false;
 }
 
+CaliperConfig ConfigManager::caliperConfig() const {
+  CaliperConfig cfg;
+  if (!m_tomlState) return cfg;
+  if (const auto* tbl = m_tomlState->config["caliper"].as_table()) {
+    const std::string presetStr = (*tbl)["preset"].value_or(std::string("off"));
+    cfg.preset = caliperPresetFromString(QString::fromStdString(presetStr));
+    cfg.customConfig = QString::fromStdString((*tbl)["custom_config"].value_or(std::string()));
+    cfg.outputFilePath = QString::fromStdString((*tbl)["output_path"].value_or(std::string()));
+  }
+  return cfg;
+}
+
+void ConfigManager::saveCaliperConfig(const CaliperConfig& cfg) {
+  if (!m_tomlState) return;
+  if (m_globalConfigPath.isEmpty()) {
+    loadConfig();
+  }
+  toml::table tbl;
+  tbl.insert_or_assign("preset", caliperPresetToString(cfg.preset).toStdString());
+  tbl.insert_or_assign("custom_config", cfg.customConfig.trimmed().toStdString());
+  tbl.insert_or_assign("output_path", cfg.outputFilePath.trimmed().toStdString());
+  m_tomlState->config.insert_or_assign("caliper", std::move(tbl));
+  saveGlobalConfig();
+}
+
 }  // namespace gridlock::core

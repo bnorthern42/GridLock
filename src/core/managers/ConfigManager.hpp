@@ -28,6 +28,8 @@
 #include <utility>
 #include <vector>
 
+#include "../hpc/system/CaliperEnv.hpp"
+
 namespace gridlock::core {
 
 struct ConfigTomlState;
@@ -234,6 +236,11 @@ class ConfigManager {
   TerminalSettings terminalSettings() const;
   /** @brief Persists embedded terminal shell and font settings to `config.toml`. */
   void saveTerminalSettings(const TerminalSettings& s);
+
+  /** @brief Reads optional LLNL Caliper preset, custom config, and `.cali` output path from `config.toml`. */
+  CaliperConfig caliperConfig() const;
+  /** @brief Persists optional LLNL Caliper preset, custom config, and `.cali` output path to `config.toml`. */
+  void saveCaliperConfig(const CaliperConfig& cfg);
 
   /** @brief Convenience accessor returning the default MPI rank count. */
   int defaultRanks() const;

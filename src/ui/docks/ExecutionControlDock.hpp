@@ -181,6 +181,10 @@ class ExecutionControlDock : public QDockWidget {
     ensureUiBuilt();
     return m_resetTimingStatsBtn;
   }
+  [[nodiscard]] QComboBox* caliperPresetCombo() const { ensureUiBuilt(); return m_caliperPresetCombo; }
+  [[nodiscard]] QLineEdit* caliperCustomEdit() const { ensureUiBuilt(); return m_caliperCustomEdit; }
+  [[nodiscard]] QLineEdit* caliperOutputEdit() const { ensureUiBuilt(); return m_caliperOutputEdit; }
+  [[nodiscard]] QLabel* caliperWarningBadge() const { ensureUiBuilt(); return m_caliperWarningLabel; }
   [[nodiscard]] QString checkpointSafetyBadgeText() const;
   [[nodiscard]] QString checkpointScopeTitleText() const;
   [[nodiscard]] QString activePageHeading() const;
@@ -220,6 +224,9 @@ class ExecutionControlDock : public QDockWidget {
   void buildDetailCard(QVBoxLayout* parentLayout);
   void buildTimingMetricsTab();
   void buildSecondaryPages();
+  QWidget* buildCaliperBar(QWidget* parent);
+  void loadCaliperControlsFromConfig();
+  void syncAndPersistCaliperControls(bool persist);
 
   void updateBadgeCounts();
   void rebuildEventPointsTable();
@@ -352,8 +359,15 @@ class ExecutionControlDock : public QDockWidget {
   QLabel* m_groupsSummaryLabel = nullptr;
   /// @}
 
-  /// @name Footer
+  /// @name Caliper Profiler Strip & Footer
   /// @{
+  QFrame* m_caliperFrame = nullptr;
+  QComboBox* m_caliperPresetCombo = nullptr;
+  QLineEdit* m_caliperCustomEdit = nullptr;
+  QLineEdit* m_caliperOutputEdit = nullptr;
+  QPushButton* m_caliperDefaultOutBtn = nullptr;
+  QPushButton* m_caliperBrowseBtn = nullptr;
+  QLabel* m_caliperWarningLabel = nullptr;
   QFrame* m_footerFrame = nullptr;
   QLabel* m_backendLabel = nullptr;
   QLabel* m_summaryStatsLabel = nullptr;

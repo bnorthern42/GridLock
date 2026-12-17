@@ -556,6 +556,7 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
   applyResolvedGdbEnv(&env, resolvedGdb);
   for (const QString& pair : hs.envVars.split(QLatin1Char('\n'), Qt::SkipEmptyParts))
     if (const int eq = pair.indexOf(QLatin1Char('=')); eq > 0) env.insert(pair.left(eq).trimmed(), pair.mid(eq + 1).trimmed());
+  core::applyCaliperEnv(env, core::ConfigManager::instance().caliperConfig());
 
   QStringList userMpiTokens;
   const QStringList rawMpiTokens = QProcess::splitCommand(customMpiArgs);
@@ -600,6 +601,16 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
                             it.value().print ? QStringLiteral("print") : QStringLiteral("noprint"),
                             it.value().pass ? QStringLiteral("pass") : QStringLiteral("nopass")));
     writeCmd(id, "-gdb-set max-value-size unlimited\n");
+    const auto caliCfg = core::ConfigManager::instance().caliperConfig();
+    if (caliCfg.preset != core::CaliperPreset::Off) {
+      const QString caliVal = core::buildCaliConfigValue(caliCfg);
+      if (!caliVal.isEmpty()) {
+        writeCmd(id, QStringLiteral("-gdb-set environment CALI_CONFIG %1\n").arg(caliVal));
+      }
+      if (caliCfg.preset == core::CaliperPreset::OpenMpReport) {
+        writeCmd(id, QStringLiteral("-gdb-set environment CALI_USE_OMPT 1\n"));
+      }
+    }
     QStringList preloads;
     if (const QString memTrackSo = qEnvironmentVariable("GRIDLOCK_MEMTRACK_SO"); !memTrackSo.isEmpty() && QFileInfo::exists(memTrackSo))
       preloads << memTrackSo;

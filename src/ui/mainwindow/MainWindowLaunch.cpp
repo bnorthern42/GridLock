@@ -268,6 +268,7 @@ bool MainWindow::runTargetWithoutDebuggerWorkflow() {
             env.insert(it.key(), it.value());
         }
     }
+    gridlock::core::applyCaliperEnv(env, gridlock::core::ConfigManager::instance().caliperConfig());
     proc->setProcessEnvironment(env);
     proc->setProcessChannelMode(QProcess::MergedChannels);
 

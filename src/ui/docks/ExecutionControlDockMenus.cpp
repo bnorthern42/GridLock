@@ -10,12 +10,18 @@
 #include "../../core/managers/ThemeManager.hpp"
 
 #include <QAbstractItemView>
+#include <QComboBox>
 #include <QDateTime>
+#include <QFileDialog>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QHideEvent>
+#include <QLabel>
+#include <QLineEdit>
 #include <QMenu>
 #include <QPointer>
+#include <QPushButton>
 #include <QResizeEvent>
 #include <QSettings>
 #include <QSignalBlocker>
@@ -362,6 +368,165 @@ void ExecutionControlDock::showEventPointsTableContextMenu(const QPoint& pos) {
     menu->exec(m_table->viewport()->mapToGlobal(pos));
   }
   if (menu) menu->deleteLater();
+}
+
+QWidget* ExecutionControlDock::buildCaliperBar(QWidget* parent) {
+  m_caliperFrame = new QFrame(parent);
+  m_caliperFrame->setObjectName(QStringLiteral("executionControlCaliperBar"));
+  m_caliperFrame->setFixedHeight(30);
+  m_caliperFrame->setMinimumWidth(0);
+  m_caliperFrame->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+
+  auto* h = new QHBoxLayout(m_caliperFrame);
+  h->setContentsMargins(10, 2, 10, 2);
+  h->setSpacing(6);
+
+  auto* titleLbl = new QLabel(tr("Caliper:"), m_caliperFrame);
+  titleLbl->setObjectName(QStringLiteral("execCaliperTitleLabel"));
+  titleLbl->setToolTip(tr("Optional LLNL Caliper runtime profiling (injects CALI_CONFIG on target launch)."));
+  h->addWidget(titleLbl);
+
+  m_caliperPresetCombo = new QComboBox(m_caliperFrame);
+  m_caliperPresetCombo->setObjectName(QStringLiteral("execCaliperPresetCombo"));
+  m_caliperPresetCombo->setMinimumWidth(0);
+  m_caliperPresetCombo->addItem(QStringLiteral("Off"), static_cast<int>(core::CaliperPreset::Off));
+  m_caliperPresetCombo->addItem(QStringLiteral("runtime-report"), static_cast<int>(core::CaliperPreset::RuntimeReport));
+  m_caliperPresetCombo->addItem(QStringLiteral("runtime-profile"), static_cast<int>(core::CaliperPreset::RuntimeProfile));
+  m_caliperPresetCombo->addItem(QStringLiteral("openmp-report"), static_cast<int>(core::CaliperPreset::OpenMpReport));
+  m_caliperPresetCombo->addItem(QStringLiteral("Custom"), static_cast<int>(core::CaliperPreset::Custom));
+  m_caliperPresetCombo->setToolTip(
+      tr("Select a Caliper profiling preset (Off, runtime-report, runtime-profile, openmp-report, or Custom)."));
+  h->addWidget(m_caliperPresetCombo);
+
+  m_caliperCustomEdit = new QLineEdit(m_caliperFrame);
+  m_caliperCustomEdit->setObjectName(QStringLiteral("execCaliperCustomEdit"));
+  m_caliperCustomEdit->setMinimumWidth(0);
+  m_caliperCustomEdit->setPlaceholderText(tr("Custom CALI_CONFIG (e.g. runtime-report,mem.highwatermark)"));
+  h->addWidget(m_caliperCustomEdit, 1);
+
+  m_caliperOutputEdit = new QLineEdit(m_caliperFrame);
+  m_caliperOutputEdit->setObjectName(QStringLiteral("execCaliperOutputEdit"));
+  m_caliperOutputEdit->setMinimumWidth(0);
+  m_caliperOutputEdit->setPlaceholderText(tr("Optional .cali file (spot output)"));
+  m_caliperOutputEdit->setClearButtonEnabled(true);
+  h->addWidget(m_caliperOutputEdit, 1);
+
+  m_caliperDefaultOutBtn = new QPushButton(tr(".cali"), m_caliperFrame);
+  m_caliperDefaultOutBtn->setObjectName(QStringLiteral("execCaliperDefaultOutBtn"));
+  m_caliperDefaultOutBtn->setCheckable(true);
+  m_caliperDefaultOutBtn->setMinimumWidth(0);
+  m_caliperDefaultOutBtn->setToolTip(tr("Toggle default gridlock_profile.cali output file for cali-query."));
+  h->addWidget(m_caliperDefaultOutBtn);
+
+  m_caliperBrowseBtn = new QPushButton(tr("..."), m_caliperFrame);
+  m_caliperBrowseBtn->setObjectName(QStringLiteral("execCaliperBrowseBtn"));
+  m_caliperBrowseBtn->setMinimumWidth(0);
+  m_caliperBrowseBtn->setFixedWidth(26);
+  m_caliperBrowseBtn->setToolTip(tr("Choose .cali output file path."));
+  h->addWidget(m_caliperBrowseBtn);
+
+  m_caliperWarningLabel = new QLabel(tr("cali-query not in PATH"), m_caliperFrame);
+  m_caliperWarningLabel->setObjectName(QStringLiteral("execCaliperWarningBadge"));
+  m_caliperWarningLabel->setMinimumWidth(0);
+  m_caliperWarningLabel->setToolTip(
+      tr("cali-query was not detected on PATH. Target launches will still export CALI_CONFIG, "
+         "but install LLNL Caliper on the host to inspect .cali files or collect profiling data."));
+  m_caliperWarningLabel->setVisible(false);
+  h->addWidget(m_caliperWarningLabel);
+
+  loadCaliperControlsFromConfig();
+
+  connect(m_caliperPresetCombo, &QComboBox::currentIndexChanged, this, [this](int) {
+    syncAndPersistCaliperControls(true);
+  });
+  connect(m_caliperCustomEdit, &QLineEdit::editingFinished, this, [this]() {
+    syncAndPersistCaliperControls(true);
+  });
+  connect(m_caliperOutputEdit, &QLineEdit::textChanged, this, [this](const QString& txt) {
+    if (m_caliperDefaultOutBtn) {
+      QSignalBlocker sb(m_caliperDefaultOutBtn);
+      m_caliperDefaultOutBtn->setChecked(!txt.trimmed().isEmpty());
+    }
+    syncAndPersistCaliperControls(true);
+  });
+  connect(m_caliperDefaultOutBtn, &QPushButton::toggled, this, [this](bool checked) {
+    if (!m_caliperOutputEdit) return;
+    if (checked && m_caliperOutputEdit->text().trimmed().isEmpty()) {
+      m_caliperOutputEdit->setText(QStringLiteral("gridlock_profile.cali"));
+    } else if (!checked && m_caliperOutputEdit->text().trimmed() == QLatin1String("gridlock_profile.cali")) {
+      m_caliperOutputEdit->clear();
+    }
+  });
+  connect(m_caliperBrowseBtn, &QPushButton::clicked, this, [this]() {
+    if (!m_caliperOutputEdit) return;
+    if (QGuiApplication::platformName() == QLatin1String("offscreen")) {
+      if (m_caliperOutputEdit->text().trimmed().isEmpty()) {
+        m_caliperOutputEdit->setText(QStringLiteral("gridlock_profile.cali"));
+      }
+      return;
+    }
+    const QString chosen = QFileDialog::getSaveFileName(
+        this, tr("Select Caliper Output File"),
+        m_caliperOutputEdit->text().trimmed().isEmpty()
+            ? QStringLiteral("gridlock_profile.cali")
+            : m_caliperOutputEdit->text().trimmed(),
+        tr("Caliper Files (*.cali);;All Files (*)"));
+    if (!chosen.trimmed().isEmpty()) {
+      m_caliperOutputEdit->setText(chosen.trimmed());
+    }
+  });
+
+  return m_caliperFrame;
+}
+
+void ExecutionControlDock::loadCaliperControlsFromConfig() {
+  if (!m_caliperPresetCombo || !m_caliperCustomEdit || !m_caliperOutputEdit) return;
+  const auto cfg = core::ConfigManager::instance().caliperConfig();
+  QSignalBlocker b1(m_caliperPresetCombo);
+  QSignalBlocker b2(m_caliperCustomEdit);
+  QSignalBlocker b3(m_caliperOutputEdit);
+  const int idx = m_caliperPresetCombo->findData(static_cast<int>(cfg.preset));
+  m_caliperPresetCombo->setCurrentIndex(idx >= 0 ? idx : 0);
+  m_caliperCustomEdit->setText(cfg.customConfig);
+  m_caliperOutputEdit->setText(cfg.outputFilePath);
+  if (m_caliperDefaultOutBtn) {
+    QSignalBlocker b4(m_caliperDefaultOutBtn);
+    m_caliperDefaultOutBtn->setChecked(!cfg.outputFilePath.trimmed().isEmpty());
+  }
+  syncAndPersistCaliperControls(false);
+}
+
+void ExecutionControlDock::syncAndPersistCaliperControls(bool persist) {
+  if (!m_caliperPresetCombo) return;
+  const auto preset = static_cast<core::CaliperPreset>(m_caliperPresetCombo->currentData().toInt());
+  const bool active = (preset != core::CaliperPreset::Off);
+  const bool isCustom = (preset == core::CaliperPreset::Custom);
+
+  if (m_caliperCustomEdit) {
+    m_caliperCustomEdit->setEnabled(isCustom);
+    m_caliperCustomEdit->setVisible(isCustom);
+  }
+  if (m_caliperOutputEdit) m_caliperOutputEdit->setEnabled(active);
+  if (m_caliperDefaultOutBtn) m_caliperDefaultOutBtn->setEnabled(active);
+  if (m_caliperBrowseBtn) m_caliperBrowseBtn->setEnabled(active);
+
+  if (m_caliperWarningLabel) {
+    const bool missingTool = active && !core::isCaliQueryAvailable();
+    const auto pal = core::managers::ThemeManager::activePalette();
+    m_caliperWarningLabel->setStyleSheet(
+        QStringLiteral("background: %1; color: %2; border: 1px solid %3; border-radius: 3px; "
+                       "padding: 1px 5px; font-size: 8pt; font-weight: 600;")
+            .arg(pal.warningBgHex, pal.warningHex, pal.borderHex));
+    m_caliperWarningLabel->setVisible(missingTool);
+  }
+
+  if (persist) {
+    core::CaliperConfig cfg;
+    cfg.preset = preset;
+    cfg.customConfig = m_caliperCustomEdit ? m_caliperCustomEdit->text().trimmed() : QString();
+    cfg.outputFilePath = m_caliperOutputEdit ? m_caliperOutputEdit->text().trimmed() : QString();
+    core::ConfigManager::instance().saveCaliperConfig(cfg);
+  }
 }
 
 }  // namespace gridlock::ui

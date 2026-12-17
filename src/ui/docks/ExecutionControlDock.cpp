@@ -133,13 +133,15 @@ void ExecutionControlDock::buildUi() {
   m_contentStack = new QStackedWidget(root);
   m_contentStack->setObjectName(QStringLiteral("executionControlStack"));
   m_contentStack->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
-  m_contentStack->setMinimumSize(120, 180);
+  m_contentStack->setMinimumSize(120, 150);
   m_eventPointsPage = buildEventPointsPage(m_contentStack);
   m_contentStack->addWidget(m_eventPointsPage);
   buildSecondaryPages();
   bodyLayout->addWidget(m_contentStack, 1);
 
   rootLayout->addLayout(bodyLayout, 1);
+
+  rootLayout->addWidget(buildCaliperBar(root));
 
   m_footerFrame = new QFrame(root);
   m_footerFrame->setObjectName(QStringLiteral("executionControlFooter"));
@@ -793,6 +795,7 @@ void ExecutionControlDock::reloadStyle() {
       "QLabel#detailTargetTitle { color: %2; font-size: %15pt; font-weight: 700; }\n"
       "QLabel#detailDisplayCode { color: %5; font-family: monospace; font-size: %14pt; }\n"
       "QLabel[gl_action_pill=\"true\"] { background: %11; color: %2; border: 1px solid %4; border-radius: 4px; padding: 2px 8px; font-size: %13pt; }\n"
+      "QFrame#executionControlCaliperBar { background: %3; border-top: 1px solid %4; }\n"
       "QFrame#executionControlFooter { background: %3; border-top: 1px solid %4; }\n"
       "QLabel#executionControlBackendLabel, QLabel#executionControlSummaryLabel { color: %5; font-size: %13pt; }\n")
       .arg(p.canvasHex, p.textHex, p.headerHex, p.borderHex, p.mutedTextHex, p.hoverHex,

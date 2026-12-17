@@ -300,6 +300,7 @@ core_src_files = [
   'src/core/project/BuildProfileManager.cpp',
   'src/core/project/ProjectScaffolder.cpp',
   'src/core/project/ProjectScaffolderTemplates.cpp',
+  'src/core/hpc/system/CaliperEnv.cpp',
 ]
 
 core_moc_headers = [
@@ -1048,6 +1049,11 @@ gridlock_meson_root_tests = executable('gridlock_meson_root_tests', ['tests/core
   qt6.compile_moc(sources : 'tests/core/test_meson_root_discovery.cpp', dependencies : qt6_dep),
   dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
 test('meson_root_discovery_tests', gridlock_meson_root_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_caliper_preset_tests = executable('gridlock_caliper_preset_tests', ['tests/core/test_caliper_presets.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_caliper_presets.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
+test('caliper_preset_tests', gridlock_caliper_preset_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_batch_mode_tests = executable('gridlock_batch_mode_tests',
   ['tests/core/test_batch_mode.cpp'],
