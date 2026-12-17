@@ -171,6 +171,14 @@ CALI_CONFIG="runtime-report,spot(output=matmul.cali)" ./matmul_cali
 - Alternatively, open **Tools -> Open Caliper Report (.cali)...** and select `matmul.cali`.
 - Use the filter box in **Caliper Report** to focus on `compute_naive` or `compute_ikj`, or right-click any row to copy the region path or filter by region.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/caliper-report-serial-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/caliper-report-serial-light.png">
+  <img alt="Caliper Report dock comparing matmul_naive and matmul_ikj timings" src="screenshots/caliper-report-serial-dark.png">
+</picture>
+
+*Caliper Report comparing `compute_naive` (`matmul_naive`) against `compute_ikj` (`matmul_ikj`).*
+
 ### From the Terminal
 
 ```bash

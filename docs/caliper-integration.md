@@ -25,7 +25,25 @@ Open **Execution Center** (`ExecutionControlDock`) to configure Caliper profilin
 | `runtime-report` | `CALI_CONFIG=runtime-report,profile.mpi` | Prints a wall-time summary with MPI profiling enabled. |
 | `runtime-profile` | `CALI_CONFIG=runtime-profile` | Records per-region runtime profile metrics. |
 | `openmp-report` | `CALI_CONFIG=openmp-report,show_threads=true,show_regions=false` and `CALI_USE_OMPT=1` | Collects OpenMP thread activity via OMPT. |
+| `mpi-report (LD_PRELOAD)` | `CALI_CONFIG=mpi-report` and prepends `libcaliper.so` to `LD_PRELOAD` | Profiles unmodified dynamically linked MPI binaries at launch. |
+| `callpath-sample-report (LD_PRELOAD)` | `CALI_CONFIG=callpath-sample-report` and prepends `libcaliper.so` to `LD_PRELOAD` | Profiles unmodified dynamically linked binaries via sampling. |
 | `Custom` | `CALI_CONFIG=<custom string>` | Uses your custom `CALI_CONFIG` specification verbatim. |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/caliper-exec-center-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/caliper-exec-center-light.png">
+  <img alt="Execution Center Caliper Profiler bar with openmp-report preset and .cali output path" src="screenshots/caliper-exec-center-dark.png">
+</picture>
+
+*Execution Center showing the Caliper Profiler preset selector and optional `.cali` output path.*
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/caliper-ld-preload-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/caliper-ld-preload-light.png">
+  <img alt="Execution Center Caliper LD_PRELOAD preset with libcaliper.so path field" src="screenshots/caliper-ld-preload-dark.png">
+</picture>
+
+*Execution Center configured with an `LD_PRELOAD` diagnostic preset and explicit `libcaliper.so` path.*
 
 ### Optional `.cali` Output Path
 
@@ -47,10 +65,58 @@ GridLock provides a dedicated **Caliper Report** viewer (`CaliperReportWidget`) 
    - Double-click any `*.cali` file to open it directly in **Caliper Report**.
    - Right-click any `*.cali` file to choose **Open in Caliper Report (cali-query)** or **Run cali-query in Terminal**.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/caliper-menu-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/caliper-menu-light.png">
+  <img alt="Tools menu showing Open Caliper Report (.cali) action" src="screenshots/caliper-menu-dark.png">
+</picture>
+
+*Top-level Tools menu entry for opening `.cali` reports directly.*
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/caliper-file-context-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/caliper-file-context-light.png">
+  <img alt="File Explorer context menu on a .cali file with Open in Caliper Report and Run cali-query in Terminal" src="screenshots/caliper-file-context-dark.png">
+</picture>
+
+*File Explorer context menu actions for `.cali` profile files.*
+
 ### Caliper Report Toolbar & Row Actions
 
 - **Toolbar:** **Open .cali...**, **Refresh**, live region **Filter** input, and **Copy Raw Output**.
 - **Row context menu:** Right-click any table row to **Copy Row**, **Copy Region Path**, or **Filter by Region**.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/caliper-report-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/caliper-report-light.png">
+  <img alt="Caliper Report dock displaying parsed cali-query rows and toolbar" src="screenshots/caliper-report-dark.png">
+</picture>
+
+*Caliper Report dock displaying parsed `cali-query` timing columns and region paths.*
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/caliper-report-context-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/caliper-report-context-light.png">
+  <img alt="Caliper Report dock with live region filter applied" src="screenshots/caliper-report-context-dark.png">
+</picture>
+
+*Caliper Report dock filtered to `compute_` regions.*
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/caliper-report-mpi-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/caliper-report-mpi-light.png">
+  <img alt="Caliper Report dock showing MPI matrix multiplication regions" src="screenshots/caliper-report-mpi-dark.png">
+</picture>
+
+*Caliper Report inspecting a multi-rank MPI matrix multiplication `.cali` capture.*
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/caliper-report-omp-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/caliper-report-omp-light.png">
+  <img alt="Caliper Report dock showing OpenMP parallel matrix multiplication regions" src="screenshots/caliper-report-omp-dark.png">
+</picture>
+
+*Caliper Report inspecting an OpenMP parallel matrix multiplication `.cali` capture.*
 
 ---
 
