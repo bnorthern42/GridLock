@@ -11,8 +11,8 @@
   </developer>
   <description>
     <p>
-      GridLock is a native C++23 and Qt6 Widgets debugger and development
-      workstation designed for high-performance computing workloads.
+      GridLock is a native C++23 and Qt6 IDE and parallel debugger designed for
+      high-performance computing workloads.
     </p>
     <p>
       It provides multi-rank MPI debugging, OpenMP region and barrier
