@@ -81,6 +81,8 @@ nav:
       - MPI Diagnostics & HPC Analysis: MPI-Diagnostics-and-HPC-Analysis.md
       - MPI Message Queue (MPIR / mqs_) Inspector: MPI-Message-Queue-Inspector.md
       - OpenMP Logical Region, Task & Barrier Inspector (OMPD): OpenMP-OMPD-Inspector.md
+      - LLNL Caliper Integration: caliper-integration.md
+      - "Caliper Example: Matrix Multiplication": caliper-matmul-example.md
   - Plugin System (ABI v2.0):
       - Using Plugins: Plugins.md
       - Plugin API v2.0 Hub: Plugin-API-Hub.md
