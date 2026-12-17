@@ -756,6 +756,8 @@ void ExecutionControlDock::buildSecondaryPages() {
     v->addWidget(new QLabel(tr("Default breakpoint suspend scope:"), v->parentWidget()));
     v->addWidget(defScope); v->addStretch(1);
   }
+
+  buildCaliperProfilerPage();
 }
 
 void ExecutionControlDock::refreshSecondaryPages() {

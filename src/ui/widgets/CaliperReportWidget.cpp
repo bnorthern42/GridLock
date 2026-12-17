@@ -11,6 +11,7 @@
 #include <QClipboard>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFontMetrics>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -37,6 +38,8 @@ class NumericAwareTableItem : public QTableWidgetItem {
     if (cleaned.endsWith(QLatin1Char('%'))) cleaned.chop(1);
     m_numericValue = cleaned.toDouble(&m_isNumeric);
   }
+
+  [[nodiscard]] bool isNumeric() const noexcept { return m_isNumeric; }
 
   bool operator<(const QTableWidgetItem& other) const override {
     if (const auto* rhs = dynamic_cast<const NumericAwareTableItem*>(&other)) {
@@ -105,8 +108,12 @@ CaliperReportWidget::CaliperReportWidget(QWidget* parent) : QWidget(parent) {
   m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
   m_table->setSelectionMode(QAbstractItemView::SingleSelection);
   m_table->setAlternatingRowColors(true);
+  m_table->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
   m_table->verticalHeader()->setVisible(false);
-  m_table->horizontalHeader()->setStretchLastSection(true);
+  m_table->verticalHeader()->setDefaultSectionSize(26);
+  m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+  m_table->horizontalHeader()->setStretchLastSection(false);
+  m_table->horizontalHeader()->setMinimumSectionSize(84);
   m_table->setContextMenuPolicy(Qt::CustomContextMenu);
   m_stack->addWidget(m_table);
 
@@ -229,12 +236,15 @@ void CaliperReportWidget::loadCaliFile(const QString& filePath) {
 
   cancelRunningQuery();
   showEmptyState(tr("Running cali-query on %1...").arg(QFileInfo(cleaned).fileName()));
+  startCaliQuery(exe, cleaned, true);
+}
 
+void CaliperReportWidget::startCaliQuery(const QString& exe, const QString& filePath, bool useJsonFormat) {
   auto* proc = new QProcess(this);
   m_queryProcess = proc;
   proc->setProcessChannelMode(QProcess::MergedChannels);
   connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
-          [this, proc, cleaned](int exitCode, QProcess::ExitStatus exitStatus) {
+          [this, proc, exe, filePath, useJsonFormat](int exitCode, QProcess::ExitStatus exitStatus) {
             if (proc != m_queryProcess) {
               proc->deleteLater();
               return;
@@ -244,6 +254,10 @@ void CaliperReportWidget::loadCaliFile(const QString& filePath) {
             proc->deleteLater();
 
             if (exitStatus != QProcess::NormalExit || exitCode != 0) {
+              if (useJsonFormat) {
+                startCaliQuery(exe, filePath, false);
+                return;
+              }
               m_rawOutput = output;
               if (m_copyRawBtn) m_copyRawBtn->setEnabled(!m_rawOutput.isEmpty());
               showEmptyState(
@@ -252,7 +266,14 @@ void CaliperReportWidget::loadCaliFile(const QString& filePath) {
                       .arg(output.trimmed().isEmpty() ? tr("(no output)") : output.trimmed()));
               return;
             }
-            populateFromRawOutput(output, QFileInfo(cleaned).fileName());
+            if (useJsonFormat) {
+              const auto check = core::CaliperQueryParser::parseJsonOutput(output);
+              if (check.headers.isEmpty() || check.rows.isEmpty()) {
+                startCaliQuery(exe, filePath, false);
+                return;
+              }
+            }
+            populateFromRawOutput(output, QFileInfo(filePath).fileName());
           });
   connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError err) {
     if (proc != m_queryProcess || err != QProcess::FailedToStart) return;
@@ -261,7 +282,11 @@ void CaliperReportWidget::loadCaliFile(const QString& filePath) {
     showEmptyState(tr("Failed to start cali-query executable."));
   });
 
-  proc->start(exe, {QStringLiteral("-t"), cleaned});
+  if (useJsonFormat) {
+    proc->start(exe, {QStringLiteral("-q"), QStringLiteral("FORMAT json(object)"), filePath});
+  } else {
+    proc->start(exe, {QStringLiteral("-t"), filePath});
+  }
 }
 
 void CaliperReportWidget::populateFromRawOutput(const QString& rawOutput, const QString& sourceLabel) {
@@ -286,10 +311,19 @@ void CaliperReportWidget::populateFromRawOutput(const QString& rawOutput, const 
     m_statusLabel->setVisible(true);
   }
 
+  m_regionColumn = std::clamp(parsed.regionColumn, 0, static_cast<int>(parsed.headers.size()) - 1);
+
   m_table->setSortingEnabled(false);
   m_table->clear();
   m_table->setColumnCount(parsed.headers.size());
   m_table->setHorizontalHeaderLabels(parsed.headers);
+  for (int c = 0; c < parsed.headers.size(); ++c) {
+    if (auto* hdrItem = m_table->horizontalHeaderItem(c)) {
+      if (c < parsed.columnTooltips.size() && !parsed.columnTooltips[c].isEmpty()) {
+        hdrItem->setToolTip(parsed.columnTooltips[c]);
+      }
+    }
+  }
   m_table->setRowCount(parsed.rows.size());
 
   const QFont mono = core::managers::ThemeManager::codeFont();
@@ -299,14 +333,33 @@ void CaliperReportWidget::populateFromRawOutput(const QString& rawOutput, const 
       const QString val = (c < cols.size()) ? cols[c] : QString();
       auto* item = new NumericAwareTableItem(val);
       item->setFont(mono);
-      if (c > 0) {
+      if (c == m_regionColumn) {
+        item->setTextAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        item->setToolTip(val);
+      } else if (item->isNumeric()) {
         item->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+      } else {
+        item->setTextAlignment(Qt::AlignLeft | Qt::AlignVCenter);
       }
       m_table->setItem(r, c, item);
     }
   }
 
+  auto* hh = m_table->horizontalHeader();
+  hh->setSectionResizeMode(QHeaderView::Interactive);
+  hh->setStretchLastSection(parsed.headers.size() <= 5);
   m_table->resizeColumnsToContents();
+  const QFontMetrics hdrFm(hh->font());
+  for (int c = 0; c < parsed.headers.size(); ++c) {
+    const int hdrMin = hdrFm.horizontalAdvance(parsed.headers[c]) + 28;
+    int width = (std::max)(m_table->columnWidth(c) + 12, hdrMin);
+    if (c == m_regionColumn) {
+      width = std::clamp(width, 200, 440);
+    } else {
+      width = std::clamp(width, 96, 260);
+    }
+    m_table->setColumnWidth(c, width);
+  }
   m_table->setSortingEnabled(true);
   m_stack->setCurrentWidget(m_table);
   applyRowFilter();
@@ -348,7 +401,9 @@ QMenu* CaliperReportWidget::createRowContextMenu(int row, QWidget* menuParent) {
   for (int c = 0; c < m_table->columnCount(); ++c) {
     rowValues.append(m_table->item(row, c) ? m_table->item(row, c)->text().trimmed() : QString());
   }
-  const QString regionPath = m_table->item(row, 0) ? m_table->item(row, 0)->text().trimmed() : QString();
+  const int regionCol = std::clamp(m_regionColumn, 0, m_table->columnCount() - 1);
+  const QString regionPath =
+      m_table->item(row, regionCol) ? m_table->item(row, regionCol)->text().trimmed() : QString();
 
   QAction* copyRowAct = menu->addAction(tr("Copy Row"));
   copyRowAct->setObjectName(QStringLiteral("caliperCopyRowAction"));

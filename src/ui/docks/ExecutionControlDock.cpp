@@ -141,8 +141,6 @@ void ExecutionControlDock::buildUi() {
 
   rootLayout->addLayout(bodyLayout, 1);
 
-  rootLayout->addWidget(buildCaliperBar(root));
-
   m_footerFrame = new QFrame(root);
   m_footerFrame->setObjectName(QStringLiteral("executionControlFooter"));
   m_footerFrame->setFixedHeight(28);
@@ -152,10 +150,19 @@ void ExecutionControlDock::buildUi() {
 
   m_backendLabel = new QLabel(QStringLiteral("GDB/MI3"), m_footerFrame);
   m_backendLabel->setObjectName(QStringLiteral("executionControlBackendLabel"));
+  m_caliperFooterBadge = new QPushButton(m_footerFrame);
+  m_caliperFooterBadge->setObjectName(QStringLiteral("execCaliperFooterBadge"));
+  m_caliperFooterBadge->setCursor(Qt::PointingHandCursor);
+  m_caliperFooterBadge->setVisible(false);
+  m_caliperFooterBadge->setToolTip(tr("Click to configure Caliper Profiler settings."));
+  connect(m_caliperFooterBadge, &QPushButton::clicked, this,
+          [this]() { selectCategory(SidebarCategory::CaliperProfiler); });
+
   m_summaryStatsLabel = new QLabel(QStringLiteral("0 event points · 0 ranks"), m_footerFrame);
   m_summaryStatsLabel->setObjectName(QStringLiteral("executionControlSummaryLabel"));
 
   footerLayout->addWidget(m_backendLabel);
+  footerLayout->addWidget(m_caliperFooterBadge);
   footerLayout->addStretch(1);
   footerLayout->addWidget(m_summaryStatsLabel);
   m_sizeGrip = new QSizeGrip(m_footerFrame);
@@ -164,6 +171,7 @@ void ExecutionControlDock::buildUi() {
   footerLayout->addWidget(m_sizeGrip, 0, Qt::AlignBottom | Qt::AlignRight);
   rootLayout->addWidget(m_footerFrame);
 
+  loadCaliperControlsFromConfig();
   setWidget(root);
 }
 
@@ -234,6 +242,9 @@ QWidget* ExecutionControlDock::buildSidebar(QWidget* parent) {
   addSectionHeader(tr("RUNTIME POLICIES"), true);
   addNavItem(SidebarCategory::SignalDisposition, QStringLiteral("📡"), false);
   addNavItem(SidebarCategory::ExecutionScope, QStringLiteral("⊞"), false);
+
+  addSectionHeader(tr("PROFILING"), true);
+  addNavItem(SidebarCategory::CaliperProfiler, QStringLiteral("◈"), true);
 
   addSectionHeader(tr("EXECUTION STATE"), true);
   addNavItem(SidebarCategory::Checkpoints, QStringLiteral("↺"), false);
@@ -390,6 +401,8 @@ QString ExecutionControlDock::categoryTitle(SidebarCategory category) {
       return QStringLiteral("Signal Disposition");
     case SidebarCategory::ExecutionScope:
       return QStringLiteral("Execution Scope");
+    case SidebarCategory::CaliperProfiler:
+      return QStringLiteral("Caliper Profiler");
     case SidebarCategory::Checkpoints:
       return QStringLiteral("Checkpoints");
     case SidebarCategory::Snapshots:
@@ -616,6 +629,7 @@ void ExecutionControlDock::updateBadgeCounts() {
   m_badgeCounts[static_cast<int>(SidebarCategory::Dependencies)] = dep;
 
   for (auto it = m_navRows.begin(); it != m_navRows.end(); ++it) {
+    if (it.key() == static_cast<int>(SidebarCategory::CaliperProfiler)) continue;
     if (it.value().badge) {
       it.value().badge->setText(QString::number(m_badgeCounts.value(it.key(), 0)));
     }
@@ -795,7 +809,13 @@ void ExecutionControlDock::reloadStyle() {
       "QLabel#detailTargetTitle { color: %2; font-size: %15pt; font-weight: 700; }\n"
       "QLabel#detailDisplayCode { color: %5; font-family: monospace; font-size: %14pt; }\n"
       "QLabel[gl_action_pill=\"true\"] { background: %11; color: %2; border: 1px solid %4; border-radius: 4px; padding: 2px 8px; font-size: %13pt; }\n"
-      "QFrame#executionControlCaliperBar { background: %3; border-top: 1px solid %4; }\n"
+      "QFrame[gl_caliper_card=\"true\"] { background: %12; border: 1px solid %4; border-radius: 8px; }\n"
+      "QLabel#execCaliperCardTitle { color: %2; font-size: %14pt; font-weight: 700; }\n"
+      "QLabel#execCaliperMutedHint { color: %5; font-size: %13pt; }\n"
+      "QLineEdit#execCaliperConfigPreview { background: %11; color: %5; border: 1px solid %4; border-radius: 5px; padding: 4px 8px; font-family: monospace; }\n"
+      "QLabel#execCaliperEnvSummary { background: %11; color: %2; border: 1px solid %4; border-radius: 6px; padding: 8px 10px; font-family: monospace; font-size: %13pt; }\n"
+      "QPushButton#execCaliperFooterBadge { background: %12; color: %9; border: 1px solid %4; border-radius: 4px; padding: 1px 8px; font-size: %13pt; font-weight: 600; }\n"
+      "QPushButton#execCaliperFooterBadge:hover { background: %6; }\n"
       "QFrame#executionControlFooter { background: %3; border-top: 1px solid %4; }\n"
       "QLabel#executionControlBackendLabel, QLabel#executionControlSummaryLabel { color: %5; font-size: %13pt; }\n")
       .arg(p.canvasHex, p.textHex, p.headerHex, p.borderHex, p.mutedTextHex, p.hoverHex,
@@ -803,6 +823,7 @@ void ExecutionControlDock::reloadStyle() {
            p.surfaceHex)
       .arg(smallPt, bodyPt, headPt);
   if (widget()) widget()->setStyleSheet(qss);
+  if (m_caliperPresetCombo) syncAndPersistCaliperControls(false);
 }
 
 }  // namespace gridlock::ui

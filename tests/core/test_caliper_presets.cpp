@@ -2,9 +2,12 @@
 /// @brief Unit and widget tests for LLNL Caliper CALI_CONFIG presets, TOML persistence, and Execution Center controls.
 
 #include <QComboBox>
+#include <QFile>
 #include <QLabel>
 #include <QLineEdit>
 #include <QProcessEnvironment>
+#include <QPushButton>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -192,6 +195,63 @@ class TestCaliperPresets : public QObject {
     const auto reloaded = cm.caliperConfig();
     QCOMPARE(reloaded.preset, CaliperPreset::MpiReportPreload);
     QCOMPARE(reloaded.preloadLibPath, QStringLiteral("/opt/caliper/lib64/libcaliper.so"));
+
+    if (prevCfg.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg);
+  }
+
+  void testSidebarNavigationToCaliperProfilerAndOpenReport() {
+    QTemporaryDir tmpCfg;
+    QVERIFY(tmpCfg.isValid());
+    const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", tmpCfg.path().toUtf8());
+
+    auto& cm = gridlock::core::ConfigManager::instance();
+    cm.loadConfig();
+
+    gridlock::core::execution::EventPointRegistry reg;
+    gridlock::ui::ExecutionControlDock dock(&reg);
+
+    // Switch via left sidebar category to PROFILING -> Caliper Profiler.
+    dock.selectCategory(gridlock::ui::ExecutionControlDock::SidebarCategory::CaliperProfiler);
+    QCOMPARE(dock.activeCategory(),
+             gridlock::ui::ExecutionControlDock::SidebarCategory::CaliperProfiler);
+    QCOMPARE(dock.activePageHeading(), QStringLiteral("Caliper Profiler"));
+
+    // Footer status badge is hidden when Off, visible when a preset is active.
+    QVERIFY(dock.caliperFooterBadge() != nullptr);
+    QVERIFY(!dock.caliperFooterBadge()->isVisible());
+
+    const int rrIdx = dock.caliperPresetCombo()->findText(QStringLiteral("runtime-report"));
+    QVERIFY(rrIdx >= 0);
+    dock.caliperPresetCombo()->setCurrentIndex(rrIdx);
+    QVERIFY(!dock.caliperFooterBadge()->isHidden());
+    QVERIFY(dock.caliperFooterBadge()->text().contains(QStringLiteral("runtime-report")));
+    QVERIFY(dock.caliperEnvSummaryLabel() != nullptr);
+    QVERIFY(dock.caliperEnvSummaryLabel()->text().contains(QStringLiteral("CALI_CONFIG=runtime-report")));
+
+    // Open in Caliper Report button enables when .cali file exists and emits signal.
+    const QString caliPath = tmpCfg.filePath(QStringLiteral("sample.cali"));
+    QFile f(caliPath);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write("dummy");
+    f.close();
+
+    QSignalSpy openSpy(&dock, &gridlock::ui::ExecutionControlDock::openCaliperReportRequested);
+    dock.caliperOutputEdit()->setText(caliPath);
+    QVERIFY(dock.caliperOpenReportButton() != nullptr);
+    QVERIFY(dock.caliperOpenReportButton()->isEnabled());
+    dock.caliperOpenReportButton()->click();
+    QCOMPARE(openSpy.count(), 1);
+    QCOMPARE(openSpy.takeFirst().at(0).toString(), caliPath);
+
+    // Clicking the footer badge from another category jumps back to Caliper Profiler.
+    dock.selectCategory(gridlock::ui::ExecutionControlDock::SidebarCategory::Breakpoints);
+    QCOMPARE(dock.activeCategory(),
+             gridlock::ui::ExecutionControlDock::SidebarCategory::Breakpoints);
+    dock.caliperFooterBadge()->click();
+    QCOMPARE(dock.activeCategory(),
+             gridlock::ui::ExecutionControlDock::SidebarCategory::CaliperProfiler);
 
     if (prevCfg.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
     else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg);

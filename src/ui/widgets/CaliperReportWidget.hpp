@@ -59,6 +59,7 @@ class CaliperReportWidget : public QWidget {
 
  private:
   QString resolveCaliQueryExecutable() const;
+  void startCaliQuery(const QString& exe, const QString& filePath, bool useJsonFormat);
   void showEmptyState(const QString& message);
   void applyRowFilter();
   void cancelRunningQuery();
@@ -76,6 +77,7 @@ class CaliperReportWidget : public QWidget {
   QString m_currentFilePath;
   QString m_rawOutput;
   QString m_executableOverride;
+  int m_regionColumn = 0;
 };
 
 }  // namespace gridlock::ui

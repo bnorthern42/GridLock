@@ -157,7 +157,7 @@ CALI_CONFIG="runtime-report,spot(output=matmul.cali)" ./matmul_cali
 ### From GridLock Execution Center
 
 1. Open **Execution Center** and set the target executable to `./matmul_cali`.
-2. In the **Caliper Profiler** bar, select **`runtime-report`** (or **`runtime-profile`**).
+2. In the left sidebar under **PROFILING -> Caliper Profiler**, select **`runtime-report`** (or **`runtime-profile`**).
 3. Enter `matmul.cali` in the optional `.cali` output path field (GridLock appends `spot(output=matmul.cali)` automatically).
 4. Launch the target.
 

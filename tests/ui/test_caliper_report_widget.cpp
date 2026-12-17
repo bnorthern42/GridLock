@@ -13,6 +13,39 @@
 #include "../../src/ui/widgets/CaliperReportWidget.hpp"
 #include "../../src/ui/widgets/explorer/ProjectExplorerWidget.hpp"
 
+namespace {
+
+const char* const kSpotJsonFixture =
+    "{\n"
+    "\"records\": [\n"
+    "{\"spot.channel\":\"regionprofile\",\"avg#inclusive#sum#time.duration\":0.000201,\"avg#scale#sum#time.duration.ns\":0.000201,\"max#inclusive#sum#time.duration\":0.000201,\"max#scale#sum#time.duration.ns\":0.000201,\"min#inclusive#sum#time.duration\":0.000201,\"min#min#aggregate.slot\":0,\"min#scale#sum#time.duration.ns\":0.000201,\"sum#inclusive#sum#time.duration\":0.000201,\"sum#scale#sum#time.duration.ns\":0.000201},\n"
+    "{\"path\":\"main\",\"spot.channel\":\"regionprofile\",\"avg#inclusive#sum#time.duration\":0.003362,\"avg#scale#sum#time.duration.ns\":0.000687,\"avg#sum#rc.count\":1,\"max#inclusive#sum#time.duration\":0.003362,\"max#scale#sum#time.duration.ns\":0.000687,\"max#sum#rc.count\":1,\"min#inclusive#sum#time.duration\":0.003362,\"min#min#aggregate.slot\":1,\"min#scale#sum#time.duration.ns\":0.000687,\"min#sum#rc.count\":1,\"sum#inclusive#sum#time.duration\":0.003362,\"sum#scale#sum#time.duration.ns\":0.000687,\"sum#sum#rc.count\":1},\n"
+    "{\"path\":\"main/gemm_kernel\",\"spot.channel\":\"regionprofile\",\"avg#inclusive#sum#time.duration\":0.002517,\"avg#scale#sum#time.duration.ns\":0.002517,\"avg#sum#rc.count\":1,\"max#inclusive#sum#time.duration\":0.002517,\"max#scale#sum#time.duration.ns\":0.002517,\"max#sum#rc.count\":1,\"min#inclusive#sum#time.duration\":0.002517,\"min#min#aggregate.slot\":2,\"min#scale#sum#time.duration.ns\":0.002517,\"min#sum#rc.count\":1,\"sum#inclusive#sum#time.duration\":0.002517,\"sum#scale#sum#time.duration.ns\":0.002517,\"sum#sum#rc.count\":1}\n"
+    "],\n"
+    "\"globals\": {\n"
+    "\"spot.channels\": \"regionprofile\",\n"
+    "\"cali.caliper.version\": \"2.17.0-dev\",\n"
+    "\"cali.channel\": \"spot\"\n"
+    "},\n"
+    "\"attributes\": {\n"
+    "\"avg#inclusive#sum#time.duration\": {\"attribute.alias\": \"Avg time/rank\", \"attribute.unit\": \"sec\", \"cali.attribute.type\": \"double\"},\n"
+    "\"min#inclusive#sum#time.duration\": {\"attribute.alias\": \"Min time/rank\", \"attribute.unit\": \"sec\", \"cali.attribute.type\": \"double\"},\n"
+    "\"max#inclusive#sum#time.duration\": {\"attribute.alias\": \"Max time/rank\", \"attribute.unit\": \"sec\", \"cali.attribute.type\": \"double\"},\n"
+    "\"sum#inclusive#sum#time.duration\": {\"attribute.alias\": \"Total time\", \"attribute.unit\": \"sec\", \"cali.attribute.type\": \"double\"},\n"
+    "\"avg#scale#sum#time.duration.ns\": {\"attribute.alias\": \"Avg time/rank (exc)\", \"attribute.unit\": \"sec\", \"cali.attribute.type\": \"double\"},\n"
+    "\"min#scale#sum#time.duration.ns\": {\"attribute.alias\": \"Min time/rank (exc)\", \"attribute.unit\": \"sec\", \"cali.attribute.type\": \"double\"},\n"
+    "\"max#scale#sum#time.duration.ns\": {\"attribute.alias\": \"Max time/rank (exc)\", \"attribute.unit\": \"sec\", \"cali.attribute.type\": \"double\"},\n"
+    "\"sum#scale#sum#time.duration.ns\": {\"attribute.alias\": \"Total time (exc)\", \"attribute.unit\": \"sec\", \"cali.attribute.type\": \"double\"},\n"
+    "\"min#sum#rc.count\": {\"attribute.alias\": \"Calls/rank (min)\", \"attribute.unit\": \"count\", \"cali.attribute.type\": \"uint\"},\n"
+    "\"avg#sum#rc.count\": {\"attribute.alias\": \"Calls/rank (avg)\", \"attribute.unit\": \"count\", \"cali.attribute.type\": \"uint\"},\n"
+    "\"max#sum#rc.count\": {\"attribute.alias\": \"Calls/rank (max)\", \"attribute.unit\": \"count\", \"cali.attribute.type\": \"uint\"},\n"
+    "\"sum#sum#rc.count\": {\"attribute.alias\": \"Calls (total)\", \"attribute.unit\": \"count\", \"cali.attribute.type\": \"uint\"},\n"
+    "\"min#min#aggregate.slot\": {\"attribute.alias\": \"Node order\", \"cali.attribute.type\": \"uint\"}\n"
+    "}\n"
+    "}";
+
+}  // namespace
+
 class TestCaliperReportWidget : public QObject {
   Q_OBJECT
 
@@ -60,6 +93,72 @@ class TestCaliperReportWidget : public QObject {
       if (!viewer.reportTable()->isRowHidden(r)) ++visibleRows;
     }
     QCOMPARE(visibleRows, 1);
+  }
+
+  void testParseRealSpotRegionprofileJsonAndFixedWidthTable() {
+    // 1. Real cali-query -q "FORMAT json(object)" output (matmul.cali Spot regionprofile).
+    const QString spotJson = QString::fromUtf8(kSpotJsonFixture);
+
+    const auto jsonParsed = gridlock::core::CaliperQueryParser::parseTabularOutput(spotJson);
+    QCOMPARE(jsonParsed.rows.size(), 3);
+    QCOMPARE(jsonParsed.headers[0], QStringLiteral("Region"));
+    QVERIFY(!jsonParsed.headers.contains(QStringLiteral("spot.channel")));
+    QVERIFY(jsonParsed.metadataSummary.contains(QStringLiteral("channel=regionprofile")));
+    QCOMPARE(jsonParsed.rows[0][0], QStringLiteral("(uninstrumented)"));
+    QCOMPARE(jsonParsed.rows[1][0], QStringLiteral("main"));
+    QCOMPARE(jsonParsed.rows[2][0], QStringLiteral("main/gemm_kernel"));
+
+    const int avgCol = jsonParsed.headers.indexOf(QStringLiteral("Avg time/rank"));
+    const int totalCol = jsonParsed.headers.indexOf(QStringLiteral("Total time"));
+    const int callsCol = jsonParsed.headers.indexOf(QStringLiteral("Calls (total)"));
+    QVERIFY(avgCol > 0);
+    QVERIFY(totalCol > 0);
+    QVERIFY(callsCol > 0);
+    QCOMPARE(jsonParsed.rows[2][avgCol], QStringLiteral("0.002517"));
+    QCOMPARE(jsonParsed.rows[2][totalCol], QStringLiteral("0.002517"));
+    QCOMPARE(jsonParsed.rows[2][callsCol], QStringLiteral("1"));
+
+    // Populate widget, filter by gemm_kernel, and verify numeric columns remain populated.
+    gridlock::ui::CaliperReportWidget viewer;
+    viewer.populateFromRawOutput(spotJson, QStringLiteral("matmul.cali"));
+    QVERIFY(!viewer.isEmptyStateVisible());
+    QCOMPARE(viewer.reportTable()->rowCount(), 3);
+    QCOMPARE(viewer.reportTable()->horizontalHeaderItem(0)->text(), QStringLiteral("Region"));
+
+    viewer.setFilterText(QStringLiteral("gemm_kernel"));
+    int gemmRow = -1;
+    int visible = 0;
+    for (int r = 0; r < viewer.reportTable()->rowCount(); ++r) {
+      if (!viewer.reportTable()->isRowHidden(r)) {
+        ++visible;
+        gemmRow = r;
+      }
+    }
+    QCOMPARE(visible, 1);
+    QVERIFY(gemmRow >= 0);
+    QCOMPARE(viewer.reportTable()->item(gemmRow, 0)->text(), QStringLiteral("main/gemm_kernel"));
+    QCOMPARE(viewer.reportTable()->item(gemmRow, avgCol)->text(), QStringLiteral("0.002517"));
+
+    // 2. Real cali-query -t fallback with single-space gaps between multi-word headers.
+    const QString spotTable = QStringLiteral(
+        "spot.channel  Min time/rank Max time/rank Avg time/rank Total time Node order Min time/rank (exc) Max time/rank (exc) Avg time/rank (exc) Total time (exc) region               Calls/rank (min) Calls/rank (avg) Calls/rank (max) Calls (total) \n"
+        "regionprofile      0.000201      0.000201      0.000201   0.000201          0            0.000201            0.000201            0.000201         0.000201 \n"
+        "regionprofile      0.003362      0.003362      0.003362   0.003362          1            0.000687            0.000687            0.000687         0.000687 main                                1                1                1             1 \n"
+        "regionprofile      0.002517      0.002517      0.002517   0.002517          2            0.002517            0.002517            0.002517         0.002517 main/gemm_kernel                    1                1                1             1 \n");
+
+    const auto tblParsed = gridlock::core::CaliperQueryParser::parseTabularOutput(spotTable);
+    QCOMPARE(tblParsed.rows.size(), 3);
+    QCOMPARE(tblParsed.headers[0], QStringLiteral("Region"));
+    QVERIFY(!tblParsed.headers.contains(QStringLiteral("spot.channel")));
+    QVERIFY(tblParsed.metadataSummary.contains(QStringLiteral("channel=regionprofile")));
+    const int tblAvgCol = tblParsed.headers.indexOf(QStringLiteral("Avg time/rank"));
+    const int tblCallsCol = tblParsed.headers.indexOf(QStringLiteral("Calls (total)"));
+    QVERIFY(tblAvgCol > 0);
+    QVERIFY(tblCallsCol > 0);
+    QCOMPARE(tblParsed.rows[0][0], QStringLiteral("(uninstrumented)"));
+    QCOMPARE(tblParsed.rows[2][0], QStringLiteral("main/gemm_kernel"));
+    QCOMPARE(tblParsed.rows[2][tblAvgCol], QStringLiteral("0.002517"));
+    QCOMPARE(tblParsed.rows[2][tblCallsCol], QStringLiteral("1"));
   }
 
   void testGracefulEmptyStateWhenCaliQueryMissing() {

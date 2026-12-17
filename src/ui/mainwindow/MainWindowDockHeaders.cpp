@@ -503,6 +503,8 @@ void MainWindow::setupExecutionControlDock() {
           [this](gridlock::core::execution::EventPointType preferred) {
             openCreateEventPointDialog(static_cast<int>(preferred));
           });
+  connect(m_executionControlDock, &ExecutionControlDock::openCaliperReportRequested, this,
+          &MainWindow::openCaliperReport);
 
   connect(&gridlock::core::execution::TimepointTracker::instance(),
           &gridlock::core::execution::TimepointTracker::intervalRecorded, this,

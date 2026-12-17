@@ -59,6 +59,7 @@ class ExecutionControlDock : public QDockWidget {
     Dependencies,
     SignalDisposition,
     ExecutionScope,
+    CaliperProfiler,
     Checkpoints,
     Snapshots,
     HitHistory,
@@ -186,6 +187,9 @@ class ExecutionControlDock : public QDockWidget {
   [[nodiscard]] QLineEdit* caliperOutputEdit() const { ensureUiBuilt(); return m_caliperOutputEdit; }
   [[nodiscard]] QLineEdit* caliperPreloadEdit() const { ensureUiBuilt(); return m_caliperPreloadEdit; }
   [[nodiscard]] QLabel* caliperWarningBadge() const { ensureUiBuilt(); return m_caliperWarningLabel; }
+  [[nodiscard]] QPushButton* caliperOpenReportButton() const { ensureUiBuilt(); return m_caliperOpenReportBtn; }
+  [[nodiscard]] QLabel* caliperEnvSummaryLabel() const { ensureUiBuilt(); return m_caliperEnvSummaryLabel; }
+  [[nodiscard]] QPushButton* caliperFooterBadge() const { ensureUiBuilt(); return m_caliperFooterBadge; }
   [[nodiscard]] QString checkpointSafetyBadgeText() const;
   [[nodiscard]] QString checkpointScopeTitleText() const;
   [[nodiscard]] QString activePageHeading() const;
@@ -211,6 +215,7 @@ class ExecutionControlDock : public QDockWidget {
   void openCheckpointsDialogRequested();
   void executionScopePolicyChanged(bool allRanks);
   void schedulerLockingModeChanged(const QString& mode);
+  void openCaliperReportRequested(const QString& filePath);
 
  private:
   struct NavRowWidgets {
@@ -225,7 +230,7 @@ class ExecutionControlDock : public QDockWidget {
   void buildDetailCard(QVBoxLayout* parentLayout);
   void buildTimingMetricsTab();
   void buildSecondaryPages();
-  QWidget* buildCaliperBar(QWidget* parent);
+  void buildCaliperProfilerPage();
   void loadCaliperControlsFromConfig();
   void syncAndPersistCaliperControls(bool persist);
 
@@ -360,19 +365,23 @@ class ExecutionControlDock : public QDockWidget {
   QLabel* m_groupsSummaryLabel = nullptr;
   /// @}
 
-  /// @name Caliper Profiler Strip & Footer
+  /// @name Caliper Profiler Page & Footer
   /// @{
-  QFrame* m_caliperFrame = nullptr;
   QComboBox* m_caliperPresetCombo = nullptr;
   QLineEdit* m_caliperCustomEdit = nullptr;
+  QLineEdit* m_caliperConfigPreviewEdit = nullptr;
   QLineEdit* m_caliperOutputEdit = nullptr;
   QPushButton* m_caliperDefaultOutBtn = nullptr;
   QPushButton* m_caliperBrowseBtn = nullptr;
+  QPushButton* m_caliperOpenReportBtn = nullptr;
+  QWidget* m_caliperPreloadRow = nullptr;
   QLineEdit* m_caliperPreloadEdit = nullptr;
   QPushButton* m_caliperPreloadBrowseBtn = nullptr;
   QLabel* m_caliperWarningLabel = nullptr;
+  QLabel* m_caliperEnvSummaryLabel = nullptr;
   QFrame* m_footerFrame = nullptr;
   QLabel* m_backendLabel = nullptr;
+  QPushButton* m_caliperFooterBadge = nullptr;
   QLabel* m_summaryStatsLabel = nullptr;
   QSizeGrip* m_sizeGrip = nullptr;
   /// @}

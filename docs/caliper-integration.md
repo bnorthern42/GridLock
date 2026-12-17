@@ -17,7 +17,7 @@ GridLock integrates with [LLNL Caliper](https://software.llnl.gov/Caliper/) so y
 
 ## Execution Center Presets
 
-Open **Execution Center** (`ExecutionControlDock`) to configure Caliper profiling before launching a local or MPI run. GridLock injects the selected environment variables into both standard launches and GDB/MPI parallel launches.
+Open **Execution Center** (`ExecutionControlDock`) and select **PROFILING -> Caliper Profiler** in the left sidebar to configure Caliper profiling before launching a local or MPI run. GridLock injects the selected environment variables into both standard launches and GDB/MPI parallel launches.
 
 | Preset | Injected Environment | Notes |
 | --- | --- | --- |
@@ -32,7 +32,7 @@ Open **Execution Center** (`ExecutionControlDock`) to configure Caliper profilin
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/caliper-exec-center-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="screenshots/caliper-exec-center-light.png">
-  <img alt="Execution Center Caliper Profiler bar with openmp-report preset and .cali output path" src="screenshots/caliper-exec-center-dark.png">
+  <img alt="Execution Control Center PROFILING -> Caliper Profiler sidebar page with runtime-report preset and .cali output path" src="screenshots/caliper-exec-center-dark.png">
 </picture>
 
 *Execution Center showing the Caliper Profiler preset selector and optional `.cali` output path.*
