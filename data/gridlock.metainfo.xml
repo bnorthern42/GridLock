@@ -17,7 +17,7 @@
     <p>
       It provides multi-rank MPI debugging, OpenMP region and barrier
       inspection, binary disassembly and register telemetry, and optional
-      LLNL Caliper performance report inspection.
+      Caliper performance report inspection.
     </p>
   </description>
   <url type="homepage">https://hpcdebug.com</url>
