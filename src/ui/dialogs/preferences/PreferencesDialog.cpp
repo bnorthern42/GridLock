@@ -386,6 +386,9 @@ void PreferencesDialog::apply() {
         cfg.setDataDocHighlightingEnabled(m_editingPage->dataDocHighlighting());
         cfg.setInlineVariableValuesEnabled(m_editingPage->inlineVariableValues());
         cfg.setHideInlayHintsInZenMode(m_editingPage->hideInlayHintsInZenMode());
+        cfg.setInlayHintBlockEnd(m_editingPage->inlayHintBlockEnd());
+        cfg.setInlayHintDefaultArguments(m_editingPage->inlayHintDefaultArguments());
+        cfg.setInlayHintTypeNameLimit(m_editingPage->inlayHintTypeNameLimit());
         cfg.setInlayHintsEnabled(m_editingPage->inlayHints());
         cfg.setFormatOnSaveEnabled(m_editingPage->formatOnSave());
         cfg.setSemanticHighlightingEnabled(m_editingPage->semanticHighlighting());

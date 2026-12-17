@@ -284,6 +284,7 @@ core_src_files = [
   'src/core/utils/SourcePathMapper.cpp',
   'src/core/utils/WorkspaceGitBranchProbe.cpp',
   'src/core/utils/WorkspaceReplaceEngine.cpp',
+  'src/core/lsp/ClangdConfigGenerator.cpp',
   'src/core/lsp/ClangdLspClient.cpp',
   'src/core/lsp/ClangdLspRequests.cpp',
   'src/core/lsp/ClangdLspCodeActions.cpp',

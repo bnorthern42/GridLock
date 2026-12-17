@@ -8,6 +8,7 @@
  */
 
 #include "ClangdLspClient.hpp"
+#include "ClangdConfigGenerator.hpp"
 #include "ClangdLspScopeAnalyzer.hpp"
 #include "ClangdLspTextHelpers.hpp"
 #include "../managers/ConfigManager.hpp"
@@ -355,6 +356,26 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
                  << QStringLiteral("--background-index");
         } else {
             args << QStringLiteral("--background-index=false");
+        }
+        // Apply calm clangd YAML defaults via managed XDG_CONFIG_HOME unless user already has a clangd/config.yaml.
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        const QString userXdg = env.value(QStringLiteral("XDG_CONFIG_HOME"),
+                                          QDir::home().filePath(QStringLiteral(".config")));
+        const QString userClangdCfg = QDir(userXdg).filePath(QStringLiteral("clangd/config.yaml"));
+        if (!QFileInfo::exists(userClangdCfg)) {
+            const QString managedXdg =
+                QFileInfo(ConfigManager::debuggerSettingsPath()).absolutePath() + QStringLiteral("/clangd_xdg");
+            const QString managedCfg = QDir(managedXdg).filePath(QStringLiteral("clangd/config.yaml"));
+            ClangdCalmConfigOptions calmOpts;
+            auto& cfg = ConfigManager::instance();
+            calmOpts.inlayBlockEnd = cfg.inlayHintBlockEnd();
+            calmOpts.inlayDefaultArguments = cfg.inlayHintDefaultArguments();
+            calmOpts.inlayTypeNameLimit = cfg.inlayHintTypeNameLimit();
+            calmOpts.clangdMajorVersion = detectClangdMajorVersion(clangdBin);
+            if (writeManagedClangdConfig(managedCfg, calmOpts)) {
+                env.insert(QStringLiteral("XDG_CONFIG_HOME"), managedXdg);
+                m_process->setProcessEnvironment(env);
+            }
         }
         m_process->start(clangdBin, args);
         glLogInfo("lsp", QStringLiteral("Started clangd server"),

@@ -48,6 +48,12 @@ public:
     bool inlayHints() const;
     /// @brief Returns true if LSP inlay hints are hidden during ZEN Editing Mode.
     bool hideInlayHintsInZenMode() const;
+    /// @brief Returns true if clangd BlockEnd inlay hints are enabled.
+    bool inlayHintBlockEnd() const;
+    /// @brief Returns true if clangd DefaultArguments inlay hints are enabled.
+    bool inlayHintDefaultArguments() const;
+    /// @brief Returns the clangd InlayHints.TypeNameLimit character cap.
+    int inlayHintTypeNameLimit() const;
     /// @brief Returns true if LSP semantic highlighting & inactive `#ifdef` dimming are enabled.
     bool semanticHighlighting() const;
     /// @brief Returns true if Sticky Scroll scope headers are enabled.
@@ -76,6 +82,9 @@ private:
     QCheckBox* m_inlineVarValuesCheck = nullptr;
     QCheckBox* m_inlayHintsCheck = nullptr;
     QCheckBox* m_hideInlayInZenCheck = nullptr;
+    QCheckBox* m_inlayBlockEndCheck = nullptr;
+    QCheckBox* m_inlayDefaultArgsCheck = nullptr;
+    QSpinBox* m_inlayTypeNameLimitBox = nullptr;
     QCheckBox* m_semanticHighlightingCheck = nullptr;
     QCheckBox* m_stickyScrollCheck = nullptr;
     QCheckBox* m_vimModeCheck = nullptr;

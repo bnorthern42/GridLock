@@ -15,6 +15,7 @@
 #include <QtTest>
 
 #include "core/editor/BufferEngine.hpp"
+#include "core/lsp/ClangdConfigGenerator.hpp"
 #include "core/lsp/ClangdLspClient.hpp"
 #include "core/lsp/FortlsLspClient.hpp"
 #include "core/lsp/LspInlayHintTypes.hpp"
@@ -35,6 +36,8 @@ class TestLspInlayHints : public QObject {
   void testStaleGenerationCancellationAndRefreshNotification();
   void testMultiPillScreenToBufferHitTestingAndNonDestructiveBuffer();
   void testPreferencesToggleZenAndDebuggerLensSuppression();
+  void testCalmClangdYamlAndVersionGating();
+  void testCommentStringFilterAndTriggerSuppression();
 };
 
 void TestLspInlayHints::testInlayHintCapabilitiesAndParsing() {
@@ -329,6 +332,62 @@ void TestLspInlayHints::testPreferencesToggleZenAndDebuggerLensSuppression() {
   QCOMPARE(view.editorViewport()->effective_inlay_hints_for_line(1).size(), size_t{1});
 
   ConfigManager::setConfigDirectoryOverride(QString());
+}
+
+void TestLspInlayHints::testCalmClangdYamlAndVersionGating() {
+  const QString yaml = generateCalmClangdYaml();
+  QVERIFY(yaml.contains(QStringLiteral("TypeNameLimit: 24")));
+  QVERIFY(yaml.contains(QStringLiteral("BlockEnd: No")));
+  QVERIFY(yaml.contains(QStringLiteral("DefaultArguments: No")));
+  QVERIFY(yaml.contains(QStringLiteral("MissingIncludes: None")));
+  QVERIFY(yaml.contains(QStringLiteral("FastCheckFilter: Strict")));
+
+  ClangdCalmConfigOptions old15;
+  old15.clangdMajorVersion = 15;
+  const QString yaml15 = generateCalmClangdYaml(old15);
+  QVERIFY(yaml15.contains(QStringLiteral("FastCheckFilter: Strict")));
+  QVERIFY(!yaml15.contains(QStringLiteral("BlockEnd:")));
+  QVERIFY(!yaml15.contains(QStringLiteral("TypeNameLimit:")));
+  QVERIFY(!yaml15.contains(QStringLiteral("MissingIncludes:")));
+
+  ClangdCalmConfigOptions custom;
+  custom.inlayBlockEnd = true;
+  custom.inlayDefaultArguments = true;
+  custom.inlayTypeNameLimit = 32;
+  const QString yamlCustom = generateCalmClangdYaml(custom);
+  QVERIFY(yamlCustom.contains(QStringLiteral("TypeNameLimit: 32")));
+  QVERIFY(yamlCustom.contains(QStringLiteral("BlockEnd: Yes")));
+  QVERIFY(yamlCustom.contains(QStringLiteral("DefaultArguments: Yes")));
+}
+
+void TestLspInlayHints::testCommentStringFilterAndTriggerSuppression() {
+  const QString code = QStringLiteral(
+      "int x = 1; // line comment\n"
+      "/* block comment */\n"
+      "const char* s = \"escaped \\\" quote\";\n"
+      "char c = '\\'';\n"
+      "int y = x;\n");
+
+  const int lineCommentPos = code.indexOf(QStringLiteral("line comment")) + 2;
+  const int blockCommentPos = code.indexOf(QStringLiteral("block comment")) + 2;
+  const int insideStrPos = code.indexOf(QStringLiteral("quote")) + 1;
+  const int insideCharPos = code.indexOf(QStringLiteral("'\\''")) + 2;
+  const int normalCodePos = code.indexOf(QStringLiteral("int y = x")) + 8;
+
+  QVERIFY(isInsideCommentOrString(code, lineCommentPos));
+  QVERIFY(isInsideCommentOrString(code, blockCommentPos));
+  QVERIFY(isInsideCommentOrString(code, insideStrPos));
+  QVERIFY(isInsideCommentOrString(code, insideCharPos));
+  QVERIFY(!isInsideCommentOrString(code, normalCodePos));
+
+  gridlock::ui::SourceCodeView view;
+  view.setSourceCode(QStringLiteral("int main() {\n  // for\n}\n"));
+  // Auto-trigger inside comment must not open popup.
+  view.triggerCompletionPopupAtCursor(QStringLiteral("  // for"), 2, false);
+  QVERIFY(!view.findChild<QWidget*>(QString(), Qt::FindDirectChildrenOnly) ||
+          !view.hasFocus());
+  // Manual trigger (Ctrl+Space) is allowed anywhere and does not crash.
+  view.triggerCompletionPopupAtCursor(QStringLiteral("  // for"), 2, true);
 }
 
 QTEST_MAIN(TestLspInlayHints)

@@ -109,6 +109,23 @@ EditingSettingsPage::EditingSettingsPage(QWidget* parent)
         tr("Suppress virtual LSP inlay-hint pills while distraction-free ZEN Editing Mode is active."));
     form->addRow(QString(), m_hideInlayInZenCheck);
 
+    m_inlayBlockEndCheck = new QCheckBox(
+        tr("Show clangd Block-End Inlay Hints (InlayHints.BlockEnd)"), this);
+    m_inlayBlockEndCheck->setObjectName(QStringLiteral("inlayBlockEndCheck"));
+    form->addRow(QString(), m_inlayBlockEndCheck);
+
+    m_inlayDefaultArgsCheck = new QCheckBox(
+        tr("Show clangd Default Argument Inlay Hints (InlayHints.DefaultArguments)"), this);
+    m_inlayDefaultArgsCheck->setObjectName(QStringLiteral("inlayDefaultArgsCheck"));
+    form->addRow(QString(), m_inlayDefaultArgsCheck);
+
+    m_inlayTypeNameLimitBox = new QSpinBox(this);
+    m_inlayTypeNameLimitBox->setObjectName(QStringLiteral("inlayTypeNameLimitBox"));
+    m_inlayTypeNameLimitBox->setRange(0, 128);
+    m_inlayTypeNameLimitBox->setValue(24);
+    m_inlayTypeNameLimitBox->setSuffix(tr(" chars"));
+    form->addRow(tr("Inlay Hint Type Name Limit:"), m_inlayTypeNameLimitBox);
+
     m_semanticHighlightingCheck = new QCheckBox(
         tr("Enable LSP Semantic Highlighting & Inactive #ifdef Dimming"), this);
     m_semanticHighlightingCheck->setObjectName(QStringLiteral("semanticHighlightingCheck"));
@@ -188,6 +205,15 @@ bool EditingSettingsPage::semanticHighlighting() const {
 bool EditingSettingsPage::hideInlayHintsInZenMode() const {
     return !m_hideInlayInZenCheck || m_hideInlayInZenCheck->isChecked();
 }
+bool EditingSettingsPage::inlayHintBlockEnd() const {
+    return m_inlayBlockEndCheck && m_inlayBlockEndCheck->isChecked();
+}
+bool EditingSettingsPage::inlayHintDefaultArguments() const {
+    return m_inlayDefaultArgsCheck && m_inlayDefaultArgsCheck->isChecked();
+}
+int EditingSettingsPage::inlayHintTypeNameLimit() const {
+    return m_inlayTypeNameLimitBox ? m_inlayTypeNameLimitBox->value() : 24;
+}
 bool EditingSettingsPage::stickyScroll() const { return m_stickyScrollCheck->isChecked(); }
 bool EditingSettingsPage::vimMode() const { return m_vimModeCheck && m_vimModeCheck->isChecked(); }
 bool EditingSettingsPage::formatOnSave() const {
@@ -221,6 +247,9 @@ void EditingSettingsPage::loadFromSettings() {
     m_inlineVarValuesCheck->setChecked(cfg.inlineVariableValuesEnabled());
     if (m_inlayHintsCheck) m_inlayHintsCheck->setChecked(cfg.inlayHintsEnabled());
     if (m_hideInlayInZenCheck) m_hideInlayInZenCheck->setChecked(cfg.hideInlayHintsInZenMode());
+    if (m_inlayBlockEndCheck) m_inlayBlockEndCheck->setChecked(cfg.inlayHintBlockEnd());
+    if (m_inlayDefaultArgsCheck) m_inlayDefaultArgsCheck->setChecked(cfg.inlayHintDefaultArguments());
+    if (m_inlayTypeNameLimitBox) m_inlayTypeNameLimitBox->setValue(cfg.inlayHintTypeNameLimit());
     if (m_semanticHighlightingCheck) m_semanticHighlightingCheck->setChecked(cfg.semanticHighlightingEnabled());
     m_stickyScrollCheck->setChecked(s.value(QStringLiteral("editor.sticky_scroll"), true).toBool());
     if (m_vimModeCheck) m_vimModeCheck->setChecked(cfg.vimModeEnabled());

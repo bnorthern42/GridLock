@@ -470,6 +470,15 @@ class ConfigManager {
   bool hideInlayHintsInZenMode() const;
   /** @brief Sets and persists `editor.hide_inlay_hints_in_zen_mode`. */
   void setHideInlayHintsInZenMode(bool enabled);
+  /** @brief Returns whether clangd `InlayHints.BlockEnd` is enabled (default: false). */
+  bool inlayHintBlockEnd() const;
+  void setInlayHintBlockEnd(bool enabled);
+  /** @brief Returns whether clangd `InlayHints.DefaultArguments` is enabled (default: false). */
+  bool inlayHintDefaultArguments() const;
+  void setInlayHintDefaultArguments(bool enabled);
+  /** @brief Returns clangd `InlayHints.TypeNameLimit` (default: 24). */
+  int inlayHintTypeNameLimit() const;
+  void setInlayHintTypeNameLimit(int limit);
   /** @brief Registers a `QPointer`-guarded listener invoked whenever `inlayHintsEnabled()` changes. */
   void registerInlayHintsListener(QObject* context, std::function<void(bool)> callback);
 

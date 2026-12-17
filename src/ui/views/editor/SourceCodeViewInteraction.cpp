@@ -658,7 +658,7 @@ bool SourceCodeView::interceptKeyBeforeController(QKeyEvent* event) {
     }
     if ((event->modifiers() & Qt::ControlModifier) && event->key() == Qt::Key_Space) {
         const int ln1 = currentLineNumber();
-        triggerCompletionPopupAtCursor(lineText(ln1).left(cursorColumnZeroBased()), ln1);
+        triggerCompletionPopupAtCursor(lineText(ln1).left(cursorColumnZeroBased()), ln1, true);
         event->accept(); return true;
     }
     const bool inVimNonInsert = m_editorController && m_editorController->is_vim_mode_enabled() &&

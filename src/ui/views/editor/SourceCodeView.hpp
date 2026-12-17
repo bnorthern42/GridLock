@@ -433,7 +433,8 @@ public:
     /// @brief Returns fallback completion candidates for `lineOneBased` and `linePrefix`.
     QStringList editorCompletionsAtLine(int lineOneBased, const QString& linePrefix) const;
     /// @brief Opens the LSP/fallback completion popup anchored at the cursor.
-    void triggerCompletionPopupAtCursor(const QString& linePrefix, int lineOneBased);
+    void triggerCompletionPopupAtCursor(const QString& linePrefix, int lineOneBased,
+                                        bool manualTrigger = false);
     /// @brief Saves buffer contents to `filePath` (or `m_currentFilePath` if empty).
     bool saveToFile(const QString& filePath = QString());
     /// @brief Returns the enclosing function/class scope breadcrumb for the primary cursor.

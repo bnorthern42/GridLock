@@ -7,6 +7,7 @@
 #include "LspCodeActionPopup.hpp"
 #include "SourceCodeEditingHelpers.hpp"
 #include "../../../core/editor/SnippetRegistry.hpp"
+#include "../../../core/lsp/ClangdConfigGenerator.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
 #include "../../../core/lsp/FortlsLspClient.hpp"
 #include "../../../core/lsp/WorkspaceEditApplier.hpp"
@@ -84,12 +85,33 @@ void SourceCodeView::ensureCompletionPopup() {
             &SourceCodeView::acceptCompletionItem);
 }
 
-void SourceCodeView::triggerCompletionPopupAtCursor(const QString& linePrefix, int lineOneBased) {
+void SourceCodeView::triggerCompletionPopupAtCursor(const QString& linePrefix,
+                                                    int lineOneBased,
+                                                    bool manualTrigger) {
     if (m_largeFileMode) return;
+    const QString fullText = toPlainText();
+    if (!manualTrigger) {
+        int lineOffset = 0;
+        int curLine = 1;
+        while (curLine < lineOneBased && lineOffset < fullText.size()) {
+            const int nl = fullText.indexOf(QLatin1Char('\n'), lineOffset);
+            if (nl < 0) {
+                lineOffset = static_cast<int>(fullText.size());
+                break;
+            }
+            lineOffset = nl + 1;
+            ++curLine;
+        }
+        const int cursorOffset = lineOffset + static_cast<int>(linePrefix.size());
+        if (core::isInsideCommentOrString(fullText, cursorOffset)) {
+            if (m_completionPopup && m_completionPopup->isVisible()) m_completionPopup->hide();
+            return;
+        }
+    }
     QVector<core::ClangdLspClient::LspCompletionItem> items =
         (blockCount() <= 500)
             ? core::ClangdLspClient::completeDetailedAtLine(
-                  m_currentFilePath, toPlainText(), lineOneBased, linePrefix,
+                  m_currentFilePath, fullText, lineOneBased, linePrefix,
                   std::chrono::milliseconds::zero())
             : QVector<core::ClangdLspClient::LspCompletionItem>{};
     // Merge matching built-in & user live templates (skip after `.`, `->`, or `::` member access).
