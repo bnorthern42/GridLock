@@ -204,11 +204,16 @@ void TerminalDockWidget::reloadStyle() {
         m_colorScheme = effectiveOverride;
 #if defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6
         if (m_termWidget) {
-            m_termWidget->setColorScheme(effectiveOverride);
-            m_termWidget->update();
+            const QStringList avail = QTermWidget::availableColorSchemes();
+            if (avail.contains(effectiveOverride) || QFileInfo::exists(effectiveOverride)) {
+                m_termWidget->setColorScheme(effectiveOverride);
+                m_termWidget->update();
+                return;
+            }
         }
-#endif
+#else
         return;
+#endif
     }
 
 #if defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6
@@ -224,10 +229,13 @@ void TerminalDockWidget::reloadStyle() {
             "padding: 0px; margin: 0px; border: none; font-family: monospace; }")
                                         .arg(pal.canvasHex, pal.textHex, pal.selectionBgHex,
                                              pal.selectionTextHex));
-        if (QTermWidget::availableColorSchemes().contains(dynScheme)) {
+        const QStringList availSchemes = QTermWidget::availableColorSchemes();
+        if (availSchemes.contains(dynScheme)) {
             m_termWidget->setColorScheme(dynScheme);
-        } else {
+        } else if (QFileInfo::exists(schemeFilePath)) {
             m_termWidget->setColorScheme(schemeFilePath);
+        } else if (!availSchemes.isEmpty()) {
+            m_termWidget->setColorScheme(availSchemes.first());
         }
         for (QWidget* child : m_termWidget->findChildren<QWidget*>()) {
             if (!child || child->isWindow() || qobject_cast<QMenu*>(child)) continue;

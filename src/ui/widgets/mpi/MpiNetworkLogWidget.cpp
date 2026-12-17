@@ -171,7 +171,13 @@ void MpiNetworkLogWidget::appendLog(const QString& message) {
         static const QRegularExpression tsRx(QStringLiteral("^\\[([^\\]]+)\\]\\s*(.*)$"));
         const QRegularExpressionMatch tsMatch = tsRx.match(routePart);
         if (tsMatch.hasMatch()) {
-            timestamp = tsMatch.captured(1).trimmed();
+            const QString parsedTs = tsMatch.captured(1).trimmed();
+            if (!parsedTs.isEmpty() &&
+                parsedTs != QLatin1String("00:00:00") &&
+                parsedTs != QLatin1String("00:00:00.000") &&
+                parsedTs != QLatin1String("00:00.000")) {
+                timestamp = parsedTs;
+            }
             routePart = tsMatch.captured(2).trimmed();
         }
         QString srcRank = QStringLiteral("Rank 0");

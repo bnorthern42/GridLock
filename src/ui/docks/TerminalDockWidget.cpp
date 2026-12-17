@@ -183,7 +183,13 @@ TerminalDockWidget::TerminalDockWidget(const QString& title, QWidget* parent) : 
 
 #if defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6
     m_termWidget = new QTermWidget(0, this);
+    m_termWidget->setMinimumSize(160, 80);
     m_termWidget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    m_termWidget->setFocusPolicy(Qt::StrongFocus);
+    m_termWidget->setScrollBarPosition(QTermWidget::ScrollBarRight);
+    m_termWidget->setTerminalFont(m_activeFont);
+    m_termWidget->setHistorySize(m_scrollbackLines);
+    setFocusProxy(m_termWidget);
     m_termWidget->setStyleSheet(QStringLiteral(
         "QTermWidget, QTermWidget QWidget { padding: 0px; margin: 0px; border: none; font-family: monospace; }"));
     setEnvironment({QStringLiteral("TERM=xterm-256color"), QStringLiteral("COLORTERM=truecolor")});

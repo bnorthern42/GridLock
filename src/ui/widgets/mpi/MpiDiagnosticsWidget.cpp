@@ -15,6 +15,7 @@
 #include <QAbstractItemView>
 #include <QButtonGroup>
 #include <QColor>
+#include <QDateTime>
 #include <QFileInfo>
 #include <QFontMetrics>
 #include <QFrame>
@@ -32,6 +33,7 @@ namespace gridlock::ui {
 MpiDiagnosticsWidget::MpiDiagnosticsWidget(QWidget* parent)
     : QWidget(parent)
 {
+    m_sessionTimer.start();
     QVBoxLayout* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
@@ -511,7 +513,7 @@ void MpiDiagnosticsWidget::beginLiveSession(int rankCount) {
     if (m_networkLogWidget) {
         m_networkLogWidget->clear();
         m_networkLogWidget->insertStructuredRow(
-            QStringLiteral("00:00.000"), QStringLiteral("ALL"), QStringLiteral("ALL"),
+            formatSessionTimestamp(), QStringLiteral("ALL"), QStringLiteral("ALL"),
             QStringLiteral("MPI_Launch"), QStringLiteral("MPI_COMM_WORLD"),
             QStringLiteral("%1 ranks").arg((std::max)(1, rankCount)));
     }
@@ -830,19 +832,11 @@ void MpiDiagnosticsWidget::onItemDoubleClicked(QListWidgetItem* item) {
 }
 
 /**
- * @brief Formats elapsed session time as MM:SS.mmm for live network log rows.
- * @return Zero-padded elapsed timestamp string.
+ * @brief Formats the current UTC timestamp as HH:mm:ss.zzz for live network log rows.
+ * @return Zero-padded UTC timestamp string.
  */
 QString MpiDiagnosticsWidget::formatSessionTimestamp() const {
-    const qint64 elapsedMs = m_sessionTimer.isValid() ? m_sessionTimer.elapsed() : 0;
-    const qint64 totalSec = elapsedMs / 1000;
-    const qint64 mins = (totalSec / 60) % 100;
-    const qint64 secs = totalSec % 60;
-    const qint64 ms = elapsedMs % 1000;
-    return QStringLiteral("%1:%2.%3")
-        .arg(mins, 2, 10, QChar('0'))
-        .arg(secs, 2, 10, QChar('0'))
-        .arg(ms, 3, 10, QChar('0'));
+    return QDateTime::currentDateTimeUtc().toString(QStringLiteral("HH:mm:ss.zzz"));
 }
 
 }  // namespace gridlock::ui

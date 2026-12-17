@@ -1039,6 +1039,11 @@ gridlock_perf_hud_tests = executable('gridlock_perf_hud_tests', ['tests/ui/test_
   dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
 test('perf_hud_tests', gridlock_perf_hud_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
+gridlock_mpi_diag_ts_tests = executable('gridlock_mpi_diag_ts_tests', ['tests/ui/test_mpi_diagnostics_timestamps.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_mpi_diagnostics_timestamps.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
+test('mpi_diagnostics_timestamp_tests', gridlock_mpi_diag_ts_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
 gridlock_batch_mode_tests = executable('gridlock_batch_mode_tests',
   ['tests/core/test_batch_mode.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_batch_mode.cpp', dependencies : qt6_dep),
