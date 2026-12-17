@@ -72,6 +72,7 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
     m_editorController = new editor::EditorController(m_editorViewport, this);
     m_lineNumberArea = new LineNumberArea(this);
     m_lineNumberArea->attach_to(m_editorViewport, &m_engine);
+    m_lineNumberArea->setUserGutterWidth(core::ConfigManager::instance().userGutterWidthPx());
     m_treeSitter = new services::editor::TreeSitterService(this);
     m_treeSitter->attach(&m_engine, m_editorViewport);
 

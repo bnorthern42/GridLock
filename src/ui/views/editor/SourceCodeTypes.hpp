@@ -152,17 +152,37 @@ public:
     explicit LineNumberArea(SourceCodeView* editor);
     QSize sizeHint() const override;
 
+    int userGutterWidth() const noexcept { return m_userGutterWidth; }
+    void setUserGutterWidth(int px) noexcept { m_userGutterWidth = (px > 0) ? px : 0; }
+    bool isResizingGutter() const noexcept { return m_resizingGutter; }
+    void setResizingGutter(bool on) noexcept { m_resizingGutter = on; }
+    bool isResizeHandleHovered() const noexcept { return m_resizeHandleHovered; }
+    void setResizeHandleHovered(bool on) noexcept { m_resizeHandleHovered = on; }
+    int resizeStartGlobalX() const noexcept { return m_resizeStartGlobalX; }
+    int resizeStartWidth() const noexcept { return m_resizeStartWidth; }
+    void beginResizeDrag(int globalX, int startWidth) noexcept {
+        m_resizingGutter = true;
+        m_resizeStartGlobalX = globalX;
+        m_resizeStartWidth = startWidth;
+    }
+
 protected:
     bool event(QEvent* event) override;
     void paintEvent(QPaintEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
+    void mouseDoubleClickEvent(QMouseEvent* event) override;
     void leaveEvent(QEvent* event) override;
     void contextMenuEvent(QContextMenuEvent* event) override;
 
 private:
     SourceCodeView* sourceCodeView = nullptr;
+    int m_userGutterWidth = 0;
+    int m_resizeStartGlobalX = 0;
+    int m_resizeStartWidth = 0;
+    bool m_resizingGutter = false;
+    bool m_resizeHandleHovered = false;
 };
 
 }  // namespace gridlock::ui

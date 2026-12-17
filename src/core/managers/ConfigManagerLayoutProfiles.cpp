@@ -247,4 +247,28 @@ void ConfigManager::resetBuiltInLayoutProfiles() {
   saveGlobalConfig();
 }
 
+int ConfigManager::userGutterWidthPx() const {
+  if (!m_tomlState) return 0;
+  if (m_globalConfigPath.isEmpty()) const_cast<ConfigManager*>(this)->loadConfig();
+  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (const auto* v = ed->get("user_gutter_width_px"); v && v->is_integer()) {
+      const int raw = static_cast<int>(v->as_integer()->get());
+      if (raw <= 0) return 0;
+      return std::clamp(raw, 60, 420);
+    }
+  }
+  return 0;
+}
+
+void ConfigManager::setUserGutterWidthPx(int widthPx) {
+  if (!m_tomlState) return;
+  if (m_globalConfigPath.isEmpty()) loadConfig();
+  const int clamped = (widthPx <= 0) ? 0 : std::clamp(widthPx, 60, 420);
+  toml::table edTbl;
+  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
+  edTbl.insert_or_assign("user_gutter_width_px", int64_t{clamped});
+  m_tomlState->config.insert_or_assign("editor", edTbl);
+  saveGlobalConfig();
+}
+
 }  // namespace gridlock::core

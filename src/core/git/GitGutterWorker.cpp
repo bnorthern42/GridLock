@@ -70,7 +70,7 @@ GutterLaneGeometry GitGutterWorker::computeGutterLaneGeometry(
 
   // 4. Line Number Lane
   g.lineNumLeft = x + 2;
-  g.lineNumWidth = (std::max)(24, (std::max)(6, digitAdvance) * (std::max)(3, digits) + 4);
+  g.lineNumWidth = (std::max)(20, (std::max)(6, digitAdvance) * (std::max)(2, digits) + 4);
   x = g.lineNumLeft + g.lineNumWidth + 2;
 
   // 5. Fold Chevron Lane

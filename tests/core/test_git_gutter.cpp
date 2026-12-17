@@ -13,6 +13,7 @@
 #include <QGuiApplication>
 #include <QMenu>
 #include <QProcess>
+#include <QMouseEvent>
 #include <QTemporaryDir>
 
 #include <memory>
@@ -309,6 +310,127 @@ class TestGitGutter : public QObject {
     QVERIFY(!paneC.isGitBlameGutterVisible());
     QCOMPARE(paneA.gutterLaneGeometry().blameWidth, 0);
     QCOMPARE(paneB.gutterLaneGeometry().blameWidth, 0);
+  }
+
+  void resizableDynamicGutterDragFloorResetAndPersistence() {
+    QTemporaryDir cfgDir;
+    QVERIFY(cfgDir.isValid());
+    const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    cfg.loadConfig();
+    cfg.setShowGitBlameGutter(false);
+    cfg.setUserGutterWidthPx(0);
+
+    gridlock::ui::SourceCodeView view;
+    view.resize(900, 500);
+    view.show();
+
+    // 1. Dynamic width grows cleanly when line count crosses 99 -> 100 -> 1000+.
+    QString lines50;
+    for (int i = 0; i < 50; ++i) lines50 += QStringLiteral("int x%1 = %1;\n").arg(i);
+    view.setPlainText(lines50);
+    const int w50 = view.computeDynamicGutterWidth();
+
+    QString lines150 = lines50;
+    for (int i = 50; i < 150; ++i) lines150 += QStringLiteral("int x%1 = %1;\n").arg(i);
+    view.setPlainText(lines150);
+    const int w150 = view.computeDynamicGutterWidth();
+    QVERIFY2(w150 > w50, qPrintable(QStringLiteral("Expected w150 (%1) > w50 (%2)").arg(w150).arg(w50)));
+
+    QString lines1500 = lines150;
+    for (int i = 150; i < 1500; ++i) lines1500 += QStringLiteral("int x%1 = %1;\n").arg(i);
+    view.setPlainText(lines1500);
+    const int w1500 = view.computeDynamicGutterWidth();
+    QVERIFY2(w1500 > w150, qPrintable(QStringLiteral("Expected w1500 (%1) > w150 (%2)").arg(w1500).arg(w150)));
+    QCOMPARE(view.lineNumberAreaWidth(), w1500);
+
+    // 2. Dragging the right edge widens the gutter, shows SizeHorCursor, respects floor/cap,
+    //    and does NOT toggle a breakpoint on the line under the drag.
+    auto* gutter = view.findChild<gridlock::ui::LineNumberArea*>();
+    QVERIFY(gutter != nullptr);
+    QVERIFY(view.breakpoints().isEmpty());
+
+    const int startW = view.lineNumberAreaWidth();
+    const QPoint edgeLocal(startW - 2, 20);
+    const QPoint edgeGlobal = gutter->mapToGlobal(edgeLocal);
+
+    QMouseEvent hoverEv(QEvent::MouseMove, QPointF(edgeLocal), QPointF(edgeGlobal),
+                        Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    view.lineNumberAreaMouseMoveEvent(&hoverEv);
+    QCOMPARE(gutter->cursor().shape(), Qt::SizeHorCursor);
+
+    QMouseEvent pressEv(QEvent::MouseButtonPress, QPointF(edgeLocal), QPointF(edgeGlobal),
+                        Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    view.lineNumberAreaMousePressEvent(&pressEv);
+    QVERIFY(gutter->isResizingGutter());
+
+    // Drag right by +80 px -> widens cleanly.
+    const QPoint dragRightGlobal = edgeGlobal + QPoint(80, 0);
+    QMouseEvent dragRightEv(QEvent::MouseMove, QPointF(edgeLocal + QPoint(80, 0)),
+                            QPointF(dragRightGlobal), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    view.lineNumberAreaMouseMoveEvent(&dragRightEv);
+    QCOMPARE(view.lineNumberAreaWidth(), startW + 80);
+
+    // Drag far left -> clamped at dynamic minimum floor.
+    const QPoint dragLeftGlobal = edgeGlobal - QPoint(300, 0);
+    QMouseEvent dragLeftEv(QEvent::MouseMove, QPointF(QPoint(0, 20)), QPointF(dragLeftGlobal),
+                           Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    view.lineNumberAreaMouseMoveEvent(&dragLeftEv);
+    QCOMPARE(view.lineNumberAreaWidth(), view.computeDynamicGutterWidth());
+
+    // Drag far right -> clamped at min(editorWidth * 0.45, 420) = 405 for 900px editor.
+    const QPoint dragHugeGlobal = edgeGlobal + QPoint(600, 0);
+    QMouseEvent dragHugeEv(QEvent::MouseMove, QPointF(edgeLocal + QPoint(600, 0)),
+                           QPointF(dragHugeGlobal), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    view.lineNumberAreaMouseMoveEvent(&dragHugeEv);
+    QCOMPARE(view.lineNumberAreaWidth(), 405);
+
+    // Settle at +60 px and release -> persists to ConfigManager TOML without toggling a breakpoint.
+    const QPoint finalGlobal = edgeGlobal + QPoint(60, 0);
+    QMouseEvent dragSettleEv(QEvent::MouseMove, QPointF(edgeLocal + QPoint(60, 0)),
+                             QPointF(finalGlobal), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    view.lineNumberAreaMouseMoveEvent(&dragSettleEv);
+    QMouseEvent releaseEv(QEvent::MouseButtonRelease, QPointF(edgeLocal + QPoint(60, 0)),
+                          QPointF(finalGlobal), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    view.lineNumberAreaMouseReleaseEvent(&releaseEv);
+    QVERIFY(!gutter->isResizingGutter());
+    QVERIFY(view.breakpoints().isEmpty());
+    QCOMPARE(view.lineNumberAreaWidth(), startW + 60);
+
+    // 3. Dynamic expansion still works above user width when Git Blame is enabled.
+    const int beforeBlameW = view.lineNumberAreaWidth();
+    view.setGitBlameGutterEnabled(true);
+    QVERIFY(view.computeDynamicGutterWidth() > beforeBlameW);
+    QCOMPARE(view.lineNumberAreaWidth(), view.computeDynamicGutterWidth());
+    view.setGitBlameGutterEnabled(false);
+    QCOMPARE(view.lineNumberAreaWidth(), startW + 60);
+
+    // 4. ConfigManager TOML round-trip persistence.
+    cfg.loadConfig();
+    QCOMPARE(cfg.userGutterWidthPx(), startW + 60);
+
+    gridlock::ui::SourceCodeView restoredView;
+    restoredView.resize(900, 500);
+    restoredView.setPlainText(lines1500);
+    QCOMPARE(restoredView.userGutterWidth(), startW + 60);
+    QCOMPARE(restoredView.lineNumberAreaWidth(), startW + 60);
+
+    // 5. Double-click on the resize edge resets to dynamic auto-fit width.
+    const int curW = view.lineNumberAreaWidth();
+    const QPoint dblLocal(curW - 2, 20);
+    QMouseEvent dblEv(QEvent::MouseButtonDblClick, QPointF(dblLocal),
+                      QPointF(gutter->mapToGlobal(dblLocal)), Qt::LeftButton, Qt::LeftButton,
+                      Qt::NoModifier);
+    view.lineNumberAreaMouseDoubleClickEvent(&dblEv);
+    QCOMPARE(view.userGutterWidth(), 0);
+    QCOMPARE(view.lineNumberAreaWidth(), view.computeDynamicGutterWidth());
+    cfg.loadConfig();
+    QCOMPARE(cfg.userGutterWidthPx(), 0);
+
+    if (prevCfg.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg);
   }
 };
 

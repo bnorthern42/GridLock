@@ -297,6 +297,13 @@ void SourceCodeView::contextMenuEvent(QContextMenuEvent* event) {
 void SourceCodeView::lineNumberAreaMousePressEvent(QMouseEvent* event) {
     if (!event || (event->button() != Qt::LeftButton && event->button() != Qt::RightButton)) return;
     event->accept();
+    if (event->button() == Qt::LeftButton && m_lineNumberArea && isInGutterResizeHandle(event->pos().x())) {
+        m_lineNumberArea->beginResizeDrag(event->globalPosition().toPoint().x(), lineNumberAreaWidth());
+        m_lineNumberArea->setResizeHandleHovered(true);
+        m_lineNumberArea->setCursor(Qt::SizeHorCursor);
+        m_lineNumberArea->update();
+        return;
+    }
     int top = 0, bottom = 0;
     const int lineNum = gutterLineAtY(event->pos().y(), &top, &bottom);
     if (lineNum <= 0) return;
@@ -388,6 +395,25 @@ void SourceCodeView::lineNumberAreaMousePressEvent(QMouseEvent* event) {
 
 void SourceCodeView::lineNumberAreaMouseMoveEvent(QMouseEvent* event) {
     if (!event) return;
+    if (m_lineNumberArea && m_lineNumberArea->isResizingGutter() && (event->buttons() & Qt::LeftButton)) {
+        const int deltaX = event->globalPosition().toPoint().x() - m_lineNumberArea->resizeStartGlobalX();
+        setUserGutterWidth(m_lineNumberArea->resizeStartWidth() + deltaX, false);
+        if (m_lineNumberArea->cursor().shape() != Qt::SizeHorCursor) m_lineNumberArea->setCursor(Qt::SizeHorCursor);
+        return;
+    }
+    if (m_lineNumberArea && !m_pcDragCandidate && !m_draggingExecutionPc && isInGutterResizeHandle(event->pos().x())) {
+        if (!m_lineNumberArea->isResizeHandleHovered()) {
+            m_lineNumberArea->setResizeHandleHovered(true);
+            m_lineNumberArea->update();
+        }
+        setHoveredGutterLine(-1);
+        if (m_lineNumberArea->cursor().shape() != Qt::SizeHorCursor) m_lineNumberArea->setCursor(Qt::SizeHorCursor);
+        return;
+    }
+    if (m_lineNumberArea && m_lineNumberArea->isResizeHandleHovered()) {
+        m_lineNumberArea->setResizeHandleHovered(false);
+        m_lineNumberArea->update();
+    }
     const int hoveredLine = gutterLineAtY(event->pos().y());
     if (m_pcDragCandidate && (event->buttons() & Qt::LeftButton)) {
         if (!m_draggingExecutionPc && ((event->pos() - m_pcDragPressPos).manhattanLength() >= 4 || (hoveredLine > 0 && hoveredLine != m_executionLine))) {
@@ -410,6 +436,15 @@ void SourceCodeView::lineNumberAreaMouseMoveEvent(QMouseEvent* event) {
 
 void SourceCodeView::lineNumberAreaMouseReleaseEvent(QMouseEvent* event) {
     if (event) event->accept();
+    if (m_lineNumberArea && m_lineNumberArea->isResizingGutter() && event && event->button() == Qt::LeftButton) {
+        m_lineNumberArea->setResizingGutter(false);
+        const bool onEdge = isInGutterResizeHandle(event->pos().x());
+        m_lineNumberArea->setResizeHandleHovered(onEdge);
+        core::ConfigManager::instance().setUserGutterWidthPx(m_lineNumberArea->userGutterWidth());
+        m_lineNumberArea->setCursor(onEdge ? Qt::SizeHorCursor : Qt::ArrowCursor);
+        m_lineNumberArea->update();
+        return;
+    }
     if (!event || event->button() != Qt::LeftButton || (!m_pcDragCandidate && !m_draggingExecutionPc)) return;
     const int releaseLine = gutterLineAtY(event->pos().y());
     const int targetLine = (releaseLine > 0) ? releaseLine : m_dragTargetLine;
@@ -421,10 +456,25 @@ void SourceCodeView::lineNumberAreaMouseReleaseEvent(QMouseEvent* event) {
     else if (!wasDragging && m_executionLine > 0) toggleBreakpoint(m_executionLine);
 }
 
+void SourceCodeView::lineNumberAreaMouseDoubleClickEvent(QMouseEvent* event) {
+    if (!event || event->button() != Qt::LeftButton || !m_lineNumberArea) return;
+    if (isInGutterResizeHandle(event->pos().x())) {
+        event->accept();
+        m_lineNumberArea->setResizingGutter(false);
+        resetUserGutterWidth(true);
+    }
+}
+
 void SourceCodeView::lineNumberAreaLeaveEvent(QEvent*) {
-    if (!m_draggingExecutionPc) {
+    if (!m_draggingExecutionPc && (!m_lineNumberArea || !m_lineNumberArea->isResizingGutter())) {
         setHoveredGutterLine(-1);
-        if (m_lineNumberArea) m_lineNumberArea->setCursor(Qt::ArrowCursor);
+        if (m_lineNumberArea) {
+            if (m_lineNumberArea->isResizeHandleHovered()) {
+                m_lineNumberArea->setResizeHandleHovered(false);
+                m_lineNumberArea->update();
+            }
+            m_lineNumberArea->setCursor(Qt::ArrowCursor);
+        }
     }
 }
 

@@ -6,6 +6,11 @@
 
 #include "SourceCodeView.hpp"
 
+#include <algorithm>
+#include <cmath>
+
+#include "../../../core/managers/ConfigManager.hpp"
+
 #include "GitGutterPopovers.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 
@@ -275,6 +280,45 @@ QMenu* SourceCodeView::populateGitContextSubmenu(QMenu* parentMenu,
   stageFileAct->setEnabled(inRepo);
 
   return gitMenu;
+}
+
+int SourceCodeView::userGutterWidth() const {
+  return m_lineNumberArea ? m_lineNumberArea->userGutterWidth() : 0;
+}
+
+void SourceCodeView::setUserGutterWidth(int widthPx, bool persist) {
+  if (!m_lineNumberArea) return;
+  const int floorW = computeDynamicGutterWidth();
+  const int editorW = (width() > 0) ? width() : 960;
+  const int maxW = (std::max)(floorW, (std::min)(420, static_cast<int>(std::floor(editorW * 0.45))));
+  const int clamped = (widthPx <= 0) ? 0 : std::clamp(widthPx, floorW, maxW);
+  m_lineNumberArea->setUserGutterWidth(clamped);
+  if (persist) core::ConfigManager::instance().setUserGutterWidthPx(clamped);
+  updateLineNumberAreaWidth(0);
+  m_lineNumberArea->updateGeometry();
+  m_lineNumberArea->update();
+  if (viewport()) viewport()->update();
+}
+
+void SourceCodeView::resetUserGutterWidth(bool persist) { setUserGutterWidth(0, persist); }
+
+bool SourceCodeView::isInGutterResizeHandle(int gutterX) const {
+  return gutterX >= (lineNumberAreaWidth() - 6);
+}
+
+int SourceCodeView::lineNumberAreaWidth() const {
+  const int floorW = computeDynamicGutterWidth();
+  const int userW = m_lineNumberArea ? m_lineNumberArea->userGutterWidth() : 0;
+  if (userW <= 0) return floorW;
+  const int editorW = (width() > 0) ? width() : 960;
+  const int maxW = (std::max)(floorW, (std::min)(420, static_cast<int>(std::floor(editorW * 0.45))));
+  return std::clamp((std::max)(floorW, userW), floorW, maxW);
+}
+
+bool SourceCodeView::isInFoldLane(int gutterX) const {
+  if (isInGutterResizeHandle(gutterX)) return false;
+  const auto lanes = gutterLaneGeometry();
+  return gutterX >= lanes.foldLeft && gutterX < lanes.diffLeft;
 }
 
 }  // namespace gridlock::ui

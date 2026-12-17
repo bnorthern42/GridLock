@@ -496,6 +496,10 @@ class ConfigManager {
   int gutterMaxWidthPx() const;
   /** @brief Persists clamped `[editor] gutter_min_width_px` and `gutter_max_width_px` to `config.toml` and `QSettings`. */
   void setGutterWidthBoundsPx(int minWidthPx, int maxWidthPx);
+  /** @brief Returns the user-dragged editor gutter width in pixels (0 = dynamic auto-fit). */
+  int userGutterWidthPx() const;
+  /** @brief Persists `[editor] user_gutter_width_px` to `config.toml` (0 resets to auto-fit). */
+  void setUserGutterWidthPx(int widthPx);
 
   /** @brief Returns the active Memory Map treemap color scheme (`Distinct`, `Viridis`, `Plasma`, `Ocean`, `HighContrast`). */
   QString memoryMapColorScheme() const;

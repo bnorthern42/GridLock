@@ -167,6 +167,7 @@ void LineNumberArea::paintEvent(QPaintEvent* event) { if (sourceCodeView) source
 void LineNumberArea::mousePressEvent(QMouseEvent* event) { if (sourceCodeView) sourceCodeView->lineNumberAreaMousePressEvent(event); }
 void LineNumberArea::mouseReleaseEvent(QMouseEvent* event) { if (sourceCodeView) sourceCodeView->lineNumberAreaMouseReleaseEvent(event); }
 void LineNumberArea::mouseMoveEvent(QMouseEvent* event) { if (sourceCodeView) sourceCodeView->lineNumberAreaMouseMoveEvent(event); }
+void LineNumberArea::mouseDoubleClickEvent(QMouseEvent* event) { if (sourceCodeView) sourceCodeView->lineNumberAreaMouseDoubleClickEvent(event); }
 void LineNumberArea::leaveEvent(QEvent* event) { if (sourceCodeView) sourceCodeView->lineNumberAreaLeaveEvent(event); }
 void LineNumberArea::contextMenuEvent(QContextMenuEvent* event) { if (event) event->accept(); }
 
@@ -187,17 +188,30 @@ int SourceCodeView::gutterLightbulbLaneWidth() const {
     return 0;
 }
 
-core::git::GutterLaneGeometry SourceCodeView::gutterLaneGeometry() const {
-    int digits = 3, maxBlocks = (std::max)(1, blockCount());
-    while (maxBlocks >= 1000) { maxBlocks /= 10; ++digits; }
+int SourceCodeView::computeDynamicGutterWidth() const {
+    int digits = 2, maxBlocks = (std::max)(1, blockCount());
+    while (maxBlocks >= 100) { maxBlocks /= 10; ++digits; }
     const int rankW = m_lineNumberArea ? computeRankBadgeMetrics(font(), m_lineNumberArea->rank_locations()).laneW : 0;
     const int digitAdv = fontMetrics().horizontalAdvance(QLatin1Char('9'));
-    return core::git::GitGutterWorker::computeGutterLaneGeometry(
-        m_gitBlameEnabled, digitAdv, digitAdv, digits, gutterIconLaneWidth(), rankW, gutterFoldLaneWidth());
+    return (std::max)(60, core::git::GitGutterWorker::computeGutterLaneGeometry(
+        m_gitBlameEnabled, digitAdv, digitAdv, digits, gutterIconLaneWidth(), rankW, gutterFoldLaneWidth()).totalWidth);
 }
 
-int SourceCodeView::lineNumberAreaWidth() const {
-    return (std::max)(60, gutterLaneGeometry().totalWidth);
+core::git::GutterLaneGeometry SourceCodeView::gutterLaneGeometry() const {
+    int digits = 2, maxBlocks = (std::max)(1, blockCount());
+    while (maxBlocks >= 100) { maxBlocks /= 10; ++digits; }
+    const int rankW = m_lineNumberArea ? computeRankBadgeMetrics(font(), m_lineNumberArea->rank_locations()).laneW : 0;
+    const int digitAdv = fontMetrics().horizontalAdvance(QLatin1Char('9'));
+    auto g = core::git::GitGutterWorker::computeGutterLaneGeometry(
+        m_gitBlameEnabled, digitAdv, digitAdv, digits, gutterIconLaneWidth(), rankW, gutterFoldLaneWidth());
+    const int targetW = lineNumberAreaWidth();
+    const int extra = targetW - g.totalWidth;
+    if (extra > 0) {
+        if (g.blameWidth > 0) { g.blameWidth += extra; g.iconLeft += extra; g.rankLeft += extra; g.lineNumLeft += extra; }
+        else { g.lineNumWidth += extra; }
+        g.foldLeft += extra; g.diffLeft += extra; g.totalWidth = targetW;
+    }
+    return g;
 }
 
 void SourceCodeView::updateLineNumberAreaWidth(int) { syncSubwidgetGeometry(); }
@@ -631,6 +645,11 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
                          lanes.blameLeft + lanes.blameWidth - 1, event->rect().bottom());
     }
     painter.drawLine(gutterW - 1, event->rect().top(), gutterW - 1, event->rect().bottom());
+    if (m_lineNumberArea->isResizingGutter() || m_lineNumberArea->isResizeHandleHovered()) {
+        QColor handleCol(core::ThemeManager::activePalette().accentHex);
+        handleCol.setAlpha(m_lineNumberArea->isResizingGutter() ? 220 : 140);
+        painter.fillRect(QRect(gutterW - 2, event->rect().top(), 2, event->rect().height()), handleCol);
+    }
 
     const qreal lh = m_editorViewport->layout_cache().line_height();
     const qreal topPad = m_editorViewport->top_padding_px();
@@ -783,7 +802,6 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
     }
 }
 
-bool SourceCodeView::isInFoldLane(int gutterX) const { return gutterX >= (lineNumberAreaWidth() - gutterFoldLaneWidth() - 4); }
 bool SourceCodeView::isInLightbulbLane(int) const {
     return false;
 }
