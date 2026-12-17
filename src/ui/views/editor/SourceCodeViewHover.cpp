@@ -89,6 +89,10 @@ void SourceCodeView::triggerCompletionPopupAtCursor(const QString& linePrefix,
                                                     int lineOneBased,
                                                     bool manualTrigger) {
     if (m_largeFileMode) return;
+    if (window() && window()->isMinimized()) {
+        if (m_completionPopup && m_completionPopup->isVisible()) m_completionPopup->hide();
+        return;
+    }
     const QString fullText = toPlainText();
     if (!manualTrigger) {
         int lineOffset = 0;

@@ -20,6 +20,7 @@
 #include "core/lsp/FortlsLspClient.hpp"
 #include "core/lsp/LspInlayHintTypes.hpp"
 #include "core/managers/ConfigManager.hpp"
+#include "ui/dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "ui/dialogs/preferences/EditingBehaviorPages.hpp"
 #include "ui/editor/EditorViewport.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
@@ -38,6 +39,7 @@ class TestLspInlayHints : public QObject {
   void testPreferencesToggleZenAndDebuggerLensSuppression();
   void testCalmClangdYamlAndVersionGating();
   void testCommentStringFilterAndTriggerSuppression();
+  void testCompletionPopupWindowFlagsAndDismissal();
 };
 
 void TestLspInlayHints::testInlayHintCapabilitiesAndParsing() {
@@ -388,6 +390,50 @@ void TestLspInlayHints::testCommentStringFilterAndTriggerSuppression() {
           !view.hasFocus());
   // Manual trigger (Ctrl+Space) is allowed anywhere and does not crash.
   view.triggerCompletionPopupAtCursor(QStringLiteral("  // for"), 2, true);
+}
+
+void TestLspInlayHints::testCompletionPopupWindowFlagsAndDismissal() {
+  QWidget hostWin;
+  hostWin.resize(400, 300);
+  hostWin.show();
+  QCoreApplication::processEvents();
+
+  gridlock::ui::LspCompletionPopup popup(&hostWin);
+  QVERIFY(!(popup.windowFlags() & Qt::WindowStaysOnTopHint));
+  QVERIFY(popup.previewDrawerWidget() != nullptr);
+  QVERIFY(!(popup.previewDrawerWidget()->windowFlags() & Qt::WindowStaysOnTopHint));
+
+  ClangdLspClient::LspCompletionItem item;
+  item.label = QStringLiteral("compute");
+  item.insertText = QStringLiteral("compute");
+  item.kindLabel = QStringLiteral("Function");
+  popup.setItems({item});
+
+  // 1. Dismisses on ApplicationDeactivate.
+  popup.show();
+  QVERIFY(popup.isVisible());
+  QEvent appDeact(QEvent::ApplicationDeactivate);
+  QCoreApplication::sendEvent(qApp, &appDeact);
+  QVERIFY(!popup.isVisible());
+  QVERIFY(!popup.previewDrawerWidget()->isVisible());
+
+  // 2. Dismisses on WindowDeactivate.
+  popup.show();
+  QVERIFY(popup.isVisible());
+  QEvent winDeact(QEvent::WindowDeactivate);
+  QCoreApplication::sendEvent(&hostWin, &winDeact);
+  QVERIFY(!popup.isVisible());
+  QVERIFY(!popup.previewDrawerWidget()->isVisible());
+
+  // 3. Dismisses on host Hide and refuses late show() while hidden.
+  popup.show();
+  QVERIFY(popup.isVisible());
+  hostWin.hide();
+  QCoreApplication::processEvents();
+  QVERIFY(!popup.isVisible());
+  popup.show();
+  QCoreApplication::processEvents();
+  QVERIFY(!popup.isVisible());
 }
 
 QTEST_MAIN(TestLspInlayHints)

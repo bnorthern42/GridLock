@@ -84,8 +84,10 @@ protected:
     void moveEvent(QMoveEvent* event) override;
     void showEvent(QShowEvent* event) override;
     void hideEvent(QHideEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+    [[nodiscard]] bool canShowPopup() const;
     void updateColumnWidths();
     void updatePreviewForIndex(int index);
     void syncPreviewDrawerGeometry();

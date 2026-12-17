@@ -76,7 +76,7 @@ class LspCompletionPreviewDrawer final : public QFrame {
  public:
   explicit LspCompletionPreviewDrawer(QWidget* parent = nullptr) : QFrame(parent) {
     setObjectName(QStringLiteral("lspCompletionPreviewDrawer"));
-    setWindowFlags(Qt::ToolTip | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
+    setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
     setAttribute(Qt::WA_TranslucentBackground, true);
     setAttribute(Qt::WA_ShowWithoutActivating, true);
     setFixedWidth(360);
@@ -215,11 +215,19 @@ class LspCompletionPreviewDrawer final : public QFrame {
 
 LspCompletionPopup::LspCompletionPopup(QWidget* parent)
     : QTreeWidget(parent),
-      m_previewDrawer(new LspCompletionPreviewDrawer(nullptr)),
+      m_previewDrawer(new LspCompletionPreviewDrawer(parent ? parent->window() : nullptr)),
       m_resolveTimer(new QTimer(this)) {
   setObjectName(QStringLiteral("lspCompletionPopup"));
-  setWindowFlags(Qt::ToolTip | Qt::FramelessWindowHint);
+  setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
+  setAttribute(Qt::WA_ShowWithoutActivating, true);
   setAttribute(Qt::WA_StyledBackground, true);
+  if (qApp) qApp->installEventFilter(this);
+  if (parent) {
+    parent->installEventFilter(this);
+    if (QWidget* topWin = parent->window(); topWin && topWin != parent) {
+      topWin->installEventFilter(this);
+    }
+  }
   setAutoFillBackground(true);
   if (viewport()) viewport()->setAutoFillBackground(true);
   setMouseTracking(true);
@@ -479,7 +487,7 @@ void LspCompletionPopup::updatePreviewForIndex(int index) {
       m_resolveTimer->start();
     }
   }
-  if (isVisible() && m_previewDrawerEnabled) {
+  if (isVisible() && m_previewDrawerEnabled && canShowPopup()) {
     syncPreviewDrawerGeometry();
     m_previewDrawer->show();
   }
@@ -593,7 +601,60 @@ void LspCompletionPopup::moveEvent(QMoveEvent* event) {
   if (isVisible() && m_previewDrawerEnabled && m_previewDrawer) syncPreviewDrawerGeometry();
 }
 
+bool LspCompletionPopup::canShowPopup() const {
+  if (QWidget* p = parentWidget()) {
+    if (!p->isVisible()) return false;
+    if (QWidget* w = p->window()) {
+      if (!w->isVisible() || w->isMinimized()) return false;
+    }
+  }
+  return true;
+}
+
+bool LspCompletionPopup::eventFilter(QObject* watched, QEvent* event) {
+  if (isVisible() && event) {
+    switch (event->type()) {
+      case QEvent::ApplicationDeactivate:
+        hide();
+        break;
+      case QEvent::WindowDeactivate:
+        if (parentWidget() && watched == parentWidget()->window()) {
+          hide();
+        }
+        break;
+      case QEvent::WindowStateChange:
+        if (parentWidget() && watched == parentWidget()->window() &&
+            parentWidget()->window()->isMinimized()) {
+          hide();
+        }
+        break;
+      case QEvent::Hide:
+      case QEvent::Close:
+        if (parentWidget() && (watched == parentWidget() || watched == parentWidget()->window())) {
+          hide();
+        }
+        break;
+      case QEvent::FocusOut:
+        if (watched == parentWidget()) {
+          QWidget* fw = QApplication::focusWidget();
+          const bool inPopup = fw && (fw == this || isAncestorOf(fw) ||
+                                      (m_previewDrawer &&
+                                       (fw == m_previewDrawer || m_previewDrawer->isAncestorOf(fw))));
+          if (!inPopup) hide();
+        }
+        break;
+      default:
+        break;
+    }
+  }
+  return QTreeWidget::eventFilter(watched, event);
+}
+
 void LspCompletionPopup::showEvent(QShowEvent* event) {
+  if (!canShowPopup()) {
+    hide();
+    return;
+  }
   QTreeWidget::showEvent(event);
   updateColumnWidths();
   if (m_previewDrawerEnabled && m_previewDrawer && !m_items.isEmpty()) {
