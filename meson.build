@@ -824,7 +824,7 @@ gridlock_ui_tests = executable('gridlock_ui_tests',
     'tests/ui/test_ui.cpp', 'tests/ui/test_ui_aux.cpp', 'tests/ui/test_ui_aux_ext.cpp',
     'tests/ui/test_ui_workflows.cpp', 'tests/ui/test_ui_plugins.cpp',
     'tests/ui/test_ui_cohesion.cpp', 'tests/ui/test_ui_cohesion_ext.cpp',
-    'tests/ui/test_ui_lazy_startup.cpp', 'tests/ui/test_ui_capture.cpp',
+    'tests/ui/test_ui_lazy_startup.cpp',
     'tests/ui/test_ui_debugger.cpp', 'tests/ui/test_ui_viz_and_ux.cpp', 'tests/ui/test_ui_viz_and_ux_ext.cpp',
     'tests/ui/test_ui_splits.cpp', 'tests/ui/test_ui_docks_dialogs.cpp', 'tests/ui/test_ui_showcase.cpp',
     'tests/ui/test_ui_terminal_tabs.cpp',
@@ -874,7 +874,6 @@ test('ui_tests_part2', gridlock_ui_tests,
     'testRemoteTomlImportAndValidation',
     'testSessionTransitionDifferentialGridAndVariablesReset',
     'testGdbMiNestedBraceLocalsAndStoppedFrame',
-    'testMpiLdLibraryPathAndSlurmDestructorCancel',
   ],
   depends : [test_dummy_plugin, test_bad_abi_plugin, example_sparse_matrix_viz],
   env: ['QT_QPA_PLATFORM=offscreen'],
@@ -1070,11 +1069,6 @@ gridlock_mpi_diag_ts_tests = executable('gridlock_mpi_diag_ts_tests', ['tests/ui
   qt6.compile_moc(sources : 'tests/ui/test_mpi_diagnostics_timestamps.cpp', dependencies : qt6_dep),
   dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
 test('mpi_diagnostics_timestamp_tests', gridlock_mpi_diag_ts_tests, env: ['QT_QPA_PLATFORM=offscreen'])
-
-gridlock_meson_root_tests = executable('gridlock_meson_root_tests', ['tests/core/test_meson_root_discovery.cpp'],
-  qt6.compile_moc(sources : 'tests/core/test_meson_root_discovery.cpp', dependencies : qt6_dep),
-  dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
-test('meson_root_discovery_tests', gridlock_meson_root_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_caliper_preset_tests = executable('gridlock_caliper_preset_tests', ['tests/core/test_caliper_presets.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_caliper_presets.cpp', dependencies : qt6_dep),

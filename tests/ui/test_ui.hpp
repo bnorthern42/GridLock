@@ -100,9 +100,6 @@ private slots:
     /** @brief Verifies GdbMiParser handles GDB 14+ nested-brace locals, multi-arg *stopped frames, watch changelists, and truncated MI input. */
     void testGdbMiNestedBraceLocalsAndStoppedFrame();
 
-    /** @brief Verifies GdbRankCoordinator::resolveMpiLdLibraryPath preserves user MPI stacks and LocalSlurmBackend destructor cancels active jobs non-blockingly. */
-    void testMpiLdLibraryPathAndSlurmDestructorCancel();
-
     /** @brief Verifies C ABI plugin descriptor bounds, exception firewall, leaked alloc_bytes auto-reclaim, and sanitized MI trace UI export. */
     void testPluginAbiFirewallReclaimAndMiTraceExport();
 

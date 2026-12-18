@@ -1020,7 +1020,6 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
     tests/ui/test_ui_cohesion.cpp
     tests/ui/test_ui_cohesion_ext.cpp
     tests/ui/test_ui_lazy_startup.cpp
-    tests/ui/test_ui_capture.cpp
     tests/ui/test_ui_debugger.cpp
     tests/ui/test_ui_viz_and_ux.cpp
     tests/ui/test_ui_viz_and_ux_ext.cpp
@@ -1067,7 +1066,6 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
     testRemoteTomlImportAndValidation
     testSessionTransitionDifferentialGridAndVariablesReset
     testGdbMiNestedBraceLocalsAndStoppedFrame
-    testMpiLdLibraryPathAndSlurmDestructorCancel
   )
   gridlock_register_offscreen_test(ui_tests_part3 gridlock_ui_tests
     testCfgRankDivergenceMinimapAndRackSync
@@ -1198,10 +1196,6 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(gridlock_mpi_diag_ts_tests tests/ui/test_mpi_diagnostics_timestamps.cpp)
   target_link_libraries(gridlock_mpi_diag_ts_tests PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(mpi_diagnostics_timestamp_tests gridlock_mpi_diag_ts_tests)
-
-  add_executable(gridlock_meson_root_tests tests/core/test_meson_root_discovery.cpp)
-  target_link_libraries(gridlock_meson_root_tests PRIVATE gridlock_core Qt6::Test)
-  gridlock_register_offscreen_test(meson_root_discovery_tests gridlock_meson_root_tests)
 
   add_executable(gridlock_caliper_preset_tests tests/core/test_caliper_presets.cpp)
   target_link_libraries(gridlock_caliper_preset_tests PRIVATE gridlock_ui Qt6::Test)

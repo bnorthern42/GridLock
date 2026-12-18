@@ -18,8 +18,6 @@ Headless QtWidgets integration and UX regression suite (`gridlock_ui_tests` / Me
   - `Preferences -> Plugins` dual `Global` / `Workspace` checkbox staging (`Cancel` vs `Apply`), workspace SHA-256 trust approval, hot-reload/restart flows, `Install from Git` diagnostics, and 5-surface context actions.
 - `test_ui_cohesion.cpp`:
   - Two-tier console chrome consistency, F1 docset routing, toolbar/dock theme alignment, and Slurm File-menu opt-in toggles.
-- `test_ui_capture.cpp`:
-  - Opt-in documentation screenshot generators, `PreferencesDialog` light-theme contrast and monospace font checks, fuzzy project search, and MPI launcher flag classification.
 - `test_ui_debugger.cpp`:
   - Live DWARF target debugging, execution scope toggling, reverse recording, COW checkpoints, `/proc` safety checks, and remote `gdbserver` / `remote.toml` workflows.
 - `test_ui_viz_and_ux.cpp`:

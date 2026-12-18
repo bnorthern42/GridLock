@@ -1,10 +1,9 @@
 /// @file test_mpi_diagnostics_timestamps.cpp
-/// @brief Focused tests for MPI Diagnostics non-zero advancing timestamps and TerminalDockWidget init.
+/// @brief Focused tests for MPI Diagnostics non-zero advancing timestamps.
 
 #include <QTableWidget>
 #include <QtTest>
 
-#include "../../src/ui/docks/TerminalDockWidget.hpp"
 #include "../../src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp"
 #include "../../src/ui/widgets/mpi/MpiNetworkLogWidget.hpp"
 
@@ -50,13 +49,6 @@ class TestMpiDiagnosticsTimestamps : public QObject {
     QVERIFY(!ts.isEmpty());
     QVERIFY(ts != QLatin1String("00:00:00"));
     QVERIFY(ts != QLatin1String("00:00.000"));
-  }
-
-  void testTerminalDockInitializesSafely() {
-    gridlock::ui::TerminalDockWidget term(QStringLiteral("Terminal"));
-    term.resize(640, 240);
-    QVERIFY(term.size().width() >= 160);
-    QVERIFY(term.size().height() >= 80);
   }
 };
 

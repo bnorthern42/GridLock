@@ -29,6 +29,7 @@ class TestBuildProfiles : public QObject {
  private slots:
   void testProfileCommandSynthesisAndDiagnosticParsing();
   void testSingleFileAssemblyBuildProfilesAndAssemblerDiagnostics();
+  void testMesonRootDiscoveryWalksUpFromNestedSubdir();
 };
 
 void TestBuildProfiles::testProfileCommandSynthesisAndDiagnosticParsing() {
@@ -344,6 +345,36 @@ void TestBuildProfiles::testSingleFileAssemblyBuildProfilesAndAssemblerDiagnosti
     QVERIFY2(stdoutText.contains(QStringLiteral("weighted_sum=185 (expected=205)")), qPrintable(stdoutText));
   }
 #endif
+}
+
+void TestBuildProfiles::testMesonRootDiscoveryWalksUpFromNestedSubdir() {
+  QTemporaryDir tmpDir;
+  QVERIFY(tmpDir.isValid());
+
+  const QString rootPath = QDir::cleanPath(tmpDir.path());
+  const QString subPath = QDir::cleanPath(tmpDir.filePath(QStringLiteral("sub")));
+  QVERIFY(QDir().mkpath(subPath));
+
+  {
+    QFile rootMeson(rootPath + QStringLiteral("/meson.build"));
+    QVERIFY(rootMeson.open(QIODevice::WriteOnly | QIODevice::Text));
+    rootMeson.write("# Top-level comment\n\nproject('demo', 'cpp')\nsubdir('sub')\n");
+  }
+  {
+    QFile subMeson(subPath + QStringLiteral("/meson.build"));
+    QVERIFY(subMeson.open(QIODevice::WriteOnly | QIODevice::Text));
+    subMeson.write("# Nested target only\nexecutable('demo_sub', 'main.cpp')\n");
+  }
+  const QString subSrc = subPath + QStringLiteral("/main.cpp");
+  {
+    QFile src(subSrc);
+    QVERIFY(src.open(QIODevice::WriteOnly | QIODevice::Text));
+    src.write("int main() { return 0; }\n");
+  }
+
+  QCOMPARE(BuildProfileManager::findMesonProjectRoot(subPath), rootPath);
+  QCOMPARE(BuildProfileManager::findMesonProjectRoot(subSrc), rootPath);
+  QCOMPARE(BuildProfileManager::resolveProjectRoot(subSrc, subPath), rootPath);
 }
 
 QTEST_MAIN(TestBuildProfiles)
