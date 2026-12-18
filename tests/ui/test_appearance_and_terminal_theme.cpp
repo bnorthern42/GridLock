@@ -9,6 +9,7 @@
 #include "core/managers/ThemeManager.hpp"
 #include "ui/dialogs/preferences/AppearanceSettingsPage.hpp"
 #include "ui/dialogs/preferences/PreferencesDialog.hpp"
+#include "ui/docks/FindInFilesDockWidget.hpp"
 #include "ui/docks/TerminalDockWidget.hpp"
 #include "ui/docks/TerminalSessionContainer.hpp"
 #include "ui/style/WorkstationProxyStyle.hpp"
@@ -18,13 +19,17 @@
 #include <QDialogButtonBox>
 #include <QFile>
 #include <QImage>
+#include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScopeGuard>
+#include <QSet>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QToolButton>
+#include <QTreeWidget>
 #include <QtTest/QtTest>
 
 namespace {
@@ -47,6 +52,8 @@ class AppearanceAndTerminalThemeTests : public QObject {
   void testLazyThemeSyncAndQssCacheHit();
   void testComboBoxHasNoCenterAccentTriangle();
   void testLazyPreferencesDialogMaterializesPagesOnDemand();
+  void testAllLightThemesHaveDistinctPalettesAndContrast();
+  void testFindInFilesDockWidgetRethemesCleanlyInLightModes();
 };
 
 void AppearanceAndTerminalThemeTests::testDeferredThemeSelectionApplyAndReject() {
@@ -473,6 +480,146 @@ void AppearanceAndTerminalThemeTests::testLazyPreferencesDialogMaterializesPages
   dlg.selectCategoryPage(12);
   QVERIFY(dlg.findChild<gridlock::ui::SnippetSettingsPage*>() != nullptr);
   QVERIFY(dlg.findChild<gridlock::ui::PluginSettingsPage*>() == nullptr);
+}
+
+void AppearanceAndTerminalThemeTests::testAllLightThemesHaveDistinctPalettesAndContrast() {
+  QStandardPaths::setTestModeEnabled(true);
+  QTemporaryDir cfgTmp;
+  QVERIFY(cfgTmp.isValid());
+  const QByteArray prevEnv = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+  const QString prevWs = ConfigManager::instance().workspacePath();
+  auto guard = qScopeGuard([prevEnv, prevWs]() {
+    ConfigManager::instance().setWorkspace(prevWs);
+    if (prevEnv.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevEnv);
+    ThemeManager::instance().clearInMemoryStyleCache();
+  });
+  qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgTmp.path().toUtf8());
+  ConfigManager::instance().setWorkspace(cfgTmp.path());
+
+  auto& tm = ThemeManager::instance();
+  tm.clearInMemoryStyleCache();
+
+  QStringList lightIds = {
+      QStringLiteral("daylight_light"),     QStringLiteral("solarized_light"),
+      QStringLiteral("catppuccin_latte"),   QStringLiteral("one_light"),
+      QStringLiteral("bluloco_light"),      QStringLiteral("adwaita_light"),
+      QStringLiteral("github_light"),       QStringLiteral("paper_nord"),
+      QStringLiteral("high_contrast_light"),
+  };
+  for (const QString& id : tm.availableThemeIds()) {
+    if (ThemeManager::isLightTheme(id) && !lightIds.contains(id)) {
+      lightIds.append(id);
+    }
+  }
+
+  QSet<QString> seenSignatures;
+  QSet<QString> seenAccents;
+  for (const QString& id : lightIds) {
+    QVERIFY2(ThemeManager::isLightTheme(id), qPrintable(id + QStringLiteral(" must be light")));
+    const auto pal = ThemeManager::paletteForTheme(id);
+    QVERIFY2(!pal.isDark, qPrintable(id + QStringLiteral(" palette must not be dark")));
+    QVERIFY2(ThemeManager::ThemePalette::wcagRelativeLuminance(QColor(pal.canvasHex)) > 0.70,
+             qPrintable(id + QStringLiteral(" canvasHex must be light: ") + pal.canvasHex));
+    QVERIFY2(ThemeManager::ThemePalette::wcagContrastRatio(QColor(pal.textHex), QColor(pal.canvasHex)) >= 4.5,
+             qPrintable(id + QStringLiteral(" textHex contrast on canvasHex too low")));
+    QVERIFY2(ThemeManager::ThemePalette::wcagContrastRatio(QColor(pal.textHex), QColor(pal.headerHex)) >= 4.5,
+             qPrintable(id + QStringLiteral(" textHex contrast on headerHex too low")));
+    QVERIFY2(ThemeManager::ThemePalette::wcagContrastRatio(QColor(pal.mutedTextHex), QColor(pal.canvasHex)) >= 4.5,
+             qPrintable(id + QStringLiteral(" mutedTextHex contrast on canvasHex too low")));
+
+    const QString sig = pal.canvasHex.toLower() + QLatin1Char('|') + pal.headerHex.toLower() +
+                        QLatin1Char('|') + pal.accentHex.toLower();
+    QVERIFY2(!seenSignatures.contains(sig),
+             qPrintable(QStringLiteral("Duplicate light theme palette signature %1 on %2").arg(sig, id)));
+    seenSignatures.insert(sig);
+    seenAccents.insert(pal.accentHex.toLower());
+
+    tm.applyTheme(id, false);
+    const QString qss = tm.currentStyleSheet();
+    QVERIFY2(qss.contains(pal.canvasHex, Qt::CaseInsensitive), qPrintable(id + QStringLiteral(" QSS missing canvasHex")));
+    QVERIFY2(qss.contains(pal.headerHex, Qt::CaseInsensitive), qPrintable(id + QStringLiteral(" QSS missing headerHex")));
+    QVERIFY2(qss.contains(pal.surfaceHex, Qt::CaseInsensitive), qPrintable(id + QStringLiteral(" QSS missing surfaceHex")));
+    QVERIFY2(qss.contains(pal.accentHex, Qt::CaseInsensitive), qPrintable(id + QStringLiteral(" QSS missing accentHex")));
+  }
+  QVERIFY2(seenAccents.size() >= 7, "Light themes must have distinct accent colors");
+}
+
+void AppearanceAndTerminalThemeTests::testFindInFilesDockWidgetRethemesCleanlyInLightModes() {
+  QStandardPaths::setTestModeEnabled(true);
+  QTemporaryDir cfgTmp;
+  QVERIFY(cfgTmp.isValid());
+  const QByteArray prevEnv = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+  const QString prevWs = ConfigManager::instance().workspacePath();
+  auto guard = qScopeGuard([prevEnv, prevWs]() {
+    ConfigManager::instance().setWorkspace(prevWs);
+    if (prevEnv.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevEnv);
+    ThemeManager::instance().clearInMemoryStyleCache();
+  });
+  qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgTmp.path().toUtf8());
+  ConfigManager::instance().setWorkspace(cfgTmp.path());
+
+  auto& tm = ThemeManager::instance();
+  tm.clearInMemoryStyleCache();
+  tm.applyTheme(QStringLiteral("gridlock_slate"), false);
+
+  // Construct while dark theme is active and widget is hidden (background tab scenario).
+  gridlock::ui::FindInFilesDockWidget dock;
+  QVERIFY2(dock.metaObject()->indexOfMethod("reloadStyle()") >= 0,
+           "FindInFilesDockWidget::reloadStyle() must be Q_INVOKABLE");
+
+  auto verifyLightDock = [&](const QString& themeId) {
+    const auto pal = ThemeManager::paletteForTheme(themeId);
+    const QString qss = dock.styleSheet();
+    QVERIFY2(!qss.isEmpty(), qPrintable(themeId + QStringLiteral(" FindInFiles QSS is empty")));
+    for (const QString& darkHex : {QStringLiteral("#16181d"), QStringLiteral("#21252b"),
+                                   QStringLiteral("#1e1e1e"), QStringLiteral("#252526"),
+                                   QStringLiteral("#141619")}) {
+      QVERIFY2(!qss.contains(QStringLiteral("background-color: ") + darkHex, Qt::CaseInsensitive) &&
+                   !qss.contains(QStringLiteral("background: ") + darkHex, Qt::CaseInsensitive),
+               qPrintable(QStringLiteral("FindInFiles QSS retained dark bg %1 under %2").arg(darkHex, themeId)));
+    }
+    QVERIFY2(qss.contains(pal.canvasHex, Qt::CaseInsensitive), "Missing light canvasHex");
+    QVERIFY2(qss.contains(pal.inputHex, Qt::CaseInsensitive), "Missing light inputHex");
+    QVERIFY2(qss.contains(pal.surfaceHex, Qt::CaseInsensitive), "Missing light surfaceHex");
+    QVERIFY2(qss.contains(pal.headerHex, Qt::CaseInsensitive), "Missing light headerHex");
+    QVERIFY2(qss.contains(pal.textHex, Qt::CaseInsensitive), "Missing light textHex");
+    QVERIFY2(qss.contains(pal.accentHex, Qt::CaseInsensitive), "Missing light accentHex");
+
+    auto* queryEdit = dock.findChild<QLineEdit*>(QStringLiteral("findInFilesQueryEdit"));
+    auto* statusLabel = dock.findChild<QLabel*>(QStringLiteral("findInFilesStatusLabel"));
+    auto* resultsTree = dock.findChild<QTreeWidget*>(QStringLiteral("findInFilesResultsTree"));
+    auto* findBtn = dock.findChild<QPushButton*>(QStringLiteral("findInFilesSearchBtn"));
+    auto* caseBtn = dock.findChild<QToolButton*>(QStringLiteral("findInFilesCaseBtn"));
+    QVERIFY(queryEdit && statusLabel && resultsTree && findBtn && caseBtn);
+
+    const QColor editBg = queryEdit->palette().color(QPalette::Base);
+    const QColor editFg = queryEdit->palette().color(QPalette::Text);
+    QVERIFY2(ThemeManager::ThemePalette::wcagRelativeLuminance(editBg) > 0.70,
+             qPrintable(themeId + QStringLiteral(" queryEdit Base is still dark: ") + editBg.name()));
+    QVERIFY2(ThemeManager::ThemePalette::wcagContrastRatio(editFg, editBg) >= 4.5,
+             qPrintable(themeId + QStringLiteral(" queryEdit text contrast too low")));
+
+    const QColor treeBg = resultsTree->viewport()->palette().color(QPalette::Base);
+    const QColor treeFg = resultsTree->viewport()->palette().color(QPalette::Text);
+    QVERIFY2(ThemeManager::ThemePalette::wcagRelativeLuminance(treeBg) > 0.70,
+             qPrintable(themeId + QStringLiteral(" resultsTree Base is still dark: ") + treeBg.name()));
+    QVERIFY2(ThemeManager::ThemePalette::wcagContrastRatio(treeFg, treeBg) >= 4.5,
+             qPrintable(themeId + QStringLiteral(" resultsTree text contrast too low")));
+  };
+
+  // Switch to Solarized Light while hidden, then show: lazy sync must retheme cleanly.
+  tm.applyTheme(QStringLiteral("solarized_light"), false);
+  QApplication::processEvents();
+  dock.show();
+  QApplication::processEvents();
+  verifyLightDock(QStringLiteral("solarized_light"));
+
+  // Switch live while visible to Catppuccin Latte: must retheme immediately.
+  tm.applyTheme(QStringLiteral("catppuccin_latte"), false);
+  QApplication::processEvents();
+  verifyLightDock(QStringLiteral("catppuccin_latte"));
 }
 
 }  // namespace

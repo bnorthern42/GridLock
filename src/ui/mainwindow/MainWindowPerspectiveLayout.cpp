@@ -333,10 +333,11 @@ void MainWindow::propagateThemeToAllWidgets() {
   if (!skipConstructedChildReload) {
     auto deferOrReload = [](auto* widget) {
       if (!widget) return;
-      const QPointer<QWidget> guarded(widget);
+      using WidgetT = std::remove_pointer_t<decltype(widget)>;
+      const QPointer<WidgetT> guarded(widget);
       gridlock::core::ThemeManager::syncOrDeferTheme(widget, [guarded]() {
         if (guarded) {
-          QMetaObject::invokeMethod(guarded.data(), "reloadStyle", Qt::DirectConnection);
+          guarded->reloadStyle();
         }
       });
     };

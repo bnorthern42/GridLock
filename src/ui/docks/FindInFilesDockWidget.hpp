@@ -62,7 +62,7 @@ class FindInFilesDockWidget : public QWidget {
   void replaceAll();
 
   /** @brief Refreshes theme palette and `ThemeManager::uiFont()`/`codeFont()` typography. */
-  void reloadStyle();
+  Q_INVOKABLE void reloadStyle();
 
  signals:
   /** @brief Emitted when the user activates a match row to jump to `(absPath, line, column)`. */

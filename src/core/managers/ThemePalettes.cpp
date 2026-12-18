@@ -434,7 +434,7 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
             overlay,
             {
                 {QLatin1StringView("#ffffff"), menuPal.canvasHex},
-                {QLatin1StringView("#f6f8fa"), menuPal.canvasHex},
+                {QLatin1StringView("#f6f8fa"), menuPal.surfaceHex},
                 {QLatin1StringView("#eaeef2"), menuPal.headerHex},
                 {QLatin1StringView("#d0d7de"), menuPal.borderHex},
                 {QLatin1StringView("#d8dee4"), menuPal.borderHex},
@@ -442,6 +442,9 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
                 {QLatin1StringView("#1f2328"), menuPal.textHex},
                 {QLatin1StringView("#57606a"), menuPal.mutedTextHex},
                 {QLatin1StringView("#8c959f"), menuPal.disabledTextHex},
+                {QLatin1StringView("#dafbe1"), menuPal.selectionBgHex},
+                {QLatin1StringView("#1a7f37"), menuPal.selectionTextHex},
+                {QLatin1StringView("#2ea043"), menuPal.accentHex},
             });
     }
     if (!isDark && sw.size() >= 4) {
@@ -622,17 +625,17 @@ constexpr ThemeDescriptor kThemeCatalog[] = {
     {QLatin1StringView("tango_dark"), {}, QLatin1StringView("Tango Dark"), ThemePolarity::Dark, true,
      {QLatin1StringView("#2e3436"), QLatin1StringView("#252a2b"), QLatin1StringView("#555753"), QLatin1StringView("#729fcf"), QLatin1StringView("#eeeeec")}},
     {QLatin1StringView("daylight_light"), {}, QLatin1StringView("Daylight Paper (Light)"), ThemePolarity::Light, true,
-     {QLatin1StringView("#ffffff"), QLatin1StringView("#eaeef2"), QLatin1StringView("#d0d7de"), QLatin1StringView("#0969da"), QLatin1StringView("#1f2328")}},
+     {QLatin1StringView("#fcfbf7"), QLatin1StringView("#ebe8df"), QLatin1StringView("#d2cec2"), QLatin1StringView("#2563eb"), QLatin1StringView("#1f2328")}},
     {QLatin1StringView("solarized_light"), {}, QLatin1StringView("Solarized Warm (Light)"), ThemePolarity::Light, true,
-     {QLatin1StringView("#fdf6e3"), QLatin1StringView("#eee8d5"), QLatin1StringView("#d3cbb7"), QLatin1StringView("#268bd2"), QLatin1StringView("#3f5359")}},
+     {QLatin1StringView("#fdf6e3"), QLatin1StringView("#eee8d5"), QLatin1StringView("#d3cbb7"), QLatin1StringView("#2aa198"), QLatin1StringView("#3f5359")}},
     {QLatin1StringView("catppuccin_latte"), {}, QLatin1StringView("Catppuccin Latte (Light)"), ThemePolarity::Light, true,
-     {QLatin1StringView("#eff1f5"), QLatin1StringView("#e6e9ef"), QLatin1StringView("#ccd0da"), QLatin1StringView("#1e66f5"), QLatin1StringView("#4c4f69")}},
+     {QLatin1StringView("#eff1f5"), QLatin1StringView("#e6e9ef"), QLatin1StringView("#ccd0da"), QLatin1StringView("#8839ef"), QLatin1StringView("#4c4f69")}},
     {QLatin1StringView("one_light"), {}, QLatin1StringView("One Light (Light)"), ThemePolarity::Light, true,
-     {QLatin1StringView("#fafafa"), QLatin1StringView("#f0f0f1"), QLatin1StringView("#d3d4d8"), QLatin1StringView("#4078f2"), QLatin1StringView("#383a42")}},
+     {QLatin1StringView("#fafafa"), QLatin1StringView("#e5e5e6"), QLatin1StringView("#c8c8cc"), QLatin1StringView("#526fff"), QLatin1StringView("#383a42")}},
     {QLatin1StringView("bluloco_light"), {}, QLatin1StringView("Bluloco Light (Light)"), ThemePolarity::Light, true,
-     {QLatin1StringView("#f9f9f9"), QLatin1StringView("#f0f1f3"), QLatin1StringView("#cfd3dc"), QLatin1StringView("#1976d2"), QLatin1StringView("#383a42")}},
+     {QLatin1StringView("#f9f9f9"), QLatin1StringView("#e8ebf0"), QLatin1StringView("#cfd4de"), QLatin1StringView("#0098dd"), QLatin1StringView("#383a42")}},
     {QLatin1StringView("adwaita_light"), {}, QLatin1StringView("Adwaita Light (Light)"), ThemePolarity::Light, true,
-     {QLatin1StringView("#ffffff"), QLatin1StringView("#f6f5f4"), QLatin1StringView("#cdc7c2"), QLatin1StringView("#1c71d8"), QLatin1StringView("#2e3436")}},
+     {QLatin1StringView("#ffffff"), QLatin1StringView("#ebebeb"), QLatin1StringView("#c0bfbc"), QLatin1StringView("#1c71d8"), QLatin1StringView("#2e3436")}},
     // Additional BuiltinThemeId descriptors (unified polarity, display name, and swatches)
     {QLatin1StringView("gridlock_obsidian"), {}, QLatin1StringView("GridLock Obsidian"), ThemePolarity::Dark, false,
      {QLatin1StringView("#11161a"), QLatin1StringView("#172026"), QLatin1StringView("#22303a"), QLatin1StringView("#00d2b4"), QLatin1StringView("#d8e6eb")}},
@@ -649,9 +652,9 @@ constexpr ThemeDescriptor kThemeCatalog[] = {
     {QLatin1StringView("github_light"), {}, QLatin1StringView("GitHub Light (Light)"), ThemePolarity::Light, false,
      {QLatin1StringView("#ffffff"), QLatin1StringView("#f6f8fa"), QLatin1StringView("#d0d7de"), QLatin1StringView("#0969da"), QLatin1StringView("#1f2328")}},
     {QLatin1StringView("paper_nord"), {}, QLatin1StringView("Paper Nord (Light)"), ThemePolarity::Light, false,
-     {QLatin1StringView("#f8f9fb"), QLatin1StringView("#eceff4"), QLatin1StringView("#d8dee9"), QLatin1StringView("#5e81ac"), QLatin1StringView("#2e3440")}},
+     {QLatin1StringView("#eceff4"), QLatin1StringView("#e5e9f0"), QLatin1StringView("#d8dee9"), QLatin1StringView("#5e81ac"), QLatin1StringView("#2e3440")}},
     {QLatin1StringView("high_contrast_light"), {}, QLatin1StringView("High Contrast Light (Light)"), ThemePolarity::Light, true,
-     {QLatin1StringView("#ffffff"), QLatin1StringView("#f3f3f3"), QLatin1StringView("#0f4a85"), QLatin1StringView("#005fb8"), QLatin1StringView("#000000")}},
+     {QLatin1StringView("#ffffff"), QLatin1StringView("#e6e6e6"), QLatin1StringView("#0f4a85"), QLatin1StringView("#005fb8"), QLatin1StringView("#000000")}},
 };
 
 const ThemeDescriptor* findThemeDescriptor(const QString& normalizedId) {
@@ -751,14 +754,25 @@ ThemeManager::ThemePalette ThemeManager::paletteForTheme(const QString& themeId)
         p.textHex = QStringLiteral("#d7dae0");
     }
     p.isDark = !isLightTheme(id);
-    p.surfaceHex = p.isDark ? QColor(p.headerHex).lighter(110).name() : p.headerHex;
-    p.inputHex = p.isDark ? QColor(p.canvasHex).darker(108).name() : QStringLiteral("#ffffff");
-    p.hoverHex = p.isDark ? QColor(p.headerHex).lighter(120).name() : QColor(p.headerHex).darker(105).name();
-    p.selectionBgHex = p.isDark ? QStringLiteral("#264f78") : QStringLiteral("#ddf4ff");
+    auto blendHex = [](const QColor& a, const QColor& b, double t) -> QString {
+        return QColor::fromRgbF(
+                   a.redF() * (1.0 - t) + b.redF() * t,
+                   a.greenF() * (1.0 - t) + b.greenF() * t,
+                   a.blueF() * (1.0 - t) + b.blueF() * t)
+            .name();
+    };
+    const QColor rawCanvas(p.canvasHex);
+    const QColor rawHeader(p.headerHex);
+    const QColor rawAccent(p.accentHex);
+    const QColor rawText(p.textHex);
+    p.surfaceHex = p.isDark ? rawHeader.lighter(110).name() : blendHex(rawCanvas, rawHeader, 0.50);
+    p.inputHex = p.isDark ? rawCanvas.darker(108).name() : blendHex(rawCanvas, QColor(0xff, 0xff, 0xff), 0.45);
+    p.hoverHex = p.isDark ? rawHeader.lighter(120).name() : rawHeader.darker(106).name();
+    p.selectionBgHex = p.isDark ? QStringLiteral("#264f78") : blendHex(rawCanvas, rawAccent, 0.16);
     p.selectionTextHex = p.isDark ? QStringLiteral("#ffffff") : p.accentHex;
-    p.mutedTextHex = p.isDark ? QStringLiteral("#8b949e") : QStringLiteral("#57606a");
-    p.disabledBgHex = p.isDark ? QColor(p.canvasHex).darker(110).name() : p.headerHex;
-    p.disabledTextHex = p.isDark ? QStringLiteral("#5c6370") : QStringLiteral("#8c959f");
+    p.mutedTextHex = p.isDark ? QStringLiteral("#8b949e") : blendHex(rawText, rawCanvas, 0.30);
+    p.disabledBgHex = p.isDark ? rawCanvas.darker(110).name() : p.headerHex;
+    p.disabledTextHex = p.isDark ? QStringLiteral("#5c6370") : blendHex(rawText, rawCanvas, 0.52);
     p.successHex = p.isDark ? QStringLiteral("#4ec9b0") : QStringLiteral("#0f766e");
     p.successBgHex = p.isDark ? QStringLiteral("#1b2a2f") : QStringLiteral("#e6f4f1");
     p.warningHex = p.isDark ? QStringLiteral("#e5c07b") : QStringLiteral("#9a6700");

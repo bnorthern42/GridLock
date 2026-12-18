@@ -170,7 +170,7 @@ FindInFilesDockWidget::FindInFilesDockWidget(QWidget* parent)
 
   reloadStyle();
   updateActionStates();
-  connect(&ThemeManager::instance(), &ThemeManager::themeModeChanged, this, [this](bool) {
+  connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, [this](const QString&) {
     ThemeManager::syncOrDeferTheme(this, [this]() { reloadStyle(); });
   });
 }
@@ -422,33 +422,85 @@ void FindInFilesDockWidget::reloadStyle() {
     }
   }
 
+  const QColor canvasCol(pal.canvasHex);
+  const QColor altRowCol(pal.altRowHex);
+  const QColor textCol(pal.textHex);
+  const QColor mutedCol(pal.mutedTextHex);
+  const QColor selBgCol(pal.selectionBgHex);
+  const QColor selFgCol(pal.selectionTextHex);
+
+  auto applyEditPalette = [&](QLineEdit* edit) {
+    if (!edit) return;
+    QPalette ep = edit->palette();
+    ep.setColor(QPalette::Base, QColor(pal.inputHex));
+    ep.setColor(QPalette::Text, textCol);
+    ep.setColor(QPalette::PlaceholderText, mutedCol);
+    edit->setPalette(ep);
+  };
+  applyEditPalette(m_queryEdit);
+  applyEditPalette(m_replaceEdit);
+  applyEditPalette(m_includeEdit);
+  applyEditPalette(m_excludeEdit);
+
+  if (m_resultsTree) {
+    QPalette tp = m_resultsTree->palette();
+    tp.setColor(QPalette::Base, canvasCol);
+    tp.setColor(QPalette::AlternateBase, altRowCol);
+    tp.setColor(QPalette::Window, canvasCol);
+    tp.setColor(QPalette::WindowText, textCol);
+    tp.setColor(QPalette::Text, textCol);
+    tp.setColor(QPalette::Highlight, selBgCol);
+    tp.setColor(QPalette::HighlightedText, selFgCol);
+    m_resultsTree->setPalette(tp);
+    if (m_resultsTree->viewport()) {
+      m_resultsTree->viewport()->setPalette(tp);
+    }
+  }
+
   const QString accentHoverHex =
       pal.isDark ? QColor(pal.accentHex).lighter(112).name() : QColor(pal.accentHex).darker(112).name();
   const QString qss = QStringLiteral(
       "QWidget#FindInFilesDock { background-color: %1; color: %2; font-family: %8; font-size: %9pt; }"
-      "QWidget#FindInFilesDock QLineEdit { background-color: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 6px; font-family: %8; font-size: %9pt; }"
-      "QWidget#FindInFilesDock QPushButton { background-color: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 3px 10px; font-family: %8; font-size: %9pt; text-transform: none; }"
-      "QWidget#FindInFilesDock QPushButton:hover { background-color: %7; }"
+      "QWidget#FindInFilesDock QLineEdit { background-color: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 6px; selection-background-color: %5; selection-color: %6; font-family: %8; font-size: %9pt; }"
+      "QWidget#FindInFilesDock QLineEdit:focus { border: 1px solid %5; }"
+      "QWidget#FindInFilesDock QPushButton { background-color: %17; color: %2; border: 1px solid %4; border-radius: 3px; padding: 3px 10px; font-family: %8; font-size: %9pt; text-transform: none; }"
+      "QWidget#FindInFilesDock QPushButton:hover { background-color: %7; border-color: %5; }"
       "QWidget#FindInFilesDock QPushButton:disabled { background-color: %14; color: %15; border-color: %4; }"
       "QWidget#FindInFilesDock QToolButton[gl_search_filter_pill=\"true\"] {"
-      "  background-color: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 6px; font-family: %8; font-size: %10pt; font-weight: 600; text-transform: none; }"
+      "  background-color: %17; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 6px; font-family: %8; font-size: %10pt; font-weight: 600; text-transform: none; }"
       "QWidget#FindInFilesDock QToolButton[gl_search_filter_pill=\"true\"]:hover { background-color: %7; border-color: %5; }"
       "QWidget#FindInFilesDock QToolButton[gl_search_filter_pill=\"true\"]:checked {"
       "  background-color: %5; color: %6; border: 1px solid %5; font-weight: 700; }"
       "QWidget#FindInFilesDock QToolButton[gl_search_filter_pill=\"true\"]:checked:hover {"
       "  background-color: %13; color: %6; border: 1px solid %13; font-weight: 700; }"
       "QWidget#FindInFilesDock QTreeWidget#findInFilesResultsTree {"
-      "  background-color: %1; alternate-background-color: %11; color: %2; border: 1px solid %4; font-family: %8; font-size: %9pt; }"
-      "QWidget#FindInFilesDock QLabel#findInFilesStatusLabel { color: %12; font-family: %8; font-size: %10pt; }"
+      "  background-color: %1; alternate-background-color: %11; color: %2; border: 1px solid %4; selection-background-color: %18; selection-color: %19; font-family: %8; font-size: %9pt; }"
+      "QWidget#FindInFilesDock QTreeWidget#findInFilesResultsTree::item { color: %2; }"
+      "QWidget#FindInFilesDock QTreeWidget#findInFilesResultsTree::item:hover { background-color: %7; color: %2; }"
+      "QWidget#FindInFilesDock QTreeWidget#findInFilesResultsTree::item:selected,"
+      "QWidget#FindInFilesDock QTreeWidget#findInFilesResultsTree::item:selected:active,"
+      "QWidget#FindInFilesDock QTreeWidget#findInFilesResultsTree::item:selected:!active { background-color: %18; color: %19; }"
+      "QWidget#FindInFilesDock QTreeWidget#findInFilesResultsTree QHeaderView::section {"
+      "  background-color: %20; color: %2; border-right: 1px solid %4; border-bottom: 1px solid %4; padding: 2px 6px; font-family: %8; font-size: %9pt; font-weight: 600; }"
+      "QWidget#FindInFilesDock QLabel#findInFilesStatusLabel { background-color: transparent; color: %12; font-family: %8; font-size: %10pt; }"
       "QWidget#FindInFilesDock QLabel#findInFilesStatusLabel[statusError=\"true\"] { color: %16; font-weight: 600; }")
                           .arg(pal.canvasHex, pal.textHex, pal.inputHex, pal.borderHex,
                                pal.accentHex, pal.accentTextHex, pal.hoverHex, uiStack)
                           .arg(uiPt, 0, 'f', 1)
                           .arg(pillPt, 0, 'f', 1)
                           .arg(pal.altRowHex, pal.mutedTextHex, accentHoverHex,
-                               pal.disabledBgHex, pal.disabledTextHex, pal.errorHex);
+                               pal.disabledBgHex, pal.disabledTextHex, pal.errorHex)
+                          .arg(pal.surfaceHex, pal.selectionBgHex, pal.selectionTextHex, pal.headerHex);
   if (styleSheet() != qss) {
     setStyleSheet(qss);
+    if (QStyle* st = style()) {
+      st->unpolish(this);
+      st->polish(this);
+    }
+    update();
+    if (m_resultsTree && m_resultsTree->viewport()) {
+      m_resultsTree->viewport()->update();
+    }
   }
 }
 
