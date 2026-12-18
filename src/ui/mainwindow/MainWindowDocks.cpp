@@ -582,9 +582,18 @@ class ElidingStatusLabel final : public QLabel {
   using QLabel::QLabel;
   QSize minimumSizeHint() const override { return QSize(0, QLabel::minimumSizeHint().height()); }
  protected:
+  void updateElidedProperty() {
+    setProperty("gl_elided_text", fontMetrics().elidedText(text(), Qt::ElideRight, (std::max)(0, contentsRect().width())));
+  }
   void resizeEvent(QResizeEvent* e) override {
     QLabel::resizeEvent(e);
-    setProperty("gl_elided_text", fontMetrics().elidedText(text(), Qt::ElideRight, (std::max)(0, contentsRect().width())));
+    updateElidedProperty();
+  }
+  void changeEvent(QEvent* e) override {
+    QLabel::changeEvent(e);
+    if (e && (e->type() == QEvent::FontChange || e->type() == QEvent::StyleChange)) {
+      updateElidedProperty();
+    }
   }
   void paintEvent(QPaintEvent*) override {
     QPainter p(this);

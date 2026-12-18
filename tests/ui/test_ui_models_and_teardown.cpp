@@ -665,12 +665,21 @@ class TestUiModelsAndTeardown : public QObject {
     QVERIFY(telemetry->isVisible());
 
     const QString fullBeforeNarrow = telemetry->text();
-    telemetry->resize(72, telemetry->height());
+    const QFontMetrics telemetryFm(telemetry->font());
+    const int fullTextW = telemetryFm.horizontalAdvance(fullBeforeNarrow);
+    const int minVisibleW = (std::max)(24, telemetryFm.horizontalAdvance(QStringLiteral("ARCH...")));
+    QVERIFY(fullTextW > minVisibleW);
+    const int targetContentW = (std::clamp)(fullTextW / 3, minVisibleW, fullTextW - 1);
+    const int overheadW = (std::max)(0, telemetry->width() - telemetry->contentsRect().width());
+    const int narrowW = targetContentW + overheadW;
+    telemetry->setMaximumWidth(narrowW);
+    telemetry->resize(narrowW, telemetry->height());
     QApplication::processEvents();
     QCOMPARE(telemetry->text(), fullBeforeNarrow);
     QCOMPARE(telemetry->toolTip(), fullBeforeNarrow);
     const QString elidedProp = telemetry->property("gl_elided_text").toString();
     QVERIFY(!elidedProp.isEmpty() && elidedProp.size() < fullBeforeNarrow.size());
+    telemetry->setMaximumWidth(QWIDGETSIZE_MAX);
 
     auto* mainTb = mw.findChild<QToolBar*>(QStringLiteral("MainToolbar"));
     auto* targetSel = mw.findChild<QComboBox*>(QStringLiteral("toolbarTargetSelector"));
