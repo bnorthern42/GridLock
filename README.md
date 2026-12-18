@@ -28,7 +28,7 @@
 
 ## Why GridLock?
 
-General-purpose IDEs treat software as single-process and leave MPI/OpenMP developers juggling terminal panes, while commercial HPC debuggers carry enterprise per-seat licensing that prices out students, individual researchers, and smaller labs.
+GridLock is an open-source, MIT-licensed native Linux IDE and parallel debugger built in C++23 and Qt 6 Widgets. Today it is focused on HPC education, small research labs, and small-scale MPI and OpenMP development runs rather than acting as a full replacement for commercial enterprise debuggers, though its scope may expand in the future as the project matures.
 
 GridLock unifies editing, building, parallel debugging, memory analysis, and binary inspection in a single open-source native workstation designed around **multi-rank awareness from the editor gutter down to the wire**.
 
