@@ -219,16 +219,38 @@ All pages in `docs/` are mirrored automatically to the [GridLock GitHub Wiki](ht
 
 ## Building from Source
 
-### Quick Install (Interactive TUI or CLI)
+### Quick Meson Source Build (Canonical)
+
+Run configure, compile, and test commands as your normal user (use `sudo` only if installing to a system prefix such as `/usr/local`):
 
 ```bash
 git clone --recurse-submodules https://github.com/bnorthern42/GridLock.git
 cd GridLock
 
-# Interactive TUI installer (auto-detects gum / whiptail, or pure-Bash ANSI fallback):
-./scripts/install.sh
+# 1. Build the bundled Qt-Advanced-Stylesheets submodule once:
+cmake -S external/Qt-Advanced-Stylesheets -B external/Qt-Advanced-Stylesheets/build \
+      -G Ninja -DQT_VERSION_MAJOR=6 -DCMAKE_BUILD_TYPE=Release
+ninja -C external/Qt-Advanced-Stylesheets/build
 
-# Non-interactive installs (CI, Docker, HPC scripts):
+# 2. Configure, compile, and launch GridLock:
+meson setup builddir
+meson compile -C builddir
+./builddir/gridlock
+
+# 3. Run all 78 headless test suites:
+QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs
+```
+
+**Prerequisites:** GCC `13+`, Clang `17+`, or Intel `icpx` `2024+` (C++23); Meson `>= 1.3.0` and Ninja; Qt 6 Widgets (`Core`, `Gui`, `Widgets`, `Network`, `Concurrent`, optional `Svg`, optional `Sql`, `Test` for unit tests; zero QML or GPU rendering required); `Qt-Advanced-Stylesheets` submodule; GDB `>= 10.0`; OpenMPI or MPICH (`qtermwidget6` and LLNL Caliper are optional).
+
+<details>
+<summary><strong>Interactive TUI Source Installer (<code>./scripts/install.sh</code>)</strong></summary>
+
+```bash
+# Interactive TUI installer (auto-detects gum / whiptail, or pure-Bash ANSI fallback):
+./scripts/install.sh --interactive
+
+# Non-interactive installs (CI, Docker, workstation, or HPC scripts):
 ./scripts/install.sh --yes --preset workstation --prefix ~/.local
 ./scripts/install.sh --yes --build-system cmake --mode lite --without-playground --prefix ~/.local
 ./scripts/install.sh --yes --preset hpc --spack --prefix /opt/gridlock
@@ -245,31 +267,23 @@ cd GridLock
   <img alt="GridLock interactive TUI source installer" src="docs/screenshots/installer-tui-dark.png">
 </picture>
 
-<details>
-<summary><strong>Manual Build from Source (Meson + Ninja)</strong></summary>
+</details>
 
-**Prerequisites:** GCC `13+`, Clang `17+`, or Intel `icpx` `2024+` (C++23); Meson `>= 1.3.0` and Ninja; Qt 6 (`Core`, `Gui`, `Widgets`, `Network`, `Sql`, `Concurrent`, optional `Svg` via `-Dsvg=auto`, `Test` for tests, optional `qtermwidget6` via `-Dqtermwidget=auto`); `Qt-Advanced-Stylesheets` submodule; GDB `>= 10.0`; OpenMPI or MPICH.
+<details>
+<summary><strong>CMake &amp; Bazel Local Builds</strong></summary>
 
 ```bash
-git clone --recurse-submodules https://github.com/bnorthern42/GridLock.git
-cd GridLock
+# CMake + Ninja (77 headless CTest suites):
+cmake -S . -B build-cmake -G Ninja -DBUILD_TESTING=ON
+cmake --build build-cmake -j
+QT_QPA_PLATFORM=offscreen ctest --test-dir build-cmake --output-on-failure
 
-cmake -S external/Qt-Advanced-Stylesheets -B external/Qt-Advanced-Stylesheets/build \
-      -GNinja -DQT_VERSION_MAJOR=6 -DCMAKE_BUILD_TYPE=Release
-ninja -C external/Qt-Advanced-Stylesheets/build
-
-meson setup builddir
-ninja -C builddir
-./builddir/gridlock
-
-# Run all 70 headless test suites:
-QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs
-
-# Optional user-initiated ASan/UBSan + TSan multi-rank stress-soak harness:
-bash scripts/stress_soak.sh --mode asan --duration 30 --ranks 16 --seed 42
+# Bazel (see Installation and Building for host -isystem Qt6/OpenMPI flags):
+bazel build //...
+bazel test //... --test_env=QT_QPA_PLATFORM=offscreen --test_output=errors
 ```
 
-See [Installation and Building](docs/Installation-and-Building.md) for distro package lists, minimal HPC flags (`-Dqtermwidget=disabled -Dsvg=disabled`), AppImage builds, and optional local **CMake** (`CMakeLists.txt`) / **Bazel** (`MODULE.bazel`, `BUILD.bazel`) development workflows (Meson remains the canonical build and release system).
+See [Installation and Building](docs/Installation-and-Building.md) for distro dependency lists, system-wide install and tutorial paths, optional LLNL Caliper runtime integration, AppImage / `.deb` packaging, and troubleshooting.
 
 </details>
 
