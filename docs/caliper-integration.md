@@ -81,42 +81,82 @@ GridLock provides a dedicated **Caliper Report** viewer (`CaliperReportWidget`) 
 
 *File Explorer context menu actions for `.cali` profile files.*
 
-### Caliper Report Toolbar & Row Actions
+### Caliper Report Toolbar, Plotter & Row Actions
 
-- **Toolbar:** **Open .cali...**, **Refresh**, live region **Filter** input, and **Copy Raw Output**.
+- **Toolbar:** **Open .cali...**, **Refresh**, live region **Filter** input, **Copy Raw Output**, and **Plot Report...** (opens the pure-`QPainter` **Array & Timing Plotter** with PNG, SVG, and CSV export).
 - **Row context menu:** Right-click any table row to **Copy Row**, **Copy Region Path**, or **Filter by Region**.
+- **Two linked tabs:** Switch between the sortable **Table** view and the interactive **Timeline & Flamegraph** (`CaliperProfilerView`) view directly inside the Caliper Report dock.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/caliper-report-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="screenshots/caliper-report-light.png">
-  <img alt="Caliper Report dock displaying parsed cali-query rows and toolbar" src="screenshots/caliper-report-dark.png">
+  <img alt="Caliper Report dock displaying parsed cali-query rows from matmul.cali" src="screenshots/caliper-report-dark.png">
 </picture>
 
-*Caliper Report dock displaying parsed `cali-query` timing columns and region paths.*
+*Caliper Report dock displaying parsed `cali-query` timing columns and hierarchical region paths from a real `matmul.cali` run.*
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="screenshots/caliper-report-context-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="screenshots/caliper-report-context-light.png">
-  <img alt="Caliper Report dock with live region filter applied" src="screenshots/caliper-report-context-dark.png">
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/timing-plotter-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/timing-plotter-light.png">
+  <img alt="Array and Timing Plotter dialog rendering Caliper region timings with PNG, SVG, and CSV export" src="screenshots/timing-plotter-dark.png">
 </picture>
 
-*Caliper Report dock filtered to `compute_` regions.*
+*Array & Timing Plotter opened from Caliper Report (`Plot Report...`) with 1x/2x PNG, vector SVG, and CSV export.*
+
+---
+
+## Timeline, Flamegraph & Multi-Run Compare
+
+Switch to the **Timeline & Flamegraph** tab inside **Caliper Report** to inspect profiles visually with pure `QPainter` rendering (no GPU or QML required):
+
+- **Flamegraph & Icicle View:** Works on every `.cali` file (including aggregate `runtime-profile` and `spot` captures). Click any frame to zoom into a subtree with interactive breadcrumb navigation, toggle **Icicle** orientation, search regions with live matched `% of total` calculation, or enable **Color by Delta** when comparing two runs.
+- **Swimlane Timeline View:** Automatically renders collapsible Process / MPI Rank / OpenMP Thread lanes with nested region bars on a zoomable time axis whenever timestamped trace data (`event-trace` / `time.offset`) is present.
+- **Multi-Run Compare View:** Click **Add Compare...** to load a second `.cali` run (for example `-O2` vs `-O0` builds) and inspect side-by-side grouped bar charts, signed `Delta (ms)` / `Delta %` tables, and the **Run Metadata** & **Selected Region** inspector.
+- **Direct Export:** Export the active Flamegraph, Timeline, or Compare view to **PNG**, **SVG**, or **CSV** directly from the toolbar.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/caliper-flamegraph-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/caliper-flamegraph-light.png">
+  <img alt="Caliper Profiler Flamegraph view showing matmul_naive and matmul_ikj hierarchy with Run Metadata and Selected Region inspector" src="screenshots/caliper-flamegraph-dark.png">
+</picture>
+
+*Interactive Flamegraph view populated from a real `matmul.cali` capture with breadcrumb zoom and Run Metadata / Selected Region inspector.*
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/caliper-timeline-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/caliper-timeline-light.png">
+  <img alt="Caliper Profiler Swimlane Timeline view showing timestamped trace.cali spans on a millisecond time axis" src="screenshots/caliper-timeline-dark.png">
+</picture>
+
+*Swimlane Timeline view populated from a real `event-trace` (`trace.cali`) capture showing nested region spans along a zoomable time axis.*
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/caliper-compare-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/caliper-compare-light.png">
+  <img alt="Caliper Profiler Compare Runs view comparing -O2 and -O0 matmul runs with grouped bar chart and signed delta percentages" src="screenshots/caliper-compare-dark.png">
+</picture>
+
+*Multi-Run Compare view contrasting `-O2` (`matmul_O2.cali`) against `-O0` (`matmul_O0.cali`) with grouped bar charts and signed delta percentages.*
+
+---
+
+## Multi-Rank MPI & OpenMP Captures
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/caliper-report-mpi-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="screenshots/caliper-report-mpi-light.png">
-  <img alt="Caliper Report dock showing MPI matrix multiplication regions" src="screenshots/caliper-report-mpi-dark.png">
+  <img alt="Caliper Report dock showing 4-rank MPI matrix multiplication regions" src="screenshots/caliper-report-mpi-dark.png">
 </picture>
 
-*Caliper Report inspecting a multi-rank MPI matrix multiplication `.cali` capture.*
+*Caliper Report inspecting a 4-rank MPI matrix multiplication (`mpi_matmul.cali`) capture.*
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/caliper-report-omp-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="screenshots/caliper-report-omp-light.png">
-  <img alt="Caliper Report dock showing OpenMP parallel matrix multiplication regions" src="screenshots/caliper-report-omp-dark.png">
+  <img alt="Caliper Report dock showing 4-thread OpenMP parallel matrix multiplication regions" src="screenshots/caliper-report-omp-dark.png">
 </picture>
 
-*Caliper Report inspecting an OpenMP parallel matrix multiplication `.cali` capture.*
+*Caliper Report inspecting a 4-thread OpenMP parallel matrix multiplication (`omp_matmul.cali`) capture.*
 
 ---
 
@@ -139,3 +179,9 @@ cali-query -q "SELECT *,sum(time.inclusive.duration) FORMAT table" run.cali
 ```
 
 For a complete C++ walkthrough with source annotations, build commands, and cache-locality analysis, see [Caliper Example: Matrix Multiplication](caliper-matmul-example). For full Caliper documentation, visit the [LLNL Caliper Documentation](https://software.llnl.gov/Caliper/).
+
+---
+
+## Attribution
+
+GridLock's optional runtime Caliper integration interfaces with [LLNL Caliper](https://github.com/LLNL/Caliper) (`Copyright (c) 2015-2024, Lawrence Livermore National Security, LLC. All rights reserved.`, BSD 3-Clause License, `LLNL-CODE-678900`). Neither the name of Lawrence Livermore National Security, LLC, nor the names of Caliper's contributors are used to endorse or promote GridLock.

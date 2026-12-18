@@ -47,7 +47,13 @@ GridLock manages the central source editor (`EditorTabManager` / `SourceCodeView
   <img alt="GridLock Suckless ZEN Editing Mode showing pure source-only layout" src="screenshots/zen-mode-dark.png">
 </picture>
 
-- **Live `Preferences -> Docks & Panels` Sync & Terminal Shell Persistence:** Opening **Preferences -> Docks & Panels** synchronizes every toggle button directly from `MainWindow`'s live visible docks and bottom-rail tabs (ensuring hidden or tab-obscured docks never report false positives), and **Preferences -> Terminal** persists your chosen login shell (`zsh`, `/usr/bin/zsh`, `bash`, etc.) cleanly across restarts.
+- **Editable Layout Profiles & Live `Preferences -> Docks & Panels` Sync:** Open **Preferences -> Appearance -> Docks & Panels** to switch, update, create, rename, delete, or reset built-in (`Source`, `Debug`, `Binary`) and custom **Layout Profiles** persisted in `config.toml`. Opening **Docks & Panels** synchronizes every toggle button directly from `MainWindow`'s live visible docks and bottom-rail tabs (ensuring hidden or tab-obscured docks never report false positives), and **Preferences -> Terminal** persists your chosen login shell (`zsh`, `/usr/bin/zsh`, `bash`, etc.) cleanly across restarts.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/layout-profiles-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/layout-profiles-light.png">
+  <img alt="Preferences Docks and Panels page showing Editable Layout Profiles toolbar and grouped dock toggles" src="screenshots/layout-profiles-dark.png">
+</picture>
 
 ---
 

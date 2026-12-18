@@ -177,7 +177,17 @@ CALI_CONFIG="runtime-report,spot(output=matmul.cali)" ./matmul_cali
   <img alt="Caliper Report dock comparing matmul_naive and matmul_ikj timings" src="screenshots/caliper-report-serial-dark.png">
 </picture>
 
-*Caliper Report comparing `compute_naive` (`matmul_naive`) against `compute_ikj` (`matmul_ikj`).*
+*Caliper Report comparing `matmul_naive` against `matmul_ikj` from a real `matmul.cali` capture.*
+
+Switch to the **Timeline & Flamegraph** tab to visualize the call-path hierarchy, inspect `event-trace` swimlanes, or click **Add Compare...** to compare `-O2` against `-O0` builds side by side:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/caliper-flamegraph-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/caliper-flamegraph-light.png">
+  <img alt="Caliper Flamegraph showing matmul_naive and matmul_ikj inclusive percentages" src="screenshots/caliper-flamegraph-dark.png">
+</picture>
+
+*Interactive Flamegraph highlighting the share of total runtime spent in `matmul_naive` versus `matmul_ikj`.*
 
 ### From the Terminal
 

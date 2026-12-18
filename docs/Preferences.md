@@ -64,14 +64,20 @@ Customizes the **Execution & Stepping Toolbar** presentation and the full ordere
 
 ## 3. Editing & Snippets
 
-Controls `PieceTable` editor indentation (`Tab Width`, `Spaces` vs. `Tabs`), visible whitespace, word wrap, edge column guide, **Rainbow Brackets**, **LSP Inlay Hints** (with automatic hiding in ZEN mode), **LSP Semantic Highlighting & Inactive `#if 0` Dimming**, **Format on Save** (`clang-format` / `fprettify`), config/doc syntax highlighting (`TOML`, `YAML`, `Markdown`, `CSV`), inline variable value lenses when paused, **Sticky Scope Headers** (`editor.sticky_scroll`), opt-in **Vim modal editing** (`editor.vim_mode`), and dynamic event-point gutter width bounds (`Min` / `Max` px).
+Controls `PieceTable` editor indentation (`Tab Width`, `Spaces` vs. `Tabs`), visible whitespace, word wrap, edge column guide, **Rainbow Brackets**, **LSP Inlay Hints** (with automatic hiding in ZEN mode), **LSP Semantic Highlighting & Inactive `#if 0` Dimming**, **Format on Save** (`clang-format` / `fprettify`), config/doc syntax highlighting (`TOML`, `YAML`, `Markdown`, `CSV`), inline variable value lenses when paused, **Sticky Scope Headers** (`editor.sticky_scroll`), **Relative Line Numbers** (`editor.relative_line_numbers`, hybrid Vim-style numbering keeping the current absolute line visible while displaying distance for surrounding lines), opt-in **Vim modal editing** (`editor.vim_mode`), and **Mouse-Resizable Dynamic Gutter** width bounds (`Min` / `Max` px, plus drag-to-resize on the right gutter edge with double-click reset).
 
 The dedicated **Snippets** category manages global (`~/.config/gridlock/snippets.toml`), workspace (`.gridlock/snippets.toml`), and imported `snippets.d/snippets-<slug>.toml` templates across **Installed Snippets** and **Import Snippet Packs** (GitHub, GitLab, Codeberg, Gitea/Forgejo, custom Git, Gist, and Pastebin). See the full [Snippets & Multi-Forge Pack Importer Guide](snippets).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/prefs_editing-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="screenshots/prefs_editing-light.png">
-  <img alt="Preferences Editing tab showing indentation, rainbow brackets, inline variable values, sticky scroll, Vim mode, and gutter width bounds" src="screenshots/prefs_editing-dark.png">
+  <img alt="Preferences Editing tab showing indentation, rainbow brackets, inline variable values, sticky scroll, Vim mode, relative line numbers, and gutter width bounds" src="screenshots/prefs_editing-dark.png">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/editor-relative-gutter-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/editor-relative-gutter-light.png">
+  <img alt="Source editor showing hybrid relative line numbers, breakpoints, active execution line, and widened mouse-resizable gutter" src="screenshots/editor-relative-gutter-dark.png">
 </picture>
 
 ---

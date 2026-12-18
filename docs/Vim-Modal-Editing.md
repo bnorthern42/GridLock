@@ -16,7 +16,7 @@ Vim modal editing is opt-in (`false` by default) and can be toggled globally, pe
    [editor]
    vim_mode = true
    ```
-3. **Inline Ex Command Bar (`:`):** Run `:set vim`, `:set novim`, or `:set vim!`.
+3. **Inline Ex Command Bar (`:`):** Run `:set vim`, `:set novim`, or `:set vim!`. You can also toggle hybrid relative line numbers live with `:set rnu`, `:set nornu`, `:set rnu!`, `:set rnu?`, `:set relativenumber`, or `:set norelativenumber` (synchronized immediately across open editors and persisted via `ConfigManager`).
 4. **Lua Scripting (`init.lua`):**
    ```lua
    local active = gl.editor.vim_mode()       -- query current boolean state

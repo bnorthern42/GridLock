@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **LLNL Caliper Timeline, Flamegraph & Multi-Run Compare (`CaliperProfilerView`, `CaliperFlamegraphWidget`, `CaliperTimelineWidget`, `CaliperProfileModel`, `CaliperReportWidget`):** Added a pure-`QPainter` **Timeline & Flamegraph** tab inside the Caliper Report dock featuring an interactive Flamegraph / Icicle view with breadcrumb zoom, region search (`% of total`), and delta coloring; a collapsible Swimlane Timeline view for timestamped `event-trace` captures; side-by-side Multi-Run Compare with grouped bar charts and signed `Delta (ms)` / `Delta %` tables; a docked Run Metadata & Selected Region inspector; and direct PNG, SVG, and CSV export.
+- **Array & Timing Plotter (`TimingPlotterDialog`, `TimingPlotCanvasWidget`, `PlotDataModel`):** Added a lightweight, pure-`QPainter` plotting dialog accessible from Execution Control Center (**Timepoints** and **Caliper Profiler** pages) and the **Caliper Report** dock (`Plot Report...`), supporting grouped bar and line charts with 1x/2x PNG, vector SVG (`Qt6::Svg`), CSV export, and clipboard image copy.
+- **Hybrid Relative Line Numbers (`ConfigManager`, `EditingSettingsPage`, `SourceCodeView*`, `VimExCommandBar`):** Added persistent `editor.relative_line_numbers` support in **Preferences -> Editing** and live Vim Ex command toggles (`:set rnu`, `:set nornu`, `:set rnu!`, `:set rnu?`, `:set relativenumber`, `:set norelativenumber`) displaying distance from the active cursor line while keeping the current absolute line number visible.
+- **Mouse-Resizable Dynamic Editor Gutter (`SourceCodeViewGutter`, `ConfigManager`):** Enabled dragging the right edge of the editor gutter to customize gutter width while preserving a dynamic minimum floor for breakpoints, event icons, git blame lanes, and line-number digits, with double-click reset to automatic sizing.
+- **Local Caliper Profiling Runner (`scripts/run_caliper.mjs`, `.gitignore`):** Added a zero-dependency local Node.js helper script for running targets under LLNL Caliper (`runtime-profile`, `event-trace`, `mpirun`, `LD_PRELOAD`) and ignored `*.cali` capture files in `.gitignore`.
+
+### Changed
+- **Execution Control Center Caliper Sidebar Page (`ExecutionControlDockCaliperPage`, `ExecutionControlDock`):** Moved Caliper launch controls out of the cramped bottom strip into a dedicated **PROFILING -> Caliper Profiler** left-sidebar page with live `On`/`Off` status badge, `CALI_CONFIG` / `LD_PRELOAD` preview, `.cali` output path controls, and direct **Open in Caliper Report** / **Plot Report...** actions.
+- **Modular File Splitting (`ConfigManager*`, `SourceCodeView*`, `tests/ui/`):** Partitioned high-risk near-950-line source, header, and test files into cohesive translation units (`<= 750` lines each) without changing public APIs or `include/gridlock/plugin_*.h`.
+
+### Fixed
+- **Caliper Report Real `.cali` Parsing (`CaliperQueryParser`, `CaliperReportWidget`):** Fixed `cali-query` table and JSON parsing so hierarchical region paths and numeric timing columns populate cleanly with no blank `spot.channel` rows.
+- **LSP Completion Popup Blink on Vim Command Mode (`SourceCodeView*`, `LspCompletionPopup`):** Eliminated the 1-frame LSP completion popup flash when entering Vim command mode (`:`, `;`, `/`, `?`, `<leader>`) by suppressing popup triggers and pending completion timers before `show()`.
+
 ## [0.17.1] - 2026-12-16
 
 ### Fixed

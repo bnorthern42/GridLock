@@ -4,6 +4,26 @@ Extended visual tour of GridLock's workstation tools, preferences, remote debugg
 
 ---
 
+## `v0.17.5` LLNL Caliper Profiler, Timing Plotter, Relative Line Numbers & Layout Profiles
+
+| Caliper Flamegraph & Metadata Inspector (`matmul.cali`) | Caliper Swimlane Timeline (`event-trace` / `trace.cali`) |
+| :---: | :---: |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/caliper-flamegraph-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/caliper-flamegraph-light.png"><img alt="Caliper Flamegraph view showing matmul_naive and matmul_ikj hierarchy with Run Metadata and Selected Region inspector" src="screenshots/caliper-flamegraph-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/caliper-timeline-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/caliper-timeline-light.png"><img alt="Caliper Swimlane Timeline view showing timestamped trace.cali spans on a millisecond axis" src="screenshots/caliper-timeline-dark.png"></picture> |
+
+| Caliper Multi-Run Compare (`-O2` vs `-O0` Delta Table) | Execution Control Center (`PROFILING -> Caliper Profiler`) |
+| :---: | :---: |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/caliper-compare-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/caliper-compare-light.png"><img alt="Caliper Multi-Run Compare view contrasting -O2 and -O0 runs with grouped bars and signed deltas" src="screenshots/caliper-compare-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/caliper-exec-center-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/caliper-exec-center-light.png"><img alt="Execution Control Center Caliper Profiler sidebar page with runtime-report preset and injected environment preview" src="screenshots/caliper-exec-center-dark.png"></picture> |
+
+| Array & Timing Plotter (`PNG` / `SVG` / `CSV` Export) | Hybrid Relative Line Numbers & Mouse-Resizable Gutter |
+| :---: | :---: |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/timing-plotter-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/timing-plotter-light.png"><img alt="Pure-QPainter Array and Timing Plotter dialog rendering real matmul.cali timings with PNG, SVG, and CSV export" src="screenshots/timing-plotter-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/editor-relative-gutter-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/editor-relative-gutter-light.png"><img alt="Source editor showing hybrid relative line numbers, breakpoints, active execution line, and widened mouse-resizable gutter" src="screenshots/editor-relative-gutter-dark.png"></picture> |
+
+| Editable Layout Profiles (`Preferences -> Docks & Panels`) | Caliper Report Table (`cali-query` Multi-Rank MPI) |
+| :---: | :---: |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/layout-profiles-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/layout-profiles-light.png"><img alt="Preferences Docks and Panels page with Editable Layout Profiles toolbar and dock toggles" src="screenshots/layout-profiles-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/caliper-report-mpi-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/caliper-report-mpi-light.png"><img alt="Caliper Report dock displaying 4-rank MPI matrix multiplication timings" src="screenshots/caliper-report-mpi-dark.png"></picture> |
+
+---
+
 ## `v0.17` Code Editing, LSP 3.17, Snippets, Git Blame & Theme Customization
 
 | Bottom `Build` Rail & `Code Diagnostics` Dock (`Quick Fix` / `Fix All`) | Synchronized Multi-Pane Git Blame, Context Menu & Hunk Popover |
