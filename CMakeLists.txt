@@ -958,6 +958,8 @@ foreach(_icon_size IN ITEMS 16 32 48 64 128 256 512)
 endforeach()
 install(FILES "resources/icons/hicolor/128x128/apps/gridlock.png"
         DESTINATION "${CMAKE_INSTALL_DATADIR}/pixmaps")
+install(DIRECTORY docs/reference
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/gridlock/docs")
 
 # ---------------------------------------------------------------------------
 # Headless CTest suites (mirroring meson.build)

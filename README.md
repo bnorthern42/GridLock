@@ -197,6 +197,7 @@ All pages in `docs/` are mirrored automatically to the [GridLock GitHub Wiki](ht
 * [MPI (Message Passing Interface) Reference](docs/reference/mpi.md)
 * [OpenMP Reference](docs/reference/openmp.md)
 * [POSIX Threads (Pthreads) Reference](docs/reference/pthreads.md)
+* [Slurm Workload Manager Reference](docs/reference/slurm.md)
 * [x86-64 (AMD64) Assembly Reference](docs/reference/asm-x86_64.md)
 * [ARMv8-A (AArch64) Assembly Reference](docs/reference/asm-armv8.md)
 

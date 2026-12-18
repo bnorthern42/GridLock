@@ -57,9 +57,10 @@ QString loadingPlaceholderHtml(const QString& message) {
 }
 
 QStringList bundledReferenceGuideTopics() {
-    return {QStringLiteral("ref:cpp"),     QStringLiteral("ref:c"),          QStringLiteral("ref:fortran"),
-            QStringLiteral("ref:gdb"),     QStringLiteral("ref:mpi"),        QStringLiteral("ref:openmp"),
-            QStringLiteral("ref:pthreads"), QStringLiteral("ref:asm-x86_64"), QStringLiteral("ref:asm-armv8")};
+    return {QStringLiteral("ref:cpp"),      QStringLiteral("ref:c"),          QStringLiteral("ref:fortran"),
+            QStringLiteral("ref:gdb"),      QStringLiteral("ref:mpi"),        QStringLiteral("ref:openmp"),
+            QStringLiteral("ref:pthreads"), QStringLiteral("ref:slurm"),      QStringLiteral("ref:asm-x86_64"),
+            QStringLiteral("ref:asm-armv8")};
 }
 
 QString resolveBundledReferenceGuideHtml(const QString& key) {
@@ -562,7 +563,8 @@ ReferenceManualWidget::ReferenceManualWidget(QWidget* parent) : QWidget(parent) 
         QStringLiteral("gdb-mi"), QStringLiteral("x86_64-abi"),
         QStringLiteral("ref:cpp"), QStringLiteral("ref:c"), QStringLiteral("ref:fortran"),
         QStringLiteral("ref:mpi"), QStringLiteral("ref:openmp"), QStringLiteral("ref:pthreads"),
-        QStringLiteral("ref:asm-x86_64"), QStringLiteral("ref:asm-armv8"), QStringLiteral("ref:gdb")
+        QStringLiteral("ref:slurm"), QStringLiteral("ref:asm-x86_64"), QStringLiteral("ref:asm-armv8"),
+        QStringLiteral("ref:gdb")
     });
     connect(m_quickTopicCombo, QOverload<int>::of(&QComboBox::activated),
             this, [this](int idx) {

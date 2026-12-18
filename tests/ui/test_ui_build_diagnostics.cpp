@@ -607,6 +607,8 @@ void TestMainWindowUI::testBuildDiagnosticsDockJumpAndSquiggles() {
       QVERIFY(docBrowser->toHtml().contains(darkPal.canvasHex, Qt::CaseInsensitive));
       QVERIFY(refManual.lookupSymbol(QStringLiteral("ref:fortran")));
       QVERIFY(docBrowser->toPlainText().contains(QStringLiteral("iso_fortran_env")));
+      QVERIFY(refManual.lookupSymbol(QStringLiteral("ref:slurm")));
+      QVERIFY(docBrowser->toPlainText().contains(QStringLiteral("slurmctld")));
 
       // UX-072: ExpressionEvaluatorWidget defaults to All Ranks only, disables actions when empty,
       // supports Up/Down history recall, and re-renders cached multi-rank HTML on theme change.

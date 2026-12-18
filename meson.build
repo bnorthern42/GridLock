@@ -1753,6 +1753,7 @@ endif
 
 subdir('tutorial')
 install_subdir('tutorial', install_dir : get_option('datadir') / 'gridlock')
+install_subdir('docs/reference', install_dir : get_option('datadir') / 'gridlock/docs')
 
 # ---------------------------------------------------------------------------
 # Manual user-initiated sanitizer stress-soak targets (excluded from default

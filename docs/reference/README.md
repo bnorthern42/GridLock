@@ -15,13 +15,14 @@ GridLock's standalone engineering reference manuals for parallel runtimes, multi
 
 ---
 
-## 2. Parallel & Threading Runtimes
+## 2. Parallel, Threading & Cluster Runtimes
 
 | Manual | Scope & GridLock Integration |
 | :--- | :--- |
 | **[MPI (Message Passing Interface) Reference](mpi.md)** | MPI-3.1 / MPI-4.0 rank execution model, `MPI_Init_thread` levels, communicators and Cartesian topologies, blocking vs. non-blocking (`MPI_Isend`/`MPI_Irecv`) point-to-point messaging, collectives, derived datatypes, RMA windows, and diagnosing deadlocks, collective mismatches, and `MPIR`/`mqs_` message queues in GridLock. |
 | **[OpenMP Reference](openmp.md)** | Fork-join thread teams, `#pragma omp parallel for` / `!$omp parallel do` scheduling (`static`, `dynamic`, `guided`), data-sharing clauses (`private`, `firstprivate`, `reduction`), task DAGs (`task`, `depend`), SIMD/target directives, `OMP_*` affinity variables, and **OpenMP OMPD Inspector** debugging. |
 | **[POSIX Threads (Pthreads) Reference](pthreads.md)** | `pthread_create` / `join` lifecycle, mutex types & lock-ordering hierarchies, condition-variable predicate loops, RW-locks, barriers, TLS, async-signal-safe multi-threaded signal handling (`pthread_sigmask` + `sigwait`), and `scheduler-locking` / TSan/Helgrind workflows. |
+| **[Slurm Workload Manager Reference](slurm.md)** | `slurmctld`/`slurmd`/`slurmdbd` + MUNGE architecture, `sinfo`/`sbatch`/`srun`/`salloc`/`squeue`/`sacct`/`sstat` cheat sheet, `#SBATCH` templates (OpenMP, MPI, hybrid, job arrays), PMIx/PMI-2 vs. `mpirun` launching, interactive debugging, and GridLock's local Slurm Docker test harness. |
 
 ---
 
