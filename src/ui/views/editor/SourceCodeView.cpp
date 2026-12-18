@@ -888,21 +888,9 @@ void SourceCodeView::reloadStyle() {
         m_editorViewport->set_palette_colors(vpPal);
     }
     if (m_treeSitter) {
-        services::editor::SyntaxPalette syn;
-        if (!isDark) {
-            if (activeId == QLatin1String("solarized_light"))
-                syn = {QColor("#859900"), QColor("#b58900"), QColor("#268bd2"), QColor("#2aa198"), QColor("#d33682"), QColor("#93a1a1"), QColor("#cb4b16"), QColor("#dc322f"), textCol};
-            else if (activeId == QLatin1String("catppuccin_latte"))
-                syn = {QColor("#8839ef"), QColor("#df8e1d"), QColor("#1e66f5"), QColor("#40a02b"), QColor("#fe640b"), QColor("#7c7f93"), QColor("#ea76cb"), QColor("#d20f39"), textCol};
-            else if (activeId == QLatin1String("one_light"))
-                syn = {QColor("#a626a4"), QColor("#c18401"), QColor("#4078f2"), QColor("#50a14f"), QColor("#986801"), QColor("#696c77"), QColor("#0184bc"), QColor("#e45649"), textCol};
-            else if (activeId == QLatin1String("bluloco_light"))
-                syn = {QColor("#0098dd"), QColor("#df631c"), QColor("#23974a"), QColor("#c5a332"), QColor("#ce33c0"), QColor("#6b7280"), QColor("#7a82da"), QColor("#d52753"), textCol};
-            else if (activeId == QLatin1String("paper_nord"))
-                syn = {QColor("#5e81ac"), QColor("#4c566a"), QColor("#2e5f8a"), QColor("#4f7d47"), QColor("#8f4f85"), QColor("#6b778d"), QColor("#b45309"), QColor("#bf616a"), textCol};
-            else
-                syn = {QColor("#7c3aed"), QColor("#b45309"), QColor(activePal.accentHex), QColor("#15803d"), QColor("#c2410c"), QColor(activePal.mutedTextHex), QColor("#0e7490"), QColor("#be123c"), textCol};
-        }
+        const auto syn = services::editor::SyntaxPalette::forTheme(
+            activeId, isDark, canvasCol, textCol, QColor(activePal.accentHex),
+            QColor(activePal.mutedTextHex));
         m_treeSitter->set_syntax_palette(syn);
     }
     updateTabStopDistance();

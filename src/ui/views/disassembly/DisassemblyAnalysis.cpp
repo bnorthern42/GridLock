@@ -11,6 +11,7 @@
 #include "DisassemblyCfgBuilder.hpp"
 #include "../../dialogs/debugger/XrefInspectorDialog.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
+#include "../../../services/editor/TreeSitterService.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -443,13 +444,17 @@ void DisassemblyView::rebuildCfgScene() {
       static const QRegularExpression kBranchRe(QStringLiteral("\\b(je|jne|jg|jl|jmp|jz|jnz)\\b"));
       static const QRegularExpression kCallRe(
           QStringLiteral("\\b(call|callq|bl|blr|ret|retq|retaa|retab|leave)\\b"));
-      static const QRegularExpression kMoveRe(QStringLiteral("\\b(push|pop|sub|add|lea|mov)\\b"));
+      static const QRegularExpression kMoveRe(QStringLiteral("\\b(push|pop|sub|add|lea|mov|endbr64)\\b"));
+      const auto pal = gridlock::core::ThemeManager::activePalette();
+      const auto cfgSyn = gridlock::services::editor::SyntaxPalette::forTheme(
+          gridlock::core::ThemeManager::instance().activeThemeId(), isDark, QColor(pal.canvasHex),
+          bodyFg, QColor(pal.accentHex), QColor(pal.mutedTextHex));
       if (isCurrentInst) txt->setBrush(isDark ? QColor("#ffffff") : bodyFg);
-      else if (instLine.startsWith(QStringLiteral("(fcn)"))) txt->setBrush(isDark ? QColor("#dcdcaa") : QColor("#9a6700"));
-      else if (instLine.startsWith(';')) txt->setBrush(isDark ? QColor("#6a9955") : QColor("#116329"));
-      else if (instLine.contains(kBranchRe)) txt->setBrush(isDark ? QColor("#ce9178") : QColor("#cf222e"));
-      else if (instLine.contains(kCallRe)) txt->setBrush(isDark ? QColor("#4ec9b0") : QColor("#0550ae"));
-      else if (instLine.contains(kMoveRe)) txt->setBrush(isDark ? QColor("#569cd6") : QColor("#0969da"));
+      else if (instLine.startsWith(QStringLiteral("(fcn)"))) txt->setBrush(cfgSyn.type);
+      else if (instLine.startsWith(';')) txt->setBrush(cfgSyn.comment);
+      else if (instLine.contains(kBranchRe)) txt->setBrush(cfgSyn.reg);
+      else if (instLine.contains(kCallRe)) txt->setBrush(cfgSyn.function);
+      else if (instLine.contains(kMoveRe)) txt->setBrush(cfgSyn.keyword);
       else txt->setBrush(bodyFg);
       txt->setPos(boxX + 8.0, lineY);
       txt->setZValue(3.0);

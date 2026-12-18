@@ -28,18 +28,10 @@ void SnippetSyntaxHighlighter::setLanguage(const QString& language) {
 
 void SnippetSyntaxHighlighter::refreshColors() {
   const auto pal = core::managers::ThemeManager::activePalette();
-  services::editor::SyntaxPalette syn;
-  if (!pal.isDark) {
-    syn.keyword = QColor(QStringLiteral("#7c3aed"));
-    syn.type = QColor(QStringLiteral("#b45309"));
-    syn.function = QColor(QStringLiteral("#1d4ed8"));
-    syn.string_lit = QColor(QStringLiteral("#15803d"));
-    syn.number = QColor(QStringLiteral("#c2410c"));
-    syn.comment = QColor(QStringLiteral("#6b7280"));
-    syn.preprocessor = QColor(QStringLiteral("#0e7490"));
-    syn.reg = QColor(QStringLiteral("#be123c"));
-    syn.op = QColor(pal.textHex);
-  }
+  const QString themeId = core::managers::ThemeManager::instance().activeThemeId();
+  const auto syn = services::editor::SyntaxPalette::forTheme(
+      themeId, pal.isDark, QColor(pal.canvasHex), QColor(pal.textHex), QColor(pal.accentHex),
+      QColor(pal.mutedTextHex));
 
   m_keywordFmt = QTextCharFormat();
   m_keywordFmt.setForeground(syn.keyword);

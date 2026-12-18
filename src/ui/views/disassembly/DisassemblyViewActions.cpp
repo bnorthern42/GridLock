@@ -22,6 +22,7 @@
 
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
+#include "../../../services/editor/TreeSitterService.hpp"
 
 namespace gridlock::ui {
 
@@ -29,15 +30,33 @@ AsmSyntaxHighlighter::AsmSyntaxHighlighter(QTextDocument* parent) : QSyntaxHighl
   reloadRules();
 }
 
-/** @brief Recompiles highlighting rules from active configuration colors and themes. */
+/** @brief Recompiles highlighting rules from active theme and syntax palette tokens. */
 void AsmSyntaxHighlighter::reloadRules() {
   highlightingRules.clear();
   HighlightingRule rule;
   const auto pal = gridlock::core::ThemeManager::activePalette();
-  const bool isDark = pal.isDark;
+  const QString themeId = gridlock::core::ThemeManager::instance().activeThemeId();
+  const QColor canvasCol(pal.canvasHex);
+  const auto syn = gridlock::services::editor::SyntaxPalette::forTheme(
+      themeId, pal.isDark, canvasCol, QColor(pal.textHex), QColor(pal.accentHex),
+      QColor(pal.mutedTextHex));
+
+  auto resolveAsmColor = [&](const QString& cfgHex, const QLatin1String defaultLegacyHex,
+                             const QColor& themeFallback) -> QColor {
+    if (pal.isDark && cfgHex.compare(defaultLegacyHex, Qt::CaseInsensitive) != 0) {
+      const QColor custom(cfgHex);
+      if (custom.isValid() &&
+          gridlock::core::ThemeManager::ThemePalette::wcagContrastRatio(custom, canvasCol) >= 4.5) {
+        return custom;
+      }
+    }
+    return themeFallback;
+  };
 
   QTextCharFormat opcodeFormat;
-  opcodeFormat.setForeground(QColor(gridlock::core::ConfigManager::instance().assemblyOpcode()));
+  opcodeFormat.setForeground(resolveAsmColor(
+      gridlock::core::ConfigManager::instance().assemblyOpcode(), QLatin1String("#00ff7f"),
+      syn.keyword));
   opcodeFormat.setFontWeight(QFont::Bold);
   static const char* const kOpcodes[] = {
       "mov", "movl", "movq", "movsd", "movss", "movaps", "push", "pushq", "sub", "subq",
@@ -48,7 +67,7 @@ void AsmSyntaxHighlighter::reloadRules() {
   }
 
   QTextCharFormat branchFormat;
-  branchFormat.setForeground(isDark ? QColor(QStringLiteral("#dcdcaa")) : QColor(QStringLiteral("#9a3412")));
+  branchFormat.setForeground(syn.type);
   branchFormat.setFontWeight(QFont::Bold);
   static const char* const kBranches[] = {
       "jmp", "je", "jz", "jne", "jnz", "jg", "jge", "jl", "jle", "ja", "jae", "jb", "jbe"};
@@ -57,35 +76,46 @@ void AsmSyntaxHighlighter::reloadRules() {
   }
 
   QTextCharFormat callFormat;
-  callFormat.setForeground(isDark ? QColor(QStringLiteral("#4ec9b0")) : QColor(QStringLiteral("#0f766e")));
+  callFormat.setForeground(syn.function);
   callFormat.setFontWeight(QFont::Bold);
   rule.pattern = QRegularExpression(QStringLiteral("\\b(call|callq)\\b"));
   rule.format = callFormat;
   highlightingRules.append(rule);
 
   QTextCharFormat retFormat;
-  retFormat.setForeground(isDark ? QColor(pal.errorHex) : QColor(QStringLiteral("#b91c1c")));
+  retFormat.setForeground(syn.reg);
   retFormat.setFontWeight(QFont::Bold);
   rule.pattern = QRegularExpression(QStringLiteral("\\b(ret|retq|leave|leaveq)\\b"));
   rule.format = retFormat;
   highlightingRules.append(rule);
 
   QTextCharFormat registerFormat;
-  registerFormat.setForeground(QColor(gridlock::core::ConfigManager::instance().assemblyRegister()));
+  registerFormat.setForeground(resolveAsmColor(
+      gridlock::core::ConfigManager::instance().assemblyRegister(), QLatin1String("#ff7f50"),
+      syn.preprocessor));
   rule.pattern = QRegularExpression(
       QStringLiteral("(?:%[a-z0-9]+|\\b(?:r|e)?(?:ax|bx|cx|dx|si|di|bp|sp|ip)\\b|\\br(?:8|9|10|11|12|13|14|15)(?:d|w|b)?\\b|\\bxmm[0-9]+\\b)"));
   rule.format = registerFormat;
   highlightingRules.append(rule);
 
   QTextCharFormat hexFormat;
-  hexFormat.setForeground(QColor(gridlock::core::ConfigManager::instance().assemblyAddress()));
+  hexFormat.setForeground(resolveAsmColor(
+      gridlock::core::ConfigManager::instance().assemblyAddress(), QLatin1String("#555555"),
+      syn.number));
   rule.pattern = QRegularExpression(QStringLiteral("0x[0-9a-fA-F]+"));
   rule.format = hexFormat;
   highlightingRules.append(rule);
 
+  QTextCharFormat symbolFormat;
+  symbolFormat.setForeground(syn.string_lit);
+  rule.pattern = QRegularExpression(QStringLiteral("<[^>]+>"));
+  rule.format = symbolFormat;
+  highlightingRules.append(rule);
+
   QTextCharFormat commentFormat;
-  commentFormat.setForeground(isDark ? QColor(QStringLiteral("#6a9955")) : QColor(QStringLiteral("#15803d")));
-  rule.pattern = QRegularExpression(QStringLiteral("(?:;.*$|<[^>]+>)"));
+  commentFormat.setForeground(syn.comment);
+  commentFormat.setFontItalic(true);
+  rule.pattern = QRegularExpression(QStringLiteral(";.*$"));
   rule.format = commentFormat;
   highlightingRules.append(rule);
 
@@ -270,21 +300,23 @@ void DisassemblyView::updateDisassembly(const QString& asmCode) {
 /** @brief Highlights the active instruction pointer line and search token matches in linear assembly. */
 void DisassemblyView::highlightActiveInstruction() {
   if (!m_linearEdit) return;
-  const bool isDark = gridlock::core::ThemeManager::instance().isDarkMode();
+  const auto pal = gridlock::core::ThemeManager::activePalette();
   QList<QTextEdit::ExtraSelection> selections;
   const int line = lineForAddress(m_currentAddress);
   if (line >= 0) {
     if (QTextBlock block = m_linearEdit->document()->findBlockByNumber(line); block.isValid()) {
       QTextCursor cursor(block); m_linearEdit->setTextCursor(cursor); m_linearEdit->centerCursor();
-      QTextEdit::ExtraSelection sel; sel.format.setBackground(isDark ? QColor(0x1f, 0x34, 0x42) : QColor(46, 160, 67, 45));
+      QColor activeRowTint(pal.accentHex);
+      activeRowTint.setAlpha(pal.isDark ? 56 : 38);
+      QTextEdit::ExtraSelection sel; sel.format.setBackground(activeRowTint);
       sel.format.setProperty(QTextFormat::FullWidthSelection, true); sel.cursor = cursor; sel.cursor.clearSelection();
       selections.append(sel);
     }
   }
   if (!m_highlightedToken.isEmpty() && m_linearEdit->document()) {
     QTextCursor tc(m_linearEdit->document());
-    const QColor tokBg = isDark ? QColor(0x3a, 0x44, 0x54) : QColor(0xfe, 0xf0, 0x8a);
-    const QColor tokFg = isDark ? QColor(0xff, 0xd7, 0x00) : QColor(0x71, 0x3f, 0x12);
+    const QColor tokBg(pal.warningBgHex);
+    const QColor tokFg(pal.warningHex);
     while (!(tc = m_linearEdit->document()->find(m_highlightedToken, tc)).isNull()) {
       QTextEdit::ExtraSelection tokSel; tokSel.format.setBackground(tokBg);
       tokSel.format.setForeground(tokFg); tokSel.cursor = tc; selections.append(tokSel);

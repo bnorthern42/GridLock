@@ -13,6 +13,7 @@
 #include "ui/docks/TerminalDockWidget.hpp"
 #include "ui/docks/TerminalSessionContainer.hpp"
 #include "ui/style/WorkstationProxyStyle.hpp"
+#include "ui/views/disassembly/DisassemblyView.hpp"
 
 #include <QApplication>
 #include <QComboBox>
@@ -28,6 +29,8 @@
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QTextBlock>
+#include <QTextLayout>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QtTest/QtTest>
@@ -54,6 +57,7 @@ class AppearanceAndTerminalThemeTests : public QObject {
   void testLazyPreferencesDialogMaterializesPagesOnDemand();
   void testAllLightThemesHaveDistinctPalettesAndContrast();
   void testFindInFilesDockWidgetRethemesCleanlyInLightModes();
+  void testDisassemblyHighlighterUsesActiveThemePaletteAndContrast();
 };
 
 void AppearanceAndTerminalThemeTests::testDeferredThemeSelectionApplyAndReject() {
@@ -620,6 +624,99 @@ void AppearanceAndTerminalThemeTests::testFindInFilesDockWidgetRethemesCleanlyIn
   tm.applyTheme(QStringLiteral("catppuccin_latte"), false);
   QApplication::processEvents();
   verifyLightDock(QStringLiteral("catppuccin_latte"));
+}
+
+void AppearanceAndTerminalThemeTests::testDisassemblyHighlighterUsesActiveThemePaletteAndContrast() {
+  QStandardPaths::setTestModeEnabled(true);
+  QTemporaryDir cfgTmp;
+  QVERIFY(cfgTmp.isValid());
+  const QByteArray prevEnv = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+  const QString prevWs = ConfigManager::instance().workspacePath();
+  auto guard = qScopeGuard([prevEnv, prevWs]() {
+    ConfigManager::instance().setWorkspace(prevWs);
+    if (prevEnv.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevEnv);
+    ThemeManager::instance().clearInMemoryStyleCache();
+  });
+  qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgTmp.path().toUtf8());
+  ConfigManager::instance().setWorkspace(cfgTmp.path());
+
+  auto& tm = ThemeManager::instance();
+  tm.clearInMemoryStyleCache();
+  tm.applyTheme(QStringLiteral("gridlock_slate"), false);
+
+  gridlock::ui::DisassemblyView view;
+  view.setDisassembly(QStringLiteral(
+      "0x00401120 <main+0>:  endbr64                 ; MPI_Init prologue\n"
+      "0x00401124 <main+4>:  push  rbp\n"
+      "0x00401125 <main+5>:  mov   rbp, rsp\n"
+      "0x00401128 <main+8>:  call  0x00401040\n"
+      "0x0040112d <main+13>: je    0x00401178\n"
+      "0x00401132 <main+18>: ret\n"));
+  view.show();
+  QApplication::processEvents();
+
+  auto tokenColor = [&](const QString& needle) -> QColor {
+    const QTextDocument* doc = view.document();
+    if (!doc) return {};
+    for (QTextBlock b = doc->begin(); b.isValid(); b = b.next()) {
+      const int idx = b.text().indexOf(needle);
+      if (idx < 0 || !b.layout()) continue;
+      for (const QTextLayout::FormatRange& r : b.layout()->formats()) {
+        if (idx >= r.start && idx < r.start + r.length && r.format.foreground().style() != Qt::NoBrush) {
+          return r.format.foreground().color();
+        }
+      }
+    }
+    return {};
+  };
+
+  const QColor darkOpcode = tokenColor(QStringLiteral("endbr64"));
+  const QColor darkReg = tokenColor(QStringLiteral("rbp"));
+  QVERIFY2(darkOpcode.isValid(), "Dark disassembly opcode token must be highlighted");
+  QVERIFY2(darkReg.isValid(), "Dark disassembly register token must be highlighted");
+
+  const QStringList lightThemes = {
+      QStringLiteral("daylight_light"), QStringLiteral("solarized_light"),
+      QStringLiteral("catppuccin_latte"), QStringLiteral("one_light"),
+      QStringLiteral("bluloco_light"), QStringLiteral("adwaita_light"),
+      QStringLiteral("github_light"), QStringLiteral("paper_nord"),
+      QStringLiteral("high_contrast_light"),
+  };
+
+  QSet<QString> distinctLightOpcodes;
+  for (const QString& themeId : lightThemes) {
+    tm.applyTheme(themeId, false);
+    QApplication::processEvents();
+
+    const auto pal = ThemeManager::activePalette();
+    const QColor canvas(pal.canvasHex);
+    QVERIFY2(!pal.isDark, qPrintable(themeId + QStringLiteral(" must be light")));
+
+    const QStringList tokens = {QStringLiteral("endbr64"), QStringLiteral("mov"),
+                                QStringLiteral("rbp"),     QStringLiteral("call"),
+                                QStringLiteral("je"),      QStringLiteral("ret"),
+                                QStringLiteral("0x00401120")};
+    for (const QString& tok : tokens) {
+      const QColor fg = tokenColor(tok);
+      QVERIFY2(fg.isValid(), qPrintable(themeId + QStringLiteral(" missing format for ") + tok));
+      QVERIFY2(fg.name().compare(QStringLiteral("#00ff7f"), Qt::CaseInsensitive) != 0,
+               qPrintable(themeId + QStringLiteral(" leaked neon #00ff7f on ") + tok));
+      QVERIFY2(fg.name().compare(QStringLiteral("#ff7f50"), Qt::CaseInsensitive) != 0,
+               qPrintable(themeId + QStringLiteral(" leaked peach #ff7f50 on ") + tok));
+      const double ratio = ThemeManager::ThemePalette::wcagContrastRatio(fg, canvas);
+      QVERIFY2(ratio >= 4.5,
+               qPrintable(QStringLiteral("%1 token '%2' color %3 on %4 contrast %.2f < 4.5")
+                              .arg(themeId, tok, fg.name(), canvas.name())
+                              .arg(ratio)));
+    }
+    distinctLightOpcodes.insert(tokenColor(QStringLiteral("endbr64")).name().toLower());
+  }
+
+  QVERIFY2(distinctLightOpcodes.size() >= 4,
+           "Light themes must apply distinct per-theme opcode colors on live theme switch");
+  QVERIFY2(tokenColor(QStringLiteral("endbr64")) != darkOpcode,
+           "Light mode opcode color must differ from dark mode");
 }
 
 }  // namespace

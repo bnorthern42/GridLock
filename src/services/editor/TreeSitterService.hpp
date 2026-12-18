@@ -16,7 +16,9 @@
 #include <QObject>
 #include <QPointer>
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -97,10 +99,76 @@ struct SyntaxPalette {
   QColor function = {0x61, 0xAF, 0xEF};
   QColor string_lit = {0x98, 0xC3, 0x79};
   QColor number = {0xD1, 0x9A, 0x66};
-  QColor comment = {0x5C, 0x63, 0x70};
+  QColor comment = {0x8B, 0x94, 0x9E};
   QColor preprocessor = {0x56, 0xB6, 0xC2};
   QColor reg = {0xE0, 0x6C, 0x75};
   QColor op = {0xAB, 0xB2, 0xBF};
+
+  /** @brief Returns a theme-matched syntax palette whose foreground tokens meet WCAG AA contrast on @p canvas. */
+  static SyntaxPalette forTheme(const QString& themeId, bool isDark, const QColor& canvas,
+                                const QColor& text, const QColor& accent, const QColor& muted) {
+    auto relLum = [](const QColor& c) noexcept -> double {
+      auto lin = [](double v) noexcept -> double {
+        return (v <= 0.04045) ? (v / 12.92) : std::pow((v + 0.055) / 1.055, 2.4);
+      };
+      return 0.2126 * lin(c.redF()) + 0.7152 * lin(c.greenF()) + 0.0722 * lin(c.blueF());
+    };
+    auto contrast = [&](const QColor& a, const QColor& b) noexcept -> double {
+      const double l1 = relLum(a), l2 = relLum(b);
+      return ((std::max)(l1, l2) + 0.05) / ((std::min)(l1, l2) + 0.05);
+    };
+    auto ensureContrast = [&](QColor fg, double minRatio) -> QColor {
+      if (!fg.isValid() || !canvas.isValid()) return text;
+      for (int i = 0; i < 24 && contrast(fg, canvas) < minRatio; ++i) {
+        fg = isDark ? fg.lighter(110) : fg.darker(110);
+      }
+      return (contrast(fg, canvas) >= minRatio) ? fg : text;
+    };
+
+    SyntaxPalette syn;
+    if (!isDark) {
+      if (themeId == QLatin1String("solarized_light"))
+        syn = {QColor("#859900"), QColor("#b58900"), QColor("#268bd2"), QColor("#2aa198"),
+               QColor("#d33682"), QColor("#586e75"), QColor("#cb4b16"), QColor("#dc322f"), text};
+      else if (themeId == QLatin1String("catppuccin_latte"))
+        syn = {QColor("#8839ef"), QColor("#df8e1d"), QColor("#1e66f5"), QColor("#40a02b"),
+               QColor("#fe640b"), QColor("#6c6f85"), QColor("#ea76cb"), QColor("#d20f39"), text};
+      else if (themeId == QLatin1String("one_light"))
+        syn = {QColor("#a626a4"), QColor("#c18401"), QColor("#4078f2"), QColor("#50a14f"),
+               QColor("#986801"), QColor("#696c77"), QColor("#0184bc"), QColor("#e45649"), text};
+      else if (themeId == QLatin1String("bluloco_light"))
+        syn = {QColor("#0098dd"), QColor("#df631c"), QColor("#23974a"), QColor("#c5a332"),
+               QColor("#ce33c0"), QColor("#6b7280"), QColor("#7a82da"), QColor("#d52753"), text};
+      else if (themeId == QLatin1String("paper_nord"))
+        syn = {QColor("#5e81ac"), QColor("#4c566a"), QColor("#2e5f8a"), QColor("#4f7d47"),
+               QColor("#8f4f85"), QColor("#5e677a"), QColor("#b45309"), QColor("#bf616a"), text};
+      else if (themeId == QLatin1String("github_light"))
+        syn = {QColor("#cf222e"), QColor("#953800"), QColor("#0550ae"), QColor("#116329"),
+               QColor("#8250df"), QColor("#57606a"), QColor("#0a3069"), QColor("#9a6700"), text};
+      else if (themeId == QLatin1String("adwaita_light"))
+        syn = {QColor("#813d9c"), QColor("#a34700"), QColor("#1c71d8"), QColor("#26a269"),
+               QColor("#c64600"), QColor("#5e5c64"), QColor("#1a5fb4"), QColor("#c01c28"), text};
+      else if (themeId == QLatin1String("high_contrast_light"))
+        syn = {QColor("#5b21b6"), QColor("#92400e"), QColor("#0044aa"), QColor("#065f46"),
+               QColor("#9a3412"), QColor("#374151"), QColor("#0e7490"), QColor("#991b1b"), text};
+      else
+        syn = {QColor("#7c3aed"), QColor("#b45309"), accent, QColor("#15803d"),
+               QColor("#c2410c"), muted, QColor("#0e7490"), QColor("#be123c"), text};
+    } else {
+      syn.op = text;
+      if (accent.isValid()) syn.function = accent;
+    }
+
+    syn.keyword = ensureContrast(syn.keyword, 4.5);
+    syn.type = ensureContrast(syn.type, 4.5);
+    syn.function = ensureContrast(syn.function, 4.5);
+    syn.string_lit = ensureContrast(syn.string_lit, 4.5);
+    syn.number = ensureContrast(syn.number, 4.5);
+    syn.comment = ensureContrast(syn.comment, 4.5);
+    syn.preprocessor = ensureContrast(syn.preprocessor, 4.5);
+    syn.reg = ensureContrast(syn.reg, 4.5);
+    return syn;
+  }
 };
 
 /**
