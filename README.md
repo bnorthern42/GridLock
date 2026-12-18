@@ -1,6 +1,6 @@
 # GridLock
 
-*A native, zero-license IDE for C/C++, Fortran, x86/ARM Assembly, and scientific computing - built from the ground up with parallel and distributed programming as a first-class citizen.*
+*An open-source, MIT-licensed, zero-license native Linux IDE and parallel debugger for small research labs, HPC classrooms, and everyday MPI/OpenMP development.*
 
 [![release v0.17.5](https://img.shields.io/badge/release-v0.17.5-brightgreen?style=flat-square)](https://github.com/bnorthern42/GridLock/releases)
 [![docs](https://img.shields.io/badge/docs-GitHub%20Pages-0ea5e9?style=flat-square)](https://bnorthern42.github.io/GridLock/)
@@ -10,7 +10,7 @@
 ![platform Linux](https://img.shields.io/badge/platform-Linux-orange?style=flat-square)
 [![license MIT](https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square)](LICENSE)
 
-**GridLock** is a native Linux IDE written in C++23 and Qt 6 where **parallel and distributed development (MPI, OpenMP, and multi-rank debugging)** sits at the core of the editor, execution model, and inspection tools - not bolted on as an afterthought. It combines a custom zero-copy `PieceTable` editor engine, Tree-sitter AST navigation, optional Vim modal editing, and synchronized multi-rank GDB (`GDB/MI3`) + LLDB (`DAP`) debugging inside one lightweight binary with zero licensing overhead.
+**GridLock** is a native Linux IDE written in pure C++23 and Qt 6 Widgets (lightweight, with no QML or GPU rendering requirement) where **parallel and distributed development (MPI, OpenMP, and multi-rank debugging)** sits at the core of the editor, execution model, and inspection tools - not bolted on as an afterthought. It combines a custom zero-copy `PieceTable` editor engine, Tree-sitter AST navigation, optional Vim modal editing, and synchronized multi-rank GDB (`GDB/MI3`) + LLDB (`DAP`) debugging inside one binary with zero licensing overhead.
 
 [Download](#getting-started) · [Docs Site](https://bnorthern42.github.io/GridLock/) · [Documentation](#documentation) · [Quickstart](docs/Quickstart-and-Workflows.md) · [Roadmap](#roadmap)
 
@@ -30,7 +30,15 @@
 
 General-purpose IDEs treat software as single-process and leave MPI/OpenMP developers juggling terminal panes, while commercial HPC debuggers carry enterprise per-seat licensing that prices out students, individual researchers, and smaller labs.
 
-GridLock unifies editing, building, parallel debugging, memory analysis, and binary inspection in a single open-source native workstation designed around **multi-rank awareness from the editor gutter down to the wire**.
+GridLock is an open-source, MIT-licensed, zero-license parallel debugger and IDE designed for **small labs, classrooms, and everyday MPI/OpenMP development** - unifying editing, building, parallel debugging, memory analysis, and binary inspection in one native Qt 6 Widgets workstation.
+
+### Who GridLock Is Built For
+- **HPC Education & Courses:** No license servers or vendor procurement. Students can install GridLock on Linux and learn editing, building, running, and parallel debugging in one window instead of juggling `mpirun` and a dozen `xterm`/`gdb` windows.
+- **Small Research Labs:** A practical option for groups without commercial DDT or TotalView site licenses, or teams working on local workstations and small departmental clusters.
+- **Small-Scale Dev & Inner Loop:** Targets the common 2-to-16-rank development runs where most MPI and OpenMP bugs surface before scaling up to production allocations.
+
+### Scope & What GridLock Does Not Try to Replace
+GridLock is **not** intended to replace **Perforce TotalView** or **Linaro Forge DDT** for leadership-scale production runs, full GPU warp debugging, or reverse debugging. Think of it as complementary: use GridLock for lightweight daily iteration, teaching, and small-lab jobs, and use commercial enterprise debuggers when running massive production allocations or vendor GPU stacks.
 
 ---
 
@@ -272,6 +280,13 @@ bash scripts/stress_soak.sh --mode asan --duration 30 --ranks 16 --seed 42
 See [Installation and Building](docs/Installation-and-Building.md) for distro package lists, minimal HPC flags (`-Dqtermwidget=disabled -Dsvg=disabled`), AppImage builds, and optional local **CMake** (`CMakeLists.txt`) / **Bazel** (`MODULE.bazel`, `BUILD.bazel`) development workflows (Meson remains the canonical build and release system).
 
 </details>
+
+---
+
+## FAQ
+
+**Is GridLock a replacement for Perforce TotalView or Linaro Forge DDT?**
+No. GridLock is built to complement enterprise debuggers, not replace them. It is designed for everyday 2-to-16-rank MPI/OpenMP development, small research labs without commercial site licenses, and HPC classrooms where zero-license setup matters. For leadership-scale production runs, full GPU warp debugging, or reverse debugging, use commercial tools like TotalView or Linaro Forge DDT. GridLock stays intentionally lightweight: pure C++23 and Qt 6 Widgets with no QML or GPU rendering requirement.
 
 ---
 

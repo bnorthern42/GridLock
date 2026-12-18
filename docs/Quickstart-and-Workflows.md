@@ -1,6 +1,9 @@
 # Quickstart and Workflows
 
-This guide covers the five main workflows in GridLock (`v0.17.0`): local MPI debugging (with side-by-side Source + Assembly in `DEBUG` perspective, live `Code Diagnostics` Quick Fixes, `snippets.toml` live templates, and synchronized multi-pane Git Blame), attaching to live `/proc` jobs, cross-architecture remote debugging (`gdbserver` / `qemu-user`), importing `#SBATCH` scripts, and live Lua/C99 plugin prototyping in the Plugin Playground.
+This guide covers the main workflows in GridLock (`v0.17.5`): local MPI debugging (with side-by-side Source + Assembly in `DEBUG` perspective, live `Code Diagnostics` Quick Fixes, `snippets.toml` live templates, and synchronized multi-pane Git Blame), attaching to live `/proc` jobs, cross-architecture remote debugging (`gdbserver` / `qemu-user`), importing `#SBATCH` scripts, and live Lua/C99 plugin prototyping in the Plugin Playground.
+
+> [!NOTE]
+> **Scope & Intended Use:** GridLock is a lightweight, MIT-licensed C++23 and Qt 6 Widgets workstation (no QML or GPU rendering required) built for HPC education, small research labs, and everyday 2-to-16-rank MPI/OpenMP inner-loop development. It complements, rather than replaces, commercial enterprise debuggers such as Perforce TotalView or Linaro Forge DDT for leadership-scale production runs, full GPU warp debugging, or reverse debugging.
 1. Launching a local multi-rank MPI program or standalone ELF64 binary.
 2. Attaching to a running Linux process or live `mpirun` / SLURM MPI job (`Ctrl+Alt+P`).
 3. Connecting to `qemu-user -g` cross-architecture stubs and `gdbserver` instances (`target remote` / `extended-remote`).
