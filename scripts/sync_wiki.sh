@@ -14,7 +14,7 @@ fi
 REPO_SLUG="${REPO_SLUG:-bnorthern42/GridLock}"
 
 VERSION="$(grep -m1 -E "^[[:space:]]*version[[:space:]]*:" "${ROOT_DIR}/meson.build" | sed -E "s/.*'([^']+)'.*/\1/")"
-VERSION="${VERSION:-0.17.0}"
+VERSION="${VERSION:-0.17.5}"
 
 mkdir -p "${WIKI_DIR}/screenshots"
 
@@ -177,7 +177,7 @@ Welcome to the **GridLock** documentation wiki, organized by reader goal and syn
 - [x86-64 Assembly Reference](x86-64-Assembly-Reference): AT&T vs. Intel syntax, GPR aliasing, System V AMD64 ABI, AVX2/AVX-512, ELF64 sections, and `[Registers & ELF Symbols]` inspection.
 - [ARMv8-A (AArch64) Assembly Reference](ARMv8-Assembly-Reference): A64 fixed-width ISA, AAPCS64 calling convention, `ldp`/`stp` & `adrp`, NEON/SVE, and native/QEMU debugging.
 - [Screenshot Gallery](Gallery): Visual tour of GridLock's Debug/Binary/MPI perspectives, themes, 2D CFG + Decompiler, Array Plotter, Pointer Graph, and Memory Profiler.
-- [Engineering Roadmap](Roadmap): Completed `v__GRIDLOCK_VERSION__` deliverables and planned pre-`v1.0.0` target milestones (`v0.17.0`).
+- [Engineering Roadmap](Roadmap): Completed `v__GRIDLOCK_VERSION__` deliverables and planned pre-`v1.0.0` target milestones (`v0.17.5`).
 
 ## Extending & Contributing (Architecture & Plugins)
 

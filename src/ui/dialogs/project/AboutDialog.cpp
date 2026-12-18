@@ -175,9 +175,30 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent) {
     envLabel->setWordWrap(true);
     envLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
 
+    auto* noticesLabel = new QLabel(
+        QStringLiteral(
+            "<b>Copyright &amp; Attributions:</b>"
+            "<ul style='margin-top:4px;margin-bottom:4px;'>"
+            "<li><b>GridLock:</b> Copyright (c) Brad Northern (MIT License).</li>"
+            "<li><b>kitpp (v0.1.0):</b> <a href=\"https://github.com/bnorthern42/Kitpp\">github.com/bnorthern42/Kitpp</a>"
+            " (Copyright (c) 2025 Brad Northern, MIT License).</li>"
+            "<li><b>LLNL Caliper (Optional Runtime Integration):</b> "
+            "<a href=\"https://github.com/LLNL/Caliper\">github.com/LLNL/Caliper</a> / "
+            "<a href=\"https://software.llnl.gov/Caliper/\">software.llnl.gov/Caliper</a>. "
+            "Not bundled or required at build time; invoked optionally at runtime via cali-query and CALI_CONFIG/LD_PRELOAD. "
+            "Copyright (c) 2015-2024, Lawrence Livermore National Security, LLC. All rights reserved. "
+            "(BSD 3-Clause License, LLNL-CODE-678900). LLNL / Lawrence Livermore National Security, LLC does not endorse or sponsor GridLock.</li>"
+            "</ul>"),
+        card);
+    noticesLabel->setTextFormat(Qt::RichText);
+    noticesLabel->setWordWrap(true);
+    noticesLabel->setOpenExternalLinks(true);
+    noticesLabel->setTextInteractionFlags(Qt::TextBrowserInteraction);
+
     cardLayout->addWidget(versionLabel);
     cardLayout->addWidget(summaryLabel);
     cardLayout->addWidget(envLabel);
+    cardLayout->addWidget(noticesLabel);
     cardLayout->addStretch(1);
     rootLayout->addWidget(card, 1);
 
@@ -219,6 +240,8 @@ void AboutDialog::execAboutDialog(QWidget* parent) {
                        "<a href=\"https://github.com/bnorthern42/GridLock\">GridLock on GitHub</a><br><br>"
                        "%2"
                        "<b>Acknowledgments &amp; Attributions:</b><ul>"
+                       "<li><b>kitpp (v0.1.0):</b> <a href=\"https://github.com/bnorthern42/Kitpp\">github.com/bnorthern42/Kitpp</a> (Copyright (c) 2025 Brad Northern, MIT License).</li>"
+                       "<li><b>LLNL Caliper (Optional Runtime Integration):</b> <a href=\"https://github.com/LLNL/Caliper\">github.com/LLNL/Caliper</a> / <a href=\"https://software.llnl.gov/Caliper/\">software.llnl.gov/Caliper</a>. Optional external profiling integration (not bundled or required at build time). Copyright (c) 2015-2024, Lawrence Livermore National Security, LLC. All rights reserved. (BSD 3-Clause License, LLNL-CODE-678900). LLNL / Lawrence Livermore National Security, LLC does not endorse or sponsor GridLock.</li>"
                        "<li><a href=\"https://www.gnu.org/software/ddd/\">GNU DDD</a>: For pioneering visual data display in debugging.</li>"
                        "<li><a href=\"https://www.kdbg.org/\">KDbg</a>: For early inspiration on KDE/Qt-based GDB frontend wrappers.</li>"
                        "<li><a href=\"https://www.gdbgui.com/\">gdbgui</a>: For demonstrating the power of browser-based debug visualization, which inspired our native DifferentialGrid.</li>"

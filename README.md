@@ -2,7 +2,7 @@
 
 *A native, zero-license IDE for C/C++, Fortran, x86/ARM Assembly, and scientific computing - built from the ground up with parallel and distributed programming as a first-class citizen.*
 
-[![release v0.17.0](https://img.shields.io/badge/release-v0.17.0-brightgreen?style=flat-square)](https://github.com/bnorthern42/GridLock/releases)
+[![release v0.17.5](https://img.shields.io/badge/release-v0.17.5-brightgreen?style=flat-square)](https://github.com/bnorthern42/GridLock/releases)
 [![docs](https://img.shields.io/badge/docs-GitHub%20Pages-0ea5e9?style=flat-square)](https://bnorthern42.github.io/GridLock/)
 ![C++ 23](https://img.shields.io/badge/C%2B%2B-23-blue?style=flat-square&logo=c%2B%2B)
 ![Qt 6](https://img.shields.io/badge/Qt-6-41CD52?style=flat-square&logo=qt)
@@ -285,7 +285,7 @@ During the `0.17.x` beta cycle, development is focused on hardening stability to
 
 Contributions, sanitized GDB/MI traces, and regression tests are welcome. See the [Contributing Guide](CONTRIBUTING.md) and [Pull Request Template](.github/pull_request_template.md).
 
-- **LLNL Caliper (Optional Runtime Integration):** GridLock optionally launches instrumented targets with `CALI_CONFIG` / `LD_PRELOAD` and reads `.cali` files via `cali-query` without linking `libcaliper` at build time. LLNL Caliper is `Copyright (c) 2015-2024, Lawrence Livermore National Security, LLC. All rights reserved.` (BSD 3-Clause License, `LLNL-CODE-678900`). Neither the name of Lawrence Livermore National Security, LLC, nor the names of Caliper's contributors are used to endorse or promote GridLock.
-- **Kitpp:** Structured terminal logging powered by [`bnorthern42/Kitpp`](https://github.com/bnorthern42/Kitpp).
+- **LLNL Caliper (Optional External Runtime Integration):** GridLock optionally launches instrumented targets with `CALI_CONFIG` / `CALI_USE_OMPT` / optional `LD_PRELOAD` and reads `.cali` files via `cali-query` at runtime without vendoring or requiring `libcaliper` as a build dependency. Caliper ([GitHub](https://github.com/LLNL/Caliper), [Docs](https://software.llnl.gov/Caliper/)) is `Copyright (c) 2015-2024, Lawrence Livermore National Security, LLC. All rights reserved.` (BSD 3-Clause License, `LLNL-CODE-678900`). All rights and trademarks remain with their respective owners; LLNL / Lawrence Livermore National Security, LLC does not endorse or sponsor GridLock.
+- **kitpp (`v0.1.0`):** C++ utility and structured terminal logging library ([`bnorthern42/Kitpp`](https://github.com/bnorthern42/Kitpp), `Copyright (c) 2025 Brad Northern`, MIT License, vendored in `third_party/kitpp/`).
 
 * [Changelog](CHANGELOG.md) · [Accessibility](ACCESSIBILITY.md) · [Security](SECURITY.md) · [MIT License](LICENSE)
