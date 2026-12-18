@@ -2,14 +2,19 @@
 /// @brief Focused tests for CaliperQueryParser, CaliperReportWidget, and .cali Explorer context menu.
 
 #include <QAction>
+#include <QFile>
+#include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QPushButton>
 #include <QSignalSpy>
 #include <QTableWidget>
+#include <QTemporaryDir>
 #include <QtTest>
 
 #include "../../src/core/hpc/analysis/CaliperQueryParser.hpp"
+#include "../../src/ui/dialogs/plotter/TimingPlotterDialog.hpp"
 #include "../../src/ui/widgets/CaliperReportWidget.hpp"
 #include "../../src/ui/widgets/explorer/ProjectExplorerWidget.hpp"
 
@@ -200,6 +205,106 @@ class TestCaliperReportWidget : public QObject {
     QCOMPARE(openSpy.takeFirst().at(0).toString(), QStringLiteral("/tmp/run.cali"));
     QCOMPARE(termSpy.count(), 1);
     QCOMPARE(termSpy.takeFirst().at(0).toString(), QStringLiteral("/tmp/run.cali"));
+  }
+
+  void testTimingPlotterTimepointsCaliperAndExports() {
+    using gridlock::core::execution::RankTimingStats;
+    using gridlock::core::execution::TimepointHitEntry;
+    using gridlock::core::execution::TimepointSummary;
+    using gridlock::ui::PlotChartType;
+    using gridlock::ui::PlotDataset;
+    using gridlock::ui::TimingPlotCanvasWidget;
+    using gridlock::ui::TimingPlotterDialog;
+
+    // 1. Empty and single-point Timepoints edge cases.
+    const PlotDataset emptyTp = PlotDataset::fromTimepoints({});
+    QVERIFY(emptyTp.isEmpty());
+    double minY = -1.0, maxY = -1.0, minX = -1.0, maxX = -1.0;
+    emptyTp.computeYBounds(minY, maxY);
+    emptyTp.computeXBounds(minX, maxX);
+    QVERIFY(maxY > minY);
+    QVERIFY(maxX > minX);
+
+    TimepointHitEntry singleHit;
+    singleHit.displayCode = QStringLiteral("TM-1");
+    singleHit.rank = 0;
+    singleHit.elapsedMs = 4.25;
+    const PlotDataset singleTp = PlotDataset::fromTimepoints({singleHit});
+    QCOMPARE(singleTp.series.size(), 1);
+    QCOMPARE(singleTp.totalPointCount(), 1);
+    singleTp.computeYBounds(minY, maxY);
+    QCOMPARE(minY, 0.0);
+    QVERIFY(maxY > 4.25);
+
+    // 2. Multi-rank Timepoints summary fallback when hit log is empty.
+    TimepointSummary tpSummary;
+    tpSummary.displayCode = QStringLiteral("TM-2");
+    tpSummary.startTarget = QStringLiteral("solver.cpp:10");
+    tpSummary.endTarget = QStringLiteral("solver.cpp:42");
+    tpSummary.perRank = {
+        RankTimingStats{1.2, 1.0, 1.5, 1.25, 4, 0, 0, false},
+        RankTimingStats{2.4, 2.0, 2.8, 2.35, 4, 0, 1, false},
+    };
+    const PlotDataset summaryDs = PlotDataset::fromTimepoints({}, &tpSummary);
+    QCOMPARE(summaryDs.series.size(), 3);
+    QVERIFY(summaryDs.isCategorical());
+    QCOMPARE(summaryDs.recommendedChartType, PlotChartType::Bar);
+
+    // 3. Caliper report conversion + region filter.
+    const auto parsed = gridlock::core::CaliperQueryParser::parseJsonOutput(
+        QString::fromUtf8(kSpotJsonFixture));
+    const PlotDataset fullCali = PlotDataset::fromCaliperReport(parsed, QStringLiteral("matmul.cali"));
+    QVERIFY(!fullCali.isEmpty());
+    QVERIFY(fullCali.isCategorical());
+    QCOMPARE(fullCali.series.first().categories.size(), 3);
+
+    const PlotDataset filteredCali =
+        PlotDataset::fromCaliperReport(parsed, QStringLiteral("matmul.cali"), QStringLiteral("gemm_kernel"));
+    QVERIFY(!filteredCali.isEmpty());
+    QCOMPARE(filteredCali.series.first().categories.size(), 1);
+    QCOMPARE(filteredCali.series.first().categories.first(), QStringLiteral("main/gemm_kernel"));
+
+    // 4. CaliperReportWidget Plot Report button state.
+    gridlock::ui::CaliperReportWidget reportWidget;
+    QVERIFY(reportWidget.plotReportButton() != nullptr);
+    QVERIFY(!reportWidget.plotReportButton()->isEnabled());
+    reportWidget.populateFromRawOutput(QString::fromUtf8(kSpotJsonFixture), QStringLiteral("matmul.cali"));
+    QVERIFY(reportWidget.plotReportButton()->isEnabled());
+
+    // 5. TimingPlotterDialog window flags + PNG, SVG, and CSV exports.
+    TimingPlotterDialog dlg;
+    QVERIFY(!dlg.windowFlags().testFlag(Qt::WindowStaysOnTopHint));
+    dlg.setDataset(fullCali);
+    dlg.canvas()->setChartType(PlotChartType::Bar);
+
+    QTemporaryDir tmpDir;
+    QVERIFY(tmpDir.isValid());
+
+    const QString pngPath = tmpDir.filePath(QStringLiteral("caliper_plot.png"));
+    QString err;
+    QVERIFY2(dlg.exportPng(pngPath, 2.0, &err), qPrintable(err));
+    QImage loadedPng(pngPath);
+    QVERIFY(!loadedPng.isNull());
+    QCOMPARE(loadedPng.width(), 2400);
+    QCOMPARE(loadedPng.height(), 1440);
+
+    const QString csvPath = tmpDir.filePath(QStringLiteral("caliper_plot.csv"));
+    QVERIFY2(dlg.exportCsv(csvPath, &err), qPrintable(err));
+    QFile csvFile(csvPath);
+    QVERIFY(csvFile.open(QIODevice::ReadOnly | QIODevice::Text));
+    const QString csvText = QString::fromUtf8(csvFile.readAll());
+    QVERIFY(csvText.contains(QStringLiteral("Region")));
+    QVERIFY(csvText.contains(QStringLiteral("main/gemm_kernel")));
+    QVERIFY(csvText.contains(QStringLiteral("0.002517")));
+
+    if (TimingPlotCanvasWidget::isSvgExportAvailable()) {
+      const QString svgPath = tmpDir.filePath(QStringLiteral("caliper_plot.svg"));
+      QVERIFY2(dlg.exportSvg(svgPath, &err), qPrintable(err));
+      QFile svgFile(svgPath);
+      QVERIFY(svgFile.open(QIODevice::ReadOnly | QIODevice::Text));
+      const QString svgText = QString::fromUtf8(svgFile.readAll());
+      QVERIFY(svgText.contains(QStringLiteral("<svg")));
+    }
   }
 };
 

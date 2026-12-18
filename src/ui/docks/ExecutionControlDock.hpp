@@ -233,6 +233,8 @@ class ExecutionControlDock : public QDockWidget {
   void buildCaliperProfilerPage();
   void loadCaliperControlsFromConfig();
   void syncAndPersistCaliperControls(bool persist);
+  void openTimepointsPlotter();
+  void openCaliperFilePlotter();
 
   void updateBadgeCounts();
   void rebuildEventPointsTable();
@@ -281,6 +283,7 @@ class ExecutionControlDock : public QDockWidget {
   /// @{
   QWidget* m_eventPointsPage = nullptr;
   QLabel* m_pageTitleLabel = nullptr;
+  QPushButton* m_plotTimepointsBtn = nullptr;
   QPushButton* m_newEventPointBtn = nullptr;
   QLineEdit* m_filterEdit = nullptr;
   QSplitter* m_eventPointsSplitter = nullptr;
@@ -374,6 +377,7 @@ class ExecutionControlDock : public QDockWidget {
   QPushButton* m_caliperDefaultOutBtn = nullptr;
   QPushButton* m_caliperBrowseBtn = nullptr;
   QPushButton* m_caliperOpenReportBtn = nullptr;
+  QPushButton* m_caliperPlotReportBtn = nullptr;
   QWidget* m_caliperPreloadRow = nullptr;
   QLineEdit* m_caliperPreloadEdit = nullptr;
   QPushButton* m_caliperPreloadBrowseBtn = nullptr;

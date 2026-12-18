@@ -6,6 +6,7 @@
 #include "../../core/hpc/analysis/CaliperQueryParser.hpp"
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
+#include "../dialogs/plotter/TimingPlotterDialog.hpp"
 
 #include <QAbstractItemView>
 #include <QClipboard>
@@ -87,6 +88,13 @@ CaliperReportWidget::CaliperReportWidget(QWidget* parent) : QWidget(parent) {
   m_copyRawBtn->setEnabled(false);
   toolbar->addWidget(m_copyRawBtn);
 
+  m_plotReportBtn = new QPushButton(tr("Plot Report..."), this);
+  m_plotReportBtn->setObjectName(QStringLiteral("caliperPlotReportBtn"));
+  m_plotReportBtn->setEnabled(false);
+  m_plotReportBtn->setToolTip(
+      tr("Open the Array & Timing Plotter for the current Caliper report (honoring any active filter)."));
+  toolbar->addWidget(m_plotReportBtn);
+
   root->addLayout(toolbar);
 
   m_statusLabel = new QLabel(this);
@@ -138,6 +146,7 @@ CaliperReportWidget::CaliperReportWidget(QWidget* parent) : QWidget(parent) {
       cb->setText(m_rawOutput);
     }
   });
+  connect(m_plotReportBtn, &QPushButton::clicked, this, &CaliperReportWidget::openPlotter);
   connect(m_table, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
     QTableWidgetItem* clicked = m_table->itemAt(pos);
     if (!clicked) return;
@@ -291,9 +300,12 @@ void CaliperReportWidget::startCaliQuery(const QString& exe, const QString& file
 
 void CaliperReportWidget::populateFromRawOutput(const QString& rawOutput, const QString& sourceLabel) {
   m_rawOutput = rawOutput;
+  m_sourceLabel = sourceLabel.trimmed();
   if (m_copyRawBtn) m_copyRawBtn->setEnabled(!m_rawOutput.isEmpty());
 
   const auto parsed = core::CaliperQueryParser::parseTabularOutput(rawOutput);
+  m_lastReport = parsed;
+  if (m_plotReportBtn) m_plotReportBtn->setEnabled(!parsed.headers.isEmpty() && !parsed.rows.isEmpty());
   if (parsed.headers.isEmpty() || parsed.rows.isEmpty()) {
     showEmptyState(rawOutput.trimmed().isEmpty()
                        ? tr("cali-query produced no profiling records.")
@@ -371,6 +383,21 @@ void CaliperReportWidget::setFilterText(const QString& text) {
   } else {
     applyRowFilter();
   }
+}
+
+void CaliperReportWidget::openPlotter() {
+  if (m_lastReport.headers.isEmpty() || m_lastReport.rows.isEmpty()) return;
+  const QString filter = m_filterEdit ? m_filterEdit->text().trimmed() : QString();
+  const QString title = m_sourceLabel.isEmpty()
+                            ? tr("Caliper Region Timings")
+                            : tr("Caliper Report - %1").arg(m_sourceLabel);
+  const PlotDataset ds = PlotDataset::fromCaliperReport(m_lastReport, title, filter);
+  auto* dlg = new TimingPlotterDialog(window() ? window() : this);
+  dlg->setAttribute(Qt::WA_DeleteOnClose, true);
+  dlg->setDataset(ds);
+  dlg->show();
+  dlg->raise();
+  dlg->activateWindow();
 }
 
 void CaliperReportWidget::applyRowFilter() {

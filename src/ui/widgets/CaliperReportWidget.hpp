@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "../../core/hpc/analysis/CaliperQueryParser.hpp"
+
 #include <QPointer>
 #include <QProcess>
 #include <QString>
@@ -46,14 +48,19 @@ class CaliperReportWidget : public QWidget {
   /// @brief Re-applies active ThemeManager colors and typography.
   Q_INVOKABLE void reloadStyle();
 
+  /// @brief Opens the Array & Timing Plotter preloaded with the current (filtered) Caliper report.
+  void openPlotter();
+
   /// @name Introspection Accessors (Used by Unit/UI Tests)
   /// @{
   [[nodiscard]] QTableWidget* reportTable() const noexcept { return m_table; }
   [[nodiscard]] QLineEdit* filterEdit() const noexcept { return m_filterEdit; }
   [[nodiscard]] QLabel* emptyStateLabel() const noexcept { return m_emptyStateLabel; }
   [[nodiscard]] QLabel* statusBannerLabel() const noexcept { return m_statusLabel; }
+  [[nodiscard]] QPushButton* plotReportButton() const noexcept { return m_plotReportBtn; }
   [[nodiscard]] QString currentFilePath() const { return m_currentFilePath; }
   [[nodiscard]] QString rawOutput() const { return m_rawOutput; }
+  [[nodiscard]] const core::CaliperParsedReport& lastParsedReport() const noexcept { return m_lastReport; }
   [[nodiscard]] bool isEmptyStateVisible() const;
   /// @}
 
@@ -68,6 +75,7 @@ class CaliperReportWidget : public QWidget {
   QPushButton* m_refreshBtn = nullptr;
   QLineEdit* m_filterEdit = nullptr;
   QPushButton* m_copyRawBtn = nullptr;
+  QPushButton* m_plotReportBtn = nullptr;
   QLabel* m_statusLabel = nullptr;
   QStackedWidget* m_stack = nullptr;
   QLabel* m_emptyStateLabel = nullptr;
@@ -76,6 +84,8 @@ class CaliperReportWidget : public QWidget {
   QPointer<QProcess> m_queryProcess;
   QString m_currentFilePath;
   QString m_rawOutput;
+  QString m_sourceLabel;
+  core::CaliperParsedReport m_lastReport;
   QString m_executableOverride;
   int m_regionColumn = 0;
 };

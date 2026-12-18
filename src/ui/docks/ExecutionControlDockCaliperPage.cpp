@@ -6,18 +6,22 @@
 
 #include "ExecutionControlDock.hpp"
 
+#include "../../core/hpc/analysis/CaliperQueryParser.hpp"
 #include "../../core/hpc/system/CaliperEnv.hpp"
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
+#include "../dialogs/plotter/TimingPlotterDialog.hpp"
 
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QGuiApplication>
+#include <QProcess>
 #include <QProcessEnvironment>
 #include <QScrollArea>
 #include <QSignalBlocker>
+#include <QStandardPaths>
 #include <QVBoxLayout>
 
 namespace gridlock::ui {
@@ -149,6 +153,13 @@ void ExecutionControlDock::buildCaliperProfilerPage() {
   m_caliperOpenReportBtn->setToolTip(
       tr("Open the existing .cali capture directly in the Caliper Report dock."));
   outH->addWidget(m_caliperOpenReportBtn);
+
+  m_caliperPlotReportBtn = new QPushButton(tr("Plot Report..."), outRow);
+  m_caliperPlotReportBtn->setObjectName(QStringLiteral("execCaliperPlotReportBtn"));
+  m_caliperPlotReportBtn->setEnabled(false);
+  m_caliperPlotReportBtn->setToolTip(
+      tr("Parse the existing .cali capture and open it in the Array & Timing Plotter."));
+  outH->addWidget(m_caliperPlotReportBtn);
   form->addRow(tr("Output (.cali):"), outRow);
 
   cfgLayout->addLayout(form);
@@ -279,6 +290,8 @@ void ExecutionControlDock::buildCaliperProfilerPage() {
       emit openCaliperReportRequested(existing);
     }
   });
+  connect(m_caliperPlotReportBtn, &QPushButton::clicked, this,
+          &ExecutionControlDock::openCaliperFilePlotter);
   connect(m_caliperPreloadEdit, &QLineEdit::editingFinished, this,
           [this]() { syncAndPersistCaliperControls(true); });
   connect(m_caliperPreloadEdit, &QLineEdit::textChanged, this,
@@ -342,10 +355,9 @@ void ExecutionControlDock::syncAndPersistCaliperControls(bool persist) {
   if (m_caliperOutputEdit) m_caliperOutputEdit->setEnabled(active);
   if (m_caliperDefaultOutBtn) m_caliperDefaultOutBtn->setEnabled(active);
   if (m_caliperBrowseBtn) m_caliperBrowseBtn->setEnabled(active);
-  if (m_caliperOpenReportBtn) {
-    const QString existingPath = resolveExistingCaliPath(cfg.outputFilePath);
-    m_caliperOpenReportBtn->setEnabled(!existingPath.isEmpty());
-  }
+  const QString existingPath = resolveExistingCaliPath(cfg.outputFilePath);
+  if (m_caliperOpenReportBtn) m_caliperOpenReportBtn->setEnabled(!existingPath.isEmpty());
+  if (m_caliperPlotReportBtn) m_caliperPlotReportBtn->setEnabled(!existingPath.isEmpty());
   if (m_caliperPreloadRow) m_caliperPreloadRow->setVisible(isPreload);
   if (m_caliperPreloadEdit) m_caliperPreloadEdit->setEnabled(isPreload);
   if (m_caliperPreloadBrowseBtn) m_caliperPreloadBrowseBtn->setEnabled(isPreload);
@@ -420,6 +432,85 @@ void ExecutionControlDock::syncAndPersistCaliperControls(bool persist) {
   if (persist) {
     core::ConfigManager::instance().saveCaliperConfig(cfg);
   }
+}
+
+void ExecutionControlDock::openTimepointsPlotter() {
+  auto* tracker = m_timepointTracker ? m_timepointTracker : &core::execution::TimepointTracker::instance();
+  QVector<core::execution::TimepointHitEntry> hits;
+  core::execution::TimepointSummary selectedSummary;
+  bool hasSummary = false;
+
+  if (m_selectedEventPointId != 0 && m_registry) {
+    if (const auto spec = m_registry->eventPoint(m_selectedEventPointId);
+        spec && spec->type == core::execution::EventPointType::Timepoint) {
+      hits = tracker->hitLog(m_selectedEventPointId);
+      selectedSummary = tracker->summary(m_selectedEventPointId, m_registry);
+      hasSummary = true;
+    }
+  }
+  if (!hasSummary && m_registry) {
+    for (const auto& spec : m_registry->allEventPoints()) {
+      if (spec.type != core::execution::EventPointType::Timepoint) continue;
+      const auto tpHits = tracker->hitLog(spec.id);
+      for (const auto& h : tpHits) hits.append(h);
+      if (!hasSummary) {
+        selectedSummary = tracker->summary(spec.id, m_registry);
+        hasSummary = true;
+      }
+    }
+  }
+
+  const PlotDataset ds =
+      PlotDataset::fromTimepoints(hits, hasSummary ? &selectedSummary : nullptr);
+  auto* dlg = new TimingPlotterDialog(window() ? window() : this);
+  dlg->setAttribute(Qt::WA_DeleteOnClose, true);
+  dlg->setDataset(ds);
+  dlg->show();
+  dlg->raise();
+  dlg->activateWindow();
+}
+
+void ExecutionControlDock::openCaliperFilePlotter() {
+  if (!m_caliperOutputEdit) return;
+  const QString existing = resolveExistingCaliPath(m_caliperOutputEdit->text());
+  if (existing.isEmpty()) return;
+
+  const QString exe = QStandardPaths::findExecutable(QStringLiteral("cali-query"));
+  if (exe.isEmpty()) {
+    emit openCaliperReportRequested(existing);
+    return;
+  }
+
+  auto* proc = new QProcess(this);
+  proc->setProcessChannelMode(QProcess::MergedChannels);
+  connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
+          [this, proc, exe, existing](int exitCode, QProcess::ExitStatus exitStatus) {
+            QString output = QString::fromUtf8(proc->readAllStandardOutput());
+            proc->deleteLater();
+            core::CaliperParsedReport parsed;
+            if (exitStatus == QProcess::NormalExit && exitCode == 0) {
+              parsed = core::CaliperQueryParser::parseTabularOutput(output);
+            }
+            if (parsed.headers.isEmpty() || parsed.rows.isEmpty()) {
+              QProcess fallback;
+              fallback.setProcessChannelMode(QProcess::MergedChannels);
+              fallback.start(exe, {QStringLiteral("-t"), existing});
+              if (fallback.waitForFinished(5000)) {
+                parsed = core::CaliperQueryParser::parseTabularOutput(
+                    QString::fromUtf8(fallback.readAllStandardOutput()));
+              }
+            }
+            const QString title =
+                tr("Caliper Report - %1").arg(QFileInfo(existing).fileName());
+            const PlotDataset ds = PlotDataset::fromCaliperReport(parsed, title);
+            auto* dlg = new TimingPlotterDialog(window() ? window() : this);
+            dlg->setAttribute(Qt::WA_DeleteOnClose, true);
+            dlg->setDataset(ds);
+            dlg->show();
+            dlg->raise();
+            dlg->activateWindow();
+          });
+  proc->start(exe, {QStringLiteral("-q"), QStringLiteral("FORMAT json(object)"), existing});
 }
 
 }  // namespace gridlock::ui

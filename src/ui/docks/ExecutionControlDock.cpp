@@ -272,6 +272,15 @@ QWidget* ExecutionControlDock::buildEventPointsPage(QWidget* parent) {
   m_pageTitleLabel = new QLabel(tr("Event Points"), page);
   m_pageTitleLabel->setObjectName(QStringLiteral("execPageHeading"));
 
+  m_plotTimepointsBtn = new QPushButton(tr("Plot Timepoints..."), page);
+  m_plotTimepointsBtn->setObjectName(QStringLiteral("plotTimepointsBtn"));
+  m_plotTimepointsBtn->setCursor(Qt::PointingHandCursor);
+  m_plotTimepointsBtn->setVisible(false);
+  m_plotTimepointsBtn->setToolTip(
+      tr("Open the Array & Timing Plotter for recorded Timepoint durations and per-rank intervals."));
+  connect(m_plotTimepointsBtn, &QPushButton::clicked, this,
+          &ExecutionControlDock::openTimepointsPlotter);
+
   m_newEventPointBtn = new QPushButton(tr("+ New Event Point"), page);
   m_newEventPointBtn->setObjectName(QStringLiteral("newEventPointBtn"));
   m_newEventPointBtn->setCursor(Qt::PointingHandCursor);
@@ -281,6 +290,7 @@ QWidget* ExecutionControlDock::buildEventPointsPage(QWidget* parent) {
 
   headerRow->addWidget(m_pageTitleLabel);
   headerRow->addStretch(1);
+  headerRow->addWidget(m_plotTimepointsBtn);
   headerRow->addWidget(m_newEventPointBtn);
   layout->addLayout(headerRow);
 
@@ -432,6 +442,9 @@ void ExecutionControlDock::selectCategory(SidebarCategory category) {
   if (isEventPointsCategory(category)) {
     if (m_contentStack && m_eventPointsPage) m_contentStack->setCurrentWidget(m_eventPointsPage);
     if (m_pageTitleLabel) m_pageTitleLabel->setText(tr("Event Points"));
+    if (m_plotTimepointsBtn) {
+      m_plotTimepointsBtn->setVisible(category == SidebarCategory::Timepoints);
+    }
     rebuildEventPointsTable();
   } else {
     if (QWidget* page = m_secondaryPages.value(static_cast<int>(category), nullptr)) {
