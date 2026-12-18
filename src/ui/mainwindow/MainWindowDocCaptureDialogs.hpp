@@ -283,6 +283,7 @@ inline bool captureStandaloneDialogsAndTools(MainWindow* mw, const QDir& dir, co
 
   // 5. Differential Grid (spotlight on Watch dock).
   if (auto* diffGrid = mw->differentialGrid()) {
+    diffGrid->clearWatches();
     diffGrid->resetWatchValues(4);
     diffGrid->addVariableColumn(QStringLiteral("residual_norm"));
     diffGrid->addVariableColumn(QStringLiteral("halo_ghost_val"));
@@ -291,7 +292,10 @@ inline bool captureStandaloneDialogsAndTools(MainWindow* mw, const QDir& dir, co
       diffGrid->updateVariableDisplay(r, QStringLiteral("halo_ghost_val"), r == 2 ? QStringLiteral("NaN") : QStringLiteral("0.9981"));
     }
     if (auto* watchDock = mw->findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"))) {
-      watchDock->show(); watchDock->raise();
+      watchDock->show();
+      watchDock->raise();
+      diffGrid->reloadStyle();
+      QApplication::processEvents();
       if (!saveSpotlight(QStringLiteral("tutorial_differential_grid"), watchDock, 6)) return false;
     }
   }

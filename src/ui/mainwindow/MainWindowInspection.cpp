@@ -325,17 +325,23 @@ void MainWindow::bindConsoleAndWatchpointRoutes() {
     if (auto* watchDock = findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"));
         watchDock && !watchDock->property("gl_wp_controls_bound").toBool()) {
         watchDock->setProperty("gl_wp_controls_bound", true);
-        if (auto* watchInput = watchDock->findChild<QLineEdit*>()) {
-            if (auto* barLayout = qobject_cast<QHBoxLayout*>(watchInput->parentWidget() ? watchInput->parentWidget()->layout() : nullptr)) {
-                auto* modeCombo = new QComboBox(watchInput->parentWidget());
+        if (auto* watchInput = watchDock->findChild<QLineEdit*>(QStringLiteral("watchExpressionInput"))) {
+            QWidget* watchToolbar = watchInput->parentWidget();
+            auto* controlsRow = watchToolbar ? watchToolbar->findChild<QHBoxLayout*>(QStringLiteral("watchControlsRowLayout")) : nullptr;
+            if (!controlsRow && watchToolbar) {
+                controlsRow = qobject_cast<QHBoxLayout*>(watchToolbar->layout());
+            }
+            if (controlsRow) {
+                auto* modeCombo = new QComboBox(watchToolbar);
                 modeCombo->setObjectName(QStringLiteral("watchpointAccessCombo"));
-                modeCombo->setFixedHeight(22);
+                modeCombo->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+                modeCombo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
                 modeCombo->addItem(QStringLiteral("Write"), static_cast<int>(WatchpointAccessMode::Write));
                 modeCombo->addItem(QStringLiteral("Read"), static_cast<int>(WatchpointAccessMode::Read));
                 modeCombo->addItem(QStringLiteral("R/W"), static_cast<int>(WatchpointAccessMode::ReadWrite));
-                auto* wpBtn = new QPushButton(tr("+ Watchpoint"), watchInput->parentWidget());
+                auto* wpBtn = new QPushButton(tr("+ Watchpoint"), watchToolbar);
                 wpBtn->setObjectName(QStringLiteral("addHardwareWatchpointBtn"));
-                wpBtn->setFixedHeight(22);
+                wpBtn->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
                 connect(wpBtn, &QPushButton::clicked, this, [this, watchInput, modeCombo]() {
                     const QString expr = watchInput->text().trimmed();
                     if (expr.isEmpty()) return;
@@ -343,7 +349,8 @@ void MainWindow::bindConsoleAndWatchpointRoutes() {
                     if (m_differentialGrid) m_differentialGrid->addVariableColumn(expr);
                     watchInput->clear();
                 });
-                barLayout->addWidget(modeCombo); barLayout->addWidget(wpBtn);
+                controlsRow->addWidget(modeCombo);
+                controlsRow->addWidget(wpBtn);
                 updateDebugToolbarState();
             }
         }

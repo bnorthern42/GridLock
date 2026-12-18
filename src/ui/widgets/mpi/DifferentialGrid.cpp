@@ -127,8 +127,10 @@ DifferentialGrid::DifferentialGrid(QWidget *parent) : QTableWidget(parent) {
 
     reloadStyle();
     connect(&gridlock::core::ThemeManager::instance(),
-            &gridlock::core::ThemeManager::themeModeChanged,
-            this, [this](bool) { reloadStyle(); updateHighlights(); });
+            &gridlock::core::ThemeManager::themeChanged,
+            this, [this](const QString&) {
+                gridlock::core::ThemeManager::syncOrDeferTheme(this, [this]() { reloadStyle(); });
+            });
 
     // Seed initial row/col for inline watch input
     setRowCount(1);
@@ -246,11 +248,11 @@ void DifferentialGrid::rebuildColumnIndexMap() {
 void DifferentialGrid::setVariableData(int rankId, const QHash<QString, QString>& variables) {
     if (rankId < 0 || variables.isEmpty()) return;
     const bool prevUpdates = updatesEnabled();
-    setUpdatesEnabled(false);
+    if (prevUpdates) setUpdatesEnabled(false);
     for (auto it = variables.constBegin(); it != variables.constEnd(); ++it) {
         updateVariableDisplay(rankId, it.key(), it.value());
     }
-    setUpdatesEnabled(prevUpdates);
+    if (prevUpdates) setUpdatesEnabled(true);
 }
 
 void DifferentialGrid::addVariableColumn(const QString& name) {
@@ -335,7 +337,7 @@ void DifferentialGrid::resetWatchValues(int rankCount) {
     const int cleanRanks = (std::max)(0, rankCount);
     const bool prevSignals = blockSignals(true);
     const bool prevUpdates = updatesEnabled();
-    setUpdatesEnabled(false);
+    if (prevUpdates) setUpdatesEnabled(false);
     setRowCount(1 + cleanRanks);
     setVerticalHeaderItem(0, new QTableWidgetItem(QStringLiteral("Add Watch ->")));
     if (!item(0, 0)) setItem(0, 0, new QTableWidgetItem(QString()));
@@ -352,7 +354,7 @@ void DifferentialGrid::resetWatchValues(int rankCount) {
     for (int c = 0; c < m_columnStats.size(); ++c) {
         m_columnStats[c] = ColumnStats{};
     }
-    setUpdatesEnabled(prevUpdates);
+    if (prevUpdates) setUpdatesEnabled(true);
     blockSignals(prevSignals);
     applyRankRowFilter();
     if (viewport()) viewport()->update();
@@ -574,11 +576,11 @@ void DifferentialGrid::updateColumnHighlights(int col) {
 
 void DifferentialGrid::updateHighlights() {
     const bool prevUpdates = updatesEnabled();
-    setUpdatesEnabled(false);
+    if (prevUpdates) setUpdatesEnabled(false);
     for (int col = 1; col < columnCount(); ++col) {
         updateColumnHighlights(col);
     }
-    setUpdatesEnabled(prevUpdates);
+    if (prevUpdates) setUpdatesEnabled(true);
 }
 
 /**
@@ -598,6 +600,8 @@ void DifferentialGrid::reloadStyle() {
     const QColor headerColor(pal.headerHex);
     const QColor textColor(pal.textHex);
     const QColor altColor(pal.altRowHex);
+    const QColor selBgColor(pal.selectionBgHex);
+    const QColor selFgColor(pal.selectionTextHex);
 
     QPalette p = palette();
     p.setColor(QPalette::Base, canvasColor);
@@ -606,7 +610,15 @@ void DifferentialGrid::reloadStyle() {
     p.setColor(QPalette::Button, headerColor);
     p.setColor(QPalette::Text, textColor);
     p.setColor(QPalette::WindowText, textColor);
+    p.setColor(QPalette::ButtonText, textColor);
+    p.setColor(QPalette::Highlight, selBgColor);
+    p.setColor(QPalette::HighlightedText, selFgColor);
     setPalette(p);
+
+    QPalette hp = p;
+    hp.setColor(QPalette::Window, headerColor);
+    hp.setColor(QPalette::Base, headerColor);
+    hp.setColor(QPalette::Button, headerColor);
 
     if (viewport()) {
         viewport()->setAutoFillBackground(true);
@@ -614,29 +626,46 @@ void DifferentialGrid::reloadStyle() {
     }
     if (verticalHeader()) {
         verticalHeader()->setAutoFillBackground(true);
-        verticalHeader()->setPalette(p);
+        verticalHeader()->setPalette(hp);
         if (verticalHeader()->viewport()) {
             verticalHeader()->viewport()->setAutoFillBackground(true);
-            verticalHeader()->viewport()->setPalette(p);
+            verticalHeader()->viewport()->setPalette(hp);
         }
     }
     if (horizontalHeader()) {
         horizontalHeader()->setAutoFillBackground(true);
-        horizontalHeader()->setPalette(p);
+        horizontalHeader()->setPalette(hp);
+        if (horizontalHeader()->viewport()) {
+            horizontalHeader()->viewport()->setAutoFillBackground(true);
+            horizontalHeader()->viewport()->setPalette(hp);
+        }
     }
 
-    setStyleSheet(QStringLiteral(
+    const QString qss = QStringLiteral(
         "QTableWidget, QTableView { background-color: %1; alternate-background-color: %2; "
-        "color: %3; border: none; gridline-color: %4; } "
-        "QHeaderView, QHeaderView:vertical, QHeaderView:horizontal { background-color: %1; border: none; } "
+        "color: %3; border: none; gridline-color: %4; selection-background-color: %6; selection-color: %7; } "
+        "QTableWidget::item { padding: 1px 4px; } "
+        "QTableWidget::item:selected, QTableWidget::item:selected:active, QTableWidget::item:selected:!active { "
+        "background-color: %6; color: %7; } "
+        "QHeaderView, QHeaderView:vertical, QHeaderView:horizontal { background-color: %5; color: %3; border: none; } "
         "QHeaderView::section { background-color: %5; color: %3; padding: 2px 6px; "
-        "height: 20px; min-height: 20px; max-height: 22px; border: 0px; "
-        "border-right: 1px solid %4; border-bottom: 1px solid %4; font-size: 8pt; font-weight: 600; } "
+        "border: 0px; border-right: 1px solid %4; border-bottom: 1px solid %4; font-weight: 600; } "
         "QTableCornerButton::section { background-color: %5; border: 0px; border-right: 1px solid %4; border-bottom: 1px solid %4; }")
-        .arg(pal.canvasHex, altColor.name(), pal.textHex, pal.borderHex, pal.headerHex));
+        .arg(pal.canvasHex, altColor.name(), pal.textHex, pal.borderHex, pal.headerHex,
+             pal.selectionBgHex, pal.selectionTextHex);
+    if (styleSheet() != qss) {
+        setStyleSheet(qss);
+        if (QStyle* st = style()) {
+            st->unpolish(this);
+            st->polish(this);
+        }
+    }
 
     updateHighlights();
     update();
+    if (viewport()) viewport()->update();
+    if (horizontalHeader()) horizontalHeader()->update();
+    if (verticalHeader()) verticalHeader()->update();
 }
 
 void DifferentialGrid::setOpenMpTeamThreadMode(int mpiRank, uint64_t teamId, int threadCount) {

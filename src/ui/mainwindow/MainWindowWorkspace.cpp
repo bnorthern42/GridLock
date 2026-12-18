@@ -273,18 +273,22 @@ void MainWindow::setupDocks() {
   watchLayout->setSpacing(0);
   auto* watchToolbar = new QWidget(watchContainer);
   watchToolbar->setObjectName("watchToolbar");
-  auto* watchBarLayout = new QHBoxLayout(watchToolbar);
-  watchBarLayout->setContentsMargins(3, 2, 3, 2);
-  watchBarLayout->setSpacing(3);
+  auto* watchBarRoot = new QVBoxLayout(watchToolbar);
+  watchBarRoot->setContentsMargins(4, 3, 4, 3);
+  watchBarRoot->setSpacing(3);
+  auto* watchInputRow = new QHBoxLayout();
+  watchInputRow->setObjectName(QStringLiteral("watchInputRowLayout"));
+  watchInputRow->setContentsMargins(0, 0, 0, 0);
+  watchInputRow->setSpacing(4);
   auto* watchInput = new QLineEdit(watchToolbar);
   watchInput->setObjectName("watchExpressionInput");
   watchInput->setPlaceholderText("New watch expression...");
   watchInput->setToolTip(tr("Enter a C/C++ expression to evaluate across all MPI ranks (press Enter to add)"));
-  watchInput->setFixedHeight(22);
+  watchInput->setMinimumWidth(80);
   auto* addWatchBtn = new QPushButton("+ Watch", watchToolbar);
   addWatchBtn->setObjectName("addWatchBtn");
   addWatchBtn->setToolTip(tr("Add watch expression column to the MPI Watch table"));
-  addWatchBtn->setFixedHeight(22);
+  addWatchBtn->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
   auto submitWatch = [this, watchInput]() {
     if (const QString expr = watchInput->text().trimmed(); !expr.isEmpty() && m_differentialGrid) {
       m_differentialGrid->addVariableColumn(expr);
@@ -294,21 +298,28 @@ void MainWindow::setupDocks() {
   };
   connect(addWatchBtn, &QPushButton::clicked, this, submitWatch);
   connect(watchInput, &QLineEdit::returnPressed, this, submitWatch);
-  watchBarLayout->addWidget(watchInput, 1);
-  watchBarLayout->addWidget(addWatchBtn);
+  watchInputRow->addWidget(watchInput, 1);
+  watchInputRow->addWidget(addWatchBtn);
+  watchBarRoot->addLayout(watchInputRow);
+
+  auto* watchControlsRow = new QHBoxLayout();
+  watchControlsRow->setObjectName(QStringLiteral("watchControlsRowLayout"));
+  watchControlsRow->setContentsMargins(0, 0, 0, 0);
+  watchControlsRow->setSpacing(4);
   const int commCtrlMinH = (std::max)(22, QFontMetrics(gridlock::core::ThemeManager::uiFont()).height() + 6);
   m_watchCommCombo = new QComboBox(watchToolbar);
   m_watchCommCombo->setObjectName(QStringLiteral("watchCommFilterCombo"));
   m_watchCommCombo->setToolTip(tr("Filter Differential Watch rows by MPI communicator"));
   m_watchCommCombo->setMinimumHeight(commCtrlMinH);
-  m_watchCommCombo->setMinimumContentsLength(8);
+  m_watchCommCombo->setMinimumContentsLength(6);
   m_watchCommCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
   m_watchCommCombo->addItem(tr("All (MPI_COMM_WORLD)"), QStringLiteral("MPI_COMM_WORLD"));
   connect(m_watchCommCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
     if (!m_watchCommCombo || idx < 0) return;
     applyWatchCommunicatorFilter(m_watchCommCombo->itemData(idx).toString());
   });
-  watchBarLayout->addWidget(m_watchCommCombo);
+  watchControlsRow->addWidget(m_watchCommCombo, 1);
+  watchBarRoot->addLayout(watchControlsRow);
   watchLayout->addWidget(watchToolbar);
   watchLayout->addWidget(m_differentialGrid, 1);
   auto* watchDock = new QDockWidget("Watch", this);
