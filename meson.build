@@ -624,6 +624,7 @@ ui_src_files = [
   'src/ui/widgets/explorer/InlineFindBar.cpp', 'src/ui/widgets/explorer/InlineFindBarSearch.cpp', 'src/ui/widgets/console/HpcConsoleWidget.cpp', 'src/ui/widgets/console/HpcConsoleFormatting.cpp', 'src/ui/widgets/explorer/SpackManager.cpp',
   'src/ui/views/disassembly/DisassemblyView.cpp', 'src/ui/views/disassembly/DisassemblyViewActions.cpp', 'src/ui/views/disassembly/DisassemblyAnalysis.cpp', 'src/ui/views/disassembly/DisassemblyCfgBuilder.cpp',
   'src/ui/views/disassembly/DisassemblyDecompiler.cpp', 'src/ui/views/disassembly/DisassemblyDecompilerPasses.cpp',
+  'src/ui/widgets/HtmlDocBrowser.cpp', 'src/ui/widgets/ManPageViewerWidget.cpp',
   'src/ui/widgets/ReferenceManualWidget.cpp', 'src/ui/widgets/mpi/DifferentialGrid.cpp',
   'src/ui/widgets/mpi/MpiNetworkLogWidget.cpp', 'src/ui/widgets/mpi/MpiDiagnosticsWidget.cpp',
   'src/ui/widgets/mpi/MpiRmaAuditWidget.cpp',
@@ -677,7 +678,7 @@ ui_moc_headers = [
   'src/ui/EditorTabManager.hpp', 'src/ui/utils/FileDialogHelper.hpp', 'src/ui/views/editor/SourceCodeTypes.hpp',
   'src/ui/widgets/console/HpcConsoleWidget.hpp', 'src/ui/widgets/explorer/ProjectExplorerWidget.hpp',
   'src/ui/widgets/ExpressionEvaluatorWidget.hpp', 'src/ui/widgets/explorer/InlineFindBar.hpp',
-  'src/ui/views/disassembly/DisassemblyView.hpp', 'src/ui/widgets/ReferenceManualWidget.hpp',
+  'src/ui/views/disassembly/DisassemblyView.hpp', 'src/ui/widgets/HtmlDocBrowser.hpp', 'src/ui/widgets/ReferenceManualWidget.hpp',
   'src/ui/widgets/mpi/DifferentialGrid.hpp', 'src/ui/widgets/mpi/MpiNetworkLogWidget.hpp',
   'src/ui/docks/BuildDiagnosticsDockWidget.hpp', 'src/ui/views/CodeDiagnosticsPanel.hpp', 'src/ui/docks/BreakpointsDockWidget.hpp', 'src/ui/docks/ExecutionControlDock.hpp', 'src/ui/docks/FindInFilesDockWidget.hpp', 'src/ui/docks/TerminalDockWidget.hpp', 'src/ui/docks/TerminalSessionContainer.hpp', 'src/ui/docks/CallStackDockWidget.hpp',
   'src/ui/docks/PluginReportDockWidget.hpp', 'src/ui/docks/HierarchyExplorerWidget.hpp', 'src/ui/docks/SymbolsDockWidget.hpp', 'src/ui/docks/VariablesDockWidget.hpp',
@@ -1082,6 +1083,11 @@ gridlock_caliper_report_tests = executable('gridlock_caliper_report_tests', ['te
   qt6.compile_moc(sources : 'tests/ui/test_caliper_report_widget.cpp', dependencies : qt6_dep),
   dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
 test('caliper_report_tests', gridlock_caliper_report_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_html_doc_browser_tests = executable('gridlock_html_doc_browser_tests', ['tests/ui/test_html_doc_browser.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_html_doc_browser.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
+test('html_doc_browser_tests', gridlock_html_doc_browser_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_batch_mode_tests = executable('gridlock_batch_mode_tests',
   ['tests/core/test_batch_mode.cpp'],

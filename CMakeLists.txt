@@ -647,6 +647,8 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/views/disassembly/DisassemblyCfgBuilder.cpp
   src/ui/views/disassembly/DisassemblyDecompiler.cpp
   src/ui/views/disassembly/DisassemblyDecompilerPasses.cpp
+  src/ui/widgets/HtmlDocBrowser.cpp
+  src/ui/widgets/ManPageViewerWidget.cpp
   src/ui/widgets/ReferenceManualWidget.cpp
   src/ui/widgets/mpi/DifferentialGrid.cpp
   src/ui/widgets/mpi/MpiNetworkLogWidget.cpp
@@ -732,6 +734,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/widgets/ExpressionEvaluatorWidget.hpp
   src/ui/widgets/explorer/InlineFindBar.hpp
   src/ui/views/disassembly/DisassemblyView.hpp
+  src/ui/widgets/HtmlDocBrowser.hpp
   src/ui/widgets/ReferenceManualWidget.hpp
   src/ui/widgets/mpi/DifferentialGrid.hpp
   src/ui/widgets/mpi/MpiNetworkLogWidget.hpp

@@ -9,12 +9,18 @@ When you are paused inside an unfamiliar MPI collective, x86-64 instruction, or 
 
 ## Look Up MPI, x86-64, or C/C++ Symbols Offline
 
-**What you will do:** Open the Reference Manual and look up an MPI routine or instruction without leaving your debug session.
+**What you will do:** Open the Reference Manual and look up an MPI routine, Dash/Zeal docset symbol, or instruction without leaving your debug session.
+
+Both the **Docset Viewer** and **Man Page Viewer** render directly with Qt6 Widgets' native **`QTextBrowser`** HTML engine (with no `QtWebEngine`, QML, or GPU requirement) and automatically apply a `ThemeManager`-aware Light or Dark stylesheet.
 
 1. Click the **Docs** icon on the left side of the bottom tool rail (or press `F1` while a symbol is focused, or open **Search Everywhere** with `Double Shift` -> `>` -> `Reference Manual`).
 2. Make sure **`DOCSETS`** is selected in the top control strip.
-3. Choose a bundle from the docset dropdown (**`All Docsets`**, any installed Zeal docset, or **`Built-in MPI/ABI`**), or pick a common topic from **`Quick Topic (F1)`** (`MPI_Init`, `MPI_Send`, `MPI_Recv`, `MPI_Barrier`, `MPI_Allreduce`, `MPI_Finalize`, `gdb-mi`, `x86_64-abi`).
-4. Type a symbol name into the search box to filter results incrementally, then click a result to read its formatted manual page on the right.
+3. Choose a bundle from the docset dropdown (**`All Docsets`**, any installed Zeal/Dash docset, or **`Built-in MPI/ABI`**), or pick a common topic from **`Quick Topic (F1)`** (`MPI_Init`, `MPI_Send`, `MPI_Recv`, `MPI_Barrier`, `MPI_Allreduce`, `MPI_Finalize`, `gdb-mi`, `x86_64-abi`).
+4. Type a symbol name into the search box to filter results incrementally, then click a result to read its formatted HTML page on the right.
+5. **Reader Navigation, Links, Find & Zoom:**
+   - **Internal & relative links:** Clicking `#fragment` anchors scrolls smoothly within the current page; clicking relative docset links resolves against the active document directory and loads the target HTML page with bundled images/assets intact.
+   - **External links:** `http://` and `https://` links open in your system web browser (hover any link to preview its URL in the reader status strip).
+   - **History, Find & Zoom:** Use **Back** / **Forward** (`Alt+Left` / `Alt+Right`), inline **Find in page** (`Ctrl+F`, `Enter` / `Prev` / `Next`, `Esc`), and **Zoom** (`Ctrl++`, `Ctrl+-`, `Ctrl+0`).
 
 > [!TIP]
 > Right-clicking a symbol in the **Source Editor** or **Disassembly** view and looking up its documentation automatically strips dynamic-linker suffixes like `@plt` and `@got` before opening the matching manual card.
@@ -40,11 +46,12 @@ GridLock ships with built-in offline reference cards for MPI-3.1, x86-64 instruc
 
 ## Read Live System `man` Pages
 
-**What you will do:** Query Linux, POSIX, glibc, or installed MPI `man` pages inside the themed reader.
+**What you will do:** Query Linux, POSIX, glibc, MPI, or OpenMP `man` pages inside the same native `QTextBrowser` HTML reader.
 
 1. In the **Reference Manual** header bar, click **`MAN PAGES`**.
-2. Type a function or section query (for example, `pthread_create`, `MPI_Init`, `printf`, or `3 malloc`) and press **Enter**.
-3. GridLock runs `man -Thtml` asynchronously and styles the output to match your active dark or light theme. If a host `man` page is not installed, GridLock automatically falls back to its built-in offline reference card when available.
+2. Optionally pick a manual section from the section selector (**`All Sections`**, `1` Commands, `2` Syscalls, `3` Library, `3p` POSIX, `5` Formats, `7` Overview, `8` Admin), or type section syntax directly (for example, `printf(3)`, `pthread_create(3p)`, `2 open`, or `MPI_Init`) and press **Enter**.
+3. **HTML rendering with automatic plain-text fallback:** GridLock first runs `man -Thtml` asynchronously for rich HTML output. When `man -Thtml` (or `grohtml`) is unavailable on the host, GridLock automatically falls back to plain-text `man -P cat` (`MAN_KEEP_FORMATTING=0`), strips backspace overstrikes, safely HTML-escapes the text, and wraps it in a themed `<pre>` block.
+4. **Clickable cross-references & reader controls:** `name(section)` references such as `printf(3)` or `pthread_create(3p)` are automatically linkified so clicking them jumps directly to the referenced man page with full **Back** / **Forward** history, **`Ctrl+F`** find-in-page, and **`Ctrl++` / `Ctrl+-` / `Ctrl+0`** zoom. If a host `man` page is not installed, GridLock falls back to its built-in offline reference card when available.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/reference_manual_manpage-dark.png">

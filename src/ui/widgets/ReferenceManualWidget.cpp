@@ -1,11 +1,6 @@
 /**
  * @file ReferenceManualWidget.cpp
- * @brief Implementation of offline reference manual and documentation viewers.
- *
- * Implements DocsetViewerWidget for searching and rendering Dash/Zeal SQLite
- * docsets, ManPageViewerWidget for querying system man pages via HTML
- * conversion, and ReferenceManualWidget as a unified tabbed container with
- * persistent user preferences.
+ * @brief Implementation of DocsetViewerWidget and ReferenceManualWidget using native QTextBrowser.
  */
 
 #include "ReferenceManualWidget.hpp"
@@ -13,17 +8,13 @@
 #include "../../core/managers/DocsetManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
 
-#include <QColor>
 #include <QCoreApplication>
-#include <QDebug>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QFontMetrics>
 #include <QFrame>
 #include <QHBoxLayout>
-#include <QLabel>
-#include <QPalette>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSettings>
@@ -31,6 +22,7 @@
 #include <QTextDocument>
 #include <QUrl>
 #include <QVBoxLayout>
+
 #include <algorithm>
 #include <utility>
 
@@ -58,12 +50,10 @@ void syncDocsetThemePalette() {
 QString loadingPlaceholderHtml(const QString& message) {
     const auto pal = gridlock::core::ThemeManager::activePalette();
     return QStringLiteral(
-               "<html><body style='background-color:%1;color:%2;font-family:%3;padding:16px 20px;'>"
-               "<div style='color:%4;font-weight:600;margin-bottom:6px;'>%5</div>"
-               "<div style='font-size:12px;'>Querying system manual pages in the background...</div>"
+               "<html><body><div style='color:%1;font-weight:600;margin-bottom:6px;'>%2</div>"
+               "<div style='color:%3;'>Querying system manual pages in the background...</div>"
                "</body></html>")
-        .arg(pal.canvasHex, pal.mutedTextHex, gridlock::core::ThemeManager::uiFontCssStack(),
-             pal.accentHex, message.toHtmlEscaped());
+        .arg(pal.accentHex, message.toHtmlEscaped(), pal.mutedTextHex);
 }
 
 QStringList bundledReferenceGuideTopics() {
@@ -86,20 +76,27 @@ QString resolveBundledReferenceGuideHtml(const QString& key) {
         if (!f.exists() || !f.open(QIODevice::ReadOnly | QIODevice::Text)) continue;
         QTextDocument mdDoc;
         mdDoc.setMarkdown(QString::fromUtf8(f.readAll()));
-        const auto pal = gridlock::core::ThemeManager::activePalette();
-        const QString css = QStringLiteral(
-            "<style>body{background-color:%1;color:%2;font-family:%7;padding:12px 16px;line-height:1.45;}"
-            "h1,h2,h3,h4{color:%3;} a{color:%4;text-decoration:none;}"
-            "pre,code{background-color:%5;color:%2;border:1px solid %6;font-family:%8;padding:4px 6px;}"
-            "table,th,td{border:1px solid %6;border-collapse:collapse;padding:4px 8px;}</style>")
-            .arg(pal.canvasHex, pal.textHex, pal.infoHex, pal.accentHex, pal.surfaceHex, pal.borderHex,
-                 gridlock::core::ThemeManager::uiFontCssStack(), gridlock::core::ThemeManager::codeFontCssStack());
-        QString html = mdDoc.toHtml();
-        html.replace(QRegularExpression(QStringLiteral("<body[^>]*>"), QRegularExpression::CaseInsensitiveOption),
-                     css + QStringLiteral("<body style='background-color:%1;color:%2;'>").arg(pal.canvasHex, pal.textHex));
-        return html;
+        return mdDoc.toHtml();
     }
     return QString();
+}
+
+void splitDocsetPathAndFragment(const QString& rawPath, QString* outFilePath, QString* outFragment) {
+    QString clean = rawPath;
+    clean.remove(QRegularExpression(QStringLiteral("<[^>]+>")));
+    QString frag;
+    const int hashIdx = clean.indexOf(QLatin1Char('#'));
+    if (hashIdx != -1) {
+        frag = clean.mid(hashIdx + 1);
+        clean = clean.left(hashIdx);
+    }
+    const int queryIdx = clean.indexOf(QLatin1Char('?'));
+    if (queryIdx != -1) {
+        clean = clean.left(queryIdx);
+    }
+    clean = QUrl::fromPercentEncoding(clean.toUtf8());
+    if (outFilePath) *outFilePath = clean;
+    if (outFragment) *outFragment = frag;
 }
 
 }  // namespace
@@ -132,19 +129,33 @@ DocsetViewerWidget::DocsetViewerWidget(QWidget* parent) : QWidget(parent) {
     m_resultsList->setFrameShape(QFrame::NoFrame);
     leftLayout->addWidget(m_resultsList, 1);
 
-    m_textBrowser = new QTextBrowser(splitter);
-    m_textBrowser->setObjectName(QStringLiteral("docsetTextBrowser"));
-    m_textBrowser->setFrameShape(QFrame::NoFrame);
-    m_textBrowser->setOpenExternalLinks(true);
-    m_textBrowser->setReadOnly(true);
+    m_docBrowser = new HtmlDocBrowser(splitter);
+    m_textBrowser = m_docBrowser->browser();
+    if (m_textBrowser) {
+        m_textBrowser->setObjectName(QStringLiteral("docsetTextBrowser"));
+    }
     reloadStyle();
 
     splitter->addWidget(leftWidget);
-    splitter->addWidget(m_textBrowser);
+    splitter->addWidget(m_docBrowser);
     splitter->setStretchFactor(0, 1);
     splitter->setStretchFactor(1, 3);
     splitter->setSizes({260, 740});
     mainLayout->addWidget(splitter, 1);
+
+    connect(m_docBrowser, &HtmlDocBrowser::localDocLinkActivated, this,
+            [this](const QString& filePath, const QString& fragment) {
+                const QString combined = fragment.isEmpty()
+                                             ? filePath
+                                             : (filePath + QLatin1Char('#') + fragment);
+                if (!loadDocsetEntryPath(combined, QFileInfo(filePath).fileName(), true)) {
+                    m_docBrowser->loadLocalHtmlFile(filePath, fragment, {}, true);
+                }
+            });
+    connect(m_docBrowser, &HtmlDocBrowser::manCrossRefRequested, this,
+            [this](const QString& topic, const QString&) {
+                showSymbolDocumentation(topic);
+            });
 
     m_searchDebounceTimer = new QTimer(this);
     m_searchDebounceTimer->setSingleShot(true);
@@ -164,14 +175,19 @@ DocsetViewerWidget::DocsetViewerWidget(QWidget* parent) : QWidget(parent) {
                         m_lastDocKind = LastDocKind::ManPlainText;
                         m_lastSymbol = sym;
                         m_lastManPlainText = plain;
-                        if (m_textBrowser) m_textBrowser->setHtml(mgr.formatSystemManPlainTextHtml(plain));
+                        if (m_docBrowser) {
+                            m_docBrowser->setDocumentHtml(
+                                HtmlDocBrowser::formatPlainManToHtml(plain, sym),
+                                QString(), QString(), sym, {}, true);
+                        }
                         return;
                     }
                 }
-                if (!sym.isEmpty() && m_textBrowser) {
+                if (!sym.isEmpty() && m_docBrowser) {
                     m_lastDocKind = LastDocKind::Symbol;
                     m_lastSymbol = sym;
-                    m_textBrowser->setHtml(mgr.lookupGenericSymbolHtml(sym));
+                    m_docBrowser->setDocumentHtml(mgr.lookupGenericSymbolHtml(sym),
+                                                  QString(), QString(), sym, {}, true);
                 }
             });
     connect(m_manFallbackProc, &QProcess::errorOccurred, this, [this](QProcess::ProcessError err) {
@@ -179,10 +195,12 @@ DocsetViewerWidget::DocsetViewerWidget(QWidget* parent) : QWidget(parent) {
         const QString sym = m_pendingManSymbol;
         m_pendingManSymbol.clear();
         syncDocsetThemePalette();
-        if (!sym.isEmpty() && m_textBrowser) {
+        if (!sym.isEmpty() && m_docBrowser) {
             m_lastDocKind = LastDocKind::Symbol;
             m_lastSymbol = sym;
-            m_textBrowser->setHtml(gridlock::core::DocsetManager::instance().lookupGenericSymbolHtml(sym));
+            m_docBrowser->setDocumentHtml(
+                gridlock::core::DocsetManager::instance().lookupGenericSymbolHtml(sym),
+                QString(), QString(), sym, {}, true);
         }
     });
 
@@ -238,39 +256,56 @@ void DocsetViewerWidget::reloadStyle() {
                                               pal.accentTextHex, codeStack, codePt)
                                          .arg(rowH));
     }
-    if (m_textBrowser) {
-        m_textBrowser->setStyleSheet(QStringLiteral(
-            "QTextBrowser#docsetTextBrowser { background-color: %1; color: %2; border: none; }")
-                                         .arg(pal.canvasHex, pal.textHex));
-        QPalette qpal = m_textBrowser->palette();
-        qpal.setColor(QPalette::Base, QColor(pal.canvasHex));
-        qpal.setColor(QPalette::Text, QColor(pal.textHex));
-        qpal.setColor(QPalette::Link, QColor(pal.accentHex));
-        m_textBrowser->setPalette(qpal);
+    if (m_docBrowser) {
+        m_docBrowser->reloadStyle();
     }
     rerenderLastDocument();
 }
 
+bool DocsetViewerWidget::loadDocsetEntryPath(const QString& rawPath,
+                                             const QString& title,
+                                             bool recordHistory) {
+    if (!m_docBrowser) return false;
+    QString cleanFilePath;
+    QString fragment;
+    splitDocsetPathAndFragment(rawPath, &cleanFilePath, &fragment);
+
+    syncDocsetThemePalette();
+    const QString htmlOutput = gridlock::core::DocsetManager::instance().entryHtmlForPath(rawPath);
+    if (htmlOutput.isEmpty()) {
+        return false;
+    }
+    m_lastDocKind = LastDocKind::EntryPath;
+    m_lastEntryPath = rawPath;
+    m_lastSymbol = title;
+    m_docBrowser->setDocumentHtml(htmlOutput, cleanFilePath, fragment, title, {}, recordHistory);
+    return true;
+}
+
 void DocsetViewerWidget::rerenderLastDocument() {
-    if (!m_textBrowser || m_lastDocKind == LastDocKind::None) return;
+    if (!m_docBrowser || m_lastDocKind == LastDocKind::None) return;
     auto& mgr = gridlock::core::DocsetManager::instance();
     if (m_lastDocKind == LastDocKind::EntryPath && !m_lastEntryPath.isEmpty()) {
-        const QString html = mgr.entryHtmlForPath(m_lastEntryPath);
-        if (!html.isEmpty()) m_textBrowser->setHtml(html);
+        loadDocsetEntryPath(m_lastEntryPath, m_lastSymbol, false);
     } else if (m_lastDocKind == LastDocKind::ManPlainText && !m_lastManPlainText.isEmpty()) {
-        m_textBrowser->setHtml(mgr.formatSystemManPlainTextHtml(m_lastManPlainText));
+        m_docBrowser->setDocumentHtml(
+            HtmlDocBrowser::formatPlainManToHtml(m_lastManPlainText, m_lastSymbol),
+            QString(), QString(), m_lastSymbol, {}, false);
     } else if (m_lastDocKind == LastDocKind::Symbol && !m_lastSymbol.isEmpty()) {
         const QString guideHtml = resolveBundledReferenceGuideHtml(m_lastSymbol);
         if (!guideHtml.isEmpty()) {
-            m_textBrowser->setHtml(guideHtml);
+            m_docBrowser->setDocumentHtml(guideHtml, QString(), QString(), m_lastSymbol, {}, false);
         } else if (mgr.isX86Instruction(m_lastSymbol)) {
-            m_textBrowser->setHtml(mgr.lookupX86InstructionHtml(m_lastSymbol));
+            m_docBrowser->setDocumentHtml(mgr.lookupX86InstructionHtml(m_lastSymbol),
+                                          QString(), QString(), m_lastSymbol, {}, false);
         } else if (m_lastSymbol.startsWith(QStringLiteral("MPI_"), Qt::CaseInsensitive) ||
                    m_lastSymbol.compare(QStringLiteral("gdb-mi"), Qt::CaseInsensitive) == 0 ||
                    m_lastSymbol.compare(QStringLiteral("x86_64-abi"), Qt::CaseInsensitive) == 0) {
-            m_textBrowser->setHtml(mgr.lookupBuiltInManualHtml(m_lastSymbol));
+            m_docBrowser->setDocumentHtml(mgr.lookupBuiltInManualHtml(m_lastSymbol),
+                                          QString(), QString(), m_lastSymbol, {}, false);
         } else {
-            m_textBrowser->setHtml(mgr.lookupGenericSymbolHtml(m_lastSymbol));
+            m_docBrowser->setDocumentHtml(mgr.lookupGenericSymbolHtml(m_lastSymbol),
+                                          QString(), QString(), m_lastSymbol, {}, false);
         }
     }
 }
@@ -328,10 +363,15 @@ bool DocsetViewerWidget::showSymbolDocumentation(const QString& rawSymbol) {
     auto& mgr = gridlock::core::DocsetManager::instance();
     const auto entry = mgr.findBestEntry(normalized);
     if (entry.isValid() && !entry.htmlContent.isEmpty()) {
+        QString cleanPath;
+        QString frag;
+        splitDocsetPathAndFragment(entry.path, &cleanPath, &frag);
         m_lastDocKind = LastDocKind::EntryPath;
         m_lastEntryPath = entry.path;
         m_lastSymbol = normalized;
-        m_textBrowser->setHtml(entry.htmlContent);
+        if (m_docBrowser) {
+            m_docBrowser->setDocumentHtml(entry.htmlContent, cleanPath, frag, entry.name, {}, true);
+        }
         m_resultsList->blockSignals(true);
         for (int i = 0; i < m_resultsList->count(); ++i) {
             if (m_resultsList->item(i)->text().compare(entry.name, Qt::CaseInsensitive) == 0) {
@@ -348,7 +388,9 @@ bool DocsetViewerWidget::showSymbolDocumentation(const QString& rawSymbol) {
         if (!x86Html.isEmpty()) {
             m_lastDocKind = LastDocKind::Symbol;
             m_lastSymbol = normalized;
-            m_textBrowser->setHtml(x86Html);
+            if (m_docBrowser) {
+                m_docBrowser->setDocumentHtml(x86Html, QString(), QString(), normalized, {}, true);
+            }
             return true;
         }
     }
@@ -357,7 +399,9 @@ bool DocsetViewerWidget::showSymbolDocumentation(const QString& rawSymbol) {
     if (!guideHtml.isEmpty()) {
         m_lastDocKind = LastDocKind::Symbol;
         m_lastSymbol = normalized;
-        m_textBrowser->setHtml(guideHtml);
+        if (m_docBrowser) {
+            m_docBrowser->setDocumentHtml(guideHtml, QString(), QString(), normalized, {}, true);
+        }
         return true;
     }
 
@@ -368,7 +412,9 @@ bool DocsetViewerWidget::showSymbolDocumentation(const QString& rawSymbol) {
         if (!html.isEmpty()) {
             m_lastDocKind = LastDocKind::Symbol;
             m_lastSymbol = normalized;
-            m_textBrowser->setHtml(html);
+            if (m_docBrowser) {
+                m_docBrowser->setDocumentHtml(html, QString(), QString(), normalized, {}, true);
+            }
             m_resultsList->blockSignals(true);
             for (int i = 0; i < m_resultsList->count(); ++i) {
                 if (m_resultsList->item(i)->text().compare(normalized, Qt::CaseInsensitive) == 0) {
@@ -387,7 +433,14 @@ bool DocsetViewerWidget::showSymbolDocumentation(const QString& rawSymbol) {
         m_pendingManSymbol = normalized;
         m_lastDocKind = LastDocKind::Symbol;
         m_lastSymbol = normalized;
-        m_textBrowser->setHtml(loadingPlaceholderHtml(tr("Loading man page for '%1'...").arg(normalized)));
+        if (m_docBrowser) {
+            m_docBrowser->setDocumentHtml(
+                loadingPlaceholderHtml(tr("Loading man page for '%1'...").arg(normalized)),
+                QString(), QString(), normalized, {}, false);
+        }
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert(QStringLiteral("MAN_KEEP_FORMATTING"), QStringLiteral("0"));
+        m_manFallbackProc->setProcessEnvironment(env);
         m_manFallbackProc->start(QStringLiteral("man"),
                                  {QStringLiteral("-P"), QStringLiteral("cat"), QStringLiteral("--"), normalized});
         return true;
@@ -395,7 +448,10 @@ bool DocsetViewerWidget::showSymbolDocumentation(const QString& rawSymbol) {
 
     m_lastDocKind = LastDocKind::Symbol;
     m_lastSymbol = normalized;
-    m_textBrowser->setHtml(mgr.lookupGenericSymbolHtml(normalized));
+    if (m_docBrowser) {
+        m_docBrowser->setDocumentHtml(mgr.lookupGenericSymbolHtml(normalized),
+                                      QString(), QString(), normalized, {}, true);
+    }
     return true;
 }
 
@@ -447,189 +503,14 @@ void DocsetViewerWidget::onResultClicked(int row) {
         return;
     }
 
-    QString anchorString;
-    const int hashIdx = htmlPath.indexOf(QLatin1Char('#'));
-    if (hashIdx != -1) anchorString = htmlPath.mid(hashIdx + 1);
-
-    syncDocsetThemePalette();
-    const QString htmlOutput = gridlock::core::DocsetManager::instance().entryHtmlForPath(htmlPath);
-    if (htmlOutput.isEmpty()) {
-        showSymbolDocumentation(symbolName);
-        return;
-    }
-
-    QString cleanFilePath = htmlPath;
-    cleanFilePath.remove(QRegularExpression(QStringLiteral("<[^>]+>")));
-    if (hashIdx != -1) cleanFilePath = cleanFilePath.left(cleanFilePath.indexOf(QLatin1Char('#')));
-    cleanFilePath = QUrl::fromPercentEncoding(cleanFilePath.toUtf8());
-    const QFileInfo fileInfo(cleanFilePath);
-    m_textBrowser->document()->setBaseUrl(QUrl::fromLocalFile(fileInfo.absolutePath() + QStringLiteral("/")));
-    m_lastDocKind = LastDocKind::EntryPath;
-    m_lastEntryPath = htmlPath;
-    m_lastSymbol = symbolName;
-    m_textBrowser->setHtml(htmlOutput);
-    if (!anchorString.isEmpty()) m_textBrowser->scrollToAnchor(anchorString);
-}
-
-ManPageViewerWidget::ManPageViewerWidget(QWidget* parent)
-    : QWidget(parent), m_process(new QProcess(this)) {
-    auto* mainLayout = new QVBoxLayout(this);
-    mainLayout->setContentsMargins(0, 0, 0, 0);
-    mainLayout->setSpacing(0);
-
-    m_searchEdit = new QLineEdit(this);
-    m_searchEdit->setObjectName(QStringLiteral("manPageSearchEdit"));
-    m_searchEdit->setPlaceholderText(tr("Search Man Pages (e.g., MPI_Init, printf)..."));
-    m_searchEdit->setToolTip(tr("Enter a command or function name and press Enter or click Search"));
-    m_searchEdit->setClearButtonEnabled(true);
-
-    m_searchBtn = new QPushButton(tr("Search"), this);
-    m_searchBtn->setObjectName(QStringLiteral("manPageSearchBtn"));
-    m_searchBtn->setToolTip(tr("Look up the entered system man page (Enter)"));
-
-    m_textBrowser = new QTextBrowser(this);
-    m_textBrowser->setObjectName(QStringLiteral("manPageTextBrowser"));
-    m_textBrowser->setFrameShape(QFrame::NoFrame);
-    m_textBrowser->setOpenExternalLinks(true);
-    m_textBrowser->setReadOnly(true);
-    m_lastBuiltInTopic = QStringLiteral("MPI_Init");
-    reloadStyle();
-
-    mainLayout->addWidget(m_textBrowser, 1);
-
-    connect(m_searchEdit, &QLineEdit::returnPressed, this, &ManPageViewerWidget::performSearch);
-    connect(m_searchBtn, &QPushButton::clicked, this, &ManPageViewerWidget::performSearch);
-    connect(m_process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
-            &ManPageViewerWidget::onProcessFinished);
-    connect(m_process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError err) {
-        if (err != QProcess::FailedToStart) return;
-        syncDocsetThemePalette();
-        const QString query = m_searchEdit ? m_searchEdit->text().trimmed() : QString();
-        const QString fallbackHtml = gridlock::core::DocsetManager::instance().lookupBuiltInManualHtml(query);
-        if (!fallbackHtml.isEmpty()) {
-            m_lastRawHtml.clear();
-            m_lastErrorHtmlBody.clear();
-            m_lastBuiltInTopic = query;
-            m_textBrowser->setHtml(fallbackHtml);
-            return;
-        }
-        m_lastRawHtml.clear();
-        m_lastBuiltInTopic.clear();
-        m_lastErrorHtmlBody = QStringLiteral("<h2>Unable to start man utility.</h2><p>%1</p>")
-                                  .arg(m_process->errorString().toHtmlEscaped());
-        renderCurrentDocument();
-    });
-}
-
-ManPageViewerWidget::~ManPageViewerWidget() {
-    if (m_process) {
-        m_process->blockSignals(true);
-        m_process->disconnect(this);
-        if (m_process->state() != QProcess::NotRunning) {
-            m_process->kill();
-            m_process->waitForFinished(500);
+    if (!loadDocsetEntryPath(htmlPath, symbolName, true)) {
+        if (m_docBrowser) {
+            m_docBrowser->setErrorState(
+                tr("Docset page unreadable"),
+                tr("Could not open '%1' for symbol '%2'. Verify the docset bundle is intact.")
+                    .arg(htmlPath, symbolName));
         }
     }
-}
-
-void ManPageViewerWidget::reloadStyle() {
-    syncDocsetThemePalette();
-    const auto pal = gridlock::core::ThemeManager::activePalette();
-    if (m_textBrowser) {
-        m_textBrowser->setStyleSheet(QStringLiteral(
-            "QTextBrowser#manPageTextBrowser { background-color: %1; color: %2; border: none; }")
-                                         .arg(pal.canvasHex, pal.textHex));
-    }
-    renderCurrentDocument();
-}
-
-void ManPageViewerWidget::renderCurrentDocument() {
-    if (!m_textBrowser) return;
-    const auto pal = gridlock::core::ThemeManager::activePalette();
-    if (!m_lastRawHtml.isEmpty()) {
-        const QString customCss = QStringLiteral(
-            "<style>"
-            "body { background-color: %1; color: %2; font-family: %7; padding: 12px 16px; }"
-            "h1, h2, h3, h4 { color: %3; font-weight: bold; }"
-            "a { color: %4; text-decoration: none; }"
-            "pre, code, tt { background-color: %5; border-left: 3px solid %4; font-family: %8; padding: 6px; display: block; margin: 8px 0; white-space: pre-wrap; }"
-            "b, strong { color: %6; }"
-            "</style>")
-                                      .arg(pal.canvasHex, pal.textHex, pal.infoHex, pal.accentHex,
-                                           pal.headerHex, pal.warningHex,
-                                           gridlock::core::ThemeManager::uiFontCssStack(),
-                                           gridlock::core::ThemeManager::codeFontCssStack());
-        QString styled = m_lastRawHtml;
-        if (styled.contains(QStringLiteral("</head>"), Qt::CaseInsensitive)) {
-            styled.replace(QRegularExpression(QStringLiteral("</head>"), QRegularExpression::CaseInsensitiveOption),
-                           customCss + QStringLiteral("</head>"));
-        } else {
-            styled = customCss + styled;
-        }
-        m_textBrowser->setHtml(styled);
-    } else if (!m_lastBuiltInTopic.isEmpty()) {
-        syncDocsetThemePalette();
-        m_textBrowser->setHtml(gridlock::core::DocsetManager::instance().lookupBuiltInManualHtml(m_lastBuiltInTopic));
-    } else if (!m_lastErrorHtmlBody.isEmpty()) {
-        m_textBrowser->setHtml(QStringLiteral("<div style='background-color: %1; color: %2; padding: 12px 16px;'>%3</div>")
-                                   .arg(pal.canvasHex, pal.errorHex, m_lastErrorHtmlBody));
-    }
-}
-
-void ManPageViewerWidget::performSearch() {
-    const QString query = m_searchEdit ? m_searchEdit->text().trimmed() : QString();
-    if (query.isEmpty()) return;
-    bool invalidQuery = query.startsWith(QLatin1Char('-'));
-    for (qsizetype i = 0; i < query.size(); ++i) {
-        const char16_t u = query.at(i).unicode();
-        if (u < 0x20u || u == 0x7Fu) { invalidQuery = true; break; }
-    }
-    if (invalidQuery) {
-        m_lastRawHtml.clear();
-        m_lastBuiltInTopic.clear();
-        m_lastErrorHtmlBody = QStringLiteral("<h2>Invalid man page query.</h2>"
-                                             "<p>Queries must not begin with '-' or contain control characters.</p>");
-        renderCurrentDocument();
-        return;
-    }
-
-    if (m_process->state() != QProcess::NotRunning) {
-        const QSignalBlocker blocker(m_process);
-        m_process->kill();
-        m_process->waitForFinished(500);
-    }
-
-    if (m_textBrowser) {
-        m_textBrowser->setHtml(loadingPlaceholderHtml(tr("Loading man page for '%1'...").arg(query)));
-    }
-    m_process->start(QStringLiteral("man"),
-                     QStringList{QStringLiteral("-Thtml"), QStringLiteral("--"), query});
-}
-
-void ManPageViewerWidget::onProcessFinished(int exitCode, QProcess::ExitStatus exitStatus) {
-    if (exitStatus == QProcess::CrashExit || exitCode != 0) {
-        syncDocsetThemePalette();
-        const QString query = m_searchEdit ? m_searchEdit->text().trimmed() : QString();
-        const QString fallbackHtml = gridlock::core::DocsetManager::instance().lookupBuiltInManualHtml(query);
-        if (!fallbackHtml.isEmpty()) {
-            m_lastRawHtml.clear();
-            m_lastErrorHtmlBody.clear();
-            m_lastBuiltInTopic = query;
-            m_textBrowser->setHtml(fallbackHtml);
-            return;
-        }
-        m_lastRawHtml.clear();
-        m_lastBuiltInTopic.clear();
-        m_lastErrorHtmlBody = QStringLiteral("<h2>Error loading man page.</h2><p>%1</p>")
-                                  .arg(QString::fromUtf8(m_process->readAllStandardError()).toHtmlEscaped());
-        renderCurrentDocument();
-        return;
-    }
-
-    m_lastBuiltInTopic.clear();
-    m_lastErrorHtmlBody.clear();
-    m_lastRawHtml = QString::fromUtf8(m_process->readAllStandardOutput());
-    renderCurrentDocument();
 }
 
 ReferenceManualWidget::ReferenceManualWidget(QWidget* parent) : QWidget(parent) {
@@ -653,7 +534,7 @@ ReferenceManualWidget::ReferenceManualWidget(QWidget* parent) : QWidget(parent) 
 
     m_docsetsModeBtn = new QPushButton(tr("DOCSETS"), m_headerBar);
     m_docsetsModeBtn->setObjectName(QStringLiteral("refDocsetsModeBtn"));
-    m_docsetsModeBtn->setToolTip(tr("Browse offline Zeal docsets and built-in MPI/ABI cards"));
+    m_docsetsModeBtn->setToolTip(tr("Browse offline Zeal/Dash docsets and built-in MPI/ABI cards"));
     m_docsetsModeBtn->setCheckable(true);
     m_docsetsModeBtn->setChecked(true);
     headerLayout->addWidget(m_docsetsModeBtn);
@@ -698,6 +579,11 @@ ReferenceManualWidget::ReferenceManualWidget(QWidget* parent) : QWidget(parent) 
         m_docsetViewer->searchEdit()->setParent(m_headerBar);
         headerLayout->addWidget(m_docsetViewer->searchEdit(), 1);
     }
+    if (m_manPageViewer->sectionSelector()) {
+        m_manPageViewer->sectionSelector()->setParent(m_headerBar);
+        m_manPageViewer->sectionSelector()->setVisible(false);
+        headerLayout->addWidget(m_manPageViewer->sectionSelector());
+    }
     if (m_manPageViewer->searchEdit()) {
         m_manPageViewer->searchEdit()->setParent(m_headerBar);
         m_manPageViewer->searchEdit()->setVisible(false);
@@ -719,6 +605,7 @@ ReferenceManualWidget::ReferenceManualWidget(QWidget* parent) : QWidget(parent) 
         m_stackedWidget->setCurrentIndex(isDocsets ? 0 : 1);
         if (m_docsetViewer && m_docsetViewer->docsetSelector()) m_docsetViewer->docsetSelector()->setVisible(isDocsets);
         if (m_docsetViewer && m_docsetViewer->searchEdit()) m_docsetViewer->searchEdit()->setVisible(isDocsets);
+        if (m_manPageViewer && m_manPageViewer->sectionSelector()) m_manPageViewer->sectionSelector()->setVisible(!isDocsets);
         if (m_manPageViewer && m_manPageViewer->searchEdit()) m_manPageViewer->searchEdit()->setVisible(!isDocsets);
         if (m_manPageViewer && m_manPageViewer->searchButton()) m_manPageViewer->searchButton()->setVisible(!isDocsets);
         if (persist) {
@@ -730,7 +617,6 @@ ReferenceManualWidget::ReferenceManualWidget(QWidget* parent) : QWidget(parent) 
     connect(m_docsetsModeBtn, &QPushButton::clicked, this, [setModeIndex]() { setModeIndex(0, true); });
     connect(m_manPagesModeBtn, &QPushButton::clicked, this, [setModeIndex]() { setModeIndex(1, true); });
 
-    // Restore last visited mode from persistent application settings without writing back on construction.
     QSettings settings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
     const int savedIndex = settings.value("ui/reference_manual_tab", 0).toInt();
     setModeIndex(savedIndex == 1 ? 1 : 0, false);
@@ -765,6 +651,7 @@ void ReferenceManualWidget::reloadStyle() {
         m_docsetViewer->reloadStyle();
     }
     if (m_manPageViewer) {
+        if (m_manPageViewer->sectionSelector()) m_manPageViewer->sectionSelector()->setMinimumHeight(ctrlH);
         if (m_manPageViewer->searchEdit()) m_manPageViewer->searchEdit()->setMinimumHeight(ctrlH);
         if (m_manPageViewer->searchButton()) m_manPageViewer->searchButton()->setMinimumHeight(ctrlH);
         m_manPageViewer->reloadStyle();
@@ -797,4 +684,3 @@ void ReferenceManualWidget::showEvent(QShowEvent* event) {
 }
 
 }  // namespace gridlock::ui
-
