@@ -7,6 +7,7 @@
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
 #include "../dialogs/plotter/TimingPlotterDialog.hpp"
+#include "caliper/CaliperProfilerView.hpp"
 
 #include <QAbstractItemView>
 #include <QClipboard>
@@ -22,6 +23,7 @@
 #include <QPushButton>
 #include <QStackedWidget>
 #include <QStandardPaths>
+#include <QTabWidget>
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QVBoxLayout>
@@ -103,14 +105,18 @@ CaliperReportWidget::CaliperReportWidget(QWidget* parent) : QWidget(parent) {
   m_statusLabel->setVisible(false);
   root->addWidget(m_statusLabel);
 
-  m_stack = new QStackedWidget(this);
-  m_emptyStateLabel = new QLabel(this);
+  m_viewTabs = new QTabWidget(this);
+  m_viewTabs->setObjectName(QStringLiteral("caliperReportTabs"));
+  m_viewTabs->setDocumentMode(true);
+
+  m_stack = new QStackedWidget(m_viewTabs);
+  m_emptyStateLabel = new QLabel(m_stack);
   m_emptyStateLabel->setObjectName(QStringLiteral("caliperEmptyStateLabel"));
   m_emptyStateLabel->setAlignment(Qt::AlignCenter);
   m_emptyStateLabel->setWordWrap(true);
   m_stack->addWidget(m_emptyStateLabel);
 
-  m_table = new QTableWidget(0, 0, this);
+  m_table = new QTableWidget(0, 0, m_stack);
   m_table->setObjectName(QStringLiteral("caliperReportTable"));
   m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
   m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -125,7 +131,16 @@ CaliperReportWidget::CaliperReportWidget(QWidget* parent) : QWidget(parent) {
   m_table->setContextMenuPolicy(Qt::CustomContextMenu);
   m_stack->addWidget(m_table);
 
-  root->addWidget(m_stack, 1);
+  m_profilerView = new CaliperProfilerView(m_viewTabs);
+  connect(m_profilerView, &CaliperProfilerView::filterTableByRegionRequested, this,
+          [this](const QString& regionPath) {
+            if (m_viewTabs) m_viewTabs->setCurrentIndex(0);
+            setFilterText(regionPath);
+          });
+
+  m_viewTabs->addTab(m_stack, tr("Table"));
+  m_viewTabs->addTab(m_profilerView, tr("Timeline && Flamegraph"));
+  root->addWidget(m_viewTabs, 1);
 
   connect(m_openBtn, &QPushButton::clicked, this, [this]() {
     if (QGuiApplication::platformName() == QLatin1String("offscreen")) return;
@@ -305,6 +320,9 @@ void CaliperReportWidget::populateFromRawOutput(const QString& rawOutput, const 
 
   const auto parsed = core::CaliperQueryParser::parseTabularOutput(rawOutput);
   m_lastReport = parsed;
+  if (m_profilerView) {
+    m_profilerView->setPrimaryFromRawOutput(rawOutput, m_currentFilePath, m_sourceLabel);
+  }
   if (m_plotReportBtn) m_plotReportBtn->setEnabled(!parsed.headers.isEmpty() && !parsed.rows.isEmpty());
   if (parsed.headers.isEmpty() || parsed.rows.isEmpty()) {
     showEmptyState(rawOutput.trimmed().isEmpty()

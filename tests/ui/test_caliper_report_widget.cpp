@@ -9,6 +9,7 @@
 #include <QMenu>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QTabWidget>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -16,9 +17,30 @@
 #include "../../src/core/hpc/analysis/CaliperQueryParser.hpp"
 #include "../../src/ui/dialogs/plotter/TimingPlotterDialog.hpp"
 #include "../../src/ui/widgets/CaliperReportWidget.hpp"
+#include "../../src/ui/widgets/caliper/CaliperProfilerView.hpp"
 #include "../../src/ui/widgets/explorer/ProjectExplorerWidget.hpp"
 
 namespace {
+
+const char* const kTraceJsonFixture =
+    "{\n"
+    "\"records\": [\n"
+    "{\"path\":\"main\",\"mpi.rank\":0,\"omp.thread.id\":0,\"time.offset.us\":100.0,\"time.duration.us\":4000.0},\n"
+    "{\"path\":\"main/compute\",\"mpi.rank\":0,\"omp.thread.id\":0,\"time.offset.us\":400.0,\"time.duration.us\":2200.0},\n"
+    "{\"path\":\"main/mpi_allreduce\",\"mpi.rank\":1,\"omp.thread.id\":0,\"time.offset.us\":500.0,\"time.duration.us\":1500.0}\n"
+    "],\n"
+    "\"globals\": {\"cali.channel\": \"event-trace\", \"mpi.world.size\": \"2\"}\n"
+    "}\n";
+
+const char* const kSpotCompareJsonFixture =
+    "{\n"
+    "\"records\": [\n"
+    "{\"path\":\"main\",\"avg#inclusive#sum#time.duration\":0.004000,\"avg#scale#sum#time.duration.ns\":0.000500,\"avg#sum#rc.count\":1},\n"
+    "{\"path\":\"main/gemm_kernel\",\"avg#inclusive#sum#time.duration\":0.003000,\"avg#scale#sum#time.duration.ns\":0.003000,\"avg#sum#rc.count\":1},\n"
+    "{\"path\":\"main/only_in_run2\",\"avg#inclusive#sum#time.duration\":0.000500,\"avg#scale#sum#time.duration.ns\":0.000500,\"avg#sum#rc.count\":1}\n"
+    "],\n"
+    "\"globals\": {\"cali.channel\": \"spot\", \"compiler\": \"gcc-15\"}\n"
+    "}\n";
 
 const char* const kSpotJsonFixture =
     "{\n"
@@ -305,6 +327,100 @@ class TestCaliperReportWidget : public QObject {
       const QString svgText = QString::fromUtf8(svgFile.readAll());
       QVERIFY(svgText.contains(QStringLiteral("<svg")));
     }
+  }
+
+  void testCaliperProfilerFlamegraphTimelineAndCompare() {
+    using gridlock::ui::CaliperFlamegraphWidget;
+    using gridlock::ui::CaliperProfileModel;
+    using gridlock::ui::CaliperProfilerView;
+    using gridlock::ui::CaliperRun;
+    using gridlock::ui::CaliperTimelineWidget;
+
+    // 1. Parse aggregate Spot JSON -> Flamegraph frames with exclusive time and % of total.
+    const CaliperRun aggRun = CaliperProfileModel::parseFromRawOutput(
+        QString::fromUtf8(kSpotJsonFixture), QStringLiteral("/tmp/clang.cali"), QStringLiteral("clang"));
+    QVERIFY(!aggRun.isEmpty());
+    QVERIFY(!aggRun.hasTimestamps);
+    QVERIFY(aggRun.metadata.contains(QStringLiteral("cali.caliper.version")));
+
+    const auto frames = CaliperProfileModel::buildFlamegraphFrames(aggRun);
+    QVERIFY(frames.size() >= 3);
+    bool sawGemm = false;
+    bool sawMain = false;
+    for (const auto& f : frames) {
+      if (f.path == QLatin1String("main/gemm_kernel")) {
+        sawGemm = true;
+        QVERIFY(f.inclusiveMs > 2.4 && f.inclusiveMs < 2.6);
+        QVERIFY(f.pctOfTotal > 0.0 && f.pctOfTotal <= 100.0);
+        QVERIFY(f.pctOfParent > 70.0 && f.pctOfParent < 80.0);
+      } else if (f.path == QLatin1String("main")) {
+        sawMain = true;
+        QVERIFY(f.exclusiveMs > 0.0 && f.exclusiveMs < f.inclusiveMs);
+      }
+    }
+    QVERIFY(sawGemm);
+    QVERIFY(sawMain);
+
+    // 2. Parse timestamped event-trace JSON -> Swimlane Timeline lanes.
+    const CaliperRun traceRun = CaliperProfileModel::parseFromRawOutput(
+        QString::fromUtf8(kTraceJsonFixture), QStringLiteral("/tmp/trace.cali"), QStringLiteral("trace"));
+    QVERIFY(!traceRun.isEmpty());
+    QVERIFY(traceRun.hasTimestamps);
+    QCOMPARE(traceRun.spans.size(), 3);
+
+    CaliperTimelineWidget timeline;
+    timeline.setRun(traceRun);
+    QVERIFY(timeline.hasTimelineData());
+    QCOMPARE(timeline.laneCount(), 2);
+
+    // 3. Multi-run comparison delta calculation (matching + single-run-only regions).
+    const CaliperRun cmpRun = CaliperProfileModel::parseFromRawOutput(
+        QString::fromUtf8(kSpotCompareJsonFixture), QStringLiteral("/tmp/gcc.cali"), QStringLiteral("gcc"));
+    const auto cmpRows = CaliperProfileModel::buildComparisonRows({aggRun, cmpRun});
+    QVERIFY(cmpRows.size() >= 3);
+    bool sawGemmDelta = false;
+    bool sawRun2Only = false;
+    for (const auto& r : cmpRows) {
+      if (r.path == QLatin1String("main/gemm_kernel")) {
+        sawGemmDelta = true;
+        QVERIFY(r.presentInBaseline && r.presentInCompare);
+        QVERIFY(r.deltaMs > 0.4);
+        QVERIFY(r.deltaPct > 15.0);
+      } else if (r.path == QLatin1String("main/only_in_run2")) {
+        sawRun2Only = true;
+        QVERIFY(!r.presentInBaseline && r.presentInCompare);
+        QCOMPARE(r.baselineMs, 0.0);
+        QVERIFY(r.compareMs > 0.4);
+      }
+    }
+    QVERIFY(sawGemmDelta);
+    QVERIFY(sawRun2Only);
+
+    // 4. Offscreen renderToImage() for Flamegraph and Timeline canvases.
+    CaliperFlamegraphWidget flame;
+    flame.setRun(aggRun);
+    const QImage flameImg = flame.renderToImage(QSize(800, 400), 2.0);
+    QVERIFY(!flameImg.isNull());
+    QCOMPARE(flameImg.width(), 1600);
+    QCOMPARE(flameImg.height(), 800);
+
+    const QImage timelineImg = timeline.renderToImage(QSize(800, 400), 2.0);
+    QVERIFY(!timelineImg.isNull());
+    QCOMPARE(timelineImg.width(), 1600);
+    QCOMPARE(timelineImg.height(), 800);
+
+    // 5. CaliperReportWidget hosts Timeline & Flamegraph tab and populates CaliperProfilerView.
+    gridlock::ui::CaliperReportWidget reportWidget;
+    QVERIFY(reportWidget.viewTabs() != nullptr);
+    QCOMPARE(reportWidget.viewTabs()->count(), 2);
+    QVERIFY(reportWidget.profilerView() != nullptr);
+    reportWidget.populateFromRawOutput(QString::fromUtf8(kSpotJsonFixture), QStringLiteral("matmul.cali"));
+    QCOMPARE(reportWidget.profilerView()->loadedRuns().size(), 1);
+    reportWidget.profilerView()->addComparisonRunData(cmpRun);
+    QCOMPARE(reportWidget.profilerView()->loadedRuns().size(), 2);
+    QCOMPARE(reportWidget.profilerView()->activeMode(), CaliperProfilerView::ActiveMode::Compare);
+    QVERIFY(reportWidget.profilerView()->compareTable()->rowCount() >= 3);
+    QVERIFY(reportWidget.profilerView()->metadataTable()->rowCount() >= 4);
   }
 };
 

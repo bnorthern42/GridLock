@@ -15,9 +15,12 @@ class QLineEdit;
 class QMenu;
 class QPushButton;
 class QStackedWidget;
+class QTabWidget;
 class QTableWidget;
 
 namespace gridlock::ui {
+
+class CaliperProfilerView;
 
 /// @brief Sortable tabular viewer running `cali-query` asynchronously on `.cali` captures.
 class CaliperReportWidget : public QWidget {
@@ -58,6 +61,8 @@ class CaliperReportWidget : public QWidget {
   [[nodiscard]] QLabel* emptyStateLabel() const noexcept { return m_emptyStateLabel; }
   [[nodiscard]] QLabel* statusBannerLabel() const noexcept { return m_statusLabel; }
   [[nodiscard]] QPushButton* plotReportButton() const noexcept { return m_plotReportBtn; }
+  [[nodiscard]] CaliperProfilerView* profilerView() const noexcept { return m_profilerView; }
+  [[nodiscard]] QTabWidget* viewTabs() const noexcept { return m_viewTabs; }
   [[nodiscard]] QString currentFilePath() const { return m_currentFilePath; }
   [[nodiscard]] QString rawOutput() const { return m_rawOutput; }
   [[nodiscard]] const core::CaliperParsedReport& lastParsedReport() const noexcept { return m_lastReport; }
@@ -77,9 +82,11 @@ class CaliperReportWidget : public QWidget {
   QPushButton* m_copyRawBtn = nullptr;
   QPushButton* m_plotReportBtn = nullptr;
   QLabel* m_statusLabel = nullptr;
+  QTabWidget* m_viewTabs = nullptr;
   QStackedWidget* m_stack = nullptr;
   QLabel* m_emptyStateLabel = nullptr;
   QTableWidget* m_table = nullptr;
+  CaliperProfilerView* m_profilerView = nullptr;
 
   QPointer<QProcess> m_queryProcess;
   QString m_currentFilePath;

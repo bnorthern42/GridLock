@@ -592,6 +592,13 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/plotter/ArrayPlotDialog.cpp
   src/ui/dialogs/plotter/ArrayPlotExport.cpp
   src/ui/dialogs/plotter/TensorSliceTableModel.cpp
+  src/ui/dialogs/plotter/TimingPlotDataset.cpp
+  src/ui/dialogs/plotter/TimingPlotCanvasWidget.cpp
+  src/ui/dialogs/plotter/TimingPlotterDialog.cpp
+  src/ui/widgets/caliper/CaliperProfileModel.cpp
+  src/ui/widgets/caliper/CaliperFlamegraphWidget.cpp
+  src/ui/widgets/caliper/CaliperTimelineWidget.cpp
+  src/ui/widgets/caliper/CaliperProfilerView.cpp
   src/ui/dialogs/graph/PointerGraphDialog.cpp
   src/ui/dialogs/graph/PointerGraphEvaluator.cpp
   src/ui/dialogs/graph/PointerGraphLayout.cpp
@@ -690,6 +697,11 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/plotter/ArrayPlotCanvas.hpp
   src/ui/dialogs/plotter/ArrayPlotDialog.hpp
   src/ui/dialogs/plotter/TensorSliceTableModel.hpp
+  src/ui/dialogs/plotter/TimingPlotCanvasWidget.hpp
+  src/ui/dialogs/plotter/TimingPlotterDialog.hpp
+  src/ui/widgets/caliper/CaliperFlamegraphWidget.hpp
+  src/ui/widgets/caliper/CaliperTimelineWidget.hpp
+  src/ui/widgets/caliper/CaliperProfilerView.hpp
   src/ui/dialogs/graph/PointerGraphDialog.hpp
   src/ui/dialogs/graph/PointerGraphNodeItem.hpp
   src/ui/dialogs/calculator/ProgrammerCalculatorDialog.hpp
