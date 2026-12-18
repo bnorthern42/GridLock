@@ -10,12 +10,14 @@
 #include <optional>
 
 #include <QColor>
+#include <QFont>
 #include <QSize>
 #include <QString>
 #include <QStringList>
 #include <QStringView>
 #include <QWidget>
 
+#include "../../../core/editor/AnchorStore.hpp"
 #include "../../editor/EditorGutter.hpp"
 
 class QContextMenuEvent;
@@ -138,6 +140,40 @@ struct SourceOverlaySpan {
     QColor underlineColor;
     QString toolTip;
 };
+
+struct SourceBreakpointPopoverResult {
+    QString condition;
+    QString suspendScope;
+    int lineOneBased = 0;
+    bool wasPreviouslySet = false;
+    bool accepted = false;
+    bool enabledChecked = true;
+    bool removeRequested = false;
+};
+
+struct SourceAnchoredBreakpoint {
+    core::editor::AnchorId anchorId = core::editor::kInvalidAnchorId;
+    int requestedLineOneBased = 1;
+    SourceBreakpointVisualInfo info;
+    QString suspendScope = QStringLiteral("All");
+};
+
+struct SourceProbedLineCodeActions {
+    int docVersion = -1;
+    int totalActions = 0;
+    int quickFixCount = 0;
+    int refactorCount = 0;
+    bool hasPreferred = false;
+};
+
+struct SourceRankBadgeMetrics {
+    int laneW = 0;
+    qreal pillH = 13.0;
+    QFont font;
+};
+
+SourceRankBadgeMetrics computeRankBadgeMetrics(const QFont& baseFont,
+                                               const std::vector<editor::RankLocation>& locs);
 
 using EditorPluginMenuHook = std::function<void(QMenu*, const QString&, int, int, const QString&, const QString&)>;
 using BreakpointPluginMenuHook = std::function<void(QMenu*, const QString&, int, int)>;

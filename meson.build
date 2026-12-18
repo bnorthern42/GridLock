@@ -264,7 +264,9 @@ core_src_files = [
   'src/core/input/KeyChordTrie.cpp',
   'src/core/git/GitGutterWorker.cpp',
   'src/core/managers/ConfigManager.cpp',
+  'src/core/managers/ConfigManagerPreferences.cpp',
   'src/core/managers/ConfigManagerToml.cpp',
+  'src/core/managers/ConfigManagerTomlTools.cpp',
   'src/core/managers/ConfigManagerLayoutProfiles.cpp',
   'src/core/managers/ConfigManagerWorkspace.cpp',
   'src/core/managers/LaunchConfigManager.cpp',
@@ -599,7 +601,7 @@ ui_src_files = [
   'src/ui/mainwindow/MainWindowExecution.cpp', 'src/ui/mainwindow/MainWindowLaunch.cpp', 'src/ui/mainwindow/MainWindowInspection.cpp',
   'src/ui/mainwindow/MainWindowBuild.cpp', 'src/ui/mainwindow/MainWindowPlugins.cpp', 'src/ui/mainwindow/MainWindowPluginSurfaces.cpp',
   'src/ui/views/mpi/ServerRackView.cpp',
-  'src/ui/views/mpi/MpiCartesianGridWidget.cpp', 'src/ui/views/editor/SourceCodeView.cpp', 'src/ui/views/editor/SourceCodeViewCodeActions.cpp', 'src/ui/views/editor/LspCodeActionPopup.cpp', 'src/ui/views/editor/LspDiagnosticHoverCard.cpp', 'src/ui/views/editor/LspSignaturePopup.cpp', 'src/ui/views/editor/GitGutterPopovers.cpp', 'src/ui/views/editor/SourceCodeViewGitMenu.cpp', 'src/ui/views/editor/SnippetHoverCard.cpp', 'src/ui/views/editor/SnippetSyntaxHighlighter.cpp', 'src/ui/widgets/WhatKeyPopup.cpp', 'src/ui/widgets/PerfHudOverlay.cpp', 'src/ui/input/KeyChordDispatcher.cpp', 'src/ui/views/editor/EventPointVisuals.cpp', 'src/ui/views/editor/SourceCodeViewGutter.cpp', 'src/ui/views/editor/SourceCodeViewOverlays.cpp', 'src/ui/views/editor/SourceCodeViewInteraction.cpp', 'src/ui/views/editor/SourceCodeViewHover.cpp', 'src/ui/views/editor/SourceCodeEditingHelpers.cpp', 'src/ui/views/editor/EditorBreadcrumbBar.cpp',
+  'src/ui/views/mpi/MpiCartesianGridWidget.cpp', 'src/ui/views/editor/SourceCodeView.cpp', 'src/ui/views/editor/SourceCodeViewCodeActions.cpp', 'src/ui/views/editor/LspCodeActionPopup.cpp', 'src/ui/views/editor/LspDiagnosticHoverCard.cpp', 'src/ui/views/editor/LspSignaturePopup.cpp', 'src/ui/views/editor/GitGutterPopovers.cpp', 'src/ui/views/editor/SourceCodeViewGitMenu.cpp', 'src/ui/views/editor/SnippetHoverCard.cpp', 'src/ui/views/editor/SnippetSyntaxHighlighter.cpp', 'src/ui/widgets/WhatKeyPopup.cpp', 'src/ui/widgets/PerfHudOverlay.cpp', 'src/ui/input/KeyChordDispatcher.cpp', 'src/ui/views/editor/EventPointVisuals.cpp', 'src/ui/views/editor/SourceCodeViewGutter.cpp', 'src/ui/views/editor/SourceCodeViewGutterPaint.cpp', 'src/ui/views/editor/SourceCodeViewOverlays.cpp', 'src/ui/views/editor/SourceCodeViewInteraction.cpp', 'src/ui/views/editor/SourceCodeViewHover.cpp', 'src/ui/views/editor/SourceCodeEditingHelpers.cpp', 'src/ui/views/editor/EditorBreadcrumbBar.cpp',
   'src/ui/views/editor/CsvTablePreviewWidget.cpp',
   'src/ui/dialogs/plotter/ArrayPlotCanvas.cpp', 'src/ui/dialogs/plotter/ArrayPlotCanvasInput.cpp', 'src/ui/dialogs/plotter/ArrayPlotDialog.cpp',
   'src/ui/dialogs/plotter/ArrayPlotExport.cpp', 'src/ui/dialogs/plotter/TensorSliceTableModel.cpp',
@@ -941,7 +943,7 @@ test('ui_tests_part4', gridlock_ui_tests,
 )
 
 gridlock_config_tests = executable('gridlock_config_tests',
-  ['tests/core/test_config.cpp'],
+  ['tests/core/test_config.cpp', 'tests/core/test_config_profiles.cpp'],
   qt6.compile_moc(headers : ['tests/core/test_config.hpp'], dependencies : qt6_dep),
   dependencies : [gridlock_hpc_dep, qt6_test_dep],
   build_by_default : false,
@@ -1172,6 +1174,15 @@ gridlock_plugin_abi_tests = executable('gridlock_plugin_abi_tests',
   build_by_default : false,
 )
 test('plugin_abi_tests', gridlock_plugin_abi_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_plugin_abi_v2_tests = executable('gridlock_plugin_abi_v2_tests',
+  ['tests/core/test_plugin_abi_v2.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_plugin_abi_v2.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_plugins_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('plugin_abi_v2_tests', gridlock_plugin_abi_v2_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_struct_layouts_tests = executable('gridlock_struct_layouts_tests',
   ['tests/core/test_struct_layouts.cpp'],

@@ -368,7 +368,9 @@ target_link_libraries(gridlock_editor_core PUBLIC gridlock_host_opts)
 add_library(gridlock_core STATIC
   src/core/Version.cpp
   src/core/managers/ConfigManager.cpp
+  src/core/managers/ConfigManagerPreferences.cpp
   src/core/managers/ConfigManagerToml.cpp
+  src/core/managers/ConfigManagerTomlTools.cpp
   src/core/managers/ConfigManagerWorkspace.cpp
   src/core/managers/LaunchConfigManager.cpp
   src/core/managers/SessionManager.cpp
@@ -582,6 +584,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/views/editor/SourceCodeView.cpp
   src/ui/views/editor/EventPointVisuals.cpp
   src/ui/views/editor/SourceCodeViewGutter.cpp
+  src/ui/views/editor/SourceCodeViewGutterPaint.cpp
   src/ui/views/editor/SourceCodeViewOverlays.cpp
   src/ui/views/editor/SourceCodeViewInteraction.cpp
   src/ui/views/editor/SourceCodeEditingHelpers.cpp
@@ -950,7 +953,7 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
     TIMEOUT 120
   )
 
-  add_executable(gridlock_config_tests tests/core/test_config.cpp tests/core/test_config.hpp)
+  add_executable(gridlock_config_tests tests/core/test_config.cpp tests/core/test_config_profiles.cpp tests/core/test_config.hpp)
   target_link_libraries(gridlock_config_tests PRIVATE gridlock_hpc Qt6::Test)
   gridlock_register_offscreen_test(config_tests gridlock_config_tests)
 
@@ -1031,6 +1034,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_compile_definitions(gridlock_plugin_abi_tests PRIVATE GRIDLOCK_PLUGIN_ABI_STANDALONE_MAIN)
   target_link_libraries(gridlock_plugin_abi_tests PRIVATE gridlock_plugins Qt6::Test)
   gridlock_register_offscreen_test(plugin_abi_tests gridlock_plugin_abi_tests)
+
+  add_executable(gridlock_plugin_abi_v2_tests tests/core/test_plugin_abi_v2.cpp)
+  target_link_libraries(gridlock_plugin_abi_v2_tests PRIVATE gridlock_plugins Qt6::Test)
+  gridlock_register_offscreen_test(plugin_abi_v2_tests gridlock_plugin_abi_v2_tests)
 
   add_executable(gridlock_plugin_manager_tests tests/core/test_plugin_manager.cpp)
   target_compile_definitions(gridlock_plugin_manager_tests PRIVATE

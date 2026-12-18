@@ -151,7 +151,9 @@ cc_library(
     srcs = [
         "src/core/Version.cpp",
         "src/core/managers/ConfigManager.cpp",
+        "src/core/managers/ConfigManagerPreferences.cpp",
         "src/core/managers/ConfigManagerToml.cpp",
+        "src/core/managers/ConfigManagerTomlTools.cpp",
         "src/core/managers/ConfigManagerWorkspace.cpp",
         "src/core/managers/LaunchConfigManager.cpp",
         "src/core/managers/SessionManager.cpp",
@@ -501,6 +503,7 @@ cc_library(
         "src/ui/views/editor/SourceCodeView.cpp",
         "src/ui/views/editor/EventPointVisuals.cpp",
         "src/ui/views/editor/SourceCodeViewGutter.cpp",
+        "src/ui/views/editor/SourceCodeViewGutterPaint.cpp",
         "src/ui/views/editor/SourceCodeViewOverlays.cpp",
         "src/ui/views/editor/SourceCodeViewInteraction.cpp",
         "src/ui/views/editor/SourceCodeEditingHelpers.cpp",
@@ -755,6 +758,7 @@ cc_test(
     name = "config_tests",
     srcs = [
         "tests/core/test_config.cpp",
+        "tests/core/test_config_profiles.cpp",
         "tests/core/test_config.hpp",
         ":config_tests_moc",
     ],

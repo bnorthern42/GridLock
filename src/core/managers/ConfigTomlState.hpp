@@ -5,6 +5,9 @@
 
 #pragma once
 
+#include <QString>
+#include <string_view>
+
 #include <toml++/toml.h>
 
 namespace gridlock::core {
@@ -16,5 +19,16 @@ struct ConfigTomlState {
   /// @brief In-memory root TOML table synchronized with `ConfigManager::configFilePath()`.
   toml::table config;
 };
+
+namespace detail {
+bool loadTomlForUpdate(const QString& filePath, toml::table& outTbl);
+bool writeTomlAtomically(const QString& filePath, const toml::table& tbl);
+
+inline toml::table& ensureChildTable(toml::table& parent, std::string_view key) {
+  if (auto* tbl = parent[key].as_table()) return *tbl;
+  parent.insert_or_assign(key, toml::table{});
+  return *parent[key].as_table();
+}
+}  // namespace detail
 
 }  // namespace gridlock::core

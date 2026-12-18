@@ -96,377 +96,218 @@ public:
 
     /// @name Editor Engine Subsystems
     /// @{
-    /// @brief Returns the active `BufferEngine`.
     [[nodiscard]] core::editor::BufferEngine& bufferEngine() noexcept { return m_engine; }
-    /// @brief Returns the active `BufferEngine` (const overload).
     [[nodiscard]] const core::editor::BufferEngine& bufferEngine() const noexcept { return m_engine; }
-    /// @brief Returns the shared `BufferEngine` handle, if constructed in shared mode.
     [[nodiscard]] std::shared_ptr<core::editor::BufferEngine> sharedBufferEngine() const noexcept {
         return m_sharedEngine;
     }
-    /// @brief Returns the pixel-scrolling `EditorViewport`.
     [[nodiscard]] editor::EditorViewport* editorViewport() const noexcept { return m_editorViewport; }
-    /// @brief Returns the keyboard/pointer `EditorController`.
     [[nodiscard]] editor::EditorController* editorController() const noexcept { return m_editorController; }
-    /// @brief Returns the left gutter widget (`LineNumberArea`).
     [[nodiscard]] LineNumberArea* editorGutter() const noexcept { return m_lineNumberArea; }
-    /// @brief Returns the Tree-sitter syntax highlighting service.
     [[nodiscard]] services::editor::TreeSitterService* treeSitterService() const noexcept { return m_treeSitter; }
     /// @}
 
     /// @name Document, Cursor, Viewport & Standard Editing Surface
     /// @{
-    /// @brief Returns the full UTF-8 document text as a `QString`.
     [[nodiscard]] QString toPlainText() const;
-    /// @brief Replaces the document text and resets undo history.
     void setPlainText(const QString& text);
-    /// @brief Appends `text` to the end of the document.
     void appendPlainText(const QString& text);
-    /// @brief Inserts `text` at all active cursors.
     void insertPlainText(const QString& text);
 
-    /// @brief Returns true if the buffer is read-only.
     [[nodiscard]] bool isReadOnly() const noexcept { return m_readOnly; }
-    /// @brief Toggles read-only mode.
     void setReadOnly(bool ro);
 
-    /// @brief Returns true if the buffer has unsaved edits relative to `m_cleanUndoDepth`.
     [[nodiscard]] bool isModified() const noexcept { return m_isModified; }
-    /// @brief Updates the modified state and emits `modificationStateChanged` on transitions.
     void setModified(bool modified);
-    /// @brief Returns true when `undo()` is available.
     [[nodiscard]] bool isUndoAvailable() const noexcept { return m_engine.can_undo(); }
-    /// @brief Returns true when `redo()` is available.
     [[nodiscard]] bool isRedoAvailable() const noexcept { return m_engine.can_redo(); }
 
-    /// @brief Undoes the last edit transaction.
     void undo();
-    /// @brief Redoes the last undone edit transaction.
     void redo();
-    /// @brief Cuts selected text to the clipboard.
     void cut();
-    /// @brief Copies selected text to the clipboard.
     void copy();
-    /// @brief Pastes clipboard text at active cursors.
     void paste();
-    /// @brief Selects the entire buffer.
     void selectAll();
 
-    /// @brief Returns the number of 0-based lines in the buffer.
     [[nodiscard]] int blockCount() const noexcept;
-    /// @brief Alias for `blockCount()`.
     [[nodiscard]] int lineCount() const noexcept { return blockCount(); }
-    /// @brief Returns the text of 1-based `lineOneBased`.
     [[nodiscard]] QString lineText(int lineOneBased) const;
-    /// @brief Returns true if 1-based `lineOneBased` is not hidden by a code fold.
     [[nodiscard]] bool isLineVisible(int lineOneBased) const;
-    /// @brief Returns the 0-based line of the primary cursor.
     [[nodiscard]] int cursorLineZeroBased() const;
-    /// @brief Returns the 0-based column of the primary cursor.
     [[nodiscard]] int cursorColumnZeroBased() const;
-    /// @brief Returns the UTF-8 byte offset of the primary cursor.
     [[nodiscard]] size_t cursorByteOffset() const noexcept;
-    /// @brief Moves the primary cursor to `byteOffset`.
     void setCursorByteOffset(size_t byteOffset);
-    /// @brief Moves the primary cursor to 1-based `lineOneBased` and 0-based `colZeroBased`.
     void setCursorPosition(int lineOneBased, int colZeroBased = 0);
-    /// @brief Sets an explicit selection span using 1-based lines and 0-based columns.
     void setSelectionRange(int startLineOneBased, int startColZeroBased,
                            int endLineOneBased, int endColZeroBased);
-    /// @brief Returns the currently selected text.
     [[nodiscard]] QString selectedText() const;
-    /// @brief Returns the viewport-local caret rectangle for the primary cursor.
     [[nodiscard]] QRect cursorRect() const;
-    /// @brief Returns the viewport-local caret rectangle at the start of `lineOneBased`.
     [[nodiscard]] QRect lineCursorRect(int lineOneBased) const;
-    /// @brief Returns the viewport-local top Y pixel coordinate of `lineOneBased`.
     [[nodiscard]] int lineTopY(int lineOneBased) const;
-    /// @brief Scrolls the viewport minimally so the primary caret is visible below sticky headers.
     void ensureCursorVisible();
-    /// @brief Centers the primary caret vertically in the viewport.
     void centerCursor();
 
-    /// @brief Returns the underlying `EditorViewport` widget.
     [[nodiscard]] QWidget* viewport() const noexcept;
-    /// @brief Returns the vertical scrollbar.
     [[nodiscard]] QScrollBar* verticalScrollBar() const noexcept;
-    /// @brief Returns the horizontal scrollbar.
     [[nodiscard]] QScrollBar* horizontalScrollBar() const noexcept;
-    /// @brief Returns the current viewport margins.
     [[nodiscard]] QMargins viewportMargins() const noexcept;
-    /// @brief Alias for `viewportMargins()`.
     [[nodiscard]] QMargins getViewportMargins() const noexcept { return viewportMargins(); }
 
-    /// @brief Line wrapping policy for `SourceCodeView`.
     enum LineWrapMode : int { NoWrap = 0, WidgetWidth = 1 };
 
-    /// @brief Returns the active line wrap mode.
     [[nodiscard]] LineWrapMode lineWrapMode() const noexcept { return m_lineWrapMode; }
-    /// @brief Sets the line wrap mode.
     void setLineWrapMode(LineWrapMode mode);
-    /// @brief Returns the `QTextOption::WrapMode` used when wrapping is enabled.
     [[nodiscard]] QTextOption::WrapMode wordWrapMode() const noexcept { return m_wordWrapMode; }
-    /// @brief Sets the `QTextOption::WrapMode`.
     void setWordWrapMode(QTextOption::WrapMode mode) noexcept { m_wordWrapMode = mode; }
 
-    /// @brief Returns the active overlay highlight spans.
     [[nodiscard]] const QVector<SourceOverlaySpan>& overlaySpans() const noexcept { return m_overlaySpans; }
-    /// @brief Builds the standard editing context menu at the current cursor.
     QMenu* createStandardContextMenu();
     /// @}
 
     /// @name Inline Search & Replace & Vim Ex Command Bar
     /// @{
-    /// @brief Opens the inline find bar.
     void openFindBar();
-    /// @brief Opens the inline find-and-replace bar.
     void openReplaceBar();
-    /// @brief Closes the inline find bar and returns focus to the editor.
     void closeFindBar();
-    /// @brief Returns the inline find bar widget.
     InlineFindBar* findBar() const { return m_findBar; }
-    /// @brief Opens the Vim Ex command bar with optional `initialText`.
     void openExCommandBar(const QString& initialText = QString());
-    /// @brief Closes the Vim Ex command bar.
     void closeExCommandBar();
-    /// @brief Parses and executes a Vim Ex command string (`:w`, `:q`, `:%s/...`, line jumps).
     bool executeExCommand(const QString& rawCmd);
-    /// @brief Formats the full active document asynchronously via `clang-format` / `fprettify`.
     void formatDocument();
-    /// @brief Formats the active selection line range asynchronously via `clang-format` / `fprettify`.
     void formatSelection();
-    /// @brief Returns the Vim Ex command bar widget.
     VimExCommandBar* exCommandBar() const noexcept { return m_exCommandBar; }
     /// @}
 
     /// @name File, Mode & Execution State
     /// @{
-    /// @brief Loads `code` into the buffer and highlights 1-based `activeLine` if `>= 1`.
     void setSourceCode(const QString& code, int activeLine = -1);
-    /// @brief Associates `filePath` with this view and updates language/git-diff state.
     void setCurrentFile(const QString& filePath);
-    /// @brief Returns the current file path.
     QString currentFile() const { return m_currentFilePath; }
 
-    /// @brief File size threshold (`512 KiB`) above which heavy LSP/folding features degrade gracefully.
     static constexpr qint64 kLargeFileThresholdBytes = 512 * 1024;
-    /// @brief Returns true if `filePath` is a plain-text or data extension without C/C++ semantics.
     static bool isPlainDataFile(const QString& filePath);
-    /// @brief Enables or disables large-file performance mode.
     void setLargeFileMode(bool enabled);
-    /// @brief Returns true when large-file performance mode is active.
     bool isLargeFileMode() const { return m_largeFileMode; }
 
-    /// @brief Highlights 1-based `lineNumber` as the active cursor line.
     void highlightCurrentLine(int lineNumber);
-    /// @brief Sets and highlights the active debugger execution line (`lineOneBased`).
     void highlightExecutionLine(int lineOneBased);
-    /// @brief Returns the 1-based debugger execution line, or `-1` if idle.
     int executionLine() const { return m_executionLine; }
-    /// @brief Moves the cursor to `lineOneBased` and selects/centers it.
     void selectSourceLine(int lineOneBased);
     /// @}
 
     /// @name Gutter Geometry & Code Folding
     /// @{
-    /// @brief Returns the pixel width of the breakpoint/timepoint icon lane.
     int gutterIconLaneWidth() const;
-    /// @brief Returns the pixel width of the quick-fix lightbulb lane (`15px` when active, `0` otherwise).
     int gutterLightbulbLaneWidth() const;
-    /// @brief Returns the pixel width of the fold-chevron lane (`14px`).
     int gutterFoldLaneWidth() const { return 14; }
-    /// @brief Returns gutter event markers (breakpoints, timepoints, logpoints) for 1-based `lineOneBased`.
     [[nodiscard]] QVector<GutterEventMarker> gutterEventMarkersForLine(int lineOneBased) const;
-    /// @brief Collects gutter event markers keyed by 1-based line across `[firstLineOneBased, lastLineOneBased]`.
     [[nodiscard]] QHash<int, QVector<GutterEventMarker>> gutterEventMarkersByLine(
         int firstLineOneBased, int lastLineOneBased) const;
-    /// @brief Returns the maximum marker count present on any single line (used for lane width sizing).
     [[nodiscard]] int maxGutterMarkersOnAnyLine() const;
-    /// @brief Builds an HTML/plain tooltip describing gutter markers on `lineOneBased`.
     [[nodiscard]] QString gutterTooltipForLine(int lineOneBased) const;
-    /// @brief Builds a gutter tooltip for the line under pixel coordinate `y`.
     [[nodiscard]] QString gutterTooltipAtY(int y) const;
-    /// @brief Recomputes foldable brace/scope regions from the current buffer.
     void refreshFoldRegions();
-    /// @brief Returns the cached foldable code regions.
     QVector<core::utils::FoldRegion> foldRegions() const { return m_foldRegions; }
-    /// @brief Returns true if `lineOneBased` starts a foldable region.
     bool isFoldableLine(int lineOneBased) const;
-    /// @brief Returns true if `lineOneBased` is currently collapsed.
     bool isLineFolded(int lineOneBased) const;
-    /// @brief Collapses the foldable region starting at or enclosing `lineOneBased` (optionally recursive).
     bool foldBlockAtLine(int lineOneBased, bool recursive = false);
-    /// @brief Expands the foldable region starting at or enclosing `lineOneBased` (optionally recursive).
     bool unfoldBlockAtLine(int lineOneBased, bool recursive = false);
-    /// @brief Toggles fold state at `lineOneBased` (optionally recursive).
     bool toggleFoldAtLine(int lineOneBased, bool recursive = false);
-    /// @brief Collapses all foldable regions in the buffer.
     void foldAll();
-    /// @brief Expands all collapsed regions in the buffer.
     void unfoldAll();
-    /// @brief Expands any collapsed fold region enclosing `lineOneBased`.
     void unfoldEnclosingLine(int lineOneBased);
-    /// @brief Updates the active debugger execution line and scrolls if needed.
     void setExecutionLine(int lineOneBased);
-    /// @brief Navigates to 1-based `lineOneBased`, unfolding enclosing scopes if needed.
     void goToLine(int lineOneBased);
-    /// @brief Computes total width in pixels of the left gutter widget.
     int lineNumberAreaWidth() const;
-    /// @brief Returns the right viewport margin in pixels.
     int rightViewportMargin() const { return viewportMargins().right(); }
-    /// @brief Returns false (unused right margin fill hook).
     bool hasRightMarginFill() const { return false; }
     /// @}
 
     /// @name AnchorStore-Backed Breakpoints & MPI Multi-Rank Execution
     /// @{
     using BreakpointVisualInfo = SourceBreakpointVisualInfo;
-    /// @brief Returns the deterministic badge color assigned to `rankFilter` (`< 0` = all ranks).
     static QColor colorForRankBreakpoint(int rankFilter);
 
-    /// @brief Replaces the active breakpoint line set with `bps`.
     void setBreakpoints(const QSet<int>& bps);
-    /// @brief Synchronizes rich breakpoint metadata (conditions, ignore counts, enabled state) by 1-based line.
     void syncBreakpointMetadata(const QHash<int, BreakpointVisualInfo>& metaByLine);
-    /// @brief Returns the cached breakpoint metadata map keyed by 1-based line.
     const QHash<int, BreakpointVisualInfo>& breakpointVisualInfoMap() const;
-    /// @brief Returns the set of 1-based lines with active breakpoints.
     QSet<int> breakpoints() const;
-    /// @brief Returns true if `lineOneBased` has a breakpoint.
     bool hasBreakpoint(int lineOneBased) const;
-    /// @brief Toggles a breakpoint on 1-based `lineNum`.
     void toggleBreakpoint(int lineNum);
-    /// @brief Installs a breakpoint on `lineOneBased` scoped to `rankFilter` with optional `condition`.
     void setRankBreakpoint(int lineOneBased, int rankFilter, const QString& condition = QString());
-    /// @brief Installs or updates a conditional breakpoint on `lineOneBased`.
     void setConditionalBreakpoint(int lineOneBased, const QString& condition);
-    /// @brief Configures condition, ignore count, and logpoint message on `lineOneBased`.
     void setBreakpointOptions(int lineOneBased, const QString& condition, int ignoreCount, const QString& logMessage);
-    /// @brief Enables or disables the breakpoint at `lineOneBased`.
     void setBreakpointEnabled(int lineOneBased, bool enabled);
-    /// @brief Returns true if the breakpoint at `lineOneBased` is enabled.
     bool isBreakpointEnabledForLine(int lineOneBased) const;
-    /// @brief Installs a one-shot temporary breakpoint at `lineOneBased`.
     void setTemporaryBreakpoint(int lineOneBased, int rankFilter = -1, const QString& condition = QString());
-    /// @brief Marks or unmarks the breakpoint at `lineOneBased` as temporary.
     void setBreakpointTemporary(int lineOneBased, bool temporary);
-    /// @brief Returns true if the breakpoint at `lineOneBased` is temporary.
     bool isTemporaryBreakpointForLine(int lineOneBased) const;
-    /// @brief Attaches debugger command lists to the breakpoint at `lineOneBased`.
     void setBreakpointCommands(int lineOneBased, const QStringList& commands);
-    /// @brief Returns debugger command lists attached to `lineOneBased`.
     QStringList breakpointCommandsForLine(int lineOneBased) const;
-    /// @brief Removes a breakpoint at `lineOneBased` without triggering UI prompts.
     void removeBreakpointQuietly(int lineOneBased, bool syncRegistry = true);
     bool setBreakpointQuietly(int lineOneBased, bool enabled, bool syncRegistry = true);
     bool relocateBreakpointQuietly(int fromLineOneBased, int toLineOneBased, bool syncRegistry = true);
-    /// @brief Returns true if `lineOneBased` hosts a logpoint.
     bool isLogpointForLine(int lineOneBased) const;
-    /// @brief Returns the ignore count configured on `lineOneBased`.
     int breakpointIgnoreCountForLine(int lineOneBased) const;
-    /// @brief Returns the logpoint message configured on `lineOneBased`.
     QString breakpointLogMessageForLine(int lineOneBased) const;
-    /// @brief Returns visual breakpoint metadata for `lineOneBased`.
     BreakpointVisualInfo breakpointInfoForLine(int lineOneBased) const;
-    /// @brief Returns the gutter marker color for `lineOneBased`.
     QColor breakpointColorForLine(int lineOneBased) const;
-    /// @brief Returns true if the breakpoint at `lineOneBased` requires a high-contrast outer outline.
     bool breakpointHasWhiteOutlineForLine(int lineOneBased) const;
-    /// @brief Returns the rank filter (`-1` = all) for the breakpoint at `lineOneBased`.
     int breakpointRankFilterForLine(int lineOneBased) const;
-    /// @brief Builds tooltip text describing the breakpoint at `lineOneBased`.
     QString breakpointTooltipForLine(int lineOneBased) const;
-    /// @brief Sets the active focused MPI rank ID for gutter/ghost rendering.
     void setActiveFocusRank(int rankId);
-    /// @brief Returns the active focused MPI rank ID.
     int activeFocusRank() const { return m_activeFocusRank; }
-    /// @brief Sets the rank scope applied when creating timepoints from the gutter.
     void setTimepointRankScope(const core::execution::TriggerScope& scope);
-    /// @brief Resets timepoint creation scope to all ranks.
     void clearTimepointRankScope();
-    /// @brief Returns the active timepoint rank scope.
     [[nodiscard]] core::execution::TriggerScope activeTimepointRankScope() const;
 
-    /// @brief Updates `m_executionLine` without altering rank pills.
     void setExecutionLineOnly(int lineOneBased);
-    /// @brief Updates MPI rank execution locations rendered in the gutter.
     void set_rank_locations(std::vector<editor::RankLocation> ranks);
-    /// @brief Clears all MPI rank execution locations.
     void clear_rank_locations();
-    /// @brief Returns active MPI rank execution locations.
     [[nodiscard]] std::vector<editor::RankLocation> rank_locations() const;
     /// @}
 
     /// @name Inline Variable Ghost Values
     /// @{
-    /// @brief Replaces inline ghost variable annotations with `varValues`.
     void setInlineVariableValues(const QHash<QString, QString>& varValues);
-    /// @brief Inserts or updates a single inline ghost variable value.
     void mergeInlineVariableValue(const QString& key, const QString& val);
-    /// @brief Clears all inline ghost variable values.
     void clearInlineVariableValues();
-    /// @brief Formats the inline ghost value string for 1-based `oneBasedLine`.
     QString inlineGhostTextForLine(int oneBasedLine) const;
-    /// @brief Returns the theme-aware foreground color for inline ghost values.
     static QColor inlineGhostTextColor();
 
-    /// @brief Returns the condition string for the breakpoint at `lineOneBased`.
     QString breakpointCondition(int lineOneBased) const;
-    /// @brief Returns the suspend-scope label (`"All"` / rank) for `lineOneBased`.
     QString breakpointSuspendScope(int lineOneBased) const;
-    /// @brief Returns the 1-based gutter line currently under the mouse pointer.
     int hoveredGutterLine() const { return m_hoveredGutterLine; }
-    /// @brief Updates the hovered 1-based gutter line.
     void setHoveredGutterLine(int lineOneBased);
-    /// @brief Returns the primary `GutterMarkerState` at `lineOneBased`.
     GutterMarkerState gutterMarkerKindForLine(int lineOneBased) const;
-    /// @brief Returns a human-readable marker state string for `lineOneBased`.
     QString gutterMarkerStateForLine(int lineOneBased) const;
     /// @}
 
     /// @name Editing, LSP, Diagnostics & Git Gutter
     /// @{
-    /// @brief Returns the 1-based line number of the primary cursor.
     int currentLineNumber() const;
-    /// @brief Toggles line comments across all selected lines.
     void toggleLineComment();
-    /// @brief Returns fallback completion candidates for `lineOneBased` and `linePrefix`.
     QStringList editorCompletionsAtLine(int lineOneBased, const QString& linePrefix) const;
-    /// @brief Opens the LSP/fallback completion popup anchored at the cursor.
     void triggerCompletionPopupAtCursor(const QString& linePrefix, int lineOneBased,
                                         bool manualTrigger = false);
     [[nodiscard]] bool isVimCommandOrNonInsertMode() const;
     void cancelPendingCompletionAndHide();
-    /// @brief Saves buffer contents to `filePath` (or `m_currentFilePath` if empty).
     bool saveToFile(const QString& filePath = QString());
-    /// @brief Returns the enclosing function/class scope breadcrumb for the primary cursor.
     QString currentScopeBreadcrumb() const;
-    /// @brief Re-applies active `ThemeManager` colors and fonts across viewport, gutter, and overlays.
     Q_INVOKABLE void reloadStyle();
 
     using LanguageMode = services::editor::EditorLanguage;
-    /// @brief Sets the syntax highlighting language mode.
     void setLanguageMode(LanguageMode mode);
-    /// @brief Returns the active syntax highlighting language mode.
     LanguageMode languageMode() const { return m_languageMode; }
-    /// @brief Enables or disables rainbow bracket coloring.
     void setRainbowBracketsEnabled(bool enabled) { m_rainbowBracketsEnabled = enabled; }
-    /// @brief Returns true if rainbow bracket coloring is enabled.
     bool rainbowBracketsEnabled() const { return m_rainbowBracketsEnabled; }
-    /// @brief Enables or disables data-document (JSON/TOML/YAML) highlighting.
     void setDataDocHighlightingEnabled(bool enabled);
-    /// @brief Returns true if data-document highlighting is enabled.
     bool dataDocHighlightingEnabled() const { return m_dataDocHighlightingEnabled; }
-    /// @brief Triggers full re-tokenization of the buffer.
     void rehighlightDocument();
-    /// @brief Returns the active canvas background color from the theme palette.
     QColor activeCanvasBackgroundColor() const;
 
-    /// @brief Paints gutter line numbers, breakpoints, rank badges, and fold chevrons.
     void lineNumberAreaPaintEvent(QPaintEvent* event);
-    /// @brief Handles gutter mouse press events (breakpoint toggles, PC drag start, fold clicks).
     void lineNumberAreaMousePressEvent(QMouseEvent* event);
-    /// @brief Handles gutter hover tracking and execution-PC drag previews.
     void lineNumberAreaMouseMoveEvent(QMouseEvent* event);
     void lineNumberAreaMouseReleaseEvent(QMouseEvent* event);
     void lineNumberAreaMouseDoubleClickEvent(QMouseEvent* event);
@@ -477,27 +318,13 @@ public:
     bool isInGutterResizeHandle(int gutterX) const;
     bool relativeLineNumbers() const;
     void setRelativeLineNumbers(bool enabled);
-    /// @brief Returns true while dragging the execution-PC arrow in the gutter.
     bool isDraggingExecutionPc() const { return m_draggingExecutionPc; }
-    /// @brief Returns the 1-based target line under an active execution-PC drag.
     int dragTargetLine() const { return m_dragTargetLine; }
-    /// @brief Clears gutter hover state when the pointer leaves the margin.
     void lineNumberAreaLeaveEvent(QEvent* event);
 
-    /// @brief Result payload returned by the inline conditional-breakpoint popover.
-    struct BreakpointPopoverResult {
-        QString condition;              ///< Condition expression.
-        QString suspendScope;           ///< Suspend scope (`"All"` or rank subset).
-        int lineOneBased = 0;           ///< 1-based target source line.
-        bool wasPreviouslySet = false;  ///< True if a breakpoint existed before opening the popover.
-        bool accepted = false;          ///< True if the user confirmed changes.
-        bool enabledChecked = true;     ///< Requested enabled state.
-        bool removeRequested = false;   ///< True if the user clicked Remove.
-    };
+    using BreakpointPopoverResult = SourceBreakpointPopoverResult;
 
-    /// @brief Returns true if a context menu should open at editor position `pos`.
     bool shouldOpenEditorContextMenuAt(const QPoint& pos) const;
-    /// @brief Applies the accepted or removed state from `BreakpointPopoverResult`.
     void handleBreakpointPopoverResult(const BreakpointPopoverResult& result);
 
     /// @brief Replaces merged diagnostics and updates `AnchorStore` squiggle spans.
@@ -654,50 +481,29 @@ public:
     using EditorPluginMenuHook = gridlock::ui::EditorPluginMenuHook;
     using BreakpointPluginMenuHook = gridlock::ui::BreakpointPluginMenuHook;
 
-    /// @brief Registers a plugin hook extending editor context menus.
     void setEditorPluginMenuHook(EditorPluginMenuHook hook) { m_editorPluginMenuHook = std::move(hook); }
-    /// @brief Registers a plugin hook extending breakpoint context menus.
     void setBreakpointPluginMenuHook(BreakpointPluginMenuHook hook) { m_breakpointPluginMenuHook = std::move(hook); }
-    /// @brief Inserts or updates a plugin gutter/line annotation.
     void upsertPluginAnnotation(const PluginLineAnnotation& annotation);
-    /// @brief Removes plugin annotations matching `pluginId` and/or `idPrefix`.
     void clearPluginAnnotations(const QString& pluginId = QString(), const QString& idPrefix = QString());
-    /// @brief Returns all active plugin line annotations.
     QVector<PluginLineAnnotation> pluginAnnotations() const { return m_pluginAnnotations; }
-    /// @brief Returns plugin annotations attached to 1-based `lineOneBased`.
     QVector<PluginLineAnnotation> pluginAnnotationsForLine(int lineOneBased) const;
 
-    /// @brief Binds this view to `bridge` for Lua/C99 plugin buffer synchronization.
     void setPluginHostBridge(gridlock::core::plugins::PluginHostBridge* bridge);
-    /// @brief Returns the bound `PluginHostBridge`, or `nullptr`.
     gridlock::core::plugins::PluginHostBridge* pluginHostBridge() const noexcept { return m_pluginBridge; }
-    /// @brief Assigns the plugin buffer ID (`bufId`).
     void setBufferId(uint64_t bufId);
-    /// @brief Returns the plugin buffer ID.
     uint64_t bufferId() const noexcept { return m_bufferId; }
-    /// @brief Returns the numeric editor mode exposed to plugins.
     int32_t editorMode() const noexcept { return m_editorMode; }
-    /// @brief Updates the numeric editor mode.
     void setEditorMode(int32_t mode);
-    /// @brief Enables or disables Vim modal input handling.
     void setVimModeEnabled(bool enabled);
-    /// @brief Returns true when Vim modal input handling is enabled.
     [[nodiscard]] bool isVimModeEnabled() const noexcept;
-    /// @brief Replaces buffer text from a plugin API call without echo loops.
     void applyPluginBufferText(const QString& fullText);
-    /// @brief Returns plugin extmarks overlapping `[startLineOneBased, endLineOneBased]`.
     QVector<gridlock::core::plugins::ExtmarkRecord> extmarksInLineRange(int startLineOneBased,
                                                                         int endLineOneBased) const;
-    /// @brief Returns plugin diagnostics on 1-based `lineOneBased`.
     QVector<gridlock::core::plugins::PluginDiagnosticRecord> pluginDiagnosticsForLine(int lineOneBased) const;
 
-    /// @brief Returns the configured tab stop width in spaces.
     int tabWidth() const { return m_tabWidth; }
-    /// @brief Sets the tab stop width in spaces.
     void setTabWidth(int spaces);
-    /// @brief Synchronizes tab stop metrics onto `EditorViewport`.
     void updateTabStopDistance();
-    /// @brief Returns true when an unmatched bracket exists near the primary cursor.
     bool hasUnmatchedBracketAtCursor() const { return m_hasUnmatchedBracket; }
     /// @}
 
@@ -773,12 +579,8 @@ private slots:
     void onPluginEditorModeChanged(int32_t newMode);
 
 private:
-    struct AnchoredBreakpoint {
-        core::editor::AnchorId anchorId = core::editor::kInvalidAnchorId;
-        int requestedLineOneBased = 1;
-        BreakpointVisualInfo info;
-        QString suspendScope = QStringLiteral("All");
-    };
+    using AnchoredBreakpoint = SourceAnchoredBreakpoint;
+    using ProbedLineCodeActions = SourceProbedLineCodeActions;
 
     int resolvedBreakpointLine(const AnchoredBreakpoint& bp) const;
     AnchoredBreakpoint* findBreakpointMutable(int lineOneBased);
@@ -892,13 +694,6 @@ private:
     QTimer* m_inlayHintTimer = nullptr;
     quint64 m_latestCompletionSeq = 0;
     quint64 m_latestCodeActionSeq = 0;
-    struct ProbedLineCodeActions {
-      int docVersion = -1;
-      int totalActions = 0;
-      int quickFixCount = 0;
-      int refactorCount = 0;
-      bool hasPreferred = false;
-    };
     QHash<int, ProbedLineCodeActions> m_probedCodeActionsByZeroLine;
     QHash<quint64, int> m_pendingProbeZeroLineBySeq;
     quint64 m_latestInlayHintGen = 0;
