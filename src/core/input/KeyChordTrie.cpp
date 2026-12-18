@@ -291,13 +291,15 @@ const KeyChordTrie::Node* KeyChordTrie::findPath(const QVector<KeyStroke>& seq) 
 
 void KeyChordTrie::registerGroup(const QString& prefixNotation,
                                  const QString& groupLabel,
-                                 bool leaderScoped) {
+                                 bool leaderScoped,
+                                 bool emacsScoped) {
   const bool usesLeader =
       leaderScoped || prefixNotation.contains(QStringLiteral("<leader>"), Qt::CaseInsensitive);
   const auto seq = KeyStroke::parseSequence(prefixNotation, m_leaderStrokes);
   if (Node* n = ensurePath(seq)) {
     n->groupLabel = groupLabel.trimmed();
     n->groupLeaderScoped = usesLeader;
+    n->groupEmacsScoped = emacsScoped;
   }
 }
 
@@ -306,7 +308,8 @@ void KeyChordTrie::bindCommand(const QString& chordNotation,
                                const QString& title,
                                const QString& category,
                                const QString& args,
-                               bool leaderScoped) {
+                               bool leaderScoped,
+                               bool emacsScoped) {
   const bool usesLeader =
       leaderScoped || chordNotation.contains(QStringLiteral("<leader>"), Qt::CaseInsensitive);
   const auto seq = KeyStroke::parseSequence(chordNotation, m_leaderStrokes);
@@ -314,6 +317,7 @@ void KeyChordTrie::bindCommand(const QString& chordNotation,
     n->leaf.valid = true;
     n->leaf.isSnippet = false;
     n->leaf.leaderScoped = usesLeader;
+    n->leaf.emacsScoped = emacsScoped;
     n->leaf.commandId = commandId.trimmed();
     n->leaf.args = args;
     n->leaf.snippetPrefix.clear();
@@ -480,6 +484,19 @@ void KeyChordTrie::populateDefaults(const QString& leaderNotation, const QString
               QStringLiteral("Format Selection"), QStringLiteral("+Chord"), {}, false);
   bindCommand(QStringLiteral("Ctrl+K Ctrl+C"), QStringLiteral("code.comment_selection"),
               QStringLiteral("Comment Selection"), QStringLiteral("+Chord"), {}, false);
+
+  // Emacs-mode prefix chords: Ctrl+X ... (active only when Emacs editing mode is enabled)
+  registerGroup(QStringLiteral("Ctrl+X"), QStringLiteral("+Emacs"), false, true);
+  bindCommand(QStringLiteral("Ctrl+X Ctrl+S"), QStringLiteral("emacs.save_buffer"),
+              QStringLiteral("Save Buffer"), QStringLiteral("+Emacs"), {}, false, true);
+  bindCommand(QStringLiteral("Ctrl+X Ctrl+F"), QStringLiteral("emacs.find_file"),
+              QStringLiteral("Find File"), QStringLiteral("+Emacs"), {}, false, true);
+  bindCommand(QStringLiteral("Ctrl+X b"), QStringLiteral("emacs.switch_buffer"),
+              QStringLiteral("Switch Buffer"), QStringLiteral("+Emacs"), {}, false, true);
+  bindCommand(QStringLiteral("Ctrl+X k"), QStringLiteral("emacs.kill_buffer"),
+              QStringLiteral("Kill Buffer"), QStringLiteral("+Emacs"), {}, false, true);
+  bindCommand(QStringLiteral("Ctrl+X h"), QStringLiteral("emacs.mark_whole_buffer"),
+              QStringLiteral("Select All"), QStringLiteral("+Emacs"), {}, false, true);
 }
 
 void KeyChordTrie::importPluginChords(const QVector<plugins::ExportedPluginChordEntry>& entries) {
@@ -502,11 +519,16 @@ void KeyChordTrie::importPluginChords(const QVector<plugins::ExportedPluginChord
   }
 }
 
-bool KeyChordTrie::subtreeHasAllowedLeaf(const Node& node, bool allowLeaderChords) {
+bool KeyChordTrie::subtreeHasAllowedLeaf(const Node& node,
+                                         bool allowLeaderChords,
+                                         bool allowEmacsChords) {
   for (const auto& [ks, child] : node.children) {
     (void)ks;
-    if (child->leaf.valid && (allowLeaderChords || !child->leaf.leaderScoped)) return true;
-    if (subtreeHasAllowedLeaf(*child, allowLeaderChords)) return true;
+    if (child->leaf.valid && (allowLeaderChords || !child->leaf.leaderScoped) &&
+        (allowEmacsChords || !child->leaf.emacsScoped)) {
+      return true;
+    }
+    if (subtreeHasAllowedLeaf(*child, allowLeaderChords, allowEmacsChords)) return true;
   }
   return false;
 }
@@ -519,7 +541,8 @@ QString KeyChordTrie::formatBreadcrumb(const QVector<KeyStroke>& seq) {
 }
 
 KeyChordEvalResult KeyChordTrie::evaluate(const QVector<KeyStroke>& seq,
-                                          bool allowLeaderChords) const {
+                                          bool allowLeaderChords,
+                                          bool allowEmacsChords) const {
   KeyChordEvalResult res;
   if (seq.isEmpty()) return res;
 
@@ -528,8 +551,9 @@ KeyChordEvalResult KeyChordTrie::evaluate(const QVector<KeyStroke>& seq,
       seq.size() >= 1 && seq.first() == m_leaderStrokes.first()) {
     bool matchesNonLeaderRoot = false;
     if (const auto rootIt = m_root.children.find(seq.first()); rootIt != m_root.children.end()) {
-      if ((rootIt->second->leaf.valid && !rootIt->second->leaf.leaderScoped) ||
-          subtreeHasAllowedLeaf(*rootIt->second, false)) {
+      if ((rootIt->second->leaf.valid && !rootIt->second->leaf.leaderScoped &&
+           (allowEmacsChords || !rootIt->second->leaf.emacsScoped)) ||
+          subtreeHasAllowedLeaf(*rootIt->second, false, allowEmacsChords)) {
         matchesNonLeaderRoot = true;
       }
     }
@@ -540,8 +564,10 @@ KeyChordEvalResult KeyChordTrie::evaluate(const QVector<KeyStroke>& seq,
   if (!node) return res;
 
   res.breadcrumb = formatBreadcrumb(seq);
-  const bool leafAllowed = node->leaf.valid && (allowLeaderChords || !node->leaf.leaderScoped);
-  const bool hasChildren = subtreeHasAllowedLeaf(*node, allowLeaderChords);
+  const bool leafAllowed = node->leaf.valid &&
+                           (allowLeaderChords || !node->leaf.leaderScoped) &&
+                           (allowEmacsChords || !node->leaf.emacsScoped);
+  const bool hasChildren = subtreeHasAllowedLeaf(*node, allowLeaderChords, allowEmacsChords);
 
   if (leafAllowed && !hasChildren) {
     res.disposition = KeyChordDisposition::MatchedLeaf;
@@ -553,9 +579,10 @@ KeyChordEvalResult KeyChordTrie::evaluate(const QVector<KeyStroke>& seq,
 
   res.disposition = KeyChordDisposition::PendingPrefix;
   for (const auto& [ks, child] : node->children) {
-    const bool childLeafOk =
-        child->leaf.valid && (allowLeaderChords || !child->leaf.leaderScoped);
-    const bool childSubtreeOk = subtreeHasAllowedLeaf(*child, allowLeaderChords);
+    const bool childLeafOk = child->leaf.valid &&
+                             (allowLeaderChords || !child->leaf.leaderScoped) &&
+                             (allowEmacsChords || !child->leaf.emacsScoped);
+    const bool childSubtreeOk = subtreeHasAllowedLeaf(*child, allowLeaderChords, allowEmacsChords);
     if (!childLeafOk && !childSubtreeOk) continue;
 
     KeyChordChildEntry entry;

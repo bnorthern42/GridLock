@@ -177,8 +177,21 @@ bool EditorController::shrinkSelection() {
 }
 
 void EditorController::set_vim_mode_enabled(bool enabled) {
+  if (enabled && m_emacsHandler.is_enabled()) {
+    m_emacsHandler.set_enabled(false, engine());
+    emit emacsStateChanged();
+  }
   m_vimHandler.set_enabled(enabled, engine(), m_viewport.data());
   emit vimStateChanged();
+}
+
+void EditorController::set_emacs_mode_enabled(bool enabled) {
+  if (enabled && m_vimHandler.is_enabled()) {
+    m_vimHandler.set_enabled(false, engine(), m_viewport.data());
+    emit vimStateChanged();
+  }
+  m_emacsHandler.set_enabled(enabled, engine());
+  emit emacsStateChanged();
 }
 
 bool EditorController::eventFilter(QObject* watched, QEvent* event) {
@@ -238,6 +251,21 @@ bool EditorController::handle_key_press(QKeyEvent* event) {
     }
     if (!delegate_insert) {
       return vim_handled;
+    }
+  }
+
+  if (m_emacsHandler.is_enabled()) {
+    const bool prev_mark = m_emacsHandler.is_mark_active();
+    const QString prev_pending = m_emacsHandler.pending_keys_text();
+    const bool emacs_handled =
+        m_emacsHandler.handle_key_press(event, eng, m_viewport.data(), m_readOnly);
+    if (m_emacsHandler.is_mark_active() != prev_mark ||
+        m_emacsHandler.pending_keys_text() != prev_pending) {
+      emit emacsStateChanged();
+    }
+    if (emacs_handled) {
+      if (m_viewport && m_viewport->viewport()) m_viewport->viewport()->update();
+      return true;
     }
   }
 

@@ -54,6 +54,7 @@ struct KeyChordLeaf {
   bool valid = false;
   bool isSnippet = false;
   bool leaderScoped = false;  ///< True when active only in Vim Normal/Visual mode.
+  bool emacsScoped = false;   ///< True when active only in Emacs editing mode.
   QString commandId;
   QString args;
   QString snippetPrefix;
@@ -91,14 +92,16 @@ class KeyChordTrie {
 
   void registerGroup(const QString& prefixNotation,
                      const QString& groupLabel,
-                     bool leaderScoped = false);
+                     bool leaderScoped = false,
+                     bool emacsScoped = false);
 
   void bindCommand(const QString& chordNotation,
                    const QString& commandId,
                    const QString& title,
                    const QString& category = QString(),
                    const QString& args = QString(),
-                   bool leaderScoped = false);
+                   bool leaderScoped = false,
+                   bool emacsScoped = false);
 
   void bindSnippet(const QString& chordNotation,
                    const QString& snippetPrefix,
@@ -113,9 +116,10 @@ class KeyChordTrie {
   /// @brief Synchronizes C99 and Lua plugin multi-stroke chords & groups into this trie.
   void importPluginChords(const QVector<plugins::ExportedPluginChordEntry>& entries);
 
-  /// @brief Evaluates `seq` against the trie, enforcing `allowLeaderChords` mode isolation.
+  /// @brief Evaluates `seq` against the trie, enforcing `allowLeaderChords` and `allowEmacsChords` mode isolation.
   [[nodiscard]] KeyChordEvalResult evaluate(const QVector<KeyStroke>& seq,
-                                            bool allowLeaderChords) const;
+                                            bool allowLeaderChords,
+                                            bool allowEmacsChords = false) const;
 
   /// @brief Formats a breadcrumb string like `"SPC d -"` for `seq`.
   [[nodiscard]] static QString formatBreadcrumb(const QVector<KeyStroke>& seq);
@@ -125,10 +129,13 @@ class KeyChordTrie {
     std::map<KeyStroke, std::unique_ptr<Node>> children;
     QString groupLabel;
     bool groupLeaderScoped = false;
+    bool groupEmacsScoped = false;
     KeyChordLeaf leaf;
   };
 
-  [[nodiscard]] static bool subtreeHasAllowedLeaf(const Node& node, bool allowLeaderChords);
+  [[nodiscard]] static bool subtreeHasAllowedLeaf(const Node& node,
+                                                  bool allowLeaderChords,
+                                                  bool allowEmacsChords);
   Node* ensurePath(const QVector<KeyStroke>& seq);
   [[nodiscard]] const Node* findPath(const QVector<KeyStroke>& seq) const;
 

@@ -523,6 +523,7 @@ cc_library(
         "src/ui/editor/VimOperatorExecutor.cpp",
         "src/ui/editor/VimInputHandler.cpp",
         "src/ui/editor/VimInputHandlerDispatch.cpp",
+        "src/ui/editor/EmacsInputHandler.cpp",
         ":editor_ui_moc_srcs",
     ],
     hdrs = glob(["src/ui/editor/*.hpp"]),

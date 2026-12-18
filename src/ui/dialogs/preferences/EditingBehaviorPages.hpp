@@ -58,8 +58,12 @@ public:
     bool semanticHighlighting() const;
     /// @brief Returns true if Sticky Scroll scope headers are enabled.
     bool stickyScroll() const;
+    /// @brief Returns the active editing keymap mode (`"standard"`, `"vim"`, or `"emacs"`).
+    QString editingMode() const;
     /// @brief Returns true if Vim modal editing is enabled.
     bool vimMode() const;
+    /// @brief Returns true if Emacs editing mode is enabled.
+    bool emacsMode() const;
     /// @brief Returns true if hybrid relative line numbers are enabled.
     bool relativeLineNumbers() const;
     /// @brief Returns true if automatic formatting on save is enabled.
@@ -89,6 +93,7 @@ private:
     QSpinBox* m_inlayTypeNameLimitBox = nullptr;
     QCheckBox* m_semanticHighlightingCheck = nullptr;
     QCheckBox* m_stickyScrollCheck = nullptr;
+    QComboBox* m_editingModeCombo = nullptr;
     QCheckBox* m_vimModeCheck = nullptr;
     QCheckBox* m_relativeLineNumbersCheck = nullptr;
     QCheckBox* m_formatOnSaveCheck = nullptr;

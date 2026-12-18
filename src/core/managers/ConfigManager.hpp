@@ -440,6 +440,10 @@ class ConfigManager {
   bool vimModeEnabled() const;
   /** @brief Sets and persists `editor.vim_mode` and broadcasts live update across open editors. */
   void setVimModeEnabled(bool enabled);
+  /** @brief Returns whether Emacs editing mode (`editor.emacs_mode`) is enabled (default: false). */
+  bool emacsModeEnabled() const;
+  /** @brief Sets and persists `editor.emacs_mode` (mutually exclusive with Vim) and broadcasts live update. */
+  void setEmacsModeEnabled(bool enabled);
 
   /** @brief Returns whether LSP virtual inline type/parameter hints (`editor.inlay_hints`) are enabled (default: true). */
   bool inlayHintsEnabled() const;

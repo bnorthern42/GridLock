@@ -137,6 +137,12 @@ bool KeyChordDispatcher::isLeaderAllowedForTarget(QWidget* targetWidget,
          mode == core::editor::VimMode::VisualLine || mode == core::editor::VimMode::VisualBlock;
 }
 
+bool KeyChordDispatcher::isEmacsAllowedForTarget(QWidget* targetWidget,
+                                                 const SourceCodeView* editor) const {
+  if (!editor || isExcludedTextInputWidget(targetWidget)) return false;
+  return editor->isEmacsModeEnabled();
+}
+
 bool KeyChordDispatcher::eventFilter(QObject* watched, QEvent* event) {
   if (!event || !watched || !watched->isWidgetType()) return QObject::eventFilter(watched, event);
   auto* widget = static_cast<QWidget*>(watched);
@@ -163,7 +169,8 @@ bool KeyChordDispatcher::eventFilter(QObject* watched, QEvent* event) {
     if (isExcludedTextInputWidget(widget)) return false;
     SourceCodeView* ed = resolveActiveEditor(widget);
     const bool allowLeader = isLeaderAllowedForTarget(widget, ed);
-    const auto probe = m_trie.evaluate({ks}, allowLeader);
+    const bool allowEmacs = isEmacsAllowedForTarget(widget, ed);
+    const auto probe = m_trie.evaluate({ks}, allowLeader, allowEmacs);
     if (probe.disposition != core::input::KeyChordDisposition::NoMatch) {
       event->accept();
       return true;
@@ -185,7 +192,10 @@ bool KeyChordDispatcher::processKeyEvent(QKeyEvent* event, QWidget* targetWidget
     return false;
   }
 
-  if (hasPendingPrefix() && event->key() == Qt::Key_Escape) {
+  const bool isCtrlG = event->modifiers().testFlag(Qt::ControlModifier) &&
+                       !event->modifiers().testFlag(Qt::AltModifier) &&
+                       event->key() == Qt::Key_G;
+  if (hasPendingPrefix() && (event->key() == Qt::Key_Escape || isCtrlG)) {
     resetChordState(/*emitCancelNotice=*/true);
     event->accept();
     return true;
@@ -197,11 +207,13 @@ bool KeyChordDispatcher::processKeyEvent(QKeyEvent* event, QWidget* targetWidget
   SourceCodeView* editor = resolveActiveEditor(targetWidget);
   const bool allowLeader =
       hasPendingPrefix() ? m_pendingAllowLeader : isLeaderAllowedForTarget(targetWidget, editor);
+  const bool allowEmacs =
+      hasPendingPrefix() ? m_pendingAllowEmacs : isEmacsAllowedForTarget(targetWidget, editor);
 
   QVector<core::input::KeyStroke> candidate = m_pendingSequence;
   candidate.append(ks);
 
-  const auto eval = m_trie.evaluate(candidate, allowLeader);
+  const auto eval = m_trie.evaluate(candidate, allowLeader, allowEmacs);
   if (eval.disposition == core::input::KeyChordDisposition::NoMatch) {
     if (hasPendingPrefix()) {
       // Unbound dead-end key inside an active chord: cancel cleanly without leaking into buffer!
@@ -223,6 +235,7 @@ bool KeyChordDispatcher::processKeyEvent(QKeyEvent* event, QWidget* targetWidget
   const bool wasPopupVisible = m_popup && m_popup->isVisible();
   m_pendingSequence = std::move(candidate);
   m_pendingAllowLeader = allowLeader;
+  m_pendingAllowEmacs = allowEmacs;
   m_lastPendingEval = eval;
 
   if (wasPopupVisible) {
@@ -273,6 +286,31 @@ void KeyChordDispatcher::executeLeaf(const core::input::KeyChordLeaf& leaf,
              cmd == QLatin1String("window.only_current")) {
     if (m_mainWindow && m_mainWindow->editorTabManager()) {
       m_mainWindow->editorTabManager()->closeSplitEditor();
+    }
+  } else if (cmd == QLatin1String("emacs.save_buffer")) {
+    if (editor) (void)editor->saveToFile();
+  } else if (cmd == QLatin1String("emacs.find_file")) {
+    if (m_mainWindow) m_mainWindow->openFile();
+  } else if (cmd == QLatin1String("emacs.switch_buffer")) {
+    if (m_mainWindow) m_mainWindow->openSearchEverywhere();
+  } else if (cmd == QLatin1String("emacs.kill_buffer")) {
+    if (m_mainWindow && m_mainWindow->editorTabManager()) {
+      auto* mgr = m_mainWindow->editorTabManager();
+      QTabWidget* tw = mgr->primaryTabWidget();
+      if (mgr->isSplitActive() && mgr->secondaryTabWidget() && editor &&
+          mgr->secondaryTabWidget()->indexOf(editor) >= 0) {
+        tw = mgr->secondaryTabWidget();
+      }
+      if (tw && tw->currentIndex() >= 0) {
+        (void)mgr->closeTabInPane(tw, tw->currentIndex());
+      }
+    }
+  } else if (cmd == QLatin1String("emacs.mark_whole_buffer")) {
+    if (editor) {
+      editor->bufferEngine().select_all();
+      if (editor->editorViewport() && editor->editorViewport()->viewport()) {
+        editor->editorViewport()->viewport()->update();
+      }
     }
   } else if (m_pluginBridge && m_pluginBridge->commandRegistry()) {
     (void)m_pluginBridge->commandRegistry()->invokeCommand(cmd, leaf.args);

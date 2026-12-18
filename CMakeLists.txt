@@ -626,6 +626,7 @@ add_library(gridlock_editor_ui STATIC
   src/ui/editor/VimOperatorExecutor.cpp
   src/ui/editor/VimInputHandler.cpp
   src/ui/editor/VimInputHandlerDispatch.cpp
+  src/ui/editor/EmacsInputHandler.cpp
   # Headers with Q_OBJECT for AUTOMOC
   src/ui/editor/EditorViewport.hpp
   src/ui/editor/EditorController.hpp
@@ -1433,6 +1434,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
     add_dependencies(test_vim_suite gridlock_lua)
   endif()
   gridlock_register_offscreen_test(test_vim_suite test_vim_suite)
+
+  add_executable(test_emacs_mode tests/ui/test_emacs_mode.cpp ${GRIDLOCK_QRC_FILES})
+  target_link_libraries(test_emacs_mode PRIVATE gridlock_ui gridlock_plugins gridlock_hpc Qt6::Test)
+  gridlock_register_offscreen_test(test_emacs_mode test_emacs_mode)
 
   add_executable(test_split_syntax_highlighting tests/ui/test_split_syntax_highlighting.cpp)
   target_link_libraries(test_split_syntax_highlighting PRIVATE gridlock_ui Qt6::Test)

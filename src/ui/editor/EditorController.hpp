@@ -7,6 +7,7 @@
 #pragma once
 
 #include "EditorViewport.hpp"
+#include "EmacsInputHandler.hpp"
 #include "VimInputHandler.hpp"
 
 #include <QElapsedTimer>
@@ -67,11 +68,19 @@ class EditorController : public QObject {
   [[nodiscard]] VimInputHandler& vim_handler() noexcept { return m_vimHandler; }
   [[nodiscard]] const VimInputHandler& vim_handler() const noexcept { return m_vimHandler; }
 
+  /** @brief Enables or disables Emacs editing mode (`editor.emacs_mode`, mutually exclusive with Vim). */
+  void set_emacs_mode_enabled(bool enabled);
+  [[nodiscard]] bool is_emacs_mode_enabled() const noexcept { return m_emacsHandler.is_enabled(); }
+  [[nodiscard]] EmacsInputHandler& emacs_handler() noexcept { return m_emacsHandler; }
+  [[nodiscard]] const EmacsInputHandler& emacs_handler() const noexcept { return m_emacsHandler; }
+
  signals:
   /** @brief Emitted after an input event updates `BufferEngine` selections, text, or scroll state. */
   void interactionApplied();
   /** @brief Emitted when Vim mode or pending count/operator key prefix changes. */
   void vimStateChanged();
+  /** @brief Emitted when Emacs mode, mark active state, or pending C-x prefix changes. */
+  void emacsStateChanged();
   /** @brief Emitted when the user triggers Quick Fix / Code Actions (`Alt+Enter` or Vim Normal `ga`). */
   void codeActionRequested();
 
@@ -100,6 +109,7 @@ class EditorController : public QObject {
   size_t m_boxAnchorCol = 0;
   bool m_readOnly = false;
   VimInputHandler m_vimHandler;
+  EmacsInputHandler m_emacsHandler;
   QElapsedTimer m_doubleClickTimer;
   QPoint m_lastDoubleClickPos;
 };

@@ -775,10 +775,19 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
 }
 
 void MainWindow::syncVimModeAcrossWorkspace() {
-  const bool enabled = gridlock::core::ConfigManager::instance().vimModeEnabled();
+  const bool vimEnabled = gridlock::core::ConfigManager::instance().vimModeEnabled();
+  const bool emacsEnabled = !vimEnabled && gridlock::core::ConfigManager::instance().emacsModeEnabled();
   if (m_editorTabManager) {
     for (SourceCodeView* sv : m_editorTabManager->openViews()) {
-      if (sv) sv->setVimModeEnabled(enabled);
+      if (!sv) continue;
+      if (emacsEnabled) {
+        sv->setEmacsModeEnabled(true);
+      } else if (vimEnabled) {
+        sv->setVimModeEnabled(true);
+      } else {
+        sv->setVimModeEnabled(false);
+        sv->setEmacsModeEnabled(false);
+      }
     }
   }
   updateVimStatusIndicator();
@@ -788,32 +797,52 @@ void MainWindow::syncVimModeAcrossWorkspace() {
 void MainWindow::updateVimStatusIndicator() {
   if (!m_statusVimModeLabel || !m_statusVimPendingLabel) return;
   SourceCodeView* sv = getSourceCodeView();
-  const bool enabled = (sv != nullptr) ? sv->isVimModeEnabled()
-                                       : gridlock::core::ConfigManager::instance().vimModeEnabled();
-  if (!enabled) {
+  const bool vimEnabled = (sv != nullptr) ? sv->isVimModeEnabled()
+                                          : gridlock::core::ConfigManager::instance().vimModeEnabled();
+  const bool emacsEnabled = !vimEnabled &&
+                            ((sv != nullptr) ? sv->isEmacsModeEnabled()
+                                             : gridlock::core::ConfigManager::instance().emacsModeEnabled());
+  if (!vimEnabled && !emacsEnabled) {
     m_statusVimModeLabel->setVisible(false);
     m_statusVimPendingLabel->setVisible(false);
     return;
   }
 
-  QString modeText = QStringLiteral("-- NORMAL --");
-  QString pendingText;
-  core::editor::VimMode mode = core::editor::VimMode::Normal;
-  if (sv && sv->editorController()) {
-    mode = sv->editorController()->vim_mode();
-    modeText = sv->editorController()->vim_handler().mode_indicator_text();
-    pendingText = sv->editorController()->vim_handler().pending_keys_text();
-  }
-
   const auto pal = gridlock::core::ThemeManager::activePalette();
   const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
   const QString uiPtStr = QString::number(gridlock::core::ThemeManager::uiFont().pointSizeF(), 'g', 4);
-  const QString bg = (mode == core::editor::VimMode::Insert)   ? pal.successBgHex
-                     : (mode == core::editor::VimMode::Normal) ? pal.headerHex
-                                                               : pal.warningBgHex;
-  QString fg = (mode == core::editor::VimMode::Insert)   ? pal.successHex
-               : (mode == core::editor::VimMode::Normal) ? pal.accentHex
-                                                         : pal.warningHex;
+
+  QString modeText;
+  QString pendingText;
+  QString bg = pal.headerHex;
+  QString fg = pal.accentHex;
+
+  if (emacsEnabled) {
+    modeText = QStringLiteral("EMACS");
+    if (sv && sv->editorController()) {
+      modeText = sv->editorController()->emacs_handler().mode_indicator_text();
+      pendingText = sv->editorController()->emacs_handler().pending_keys_text();
+      if (sv->editorController()->emacs_handler().is_mark_active()) {
+        bg = pal.warningBgHex;
+        fg = pal.warningHex;
+      }
+    }
+  } else {
+    modeText = QStringLiteral("-- NORMAL --");
+    core::editor::VimMode mode = core::editor::VimMode::Normal;
+    if (sv && sv->editorController()) {
+      mode = sv->editorController()->vim_mode();
+      modeText = sv->editorController()->vim_handler().mode_indicator_text();
+      pendingText = sv->editorController()->vim_handler().pending_keys_text();
+    }
+    bg = (mode == core::editor::VimMode::Insert)   ? pal.successBgHex
+         : (mode == core::editor::VimMode::Normal) ? pal.headerHex
+                                                   : pal.warningBgHex;
+    fg = (mode == core::editor::VimMode::Insert)   ? pal.successHex
+         : (mode == core::editor::VimMode::Normal) ? pal.accentHex
+                                                   : pal.warningHex;
+  }
+
   if (gridlock::core::ThemeManager::ThemePalette::wcagContrastRatio(QColor(fg), QColor(bg)) < 4.5) {
     fg = pal.contrastTextFor(bg);
   }

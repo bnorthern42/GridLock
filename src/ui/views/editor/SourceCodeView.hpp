@@ -496,6 +496,9 @@ public:
     void setEditorMode(int32_t mode);
     void setVimModeEnabled(bool enabled);
     [[nodiscard]] bool isVimModeEnabled() const noexcept;
+    void setEmacsModeEnabled(bool enabled);
+    [[nodiscard]] bool isEmacsModeEnabled() const noexcept;
+    void setupEmacsHostCallbacks();
     void applyPluginBufferText(const QString& fullText);
     QVector<gridlock::core::plugins::ExtmarkRecord> extmarksInLineRange(int startLineOneBased,
                                                                         int endLineOneBased) const;

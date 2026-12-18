@@ -168,7 +168,12 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
         connect(m_editorController, &editor::EditorController::codeActionRequested, this, [this]() {
             (void)triggerCodeActionsAtCursor();
         });
+        connect(m_editorController, &editor::EditorController::emacsStateChanged, this, [this]() {
+            emit vimStateChanged();
+        });
+        setupEmacsHostCallbacks();
         setVimModeEnabled(core::ConfigManager::instance().vimModeEnabled());
+        if (core::ConfigManager::instance().emacsModeEnabled()) setEmacsModeEnabled(true);
     }
     connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::codeActionsReady, this,
             &SourceCodeView::handleCodeActionsReady);

@@ -68,6 +68,8 @@ class KeyChordDispatcher : public QObject {
   [[nodiscard]] SourceCodeView* resolveActiveEditor(QWidget* targetWidget) const;
   [[nodiscard]] bool isLeaderAllowedForTarget(QWidget* targetWidget,
                                               const SourceCodeView* editor) const;
+  [[nodiscard]] bool isEmacsAllowedForTarget(QWidget* targetWidget,
+                                             const SourceCodeView* editor) const;
   [[nodiscard]] static bool isExcludedTextInputWidget(QWidget* targetWidget);
   void executeLeaf(const core::input::KeyChordLeaf& leaf, SourceCodeView* editor);
 
@@ -77,6 +79,7 @@ class KeyChordDispatcher : public QObject {
   core::input::KeyChordTrie m_trie;
   QVector<core::input::KeyStroke> m_pendingSequence;
   bool m_pendingAllowLeader = false;
+  bool m_pendingAllowEmacs = false;
   QTimer* m_popupTimer = nullptr;
   WhatKeyPopup* m_popup = nullptr;
   core::input::KeyChordEvalResult m_lastPendingEval;

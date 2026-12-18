@@ -392,7 +392,14 @@ void PreferencesDialog::apply() {
         cfg.setInlayHintsEnabled(m_editingPage->inlayHints());
         cfg.setFormatOnSaveEnabled(m_editingPage->formatOnSave());
         cfg.setSemanticHighlightingEnabled(m_editingPage->semanticHighlighting());
-        cfg.setVimModeEnabled(m_editingPage->vimMode());
+        if (m_editingPage->emacsMode()) {
+            cfg.setEmacsModeEnabled(true);
+        } else if (m_editingPage->vimMode()) {
+            cfg.setVimModeEnabled(true);
+        } else {
+            cfg.setVimModeEnabled(false);
+            cfg.setEmacsModeEnabled(false);
+        }
         cfg.setRelativeLineNumbersEnabled(m_editingPage->relativeLineNumbers());
         cfg.setGutterWidthBoundsPx(m_editingPage->gutterMinWidthPx(), m_editingPage->gutterMaxWidthPx());
     }

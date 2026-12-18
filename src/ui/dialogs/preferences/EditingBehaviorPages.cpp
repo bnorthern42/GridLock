@@ -150,13 +150,44 @@ EditingSettingsPage::EditingSettingsPage(QWidget* parent)
         tr("Pin enclosing namespace, class/struct, function, and loop headers while scrolling."));
     form->addRow(QString(), m_stickyScrollCheck);
 
-    // Opt-in Vim modal editing engine (`editor.vim_mode`).
+    // Mutually exclusive Keymap / Editing Mode selector: Standard, Vim, or Emacs.
+    m_editingModeCombo = new QComboBox(this);
+    m_editingModeCombo->setObjectName(QStringLiteral("editingModeCombo"));
+    m_editingModeCombo->addItem(tr("Standard"), QStringLiteral("standard"));
+    m_editingModeCombo->addItem(tr("Vim (Modal)"), QStringLiteral("vim"));
+    m_editingModeCombo->addItem(tr("Emacs"), QStringLiteral("emacs"));
+    m_editingModeCombo->setToolTip(
+        tr("Select mutually exclusive editor keymap mode: Standard, Vim modal editing "
+           "(editor.vim_mode), or Emacs keymap with mark/region, kill ring, and C-x chords (editor.emacs_mode)."));
+    form->addRow(tr("Keymap / Editing Mode:"), m_editingModeCombo);
+
+    // Hidden synchronized proxy checkbox kept for backward compatibility with existing tests.
     m_vimModeCheck = new QCheckBox(
         tr("Enable Vim modal editing (editor.vim_mode)"), this);
     m_vimModeCheck->setObjectName(QStringLiteral("vimModeCheck"));
-    m_vimModeCheck->setToolTip(
-        tr("Enable Normal, Insert, and Visual modes, counted Vim motions, and block cursor rendering."));
-    form->addRow(QString(), m_vimModeCheck);
+    m_vimModeCheck->setVisible(false);
+    connect(m_editingModeCombo, &QComboBox::currentIndexChanged, this, [this]() {
+        if (!m_vimModeCheck) return;
+        const bool isVim = (editingMode() == QLatin1String("vim"));
+        if (m_vimModeCheck->isChecked() != isVim) {
+            m_vimModeCheck->blockSignals(true);
+            m_vimModeCheck->setChecked(isVim);
+            m_vimModeCheck->blockSignals(false);
+        }
+    });
+    connect(m_vimModeCheck, &QCheckBox::toggled, this, [this](bool checked) {
+        if (!m_editingModeCombo) return;
+        const QString target = checked ? QStringLiteral("vim")
+                                       : (editingMode() == QLatin1String("vim")
+                                              ? QStringLiteral("standard")
+                                              : editingMode());
+        const int idx = m_editingModeCombo->findData(target);
+        if (idx >= 0 && m_editingModeCombo->currentIndex() != idx) {
+            m_editingModeCombo->blockSignals(true);
+            m_editingModeCombo->setCurrentIndex(idx);
+            m_editingModeCombo->blockSignals(false);
+        }
+    });
 
     // Hybrid relative line numbers (`editor.relative_line_numbers`).
     m_relativeLineNumbersCheck = new QCheckBox(
@@ -232,7 +263,11 @@ int EditingSettingsPage::inlayHintTypeNameLimit() const {
     return m_inlayTypeNameLimitBox ? m_inlayTypeNameLimitBox->value() : 24;
 }
 bool EditingSettingsPage::stickyScroll() const { return m_stickyScrollCheck->isChecked(); }
-bool EditingSettingsPage::vimMode() const { return m_vimModeCheck && m_vimModeCheck->isChecked(); }
+QString EditingSettingsPage::editingMode() const {
+    return m_editingModeCombo ? m_editingModeCombo->currentData().toString() : QStringLiteral("standard");
+}
+bool EditingSettingsPage::vimMode() const { return editingMode() == QLatin1String("vim"); }
+bool EditingSettingsPage::emacsMode() const { return editingMode() == QLatin1String("emacs"); }
 bool EditingSettingsPage::relativeLineNumbers() const {
     return m_relativeLineNumbersCheck && m_relativeLineNumbersCheck->isChecked();
 }
@@ -272,7 +307,21 @@ void EditingSettingsPage::loadFromSettings() {
     if (m_inlayTypeNameLimitBox) m_inlayTypeNameLimitBox->setValue(cfg.inlayHintTypeNameLimit());
     if (m_semanticHighlightingCheck) m_semanticHighlightingCheck->setChecked(cfg.semanticHighlightingEnabled());
     m_stickyScrollCheck->setChecked(s.value(QStringLiteral("editor.sticky_scroll"), true).toBool());
-    if (m_vimModeCheck) m_vimModeCheck->setChecked(cfg.vimModeEnabled());
+    const bool vimOn = cfg.vimModeEnabled();
+    const bool emacsOn = !vimOn && cfg.emacsModeEnabled();
+    const QString modeKey = vimOn ? QStringLiteral("vim")
+                                  : (emacsOn ? QStringLiteral("emacs") : QStringLiteral("standard"));
+    if (m_editingModeCombo) {
+        m_editingModeCombo->blockSignals(true);
+        const int idx = m_editingModeCombo->findData(modeKey);
+        m_editingModeCombo->setCurrentIndex(idx >= 0 ? idx : 0);
+        m_editingModeCombo->blockSignals(false);
+    }
+    if (m_vimModeCheck) {
+        m_vimModeCheck->blockSignals(true);
+        m_vimModeCheck->setChecked(vimOn);
+        m_vimModeCheck->blockSignals(false);
+    }
     if (m_relativeLineNumbersCheck) {
         m_relativeLineNumbersCheck->setChecked(cfg.relativeLineNumbersEnabled());
     }

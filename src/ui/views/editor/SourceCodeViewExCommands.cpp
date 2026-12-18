@@ -9,6 +9,7 @@
 #include "../../../core/execution_control/EventPointRegistry.hpp"
 #include "../../../core/execution_control/TimepointTracker.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
+#include "../../../core/plugins/PluginHostBridge.hpp"
 #include "../../dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "../../widgets/editor/VimExCommandBar.hpp"
 #include "../../widgets/explorer/InlineFindBar.hpp"
@@ -886,6 +887,36 @@ void SourceCodeView::handleBreakpointPopoverResult(const BreakpointPopoverResult
     }
   }
   setBreakpointEnabled(lineOneBased, result.enabledChecked);
+}
+
+void SourceCodeView::setEmacsModeEnabled(bool enabled) {
+  if (!m_editorController) return;
+  m_editorController->set_emacs_mode_enabled(enabled);
+  if (enabled) setEditorMode(GRIDLOCK_KEYMAP_MODE_INSERT);
+  emit vimStateChanged();
+}
+
+bool SourceCodeView::isEmacsModeEnabled() const noexcept {
+  return m_editorController != nullptr && m_editorController->is_emacs_mode_enabled();
+}
+
+void SourceCodeView::setupEmacsHostCallbacks() {
+  if (!m_editorController) return;
+  editor::EmacsHostCallbacks cb;
+  cb.requestSearch = [this](bool forward) {
+    if (m_findBar && m_findBar->isVisible() && !m_findBar->searchText().isEmpty()) {
+      if (forward) (void)m_findBar->findNext();
+      else (void)m_findBar->findPrevious();
+    } else {
+      openFindBar();
+    }
+  };
+  cb.requestQuit = [this]() {
+    if (m_findBar && m_findBar->isVisible()) closeFindBar();
+    cancelPendingCompletionAndHide();
+  };
+  cb.requestSaveBuffer = [this]() { (void)saveToFile(); };
+  m_editorController->emacs_handler().set_host_callbacks(std::move(cb));
 }
 
 }  // namespace gridlock::ui

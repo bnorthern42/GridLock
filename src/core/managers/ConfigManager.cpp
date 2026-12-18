@@ -603,16 +603,76 @@ void ConfigManager::setVimModeEnabled(bool enabled) {
   toml::table edTbl;
   if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
   edTbl.insert_or_assign("vim_mode", enabled);
+  if (enabled) edTbl.insert_or_assign("emacs_mode", false);
   m_tomlState->config.insert_or_assign("editor", edTbl);
   saveGlobalConfig();
 
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   s.setValue(QStringLiteral("editor.vim_mode"), enabled);
   s.setValue(QStringLiteral("editor/vim_mode"), enabled);
+  if (enabled) {
+    s.setValue(QStringLiteral("editor.emacs_mode"), false);
+    s.setValue(QStringLiteral("editor/emacs_mode"), false);
+  }
   s.sync();
 
   if (auto* app = QCoreApplication::instance()) {
     app->setProperty("gridlock_vim_mode", enabled);
+    if (enabled) app->setProperty("gridlock_emacs_mode", false);
+    app->setProperty("gridlock_vim_mode_rev", app->property("gridlock_vim_mode_rev").toInt() + 1);
+  }
+}
+
+bool ConfigManager::emacsModeEnabled() const {
+  if (!m_workspacePath.isEmpty()) {
+    for (const QString& rel : {QStringLiteral(".gridlock.toml"), QStringLiteral(".gridlock/settings.toml")}) {
+      const QString p = QDir(m_workspacePath).filePath(rel);
+      if (!QFileInfo::exists(p)) continue;
+      try {
+        const toml::table wtbl = toml::parse_file(p.toStdString());
+        if (const auto* ed = wtbl["editor"].as_table()) {
+          if (const auto* v = ed->get("emacs_mode"); v && v->is_boolean()) {
+            return v->as_boolean()->get();
+          }
+        }
+      } catch (...) {
+      }
+    }
+  }
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("editor.emacs_mode"))) {
+    return s.value(QStringLiteral("editor.emacs_mode"), false).toBool();
+  }
+  if (s.contains(QStringLiteral("editor/emacs_mode"))) {
+    return s.value(QStringLiteral("editor/emacs_mode"), false).toBool();
+  }
+  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (const auto* v = ed->get("emacs_mode"); v && v->is_boolean()) return v->as_boolean()->get();
+  }
+  return false;
+}
+
+void ConfigManager::setEmacsModeEnabled(bool enabled) {
+  toml::table edTbl;
+  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
+  edTbl.insert_or_assign("emacs_mode", enabled);
+  if (enabled) edTbl.insert_or_assign("vim_mode", false);
+  m_tomlState->config.insert_or_assign("editor", edTbl);
+  saveGlobalConfig();
+
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("editor.emacs_mode"), enabled);
+  s.setValue(QStringLiteral("editor/emacs_mode"), enabled);
+  if (enabled) {
+    s.setValue(QStringLiteral("editor.vim_mode"), false);
+    s.setValue(QStringLiteral("editor/vim_mode"), false);
+  }
+  s.sync();
+
+  if (auto* app = QCoreApplication::instance()) {
+    app->setProperty("gridlock_emacs_mode", enabled);
+    if (enabled) app->setProperty("gridlock_vim_mode", false);
+    app->setProperty("gridlock_emacs_mode_rev", app->property("gridlock_emacs_mode_rev").toInt() + 1);
     app->setProperty("gridlock_vim_mode_rev", app->property("gridlock_vim_mode_rev").toInt() + 1);
   }
 }
