@@ -13,14 +13,18 @@ QVector<LayoutProfile> defaultBuiltInProfiles() {
   return {
       LayoutProfile{QStringLiteral("source"), QStringLiteral("Source"), true, QString(),
                     {QStringLiteral("Project / Files"), QStringLiteral("Symbols"),
-                     QStringLiteral("Terminal")}},
+                     QStringLiteral("Build Output"), QStringLiteral("Code Diagnostics"),
+                     QStringLiteral("Find in Files"), QStringLiteral("Terminal")}},
       LayoutProfile{QStringLiteral("debug"), QStringLiteral("Debug"), true, QString(),
                     {QStringLiteral("Project / Files"), QStringLiteral("Variables"),
                      QStringLiteral("Watch"), QStringLiteral("Call Stack"),
-                     QStringLiteral("Breakpoints"), QStringLiteral("GDB / LLDB Console")}},
+                     QStringLiteral("Breakpoints"), QStringLiteral("Disassembly / CFG"),
+                     QStringLiteral("Registers & SIMD"), QStringLiteral("Memory View"),
+                     QStringLiteral("GDB / LLDB Console"), QStringLiteral("Evaluator")}},
       LayoutProfile{QStringLiteral("binary"), QStringLiteral("Binary"), true, QString(),
                     {QStringLiteral("Disassembly / CFG"), QStringLiteral("Registers & SIMD"),
-                     QStringLiteral("Memory View"), QStringLiteral("GDB / LLDB Console")}},
+                     QStringLiteral("Memory View"), QStringLiteral("GDB / LLDB Console"),
+                     QStringLiteral("Symbols"), QStringLiteral("Breakpoints")}},
   };
 }
 

@@ -44,6 +44,18 @@ class DocksAndPanelsGridWidget final : public QWidget {
   /// @brief Populates the bottom utility footer (`Show Active Session Panels` / `Reset Default Layout`).
   void setFooterActions(QAction* showActiveAction, QAction* resetLayoutAction);
 
+  /// @brief When true, toggles edit a staged profile preview instead of triggering live actions immediately.
+  void setPreviewMode(bool preview) noexcept { m_previewMode = preview; }
+
+  /// @brief Sets button checked states from a profile's panel-label list and refreshes visuals.
+  void applyCheckedPanelLabels(const QStringList& visiblePanelLabels);
+
+  /// @brief Syncs button checked states directly from their bound QActions (live MainWindow state).
+  void syncFromActions();
+
+  /// @brief Applies the current button checked states to bound QActions (for OK/Apply commit).
+  void applyToggleStatesToActions();
+
   /// @brief Synchronizes every button's checked state, bold weight, shaded style, and theme-tinted icon.
   void syncStatesAndTheme();
 
@@ -83,6 +95,7 @@ class DocksAndPanelsGridWidget final : public QWidget {
   QVector<QPointer<QToolButton>> m_footerButtons;
   QString m_appliedStyleSheet;
   int m_nextColumn = 0;
+  bool m_previewMode = false;
 };
 
 }  // namespace gridlock::ui

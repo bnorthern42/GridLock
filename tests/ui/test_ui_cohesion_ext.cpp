@@ -266,15 +266,18 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
     QVERIFY2(csBtn->isChecked(), "Active front Call Stack dock must report true");
     QVERIFY2(!watchBtn->isChecked(), "Inactive tabified Watch dock behind Variables must report false");
 
-    // Live sync on PreferencesDialog::showEvent() and tab switch without manual syncFromMainWindow():
-    // hide Project / Files dock + Build Output bottom tab in DEBUG mode, open a fresh PreferencesDialog,
-    // and verify the 3-column grid matches live MainWindow visibility (no stale checked states).
+    // Opening Preferences -> Docks & Panels and switching Layout Profile must load the
+    // selected profile's saved/default panel set instead of mirroring live open docks.
     {
+        mw.setWorkspacePerspective(MainWindow::WorkspacePerspective::Source);
         auto* projDock = mw.findChild<QDockWidget*>(QStringLiteral("ProjectExplorerDock"));
         QVERIFY(projDock != nullptr);
         projDock->setVisible(false);
         mw.setBottomTabVisibleByName(QStringLiteral("BuildDiagnosticsDock"), QStringLiteral("Build"), false);
         QApplication::processEvents();
+
+        gridlock::core::ConfigManager::instance().resetBuiltInLayoutProfiles();
+        gridlock::core::ConfigManager::instance().setActiveLayoutProfile(QStringLiteral("source"));
 
         PreferencesDialog livePrefs(&mw);
         livePrefs.show();
@@ -282,44 +285,75 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
         livePrefs.selectCategoryPage(11);
         QApplication::processEvents();
 
-        auto* liveGrid = livePrefs.docksPanelsPage() ? livePrefs.docksPanelsPage()->gridWidget() : nullptr;
-        QVERIFY(liveGrid != nullptr);
+        auto* page = livePrefs.docksPanelsPage();
+        QVERIFY(page != nullptr);
+        auto* profileCombo = page->findChild<QComboBox*>(QStringLiteral("layoutProfileCombo"));
+        auto* resetProfilesBtn = page->findChild<QPushButton*>(QStringLiteral("resetLayoutProfilesBtn"));
+        auto* liveGrid = page->gridWidget();
+        QVERIFY(profileCombo && resetProfilesBtn && liveGrid);
+
         auto* liveProjBtn = liveGrid->buttonForActionName(QStringLiteral("actionDockToggle_ProjectExplorerDock"));
         auto* liveVarsBtn = liveGrid->buttonForActionName(QStringLiteral("actionDockToggle_VariablesDock"));
         auto* liveWatchBtn = liveGrid->buttonForActionName(QStringLiteral("actionDockToggle_WatchExpressionsDock"));
         auto* liveCsBtn = liveGrid->buttonForActionName(QStringLiteral("actionDockToggle_CallStackDock"));
+        auto* liveBpBtn = liveGrid->buttonForActionName(QStringLiteral("actionDockToggle_BreakpointsDock"));
+        auto* liveDisBtn = liveGrid->buttonForActionName(QStringLiteral("actionPanelToggleDisassemblyCfg"));
+        auto* liveRegBtn = liveGrid->buttonForActionName(QStringLiteral("actionDockToggle_RegisterViewDock"));
         auto* liveBuildBtn = liveGrid->buttonForActionName(QStringLiteral("actionPanelToggleBuildOutput"));
-        QVERIFY(liveProjBtn && liveVarsBtn && liveWatchBtn && liveCsBtn && liveBuildBtn);
+        QVERIFY(liveProjBtn && liveVarsBtn && liveWatchBtn && liveCsBtn && liveBpBtn && liveDisBtn && liveRegBtn && liveBuildBtn);
 
-        QVERIFY2(!liveProjBtn->isChecked() && !liveProjBtn->font().bold(),
-                 "Hidden Project / Files dock in DEBUG mode must be unchecked in Docks & Panels");
-        QVERIFY2(liveVarsBtn->isChecked(), "Visible front Variables dock in DEBUG mode must be checked");
-        QVERIFY2(liveCsBtn->isChecked(), "Visible front Call Stack dock in DEBUG mode must be checked");
-        QVERIFY2(!liveWatchBtn->isChecked(), "Obscured tabified Watch dock must be unchecked");
-        QVERIFY2(!liveBuildBtn->isChecked(), "Hidden Build Output bottom tab must be unchecked");
+        // Source profile defaults must be shown even though Project/Build are hidden live.
+        QVERIFY2(liveProjBtn->isChecked() && liveBuildBtn->isChecked(),
+                 "Source profile must show Project / Files and Build Output checked from defaults");
+        QVERIFY2(!liveVarsBtn->isChecked() && !liveWatchBtn->isChecked() && !liveDisBtn->isChecked(),
+                 "Source profile must not check Debug-only panels");
 
-        // Re-opening a hidden PreferencesDialog after perspective switch must auto-resync via showEvent().
-        livePrefs.hide();
-        mw.setWorkspacePerspective(MainWindow::WorkspacePerspective::Source);
-        projDock->setVisible(true);
+        // Switching Layout Profile dropdown to Debug while MainWindow is in SOURCE mode
+        // must immediately preview Debug defaults (Variables, Watch, Call Stack, Breakpoints, Disassembly, Registers).
+        const int debugIdx = profileCombo->findData(QStringLiteral("debug"));
+        QVERIFY(debugIdx >= 0);
+        profileCombo->setCurrentIndex(debugIdx);
         QApplication::processEvents();
-        livePrefs.show();
-        QApplication::processEvents();
-        QVERIFY2(liveProjBtn->isChecked(), "Re-shown Project / Files dock must sync on PreferencesDialog::showEvent()");
-        QVERIFY2(!liveVarsBtn->isChecked(), "Idle Variables dock hidden in SOURCE perspective must sync unchecked on showEvent()");
+        QVERIFY2(liveVarsBtn->isChecked() && liveWatchBtn->isChecked() && liveCsBtn->isChecked() &&
+                     liveBpBtn->isChecked() && liveDisBtn->isChecked() && liveRegBtn->isChecked(),
+                 "Debug profile must check Variables, Watch, Call Stack, Breakpoints, Disassembly / CFG, and Registers & SIMD");
 
-        // Clicking footer 'Show Active Session Panels' and 'Reset Default Layout' must immediately update live grid buttons.
+        // Toggling a panel and clicking Reset Defaults must restore Debug canonical defaults.
+        liveWatchBtn->click();
+        QVERIFY(!liveWatchBtn->isChecked());
+        resetProfilesBtn->click();
+        QApplication::processEvents();
+        QVERIFY2(liveWatchBtn->isChecked(), "Reset Defaults must restore selected Debug profile defaults");
+
+        // Switching to Binary must uncheck Variables/Watch and keep Disassembly/Registers checked.
+        const int binIdx = profileCombo->findData(QStringLiteral("binary"));
+        QVERIFY(binIdx >= 0);
+        profileCombo->setCurrentIndex(binIdx);
+        QApplication::processEvents();
+        QVERIFY2(liveDisBtn->isChecked() && liveRegBtn->isChecked() && !liveVarsBtn->isChecked() && !liveWatchBtn->isChecked(),
+                 "Binary profile must check Disassembly/Registers and uncheck Variables/Watch");
+
+        // Apply on Source profile restores Project / Files in MainWindow cleanly.
+        const int srcIdx = profileCombo->findData(QStringLiteral("source"));
+        QVERIFY(srcIdx >= 0);
+        profileCombo->setCurrentIndex(srcIdx);
+        QApplication::processEvents();
+        page->applySettings();
+        QApplication::processEvents();
+        QVERIFY2(!projDock->isHidden(), "Applying Source profile must restore Project / Files dock");
+
+        // Clicking footer 'Show Active Session Panels' and 'Reset Default Layout' must immediately update grid buttons.
         auto* liveShowActive = liveGrid->footerButtonForActionName(QStringLiteral("actionShowActiveSessionPanels"));
         auto* liveResetBtn = liveGrid->footerButtonForActionName(QStringLiteral("actionDocksResetDefaultLayout"));
         QVERIFY(liveShowActive && liveResetBtn);
         liveShowActive->click();
         QApplication::processEvents();
         QVERIFY2(liveVarsBtn->isChecked() && liveCsBtn->isChecked() && liveBuildBtn->isChecked(),
-                 "Show Active Session Panels must immediately update live grid buttons");
+                 "Show Active Session Panels must immediately update grid buttons");
         liveResetBtn->click();
         QApplication::processEvents();
         QVERIFY2(liveProjBtn->isChecked() && !liveVarsBtn->isChecked() && !liveCsBtn->isChecked(),
-                 "Reset Default Layout in SOURCE mode must immediately update live grid buttons");
+                 "Reset Default Layout in SOURCE mode must immediately update grid buttons");
     }
 
     mw.setEditorViewMode(MainWindow::EditorViewMode::SourceOnly);
@@ -333,12 +367,14 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
     QVERIFY(bottomContainer != nullptr && !bottomContainer->isHidden());
     QVERIFY(ompBtn->isChecked() && !threadRailBtn->isHidden());
     ompBtn->click();
+    prefs.docksPanelsPage()->applySettings();
     QApplication::processEvents();
     QVERIFY2(!ompBtn->isChecked() && !ompBtn->font().bold(), "OpenMP Inspector must be unchecked after toggle off");
     QVERIFY2(threadRailBtn->isHidden(), "Threading rail icon must hide when OpenMP Inspector is unchecked");
     QVERIFY2(!bottomContainer->isHidden(), "Bottom workspace must stay visible while other categories remain enabled");
 
     ompBtn->click();
+    prefs.docksPanelsPage()->applySettings();
     QApplication::processEvents();
     QVERIFY2(!threadRailBtn->isHidden(), "Re-checking OpenMP Inspector must restore Threading rail icon");
     QVERIFY2(ompBtn->isChecked() && ompBtn->font().bold(), "Re-checking OpenMP Inspector must check & bold button");
@@ -346,10 +382,12 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
     // Unchecking MPI Diagnostics hides MPI rail icon; re-checking restores it.
     QVERIFY(mpiBtn->isChecked() && !mpiRailBtn->isHidden());
     mpiBtn->click();
+    prefs.docksPanelsPage()->applySettings();
     QApplication::processEvents();
     QVERIFY2(!mpiBtn->isChecked(), "MPI Diagnostics must be unchecked after toggle off");
     QVERIFY2(mpiRailBtn->isHidden(), "MPI rail icon must hide when MPI Diagnostics is unchecked");
     mpiBtn->click();
+    prefs.docksPanelsPage()->applySettings();
     QApplication::processEvents();
     QVERIFY2(!mpiRailBtn->isHidden(), "Re-checking MPI Diagnostics must restore MPI rail icon");
     QVERIFY(mpiBtn->isChecked());
@@ -357,6 +395,7 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
     // Verify per-tab bottom panel toggle: turning Terminal off hides Terminal rail icon while keeping
     // bottom workspace visible, and hiding the last remaining bottom tab hides the bottom workspace.
     termBtn->click();
+    prefs.docksPanelsPage()->applySettings();
     QApplication::processEvents();
     QVERIFY2(!termBtn->isChecked() && !termBtn->font().bold(), "Terminal tab must be hidden after toggle off");
     QVERIFY2(termRailBtn->isHidden(), "Terminal rail icon must hide when Terminal is unchecked");
@@ -381,7 +420,9 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
     QVERIFY2(bottomContainer->isHidden(), "Hiding the last remaining bottom tab must hide bottom workspace");
 
     // Toggling Terminal back on restores bottom workspace, Terminal rail icon, and Terminal tab.
+    prefs.docksPanelsPage()->syncFromMainWindow();
     termBtn->click();
+    prefs.docksPanelsPage()->applySettings();
     QApplication::processEvents();
     QVERIFY2(!bottomContainer->isHidden(), "Toggling Terminal back on must restore bottom workspace");
     QVERIFY2(!termRailBtn->isHidden(), "Toggling Terminal back on must restore Terminal rail icon");
@@ -389,6 +430,7 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
 
     // Re-checking OpenMP Inspector in Preferences -> Docks & Panels restores Threading rail icon and activates it.
     ompBtn->click();
+    prefs.docksPanelsPage()->applySettings();
     QApplication::processEvents();
     prefs.docksPanelsPage()->syncFromMainWindow();
     QVERIFY(!threadRailBtn->isHidden());
@@ -496,18 +538,25 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
     QVERIFY(!bottomContainer->isHidden());
 
     ompBtn->click();
+    prefs.docksPanelsPage()->applySettings();
     QApplication::processEvents();
     QVERIFY(!ompBtn->isChecked() && !ompBtn->font().bold());
     QVERIFY(threadRailBtn->isHidden());
     QVERIFY(!bottomContainer->isHidden());
 
-    if (!memBtn->isChecked()) memBtn->click();
+    if (!memBtn->isChecked()) {
+        memBtn->click();
+        prefs.docksPanelsPage()->applySettings();
+    }
     QApplication::processEvents();
     QVERIFY(!bottomContainer->isHidden());
     QVERIFY(memBtn->isChecked() && memBtn->font().bold());
     QVERIFY(!ompBtn->isChecked());
 
-    if (!mpiBtn->isChecked()) mpiBtn->click();
+    if (!mpiBtn->isChecked()) {
+        mpiBtn->click();
+        prefs.docksPanelsPage()->applySettings();
+    }
     QApplication::processEvents();
     QVERIFY(mpiBtn->isChecked() && mpiBtn->font().bold());
     if (auto* mpiTable = mw.findChild<QTableWidget*>(QStringLiteral("mpiRankWaitTable"))) {

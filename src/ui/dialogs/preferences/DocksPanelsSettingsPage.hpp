@@ -29,12 +29,16 @@ class DocksPanelsSettingsPage final : public QWidget {
   /// @brief Returns the embedded 3-column DocksAndPanelsGridWidget.
   [[nodiscard]] DocksAndPanelsGridWidget* gridWidget() const noexcept { return m_gridWidget; }
 
-  /// @brief Refreshes button checked/bold/shaded states and theme colors from MainWindow.
+  /// @brief Refreshes button checked/bold/shaded states and theme colors from live MainWindow docks.
   void syncFromMainWindow();
   /// @brief Alias for syncFromMainWindow() syncing toggle states from the live workspace.
   void syncFromLiveWorkspace() { syncFromMainWindow(); }
+  /// @brief Reloads the profile list and populates toggles from the selected profile's saved/default map.
+  void refreshProfilePreview();
+  /// @brief Re-applies theme QSS/icons without overwriting the previewed profile toggle states.
+  void reloadTheme();
 
-  /// @brief Persists the current MainWindow dock, bottom-tab, and splitter layout via QSettings.
+  /// @brief Applies the selected profile's panel toggles to MainWindow and persists layout state.
   void applySettings();
 
  protected:
@@ -42,7 +46,7 @@ class DocksPanelsSettingsPage final : public QWidget {
 
  private:
   void refreshProfileList();
-  void applySelectedProfile();
+  void loadSelectedProfileToGrid();
   QStringList collectVisibleDockNames() const;
 
   QPointer<MainWindow> m_mainWindow;

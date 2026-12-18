@@ -233,7 +233,7 @@ void PreferencesDialog::setupPages() {
     connect(m_stack, &QStackedWidget::currentChanged, this, [this](int idx) {
         ensurePageCreated(idx);
         if (m_docksPanelsPage && idx == 11) {
-            m_docksPanelsPage->syncFromMainWindow();
+            m_docksPanelsPage->refreshProfilePreview();
         } else if (m_snippetPage && idx == 12) {
             m_snippetPage->refreshAll();
         }
@@ -498,7 +498,7 @@ void PreferencesDialog::acceptAndApply() {
 void PreferencesDialog::showEvent(QShowEvent* event) {
     QDialog::showEvent(event);
     if (m_docksPanelsPage) {
-        m_docksPanelsPage->syncFromMainWindow();
+        m_docksPanelsPage->refreshProfilePreview();
     }
 }
 
@@ -516,7 +516,7 @@ void PreferencesDialog::syncCategoryTreeChrome() {
     const QString hoverFg = pal.isDark ? pal.contrastLightTextHex : pal.textHex;
 
     if (m_toolbarPage) m_toolbarPage->syncThemeChrome(pal);
-    if (m_docksPanelsPage) m_docksPanelsPage->syncFromMainWindow();
+    if (m_docksPanelsPage) m_docksPanelsPage->reloadTheme();
     if (!m_categoryTree) return;
 
     const QFont uiF = gridlock::core::ThemeManager::uiFont();
@@ -624,7 +624,7 @@ void PreferencesDialog::selectCategoryPage(int pageIndex) {
         m_stack->setCurrentIndex(pageIndex);
     }
     if (m_docksPanelsPage && pageIndex == 11) {
-        m_docksPanelsPage->syncFromMainWindow();
+        m_docksPanelsPage->refreshProfilePreview();
     }
 }
 

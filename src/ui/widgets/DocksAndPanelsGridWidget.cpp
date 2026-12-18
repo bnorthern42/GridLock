@@ -111,7 +111,7 @@ void DocksAndPanelsGridWidget::addColumn(const QString& title,
 
     const QPointer<QAction> actGuard(spec.action);
     connect(btn, &QToolButton::clicked, this, [this, actGuard](bool) {
-      if (actGuard) {
+      if (!m_previewMode && actGuard) {
         actGuard->trigger();
       }
       syncStatesAndTheme();
@@ -156,7 +156,11 @@ void DocksAndPanelsGridWidget::setFooterActions(QAction* showActiveAction,
     const QPointer<QAction> actGuard(act);
     connect(btn, &QToolButton::clicked, this, [this, actGuard]() {
       if (actGuard) actGuard->trigger();
-      syncStatesAndTheme();
+      if (m_previewMode) {
+        syncFromActions();
+      } else {
+        syncStatesAndTheme();
+      }
       for (QWidget* p = parentWidget(); p != nullptr; p = p->parentWidget()) {
         if (auto* menu = qobject_cast<QMenu*>(p)) {
           menu->close();
@@ -173,9 +177,41 @@ void DocksAndPanelsGridWidget::setFooterActions(QAction* showActiveAction,
   addFooterBtn(resetLayoutAction, QStringLiteral("reset_layout"));
 }
 
+void DocksAndPanelsGridWidget::applyCheckedPanelLabels(const QStringList& visiblePanelLabels) {
+  for (const ButtonBinding& binding : std::as_const(m_bindings)) {
+    if (!binding.button) continue;
+    const bool checked = visiblePanelLabels.contains(binding.button->text(), Qt::CaseInsensitive);
+    {
+      const QSignalBlocker blocker(binding.button.data());
+      binding.button->setChecked(checked);
+    }
+  }
+  syncStatesAndTheme();
+}
+
+void DocksAndPanelsGridWidget::syncFromActions() {
+  for (const ButtonBinding& binding : std::as_const(m_bindings)) {
+    if (!binding.button || !binding.action) continue;
+    const QSignalBlocker blocker(binding.button.data());
+    binding.button->setChecked(binding.action->isChecked());
+  }
+  syncStatesAndTheme();
+}
+
+void DocksAndPanelsGridWidget::applyToggleStatesToActions() {
+  for (const ButtonBinding& binding : std::as_const(m_bindings)) {
+    if (!binding.button || !binding.action) continue;
+    if (binding.action->isChecked() != binding.button->isChecked()) {
+      binding.action->trigger();
+    }
+  }
+}
+
 void DocksAndPanelsGridWidget::applyButtonVisualState(const ButtonBinding& binding) const {
   if (!binding.button) return;
-  const bool active = binding.action ? binding.action->isChecked() : binding.button->isChecked();
+  const bool active = (!m_previewMode && binding.action)
+                          ? binding.action->isChecked()
+                          : binding.button->isChecked();
   {
     const QSignalBlocker blocker(binding.button.data());
     binding.button->setChecked(active);
