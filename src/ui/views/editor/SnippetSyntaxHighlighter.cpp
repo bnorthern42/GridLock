@@ -5,6 +5,7 @@
 
 #include "SnippetSyntaxHighlighter.hpp"
 
+#include "../../../core/managers/ThemeImporter.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../../services/editor/TreeSitterService.hpp"
 
@@ -29,9 +30,11 @@ void SnippetSyntaxHighlighter::setLanguage(const QString& language) {
 void SnippetSyntaxHighlighter::refreshColors() {
   const auto pal = core::managers::ThemeManager::activePalette();
   const QString themeId = core::managers::ThemeManager::instance().activeThemeId();
-  const auto syn = services::editor::SyntaxPalette::forTheme(
+  auto syn = services::editor::SyntaxPalette::forTheme(
       themeId, pal.isDark, QColor(pal.canvasHex), QColor(pal.textHex), QColor(pal.accentHex),
       QColor(pal.mutedTextHex));
+  core::managers::ThemeImporter::applyGlobalSyntaxOverrides(
+      themeId, syn, pal.isDark, QColor(pal.canvasHex), QColor(pal.textHex));
 
   m_keywordFmt = QTextCharFormat();
   m_keywordFmt.setForeground(syn.keyword);

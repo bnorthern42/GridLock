@@ -169,6 +169,44 @@ struct SyntaxPalette {
     syn.reg = ensureContrast(syn.reg, 4.5);
     return syn;
   }
+
+  /** @brief Applies optional `#rrggbb` overrides (e.g. from an imported theme) and enforces WCAG AA contrast. */
+  void applyOptionalHexOverrides(const QString& kw, const QString& ty, const QString& fn,
+                                 const QString& str, const QString& num, const QString& cmt,
+                                 const QString& pp, const QString& rg, const QString& opHex,
+                                 bool isDark, const QColor& canvas, const QColor& text) {
+    auto relLum = [](const QColor& c) noexcept -> double {
+      auto lin = [](double v) noexcept -> double {
+        return (v <= 0.04045) ? (v / 12.92) : std::pow((v + 0.055) / 1.055, 2.4);
+      };
+      return 0.2126 * lin(c.redF()) + 0.7152 * lin(c.greenF()) + 0.0722 * lin(c.blueF());
+    };
+    auto contrast = [&](const QColor& a, const QColor& b) noexcept -> double {
+      const double l1 = relLum(a), l2 = relLum(b);
+      return ((std::max)(l1, l2) + 0.05) / ((std::min)(l1, l2) + 0.05);
+    };
+    auto applyOne = [&](QColor& dst, const QString& hex) {
+      if (hex.isEmpty()) return;
+      QColor c(hex);
+      if (!c.isValid()) return;
+      if (canvas.isValid()) {
+        for (int i = 0; i < 24 && contrast(c, canvas) < 4.5; ++i) {
+          c = isDark ? c.lighter(110) : c.darker(110);
+        }
+        if (contrast(c, canvas) < 4.5 && text.isValid()) c = text;
+      }
+      dst = c;
+    };
+    applyOne(keyword, kw);
+    applyOne(type, ty);
+    applyOne(function, fn);
+    applyOne(string_lit, str);
+    applyOne(number, num);
+    applyOne(comment, cmt);
+    applyOne(preprocessor, pp);
+    applyOne(reg, rg);
+    applyOne(op, opHex);
+  }
 };
 
 /**

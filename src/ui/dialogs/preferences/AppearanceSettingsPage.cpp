@@ -7,13 +7,16 @@
 #include "AppearanceSettingsPage.hpp"
 #include "PreferencesFormHelpers.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
+#include "../../../core/managers/ThemeImporter.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 
 #include <QColor>
 #include <QColorDialog>
+#include <QFileDialog>
 #include <QFontMetrics>
 #include <QFormLayout>
 #include <QHBoxLayout>
+#include <QMessageBox>
 #include <QPalette>
 #include <QSettings>
 
@@ -62,17 +65,48 @@ AppearanceSettingsPage::AppearanceSettingsPage(QWidget* parent)
     : QWidget(parent) {
     auto* form = createStandardPageForm(this, tr("<b>Appearance & Typography</b>"));
 
+    auto* themeRow = new QHBoxLayout();
+    themeRow->setSpacing(6);
+    themeRow->setContentsMargins(0, 0, 0, 0);
+
     m_themeCombo = new QComboBox(this);
     m_themeCombo->setObjectName(QStringLiteral("themeSelectorCombo"));
-    const QStringList themeIds =
-        gridlock::core::managers::ThemeManager::instance().availableThemeIds();
-    for (const QString& id : themeIds) {
-        m_themeCombo->addItem(
-            gridlock::core::managers::ThemeManager::themeDisplayName(id), id);
-    }
     m_themeCombo->setToolTip(
         tr("Select a workstation color scheme. Staged changes take effect when clicking Apply or OK."));
-    form->addRow(tr("Color Theme:"), m_themeCombo);
+    themeRow->addWidget(m_themeCombo, 1);
+
+    m_importThemeBtn = new QPushButton(tr("Import Theme..."), this);
+    m_importThemeBtn->setObjectName(QStringLiteral("importThemeBtn"));
+    m_importThemeBtn->setCursor(Qt::PointingHandCursor);
+    m_importThemeBtn->setToolTip(
+        tr("Experimental: statically import a Base16 YAML (*.yaml, *.yml), Vim (*.vim), or "
+           "Emacs (*-theme.el) color scheme into your global GridLock config directory."));
+    connect(m_importThemeBtn, &QPushButton::clicked, this,
+            &AppearanceSettingsPage::openImportThemeDialog);
+    themeRow->addWidget(m_importThemeBtn);
+
+    m_removeThemeBtn = new QPushButton(tr("Remove"), this);
+    m_removeThemeBtn->setObjectName(QStringLiteral("removeImportedThemeBtn"));
+    m_removeThemeBtn->setCursor(Qt::PointingHandCursor);
+    m_removeThemeBtn->setEnabled(false);
+    m_removeThemeBtn->setToolTip(
+        tr("Delete the selected user-imported global theme from your GridLock config directory."));
+    connect(m_removeThemeBtn, &QPushButton::clicked, this, [this]() {
+        removeSelectedImportedTheme();
+    });
+    themeRow->addWidget(m_removeThemeBtn);
+
+    form->addRow(tr("Color Theme:"), themeRow);
+
+    m_importStatusLabel = new QLabel(
+        tr("Experimental: Import Base16 YAML, Vim (.vim), or Emacs (*-theme.el) color schemes globally across all projects."),
+        this);
+    m_importStatusLabel->setObjectName(QStringLiteral("themeImportStatusLabel"));
+    m_importStatusLabel->setWordWrap(true);
+    m_importStatusLabel->setProperty("role", QStringLiteral("note"));
+    form->addRow(QString(), m_importStatusLabel);
+
+    reloadThemeList();
 
     // Interactive 5-color swatch picker strip (Canvas, Header, Border, Accent, Text) + Reset to Default.
     auto* swatchRow = new QHBoxLayout();
@@ -168,7 +202,125 @@ AppearanceSettingsPage::AppearanceSettingsPage(QWidget* parent)
         m_darkModeCheck->setChecked(isDark);
         m_darkModeCheck->blockSignals(false);
         updateSwatchPreview(themeId);
+        updateImportedThemeControls(themeId);
     });
+}
+
+void AppearanceSettingsPage::reloadThemeList(const QString& selectThemeId) {
+    if (!m_themeCombo) return;
+    const QString targetId = selectThemeId.trimmed().isEmpty() ? selectedTheme() : selectThemeId.trimmed();
+    gridlock::core::managers::ThemeImporter::invalidateCache();
+    m_themeCombo->blockSignals(true);
+    m_themeCombo->clear();
+    const QStringList themeIds =
+        gridlock::core::managers::ThemeManager::instance().availableThemeIds();
+    for (const QString& id : themeIds) {
+        const QString label = gridlock::core::managers::ThemeManager::themeDisplayName(id);
+        const QString display = gridlock::core::managers::ThemeImporter::isImportedThemeId(id)
+                                    ? tr("%1 (Imported)").arg(label)
+                                    : label;
+        m_themeCombo->addItem(display, id);
+    }
+    int idx = m_themeCombo->findData(targetId);
+    if (idx < 0) idx = m_themeCombo->findData(QStringLiteral("gridlock_slate"));
+    if (idx < 0 && m_themeCombo->count() > 0) idx = 0;
+    if (idx >= 0) m_themeCombo->setCurrentIndex(idx);
+    m_themeCombo->blockSignals(false);
+    updateImportedThemeControls(selectedTheme());
+}
+
+void AppearanceSettingsPage::updateImportedThemeControls(const QString& themeId) {
+    if (!m_removeThemeBtn) return;
+    const bool isImported =
+        gridlock::core::managers::ThemeImporter::isImportedThemeId(themeId);
+    m_removeThemeBtn->setEnabled(isImported);
+}
+
+void AppearanceSettingsPage::openImportThemeDialog() {
+    const QString filePath = QFileDialog::getOpenFileName(
+        this,
+        tr("Import Color Scheme (Experimental)"),
+        QString(),
+        tr("Color Schemes (*.yaml *.yml *.vim *.el);;"
+           "Base16 YAML (*.yaml *.yml);;"
+           "Vim Colorschemes (*.vim);;"
+           "Emacs Themes (*.el);;"
+           "All Files (*)"));
+    if (filePath.isEmpty()) return;
+    importThemeFile(filePath, true);
+}
+
+bool AppearanceSettingsPage::importThemeFile(const QString& filePath, bool showMessageOnError) {
+    const auto res = gridlock::core::managers::ThemeImporter::importFromFile(filePath);
+    if (!res.ok) {
+        if (m_importStatusLabel) {
+            m_importStatusLabel->setText(tr("Import failed: %1").arg(res.error));
+        }
+        if (showMessageOnError) {
+            QMessageBox::warning(this, tr("Color Scheme Import Failed"), res.error);
+        }
+        return false;
+    }
+
+    reloadThemeList(res.theme.id);
+    const bool isDark = !gridlock::core::managers::ThemeManager::isLightTheme(res.theme.id);
+    if (m_darkModeCheck) {
+        m_darkModeCheck->blockSignals(true);
+        m_darkModeCheck->setChecked(isDark);
+        m_darkModeCheck->blockSignals(false);
+    }
+    updateSwatchPreview(res.theme.id);
+    updateImportedThemeControls(res.theme.id);
+
+    if (m_importStatusLabel) {
+        QString summary = tr("Imported \"%1\" (%2, %3) globally. Click Apply or OK to activate.")
+                              .arg(res.theme.displayName, res.theme.sourceFormat,
+                                   res.theme.isDark ? tr("dark") : tr("light"));
+        if (!res.unmappedGroups.isEmpty()) {
+            const int total = res.unmappedGroups.size();
+            const QStringList preview = res.unmappedGroups.mid(0, 5);
+            summary += tr(" Skipped %1 unmapped group(s): %2%3.")
+                           .arg(total)
+                           .arg(preview.join(QStringLiteral(", ")),
+                                total > 5 ? QStringLiteral(", ...") : QString());
+        }
+        if (!res.warnings.isEmpty()) {
+            summary += QStringLiteral(" ") + res.warnings.first();
+        }
+        m_importStatusLabel->setText(summary);
+    }
+    return true;
+}
+
+bool AppearanceSettingsPage::removeSelectedImportedTheme() {
+    const QString id = selectedTheme().trimmed().toLower();
+    if (!gridlock::core::managers::ThemeImporter::isImportedThemeId(id)) {
+        return false;
+    }
+    const QString displayName = gridlock::core::managers::ThemeManager::themeDisplayName(id);
+    if (!gridlock::core::managers::ThemeImporter::removeGlobalTheme(id)) {
+        return false;
+    }
+    gridlock::core::ConfigManager::instance().clearCustomThemeSwatchOverrides(id);
+    m_stagedSwatchesByTheme.remove(id);
+
+    auto& tm = gridlock::core::managers::ThemeManager::instance();
+    const QString fallbackId = QStringLiteral("gridlock_slate");
+    if (tm.activeThemeId().compare(id, Qt::CaseInsensitive) == 0) {
+        tm.applyTheme(fallbackId, true);
+        m_initialThemeId = fallbackId;
+    } else if (m_initialThemeId.compare(id, Qt::CaseInsensitive) == 0) {
+        m_initialThemeId = fallbackId;
+    }
+
+    reloadThemeList(fallbackId);
+    updateSwatchPreview(fallbackId);
+    updateImportedThemeControls(fallbackId);
+    if (m_importStatusLabel) {
+        m_importStatusLabel->setText(
+            tr("Removed globally imported theme \"%1\".").arg(displayName));
+    }
+    return true;
 }
 
 QStringList AppearanceSettingsPage::committedSwatchesForTheme(const QString& themeId) const {
@@ -394,11 +546,13 @@ void AppearanceSettingsPage::loadFromSettings() {
                                      m_memoryMapColorSchemeCombo, m_reducedMotionCheck};
     for (QWidget* w : ctrls) if (w) w->blockSignals(true);
 
+    reloadThemeList(theme);
     int idx = m_themeCombo->findData(theme);
     if (idx < 0) idx = m_themeCombo->findText(theme, Qt::MatchContains);
     if (idx >= 0) m_themeCombo->setCurrentIndex(idx);
     m_darkModeCheck->setChecked(isDarkMode());
     updateSwatchPreview(selectedTheme());
+    updateImportedThemeControls(selectedTheme());
 
     if (m_memoryMapColorSchemeCombo) {
         const int schemeIdx = m_memoryMapColorSchemeCombo->findData(

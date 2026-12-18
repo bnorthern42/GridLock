@@ -9,6 +9,7 @@
 #include <QColor>
 #include <QComboBox>
 #include <QHash>
+#include <QLabel>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QString>
@@ -82,10 +83,25 @@ public:
     [[nodiscard]] const QVector<QToolButton*>& swatchButtons() const noexcept { return m_swatchButtons; }
     /// @brief Exposes the `Reset to Default` palette swatch button.
     [[nodiscard]] QPushButton* resetSwatchesButton() const noexcept { return m_resetSwatchesBtn; }
+    /// @brief Exposes the `Import Theme...` button (Base16 YAML, Vim, Emacs).
+    [[nodiscard]] QPushButton* importThemeButton() const noexcept { return m_importThemeBtn; }
+    /// @brief Exposes the `Remove` button for user-imported global themes.
+    [[nodiscard]] QPushButton* removeThemeButton() const noexcept { return m_removeThemeBtn; }
+    /// @brief Exposes the inline import status/feedback label.
+    [[nodiscard]] QLabel* importStatusLabel() const noexcept { return m_importStatusLabel; }
+
+    /// @brief Rebuilds the theme dropdown from built-in and globally imported themes.
+    void reloadThemeList(const QString& selectThemeId = QString());
+    /// @brief Imports a Base16 YAML, Vim, or Emacs color scheme file globally and selects it.
+    bool importThemeFile(const QString& filePath, bool showMessageOnError = true);
+    /// @brief Deletes the currently selected globally imported theme and falls back to `gridlock_slate`.
+    bool removeSelectedImportedTheme();
 
 private:
     QStringList committedSwatchesForTheme(const QString& themeId) const;
     void openSwatchColorDialog(int roleIndex);
+    void openImportThemeDialog();
+    void updateImportedThemeControls(const QString& themeId);
 
     QString m_initialThemeId;
     QString m_initialUiFontFamily;
@@ -94,6 +110,9 @@ private:
     int m_initialCodeFontSize = 10;
     QHash<QString, QStringList> m_stagedSwatchesByTheme;
     QComboBox* m_themeCombo = nullptr;
+    QPushButton* m_importThemeBtn = nullptr;
+    QPushButton* m_removeThemeBtn = nullptr;
+    QLabel* m_importStatusLabel = nullptr;
     QVector<QToolButton*> m_swatchButtons;
     QPushButton* m_resetSwatchesBtn = nullptr;
     QCheckBox* m_darkModeCheck = nullptr;

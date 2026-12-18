@@ -21,6 +21,7 @@
 #include <QToolTip>
 
 #include "../../../core/managers/ConfigManager.hpp"
+#include "../../../core/managers/ThemeImporter.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../../services/editor/TreeSitterService.hpp"
 
@@ -37,9 +38,11 @@ void AsmSyntaxHighlighter::reloadRules() {
   const auto pal = gridlock::core::ThemeManager::activePalette();
   const QString themeId = gridlock::core::ThemeManager::instance().activeThemeId();
   const QColor canvasCol(pal.canvasHex);
-  const auto syn = gridlock::services::editor::SyntaxPalette::forTheme(
+  auto syn = gridlock::services::editor::SyntaxPalette::forTheme(
       themeId, pal.isDark, canvasCol, QColor(pal.textHex), QColor(pal.accentHex),
       QColor(pal.mutedTextHex));
+  gridlock::core::managers::ThemeImporter::applyGlobalSyntaxOverrides(
+      themeId, syn, pal.isDark, canvasCol, QColor(pal.textHex));
 
   auto resolveAsmColor = [&](const QString& cfgHex, const QLatin1String defaultLegacyHex,
                              const QColor& themeFallback) -> QColor {

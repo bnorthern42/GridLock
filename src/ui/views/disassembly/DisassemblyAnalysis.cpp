@@ -10,6 +10,7 @@
 #include "DisassemblyView.hpp"
 #include "DisassemblyCfgBuilder.hpp"
 #include "../../dialogs/debugger/XrefInspectorDialog.hpp"
+#include "../../../core/managers/ThemeImporter.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../../services/editor/TreeSitterService.hpp"
 
@@ -446,9 +447,12 @@ void DisassemblyView::rebuildCfgScene() {
           QStringLiteral("\\b(call|callq|bl|blr|ret|retq|retaa|retab|leave)\\b"));
       static const QRegularExpression kMoveRe(QStringLiteral("\\b(push|pop|sub|add|lea|mov|endbr64)\\b"));
       const auto pal = gridlock::core::ThemeManager::activePalette();
-      const auto cfgSyn = gridlock::services::editor::SyntaxPalette::forTheme(
-          gridlock::core::ThemeManager::instance().activeThemeId(), isDark, QColor(pal.canvasHex),
+      const QString cfgThemeId = gridlock::core::ThemeManager::instance().activeThemeId();
+      auto cfgSyn = gridlock::services::editor::SyntaxPalette::forTheme(
+          cfgThemeId, isDark, QColor(pal.canvasHex),
           bodyFg, QColor(pal.accentHex), QColor(pal.mutedTextHex));
+      gridlock::core::managers::ThemeImporter::applyGlobalSyntaxOverrides(
+          cfgThemeId, cfgSyn, isDark, QColor(pal.canvasHex), bodyFg);
       if (isCurrentInst) txt->setBrush(isDark ? QColor("#ffffff") : bodyFg);
       else if (instLine.startsWith(QStringLiteral("(fcn)"))) txt->setBrush(cfgSyn.type);
       else if (instLine.startsWith(';')) txt->setBrush(cfgSyn.comment);

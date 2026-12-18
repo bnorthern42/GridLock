@@ -4,6 +4,7 @@
  */
 
 #include "ThemePalettes.hpp"
+#include "ThemeImporter.hpp"
 
 #include <algorithm>
 #include <array>
@@ -681,6 +682,9 @@ QStringList ThemeManager::availableThemeIds() const {
     for (const auto& d : kThemeCatalog) {
         if (d.inCatalog) ids.append(QString::fromLatin1(d.id.data(), d.id.size()));
     }
+    for (const auto& imported : ThemeImporter::loadGlobalThemes()) {
+        if (!ids.contains(imported.id)) ids.append(imported.id);
+    }
     return ids;
 }
 
@@ -688,6 +692,9 @@ bool ThemeManager::isLightTheme(const QString& themeId) {
     const QString id = themeId.trimmed().toLower();
     if (const ThemeDescriptor* d = findThemeDescriptor(id)) {
         return d->polarity == ThemePolarity::Light;
+    }
+    if (const auto imported = ThemeImporter::findGlobalTheme(id); imported.has_value()) {
+        return !imported->isDark;
     }
     if (id.contains(QStringLiteral("dark"))) return false;
     return id.contains(QStringLiteral("light")) || id.contains(QStringLiteral("latte")) ||
@@ -709,11 +716,18 @@ QString ThemeManager::themeDisplayName(const QString& themeId) {
     if (const ThemeDescriptor* d = findThemeDescriptor(id)) {
         return QString::fromLatin1(d->displayName.data(), d->displayName.size());
     }
+    if (const auto imported = ThemeImporter::findGlobalTheme(id); imported.has_value()) {
+        return imported->displayName;
+    }
     return QStringLiteral("GridLock Slate");
 }
 
 QStringList ThemeManager::defaultThemeSwatchColors(const QString& themeId) {
     const QString id = themeId.trimmed().toLower();
+    if (const auto imported = ThemeImporter::findGlobalTheme(id);
+        imported.has_value() && imported->swatches.size() >= 5) {
+        return imported->swatches.mid(0, 5);
+    }
     const ThemeDescriptor* d = findThemeDescriptor(id);
     if (!d) d = &kThemeCatalog[0];
     return {QString::fromLatin1(d->swatches[0].data(), d->swatches[0].size()),
@@ -795,6 +809,13 @@ ThemeManager::ThemePalette ThemeManager::paletteForTheme(const QString& themeId)
         p.mutedTextHex = QStringLiteral("#1f2328");
         p.selectionBgHex = QStringLiteral("#cce5ff");
         p.selectionTextHex = QStringLiteral("#000000");
+    } else if (const auto imported = ThemeImporter::findGlobalTheme(id); imported.has_value()) {
+        if (!imported->selectionBgHex.isEmpty()) {
+            p.selectionBgHex = imported->selectionBgHex;
+        }
+        if (!imported->errorHex.isEmpty()) {
+            p.errorHex = imported->errorHex;
+        }
     }
     auto ensureContrast = [](const QColor& fg, const QColor& bgA, const QColor& bgB,
                              double minRatio, bool towardLight) -> QString {

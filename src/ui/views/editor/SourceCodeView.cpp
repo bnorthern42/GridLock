@@ -14,6 +14,7 @@
 #include "../../../core/lsp/ClangdLspClient.hpp"
 #include "../../../core/lsp/FortlsLspClient.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
+#include "../../../core/managers/ThemeImporter.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../../core/plugins/PluginHostBridge.hpp"
 #include "../../dialogs/debugger/ConditionalBreakpointDialog.hpp"
@@ -888,9 +889,11 @@ void SourceCodeView::reloadStyle() {
         m_editorViewport->set_palette_colors(vpPal);
     }
     if (m_treeSitter) {
-        const auto syn = services::editor::SyntaxPalette::forTheme(
+        auto syn = services::editor::SyntaxPalette::forTheme(
             activeId, isDark, canvasCol, textCol, QColor(activePal.accentHex),
             QColor(activePal.mutedTextHex));
+        core::managers::ThemeImporter::applyGlobalSyntaxOverrides(
+            activeId, syn, isDark, canvasCol, textCol);
         m_treeSitter->set_syntax_palette(syn);
     }
     updateTabStopDistance();

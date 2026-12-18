@@ -6,6 +6,7 @@
  */
 
 #include "core/managers/ConfigManager.hpp"
+#include "core/managers/ThemeImporter.hpp"
 #include "core/managers/ThemeManager.hpp"
 #include "ui/dialogs/preferences/AppearanceSettingsPage.hpp"
 #include "ui/dialogs/preferences/PreferencesDialog.hpp"
@@ -38,6 +39,7 @@
 namespace {
 
 using gridlock::core::ConfigManager;
+using gridlock::core::managers::ThemeImporter;
 using gridlock::core::managers::ThemeManager;
 using gridlock::ui::AppearanceSettingsPage;
 using gridlock::ui::PreferencesDialog;
@@ -58,6 +60,7 @@ class AppearanceAndTerminalThemeTests : public QObject {
   void testAllLightThemesHaveDistinctPalettesAndContrast();
   void testFindInFilesDockWidgetRethemesCleanlyInLightModes();
   void testDisassemblyHighlighterUsesActiveThemePaletteAndContrast();
+  void testGlobalColorSchemeImporterBase16VimEmacs();
 };
 
 void AppearanceAndTerminalThemeTests::testDeferredThemeSelectionApplyAndReject() {
@@ -717,6 +720,161 @@ void AppearanceAndTerminalThemeTests::testDisassemblyHighlighterUsesActiveThemeP
            "Light themes must apply distinct per-theme opcode colors on live theme switch");
   QVERIFY2(tokenColor(QStringLiteral("endbr64")) != darkOpcode,
            "Light mode opcode color must differ from dark mode");
+}
+
+void AppearanceAndTerminalThemeTests::testGlobalColorSchemeImporterBase16VimEmacs() {
+  QStandardPaths::setTestModeEnabled(true);
+  QTemporaryDir cfgTmp;
+  QTemporaryDir projA;
+  QTemporaryDir projB;
+  QVERIFY(cfgTmp.isValid() && projA.isValid() && projB.isValid());
+
+  const QByteArray prevEnv = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+  const QString prevWs = ConfigManager::instance().workspacePath();
+  auto guard = qScopeGuard([prevEnv, prevWs]() {
+    ConfigManager::instance().setWorkspace(prevWs);
+    if (prevEnv.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevEnv);
+    ThemeImporter::invalidateCache();
+    ThemeManager::instance().clearInMemoryStyleCache();
+    ThemeManager::instance().applyTheme(QStringLiteral("gridlock_slate"), false);
+  });
+  qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgTmp.path().toUtf8());
+  ConfigManager::instance().setWorkspace(projA.path());
+  ThemeImporter::invalidateCache();
+
+  auto writeTempFile = [](const QString& path, const QString& content) {
+    QFile f(path);
+    QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+    f.write(content.toUtf8());
+  };
+
+  // 1. Base16 YAML (dark + light)
+  const QString b16DarkPath = projA.path() + QStringLiteral("/oceanic_dark.yaml");
+  writeTempFile(b16DarkPath, QStringLiteral(
+      "scheme: \"Oceanic Dark\"\n"
+      "author: \"GridLock Test\"\n"
+      "base00: \"1b2b34\"\n"
+      "base01: \"343d46\"\n"
+      "base02: \"4f5b66\"\n"
+      "base03: \"65737e\"\n"
+      "base05: \"d8dee9\"\n"
+      "base08: \"ec5f67\"\n"
+      "base09: \"f99157\"\n"
+      "base0A: \"fac863\"\n"
+      "base0B: \"99c794\"\n"
+      "base0C: \"5fb3b3\"\n"
+      "base0D: \"6699cc\"\n"
+      "base0E: \"c594c5\"\n"));
+
+  const auto b16Dark = ThemeImporter::importFromFile(b16DarkPath);
+  QVERIFY2(b16Dark.ok, qPrintable(b16Dark.error));
+  QCOMPARE(b16Dark.theme.id, QStringLiteral("imported_oceanic_dark"));
+  QVERIFY(b16Dark.theme.isDark);
+  QVERIFY(b16Dark.savedPath.startsWith(cfgTmp.path() + QStringLiteral("/themes/")));
+  QVERIFY(!QFileInfo::exists(projA.path() + QStringLiteral("/themes")));
+  QVERIFY(!ThemeManager::isLightTheme(b16Dark.theme.id));
+  QCOMPARE(ThemeManager::themeDisplayName(b16Dark.theme.id), QStringLiteral("Oceanic Dark"));
+
+  const QString b16LightPath = projA.path() + QStringLiteral("/paper_mint.yml");
+  writeTempFile(b16LightPath, QStringLiteral(
+      "scheme: \"Paper Mint\"\n"
+      "base00: \"#f7f9f8\"\n"
+      "base01: \"#e9efec\"\n"
+      "base02: \"#cfd9d4\"\n"
+      "base05: \"#24302b\"\n"
+      "base0D: \"#0f766e\"\n"));
+
+  const auto b16Light = ThemeImporter::importFromFile(b16LightPath);
+  QVERIFY2(b16Light.ok, qPrintable(b16Light.error));
+  QVERIFY(!b16Light.theme.isDark);
+  QVERIFY(ThemeManager::isLightTheme(b16Light.theme.id));
+
+  // 2. Vim colorscheme (.vim) with low-contrast Normal text & unmapped group reporting
+  const QString vimPath = projA.path() + QStringLiteral("/nordic_test.vim");
+  writeTempFile(vimPath, QStringLiteral(
+      "\" Test Vim colorscheme\n"
+      "let g:colors_name = 'Nordic Test'\n"
+      "hi Normal guibg=#1e222a guifg=#303642\n"
+      "hi StatusLine guibg=#282e38 guifg=#88c0d0\n"
+      "hi Comment guifg=#616e88 guibg=NONE\n"
+      "hi Keyword guifg=#81a1c1\n"
+      "hi Function guifg=#88c0d0\n"
+      "hi String guifg=#a3be8c\n"
+      "hi Visual guibg=#3b4252\n"
+      "hi ErrorMsg guifg=#bf616a\n"
+      "hi CustomUnmappedGroup guifg=#ebcb8b\n"));
+
+  const auto vimRes = ThemeImporter::importFromFile(vimPath);
+  QVERIFY2(vimRes.ok, qPrintable(vimRes.error));
+  QCOMPARE(vimRes.theme.id, QStringLiteral("imported_nordic_test"));
+  QVERIFY(vimRes.theme.isDark);
+  QVERIFY(vimRes.unmappedGroups.contains(QStringLiteral("CustomUnmappedGroup")));
+  const auto vimPal = ThemeManager::paletteForTheme(vimRes.theme.id);
+  QVERIFY2(ThemeManager::ThemePalette::wcagContrastRatio(QColor(vimPal.textHex),
+                                                         QColor(vimPal.canvasHex)) >= 4.5,
+           "Imported Vim text color must be contrast-normalized to >= 4.5");
+
+  // 3. Emacs *-theme.el with (let ...) variable substitution
+  const QString elPath = projA.path() + QStringLiteral("/midnight-spark-theme.el");
+  writeTempFile(elPath, QStringLiteral(
+      "(deftheme midnight-spark \"Test Emacs theme\")\n"
+      "(let ((bg \"#151722\")\n"
+      "      (fg \"#e4e8f5\")\n"
+      "      (bar \"#1f2335\")\n"
+      "      (acc \"#7aa2f7\")\n"
+      "      (kw \"#bb9af7\")\n"
+      "      (str \"#9ece6a\")\n"
+      "      (sel \"#33467c\"))\n"
+      "  (custom-theme-set-faces\n"
+      "   'midnight-spark\n"
+      "   `(default ((t (:foreground ,fg :background ,bg))))\n"
+      "   `(mode-line ((t (:background ,bar :foreground ,acc))))\n"
+      "   `(region ((t (:background ,sel))))\n"
+      "   `(font-lock-keyword-face ((t (:foreground ,kw))))\n"
+      "   `(font-lock-string-face ((t (:foreground ,str))))\n"
+      "   `(font-lock-function-name-face ((t (:foreground ,acc))))\n"
+      "   `(org-level-1 ((t (:foreground ,acc))))))\n"));
+
+  const auto elRes = ThemeImporter::importFromFile(elPath);
+  QVERIFY2(elRes.ok, qPrintable(elRes.error));
+  QCOMPARE(elRes.theme.id, QStringLiteral("imported_midnight_spark"));
+  QCOMPARE(elRes.theme.swatches.value(0), QStringLiteral("#151722"));
+  QCOMPARE(elRes.theme.swatches.value(3), QStringLiteral("#7aa2f7"));
+  QCOMPARE(elRes.theme.syntax.keyword, QStringLiteral("#bb9af7"));
+  QCOMPARE(elRes.theme.syntax.stringLit, QStringLiteral("#9ece6a"));
+  QVERIFY(elRes.unmappedGroups.contains(QStringLiteral("org-level-1")));
+
+  // 4. Global persistence across cache reset and different project workspace
+  ThemeImporter::invalidateCache();
+  ConfigManager::instance().setWorkspace(projB.path());
+  const QStringList globalIds = ThemeManager::instance().availableThemeIds();
+  QVERIFY(globalIds.contains(b16Dark.theme.id));
+  QVERIFY(globalIds.contains(b16Light.theme.id));
+  QVERIFY(globalIds.contains(vimRes.theme.id));
+  QVERIFY(globalIds.contains(elRes.theme.id));
+
+  // Apply imported theme live without restart
+  ThemeManager::instance().applyTheme(elRes.theme.id, false);
+  QCOMPARE(ThemeManager::instance().activeThemeId(), elRes.theme.id);
+  QCOMPARE(ThemeManager::activePalette().canvasHex, QStringLiteral("#151722"));
+
+  // 5. Preferences -> Appearance UI import & remove flow
+  AppearanceSettingsPage page;
+  QVERIFY(page.importThemeButton() != nullptr);
+  QVERIFY(page.removeThemeButton() != nullptr);
+  QVERIFY(page.removeThemeButton()->isEnabled());  // currently active theme is imported
+  QVERIFY(page.removeSelectedImportedTheme());
+  QVERIFY(!ThemeManager::instance().availableThemeIds().contains(elRes.theme.id));
+  QCOMPARE(page.selectedTheme(), QStringLiteral("gridlock_slate"));
+  QVERIFY(!page.removeThemeButton()->isEnabled());  // built-in theme cannot be removed
+
+  // 6. Malformed input handling
+  const QString badPath = projA.path() + QStringLiteral("/broken.yaml");
+  writeTempFile(badPath, QStringLiteral("not_a_base16_file: true\nfoo: bar\n"));
+  QVERIFY(!page.importThemeFile(badPath, /*showMessageOnError=*/false));
+  QVERIFY(!ThemeImporter::parseVimColorScheme(QStringLiteral("\" comment only\n"), QStringLiteral("x")).ok);
+  QVERIFY(!ThemeImporter::parseEmacsTheme(QStringLiteral("(message \"no faces\")"), QStringLiteral("x")).ok);
 }
 
 }  // namespace

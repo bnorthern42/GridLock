@@ -17,6 +17,26 @@ GridLock is designed to adapt to your workstation: switch between 19 dark and li
 > [!TIP]
 > You can also switch themes without opening Preferences by pressing `Double Shift` -> typing `theme:` -> selecting any theme name. Compiled QSS stylesheets are cached in `~/.config/gridlock/acss/` so theme switching stays instant across launches.
 
+### Custom Color Scheme Importer (Experimental)
+
+> [!NOTE]
+> **Experimental Feature:** GridLock's color scheme importer uses static text parsing only. It never executes Vimscript or Emacs Lisp, so dynamic color expressions, procedural macros, or conditional theme logic may not be captured. Missing workstation surfaces are auto-derived and checked against WCAG `>= 4.5` contrast rules, and any unmapped highlight groups or faces are reported in the import summary.
+
+**Supported Formats:**
+
+| Format | File Extensions | Extracted Tokens |
+| :--- | :--- | :--- |
+| **Base16 YAML** | `*.yaml`, `*.yml` | `scheme`, `author`, and `base00`..`base0F` mapped directly to canvas, header, border, accent, text, selection, error, and syntax tokens. |
+| **Vim Colorschemes** | `*.vim` | Static `hi` / `highlight` rules with `guifg` / `guibg` for `Normal`, `Comment`, `Keyword`, `Statement`, `Type`, `String`, `Constant`, `Number`, `Function`, `Identifier`, `PreProc`, `LineNr`, `CursorLine`, `Visual`, `StatusLine`, `Pmenu`, `Search`, and `ErrorMsg`. |
+| **Emacs Themes** | `*-theme.el` | Simple `(let ...)` / `(let* ...)` hex variable bindings substituted into `custom-theme-set-faces` for `default`, `font-lock-*-face`, `region`, `highlight`, `line-number`, and `mode-line`. |
+
+**Global Storage & Usage:**
+
+1. Open **Edit -> Preferences -> Appearance** and click **`Import Theme...`** next to **`Color Theme`**.
+2. Pick a `.yaml`, `.yml`, `.vim`, or `*-theme.el` file. GridLock automatically detects dark vs. light polarity from the canvas luminance, derives any missing UI surfaces with WCAG `>= 4.5` contrast normalization, and saves the theme globally in `<global_config_dir>/themes/` (typically `~/.config/gridlock/themes/<slug>.toml`, never inside a project folder).
+3. Select the imported theme (marked **`(Imported)`** in **`Color Theme`**) and click **`Apply`** or **`OK`** to activate it live across source editors, disassembly, and docks in every project.
+4. To remove an imported theme, select it in **`Color Theme`** and click **`Remove`**. Built-in themes cannot be removed.
+
 ---
 
 ## Customize the Main Toolbar
