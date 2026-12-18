@@ -214,7 +214,7 @@ All pages in `docs/` are mirrored automatically to the [GridLock GitHub Wiki](ht
 * [Using Plugins in GridLock](docs/Plugins.md)
 * [Developer Architecture and Testing](docs/Developer-Architecture-and-Testing.md)
 * [C++23 Concepts and Qt 6 Developer Reference](docs/Cpp23-and-Qt6-Developer-Reference.md)
-* [Engineering Roadmap](docs/Roadmap.md) · [Stability Audit](docs/Stability-Audit.md)
+* [v0.18 Roadmap](docs/Roadmap-v0.18.md) · [v0.17 Roadmap](docs/Roadmap.md) · [Stability Audit](docs/Stability-Audit.md)
 
 ---
 
