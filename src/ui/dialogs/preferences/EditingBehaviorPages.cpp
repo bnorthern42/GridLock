@@ -80,7 +80,7 @@ EditingSettingsPage::EditingSettingsPage(QWidget* parent)
 
     // TOML, YAML, Markdown, and CSV syntax highlighting toggle.
     m_dataDocHighlightingCheck = new QCheckBox(
-        tr("Enable Syntax Highlighting for Config & Docs (TOML, YAML, Markdown, CSV)"), this);
+        tr("Syntax Highlighting for Config & Docs (TOML, YAML, MD, CSV)"), this);
     m_dataDocHighlightingCheck->setObjectName(QStringLiteral("dataDocHighlightingCheck"));
     m_dataDocHighlightingCheck->setToolTip(
         tr("Apply theme-aware syntax highlighting to TOML, YAML, Markdown, and CSV/TSV files."));
@@ -88,7 +88,7 @@ EditingSettingsPage::EditingSettingsPage(QWidget* parent)
 
     // CLion-style inline variable ghost values toggle when paused.
     m_inlineVarValuesCheck = new QCheckBox(
-        tr("Show Inline Variable Values in Editor when Paused (CLion-style ghost text)"), this);
+        tr("Show Inline Variable Values when Paused (ghost text)"), this);
     m_inlineVarValuesCheck->setObjectName(QStringLiteral("inlineVarValuesCheck"));
     m_inlineVarValuesCheck->setToolTip(
         tr("Render live local variable values as muted italic ghost text after lines while paused."));
@@ -96,7 +96,7 @@ EditingSettingsPage::EditingSettingsPage(QWidget* parent)
 
     // Non-destructive LSP virtual type & parameter inlay pills (`editor.inlay_hints`).
     m_inlayHintsCheck = new QCheckBox(
-        tr("Show LSP Inlay Hints (deduced C++ auto types & call-site parameter names)"), this);
+        tr("Show LSP Inlay Hints (deduced auto types & parameter names)"), this);
     m_inlayHintsCheck->setObjectName(QStringLiteral("inlayHintsCheck"));
     m_inlayHintsCheck->setToolTip(
         tr("Display non-destructive virtual type and parameter pills from clangd / fortls."));
@@ -110,13 +110,15 @@ EditingSettingsPage::EditingSettingsPage(QWidget* parent)
     form->addRow(QString(), m_hideInlayInZenCheck);
 
     m_inlayBlockEndCheck = new QCheckBox(
-        tr("Show clangd Block-End Inlay Hints (InlayHints.BlockEnd)"), this);
+        tr("Show clangd Block-End Inlay Hints"), this);
     m_inlayBlockEndCheck->setObjectName(QStringLiteral("inlayBlockEndCheck"));
+    m_inlayBlockEndCheck->setToolTip(tr("Enable clangd InlayHints.BlockEnd hints."));
     form->addRow(QString(), m_inlayBlockEndCheck);
 
     m_inlayDefaultArgsCheck = new QCheckBox(
-        tr("Show clangd Default Argument Inlay Hints (InlayHints.DefaultArguments)"), this);
+        tr("Show clangd Default Argument Inlay Hints"), this);
     m_inlayDefaultArgsCheck->setObjectName(QStringLiteral("inlayDefaultArgsCheck"));
+    m_inlayDefaultArgsCheck->setToolTip(tr("Enable clangd InlayHints.DefaultArguments hints."));
     form->addRow(QString(), m_inlayDefaultArgsCheck);
 
     m_inlayTypeNameLimitBox = new QSpinBox(this);
@@ -142,7 +144,7 @@ EditingSettingsPage::EditingSettingsPage(QWidget* parent)
 
     // Sticky Scope Headers pinned at the top of EditorViewport while scrolling.
     m_stickyScrollCheck = new QCheckBox(
-        tr("Pin Sticky Scope Headers at Top of Editor (editor.sticky_scroll)"), this);
+        tr("Pin Sticky Scope Headers at Top of Editor"), this);
     m_stickyScrollCheck->setObjectName(QStringLiteral("stickyScrollCheck"));
     m_stickyScrollCheck->setToolTip(
         tr("Pin enclosing namespace, class/struct, function, and loop headers while scrolling."));

@@ -54,12 +54,15 @@ void AppearanceAndTerminalThemeTests::testDeferredThemeSelectionApplyAndReject()
   QTemporaryDir cfgTmp;
   QVERIFY(cfgTmp.isValid());
   const QByteArray prevEnv = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
-  auto guard = qScopeGuard([prevEnv]() {
+  const QString prevWs = ConfigManager::instance().workspacePath();
+  auto guard = qScopeGuard([prevEnv, prevWs]() {
+    ConfigManager::instance().setWorkspace(prevWs);
     if (prevEnv.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
     else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevEnv);
     ThemeManager::instance().clearInMemoryStyleCache();
   });
   qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgTmp.path().toUtf8());
+  ConfigManager::instance().setWorkspace(cfgTmp.path());
 
   auto& tm = ThemeManager::instance();
   tm.clearInMemoryStyleCache();
@@ -114,12 +117,15 @@ void AppearanceAndTerminalThemeTests::testPaletteSwatchOverridesAndResetToDefaul
   QTemporaryDir cfgTmp;
   QVERIFY(cfgTmp.isValid());
   const QByteArray prevEnv = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
-  auto guard = qScopeGuard([prevEnv]() {
+  const QString prevWs = ConfigManager::instance().workspacePath();
+  auto guard = qScopeGuard([prevEnv, prevWs]() {
+    ConfigManager::instance().setWorkspace(prevWs);
     if (prevEnv.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
     else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevEnv);
     ThemeManager::instance().clearInMemoryStyleCache();
   });
   qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgTmp.path().toUtf8());
+  ConfigManager::instance().setWorkspace(cfgTmp.path());
 
   auto& tm = ThemeManager::instance();
   tm.clearInMemoryStyleCache();
@@ -173,12 +179,15 @@ void AppearanceAndTerminalThemeTests::testComboAndSpinBoxArrowsHaveNoHardcodedGr
   QTemporaryDir cfgTmp;
   QVERIFY(cfgTmp.isValid());
   const QByteArray prevEnv = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
-  auto guard = qScopeGuard([prevEnv]() {
+  const QString prevWs = ConfigManager::instance().workspacePath();
+  auto guard = qScopeGuard([prevEnv, prevWs]() {
+    ConfigManager::instance().setWorkspace(prevWs);
     if (prevEnv.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
     else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevEnv);
     ThemeManager::instance().clearInMemoryStyleCache();
   });
   qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgTmp.path().toUtf8());
+  ConfigManager::instance().setWorkspace(cfgTmp.path());
 
   auto& tm = ThemeManager::instance();
   tm.clearInMemoryStyleCache();
@@ -251,12 +260,15 @@ void AppearanceAndTerminalThemeTests::testTerminalDockWidgetSyncsLiveWithThemeCh
   QTemporaryDir cfgTmp;
   QVERIFY(cfgTmp.isValid());
   const QByteArray prevEnv = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
-  auto guard = qScopeGuard([prevEnv]() {
+  const QString prevWs = ConfigManager::instance().workspacePath();
+  auto guard = qScopeGuard([prevEnv, prevWs]() {
+    ConfigManager::instance().setWorkspace(prevWs);
     if (prevEnv.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
     else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevEnv);
     ThemeManager::instance().clearInMemoryStyleCache();
   });
   qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgTmp.path().toUtf8());
+  ConfigManager::instance().setWorkspace(cfgTmp.path());
 
   auto& tm = ThemeManager::instance();
   tm.clearInMemoryStyleCache();
@@ -301,12 +313,15 @@ void AppearanceAndTerminalThemeTests::testLazyThemeSyncAndQssCacheHit() {
   QTemporaryDir cfgTmp;
   QVERIFY(cfgTmp.isValid());
   const QByteArray prevEnv = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
-  auto guard = qScopeGuard([prevEnv]() {
+  const QString prevWs = ConfigManager::instance().workspacePath();
+  auto guard = qScopeGuard([prevEnv, prevWs]() {
+    ConfigManager::instance().setWorkspace(prevWs);
     if (prevEnv.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
     else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevEnv);
     ThemeManager::instance().clearInMemoryStyleCache();
   });
   qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgTmp.path().toUtf8());
+  ConfigManager::instance().setWorkspace(cfgTmp.path());
 
   auto& tm = ThemeManager::instance();
   tm.clearInMemoryStyleCache();
@@ -359,12 +374,15 @@ void AppearanceAndTerminalThemeTests::testComboBoxHasNoCenterAccentTriangle() {
   QTemporaryDir cfgTmp;
   QVERIFY(cfgTmp.isValid());
   const QByteArray prevEnv = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
-  auto guard = qScopeGuard([prevEnv]() {
+  const QString prevWs = ConfigManager::instance().workspacePath();
+  auto guard = qScopeGuard([prevEnv, prevWs]() {
+    ConfigManager::instance().setWorkspace(prevWs);
     if (prevEnv.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
     else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevEnv);
     ThemeManager::instance().clearInMemoryStyleCache();
   });
   qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgTmp.path().toUtf8());
+  ConfigManager::instance().setWorkspace(cfgTmp.path());
 
   gridlock::ui::WorkstationProxyStyle::ensureInstalled();
   auto& tm = ThemeManager::instance();

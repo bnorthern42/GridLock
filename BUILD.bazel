@@ -1,4 +1,5 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load(":qt_moc.bzl", "qt_moc_cpp", "qt_moc_group")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -34,6 +35,12 @@ QT6_TEST_LINKOPTS = QT6_LINKOPTS + [
     "-lQt6Test",
 ]
 
+QT_WIDGET_TEST_COPTS = HOST_COPTS + [
+    "-DQT_WIDGETS_LIB",
+    "-DQT_GUI_LIB",
+    "-DQT_CORE_LIB",
+]
+
 # ---------------------------------------------------------------------------
 # VersionConfig.hpp generation & Qt6 moc / rcc helpers
 # ---------------------------------------------------------------------------
@@ -44,43 +51,31 @@ genrule(
     cmd = "sed 's/@GRIDLOCK_VERSION@/" + GRIDLOCK_VERSION + "/g' $(location src/core/VersionConfig.hpp.in) > $@",
 )
 
-def qt_moc_group(name, headers):
-    outs = ["moc_" + name + "_" + h.replace("/", "_").replace(".hpp", ".cpp") for h in headers]
-    cmds = [
-        'MOC_BIN="$$(command -v moc || command -v moc-qt6 || ls /usr/lib64/qt6/libexec/moc /usr/lib/qt6/libexec/moc 2>/dev/null | head -n1)"',
-        'test -n "$$MOC_BIN"',
-    ]
-    for h, out in zip(headers, outs):
-        cmds.append('"$$MOC_BIN" -Isrc -Iinclude $(location ' + h + ') -o $(location ' + out + ')')
-    native.genrule(
-        name = name,
-        srcs = headers,
-        outs = outs,
-        cmd = " && ".join(cmds),
-    )
-
 genrule(
     name = "gridlock_resources_cpp",
     srcs = [
         "resources/gridlock.qrc",
         "resources/styles.qrc",
     ] + glob([
+        "resources/fonts/**",
         "resources/icons/**",
         "resources/styles/**",
         "resources/themes/**",
         "resources/*.png",
         "resources/*.svg",
+        "external/Qt-Advanced-Stylesheets/styles/**",
     ], allow_empty = True),
     outs = [
         "qrc_gridlock.cpp",
         "qrc_styles.cpp",
     ],
     cmd = " && ".join([
-        'RCC_BIN="$$(command -v rcc || command -v rcc-qt6 || ls /usr/lib64/qt6/libexec/rcc /usr/lib/qt6/libexec/rcc 2>/dev/null | head -n1)"',
+        'RCC_BIN=""; for p in $$(command -v rcc 2>/dev/null || true) $$(command -v rcc-qt6 2>/dev/null || true) /usr/lib64/qt6/libexec/rcc /usr/lib/qt6/libexec/rcc; do if [ -x "$$p" ]; then RCC_BIN="$$p"; break; fi; done',
         'test -n "$$RCC_BIN"',
-        '"$$RCC_BIN" --name gridlock $(location resources/gridlock.qrc) -o $(location qrc_gridlock.cpp)',
-        '"$$RCC_BIN" --name styles $(location resources/styles.qrc) -o $(location qrc_styles.cpp)',
+        '"$$RCC_BIN" --name gridlock "$$(readlink -f $(location resources/gridlock.qrc))" -o $(location qrc_gridlock.cpp)',
+        '"$$RCC_BIN" --name styles "$$(readlink -f $(location resources/styles.qrc))" -o $(location qrc_styles.cpp)',
     ]),
+    local = True,
 )
 
 # ---------------------------------------------------------------------------
@@ -96,9 +91,101 @@ cc_library(
         "include/gridlock/plugin_dbg_api.h",
         "include/gridlock/plugin_editor_extras_api.h",
         "include/gridlock/plugin_keymap_api.h",
+        "include/gridlock/plugin_mcp_api.h",
         "include/gridlock/plugin_ui_api.h",
     ],
     includes = ["include"],
+)
+
+# ---------------------------------------------------------------------------
+# Vendored third_party libraries: Kitpp & QtAwesome
+# ---------------------------------------------------------------------------
+cc_library(
+    name = "kitpp",
+    srcs = ["third_party/kitpp/src/kitpp.cpp"],
+    hdrs = glob(["third_party/kitpp/include/**"]),
+    copts = ["-w"],
+    includes = ["third_party/kitpp/include"],
+)
+
+genrule(
+    name = "qtawesome_moc_srcs",
+    srcs = [
+        "third_party/QtAwesome/QtAwesome.h",
+        "third_party/QtAwesome/QtAwesomeAnim.h",
+    ],
+    outs = [
+        "moc_QtAwesome.cpp",
+        "moc_QtAwesomeAnim.cpp",
+    ],
+    cmd = " && ".join([
+        'MOC_BIN=""; for p in $$(command -v moc 2>/dev/null || true) $$(command -v moc-qt6 2>/dev/null || true) /usr/lib64/qt6/libexec/moc /usr/lib/qt6/libexec/moc; do if [ -x "$$p" ]; then MOC_BIN="$$p"; break; fi; done',
+        'test -n "$$MOC_BIN"',
+        '"$$MOC_BIN" -Ithird_party/QtAwesome $(location third_party/QtAwesome/QtAwesome.h) -o $(location moc_QtAwesome.cpp)',
+        '"$$MOC_BIN" -Ithird_party/QtAwesome $(location third_party/QtAwesome/QtAwesomeAnim.h) -o $(location moc_QtAwesomeAnim.cpp)',
+    ]),
+)
+
+genrule(
+    name = "qtawesome_resources_cpp",
+    srcs = ["third_party/QtAwesome/QtAwesomeFree.qrc"] + glob(["third_party/QtAwesome/fonts/**"], allow_empty = True),
+    outs = ["qrc_QtAwesomeFree.cpp"],
+    cmd = " && ".join([
+        'RCC_BIN=""; for p in $$(command -v rcc 2>/dev/null || true) $$(command -v rcc-qt6 2>/dev/null || true) /usr/lib64/qt6/libexec/rcc /usr/lib/qt6/libexec/rcc; do if [ -x "$$p" ]; then RCC_BIN="$$p"; break; fi; done',
+        'test -n "$$RCC_BIN"',
+        '"$$RCC_BIN" --name QtAwesomeFree $(location third_party/QtAwesome/QtAwesomeFree.qrc) -o $(location qrc_QtAwesomeFree.cpp)',
+    ]),
+)
+
+cc_library(
+    name = "qtawesome",
+    srcs = [
+        "third_party/QtAwesome/QtAwesome.cpp",
+        "third_party/QtAwesome/QtAwesomeAnim.cpp",
+        ":qtawesome_moc_srcs",
+        ":qtawesome_resources_cpp",
+    ],
+    hdrs = glob(["third_party/QtAwesome/*.h"]),
+    copts = ["-w"],
+    includes = ["third_party/QtAwesome"],
+    linkopts = QT6_LINKOPTS,
+)
+
+genrule(
+    name = "qtadvancedcss_staged",
+    srcs = ["MODULE.bazel"],
+    outs = [
+        "acss_gen/QtAdvancedStylesheet.cpp",
+        "acss_gen/QtAdvancedStylesheet.h",
+        "acss_gen/acss_globals.h",
+        "acss_gen/moc_QtAdvancedStylesheet.cpp",
+    ],
+    cmd = " && ".join([
+        'MOC_BIN=""; for p in $$(command -v moc 2>/dev/null || true) $$(command -v moc-qt6 2>/dev/null || true) /usr/lib64/qt6/libexec/moc /usr/lib/qt6/libexec/moc; do if [ -x "$$p" ]; then MOC_BIN="$$p"; break; fi; done',
+        'test -n "$$MOC_BIN"',
+        'ROOT="$$(dirname "$$(readlink -f $(location MODULE.bazel))")"',
+        'cp "$$ROOT/external/Qt-Advanced-Stylesheets/src/QtAdvancedStylesheet.cpp" $(location acss_gen/QtAdvancedStylesheet.cpp)',
+        'cp "$$ROOT/external/Qt-Advanced-Stylesheets/src/QtAdvancedStylesheet.h" $(location acss_gen/QtAdvancedStylesheet.h)',
+        'cp "$$ROOT/external/Qt-Advanced-Stylesheets/src/acss_globals.h" $(location acss_gen/acss_globals.h)',
+        '"$$MOC_BIN" -I"$$(dirname $(location acss_gen/QtAdvancedStylesheet.h))" $(location acss_gen/QtAdvancedStylesheet.h) -o $(location acss_gen/moc_QtAdvancedStylesheet.cpp)',
+    ]),
+    local = True,
+)
+
+cc_library(
+    name = "qtadvancedcss",
+    srcs = [
+        "acss_gen/QtAdvancedStylesheet.cpp",
+        "acss_gen/moc_QtAdvancedStylesheet.cpp",
+    ],
+    hdrs = [
+        "acss_gen/QtAdvancedStylesheet.h",
+        "acss_gen/acss_globals.h",
+    ],
+    copts = ["-w"],
+    defines = ["ACSS_STATIC"],
+    includes = ["acss_gen"],
+    linkopts = QT6_LINKOPTS,
 )
 
 # ---------------------------------------------------------------------------
@@ -110,9 +197,13 @@ cc_library(
         "src/core/editor/AnchorStore.cpp",
         "src/core/editor/AstOutline.cpp",
         "src/core/editor/BufferEngine.cpp",
+        "src/core/editor/CursorJumpHistory.cpp",
         "src/core/editor/EditHistory.cpp",
+        "src/core/editor/FoldRangeEngine.cpp",
+        "src/core/editor/FoldTree.cpp",
         "src/core/editor/PieceTable.cpp",
         "src/core/editor/SelectionSet.cpp",
+        "src/core/editor/SnippetEngine.cpp",
         "src/core/editor/StickyScopeResolver.cpp",
         "src/core/editor/VimMotionEngine.cpp",
         "src/core/editor/VimTextObjectResolver.cpp",
@@ -134,10 +225,13 @@ cc_test(
 # 1. Core library
 # ---------------------------------------------------------------------------
 CORE_MOC_HEADERS = [
+    "src/core/editor/SnippetRegistry.hpp",
+    "src/core/editor/SnippetPackImporter.hpp",
     "src/core/managers/ShortcutManager.hpp",
     "src/core/managers/DocsetManager.hpp",
     "src/core/managers/SessionManager.hpp",
     "src/core/lsp/ClangdLspClient.hpp",
+    "src/core/lsp/FortlsLspClient.hpp",
     "src/core/utils/WorkspaceGitBranchProbe.hpp",
 ]
 
@@ -150,10 +244,16 @@ cc_library(
     name = "gridlock_core",
     srcs = [
         "src/core/Version.cpp",
+        "src/core/editor/SnippetRegistry.cpp",
+        "src/core/editor/SnippetPackImporter.cpp",
+        "src/core/editor/SnippetPackTreeFetcher.cpp",
+        "src/core/input/KeyChordTrie.cpp",
+        "src/core/git/GitGutterWorker.cpp",
         "src/core/managers/ConfigManager.cpp",
         "src/core/managers/ConfigManagerPreferences.cpp",
         "src/core/managers/ConfigManagerToml.cpp",
         "src/core/managers/ConfigManagerTomlTools.cpp",
+        "src/core/managers/ConfigManagerLayoutProfiles.cpp",
         "src/core/managers/ConfigManagerWorkspace.cpp",
         "src/core/managers/LaunchConfigManager.cpp",
         "src/core/managers/SessionManager.cpp",
@@ -173,32 +273,61 @@ cc_library(
         "src/core/utils/SourcePathMapper.cpp",
         "src/core/utils/WorkspaceGitBranchProbe.cpp",
         "src/core/utils/WorkspaceReplaceEngine.cpp",
+        "src/core/lsp/ClangdConfigGenerator.cpp",
         "src/core/lsp/ClangdLspClient.cpp",
+        "src/core/lsp/ClangdLspRequests.cpp",
+        "src/core/lsp/ClangdLspCodeActions.cpp",
+        "src/core/lsp/ClangdLspSemanticTokens.cpp",
+        "src/core/lsp/FortlsLspClient.cpp",
+        "src/core/lsp/FortlsLspCodeActions.cpp",
         "src/core/lsp/ClangdLspNavigation.cpp",
+        "src/core/lsp/LspInlayHintTypes.cpp",
+        "src/core/lsp/LspHierarchyTypes.cpp",
+        "src/core/lsp/LspSemanticTokenTypes.cpp",
+        "src/core/lsp/LspSignatureHelpTypes.cpp",
+        "src/core/lsp/WorkspaceEditApplier.cpp",
+        "src/core/lsp/WorkspaceEditParser.cpp",
         "src/core/project/BuildProfileManager.cpp",
         "src/core/project/ProjectScaffolder.cpp",
         "src/core/project/ProjectScaffolderTemplates.cpp",
+        "src/core/hpc/system/CaliperEnv.cpp",
+        "src/core/hpc/analysis/CaliperQueryParser.cpp",
         ":core_moc_srcs",
     ],
-    hdrs = [":version_config_hdr"] + glob([
+    hdrs = [
+        ":version_config_hdr",
+        "src/RankState.hpp",
+    ] + glob([
         "src/core/*.hpp",
         "src/core/binary/*.hpp",
+        "src/core/git/*.hpp",
+        "src/core/hpc/analysis/*.hpp",
         "src/core/hpc/dwarf/*.hpp",
+        "src/core/hpc/pmpi/*.h",
+        "src/core/hpc/system/*.hpp",
+        "src/core/input/*.hpp",
         "src/core/lsp/*.hpp",
         "src/core/managers/*.hpp",
+        "src/core/mpi/*.hpp",
+        "src/core/plugins/*.hpp",
+        "src/core/plugins/*/*.hpp",
         "src/core/project/*.hpp",
         "src/core/utils/*.hpp",
     ]),
     copts = HOST_COPTS,
-    includes = [".", "src", "include"],
+    includes = ["src", "include"],
     linkopts = QT6_LINKOPTS,
-    deps = [":gridlock_editor_core"],
+    deps = [":gridlock_editor_core", ":kitpp"],
 )
 
 # ---------------------------------------------------------------------------
 # 2. HPC library
 # ---------------------------------------------------------------------------
 HPC_MOC_HEADERS = [
+    "src/cli/BatchRunner.hpp",
+    "src/core/mcp/McpPluginBridge.hpp",
+    "src/core/mcp/McpToolRegistry.hpp",
+    "src/core/mcp/McpServerHost.hpp",
     "src/core/hpc/IBackendCoordinator.hpp",
     "src/core/hpc/HpcBackend.hpp",
     "src/core/hpc/gdb/GdbRankCoordinator.hpp",
@@ -207,6 +336,7 @@ HPC_MOC_HEADERS = [
     "src/core/hpc/analysis/DeadlockAnalyzer.hpp",
     "src/core/hpc/analysis/MpiCollectiveAnalyzer.hpp",
     "src/core/hpc/analysis/MpiQueueAnalyzer.hpp",
+    "src/core/mpi/MpiCommunicatorRegistry.hpp",
     "src/core/hpc/analysis/MockHpcBackend.hpp",
     "src/core/hpc/system/LocalSlurmBackend.hpp",
     "src/core/managers/BreakpointManager.hpp",
@@ -240,7 +370,10 @@ cc_library(
         "src/core/hpc/analysis/DeadlockAnalyzer.cpp",
         "src/core/hpc/analysis/MpiCollectiveAnalyzer.cpp",
         "src/core/hpc/analysis/MpiQueueAnalyzer.cpp",
+        "src/core/hpc/analysis/MpiCollectiveMatcher.cpp",
         "src/core/hpc/analysis/RegisterCatalog.cpp",
+        "src/core/hpc/analysis/FortranArrayDescriptorResolver.cpp",
+        "src/core/hpc/topology/HardwareTopologyProbe.cpp",
         "src/core/hpc/mpir/MpirMessageQueueAdapter.cpp",
         "src/core/hpc/analysis/MockHpcBackend.cpp",
         "src/core/hpc/analysis/ParallelStackTrie.cpp",
@@ -249,6 +382,17 @@ cc_library(
         "src/core/hpc/DebugStepModeController.cpp",
         "src/core/hpc/dwarf/DwarfStructLayoutAnalyzer.cpp",
         "src/core/hpc/openmp/OmpdInspector.cpp",
+        "src/core/hpc/openmp/OmpdHierarchyTraversal.cpp",
+        "src/core/hpc/openmp/LibgompFallbackInspector.cpp",
+        "src/core/hpc/openmp/OmpConcurrencyAnalyzer.cpp",
+        "src/core/hpc/openmp/ThreadAffinityProbe.cpp",
+        "src/core/mpi/MpiCommunicatorRegistry.cpp",
+        "src/core/mpi/MpiDatatypeRegistry.cpp",
+        "src/core/mpi/MpiCollectiveValidator.cpp",
+        "src/core/mpi/MpiRmaTracker.cpp",
+        "src/core/mpi/MpiDeterministicReplay.cpp",
+        "src/core/analyzers/HybridMpiOmpAnalyzer.cpp",
+        "src/core/analyzers/FloatingPointDiagnostics.cpp",
         "src/core/hpc/system/ProcessScanner.cpp",
         "src/core/hpc/system/RemoteTargetConfig.cpp",
         "src/core/hpc/system/SlurmScriptBuilder.cpp",
@@ -261,17 +405,33 @@ cc_library(
         "src/core/execution_control/EventPointSerializer.cpp",
         "src/core/execution_control/TriggerEvaluator.cpp",
         "src/core/execution_control/ActionPipeline.cpp",
+        "src/core/execution_control/ActionPipelineLua.cpp",
         "src/core/execution_control/CheckpointManager.cpp",
         "src/core/execution_control/TimepointTracker.cpp",
+        "src/core/models/AssemblyVariableProvider.cpp",
         "src/core/models/VariableTreeModel.cpp",
+        "src/core/models/VariableTreeFormatting.cpp",
+        "src/core/models/VariableTreeModelOmp.cpp",
+        "src/cli/BatchReportExporter.cpp",
+        "src/cli/BatchRunner.cpp",
+        "src/cli/BatchRunnerExecution.cpp",
+        "src/core/mcp/McpPluginBridge.cpp",
+        "src/core/mcp/McpToolRegistry.cpp",
+        "src/core/mcp/McpBuiltinToolSchemas.cpp",
+        "src/core/mcp/McpServerHost.cpp",
         ":hpc_moc_srcs",
     ],
     hdrs = glob([
+        "src/cli/*.hpp",
+        "src/core/analyzers/*.hpp",
         "src/core/commands/*.hpp",
         "src/core/execution_control/*.hpp",
         "src/core/hpc/*.hpp",
         "src/core/hpc/*/*.hpp",
+        "src/core/hpc/mpir/*.h",
+        "src/core/mcp/*.hpp",
         "src/core/models/*.hpp",
+        "src/core/mpi/*.hpp",
     ]),
     copts = HOST_COPTS,
     includes = ["src", "include"],
@@ -312,6 +472,7 @@ cc_library(
         "src/core/plugins/PluginVerifier.cpp",
         "src/core/plugins/loader/PluginManifestParser.cpp",
         "src/core/plugins/loader/PluginManager.cpp",
+        "src/core/plugins/loader/PluginDiscovery.cpp",
         "src/core/plugins/core_api/CoreApiSubSystem.cpp",
         "src/core/plugins/buffers/BufferExtensionStoreOps.cpp",
         "src/core/plugins/buffers/BufferExtensionStore.cpp",
@@ -354,6 +515,8 @@ cc_library(
     srcs = [
         "src/ui/editor/TextLayoutCache.cpp",
         "src/ui/editor/EditorViewport.cpp",
+        "src/ui/editor/EditorViewportInlayHints.cpp",
+        "src/ui/editor/EditorViewportSemanticTokens.cpp",
         "src/ui/editor/EditorController.cpp",
         "src/ui/editor/EditorGutter.cpp",
         "src/ui/editor/VimRegisterBank.cpp",
@@ -366,7 +529,7 @@ cc_library(
     copts = HOST_COPTS,
     includes = ["src", "include"],
     linkopts = QT6_LINKOPTS,
-    deps = [":gridlock_editor_core"],
+    deps = [":gridlock_core", ":gridlock_editor_core", ":qtawesome", ":kitpp"],
 )
 
 # ---------------------------------------------------------------------------
@@ -383,6 +546,8 @@ cc_library(
         "src/services/editor/TreeSitterService.cpp",
         "src/services/editor/InlineRankLensService.cpp",
         "src/services/editor/MappedFileLoader.cpp",
+        "src/services/editor/CodeFormatterService.cpp",
+        "src/services/editor/HeaderSourceSwitcher.cpp",
         ":editor_services_moc_srcs",
     ],
     hdrs = glob(["src/services/editor/*.hpp"]),
@@ -397,7 +562,17 @@ cc_library(
 UI_MOC_HEADERS = [
     "src/ui/mainwindow/MainWindow.hpp",
     "src/ui/views/mpi/ServerRackView.hpp",
+    "src/ui/views/mpi/MpiCartesianGridWidget.hpp",
     "src/ui/views/editor/SourceCodeView.hpp",
+    "src/ui/views/editor/LspCodeActionPopup.hpp",
+    "src/ui/views/editor/LspDiagnosticHoverCard.hpp",
+    "src/ui/views/editor/LspSignaturePopup.hpp",
+    "src/ui/views/editor/GitGutterPopovers.hpp",
+    "src/ui/views/editor/SnippetHoverCard.hpp",
+    "src/ui/views/editor/SnippetSyntaxHighlighter.hpp",
+    "src/ui/widgets/WhatKeyPopup.hpp",
+    "src/ui/widgets/PerfHudOverlay.hpp",
+    "src/ui/input/KeyChordDispatcher.hpp",
     "src/ui/views/editor/CsvTablePreviewWidget.hpp",
     "src/ui/views/editor/EditorBreadcrumbBar.hpp",
     "src/ui/dialogs/plotter/ArrayPlotCanvas.hpp",
@@ -405,9 +580,6 @@ UI_MOC_HEADERS = [
     "src/ui/dialogs/plotter/TensorSliceTableModel.hpp",
     "src/ui/dialogs/plotter/TimingPlotCanvasWidget.hpp",
     "src/ui/dialogs/plotter/TimingPlotterDialog.hpp",
-    "src/ui/widgets/caliper/CaliperFlamegraphWidget.hpp",
-    "src/ui/widgets/caliper/CaliperTimelineWidget.hpp",
-    "src/ui/widgets/caliper/CaliperProfilerView.hpp",
     "src/ui/dialogs/graph/PointerGraphDialog.hpp",
     "src/ui/dialogs/graph/PointerGraphNodeItem.hpp",
     "src/ui/dialogs/calculator/ProgrammerCalculatorDialog.hpp",
@@ -440,6 +612,7 @@ UI_MOC_HEADERS = [
     "src/ui/widgets/mpi/DifferentialGrid.hpp",
     "src/ui/widgets/mpi/MpiNetworkLogWidget.hpp",
     "src/ui/docks/BuildDiagnosticsDockWidget.hpp",
+    "src/ui/views/CodeDiagnosticsPanel.hpp",
     "src/ui/docks/BreakpointsDockWidget.hpp",
     "src/ui/docks/ExecutionControlDock.hpp",
     "src/ui/docks/FindInFilesDockWidget.hpp",
@@ -447,12 +620,20 @@ UI_MOC_HEADERS = [
     "src/ui/docks/TerminalSessionContainer.hpp",
     "src/ui/docks/CallStackDockWidget.hpp",
     "src/ui/docks/PluginReportDockWidget.hpp",
+    "src/ui/docks/HierarchyExplorerWidget.hpp",
     "src/ui/docks/SymbolsDockWidget.hpp",
     "src/ui/docks/VariablesDockWidget.hpp",
     "src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp",
     "src/ui/widgets/mpi/CollectiveAlignmentWidget.hpp",
     "src/ui/widgets/mpi/MpiMessageQueueWidget.hpp",
+    "src/ui/widgets/mpi/MpiRmaAuditWidget.hpp",
     "src/ui/widgets/OpenMpInspectorWidget.hpp",
+    "src/ui/widgets/CaliperReportWidget.hpp",
+    "src/ui/widgets/caliper/CaliperFlamegraphWidget.hpp",
+    "src/ui/widgets/caliper/CaliperTimelineWidget.hpp",
+    "src/ui/widgets/caliper/CaliperProfilerView.hpp",
+    "src/ui/widgets/openmp/OpenMpTaskWidget.hpp",
+    "src/ui/widgets/DocksAndPanelsGridWidget.hpp",
     "src/ui/widgets/console/GdbConsoleWidget.hpp",
     "src/ui/views/memory/MemView.hpp",
     "src/ui/views/memory/MemoryProfilerWidget.hpp",
@@ -465,7 +646,9 @@ UI_MOC_HEADERS = [
     "src/ui/dialogs/preferences/HpcSettingsPages.hpp",
     "src/ui/dialogs/preferences/TerminalDocsetsPages.hpp",
     "src/ui/dialogs/preferences/ToolbarSettingsPage.hpp",
+    "src/ui/dialogs/preferences/DocksPanelsSettingsPage.hpp",
     "src/ui/dialogs/preferences/PluginSettingsPage.hpp",
+    "src/ui/dialogs/preferences/SnippetSettingsPage.hpp",
     "src/ui/widgets/explorer/SpackManager.hpp",
     "src/core/managers/ThemeManager.hpp",
     "src/core/plugins/ui_surfaces/PluginCanvasWidget.hpp",
@@ -482,18 +665,25 @@ cc_library(
     name = "gridlock_ui",
     srcs = [
         "src/ui/mainwindow/MainWindow.cpp",
+        "src/ui/mainwindow/MainWindowActions.cpp",
         "src/ui/mainwindow/MainWindowLifecycle.cpp",
+        "src/ui/mainwindow/MainWindowSessionRestore.cpp",
         "src/ui/mainwindow/MainWindowWorkspace.cpp",
+        "src/ui/mainwindow/MainWindowLazyViews.cpp",
         "src/ui/mainwindow/MainWindowToolbar.cpp",
         "src/ui/mainwindow/MainWindowToolbarLayout.cpp",
         "src/ui/mainwindow/MainWindowNavigation.cpp",
         "src/ui/mainwindow/MainWindowBinaryNav.cpp",
         "src/ui/mainwindow/MainWindowCohesion.cpp",
         "src/ui/mainwindow/MainWindowPerspectives.cpp",
+        "src/ui/mainwindow/MainWindowPerspectiveLayout.cpp",
         "src/ui/mainwindow/MainWindowDocCapture.cpp",
         "src/ui/mainwindow/MainWindowDocks.cpp",
         "src/ui/mainwindow/MainWindowDockHeaders.cpp",
+        "src/ui/mainwindow/MainWindowDocksPanelsMenu.cpp",
         "src/ui/mainwindow/MainWindowDebugger.cpp",
+        "src/ui/utils/DockPanelIcons.cpp",
+        "src/ui/widgets/DocksAndPanelsGridWidget.cpp",
         "src/ui/mainwindow/MainWindowExecution.cpp",
         "src/ui/mainwindow/MainWindowLaunch.cpp",
         "src/ui/mainwindow/MainWindowInspection.cpp",
@@ -501,12 +691,25 @@ cc_library(
         "src/ui/mainwindow/MainWindowPlugins.cpp",
         "src/ui/mainwindow/MainWindowPluginSurfaces.cpp",
         "src/ui/views/mpi/ServerRackView.cpp",
+        "src/ui/views/mpi/MpiCartesianGridWidget.cpp",
         "src/ui/views/editor/SourceCodeView.cpp",
+        "src/ui/views/editor/SourceCodeViewCodeActions.cpp",
+        "src/ui/views/editor/LspCodeActionPopup.cpp",
+        "src/ui/views/editor/LspDiagnosticHoverCard.cpp",
+        "src/ui/views/editor/LspSignaturePopup.cpp",
+        "src/ui/views/editor/GitGutterPopovers.cpp",
+        "src/ui/views/editor/SourceCodeViewGitMenu.cpp",
+        "src/ui/views/editor/SnippetHoverCard.cpp",
+        "src/ui/views/editor/SnippetSyntaxHighlighter.cpp",
+        "src/ui/widgets/WhatKeyPopup.cpp",
+        "src/ui/widgets/PerfHudOverlay.cpp",
+        "src/ui/input/KeyChordDispatcher.cpp",
         "src/ui/views/editor/EventPointVisuals.cpp",
         "src/ui/views/editor/SourceCodeViewGutter.cpp",
         "src/ui/views/editor/SourceCodeViewGutterPaint.cpp",
         "src/ui/views/editor/SourceCodeViewOverlays.cpp",
         "src/ui/views/editor/SourceCodeViewInteraction.cpp",
+        "src/ui/views/editor/SourceCodeViewHover.cpp",
         "src/ui/views/editor/SourceCodeEditingHelpers.cpp",
         "src/ui/views/editor/EditorBreadcrumbBar.cpp",
         "src/ui/views/editor/CsvTablePreviewWidget.cpp",
@@ -518,10 +721,6 @@ cc_library(
         "src/ui/dialogs/plotter/TimingPlotDataset.cpp",
         "src/ui/dialogs/plotter/TimingPlotCanvasWidget.cpp",
         "src/ui/dialogs/plotter/TimingPlotterDialog.cpp",
-        "src/ui/widgets/caliper/CaliperProfileModel.cpp",
-        "src/ui/widgets/caliper/CaliperFlamegraphWidget.cpp",
-        "src/ui/widgets/caliper/CaliperTimelineWidget.cpp",
-        "src/ui/widgets/caliper/CaliperProfilerView.cpp",
         "src/ui/dialogs/graph/PointerGraphDialog.cpp",
         "src/ui/dialogs/graph/PointerGraphEvaluator.cpp",
         "src/ui/dialogs/graph/PointerGraphLayout.cpp",
@@ -573,20 +772,32 @@ cc_library(
         "src/ui/widgets/mpi/DifferentialGrid.cpp",
         "src/ui/widgets/mpi/MpiNetworkLogWidget.cpp",
         "src/ui/widgets/mpi/MpiDiagnosticsWidget.cpp",
+        "src/ui/widgets/mpi/MpiRmaAuditWidget.cpp",
         "src/ui/widgets/mpi/CollectiveAlignmentWidget.cpp",
         "src/ui/widgets/mpi/MpiMessageQueueWidget.cpp",
         "src/ui/widgets/OpenMpInspectorWidget.cpp",
+        "src/ui/widgets/CaliperReportWidget.cpp",
+        "src/ui/widgets/caliper/CaliperProfileModel.cpp",
+        "src/ui/widgets/caliper/CaliperFlamegraphWidget.cpp",
+        "src/ui/widgets/caliper/CaliperTimelineWidget.cpp",
+        "src/ui/widgets/caliper/CaliperProfilerView.cpp",
+        "src/ui/widgets/openmp/OpenMpInspectorTabs.cpp",
+        "src/ui/widgets/openmp/OpenMpTaskWidget.cpp",
         "src/ui/docks/BuildDiagnosticsDockWidget.cpp",
+        "src/ui/views/CodeDiagnosticsPanel.cpp",
         "src/ui/docks/BreakpointsDockWidget.cpp",
         "src/ui/docks/ExecutionControlDock.cpp",
         "src/ui/docks/ExecutionControlDockPages.cpp",
         "src/ui/docks/ExecutionControlDockMenus.cpp",
+        "src/ui/docks/ExecutionControlDockCaliperPage.cpp",
         "src/ui/docks/FindInFilesDockWidget.cpp",
         "src/ui/docks/TerminalDockWidget.cpp",
+        "src/ui/docks/TerminalThemeBridge.cpp",
         "src/ui/docks/TerminalSessionContainer.cpp",
         "src/ui/docks/CallStackDockWidget.cpp",
-        "src/ui/docks/SymbolsDockWidget.cpp",
         "src/ui/docks/PluginReportDockWidget.cpp",
+        "src/ui/docks/HierarchyExplorerWidget.cpp",
+        "src/ui/docks/SymbolsDockWidget.cpp",
         "src/ui/docks/VariablesDockWidget.cpp",
         "src/ui/widgets/console/GdbConsoleWidget.cpp",
         "src/ui/views/memory/MemView.cpp",
@@ -606,7 +817,10 @@ cc_library(
         "src/ui/dialogs/preferences/SlurmBatchParser.cpp",
         "src/ui/dialogs/preferences/TerminalDocsetsPages.cpp",
         "src/ui/dialogs/preferences/ToolbarSettingsPage.cpp",
+        "src/ui/dialogs/preferences/DocksPanelsSettingsPage.cpp",
         "src/ui/dialogs/preferences/PluginSettingsPage.cpp",
+        "src/ui/dialogs/preferences/SnippetSettingsPage.cpp",
+        "src/ui/dialogs/preferences/SnippetSettingsImportTab.cpp",
         "src/core/managers/ThemeManager.cpp",
         "src/core/managers/ThemePalettes.cpp",
         "src/core/plugins/ui_surfaces/PluginCanvasWidget.cpp",
@@ -622,11 +836,13 @@ cc_library(
     ]),
     copts = HOST_COPTS,
     includes = ["src", "include"],
-    linkopts = QT6_LINKOPTS + ["-lqtadvancedcss"],
+    linkopts = QT6_LINKOPTS,
     deps = [
         ":gridlock_editor_services",
         ":gridlock_editor_ui",
         ":gridlock_plugins",
+        ":qtadvancedcss",
+        ":qtawesome",
     ],
 )
 
@@ -661,13 +877,19 @@ cc_binary(
 
 cc_binary(
     name = "libgridlock_pmpi.so",
-    srcs = ["src/core/hpc/pmpi/gridlock_pmpi.c"],
+    srcs = [
+        "src/core/hpc/pmpi/gridlock_pmpi.c",
+        "src/core/hpc/pmpi/gridlock_pmpi_types.c",
+        "src/core/hpc/pmpi/gridlock_pmpi_rma.c",
+        "src/core/hpc/pmpi/gridlock_pmpi_replay.c",
+    ] + glob(["src/core/hpc/pmpi/*.h"]),
     copts = [
         "-Wall",
         "-Wextra",
         "-Wpedantic",
         "-Werror",
     ],
+    includes = ["src"],
     linkopts = [
         "-lmpi",
         "-ldl",
@@ -688,6 +910,7 @@ cc_binary(
         "plugins/gridlock_lua/LuaBindingsDbgUi.cpp",
         "plugins/gridlock_lua/LuaBindingsDbgHelpers.cpp",
         "plugins/gridlock_lua/LuaBindingsCanvas.cpp",
+        "plugins/gridlock_lua/LuaBindingsMcp.cpp",
     ] + glob(["plugins/gridlock_lua/*.hpp"]),
     copts = [
         "-Wall",
@@ -728,7 +951,7 @@ cc_test(
         "tests/hpc/test_lsp.hpp",
         ":lsp_tests_moc",
     ],
-    copts = HOST_COPTS,
+    copts = QT_WIDGET_TEST_COPTS,
     linkopts = QT6_TEST_LINKOPTS,
     tags = ["exclusive"],
     deps = [":gridlock_ui"],
@@ -814,4 +1037,56 @@ cc_test(
     copts = HOST_COPTS,
     linkopts = QT6_TEST_LINKOPTS,
     deps = [":gridlock_hpc"],
+)
+
+qt_moc_cpp(
+    name = "layout_profiles_tests_moc",
+    src = "tests/core/test_layout_profiles.cpp",
+)
+
+cc_test(
+    name = "layout_profiles_tests",
+    srcs = ["tests/core/test_layout_profiles.cpp"],
+    copts = HOST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_core", ":layout_profiles_tests_moc"],
+)
+
+qt_moc_cpp(
+    name = "caliper_preset_tests_moc",
+    src = "tests/core/test_caliper_presets.cpp",
+)
+
+cc_test(
+    name = "caliper_preset_tests",
+    srcs = ["tests/core/test_caliper_presets.cpp"],
+    copts = QT_WIDGET_TEST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_ui", ":caliper_preset_tests_moc"],
+)
+
+qt_moc_cpp(
+    name = "caliper_report_tests_moc",
+    src = "tests/ui/test_caliper_report_widget.cpp",
+)
+
+cc_test(
+    name = "caliper_report_tests",
+    srcs = ["tests/ui/test_caliper_report_widget.cpp"],
+    copts = QT_WIDGET_TEST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_ui", ":caliper_report_tests_moc"],
+)
+
+qt_moc_cpp(
+    name = "html_doc_browser_tests_moc",
+    src = "tests/ui/test_html_doc_browser.cpp",
+)
+
+cc_test(
+    name = "html_doc_browser_tests",
+    srcs = ["tests/ui/test_html_doc_browser.cpp"],
+    copts = QT_WIDGET_TEST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_ui", ":html_doc_browser_tests_moc"],
 )

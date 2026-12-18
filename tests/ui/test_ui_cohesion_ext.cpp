@@ -372,8 +372,8 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
         QStringLiteral("FindInFilesDock"),      QStringLiteral("GdbConsoleWidget"),
         QStringLiteral("MemViewDock"),          QStringLiteral("ExpressionEvaluatorDock"),
         QStringLiteral("MpiDiagnosticsWidget"), QStringLiteral("OpenMpInspectorWidget"),
-        QStringLiteral("HpcConsoleDock"),       QStringLiteral("TerminalDock"),
-        QStringLiteral("ReferenceManualWidget")};
+        QStringLiteral("CaliperReportWidget"),  QStringLiteral("HpcConsoleDock"),
+        QStringLiteral("TerminalDock"),         QStringLiteral("ReferenceManualWidget")};
     for (const QString& obj : allBottomObjNames) {
         mw.setBottomTabVisibleByName(obj, QString(), false);
     }

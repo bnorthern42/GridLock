@@ -687,11 +687,13 @@ void TestMainWindowUI::testDialogCancelRollbackAndApplyStaging() {
     auto& cfg = gridlock::core::ConfigManager::instance();
     const QString origTheme = tm.activeThemeId(), origDocDir = dm.docsetDirectory();
     QSettings qset(QStringLiteral("gridlock"), QStringLiteral("debugger"));
+    const QString origWorkspace = cfg.workspacePath();
     const QVariant origQsetTheme = qset.value(QStringLiteral("appearance/theme"));
     const QVariant origDefaultScope = qset.value(QStringLiteral("debugger/default_bp_suspend_scope"));
     struct StateRestoreGuard {
-        QString theme, docDir; QVariant qTheme, qScope;
+        QString theme, docDir, workspace; QVariant qTheme, qScope;
         ~StateRestoreGuard() {
+            gridlock::core::ConfigManager::instance().setWorkspace(workspace);
             gridlock::core::managers::ThemeManager::instance().applyTheme(theme, true);
             gridlock::core::DocsetManager::instance().setDocsetDirectory(docDir);
             gridlock::core::ShortcutManager::instance().resetAllToDefaults(true);
@@ -701,13 +703,15 @@ void TestMainWindowUI::testDialogCancelRollbackAndApplyStaging() {
             else s.remove(QStringLiteral("debugger/default_bp_suspend_scope"));
             s.remove(QStringLiteral("RemoteTarget")); s.sync();
         }
-    } restoreGuard{origTheme, origDocDir, origQsetTheme, origDefaultScope};
+    } restoreGuard{origTheme, origDocDir, origWorkspace, origQsetTheme, origDefaultScope};
 
     // Seed ShortcutManager bindings once if absent, then release shared MainWindow so standalone PreferencesDialog theme switches stay fast.
     if (sm.shortcutForAction(QStringLiteral("actionArrayPlotter")).isEmpty()) {
         (void)gridlock::tests::acquireSharedMainWindow(1280, 800);
     }
     gridlock::tests::releaseSharedMainWindow();
+    QTemporaryDir wsTmpDir; QVERIFY(wsTmpDir.isValid());
+    cfg.setWorkspace(wsTmpDir.path());
     const QString altThemeA = (origTheme == QStringLiteral("gruvbox_dark")) ? QStringLiteral("nord_dark") : QStringLiteral("gruvbox_dark");
     const QString altThemeB = (origTheme == QStringLiteral("dracula_dark")) ? QStringLiteral("one_dark") : QStringLiteral("dracula_dark");
     const QKeySequence origPlotSeq = sm.shortcutForAction(QStringLiteral("actionArrayPlotter"));

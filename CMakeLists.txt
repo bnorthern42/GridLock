@@ -18,7 +18,8 @@ set(CMAKE_INCLUDE_CURRENT_DIR ON)
 # ---------------------------------------------------------------------------
 # Build options (mirroring meson_options.txt)
 # ---------------------------------------------------------------------------
-option(GRIDLOCK_BUILD_TESTS "Build and register GridLock CTest suites" ON)
+include(CTest)
+option(GRIDLOCK_BUILD_TESTS "Build and register GridLock CTest suites" ${BUILD_TESTING})
 set(GRIDLOCK_ENABLE_QTERMWIDGET "AUTO" CACHE STRING "Use external qtermwidget6 (AUTO/ON/OFF)")
 set(GRIDLOCK_ENABLE_SVG "AUTO" CACHE STRING "Enable optional Qt6::Svg export support (AUTO/ON/OFF)")
 set(GRIDLOCK_ENABLE_SQL "AUTO" CACHE STRING "Enable optional Qt6::Sql docset support (AUTO/ON/OFF)")
@@ -208,6 +209,7 @@ if(NOT GRIDLOCK_ENABLE_LUA STREQUAL "OFF")
 endif()
 
 # Qt-Advanced-Stylesheets (installed CMake config or bundled submodule build)
+find_package(Qt6 QUIET COMPONENTS Qml)
 set(GRIDLOCK_ACSS_LIB_DIR "${CMAKE_SOURCE_DIR}/external/Qt-Advanced-Stylesheets/build/lib")
 find_package(QtAdvancedStylesheets QUIET)
 if(TARGET QtAdvancedStylesheets::qtadvancedcss)
@@ -272,6 +274,7 @@ if(HAVE_LUA)
     plugins/gridlock_lua/LuaBindingsDbgUi.cpp
     plugins/gridlock_lua/LuaBindingsDbgHelpers.cpp
     plugins/gridlock_lua/LuaBindingsCanvas.cpp
+    plugins/gridlock_lua/LuaBindingsMcp.cpp
   )
   set_target_properties(gridlock_lua PROPERTIES
     PREFIX "lib"
@@ -333,6 +336,9 @@ endif()
 if(HAVE_PMPI_SIDECAR)
   add_library(gridlock_pmpi SHARED
     src/core/hpc/pmpi/gridlock_pmpi.c
+    src/core/hpc/pmpi/gridlock_pmpi_types.c
+    src/core/hpc/pmpi/gridlock_pmpi_rma.c
+    src/core/hpc/pmpi/gridlock_pmpi_replay.c
   )
   set_target_properties(gridlock_pmpi PROPERTIES
     PREFIX "lib"
@@ -346,6 +352,29 @@ if(HAVE_PMPI_SIDECAR)
   target_link_libraries(gridlock_pmpi PRIVATE ${GRIDLOCK_MPI_C_DEP} ${CMAKE_DL_LIBS} rt)
 endif()
 
+# Vendored Kitpp logging & systems utilities
+add_library(kitpp STATIC
+  third_party/kitpp/src/kitpp.cpp
+)
+target_include_directories(kitpp SYSTEM PUBLIC
+  "${CMAKE_SOURCE_DIR}/third_party/kitpp/include"
+)
+target_compile_options(kitpp PRIVATE -w)
+
+# Vendored QtAwesome icon provider
+add_library(qtawesome STATIC
+  third_party/QtAwesome/QtAwesome.cpp
+  third_party/QtAwesome/QtAwesomeAnim.cpp
+  third_party/QtAwesome/QtAwesome.h
+  third_party/QtAwesome/QtAwesomeAnim.h
+  third_party/QtAwesome/QtAwesomeFree.qrc
+)
+target_include_directories(qtawesome SYSTEM PUBLIC
+  "${CMAKE_SOURCE_DIR}/third_party/QtAwesome"
+)
+target_compile_options(qtawesome PRIVATE -w)
+target_link_libraries(qtawesome PUBLIC ${GRIDLOCK_QT6_APP_LIBS})
+
 # ---------------------------------------------------------------------------
 # Layered internal static libraries (exact parity with meson.build)
 # ---------------------------------------------------------------------------
@@ -356,21 +385,31 @@ add_library(gridlock_editor_core STATIC
   src/core/editor/SelectionSet.cpp
   src/core/editor/AnchorStore.cpp
   src/core/editor/EditHistory.cpp
+  src/core/editor/FoldRangeEngine.cpp
+  src/core/editor/FoldTree.cpp
   src/core/editor/BufferEngine.cpp
   src/core/editor/AstOutline.cpp
   src/core/editor/StickyScopeResolver.cpp
   src/core/editor/VimMotionEngine.cpp
   src/core/editor/VimTextObjectResolver.cpp
+  src/core/editor/SnippetEngine.cpp
+  src/core/editor/CursorJumpHistory.cpp
 )
 target_link_libraries(gridlock_editor_core PUBLIC gridlock_host_opts)
 
 # 1. Core library
 add_library(gridlock_core STATIC
   src/core/Version.cpp
+  src/core/editor/SnippetRegistry.cpp
+  src/core/editor/SnippetPackImporter.cpp
+  src/core/editor/SnippetPackTreeFetcher.cpp
+  src/core/input/KeyChordTrie.cpp
+  src/core/git/GitGutterWorker.cpp
   src/core/managers/ConfigManager.cpp
   src/core/managers/ConfigManagerPreferences.cpp
   src/core/managers/ConfigManagerToml.cpp
   src/core/managers/ConfigManagerTomlTools.cpp
+  src/core/managers/ConfigManagerLayoutProfiles.cpp
   src/core/managers/ConfigManagerWorkspace.cpp
   src/core/managers/LaunchConfigManager.cpp
   src/core/managers/SessionManager.cpp
@@ -390,20 +429,38 @@ add_library(gridlock_core STATIC
   src/core/utils/SourcePathMapper.cpp
   src/core/utils/WorkspaceGitBranchProbe.cpp
   src/core/utils/WorkspaceReplaceEngine.cpp
+  src/core/lsp/ClangdConfigGenerator.cpp
   src/core/lsp/ClangdLspClient.cpp
+  src/core/lsp/ClangdLspRequests.cpp
+  src/core/lsp/ClangdLspCodeActions.cpp
+  src/core/lsp/ClangdLspSemanticTokens.cpp
+  src/core/lsp/FortlsLspClient.cpp
+  src/core/lsp/FortlsLspCodeActions.cpp
   src/core/lsp/ClangdLspNavigation.cpp
+  src/core/lsp/LspInlayHintTypes.cpp
+  src/core/lsp/LspHierarchyTypes.cpp
+  src/core/lsp/LspSemanticTokenTypes.cpp
+  src/core/lsp/LspSignatureHelpTypes.cpp
+  src/core/lsp/WorkspaceEditApplier.cpp
+  src/core/lsp/WorkspaceEditParser.cpp
   src/core/project/BuildProfileManager.cpp
   src/core/project/ProjectScaffolder.cpp
   src/core/project/ProjectScaffolderTemplates.cpp
+  src/core/hpc/system/CaliperEnv.cpp
+  src/core/hpc/analysis/CaliperQueryParser.cpp
   # Headers with Q_OBJECT for AUTOMOC
+  src/core/editor/SnippetRegistry.hpp
+  src/core/editor/SnippetPackImporter.hpp
   src/core/managers/ShortcutManager.hpp
   src/core/managers/DocsetManager.hpp
   src/core/managers/SessionManager.hpp
   src/core/lsp/ClangdLspClient.hpp
+  src/core/lsp/FortlsLspClient.hpp
   src/core/utils/WorkspaceGitBranchProbe.hpp
 )
 target_link_libraries(gridlock_core PUBLIC
   gridlock_editor_core
+  kitpp
   ${GRIDLOCK_QT6_APP_LIBS}
   ${GRIDLOCK_TOML_DEP}
   ${GRIDLOCK_CAPSTONE_DEP}
@@ -427,7 +484,10 @@ add_library(gridlock_hpc STATIC
   src/core/hpc/analysis/DeadlockAnalyzer.cpp
   src/core/hpc/analysis/MpiCollectiveAnalyzer.cpp
   src/core/hpc/analysis/MpiQueueAnalyzer.cpp
+  src/core/hpc/analysis/MpiCollectiveMatcher.cpp
   src/core/hpc/analysis/RegisterCatalog.cpp
+  src/core/hpc/analysis/FortranArrayDescriptorResolver.cpp
+  src/core/hpc/topology/HardwareTopologyProbe.cpp
   src/core/hpc/mpir/MpirMessageQueueAdapter.cpp
   src/core/hpc/analysis/MockHpcBackend.cpp
   src/core/hpc/analysis/ParallelStackTrie.cpp
@@ -436,6 +496,17 @@ add_library(gridlock_hpc STATIC
   src/core/hpc/DebugStepModeController.cpp
   src/core/hpc/dwarf/DwarfStructLayoutAnalyzer.cpp
   src/core/hpc/openmp/OmpdInspector.cpp
+  src/core/hpc/openmp/OmpdHierarchyTraversal.cpp
+  src/core/hpc/openmp/LibgompFallbackInspector.cpp
+  src/core/hpc/openmp/OmpConcurrencyAnalyzer.cpp
+  src/core/hpc/openmp/ThreadAffinityProbe.cpp
+  src/core/mpi/MpiCommunicatorRegistry.cpp
+  src/core/mpi/MpiDatatypeRegistry.cpp
+  src/core/mpi/MpiCollectiveValidator.cpp
+  src/core/mpi/MpiRmaTracker.cpp
+  src/core/mpi/MpiDeterministicReplay.cpp
+  src/core/analyzers/HybridMpiOmpAnalyzer.cpp
+  src/core/analyzers/FloatingPointDiagnostics.cpp
   src/core/hpc/system/ProcessScanner.cpp
   src/core/hpc/system/RemoteTargetConfig.cpp
   src/core/hpc/system/SlurmScriptBuilder.cpp
@@ -448,11 +519,25 @@ add_library(gridlock_hpc STATIC
   src/core/execution_control/EventPointSerializer.cpp
   src/core/execution_control/TriggerEvaluator.cpp
   src/core/execution_control/ActionPipeline.cpp
+  src/core/execution_control/ActionPipelineLua.cpp
   src/core/execution_control/CheckpointManager.cpp
   src/core/execution_control/TimepointTracker.cpp
   src/core/models/AssemblyVariableProvider.cpp
   src/core/models/VariableTreeModel.cpp
+  src/core/models/VariableTreeFormatting.cpp
+  src/core/models/VariableTreeModelOmp.cpp
+  src/cli/BatchReportExporter.cpp
+  src/cli/BatchRunner.cpp
+  src/cli/BatchRunnerExecution.cpp
+  src/core/mcp/McpPluginBridge.cpp
+  src/core/mcp/McpToolRegistry.cpp
+  src/core/mcp/McpBuiltinToolSchemas.cpp
+  src/core/mcp/McpServerHost.cpp
   # Headers with Q_OBJECT for AUTOMOC
+  src/cli/BatchRunner.hpp
+  src/core/mcp/McpPluginBridge.hpp
+  src/core/mcp/McpToolRegistry.hpp
+  src/core/mcp/McpServerHost.hpp
   src/core/hpc/IBackendCoordinator.hpp
   src/core/hpc/HpcBackend.hpp
   src/core/hpc/gdb/GdbRankCoordinator.hpp
@@ -461,6 +546,7 @@ add_library(gridlock_hpc STATIC
   src/core/hpc/analysis/DeadlockAnalyzer.hpp
   src/core/hpc/analysis/MpiCollectiveAnalyzer.hpp
   src/core/hpc/analysis/MpiQueueAnalyzer.hpp
+  src/core/mpi/MpiCommunicatorRegistry.hpp
   src/core/hpc/analysis/MockHpcBackend.hpp
   src/core/hpc/system/LocalSlurmBackend.hpp
   src/core/managers/BreakpointManager.hpp
@@ -488,6 +574,7 @@ set(GRIDLOCK_PLUGINS_SOURCES
   src/core/plugins/PluginVerifier.cpp
   src/core/plugins/loader/PluginManifestParser.cpp
   src/core/plugins/loader/PluginManager.cpp
+  src/core/plugins/loader/PluginDiscovery.cpp
   src/core/plugins/core_api/CoreApiSubSystem.cpp
   src/core/plugins/buffers/BufferExtensionStoreOps.cpp
   src/core/plugins/buffers/BufferExtensionStore.cpp
@@ -531,6 +618,8 @@ target_link_libraries(gridlock_plugins PUBLIC gridlock_hpc)
 add_library(gridlock_editor_ui STATIC
   src/ui/editor/TextLayoutCache.cpp
   src/ui/editor/EditorViewport.cpp
+  src/ui/editor/EditorViewportInlayHints.cpp
+  src/ui/editor/EditorViewportSemanticTokens.cpp
   src/ui/editor/EditorController.cpp
   src/ui/editor/EditorGutter.cpp
   src/ui/editor/VimRegisterBank.cpp
@@ -544,6 +633,8 @@ add_library(gridlock_editor_ui STATIC
 )
 target_link_libraries(gridlock_editor_ui PUBLIC
   gridlock_editor_core
+  qtawesome
+  kitpp
   ${GRIDLOCK_QT6_APP_LIBS}
 )
 
@@ -552,6 +643,8 @@ add_library(gridlock_editor_services STATIC
   src/services/editor/TreeSitterService.cpp
   src/services/editor/InlineRankLensService.cpp
   src/services/editor/MappedFileLoader.cpp
+  src/services/editor/CodeFormatterService.cpp
+  src/services/editor/HeaderSourceSwitcher.cpp
   src/services/editor/TreeSitterService.hpp
 )
 target_link_libraries(gridlock_editor_services PUBLIC
@@ -562,18 +655,25 @@ target_link_libraries(gridlock_editor_services PUBLIC
 # 4. UI library
 set(GRIDLOCK_UI_SOURCES
   src/ui/mainwindow/MainWindow.cpp
+  src/ui/mainwindow/MainWindowActions.cpp
   src/ui/mainwindow/MainWindowLifecycle.cpp
+  src/ui/mainwindow/MainWindowSessionRestore.cpp
   src/ui/mainwindow/MainWindowWorkspace.cpp
+  src/ui/mainwindow/MainWindowLazyViews.cpp
   src/ui/mainwindow/MainWindowToolbar.cpp
   src/ui/mainwindow/MainWindowToolbarLayout.cpp
   src/ui/mainwindow/MainWindowNavigation.cpp
   src/ui/mainwindow/MainWindowBinaryNav.cpp
   src/ui/mainwindow/MainWindowCohesion.cpp
   src/ui/mainwindow/MainWindowPerspectives.cpp
+  src/ui/mainwindow/MainWindowPerspectiveLayout.cpp
   src/ui/mainwindow/MainWindowDocCapture.cpp
   src/ui/mainwindow/MainWindowDocks.cpp
   src/ui/mainwindow/MainWindowDockHeaders.cpp
+  src/ui/mainwindow/MainWindowDocksPanelsMenu.cpp
   src/ui/mainwindow/MainWindowDebugger.cpp
+  src/ui/utils/DockPanelIcons.cpp
+  src/ui/widgets/DocksAndPanelsGridWidget.cpp
   src/ui/mainwindow/MainWindowExecution.cpp
   src/ui/mainwindow/MainWindowLaunch.cpp
   src/ui/mainwindow/MainWindowInspection.cpp
@@ -581,12 +681,25 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/mainwindow/MainWindowPlugins.cpp
   src/ui/mainwindow/MainWindowPluginSurfaces.cpp
   src/ui/views/mpi/ServerRackView.cpp
+  src/ui/views/mpi/MpiCartesianGridWidget.cpp
   src/ui/views/editor/SourceCodeView.cpp
+  src/ui/views/editor/SourceCodeViewCodeActions.cpp
+  src/ui/views/editor/LspCodeActionPopup.cpp
+  src/ui/views/editor/LspDiagnosticHoverCard.cpp
+  src/ui/views/editor/LspSignaturePopup.cpp
+  src/ui/views/editor/GitGutterPopovers.cpp
+  src/ui/views/editor/SourceCodeViewGitMenu.cpp
+  src/ui/views/editor/SnippetHoverCard.cpp
+  src/ui/views/editor/SnippetSyntaxHighlighter.cpp
+  src/ui/widgets/WhatKeyPopup.cpp
+  src/ui/widgets/PerfHudOverlay.cpp
+  src/ui/input/KeyChordDispatcher.cpp
   src/ui/views/editor/EventPointVisuals.cpp
   src/ui/views/editor/SourceCodeViewGutter.cpp
   src/ui/views/editor/SourceCodeViewGutterPaint.cpp
   src/ui/views/editor/SourceCodeViewOverlays.cpp
   src/ui/views/editor/SourceCodeViewInteraction.cpp
+  src/ui/views/editor/SourceCodeViewHover.cpp
   src/ui/views/editor/SourceCodeEditingHelpers.cpp
   src/ui/views/editor/EditorBreadcrumbBar.cpp
   src/ui/views/editor/CsvTablePreviewWidget.cpp
@@ -598,10 +711,6 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/plotter/TimingPlotDataset.cpp
   src/ui/dialogs/plotter/TimingPlotCanvasWidget.cpp
   src/ui/dialogs/plotter/TimingPlotterDialog.cpp
-  src/ui/widgets/caliper/CaliperProfileModel.cpp
-  src/ui/widgets/caliper/CaliperFlamegraphWidget.cpp
-  src/ui/widgets/caliper/CaliperTimelineWidget.cpp
-  src/ui/widgets/caliper/CaliperProfilerView.cpp
   src/ui/dialogs/graph/PointerGraphDialog.cpp
   src/ui/dialogs/graph/PointerGraphEvaluator.cpp
   src/ui/dialogs/graph/PointerGraphLayout.cpp
@@ -653,20 +762,32 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/widgets/mpi/DifferentialGrid.cpp
   src/ui/widgets/mpi/MpiNetworkLogWidget.cpp
   src/ui/widgets/mpi/MpiDiagnosticsWidget.cpp
+  src/ui/widgets/mpi/MpiRmaAuditWidget.cpp
   src/ui/widgets/mpi/CollectiveAlignmentWidget.cpp
   src/ui/widgets/mpi/MpiMessageQueueWidget.cpp
   src/ui/widgets/OpenMpInspectorWidget.cpp
+  src/ui/widgets/CaliperReportWidget.cpp
+  src/ui/widgets/caliper/CaliperProfileModel.cpp
+  src/ui/widgets/caliper/CaliperFlamegraphWidget.cpp
+  src/ui/widgets/caliper/CaliperTimelineWidget.cpp
+  src/ui/widgets/caliper/CaliperProfilerView.cpp
+  src/ui/widgets/openmp/OpenMpInspectorTabs.cpp
+  src/ui/widgets/openmp/OpenMpTaskWidget.cpp
   src/ui/docks/BuildDiagnosticsDockWidget.cpp
+  src/ui/views/CodeDiagnosticsPanel.cpp
   src/ui/docks/BreakpointsDockWidget.cpp
   src/ui/docks/ExecutionControlDock.cpp
   src/ui/docks/ExecutionControlDockPages.cpp
   src/ui/docks/ExecutionControlDockMenus.cpp
+  src/ui/docks/ExecutionControlDockCaliperPage.cpp
   src/ui/docks/FindInFilesDockWidget.cpp
   src/ui/docks/TerminalDockWidget.cpp
+  src/ui/docks/TerminalThemeBridge.cpp
   src/ui/docks/TerminalSessionContainer.cpp
   src/ui/docks/CallStackDockWidget.cpp
-  src/ui/docks/SymbolsDockWidget.cpp
   src/ui/docks/PluginReportDockWidget.cpp
+  src/ui/docks/HierarchyExplorerWidget.cpp
+  src/ui/docks/SymbolsDockWidget.cpp
   src/ui/docks/VariablesDockWidget.cpp
   src/ui/widgets/console/GdbConsoleWidget.cpp
   src/ui/views/memory/MemView.cpp
@@ -686,7 +807,10 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/preferences/SlurmBatchParser.cpp
   src/ui/dialogs/preferences/TerminalDocsetsPages.cpp
   src/ui/dialogs/preferences/ToolbarSettingsPage.cpp
+  src/ui/dialogs/preferences/DocksPanelsSettingsPage.cpp
   src/ui/dialogs/preferences/PluginSettingsPage.cpp
+  src/ui/dialogs/preferences/SnippetSettingsPage.cpp
+  src/ui/dialogs/preferences/SnippetSettingsImportTab.cpp
   src/core/managers/ThemeManager.cpp
   src/core/managers/ThemePalettes.cpp
   src/core/plugins/ui_surfaces/PluginCanvasWidget.cpp
@@ -696,7 +820,17 @@ set(GRIDLOCK_UI_SOURCES
   # Headers with Q_OBJECT / Q_GADGET for AUTOMOC
   src/ui/mainwindow/MainWindow.hpp
   src/ui/views/mpi/ServerRackView.hpp
+  src/ui/views/mpi/MpiCartesianGridWidget.hpp
   src/ui/views/editor/SourceCodeView.hpp
+  src/ui/views/editor/LspCodeActionPopup.hpp
+  src/ui/views/editor/LspDiagnosticHoverCard.hpp
+  src/ui/views/editor/LspSignaturePopup.hpp
+  src/ui/views/editor/GitGutterPopovers.hpp
+  src/ui/views/editor/SnippetHoverCard.hpp
+  src/ui/views/editor/SnippetSyntaxHighlighter.hpp
+  src/ui/widgets/WhatKeyPopup.hpp
+  src/ui/widgets/PerfHudOverlay.hpp
+  src/ui/input/KeyChordDispatcher.hpp
   src/ui/views/editor/CsvTablePreviewWidget.hpp
   src/ui/views/editor/EditorBreadcrumbBar.hpp
   src/ui/dialogs/plotter/ArrayPlotCanvas.hpp
@@ -704,9 +838,6 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/plotter/TensorSliceTableModel.hpp
   src/ui/dialogs/plotter/TimingPlotCanvasWidget.hpp
   src/ui/dialogs/plotter/TimingPlotterDialog.hpp
-  src/ui/widgets/caliper/CaliperFlamegraphWidget.hpp
-  src/ui/widgets/caliper/CaliperTimelineWidget.hpp
-  src/ui/widgets/caliper/CaliperProfilerView.hpp
   src/ui/dialogs/graph/PointerGraphDialog.hpp
   src/ui/dialogs/graph/PointerGraphNodeItem.hpp
   src/ui/dialogs/calculator/ProgrammerCalculatorDialog.hpp
@@ -739,6 +870,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/widgets/mpi/DifferentialGrid.hpp
   src/ui/widgets/mpi/MpiNetworkLogWidget.hpp
   src/ui/docks/BuildDiagnosticsDockWidget.hpp
+  src/ui/views/CodeDiagnosticsPanel.hpp
   src/ui/docks/BreakpointsDockWidget.hpp
   src/ui/docks/ExecutionControlDock.hpp
   src/ui/docks/FindInFilesDockWidget.hpp
@@ -746,12 +878,20 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/docks/TerminalSessionContainer.hpp
   src/ui/docks/CallStackDockWidget.hpp
   src/ui/docks/PluginReportDockWidget.hpp
+  src/ui/docks/HierarchyExplorerWidget.hpp
   src/ui/docks/SymbolsDockWidget.hpp
   src/ui/docks/VariablesDockWidget.hpp
   src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp
   src/ui/widgets/mpi/CollectiveAlignmentWidget.hpp
   src/ui/widgets/mpi/MpiMessageQueueWidget.hpp
+  src/ui/widgets/mpi/MpiRmaAuditWidget.hpp
   src/ui/widgets/OpenMpInspectorWidget.hpp
+  src/ui/widgets/CaliperReportWidget.hpp
+  src/ui/widgets/caliper/CaliperFlamegraphWidget.hpp
+  src/ui/widgets/caliper/CaliperTimelineWidget.hpp
+  src/ui/widgets/caliper/CaliperProfilerView.hpp
+  src/ui/widgets/openmp/OpenMpTaskWidget.hpp
+  src/ui/widgets/DocksAndPanelsGridWidget.hpp
   src/ui/widgets/console/GdbConsoleWidget.hpp
   src/ui/views/memory/MemView.hpp
   src/ui/views/memory/MemoryProfilerWidget.hpp
@@ -764,7 +904,9 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/preferences/HpcSettingsPages.hpp
   src/ui/dialogs/preferences/TerminalDocsetsPages.hpp
   src/ui/dialogs/preferences/ToolbarSettingsPage.hpp
+  src/ui/dialogs/preferences/DocksPanelsSettingsPage.hpp
   src/ui/dialogs/preferences/PluginSettingsPage.hpp
+  src/ui/dialogs/preferences/SnippetSettingsPage.hpp
   src/ui/widgets/explorer/SpackManager.hpp
   src/core/managers/ThemeManager.hpp
   src/core/plugins/ui_surfaces/PluginCanvasWidget.hpp
@@ -783,6 +925,7 @@ target_link_libraries(gridlock_ui PUBLIC
   gridlock_editor_services
   gridlock_editor_ui
   gridlock_plugins
+  qtawesome
   ${GRIDLOCK_ACSS_DEP}
   ${GRIDLOCK_QTERMWIDGET_DEP}
 )
@@ -867,12 +1010,16 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
     tests/ui/test_ui.hpp
     tests/ui/test_ui.cpp
     tests/ui/test_ui_aux.cpp
+    tests/ui/test_ui_aux_ext.cpp
     tests/ui/test_ui_workflows.cpp
     tests/ui/test_ui_plugins.cpp
     tests/ui/test_ui_cohesion.cpp
+    tests/ui/test_ui_cohesion_ext.cpp
+    tests/ui/test_ui_lazy_startup.cpp
     tests/ui/test_ui_capture.cpp
     tests/ui/test_ui_debugger.cpp
     tests/ui/test_ui_viz_and_ux.cpp
+    tests/ui/test_ui_viz_and_ux_ext.cpp
     tests/ui/test_ui_splits.cpp
     tests/ui/test_ui_docks_dialogs.cpp
     tests/ui/test_ui_showcase.cpp
@@ -934,6 +1081,19 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
     testCoordinatorSwitchDialogSafetyAndSplitPreviewCleanup
     testSlurmParserPersistenceAndLocalBackendWorkflow
     testOpenMpInspectorAndCallStackCollapsing
+    testOpenMpNestedHierarchyAndIcvTable
+    testLibgompFallbackUnpackedVarsAndHideOmp
+    testOpenMpStragglerJumpAndDeadlockDetection
+    testOpenMpTaskDependGraphAndCpuNumaAffinity
+    testMpiCommunicatorFilterAndCartesianOverlay
+    testMpiDatatypePreviewAndCollectiveValidation
+    testMpiRmaEpochsAndPersistentRequestAudit
+    testMpiDeterministicReplayControlsAndPersistence
+    testHybridMpiOmpTeamDiffAndBreakpointFilters
+    testViewDocksPanelsIconsAndOpenMpSubTabs
+    testStartupBreakpointRestoreNoWriteStormAndThemeQssCache
+    testLazyDocksBottomTabsAndDeferredDlopen
+    testStartupThemeDeduplicationAndDeferredPostShowInit
     testStartupStateV9PerspectiveAndSplitterPersistence
     testMultiTabTerminalCreateSwitchRenameAndClose
     testPluginAbiFirewallReclaimAndMiTraceExport
@@ -950,6 +1110,8 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
     testCrossViewHandoffsWatchLifecycleAndMemCursor
     testEndToEndStepDebuggingWorkflowAndToolbarState
     testGdbConsoleRingBufferCapAndDebouncedFilter
+    testModalShortcutIsolationEditRoutingMnemonicsAndFocusRings
+    testAddressSpaceNavBarReducedMotionAndRunFeedback
   )
   set_tests_properties(lsp_tests ui_tests_part1 ui_tests_part2 ui_tests_part3 ui_tests_part4 PROPERTIES
     RUN_SERIAL TRUE
@@ -959,6 +1121,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(gridlock_config_tests tests/core/test_config.cpp tests/core/test_config_profiles.cpp tests/core/test_config.hpp)
   target_link_libraries(gridlock_config_tests PRIVATE gridlock_hpc Qt6::Test)
   gridlock_register_offscreen_test(config_tests gridlock_config_tests)
+
+  add_executable(gridlock_layout_profiles_tests tests/core/test_layout_profiles.cpp)
+  target_link_libraries(gridlock_layout_profiles_tests PRIVATE gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(layout_profiles_tests gridlock_layout_profiles_tests)
 
   add_executable(gridlock_docset_tests tests/core/test_docset.cpp tests/core/test_docset.hpp)
   target_link_libraries(gridlock_docset_tests PRIVATE gridlock_core Qt6::Test)
@@ -991,6 +1157,14 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
     tests/hpc/test_memory_export.hpp
     tests/hpc/test_finalize_wait_detection.cpp
     tests/hpc/test_adversarial_parsers.cpp
+    tests/hpc/test_ompd_hierarchy.cpp
+    tests/hpc/test_omp_concurrency.cpp
+    tests/hpc/test_omp_task_affinity.cpp
+    tests/hpc/test_mpi_communicator_registry.cpp
+    tests/hpc/test_mpi_datatype_and_collectives.cpp
+    tests/hpc/test_mpi_rma_and_persistent.cpp
+    tests/hpc/test_mpi_deterministic_replay.cpp
+    tests/hpc/test_hybrid_mpi_omp_analyzer.cpp
   )
   target_link_libraries(test_hpc_core_suite PRIVATE gridlock_hpc Qt6::Test)
   gridlock_register_offscreen_test(test_hpc_core_suite test_hpc_core_suite)
@@ -1013,17 +1187,85 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(gridlock_cliparser_tests PRIVATE gridlock_plugins Qt6::Test)
   gridlock_register_offscreen_test(cliparser_tests gridlock_cliparser_tests)
 
+  add_executable(gridlock_perf_hud_tests tests/ui/test_perf_hud.cpp)
+  target_link_libraries(gridlock_perf_hud_tests PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(perf_hud_tests gridlock_perf_hud_tests)
+
+  add_executable(gridlock_mpi_diag_ts_tests tests/ui/test_mpi_diagnostics_timestamps.cpp)
+  target_link_libraries(gridlock_mpi_diag_ts_tests PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(mpi_diagnostics_timestamp_tests gridlock_mpi_diag_ts_tests)
+
+  add_executable(gridlock_meson_root_tests tests/core/test_meson_root_discovery.cpp)
+  target_link_libraries(gridlock_meson_root_tests PRIVATE gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(meson_root_discovery_tests gridlock_meson_root_tests)
+
+  add_executable(gridlock_caliper_preset_tests tests/core/test_caliper_presets.cpp)
+  target_link_libraries(gridlock_caliper_preset_tests PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(caliper_preset_tests gridlock_caliper_preset_tests)
+
+  add_executable(gridlock_caliper_report_tests tests/ui/test_caliper_report_widget.cpp)
+  target_link_libraries(gridlock_caliper_report_tests PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(caliper_report_tests gridlock_caliper_report_tests)
+
+  add_executable(gridlock_html_doc_browser_tests tests/ui/test_html_doc_browser.cpp)
+  target_link_libraries(gridlock_html_doc_browser_tests PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(html_doc_browser_tests gridlock_html_doc_browser_tests)
+
+  add_executable(gridlock_batch_mode_tests tests/core/test_batch_mode.cpp)
+  target_compile_definitions(gridlock_batch_mode_tests PRIVATE
+    GRIDLOCK_BIN_PATH="$<TARGET_FILE:gridlock>"
+  )
+  target_link_libraries(gridlock_batch_mode_tests PRIVATE gridlock_hpc Qt6::Test)
+  add_dependencies(gridlock_batch_mode_tests gridlock)
+  gridlock_register_offscreen_test(batch_mode_tests gridlock_batch_mode_tests)
+
+  add_executable(gridlock_mcp_tests tests/mcp/test_mcp_server.cpp)
+  target_compile_definitions(gridlock_mcp_tests PRIVATE
+    GRIDLOCK_BIN_PATH="$<TARGET_FILE:gridlock>"
+    GRIDLOCK_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+    GRIDLOCK_PLAYGROUND_INCLUDE_DIR="${CMAKE_SOURCE_DIR}/include"
+  )
+  target_link_libraries(gridlock_mcp_tests PRIVATE gridlock_hpc gridlock_plugins Qt6::Test)
+  add_dependencies(gridlock_mcp_tests gridlock)
+  if(HAVE_LUA)
+    target_compile_definitions(gridlock_mcp_tests PRIVATE
+      GRIDLOCK_LUA_PLUGIN_SO="$<TARGET_FILE:gridlock_lua>"
+    )
+    add_dependencies(gridlock_mcp_tests gridlock_lua)
+  endif()
+  gridlock_register_offscreen_test(mcp_server_tests gridlock_mcp_tests)
+
   add_executable(gridlock_project_scaffolder_tests tests/core/test_project_scaffolder.cpp)
   target_link_libraries(gridlock_project_scaffolder_tests PRIVATE gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(project_scaffolder_tests gridlock_project_scaffolder_tests)
 
   add_executable(gridlock_code_folding_tests tests/core/test_code_folding.cpp)
-  target_link_libraries(gridlock_code_folding_tests PRIVATE gridlock_core Qt6::Test)
+  target_link_libraries(gridlock_code_folding_tests PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(code_folding_tests gridlock_code_folding_tests)
 
   add_executable(gridlock_workspace_replace_tests tests/core/test_workspace_replace.cpp)
   target_link_libraries(gridlock_workspace_replace_tests PRIVATE gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(workspace_replace_tests gridlock_workspace_replace_tests)
+
+  add_executable(gridlock_lsp_code_actions_tests tests/core/test_lsp_code_actions.cpp)
+  target_link_libraries(gridlock_lsp_code_actions_tests PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(lsp_code_actions_tests gridlock_lsp_code_actions_tests)
+
+  add_executable(gridlock_lsp_inlay_hints_tests tests/core/test_lsp_inlay_hints.cpp)
+  target_link_libraries(gridlock_lsp_inlay_hints_tests PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(lsp_inlay_hints_tests gridlock_lsp_inlay_hints_tests)
+
+  add_executable(gridlock_lsp_signature_help_tests tests/core/test_lsp_signature_help.cpp)
+  target_link_libraries(gridlock_lsp_signature_help_tests PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(lsp_signature_help_tests gridlock_lsp_signature_help_tests)
+
+  add_executable(gridlock_lsp_hierarchy_tests tests/core/test_lsp_hierarchy.cpp)
+  target_link_libraries(gridlock_lsp_hierarchy_tests PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(lsp_hierarchy_tests gridlock_lsp_hierarchy_tests)
+
+  add_executable(gridlock_lsp_semantic_tokens_tests tests/core/test_lsp_semantic_tokens.cpp)
+  target_link_libraries(gridlock_lsp_semantic_tokens_tests PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(lsp_semantic_tokens_tests gridlock_lsp_semantic_tokens_tests)
 
   add_executable(gridlock_launch_config_tests tests/core/test_launch_config.cpp)
   target_link_libraries(gridlock_launch_config_tests PRIVATE gridlock_core Qt6::Test)
@@ -1041,6 +1283,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(gridlock_plugin_abi_v2_tests tests/core/test_plugin_abi_v2.cpp)
   target_link_libraries(gridlock_plugin_abi_v2_tests PRIVATE gridlock_plugins Qt6::Test)
   gridlock_register_offscreen_test(plugin_abi_v2_tests gridlock_plugin_abi_v2_tests)
+
+  add_executable(gridlock_struct_layouts_tests tests/core/test_struct_layouts.cpp)
+  target_link_libraries(gridlock_struct_layouts_tests PRIVATE gridlock_hpc Qt6::Test)
+  gridlock_register_offscreen_test(struct_layouts_tests gridlock_struct_layouts_tests)
 
   add_executable(gridlock_plugin_manager_tests tests/core/test_plugin_manager.cpp)
   target_compile_definitions(gridlock_plugin_manager_tests PRIVATE
@@ -1189,6 +1435,55 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(test_split_syntax_highlighting PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_split_syntax_highlighting test_split_syntax_highlighting)
 
+  add_executable(test_qtawesome_icons tests/ui/test_qtawesome_icons.cpp)
+  target_link_libraries(test_qtawesome_icons PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_qtawesome_icons test_qtawesome_icons)
+
+  add_executable(test_theme_icon_search_path tests/ui/test_theme_icon_search_path.cpp ${GRIDLOCK_QRC_FILES})
+  target_link_libraries(test_theme_icon_search_path PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_theme_icon_search_path test_theme_icon_search_path)
+  set_tests_properties(test_theme_icon_search_path PROPERTIES RUN_SERIAL TRUE)
+
+  add_executable(test_appearance_and_terminal_theme tests/ui/test_appearance_and_terminal_theme.cpp ${GRIDLOCK_QRC_FILES})
+  target_link_libraries(test_appearance_and_terminal_theme PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_appearance_and_terminal_theme test_appearance_and_terminal_theme)
+  set_tests_properties(test_appearance_and_terminal_theme PROPERTIES RUN_SERIAL TRUE)
+
+  add_executable(test_disasm_breakpoint_gutter tests/ui/test_disasm_breakpoint_gutter.cpp ${GRIDLOCK_QRC_FILES})
+  target_compile_definitions(test_disasm_breakpoint_gutter PRIVATE
+    GRIDLOCK_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+  )
+  target_link_libraries(test_disasm_breakpoint_gutter PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_disasm_breakpoint_gutter test_disasm_breakpoint_gutter)
+
+  add_executable(test_ui_bottom_dock_rail tests/ui/test_ui_bottom_dock_rail.cpp ${GRIDLOCK_QRC_FILES})
+  target_link_libraries(test_ui_bottom_dock_rail PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_ui_bottom_dock_rail test_ui_bottom_dock_rail)
+
+  add_executable(test_code_formatter tests/core/test_code_formatter.cpp)
+  target_link_libraries(test_code_formatter PRIVATE gridlock_editor_services Qt6::Test)
+  gridlock_register_offscreen_test(test_code_formatter test_code_formatter)
+
+  add_executable(test_header_source_switcher tests/core/test_header_source_switcher.cpp ${GRIDLOCK_QRC_FILES})
+  target_link_libraries(test_header_source_switcher PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_header_source_switcher test_header_source_switcher)
+
+  add_executable(test_snippets tests/core/test_snippets.cpp ${GRIDLOCK_QRC_FILES})
+  target_link_libraries(test_snippets PRIVATE gridlock_ui gridlock_core gridlock_editor_core Qt6::Test)
+  gridlock_register_offscreen_test(test_snippets test_snippets)
+
+  add_executable(test_git_gutter tests/core/test_git_gutter.cpp ${GRIDLOCK_QRC_FILES})
+  target_link_libraries(test_git_gutter PRIVATE gridlock_ui gridlock_core gridlock_editor_core Qt6::Test)
+  gridlock_register_offscreen_test(test_git_gutter test_git_gutter)
+
+  add_executable(test_split_and_jump_history tests/core/test_split_and_jump_history.cpp ${GRIDLOCK_QRC_FILES})
+  target_link_libraries(test_split_and_jump_history PRIVATE gridlock_ui gridlock_editor_core Qt6::Test)
+  gridlock_register_offscreen_test(test_split_and_jump_history test_split_and_jump_history)
+
+  add_executable(test_what_key_and_previews tests/core/test_what_key_and_previews.cpp ${GRIDLOCK_QRC_FILES})
+  target_link_libraries(test_what_key_and_previews PRIVATE gridlock_ui gridlock_plugins gridlock_core gridlock_editor_core Qt6::Test)
+  gridlock_register_offscreen_test(test_what_key_and_previews test_what_key_and_previews)
+
   add_executable(test_view_modes tests/ui/test_view_modes.cpp)
   target_link_libraries(test_view_modes PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_view_modes test_view_modes)
@@ -1259,6 +1554,21 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(test_register_simd_and_mpir tests/core/test_register_simd_and_mpir.cpp)
   target_link_libraries(test_register_simd_and_mpir PRIVATE gridlock_ui gridlock_hpc Qt6::Test)
   gridlock_register_offscreen_test(test_register_simd_and_mpir test_register_simd_and_mpir)
+
+  add_executable(test_fp_diagnostics tests/core/test_fp_diagnostics.cpp)
+  target_link_libraries(test_fp_diagnostics PRIVATE gridlock_ui gridlock_hpc Qt6::Test)
+  gridlock_register_offscreen_test(test_fp_diagnostics test_fp_diagnostics)
+
+  add_executable(test_fortran_toolchain tests/core/test_fortran_toolchain.cpp)
+  target_compile_definitions(test_fortran_toolchain PRIVATE
+    GRIDLOCK_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+  )
+  target_link_libraries(test_fortran_toolchain PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_fortran_toolchain test_fortran_toolchain)
+
+  add_executable(test_hardware_topology tests/core/test_hardware_topology.cpp)
+  target_link_libraries(test_hardware_topology PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_hardware_topology test_hardware_topology)
 
   add_executable(gridlock_concurrency_and_marshaling_tests tests/core/test_concurrency_and_marshaling.cpp)
   target_link_libraries(gridlock_concurrency_and_marshaling_tests PRIVATE gridlock_ui gridlock_plugins gridlock_hpc Qt6::Test)
