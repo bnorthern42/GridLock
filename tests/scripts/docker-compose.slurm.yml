@@ -1,0 +1,44 @@
+services:
+  slurm-node1:
+    build:
+      context: .
+      dockerfile: Dockerfile.slurm
+    image: gridlock-slurm-test:local
+    hostname: slurm-node1
+    container_name: gridlock-slurm-node1
+    environment:
+      SLURM_ROLE: controller
+    volumes:
+      - slurm-shared:/shared
+    networks:
+      - slurm-net
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "sinfo -h -o '%n %t' 2>/dev/null | grep -q '^slurm-node1 idle' && sinfo -h -o '%n %t' 2>/dev/null | grep -q '^slurm-node2 idle'"
+        ]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 3s
+
+  slurm-node2:
+    image: gridlock-slurm-test:local
+    hostname: slurm-node2
+    container_name: gridlock-slurm-node2
+    depends_on:
+      - slurm-node1
+    environment:
+      SLURM_ROLE: worker
+    volumes:
+      - slurm-shared:/shared
+    networks:
+      - slurm-net
+
+networks:
+  slurm-net:
+    driver: bridge
+
+volumes:
+  slurm-shared:
