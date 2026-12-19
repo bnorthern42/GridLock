@@ -125,9 +125,11 @@ QString ProcSmapsCollector::formatMegabytes(uint64_t bytes) {
   return QStringLiteral("%1 MB").arg(static_cast<double>(bytes) / (1024.0 * 1024.0), 0, 'f', 2);
 }
 
-QVector<MemoryProfileEntry> ProcSmapsCollector::collectEntriesForPid(qint64 pid) {
+QVector<MemoryProfileEntry> ProcSmapsCollector::collectEntriesForPid(qint64 pid, const QString& procRoot) {
   QVector<MemoryProfileEntry> result;
   if (pid <= 0) return result;
+
+  const QString baseProc = procRoot.isEmpty() ? QStringLiteral("/proc") : procRoot;
 
   struct VmaAgg {
     QString name, fullPath, category;
@@ -137,7 +139,7 @@ QVector<MemoryProfileEntry> ProcSmapsCollector::collectEntriesForPid(qint64 pid)
   uint64_t rawHeapRss = 0, rawHeapDirty = 0, heapStart = 0, heapEnd = 0;
   uint64_t anonRss = 0, anonDirty = 0, anonLargestSpan = 0, anonStart = 0, anonEnd = 0;
 
-  QFile smaps(QStringLiteral("/proc/%1/smaps").arg(pid));
+  QFile smaps(QStringLiteral("%1/%2/smaps").arg(baseProc).arg(pid));
   const QByteArray smapsRaw = smaps.open(QIODevice::ReadOnly | QIODevice::Text) ? smaps.readAll() : QByteArray();
   if (!smapsRaw.isEmpty()) {
     QString curKey;
@@ -212,7 +214,7 @@ QVector<MemoryProfileEntry> ProcSmapsCollector::collectEntriesForPid(qint64 pid)
       }
     }
   } else {
-    QFile maps(QStringLiteral("/proc/%1/maps").arg(pid));
+    QFile maps(QStringLiteral("%1/%2/maps").arg(baseProc).arg(pid));
     if (maps.open(QIODevice::ReadOnly | QIODevice::Text)) {
       for (const QByteArray& rawLine : maps.readAll().split('\n')) {
         const QString line = QString::fromUtf8(rawLine).trimmed();
@@ -347,13 +349,14 @@ QVector<MemoryProfileEntry> ProcSmapsCollector::collectEntriesForPid(qint64 pid)
 }
 
 QVector<MemoryProfileEntry> ProcSmapsCollector::collectMergedEntriesForPids(const QVector<qint64>& pids,
-                                                                            int* outSampledRanks) {
+                                                                            int* outSampledRanks,
+                                                                            const QString& procRoot) {
   QHash<QString, MemoryProfileEntry> merged;
   int sampledRanks = 0;
   for (qint64 pid : pids) {
     if (pid <= 0) continue;
     ++sampledRanks;
-    for (const auto& e : collectEntriesForPid(pid)) {
+    for (const auto& e : collectEntriesForPid(pid, procRoot)) {
       auto& dst = merged[e.category + QLatin1Char('|') + e.name];
       if (dst.name.isEmpty()) {
         dst = e;

@@ -54,17 +54,21 @@ class ProcSmapsCollector {
   /// @returns Path to the compiled preload library, or empty when disabled or failed.
   static QString syncPreloadTrackerEnvironment(bool enabled);
 
-  /// @brief Collects VMA Resident and Private_Dirty segments from `/proc/<pid>/smaps` and merges tracker data.
+  /// @brief Collects VMA Resident and Private_Dirty segments from `<procRoot>/<pid>/smaps` and merges tracker data.
   /// @param pid Target OS process ID.
+  /// @param procRoot Root procfs mount point (default `"/proc"`).
   /// @returns Aggregated memory profile entries for @p pid.
-  static QVector<MemoryProfileEntry> collectEntriesForPid(qint64 pid);
+  static QVector<MemoryProfileEntry> collectEntriesForPid(
+      qint64 pid, const QString& procRoot = QStringLiteral("/proc"));
 
   /// @brief Collects and merges memory profile entries across multiple rank PIDs.
   /// @param pids List of target OS process IDs across MPI ranks.
   /// @param[out] outSampledRanks Optional output receiving the number of readable ranks.
+  /// @param procRoot Root procfs mount point (default `"/proc"`).
   /// @returns Merged memory profile entries across all readable ranks.
-  static QVector<MemoryProfileEntry> collectMergedEntriesForPids(const QVector<qint64>& pids,
-                                                                 int* outSampledRanks = nullptr);
+  static QVector<MemoryProfileEntry> collectMergedEntriesForPids(
+      const QVector<qint64>& pids, int* outSampledRanks = nullptr,
+      const QString& procRoot = QStringLiteral("/proc"));
 
   /// @brief Demangles an Itanium C++ ABI symbol name (`_Z...`) via `abi::__cxa_demangle`.
   /// @param rawSym Mangled symbol name.

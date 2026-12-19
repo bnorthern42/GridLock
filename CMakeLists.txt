@@ -1331,6 +1331,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(gridlock_debugger_lifetimes_tests PRIVATE gridlock_plugins gridlock_hpc gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(debugger_lifetimes_tests gridlock_debugger_lifetimes_tests)
 
+  add_executable(gridlock_tier1_leaf_tests tests/core/test_tier1_leaf_modules.cpp)
+  target_link_libraries(gridlock_tier1_leaf_tests PRIVATE gridlock_hpc gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(tier1_leaf_modules_tests gridlock_tier1_leaf_tests)
+
   if(HAVE_LUA)
     add_executable(gridlock_lua_plugin_tests tests/core/test_lua_plugin_host.cpp)
     target_compile_definitions(gridlock_lua_plugin_tests PRIVATE
