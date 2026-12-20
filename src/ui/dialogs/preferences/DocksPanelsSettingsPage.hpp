@@ -6,7 +6,11 @@
 #pragma once
 
 #include <QPointer>
+#include <QStringList>
+#include <QVector>
 #include <QWidget>
+
+#include "../../../core/managers/ConfigManager.hpp"
 
 class QComboBox;
 class QPushButton;
@@ -38,13 +42,24 @@ class DocksPanelsSettingsPage final : public QWidget {
   /// @brief Re-applies theme QSS/icons without overwriting the previewed profile toggle states.
   void reloadTheme();
 
-  /// @brief Applies the selected profile's panel toggles to MainWindow and persists layout state.
+  /// @brief Applies staged layout profile edits and panel toggles to ConfigManager and MainWindow.
   void applySettings();
+  /// @brief Discards any unapplied layout profile edits staged in this page.
+  void revertChanges();
 
  protected:
   void showEvent(QShowEvent* event) override;
 
  private:
+  struct StagedProfileOp {
+    enum class Kind { SaveState, Add, Rename, Delete, ResetBuiltIns };
+    Kind kind = Kind::SaveState;
+    QString id;
+    QString name;
+    QStringList visibleDocks;
+  };
+
+  void reloadStagedProfilesFromConfig();
   void refreshProfileList();
   void loadSelectedProfileToGrid();
   QStringList collectVisibleDockNames() const;
@@ -57,6 +72,11 @@ class DocksPanelsSettingsPage final : public QWidget {
   QPushButton* m_renameProfileBtn = nullptr;
   QPushButton* m_deleteProfileBtn = nullptr;
   QPushButton* m_resetProfilesBtn = nullptr;
+  QVector<core::LayoutProfile> m_stagedProfiles;
+  QString m_stagedActiveId;
+  QVector<StagedProfileOp> m_stagedOps;
+  int m_nextTempProfileSeq = 1;
+  bool m_profilesDirty = false;
 };
 
 }  // namespace gridlock::ui

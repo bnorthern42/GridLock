@@ -97,6 +97,7 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
                                                          QWidget* parent)
     : QDialog(parent) {
     // Configure frameless popup window flags and translucent outer margin for the top callout caret.
+    setObjectName(QStringLiteral("ConditionalBreakpointDialog"));
     setWindowTitle(tr("Line Breakpoint"));
     setWindowFlags(Qt::Popup | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
     setAttribute(Qt::WA_TranslucentBackground, true);
@@ -629,26 +630,27 @@ void ConditionalBreakpointDialog::reloadStyle() {
     const QString doneHover = pal.isDark ? accent.lighter(112).name() : accent.darker(110).name();
 
     setStyleSheet(QStringLiteral(
-        "QLabel { color: %1; background: transparent; font-size: %13pt; }\n"
+        "QDialog#ConditionalBreakpointDialog QLabel { color: %1; background: transparent; font-size: %13pt; }\n"
         "QLabel#breakpointPopoverTitle { color: %2; font-size: %14pt; font-weight: 700; }\n"
-        "QCheckBox, QRadioButton { color: %1; background: transparent; font-size: %13pt; spacing: 8px; padding: 2px 0px; }\n"
-        "QLineEdit, QSpinBox { background: %3; color: %1; border: 1px solid %4; "
+        "QDialog#ConditionalBreakpointDialog QCheckBox, QDialog#ConditionalBreakpointDialog QRadioButton { color: %1; background: transparent; font-size: %13pt; spacing: 8px; padding: 2px 0px; }\n"
+        "QDialog#ConditionalBreakpointDialog QLineEdit, QDialog#ConditionalBreakpointDialog QSpinBox { background: %3; color: %1; border: 1px solid %4; "
         "border-radius: 4px; padding: 1px 6px; min-height: %17px; "
         "font-family: %16; font-size: %15pt; }\n"
-        "QLineEdit:focus, QPlainTextEdit:focus, QSpinBox:focus { border: 1px solid %5; }\n"
-        "QPlainTextEdit { background: %3; color: %1; border: 1px solid %4; "
+        "QDialog#ConditionalBreakpointDialog QLineEdit:focus, QDialog#ConditionalBreakpointDialog QPlainTextEdit:focus, QDialog#ConditionalBreakpointDialog QSpinBox:focus { border: 1px solid %5; }\n"
+        "QDialog#ConditionalBreakpointDialog QPlainTextEdit { background: %3; color: %1; border: 1px solid %4; "
         "border-radius: 4px; padding: 3px 6px; font-family: %16; font-size: %15pt; }\n"
-        "QComboBox { background: %3; color: %1; border: 1px solid %4; "
+        "QDialog#ConditionalBreakpointDialog QComboBox { background: %3; color: %1; border: 1px solid %4; "
         "border-radius: 4px; padding: 1px 22px 1px 8px; text-align: left; min-height: %17px; font-size: %13pt; }\n"
-        "QComboBox:hover { border-color: %5; }\n"
-        "QComboBox QAbstractItemView { background: %3; color: %1; border: 1px solid %4; border-radius: 6px; padding: 4px; padding-left: 4px; outline: none; "
+        "QDialog#ConditionalBreakpointDialog QComboBox:hover { border-color: %5; }\n"
+        "QDialog#ConditionalBreakpointDialog QComboBox QAbstractItemView { background: %3; color: %1; border: 1px solid %4; border-radius: 6px; padding: 4px; padding-left: 4px; outline: none; "
         "selection-background-color: %6; selection-color: %1; }\n"
-        "QComboBox QAbstractItemView::item { text-align: left; min-height: %17px; padding: 5px 12px; margin: 1px 2px; border: none; border-left: 2px solid transparent; border-radius: 4px; color: %1; }\n"
-        "QComboBox QAbstractItemView::item:hover { background: %8; color: %1; }\n"
-        "QComboBox QAbstractItemView::item:selected { background: %6; color: %1; border: none; border-left: 2px solid %5; border-radius: 4px; font-weight: 600; }\n"
-        "QPushButton { background: %7; color: %1; border: 1px solid %4; "
+        "QDialog#ConditionalBreakpointDialog QComboBox QAbstractItemView::item { text-align: left; min-height: %17px; padding: 5px 12px; margin: 1px 2px; border: none; border-left: 2px solid transparent; border-radius: 4px; color: %1; }\n"
+        "QDialog#ConditionalBreakpointDialog QComboBox QAbstractItemView::item:hover { background: %8; color: %1; }\n"
+        "QDialog#ConditionalBreakpointDialog QComboBox QAbstractItemView::item:selected { background: %6; color: %1; border: none; border-left: 2px solid %5; border-radius: 4px; font-weight: 600; }\n"
+        "QDialog#ConditionalBreakpointDialog QPushButton { background: %7; color: %1; border: 1px solid %4; "
         "border-radius: 4px; padding: 2px 10px; min-height: %17px; font-size: %13pt; }\n"
-        "QPushButton:hover, QPushButton:focus { background: %8; border-color: %5; }\n"
+        "QDialog#ConditionalBreakpointDialog QPushButton:hover, QDialog#ConditionalBreakpointDialog QPushButton:focus { background: %8; border-color: %5; }\n"
+        "QDialog#ConditionalBreakpointDialog QPushButton:disabled { background: %18; color: %19; border-color: %4; }\n"
         "QPushButton#removeBreakpointBtn { background: transparent; color: %9; border: 1px solid transparent; "
         "padding: 2px 6px; font-weight: 600; }\n"
         "QPushButton#removeBreakpointBtn:hover { background: %10; border-color: %9; }\n"
@@ -664,7 +666,9 @@ void ConditionalBreakpointDialog::reloadStyle() {
              QString::number(uiPt + 0.5, 'f', 1),
              QString::number(codePt, 'f', 1),
              codeCss,
-             QString::number(ctrlMinH)));
+             QString::number(ctrlMinH),
+             pal.disabledBgHex,
+             pal.disabledTextHex));
 
     if (m_makeDefaultBtn) m_makeDefaultBtn->setMinimumHeight(ctrlMinH);
     if (m_conditionEdit) m_conditionEdit->setMinimumHeight(ctrlMinH);

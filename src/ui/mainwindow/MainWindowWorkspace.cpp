@@ -8,6 +8,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "MainWindowChromeStyles.hpp"
 #include <QCoreApplication>
 #include "../../core/binary/ElfBinaryInspector.hpp"
 #include "../../core/hpc/dap/DapCoordinator.hpp"
@@ -863,14 +864,8 @@ QWidget* MainWindow::buildLazyHpcConsoleWidget() {
   const QString codeStack = gridlock::core::ThemeManager::codeFontCssStack();
   const QString uiPtStr = QString::number(gridlock::core::ThemeManager::uiFont().pointSizeF(), 'g', 4);
   const QString codePtStr = QString::number(gridlock::core::ThemeManager::codeFont().pointSizeF(), 'g', 4);
-  m_spackManager->setStyleSheet(QStringLiteral(
-      "#HpcConsoleDock { background-color: %1; font-family: %5; } "
-      "#HpcConsoleDock QLabel { color: %2; font-family: %5; font-size: %7pt; font-weight: 700; padding: 0px 4px; } "
-      "#HpcConsoleDock QTableWidget { background-color: %3; alternate-background-color: %1; color: %2; "
-      "border: none; border-top: 1px solid %4; border-bottom: 1px solid %4; font-family: %5; font-size: %7pt; padding: 2px 4px; } "
-      "#HpcConsoleDock QTextBrowser, #HpcConsoleDock QPlainTextEdit { background-color: %3; alternate-background-color: %1; "
-      "color: %2; border: none; border-top: 1px solid %4; border-bottom: 1px solid %4; font-family: %6; font-size: %8pt; padding: 2px 4px; }")
-                                    .arg(pal.headerHex, pal.textHex, pal.canvasHex, pal.borderHex, uiStack, codeStack, uiPtStr, codePtStr));
+  m_spackManager->setStyleSheet(
+      chrome_styles::hpcConsoleDockStyle(pal, uiStack, codeStack, uiPtStr, codePtStr));
   return m_spackManager;
 }
 

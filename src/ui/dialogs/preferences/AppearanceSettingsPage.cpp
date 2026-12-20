@@ -80,7 +80,8 @@ AppearanceSettingsPage::AppearanceSettingsPage(QWidget* parent)
     m_importThemeBtn->setCursor(Qt::PointingHandCursor);
     m_importThemeBtn->setToolTip(
         tr("Experimental: statically import a Base16 YAML (*.yaml, *.yml), Vim (*.vim), or "
-           "Emacs (*-theme.el) color scheme into your global GridLock config directory."));
+           "Emacs (*-theme.el) color scheme into your global GridLock config directory "
+           "(writes theme file immediately; not reverted by Cancel)."));
     connect(m_importThemeBtn, &QPushButton::clicked, this,
             &AppearanceSettingsPage::openImportThemeDialog);
     themeRow->addWidget(m_importThemeBtn);
@@ -90,7 +91,8 @@ AppearanceSettingsPage::AppearanceSettingsPage(QWidget* parent)
     m_removeThemeBtn->setCursor(Qt::PointingHandCursor);
     m_removeThemeBtn->setEnabled(false);
     m_removeThemeBtn->setToolTip(
-        tr("Delete the selected user-imported global theme from your GridLock config directory."));
+        tr("Delete the selected user-imported global theme from your GridLock config directory "
+           "(takes effect immediately; not reverted by Cancel)."));
     connect(m_removeThemeBtn, &QPushButton::clicked, this, [this]() {
         removeSelectedImportedTheme();
     });
@@ -99,7 +101,7 @@ AppearanceSettingsPage::AppearanceSettingsPage(QWidget* parent)
     form->addRow(tr("Color Theme:"), themeRow);
 
     m_importStatusLabel = new QLabel(
-        tr("Experimental: Import Base16 YAML, Vim (.vim), or Emacs (*-theme.el) color schemes globally across all projects."),
+        tr("Experimental: Import or Remove modifies global theme files immediately; selecting a theme applies on Apply or OK."),
         this);
     m_importStatusLabel->setObjectName(QStringLiteral("themeImportStatusLabel"));
     m_importStatusLabel->setWordWrap(true);

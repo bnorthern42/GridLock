@@ -350,8 +350,8 @@ void EditingSettingsPage::refreshEdgeColumnShadowSwatch() {
             QStringLiteral("QToolButton#edgeColumnShadowColorBtn { background-color: %1; color: %2; "
                            "border: 1px solid %3; border-radius: 5px; padding: 3px 10px; font-weight: 600; }"
                            "QToolButton#edgeColumnShadowColorBtn:hover { border: 1.5px solid %4; }"
-                           "QToolButton#edgeColumnShadowColorBtn:disabled { opacity: 0.5; color: %5; }")
-                .arg(blended.name(), fgHex, pal.borderHex, pal.accentHex, pal.mutedTextHex));
+                           "QToolButton#edgeColumnShadowColorBtn:disabled { background-color: %5; color: %6; border: 1px solid %3; }")
+                .arg(blended.name(), fgHex, pal.borderHex, pal.accentHex, pal.disabledBgHex, pal.disabledTextHex));
     }
     if (m_edgeColumnShadowResetBtn) {
         m_edgeColumnShadowResetBtn->setEnabled(enabled && isCustom);

@@ -11,6 +11,7 @@
 
 #include "../../core/mpi/MpiLimits.hpp"
 #include "MainWindow.hpp"
+#include "MainWindowChromeStyles.hpp"
 #include "../EditorTabManager.hpp"
 #include "../views/editor/SourceCodeView.hpp"
 
@@ -258,14 +259,8 @@ void MainWindow::setupToolbar() {
   auto* launchPanel = new QWidget(launchOptMenu);
   launchPanel->setObjectName(QStringLiteral("toolbarLaunchOptionsPanel"));
   launchPanel->setMinimumWidth(320);
-  launchPanel->setStyleSheet(QStringLiteral(
-      "QWidget#toolbarLaunchOptionsPanel, QWidget#toolbarLaunchOptionsPanel QLabel, "
-      "QWidget#toolbarLaunchOptionsPanel QCheckBox { background: %1; color: %2; font-family: %6; font-size: %7pt; } "
-      "QWidget#toolbarLaunchOptionsPanel QLineEdit { background: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 6px; min-height: 22px; font-family: %6; font-size: %7pt; } "
-      "QWidget#toolbarLaunchOptionsPanel QPushButton { background: %5; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 8px; min-height: 22px; font-family: %6; font-size: %7pt; } "
-      "QWidget#toolbarLaunchOptionsPanel QCheckBox { spacing: 6px; }")
-      .arg(lpPal.headerHex, lpPal.textHex, lpPal.inputHex, lpPal.borderHex, lpPal.surfaceHex,
-           core::ThemeManager::uiFontCssStack(), lpPtStr));
+  launchPanel->setStyleSheet(chrome_styles::toolbarLaunchOptionsPanelStyle(
+      lpPal, core::ThemeManager::uiFontCssStack(), lpPtStr));
   auto* lpForm = new QFormLayout(launchPanel);
   lpForm->setContentsMargins(10, 8, 10, 8); lpForm->setSpacing(6);
   m_launchOptionsArgsEdit = new QLineEdit(launchPanel);
@@ -461,11 +456,8 @@ void MainWindow::setupToolbar() {
   m_asmStepBadge = new QLabel(tr("[ASM STEP]"), toolbar);
   m_asmStepBadge->setObjectName(QStringLiteral("toolbarAsmStepBadge"));
   const qreal asmBadgePt = (std::max)(8.5, core::ThemeManager::uiFont().pointSizeF() - 1.0);
-  m_asmStepBadge->setStyleSheet(QStringLiteral(
-      "QLabel#toolbarAsmStepBadge { background-color: %1; color: %2; border: 1px solid %3; "
-      "border-radius: 3px; padding: 1px 5px; font-family: %4; font-size: %5pt; font-weight: 700; }")
-      .arg(lpPal.surfaceHex, lpPal.infoHex, lpPal.borderHex,
-           core::ThemeManager::codeFontCssStack(), QString::number(asmBadgePt, 'g', 4)));
+  m_asmStepBadge->setStyleSheet(chrome_styles::toolbarAsmStepBadgeStyle(
+      lpPal, core::ThemeManager::codeFontCssStack(), QString::number(asmBadgePt, 'g', 4)));
   m_asmStepBadge->setToolTip(tr("Auto-Assembly Step Mode: sourceless frame detected. F11 routes to stepi (-exec-step-instruction) and F10 routes to nexti (-exec-next-instruction)."));
   m_asmStepBadgeAct = wrapToolbarWidget(m_asmStepBadge, QStringLiteral("actionToolbarAsmStepBadge"));
   m_asmStepBadgeAct->setVisible(false);

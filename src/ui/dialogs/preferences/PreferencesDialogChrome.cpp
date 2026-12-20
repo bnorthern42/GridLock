@@ -50,36 +50,39 @@ void PreferencesDialog::applyDialogThemeChrome() {
                                  .arg(accentCol.green())
                                  .arg(accentCol.blue());
     const QString dlgCss = QStringLiteral(
-        "QDialog, QDialog#PreferencesDialog, QWidget#PreferencesDialog, "
-        "QStackedWidget, QStackedWidget > QWidget, QScrollArea { background-color: %1; color: %5; font-family: %9; font-size: %10pt; }"
+        "QDialog#PreferencesDialog, QWidget#PreferencesDialog, "
+        "QDialog#PreferencesDialog QStackedWidget, QDialog#PreferencesDialog QStackedWidget > QWidget, "
+        "QDialog#PreferencesDialog QScrollArea { background-color: %1; color: %5; font-family: %9; font-size: %10pt; }"
         "QScrollArea#preferencesPageScrollArea { padding: 4px 0px 8px 0px; }"
-        "QLabel, QCheckBox { color: %5; font-family: %9; font-size: %10pt; }"
-        "QLabel[role=\"formNote\"] { color: %12; font-family: %9; font-size: %11pt; margin-top: 4px; }"
-        "QLabel[role=\"warning\"] { color: %13; font-family: %9; font-size: %10pt; font-weight: 600; padding: 2px 4px; }"
-        "QLabel[role=\"error\"] { color: %14; font-family: %9; font-size: %10pt; font-weight: 700; }"
+        "QDialog#PreferencesDialog QStackedWidget QLabel, QDialog#PreferencesDialog QStackedWidget QCheckBox { color: %5; font-family: %9; font-size: %10pt; }"
+        "QDialog#PreferencesDialog QLabel[role=\"formNote\"] { color: %12; font-family: %9; font-size: %11pt; margin-top: 4px; }"
+        "QDialog#PreferencesDialog QLabel[role=\"warning\"] { color: %13; font-family: %9; font-size: %10pt; font-weight: 600; padding: 2px 4px; }"
+        "QDialog#PreferencesDialog QLabel[role=\"error\"] { color: %14; font-family: %9; font-size: %10pt; font-weight: 700; }"
         "QFrame#pluginRestartBanner { background-color: %15; border: 1px solid %13; border-radius: 5px; }"
-        "QGroupBox { background-color: %2; border: 1px solid %3; border-radius: 4px; "
+        "QDialog#PreferencesDialog QStackedWidget QGroupBox { background-color: %2; border: 1px solid %3; border-radius: 4px; "
         "margin-top: 8px; padding-top: 10px; color: %5; font-family: %9; font-size: %10pt; font-weight: 600; }"
-        "QLineEdit, QComboBox, QSpinBox { background-color: %1; color: %5; "
+        "QDialog#PreferencesDialog QStackedWidget QLineEdit, QDialog#PreferencesDialog QStackedWidget QComboBox, "
+        "QDialog#PreferencesDialog QStackedWidget QSpinBox { background-color: %1; color: %5; "
         "border: 1px solid %3; border-radius: 3px; padding: 1px 6px; min-height: %16px; font-family: %9; font-size: %10pt; }"
-        "QComboBox { padding-right: 22px; }"
-        "QSpinBox { padding-right: 24px; }"
-        "QSpinBox::up-button, QSpinBox::down-button { width: 20px; border-left: 1px solid %3; background: transparent; }"
-        "QSpinBox::up-button:hover, QSpinBox::down-button:hover { background-color: %6; }"
-        "QTableWidget { background-color: %1; alternate-background-color: %2; color: %5; selection-background-color: %8; selection-color: %5; gridline-color: %3; border: 1px solid %3; border-radius: 4px; }"
-        "QTableWidget::item { color: %5; padding: 2px 8px; border-top: 1px solid transparent; border-bottom: 1px solid transparent; }"
-        "QTableWidget::item:selected { background-color: %8; color: %5; border-top: 1px solid %4; border-bottom: 1px solid %4; }"
-        "QHeaderView:vertical { min-height: 0px; max-height: 16777215px; }"
-        "QHeaderView::section { background-color: %2; color: %5; border: none; border-bottom: 1px solid %3; border-right: 1px solid %3; padding: 4px 8px; font-weight: 600; }"
-        "QStackedWidget QPushButton { background-color: %2; color: %5; border: 1px solid %3; "
+        "QDialog#PreferencesDialog QStackedWidget QComboBox { padding-right: 22px; }"
+        "QDialog#PreferencesDialog QStackedWidget QSpinBox { padding-right: 24px; }"
+        "QDialog#PreferencesDialog QStackedWidget QSpinBox::up-button, QDialog#PreferencesDialog QStackedWidget QSpinBox::down-button { width: 20px; border-left: 1px solid %3; background: transparent; }"
+        "QDialog#PreferencesDialog QStackedWidget QSpinBox::up-button:hover, QDialog#PreferencesDialog QStackedWidget QSpinBox::down-button:hover { background-color: %6; }"
+        "QDialog#PreferencesDialog QStackedWidget QTableWidget { background-color: %1; alternate-background-color: %2; color: %5; selection-background-color: %8; selection-color: %5; gridline-color: %3; border: 1px solid %3; border-radius: 4px; }"
+        "QDialog#PreferencesDialog QStackedWidget QTableWidget::item { color: %5; padding: 2px 8px; border-top: 1px solid transparent; border-bottom: 1px solid transparent; }"
+        "QDialog#PreferencesDialog QStackedWidget QTableWidget::item:selected { background-color: %8; color: %5; border-top: 1px solid %4; border-bottom: 1px solid %4; }"
+        "QDialog#PreferencesDialog QStackedWidget QHeaderView:vertical { min-height: 0px; max-height: 16777215px; }"
+        "QDialog#PreferencesDialog QStackedWidget QHeaderView::section { background-color: %2; color: %5; border: none; border-bottom: 1px solid %3; border-right: 1px solid %3; padding: 4px 8px; font-weight: 600; }"
+        "QDialog#PreferencesDialog QStackedWidget QPushButton { background-color: %2; color: %5; border: 1px solid %3; "
         "border-radius: 3px; padding: 2px 10px; min-height: %16px; font-family: %9; font-size: %10pt; }"
-        "QStackedWidget QPushButton:hover { background-color: %6; color: %7; border-color: %4; }"
-        "QStackedWidget QPushButton:focus { border: 1.5px solid %4; }"
-        "QStackedWidget QPushButton:disabled { background-color: %1; color: %17; border-color: %3; }"
-        "QLabel#separator { background-color: %3; }")
+        "QDialog#PreferencesDialog QStackedWidget QPushButton:hover { background-color: %6; color: %7; border-color: %4; }"
+        "QDialog#PreferencesDialog QStackedWidget QPushButton:focus { border: 1.5px solid %4; }"
+        "QDialog#PreferencesDialog QStackedWidget QPushButton:disabled { background-color: %18; color: %17; border-color: %3; }"
+        "QDialog#PreferencesDialog QLabel#separator { background-color: %3; }")
                                .arg(canvas, header, border, accent, text, hoverBg, hoverFg, selRowBg,
                                     uiStack, uiPt, notePt, pal.mutedTextHex, pal.warningHex,
-                                    pal.errorHex, pal.warningBgHex, ctrlMinH, pal.disabledTextHex);
+                                    pal.errorHex, pal.warningBgHex, ctrlMinH, pal.disabledTextHex,
+                                    pal.disabledBgHex);
     if (styleSheet() != dlgCss) {
         setStyleSheet(dlgCss);
         ensurePolished();

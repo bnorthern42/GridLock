@@ -74,10 +74,17 @@ void DisassemblyView::setupDecompilerUi(QSplitter* splitSplitter, const QFont& f
   decompFooter->setFixedHeight(24);
   const auto& tm = gridlock::core::ThemeManager::instance();
   const auto pal = tm.paletteForTheme(tm.activeThemeId());
+  const QFont codeF = gridlock::core::ThemeManager::codeFont();
+  const double footerPt = (std::max)(8.0, (codeF.pointSizeF() > 0.0 ? codeF.pointSizeF() : 9.5) - 1.5);
   decompFooter->setStyleSheet(QStringLiteral(
-      "background: %1; border-top: 1px solid %2; "
-      "font-family: 'JetBrains Mono', monospace; font-size: 8pt; color: %3;")
-      .arg(pal.headerHex, pal.borderHex, pal.textHex));
+      "QWidget#decompilerFooterBar { background: %1; border-top: 1px solid %2; }"
+      "QWidget#decompilerFooterBar QLabel, QWidget#decompilerFooterBar QCheckBox { "
+      "font-family: %4; font-size: %5pt; color: %3; }"
+      "QWidget#decompilerFooterBar QPushButton:disabled, QWidget#decompilerFooterBar QCheckBox:disabled { "
+      "color: %6; background: %7; }")
+      .arg(pal.headerHex, pal.borderHex, pal.textHex,
+           gridlock::core::ThemeManager::codeFontCssStack(),
+           QString::number(footerPt, 'f', 1), pal.disabledTextHex, pal.disabledBgHex));
   auto* footerLayout = new QHBoxLayout(decompFooter);
   footerLayout->setContentsMargins(6, 1, 6, 1);
   footerLayout->setSpacing(6);

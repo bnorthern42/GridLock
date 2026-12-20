@@ -78,25 +78,47 @@ DocksPanelsSettingsPage::DocksPanelsSettingsPage(MainWindow* mainWindow, QWidget
   root->addLayout(profileRow);
 
   connect(m_profileCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
-          [this](int) { loadSelectedProfileToGrid(); });
+          [this](int) {
+            if (m_profileCombo) m_stagedActiveId = m_profileCombo->currentData().toString();
+            loadSelectedProfileToGrid();
+          });
   connect(m_saveProfileBtn, &QPushButton::clicked, this, [this]() {
     if (!m_profileCombo) return;
     const QString id = m_profileCombo->currentData().toString();
-    core::ConfigManager::instance().updateLayoutProfileState(id, QString(), collectVisibleDockNames());
+    const QStringList docks = collectVisibleDockNames();
+    for (auto& p : m_stagedProfiles) {
+      if (p.id == id) {
+        p.visibleDocks = docks;
+        break;
+      }
+    }
+    m_stagedOps.append({StagedProfileOp::Kind::SaveState, id, QString(), docks});
+    m_profilesDirty = true;
   });
   connect(m_newProfileBtn, &QPushButton::clicked, this, [this]() {
     bool ok = false;
     const QString name = QInputDialog::getText(
         this, tr("New Layout Profile"), tr("Profile name:"), QLineEdit::Normal, QString(), &ok);
-    if (!ok || name.trimmed().isEmpty()) return;
-    auto& cfg = core::ConfigManager::instance();
-    const QString newId = cfg.addLayoutProfile(name, QString(), collectVisibleDockNames());
-    if (newId.isEmpty()) {
-      QMessageBox::warning(this, tr("Duplicate Profile"),
-                           tr("A layout profile with that name already exists."));
-      return;
+    const QString trimmed = name.trimmed();
+    if (!ok || trimmed.isEmpty()) return;
+    for (const auto& existing : std::as_const(m_stagedProfiles)) {
+      if (existing.name.compare(trimmed, Qt::CaseInsensitive) == 0) {
+        QMessageBox::warning(this, tr("Duplicate Profile"),
+                             tr("A layout profile with that name already exists."));
+        return;
+      }
     }
-    cfg.setActiveLayoutProfile(newId);
+    const QString tempId = QStringLiteral("__staged_profile_%1").arg(m_nextTempProfileSeq++);
+    const QStringList docks = collectVisibleDockNames();
+    core::LayoutProfile np;
+    np.id = tempId;
+    np.name = trimmed;
+    np.visibleDocks = docks;
+    np.isBuiltIn = false;
+    m_stagedProfiles.append(np);
+    m_stagedActiveId = tempId;
+    m_stagedOps.append({StagedProfileOp::Kind::Add, tempId, trimmed, docks});
+    m_profilesDirty = true;
     refreshProfileList();
     loadSelectedProfileToGrid();
   });
@@ -107,33 +129,60 @@ DocksPanelsSettingsPage::DocksPanelsSettingsPage(MainWindow* mainWindow, QWidget
     const QString newName = QInputDialog::getText(
         this, tr("Rename Layout Profile"), tr("New profile name:"), QLineEdit::Normal,
         m_profileCombo->currentText(), &ok);
-    if (!ok || newName.trimmed().isEmpty()) return;
-    if (!core::ConfigManager::instance().renameLayoutProfile(id, newName)) {
-      QMessageBox::warning(this, tr("Rename Failed"),
-                           tr("Profile name cannot be empty or duplicate an existing profile."));
-      return;
+    const QString trimmed = newName.trimmed();
+    if (!ok || trimmed.isEmpty()) return;
+    for (const auto& existing : std::as_const(m_stagedProfiles)) {
+      if (existing.id != id && existing.name.compare(trimmed, Qt::CaseInsensitive) == 0) {
+        QMessageBox::warning(this, tr("Rename Failed"),
+                             tr("Profile name cannot be empty or duplicate an existing profile."));
+        return;
+      }
     }
+    for (auto& p : m_stagedProfiles) {
+      if (p.id == id) {
+        p.name = trimmed;
+        break;
+      }
+    }
+    m_stagedOps.append({StagedProfileOp::Kind::Rename, id, trimmed, {}});
+    m_profilesDirty = true;
     refreshProfileList();
   });
   connect(m_deleteProfileBtn, &QPushButton::clicked, this, [this]() {
     if (!m_profileCombo) return;
     const QString id = m_profileCombo->currentData().toString();
-    if (core::ConfigManager::instance().deleteLayoutProfile(id)) {
-      refreshProfileList();
-      loadSelectedProfileToGrid();
+    for (int i = 0; i < m_stagedProfiles.size(); ++i) {
+      if (m_stagedProfiles.at(i).id == id) {
+        if (m_stagedProfiles.at(i).isBuiltIn || m_stagedProfiles.size() <= 1) return;
+        m_stagedProfiles.removeAt(i);
+        m_stagedOps.append({StagedProfileOp::Kind::Delete, id, QString(), {}});
+        m_profilesDirty = true;
+        if (m_stagedActiveId == id) {
+          m_stagedActiveId = m_stagedProfiles.isEmpty() ? QStringLiteral("source") : m_stagedProfiles.first().id;
+        }
+        refreshProfileList();
+        loadSelectedProfileToGrid();
+        return;
+      }
     }
   });
   connect(m_resetProfilesBtn, &QPushButton::clicked, this, [this]() {
     const QString selectedId = m_profileCombo ? m_profileCombo->currentData().toString() : QString();
-    core::ConfigManager::instance().resetBuiltInLayoutProfiles();
-    refreshProfileList();
-    if (m_profileCombo && !selectedId.isEmpty()) {
-      const int idx = m_profileCombo->findData(selectedId);
-      if (idx >= 0) {
-        const QSignalBlocker blocker(m_profileCombo);
-        m_profileCombo->setCurrentIndex(idx);
+    const auto fresh = core::ConfigManager::instance().layoutProfiles();
+    for (auto& p : m_stagedProfiles) {
+      if (!p.isBuiltIn) continue;
+      for (const auto& orig : fresh) {
+        if (orig.id == p.id) {
+          p.visibleDocks = orig.visibleDocks;
+          p.windowStateBase64 = orig.windowStateBase64;
+          break;
+        }
       }
     }
+    m_stagedOps.append({StagedProfileOp::Kind::ResetBuiltIns, QString(), QString(), {}});
+    m_profilesDirty = true;
+    m_stagedActiveId = selectedId;
+    refreshProfileList();
     loadSelectedProfileToGrid();
   });
 
@@ -172,11 +221,21 @@ DocksPanelsSettingsPage::DocksPanelsSettingsPage(MainWindow* mainWindow, QWidget
   refreshProfilePreview();
 }
 
+void DocksPanelsSettingsPage::reloadStagedProfilesFromConfig() {
+  auto& cfg = core::ConfigManager::instance();
+  m_stagedProfiles = cfg.layoutProfiles();
+  m_stagedActiveId = cfg.activeLayoutProfileId();
+  m_stagedOps.clear();
+  m_profilesDirty = false;
+}
+
 void DocksPanelsSettingsPage::refreshProfileList() {
   if (!m_profileCombo) return;
-  auto& cfg = core::ConfigManager::instance();
-  const auto profiles = cfg.layoutProfiles();
-  const QString activeId = cfg.activeLayoutProfileId();
+  if (m_stagedProfiles.isEmpty() && !m_profilesDirty) {
+    reloadStagedProfilesFromConfig();
+  }
+  const auto& profiles = m_stagedProfiles;
+  const QString activeId = m_stagedActiveId;
 
   m_profileCombo->blockSignals(true);
   m_profileCombo->clear();
@@ -202,11 +261,10 @@ void DocksPanelsSettingsPage::loadSelectedProfileToGrid() {
   if (!m_profileCombo) return;
   const QString id = m_profileCombo->currentData().toString();
   if (id.isEmpty()) return;
-  const auto profiles = core::ConfigManager::instance().layoutProfiles();
-  for (const auto& p : profiles) {
+  for (const auto& p : std::as_const(m_stagedProfiles)) {
     if (p.id == id) {
       if (m_deleteProfileBtn) {
-        m_deleteProfileBtn->setEnabled(!p.isBuiltIn && profiles.size() > 1);
+        m_deleteProfileBtn->setEnabled(!p.isBuiltIn && m_stagedProfiles.size() > 1);
       }
       if (m_gridWidget) {
         m_gridWidget->applyCheckedPanelLabels(p.visibleDocks);
@@ -217,6 +275,9 @@ void DocksPanelsSettingsPage::loadSelectedProfileToGrid() {
 }
 
 void DocksPanelsSettingsPage::refreshProfilePreview() {
+  if (!m_profilesDirty) {
+    reloadStagedProfilesFromConfig();
+  }
   refreshProfileList();
   loadSelectedProfileToGrid();
 }
@@ -249,12 +310,39 @@ void DocksPanelsSettingsPage::syncFromMainWindow() {
 
 void DocksPanelsSettingsPage::applySettings() {
   auto& cfg = core::ConfigManager::instance();
+  QHash<QString, QString> tempToRealId;
+  auto resolveId = [&tempToRealId](const QString& id) -> QString {
+    return tempToRealId.value(id, id);
+  };
+  for (const auto& op : std::as_const(m_stagedOps)) {
+    switch (op.kind) {
+      case StagedProfileOp::Kind::SaveState:
+        cfg.updateLayoutProfileState(resolveId(op.id), QString(), op.visibleDocks);
+        break;
+      case StagedProfileOp::Kind::Add: {
+        const QString createdId = cfg.addLayoutProfile(op.name, QString(), op.visibleDocks);
+        if (!createdId.isEmpty()) tempToRealId.insert(op.id, createdId);
+        break;
+      }
+      case StagedProfileOp::Kind::Rename:
+        cfg.renameLayoutProfile(resolveId(op.id), op.name);
+        break;
+      case StagedProfileOp::Kind::Delete:
+        cfg.deleteLayoutProfile(resolveId(op.id));
+        break;
+      case StagedProfileOp::Kind::ResetBuiltIns:
+        cfg.resetBuiltInLayoutProfiles();
+        break;
+    }
+  }
   if (m_profileCombo) {
-    const QString id = m_profileCombo->currentData().toString();
+    const QString id = resolveId(m_profileCombo->currentData().toString());
     if (!id.isEmpty()) {
       cfg.setActiveLayoutProfile(id);
     }
   }
+  reloadStagedProfilesFromConfig();
+  refreshProfileList();
   if (m_mainWindow) {
     m_mainWindow->syncViewMenuCheckStates();
     if (m_gridWidget) {
@@ -262,6 +350,12 @@ void DocksPanelsSettingsPage::applySettings() {
     }
     m_mainWindow->persistWindowLayoutState();
   }
+}
+
+void DocksPanelsSettingsPage::revertChanges() {
+  reloadStagedProfilesFromConfig();
+  refreshProfileList();
+  loadSelectedProfileToGrid();
 }
 
 void DocksPanelsSettingsPage::showEvent(QShowEvent* event) {

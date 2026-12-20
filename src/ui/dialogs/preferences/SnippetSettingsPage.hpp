@@ -36,6 +36,7 @@ class SnippetSettingsPage : public QWidget {
 
   /// @brief Persists any staged edits (including trigger renames) in the active snippet editor.
   void applySettings();
+  void revertChanges();
 
   /// @brief Reloads both the Installed Snippets list and Installed Packs table from disk.
   void refreshAll();
@@ -111,6 +112,7 @@ class SnippetSettingsPage : public QWidget {
   int m_selectedModelIndex = -1;
   bool m_updatingForm = false;
   bool m_editorDirty = false;
+  QHash<QString, bool> m_pendingEnabledToggles;
 
   // Tab 2 controls
   core::editor::SnippetPackImporter* m_importer = nullptr;

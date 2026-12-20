@@ -480,9 +480,13 @@ void ProjectExplorerWidget::reloadStyle() {
       "QLineEdit:focus { border: 1px solid %4; }").arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.accentHex, uiStack, uiPtStr);
   if (m_explorerFilterEdit) {
     m_explorerFilterEdit->setStyleSheet(filterStyle);
-    if (m_explorerFilterEdit->parentWidget()) {
-      m_explorerFilterEdit->parentWidget()->setStyleSheet(
-          QStringLiteral("background-color: %1; border-bottom: 1px solid %2;").arg(pal.headerHex, pal.borderHex));
+    if (QWidget* filterBar = m_explorerFilterEdit->parentWidget()) {
+      if (filterBar->objectName().isEmpty()) {
+        filterBar->setObjectName(QStringLiteral("explorerFilterBar"));
+      }
+      filterBar->setStyleSheet(
+          QStringLiteral("QWidget#%1 { background-color: %2; border-bottom: 1px solid %3; }")
+              .arg(filterBar->objectName(), pal.headerHex, pal.borderHex));
     }
   }
 

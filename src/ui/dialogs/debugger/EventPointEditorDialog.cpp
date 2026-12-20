@@ -670,23 +670,25 @@ void EventPointEditorDialog::reloadStyle() {
       "QDialog#EventPointEditorDialog { background: %1; color: %2; }\n"
       "QScrollArea#eventPointFormScrollArea, QWidget#eventPointFormBody, "
       "QStackedWidget#eventTargetFieldsStack, QStackedWidget#eventTargetFieldsStack > QWidget { background: transparent; border: none; }\n"
-      "QLabel { color: %2; font-size: %9pt; }\n"
+      "QWidget#eventPointFormBody QLabel, QDialog#EventPointEditorDialog > QLabel { color: %2; font-size: %9pt; }\n"
       "QLabel#createEventDialogIcon { color: %3; font-size: %10pt; font-weight: 700; }\n"
       "QLabel#createEventDialogTitle, QLabel#actionsSectionTitle { color: %2; font-size: %11pt; font-weight: 700; }\n"
       "QFrame#eventDialogDivider { background: %4; border: none; }\n"
-      "QLineEdit, QComboBox, QSpinBox { background: %5; color: %2; border: 1px solid %4; "
+      "QWidget#eventPointFormBody QLineEdit, QWidget#eventPointFormBody QComboBox, QWidget#eventPointFormBody QSpinBox { background: %5; color: %2; border: 1px solid %4; "
       "border-radius: 6px; padding: 4px 8px; min-height: %12px; font-size: %9pt; }\n"
-      "QLineEdit:focus, QComboBox:focus, QSpinBox:focus { border-color: %3; }\n"
-      "QCheckBox, QRadioButton { color: %2; spacing: 7px; font-size: %9pt; }\n"
-      "QCheckBox:disabled { color: %6; }\n"
+      "QWidget#eventPointFormBody QLineEdit:focus, QWidget#eventPointFormBody QComboBox:focus, QWidget#eventPointFormBody QSpinBox:focus { border-color: %3; }\n"
+      "QWidget#eventPointFormBody QCheckBox, QWidget#eventPointFormBody QRadioButton { color: %2; spacing: 7px; font-size: %9pt; }\n"
+      "QWidget#eventPointFormBody QCheckBox:disabled { color: %6; }\n"
       "QFrame#configPreviewCard { background: %7; border: 1px solid %4; border-radius: 8px; }\n"
       "QLabel#configPreviewCaption, QLabel#configPreviewSubline { color: %6; font-size: %13pt; }\n"
       "QLabel#configPreviewHeadline { color: %2; font-size: %9pt; font-weight: 700; }\n"
       "QLabel#eventPointValidationLabel { background: %14; color: %15; border: 1px solid %15; "
       "border-radius: 6px; padding: 6px 10px; font-size: %9pt; font-weight: 600; }\n"
-      "QPushButton { background: %7; color: %2; border: 1px solid %4; border-radius: 6px; "
+      "QDialog#EventPointEditorDialog > QPushButton, QWidget#eventPointFormBody QPushButton { background: %7; color: %2; border: 1px solid %4; border-radius: 6px; "
       "padding: 5px 12px; min-height: %12px; font-size: %9pt; }\n"
-      "QPushButton:hover, QPushButton:focus { border-color: %3; }\n"
+      "QDialog#EventPointEditorDialog > QPushButton:hover, QDialog#EventPointEditorDialog > QPushButton:focus, "
+      "QWidget#eventPointFormBody QPushButton:hover, QWidget#eventPointFormBody QPushButton:focus { border-color: %3; }\n"
+      "QDialog#EventPointEditorDialog > QPushButton:disabled, QWidget#eventPointFormBody QPushButton:disabled { background: %16; color: %17; border-color: %4; }\n"
       "QPushButton#confirmCreateEventPointBtn { background: %3; color: %8; border-color: %3; font-weight: 600; }\n")
       .arg(p.canvasHex, p.textHex, p.accentHex, p.borderHex, p.inputHex, p.mutedTextHex,
            p.surfaceHex, p.accentTextHex,
@@ -695,7 +697,7 @@ void EventPointEditorDialog::reloadStyle() {
            QString::number(uiPt + 0.5, 'f', 1),
            QString::number(ctrlMinH),
            QString::number((std::max)(7.5, uiPt - 0.5), 'f', 1),
-           p.errorBgHex, p.errorHex));
+           p.errorBgHex, p.errorHex, p.disabledBgHex, p.disabledTextHex));
 }
 
 }  // namespace gridlock::ui

@@ -429,15 +429,16 @@ void SymbolsDockWidget::reloadStyle() {
   const int rowH = (std::max)(22, QFontMetrics(gridlock::core::ThemeManager::codeFont()).height() + 6);
 
   const QString btnStyle = QStringLiteral(
-      "QPushButton { background-color: %1; color: %2; border: 1px solid %3; "
+      "QWidget#symbolsModeBar > QPushButton { background-color: %1; color: %2; border: 1px solid %3; "
       "border-radius: 3px; padding: 2px 6px; font-family: %6; font-size: %7pt; font-weight: 600; min-height: %8px; }"
-      "QPushButton:hover { background-color: %9; border: 1px solid %4; color: %2; }"
-      "QPushButton:checked { background-color: %4; color: %5; border: 1px solid %4; }"
-      "QPushButton:focus { border: 1.5px solid %4; outline: none; }")
+      "QWidget#symbolsModeBar > QPushButton:hover { background-color: %9; border: 1px solid %4; color: %2; }"
+      "QWidget#symbolsModeBar > QPushButton:checked { background-color: %4; color: %5; border: 1px solid %4; }"
+      "QWidget#symbolsModeBar > QPushButton:focus { border: 1.5px solid %4; outline: none; }"
+      "QWidget#symbolsModeBar > QPushButton:disabled { background-color: %10; color: %11; border: 1px solid %3; }")
       .arg(pal.headerHex, pal.textHex, pal.borderHex, pal.accentHex, pal.accentTextHex,
            uiStack, uiPtStr)
       .arg(ctrlH - 4)
-      .arg(pal.hoverHex);
+      .arg(pal.hoverHex, pal.disabledBgHex, pal.disabledTextHex);
 
   if (auto* modeBar = findChild<QWidget*>(QStringLiteral("symbolsModeBar"))) {
     modeBar->setStyleSheet(
@@ -446,12 +447,12 @@ void SymbolsDockWidget::reloadStyle() {
         btnStyle);
   }
   for (QPushButton* btn : {m_symbolsBtn, m_stringsBtn}) {
-    if (btn) btn->setStyleSheet(btnStyle);
+    if (btn) btn->setStyleSheet(QString());
   }
 
   if (m_filterEdit) {
     m_filterEdit->setStyleSheet(QStringLiteral(
-        "QLineEdit { background-color: %1; color: %2; border: 1px solid %3; "
+        "QLineEdit#symbolsFilterEdit { background-color: %1; color: %2; border: 1px solid %3; "
         "border-radius: 3px; padding: 1px 6px; min-height: %7px; font-family: %5; font-size: %6pt; }"
         "QLineEdit:focus { border: 1.5px solid %4; }")
         .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.accentHex, uiStack, uiPtStr)

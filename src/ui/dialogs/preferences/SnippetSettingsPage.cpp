@@ -311,10 +311,15 @@ void SnippetSettingsPage::buildInstalledTab(QWidget* tab) {
     const QString targetFile = sn.sourceFilePath.isEmpty()
                                    ? core::editor::SnippetRegistry::globalSnippetsTomlPath()
                                    : sn.sourceFilePath;
-    (void)core::editor::SnippetRegistry::updateSnippetInTomlFile(
-        targetFile, sn.entryIndexInFile, sn);
-    core::editor::SnippetRegistry::instance().reloadAndWatch(activeWorkspaceRoot());
-    refreshAll();
+    const QString key = QStringLiteral("%1#%2").arg(targetFile).arg(sn.entryIndexInFile);
+    m_pendingEnabledToggles.insert(key, checked);
+    if (m_selectedModelIndex == modelIdx && m_editEnabledCheck) {
+      const QSignalBlocker blocker(m_editEnabledCheck);
+      m_editEnabledCheck->setChecked(checked);
+    }
+    if (m_installedStatusLabel) {
+      m_installedStatusLabel->setText(tr("Snippet enabled state staged. Click Apply or OK to save."));
+    }
   });
 
   auto markDirty = [this]() {
@@ -659,7 +664,35 @@ void SnippetSettingsPage::onOpenSnippetsTomlClicked() {
 }
 
 void SnippetSettingsPage::applySettings() {
+  if (!m_pendingEnabledToggles.isEmpty()) {
+    bool anyWritten = false;
+    for (const auto& sn : std::as_const(m_allSnippets)) {
+      const QString targetFile = sn.sourceFilePath.isEmpty()
+                                     ? core::editor::SnippetRegistry::globalSnippetsTomlPath()
+                                     : sn.sourceFilePath;
+      const QString key = QStringLiteral("%1#%2").arg(targetFile).arg(sn.entryIndexInFile);
+      if (auto it = m_pendingEnabledToggles.constFind(key); it != m_pendingEnabledToggles.constEnd()) {
+        auto updated = sn;
+        updated.enabled = it.value();
+        if (core::editor::SnippetRegistry::updateSnippetInTomlFile(
+                targetFile, updated.entryIndexInFile, updated)) {
+          anyWritten = true;
+        }
+      }
+    }
+    m_pendingEnabledToggles.clear();
+    if (anyWritten) {
+      core::editor::SnippetRegistry::instance().reloadAndWatch(activeWorkspaceRoot());
+    }
+  }
   if (m_editorDirty) (void)saveSelectedSnippetChanges();
+}
+
+void SnippetSettingsPage::revertChanges() {
+  const bool hadPending = !m_pendingEnabledToggles.isEmpty() || m_editorDirty;
+  m_pendingEnabledToggles.clear();
+  m_editorDirty = false;
+  if (hadPending) refreshAll();
 }
 
 MainWindow* SnippetSettingsPage::resolveMainWindow() const {

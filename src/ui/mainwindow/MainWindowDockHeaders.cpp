@@ -4,6 +4,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "MainWindowChromeStyles.hpp"
 #include "../dialogs/debugger/EventPointEditorDialog.hpp"
 #include "../docks/BreakpointsDockWidget.hpp"
 #include "../docks/ExecutionControlDock.hpp"
@@ -139,16 +140,7 @@ QWidget* MainWindow::setupDockTitleBar(QDockWidget* dock, const QString& titleTe
   header->setMaximumHeight(maxH);
   header->setMinimumWidth(0);
 
-  header->setStyleSheet(QStringLiteral(
-      "#customDockHeader { background: %1; border-bottom: 1px solid %2; font-family: %4; } "
-      "#customDockHeader[collapsed=\"true\"] { background: transparent; border: none; margin: 0px; padding: 0px; } "
-      "#customDockHeader QLabel { color: %3; font-family: %4; font-size: %5pt; font-weight: 700; padding-left: 4px; } "
-      "#dockFloatBtn, #dockCloseBtn { background: transparent; color: %3; border: none; font-family: %4; font-size: %5pt; "
-      "font-weight: 700; min-width: %6px; max-width: %6px; min-height: %6px; max-height: %6px; padding: 0px; } "
-      "#dockFloatBtn:hover, #dockCloseBtn:hover { background: %2; color: %3; border-radius: 2px; } "
-      "#dockFloatBtn:focus, #dockCloseBtn:focus { border: 1.5px solid %7; outline: none; border-radius: 2px; }")
-      .arg(pal.headerHex, pal.borderHex, pal.textHex, uiStack, uiPtStr)
-      .arg(hdrBtnPx).arg(pal.accentHex));
+  header->setStyleSheet(chrome_styles::customDockHeaderStyle(pal, uiStack, uiPtStr, hdrBtnPx));
 
   auto* hLayout = new QHBoxLayout(header);
   hLayout->setContentsMargins(4, 2, 2, 2);

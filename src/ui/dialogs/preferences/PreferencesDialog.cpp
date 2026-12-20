@@ -483,21 +483,30 @@ void PreferencesDialog::apply() {
 }
 
 void PreferencesDialog::acceptAndApply() {
-    apply();
-    if (m_hpcPage && !m_hpcPage->portValidationText().isEmpty()) {
-        if (m_categoryTree) {
-            for (int i = 0; i < m_categoryTree->topLevelItemCount(); ++i) {
-                QTreeWidgetItem* item = m_categoryTree->topLevelItem(i);
-                if (item && item->data(0, Qt::UserRole).toInt() == 5) {
-                    m_categoryTree->setCurrentItem(item);
-                    break;
+    if (m_hpcPage) {
+        auto& cfg = gridlock::core::ConfigManager::instance();
+        const int defaultRanks = m_debuggerPage ? m_debuggerPage->defaultRanks() : cfg.debuggerSettings().defaultRanks;
+        const int mpiRanks = cfg.projectSettings().mpiRanks;
+        const int slurmRanks = m_hpcIntegrationPage
+                                   ? (m_hpcIntegrationPage->slurmNodes() * m_hpcIntegrationPage->slurmTasks())
+                                   : 1;
+        const int configuredRanks = (std::max)({1, defaultRanks, mpiRanks, slurmRanks});
+        if (!m_hpcPage->validatePortRange(configuredRanks) || !m_hpcPage->portValidationText().isEmpty()) {
+            if (m_categoryTree) {
+                for (int i = 0; i < m_categoryTree->topLevelItemCount(); ++i) {
+                    QTreeWidgetItem* item = m_categoryTree->topLevelItem(i);
+                    if (item && item->data(0, Qt::UserRole).toInt() == 5) {
+                        m_categoryTree->setCurrentItem(item);
+                        break;
+                    }
                 }
+            } else if (m_stack) {
+                m_stack->setCurrentIndex(5);
             }
-        } else if (m_stack) {
-            m_stack->setCurrentIndex(5);
+            return;
         }
-        return;
     }
+    apply();
     accept();
 }
 
@@ -515,6 +524,8 @@ void PreferencesDialog::showEvent(QShowEvent* event) {
 void PreferencesDialog::reject() {
     if (m_appearancePage) m_appearancePage->revertThemePreview();
     if (m_toolbarPage) m_toolbarPage->revertExecutionToolbarPreview();
+    if (m_docksPanelsPage) m_docksPanelsPage->revertChanges();
+    if (m_snippetPage) m_snippetPage->revertChanges();
     QDialog::reject();
 }
 

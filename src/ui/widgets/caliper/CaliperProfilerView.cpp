@@ -593,15 +593,17 @@ void CaliperProfilerView::reloadStyle() {
   setStyleSheet(QStringLiteral(
                     "QWidget#CaliperProfilerView { background: %1; color: %2; font-family: '%3'; font-size: %4pt; } "
                     "QLabel#caliperProfInspectorHeading { font-weight: 700; color: %2; padding: 2px 0; } "
-                    "QPushButton { background: %5; color: %2; border: 1px solid %6; border-radius: 4px; padding: 3px 8px; } "
-                    "QPushButton:checked { background: %7; color: %8; border-color: %7; font-weight: 600; } "
-                    "QPushButton:hover { border-color: %7; } "
-                    "QLineEdit { background: %9; color: %2; border: 1px solid %6; border-radius: 4px; padding: 3px 6px; } "
-                    "QTableWidget { background: %1; alternate-background-color: %5; color: %2; border: 1px solid %6; }")
+                    "QWidget#CaliperProfilerView QPushButton { background: %5; color: %2; border: 1px solid %6; border-radius: 4px; padding: 3px 8px; } "
+                    "QWidget#CaliperProfilerView QPushButton:checked { background: %7; color: %8; border-color: %7; font-weight: 600; } "
+                    "QWidget#CaliperProfilerView QPushButton:hover { border-color: %7; } "
+                    "QWidget#CaliperProfilerView QPushButton:disabled { background: %10; color: %11; border-color: %6; } "
+                    "QWidget#CaliperProfilerView QLineEdit { background: %9; color: %2; border: 1px solid %6; border-radius: 4px; padding: 3px 6px; } "
+                    "QWidget#CaliperProfilerView QTableWidget { background: %1; alternate-background-color: %5; color: %2; border: 1px solid %6; }")
                     .arg(pal.canvasHex, pal.textHex, uiFont.family())
                     .arg(uiFont.pointSize())
                     .arg(pal.surfaceHex, pal.borderHex, pal.accentHex,
-                         pal.contrastTextFor(pal.accentHex), pal.inputHex));
+                         pal.contrastTextFor(pal.accentHex), pal.inputHex,
+                         pal.disabledBgHex, pal.disabledTextHex));
   if (m_flamegraph) m_flamegraph->update();
   if (m_timeline) m_timeline->update();
   if (m_compareCanvas) m_compareCanvas->update();

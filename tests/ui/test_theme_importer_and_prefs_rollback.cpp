@@ -5,12 +5,16 @@
  *        ToolbarSettingsPage.
  */
 
+#include "core/editor/SnippetRegistry.hpp"
 #include "core/managers/ConfigManager.hpp"
 #include "core/managers/ThemeImporter.hpp"
 #include "core/managers/ThemeManager.hpp"
 #include "ui/dialogs/preferences/AppearanceSettingsPage.hpp"
 #include "ui/dialogs/preferences/DebuggerSettingsPage.hpp"
+#include "ui/dialogs/preferences/DocksPanelsSettingsPage.hpp"
+#include "ui/dialogs/preferences/HpcSettingsPages.hpp"
 #include "ui/dialogs/preferences/PreferencesDialog.hpp"
+#include "ui/dialogs/preferences/SnippetSettingsPage.hpp"
 #include "ui/dialogs/preferences/ToolbarSettingsPage.hpp"
 
 #include <QApplication>
@@ -515,6 +519,92 @@ class TestThemeImporterAndPrefsRollback : public QObject {
     QCOMPARE(cfg.showEdgeColumnShadow(), true);
     QCOMPARE(cfg.edgeColumnShadowColor(), QStringLiteral("#30445566"));
     QCOMPARE(cfg.lspCompletionMinChars(), 5);
+  }
+
+  void testAcceptAndApplyValidatesHpcPortBeforeCommit() {
+    ScopedIsolatedConfig env;
+    QVERIFY(env.cfgDir.isValid() && env.wsDir.isValid());
+
+    auto& cfg = ConfigManager::instance();
+    cfg.setLspCompletionMinChars(3);
+    auto ps = cfg.projectSettings();
+    ps.mpiRanks = 600;
+    cfg.saveProjectSettings(ps);
+
+    PreferencesDialog dlg(nullptr, /*lazyPages=*/false, /*initialPage=*/1);
+    auto* editPage = dlg.editingPage();
+    auto* hpcPage = dlg.findChild<gridlock::ui::HpcSettingsPage*>();
+    QVERIFY(editPage != nullptr && hpcPage != nullptr);
+
+    auto* minCharsSpin = editPage->findChild<QSpinBox*>(QStringLiteral("lspCompletionMinCharsSpin"));
+    auto* basePortSpin = hpcPage->findChild<QSpinBox*>(QStringLiteral("baseGdbserverPortSpin"));
+    QVERIFY(minCharsSpin != nullptr && basePortSpin != nullptr);
+
+    // Mutate editing page AND set an out-of-range HPC base port (basePort + ranks > 65535).
+    minCharsSpin->setValue(7);
+    basePortSpin->setValue(65000);
+
+    QSignalSpy prefsSpy(&dlg, &PreferencesDialog::preferencesChanged);
+    dlg.acceptAndApply();
+    QApplication::processEvents();
+
+    // Validation failure must keep dialog unaccepted and leave other pages uncommitted.
+    QCOMPARE(dlg.result(), static_cast<int>(QDialog::Rejected));
+    QCOMPARE(prefsSpy.count(), 0);
+    QCOMPARE(cfg.lspCompletionMinChars(), 3);
+    QVERIFY(!hpcPage->portValidationText().isEmpty());
+  }
+
+  void testDocksPanelsAndSnippetPagesCancelRollback() {
+    ScopedIsolatedConfig env;
+    QVERIFY(env.cfgDir.isValid() && env.wsDir.isValid());
+
+    auto& cfg = ConfigManager::instance();
+    const auto initialProfiles = cfg.layoutProfiles();
+    QVERIFY(!initialProfiles.isEmpty());
+    const QString customId = cfg.addLayoutProfile(
+        QStringLiteral("RollbackProfile"), QString(), {QStringLiteral("Variables")});
+    QVERIFY(!customId.isEmpty());
+    cfg.setActiveLayoutProfile(customId);
+
+    // Seed one global snippet so SnippetSettingsPage table has an enabled checkbox row.
+    gridlock::core::editor::SnippetRegistry::instance().reloadAndWatch(env.wsDir.path());
+    const auto beforeSnippets = gridlock::core::editor::SnippetRegistry::allResolvedSnippets();
+    QVERIFY(!beforeSnippets.isEmpty());
+    const bool origFirstEnabled = beforeSnippets.first().enabled;
+
+    {
+      PreferencesDialog dlg(nullptr, /*lazyPages=*/false, /*initialPage=*/0);
+      auto* docksPage = dlg.findChild<gridlock::ui::DocksPanelsSettingsPage*>();
+      auto* snippetPage = dlg.findChild<gridlock::ui::SnippetSettingsPage*>();
+      QVERIFY(docksPage != nullptr && snippetPage != nullptr);
+
+      // Stage a deletion of the custom profile on DocksPanelsSettingsPage, then Cancel.
+      if (auto* delBtn = docksPage->findChild<QPushButton*>(QStringLiteral("deleteLayoutProfileBtn"))) {
+        if (delBtn->isEnabled()) delBtn->click();
+      }
+      // Stage toggling the first snippet enabled checkbox, then Cancel.
+      auto* snipTable = snippetPage->findChild<QTableWidget*>(QStringLiteral("installedSnippetsTable"));
+      QVERIFY(snipTable != nullptr && snipTable->rowCount() > 0);
+      QTableWidgetItem* chkItem = snipTable->item(0, 0);
+      QVERIFY(chkItem != nullptr);
+      chkItem->setCheckState(origFirstEnabled ? Qt::Unchecked : Qt::Checked);
+
+      dlg.reject();
+      QApplication::processEvents();
+    }
+
+    // Both ConfigManager layout profiles and SnippetRegistry must be untouched after Cancel.
+    bool stillHasCustom = false;
+    for (const auto& p : cfg.layoutProfiles()) {
+      if (p.id == customId) stillHasCustom = true;
+    }
+    QVERIFY(stillHasCustom);
+
+    gridlock::core::editor::SnippetRegistry::instance().reloadAndWatch(env.wsDir.path());
+    const auto afterSnippets = gridlock::core::editor::SnippetRegistry::allResolvedSnippets();
+    QVERIFY(!afterSnippets.isEmpty());
+    QCOMPARE(afterSnippets.first().enabled, origFirstEnabled);
   }
 };
 
