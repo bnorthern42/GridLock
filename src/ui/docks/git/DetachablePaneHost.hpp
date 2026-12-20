@@ -82,6 +82,8 @@ class DetachablePaneHost final : public QObject {
   [[nodiscard]] bool isFloating() const noexcept { return m_location == PaneDockArea::Floating; }
   [[nodiscard]] QWidget* floatingHostWidget() const noexcept;
   [[nodiscard]] QDockWidget* externalDockWidget() const noexcept;
+  [[nodiscard]] QToolButton* floatingPopOutButton() const noexcept;
+  [[nodiscard]] QToolButton* floatingMoveButton() const noexcept;
 
   /** @brief Moves the pane to @p area, persisting state and syncing toggle controls. */
   bool moveTo(PaneDockArea area, bool persist = true);
@@ -111,7 +113,10 @@ class DetachablePaneHost final : public QObject {
   void restoreContentToHome();
   void ensureExternalDock(QMainWindow* mw);
   void ensureStandaloneFloatingWindow();
+  [[nodiscard]] QToolButton* createMoveToolButton(QWidget* parent, const QString& objectName);
+  void applyResizableBounds(QWidget* hostWidget) const;
   void syncButtonVisuals(QToolButton* btn) const;
+  void syncMoveButtonVisuals(QToolButton* btn) const;
   void syncAllButtons();
   void persistState() const;
   void persistFloatingGeometry(const QWidget* win) const;
@@ -134,8 +139,10 @@ class DetachablePaneHost final : public QObject {
 
   QPointer<QDockWidget> m_externalDock;
   QPointer<QToolButton> m_dockTitlePopOutBtn;
+  QPointer<QToolButton> m_dockMoveBtn;
   QPointer<QWidget> m_standaloneWin;
   QPointer<QToolButton> m_standalonePopOutBtn;
+  QPointer<QToolButton> m_standaloneMoveBtn;
   QVector<QPointer<QToolButton>> m_attachedButtons;
 
   PaneDockArea m_location = PaneDockArea::Bottom;

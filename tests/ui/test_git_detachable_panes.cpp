@@ -24,7 +24,9 @@
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPointer>
 #include <QSplitter>
 #include <QTabWidget>
@@ -139,19 +141,68 @@ class TestGitDetachablePanes final : public QObject {
 
     // 1. Pop out Diff Inspector via its left-aligned button.
     QCOMPARE(inspectorHost->location(), gridlock::ui::PaneDockArea::Bottom);
+    QVERIFY(inspector->popOutButton()->isVisibleTo(inspector.data()));
     inspector->popOutButton()->click();
     QApplication::processEvents();
     QCOMPARE(inspectorHost->location(), gridlock::ui::PaneDockArea::Floating);
     QVERIFY(inspectorHost->isFloating());
-    QVERIFY(inspectorHost->floatingHostWidget() != nullptr);
+    QWidget* floatWin = inspectorHost->floatingHostWidget();
+    QVERIFY(floatWin != nullptr);
     QCOMPARE(inspector->popOutButton()->toolTip(), QStringLiteral("Redock"));
 
+    // 1b. Floating popup window must be resizable (no fixed-size constraint, expands on resize).
+    QVERIFY(floatWin->windowFlags().testFlag(Qt::Window));
+    QVERIFY(!floatWin->windowFlags().testFlag(Qt::MSWindowsFixedSizeDialogHint));
+    QVERIFY(floatWin->layout() != nullptr);
+    QVERIFY(floatWin->layout()->sizeConstraint() != QLayout::SetFixedSize);
+    QVERIFY(floatWin->minimumWidth() > 0 && floatWin->minimumHeight() > 0);
+    QVERIFY(floatWin->maximumWidth() > floatWin->minimumWidth());
+    QVERIFY(floatWin->maximumHeight() > floatWin->minimumHeight());
+    floatWin->resize(940, 620);
+    QApplication::processEvents();
+    QCOMPARE(floatWin->size(), QSize(940, 620));
+
+    // 1c. Exactly ONE visible Pop Out / Redock button inside the popped-out Commit Diff Inspector.
+    int visiblePopOutButtons = 0;
+    for (QToolButton* btn : floatWin->findChildren<QToolButton*>()) {
+      if (btn->property("paneHostRole").toString() == QLatin1String("popout") &&
+          btn->isVisibleTo(floatWin)) {
+        ++visiblePopOutButtons;
+      }
+    }
+    QCOMPARE(visiblePopOutButtons, 1);
+    QVERIFY2(!inspector->popOutButton()->isVisibleTo(floatWin),
+             "Inner inspector Pop Out button must be hidden while popped out");
+    QVERIFY(inspectorHost->floatingPopOutButton() != nullptr);
+    QVERIFY(inspectorHost->floatingPopOutButton()->isVisibleTo(floatWin));
+
+    // 1d. Move button is present, icon-labeled, themed, and exposes Bottom/Left/Right/Redock menu.
+    QToolButton* moveBtn = inspectorHost->floatingMoveButton();
+    QVERIFY(moveBtn != nullptr);
+    QVERIFY(moveBtn->isVisibleTo(floatWin));
+    QCOMPARE(moveBtn->toolButtonStyle(), Qt::ToolButtonTextBesideIcon);
+    QCOMPARE(moveBtn->popupMode(), QToolButton::InstantPopup);
+    QVERIFY(!moveBtn->icon().isNull());
+    QVERIFY(moveBtn->menu() != nullptr);
+    emit moveBtn->menu()->aboutToShow();
+    QStringList moveActions;
+    for (QAction* act : moveBtn->menu()->actions()) {
+      if (!act->isSeparator()) moveActions.append(act->text());
+    }
+    QVERIFY(moveActions.contains(QStringLiteral("Bottom")));
+    QVERIFY(moveActions.contains(QStringLiteral("Left")));
+    QVERIFY(moveActions.contains(QStringLiteral("Right")));
+    QVERIFY(moveActions.contains(QStringLiteral("Redock")));
+
     // 2. Closing the floating window automatically redocks without destroying the widget.
-    (void)inspectorHost->floatingHostWidget()->close();
+    (void)floatWin->close();
     QApplication::processEvents();
     QVERIFY2(!inspector.isNull(), "Closing floating pane must not destroy its content widget");
     QCOMPARE(inspectorHost->location(), gridlock::ui::PaneDockArea::Bottom);
     QCOMPARE(inspector->popOutButton()->toolTip(), QStringLiteral("Pop Out"));
+    QVERIFY2(inspector->popOutButton()->isVisibleTo(inspector.data()),
+             "Inner inspector Pop Out button must reappear once redocked");
+    QVERIFY(floatWin->isHidden());
     auto* splitter = graphView->findChild<QSplitter*>(QStringLiteral("gitCommitGraphSplitter"));
     QVERIFY(splitter && splitter->indexOf(inspector.data()) >= 0);
 

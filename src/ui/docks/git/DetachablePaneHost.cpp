@@ -21,6 +21,7 @@
 #include <QPushButton>
 #include <QScreen>
 #include <QSettings>
+#include <QSizePolicy>
 #include <QSplitter>
 #include <QTabWidget>
 #include <QToolButton>
@@ -60,7 +61,9 @@ class CloseInterceptDockWidget final : public QDockWidget {
 class CloseInterceptFloatingWindow final : public QWidget {
  public:
   explicit CloseInterceptFloatingWindow(QWidget* parent = nullptr)
-      : QWidget(parent, Qt::Window) {}
+      : QWidget(parent, Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint |
+                            Qt::WindowMinimizeButtonHint | Qt::WindowMaximizeButtonHint |
+                            Qt::WindowCloseButtonHint) {}
 
   void setOnCloseRequested(std::function<void()> cb) { m_onClose = std::move(cb); }
   void setBypassCloseIntercept(bool bypass) { m_bypass = bypass; }
@@ -114,6 +117,58 @@ QString areaDisplayName(PaneDockArea area) {
   return QObject::tr("Bottom");
 }
 
+QSize computeMinimumFloatingSize() {
+  const QFontMetrics fm(core::ThemeManager::uiFont());
+  const int minW = (std::max)(340, fm.horizontalAdvance(QStringLiteral("M")) * 32);
+  const int minH = (std::max)(220, fm.lineSpacing() * 12);
+  return QSize(minW, minH);
+}
+
+QString buildHostHeaderStyleSheet(const QString& barObjectName,
+                                  const QString& labelObjectName,
+                                  const core::ThemeManager::ThemePalette& pal) {
+  const QFont uiFont = core::ThemeManager::uiFont();
+  const int btnMinH = (std::max)(24, QFontMetrics(uiFont).height() + 6);
+  return QStringLiteral(
+             "QWidget#%1 { background-color: %3; border-bottom: 1px solid %4; }"
+             "QLabel#%2 { color: %5; font-weight: 600; background: transparent; }"
+             "QWidget#%1 > QToolButton[paneHostRole=\"popout\"] {"
+             "  background-color: transparent; color: %5;"
+             "  border: 1px solid transparent; border-radius: 4px;"
+             "  min-height: %10px; min-width: %10px; padding: 2px 4px;"
+             "}"
+             "QWidget#%1 > QToolButton[paneHostRole=\"popout\"]:hover {"
+             "  background-color: %7; border-color: %8;"
+             "}"
+             "QWidget#%1 > QToolButton[paneHostRole=\"popout\"]:pressed {"
+             "  background-color: %9; border-color: %8;"
+             "}"
+             "QWidget#%1 > QToolButton[paneHostRole=\"popout\"]:focus {"
+             "  border: 1px solid %8; outline: none;"
+             "}"
+             "QWidget#%1 > QToolButton[paneHostRole=\"move\"] {"
+             "  background-color: %6; color: %5;"
+             "  border: 1px solid %4; border-radius: 4px;"
+             "  min-height: %10px; padding: 2px 20px 2px 8px;"
+             "}"
+             "QWidget#%1 > QToolButton[paneHostRole=\"move\"]:hover {"
+             "  background-color: %7; border-color: %8;"
+             "}"
+             "QWidget#%1 > QToolButton[paneHostRole=\"move\"]:pressed,"
+             "QWidget#%1 > QToolButton[paneHostRole=\"move\"]:open {"
+             "  background-color: %9; color: %11; border-color: %8;"
+             "}"
+             "QWidget#%1 > QToolButton[paneHostRole=\"move\"]:focus {"
+             "  border: 1px solid %8; outline: none;"
+             "}"
+             "QWidget#%1 > QToolButton[paneHostRole=\"move\"]::menu-indicator {"
+             "  subcontrol-origin: padding; subcontrol-position: right center; right: 5px;"
+             "}")
+      .arg(barObjectName, labelObjectName, pal.headerHex, pal.borderHex, pal.textHex,
+           pal.surfaceHex, pal.hoverHex, pal.accentHex, pal.selectionBgHex,
+           QString::number(btnMinH), pal.selectionTextHex);
+}
+
 }  // namespace
 
 QString paneDockAreaToString(PaneDockArea area) {
@@ -146,7 +201,9 @@ QToolButton* DetachablePaneHost::createPopOutToolButton(QWidget* parent,
                                                         const QString& paneTitle) {
   auto* btn = new QToolButton(parent);
   btn->setObjectName(objectName);
+  btn->setProperty("paneHostRole", QStringLiteral("popout"));
   btn->setAutoRaise(true);
+  btn->setToolButtonStyle(Qt::ToolButtonIconOnly);
   btn->setFocusPolicy(Qt::StrongFocus);
   btn->setToolTip(QObject::tr("Pop Out"));
   btn->setAccessibleName(QObject::tr("Pop Out %1").arg(paneTitle));
@@ -156,6 +213,34 @@ QToolButton* DetachablePaneHost::createPopOutToolButton(QWidget* parent,
   btn->setIcon(core::ThemeManager::faIcon(fa::fa_solid, fa::fa_up_right_from_square,
                                           QColor(pal.textHex)));
   return btn;
+}
+
+QToolButton* DetachablePaneHost::createMoveToolButton(QWidget* parent, const QString& objectName) {
+  auto* btn = new QToolButton(parent);
+  btn->setObjectName(objectName);
+  btn->setProperty("paneHostRole", QStringLiteral("move"));
+  btn->setText(tr("Move"));
+  btn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+  btn->setAutoRaise(false);
+  btn->setFocusPolicy(Qt::StrongFocus);
+  btn->setPopupMode(QToolButton::InstantPopup);
+  btn->setToolTip(tr("Move %1 to Bottom, Left, Right, or Redock").arg(m_title));
+  btn->setAccessibleName(tr("Move %1 to another dock area").arg(m_title));
+  auto* moveMenu = new QMenu(btn);
+  connect(moveMenu, &QMenu::aboutToShow, this, [this, moveMenu]() { populateMoveMenu(moveMenu); });
+  btn->setMenu(moveMenu);
+  syncMoveButtonVisuals(btn);
+  return btn;
+}
+
+void DetachablePaneHost::applyResizableBounds(QWidget* hostWidget) const {
+  if (!hostWidget) return;
+  hostWidget->setMinimumSize(computeMinimumFloatingSize());
+  hostWidget->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+  hostWidget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+  if (QLayout* lay = hostWidget->layout()) {
+    lay->setSizeConstraint(QLayout::SetDefaultConstraint);
+  }
 }
 
 DetachablePaneHost::DetachablePaneHost(const QString& paneId,
@@ -175,8 +260,8 @@ DetachablePaneHost::DetachablePaneHost(const QString& paneId,
 DetachablePaneHost::~DetachablePaneHost() {
   m_destroying = true;
   if (m_location == PaneDockArea::Floating) {
-    if (m_externalDock) persistFloatingGeometry(m_externalDock.data());
-    else if (m_standaloneWin) persistFloatingGeometry(m_standaloneWin.data());
+    if (m_standaloneWin) persistFloatingGeometry(m_standaloneWin.data());
+    else if (m_externalDock) persistFloatingGeometry(m_externalDock.data());
   }
   if (auto* dock = dynamic_cast<CloseInterceptDockWidget*>(m_externalDock.data())) {
     dock->setBypassCloseIntercept(true);
@@ -241,12 +326,21 @@ QMainWindow* DetachablePaneHost::resolveMainWindow() const {
 
 QWidget* DetachablePaneHost::floatingHostWidget() const noexcept {
   if (m_location != PaneDockArea::Floating) return nullptr;
+  if (m_standaloneWin) return m_standaloneWin.data();
   if (m_externalDock && m_externalDock->isFloating()) return m_externalDock.data();
-  return m_standaloneWin.data();
+  return nullptr;
 }
 
 QDockWidget* DetachablePaneHost::externalDockWidget() const noexcept {
   return m_externalDock.data();
+}
+
+QToolButton* DetachablePaneHost::floatingPopOutButton() const noexcept {
+  return m_standalonePopOutBtn.data();
+}
+
+QToolButton* DetachablePaneHost::floatingMoveButton() const noexcept {
+  return m_standaloneMoveBtn.data();
 }
 
 void DetachablePaneHost::ensurePlaceholderWidget() {
@@ -348,13 +442,14 @@ void DetachablePaneHost::ensureExternalDock(QMainWindow* mw) {
                         Qt::RightDockWidgetArea);
   dock->setFeatures(QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable |
                     QDockWidget::DockWidgetClosable);
+  applyResizableBounds(dock);
 
-  // Slim custom title bar with left-aligned Pop Out / Redock button and Move context menu.
+  // Slim custom title bar with left-aligned Pop Out / Redock button and Move dropdown menu.
   auto* titleBar = new QWidget(dock);
   titleBar->setObjectName(QStringLiteral("gitPaneDockTitleBar"));
   titleBar->setContextMenuPolicy(Qt::CustomContextMenu);
   auto* tbLay = new QHBoxLayout(titleBar);
-  tbLay->setContentsMargins(6, 2, 6, 2);
+  tbLay->setContentsMargins(6, 3, 6, 3);
   tbLay->setSpacing(6);
 
   m_dockTitlePopOutBtn =
@@ -364,19 +459,12 @@ void DetachablePaneHost::ensureExternalDock(QMainWindow* mw) {
   auto* titleLbl = new QLabel(m_title, titleBar);
   titleLbl->setObjectName(QStringLiteral("gitPaneDockTitleLabel"));
 
-  auto* moveBtn = new QToolButton(titleBar);
-  moveBtn->setObjectName(QStringLiteral("gitPaneDockMoveBtn_%1").arg(cleanId));
-  moveBtn->setText(tr("Move"));
-  moveBtn->setAutoRaise(true);
-  moveBtn->setPopupMode(QToolButton::InstantPopup);
-  moveBtn->setAccessibleName(tr("Move %1 to another dock area").arg(m_title));
-  auto* moveMenu = new QMenu(moveBtn);
-  connect(moveMenu, &QMenu::aboutToShow, this, [this, moveMenu]() { populateMoveMenu(moveMenu); });
-  moveBtn->setMenu(moveMenu);
+  m_dockMoveBtn =
+      createMoveToolButton(titleBar, QStringLiteral("gitPaneDockMoveBtn_%1").arg(cleanId));
 
   tbLay->addWidget(m_dockTitlePopOutBtn);
   tbLay->addWidget(titleLbl, 1);
-  tbLay->addWidget(moveBtn);
+  tbLay->addWidget(m_dockMoveBtn);
   connect(titleBar, &QWidget::customContextMenuRequested, this, [this, titleBar](const QPoint& p) {
     showMoveContextMenu(titleBar->mapToGlobal(p), titleBar);
   });
@@ -440,7 +528,10 @@ void DetachablePaneHost::ensureExternalDock(QMainWindow* mw) {
 }
 
 void DetachablePaneHost::ensureStandaloneFloatingWindow() {
-  if (m_standaloneWin) return;
+  if (m_standaloneWin) {
+    applyResizableBounds(m_standaloneWin.data());
+    return;
+  }
   auto* win = new CloseInterceptFloatingWindow();
   QString cleanId = m_paneId;
   cleanId.replace(QLatin1Char('.'), QLatin1Char('_'));
@@ -450,11 +541,13 @@ void DetachablePaneHost::ensureStandaloneFloatingWindow() {
   auto* root = new QVBoxLayout(win);
   root->setContentsMargins(4, 4, 4, 4);
   root->setSpacing(4);
+  root->setSizeConstraint(QLayout::SetDefaultConstraint);
 
   auto* hdr = new QWidget(win);
   hdr->setObjectName(QStringLiteral("gitPaneFloatingHeader"));
+  hdr->setContextMenuPolicy(Qt::CustomContextMenu);
   auto* hdrLay = new QHBoxLayout(hdr);
-  hdrLay->setContentsMargins(4, 2, 4, 2);
+  hdrLay->setContentsMargins(6, 3, 6, 3);
   hdrLay->setSpacing(6);
 
   m_standalonePopOutBtn = createPopOutToolButton(
@@ -463,10 +556,19 @@ void DetachablePaneHost::ensureStandaloneFloatingWindow() {
 
   auto* lbl = new QLabel(m_title, hdr);
   lbl->setObjectName(QStringLiteral("gitPaneFloatingTitleLabel"));
+
+  m_standaloneMoveBtn =
+      createMoveToolButton(hdr, QStringLiteral("gitPaneFloatingMoveBtn_%1").arg(cleanId));
+
   hdrLay->addWidget(m_standalonePopOutBtn);
   hdrLay->addWidget(lbl, 1);
+  hdrLay->addWidget(m_standaloneMoveBtn);
+  connect(hdr, &QWidget::customContextMenuRequested, this, [this, hdr](const QPoint& p) {
+    showMoveContextMenu(hdr->mapToGlobal(p), hdr);
+  });
   root->addWidget(hdr);
 
+  applyResizableBounds(win);
   win->setOnCloseRequested([this]() { handleExternalWindowClosed(); });
   m_standaloneWin = win;
   reloadStyle();
@@ -484,8 +586,8 @@ void DetachablePaneHost::handleExternalWindowClosed() {
 bool DetachablePaneHost::moveTo(PaneDockArea area, bool persist) {
   if (!m_content || m_destroying) return false;
   if (m_location == PaneDockArea::Floating && area != PaneDockArea::Floating) {
-    if (m_externalDock) persistFloatingGeometry(m_externalDock.data());
-    else if (m_standaloneWin) persistFloatingGeometry(m_standaloneWin.data());
+    if (m_standaloneWin) persistFloatingGeometry(m_standaloneWin.data());
+    else if (m_externalDock) persistFloatingGeometry(m_externalDock.data());
   }
   if (area == PaneDockArea::Floating && m_location != PaneDockArea::Floating) {
     m_lastDockedArea = m_location;
@@ -528,30 +630,26 @@ bool DetachablePaneHost::moveTo(PaneDockArea area, bool persist) {
       restoreContentToHome();
     }
   } else {
-    // Floating
+    // Floating: always host inside a native resizable top-level Qt::Window so edge/corner resize
+    // handles and maximize/minimize controls work reliably across X11 and Wayland window managers.
     m_location = PaneDockArea::Floating;
-    swapHomeToPlaceholder();
-    if (mw) {
-      ensureExternalDock(mw);
-      m_externalDock->setWidget(m_content);
-      if (mw->dockWidgetArea(m_externalDock) == Qt::NoDockWidgetArea) {
-        mw->addDockWidget(Qt::BottomDockWidgetArea, m_externalDock);
-      }
-      m_externalDock->setFloating(true);
-      applySavedFloatingGeometry(m_externalDock.data());
-      m_externalDock->show();
-      m_externalDock->raise();
-      m_content->show();
-    } else {
-      ensureStandaloneFloatingWindow();
-      if (auto* lay = qobject_cast<QVBoxLayout*>(m_standaloneWin->layout())) {
-        if (lay->indexOf(m_content) < 0) lay->addWidget(m_content, 1);
-      }
-      applySavedFloatingGeometry(m_standaloneWin.data());
-      m_standaloneWin->show();
-      m_standaloneWin->raise();
-      m_content->show();
+    if (m_externalDock) {
+      m_externalDock->hide();
+      if (m_externalDock->widget() == m_content) m_externalDock->setWidget(nullptr);
+      if (m_externalDock->isFloating()) m_externalDock->setFloating(false);
     }
+    swapHomeToPlaceholder();
+    ensureStandaloneFloatingWindow();
+    m_content->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    if (auto* lay = qobject_cast<QVBoxLayout*>(m_standaloneWin->layout())) {
+      if (lay->indexOf(m_content) < 0) lay->addWidget(m_content, 1);
+    }
+    applyResizableBounds(m_standaloneWin.data());
+    applySavedFloatingGeometry(m_standaloneWin.data());
+    m_standaloneWin->show();
+    m_standaloneWin->raise();
+    m_standaloneWin->activateWindow();
+    m_content->show();
   }
 
   m_location = area;
@@ -628,12 +726,31 @@ void DetachablePaneHost::syncButtonVisuals(QToolButton* btn) const {
   }
 }
 
+void DetachablePaneHost::syncMoveButtonVisuals(QToolButton* btn) const {
+  if (!btn) return;
+  const auto pal = core::ThemeManager::activePalette();
+  const int iconPx = (std::max)(13, QFontMetrics(core::ThemeManager::uiFont()).height() - 3);
+  btn->setIconSize(QSize(iconPx, iconPx));
+  btn->setIcon(core::ThemeManager::faIcon(fa::fa_solid, fa::fa_arrows_up_down_left_right,
+                                          QColor(pal.textHex)));
+  btn->setToolTip(tr("Move %1 to Bottom, Left, Right, or Redock").arg(m_title));
+}
+
 void DetachablePaneHost::syncAllButtons() {
+  const bool hostedExternally = (m_location != PaneDockArea::Bottom);
   for (const auto& btn : m_attachedButtons) {
-    if (btn) syncButtonVisuals(btn.data());
+    if (!btn) continue;
+    syncButtonVisuals(btn.data());
+    // Suppress the pane's inner Pop Out / Redock button whenever the outer floating window or
+    // external side dock header owns the Redock control, preventing duplicate buttons.
+    if (m_content && m_content->isAncestorOf(btn.data())) {
+      btn->setVisible(!hostedExternally);
+    }
   }
   syncButtonVisuals(m_dockTitlePopOutBtn.data());
   syncButtonVisuals(m_standalonePopOutBtn.data());
+  syncMoveButtonVisuals(m_dockMoveBtn.data());
+  syncMoveButtonVisuals(m_standaloneMoveBtn.data());
 }
 
 void DetachablePaneHost::persistState() const {
@@ -681,21 +798,22 @@ void DetachablePaneHost::restorePersistedLocation() {
 void DetachablePaneHost::reloadStyle() {
   const auto pal = core::ThemeManager::activePalette();
   syncAllButtons();
-  if (m_externalDock && m_externalDock->titleBarWidget()) {
-    m_externalDock->titleBarWidget()->setStyleSheet(QStringLiteral(
-        "QWidget#gitPaneDockTitleBar { background-color: %1; border-bottom: 1px solid %2; }"
-        "QLabel#gitPaneDockTitleLabel { color: %3; font-weight: 600; }"
-        "QToolButton { color: %3; border: 1px solid transparent; border-radius: 3px; padding: 2px 4px; }"
-        "QToolButton:hover { background-color: %4; border-color: %5; }")
-                                                        .arg(pal.headerHex, pal.borderHex,
-                                                             pal.textHex, pal.hoverHex,
-                                                             pal.accentHex));
+  if (m_externalDock) {
+    applyResizableBounds(m_externalDock.data());
+    if (m_externalDock->titleBarWidget()) {
+      m_externalDock->titleBarWidget()->setStyleSheet(buildHostHeaderStyleSheet(
+          QStringLiteral("gitPaneDockTitleBar"), QStringLiteral("gitPaneDockTitleLabel"), pal));
+    }
   }
   if (m_standaloneWin) {
-    m_standaloneWin->setStyleSheet(QStringLiteral(
-        "QWidget#gitPaneFloatingHeader { background-color: %1; border-bottom: 1px solid %2; }"
-        "QLabel#gitPaneFloatingTitleLabel { color: %3; font-weight: 600; }")
-                                       .arg(pal.headerHex, pal.borderHex, pal.textHex));
+    applyResizableBounds(m_standaloneWin.data());
+    const QString winObjName = m_standaloneWin->objectName();
+    m_standaloneWin->setStyleSheet(
+        QStringLiteral("QWidget#%1 { background-color: %2; }").arg(winObjName, pal.canvasHex));
+    if (auto* hdr = m_standaloneWin->findChild<QWidget*>(QStringLiteral("gitPaneFloatingHeader"))) {
+      hdr->setStyleSheet(buildHostHeaderStyleSheet(
+          QStringLiteral("gitPaneFloatingHeader"), QStringLiteral("gitPaneFloatingTitleLabel"), pal));
+    }
   }
   if (m_placeholder) {
     m_placeholder->setStyleSheet(QStringLiteral(
