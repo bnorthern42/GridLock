@@ -14,6 +14,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPalette>
+#include <QPointer>
 #include <QPushButton>
 #include <QScreen>
 #include <QSet>
@@ -399,34 +400,58 @@ class TestUiModelsAndTeardown : public QObject {
   }
 
   void testCommandPaletteDialogSurvivesMainWindowDestruction() {
-    gridlock::ui::CommandPaletteDialog dlg;
+    QPointer<gridlock::ui::CommandPaletteDialog> dlgGuard;
+    auto dlg = std::make_unique<gridlock::ui::CommandPaletteDialog>();
+    dlgGuard = dlg.get();
+    QPointer<gridlock::ui::MainWindow> mwGuard;
     {
       auto mw = std::make_unique<gridlock::ui::MainWindow>();
-      dlg.populateFromMainWindow(mw.get());
+      mwGuard = mw.get();
+      dlg->populateFromMainWindow(mw.get());
       mw->close();
     }
+    QVERIFY(mwGuard.isNull());
+    QVERIFY(!dlgGuard.isNull());
     // Triggering theme items after MainWindow destruction must be safe (guarded by QPointer<MainWindow>).
-    dlg.setFilterText(QStringLiteral("Theme:"));
+    dlg->setFilterText(QStringLiteral("Theme:"));
     QCoreApplication::processEvents();
-    if (dlg.resultCount() > 0) {
-      dlg.setSelectedIndex(0);
-      dlg.triggerSelected();
+    const int themeMatches = dlg->resultCount();
+    QVERIFY(themeMatches >= 0);
+    if (themeMatches > 0) {
+      dlg->setSelectedIndex(0);
+      dlg->triggerSelected();
+      QCoreApplication::processEvents();
     }
-    QVERIFY(true);
+    QVERIFY(!dlgGuard.isNull());
+    QCOMPARE(dlg->resultCount(), themeMatches);
+    dlg->setFilterText(QStringLiteral(""));
+    QCoreApplication::processEvents();
+    QVERIFY(dlg->findChild<QLineEdit*>() != nullptr);
+    QVERIFY(dlg->findChild<QListWidget*>() != nullptr);
+    dlg.reset();
+    QVERIFY(dlgGuard.isNull());
   }
 
   void testProjectExplorerWidgetReloadStyleAndCleanTeardown() {
     QTemporaryDir wsDir;
     QVERIFY(wsDir.isValid());
+    QPointer<gridlock::ui::ProjectExplorerWidget> explorerGuard;
     {
       gridlock::ui::ProjectExplorerWidget explorer;
+      explorerGuard = &explorer;
       explorer.setRootPath(wsDir.path());
+      const QString expectedRoot = QFileInfo(wsDir.path()).canonicalFilePath();
+      QCOMPARE(QFileInfo(explorer.rootPath()).canonicalFilePath(), expectedRoot);
       explorer.reloadStyle();
+      const QString firstStyle = explorer.styleSheet();
       explorer.reloadStyle();
       QCoreApplication::processEvents();
+      QCOMPARE(explorer.styleSheet(), firstStyle);
+      QCOMPARE(QFileInfo(explorer.rootPath()).canonicalFilePath(), expectedRoot);
+      QVERIFY(!explorerGuard.isNull());
     }
     QCoreApplication::processEvents();
-    QVERIFY(true);
+    QVERIFY(explorerGuard.isNull());
   }
 
   void testConditionalBreakpointCompletionPreservesEarlierMemberClauses() {
