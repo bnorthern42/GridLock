@@ -42,6 +42,14 @@ class TextLayoutCache {
   void set_tab_width(size_t tab_width);
   [[nodiscard]] size_t tab_width() const noexcept { return m_tabWidth; }
 
+  /** @brief Configures soft-wrap pixel width (`<= 0.0` disables wrapping and uses single-line layout). */
+  void set_wrap_width(qreal width_px);
+  [[nodiscard]] qreal wrap_width() const noexcept { return m_wrapWidthPx; }
+  [[nodiscard]] bool is_wrapping() const noexcept { return m_wrapWidthPx > 0.0; }
+
+  /** @brief Returns the number of wrapped visual sub-lines (`>= 1`) occupied by 0-based `line`. */
+  [[nodiscard]] size_t visual_line_count(size_t line);
+
   /** @brief Returns pixel line height derived from `QFontMetricsF(font())`. */
   [[nodiscard]] qreal line_height() const noexcept { return m_lineHeight; }
 
@@ -106,11 +114,23 @@ class TextLayoutCache {
   /** @brief Retrieves (or shapes and caches on demand) the `QTextLayout` for 0-based `line`. */
   [[nodiscard]] std::shared_ptr<QTextLayout> layout_for_line(size_t line);
 
+  /** @brief Visual `(x_px, sub_line)` position of a UTF-8 byte offset within a logical line. */
+  struct ByteVisualPos {
+    qreal x = 0.0;
+    size_t sub_line = 0;
+  };
+
   /** @brief Maps horizontal line pixel coordinate `x_px` to a 0-based UTF-8 byte offset within `line`. */
   [[nodiscard]] size_t x_to_utf8_byte(size_t line, qreal x_px);
 
+  /** @brief Maps `(x_px, sub_line)` on a wrapped logical line to a 0-based UTF-8 byte offset. */
+  [[nodiscard]] size_t xy_to_utf8_byte(size_t line, qreal x_px, size_t sub_line);
+
   /** @brief Maps a 0-based UTF-8 byte offset within `line` to its horizontal `x` pixel position. */
   [[nodiscard]] qreal utf8_byte_to_x(size_t line, size_t byte_offset);
+
+  /** @brief Maps a 0-based UTF-8 byte offset within `line` to its wrapped `(x_px, sub_line)`. */
+  [[nodiscard]] ByteVisualPos utf8_byte_to_visual_pos(size_t line, size_t byte_offset);
 
  private:
   struct CachedLine {
@@ -127,6 +147,7 @@ class TextLayoutCache {
                                                                 const CachedLine& entry,
                                                                 qsizetype utf16_len) const;
   void apply_composed_formats_if_shaped(size_t line, CachedLine& entry);
+  void layout_lines_into(QTextLayout& layout);
   void refresh_all_shaped_formats();
   void refresh_metrics();
 
@@ -134,6 +155,7 @@ class TextLayoutCache {
   QFont m_font;
   QColor m_defaultForeground = {0xDC, 0xE2, 0xF0};
   size_t m_tabWidth = 4;
+  qreal m_wrapWidthPx = 0.0;
   qreal m_lineHeight = 16.0;
   qreal m_spaceAdvance = 8.0;
   qreal m_maxCachedWidth = 0.0;

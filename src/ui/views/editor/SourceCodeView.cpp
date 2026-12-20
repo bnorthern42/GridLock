@@ -686,7 +686,13 @@ QWidget* SourceCodeView::viewport() const noexcept { return m_editorViewport ? m
 QScrollBar* SourceCodeView::verticalScrollBar() const noexcept { return m_editorViewport ? m_editorViewport->verticalScrollBar() : nullptr; }
 QScrollBar* SourceCodeView::horizontalScrollBar() const noexcept { return m_editorViewport ? m_editorViewport->horizontalScrollBar() : nullptr; }
 QMargins SourceCodeView::viewportMargins() const noexcept { return QMargins(lineNumberAreaWidth(), 0, 0, 0); }
-void SourceCodeView::setLineWrapMode(LineWrapMode mode) { m_lineWrapMode = m_largeFileMode ? NoWrap : mode; }
+void SourceCodeView::setLineWrapMode(LineWrapMode mode) {
+    m_lineWrapMode = m_largeFileMode ? NoWrap : mode;
+    if (m_editorViewport) {
+        m_editorViewport->setWordWrapEnabled(m_lineWrapMode == WidgetWidth);
+    }
+    if (m_lineNumberArea) m_lineNumberArea->update();
+}
 
 void SourceCodeView::loadFullBufferText(const QString& text, bool markClean) {
     for (auto& bp : m_anchoredBreakpoints) {

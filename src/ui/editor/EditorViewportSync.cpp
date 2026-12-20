@@ -119,6 +119,7 @@ void EditorViewport::handle_buffer_change(const core::editor::BufferChangeEvent&
   }
   shift_semantic_tokens_for_change(event);
   m_layoutCache.invalidate_for_change(event);
+  m_wrapPrefixDirty = true;
   m_maxKnownWidthPx = (std::max)(m_maxKnownWidthPx, m_layoutCache.max_cached_width());
   update_scrollbars();
   const int prevStickyH = sticky_header_height_px();
@@ -179,13 +180,25 @@ void EditorViewport::update_scrollbars() {
   const int vp_w = (std::max)(1, viewport()->width());
   const qreal line_h = m_layoutCache.line_height();
 
-  const size_t rows = (m_buffer != nullptr) ? m_buffer->total_visual_rows() : 1;
+  const size_t rows = total_visual_rows();
   const int content_h =
-      static_cast<int>(std::ceil(m_topPaddingPx + static_cast<qreal>(rows) * line_h + m_bottomPaddingPx));
+      static_cast<int>(std::ceil(m_topPaddingPx + static_cast<qreal>((std::max<size_t>)(1, rows)) * line_h + m_bottomPaddingPx));
   verticalScrollBar()->setPageStep(vp_h);
   verticalScrollBar()->setSingleStep((std::max)(1, static_cast<int>(std::round(line_h / 3.0))));
   verticalScrollBar()->setRange(0, (std::max)(0, content_h - vp_h));
 
+  if (m_wordWrapEnabled) {
+    if (horizontalScrollBarPolicy() != Qt::ScrollBarAlwaysOff) {
+      setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    }
+    horizontalScrollBar()->setRange(0, 0);
+    horizontalScrollBar()->setValue(0);
+    return;
+  }
+
+  if (horizontalScrollBarPolicy() != Qt::ScrollBarAsNeeded) {
+    setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+  }
   m_maxKnownWidthPx = (std::max)(m_maxKnownWidthPx, m_layoutCache.max_cached_width());
   const int content_w =
       static_cast<int>(std::ceil(m_leftPaddingPx + m_maxKnownWidthPx + m_rightPaddingPx));
@@ -193,6 +206,128 @@ void EditorViewport::update_scrollbars() {
   horizontalScrollBar()->setSingleStep(
       (std::max)(1, static_cast<int>(std::round(m_layoutCache.space_advance()))));
   horizontalScrollBar()->setRange(0, (std::max)(0, content_w - vp_w));
+}
+
+void EditorViewport::setWordWrapEnabled(bool enabled) {
+  if (m_wordWrapEnabled == enabled) return;
+  m_wordWrapEnabled = enabled;
+  recompute_wrap_layout();
+  refresh_sticky_headers();
+  if (viewport()) viewport()->update();
+}
+
+void EditorViewport::recompute_wrap_layout() {
+  if (m_wordWrapEnabled) {
+    const qreal min_wrap_px = std::max<qreal>(32.0, m_layoutCache.space_advance() * 4.0);
+    const qreal avail_w = viewport()
+                              ? (static_cast<qreal>(viewport()->width()) - m_leftPaddingPx - m_rightPaddingPx)
+                              : 0.0;
+    m_layoutCache.set_wrap_width(std::max<qreal>(min_wrap_px, avail_w));
+  } else {
+    m_layoutCache.set_wrap_width(0.0);
+  }
+  m_wrapPrefixDirty = true;
+  update_scrollbars();
+  if (viewport()) viewport()->update();
+}
+
+void EditorViewport::ensure_wrap_prefix_fresh() const {
+  if (!m_wordWrapEnabled || !m_wrapPrefixDirty || m_buffer == nullptr) return;
+  const size_t n = m_buffer->line_count();
+  m_wrapPrefixRows.assign(n + 1, 0);
+  size_t acc = 0;
+  const size_t base_total = m_buffer->total_visual_rows();
+  for (size_t ln = 0; ln < n; ++ln) {
+    m_wrapPrefixRows[ln] = acc;
+    if (m_buffer->is_line_hidden(ln)) continue;
+    const size_t sub_cnt = m_layoutCache.visual_line_count(ln);
+    const size_t base_row = m_buffer->buffer_line_to_visual_row(ln);
+    const size_t next_base = (ln + 1 < n) ? m_buffer->buffer_line_to_visual_row(ln + 1) : base_total;
+    const size_t extra_virt = (next_base > base_row + 1) ? (next_base - base_row - 1) : 0;
+    acc += sub_cnt + extra_virt;
+  }
+  m_wrapPrefixRows[n] = acc;
+  m_wrapPrefixDirty = false;
+}
+
+size_t EditorViewport::visual_line_count_for_line(size_t zero_based_line) const {
+  if (!m_wordWrapEnabled || m_buffer == nullptr || zero_based_line >= m_buffer->line_count()) return 1;
+  return m_layoutCache.visual_line_count(zero_based_line);
+}
+
+size_t EditorViewport::visual_row_to_buffer_line_sub(size_t visual_row,
+                                                     size_t* sub_line_out,
+                                                     bool* is_virtual_out,
+                                                     size_t* virt_line_index_out) const {
+  if (sub_line_out != nullptr) *sub_line_out = 0;
+  if (m_buffer == nullptr) {
+    if (is_virtual_out != nullptr) *is_virtual_out = false;
+    if (virt_line_index_out != nullptr) *virt_line_index_out = 0;
+    return 0;
+  }
+  if (!m_wordWrapEnabled) {
+    return m_buffer->visual_row_to_buffer_line(visual_row, is_virtual_out, virt_line_index_out);
+  }
+  ensure_wrap_prefix_fresh();
+  const size_t n = m_buffer->line_count();
+  if (n == 0 || m_wrapPrefixRows.size() < n + 1) {
+    if (is_virtual_out != nullptr) *is_virtual_out = false;
+    if (virt_line_index_out != nullptr) *virt_line_index_out = 0;
+    return 0;
+  }
+  const size_t total = m_wrapPrefixRows[n];
+  const size_t clamped_row = (total > 0) ? (std::min)(visual_row, total - 1) : 0;
+  auto it = std::upper_bound(m_wrapPrefixRows.begin(), m_wrapPrefixRows.begin() + static_cast<ptrdiff_t>(n),
+                             clamped_row);
+  size_t ln = (it == m_wrapPrefixRows.begin())
+                  ? 0
+                  : static_cast<size_t>((it - m_wrapPrefixRows.begin()) - 1);
+  while (ln + 1 < n && m_wrapPrefixRows[ln] == m_wrapPrefixRows[ln + 1]) {
+    ++ln;
+  }
+  const size_t rel = clamped_row - m_wrapPrefixRows[ln];
+  const size_t sub_cnt = m_layoutCache.visual_line_count(ln);
+  if (rel < sub_cnt) {
+    if (sub_line_out != nullptr) *sub_line_out = rel;
+    if (is_virtual_out != nullptr) *is_virtual_out = false;
+    if (virt_line_index_out != nullptr) *virt_line_index_out = 0;
+  } else {
+    if (sub_line_out != nullptr) *sub_line_out = (sub_cnt > 0) ? (sub_cnt - 1) : 0;
+    if (is_virtual_out != nullptr) *is_virtual_out = true;
+    if (virt_line_index_out != nullptr) *virt_line_index_out = rel - sub_cnt;
+  }
+  return ln;
+}
+
+bool EditorViewport::move_caret_visually(int delta_rows, bool extend_selection) {
+  if (!m_wordWrapEnabled || m_buffer == nullptr || m_buffer->line_count() == 0 || delta_rows == 0) {
+    return false;
+  }
+  const auto primary = active_selections().primary();
+  const core::editor::TextPoint pt = m_buffer->offset_to_point(primary.active_byte);
+  const auto vpos = m_layoutCache.utf8_byte_to_visual_pos(pt.line, pt.column);
+  const size_t cur_vis_row = buffer_line_to_visual_row(pt.line) + vpos.sub_line;
+  const size_t total = total_visual_rows();
+  if (total == 0) return false;
+  const int64_t next_row_signed = std::clamp<int64_t>(
+      static_cast<int64_t>(cur_vis_row) + static_cast<int64_t>(delta_rows),
+      0, static_cast<int64_t>(total - 1));
+  size_t target_sub = 0;
+  const size_t target_line = visual_row_to_buffer_line_sub(static_cast<size_t>(next_row_signed), &target_sub);
+  const size_t byte_col = m_layoutCache.xy_to_utf8_byte(target_line, vpos.x, target_sub);
+  const size_t new_byte = m_buffer->line_range(target_line).start_byte + byte_col;
+  const size_t anchor = extend_selection ? primary.anchor_byte : new_byte;
+  const core::editor::SelectionRange next_range{anchor, new_byte, primary.preferred_visual_col};
+  if (m_independentSelections) {
+    m_localSelections.set_single(next_range);
+  } else {
+    core::editor::SelectionSet next_set;
+    next_set.set_single(next_range);
+    m_buffer->sync_pane_selections(next_set);
+  }
+  ensure_primary_caret_visible();
+  if (viewport()) viewport()->update();
+  return true;
 }
 
 void EditorViewport::refresh_blink_state() {

@@ -363,9 +363,15 @@ void EditorGutter::paintEvent(QPaintEvent* event) {
     const size_t first_vis_row = static_cast<size_t>(std::floor(paint_top / line_h));
     const size_t last_vis_row = static_cast<size_t>(std::floor(paint_bot / line_h));
     const size_t first_line =
-        (std::min)(m_buffer->visual_row_to_buffer_line(first_vis_row), total_lines - 1);
+        (std::min)(m_viewport != nullptr
+                       ? m_viewport->visual_row_to_buffer_line(first_vis_row)
+                       : m_buffer->visual_row_to_buffer_line(first_vis_row),
+                   total_lines - 1);
     const size_t last_line =
-        (std::min)(m_buffer->visual_row_to_buffer_line(last_vis_row), total_lines - 1);
+        (std::min)(m_viewport != nullptr
+                       ? m_viewport->visual_row_to_buffer_line(last_vis_row)
+                       : m_buffer->visual_row_to_buffer_line(last_vis_row),
+                   total_lines - 1);
 
     const std::vector<size_t> bp_lines = breakpoint_lines();
     const std::vector<size_t> lp_lines = logpoint_lines();
@@ -406,7 +412,9 @@ void EditorGutter::paintEvent(QPaintEvent* event) {
 
     for (size_t ln = first_line; ln <= last_line; ++ln) {
       if (m_buffer->is_line_hidden(ln)) continue;
-      const size_t vis_row = m_buffer->buffer_line_to_visual_row(ln);
+      const size_t vis_row = (m_viewport != nullptr)
+                                 ? m_viewport->buffer_line_to_visual_row(ln)
+                                 : m_buffer->buffer_line_to_visual_row(ln);
       const qreal y = top_pad + static_cast<qreal>(vis_row) * line_h - static_cast<qreal>(scroll_y);
       const bool is_active = std::binary_search(active_lines.begin(), active_lines.end(), ln);
       if (is_active) {
@@ -493,7 +501,9 @@ void EditorGutter::mousePressEvent(QMouseEvent* event) {
         std::max<qreal>(0.0, event->position().y() + static_cast<qreal>(scroll_y_px()) - top_padding_px());
     const size_t vis_row = static_cast<size_t>(std::floor(doc_y / line_height_px()));
     bool is_virtual = false;
-    const size_t line = m_buffer->visual_row_to_buffer_line(vis_row, &is_virtual);
+    const size_t line = (m_viewport != nullptr)
+                            ? m_viewport->visual_row_to_buffer_line(vis_row, &is_virtual)
+                            : m_buffer->visual_row_to_buffer_line(vis_row, &is_virtual);
     if (!is_virtual && line < m_buffer->line_count()) {
       const int fold_w = compute_fold_lane_width();
       if (fold_w > 0 &&

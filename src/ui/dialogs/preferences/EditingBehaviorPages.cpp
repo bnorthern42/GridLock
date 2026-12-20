@@ -59,8 +59,7 @@ EditingSettingsPage::EditingSettingsPage(QWidget* parent)
     // Word wrap mode toggle.
     m_wordWrapCheck = new QCheckBox(tr("Enable Word Wrap"), this);
     m_wordWrapCheck->setObjectName(QStringLiteral("wordWrapCheck"));
-    m_wordWrapCheck->setEnabled(false);
-    m_wordWrapCheck->setToolTip(tr("Soft word wrap is not yet supported in this editor viewport."));
+    m_wordWrapCheck->setToolTip(tr("Wrap long lines to fit the editor viewport width."));
     form->addRow(QString(), m_wordWrapCheck);
 
     // Edge column guide marker controls.

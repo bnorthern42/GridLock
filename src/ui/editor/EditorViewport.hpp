@@ -125,6 +125,14 @@ class EditorViewport : public QAbstractScrollArea {
   /** @brief Returns the viewport X coordinate (px) of the configured edge column line. */
   [[nodiscard]] qreal edge_column_x() const noexcept;
 
+  /** @brief Enables or disables soft word wrapping to the active viewport width. */
+  void setWordWrapEnabled(bool enabled);
+  [[nodiscard]] bool wordWrapEnabled() const noexcept { return m_wordWrapEnabled; }
+  /** @brief Returns the number of visual sub-lines (`>= 1`) occupied by 0-based `zero_based_line`. */
+  [[nodiscard]] size_t visual_line_count_for_line(size_t zero_based_line) const;
+  /** @brief Moves the primary caret up (`delta_rows < 0`) or down (`delta_rows > 0`) by visual sub-lines when wrapped. */
+  bool move_caret_visually(int delta_rows, bool extend_selection);
+
   /** @brief Configures caret blink interval (`<= 0 ms` disables blinking) and reduced-motion mode. */
   void set_caret_blink_interval(std::chrono::milliseconds interval);
   void set_reduced_motion(bool reduced);
@@ -260,6 +268,7 @@ class EditorViewport : public QAbstractScrollArea {
     const int target = width_px > 0 ? width_px : 0;
     if (viewportMargins().left() != target) {
       setViewportMargins(target, 0, 0, 0);
+      if (m_wordWrapEnabled) recompute_wrap_layout();
     }
   }
 
@@ -387,9 +396,19 @@ class EditorViewport : public QAbstractScrollArea {
   bool m_inlayHintsEnabled = true;
   bool m_inlayZenSuppressed = false;
   bool m_semanticHighlightingEnabled = true;
+  void recompute_wrap_layout();
+  void ensure_wrap_prefix_fresh() const;
+  [[nodiscard]] size_t visual_row_to_buffer_line_sub(size_t visual_row,
+                                                     size_t* sub_line_out,
+                                                     bool* is_virtual_out = nullptr,
+                                                     size_t* virt_line_index_out = nullptr) const;
+
   int m_edgeColumn = 80;
   bool m_showEdgeColumnLine = false;
   QColor m_edgeColumnLineColor;
+  bool m_wordWrapEnabled = false;
+  mutable bool m_wrapPrefixDirty = true;
+  mutable std::vector<size_t> m_wrapPrefixRows;
 };
 
 }  // namespace gridlock::ui::editor

@@ -311,23 +311,51 @@ std::shared_ptr<QTextLayout> TextLayoutCache::layout_for_line(size_t line) {
 }
 
 size_t TextLayoutCache::x_to_utf8_byte(size_t line, qreal x_px) {
+  return xy_to_utf8_byte(line, x_px, 0);
+}
+
+size_t TextLayoutCache::xy_to_utf8_byte(size_t line, qreal x_px, size_t sub_line) {
   CachedLine& entry = ensure_line(line);
   if (!entry.layout || entry.layout->lineCount() == 0) {
     return 0;
   }
-  const QTextLine tl = entry.layout->lineAt(0);
+  const int clamped_sub = std::clamp(static_cast<int>(sub_line), 0, entry.layout->lineCount() - 1);
+  const QTextLine tl = entry.layout->lineAt(clamped_sub);
   const int u16_cursor = tl.xToCursor(std::max<qreal>(0.0, x_px), QTextLine::CursorBetweenCharacters);
   return utf16_index_to_utf8_byte(entry.utf8_text, entry.ascii_only, u16_cursor);
 }
 
 qreal TextLayoutCache::utf8_byte_to_x(size_t line, size_t byte_offset) {
+  return utf8_byte_to_visual_pos(line, byte_offset).x;
+}
+
+TextLayoutCache::ByteVisualPos TextLayoutCache::utf8_byte_to_visual_pos(size_t line, size_t byte_offset) {
   CachedLine& entry = ensure_line(line);
   if (!entry.layout || entry.layout->lineCount() == 0) {
-    return 0.0;
+    return {};
   }
-  const QTextLine tl = entry.layout->lineAt(0);
   const int u16_cursor = utf8_byte_to_utf16_index(entry.utf8_text, entry.ascii_only, byte_offset);
-  return tl.cursorToX(u16_cursor, QTextLine::Leading);
+  QTextLine tl = entry.layout->lineForTextPosition(u16_cursor);
+  if (!tl.isValid()) {
+    tl = entry.layout->lineAt(entry.layout->lineCount() - 1);
+  }
+  return ByteVisualPos{tl.cursorToX(u16_cursor, QTextLine::Leading),
+                       static_cast<size_t>((std::max)(0, tl.lineNumber()))};
+}
+
+void TextLayoutCache::set_wrap_width(qreal width_px) {
+  const qreal normalized = (width_px > 0.0) ? std::floor(width_px) : 0.0;
+  if (std::abs(m_wrapWidthPx - normalized) < 0.5) return;
+  m_wrapWidthPx = normalized;
+  invalidate_layouts_preserving_formats();
+}
+
+size_t TextLayoutCache::visual_line_count(size_t line) {
+  if (!is_wrapping()) return 1;
+  CachedLine& entry = ensure_line(line);
+  return (entry.layout && entry.layout->lineCount() > 0)
+             ? static_cast<size_t>(entry.layout->lineCount())
+             : 1;
 }
 
 TextLayoutCache::CachedLine& TextLayoutCache::ensure_line(size_t line) {
@@ -387,18 +415,38 @@ QList<QTextLayout::FormatRange> TextLayoutCache::compose_formats(size_t line,
   return out;
 }
 
+void TextLayoutCache::layout_lines_into(QTextLayout& layout) {
+  QTextOption opt = layout.textOption();
+  opt.setWrapMode(is_wrapping() ? QTextOption::WrapAtWordBoundaryOrAnywhere : QTextOption::NoWrap);
+  opt.setTabStopDistance(std::max<qreal>(1.0, m_spaceAdvance * static_cast<qreal>(m_tabWidth)));
+  layout.setTextOption(opt);
+
+  layout.beginLayout();
+  if (is_wrapping()) {
+    qreal y = 0.0;
+    while (true) {
+      QTextLine tl = layout.createLine();
+      if (!tl.isValid()) break;
+      tl.setLineWidth(m_wrapWidthPx);
+      tl.setPosition(QPointF(0.0, y));
+      y += m_lineHeight;
+    }
+  } else {
+    QTextLine tl = layout.createLine();
+    if (tl.isValid()) {
+      tl.setPosition(QPointF(0.0, 0.0));
+      m_maxCachedWidth = (std::max)(m_maxCachedWidth, tl.naturalTextWidth());
+    }
+  }
+  layout.endLayout();
+}
+
 void TextLayoutCache::apply_composed_formats_if_shaped(size_t line, CachedLine& entry) {
   if (entry.layout == nullptr) return;
   const QList<QTextLayout::FormatRange> composed =
       compose_formats(line, entry, entry.layout->text().size());
   entry.layout->setFormats(composed);
-  entry.layout->beginLayout();
-  QTextLine tl = entry.layout->createLine();
-  if (tl.isValid()) {
-    tl.setPosition(QPointF(0.0, 0.0));
-    m_maxCachedWidth = (std::max)(m_maxCachedWidth, tl.naturalTextWidth());
-  }
-  entry.layout->endLayout();
+  layout_lines_into(*entry.layout);
 }
 
 void TextLayoutCache::refresh_all_shaped_formats() {
@@ -411,24 +459,12 @@ void TextLayoutCache::rebuild_line_layout(size_t line, CachedLine& entry) {
   const QString qtext = QString::fromUtf8(entry.utf8_text.data(),
                                           static_cast<qsizetype>(entry.utf8_text.size()));
   auto layout = std::make_shared<QTextLayout>(qtext, m_font);
-
-  QTextOption opt;
-  opt.setWrapMode(QTextOption::NoWrap);
-  opt.setTabStopDistance(std::max<qreal>(1.0, m_spaceAdvance * static_cast<qreal>(m_tabWidth)));
-  layout->setTextOption(opt);
   layout->setCacheEnabled(true);
   const QList<QTextLayout::FormatRange> composed = compose_formats(line, entry, qtext.size());
   if (!composed.isEmpty()) {
     layout->setFormats(composed);
   }
-
-  layout->beginLayout();
-  QTextLine tl = layout->createLine();
-  if (tl.isValid()) {
-    tl.setPosition(QPointF(0.0, 0.0));
-    m_maxCachedWidth = (std::max)(m_maxCachedWidth, tl.naturalTextWidth());
-  }
-  layout->endLayout();
+  layout_lines_into(*layout);
 
   entry.layout = std::move(layout);
 }

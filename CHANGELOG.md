@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Published the `v0.18` roadmap (`docs/Roadmap-v0.18.md` and `ROADMAP.md`) outlining planned UX refinements and DOE tool integrations.
 - Added AArch64 SVE vector register recognition (`z0`-`z31`) in the Registers view.
 - Added tabbed per-rank and per-thread memory diff views inside Memory View with diff-count badges, typed rendering, and inline baseline-vs-target highlighting.
+- Implemented soft word wrap in the custom editor viewport, aligning gutter numbers, selections, hit-testing, and scrolling across wrapped lines, and re-enabled Enable Word Wrap in Preferences.
 
 ### Changed
 - Sized the Preferences left navigation sidebar dynamically to snugly fit `HPC Integration` and child items, removing excess trailing blank space.
@@ -69,7 +70,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Restored visible `:focus` borders on interactive controls, added `Escape` dismissal for plugin popups and toasts, and unified item-view `activated` handling to prevent duplicate activation.
 - Right-clicking the editor gutter now opens the context menu without toggling breakpoints on that line.
 - Kept the editor edge column line visible across the active cursor line and selection highlights, while staying behind text.
-- Marked the unfinished Enable Word Wrap preference as disabled until viewport soft wrapping is implemented.
 - Fixed async debugger-backed memory diff fallbacks, moved native reads off the GUI thread using exact byte counts, and added per-rank expression resolution with specific error reporting.
 
 ### Testing & Reliability

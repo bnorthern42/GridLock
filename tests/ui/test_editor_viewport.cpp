@@ -249,6 +249,59 @@ class EditorViewportTests : public QObject {
              "Light theme default edge column line must be painted at character column N");
     QCOMPARE(lightDef.pixelColor(rightX, sampleY), lightPal.background);
   }
+
+  void testSoftWordWrapLayoutCaretHitTestScrollAndGutter() {
+    const std::string longLine =
+        "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega";
+    gridlock::core::editor::BufferEngine engine(longLine + "\nsecond_line\n");
+
+    gridlock::ui::editor::EditorViewport viewport;
+    viewport.set_editor_font(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    viewport.set_buffer(&engine);
+    viewport.resize(240, 200);
+    viewport.show();
+    QCoreApplication::processEvents();
+
+    // Unwrapped baseline: 1 visual line for line 0, horizontal scrollbar active.
+    QVERIFY(!viewport.wordWrapEnabled());
+    QCOMPARE(viewport.visual_line_count_for_line(0), static_cast<size_t>(1));
+    QCOMPARE(viewport.buffer_line_to_visual_row(1), static_cast<size_t>(1));
+    QVERIFY(viewport.horizontalScrollBar()->maximum() > 0);
+
+    // Enable soft word wrap: line 0 wraps into > 1 sub-lines, horizontal scrollbar disabled.
+    viewport.setWordWrapEnabled(true);
+    QCoreApplication::processEvents();
+    QVERIFY(viewport.wordWrapEnabled());
+    const size_t wrappedCount = viewport.visual_line_count_for_line(0);
+    QVERIFY2(wrappedCount > 1, "Long line must wrap into multiple visual sub-lines on a narrow viewport");
+    QCOMPARE(viewport.horizontalScrollBar()->maximum(), 0);
+    QCOMPARE(viewport.horizontalScrollBar()->value(), 0);
+    QCOMPARE(viewport.buffer_line_to_visual_row(1), wrappedCount);
+    QCOMPARE(viewport.total_visual_rows(), wrappedCount + 2);
+
+    // Caret rect and hit-testing align on wrapped continuation sub-line.
+    const QRect startRect = viewport.byte_to_cursor_rect(0);
+    const size_t midOffset = longLine.size() / 2;
+    const QRect midRect = viewport.byte_to_cursor_rect(midOffset);
+    QVERIFY2(midRect.y() > startRect.y(), "Wrapped continuation offset must have a larger Y coordinate");
+    const size_t hitByte = viewport.point_to_byte(midRect.center());
+    QVERIFY2(hitByte >= midOffset - 2 && hitByte <= midOffset + 2,
+             qPrintable(QStringLiteral("Expected hitByte near %1, got %2").arg(midOffset).arg(hitByte)));
+
+    // Visual Down movement steps to wrapped sub-line 1 within logical line 0.
+    engine.set_cursor(0);
+    QVERIFY(viewport.move_caret_visually(1, false));
+    const size_t movedByte = viewport.active_selections().primary().active_byte;
+    QVERIFY(movedByte > 0 && movedByte < longLine.size());
+    QVERIFY(viewport.byte_to_cursor_rect(movedByte).y() > startRect.y());
+
+    // Disabling word wrap restores single-line layout and horizontal scroll range.
+    viewport.setWordWrapEnabled(false);
+    QCoreApplication::processEvents();
+    QCOMPARE(viewport.visual_line_count_for_line(0), static_cast<size_t>(1));
+    QCOMPARE(viewport.buffer_line_to_visual_row(1), static_cast<size_t>(1));
+    QVERIFY(viewport.horizontalScrollBar()->maximum() > 0);
+  }
 };
 
 }  // namespace

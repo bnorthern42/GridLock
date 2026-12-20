@@ -372,8 +372,12 @@ bool EditorController::handle_key_press(QKeyEvent* event) {
       break;
     case Qt::Key_Left: eng->move_left(shift); break;
     case Qt::Key_Right: eng->move_right(shift); break;
-    case Qt::Key_Up: eng->move_up(shift); break;
-    case Qt::Key_Down: eng->move_down(shift); break;
+    case Qt::Key_Up:
+      if (!m_viewport || !m_viewport->move_caret_visually(-1, shift)) eng->move_up(shift);
+      break;
+    case Qt::Key_Down:
+      if (!m_viewport || !m_viewport->move_caret_visually(1, shift)) eng->move_down(shift);
+      break;
     case Qt::Key_Home: eng->move_line_start(shift); break;
     case Qt::Key_End: eng->move_line_end(shift); break;
     case Qt::Key_PageUp: for (size_t i = 0; i < page_lines; ++i) eng->move_up(shift); break;

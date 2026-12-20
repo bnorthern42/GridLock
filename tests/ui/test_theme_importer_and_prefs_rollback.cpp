@@ -477,8 +477,8 @@ class TestThemeImporterAndPrefsRollback : public QObject {
       QVERIFY(page->findChild<QCheckBox*>(QStringLiteral("showEdgeColumnShadowCheck")) == nullptr);
       auto* wordWrapChk = page->findChild<QCheckBox*>(QStringLiteral("wordWrapCheck"));
       QVERIFY(wordWrapChk != nullptr);
-      QVERIFY(!wordWrapChk->isEnabled());
-      QVERIFY(wordWrapChk->toolTip().contains(QStringLiteral("not yet supported"), Qt::CaseInsensitive));
+      QVERIFY(wordWrapChk->isEnabled());
+      QVERIFY(wordWrapChk->toolTip().contains(QStringLiteral("Wrap long lines"), Qt::CaseInsensitive));
       auto* edgeChk = page->findChild<QCheckBox*>(QStringLiteral("showEdgeColumnCheck"));
       auto* colorBtn = page->findChild<QToolButton*>(QStringLiteral("edgeColumnLineColorBtn"));
       auto* resetBtn = page->findChild<QPushButton*>(QStringLiteral("edgeColumnLineResetBtn"));

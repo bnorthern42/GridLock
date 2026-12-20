@@ -223,6 +223,10 @@ qreal EditorViewport::paint_line_with_inlay_hints(QPainter& painter,
                                                   qreal y_top_vp,
                                                   qreal line_h) const {
   const qreal natural_w = (layout.lineCount() > 0) ? layout.lineAt(0).naturalTextWidth() : 0.0;
+  if (m_wordWrapEnabled) {
+    layout.draw(&painter, QPointF(base_x_vp, y_top_vp));
+    return natural_w;
+  }
   const auto pills = compute_line_inlay_pills(line);
   if (pills.empty()) {
     layout.draw(&painter, QPointF(base_x_vp, y_top_vp));
