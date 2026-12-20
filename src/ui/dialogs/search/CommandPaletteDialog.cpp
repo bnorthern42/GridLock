@@ -37,6 +37,7 @@
 #include <algorithm>
 #include "../../../services/editor/TreeSitterService.hpp"
 #include "../../EditorTabManager.hpp"
+#include "../../docks/git/GitDockWidget.hpp"
 #include "../../mainwindow/MainWindow.hpp"
 #include "../../views/mpi/ServerRackView.hpp"
 #include "../../views/editor/SourceCodeView.hpp"
@@ -743,10 +744,12 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
                           ActSpec{QStringLiteral("Editor: Fold All"), QStringLiteral("Collapse all foldable code blocks in the active editor"), QStringLiteral("Ctrl+K, Ctrl+0"), [mw]() { if (auto* sv = mw ? mw->sourceCodeView() : nullptr) sv->foldAll(); }},
                           ActSpec{QStringLiteral("Editor: Unfold All"), QStringLiteral("Expand all collapsed code blocks in the active editor"), QStringLiteral("Ctrl+K, Ctrl+J"), [mw]() { if (auto* sv = mw ? mw->sourceCodeView() : nullptr) sv->unfoldAll(); }},
                           ActSpec{QStringLiteral("Tools: UI Control Showcase"), QStringLiteral("Inspect workstation checkboxes, radio buttons, inputs, and themes"), QString(), [mw]() { if (mw) mw->openUiControlShowcase(); }},
-                          ActSpec{QStringLiteral("Git: Open Panel"), QStringLiteral("Open the Git workbench dock (Notes, Staging, History, Bisect, Worktrees)"), QString(), [mw]() { if (mw) mw->openGitDock(); }},
+                          ActSpec{QStringLiteral("Git: Open Panel"), QStringLiteral("Open the Git workbench dock (Notes, Staging, History, Bisect, Worktrees, Branches)"), QString(), [mw]() { if (mw) mw->openGitDock(); }},
                           ActSpec{QStringLiteral("Git: Add Note"), QStringLiteral("Open the Git Notes tab to add or edit commit notes"), QString(), [mw]() { if (mw) mw->openGitDock(0); }},
                           ActSpec{QStringLiteral("Git: Start Bisect"), QStringLiteral("Open the Git History & Bisect tab to start or step an interactive bisect"), QString(), [mw]() { if (mw) mw->openGitDock(2, false, true); }},
                           ActSpec{QStringLiteral("Git: Manage Worktrees"), QStringLiteral("Open the Git Worktrees, Submodules & Maintenance tab"), QString(), [mw]() { if (mw) mw->openGitDock(3); }},
+                          ActSpec{QStringLiteral("Git: Branches, Tags & Remotes"), QStringLiteral("Open the Git Branches, Merges, Tags, Remotes, Restore, Reset & Inspection tab"), QString(), [mw]() { if (mw) mw->openGitDock(4); }},
+                          ActSpec{QStringLiteral("Git: Grep Repository"), QStringLiteral("Open the Git workbench and search tracked repository files with git grep"), QString(), [mw]() { if (mw) { mw->openGitDock(4); if (auto* gd = mw->gitDockWidget()) gd->openBranchesTab(true); } }},
                           ActSpec{QStringLiteral("Git: Show Reflog"), QStringLiteral("Open the Git Reflog viewer to recover branches or checkout detached"), QString(), [mw]() { if (mw) mw->openGitDock(2, true, false); }},
                           ActSpec{QStringLiteral("Git: Init Repository..."), QStringLiteral("Initialize a new Git repository with optional branch and bare mode"), QString(), [mw]() { if (mw) mw->openGitSetupConfigDialog(0); }},
                           ActSpec{QStringLiteral("Git: Clone Repository..."), QStringLiteral("Clone a remote or local Git repository with live progress"), QString(), [mw]() { if (mw) mw->openGitSetupConfigDialog(0); }},

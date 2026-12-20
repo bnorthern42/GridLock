@@ -4,6 +4,7 @@
  */
 
 #include "GitDockWidget.hpp"
+#include "GitBranchesTagsRemotesTab.hpp"
 #include "GitHistoryBisectTab.hpp"
 #include "GitNotesTab.hpp"
 #include "GitStagingTab.hpp"
@@ -66,10 +67,12 @@ GitDockWidget::GitDockWidget(QWidget* parent) : QWidget(parent) {
   m_stagingTab = new GitStagingTab(m_tabs);
   m_historyTab = new GitHistoryBisectTab(m_tabs);
   m_worktreesTab = new GitWorktreesMaintenanceTab(m_tabs);
+  m_branchesTab = new GitBranchesTagsRemotesTab(m_tabs);
   m_tabs->addTab(m_notesTab, tr("Notes"));
   m_tabs->addTab(m_stagingTab, tr("Staging && Hunks"));
   m_tabs->addTab(m_historyTab, tr("History, Reflog && Bisect"));
   m_tabs->addTab(m_worktreesTab, tr("Worktrees && Maintenance"));
+  m_tabs->addTab(m_branchesTab, tr("Branches, Tags && Remotes"));
 
   connect(m_historyTab, &GitHistoryBisectTab::openCommitNoteRequested, this,
           [this](const QString& commitHash) { openCommitNotes(commitHash); });
@@ -129,6 +132,7 @@ void GitDockWidget::setRepositoryRoot(const QString& repoRoot) {
   if (m_stagingTab) m_stagingTab->setRepositoryRoot(m_repoRoot, false);
   if (m_historyTab) m_historyTab->setRepositoryRoot(m_repoRoot, false);
   if (m_worktreesTab) m_worktreesTab->setRepositoryRoot(m_repoRoot, false);
+  if (m_branchesTab) m_branchesTab->setRepositoryRoot(m_repoRoot, false);
 
   if (validRepo) scheduleActiveTabLoad();
 }
@@ -148,7 +152,7 @@ void GitDockWidget::scheduleActiveTabLoad() {
 }
 
 void GitDockWidget::ensureTabLoaded(int index) {
-  if (m_repoRoot.isEmpty() || index < 0 || index >= 4 || m_tabLoaded[index]) return;
+  if (m_repoRoot.isEmpty() || index < 0 || index >= 5 || m_tabLoaded[index]) return;
   m_tabLoaded[index] = true;
   switch (index) {
     case 0:
@@ -162,6 +166,9 @@ void GitDockWidget::ensureTabLoaded(int index) {
       break;
     case 3:
       if (m_worktreesTab) m_worktreesTab->scheduleRefresh();
+      break;
+    case 4:
+      if (m_branchesTab) m_branchesTab->scheduleRefresh();
       break;
     default:
       break;
@@ -197,6 +204,14 @@ void GitDockWidget::openWorktreesTab() {
   if (!m_repoRoot.isEmpty() && m_stack) m_stack->setCurrentWidget(m_tabs);
   m_tabs->setCurrentWidget(m_worktreesTab);
   ensureTabLoaded(3);
+}
+
+void GitDockWidget::openBranchesTab(bool focusGrep) {
+  if (!m_tabs || !m_branchesTab) return;
+  if (!m_repoRoot.isEmpty() && m_stack) m_stack->setCurrentWidget(m_tabs);
+  m_tabs->setCurrentWidget(m_branchesTab);
+  ensureTabLoaded(4);
+  if (focusGrep) m_branchesTab->focusGrepInput();
 }
 
 void GitDockWidget::reloadStyle() {
@@ -246,6 +261,7 @@ void GitDockWidget::reloadStyle() {
   if (m_stagingTab) m_stagingTab->reloadStyle();
   if (m_historyTab) m_historyTab->reloadStyle();
   if (m_worktreesTab) m_worktreesTab->reloadStyle();
+  if (m_branchesTab) m_branchesTab->reloadStyle();
 }
 
 }  // namespace gridlock::ui

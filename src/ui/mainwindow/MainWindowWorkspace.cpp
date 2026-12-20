@@ -774,6 +774,8 @@ void MainWindow::openGitDock(int tabIndex, bool focusReflog, bool focusBisect) {
     gitDock->openHistoryTab(focusReflog, focusBisect);
   } else if (tabIndex == 3) {
     gitDock->openWorktreesTab();
+  } else if (tabIndex == 4) {
+    gitDock->openBranchesTab();
   } else if (tabIndex >= 0 && gitDock->tabWidget() && tabIndex < gitDock->tabWidget()->count()) {
     gitDock->tabWidget()->setCurrentIndex(tabIndex);
   }

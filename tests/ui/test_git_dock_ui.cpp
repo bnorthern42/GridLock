@@ -9,6 +9,7 @@
 #include "../../src/ui/dialogs/preferences/PreferencesDialog.hpp"
 #include "../../src/ui/dialogs/search/CommandPaletteDialog.hpp"
 #include "../../src/ui/docks/git/GitDockWidget.hpp"
+#include "../../src/ui/docks/git/GitBranchesTagsRemotesTab.hpp"
 #include "../../src/ui/docks/git/GitHistoryBisectTab.hpp"
 #include "../../src/ui/docks/git/GitNotesTab.hpp"
 #include "../../src/ui/docks/git/GitSetupConfigDialog.hpp"
@@ -73,6 +74,7 @@ class TestGitDockUi final : public QObject {
     QVERIFY(dock.stagingTab() != nullptr);
     QVERIFY(dock.historyTab() != nullptr);
     QVERIFY(dock.worktreesTab() != nullptr);
+    QVERIFY(dock.branchesTab() != nullptr);
 
     // Initially no repo is open: EmptyStateItemView must be the active page, tables empty.
     QCOMPARE(dock.contentStack()->currentWidget(), static_cast<QWidget*>(dock.emptyStateView()));
@@ -81,6 +83,7 @@ class TestGitDockUi final : public QObject {
     QCOMPARE(dock.historyTab()->reflogTable()->rowCount(), 0);
     QCOMPARE(dock.worktreesTab()->worktreesTable()->rowCount(), 0);
     QCOMPARE(dock.worktreesTab()->submodulesTable()->rowCount(), 0);
+    QCOMPARE(dock.branchesTab()->branchesTable()->rowCount(), 0);
 
     // Switch light and dark themes cleanly with zero crashes (transient, never persisting).
     auto& tm = gridlock::core::ThemeManager::instance();
@@ -122,10 +125,10 @@ class TestGitDockUi final : public QObject {
       ign.close();
     }
 
-    // Opening a valid Git repository switches to the 4-tab Git workbench view.
+    // Opening a valid Git repository switches to the 5-tab Git workbench view.
     dock.setRepositoryRoot(tmp.path());
     QCOMPARE(dock.contentStack()->currentWidget(), static_cast<QWidget*>(dock.tabWidget()));
-    QCOMPARE(dock.tabWidget()->count(), 4);
+    QCOMPARE(dock.tabWidget()->count(), 5);
 
     // Wait for lazy Notes tab, then switch to History and Worktrees to trigger their lazy loads.
     QTimer waitTimer;
@@ -154,11 +157,19 @@ class TestGitDockUi final : public QObject {
     QVERIFY(dock.worktreesTab()->worktreesTable()->rowCount() >= 1);
     QVERIFY(dock.worktreesTab()->blameIgnoreRevsLabel()->text().contains(QStringLiteral("Active")));
 
+    dock.openBranchesTab();
+    waitTimer.start(5000);
+    while (waitTimer.isActive() && dock.branchesTab()->branchesTable()->rowCount() == 0) {
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+    QVERIFY(dock.branchesTab()->branchesTable()->rowCount() >= 1);
+
     // Clearing repo root returns to empty state cleanly.
     dock.setRepositoryRoot(QString());
     QCOMPARE(dock.contentStack()->currentWidget(), static_cast<QWidget*>(dock.emptyStateView()));
     QCOMPARE(dock.historyTab()->historyTable()->rowCount(), 0);
     QCOMPARE(dock.worktreesTab()->worktreesTable()->rowCount(), 0);
+    QCOMPARE(dock.branchesTab()->branchesTable()->rowCount(), 0);
   }
 
   void testHistoryParserSignatureBadges() {
@@ -207,6 +218,8 @@ class TestGitDockUi final : public QObject {
         QStringLiteral("Git: Add Note"),
         QStringLiteral("Git: Start Bisect"),
         QStringLiteral("Git: Manage Worktrees"),
+        QStringLiteral("Git: Branches, Tags & Remotes"),
+        QStringLiteral("Git: Grep Repository"),
         QStringLiteral("Git: Show Reflog"),
         QStringLiteral("Git: Init Repository..."),
         QStringLiteral("Git: Clone Repository..."),
@@ -236,7 +249,7 @@ class TestGitDockUi final : public QObject {
 
     auto* gitDock = mw.gitDockWidget();
     QVERIFY(gitDock != nullptr);
-    QCOMPARE(gitDock->tabWidget()->count(), 4);
+    QCOMPARE(gitDock->tabWidget()->count(), 5);
     // Last invoked command was "Git: Show Reflog", which focuses tab 2 (History, Reflog & Bisect).
     QCOMPARE(gitDock->tabWidget()->currentWidget(), static_cast<QWidget*>(gitDock->historyTab()));
   }
@@ -324,13 +337,14 @@ class TestGitDockUi final : public QObject {
     QVERIFY(termRailBtn && !termRailBtn->isHidden());
     QVERIFY(docsRailBtn && !docsRailBtn->isHidden());
 
-    // 3. Switch across all 4 Git tabs and confirm async refreshes settle cleanly with zero fork storm.
+    // 3. Switch across all 5 Git tabs and confirm async refreshes settle cleanly with zero fork storm.
     auto* gitDock = mw.gitDockWidget();
     QVERIFY(gitDock != nullptr);
     gitDock->openNotesTab();
     gitDock->tabWidget()->setCurrentIndex(1);
     gitDock->openHistoryTab();
     gitDock->openWorktreesTab();
+    gitDock->openBranchesTab();
 
     QTimer settleTimer;
     settleTimer.setSingleShot(true);
@@ -339,8 +353,10 @@ class TestGitDockUi final : public QObject {
       QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
       if (gitDock->notesTab()->notesService()->activeRequestCount() == 0 &&
           gitDock->stagingTab()->powerOps()->activeRequestCount() == 0 &&
+          gitDock->branchesTab()->workflowService()->activeRequestCount() == 0 &&
           gitDock->historyTab()->historyTable()->rowCount() >= 1 &&
-          gitDock->worktreesTab()->worktreesTable()->rowCount() >= 1) {
+          gitDock->worktreesTab()->worktreesTable()->rowCount() >= 1 &&
+          gitDock->branchesTab()->branchesTable()->rowCount() >= 1) {
         break;
       }
     }
@@ -353,6 +369,7 @@ class TestGitDockUi final : public QObject {
     }
     QCOMPARE(gitDock->notesTab()->notesService()->activeRequestCount(), 0);
     QCOMPARE(gitDock->stagingTab()->powerOps()->activeRequestCount(), 0);
+    QCOMPARE(gitDock->branchesTab()->workflowService()->activeRequestCount(), 0);
   }
 
   void testBlameCommitCardNoteBadgeAndClickSignal() {

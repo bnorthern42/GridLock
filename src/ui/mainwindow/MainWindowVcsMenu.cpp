@@ -151,7 +151,7 @@ void MainWindow::setupVcsMenu(QMenuBar* menuBar) {
 
   // --- Section 3: Branches, Tags & Remotes ---
   addVcsAction(tr("Open &Branches / Tags / Remotes"), QStringLiteral("actionVcsOpenBranches"), false,
-               [this]() { openGitDock(2); });
+               [this]() { openGitDock(4); });
   addVcsAction(tr("&Fetch"), QStringLiteral("actionVcsFetch"), true, [this, activeRepoRoot]() {
     const QString root = activeRepoRoot();
     if (root.isEmpty()) return;

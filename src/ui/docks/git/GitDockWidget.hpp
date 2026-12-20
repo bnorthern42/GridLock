@@ -15,6 +15,7 @@ class QTabWidget;
 
 namespace gridlock::ui {
 
+class GitBranchesTagsRemotesTab;
 class GitHistoryBisectTab;
 class GitNotesTab;
 class GitStagingTab;
@@ -23,7 +24,8 @@ class GitWorktreesMaintenanceTab;
 /**
  * @class GitDockWidget
  * @brief Dockable Git workbench shell with empty-repo state, live ThemeManager sync,
- *        Notes, Staging & Hunks, History/Reflog/Bisect, and Worktrees/Maintenance tabs.
+ *        Notes, Staging & Hunks, History/Reflog/Bisect, Worktrees/Maintenance, and
+ *        Branches/Tags/Remotes tabs.
  */
 class GitDockWidget final : public QWidget {
   Q_OBJECT
@@ -41,6 +43,7 @@ class GitDockWidget final : public QWidget {
   void openNotesTab();
   void openHistoryTab(bool focusReflog = false, bool focusBisect = false);
   void openWorktreesTab();
+  void openBranchesTab(bool focusGrep = false);
 
   /** @brief Reapplies active ThemeManager colors and fonts across the dock and child tabs. */
   void reloadStyle();
@@ -52,6 +55,7 @@ class GitDockWidget final : public QWidget {
   [[nodiscard]] GitStagingTab* stagingTab() const noexcept { return m_stagingTab; }
   [[nodiscard]] GitHistoryBisectTab* historyTab() const noexcept { return m_historyTab; }
   [[nodiscard]] GitWorktreesMaintenanceTab* worktreesTab() const noexcept { return m_worktreesTab; }
+  [[nodiscard]] GitBranchesTagsRemotesTab* branchesTab() const noexcept { return m_branchesTab; }
 
  signals:
   void openWorktreeRequested(const QString& worktreePath);
@@ -67,7 +71,7 @@ class GitDockWidget final : public QWidget {
 
   QString m_repoRoot;
   uint64_t m_repoGeneration = 1;
-  bool m_tabLoaded[4] = {false, false, false, false};
+  bool m_tabLoaded[5] = {false, false, false, false, false};
   QStackedWidget* m_stack = nullptr;
   QListWidget* m_emptyStateView = nullptr;
   QWidget* m_emptyActionsBar = nullptr;
@@ -76,6 +80,7 @@ class GitDockWidget final : public QWidget {
   GitStagingTab* m_stagingTab = nullptr;
   GitHistoryBisectTab* m_historyTab = nullptr;
   GitWorktreesMaintenanceTab* m_worktreesTab = nullptr;
+  GitBranchesTagsRemotesTab* m_branchesTab = nullptr;
 };
 
 }  // namespace gridlock::ui
