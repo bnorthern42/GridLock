@@ -7,6 +7,7 @@
 #include "GitBranchesTagsRemotesTab.hpp"
 #include "GitHistoryBisectTab.hpp"
 #include "GitNotesTab.hpp"
+#include "GitPatchEmailDialog.hpp"
 #include "GitStagingTab.hpp"
 #include "GitWorktreesMaintenanceTab.hpp"
 #include "../../../core/git/GitGutterWorker.hpp"
@@ -73,6 +74,12 @@ GitDockWidget::GitDockWidget(QWidget* parent) : QWidget(parent) {
   m_tabs->addTab(m_historyTab, tr("History, Reflog && Bisect"));
   m_tabs->addTab(m_worktreesTab, tr("Worktrees && Maintenance"));
   m_tabs->addTab(m_branchesTab, tr("Branches, Tags && Remotes"));
+
+  auto* patchBtn = new QPushButton(tr("Patches && Email..."), m_tabs);
+  patchBtn->setObjectName(QStringLiteral("gitDockPatchEmailBtn"));
+  patchBtn->setAccessibleName(tr("Open Git Patches and Email workflows dialog"));
+  connect(patchBtn, &QPushButton::clicked, this, [this]() { openPatchEmailDialog(0); });
+  m_tabs->setCornerWidget(patchBtn, Qt::TopRightCorner);
 
   connect(m_historyTab, &GitHistoryBisectTab::openCommitNoteRequested, this,
           [this](const QString& commitHash) { openCommitNotes(commitHash); });
@@ -212,6 +219,11 @@ void GitDockWidget::openBranchesTab(bool focusGrep) {
   m_tabs->setCurrentWidget(m_branchesTab);
   ensureTabLoaded(4);
   if (focusGrep) m_branchesTab->focusGrepInput();
+}
+
+void GitDockWidget::openPatchEmailDialog(int initialTab) {
+  GitPatchEmailDialog dlg(m_repoRoot, initialTab, this);
+  dlg.exec();
 }
 
 void GitDockWidget::reloadStyle() {

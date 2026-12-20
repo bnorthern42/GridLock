@@ -753,7 +753,8 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
                           ActSpec{QStringLiteral("Git: Show Reflog"), QStringLiteral("Open the Git Reflog viewer to recover branches or checkout detached"), QString(), [mw]() { if (mw) mw->openGitDock(2, true, false); }},
                           ActSpec{QStringLiteral("Git: Init Repository..."), QStringLiteral("Initialize a new Git repository with optional branch and bare mode"), QString(), [mw]() { if (mw) mw->openGitSetupConfigDialog(0); }},
                           ActSpec{QStringLiteral("Git: Clone Repository..."), QStringLiteral("Clone a remote or local Git repository with live progress"), QString(), [mw]() { if (mw) mw->openGitSetupConfigDialog(0); }},
-                          ActSpec{QStringLiteral("Git: Config, Aliases & Diagnostics..."), QStringLiteral("Inspect and edit Git config, aliases, credential helpers, help, and bugreport"), QString(), [mw]() { if (mw) mw->openGitSetupConfigDialog(1); }}}) regAct(a.title, a.sub, a.badge, a.cb);
+                          ActSpec{QStringLiteral("Git: Config, Aliases & Diagnostics..."), QStringLiteral("Inspect and edit Git config, aliases, credential helpers, help, and bugreport"), QString(), [mw]() { if (mw) mw->openGitSetupConfigDialog(1); }},
+                          ActSpec{QStringLiteral("Git: Patches & Email..."), QStringLiteral("Apply patches, run git am, format-patch, request-pull, and preview git send-email"), QString(), [mw]() { if (mw) { mw->openGitDock(); if (auto* gd = mw->gitDockWidget()) gd->openPatchEmailDialog(0); } }}}) regAct(a.title, a.sub, a.badge, a.cb);
 
     if (auto* pm = mainWindow->pluginManager(); pm && pm->hostBridge()) {
         const QPointer<gridlock::core::plugins::PluginHostBridge> bridgeGuard(pm->hostBridge());

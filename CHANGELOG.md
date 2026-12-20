@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added horizontal separator bar support to the Lua plugin menu API, keeping separator ordering clean and removing them automatically on plugin unload.
 - Added async Git setup and config support for init, clone with progress, local/global config editing, aliases, credential helper inspection, and bugreport/diagnose export.
 - Added async Git branch, switch, merge, tag, remote, fetch/pull/push, restore/reset, shortlog, describe, range-diff, and grep controls to the Git dock.
+- Added async Git patch and email-series workflows for `apply`, `format-patch`, `am`, `request-pull`, and `send-email` with dry-run previews.
 
 ### Changed
 - Sized the Preferences left navigation sidebar dynamically to snugly fit `HPC Integration` and child items, removing excess trailing blank space.

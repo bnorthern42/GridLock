@@ -8,6 +8,7 @@
 #include "../../core/git/GitPowerOpsService.hpp"
 #include "../docks/git/GitDockWidget.hpp"
 #include "../docks/git/GitNotesTab.hpp"
+#include "../docks/git/GitPatchEmailDialog.hpp"
 #include "../docks/git/GitSetupConfigDialog.hpp"
 #include "../docks/git/GitStagingTab.hpp"
 #include "../docks/git/GitWorktreesMaintenanceTab.hpp"
@@ -221,32 +222,12 @@ void MainWindow::setupVcsMenu(QMenuBar* menuBar) {
   vcsMenu->addSeparator();
 
   // --- Section 6: Patches & Plumbing ---
-  addVcsAction(tr("Format Patch / Apply &Patch..."), QStringLiteral("actionVcsPatchOps"), true,
+  addVcsAction(tr("Patches && &Email Workflows..."), QStringLiteral("actionVcsPatchOps"), true,
                [this, activeRepoRoot]() {
                  const QString root = activeRepoRoot();
                  if (root.isEmpty()) return;
-                 const QStringList choices = {tr("Format Patch (HEAD)"), tr("Apply Patch File...")};
-                 bool ok = false;
-                 const QString choice = QInputDialog::getItem(
-                     this, tr("Git Patch Operations"), tr("Action:"), choices, 0, false, &ok);
-                 if (!ok || choice.isEmpty()) return;
-                 openGitDock(3);
-                 if (choice == choices[0]) {
-                   const QString outDir = FileDialogHelper::getExistingDirectory(
-                       this, tr("Select Output Directory for Patch"), root);
-                   if (outDir.isEmpty()) return;
-                   runAsyncVcsGit(this, root,
-                                  {QStringLiteral("format-patch"), QStringLiteral("-1"), QStringLiteral("HEAD"),
-                                   QStringLiteral("-o"), outDir},
-                                  tr("Format Patch"));
-                 } else {
-                   const QString patchFile = FileDialogHelper::getOpenFileName(
-                       this, tr("Select Patch File to Apply"), root,
-                       tr("Patch Files (*.patch *.diff);;All Files (*)"));
-                   if (patchFile.isEmpty()) return;
-                   runAsyncVcsGit(this, root, {QStringLiteral("apply"), QStringLiteral("--"), patchFile},
-                                  tr("Apply Patch"));
-                 }
+                 GitPatchEmailDialog dlg(root, 0, this);
+                 dlg.exec();
                });
   addVcsAction(tr("Plumbing Inspector / Run Git Co&mmand..."), QStringLiteral("actionVcsPlumbingCommand"), true,
                [this, activeRepoRoot]() {

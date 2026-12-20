@@ -44,6 +44,7 @@ class GitDockWidget final : public QWidget {
   void openHistoryTab(bool focusReflog = false, bool focusBisect = false);
   void openWorktreesTab();
   void openBranchesTab(bool focusGrep = false);
+  void openPatchEmailDialog(int initialTab = 0);
 
   /** @brief Reapplies active ThemeManager colors and fonts across the dock and child tabs. */
   void reloadStyle();

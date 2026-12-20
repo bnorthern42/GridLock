@@ -12,6 +12,7 @@
 #include "../../src/ui/docks/git/GitBranchesTagsRemotesTab.hpp"
 #include "../../src/ui/docks/git/GitHistoryBisectTab.hpp"
 #include "../../src/ui/docks/git/GitNotesTab.hpp"
+#include "../../src/ui/docks/git/GitPatchEmailDialog.hpp"
 #include "../../src/ui/docks/git/GitSetupConfigDialog.hpp"
 #include "../../src/ui/docks/git/GitStagingTab.hpp"
 #include "../../src/ui/docks/git/GitWorktreesMaintenanceTab.hpp"
@@ -224,6 +225,7 @@ class TestGitDockUi final : public QObject {
         QStringLiteral("Git: Init Repository..."),
         QStringLiteral("Git: Clone Repository..."),
         QStringLiteral("Git: Config, Aliases & Diagnostics..."),
+        QStringLiteral("Git: Patches & Email..."),
     };
     for (const QString& cmdTitle : expectedCommands) {
       bool found = false;
@@ -246,6 +248,9 @@ class TestGitDockUi final : public QObject {
     QVERIFY(mw.findChild<QAction*>(QStringLiteral("actionFileCloneGitRepo")) != nullptr);
     gridlock::ui::GitSetupConfigDialog setupDlg(QString(), 0, &mw);
     QCOMPARE(setupDlg.tabWidget()->count(), 3);
+    gridlock::ui::GitPatchEmailDialog patchDlg(QString(), 0, &mw);
+    QCOMPARE(patchDlg.tabWidget()->count(), 3);
+    QVERIFY(patchDlg.previewPane() != nullptr);
 
     auto* gitDock = mw.gitDockWidget();
     QVERIFY(gitDock != nullptr);
