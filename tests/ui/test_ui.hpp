@@ -137,7 +137,7 @@ private slots:
     void testCoordinatorSwitchDialogSafetyAndSplitPreviewCleanup();
 
 
-    /** @brief Verifies parameterized docset SQL & HTML path containment, NewOnly non-truncation, malformed TOML backup, sbatch banner parsing, MemoryBoundsValidator sizing, and JsonRpcFramer header caps. */
+    /** @brief Verifies parameterized docset SQL & HTML path containment, NewOnly non-truncation, malformed TOML backup, sbatch banner parsing, and JsonRpcFramer header caps. */
     void testSecurityPersistenceSqlNewOnlyAndFramerBounds();
 
     /** @brief Verifies StructLayoutDialog byte-map/cache-line rendering and MemView (StructType*)0x... typed struct overlays. */

@@ -38,4 +38,14 @@ private slots:
      * @brief Verifies escaping of non-printable control characters.
      */
     void testControlCharacterEscaping();
+
+    /**
+     * @brief Verifies quote, escape-sequence, newline, semicolon, and user-input injection vectors.
+     */
+    void testInjectionVectorsAndUserInputGuard();
+
+    /**
+     * @brief Verifies Fortran vs C++ array slice formatting, negative bounds, strides, and invalid expressions.
+     */
+    void testLanguageExpressionHelperEdgeCases();
 };

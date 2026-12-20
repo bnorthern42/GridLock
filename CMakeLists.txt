@@ -1157,6 +1157,7 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
     tests/hpc/test_sanitizer.hpp
     tests/hpc/test_memory_export.cpp
     tests/hpc/test_memory_export.hpp
+    tests/hpc/test_memory_differ.cpp
     tests/hpc/test_finalize_wait_detection.cpp
     tests/hpc/test_adversarial_parsers.cpp
     tests/hpc/test_ompd_hierarchy.cpp
@@ -1334,6 +1335,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(gridlock_tier1_leaf_tests tests/core/test_tier1_leaf_modules.cpp)
   target_link_libraries(gridlock_tier1_leaf_tests PRIVATE gridlock_hpc gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(tier1_leaf_modules_tests gridlock_tier1_leaf_tests)
+
+  add_executable(gridlock_calculator_engine_tests tests/core/test_calculator_engine.cpp)
+  target_link_libraries(gridlock_calculator_engine_tests PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(calculator_engine_tests gridlock_calculator_engine_tests)
 
   if(HAVE_LUA)
     add_executable(gridlock_lua_plugin_tests tests/core/test_lua_plugin_host.cpp)

@@ -34,7 +34,6 @@
 #include "core/hpc/analysis/DeadlockAnalyzer.hpp"
 #include "core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "core/hpc/gdb/LanguageExpressionHelper.hpp"
-#include "core/hpc/memory/MemoryBoundsValidator.hpp"
 #include "core/hpc/system/SlurmScriptBuilder.hpp"
 #include "core/managers/ConfigManager.hpp"
 #include "core/managers/DocsetManager.hpp"
@@ -572,18 +571,9 @@ void TestMainWindowUI::testSecurityPersistenceSqlNewOnlyAndFramerBounds() {
         }
     }
 
-    // 3. SlurmScriptBuilder banner safety, MemoryBoundsValidator sizing, and JsonRpcFramer header cap.
+    // 3. SlurmScriptBuilder banner safety and JsonRpcFramer header cap.
     QCOMPARE(gridlock::core::SlurmScriptBuilder::parseJobIdFromSbatchStdout(QStringLiteral("Warning: retrying in 42s")), -1);
     QCOMPARE(gridlock::core::SlurmScriptBuilder::parseJobIdFromSbatchStdout(QStringLiteral("Submitted batch job 98765\n")), 98765);
-
-    {
-        gridlock::VariableNode ptrNode(QStringLiteral("buf"), QStringLiteral("const double *"), QStringLiteral("0x10000"));
-        ptrNode.memoryBaseAddress = 0x10000ULL;
-        ptrNode.memoryAllocatedBytes = 24u;
-        std::string warn;
-        QVERIFY(gridlock::hpc::MemoryBoundsValidator::isSafeToRender(&ptrNode, 1, 3, warn));
-        QVERIFY(!gridlock::hpc::MemoryBoundsValidator::isSafeToRender(&ptrNode, 1, 4, warn));
-    }
 
     {
         gridlock::core::JsonRpcFramer framer;

@@ -252,6 +252,54 @@ void TestStrideSecurity::testZeroBytes() {
     QVERIFY(warning.empty());
 }
 
+void TestStrideSecurity::testTypeInferenceSizing() {
+    std::string warning;
+
+    // cv-qualified pointer to double -> inferred element size = 8 bytes.
+    gridlock::VariableNode ptrNode(QStringLiteral("buf"), QStringLiteral("const double *"), QStringLiteral("0x10000"));
+    ptrNode.memoryBaseAddress = 0x10000ULL;
+    ptrNode.memoryAllocatedBytes = 24u;
+    QVERIFY(MemoryBoundsValidator::isSafeToRender(&ptrNode, 1, 3, warning));
+    QVERIFY(warning.empty());
+    QVERIFY(!MemoryBoundsValidator::isSafeToRender(&ptrNode, 1, 4, warning));
+    QVERIFY(!warning.empty());
+
+    // Pointer with trailing cv-qualifier and restrict -> still inferred as 8-byte double.
+    gridlock::VariableNode restrictNode(QStringLiteral("p"), QStringLiteral("double * const __restrict__"), QStringLiteral("0x10000"));
+    restrictNode.memoryBaseAddress = 0x10000ULL;
+    restrictNode.memoryAllocatedBytes = 16u;
+    QVERIFY(MemoryBoundsValidator::isSafeToRender(&restrictNode, 1, 2, warning));
+    QVERIFY(!MemoryBoundsValidator::isSafeToRender(&restrictNode, 1, 3, warning));
+
+    // Fixed-size float array -> strips [N], inferred element size = 4 bytes.
+    gridlock::VariableNode floatArr(QStringLiteral("f"), QStringLiteral("float[16]"), QStringLiteral("0x10000"));
+    floatArr.memoryBaseAddress = 0x10000ULL;
+    floatArr.memoryAllocatedBytes = 12u;
+    QVERIFY(MemoryBoundsValidator::isSafeToRender(&floatArr, 1, 3, warning));
+    QVERIFY(!MemoryBoundsValidator::isSafeToRender(&floatArr, 1, 4, warning));
+
+    // 16-bit integer pointer with volatile -> inferred element size = 2 bytes.
+    gridlock::VariableNode i16Node(QStringLiteral("s"), QStringLiteral("const int16_t * volatile"), QStringLiteral("0x10000"));
+    i16Node.memoryBaseAddress = 0x10000ULL;
+    i16Node.memoryAllocatedBytes = 6u;
+    QVERIFY(MemoryBoundsValidator::isSafeToRender(&i16Node, 1, 3, warning));
+    QVERIFY(!MemoryBoundsValidator::isSafeToRender(&i16Node, 1, 4, warning));
+
+    // Pointer-to-pointer -> inferred element size = sizeof(void*).
+    gridlock::VariableNode ppNode(QStringLiteral("pp"), QStringLiteral("char **"), QStringLiteral("0x10000"));
+    ppNode.memoryBaseAddress = 0x10000ULL;
+    ppNode.memoryAllocatedBytes = 2u * sizeof(void*);
+    QVERIFY(MemoryBoundsValidator::isSafeToRender(&ppNode, 1, 2, warning));
+    QVERIFY(!MemoryBoundsValidator::isSafeToRender(&ppNode, 1, 3, warning));
+
+    // Explicit elementSize overrides inferred type width.
+    gridlock::VariableNode byteNode(QStringLiteral("raw"), QStringLiteral("uint8_t *"), QStringLiteral("0x10000"));
+    byteNode.memoryBaseAddress = 0x10000ULL;
+    byteNode.memoryAllocatedBytes = 8u;
+    QVERIFY(MemoryBoundsValidator::isSafeToRender(&byteNode, 1, 2, warning, 4));
+    QVERIFY(!MemoryBoundsValidator::isSafeToRender(&byteNode, 1, 3, warning, 4));
+}
+
 int run_stride_security(int argc, char** argv) {
   TestStrideSecurity tc;
   return QTest::qExec(&tc, argc, argv);

@@ -999,6 +999,7 @@ test_hpc_core_suite = executable('test_hpc_core_suite',
     'tests/core/test_stride_security.cpp',
     'tests/hpc/test_sanitizer.cpp',
     'tests/hpc/test_memory_export.cpp',
+    'tests/hpc/test_memory_differ.cpp',
     'tests/hpc/test_finalize_wait_detection.cpp',
     'tests/hpc/test_adversarial_parsers.cpp',
     'tests/hpc/test_ompd_hierarchy.cpp',
@@ -1020,6 +1021,7 @@ test_hpc_core_suite = executable('test_hpc_core_suite',
       'tests/core/test_sysv_abi_decoder.cpp',
       'tests/core/test_source_path_mapper.cpp',
       'tests/core/test_debug_step_mode_controller.cpp',
+      'tests/hpc/test_memory_differ.cpp',
       'tests/hpc/test_finalize_wait_detection.cpp',
       'tests/hpc/test_adversarial_parsers.cpp',
       'tests/hpc/test_ompd_hierarchy.cpp',
@@ -1255,6 +1257,13 @@ gridlock_tier1_leaf_tests = executable('gridlock_tier1_leaf_tests',
   dependencies : [gridlock_hpc_dep, gridlock_core_dep, qt6_test_dep],
   build_by_default : false)
 test('tier1_leaf_modules_tests', gridlock_tier1_leaf_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_calculator_engine_tests = executable('gridlock_calculator_engine_tests',
+  ['tests/core/test_calculator_engine.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_calculator_engine.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_by_default : false)
+test('calculator_engine_tests', gridlock_calculator_engine_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 if have_lua
   gridlock_lua_plugin_tests = executable('gridlock_lua_plugin_tests',

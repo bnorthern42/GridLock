@@ -33,4 +33,9 @@ private slots:
      * @brief Verifies bounds checking when buffer size is smaller than matrix dimensions.
      */
     void testExportBoundsCheck();
+
+    /**
+     * @brief Verifies unwritable path / permission errors, dimension guards, unaligned/trailing-byte truncation caps, and empty buffers.
+     */
+    void testExportErrorsAlignmentAndTruncation();
 };

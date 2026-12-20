@@ -68,4 +68,9 @@ private slots:
      * @brief Verifies that zero-byte read requests within bounds are permitted.
      */
     void testZeroBytes();
+
+    /**
+     * @brief Verifies element-width inference across cv-qualified pointers, arrays, and double pointers.
+     */
+    void testTypeInferenceSizing();
 };

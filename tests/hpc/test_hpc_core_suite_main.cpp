@@ -6,6 +6,7 @@ int run_debug_step_mode_controller(int argc, char** argv);
 int run_stride_security(int argc, char** argv);
 int run_sanitizer(int argc, char** argv);
 int run_memory_export(int argc, char** argv);
+int run_memory_differ(int argc, char** argv);
 int run_finalize_wait_detection(int argc, char** argv);
 int run_adversarial_parsers(int argc, char** argv);
 int run_ompd_hierarchy(int argc, char** argv);
@@ -26,6 +27,7 @@ int main(int argc, char** argv) {
   status |= run_stride_security(argc, argv);
   status |= run_sanitizer(argc, argv);
   status |= run_memory_export(argc, argv);
+  status |= run_memory_differ(argc, argv);
   status |= run_finalize_wait_detection(argc, argv);
   status |= run_adversarial_parsers(argc, argv);
   status |= run_ompd_hierarchy(argc, argv);

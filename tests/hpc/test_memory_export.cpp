@@ -10,9 +10,19 @@
 
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <string>
 #include <vector>
 
+#ifdef __linux__
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
+#include <QDir>
+#include <QFileInfo>
+#include <QScopeGuard>
+#include <QTemporaryDir>
 #include <QTemporaryFile>
 #include <QtTest/QtTest>
 
@@ -94,6 +104,98 @@ void TestMemoryExport::testExportBoundsCheck() {
     QVERIFY(!MemoryExporter::exportToCsv(path.toStdString(), buffer, 1, 1, DataType::Int32));
     QVERIFY(!MemoryExporter::exportToCsv(path.toStdString(), buffer, 1, 1, DataType::Float));
     QVERIFY(!MemoryExporter::exportToCsv(path.toStdString(), buffer, 1, 1, DataType::Double));
+}
+
+void TestMemoryExport::testExportErrorsAlignmentAndTruncation() {
+    QTemporaryDir tmpDir;
+    QVERIFY(tmpDir.isValid());
+
+    const std::vector<uint8_t> oneInt = {0x01, 0x00, 0x00, 0x00};
+
+    // 1. Unwritable paths: missing parent directory and directory path as target file.
+    const std::string missingParent = tmpDir.filePath(QStringLiteral("no_such_subdir/out.csv")).toStdString();
+    QVERIFY(!MemoryExporter::exportToCsv(missingParent, oneInt, 1, 1, DataType::Int32));
+    QVERIFY(!MemoryExporter::exportToBinary(missingParent, oneInt));
+    QVERIFY(!MemoryExporter::exportToCsv(tmpDir.path().toStdString(), oneInt, 1, 1, DataType::Int32));
+    QVERIFY(!MemoryExporter::exportToBinary(tmpDir.path().toStdString(), oneInt));
+
+#ifdef __linux__
+    // Permission errors on read-only directory and read-only existing file (skip when running as root).
+    if (geteuid() != 0) {
+        const QString roDir = tmpDir.filePath(QStringLiteral("readonly_dir"));
+        QVERIFY(QDir().mkpath(roDir));
+        const QString roFile = roDir + QStringLiteral("/locked.csv");
+        {
+            std::ofstream seed(roFile.toStdString());
+            QVERIFY(seed.is_open());
+            seed << "orig";
+        }
+        QCOMPARE(::chmod(roFile.toUtf8().constData(), 0444), 0);
+        QCOMPARE(::chmod(roDir.toUtf8().constData(), 0555), 0);
+        auto restorePerms = qScopeGuard([&]() {
+            (void)::chmod(roDir.toUtf8().constData(), 0755);
+            (void)::chmod(roFile.toUtf8().constData(), 0644);
+        });
+
+        QVERIFY(!MemoryExporter::exportToCsv((roDir + QStringLiteral("/new.csv")).toStdString(),
+                                             oneInt, 1, 1, DataType::Int32));
+        QVERIFY(!MemoryExporter::exportToBinary((roDir + QStringLiteral("/new.bin")).toStdString(), oneInt));
+        QVERIFY(!MemoryExporter::exportToCsv(roFile.toStdString(), oneInt, 1, 1, DataType::Int32));
+        QVERIFY(!MemoryExporter::exportToBinary(roFile.toStdString(), oneInt));
+    }
+#endif
+
+    // 2. Zero / negative dimensions and empty buffers.
+    const std::string dimPath = tmpDir.filePath(QStringLiteral("dim.csv")).toStdString();
+    QVERIFY(!MemoryExporter::exportToCsv(dimPath, oneInt, 0, 1, DataType::Int32));
+    QVERIFY(!MemoryExporter::exportToCsv(dimPath, oneInt, 1, 0, DataType::Int32));
+    QVERIFY(!MemoryExporter::exportToCsv(dimPath, oneInt, -2, 2, DataType::Int32));
+    QVERIFY(!MemoryExporter::exportToCsv(dimPath, oneInt, 2, -2, DataType::Int32));
+    QVERIFY(!MemoryExporter::exportToCsv(dimPath, {}, 1, 1, DataType::Int32));
+
+    const std::string emptyBinPath = tmpDir.filePath(QStringLiteral("empty.bin")).toStdString();
+    QVERIFY(MemoryExporter::exportToBinary(emptyBinPath, {}));
+    QCOMPARE(QFileInfo(QString::fromStdString(emptyBinPath)).size(), qint64{0});
+
+    // 3. Truncation cap: oversized buffer writes strictly rows * cols elements, ignoring extra tail bytes.
+    const std::vector<int32_t> values = {
+        std::numeric_limits<int32_t>::min(),
+        0,
+        std::numeric_limits<int32_t>::max(),
+        42,
+        999,
+    };
+    std::vector<uint8_t> paddedBuf(values.size() * sizeof(int32_t) + 3u, 0xCC);
+    std::memcpy(paddedBuf.data(), values.data(), values.size() * sizeof(int32_t));
+
+    const std::string truncCsv = tmpDir.filePath(QStringLiteral("trunc.csv")).toStdString();
+    QVERIFY(MemoryExporter::exportToCsv(truncCsv, paddedBuf, 2, 2, DataType::Int32));
+    {
+        std::ifstream in(truncCsv);
+        QStringList lines;
+        for (std::string ln; std::getline(in, ln);) lines.append(QString::fromStdString(ln));
+        QCOMPARE(lines.size(), 2);
+        QCOMPARE(lines[0], QStringLiteral("%1,0").arg(std::numeric_limits<int32_t>::min()));
+        QCOMPARE(lines[1], QStringLiteral("%1,42").arg(std::numeric_limits<int32_t>::max()));
+    }
+
+    // 4. Unaligned / 1-byte-short boundary check: 2x2 Int32 needs 16 bytes; 15 bytes must fail.
+    std::vector<uint8_t> shortByOne(15u, 0x01);
+    QVERIFY(!MemoryExporter::exportToCsv(tmpDir.filePath(QStringLiteral("short15.csv")).toStdString(),
+                                         shortByOne, 2, 2, DataType::Int32));
+    // 1x2 Double needs 16 bytes; 15 bytes must fail, while 19 bytes (odd trailing pad) succeeds.
+    std::vector<uint8_t> unalignedDoubleBuf(19u, 0xEE);
+    const double dpair[2] = {-123.5, 456.25};
+    std::memcpy(unalignedDoubleBuf.data(), dpair, sizeof(dpair));
+    const std::string dblCsv = tmpDir.filePath(QStringLiteral("dbl_pad.csv")).toStdString();
+    QVERIFY(!MemoryExporter::exportToCsv(dblCsv, shortByOne, 1, 2, DataType::Double));
+    QVERIFY(MemoryExporter::exportToCsv(dblCsv, unalignedDoubleBuf, 1, 2, DataType::Double));
+    {
+        std::ifstream in(dblCsv);
+        std::string line;
+        QVERIFY(static_cast<bool>(std::getline(in, line)));
+        QCOMPARE(QString::fromStdString(line), QStringLiteral("-123.5,456.25"));
+    }
 }
 
 int run_memory_export(int argc, char** argv) {
