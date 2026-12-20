@@ -222,44 +222,47 @@ QString FileIconProvider::iconKeyForFile(const QFileInfo &info) {
 }
 
 QIcon FileIconProvider::renderIconForKey(const QString &key, bool colorize) const {
-    const QString cacheKey = (colorize ? QStringLiteral("c:") : QStringLiteral("m:")) + key;
+    const bool isDark = gridlock::core::ThemeManager::activePalette().isDark;
+    const QString cachePrefix = (colorize ? QStringLiteral("c:") : QStringLiteral("m:"))
+                                + (isDark ? QStringLiteral("d:") : QStringLiteral("l:"));
+    const QString cacheKey = cachePrefix + key;
     {
         std::lock_guard<std::mutex> lock(m_cacheMutex);
         if (auto it = m_cache.constFind(cacheKey); it != m_cache.constEnd()) return it.value();
     }
 
-    auto faIconForKey = [&](QStringView role, const char *hex) -> QIcon {
-        const QColor col = colorize ? QColor(QString::fromLatin1(hex)) : QColor();
+    auto faIconForKey = [&](QStringView role, const char *darkHex, const char *lightHex) -> QIcon {
+        const QColor col = colorize ? QColor(QString::fromLatin1(isDark ? darkHex : lightHex)) : QColor();
         QIcon ic = gridlock::core::ThemeManager::iconForRole(role, col);
         std::lock_guard<std::mutex> lock(m_cacheMutex);
         m_cache.insert(cacheKey, ic);
         return ic;
     };
 
-    if (key == QLatin1String("dir_src")) return faIconForKey(u"folder_src", "#38bdf8");
-    if (key == QLatin1String("dir_tests")) return faIconForKey(u"folder", "#34d399");
-    if (key == QLatin1String("dir_scripts")) return faIconForKey(u"folder", "#2dd4bf");
-    if (key == QLatin1String("dir_docs")) return faIconForKey(u"folder", "#a78bfa");
-    if (key == QLatin1String("dir_build")) return faIconForKey(u"folder", "#64748b");
-    if (key == QLatin1String("dir")) return faIconForKey(u"folder", "#60a5fa");
-    if (key == QLatin1String("cpp")) return faIconForKey(u"file_cpp", "#38bdf8");
-    if (key == QLatin1String("hpp")) return faIconForKey(u"file_header", "#a78bfa");
-    if (key == QLatin1String("c")) return faIconForKey(u"file_cpp", "#60a5fa");
-    if (key == QLatin1String("sh")) return faIconForKey(u"file_script", "#34d399");
-    if (key == QLatin1String("build")) return faIconForKey(u"file_build", "#f59e0b");
-    if (key == QLatin1String("py")) return faIconForKey(u"file_python", "#eab308");
-    if (key == QLatin1String("fortran")) return faIconForKey(u"file_fortran", "#f472b6");
-    if (key == QLatin1String("config")) return faIconForKey(u"file_data", "#2dd4bf");
-    if (key == QLatin1String("md")) return faIconForKey(u"file_doc", "#818cf8");
-    if (key == QLatin1String("doc")) return faIconForKey(u"file_doc", "#94a3b8");
-    if (key == QLatin1String("artifact")) return faIconForKey(u"file_binary", "#94a3b8");
-    if (key == QLatin1String("file")) return faIconForKey(u"file_generic", "#94a3b8");
+    if (key == QLatin1String("dir_src")) return faIconForKey(u"folder_src", "#38bdf8", "#0369a1");
+    if (key == QLatin1String("dir_tests")) return faIconForKey(u"folder", "#34d399", "#047857");
+    if (key == QLatin1String("dir_scripts")) return faIconForKey(u"folder", "#2dd4bf", "#0f766e");
+    if (key == QLatin1String("dir_docs")) return faIconForKey(u"folder", "#a78bfa", "#6d28d9");
+    if (key == QLatin1String("dir_build")) return faIconForKey(u"folder", "#64748b", "#475569");
+    if (key == QLatin1String("dir")) return faIconForKey(u"folder", "#60a5fa", "#1d4ed8");
+    if (key == QLatin1String("cpp")) return faIconForKey(u"file_cpp", "#38bdf8", "#0369a1");
+    if (key == QLatin1String("hpp")) return faIconForKey(u"file_header", "#a78bfa", "#6d28d9");
+    if (key == QLatin1String("c")) return faIconForKey(u"file_cpp", "#60a5fa", "#1d4ed8");
+    if (key == QLatin1String("sh")) return faIconForKey(u"file_script", "#34d399", "#047857");
+    if (key == QLatin1String("build")) return faIconForKey(u"file_build", "#f59e0b", "#b45309");
+    if (key == QLatin1String("py")) return faIconForKey(u"file_python", "#eab308", "#a16207");
+    if (key == QLatin1String("fortran")) return faIconForKey(u"file_fortran", "#f472b6", "#be185d");
+    if (key == QLatin1String("config")) return faIconForKey(u"file_data", "#2dd4bf", "#0f766e");
+    if (key == QLatin1String("md")) return faIconForKey(u"file_doc", "#818cf8", "#4338ca");
+    if (key == QLatin1String("doc")) return faIconForKey(u"file_doc", "#94a3b8", "#475569");
+    if (key == QLatin1String("artifact")) return faIconForKey(u"file_binary", "#94a3b8", "#475569");
+    if (key == QLatin1String("file")) return faIconForKey(u"file_generic", "#94a3b8", "#475569");
 
     // Never construct or paint QPixmap off the GUI thread (e.g. QFileSystemModel's QFileInfoGatherer).
     if (QCoreApplication::instance() != nullptr &&
         QThread::currentThread() != QCoreApplication::instance()->thread()) {
         std::lock_guard<std::mutex> lock(m_cacheMutex);
-        const QString fallbackKey = (colorize ? QStringLiteral("c:") : QStringLiteral("m:")) + QStringLiteral("file");
+        const QString fallbackKey = cachePrefix + QStringLiteral("file");
         if (auto it = m_cache.constFind(fallbackKey); it != m_cache.constEnd()) return it.value();
         return QIcon();
     }

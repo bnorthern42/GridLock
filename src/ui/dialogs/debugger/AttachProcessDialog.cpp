@@ -93,16 +93,23 @@ AttachProcessDialog::AttachProcessDialog(QWidget* parent,
   localLayout->setContentsMargins(8, 8, 8, 8);
   localLayout->setSpacing(8);
 
-  const auto warnPal = core::ThemeManager::activePalette();
   const QFont uiFont = core::ThemeManager::uiFont();
   const int ctrlMinH = (std::max)(24, QFontMetrics(uiFont).height() + 8);
-  const double uiPt = uiFont.pointSizeF() > 0.0 ? uiFont.pointSizeF() : 9.0;
   m_ptraceBanner = new QWidget(localPage);
   m_ptraceBanner->setObjectName(QStringLiteral("attachPtraceWarningBanner"));
-  m_ptraceBanner->setStyleSheet(
-      QStringLiteral("QWidget#attachPtraceWarningBanner { background-color: %1; border: 1px solid %2; border-radius: 4px; }"
-                     "QLabel { color: %2; font-size: %3pt; }")
-          .arg(warnPal.warningBgHex, warnPal.warningHex, QString::number((std::max)(8.0, uiPt - 0.5), 'f', 1)));
+  auto syncPtraceBannerTheme = [this]() {
+    if (!m_ptraceBanner) return;
+    const auto warnPal = core::ThemeManager::activePalette();
+    const QFont curUiFont = core::ThemeManager::uiFont();
+    const double uiPt = curUiFont.pointSizeF() > 0.0 ? curUiFont.pointSizeF() : 9.0;
+    m_ptraceBanner->setStyleSheet(
+        QStringLiteral("QWidget#attachPtraceWarningBanner { background-color: %1; border: 1px solid %2; border-radius: 4px; }"
+                       "QLabel { color: %2; font-size: %3pt; }")
+            .arg(warnPal.warningBgHex, warnPal.warningHex, QString::number((std::max)(8.0, uiPt - 0.5), 'f', 1)));
+  };
+  syncPtraceBannerTheme();
+  connect(&core::ThemeManager::instance(), &core::ThemeManager::themeChanged, this,
+          [syncPtraceBannerTheme](const QString&) { syncPtraceBannerTheme(); });
   auto* bannerLayout = new QHBoxLayout(m_ptraceBanner);
   bannerLayout->setContentsMargins(10, 6, 10, 6);
   bannerLayout->setSpacing(8);

@@ -94,14 +94,16 @@ void SourceCodeView::highlightCurrentLine() {
         addFullLine(bpLine, tint);
     }
     if (m_executionLine > 0) {
-        addFullLine(m_executionLine, QColor(46, 160, 67, isDark ? 36 : 45));
+        QColor execTint(pal.successHex);
+        execTint.setAlpha(isDark ? 36 : 45);
+        addFullLine(m_executionLine, execTint);
     }
     for (const auto& ann : m_pluginAnnotations) {
         if (ann.line <= 0) continue;
         const QString tok = ann.colorToken.trimmed().toLower();
-        QColor c = (tok == QStringLiteral("error")) ? QColor("#ef4444")
-                   : (tok == QStringLiteral("warning")) ? QColor("#f59e0b")
-                   : (QColor::isValidColorName(ann.colorToken) ? QColor(ann.colorToken) : QColor("#38bdf8"));
+        QColor c = (tok == QStringLiteral("error")) ? QColor(pal.errorHex)
+                   : (tok == QStringLiteral("warning")) ? QColor(pal.warningHex)
+                   : (QColor::isValidColorName(ann.colorToken) ? QColor(ann.colorToken) : QColor(pal.infoHex));
         c.setAlpha(isDark ? 24 : 32);
         addFullLine(ann.line, c);
     }
@@ -154,8 +156,11 @@ void SourceCodeView::highlightCurrentLine() {
         s.startCol = col;
         s.endCol = (std::min)(col + 1, maxC);
         s.waveUnderline = true;
-        s.underlineColor = QColor("#f59e0b");
-        s.background = QColor(245, 158, 11, isDark ? 55 : 70);
+        const QColor bidiCol(pal.warningHex);
+        QColor bidiBg = bidiCol;
+        bidiBg.setAlpha(isDark ? 55 : 70);
+        s.underlineColor = bidiCol;
+        s.background = bidiBg;
         s.toolTip = QStringLiteral("Trojan Source warning (CVE-2021-42574): %1 %2").arg(bidi.codePointHex, bidi.description);
         spans.append(s);
     }

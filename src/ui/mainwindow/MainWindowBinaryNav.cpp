@@ -115,8 +115,8 @@ public:
         m_segments = {
             {QStringLiteral(".plt 0x401000"), 0x00401000ULL, 0x0040111fULL, 14, "#2c2238", "#c586c0", "#9b1c1c"},
             {QStringLiteral(".text 0x401120 (sym.main)"), 0x00401120ULL, 0x00401fffULL, 34, "#1e3038", "#4ec9b0", "#1d4ed8"},
-            {QStringLiteral(".rodata 0x402000"), 0x00402000ULL, 0x00403fffULL, 18, "#1e2836", "#569cd6", "#0f766e"},
-            {QStringLiteral(".data 0x404000"), 0x00404000ULL, 0x00405fffULL, 16, "#2f291e", "#dcdcaa", "#15803d"},
+            {QStringLiteral(".rodata 0x402000"), 0x00402000ULL, 0x00403fffULL, 18, "#1e2836", "#569cd6", "#0b5e58"},
+            {QStringLiteral(".data 0x404000"), 0x00404000ULL, 0x00405fffULL, 16, "#2f291e", "#dcdcaa", "#116329"},
             {QStringLiteral("stack 0x7fffffffe000"), 0x7fffffffe000ULL, 0x7fffffffffffULL, 18, "#332222", "#ce9178", "#9a3412"},
         };
         setFocusedSegment(1);
@@ -261,7 +261,10 @@ protected:
             const QRect segRect(x, 1, (std::max)(1, segW - 1), (std::max)(2, h - 2));
             const QColor fill = pal.isDark ? QColor(QLatin1String(seg.darkFill))
                                            : QColor(inSeg ? pal.canvasHex : pal.headerHex);
-            const QColor fg = QColor(QLatin1String(pal.isDark ? seg.darkFg : seg.lightFg));
+            QColor fg = QColor(QLatin1String(pal.isDark ? seg.darkFg : seg.lightFg));
+            if (gridlock::core::ThemeManager::ThemePalette::wcagContrastRatio(fg, fill) < 4.5) {
+                fg = QColor(pal.contrastTextFor(fill.name()));
+            }
             p.fillRect(segRect, fill);
             if (!pal.isDark) {
                 p.fillRect(QRect(segRect.left(), segRect.bottom() - 1, segRect.width(), 2), fg);
@@ -303,7 +306,7 @@ protected:
         }
 
         if (activeCursorX >= 0) {
-            const QColor needle = pal.isDark ? QColor(QStringLiteral("#ffcc00")) : QColor(pal.accentHex);
+            const QColor needle = pal.isDark ? QColor(pal.warningHex) : QColor(pal.accentHex);
             p.setPen(QPen(needle, 1));
             p.drawLine(activeCursorX, 0, activeCursorX, 4);
             p.drawLine(activeCursorX, h - 4, activeCursorX, h);

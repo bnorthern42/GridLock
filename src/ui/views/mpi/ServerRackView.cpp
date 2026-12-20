@@ -80,25 +80,14 @@ public:
         const auto& tm = gridlock::core::ThemeManager::instance();
         const auto pal = tm.paletteForTheme(tm.activeThemeId());
         const QColor finBorder = pal.isDark ? QColor(pal.infoHex).lighter(108) : QColor(pal.infoHex).darker(130);
-        QColor bgColor;
-        QColor borderColor;
-        if (pal.isDark) {
-            bgColor = isSelected ? QColor("#22303c")
-                                 : (isDeadlock ? QColor("#2b181b")
-                                               : (isHovered ? QColor("#1f242c") : QColor("#181b20")));
-            borderColor = isSelected ? QColor("#528bff")
-                                     : (isDeadlock ? QColor("#f44747")
-                                                   : (isFinalizing ? finBorder
-                                                                   : (isHovered ? QColor("#569cd6") : QColor("#2d323b"))));
-        } else {
-            bgColor = isSelected ? QColor("#ddf4ff")
-                                 : (isDeadlock ? QColor("#fee2e2")
-                                               : (isHovered ? QColor(pal.headerHex).darker(108) : QColor(pal.headerHex)));
-            borderColor = isSelected ? QColor(pal.accentHex)
-                                     : (isDeadlock ? QColor("#f44747")
-                                                   : (isFinalizing ? finBorder
-                                                                   : (isHovered ? QColor(pal.accentHex).lighter(120) : QColor(pal.borderHex))));
-        }
+        const QColor bgColor = isSelected ? QColor(pal.selectionBgHex)
+                                          : (isDeadlock ? QColor(pal.errorBgHex)
+                                                        : (isHovered ? QColor(pal.hoverHex) : QColor(pal.surfaceHex)));
+        const QColor borderColor = isSelected ? QColor(pal.accentHex)
+                                              : (isDeadlock ? QColor(pal.errorHex)
+                                                            : (isFinalizing ? finBorder
+                                                                            : (isHovered ? QColor(pal.infoHex)
+                                                                                         : QColor(pal.borderHex))));
 
         QPainterPath path;
         path.addRoundedRect(rect, 3, 3);
@@ -135,8 +124,8 @@ public:
         rankFont.setBold(true);
         painter->setFont(rankFont);
         const QColor rankTextColor = isExited
-                                         ? (pal.isDark ? QColor("#94a3b8") : QColor("#64748b"))
-                                         : (pal.isDark ? QColor("#e5e9f0") : QColor(pal.textHex));
+                                         ? QColor(pal.mutedTextHex)
+                                         : QColor(pal.contrastTextFor(bgColor.name()));
         painter->setPen(rankTextColor);
         const int rankLabelW = (std::max)(36, badgeRect.left() - rect.left() - 8);
         painter->drawText(QRect(rect.left() + 6, rect.top() + 3, rankLabelW, 14),
@@ -166,18 +155,23 @@ public:
                                                                : (pal.isDark ? QColor(pal.successHex) : QColor(pal.accentHex))));
         if (m_view && m_view->isTopologyOverlayEnabled()) {
             if (const auto topoBinding = m_view->topologyBindingForRank(rankId); topoBinding.has_value()) {
-                static const QColor kNumaColors[4] = {
-                    QColor("#38bdf8"), QColor("#a78bfa"), QColor("#34d399"), QColor("#fb923c")};
+                const QColor numaColors[4] = {
+                    QColor(pal.infoHex), QColor(pal.accentHex),
+                    QColor(pal.successHex), QColor(pal.warningHex)};
                 const bool hasTopoWarn = topoBinding->oversubscribed || topoBinding->crossSocketSplit ||
                                          topoBinding->remoteNumaMemory || topoBinding->remotePcieRoot;
                 const QColor stripeColor = hasTopoWarn
                                                ? QColor(topoBinding->oversubscribed ? pal.errorHex : pal.warningHex)
-                                               : kNumaColors[(std::max)(0, topoBinding->numaNodeId) % 4];
+                                               : numaColors[(std::max)(0, topoBinding->numaNodeId) % 4];
                 painter->fillRect(QRect(rect.left() + 1, rect.top() + 2, 3, rect.height() - 4), stripeColor);
                 bottomText = topoBinding->warningBadge.isEmpty()
                                  ? topoBinding->badgeText
                                  : QStringLiteral("%1 · %2").arg(topoBinding->warningBadge, topoBinding->badgeText);
-                bottomColor = hasTopoWarn ? stripeColor : QColor(pal.textHex);
+                bottomColor = hasTopoWarn
+                                  ? (gridlock::core::ThemeManager::ThemePalette::wcagContrastRatio(stripeColor, bgColor) >= 4.5
+                                         ? stripeColor
+                                         : QColor(pal.contrastTextFor(bgColor.name())))
+                                  : QColor(pal.contrastTextFor(bgColor.name()));
             }
         }
         painter->setPen(bottomColor);

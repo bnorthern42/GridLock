@@ -63,32 +63,35 @@ public:
         }
 
         QString catTag = QStringLiteral("ACT");
-        QColor catColor(isDark ? QStringLiteral("#38bdf8") : QStringLiteral("#0284c7"));
+        QColor catColor(pal.infoHex);
         switch (static_cast<PaletteItem::Category>(idx.data(Qt::UserRole + 3).toInt())) {
             case PaletteItem::Category::Action:
                 catTag = QStringLiteral("ACT");
-                catColor = QColor(isDark ? QStringLiteral("#38bdf8") : QStringLiteral("#0284c7"));
+                catColor = QColor(pal.infoHex);
                 break;
             case PaletteItem::Category::File:
                 catTag = QStringLiteral("FILE");
-                catColor = QColor(isDark ? QStringLiteral("#34d399") : QStringLiteral("#059669"));
+                catColor = QColor(pal.successHex);
                 break;
             case PaletteItem::Category::Symbol:
                 catTag = QStringLiteral("SYM");
-                catColor = QColor(isDark ? QStringLiteral("#f59e0b") : QStringLiteral("#b45309"));
+                catColor = QColor(pal.warningHex);
                 break;
             case PaletteItem::Category::Rank:
                 catTag = QStringLiteral("RANK");
-                catColor = QColor(isDark ? QStringLiteral("#a78bfa") : QStringLiteral("#6d28d9"));
+                catColor = QColor(pal.accentHex);
                 break;
             case PaletteItem::Category::Theme:
                 catTag = QStringLiteral("THEME");
-                catColor = QColor(isDark ? QStringLiteral("#f472b6") : QStringLiteral("#be185d"));
+                catColor = QColor(pal.errorHex);
                 break;
             case PaletteItem::Category::Text:
                 catTag = QStringLiteral("TEXT");
-                catColor = QColor(isDark ? QStringLiteral("#fb923c") : QStringLiteral("#c2410c"));
+                catColor = QColor(pal.warningHex);
                 break;
+        }
+        if (gridlock::core::ThemeManager::ThemePalette::wcagContrastRatio(catColor, rowBg) < 4.5) {
+            catColor = QColor(pal.contrastTextFor(rowBg.name()));
         }
 
         const int line1Top = rr.top() + 3;

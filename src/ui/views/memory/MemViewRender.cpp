@@ -34,10 +34,13 @@ void MemView::setSourceModeLabel(const QString& label) {
     const bool isLive = label.startsWith(QStringLiteral("LIVE RANK"), Qt::CaseInsensitive);
     const bool isStatic = label.startsWith(QStringLiteral("STATIC ELF"), Qt::CaseInsensitive);
     const QString fg = isLive ? pal.successHex : (isStatic ? pal.infoHex : pal.textHex);
+    const QFont codeF = gridlock::core::ThemeManager::codeFont();
+    const double badgePt = (std::max)(8.0, (codeF.pointSizeF() > 0.0 ? codeF.pointSizeF() : 9.5) - 1.5);
     m_sourceBadge->setStyleSheet(QStringLiteral(
         "QLabel#memSourceBadge { color: %1; border: 1px solid %2; border-radius: 2px; "
-        "padding: 1px 6px; font-family: 'JetBrains Mono', monospace; font-size: 8pt; font-weight: 700; }")
-        .arg(fg, pal.borderHex));
+        "padding: 1px 6px; font-family: %3; font-size: %4pt; font-weight: 700; }")
+        .arg(fg, pal.borderHex, gridlock::core::ThemeManager::codeFontCssStack(),
+             QString::number(badgePt, 'f', 1)));
 }
 
 /** @brief Populates the hex dump display with raw hexadecimal memory contents and highlights mutated bytes. */
@@ -83,7 +86,11 @@ void MemView::displayMemoryDiff(const gridlock::core::hpc::CompareResult& result
         return;
     }
 
-    QString html = "<pre style=\"font-family: 'JetBrains Mono', monospace; font-size: 10pt; margin: 0;\">";
+    const QFont diffCodeFont = gridlock::core::ThemeManager::codeFont();
+    const double diffPt = diffCodeFont.pointSizeF() > 0.0 ? diffCodeFont.pointSizeF() : 10.0;
+    QString html = QStringLiteral("<pre style=\"font-family: %1; font-size: %2pt; margin: 0;\">")
+                       .arg(gridlock::core::ThemeManager::codeFontCssStack(),
+                            QString::number(diffPt, 'f', 1));
     const qint64 startAddress = reinterpret_cast<qint64>(remoteAddr);
 
     const auto pal = gridlock::core::ThemeManager::activePalette();
@@ -337,7 +344,7 @@ QColor MemView::activeCanvasBackgroundColor() const {
 }
 
 QColor MemView::activeHexTextColor() const {
-    return gridlock::core::ThemeManager::instance().isDarkMode() ? QColor(QStringLiteral("#d4d7dc")) : QColor(QStringLiteral("#1f2328"));
+    return QColor(gridlock::core::ThemeManager::activePalette().textHex);
 }
 
 void MemView::showEvent(QShowEvent* event) {

@@ -325,12 +325,17 @@ void DisassemblyView::rebuildCfgScene() {
   const qreal horizontalCenter = 240.0;
   qreal currentY = 20.0;
   const qreal verticalGap = 40.0;
-  auto &tm = gridlock::core::ThemeManager::instance();
-  const bool isDark = tm.isDarkMode();
-  const QStringList sw = gridlock::core::ThemeManager::themeSwatchColors(tm.activeThemeId());
-  const QColor cardBg(isDark ? QStringLiteral("#181a1f") : sw.value(0, QStringLiteral("#ffffff")));
-  const QColor cardBorder(isDark ? QStringLiteral("#333842") : sw.value(2, QStringLiteral("#d0d4dc")));
-  const QColor bodyFg(isDark ? QStringLiteral("#d4d7dc") : sw.value(4, QStringLiteral("#1f2328")));
+  const auto pal = gridlock::core::ThemeManager::activePalette();
+  const QColor cardBg(pal.canvasHex);
+  const QColor cardBorder(pal.borderHex);
+  const QColor bodyFg(pal.textHex);
+  auto legibleOn = [&](const QString& hex, const QColor& bg) -> QColor {
+    const QColor c(hex);
+    if (c.isValid() && gridlock::core::ThemeManager::ThemePalette::wcagContrastRatio(c, bg) >= 4.5) {
+      return c;
+    }
+    return QColor(pal.contrastTextFor(bg.name()));
+  };
   static const QRegularExpression instAddrRe(QStringLiteral("^\\s*(?:=>\\s*)?(0x[0-9a-fA-F]+)"));
 
   for (int i = 0; i < m_basicBlocks.size(); ++i) {
@@ -352,10 +357,9 @@ void DisassemblyView::rebuildCfgScene() {
       m_activeCfgBlockRect = boxRect;
     }
 
-    const QColor hdrBg(isDark ? (isActiveBlock ? QStringLiteral("#1f3442") : QStringLiteral("#21252b"))
-                              : sw.value(1, QStringLiteral("#e6e9ef")));
+    const QColor hdrBg(isActiveBlock ? pal.selectionBgHex : pal.headerHex);
     auto *rectItem = m_cfgScene->addRect(
-        boxRect, QPen(isActiveBlock ? QColor("#528bff") : cardBorder, isActiveBlock ? 2.0 : 1.0), QBrush(cardBg));
+        boxRect, QPen(isActiveBlock ? QColor(pal.accentHex) : cardBorder, isActiveBlock ? 2.0 : 1.0), QBrush(cardBg));
     rectItem->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(bb.startAddress));
     rectItem->setZValue(1.0);
     if (!rawLines.isEmpty()) rectItem->setToolTip(rawLines.join(QLatin1Char('\n')));
@@ -367,8 +371,8 @@ void DisassemblyView::rebuildCfgScene() {
     auto *hdrText = m_cfgScene->addSimpleText(
         QStringLiteral("loc_0x%1  [0x%1 .. 0x%2]").arg(bb.startAddress, 6, 16, QChar('0')).arg(bb.endAddress, 6, 16, QChar('0')),
         monoFont);
-    hdrText->setBrush(isActiveBlock ? (isDark ? QColor("#ffffff") : QColor("#0969da"))
-                                    : (isDark ? QColor("#4ec9b0") : QColor("#116329")));
+    hdrText->setBrush(isActiveBlock ? legibleOn(pal.selectionTextHex, hdrBg)
+                                    : legibleOn(pal.successHex, hdrBg));
     hdrText->setPos(boxX + 8.0, currentY + 2.0);
     hdrText->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(bb.startAddress));
     hdrText->setZValue(3.0);
@@ -390,7 +394,9 @@ void DisassemblyView::rebuildCfgScene() {
       }
       if (hasDeadlock) rankLabel = QStringLiteral("[DEADLOCK] ") + rankLabel;
       auto *rankBadgeText = m_cfgScene->addSimpleText(rankLabel, monoFont);
-      rankBadgeText->setBrush(hasDeadlock ? QColor("#f44747") : (occRanks.contains(0) ? QColor("#dcdcaa") : QColor("#4ec9b0")));
+      const QString badgeCandidate = hasDeadlock ? pal.errorHex
+                                                 : (occRanks.contains(0) ? pal.warningHex : pal.infoHex);
+      rankBadgeText->setBrush(legibleOn(badgeCandidate, hdrBg));
       rankBadgeText->setPos(boxX + boxW - rankBadgeText->boundingRect().width() - 8.0, currentY + 2.0);
       rankBadgeText->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(bb.startAddress));
       rankBadgeText->setZValue(3.2);
@@ -413,15 +419,19 @@ void DisassemblyView::rebuildCfgScene() {
 
       const qreal cy = lineY + lineH * 0.5 - 1.0, bx = boxX + 9.0;
       if (isCurrentInst || isBookmarkedInst) {
+        QColor bmBg(pal.errorBgHex);
+        bmBg.setAlpha(pal.isDark ? 90 : 120);
         auto *rowBg = m_cfgScene->addRect(
             QRectF(boxX + 2.0, lineY - 1.0, boxW - 4.0, lineH),
-            isCurrentInst ? QPen(QColor("#4ec9b0"), 1.0) : QPen(Qt::NoPen),
-            QBrush(isCurrentInst ? (isDark ? QColor("#20342c") : QColor(46, 160, 67, 45)) : QColor(224, 108, 117, 25)));
+            isCurrentInst ? QPen(QColor(pal.successHex), 1.0) : QPen(Qt::NoPen),
+            QBrush(isCurrentInst ? QColor(pal.successBgHex) : bmBg));
         rowBg->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(instAddr));
         rowBg->setZValue(isCurrentInst ? 2.4 : 2.3);
       } else if (!m_highlightedToken.isEmpty() && rawLine.contains(m_highlightedToken, Qt::CaseInsensitive)) {
+        QColor tokColor(pal.hoverHex);
+        tokColor.setAlpha(200);
         auto *tokBg = m_cfgScene->addRect(QRectF(boxX + 4.0, lineY - 1.0, boxW - 8.0, lineH),
-                                          QPen(Qt::NoPen), QBrush(QColor(0x3a, 0x3d, 0x41, 180)));
+                                          QPen(Qt::NoPen), QBrush(tokColor));
         tokBg->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(bb.startAddress));
         tokBg->setZValue(2.5);
       }
@@ -446,14 +456,13 @@ void DisassemblyView::rebuildCfgScene() {
       static const QRegularExpression kCallRe(
           QStringLiteral("\\b(call|callq|bl|blr|ret|retq|retaa|retab|leave)\\b"));
       static const QRegularExpression kMoveRe(QStringLiteral("\\b(push|pop|sub|add|lea|mov|endbr64)\\b"));
-      const auto pal = gridlock::core::ThemeManager::activePalette();
       const QString cfgThemeId = gridlock::core::ThemeManager::instance().activeThemeId();
       auto cfgSyn = gridlock::services::editor::SyntaxPalette::forTheme(
-          cfgThemeId, isDark, QColor(pal.canvasHex),
+          cfgThemeId, pal.isDark, QColor(pal.canvasHex),
           bodyFg, QColor(pal.accentHex), QColor(pal.mutedTextHex));
       gridlock::core::managers::ThemeImporter::applyGlobalSyntaxOverrides(
-          cfgThemeId, cfgSyn, isDark, QColor(pal.canvasHex), bodyFg);
-      if (isCurrentInst) txt->setBrush(isDark ? QColor("#ffffff") : bodyFg);
+          cfgThemeId, cfgSyn, pal.isDark, QColor(pal.canvasHex), bodyFg);
+      if (isCurrentInst) txt->setBrush(QColor(pal.contrastTextFor(pal.successBgHex)));
       else if (instLine.startsWith(QStringLiteral("(fcn)"))) txt->setBrush(cfgSyn.type);
       else if (instLine.startsWith(';')) txt->setBrush(cfgSyn.comment);
       else if (instLine.contains(kBranchRe)) txt->setBrush(cfgSyn.reg);

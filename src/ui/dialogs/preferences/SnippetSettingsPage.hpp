@@ -46,6 +46,7 @@ class SnippetSettingsPage : public QWidget {
  private:
   void buildInstalledTab(QWidget* tab);
   void buildImportTab(QWidget* tab);
+  void syncThemeChrome();
 
   // Tab 1: Installed Snippets, Duplicate Resolution & Trigger Editing
   void reloadSnippetList();

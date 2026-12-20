@@ -76,16 +76,15 @@ SnippetSettingsPage::SnippetSettingsPage(QWidget* parent)
   importTab->setObjectName(QStringLiteral("snippetImportTab"));
   buildImportTab(importTab);
 
-  const auto pal = core::managers::ThemeManager::activePalette();
-  const QColor iconCol(pal.textHex);
-  m_tabs->addTab(installedTab,
-                 core::managers::ThemeManager::faIcon(fa::fa_code, iconCol),
-                 tr("Installed Snippets"));
-  m_tabs->addTab(importTab,
-                 core::managers::ThemeManager::faIcon(fa::fa_cloud_arrow_down, iconCol),
-                 tr("Import Snippet Packs"));
+  m_tabs->addTab(installedTab, tr("Installed Snippets"));
+  m_tabs->addTab(importTab, tr("Import Snippet Packs"));
 
   root->addWidget(m_tabs, 1);
+
+  syncThemeChrome();
+  connect(&core::managers::ThemeManager::instance(),
+          &core::managers::ThemeManager::themeChanged, this,
+          [this](const QString&) { syncThemeChrome(); });
 
   connect(&core::editor::SnippetRegistry::instance(),
           &core::editor::SnippetRegistry::snippetsChanged, this, [this]() {
@@ -93,6 +92,31 @@ SnippetSettingsPage::SnippetSettingsPage(QWidget* parent)
           });
 
   refreshAll();
+}
+
+void SnippetSettingsPage::syncThemeChrome() {
+  const auto pal = core::managers::ThemeManager::activePalette();
+  const QColor iconCol(pal.textHex);
+  if (m_tabs) {
+    m_tabs->setTabIcon(0, core::managers::ThemeManager::faIcon(fa::fa_code, iconCol));
+    m_tabs->setTabIcon(1, core::managers::ThemeManager::faIcon(fa::fa_cloud_arrow_down, iconCol));
+  }
+  const QColor accent(pal.accentHex);
+  const QString selBg = QStringLiteral("rgba(%1, %2, %3, 56)")
+                            .arg(accent.red())
+                            .arg(accent.green())
+                            .arg(accent.blue());
+  const QString tableStyle =
+      QStringLiteral("QTableWidget::item:selected, QTableWidget::item:selected:active, "
+                     "QTableWidget::item:selected:!active { background-color: %1; color: %2; "
+                     "border-top: 1px solid %3; border-bottom: 1px solid %3; }")
+          .arg(selBg, pal.textHex, pal.accentHex);
+  for (QTableWidget* tbl : {m_snippetTable, m_discoveredPacksTable, m_previewTable, m_installedPacksTable}) {
+    if (tbl) tbl->setStyleSheet(tableStyle);
+  }
+  if (m_editBodyHighlighter) m_editBodyHighlighter->refreshColors();
+  if (m_expandedPreviewHighlighter) m_expandedPreviewHighlighter->refreshColors();
+  if (m_importPreviewHighlighter) m_importPreviewHighlighter->refreshColors();
 }
 
 void SnippetSettingsPage::showEvent(QShowEvent* event) {
@@ -157,17 +181,6 @@ void SnippetSettingsPage::buildInstalledTab(QWidget* tab) {
   m_snippetTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
   m_snippetTable->verticalHeader()->setVisible(false);
   {
-    const auto pal = core::managers::ThemeManager::activePalette();
-    const QColor accent(pal.accentHex);
-    const QString selBg = QStringLiteral("rgba(%1, %2, %3, 56)")
-                              .arg(accent.red())
-                              .arg(accent.green())
-                              .arg(accent.blue());
-    m_snippetTable->setStyleSheet(
-        QStringLiteral("QTableWidget::item:selected, QTableWidget::item:selected:active, "
-                       "QTableWidget::item:selected:!active { background-color: %1; color: %2; "
-                       "border-top: 1px solid %3; border-bottom: 1px solid %3; }")
-            .arg(selBg, pal.textHex, pal.accentHex));
     const QFontMetrics fm(m_snippetTable->font());
     m_snippetTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);
     m_snippetTable->setColumnWidth(0, (std::max)(34, fm.horizontalAdvance(tr("On")) + 18));

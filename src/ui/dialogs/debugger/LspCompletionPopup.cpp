@@ -378,8 +378,39 @@ void LspCompletionPopup::reloadStyle() {
       "QTreeWidget#lspCompletionPopup::item:hover:!selected { background-color: %5; }\n")
       .arg(pal.canvasHex, pal.accentHex, pal.textHex, selBgCss, hoverBg.name()));
   const QColor detailFg(pal.mutedTextHex);
+  const QColor canvasBg(pal.canvasHex);
+  auto badgeColorFor = [&](const core::ClangdLspClient::LspCompletionItem& it) -> QColor {
+    QColor c(pal.infoHex);
+    if (it.kindLabel == QStringLiteral("Field")) {
+      c = QColor(pal.warningHex);
+    } else if (it.kindLabel == QStringLiteral("Method") || it.kindLabel == QStringLiteral("Function")) {
+      c = QColor(pal.accentHex);
+    } else if (it.kindLabel == QStringLiteral("Struct") || it.kindLabel == QStringLiteral("Class")) {
+      c = QColor(pal.successHex);
+    } else if (it.kindLabel == QStringLiteral("Keyword")) {
+      c = QColor(pal.errorHex);
+    } else if (it.kindLabel == QStringLiteral("Macro") || it.kindLabel == QStringLiteral("Constant")) {
+      c = QColor(pal.warningHex);
+    } else if (it.isSnippet || it.kindLabel == QStringLiteral("Snippet")) {
+      c = QColor(pal.successHex);
+    }
+    if (core::managers::ThemeManager::ThemePalette::wcagContrastRatio(c, canvasBg) < 4.5) {
+      c = QColor(pal.contrastTextFor(pal.canvasHex));
+    }
+    return c;
+  };
   for (int i = 0; i < topLevelItemCount(); ++i) {
-    if (auto* item = topLevelItem(i)) item->setForeground(2, detailFg);
+    if (auto* item = topLevelItem(i)) {
+      item->setForeground(2, detailFg);
+      if (i < m_items.size()) {
+        const auto& it = m_items.at(i);
+        const QColor badgeCol = badgeColorFor(it);
+        item->setForeground(0, badgeCol);
+        if (it.isSnippet || it.kindLabel == QStringLiteral("Snippet")) {
+          item->setIcon(0, core::managers::ThemeManager::faIcon(fa::fa_puzzle_piece, badgeCol));
+        }
+      }
+    }
   }
   if (m_drawerToggleBtn) {
     const QColor btnCol(m_previewDrawerEnabled ? pal.accentHex : pal.mutedTextHex);
@@ -414,28 +445,39 @@ void LspCompletionPopup::setItems(const QVector<core::ClangdLspClient::LspComple
   const int rowH = (std::max)(26, fontMetrics().height() + 8);
   int maxLabelW = 0;
 
+  const QColor canvasBg(pal.canvasHex);
+  auto legibleBadge = [&](const QString& hex) -> QColor {
+    const QColor c(hex);
+    if (c.isValid() &&
+        core::managers::ThemeManager::ThemePalette::wcagContrastRatio(c, canvasBg) >= 4.5) {
+      return c;
+    }
+    return QColor(pal.contrastTextFor(pal.canvasHex));
+  };
+  const QColor detailFg(pal.mutedTextHex);
+
   for (const auto& it : items) {
     auto* treeItem = new QTreeWidgetItem(this);
     QString badge = QStringLiteral("[v]");
-    QColor badgeColor(pal.isDark ? QColor(0x61, 0xaf, 0xef) : QColor(0x02, 0x84, 0xc7));
+    QColor badgeColor = legibleBadge(pal.infoHex);
     if (it.kindLabel == QStringLiteral("Field")) {
       badge = QStringLiteral("[f]");
-      badgeColor = pal.isDark ? QColor(0xe5, 0xc0, 0x7b) : QColor(0xb4, 0x53, 0x09);
+      badgeColor = legibleBadge(pal.warningHex);
     } else if (it.kindLabel == QStringLiteral("Method") || it.kindLabel == QStringLiteral("Function")) {
       badge = QStringLiteral("[m]");
-      badgeColor = pal.isDark ? QColor(0xc6, 0x78, 0xdd) : QColor(0x7c, 0x3a, 0xed);
+      badgeColor = legibleBadge(pal.accentHex);
     } else if (it.kindLabel == QStringLiteral("Struct") || it.kindLabel == QStringLiteral("Class")) {
       badge = QStringLiteral("[s]");
-      badgeColor = pal.isDark ? QColor(0x4e, 0xc9, 0xb0) : QColor(0x05, 0x96, 0x69);
+      badgeColor = legibleBadge(pal.successHex);
     } else if (it.kindLabel == QStringLiteral("Keyword")) {
       badge = QStringLiteral("[k]");
-      badgeColor = pal.isDark ? QColor(0xe0, 0x6c, 0x75) : QColor(0xbe, 0x12, 0x3c);
+      badgeColor = legibleBadge(pal.errorHex);
     } else if (it.kindLabel == QStringLiteral("Macro") || it.kindLabel == QStringLiteral("Constant")) {
       badge = QStringLiteral("[#]");
-      badgeColor = pal.isDark ? QColor(0xd1, 0x9a, 0x66) : QColor(0xc2, 0x41, 0x0c);
+      badgeColor = legibleBadge(pal.warningHex);
     } else if (it.isSnippet || it.kindLabel == QStringLiteral("Snippet")) {
       badge = QString();
-      badgeColor = pal.isDark ? QColor(0x98, 0xc3, 0x79) : QColor(0x15, 0x80, 0x3d);
+      badgeColor = legibleBadge(pal.successHex);
       treeItem->setIcon(0, core::managers::ThemeManager::faIcon(fa::fa_puzzle_piece, badgeColor));
     }
     treeItem->setText(0, badge);
@@ -450,7 +492,7 @@ void LspCompletionPopup::setItems(const QVector<core::ClangdLspClient::LspComple
     maxLabelW = (std::max)(maxLabelW, labelFm.horizontalAdvance(it.label));
 
     treeItem->setText(2, it.detailType);
-    treeItem->setForeground(2, pal.isDark ? QColor(0x8c, 0x92, 0xa4) : QColor(0x57, 0x60, 0x6a));
+    treeItem->setForeground(2, detailFg);
     treeItem->setTextAlignment(2, Qt::AlignRight | Qt::AlignVCenter);
     if (!it.detailType.isEmpty()) {
       m_maxDetailWidth = (std::max)(m_maxDetailWidth, detailFm.horizontalAdvance(it.detailType));

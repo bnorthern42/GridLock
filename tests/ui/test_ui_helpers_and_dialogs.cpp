@@ -318,6 +318,24 @@ class TestUiHelpersAndDialogs : public QObject {
     provider.refreshColorizeSetting();
     QVERIFY(provider.isColorizeEnabledCached());
     QVERIFY(!provider.icon(QAbstractFileIconProvider::Folder).isNull());
+
+    // Colorized icons are cached per polarity so Light themes receive darkened, higher-contrast hues.
+    tm.setTheme(QStringLiteral("gridlock_slate"),
+                gridlock::core::managers::ThemePolarity::Dark,
+                gridlock::core::managers::ThemeManager::ThemePersistence::Transient);
+    const QIcon darkColorCpp = provider.icon(QFileInfo(wsDir.filePath(QStringLiteral("solver.cpp"))));
+    const QColor darkColorInk = dominantNonTransparentColor(darkColorCpp.pixmap(QSize(24, 24), 1.0).toImage());
+    QVERIFY(darkColorInk.isValid());
+
+    tm.setTheme(QStringLiteral("daylight_light"),
+                gridlock::core::managers::ThemePolarity::Light,
+                gridlock::core::managers::ThemeManager::ThemePersistence::Transient);
+    const QIcon lightColorCpp = provider.icon(QFileInfo(wsDir.filePath(QStringLiteral("solver.cpp"))));
+    const QColor lightColorInk = dominantNonTransparentColor(lightColorCpp.pixmap(QSize(24, 24), 1.0).toImage());
+    QVERIFY(lightColorInk.isValid());
+    QVERIFY(darkColorInk != lightColorInk);
+    QVERIFY(gridlock::core::ThemeManager::ThemePalette::wcagRelativeLuminance(lightColorInk) <
+            gridlock::core::ThemeManager::ThemePalette::wcagRelativeLuminance(darkColorInk));
     QVERIFY(!provider.icon(QAbstractFileIconProvider::File).isNull());
     QVERIFY(!provider.icon(QFileInfo(wsDir.filePath(QStringLiteral("kernel.cu")))).isNull());
     QVERIFY(!provider.icon(QFileInfo(wsDir.filePath(QStringLiteral("entry.s")))).isNull());

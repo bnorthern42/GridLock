@@ -76,10 +76,11 @@ QColor ArrayPlotCanvas::sampleColormap(double t, int colormapId) {
 }
 
 QColor ArrayPlotCanvas::rankOverlayColor(int rankId, bool isFocused) {
-    const bool isDark = gridlock::core::ThemeManager::activePalette().isDark;
+    const auto pal = gridlock::core::ThemeManager::activePalette();
     if (isFocused) {
-        return QColor(isDark ? QStringLiteral("#38bdf8") : QStringLiteral("#0369a1"));
+        return QColor(pal.accentHex);
     }
+    const bool isDark = pal.isDark;
     static const QColor kDarkPalette[6] = {
         QColor(QStringLiteral("#34d399")), QColor(QStringLiteral("#a78bfa")),
         QColor(QStringLiteral("#fbbf24")), QColor(QStringLiteral("#f472b6")),
@@ -290,7 +291,8 @@ void ArrayPlotCanvas::paintHeatmap2D(QPainter& p, const QRect& plotRect, const Q
             const double val = samples.at(idx);
             if (std::isnan(val) || std::isinf(val)) {
                 p.fillRect(cellRect, anomCol);
-                p.setPen(QPen(Qt::white, 1.4));
+                const auto pal = gridlock::core::ThemeManager::activePalette();
+                p.setPen(QPen(QColor(pal.contrastTextFor(anomCol.name())), 1.4));
                 p.drawLine(cellRect.topLeft(), cellRect.bottomRight());
                 p.drawLine(cellRect.topRight(), cellRect.bottomLeft());
             } else if (m_logScale && val <= 0.0) {
@@ -464,7 +466,8 @@ void ArrayPlotCanvas::paintPlot1D(QPainter& p, const QRect& plotRect, bool isDar
             p.setPen(QPen(anomCol, 1.5, Qt::DashLine));
             p.drawLine(QPointF(x, plotRect.top()), QPointF(x, plotRect.bottom()));
             p.setBrush(anomCol);
-            p.setPen(Qt::white);
+            const auto pal = gridlock::core::ThemeManager::activePalette();
+            p.setPen(QColor(pal.contrastTextFor(anomCol.name())));
             p.drawEllipse(QPointF(x, plotRect.top() + 8.0), 4.5, 4.5);
             continue;
         }
@@ -518,7 +521,7 @@ void ArrayPlotCanvas::paintPlot1D(QPainter& p, const QRect& plotRect, bool isDar
         p.drawLine(QPointF(kbPt.x(), plotRect.top()), QPointF(kbPt.x(), plotRect.bottom()));
         if (kbOk) {
             p.setPen(QPen(lineCol, 2.0));
-            p.setBrush(isDark ? QColor(QStringLiteral("#0f141c")) : QColor(Qt::white));
+            p.setBrush(QColor(gridlock::core::ThemeManager::activePalette().canvasHex));
             p.drawEllipse(kbPt, 5.0, 5.0);
         }
     }
@@ -576,7 +579,9 @@ void ArrayPlotCanvas::paintRankLegend(QPainter& p, const QRect& plotRect, bool i
     const int boxH = 8 + static_cast<int>(labels.size()) * rowH;
     const QRect legendRect(plotRect.right() - boxW - 8, plotRect.top() + 8, boxW, boxH);
     p.save();
-    p.setBrush(isDark ? QColor(15, 23, 42, 215) : QColor(248, 250, 252, 225));
+    QColor legendBg(gridlock::core::ThemeManager::activePalette().surfaceHex);
+    legendBg.setAlpha(isDark ? 225 : 235);
+    p.setBrush(legendBg);
     p.setPen(QPen(axisCol, 1.0));
     p.drawRoundedRect(legendRect, 4.0, 4.0);
 

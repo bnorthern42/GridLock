@@ -308,6 +308,12 @@ void ProjectWizard::reloadStyle() {
   const int ctrlMinH = (std::max)(24, fontMetrics().height() + 8);
   const int ctrlMaxH = ctrlMinH + 2;
   const int chkH = (std::max)(20, fontMetrics().height() + 4);
+  const QFont uiF = core::ThemeManager::uiFont();
+  const double baseUiPt = uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.0;
+  const QString uiPtStr = QString::number(baseUiPt, 'f', 1);
+  const QString smallPtStr = QString::number((std::max)(8.0, baseUiPt - 0.5), 'f', 1);
+  const QString titlePtStr = QString::number(baseUiPt + 2.0, 'f', 1);
+  const QString codeCss = core::ThemeManager::codeFontCssStack();
   const QString secBtnBg = pal.isDark ? QColor(pal.surfaceHex).lighter(138).name()
                                       : pal.headerHex;
   const QString secBtnBorder = pal.isDark ? QColor(pal.borderHex).lighter(175).name()
@@ -324,22 +330,22 @@ void ProjectWizard::reloadStyle() {
           "  background-color: %3; border-right: 1px solid %4; "
           "}"
           "QLabel#wizardTemplateRailHeader { "
-          "  color: %5; font-size: 8.5pt; font-weight: 700; "
+          "  color: %5; font-size: %20pt; font-weight: 700; "
           "}"
           "QLabel#wizardRankPresetHintLabel { "
-          "  color: %5; font-size: 8.5pt; font-weight: 600; "
+          "  color: %5; font-size: %20pt; font-weight: 600; "
           "}"
           "QLabel#wizardToolchainSummaryLabel { "
-          "  background-color: %6; color: %5; border: 1px solid %4; border-radius: 3px; padding: 6px 8px; font-size: 8.5pt; "
+          "  background-color: %6; color: %5; border: 1px solid %4; border-radius: 3px; padding: 6px 8px; font-size: %20pt; "
           "}"
           "QLabel#wizardTemplateTitleLabel { "
-          "  color: %2; font-size: 11pt; font-weight: 700; "
+          "  color: %2; font-size: %21pt; font-weight: 700; "
           "}"
           "QLabel#wizardTemplateDescLabel { "
-          "  color: %5; font-size: 9pt; "
+          "  color: %5; font-size: %19pt; "
           "}"
           "QListWidget#wizardTemplateList { "
-          "  background-color: %6; color: %2; border: 1px solid %4; border-radius: 3px; font-size: 9pt; outline: none; "
+          "  background-color: %6; color: %2; border: 1px solid %4; border-radius: 3px; font-size: %19pt; outline: none; "
           "}"
           "QListWidget#wizardTemplateList::item { "
           "  padding: 7px 8px; border-bottom: 1px solid %4; "
@@ -353,32 +359,32 @@ void ProjectWizard::reloadStyle() {
           "QGroupBox { "
           "  background-color: %6; border: 1px solid %4; border-radius: 4px; "
           "  margin-top: 8px; padding: 6px 2px 2px 2px; "
-          "  color: %2; font-size: 9pt; font-weight: 600; "
+          "  color: %2; font-size: %19pt; font-weight: 600; "
           "}"
           "QGroupBox::title { "
           "  subcontrol-origin: margin; subcontrol-position: top left; "
           "  margin-top: 0px; height: 18px; padding: 0px 6px; color: %7; "
           "}"
           "QCheckBox, QRadioButton { "
-          "  background: transparent; border: none; color: %2; font-size: 9pt; "
+          "  background: transparent; border: none; color: %2; font-size: %19pt; "
           "  height: %18px; min-height: %18px; spacing: 8px; padding: 1px 0px; "
           "}"
           "QCheckBox:disabled, QRadioButton:disabled { color: %12; }"
           "QLineEdit, QComboBox { "
           "  background-color: %10; color: %2; border: 1px solid %4; border-radius: 3px; "
-          "  height: %16px; min-height: %16px; max-height: %17px; padding: 1px 8px; font-size: 9pt; "
+          "  height: %16px; min-height: %16px; max-height: %17px; padding: 1px 8px; font-size: %19pt; "
           "}"
           "QComboBox QLineEdit { "
           "  background: transparent; border: none; border-radius: 0px; "
           "  min-height: 0px; max-height: %16px; padding: 0px 2px; margin: 0px; "
           "}"
           "QPlainTextEdit#wizardFilesPreviewEdit { "
-          "  background-color: %10; color: %2; border: 1px solid %4; border-radius: 3px; padding: 3px 8px; font-size: 9pt; "
+          "  background-color: %10; color: %2; border: 1px solid %4; border-radius: 3px; padding: 3px 8px; font-size: %19pt; "
           "}"
           "QSpinBox { "
           "  background-color: %10; color: %2; border: 1px solid %4; border-radius: 3px; "
           "  height: %16px; min-height: %16px; max-height: %17px; "
-          "  padding: 1px 24px 1px 8px; font-size: 9pt; font-weight: 600; "
+          "  padding: 1px 24px 1px 8px; font-size: %19pt; font-weight: 600; "
           "}"
           "QSpinBox::up-button, QSpinBox::down-button { "
           "  width: 22px; margin-right: 1px; border-left: 1px solid %4; background-color: %13; "
@@ -390,22 +396,22 @@ void ProjectWizard::reloadStyle() {
           "  border: 1.5px solid %7; "
           "}"
           "QLineEdit#wizardCommandPreviewEdit, QPlainTextEdit#wizardFilesPreviewEdit { "
-          "  font-family: 'JetBrains Mono', 'Fira Code', monospace; font-size: 8.5pt; "
+          "  font-family: %22; font-size: %20pt; "
           "}"
           "QPushButton, QToolButton#wizardAdvancedMpiToggleBtn { "
           "  background-color: %13; color: %2; border: 1px solid %14; border-radius: 4px; "
           "  height: %16px; min-height: %16px; max-height: %17px; "
-          "  padding: 1px 12px; font-size: 9pt; font-weight: 600; text-transform: none; "
+          "  padding: 1px 12px; font-size: %19pt; font-weight: 600; text-transform: none; "
           "}"
           "QPushButton[role=\"secondaryBtn\"] { "
           "  background-color: %13; color: %2; border: 1px solid %14; border-radius: 4px; "
           "  height: %16px; min-height: %16px; max-height: %17px; "
-          "  padding: 1px 14px; font-size: 9pt; font-weight: 600; text-transform: none; "
+          "  padding: 1px 14px; font-size: %19pt; font-weight: 600; text-transform: none; "
           "}"
           "QPushButton[role=\"rankPreset\"] { "
           "  background-color: %10; color: %2; border: 1px solid %14; border-radius: 4px; "
           "  height: %16px; min-height: %16px; max-height: %17px; "
-          "  padding: 0px 8px; font-size: 8.5pt; font-weight: 600; text-transform: none; "
+          "  padding: 0px 8px; font-size: %20pt; font-weight: 600; text-transform: none; "
           "}"
           "QPushButton[role=\"rankPreset\"]:checked { "
           "  background-color: %7; color: %8; border: 1px solid %7; font-weight: 700; "
@@ -437,7 +443,8 @@ void ProjectWizard::reloadStyle() {
                secBtnBg, secBtnBorder, secBtnPressed)
           .arg(ctrlMinH)
           .arg(ctrlMaxH)
-          .arg(chkH));
+          .arg(chkH)
+          .arg(uiPtStr, smallPtStr, titlePtStr, codeCss));
   updateControlMetrics();
   validateCurrentPage();
 }

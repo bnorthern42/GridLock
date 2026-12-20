@@ -230,7 +230,9 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
     m_previewEdit = new QPlainTextEdit(m_previewPane); m_previewEdit->setObjectName(QStringLiteral("commandPalettePreviewEdit"));
     // Non-interactive read-only preview pane; keyboard focus stays on search input and results list.
     m_previewEdit->setReadOnly(true); m_previewEdit->setLineWrapMode(QPlainTextEdit::NoWrap); m_previewEdit->setFocusPolicy(Qt::NoFocus);
-    QFont mono(gridlock::core::ConfigManager::instance().terminalSettings().fontFamily, 9); mono.setStyleHint(QFont::Monospace); m_previewEdit->setFont(mono);
+    QFont mono = gridlock::core::ThemeManager::codeFont();
+    mono.setStyleHint(QFont::Monospace);
+    m_previewEdit->setFont(mono);
     prevLayout->addWidget(m_previewHeaderLabel); prevLayout->addWidget(m_previewEdit, 1);
 
     m_contentSplitter->addWidget(resultsPane); m_contentSplitter->addWidget(m_previewPane);
@@ -295,6 +297,8 @@ CommandPaletteDialog::CommandPaletteDialog(QWidget* parent)
     gridlock::core::ConfigManager::instance().registerSearchPopupSizeListener(
         this, [this](const QString& preset) { applySizePreset(preset); });
     syncScopeTabButtons(m_activeScope); reloadStyle(); applySizePreset();
+    connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeChanged,
+            this, [this](const QString&) { reloadStyle(); });
 }
 
 CommandPaletteDialog::~CommandPaletteDialog() {

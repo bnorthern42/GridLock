@@ -149,6 +149,8 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent) {
     setMinimumSize(480, 340);
     resize(520, 380);
     setStyleSheet(workstationDialogStyleSheet());
+    connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeChanged,
+            this, [this](const QString&) { setStyleSheet(workstationDialogStyleSheet()); });
 
     auto* rootLayout = new QVBoxLayout(this);
     rootLayout->setContentsMargins(10, 10, 10, 10);

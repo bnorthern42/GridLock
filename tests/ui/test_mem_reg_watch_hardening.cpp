@@ -470,6 +470,43 @@ class TestMemRegWatchHardening : public QObject {
              QColor(tm.paletteForTheme(QStringLiteral("github_light")).canvasHex));
   }
 
+  void testRegisterViewLiveThemeRefreshAndContrast() {
+    auto& tm = gridlock::core::ThemeManager::instance();
+    const QString origTheme = tm.activeThemeId();
+    auto restoreTheme = qScopeGuard([&tm, origTheme]() {
+      tm.applyTheme(origTheme.isEmpty() ? QStringLiteral("gridlock_slate") : origTheme, false);
+    });
+
+    tm.applyTheme(QStringLiteral("gridlock_slate"), false);
+    gridlock::ui::RegisterView regView;
+    regView.updateRegisters({
+        {QStringLiteral("rip"), QStringLiteral("0x00401120")},
+        {QStringLiteral("rsp"), QStringLiteral("0x7fffffffe000")},
+        {QStringLiteral("eflags"), QStringLiteral("0x246")},
+        {QStringLiteral("rax"), QStringLiteral("0x1")},
+    });
+    auto* table = regView.findChild<QTableWidget*>(QStringLiteral("cutterRegisterTable"));
+    QVERIFY(table != nullptr);
+
+    for (const QString& themeId :
+         {QStringLiteral("nord_dark"), QStringLiteral("solarized_light"), QStringLiteral("catppuccin_latte")}) {
+      tm.applyTheme(themeId, false);
+      const auto pal = tm.paletteForTheme(themeId);
+      const QColor expectedCanvas(pal.canvasHex);
+      QCOMPARE(table->palette().color(QPalette::Base), expectedCanvas);
+      QCOMPARE(table->palette().color(QPalette::Text), QColor(pal.textHex));
+      for (int r = 0; r < table->rowCount(); ++r) {
+        QTableWidgetItem* nameItem = table->item(r, 0);
+        QVERIFY(nameItem != nullptr);
+        const QColor fg = nameItem->foreground().color();
+        QVERIFY2(gridlock::core::ThemeManager::ThemePalette::wcagContrastRatio(fg, expectedCanvas) >= 4.5,
+                 qPrintable(QStringLiteral("Low contrast in %1 for row %2: %3 on %4")
+                                .arg(themeId)
+                                .arg(nameItem->text(), fg.name(), expectedCanvas.name())));
+      }
+    }
+  }
+
  private:
   QTemporaryDir m_cfgDir;
 };

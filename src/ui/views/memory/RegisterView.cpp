@@ -274,53 +274,62 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
     buildSimdTreeToolbarAndTabs(this);
     clearRegisters();
 
+    auto refreshThemeAndCells = [this, syncTheme]() {
+        syncTheme();
+        if (!m_table) return;
+        const auto pal = gridlock::core::managers::ThemeManager::activePalette();
+        const QColor canvasBg(pal.canvasHex);
+        auto legible = [&](const QString& hex, const QColor& bg) -> QColor {
+            const QColor c(hex);
+            if (c.isValid() && gridlock::core::ThemeManager::ThemePalette::wcagContrastRatio(c, bg) >= 4.5) {
+                return c;
+            }
+            return QColor(pal.contrastTextFor(bg.name()));
+        };
+        const QColor diffBg(pal.errorBgHex);
+        const QColor diffFg = legible(pal.errorHex, diffBg);
+        const QColor defaultFg(pal.textHex);
+        const QColor ripFg = legible(pal.successHex, canvasBg);
+        const QColor spFg = legible(pal.infoHex, canvasBg);
+        const QColor flagsFg = legible(pal.warningHex, canvasBg);
+        const bool prevUpdating = m_updatingTable;
+        m_updatingTable = true;
+        for (int r = 0; r < m_table->rowCount(); ++r) {
+            QTableWidgetItem* nameItem = m_table->item(r, 0);
+            QTableWidgetItem* valItem = m_table->item(r, 1);
+            if (!nameItem || !valItem) continue;
+            const QString key = nameItem->text().trimmed().toLower();
+            if (m_modifiedRegisters.contains(key)) {
+                nameItem->setForeground(diffFg);
+                valItem->setForeground(diffFg);
+                nameItem->setBackground(diffBg);
+                valItem->setBackground(diffBg);
+            } else {
+                QColor roleFg = defaultFg;
+                if (key == QStringLiteral("rip") || key == QStringLiteral("eip") || key == QStringLiteral("pc")) roleFg = ripFg;
+                else if (key == QStringLiteral("rsp") || key == QStringLiteral("rbp") ||
+                         key == QStringLiteral("esp") || key == QStringLiteral("ebp")) roleFg = spFg;
+                else if (key.contains(QStringLiteral("flags"))) roleFg = flagsFg;
+                nameItem->setForeground(roleFg);
+                valItem->setForeground(roleFg);
+                nameItem->setData(Qt::BackgroundRole, QVariant());
+                valItem->setData(Qt::BackgroundRole, QVariant());
+            }
+        }
+        m_updatingTable = prevUpdating;
+        const int rh = (std::max)(20, QFontMetrics(core::ThemeManager::codeFont()).height() + 6);
+        m_table->verticalHeader()->setDefaultSectionSize(rh);
+        if (m_abiTable) m_abiTable->verticalHeader()->setDefaultSectionSize(rh);
+        updateAbiSectionHighlightStyle();
+        refreshAbiArgumentsTable();
+        rebuildRegisterTree(m_lastOrderedRegs);
+    };
     connect(&gridlock::core::managers::ThemeManager::instance(),
-            &gridlock::core::managers::ThemeManager::themeModeChanged, this, [this, syncTheme](bool) {
-                syncTheme();
-                if (!m_table) return;
-                const bool isDark = gridlock::core::managers::ThemeManager::instance().isDarkMode();
-                QPalette regPal = m_table->palette();
-                regPal.setColor(QPalette::Base, isDark ? QColor("#16181d") : QColor("#ffffff"));
-                regPal.setColor(QPalette::Text, isDark ? QColor("#d7dae0") : QColor("#1f2328"));
-                m_table->setPalette(regPal);
-                const QColor diffFg = isDark ? QColor("#f44747") : QColor("#cf222e");
-                const QColor diffBg = isDark ? QColor(0x2d, 0x1b, 0x1e) : QColor(0xff, 0xeb, 0xe9);
-                const QColor defaultFg = isDark ? QColor("#d4d7dc") : QColor("#1f2328");
-                const QColor ripFg = isDark ? QColor("#4ec9b0") : QColor("#116329");
-                const QColor spFg = isDark ? QColor("#569cd6") : QColor("#0550ae");
-                const QColor flagsFg = isDark ? QColor("#dcdcaa") : QColor("#953800");
-                const bool prevUpdating = m_updatingTable;
-                m_updatingTable = true;
-                for (int r = 0; r < m_table->rowCount(); ++r) {
-                    QTableWidgetItem* nameItem = m_table->item(r, 0);
-                    QTableWidgetItem* valItem = m_table->item(r, 1);
-                    if (!nameItem || !valItem) continue;
-                    const QString key = nameItem->text().trimmed().toLower();
-                    if (m_modifiedRegisters.contains(key)) {
-                        nameItem->setForeground(diffFg);
-                        valItem->setForeground(diffFg);
-                        nameItem->setBackground(diffBg);
-                        valItem->setBackground(diffBg);
-                    } else {
-                        QColor roleFg = defaultFg;
-                        if (key == QStringLiteral("rip") || key == QStringLiteral("eip") || key == QStringLiteral("pc")) roleFg = ripFg;
-                        else if (key == QStringLiteral("rsp") || key == QStringLiteral("rbp") ||
-                                 key == QStringLiteral("esp") || key == QStringLiteral("ebp")) roleFg = spFg;
-                        else if (key.contains(QStringLiteral("flags"))) roleFg = flagsFg;
-                        nameItem->setForeground(roleFg);
-                        valItem->setForeground(roleFg);
-                        nameItem->setData(Qt::BackgroundRole, QVariant());
-                        valItem->setData(Qt::BackgroundRole, QVariant());
-                    }
-                }
-                m_updatingTable = prevUpdating;
-                const int rh = (std::max)(20, QFontMetrics(core::ThemeManager::codeFont()).height() + 6);
-                m_table->verticalHeader()->setDefaultSectionSize(rh);
-                if (m_abiTable) m_abiTable->verticalHeader()->setDefaultSectionSize(rh);
-                updateAbiSectionHighlightStyle();
-                refreshAbiArgumentsTable();
-                rebuildRegisterTree(m_lastOrderedRegs);
-            });
+            &gridlock::core::managers::ThemeManager::themeChanged, this,
+            [refreshThemeAndCells](const QString&) { refreshThemeAndCells(); });
+    connect(&gridlock::core::managers::ThemeManager::instance(),
+            &gridlock::core::managers::ThemeManager::themeModeChanged, this,
+            [refreshThemeAndCells](bool) { refreshThemeAndCells(); });
 }
 
 bool RegisterView::setRegisterValue(const QString& regName, const QString& newValue) {
@@ -439,11 +448,25 @@ void RegisterView::applyRegisterMap(const QList<std::pair<QString, QString>>& or
     }
     m_updatingTable = true;
 
-    const bool isDark = gridlock::core::managers::ThemeManager::instance().isDarkMode();
+    const auto pal = gridlock::core::managers::ThemeManager::activePalette();
+    const QColor canvasBg(pal.canvasHex);
     QPalette regPal = m_table->palette();
-    regPal.setColor(QPalette::Base, isDark ? QColor("#16181d") : QColor("#ffffff"));
-    regPal.setColor(QPalette::Text, isDark ? QColor("#d7dae0") : QColor("#1f2328"));
+    regPal.setColor(QPalette::Base, canvasBg);
+    regPal.setColor(QPalette::Text, QColor(pal.textHex));
     m_table->setPalette(regPal);
+    auto legible = [&](const QString& hex, const QColor& bg) -> QColor {
+        const QColor c(hex);
+        if (c.isValid() && gridlock::core::ThemeManager::ThemePalette::wcagContrastRatio(c, bg) >= 4.5) {
+            return c;
+        }
+        return QColor(pal.contrastTextFor(bg.name()));
+    };
+    const QColor diffBg(pal.errorBgHex);
+    const QColor diffFg = legible(pal.errorHex, diffBg);
+    const QColor defaultFg(pal.textHex);
+    const QColor ripFg = legible(pal.successHex, canvasBg);
+    const QColor spFg = legible(pal.infoHex, canvasBg);
+    const QColor flagsFg = legible(pal.warningHex, canvasBg);
 
     const bool hasBaseline = !m_previousRegisters.isEmpty();
     m_modifiedRegisters.clear();
@@ -522,19 +545,17 @@ void RegisterView::applyRegisterMap(const QList<std::pair<QString, QString>>& or
         valItem->setFlags(editable ? (Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable)
                                    : (Qt::ItemIsEnabled | Qt::ItemIsSelectable));
 
-        QColor roleColor = isDark ? QColor("#d4d7dc") : QColor("#1f2328");
+        QColor roleColor = defaultFg;
         if (key == QStringLiteral("rip") || key == QStringLiteral("eip") || key == QStringLiteral("pc")) {
-            roleColor = isDark ? QColor("#4ec9b0") : QColor("#116329");
+            roleColor = ripFg;
         } else if (key == QStringLiteral("rsp") || key == QStringLiteral("rbp") ||
                    key == QStringLiteral("esp") || key == QStringLiteral("ebp")) {
-            roleColor = isDark ? QColor("#569cd6") : QColor("#0550ae");
+            roleColor = spFg;
         } else if (key.contains(QStringLiteral("flags"))) {
-            roleColor = isDark ? QColor("#dcdcaa") : QColor("#953800");
+            roleColor = flagsFg;
         }
 
         if (changed) {
-            const QColor diffFg = isDark ? QColor("#f44747") : QColor("#cf222e");
-            const QColor diffBg = isDark ? QColor(0x2d, 0x1b, 0x1e) : QColor(0xff, 0xeb, 0xe9);
             nameItem->setForeground(diffFg);
             valItem->setForeground(diffFg);
             nameItem->setBackground(diffBg);

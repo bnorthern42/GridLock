@@ -268,11 +268,11 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
         }
 
         const GitLineState gitState = gitByLine.value(lineOneBased, GitLineState::Unchanged);
-        if (gitState == GitLineState::Added) painter.fillRect(QRect(lanes.diffLeft, top, lanes.diffWidth, rowH), QColor("#9ece6a"));
-        else if (gitState == GitLineState::Modified) painter.fillRect(QRect(lanes.diffLeft, top, lanes.diffWidth, rowH), QColor("#7aa2f7"));
+        if (gitState == GitLineState::Added) painter.fillRect(QRect(lanes.diffLeft, top, lanes.diffWidth, rowH), QColor(gutterThemePal.successHex));
+        else if (gitState == GitLineState::Modified) painter.fillRect(QRect(lanes.diffLeft, top, lanes.diffWidth, rowH), QColor(gutterThemePal.infoHex));
         else if (gitState == GitLineState::Deleted) {
             QPainterPath delTri; delTri.moveTo(lanes.diffLeft - 2, top); delTri.lineTo(lanes.diffLeft + lanes.diffWidth, top + 4); delTri.lineTo(lanes.diffLeft - 2, top + 8); delTri.closeSubpath();
-            painter.fillPath(delTri, QColor("#f7768e"));
+            painter.fillPath(delTri, QColor(gutterThemePal.errorHex));
         }
     }
 }

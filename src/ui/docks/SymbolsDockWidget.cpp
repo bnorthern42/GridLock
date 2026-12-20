@@ -259,7 +259,6 @@ void SymbolsDockWidget::populateSymbolsTable(const QString& filterText) {
   if (!m_symbolsTable) return;
   auto& tm = gridlock::core::managers::ThemeManager::instance();
   const auto pal = tm.paletteForTheme(tm.activeThemeId());
-  const bool isDark = pal.isDark;
   QPalette symPal = m_symbolsTable->palette();
   symPal.setColor(QPalette::Base, QColor(pal.canvasHex));
   symPal.setColor(QPalette::Text, QColor(pal.textHex));
@@ -277,19 +276,29 @@ void SymbolsDockWidget::populateSymbolsTable(const QString& filterText) {
       continue;
     }
 
+    const QColor canvasBg(pal.canvasHex);
+    auto legible = [&](const QString& hex) -> QColor {
+      const QColor c(hex);
+      if (c.isValid() &&
+          gridlock::core::managers::ThemeManager::ThemePalette::wcagContrastRatio(c, canvasBg) >= 4.5) {
+        return c;
+      }
+      return QColor(pal.contrastTextFor(pal.canvasHex));
+    };
+
     const int row = m_symbolsTable->rowCount();
     m_symbolsTable->insertRow(row);
 
     auto* nameItem = new QTableWidgetItem(entry.name);
-    nameItem->setForeground(isDark ? QColor("#dcdcaa") : QColor("#953800"));
+    nameItem->setForeground(legible(pal.warningHex));
     nameItem->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(entry.address));
 
     auto* addrItem = new NumericSortTableItem(addrStr);
-    addrItem->setForeground(isDark ? QColor("#4ec9b0") : QColor("#0550ae"));
+    addrItem->setForeground(legible(pal.infoHex));
     addrItem->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(entry.address));
 
     auto* sizeItem = new NumericSortTableItem(QString::number(entry.size));
-    sizeItem->setForeground(isDark ? QColor("#b5cea8") : QColor("#116329"));
+    sizeItem->setForeground(legible(pal.successHex));
     sizeItem->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
     sizeItem->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(entry.size));
 
@@ -308,7 +317,6 @@ void SymbolsDockWidget::populateStringsTable(const QString& filterText) {
   if (!m_stringsTable) return;
   auto& tm = gridlock::core::managers::ThemeManager::instance();
   const auto pal = tm.paletteForTheme(tm.activeThemeId());
-  const bool isDark = pal.isDark;
   QPalette strPal = m_stringsTable->palette();
   strPal.setColor(QPalette::Base, QColor(pal.canvasHex));
   strPal.setColor(QPalette::Text, QColor(pal.textHex));
@@ -318,6 +326,19 @@ void SymbolsDockWidget::populateStringsTable(const QString& filterText) {
   m_stringsTable->setSortingEnabled(false);
   const QString query = filterText.trimmed();
   m_stringsTable->setRowCount(0);
+
+  const QColor canvasBg(pal.canvasHex);
+  auto legible = [&](const QString& hex) -> QColor {
+    const QColor c(hex);
+    if (c.isValid() &&
+        gridlock::core::managers::ThemeManager::ThemePalette::wcagContrastRatio(c, canvasBg) >= 4.5) {
+      return c;
+    }
+    return QColor(pal.contrastTextFor(pal.canvasHex));
+  };
+  const QColor addrFg = legible(pal.infoHex);
+  const QColor secFg = legible(pal.accentHex);
+  const QColor valFg = legible(pal.warningHex);
 
   for (const auto& entry : m_strings) {
     const QString addrStr = QStringLiteral("0x%1").arg(entry.address, 8, 16, QChar('0'));
@@ -331,15 +352,15 @@ void SymbolsDockWidget::populateStringsTable(const QString& filterText) {
     m_stringsTable->insertRow(row);
 
     auto* addrItem = new NumericSortTableItem(addrStr);
-    addrItem->setForeground(isDark ? QColor("#4ec9b0") : QColor("#0550ae"));
+    addrItem->setForeground(addrFg);
     addrItem->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(entry.address));
 
     auto* secItem = new QTableWidgetItem(entry.section);
-    secItem->setForeground(isDark ? QColor("#569cd6") : QColor("#0969da"));
+    secItem->setForeground(secFg);
     secItem->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(entry.address));
 
     auto* valItem = new QTableWidgetItem(entry.value);
-    valItem->setForeground(isDark ? QColor("#ce9178") : QColor("#953800"));
+    valItem->setForeground(valFg);
     valItem->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(entry.address));
 
     m_stringsTable->setItem(row, 0, addrItem);

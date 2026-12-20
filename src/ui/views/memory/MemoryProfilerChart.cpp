@@ -191,8 +191,13 @@ void MemoryTreemapCanvas::paintEvent(QPaintEvent* /*event*/) {
     p.setPen(QPen(QColor(pal.canvasHex), 1.0)); p.drawRect(tile.rect);
   }
 
-  QFont titleFont = font(); titleFont.setPixelSize(11); titleFont.setBold(true);
-  QFont subFont = font(); subFont.setPixelSize(10);
+  const QFont baseUiFont = gridlock::core::ThemeManager::uiFont();
+  const double baseUiPt = baseUiFont.pointSizeF() > 0.0 ? baseUiFont.pointSizeF() : 9.0;
+  QFont titleFont = baseUiFont;
+  titleFont.setPointSizeF((std::max)(8.0, baseUiPt - 0.5));
+  titleFont.setBold(true);
+  QFont subFont = baseUiFont;
+  subFont.setPointSizeF((std::max)(7.5, baseUiPt - 1.5));
   const QFontMetrics fmTitle(titleFont), fmSub(subFont);
 
   for (const auto& tile : std::as_const(m_treemapTiles)) {
@@ -205,17 +210,17 @@ void MemoryTreemapCanvas::paintEvent(QPaintEvent* /*event*/) {
     p.drawRoundedRect(tile.rect, 3.0, 3.0);
     if (selected) {
       p.setBrush(Qt::NoBrush);
-      p.setPen(QPen(QColor(QStringLiteral("#0f172a")), 2.6));
+      p.setPen(QPen(QColor(pal.contrastDarkTextHex), 2.6));
       p.drawRoundedRect(tile.rect.adjusted(0.5, 0.5, -0.5, -0.5), 3.0, 3.0);
-      p.setPen(QPen(QColor(QStringLiteral("#ffffff")), 1.4));
+      p.setPen(QPen(QColor(pal.contrastLightTextHex), 1.4));
       p.drawRoundedRect(tile.rect.adjusted(1.5, 1.5, -1.5, -1.5), 2.5, 2.5);
     }
 
     if (tile.rect.width() >= 48.0 && tile.rect.height() >= 22.0) {
       const QRectF textBox = tile.rect.adjusted(5.0, 3.0, -5.0, -3.0);
-      const double lum = 0.2126 * e.color.redF() + 0.7152 * e.color.greenF() + 0.0722 * e.color.blueF();
-      const QColor fg = (lum > 0.56) ? QColor("#111827") : QColor("#ffffff");
-      const QColor subFg = (lum > 0.56) ? QColor(17, 24, 39, 220) : QColor(255, 255, 255, 225);
+      const QColor fg(pal.contrastTextFor(e.color.name()));
+      QColor subFg = fg;
+      subFg.setAlpha(220);
       p.setPen(fg); p.setFont(titleFont);
       p.drawText(QRectF(textBox.left(), textBox.top(), textBox.width(), fmTitle.height() + 2),
                  Qt::AlignLeft | Qt::AlignVCenter, fmTitle.elidedText(e.name, Qt::ElideMiddle, static_cast<int>(textBox.width())));

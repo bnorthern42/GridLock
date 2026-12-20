@@ -100,10 +100,10 @@ void DisassemblyTextEdit::paintGutter(QPaintEvent* event) {
     QPainter painter(m_gutter);
     painter.setRenderHint(QPainter::Antialiasing, true);
     const QRect area = event->rect();
-    const QColor gutterBg = m_owner ? m_owner->activeCanvasBackgroundColor() : QColor(0x16, 0x19, 0x1d);
+    const auto pal = gridlock::core::ThemeManager::activePalette();
+    const QColor gutterBg = m_owner ? m_owner->activeCanvasBackgroundColor() : QColor(pal.canvasHex);
     painter.setPen(Qt::NoPen); painter.setBrush(gutterBg); painter.drawRect(area);
-    const bool isDark = gridlock::core::ThemeManager::instance().isDarkMode();
-    painter.setPen(QPen(isDark ? QColor(0x2b, 0x2b, 0x2b) : gutterBg.darker(115), 1));
+    painter.setPen(QPen(QColor(pal.borderHex), 1));
     painter.drawLine(m_gutter->width() - 1, area.top(), m_gutter->width() - 1, area.bottom());
     if (!m_owner) return;
 
@@ -138,8 +138,8 @@ void DisassemblyTextEdit::paintGutter(QPaintEvent* event) {
         const int xRight = m_gutter->width() - 12;
         const int xLane = (std::max)(14, xRight - (6 + (idx % (std::min)(3, laneCount)) * 6));
         const bool isBackward = (yTo < yFrom);
-        const QColor arcColor = !arc.isConditional ? QColor(0x56, 0x9c, 0xd6)
-                              : (isBackward ? QColor(0xf4, 0x47, 0x47) : QColor(0x4e, 0xc9, 0xb0));
+        const QColor arcColor = !arc.isConditional ? QColor(pal.infoHex)
+                              : (isBackward ? QColor(pal.errorHex) : QColor(pal.successHex));
         painter.setPen(QPen(arcColor, 1.4, Qt::SolidLine)); painter.setBrush(Qt::NoBrush);
         painter.drawLine(xRight, yFrom, xLane, yFrom);
         painter.drawLine(xLane, yFrom, xLane, yTo);
@@ -153,8 +153,9 @@ void DisassemblyTextEdit::paintGutter(QPaintEvent* event) {
         if (bmLine >= 0 && lineCenterY.contains(bmLine)) {
             const int cy = lineCenterY.value(bmLine);
             const QPolygon diamond({QPoint(7, cy - 5), QPoint(12, cy), QPoint(7, cy + 5), QPoint(2, cy)});
-            painter.setPen(QPen(QColor("#f0d090"), 0.9)); painter.setBrush(QColor("#e5c07b")); painter.drawPolygon(diamond);
-            painter.setPen(Qt::NoPen); painter.setBrush(QColor("#16181d")); painter.drawEllipse(QPoint(7, cy), 1, 1);
+            const QColor bmCol(pal.warningHex);
+            painter.setPen(QPen(bmCol.lighter(115), 0.9)); painter.setBrush(bmCol); painter.drawPolygon(diamond);
+            painter.setPen(Qt::NoPen); painter.setBrush(gutterBg); painter.drawEllipse(QPoint(7, cy), 1, 1);
         }
     }
     // Paint exact instruction-address breakpoint markers aligned to the block's pixel center.
@@ -162,8 +163,9 @@ void DisassemblyTextEdit::paintGutter(QPaintEvent* event) {
         const int bpLine = m_owner->lineForAddress(bpAddr);
         if (bpLine >= 0 && lineCenterY.contains(bpLine)) {
             const int cy = lineCenterY.value(bpLine);
-            painter.setPen(QPen(isDark ? QColor("#ff9aa2") : QColor("#991b1b"), 1.0));
-            painter.setBrush(isDark ? QColor("#e06c75") : QColor("#dc2626"));
+            const QColor bpCol(pal.errorHex);
+            painter.setPen(QPen(pal.isDark ? bpCol.lighter(125) : bpCol.darker(125), 1.0));
+            painter.setBrush(bpCol);
             painter.drawEllipse(QPointF(8.0, static_cast<qreal>(cy)), 4.5, 4.5);
         }
     }
@@ -172,7 +174,8 @@ void DisassemblyTextEdit::paintGutter(QPaintEvent* event) {
         const int cy = lineCenterY.value(activeLine);
         const QPolygon arrow({QPoint(m_gutter->width() - 10, cy - 4), QPoint(m_gutter->width() - 3, cy),
                               QPoint(m_gutter->width() - 10, cy + 4), QPoint(m_gutter->width() - 8, cy)});
-        painter.setPen(QPen(QColor("#98c379"), 0.9)); painter.setBrush(QColor("#4ec9b0")); painter.drawPolygon(arrow);
+        const QColor pcCol(pal.successHex);
+        painter.setPen(QPen(pcCol.lighter(115), 0.9)); painter.setBrush(pcCol); painter.drawPolygon(arrow);
     }
 }
 
