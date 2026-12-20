@@ -1229,6 +1229,22 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   gridlock_register_offscreen_test(automation_harness_tests gridlock_automation_harness_tests)
   set_tests_properties(automation_harness_tests PROPERTIES RUN_SERIAL TRUE)
 
+  add_executable(gridlock_pointer_graph_and_decompiler_tests
+    tests/ui/test_pointer_graph_and_decompiler.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(gridlock_pointer_graph_and_decompiler_tests PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(pointer_graph_and_decompiler_tests gridlock_pointer_graph_and_decompiler_tests)
+  set_tests_properties(pointer_graph_and_decompiler_tests PROPERTIES RUN_SERIAL TRUE)
+
+  add_executable(gridlock_mem_reg_watch_hardening_tests
+    tests/ui/test_mem_reg_watch_hardening.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(gridlock_mem_reg_watch_hardening_tests PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(mem_reg_watch_hardening_tests gridlock_mem_reg_watch_hardening_tests)
+  set_tests_properties(mem_reg_watch_hardening_tests PROPERTIES RUN_SERIAL TRUE)
+
   add_executable(gridlock_batch_mode_tests tests/core/test_batch_mode.cpp)
   target_compile_definitions(gridlock_batch_mode_tests PRIVATE
     GRIDLOCK_BIN_PATH="$<TARGET_FILE:gridlock>"

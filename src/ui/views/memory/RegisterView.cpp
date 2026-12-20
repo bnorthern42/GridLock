@@ -218,13 +218,17 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
         }
     });
 
-    // Commit inline cell edits on column 1 and emit registerEditRequested.
+    // Commit inline cell edits on column 1 and emit registerEditRequested (reverting invalid values).
     connect(m_table, &QTableWidget::cellChanged, this, [this](int row, int col) {
         if (m_updatingTable || col != 1) return;
         const QString regName = m_table->item(row, 0) ? m_table->item(row, 0)->text().trimmed().toLower() : QString();
         const QString rawVal = m_table->item(row, 1) ? m_table->item(row, 1)->text().trimmed() : QString();
         if (regName.isEmpty() || rawVal.isEmpty()) return;
-        setRegisterValue(regName, rawVal);
+        if (!setRegisterValue(regName, rawVal) && m_table->item(row, 1)) {
+            m_updatingTable = true;
+            m_table->item(row, 1)->setText(m_currentRegisters.value(regName));
+            m_updatingTable = false;
+        }
     });
 
     m_table->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -325,9 +329,17 @@ bool RegisterView::setRegisterValue(const QString& regName, const QString& newVa
     if (newValue.trimmed().startsWith(QLatin1Char('{'))) return false;
     const QString cleanVal = newValue.trimmed().section(QLatin1Char(' '), 0, 0).trimmed();
     if (key.isEmpty() || cleanVal.isEmpty()) return false;
+    static const QRegularExpression kValidRegLiteralRe(
+        QStringLiteral("^(?:0[xX][0-9a-fA-F]+|-?[0-9]+(?:\\.[0-9]+(?:[eE][+-]?[0-9]+)?)?)$"));
+    if (!kValidRegLiteralRe.match(cleanVal).hasMatch()) return false;
     m_previousRegisters.insert(key, normalizeRegValue(m_currentRegisters.value(key)));
     m_currentRegisters.insert(key, cleanVal);
     m_modifiedRegisters.insert(key);
+    for (auto& pair : m_lastOrderedRegs) {
+        if (pair.first.trimmed().compare(key, Qt::CaseInsensitive) == 0) {
+            pair.second = cleanVal;
+        }
+    }
     if (m_table && !m_updatingTable) {
         m_updatingTable = true;
         for (int r = 0; r < m_table->rowCount(); ++r) {
@@ -338,6 +350,7 @@ bool RegisterView::setRegisterValue(const QString& regName, const QString& newVa
         }
         m_updatingTable = false;
     }
+    if (!m_lastOrderedRegs.isEmpty()) rebuildRegisterTree(m_lastOrderedRegs);
     emit registerEditRequested(m_focusedRank, key, cleanVal);
     return true;
 }

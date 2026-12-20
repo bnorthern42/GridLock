@@ -32,6 +32,7 @@
 #include <QtConcurrent/QtConcurrent>
 
 #include <algorithm>
+#include <limits>
 #include <utility>
 #include <vector>
 #include "../../../core/managers/ConfigManager.hpp"
@@ -515,9 +516,11 @@ void MemView::onReadClicked() {
 
 bool MemView::patchBytes(uint64_t address, const QByteArray& newBytes) {
     if (newBytes.isEmpty()) return false;
+    const uint64_t spanMinusOne = static_cast<uint64_t>(newBytes.size() - 1);
+    if (spanMinusOne > (std::numeric_limits<uint64_t>::max)() - address) return false;
     for (int i = 0; i < newBytes.size(); ++i) m_patchedBytes.insert(address + static_cast<uint64_t>(i), newBytes.at(i));
     if (!m_lastRawData.isEmpty() && address >= m_currentBaseAddress &&
-        address < m_currentBaseAddress + static_cast<uint64_t>(m_lastRawData.size())) {
+        (address - m_currentBaseAddress) < static_cast<uint64_t>(m_lastRawData.size())) {
         const qsizetype baseOffset = static_cast<qsizetype>(address - m_currentBaseAddress);
         const qsizetype copyLen = (std::min)(newBytes.size(), m_lastRawData.size() - baseOffset);
         for (qsizetype i = 0; i < copyLen; ++i) m_lastRawData[baseOffset + i] = newBytes.at(i);

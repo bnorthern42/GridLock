@@ -1117,6 +1117,28 @@ gridlock_automation_harness_tests = executable('gridlock_automation_harness_test
 test('automation_harness_tests', gridlock_automation_harness_tests,
   env: ['QT_QPA_PLATFORM=offscreen'], is_parallel: false)
 
+gridlock_pointer_graph_and_decompiler_tests = executable('gridlock_pointer_graph_and_decompiler_tests',
+  ['tests/ui/test_pointer_graph_and_decompiler.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_pointer_graph_and_decompiler.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false)
+test('pointer_graph_and_decompiler_tests', gridlock_pointer_graph_and_decompiler_tests,
+  env: ['QT_QPA_PLATFORM=offscreen'], is_parallel: false)
+
+gridlock_mem_reg_watch_hardening_tests = executable('gridlock_mem_reg_watch_hardening_tests',
+  ['tests/ui/test_mem_reg_watch_hardening.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_mem_reg_watch_hardening.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false)
+test('mem_reg_watch_hardening_tests', gridlock_mem_reg_watch_hardening_tests,
+  env: ['QT_QPA_PLATFORM=offscreen'], is_parallel: false)
+
 gridlock_batch_mode_tests = executable('gridlock_batch_mode_tests',
   ['tests/core/test_batch_mode.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_batch_mode.cpp', dependencies : qt6_dep),

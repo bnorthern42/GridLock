@@ -212,6 +212,9 @@ bool RegisterCatalog::isVectorRegister(const QString& regName, CpuArch arch) {
       matchesPrefixDigits(r, QStringLiteral("q"), 31)) {
     return arch != CpuArch::X86_64 && arch != CpuArch::X86_32;
   }
+  if (arch == CpuArch::AArch64 && matchesPrefixDigits(r, QStringLiteral("z"), 31)) {
+    return true;
+  }
   if (arch == CpuArch::Arm32 &&
       (matchesPrefixDigits(r, QStringLiteral("d"), 31) ||
        matchesPrefixDigits(r, QStringLiteral("s"), 31))) {
@@ -283,7 +286,7 @@ int RegisterCatalog::expectedVectorByteWidth(const QString& regName) {
   if (r.startsWith(QLatin1String("zmm"))) return 64;
   if (r.startsWith(QLatin1String("ymm"))) return 32;
   if (r.startsWith(QLatin1String("xmm")) || r.startsWith(QLatin1String("q")) ||
-      r.startsWith(QLatin1String("v"))) {
+      r.startsWith(QLatin1String("v")) || matchesPrefixDigits(r, QStringLiteral("z"), 31)) {
     return 16;
   }
   return 8;

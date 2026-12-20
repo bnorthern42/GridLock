@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <limits>
 
 #include <QLabel>
 #include <QLineEdit>
@@ -158,16 +159,19 @@ QString MemView::formatHexDumpHtml(uint64_t startAddress, const QByteArray& curr
         .arg(headerColor, codeStack, codePtStr);
 
     const int byteCount = currentData.size();
+    const uint64_t maxOffsetFromStart = (std::numeric_limits<uint64_t>::max)() - startAddress;
     for (int i = 0; i < byteCount; i += 16) {
+        if (static_cast<uint64_t>(i) > maxOffsetFromStart) break;
+        const uint64_t rowStart = startAddress + static_cast<uint64_t>(i);
         html += QStringLiteral("<span style=\"color: %1;\">0x%2</span> ")
                     .arg(offsetColor)
-                    .arg(startAddress + static_cast<uint64_t>(i), 16, 16, QChar('0'));
+                    .arg(rowStart, 16, 16, QChar('0'));
 
         QString asciiPart = QStringLiteral("|");
         for (int j = 0; j < 16; ++j) {
             if (j == 8) html += QStringLiteral(" ");
             const int idx = i + j;
-            if (idx < byteCount) {
+            if (idx < byteCount && static_cast<uint64_t>(idx) <= maxOffsetFromStart) {
                 const uint64_t byteAddr = startAddress + static_cast<uint64_t>(idx);
                 const bool isPatched = m_patchedBytes.contains(byteAddr);
                 const uint8_t b = static_cast<uint8_t>(currentData[idx]);
@@ -196,8 +200,9 @@ QString MemView::formatHexDumpHtml(uint64_t startAddress, const QByteArray& curr
         asciiPart += QStringLiteral("|");
         QString overlaySuffix;
         if (m_hasTypedOverlay && m_typedOverlay.isValid()) {
-            const uint64_t rowStart = startAddress + static_cast<uint64_t>(i);
-            const uint64_t rowEnd = rowStart + 16ULL;
+            const uint64_t rowEnd = (rowStart > (std::numeric_limits<uint64_t>::max)() - 16ULL)
+                                        ? (std::numeric_limits<uint64_t>::max)()
+                                        : (rowStart + 16ULL);
             QStringList rowTags;
             for (const auto& entry : m_typedOverlay.entries) {
                 const uint64_t fStart = m_typedOverlayBaseAddress + entry.byteOffset;
