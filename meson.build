@@ -556,6 +556,7 @@ gridlock_editor_ui_lib = static_library('gridlock_editor_ui',
   [
     'src/ui/editor/TextLayoutCache.cpp',
     'src/ui/editor/EditorViewport.cpp',
+    'src/ui/editor/EditorViewportSync.cpp',
     'src/ui/editor/EditorViewportInlayHints.cpp',
     'src/ui/editor/EditorViewportSemanticTokens.cpp',
     'src/ui/editor/EditorController.cpp',
@@ -598,7 +599,7 @@ gridlock_editor_services_dep = declare_dependency(
 
 # 4. UI library: MainWindow shell, views, docks, dialogs, widgets, Spack console widget
 ui_src_files = [
-  'src/ui/mainwindow/MainWindow.cpp', 'src/ui/mainwindow/MainWindowActions.cpp', 'src/ui/mainwindow/MainWindowLifecycle.cpp', 'src/ui/mainwindow/MainWindowSessionRestore.cpp', 'src/ui/mainwindow/MainWindowWorkspace.cpp',
+  'src/ui/mainwindow/MainWindow.cpp', 'src/ui/mainwindow/MainWindowActions.cpp', 'src/ui/mainwindow/MainWindowLifecycle.cpp', 'src/ui/mainwindow/MainWindowSessionRestore.cpp', 'src/ui/mainwindow/MainWindowWorkspace.cpp', 'src/ui/mainwindow/MainWindowBottomTabs.cpp',
   'src/ui/mainwindow/MainWindowLazyViews.cpp',
   'src/ui/mainwindow/MainWindowToolbar.cpp', 'src/ui/mainwindow/MainWindowToolbarLayout.cpp',
   'src/ui/mainwindow/MainWindowNavigation.cpp', 'src/ui/mainwindow/MainWindowBinaryNav.cpp',
@@ -610,7 +611,7 @@ ui_src_files = [
   'src/ui/mainwindow/MainWindowExecution.cpp', 'src/ui/mainwindow/MainWindowLaunch.cpp', 'src/ui/mainwindow/MainWindowInspection.cpp',
   'src/ui/mainwindow/MainWindowBuild.cpp', 'src/ui/mainwindow/MainWindowPlugins.cpp', 'src/ui/mainwindow/MainWindowPluginSurfaces.cpp',
   'src/ui/views/mpi/ServerRackView.cpp',
-  'src/ui/views/mpi/MpiCartesianGridWidget.cpp', 'src/ui/views/editor/SourceCodeView.cpp', 'src/ui/views/editor/SourceCodeViewCodeActions.cpp', 'src/ui/views/editor/LspCodeActionPopup.cpp', 'src/ui/views/editor/LspDiagnosticHoverCard.cpp', 'src/ui/views/editor/LspSignaturePopup.cpp', 'src/ui/views/editor/GitGutterPopovers.cpp', 'src/ui/views/editor/SourceCodeViewGitMenu.cpp', 'src/ui/views/editor/SnippetHoverCard.cpp', 'src/ui/views/editor/SnippetSyntaxHighlighter.cpp', 'src/ui/widgets/WhatKeyPopup.cpp', 'src/ui/widgets/PerfHudOverlay.cpp', 'src/ui/input/KeyChordDispatcher.cpp', 'src/ui/views/editor/EventPointVisuals.cpp', 'src/ui/views/editor/SourceCodeViewGutter.cpp', 'src/ui/views/editor/SourceCodeViewGutterPaint.cpp', 'src/ui/views/editor/SourceCodeViewOverlays.cpp', 'src/ui/views/editor/SourceCodeViewInteraction.cpp', 'src/ui/views/editor/SourceCodeViewHover.cpp', 'src/ui/views/editor/SourceCodeEditingHelpers.cpp', 'src/ui/views/editor/EditorBreadcrumbBar.cpp',
+  'src/ui/views/mpi/MpiCartesianGridWidget.cpp', 'src/ui/views/editor/SourceCodeView.cpp', 'src/ui/views/editor/SourceCodeViewTheme.cpp', 'src/ui/views/editor/SourceCodeViewCodeActions.cpp', 'src/ui/views/editor/LspCodeActionPopup.cpp', 'src/ui/views/editor/LspDiagnosticHoverCard.cpp', 'src/ui/views/editor/LspSignaturePopup.cpp', 'src/ui/views/editor/GitGutterPopovers.cpp', 'src/ui/views/editor/SourceCodeViewGitMenu.cpp', 'src/ui/views/editor/SnippetHoverCard.cpp', 'src/ui/views/editor/SnippetSyntaxHighlighter.cpp', 'src/ui/widgets/WhatKeyPopup.cpp', 'src/ui/widgets/PerfHudOverlay.cpp', 'src/ui/input/KeyChordDispatcher.cpp', 'src/ui/views/editor/EventPointVisuals.cpp', 'src/ui/views/editor/SourceCodeViewGutter.cpp', 'src/ui/views/editor/SourceCodeViewGutterPaint.cpp', 'src/ui/views/editor/SourceCodeViewOverlays.cpp', 'src/ui/views/editor/SourceCodeViewInteraction.cpp', 'src/ui/views/editor/SourceCodeViewInputEvents.cpp', 'src/ui/views/editor/SourceCodeViewHover.cpp', 'src/ui/views/editor/SourceCodeEditingHelpers.cpp', 'src/ui/views/editor/EditorBreadcrumbBar.cpp',
   'src/ui/views/editor/CsvTablePreviewWidget.cpp',
   'src/ui/dialogs/plotter/ArrayPlotCanvas.cpp', 'src/ui/dialogs/plotter/ArrayPlotCanvasInput.cpp', 'src/ui/dialogs/plotter/ArrayPlotDialog.cpp',
   'src/ui/dialogs/plotter/ArrayPlotExport.cpp', 'src/ui/dialogs/plotter/TensorSliceTableModel.cpp',

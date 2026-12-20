@@ -625,6 +625,7 @@ target_link_libraries(gridlock_plugins PUBLIC gridlock_hpc)
 add_library(gridlock_editor_ui STATIC
   src/ui/editor/TextLayoutCache.cpp
   src/ui/editor/EditorViewport.cpp
+  src/ui/editor/EditorViewportSync.cpp
   src/ui/editor/EditorViewportInlayHints.cpp
   src/ui/editor/EditorViewportSemanticTokens.cpp
   src/ui/editor/EditorController.cpp
@@ -667,6 +668,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/mainwindow/MainWindowLifecycle.cpp
   src/ui/mainwindow/MainWindowSessionRestore.cpp
   src/ui/mainwindow/MainWindowWorkspace.cpp
+  src/ui/mainwindow/MainWindowBottomTabs.cpp
   src/ui/mainwindow/MainWindowLazyViews.cpp
   src/ui/mainwindow/MainWindowToolbar.cpp
   src/ui/mainwindow/MainWindowToolbarLayout.cpp
@@ -691,6 +693,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/views/mpi/ServerRackView.cpp
   src/ui/views/mpi/MpiCartesianGridWidget.cpp
   src/ui/views/editor/SourceCodeView.cpp
+  src/ui/views/editor/SourceCodeViewTheme.cpp
   src/ui/views/editor/SourceCodeViewCodeActions.cpp
   src/ui/views/editor/LspCodeActionPopup.cpp
   src/ui/views/editor/LspDiagnosticHoverCard.cpp
@@ -707,6 +710,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/views/editor/SourceCodeViewGutterPaint.cpp
   src/ui/views/editor/SourceCodeViewOverlays.cpp
   src/ui/views/editor/SourceCodeViewInteraction.cpp
+  src/ui/views/editor/SourceCodeViewInputEvents.cpp
   src/ui/views/editor/SourceCodeViewHover.cpp
   src/ui/views/editor/SourceCodeEditingHelpers.cpp
   src/ui/views/editor/EditorBreadcrumbBar.cpp
