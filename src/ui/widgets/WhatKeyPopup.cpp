@@ -177,6 +177,16 @@ void WhatKeyPopup::paintEvent(QPaintEvent*) {
   QFont keyFont = font();
   keyFont.setBold(true);
 
+  const uint64_t themeGen = core::managers::ThemeManager::instance().themeGeneration();
+  if (m_iconCache.generation != themeGen) {
+    const QColor accentCol(pal.accentHex);
+    const QColor mutedCol(pal.mutedTextHex);
+    m_iconCache.groupIcon = core::managers::ThemeManager::faIcon(fa::fa_folder_open, accentCol);
+    m_iconCache.snippetIcon = core::managers::ThemeManager::faIcon(fa::fa_puzzle_piece, mutedCol);
+    m_iconCache.actionIcon = core::managers::ThemeManager::faIcon(fa::fa_bolt, mutedCol);
+    m_iconCache.generation = themeGen;
+  }
+
   for (const auto& cell : m_cells) {
     const auto& entry = m_entries[cell.entryIndex];
     if (cell.entryIndex == m_hoveredIndex) {
@@ -198,11 +208,9 @@ void WhatKeyPopup::paintEvent(QPaintEvent*) {
     p.drawText(keyRect, Qt::AlignCenter, entry.keycap);
 
     int textLeft = static_cast<int>(keyRect.right()) + 8;
-    const QColor iconCol(entry.isGroup ? pal.accentHex : pal.mutedTextHex);
-    const int iconCode = entry.isGroup ? fa::fa_folder_open
-                       : entry.isSnippet ? fa::fa_puzzle_piece
-                                         : fa::fa_bolt;
-    const QIcon ic = core::managers::ThemeManager::faIcon(iconCode, iconCol);
+    const QIcon& ic = entry.isGroup   ? m_iconCache.groupIcon
+                    : entry.isSnippet ? m_iconCache.snippetIcon
+                                      : m_iconCache.actionIcon;
     ic.paint(&p, QRect(textLeft, cell.rect.top() + (cell.rect.height() - 13) / 2, 13, 13));
     textLeft += 18;
 

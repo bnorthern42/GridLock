@@ -388,6 +388,7 @@ class ExecutionControlDock : public QDockWidget {
   QPushButton* m_caliperFooterBadge = nullptr;
   QLabel* m_summaryStatsLabel = nullptr;
   QSizeGrip* m_sizeGrip = nullptr;
+  uint64_t m_caliperPlotGeneration = 0;
   /// @}
 };
 

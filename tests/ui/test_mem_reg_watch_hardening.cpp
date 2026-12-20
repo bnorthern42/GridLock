@@ -448,6 +448,28 @@ class TestMemRegWatchHardening : public QObject {
     QVERIFY(history->toPlainText().isEmpty());
   }
 
+  void testMemViewThemeChangeRefreshesWithoutPaintPass() {
+    auto& tm = gridlock::core::ThemeManager::instance();
+    const QString origTheme = tm.activeThemeId();
+    auto restoreTheme = qScopeGuard([&tm, origTheme]() {
+      tm.applyTheme(origTheme.isEmpty() ? QStringLiteral("gridlock_slate") : origTheme, false);
+    });
+
+    tm.applyTheme(QStringLiteral("gridlock_slate"), false);
+    gridlock::ui::MemView mem;
+    // Keep mem hidden so no paintEvent runs; theme switches must still sync immediately.
+    QCOMPARE(mem.activeCanvasBackgroundColor(),
+             QColor(tm.paletteForTheme(QStringLiteral("gridlock_slate")).canvasHex));
+
+    tm.applyTheme(QStringLiteral("nord_dark"), false);
+    QCOMPARE(mem.activeCanvasBackgroundColor(),
+             QColor(tm.paletteForTheme(QStringLiteral("nord_dark")).canvasHex));
+
+    tm.applyTheme(QStringLiteral("github_light"), false);
+    QCOMPARE(mem.activeCanvasBackgroundColor(),
+             QColor(tm.paletteForTheme(QStringLiteral("github_light")).canvasHex));
+  }
+
  private:
   QTemporaryDir m_cfgDir;
 };

@@ -268,7 +268,11 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
     });
 
     clear(); reloadStyle();
-    connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeModeChanged, this, [this](bool) { reloadStyle(); });
+    auto& tm = gridlock::core::ThemeManager::instance();
+    connect(&tm, &gridlock::core::ThemeManager::themeChanged, this, [this](const QString&) { reloadStyle(); });
+    connect(&tm, &gridlock::core::ThemeManager::themeModeChanged, this, [this](bool) {
+        if (m_lastStyledThemeId != gridlock::core::ThemeManager::instance().activeThemeId()) reloadStyle();
+    });
 }
 
 MemView::~MemView() {

@@ -82,6 +82,7 @@ class CaliperProfilerView : public QWidget {
   void exportCurrentCsv();
 
   ActiveMode m_activeMode = ActiveMode::Flamegraph;
+  uint64_t m_primaryQueryGeneration = 0;
   QVector<CaliperRun> m_runs;
 
   QPushButton* m_openBtn = nullptr;

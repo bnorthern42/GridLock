@@ -245,13 +245,25 @@ void SourceCodeView::lineNumberAreaPaintEvent(QPaintEvent* event) {
                          formatGutterLineNumber(lineOneBased, cursorLineOne, useRelativeNums));
 
         if (isFoldableLine(lineOneBased)) {
+            const uint64_t themeGen = core::ThemeManager::instance().themeGeneration();
+            if (m_foldChevronCache.generation != themeGen) {
+                const QColor accentCol(gutterThemePal.accentHex);
+                const QColor mutedCol(gutterThemePal.mutedTextHex);
+                m_foldChevronCache.rightAccent =
+                    core::ThemeManager::faIcon(fa::fa_solid, fa::fa_chevron_right, accentCol);
+                m_foldChevronCache.downAccent =
+                    core::ThemeManager::faIcon(fa::fa_solid, fa::fa_chevron_down, accentCol);
+                m_foldChevronCache.downMuted =
+                    core::ThemeManager::faIcon(fa::fa_solid, fa::fa_chevron_down, mutedCol);
+                m_foldChevronCache.generation = themeGen;
+            }
             const bool folded = isLineFolded(lineOneBased);
             const int iconSide = std::clamp(rowH - 6, 10, 12);
             const int fLeft = lanes.foldLeft + (lanes.foldWidth - iconSide) / 2;
             const int fTop = top + (rowH - iconSide) / 2;
-            const QColor chevColor((folded || isHovered) ? gutterThemePal.accentHex : gutterThemePal.mutedTextHex);
-            const QIcon chevIcon = core::ThemeManager::faIcon(
-                fa::fa_solid, folded ? fa::fa_chevron_right : fa::fa_chevron_down, chevColor);
+            const QIcon& chevIcon = folded ? m_foldChevronCache.rightAccent
+                                           : (isHovered ? m_foldChevronCache.downAccent
+                                                        : m_foldChevronCache.downMuted);
             chevIcon.paint(&painter, QRect(fLeft, fTop, iconSide, iconSide));
         }
 

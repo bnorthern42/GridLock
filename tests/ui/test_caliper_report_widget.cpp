@@ -3,11 +3,13 @@
 
 #include <QAction>
 #include <QFile>
+#include <QFileDevice>
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTabWidget>
 #include <QTableWidget>
@@ -421,6 +423,69 @@ class TestCaliperReportWidget : public QObject {
     QCOMPARE(reportWidget.profilerView()->activeMode(), CaliperProfilerView::ActiveMode::Compare);
     QVERIFY(reportWidget.profilerView()->compareTable()->rowCount() >= 3);
     QVERIFY(reportWidget.profilerView()->metadataTable()->rowCount() >= 4);
+  }
+
+  void testAsyncCaliQueryFallbackAndGenerationGuard() {
+    QTemporaryDir tmpDir;
+    QVERIFY(tmpDir.isValid());
+
+    const QString shimPath = tmpDir.filePath(QStringLiteral("cali-query"));
+    QFile shimFile(shimPath);
+    QVERIFY(shimFile.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    shimFile.write(
+        "#!/bin/sh\n"
+        "if [ \"$1\" = \"-q\" ]; then\n"
+        "  exit 1\n"
+        "fi\n"
+        "if [ \"$1\" = \"-t\" ]; then\n"
+        "  case \"$2\" in\n"
+        "    *slow.cali)\n"
+        "      sleep 0.25\n"
+        "      printf 'Path  Avg time/rank  Time %%\\n'\n"
+        "      printf '----  -------------  ------\\n'\n"
+        "      printf 'slow_kernel  0.050000  100.0\\n'\n"
+        "      ;;\n"
+        "    *)\n"
+        "      printf 'Path  Avg time/rank  Time %%\\n'\n"
+        "      printf '----  -------------  ------\\n'\n"
+        "      printf 'fast_kernel  0.010000  100.0\\n'\n"
+        "      ;;\n"
+        "  esac\n"
+        "  exit 0\n"
+        "fi\n"
+        "exit 1\n");
+    shimFile.close();
+    QVERIFY(shimFile.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner |
+                                    QFileDevice::ExeOwner | QFileDevice::ReadGroup |
+                                    QFileDevice::ExeGroup | QFileDevice::ReadOther |
+                                    QFileDevice::ExeOther));
+
+    const QString slowFile = tmpDir.filePath(QStringLiteral("slow.cali"));
+    const QString fastFile = tmpDir.filePath(QStringLiteral("fast.cali"));
+    {
+      QFile f1(slowFile);
+      QVERIFY(f1.open(QIODevice::WriteOnly));
+      f1.write("dummy");
+      QFile f2(fastFile);
+      QVERIFY(f2.open(QIODevice::WriteOnly));
+      f2.write("dummy");
+    }
+
+    const QByteArray oldPath = qgetenv("PATH");
+    auto restorePath = qScopeGuard([oldPath]() { qputenv("PATH", oldPath); });
+    qputenv("PATH", tmpDir.path().toUtf8() + ":" + oldPath);
+
+    gridlock::ui::CaliperProfilerView view;
+    view.loadCaliFile(slowFile);
+    view.loadCaliFile(fastFile);
+
+    QTRY_COMPARE_WITH_TIMEOUT(view.loadedRuns().size(), 1, 3000);
+    QCOMPARE(view.loadedRuns().first().filePath, fastFile);
+
+    // Wait past slow.cali's delay to ensure the stale fallback never overwrites fast.cali.
+    QTest::qWait(400);
+    QCOMPARE(view.loadedRuns().size(), 1);
+    QCOMPARE(view.loadedRuns().first().filePath, fastFile);
   }
 };
 

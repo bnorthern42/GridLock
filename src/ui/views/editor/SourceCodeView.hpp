@@ -8,6 +8,7 @@
 
 #include <QColor>
 #include <QHash>
+#include <QIcon>
 #include <QMargins>
 #include <QPoint>
 #include <QPointF>
@@ -747,6 +748,13 @@ private:
     class SnippetHoverCard* m_snippetHoverCard = nullptr;
     QTimer* m_snippetHoverTimer = nullptr;
     bool m_pendingCtrlW = false;
+    struct FoldChevronIconCache {
+        uint64_t generation = 0;
+        QIcon rightAccent;
+        QIcon downAccent;
+        QIcon downMuted;
+    };
+    mutable FoldChevronIconCache m_foldChevronCache;
 };
 
 }  // namespace gridlock::ui

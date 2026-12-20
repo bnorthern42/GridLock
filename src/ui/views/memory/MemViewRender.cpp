@@ -17,6 +17,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPalette>
+#include <QShowEvent>
 #include <QTextCursor>
 #include <QTextEdit>
 
@@ -339,10 +340,10 @@ QColor MemView::activeHexTextColor() const {
     return gridlock::core::ThemeManager::instance().isDarkMode() ? QColor(QStringLiteral("#d4d7dc")) : QColor(QStringLiteral("#1f2328"));
 }
 
-void MemView::paintEvent(QPaintEvent* event) {
+void MemView::showEvent(QShowEvent* event) {
+    QWidget::showEvent(event);
     const QString activeTheme = gridlock::core::ThemeManager::instance().activeThemeId();
     if (m_lastStyledThemeId != activeTheme) reloadStyle();
-    QWidget::paintEvent(event);
 }
 
 /** @brief Reloads hex dump viewport and control header styles from ThemeManager. */

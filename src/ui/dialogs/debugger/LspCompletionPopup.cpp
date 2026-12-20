@@ -130,8 +130,6 @@ class LspCompletionPreviewDrawer final : public QFrame {
   }
 
   void setSnippetContent(const core::ClangdLspClient::LspCompletionItem& item) {
-    reloadChrome();
-
     QString name = item.snippetName;
     QString lang = item.snippetLanguage;
     QString ver = item.snippetVersion;
@@ -172,7 +170,6 @@ class LspCompletionPreviewDrawer final : public QFrame {
   }
 
   void setSymbolContent(const core::ClangdLspClient::LspCompletionItem& item, bool resolving) {
-    reloadChrome();
     m_titleLabel->setText(item.label);
     m_metaLabel->setText(QStringLiteral("%1  •  %2")
                              .arg(item.kindLabel.isEmpty() ? QStringLiteral("Symbol") : item.kindLabel,

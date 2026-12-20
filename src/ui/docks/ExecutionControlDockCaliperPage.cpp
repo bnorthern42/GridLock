@@ -22,6 +22,7 @@
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QVBoxLayout>
 
 namespace gridlock::ui {
@@ -481,34 +482,69 @@ void ExecutionControlDock::openCaliperFilePlotter() {
     return;
   }
 
+  const uint64_t requestGen = ++m_caliperPlotGeneration;
+  auto showPlotDialog = [this, existing, requestGen](const core::CaliperParsedReport& parsed) {
+    if (requestGen != m_caliperPlotGeneration) return;
+    const QString title = tr("Caliper Report - %1").arg(QFileInfo(existing).fileName());
+    const PlotDataset ds = PlotDataset::fromCaliperReport(parsed, title);
+    auto* dlg = new TimingPlotterDialog(window() ? window() : this);
+    dlg->setAttribute(Qt::WA_DeleteOnClose, true);
+    dlg->setDataset(ds);
+    dlg->show();
+    dlg->raise();
+    dlg->activateWindow();
+  };
+
   auto* proc = new QProcess(this);
   proc->setProcessChannelMode(QProcess::MergedChannels);
+  connect(proc, &QProcess::errorOccurred, this,
+          [proc, showPlotDialog](QProcess::ProcessError err) {
+            if (err == QProcess::FailedToStart) {
+              proc->deleteLater();
+              showPlotDialog({});
+            }
+          });
   connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
-          [this, proc, exe, existing](int exitCode, QProcess::ExitStatus exitStatus) {
-            QString output = QString::fromUtf8(proc->readAllStandardOutput());
+          [this, proc, exe, existing, requestGen, showPlotDialog](
+              int exitCode, QProcess::ExitStatus exitStatus) {
+            const QString output = QString::fromUtf8(proc->readAllStandardOutput());
             proc->deleteLater();
+            if (requestGen != m_caliperPlotGeneration) return;
+
             core::CaliperParsedReport parsed;
             if (exitStatus == QProcess::NormalExit && exitCode == 0) {
               parsed = core::CaliperQueryParser::parseTabularOutput(output);
             }
-            if (parsed.headers.isEmpty() || parsed.rows.isEmpty()) {
-              QProcess fallback;
-              fallback.setProcessChannelMode(QProcess::MergedChannels);
-              fallback.start(exe, {QStringLiteral("-t"), existing});
-              if (fallback.waitForFinished(5000)) {
-                parsed = core::CaliperQueryParser::parseTabularOutput(
-                    QString::fromUtf8(fallback.readAllStandardOutput()));
-              }
+            if (!parsed.headers.isEmpty() && !parsed.rows.isEmpty()) {
+              showPlotDialog(parsed);
+              return;
             }
-            const QString title =
-                tr("Caliper Report - %1").arg(QFileInfo(existing).fileName());
-            const PlotDataset ds = PlotDataset::fromCaliperReport(parsed, title);
-            auto* dlg = new TimingPlotterDialog(window() ? window() : this);
-            dlg->setAttribute(Qt::WA_DeleteOnClose, true);
-            dlg->setDataset(ds);
-            dlg->show();
-            dlg->raise();
-            dlg->activateWindow();
+
+            auto* fallback = new QProcess(this);
+            fallback->setProcessChannelMode(QProcess::MergedChannels);
+            auto* timeoutTimer = new QTimer(fallback);
+            timeoutTimer->setSingleShot(true);
+            timeoutTimer->setInterval(5000);
+            connect(timeoutTimer, &QTimer::timeout, fallback, [fallback]() {
+              if (fallback->state() != QProcess::NotRunning) fallback->kill();
+            });
+            connect(fallback, &QProcess::errorOccurred, this,
+                    [fallback, timeoutTimer, showPlotDialog](QProcess::ProcessError err) {
+                      if (err == QProcess::FailedToStart) {
+                        timeoutTimer->stop();
+                        fallback->deleteLater();
+                        showPlotDialog({});
+                      }
+                    });
+            connect(fallback, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
+                    [fallback, timeoutTimer, showPlotDialog](int, QProcess::ExitStatus) {
+                      timeoutTimer->stop();
+                      const QString fbOutput = QString::fromUtf8(fallback->readAllStandardOutput());
+                      fallback->deleteLater();
+                      showPlotDialog(core::CaliperQueryParser::parseTabularOutput(fbOutput));
+                    });
+            timeoutTimer->start();
+            fallback->start(exe, {QStringLiteral("-t"), existing});
           });
   proc->start(exe, {QStringLiteral("-q"), QStringLiteral("FORMAT json(object)"), existing});
 }

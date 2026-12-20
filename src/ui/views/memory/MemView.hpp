@@ -134,8 +134,8 @@ public:
     QString wordHexAtByteOffset(int byteOffset, int* outBitWidth = nullptr) const;
 
 protected:
-    /// Paints the memory inspector container and synchronizes theme-dependent hex colors.
-    void paintEvent(QPaintEvent* event) override;
+    /// Synchronizes theme styling when the view becomes visible after a theme change.
+    void showEvent(QShowEvent* event) override;
     /// Intercepts floating window close events so closing the pop-out window docks MemView back cleanly.
     bool eventFilter(QObject* watched, QEvent* event) override;
 

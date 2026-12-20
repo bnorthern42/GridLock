@@ -8,6 +8,7 @@
 #include "../../core/input/KeyChordTrie.hpp"
 
 #include <QFrame>
+#include <QIcon>
 #include <QPoint>
 #include <QRect>
 #include <QString>
@@ -67,6 +68,13 @@ class WhatKeyPopup : public QFrame {
   QTimer* m_hoverTimer = nullptr;
   QPoint m_lastHoverGlobalPos;
   SnippetHoverCard* m_snippetHoverCard = nullptr;
+  struct EntryIconCache {
+    uint64_t generation = 0;
+    QIcon groupIcon;
+    QIcon snippetIcon;
+    QIcon actionIcon;
+  };
+  mutable EntryIconCache m_iconCache;
 };
 
 }  // namespace gridlock::ui
