@@ -353,7 +353,7 @@ See [Installation and Building](docs/Installation-and-Building.md) for distro de
 
 ## Roadmap
 
-During the `0.17.x` beta cycle, development is focused on hardening stability toward `v1.0`: Slurm staging and SSH port-forwarding resilience, golden GDB/MI regression fixtures across GDB/compiler releases, and community-driven DWARF container support for Rust, Zig, and Odin. See the [Engineering Roadmap](docs/Roadmap.md) and [Stability and Dependency Audit](docs/Stability-Audit.md).
+GridLock is actively preparing **`v0.18.0`** on `master` (multi-language refactoring and code generation, unified detachable panes with Lua layout scripting, full asynchronous Git workbench and `VCS` menu, OS-thread deadlock/contention visibility, LSP completion and UI/UX polish, and Bazel primary CI with CMake first-class and Meson supported). Post-`v0.18.0` work focuses on additional language refactor providers (Rust, Zig, Odin, Python), optional runtime DOE/academic HPC tool integrations, and hardening toward `v1.0`. See the [v0.18.0 Roadmap](docs/Roadmap-v0.18.md), [v0.17 Roadmap](docs/Roadmap.md), and [Stability and Dependency Audit](docs/Stability-Audit.md).
 
 ---
 
