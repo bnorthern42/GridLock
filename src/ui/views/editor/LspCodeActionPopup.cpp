@@ -162,6 +162,10 @@ void LspCodeActionPopup::reloadStyle() {
                                .arg(accent.green())
                                .arg(accent.blue());
 
+  const QFont uiF = core::ThemeManager::uiFont();
+  const qreal baseUiPt = uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.0;
+  const QString uiPtStr = QString::number((std::max)(8.0, baseUiPt), 'f', 1);
+  const QString pillPtStr = QString::number((std::max)(8.0, baseUiPt - 0.5), 'f', 1);
   setStyleSheet(QStringLiteral(
       "#lspCodeActionPopup { background: transparent; border: none; }\n"
       "#lspCodeActionFilterBar { background: transparent; }\n"
@@ -170,18 +174,18 @@ void LspCodeActionPopup::reloadStyle() {
       "#lspCodeActionList::item:selected { background: %2; color: %1; border: 1px solid %7; }\n"
       "#lspCodeActionList::item:hover:!selected { background: %3; }\n"
       "#lspCodeActionPreview { background: transparent; color: %4; border-top: 1px solid %5; "
-      "padding: 5px 6px 2px 6px; font-size: 9pt; }\n"
+      "padding: 5px 6px 2px 6px; font-size: %8pt; }\n"
       "QToolButton#codeActionFilterAllBtn, QToolButton#codeActionFilterQuickFixBtn, "
       "QToolButton#codeActionFilterRefactorBtn {"
       "  background: %6; color: %1; border: 1px solid %5; border-radius: 5px;"
-      "  padding: 2px 8px; font-size: 8.5pt; font-weight: 600;"
+      "  padding: 2px 8px; font-size: %9pt; font-weight: 600;"
       "}\n"
       "QToolButton#codeActionFilterAllBtn:checked, QToolButton#codeActionFilterQuickFixBtn:checked, "
       "QToolButton#codeActionFilterRefactorBtn:checked {"
       "  background: %2; color: %1; border-color: %7;"
       "}\n")
                     .arg(pal.textHex, selBgCss, pal.headerHex, pal.mutedTextHex,
-                         pal.borderHex, pal.surfaceHex, pal.accentHex));
+                         pal.borderHex, pal.surfaceHex, pal.accentHex, uiPtStr, pillPtStr));
 
   if (m_filterQuickFixBtn) {
     m_filterQuickFixBtn->setIcon(

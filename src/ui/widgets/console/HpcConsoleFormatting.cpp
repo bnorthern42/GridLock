@@ -410,25 +410,36 @@ void HpcConsoleWidget::reloadStyle() {
     if (m_backendCombo) m_backendCombo->setStyleSheet(comboQss);
 
     const QString modeBtnQss = QStringLiteral(
-        "QPushButton { background: %1; color: %2; border: 1px solid %3; "
+        "QPushButton#packageModeBtn { background: %1; color: %2; border: 1px solid %3; "
         "border-radius: 2px; padding: 1px 8px; font-family: %9; font-size: %10pt; font-weight: 700; min-height: %11px; }"
-        "QPushButton:hover { background: %4; color: %5; border-color: %6; }"
-        "QPushButton:checked { background: %7; color: %8; border: 1px solid %6; }")
+        "QPushButton#packageModeBtn:hover { background: %4; color: %5; border-color: %6; }"
+        "QPushButton#packageModeBtn:pressed { background: %3; color: %5; border-color: %6; }"
+        "QPushButton#packageModeBtn:focus { border: 1.5px solid %6; outline: none; }"
+        "QPushButton#packageModeBtn:checked { background: %7; color: %8; border: 1px solid %6; }"
+        "QPushButton#packageModeBtn:disabled { background: %12; color: %13; border-color: %3; }")
                                    .arg(pal.headerHex, pal.mutedTextHex, pal.borderHex, pal.hoverHex,
                                         pal.textHex, pal.accentHex, pal.selectionBgHex, pal.selectionTextHex,
-                                        uiStack, uiPt, QString::number(ctrlH));
+                                        uiStack)
+                                   .arg(uiPt, QString::number(ctrlH), pal.disabledBgHex, pal.disabledTextHex);
     for (QPushButton* btn : {m_tableModeBtn, m_listModeBtn, m_rawModeBtn}) {
-        if (btn) btn->setStyleSheet(modeBtnQss);
+        if (!btn) continue;
+        if (btn->objectName().isEmpty()) btn->setObjectName(QStringLiteral("packageModeBtn"));
+        QString btnQss = modeBtnQss;
+        btnQss.replace(QStringLiteral("packageModeBtn"), btn->objectName());
+        btn->setStyleSheet(btnQss);
     }
     if (m_searchSubmitBtn) {
         const QString submitBtnQss = QStringLiteral(
             "QPushButton#packageSearchSubmitBtn { background: %1; color: %2; border: 1px solid %3; "
             "border-radius: 3px; padding: 1px 10px; font-family: %8; font-size: %9pt; font-weight: 700; min-height: %10px; }"
             "QPushButton#packageSearchSubmitBtn:hover { background: %4; color: %5; border-color: %3; }"
-            "QPushButton#packageSearchSubmitBtn:pressed { background: %6; color: %7; border-color: %3; }")
+            "QPushButton#packageSearchSubmitBtn:pressed { background: %6; color: %7; border-color: %3; }"
+            "QPushButton#packageSearchSubmitBtn:focus { border: 1.5px solid %3; outline: none; }"
+            "QPushButton#packageSearchSubmitBtn:disabled { background: %11; color: %12; border-color: %13; }")
                                          .arg(pal.selectionBgHex, pal.selectionTextHex, pal.accentHex,
                                               pal.accentHex, pal.accentTextHex, pal.hoverHex, pal.textHex,
-                                              uiStack, uiPt, QString::number(ctrlH));
+                                              uiStack, uiPt)
+                                         .arg(QString::number(ctrlH), pal.disabledBgHex, pal.disabledTextHex, pal.borderHex);
         m_searchSubmitBtn->setStyleSheet(submitBtnQss);
     }
     for (QWidget* w : {static_cast<QWidget*>(m_searchEdit), static_cast<QWidget*>(m_refreshBtn),

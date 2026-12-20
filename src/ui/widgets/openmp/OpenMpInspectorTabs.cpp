@@ -265,6 +265,8 @@ void OpenMpInspectorWidget::reloadStyle() {
         "border: 1px solid %2; border-radius: 3px; padding: 2px 8px; font-family: %8; font-size: %10pt; font-weight: 600; } "
         "QPushButton#openMpJumpStragglerBtn:hover, QPushButton#openMpFocusThreadBtn:hover, QPushButton#openMpSyncTeamBtn:hover, "
         "QPushButton#openMpDeadlockJumpBtn:hover, QComboBox#openMpIcvScopeFilter:hover { border-color: %5; } "
+        "QPushButton#openMpJumpStragglerBtn:pressed, QPushButton#openMpFocusThreadBtn:pressed, QPushButton#openMpSyncTeamBtn:pressed, "
+        "QPushButton#openMpDeadlockJumpBtn:pressed { background-color: %2; border-color: %5; } "
         "QPushButton#openMpJumpStragglerBtn:focus, QPushButton#openMpFocusThreadBtn:focus, QPushButton#openMpSyncTeamBtn:focus, "
         "QPushButton#openMpDeadlockJumpBtn:focus, QComboBox#openMpIcvScopeFilter:focus { border: 1.5px solid %5; outline: none; } "
         "QPushButton#openMpJumpStragglerBtn:disabled, QPushButton#openMpFocusThreadBtn:disabled, QPushButton#openMpSyncTeamBtn:disabled, "
@@ -272,7 +274,7 @@ void OpenMpInspectorWidget::reloadStyle() {
         "QTreeWidget#openMpRegionTree, QTreeWidget#openMpTaskTree, QTableWidget#openMpIcvTable, QTableWidget#openMpAffinityTable { background-color: %4; alternate-background-color: %6; "
         "color: %3; border: none; font-family: %9; font-size: %11pt; } "
         "QTreeWidget#openMpRegionTree::item:selected, QTreeWidget#openMpTaskTree::item:selected, QTableWidget#openMpIcvTable::item:selected, QTableWidget#openMpAffinityTable::item:selected { background-color: %5; color: %7; } "
-        "QHeaderView::section { background-color: %1; color: %3; border: none; border-right: 1px solid %2; "
+        "QTabWidget#openMpInspectorTabs QHeaderView::section { background-color: %1; color: %3; border: none; border-right: 1px solid %2; "
         "border-bottom: 1px solid %2; padding: 3px 6px; font-family: %8; font-size: %10pt; font-weight: 600; }")
         .arg(pal.headerHex)
         .arg(pal.borderHex)

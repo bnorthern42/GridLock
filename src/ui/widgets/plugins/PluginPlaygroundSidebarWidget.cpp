@@ -357,23 +357,34 @@ void PluginPlaygroundSidebarWidget::setActiveStatus(bool active, const QString& 
 
 void PluginPlaygroundSidebarWidget::reloadStyle() {
   const auto pal = gridlock::core::ThemeManager::activePalette();
+  const QFont uiF = gridlock::core::ThemeManager::uiFont();
+  const QFont codeF = gridlock::core::ThemeManager::codeFont();
+  const qreal baseUiPt = uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.0;
+  const qreal baseCodePt = codeF.pointSizeF() > 0.0 ? codeF.pointSizeF() : 8.5;
+  const QString uiPtStr = QString::number((std::max)(8.0, baseUiPt), 'f', 1);
+  const QString smallPtStr = QString::number((std::max)(8.0, baseUiPt - 0.5), 'f', 1);
+  const QString codePtStr = QString::number((std::max)(8.0, baseCodePt - 0.5), 'f', 1);
   const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
   const QString codeStack = gridlock::core::ThemeManager::codeFontCssStack();
-  if (m_logView) m_logView->setFont(gridlock::core::ThemeManager::codeFont(8.5));
+  if (m_logView) m_logView->setFont(gridlock::core::ThemeManager::codeFont((std::max)(8.0, baseCodePt - 0.5)));
   setStyleSheet(
       QStringLiteral(
-          "QWidget#PluginPlaygroundSidebar { background: %1; color: %2; font-family: %5; font-size: 9pt; }"
-          "QListWidget#playgroundTemplateList { background: %3; color: %2; border: 1px solid %4; font-size: 8.5pt; }"
+          "QWidget#PluginPlaygroundSidebar { background: %1; color: %2; font-family: %5; font-size: %12pt; }"
+          "QListWidget#playgroundTemplateList { background: %3; color: %2; border: 1px solid %4; font-size: %13pt; }"
           "QListWidget#playgroundTemplateList::item:hover { background: %6; }"
           "QListWidget#playgroundTemplateList::item:selected { background: %10; color: %11; }"
-          "QPushButton, QToolButton#playgroundClearLogButton { background: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 7px; font-size: 8.5pt; }"
-          "QPushButton:hover, QToolButton#playgroundClearLogButton:hover { background: %6; border-color: %7; }"
-          "QCheckBox#playgroundAutoClearCheck { color: %9; font-size: 8pt; spacing: 4px; }"
-          "QPlainTextEdit#playgroundLogView { background: %1; color: %2; border: 1px solid %4; font-family: %8; font-size: 8.5pt; }"
-          "QLabel#playgroundStatusLabel { color: %9; font-size: 8.5pt; }")
+          "QWidget#PluginPlaygroundSidebar QPushButton, QToolButton#playgroundClearLogButton { background: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 7px; font-size: %13pt; }"
+          "QWidget#PluginPlaygroundSidebar QPushButton:hover, QToolButton#playgroundClearLogButton:hover { background: %6; border-color: %7; }"
+          "QWidget#PluginPlaygroundSidebar QPushButton:pressed, QToolButton#playgroundClearLogButton:pressed { background: %4; border-color: %7; }"
+          "QWidget#PluginPlaygroundSidebar QPushButton:focus, QToolButton#playgroundClearLogButton:focus { border: 1.5px solid %7; outline: none; }"
+          "QWidget#PluginPlaygroundSidebar QPushButton:disabled, QToolButton#playgroundClearLogButton:disabled { background: %15; color: %16; border-color: %4; }"
+          "QCheckBox#playgroundAutoClearCheck { color: %9; font-size: %13pt; spacing: 4px; }"
+          "QPlainTextEdit#playgroundLogView { background: %1; color: %2; border: 1px solid %4; font-family: %8; font-size: %14pt; }"
+          "QLabel#playgroundStatusLabel { color: %9; font-size: %13pt; }")
           .arg(pal.canvasHex, pal.textHex, pal.surfaceHex, pal.borderHex,
-               uiStack, pal.hoverHex, pal.accentHex, codeStack, pal.mutedTextHex,
-               pal.selectionBgHex, pal.selectionTextHex));
+               uiStack, pal.hoverHex, pal.accentHex, codeStack, pal.mutedTextHex)
+          .arg(pal.selectionBgHex, pal.selectionTextHex, uiPtStr, smallPtStr, codePtStr,
+               pal.disabledBgHex, pal.disabledTextHex));
 
   if (m_logView && !m_logView->document()->isEmpty()) {
     QTextCharFormat errFmt;

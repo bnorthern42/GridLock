@@ -194,10 +194,12 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
         auto& tm = gridlock::core::managers::ThemeManager::instance();
         const auto pal = tm.paletteForTheme(tm.activeThemeId());
         if (m_searchEdit) {
+            const QFont uiF = gridlock::core::managers::ThemeManager::uiFont();
+            const QString searchPt = QString::number((std::max)(8.0, (uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.0) - 0.5), 'f', 1);
             m_searchEdit->setStyleSheet(QStringLiteral(
                 "QLineEdit { background-color: %1; color: %2; border: 1px solid %3; "
-                "padding: 1px 6px; font-size: 8.5pt; } QLineEdit:focus { border: 1px solid %4; }")
-                .arg(pal.headerHex, pal.textHex, pal.borderHex, pal.accentHex));
+                "padding: 1px 6px; font-size: %5pt; } QLineEdit:focus { border: 1px solid %4; }")
+                .arg(pal.headerHex, pal.textHex, pal.borderHex, pal.accentHex, searchPt));
         }
         QPalette p = m_table->palette();
         p.setColor(QPalette::Base, QColor(pal.canvasHex));
@@ -717,13 +719,15 @@ void RegisterView::updateAbiSectionHighlightStyle() {
     if (!m_abiHeaderLabel || !m_abiSection) return;
     const auto pal = core::managers::ThemeManager::instance().paletteForTheme(
         core::managers::ThemeManager::instance().activeThemeId());
+    const QFont uiF = core::managers::ThemeManager::uiFont();
+    const QString abiPt = QString::number((std::max)(8.0, (uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.0) - 0.5), 'f', 1);
     if (m_abiHighlighted) {
-        m_abiHeaderLabel->setText(tr("ABI Entry Arguments (SysV AMD64 — Stripped Frame)"));
-        m_abiHeaderLabel->setStyleSheet(QStringLiteral("font-weight: 700; color: %1; font-size: 8.5pt;").arg(pal.warningHex));
+        m_abiHeaderLabel->setText(tr("ABI Entry Arguments (SysV AMD64 - Stripped Frame)"));
+        m_abiHeaderLabel->setStyleSheet(QStringLiteral("font-weight: 700; color: %1; font-size: %2pt;").arg(pal.warningHex, abiPt));
         m_abiSection->setStyleSheet(QStringLiteral("QWidget#abiArgsSection { border: 1px solid %1; border-radius: 3px; }").arg(pal.warningHex));
     } else {
         m_abiHeaderLabel->setText(tr("ABI Entry Arguments (SysV AMD64)"));
-        m_abiHeaderLabel->setStyleSheet(QStringLiteral("font-weight: 600; color: %1; font-size: 8.5pt;").arg(pal.mutedTextHex));
+        m_abiHeaderLabel->setStyleSheet(QStringLiteral("font-weight: 600; color: %1; font-size: %2pt;").arg(pal.mutedTextHex, abiPt));
         m_abiSection->setStyleSheet(QStringLiteral("QWidget#abiArgsSection { border-bottom: 1px solid %1; }").arg(pal.borderHex));
     }
 }

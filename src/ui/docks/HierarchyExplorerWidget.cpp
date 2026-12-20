@@ -543,8 +543,10 @@ void HierarchyExplorerWidget::emitNodeNavigation(const QModelIndex& index, bool 
 
 void HierarchyExplorerWidget::reloadStyle() {
   const auto pal = core::ThemeManager::activePalette();
+  const QFont uiF = core::ThemeManager::uiFont();
+  const QString uiPt = QString::number((std::max)(8.0, uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.0), 'f', 1);
   if (m_statusLabel) {
-    m_statusLabel->setStyleSheet(QStringLiteral("color: %1; font-size: 9pt;").arg(pal.mutedTextHex));
+    m_statusLabel->setStyleSheet(QStringLiteral("color: %1; font-size: %2pt;").arg(pal.mutedTextHex, uiPt));
   }
   if (m_incomingBtn) {
     m_incomingBtn->setIcon(core::ThemeManager::faIcon(fa::fa_solid, fa::fa_arrow_right, QColor(pal.infoHex)));

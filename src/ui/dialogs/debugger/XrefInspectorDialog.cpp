@@ -210,11 +210,16 @@ void XrefInspectorDialog::reloadStyle() {
 
     setStyleSheet(QStringLiteral(
         "QDialog#XrefInspectorDialog { background: %1; color: %2; }\n"
-        "QPushButton { background: %3; color: %2; border: 1px solid %4; border-radius: 4px; "
+        "QDialog#XrefInspectorDialog QPushButton { background: %3; color: %2; border: 1px solid %4; border-radius: 4px; "
         "padding: 4px 12px; min-height: %5px; font-size: %6pt; }\n"
-        "QPushButton:hover, QPushButton:focus { border-color: %7; }\n")
+        "QDialog#XrefInspectorDialog QPushButton:hover { background: %8; border-color: %7; }\n"
+        "QDialog#XrefInspectorDialog QPushButton:pressed { background: %4; border-color: %7; }\n"
+        "QDialog#XrefInspectorDialog QPushButton:focus { border: 1.5px solid %7; outline: none; }\n"
+        "QDialog#XrefInspectorDialog QPushButton:disabled { background: %9; color: %10; border-color: %4; }\n")
         .arg(pal.canvasHex, pal.textHex, pal.headerHex, pal.borderHex,
-             QString::number(filterMinH), QString::number(uiPt, 'f', 1), pal.accentHex));
+             QString::number(filterMinH), QString::number(uiPt, 'f', 1), pal.accentHex,
+             pal.hoverHex, pal.disabledBgHex)
+        .arg(pal.disabledTextHex));
 
     if (m_titleLabel) {
         QFont titleFont = codeF;

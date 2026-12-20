@@ -399,22 +399,33 @@ QWidget *UiShowcaseDialog::createTabsAndGroupsCard(QWidget *parent) {
 
 void UiShowcaseDialog::reloadStyle() {
   const auto pal = core::managers::ThemeManager::activePalette();
+  const QFont uiF = core::managers::ThemeManager::uiFont();
+  const qreal basePt = uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.5;
+  const QString uiPtStr = QString::number((std::max)(8.0, basePt), 'f', 1);
+  const QString titlePtStr = QString::number((std::max)(10.0, basePt + 2.0), 'f', 1);
+  const QString subPtStr = QString::number((std::max)(8.0, basePt - 1.0), 'f', 1);
   setStyleSheet(
       QStringLiteral(
           "QDialog#UiShowcaseDialog, QWidget#showcaseBody { background: %1; color: %2; }"
           "QWidget#showcaseHeaderBar { background: %3; border-bottom: 1px solid %4; }"
-          "QLabel#showcaseTitleLabel { color: %2; font-size: 11.5pt; font-weight: 700; }"
-          "QLabel#showcaseSubtitleLabel { color: %5; font-size: 8.5pt; }"
-          "QGroupBox { background: %6; border: 1px solid %4; border-radius: 4px; margin-top: 8px; padding-top: 8px; "
-          "  color: %2; font-size: 9pt; font-weight: 600; }"
-          "QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; padding: 0px 6px; color: %7; }"
+          "QLabel#showcaseTitleLabel { color: %2; font-size: %11pt; font-weight: 700; }"
+          "QLabel#showcaseSubtitleLabel { color: %5; font-size: %12pt; }"
+          "QDialog#UiShowcaseDialog QGroupBox { background: %6; border: 1px solid %4; border-radius: 4px; margin-top: 8px; padding-top: 8px; "
+          "  color: %2; font-size: %13pt; font-weight: 600; }"
+          "QDialog#UiShowcaseDialog QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; padding: 0px 6px; color: %7; }"
           "QPushButton#showcasePrimaryBtn { background-color: %7; color: %8; border: 1px solid %7; font-weight: 700; }"
-          "QToolButton { background-color: %6; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 10px; font-size: 9pt; font-weight: 600; }"
-          "QToolButton:checked { background-color: %9; color: %10; border: 1px solid %10; font-weight: 700; }"
+          "QPushButton#showcasePrimaryBtn:focus { border: 1.5px solid %2; outline: none; }"
+          "QPushButton#showcasePrimaryBtn:disabled { background-color: %14; color: %15; border: 1px solid %4; }"
+          "QDialog#UiShowcaseDialog QToolButton { background-color: %6; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 10px; font-size: %13pt; font-weight: 600; }"
+          "QDialog#UiShowcaseDialog QToolButton:hover { background-color: %16; border-color: %7; }"
+          "QDialog#UiShowcaseDialog QToolButton:pressed { background-color: %4; border-color: %7; }"
+          "QDialog#UiShowcaseDialog QToolButton:focus { border: 1.5px solid %7; outline: none; }"
+          "QDialog#UiShowcaseDialog QToolButton:checked { background-color: %9; color: %10; border: 1px solid %10; font-weight: 700; }"
+          "QDialog#UiShowcaseDialog QToolButton:disabled { background-color: %14; color: %15; border: 1px solid %4; }"
           "QWidget#showcaseFooterWrap { background-color: %3; border-top: 1px solid %4; }")
           .arg(pal.canvasHex, pal.textHex, pal.headerHex, pal.borderHex,
                pal.mutedTextHex, pal.surfaceHex, pal.accentHex, pal.accentTextHex, pal.successBgHex)
-          .arg(pal.successHex));
+          .arg(pal.successHex, titlePtStr, subPtStr, uiPtStr, pal.disabledBgHex, pal.disabledTextHex, pal.hoverHex));
 
   const int ctrlMinH = (std::max)(24, fontMetrics().height() + 8);
   for (QPushButton *btn : findChildren<QPushButton *>()) {

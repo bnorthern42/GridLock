@@ -73,6 +73,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed async debugger-backed memory diff fallbacks, moved native reads off the GUI thread using exact byte counts, and added per-rank expression resolution with specific error reporting.
 - Removed rigid global QSS height caps and fixed minimap button sizing so controls scale cleanly at high DPI and larger UI font sizes.
 - Restored visible focus indicators on checkboxes and radio buttons in light themes and replaced unsupported CSS properties in Qt stylesheets.
+- Scoped remaining dialog and panel stylesheets to prevent leaking into child popups and added missing disabled, pressed, and focus states.
+- Updated Command Palette, disassembly, register, plugin surface, and LSP popup stylesheets to follow Preferences font settings and scale cleanly on HiDPI displays.
 
 ### Testing & Reliability
 - Added unit tests for `init.lua` loading, modular `require(...)`, sandbox/watchdog aborts, invalid setting warnings, and `--no-init-lua` safe-mode skipping.

@@ -40,11 +40,12 @@ LspSignaturePopup::LspSignaturePopup(QWidget* parent) : QFrame(parent) {
   ovLayout->setContentsMargins(0, 0, 0, 0);
   ovLayout->setSpacing(2);
 
+  const int navBtnPx = (std::max)(18, QFontMetrics(core::ThemeManager::uiFont()).height() + 4);
   m_prevBtn = new QToolButton(m_overloadBar);
   m_prevBtn->setObjectName(QStringLiteral("lspSigPrevBtn"));
   m_prevBtn->setAutoRaise(true);
   m_prevBtn->setFocusPolicy(Qt::NoFocus);
-  m_prevBtn->setFixedSize(18, 18);
+  m_prevBtn->setFixedSize(navBtnPx, navBtnPx);
   m_prevBtn->setToolTip(tr("Previous Overload (Alt+Up)"));
   m_prevBtn->setAccessibleName(tr("Previous Overload"));
   connect(m_prevBtn, &QToolButton::clicked, this, [this]() { cycleOverload(-1); });
@@ -57,7 +58,7 @@ LspSignaturePopup::LspSignaturePopup(QWidget* parent) : QFrame(parent) {
   m_nextBtn->setObjectName(QStringLiteral("lspSigNextBtn"));
   m_nextBtn->setAutoRaise(true);
   m_nextBtn->setFocusPolicy(Qt::NoFocus);
-  m_nextBtn->setFixedSize(18, 18);
+  m_nextBtn->setFixedSize(navBtnPx, navBtnPx);
   m_nextBtn->setToolTip(tr("Next Overload (Alt+Down)"));
   m_nextBtn->setAccessibleName(tr("Next Overload"));
   connect(m_nextBtn, &QToolButton::clicked, this, [this]() { cycleOverload(+1); });
@@ -93,23 +94,31 @@ LspSignaturePopup::LspSignaturePopup(QWidget* parent) : QFrame(parent) {
 
 void LspSignaturePopup::reloadStyle() {
   const auto pal = core::ThemeManager::activePalette();
+  const QFont uiF = core::ThemeManager::uiFont();
+  const qreal baseUiPt = uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.0;
+  const QString uiPtStr = QString::number((std::max)(8.0, baseUiPt), 'f', 1);
+  const QString countPtStr = QString::number((std::max)(8.0, baseUiPt - 0.5), 'f', 1);
+  const int navBtnPx = (std::max)(18, QFontMetrics(uiF).height() + 4);
   setStyleSheet(QStringLiteral(
       "#lspSignaturePopup { background: %1; border: 1px solid %2; border-radius: 6px; }\n"
       "#lspSignatureLabel { color: %3; background: transparent; }\n"
-      "#lspSigOverloadCount { color: %4; font-size: 8.5pt; padding: 0px 2px; }\n"
-      "#lspSignatureDoc { color: %4; border-top: 1px solid %5; padding-top: 4px; font-size: 9pt; }\n")
-                    .arg(pal.canvasHex, pal.accentHex, pal.textHex, pal.mutedTextHex, pal.borderHex));
+      "#lspSigOverloadCount { color: %4; font-size: %6pt; padding: 0px 2px; }\n"
+      "#lspSignatureDoc { color: %4; border-top: 1px solid %5; padding-top: 4px; font-size: %7pt; }\n")
+                    .arg(pal.canvasHex, pal.accentHex, pal.textHex, pal.mutedTextHex, pal.borderHex,
+                         countPtStr, uiPtStr));
 
   if (m_signatureLabel) {
     QFont codeF = core::ThemeManager::codeFont();
     if (codeF.pointSizeF() > 0.0) codeF.setPointSizeF((std::max)(8.5, codeF.pointSizeF() - 0.5));
     m_signatureLabel->setFont(codeF);
   }
-  if (m_docLabel) m_docLabel->setFont(core::ThemeManager::uiFont(9.0));
+  if (m_docLabel) m_docLabel->setFont(uiF);
   if (m_prevBtn) {
+    m_prevBtn->setFixedSize(navBtnPx, navBtnPx);
     m_prevBtn->setIcon(core::ThemeManager::faIcon(fa::fa_solid, fa::fa_chevron_up, QColor(pal.textHex)));
   }
   if (m_nextBtn) {
+    m_nextBtn->setFixedSize(navBtnPx, navBtnPx);
     m_nextBtn->setIcon(core::ThemeManager::faIcon(fa::fa_solid, fa::fa_chevron_down, QColor(pal.textHex)));
   }
 }

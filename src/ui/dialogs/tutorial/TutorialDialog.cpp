@@ -193,14 +193,18 @@ void TutorialDialog::reloadStyle() {
                       "QDialog#TutorialDialog { background: %1; color: %2; font-family: %8; font-size: %9pt; }"
                       "QWidget#tutorialFooterBar { background: %3; }"
                       "QFrame#tutorialFooterSep { background: %4; border: none; }"
-                      "QPushButton { background: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 4px 12px; }"
-                      "QPushButton:hover { background: %7; border: 1px solid %5; }"
-                      "QPushButton:focus { border: 1.5px solid %5; outline: none; }"
-                      "QPushButton#tutorialLaunchBtn { background: %5; color: %6; border: 1px solid %5; font-weight: 600; }"
-                      "QPushButton#tutorialLaunchBtn:hover { border: 1px solid %2; }"
-                      "QLabel { color: %2; background: transparent; }")
+                      "QDialog#TutorialDialog QPushButton { background: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 4px 12px; }"
+                      "QDialog#TutorialDialog QPushButton:hover { background: %7; border: 1px solid %5; }"
+                      "QDialog#TutorialDialog QPushButton:pressed { background: %4; border: 1px solid %5; }"
+                      "QDialog#TutorialDialog QPushButton:focus { border: 1.5px solid %5; outline: none; }"
+                      "QDialog#TutorialDialog QPushButton:disabled { background: %10; color: %11; border: 1px solid %4; }"
+                      "QDialog#TutorialDialog QPushButton#tutorialLaunchBtn { background: %5; color: %6; border: 1px solid %5; font-weight: 600; }"
+                      "QDialog#TutorialDialog QPushButton#tutorialLaunchBtn:hover { border: 1px solid %2; }"
+                      "QDialog#TutorialDialog QPushButton#tutorialLaunchBtn:disabled { background: %10; color: %11; border: 1px solid %4; }"
+                      "QDialog#TutorialDialog QLabel { color: %2; background: transparent; }")
                       .arg(pal.canvasHex, pal.textHex, pal.surfaceHex, pal.borderHex,
-                           pal.accentHex, pal.accentTextHex, pal.hoverHex, uiCss, ptStr));
+                           pal.accentHex, pal.accentTextHex, pal.hoverHex, uiCss, ptStr)
+                      .arg(pal.disabledBgHex, pal.disabledTextHex));
 
     if (m_listWidget) {
         m_listWidget->setFont(uiFont);

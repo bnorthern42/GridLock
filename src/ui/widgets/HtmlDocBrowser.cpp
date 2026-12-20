@@ -239,15 +239,17 @@ void HtmlDocBrowser::reloadStyle() {
     const QString barCss = QStringLiteral(
                                "QWidget#htmlDocNavBar, QWidget#htmlDocFindBar { background-color: %1; "
                                "border-bottom: 1px solid %2; font-family: %6; }"
-                               "QPushButton { min-height: %8px; padding: 1px 7px; background-color: %4; "
+                               "QWidget#htmlDocNavBar QPushButton, QWidget#htmlDocFindBar QPushButton { min-height: %8px; padding: 1px 7px; background-color: %4; "
                                "color: %3; border: 1px solid %2; border-radius: 2px; font-family: %6; font-size: %7pt; }"
-                               "QPushButton:hover { border-color: %5; }"
-                               "QPushButton:disabled { color: %9; }"
-                               "QLabel { color: %9; font-family: %6; font-size: %7pt; }")
+                               "QWidget#htmlDocNavBar QPushButton:hover, QWidget#htmlDocFindBar QPushButton:hover { background-color: %10; border-color: %5; }"
+                               "QWidget#htmlDocNavBar QPushButton:pressed, QWidget#htmlDocFindBar QPushButton:pressed { background-color: %2; border-color: %5; }"
+                               "QWidget#htmlDocNavBar QPushButton:focus, QWidget#htmlDocFindBar QPushButton:focus { border: 1.5px solid %5; outline: none; }"
+                               "QWidget#htmlDocNavBar QPushButton:disabled, QWidget#htmlDocFindBar QPushButton:disabled { background-color: %11; color: %12; border-color: %2; }"
+                               "QWidget#htmlDocNavBar QLabel, QWidget#htmlDocFindBar QLabel { color: %9; font-family: %6; font-size: %7pt; }")
                                .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex,
                                     pal.accentHex, uiStack, uiPt)
                                .arg(btnH)
-                               .arg(pal.mutedTextHex);
+                               .arg(pal.mutedTextHex, pal.hoverHex, pal.disabledBgHex, pal.disabledTextHex);
     if (m_navBar) m_navBar->setStyleSheet(barCss);
     if (m_findBar) m_findBar->setStyleSheet(barCss);
 

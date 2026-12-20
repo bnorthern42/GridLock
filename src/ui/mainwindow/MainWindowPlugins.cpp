@@ -472,23 +472,27 @@ void MainWindow::initializePluginSubsystem() {
               connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeChanged,
                       banner, [banner](const QString&) {
                         const auto p = gridlock::core::ThemeManager::activePalette();
+                        const QFont uiF = gridlock::core::ThemeManager::uiFont();
+                        const QString toastPt = QString::number((std::max)(8.0, uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.0), 'f', 1);
                         banner->setStyleSheet(QStringLiteral(
                             "QFrame#pluginToastBanner { background-color: %1; color: %2; border: 1px solid %3; "
                             "border-left: 4px solid %4; border-radius: 4px; } "
-                            "QLabel#pluginToastLabel { color: %2; font-size: 9pt; background: transparent; border: none; }")
-                            .arg(p.headerHex, p.textHex, p.borderHex, p.accentHex));
+                            "QLabel#pluginToastLabel { color: %2; font-size: %5pt; background: transparent; border: none; }")
+                            .arg(p.headerHex, p.textHex, p.borderHex, p.accentHex, toastPt));
                       });
               uiState->toastBanner = banner; uiState->toastLabel = lbl; uiState->toastTimer = timer;
             }
             const auto pal = gridlock::core::ThemeManager::activePalette();
+            const QFont uiF = gridlock::core::ThemeManager::uiFont();
+            const QString toastPt = QString::number((std::max)(8.0, uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.0), 'f', 1);
             const QString borderHex = (severity == GRIDLOCK_DIALOG_ERROR)     ? pal.errorHex
                                       : (severity == GRIDLOCK_DIALOG_WARNING) ? pal.warningHex
                                                                               : pal.accentHex;
             uiState->toastBanner->setStyleSheet(QStringLiteral(
                 "QFrame#pluginToastBanner { background-color: %1; color: %2; border: 1px solid %3; "
                 "border-left: 4px solid %4; border-radius: 4px; } "
-                "QLabel#pluginToastLabel { color: %2; font-size: 9pt; background: transparent; border: none; }")
-                .arg(pal.headerHex, pal.textHex, pal.borderHex, borderHex));
+                "QLabel#pluginToastLabel { color: %2; font-size: %5pt; background: transparent; border: none; }")
+                .arg(pal.headerHex, pal.textHex, pal.borderHex, borderHex, toastPt));
             uiState->toastLabel->setText(QStringLiteral("<b>%1</b>: %2").arg(title.toHtmlEscaped(), body.toHtmlEscaped()));
             const int bannerW = std::clamp(width() / 3, 280, 440);
             uiState->toastBanner->setFixedWidth(bannerW);

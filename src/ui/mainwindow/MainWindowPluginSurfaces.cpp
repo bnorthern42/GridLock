@@ -78,15 +78,19 @@ QColor resolveSurfaceColorToken(const QString& colorToken,
 
 QString buildPopupStyleSheet(const gridlock::core::ThemeManager::ThemePalette& pal, bool border) {
   const QString bdr = border ? QStringLiteral("1px solid %1").arg(pal.borderHex) : QStringLiteral("none");
+  const QFont uiF = gridlock::core::ThemeManager::uiFont();
+  const QString uiPt = QString::number((std::max)(8.0, uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.0), 'f', 1);
   return QStringLiteral("QFrame { background-color: %1; border: %2; border-radius: 4px; }"
-                        "QLabel { color: %3; background: transparent; border: none; font-size: 9pt; }")
-      .arg(pal.surfaceHex, bdr, pal.textHex);
+                        "QLabel { color: %3; background: transparent; border: none; font-size: %4pt; }")
+      .arg(pal.surfaceHex, bdr, pal.textHex, uiPt);
 }
 
 QString buildStatusSegmentStyleSheet(const gridlock::core::ThemeManager::ThemePalette& pal, const QString& colorToken) {
-  return QStringLiteral("QToolButton { color: %1; background: transparent; border: 1px solid %2; border-radius: 3px; padding: 1px 6px; font-size: 8.5pt; }"
+  const QFont uiF = gridlock::core::ThemeManager::uiFont();
+  const QString segPt = QString::number((std::max)(8.0, (uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.0) - 0.5), 'f', 1);
+  return QStringLiteral("QToolButton { color: %1; background: transparent; border: 1px solid %2; border-radius: 3px; padding: 1px 6px; font-size: %4pt; }"
                         "QToolButton:hover { background-color: %3; }")
-      .arg(resolveSurfaceColorToken(colorToken, pal).name(), pal.borderHex, pal.hoverHex);
+      .arg(resolveSurfaceColorToken(colorToken, pal).name(), pal.borderHex, pal.hoverHex, segPt);
 }
 
 void applyFloatingPanelChromeStyle(QDialog* dlg, const gridlock::core::ThemeManager::ThemePalette& pal) {
@@ -448,16 +452,22 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
     if (!spec.title.isEmpty()) {
       auto* titleLbl = new QLabel(spec.title, frame);
       titleLbl->setObjectName(QStringLiteral("pluginPopupTitle_%1").arg(popupId));
-      QFont tf = gridlock::core::ThemeManager::uiFont(9.0);
+      QFont tf = gridlock::core::ThemeManager::uiFont();
+      const qreal basePt = tf.pointSizeF() > 0.0 ? tf.pointSizeF() : 9.0;
+      const QString titlePt = QString::number((std::max)(8.0, basePt), 'f', 1);
       tf.setBold(true);
       titleLbl->setFont(tf);
-      titleLbl->setStyleSheet(QStringLiteral("color: %1; font-size: 9pt; font-weight: 600;").arg(pal.accentHex));
+      titleLbl->setStyleSheet(QStringLiteral("color: %1; font-size: %2pt; font-weight: 600;").arg(pal.accentHex, titlePt));
       layout->addWidget(titleLbl);
     }
     auto* bodyLbl = new QLabel(spec.body, frame);
     bodyLbl->setObjectName(QStringLiteral("pluginPopupBody_%1").arg(popupId));
     bodyLbl->setWordWrap(true);
-    bodyLbl->setFont(gridlock::core::ThemeManager::uiFont(8.5));
+    {
+      QFont bf = gridlock::core::ThemeManager::uiFont();
+      if (bf.pointSizeF() > 0.0) bf.setPointSizeF((std::max)(8.0, bf.pointSizeF() - 0.5));
+      bodyLbl->setFont(bf);
+    }
     layout->addWidget(bodyLbl, 1);
 
     positionPopupFrame(frame, spec);
@@ -605,8 +615,10 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
               if (QFrame* frame = it.value().data()) {
                 frame->setStyleSheet(buildPopupStyleSheet(pal, state->popupBorders.value(it.key(), true)));
                 if (auto* title = frame->findChild<QLabel*>(QStringLiteral("pluginPopupTitle_%1").arg(it.key()))) {
+                  const QFont uiF = gridlock::core::ThemeManager::uiFont();
+                  const QString titlePt = QString::number((std::max)(8.0, uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.0), 'f', 1);
                   title->setStyleSheet(
-                      QStringLiteral("color: %1; font-size: 9pt; font-weight: 600;").arg(pal.accentHex));
+                      QStringLiteral("color: %1; font-size: %2pt; font-weight: 600;").arg(pal.accentHex, titlePt));
                 }
               }
             }

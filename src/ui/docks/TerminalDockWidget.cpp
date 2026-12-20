@@ -424,14 +424,14 @@ QMenu* TerminalDockWidget::createContextMenu(QWidget* parent) {
     auto* menu = new QMenu(parent ? parent : this);
     menu->setObjectName(QStringLiteral("terminalContextMenu"));
     menu->setWindowFlags(menu->windowFlags() | Qt::Popup);
-    QFont menuFont = QApplication::font("QMenu");
-    if (menuFont.pointSize() <= 0) menuFont.setPointSize(10);
+    QFont menuFont = gridlock::core::managers::ThemeManager::uiFont();
+    const QString menuPt = QString::number((std::max)(8.0, menuFont.pointSizeF() > 0.0 ? menuFont.pointSizeF() : 10.0), 'f', 1);
     menu->setFont(menuFont);
     const auto pal = gridlock::core::managers::ThemeManager::activePalette();
     menu->setStyleSheet(QStringLiteral(
         "QMenu#terminalContextMenu {"
         " background-color: %1; color: %2; border: 1px solid %3;"
-        " padding: 4px 0px; margin: 0px; min-width: 0px; min-height: 0px; font-size: 10pt;"
+        " padding: 4px 0px; margin: 0px; min-width: 0px; min-height: 0px; font-size: %7pt;"
         "}"
         "QMenu#terminalContextMenu::item {"
         " padding: 5px 20px; margin: 0px; min-height: 0px; background: transparent; color: %2;"
@@ -440,7 +440,7 @@ QMenu* TerminalDockWidget::createContextMenu(QWidget* parent) {
         "QMenu#terminalContextMenu::item:disabled { color: %5; background: transparent; }"
         "QMenu#terminalContextMenu::separator { height: 1px; background: %3; margin: 4px 8px; }")
                             .arg(pal.headerHex, pal.textHex, pal.borderHex, pal.accentHex,
-                                 pal.disabledTextHex, pal.accentTextHex));
+                                 pal.disabledTextHex, pal.accentTextHex, menuPt));
 
     QAction* copyAct = menu->addAction(tr("Copy"));
     copyAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C));

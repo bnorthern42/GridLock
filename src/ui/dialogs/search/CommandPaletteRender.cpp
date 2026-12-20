@@ -200,6 +200,11 @@ void CommandPaletteDialog::reloadStyle() {
     m_reloadingStyle = true;
 
     const auto pal = gridlock::core::ThemeManager::activePalette();
+    const QFont uiF = gridlock::core::ThemeManager::uiFont();
+    const qreal basePt = uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.5;
+    const QString inputPt = QString::number((std::max)(8.5, basePt + 1.0), 'f', 1);
+    const QString uiPt = QString::number((std::max)(8.0, basePt), 'f', 1);
+    const QString smallPt = QString::number((std::max)(8.0, basePt - 0.5), 'f', 1);
     const int fmH = fontMetrics().height();
     const int scopeTabOuterH = (std::max)(28, fmH + 12);
     const int scopeTabContentH = (std::max)(24, scopeTabOuterH - 2);
@@ -232,7 +237,7 @@ void CommandPaletteDialog::reloadStyle() {
         "QLineEdit#CommandPaletteInput { "
         "  background-color: %3; color: %4; border: 1px solid %5; border-radius: 5px; "
         "  height: %12px; min-height: %12px; max-height: %12px; "
-        "  padding: 0px 10px; margin: 0px; font-size: 10.5pt; "
+        "  padding: 0px 10px; margin: 0px; font-size: %16pt; "
         "}"
         "QLineEdit#CommandPaletteInput[gl_invalid_regex=\"true\"] { "
         "  border: 1px solid %14; "
@@ -240,12 +245,12 @@ void CommandPaletteDialog::reloadStyle() {
         "QLabel#CommandPaletteModePill { "
         "  background-color: %3; color: %5; border: 1px solid %5; border-radius: 5px; "
         "  min-height: %12px; max-height: %12px; "
-        "  padding: 0px 10px; margin: 0px; font-size: 8.5pt; font-weight: 700; "
+        "  padding: 0px 10px; margin: 0px; font-size: %18pt; font-weight: 700; "
         "}"
         "QToolButton[gl_search_filter_pill=\"true\"] { "
         "  background-color: %7; color: %6; border: 1px solid %10; border-radius: 5px; "
         "  height: %12px; min-height: %12px; max-height: %12px; "
-        "  padding: 0px 8px; margin: 0px; font-size: 9pt; font-weight: 700; text-transform: none; "
+        "  padding: 0px 8px; margin: 0px; font-size: %17pt; font-weight: 700; "
         "}"
         "QToolButton[gl_search_filter_pill=\"true\"]:hover { "
         "  background-color: %8; color: %4; border: 1px solid %5; "
@@ -261,21 +266,21 @@ void CommandPaletteDialog::reloadStyle() {
         "}"
         "QLabel#searchRegexErrorLabel { "
         "  background-color: %15; color: %14; border: 1px solid %14; border-radius: 4px; "
-        "  padding: 3px 8px; margin: 0px; font-size: 8.5pt; font-weight: 600; "
+        "  padding: 3px 8px; margin: 0px; font-size: %18pt; font-weight: 600; "
         "}"
         "QLabel#CommandPaletteCountLabel { "
         "  background-color: transparent; color: %6; border: 1px solid transparent; "
         "  min-height: %11px; max-height: %11px; "
-        "  padding: 0px 6px; margin: 0px; font-size: 8.5pt; font-weight: 600; "
+        "  padding: 0px 6px; margin: 0px; font-size: %18pt; font-weight: 600; "
         "}"
         "QLabel#commandPaletteResultsHeader, QLabel#commandPalettePreviewHeader { "
         "  background-color: transparent; color: %6; border: none; "
-        "  min-height: 18px; padding: 2px 4px; font-size: 8.5pt; font-weight: 600; "
+        "  padding: 2px 4px; font-size: %18pt; font-weight: 600; "
         "}"
         "QToolButton[gl_scope_tab=\"true\"] { "
         "  background-color: transparent; color: %6; border: 1px solid transparent; border-radius: 5px; "
         "  height: %9px; min-height: %9px; max-height: %9px; "
-        "  padding: 0px 10px; margin: 0px; font-size: 9pt; font-weight: 600; text-transform: none; "
+        "  padding: 0px 10px; margin: 0px; font-size: %17pt; font-weight: 600; "
         "}"
         "QToolButton[gl_scope_tab=\"true\"]:hover { "
         "  background-color: %8; color: %4; border: 1px solid %10; "
@@ -289,7 +294,7 @@ void CommandPaletteDialog::reloadStyle() {
         "QToolButton#commandPaletteSizePresetBtn, QToolButton#commandPalettePreviewToggleBtn, QToolButton#commandPaletteCloseBtn, QToolButton#paletteOpenInFindDockBtn { "
         "  background-color: %7; color: %4; border: 1px solid %10; border-radius: 4px; "
         "  height: %11px; min-height: %11px; max-height: %11px; "
-        "  padding: 0px 9px; margin: 0px; font-size: 8.5pt; font-weight: 600; text-transform: none; "
+        "  padding: 0px 9px; margin: 0px; font-size: %18pt; font-weight: 600; "
         "}"
         "QToolButton#commandPalettePreviewToggleBtn:checked { "
         "  background-color: %3; color: %5; border: 1px solid %5; font-weight: 700; "
@@ -325,7 +330,7 @@ void CommandPaletteDialog::reloadStyle() {
                       .arg(secBtnBorder)
                       .arg(rightCtrlContentH)
                       .arg(inputContentH)
-                      .arg(filterCheckedBg, pal.errorHex, pal.errorBgHex));
+                      .arg(filterCheckedBg, pal.errorHex, pal.errorBgHex, inputPt, uiPt, smallPt));
 
     updateScopeTabHeights();
     if (m_resultsList && m_resultsList->viewport()) m_resultsList->viewport()->update();

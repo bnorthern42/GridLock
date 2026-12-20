@@ -427,11 +427,13 @@ bool ProjectWizard::validateCurrentPage() {
   }
 
   const auto pal = core::ThemeManager::activePalette();
+  const QFont uiF = core::ThemeManager::uiFont();
+  const QString uiPt = QString::number((std::max)(8.0, uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.0), 'f', 1);
   if (m_workspaceValidationLabel) {
     if (!valid) {
       m_workspaceValidationLabel->setStyleSheet(
-          QStringLiteral("background: %1; color: %2; border: 1px solid %2; border-radius: 3px; padding: 6px 8px; font-size: 9pt; font-weight: 600;")
-              .arg(pal.errorBgHex, pal.errorHex));
+          QStringLiteral("background: %1; color: %2; border: 1px solid %2; border-radius: 3px; padding: 6px 8px; font-size: %3pt; font-weight: 600;")
+              .arg(pal.errorBgHex, pal.errorHex, uiPt));
       m_workspaceValidationLabel->setText(err);
       m_workspaceValidationLabel->setVisible(true);
     } else if (!warn.isEmpty() || !missing.isEmpty()) {
@@ -442,8 +444,8 @@ bool ProjectWizard::validateCurrentPage() {
                        .arg(missing.join(QStringLiteral(", ")));
       }
       m_workspaceValidationLabel->setStyleSheet(
-          QStringLiteral("background: %1; color: %2; border: 1px solid %2; border-radius: 3px; padding: 6px 8px; font-size: 9pt;")
-              .arg(pal.warningBgHex, pal.warningHex));
+          QStringLiteral("background: %1; color: %2; border: 1px solid %2; border-radius: 3px; padding: 6px 8px; font-size: %3pt;")
+              .arg(pal.warningBgHex, pal.warningHex, uiPt));
       m_workspaceValidationLabel->setText(notices.join(QLatin1Char('\n')));
       m_workspaceValidationLabel->setVisible(true);
     } else {

@@ -318,7 +318,10 @@ DisassemblyView::DisassemblyView(QWidget* parent) : QWidget(parent) {
   m_signatureLabel->setMinimumWidth(0);
   m_functionBannerLabel = m_signatureLabel;
   const QString sigColor = sigPal.isDark ? sigPal.warningHex : sigPal.textHex;
-  m_signatureLabel->setStyleSheet(QStringLiteral("color: %1; font-family: 'JetBrains Mono', monospace; font-size: 9pt; font-weight: 600;").arg(sigColor));
+  const QFont sigCodeF = core::ThemeManager::codeFont();
+  const QString sigPtStr = QString::number((std::max)(8.0, sigCodeF.pointSizeF() > 0.0 ? sigCodeF.pointSizeF() : 9.0), 'f', 1);
+  m_signatureLabel->setStyleSheet(QStringLiteral("color: %1; font-family: %2; font-size: %3pt; font-weight: 600;")
+                                      .arg(sigColor, core::ThemeManager::codeFontCssStack(), sigPtStr));
   sigLayout->addWidget(m_signatureLabel, 1);
   rootLayout->addWidget(sigBar);
 
