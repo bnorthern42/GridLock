@@ -8,106 +8,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Added headless Lua batch scripting (`--batch-script <script.lua>`) with project builds (`batch.build`), target launch/control (`launch`, `run`, `continue`, `stop`, `exit`), and RAII process cleanup.
-- Added `batch.on_break` breakpoint callbacks with `ctx:eval`, `ctx:locals`, `ctx:backtrace`, `ctx:registers`, `ctx:read_mem`, `ctx:focus_rank`, and `ctx:action` (`continue`/`step`/`stop`).
-- Added batch script output helpers (`batch.print`, `batch.eprint`, `batch.write_file`, `batch.append_file`, `batch.write_json`, `batch.export_report`) and a runaway-loop Lua watchdog.
-- Added global `<config_dir>/init.lua` loading with modular `require(...)` resolution from `<config_dir>` and `<config_dir>/lua/`, a sandboxed Lua VM, and a runaway-loop watchdog.
-- Added the declarative `gridlock.*` Lua API (`set`, `settings`, `theme`, `import_theme`, `snippets`, `plugin`, `keymap`, `log`, and read-only `config_dir`) with extra snippet path support.
-- Added the `--no-init-lua` safe-mode CLI flag, plus **Tools -> Reload init.lua** and **Tools -> Open / Create init.lua...** actions in the menu and Command Palette.
-- Added `docs/Init-Lua.md` and `docs/Custom-Distributions.md` documenting global `init.lua` customization and portable distribution repositories.
+- Added headless Lua batch scripting (`--batch-script <script.lua>`) with project builds (`batch.build`), target launch/control, `batch.on_break` breakpoint inspection callbacks, structured file/report outputs, and a runaway-loop watchdog.
+- Added global `<config_dir>/init.lua` configuration with modular `require(...)` loading, a declarative `gridlock.*` API, `--no-init-lua` safe mode, **Tools -> Reload / Open init.lua** actions, and `docs/Init-Lua.md` + `docs/Custom-Distributions.md`.
 - Added an optional **Emacs editing mode** in **Preferences -> Editing** with standard movement chords, mark/region selection, a 32-entry kill ring, `C-g` cancellation, and `C-x` prefix chords.
+- Added soft word wrap in the custom editor viewport, aligning gutter line numbers, selections, hit-testing, and scrolling across wrapped lines.
+- Added optional (default-off) file and folder color highlighting for **Project Explorer** rows and editor tabs with context-menu presets, live custom color picker, and per-project persistence.
 - Added an experimental static color scheme importer in **Preferences -> Appearance** for Base16 YAML, Vim (`.vim`), and Emacs (`*-theme.el`) themes with WCAG `>= 4.5` contrast normalization.
-- Added a **Show edge column shadow** toggle, alpha color picker, and **Reset Default** button in **Preferences -> Editing** to shade the editor past the edge column.
-- Added an **LSP completion start characters** preference (`1`-`10`, default `3`) in **Preferences -> Editing**, keeping `Ctrl+Space` and member-access triggers (`.`, `->`, `::`, `%`) immediate.
-- Extended the C99 Plugin ABI to binary-compatible `v2.1` (`0x00020001u`) and updated Plugin Playground to accept any ABI `v2.x` plugin descriptor.
-- Added Plugin ABI `v2.1` pre-launch hooks (`register_launch_hook` / `unregister_launch_hook`) for prioritized, sanitized env vars, composable `LD_PRELOAD` chaining, and wrapper/target args.
-- Added Plugin ABI `v2.1` `focus_rank(rank, frame_level)` so tool plugins can jump to a specific MPI rank and stack frame across the UI and debugger coordinator.
-- Added Plugin ABI `v2.1` file-path diagnostics (`set_file_diagnostics` / `clear_file_diagnostics`) to publish findings for open or unopened workspace files into **Code Diagnostics**.
-- Added Plugin ABI `v2.1` generic profile push (`publish_profile_dataset` and `publish_profile_artifact`) feeding spans and metadata into the Flamegraph, Timeline, and Compare views.
-- Added a built-in Slurm reference manual with verified documentation and training resources in the Reference Manual viewer (`docs/reference/Slurm.md`).
-- Published the `v0.18` roadmap (`docs/Roadmap-v0.18.md` and `ROADMAP.md`) outlining planned UX refinements and DOE tool integrations.
-- Added AArch64 SVE vector register recognition (`z0`-`z31`) in the Registers view.
-- Added tabbed per-rank and per-thread memory diff views inside Memory View with diff-count badges, typed rendering, and inline baseline-vs-target highlighting.
-- Implemented soft word wrap in the custom editor viewport, aligning gutter numbers, selections, hit-testing, and scrolling across wrapped lines, and re-enabled Enable Word Wrap in Preferences.
-- Added foundational 1:1 OS-thread debugging with thread lifecycle tracking, `LD_PRELOAD` mutex/condvar contention wrappers, and live wait-for deadlock cycle detection.
-- Added an OS Threads & Locks panel displaying active threads, lock contention metrics, deadlock warnings, and an opt-in launch toggle for pthread tracing.
-- Added an async `git notes` service supporting custom namespaces, add/append/copy/remove/prune, and notes ref fetch/push.
-- Added an async Git operations service for bisect, worktrees, reflog, stash, rerere, commit/history ops, blame ignore-revs, signature status, and bundle/archive export.
-- Added a Git dock with Notes (custom namespaces, inline editing, fetch/push) and Staging/Hunks tabs plus stash controls and blame popover note indicators.
-- Added History, Reflog, interactive Bisect, Worktrees, Submodules/LFS status, rerere, signature badges, and bundle/archive export tabs to the Git dock with Command Palette actions.
-- Added a top-level `VCS` menu bar dropdown grouping all Git dock tabs, repo setup, branching, notes, bisect, worktree, maintenance, patch, and plumbing actions.
-- Added horizontal separator bar support to the Lua plugin menu API, keeping separator ordering clean and removing them automatically on plugin unload.
-- Added async Git setup and config support for init, clone with progress, local/global config editing, aliases, credential helper inspection, and bugreport/diagnose export.
-- Added async Git branch, switch, merge, tag, remote, fetch/pull/push, restore/reset, shortlog, describe, range-diff, and grep controls to the Git dock.
-- Added async Git patch and email-series workflows for `apply`, `format-patch`, `am`, `request-pull`, and `send-email` with dry-run previews.
-- Added async Git administration and maintenance tools for clean preview, gc, fsck, count-objects, repack, prune, commit-graph, maintenance tasks, replace refs, and sparse-checkout.
-- Added a Git Plumbing Inspector and dynamic command catalog with typed object/ref/ignore/attribute queries and a safe argument-array runner for all installed Git commands.
-- Exposed `GitPatchEmailService` (`format_patch`, `apply_patch`, `am`, `send_email`, and availability check) to the Lua plugin API with async callbacks and dry-run-by-default safety.
-- Added a colorful multi-lane Git commit graph with inline branch/tag/remote badges and a split commit inspector showing changed files and highlighted diffs.
-- Added optional (default-off) file and folder color highlighting for Project Explorer rows and editor tabs with context-menu presets, live custom color picker, and per-project persistence.
-- Exposed file and editor tab color highlighting (`is_enabled`, `get`, `set`, `clear`, `reset_all`, `list`, `on_changed`) to the Lua plugin API.
+- Added an **Edge Column Line Color** picker (with **Theme Default** and **Reset Default**) and an **LSP completion start characters** preference (`1`-`10`, default `3`) in **Preferences -> Editing**.
+- Added a standalone **Git** dock (with its own bottom tool window rail button) featuring Notes, Staging & Hunks, History/Reflog/Bisect, Worktrees/Maintenance, and Branches/Tags/Remotes tabs, plus blame popover note badges.
+- Added a colorful multi-lane Git commit graph with inline branch/tag/remote badges and a split commit inspector showing changed files and highlighted unified diffs.
+- Added a top-level **VCS** menu bar dropdown grouping Git dock panels, repository setup (init/clone/config/aliases/diagnostics), branching, staging/stash, notes, bisect, worktrees, maintenance, patches, and plumbing actions.
+- Added async Git patch/email workflows (`apply`, `format-patch`, `am`, `request-pull`, `send-email` with dry-run previews), repository maintenance/admin tools (`clean`, `gc`, `fsck`, `repack`, `prune`, `commit-graph`, `sparse-checkout`), and a dynamic Git Plumbing Inspector & command catalog.
+- Added foundational 1:1 OS-thread debugging with thread lifecycle tracking, `LD_PRELOAD` mutex/condvar contention wrappers, live wait-for deadlock cycle detection, and an **OS Threads & Locks** panel.
+- Added tabbed per-rank and per-thread memory diff views inside **Memory View** with diff-count badges, typed rendering, and inline baseline-vs-target highlighting.
+- Added AArch64 SVE vector register recognition (`z0`-`z31`) in the **Registers** view.
+- Extended the C99 Plugin ABI to binary-compatible `v2.1` (`0x00020001u`) with pre-launch env/arg hooks, `focus_rank`, file-path diagnostics, generic profile dataset/artifact push, and ABI `v2.x` acceptance in Plugin Playground.
+- Extended the Lua plugin API with horizontal menu separator bars, `GitPatchEmailService` (`gl.git.*`, dry-run by default), and file/tab color highlighting (`gl.colors.*`).
+- Added a built-in Slurm reference manual (`docs/reference/Slurm.md`) and published the `v0.18` roadmap (`docs/Roadmap-v0.18.md` and `ROADMAP.md`).
 
 ### Changed
-- Moved the Git dock out of the Reference area onto its own dedicated bottom tool window rail button and vector icon.
-- Sized the Preferences left navigation sidebar dynamically to snugly fit `HPC Integration` and child items, removing excess trailing blank space.
-- Improved `README.md` and `docs/Installation-and-Building.md` with collapsible install/build sections and neutral open-source scope wording.
-- Regenerated Dark and Light documentation screenshots at `2x` HiDPI after light-theme, Find in Files, and Watch dock updates.
-- Added a default `procRoot` parameter to `/proc/<pid>/smaps` and `/proc/<pid>/maps` memory-profiler collection so synthetic fixtures can be parsed without host procfs.
-- Scaled dock, toolbar, dialog, and timing-plot controls from font metrics instead of rigid pixel caps and tiny fonts for clean HiDPI rendering.
-- Split crowded single-row toolbars in **Caliper Profiler**, **Code Diagnostics**, and **Variables** docks into two compact rows for narrow layouts.
-- Wrapped tall dialog bodies in scroll areas (`AboutDialog`, `ConditionalBreakpointDialog`) and clamped dock/dialog minimums and Git gutter popovers to screen `availableGeometry()`.
-- Added accessible names to icon-only, glyph-only, and bit-toggle buttons across toolbars, dock headers, find bars, calculator, and popups.
-- Added keyboard focus, Arrow/Enter/Escape navigation, and visible focus rings to the Caliper Flamegraph, MPI Cartesian Grid, and OpenMP Task canvases.
-- Standardized `QDialogButtonBox` layouts and empty-state views across dialogs and docks, added Project Explorer symbol tooltips, and unified editor split tab-bar behavior.
-- Clarified in **Preferences -> Appearance** that theme import and removal file actions take effect immediately.
+- Creating a new file or folder in **Project Explorer** now uses an inline tree editor instead of a modal popup dialog.
+- Added a "Do not show again" checkbox to the exit confirmation dialog, persisting the choice before closing when confirmed.
+- Updated the **Execution Control Center** header to show the active category name (for example, `Event Points: Catchpoints`).
+- Sized the **Preferences** left navigation sidebar dynamically to snugly fit `HPC Integration` and child items without excess trailing space.
+- Scaled dock, toolbar, dialog, and timing-plot controls from font metrics rather than rigid pixel caps, split crowded toolbars in **Caliper Profiler**, **Code Diagnostics**, and **Variables** into two compact rows, and clamped dialogs/popovers to screen bounds.
+- Added accessible names to icon-only and glyph-only buttons, keyboard navigation with visible focus rings to Caliper Flamegraph, MPI Cartesian Grid, and OpenMP Task canvases, and standardized `QDialogButtonBox` and empty-state layouts.
 - Defaulted destructive `/dev/shm` cleanup confirmation prompts to **Cancel** to prevent accidental confirmation.
-- Creating a new file or folder in Project Explorer now uses an inline tree editor instead of a popup dialog.
-- Added a "Do not show again" checkbox to the exit confirmation dialog, saving the preference before closing when confirmed.
-- Simplified the editor edge column to a single faint vertical line aligned to exact character columns, removed the shadow area toggle, and repurposed the color setting for the line itself.
-- Updated the Execution Control Center header to display the active category name (for example, "Event Points: Catchpoints").
-- Added missing subdirectory `README.md` guides across the source, header, and test trees.
+- Improved `README.md` (including structured Core Pillars tables) and `docs/Installation-and-Building.md`, and regenerated Dark and Light documentation screenshots at `2x` HiDPI.
 
 ### Fixed
-- Disabled (greyed out) the Init Repository action in the VCS menu and Git UI when a Git repository already exists in the current folder.
-- Tightened editor tab height and borders and added vertical breathing room below the tab bar so top lines of code no longer appear crowded or overlapped.
-- Fixed a freeze/crash (runaway memory/refresh loop) and unintended switch to the Debug perspective when enabling the Git dock from Preferences, keeping sibling bottom docks and the bottom tool window rail visible.
-- Fixed light-mode theming in the **Find in Files** pane and corrected light color scheme palettes for consistent contrast.
-- Fixed **Watch** dock header styling in light themes and prevented narrow toolbar layouts from wrapping awkwardly.
-- Fixed disassembly syntax highlighting so it follows the active theme palette in both light and dark modes.
-- Fixed the QSS disk cache version tag to use `v0.17.5` instead of `v17.5`.
-- Fixed **Preferences -> Docks & Panels** so selecting a layout profile previews that profile's saved or default panel set rather than mirroring open live docks.
-- Fixed 64-bit address wraparound edge cases near `UINT64_MAX` when formatting or patching bytes in the **Memory View**.
-- Fixed inline editing in the **Registers View** to reject and revert invalid hex/literal values and refresh the SIMD tree on valid updates.
-- Fixed LSP workspace edit byte-offset conversion so mid-surrogate UTF-16 offsets clamp to UTF-8 character boundaries instead of splitting 4-byte characters.
-- Fixed the LSP completion popup preview drawer toggle button stealing focus so pressing `Tab` reliably accepts the selected completion.
-- Fixed `MemView` repaint overhead by refreshing theme styles on theme change and show instead of inside `paintEvent`.
-- Fixed UI stalls by running Caliper profiler fallback queries, fallback terminal shell startup, and checkpoint `/proc/<pid>` safety scans asynchronously.
-- Cached editor gutter and `WhatKeyPopup` icons by theme generation and stopped rebuilding `LspCompletionPopup` chrome on hover or selection changes.
-- Unified dark/light theme polarity and `>= 4.5:1` contrast across Register, Disassembly CFG, Server Rack, Binary Nav, Symbols, Array Plot, and Command Palette views.
-- Fixed file icon theming by caching icons separately for dark and light modes with darkened light-mode hues.
-- Fixed live theme switching so open `CommandPaletteDialog`, `AttachProcessDialog`, `AboutDialog`, `SnippetSettingsPage`, plugin popups/toasts, and `LspCompletionPopup` badges update immediately.
-- Routed remaining hardcoded colors and fonts in editor overlays, memory views, disassembly views, and the MPI project wizard through `ThemeManager` helpers.
-- Scoped container and dialog stylesheets to prevent style leaks into nested tabs and child dialogs, and added palette-backed `:disabled` states.
-- Fixed **Preferences** validation and rollback so HPC port ranges are validated before committing other pages and **Cancel** rolls back staged layout-profile and snippet edits.
-- Restored visible `:focus` borders on interactive controls, added `Escape` dismissal for plugin popups and toasts, and unified item-view `activated` handling to prevent duplicate activation.
+- Tightened editor tab height and borders and added vertical breathing room below the tab bar so line 1 no longer appears crowded or overlapped.
+- Aligned the editor edge column line to exact character columns and kept it visible across the active cursor line and selections while staying behind text.
 - Right-clicking the editor gutter now opens the context menu without toggling breakpoints on that line.
-- Kept the editor edge column line visible across the active cursor line and selection highlights, while staying behind text.
-- Fixed async debugger-backed memory diff fallbacks, moved native reads off the GUI thread using exact byte counts, and added per-rank expression resolution with specific error reporting.
-- Removed rigid global QSS height caps and fixed minimap button sizing so controls scale cleanly at high DPI and larger UI font sizes.
-- Restored visible focus indicators on checkboxes and radio buttons in light themes and replaced unsupported CSS properties in Qt stylesheets.
-- Scoped remaining dialog and panel stylesheets to prevent leaking into child popups and added missing disabled, pressed, and focus states.
-- Updated Command Palette, disassembly, register, plugin surface, and LSP popup stylesheets to follow Preferences font settings and scale cleanly on HiDPI displays.
-- Split the Memory View rank diff controls into two compact rows, added an empty-state message and theme styling for diff tabs, and localized labels.
-- Synced the Project Explorer inline file creation row with tree scrolling and live theme switches, improved Caliper toolbar spacing, and made Quick Fix buttons keyboard-focusable.
+- Fixed **Compare Ranks in Memory** async debugger fallbacks, off-thread exact-byte native reads, and per-rank expression resolution.
+- Fixed light-mode theming in **Find in Files** and **Watch** docks, routed disassembly highlighting and remaining hardcoded view/overlay colors through `ThemeManager`, cached file icons by theme polarity, and enforced `>= 4.5:1` contrast.
+- Fixed live theme switching so open dialogs, popups, toasts, and `LspCompletionPopup` badges update immediately, and fixed the QSS disk cache tag (`v0.17.5`).
+- Scoped container and dialog stylesheets to stop style leaks into child dialogs/tabs, replaced unsupported CSS properties, and restored visible `:focus` and `:disabled` states across light and dark themes.
+- Fixed `MemView` paint-pass style reloads, cached editor gutter and `WhatKeyPopup` icons by theme generation, stopped rebuilding `LspCompletionPopup` chrome on hover/selection, and made Caliper fallback queries, fallback terminal shell startup, and checkpoint `/proc/<pid>` scans asynchronous.
+- Fixed **Preferences** layout-profile preview in **Docks & Panels**, validated HPC port ranges before committing other pages, and rolled back staged layout-profile and snippet edits on **Cancel**.
+- Fixed 64-bit address wraparound edge cases near `UINT64_MAX` in **Memory View**, rejected invalid inline edits in **Registers View**, clamped mid-surrogate UTF-16 LSP workspace edits to UTF-8 boundaries, and stopped the LSP completion preview toggle from stealing `Tab` focus.
+- Added `Escape` dismissal for plugin popups and toasts, unified item-view `activated` handling, and made Quick Fix buttons keyboard-focusable.
 
 ### Testing & Reliability
-- Added unit tests for `init.lua` loading, modular `require(...)`, sandbox/watchdog aborts, invalid setting warnings, and `--no-init-lua` safe-mode skipping.
-- Added subprocess integration tests for CLI flags (`--version`, `--help`, `--verify-plugin`, `--mcp-stdio`, and invalid-flag exit codes).
-- Expanded core math, ABI, sanitizer, path-mapping, memory diff/export/read, `/proc` smaps, IPC cleanup, and Git probe unit tests.
-- Expanded editor, LSP, search, snippet, and project wizard tests covering Emacs UTF-8/CRLF editing, IME cancellation, split teardown, `fortls` crash recovery, and formatter/regex errors.
-- Expanded debugger, MPI, Slurm, and batch CLI tests covering partial-rank GDB crashes, MI log rotation, DAP errors, Slurm/remote parsing, live 2-rank PMPI preload capture, and report escaping.
-- Expanded UI and plugin security tests covering pointer graph cycles, decompiler output, corrupted `State_v9` recovery, Preferences rollback, Spack/terminal teardown, and plugin verification.
-- Consolidated and removed redundant smoke and duplicate test cases across the core and UI test suites.
+- Added headless unit and integration tests for `init.lua`, Lua batch mode, CLI flags, OS-thread deadlock detection, soft word wrap, Git services/UI, file color highlighting, and Lua `gl.git.*` / `gl.colors.*` bindings.
+- Hardened core math/ABI/memory, editor/LSP/Emacs, debugger/MPI/Slurm/PMPI, UI/Preferences rollback, and plugin security test coverage while removing redundant duplicate tests.
 
 ## [0.17.5] - 2026-12-17
 
