@@ -199,14 +199,16 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
     QVERIFY(bottomRail && mpiRailBtn && threadRailBtn && termRailBtn);
     QVERIFY(!threadRailBtn->icon().isNull());
     for (const char* railName : {"bottomRailBtn_Build", "bottomRailBtn_Debug", "bottomRailBtn_MPI",
-                                 "bottomRailBtn_Threading", "bottomRailBtn_Terminal", "bottomRailBtn_Docs"}) {
+                                 "bottomRailBtn_Threading", "bottomRailBtn_Terminal",
+                                 "bottomRailBtn_Git", "bottomRailBtn_Docs"}) {
         auto* btn = mw.findChild<QToolButton*>(QLatin1String(railName));
         QVERIFY2(btn != nullptr && !btn->icon().isNull(), railName);
         QCOMPARE(btn->focusPolicy(), Qt::StrongFocus);
     }
     QCOMPARE(mw.bottomToolGroups(),
              (QStringList{QStringLiteral("Build"), QStringLiteral("Debug"), QStringLiteral("MPI"),
-                          QStringLiteral("Threading"), QStringLiteral("Terminal"), QStringLiteral("Docs")}));
+                          QStringLiteral("Threading"), QStringLiteral("Terminal"),
+                          QStringLiteral("Git"), QStringLiteral("Docs")}));
     QVERIFY2(threadRailBtn->y() > mpiRailBtn->y() && threadRailBtn->y() < termRailBtn->y(),
              "Threading/OpenMP rail icon must be positioned directly below MPI and above Terminal");
 

@@ -543,7 +543,7 @@ void MainWindow::setupDocks() {
                    [this]() { return buildLazyHpcConsoleWidget(); });
   addLazyBottomTab(QStringLiteral("TerminalDock"), QStringLiteral("Terminal"), QStringLiteral("Terminal"),
                    [this]() { return buildLazyTerminalDock(); });
-  addLazyBottomTab(QStringLiteral("GitDockWidget"), tr("Git"), QStringLiteral("Docs"),
+  addLazyBottomTab(QStringLiteral("GitDockWidget"), tr("Git"), QStringLiteral("Git"),
                    [this]() { return buildLazyGitDockWidget(); });
   addLazyBottomTab(QStringLiteral("ReferenceManualWidget"), QStringLiteral("Reference Manual"), QStringLiteral("Docs"),
                    [this]() { return buildLazyReferenceManualWidget(); });

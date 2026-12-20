@@ -297,7 +297,7 @@ class TestGitDockUi final : public QObject {
 
     mw.setWorkspacePerspective(gridlock::ui::MainWindow::WorkspacePerspective::Source);
     (void)mw.switchWorkspaceDirectory(repoDir.path());
-    mw.setBottomTabVisibleByName(QStringLiteral("GitDockWidget"), QStringLiteral("Docs"), false);
+    mw.setBottomTabVisibleByName(QStringLiteral("GitDockWidget"), QStringLiteral("Git"), false);
     QApplication::processEvents();
     QCOMPARE(mw.workspacePerspectiveKind(), gridlock::ui::MainWindow::WorkspacePerspective::Source);
 

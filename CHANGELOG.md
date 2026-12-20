@@ -45,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Exposed `GitPatchEmailService` (`format_patch`, `apply_patch`, `am`, `send_email`, and availability check) to the Lua plugin API with async callbacks and dry-run-by-default safety.
 
 ### Changed
+- Moved the Git dock out of the Reference area onto its own dedicated bottom tool window rail button and vector icon.
 - Sized the Preferences left navigation sidebar dynamically to snugly fit `HPC Integration` and child items, removing excess trailing blank space.
 - Improved `README.md` and `docs/Installation-and-Building.md` with collapsible install/build sections and neutral open-source scope wording.
 - Regenerated Dark and Light documentation screenshots at `2x` HiDPI after light-theme, Find in Files, and Watch dock updates.

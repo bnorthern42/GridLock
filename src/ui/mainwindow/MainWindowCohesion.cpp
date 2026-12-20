@@ -183,6 +183,7 @@ void MainWindow::harmonizeBottomConsoleTabs() {
             {"MPI", "MPI Telemetry: Deadlock Analyzer, Collective Alignment, Message Queues & Network Log (Alt+5)", Qt::Key_5},
             {"Threading", "Threading & OpenMP Inspector: Nested Teams, Barriers, Tasks/DAG, ICV Scopes & CPU/NUMA", Qt::Key_0},
             {"Terminal", "Interactive Shell Terminal (Alt+6)", Qt::Key_6},
+            {"Git", "Git Workbench: Notes, Staging & Hunks, History, Bisect, Worktrees & Branches", Qt::Key_9},
             {"Docs", "Offline Reference Manual & Package Manager (Alt+7)", Qt::Key_7},
         };
         for (const auto& sp : kSpecs) {
@@ -194,6 +195,7 @@ void MainWindow::harmonizeBottomConsoleTabs() {
             btn->setFocusPolicy(Qt::StrongFocus);
             btn->setIconSize(QSize(16, 16));
             btn->setToolTip(QString::fromLatin1(sp.tip));
+            btn->setAccessibleName(groupId == QLatin1String("Git") ? tr("Git") : groupId);
             connect(btn, &QToolButton::clicked, this, [this, groupId]() {
                 if (auto* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"))) {
                     bottomContainer->setVisible(true);
@@ -248,6 +250,7 @@ void MainWindow::refreshBottomRailIcons() {
     const QColor mpiCol = contrastStroke(pal.successHex);
     const QColor threadCol = contrastStroke(pal.isDark ? QStringLiteral("#2dd4bf") : QStringLiteral("#0f766e"));
     const QColor termCol = contrastStroke(pal.warningHex);
+    const QColor gitCol = contrastStroke(pal.isDark ? QStringLiteral("#fb923c") : QStringLiteral("#c2410c"));
     const QColor docsCol = contrastStroke(pal.isDark ? QStringLiteral("#c678dd") : QStringLiteral("#7c3aed"));
 
     // All 5 bottom-rail icons share a unified 11x11 logical optical bounding box (2.5..13.5) and 1.5px stroke.
@@ -297,6 +300,10 @@ void MainWindow::refreshBottomRailIcons() {
     if (QToolButton* buildBtn = m_bottomRailButtons.value(QStringLiteral("Build"))) {
         buildBtn->setIcon(core::ThemeManager::faIcon(fa::fa_solid, fa::fa_hammer, buildCol));
         buildBtn->setIconSize(QSize(15, 15));
+    }
+    if (QToolButton* gitBtn = m_bottomRailButtons.value(QStringLiteral("Git"))) {
+        gitBtn->setIcon(core::ThemeManager::faIcon(fa::fa_solid, fa::fa_code_branch, gitCol));
+        gitBtn->setIconSize(QSize(15, 15));
     }
     static const std::pair<QLatin1StringView, int> kGroups[] = {
         {QLatin1StringView("Debug"), 0},

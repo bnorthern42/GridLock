@@ -688,7 +688,8 @@ bool MainWindow::navigateForward() {
 /** @brief Returns the ordered list of bottom tool-window icon rail group identifiers. */
 QStringList MainWindow::bottomToolGroups() const {
   return {QStringLiteral("Build"), QStringLiteral("Debug"), QStringLiteral("MPI"),
-          QStringLiteral("Threading"), QStringLiteral("Terminal"), QStringLiteral("Docs")};
+          QStringLiteral("Threading"), QStringLiteral("Terminal"), QStringLiteral("Git"),
+          QStringLiteral("Docs")};
 }
 
 /** @brief Maps a BottomConsoleTabs index to its parent tool-window rail group name. */
@@ -697,8 +698,11 @@ QString MainWindow::bottomToolGroupForTabIndex(int tabIndex) const {
   const QWidget* page = m_bottomTabs->widget(tabIndex);
   if (const QString lazyGroup = effectiveTabToolGroup(page); !lazyGroup.isEmpty()) return lazyGroup;
   if (page == m_terminalDock) return QStringLiteral("Terminal");
-  if (page == m_referenceManualWidget || page == m_spackManager || page == m_gitDockWidget ||
+  if (page == m_gitDockWidget ||
       (page && page->objectName() == QStringLiteral("GitDockWidget"))) {
+    return QStringLiteral("Git");
+  }
+  if (page == m_referenceManualWidget || page == m_spackManager) {
     return QStringLiteral("Docs");
   }
   if (page == m_openMpInspectorWidget || page == m_osThreadsView) return QStringLiteral("Threading");
@@ -718,9 +722,9 @@ QString MainWindow::bottomToolGroupForTabIndex(int tabIndex) const {
   }
   const QString title = m_bottomTabs->tabText(tabIndex);
   if (title.contains(QStringLiteral("Terminal"), Qt::CaseInsensitive)) return QStringLiteral("Terminal");
+  if (title.compare(QStringLiteral("Git"), Qt::CaseInsensitive) == 0) return QStringLiteral("Git");
   if (title.contains(QStringLiteral("Reference"), Qt::CaseInsensitive) ||
-      title.contains(QStringLiteral("Package"), Qt::CaseInsensitive) ||
-      title.compare(QStringLiteral("Git"), Qt::CaseInsensitive) == 0) {
+      title.contains(QStringLiteral("Package"), Qt::CaseInsensitive)) {
     return QStringLiteral("Docs");
   }
   if (title.contains(QStringLiteral("OpenMP"), Qt::CaseInsensitive) ||

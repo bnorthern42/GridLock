@@ -7,6 +7,7 @@
 
 #include <QtTest/QtTest>
 
+#include <QAction>
 #include <QApplication>
 #include <QTabWidget>
 #include <QTemporaryDir>
@@ -121,6 +122,66 @@ class TestUiBottomDockRail : public QObject {
     QVERIFY(buildBtn->isChecked());
     QVERIFY(tabs->currentWidget() != nullptr);
     QCOMPARE(tabs->currentWidget()->objectName(), QStringLiteral("FindInFilesDock"));
+  }
+
+  void gitDockHasDedicatedRailButtonSeparateFromReferenceArea() {
+    QTemporaryDir cfgDir;
+    QVERIFY(cfgDir.isValid());
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+
+    MainWindow mw;
+    mw.resize(1280, 800);
+    mw.show();
+    QApplication::processEvents();
+
+    mw.setWorkspacePerspective(MainWindow::WorkspacePerspective::Source);
+    QApplication::processEvents();
+    QCOMPARE(mw.workspacePerspectiveKind(), MainWindow::WorkspacePerspective::Source);
+
+    auto* gitBtn = mw.findChild<QToolButton*>(QStringLiteral("bottomRailBtn_Git"));
+    auto* docsBtn = mw.findChild<QToolButton*>(QStringLiteral("bottomRailBtn_Docs"));
+    auto* tabs = mw.findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs"));
+    QVERIFY(gitBtn != nullptr);
+    QVERIFY(docsBtn != nullptr);
+    QVERIFY(gitBtn != docsBtn);
+    QVERIFY(tabs != nullptr);
+    QVERIFY(!gitBtn->isHidden());
+    QVERIFY(!docsBtn->isHidden());
+    QVERIFY(!gitBtn->icon().isNull());
+    QCOMPARE(gitBtn->accessibleName(), QStringLiteral("Git"));
+
+    // Clicking the Git rail button shows only Git and highlights only Git (not Docs), keeping Source perspective.
+    gitBtn->click();
+    QApplication::processEvents();
+    QCOMPARE(mw.activeBottomToolGroup(), QStringLiteral("Git"));
+    QVERIFY(gitBtn->isChecked());
+    QVERIFY(!docsBtn->isChecked());
+    QCOMPARE(mw.workspacePerspectiveKind(), MainWindow::WorkspacePerspective::Source);
+    QCOMPARE(visibleTabTitles(tabs), (QStringList{QStringLiteral("Git")}));
+    QVERIFY(tabs->currentWidget() != nullptr);
+    QCOMPARE(tabs->currentWidget()->objectName(), QStringLiteral("GitDockWidget"));
+
+    // Clicking the Docs rail button shows Package Manager / Reference Manual only (never Git).
+    docsBtn->click();
+    QApplication::processEvents();
+    QCOMPARE(mw.activeBottomToolGroup(), QStringLiteral("Docs"));
+    QVERIFY(docsBtn->isChecked());
+    QVERIFY(!gitBtn->isChecked());
+    QCOMPARE(mw.workspacePerspectiveKind(), MainWindow::WorkspacePerspective::Source);
+    const QStringList docsTabs = visibleTabTitles(tabs);
+    QVERIFY(docsTabs.contains(QStringLiteral("Package Manager")));
+    QVERIFY(docsTabs.contains(QStringLiteral("Reference Manual")));
+    QVERIFY(!docsTabs.contains(QStringLiteral("Git")));
+
+    // Triggering VCS -> Open Git Dock activates the standalone Git rail button and keeps Source perspective.
+    auto* vcsOpenGitAct = mw.findChild<QAction*>(QStringLiteral("actionVcsOpenGitDock"));
+    QVERIFY(vcsOpenGitAct != nullptr);
+    vcsOpenGitAct->trigger();
+    QApplication::processEvents();
+    QCOMPARE(mw.activeBottomToolGroup(), QStringLiteral("Git"));
+    QVERIFY(gitBtn->isChecked());
+    QVERIFY(!docsBtn->isChecked());
+    QCOMPARE(mw.workspacePerspectiveKind(), MainWindow::WorkspacePerspective::Source);
   }
 };
 

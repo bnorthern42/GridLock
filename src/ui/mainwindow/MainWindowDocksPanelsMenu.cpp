@@ -158,7 +158,10 @@ void MainWindow::selectBottomToolGroup(const QString& groupName) {
   m_activeBottomToolGroup = resolvedGroup;
 
   for (auto it = m_bottomRailButtons.cbegin(); it != m_bottomRailButtons.cend(); ++it) {
-    if (it.value()) it.value()->setChecked(it.key() == resolvedGroup);
+    if (it.value()) {
+      QSignalBlocker blocker(it.value());
+      it.value()->setChecked(it.key() == resolvedGroup);
+    }
   }
 
   int firstTabInGroup = -1;
@@ -643,7 +646,7 @@ void MainWindow::registerDocksAndPanelsActions() {
       tr("Show or hide the Git Notes, Staging, History, Bisect, and Worktrees tab"),
       [this]() { return isBottomTabCurrentlyShown(QStringLiteral("GitDockWidget")); },
       [this](bool on) {
-        setBottomTabVisibleByName(QStringLiteral("GitDockWidget"), QStringLiteral("Docs"), on);
+        setBottomTabVisibleByName(QStringLiteral("GitDockWidget"), QStringLiteral("Git"), on);
       });
   registerToggle(
       2, QStringLiteral("actionPanelToggleReferenceManual"), tr("Reference Manual"), "reference_manual",
