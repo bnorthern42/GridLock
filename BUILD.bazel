@@ -641,6 +641,8 @@ UI_MOC_HEADERS = [
     "src/ui/dialogs/debugger/AttachProcessDialog.hpp",
     "src/ui/dialogs/debugger/CheckpointDialog.hpp",
     "src/ui/dialogs/RefactorPreviewDialog.hpp",
+    "src/ui/dialogs/FieldMethodPickerDialog.hpp",
+    "src/ui/dialogs/ExtractDialog.hpp",
     "src/ui/dialogs/debugger/ConditionalBreakpointDialog.hpp",
     "src/ui/dialogs/debugger/EventPointEditorDialog.hpp",
     "src/ui/widgets/debugger/ActionPipelineEditorWidget.hpp",
@@ -789,6 +791,8 @@ cc_library(
         "src/ui/views/editor/SourceCodeViewOverlays.cpp",
         "src/ui/views/editor/EditorRefactorController.cpp",
         "src/ui/dialogs/RefactorPreviewDialog.cpp",
+        "src/ui/dialogs/FieldMethodPickerDialog.cpp",
+        "src/ui/dialogs/ExtractDialog.cpp",
         "src/ui/views/editor/SourceCodeViewInteraction.cpp",
         "src/ui/views/editor/SourceCodeViewInputEvents.cpp",
         "src/ui/views/editor/SourceCodeViewHover.cpp",
@@ -1839,4 +1843,21 @@ cc_test(
     linkopts = QT6_TEST_LINKOPTS,
     tags = ["exclusive"],
     deps = [":gridlock_ui", ":test_refactor_editor_integration_moc"],
+)
+
+qt_moc_cpp(
+    name = "test_refactor_dialogs_moc",
+    src = "tests/ui/test_refactor_dialogs.cpp",
+)
+
+cc_test(
+    name = "test_refactor_dialogs",
+    srcs = [
+        "tests/ui/test_refactor_dialogs.cpp",
+        ":gridlock_resources_cpp",
+    ],
+    copts = QT_WIDGET_TEST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    tags = ["exclusive"],
+    deps = [":gridlock_ui", ":test_refactor_dialogs_moc"],
 )

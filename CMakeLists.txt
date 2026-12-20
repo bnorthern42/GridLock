@@ -783,6 +783,8 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/views/editor/SourceCodeViewOverlays.cpp
   src/ui/views/editor/EditorRefactorController.cpp
   src/ui/dialogs/RefactorPreviewDialog.cpp
+  src/ui/dialogs/FieldMethodPickerDialog.cpp
+  src/ui/dialogs/ExtractDialog.cpp
   src/ui/views/editor/SourceCodeViewInteraction.cpp
   src/ui/views/editor/SourceCodeViewInputEvents.cpp
   src/ui/views/editor/SourceCodeViewHover.cpp
@@ -954,6 +956,8 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/debugger/AttachProcessDialog.hpp
   src/ui/dialogs/debugger/CheckpointDialog.hpp
   src/ui/dialogs/RefactorPreviewDialog.hpp
+  src/ui/dialogs/FieldMethodPickerDialog.hpp
+  src/ui/dialogs/ExtractDialog.hpp
   src/ui/dialogs/debugger/ConditionalBreakpointDialog.hpp
   src/ui/dialogs/debugger/EventPointEditorDialog.hpp
   src/ui/widgets/debugger/ActionPipelineEditorWidget.hpp
@@ -1863,6 +1867,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(test_refactor_editor_integration tests/ui/test_refactor_editor_integration.cpp ${GRIDLOCK_QRC_FILES})
   target_link_libraries(test_refactor_editor_integration PRIVATE gridlock_ui gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(test_refactor_editor_integration test_refactor_editor_integration)
+
+  add_executable(test_refactor_dialogs tests/ui/test_refactor_dialogs.cpp ${GRIDLOCK_QRC_FILES})
+  target_link_libraries(test_refactor_dialogs PRIVATE gridlock_ui gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(test_refactor_dialogs test_refactor_dialogs)
 
   add_executable(test_execution_control_core tests/core/test_execution_control_core.cpp)
   target_link_libraries(test_execution_control_core PRIVATE gridlock_hpc Qt6::Test)
