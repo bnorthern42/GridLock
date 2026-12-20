@@ -294,6 +294,8 @@ core_src_files = [
   'src/core/git/GitPowerOpsHistoryExtras.cpp',
   'src/core/FileColorHighlightService.cpp',
   'src/core/refactor/RefactorValidator.cpp',
+  'src/core/refactor/RefactorRegistry.cpp',
+  'src/core/refactor/RefactorService.cpp',
   'src/core/managers/ConfigManager.cpp',
   'src/core/managers/ConfigManagerPreferences.cpp',
   'src/core/managers/ConfigManagerToml.cpp',
@@ -2009,6 +2011,17 @@ test_refactor_validator = executable('test_refactor_validator',
   build_by_default : false,
 )
 test('test_refactor_validator', test_refactor_validator,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+test_refactor_registry = executable('test_refactor_registry',
+  ['tests/core/test_refactor_registry.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_refactor_registry.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_core_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('test_refactor_registry', test_refactor_registry,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 
