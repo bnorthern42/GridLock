@@ -8,6 +8,7 @@
 #include "LuaVmRuntime.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstring>
 #include <string>
@@ -414,18 +415,81 @@ int l_buf_clear_namespace(lua_State* L) {
 
 // --- gl.keymap ---
 
+GridLockStatus GRIDLOCK_CALL trampolineMenuSeparatorFn(void*,
+                                                       const char*,
+                                                       const char*) noexcept {
+  return GRIDLOCK_OK;
+}
+
+bool registerLuaMenuSeparator(LuaVmRuntime* rt, const std::string& menuPath) {
+  if (!rt || !rt->host()->keymap || !rt->host()->keymap->register_command) return false;
+  static std::atomic<uint64_t> s_sepSeq{1u};
+  const std::string sepId = "lua.menu_sep_" + std::to_string(s_sepSeq.fetch_add(1u, std::memory_order_relaxed));
+  const std::string encodedDesc = "__gl_menu__:" + menuPath;
+  gridlock_command_desc_t desc = {};
+  desc.struct_size = static_cast<uint32_t>(sizeof(desc));
+  desc.command_id_utf8 = sepId.c_str();
+  desc.title_utf8 = "__gridlock_menu_separator__";
+  desc.description_utf8 = encodedDesc.c_str();
+  desc.callback = &trampolineMenuSeparatorFn;
+  desc.plugin_ctx = nullptr;
+  const GridLockStatus st = rt->host()->keymap->register_command(rt->host()->host_ctx, &desc);
+  if (st == GRIDLOCK_OK) {
+    rt->trackCommand(sepId);
+    return true;
+  }
+  return false;
+}
+
+int l_keymap_add_menu_separator(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt) return 0;
+  std::string menuPath;
+  if (lua_isstring(L, 1)) {
+    menuPath = lua_tostring(L, 1);
+  } else if (lua_istable(L, 1)) {
+    if (!optFieldString(L, 1, "menu", menuPath)) {
+      (void)optFieldString(L, 1, "menu_path", menuPath);
+    }
+  }
+  lua_pushboolean(L, registerLuaMenuSeparator(rt, menuPath) ? 1 : 0);
+  return 1;
+}
+
 int l_keymap_register_command(lua_State* L) {
   LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
   if (!rt || !rt->host()->keymap || !rt->host()->keymap->register_command) return 0;
+  if (lua_istable(L, 1)) {
+    std::string typeStr;
+    const bool isSep = optFieldBool(L, 1, "separator", false) ||
+                       (optFieldString(L, 1, "type", typeStr) && toLowerCopy(typeStr.c_str()) == "separator");
+    if (isSep) {
+      std::string menuPath;
+      if (!optFieldString(L, 1, "menu", menuPath)) {
+        (void)optFieldString(L, 1, "menu_path", menuPath);
+      }
+      lua_pushboolean(L, registerLuaMenuSeparator(rt, menuPath) ? 1 : 0);
+      return 1;
+    }
+  }
   const char* cmdId = luaL_checkstring(L, 1);
   const char* title = luaL_checkstring(L, 2);
   luaL_checktype(L, 3, LUA_TFUNCTION);
   const char* descText = luaL_optstring(L, 4, "");
   uint32_t faIcon = 0u;
+  std::string menuPath;
   if (lua_isnumber(L, 5)) {
     faIcon = static_cast<uint32_t>(std::max<lua_Integer>(0, lua_tointeger(L, 5)));
   } else if (lua_istable(L, 5)) {
     faIcon = static_cast<uint32_t>(std::max<lua_Integer>(0, optFieldInt(L, 5, "fa_icon", 0)));
+    if (!optFieldString(L, 5, "menu", menuPath)) {
+      (void)optFieldString(L, 5, "menu_path", menuPath);
+    }
+  }
+
+  std::string encodedDesc = descText ? descText : "";
+  if (!menuPath.empty()) {
+    encodedDesc = "__gl_menu__:" + menuPath + "\n" + encodedDesc;
   }
 
   void* slot = rt->retainCallback(3, cmdId);
@@ -434,7 +498,7 @@ int l_keymap_register_command(lua_State* L) {
   desc.fa_icon_code = faIcon;
   desc.command_id_utf8 = cmdId;
   desc.title_utf8 = title;
-  desc.description_utf8 = descText;
+  desc.description_utf8 = encodedDesc.c_str();
   desc.callback = &trampolineCommandFn;
   desc.plugin_ctx = slot;
   const GridLockStatus st = rt->host()->keymap->register_command(rt->host()->host_ctx, &desc);
@@ -807,6 +871,7 @@ void registerLuaCoreBindings(lua_State* L, LuaVmRuntime* /*rt*/, int glTableIdx)
 
   static constexpr luaL_Reg kKeymapFuncs[] = {
       {"register_command", &l_keymap_register_command},
+      {"add_menu_separator", &l_keymap_add_menu_separator},
       {"set", &l_keymap_set},
       {"del", &l_keymap_del},
       {"register_group", &l_keymap_register_group},

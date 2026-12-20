@@ -634,7 +634,7 @@ ui_src_files = [
   'src/ui/utils/DockPanelIcons.cpp',
   'src/ui/widgets/DocksAndPanelsGridWidget.cpp',
   'src/ui/mainwindow/MainWindowExecution.cpp', 'src/ui/mainwindow/MainWindowLaunch.cpp', 'src/ui/mainwindow/MainWindowInspection.cpp',
-  'src/ui/mainwindow/MainWindowBuild.cpp', 'src/ui/mainwindow/MainWindowPlugins.cpp', 'src/ui/mainwindow/MainWindowPluginSurfaces.cpp',
+  'src/ui/mainwindow/MainWindowBuild.cpp', 'src/ui/mainwindow/MainWindowPlugins.cpp', 'src/ui/mainwindow/MainWindowPluginMenuBuilder.cpp', 'src/ui/mainwindow/MainWindowPluginSurfaces.cpp',
   'src/ui/views/mpi/ServerRackView.cpp',
   'src/ui/views/mpi/MpiCartesianGridWidget.cpp', 'src/ui/views/editor/SourceCodeView.cpp', 'src/ui/views/editor/SourceCodeViewTheme.cpp', 'src/ui/views/editor/SourceCodeViewCodeActions.cpp', 'src/ui/views/editor/LspCodeActionPopup.cpp', 'src/ui/views/editor/LspDiagnosticHoverCard.cpp', 'src/ui/views/editor/LspSignaturePopup.cpp', 'src/ui/views/editor/GitGutterPopovers.cpp', 'src/ui/views/editor/SourceCodeViewGitMenu.cpp', 'src/ui/views/editor/SnippetHoverCard.cpp', 'src/ui/views/editor/SnippetSyntaxHighlighter.cpp', 'src/ui/widgets/WhatKeyPopup.cpp', 'src/ui/widgets/PerfHudOverlay.cpp', 'src/ui/input/KeyChordDispatcher.cpp', 'src/ui/views/editor/EventPointVisuals.cpp', 'src/ui/views/editor/SourceCodeViewGutter.cpp', 'src/ui/views/editor/SourceCodeViewGutterPaint.cpp', 'src/ui/views/editor/SourceCodeViewOverlays.cpp', 'src/ui/views/editor/SourceCodeViewInteraction.cpp', 'src/ui/views/editor/SourceCodeViewInputEvents.cpp', 'src/ui/views/editor/SourceCodeViewHover.cpp', 'src/ui/views/editor/SourceCodeEditingHelpers.cpp', 'src/ui/views/editor/EditorBreadcrumbBar.cpp',
   'src/ui/views/editor/CsvTablePreviewWidget.cpp',

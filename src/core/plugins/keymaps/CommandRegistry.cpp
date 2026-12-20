@@ -50,12 +50,29 @@ GridLockStatus CommandRegistry::registerCommand(uint32_t ownerPluginId,
   entry.ownerPluginId = ownerPluginId;
   entry.pluginIdStr = pluginIdStr;
   entry.commandId = cmdId;
-  entry.title = (desc->title_utf8 && desc->title_utf8[0] != '\0')
-                    ? QString::fromUtf8(desc->title_utf8).trimmed()
-                    : cmdId;
-  entry.description = desc->description_utf8 ? QString::fromUtf8(desc->description_utf8).trimmed() : QString();
+  const QString rawTitle = (desc->title_utf8 && desc->title_utf8[0] != '\0')
+                               ? QString::fromUtf8(desc->title_utf8).trimmed()
+                               : cmdId;
+  QString rawDesc = desc->description_utf8 ? QString::fromUtf8(desc->description_utf8) : QString();
+  static const QString kMenuPrefix = QStringLiteral("__gl_menu__:");
+  if (rawDesc.startsWith(kMenuPrefix)) {
+    const qsizetype nl = rawDesc.indexOf(QLatin1Char('\n'));
+    if (nl < 0) {
+      entry.menuPath = rawDesc.mid(kMenuPrefix.size()).trimmed();
+      rawDesc.clear();
+    } else {
+      entry.menuPath = rawDesc.mid(kMenuPrefix.size(), nl - kMenuPrefix.size()).trimmed();
+      rawDesc = rawDesc.mid(nl + 1).trimmed();
+    }
+  } else {
+    rawDesc = rawDesc.trimmed();
+  }
+  entry.isSeparator = (rawTitle == QLatin1String("__gridlock_menu_separator__") ||
+                       cmdId.startsWith(QLatin1String("lua.menu_sep_")));
+  entry.title = entry.isSeparator ? QString() : rawTitle;
+  entry.description = rawDesc;
   entry.faIconCode = desc->fa_icon_code;
-  entry.hiddenFromMenu = cmdId.startsWith(QStringLiteral("lua.keymap_fn_"));
+  entry.hiddenFromMenu = !entry.isSeparator && cmdId.startsWith(QStringLiteral("lua.keymap_fn_"));
   entry.callback = desc->callback;
   entry.pluginCtx = desc->plugin_ctx;
 
@@ -105,6 +122,7 @@ GridLockStatus CommandRegistry::invokeCommand(const QString& commandId, const QS
     }
     if (!found) return GRIDLOCK_ERR_NOT_FOUND;
   }
+  if (target.isSeparator) return GRIDLOCK_OK;
   const QByteArray idUtf8 = target.commandId.toUtf8();
   const QByteArray argsUtf8 = args.toUtf8();
   auto* hostBridge = qobject_cast<PluginHostBridge*>(parent());

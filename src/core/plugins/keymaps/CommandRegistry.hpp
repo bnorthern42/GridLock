@@ -30,8 +30,12 @@ struct RegisteredPluginCommand {
   QString title;
   /// @brief Optional one-line description shown in palette results.
   QString description;
+  /// @brief Optional target menu path (for example `"VCS"`, `"Tools"`, `"VCS/Custom"`); empty defaults to `Tools -> Plugins`.
+  QString menuPath;
   /// @brief Optional Font Awesome 7 / QtAwesome glyph codepoint (`0` = default host icon).
   uint32_t faIconCode = 0u;
+  /// @brief When true, renders as a horizontal separator bar (`QMenu::addSeparator()`) in the target menu.
+  bool isSeparator = false;
   /// @brief When true, omitted from user-facing menus and palette listings while remaining invokable by keymaps or scripts.
   bool hiddenFromMenu = false;
   /// @brief C99 callback executed when the command is invoked.

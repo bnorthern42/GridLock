@@ -8,6 +8,7 @@
 #include "LuaVmRuntime.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <string>
 #include <vector>
@@ -740,6 +741,144 @@ int l_ui_close_pane(lua_State* L) {
   return 1;
 }
 
+GridLockStatus GRIDLOCK_CALL trampolineUiMenuCommandFn(void* pluginCtx,
+                                                       const char* commandIdUtf8,
+                                                       const char* argsUtf8) noexcept {
+  try {
+    const auto cb = LuaVmRuntime::resolveCallback(pluginCtx);
+    if (!cb.has_value()) return GRIDLOCK_ERR_INVALID_ARG;
+    lua_State* L = cb->state;
+    lua_rawgeti(L, LUA_REGISTRYINDEX, cb->luaFuncRef);
+    lua_pushstring(L, argsUtf8 ? argsUtf8 : "");
+    lua_pushstring(L, commandIdUtf8 ? commandIdUtf8 : "");
+    (void)cb->runtime->runProtectedCall(2, 0, "gl.ui.add_menu_item");
+    return GRIDLOCK_OK;
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL trampolineUiMenuSepFn(void*, const char*, const char*) noexcept {
+  return GRIDLOCK_OK;
+}
+
+bool registerUiMenuSeparator(LuaVmRuntime* rt, const std::string& menuPath) {
+  if (!rt || !rt->host()->keymap || !rt->host()->keymap->register_command) return false;
+  static std::atomic<uint64_t> s_uiSepSeq{100000u};
+  const std::string sepId = "lua.menu_sep_" + std::to_string(s_uiSepSeq.fetch_add(1u, std::memory_order_relaxed));
+  const std::string encodedDesc = "__gl_menu__:" + menuPath;
+  gridlock_command_desc_t desc = {};
+  desc.struct_size = static_cast<uint32_t>(sizeof(desc));
+  desc.command_id_utf8 = sepId.c_str();
+  desc.title_utf8 = "__gridlock_menu_separator__";
+  desc.description_utf8 = encodedDesc.c_str();
+  desc.callback = &trampolineUiMenuSepFn;
+  desc.plugin_ctx = nullptr;
+  const GridLockStatus st = rt->host()->keymap->register_command(rt->host()->host_ctx, &desc);
+  if (st == GRIDLOCK_OK) {
+    rt->trackCommand(sepId);
+    return true;
+  }
+  return false;
+}
+
+int l_ui_add_menu_separator(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt) return 0;
+  std::string menuPath;
+  if (lua_isstring(L, 1)) {
+    menuPath = lua_tostring(L, 1);
+  } else if (lua_istable(L, 1)) {
+    if (!optFieldString(L, 1, "menu", menuPath)) {
+      (void)optFieldString(L, 1, "menu_path", menuPath);
+    }
+  }
+  lua_pushboolean(L, registerUiMenuSeparator(rt, menuPath) ? 1 : 0);
+  return 1;
+}
+
+int l_ui_add_menu_item(lua_State* L) {
+  LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
+  if (!rt || !rt->host()->keymap || !rt->host()->keymap->register_command) return 0;
+
+  std::string menuPath;
+  std::string title;
+  std::string cmdId;
+  std::string descText;
+  uint32_t faIcon = 0u;
+  int fnStackIdx = 0;
+
+  if (lua_istable(L, 1)) {
+    if (!optFieldString(L, 1, "menu", menuPath)) {
+      (void)optFieldString(L, 1, "menu_path", menuPath);
+    }
+    std::string typeStr;
+    if (optFieldBool(L, 1, "separator", false) ||
+        (optFieldString(L, 1, "type", typeStr) && toLowerCopy(typeStr.c_str()) == "separator")) {
+      lua_pushboolean(L, registerUiMenuSeparator(rt, menuPath) ? 1 : 0);
+      return 1;
+    }
+    if (!optFieldString(L, 1, "title", title)) {
+      (void)optFieldString(L, 1, "label", title);
+    }
+    (void)optFieldString(L, 1, "id", cmdId);
+    (void)optFieldString(L, 1, "desc", descText);
+    faIcon = static_cast<uint32_t>(std::max<lua_Integer>(0, optFieldInt(L, 1, "fa_icon", 0)));
+    lua_getfield(L, 1, "callback");
+    if (!lua_isfunction(L, -1)) {
+      lua_pop(L, 1);
+      lua_getfield(L, 1, "on_click");
+    }
+    if (!lua_isfunction(L, -1)) {
+      lua_pop(L, 1);
+      return luaL_error(L, "gl.ui.add_menu_item: descriptor requires 'callback' function or separator=true");
+    }
+    fnStackIdx = lua_gettop(L);
+  } else {
+    menuPath = luaL_checkstring(L, 1);
+    if (lua_istable(L, 2)) {
+      std::string typeStr;
+      if (optFieldBool(L, 2, "separator", false) ||
+          (optFieldString(L, 2, "type", typeStr) && toLowerCopy(typeStr.c_str()) == "separator")) {
+        lua_pushboolean(L, registerUiMenuSeparator(rt, menuPath) ? 1 : 0);
+        return 1;
+      }
+      return luaL_error(L, "gl.ui.add_menu_item: expected title string or {separator=true}");
+    }
+    title = luaL_checkstring(L, 2);
+    luaL_checktype(L, 3, LUA_TFUNCTION);
+    fnStackIdx = 3;
+    if (lua_istable(L, 4)) {
+      (void)optFieldString(L, 4, "id", cmdId);
+      (void)optFieldString(L, 4, "desc", descText);
+      faIcon = static_cast<uint32_t>(std::max<lua_Integer>(0, optFieldInt(L, 4, "fa_icon", 0)));
+    }
+  }
+
+  if (title.empty()) {
+    return luaL_error(L, "gl.ui.add_menu_item: non-empty title required");
+  }
+  if (cmdId.empty()) {
+    static std::atomic<uint64_t> s_uiMenuItemSeq{1u};
+    cmdId = "lua.menu_item_" + std::to_string(s_uiMenuItemSeq.fetch_add(1u, std::memory_order_relaxed));
+  }
+  const std::string encodedDesc = "__gl_menu__:" + menuPath + "\n" + descText;
+  void* slot = rt->retainCallback(fnStackIdx, cmdId);
+  gridlock_command_desc_t desc = {};
+  desc.struct_size = static_cast<uint32_t>(sizeof(desc));
+  desc.fa_icon_code = faIcon;
+  desc.command_id_utf8 = cmdId.c_str();
+  desc.title_utf8 = title.c_str();
+  desc.description_utf8 = encodedDesc.c_str();
+  desc.callback = &trampolineUiMenuCommandFn;
+  desc.plugin_ctx = slot;
+  const GridLockStatus st = rt->host()->keymap->register_command(rt->host()->host_ctx, &desc);
+  if (st == GRIDLOCK_OK) rt->trackCommand(cmdId);
+  else rt->releaseCallbackSlot(slot);
+  lua_pushboolean(L, st == GRIDLOCK_OK ? 1 : 0);
+  return 1;
+}
+
 }  // namespace
 
 void registerLuaDbgUiBindings(lua_State* L, LuaVmRuntime* /*rt*/, int glTableIdx) {
@@ -775,6 +914,8 @@ void registerLuaDbgUiBindings(lua_State* L, LuaVmRuntime* /*rt*/, int glTableIdx
       {"split_pane", &l_ui_split_pane},
       {"focus_pane", &l_ui_focus_pane},
       {"close_pane", &l_ui_close_pane},
+      {"add_menu_item", &l_ui_add_menu_item},
+      {"add_menu_separator", &l_ui_add_menu_separator},
       {nullptr, nullptr},
   };
   lua_newtable(L);

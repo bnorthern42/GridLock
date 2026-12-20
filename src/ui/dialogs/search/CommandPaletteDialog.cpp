@@ -752,7 +752,7 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
     if (auto* pm = mainWindow->pluginManager(); pm && pm->hostBridge()) {
         const QPointer<gridlock::core::plugins::PluginHostBridge> bridgeGuard(pm->hostBridge());
         for (const auto& cmd : bridgeGuard->commandRegistry()->commands()) {
-            if (cmd.hiddenFromMenu) continue;
+            if (cmd.hiddenFromMenu || cmd.isSeparator) continue;
             const QString hint = bridgeGuard->keymapEngine()->shortcutHintForCommand(cmd.commandId);
             const QString label = QStringLiteral("%1 (%2)").arg(cmd.title, cmd.commandId);
             const QString sub = cmd.description.isEmpty()

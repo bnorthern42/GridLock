@@ -13,6 +13,7 @@
 #include <QFileInfo>
 #include <QListWidget>
 #include <QMenu>
+#include <QMenuBar>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTemporaryDir>
@@ -475,6 +476,70 @@ class TestPluginPlaygroundUi : public QObject {
       QApplication::processEvents();
       QCOMPARE(caliWidget->profilerView()->loadedRuns().size(), 2);
     }
+  }
+
+  void testLuaMenuSeparatorsOrderingDedupAndUnload() {
+    QTemporaryDir isoCfgDir;
+    QVERIFY(isoCfgDir.isValid());
+    const bool hadCfgEnv = qEnvironmentVariableIsSet("GRIDLOCK_CONFIG_DIR");
+    const QByteArray prevCfgEnv = qgetenv("GRIDLOCK_CONFIG_DIR");
+    qputenv("GRIDLOCK_CONFIG_DIR", isoCfgDir.path().toUtf8());
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", isoCfgDir.path().toUtf8());
+    gridlock::core::ConfigManager::setConfigDirectoryOverride(isoCfgDir.path());
+    auto restore = qScopeGuard([&]() {
+      gridlock::core::ConfigManager::setConfigDirectoryOverride(QString());
+      if (hadCfgEnv) qputenv("GRIDLOCK_CONFIG_DIR", prevCfgEnv);
+      else qunsetenv("GRIDLOCK_CONFIG_DIR");
+    });
+
+    gridlock::ui::MainWindow mw;
+    mw.show();
+    QApplication::processEvents();
+    auto* pm = mw.pluginManager();
+    QVERIFY(pm != nullptr && pm->hostBridge() != nullptr);
+
+    QMenu* vcsMenu = nullptr;
+    for (QAction* topAct : mw.menuBar()->actions()) {
+      if (topAct && topAct->menu() && topAct->menu()->objectName() == QLatin1String("vcsMenu")) {
+        vcsMenu = topAct->menu();
+        break;
+      }
+    }
+    QVERIFY(vcsMenu != nullptr);
+    const int baseVcsActionCount = vcsMenu->actions().size();
+
+    gridlock::core::plugins::PluginPlaygroundRunner runner(pm);
+    const QString luaScript = QStringLiteral(
+        "gl.ui.add_menu_separator('VCS')\n"
+        "gl.ui.add_menu_item('VCS', 'Item A', function() end)\n"
+        "gl.ui.add_menu_separator('VCS')\n"
+        "gl.ui.add_menu_item({ menu = 'VCS', separator = true })\n"
+        "gl.ui.add_menu_item({ menu = 'VCS', type = 'separator' })\n"
+        "gl.ui.add_menu_item('VCS', 'Item B', function() end)\n"
+        "gl.ui.add_menu_separator('VCS')\n");
+    QVERIFY2(runner.reloadBuffer(luaScript, QStringLiteral("playground://menu_sep_test.lua")),
+             "Lua playground script registering menu items and separators must load cleanly");
+    QApplication::processEvents();
+
+    const QList<QAction*> afterLoad = vcsMenu->actions();
+    // Expect exact appended slice: [boundarySep, Item A, separator, Item B] (4 actions total).
+    QCOMPARE(afterLoad.size(), baseVcsActionCount + 4);
+    QVERIFY(afterLoad[baseVcsActionCount]->isSeparator());
+    QCOMPARE(afterLoad[baseVcsActionCount + 1]->text(), QStringLiteral("Item A"));
+    QVERIFY(afterLoad[baseVcsActionCount + 2]->isSeparator());
+    QCOMPARE(afterLoad[baseVcsActionCount + 3]->text(), QStringLiteral("Item B"));
+
+    // Assert zero consecutive stacked separators anywhere in vcsMenu and no trailing separator.
+    for (int i = 1; i < afterLoad.size(); ++i) {
+      QVERIFY2(!(afterLoad[i - 1]->isSeparator() && afterLoad[i]->isSeparator()),
+               "Consecutive separators must collapse cleanly");
+    }
+    QVERIFY(!afterLoad.last()->isSeparator());
+
+    // Unloading the plugin removes all injected items and separator bars cleanly without manual clearing.
+    runner.unloadActive();
+    QApplication::processEvents();
+    QCOMPARE(vcsMenu->actions().size(), baseVcsActionCount);
   }
 };
 
