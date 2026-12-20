@@ -7,6 +7,7 @@
 
 #include "core/editor/BufferEngine.hpp"
 #include "core/managers/ConfigManager.hpp"
+#include "ui/EditorTabManager.hpp"
 #include "ui/dialogs/preferences/EditingBehaviorPages.hpp"
 #include "ui/editor/EditorController.hpp"
 #include "ui/editor/EditorViewport.hpp"
@@ -16,7 +17,10 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QFile>
+#include <QInputMethodEvent>
 #include <QKeyEvent>
+#include <QPointer>
 #include <QScopeGuard>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -46,6 +50,9 @@ class EmacsModeTests : public QObject {
   void testMarkRegionKillCopyYankAndCycle();
   void testCtrlGCancelsMarkAndPendingCxChord();
   void testMutualExclusivityWithVimMode();
+  void testMultiByteUtf8EmojiAndCrlfKillRingMath();
+  void testEditorViewportImeCompositionCancelAndCommit();
+  void testEditorTabManagerSplitsRapidOpenCloseTeardown();
 };
 
 void EmacsModeTests::testMovementChords() {
@@ -234,6 +241,165 @@ void EmacsModeTests::testMutualExclusivityWithVimMode() {
   QVERIFY(!page.vimMode());
   QVERIFY(!vimChk->isChecked());
   QCOMPARE(modeCombo->currentData().toString(), QStringLiteral("emacs"));
+}
+
+void EmacsModeTests::testMultiByteUtf8EmojiAndCrlfKillRingMath() {
+  // Multi-byte UTF-8: 'α'(2B), '日'(3B), '🚀'(4B), '🔥'(4B) with Windows CRLF line endings.
+  const std::string crlfUtf8 =
+      "\xCE\xB1\xF0\x9F\x9A\x80" "x\r\n"          // line 0: "α🚀x\r\n" (2 + 4 + 1 = 7 content bytes, +2 CRLF)
+      "\xE6\x97\xA5\xE6\x9C\xAC\xF0\x9F\x94\xA5\r\n"  // line 1: "日本🔥\r\n" (3 + 3 + 4 = 10 content bytes, +2 CRLF)
+      "end";
+  BufferEngine engine(crlfUtf8);
+  EditorViewport vp(&engine);
+  EditorController ctrl(&vp);
+  ctrl.set_emacs_mode_enabled(true);
+  engine.set_cursor(0);
+
+  // C-f steps by complete UTF-8 codepoints (2B -> 6B -> 7B), never landing mid-codepoint.
+  QVERIFY(sendKey(ctrl, Qt::Key_F, Qt::ControlModifier));
+  QCOMPARE(engine.selections().primary().active_byte, size_t{2});
+  QVERIFY(sendKey(ctrl, Qt::Key_F, Qt::ControlModifier));
+  QCOMPARE(engine.selections().primary().active_byte, size_t{6});
+  QVERIFY(sendKey(ctrl, Qt::Key_F, Qt::ControlModifier));
+  QCOMPARE(engine.selections().primary().active_byte, size_t{7});
+  QVERIFY(sendKey(ctrl, Qt::Key_B, Qt::ControlModifier));
+  QCOMPARE(engine.selections().primary().active_byte, size_t{6});
+  QVERIFY(sendKey(ctrl, Qt::Key_B, Qt::ControlModifier));
+  QCOMPARE(engine.selections().primary().active_byte, size_t{2});
+
+  // C-Space + C-f marks the 4-byte emoji '🚀', C-w kills exact 4 bytes, C-y restores it.
+  QVERIFY(sendKey(ctrl, Qt::Key_Space, Qt::ControlModifier));
+  QVERIFY(sendKey(ctrl, Qt::Key_F, Qt::ControlModifier));
+  QVERIFY(sendKey(ctrl, Qt::Key_W, Qt::ControlModifier));
+  QCOMPARE(ctrl.emacs_handler().kill_ring().front(), std::string("\xF0\x9F\x9A\x80"));
+  QCOMPARE(engine.line_text(0), std::string("\xCE\xB1" "x"));
+  QVERIFY(sendKey(ctrl, Qt::Key_Y, Qt::ControlModifier));
+  QCOMPARE(engine.line_text(0), std::string("\xCE\xB1\xF0\x9F\x9A\x80" "x"));
+
+  // C-a + C-k + C-k on CRLF line 0 kills content, then kills full CRLF newline without stranding '\r'.
+  QVERIFY(sendKey(ctrl, Qt::Key_A, Qt::ControlModifier));
+  QCOMPARE(engine.selections().primary().active_byte, size_t{0});
+  QVERIFY(sendKey(ctrl, Qt::Key_K, Qt::ControlModifier));
+  QCOMPARE(ctrl.emacs_handler().kill_ring().front(), std::string("\xCE\xB1\xF0\x9F\x9A\x80" "x"));
+  QVERIFY(sendKey(ctrl, Qt::Key_K, Qt::ControlModifier));
+  QCOMPARE(ctrl.emacs_handler().kill_ring().front(), std::string("\xCE\xB1\xF0\x9F\x9A\x80" "x\r\n"));
+  QCOMPARE(engine.line_text(0), std::string("\xE6\x97\xA5\xE6\x9C\xAC\xF0\x9F\x94\xA5"));
+
+  // C-e lands at content_end_byte (10, before \r\n), C-n moves to "end", C-y yanks killed UTF-8 CRLF cleanly.
+  QVERIFY(sendKey(ctrl, Qt::Key_E, Qt::ControlModifier));
+  QCOMPARE(engine.selections().primary().active_byte, size_t{10});
+  QVERIFY(sendKey(ctrl, Qt::Key_N, Qt::ControlModifier));
+  QCOMPARE(engine.offset_to_point(engine.selections().primary().active_byte).line, size_t{1});
+  QVERIFY(sendKey(ctrl, Qt::Key_Y, Qt::ControlModifier));
+  QVERIFY(engine.text().find("\xCE\xB1\xF0\x9F\x9A\x80" "x\r\n") != std::string::npos);
+}
+
+void EmacsModeTests::testEditorViewportImeCompositionCancelAndCommit() {
+  const std::string original = "int rank = 0;\nreturn rank;\n";
+  BufferEngine engine(original);
+  EditorViewport vp(&engine);
+  vp.resize(640, 320);
+  EditorController ctrl(&vp);
+  engine.set_cursor(4);  // right before "rank"
+  const size_t initialUndoDepth = engine.history().undo_depth();
+
+  // 1. IME preedit start -> update -> cancellation (empty preedit & empty commit) must leave PieceTable untouched.
+  {
+    QInputMethodEvent preeditStart(QStringLiteral("か"), {});
+    QCoreApplication::sendEvent(vp.viewport(), &preeditStart);
+    QInputMethodEvent preeditUpdate(QStringLiteral("かん"), {});
+    QCoreApplication::sendEvent(vp.viewport(), &preeditUpdate);
+    QInputMethodEvent preeditCancel(QString(), {});
+    QCoreApplication::sendEvent(vp.viewport(), &preeditCancel);
+  }
+  QCOMPARE(engine.text(), original);
+  QCOMPARE(engine.history().undo_depth(), initialUndoDepth);
+  QCOMPARE(engine.selections().primary().active_byte, size_t{4});
+
+  // 2. IME commit inserts valid multi-byte UTF-8 cleanly and supports undo back to exact original text.
+  {
+    QInputMethodEvent commitEv;
+    commitEv.setCommitString(QString::fromUtf8("\xE6\x97\xA5\xE6\x9C\xAC\xF0\x9F\x9A\x80_"));
+    QCoreApplication::sendEvent(vp.viewport(), &commitEv);
+  }
+  QCOMPARE(engine.text(), std::string("int \xE6\x97\xA5\xE6\x9C\xAC\xF0\x9F\x9A\x80_rank = 0;\nreturn rank;\n"));
+  QVERIFY(engine.undo());
+  QCOMPARE(engine.text(), original);
+
+  // 3. Read-only mode must ignore IME commit without mutating PieceTable.
+  ctrl.set_read_only(true);
+  {
+    QInputMethodEvent roCommit;
+    roCommit.setCommitString(QStringLiteral("BLOCKED"));
+    QCoreApplication::sendEvent(vp.viewport(), &roCommit);
+  }
+  QCOMPARE(engine.text(), original);
+}
+
+void EmacsModeTests::testEditorTabManagerSplitsRapidOpenCloseTeardown() {
+  QTemporaryDir tmpDir;
+  QVERIFY(tmpDir.isValid());
+  QStringList paths;
+  for (int i = 0; i < 6; ++i) {
+    const QString p = tmpDir.filePath(QStringLiteral("kernel_%1.cpp").arg(i));
+    QFile f(p);
+    QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+    f.write(QStringLiteral("int kernel_%1() { return %1; }\n").arg(i).toUtf8());
+    paths.append(p);
+  }
+
+  gridlock::ui::EditorTabManager tabMgr;
+  tabMgr.resize(1024, 600);
+  tabMgr.setUnsavedPromptHandler([](const QString&) { return QMessageBox::Discard; });
+  tabMgr.show();
+  QApplication::processEvents();
+
+  QVector<QPointer<SourceCodeView>> trackedViews;
+
+  // Rapidly open tabs, open copies in horizontal & vertical splits, move tabs across panes, and close/re-split.
+  for (int round = 0; round < 3; ++round) {
+    for (const QString& p : paths) {
+      if (SourceCodeView* v = tabMgr.openFile(p)) trackedViews.append(v);
+    }
+    QCOMPARE(tabMgr.primaryTabWidget()->count(), paths.size());
+
+    SourceCodeView* splitV = tabMgr.openFileInSplit(paths[1], Qt::Horizontal);
+    QVERIFY(splitV != nullptr);
+    trackedViews.append(splitV);
+    QVERIFY(tabMgr.isSplitActive());
+    QCOMPARE(tabMgr.splitOrientation(), Qt::Horizontal);
+
+    SourceCodeView* copyV = tabMgr.openTabCopyInSplit(tabMgr.primaryTabWidget(), 0, Qt::Vertical);
+    QVERIFY(copyV != nullptr);
+    trackedViews.append(copyV);
+    QCOMPARE(tabMgr.splitOrientation(), Qt::Vertical);
+    QVERIFY(tabMgr.secondaryTabWidget()->count() >= 2);
+
+    QVERIFY(tabMgr.moveTabToOtherSplit(tabMgr.primaryTabWidget(), 0));
+    QVERIFY(tabMgr.closeTabInPane(tabMgr.secondaryTabWidget(), 0));
+    QVERIFY(tabMgr.closeTabInPane(tabMgr.primaryTabWidget(), 0));
+
+    tabMgr.closeSplit();
+    QVERIFY(!tabMgr.isSplitActive());
+    QCOMPARE(tabMgr.secondaryTabWidget()->count(), 0);
+
+    // Re-split via splitEditor() and clearAllTabs() cleanly.
+    tabMgr.splitEditor(Qt::Horizontal);
+    QVERIFY(tabMgr.isSplitActive());
+    tabMgr.clearAllTabs();
+    QApplication::processEvents();
+    QVERIFY(!tabMgr.isSplitActive());
+    QCOMPARE(tabMgr.primaryTabWidget()->count(), 0);
+    QCOMPARE(tabMgr.secondaryTabWidget()->count(), 0);
+    QVERIFY(tabMgr.currentSourceCodeView() == nullptr);
+  }
+
+  // Every previously created SourceCodeView must have been cleanly destroyed (no leaks or dangling pointers).
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  QApplication::processEvents();
+  for (const auto& ptr : trackedViews) {
+    QVERIFY2(ptr.isNull(), "Leaked or uncollected SourceCodeView after rapid split teardown");
+  }
 }
 
 }  // namespace

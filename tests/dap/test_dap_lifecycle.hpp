@@ -64,4 +64,9 @@ private slots:
      * @brief Verifies failed DAP responses clean up correlation maps, Launching/Queued frames transmit, and active frames invalidate.
      */
     void testFailedResponsesStateTransitionsAndFrameInvalidation();
+
+    /**
+     * @brief Verifies DAP reverse-stepping unsupported errors and conditional data-watchpoint failure handling.
+     */
+    void testReverseStepUnsupportedAndWatchpointFailureHandling();
 };

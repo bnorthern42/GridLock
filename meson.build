@@ -1059,8 +1059,15 @@ test('mi_parser_tests', gridlock_mi_parser_tests, env: ['QT_QPA_PLATFORM=offscre
 
 gridlock_cliparser_tests = executable('gridlock_cliparser_tests', ['tests/core/test_cliparser.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_cliparser.cpp', dependencies : qt6_dep),
+  cpp_args : [
+    '-DGRIDLOCK_BIN_PATH="' + gridlock_exe.full_path() + '"',
+    '-DGRIDLOCK_TEST_DUMMY_PLUGIN_SO="' + test_dummy_plugin.full_path() + '"',
+    '-DGRIDLOCK_TEST_BAD_ABI_PLUGIN_SO="' + test_bad_abi_plugin.full_path() + '"',
+  ],
   dependencies : [gridlock_plugins_dep, qt6_test_dep], build_by_default : false)
-test('cliparser_tests', gridlock_cliparser_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+test('cliparser_tests', gridlock_cliparser_tests,
+  depends : [gridlock_exe, test_dummy_plugin, test_bad_abi_plugin],
+  env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_perf_hud_tests = executable('gridlock_perf_hud_tests', ['tests/ui/test_perf_hud.cpp'],
   qt6.compile_moc(sources : 'tests/ui/test_perf_hud.cpp', dependencies : qt6_dep),

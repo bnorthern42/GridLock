@@ -491,6 +491,103 @@ void TestDapLifecycle::testWriteVariableLocalsRefFallbackAndInstructionBroadcast
     }
 }
 
+void TestDapLifecycle::testReverseStepUnsupportedAndWatchpointFailureHandling() {
+    MockDapCoordinatorLifecycle dap;
+    dap.setMockProcessCount(2);
+    dap.setMockState(SessionState::Paused);
+
+    auto parseDapObj = [](const QByteArray& frame) -> QJsonObject {
+        const int sep = frame.indexOf("\r\n\r\n");
+        if (sep < 0) return {};
+        return QJsonDocument::fromJson(frame.mid(sep + 4)).object();
+    };
+    auto feedJson = [&](const QByteArray& json) {
+        const QByteArray frame = "Content-Length: " + QByteArray::number(json.size()) + "\r\n\r\n" + json;
+        dap.processRawData(frame);
+    };
+
+    QSignalSpy errSpy(&dap, &DapCoordinator::errorOccurred);
+    QSignalSpy sessErrSpy(&dap, &IBackendCoordinator::sessionErrorOccurred);
+    QSignalSpy wpHitSpy(&dap, &IBackendCoordinator::watchpointHit);
+
+    // 1. Reverse stepping commands emit DAP stepBack / reverseContinue; adapter unsupported errors must NOT kill session.
+    dap.allWrittenData.clear();
+    dap.reverseStepOver(0);
+    dap.reverseContinue(0);
+    dap.reverseStepInstruction(0);
+    QCOMPARE(dap.allWrittenData.size(), 3);
+
+    const QJsonObject revStepReq = parseDapObj(dap.allWrittenData[0]);
+    const QJsonObject revContReq = parseDapObj(dap.allWrittenData[1]);
+    const QJsonObject revInstReq = parseDapObj(dap.allWrittenData[2]);
+    QCOMPARE(revStepReq["command"].toString(), QStringLiteral("stepBack"));
+    QCOMPARE(revStepReq["arguments"].toObject()["threadId"].toInt(), 1);
+    QCOMPARE(revContReq["command"].toString(), QStringLiteral("reverseContinue"));
+    QCOMPARE(revInstReq["command"].toString(), QStringLiteral("stepBack"));
+    QCOMPARE(revInstReq["arguments"].toObject()["granularity"].toString(), QStringLiteral("instruction"));
+
+    for (const QJsonObject& req : {revStepReq, revContReq, revInstReq}) {
+        feedJson(QStringLiteral(
+                     "{\"type\":\"response\",\"request_seq\":%1,\"success\":false,\"command\":\"%2\",\"message\":\"Reverse execution unsupported\"}")
+                     .arg(req["seq"].toInt())
+                     .arg(req["command"].toString())
+                     .toUtf8());
+    }
+    QCOMPARE(errSpy.count(), 3);
+    QCOMPARE(sessErrSpy.count(), 0);
+    QVERIFY(dap.mockState() == SessionState::Running || dap.mockState() == SessionState::Paused);
+
+    // 2. Data watchpoint failure path A: dataBreakpointInfo returns success=false (cannot watch expression).
+    errSpy.clear();
+    dap.allWrittenData.clear();
+    dap.setDataWatchpoint(QStringLiteral("bad_expr"), WatchpointAccessMode::Write, 0);
+    QCOMPARE(dap.allWrittenData.size(), 1);
+    const QJsonObject infoReqA = parseDapObj(dap.allWrittenData.first());
+    QCOMPARE(infoReqA["command"].toString(), QStringLiteral("dataBreakpointInfo"));
+    QCOMPARE(infoReqA["arguments"].toObject()["name"].toString(), QStringLiteral("bad_expr"));
+
+    dap.allWrittenData.clear();
+    feedJson(QStringLiteral(
+                 "{\"type\":\"response\",\"request_seq\":%1,\"success\":false,\"command\":\"dataBreakpointInfo\",\"message\":\"Expression is not watchable\"}")
+                 .arg(infoReqA["seq"].toInt())
+                 .toUtf8());
+    QCOMPARE(errSpy.count(), 1);
+    QVERIFY(errSpy.first().at(0).toString().contains(QStringLiteral("not watchable")));
+    QVERIFY(dap.allWrittenData.isEmpty());  // Must NOT issue setDataBreakpoints on info failure.
+
+    // 3. Data watchpoint failure path B: dataBreakpointInfo succeeds, then setDataBreakpoints fails cleanly.
+    errSpy.clear();
+    dap.allWrittenData.clear();
+    dap.setDataWatchpoint(QStringLiteral("halo[0]"), WatchpointAccessMode::ReadWrite, 0);
+    QCOMPARE(dap.allWrittenData.size(), 1);
+    const QJsonObject infoReqB = parseDapObj(dap.allWrittenData.first());
+    dap.allWrittenData.clear();
+    feedJson(QStringLiteral(
+                 "{\"type\":\"response\",\"request_seq\":%1,\"success\":true,\"command\":\"dataBreakpointInfo\",\"body\":{\"dataId\":\"0x7000:8\",\"description\":\"halo[0]\"}}")
+                 .arg(infoReqB["seq"].toInt())
+                 .toUtf8());
+    QCOMPARE(dap.allWrittenData.size(), 1);
+    const QJsonObject setBpReq = parseDapObj(dap.allWrittenData.first());
+    QCOMPARE(setBpReq["command"].toString(), QStringLiteral("setDataBreakpoints"));
+
+    feedJson(QStringLiteral(
+                 "{\"type\":\"response\",\"request_seq\":%1,\"success\":false,\"command\":\"setDataBreakpoints\",\"message\":\"Hardware watchpoint registers exhausted\"}")
+                 .arg(setBpReq["seq"].toInt())
+                 .toUtf8());
+    QCOMPARE(errSpy.count(), 1);
+    QVERIFY(errSpy.first().at(0).toString().contains(QStringLiteral("exhausted")));
+    QCOMPARE(sessErrSpy.count(), 0);
+
+    // Removing the failed watchpoint sends an empty setDataBreakpoints list cleanly without crashing.
+    dap.allWrittenData.clear();
+    dap.removeDataWatchpoint(QStringLiteral("halo[0]"));
+    QCOMPARE(dap.allWrittenData.size(), 1);
+    const QJsonObject clearReq = parseDapObj(dap.allWrittenData.first());
+    QCOMPARE(clearReq["command"].toString(), QStringLiteral("setDataBreakpoints"));
+    QVERIFY(clearReq["arguments"].toObject()["breakpoints"].toArray().isEmpty());
+    QCOMPARE(wpHitSpy.count(), 0);
+}
+
 int run_dap_lifecycle(int argc, char** argv) {
   TestDapLifecycle tc;
   return QTest::qExec(&tc, argc, argv);

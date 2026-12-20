@@ -1187,7 +1187,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   gridlock_register_offscreen_test(mi_parser_tests gridlock_mi_parser_tests)
 
   add_executable(gridlock_cliparser_tests tests/core/test_cliparser.cpp)
+  target_compile_definitions(gridlock_cliparser_tests PRIVATE
+    GRIDLOCK_BIN_PATH="$<TARGET_FILE:gridlock>"
+    GRIDLOCK_TEST_DUMMY_PLUGIN_SO="$<TARGET_FILE:test_dummy_plugin>"
+    GRIDLOCK_TEST_BAD_ABI_PLUGIN_SO="$<TARGET_FILE:test_bad_abi_plugin>"
+  )
   target_link_libraries(gridlock_cliparser_tests PRIVATE gridlock_plugins Qt6::Test)
+  add_dependencies(gridlock_cliparser_tests gridlock test_dummy_plugin test_bad_abi_plugin)
   gridlock_register_offscreen_test(cliparser_tests gridlock_cliparser_tests)
 
   add_executable(gridlock_perf_hud_tests tests/ui/test_perf_hud.cpp)

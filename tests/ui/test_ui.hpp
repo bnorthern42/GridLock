@@ -130,6 +130,9 @@ private slots:
     /** @brief Verifies single startup rebuildToolbarFromLayout(), PluginReportDock creation before restoreState(), and State_v9 / Perspective_v9 / splitter preservation. */
     void testStartupStateV9PerspectiveAndSplitterPersistence();
 
+    /** @brief Verifies corrupted State_v9 dock blobs fall back cleanly to default layout and mid-session workspace switching stays safe with active debugger + floating docks. */
+    void testCorruptedStateV9FallbackAndMidSessionWorkspaceSwitch();
+
     /** @brief Verifies independent secondary split QTabWidget multi-tab lifecycle, active-pane focus highlights, tab-header Move/Split/Close context actions, and ProjectExplorer Open/Split file actions. */
     void testSplitTabBarsTabContextActionsAndProjectExplorerSplits();
 

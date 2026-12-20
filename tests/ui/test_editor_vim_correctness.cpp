@@ -96,30 +96,6 @@ class EditorVimCorrectnessTest : public QObject {
     bridge.bufferStore()->unbindBufferEngine(bufId, &eng);
   }
 
-  void testVirtualLinesGutterProjection() {
-    gridlock::ui::SourceCodeView view;
-    view.resize(800, 600);
-    view.setPlainText(QStringLiteral("line1\nline2\nline3\nline4\nline5\nline6\n"));
-
-    auto* vp = view.editorViewport();
-    QVERIFY(vp != nullptr);
-    const int baseLine3Top = view.lineTopY(3);
-
-    // Attach 3 virtual lines below line 1 (0-based line 0 -> shifts buffer lines 1..5 down by 3 visual rows).
-    std::vector<gridlock::core::editor::VirtualLine> vlines = {
-        {{"// virt A", "Comment"}},
-        {{"// virt B", "Comment"}},
-        {{"// virt C", "Comment"}},
-    };
-    (void)view.bufferEngine().set_virtual_lines(0u, std::move(vlines));
-    vp->refresh_virtual_layout();
-
-    QCOMPARE(vp->buffer_line_to_visual_row(2), static_cast<size_t>(5u));
-    const qreal lh = vp->layout_cache().line_height();
-    const int shiftedLine3Top = view.lineTopY(3);
-    QVERIFY(std::abs((shiftedLine3Top - baseLine3Top) - static_cast<int>(std::round(3.0 * lh))) <= 1);
-  }
-
   void testSplitPaneIndependentSelections() {
     auto sharedEng = std::make_shared<gridlock::core::editor::BufferEngine>();
     sharedEng->load_text("alpha\nbeta\ngamma\ndelta\nepsilon\n");

@@ -9,6 +9,8 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QProcess>
+#include <QProcessEnvironment>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -373,6 +375,116 @@ private slots:
             QVERIFY2(!parser.parse(bad), qPrintable(bad.join(QLatin1Char(' '))));
             QVERIFY(!parser.errorMessage().isEmpty());
         }
+    }
+
+    /** @brief Subprocess integration tests for src/main.cpp CLI dispatch branches in an isolated config dir. */
+    void testMainBinaryCliDispatchBranches() {
+#ifndef GRIDLOCK_BIN_PATH
+        QSKIP("GRIDLOCK_BIN_PATH not defined");
+#else
+        const QString binPath = QStringLiteral(GRIDLOCK_BIN_PATH);
+        if (!QFileInfo::exists(binPath)) {
+            QSKIP("gridlock binary not built");
+        }
+
+        QTemporaryDir isoCfg;
+        QVERIFY(isoCfg.isValid());
+
+        auto runCli = [&](const QStringList& args, bool closeStdinImmediately = true,
+                          int* outCode = nullptr, QString* outStdOut = nullptr,
+                          QString* outStdErr = nullptr) -> bool {
+            QProcess proc;
+            QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+            env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
+            env.insert(QStringLiteral("GRIDLOCK_TEST_CONFIG_DIR"), isoCfg.path());
+            proc.setProcessEnvironment(env);
+            proc.start(binPath, args);
+            if (!proc.waitForStarted(5000)) return false;
+            if (closeStdinImmediately) proc.closeWriteChannel();
+            if (!proc.waitForFinished(10000)) {
+                proc.kill();
+                proc.waitForFinished(2000);
+                return false;
+            }
+            if (outCode) *outCode = proc.exitCode();
+            if (outStdOut) *outStdOut = QString::fromUtf8(proc.readAllStandardOutput());
+            if (outStdErr) *outStdErr = QString::fromUtf8(proc.readAllStandardError());
+            return proc.exitStatus() == QProcess::NormalExit;
+        };
+
+        int code = -1;
+        QString outStr, errStr;
+
+        // 1. --version and -v fast path.
+        QVERIFY(runCli({QStringLiteral("--version")}, true, &code, &outStr, &errStr));
+        QCOMPARE(code, 0);
+        QVERIFY2(outStr.trimmed().startsWith(QStringLiteral("gridlock ") + gridlock::core::Version::string()),
+                 qPrintable(outStr));
+
+        QVERIFY(runCli({QStringLiteral("-v")}, true, &code, &outStr, &errStr));
+        QCOMPARE(code, 0);
+        QVERIFY(outStr.trimmed().startsWith(QStringLiteral("gridlock ")));
+
+        // 2. --help documents core CLI dispatch modes.
+        QVERIFY(runCli({QStringLiteral("--help")}, true, &code, &outStr, &errStr));
+        QCOMPARE(code, 0);
+        QVERIFY(outStr.contains(QStringLiteral("--config-dir")));
+        QVERIFY(outStr.contains(QStringLiteral("--verify-plugin")));
+        QVERIFY(outStr.contains(QStringLiteral("--mcp-stdio")));
+        QVERIFY(outStr.contains(QStringLiteral("--batch")));
+
+        // 3. --verify-plugin pass, bad ABI fail, and missing binary fail.
+#ifdef GRIDLOCK_TEST_DUMMY_PLUGIN_SO
+        if (QFileInfo::exists(QStringLiteral(GRIDLOCK_TEST_DUMMY_PLUGIN_SO))) {
+            QVERIFY(runCli({QStringLiteral("--config-dir"), isoCfg.path(),
+                            QStringLiteral("--verify-plugin"), QStringLiteral(GRIDLOCK_TEST_DUMMY_PLUGIN_SO)},
+                           true, &code, &outStr, &errStr));
+            QCOMPARE(code, 0);
+            QVERIFY2(outStr.contains(QStringLiteral("[PASS]")), qPrintable(outStr + errStr));
+        }
+#endif
+#ifdef GRIDLOCK_TEST_BAD_ABI_PLUGIN_SO
+        if (QFileInfo::exists(QStringLiteral(GRIDLOCK_TEST_BAD_ABI_PLUGIN_SO))) {
+            QVERIFY(runCli({QStringLiteral("--config-dir"), isoCfg.path(),
+                            QStringLiteral("--verify-plugin"), QStringLiteral(GRIDLOCK_TEST_BAD_ABI_PLUGIN_SO)},
+                           true, &code, &outStr, &errStr));
+            QCOMPARE(code, 1);
+            QVERIFY2(errStr.contains(QStringLiteral("[FAIL]")), qPrintable(outStr + errStr));
+        }
+#endif
+        QVERIFY(runCli({QStringLiteral("--config-dir"), isoCfg.path(),
+                        QStringLiteral("--verify-plugin"), isoCfg.filePath(QStringLiteral("missing.so"))},
+                       true, &code, &outStr, &errStr));
+        QCOMPARE(code, 1);
+
+        // 4. --mcp-stdio exits cleanly with code 0 on stdin EOF.
+        QVERIFY(runCli({QStringLiteral("--config-dir"), isoCfg.path(), QStringLiteral("--mcp-stdio")},
+                       /*closeStdinImmediately=*/true, &code, &outStr, &errStr));
+        QCOMPARE(code, 0);
+
+        // 5. Invalid flags, missing target, and non-executable ELF target return non-zero exit codes.
+        QVERIFY(runCli({QStringLiteral("--definitely-invalid-flag-xyz")}, true, &code, &outStr, &errStr));
+        QVERIFY(code != 0);
+        QVERIFY(!errStr.trimmed().isEmpty());
+
+        QVERIFY(runCli({QStringLiteral("--config-dir"), isoCfg.path(),
+                        isoCfg.filePath(QStringLiteral("no_such_target_bin"))},
+                       true, &code, &outStr, &errStr));
+        QCOMPARE(code, 1);
+        QVERIFY(errStr.contains(QStringLiteral("does not exist")));
+
+        const QString nonExecElf = isoCfg.filePath(QStringLiteral("nonexec_elf"));
+        {
+            QFile f(nonExecElf);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write("\x7f""ELF\x02\x01\x01\x00", 8);
+            QVERIFY(f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner));
+        }
+        QVERIFY(runCli({QStringLiteral("--config-dir"), isoCfg.path(), nonExecElf},
+                       true, &code, &outStr, &errStr));
+        QCOMPARE(code, 1);
+        QVERIFY(errStr.contains(QStringLiteral("execute permissions")));
+#endif
     }
 };
 

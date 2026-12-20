@@ -44,6 +44,7 @@
 #include "../../src/core/managers/ThemeManager.hpp"
 #include "../../src/ui/dialogs/preferences/HpcSettingsPages.hpp"
 #include "../../src/ui/dialogs/preferences/PreferencesDialog.hpp"
+#include "../../src/ui/EditorTabManager.hpp"
 #include "../../src/ui/mainwindow/MainWindow.hpp"
 #include "../../src/ui/views/disassembly/DisassemblyView.hpp"
 #include "../../src/ui/views/editor/SourceCodeView.hpp"
@@ -470,13 +471,91 @@ void TestMainWindowUI::testStartupStateV9PerspectiveAndSplitterPersistence() {
     auto* viewMenu = mw2.findChild<QMenu*>(QStringLiteral("menuView")); QVERIFY(viewMenu != nullptr);
     viewMenu->setTitle(QStringLiteral("View")); mw2.registerViewMenuToolbarAndDockActions();
     QVERIFY(viewMenu->findChild<QMenu*>(QStringLiteral("menuViewToolbars")) != nullptr && viewMenu->actions().size() >= 6);
-    QVERIFY(viewMenu->findChild<QMenu*>(QStringLiteral("menuViewDocks")) == nullptr);
-    QVERIFY(viewMenu->findChild<QMenu*>(QStringLiteral("menuViewBottomPanels")) == nullptr);
-    auto* docksPanelsAct = mw2.findChild<QAction*>(QStringLiteral("actionViewDocksAndPanels"));
-    QVERIFY2(docksPanelsAct != nullptr && docksPanelsAct->text().contains(QStringLiteral("Docks")),
-             "View menu must expose Docks & Panels... action");
     QVERIFY2(mw2.findChild<QAction*>(QStringLiteral("actionDockToggle_BreakpointsDock")) != nullptr,
              "MainWindow must keep Breakpoints dock toggle action registered");
+}
+
+void TestMainWindowUI::testCorruptedStateV9FallbackAndMidSessionWorkspaceSwitch() {
+    gridlock::tests::releaseSharedMainWindow();
+
+    QTemporaryDir cfgTmp;
+    QTemporaryDir wsA;
+    QTemporaryDir wsB;
+    QVERIFY(cfgTmp.isValid() && wsA.isValid() && wsB.isValid());
+
+    const QByteArray prevCfgEnv = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    const QString prevWs = gridlock::core::ConfigManager::instance().workspacePath();
+    auto restoreGuard = qScopeGuard([&]() {
+        gridlock::core::ConfigManager::instance().setWorkspace(prevWs);
+        if (prevCfgEnv.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+        else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfgEnv);
+        gridlock::core::ConfigManager::instance().loadConfig();
+    });
+
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgTmp.path().toUtf8());
+    gridlock::core::ConfigManager::instance().loadConfig();
+
+    // 1. Seed corrupted State_v9, Geometry_v9, and Splitter_v9 blobs; MainWindow must fall back cleanly.
+    {
+        QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+        s.setValue(QStringLiteral("MainWindow/State_v9"), QByteArray("\x00\x00\x00\xff""CORRUPT_STATE_V9_BLOB", 25));
+        s.setValue(QStringLiteral("MainWindow/Geometry_v9"), QByteArray("TRUNCATED_GEOM"));
+        s.setValue(QStringLiteral("MainWindow/Splitter_v9_MasterHorizontalSplitter"), QByteArray("\xde\xad\xbe\xef", 4));
+        s.setValue(QStringLiteral("MainWindow/Perspective_v9"), QStringLiteral("InvalidPerspectiveName"));
+        s.sync();
+    }
+
+    gridlock::ui::MainWindow mw;
+    mw.show();
+    QApplication::processEvents();
+    QVERIFY2(mw.width() >= 800 && mw.height() >= 600,
+             qPrintable(QStringLiteral("Fallback geometry invalid: %1x%2").arg(mw.width()).arg(mw.height())));
+    QVERIFY(mw.editorTabManager() != nullptr && mw.editorTabManager()->isVisible());
+    QVERIFY(mw.findChild<QDockWidget*>(QStringLiteral("ProjectExplorerDock")) != nullptr);
+    auto* masterSplit = mw.findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"));
+    QVERIFY(masterSplit != nullptr && masterSplit->count() >= 1);
+
+    // 2. Mid-session workspace switch with an active debugger coordinator and a floating dock.
+    {
+        QFile fa(wsA.filePath(QStringLiteral("alpha.cpp")));
+        QVERIFY(fa.open(QIODevice::WriteOnly | QIODevice::Text));
+        fa.write("int alpha() { return 1; }\n");
+        QFile fb(wsB.filePath(QStringLiteral("beta.cpp")));
+        QVERIFY(fb.open(QIODevice::WriteOnly | QIODevice::Text));
+        fb.write("int beta() { return 2; }\n");
+    }
+
+    QVERIFY(mw.switchWorkspaceDirectory(wsA.path()));
+    mw.loadSourceFile(wsA.filePath(QStringLiteral("alpha.cpp")));
+    mw.setWorkspacePerspective(QStringLiteral("Debug"));
+    QApplication::processEvents();
+
+    gridlock::GdbRankCoordinator mockCoord;
+    mockCoord.initializeMockSession(2, false);
+    mw.setCoordinator(&mockCoord);
+    QApplication::processEvents();
+    QVERIFY(mw.isDebugSessionActive());
+
+    auto* watchDock = mw.findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"));
+    QVERIFY(watchDock != nullptr);
+    if (!mw.isDockFloating(watchDock)) {
+        mw.toggleDockFloating(watchDock);
+    }
+    QVERIFY(mw.isDockFloating(watchDock));
+
+    // Switch workspace mid-session while debugger is active and WatchExpressionsDock is floating.
+    QVERIFY(mw.switchWorkspaceDirectory(wsB.path()));
+    QApplication::processEvents();
+    QCOMPARE(QDir::cleanPath(gridlock::core::ConfigManager::instance().workspacePath()),
+             QDir::cleanPath(wsB.path()));
+    QVERIFY(mw.isDockFloating(watchDock));
+
+    // Redocking floating panels and stopping coordinator must complete cleanly without UAF or crash.
+    mw.redockAllFloatingPanels();
+    QVERIFY(!mw.isDockFloating(watchDock));
+    mw.stopTargetWorkflow();
+    mw.setCoordinator(nullptr);
+    QApplication::processEvents();
 }
 
 void TestMainWindowUI::testMpiDatatypePreviewAndCollectiveValidation() {

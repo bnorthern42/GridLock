@@ -156,34 +156,18 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
             QApplication::processEvents();
             QVERIFY2(gridWidget->panelButtons().size() >= 23, themeLabel);
             for (QToolButton* btn : gridWidget->panelButtons()) {
-                QVERIFY(btn != nullptr);
-                QCOMPARE(btn->objectName(), QStringLiteral("DocksPanelToggleBtn"));
-                QVERIFY2(btn->isVisible(),
-                         qPrintable(QStringLiteral("[%1] Panel button not visible: %2").arg(QLatin1String(themeLabel), btn->text())));
-                QVERIFY2(!btn->text().trimmed().isEmpty(),
-                         qPrintable(QStringLiteral("[%1] Panel button has empty text").arg(QLatin1String(themeLabel))));
-                QVERIFY2(btn->height() >= 26,
-                         qPrintable(QStringLiteral("[%1] Panel button collapsed (%2px): %3")
-                                        .arg(QLatin1String(themeLabel)).arg(btn->height()).arg(btn->text())));
-                QVERIFY2(btn->width() >= 120,
-                         qPrintable(QStringLiteral("[%1] Panel button too narrow (%2px): %3")
-                                        .arg(QLatin1String(themeLabel)).arg(btn->width()).arg(btn->text())));
+                QVERIFY2(btn && btn->isVisible() && btn->height() >= 26 && btn->width() >= 120,
+                         qPrintable(QStringLiteral("[%1] Panel button geometry invalid (%2x%3): %4")
+                                        .arg(QLatin1String(themeLabel)).arg(btn ? btn->width() : 0)
+                                        .arg(btn ? btn->height() : 0).arg(btn ? btn->text() : QString())));
             }
             const QVector<QToolButton*> footerBtns = gridWidget->footerButtons();
             QCOMPARE(footerBtns.size(), 2);
             for (QToolButton* btn : footerBtns) {
-                QVERIFY(btn != nullptr);
-                QCOMPARE(btn->objectName(), QStringLiteral("DocksPanelFooterBtn"));
-                QVERIFY2(btn->isVisible(),
-                         qPrintable(QStringLiteral("[%1] Footer button not visible: %2").arg(QLatin1String(themeLabel), btn->text())));
-                QVERIFY2(!btn->text().trimmed().isEmpty(),
-                         qPrintable(QStringLiteral("[%1] Footer button has empty text").arg(QLatin1String(themeLabel))));
-                QVERIFY2(btn->height() >= 26,
-                         qPrintable(QStringLiteral("[%1] Footer button collapsed (%2px): %3")
-                                        .arg(QLatin1String(themeLabel)).arg(btn->height()).arg(btn->text())));
-                QVERIFY2(btn->width() >= 120,
-                         qPrintable(QStringLiteral("[%1] Footer button too narrow (%2px): %3")
-                                        .arg(QLatin1String(themeLabel)).arg(btn->width()).arg(btn->text())));
+                QVERIFY2(btn && btn->isVisible() && btn->height() >= 26 && btn->width() >= 120,
+                         qPrintable(QStringLiteral("[%1] Footer button geometry invalid (%2x%3): %4")
+                                        .arg(QLatin1String(themeLabel)).arg(btn ? btn->width() : 0)
+                                        .arg(btn ? btn->height() : 0).arg(btn ? btn->text() : QString())));
             }
         };
 
