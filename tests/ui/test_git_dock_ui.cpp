@@ -700,6 +700,65 @@ class TestGitDockUi final : public QObject {
       QCoreApplication::processEvents();
     }
 
+    // 3. GitCommitGraphView refresh button disables when empty and enables when a repo is set.
+    {
+      gridlock::ui::GitCommitGraphView graphView;
+      auto* refreshBtn = graphView.findChild<QPushButton*>(QStringLiteral("gitCommitGraphRefreshBtn"));
+      QVERIFY(refreshBtn != nullptr);
+      QVERIFY(!refreshBtn->isEnabled());
+      graphView.setRepositoryRoot(repoDir.path(), false);
+      QVERIFY(refreshBtn->isEnabled());
+      graphView.setRepositoryRoot(QString(), false);
+      QVERIFY(!refreshBtn->isEnabled());
+    }
+
+    // 4. GitPatchEmailDialog & GitPlumbingInspectorDialog disable repo-dependent actions when repoRoot is empty.
+    {
+      gridlock::ui::GitPatchEmailDialog emptyPatchDlg{QString{}};
+      auto* applyBtn = emptyPatchDlg.findChild<QPushButton*>(QStringLiteral("gitPatchApplyBtn"));
+      auto* fmtBtn = emptyPatchDlg.findChild<QPushButton*>(QStringLiteral("gitPatchFormatBtn"));
+      QVERIFY(applyBtn && !applyBtn->isEnabled());
+      QVERIFY(fmtBtn && !fmtBtn->isEnabled());
+      QVERIFY(applyBtn->toolTip().contains(QStringLiteral("Git repository"), Qt::CaseInsensitive));
+
+      gridlock::ui::GitPlumbingInspectorDialog emptyPlumbingDlg{QString{}};
+      auto* runBtn = emptyPlumbingDlg.findChild<QPushButton*>(QStringLiteral("gitPlumbingRunBtn"));
+      QVERIFY(runBtn && !runBtn->isEnabled());
+      emptyPlumbingDlg.setRepositoryRoot(repoDir.path());
+      QVERIFY(runBtn->isEnabled());
+    }
+
+    // 5. GitHunkPopover rendered title contains zero em-dashes.
+    {
+      gridlock::ui::GitHunkPopover popover;
+      gridlock::core::git::GitDiffHunk hunk;
+      hunk.kind = gridlock::core::git::GitDiffKind::Modified;
+      hunk.startLine = 42;
+      hunk.oldLines = {QStringLiteral("int x = 1;")};
+      popover.showHunk(hunk, QPoint(40, 40));
+      for (QLabel* lbl : popover.findChildren<QLabel*>()) {
+        QVERIFY2(!lbl->text().contains(QChar(0x2014)),
+                 qPrintable(QStringLiteral("Found em-dash in GitHunkPopover label: %1").arg(lbl->text())));
+      }
+      popover.hide();
+    }
+
+    // 6. Destroying MainWindow while a VCS menu async git process is in flight reaps cleanly.
+    if (hasGit) {
+      QTemporaryDir cfgDir;
+      QVERIFY(cfgDir.isValid());
+      qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+      auto mw = std::make_unique<gridlock::ui::MainWindow>();
+      (void)mw->switchWorkspaceDirectory(repoDir.path());
+      if (auto* cleanAct = mw->findChild<QAction*>(QStringLiteral("actionVcsCleanPreview"))) {
+        cleanAct->trigger();
+        // Second immediate trigger must be ignored cleanly by overlap guard.
+        cleanAct->trigger();
+      }
+      mw.reset();
+      QCoreApplication::processEvents();
+    }
+
     for (const QString& w : s_capturedWarnings) {
       QVERIFY2(!w.contains(QStringLiteral("QString::arg"), Qt::CaseInsensitive),
                qPrintable(QStringLiteral("Unexpected QString::arg warning: %1").arg(w)));

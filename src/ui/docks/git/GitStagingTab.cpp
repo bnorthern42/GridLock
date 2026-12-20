@@ -10,6 +10,7 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
@@ -155,6 +156,7 @@ void GitStagingTab::setupUi() {
 
   m_stageFileBtn = new QPushButton(tr("Stage File"), this);
   m_stageFileBtn->setObjectName(QStringLiteral("gitStageFileBtn"));
+  m_stageFileBtn->setAccessibleName(tr("Stage selected file"));
   connect(m_stageFileBtn, &QPushButton::clicked, this, [this]() {
     const QString path = selectedFilePath();
     if (m_repoRoot.isEmpty() || path.isEmpty()) return;
@@ -168,6 +170,7 @@ void GitStagingTab::setupUi() {
 
   m_unstageFileBtn = new QPushButton(tr("Unstage File"), this);
   m_unstageFileBtn->setObjectName(QStringLiteral("gitUnstageFileBtn"));
+  m_unstageFileBtn->setAccessibleName(tr("Unstage selected file"));
   connect(m_unstageFileBtn, &QPushButton::clicked, this, [this]() {
     const QString path = selectedFilePath();
     if (m_repoRoot.isEmpty() || path.isEmpty()) return;
@@ -181,6 +184,7 @@ void GitStagingTab::setupUi() {
 
   m_viewUnstagedBtn = new QPushButton(tr("Unstaged Diff"), this);
   m_viewUnstagedBtn->setObjectName(QStringLiteral("gitViewUnstagedBtn"));
+  m_viewUnstagedBtn->setAccessibleName(tr("Show unstaged working tree diff"));
   m_viewUnstagedBtn->setCheckable(true);
   m_viewUnstagedBtn->setChecked(true);
   connect(m_viewUnstagedBtn, &QPushButton::clicked, this, [this]() {
@@ -192,6 +196,7 @@ void GitStagingTab::setupUi() {
 
   m_viewStagedBtn = new QPushButton(tr("Staged Diff"), this);
   m_viewStagedBtn->setObjectName(QStringLiteral("gitViewStagedBtn"));
+  m_viewStagedBtn->setAccessibleName(tr("Show staged index diff"));
   m_viewStagedBtn->setCheckable(true);
   connect(m_viewStagedBtn, &QPushButton::clicked, this, [this]() {
     m_viewStagedBtn->setChecked(true);
@@ -247,17 +252,20 @@ void GitStagingTab::setupUi() {
 
   m_stageHunkBtn = new QPushButton(tr("Stage Hunk"), rightPane);
   m_stageHunkBtn->setObjectName(QStringLiteral("gitStageHunkBtn"));
+  m_stageHunkBtn->setAccessibleName(tr("Stage selected diff hunk"));
   connect(m_stageHunkBtn, &QPushButton::clicked, this, [this]() { stageOrUnstageSelectedHunk(false); });
   hunkRow->addWidget(m_stageHunkBtn);
 
   m_unstageHunkBtn = new QPushButton(tr("Unstage Hunk"), rightPane);
   m_unstageHunkBtn->setObjectName(QStringLiteral("gitUnstageHunkBtn"));
+  m_unstageHunkBtn->setAccessibleName(tr("Unstage selected diff hunk"));
   connect(m_unstageHunkBtn, &QPushButton::clicked, this, [this]() { stageOrUnstageSelectedHunk(true); });
   hunkRow->addWidget(m_unstageHunkBtn);
   rightLay->addLayout(hunkRow);
 
   m_hunkPreview = new QPlainTextEdit(rightPane);
   m_hunkPreview->setObjectName(QStringLiteral("gitHunkPreviewEdit"));
+  m_hunkPreview->setAccessibleName(tr("Diff hunk preview"));
   m_hunkPreview->setReadOnly(true);
   m_hunkPreview->setPlaceholderText(tr("Select a modified file or stash entry to inspect its patch..."));
   rightLay->addWidget(m_hunkPreview, 2);
@@ -267,7 +275,8 @@ void GitStagingTab::setupUi() {
   m_commitMsgEdit->setObjectName(QStringLiteral("gitCommitMessageEdit"));
   m_commitMsgEdit->setPlaceholderText(tr("Commit message..."));
   m_commitMsgEdit->setAccessibleName(tr("Git commit message"));
-  m_commitMsgEdit->setMaximumHeight(88);
+  m_commitMsgEdit->setMaximumHeight(
+      (std::max)(84, QFontMetrics(core::ThemeManager::codeFont()).lineSpacing() * 5 + 14));
   rightLay->addWidget(m_commitMsgEdit);
 
   auto* commitOptsRow = new QHBoxLayout();
@@ -279,6 +288,7 @@ void GitStagingTab::setupUi() {
   m_fixupCheck->setObjectName(QStringLiteral("gitCommitFixupCheck"));
   m_fixupTargetEdit = new QLineEdit(rightPane);
   m_fixupTargetEdit->setObjectName(QStringLiteral("gitCommitFixupTargetEdit"));
+  m_fixupTargetEdit->setAccessibleName(tr("Target commit hash for fixup commit"));
   m_fixupTargetEdit->setPlaceholderText(tr("commit hash"));
   m_fixupTargetEdit->setEnabled(false);
   connect(m_fixupCheck, &QCheckBox::toggled, m_fixupTargetEdit, &QLineEdit::setEnabled);
@@ -288,6 +298,7 @@ void GitStagingTab::setupUi() {
   m_noVerifyCheck->setObjectName(QStringLiteral("gitCommitNoVerifyCheck"));
   m_commitBtn = new QPushButton(tr("Commit"), rightPane);
   m_commitBtn->setObjectName(QStringLiteral("gitCommitSubmitBtn"));
+  m_commitBtn->setAccessibleName(tr("Create Git commit"));
   connect(m_commitBtn, &QPushButton::clicked, this, &GitStagingTab::onCommitClicked);
 
   commitOptsRow->addWidget(m_amendCheck);
@@ -304,10 +315,13 @@ void GitStagingTab::setupUi() {
   mainSplit->setStretchFactor(1, 3);
   root->addWidget(mainSplit, 2);
 
-  // Stash toolbar & table.
-  auto* stashRow = new QHBoxLayout();
-  stashRow->setContentsMargins(0, 0, 0, 0);
-  stashRow->setSpacing(5);
+  // Stash toolbars (split into two compact rows) & table.
+  auto* stashCreateRow = new QHBoxLayout();
+  stashCreateRow->setContentsMargins(0, 0, 0, 0);
+  stashCreateRow->setSpacing(5);
+  auto* stashActionsRow = new QHBoxLayout();
+  stashActionsRow->setContentsMargins(0, 0, 0, 0);
+  stashActionsRow->setSpacing(5);
   m_stashMsgEdit = new QLineEdit(this);
   m_stashMsgEdit->setObjectName(QStringLiteral("gitStashMessageEdit"));
   m_stashMsgEdit->setPlaceholderText(tr("Optional stash message..."));
@@ -319,6 +333,7 @@ void GitStagingTab::setupUi() {
 
   m_stashPushBtn = new QPushButton(tr("Push Stash"), this);
   m_stashPushBtn->setObjectName(QStringLiteral("gitStashPushBtn"));
+  m_stashPushBtn->setAccessibleName(tr("Save current changes to a new Git stash"));
   connect(m_stashPushBtn, &QPushButton::clicked, this, [this]() {
     if (m_repoRoot.isEmpty()) return;
     m_powerOps->stashPush(m_repoRoot, m_stashMsgEdit->text().trimmed(),
@@ -327,18 +342,21 @@ void GitStagingTab::setupUi() {
 
   m_stashApplyBtn = new QPushButton(tr("Apply"), this);
   m_stashApplyBtn->setObjectName(QStringLiteral("gitStashApplyBtn"));
+  m_stashApplyBtn->setAccessibleName(tr("Apply selected Git stash"));
   connect(m_stashApplyBtn, &QPushButton::clicked, this, [this]() {
     if (!m_repoRoot.isEmpty()) m_powerOps->stashApply(m_repoRoot, selectedStashSelector());
   });
 
   m_stashPopBtn = new QPushButton(tr("Pop"), this);
   m_stashPopBtn->setObjectName(QStringLiteral("gitStashPopBtn"));
+  m_stashPopBtn->setAccessibleName(tr("Apply and remove selected Git stash"));
   connect(m_stashPopBtn, &QPushButton::clicked, this, [this]() {
     if (!m_repoRoot.isEmpty()) m_powerOps->stashPop(m_repoRoot, selectedStashSelector());
   });
 
   m_stashDropBtn = new QPushButton(tr("Drop"), this);
   m_stashDropBtn->setObjectName(QStringLiteral("gitStashDropBtn"));
+  m_stashDropBtn->setAccessibleName(tr("Permanently drop selected Git stash"));
   connect(m_stashDropBtn, &QPushButton::clicked, this, [this]() {
     if (m_repoRoot.isEmpty()) return;
     const QString sel = selectedStashSelector();
@@ -350,6 +368,7 @@ void GitStagingTab::setupUi() {
 
   m_stashBranchBtn = new QPushButton(tr("Branch..."), this);
   m_stashBranchBtn->setObjectName(QStringLiteral("gitStashBranchBtn"));
+  m_stashBranchBtn->setAccessibleName(tr("Create a new branch from selected Git stash"));
   connect(m_stashBranchBtn, &QPushButton::clicked, this, [this]() {
     if (m_repoRoot.isEmpty()) return;
     bool ok = false;
@@ -360,16 +379,19 @@ void GitStagingTab::setupUi() {
     }
   });
 
-  stashRow->addWidget(new QLabel(tr("Stash:"), this));
-  stashRow->addWidget(m_stashMsgEdit, 1);
-  stashRow->addWidget(m_stashUntrackedCheck);
-  stashRow->addWidget(m_stashKeepIndexCheck);
-  stashRow->addWidget(m_stashPushBtn);
-  stashRow->addWidget(m_stashApplyBtn);
-  stashRow->addWidget(m_stashPopBtn);
-  stashRow->addWidget(m_stashDropBtn);
-  stashRow->addWidget(m_stashBranchBtn);
-  root->addLayout(stashRow);
+  stashCreateRow->addWidget(new QLabel(tr("Stash:"), this));
+  stashCreateRow->addWidget(m_stashMsgEdit, 1);
+  stashCreateRow->addWidget(m_stashUntrackedCheck);
+  stashCreateRow->addWidget(m_stashKeepIndexCheck);
+  stashCreateRow->addWidget(m_stashPushBtn);
+  root->addLayout(stashCreateRow);
+
+  stashActionsRow->addWidget(m_stashApplyBtn);
+  stashActionsRow->addWidget(m_stashPopBtn);
+  stashActionsRow->addWidget(m_stashDropBtn);
+  stashActionsRow->addWidget(m_stashBranchBtn);
+  stashActionsRow->addStretch(1);
+  root->addLayout(stashActionsRow);
 
   m_stashesTable = new EmptyStateItemView<QTableWidget>(
       []() { return QObject::tr("No stashes saved."); }, 0, 4, this);
@@ -608,7 +630,10 @@ void GitStagingTab::reloadStyle() {
   if (m_filesTable) m_filesTable->setFont(codeF);
   if (m_stashesTable) m_stashesTable->setFont(codeF);
   if (m_hunkPreview) m_hunkPreview->setFont(codeF);
-  if (m_commitMsgEdit) m_commitMsgEdit->setFont(uiF);
+  if (m_commitMsgEdit) {
+    m_commitMsgEdit->setFont(uiF);
+    m_commitMsgEdit->setMaximumHeight((std::max)(84, QFontMetrics(uiF).lineSpacing() * 5 + 14));
+  }
   if (m_statusLabel) {
     m_statusLabel->setFont(uiF);
     m_statusLabel->setStyleSheet(

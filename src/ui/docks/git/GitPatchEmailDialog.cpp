@@ -179,6 +179,7 @@ GitPatchEmailDialog::GitPatchEmailDialog(const QString& repoRoot, int initialTab
           });
 
   reloadStyle();
+  updateRepoActionStates();
   auto& tm = core::ThemeManager::instance();
   connect(&tm, &core::ThemeManager::themeChanged, this, [this](const QString&) { reloadStyle(); });
   connect(&tm, &core::ThemeManager::themeModeChanged, this, [this](bool) { reloadStyle(); });
@@ -228,30 +229,37 @@ QWidget* GitPatchEmailDialog::buildApplyMailboxPage() {
 
   auto* actRow = new QHBoxLayout();
   auto* applyBtn = new QPushButton(tr("Run git apply"), page);
+  applyBtn->setObjectName(QStringLiteral("gitPatchApplyBtn"));
   applyBtn->setAccessibleName(tr("Run git apply on selected patch"));
   connect(applyBtn, &QPushButton::clicked, this, &GitPatchEmailDialog::onApplyPatch);
+  registerRepoActionButton(applyBtn);
 
   auto* amBtn = new QPushButton(tr("Apply Mailbox (git am)"), page);
+  amBtn->setObjectName(QStringLiteral("gitPatchAmBtn"));
   amBtn->setAccessibleName(tr("Apply patch series with git am"));
   connect(amBtn, &QPushButton::clicked, this, &GitPatchEmailDialog::onApplyMailbox);
+  registerRepoActionButton(amBtn);
 
   auto* contBtn = new QPushButton(tr("am --continue"), page);
   contBtn->setAccessibleName(tr("Continue git am session"));
   connect(contBtn, &QPushButton::clicked, this, [this]() {
     if (!m_repoRoot.isEmpty()) m_service->amContinue(m_repoRoot);
   });
+  registerRepoActionButton(contBtn);
 
   auto* skipBtn = new QPushButton(tr("am --skip"), page);
   skipBtn->setAccessibleName(tr("Skip current patch in git am"));
   connect(skipBtn, &QPushButton::clicked, this, [this]() {
     if (!m_repoRoot.isEmpty()) m_service->amSkip(m_repoRoot);
   });
+  registerRepoActionButton(skipBtn);
 
   auto* abortBtn = new QPushButton(tr("am --abort"), page);
   abortBtn->setAccessibleName(tr("Abort git am session"));
   connect(abortBtn, &QPushButton::clicked, this, [this]() {
     if (!m_repoRoot.isEmpty()) m_service->amAbort(m_repoRoot);
   });
+  registerRepoActionButton(abortBtn);
 
   actRow->addWidget(applyBtn);
   actRow->addWidget(amBtn);
@@ -282,6 +290,7 @@ QWidget* GitPatchEmailDialog::buildFormatPullPage() {
       fmtBox);
   m_formatOutDirEdit->setAccessibleName(tr("Output directory for generated patches"));
   auto* outBrowse = new QPushButton(tr("Browse..."), fmtBox);
+  outBrowse->setAccessibleName(tr("Browse output directory for generated patches"));
   connect(outBrowse, &QPushButton::clicked, this, [this]() {
     const QString dir = FileDialogHelper::getExistingDirectory(
         this, tr("Select Patch Output Directory"), m_repoRoot);
@@ -302,8 +311,10 @@ QWidget* GitPatchEmailDialog::buildFormatPullPage() {
   m_formatRerollSpin->setAccessibleName(tr("Patch series reroll version"));
   m_formatCoverCheck = new QCheckBox(tr("Cover letter"), fmtBox);
   auto* genBtn = new QPushButton(tr("Format Patches"), fmtBox);
+  genBtn->setObjectName(QStringLiteral("gitPatchFormatBtn"));
   genBtn->setAccessibleName(tr("Generate patch files with git format-patch"));
   connect(genBtn, &QPushButton::clicked, this, &GitPatchEmailDialog::onFormatPatch);
+  registerRepoActionButton(genBtn);
   fmtOpts->addWidget(m_formatPrefixEdit, 1);
   fmtOpts->addWidget(m_formatRerollSpin);
   fmtOpts->addWidget(m_formatCoverCheck);
@@ -323,8 +334,10 @@ QWidget* GitPatchEmailDialog::buildFormatPullPage() {
   m_rpEndEdit->setPlaceholderText(tr("End ref"));
   m_rpEndEdit->setAccessibleName(tr("Request-pull end ref"));
   auto* rpBtn = new QPushButton(tr("Request Pull"), rpBox);
+  rpBtn->setObjectName(QStringLiteral("gitPatchRequestPullBtn"));
   rpBtn->setAccessibleName(tr("Generate git request-pull summary"));
   connect(rpBtn, &QPushButton::clicked, this, &GitPatchEmailDialog::onRequestPull);
+  registerRepoActionButton(rpBtn);
   rpRow->addWidget(m_rpStartEdit);
   rpRow->addWidget(m_rpUrlEdit, 2);
   rpRow->addWidget(m_rpEndEdit);
@@ -345,6 +358,7 @@ QWidget* GitPatchEmailDialog::buildEmailImapPage() {
   m_emailPatchesEdit->setPlaceholderText(tr("Patch file(s) to send (semicolon-separated)"));
   m_emailPatchesEdit->setAccessibleName(tr("Email patch files"));
   auto* browseBtn = new QPushButton(tr("Browse..."), page);
+  browseBtn->setAccessibleName(tr("Browse patch files to email"));
   connect(browseBtn, &QPushButton::clicked, this, [this]() {
     const QStringList files = pickExistingFiles(
         this, tr("Select Patch Files to Email"), m_repoRoot,
@@ -385,10 +399,12 @@ QWidget* GitPatchEmailDialog::buildEmailImapPage() {
   auto* dryRunBtn = new QPushButton(tr("Dry-Run Preview"), page);
   dryRunBtn->setAccessibleName(tr("Preview git send-email with --dry-run"));
   connect(dryRunBtn, &QPushButton::clicked, this, [this]() { onSendEmail(true); });
+  registerRepoActionButton(dryRunBtn);
 
   auto* sendBtn = new QPushButton(tr("Send Emails..."), page);
   sendBtn->setAccessibleName(tr("Send patches with git send-email after confirmation"));
   connect(sendBtn, &QPushButton::clicked, this, [this]() { onSendEmail(false); });
+  registerRepoActionButton(sendBtn);
 
   auto* imapCheckBtn = new QPushButton(tr("Check imap-send"), page);
   imapCheckBtn->setAccessibleName(tr("Check git imap-send availability"));
@@ -398,6 +414,7 @@ QWidget* GitPatchEmailDialog::buildEmailImapPage() {
   auto* imapDryBtn = new QPushButton(tr("IMAP Dry-Run"), page);
   imapDryBtn->setAccessibleName(tr("Run git imap-send dry-run check"));
   connect(imapDryBtn, &QPushButton::clicked, this, &GitPatchEmailDialog::onImapDryRun);
+  registerRepoActionButton(imapDryBtn);
 
   actRow->addWidget(m_emailSmtpCheck);
   actRow->addWidget(checkEmailBtn);
@@ -482,6 +499,21 @@ void GitPatchEmailDialog::loadFilePreview(const QString& path) {
   m_previewPane->setPlainText(QString::fromUtf8(bytes));
 }
 
+void GitPatchEmailDialog::registerRepoActionButton(QPushButton* btn) {
+  if (btn) m_repoActionButtons.append(btn);
+}
+
+void GitPatchEmailDialog::updateRepoActionStates() {
+  const bool hasRepo = !m_repoRoot.isEmpty();
+  const QString disabledTip = tr("Open a Git repository to run this command.");
+  for (QPushButton* btn : m_repoActionButtons) {
+    if (!btn) continue;
+    btn->setEnabled(hasRepo);
+    if (!hasRepo) btn->setToolTip(disabledTip);
+    else if (btn->toolTip() == disabledTip) btn->setToolTip(QString());
+  }
+}
+
 void GitPatchEmailDialog::reloadStyle() {
   const auto pal = core::ThemeManager::activePalette();
   const QFont uiF = core::ThemeManager::uiFont();
@@ -503,6 +535,7 @@ void GitPatchEmailDialog::reloadStyle() {
       "QDialog#GitPatchEmailDialog QPushButton { background-color: %3; color: %2; border: 1px solid %4; "
       "  border-radius: 3px; padding: 2px 9px; min-height: %11px; font-family: %7; font-size: %9pt; font-weight: 600; }"
       "QDialog#GitPatchEmailDialog QPushButton:hover { background-color: %5; border-color: %6; }"
+      "QDialog#GitPatchEmailDialog QPushButton:pressed { background-color: %4; border-color: %6; }"
       "QDialog#GitPatchEmailDialog QPushButton:focus { border: 1.5px solid %6; outline: none; }"
       "QDialog#GitPatchEmailDialog QPushButton:disabled { background-color: %12; color: %13; border-color: %4; }"
       "QDialog#GitPatchEmailDialog QLineEdit, QDialog#GitPatchEmailDialog QSpinBox { background-color: %14; color: %2; "
@@ -510,6 +543,7 @@ void GitPatchEmailDialog::reloadStyle() {
       "QDialog#GitPatchEmailDialog QLineEdit:focus, QDialog#GitPatchEmailDialog QSpinBox:focus { border: 1.5px solid %6; }"
       "QPlainTextEdit#gitPatchPreviewPane { background-color: %14; color: %2; border: 1px solid %4; "
       "  border-radius: 3px; font-family: %8; font-size: %10pt; }"
+      "QPlainTextEdit#gitPatchPreviewPane:focus { border: 1.5px solid %6; }"
       "QLabel#gitPatchStatusLabel { color: %15; }")
                     .arg(pal.canvasHex, pal.textHex, pal.surfaceHex, pal.borderHex,
                          pal.hoverHex, pal.accentHex, uiStack, codeStack, uiPt)

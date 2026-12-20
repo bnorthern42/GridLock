@@ -33,10 +33,13 @@ GitAdminMaintenancePanel::GitAdminMaintenancePanel(QWidget* parent) : QWidget(pa
   root->setContentsMargins(0, 0, 0, 0);
   root->setSpacing(4);
 
-  // Row 1: Clean, Object Stats, Fsck, GC, Repack, Prune
-  auto* row1 = new QHBoxLayout();
-  row1->setContentsMargins(0, 0, 0, 0);
-  row1->setSpacing(6);
+  // Row 1a/1b: Clean, Object Stats, Fsck, GC, Repack, Prune (split into two compact rows)
+  auto* row1a = new QHBoxLayout();
+  row1a->setContentsMargins(0, 0, 0, 0);
+  row1a->setSpacing(6);
+  auto* row1b = new QHBoxLayout();
+  row1b->setContentsMargins(0, 0, 0, 0);
+  row1b->setSpacing(6);
 
   auto* cleanPrevBtn = new QPushButton(tr("Clean Preview"), this);
   cleanPrevBtn->setObjectName(QStringLiteral("gitAdminCleanPreviewBtn"));
@@ -92,21 +95,27 @@ GitAdminMaintenancePanel::GitAdminMaintenancePanel(QWidget* parent) : QWidget(pa
   pruneRunBtn->setAccessibleName(tr("Prune unreachable objects after confirmation"));
   connect(pruneRunBtn, &QPushButton::clicked, this, &GitAdminMaintenancePanel::onRunPruneConfirmed);
 
-  row1->addWidget(cleanPrevBtn);
-  row1->addWidget(cleanRunBtn);
-  row1->addWidget(countBtn);
-  row1->addWidget(fsckBtn);
-  row1->addWidget(gcBtn);
-  row1->addWidget(repackBtn);
-  row1->addWidget(prunePrevBtn);
-  row1->addWidget(pruneRunBtn);
-  row1->addStretch(1);
-  root->addLayout(row1);
+  row1a->addWidget(cleanPrevBtn);
+  row1a->addWidget(cleanRunBtn);
+  row1a->addWidget(countBtn);
+  row1a->addWidget(fsckBtn);
+  row1a->addStretch(1);
+  root->addLayout(row1a);
 
-  // Row 2: Maintenance, Commit-Graph, Replace Refs, Sparse-Checkout, Filter-Branch Notice
-  auto* row2 = new QHBoxLayout();
-  row2->setContentsMargins(0, 0, 0, 0);
-  row2->setSpacing(6);
+  row1b->addWidget(gcBtn);
+  row1b->addWidget(repackBtn);
+  row1b->addWidget(prunePrevBtn);
+  row1b->addWidget(pruneRunBtn);
+  row1b->addStretch(1);
+  root->addLayout(row1b);
+
+  // Row 2a/2b: Maintenance, Commit-Graph, Replace Refs, Sparse-Checkout, Filter-Branch Notice
+  auto* row2a = new QHBoxLayout();
+  row2a->setContentsMargins(0, 0, 0, 0);
+  row2a->setSpacing(6);
+  auto* row2b = new QHBoxLayout();
+  row2b->setContentsMargins(0, 0, 0, 0);
+  row2b->setSpacing(6);
 
   m_maintTaskCombo = new QComboBox(this);
   m_maintTaskCombo->setObjectName(QStringLiteral("gitAdminMaintTaskCombo"));
@@ -186,16 +195,19 @@ GitAdminMaintenancePanel::GitAdminMaintenancePanel(QWidget* parent) : QWidget(pa
     if (!m_repoRoot.isEmpty()) m_admin->filterBranchAdvisory(m_repoRoot);
   });
 
-  row2->addWidget(m_maintTaskCombo);
-  row2->addWidget(maintRunBtn);
-  row2->addWidget(maintRegBtn);
-  row2->addWidget(cgWriteBtn);
-  row2->addWidget(cgVerifyBtn);
-  row2->addWidget(replaceBtn);
-  row2->addWidget(sparseBtn);
-  row2->addWidget(filterNoticeBtn);
-  row2->addStretch(1);
-  root->addLayout(row2);
+  row2a->addWidget(m_maintTaskCombo);
+  row2a->addWidget(maintRunBtn);
+  row2a->addWidget(maintRegBtn);
+  row2a->addWidget(cgWriteBtn);
+  row2a->addWidget(cgVerifyBtn);
+  row2a->addStretch(1);
+  root->addLayout(row2a);
+
+  row2b->addWidget(replaceBtn);
+  row2b->addWidget(sparseBtn);
+  row2b->addWidget(filterNoticeBtn);
+  row2b->addStretch(1);
+  root->addLayout(row2b);
 
   connect(m_admin, &core::git::GitAdminService::cleanPreviewReady, this,
           [this](quint64 reqId, const QStringList& paths,

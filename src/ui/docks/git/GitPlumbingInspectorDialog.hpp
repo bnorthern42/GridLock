@@ -55,11 +55,14 @@ class GitPlumbingInspectorDialog final : public QDialog {
   void updateExitBadge(bool ok, int exitCode);
   void onRunCustomCommand();
   void onFetchHelp();
+  void registerRepoActionButton(QPushButton* btn);
+  void updateRepoActionStates();
 
   QString m_repoRoot;
   bool m_catalogLoaded = false;
   core::git::GitPlumbingService* m_service = nullptr;
   QVector<core::git::GitCommandCatalogEntry> m_allCommands;
+  QVector<QPushButton*> m_repoActionButtons;
 
   QLabel* m_repoLabel = nullptr;
   QTabWidget* m_tabs = nullptr;

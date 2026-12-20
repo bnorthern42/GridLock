@@ -74,6 +74,8 @@ GitCommitGraphView::GitCommitGraphView(QWidget* parent) : QWidget(parent) {
   m_refreshBtn = new QPushButton(tr("Refresh"), this);
   m_refreshBtn->setObjectName(QStringLiteral("gitCommitGraphRefreshBtn"));
   m_refreshBtn->setAccessibleName(tr("Refresh commit graph"));
+  m_refreshBtn->setEnabled(false);
+  m_refreshBtn->setToolTip(tr("Open a Git repository to refresh the commit graph."));
   connect(m_refreshBtn, &QPushButton::clicked, this, &GitCommitGraphView::refresh);
 
   m_loadMoreBtn = new QPushButton(tr("Load More (%1)").arg(kPageSize), this);
@@ -117,7 +119,7 @@ GitCommitGraphView::GitCommitGraphView(QWidget* parent) : QWidget(parent) {
           [this](const QModelIndex&, const QModelIndex&) { onSelectionChanged(); });
   connect(m_tableView, &QTableView::customContextMenuRequested, this,
           &GitCommitGraphView::showContextMenu);
-  connect(m_tableView, &QTableView::doubleClicked, this, [this](const QModelIndex&) {
+  connect(m_tableView, &QTableView::activated, this, [this](const QModelIndex&) {
     if (const auto* c = selectedCommit()) {
       m_inspector->inspectCommit(m_repoRoot, c->sha, c->shortSha, c->subject);
     }
@@ -162,6 +164,12 @@ void GitCommitGraphView::setRepositoryRoot(const QString& repoRoot, bool loadNow
   m_inspector->clear();
   m_countLabel->setText(tr("0 commits"));
   m_loadMoreBtn->setEnabled(false);
+  if (m_refreshBtn) {
+    const bool hasRepo = !m_repoRoot.isEmpty();
+    m_refreshBtn->setEnabled(hasRepo);
+    m_refreshBtn->setToolTip(hasRepo ? tr("Refresh commit graph")
+                                     : tr("Open a Git repository to refresh the commit graph."));
+  }
   if (loadNow && !m_repoRoot.isEmpty()) scheduleRefresh();
 }
 

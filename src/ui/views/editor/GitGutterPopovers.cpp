@@ -11,6 +11,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QDateTime>
+#include <QFontMetrics>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -65,8 +66,14 @@ void clampPopoverToScreen(QWidget* popup, const QPoint& desiredPos) {
 GitBlameCommitCard::GitBlameCommitCard(QWidget* parent) : QFrame(parent) {
   setWindowFlags(Qt::Popup | Qt::FramelessWindowHint);
   setAttribute(Qt::WA_TranslucentBackground, true);
-  setMinimumWidth(300);
-  setMaximumWidth(460);
+  const QFontMetrics uiFm(core::managers::ThemeManager::uiFont());
+  const int charW = (std::max)(7, uiFm.horizontalAdvance(QLatin1Char('0')));
+  int maxW = (std::max)(420, charW * 58);
+  if (QScreen* scr = QGuiApplication::primaryScreen()) {
+    maxW = (std::min)(maxW, (std::max)(340, scr->availableGeometry().width() - 40));
+  }
+  setMinimumWidth((std::min)(maxW, (std::max)(280, charW * 38)));
+  setMaximumWidth(maxW);
 
   auto* layout = new QVBoxLayout(this);
   layout->setContentsMargins(12, 10, 12, 10);
@@ -168,8 +175,18 @@ void GitBlameCommitCard::paintEvent(QPaintEvent* event) {
 GitHunkPopover::GitHunkPopover(QWidget* parent) : QFrame(parent) {
   setWindowFlags(Qt::Popup | Qt::FramelessWindowHint);
   setAttribute(Qt::WA_TranslucentBackground, true);
-  setMinimumWidth(360);
-  setMaximumWidth(560);
+  const QFontMetrics uiFm(core::managers::ThemeManager::uiFont());
+  const QFontMetrics codeFm(core::managers::ThemeManager::codeFont());
+  const int charW = (std::max)(7, uiFm.horizontalAdvance(QLatin1Char('0')));
+  int maxW = (std::max)(520, charW * 70);
+  int maxOldH = (std::max)(140, codeFm.lineSpacing() * 9 + 16);
+  if (QScreen* scr = QGuiApplication::primaryScreen()) {
+    const QRect avail = scr->availableGeometry();
+    maxW = (std::min)(maxW, (std::max)(380, avail.width() - 40));
+    maxOldH = (std::min)(maxOldH, (std::max)(140, avail.height() / 3));
+  }
+  setMinimumWidth((std::min)(maxW, (std::max)(340, charW * 45)));
+  setMaximumWidth(maxW);
 
   auto* layout = new QVBoxLayout(this);
   layout->setContentsMargins(12, 10, 12, 10);
@@ -203,7 +220,7 @@ GitHunkPopover::GitHunkPopover(QWidget* parent) : QFrame(parent) {
 
   m_oldLinesView = new QPlainTextEdit(this);
   m_oldLinesView->setReadOnly(true);
-  m_oldLinesView->setMaximumHeight(160);
+  m_oldLinesView->setMaximumHeight(maxOldH);
   layout->addWidget(m_oldLinesView);
 }
 
@@ -214,7 +231,7 @@ void GitHunkPopover::showHunk(const core::git::GitDiffHunk& hunk, const QPoint& 
                               : hunk.kind == core::git::GitDiffKind::Deleted
                                     ? tr("Deleted lines (HEAD)")
                                     : tr("Modified lines (HEAD)");
-  m_titleLabel->setText(QStringLiteral("%1 — line %2").arg(kindStr).arg(hunk.startLine));
+  m_titleLabel->setText(QStringLiteral("%1 - line %2").arg(kindStr).arg(hunk.startLine));
   m_oldLinesView->setPlainText(
       hunk.oldLines.isEmpty() ? tr("(no previous lines in HEAD)")
                               : hunk.oldLines.join(QLatin1Char('\n')));

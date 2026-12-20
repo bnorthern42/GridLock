@@ -160,13 +160,14 @@ void GitNotesTab::setupUi() {
   row1->addWidget(m_refreshBtn);
   root->addLayout(row1);
 
-  // Row 2: note editing actions + remote sync.
+  // Row 2a: note editing actions; Row 2b: remote sync.
   auto* row2 = new QHBoxLayout();
   row2->setContentsMargins(0, 0, 0, 0);
   row2->setSpacing(5);
 
   m_addSaveBtn = new QPushButton(tr("Save Note"), this);
   m_addSaveBtn->setObjectName(QStringLiteral("gitNotesSaveBtn"));
+  m_addSaveBtn->setAccessibleName(tr("Save Git note for target commit"));
   m_addSaveBtn->setToolTip(tr("Add or overwrite the note on the target commit (-f)"));
   connect(m_addSaveBtn, &QPushButton::clicked, this, [this]() {
     if (m_repoRoot.isEmpty()) return;
@@ -177,6 +178,7 @@ void GitNotesTab::setupUi() {
 
   m_appendBtn = new QPushButton(tr("Append"), this);
   m_appendBtn->setObjectName(QStringLiteral("gitNotesAppendBtn"));
+  m_appendBtn->setAccessibleName(tr("Append text to target commit Git note"));
   m_appendBtn->setToolTip(tr("Append editor text as a new paragraph to the target commit note"));
   connect(m_appendBtn, &QPushButton::clicked, this, [this]() {
     if (m_repoRoot.isEmpty()) return;
@@ -187,6 +189,7 @@ void GitNotesTab::setupUi() {
 
   m_copyBtn = new QPushButton(tr("Copy To..."), this);
   m_copyBtn->setObjectName(QStringLiteral("gitNotesCopyBtn"));
+  m_copyBtn->setAccessibleName(tr("Copy Git note to another commit"));
   connect(m_copyBtn, &QPushButton::clicked, this, [this]() {
     if (m_repoRoot.isEmpty()) return;
     bool ok = false;
@@ -201,6 +204,7 @@ void GitNotesTab::setupUi() {
 
   m_removeBtn = new QPushButton(tr("Remove"), this);
   m_removeBtn->setObjectName(QStringLiteral("gitNotesRemoveBtn"));
+  m_removeBtn->setAccessibleName(tr("Remove Git note from target commit"));
   connect(m_removeBtn, &QPushButton::clicked, this, [this]() {
     if (m_repoRoot.isEmpty()) return;
     const QString target = m_commitEdit->text().trimmed();
@@ -215,6 +219,7 @@ void GitNotesTab::setupUi() {
 
   m_pruneBtn = new QPushButton(tr("Prune"), this);
   m_pruneBtn->setObjectName(QStringLiteral("gitNotesPruneBtn"));
+  m_pruneBtn->setAccessibleName(tr("Prune unreachable Git notes"));
   connect(m_pruneBtn, &QPushButton::clicked, this, [this]() {
     if (m_repoRoot.isEmpty()) return;
     const auto ans = QMessageBox::warning(
@@ -225,31 +230,41 @@ void GitNotesTab::setupUi() {
     m_service->pruneNotes(m_repoRoot, currentNamespace());
   });
   row2->addWidget(m_pruneBtn);
-
   row2->addStretch(1);
+  root->addLayout(row2);
+
+  auto* remoteRow = new QHBoxLayout();
+  remoteRow->setContentsMargins(0, 0, 0, 0);
+  remoteRow->setSpacing(5);
+  remoteRow->addWidget(new QLabel(tr("Remote:"), this));
 
   m_remoteEdit = new QLineEdit(QStringLiteral("origin"), this);
   m_remoteEdit->setObjectName(QStringLiteral("gitNotesRemoteEdit"));
   m_remoteEdit->setAccessibleName(tr("Git remote name for notes sync"));
-  m_remoteEdit->setMaximumWidth(110);
-  row2->addWidget(m_remoteEdit);
+  const QFontMetrics uiFm(core::ThemeManager::uiFont());
+  m_remoteEdit->setMaximumWidth(
+      (std::max)(120, uiFm.horizontalAdvance(QStringLiteral("upstream-origin")) + 24));
+  remoteRow->addWidget(m_remoteEdit);
 
   m_fetchBtn = new QPushButton(tr("Fetch Notes"), this);
   m_fetchBtn->setObjectName(QStringLiteral("gitNotesFetchBtn"));
+  m_fetchBtn->setAccessibleName(tr("Fetch Git notes from remote"));
   connect(m_fetchBtn, &QPushButton::clicked, this, [this]() {
     if (m_repoRoot.isEmpty()) return;
     m_service->fetchNotes(m_repoRoot, m_remoteEdit->text().trimmed(), currentNamespace());
   });
-  row2->addWidget(m_fetchBtn);
+  remoteRow->addWidget(m_fetchBtn);
 
   m_pushBtn = new QPushButton(tr("Push Notes"), this);
   m_pushBtn->setObjectName(QStringLiteral("gitNotesPushBtn"));
+  m_pushBtn->setAccessibleName(tr("Push Git notes to remote"));
   connect(m_pushBtn, &QPushButton::clicked, this, [this]() {
     if (m_repoRoot.isEmpty()) return;
     m_service->pushNotes(m_repoRoot, m_remoteEdit->text().trimmed(), currentNamespace());
   });
-  row2->addWidget(m_pushBtn);
-  root->addLayout(row2);
+  remoteRow->addWidget(m_pushBtn);
+  remoteRow->addStretch(1);
+  root->addLayout(remoteRow);
 
   // Main splitter: notes list on left, note editor on right.
   auto* splitter = new QSplitter(Qt::Horizontal, this);
@@ -372,6 +387,10 @@ void GitNotesTab::reloadStyle() {
   const QFont codeF = core::ThemeManager::codeFont();
   if (m_notesTable) m_notesTable->setFont(codeF);
   if (m_noteEditor) m_noteEditor->setFont(codeF);
+  if (m_remoteEdit) {
+    m_remoteEdit->setMaximumWidth(
+        (std::max)(120, QFontMetrics(uiF).horizontalAdvance(QStringLiteral("upstream-origin")) + 24));
+  }
   if (m_statusLabel) {
     m_statusLabel->setFont(uiF);
     m_statusLabel->setStyleSheet(

@@ -75,22 +75,29 @@ QColor statusBadgeColor(QChar status, const core::ThemeManager::ThemePalette& pa
   }
 }
 
-QIcon makeStatusBadgeIcon(QChar status, const core::ThemeManager::ThemePalette& pal) {
-  QPixmap px(32, 32);
+int statusBadgeBoxPx() {
+  return (std::max)(16, QFontMetrics(core::ThemeManager::uiFont()).height());
+}
+
+QIcon makeStatusBadgeIcon(QChar status, const core::ThemeManager::ThemePalette& pal, int boxPx = 0) {
+  const int box = boxPx > 0 ? boxPx : statusBadgeBoxPx();
+  QPixmap px(box * 2, box * 2);
   px.setDevicePixelRatio(2.0);
   px.fill(Qt::transparent);
   QPainter p(&px);
   p.setRenderHint(QPainter::Antialiasing, true);
   const QColor bg = statusBadgeColor(status, pal);
+  const QRectF r(1.0, 1.0, static_cast<qreal>(box - 2), static_cast<qreal>(box - 2));
   p.setPen(Qt::NoPen);
   p.setBrush(bg);
-  p.drawRoundedRect(QRectF(1.0, 1.0, 14.0, 14.0), 3.0, 3.0);
+  p.drawRoundedRect(r, 3.0, 3.0);
   QFont f = core::ThemeManager::codeFont();
-  f.setPixelSize(10);
+  const qreal basePt = f.pointSizeF() > 0.0 ? f.pointSizeF() : 9.0;
+  f.setPointSizeF((std::max)(7.5, basePt - 1.5));
   f.setBold(true);
   p.setFont(f);
   p.setPen(QColor(pal.contrastTextFor(bg.name())));
-  p.drawText(QRectF(1.0, 1.0, 14.0, 14.0), Qt::AlignCenter, QString(status));
+  p.drawText(r, Qt::AlignCenter, QString(status));
   return QIcon(px);
 }
 
@@ -353,7 +360,8 @@ GitCommitInspectorWidget::GitCommitInspectorWidget(QWidget* parent) : QWidget(pa
   m_metadataPane->setObjectName(QStringLiteral("gitCommitMetadataPane"));
   m_metadataPane->setReadOnly(true);
   m_metadataPane->setVisible(false);
-  m_metadataPane->setMaximumHeight(130);
+  m_metadataPane->setMaximumHeight(
+      (std::max)(110, QFontMetrics(core::ThemeManager::codeFont()).lineSpacing() * 7 + 16));
   m_metadataPane->setAccessibleName(tr("Full commit metadata and notes"));
   root->addWidget(m_metadataPane);
 
@@ -375,7 +383,8 @@ GitCommitInspectorWidget::GitCommitInspectorWidget(QWidget* parent) : QWidget(pa
       []() { return QObject::tr("No changed files."); }, leftPane);
   m_filesList->setObjectName(QStringLiteral("gitCommitFilesList"));
   m_filesList->setSelectionMode(QAbstractItemView::SingleSelection);
-  m_filesList->setIconSize(QSize(16, 16));
+  const int initBadgePx = statusBadgeBoxPx();
+  m_filesList->setIconSize(QSize(initBadgePx, initBadgePx));
   m_filesList->setAccessibleName(tr("Changed files in selected commit"));
   connect(m_filesList, &QListWidget::currentRowChanged, this, [this](int row) {
     if (row < 0 || m_currentSha.isEmpty()) return;
@@ -588,7 +597,20 @@ void GitCommitInspectorWidget::fetchDiffForFile(const QString& filePath) {
 
 void GitCommitInspectorWidget::reloadStyle() {
   const auto pal = core::ThemeManager::activePalette();
-  if (m_metadataPane) m_metadataPane->setFont(core::ThemeManager::codeFont());
+  const QFont codeF = core::ThemeManager::codeFont();
+  const int badgePx = statusBadgeBoxPx();
+  if (m_metadataPane) {
+    m_metadataPane->setFont(codeF);
+    m_metadataPane->setMaximumHeight((std::max)(110, QFontMetrics(codeF).lineSpacing() * 7 + 16));
+  }
+  if (m_filesList) {
+    m_filesList->setIconSize(QSize(badgePx, badgePx));
+    for (int i = 0; i < m_changes.size() && (i + 1) < m_filesList->count(); ++i) {
+      if (QListWidgetItem* item = m_filesList->item(i + 1)) {
+        item->setIcon(makeStatusBadgeIcon(m_changes.at(i).status, pal, badgePx));
+      }
+    }
+  }
   if (m_diffView) m_diffView->reloadStyle();
 
   setStyleSheet(QStringLiteral(

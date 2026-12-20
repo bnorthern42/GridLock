@@ -30,6 +30,15 @@ QColor ensureLegibleOn(const QColor& raw, const QColor& bg, bool isDark) {
   return raw;
 }
 
+QColor compositeOver(const QColor& base, const QColor& overlay) {
+  const double a = overlay.alphaF();
+  const double inv = 1.0 - a;
+  return QColor::fromRgbF(
+      base.redF() * inv + overlay.redF() * a,
+      base.greenF() * inv + overlay.greenF() * a,
+      base.blueF() * inv + overlay.blueF() * a);
+}
+
 }  // namespace
 
 GitCommitGraphDelegate::GitCommitGraphDelegate(const core::git::GitCommitGraphModel* model,
@@ -124,7 +133,7 @@ void GitCommitGraphDelegate::paint(QPainter* painter,
     }
     case core::git::GitCommitGraphModel::ColGraph:
       paintGraphCell(painter, option.rect, *commit, *layout, pal,
-                     selected ? QColor(pal.canvasHex) : rowBg);
+                     selected ? compositeOver(QColor(pal.canvasHex), rowBg) : rowBg);
       break;
     case core::git::GitCommitGraphModel::ColMessage:
       paintMessageCell(painter, textRect, *commit, pal, selected);
@@ -233,7 +242,7 @@ void GitCommitGraphDelegate::paintMessageCell(QPainter* painter,
                                               const QRect& rect,
                                               const core::git::GitCommitNode& commit,
                                               const core::ThemeManager::ThemePalette& pal,
-                                              bool selected) const {
+                                              bool /*selected*/) const {
   QFont uiF = core::ThemeManager::uiFont();
   QFont badgeF = uiF;
   const qreal basePt = uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.0;
@@ -285,7 +294,7 @@ void GitCommitGraphDelegate::paintMessageCell(QPainter* painter,
 
   if (commit.isHead) uiF.setBold(true);
   painter->setFont(uiF);
-  painter->setPen(QColor(selected ? pal.textHex : pal.textHex));
+  painter->setPen(QColor(pal.textHex));
   const QRect subjRect(x, rect.top(), (std::max)(0, maxX - x), rect.height());
   const QString elided =
       painter->fontMetrics().elidedText(commit.subject, Qt::ElideRight, subjRect.width());

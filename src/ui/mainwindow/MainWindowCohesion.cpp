@@ -183,7 +183,7 @@ void MainWindow::harmonizeBottomConsoleTabs() {
             {"MPI", "MPI Telemetry: Deadlock Analyzer, Collective Alignment, Message Queues & Network Log (Alt+5)", Qt::Key_5},
             {"Threading", "Threading & OpenMP Inspector: Nested Teams, Barriers, Tasks/DAG, ICV Scopes & CPU/NUMA", Qt::Key_0},
             {"Terminal", "Interactive Shell Terminal (Alt+6)", Qt::Key_6},
-            {"Git", "Git Workbench: Notes, Staging & Hunks, History, Bisect, Worktrees & Branches", Qt::Key_9},
+            {"Git", "Git Workbench: Notes, Staging & Hunks, Commit Graph, History, Bisect, Worktrees & Branches (Alt+9)", Qt::Key_9},
             {"Docs", "Offline Reference Manual & Package Manager (Alt+7)", Qt::Key_7},
         };
         for (const auto& sp : kSpecs) {

@@ -155,6 +155,7 @@ GitPlumbingInspectorDialog::GitPlumbingInspectorDialog(const QString& repoRoot,
           });
 
   reloadStyle();
+  updateRepoActionStates();
   auto& tm = core::ThemeManager::instance();
   connect(&tm, &core::ThemeManager::themeChanged, this, [this](const QString&) { reloadStyle(); });
   connect(&tm, &core::ThemeManager::themeModeChanged, this, [this](bool) { reloadStyle(); });
@@ -193,6 +194,7 @@ QWidget* GitPlumbingInspectorDialog::buildPlumbingPage() {
       m_cancelBtn->setEnabled(true);
       fn();
     });
+    registerRepoActionButton(btn);
     objBtns->addWidget(btn);
   };
   addObjBtn(tr("cat-file -p"), tr("Pretty-print object with git cat-file -p"),
@@ -239,6 +241,7 @@ QWidget* GitPlumbingInspectorDialog::buildPlumbingPage() {
     m_cancelBtn->setEnabled(true);
     m_service->checkIgnore(m_repoRoot, splitPathArgs(m_pathsEdit->text()));
   });
+  registerRepoActionButton(ignoreBtn);
   auto* attrBtn = new QPushButton(tr("check-attr"), pathBox);
   attrBtn->setAccessibleName(tr("Inspect gitattributes for paths"));
   connect(attrBtn, &QPushButton::clicked, this, [this]() {
@@ -246,6 +249,7 @@ QWidget* GitPlumbingInspectorDialog::buildPlumbingPage() {
     m_cancelBtn->setEnabled(true);
     m_service->checkAttr(m_repoRoot, m_attrEdit->text(), splitPathArgs(m_pathsEdit->text()));
   });
+  registerRepoActionButton(attrBtn);
   auto* lsFilesBtn = new QPushButton(tr("ls-files"), pathBox);
   lsFilesBtn->setAccessibleName(tr("List tracked index files with git ls-files"));
   connect(lsFilesBtn, &QPushButton::clicked, this, [this]() {
@@ -253,6 +257,7 @@ QWidget* GitPlumbingInspectorDialog::buildPlumbingPage() {
     m_cancelBtn->setEnabled(true);
     m_service->lsFiles(m_repoRoot, {QStringLiteral("--stage")});
   });
+  registerRepoActionButton(lsFilesBtn);
   pathBtns->addWidget(ignoreBtn);
   pathBtns->addWidget(attrBtn);
   pathBtns->addWidget(lsFilesBtn);
@@ -267,24 +272,31 @@ QWidget* GitPlumbingInspectorDialog::buildPlumbingPage() {
   m_refFormatEdit->setPlaceholderText(tr("Optional for-each-ref format (e.g. %(refname:short) %(objectname:short))"));
   m_refFormatEdit->setAccessibleName(tr("for-each-ref format string"));
   auto* forEachBtn = new QPushButton(tr("for-each-ref"), refBox);
+  forEachBtn->setAccessibleName(tr("List repository references with git for-each-ref"));
   connect(forEachBtn, &QPushButton::clicked, this, [this]() {
     if (m_repoRoot.isEmpty()) return;
     m_cancelBtn->setEnabled(true);
     m_service->forEachRef(m_repoRoot, m_refFormatEdit->text());
   });
+  registerRepoActionButton(forEachBtn);
   auto* showRefBtn = new QPushButton(tr("show-ref"), refBox);
+  showRefBtn->setAccessibleName(tr("Show all repository references with git show-ref"));
   connect(showRefBtn, &QPushButton::clicked, this, [this]() {
     if (m_repoRoot.isEmpty()) return;
     m_cancelBtn->setEnabled(true);
     m_service->showRef(m_repoRoot);
   });
+  registerRepoActionButton(showRefBtn);
   auto* symRefBtn = new QPushButton(tr("symbolic-ref HEAD"), refBox);
+  symRefBtn->setAccessibleName(tr("Inspect symbolic HEAD reference"));
   connect(symRefBtn, &QPushButton::clicked, this, [this]() {
     if (m_repoRoot.isEmpty()) return;
     m_cancelBtn->setEnabled(true);
     m_service->symbolicRef(m_repoRoot, QStringLiteral("HEAD"));
   });
+  registerRepoActionButton(symRefBtn);
   auto* revListBtn = new QPushButton(tr("rev-list -n 20"), refBox);
+  revListBtn->setAccessibleName(tr("List recent 20 commits with git rev-list"));
   connect(revListBtn, &QPushButton::clicked, this, [this]() {
     if (m_repoRoot.isEmpty()) return;
     m_cancelBtn->setEnabled(true);
@@ -293,6 +305,7 @@ QWidget* GitPlumbingInspectorDialog::buildPlumbingPage() {
                                                                      ? QStringLiteral("HEAD")
                                                                      : m_revEdit->text().trimmed()});
   });
+  registerRepoActionButton(revListBtn);
   refRow->addWidget(m_refFormatEdit, 1);
   refRow->addWidget(forEachBtn);
   refRow->addWidget(showRefBtn);
@@ -365,6 +378,7 @@ QWidget* GitPlumbingInspectorDialog::buildCatalogRunnerPage() {
   runBtn->setObjectName(QStringLiteral("gitPlumbingRunBtn"));
   runBtn->setAccessibleName(tr("Run Git command directly via argument array"));
   connect(runBtn, &QPushButton::clicked, this, &GitPlumbingInspectorDialog::onRunCustomCommand);
+  registerRepoActionButton(runBtn);
 
   auto* helpBtn = new QPushButton(tr("Help (-h)"), page);
   helpBtn->setObjectName(QStringLiteral("gitPlumbingHelpBtn"));
@@ -383,6 +397,22 @@ void GitPlumbingInspectorDialog::setRepositoryRoot(const QString& repoRoot) {
   if (m_repoLabel) {
     m_repoLabel->setText(m_repoRoot.isEmpty() ? tr("Repository: (none open)")
                                               : tr("Repository: %1").arg(m_repoRoot));
+  }
+  updateRepoActionStates();
+}
+
+void GitPlumbingInspectorDialog::registerRepoActionButton(QPushButton* btn) {
+  if (btn) m_repoActionButtons.append(btn);
+}
+
+void GitPlumbingInspectorDialog::updateRepoActionStates() {
+  const bool hasRepo = !m_repoRoot.isEmpty();
+  const QString disabledTip = tr("Open a Git repository to run this command.");
+  for (QPushButton* btn : m_repoActionButtons) {
+    if (!btn) continue;
+    btn->setEnabled(hasRepo);
+    if (!hasRepo) btn->setToolTip(disabledTip);
+    else if (btn->toolTip() == disabledTip) btn->setToolTip(QString());
   }
 }
 
@@ -482,6 +512,7 @@ void GitPlumbingInspectorDialog::reloadStyle() {
       "QDialog#GitPlumbingInspectorDialog QPushButton { background-color: %3; color: %2; border: 1px solid %4; "
       "  border-radius: 3px; padding: 2px 9px; min-height: %11px; font-family: %7; font-size: %9pt; font-weight: 600; }"
       "QDialog#GitPlumbingInspectorDialog QPushButton:hover { background-color: %5; border-color: %6; }"
+      "QDialog#GitPlumbingInspectorDialog QPushButton:pressed { background-color: %4; border-color: %6; }"
       "QDialog#GitPlumbingInspectorDialog QPushButton:focus { border: 1.5px solid %6; outline: none; }"
       "QDialog#GitPlumbingInspectorDialog QPushButton:disabled { background-color: %12; color: %13; border-color: %4; }"
       "QDialog#GitPlumbingInspectorDialog QLineEdit { background-color: %14; color: %2; "
@@ -489,8 +520,10 @@ void GitPlumbingInspectorDialog::reloadStyle() {
       "QDialog#GitPlumbingInspectorDialog QLineEdit:focus { border: 1.5px solid %6; }"
       "QTableWidget#gitCommandCatalogTable { background-color: %1; alternate-background-color: %3; color: %2; "
       "  border: 1px solid %4; font-family: %8; font-size: %10pt; }"
+      "QTableWidget#gitCommandCatalogTable:focus { border: 1.5px solid %6; }"
       "QPlainTextEdit#gitPlumbingOutputView { background-color: %14; color: %2; border: 1px solid %4; "
       "  border-radius: 3px; font-family: %8; font-size: %10pt; }"
+      "QPlainTextEdit#gitPlumbingOutputView:focus { border: 1.5px solid %6; }"
       "QLabel#gitPlumbingStatusLabel { color: %15; }")
                     .arg(pal.canvasHex, pal.textHex, pal.surfaceHex, pal.borderHex,
                          pal.hoverHex, pal.accentHex, uiStack, codeStack, uiPt)

@@ -23,6 +23,7 @@
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScreen>
 #include <QSpinBox>
 #include <QSplitter>
 #include <QTabWidget>
@@ -40,7 +41,12 @@ GitSetupConfigDialog::GitSetupConfigDialog(const QString& repoRoot,
     : QDialog(parent), m_repoRoot(repoRoot.trimmed()) {
   setObjectName(QStringLiteral("GitSetupConfigDialog"));
   setWindowTitle(tr("Git Setup, Config & Diagnostics"));
-  resize(780, 560);
+  if (QScreen* scr = screen()) {
+    const QRect avail = scr->availableGeometry();
+    resize((std::min)(780, avail.width() * 4 / 5), (std::min)(560, avail.height() * 4 / 5));
+  } else {
+    resize(780, 560);
+  }
 
   m_service = new core::git::GitSetupConfigService(this);
 
@@ -173,6 +179,7 @@ GitSetupConfigDialog::GitSetupConfigDialog(const QString& repoRoot,
   reloadStyle();
   auto& tm = core::ThemeManager::instance();
   connect(&tm, &core::ThemeManager::themeChanged, this, [this](const QString&) { reloadStyle(); });
+  connect(&tm, &core::ThemeManager::themeModeChanged, this, [this](bool) { reloadStyle(); });
   selectPage(initialPage);
 }
 
@@ -187,6 +194,7 @@ void GitSetupConfigDialog::buildInitClonePage(QWidget* page) {
   auto* initPathRow = new QHBoxLayout();
   m_initPathEdit = new QLineEdit(m_repoRoot, initBox);
   m_initPathEdit->setObjectName(QStringLiteral("gitInitPathEdit"));
+  m_initPathEdit->setAccessibleName(tr("Directory path for new Git repository"));
   m_initPathEdit->setPlaceholderText(tr("Directory path for new repository"));
   auto* initBrowseBtn = new QPushButton(tr("Browse..."), initBox);
   initBrowseBtn->setAccessibleName(tr("Browse directory for git init"));
@@ -202,6 +210,7 @@ void GitSetupConfigDialog::buildInitClonePage(QWidget* page) {
   auto* initOptsRow = new QHBoxLayout();
   m_initBranchEdit = new QLineEdit(QStringLiteral("main"), initBox);
   m_initBranchEdit->setObjectName(QStringLiteral("gitInitBranchEdit"));
+  m_initBranchEdit->setAccessibleName(tr("Initial branch name for git init"));
   m_initBranchEdit->setPlaceholderText(tr("Initial branch (e.g. main)"));
   m_initBareCheck = new QCheckBox(tr("Bare repository (--bare)"), initBox);
   m_initBareCheck->setObjectName(QStringLiteral("gitInitBareCheck"));
@@ -227,12 +236,14 @@ void GitSetupConfigDialog::buildInitClonePage(QWidget* page) {
   auto* cloneForm = new QFormLayout(cloneBox);
   m_cloneUrlEdit = new QLineEdit(cloneBox);
   m_cloneUrlEdit->setObjectName(QStringLiteral("gitCloneUrlEdit"));
+  m_cloneUrlEdit->setAccessibleName(tr("Source repository URL for git clone"));
   m_cloneUrlEdit->setPlaceholderText(tr("https://..., git@..., or local repository path"));
   cloneForm->addRow(tr("Source URL:"), m_cloneUrlEdit);
 
   auto* cloneDestRow = new QHBoxLayout();
   m_cloneDestEdit = new QLineEdit(cloneBox);
   m_cloneDestEdit->setObjectName(QStringLiteral("gitCloneDestEdit"));
+  m_cloneDestEdit->setAccessibleName(tr("Destination directory for git clone"));
   m_cloneDestEdit->setPlaceholderText(tr("Destination directory path"));
   auto* cloneBrowseBtn = new QPushButton(tr("Browse..."), cloneBox);
   cloneBrowseBtn->setAccessibleName(tr("Browse destination directory for git clone"));
@@ -248,9 +259,11 @@ void GitSetupConfigDialog::buildInitClonePage(QWidget* page) {
   auto* cloneOptsRow = new QHBoxLayout();
   m_cloneBranchEdit = new QLineEdit(cloneBox);
   m_cloneBranchEdit->setObjectName(QStringLiteral("gitCloneBranchEdit"));
+  m_cloneBranchEdit->setAccessibleName(tr("Optional branch to check out when cloning"));
   m_cloneBranchEdit->setPlaceholderText(tr("Optional branch"));
   m_cloneDepthSpin = new QSpinBox(cloneBox);
   m_cloneDepthSpin->setObjectName(QStringLiteral("gitCloneDepthSpin"));
+  m_cloneDepthSpin->setAccessibleName(tr("Shallow clone history depth"));
   m_cloneDepthSpin->setRange(0, 100000);
   m_cloneDepthSpin->setSpecialValueText(tr("Full"));
   m_cloneDepthSpin->setPrefix(tr("Depth: "));
@@ -289,6 +302,7 @@ void GitSetupConfigDialog::buildConfigAliasesPage(QWidget* page) {
   topRow->addWidget(new QLabel(tr("Scope:"), page));
   m_scopeCombo = new QComboBox(page);
   m_scopeCombo->setObjectName(QStringLiteral("gitConfigScopeCombo"));
+  m_scopeCombo->setAccessibleName(tr("Git configuration scope"));
   m_scopeCombo->addItem(tr("Local"), static_cast<int>(core::git::GitConfigScope::Local));
   m_scopeCombo->addItem(tr("Global"), static_cast<int>(core::git::GitConfigScope::Global));
   m_scopeCombo->addItem(tr("System"), static_cast<int>(core::git::GitConfigScope::System));
@@ -330,9 +344,11 @@ void GitSetupConfigDialog::buildConfigAliasesPage(QWidget* page) {
   auto* cfgEditRow = new QHBoxLayout();
   m_cfgKeyEdit = new QLineEdit(cfgPane);
   m_cfgKeyEdit->setObjectName(QStringLiteral("gitConfigKeyEdit"));
+  m_cfgKeyEdit->setAccessibleName(tr("Git configuration key name"));
   m_cfgKeyEdit->setPlaceholderText(tr("section.key (e.g. user.name)"));
   m_cfgValEdit = new QLineEdit(cfgPane);
   m_cfgValEdit->setObjectName(QStringLiteral("gitConfigValEdit"));
+  m_cfgValEdit->setAccessibleName(tr("Git configuration key value"));
   m_cfgValEdit->setPlaceholderText(tr("value"));
   auto* setBtn = new QPushButton(tr("Set"), cfgPane);
   setBtn->setAccessibleName(tr("Set Git configuration key"));
@@ -378,9 +394,11 @@ void GitSetupConfigDialog::buildConfigAliasesPage(QWidget* page) {
   auto* aliasRow = new QHBoxLayout();
   m_aliasNameEdit = new QLineEdit(aliasPane);
   m_aliasNameEdit->setObjectName(QStringLiteral("gitAliasNameEdit"));
+  m_aliasNameEdit->setAccessibleName(tr("Git alias name"));
   m_aliasNameEdit->setPlaceholderText(tr("alias name (e.g. st)"));
   m_aliasCmdEdit = new QLineEdit(aliasPane);
   m_aliasCmdEdit->setObjectName(QStringLiteral("gitAliasCmdEdit"));
+  m_aliasCmdEdit->setAccessibleName(tr("Git alias command expansion"));
   m_aliasCmdEdit->setPlaceholderText(tr("git command (e.g. status -sb)"));
   auto* addAliasBtn = new QPushButton(tr("Set Alias"), aliasPane);
   addAliasBtn->setAccessibleName(tr("Set Git alias"));
@@ -444,6 +462,7 @@ void GitSetupConfigDialog::buildCredentialsDiagPage(QWidget* page) {
 
   m_helpTopicCombo = new QComboBox(page);
   m_helpTopicCombo->setObjectName(QStringLiteral("gitHelpTopicCombo"));
+  m_helpTopicCombo->setAccessibleName(tr("Git help topic selector"));
   m_helpTopicCombo->setEditable(true);
   m_helpTopicCombo->addItems({QStringLiteral("config"), QStringLiteral("init"), QStringLiteral("clone"),
                               QStringLiteral("bisect"), QStringLiteral("worktree"), QStringLiteral("notes"),

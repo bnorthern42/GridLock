@@ -6,6 +6,7 @@
 #include "MainWindow.hpp"
 #include "../../core/git/GitGutterWorker.hpp"
 #include "../../core/git/GitPowerOpsService.hpp"
+#include "../../core/git/GitProcessTeardown.hpp"
 #include "../docks/git/GitDockWidget.hpp"
 #include "../docks/git/GitNotesTab.hpp"
 #include "../docks/git/GitPatchEmailDialog.hpp"
@@ -19,6 +20,7 @@
 #include <QAction>
 #include <QDir>
 #include <QFileInfo>
+#include <QHash>
 #include <QInputDialog>
 #include <QMenu>
 #include <QMenuBar>
@@ -41,22 +43,78 @@ bool isGitRepoDirectory(const QString& dirPath) {
   return core::git::GitGutterWorker::isFileInGitRepo(QDir(clean).filePath(QStringLiteral("HEAD")));
 }
 
+class VcsMenuProcessRunner final : public QObject {
+ public:
+  explicit VcsMenuProcessRunner(QObject* parent) : QObject(parent) {
+    setObjectName(QStringLiteral("vcsMenuProcessRunner"));
+  }
+  ~VcsMenuProcessRunner() override {
+    m_activeByOp.clear();
+    core::git::stopAndReapChildGitProcesses(this);
+  }
+
+  bool isRunning(const QString& opKey) const {
+    const auto it = m_activeByOp.constFind(opKey);
+    return it != m_activeByOp.constEnd() && it.value() &&
+           it.value()->state() != QProcess::NotRunning;
+  }
+
+  QProcess* spawn(const QString& opKey) {
+    auto* proc = new QProcess(this);
+    m_activeByOp.insert(opKey, proc);
+    return proc;
+  }
+
+  void clear(const QString& opKey, QProcess* proc) {
+    const auto it = m_activeByOp.find(opKey);
+    if (it != m_activeByOp.end() && it.value() == proc) {
+      m_activeByOp.erase(it);
+    }
+  }
+
+ private:
+  QHash<QString, QPointer<QProcess>> m_activeByOp;
+};
+
+VcsMenuProcessRunner* ensureVcsProcessRunner(MainWindow* mw) {
+  if (!mw) return nullptr;
+  if (QObject* existing = mw->findChild<QObject*>(
+          QStringLiteral("vcsMenuProcessRunner"), Qt::FindDirectChildrenOnly)) {
+    if (auto* runner = dynamic_cast<VcsMenuProcessRunner*>(existing)) {
+      return runner;
+    }
+  }
+  return new VcsMenuProcessRunner(mw);
+}
+
 void runAsyncVcsGit(MainWindow* mw,
                     const QString& workDir,
                     const QStringList& args,
                     const QString& label,
                     std::function<void(bool, const QString&, const QString&)> onDone = {}) {
   if (!mw || workDir.trimmed().isEmpty()) return;
-  auto* proc = new QProcess(mw);
+  VcsMenuProcessRunner* runner = ensureVcsProcessRunner(mw);
+  if (!runner) return;
+  const QString opKey = label.trimmed().toLower();
+  if (runner->isRunning(opKey)) {
+    if (mw->statusBar()) {
+      mw->statusBar()->showMessage(QObject::tr("VCS: %1 is already running.").arg(label), 3000);
+    }
+    return;
+  }
+
+  auto* proc = runner->spawn(opKey);
   proc->setWorkingDirectory(workDir);
   QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
   env.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
   proc->setProcessEnvironment(env);
 
   const QPointer<MainWindow> mwGuard(mw);
+  const QPointer<VcsMenuProcessRunner> runnerGuard(runner);
   QObject::connect(
       proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), mw,
-      [mwGuard, proc, label, cb = std::move(onDone)](int code, QProcess::ExitStatus status) {
+      [mwGuard, runnerGuard, opKey, proc, label, cb = std::move(onDone)](int code, QProcess::ExitStatus status) {
+        if (runnerGuard) runnerGuard->clear(opKey, proc);
         constexpr qsizetype kMaxOutBytes = 512 * 1024;
         QByteArray rawOut = proc->readAllStandardOutput();
         if (rawOut.size() > kMaxOutBytes) rawOut.truncate(kMaxOutBytes);
@@ -77,13 +135,18 @@ void runAsyncVcsGit(MainWindow* mw,
         }
         if (cb) cb(ok, out, err);
       });
-  QObject::connect(proc, &QProcess::errorOccurred, mw, [mwGuard, proc, label](QProcess::ProcessError) {
-    const QString err = proc->errorString();
-    proc->deleteLater();
-    if (mwGuard && mwGuard->statusBar()) {
-      mwGuard->statusBar()->showMessage(QObject::tr("VCS: failed to start git for %1: %2").arg(label, err), 5000);
-    }
-  });
+  QObject::connect(proc, &QProcess::errorOccurred, mw,
+                   [mwGuard, runnerGuard, opKey, proc, label](QProcess::ProcessError errCode) {
+                     const QString err = proc->errorString();
+                     if (errCode == QProcess::FailedToStart || proc->state() == QProcess::NotRunning) {
+                       if (runnerGuard) runnerGuard->clear(opKey, proc);
+                       proc->deleteLater();
+                     }
+                     if (mwGuard && mwGuard->statusBar()) {
+                       mwGuard->statusBar()->showMessage(
+                           QObject::tr("VCS: failed to start git for %1: %2").arg(label, err), 5000);
+                     }
+                   });
   proc->start(QStringLiteral("git"), args);
 }
 

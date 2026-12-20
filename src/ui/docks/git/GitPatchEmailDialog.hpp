@@ -53,9 +53,12 @@ class GitPatchEmailDialog final : public QDialog {
   void onSendEmail(bool dryRun);
   void onImapDryRun();
   void loadFilePreview(const QString& path);
+  void registerRepoActionButton(QPushButton* btn);
+  void updateRepoActionStates();
 
   QString m_repoRoot;
   core::git::GitPatchEmailService* m_service = nullptr;
+  QVector<QPushButton*> m_repoActionButtons;
 
   QTabWidget* m_tabs = nullptr;
   QPlainTextEdit* m_previewPane = nullptr;
