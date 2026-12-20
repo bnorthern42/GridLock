@@ -305,6 +305,7 @@ void CommandPaletteDialog::reloadStyle() {
         "  background-color: %3; color: %4; border: 1px solid %2; border-radius: 5px; "
         "  padding: 4px 3px; outline: none; "
         "}"
+        "QListWidget#CommandPaletteResults:focus { border: 1.5px solid %5; }"
         "QPlainTextEdit#commandPalettePreviewEdit { "
         "  background-color: %3; color: %4; border: 1px solid %2; border-radius: 5px; padding: 4px 6px; "
         "}"

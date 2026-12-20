@@ -11,6 +11,7 @@
 #include <QContextMenuEvent>
 #include <QFontMetricsF>
 #include <QGuiApplication>
+#include <QKeyEvent>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
@@ -50,6 +51,7 @@ uint32_t fnv1aHash(const QString& s) {
 CaliperFlamegraphWidget::CaliperFlamegraphWidget(QWidget* parent) : QWidget(parent) {
   setObjectName(QStringLiteral("CaliperFlamegraphWidget"));
   setMinimumSize(360, 220);
+  setFocusPolicy(Qt::StrongFocus);
   setMouseTracking(true);
   setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
@@ -250,6 +252,51 @@ void CaliperFlamegraphWidget::paintEvent(QPaintEvent* event) {
   paintTo(painter, QRectF(rect()), true);
 }
 
+void CaliperFlamegraphWidget::keyPressEvent(QKeyEvent* event) {
+  if (!event || m_frames.isEmpty()) {
+    QWidget::keyPressEvent(event);
+    return;
+  }
+  const int count = static_cast<int>(m_frames.size());
+  switch (event->key()) {
+    case Qt::Key_Right:
+    case Qt::Key_Down:
+      m_selectedIndex = (m_selectedIndex < 0) ? 0 : (m_selectedIndex + 1) % count;
+      emit frameSelected(m_frames[m_selectedIndex]);
+      update();
+      event->accept();
+      return;
+    case Qt::Key_Left:
+    case Qt::Key_Up:
+      m_selectedIndex = (m_selectedIndex <= 0) ? (count - 1) : (m_selectedIndex - 1);
+      emit frameSelected(m_frames[m_selectedIndex]);
+      update();
+      event->accept();
+      return;
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
+    case Qt::Key_Space:
+      if (m_selectedIndex >= 0 && m_selectedIndex < count) {
+        zoomToPath(m_frames[m_selectedIndex].path);
+        event->accept();
+        return;
+      }
+      break;
+    case Qt::Key_Escape:
+      if (!m_zoomRootPath.isEmpty()) {
+        resetZoom();
+      } else {
+        m_selectedIndex = -1;
+        update();
+      }
+      event->accept();
+      return;
+    default:
+      break;
+  }
+  QWidget::keyPressEvent(event);
+}
+
 void CaliperFlamegraphWidget::paintTo(QPainter& painter, const QRectF& bounds,
                                       bool drawHover) const {
   const auto pal = core::ThemeManager::activePalette();
@@ -260,6 +307,11 @@ void CaliperFlamegraphWidget::paintTo(QPainter& painter, const QRectF& bounds,
   const QColor accentCol(pal.accentHex);
 
   painter.fillRect(bounds, bgCol);
+  if (drawHover && hasFocus()) {
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(QPen(accentCol, 2.0));
+    painter.drawRect(bounds.adjusted(1.0, 1.0, -1.0, -1.0));
+  }
 
   QFont uiFont = core::ThemeManager::uiFont();
   QFont smallFont = uiFont;

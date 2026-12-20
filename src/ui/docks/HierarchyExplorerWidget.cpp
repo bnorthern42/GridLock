@@ -14,6 +14,7 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QShortcut>
 #include <QToolButton>
 #include <QTreeView>
 #include <QVBoxLayout>
@@ -377,6 +378,17 @@ HierarchyExplorerWidget::HierarchyExplorerWidget(QWidget* parent) : QWidget(pare
           [this](const QModelIndex& idx) { emitNodeNavigation(idx, false); });
   connect(m_treeView, &QTreeView::doubleClicked, this,
           [this](const QModelIndex& idx) { emitNodeNavigation(idx, true); });
+  auto bindEnterShortcut = [this](Qt::Key key) {
+    auto* sc = new QShortcut(QKeySequence(key), m_treeView);
+    sc->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(sc, &QShortcut::activated, this, [this]() {
+      if (m_treeView && m_treeView->currentIndex().isValid()) {
+        emitNodeNavigation(m_treeView->currentIndex(), true);
+      }
+    });
+  };
+  bindEnterShortcut(Qt::Key_Return);
+  bindEnterShortcut(Qt::Key_Enter);
 
   auto& lsp = core::ClangdLspClient::instance();
   connect(&lsp, &core::ClangdLspClient::callHierarchyPrepared, this,

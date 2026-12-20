@@ -406,6 +406,8 @@ void MainWindow::setupToolbar() {
       auto syncFromAct = [srcAct, btn, wa]() {
         btn->setEnabled(srcAct->isEnabled());
         btn->setToolTip(srcAct->toolTip());
+        const QString cleanText = srcAct->text().remove(QLatin1Char('&'));
+        btn->setAccessibleName(!cleanText.isEmpty() ? cleanText : srcAct->toolTip());
         wa->setEnabled(srcAct->isEnabled());
         wa->setToolTip(srcAct->toolTip());
       };

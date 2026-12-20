@@ -209,8 +209,8 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
     // Filter rows live whenever the search query text changes.
     connect(m_searchEdit, &QLineEdit::textChanged, this, &RegisterView::filterRegisters);
 
-    // Double-clicking column 0 seeks to address; double-clicking column 1 starts inline register editing.
-    connect(m_table, &QTableWidget::cellDoubleClicked, this, [this](int row, int col) {
+    // Activating (double-click or Enter) column 0 seeks to address; column 1 starts inline register editing.
+    connect(m_table, &QTableWidget::cellActivated, this, [this](int row, int col) {
         if (col == 0) {
             if (QTableWidgetItem* nameItem = m_table->item(row, 0)) activateRegister(nameItem->text());
         } else if (col == 1 && m_table->item(row, 1)) {

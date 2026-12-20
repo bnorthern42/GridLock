@@ -461,6 +461,15 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
     layout->addWidget(bodyLbl, 1);
 
     positionPopupFrame(frame, spec);
+    auto* escPopup = new QShortcut(QKeySequence(Qt::Key_Escape), frame);
+    escPopup->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(escPopup, &QShortcut::activated, frame, &QWidget::hide);
+    const bool hasBorder = spec.border;
+    connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeChanged,
+            frame, [frame, hasBorder](const QString&) {
+              const auto p = gridlock::core::ThemeManager::activePalette();
+              frame->setStyleSheet(buildPopupStyleSheet(p, hasBorder));
+            });
     frame->show();
     frame->raise();
     state->popupFrames.insert(popupId, frame);

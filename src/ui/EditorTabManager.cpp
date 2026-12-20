@@ -68,21 +68,22 @@ EditorTabManager::EditorTabManager(QWidget* parent)
     m_splitter->setChildrenCollapsible(false);
     m_splitter->setHandleWidth(3);
 
+    auto configureEditorTabWidget = [](QTabWidget* tw, const QString& objName) {
+        tw->setObjectName(objName);
+        tw->setDocumentMode(true);
+        tw->setTabsClosable(true);
+        tw->setMovable(true);
+        if (auto* bar = tw->tabBar()) {
+            bar->setUsesScrollButtons(true);
+            bar->setElideMode(Qt::ElideNone);
+        }
+    };
+
     m_primaryTabWidget = new QTabWidget(m_splitter);
-    m_primaryTabWidget->setObjectName(QStringLiteral("PrimaryEditorTabs"));
-    m_primaryTabWidget->setDocumentMode(true);
-    m_primaryTabWidget->setTabsClosable(true);
-    m_primaryTabWidget->setMovable(true);
+    configureEditorTabWidget(m_primaryTabWidget, QStringLiteral("PrimaryEditorTabs"));
 
     m_secondaryTabWidget = new QTabWidget(m_splitter);
-    m_secondaryTabWidget->setObjectName(QStringLiteral("SecondaryEditorTabs"));
-    m_secondaryTabWidget->setDocumentMode(true);
-    m_secondaryTabWidget->setTabsClosable(true);
-    m_secondaryTabWidget->setMovable(true);
-    if (auto* secBar = m_secondaryTabWidget->tabBar()) {
-        secBar->setUsesScrollButtons(true);
-        secBar->setElideMode(Qt::ElideNone);
-    }
+    configureEditorTabWidget(m_secondaryTabWidget, QStringLiteral("SecondaryEditorTabs"));
     m_secondaryTabWidget->hide();
 
     m_splitter->addWidget(m_primaryTabWidget);

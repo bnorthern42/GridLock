@@ -4,6 +4,7 @@
  */
 
 #include "CodeDiagnosticsPanel.hpp"
+#include "../widgets/EmptyStateItemView.hpp"
 
 #include "QtAwesome.h"
 
@@ -174,8 +175,11 @@ void CodeDiagnosticsPanel::setupUi() {
   actionRow->addWidget(m_clearBtn);
   root->addLayout(actionRow);
 
-  m_tree = new QTreeWidget(this);
+  m_tree = new EmptyStateItemView<QTreeWidget>(
+      []() { return QObject::tr("No active code diagnostics."); },
+      this);
   m_tree->setObjectName(QStringLiteral("codeDiagnosticsTree"));
+  m_tree->setEditTriggers(QAbstractItemView::NoEditTriggers);
   m_tree->setColumnCount(5);
   m_tree->setHeaderLabels(
       {tr("Severity"), tr("Message"), tr("Location"), tr("Source"), tr("Quick Fix")});

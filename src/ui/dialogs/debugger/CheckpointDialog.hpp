@@ -135,6 +135,8 @@ class CheckpointDialog : public QDialog {
   int m_focusedRank = 0;
   uint64_t m_scanGeneration = 0;
   bool m_scanInFlight = false;
+  bool m_pendingCreateAfterScan = false;
+  bool m_pendingCreateBypassConfirm = false;
   CheckpointSafetyReport m_lastReport;
   QVector<ProcessCheckpoint> m_checkpoints;
 

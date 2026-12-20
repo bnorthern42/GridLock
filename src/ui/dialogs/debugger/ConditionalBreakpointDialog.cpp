@@ -7,6 +7,7 @@
  * radio controls, MPI condition presets, and screen-clamped global anchor positioning.
  */
 
+#include <QDialogButtonBox>
 #include <QScreen>
 #include <QScrollArea>
 #include "ConditionalBreakpointDialog.hpp"
@@ -36,6 +37,7 @@
 #include <QPushButton>
 #include <QSpinBox>
 #include <QRadioButton>
+#include <QDialogButtonBox>
 #include <QScreen>
 #include <QSettings>
 #include <QShortcut>
@@ -374,7 +376,7 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
 
     rootLayout->addStretch(1);
 
-    // Bottom Row: Left "Remove Breakpoint (F9)" link action + Right "Cancel" and primary "Done" buttons.
+    // Bottom Row: Left "Remove Breakpoint (F9)" link action + Right QDialogButtonBox (Cancel / Done).
     auto* bottomRow = new QHBoxLayout();
     bottomRow->setContentsMargins(0, 2, 0, 0);
     bottomRow->setSpacing(8);
@@ -383,19 +385,24 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     m_removeBtn->setObjectName(QStringLiteral("removeBreakpointBtn"));
     m_removeBtn->setMinimumHeight(ctrlMinH);
 
-    m_cancelBtn = new QPushButton(tr("Cancel"), this);
-    m_cancelBtn->setObjectName(QStringLiteral("cancelBreakpointBtn"));
-    m_cancelBtn->setMinimumHeight(ctrlMinH);
-
-    m_doneBtn = new QPushButton(tr("Done"), this);
-    m_doneBtn->setObjectName(QStringLiteral("doneBreakpointBtn"));
-    m_doneBtn->setMinimumHeight(ctrlMinH);
-    m_doneBtn->setDefault(true);
+    auto* buttonBox = new QDialogButtonBox(QDialogButtonBox::Cancel | QDialogButtonBox::Ok, this);
+    buttonBox->setObjectName(QStringLiteral("breakpointDialogButtonBox"));
+    m_cancelBtn = buttonBox->button(QDialogButtonBox::Cancel);
+    if (m_cancelBtn) {
+        m_cancelBtn->setObjectName(QStringLiteral("cancelBreakpointBtn"));
+        m_cancelBtn->setMinimumHeight(ctrlMinH);
+    }
+    m_doneBtn = buttonBox->button(QDialogButtonBox::Ok);
+    if (m_doneBtn) {
+        m_doneBtn->setText(tr("Done"));
+        m_doneBtn->setObjectName(QStringLiteral("doneBreakpointBtn"));
+        m_doneBtn->setMinimumHeight(ctrlMinH);
+        m_doneBtn->setDefault(true);
+    }
 
     bottomRow->addWidget(m_removeBtn);
     bottomRow->addStretch(1);
-    bottomRow->addWidget(m_cancelBtn);
-    bottomRow->addWidget(m_doneBtn);
+    bottomRow->addWidget(buttonBox);
     outerLayout->addLayout(bottomRow);
 
     m_openExecCenterBtn = new QPushButton(tr("Execution Control Center..."), this);

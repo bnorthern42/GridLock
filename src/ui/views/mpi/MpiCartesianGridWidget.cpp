@@ -15,6 +15,7 @@
 #include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPen>
@@ -50,6 +51,7 @@ QColor statusAccentForRank(const QString& state, const gridlock::core::ThemeMana
 
 MpiCartesianGridCanvas::MpiCartesianGridCanvas(QWidget* parent) : QWidget(parent) {
     setObjectName(QStringLiteral("cartGridCanvas"));
+    setFocusPolicy(Qt::StrongFocus);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 }
 
@@ -241,6 +243,63 @@ void MpiCartesianGridCanvas::paintEvent(QPaintEvent* /*event*/) {
                        fm.elidedText(rankText, Qt::ElideRight, innerW));
         }
     }
+    if (hasFocus()) {
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(accentCol, 2.0));
+        p.drawRect(rect().adjusted(1, 1, -1, -1));
+    }
+}
+
+void MpiCartesianGridCanvas::keyPressEvent(QKeyEvent* event) {
+    if (!event || m_cells.isEmpty()) {
+        QWidget::keyPressEvent(event);
+        return;
+    }
+    QVector<int> validRanks;
+    validRanks.reserve(m_cells.size());
+    for (const auto& cell : std::as_const(m_cells)) {
+        if (cell.worldRank >= 0) validRanks.append(cell.worldRank);
+    }
+    if (validRanks.isEmpty()) {
+        QWidget::keyPressEvent(event);
+        return;
+    }
+    const int curIdx = validRanks.indexOf(m_selectedWorldRank);
+    switch (event->key()) {
+        case Qt::Key_Right:
+        case Qt::Key_Down: {
+            const int nextIdx = (curIdx < 0) ? 0 : (curIdx + 1) % validRanks.size();
+            m_selectedWorldRank = validRanks.at(nextIdx);
+            update();
+            event->accept();
+            return;
+        }
+        case Qt::Key_Left:
+        case Qt::Key_Up: {
+            const int prevIdx = (curIdx <= 0) ? (validRanks.size() - 1) : (curIdx - 1);
+            m_selectedWorldRank = validRanks.at(prevIdx);
+            update();
+            event->accept();
+            return;
+        }
+        case Qt::Key_Return:
+        case Qt::Key_Enter:
+        case Qt::Key_Space:
+            if (m_selectedWorldRank >= 0) {
+                emit rankSelected(m_selectedWorldRank);
+                event->accept();
+                return;
+            }
+            break;
+        case Qt::Key_Escape:
+            m_selectedWorldRank = -1;
+            update();
+            event->accept();
+            return;
+        default:
+            break;
+    }
+    QWidget::keyPressEvent(event);
 }
 
 void MpiCartesianGridCanvas::mousePressEvent(QMouseEvent* event) {

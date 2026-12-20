@@ -152,7 +152,7 @@ MemoryProfilerWidget::MemoryProfilerWidget(QWidget* parent) : QWidget(parent) {
     }
   });
   connect(m_canvas, &MemoryTreemapCanvas::addressActivated, this, &MemoryProfilerWidget::inspectAddressRequested);
-  connect(m_table, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
+  connect(m_table, &QTableWidget::cellActivated, this, [this](int row, int) {
     if (auto* item = m_table->item(row, 0)) {
       if (const uint64_t addr = item->data(Qt::UserRole).toULongLong(); addr != 0ULL) emit inspectAddressRequested(addr);
     }

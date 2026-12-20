@@ -257,10 +257,14 @@ void TerminalDockWidget::startFallbackShell() {
     connect(m_fallbackShell, &QProcess::readyReadStandardOutput, this, [this]() {
         if (m_fallbackShell) appendFallbackOutput(m_fallbackShell->readAllStandardOutput());
     });
+    connect(m_fallbackShell, &QProcess::errorOccurred, this, [this](QProcess::ProcessError err) {
+        if (err == QProcess::FailedToStart) {
+            appendFallbackOutput(QByteArrayLiteral("Failed to start fallback shell.\n"));
+        }
+    });
     const QString exe = resolveShellExecutable(m_shellProgram);
     m_shellProgram = exe;
     m_fallbackShell->start(exe, {});
-    m_fallbackShell->waitForStarted(1500);
 }
 
 void TerminalDockWidget::appendFallbackOutput(const QByteArray& rawBytes) {

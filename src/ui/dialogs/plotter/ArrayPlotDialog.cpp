@@ -86,9 +86,7 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
     m_completer->setCaseSensitivity(Qt::CaseInsensitive);
     m_completer->setFilterMode(Qt::MatchContains);
     if (auto* pop = m_completer->popup()) {
-        const auto pal = core::ThemeManager::activePalette();
         pop->setObjectName(QStringLiteral("arrayPlotCompleterPopup"));
-        pop->setStyleSheet(QStringLiteral("QAbstractItemView { background-color: %1; color: %2; selection-background-color: %3; selection-color: %4; border: 1px solid %5; padding: 2px; font-size: 9pt; }").arg(pal.headerHex, pal.textHex, pal.accentHex, pal.accentTextHex, pal.borderHex));
     }
     m_exprEdit->setCompleter(m_completer);
 

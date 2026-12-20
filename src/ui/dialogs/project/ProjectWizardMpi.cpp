@@ -347,6 +347,7 @@ void ProjectWizard::reloadStyle() {
           "QListWidget#wizardTemplateList { "
           "  background-color: %6; color: %2; border: 1px solid %4; border-radius: 3px; font-size: %19pt; outline: none; "
           "}"
+          "QListWidget#wizardTemplateList:focus { border: 1.5px solid %7; }"
           "QListWidget#wizardTemplateList::item { "
           "  padding: 7px 8px; border-bottom: 1px solid %4; "
           "}"

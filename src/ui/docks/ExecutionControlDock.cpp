@@ -6,6 +6,7 @@
  */
 
 #include "ExecutionControlDock.hpp"
+#include "../widgets/EmptyStateItemView.hpp"
 
 #include "../../core/managers/ThemeManager.hpp"
 #include "../views/editor/EventPointVisuals.hpp"
@@ -303,7 +304,9 @@ QWidget* ExecutionControlDock::buildEventPointsPage(QWidget* parent) {
   });
   layout->addWidget(m_filterEdit);
 
-  m_table = new QTableWidget(0, 4, page);
+  m_table = new EmptyStateItemView<QTableWidget>(
+      []() { return QObject::tr("No event points configured. Click '+ New Event Point' to add one."); },
+      0, 4, page);
   m_table->setObjectName(QStringLiteral("eventPointsTable"));
   m_table->setHorizontalHeaderLabels({tr("Type"), tr("Target"), tr("Scope"), tr("Hits")});
   m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -811,10 +814,13 @@ void ExecutionControlDock::reloadStyle() {
       "QPushButton[execNavBtn=\"true\"] { text-align: left; background: transparent; color: %2; "
       "border: 1px solid transparent; border-radius: 5px; padding: 5px 8px; font-size: %14pt; }\n"
       "QPushButton[execNavBtn=\"true\"]:hover { background: %6; }\n"
+      "QPushButton[execNavBtn=\"true\"]:focus { border-color: %9; }\n"
       "QPushButton[execNavBtn=\"true\"][gl_active=\"true\"] { background: %7; color: %8; border-color: %4; font-weight: 600; }\n"
       "QLabel#execPageHeading, QLabel#secondaryPageHeading { color: %2; font-size: %15pt; font-weight: 700; }\n"
       "QPushButton#newEventPointBtn { background: %9; color: %10; border: 1px solid %9; border-radius: 5px; padding: 4px 12px; font-size: %14pt; font-weight: 600; }\n"
+      "QPushButton#newEventPointBtn:focus { border: 1.5px solid %2; }\n"
       "QLineEdit#eventPointsFilterEdit { background: %11; color: %2; border: 1px solid %4; border-radius: 6px; padding: 4px 8px; min-height: 24px; }\n"
+      "QLineEdit#eventPointsFilterEdit:focus { border-color: %9; }\n"
       "QTableWidget { background: %1; color: %2; border: 1px solid %4; border-radius: 6px; selection-background-color: %7; selection-color: %8; }\n"
       "QHeaderView::section { background: %3; color: %5; border: none; border-bottom: 1px solid %4; padding: 4px 6px; font-size: %13pt; font-weight: 600; }\n"
       "QFrame#eventPointDetailsCard { background: %12; border: 1px solid %4; border-radius: 8px; }\n"
@@ -828,7 +834,7 @@ void ExecutionControlDock::reloadStyle() {
       "QLineEdit#execCaliperConfigPreview { background: %11; color: %5; border: 1px solid %4; border-radius: 5px; padding: 4px 8px; font-family: monospace; }\n"
       "QLabel#execCaliperEnvSummary { background: %11; color: %2; border: 1px solid %4; border-radius: 6px; padding: 8px 10px; font-family: monospace; font-size: %13pt; }\n"
       "QPushButton#execCaliperFooterBadge { background: %12; color: %9; border: 1px solid %4; border-radius: 4px; padding: 1px 8px; font-size: %13pt; font-weight: 600; }\n"
-      "QPushButton#execCaliperFooterBadge:hover { background: %6; }\n"
+      "QPushButton#execCaliperFooterBadge:hover, QPushButton#execCaliperFooterBadge:focus { background: %6; border-color: %9; }\n"
       "QFrame#executionControlFooter { background: %3; border-top: 1px solid %4; }\n"
       "QLabel#executionControlBackendLabel, QLabel#executionControlSummaryLabel { color: %5; font-size: %13pt; }\n")
       .arg(p.canvasHex, p.textHex, p.headerHex, p.borderHex, p.mutedTextHex, p.hoverHex,

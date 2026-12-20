@@ -197,7 +197,6 @@ void BuildDiagnosticsDockWidget::setupUi() {
     if (!path.isEmpty() && line > 0) emit diagnosticActivated(path, line, col);
   };
   connect(m_table, &QTableWidget::cellActivated, this, activateRow);
-  connect(m_table, &QTableWidget::cellDoubleClicked, this, activateRow);
 
   m_rawLogView = new QPlainTextEdit(m_contentSplitter);
   m_rawLogView->setObjectName(QStringLiteral("buildRawLogView"));

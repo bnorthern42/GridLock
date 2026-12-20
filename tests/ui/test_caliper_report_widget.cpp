@@ -398,9 +398,21 @@ class TestCaliperReportWidget : public QObject {
     QVERIFY(sawGemmDelta);
     QVERIFY(sawRun2Only);
 
-    // 4. Offscreen renderToImage() for Flamegraph and Timeline canvases.
+    // 4. Offscreen renderToImage() and keyboard navigation for Flamegraph and Timeline canvases.
     CaliperFlamegraphWidget flame;
     flame.setRun(aggRun);
+    QCOMPARE(flame.focusPolicy(), Qt::StrongFocus);
+    QSignalSpy flameSelSpy(&flame, &CaliperFlamegraphWidget::frameSelected);
+    QKeyEvent rightEv(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier);
+    QApplication::sendEvent(&flame, &rightEv);
+    QApplication::sendEvent(&flame, &rightEv);
+    QCOMPARE(flameSelSpy.count(), 2);
+    QKeyEvent enterEv(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+    QApplication::sendEvent(&flame, &enterEv);
+    QVERIFY(!flame.currentZoomPath().isEmpty());
+    QKeyEvent escEv(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QApplication::sendEvent(&flame, &escEv);
+    QVERIFY(flame.currentZoomPath().isEmpty());
     const QImage flameImg = flame.renderToImage(QSize(800, 400), 2.0);
     QVERIFY(!flameImg.isNull());
     QCOMPARE(flameImg.width(), 1600);

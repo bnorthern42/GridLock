@@ -55,6 +55,7 @@ void InlineFindBar::initUi() {
     m_toggleReplaceBtn->setObjectName(QStringLiteral("inlineFindToggleReplaceBtn"));
     m_toggleReplaceBtn->setText(QStringLiteral(">"));
     m_toggleReplaceBtn->setToolTip(tr("Toggle Replace (Ctrl+H)"));
+    m_toggleReplaceBtn->setAccessibleName(tr("Toggle Replace"));
     m_toggleReplaceBtn->setCheckable(true);
     m_toggleReplaceBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
     layout->addWidget(m_toggleReplaceBtn);
@@ -94,6 +95,7 @@ void InlineFindBar::initUi() {
     m_caseCheck = new QCheckBox(tr("Aa"), findRow);
     m_caseCheck->setObjectName(QStringLiteral("inlineFindCaseCheck"));
     m_caseCheck->setToolTip(tr("Case Sensitive"));
+    m_caseCheck->setAccessibleName(tr("Match Case"));
     layout->addWidget(m_caseCheck);
 
     m_wholeWordBtn = new QToolButton(findRow);
@@ -101,6 +103,7 @@ void InlineFindBar::initUi() {
     m_wholeWordBtn->setProperty("gl_search_filter_pill", true);
     m_wholeWordBtn->setText(QStringLiteral("W"));
     m_wholeWordBtn->setToolTip(tr("Match Whole Word"));
+    m_wholeWordBtn->setAccessibleName(tr("Match Whole Word"));
     m_wholeWordBtn->setCheckable(true);
     m_wholeWordBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
     layout->addWidget(m_wholeWordBtn);
@@ -110,6 +113,7 @@ void InlineFindBar::initUi() {
     m_regexBtn->setProperty("gl_search_filter_pill", true);
     m_regexBtn->setText(QStringLiteral(".*"));
     m_regexBtn->setToolTip(tr("Use Regular Expression"));
+    m_regexBtn->setAccessibleName(tr("Use Regular Expression"));
     m_regexBtn->setCheckable(true);
     m_regexBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
     layout->addWidget(m_regexBtn);
@@ -117,6 +121,7 @@ void InlineFindBar::initUi() {
     m_closeBtn = new QPushButton(QStringLiteral("×"), findRow);
     m_closeBtn->setObjectName(QStringLiteral("inlineFindCloseBtn"));
     m_closeBtn->setToolTip(tr("Close Find Bar (Esc)"));
+    m_closeBtn->setAccessibleName(tr("Close Find Bar"));
     layout->addWidget(m_closeBtn);
     rootLayout->addWidget(findRow);
 

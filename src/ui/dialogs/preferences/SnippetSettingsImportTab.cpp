@@ -6,6 +6,7 @@
  */
 
 #include "SnippetSettingsPage.hpp"
+#include "../../widgets/EmptyStateItemView.hpp"
 
 #include "../../../core/editor/SnippetEngine.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
@@ -136,7 +137,9 @@ void SnippetSettingsPage::buildImportTab(QWidget* tab) {
   split->setChildrenCollapsible(false);
 
   // Left pane: Discovered Packs Master List
-  m_discoveredPacksTable = new QTableWidget(0, 6, split);
+  m_discoveredPacksTable = new EmptyStateItemView<QTableWidget>(
+      []() { return QObject::tr("Enter a repository URL and click Fetch to discover snippet packs."); },
+      0, 6, split);
   m_discoveredPacksTable->setObjectName(QStringLiteral("discoveredSnippetPacksTable"));
   m_discoveredPacksTable->setHorizontalHeaderLabels(
       {tr("Slug / File"), tr("Title"), tr("Language(s)"), tr("Author / Ver"), tr("Snippets"),
@@ -196,7 +199,9 @@ void SnippetSettingsPage::buildImportTab(QWidget* tab) {
   metaGrid->addRow(tr("Description:"), m_packMetaDescEdit);
   inspectorLayout->addLayout(metaGrid);
 
-  m_previewTable = new QTableWidget(0, 4, inspectorPane);
+  m_previewTable = new EmptyStateItemView<QTableWidget>(
+      []() { return QObject::tr("Select a discovered pack to preview its snippets."); },
+      0, 4, inspectorPane);
   m_previewTable->setObjectName(QStringLiteral("snippetImportPreviewTable"));
   m_previewTable->setHorizontalHeaderLabels(
       {tr("Trigger (Editable)"), tr("Name"), tr("Language"), tr("Description")});
@@ -243,7 +248,9 @@ void SnippetSettingsPage::buildImportTab(QWidget* tab) {
   auto* installedLayout = new QVBoxLayout(installedGroup);
   installedLayout->setSpacing(6);
 
-  m_installedPacksTable = new QTableWidget(0, 6, installedGroup);
+  m_installedPacksTable = new EmptyStateItemView<QTableWidget>(
+      []() { return QObject::tr("No external snippet packs installed yet."); },
+      0, 6, installedGroup);
   m_installedPacksTable->setObjectName(QStringLiteral("installedSnippetPacksTable"));
   m_installedPacksTable->setHorizontalHeaderLabels(
       {tr("Pack"), tr("Forge"), tr("Version"), tr("Scope"), tr("Source URL"), tr("Actions")});

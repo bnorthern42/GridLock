@@ -159,6 +159,7 @@ QWidget* MainWindow::setupDockTitleBar(QDockWidget* dock, const QString& titleTe
   floatBtn->setObjectName(QStringLiteral("dockFloatBtn"));
   floatBtn->setText(QStringLiteral("⧉"));
   floatBtn->setToolTip(tr("Pop Out / Float Panel"));
+  floatBtn->setAccessibleName(tr("Pop Out or Float %1").arg(titleText));
   connect(floatBtn, &QToolButton::clicked, this, [this, dock]() { toggleDockFloating(dock); });
   hLayout->addWidget(floatBtn);
 
@@ -166,6 +167,7 @@ QWidget* MainWindow::setupDockTitleBar(QDockWidget* dock, const QString& titleTe
   closeBtn->setObjectName(QStringLiteral("dockCloseBtn"));
   closeBtn->setText(QStringLiteral("✕"));
   closeBtn->setToolTip(tr("Close Panel"));
+  closeBtn->setAccessibleName(tr("Close %1").arg(titleText));
   connect(closeBtn, &QToolButton::clicked, dock, &QDockWidget::close);
   hLayout->addWidget(closeBtn);
 

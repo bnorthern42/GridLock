@@ -21,6 +21,7 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -114,6 +115,7 @@ QString formatDependencySummary(const gridlock::core::hpc::OmpTaskInfo& task,
 
 OpenMpTaskGraphView::OpenMpTaskGraphView(QWidget* parent) : QWidget(parent) {
     setObjectName(QStringLiteral("openMpTaskGraphView"));
+    setFocusPolicy(Qt::StrongFocus);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     setMouseTracking(false);
 }
@@ -344,6 +346,57 @@ void OpenMpTaskGraphView::paintEvent(QPaintEvent* /*event*/) {
         p.setPen(border);
         p.drawText(botLine, Qt::AlignLeft | Qt::AlignVCenter, fm.elidedText(sub, Qt::ElideRight, innerW));
     }
+    if (hasFocus()) {
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(accentCol, 2.0));
+        p.drawRect(rect().adjusted(1, 1, -1, -1));
+    }
+}
+
+void OpenMpTaskGraphView::keyPressEvent(QKeyEvent* event) {
+    if (!event || m_nodeRects.isEmpty()) {
+        QWidget::keyPressEvent(event);
+        return;
+    }
+    int curIdx = -1;
+    for (int i = 0; i < m_nodeRects.size(); ++i) {
+        if (m_nodeRects.at(i).taskId == m_selectedTaskId) {
+            curIdx = i;
+            break;
+        }
+    }
+    switch (event->key()) {
+        case Qt::Key_Right:
+        case Qt::Key_Down: {
+            const int nextIdx = (curIdx < 0) ? 0 : (curIdx + 1) % m_nodeRects.size();
+            setSelectedTaskId(m_nodeRects.at(nextIdx).taskId);
+            event->accept();
+            return;
+        }
+        case Qt::Key_Left:
+        case Qt::Key_Up: {
+            const int prevIdx = (curIdx <= 0) ? (m_nodeRects.size() - 1) : (curIdx - 1);
+            setSelectedTaskId(m_nodeRects.at(prevIdx).taskId);
+            event->accept();
+            return;
+        }
+        case Qt::Key_Return:
+        case Qt::Key_Enter:
+        case Qt::Key_Space:
+            if (m_selectedTaskId != 0) {
+                emit taskNodeClicked(static_cast<quint64>(m_selectedTaskId));
+                event->accept();
+                return;
+            }
+            break;
+        case Qt::Key_Escape:
+            setSelectedTaskId(0);
+            event->accept();
+            return;
+        default:
+            break;
+    }
+    QWidget::keyPressEvent(event);
 }
 
 void OpenMpTaskGraphView::mousePressEvent(QMouseEvent* event) {

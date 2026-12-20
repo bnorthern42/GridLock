@@ -11,6 +11,7 @@
 #include <QClipboard>
 #include <QComboBox>
 #include <QDir>
+#include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QGuiApplication>
 #include <QHBoxLayout>
@@ -104,6 +105,10 @@ TimingPlotterDialog::TimingPlotterDialog(QWidget* parent)
   m_hoverLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
   statusRow->addWidget(m_statusLabel, 1);
   statusRow->addWidget(m_hoverLabel, 1);
+  auto* closeBox = new QDialogButtonBox(QDialogButtonBox::Close, this);
+  closeBox->setObjectName(QStringLiteral("timingPlotButtonBox"));
+  connect(closeBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
+  statusRow->addWidget(closeBox);
   root->addLayout(statusRow);
 
   connect(m_chartTypeCombo, &QComboBox::currentIndexChanged, this, [this](int idx) {
@@ -253,6 +258,7 @@ void TimingPlotterDialog::promptExportCsv() {
 void TimingPlotterDialog::reloadStyle() {
   const auto pal = core::ThemeManager::activePalette();
   const QFont uiFont = core::ThemeManager::uiFont();
+  const double uiPt = uiFont.pointSizeF() > 0.0 ? uiFont.pointSizeF() : 9.0;
   setStyleSheet(QStringLiteral(
                     "QDialog#TimingPlotterDialog { background: %1; color: %2; font-family: '%3'; font-size: %4pt; } "
                     "QDialog#TimingPlotterDialog QLabel { color: %2; } "
@@ -260,11 +266,10 @@ void TimingPlotterDialog::reloadStyle() {
                     "QDialog#TimingPlotterDialog QLabel#timingPlotHoverLabel { color: %5; } "
                     "QDialog#TimingPlotterDialog QPushButton, QDialog#TimingPlotterDialog QComboBox { "
                     "  background: %6; color: %2; border: 1px solid %7; border-radius: 4px; padding: 4px 10px; } "
-                    "QDialog#TimingPlotterDialog QPushButton:hover { border-color: %8; } "
+                    "QDialog#TimingPlotterDialog QPushButton:hover, QDialog#TimingPlotterDialog QPushButton:focus { border-color: %8; } "
                     "QDialog#TimingPlotterDialog QPushButton:disabled { color: %5; }")
-                    .arg(pal.canvasHex, pal.textHex, uiFont.family())
-                    .arg(uiFont.pointSize())
-                    .arg(pal.mutedTextHex, pal.surfaceHex, pal.borderHex, pal.accentHex));
+                    .arg(pal.canvasHex, pal.textHex, uiFont.family(), QString::number(uiPt, 'f', 1),
+                         pal.mutedTextHex, pal.surfaceHex, pal.borderHex, pal.accentHex));
   if (m_canvas) m_canvas->update();
 }
 

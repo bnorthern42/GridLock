@@ -83,7 +83,7 @@ int MainWindow::cleanHpcFabricRemnants(const QString& explicitShmDir) {
             QStringLiteral("Remove stale /dev/shm/psm3_shm.* files owned by your user account?\n\n"
                            "Tip: If Intel PSM3 fabric aborts recur on this cluster, set FI_PROVIDER=tcp "
                            "(or FI_PROVIDER='^psm3') in Preferences -> HPC / Cluster -> Environment Variables."),
-            QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Yes);
+            QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
         if (answer != QMessageBox::Yes) return 0;
     }
 

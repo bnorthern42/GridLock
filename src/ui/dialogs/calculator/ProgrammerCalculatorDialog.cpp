@@ -203,6 +203,7 @@ ProgrammerCalculatorDialog::ProgrammerCalculatorDialog(QWidget* parent)
                 btn->setObjectName(QStringLiteral("calcBitBtn_%1").arg(b));
                 btn->setAutoDefault(false);
                 btn->setToolTip(tr("Bit %1 (0x%2)").arg(b).arg(1ULL << b, 0, 16));
+                btn->setAccessibleName(tr("Toggle Bit %1").arg(b));
                 connect(btn, &QPushButton::clicked, this, [this, b]() { toggleBit(b); });
                 m_bitButtons[static_cast<size_t>(b)] = btn;
                 nibbleBtns->addWidget(btn);
@@ -288,7 +289,7 @@ ProgrammerCalculatorDialog::ProgrammerCalculatorDialog(QWidget* parent)
         if (m_exprEdit && m_exprEdit->text().trimmed().isEmpty()) setValue(~m_value);
         else if (m_exprEdit) { m_exprEdit->insert(QStringLiteral("~")); m_exprEdit->setFocus(); }
     });
-    makePadBtn(QStringLiteral("⌫"), QStringLiteral("calcKeyBackspace"), QStringLiteral("clear"), 1, 7, 1, [this]() { backspaceExpression(); });
+    makePadBtn(QStringLiteral("⌫"), QStringLiteral("calcKeyBackspace"), QStringLiteral("clear"), 1, 7, 1, [this]() { backspaceExpression(); })->setAccessibleName(tr("Backspace"));
 
     // Row 2: E, F, 1, 2, 3, <<, >>, (
     makeDigitBtn(14, QStringLiteral("E"), 2, 0); makeDigitBtn(15, QStringLiteral("F"), 2, 1);
@@ -304,11 +305,12 @@ ProgrammerCalculatorDialog::ProgrammerCalculatorDialog(QWidget* parent)
     // Row 3: ROL, ROR, ±, 0, ., ÷, ×, )
     makePadBtn(QStringLiteral("ROL"), QStringLiteral("calcOpRolBtn"), QStringLiteral("op"), 3, 0, 1, [this]() { rotateLeft(1); });
     makePadBtn(QStringLiteral("ROR"), QStringLiteral("calcOpRorBtn"), QStringLiteral("op"), 3, 1, 1, [this]() { rotateRight(1); });
-    makePadBtn(QStringLiteral("±"), QStringLiteral("calcKeyNegate"), QStringLiteral("op"), 3, 2, 1, [this]() { toggleNegateExpression(); });
+    makePadBtn(QStringLiteral("±"), QStringLiteral("calcKeyNegate"), QStringLiteral("op"), 3, 2, 1, [this]() { toggleNegateExpression(); })->setAccessibleName(tr("Negate"));
     makeDigitBtn(0, QStringLiteral("0"), 3, 3);
     m_dotBtn = makePadBtn(QStringLiteral("."), QStringLiteral("calcKeyDot"), QStringLiteral("digit"), 3, 4, 1, [this]() { pressDotKey(); });
-    makePadBtn(QStringLiteral("÷"), QStringLiteral("calcOpDivBtn"), QStringLiteral("op"), 3, 5, 1, [this]() { insertOperatorToken(QStringLiteral(" / ")); });
-    makePadBtn(QStringLiteral("×"), QStringLiteral("calcOpMulBtn"), QStringLiteral("op"), 3, 6, 1, [this]() { insertOperatorToken(QStringLiteral(" * ")); });
+    if (m_dotBtn) m_dotBtn->setAccessibleName(tr("Decimal Point"));
+    makePadBtn(QStringLiteral("÷"), QStringLiteral("calcOpDivBtn"), QStringLiteral("op"), 3, 5, 1, [this]() { insertOperatorToken(QStringLiteral(" / ")); })->setAccessibleName(tr("Divide"));
+    makePadBtn(QStringLiteral("×"), QStringLiteral("calcOpMulBtn"), QStringLiteral("op"), 3, 6, 1, [this]() { insertOperatorToken(QStringLiteral(" * ")); })->setAccessibleName(tr("Multiply"));
     makePadBtn(QStringLiteral(")"), QStringLiteral("calcKeyRParen"), QStringLiteral("op"), 3, 7, 1, [this]() {
         if (m_exprEdit) { m_exprEdit->insert(QStringLiteral(")")); m_exprEdit->setFocus(); }
     });
@@ -322,6 +324,7 @@ ProgrammerCalculatorDialog::ProgrammerCalculatorDialog(QWidget* parent)
     makePadBtn(QStringLiteral("+"), QStringLiteral("calcOpAddBtn"), QStringLiteral("op"), 4, 5, 1, [this]() { insertOperatorToken(QStringLiteral(" + ")); });
     m_evalBtn = makePadBtn(QStringLiteral("="), QStringLiteral("calcExprEvalBtn"), QStringLiteral("eval"), 4, 6, 2, [this]() { evaluateAndApplyExpression(m_exprEdit->text()); });
     if (m_evalBtn) {
+        m_evalBtn->setAccessibleName(tr("Evaluate Expression"));
         m_evalBtn->setAutoDefault(true);
         m_evalBtn->setDefault(true);
     }

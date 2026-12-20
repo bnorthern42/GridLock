@@ -4,6 +4,7 @@
  */
 
 #include "StructLayoutDialog.hpp"
+#include "../../widgets/EmptyStateItemView.hpp"
 
 #include <QAbstractItemView>
 #include <QColor>
@@ -71,7 +72,9 @@ StructLayoutDialog::StructLayoutDialog(QWidget* parent)
     splitter->setObjectName(QStringLiteral("structLayoutSplitter"));
     splitter->setChildrenCollapsible(false);
 
-    m_table = new QTableWidget(0, 6, splitter);
+    m_table = new EmptyStateItemView<QTableWidget>(
+        []() { return QObject::tr("Enter a struct or class name and click Inspect to view its DWARF layout."); },
+        0, 6, splitter);
     m_table->setObjectName(QStringLiteral("structLayoutTable"));
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);

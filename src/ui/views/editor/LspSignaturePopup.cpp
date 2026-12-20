@@ -46,6 +46,7 @@ LspSignaturePopup::LspSignaturePopup(QWidget* parent) : QFrame(parent) {
   m_prevBtn->setFocusPolicy(Qt::NoFocus);
   m_prevBtn->setFixedSize(18, 18);
   m_prevBtn->setToolTip(tr("Previous Overload (Alt+Up)"));
+  m_prevBtn->setAccessibleName(tr("Previous Overload"));
   connect(m_prevBtn, &QToolButton::clicked, this, [this]() { cycleOverload(-1); });
 
   m_overloadCountLabel = new QLabel(m_overloadBar);
@@ -58,6 +59,7 @@ LspSignaturePopup::LspSignaturePopup(QWidget* parent) : QFrame(parent) {
   m_nextBtn->setFocusPolicy(Qt::NoFocus);
   m_nextBtn->setFixedSize(18, 18);
   m_nextBtn->setToolTip(tr("Next Overload (Alt+Down)"));
+  m_nextBtn->setAccessibleName(tr("Next Overload"));
   connect(m_nextBtn, &QToolButton::clicked, this, [this]() { cycleOverload(+1); });
 
   ovLayout->addWidget(m_prevBtn);

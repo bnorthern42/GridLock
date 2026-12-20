@@ -254,6 +254,7 @@ LspCompletionPopup::LspCompletionPopup(QWidget* parent)
   m_drawerToggleBtn->setCursor(Qt::PointingHandCursor);
   m_drawerToggleBtn->setFixedSize(20, 20);
   m_drawerToggleBtn->setToolTip(tr("Toggle Detail & Snippet Preview Drawer (Ctrl+Space / Ctrl+Q)"));
+  m_drawerToggleBtn->setAccessibleName(tr("Toggle Completion Preview Drawer"));
   connect(m_drawerToggleBtn, &QToolButton::clicked, this,
           &LspCompletionPopup::togglePreviewDrawer);
 

@@ -357,16 +357,22 @@ void ProjectExplorerWidget::populateSymbolsTable(const QString& filterText) {
     const int row = m_symbolsTable->rowCount();
     m_symbolsTable->insertRow(row);
 
+    const QString symTip = QStringLiteral("%1 @ %2 (%3 bytes)")
+                               .arg(entry.name, addrStr)
+                               .arg(entry.size);
     auto* nameItem = new QTableWidgetItem(entry.name);
     nameItem->setForeground(isDark ? QColor("#dcdcaa") : QColor("#953800"));
+    nameItem->setToolTip(symTip);
     nameItem->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(entry.address));
 
     auto* addrItem = new NumericSortTableItem(addrStr);
     addrItem->setForeground(isDark ? QColor("#4ec9b0") : QColor("#0550ae"));
+    addrItem->setToolTip(symTip);
     addrItem->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(entry.address));
 
     auto* sizeItem = new NumericSortTableItem(QString::number(entry.size));
     sizeItem->setForeground(isDark ? QColor("#b5cea8") : QColor("#116329"));
+    sizeItem->setToolTip(symTip);
     sizeItem->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
     sizeItem->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(entry.size));
 

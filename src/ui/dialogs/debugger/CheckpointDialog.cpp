@@ -456,6 +456,12 @@ CheckpointSafetyReport CheckpointDialog::refreshSafetyScan() {
     m_scanInFlight = false;
     m_lastReport = watcher->result();
     applySafetyReportToBanner(m_lastReport);
+    if (m_pendingCreateAfterScan) {
+      const bool bypass = m_pendingCreateBypassConfirm;
+      m_pendingCreateAfterScan = false;
+      m_pendingCreateBypassConfirm = false;
+      (void)createCheckpointNow(bypass);
+    }
   });
   watcher->setFuture(QtConcurrent::run([pid, procRoot]() {
     return inspectProcessCheckpointSafety(pid, procRoot);
@@ -502,9 +508,13 @@ bool CheckpointDialog::createCheckpointNow(bool bypassConfirm) {
     return false;
   }
   const qint64 pid = activeRankPid();
-  if (m_scanInFlight || m_lastReport.pid != pid) {
-    m_lastReport = inspectProcessCheckpointSafety(pid, m_procRoot);
-    applySafetyReportToBanner(m_lastReport);
+  if (m_scanInFlight || (pid > 0 && m_lastReport.pid != pid)) {
+    m_pendingCreateAfterScan = true;
+    m_pendingCreateBypassConfirm = bypassConfirm;
+    if (!m_scanInFlight) {
+      (void)refreshSafetyScan();
+    }
+    return false;
   }
   const CheckpointSafetyReport report = m_lastReport;
   const QPointer<CheckpointDialog> self(this);

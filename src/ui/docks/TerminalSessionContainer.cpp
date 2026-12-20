@@ -66,6 +66,7 @@ TerminalSessionContainer::TerminalSessionContainer(QWidget* parent)
     m_newTabBtn->setObjectName(QStringLiteral("terminalNewTabBtn"));
     m_newTabBtn->setText(QStringLiteral("+"));
     m_newTabBtn->setToolTip(tr("New Terminal Tab"));
+    m_newTabBtn->setAccessibleName(tr("New Terminal Tab"));
     m_newTabBtn->setCursor(Qt::PointingHandCursor);
     m_newTabBtn->setFocusPolicy(Qt::TabFocus);
     const int btnH = (std::max)(22, QFontMetrics(gridlock::core::managers::ThemeManager::uiFont()).height() + 6);

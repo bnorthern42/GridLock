@@ -72,7 +72,7 @@ void showGridFullValueDialog(DifferentialGrid* grid, int row, int col) {
         edit->setObjectName(QStringLiteral("fullValueInspectorTextEdit"));
         edit->setReadOnly(true);
         edit->setWordWrapMode(QTextOption::WrapAnywhere);
-        edit->setFont(QFont(QStringLiteral("JetBrains Mono"), 10));
+        edit->setFont(gridlock::core::ThemeManager::codeFont());
         v->addWidget(edit, 1);
         auto* btnRow = new QHBoxLayout();
         btnRow->addStretch();
@@ -107,7 +107,8 @@ DifferentialGrid::DifferentialGrid(QWidget *parent) : QTableWidget(parent) {
     horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     horizontalHeader()->setStretchLastSection(true);
     horizontalHeader()->setTextElideMode(Qt::ElideRight);
-    verticalHeader()->setDefaultSectionSize(22);
+    verticalHeader()->setDefaultSectionSize(
+        (std::max)(22, QFontMetrics(gridlock::core::ThemeManager::codeFont()).height() + 6));
 
     setContextMenuPolicy(Qt::CustomContextMenu);
     horizontalHeader()->setContextMenuPolicy(Qt::CustomContextMenu);

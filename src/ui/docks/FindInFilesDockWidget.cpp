@@ -4,6 +4,7 @@
  */
 
 #include "FindInFilesDockWidget.hpp"
+#include "../widgets/EmptyStateItemView.hpp"
 #include "../../core/managers/ThemeManager.hpp"
 
 #include <QGridLayout>
@@ -57,6 +58,7 @@ FindInFilesDockWidget::FindInFilesDockWidget(QWidget* parent)
     btn->setProperty("gl_search_filter_pill", true);
     btn->setText(label);
     btn->setToolTip(tip);
+    btn->setAccessibleName(tip);
     btn->setCheckable(true);
     btn->setToolButtonStyle(Qt::ToolButtonTextOnly);
     toggleStrip->addWidget(btn);
@@ -111,7 +113,9 @@ FindInFilesDockWidget::FindInFilesDockWidget(QWidget* parent)
   controlsGrid->setColumnStretch(0, 1);
   rootLayout->addLayout(controlsGrid);
 
-  m_resultsTree = new QTreeWidget(this);
+  m_resultsTree = new EmptyStateItemView<QTreeWidget>(
+      []() { return QObject::tr("Enter a search term above to find matches across your workspace."); },
+      this);
   m_resultsTree->setObjectName(QStringLiteral("findInFilesResultsTree"));
   m_resultsTree->setColumnCount(2);
   m_resultsTree->setHeaderLabels({tr("File / Location"), tr("Preview")});
@@ -464,11 +468,11 @@ void FindInFilesDockWidget::reloadStyle() {
       "QWidget#FindInFilesDock QLineEdit { background-color: %3; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 6px; selection-background-color: %5; selection-color: %6; font-family: %8; font-size: %9pt; }"
       "QWidget#FindInFilesDock QLineEdit:focus { border: 1px solid %5; }"
       "QWidget#FindInFilesDock QPushButton { background-color: %17; color: %2; border: 1px solid %4; border-radius: 3px; padding: 3px 10px; font-family: %8; font-size: %9pt; text-transform: none; }"
-      "QWidget#FindInFilesDock QPushButton:hover { background-color: %7; border-color: %5; }"
+      "QWidget#FindInFilesDock QPushButton:hover, QWidget#FindInFilesDock QPushButton:focus { background-color: %7; border-color: %5; }"
       "QWidget#FindInFilesDock QPushButton:disabled { background-color: %14; color: %15; border-color: %4; }"
       "QWidget#FindInFilesDock QToolButton[gl_search_filter_pill=\"true\"] {"
       "  background-color: %17; color: %2; border: 1px solid %4; border-radius: 3px; padding: 2px 6px; font-family: %8; font-size: %10pt; font-weight: 600; text-transform: none; }"
-      "QWidget#FindInFilesDock QToolButton[gl_search_filter_pill=\"true\"]:hover { background-color: %7; border-color: %5; }"
+      "QWidget#FindInFilesDock QToolButton[gl_search_filter_pill=\"true\"]:hover, QWidget#FindInFilesDock QToolButton[gl_search_filter_pill=\"true\"]:focus { background-color: %7; border-color: %5; }"
       "QWidget#FindInFilesDock QToolButton[gl_search_filter_pill=\"true\"]:checked {"
       "  background-color: %5; color: %6; border: 1px solid %5; font-weight: 700; }"
       "QWidget#FindInFilesDock QToolButton[gl_search_filter_pill=\"true\"]:checked:hover {"

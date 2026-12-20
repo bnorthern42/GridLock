@@ -5,6 +5,7 @@
 
 #include "MainWindow.hpp"
 #include "MainWindowChromeStyles.hpp"
+#include <QShortcut>
 #include "../input/KeyChordDispatcher.hpp"
 
 #include <algorithm>
@@ -460,10 +461,23 @@ void MainWindow::initializePluginSubsystem() {
               auto* closeBtn = new QToolButton(banner); closeBtn->setObjectName(QStringLiteral("pluginToastDismissBtn"));
               const int closeSide = (std::max)(20, QFontMetrics(gridlock::core::ThemeManager::uiFont()).height() + 4);
               closeBtn->setText(QStringLiteral("✕")); closeBtn->setMinimumSize(closeSide, closeSide);
+              closeBtn->setAccessibleName(tr("Dismiss Notification"));
               connect(closeBtn, &QToolButton::clicked, banner, &QWidget::hide);
+              auto* escToast = new QShortcut(QKeySequence(Qt::Key_Escape), banner);
+              escToast->setContext(Qt::WidgetWithChildrenShortcut);
+              connect(escToast, &QShortcut::activated, banner, &QWidget::hide);
               hl->addWidget(lbl, 1); hl->addWidget(closeBtn);
               auto* timer = new QTimer(banner); timer->setSingleShot(true);
               connect(timer, &QTimer::timeout, banner, &QWidget::hide);
+              connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeChanged,
+                      banner, [banner](const QString&) {
+                        const auto p = gridlock::core::ThemeManager::activePalette();
+                        banner->setStyleSheet(QStringLiteral(
+                            "QFrame#pluginToastBanner { background-color: %1; color: %2; border: 1px solid %3; "
+                            "border-left: 4px solid %4; border-radius: 4px; } "
+                            "QLabel#pluginToastLabel { color: %2; font-size: 9pt; background: transparent; border: none; }")
+                            .arg(p.headerHex, p.textHex, p.borderHex, p.accentHex));
+                      });
               uiState->toastBanner = banner; uiState->toastLabel = lbl; uiState->toastTimer = timer;
             }
             const auto pal = gridlock::core::ThemeManager::activePalette();
