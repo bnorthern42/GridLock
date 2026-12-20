@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added an async `git notes` service supporting custom namespaces, add/append/copy/remove/prune, and notes ref fetch/push.
 - Added an async Git operations service for bisect, worktrees, reflog, stash, rerere, commit/history ops, blame ignore-revs, signature status, and bundle/archive export.
 - Added a Git dock with Notes (custom namespaces, inline editing, fetch/push) and Staging/Hunks tabs plus stash controls and blame popover note indicators.
+- Added History, Reflog, interactive Bisect, Worktrees, Submodules/LFS status, rerere, signature badges, and bundle/archive export tabs to the Git dock with Command Palette actions.
 
 ### Changed
 - Sized the Preferences left navigation sidebar dynamically to snugly fit `HPC Integration` and child items, removing excess trailing blank space.
@@ -55,6 +56,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added missing subdirectory `README.md` guides across the source, header, and test trees.
 
 ### Fixed
+- Fixed a freeze/crash (runaway memory/refresh loop) and unintended switch to the Debug perspective when enabling the Git dock from Preferences, keeping sibling bottom docks and the bottom tool window rail visible.
 - Fixed light-mode theming in the **Find in Files** pane and corrected light color scheme palettes for consistent contrast.
 - Fixed **Watch** dock header styling in light themes and prevented narrow toolbar layouts from wrapping awkwardly.
 - Fixed disassembly syntax highlighting so it follows the active theme palette in both light and dark modes.

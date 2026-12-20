@@ -742,7 +742,12 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
                           ActSpec{QStringLiteral("Editor: Unfold Block"), QStringLiteral("Expand collapsed C/C++ or Fortran code block"), QStringLiteral("Ctrl+Shift+]"), [mw]() { if (auto* sv = mw ? mw->sourceCodeView() : nullptr) sv->unfoldBlockAtLine(sv->currentLineNumber()); }},
                           ActSpec{QStringLiteral("Editor: Fold All"), QStringLiteral("Collapse all foldable code blocks in the active editor"), QStringLiteral("Ctrl+K, Ctrl+0"), [mw]() { if (auto* sv = mw ? mw->sourceCodeView() : nullptr) sv->foldAll(); }},
                           ActSpec{QStringLiteral("Editor: Unfold All"), QStringLiteral("Expand all collapsed code blocks in the active editor"), QStringLiteral("Ctrl+K, Ctrl+J"), [mw]() { if (auto* sv = mw ? mw->sourceCodeView() : nullptr) sv->unfoldAll(); }},
-                          ActSpec{QStringLiteral("Tools: UI Control Showcase"), QStringLiteral("Inspect workstation checkboxes, radio buttons, inputs, and themes"), QString(), [mw]() { if (mw) mw->openUiControlShowcase(); }}}) regAct(a.title, a.sub, a.badge, a.cb);
+                          ActSpec{QStringLiteral("Tools: UI Control Showcase"), QStringLiteral("Inspect workstation checkboxes, radio buttons, inputs, and themes"), QString(), [mw]() { if (mw) mw->openUiControlShowcase(); }},
+                          ActSpec{QStringLiteral("Git: Open Panel"), QStringLiteral("Open the Git workbench dock (Notes, Staging, History, Bisect, Worktrees)"), QString(), [mw]() { if (mw) mw->openGitDock(); }},
+                          ActSpec{QStringLiteral("Git: Add Note"), QStringLiteral("Open the Git Notes tab to add or edit commit notes"), QString(), [mw]() { if (mw) mw->openGitDock(0); }},
+                          ActSpec{QStringLiteral("Git: Start Bisect"), QStringLiteral("Open the Git History & Bisect tab to start or step an interactive bisect"), QString(), [mw]() { if (mw) mw->openGitDock(2, false, true); }},
+                          ActSpec{QStringLiteral("Git: Manage Worktrees"), QStringLiteral("Open the Git Worktrees, Submodules & Maintenance tab"), QString(), [mw]() { if (mw) mw->openGitDock(3); }},
+                          ActSpec{QStringLiteral("Git: Show Reflog"), QStringLiteral("Open the Git Reflog viewer to recover branches or checkout detached"), QString(), [mw]() { if (mw) mw->openGitDock(2, true, false); }}}) regAct(a.title, a.sub, a.badge, a.cb);
 
     if (auto* pm = mainWindow->pluginManager(); pm && pm->hostBridge()) {
         const QPointer<gridlock::core::plugins::PluginHostBridge> bridgeGuard(pm->hostBridge());

@@ -80,6 +80,7 @@ DocksPanelsSettingsPage::DocksPanelsSettingsPage(MainWindow* mainWindow, QWidget
   connect(m_profileCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
           [this](int) {
             if (m_profileCombo) m_stagedActiveId = m_profileCombo->currentData().toString();
+            m_profileExplicitlySelected = true;
             loadSelectedProfileToGrid();
           });
   connect(m_saveProfileBtn, &QPushButton::clicked, this, [this]() {
@@ -210,7 +211,7 @@ DocksPanelsSettingsPage::DocksPanelsSettingsPage(MainWindow* mainWindow, QWidget
                       {tr("MPI Diagnostics"), tr("MPI Message Queue"), tr("Collective Alignment"),
                        tr("OpenMP Inspector"), tr("Caliper Report"), tr("Package Manager"), tr("Build Output"),
                        tr("Code Diagnostics"), tr("Program Output"), tr("Find in Files"), tr("Terminal"),
-                       tr("Reference Manual")});
+                       tr("Git"), tr("Reference Manual")});
     m_gridWidget->syncStatesAndTheme();
     for (QToolButton* btn : m_gridWidget->panelButtons()) {
       if (btn) btn->setEnabled(false);
@@ -225,8 +226,24 @@ void DocksPanelsSettingsPage::reloadStagedProfilesFromConfig() {
   auto& cfg = core::ConfigManager::instance();
   m_stagedProfiles = cfg.layoutProfiles();
   m_stagedActiveId = cfg.activeLayoutProfileId();
+  if (m_mainWindow) {
+    const QString livePerspId = m_mainWindow->workspacePerspective().toLower();
+    const bool activeIsBuiltIn =
+        (m_stagedActiveId == QLatin1String("source") ||
+         m_stagedActiveId == QLatin1String("debug") ||
+         m_stagedActiveId == QLatin1String("binary"));
+    if (activeIsBuiltIn && !livePerspId.isEmpty()) {
+      for (const auto& p : std::as_const(m_stagedProfiles)) {
+        if (p.id == livePerspId) {
+          m_stagedActiveId = livePerspId;
+          break;
+        }
+      }
+    }
+  }
   m_stagedOps.clear();
   m_profilesDirty = false;
+  m_profileExplicitlySelected = false;
 }
 
 void DocksPanelsSettingsPage::refreshProfileList() {
@@ -275,7 +292,8 @@ void DocksPanelsSettingsPage::loadSelectedProfileToGrid() {
 }
 
 void DocksPanelsSettingsPage::refreshProfilePreview() {
-  if (!m_profilesDirty) {
+  if (m_applyingSettings) return;
+  if (!m_profilesDirty && !m_profileExplicitlySelected) {
     reloadStagedProfilesFromConfig();
   }
   refreshProfileList();
@@ -309,6 +327,13 @@ void DocksPanelsSettingsPage::syncFromMainWindow() {
 }
 
 void DocksPanelsSettingsPage::applySettings() {
+  if (m_applyingSettings) return;
+  struct ApplyGuard {
+    bool& flag;
+    ~ApplyGuard() { flag = false; }
+  } guard{m_applyingSettings};
+  m_applyingSettings = true;
+
   auto& cfg = core::ConfigManager::instance();
   QHash<QString, QString> tempToRealId;
   auto resolveId = [&tempToRealId](const QString& id) -> QString {
@@ -335,7 +360,8 @@ void DocksPanelsSettingsPage::applySettings() {
         break;
     }
   }
-  if (m_profileCombo) {
+  const bool applyFullProfile = m_profilesDirty || m_profileExplicitlySelected;
+  if (applyFullProfile && m_profileCombo) {
     const QString id = resolveId(m_profileCombo->currentData().toString());
     if (!id.isEmpty()) {
       cfg.setActiveLayoutProfile(id);
@@ -346,7 +372,7 @@ void DocksPanelsSettingsPage::applySettings() {
   if (m_mainWindow) {
     m_mainWindow->syncViewMenuCheckStates();
     if (m_gridWidget) {
-      m_gridWidget->applyToggleStatesToActions();
+      m_gridWidget->applyToggleStatesToActions(!applyFullProfile);
     }
     m_mainWindow->persistWindowLayoutState();
   }

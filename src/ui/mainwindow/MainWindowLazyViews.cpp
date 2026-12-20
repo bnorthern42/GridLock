@@ -129,6 +129,7 @@ bool MainWindow::isBottomTabMaterialized(const QString& tabObjectName) const {
   if (tabObjectName == QLatin1String("GdbConsoleWidget")) return m_gdbConsoleWidget != nullptr;
   if (tabObjectName == QLatin1String("ExpressionEvaluatorDock")) return m_expressionEvaluatorWidget != nullptr;
   if (tabObjectName == QLatin1String("FindInFilesDock")) return m_findInFilesDock != nullptr;
+  if (tabObjectName == QLatin1String("GitDockWidget")) return m_gitDockWidget != nullptr;
   if (!m_bottomTabs) return false;
   for (int i = 0; i < m_bottomTabs->count(); ++i) {
     QWidget* w = m_bottomTabs->widget(i);

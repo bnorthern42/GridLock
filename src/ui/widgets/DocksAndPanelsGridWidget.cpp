@@ -111,8 +111,11 @@ void DocksAndPanelsGridWidget::addColumn(const QString& title,
     btn->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
     const QPointer<QAction> actGuard(spec.action);
-    connect(btn, &QToolButton::clicked, this, [this, actGuard](bool) {
-      if (!m_previewMode && actGuard) {
+    const QString actObjName = spec.actionObjectName;
+    connect(btn, &QToolButton::clicked, this, [this, actGuard, actObjName](bool) {
+      if (m_previewMode) {
+        if (!actObjName.isEmpty()) m_dirtyActionNames.insert(actObjName);
+      } else if (actGuard) {
         actGuard->trigger();
       }
       syncStatesAndTheme();
@@ -179,6 +182,7 @@ void DocksAndPanelsGridWidget::setFooterActions(QAction* showActiveAction,
 }
 
 void DocksAndPanelsGridWidget::applyCheckedPanelLabels(const QStringList& visiblePanelLabels) {
+  m_dirtyActionNames.clear();
   for (const ButtonBinding& binding : std::as_const(m_bindings)) {
     if (!binding.button) continue;
     const bool checked = visiblePanelLabels.contains(binding.button->text(), Qt::CaseInsensitive);
@@ -191,6 +195,7 @@ void DocksAndPanelsGridWidget::applyCheckedPanelLabels(const QStringList& visibl
 }
 
 void DocksAndPanelsGridWidget::syncFromActions() {
+  m_dirtyActionNames.clear();
   for (const ButtonBinding& binding : std::as_const(m_bindings)) {
     if (!binding.button || !binding.action) continue;
     const QSignalBlocker blocker(binding.button.data());
@@ -199,9 +204,12 @@ void DocksAndPanelsGridWidget::syncFromActions() {
   syncStatesAndTheme();
 }
 
-void DocksAndPanelsGridWidget::applyToggleStatesToActions() {
+void DocksAndPanelsGridWidget::applyToggleStatesToActions(bool onlyUserToggled) {
+  const QSet<QString> dirty = m_dirtyActionNames;
+  m_dirtyActionNames.clear();
   for (const ButtonBinding& binding : std::as_const(m_bindings)) {
     if (!binding.button || !binding.action) continue;
+    if (onlyUserToggled && !dirty.contains(binding.actionObjectName)) continue;
     if (binding.action->isChecked() != binding.button->isChecked()) {
       binding.action->trigger();
     }

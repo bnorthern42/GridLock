@@ -20,6 +20,7 @@
 #include <QSignalBlocker>
 #include <QSplitter>
 #include <QTableWidget>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -34,6 +35,7 @@ GitNotesTab::GitNotesTab(QWidget* parent)
 
   connect(m_service, &core::git::GitNotesService::refsListed, this,
           [this](quint64, const QStringList& refs, const core::git::GitNotesOpResult& res) {
+            m_refsInFlight = false;
             if (!res.ok || !m_namespaceCombo) return;
             const QString cur = currentNamespace();
             QSignalBlocker guard(m_namespaceCombo);
@@ -59,6 +61,7 @@ GitNotesTab::GitNotesTab(QWidget* parent)
   connect(m_service, &core::git::GitNotesService::notesListed, this,
           [this](quint64, const QVector<core::git::GitNoteEntry>& entries,
                  const core::git::GitNotesOpResult& res) {
+            m_listInFlight = false;
             if (!m_notesTable) return;
             m_notesTable->setRowCount(0);
             if (!res.ok) {
@@ -291,16 +294,31 @@ void GitNotesTab::setupUi() {
   root->addWidget(m_statusLabel);
 }
 
-void GitNotesTab::setRepositoryRoot(const QString& repoRoot) {
+void GitNotesTab::setRepositoryRoot(const QString& repoRoot, bool loadNow) {
+  ++m_generation;
   m_repoRoot = repoRoot.trimmed();
   m_service->cancelAll();
+  m_refreshScheduled = false;
+  m_refsInFlight = false;
+  m_listInFlight = false;
   if (m_notesTable) m_notesTable->setRowCount(0);
   if (m_noteEditor) m_noteEditor->clear();
   if (m_repoRoot.isEmpty()) {
     setStatusText(tr("No Git repository open"));
     return;
   }
-  refreshAll();
+  if (loadNow) scheduleRefresh();
+}
+
+void GitNotesTab::scheduleRefresh() {
+  if (m_repoRoot.isEmpty() || m_refreshScheduled) return;
+  m_refreshScheduled = true;
+  const uint64_t gen = m_generation;
+  QTimer::singleShot(0, this, [this, gen]() {
+    m_refreshScheduled = false;
+    if (gen != m_generation || m_repoRoot.isEmpty()) return;
+    refreshAll();
+  });
 }
 
 void GitNotesTab::focusCommitNote(const QString& commitHash, const QString& ref) {
@@ -321,8 +339,14 @@ void GitNotesTab::focusCommitNote(const QString& commitHash, const QString& ref)
 
 void GitNotesTab::refreshAll() {
   if (m_repoRoot.isEmpty()) return;
-  m_service->listRefs(m_repoRoot);
-  m_service->listNotes(m_repoRoot, currentNamespace());
+  if (!m_refsInFlight) {
+    m_refsInFlight = true;
+    m_service->listRefs(m_repoRoot);
+  }
+  if (!m_listInFlight) {
+    m_listInFlight = true;
+    m_service->listNotes(m_repoRoot, currentNamespace());
+  }
   if (m_commitEdit && !m_commitEdit->text().trimmed().isEmpty()) {
     m_service->showNote(m_repoRoot, m_commitEdit->text().trimmed(), currentNamespace());
   }

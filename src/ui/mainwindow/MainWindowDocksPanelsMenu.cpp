@@ -639,6 +639,13 @@ void MainWindow::registerDocksAndPanelsActions() {
         }
       });
   registerToggle(
+      2, QStringLiteral("actionPanelToggleGit"), tr("Git"), "git",
+      tr("Show or hide the Git Notes, Staging, History, Bisect, and Worktrees tab"),
+      [this]() { return isBottomTabCurrentlyShown(QStringLiteral("GitDockWidget")); },
+      [this](bool on) {
+        setBottomTabVisibleByName(QStringLiteral("GitDockWidget"), QStringLiteral("Docs"), on);
+      });
+  registerToggle(
       2, QStringLiteral("actionPanelToggleReferenceManual"), tr("Reference Manual"), "reference_manual",
       tr("Show or hide the offline Reference Manual & Docset viewer tab"),
       [this]() { return isBottomTabCurrentlyShown(QStringLiteral("ReferenceManualWidget")); },

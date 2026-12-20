@@ -77,6 +77,8 @@ class DocksPanelsSettingsPage final : public QWidget {
   QVector<StagedProfileOp> m_stagedOps;
   int m_nextTempProfileSeq = 1;
   bool m_profilesDirty = false;
+  bool m_profileExplicitlySelected = false;
+  bool m_applyingSettings = false;
 };
 
 }  // namespace gridlock::ui

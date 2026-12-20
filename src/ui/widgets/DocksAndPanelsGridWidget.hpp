@@ -7,6 +7,7 @@
 
 #include <QAction>
 #include <QPointer>
+#include <QSet>
 #include <QString>
 #include <QToolButton>
 #include <QVector>
@@ -54,7 +55,11 @@ class DocksAndPanelsGridWidget final : public QWidget {
   void syncFromActions();
 
   /// @brief Applies the current button checked states to bound QActions (for OK/Apply commit).
-  void applyToggleStatesToActions();
+  /// @param onlyUserToggled When true, triggers only actions whose buttons were explicitly clicked by the user.
+  void applyToggleStatesToActions(bool onlyUserToggled = false);
+
+  /// @brief Clears tracked user-clicked action overrides.
+  void clearDirtyActionNames() { m_dirtyActionNames.clear(); }
 
   /// @brief Synchronizes every button's checked state, bold weight, shaded style, and theme-tinted icon.
   void syncStatesAndTheme();
@@ -94,6 +99,7 @@ class DocksAndPanelsGridWidget final : public QWidget {
   QVector<ButtonBinding> m_bindings;
   QVector<QPointer<QToolButton>> m_footerButtons;
   QString m_appliedStyleSheet;
+  QSet<QString> m_dirtyActionNames;
   int m_nextColumn = 0;
   bool m_previewMode = false;
 };

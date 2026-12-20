@@ -14,13 +14,15 @@ class QTabWidget;
 
 namespace gridlock::ui {
 
+class GitHistoryBisectTab;
 class GitNotesTab;
 class GitStagingTab;
+class GitWorktreesMaintenanceTab;
 
 /**
  * @class GitDockWidget
  * @brief Dockable Git workbench shell with empty-repo state, live ThemeManager sync,
- *        Notes tab, and Staging & Hunks tab.
+ *        Notes, Staging & Hunks, History/Reflog/Bisect, and Worktrees/Maintenance tabs.
  */
 class GitDockWidget final : public QWidget {
   Q_OBJECT
@@ -35,6 +37,9 @@ class GitDockWidget final : public QWidget {
 
   /** @brief Switches to the Notes tab and loads/focuses the note for `commitHash`. */
   void openCommitNotes(const QString& commitHash, const QString& ref = QString());
+  void openNotesTab();
+  void openHistoryTab(bool focusReflog = false, bool focusBisect = false);
+  void openWorktreesTab();
 
   /** @brief Reapplies active ThemeManager colors and fonts across the dock and child tabs. */
   void reloadStyle();
@@ -44,14 +49,29 @@ class GitDockWidget final : public QWidget {
   [[nodiscard]] QListWidget* emptyStateView() const noexcept { return m_emptyStateView; }
   [[nodiscard]] GitNotesTab* notesTab() const noexcept { return m_notesTab; }
   [[nodiscard]] GitStagingTab* stagingTab() const noexcept { return m_stagingTab; }
+  [[nodiscard]] GitHistoryBisectTab* historyTab() const noexcept { return m_historyTab; }
+  [[nodiscard]] GitWorktreesMaintenanceTab* worktreesTab() const noexcept { return m_worktreesTab; }
+
+ signals:
+  void openWorktreeRequested(const QString& worktreePath);
+
+ protected:
+  void showEvent(QShowEvent* event) override;
 
  private:
+  void scheduleActiveTabLoad();
+  void ensureTabLoaded(int index);
+
   QString m_repoRoot;
+  uint64_t m_repoGeneration = 1;
+  bool m_tabLoaded[4] = {false, false, false, false};
   QStackedWidget* m_stack = nullptr;
   QListWidget* m_emptyStateView = nullptr;
   QTabWidget* m_tabs = nullptr;
   GitNotesTab* m_notesTab = nullptr;
   GitStagingTab* m_stagingTab = nullptr;
+  GitHistoryBisectTab* m_historyTab = nullptr;
+  GitWorktreesMaintenanceTab* m_worktreesTab = nullptr;
 };
 
 }  // namespace gridlock::ui

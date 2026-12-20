@@ -27,6 +27,7 @@
 #include "../widgets/console/GdbConsoleWidget.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/FindInFilesDockWidget.hpp"
+#include "../docks/git/GitDockWidget.hpp"
 #include "../docks/PluginReportDockWidget.hpp"
 #include "../docks/SymbolsDockWidget.hpp"
 #include "../docks/TerminalDockWidget.hpp"
@@ -542,6 +543,8 @@ void MainWindow::setupDocks() {
                    [this]() { return buildLazyHpcConsoleWidget(); });
   addLazyBottomTab(QStringLiteral("TerminalDock"), QStringLiteral("Terminal"), QStringLiteral("Terminal"),
                    [this]() { return buildLazyTerminalDock(); });
+  addLazyBottomTab(QStringLiteral("GitDockWidget"), tr("Git"), QStringLiteral("Docs"),
+                   [this]() { return buildLazyGitDockWidget(); });
   addLazyBottomTab(QStringLiteral("ReferenceManualWidget"), QStringLiteral("Reference Manual"), QStringLiteral("Docs"),
                    [this]() { return buildLazyReferenceManualWidget(); });
   m_bottomTabs->setCurrentWidget(m_buildDiagnosticsDock);
@@ -722,6 +725,54 @@ QWidget* MainWindow::buildLazyMemView() {
   m_memView->setFocusedRank(m_focusedRank, configuredRankCount());
   m_memView->reloadStyle();
   return m_memView;
+}
+
+GitDockWidget* MainWindow::gitDockWidget() { return ensureGitDockWidget(); }
+
+GitDockWidget* MainWindow::ensureGitDockWidget() {
+  if (m_gitDockWidget) return m_gitDockWidget;
+  if (auto ph = m_lazyBottomTabs.value(QStringLiteral("GitDockWidget"))) {
+    (void)materializeBottomTabByName(QStringLiteral("GitDockWidget"));
+    Q_UNUSED(ph);
+  }
+  return m_gitDockWidget;
+}
+
+QWidget* MainWindow::buildLazyGitDockWidget() {
+  if (m_gitDockWidget) return m_gitDockWidget;
+  m_gitDockWidget = new GitDockWidget(m_bottomTabs);
+  m_gitDockWidget->setObjectName(QStringLiteral("GitDockWidget"));
+  const QString wsRoot = !m_activeWorkspaceDir.isEmpty()
+                             ? m_activeWorkspaceDir
+                             : (m_projectExplorerWidget ? m_projectExplorerWidget->rootPath() : QString());
+  if (!wsRoot.isEmpty()) m_gitDockWidget->setRepositoryRoot(wsRoot);
+  connect(m_gitDockWidget, &GitDockWidget::openWorktreeRequested, this,
+          [this](const QString& worktreePath) {
+            if (!worktreePath.isEmpty()) (void)switchWorkspaceDirectory(worktreePath);
+          });
+  m_gitDockWidget->reloadStyle();
+  return m_gitDockWidget;
+}
+
+void MainWindow::openGitDock(int tabIndex, bool focusReflog, bool focusBisect) {
+  GitDockWidget* gitDock = ensureGitDockWidget();
+  if (!gitDock) return;
+  const QString wsRoot = !m_activeWorkspaceDir.isEmpty()
+                             ? m_activeWorkspaceDir
+                             : (m_projectExplorerWidget ? m_projectExplorerWidget->rootPath() : QString());
+  if (!wsRoot.isEmpty() && gitDock->repositoryRoot() != wsRoot) {
+    gitDock->setRepositoryRoot(wsRoot);
+  }
+  activateBottomTab(gitDock);
+  if (tabIndex == 0) {
+    gitDock->openNotesTab();
+  } else if (tabIndex == 2 || focusReflog || focusBisect) {
+    gitDock->openHistoryTab(focusReflog, focusBisect);
+  } else if (tabIndex == 3) {
+    gitDock->openWorktreesTab();
+  } else if (tabIndex >= 0 && gitDock->tabWidget() && tabIndex < gitDock->tabWidget()->count()) {
+    gitDock->tabWidget()->setCurrentIndex(tabIndex);
+  }
 }
 
 }  // namespace gridlock::ui

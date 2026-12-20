@@ -32,6 +32,7 @@
 #include "../docks/CallStackDockWidget.hpp"
 #include "../widgets/ExpressionEvaluatorWidget.hpp"
 #include "../docks/FindInFilesDockWidget.hpp"
+#include "../docks/git/GitDockWidget.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
 #include "../widgets/OpenMpInspectorWidget.hpp"
 #include "../views/threads/OsThreadsView.hpp"
@@ -339,6 +340,7 @@ void MainWindow::propagateThemeToAllWidgets() {
     deferOrReload(m_caliperReportWidget);
     deferOrReload(m_referenceManualWidget);
     deferOrReload(m_terminalDock);
+    deferOrReload(m_gitDockWidget);
     if (m_spackManager) {
       const QPointer<QWidget> spackGuarded(m_spackManager);
       gridlock::core::ThemeManager::syncOrDeferTheme(

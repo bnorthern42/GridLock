@@ -98,6 +98,7 @@ public:
     const CaliperReportWidget* caliperReportWidget() const noexcept { return m_caliperReportWidget; }
     FindInFilesDockWidget* findInFilesDock();
     const FindInFilesDockWidget* findInFilesDock() const noexcept { return m_findInFilesDock; }
+    GitDockWidget* gitDockWidget();
     ExpressionEvaluatorWidget* expressionEvaluatorWidget();
     const ExpressionEvaluatorWidget* expressionEvaluatorWidget() const noexcept { return m_expressionEvaluatorWidget; }
     gridlock::core::mpi::MpiCommunicatorRegistry* mpiCommunicatorRegistry() noexcept { return m_commRegistry; }
@@ -568,6 +569,7 @@ public slots:
     void openSearchEverywhere(int scope = 0, const QString& initialQuery = QString());
     /** @brief Opens and focuses the workspace Find in Files tab in BottomConsoleTabs (`Ctrl+Shift+F` / `Ctrl+Shift+H`). */
     void openFindInFilesDock(bool focusReplace = false);
+    void openGitDock(int tabIndex = -1, bool focusReflog = false, bool focusBisect = false);
     /** @brief Activates Find in Files in BottomConsoleTabs, transfers query and match flags, and triggers search. */
     void openFindInFilesWithQuery(const QString& query,
                                   const gridlock::core::utils::SearchMatchOptions& options,
@@ -724,6 +726,7 @@ private:
     QWidget* buildLazyHpcConsoleWidget();
     TerminalDockWidget* ensureTerminalDock();
     QWidget* buildLazyTerminalDock();
+    GitDockWidget* ensureGitDockWidget(); QWidget* buildLazyGitDockWidget();
     ReferenceManualWidget* ensureReferenceManualWidget();
     QWidget* buildLazyReferenceManualWidget();
     QWidget* materializeBottomTabAt(int index);
@@ -744,6 +747,7 @@ private:
     BuildDiagnosticsDockWidget* m_buildDiagnosticsDock = nullptr;
     CodeDiagnosticsPanel* m_codeDiagnosticsPanel = nullptr;
     FindInFilesDockWidget* m_findInFilesDock = nullptr;
+    GitDockWidget* m_gitDockWidget = nullptr;
     GdbConsoleWidget* m_gdbConsoleWidget = nullptr; MemView* m_memView = nullptr; MemoryRankDiffCoordinator* m_memDiffCoordinator = nullptr; RegisterView* m_registerView = nullptr;
     ExpressionEvaluatorWidget* m_expressionEvaluatorWidget = nullptr;
     gridlock::VariablesDockWidget* m_variablesDockWidget = nullptr;

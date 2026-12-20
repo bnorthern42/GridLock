@@ -3,16 +3,28 @@
  * @brief Headless offscreen UI tests for GitDockWidget (Notes & Staging tabs) and GitBlameCommitCard note badge.
  */
 
+#include "../../src/core/managers/ConfigManager.hpp"
 #include "../../src/core/managers/ThemeManager.hpp"
+#include "../../src/ui/dialogs/preferences/DocksPanelsSettingsPage.hpp"
+#include "../../src/ui/dialogs/preferences/PreferencesDialog.hpp"
+#include "../../src/ui/dialogs/search/CommandPaletteDialog.hpp"
 #include "../../src/ui/docks/git/GitDockWidget.hpp"
+#include "../../src/ui/docks/git/GitHistoryBisectTab.hpp"
 #include "../../src/ui/docks/git/GitNotesTab.hpp"
 #include "../../src/ui/docks/git/GitStagingTab.hpp"
+#include "../../src/ui/docks/git/GitWorktreesMaintenanceTab.hpp"
+#include "../../src/ui/mainwindow/MainWindow.hpp"
 #include "../../src/ui/views/editor/GitGutterPopovers.hpp"
+#include "../../src/ui/widgets/DocksAndPanelsGridWidget.hpp"
 
+#include <QAction>
 #include <QApplication>
 #include <QDir>
+#include <QDockWidget>
 #include <QFile>
+#include <QLabel>
 #include <QListWidget>
+#include <QToolButton>
 #include <QProcess>
 #include <QPushButton>
 #include <QSignalSpy>
@@ -56,10 +68,16 @@ class TestGitDockUi final : public QObject {
     QVERIFY(dock.tabWidget() != nullptr);
     QVERIFY(dock.notesTab() != nullptr);
     QVERIFY(dock.stagingTab() != nullptr);
+    QVERIFY(dock.historyTab() != nullptr);
+    QVERIFY(dock.worktreesTab() != nullptr);
 
-    // Initially no repo is open: EmptyStateItemView must be the active page.
+    // Initially no repo is open: EmptyStateItemView must be the active page, tables empty.
     QCOMPARE(dock.contentStack()->currentWidget(), static_cast<QWidget*>(dock.emptyStateView()));
     QCOMPARE(dock.emptyStateView()->count(), 0);
+    QCOMPARE(dock.historyTab()->historyTable()->rowCount(), 0);
+    QCOMPARE(dock.historyTab()->reflogTable()->rowCount(), 0);
+    QCOMPARE(dock.worktreesTab()->worktreesTable()->rowCount(), 0);
+    QCOMPARE(dock.worktreesTab()->submodulesTable()->rowCount(), 0);
 
     // Switch light and dark themes cleanly with zero crashes (transient, never persisting).
     auto& tm = gridlock::core::ThemeManager::instance();
@@ -93,12 +111,20 @@ class TestGitDockUi final : public QObject {
     QVERIFY(runGit(tmp.path(), {QStringLiteral("notes"), QStringLiteral("add"), QStringLiteral("-m"),
                                 QStringLiteral("Reviewed and verified"), headHash}));
 
-    // Opening a valid Git repository switches to the tabbed Notes / Staging view.
+    // Create a .git-blame-ignore-revs file to verify indicator detection.
+    {
+      QFile ign(QDir(tmp.path()).filePath(QStringLiteral(".git-blame-ignore-revs")));
+      QVERIFY(ign.open(QIODevice::WriteOnly | QIODevice::Truncate));
+      ign.write("# formatting commits\n");
+      ign.close();
+    }
+
+    // Opening a valid Git repository switches to the 4-tab Git workbench view.
     dock.setRepositoryRoot(tmp.path());
     QCOMPARE(dock.contentStack()->currentWidget(), static_cast<QWidget*>(dock.tabWidget()));
-    QCOMPARE(dock.tabWidget()->count(), 2);
+    QCOMPARE(dock.tabWidget()->count(), 4);
 
-    // Wait briefly for async notes list/show to populate.
+    // Wait for lazy Notes tab, then switch to History and Worktrees to trigger their lazy loads.
     QTimer waitTimer;
     waitTimer.setSingleShot(true);
     waitTimer.start(5000);
@@ -107,9 +133,212 @@ class TestGitDockUi final : public QObject {
     }
     QCOMPARE(dock.notesTab()->notesTable()->rowCount(), 1);
 
+    dock.openHistoryTab();
+    waitTimer.start(5000);
+    while (waitTimer.isActive() &&
+           (dock.historyTab()->historyTable()->rowCount() == 0 ||
+            dock.historyTab()->reflogTable()->rowCount() == 0)) {
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+    QVERIFY(dock.historyTab()->historyTable()->rowCount() >= 1);
+    QVERIFY(dock.historyTab()->reflogTable()->rowCount() >= 1);
+
+    dock.openWorktreesTab();
+    waitTimer.start(5000);
+    while (waitTimer.isActive() && dock.worktreesTab()->worktreesTable()->rowCount() == 0) {
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+    QVERIFY(dock.worktreesTab()->worktreesTable()->rowCount() >= 1);
+    QVERIFY(dock.worktreesTab()->blameIgnoreRevsLabel()->text().contains(QStringLiteral("Active")));
+
     // Clearing repo root returns to empty state cleanly.
     dock.setRepositoryRoot(QString());
     QCOMPARE(dock.contentStack()->currentWidget(), static_cast<QWidget*>(dock.emptyStateView()));
+    QCOMPARE(dock.historyTab()->historyTable()->rowCount(), 0);
+    QCOMPARE(dock.worktreesTab()->worktreesTable()->rowCount(), 0);
+  }
+
+  void testHistoryParserSignatureBadges() {
+    const QString sample = QStringLiteral(
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\x1f"
+        "aaaaaaa\x1f"
+        "G\x1f"
+        "Ada Lovelace\x1f"
+        "Ada\x1f"
+        "2026-12-20\x1f"
+        "Signed commit\x1e"
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\x1f"
+        "bbbbbbb\x1f"
+        "N\x1f"
+        "\x1f"
+        "Bob\x1f"
+        "2026-12-19\x1f"
+        "Unsigned commit\x1e");
+    const auto rows = gridlock::ui::GitHistoryBisectTab::parseHistoryLogOutput(sample);
+    QCOMPARE(rows.size(), 2);
+    QCOMPARE(rows[0].sigStatus, QLatin1Char('G'));
+    QCOMPARE(rows[0].signer, QStringLiteral("Ada Lovelace"));
+    QCOMPARE(rows[1].sigStatus, QLatin1Char('N'));
+    QCOMPARE(rows[1].subject, QStringLiteral("Unsigned commit"));
+  }
+
+  void testMainWindowWiringAndCommandPaletteActions() {
+    QTemporaryDir cfgDir;
+    QVERIFY(cfgDir.isValid());
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+
+    gridlock::ui::MainWindow mw;
+    mw.resize(1280, 800);
+    mw.show();
+    QApplication::processEvents();
+
+    // View menu & Docks & Panels actions exist.
+    QVERIFY(mw.findChild<QAction*>(QStringLiteral("actionViewGitPanel")) != nullptr);
+
+    gridlock::ui::CommandPaletteDialog palette(&mw);
+    palette.populateFromMainWindow(&mw);
+    const auto& items = palette.allItems();
+
+    const QStringList expectedCommands = {
+        QStringLiteral("Git: Open Panel"),
+        QStringLiteral("Git: Add Note"),
+        QStringLiteral("Git: Start Bisect"),
+        QStringLiteral("Git: Manage Worktrees"),
+        QStringLiteral("Git: Show Reflog"),
+    };
+    for (const QString& cmdTitle : expectedCommands) {
+      bool found = false;
+      for (const auto& item : items) {
+        if (item.category == gridlock::ui::PaletteItem::Category::Action &&
+            item.title == cmdTitle && item.callback) {
+          found = true;
+          item.callback();
+          QApplication::processEvents();
+          break;
+        }
+      }
+      QVERIFY2(found, qPrintable(QStringLiteral("Missing Command Palette action: %1").arg(cmdTitle)));
+    }
+
+    auto* gitDock = mw.gitDockWidget();
+    QVERIFY(gitDock != nullptr);
+    QCOMPARE(gitDock->tabWidget()->count(), 4);
+    // Last invoked command was "Git: Show Reflog", which focuses tab 2 (History, Reflog & Bisect).
+    QCOMPARE(gitDock->tabWidget()->currentWidget(), static_cast<QWidget*>(gitDock->historyTab()));
+  }
+
+  void testPreferencesEnableGitDockPreservesSourcePerspectiveAndNoForkStorm() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir repoDir;
+    QVERIFY(cfgDir.isValid() && repoDir.isValid());
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+
+    if (!QStandardPaths::findExecutable(QStringLiteral("git")).isEmpty()) {
+      QVERIFY(runGit(repoDir.path(), {QStringLiteral("init")}));
+      QVERIFY(runGit(repoDir.path(), {QStringLiteral("config"), QStringLiteral("user.email"), QStringLiteral("ui@gridlock.local")}));
+      QVERIFY(runGit(repoDir.path(), {QStringLiteral("config"), QStringLiteral("user.name"), QStringLiteral("UI Tester")}));
+      QVERIFY(runGit(repoDir.path(), {QStringLiteral("config"), QStringLiteral("commit.gpgsign"), QStringLiteral("false")}));
+      QFile f(QDir(repoDir.path()).filePath(QStringLiteral("main.cpp")));
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+      f.write("int main() { return 0; }\n");
+      f.close();
+      QVERIFY(runGit(repoDir.path(), {QStringLiteral("add"), QStringLiteral("main.cpp")}));
+      QVERIFY(runGit(repoDir.path(), {QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("seed")}));
+    }
+
+    // Seed a stale "debug" active layout profile in ConfigManager to mirror the real bug.
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    cfg.loadConfig();
+    QVERIFY(cfg.setActiveLayoutProfile(QStringLiteral("debug")));
+
+    gridlock::ui::MainWindow mw;
+    mw.resize(1280, 800);
+    mw.show();
+    QApplication::processEvents();
+
+    mw.setWorkspacePerspective(gridlock::ui::MainWindow::WorkspacePerspective::Source);
+    (void)mw.switchWorkspaceDirectory(repoDir.path());
+    mw.setBottomTabVisibleByName(QStringLiteral("GitDockWidget"), QStringLiteral("Docs"), false);
+    QApplication::processEvents();
+    QCOMPARE(mw.workspacePerspectiveKind(), gridlock::ui::MainWindow::WorkspacePerspective::Source);
+
+    gridlock::ui::PreferencesDialog prefs(&mw);
+    auto* docksPage = prefs.docksPanelsPage();
+    QVERIFY(docksPage != nullptr);
+    docksPage->refreshProfilePreview();
+    auto* grid = docksPage->gridWidget();
+    QVERIFY(grid != nullptr);
+
+    QToolButton* gitBtn = grid->buttonForActionName(QStringLiteral("actionPanelToggleGit"));
+    QToolButton* varsBtn = grid->buttonForActionName(QStringLiteral("actionDockToggle_VariablesDock"));
+    QToolButton* buildBtn = grid->buttonForActionName(QStringLiteral("actionPanelToggleBuildOutput"));
+    QToolButton* termBtn = grid->buttonForActionName(QStringLiteral("actionPanelToggleTerminal"));
+    QVERIFY(gitBtn && varsBtn && buildBtn && termBtn);
+    QVERIFY2(!varsBtn->isChecked(), "Opening Preferences in Source perspective must not check Variables from stale Debug profile");
+    QVERIFY2(buildBtn->isChecked(), "Opening Preferences in Source perspective must keep Build Output checked");
+    QVERIFY2(termBtn->isChecked(), "Opening Preferences in Source perspective must keep Terminal checked");
+    QVERIFY2(!gitBtn->isChecked(), "Git toggle should start unchecked after being hidden");
+
+    // Enable Git dock via Preferences apply path.
+    gitBtn->click();
+    QVERIFY(gitBtn->isChecked());
+    docksPage->applySettings();
+    QApplication::processEvents();
+
+    // 1. Perspective must remain Source, and Debug docks must remain closed.
+    QCOMPARE(mw.workspacePerspectiveKind(), gridlock::ui::MainWindow::WorkspacePerspective::Source);
+    if (auto* varsDock = mw.findChild<QDockWidget*>(QStringLiteral("VariablesDock"))) {
+      QVERIFY2(!varsDock->isVisible(), "Enabling Git dock must not open VariablesDock");
+    }
+    if (auto* regsDock = mw.findChild<QDockWidget*>(QStringLiteral("RegisterViewDock"))) {
+      QVERIFY2(!regsDock->isVisible(), "Enabling Git dock must not open RegisterViewDock");
+    }
+    if (auto* csDock = mw.findChild<QDockWidget*>(QStringLiteral("CallStackDock"))) {
+      QVERIFY2(!csDock->isVisible(), "Enabling Git dock must not open CallStackDock");
+    }
+    if (auto* bpDock = mw.findChild<QDockWidget*>(QStringLiteral("BreakpointsDock"))) {
+      QVERIFY2(!bpDock->isVisible(), "Enabling Git dock must not open BreakpointsDock");
+    }
+
+    // 2. Bottom tool window rail and sibling bottom docks remain intact and visible.
+    auto* rail = mw.findChild<QWidget*>(QStringLiteral("bottomToolWindowRail"));
+    auto* buildRailBtn = mw.findChild<QToolButton*>(QStringLiteral("bottomRailBtn_Build"));
+    auto* termRailBtn = mw.findChild<QToolButton*>(QStringLiteral("bottomRailBtn_Terminal"));
+    auto* docsRailBtn = mw.findChild<QToolButton*>(QStringLiteral("bottomRailBtn_Docs"));
+    QVERIFY(rail && !rail->isHidden());
+    QVERIFY(buildRailBtn && !buildRailBtn->isHidden());
+    QVERIFY(termRailBtn && !termRailBtn->isHidden());
+    QVERIFY(docsRailBtn && !docsRailBtn->isHidden());
+
+    // 3. Switch across all 4 Git tabs and confirm async refreshes settle cleanly with zero fork storm.
+    auto* gitDock = mw.gitDockWidget();
+    QVERIFY(gitDock != nullptr);
+    gitDock->openNotesTab();
+    gitDock->tabWidget()->setCurrentIndex(1);
+    gitDock->openHistoryTab();
+    gitDock->openWorktreesTab();
+
+    QTimer settleTimer;
+    settleTimer.setSingleShot(true);
+    settleTimer.start(3000);
+    while (settleTimer.isActive()) {
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+      if (gitDock->notesTab()->notesService()->activeRequestCount() == 0 &&
+          gitDock->stagingTab()->powerOps()->activeRequestCount() == 0 &&
+          gitDock->historyTab()->historyTable()->rowCount() >= 1 &&
+          gitDock->worktreesTab()->worktreesTable()->rowCount() >= 1) {
+        break;
+      }
+    }
+    // Pump 150ms more and assert zero runaway re-spawns occur.
+    QTimer quietTimer;
+    quietTimer.setSingleShot(true);
+    quietTimer.start(150);
+    while (quietTimer.isActive()) {
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 15);
+    }
+    QCOMPARE(gitDock->notesTab()->notesService()->activeRequestCount(), 0);
+    QCOMPARE(gitDock->stagingTab()->powerOps()->activeRequestCount(), 0);
   }
 
   void testBlameCommitCardNoteBadgeAndClickSignal() {

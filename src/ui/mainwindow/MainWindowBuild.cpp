@@ -17,6 +17,7 @@
 #include "../../core/utils/WorkspaceGitBranchProbe.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/FindInFilesDockWidget.hpp"
+#include "../docks/git/GitDockWidget.hpp"
 #include "../docks/SymbolsDockWidget.hpp"
 #include "../widgets/explorer/SpackManager.hpp"
 #include "../../core/plugins/loader/PluginManager.hpp"
@@ -607,6 +608,7 @@ bool MainWindow::switchWorkspaceDirectory(const QString& dirPath) {
     syncVcsStatusConfig();
     if (m_gitBranchProbe) m_gitBranchProbe->setWorkspaceRoot(m_activeWorkspaceDir);
     if (m_findInFilesDock) m_findInFilesDock->setWorkspaceRoot(resolvedDir);
+    if (m_gitDockWidget) m_gitDockWidget->setRepositoryRoot(resolvedDir);
     gridlock::core::ClangdLspClient::instance().setWorkspaceRoot(resolvedDir);
     gridlock::core::FortlsLspClient::instance().setWorkspaceRoot(resolvedDir);
     if (m_projectExplorerWidget && (m_projectExplorerWidget->rootPath() != resolvedDir || m_projectExplorerWidget->isSymbolsMode() || m_projectExplorerWidget->isStringsMode()))

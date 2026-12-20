@@ -21,11 +21,29 @@
 #include <QPushButton>
 #include <QSplitter>
 #include <QTableWidget>
+#include <QTimer>
 #include <QVBoxLayout>
 
 namespace gridlock::ui {
 
 namespace {
+
+constexpr qsizetype kMaxDiffPreviewBytes = 1024 * 1024;
+
+bool isMutatingStagingPowerOp(const QString& op) {
+  return op == QLatin1String("stash-push") || op == QLatin1String("stash-apply") ||
+         op == QLatin1String("stash-pop") || op == QLatin1String("stash-drop") ||
+         op == QLatin1String("stash-branch") || op == QLatin1String("commit-amend") ||
+         op == QLatin1String("commit-fixup");
+}
+
+void cancelProc(QPointer<QProcess>& p) {
+  if (!p) return;
+  p->disconnect();
+  if (p->state() != QProcess::NotRunning) p->kill();
+  p->deleteLater();
+  p = nullptr;
+}
 
 QVector<QPair<QString, QString>> splitPatchIntoHunks(const QString& diffText) {
   QVector<QPair<QString, QString>> out;
@@ -72,6 +90,7 @@ GitStagingTab::GitStagingTab(QWidget* parent)
   connect(m_powerOps, &core::git::GitPowerOpsService::stashesListed, this,
           [this](quint64, const QVector<core::git::GitStashEntry>& entries,
                  const core::git::GitOpResult& res) {
+            m_stashListInFlight = false;
             if (!m_stashesTable) return;
             m_stashesTable->setRowCount(0);
             if (!res.ok) {
@@ -91,7 +110,7 @@ GitStagingTab::GitStagingTab(QWidget* parent)
   connect(m_powerOps, &core::git::GitPowerOpsService::stashPatchReady, this,
           [this](quint64, const QString&, const QString& patch, const core::git::GitOpResult& res) {
             if (res.ok && m_hunkPreview) {
-              m_hunkPreview->setPlainText(patch);
+              m_hunkPreview->setPlainText(patch.left(kMaxDiffPreviewBytes));
             } else if (!res.ok) {
               setStatusText(res.errorMessage, true);
             }
@@ -99,7 +118,7 @@ GitStagingTab::GitStagingTab(QWidget* parent)
 
   connect(m_powerOps, &core::git::GitPowerOpsService::operationFinished, this,
           [this](quint64, const QString& op, const core::git::GitOpResult& res) {
-            if (op == QLatin1String("stash-list") || op == QLatin1String("stash-show")) return;
+            if (!isMutatingStagingPowerOp(op)) return;
             if (!res.ok) {
               setStatusText(res.errorMessage, true);
               return;
@@ -108,8 +127,15 @@ GitStagingTab::GitStagingTab(QWidget* parent)
             if (op.startsWith(QStringLiteral("commit")) && m_commitMsgEdit) {
               m_commitMsgEdit->clear();
             }
-            refreshAll();
+            scheduleRefresh();
           });
+}
+
+GitStagingTab::~GitStagingTab() {
+  ++m_generation;
+  cancelProc(m_statusProc);
+  cancelProc(m_diffProc);
+  cancelProc(m_mutProc);
 }
 
 void GitStagingTab::setupUi() {
@@ -368,8 +394,12 @@ void GitStagingTab::setupUi() {
 }
 
 void GitStagingTab::runGitAsync(const QString& op, const QStringList& args, const QByteArray& stdinData,
-                                std::function<void(bool, const QString&, const QString&)> onDone) {
+                                std::function<void(bool, const QString&, const QString&)> onDone,
+                                QPointer<QProcess>* slot) {
+  if (slot) cancelProc(*slot);
   auto* proc = new QProcess(this);
+  if (slot) *slot = proc;
+  const uint64_t gen = m_generation;
   proc->setWorkingDirectory(m_repoRoot);
   QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
   env.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
@@ -379,19 +409,33 @@ void GitStagingTab::runGitAsync(const QString& op, const QStringList& args, cons
     proc->closeWriteChannel();
   });
   connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
-          [proc, op, cb = std::move(onDone)](int code, QProcess::ExitStatus status) {
-            const QString out = QString::fromUtf8(proc->readAllStandardOutput());
+          [this, proc, op, gen, slot, cb = std::move(onDone)](int code, QProcess::ExitStatus status) {
+            QByteArray rawOut = proc->readAllStandardOutput();
+            if (rawOut.size() > kMaxDiffPreviewBytes) rawOut.truncate(kMaxDiffPreviewBytes);
+            const QString out = QString::fromUtf8(rawOut);
             const QString err = QString::fromUtf8(proc->readAllStandardError()).trimmed();
+            if (slot && *slot == proc) *slot = nullptr;
             proc->deleteLater();
+            if (gen != m_generation) return;
             const bool ok = (status == QProcess::NormalExit && code == 0);
             if (cb) cb(ok, out, ok ? QString() : (err.isEmpty() ? QStringLiteral("git %1 failed").arg(op) : err));
           });
+  connect(proc, &QProcess::errorOccurred, this, [this, proc, slot](QProcess::ProcessError) {
+    if (slot && *slot == proc) *slot = nullptr;
+    proc->deleteLater();
+  });
   proc->start(QStringLiteral("git"), args);
 }
 
-void GitStagingTab::setRepositoryRoot(const QString& repoRoot) {
+void GitStagingTab::setRepositoryRoot(const QString& repoRoot, bool loadNow) {
+  ++m_generation;
+  cancelProc(m_statusProc);
+  cancelProc(m_diffProc);
+  cancelProc(m_mutProc);
   m_repoRoot = repoRoot.trimmed();
   m_powerOps->cancelAll();
+  m_refreshScheduled = false;
+  m_stashListInFlight = false;
   m_currentHunks.clear();
   if (m_filesTable) m_filesTable->setRowCount(0);
   if (m_stashesTable) m_stashesTable->setRowCount(0);
@@ -401,13 +445,27 @@ void GitStagingTab::setRepositoryRoot(const QString& repoRoot) {
     setStatusText(tr("No Git repository open"));
     return;
   }
-  refreshAll();
+  if (loadNow) scheduleRefresh();
+}
+
+void GitStagingTab::scheduleRefresh() {
+  if (m_repoRoot.isEmpty() || m_refreshScheduled) return;
+  m_refreshScheduled = true;
+  const uint64_t gen = m_generation;
+  QTimer::singleShot(0, this, [this, gen]() {
+    m_refreshScheduled = false;
+    if (gen != m_generation || m_repoRoot.isEmpty()) return;
+    refreshAll();
+  });
 }
 
 void GitStagingTab::refreshAll() {
   if (m_repoRoot.isEmpty()) return;
   refreshStatus();
-  m_powerOps->stashList(m_repoRoot);
+  if (!m_stashListInFlight) {
+    m_stashListInFlight = true;
+    m_powerOps->stashList(m_repoRoot);
+  }
 }
 
 void GitStagingTab::refreshStatus() {
@@ -432,7 +490,8 @@ void GitStagingTab::refreshStatus() {
                   m_filesTable->setItem(row, 2, new QTableWidgetItem(path));
                 }
                 setStatusText(tr("%1 changed file(s)").arg(m_filesTable->rowCount()));
-              });
+              },
+              &m_statusProc);
 }
 
 void GitStagingTab::loadDiffForSelectedFile(bool cached) {
@@ -460,7 +519,8 @@ void GitStagingTab::loadDiffForSelectedFile(bool cached) {
     if (m_hunkPreview) {
       m_hunkPreview->setPlainText(m_currentHunks.isEmpty() ? out : m_currentHunks.first().fullPatch);
     }
-  });
+  },
+  &m_diffProc);
 }
 
 void GitStagingTab::stageOrUnstageSelectedHunk(bool unstage) {

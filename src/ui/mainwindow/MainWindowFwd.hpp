@@ -59,6 +59,7 @@ class CollectiveAlignmentWidget;
 class DocksAndPanelsGridWidget;
 class ExecutionControlDock;
 class FindInFilesDockWidget;
+class GitDockWidget;
 class HierarchyExplorerWidget;
 class KeyChordDispatcher;
 class LazyDockHost;

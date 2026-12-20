@@ -30,13 +30,14 @@ class GitNotesTab final : public QWidget {
   explicit GitNotesTab(QWidget* parent = nullptr);
   ~GitNotesTab() override = default;
 
-  void setRepositoryRoot(const QString& repoRoot);
+  void setRepositoryRoot(const QString& repoRoot, bool loadNow = true);
   [[nodiscard]] QString repositoryRoot() const { return m_repoRoot; }
 
   /** @brief Selects a namespace (optional) and loads/shows the note for `commitHash`. */
   void focusCommitNote(const QString& commitHash, const QString& ref = QString());
 
   void refreshAll();
+  void scheduleRefresh();
   void reloadStyle();
 
   [[nodiscard]] QTableWidget* notesTable() const noexcept { return m_notesTable; }
@@ -51,6 +52,10 @@ class GitNotesTab final : public QWidget {
 
   core::git::GitNotesService* m_service = nullptr;
   QString m_repoRoot;
+  uint64_t m_generation = 1;
+  bool m_refreshScheduled = false;
+  bool m_refsInFlight = false;
+  bool m_listInFlight = false;
 
   QComboBox* m_namespaceCombo = nullptr;
   QLineEdit* m_commitEdit = nullptr;

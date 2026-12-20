@@ -1,0 +1,500 @@
+/**
+ * @file GitWorktreesMaintenanceTab.cpp
+ * @brief Implementation of the Worktrees, Submodules, LFS, rerere, and Bundle/Archive export tab.
+ */
+
+#include "GitWorktreesMaintenanceTab.hpp"
+#include "../../../core/managers/ThemeManager.hpp"
+#include "../../utils/FileDialogHelper.hpp"
+#include "../../widgets/EmptyStateItemView.hpp"
+
+#include <QAbstractItemView>
+#include <QDir>
+#include <QFileDialog>
+#include <QFontMetrics>
+#include <QFrame>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QInputDialog>
+#include <QLabel>
+#include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QSplitter>
+#include <QTableWidget>
+#include <QTableWidgetItem>
+#include <QTimer>
+#include <QVBoxLayout>
+
+#include <algorithm>
+
+namespace gridlock::ui {
+
+namespace {
+
+QString submoduleStatusLabel(QChar code) {
+  switch (code.toLatin1()) {
+    case '-':
+      return QObject::tr("Uninitialized");
+    case '+':
+      return QObject::tr("Modified");
+    case 'U':
+      return QObject::tr("Merge conflict");
+    default:
+      return QObject::tr("Clean");
+  }
+}
+
+QString worktreeFlagsText(const core::git::GitWorktreeEntry& wt) {
+  QStringList flags;
+  if (wt.bare) flags << QObject::tr("Bare");
+  if (wt.detached) flags << QObject::tr("Detached");
+  if (wt.locked) {
+    flags << (wt.lockReason.isEmpty() ? QObject::tr("Locked")
+                                      : QObject::tr("Locked (%1)").arg(wt.lockReason));
+  }
+  if (wt.prunable) flags << QObject::tr("Prunable");
+  return flags.isEmpty() ? QObject::tr("Active") : flags.join(QStringLiteral(", "));
+}
+
+bool isMutatingWorktreeOp(const QString& op) {
+  return op == QLatin1String("worktree-add") || op == QLatin1String("worktree-remove") ||
+         op == QLatin1String("worktree-lock") || op == QLatin1String("worktree-unlock") ||
+         op == QLatin1String("worktree-prune");
+}
+
+bool isExportMaintenanceOp(const QString& op) {
+  return op == QLatin1String("bundle-create") || op == QLatin1String("bundle-verify") ||
+         op == QLatin1String("archive");
+}
+
+}  // namespace
+
+GitWorktreesMaintenanceTab::GitWorktreesMaintenanceTab(QWidget* parent) : QWidget(parent) {
+  setObjectName(QStringLiteral("GitWorktreesMaintenanceTab"));
+  m_powerOps = new core::git::GitPowerOpsService(this);
+
+  auto* root = new QVBoxLayout(this);
+  root->setContentsMargins(6, 6, 6, 6);
+  root->setSpacing(6);
+
+  auto* splitter = new QSplitter(Qt::Vertical, this);
+  splitter->setObjectName(QStringLiteral("gitWorktreesSplitter"));
+  splitter->setChildrenCollapsible(false);
+
+  // Top pane: Worktrees table + toolbar
+  auto* wtPane = new QWidget(splitter);
+  auto* wtLayout = new QVBoxLayout(wtPane);
+  wtLayout->setContentsMargins(0, 0, 0, 0);
+  wtLayout->setSpacing(4);
+
+  auto* wtBar = new QHBoxLayout();
+  wtBar->setContentsMargins(0, 0, 0, 0);
+  wtBar->setSpacing(6);
+  auto* wtHdr = new QLabel(tr("Worktrees"), wtPane);
+  wtHdr->setObjectName(QStringLiteral("gitWorktreesSectionLabel"));
+
+  m_openWtBtn = new QPushButton(tr("Open"), wtPane);
+  m_openWtBtn->setObjectName(QStringLiteral("gitWorktreeOpenBtn"));
+  m_openWtBtn->setAccessibleName(tr("Open selected Git worktree as workspace"));
+  m_addWtBtn = new QPushButton(tr("Add..."), wtPane);
+  m_addWtBtn->setObjectName(QStringLiteral("gitWorktreeAddBtn"));
+  m_addWtBtn->setAccessibleName(tr("Add a new Git worktree"));
+  m_lockWtBtn = new QPushButton(tr("Lock / Unlock"), wtPane);
+  m_lockWtBtn->setObjectName(QStringLiteral("gitWorktreeLockBtn"));
+  m_lockWtBtn->setAccessibleName(tr("Toggle lock state of selected Git worktree"));
+  m_removeWtBtn = new QPushButton(tr("Remove"), wtPane);
+  m_removeWtBtn->setObjectName(QStringLiteral("gitWorktreeRemoveBtn"));
+  m_removeWtBtn->setAccessibleName(tr("Remove selected Git worktree"));
+  m_pruneWtBtn = new QPushButton(tr("Prune"), wtPane);
+  m_pruneWtBtn->setObjectName(QStringLiteral("gitWorktreePruneBtn"));
+  m_pruneWtBtn->setAccessibleName(tr("Prune stale Git worktree metadata"));
+  m_refreshBtn = new QPushButton(tr("Refresh"), wtPane);
+  m_refreshBtn->setObjectName(QStringLiteral("gitWorktreeRefreshBtn"));
+  m_refreshBtn->setAccessibleName(tr("Refresh worktrees, submodules, LFS, and maintenance status"));
+
+  wtBar->addWidget(wtHdr, 1);
+  wtBar->addWidget(m_openWtBtn);
+  wtBar->addWidget(m_addWtBtn);
+  wtBar->addWidget(m_lockWtBtn);
+  wtBar->addWidget(m_removeWtBtn);
+  wtBar->addWidget(m_pruneWtBtn);
+  wtBar->addWidget(m_refreshBtn);
+  wtLayout->addLayout(wtBar);
+
+  m_worktreesTable = new EmptyStateItemView<QTableWidget>(
+      []() { return QObject::tr("No Git worktrees found."); },
+      wtPane);
+  m_worktreesTable->setObjectName(QStringLiteral("gitWorktreesTable"));
+  m_worktreesTable->setColumnCount(4);
+  m_worktreesTable->setHorizontalHeaderLabels({tr("Path"), tr("Branch"), tr("HEAD"), tr("Status")});
+  m_worktreesTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+  m_worktreesTable->setSelectionMode(QAbstractItemView::SingleSelection);
+  m_worktreesTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+  m_worktreesTable->setAlternatingRowColors(true);
+  m_worktreesTable->verticalHeader()->setVisible(false);
+  m_worktreesTable->horizontalHeader()->setStretchLastSection(true);
+  m_worktreesTable->setAccessibleName(tr("Git worktrees table"));
+  wtLayout->addWidget(m_worktreesTable, 1);
+
+  // Bottom pane: Submodules / LFS + Maintenance & Export
+  auto* bottomPane = new QWidget(splitter);
+  auto* bottomLayout = new QVBoxLayout(bottomPane);
+  bottomLayout->setContentsMargins(0, 0, 0, 0);
+  bottomLayout->setSpacing(6);
+
+  auto* subHdr = new QLabel(tr("Submodules & LFS (Read-Only)"), bottomPane);
+  subHdr->setObjectName(QStringLiteral("gitSubmodulesSectionLabel"));
+  bottomLayout->addWidget(subHdr);
+
+  m_submodulesTable = new EmptyStateItemView<QTableWidget>(
+      []() { return QObject::tr("No Git submodules configured in this repository."); },
+      bottomPane);
+  m_submodulesTable->setObjectName(QStringLiteral("gitSubmodulesTable"));
+  m_submodulesTable->setColumnCount(4);
+  m_submodulesTable->setHorizontalHeaderLabels({tr("Status"), tr("Commit"), tr("Path"), tr("Describe")});
+  m_submodulesTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+  m_submodulesTable->setSelectionMode(QAbstractItemView::SingleSelection);
+  m_submodulesTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+  m_submodulesTable->setAlternatingRowColors(true);
+  m_submodulesTable->verticalHeader()->setVisible(false);
+  m_submodulesTable->horizontalHeader()->setStretchLastSection(true);
+  m_submodulesTable->setAccessibleName(tr("Git submodules status table"));
+  bottomLayout->addWidget(m_submodulesTable, 1);
+
+  auto* infoBar = new QFrame(bottomPane);
+  infoBar->setObjectName(QStringLiteral("gitMaintenanceInfoBar"));
+  auto* infoLayout = new QHBoxLayout(infoBar);
+  infoLayout->setContentsMargins(8, 4, 8, 4);
+  infoLayout->setSpacing(12);
+  m_lfsStatusLabel = new QLabel(tr("Git LFS: Unknown"), infoBar);
+  m_lfsStatusLabel->setObjectName(QStringLiteral("gitLfsStatusLabel"));
+  m_lfsStatusLabel->setAccessibleName(tr("Git LFS status summary"));
+  m_blameIgnoreRevsLabel = new QLabel(tr(".git-blame-ignore-revs: Not configured"), infoBar);
+  m_blameIgnoreRevsLabel->setObjectName(QStringLiteral("gitBlameIgnoreRevsLabel"));
+  m_blameIgnoreRevsLabel->setAccessibleName(tr("Git blame ignore revisions file status"));
+  infoLayout->addWidget(m_lfsStatusLabel, 1);
+  infoLayout->addWidget(m_blameIgnoreRevsLabel, 1);
+  bottomLayout->addWidget(infoBar);
+
+  auto* maintBar1 = new QHBoxLayout();
+  maintBar1->setContentsMargins(0, 0, 0, 0);
+  maintBar1->setSpacing(6);
+  m_rerereStatusBtn = new QPushButton(tr("Rerere Status"), bottomPane);
+  m_rerereStatusBtn->setObjectName(QStringLiteral("gitRerereStatusBtn"));
+  m_rerereStatusBtn->setAccessibleName(tr("Show git rerere recorded conflict status"));
+  m_rerereDiffBtn = new QPushButton(tr("Rerere Diff"), bottomPane);
+  m_rerereDiffBtn->setObjectName(QStringLiteral("gitRerereDiffBtn"));
+  m_rerereDiffBtn->setAccessibleName(tr("Show git rerere diff"));
+  m_rerereGcBtn = new QPushButton(tr("Clear Rerere"), bottomPane);
+  m_rerereGcBtn->setObjectName(QStringLiteral("gitRerereGcBtn"));
+  m_rerereGcBtn->setAccessibleName(tr("Prune old git rerere entries"));
+  m_exportBundleBtn = new QPushButton(tr("Export Bundle..."), bottomPane);
+  m_exportBundleBtn->setObjectName(QStringLiteral("gitExportBundleBtn"));
+  m_exportBundleBtn->setAccessibleName(tr("Create a git bundle archive file"));
+  m_verifyBundleBtn = new QPushButton(tr("Verify Bundle..."), bottomPane);
+  m_verifyBundleBtn->setObjectName(QStringLiteral("gitVerifyBundleBtn"));
+  m_verifyBundleBtn->setAccessibleName(tr("Verify an existing git bundle file"));
+  m_exportArchiveBtn = new QPushButton(tr("Export Archive..."), bottomPane);
+  m_exportArchiveBtn->setObjectName(QStringLiteral("gitExportArchiveBtn"));
+  m_exportArchiveBtn->setAccessibleName(tr("Export HEAD snapshot via git archive"));
+
+  maintBar1->addWidget(m_rerereStatusBtn);
+  maintBar1->addWidget(m_rerereDiffBtn);
+  maintBar1->addWidget(m_rerereGcBtn);
+  maintBar1->addStretch(1);
+  maintBar1->addWidget(m_exportBundleBtn);
+  maintBar1->addWidget(m_verifyBundleBtn);
+  maintBar1->addWidget(m_exportArchiveBtn);
+  bottomLayout->addLayout(maintBar1);
+
+  m_rerereOutput = new QPlainTextEdit(bottomPane);
+  m_rerereOutput->setObjectName(QStringLiteral("gitRerereOutput"));
+  m_rerereOutput->setReadOnly(true);
+  m_rerereOutput->setPlaceholderText(tr("Rerere and bundle/archive output will appear here."));
+  m_rerereOutput->setAccessibleName(tr("Git maintenance command output"));
+  bottomLayout->addWidget(m_rerereOutput, 1);
+
+  splitter->addWidget(wtPane);
+  splitter->addWidget(bottomPane);
+  splitter->setStretchFactor(0, 45);
+  splitter->setStretchFactor(1, 55);
+  root->addWidget(splitter, 1);
+
+  m_statusLabel = new QLabel(this);
+  m_statusLabel->setObjectName(QStringLiteral("gitMaintenanceStatusLabel"));
+  m_statusLabel->setAccessibleName(tr("Git worktrees and maintenance status message"));
+  root->addWidget(m_statusLabel);
+
+  // Wire buttons
+  connect(m_refreshBtn, &QPushButton::clicked, this, &GitWorktreesMaintenanceTab::refresh);
+  connect(m_openWtBtn, &QPushButton::clicked, this, [this]() {
+    const int row = selectedWorktreeRow();
+    if (row >= 0 && row < m_worktrees.size()) {
+      emit openWorktreeRequested(m_worktrees[row].path);
+    }
+  });
+  connect(m_addWtBtn, &QPushButton::clicked, this, &GitWorktreesMaintenanceTab::onAddWorktree);
+  connect(m_lockWtBtn, &QPushButton::clicked, this, &GitWorktreesMaintenanceTab::onToggleLockWorktree);
+  connect(m_removeWtBtn, &QPushButton::clicked, this, &GitWorktreesMaintenanceTab::onRemoveWorktree);
+  connect(m_pruneWtBtn, &QPushButton::clicked, this, [this]() {
+    if (!m_repoRoot.isEmpty()) m_powerOps->worktreePrune(m_repoRoot);
+  });
+
+  connect(m_rerereStatusBtn, &QPushButton::clicked, this, [this]() {
+    if (!m_repoRoot.isEmpty()) m_powerOps->rerereStatus(m_repoRoot);
+  });
+  connect(m_rerereDiffBtn, &QPushButton::clicked, this, [this]() {
+    if (!m_repoRoot.isEmpty()) m_powerOps->rerereDiff(m_repoRoot);
+  });
+  connect(m_rerereGcBtn, &QPushButton::clicked, this, &GitWorktreesMaintenanceTab::onClearRerere);
+  connect(m_exportBundleBtn, &QPushButton::clicked, this, &GitWorktreesMaintenanceTab::onExportBundle);
+  connect(m_verifyBundleBtn, &QPushButton::clicked, this, &GitWorktreesMaintenanceTab::onVerifyBundle);
+  connect(m_exportArchiveBtn, &QPushButton::clicked, this, &GitWorktreesMaintenanceTab::onExportArchive);
+
+  // Wire service signals
+  connect(m_powerOps, &core::git::GitPowerOpsService::worktreesListed, this,
+          [this](quint64, const QVector<core::git::GitWorktreeEntry>& entries,
+                 const core::git::GitOpResult& res) {
+            m_worktreesInFlight = false;
+            if (!res.ok) return;
+            m_worktrees = entries;
+            m_worktreesTable->setRowCount(entries.size());
+            for (int r = 0; r < entries.size(); ++r) {
+              const auto& wt = entries[r];
+              m_worktreesTable->setItem(r, 0, new QTableWidgetItem(wt.path));
+              m_worktreesTable->setItem(r, 1, new QTableWidgetItem(
+                                                   wt.branch.isEmpty() ? tr("(detached)") : wt.branch));
+              m_worktreesTable->setItem(r, 2, new QTableWidgetItem(wt.headHash.left(10)));
+              m_worktreesTable->setItem(r, 3, new QTableWidgetItem(worktreeFlagsText(wt)));
+            }
+            m_worktreesTable->resizeColumnToContents(1);
+            m_worktreesTable->resizeColumnToContents(2);
+          });
+
+  connect(m_powerOps, &core::git::GitPowerOpsService::submodulesListed, this,
+          [this](quint64, const QVector<core::git::GitSubmoduleEntry>& entries,
+                 const core::git::GitOpResult& res) {
+            m_submodulesInFlight = false;
+            if (!res.ok) return;
+            m_submodulesTable->setRowCount(entries.size());
+            for (int r = 0; r < entries.size(); ++r) {
+              const auto& sm = entries[r];
+              m_submodulesTable->setItem(r, 0, new QTableWidgetItem(submoduleStatusLabel(sm.statusChar)));
+              m_submodulesTable->setItem(r, 1, new QTableWidgetItem(sm.commitHash.left(10)));
+              m_submodulesTable->setItem(r, 2, new QTableWidgetItem(sm.path));
+              m_submodulesTable->setItem(r, 3, new QTableWidgetItem(sm.describe));
+            }
+            m_submodulesTable->resizeColumnToContents(0);
+            m_submodulesTable->resizeColumnToContents(1);
+          });
+
+  connect(m_powerOps, &core::git::GitPowerOpsService::lfsStatusReady, this,
+          [this](quint64, const core::git::GitLfsStatus& status,
+                 const core::git::GitOpResult&) {
+            m_lfsInFlight = false;
+            if (!status.available) {
+              m_lfsStatusLabel->setText(tr("Git LFS: Not installed"));
+            } else if (status.trackedPatterns.isEmpty()) {
+              m_lfsStatusLabel->setText(tr("Git LFS: Available (no tracked patterns)"));
+            } else {
+              m_lfsStatusLabel->setText(tr("Git LFS: %1 pattern(s) tracked (%2)")
+                                            .arg(status.trackedPatterns.size())
+                                            .arg(status.trackedPatterns.mid(0, 3).join(QStringLiteral(", "))));
+            }
+          });
+
+  connect(m_powerOps, &core::git::GitPowerOpsService::rerereOutputReady, this,
+          [this](quint64, const QString& op, const QString& output,
+                 const core::git::GitOpResult& res) {
+            if (!res.ok) {
+              m_rerereOutput->setPlainText(res.errorMessage);
+            } else {
+              m_rerereOutput->setPlainText(
+                  output.trimmed().isEmpty() ? tr("%1: no recorded resolutions.").arg(op) : output);
+            }
+          });
+
+  connect(m_powerOps, &core::git::GitPowerOpsService::operationFinished, this,
+          [this](quint64, const QString& op, const core::git::GitOpResult& res) {
+            const bool isWtMut = isMutatingWorktreeOp(op);
+            const bool isExp = isExportMaintenanceOp(op);
+            if (!isWtMut && !isExp) return;
+            const QString msg = res.ok ? tr("%1 completed.").arg(op)
+                                       : tr("%1 failed: %2").arg(op, res.errorMessage);
+            m_statusLabel->setText(msg);
+            emit statusMessage(msg);
+            if (isExp) {
+              const QString detail = res.ok
+                                         ? (res.stdoutText.trimmed().isEmpty() ? msg : res.stdoutText)
+                                         : res.errorMessage;
+              m_rerereOutput->setPlainText(detail);
+            }
+            if (res.ok && isWtMut && !m_repoRoot.isEmpty() && !m_worktreesInFlight) {
+              m_worktreesInFlight = true;
+              m_powerOps->worktreeList(m_repoRoot);
+            }
+          });
+
+  reloadStyle();
+}
+
+void GitWorktreesMaintenanceTab::setRepositoryRoot(const QString& repoRoot, bool loadNow) {
+  ++m_generation;
+  m_powerOps->cancelAll();
+  m_refreshScheduled = false;
+  m_worktreesInFlight = false;
+  m_submodulesInFlight = false;
+  m_lfsInFlight = false;
+  m_repoRoot = repoRoot.trimmed();
+  m_worktrees.clear();
+  m_worktreesTable->setRowCount(0);
+  m_submodulesTable->setRowCount(0);
+  m_rerereOutput->clear();
+  m_statusLabel->clear();
+  m_lfsStatusLabel->setText(tr("Git LFS: Unknown"));
+  updateBlameIgnoreIndicator();
+  if (loadNow && !m_repoRoot.isEmpty()) scheduleRefresh();
+}
+
+void GitWorktreesMaintenanceTab::scheduleRefresh() {
+  if (m_repoRoot.isEmpty() || m_refreshScheduled) return;
+  m_refreshScheduled = true;
+  const uint64_t gen = m_generation;
+  QTimer::singleShot(0, this, [this, gen]() {
+    m_refreshScheduled = false;
+    if (gen != m_generation || m_repoRoot.isEmpty()) return;
+    refresh();
+  });
+}
+
+void GitWorktreesMaintenanceTab::refresh() {
+  if (m_repoRoot.isEmpty()) return;
+  updateBlameIgnoreIndicator();
+  if (!m_worktreesInFlight) {
+    m_worktreesInFlight = true;
+    m_powerOps->worktreeList(m_repoRoot);
+  }
+  if (!m_submodulesInFlight) {
+    m_submodulesInFlight = true;
+    m_powerOps->submoduleStatus(m_repoRoot);
+  }
+  if (!m_lfsInFlight) {
+    m_lfsInFlight = true;
+    m_powerOps->lfsStatus(m_repoRoot);
+  }
+}
+
+void GitWorktreesMaintenanceTab::updateBlameIgnoreIndicator() {
+  if (m_repoRoot.isEmpty()) {
+    m_blameIgnoreRevsLabel->setText(tr(".git-blame-ignore-revs: Not configured"));
+    return;
+  }
+  const QString found = core::git::GitPowerOpsService::detectBlameIgnoreRevsFile(m_repoRoot);
+  if (found.isEmpty()) {
+    m_blameIgnoreRevsLabel->setText(tr(".git-blame-ignore-revs: Not configured"));
+    m_blameIgnoreRevsLabel->setToolTip(tr("No .git-blame-ignore-revs file detected in repository root"));
+  } else {
+    const QString rel = QDir(m_repoRoot).relativeFilePath(found);
+    m_blameIgnoreRevsLabel->setText(tr(".git-blame-ignore-revs: Active (%1)").arg(rel));
+    m_blameIgnoreRevsLabel->setToolTip(found);
+  }
+}
+
+int GitWorktreesMaintenanceTab::selectedWorktreeRow() const {
+  return m_worktreesTable ? m_worktreesTable->currentRow() : -1;
+}
+
+void GitWorktreesMaintenanceTab::onAddWorktree() {
+  if (m_repoRoot.isEmpty()) return;
+  const QString targetDir = FileDialogHelper::getExistingDirectory(
+      this, tr("Select Parent Directory for New Worktree"), m_repoRoot);
+  if (targetDir.isEmpty()) return;
+
+  bool ok = false;
+  const QString branch = QInputDialog::getText(
+      this, tr("Add Worktree"), tr("Branch name (new or existing):"),
+      QLineEdit::Normal, QString(), &ok).trimmed();
+  if (!ok || branch.isEmpty()) return;
+  const QString wtPath = QDir(targetDir).filePath(QString(branch).replace(QLatin1Char('/'), QLatin1Char('-')));
+  m_powerOps->worktreeAdd(m_repoRoot, wtPath, branch, true);
+}
+
+void GitWorktreesMaintenanceTab::onToggleLockWorktree() {
+  if (m_repoRoot.isEmpty()) return;
+  const int row = selectedWorktreeRow();
+  if (row < 0 || row >= m_worktrees.size()) return;
+  const auto& wt = m_worktrees[row];
+  if (wt.locked) {
+    m_powerOps->worktreeUnlock(m_repoRoot, wt.path);
+  } else {
+    m_powerOps->worktreeLock(m_repoRoot, wt.path);
+  }
+}
+
+void GitWorktreesMaintenanceTab::onRemoveWorktree() {
+  if (m_repoRoot.isEmpty()) return;
+  const int row = selectedWorktreeRow();
+  if (row < 0 || row >= m_worktrees.size()) return;
+  const auto& wt = m_worktrees[row];
+  const auto reply = QMessageBox::warning(
+      this, tr("Remove Git Worktree"),
+      tr("Remove worktree at '%1'? Uncommitted changes inside it may be lost.").arg(wt.path),
+      QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+  if (reply != QMessageBox::Yes) return;
+  m_powerOps->worktreeRemove(m_repoRoot, wt.path, false);
+}
+
+void GitWorktreesMaintenanceTab::onClearRerere() {
+  if (m_repoRoot.isEmpty()) return;
+  const auto reply = QMessageBox::warning(
+      this, tr("Clear Rerere Cache"),
+      tr("Run 'git rerere gc' to prune old recorded conflict resolutions?"),
+      QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+  if (reply != QMessageBox::Yes) return;
+  m_powerOps->rerereGc(m_repoRoot);
+}
+
+void GitWorktreesMaintenanceTab::onExportBundle() {
+  if (m_repoRoot.isEmpty()) return;
+  const QString outFile = FileDialogHelper::getSaveFileName(
+      this, tr("Export Git Bundle"), m_repoRoot, QStringLiteral("repo.bundle"),
+      tr("Git Bundles (*.bundle);;All Files (*)"));
+  if (outFile.isEmpty()) return;
+  m_powerOps->bundleCreate(m_repoRoot, outFile);
+}
+
+void GitWorktreesMaintenanceTab::onVerifyBundle() {
+  if (m_repoRoot.isEmpty()) return;
+  const QString inFile = FileDialogHelper::getOpenFileName(
+      this, tr("Verify Git Bundle"), m_repoRoot,
+      tr("Git Bundles (*.bundle);;All Files (*)"));
+  if (inFile.isEmpty()) return;
+  m_powerOps->bundleVerify(m_repoRoot, inFile);
+}
+
+void GitWorktreesMaintenanceTab::onExportArchive() {
+  if (m_repoRoot.isEmpty()) return;
+  const QString outFile = FileDialogHelper::getSaveFileName(
+      this, tr("Export Git Archive"), m_repoRoot, QStringLiteral("snapshot.tar.gz"),
+      tr("Archives (*.tar.gz *.zip *.tar);;All Files (*)"));
+  if (outFile.isEmpty()) return;
+  m_powerOps->archiveExport(m_repoRoot, QStringLiteral("HEAD"), outFile);
+}
+
+void GitWorktreesMaintenanceTab::reloadStyle() {
+  const auto pal = core::ThemeManager::activePalette();
+  const QFont uiF = core::ThemeManager::uiFont();
+  const int rowH = (std::max)(22, QFontMetrics(uiF).height() + 6);
+  if (m_worktreesTable) m_worktreesTable->verticalHeader()->setDefaultSectionSize(rowH);
+  if (m_submodulesTable) m_submodulesTable->verticalHeader()->setDefaultSectionSize(rowH);
+
+  setStyleSheet(QStringLiteral(
+      "QFrame#gitMaintenanceInfoBar { background-color: %1; border: 1px solid %2; border-radius: 4px; }"
+      "QLabel#gitWorktreesSectionLabel, QLabel#gitSubmodulesSectionLabel { color: %3; font-weight: 600; }"
+      "QLabel#gitLfsStatusLabel, QLabel#gitBlameIgnoreRevsLabel { color: %3; }"
+      "QLabel#gitMaintenanceStatusLabel { color: %4; }")
+                    .arg(pal.surfaceHex, pal.borderHex, pal.textHex, pal.mutedTextHex));
+}
+
+}  // namespace gridlock::ui

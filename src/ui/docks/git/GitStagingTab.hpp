@@ -7,16 +7,20 @@
 
 #include "../../../core/git/GitPowerOpsService.hpp"
 
+#include <QPointer>
 #include <QString>
 #include <QStringList>
 #include <QVector>
 #include <QWidget>
+
+#include <cstdint>
 
 class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
+class QProcess;
 class QPushButton;
 class QTableWidget;
 
@@ -32,12 +36,13 @@ class GitStagingTab final : public QWidget {
 
  public:
   explicit GitStagingTab(QWidget* parent = nullptr);
-  ~GitStagingTab() override = default;
+  ~GitStagingTab() override;
 
-  void setRepositoryRoot(const QString& repoRoot);
+  void setRepositoryRoot(const QString& repoRoot, bool loadNow = true);
   [[nodiscard]] QString repositoryRoot() const { return m_repoRoot; }
 
   void refreshAll();
+  void scheduleRefresh();
   void reloadStyle();
 
   [[nodiscard]] QTableWidget* filesTable() const noexcept { return m_filesTable; }
@@ -53,7 +58,8 @@ class GitStagingTab final : public QWidget {
 
   void setupUi();
   void runGitAsync(const QString& op, const QStringList& args, const QByteArray& stdinData,
-                   std::function<void(bool, const QString&, const QString&)> onDone);
+                   std::function<void(bool, const QString&, const QString&)> onDone,
+                   QPointer<QProcess>* slot = nullptr);
   void refreshStatus();
   void loadDiffForSelectedFile(bool cached);
   void stageOrUnstageSelectedHunk(bool unstage);
@@ -64,6 +70,12 @@ class GitStagingTab final : public QWidget {
 
   core::git::GitPowerOpsService* m_powerOps = nullptr;
   QString m_repoRoot;
+  uint64_t m_generation = 1;
+  bool m_refreshScheduled = false;
+  bool m_stashListInFlight = false;
+  QPointer<QProcess> m_statusProc;
+  QPointer<QProcess> m_diffProc;
+  QPointer<QProcess> m_mutProc;
   QVector<ParsedPatchHunk> m_currentHunks;
   bool m_showingCachedDiff = false;
 

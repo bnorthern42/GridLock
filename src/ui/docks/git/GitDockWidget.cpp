@@ -4,8 +4,10 @@
  */
 
 #include "GitDockWidget.hpp"
+#include "GitHistoryBisectTab.hpp"
 #include "GitNotesTab.hpp"
 #include "GitStagingTab.hpp"
+#include "GitWorktreesMaintenanceTab.hpp"
 #include "../../../core/git/GitGutterWorker.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../widgets/EmptyStateItemView.hpp"
@@ -14,8 +16,10 @@
 #include <QFileInfo>
 #include <QFontMetrics>
 #include <QListWidget>
+#include <QShowEvent>
 #include <QStackedWidget>
 #include <QTabWidget>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -58,8 +62,20 @@ GitDockWidget::GitDockWidget(QWidget* parent) : QWidget(parent) {
 
   m_notesTab = new GitNotesTab(m_tabs);
   m_stagingTab = new GitStagingTab(m_tabs);
+  m_historyTab = new GitHistoryBisectTab(m_tabs);
+  m_worktreesTab = new GitWorktreesMaintenanceTab(m_tabs);
   m_tabs->addTab(m_notesTab, tr("Notes"));
   m_tabs->addTab(m_stagingTab, tr("Staging && Hunks"));
+  m_tabs->addTab(m_historyTab, tr("History, Reflog && Bisect"));
+  m_tabs->addTab(m_worktreesTab, tr("Worktrees && Maintenance"));
+
+  connect(m_historyTab, &GitHistoryBisectTab::openCommitNoteRequested, this,
+          [this](const QString& commitHash) { openCommitNotes(commitHash); });
+  connect(m_worktreesTab, &GitWorktreesMaintenanceTab::openWorktreeRequested, this,
+          &GitDockWidget::openWorktreeRequested);
+  connect(m_tabs, &QTabWidget::currentChanged, this, [this](int idx) {
+    ensureTabLoaded(idx);
+  });
 
   m_stack->addWidget(m_emptyStateView);
   m_stack->addWidget(m_tabs);
@@ -75,21 +91,90 @@ GitDockWidget::GitDockWidget(QWidget* parent) : QWidget(parent) {
 void GitDockWidget::setRepositoryRoot(const QString& repoRoot) {
   const QString clean = repoRoot.trimmed();
   const bool validRepo = isGitRepositoryDir(clean);
-  m_repoRoot = validRepo ? clean : QString();
+  const QString nextRoot = validRepo ? clean : QString();
+  if (nextRoot == m_repoRoot && (!m_repoRoot.isEmpty() || !validRepo)) {
+    return;
+  }
+  ++m_repoGeneration;
+  m_repoRoot = nextRoot;
+  for (bool& loaded : m_tabLoaded) loaded = false;
 
   if (m_stack) {
     m_stack->setCurrentWidget(validRepo ? static_cast<QWidget*>(m_tabs)
                                         : static_cast<QWidget*>(m_emptyStateView));
   }
-  if (m_notesTab) m_notesTab->setRepositoryRoot(m_repoRoot);
-  if (m_stagingTab) m_stagingTab->setRepositoryRoot(m_repoRoot);
+  if (m_notesTab) m_notesTab->setRepositoryRoot(m_repoRoot, false);
+  if (m_stagingTab) m_stagingTab->setRepositoryRoot(m_repoRoot, false);
+  if (m_historyTab) m_historyTab->setRepositoryRoot(m_repoRoot, false);
+  if (m_worktreesTab) m_worktreesTab->setRepositoryRoot(m_repoRoot, false);
+
+  if (validRepo) scheduleActiveTabLoad();
+}
+
+void GitDockWidget::showEvent(QShowEvent* event) {
+  QWidget::showEvent(event);
+  if (!m_repoRoot.isEmpty()) scheduleActiveTabLoad();
+}
+
+void GitDockWidget::scheduleActiveTabLoad() {
+  if (m_repoRoot.isEmpty() || !m_tabs) return;
+  const uint64_t gen = m_repoGeneration;
+  QTimer::singleShot(0, this, [this, gen]() {
+    if (gen != m_repoGeneration || m_repoRoot.isEmpty() || !m_tabs) return;
+    ensureTabLoaded(m_tabs->currentIndex());
+  });
+}
+
+void GitDockWidget::ensureTabLoaded(int index) {
+  if (m_repoRoot.isEmpty() || index < 0 || index >= 4 || m_tabLoaded[index]) return;
+  m_tabLoaded[index] = true;
+  switch (index) {
+    case 0:
+      if (m_notesTab) m_notesTab->scheduleRefresh();
+      break;
+    case 1:
+      if (m_stagingTab) m_stagingTab->scheduleRefresh();
+      break;
+    case 2:
+      if (m_historyTab) m_historyTab->scheduleRefresh();
+      break;
+    case 3:
+      if (m_worktreesTab) m_worktreesTab->scheduleRefresh();
+      break;
+    default:
+      break;
+  }
 }
 
 void GitDockWidget::openCommitNotes(const QString& commitHash, const QString& ref) {
   if (m_repoRoot.isEmpty() || !m_tabs || !m_notesTab) return;
   if (m_stack) m_stack->setCurrentWidget(m_tabs);
   m_tabs->setCurrentWidget(m_notesTab);
+  ensureTabLoaded(0);
   m_notesTab->focusCommitNote(commitHash, ref);
+}
+
+void GitDockWidget::openNotesTab() {
+  if (!m_tabs || !m_notesTab) return;
+  if (!m_repoRoot.isEmpty() && m_stack) m_stack->setCurrentWidget(m_tabs);
+  m_tabs->setCurrentWidget(m_notesTab);
+  ensureTabLoaded(0);
+}
+
+void GitDockWidget::openHistoryTab(bool focusReflog, bool focusBisect) {
+  if (!m_tabs || !m_historyTab) return;
+  if (!m_repoRoot.isEmpty() && m_stack) m_stack->setCurrentWidget(m_tabs);
+  m_tabs->setCurrentWidget(m_historyTab);
+  ensureTabLoaded(2);
+  if (focusBisect) m_historyTab->focusBisectSection();
+  else if (focusReflog) m_historyTab->focusReflogSection();
+}
+
+void GitDockWidget::openWorktreesTab() {
+  if (!m_tabs || !m_worktreesTab) return;
+  if (!m_repoRoot.isEmpty() && m_stack) m_stack->setCurrentWidget(m_tabs);
+  m_tabs->setCurrentWidget(m_worktreesTab);
+  ensureTabLoaded(3);
 }
 
 void GitDockWidget::reloadStyle() {
@@ -137,6 +222,8 @@ void GitDockWidget::reloadStyle() {
 
   if (m_notesTab) m_notesTab->reloadStyle();
   if (m_stagingTab) m_stagingTab->reloadStyle();
+  if (m_historyTab) m_historyTab->reloadStyle();
+  if (m_worktreesTab) m_worktreesTab->reloadStyle();
 }
 
 }  // namespace gridlock::ui

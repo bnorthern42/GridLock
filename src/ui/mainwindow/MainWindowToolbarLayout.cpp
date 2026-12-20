@@ -630,6 +630,9 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
     QAction* docksPanelsAct = viewMenu->addAction(tr("&Docks && Panels..."), this, &MainWindow::openDocksAndPanelsPreferences);
     docksPanelsAct->setObjectName(QStringLiteral("actionViewDocksAndPanels"));
     docksPanelsAct->setToolTip(tr("Configure visible docks, bottom workspace tabs, and active session panels in Preferences"));
+    QAction* gitPanelAct = viewMenu->addAction(tr("&Git Panel"), this, [this]() { openGitDock(); });
+    gitPanelAct->setObjectName(QStringLiteral("actionViewGitPanel"));
+    gitPanelAct->setToolTip(tr("Open the Git Notes, Staging, History, Bisect, and Worktrees panel"));
 
     viewMenu->addSeparator();
     auto* splitRightAct = viewMenu->addAction(tr("Split Editor &Right"), this, [this]() {

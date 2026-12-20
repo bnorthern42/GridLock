@@ -14,6 +14,7 @@
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/CallStackDockWidget.hpp"
 #include "../docks/FindInFilesDockWidget.hpp"
+#include "../docks/git/GitDockWidget.hpp"
 #include "../docks/TerminalDockWidget.hpp"
 #include "../docks/VariablesDockWidget.hpp"
 #include "../views/CodeDiagnosticsPanel.hpp"
@@ -696,7 +697,10 @@ QString MainWindow::bottomToolGroupForTabIndex(int tabIndex) const {
   const QWidget* page = m_bottomTabs->widget(tabIndex);
   if (const QString lazyGroup = effectiveTabToolGroup(page); !lazyGroup.isEmpty()) return lazyGroup;
   if (page == m_terminalDock) return QStringLiteral("Terminal");
-  if (page == m_referenceManualWidget || page == m_spackManager) return QStringLiteral("Docs");
+  if (page == m_referenceManualWidget || page == m_spackManager || page == m_gitDockWidget ||
+      (page && page->objectName() == QStringLiteral("GitDockWidget"))) {
+    return QStringLiteral("Docs");
+  }
   if (page == m_openMpInspectorWidget || page == m_osThreadsView) return QStringLiteral("Threading");
   if (page == m_mpiDiagnosticsWidget) return QStringLiteral("MPI");
   if (page == m_buildDiagnosticsDock || page == m_codeDiagnosticsPanel || page == m_findInFilesDock ||
@@ -715,7 +719,10 @@ QString MainWindow::bottomToolGroupForTabIndex(int tabIndex) const {
   const QString title = m_bottomTabs->tabText(tabIndex);
   if (title.contains(QStringLiteral("Terminal"), Qt::CaseInsensitive)) return QStringLiteral("Terminal");
   if (title.contains(QStringLiteral("Reference"), Qt::CaseInsensitive) ||
-      title.contains(QStringLiteral("Package"), Qt::CaseInsensitive)) return QStringLiteral("Docs");
+      title.contains(QStringLiteral("Package"), Qt::CaseInsensitive) ||
+      title.compare(QStringLiteral("Git"), Qt::CaseInsensitive) == 0) {
+    return QStringLiteral("Docs");
+  }
   if (title.contains(QStringLiteral("OpenMP"), Qt::CaseInsensitive) ||
       title.contains(QStringLiteral("Thread"), Qt::CaseInsensitive)) return QStringLiteral("Threading");
   if (title.contains(QStringLiteral("MPI"), Qt::CaseInsensitive) ||
