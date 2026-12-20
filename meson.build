@@ -297,6 +297,8 @@ core_src_files = [
   'src/core/refactor/RefactorRegistry.cpp',
   'src/core/refactor/RefactorService.cpp',
   'src/core/refactor/LspRefactorAdapter.cpp',
+  'src/core/refactor/ExtractRefactorEngine.cpp',
+  'src/core/refactor/ExtractRefactorSyntax.cpp',
   'src/core/refactor/WorkspaceEditTransaction.cpp',
   'src/core/refactor/languages/LineCommentAction.cpp',
   'src/core/refactor/languages/CRefactorProvider.cpp',
@@ -2054,6 +2056,17 @@ test_lsp_refactor_adapter = executable('test_lsp_refactor_adapter',
   build_by_default : false,
 )
 test('test_lsp_refactor_adapter', test_lsp_refactor_adapter,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+test_extract_refactor_engine = executable('test_extract_refactor_engine',
+  ['tests/core/test_extract_refactor_engine.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_extract_refactor_engine.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_core_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('test_extract_refactor_engine', test_extract_refactor_engine,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 

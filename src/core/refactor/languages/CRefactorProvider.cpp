@@ -4,12 +4,14 @@
  */
 
 #include "CRefactorProvider.hpp"
+#include "../ExtractRefactorEngine.hpp"
 #include "LineCommentAction.hpp"
 
 namespace gridlock::core::refactor {
 
 CRefactorProvider::CRefactorProvider() {
   m_actions.push_back(std::make_shared<LineCommentAction>(QByteArrayLiteral("//")));
+  m_actions.push_back(std::make_shared<ExtractFunctionAction>(false, ExtractPlacement::FreeFunction));
 }
 
 QString CRefactorProvider::languageId() const { return QStringLiteral("c"); }
