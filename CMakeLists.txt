@@ -712,6 +712,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/mainwindow/MainWindowDockHeaders.cpp
   src/ui/mainwindow/MainWindowDocksPanelsMenu.cpp
   src/ui/mainwindow/MainWindowDebugger.cpp
+  src/ui/mainwindow/MainWindowVcsMenu.cpp
   src/ui/utils/DockPanelIcons.cpp
   src/ui/widgets/DocksAndPanelsGridWidget.cpp
   src/ui/mainwindow/MainWindowExecution.cpp

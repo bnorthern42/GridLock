@@ -654,6 +654,7 @@ void MainWindow::setupMenu() {
     connect(cmdPaletteAction, &QAction::triggered, this, [this]() { openCommandPalette(QStringLiteral(">")); });
 
     setupDebugMenu(menuBar);
+    setupVcsMenu(menuBar);
 
     // Construct Tools menu for smart build system compilation, visualizers, and HPC utilities.
     QMenu* toolsMenu = menuBar->addMenu(tr("&Tools"));

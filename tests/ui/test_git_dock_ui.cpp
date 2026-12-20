@@ -24,6 +24,8 @@
 #include <QFile>
 #include <QLabel>
 #include <QListWidget>
+#include <QMenu>
+#include <QMenuBar>
 #include <QToolButton>
 #include <QProcess>
 #include <QPushButton>
@@ -363,6 +365,68 @@ class TestGitDockUi final : public QObject {
     card.noteBadgeButton()->click();
     QCOMPARE(openSpy.count(), 1);
     QCOMPARE(openSpy.first().at(0).toString(), info.fullHash);
+  }
+
+  void testTopLevelVcsMenuDropdownAndSeparators() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir nonRepoDir;
+    QTemporaryDir repoDir;
+    QVERIFY(cfgDir.isValid() && nonRepoDir.isValid() && repoDir.isValid());
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+
+    if (!QStandardPaths::findExecutable(QStringLiteral("git")).isEmpty()) {
+      QVERIFY(runGit(repoDir.path(), {QStringLiteral("init")}));
+    }
+
+    gridlock::ui::MainWindow mw;
+    mw.resize(1280, 800);
+    mw.show();
+    QApplication::processEvents();
+
+    QMenuBar* mb = mw.menuBar();
+    QVERIFY(mb != nullptr);
+    QMenu* vcsMenu = nullptr;
+    for (QAction* topAct : mb->actions()) {
+      if (topAct && topAct->menu() && topAct->menu()->objectName() == QLatin1String("vcsMenu")) {
+        vcsMenu = topAct->menu();
+        break;
+      }
+    }
+    QVERIFY2(vcsMenu != nullptr, "MainWindow::menuBar() must contain top-level vcsMenu");
+    QCOMPARE(vcsMenu->title(), QStringLiteral("&VCS"));
+
+    int separatorCount = 0;
+    int actionCount = 0;
+    for (QAction* act : vcsMenu->actions()) {
+      QVERIFY(act != nullptr);
+      if (act->isSeparator()) {
+        ++separatorCount;
+      } else {
+        ++actionCount;
+        QVERIFY(!act->text().contains(QLatin1Char('_')));
+      }
+    }
+    QVERIFY2(separatorCount >= 5, "VCS menu must group Git actions with horizontal separators");
+    QVERIFY2(actionCount >= 18, "VCS menu must expose grouped Git dock, setup, staging, branch, history, worktree, and plumbing actions");
+
+    // Non-git workspace disables repo-dependent actions on aboutToShow.
+    (void)mw.switchWorkspaceDirectory(nonRepoDir.path());
+    emit vcsMenu->aboutToShow();
+    auto* openDockAct = mw.findChild<QAction*>(QStringLiteral("actionVcsOpenGitDock"));
+    auto* fetchAct = mw.findChild<QAction*>(QStringLiteral("actionVcsFetch"));
+    auto* startBisectAct = mw.findChild<QAction*>(QStringLiteral("actionVcsStartBisect"));
+    QVERIFY(openDockAct && fetchAct && startBisectAct);
+    QVERIFY(openDockAct->isEnabled());
+    QVERIFY(!fetchAct->isEnabled());
+    QVERIFY(!startBisectAct->isEnabled());
+
+    // Git repository workspace enables repo-dependent actions cleanly.
+    if (!QStandardPaths::findExecutable(QStringLiteral("git")).isEmpty()) {
+      (void)mw.switchWorkspaceDirectory(repoDir.path());
+      emit vcsMenu->aboutToShow();
+      QVERIFY(fetchAct->isEnabled());
+      QVERIFY(startBisectAct->isEnabled());
+    }
   }
 };
 

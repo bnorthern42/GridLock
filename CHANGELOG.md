@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added an async Git operations service for bisect, worktrees, reflog, stash, rerere, commit/history ops, blame ignore-revs, signature status, and bundle/archive export.
 - Added a Git dock with Notes (custom namespaces, inline editing, fetch/push) and Staging/Hunks tabs plus stash controls and blame popover note indicators.
 - Added History, Reflog, interactive Bisect, Worktrees, Submodules/LFS status, rerere, signature badges, and bundle/archive export tabs to the Git dock with Command Palette actions.
+- Added a top-level `VCS` menu bar dropdown grouping all Git dock tabs, repo setup, branching, notes, bisect, worktree, maintenance, patch, and plumbing actions.
 
 ### Changed
 - Sized the Preferences left navigation sidebar dynamically to snugly fit `HPC Integration` and child items, removing excess trailing blank space.
