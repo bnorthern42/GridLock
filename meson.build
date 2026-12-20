@@ -282,6 +282,8 @@ core_src_files = [
   'src/core/input/KeyChordTrie.cpp',
   'src/core/git/GitGutterWorker.cpp',
   'src/core/git/GitNotesService.cpp',
+  'src/core/git/GitPowerOpsService.cpp',
+  'src/core/git/GitPowerOpsHistoryExtras.cpp',
   'src/core/managers/ConfigManager.cpp',
   'src/core/managers/ConfigManagerPreferences.cpp',
   'src/core/managers/ConfigManagerToml.cpp',
@@ -339,6 +341,7 @@ core_moc_headers = [
   'src/core/lsp/FortlsLspClient.hpp',
   'src/core/utils/WorkspaceGitBranchProbe.hpp',
   'src/core/git/GitNotesService.hpp',
+  'src/core/git/GitPowerOpsService.hpp',
 ]
 
 core_moc_files = qt6.compile_moc(
@@ -1811,6 +1814,18 @@ test_git_notes_service = executable('test_git_notes_service',
   build_by_default : false,
 )
 test('test_git_notes_service', test_git_notes_service,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+test_git_power_ops_service = executable('test_git_power_ops_service',
+  ['tests/core/test_git_power_ops_service.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_git_power_ops_service.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_core_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_git_power_ops_service', test_git_power_ops_service,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 

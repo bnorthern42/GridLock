@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added foundational 1:1 OS-thread debugging with thread lifecycle tracking, `LD_PRELOAD` mutex/condvar contention wrappers, and live wait-for deadlock cycle detection.
 - Added an OS Threads & Locks panel displaying active threads, lock contention metrics, deadlock warnings, and an opt-in launch toggle for pthread tracing.
 - Added an async `git notes` service supporting custom namespaces, add/append/copy/remove/prune, and notes ref fetch/push.
+- Added an async Git operations service for bisect, worktrees, reflog, stash, rerere, commit/history ops, blame ignore-revs, signature status, and bundle/archive export.
 
 ### Changed
 - Sized the Preferences left navigation sidebar dynamically to snugly fit `HPC Integration` and child items, removing excess trailing blank space.

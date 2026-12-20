@@ -424,6 +424,8 @@ add_library(gridlock_core STATIC
   src/core/input/KeyChordTrie.cpp
   src/core/git/GitGutterWorker.cpp
   src/core/git/GitNotesService.cpp
+  src/core/git/GitPowerOpsService.cpp
+  src/core/git/GitPowerOpsHistoryExtras.cpp
   src/core/managers/ConfigManager.cpp
   src/core/managers/ConfigManagerPreferences.cpp
   src/core/managers/ConfigManagerToml.cpp
@@ -479,6 +481,7 @@ add_library(gridlock_core STATIC
   src/core/lsp/FortlsLspClient.hpp
   src/core/utils/WorkspaceGitBranchProbe.hpp
   src/core/git/GitNotesService.hpp
+  src/core/git/GitPowerOpsService.hpp
 )
 target_link_libraries(gridlock_core PUBLIC
   gridlock_editor_core
@@ -1671,6 +1674,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(test_git_notes_service tests/core/test_git_notes_service.cpp)
   target_link_libraries(test_git_notes_service PRIVATE gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(test_git_notes_service test_git_notes_service)
+
+  add_executable(test_git_power_ops_service tests/core/test_git_power_ops_service.cpp)
+  target_link_libraries(test_git_power_ops_service PRIVATE gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(test_git_power_ops_service test_git_power_ops_service)
 
   add_executable(test_execution_control_core tests/core/test_execution_control_core.cpp)
   target_link_libraries(test_execution_control_core PRIVATE gridlock_hpc Qt6::Test)
