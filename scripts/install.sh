@@ -242,7 +242,12 @@ parse_args() {
             --mode)
                 [[ "$#" -lt 2 ]] && { echo "ERROR: --mode requires an argument." >&2; exit 1; }
                 MODE="$2"
-                if [[ "${MODE}" == "lite" ]]; then apply_preset_defaults "lite"; else MODE="full"; fi
+                if [[ "${MODE}" == "lite" ]]; then
+                    apply_preset_defaults "lite"
+                elif [[ "${MODE}" != "full" ]]; then
+                    echo "ERROR: Unsupported --mode '${MODE}'. Expected 'full' or 'lite'." >&2
+                    exit 1
+                fi
                 EXPLICIT_FLAGS+=("MODE=${MODE}")
                 shift 2
                 ;;
@@ -711,6 +716,7 @@ remove_gridlock_from_prefix() {
         "${target_prefix}/share/gridlock"
         "${target_prefix}"/share/applications/*gridlock*.desktop
         "${target_prefix}"/share/icons/hicolor/*/apps/*gridlock*
+        "${target_prefix}/share/pixmaps/gridlock.png"
         "${target_prefix}"/share/metainfo/*gridlock*
     )
     shopt -u nullglob
@@ -1152,7 +1158,7 @@ install_system_deps() {
             fi
             ;;
         apt-get)
-            local pkgs=(build-essential g++ cmake meson ninja-build pkg-config git qt6-base-dev qt6-base-dev-tools qt6-declarative-dev gdb binutils)
+            local pkgs=(build-essential g++ cmake meson ninja-build pkg-config git qt6-base-dev qt6-base-dev-tools qt6-declarative-dev libxkbcommon-dev gdb binutils)
             if [[ "${MODE}" == "full" ]]; then
                 pkgs+=(clang clangd qt6-tools-dev qt6-tools-dev-tools qt6-wayland qt6-wayland-dev libqt6sql6-sqlite libqt6svg6-dev libsqlite3-dev openmpi-bin libopenmpi-dev elfutils libxcb-cursor0 libxcb-cursor-dev patchelf)
                 if [[ "${DRY_RUN}" -eq 1 ]] || apt-cache show libqtermwidget6-dev >/dev/null 2>&1; then
@@ -1463,7 +1469,7 @@ elif [[ "${BUILD_SYSTEM}" == "bazel" ]]; then
     fi
 
     echo "Compiling GridLock with ${BAZEL_BIN} (-j ${JOBS}, ${BUILDTYPE})..."
-    run_cmd "${BAZEL_BIN}" build "${BAZEL_FLAGS[@]}" //:gridlock //:libgridlock_pmpi.so //:libgridlock_lua.so
+    run_cmd "${BAZEL_BIN}" build "${BAZEL_FLAGS[@]}" //:gridlock //:libgridlock_pmpi.so //:libgridlock_pthread.so //:libgridlock_lua.so
 
     echo "Installing GridLock Bazel artifacts into ${PREFIX}..."
     run_install_cmd install -Dm755 "${ROOT_DIR}/bazel-bin/gridlock" "${PREFIX}/bin/gridlock"
@@ -1475,7 +1481,7 @@ elif [[ "${BUILD_SYSTEM}" == "bazel" ]]; then
         run_install_cmd mkdir -p "${PREFIX}/share/gridlock/tutorial"
         run_install_cmd cp -a "${ROOT_DIR}/tutorial/." "${PREFIX}/share/gridlock/tutorial/"
     fi
-    for so_file in libgridlock_pmpi.so libgridlock_lua.so; do
+    for so_file in libgridlock_pmpi.so libgridlock_pthread.so libgridlock_lua.so; do
         if [[ -f "${ROOT_DIR}/bazel-bin/${so_file}" || "${DRY_RUN}" -eq 1 ]]; then
             run_install_cmd install -Dm755 "${ROOT_DIR}/bazel-bin/${so_file}" "${PREFIX}/lib/gridlock/${so_file}"
         fi
@@ -1529,9 +1535,12 @@ else
         run_install_cmd mkdir -p "${PREFIX}/share/gridlock/tutorial"
         run_install_cmd cp -a "${ROOT_DIR}/tutorial/." "${PREFIX}/share/gridlock/tutorial/"
     fi
-    for so_file in libgridlock_pmpi.so libgridlock_memtrack.so libgridlock_lua.so; do
-        if [[ -f "${BUILD_DIR}/${so_file}" || "${DRY_RUN}" -eq 1 ]]; then
-            run_install_cmd install -Dm755 "${BUILD_DIR}/${so_file}" "${PREFIX}/lib/gridlock/${so_file}"
+    for so_rel in libgridlock_pmpi.so libgridlock_pthread.so plugins/gridlock_lua/libgridlock_lua.so; do
+        local_so_name="$(basename "${so_rel}")"
+        if [[ -f "${BUILD_DIR}/${so_rel}" ]]; then
+            run_install_cmd install -Dm755 "${BUILD_DIR}/${so_rel}" "${PREFIX}/lib/gridlock/${local_so_name}"
+        elif [[ -f "${BUILD_DIR}/${local_so_name}" || "${DRY_RUN}" -eq 1 ]]; then
+            run_install_cmd install -Dm755 "${BUILD_DIR}/${so_rel}" "${PREFIX}/lib/gridlock/${local_so_name}"
         fi
     done
 fi

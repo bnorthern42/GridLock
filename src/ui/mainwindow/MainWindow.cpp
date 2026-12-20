@@ -740,6 +740,15 @@ void MainWindow::setupMenu() {
     QAction* openInitLuaAct = toolsMenu->addAction(tr("&Open / Create init.lua..."));
     openInitLuaAct->setObjectName(QStringLiteral("actionOpenOrCreateInitLua"));
     connect(openInitLuaAct, &QAction::triggered, this, &MainWindow::openOrCreateInitLua);
+#if !(defined(GRIDLOCK_HAS_LUA) && GRIDLOCK_HAS_LUA)
+    const QString luaDisabledTip = tr("Lua scripting is disabled in this build.");
+    reloadInitLuaAct->setEnabled(false);
+    reloadInitLuaAct->setToolTip(luaDisabledTip);
+    reloadInitLuaAct->setProperty("gl_feature_unavailable", true);
+    openInitLuaAct->setEnabled(false);
+    openInitLuaAct->setToolTip(luaDisabledTip);
+    openInitLuaAct->setProperty("gl_feature_unavailable", true);
+#endif
 
     toolsMenu->addSeparator();
     m_toolsPluginsMenu = toolsMenu->addMenu(tr("Plugins"));

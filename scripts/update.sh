@@ -169,9 +169,9 @@ MESON_ARGS=(
     "-Dbuildtype=release"
 )
 if [[ "${MODE}" == "lite" ]]; then
-    MESON_ARGS+=("-Dsql=disabled" "-Dsvg=disabled" "-Dqtermwidget=disabled")
+    MESON_ARGS+=("-Dsql=disabled" "-Dsvg=disabled" "-Dqtermwidget=disabled" "-Dlua=disabled" "-Dplugin_playground=false")
 elif [[ "${MODE}" == "full" ]]; then
-    MESON_ARGS+=("-Dsql=auto" "-Dsvg=auto" "-Dqtermwidget=auto")
+    MESON_ARGS+=("-Dsql=auto" "-Dsvg=auto" "-Dqtermwidget=auto" "-Dlua=auto")
 fi
 
 if [[ ! -d "${BUILD_DIR}" ]]; then

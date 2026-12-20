@@ -209,7 +209,9 @@ if(NOT GRIDLOCK_ENABLE_LUA STREQUAL "OFF")
 endif()
 
 # Qt-Advanced-Stylesheets (installed CMake config or bundled submodule build)
-find_package(Qt6 QUIET COMPONENTS Qml)
+# Quietly locate Qml/Svg so an installed QtAdvancedStylesheetsConfig.cmake can satisfy its
+# transitive link interface even when GRIDLOCK_ENABLE_SVG=OFF (HAVE_QT6_SVG stays OFF).
+find_package(Qt6 QUIET COMPONENTS Qml Svg)
 set(GRIDLOCK_ACSS_LIB_DIR "${CMAKE_SOURCE_DIR}/external/Qt-Advanced-Stylesheets/build/lib")
 find_package(QtAdvancedStylesheets QUIET)
 if(TARGET QtAdvancedStylesheets::qtadvancedcss)

@@ -148,6 +148,20 @@ DocsetSettingsPage::DocsetSettingsPage(QWidget* parent)
     m_table->horizontalHeader()->setStretchLastSection(true);
     layout->addWidget(m_table);
 
+    if (!gridlock::core::DocsetManager::isSqlIndexingAvailable()) {
+        const QString reason = gridlock::core::DocsetManager::sqlSupportStatusMessage();
+        m_dirEdit->setEnabled(false);
+        m_dirEdit->setToolTip(reason);
+        browseBtn->setEnabled(false);
+        browseBtn->setToolTip(reason);
+        detectZealBtn->setEnabled(false);
+        detectZealBtn->setToolTip(reason);
+        m_autoDetectBtn->setEnabled(false);
+        m_autoDetectBtn->setToolTip(reason);
+        m_detectStatusLabel->setText(reason);
+        m_detectStatusLabel->setVisible(true);
+    }
+
     loadFromSettings();
 }
 
@@ -188,6 +202,10 @@ void DocsetSettingsPage::previewDirectory(const QString& dirPath) {
 }
 
 void DocsetSettingsPage::applySettings() {
+    if (!gridlock::core::DocsetManager::isSqlIndexingAvailable()) {
+        refreshTable();
+        return;
+    }
     auto& docMgr = gridlock::core::DocsetManager::instance();
     const QString stagedDir = m_dirEdit ? m_dirEdit->text().trimmed() : QString();
     if (!stagedDir.isEmpty() && docMgr.docsetDirectory() != stagedDir) {

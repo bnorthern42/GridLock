@@ -707,6 +707,12 @@ void MainWindow::applyInitLuaStartupReport() {
 }
 
 void MainWindow::reloadInitLua() {
+#if !(defined(GRIDLOCK_HAS_LUA) && GRIDLOCK_HAS_LUA)
+    if (statusBar()) {
+        statusBar()->showMessage(tr("Lua scripting is disabled in this build."), 5000);
+    }
+    return;
+#else
     gridlock::core::config::InitLuaHostHooks hooks;
     hooks.applyTheme = [](const QString& themeName, QString* warnOut) {
         auto& tm = gridlock::core::ThemeManager::instance();
@@ -778,9 +784,16 @@ void MainWindow::reloadInitLua() {
                                    : tr(" (%1 warning(s))").arg(report.warnings.size());
         statusBar()->showMessage(tr("Reloaded %1%2").arg(report.initFilePath, suffix), 5000);
     }
+#endif
 }
 
 void MainWindow::openOrCreateInitLua() {
+#if !(defined(GRIDLOCK_HAS_LUA) && GRIDLOCK_HAS_LUA)
+    if (statusBar()) {
+        statusBar()->showMessage(tr("Lua scripting is disabled in this build."), 5000);
+    }
+    return;
+#else
     const QString path = gridlock::core::config::InitLuaLoader::initLuaFilePath();
     const QFileInfo fi(path);
     if (!fi.exists()) {
@@ -797,6 +810,7 @@ void MainWindow::openOrCreateInitLua() {
         if (statusBar()) statusBar()->showMessage(tr("Created starter %1").arg(path), 5000);
     }
     loadSourceFile(path);
+#endif
 }
 
 }  // namespace gridlock::ui

@@ -102,6 +102,12 @@ else
       install -Dm755 "${LUA_SO}" "${STAGE_DIR}/${GRIDLOCK_LIBDIR}/libgridlock_lua.so"
     fi
   fi
+  if ! find "${STAGE_DIR}" -name "libgridlock_pthread.so" -print -quit | grep -q .; then
+    PTHREAD_SO="$(find "${BUILD_DIR}" -maxdepth 4 -name "libgridlock_pthread.so" -print -quit 2>/dev/null || true)"
+    if [[ -n "$PTHREAD_SO" ]]; then
+      install -Dm755 "${PTHREAD_SO}" "${STAGE_DIR}/${GRIDLOCK_LIBDIR}/libgridlock_pthread.so"
+    fi
+  fi
 fi
 
 chmod 0755 "${STAGE_DIR}"

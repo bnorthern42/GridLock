@@ -675,6 +675,7 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
             if (!menu) return;
             auto registerLeafAction = [&](QAction* act) {
                 if (!act || act->isSeparator() || !act->isVisible() || act->menu() != nullptr) return;
+                if (act->property("gl_feature_unavailable").toBool()) return;
                 const QString t = cleanLabel(act->text());
                 if (t.isEmpty() || t.startsWith(QStringLiteral("(No "))) return;
                 const QString tip = act->toolTip().trimmed();

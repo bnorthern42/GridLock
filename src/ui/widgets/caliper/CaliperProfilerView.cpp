@@ -128,8 +128,12 @@ CaliperProfilerView::CaliperProfilerView(QWidget* parent) : QWidget(parent) {
 
   m_exportSvgBtn = new QPushButton(tr("SVG"), this);
   m_exportSvgBtn->setObjectName(QStringLiteral("caliperProfExportSvgBtn"));
-  m_exportSvgBtn->setEnabled(TimingPlotCanvasWidget::isSvgExportAvailable());
-  m_exportSvgBtn->setToolTip(tr("Export current view as vector SVG."));
+  const bool svgAvailable = TimingPlotCanvasWidget::isSvgExportAvailable();
+  m_exportSvgBtn->setEnabled(svgAvailable);
+  m_exportSvgBtn->setToolTip(
+      svgAvailable
+          ? tr("Export current view as vector SVG.")
+          : tr("SVG export is unavailable because Qt6::Svg is not enabled in this build."));
   toolbarRow2->addWidget(m_exportSvgBtn);
 
   m_exportCsvBtn = new QPushButton(tr("CSV"), this);

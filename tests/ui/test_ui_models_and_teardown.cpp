@@ -47,6 +47,7 @@
 #include "core/plugins/ui_surfaces/PluginPanelModel.hpp"
 #include "core/Version.hpp"
 #include "core/editor/BufferEngine.hpp"
+#include "core/managers/DocsetManager.hpp"
 #include "services/editor/TreeSitterService.hpp"
 #include "ui/dialogs/calculator/CalculatorEngine.hpp"
 #include "ui/dialogs/debugger/ConditionalBreakpointDialog.hpp"
@@ -54,7 +55,9 @@
 #include "ui/dialogs/plotter/ArrayPlotCanvas.hpp"
 #include "ui/dialogs/plotter/ArrayPlotDialog.hpp"
 #include "ui/dialogs/plotter/TensorSliceTableModel.hpp"
+#include "ui/dialogs/plotter/TimingPlotCanvasWidget.hpp"
 #include "ui/dialogs/preferences/AppearanceSettingsPage.hpp"
+#include "ui/dialogs/preferences/TerminalDocsetsPages.hpp"
 #include "ui/dialogs/project/LaunchConfigDialog.hpp"
 #include "ui/dialogs/search/CommandPaletteDialog.hpp"
 #include "ui/docks/BuildDiagnosticsDockWidget.hpp"
@@ -63,6 +66,7 @@
 #include "ui/mainwindow/MainWindow.hpp"
 #include "ui/views/editor/EditorBreadcrumbBar.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
+#include "ui/widgets/caliper/CaliperProfilerView.hpp"
 #include "ui/widgets/explorer/ProjectExplorerWidget.hpp"
 #include "ui/widgets/mpi/DifferentialGrid.hpp"
 
@@ -435,6 +439,48 @@ class TestUiModelsAndTeardown : public QObject {
     QVERIFY(dlg->findChild<QListWidget*>() != nullptr);
     dlg.reset();
     QVERIFY(dlgGuard.isNull());
+  }
+
+  void testDisabledFeatureGatingInMenuAndCommandPalette() {
+    auto mw = std::make_unique<gridlock::ui::MainWindow>();
+    auto* reloadAct = mw->findChild<QAction*>(QStringLiteral("actionReloadInitLua"));
+    auto* openAct = mw->findChild<QAction*>(QStringLiteral("actionOpenOrCreateInitLua"));
+    QVERIFY(reloadAct != nullptr);
+    QVERIFY(openAct != nullptr);
+
+    gridlock::ui::CommandPaletteDialog palette;
+    palette.populateFromMainWindow(mw.get());
+    palette.openWithScope(gridlock::ui::CommandPaletteDialog::Scope::Actions,
+                          QStringLiteral("init.lua"));
+    QCoreApplication::processEvents();
+
+#if !(defined(GRIDLOCK_HAS_LUA) && GRIDLOCK_HAS_LUA)
+    QVERIFY(!reloadAct->isEnabled());
+    QVERIFY(!openAct->isEnabled());
+    QVERIFY(!reloadAct->toolTip().trimmed().isEmpty());
+    QVERIFY(!openAct->toolTip().trimmed().isEmpty());
+    QCOMPARE(palette.resultCount(), 0);
+#else
+    QVERIFY(reloadAct->isEnabled());
+    QVERIFY(openAct->isEnabled());
+    QVERIFY(palette.resultCount() >= 2);
+#endif
+    mw->close();
+
+    gridlock::ui::DocsetSettingsPage docsetPage;
+    auto* docDirEdit = docsetPage.findChild<QLineEdit*>(QStringLiteral("docsetDirectoryEdit"));
+    auto* docBrowse = docsetPage.findChild<QPushButton*>(QStringLiteral("docsetBrowseBtn"));
+    QVERIFY(docDirEdit != nullptr && docBrowse != nullptr);
+    const bool sqlAvail = gridlock::core::DocsetManager::isSqlIndexingAvailable();
+    QCOMPARE(docDirEdit->isEnabled(), sqlAvail);
+    QCOMPARE(docBrowse->isEnabled(), sqlAvail);
+    docsetPage.applySettings();
+
+    gridlock::ui::CaliperProfilerView calView;
+    auto* svgBtn = calView.findChild<QPushButton*>(QStringLiteral("caliperProfExportSvgBtn"));
+    QVERIFY(svgBtn != nullptr);
+    QCOMPARE(svgBtn->isEnabled(), gridlock::ui::TimingPlotCanvasWidget::isSvgExportAvailable());
+    QVERIFY(!svgBtn->toolTip().trimmed().isEmpty());
   }
 
   void testProjectExplorerWidgetReloadStyleAndCleanTeardown() {

@@ -172,7 +172,11 @@ void PointerGraphDialog::setupUi() {
   m_exportPngBtn->hide();
 
   m_exportMenuBtn = new QPushButton(tr("Export"), this); m_exportMenuBtn->setObjectName(QStringLiteral("pointerGraphExportMenuBtn"));
+#ifdef GRIDLOCK_HAS_QT_SVG
   m_exportMenuBtn->setToolTip(tr("Export the pointer graph canvas to PNG or SVG"));
+#else
+  m_exportMenuBtn->setToolTip(tr("Export the pointer graph canvas to PNG"));
+#endif
   auto* exportMenu = new QMenu(m_exportMenuBtn);
   exportMenu->setObjectName(QStringLiteral("pointerGraphExportMenu"));
 #ifdef GRIDLOCK_HAS_QT_SVG
