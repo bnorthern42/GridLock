@@ -1180,6 +1180,7 @@ test('caliper_report_tests', gridlock_caliper_report_tests, env: ['QT_QPA_PLATFO
 
 gridlock_html_doc_browser_tests = executable('gridlock_html_doc_browser_tests', ['tests/ui/test_html_doc_browser.cpp'],
   qt6.compile_moc(sources : 'tests/ui/test_html_doc_browser.cpp', dependencies : qt6_dep),
+  compiled_resources,
   dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
 test('html_doc_browser_tests', gridlock_html_doc_browser_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 

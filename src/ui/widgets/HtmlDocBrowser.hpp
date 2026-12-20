@@ -115,9 +115,15 @@ public:
     /** @brief Parses a man://topic/section URL into topic and optional section strings. */
     static bool parseManCrossRefUrl(const QUrl& url, QString* outTopic, QString* outSection);
 
+    /** @brief Parses a ref:<slug>[#fragment] URL into canonical `ref:<slug>` and optional fragment. */
+    static bool parseReferenceGuideUrl(const QUrl& url, QString* outRefKey, QString* outFragment);
+
 signals:
     /** @brief Emitted when the user clicks a man://topic/section cross-reference link. */
     void manCrossRefRequested(const QString& topic, const QString& section);
+
+    /** @brief Emitted when the user clicks a ref:<slug>[#fragment] bundled reference guide link. */
+    void referenceGuideRequested(const QString& refKey, const QString& fragment);
 
     /** @brief Emitted when a local docset HTML link is clicked (so host can apply path checks if desired). */
     void localDocLinkActivated(const QString& filePath, const QString& fragment);

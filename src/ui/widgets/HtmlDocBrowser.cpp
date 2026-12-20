@@ -440,6 +440,14 @@ void HtmlDocBrowser::handleAnchorClicked(const QUrl& url) {
         return;
     }
 
+    // 1b. Bundled reference guide link (ref:gdb, ref:cpp#section).
+    QString refKey;
+    QString refFragment;
+    if (parseReferenceGuideUrl(url, &refKey, &refFragment)) {
+        emit referenceGuideRequested(refKey, refFragment);
+        return;
+    }
+
     // 2. External HTTP(S) links open in system browser.
     const QString scheme = url.scheme().toLower();
     if (scheme == QStringLiteral("http") || scheme == QStringLiteral("https")) {
@@ -613,6 +621,29 @@ bool HtmlDocBrowser::parseManCrossRefUrl(const QUrl& url, QString* outTopic, QSt
     if (topic.isEmpty()) return false;
     if (outTopic) *outTopic = topic;
     if (outSection) *outSection = section;
+    return true;
+}
+
+bool HtmlDocBrowser::parseReferenceGuideUrl(const QUrl& url,
+                                            QString* outRefKey,
+                                            QString* outFragment) {
+    if (outRefKey) outRefKey->clear();
+    if (outFragment) outFragment->clear();
+    if (!url.isValid() || url.scheme().compare(QStringLiteral("ref"), Qt::CaseInsensitive) != 0) {
+        return false;
+    }
+    QString slug = url.host().trimmed();
+    const QString pathPart = url.path().trimmed();
+    if (slug.isEmpty()) {
+        slug = pathPart;
+        while (slug.startsWith(QLatin1Char('/'))) slug.remove(0, 1);
+    }
+    slug = slug.trimmed().toLower();
+    if (slug.isEmpty() || slug.contains(QLatin1Char('/')) || slug.contains(QStringLiteral(".."))) {
+        return false;
+    }
+    if (outRefKey) *outRefKey = QStringLiteral("ref:") + slug;
+    if (outFragment) *outFragment = url.fragment().trimmed();
     return true;
 }
 

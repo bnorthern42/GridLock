@@ -6,6 +6,7 @@
 #include <QComboBox>
 #include <QDir>
 #include <QFile>
+#include <QLabel>
 #include <QListWidget>
 #include <QPushButton>
 #include <QScopeGuard>
@@ -234,6 +235,71 @@ private slots:
         emit browser->browser()->anchorClicked(QUrl(QStringLiteral("man://printf/3")));
         QCOMPARE(manLinkSpy.count(), 1);
         QCOMPARE(manLinkSpy.takeFirst().at(0).toString(), QStringLiteral("printf"));
+
+        QSignalSpy refLinkSpy(browser, &HtmlDocBrowser::referenceGuideRequested);
+        emit browser->browser()->anchorClicked(QUrl(QStringLiteral("ref:gdb#breakpoints")));
+        QCOMPARE(refLinkSpy.count(), 1);
+        const QList<QVariant> refArgs = refLinkSpy.takeFirst();
+        QCOMPARE(refArgs.at(0).toString(), QStringLiteral("ref:gdb"));
+        QCOMPARE(refArgs.at(1).toString(), QStringLiteral("breakpoints"));
+    }
+
+    void testRefGdbAndAllBundledReferenceGuidesResolveCleanly() {
+        // Switch working directory to an isolated temp folder to prove bundled QRC guides resolve
+        // even when launched outside the repository root.
+        QTemporaryDir isolatedCwd;
+        QVERIFY(isolatedCwd.isValid());
+        const QString origCwd = QDir::currentPath();
+        QVERIFY(QDir::setCurrent(isolatedCwd.path()));
+        auto restoreCwd = qScopeGuard([&origCwd]() { QDir::setCurrent(origCwd); });
+
+        ReferenceManualWidget ref;
+        ref.ensureDocsetsInitialized();
+        HtmlDocBrowser* browser = ref.docsetViewer()->docBrowser();
+        QVERIFY(browser != nullptr && browser->browser() != nullptr);
+        auto* statusLbl = browser->findChild<QLabel*>(QStringLiteral("htmlDocStatusLabel"));
+        QVERIFY(statusLbl != nullptr);
+
+        // 1. ref:gdb resolves cleanly with clean heading title and zero raw <picture> or ref:gdb status leak.
+        QVERIFY(ref.lookupSymbol(QStringLiteral("ref:gdb")));
+        const QString gdbText = browser->browser()->toPlainText();
+        QVERIFY2(!gdbText.trimmed().isEmpty(), "ref:gdb must render non-empty GDB reference content");
+        QVERIFY(gdbText.contains(QStringLiteral("GDB"), Qt::CaseInsensitive));
+        QVERIFY(gdbText.contains(QStringLiteral("backtrace"), Qt::CaseInsensitive));
+        QVERIFY(!gdbText.contains(QStringLiteral("<picture"), Qt::CaseInsensitive));
+        QVERIFY(!statusLbl->text().contains(QStringLiteral("ref:gdb"), Qt::CaseInsensitive));
+        QVERIFY(statusLbl->text().contains(QStringLiteral("GDB"), Qt::CaseInsensitive));
+
+        // 2. Clicking a companion relative .md link inside GDB guide navigates to the rendered target guide.
+        emit browser->browser()->anchorClicked(QUrl(QStringLiteral("CPP.md")));
+        const QString cppText = browser->browser()->toPlainText();
+        QVERIFY(!cppText.trimmed().isEmpty());
+        QVERIFY(!cppText.contains(QStringLiteral("```")));
+        QVERIFY(!statusLbl->text().contains(QStringLiteral("ref:cpp"), Qt::CaseInsensitive));
+
+        // 3. Clicking a direct ref:gdb anchor inside HtmlDocBrowser navigates back to GDB guide.
+        emit browser->browser()->anchorClicked(QUrl(QStringLiteral("ref:gdb")));
+        QVERIFY(browser->browser()->toPlainText().contains(QStringLiteral("backtrace"), Qt::CaseInsensitive));
+
+        // 4. Every bundled ref:* target resolves to non-empty content.
+        const QStringList allRefs = {
+            QStringLiteral("ref:cpp"),        QStringLiteral("ref:c"),
+            QStringLiteral("ref:fortran"),    QStringLiteral("ref:gdb"),
+            QStringLiteral("ref:mpi"),        QStringLiteral("ref:openmp"),
+            QStringLiteral("ref:pthreads"),   QStringLiteral("ref:slurm"),
+            QStringLiteral("ref:asm-x86_64"), QStringLiteral("ref:asm-armv8"),
+            QStringLiteral("ref:readme"),
+        };
+        for (const QString& key : allRefs) {
+            QVERIFY2(ref.lookupSymbol(key), qPrintable(key));
+            QVERIFY2(!browser->browser()->toPlainText().trimmed().isEmpty(), qPrintable(key));
+            QVERIFY2(!statusLbl->text().startsWith(QStringLiteral("ref:"), Qt::CaseInsensitive),
+                     qPrintable(key + QLatin1String(" -> ") + statusLbl->text()));
+        }
+
+        // 5. Unknown ref: key fails cleanly with an error card rather than running `man ref:...`.
+        QVERIFY(!ref.lookupSymbol(QStringLiteral("ref:does-not-exist")));
+        QVERIFY(browser->browser()->toPlainText().contains(QStringLiteral("Reference guide not found")));
     }
 
     void testManPageViewerMissingManBinaryFallback() {

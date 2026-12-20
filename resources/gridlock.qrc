@@ -10,5 +10,16 @@
         <file>icons/hicolor/256x256/apps/gridlock.png</file>
         <file>icons/hicolor/512x512/apps/gridlock.png</file>
         <file>fonts/SymbolsNerdFont-Regular.ttf</file>
+        <file alias="reference/README.md">../docs/reference/README.md</file>
+        <file alias="reference/ASM-ARMv8.md">../docs/reference/ASM-ARMv8.md</file>
+        <file alias="reference/ASM-x86_64.md">../docs/reference/ASM-x86_64.md</file>
+        <file alias="reference/C.md">../docs/reference/C.md</file>
+        <file alias="reference/CPP.md">../docs/reference/CPP.md</file>
+        <file alias="reference/Fortran.md">../docs/reference/Fortran.md</file>
+        <file alias="reference/GDB.md">../docs/reference/GDB.md</file>
+        <file alias="reference/MPI.md">../docs/reference/MPI.md</file>
+        <file alias="reference/OpenMP.md">../docs/reference/OpenMP.md</file>
+        <file alias="reference/Pthreads.md">../docs/reference/Pthreads.md</file>
+        <file alias="reference/Slurm.md">../docs/reference/Slurm.md</file>
     </qresource>
 </RCC>

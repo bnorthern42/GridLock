@@ -56,6 +56,37 @@ QString loadingPlaceholderHtml(const QString& message) {
         .arg(pal.accentHex, message.toHtmlEscaped(), pal.mutedTextHex);
 }
 
+struct BundledReferenceGuide {
+    QString canonicalKey;
+    QString displayTitle;
+    QString filePath;
+    QString fragment;
+    QString html;
+};
+
+struct BundledGuideMeta {
+    QLatin1StringView slug;
+    QLatin1StringView fileName;
+    QLatin1StringView fallbackTitle;
+};
+
+const QVector<BundledGuideMeta>& bundledGuideTable() {
+    static const QVector<BundledGuideMeta> kTable = {
+        {QLatin1StringView("cpp"), QLatin1StringView("CPP.md"), QLatin1StringView("C++ Reference")},
+        {QLatin1StringView("c"), QLatin1StringView("C.md"), QLatin1StringView("C Reference")},
+        {QLatin1StringView("fortran"), QLatin1StringView("Fortran.md"), QLatin1StringView("Fortran Reference")},
+        {QLatin1StringView("gdb"), QLatin1StringView("GDB.md"), QLatin1StringView("GDB Reference & Cheat Sheet")},
+        {QLatin1StringView("mpi"), QLatin1StringView("MPI.md"), QLatin1StringView("MPI Reference")},
+        {QLatin1StringView("openmp"), QLatin1StringView("OpenMP.md"), QLatin1StringView("OpenMP Reference")},
+        {QLatin1StringView("pthreads"), QLatin1StringView("Pthreads.md"), QLatin1StringView("POSIX Threads Reference")},
+        {QLatin1StringView("slurm"), QLatin1StringView("Slurm.md"), QLatin1StringView("Slurm Workload Manager Reference")},
+        {QLatin1StringView("asm-x86_64"), QLatin1StringView("ASM-x86_64.md"), QLatin1StringView("x86-64 Assembly Reference")},
+        {QLatin1StringView("asm-armv8"), QLatin1StringView("ASM-ARMv8.md"), QLatin1StringView("ARMv8-A Assembly Reference")},
+        {QLatin1StringView("readme"), QLatin1StringView("README.md"), QLatin1StringView("Reference Manual Index")},
+    };
+    return kTable;
+}
+
 QStringList bundledReferenceGuideTopics() {
     return {QStringLiteral("ref:cpp"),      QStringLiteral("ref:c"),          QStringLiteral("ref:fortran"),
             QStringLiteral("ref:gdb"),      QStringLiteral("ref:mpi"),        QStringLiteral("ref:openmp"),
@@ -63,35 +94,127 @@ QStringList bundledReferenceGuideTopics() {
             QStringLiteral("ref:asm-armv8")};
 }
 
-QString resolveBundledReferenceGuideHtml(const QString& key) {
-    if (!key.startsWith(QStringLiteral("ref:"), Qt::CaseInsensitive)) return QString();
-    const QString slug = key.mid(4).trimmed().toLower();
-    if (slug.isEmpty() || slug.contains(QLatin1Char('/')) || slug.contains(QStringLiteral(".."))) return QString();
-    const QString appDir = QCoreApplication::applicationDirPath();
-    const QStringList roots = {QDir::currentPath() + QStringLiteral("/docs/reference"),
-                               appDir + QStringLiteral("/../docs/reference"),
-                               appDir + QStringLiteral("/../share/gridlock/docs/reference"),
-                               QStringLiteral("/usr/share/doc/gridlock/reference")};
-    const QString targetFileName = slug + QStringLiteral(".md");
+QString canonicalSlugForRefInput(const QString& rawSlug) {
+    const QString s = rawSlug.trimmed().toLower();
+    if (s == QLatin1String("c++") || s == QLatin1String("cxx")) return QStringLiteral("cpp");
+    if (s == QLatin1String("index")) return QStringLiteral("readme");
+    if (s == QLatin1String("x86_64") || s == QLatin1String("x86-64")) return QStringLiteral("asm-x86_64");
+    if (s == QLatin1String("armv8") || s == QLatin1String("aarch64")) return QStringLiteral("asm-armv8");
+    return s;
+}
+
+QString refKeyForMarkdownFileName(const QString& fileName) {
+    for (const auto& meta : bundledGuideTable()) {
+        if (fileName.compare(meta.fileName, Qt::CaseInsensitive) == 0) {
+            return QStringLiteral("ref:") + QString(meta.slug);
+        }
+    }
+    return QString();
+}
+
+QString extractMarkdownHeadingTitle(const QString& markdown, const QString& fallbackTitle) {
+    const QStringList lines = markdown.split(QLatin1Char('\n'));
+    for (const QString& rawLine : lines) {
+        const QString line = rawLine.trimmed();
+        if (line.startsWith(QStringLiteral("# "))) {
+            const QString heading = line.mid(2).trimmed();
+            if (!heading.isEmpty()) return heading;
+        }
+    }
+    return fallbackTitle;
+}
+
+QString sanitizeMarkdownForQTextBrowser(QString markdown) {
+    // Strip GitHub <picture>...</picture> dark/light wrappers that QTextDocument cannot parse cleanly.
+    static const QRegularExpression kPictureRx(
+        QStringLiteral("<picture\\b[^>]*>.*?</picture>"),
+        QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
+    markdown.remove(kPictureRx);
+    return markdown;
+}
+
+QString renderMarkdownToHtml(const QString& markdown) {
+    QTextDocument mdDoc;
+    mdDoc.setMarkdown(sanitizeMarkdownForQTextBrowser(markdown));
+    return mdDoc.toHtml();
+}
+
+BundledReferenceGuide resolveBundledReferenceGuide(const QString& key) {
+    BundledReferenceGuide out;
+    if (!key.startsWith(QStringLiteral("ref:"), Qt::CaseInsensitive)) return out;
+
+    QString slugPart = key.mid(4).trimmed();
+    QString fragment;
+    const int hashIdx = slugPart.indexOf(QLatin1Char('#'));
+    if (hashIdx >= 0) {
+        fragment = slugPart.mid(hashIdx + 1).trimmed();
+        slugPart = slugPart.left(hashIdx).trimmed();
+    }
+    const QString slug = canonicalSlugForRefInput(slugPart);
+    if (slug.isEmpty() || slug.contains(QLatin1Char('/')) || slug.contains(QStringLiteral(".."))) {
+        return out;
+    }
+
+    QString expectedFileName = slug + QStringLiteral(".md");
+    QString fallbackTitle = slug.toUpper() + QStringLiteral(" Reference");
+    for (const auto& meta : bundledGuideTable()) {
+        if (slug == meta.slug) {
+            expectedFileName = QString(meta.fileName);
+            fallbackTitle = QString(meta.fallbackTitle);
+            break;
+        }
+    }
+
+    QStringList roots;
+    auto addRoot = [&roots](const QString& p) {
+        const QString clean = QDir::cleanPath(p);
+        if (!clean.isEmpty() && !roots.contains(clean)) roots.append(clean);
+    };
+    addRoot(QDir::currentPath() + QStringLiteral("/docs/reference"));
+    QDir walkDir(QCoreApplication::applicationDirPath());
+    for (int depth = 0; depth < 6; ++depth) {
+        addRoot(walkDir.filePath(QStringLiteral("docs/reference")));
+        addRoot(walkDir.filePath(QStringLiteral("share/gridlock/docs/reference")));
+        if (!walkDir.cdUp()) break;
+    }
+    addRoot(QStringLiteral("/usr/share/gridlock/docs/reference"));
+    addRoot(QStringLiteral("/usr/local/share/gridlock/docs/reference"));
+    addRoot(QStringLiteral("/usr/share/doc/gridlock/reference"));
+
+    QString resolvedPath;
     for (const QString& dirPath : roots) {
         const QDir dir(dirPath);
         if (!dir.exists()) continue;
-        QString resolvedPath;
         const QStringList mdFiles = dir.entryList({QStringLiteral("*.md")}, QDir::Files);
         for (const QString& entry : mdFiles) {
-            if (entry.compare(targetFileName, Qt::CaseInsensitive) == 0) {
+            if (entry.compare(expectedFileName, Qt::CaseInsensitive) == 0) {
                 resolvedPath = dir.filePath(entry);
                 break;
             }
         }
-        if (resolvedPath.isEmpty()) continue;
-        QFile f(resolvedPath);
-        if (!f.exists() || !f.open(QIODevice::ReadOnly | QIODevice::Text)) continue;
-        QTextDocument mdDoc;
-        mdDoc.setMarkdown(QString::fromUtf8(f.readAll()));
-        return mdDoc.toHtml();
+        if (!resolvedPath.isEmpty()) break;
     }
-    return QString();
+
+    // Fall back to the Qt resource bundle embedded inside the GridLock binary.
+    if (resolvedPath.isEmpty()) {
+        const QString qrcCandidate = QStringLiteral(":/reference/") + expectedFileName;
+        if (QFile::exists(qrcCandidate)) {
+            resolvedPath = qrcCandidate;
+        }
+    }
+    if (resolvedPath.isEmpty()) return out;
+
+    QFile f(resolvedPath);
+    if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return out;
+    const QString markdown = QString::fromUtf8(f.readAll());
+    if (markdown.trimmed().isEmpty()) return out;
+
+    out.canonicalKey = QStringLiteral("ref:") + slug;
+    out.displayTitle = extractMarkdownHeadingTitle(markdown, fallbackTitle);
+    out.filePath = resolvedPath;
+    out.fragment = fragment;
+    out.html = renderMarkdownToHtml(markdown);
+    return out;
 }
 
 void splitDocsetPathAndFragment(const QString& rawPath, QString* outFilePath, QString* outFragment) {
@@ -158,16 +281,38 @@ DocsetViewerWidget::DocsetViewerWidget(QWidget* parent) : QWidget(parent) {
 
     connect(m_docBrowser, &HtmlDocBrowser::localDocLinkActivated, this,
             [this](const QString& filePath, const QString& fragment) {
+                const QFileInfo fi(filePath);
+                if (fi.suffix().compare(QStringLiteral("md"), Qt::CaseInsensitive) == 0) {
+                    const QString refKey = refKeyForMarkdownFileName(fi.fileName());
+                    if (!refKey.isEmpty()) {
+                        showSymbolDocumentation(fragment.isEmpty() ? refKey
+                                                                   : (refKey + QLatin1Char('#') + fragment));
+                        return;
+                    }
+                    QFile mdFile(filePath);
+                    if (mdFile.exists() && mdFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
+                        const QString md = QString::fromUtf8(mdFile.readAll());
+                        m_docBrowser->setDocumentHtml(
+                            renderMarkdownToHtml(md), filePath, fragment,
+                            extractMarkdownHeadingTitle(md, fi.completeBaseName()), {}, true);
+                        return;
+                    }
+                }
                 const QString combined = fragment.isEmpty()
                                              ? filePath
                                              : (filePath + QLatin1Char('#') + fragment);
-                if (!loadDocsetEntryPath(combined, QFileInfo(filePath).fileName(), true)) {
+                if (!loadDocsetEntryPath(combined, fi.fileName(), true)) {
                     m_docBrowser->loadLocalHtmlFile(filePath, fragment, {}, true);
                 }
             });
     connect(m_docBrowser, &HtmlDocBrowser::manCrossRefRequested, this,
             [this](const QString& topic, const QString&) {
                 showSymbolDocumentation(topic);
+            });
+    connect(m_docBrowser, &HtmlDocBrowser::referenceGuideRequested, this,
+            [this](const QString& refKey, const QString& fragment) {
+                showSymbolDocumentation(fragment.isEmpty() ? refKey
+                                                           : (refKey + QLatin1Char('#') + fragment));
             });
 
     m_searchDebounceTimer = new QTimer(this);
@@ -305,9 +450,10 @@ void DocsetViewerWidget::rerenderLastDocument() {
             HtmlDocBrowser::formatPlainManToHtml(m_lastManPlainText, m_lastSymbol),
             QString(), QString(), m_lastSymbol, {}, false);
     } else if (m_lastDocKind == LastDocKind::Symbol && !m_lastSymbol.isEmpty()) {
-        const QString guideHtml = resolveBundledReferenceGuideHtml(m_lastSymbol);
-        if (!guideHtml.isEmpty()) {
-            m_docBrowser->setDocumentHtml(guideHtml, QString(), QString(), m_lastSymbol, {}, false);
+        const BundledReferenceGuide guide = resolveBundledReferenceGuide(m_lastSymbol);
+        if (!guide.html.isEmpty()) {
+            m_docBrowser->setDocumentHtml(guide.html, guide.filePath, guide.fragment,
+                                          guide.displayTitle, {}, false);
         } else if (mgr.isX86Instruction(m_lastSymbol)) {
             m_docBrowser->setDocumentHtml(mgr.lookupX86InstructionHtml(m_lastSymbol),
                                           QString(), QString(), m_lastSymbol, {}, false);
@@ -374,6 +520,45 @@ bool DocsetViewerWidget::showSymbolDocumentation(const QString& rawSymbol) {
     syncDocsetThemePalette();
 
     auto& mgr = gridlock::core::DocsetManager::instance();
+    if (normalized.startsWith(QStringLiteral("ref:"), Qt::CaseInsensitive)) {
+        const BundledReferenceGuide guide = resolveBundledReferenceGuide(normalized);
+        if (!guide.html.isEmpty()) {
+            m_lastDocKind = LastDocKind::Symbol;
+            m_lastSymbol = guide.canonicalKey;
+            if (m_docBrowser) {
+                m_docBrowser->setDocumentHtml(guide.html, guide.filePath, guide.fragment,
+                                              guide.displayTitle, {}, true);
+            }
+            m_resultsList->blockSignals(true);
+            for (int i = 0; i < m_resultsList->count(); ++i) {
+                if (m_resultsList->item(i)->text().compare(guide.canonicalKey, Qt::CaseInsensitive) == 0) {
+                    m_resultsList->setCurrentRow(i);
+                    break;
+                }
+            }
+            m_resultsList->blockSignals(false);
+            return true;
+        }
+        if (normalized.compare(QStringLiteral("ref:gdb"), Qt::CaseInsensitive) == 0) {
+            const QString gdbHtml = mgr.lookupBuiltInManualHtml(QStringLiteral("gdb-mi"));
+            if (!gdbHtml.isEmpty()) {
+                m_lastDocKind = LastDocKind::Symbol;
+                m_lastSymbol = QStringLiteral("gdb-mi");
+                if (m_docBrowser) {
+                    m_docBrowser->setDocumentHtml(gdbHtml, QString(), QString(),
+                                                  tr("GDB Reference"), {}, true);
+                }
+                return true;
+            }
+        }
+        if (m_docBrowser) {
+            m_docBrowser->setErrorState(
+                tr("Reference guide not found"),
+                tr("Available offline guides: %1").arg(bundledReferenceGuideTopics().join(QStringLiteral(", "))));
+        }
+        return false;
+    }
+
     const auto entry = mgr.findBestEntry(normalized);
     if (entry.isValid() && !entry.htmlContent.isEmpty()) {
         QString cleanPath;
@@ -406,16 +591,6 @@ bool DocsetViewerWidget::showSymbolDocumentation(const QString& rawSymbol) {
             }
             return true;
         }
-    }
-
-    const QString guideHtml = resolveBundledReferenceGuideHtml(normalized);
-    if (!guideHtml.isEmpty()) {
-        m_lastDocKind = LastDocKind::Symbol;
-        m_lastSymbol = normalized;
-        if (m_docBrowser) {
-            m_docBrowser->setDocumentHtml(guideHtml, QString(), QString(), normalized, {}, true);
-        }
-        return true;
     }
 
     if (normalized.startsWith(QStringLiteral("MPI_"), Qt::CaseInsensitive) ||
@@ -492,7 +667,7 @@ void DocsetViewerWidget::performSearch() {
         }
         for (const QString& guideTopic : bundledReferenceGuideTopics()) {
             if ((query.isEmpty() || guideTopic.contains(query, Qt::CaseInsensitive)) &&
-                !resolveBundledReferenceGuideHtml(guideTopic).isEmpty()) {
+                !resolveBundledReferenceGuide(guideTopic).html.isEmpty()) {
                 m_searchResults.append(std::make_pair(guideTopic, QStringLiteral("builtin://") + guideTopic));
             }
         }

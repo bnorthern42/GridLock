@@ -63,6 +63,7 @@ genrule(
         "resources/themes/**",
         "resources/*.png",
         "resources/*.svg",
+        "docs/reference/*.md",
         "external/Qt-Advanced-Stylesheets/styles/**",
     ], allow_empty = True),
     outs = [
@@ -1246,7 +1247,10 @@ qt_moc_cpp(
 
 cc_test(
     name = "html_doc_browser_tests",
-    srcs = ["tests/ui/test_html_doc_browser.cpp"],
+    srcs = [
+        "tests/ui/test_html_doc_browser.cpp",
+        ":gridlock_resources_cpp",
+    ],
     copts = QT_WIDGET_TEST_COPTS,
     linkopts = QT6_TEST_LINKOPTS,
     deps = [":gridlock_ui", ":html_doc_browser_tests_moc"],

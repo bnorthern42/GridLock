@@ -1344,7 +1344,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(gridlock_caliper_report_tests PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(caliper_report_tests gridlock_caliper_report_tests)
 
-  add_executable(gridlock_html_doc_browser_tests tests/ui/test_html_doc_browser.cpp)
+  add_executable(gridlock_html_doc_browser_tests
+    tests/ui/test_html_doc_browser.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
   target_link_libraries(gridlock_html_doc_browser_tests PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(html_doc_browser_tests gridlock_html_doc_browser_tests)
 
