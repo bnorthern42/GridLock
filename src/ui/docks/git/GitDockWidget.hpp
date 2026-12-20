@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <QPointer>
 #include <QString>
 #include <QWidget>
 
@@ -18,6 +19,7 @@ namespace gridlock::ui {
 class GitBranchesTagsRemotesTab;
 class GitHistoryBisectTab;
 class GitNotesTab;
+class GitPlumbingInspectorDialog;
 class GitStagingTab;
 class GitWorktreesMaintenanceTab;
 
@@ -45,6 +47,7 @@ class GitDockWidget final : public QWidget {
   void openWorktreesTab();
   void openBranchesTab(bool focusGrep = false);
   void openPatchEmailDialog(int initialTab = 0);
+  void openPlumbingInspectorDialog(int initialTab = 0, bool focusRunner = false);
 
   /** @brief Reapplies active ThemeManager colors and fonts across the dock and child tabs. */
   void reloadStyle();
@@ -82,6 +85,7 @@ class GitDockWidget final : public QWidget {
   GitHistoryBisectTab* m_historyTab = nullptr;
   GitWorktreesMaintenanceTab* m_worktreesTab = nullptr;
   GitBranchesTagsRemotesTab* m_branchesTab = nullptr;
+  QPointer<GitPlumbingInspectorDialog> m_plumbingDialog;
 };
 
 }  // namespace gridlock::ui

@@ -430,6 +430,7 @@ add_library(gridlock_core STATIC
   src/core/git/GitWorkflowRemotesTags.cpp
   src/core/git/GitPatchEmailService.cpp
   src/core/git/GitAdminService.cpp
+  src/core/git/GitPlumbingService.cpp
   src/core/git/GitPowerOpsHistoryExtras.cpp
   src/core/managers/ConfigManager.cpp
   src/core/managers/ConfigManagerPreferences.cpp
@@ -491,6 +492,7 @@ add_library(gridlock_core STATIC
   src/core/git/GitWorkflowService.hpp
   src/core/git/GitPatchEmailService.hpp
   src/core/git/GitAdminService.hpp
+  src/core/git/GitPlumbingService.hpp
 )
 target_link_libraries(gridlock_core PUBLIC
   gridlock_editor_core
@@ -826,6 +828,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/docks/git/GitHistoryBisectTab.cpp
   src/ui/docks/git/GitNotesTab.cpp
   src/ui/docks/git/GitPatchEmailDialog.cpp
+  src/ui/docks/git/GitPlumbingInspectorDialog.cpp
   src/ui/docks/git/GitStagingTab.cpp
   src/ui/docks/git/GitSetupConfigDialog.cpp
   src/ui/docks/git/GitWorktreesMaintenanceTab.cpp
@@ -958,6 +961,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/docks/git/GitHistoryBisectTab.hpp
   src/ui/docks/git/GitNotesTab.hpp
   src/ui/docks/git/GitPatchEmailDialog.hpp
+  src/ui/docks/git/GitPlumbingInspectorDialog.hpp
   src/ui/docks/git/GitStagingTab.hpp
   src/ui/docks/git/GitSetupConfigDialog.hpp
   src/ui/docks/git/GitWorktreesMaintenanceTab.hpp
@@ -1723,6 +1727,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(test_git_admin_service tests/core/test_git_admin_service.cpp)
   target_link_libraries(test_git_admin_service PRIVATE gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(test_git_admin_service test_git_admin_service)
+
+  add_executable(test_git_plumbing_service tests/core/test_git_plumbing_service.cpp)
+  target_link_libraries(test_git_plumbing_service PRIVATE gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(test_git_plumbing_service test_git_plumbing_service)
 
   add_executable(test_git_dock_ui tests/ui/test_git_dock_ui.cpp ${GRIDLOCK_QRC_FILES})
   target_link_libraries(test_git_dock_ui PRIVATE gridlock_ui gridlock_core Qt6::Test)

@@ -8,6 +8,7 @@
 #include "GitHistoryBisectTab.hpp"
 #include "GitNotesTab.hpp"
 #include "GitPatchEmailDialog.hpp"
+#include "GitPlumbingInspectorDialog.hpp"
 #include "GitStagingTab.hpp"
 #include "GitWorktreesMaintenanceTab.hpp"
 #include "../../../core/git/GitGutterWorker.hpp"
@@ -75,11 +76,21 @@ GitDockWidget::GitDockWidget(QWidget* parent) : QWidget(parent) {
   m_tabs->addTab(m_worktreesTab, tr("Worktrees && Maintenance"));
   m_tabs->addTab(m_branchesTab, tr("Branches, Tags && Remotes"));
 
-  auto* patchBtn = new QPushButton(tr("Patches && Email..."), m_tabs);
+  auto* cornerWrap = new QWidget(m_tabs);
+  auto* cornerLay = new QHBoxLayout(cornerWrap);
+  cornerLay->setContentsMargins(2, 0, 2, 0);
+  cornerLay->setSpacing(4);
+  auto* patchBtn = new QPushButton(tr("Patches && Email..."), cornerWrap);
   patchBtn->setObjectName(QStringLiteral("gitDockPatchEmailBtn"));
   patchBtn->setAccessibleName(tr("Open Git Patches and Email workflows dialog"));
   connect(patchBtn, &QPushButton::clicked, this, [this]() { openPatchEmailDialog(0); });
-  m_tabs->setCornerWidget(patchBtn, Qt::TopRightCorner);
+  auto* plumbingBtn = new QPushButton(tr("Plumbing..."), cornerWrap);
+  plumbingBtn->setObjectName(QStringLiteral("gitDockPlumbingBtn"));
+  plumbingBtn->setAccessibleName(tr("Open Git Plumbing Inspector and Command Catalog"));
+  connect(plumbingBtn, &QPushButton::clicked, this, [this]() { openPlumbingInspectorDialog(0, false); });
+  cornerLay->addWidget(patchBtn);
+  cornerLay->addWidget(plumbingBtn);
+  m_tabs->setCornerWidget(cornerWrap, Qt::TopRightCorner);
 
   connect(m_historyTab, &GitHistoryBisectTab::openCommitNoteRequested, this,
           [this](const QString& commitHash) { openCommitNotes(commitHash); });
@@ -140,6 +151,7 @@ void GitDockWidget::setRepositoryRoot(const QString& repoRoot) {
   if (m_historyTab) m_historyTab->setRepositoryRoot(m_repoRoot, false);
   if (m_worktreesTab) m_worktreesTab->setRepositoryRoot(m_repoRoot, false);
   if (m_branchesTab) m_branchesTab->setRepositoryRoot(m_repoRoot, false);
+  if (m_plumbingDialog) m_plumbingDialog->setRepositoryRoot(m_repoRoot);
 
   if (validRepo) scheduleActiveTabLoad();
 }
@@ -224,6 +236,19 @@ void GitDockWidget::openBranchesTab(bool focusGrep) {
 void GitDockWidget::openPatchEmailDialog(int initialTab) {
   GitPatchEmailDialog dlg(m_repoRoot, initialTab, this);
   dlg.exec();
+}
+
+void GitDockWidget::openPlumbingInspectorDialog(int initialTab, bool focusRunner) {
+  if (!m_plumbingDialog) {
+    m_plumbingDialog = new GitPlumbingInspectorDialog(m_repoRoot, initialTab, this);
+    m_plumbingDialog->setAttribute(Qt::WA_DeleteOnClose, true);
+  } else {
+    m_plumbingDialog->setRepositoryRoot(m_repoRoot);
+    m_plumbingDialog->selectTab(initialTab, focusRunner);
+  }
+  m_plumbingDialog->show();
+  m_plumbingDialog->raise();
+  m_plumbingDialog->activateWindow();
 }
 
 void GitDockWidget::reloadStyle() {

@@ -9,6 +9,7 @@
 #include "../docks/git/GitDockWidget.hpp"
 #include "../docks/git/GitNotesTab.hpp"
 #include "../docks/git/GitPatchEmailDialog.hpp"
+#include "../docks/git/GitPlumbingInspectorDialog.hpp"
 #include "../docks/git/GitSetupConfigDialog.hpp"
 #include "../docks/git/GitStagingTab.hpp"
 #include "../docks/git/GitWorktreesMaintenanceTab.hpp"
@@ -230,19 +231,9 @@ void MainWindow::setupVcsMenu(QMenuBar* menuBar) {
                  dlg.exec();
                });
   addVcsAction(tr("Plumbing Inspector / Run Git Co&mmand..."), QStringLiteral("actionVcsPlumbingCommand"), true,
-               [this, activeRepoRoot]() {
-                 const QString root = activeRepoRoot();
-                 if (root.isEmpty()) return;
-                 bool ok = false;
-                 const QString cmdLine = QInputDialog::getText(
-                     this, tr("Run Git Plumbing / Command"),
-                     tr("Git arguments (for example: rev-parse HEAD or cat-file -t HEAD):"),
-                     QLineEdit::Normal, QStringLiteral("rev-parse --short HEAD"), &ok).trimmed();
-                 if (!ok || cmdLine.isEmpty()) return;
-                 const QStringList args = QProcess::splitCommand(cmdLine);
-                 if (args.isEmpty()) return;
-                 openGitDock(3);
-                 runAsyncVcsGit(this, root, args, tr("Git %1").arg(args.first()));
+               [this]() {
+                 openGitDock();
+                 if (auto* gd = gitDockWidget()) gd->openPlumbingInspectorDialog(1, true);
                });
 
   connect(vcsMenu, &QMenu::aboutToShow, this, [activeRepoRoot, repoDependentActions]() {

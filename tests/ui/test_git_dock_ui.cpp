@@ -13,6 +13,7 @@
 #include "../../src/ui/docks/git/GitHistoryBisectTab.hpp"
 #include "../../src/ui/docks/git/GitNotesTab.hpp"
 #include "../../src/ui/docks/git/GitPatchEmailDialog.hpp"
+#include "../../src/ui/docks/git/GitPlumbingInspectorDialog.hpp"
 #include "../../src/ui/docks/git/GitSetupConfigDialog.hpp"
 #include "../../src/ui/docks/git/GitStagingTab.hpp"
 #include "../../src/ui/docks/git/GitWorktreesMaintenanceTab.hpp"
@@ -227,6 +228,8 @@ class TestGitDockUi final : public QObject {
         QStringLiteral("Git: Clone Repository..."),
         QStringLiteral("Git: Config, Aliases & Diagnostics..."),
         QStringLiteral("Git: Patches & Email..."),
+        QStringLiteral("Git: Plumbing Inspector"),
+        QStringLiteral("Git: Run Command..."),
     };
     for (const QString& cmdTitle : expectedCommands) {
       bool found = false;
@@ -252,6 +255,9 @@ class TestGitDockUi final : public QObject {
     gridlock::ui::GitPatchEmailDialog patchDlg(QString(), 0, &mw);
     QCOMPARE(patchDlg.tabWidget()->count(), 3);
     QVERIFY(patchDlg.previewPane() != nullptr);
+    gridlock::ui::GitPlumbingInspectorDialog plumbingDlg(QString(), 0, &mw);
+    QCOMPARE(plumbingDlg.tabWidget()->count(), 2);
+    QVERIFY(plumbingDlg.outputView() != nullptr);
 
     auto* gitDock = mw.gitDockWidget();
     QVERIFY(gitDock != nullptr);
