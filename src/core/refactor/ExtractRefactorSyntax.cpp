@@ -438,7 +438,7 @@ std::vector<Token> tokenize(QByteArrayView src) {
     const std::uint64_t start = i;
     if (i + 2 < n) {
       const QByteArrayView tri = src.sliced(static_cast<qsizetype>(i), 3);
-      if (tri == "<<=" || tri == ">>=" || tri == "...") {
+      if (tri == "<<=" || tri == ">>=" || tri == "..." || tri == "<=>") {
         i += 3;
         out.push_back(Token{TokKind::Symbol, start, i, QString::fromLatin1(tri.data(), 3)});
         continue;
