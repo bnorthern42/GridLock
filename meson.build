@@ -293,6 +293,7 @@ core_src_files = [
   'src/core/git/GitConflictResolver.cpp',
   'src/core/git/GitPowerOpsHistoryExtras.cpp',
   'src/core/FileColorHighlightService.cpp',
+  'src/core/refactor/RefactorValidator.cpp',
   'src/core/managers/ConfigManager.cpp',
   'src/core/managers/ConfigManagerPreferences.cpp',
   'src/core/managers/ConfigManagerToml.cpp',
@@ -1997,6 +1998,17 @@ test_git_detachable_panes = executable('test_git_detachable_panes',
 )
 test('test_git_detachable_panes', test_git_detachable_panes,
   depends : lua_dep.found() ? [gridlock_lua_plugin] : [],
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+test_refactor_validator = executable('test_refactor_validator',
+  ['tests/core/test_refactor_validator.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_refactor_validator.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_core_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('test_refactor_validator', test_refactor_validator,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 

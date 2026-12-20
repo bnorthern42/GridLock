@@ -440,6 +440,7 @@ add_library(gridlock_core STATIC
   src/core/git/GitConflictResolver.cpp
   src/core/git/GitPowerOpsHistoryExtras.cpp
   src/core/FileColorHighlightService.cpp
+  src/core/refactor/RefactorValidator.cpp
   src/core/managers/ConfigManager.cpp
   src/core/managers/ConfigManagerPreferences.cpp
   src/core/managers/ConfigManagerToml.cpp
@@ -1799,6 +1800,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
     add_dependencies(test_git_detachable_panes gridlock_lua)
   endif()
   gridlock_register_offscreen_test(test_git_detachable_panes test_git_detachable_panes)
+
+  add_executable(test_refactor_validator tests/core/test_refactor_validator.cpp)
+  target_link_libraries(test_refactor_validator PRIVATE gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(test_refactor_validator test_refactor_validator)
 
   add_executable(test_execution_control_core tests/core/test_execution_control_core.cpp)
   target_link_libraries(test_execution_control_core PRIVATE gridlock_hpc Qt6::Test)
