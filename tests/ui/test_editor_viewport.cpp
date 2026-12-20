@@ -197,8 +197,11 @@ class EditorViewportTests : public QObject {
     // 1. Dark theme: disabled vs theme-default faint line vs custom line color (zero shadow band).
     gridlock::ui::editor::EditorViewportPalette darkPal;
     darkPal.background = QColor(0x1E, 0x24, 0x30);
+    darkPal.current_line_bg = QColor(0x2A, 0x32, 0x42);  // Opaque active-line highlight.
     darkPal.foreground = QColor(0xDC, 0xE2, 0xF0);
     viewport.set_palette_colors(darkPal);
+
+    const int activeLineY = qRound(viewport.top_padding_px() + viewport.layout_cache().line_height() * 0.5);
 
     viewport.set_edge_column_config(kEdgeCol, false);
     QCOMPARE(qRound(viewport.edge_column_x()), expectedEdgeX);
@@ -213,6 +216,8 @@ class EditorViewportTests : public QObject {
     QVERIFY2(darkDef.pixelColor(expectedEdgeX, sampleY) != darkPal.background,
              "Dark theme default edge column line must be painted at character column N");
     QCOMPARE(darkDef.pixelColor(rightX, sampleY), darkPal.background);
+    QVERIFY2(darkDef.pixelColor(expectedEdgeX, activeLineY) != darkPal.current_line_bg,
+             "Edge column line must stay visible across opaque current_line_bg on the active line");
 
     viewport.set_edge_column_config(kEdgeCol, true, QColor(0xE0, 0x30, 0x30, 0xCC));
     const QImage darkCustom = viewport.grab().toImage();

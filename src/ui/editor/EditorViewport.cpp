@@ -331,9 +331,9 @@ void EditorViewport::paintEvent(QPaintEvent* event) {
   QPainter painter(viewport());
   painter.setClipRect(event->rect());
   painter.fillRect(event->rect(), m_palette.background);
-  paint_edge_column_background(painter, event->rect());
 
   if (m_buffer == nullptr || m_buffer->line_count() == 0) {
+    paint_edge_column_background(painter, event->rect());
     return;
   }
 
@@ -401,6 +401,9 @@ void EditorViewport::paintEvent(QPaintEvent* event) {
       }
     }
   }
+
+  // Paint the faint vertical edge column line above line/selection highlights and behind text.
+  paint_edge_column_background(painter, event->rect());
 
   // 3. Visible lines rendered strictly within [first_line .. last_line] via TextLayoutCache.
   std::unordered_map<size_t, std::vector<const core::editor::AnchorRecord*>> virt_by_line;

@@ -67,6 +67,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed **Preferences** validation and rollback so HPC port ranges are validated before committing other pages and **Cancel** rolls back staged layout-profile and snippet edits.
 - Restored visible `:focus` borders on interactive controls, added `Escape` dismissal for plugin popups and toasts, and unified item-view `activated` handling to prevent duplicate activation.
 - Right-clicking the editor gutter now opens the context menu without toggling breakpoints on that line.
+- Kept the editor edge column line visible across the active cursor line and selection highlights, while staying behind text.
+- Marked the unfinished Enable Word Wrap preference as disabled until viewport soft wrapping is implemented.
 
 ### Testing & Reliability
 - Added unit tests for `init.lua` loading, modular `require(...)`, sandbox/watchdog aborts, invalid setting warnings, and `--no-init-lua` safe-mode skipping.
