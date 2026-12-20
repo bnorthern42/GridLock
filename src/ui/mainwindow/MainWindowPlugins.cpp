@@ -166,12 +166,16 @@ void styleStatusButton(QToolButton* btn, const QString& colorToken) {
   const QColor fg = resolvePluginColorToken(colorToken, pal);
   QColor tint = fg;
   tint.setAlpha(pal.isDark ? 36 : 28);
+  const QFont uiF = gridlock::core::ThemeManager::uiFont();
+  const double uiPt = uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.0;
+  const int minH = (std::max)(20, QFontMetrics(uiF).height() + 4);
   btn->setStyleSheet(QStringLiteral(
       "QToolButton { background-color: rgba(%1,%2,%3,%4); color: %5; border: 1px solid %6; "
-      "border-radius: 3px; padding: 0px 6px; font-size: 8.5pt; font-weight: 600; min-height: 18px; max-height: 20px; } "
+      "border-radius: 3px; padding: 1px 6px; font-size: %7pt; font-weight: 600; min-height: %8px; } "
       "QToolButton:hover { border-color: %5; }")
       .arg(tint.red()).arg(tint.green()).arg(tint.blue()).arg(tint.alpha())
-      .arg(fg.name(), colorToken.trimmed().isEmpty() ? pal.borderHex : fg.name()));
+      .arg(fg.name(), colorToken.trimmed().isEmpty() ? pal.borderHex : fg.name(),
+           QString::number(uiPt, 'f', 1), QString::number(minH)));
 }
 
 }  // namespace
@@ -205,11 +209,12 @@ void MainWindow::setupPluginRestartBanner() {
   auto* noticeLbl = new QLabel(tr("Plugin changes require restart"), restartNotice);
   noticeLbl->setObjectName(QStringLiteral("mainWindowPluginRestartLabel"));
   noticeLay->addWidget(noticeLbl);
+  const int bannerBtnMinH = (std::max)(22, QFontMetrics(gridlock::core::ThemeManager::uiFont()).height() + 6);
   auto* hotReloadBtn = new QPushButton(tr("Hot-Reload Now"), restartNotice);
-  hotReloadBtn->setObjectName(QStringLiteral("pluginHotReloadBtn")); hotReloadBtn->setFixedHeight(20);
+  hotReloadBtn->setObjectName(QStringLiteral("pluginHotReloadBtn")); hotReloadBtn->setMinimumHeight(bannerBtnMinH);
   noticeLay->addWidget(hotReloadBtn);
   auto* restartBtn = new QPushButton(tr("Restart GridLock Now"), restartNotice);
-  restartBtn->setObjectName(QStringLiteral("mainWindowRestartGridLockBtn")); restartBtn->setFixedHeight(20);
+  restartBtn->setObjectName(QStringLiteral("mainWindowRestartGridLockBtn")); restartBtn->setMinimumHeight(bannerBtnMinH);
   noticeLay->addWidget(restartBtn);
   restartNotice->setVisible(false);
   bar->addPermanentWidget(restartNotice);
@@ -453,7 +458,8 @@ void MainWindow::initializePluginSubsystem() {
               auto* hl = new QHBoxLayout(banner); hl->setContentsMargins(10, 6, 8, 6); hl->setSpacing(8);
               auto* lbl = new QLabel(banner); lbl->setObjectName(QStringLiteral("pluginToastLabel")); lbl->setWordWrap(true);
               auto* closeBtn = new QToolButton(banner); closeBtn->setObjectName(QStringLiteral("pluginToastDismissBtn"));
-              closeBtn->setText(QStringLiteral("✕")); closeBtn->setFixedSize(18, 18);
+              const int closeSide = (std::max)(20, QFontMetrics(gridlock::core::ThemeManager::uiFont()).height() + 4);
+              closeBtn->setText(QStringLiteral("✕")); closeBtn->setMinimumSize(closeSide, closeSide);
               connect(closeBtn, &QToolButton::clicked, banner, &QWidget::hide);
               hl->addWidget(lbl, 1); hl->addWidget(closeBtn);
               auto* timer = new QTimer(banner); timer->setSingleShot(true);
@@ -488,7 +494,7 @@ void MainWindow::initializePluginSubsystem() {
     if (!btn) {
       btn = new QToolButton(statusBar());
       btn->setObjectName(QStringLiteral("pluginStatusItem_") + item.itemId);
-      btn->setFixedHeight(20);
+      btn->setMinimumHeight((std::max)(20, QFontMetrics(gridlock::core::ThemeManager::uiFont()).height() + 4));
       statusBar()->addPermanentWidget(btn);
       uiState->statusButtons.insert(item.itemId, btn);
     }

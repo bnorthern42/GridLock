@@ -10,14 +10,18 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QDateTime>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScreen>
 #include <QTimeZone>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 namespace gridlock::ui {
 
@@ -32,6 +36,27 @@ void paintRoundedCard(QWidget* w, QPaintEvent*) {
   p.fillPath(path, QColor(pal.surfaceHex));
   p.setPen(QPen(QColor(pal.borderHex), 1.0));
   p.drawPath(path);
+}
+
+void clampPopoverToScreen(QWidget* popup, const QPoint& desiredPos) {
+  if (!popup) return;
+  popup->adjustSize();
+  const QScreen* scr = QGuiApplication::screenAt(desiredPos);
+  if (!scr) scr = QGuiApplication::primaryScreen();
+  QPoint targetPos = desiredPos;
+  if (scr) {
+    const QRect avail = scr->availableGeometry();
+    if (avail.width() > 0 && avail.height() > 0) {
+      const QSize clampedSz((std::min)(popup->width(), (std::max)(200, avail.width() - 16)),
+                            (std::min)(popup->height(), (std::max)(100, avail.height() - 16)));
+      if (clampedSz != popup->size()) popup->resize(clampedSz);
+      const int maxX = (std::max)(avail.left(), avail.right() - popup->width() + 1);
+      const int maxY = (std::max)(avail.top(), avail.bottom() - popup->height() + 1);
+      targetPos.setX(std::clamp(desiredPos.x(), avail.left(), maxX));
+      targetPos.setY(std::clamp(desiredPos.y(), avail.top(), maxY));
+    }
+  }
+  popup->move(targetPos);
 }
 
 }  // namespace
@@ -82,8 +107,7 @@ void GitBlameCommitCard::showCommit(const core::git::GitBlameLine& info, const Q
   m_hashLabel->setText(QStringLiteral("Commit %1").arg(info.shortHash));
   m_authorLabel->setText(QStringLiteral("%1  •  %2").arg(info.author, ts));
   m_summaryLabel->setText(info.summary.isEmpty() ? tr("(no commit message)") : info.summary);
-  adjustSize();
-  move(globalPos);
+  clampPopoverToScreen(this, globalPos);
   show();
 }
 
@@ -145,8 +169,7 @@ void GitHunkPopover::showHunk(const core::git::GitDiffHunk& hunk, const QPoint& 
       hunk.oldLines.isEmpty() ? tr("(no previous lines in HEAD)")
                               : hunk.oldLines.join(QLatin1Char('\n')));
   m_copyBtn->setEnabled(!hunk.oldLines.isEmpty());
-  adjustSize();
-  move(globalPos);
+  clampPopoverToScreen(this, globalPos);
   show();
 }
 

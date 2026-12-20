@@ -52,8 +52,8 @@ PreferencesDialog::PreferencesDialog(QWidget* parent, bool lazyPages, int initia
         if (const QScreen* scr = parent ? parent->screen() : QGuiApplication::primaryScreen()) {
             const QRect avail = scr->availableGeometry();
             if (avail.width() > 0 && avail.height() > 0) {
-                const int maxW = (std::max)(760, avail.width() - 40);
-                const int maxH = (std::max)(560, avail.height() - 40);
+                const int maxW = (std::max)(560, avail.width() - 40);
+                const int maxH = (std::max)(360, avail.height() - 40);
                 minW = (std::min)(minW, maxW); minH = (std::min)(minH, maxH);
                 targetW = (std::min)(targetW, maxW); targetH = (std::min)(targetH, maxH);
             }

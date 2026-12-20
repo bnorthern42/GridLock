@@ -3,6 +3,8 @@
  * @brief Implementation of the Copy-on-Write Fork Checkpoints manager and `/proc/[pid]/fd` + `/proc/[pid]/maps` safety inspector.
  */
 
+#include <QGuiApplication>
+#include <QScreen>
 #include "CheckpointDialog.hpp"
 #include "../../../core/mpi/MpiLimits.hpp"
 
@@ -197,8 +199,18 @@ CheckpointDialog::CheckpointDialog(IBackendCoordinator* coordinator, QWidget* pa
   setWindowTitle(tr("Process Checkpoints (Copy-on-Write)"));
   setWindowFlags(windowFlags() | Qt::Window);
   setModal(false);
-  setMinimumSize(780, 480);
-  resize(880, 560);
+  int minW = 780, minH = 480, targetW = 880, targetH = 560;
+  if (const QScreen* scr = parent ? parent->screen() : QGuiApplication::primaryScreen()) {
+    const QRect avail = scr->availableGeometry();
+    if (avail.width() > 0 && avail.height() > 0) {
+      const int maxW = (std::max)(480, avail.width() - 40);
+      const int maxH = (std::max)(340, avail.height() - 40);
+      minW = (std::min)(minW, maxW); minH = (std::min)(minH, maxH);
+      targetW = (std::min)(targetW, maxW); targetH = (std::min)(targetH, maxH);
+    }
+  }
+  setMinimumSize(minW, minH);
+  resize(targetW, targetH);
 
   setupUi();
   reloadStyle();

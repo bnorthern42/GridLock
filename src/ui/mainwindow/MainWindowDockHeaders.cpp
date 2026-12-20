@@ -476,7 +476,11 @@ void MainWindow::setupExecutionControlDock() {
   m_executionControlDock->setWindowFlags(
       Qt::Window | Qt::CustomizeWindowHint | Qt::WindowTitleHint |
       Qt::WindowCloseButtonHint | Qt::WindowMaximizeButtonHint);
-  m_executionControlDock->setMinimumSize(760, 520);
+  const QScreen* initScr = screen() ? screen() : QGuiApplication::primaryScreen();
+  const QRect initAvail = initScr ? initScr->availableGeometry() : QRect(0, 0, 1920, 1080);
+  const int initMinW = (std::min)(760, (std::max)(420, initAvail.width() - 48));
+  const int initMinH = (std::min)(520, (std::max)(320, initAvail.height() - 48));
+  m_executionControlDock->setMinimumSize(initMinW, initMinH);
   m_executionControlDock->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
   m_executionControlDock->resize(m_executionControlDock->preferredFloatingSize());
   m_executionControlDock->hide();
@@ -772,7 +776,9 @@ void MainWindow::openExecutionControlCenter(const QString& filePath, int lineOne
     const QScreen* scr = screen() ? screen() : QGuiApplication::primaryScreen();
     const QRect avail = scr ? scr->availableGeometry() : QRect(0, 0, 1920, 1080);
     const QSize targetSz = m_executionControlDock->preferredFloatingSize(avail.size());
-    m_executionControlDock->setMinimumSize(760, 520);
+    const int minW = (std::min)(760, (std::max)(420, avail.width() - 48));
+    const int minH = (std::min)(520, (std::max)(320, avail.height() - 48));
+    m_executionControlDock->setMinimumSize(minW, minH);
     m_executionControlDock->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
     m_executionControlDock->resize(targetSz);
     if (!m_executionControlDock->property("gl_exec_positioned").toBool()) {

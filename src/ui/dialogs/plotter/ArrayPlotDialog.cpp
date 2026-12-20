@@ -61,9 +61,12 @@ ArrayPlotDialog::ArrayPlotDialog(::IBackendCoordinator* coordinator, QWidget* pa
         const int idx = cb->count(); cb->addItem(label, data); cb->setItemData(idx, tip, Qt::ToolTipRole);
         if (idx == 0) cb->setToolTip(tip);
     };
-    auto makeSpin = [this, ctrlMinH](const QString& name, int minV, int maxV, int initV, int maxW) {
+    auto makeSpin = [this, ctrlMinH](const QString& name, int minV, int maxV, int initV, int baseW) {
         auto* sp = new QSpinBox(this); sp->setObjectName(name); sp->setRange(minV, maxV);
-        sp->setValue(initV); sp->setMinimumHeight(ctrlMinH); sp->setMaximumWidth(maxW); return sp;
+        sp->setValue(initV); sp->setMinimumHeight(ctrlMinH);
+        const int digitsW = fontMetrics().horizontalAdvance(QString::number(maxV)) + 34;
+        sp->setMinimumWidth((std::max)(baseW, digitsW));
+        return sp;
     };
     auto makeBtn = [this, ctrlMinH](const QString& text, const QString& name, int h = 24) {
         auto* b = new QPushButton(text, this); b->setObjectName(name); b->setMinimumHeight((std::max)(h, ctrlMinH)); return b;

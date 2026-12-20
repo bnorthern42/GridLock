@@ -66,91 +66,97 @@ CaliperProfilerView::CaliperProfilerView(QWidget* parent) : QWidget(parent) {
   root->setContentsMargins(6, 6, 6, 6);
   root->setSpacing(6);
 
-  // Top toolbar.
-  auto* toolbar = new QHBoxLayout();
-  toolbar->setContentsMargins(0, 0, 0, 0);
-  toolbar->setSpacing(5);
+  // Two-row compact toolbar so narrow docks stay readable without horizontal clipping.
+  auto* toolbarRow1 = new QHBoxLayout();
+  toolbarRow1->setContentsMargins(0, 0, 0, 0);
+  toolbarRow1->setSpacing(5);
 
   m_openBtn = new QPushButton(tr("Open .cali..."), this);
   m_openBtn->setObjectName(QStringLiteral("caliperProfOpenBtn"));
-  toolbar->addWidget(m_openBtn);
+  toolbarRow1->addWidget(m_openBtn);
 
   m_addCompareBtn = new QPushButton(tr("Add Compare..."), this);
   m_addCompareBtn->setObjectName(QStringLiteral("caliperProfAddCompareBtn"));
   m_addCompareBtn->setToolTip(tr("Add a second .cali run for side-by-side comparison and delta highlights."));
-  toolbar->addWidget(m_addCompareBtn);
+  toolbarRow1->addWidget(m_addCompareBtn);
 
-  toolbar->addSpacing(6);
+  toolbarRow1->addSpacing(6);
   m_flameTabBtn = new QPushButton(tr("Flamegraph"), this);
   m_flameTabBtn->setObjectName(QStringLiteral("caliperProfFlameTabBtn"));
   m_flameTabBtn->setCheckable(true);
   m_flameTabBtn->setChecked(true);
-  toolbar->addWidget(m_flameTabBtn);
+  toolbarRow1->addWidget(m_flameTabBtn);
 
   m_timelineTabBtn = new QPushButton(tr("Timeline"), this);
   m_timelineTabBtn->setObjectName(QStringLiteral("caliperProfTimelineTabBtn"));
   m_timelineTabBtn->setCheckable(true);
-  toolbar->addWidget(m_timelineTabBtn);
+  toolbarRow1->addWidget(m_timelineTabBtn);
 
   m_compareTabBtn = new QPushButton(tr("Compare"), this);
   m_compareTabBtn->setObjectName(QStringLiteral("caliperProfCompareTabBtn"));
   m_compareTabBtn->setCheckable(true);
-  toolbar->addWidget(m_compareTabBtn);
+  toolbarRow1->addWidget(m_compareTabBtn);
 
-  toolbar->addSpacing(6);
+  toolbarRow1->addSpacing(6);
   m_icicleToggleBtn = new QPushButton(tr("Icicle"), this);
   m_icicleToggleBtn->setObjectName(QStringLiteral("caliperProfIcicleBtn"));
   m_icicleToggleBtn->setCheckable(true);
   m_icicleToggleBtn->setToolTip(tr("Toggle top-down Icicle layout vs bottom-up Flamegraph layout."));
-  toolbar->addWidget(m_icicleToggleBtn);
+  toolbarRow1->addWidget(m_icicleToggleBtn);
 
   m_deltaColorBtn = new QPushButton(tr("Color by Delta"), this);
   m_deltaColorBtn->setObjectName(QStringLiteral("caliperProfDeltaColorBtn"));
   m_deltaColorBtn->setCheckable(true);
   m_deltaColorBtn->setEnabled(false);
   m_deltaColorBtn->setToolTip(tr("Color frames by regression (+) / speedup (-) when comparing 2+ runs."));
-  toolbar->addWidget(m_deltaColorBtn);
+  toolbarRow1->addWidget(m_deltaColorBtn);
+  toolbarRow1->addStretch(1);
+  root->addLayout(toolbarRow1);
+
+  auto* toolbarRow2 = new QHBoxLayout();
+  toolbarRow2->setContentsMargins(0, 0, 0, 0);
+  toolbarRow2->setSpacing(5);
 
   m_searchEdit = new QLineEdit(this);
   m_searchEdit->setObjectName(QStringLiteral("caliperProfSearchEdit"));
   m_searchEdit->setPlaceholderText(tr("Search regions..."));
   m_searchEdit->setClearButtonEnabled(true);
   m_searchEdit->setMinimumWidth(130);
-  toolbar->addWidget(m_searchEdit, 1);
+  toolbarRow2->addWidget(m_searchEdit, 1);
 
   m_matchPctLabel = new QLabel(this);
   m_matchPctLabel->setObjectName(QStringLiteral("caliperProfMatchPctLabel"));
   m_matchPctLabel->setVisible(false);
-  toolbar->addWidget(m_matchPctLabel);
+  toolbarRow2->addWidget(m_matchPctLabel);
 
   m_fitBtn = new QPushButton(tr("Fit"), this);
   m_fitBtn->setObjectName(QStringLiteral("caliperProfFitBtn"));
   m_fitBtn->setToolTip(tr("Reset zoom (R)"));
-  toolbar->addWidget(m_fitBtn);
+  toolbarRow2->addWidget(m_fitBtn);
 
   m_exportPngBtn = new QPushButton(tr("PNG"), this);
   m_exportPngBtn->setObjectName(QStringLiteral("caliperProfExportPngBtn"));
   m_exportPngBtn->setToolTip(tr("Export current view as 2x HiDPI PNG."));
-  toolbar->addWidget(m_exportPngBtn);
+  toolbarRow2->addWidget(m_exportPngBtn);
 
   m_exportSvgBtn = new QPushButton(tr("SVG"), this);
   m_exportSvgBtn->setObjectName(QStringLiteral("caliperProfExportSvgBtn"));
   m_exportSvgBtn->setEnabled(TimingPlotCanvasWidget::isSvgExportAvailable());
   m_exportSvgBtn->setToolTip(tr("Export current view as vector SVG."));
-  toolbar->addWidget(m_exportSvgBtn);
+  toolbarRow2->addWidget(m_exportSvgBtn);
 
   m_exportCsvBtn = new QPushButton(tr("CSV"), this);
   m_exportCsvBtn->setObjectName(QStringLiteral("caliperProfExportCsvBtn"));
   m_exportCsvBtn->setToolTip(tr("Export region timings / comparison table to CSV."));
-  toolbar->addWidget(m_exportCsvBtn);
+  toolbarRow2->addWidget(m_exportCsvBtn);
 
   m_inspectorToggleBtn = new QPushButton(tr("Inspector"), this);
   m_inspectorToggleBtn->setObjectName(QStringLiteral("caliperProfInspectorToggleBtn"));
   m_inspectorToggleBtn->setCheckable(true);
   m_inspectorToggleBtn->setChecked(true);
-  toolbar->addWidget(m_inspectorToggleBtn);
+  toolbarRow2->addWidget(m_inspectorToggleBtn);
 
-  root->addLayout(toolbar);
+  root->addLayout(toolbarRow2);
 
   // Flamegraph zoom breadcrumb bar.
   m_breadcrumbBar = new QWidget(this);

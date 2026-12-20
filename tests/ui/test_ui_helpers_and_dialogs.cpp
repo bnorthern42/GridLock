@@ -23,6 +23,8 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QScopeGuard>
+#include <QScreen>
+#include <QScrollArea>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QStackedWidget>
@@ -43,6 +45,7 @@
 #include "core/managers/ConfigManager.hpp"
 #include "core/managers/ThemeManager.hpp"
 #include "ui/dialogs/project/AboutDialog.hpp"
+#include "ui/views/editor/GitGutterPopovers.hpp"
 #include "ui/dialogs/tutorial/TutorialDialog.hpp"
 #include "ui/docks/TerminalDockWidget.hpp"
 #include "ui/docks/TerminalSessionContainer.hpp"
@@ -729,6 +732,45 @@ class TestUiHelpersAndDialogs : public QObject {
     standaloneTerm.selectAllText();
     standaloneTerm.copySelection();
     standaloneTerm.reloadStyle();
+  }
+
+  void testGitGutterPopoversClampToScreenAndAboutDialogScrolls() {
+    // 1. AboutDialog wraps its body in a QScrollArea so footer controls stay reachable on short screens.
+    gridlock::ui::AboutDialog aboutDlg;
+    auto* aboutScroll = aboutDlg.findChild<QScrollArea*>(QStringLiteral("aboutDialogScrollArea"));
+    QVERIFY(aboutScroll != nullptr);
+    QVERIFY(aboutScroll->widgetResizable());
+
+    // 2. GitBlameCommitCard and GitHunkPopover clamp off-screen coordinates into availableGeometry().
+    const QScreen* scr = QGuiApplication::primaryScreen();
+    QVERIFY(scr != nullptr);
+    const QRect avail = scr->availableGeometry();
+    QVERIFY(avail.width() > 0 && avail.height() > 0);
+
+    gridlock::ui::GitBlameCommitCard commitCard;
+    gridlock::core::git::GitBlameLine blame;
+    blame.shortHash = QStringLiteral("abc1234");
+    blame.fullHash = QStringLiteral("abc1234567890");
+    blame.author = QStringLiteral("Developer");
+    blame.summary = QStringLiteral("Clamp popover to screen edges");
+    commitCard.showCommit(blame, QPoint(avail.right() + 500, avail.bottom() + 500));
+    QVERIFY(commitCard.x() >= avail.left());
+    QVERIFY(commitCard.y() >= avail.top());
+    QVERIFY(commitCard.x() + commitCard.width() <= avail.right() + 1);
+    QVERIFY(commitCard.y() + commitCard.height() <= avail.bottom() + 1);
+    commitCard.hide();
+
+    gridlock::ui::GitHunkPopover hunkPopover;
+    gridlock::core::git::GitDiffHunk hunk;
+    hunk.kind = gridlock::core::git::GitDiffKind::Modified;
+    hunk.startLine = 42;
+    hunk.oldLines = {QStringLiteral("int old_val = 1;")};
+    hunkPopover.showHunk(hunk, QPoint(avail.left() - 400, avail.top() - 400));
+    QVERIFY(hunkPopover.x() >= avail.left());
+    QVERIFY(hunkPopover.y() >= avail.top());
+    QVERIFY(hunkPopover.x() + hunkPopover.width() <= avail.right() + 1);
+    QVERIFY(hunkPopover.y() + hunkPopover.height() <= avail.bottom() + 1);
+    hunkPopover.hide();
   }
 };
 

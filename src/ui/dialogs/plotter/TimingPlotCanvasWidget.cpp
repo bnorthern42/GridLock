@@ -186,10 +186,13 @@ QColor TimingPlotCanvasWidget::seriesColor(int index, bool isDark) {
 
 QRectF TimingPlotCanvasWidget::computePlotRect(const QRectF& bounds, bool hasLegend,
                                                bool hasSubtitle) const {
-  const qreal topPad = (hasSubtitle ? 58.0 : 42.0) + (hasLegend ? 24.0 : 0.0);
-  const qreal leftPad = 78.0;
-  const qreal rightPad = 24.0;
-  const qreal bottomPad = m_dataset.isCategorical() ? 76.0 : 54.0;
+  const QFontMetrics fm(core::ThemeManager::uiFont());
+  const qreal lineH = (std::max)(14.0, static_cast<qreal>(fm.height()));
+  const qreal topPad = (hasSubtitle ? (lineH * 3.6) : (lineH * 2.6)) + (hasLegend ? (lineH * 1.6) : 0.0);
+  const qreal leftPad = (std::max)(74.0, static_cast<qreal>(fm.horizontalAdvance(QStringLiteral("000.00 ms"))) + 18.0);
+  const qreal rightPad = (std::max)(24.0, lineH * 1.5);
+  const qreal bottomPad = m_dataset.isCategorical() ? (std::max)(72.0, lineH * 4.8)
+                                                    : (std::max)(52.0, lineH * 3.4);
   return QRectF(bounds.left() + leftPad, bounds.top() + topPad,
                 (std::max)(80.0, bounds.width() - leftPad - rightPad),
                 (std::max)(60.0, bounds.height() - topPad - bottomPad));

@@ -7,6 +7,8 @@
  * radio controls, MPI condition presets, and screen-clamped global anchor positioning.
  */
 
+#include <QScreen>
+#include <QScrollArea>
 #include "ConditionalBreakpointDialog.hpp"
 #include "core/lsp/ClangdLspClient.hpp"
 #include "core/managers/ThemeManager.hpp"
@@ -102,23 +104,45 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     setWindowFlags(Qt::Popup | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
     setAttribute(Qt::WA_TranslucentBackground, true);
     setMinimumWidth(kPopoverWidthPx);
-    setMinimumHeight(kPopoverMinHeightPx);
+    int minH = kPopoverMinHeightPx;
+    if (const QScreen* scr = parent ? parent->screen() : QGuiApplication::primaryScreen()) {
+        const QRect avail = scr->availableGeometry();
+        if (avail.height() > 0) {
+            const int maxH = (std::max)(260, avail.height() - 40);
+            minH = (std::min)(minH, maxH);
+            setMaximumHeight(maxH);
+        }
+    }
+    setMinimumHeight(minH);
 
     // Reserve top 10px above the card interior for the upward-pointing callout caret.
-    auto* rootLayout = new QVBoxLayout(this);
-    rootLayout->setSizeConstraint(QLayout::SetMinimumSize);
-    rootLayout->setContentsMargins(14, kCalloutCaretHeightPx + 10, 14, 12);
-    rootLayout->setSpacing(6);
+    auto* outerLayout = new QVBoxLayout(this);
+    outerLayout->setContentsMargins(14, kCalloutCaretHeightPx + 10, 14, 12);
+    outerLayout->setSpacing(6);
 
     // Header Row: Bold "Line <N> breakpoint" banner with subtle horizontal divider.
     m_titleLabel = new QLabel(tr("Line breakpoint"), this);
     m_titleLabel->setObjectName(QStringLiteral("breakpointPopoverTitle"));
-    rootLayout->addWidget(m_titleLabel);
+    outerLayout->addWidget(m_titleLabel);
 
     m_divider = new QFrame(this);
     m_divider->setFrameShape(QFrame::HLine);
     m_divider->setFixedHeight(1);
-    rootLayout->addWidget(m_divider);
+    outerLayout->addWidget(m_divider);
+
+    auto* bodyScroll = new QScrollArea(this);
+    bodyScroll->setObjectName(QStringLiteral("breakpointBodyScrollArea"));
+    bodyScroll->setWidgetResizable(true);
+    bodyScroll->setFrameShape(QFrame::NoFrame);
+    bodyScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    bodyScroll->viewport()->setAutoFillBackground(false);
+    auto* bodyWidget = new QWidget(bodyScroll);
+    bodyWidget->setAutoFillBackground(false);
+    auto* rootLayout = new QVBoxLayout(bodyWidget);
+    rootLayout->setContentsMargins(0, 0, 2, 0);
+    rootLayout->setSpacing(6);
+    bodyScroll->setWidget(bodyWidget);
+    outerLayout->addWidget(bodyScroll, 1);
 
     // Row 1: Non-destructive Enabled toggle + Temporary (one-shot tbreak) checkbox.
     auto* stateRow = new QHBoxLayout();
@@ -372,13 +396,13 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     bottomRow->addStretch(1);
     bottomRow->addWidget(m_cancelBtn);
     bottomRow->addWidget(m_doneBtn);
-    rootLayout->addLayout(bottomRow);
+    outerLayout->addLayout(bottomRow);
 
     m_openExecCenterBtn = new QPushButton(tr("Execution Control Center..."), this);
     m_openExecCenterBtn->setObjectName(QStringLiteral("openExecutionControlCenterBtn"));
     m_openExecCenterBtn->setMinimumHeight(ctrlMinH);
     m_openExecCenterBtn->setCursor(Qt::PointingHandCursor);
-    rootLayout->addWidget(m_openExecCenterBtn);
+    outerLayout->addWidget(m_openExecCenterBtn);
     connect(m_openExecCenterBtn, &QPushButton::clicked, this, [this]() {
         m_openExecutionControlRequested = true;
         emit openExecutionControlRequested();

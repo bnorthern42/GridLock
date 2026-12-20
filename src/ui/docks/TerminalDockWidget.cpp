@@ -459,7 +459,6 @@ QMenu* TerminalDockWidget::createContextMenu(QWidget* parent) {
 
     menu->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
     menu->setMinimumSize(0, 0);
-    menu->setMaximumSize(320, 260);
     menu->adjustSize();
     return menu;
 }

@@ -110,25 +110,30 @@ public:
         const QString badgeText = m_view ? m_view->effectiveBadgeTextForRank(rankId)
                                          : ServerRackView::badgeTextForState(status);
 
-        // Compute dynamic pill width so longer states like FINALIZING never clip.
-        QFont badgeFont = gridlock::core::ThemeManager::uiFont();
-        badgeFont.setPointSizeF(7.0);
+        // Compute dynamic pill width and height from active UI font metrics so states never clip.
+        const QFont baseUiFont = gridlock::core::ThemeManager::uiFont();
+        const double baseUiPt = baseUiFont.pointSizeF() > 0.0 ? baseUiFont.pointSizeF() : 9.0;
+        QFont badgeFont = baseUiFont;
+        badgeFont.setPointSizeF((std::max)(8.0, baseUiPt - 1.0));
         badgeFont.setBold(true);
+        const QFontMetrics badgeFm(badgeFont);
+        const int badgeH = (std::max)(14, badgeFm.height() + 2);
         const int badgeW = (std::min)(rect.width() - 48,
-                                    (std::max)(40, QFontMetrics(badgeFont).horizontalAdvance(badgeText) + 10));
-        QRect badgeRect(rect.right() - badgeW - 4, rect.top() + 3, badgeW, 13);
+                                    (std::max)(40, badgeFm.horizontalAdvance(badgeText) + 10));
+        QRect badgeRect(rect.right() - badgeW - 4, rect.top() + 3, badgeW, badgeH);
 
         // Top row: Rank [N] header text
-        QFont rankFont = gridlock::core::ThemeManager::uiFont();
-        rankFont.setPointSizeF(8.0);
+        QFont rankFont = baseUiFont;
+        rankFont.setPointSizeF((std::max)(8.5, baseUiPt - 0.5));
         rankFont.setBold(true);
         painter->setFont(rankFont);
         const QColor rankTextColor = isExited
                                          ? QColor(pal.mutedTextHex)
                                          : QColor(pal.contrastTextFor(bgColor.name()));
         painter->setPen(rankTextColor);
+        const int rankLabelH = (std::max)(14, QFontMetrics(rankFont).height() + 2);
         const int rankLabelW = (std::max)(36, badgeRect.left() - rect.left() - 8);
-        painter->drawText(QRect(rect.left() + 6, rect.top() + 3, rankLabelW, 14),
+        painter->drawText(QRect(rect.left() + 6, rect.top() + 3, rankLabelW, rankLabelH),
                           Qt::AlignLeft | Qt::AlignVCenter,
                           QStringLiteral("RANK %1").arg(rankId));
 

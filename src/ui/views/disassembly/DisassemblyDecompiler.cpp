@@ -71,7 +71,9 @@ void DisassemblyView::setupDecompilerUi(QSplitter* splitSplitter, const QFont& f
 
   auto* decompFooter = new QWidget(m_decompilerPage);
   decompFooter->setObjectName("decompilerFooterBar");
-  decompFooter->setFixedHeight(24);
+  const QFont uiF = gridlock::core::ThemeManager::uiFont();
+  const int ctrlMinH = (std::max)(22, QFontMetrics(uiF).height() + 6);
+  decompFooter->setMinimumHeight(ctrlMinH + 4);
   const auto& tm = gridlock::core::ThemeManager::instance();
   const auto pal = tm.paletteForTheme(tm.activeThemeId());
   const QFont codeF = gridlock::core::ThemeManager::codeFont();
@@ -95,13 +97,13 @@ void DisassemblyView::setupDecompilerUi(QSplitter* splitSplitter, const QFont& f
 
   m_refreshDecompilerBtn = new QPushButton(QObject::tr("Refresh"), decompFooter);
   m_refreshDecompilerBtn->setObjectName("decompilerRefreshBtn");
-  m_refreshDecompilerBtn->setFixedHeight(20);
+  m_refreshDecompilerBtn->setMinimumHeight(ctrlMinH);
   connect(m_refreshDecompilerBtn, &QPushButton::clicked, this, &DisassemblyView::refreshDecompilerView);
 
   auto* targetLabel = new QLabel(QObject::tr("Target:"), decompFooter);
   m_targetLangCombo = new QComboBox(decompFooter);
   m_targetLangCombo->setObjectName("decompilerTargetCombo");
-  m_targetLangCombo->setFixedHeight(20);
+  m_targetLangCombo->setMinimumHeight(ctrlMinH);
   m_targetLangCombo->addItem(QStringLiteral("Approx C"), QStringLiteral("C"));
   m_targetLangCombo->addItem(QStringLiteral("C++ / MPI"), QStringLiteral("C++"));
   m_targetLangCombo->addItem(QStringLiteral("Pseudocode"), QStringLiteral("Pseudocode"));

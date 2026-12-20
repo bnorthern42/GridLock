@@ -68,7 +68,8 @@ TerminalSessionContainer::TerminalSessionContainer(QWidget* parent)
     m_newTabBtn->setToolTip(tr("New Terminal Tab"));
     m_newTabBtn->setCursor(Qt::PointingHandCursor);
     m_newTabBtn->setFocusPolicy(Qt::TabFocus);
-    m_newTabBtn->setFixedSize(28, 22);
+    const int btnH = (std::max)(22, QFontMetrics(gridlock::core::managers::ThemeManager::uiFont()).height() + 6);
+    m_newTabBtn->setMinimumSize((std::max)(28, btnH + 4), btnH);
     m_tabWidget->setCornerWidget(m_newTabBtn, Qt::TopRightCorner);
     m_newTabBtn->installEventFilter(this);
 
@@ -306,13 +307,16 @@ QVector<QColor> TerminalSessionContainer::activeAnsiPalette() const {
 void TerminalSessionContainer::reloadStyle() {
     TerminalDockWidget::reloadStyle();
     const auto pal = gridlock::core::managers::ThemeManager::activePalette();
+    const QFont uiF = gridlock::core::managers::ThemeManager::uiFont();
+    const double uiPt = uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.0;
+    const int tabMinH = (std::max)(22, QFontMetrics(uiF).height() + 6);
     setStyleSheet(QStringLiteral(
         "QWidget#TerminalDock { background-color: %1; border: none; }"
         "QTabWidget#terminalTabWidget::pane { border: none; background-color: %1; }"
         "QTabWidget#terminalTabWidget > QTabBar { background-color: %2; border-bottom: 1px solid %3; }"
         "QTabWidget#terminalTabWidget > QTabBar::tab { "
         "  background-color: %2; color: %4; border: none; border-right: 1px solid %3; "
-        "  padding: 2px 10px; font-size: 8.5pt; font-weight: 600; min-height: 20px; "
+        "  padding: 2px 10px; font-size: %8pt; font-weight: 600; min-height: %9px; "
         "}"
         "QTabWidget#terminalTabWidget > QTabBar::tab:selected { "
         "  background-color: %1; color: %5; border-bottom: 2px solid %6; "
@@ -322,12 +326,14 @@ void TerminalSessionContainer::reloadStyle() {
         "}"
         "QToolButton#terminalNewTabBtn { "
         "  background-color: %2; color: %5; border: none; border-left: 1px solid %3; "
-        "  font-size: 10pt; font-weight: 700; padding: 0px; margin: 0px; "
+        "  font-size: %10pt; font-weight: 700; padding: 0px; margin: 0px; "
         "}"
         "QToolButton#terminalNewTabBtn:hover { background-color: %7; color: %6; }"
         "QToolButton#terminalNewTabBtn:focus { border: 1.5px solid %6; }")
                       .arg(pal.canvasHex, pal.headerHex, pal.borderHex, pal.mutedTextHex,
-                           pal.textHex, pal.accentHex, pal.hoverHex));
+                           pal.textHex, pal.accentHex, pal.hoverHex,
+                           QString::number(uiPt, 'f', 1), QString::number(tabMinH),
+                           QString::number(uiPt + 1.0, 'f', 1)));
 
     for (int i = 0; i < sessionCount(); ++i) {
         if (TerminalDockWidget* sess = sessionAt(i)) {

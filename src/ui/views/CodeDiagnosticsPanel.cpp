@@ -100,9 +100,7 @@ void CodeDiagnosticsPanel::setupUi() {
   root->setContentsMargins(6, 4, 6, 4);
   root->setSpacing(4);
 
-  auto* toolbarRow = new QHBoxLayout();
-  toolbarRow->setContentsMargins(2, 2, 2, 2);
-  toolbarRow->setSpacing(6);
+  // Two-row compact toolbar.
 
   auto makeFilterPill = [this](const QString& objName, const QString& text, SeverityFilter mode) {
     auto* btn = new QToolButton(this);
@@ -157,15 +155,24 @@ void CodeDiagnosticsPanel::setupUi() {
   m_clearBtn->setToolTip(tr("Clear all listed LSP code diagnostics"));
   connect(m_clearBtn, &QPushButton::clicked, this, &CodeDiagnosticsPanel::clearAll);
 
-  toolbarRow->addWidget(m_allBtn);
-  toolbarRow->addWidget(m_errorsBtn);
-  toolbarRow->addWidget(m_warningsBtn);
-  toolbarRow->addWidget(m_infoBtn);
-  toolbarRow->addWidget(m_filterEdit, 1);
-  toolbarRow->addWidget(m_fixAllBtn);
-  toolbarRow->addWidget(m_collapseAllBtn);
-  toolbarRow->addWidget(m_clearBtn);
-  root->addLayout(toolbarRow);
+  auto* filterPillRow = new QHBoxLayout();
+  filterPillRow->setContentsMargins(2, 2, 2, 0);
+  filterPillRow->setSpacing(6);
+  filterPillRow->addWidget(m_allBtn);
+  filterPillRow->addWidget(m_errorsBtn);
+  filterPillRow->addWidget(m_warningsBtn);
+  filterPillRow->addWidget(m_infoBtn);
+  filterPillRow->addStretch(1);
+  root->addLayout(filterPillRow);
+
+  auto* actionRow = new QHBoxLayout();
+  actionRow->setContentsMargins(2, 0, 2, 2);
+  actionRow->setSpacing(6);
+  actionRow->addWidget(m_filterEdit, 1);
+  actionRow->addWidget(m_fixAllBtn);
+  actionRow->addWidget(m_collapseAllBtn);
+  actionRow->addWidget(m_clearBtn);
+  root->addLayout(actionRow);
 
   m_tree = new QTreeWidget(this);
   m_tree->setObjectName(QStringLiteral("codeDiagnosticsTree"));
@@ -587,7 +594,7 @@ void CodeDiagnosticsPanel::rebuildTree() {
       fixBtn->setCursor(Qt::PointingHandCursor);
       fixBtn->setFocusPolicy(Qt::NoFocus);
       fixBtn->setMinimumWidth(92);
-      fixBtn->setFixedHeight(22);
+      fixBtn->setMinimumHeight((std::max)(22, QFontMetrics(core::ThemeManager::uiFont()).height() + 6));
       fixBtn->setToolTip(tr("Jump to %1:%2 and show Quick Fix / Code Actions")
                              .arg(baseName)
                              .arg(lineOneBased));
@@ -675,7 +682,7 @@ void CodeDiagnosticsPanel::reloadStyle() {
       "QWidget#CodeDiagnosticsDock QTreeWidget#codeDiagnosticsTree::item:selected { background-color: %11; "
       "  color: %2; border: 1px solid %5; }\n"
       "QWidget#CodeDiagnosticsDock QPushButton#codeDiagRowQuickFixBtn { background-color: %1; color: %2; "
-      "  border: 1px solid %4; border-radius: 3px; padding: 1px 8px; font-size: 8.5pt; font-weight: 600; }\n"
+      "  border: 1px solid %4; border-radius: 3px; padding: 1px 8px; font-size: %9pt; font-weight: 600; }\n"
       "QWidget#CodeDiagnosticsDock QPushButton#codeDiagRowQuickFixBtn:hover { background-color: %6; border-color: %5; }\n")
                     .arg(pal.headerHex, pal.textHex, pal.canvasHex, pal.borderHex,
                          pal.accentHex, pal.surfaceHex, pal.contrastTextFor(pal.accentHex),

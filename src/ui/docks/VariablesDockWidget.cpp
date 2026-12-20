@@ -316,13 +316,17 @@ void VariablesDockWidget::setupUi() {
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    // Font-scaled header strip hosting Scope rank selector and live variable search bar.
+    // Two-row compact header strip so narrow side docks keep rank selector and filter readable.
     QWidget* headerBar = new QWidget(this);
     headerBar->setObjectName(QStringLiteral("variablesHeaderBar"));
 
-    QHBoxLayout* topBar = new QHBoxLayout(headerBar);
-    topBar->setContentsMargins(6, 2, 6, 2);
-    topBar->setSpacing(6);
+    QVBoxLayout* headerStack = new QVBoxLayout(headerBar);
+    headerStack->setContentsMargins(6, 3, 6, 3);
+    headerStack->setSpacing(4);
+
+    QHBoxLayout* scopeRow = new QHBoxLayout();
+    scopeRow->setContentsMargins(0, 0, 0, 0);
+    scopeRow->setSpacing(6);
     QLabel* scopeLabel = new QLabel(tr("Scope:"), headerBar);
     scopeLabel->setObjectName(QStringLiteral("variablesScopeLabel"));
     scopeLabel->setVisible(false);
@@ -333,15 +337,15 @@ void VariablesDockWidget::setupUi() {
     m_rankSelector->addItem(QStringLiteral("Rank 0 (Master)"), 0);
     m_rankSelector->setCurrentIndex(0);
     m_rankSelector->setVisible(false);
+    scopeRow->addWidget(scopeLabel);
+    scopeRow->addWidget(m_rankSelector, 1);
+    headerStack->addLayout(scopeRow);
 
     m_searchEdit = new QLineEdit(headerBar);
     m_searchEdit->setObjectName(QStringLiteral("variableSearchEdit"));
     m_searchEdit->setPlaceholderText(tr("Filter variables by name, value, or type..."));
     m_searchEdit->setClearButtonEnabled(true);
-
-    topBar->addWidget(scopeLabel);
-    topBar->addWidget(m_rankSelector, 0);
-    topBar->addWidget(m_searchEdit, 1);
+    headerStack->addWidget(m_searchEdit);
     layout->addWidget(headerBar);
     reloadStyle();
     connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeModeChanged,

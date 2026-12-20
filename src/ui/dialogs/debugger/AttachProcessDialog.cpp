@@ -3,6 +3,8 @@
  * @brief Implementation of the two-tab local `/proc` and remote `gdbserver`/QEMU attach dialog.
  */
 
+#include <QGuiApplication>
+#include <QScreen>
 #include "AttachProcessDialog.hpp"
 #include "../../../core/mpi/MpiLimits.hpp"
 #include "../../mainwindow/MainWindowDocCaptureHelpers.hpp"
@@ -72,8 +74,18 @@ AttachProcessDialog::AttachProcessDialog(QWidget* parent,
                                          const QString& sysctlPath)
     : QDialog(parent), m_procRoot(procRoot), m_sysctlPath(sysctlPath) {
   setWindowTitle(tr("Attach to Running Process / Remote GDB Target"));
-  setMinimumSize(740, 460);
-  resize(840, 520);
+  int minW = 740, minH = 460, targetW = 840, targetH = 520;
+  if (const QScreen* scr = parent ? parent->screen() : QGuiApplication::primaryScreen()) {
+    const QRect avail = scr->availableGeometry();
+    if (avail.width() > 0 && avail.height() > 0) {
+      const int maxW = (std::max)(480, avail.width() - 40);
+      const int maxH = (std::max)(340, avail.height() - 40);
+      minW = (std::min)(minW, maxW); minH = (std::min)(minH, maxH);
+      targetW = (std::min)(targetW, maxW); targetH = (std::min)(targetH, maxH);
+    }
+  }
+  setMinimumSize(minW, minH);
+  resize(targetW, targetH);
 
   auto* rootLayout = new QVBoxLayout(this);
   rootLayout->setContentsMargins(12, 12, 12, 12);

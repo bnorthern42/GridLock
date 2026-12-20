@@ -15,6 +15,8 @@
 #include <QVBoxLayout>
 #include <algorithm>
 
+#include <QGuiApplication>
+#include <QScreen>
 #include "../../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 
@@ -24,8 +26,18 @@ SignalCatchpointDialog::SignalCatchpointDialog(IBackendCoordinator* coordinator,
     : QDialog(parent) {
   setObjectName(QStringLiteral("SignalCatchpointDialog"));
   setWindowTitle(tr("Signals & Catchpoints"));
-  setMinimumSize(780, 560);
-  resize(860, 620);
+  int minW = 780, minH = 560, targetW = 860, targetH = 620;
+  if (const QScreen* scr = parent ? parent->screen() : QGuiApplication::primaryScreen()) {
+    const QRect avail = scr->availableGeometry();
+    if (avail.width() > 0 && avail.height() > 0) {
+      const int maxW = (std::max)(480, avail.width() - 40);
+      const int maxH = (std::max)(360, avail.height() - 40);
+      minW = (std::min)(minW, maxW); minH = (std::min)(minH, maxH);
+      targetW = (std::min)(targetW, maxW); targetH = (std::min)(targetH, maxH);
+    }
+  }
+  setMinimumSize(minW, minH);
+  resize(targetW, targetH);
 
   seedDefaultSignals();
   setupUi();

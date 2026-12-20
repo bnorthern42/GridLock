@@ -7,6 +7,8 @@
  * and synchronized double-click address navigation.
  */
 
+#include <QGuiApplication>
+#include <QScreen>
 #include "XrefInspectorDialog.hpp"
 
 #include <QColor>
@@ -42,8 +44,18 @@ XrefInspectorDialog::XrefInspectorDialog(QWidget* parent)
     : QDialog(parent) {
     setObjectName(QStringLiteral("XrefInspectorDialog"));
     setWindowTitle(tr("Cross References & Call Graph"));
-    setMinimumSize(760, 460);
-    resize(850, 520);
+    int minW = 760, minH = 460, targetW = 850, targetH = 520;
+    if (const QScreen* scr = parent ? parent->screen() : QGuiApplication::primaryScreen()) {
+        const QRect avail = scr->availableGeometry();
+        if (avail.width() > 0 && avail.height() > 0) {
+            const int maxW = (std::max)(480, avail.width() - 40);
+            const int maxH = (std::max)(340, avail.height() - 40);
+            minW = (std::min)(minW, maxW); minH = (std::min)(minH, maxH);
+            targetW = (std::min)(targetW, maxW); targetH = (std::min)(targetH, maxH);
+        }
+    }
+    setMinimumSize(minW, minH);
+    resize(targetW, targetH);
     setupUi();
     reloadStyle();
     connect(&core::ThemeManager::instance(), &core::ThemeManager::themeModeChanged,

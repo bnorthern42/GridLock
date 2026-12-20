@@ -20,6 +20,8 @@
 #include <QMessageBox>
 #include <QPixmap>
 #include <QPushButton>
+#include <QScreen>
+#include <QScrollArea>
 #include <QSysInfo>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -146,8 +148,18 @@ QString AboutDialog::buildSystemInfoHtml() {
 
 AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent) {
     setWindowTitle(QObject::tr("About GridLock Workstation"));
-    setMinimumSize(480, 340);
-    resize(520, 380);
+    int minW = 480, minH = 340, targetW = 520, targetH = 380;
+    if (const QScreen* scr = parent ? parent->screen() : QGuiApplication::primaryScreen()) {
+        const QRect avail = scr->availableGeometry();
+        if (avail.width() > 0 && avail.height() > 0) {
+            const int maxW = (std::max)(360, avail.width() - 40);
+            const int maxH = (std::max)(260, avail.height() - 40);
+            minW = (std::min)(minW, maxW); minH = (std::min)(minH, maxH);
+            targetW = (std::min)(targetW, maxW); targetH = (std::min)(targetH, maxH);
+        }
+    }
+    setMinimumSize(minW, minH);
+    resize(targetW, targetH);
     setStyleSheet(workstationDialogStyleSheet());
     connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeChanged,
             this, [this](const QString&) { setStyleSheet(workstationDialogStyleSheet()); });
@@ -156,7 +168,11 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent) {
     rootLayout->setContentsMargins(10, 10, 10, 10);
     rootLayout->setSpacing(8);
 
-    auto* card = new QGroupBox(QObject::tr("GridLock Multi-Rank HPC & Binary Workstation"), this);
+    auto* scrollArea = new QScrollArea(this);
+    scrollArea->setObjectName(QStringLiteral("aboutDialogScrollArea"));
+    scrollArea->setWidgetResizable(true);
+    scrollArea->setFrameShape(QFrame::NoFrame);
+    auto* card = new QGroupBox(QObject::tr("GridLock Multi-Rank HPC & Binary Workstation"), scrollArea);
     auto* cardLayout = new QVBoxLayout(card);
     cardLayout->setContentsMargins(10, 12, 10, 10);
     cardLayout->setSpacing(6);
@@ -202,12 +218,14 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent) {
     cardLayout->addWidget(envLabel);
     cardLayout->addWidget(noticesLabel);
     cardLayout->addStretch(1);
-    rootLayout->addWidget(card, 1);
+    scrollArea->setWidget(card);
+    rootLayout->addWidget(scrollArea, 1);
 
+    const int btnMinH = (std::max)(24, QFontMetrics(gridlock::core::ThemeManager::uiFont()).height() + 8);
     auto* btnRow = new QHBoxLayout();
     auto* copyBtn = new QPushButton(QObject::tr("Copy System Info"), this);
     copyBtn->setObjectName(QStringLiteral("aboutCopySystemInfoBtn"));
-    copyBtn->setFixedHeight(24);
+    copyBtn->setMinimumHeight(btnMinH);
     connect(copyBtn, &QPushButton::clicked, this, [copyBtn]() {
         if (QClipboard* cb = QGuiApplication::clipboard()) {
             cb->setText(AboutDialog::buildSystemInfoMarkdown());
@@ -220,7 +238,7 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent) {
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
     for (QAbstractButton* btn : buttons->buttons()) {
-        btn->setFixedHeight(24);
+        btn->setMinimumHeight(btnMinH);
     }
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
