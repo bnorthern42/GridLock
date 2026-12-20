@@ -85,6 +85,13 @@ void PaneLayoutController::registerPane(DetachablePaneHost* host) {
           });
 }
 
+void PaneLayoutController::unregisterPane(const QString& paneId) {
+  const QString clean = paneId.trimmed();
+  if (clean.isEmpty()) return;
+  m_hosts.remove(clean);
+  m_orderedIds.removeAll(clean);
+}
+
 bool PaneLayoutController::hasRegisteredPane(const QString& paneId) const {
   const QString clean = paneId.trimmed();
   if (clean.isEmpty()) return false;

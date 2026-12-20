@@ -69,6 +69,7 @@ class GitHistoryBisectTab final : public QWidget {
   [[nodiscard]] QTableWidget* reflogTable() const noexcept { return m_reflogTable; }
   [[nodiscard]] GitCommitGraphView* graphView() const noexcept { return m_graphView; }
   [[nodiscard]] DetachablePaneHost* graphPaneHost() const noexcept { return m_graphHost; }
+  [[nodiscard]] DetachablePaneHost* reflogPaneHost() const noexcept { return m_reflogHost; }
   [[nodiscard]] QTabWidget* subTabWidget() const noexcept { return m_subTabs; }
 
   /** @brief Pure parser for formatted `git log` output (`%H`, `%h`, `%G?`, `%GS`, `%an`, `%ad`, `%s`). */
@@ -122,6 +123,7 @@ class GitHistoryBisectTab final : public QWidget {
   QTabWidget* m_subTabs = nullptr;
   GitCommitGraphView* m_graphView = nullptr;
   DetachablePaneHost* m_graphHost = nullptr;
+  DetachablePaneHost* m_reflogHost = nullptr;
   QTableWidget* m_historyTable = nullptr;
   QTableWidget* m_reflogTable = nullptr;
   QPushButton* m_reflogBranchBtn = nullptr;

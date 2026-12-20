@@ -76,13 +76,6 @@ Run these sequentially before committing or reporting completion:
 * **Internal Links:** Inside `docs/*.md`, write links to sibling pages without the `.md` suffix (e.g., `[init.lua Reference](Init-Lua)`). Inside `README.md`, link to `docs/<Page>.md`.
 * **`CHANGELOG.md` Style:** Under `## [Unreleased]`, write short 1-2 line user-facing bullets (one feature, fix, or improvement per bullet; no clumped paragraphs or C++ class dumps). Strictly omit internal `#xyz` ticket IDs, audit row numbers, and hardening queue references.
 
-## Codebase Knowledge Graph (`graphify`)
-When `graphify` and `graphify-out/graph.json` are available in the workspace, prefer them first for architecture questions, multi-file refactors, and dependency tracing:
-* Read `graphify-out/GRAPH_REPORT.md` for community structure and key bridges.
-* Query via `graphify query "<question>"`, `graphify path "<SourceNode>" "<TargetNode>"`, and `graphify explain "<SymbolOrNode>"`.
-* Refresh after adding, moving, splitting, or removing source files via `graphify update . --force` (fast AST-only update; no API key required).
-* Fall back to standard search tools if `graphify` is unavailable. Never commit `graphify-out/` (gitignored).
-
 ## Agent Handoff Summary
 Keep final replies concise and scannable:
 * Summarize what changed with clickable file links.

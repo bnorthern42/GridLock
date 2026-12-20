@@ -49,6 +49,8 @@
 #include "../views/mpi/ServerRackView.hpp"
 #include "../widgets/caliper/CaliperProfileModel.hpp"
 #include "../widgets/caliper/CaliperProfilerView.hpp"
+#include "../widgets/DetachablePaneHost.hpp"
+#include "../widgets/PaneLayoutController.hpp"
 #ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
 #include <QFile>
 #include <QFileInfo>
@@ -116,6 +118,7 @@ void applyFloatingPanelChromeStyle(QDialog* dlg, const gridlock::core::ThemeMana
 
 struct DeclarativeSurfaceState {
   QHash<uint64_t, QPointer<QWidget>> panelWidgets;
+  QHash<uint64_t, QPointer<DetachablePaneHost>> bottomPanelHosts;
   QHash<uint64_t, QPointer<QDialog>> floatingPanelDialogs;
   QHash<uint64_t, GridLockPanelDockArea> panelDockAreas;
   QHash<uint64_t, QPointer<QFrame>> popupFrames;
@@ -140,12 +143,15 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
     if (state->rightPanelTabs) return state->rightPanelTabs.data();
     auto* dock = new QDockWidget(tr("Plugin Panels"), this);
     dock->setObjectName(QStringLiteral("PluginPanelsRightDock"));
-    dock->setAllowedAreas(Qt::RightDockWidgetArea | Qt::BottomDockWidgetArea);
+    dock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea | Qt::BottomDockWidgetArea);
     auto* tabs = new QTabWidget(dock);
     tabs->setObjectName(QStringLiteral("PluginRightRailTabs"));
     tabs->setDocumentMode(true);
     dock->setWidget(tabs);
+    setupDockTitleBar(dock, QStringLiteral("PLUGIN PANELS"));
+    m_dockHomeSlots.insert(dock, {nullptr, -1, Qt::RightDockWidgetArea});
     addDockWidget(Qt::RightDockWidgetArea, dock);
+    registerManagedSidebarDock(dock, QStringLiteral("plugins.panels"), tr("Plugin Panels"));
     state->rightPanelDock = dock;
     state->rightPanelTabs = tabs;
     return tabs;
@@ -348,6 +354,14 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
       if (state->rightPanelDock) state->rightPanelDock->show();
     } else if (m_bottomTabs) {
       m_bottomTabs->addTab(panelWidget, tabTitle);
+      const QString dynPaneId = QStringLiteral("plugins.panel.") + info.panelKey;
+      auto* host = new DetachablePaneHost(dynPaneId, tabTitle, panelWidget, this);
+      host->attachToTabSlot(m_bottomTabs, tabTitle, PaneDockArea::Bottom);
+      connect(host, &DetachablePaneHost::locationChanged, this,
+              [this](const QString&, PaneDockArea) { syncBottomTabsCornerControls(); });
+      if (m_gitPaneLayoutController) m_gitPaneLayoutController->registerPane(host);
+      state->bottomPanelHosts.insert(panelId, host);
+      syncBottomTabsCornerControls();
     } else {
       QTabWidget* rightTabs = ensureRightPanelDock();
       rightTabs->addTab(panelWidget, tabTitle);
@@ -380,8 +394,14 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
         state->rightPanelDock->hide();
       }
     } else if (m_bottomTabs) {
+      if (DetachablePaneHost* host = state->bottomPanelHosts.take(panelId).data()) {
+        if (host->location() != PaneDockArea::Bottom) (void)host->moveToArea(PaneDockArea::Bottom, false);
+        if (m_gitPaneLayoutController) m_gitPaneLayoutController->unregisterPane(host->paneId());
+        delete host;
+      }
       const int idx = m_bottomTabs->indexOf(w);
       if (idx >= 0) m_bottomTabs->removeTab(idx);
+      syncBottomTabsCornerControls();
     }
     w->setObjectName(QString());
     w->hide();

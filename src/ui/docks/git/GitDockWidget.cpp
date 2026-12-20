@@ -417,6 +417,9 @@ void GitDockWidget::registerPanesWith(GitPaneLayoutController* controller) {
   if (m_historyTab && m_historyTab->graphPaneHost()) {
     controller->registerPane(m_historyTab->graphPaneHost());
   }
+  if (m_historyTab && m_historyTab->reflogPaneHost()) {
+    controller->registerPane(m_historyTab->reflogPaneHost());
+  }
   if (m_historyTab && m_historyTab->graphView() && m_historyTab->graphView()->inspectorPaneHost()) {
     controller->registerPane(m_historyTab->graphView()->inspectorPaneHost());
   }

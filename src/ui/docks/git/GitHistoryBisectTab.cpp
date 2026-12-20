@@ -254,6 +254,9 @@ GitHistoryBisectTab::GitHistoryBisectTab(QWidget* parent) : QWidget(parent) {
       QStringLiteral("git.graph"), tr("Commit Graph"), m_graphView, this);
   m_graphHost->attachToTabSlot(m_subTabs, tr("Commit Graph"));
   m_graphHost->attachToggleButton(m_graphView->popOutButton());
+  m_reflogHost = new DetachablePaneHost(
+      QStringLiteral("git.reflog"), tr("Git History & Reflog"), splitter, this);
+  m_reflogHost->attachToTabSlot(m_subTabs, tr("History && Reflog"));
   connect(m_graphView, &GitCommitGraphView::moveMenuRequested, this,
           [this](const QPoint& globalPos) {
             if (m_graphHost) m_graphHost->showMoveContextMenu(globalPos, m_graphView);
@@ -262,8 +265,9 @@ GitHistoryBisectTab::GitHistoryBisectTab(QWidget* parent) : QWidget(parent) {
     subBar->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(subBar, &QTabBar::customContextMenuRequested, this, [this, subBar](const QPoint& pos) {
       const int idx = subBar->tabAt(pos);
-      if (idx == 0 && m_graphHost) {
-        m_graphHost->showMoveContextMenu(subBar->mapToGlobal(pos), subBar);
+      DetachablePaneHost* targetHost = (idx == 0) ? m_graphHost : ((idx == 1) ? m_reflogHost : nullptr);
+      if (targetHost) {
+        targetHost->showMoveContextMenu(subBar->mapToGlobal(pos), subBar);
       }
     });
   }

@@ -44,6 +44,9 @@ class PaneLayoutController final : public QObject {
   /** @brief Registers or updates @p host under its canonical @c paneId(). */
   void registerPane(DetachablePaneHost* host);
 
+  /** @brief Removes @p paneId from the registry when a dynamic plugin pane is destroyed. */
+  void unregisterPane(const QString& paneId);
+
   /** @brief Returns true if @p paneId is already registered without triggering lazy callbacks. */
   [[nodiscard]] bool hasRegisteredPane(const QString& paneId) const;
 
