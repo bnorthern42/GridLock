@@ -33,6 +33,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Improved `README.md` and `docs/Installation-and-Building.md` with collapsible install/build sections and neutral open-source scope wording.
 - Regenerated Dark and Light documentation screenshots at `2x` HiDPI after light-theme, Find in Files, and Watch dock updates.
 - Added a default `procRoot` parameter to `/proc/<pid>/smaps` and `/proc/<pid>/maps` memory-profiler collection so synthetic fixtures can be parsed without host procfs.
+- Scaled dock, toolbar, dialog, and timing-plot controls from font metrics instead of rigid pixel caps and tiny fonts for clean HiDPI rendering.
+- Split crowded single-row toolbars in **Caliper Profiler**, **Code Diagnostics**, and **Variables** docks into two compact rows for narrow layouts.
+- Wrapped tall dialog bodies in scroll areas (`AboutDialog`, `ConditionalBreakpointDialog`) and clamped dock/dialog minimums and Git gutter popovers to screen `availableGeometry()`.
+- Added accessible names to icon-only, glyph-only, and bit-toggle buttons across toolbars, dock headers, find bars, calculator, and popups.
+- Added keyboard focus, Arrow/Enter/Escape navigation, and visible focus rings to the Caliper Flamegraph, MPI Cartesian Grid, and OpenMP Task canvases.
+- Standardized `QDialogButtonBox` layouts and empty-state views across dialogs and docks, added Project Explorer symbol tooltips, and unified editor split tab-bar behavior.
+- Clarified in **Preferences -> Appearance** that theme import and removal file actions take effect immediately.
+- Defaulted destructive `/dev/shm` cleanup confirmation prompts to **Cancel** to prevent accidental confirmation.
 
 ### Fixed
 - Fixed light-mode theming in the **Find in Files** pane and corrected light color scheme palettes for consistent contrast.
@@ -44,6 +52,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed inline editing in the **Registers View** to reject and revert invalid hex/literal values and refresh the SIMD tree on valid updates.
 - Fixed LSP workspace edit byte-offset conversion so mid-surrogate UTF-16 offsets clamp to UTF-8 character boundaries instead of splitting 4-byte characters.
 - Fixed the LSP completion popup preview drawer toggle button stealing focus so pressing `Tab` reliably accepts the selected completion.
+- Fixed `MemView` repaint overhead by refreshing theme styles on theme change and show instead of inside `paintEvent`.
+- Fixed UI stalls by running Caliper profiler fallback queries, fallback terminal shell startup, and checkpoint `/proc/<pid>` safety scans asynchronously.
+- Cached editor gutter and `WhatKeyPopup` icons by theme generation and stopped rebuilding `LspCompletionPopup` chrome on hover or selection changes.
+- Unified dark/light theme polarity and `>= 4.5:1` contrast across Register, Disassembly CFG, Server Rack, Binary Nav, Symbols, Array Plot, and Command Palette views.
+- Fixed file icon theming by caching icons separately for dark and light modes with darkened light-mode hues.
+- Fixed live theme switching so open `CommandPaletteDialog`, `AttachProcessDialog`, `AboutDialog`, `SnippetSettingsPage`, plugin popups/toasts, and `LspCompletionPopup` badges update immediately.
+- Routed remaining hardcoded colors and fonts in editor overlays, memory views, disassembly views, and the MPI project wizard through `ThemeManager` helpers.
+- Scoped container and dialog stylesheets to prevent style leaks into nested tabs and child dialogs, and added palette-backed `:disabled` states.
+- Fixed **Preferences** validation and rollback so HPC port ranges are validated before committing other pages and **Cancel** rolls back staged layout-profile and snippet edits.
+- Restored visible `:focus` borders on interactive controls, added `Escape` dismissal for plugin popups and toasts, and unified item-view `activated` handling to prevent duplicate activation.
 
 ### Testing & Reliability
 - Added unit tests for `init.lua` loading, modular `require(...)`, sandbox/watchdog aborts, invalid setting warnings, and `--no-init-lua` safe-mode skipping.
