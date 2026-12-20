@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Added a multi-language refactoring and code manipulation framework with versioned UTF-8 edit validation, atomic single-step undo transactions (`WorkspaceEditTransaction`), built-in C/C++/Fortran/Assembly providers, and an async `LspRefactorAdapter`.
+- Added local C/C++ refactoring and code generation engines for Extract Function / Method, Constructor Generation, Rule of 5 Special Members (`Default`/`Delete`/`Stub`), Comparison Operators (`==`/`!=` and C++20 defaulted `<=>`), and synchronized `.hpp` <-> `.cpp` definition moves.
+- Added themed refactor dialogs (`RefactorPreviewDialog`, `FieldMethodPickerDialog`, `ExtractDialog`), a dynamic **Refactor / Generate** context and Edit submenu, and searchable **Command Palette** actions.
+- Added unified detachable tool and dock panes (`DetachablePaneHost` / `PaneLayoutController`) with resizable floating windows, a left-side **Pop Out / Redock** toggle, a themed **Move** dropdown, and Lua `gl.layout.*` scripting.
+- Added built-in Git merge conflict resolution (`Accept Ours` / `Accept Theirs` / `Accept Both`), unified themed diff coloring across Git views, and open-in-editor actions from Git file lists.
+- Added formatted Doxygen tag rendering in `LspCompletionPreviewDrawer` using active theme colors and an **Always** / **Hover only** completion documentation preference in **Preferences -> Editing**.
 - Added headless Lua batch scripting (`--batch-script <script.lua>`) with project builds (`batch.build`), target launch/control, `batch.on_break` breakpoint inspection callbacks, structured file/report outputs, and a runaway-loop watchdog.
 - Added global `<config_dir>/init.lua` configuration with modular `require(...)` loading, a declarative `gridlock.*` API, `--no-init-lua` safe mode, **Tools -> Reload / Open init.lua** actions, and `docs/Init-Lua.md` + `docs/Custom-Distributions.md`.
 - Added an optional **Emacs editing mode** in **Preferences -> Editing** with standard movement chords, mark/region selection, a 32-entry kill ring, `C-g` cancellation, and `C-x` prefix chords.
@@ -27,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added a built-in Slurm reference manual (`docs/reference/Slurm.md`) and published the `v0.18` roadmap (`docs/Roadmap-v0.18.md` and `ROADMAP.md`).
 
 ### Changed
+- Switched primary CI and developer test verification to **Bazel** while keeping **CMake** first-class for users and **Meson** supported for builds and release packaging.
 - Creating a new file or folder in **Project Explorer** now uses an inline tree editor instead of a modal popup dialog.
 - Added a "Do not show again" checkbox to the exit confirmation dialog, persisting the choice before closing when confirmed.
 - Updated the **Execution Control Center** header to show the active category name (for example, `Event Points: Catchpoints`).
@@ -37,6 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Improved `README.md` (including structured Core Pillars tables) and `docs/Installation-and-Building.md`, and regenerated Dark and Light documentation screenshots at `2x` HiDPI.
 
 ### Fixed
+- Anchored `LspCompletionPopup` and `LspCompletionPreviewDrawer` directly to the editor cursor on Wayland/X11 and prevented premature dismissal during typing.
+- Embedded offline `docs/reference/*.md` manuals into Qt resources and fixed `ref:gdb` / `ref:*` link routing and companion Markdown navigation across working directories.
 - Tightened editor tab height and borders and added vertical breathing room below the tab bar so line 1 no longer appears crowded or overlapped.
 - Aligned the editor edge column line to exact character columns and kept it visible across the active cursor line and selections while staying behind text.
 - Right-clicking the editor gutter now opens the context menu without toggling breakpoints on that line.
@@ -50,7 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added `Escape` dismissal for plugin popups and toasts, unified item-view `activated` handling, and made Quick Fix buttons keyboard-focusable.
 
 ### Testing & Reliability
-- Added headless unit and integration tests for `init.lua`, Lua batch mode, CLI flags, OS-thread deadlock detection, soft word wrap, Git services/UI, file color highlighting, and Lua `gl.git.*` / `gl.colors.*` bindings.
+- Added headless unit, dialog smoke, and end-to-end tests for refactoring engines/dialogs/transactions, detachable panes, `init.lua`, Lua batch mode, CLI flags, OS-thread deadlock detection, soft word wrap, Git services/UI, file color highlighting, and Lua `gl.git.*` / `gl.colors.*` bindings.
 - Hardened core math/ABI/memory, editor/LSP/Emacs, debugger/MPI/Slurm/PMPI, UI/Preferences rollback, and plugin security test coverage while removing redundant duplicate tests.
 
 ## [0.17.5] - 2026-12-17

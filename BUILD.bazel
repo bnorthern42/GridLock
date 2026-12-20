@@ -1865,3 +1865,20 @@ cc_test(
     tags = ["exclusive"],
     deps = [":gridlock_ui", ":test_refactor_dialogs_moc"],
 )
+
+qt_moc_cpp(
+    name = "test_refactor_e2e_moc",
+    src = "tests/ui/test_refactor_e2e.cpp",
+)
+
+cc_test(
+    name = "test_refactor_e2e",
+    srcs = [
+        "tests/ui/test_refactor_e2e.cpp",
+        ":gridlock_resources_cpp",
+    ],
+    copts = QT_WIDGET_TEST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    tags = ["exclusive"],
+    deps = [":gridlock_ui", ":test_refactor_e2e_moc"],
+)

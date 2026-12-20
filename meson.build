@@ -2146,6 +2146,19 @@ test('test_refactor_dialogs', test_refactor_dialogs,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 
+test_refactor_e2e = executable('test_refactor_e2e',
+  ['tests/ui/test_refactor_e2e.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_refactor_e2e.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, gridlock_core_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_refactor_e2e', test_refactor_e2e,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
 test_file_color_highlight = executable('test_file_color_highlight',
   ['tests/core/test_file_color_highlight.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_file_color_highlight.cpp', dependencies : qt6_dep),

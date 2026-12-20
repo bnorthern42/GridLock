@@ -1875,6 +1875,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(test_refactor_dialogs PRIVATE gridlock_ui gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(test_refactor_dialogs test_refactor_dialogs)
 
+  add_executable(test_refactor_e2e tests/ui/test_refactor_e2e.cpp ${GRIDLOCK_QRC_FILES})
+  target_link_libraries(test_refactor_e2e PRIVATE gridlock_ui gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(test_refactor_e2e test_refactor_e2e)
+
   add_executable(test_execution_control_core tests/core/test_execution_control_core.cpp)
   target_link_libraries(test_execution_control_core PRIVATE gridlock_hpc Qt6::Test)
   gridlock_register_offscreen_test(test_execution_control_core test_execution_control_core)
