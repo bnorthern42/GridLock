@@ -9,6 +9,7 @@
 #include <QCheckBox>
 #include <QDir>
 #include <QDockWidget>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFontInfo>
 #include <QLabel>
@@ -29,10 +30,12 @@
 #include <QTreeView>
 #include <QTreeWidget>
 #include <QtTest/QtTest>
+#include <memory>
 
 #include "core/managers/ConfigManager.hpp"
 #include "core/managers/ShortcutManager.hpp"
 #include "core/managers/ThemeManager.hpp"
+#include "core/utils/WorkspaceReplaceEngine.hpp"
 #include "ui/EditorTabManager.hpp"
 #include "ui/dialogs/search/CommandPaletteDialog.hpp"
 #include "ui/docks/FindInFilesDockWidget.hpp"
@@ -634,6 +637,107 @@ void TestMainWindowUI::testInlineFindReplaceAndFindInFilesDockSync() {
     QApplication::sendEvent(consoleCmd, &focusOutEv);
     QApplication::processEvents();
     QVERIFY(!popup->isVisible());
+  }
+
+  // 9. Hardening Row #33: InlineFindBar invalid-regex error/recovery on QPlainTextEdit,
+  //    WorkspaceReplaceEngine + FindInFilesDockWidget catastrophic-backtracking timeout guard,
+  //    and large-workspace rapid search cancellation + mid-flight destructor safety.
+  {
+    QPlainTextEdit plainHost;
+    plainHost.setPlainText(QStringLiteral("alpha_1 beta_2 alpha_3\n"));
+    gridlock::ui::InlineFindBar plainFind(&plainHost);
+    plainFind.openReplaceAndFocus();
+    plainFind.setRegex(true);
+
+    for (const QString& badPat : {QStringLiteral("(unclosed"), QStringLiteral("*bad"), QStringLiteral("[a-")}) {
+      plainFind.setSearchText(badPat);
+      QApplication::processEvents();
+      QVERIFY(plainFind.findEdit()->property("gl_invalid_regex").toBool());
+      QVERIFY(!plainFind.regexErrorString().isEmpty());
+      QCOMPARE(plainFind.matchCount(), 0);
+      QVERIFY(!plainFind.replaceCurrent());
+      QCOMPARE(plainFind.replaceAll(), 0);
+    }
+
+    plainFind.setSearchText(QStringLiteral("alpha_\\d+"));
+    QApplication::processEvents();
+    QVERIFY(!plainFind.findEdit()->property("gl_invalid_regex").toBool());
+    QVERIFY(plainFind.regexErrorString().isEmpty());
+    QCOMPARE(plainFind.matchCount(), 2);
+
+    // Catastrophic-backtracking safety/timeout guard (engine + dock UI).
+    QTemporaryDir stressWs;
+    QVERIFY(stressWs.isValid());
+    {
+      QFile evilFile(stressWs.filePath(QStringLiteral("backtrack.txt")));
+      QVERIFY(evilFile.open(QIODevice::WriteOnly | QIODevice::Text));
+      evilFile.write((QString(64, QLatin1Char('a')) + QStringLiteral("!\n")).toUtf8());
+    }
+
+    gridlock::core::utils::WorkspaceReplaceRequest btReq;
+    btReq.workspaceRoot = stressWs.path();
+    btReq.query = QStringLiteral("(a+)+$");
+    btReq.options.useRegex = true;
+    btReq.regexTimeout = std::chrono::milliseconds(100);
+    QElapsedTimer btTimer;
+    btTimer.start();
+    const auto btRes = gridlock::core::utils::WorkspaceReplaceEngine::preview(btReq);
+    QVERIFY2(btTimer.elapsed() < 2500,
+             qPrintable(QStringLiteral("Backtracking guard took %1 ms").arg(btTimer.elapsed())));
+    QVERIFY(btRes.valid);
+    QVERIFY(btRes.timedOut);
+    QVERIFY(!btRes.errorString.isEmpty());
+
+    gridlock::ui::FindInFilesDockWidget stressFind;
+    stressFind.setWorkspaceRoot(stressWs.path());
+    auto* sqEdit = stressFind.findChild<QLineEdit*>(QStringLiteral("findInFilesQueryEdit"));
+    auto* sRegexBtn = stressFind.findChild<QToolButton*>(QStringLiteral("findInFilesRegexBtn"));
+    auto* sStatus = stressFind.findChild<QLabel*>(QStringLiteral("findInFilesStatusLabel"));
+    auto* sRepAll = stressFind.findChild<QPushButton*>(QStringLiteral("findInFilesReplaceAllBtn"));
+    auto* sTree = stressFind.findChild<QTreeWidget*>(QStringLiteral("findInFilesResultsTree"));
+    QVERIFY(sqEdit && sRegexBtn && sStatus && sRepAll && sTree);
+
+    sRegexBtn->setChecked(true);
+    sqEdit->setText(QStringLiteral("(a+)+$"));
+    stressFind.runSearch();
+    QTRY_VERIFY_WITH_TIMEOUT(sStatus->property("statusError").toBool() &&
+                                 sStatus->text().contains(QStringLiteral("timed out"), Qt::CaseInsensitive),
+                             4000);
+    QVERIFY(!sRepAll->isEnabled());
+    QCOMPARE(sTree->topLevelItemCount(), 0);
+
+    // Large-workspace rapid cancellation stress (220 files, 8 back-to-back searches + mid-flight destruction).
+    QTemporaryDir bulkWs;
+    QVERIFY(bulkWs.isValid());
+    for (int i = 0; i < 220; ++i) {
+      QFile f(bulkWs.filePath(QStringLiteral("mod_%1.cpp").arg(i, 3, 10, QLatin1Char('0'))));
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+      f.write("int COMMON_TOKEN = 1;\nint filler_line_alpha = 2;\n");
+      if (i == 219) f.write("int UNIQUE_FINAL_NEEDLE_999 = 42;\n");
+    }
+
+    sRegexBtn->setChecked(false);
+    stressFind.setWorkspaceRoot(bulkWs.path());
+    for (int burst = 0; burst < 7; ++burst) {
+      sqEdit->setText((burst % 2 == 0) ? QStringLiteral("COMMON_TOKEN") : QStringLiteral("filler_line_alpha"));
+      stressFind.runSearch();
+    }
+    sqEdit->setText(QStringLiteral("UNIQUE_FINAL_NEEDLE_999"));
+    stressFind.runSearch();
+    QTRY_VERIFY_WITH_TIMEOUT(sTree->topLevelItemCount() == 1 &&
+                                 sStatus->text().contains(QStringLiteral("1 matches in 1 files")),
+                             5000);
+    QVERIFY(sTree->topLevelItem(0)->text(0).contains(QStringLiteral("mod_219.cpp")));
+
+    // Destroying FindInFilesDockWidget while an async workspace scan is in-flight cancels and joins cleanly.
+    auto ephemeralFind = std::make_unique<gridlock::ui::FindInFilesDockWidget>();
+    ephemeralFind->setWorkspaceRoot(bulkWs.path());
+    auto* eQuery = ephemeralFind->findChild<QLineEdit*>(QStringLiteral("findInFilesQueryEdit"));
+    QVERIFY(eQuery != nullptr);
+    eQuery->setText(QStringLiteral("COMMON_TOKEN"));
+    ephemeralFind->runSearch();
+    ephemeralFind.reset();
+    QApplication::processEvents();
   }
 
   mw.hide();

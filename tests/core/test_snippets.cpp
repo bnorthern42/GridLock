@@ -6,9 +6,14 @@
 
 #include <QDir>
 #include <QFile>
+#include <QHostAddress>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QScopeGuard>
 #include <QTableWidget>
+#include <QTcpServer>
 #include <QTemporaryDir>
 #include <QTextBlock>
 #include <QTextDocument>
@@ -613,6 +618,154 @@ class TestSnippets : public QObject {
     QVERIFY(funcCol != kwCol);
     QVERIFY(funcCol != macroCol);
     QVERIFY(macroCol != typeCol);
+  }
+
+  void offlineNetworkFailureMalformedJsonTomlAndImportTabConflicts() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir repoDir;
+    QVERIFY(cfgDir.isValid() && repoDir.isValid());
+    const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    const auto restoreCfg = qScopeGuard([&]() {
+      if (prevCfg.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+      else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg);
+      gridlock::core::ConfigManager::s_configDirOverride().clear();
+    });
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+    gridlock::core::ConfigManager::s_configDirOverride().clear();
+
+    // 1. Malformed forge tree API JSON inputs return empty cleanly without crashing.
+    QVERIFY(SnippetPackImporter::parseForgeTreeApiJson("{not valid json", QStringLiteral("github")).isEmpty());
+    QVERIFY(SnippetPackImporter::parseForgeTreeApiJson("[1,2,3]", QStringLiteral("github")).isEmpty());
+    QVERIFY(SnippetPackImporter::parseForgeTreeApiJson("{\"tree\":\"not-array\"}", QStringLiteral("github")).isEmpty());
+    QVERIFY(SnippetPackImporter::parseForgeTreeApiJson("{\"not\":\"array\"}", QStringLiteral("gitlab")).isEmpty());
+    QVERIFY(SnippetPackImporter::parseForgeTreeApiJson(
+                R"({"tree":[{"type":"tree","path":"snippets-dir.toml"},{"type":"blob"}]})",
+                QStringLiteral("github"))
+                .isEmpty());
+
+    // 2. Malformed, empty, and incomplete TOML snippet packs are rejected with diagnostics.
+    const ResolvedSnippetSource dummySrc = SnippetPackImporter::resolveSourceUrl(repoDir.path());
+    SnippetPackDocument doc;
+    QString err;
+    QVERIFY(!SnippetPackImporter::validatePackToml(QStringLiteral("[pack\nunterminated"), dummySrc,
+                                                   QStringLiteral("main"), &doc, &err));
+    QVERIFY(!err.isEmpty());
+    err.clear();
+    QVERIFY(!SnippetPackImporter::validatePackToml(QStringLiteral("[pack]\ntitle = \"Empty\"\n"), dummySrc,
+                                                   QStringLiteral("main"), &doc, &err));
+    QVERIFY(!err.isEmpty());
+    err.clear();
+    QVERIFY(!SnippetPackImporter::validatePackToml(
+        QStringLiteral("[[snippet]]\nname = \"NoBody\"\nprefix = \"nb\"\n"), dummySrc,
+        QStringLiteral("main"), &doc, &err));
+    QVERIFY(!err.isEmpty());
+
+    // 3. Offline HTTP network failure & immediate cancellation via ephemeral closed localhost port.
+    QTcpServer portProbe;
+    QVERIFY(portProbe.listen(QHostAddress::LocalHost, 0));
+    const quint16 closedPort = portProbe.serverPort();
+    portProbe.close();
+    const QString offlineUrl =
+        QStringLiteral("http://127.0.0.1:%1/snippets-offline.toml").arg(closedPort);
+
+    {
+      SnippetPackImporter importer;
+      QList<SnippetImportPreviewResult> received;
+      QObject::connect(&importer, &SnippetPackImporter::previewReady, &importer,
+                       [&](const SnippetImportPreviewResult& r) { received.append(r); });
+      QVERIFY(importer.startFetchPreview(offlineUrl));
+      QTRY_VERIFY_WITH_TIMEOUT(received.size() == 1, 5000);
+      const auto res = received.takeFirst();
+      QVERIFY(!res.success);
+      QVERIFY2(res.error.contains(QStringLiteral("HTTP fetch failed"), Qt::CaseInsensitive),
+               qPrintable(res.error));
+      QVERIFY(!importer.isRunning());
+
+      // Immediate cancellation resets running state and suppresses stale previewReady delivery.
+      QVERIFY(importer.startFetchPreview(offlineUrl));
+      importer.cancel();
+      QVERIFY(!importer.isRunning());
+      QTest::qWait(80);
+      QCOMPARE(received.size(), 0);
+
+      // Invalid/empty source URL fails synchronously with clean error emission.
+      QVERIFY(!importer.startFetchPreview(QStringLiteral("   ")));
+      QCOMPARE(received.size(), 1);
+      const auto badRes = received.takeFirst();
+      QVERIFY(!badRes.success);
+      QVERIFY(!badRes.error.isEmpty());
+    }
+
+    // 4. SnippetSettingsImportTab: malformed pack rejection, duplicate-prefix conflict detection & rename resolution.
+    auto writeFile = [&](const QString& name, const QByteArray& content) {
+      QFile f(repoDir.filePath(name));
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+      QCOMPARE(f.write(content), content.size());
+      f.close();
+    };
+    writeFile(QStringLiteral("snippets-conflict.toml"),
+              "[pack]\ntitle = \"Conflict Pack\"\nlanguage = \"cpp\"\nversion = \"1.0.0\"\n\n"
+              "[[snippet]]\nname = \"Colliding Loop\"\nprefix = \"fori\"\nlanguage = \"cpp\"\n"
+              "body = '''for (int i = 0; i < ${1:N}; ++i) { $0 }'''\n");
+    writeFile(QStringLiteral("snippets-corrupt.toml"), "[pack\ntitle = \"Broken\"\n");
+
+    gridlock::ui::SnippetSettingsPage page;
+    auto* urlEdit = page.findChild<QLineEdit*>(QStringLiteral("snippetImportUrlEdit"));
+    auto* fetchBtn = page.findChild<QPushButton*>(QStringLiteral("snippetFetchPreviewBtn"));
+    auto* discTable = page.findChild<QTableWidget*>(QStringLiteral("discoveredSnippetPacksTable"));
+    auto* previewTable = page.findChild<QTableWidget*>(QStringLiteral("snippetImportPreviewTable"));
+    auto* installBtn = page.findChild<QPushButton*>(QStringLiteral("snippetInstallSelectedBtn"));
+    auto* installedTable = page.findChild<QTableWidget*>(QStringLiteral("installedSnippetPacksTable"));
+    QVERIFY(urlEdit && fetchBtn && discTable && previewTable && installBtn && installedTable);
+
+    urlEdit->setText(repoDir.path());
+    fetchBtn->click();
+    QTRY_VERIFY_WITH_TIMEOUT(discTable->rowCount() == 2, 3000);
+
+    int validRow = -1;
+    bool sawInvalidRow = false;
+    for (int r = 0; r < discTable->rowCount(); ++r) {
+      const QString statusTxt = discTable->item(r, 5) ? discTable->item(r, 5)->text() : QString();
+      if (statusTxt.contains(QStringLiteral("Invalid"), Qt::CaseInsensitive)) {
+        sawInvalidRow = true;
+      } else {
+        validRow = r;
+      }
+    }
+    QVERIFY(sawInvalidRow);
+    QVERIFY(validRow >= 0);
+
+    discTable->setCurrentCell(validRow, 1);
+    QTRY_VERIFY_WITH_TIMEOUT(previewTable->rowCount() == 1, 2000);
+    QTableWidgetItem* trigItem = previewTable->item(0, 0);
+    QVERIFY(trigItem != nullptr);
+    QCOMPARE(trigItem->text(), QStringLiteral("fori"));
+    QVERIFY2(trigItem->toolTip().contains(QStringLiteral("already exists"), Qt::CaseInsensitive),
+             qPrintable(trigItem->toolTip()));
+
+    // Resolve duplicate-prefix conflict by renaming in-place, verify re-selection clears warning, then install.
+    trigItem->setText(QStringLiteral("fori_resolved"));
+    QApplication::processEvents();
+    discTable->setCurrentCell(validRow == 0 ? 1 : 0, 1);
+    discTable->setCurrentCell(validRow, 1);
+    QApplication::processEvents();
+    QVERIFY(previewTable->item(0, 0) != nullptr);
+    QCOMPARE(previewTable->item(0, 0)->text(), QStringLiteral("fori_resolved"));
+    QVERIFY(!previewTable->item(0, 0)->toolTip().contains(QStringLiteral("already exists"), Qt::CaseInsensitive));
+    QVERIFY(installBtn->isEnabled());
+    installBtn->click();
+    QApplication::processEvents();
+
+    const auto packs = SnippetRegistry::discoverInstalledPacks();
+    QCOMPARE(packs.size(), 1);
+    QCOMPARE(packs[0].snippets.size(), 1);
+    QCOMPARE(packs[0].snippets[0].prefix, QStringLiteral("fori_resolved"));
+    QCOMPARE(installedTable->rowCount(), 1);
+
+    // Offline HTTP fetch via UI disables install button and reports failure cleanly.
+    urlEdit->setText(offlineUrl);
+    fetchBtn->click();
+    QTRY_VERIFY_WITH_TIMEOUT(!installBtn->isEnabled() && discTable->rowCount() == 0, 5000);
   }
 };
 

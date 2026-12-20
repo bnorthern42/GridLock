@@ -6,6 +6,7 @@
 #include "test_ui.hpp"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDir>
@@ -13,14 +14,17 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
+#include <QSignalSpy>
 #include <QSpinBox>
 #include <QTableWidget>
 #include <QTemporaryDir>
+#include <QToolButton>
 #include <QTreeView>
 #include <memory>
 
@@ -33,9 +37,12 @@
 #include "core/managers/ShortcutManager.hpp"
 #include "core/models/VariableTreeModel.hpp"
 #include "ui/dialogs/debugger/EventPointEditorDialog.hpp"
+#include "ui/dialogs/project/EnvVarsEditorWidget.hpp"
 #include "ui/dialogs/project/LaunchConfigDialog.hpp"
 #include "ui/dialogs/project/ProjectSettingsDialog.hpp"
+#include "ui/dialogs/project/ProjectWizard.hpp"
 #include "ui/dialogs/search/CommandPaletteDialog.hpp"
+#include "ui/docks/BuildDiagnosticsDockWidget.hpp"
 #include "ui/docks/SymbolsDockWidget.hpp"
 #include "ui/docks/VariablesDockWidget.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
@@ -344,6 +351,152 @@ void TestMainWindowUI::testLaunchConfigDialogEnvEditorAndRunWithoutDebugger() {
       QVERIFY2(bottomTabs->currentWidget() && bottomTabs->currentWidget()->objectName() == QStringLiteral("MemViewDock"),
                "Activating a string in SymbolsDockWidget must surface MemView");
     }
+  }
+
+  // 7. Hardening Row #35: EnvVarsEditorWidget malformed syntax handling, ProjectWizardMpi topology/launcher
+  //    switching & validation diagnostics, plus BuildDiagnosticsDockWidget missing-compiler & cancellation cleanup.
+  {
+    gridlock::ui::EnvVarsEditorWidget envEditor;
+    auto* envTable = envEditor.findChild<QTableWidget*>(QStringLiteral("envVarsTable"));
+    auto* addBtn = envEditor.findChild<QPushButton*>(QStringLiteral("envVarsAddBtn"));
+    auto* removeBtn = envEditor.findChild<QPushButton*>(QStringLiteral("envVarsRemoveBtn"));
+    auto* valLbl = envEditor.findChild<QLabel*>(QStringLiteral("envVarsValidationLabel"));
+    QVERIFY(envTable && addBtn && removeBtn && valLbl);
+
+    envEditor.setSerializedEnvironment(
+        QStringLiteral("GOOD_A=1\nNO_EQUALS_TOKEN\n=EMPTY_KEY_VAL\n   =SPACE_KEY\nFLAGS=-O2 -DMODE=FAST\n\n"));
+    const auto parsedMap = envEditor.environmentMap();
+    QCOMPARE(parsedMap.value(QStringLiteral("GOOD_A")), QStringLiteral("1"));
+    QCOMPARE(parsedMap.value(QStringLiteral("FLAGS")), QStringLiteral("-O2 -DMODE=FAST"));
+    QVERIFY(!parsedMap.contains(QString()));
+    QVERIFY(!parsedMap.contains(QStringLiteral("NO_EQUALS_TOKEN")));
+    const QString serialized = envEditor.serializedEnvironment();
+    QVERIFY(serialized.contains(QStringLiteral("GOOD_A=1")));
+    QVERIFY(serialized.contains(QStringLiteral("FLAGS=-O2 -DMODE=FAST")));
+    QVERIFY(!serialized.contains(QStringLiteral("=EMPTY_KEY_VAL")));
+
+    // Interactive KEY=VALUE auto-split in column 0 vs malformed "=VALUE" validation banner.
+    addBtn->click();
+    const int splitRow = envTable->rowCount() - 1;
+    envTable->item(splitRow, 0)->setText(QStringLiteral("AUTO_KEY=val=2"));
+    QCOMPARE(envTable->item(splitRow, 0)->text(), QStringLiteral("AUTO_KEY"));
+    QCOMPARE(envTable->item(splitRow, 1)->text(), QStringLiteral("val=2"));
+    QVERIFY(valLbl->isHidden());
+
+    addBtn->click();
+    const int badRow = envTable->rowCount() - 1;
+    envTable->item(badRow, 0)->setText(QStringLiteral("=orphan_val"));
+    QVERIFY(!valLbl->isHidden());
+    QVERIFY(valLbl->text().contains(QStringLiteral("cannot be empty"), Qt::CaseInsensitive));
+    QVERIFY(!envEditor.environmentMap().contains(QStringLiteral("=orphan_val")));
+
+    envTable->item(badRow, 0)->setText(QStringLiteral("RECOVERED_KEY"));
+    QVERIFY(valLbl->isHidden());
+    QVERIFY(envEditor.environmentMap().contains(QStringLiteral("RECOVERED_KEY")));
+
+    envTable->selectRow(badRow);
+    const int rowsBeforeRemove = envTable->rowCount();
+    removeBtn->click();
+    QCOMPARE(envTable->rowCount(), rowsBeforeRemove - 1);
+
+    // ProjectWizard & ProjectWizardMpi: toolchain summary, topology drawer, launcher family switching & validation.
+    gridlock::ui::dialogs::ProjectWizard wizard;
+    auto* tcLabel = wizard.findChild<QLabel*>(QStringLiteral("wizardToolchainSummaryLabel"));
+    auto* nameEdit = wizard.findChild<QLineEdit*>(QStringLiteral("wizardProjectNameEdit"));
+    auto* familyCombo = wizard.findChild<QComboBox*>(QStringLiteral("wizardLauncherFamilyCombo"));
+    auto* advToggle = wizard.findChild<QToolButton*>(QStringLiteral("wizardAdvancedMpiToggleBtn"));
+    auto* advDrawer = wizard.findChild<QWidget*>(QStringLiteral("wizardAdvancedMpiDrawer"));
+    auto* customArgsEdit = wizard.findChild<QLineEdit*>(QStringLiteral("wizardCustomMpiArgsEdit"));
+    auto* previewEdit = wizard.findChild<QLineEdit*>(QStringLiteral("wizardCommandPreviewEdit"));
+    auto* preset16Btn = wizard.findChild<QPushButton*>(QStringLiteral("wizardRankPreset_16"));
+    auto* valBanner = wizard.findChild<QLabel*>(QStringLiteral("wizardWorkspaceValidationLabel"));
+    auto* createBtn = wizard.findChild<QPushButton*>(QStringLiteral("wizardCreateProjectBtn"));
+    QVERIFY(tcLabel && nameEdit && familyCombo && advToggle && advDrawer && customArgsEdit &&
+            previewEdit && preset16Btn && valBanner && createBtn);
+    QVERIFY(tcLabel->text().contains(QStringLiteral("Detected Host Toolchain")));
+
+    QVERIFY(advDrawer->isHidden());
+    advToggle->click();
+    QVERIFY(!advDrawer->isHidden());
+    advToggle->click();
+    QVERIFY(advDrawer->isHidden());
+
+    preset16Btn->click();
+    QCOMPARE(wizard.ranks(), 16);
+    QVERIFY(previewEdit->text().contains(QStringLiteral("16")));
+
+    const int ompiIdx = familyCombo->findData(QStringLiteral("openmpi"));
+    const int mpichIdx = familyCombo->findData(QStringLiteral("mpich"));
+    const int customIdx = familyCombo->findData(QStringLiteral("custom"));
+    QVERIFY(ompiIdx >= 0 && mpichIdx >= 0 && customIdx >= 0);
+
+    familyCombo->setCurrentIndex(ompiIdx);
+    const auto ompiBoxes = advDrawer->findChildren<QCheckBox*>();
+    QVERIFY(ompiBoxes.size() >= 8);
+    ompiBoxes[0]->setChecked(true);  // Bind to Core
+    QVERIFY(wizard.mpiExtraFlags().contains(QStringLiteral("--bind-to core")));
+
+    familyCombo->setCurrentIndex(mpichIdx);
+    QVERIFY(ompiBoxes[0]->text().contains(QStringLiteral("-bind-to core")));
+    QVERIFY(wizard.mpiExtraFlags().contains(QStringLiteral("-bind-to core")));
+
+    familyCombo->setCurrentIndex(customIdx);
+    QVERIFY(!ompiBoxes[0]->isEnabled());
+    customArgsEdit->setText(QStringLiteral("--custom-rank-flag"));
+    QCOMPARE(wizard.mpiExtraFlags(), QStringLiteral("--custom-rank-flag"));
+
+    // Invalid empty name and missing target binary disable Create and surface validation banner.
+    nameEdit->setText(QStringLiteral("   "));
+    QVERIFY(!createBtn->isEnabled());
+    QVERIFY(!valBanner->isHidden() && !valBanner->text().isEmpty());
+    nameEdit->setText(QStringLiteral("hpc_solver"));
+    wizard.setSelectedTemplate(gridlock::core::ProjectTemplateId::ExistingBinarySlurm);
+    QVERIFY(!createBtn->isEnabled());
+    QVERIFY(!valBanner->isHidden());
+
+    // BuildDiagnosticsDockWidget: missing-compiler diagnostic feedback & build-cancellation cleanup safety.
+    gridlock::ui::BuildDiagnosticsDockWidget buildDock;
+    auto* cancelBtn = buildDock.findChild<QPushButton*>(QStringLiteral("buildDockCancelBtn"));
+    auto* buildBtn = buildDock.findChild<QPushButton*>(QStringLiteral("buildDockBuildBtn"));
+    auto* statusLbl = buildDock.findChild<QLabel*>(QStringLiteral("buildStatusLabel"));
+    QVERIFY(cancelBtn && buildBtn && statusLbl);
+
+    qRegisterMetaType<gridlock::core::BuildCommandSpec>("gridlock::core::BuildCommandSpec");
+    QSignalSpy finSpy(&buildDock, &gridlock::ui::BuildDiagnosticsDockWidget::buildFinished);
+
+    gridlock::core::BuildCommandSpec missingSpec;
+    missingSpec.program = QStringLiteral("gridlock_missing_compiler_xyz_404");
+    missingSpec.workingDirectory = wsDir.path();
+    buildDock.startBuildCommand(missingSpec, QStringLiteral("Testing missing compiler..."));
+    QTRY_VERIFY_WITH_TIMEOUT(finSpy.count() == 1, 3000);
+    QCOMPARE(finSpy.at(0).at(0).toBool(), false);
+    QVERIFY(!buildDock.isBuildRunning());
+    QVERIFY(statusLbl->text().contains(QStringLiteral("Build Failed"), Qt::CaseInsensitive));
+
+    // Active build cancellation cleans up subprocess cleanly and re-enables build buttons.
+    finSpy.clear();
+    gridlock::core::BuildCommandSpec longSpec;
+    longSpec.program = QStringLiteral("/bin/sh");
+    longSpec.arguments = {QStringLiteral("-c"), QStringLiteral("exec sleep 10")};
+    longSpec.workingDirectory = wsDir.path();
+    buildDock.startBuildCommand(longSpec, QStringLiteral("Long build..."));
+    QVERIFY(buildDock.isBuildRunning());
+    QVERIFY(cancelBtn->isEnabled());
+    QVERIFY(!buildBtn->isEnabled());
+    cancelBtn->click();
+    QCOMPARE(finSpy.count(), 1);
+    QCOMPARE(finSpy.at(0).at(0).toBool(), false);
+    QVERIFY(!buildDock.isBuildRunning());
+    QVERIFY(!cancelBtn->isEnabled());
+    QVERIFY(buildBtn->isEnabled());
+    QVERIFY(statusLbl->text().contains(QStringLiteral("Cancelled"), Qt::CaseInsensitive));
+
+    // Destroying BuildDiagnosticsDockWidget mid-build terminates the child process cleanly.
+    auto ephemeralBuild = std::make_unique<gridlock::ui::BuildDiagnosticsDockWidget>();
+    ephemeralBuild->startBuildCommand(longSpec, QStringLiteral("Ephemeral build..."));
+    QVERIFY(ephemeralBuild->isBuildRunning());
+    ephemeralBuild.reset();
+    QApplication::processEvents();
   }
 
   mw.hide();

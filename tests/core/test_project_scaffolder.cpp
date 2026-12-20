@@ -314,6 +314,63 @@ class TestProjectScaffolder : public QObject {
     QVERIFY(QFileInfo::exists(QDir(brandNewWs).filePath(QStringLiteral(".gridlock/settings.toml"))));
     QVERIFY(QFileInfo::exists(QDir(brandNewWs).filePath(QStringLiteral(".gridlock/workspace.toml"))));
   }
+
+  void testMissingCompilerDiagnosticsAndInvalidSpecErrors() {
+    ScopedTestConfigEnv env;
+    using namespace gridlock::core;
+
+    QTemporaryDir emptyBin;
+    QVERIFY(emptyBin.isValid());
+
+    const HostToolchainInfo emptyInfo = ProjectScaffolder::detectHostToolchain({emptyBin.path()});
+    QCOMPARE(emptyInfo.preferredMpiLauncher(), QStringLiteral("mpirun"));
+    QVERIFY(!emptyInfo.hasCompilerForTemplate(ProjectTemplateId::MpiCpp));
+    QVERIFY(!emptyInfo.hasCompilerForTemplate(ProjectTemplateId::MpiC));
+    QVERIFY(!emptyInfo.hasCompilerForTemplate(ProjectTemplateId::MpiOpenMpCpp));
+    QVERIFY(!emptyInfo.hasCompilerForTemplate(ProjectTemplateId::MpiFortran));
+    QVERIFY(emptyInfo.hasCompilerForTemplate(ProjectTemplateId::ImportExisting));
+    QVERIFY(!emptyInfo.hasBuildTool(BuildSystemKind::CMake));
+    QVERIFY(!emptyInfo.hasBuildTool(BuildSystemKind::Meson));
+    QVERIFY(!emptyInfo.hasBuildTool(BuildSystemKind::Make));
+    QVERIFY(emptyInfo.hasBuildTool(BuildSystemKind::SingleFile));
+
+    const QStringList cppCmakeMissing =
+        emptyInfo.missingToolsFor(ProjectTemplateId::MpiCpp, BuildSystemKind::CMake);
+    QVERIFY(cppCmakeMissing.contains(QStringLiteral("mpicxx")));
+    QVERIFY(cppCmakeMissing.contains(QStringLiteral("cmake")));
+    QVERIFY(cppCmakeMissing.contains(QStringLiteral("ninja/make")));
+    QVERIFY(cppCmakeMissing.contains(QStringLiteral("mpirun/mpiexec")));
+    QVERIFY(cppCmakeMissing.contains(QStringLiteral("gdb")));
+
+    const QStringList fortranMesonMissing =
+        emptyInfo.missingToolsFor(ProjectTemplateId::MpiFortran, BuildSystemKind::Meson);
+    QVERIFY(fortranMesonMissing.contains(QStringLiteral("mpifort")));
+    QVERIFY(fortranMesonMissing.contains(QStringLiteral("meson")));
+    QVERIFY(fortranMesonMissing.contains(QStringLiteral("ninja")));
+
+    const QStringList cMakeMissing =
+        emptyInfo.missingToolsFor(ProjectTemplateId::MpiC, BuildSystemKind::Make);
+    QVERIFY(cMakeMissing.contains(QStringLiteral("mpicc")));
+    QVERIFY(cMakeMissing.contains(QStringLiteral("make")));
+
+    // Validation errors for empty project name, empty root directory, and missing target binary.
+    QString err;
+    ProjectScaffoldSpec badSpec;
+    badSpec.projectName = QStringLiteral("   ");
+    badSpec.projectRootDir = emptyBin.filePath(QStringLiteral("proj"));
+    QVERIFY(!ProjectScaffolder::validateSpec(badSpec, &err) && !err.isEmpty());
+
+    err.clear();
+    badSpec.projectName = QStringLiteral("valid_app");
+    badSpec.projectRootDir.clear();
+    QVERIFY(!ProjectScaffolder::validateSpec(badSpec, &err) && !err.isEmpty());
+
+    err.clear();
+    badSpec.templateId = ProjectTemplateId::ExistingBinarySlurm;
+    badSpec.projectRootDir = emptyBin.path();
+    badSpec.targetBinaryPath = emptyBin.filePath(QStringLiteral("does_not_exist_elf"));
+    QVERIFY(!ProjectScaffolder::validateSpec(badSpec, &err) && !err.isEmpty());
+  }
 };
 
 QTEST_MAIN(TestProjectScaffolder)
