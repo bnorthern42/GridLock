@@ -103,6 +103,7 @@ CliParser::CliParser()
     , m_sessionOption("session", "Load a named session snapshot from .gridlock/sessions/<name>.toml.", "name")
     , m_configDirOption("config-dir", "Use an isolated configuration directory instead of ~/.config/gridlock.", "path")
     , m_batchOption("batch", "Run non-interactive headless batch verification and emit a SARIF, JUnit XML, or JSON report.")
+    , m_batchScriptOption("batch-script", "Execute a Lua automation script in headless batch mode.", "script.lua")
     , m_targetOption("target", "Target executable binary path for --batch verification.", "bin")
     , m_argsValueOption("args", "Target inferior command-line arguments string (when used with --batch).", "args")
     , m_timeoutOption("timeout", "Batch execution timeout in seconds (1..86400; default: 30).", "sec")
@@ -145,6 +146,7 @@ CliParser::CliParser()
     m_parser.addOption(m_sessionOption);
     m_parser.addOption(m_configDirOption);
     m_parser.addOption(m_batchOption);
+    m_parser.addOption(m_batchScriptOption);
     m_parser.addOption(m_targetOption);
     m_parser.addOption(m_argsValueOption);
     m_parser.addOption(m_timeoutOption);
@@ -221,6 +223,14 @@ bool CliParser::syncAndValidateOptions(const QStringList& explicitProgramArgs,
     m_options.perfLogPath = perfLogPath();
     m_options.noInitLua = isNoInitLua();
 
+    if (m_parser.isSet(m_batchScriptOption)) {
+        const QString rawScript = m_parser.value(m_batchScriptOption).trimmed();
+        if (rawScript.isEmpty()) {
+            m_options.errorMessage = QStringLiteral("Invalid --batch-script path (must not be empty).");
+            return false;
+        }
+        m_options.batchScriptPath = QFileInfo(rawScript).absoluteFilePath();
+    }
     if (m_parser.isSet(m_targetOption)) {
         const QString flagTarget = m_parser.value(m_targetOption).trimmed();
         if (flagTarget.isEmpty()) {
@@ -423,7 +433,7 @@ bool CliParser::isMcpAllowWrite() const { return m_parser.isSet(m_mcpAllowWriteO
 bool CliParser::isHeadless() const {
     return m_parser.isSet(m_headlessOption) || m_parser.isSet(m_snapshotOption) ||
            m_parser.isSet(m_verifyPluginOption) || m_parser.isSet(m_batchOption) ||
-           m_parser.isSet(m_mcpStdioOption);
+           m_parser.isSet(m_batchScriptOption) || m_parser.isSet(m_mcpStdioOption);
 }
 
 /** @brief Returns the output PNG path passed to `--snapshot <file>`. */
@@ -457,6 +467,7 @@ bool CliParser::shouldUseOffscreenPlatform(int argc, char* argv[]) {
         const QString arg = QString::fromLocal8Bit(argv[i]);
         if (arg == QLatin1String("--") || arg == QLatin1String("--args")) break;
         if (arg == QLatin1String("--headless") || arg == QLatin1String("--batch") ||
+            arg == QLatin1String("--batch-script") || arg.startsWith(QLatin1String("--batch-script=")) ||
             arg == QLatin1String("--mcp-stdio") || arg == QLatin1String("--snapshot") ||
             arg.startsWith(QLatin1String("--snapshot=")) || arg == QLatin1String("--verify-plugin") ||
             arg.startsWith(QLatin1String("--verify-plugin="))) {

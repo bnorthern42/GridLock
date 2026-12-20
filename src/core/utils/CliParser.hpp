@@ -50,6 +50,8 @@ struct CliOptions {
   QString configDir;
   /// @brief True when `--batch` non-interactive verification mode is active.
   bool batchMode = false;
+  /// @brief Path to a Lua batch automation script when `--batch-script <path.lua>` is set.
+  QString batchScriptPath;
   /// @brief Batch execution timeout in seconds (`--timeout`, default `30`).
   int timeoutSeconds = 30;
   /// @brief EventPoint pipeline preset path (`--pipeline <eventpoints.toml>`).
@@ -126,6 +128,10 @@ class CliParser {
   QString configDir() const { return m_options.configDir; }
   /// @brief Returns true when `--batch` was passed.
   bool isBatchMode() const;
+  /// @brief Returns the Lua batch script path passed to `--batch-script <path.lua>`, or empty if unset.
+  QString batchScriptPath() const { return m_options.batchScriptPath; }
+  /// @brief Returns true when `--batch-script <path.lua>` was passed.
+  bool isBatchScriptMode() const { return !m_options.batchScriptPath.isEmpty(); }
   /// @brief Returns the batch execution timeout in seconds (`--timeout`).
   int batchTimeoutSeconds() const { return m_options.timeoutSeconds; }
   /// @brief Returns the `--pipeline` TOML preset path, or empty if unset.
@@ -198,6 +204,7 @@ class CliParser {
   QCommandLineOption m_sessionOption;
   QCommandLineOption m_configDirOption;
   QCommandLineOption m_batchOption;
+  QCommandLineOption m_batchScriptOption;
   QCommandLineOption m_targetOption;
   QCommandLineOption m_argsValueOption;
   QCommandLineOption m_timeoutOption;

@@ -403,6 +403,9 @@ hpc_src_files = [
   'src/cli/BatchReportExporter.cpp',
   'src/cli/BatchRunner.cpp',
   'src/cli/BatchRunnerExecution.cpp',
+  'src/cli/BatchLuaSession.cpp',
+  'src/cli/BatchLuaContextBindings.cpp',
+  'src/cli/BatchLuaRunner.cpp',
   'src/core/mcp/McpPluginBridge.cpp',
   'src/core/mcp/McpToolRegistry.cpp',
   'src/core/mcp/McpBuiltinToolSchemas.cpp',
@@ -411,6 +414,7 @@ hpc_src_files = [
 
 hpc_moc_headers = [
   'src/cli/BatchRunner.hpp',
+  'src/cli/BatchLuaRunner.hpp',
   'src/core/mcp/McpPluginBridge.hpp',
   'src/core/mcp/McpToolRegistry.hpp',
   'src/core/mcp/McpServerHost.hpp',
@@ -1160,6 +1164,20 @@ gridlock_batch_mode_tests = executable('gridlock_batch_mode_tests',
   build_by_default : false,
 )
 test('batch_mode_tests', gridlock_batch_mode_tests,
+  depends : [gridlock_exe],
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+gridlock_batch_lua_tests = executable('gridlock_batch_lua_tests',
+  ['tests/core/test_batch_lua_runner.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_batch_lua_runner.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  cpp_args : ['-DGRIDLOCK_BIN_PATH="' + gridlock_exe.full_path() + '"'],
+  dependencies : [gridlock_hpc_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('batch_lua_runner_tests', gridlock_batch_lua_tests,
   depends : [gridlock_exe],
   env : ['QT_QPA_PLATFORM=offscreen'],
 )

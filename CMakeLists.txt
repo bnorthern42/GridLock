@@ -532,12 +532,16 @@ add_library(gridlock_hpc STATIC
   src/cli/BatchReportExporter.cpp
   src/cli/BatchRunner.cpp
   src/cli/BatchRunnerExecution.cpp
+  src/cli/BatchLuaSession.cpp
+  src/cli/BatchLuaContextBindings.cpp
+  src/cli/BatchLuaRunner.cpp
   src/core/mcp/McpPluginBridge.cpp
   src/core/mcp/McpToolRegistry.cpp
   src/core/mcp/McpBuiltinToolSchemas.cpp
   src/core/mcp/McpServerHost.cpp
   # Headers with Q_OBJECT for AUTOMOC
   src/cli/BatchRunner.hpp
+  src/cli/BatchLuaRunner.hpp
   src/core/mcp/McpPluginBridge.hpp
   src/core/mcp/McpToolRegistry.hpp
   src/core/mcp/McpServerHost.hpp
@@ -1261,6 +1265,14 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(gridlock_batch_mode_tests PRIVATE gridlock_hpc Qt6::Test)
   add_dependencies(gridlock_batch_mode_tests gridlock)
   gridlock_register_offscreen_test(batch_mode_tests gridlock_batch_mode_tests)
+
+  add_executable(gridlock_batch_lua_tests tests/core/test_batch_lua_runner.cpp)
+  target_compile_definitions(gridlock_batch_lua_tests PRIVATE
+    GRIDLOCK_BIN_PATH="$<TARGET_FILE:gridlock>"
+  )
+  target_link_libraries(gridlock_batch_lua_tests PRIVATE gridlock_hpc Qt6::Test)
+  add_dependencies(gridlock_batch_lua_tests gridlock)
+  gridlock_register_offscreen_test(batch_lua_runner_tests gridlock_batch_lua_tests)
 
   add_executable(gridlock_slurm_and_remote_target_tests tests/core/test_slurm_and_remote_target.cpp)
   target_link_libraries(gridlock_slurm_and_remote_target_tests PRIVATE gridlock_hpc Qt6::Test)

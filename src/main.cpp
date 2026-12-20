@@ -42,6 +42,7 @@
 
 #include "QtAdvancedStylesheet.h"
 #include "automation/GridLockAutomationRunner.hpp"
+#include "cli/BatchLuaRunner.hpp"
 #include "cli/BatchReportExporter.hpp"
 #include "cli/BatchRunner.hpp"
 #include "core/Version.hpp"
@@ -238,7 +239,7 @@ int main(int argc, char* argv[]) {
 
   // Fail fast with non-zero exit code when an explicit positional target does not exist or is an invalid/non-exec binary.
   const QString rawCliTarget = parser.targetPath().trimmed();
-  if (!rawCliTarget.isEmpty() && !parser.isBatchMode()) {
+  if (!rawCliTarget.isEmpty() && !parser.isBatchMode() && !parser.isBatchScriptMode()) {
     const QFileInfo tInfo(rawCliTarget);
     if (!tInfo.exists()) {
       fprintf(stderr, "gridlock: target does not exist: %s\n", rawCliTarget.toUtf8().constData());
@@ -319,6 +320,18 @@ int main(int argc, char* argv[]) {
     if (writeFd >= 0) ::close(writeFd);
   };
   auto signalPipeGuard = qScopeGuard([&cleanupSignalPipe]() { cleanupSignalPipe(); });
+
+  if (parser.isBatchScriptMode()) {
+    gridlock::cli::BatchLuaOptions opts;
+    opts.scriptPath = parser.batchScriptPath();
+    opts.scriptArgs = parser.programArgs();
+    opts.defaultTimeoutMs = std::clamp(parser.batchTimeoutSeconds(), 1, 86400) * 1000;
+    gridlock::cli::BatchLuaRunner runner;
+    onTerminationSignal = [&runner]() { runner.requestCancel(); };
+    const gridlock::cli::BatchLuaResult res = runner.run(opts);
+    onTerminationSignal = nullptr;
+    return res.exitCode;
+  }
 
   if (parser.isBatchMode()) {
     const auto batchCfg = gridlock::cli::BatchRunner::configFromCliOptions(parser.options());

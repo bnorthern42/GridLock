@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Added headless Lua batch scripting (`--batch-script <script.lua>`) with project builds (`batch.build`), target launch/control (`launch`, `run`, `continue`, `stop`, `exit`), and RAII process cleanup.
+- Added `batch.on_break` breakpoint callbacks with `ctx:eval`, `ctx:locals`, `ctx:backtrace`, `ctx:registers`, `ctx:read_mem`, `ctx:focus_rank`, and `ctx:action` (`continue`/`step`/`stop`).
+- Added batch script output helpers (`batch.print`, `batch.eprint`, `batch.write_file`, `batch.append_file`, `batch.write_json`, `batch.export_report`) and a runaway-loop Lua watchdog.
 - Added global `<config_dir>/init.lua` loading with modular `require(...)` resolution from `<config_dir>` and `<config_dir>/lua/`, a sandboxed Lua VM, and a runaway-loop watchdog.
 - Added the declarative `gridlock.*` Lua API (`set`, `settings`, `theme`, `import_theme`, `snippets`, `plugin`, `keymap`, `log`, and read-only `config_dir`) with extra snippet path support.
 - Added the `--no-init-lua` safe-mode CLI flag, plus **Tools -> Reload init.lua** and **Tools -> Open / Create init.lua...** actions in the menu and Command Palette.
