@@ -1,12 +1,15 @@
 /**
- * @file GitPaneLayoutController.cpp
- * @brief Implementation of GitPaneLayoutController registry and Lua Q_INVOKABLE bridge.
+ * @file PaneLayoutController.cpp
+ * @brief Implementation of PaneLayoutController registry and Lua `gl.layout.*` Q_INVOKABLE bridge.
  */
 
-#include "GitPaneLayoutController.hpp"
+#include "PaneLayoutController.hpp"
 
 #include <QCoreApplication>
+#include <QDockWidget>
 #include <QMainWindow>
+
+#include <utility>
 
 namespace gridlock::ui {
 
@@ -29,15 +32,15 @@ QVariantMap makeOk() {
 
 }  // namespace
 
-GitPaneLayoutController::GitPaneLayoutController(QMainWindow* mainWindow, QObject* parent)
+PaneLayoutController::PaneLayoutController(QMainWindow* mainWindow, QObject* parent)
     : QObject(parent), m_mainWindow(mainWindow) {
-  setObjectName(QStringLiteral("GitPaneLayoutController"));
+  setObjectName(QStringLiteral("PaneLayoutController"));
   if (QCoreApplication* app = QCoreApplication::instance()) {
     app->setProperty(kAppPropertyKey, QVariant::fromValue<QObject*>(this));
   }
 }
 
-GitPaneLayoutController::~GitPaneLayoutController() {
+PaneLayoutController::~PaneLayoutController() {
   if (QCoreApplication* app = QCoreApplication::instance()) {
     if (app->property(kAppPropertyKey).value<QObject*>() == this) {
       app->setProperty(kAppPropertyKey, QVariant());
@@ -45,19 +48,29 @@ GitPaneLayoutController::~GitPaneLayoutController() {
   }
 }
 
-void GitPaneLayoutController::setEnsurePanesCallback(std::function<void()> cb) {
-  m_ensurePanes = std::move(cb);
+void PaneLayoutController::addEnsurePanesCallback(std::function<void()> cb) {
+  if (!cb) return;
+  m_ensureCallbacks.push_back(std::move(cb));
+  m_initializedCallbacks = false;
 }
 
-void GitPaneLayoutController::ensureInitialized() {
-  if (!m_ensuring && m_ensurePanes && m_orderedIds.isEmpty()) {
-    m_ensuring = true;
-    m_ensurePanes();
-    m_ensuring = false;
+void PaneLayoutController::setEnsurePanesCallback(std::function<void()> cb) {
+  m_ensureCallbacks.clear();
+  if (cb) m_ensureCallbacks.push_back(std::move(cb));
+  m_initializedCallbacks = false;
+}
+
+void PaneLayoutController::ensureInitialized() {
+  if (m_ensuring || m_initializedCallbacks) return;
+  m_ensuring = true;
+  m_initializedCallbacks = true;
+  for (const auto& cb : m_ensureCallbacks) {
+    if (cb) cb();
   }
+  m_ensuring = false;
 }
 
-void GitPaneLayoutController::registerPane(DetachablePaneHost* host) {
+void PaneLayoutController::registerPane(DetachablePaneHost* host) {
   if (!host || host->paneId().isEmpty()) return;
   const QString id = host->paneId();
   if (m_mainWindow) host->setMainWindow(m_mainWindow.data());
@@ -72,14 +85,26 @@ void GitPaneLayoutController::registerPane(DetachablePaneHost* host) {
           });
 }
 
-DetachablePaneHost* GitPaneLayoutController::paneHost(const QString& paneId) {
+bool PaneLayoutController::hasRegisteredPane(const QString& paneId) const {
+  const QString clean = paneId.trimmed();
+  if (clean.isEmpty()) return false;
+  const auto it = m_hosts.constFind(clean);
+  return it != m_hosts.constEnd() && !it.value().isNull();
+}
+
+DetachablePaneHost* PaneLayoutController::paneHost(const QString& paneId) {
+  const QString clean = paneId.trimmed();
+  if (clean.isEmpty()) return nullptr;
+  if (const auto it = m_hosts.constFind(clean); it != m_hosts.constEnd() && it.value()) {
+    return it.value().data();
+  }
   ensureInitialized();
-  const auto it = m_hosts.constFind(paneId.trimmed());
+  const auto it = m_hosts.constFind(clean);
   if (it == m_hosts.constEnd()) return nullptr;
   return it.value().data();
 }
 
-void GitPaneLayoutController::restorePersistedLocations() {
+void PaneLayoutController::restorePersistedLocations() {
   ensureInitialized();
   for (const QString& id : m_orderedIds) {
     if (DetachablePaneHost* host = m_hosts.value(id).data()) {
@@ -88,7 +113,20 @@ void GitPaneLayoutController::restorePersistedLocations() {
   }
 }
 
-QStringList GitPaneLayoutController::listPanes() {
+void PaneLayoutController::redockAllFloatingPanes() {
+  for (const QString& id : m_orderedIds) {
+    if (DetachablePaneHost* host = m_hosts.value(id).data()) {
+      if (!host->isFloating() || host->homeArea() == PaneDockArea::Floating) continue;
+      if (host->isManagedDock()) {
+        const QDockWidget* d = host->externalDockWidget();
+        if (!d || d->isHidden()) continue;
+      }
+      (void)host->redock(true);
+    }
+  }
+}
+
+QStringList PaneLayoutController::listPanes() {
   ensureInitialized();
   QStringList out;
   out.reserve(m_orderedIds.size());
@@ -98,7 +136,7 @@ QStringList GitPaneLayoutController::listPanes() {
   return out;
 }
 
-QVariantMap GitPaneLayoutController::getPaneLocation(const QString& paneId) {
+QVariantMap PaneLayoutController::getPaneLocation(const QString& paneId) {
   const QString cleanId = paneId.trimmed();
   if (cleanId.isEmpty()) {
     return makeError(QStringLiteral("pane_id must be a non-empty string"));
@@ -108,11 +146,11 @@ QVariantMap GitPaneLayoutController::getPaneLocation(const QString& paneId) {
     return makeError(QStringLiteral("unknown pane id '%1'").arg(cleanId));
   }
   QVariantMap out = makeOk();
-  out.insert(QStringLiteral("location"), paneDockAreaToString(host->location()));
+  out.insert(QStringLiteral("location"), host->locationName());
   return out;
 }
 
-QVariantMap GitPaneLayoutController::movePane(const QString& paneId, const QString& area) {
+QVariantMap PaneLayoutController::movePane(const QString& paneId, const QString& area) {
   const QString cleanId = paneId.trimmed();
   if (cleanId.isEmpty()) {
     return makeError(QStringLiteral("pane_id must be a non-empty string"));
@@ -127,17 +165,17 @@ QVariantMap GitPaneLayoutController::movePane(const QString& paneId, const QStri
   if (!host) {
     return makeError(QStringLiteral("unknown pane id '%1'").arg(cleanId));
   }
-  if (!host->moveTo(*parsed, true)) {
+  if (!host->moveToArea(*parsed, true)) {
     return makeError(QStringLiteral("failed to move pane '%1'").arg(cleanId));
   }
   return makeOk();
 }
 
-QVariantMap GitPaneLayoutController::popOutPane(const QString& paneId) {
+QVariantMap PaneLayoutController::popOutPane(const QString& paneId) {
   return movePane(paneId, QStringLiteral("floating"));
 }
 
-QVariantMap GitPaneLayoutController::redockPane(const QString& paneId) {
+QVariantMap PaneLayoutController::redockPane(const QString& paneId) {
   const QString cleanId = paneId.trimmed();
   if (cleanId.isEmpty()) {
     return makeError(QStringLiteral("pane_id must be a non-empty string"));

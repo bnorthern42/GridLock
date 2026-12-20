@@ -30,6 +30,7 @@
 #include <QStackedWidget>
 #include <QTabWidget>
 #include <QTextEdit>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrent>
 
@@ -39,6 +40,7 @@
 #include <vector>
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
+#include "../../widgets/DetachablePaneHost.hpp"
 #include "MemoryProfilerWidget.hpp"
 
 namespace gridlock::ui {
@@ -89,6 +91,10 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
         btn->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
     };
 
+    m_popOutBtn = DetachablePaneHost::createPopOutToolButton(
+        headerBar, QStringLiteral("memPopOutBtn"), tr("Memory View"));
+    topLayout->addWidget(m_popOutBtn);
+
     m_hexModeBtn = new QPushButton(tr("HEX DUMP"), headerBar);
     m_hexModeBtn->setObjectName(QStringLiteral("memHexModeBtn"));
     m_hexModeBtn->setToolTip(tr("Show live hexadecimal and ASCII memory dump"));
@@ -119,12 +125,6 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
     m_sourceBadge->setMinimumHeight(ctrlH);
     m_sourceBadge->setMaximumHeight(QWIDGETSIZE_MAX);
     topLayout->addWidget(m_sourceBadge);
-
-    m_popOutBtn = new QPushButton(tr("⤢ POP OUT"), headerBar);
-    m_popOutBtn->setObjectName(QStringLiteral("memPopOutBtn"));
-    m_popOutBtn->setToolTip(tr("Detach Memory View into a floating window (or dock back)"));
-    configureToolbarButton(m_popOutBtn);
-    topLayout->addWidget(m_popOutBtn);
     containerLayout->addWidget(headerBar);
 
     auto* hexBar = new QWidget(m_contentContainer);
@@ -270,19 +270,12 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
     containerLayout->addWidget(m_viewStack, 1);
     mainLayout->addWidget(m_contentContainer, 1);
 
-    m_placeholderWidget = new QWidget(this); m_placeholderWidget->setVisible(false);
-    auto* phLayout = new QVBoxLayout(m_placeholderWidget); phLayout->addStretch(1);
-    auto* dockBackBtn = new QPushButton(tr("Memory View is popped out - Click to Dock Back"), m_placeholderWidget);
-    dockBackBtn->setObjectName(QStringLiteral("memDockBackPlaceholderBtn"));
-    phLayout->addWidget(dockBackBtn, 0, Qt::AlignCenter); phLayout->addStretch(1);
-    mainLayout->addWidget(m_placeholderWidget, 1);
-
     connect(m_readBtn, &QPushButton::clicked, this, &MemView::onReadClicked);
     connect(m_addressEdit, &QLineEdit::returnPressed, this, &MemView::onReadClicked);
     connect(m_exportBtn, &QPushButton::clicked, this, &MemView::onExportMatrixClicked);
     connect(m_diffBtn, &QPushButton::clicked, this, &MemView::onDiffClicked);
-    connect(m_popOutBtn, &QPushButton::clicked, this, [this]() { setPoppedOut(!m_isPoppedOut); });
-    connect(dockBackBtn, &QPushButton::clicked, this, [this]() { setPoppedOut(false); });
+    m_standalonePopOutConn =
+        connect(m_popOutBtn, &QToolButton::clicked, this, [this]() { setPoppedOut(!m_isPoppedOut); });
     connect(m_baselineRankBox, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int val) {
         m_focusedRank = (std::max)(0, val);
         if (!isRankPinned()) emit rankSelected(m_focusedRank);
@@ -325,15 +318,7 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
     });
 }
 
-MemView::~MemView() {
-    if (!m_popOutWindow) return;
-    m_popOutWindow->removeEventFilter(this);
-    if (m_isPoppedOut && m_contentContainer) {
-        if (auto* l = m_popOutWindow->layout()) l->removeWidget(m_contentContainer);
-        m_contentContainer->setParent(this);
-    }
-    delete m_popOutWindow; m_popOutWindow = nullptr;
-}
+MemView::~MemView() = default;
 
 MemoryProfilerWidget* MemView::ensureMemoryProfiler() {
     if (m_profilerWidget) return m_profilerWidget;
@@ -460,40 +445,48 @@ void MemView::setHexControlsVisible(bool visible) {
     for (QWidget* w : m_hexOnlyWidgets) if (w) w->setVisible(visible);
 }
 
-void MemView::setPoppedOut(bool poppedOut) {
-    if (poppedOut == m_isPoppedOut || !m_contentContainer) return;
-    m_isPoppedOut = poppedOut;
-    auto* rootLayout = qobject_cast<QVBoxLayout*>(layout());
-    if (poppedOut) {
-        if (!m_popOutWindow) {
-            m_popOutWindow = new QWidget(nullptr, Qt::Window | Qt::WindowMinimizeButtonHint | Qt::WindowMaximizeButtonHint | Qt::WindowCloseButtonHint);
-            m_popOutWindow->setWindowTitle(tr("GridLock - Memory View & Library Memory Map"));
-            m_popOutWindow->resize(1280, 820);
-            auto* winLayout = new QVBoxLayout(m_popOutWindow); winLayout->setContentsMargins(0, 0, 0, 0);
-            m_popOutWindow->installEventFilter(this);
-            connect(this, &QObject::destroyed, m_popOutWindow, &QObject::deleteLater);
-        }
-        if (rootLayout) rootLayout->removeWidget(m_contentContainer);
-        if (m_placeholderWidget) m_placeholderWidget->setVisible(true);
-        m_popOutWindow->layout()->addWidget(m_contentContainer); m_contentContainer->show();
-        if (m_popOutBtn) { m_popOutBtn->setText(QStringLiteral("⤡ DOCK")); m_popOutBtn->setMinimumWidth(m_popOutBtn->fontMetrics().horizontalAdvance(QStringLiteral("⤡ DOCK")) + 24); }
-        m_popOutWindow->show(); m_popOutWindow->raise(); m_popOutWindow->activateWindow();
-    } else {
-        if (m_popOutWindow) { m_popOutWindow->layout()->removeWidget(m_contentContainer); m_popOutWindow->hide(); }
-        if (m_placeholderWidget) m_placeholderWidget->setVisible(false);
-        if (rootLayout) rootLayout->insertWidget(0, m_contentContainer, 1);
-        m_contentContainer->show();
-        if (m_popOutBtn) { m_popOutBtn->setText(QStringLiteral("⤢ POP OUT")); m_popOutBtn->setMinimumWidth(m_popOutBtn->fontMetrics().horizontalAdvance(QStringLiteral("⤢ POP OUT")) + 24); }
+void MemView::setDetachablePaneHost(DetachablePaneHost* host) {
+    if (!host || m_paneHost.data() == host) return;
+    if (m_standalonePopOutConn) {
+        disconnect(m_standalonePopOutConn);
+        m_standalonePopOutConn = {};
     }
+    m_paneHost = host;
+    host->attachToggleButton(m_popOutBtn);
+    m_isPoppedOut = host->isFloating();
 }
 
-bool MemView::eventFilter(QObject* watched, QEvent* event) {
-    if (watched == m_popOutWindow && event && event->type() == QEvent::Close) {
-        event->ignore();
-        setPoppedOut(false);
-        return true;
+DetachablePaneHost* MemView::detachablePaneHost() const noexcept {
+    return m_paneHost.data();
+}
+
+DetachablePaneHost* MemView::ensureStandalonePaneHost() {
+    if (m_paneHost) return m_paneHost.data();
+    if (!m_contentContainer) return nullptr;
+    if (auto* rootLayout = qobject_cast<QVBoxLayout*>(layout())) {
+        rootLayout->removeWidget(m_contentContainer);
+        m_contentContainer->setParent(nullptr);
+        auto* host = new DetachablePaneHost(paneId(), paneTitle(), m_contentContainer, this);
+        host->setPreferredFloatingSize(preferredFloatingSize());
+        rootLayout->addWidget(host, 1);
+        connect(host, &DetachablePaneHost::locationChanged, this,
+                [this](const QString&, PaneDockArea area) {
+                    onDetachedChanged(area == PaneDockArea::Floating);
+                });
+        setDetachablePaneHost(host);
     }
-    return QWidget::eventFilter(watched, event);
+    return m_paneHost.data();
+}
+
+void MemView::setPoppedOut(bool poppedOut) {
+    DetachablePaneHost* host = m_paneHost ? m_paneHost.data() : ensureStandalonePaneHost();
+    if (!host) return;
+    if (poppedOut) {
+        (void)host->popOut(false);
+    } else {
+        (void)host->redock(false);
+    }
+    m_isPoppedOut = host->isFloating();
 }
 
 void MemView::clear() {

@@ -7,6 +7,7 @@
 
 #include "../../../core/git/GitCommitGraph.hpp"
 #include "../../../core/git/GitWorkflowService.hpp"
+#include "../../widgets/IDetachablePane.hpp"
 
 #include <QPointer>
 #include <QString>
@@ -33,7 +34,7 @@ class GitCommitInspectorWidget;
  * @brief Vertical split view hosting a bounded, custom-painted multi-lane Git commit graph
  *        above a split commit inspector (changed files + dual-gutter diff viewer).
  */
-class GitCommitGraphView final : public QWidget {
+class GitCommitGraphView final : public QWidget, public IDetachablePane {
   Q_OBJECT
 
  public:
@@ -41,6 +42,12 @@ class GitCommitGraphView final : public QWidget {
 
   explicit GitCommitGraphView(QWidget* parent = nullptr);
   ~GitCommitGraphView() override;
+
+  // --- IDetachablePane contract ---
+  [[nodiscard]] QString paneId() const override { return QStringLiteral("git.graph"); }
+  [[nodiscard]] QString paneTitle() const override { return tr("Commit Graph"); }
+  [[nodiscard]] QSize preferredFloatingSize() const override { return QSize(920, 620); }
+  void onThemeChanged() override { reloadStyle(); }
 
   void setRepositoryRoot(const QString& repoRoot, bool loadNow = true);
   [[nodiscard]] QString repositoryRoot() const { return m_repoRoot; }

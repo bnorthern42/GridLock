@@ -728,6 +728,13 @@ QWidget* MainWindow::buildLazyMemView() {
   connect(m_memView, &MemView::rankSelected, this, &MainWindow::setFocusedRank, Qt::UniqueConnection);
   bindLiveMemViewHandlers();
   m_memView->setFocusedRank(m_focusedRank, configuredRankCount());
+  if (m_gitPaneLayoutController) {
+    if (DetachablePaneHost* memHost =
+            m_gitPaneLayoutController->paneHost(QStringLiteral("memory.view"))) {
+      memHost->bindMaterializedContent(m_memView);
+      m_memView->setDetachablePaneHost(memHost);
+    }
+  }
   m_memView->reloadStyle();
   return m_memView;
 }

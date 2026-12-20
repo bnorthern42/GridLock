@@ -9,12 +9,15 @@
 #pragma once
 #include <QByteArray>
 #include <QHash>
+#include <QMetaObject>
+#include <QPointer>
 #include <QString>
 #include <QWidget>
 #include <cstdint>
 #include <functional>
 #include "../../../core/hpc/dwarf/DwarfStructLayoutAnalyzer.hpp"
 #include "../../../core/hpc/memory/MemoryDiffer.hpp"
+#include "../../widgets/IDetachablePane.hpp"
 #include "MemoryRankDiffCoordinator.hpp"
 
 class QLineEdit;
@@ -26,15 +29,17 @@ class QComboBox;
 class QLabel;
 class QStackedWidget;
 class QTextCursor;
+class QToolButton;
 
 namespace gridlock::ui {
 
+class DetachablePaneHost;
 class MemoryProfilerWidget;
 
 /**
  * @brief Workstation memory inspector displaying hex dumps, cross-rank diffs, and library treemaps.
  */
-class MemView : public QWidget {
+class MemView : public QWidget, public IDetachablePane {
     Q_OBJECT
 public:
     /// Resolves a hex literal or register/symbol expression (e.g. `$rsp`) for a given MPI rank.
@@ -132,9 +137,20 @@ public:
     QColor activeHexTextColor() const;
     /// Reloads hex dump viewport and control header styles from ThemeManager.
     Q_INVOKABLE void reloadStyle();
-    /// Toggles standalone floating window mode for MemView (Pop-Out / Dock Back).
+
+    // --- IDetachablePane contract ---
+    [[nodiscard]] QString paneId() const override { return QStringLiteral("memory.view"); }
+    [[nodiscard]] QString paneTitle() const override { return tr("Memory View"); }
+    [[nodiscard]] QSize preferredFloatingSize() const override { return QSize(1120, 720); }
+    void onDetachedChanged(bool detached) override { m_isPoppedOut = detached; }
+    void onThemeChanged() override { reloadStyle(); }
+
+    /// Binds an external DetachablePaneHost (e.g. MainWindow BottomConsoleTabs slot).
+    void setDetachablePaneHost(DetachablePaneHost* host);
+    [[nodiscard]] DetachablePaneHost* detachablePaneHost() const noexcept;
+    /// Toggles floating window mode for MemView via DetachablePaneHost.
     void setPoppedOut(bool poppedOut);
-    /// Returns true when MemView is currently detached into its standalone top-level window.
+    /// Returns true when MemView is currently detached into its floating window.
     bool isPoppedOut() const { return m_isPoppedOut; }
     /// Resolves the 0-based byte offset in m_lastRawData corresponding to a QTextCursor inside the hex dump.
     int byteOffsetAtCursor(const QTextCursor& cursor) const;
@@ -146,8 +162,6 @@ public:
 protected:
     /// Synchronizes theme styling when the view becomes visible after a theme change.
     void showEvent(QShowEvent* event) override;
-    /// Intercepts floating window close events so closing the pop-out window docks MemView back cleanly.
-    bool eventFilter(QObject* watched, QEvent* event) override;
 
 signals:
     /// Emitted when bytes are patched at target memory address.
@@ -177,12 +191,13 @@ private:
     void rerenderTabbedDiff();
     void ensureDiffEmptyStateTab();
     void setHexControlsVisible(bool visible);
+    DetachablePaneHost* ensureStandalonePaneHost();
     static uint64_t parseHexAddress(const QString& address, bool* okOut = nullptr);
 
     QWidget* m_contentContainer = nullptr;
     QWidget* m_headerBar = nullptr;
-    QWidget* m_placeholderWidget = nullptr;
-    QWidget* m_popOutWindow = nullptr;
+    QPointer<DetachablePaneHost> m_paneHost;
+    QMetaObject::Connection m_standalonePopOutConn;
     QLineEdit* m_addressEdit = nullptr;
     QSpinBox* m_lengthBox = nullptr;
     QPushButton* m_readBtn = nullptr;
@@ -197,7 +212,7 @@ private:
     QPushButton* m_hexModeBtn = nullptr;
     QPushButton* m_mapModeBtn = nullptr;
     QPushButton* m_diffModeBtn = nullptr;
-    QPushButton* m_popOutBtn = nullptr;
+    QToolButton* m_popOutBtn = nullptr;
     QLabel* m_sourceBadge = nullptr;
     QList<QWidget*> m_hexOnlyWidgets;
     QStackedWidget* m_viewStack = nullptr;

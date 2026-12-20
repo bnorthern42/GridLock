@@ -12,6 +12,7 @@
 #include "../views/editor/SourceCodeView.hpp"
 #include "../views/memory/MemView.hpp"
 #include "../views/memory/RegisterView.hpp"
+#include "../widgets/DetachablePaneHost.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
 #include "../widgets/mpi/MpiMessageQueueWidget.hpp"
 #include "../EditorTabManager.hpp"
@@ -144,7 +145,13 @@ QWidget* MainWindow::setupDockTitleBar(QDockWidget* dock, const QString& titleTe
 
   auto* hLayout = new QHBoxLayout(header);
   hLayout->setContentsMargins(4, 2, 2, 2);
-  hLayout->setSpacing(2);
+  hLayout->setSpacing(3);
+
+  auto* floatBtn = new QToolButton(header);
+  floatBtn->setObjectName(QStringLiteral("dockFloatBtn"));
+  DetachablePaneHost::syncPopOutButtonVisuals(floatBtn, isDockFloating(dock), titleText);
+  connect(floatBtn, &QToolButton::clicked, this, [this, dock]() { toggleDockFloating(dock); });
+  hLayout->addWidget(floatBtn);
 
   auto* titleLabel = new QLabel(titleText, header);
   titleLabel->setMinimumWidth(0);
@@ -155,13 +162,23 @@ QWidget* MainWindow::setupDockTitleBar(QDockWidget* dock, const QString& titleTe
   titleLabel->installEventFilter(this);
   hLayout->addWidget(titleLabel, 1);
 
-  auto* floatBtn = new QToolButton(header);
-  floatBtn->setObjectName(QStringLiteral("dockFloatBtn"));
-  floatBtn->setText(QStringLiteral("⧉"));
-  floatBtn->setToolTip(tr("Pop Out / Float Panel"));
-  floatBtn->setAccessibleName(tr("Pop Out or Float %1").arg(titleText));
-  connect(floatBtn, &QToolButton::clicked, this, [this, dock]() { toggleDockFloating(dock); });
-  hLayout->addWidget(floatBtn);
+  const QPointer<QDockWidget> dockGuard(dock);
+  auto* moveBtn = DetachablePaneHost::createMoveToolButton(
+      header, QStringLiteral("dockMoveBtn"), titleText,
+      [this, dockGuard](QMenu* menu) {
+        if (!menu || !dockGuard) return;
+        if (auto* host = qobject_cast<DetachablePaneHost*>(
+                dockGuard->property("gl_detachable_pane_host").value<QObject*>())) {
+          host->populateMoveMenu(menu);
+          return;
+        }
+        menu->clear();
+        menu->addAction(isDockFloating(dockGuard) ? tr("Redock") : tr("Pop Out / Float"), this,
+                        [this, dockGuard]() {
+                          if (dockGuard) toggleDockFloating(dockGuard);
+                        });
+      });
+  hLayout->addWidget(moveBtn);
 
   auto* closeBtn = new QToolButton(header);
   closeBtn->setObjectName(QStringLiteral("dockCloseBtn"));
@@ -328,6 +345,11 @@ void MainWindow::ensureDockTabBarContextMenus() {
       menu->addAction(tr("Float / Pop Out"), this, [this, dockGuard]() {
         if (dockGuard) toggleDockFloating(dockGuard);
       });
+      if (auto* host = qobject_cast<DetachablePaneHost*>(
+              targetDock->property("gl_detachable_pane_host").value<QObject*>())) {
+        QMenu* moveSub = menu->addMenu(tr("Move Pane To"));
+        host->populateMoveMenu(moveSub);
+      }
       menu->addAction(tr("Hide Tab"), this, [this, dockGuard]() {
         if (dockGuard) {
           dockGuard->hide();
@@ -446,6 +468,7 @@ void MainWindow::setupBreakpointsDock() {
 
   refreshBreakpointsDock();
   setupExecutionControlDock();
+  registerAllDetachablePanes();
 }
 
 void MainWindow::refreshBreakpointsDock() {

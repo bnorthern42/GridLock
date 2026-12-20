@@ -56,6 +56,8 @@
 #include "../views/editor/SourceCodeView.hpp"
 #include "../views/memory/MemView.hpp"
 #include "../views/memory/RegisterView.hpp"
+#include "../widgets/DetachablePaneHost.hpp"
+#include "../widgets/PaneLayoutController.hpp"
 #include "../views/mpi/MpiCartesianGridWidget.hpp"
 #include "../views/mpi/ServerRackView.hpp"
 #include "../widgets/ExpressionEvaluatorWidget.hpp"
@@ -193,7 +195,18 @@ QWidget* MainWindow::materializeBottomTabAt(int index) {
   if (!m_bottomTabs || index < 0 || index >= m_bottomTabs->count()) return nullptr;
   QWidget* page = m_bottomTabs->widget(index);
   if (auto* ph = dynamic_cast<LazyTabPlaceholder*>(page)) {
-    return ph->ensureMaterialized();
+    QWidget* created = ph->ensureMaterialized();
+    if (created && m_gitPaneLayoutController) {
+      const QList<DetachablePaneHost*> hosts =
+          findChildren<DetachablePaneHost*>(QString(), Qt::FindDirectChildrenOnly);
+      for (DetachablePaneHost* h : hosts) {
+        if (h && h->matchesTabWidgetPage(created)) {
+          h->bindMaterializedContent(created);
+        }
+      }
+    }
+    syncBottomTabsCornerControls();
+    return created;
   }
   return page;
 }
@@ -406,6 +419,9 @@ HierarchyExplorerWidget* MainWindow::ensureHierarchyExplorerWidget() {
     m_hierarchyDock->setObjectName(QStringLiteral("HierarchyDock"));
     m_hierarchyExplorerWidget = new HierarchyExplorerWidget(m_hierarchyDock);
     m_hierarchyDock->setWidget(m_hierarchyExplorerWidget);
+    setupDockTitleBar(m_hierarchyDock, QStringLiteral("HIERARCHY"));
+    m_dockHomeSlots.insert(m_hierarchyDock, {nullptr, -1, Qt::RightDockWidgetArea});
+    registerManagedSidebarDock(m_hierarchyDock, QStringLiteral("lsp.hierarchy"), tr("Hierarchy"));
     if (auto* symbolsDock = findChild<QDockWidget*>(QStringLiteral("SymbolsDock"))) {
       tabifyDockWidget(symbolsDock, m_hierarchyDock);
     } else {

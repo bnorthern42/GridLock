@@ -844,9 +844,10 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/widgets/mpi/MpiMessageQueueWidget.cpp
   src/ui/widgets/OpenMpInspectorWidget.cpp
   src/ui/views/threads/OsThreadsView.cpp
+  src/ui/widgets/DetachablePaneHost.cpp
+  src/ui/widgets/DetachablePaneHostChrome.cpp
+  src/ui/widgets/PaneLayoutController.cpp
   src/ui/docks/git/GitDockWidget.cpp
-  src/ui/docks/git/DetachablePaneHost.cpp
-  src/ui/docks/git/GitPaneLayoutController.cpp
   src/ui/docks/git/GitAdminMaintenancePanel.cpp
   src/ui/docks/git/GitBranchesTagsRemotesTab.cpp
   src/ui/docks/git/GitCommitGraphDelegate.cpp
@@ -985,9 +986,9 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/widgets/mpi/MpiRmaAuditWidget.hpp
   src/ui/widgets/OpenMpInspectorWidget.hpp
   src/ui/views/threads/OsThreadsView.hpp
+  src/ui/widgets/DetachablePaneHost.hpp
+  src/ui/widgets/PaneLayoutController.hpp
   src/ui/docks/git/GitDockWidget.hpp
-  src/ui/docks/git/DetachablePaneHost.hpp
-  src/ui/docks/git/GitPaneLayoutController.hpp
   src/ui/docks/git/GitAdminMaintenancePanel.hpp
   src/ui/docks/git/GitBranchesTagsRemotesTab.hpp
   src/ui/docks/git/GitCommitGraphDelegate.hpp

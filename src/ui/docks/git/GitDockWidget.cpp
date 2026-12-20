@@ -94,23 +94,36 @@ GitDockWidget::GitDockWidget(QWidget* parent) : QWidget(parent) {
   m_worktreesHost = new DetachablePaneHost(
       QStringLiteral("git.worktrees"), tr("Git Worktrees & Maintenance"), m_worktreesTab, this);
   m_worktreesHost->attachToTabSlot(m_tabs, tr("Worktrees && Maintenance"));
+  m_branchesHost = new DetachablePaneHost(
+      QStringLiteral("git.branches"), tr("Git Branches, Tags & Remotes"), m_branchesTab, this);
+  m_branchesHost->attachToTabSlot(m_tabs, tr("Branches, Tags && Remotes"));
 
-  // Left-aligned Pop Out / Redock button right next to the Git tab strip.
-  auto* leftCorner = new QWidget(m_tabs);
-  auto* leftLay = new QHBoxLayout(leftCorner);
+  // Left-aligned Pop Out / Redock + Move controls right next to the Git tab strip.
+  m_leftCorner = new QWidget(m_tabs);
+  m_leftCorner->setObjectName(QStringLiteral("gitDockLeftCorner"));
+  auto* leftLay = new QHBoxLayout(m_leftCorner);
   leftLay->setContentsMargins(2, 0, 2, 0);
-  leftLay->setSpacing(2);
+  leftLay->setSpacing(3);
   m_tabPopOutBtn = DetachablePaneHost::createPopOutToolButton(
-      leftCorner, QStringLiteral("gitDockPopOutBtn"), tr("Active Git Pane"));
+      m_leftCorner, QStringLiteral("gitDockPopOutBtn"), tr("Active Git Pane"));
   connect(m_tabPopOutBtn, &QToolButton::clicked, this, [this]() {
     if (DetachablePaneHost* host = paneHostForTabIndex(m_tabs ? m_tabs->currentIndex() : -1)) {
       host->togglePopOut();
     }
   });
+  m_tabMoveBtn = DetachablePaneHost::createMoveToolButton(
+      m_leftCorner, QStringLiteral("gitDockMoveBtn"), tr("Active Git Pane"),
+      [this](QMenu* menu) {
+        if (DetachablePaneHost* host = paneHostForTabIndex(m_tabs ? m_tabs->currentIndex() : -1)) {
+          host->populateMoveMenu(menu);
+        }
+      });
   leftLay->addWidget(m_tabPopOutBtn);
-  m_tabs->setCornerWidget(leftCorner, Qt::TopLeftCorner);
+  leftLay->addWidget(m_tabMoveBtn);
+  m_tabs->setCornerWidget(m_leftCorner, Qt::TopLeftCorner);
 
-  for (DetachablePaneHost* h : {m_notesHost, m_stagingHost, m_historyHost, m_worktreesHost}) {
+  for (DetachablePaneHost* h :
+       {m_notesHost, m_stagingHost, m_historyHost, m_worktreesHost, m_branchesHost}) {
     connect(h, &DetachablePaneHost::locationChanged, this,
             [this](const QString&, PaneDockArea) { syncActiveTabPopOutButton(); });
   }
@@ -354,6 +367,10 @@ void GitDockWidget::reloadStyle() {
                     .arg(ctrlH)
                     .arg(pal.disabledBgHex, pal.disabledTextHex, pal.inputHex, pal.mutedTextHex, pal.headerHex));
 
+  if (m_leftCorner) {
+    m_leftCorner->setStyleSheet(DetachablePaneHost::hostHeaderStyleSheet(
+        QStringLiteral("gitDockLeftCorner"), QStringLiteral("gitDockLeftCornerLabel")));
+  }
   if (m_notesTab) m_notesTab->reloadStyle();
   if (m_stagingTab) m_stagingTab->reloadStyle();
   if (m_historyTab) m_historyTab->reloadStyle();
@@ -372,6 +389,8 @@ DetachablePaneHost* GitDockWidget::paneHostForTabIndex(int index) const noexcept
       return m_historyHost;
     case 3:
       return m_worktreesHost;
+    case 4:
+      return m_branchesHost;
     default:
       return nullptr;
   }
@@ -380,27 +399,16 @@ DetachablePaneHost* GitDockWidget::paneHostForTabIndex(int index) const noexcept
 void GitDockWidget::syncActiveTabPopOutButton() {
   if (!m_tabPopOutBtn || !m_tabs) return;
   DetachablePaneHost* host = paneHostForTabIndex(m_tabs->currentIndex());
-  const auto pal = core::ThemeManager::activePalette();
-  const int iconPx = (std::max)(14, QFontMetrics(core::ThemeManager::uiFont()).height() - 2);
-  m_tabPopOutBtn->setIconSize(QSize(iconPx, iconPx));
   if (!host) {
     m_tabPopOutBtn->setEnabled(false);
-    m_tabPopOutBtn->setToolTip(tr("Pop Out is not available for this tab."));
-    m_tabPopOutBtn->setIcon(core::ThemeManager::faIcon(fa::fa_solid, fa::fa_up_right_from_square,
-                                                       QColor(pal.disabledTextHex)));
+    if (m_tabMoveBtn) m_tabMoveBtn->setEnabled(false);
     return;
   }
   m_tabPopOutBtn->setEnabled(true);
-  if (host->isFloating()) {
-    m_tabPopOutBtn->setIcon(core::ThemeManager::faIcon(
-        fa::fa_solid, fa::fa_down_left_and_up_right_to_center, QColor(pal.accentHex)));
-    m_tabPopOutBtn->setToolTip(tr("Redock"));
-    m_tabPopOutBtn->setAccessibleName(tr("Redock %1").arg(host->title()));
-  } else {
-    m_tabPopOutBtn->setIcon(core::ThemeManager::faIcon(
-        fa::fa_solid, fa::fa_up_right_from_square, QColor(pal.textHex)));
-    m_tabPopOutBtn->setToolTip(tr("Pop Out"));
-    m_tabPopOutBtn->setAccessibleName(tr("Pop Out %1").arg(host->title()));
+  DetachablePaneHost::syncPopOutButtonVisuals(m_tabPopOutBtn, host->isFloating(), host->title());
+  if (m_tabMoveBtn) {
+    m_tabMoveBtn->setEnabled(true);
+    DetachablePaneHost::syncMoveButtonVisuals(m_tabMoveBtn, host->title());
   }
 }
 
@@ -416,6 +424,7 @@ void GitDockWidget::registerPanesWith(GitPaneLayoutController* controller) {
   controller->registerPane(m_notesHost);
   controller->registerPane(m_historyHost);
   controller->registerPane(m_worktreesHost);
+  controller->registerPane(m_branchesHost);
 }
 
 }  // namespace gridlock::ui

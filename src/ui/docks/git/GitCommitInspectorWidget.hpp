@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include "../../widgets/IDetachablePane.hpp"
+
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QString>
@@ -78,12 +80,18 @@ class GitDiffCodeView final : public QPlainTextEdit {
  * @brief Bottom-pane split commit inspector: summary bar + Info metadata toggle, left changed-files
  *        list with colored M/A/D/R badges, and right dual-gutter diff viewer with toolbar toggles.
  */
-class GitCommitInspectorWidget final : public QWidget {
+class GitCommitInspectorWidget final : public QWidget, public IDetachablePane {
   Q_OBJECT
 
  public:
   explicit GitCommitInspectorWidget(QWidget* parent = nullptr);
   ~GitCommitInspectorWidget() override;
+
+  // --- IDetachablePane contract ---
+  [[nodiscard]] QString paneId() const override { return QStringLiteral("git.inspector"); }
+  [[nodiscard]] QString paneTitle() const override { return tr("Commit Diff Inspector"); }
+  [[nodiscard]] QSize preferredFloatingSize() const override { return QSize(860, 560); }
+  void onThemeChanged() override { reloadStyle(); }
 
   void clear();
   void inspectCommit(const QString& repoRoot,

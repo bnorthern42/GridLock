@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include "../../widgets/IDetachablePane.hpp"
+
 #include <QPointer>
 #include <QString>
 #include <QWidget>
@@ -21,7 +23,8 @@ class DetachablePaneHost;
 class GitBranchesTagsRemotesTab;
 class GitHistoryBisectTab;
 class GitNotesTab;
-class GitPaneLayoutController;
+class PaneLayoutController;
+using GitPaneLayoutController = PaneLayoutController;
 class GitPlumbingInspectorDialog;
 class GitStagingTab;
 class GitWorktreesMaintenanceTab;
@@ -32,12 +35,18 @@ class GitWorktreesMaintenanceTab;
  *        Notes, Staging & Hunks, History/Reflog/Bisect, Worktrees/Maintenance, and
  *        Branches/Tags/Remotes tabs.
  */
-class GitDockWidget final : public QWidget {
+class GitDockWidget final : public QWidget, public IDetachablePane {
   Q_OBJECT
 
  public:
   explicit GitDockWidget(QWidget* parent = nullptr);
   ~GitDockWidget() override = default;
+
+  // --- IDetachablePane contract ---
+  [[nodiscard]] QString paneId() const override { return QStringLiteral("git.dock"); }
+  [[nodiscard]] QString paneTitle() const override { return tr("Git"); }
+  [[nodiscard]] QSize preferredFloatingSize() const override { return QSize(980, 640); }
+  void onThemeChanged() override { reloadStyle(); }
 
   /** @brief Sets the active Git repository root (empty or non-repo shows empty state). */
   void setRepositoryRoot(const QString& repoRoot);
@@ -60,6 +69,7 @@ class GitDockWidget final : public QWidget {
 
   [[nodiscard]] QTabWidget* tabWidget() const noexcept { return m_tabs; }
   [[nodiscard]] QToolButton* popOutButton() const noexcept { return m_tabPopOutBtn; }
+  [[nodiscard]] QToolButton* moveButton() const noexcept { return m_tabMoveBtn; }
   [[nodiscard]] DetachablePaneHost* paneHostForTabIndex(int index) const noexcept;
   [[nodiscard]] QStackedWidget* contentStack() const noexcept { return m_stack; }
   [[nodiscard]] QListWidget* emptyStateView() const noexcept { return m_emptyStateView; }
@@ -91,7 +101,9 @@ class GitDockWidget final : public QWidget {
   QWidget* m_emptyActionsBar = nullptr;
   QPushButton* m_emptyInitRepoBtn = nullptr;
   QTabWidget* m_tabs = nullptr;
+  QWidget* m_leftCorner = nullptr;
   QToolButton* m_tabPopOutBtn = nullptr;
+  QToolButton* m_tabMoveBtn = nullptr;
   GitNotesTab* m_notesTab = nullptr;
   GitStagingTab* m_stagingTab = nullptr;
   GitHistoryBisectTab* m_historyTab = nullptr;
@@ -101,6 +113,7 @@ class GitDockWidget final : public QWidget {
   DetachablePaneHost* m_stagingHost = nullptr;
   DetachablePaneHost* m_historyHost = nullptr;
   DetachablePaneHost* m_worktreesHost = nullptr;
+  DetachablePaneHost* m_branchesHost = nullptr;
   QPointer<GitPlumbingInspectorDialog> m_plumbingDialog;
 };
 

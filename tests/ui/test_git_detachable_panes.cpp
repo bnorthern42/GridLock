@@ -6,15 +6,18 @@
 
 #include "core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "core/managers/ConfigManager.hpp"
+#include "core/managers/ThemeManager.hpp"
 #include "core/plugins/PluginHostBridge.hpp"
 #include "core/plugins/loader/PluginManager.hpp"
-#include "ui/docks/git/DetachablePaneHost.hpp"
 #include "ui/docks/git/GitCommitGraphView.hpp"
 #include "ui/docks/git/GitCommitInspectorWidget.hpp"
 #include "ui/docks/git/GitDockWidget.hpp"
 #include "ui/docks/git/GitHistoryBisectTab.hpp"
-#include "ui/docks/git/GitPaneLayoutController.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
+#include "ui/views/memory/MemView.hpp"
+#include "ui/widgets/DetachablePaneHost.hpp"
+#include "ui/widgets/IDetachablePane.hpp"
+#include "ui/widgets/PaneLayoutController.hpp"
 
 #include <QApplication>
 #include <QDir>
@@ -28,6 +31,8 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QPointer>
+#include <QRegularExpression>
+#include <QScopeGuard>
 #include <QSplitter>
 #include <QTabWidget>
 #include <QTemporaryDir>
@@ -62,6 +67,37 @@ bool writeTextFile(const QString& path, const QByteArray& content) {
   if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
   return f.write(content) == content.size();
 }
+
+int countVisiblePopOutRoleButtons(QWidget* root) {
+  if (!root) return 0;
+  int count = 0;
+  for (QToolButton* btn : root->findChildren<QToolButton*>()) {
+    if (btn && btn->property("paneHostRole").toString() == QLatin1String("popout") &&
+        btn->isVisibleTo(root)) {
+      ++count;
+    }
+  }
+  return count;
+}
+
+class SampleDetachablePaneWidget final : public QWidget, public gridlock::ui::IDetachablePane {
+ public:
+  explicit SampleDetachablePaneWidget(QWidget* parent = nullptr) : QWidget(parent) {
+    setObjectName(QStringLiteral("SampleDetachablePaneWidget"));
+  }
+  [[nodiscard]] QString paneId() const override { return QStringLiteral("sample.custom_pane"); }
+  [[nodiscard]] QString paneTitle() const override { return QStringLiteral("Sample Custom Pane"); }
+  [[nodiscard]] QSize preferredFloatingSize() const override { return QSize(680, 440); }
+  void onDetachedChanged(bool detached) override {
+    lastDetached = detached;
+    ++detachedEvents;
+  }
+  void onThemeChanged() override { ++themeEvents; }
+
+  bool lastDetached = false;
+  int detachedEvents = 0;
+  int themeEvents = 0;
+};
 
 }  // namespace
 
@@ -239,6 +275,163 @@ class TestGitDetachablePanes final : public QObject {
     QVERIFY(rail && !rail->isHidden());
   }
 
+  void testIDetachablePaneContractNonGitPanesAndLiveThemeSync() {
+    QTemporaryDir cfgDir;
+    QVERIFY(cfgDir.isValid());
+    ScopedEnvGuard cfgEnv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+
+    auto& tm = gridlock::core::ThemeManager::instance();
+    const QString origTheme =
+        tm.activeThemeId().isEmpty() ? QStringLiteral("gridlock_slate") : tm.activeThemeId();
+    auto restoreTheme = qScopeGuard([&tm, origTheme]() { tm.setTheme(origTheme); });
+    tm.setTheme(QStringLiteral("gridlock_slate"));
+
+    // 1. Direct DetachablePaneHost wrapping an IDetachablePane widget.
+    {
+      auto* sample = new SampleDetachablePaneWidget();
+      gridlock::ui::DetachablePaneHost host(sample);
+      host.resize(640, 400);
+      host.show();
+      QApplication::processEvents();
+
+      QCOMPARE(host.paneId(), QStringLiteral("sample.custom_pane"));
+      QCOMPARE(host.title(), QStringLiteral("Sample Custom Pane"));
+      QCOMPARE(countVisiblePopOutRoleButtons(&host), 1);
+
+      QVERIFY(host.popOut(false));
+      QApplication::processEvents();
+      QVERIFY(host.isFloating());
+      QCOMPARE(sample->detachedEvents, 1);
+      QVERIFY(sample->lastDetached);
+
+      QWidget* floatWin = host.floatingHostWidget();
+      QVERIFY(floatWin != nullptr);
+      QVERIFY(floatWin->windowFlags().testFlag(Qt::Window));
+      QVERIFY(!floatWin->windowFlags().testFlag(Qt::MSWindowsFixedSizeDialogHint));
+      QVERIFY(floatWin->layout() && floatWin->layout()->sizeConstraint() != QLayout::SetFixedSize);
+      QCOMPARE(countVisiblePopOutRoleButtons(floatWin), 1);
+      floatWin->resize(820, 540);
+      QApplication::processEvents();
+      QCOMPARE(floatWin->size(), QSize(820, 540));
+
+      const int preThemeCount = sample->themeEvents;
+      tm.setTheme(QStringLiteral("one_light"));
+      QApplication::processEvents();
+      QVERIFY(sample->themeEvents > preThemeCount);
+
+      static const QRegularExpression kPlaceholderRe(QStringLiteral("%[0-9]"));
+      for (QWidget* styled : {static_cast<QWidget*>(&host), floatWin,
+                              floatWin->findChild<QWidget*>(QStringLiteral("gitPaneFloatingHeader"))}) {
+        if (!styled) continue;
+        QVERIFY2(!styled->styleSheet().contains(kPlaceholderRe),
+                 qPrintable(QStringLiteral("Unreplaced QSS placeholder in %1: %2")
+                                .arg(styled->objectName(), styled->styleSheet())));
+      }
+
+      (void)floatWin->close();
+      QApplication::processEvents();
+      QVERIFY(!host.isFloating());
+      QCOMPARE(sample->detachedEvents, 2);
+      QVERIFY(!sample->lastDetached);
+      QVERIFY(host.isAncestorOf(sample));
+      tm.setTheme(QStringLiteral("gridlock_slate"));
+      QApplication::processEvents();
+    }
+
+    // 2. Non-Git migrated panes in MainWindow: Memory View, Build/Terminal tabs, and VariablesDock.
+    gridlock::ui::MainWindow mw;
+    mw.resize(1280, 820);
+    mw.show();
+    QApplication::processEvents();
+
+    auto* bottomTabs = mw.findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs"));
+    auto* bottomPopBtn = mw.findChild<QToolButton*>(QStringLiteral("bottomTabsPopOutBtn"));
+    auto* bottomMoveBtn = mw.findChild<QToolButton*>(QStringLiteral("bottomTabsMoveBtn"));
+    QVERIFY(bottomTabs && bottomPopBtn && bottomMoveBtn);
+
+    // 2a. Active Build tab: single visible Pop Out button on left corner of BottomConsoleTabs.
+    QVERIFY(bottomPopBtn->isVisibleTo(bottomTabs));
+    QCOMPARE(bottomPopBtn->toolTip(), QStringLiteral("Pop Out"));
+    bottomPopBtn->click();
+    QApplication::processEvents();
+    QCOMPARE(bottomPopBtn->toolTip(), QStringLiteral("Redock"));
+    bottomPopBtn->click();
+    QApplication::processEvents();
+    QCOMPARE(bottomPopBtn->toolTip(), QStringLiteral("Pop Out"));
+
+    // 2b. Memory View: bespoke pop-out removed, implements IDetachablePane, zero duplicate buttons.
+    mw.openMemoryView();
+    QApplication::processEvents();
+    QPointer<gridlock::ui::MemView> mv = mw.findChild<gridlock::ui::MemView*>();
+    QVERIFY(mv != nullptr);
+    QCOMPARE(mv->paneId(), QStringLiteral("memory.view"));
+    QVERIFY(mv->detachablePaneHost() != nullptr);
+    auto* memPopBtn = mv->findChild<QToolButton*>(QStringLiteral("memPopOutBtn"));
+    QVERIFY(memPopBtn != nullptr);
+    QVERIFY2(memPopBtn->isVisibleTo(mv.data()),
+             "Docked MemView must display its left-side #memPopOutBtn");
+    QVERIFY2(!bottomPopBtn->isVisibleTo(bottomTabs),
+             "BottomConsoleTabs corner Pop Out button must hide while docked MemView shows #memPopOutBtn");
+
+    memPopBtn->click();
+    QApplication::processEvents();
+    QVERIFY(mv->isPoppedOut());
+    QWidget* memFloatWin = mv->detachablePaneHost()->floatingHostWidget();
+    QVERIFY(memFloatWin != nullptr);
+    QCOMPARE(countVisiblePopOutRoleButtons(memFloatWin), 1);
+    QVERIFY2(!memPopBtn->isVisibleTo(memFloatWin),
+             "Inner #memPopOutBtn must hide while MemView is popped out");
+    memFloatWin->resize(1020, 660);
+    QApplication::processEvents();
+    QCOMPARE(memFloatWin->size(), QSize(1020, 660));
+
+    // Live theme switch while MemView is floating: zero unreplaced QString::arg placeholders.
+    static const QRegularExpression kPlaceholderRe(QStringLiteral("%[0-9]"));
+    tm.setTheme(QStringLiteral("one_light"));
+    QApplication::processEvents();
+    if (auto* hdr = memFloatWin->findChild<QWidget*>(QStringLiteral("gitPaneFloatingHeader"))) {
+      QVERIFY(!hdr->styleSheet().contains(kPlaceholderRe));
+    }
+    if (auto* corner = mw.findChild<QWidget*>(QStringLiteral("bottomTabsLeftCorner"))) {
+      QVERIFY(!corner->styleSheet().contains(kPlaceholderRe));
+    }
+    tm.setTheme(QStringLiteral("gridlock_slate"));
+    QApplication::processEvents();
+
+    // Closing floating MemView window auto-redocks without destroying MemView.
+    (void)memFloatWin->close();
+    QApplication::processEvents();
+    QVERIFY(!mv.isNull());
+    QVERIFY(!mv->isPoppedOut());
+    QVERIFY(memPopBtn->isVisibleTo(mv.data()));
+
+    // 2c. Sidebar QDockWidget (VariablesDock): left-side #dockFloatBtn + #dockMoveBtn + resizable float.
+    mw.setWorkspacePerspective(gridlock::ui::MainWindow::WorkspacePerspective::Debug);
+    QApplication::processEvents();
+    auto* varsDock = mw.findChild<QDockWidget*>(QStringLiteral("VariablesDock"));
+    QVERIFY(varsDock && varsDock->titleBarWidget());
+    auto* dockHdrLay = qobject_cast<QHBoxLayout*>(varsDock->titleBarWidget()->layout());
+    auto* dockFloatBtn = varsDock->titleBarWidget()->findChild<QToolButton*>(QStringLiteral("dockFloatBtn"));
+    auto* dockMoveBtn = varsDock->titleBarWidget()->findChild<QToolButton*>(QStringLiteral("dockMoveBtn"));
+    QVERIFY(dockHdrLay && dockFloatBtn && dockMoveBtn);
+    QCOMPARE(dockHdrLay->indexOf(dockFloatBtn), 0);
+    QVERIFY(!varsDock->titleBarWidget()->styleSheet().contains(kPlaceholderRe));
+
+    mw.toggleDockFloating(varsDock);
+    QApplication::processEvents();
+    QVERIFY(mw.isDockFloating(varsDock));
+    QVERIFY(varsDock->maximumWidth() > varsDock->minimumWidth());
+    QVERIFY(varsDock->maximumHeight() > varsDock->minimumHeight());
+    varsDock->resize(680, 480);
+    QApplication::processEvents();
+    QCOMPARE(varsDock->size(), QSize(680, 480));
+    QCOMPARE(dockFloatBtn->toolTip(), QStringLiteral("Redock"));
+    mw.redockWidget(varsDock);
+    QApplication::processEvents();
+    QVERIFY(!mw.isDockFloating(varsDock));
+    QCOMPARE(dockFloatBtn->toolTip(), QStringLiteral("Pop Out"));
+  }
+
   void testLuaLayoutApiEndToEndAndHeadlessSafety() {
     if (QStringLiteral(GRIDLOCK_LUA_PLUGIN_SO).isEmpty()) {
       QSKIP("libgridlock_lua.so not built");
@@ -288,7 +481,14 @@ class TestGitDetachablePanes final : public QObject {
           "local panes = gl.layout.list_panes()\n"
           "local seen = {}\n"
           "for _, id in ipairs(panes) do seen[id] = true end\n"
-          "for _, req in ipairs({'git.graph','git.inspector','git.staging','git.notes','git.history','git.worktrees'}) do\n"
+          "for _, req in ipairs({\n"
+          "  'git.dock','git.graph','git.inspector','git.staging','git.notes','git.history','git.worktrees','git.branches',\n"
+          "  'memory.view','terminal.sessions','build.diagnostics','diagnostics.code','search.find_in_files',\n"
+          "  'debug.program_output','debug.gdb_console','debug.evaluator','mpi.diagnostics','mpi.caliper',\n"
+          "  'threads.openmp','threads.os','tools.packages','docs.reference',\n"
+          "  'explorer.project','debug.variables','memory.registers','debug.watch','binary.symbols',\n"
+          "  'debug.call_stack','debug.breakpoints','mpi.server_rack'\n"
+          "}) do\n"
           "  assert(seen[req] == true, 'missing pane id: ' .. req)\n"
           "end\n"
           "assert(gl.layout.get_pane_location('git.graph') == 'bottom')\n"
@@ -302,6 +502,18 @@ class TestGitDetachablePanes final : public QObject {
           "assert(gl.layout.get_pane_location('git.graph') == 'right')\n"
           "assert(gl.layout.move_pane('git.graph', 'bottom') == true)\n"
           "assert(gl.layout.get_pane_location('git.graph') == 'bottom')\n"
+          "assert(gl.layout.pop_out('memory.view') == true)\n"
+          "assert(gl.layout.get_pane_location('memory.view') == 'floating')\n"
+          "assert(gl.layout.redock('memory.view') == true)\n"
+          "assert(gl.layout.get_pane_location('memory.view') == 'bottom')\n"
+          "assert(gl.layout.move_pane('terminal.sessions', 'right') == true)\n"
+          "assert(gl.layout.get_pane_location('terminal.sessions') == 'right')\n"
+          "assert(gl.layout.move_pane('terminal.sessions', 'bottom') == true)\n"
+          "assert(gl.layout.get_pane_location('terminal.sessions') == 'bottom')\n"
+          "assert(gl.layout.pop_out('debug.variables') == true)\n"
+          "assert(gl.layout.get_pane_location('debug.variables') == 'floating')\n"
+          "assert(gl.layout.redock('debug.variables') == true)\n"
+          "assert(gl.layout.get_pane_location('debug.variables') == 'right')\n"
           "assert(gl.layout.pop_out('git.staging') == true)\n"
           "assert(gl.layout.get_pane_location('git.staging') == 'floating')\n"
           "assert(gl.layout.redock('git.staging') == true)\n"

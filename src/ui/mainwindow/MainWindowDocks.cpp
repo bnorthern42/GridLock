@@ -25,7 +25,9 @@
 #include "../views/editor/SourceCodeView.hpp"
 #include "../widgets/mpi/DifferentialGrid.hpp"
 #include "../widgets/ExpressionEvaluatorWidget.hpp"
+#include "../widgets/DetachablePaneHost.hpp"
 #include "../widgets/LazyWidgetHost.hpp"
+#include "../widgets/PaneLayoutController.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
 #include "../widgets/OpenMpInspectorWidget.hpp"
 #include "../views/threads/OsThreadsView.hpp"
@@ -276,19 +278,12 @@ void MainWindow::ensureTwoZoneRightDocks(bool forceSplit) {
   syncDockHeaderVisibility();
 }
 
-/**
- * @brief Checks if a dock widget is currently detached in a top-level floating window.
- * @param dock Pointer to the dock widget to inspect.
- * @return True if dock is floating or detached as top-level window.
- */
+/** @brief Checks if a dock widget is currently detached in a top-level floating window. */
 bool MainWindow::isDockFloating(const QDockWidget* dock) const {
   return dock != nullptr && (dock->isFloating() || dock->isWindow() || (dock->windowFlags() & Qt::Window));
 }
 
-/**
- * @brief Toggles a dock widget between floating top-level state and docked workspace slot.
- * @param dock Pointer to the dock widget to float or redock.
- */
+/** @brief Toggles a dock widget between floating top-level state and docked workspace slot. */
 void MainWindow::toggleDockFloating(QDockWidget* dock) {
   if (!dock) return;
   if (isDockFloating(dock)) { redockWidget(dock); return; }
@@ -302,24 +297,25 @@ void MainWindow::toggleDockFloating(QDockWidget* dock) {
     }
     m_dockHomeSlots.insert(dock, slot);
   }
-  // Detach into a top-level frameless tool window owned by MainWindow so our customDockHeader
-  // drives both X11/offscreen coordinate dragging and Wayland QWindow::startSystemMove() cleanly
-  // without triggering QDockWidget's internal grabMouse() warning on non-popup windows.
   dock->setFloating(false);
-  dock->setParent(this, Qt::Tool | Qt::Window | Qt::FramelessWindowHint);
+  dock->setParent(this, Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint |
+                            Qt::WindowMinimizeButtonHint | Qt::WindowMaximizeButtonHint |
+                            Qt::WindowCloseButtonHint);
+  dock->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
   dock->resize((std::max)(280, dock->width()), (std::max)(220, dock->height()));
   dock->move(mapToGlobal(rect().center()) - QPoint(dock->width() / 2, dock->height() / 2));
   dock->show(); dock->raise();
   if (auto* floatBtn = dock->findChild<QToolButton*>(QStringLiteral("dockFloatBtn"))) {
-    floatBtn->setToolTip(tr("Redock Panel to Workspace (Double-Click Title Bar)"));
+    DetachablePaneHost::syncPopOutButtonVisuals(floatBtn, true, dock->windowTitle());
+  }
+  if (auto* host = qobject_cast<DetachablePaneHost*>(
+          dock->property("gl_detachable_pane_host").value<QObject*>())) {
+    host->notifyManagedDockStateChanged(PaneDockArea::Floating);
   }
   syncDockHeaderVisibility();
 }
 
-/**
- * @brief Re-docks a floating dock widget into its recorded home splitter or dock area.
- * @param dock Pointer to the dock widget to re-dock.
- */
+/** @brief Re-docks a floating dock widget into its recorded home splitter or dock area. */
 void MainWindow::redockWidget(QDockWidget* dock) {
   if (!dock) return;
   if (dock->objectName() == QLatin1String("ExecutionControlDock")) dock->setMinimumSize(320, 260);
@@ -397,16 +393,20 @@ void MainWindow::redockWidget(QDockWidget* dock) {
     dock->setFloating(false); dock->show();
   }
   if (auto* floatBtn = dock->findChild<QToolButton*>(QStringLiteral("dockFloatBtn"))) {
-    floatBtn->setToolTip(tr("Pop Out / Float Panel"));
+    DetachablePaneHost::syncPopOutButtonVisuals(floatBtn, false, dock->windowTitle());
+  }
+  if (auto* host = qobject_cast<DetachablePaneHost*>(
+          dock->property("gl_detachable_pane_host").value<QObject*>())) {
+    const Qt::DockWidgetArea a = dockWidgetArea(dock);
+    host->notifyManagedDockStateChanged(
+        a == Qt::LeftDockWidgetArea
+            ? PaneDockArea::Left
+            : (a == Qt::BottomDockWidgetArea ? PaneDockArea::Bottom : PaneDockArea::Right));
   }
   syncDockHeaderVisibility();
 }
 
-/**
- * @brief Calculates the global screen rectangle of a dock widget's home drop zone.
- * @param dock Pointer to the dock widget.
- * @return Global screen rectangle of the home dock or splitter region.
- */
+/** @brief Calculates the global screen rectangle of a dock widget's home drop zone. */
 QRect MainWindow::dockHomeGlobalRect(const QDockWidget* dock) const {
   if (m_dockHomeSlots.contains(const_cast<QDockWidget*>(dock))) {
     const auto& slot = m_dockHomeSlots[const_cast<QDockWidget*>(dock)];
@@ -445,6 +445,7 @@ void MainWindow::redockAllFloatingPanels() {
   for (auto* dock : findChildren<QDockWidget*>()) {
     if (dock && !dock->isHidden() && isDockFloating(dock)) redockWidget(dock);
   }
+  if (m_gitPaneLayoutController) m_gitPaneLayoutController->redockAllFloatingPanes();
 }
 
 void MainWindow::resetDefaultWindowLayout() {

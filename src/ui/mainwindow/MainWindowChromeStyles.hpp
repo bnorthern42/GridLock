@@ -73,10 +73,14 @@ inline QString customDockHeaderStyle(const core::ThemeManager::ThemePalette& pal
              "font-family: %4; font-size: %5pt; font-weight: 700; min-width: %6px; max-width: %6px; "
              "min-height: %6px; max-height: %6px; padding: 0px; } "
              "#dockFloatBtn:hover, #dockCloseBtn:hover { background: %2; color: %3; border-radius: 2px; } "
-             "#dockFloatBtn:focus, #dockCloseBtn:focus { border: 1.5px solid %7; outline: none; border-radius: 2px; }")
+             "#dockFloatBtn:focus, #dockCloseBtn:focus, #dockMoveBtn:focus { border: 1.5px solid %7; outline: none; border-radius: 2px; } "
+             "#dockMoveBtn { background-color: %8; color: %3; border: 1px solid %2; border-radius: 3px; "
+             "font-family: %4; font-size: %5pt; font-weight: 600; min-height: %6px; max-height: %6px; padding: 0px 15px 0px 5px; } "
+             "#dockMoveBtn:hover, #dockMoveBtn:open { background-color: %9; border-color: %7; color: %3; } "
+             "#dockMoveBtn::menu-indicator { subcontrol-origin: padding; subcontrol-position: right center; right: 3px; }")
       .arg(pal.headerHex, pal.borderHex, pal.textHex, uiStack, uiPtStr)
       .arg(hdrBtnPx)
-      .arg(pal.accentHex);
+      .arg(pal.accentHex, pal.surfaceHex, pal.hoverHex);
 }
 
 inline QString hpcConsoleDockStyle(const core::ThemeManager::ThemePalette& pal,

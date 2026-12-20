@@ -27,6 +27,7 @@
 #include <QTextEdit>
 
 #include "../../../core/managers/ThemeManager.hpp"
+#include "../../widgets/DetachablePaneHost.hpp"
 #include "MemoryProfilerWidget.hpp"
 
 namespace gridlock::ui {
@@ -609,7 +610,10 @@ void MemView::reloadStyle() {
         "#cutterMemHeader QPushButton:hover, #cutterMemHexToolbar QPushButton:hover { background-color: %9; color: %3; } "
         "#cutterMemHeader QPushButton:focus, #cutterMemHexToolbar QPushButton:focus { border: 1.5px solid %5; outline: none; } "
         "#cutterMemHeader QPushButton:checked, #cutterMemHexToolbar QPushButton:checked { background-color: %5; color: %6; border: 1px solid %5; } "
-        "#cutterMemHeader QPushButton:disabled, #cutterMemHexToolbar QPushButton:disabled { background-color: %10; color: %11; border: 1px solid %2; }")
+        "#cutterMemHeader QPushButton:disabled, #cutterMemHexToolbar QPushButton:disabled { background-color: %10; color: %11; border: 1px solid %2; } "
+        "#cutterMemHeader QToolButton#memPopOutBtn { background-color: transparent; color: %3; border: 1px solid transparent; border-radius: 3px; min-height: %7px; min-width: %7px; padding: 1px 4px; } "
+        "#cutterMemHeader QToolButton#memPopOutBtn:hover { background-color: %9; border-color: %5; } "
+        "#cutterMemHeader QToolButton#memPopOutBtn:focus { border: 1.5px solid %5; outline: none; }")
         .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex, pal.accentTextHex)
         .arg(ctrlH - 2)
         .arg(uiPtStr, pal.hoverHex, pal.disabledBgHex, pal.disabledTextHex);
@@ -637,13 +641,14 @@ void MemView::reloadStyle() {
     QFont boldUiFont = uiF;
     boldUiFont.setBold(true);
     const QFontMetrics boldFm(boldUiFont);
-    for (QPushButton* btn : {m_hexModeBtn, m_mapModeBtn, m_diffModeBtn, m_popOutBtn, m_readBtn, m_exportBtn, m_pinRankBtn, m_diffBtn}) {
+    for (QPushButton* btn : {m_hexModeBtn, m_mapModeBtn, m_diffModeBtn, m_readBtn, m_exportBtn, m_pinRankBtn, m_diffBtn}) {
         if (!btn) continue;
         const int textW = (std::max)(boldFm.horizontalAdvance(btn->text()), boldFm.horizontalAdvance(btn->text().toUpper()));
         btn->setMinimumWidth(textW + 20);
         btn->setMinimumHeight(ctrlH);
         btn->setMaximumHeight(QWIDGETSIZE_MAX);
     }
+    DetachablePaneHost::syncPopOutButtonVisuals(m_popOutBtn, m_isPoppedOut, paneTitle());
     if (m_sourceBadge) {
         m_sourceBadge->setMinimumHeight(ctrlH);
         m_sourceBadge->setMaximumHeight(QWIDGETSIZE_MAX);
