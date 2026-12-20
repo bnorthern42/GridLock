@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Implemented soft word wrap in the custom editor viewport, aligning gutter numbers, selections, hit-testing, and scrolling across wrapped lines, and re-enabled Enable Word Wrap in Preferences.
 - Added foundational 1:1 OS-thread debugging with thread lifecycle tracking, `LD_PRELOAD` mutex/condvar contention wrappers, and live wait-for deadlock cycle detection.
 - Added an OS Threads & Locks panel displaying active threads, lock contention metrics, deadlock warnings, and an opt-in launch toggle for pthread tracing.
+- Added an async `git notes` service supporting custom namespaces, add/append/copy/remove/prune, and notes ref fetch/push.
 
 ### Changed
 - Sized the Preferences left navigation sidebar dynamically to snugly fit `HPC Integration` and child items, removing excess trailing blank space.
