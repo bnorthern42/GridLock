@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -62,6 +63,16 @@ class GdbRankCoordinator : public IBackendCoordinator {
   void launchParallelSession(const QString& executable, int rankCount) override;
   /// @brief Launches `executable` across `rankCount` ranks with explicit `mpiArgs`.
   void launchParallelSession(const QString& executable, int rankCount, const QString& mpiArgs) override;
+  /// @brief Optional pre-launch callback invoked before spawning MPI/local GDB processes.
+  using LaunchHookCallback = std::function<void(const QString& targetPath,
+                                                const QString& workingDir,
+                                                int32_t rankCount,
+                                                uint32_t launchFlags,
+                                                QProcessEnvironment& env,
+                                                QStringList& wrapperArgs,
+                                                QStringList& targetArgs)>;
+  /// @brief Installs a pre-launch hook callback used by Plugin ABI v2.1 `register_launch_hook`.
+  void setLaunchHookCallback(LaunchHookCallback cb) { m_launchHookCallback = std::move(cb); }
   /// @brief Returns the target inferior OS PID for `rank`, or `0` if unavailable.
   qint64 pidForRank(int rank) const override;
   /// @brief Returns the `gdb` worker OS PID for `rank` (reading `r<N>.pid` for FIFO launches), or `0` if unavailable.
@@ -786,6 +797,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
   QHash<int, QVector<ProcessCheckpoint>> m_rankCheckpoints;
   QHash<QString, QHash<int, QString>> m_archRegisterNames;
   QHash<int, SourceLanguage> m_rankLanguage;
+  LaunchHookCallback m_launchHookCallback;
   core::GdbMiTranscriptRecorder m_miTranscript;
 };
 

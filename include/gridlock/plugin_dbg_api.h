@@ -411,6 +411,71 @@ typedef struct gridlock_timepoint_record_t {
   char end_target_utf8[192];
 } gridlock_timepoint_record_t;
 
+/// @brief Bitmask flags describing the active launch mode passed to @ref gridlock_launch_hook_fn_t (ABI v2.1).
+typedef enum GridLockLaunchFlags {
+  /// @brief Target is launched under an MPI launcher (`mpiexec` / `mpirun` / `srun`).
+  GRIDLOCK_LAUNCH_FLAG_MPI      = (1u << 0),
+  /// @brief Target is launched via Slurm (`sbatch` / `srun`).
+  GRIDLOCK_LAUNCH_FLAG_SLURM    = (1u << 1),
+  /// @brief Target is launched on a remote SSH/HPC cluster target.
+  GRIDLOCK_LAUNCH_FLAG_REMOTE   = (1u << 2),
+  /// @brief Target is launched without an attached debugger.
+  GRIDLOCK_LAUNCH_FLAG_NO_DEBUG = (1u << 3)
+} GridLockLaunchFlags;
+
+/// @brief Transient launch mutation context passed to @ref gridlock_launch_hook_fn_t (ABI v2.1).
+///
+/// String pointers are borrowed for the duration of the callback; `writer_ctx` is
+/// host-owned and must be forwarded unchanged to the writer callbacks below.
+typedef struct gridlock_launch_mutation_ctx_s {
+  /// @brief Byte size of @ref gridlock_launch_mutation_ctx_t populated by the host.
+  uint32_t struct_size;
+  /// @brief Active @ref GridLockLaunchFlags bitmask.
+  uint32_t launch_flags;
+  /// @brief Target MPI rank count (`1` for serial launches).
+  int32_t rank_count;
+  /// @brief Explicit alignment padding (`0`).
+  uint32_t _pad0;
+  /// @brief Target executable path (UTF-8, may be `NULL` or empty).
+  const char* target_path_utf8;
+  /// @brief Effective working directory (UTF-8, may be `NULL` or empty).
+  const char* working_dir_utf8;
+  /// @brief Opaque host writer handle passed to writer callbacks.
+  void* writer_ctx;
+  /// @brief Sets environment variable `key_utf8 = value_utf8` (`overwrite == 0` preserves existing value).
+  GridLockStatus (GRIDLOCK_CALL *set_env)(
+      void* writer_ctx, const char* key_utf8, const char* value_utf8, int32_t overwrite);
+  /// @brief Appends `item_utf8` to path-list env var `key_utf8` (e.g. `LD_PRELOAD`) using `separator` (`':'` if `'\0'`).
+  GridLockStatus (GRIDLOCK_CALL *append_path_env)(
+      void* writer_ctx, const char* key_utf8, const char* item_utf8, char separator);
+  /// @brief Prepends a wrapper/launcher argument token before target execution.
+  GridLockStatus (GRIDLOCK_CALL *prepend_wrapper_arg)(
+      void* writer_ctx, const char* arg_utf8);
+  /// @brief Appends an argument token passed to the target executable.
+  GridLockStatus (GRIDLOCK_CALL *append_target_arg)(
+      void* writer_ctx, const char* arg_utf8);
+} gridlock_launch_mutation_ctx_t;
+
+/// @brief Callback invoked on the host prior to spawning a local, MPI, or Slurm target (ABI v2.1).
+typedef GridLockStatus (GRIDLOCK_CALL *gridlock_launch_hook_fn_t)(
+    void* plugin_ctx,
+    const struct gridlock_host_api_s* host,
+    gridlock_launch_mutation_ctx_t* launch_ctx);
+
+/// @brief Registration descriptor passed to @ref gridlock_dbg_api_t::register_launch_hook (ABI v2.1).
+typedef struct gridlock_launch_hook_desc_s {
+  /// @brief Caller-filled `sizeof(gridlock_launch_hook_desc_t)`.
+  uint32_t struct_size;
+  /// @brief Execution order priority (lower values execute earlier).
+  int32_t priority;
+  /// @brief Unique per-plugin hook identifier (UTF-8, required).
+  const char* hook_id_utf8;
+  /// @brief Non-NULL callback invoked during launch preparation.
+  gridlock_launch_hook_fn_t on_prepare_launch;
+  /// @brief Opaque plugin context passed to `on_prepare_launch`.
+  void* plugin_ctx;
+} gridlock_launch_hook_desc_t;
+
 /// @brief Host vtable for debugger state queries, memory I/O, MPI telemetry, and visualizers.
 ///
 /// @par Stop-State & Array-Query Contracts
@@ -520,8 +585,18 @@ typedef struct gridlock_dbg_api_s {
                                                    gridlock_timepoint_record_t* out_records,
                                                    size_t max_records,
                                                    size_t* out_count);
+  /// @brief Registers a priority-ordered pre-launch env/args hook described by `desc` (ABI v2.1).
+  GridLockStatus (GRIDLOCK_CALL *register_launch_hook)(void* host_ctx,
+                                                       const gridlock_launch_hook_desc_t* desc);
+  /// @brief Unregisters a previously registered launch hook by `hook_id_utf8` (ABI v2.1).
+  GridLockStatus (GRIDLOCK_CALL *unregister_launch_hook)(void* host_ctx,
+                                                         const char* hook_id_utf8);
+  /// @brief Focuses 0-based MPI `rank` and optional `frame_level` (`< 0` keeps current frame) (ABI v2.1).
+  GridLockStatus (GRIDLOCK_CALL *focus_rank)(void* host_ctx,
+                                             int32_t rank,
+                                             int32_t frame_level);
   /// @brief Zero-initialized trailing reserved slots for ABI v2.x forward compatibility.
-  void* _reserved[12];
+  void* _reserved[9];
 } gridlock_dbg_api_t;
 
 #ifdef __cplusplus

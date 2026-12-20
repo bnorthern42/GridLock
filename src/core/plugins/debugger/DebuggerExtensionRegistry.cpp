@@ -67,6 +67,9 @@ DebuggerExtensionRegistry::DebuggerExtensionRegistry(TypeVisualizerBridge* visua
   m_vtable.query_event_points = &DebuggerExtensionRegistry::cbQueryEventPoints;
   m_vtable.add_event_point = &DebuggerExtensionRegistry::cbAddEventPoint;
   m_vtable.query_timepoints = &DebuggerExtensionRegistry::cbQueryTimepoints;
+  m_vtable.register_launch_hook = &DebuggerExtensionRegistry::cbRegisterLaunchHook;
+  m_vtable.unregister_launch_hook = &DebuggerExtensionRegistry::cbUnregisterLaunchHook;
+  m_vtable.focus_rank = &DebuggerExtensionRegistry::cbFocusRank;
 }
 
 void DebuggerExtensionRegistry::onPluginUnloading(uint32_t numericPluginId, const QString& pluginId) {
@@ -99,6 +102,10 @@ void DebuggerExtensionRegistry::onPluginUnloading(uint32_t numericPluginId, cons
         ++it;
       }
     }
+    std::erase_if(m_launchHooks, [&](const RegisteredLaunchHook& h) {
+      return (numericPluginId != 0u && h.ownerPluginId == numericPluginId) ||
+             (!pluginId.isEmpty() && h.pluginIdStr == pluginId);
+    });
   }
   removeBreakpointRecords(std::move(removedBps));
   if (badgesChanged) emit rankBadgesChanged();
@@ -117,6 +124,7 @@ void DebuggerExtensionRegistry::clearAll() {
       removedBps.push_back(std::move(rec));
     }
     m_pluginBreakpoints.clear();
+    m_launchHooks.clear();
   }
   removeBreakpointRecords(std::move(removedBps));
   if (hadBadges) emit rankBadgesChanged();

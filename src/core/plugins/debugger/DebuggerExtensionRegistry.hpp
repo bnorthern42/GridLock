@@ -8,6 +8,7 @@
 #include "gridlock/plugin_dbg_api.h"
 
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <unordered_map>
@@ -15,7 +16,9 @@
 
 #include <QObject>
 #include <QPointer>
+#include <QProcessEnvironment>
 #include <QString>
+#include <QStringList>
 
 namespace gridlock::core::plugins {
 
@@ -85,11 +88,42 @@ class DebuggerExtensionRegistry : public QObject, public IPluginSubsystem {
   /// @returns Active badge override if present.
   std::optional<RankBadgeOverride> rankBadgeForRank(int32_t rank) const;
 
+  /// @brief Invokes all registered plugin launch hooks in ascending priority order prior to spawning a target.
+  void runLaunchHooks(const QString& targetPath,
+                      const QString& workingDir,
+                      int32_t rankCount,
+                      uint32_t launchFlags,
+                      QProcessEnvironment& env,
+                      QStringList& wrapperArgs,
+                      QStringList& targetArgs);
+
+  /// @brief Returns the number of currently registered plugin launch hooks.
+  [[nodiscard]] size_t launchHookCount() const;
+
+  using FocusRankHandler = std::function<GridLockStatus(int32_t rank, int32_t frameLevel)>;
+  /// @brief Installs a host callback invoked by `dbg->focus_rank(rank, frame_level)`.
+  void setFocusRankHandler(FocusRankHandler handler);
+
+  /// @brief Optional rank-count override used when no live coordinator is attached (headless tests).
+  void setHeadlessRankCount(int32_t rankCount);
+
  signals:
   /// @brief Emitted whenever any rank badge override is added, updated, or cleared.
   void rankBadgesChanged();
+  /// @brief Emitted after `dbg->focus_rank` validates and selects `(rank, frameLevel)`.
+  void focusRankRequested(int32_t rank, int32_t frameLevel);
 
  private:
+  struct RegisteredLaunchHook {
+    uint32_t ownerPluginId = 0u;
+    QString pluginIdStr;
+    QString hookId;
+    int32_t priority = 0;
+    uint64_t registrationOrder = 0u;
+    gridlock_launch_hook_fn_t callback = nullptr;
+    void* pluginCtx = nullptr;
+    const gridlock_host_api_t* hostApi = nullptr;
+  };
   struct PluginBreakpointRecord {
     uint32_t ownerPluginId = 0u;
     QString pluginIdStr;
@@ -160,6 +194,13 @@ class DebuggerExtensionRegistry : public QObject, public IPluginSubsystem {
                                                         gridlock_timepoint_record_t* outRecords,
                                                         size_t maxRecords,
                                                         size_t* outCount) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbRegisterLaunchHook(void* hostCtx,
+                                                           const gridlock_launch_hook_desc_t* desc) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbUnregisterLaunchHook(void* hostCtx,
+                                                             const char* hookIdUtf8) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbFocusRank(void* hostCtx,
+                                                  int32_t rank,
+                                                  int32_t frameLevel) noexcept;
 
   gridlock_dbg_api_t m_vtable = {};
   TypeVisualizerBridge* m_visualizerBridge = nullptr;
@@ -170,6 +211,10 @@ class DebuggerExtensionRegistry : public QObject, public IPluginSubsystem {
   int32_t m_nextPluginBpId = 1;
   int m_evalDepth = 0;
   std::unordered_map<int32_t, PluginBreakpointRecord> m_pluginBreakpoints;
+  uint64_t m_nextLaunchHookOrder = 1u;
+  std::vector<RegisteredLaunchHook> m_launchHooks;
+  FocusRankHandler m_focusRankHandler;
+  int32_t m_headlessRankCount = -1;
 };
 
 }  // namespace gridlock::core::plugins

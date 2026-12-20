@@ -47,6 +47,9 @@ class CodeDiagnosticsPanel : public QWidget {
                              const QString& filePath,
                              const QVector<core::LspDiagnostic>& diagnostics);
 
+  /// @brief Replaces all plugin-provided file diagnostics (`diag->set_file_diagnostics`) without disturbing LSP entries.
+  void setPluginDiagnostics(const QHash<QString, QVector<core::LspDiagnostic>>& byFile);
+
   /// @brief Removes all stored diagnostics associated with `filePath`.
   void clearDiagnosticsForFile(const QString& filePath);
 
@@ -123,6 +126,7 @@ class CodeDiagnosticsPanel : public QWidget {
   void emitActivationForItem(QTreeWidgetItem* item, bool requestFix);
 
   QHash<QString, FileDiagEntry> m_entriesByPath;
+  QHash<QString, FileDiagEntry> m_pluginEntriesByPath;
   SeverityFilter m_severityFilter = SeverityFilter::All;
   QString m_filterText;
 

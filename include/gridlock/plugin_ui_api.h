@@ -455,6 +455,94 @@ typedef struct gridlock_prompt_desc_s {
   const char* placeholder_utf8;
 } gridlock_prompt_desc_t;
 
+/// @brief Key/value metadata pair attached to a profile run or span (ABI v2.1).
+typedef struct gridlock_profile_kv_s {
+  /// @brief UTF-8 attribute key (required).
+  const char* key_utf8;
+  /// @brief UTF-8 attribute value (may be `NULL`, treated as empty).
+  const char* value_utf8;
+} gridlock_profile_kv_t;
+
+/// @brief Structured region or trace span pushed via @ref gridlock_ui_api_t::publish_profile_dataset (ABI v2.1).
+typedef struct gridlock_profile_span_s {
+  /// @brief Caller-filled `sizeof(gridlock_profile_span_t)`.
+  uint32_t struct_size;
+  /// @brief 0-based hierarchical callpath depth.
+  int32_t depth;
+  /// @brief 0-based MPI rank index, or `-1` for aggregated cross-rank spans.
+  int32_t rank;
+  /// @brief 1-based source line number (`0` if unavailable).
+  int32_t line;
+  /// @brief `"/"`-delimited region path (e.g. `"main/solve/MPI_Allreduce"`, required).
+  const char* path_utf8;
+  /// @brief Optional leaf display label (`NULL` derives leaf from `path_utf8`).
+  const char* name_utf8;
+  /// @brief Optional timeline swimlane label (e.g. `"Rank 0 / Thread 1"`).
+  const char* lane_utf8;
+  /// @brief Optional source file path for click-to-source navigation.
+  const char* file_utf8;
+  /// @brief Span start timestamp in microseconds (used when `has_timestamps != 0`).
+  double start_us;
+  /// @brief Span end timestamp in microseconds (used when `has_timestamps != 0`).
+  double end_us;
+  /// @brief Inclusive duration in milliseconds.
+  double inclusive_ms;
+  /// @brief Exclusive (self) duration in milliseconds.
+  double exclusive_ms;
+  /// @brief Invocation/sample count (`0` treated as `1`).
+  uint64_t call_count;
+  /// @brief Optional array of `attr_count` extra key/value attributes.
+  const gridlock_profile_kv_t* attrs;
+  /// @brief Number of elements in `attrs`.
+  size_t attr_count;
+} gridlock_profile_span_t;
+
+/// @brief Structured profile run descriptor pushed into the host Flamegraph/Timeline/Compare sink (ABI v2.1).
+typedef struct gridlock_profile_dataset_desc_s {
+  /// @brief Caller-filled `sizeof(gridlock_profile_dataset_desc_t)`.
+  uint32_t struct_size;
+  /// @brief Non-zero when spans carry valid `start_us`/`end_us` timestamps for Swimlane Timeline view.
+  int32_t has_timestamps;
+  /// @brief `0` replaces the primary run; non-zero appends as a comparison run.
+  int32_t append_comparison;
+  /// @brief Explicit alignment padding (`0`).
+  uint32_t _pad0;
+  /// @brief Tool/provider identifier (e.g. `"caliper"`, `"darshan"`, `"tau"`, `"hpctoolkit"`, `"papi"`, required).
+  const char* provider_id_utf8;
+  /// @brief Human-readable run label displayed in the profiler UI.
+  const char* label_utf8;
+  /// @brief Optional backing artifact file path on disk.
+  const char* source_path_utf8;
+  /// @brief Optional metric unit string (`NULL` defaults to `"ms"`).
+  const char* metric_unit_utf8;
+  /// @brief Total run duration in milliseconds (`<= 0` auto-derived from spans).
+  double total_duration_ms;
+  /// @brief Array of `span_count` profile spans (required when `span_count > 0`).
+  const gridlock_profile_span_t* spans;
+  /// @brief Number of elements in `spans`.
+  size_t span_count;
+  /// @brief Optional array of `metadata_count` run-level key/value metadata pairs.
+  const gridlock_profile_kv_t* metadata;
+  /// @brief Number of elements in `metadata`.
+  size_t metadata_count;
+} gridlock_profile_dataset_desc_t;
+
+/// @brief Profile artifact notification passed to @ref gridlock_ui_api_t::publish_profile_artifact (ABI v2.1).
+typedef struct gridlock_profile_artifact_desc_s {
+  /// @brief Caller-filled `sizeof(gridlock_profile_artifact_desc_t)`.
+  uint32_t struct_size;
+  /// @brief Reserved flags bitmask (`0` in ABI v2.1).
+  uint32_t flags;
+  /// @brief Tool/provider identifier (e.g. `"caliper"`, `"darshan"`, `"stat"`, required).
+  const char* provider_id_utf8;
+  /// @brief Format tag (e.g. `"cali"`, `"darshan"`, `"dot"`, `"json"`, `"tau"`, required).
+  const char* format_utf8;
+  /// @brief Path to the generated profile artifact file (UTF-8, required).
+  const char* artifact_path_utf8;
+  /// @brief Optional human-readable artifact label.
+  const char* label_utf8;
+} gridlock_profile_artifact_desc_t;
+
 /// @brief Host vtable for declarative plugin UI surfaces, notifications, themes, and canvases.
 ///
 /// @par Threading & Lifetime
@@ -555,8 +643,14 @@ typedef struct gridlock_ui_api_s {
   /// @brief Closes split pane `pane_id` (restoring single-pane layout if the secondary split closes).
   GridLockStatus (GRIDLOCK_CALL *close_pane)(void* host_ctx,
                                              uint64_t pane_id);
+  /// @brief Pushes structured profile spans/metadata into the host Flamegraph/Timeline/Compare sink (ABI v2.1).
+  GridLockStatus (GRIDLOCK_CALL *publish_profile_dataset)(
+      void* host_ctx, const gridlock_profile_dataset_desc_t* desc);
+  /// @brief Publishes a generated profile artifact file path to host consumers (ABI v2.1).
+  GridLockStatus (GRIDLOCK_CALL *publish_profile_artifact)(
+      void* host_ctx, const gridlock_profile_artifact_desc_t* desc);
   /// @brief Zero-initialized trailing reserved slots for ABI v2.x forward compatibility.
-  void* _reserved[12];
+  void* _reserved[10];
 } gridlock_ui_api_t;
 
 #ifdef __cplusplus

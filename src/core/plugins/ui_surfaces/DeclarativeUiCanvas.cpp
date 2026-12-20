@@ -15,6 +15,10 @@
 #include <utility>
 
 #include <QByteArray>
+#include <QCoreApplication>
+#include <QDir>
+#include <QMetaObject>
+#include <QThread>
 
 namespace gridlock::core::plugins {
 
@@ -319,6 +323,229 @@ GridLockStatus GRIDLOCK_CALL DeclarativeUiRegistry::cbCanvasSetKeyHandler(
     if (it->second.info.kind != GRIDLOCK_PANEL_CANVAS) return GRIDLOCK_ERR_INVALID_ARG;
     it->second.canvasKeyCb = cb;
     it->second.canvasKeyUserData = cb ? userData : nullptr;
+    return GRIDLOCK_OK;
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+namespace {
+
+constexpr size_t kMaxProfileSpans = 65536u;
+constexpr size_t kMaxProfileMetadata = 512u;
+constexpr size_t kMaxSpanAttrs = 64u;
+constexpr qsizetype kMaxPublishedArtifacts = 128;
+
+bool isValidSingleLineToken(const char* raw, QString* out) {
+  if (raw == nullptr || raw[0] == '\0') return false;
+  for (const char* p = raw; *p != '\0'; ++p) {
+    if (*p == '\r' || *p == '\n') return false;
+  }
+  const QString s = QString::fromUtf8(raw).trimmed();
+  if (s.isEmpty()) return false;
+  if (out != nullptr) *out = s;
+  return true;
+}
+
+QString cleanOptionalText(const char* raw) {
+  if (raw == nullptr || raw[0] == '\0') return {};
+  QString s = QString::fromUtf8(raw);
+  s.replace(QLatin1Char('\r'), QLatin1Char(' '));
+  s.replace(QLatin1Char('\n'), QLatin1Char(' '));
+  return s.trimmed();
+}
+
+QString deriveLeafName(const QString& path) {
+  const qsizetype slash = path.lastIndexOf(QLatin1Char('/'));
+  return (slash >= 0 && slash + 1 < path.size()) ? path.mid(slash + 1) : path;
+}
+
+}  // namespace
+
+std::optional<PluginProfileDataset> DeclarativeUiRegistry::lastProfileDataset() const {
+  std::lock_guard<std::mutex> lock(m_mutex);
+  return m_lastProfileDataset;
+}
+
+QVector<PluginProfileArtifact> DeclarativeUiRegistry::publishedProfileArtifacts() const {
+  std::lock_guard<std::mutex> lock(m_mutex);
+  return m_publishedArtifacts;
+}
+
+GridLockStatus GRIDLOCK_CALL DeclarativeUiRegistry::cbPublishProfileDataset(
+    void* hostCtx, const gridlock_profile_dataset_desc_t* desc) noexcept {
+  try {
+    auto* ctx = static_cast<PluginBindingContext*>(hostCtx);
+    DeclarativeUiRegistry* self = canvasUiRegFromHostCtx(hostCtx);
+    if (!self || !ctx || desc == nullptr || ctx->shuttingDown.load(std::memory_order_acquire)) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
+    if (desc->struct_size < sizeof(gridlock_profile_dataset_desc_t)) {
+      return GRIDLOCK_ERR_ABI_MISMATCH;
+    }
+    QString providerId;
+    if (!isValidSingleLineToken(desc->provider_id_utf8, &providerId)) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
+    if ((desc->span_count > 0u && desc->spans == nullptr) ||
+        (desc->metadata_count > 0u && desc->metadata == nullptr)) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
+
+    PluginProfileDataset ds;
+    ds.ownerPluginId = ctx->numericPluginId;
+    ds.pluginId = ctx->pluginId;
+    ds.providerId = providerId;
+    ds.label = cleanOptionalText(desc->label_utf8);
+    if (ds.label.isEmpty()) ds.label = providerId;
+    ds.sourcePath = cleanOptionalText(desc->source_path_utf8);
+    const QString unit = cleanOptionalText(desc->metric_unit_utf8);
+    ds.metricUnit = unit.isEmpty() ? QStringLiteral("ms") : unit;
+    ds.hasTimestamps = (desc->has_timestamps != 0);
+    ds.appendComparison = (desc->append_comparison != 0);
+    ds.totalDurationMs = std::isfinite(desc->total_duration_ms) ? (std::max)(0.0, desc->total_duration_ms) : 0.0;
+
+    const size_t metaCount = (std::min)(desc->metadata_count, kMaxProfileMetadata);
+    for (size_t i = 0u; i < metaCount; ++i) {
+      QString k;
+      if (!isValidSingleLineToken(desc->metadata[i].key_utf8, &k)) return GRIDLOCK_ERR_INVALID_ARG;
+      ds.metadata.insert(k, cleanOptionalText(desc->metadata[i].value_utf8));
+    }
+    ds.metadata.insert(QStringLiteral("provider"), providerId);
+    ds.metadata.insert(QStringLiteral("unit"), ds.metricUnit);
+
+    const size_t spanCount = (std::min)(desc->span_count, kMaxProfileSpans);
+    ds.spans.reserve(static_cast<qsizetype>(spanCount));
+    double maxSpanInclusive = 0.0;
+    double minStartUs = 0.0;
+    double maxEndUs = 0.0;
+    bool haveTraceRange = false;
+    for (size_t i = 0u; i < spanCount; ++i) {
+      const auto& raw = desc->spans[i];
+      if (raw.struct_size < sizeof(gridlock_profile_span_t)) return GRIDLOCK_ERR_ABI_MISMATCH;
+      QString path;
+      if (!isValidSingleLineToken(raw.path_utf8, &path)) return GRIDLOCK_ERR_INVALID_ARG;
+      if (raw.attr_count > 0u && raw.attrs == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
+
+      PluginProfileSpan sp;
+      sp.path = path;
+      sp.name = cleanOptionalText(raw.name_utf8);
+      if (sp.name.isEmpty()) sp.name = deriveLeafName(path);
+      sp.lane = cleanOptionalText(raw.lane_utf8);
+      sp.filePath = cleanOptionalText(raw.file_utf8);
+      sp.depth = (std::max)(0, raw.depth);
+      sp.rank = (raw.rank >= 0) ? raw.rank : -1;
+      sp.line = (std::max)(0, raw.line);
+      sp.startUs = std::isfinite(raw.start_us) ? raw.start_us : 0.0;
+      sp.endUs = std::isfinite(raw.end_us) ? (std::max)(sp.startUs, raw.end_us) : sp.startUs;
+      sp.inclusiveMs = std::isfinite(raw.inclusive_ms) ? (std::max)(0.0, raw.inclusive_ms) : 0.0;
+      sp.exclusiveMs = std::isfinite(raw.exclusive_ms) ? (std::max)(0.0, raw.exclusive_ms) : 0.0;
+      sp.callCount = (raw.call_count == 0u) ? 1u : raw.call_count;
+      if (!sp.filePath.isEmpty()) sp.attributes.insert(QStringLiteral("source.file"), sp.filePath);
+      if (sp.line > 0) sp.attributes.insert(QStringLiteral("source.line"), QString::number(sp.line));
+      if (sp.rank >= 0) sp.attributes.insert(QStringLiteral("mpi.rank"), QString::number(sp.rank));
+
+      const size_t attrCount = (std::min)(raw.attr_count, kMaxSpanAttrs);
+      for (size_t a = 0u; a < attrCount; ++a) {
+        QString ak;
+        if (!isValidSingleLineToken(raw.attrs[a].key_utf8, &ak)) return GRIDLOCK_ERR_INVALID_ARG;
+        sp.attributes.insert(ak, cleanOptionalText(raw.attrs[a].value_utf8));
+      }
+      maxSpanInclusive = (std::max)(maxSpanInclusive, sp.inclusiveMs);
+      if (ds.hasTimestamps) {
+        if (!haveTraceRange) {
+          minStartUs = sp.startUs;
+          maxEndUs = sp.endUs;
+          haveTraceRange = true;
+        } else {
+          minStartUs = (std::min)(minStartUs, sp.startUs);
+          maxEndUs = (std::max)(maxEndUs, sp.endUs);
+        }
+      }
+      ds.spans.append(std::move(sp));
+    }
+    if (ds.totalDurationMs <= 0.0) {
+      ds.totalDurationMs = (ds.hasTimestamps && haveTraceRange)
+                               ? (std::max)(maxSpanInclusive, (maxEndUs - minStartUs) / 1000.0)
+                               : maxSpanInclusive;
+    }
+
+    {
+      std::lock_guard<std::mutex> lock(self->m_mutex);
+      self->m_lastProfileDataset = ds;
+    }
+    if (QCoreApplication::instance() != nullptr && QThread::currentThread() != self->thread()) {
+      QMetaObject::invokeMethod(
+          self, [self, ds]() { emit self->profileDatasetPublished(ds); }, Qt::QueuedConnection);
+    } else {
+      emit self->profileDatasetPublished(ds);
+    }
+    return GRIDLOCK_OK;
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL DeclarativeUiRegistry::cbPublishProfileArtifact(
+    void* hostCtx, const gridlock_profile_artifact_desc_t* desc) noexcept {
+  try {
+    auto* ctx = static_cast<PluginBindingContext*>(hostCtx);
+    DeclarativeUiRegistry* self = canvasUiRegFromHostCtx(hostCtx);
+    if (!self || !ctx || desc == nullptr || ctx->shuttingDown.load(std::memory_order_acquire)) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
+    if (desc->struct_size < sizeof(gridlock_profile_artifact_desc_t)) {
+      return GRIDLOCK_ERR_ABI_MISMATCH;
+    }
+    if (desc->flags != 0u) return GRIDLOCK_ERR_INVALID_ARG;
+    QString providerId;
+    QString format;
+    QString rawPath;
+    if (!isValidSingleLineToken(desc->provider_id_utf8, &providerId) ||
+        !isValidSingleLineToken(desc->format_utf8, &format) ||
+        !isValidSingleLineToken(desc->artifact_path_utf8, &rawPath)) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
+
+    PluginProfileArtifact art;
+    art.ownerPluginId = ctx->numericPluginId;
+    art.pluginId = ctx->pluginId;
+    art.providerId = providerId;
+    art.format = format.toLower();
+    art.artifactPath = QDir::cleanPath(rawPath);
+    art.label = cleanOptionalText(desc->label_utf8);
+    if (art.label.isEmpty()) art.label = QStringLiteral("%1 (%2)").arg(providerId, art.format);
+    art.flags = desc->flags;
+
+    {
+      std::lock_guard<std::mutex> lock(self->m_mutex);
+      if (self->m_publishedArtifacts.size() >= kMaxPublishedArtifacts) {
+        self->m_publishedArtifacts.removeFirst();
+      }
+      self->m_publishedArtifacts.append(art);
+    }
+    if (QCoreApplication::instance() != nullptr && QThread::currentThread() != self->thread()) {
+      QMetaObject::invokeMethod(
+          self,
+          [self, bridge = ctx->bridge, art]() {
+            emit self->profileArtifactPublished(art);
+            if (bridge) {
+              emit bridge->pluginLogReceived(
+                  art.pluginId, GRIDLOCK_LOG_INFO,
+                  QStringLiteral("Published profile artifact [%1/%2]: %3")
+                      .arg(art.providerId, art.format, art.artifactPath));
+            }
+          },
+          Qt::QueuedConnection);
+    } else {
+      emit self->profileArtifactPublished(art);
+      if (ctx->bridge) {
+        emit ctx->bridge->pluginLogReceived(
+            art.pluginId, GRIDLOCK_LOG_INFO,
+            QStringLiteral("Published profile artifact [%1/%2]: %3")
+                .arg(art.providerId, art.format, art.artifactPath));
+      }
+    }
     return GRIDLOCK_OK;
   } catch (...) {
     return GRIDLOCK_ERR_UNSUPPORTED;

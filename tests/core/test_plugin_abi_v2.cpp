@@ -218,23 +218,23 @@ class TestPluginAbiV2 : public QObject {
     const gridlock_host_api_t api = bridge.makeHostApi(&ctx);
     ctx.boundApi = &api;
 
-    static_assert(GRIDLOCK_PLUGIN_API_VERSION == 0x00020000u,
-                  "C99 Plugin ABI version must stay at v2.0 (0x00020000u)");
+    static_assert(GRIDLOCK_PLUGIN_API_VERSION == 0x00020001u,
+                  "C99 Plugin ABI version must be v2.1 (0x00020001u)");
     static_assert(sizeof(gridlock_host_api_t::_reserved) / sizeof(void*) == 12u);
     static_assert(sizeof(gridlock_plugin_descriptor_t::_reserved) / sizeof(void*) == 12u);
     static_assert(sizeof(gridlock_core_api_t::_reserved) / sizeof(void*) == 12u);
     static_assert(sizeof(gridlock_buf_api_t::_reserved) / sizeof(void*) == 12u);
     static_assert(sizeof(gridlock_keymap_api_t::_reserved) / sizeof(void*) == 12u);
     static_assert(sizeof(gridlock_autocmd_api_t::_reserved) / sizeof(void*) == 12u);
-    static_assert(sizeof(gridlock_dbg_api_t::_reserved) / sizeof(void*) == 12u);
-    static_assert(sizeof(gridlock_ui_api_t::_reserved) / sizeof(void*) == 12u);
+    static_assert(sizeof(gridlock_dbg_api_t::_reserved) / sizeof(void*) == 9u);
+    static_assert(sizeof(gridlock_ui_api_t::_reserved) / sizeof(void*) == 10u);
     static_assert(sizeof(gridlock_marks_regs_api_t::_reserved) / sizeof(void*) == 12u);
-    static_assert(sizeof(gridlock_diag_api_t::_reserved) / sizeof(void*) == 12u);
+    static_assert(sizeof(gridlock_diag_api_t::_reserved) / sizeof(void*) == 10u);
     static_assert(sizeof(gridlock_mcp_api_t::_reserved) / sizeof(void*) == 12u);
     static_assert(sizeof(gridlock_mcp_tool_spec_t::_reserved) / sizeof(void*) == 12u);
     static_assert(sizeof(gridlock_mcp_resource_spec_t::_reserved) / sizeof(void*) == 12u);
 
-    QCOMPARE(api.api_version, 0x00020000u);
+    QCOMPARE(api.api_version, 0x00020001u);
     QCOMPARE(api.struct_size, static_cast<uint32_t>(sizeof(gridlock_host_api_t)));
     QVERIFY(api.core != nullptr);
     QVERIFY(api.buf != nullptr);
@@ -333,6 +333,218 @@ class TestPluginAbiV2 : public QObject {
     gridlock_panel_id_t pid = 0u;
     QCOMPARE(apiA.ui->create_panel(apiA.host_ctx, &pd, &pid), GRIDLOCK_OK);
     QCOMPARE(bridge.uiRegistry()->panelInfo(pid)->faIconCode, 0xf0e8u);
+  }
+
+  void testAbiV21LaunchHooksFocusRankFileDiagnosticsAndProfilePush() {
+    gridlock::core::plugins::PluginHostBridge bridge;
+    gridlock::core::plugins::PluginBindingContext ctxA, ctxB;
+    ctxA.bridge = &bridge; ctxA.pluginId = QStringLiteral("tool.caliper"); ctxA.numericPluginId = 71u; ctxA.workspaceTrusted = true;
+    ctxB.bridge = &bridge; ctxB.pluginId = QStringLiteral("tool.darshan"); ctxB.numericPluginId = 72u; ctxB.workspaceTrusted = true;
+    const gridlock_host_api_t apiA = bridge.makeHostApi(&ctxA);
+    const gridlock_host_api_t apiB = bridge.makeHostApi(&ctxB);
+    ctxA.boundApi = &apiA;
+    ctxB.boundApi = &apiB;
+
+    // 1. Launch hooks: priority ordering, LD_PRELOAD composition, sanitization, and unload cleanup.
+    QVERIFY(apiA.dbg->register_launch_hook != nullptr);
+    QVERIFY(apiA.dbg->unregister_launch_hook != nullptr);
+    QVERIFY(apiA.dbg->focus_rank != nullptr);
+
+    QStringList execOrder;
+    struct HookState {
+      QStringList* order;
+      const char* tag;
+      const char* preloadSo;
+      bool testInvalidCalls;
+      GridLockStatus badKeySt = GRIDLOCK_OK;
+      GridLockStatus badNewlineValSt = GRIDLOCK_OK;
+      GridLockStatus badNewlineArgSt = GRIDLOCK_OK;
+    };
+    HookState stHigh{&execOrder, "second", "/opt/darshan/libdarshan.so", true};
+    HookState stLow{&execOrder, "first", "/opt/caliper/libcaliper.so", false};
+
+    auto hookFn = +[](void* ud, const gridlock_host_api_t*, gridlock_launch_mutation_ctx_t* lc) -> GridLockStatus {
+      auto* s = static_cast<HookState*>(ud);
+      s->order->append(QString::fromUtf8(s->tag));
+      (void)lc->append_path_env(lc->writer_ctx, "LD_PRELOAD", s->preloadSo, ':');
+      (void)lc->set_env(lc->writer_ctx, "TOOL_FIRST_WINS", s->tag, /*overwrite=*/0);
+      (void)lc->set_env(lc->writer_ctx, "TOOL_LAST_WINS", s->tag, /*overwrite=*/1);
+      (void)lc->prepend_wrapper_arg(lc->writer_ctx, s->tag);
+      (void)lc->append_target_arg(lc->writer_ctx, s->tag);
+      if (s->testInvalidCalls) {
+        s->badKeySt = lc->set_env(lc->writer_ctx, "BAD=KEY", "v", 1);
+        s->badNewlineValSt = lc->set_env(lc->writer_ctx, "GOOD_KEY", "line1\nline2", 1);
+        s->badNewlineArgSt = lc->prepend_wrapper_arg(lc->writer_ctx, "bad\rarg");
+      }
+      return GRIDLOCK_OK;
+    };
+
+    // Bad struct_size & null callback rejected.
+    gridlock_launch_hook_desc_t badDesc{};
+    badDesc.struct_size = 4u;
+    QCOMPARE(apiA.dbg->register_launch_hook(apiA.host_ctx, &badDesc), GRIDLOCK_ERR_ABI_MISMATCH);
+    badDesc.struct_size = static_cast<uint32_t>(sizeof(badDesc));
+    badDesc.hook_id_utf8 = "bad";
+    QCOMPARE(apiA.dbg->register_launch_hook(apiA.host_ctx, &badDesc), GRIDLOCK_ERR_INVALID_ARG);
+
+    // Register higher priority (50) first, lower priority (10) second -> priority 10 must run first.
+    gridlock_launch_hook_desc_t dB{static_cast<uint32_t>(sizeof(gridlock_launch_hook_desc_t)), 50, "darshan.hook", hookFn, &stHigh};
+    gridlock_launch_hook_desc_t dA{static_cast<uint32_t>(sizeof(gridlock_launch_hook_desc_t)), 10, "caliper.hook", hookFn, &stLow};
+    QCOMPARE(apiB.dbg->register_launch_hook(apiB.host_ctx, &dB), GRIDLOCK_OK);
+    QCOMPARE(apiA.dbg->register_launch_hook(apiA.host_ctx, &dA), GRIDLOCK_OK);
+    QCOMPARE(bridge.debuggerRegistry()->launchHookCount(), size_t{2});
+
+    QProcessEnvironment env;
+    env.insert(QStringLiteral("LD_PRELOAD"), QStringLiteral("/usr/lib/libexisting.so"));
+    QStringList wrapperArgs, targetArgs;
+    bridge.debuggerRegistry()->runLaunchHooks(
+        QStringLiteral("/tmp/app"), QStringLiteral("/tmp"), 4, GRIDLOCK_LAUNCH_FLAG_MPI,
+        env, wrapperArgs, targetArgs);
+
+    QCOMPARE(execOrder, QStringList({QStringLiteral("first"), QStringLiteral("second")}));
+    QCOMPARE(env.value(QStringLiteral("LD_PRELOAD")),
+             QStringLiteral("/usr/lib/libexisting.so:/opt/caliper/libcaliper.so:/opt/darshan/libdarshan.so"));
+    QCOMPARE(env.value(QStringLiteral("TOOL_FIRST_WINS")), QStringLiteral("first"));
+    QCOMPARE(env.value(QStringLiteral("TOOL_LAST_WINS")), QStringLiteral("second"));
+    QCOMPARE(wrapperArgs, QStringList({QStringLiteral("second"), QStringLiteral("first")}));
+    QCOMPARE(targetArgs, QStringList({QStringLiteral("first"), QStringLiteral("second")}));
+    QCOMPARE(stHigh.badKeySt, GRIDLOCK_ERR_INVALID_ARG);
+    QCOMPARE(stHigh.badNewlineValSt, GRIDLOCK_ERR_INVALID_ARG);
+    QCOMPARE(stHigh.badNewlineArgSt, GRIDLOCK_ERR_INVALID_ARG);
+    QVERIFY(!env.contains(QStringLiteral("GOOD_KEY")));
+
+    QCOMPARE(apiA.dbg->unregister_launch_hook(apiA.host_ctx, "caliper.hook"), GRIDLOCK_OK);
+    QCOMPARE(apiA.dbg->unregister_launch_hook(apiA.host_ctx, "caliper.hook"), GRIDLOCK_ERR_NOT_FOUND);
+    QCOMPARE(bridge.debuggerRegistry()->launchHookCount(), size_t{1});
+    bridge.notifyPluginUnloading(72u, ctxB.pluginId);
+    QCOMPARE(bridge.debuggerRegistry()->launchHookCount(), size_t{0});
+
+    // 2. focus_rank valid and out-of-range checks.
+    QCOMPARE(apiA.dbg->focus_rank(apiA.host_ctx, 0, -1), GRIDLOCK_ERR_INVALID_ARG);  // No active ranks yet.
+    bridge.debuggerRegistry()->setHeadlessRankCount(4);
+    int32_t focusedRank = -1;
+    int32_t focusedFrame = -99;
+    bridge.debuggerRegistry()->setFocusRankHandler([&](int32_t r, int32_t f) -> GridLockStatus {
+      focusedRank = r;
+      focusedFrame = f;
+      return GRIDLOCK_OK;
+    });
+    QCOMPARE(apiA.dbg->focus_rank(apiA.host_ctx, -1, 0), GRIDLOCK_ERR_INVALID_ARG);
+    QCOMPARE(apiA.dbg->focus_rank(apiA.host_ctx, 4, 0), GRIDLOCK_ERR_INVALID_ARG);
+    QCOMPARE(apiA.dbg->focus_rank(apiA.host_ctx, 2, 1), GRIDLOCK_OK);
+    QCOMPARE(focusedRank, 2);
+    QCOMPARE(focusedFrame, 1);
+    QCOMPARE(bridge.activeRank(), 2);
+
+    // 3. File diagnostics for unopened files + unload cleanup.
+    QVERIFY(apiA.diag->set_file_diagnostics != nullptr);
+    QVERIFY(apiA.diag->clear_file_diagnostics != nullptr);
+    gridlock_file_diagnostic_item_t badFd{};
+    badFd.struct_size = 4u;
+    QCOMPARE(apiA.diag->set_file_diagnostics(apiA.host_ctx, "archer", &badFd, 1u), GRIDLOCK_ERR_ABI_MISMATCH);
+    QCOMPARE(apiA.diag->set_file_diagnostics(apiA.host_ctx, nullptr, &badFd, 0u), GRIDLOCK_ERR_INVALID_ARG);
+
+    gridlock_file_diagnostic_item_t fdItems[2]{};
+    fdItems[0].struct_size = static_cast<uint32_t>(sizeof(gridlock_file_diagnostic_item_t));
+    fdItems[0].line = 42u;
+    fdItems[0].col = 5u;
+    fdItems[0].end_col = 18u;
+    fdItems[0].severity = GRIDLOCK_DIAG_ERROR;
+    fdItems[0].rank = 1;
+    fdItems[0].file_utf8 = "/tmp/unopened_solver.cpp";
+    fdItems[0].code_utf8 = "ARCHER-RACE";
+    fdItems[0].message_utf8 = "Data race on shared flux array";
+    fdItems[1] = fdItems[0];
+    fdItems[1].line = 50u;
+    fdItems[1].severity = GRIDLOCK_DIAG_WARNING;
+    fdItems[1].rank = -1;
+    fdItems[1].message_utf8 = "Potential false sharing";
+
+    QCOMPARE(apiA.diag->set_file_diagnostics(apiA.host_ctx, "archer", fdItems, 2u), GRIDLOCK_OK);
+    QCOMPARE(bridge.diagnosticsStore()->allFileDiagnostics().size(), 2);
+    QCOMPARE(bridge.diagnosticsStore()->fileDiagnosticsForPath(QStringLiteral("/tmp/unopened_solver.cpp")).size(), 2);
+    QCOMPARE(bridge.diagnosticsStore()->allFileDiagnostics().at(0).rank, 1);
+    QCOMPARE(bridge.diagnosticsStore()->allFileDiagnostics().at(0).col, 4u);  // 1-based -> 0-based
+
+    QCOMPARE(apiA.diag->clear_file_diagnostics(apiA.host_ctx, "archer"), GRIDLOCK_OK);
+    QVERIFY(bridge.diagnosticsStore()->allFileDiagnostics().isEmpty());
+
+    QCOMPARE(apiA.diag->set_file_diagnostics(apiA.host_ctx, "must", fdItems, 1u), GRIDLOCK_OK);
+    QCOMPARE(bridge.diagnosticsStore()->allFileDiagnostics().size(), 1);
+    bridge.notifyPluginUnloading(71u, ctxA.pluginId);
+    QVERIFY(bridge.diagnosticsStore()->allFileDiagnostics().isEmpty());
+
+    // 4. Profile dataset (primary + comparison) and profile artifact push.
+    QVERIFY(apiB.ui->publish_profile_dataset != nullptr);
+    QVERIFY(apiB.ui->publish_profile_artifact != nullptr);
+
+    gridlock_profile_kv_t spanAttrs[1]{{"mpi.bytes", "4096"}};
+    gridlock_profile_kv_t runMeta[1]{{"ranks", "4"}};
+    gridlock_profile_span_t spans[2]{};
+    spans[0].struct_size = static_cast<uint32_t>(sizeof(gridlock_profile_span_t));
+    spans[0].depth = 0;
+    spans[0].rank = -1;
+    spans[0].path_utf8 = "main";
+    spans[0].inclusive_ms = 120.0;
+    spans[0].exclusive_ms = 20.0;
+    spans[0].call_count = 1u;
+    spans[1].struct_size = static_cast<uint32_t>(sizeof(gridlock_profile_span_t));
+    spans[1].depth = 1;
+    spans[1].rank = 0;
+    spans[1].line = 88;
+    spans[1].path_utf8 = "main/MPI_Allreduce";
+    spans[1].file_utf8 = "/tmp/solver.cpp";
+    spans[1].inclusive_ms = 100.0;
+    spans[1].exclusive_ms = 100.0;
+    spans[1].call_count = 10u;
+    spans[1].attrs = spanAttrs;
+    spans[1].attr_count = 1u;
+
+    gridlock_profile_dataset_desc_t dsDesc{};
+    dsDesc.struct_size = 8u;
+    QCOMPARE(apiB.ui->publish_profile_dataset(apiB.host_ctx, &dsDesc), GRIDLOCK_ERR_ABI_MISMATCH);
+    dsDesc.struct_size = static_cast<uint32_t>(sizeof(dsDesc));
+    QCOMPARE(apiB.ui->publish_profile_dataset(apiB.host_ctx, &dsDesc), GRIDLOCK_ERR_INVALID_ARG);
+    dsDesc.provider_id_utf8 = "caliper";
+    dsDesc.label_utf8 = "Baseline Run";
+    dsDesc.spans = spans;
+    dsDesc.span_count = 2u;
+    dsDesc.metadata = runMeta;
+    dsDesc.metadata_count = 1u;
+
+    QSignalSpy dsSpy(bridge.uiRegistry(), &gridlock::core::plugins::DeclarativeUiRegistry::profileDatasetPublished);
+    QCOMPARE(apiB.ui->publish_profile_dataset(apiB.host_ctx, &dsDesc), GRIDLOCK_OK);
+    QCOMPARE(dsSpy.count(), 1);
+    const auto lastDs = bridge.uiRegistry()->lastProfileDataset();
+    QVERIFY(lastDs.has_value());
+    QCOMPARE(lastDs->providerId, QStringLiteral("caliper"));
+    QCOMPARE(lastDs->appendComparison, false);
+    QCOMPARE(lastDs->spans.size(), 2);
+    QCOMPARE(lastDs->spans[1].name, QStringLiteral("MPI_Allreduce"));
+    QCOMPARE(lastDs->spans[1].attributes.value(QStringLiteral("mpi.bytes")), QStringLiteral("4096"));
+    QCOMPARE(lastDs->totalDurationMs, 120.0);
+
+    dsDesc.append_comparison = 1;
+    dsDesc.label_utf8 = "Optimized Run";
+    QCOMPARE(apiB.ui->publish_profile_dataset(apiB.host_ctx, &dsDesc), GRIDLOCK_OK);
+    QCOMPARE(dsSpy.count(), 2);
+    QCOMPARE(bridge.uiRegistry()->lastProfileDataset()->appendComparison, true);
+
+    gridlock_profile_artifact_desc_t artDesc{};
+    artDesc.struct_size = 4u;
+    QCOMPARE(apiB.ui->publish_profile_artifact(apiB.host_ctx, &artDesc), GRIDLOCK_ERR_ABI_MISMATCH);
+    artDesc.struct_size = static_cast<uint32_t>(sizeof(artDesc));
+    artDesc.provider_id_utf8 = "darshan";
+    artDesc.format_utf8 = "darshan";
+    artDesc.artifact_path_utf8 = "/tmp/bad\npath.darshan";
+    QCOMPARE(apiB.ui->publish_profile_artifact(apiB.host_ctx, &artDesc), GRIDLOCK_ERR_INVALID_ARG);
+    artDesc.artifact_path_utf8 = "/tmp/run_01.darshan";
+    artDesc.label_utf8 = "Run 01 I/O";
+    QSignalSpy artSpy(bridge.uiRegistry(), &gridlock::core::plugins::DeclarativeUiRegistry::profileArtifactPublished);
+    QCOMPARE(apiB.ui->publish_profile_artifact(apiB.host_ctx, &artDesc), GRIDLOCK_OK);
+    QCOMPARE(artSpy.count(), 1);
+    QCOMPARE(bridge.uiRegistry()->publishedProfileArtifacts().size(), 1);
+    QCOMPARE(bridge.uiRegistry()->publishedProfileArtifacts().first().format, QStringLiteral("darshan"));
   }
 };
 

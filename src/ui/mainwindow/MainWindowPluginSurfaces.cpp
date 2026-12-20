@@ -20,6 +20,8 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QHash>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPlainTextEdit>
@@ -40,7 +42,12 @@
 #include "../../core/plugins/ui_surfaces/PluginCanvasWidget.hpp"
 #include "../EditorTabManager.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
+#include "../views/CodeDiagnosticsPanel.hpp"
 #include "../views/editor/SourceCodeView.hpp"
+#include "../widgets/CaliperReportWidget.hpp"
+#include "../views/mpi/ServerRackView.hpp"
+#include "../widgets/caliper/CaliperProfileModel.hpp"
+#include "../widgets/caliper/CaliperProfilerView.hpp"
 #ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
 #include <QFile>
 #include <QFileInfo>
@@ -611,31 +618,113 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
   for (uint64_t popId : uiReg->popupIds()) mountOrUpdatePopup(popId);
   for (const QString& sid : uiReg->statusSegmentIds()) mountOrUpdateStatusSegment(sid);
 
-  // Sync custom plugin diagnostics into BuildDiagnosticsDockWidget.
+  // Sync custom plugin diagnostics into BuildDiagnosticsDockWidget and CodeDiagnosticsPanel.
   auto syncPluginDiagnosticsToDock = [this, bridge, bufStore]() {
-    if (m_isShuttingDown || m_isClosing || !m_buildDiagnosticsDock || !bridge || !bridge->diagnosticsStore()) return;
-    QVector<gridlock::core::CompilerDiagnostic> converted;
-    const auto raw = bridge->diagnosticsStore()->allDiagnostics();
-    converted.reserve(raw.size());
-    for (const auto& rec : raw) {
-      gridlock::core::CompilerDiagnostic cd;
-      cd.filePath = bufStore ? bufStore->uriForBuffer(rec.bufferId) : QString();
-      cd.line = static_cast<int>(rec.line);
-      cd.column = static_cast<int>(rec.col) + 1;
-      cd.severity = (rec.severity == GRIDLOCK_DIAG_ERROR) ? gridlock::core::DiagnosticSeverity::Error
-                    : (rec.severity == GRIDLOCK_DIAG_WARNING) ? gridlock::core::DiagnosticSeverity::Warning
-                    : gridlock::core::DiagnosticSeverity::Note;
-      cd.message = rec.code.isEmpty() ? rec.message : QStringLiteral("[%1] %2").arg(rec.code, rec.message);
-      converted.append(std::move(cd));
+    if (m_isShuttingDown || m_isClosing || !bridge || !bridge->diagnosticsStore()) return;
+    if (m_buildDiagnosticsDock) {
+      QVector<gridlock::core::CompilerDiagnostic> converted;
+      const auto raw = bridge->diagnosticsStore()->allDiagnostics();
+      converted.reserve(raw.size());
+      for (const auto& rec : raw) {
+        gridlock::core::CompilerDiagnostic cd;
+        cd.filePath = bufStore ? bufStore->uriForBuffer(rec.bufferId) : QString();
+        cd.line = static_cast<int>(rec.line);
+        cd.column = static_cast<int>(rec.col) + 1;
+        cd.severity = (rec.severity == GRIDLOCK_DIAG_ERROR) ? gridlock::core::DiagnosticSeverity::Error
+                      : (rec.severity == GRIDLOCK_DIAG_WARNING) ? gridlock::core::DiagnosticSeverity::Warning
+                      : gridlock::core::DiagnosticSeverity::Note;
+        cd.message = rec.code.isEmpty() ? rec.message : QStringLiteral("[%1] %2").arg(rec.code, rec.message);
+        converted.append(std::move(cd));
+      }
+      m_buildDiagnosticsDock->setPluginDiagnostics(converted);
+      updateBuildTabTitle();
     }
-    m_buildDiagnosticsDock->setPluginDiagnostics(converted);
-    updateBuildTabTitle();
+    if (m_codeDiagnosticsPanel) {
+      QHash<QString, QVector<gridlock::core::LspDiagnostic>> byFile;
+      for (const auto& rec : bridge->diagnosticsStore()->allFileDiagnostics()) {
+        gridlock::core::LspDiagnostic d;
+        d.line = static_cast<int>((std::max)(1u, rec.line));
+        d.column = static_cast<int>(rec.col);
+        d.endColumn = static_cast<int>((std::max)(rec.col, rec.endCol));
+        d.severity = (rec.severity == GRIDLOCK_DIAG_ERROR) ? 1
+                     : (rec.severity == GRIDLOCK_DIAG_WARNING) ? 2
+                     : (rec.severity == GRIDLOCK_DIAG_INFO) ? 3 : 4;
+        QString prefix = QStringLiteral("[%1]").arg(rec.sourceName);
+        if (rec.rank >= 0) prefix += QStringLiteral("[Rank %1]").arg(rec.rank);
+        if (!rec.code.isEmpty()) prefix += QStringLiteral("[%1]").arg(rec.code);
+        d.message = prefix + QLatin1Char(' ') + rec.message;
+        byFile[rec.filePath].append(std::move(d));
+      }
+      m_codeDiagnosticsPanel->setPluginDiagnostics(byFile);
+      updateCodeDiagnosticsUi();
+    }
   };
   if (bridge->diagnosticsStore()) {
     connect(bridge->diagnosticsStore(), &gridlock::core::plugins::PluginDiagnosticsStore::allDiagnosticsChanged,
             this, syncPluginDiagnosticsToDock);
+    connect(bridge->diagnosticsStore(), &gridlock::core::plugins::PluginDiagnosticsStore::fileDiagnosticsChanged,
+            this, syncPluginDiagnosticsToDock);
     syncPluginDiagnosticsToDock();
   }
+
+  // ABI v2.1 focus_rank handler: switch active rank and optional stack frame cleanly.
+  if (auto* dbgReg = bridge->debuggerRegistry()) {
+    dbgReg->setFocusRankHandler([this](int32_t rank, int32_t frameLevel) -> GridLockStatus {
+      if (m_isShuttingDown || m_isClosing) return GRIDLOCK_ERR_UNSUPPORTED;
+      m_focusedRank = rank;
+      if (m_serverRackView) m_serverRackView->selectRank(rank);
+      if (m_editorTabManager) m_editorTabManager->setActiveFocusRank(rank);
+      if (frameLevel >= 0 && m_coordinator) {
+        m_selectedFrameLevel[rank] = frameLevel;
+        m_coordinator->selectStackFrame(rank, 0, frameLevel);
+      }
+      return GRIDLOCK_OK;
+    });
+  }
+
+  // ABI v2.1 profile dataset & artifact push into the shared CaliperProfilerView host sink.
+  connect(uiReg, &gridlock::core::plugins::DeclarativeUiRegistry::profileDatasetPublished, this,
+          [this](const gridlock::core::plugins::PluginProfileDataset& ds) {
+            if (m_isShuttingDown || m_isClosing || !m_caliperReportWidget || !m_caliperReportWidget->profilerView()) return;
+            CaliperRun run;
+            run.filePath = ds.sourcePath;
+            run.label = ds.label;
+            run.metadata = ds.metadata;
+            run.hasTimestamps = ds.hasTimestamps;
+            run.totalDurationMs = ds.totalDurationMs;
+            run.spans.reserve(ds.spans.size());
+            for (const auto& sp : ds.spans) {
+              CaliperSpan cs;
+              cs.path = sp.path;
+              cs.name = sp.name;
+              cs.lane = sp.lane;
+              cs.depth = sp.depth;
+              cs.startUs = sp.startUs;
+              cs.endUs = sp.endUs;
+              cs.inclusiveMs = sp.inclusiveMs;
+              cs.exclusiveMs = sp.exclusiveMs;
+              cs.count = sp.callCount;
+              cs.attributes = sp.attributes;
+              run.spans.append(std::move(cs));
+            }
+            if (ds.appendComparison) {
+              m_caliperReportWidget->profilerView()->addComparisonRunData(run);
+            } else {
+              m_caliperReportWidget->profilerView()->setPrimaryRun(run);
+            }
+          });
+  connect(uiReg, &gridlock::core::plugins::DeclarativeUiRegistry::profileArtifactPublished, this,
+          [this](const gridlock::core::plugins::PluginProfileArtifact& art) {
+            if (m_isShuttingDown || m_isClosing) return;
+            const QJsonObject obj{
+                {QStringLiteral("provider"), art.providerId},
+                {QStringLiteral("format"), art.format},
+                {QStringLiteral("path"), art.artifactPath},
+                {QStringLiteral("label"), art.label},
+            };
+            const QString payload = QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact));
+            emit pluginStructuredEventEmitted(QStringLiteral("profile.artifact"), payload);
+          });
 
 #ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
   if (m_projectExplorerWidget && m_editorTabManager && m_pluginManager) {

@@ -27,6 +27,8 @@ PluginHostBridge::PluginHostBridge(gridlock::GdbRankCoordinator* coordinator, QO
   qRegisterMetaType<gridlock::core::plugins::PluginStatusItem>("gridlock::core::plugins::PluginStatusItem");
   qRegisterMetaType<gridlock::core::plugins::PluginEditorAnnotation>("gridlock::core::plugins::PluginEditorAnnotation");
   qRegisterMetaType<gridlock::core::plugins::PluginReportPanel>("gridlock::core::plugins::PluginReportPanel");
+  qRegisterMetaType<gridlock::core::plugins::PluginProfileDataset>("gridlock::core::plugins::PluginProfileDataset");
+  qRegisterMetaType<gridlock::core::plugins::PluginProfileArtifact>("gridlock::core::plugins::PluginProfileArtifact");
 
   m_subsystems = {
       &m_coreSubSystem,
@@ -64,6 +66,9 @@ PluginHostBridge::PluginHostBridge(gridlock::GdbRankCoordinator* coordinator, QO
             m_marksRegsStore.rebindBufferAnchors(bufId);
             m_diagnosticsStore.rebindBufferAnchors(bufId);
           });
+  if (coordinator != nullptr) {
+    setCoordinator(coordinator);
+  }
 }
 
 PluginHostBridge::~PluginHostBridge() {
@@ -116,6 +121,18 @@ void PluginHostBridge::setCoordinator(gridlock::GdbRankCoordinator* coordinator)
   {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_coordinator = coordinator;
+  }
+  if (coordinator != nullptr) {
+    QPointer<DebuggerExtensionRegistry> regGuard(&m_debuggerRegistry);
+    coordinator->setLaunchHookCallback(
+        [regGuard](const QString& targetPath, const QString& workDir, int32_t rankCount,
+                   uint32_t launchFlags, QProcessEnvironment& env,
+                   QStringList& wrapperArgs, QStringList& targetArgs) {
+          if (regGuard) {
+            regGuard->runLaunchHooks(targetPath, workDir, rankCount, launchFlags,
+                                     env, wrapperArgs, targetArgs);
+          }
+        });
   }
   m_ownedCollectiveAnalyzer.setCoordinator(coordinator);
   m_ownedQueueAnalyzer.setCoordinator(coordinator);

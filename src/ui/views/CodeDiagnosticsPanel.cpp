@@ -238,6 +238,29 @@ void CodeDiagnosticsPanel::setDiagnosticsForFile(const QString& sourceName,
   rebuildTree();
 }
 
+void CodeDiagnosticsPanel::setPluginDiagnostics(
+    const QHash<QString, QVector<core::LspDiagnostic>>& byFile) {
+  m_pluginEntriesByPath.clear();
+  for (auto it = byFile.cbegin(); it != byFile.cend(); ++it) {
+    const QString normPath = normalizeDiagPath(it.key());
+    if (normPath.isEmpty() || it.value().isEmpty()) continue;
+    QVector<core::LspDiagnostic> sorted = it.value();
+    std::stable_sort(sorted.begin(), sorted.end(),
+                     [](const core::LspDiagnostic& a, const core::LspDiagnostic& b) {
+                       if (a.line != b.line) return a.line < b.line;
+                       if (a.column != b.column) return a.column < b.column;
+                       return a.severity < b.severity;
+                     });
+    m_pluginEntriesByPath.insert(normPath, FileDiagEntry{
+                                               .sourceName = QStringLiteral("plugin"),
+                                               .filePath = normPath,
+                                               .diagnostics = std::move(sorted),
+                                           });
+  }
+  recomputeCounts();
+  rebuildTree();
+}
+
 void CodeDiagnosticsPanel::clearDiagnosticsForFile(const QString& filePath) {
   const QString normPath = normalizeDiagPath(filePath);
   if (normPath.isEmpty()) return;
@@ -248,8 +271,9 @@ void CodeDiagnosticsPanel::clearDiagnosticsForFile(const QString& filePath) {
 }
 
 void CodeDiagnosticsPanel::clearAll() {
-  if (m_entriesByPath.isEmpty()) return;
+  if (m_entriesByPath.isEmpty() && m_pluginEntriesByPath.isEmpty()) return;
   m_entriesByPath.clear();
+  m_pluginEntriesByPath.clear();
   recomputeCounts();
   rebuildTree();
 }
@@ -281,17 +305,21 @@ void CodeDiagnosticsPanel::recomputeCounts() {
   int errs = 0;
   int warns = 0;
   int infos = 0;
-  for (auto it = m_entriesByPath.cbegin(); it != m_entriesByPath.cend(); ++it) {
-    for (const core::LspDiagnostic& d : it->diagnostics) {
-      if (d.severity <= 1) {
-        ++errs;
-      } else if (d.severity == 2) {
-        ++warns;
-      } else {
-        ++infos;
+  auto tallyMap = [&](const QHash<QString, FileDiagEntry>& entries) {
+    for (auto it = entries.cbegin(); it != entries.cend(); ++it) {
+      for (const core::LspDiagnostic& d : it->diagnostics) {
+        if (d.severity <= 1) {
+          ++errs;
+        } else if (d.severity == 2) {
+          ++warns;
+        } else {
+          ++infos;
+        }
       }
     }
-  }
+  };
+  tallyMap(m_entriesByPath);
+  tallyMap(m_pluginEntriesByPath);
   const bool changed =
       (errs != m_errorCount || warns != m_warningCount || infos != m_infoHintCount);
   m_errorCount = errs;
@@ -472,23 +500,34 @@ void CodeDiagnosticsPanel::rebuildTree() {
       core::ThemeManager::faIcon(fa::fa_solid, fa::fa_wand_magic_sparkles, QColor(pal.accentHex));
 
   QStringList paths = m_entriesByPath.keys();
+  for (auto it = m_pluginEntriesByPath.cbegin(); it != m_pluginEntriesByPath.cend(); ++it) {
+    if (!m_entriesByPath.contains(it.key())) paths.append(it.key());
+  }
   std::sort(paths.begin(), paths.end(), [](const QString& a, const QString& b) {
     return QFileInfo(a).fileName().compare(QFileInfo(b).fileName(), Qt::CaseInsensitive) < 0;
   });
 
   for (const QString& path : paths) {
-    const FileDiagEntry& entry = m_entriesByPath.value(path);
+    QVector<std::pair<QString, core::LspDiagnostic>> combined;
+    if (m_entriesByPath.contains(path)) {
+      const auto& lspEnt = m_entriesByPath.value(path);
+      for (const auto& d : lspEnt.diagnostics) combined.append({lspEnt.sourceName, d});
+    }
+    if (m_pluginEntriesByPath.contains(path)) {
+      const auto& plugEnt = m_pluginEntriesByPath.value(path);
+      for (const auto& d : plugEnt.diagnostics) combined.append({plugEnt.sourceName, d});
+    }
     const QString baseName = QFileInfo(path).fileName();
 
-    QVector<core::LspDiagnostic> matched;
-    for (const core::LspDiagnostic& d : entry.diagnostics) {
+    QVector<std::pair<QString, core::LspDiagnostic>> matched;
+    for (const auto& [srcName, d] : combined) {
       if (!matchesSeverityFilter(d.severity, m_severityFilter)) continue;
       if (!m_filterText.isEmpty()) {
         const bool matchMsg = d.message.contains(m_filterText, Qt::CaseInsensitive);
         const bool matchFile = path.contains(m_filterText, Qt::CaseInsensitive);
         if (!matchMsg && !matchFile) continue;
       }
-      matched.append(d);
+      matched.append({srcName, d});
     }
     if (matched.isEmpty()) continue;
 
@@ -504,7 +543,7 @@ void CodeDiagnosticsPanel::rebuildTree() {
     fileItem->setFont(0, fileFont);
     fileItem->setForeground(1, QColor(pal.mutedTextHex));
 
-    for (const core::LspDiagnostic& d : matched) {
+    for (const auto& [srcName, d] : matched) {
       auto* child = new QTreeWidgetItem(fileItem);
       const QString sevText = (d.severity <= 1)   ? tr("Error")
                               : (d.severity == 2) ? tr("Warning")
@@ -533,7 +572,7 @@ void CodeDiagnosticsPanel::rebuildTree() {
       child->setToolTip(1, d.message);
       child->setText(2, locText);
       child->setToolTip(2, QStringLiteral("%1:%2:%3").arg(path).arg(lineOneBased).arg(colZeroBased + 1));
-      child->setText(3, entry.sourceName);
+      child->setText(3, srcName);
 
       child->setData(0, kRoleIsDiagnosticRow, true);
       child->setData(0, kRoleFilePath, path);

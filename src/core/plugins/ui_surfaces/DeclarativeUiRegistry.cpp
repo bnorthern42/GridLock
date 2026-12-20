@@ -63,6 +63,8 @@ DeclarativeUiRegistry::DeclarativeUiRegistry(QObject* parent) : QObject(parent) 
   m_vtable.split_pane = &DeclarativeUiRegistry::cbSplitPane;
   m_vtable.focus_pane = &DeclarativeUiRegistry::cbFocusPane;
   m_vtable.close_pane = &DeclarativeUiRegistry::cbClosePane;
+  m_vtable.publish_profile_dataset = &DeclarativeUiRegistry::cbPublishProfileDataset;
+  m_vtable.publish_profile_artifact = &DeclarativeUiRegistry::cbPublishProfileArtifact;
 }
 
 void DeclarativeUiRegistry::onPluginUnloading(uint32_t numericPluginId, const QString& pluginId) {
@@ -141,6 +143,8 @@ void DeclarativeUiRegistry::clearAll() {
       m_popups.clear();
       m_statusSegments.clear();
       m_pendingPrompts.clear();
+      m_lastProfileDataset.reset();
+      m_publishedArtifacts.clear();
     }
     for (const auto& [pid, pkey] : removedPanels) {
       emit panelClosed(pid, pkey);

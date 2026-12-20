@@ -47,9 +47,23 @@
 
 #if defined(__LP64__)
 
-// --- C99 Plugin ABI v2.0 & PMPI SHM v5 strict LP64 locks ---
-static_assert(GRIDLOCK_PLUGIN_API_VERSION == 0x00020000u);
+// --- C99 Plugin ABI v2.1 & PMPI SHM v5 strict LP64 locks ---
+static_assert(GRIDLOCK_PLUGIN_API_VERSION == 0x00020001u);
 static_assert(GRIDLOCK_PMPI_SHM_VERSION == 5u);
+static_assert(sizeof(gridlock_host_api_t) == 184u);
+static_assert(sizeof(gridlock_dbg_api_t) == 272u);
+static_assert(sizeof(gridlock_diag_api_t) == 120u);
+static_assert(sizeof(gridlock_ui_api_t) == 272u);
+static_assert(offsetof(gridlock_dbg_api_t, query_timepoints) == 168u);
+static_assert(offsetof(gridlock_dbg_api_t, register_launch_hook) == 176u);
+static_assert(offsetof(gridlock_dbg_api_t, unregister_launch_hook) == 184u);
+static_assert(offsetof(gridlock_dbg_api_t, focus_rank) == 192u);
+static_assert(offsetof(gridlock_diag_api_t, clear_diagnostics) == 16u);
+static_assert(offsetof(gridlock_diag_api_t, set_file_diagnostics) == 24u);
+static_assert(offsetof(gridlock_diag_api_t, clear_file_diagnostics) == 32u);
+static_assert(offsetof(gridlock_ui_api_t, close_pane) == 168u);
+static_assert(offsetof(gridlock_ui_api_t, publish_profile_dataset) == 176u);
+static_assert(offsetof(gridlock_ui_api_t, publish_profile_artifact) == 184u);
 static_assert(sizeof(gridlock_draw_cmd_t) == 64u);
 static_assert(sizeof(gridlock_mcp_tool_spec_t) == 128u);
 static_assert(sizeof(gridlock_pmpi_comm_entry_t) == 1152u);
@@ -110,7 +124,7 @@ class TestStructLayouts : public QObject {
 
  private slots:
   void testLp64LayoutGuardsCompiled() {
-    QCOMPARE(GRIDLOCK_PLUGIN_API_VERSION, 0x00020000u);
+    QCOMPARE(GRIDLOCK_PLUGIN_API_VERSION, 0x00020001u);
     QCOMPARE(GRIDLOCK_PMPI_SHM_VERSION, 5u);
     QCOMPARE(sizeof(gridlock::ui::editor::RankLocation), static_cast<size_t>(16u));
     QCOMPARE(sizeof(gridlock_draw_cmd_t), static_cast<size_t>(64u));

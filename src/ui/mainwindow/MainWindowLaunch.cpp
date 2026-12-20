@@ -269,6 +269,24 @@ bool MainWindow::runTargetWithoutDebuggerWorkflow() {
         }
     }
     gridlock::core::applyCaliperEnv(env, gridlock::core::ConfigManager::instance().caliperConfig());
+    if (m_pluginManager && m_pluginManager->hostBridge()) {
+        QStringList pluginWrapperArgs;
+        QStringList pluginTargetArgs;
+        const uint32_t launchFlags =
+            static_cast<uint32_t>(GRIDLOCK_LAUNCH_FLAG_NO_DEBUG) |
+            (ranks > 1 ? static_cast<uint32_t>(GRIDLOCK_LAUNCH_FLAG_MPI) : 0u);
+        m_pluginManager->hostBridge()->debuggerRegistry()->runLaunchHooks(
+            binPath, wd, static_cast<int32_t>(ranks), launchFlags, env,
+            pluginWrapperArgs, pluginTargetArgs);
+        if (!pluginTargetArgs.isEmpty()) execArgs.append(pluginTargetArgs);
+        if (!pluginWrapperArgs.isEmpty()) {
+            QStringList wrapped = pluginWrapperArgs;
+            wrapped.append(program);
+            wrapped.append(execArgs);
+            program = wrapped.first();
+            execArgs = wrapped.mid(1);
+        }
+    }
     proc->setProcessEnvironment(env);
     proc->setProcessChannelMode(QProcess::MergedChannels);
 

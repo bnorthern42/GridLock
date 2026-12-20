@@ -374,12 +374,21 @@ bool PluginPlaygroundRunner::reloadC99Plugin(const QString& sourceCode, const QS
       st = GRIDLOCK_ERR_EVAL_FAILED;
     }
   }
-  if (st != GRIDLOCK_OK || m_c99Desc.api_version != GRIDLOCK_PLUGIN_API_VERSION) {
+  const bool abiMajorOk =
+      (GRIDLOCK_API_VERSION_MAJOR(m_c99Desc.api_version) == GRIDLOCK_PLUGIN_ABI_MAJOR);
+  const bool descSizeOk =
+      (m_c99Desc.struct_size >= static_cast<uint32_t>(sizeof(gridlock_plugin_descriptor_t)));
+  if (st != GRIDLOCK_OK || !abiMajorOk || !descSizeOk) {
     bridge->notifyPluginUnloading(kC99PlaygroundNumericId, QStringLiteral("org.gridlock.playground.c99"));
     lib->unload();
     m_c99Api.reset();
     m_c99Ctx.reset();
-    emit logMessage(QStringLiteral("[Playground Error] gridlock_plugin_init returned status %1.").arg(st), true);
+    emit logMessage(
+        QStringLiteral("[Playground Error] gridlock_plugin_init failed (status=%1, abi=v%2.%3).")
+            .arg(st)
+            .arg(GRIDLOCK_API_VERSION_MAJOR(m_c99Desc.api_version))
+            .arg(GRIDLOCK_API_VERSION_MINOR(m_c99Desc.api_version)),
+        true);
     return false;
   }
 

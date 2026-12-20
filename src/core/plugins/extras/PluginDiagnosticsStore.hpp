@@ -47,6 +47,20 @@ struct PluginDiagnosticRecord {
   QString message;
 };
 
+/// @brief Single file-path-addressed plugin diagnostic pushed via `diag->set_file_diagnostics` (ABI v2.1).
+struct PluginFileDiagnosticRecord {
+  uint32_t ownerPluginId = 0u;
+  QString sourceName;
+  QString filePath;
+  uint32_t line = 1u;
+  uint32_t col = 0u;
+  uint32_t endCol = 0u;
+  int32_t severity = GRIDLOCK_DIAG_WARNING;
+  int32_t rank = -1;
+  QString code;
+  QString message;
+};
+
 /// @brief Stores `AnchorStore`-tracked custom plugin diagnostics keyed by `(bufferId, nsId)`.
 /// @par Namespace Isolation & Rebinding
 /// Each `(bufferId, nsId)` bucket is replaced atomically on `diag->set_diagnostics()` and
@@ -99,6 +113,12 @@ class PluginDiagnosticsStore : public QObject, public IPluginSubsystem {
   /// @returns All active plugin diagnostics.
   QVector<PluginDiagnosticRecord> allDiagnostics() const;
 
+  /// @brief Returns all file-path-addressed diagnostics across all plugins/sources (including unopened files).
+  QVector<PluginFileDiagnosticRecord> allFileDiagnostics() const;
+
+  /// @brief Returns file-path-addressed diagnostics matching `filePath`.
+  QVector<PluginFileDiagnosticRecord> fileDiagnosticsForPath(const QString& filePath) const;
+
  signals:
   /// @brief Emitted when diagnostics change for `bufferId`.
   /// @param bufferId Buffer handle whose diagnostics changed.
@@ -107,12 +127,23 @@ class PluginDiagnosticsStore : public QObject, public IPluginSubsystem {
   /// @brief Emitted after any diagnostic mutation across any buffer.
   void allDiagnosticsChanged();
 
+  /// @brief Emitted after any file-path diagnostic mutation (`set_file_diagnostics` / `clear_file_diagnostics`).
+  void fileDiagnosticsChanged();
+
  private:
   struct BucketKey {
     uint64_t bufferId = 0u;
     uint32_t nsId = 0u;
     bool operator<(const BucketKey& o) const noexcept {
       return std::tie(bufferId, nsId) < std::tie(o.bufferId, o.nsId);
+    }
+  };
+
+  struct FileBucketKey {
+    uint32_t ownerPluginId = 0u;
+    QString sourceName;
+    bool operator<(const FileBucketKey& o) const noexcept {
+      return std::tie(ownerPluginId, sourceName) < std::tie(o.ownerPluginId, o.sourceName);
     }
   };
 
@@ -129,6 +160,12 @@ class PluginDiagnosticsStore : public QObject, public IPluginSubsystem {
   static GridLockStatus GRIDLOCK_CALL cbClearDiagnostics(void* hostCtx,
                                                          gridlock_buf_id_t bufId,
                                                          uint32_t nsId) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbSetFileDiagnostics(void* hostCtx,
+                                                           const char* sourceUtf8,
+                                                           const gridlock_file_diagnostic_item_t* items,
+                                                           size_t itemCount) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbClearFileDiagnostics(void* hostCtx,
+                                                             const char* sourceUtf8) noexcept;
 
   PluginDiagnosticRecord resolveRecord(const PluginDiagnosticRecord& rec) const;
   void releaseBucketAnchors(const DiagnosticBucket& bucket);
@@ -137,6 +174,7 @@ class PluginDiagnosticsStore : public QObject, public IPluginSubsystem {
   gridlock_diag_api_t m_vtable = {};
   mutable std::mutex m_mutex;
   std::map<BucketKey, DiagnosticBucket> m_buckets;
+  std::map<FileBucketKey, QVector<PluginFileDiagnosticRecord>> m_fileBuckets;
 };
 
 }  // namespace gridlock::core::plugins

@@ -558,7 +558,20 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
     if (const int eq = pair.indexOf(QLatin1Char('=')); eq > 0) env.insert(pair.left(eq).trimmed(), pair.mid(eq + 1).trimmed());
   core::applyCaliperEnv(env, core::ConfigManager::instance().caliperConfig());
 
-  QStringList userMpiTokens;
+  QStringList pluginWrapperArgs;
+  QStringList pluginTargetArgs;
+  if (m_launchHookCallback) {
+    const uint32_t launchFlags = (!mpiBin.isEmpty() && rankCount > 1) ? 1u : 0u;
+    m_launchHookCallback(executable, workDir, static_cast<int32_t>(rankCount), launchFlags, env,
+                         pluginWrapperArgs, pluginTargetArgs);
+  }
+  const QString effectiveExecArgs = pluginTargetArgs.isEmpty()
+      ? execArgs
+      : (execArgs.isEmpty() ? pluginTargetArgs.join(QLatin1Char(' '))
+                            : (execArgs + QLatin1Char(' ') + pluginTargetArgs.join(QLatin1Char(' '))));
+  const QString pluginLdPreload = env.value(QStringLiteral("LD_PRELOAD")).trimmed();
+
+  QStringList userMpiTokens = pluginWrapperArgs;
   const QStringList rawMpiTokens = QProcess::splitCommand(customMpiArgs);
   for (int ti = 0; ti < rawMpiTokens.size(); ++ti) {
     const QString& tok = rawMpiTokens[ti];
@@ -589,7 +602,7 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
   }
 
   const uint64_t sessionGen = m_sessionGeneration;
-  const auto bootstrapRankGdb = [this, sessionGen, execArgs, workDir, pmpiSo](int id) {
+  const auto bootstrapRankGdb = [this, sessionGen, effectiveExecArgs, workDir, pmpiSo, pluginLdPreload](int id) {
     writeCmd(id, "-gdb-set pagination off\n"); writeCmd(id, "-gdb-set confirm off\n");
     writeCmd(id, "-gdb-set non-stop off\n"); writeCmd(id, "-gdb-set breakpoint pending on\n");
     for (const char* sig : {"SIGPIPE", "SIGUSR1", "SIGUSR2", "SIG32", "SIG33", "SIG34"})
@@ -612,6 +625,7 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
       }
     }
     QStringList preloads;
+    if (!pluginLdPreload.isEmpty()) preloads << pluginLdPreload;
     if (const QString memTrackSo = qEnvironmentVariable("GRIDLOCK_MEMTRACK_SO"); !memTrackSo.isEmpty() && QFileInfo::exists(memTrackSo))
       preloads << memTrackSo;
     if (!pmpiSo.isEmpty()) {
@@ -640,9 +654,9 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
              core::ConfigManager::instance().sourceSubstitutions())) {
       writeCmd(id, subCmd);
     }
-    if (!execArgs.isEmpty() && !execArgs.contains(QLatin1Char('\n')) &&
-        !execArgs.contains(QLatin1Char('\r')) && !execArgs.contains(QChar('\0'))) {
-      writeCmd(id, QStringLiteral("-exec-arguments %1\n").arg(execArgs));
+    if (!effectiveExecArgs.isEmpty() && !effectiveExecArgs.contains(QLatin1Char('\n')) &&
+        !effectiveExecArgs.contains(QLatin1Char('\r')) && !effectiveExecArgs.contains(QChar('\0'))) {
+      writeCmd(id, QStringLiteral("-exec-arguments %1\n").arg(effectiveExecArgs));
     }
     const auto pendingBps = m_pendingBreakpoints;
     if (!pendingBps.empty()) {

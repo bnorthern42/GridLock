@@ -30,8 +30,8 @@
 namespace {
 
 static_assert(GRIDLOCK_PLUGIN_ABI_MAJOR == 2u);
-static_assert(GRIDLOCK_PLUGIN_ABI_MINOR == 0u);
-static_assert(GRIDLOCK_PLUGIN_API_VERSION == 0x00020000u);
+static_assert(GRIDLOCK_PLUGIN_ABI_MINOR == 1u);
+static_assert(GRIDLOCK_PLUGIN_API_VERSION == 0x00020001u);
 
 static_assert(std::is_standard_layout_v<gridlock_host_api_t>);
 static_assert(std::is_standard_layout_v<gridlock_plugin_descriptor_t>);
@@ -53,10 +53,10 @@ static_assert(sizeof(gridlock_core_api_t::_reserved) == 12u * sizeof(void*));
 static_assert(sizeof(gridlock_buf_api_t::_reserved) == 12u * sizeof(void*));
 static_assert(sizeof(gridlock_keymap_api_t::_reserved) == 12u * sizeof(void*));
 static_assert(sizeof(gridlock_autocmd_api_t::_reserved) == 12u * sizeof(void*));
-static_assert(sizeof(gridlock_dbg_api_t::_reserved) == 12u * sizeof(void*));
-static_assert(sizeof(gridlock_ui_api_t::_reserved) == 12u * sizeof(void*));
+static_assert(sizeof(gridlock_dbg_api_t::_reserved) == 9u * sizeof(void*));
+static_assert(sizeof(gridlock_ui_api_t::_reserved) == 10u * sizeof(void*));
 static_assert(sizeof(gridlock_marks_regs_api_t::_reserved) == 12u * sizeof(void*));
-static_assert(sizeof(gridlock_diag_api_t::_reserved) == 12u * sizeof(void*));
+static_assert(sizeof(gridlock_diag_api_t::_reserved) == 10u * sizeof(void*));
 static_assert(sizeof(gridlock_mcp_api_t::_reserved) == 12u * sizeof(void*));
 static_assert(sizeof(gridlock_mcp_tool_spec_t::_reserved) == 12u * sizeof(void*));
 static_assert(sizeof(gridlock_mcp_resource_spec_t::_reserved) == 12u * sizeof(void*));

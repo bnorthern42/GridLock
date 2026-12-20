@@ -12,6 +12,9 @@
 #include <algorithm>
 #include <set>
 
+#include <QDir>
+#include <QFileInfo>
+
 namespace gridlock::core::plugins {
 
 namespace {
@@ -27,6 +30,17 @@ QString sanitizeDiagText(const char* raw) {
   return s.trimmed();
 }
 
+QString normalizeDiagFilePath(const QString& raw) {
+  const QString t = raw.trimmed();
+  if (t.isEmpty()) return {};
+  const QFileInfo fi(t);
+  if (fi.exists()) {
+    const QString canon = fi.canonicalFilePath();
+    if (!canon.isEmpty()) return canon;
+  }
+  return QDir::cleanPath(fi.isRelative() ? t : fi.absoluteFilePath());
+}
+
 PluginDiagnosticsStore* resolveDiagStore(void* hostCtx, uint32_t* outOwnerId = nullptr) noexcept {
   auto* ctx = static_cast<PluginBindingContext*>(hostCtx);
   if (!ctx || !ctx->bridge) return nullptr;
@@ -40,6 +54,8 @@ PluginDiagnosticsStore::PluginDiagnosticsStore(BufferExtensionStore* bufferStore
   m_vtable.struct_size = static_cast<uint32_t>(sizeof(gridlock_diag_api_t));
   m_vtable.set_diagnostics = &PluginDiagnosticsStore::cbSetDiagnostics;
   m_vtable.clear_diagnostics = &PluginDiagnosticsStore::cbClearDiagnostics;
+  m_vtable.set_file_diagnostics = &PluginDiagnosticsStore::cbSetFileDiagnostics;
+  m_vtable.clear_file_diagnostics = &PluginDiagnosticsStore::cbClearFileDiagnostics;
 }
 
 void PluginDiagnosticsStore::releaseBucketAnchors(const DiagnosticBucket& bucket) {
@@ -113,6 +129,7 @@ void PluginDiagnosticsStore::rebindBufferAnchors(uint64_t bufId) {
 
 void PluginDiagnosticsStore::onPluginUnloading(uint32_t numericPluginId, const QString&) {
   std::set<uint64_t> affectedBuffers;
+  bool fileDiagsRemoved = false;
   {
     std::lock_guard<std::mutex> lock(m_mutex);
     for (auto it = m_buckets.begin(); it != m_buckets.end();) {
@@ -124,15 +141,30 @@ void PluginDiagnosticsStore::onPluginUnloading(uint32_t numericPluginId, const Q
         ++it;
       }
     }
+    for (auto it = m_fileBuckets.begin(); it != m_fileBuckets.end();) {
+      if (it->first.ownerPluginId == numericPluginId) {
+        it = m_fileBuckets.erase(it);
+        fileDiagsRemoved = true;
+      } else {
+        ++it;
+      }
+    }
   }
   if (!affectedBuffers.empty()) {
     for (const uint64_t bid : affectedBuffers) emit diagnosticsChanged(bid);
+  }
+  if (fileDiagsRemoved) {
+    emit diagnosticsChanged(0u);
+    emit fileDiagnosticsChanged();
+  }
+  if (!affectedBuffers.empty() || fileDiagsRemoved) {
     emit allDiagnosticsChanged();
   }
 }
 
 void PluginDiagnosticsStore::clearAll() {
   std::set<uint64_t> affectedBuffers;
+  bool hadFileDiags = false;
   {
     std::lock_guard<std::mutex> lock(m_mutex);
     for (const auto& [key, bucket] : m_buckets) {
@@ -140,20 +172,46 @@ void PluginDiagnosticsStore::clearAll() {
       affectedBuffers.insert(key.bufferId);
     }
     m_buckets.clear();
+    hadFileDiags = !m_fileBuckets.empty();
+    m_fileBuckets.clear();
   }
   if (!affectedBuffers.empty()) {
     for (const uint64_t bid : affectedBuffers) emit diagnosticsChanged(bid);
+  }
+  if (hadFileDiags) {
+    emit diagnosticsChanged(0u);
+    emit fileDiagnosticsChanged();
+  }
+  if (!affectedBuffers.empty() || hadFileDiags) {
     emit allDiagnosticsChanged();
   }
 }
 
 QVector<PluginDiagnosticRecord> PluginDiagnosticsStore::diagnosticsForBuffer(uint64_t bufferId) const {
   if (bufferId == GRIDLOCK_INVALID_BUF_ID) return {};
+  const QString bufUri = m_bufferStore ? normalizeDiagFilePath(m_bufferStore->uriForBuffer(bufferId)) : QString();
   std::lock_guard<std::mutex> lock(m_mutex);
   QVector<PluginDiagnosticRecord> out;
   for (auto it = m_buckets.lower_bound(BucketKey{bufferId, 0u});
        it != m_buckets.end() && it->first.bufferId == bufferId; ++it) {
     for (const auto& rec : it->second.items) out.append(resolveRecord(rec));
+  }
+  if (!bufUri.isEmpty()) {
+    for (const auto& [_, items] : m_fileBuckets) {
+      for (const auto& f : items) {
+        if (f.filePath != bufUri) continue;
+        PluginDiagnosticRecord rec;
+        rec.ownerPluginId = f.ownerPluginId;
+        rec.bufferId = bufferId;
+        rec.line = (std::max)(1u, f.line);
+        rec.col = f.col;
+        rec.endCol = f.endCol;
+        rec.severity = f.severity;
+        rec.code = f.code.isEmpty() ? f.sourceName : f.code;
+        rec.message = f.message;
+        out.append(std::move(rec));
+      }
+    }
   }
   return out;
 }
@@ -289,6 +347,122 @@ GridLockStatus GRIDLOCK_CALL PluginDiagnosticsStore::cbClearDiagnostics(
     }
     if (!affectedBuffers.empty()) {
       for (const uint64_t bid : affectedBuffers) emit self->diagnosticsChanged(bid);
+      emit self->allDiagnosticsChanged();
+    }
+    return GRIDLOCK_OK;
+  } catch (...) {
+    return GRIDLOCK_ERR_INVALID_ARG;
+  }
+}
+
+QVector<PluginFileDiagnosticRecord> PluginDiagnosticsStore::allFileDiagnostics() const {
+  std::lock_guard<std::mutex> lock(m_mutex);
+  QVector<PluginFileDiagnosticRecord> out;
+  for (const auto& [_, items] : m_fileBuckets) {
+    out.append(items);
+  }
+  return out;
+}
+
+QVector<PluginFileDiagnosticRecord> PluginDiagnosticsStore::fileDiagnosticsForPath(
+    const QString& filePath) const {
+  const QString norm = normalizeDiagFilePath(filePath);
+  if (norm.isEmpty()) return {};
+  std::lock_guard<std::mutex> lock(m_mutex);
+  QVector<PluginFileDiagnosticRecord> out;
+  for (const auto& [_, items] : m_fileBuckets) {
+    for (const auto& rec : items) {
+      if (rec.filePath == norm) out.append(rec);
+    }
+  }
+  return out;
+}
+
+GridLockStatus GRIDLOCK_CALL PluginDiagnosticsStore::cbSetFileDiagnostics(
+    void* hostCtx,
+    const char* sourceUtf8,
+    const gridlock_file_diagnostic_item_t* items,
+    size_t itemCount) noexcept {
+  try {
+    uint32_t ownerId = 0u;
+    auto* self = resolveDiagStore(hostCtx, &ownerId);
+    if (!self || sourceUtf8 == nullptr || sourceUtf8[0] == '\0' ||
+        (itemCount > 0u && items == nullptr)) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
+    const QString sourceName = sanitizeDiagText(sourceUtf8);
+    if (sourceName.isEmpty()) return GRIDLOCK_ERR_INVALID_ARG;
+
+    const size_t clampedCount = (std::min)(itemCount, kMaxDiagnosticsPerPublish);
+    QVector<PluginFileDiagnosticRecord> parsed;
+    parsed.reserve(static_cast<qsizetype>(clampedCount));
+    for (size_t i = 0u; i < clampedCount; ++i) {
+      const auto& raw = items[i];
+      if (raw.struct_size < sizeof(gridlock_file_diagnostic_item_t)) {
+        return GRIDLOCK_ERR_ABI_MISMATCH;
+      }
+      if (raw.file_utf8 == nullptr || raw.file_utf8[0] == '\0' ||
+          raw.message_utf8 == nullptr || raw.message_utf8[0] == '\0') {
+        return GRIDLOCK_ERR_INVALID_ARG;
+      }
+      const QString normPath = normalizeDiagFilePath(sanitizeDiagText(raw.file_utf8));
+      const QString msg = sanitizeDiagText(raw.message_utf8);
+      if (normPath.isEmpty() || msg.isEmpty()) return GRIDLOCK_ERR_INVALID_ARG;
+
+      PluginFileDiagnosticRecord rec;
+      rec.ownerPluginId = ownerId;
+      rec.sourceName = sourceName;
+      rec.filePath = normPath;
+      rec.line = (raw.line == 0u) ? 1u : raw.line;
+      rec.col = (raw.col > 0u) ? (raw.col - 1u) : 0u;
+      rec.endCol = (raw.end_col > 0u) ? (raw.end_col - 1u) : rec.col;
+      rec.severity = std::clamp<int32_t>(raw.severity, GRIDLOCK_DIAG_HINT, GRIDLOCK_DIAG_ERROR);
+      rec.rank = (raw.rank >= 0) ? raw.rank : -1;
+      rec.code = sanitizeDiagText(raw.code_utf8);
+      rec.message = msg;
+      parsed.append(std::move(rec));
+    }
+
+    {
+      std::lock_guard<std::mutex> lock(self->m_mutex);
+      const FileBucketKey key{ownerId, sourceName};
+      if (parsed.isEmpty()) self->m_fileBuckets.erase(key);
+      else self->m_fileBuckets[key] = std::move(parsed);
+    }
+    emit self->diagnosticsChanged(0u);
+    emit self->fileDiagnosticsChanged();
+    emit self->allDiagnosticsChanged();
+    return GRIDLOCK_OK;
+  } catch (...) {
+    return GRIDLOCK_ERR_INVALID_ARG;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL PluginDiagnosticsStore::cbClearFileDiagnostics(
+    void* hostCtx, const char* sourceUtf8) noexcept {
+  try {
+    uint32_t ownerId = 0u;
+    auto* self = resolveDiagStore(hostCtx, &ownerId);
+    if (!self) return GRIDLOCK_ERR_INVALID_ARG;
+    const QString filterSource =
+        (sourceUtf8 != nullptr && sourceUtf8[0] != '\0') ? sanitizeDiagText(sourceUtf8) : QString();
+    bool changed = false;
+    {
+      std::lock_guard<std::mutex> lock(self->m_mutex);
+      for (auto it = self->m_fileBuckets.begin(); it != self->m_fileBuckets.end();) {
+        const bool ownerMatch = (ownerId == 0u || it->first.ownerPluginId == ownerId);
+        const bool sourceMatch = filterSource.isEmpty() || (it->first.sourceName == filterSource);
+        if (ownerMatch && sourceMatch) {
+          it = self->m_fileBuckets.erase(it);
+          changed = true;
+        } else {
+          ++it;
+        }
+      }
+    }
+    if (changed) {
+      emit self->diagnosticsChanged(0u);
+      emit self->fileDiagnosticsChanged();
       emit self->allDiagnosticsChanged();
     }
     return GRIDLOCK_OK;

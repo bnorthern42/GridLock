@@ -28,6 +28,9 @@
 #include "../../src/ui/EditorTabManager.hpp"
 #include "../../src/ui/docks/BuildDiagnosticsDockWidget.hpp"
 #include "../../src/ui/mainwindow/MainWindow.hpp"
+#include "../../src/ui/views/CodeDiagnosticsPanel.hpp"
+#include "../../src/ui/widgets/CaliperReportWidget.hpp"
+#include "../../src/ui/widgets/caliper/CaliperProfilerView.hpp"
 #include "../../src/services/editor/TreeSitterService.hpp"
 #include "../../src/ui/views/editor/SourceCodeView.hpp"
 #include "../../src/ui/widgets/explorer/ProjectExplorerWidget.hpp"
@@ -363,6 +366,115 @@ class TestPluginPlaygroundUi : public QObject {
     unloadBtn->click();
     QApplication::processEvents();
 #endif
+  }
+
+  void testAbiV20AndV21PlaygroundCompatAndHostSinkWiring() {
+    QTemporaryDir isoCfgDir;
+    QVERIFY(isoCfgDir.isValid());
+    const bool hadCfgEnv = qEnvironmentVariableIsSet("GRIDLOCK_CONFIG_DIR");
+    const QByteArray prevCfgEnv = qgetenv("GRIDLOCK_CONFIG_DIR");
+    qputenv("GRIDLOCK_CONFIG_DIR", isoCfgDir.path().toUtf8());
+    gridlock::core::ConfigManager::setConfigDirectoryOverride(isoCfgDir.path());
+    auto restore = qScopeGuard([&]() {
+      gridlock::core::ConfigManager::setConfigDirectoryOverride(QString());
+      if (hadCfgEnv) qputenv("GRIDLOCK_CONFIG_DIR", prevCfgEnv);
+      else qunsetenv("GRIDLOCK_CONFIG_DIR");
+    });
+
+    gridlock::ui::MainWindow mw;
+    mw.show();
+    QApplication::processEvents();
+    auto* pm = mw.pluginManager();
+    QVERIFY(pm != nullptr && pm->hostBridge() != nullptr);
+
+    // 1. PluginPlaygroundRunner accepts both ABI v2.0 (0x00020000u) and v2.1 (0x00020001u) descriptors.
+    gridlock::core::plugins::PluginPlaygroundRunner runner(pm);
+    const QString v20Code = QStringLiteral(
+        "#include <gridlock/plugin_api.h>\n"
+        "GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL\n"
+        "gridlock_plugin_init(const gridlock_host_api_t* host, gridlock_plugin_descriptor_t* out_desc) {\n"
+        "  (void)host;\n"
+        "  out_desc->api_version = 0x00020000u;\n"
+        "  out_desc->struct_size = (uint32_t)sizeof(gridlock_plugin_descriptor_t);\n"
+        "  out_desc->plugin_id_utf8 = \"pg.v20\";\n"
+        "  out_desc->plugin_name_utf8 = \"PG v2.0\";\n"
+        "  return GRIDLOCK_OK;\n"
+        "}\n");
+    QVERIFY2(runner.reloadBuffer(v20Code, QStringLiteral("playground://v20_compat.c")),
+             "PluginPlaygroundRunner must accept ABI v2.0 (0x00020000u) descriptors");
+    runner.unloadActive();
+
+    const QString v21Code = QStringLiteral(
+        "#include <gridlock/plugin_api.h>\n"
+        "GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL\n"
+        "gridlock_plugin_init(const gridlock_host_api_t* host, gridlock_plugin_descriptor_t* out_desc) {\n"
+        "  (void)host;\n"
+        "  out_desc->api_version = GRIDLOCK_PLUGIN_API_VERSION;\n"
+        "  out_desc->struct_size = (uint32_t)sizeof(gridlock_plugin_descriptor_t);\n"
+        "  out_desc->plugin_id_utf8 = \"pg.v21\";\n"
+        "  out_desc->plugin_name_utf8 = \"PG v2.1\";\n"
+        "  return GRIDLOCK_OK;\n"
+        "}\n");
+    QVERIFY2(runner.reloadBuffer(v21Code, QStringLiteral("playground://v21_compat.c")),
+             "PluginPlaygroundRunner must accept ABI v2.1 (0x00020001u) descriptors");
+    runner.unloadActive();
+
+    // 2. MainWindow sinks: set_file_diagnostics -> CodeDiagnosticsPanel and publish_profile_dataset -> CaliperProfilerView.
+    auto* bridge = pm->hostBridge();
+    gridlock::core::plugins::PluginBindingContext ctx{};
+    ctx.bridge = bridge;
+    ctx.numericPluginId = 901u;
+    ctx.pluginId = QStringLiteral("tool.sink_test");
+    const gridlock_host_api_t api = bridge->makeHostApi(&ctx);
+    ctx.boundApi = &api;
+
+    if (auto* diagPanel = mw.codeDiagnosticsPanel()) {
+      gridlock_file_diagnostic_item_t item{};
+      item.struct_size = static_cast<uint32_t>(sizeof(item));
+      item.line = 12u;
+      item.col = 3u;
+      item.end_col = 9u;
+      item.severity = GRIDLOCK_DIAG_ERROR;
+      item.rank = 0;
+      item.file_utf8 = "/tmp/unopened_archer_target.cpp";
+      item.code_utf8 = "ARCHER-01";
+      item.message_utf8 = "Race detected on rank 0";
+      QCOMPARE(api.diag->set_file_diagnostics(api.host_ctx, "archer", &item, 1u), GRIDLOCK_OK);
+      QApplication::processEvents();
+      QVERIFY(diagPanel->errorCount() >= 1);
+      bridge->notifyPluginUnloading(901u, ctx.pluginId);
+      QApplication::processEvents();
+      QCOMPARE(diagPanel->errorCount(), 0);
+    }
+
+    if (auto* caliWidget = const_cast<gridlock::ui::CaliperReportWidget*>(mw.caliperReportWidget());
+        caliWidget && caliWidget->profilerView()) {
+      gridlock_profile_span_t sp{};
+      sp.struct_size = static_cast<uint32_t>(sizeof(sp));
+      sp.depth = 0;
+      sp.rank = -1;
+      sp.path_utf8 = "main/step";
+      sp.inclusive_ms = 42.5;
+      sp.exclusive_ms = 42.5;
+      sp.call_count = 3u;
+
+      gridlock_profile_dataset_desc_t ds{};
+      ds.struct_size = static_cast<uint32_t>(sizeof(ds));
+      ds.provider_id_utf8 = "papi";
+      ds.label_utf8 = "PAPI Run 1";
+      ds.spans = &sp;
+      ds.span_count = 1u;
+      QCOMPARE(api.ui->publish_profile_dataset(api.host_ctx, &ds), GRIDLOCK_OK);
+      QApplication::processEvents();
+      QCOMPARE(caliWidget->profilerView()->loadedRuns().size(), 1);
+      QCOMPARE(caliWidget->profilerView()->loadedRuns().first().label, QStringLiteral("PAPI Run 1"));
+
+      ds.append_comparison = 1;
+      ds.label_utf8 = "PAPI Run 2";
+      QCOMPARE(api.ui->publish_profile_dataset(api.host_ctx, &ds), GRIDLOCK_OK);
+      QApplication::processEvents();
+      QCOMPARE(caliWidget->profilerView()->loadedRuns().size(), 2);
+    }
   }
 };
 

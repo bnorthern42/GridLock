@@ -16,6 +16,7 @@
 
 #include <QHash>
 #include <QImage>
+#include <QMap>
 #include <QObject>
 #include <QPointF>
 #include <QSet>
@@ -24,6 +25,49 @@
 #include <QVector>
 
 namespace gridlock::core::plugins {
+
+/// @brief Host-owned copy of a single C99 `gridlock_profile_span_t` (ABI v2.1).
+struct PluginProfileSpan {
+  QString path;
+  QString name;
+  QString lane;
+  QString filePath;
+  int32_t depth = 0;
+  int32_t rank = -1;
+  int32_t line = 0;
+  double startUs = 0.0;
+  double endUs = 0.0;
+  double inclusiveMs = 0.0;
+  double exclusiveMs = 0.0;
+  uint64_t callCount = 1u;
+  QMap<QString, QString> attributes;
+};
+
+/// @brief Host-owned copy of a `gridlock_profile_dataset_desc_t` run pushed via `ui->publish_profile_dataset` (ABI v2.1).
+struct PluginProfileDataset {
+  uint32_t ownerPluginId = 0u;
+  QString pluginId;
+  QString providerId;
+  QString label;
+  QString sourcePath;
+  QString metricUnit = QStringLiteral("ms");
+  bool hasTimestamps = false;
+  bool appendComparison = false;
+  double totalDurationMs = 0.0;
+  QVector<PluginProfileSpan> spans;
+  QMap<QString, QString> metadata;
+};
+
+/// @brief Host-owned copy of a `gridlock_profile_artifact_desc_t` notification pushed via `ui->publish_profile_artifact` (ABI v2.1).
+struct PluginProfileArtifact {
+  uint32_t ownerPluginId = 0u;
+  QString pluginId;
+  QString providerId;
+  QString format;
+  QString artifactPath;
+  QString label;
+  uint32_t flags = 0u;
+};
 
 /// @brief Host-owned copy of a single C99 `gridlock_draw_cmd_t` retained for painting inside `PluginCanvasWidget`.
 struct RetainedDrawCmd {
@@ -277,9 +321,18 @@ class DeclarativeUiRegistry : public QObject, public IPluginSubsystem {
   /// @param modifiers Active modifier bitmask.
   void invokeCanvasKey(uint64_t panelId, const QString& keyName, int32_t qtKey, uint32_t modifiers);
 
+  /// @brief Returns the most recently published structured profile dataset, if any.
+  [[nodiscard]] std::optional<PluginProfileDataset> lastProfileDataset() const;
+  /// @brief Returns all published profile artifact notifications (newest last).
+  [[nodiscard]] QVector<PluginProfileArtifact> publishedProfileArtifacts() const;
+
  signals:
   /// @brief Emitted when a new declarative panel is created.
   void panelCreated(uint64_t panelId);
+  /// @brief Emitted when a plugin pushes structured profile spans/metadata via `ui->publish_profile_dataset`.
+  void profileDatasetPublished(const gridlock::core::plugins::PluginProfileDataset& dataset);
+  /// @brief Emitted when a plugin publishes a generated profile artifact path via `ui->publish_profile_artifact`.
+  void profileArtifactPublished(const gridlock::core::plugins::PluginProfileArtifact& artifact);
   /// @brief Emitted when a panel's tabular/tree/text rows are replaced.
   void panelUpdated(uint64_t panelId);
   /// @brief Emitted when a canvas panel receives new draw commands or pixel blits.
@@ -385,6 +438,10 @@ class DeclarativeUiRegistry : public QObject, public IPluginSubsystem {
                                             const char* filePathUtf8) noexcept;
   static GridLockStatus GRIDLOCK_CALL cbFocusPane(void* hostCtx, uint64_t paneId) noexcept;
   static GridLockStatus GRIDLOCK_CALL cbClosePane(void* hostCtx, uint64_t paneId) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbPublishProfileDataset(
+      void* hostCtx, const gridlock_profile_dataset_desc_t* desc) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbPublishProfileArtifact(
+      void* hostCtx, const gridlock_profile_artifact_desc_t* desc) noexcept;
 
   gridlock_ui_api_t m_vtable = {};
   mutable std::mutex m_mutex;
@@ -403,6 +460,8 @@ class DeclarativeUiRegistry : public QObject, public IPluginSubsystem {
   std::unordered_map<uint64_t, DeclarativePopupSpec> m_popups;
   QHash<QString, DeclarativeStatusSegment> m_statusSegments;
   std::unordered_map<uint64_t, PendingPrompt> m_pendingPrompts;
+  std::optional<PluginProfileDataset> m_lastProfileDataset;
+  QVector<PluginProfileArtifact> m_publishedArtifacts;
 };
 
 }  // namespace gridlock::core::plugins

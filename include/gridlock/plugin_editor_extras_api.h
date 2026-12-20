@@ -104,6 +104,31 @@ typedef struct gridlock_diagnostic_item_s {
   const char* message_utf8;
 } gridlock_diagnostic_item_t;
 
+/// @brief File-path-addressed diagnostic entry pushed into Code Diagnostics (ABI v2.1).
+///
+/// Supports both open editor buffers and unopened workspace files. `line`, `col`,
+/// and `end_col` are 1-based (`0` = file-level or unspecified).
+typedef struct gridlock_file_diagnostic_item_s {
+  /// @brief Caller-filled `sizeof(gridlock_file_diagnostic_item_t)`.
+  uint32_t struct_size;
+  /// @brief 1-based source line number (`0` = file-level diagnostic).
+  uint32_t line;
+  /// @brief 1-based starting column (`0` = unspecified).
+  uint32_t col;
+  /// @brief 1-based exclusive ending column (`0` = unspecified).
+  uint32_t end_col;
+  /// @brief Severity level (@ref gridlock_diag_severity_e).
+  int32_t severity;
+  /// @brief 0-based MPI rank associated with the finding, or `-1` if rank-agnostic.
+  int32_t rank;
+  /// @brief Target source file path (UTF-8, absolute or workspace-relative, required).
+  const char* file_utf8;
+  /// @brief Optional diagnostic rule/check code such as `"ARCHER-RACE"` (UTF-8, may be `NULL`).
+  const char* code_utf8;
+  /// @brief Human-readable diagnostic message (UTF-8, required).
+  const char* message_utf8;
+} gridlock_file_diagnostic_item_t;
+
 /// @brief Host vtable for publishing namespaced diagnostics onto editor buffers.
 ///
 /// Namespace IDs are allocated via @ref gridlock_buf_api_t::create_namespace so multiple
@@ -124,8 +149,17 @@ typedef struct gridlock_diag_api_s {
   GridLockStatus (GRIDLOCK_CALL *clear_diagnostics)(void* host_ctx,
                                                     gridlock_buf_id_t buf_id,
                                                     uint32_t ns_id);
+  /// @brief Atomically replaces all file diagnostics owned by `(plugin, source_utf8)` in Code Diagnostics (ABI v2.1).
+  GridLockStatus (GRIDLOCK_CALL *set_file_diagnostics)(
+      void* host_ctx,
+      const char* source_utf8,
+      const gridlock_file_diagnostic_item_t* items,
+      size_t item_count);
+  /// @brief Clears file diagnostics owned by `(plugin, source_utf8)` (`source_utf8 == NULL` clears all sources for calling plugin) (ABI v2.1).
+  GridLockStatus (GRIDLOCK_CALL *clear_file_diagnostics)(void* host_ctx,
+                                                         const char* source_utf8);
   /// @brief Zero-initialized trailing reserved slots for ABI v2.x forward compatibility.
-  void* _reserved[12];
+  void* _reserved[10];
 } gridlock_diag_api_t;
 
 #ifdef __cplusplus

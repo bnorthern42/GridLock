@@ -31,8 +31,8 @@ extern "C" {
 /// @brief Minor ABI version encoded into @ref GRIDLOCK_PLUGIN_API_VERSION.
 ///
 /// Backwards-compatible field or vtable additions increment this value.
-#define GRIDLOCK_PLUGIN_ABI_MINOR 0u
-/// @brief Packed 32-bit plugin ABI v2.0 version constant (`0x00020000u`).
+#define GRIDLOCK_PLUGIN_ABI_MINOR 1u
+/// @brief Packed 32-bit plugin ABI v2.1 version constant (`0x00020001u`).
 #define GRIDLOCK_PLUGIN_API_VERSION \
   GRIDLOCK_MAKE_API_VERSION(GRIDLOCK_PLUGIN_ABI_MAJOR, GRIDLOCK_PLUGIN_ABI_MINOR)
 
