@@ -38,3 +38,20 @@ def qt_moc_cpp(name, src):
         name = name,
         textual_hdrs = [":" + gen_name],
     )
+
+def qt_moc_cpp_group(name, srcs):
+    outs = [s.split("/")[-1].replace(".cpp", ".moc") for s in srcs]
+    gen_name = name + "_gen"
+    cmds = [_FIND_MOC]
+    for s, out in zip(srcs, outs):
+        cmds.append('"$$MOC_BIN" -Isrc -Iinclude $(location ' + s + ') -o $(location ' + out + ')')
+    native.genrule(
+        name = gen_name,
+        srcs = srcs,
+        outs = outs,
+        cmd = " && ".join(cmds),
+    )
+    cc_library(
+        name = name,
+        textual_hdrs = [":" + gen_name],
+    )

@@ -5,7 +5,7 @@ You are a **Principal C++23 & Qt6 Widgets Engineer** working in the GridLock rep
 
 * **Language:** C++23 (plus pure C99 for public plugin ABI headers and C99 example plugins).
 * **UI Framework:** **Pure Qt6 Widgets only** (`QtWidgets`, `QPainter`, `QProcess`, `QTest`). **Zero QML, zero Qt Quick, zero GPU widgets / no `QRhiWidget`.**
-* **Build Systems:** Meson + Ninja (`meson.build`, primary) and CMake (`CMakeLists.txt`, mirror any added/removed source or test files in both).
+* **Build Systems:** Meson + Ninja (`meson.build`, primary), CMake (`CMakeLists.txt`), and Bazel (`BUILD.bazel`). Whenever adding, moving, splitting, or removing any source file, MOC header, shared module, or test target, ALWAYS update **all three** build files (`meson.build`, `CMakeLists.txt`, and `BUILD.bazel`) in the same change, whether or not the prompt explicitly mentions all three.
 * **Debuggers & Toolchains:** GDB/MI v3 (`GdbRankCoordinator`), LLDB-DAP (`DapCoordinator`), MPI/Slurm launchers, `clangd` / `fortls` LSP clients, and optional Lua/LuaJIT (`GRIDLOCK_HAS_LUA`).
 
 ## Architecture Overview
@@ -23,7 +23,7 @@ GridLock is a multi-process desktop IDE and graphical debugger for MPI, OpenMP, 
 
 ### 1. File Size Ceiling (< 950 Lines)
 * Every `.h`, `.hpp`, `.cpp`, and `.c` file under `include/`, `src/`, `plugins/`, and `tests/` MUST remain strictly **under 950 lines**.
-* Before growing a file near 900 lines, split cohesive helpers or subsystems into dedicated translation units and register them in both `meson.build` and `CMakeLists.txt`.
+* Before growing a file near 900 lines, split cohesive helpers or subsystems into dedicated translation units and register them in all three build systems (`meson.build`, `CMakeLists.txt`, and `BUILD.bazel`).
 
 ### 2. Zero Em-Dashes
 * Do **not** use em-dashes (`U+2014`) anywhere in code, comments, UI strings, Markdown docs, `CHANGELOG.md`, or commit messages. Use regular hyphens (`-`), colons, or parentheses instead.
@@ -68,7 +68,7 @@ Run these sequentially before committing or reporting completion:
 4. **Manual Developer-Only E2E Script (`scripts/e2e_cli_suite.mjs`):** Do NOT run during routine verification unless explicitly asked, and NEVER register it in `meson.build` or `.github/workflows/release.yml`.
 
 ## Documentation & Changelog Conventions
-* **No Doc-Coverage Tests:** Do not add doc-coverage or documentation-lint unit tests to the Meson/CMake suite.
+* **No Doc-Coverage Tests:** Do not add doc-coverage or documentation-lint unit tests to the Meson, CMake, or Bazel suites.
 * **Skip Builds on Docs-Only Edits:** For pure Markdown/documentation-only changes (`docs/*.md`, `README.md`, `CHANGELOG.md`, `agent.md`), skip `meson compile` and `meson test` unless a renamed path also required editing `src/`, `tests/`, or `.qrc` files.
 * **Docs Scope:** Update user-facing `.md` guides under `docs/` only (and `README.md` when top-level capabilities change). Do **not** edit external `hpcdebug.com` or Starlight/Astro website configs from this repository.
 * **Doc Filenames:** All Markdown documentation filenames under `docs/` must start with a capital letter (matching existing Title/Pascal-hyphenated naming like `Emacs-Mode.md`, `Init-Lua.md`, `Installation-and-Building.md`) so views sort alphabetically.

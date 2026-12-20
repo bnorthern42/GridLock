@@ -1,5 +1,5 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
-load(":qt_moc.bzl", "qt_moc_cpp", "qt_moc_group")
+load(":qt_moc.bzl", "qt_moc_cpp", "qt_moc_cpp_group", "qt_moc_group")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -233,6 +233,15 @@ CORE_MOC_HEADERS = [
     "src/core/lsp/ClangdLspClient.hpp",
     "src/core/lsp/FortlsLspClient.hpp",
     "src/core/utils/WorkspaceGitBranchProbe.hpp",
+    "src/core/FileColorHighlightService.hpp",
+    "src/core/git/GitNotesService.hpp",
+    "src/core/git/GitPowerOpsService.hpp",
+    "src/core/git/GitSetupConfigService.hpp",
+    "src/core/git/GitWorkflowService.hpp",
+    "src/core/git/GitPatchEmailService.hpp",
+    "src/core/git/GitAdminService.hpp",
+    "src/core/git/GitPlumbingService.hpp",
+    "src/core/git/GitCommitGraph.hpp",
 ]
 
 qt_moc_group(
@@ -249,6 +258,21 @@ cc_library(
         "src/core/editor/SnippetPackTreeFetcher.cpp",
         "src/core/input/KeyChordTrie.cpp",
         "src/core/git/GitGutterWorker.cpp",
+        "src/core/git/GitNotesService.cpp",
+        "src/core/git/GitPowerOpsService.cpp",
+        "src/core/git/GitSetupConfigService.cpp",
+        "src/core/git/GitWorkflowService.cpp",
+        "src/core/git/GitWorkflowRemotesTags.cpp",
+        "src/core/git/GitPatchEmailService.cpp",
+        "src/core/git/GitAdminService.cpp",
+        "src/core/git/GitPlumbingService.cpp",
+        "src/core/git/GitCommitGraph.cpp",
+        "src/core/git/GitConflictResolver.cpp",
+        "src/core/git/GitPowerOpsHistoryExtras.cpp",
+        "src/core/FileColorHighlightService.cpp",
+        "src/core/refactor/RefactorValidator.cpp",
+        "src/core/refactor/RefactorRegistry.cpp",
+        "src/core/refactor/RefactorService.cpp",
         "src/core/managers/ConfigManager.cpp",
         "src/core/managers/ConfigManagerPreferences.cpp",
         "src/core/managers/ConfigManagerToml.cpp",
@@ -292,6 +316,8 @@ cc_library(
         "src/core/project/ProjectScaffolderTemplates.cpp",
         "src/core/hpc/system/CaliperEnv.cpp",
         "src/core/hpc/analysis/CaliperQueryParser.cpp",
+        "src/core/config/InitLuaLoader.cpp",
+        "src/core/config/InitLuaSettings.cpp",
         ":core_moc_srcs",
     ],
     hdrs = [
@@ -300,6 +326,7 @@ cc_library(
     ] + glob([
         "src/core/*.hpp",
         "src/core/binary/*.hpp",
+        "src/core/config/*.hpp",
         "src/core/git/*.hpp",
         "src/core/hpc/analysis/*.hpp",
         "src/core/hpc/dwarf/*.hpp",
@@ -312,6 +339,7 @@ cc_library(
         "src/core/plugins/*.hpp",
         "src/core/plugins/*/*.hpp",
         "src/core/project/*.hpp",
+        "src/core/refactor/*.hpp",
         "src/core/utils/*.hpp",
     ]),
     copts = HOST_COPTS,
@@ -325,6 +353,7 @@ cc_library(
 # ---------------------------------------------------------------------------
 HPC_MOC_HEADERS = [
     "src/cli/BatchRunner.hpp",
+    "src/cli/BatchLuaRunner.hpp",
     "src/core/mcp/McpPluginBridge.hpp",
     "src/core/mcp/McpToolRegistry.hpp",
     "src/core/mcp/McpServerHost.hpp",
@@ -382,6 +411,8 @@ cc_library(
         "src/core/hpc/DebugStepModeController.cpp",
         "src/core/hpc/dwarf/DwarfStructLayoutAnalyzer.cpp",
         "src/core/hpc/openmp/OmpdInspector.cpp",
+        "src/core/hpc/threads/DeadlockDetector.cpp",
+        "src/core/hpc/threads/OsThreadTracker.cpp",
         "src/core/hpc/openmp/OmpdHierarchyTraversal.cpp",
         "src/core/hpc/openmp/LibgompFallbackInspector.cpp",
         "src/core/hpc/openmp/OmpConcurrencyAnalyzer.cpp",
@@ -415,6 +446,9 @@ cc_library(
         "src/cli/BatchReportExporter.cpp",
         "src/cli/BatchRunner.cpp",
         "src/cli/BatchRunnerExecution.cpp",
+        "src/cli/BatchLuaSession.cpp",
+        "src/cli/BatchLuaContextBindings.cpp",
+        "src/cli/BatchLuaRunner.cpp",
         "src/core/mcp/McpPluginBridge.cpp",
         "src/core/mcp/McpToolRegistry.cpp",
         "src/core/mcp/McpBuiltinToolSchemas.cpp",
@@ -429,6 +463,7 @@ cc_library(
         "src/core/hpc/*.hpp",
         "src/core/hpc/*/*.hpp",
         "src/core/hpc/mpir/*.h",
+        "src/core/hpc/threads/*.h",
         "src/core/mcp/*.hpp",
         "src/core/models/*.hpp",
         "src/core/mpi/*.hpp",
@@ -515,6 +550,7 @@ cc_library(
     srcs = [
         "src/ui/editor/TextLayoutCache.cpp",
         "src/ui/editor/EditorViewport.cpp",
+        "src/ui/editor/EditorViewportSync.cpp",
         "src/ui/editor/EditorViewportInlayHints.cpp",
         "src/ui/editor/EditorViewportSemanticTokens.cpp",
         "src/ui/editor/EditorController.cpp",
@@ -601,6 +637,7 @@ UI_MOC_HEADERS = [
     "src/ui/style/WorkstationProxyStyle.hpp",
     "src/ui/dialogs/search/CommandPaletteDialog.hpp",
     "src/ui/EditorTabManager.hpp",
+    "src/ui/utils/FileColorHighlightUi.hpp",
     "src/ui/utils/FileDialogHelper.hpp",
     "src/ui/views/editor/SourceCodeTypes.hpp",
     "src/ui/widgets/console/HpcConsoleWidget.hpp",
@@ -637,8 +674,27 @@ UI_MOC_HEADERS = [
     "src/ui/widgets/DocksAndPanelsGridWidget.hpp",
     "src/ui/widgets/console/GdbConsoleWidget.hpp",
     "src/ui/views/memory/MemView.hpp",
+    "src/ui/views/memory/MemoryRankDiffCoordinator.hpp",
     "src/ui/views/memory/MemoryProfilerWidget.hpp",
     "src/ui/views/memory/RegisterView.hpp",
+    "src/ui/views/threads/OsThreadsView.hpp",
+    "src/ui/docks/git/GitDockWidget.hpp",
+    "src/ui/docks/git/DetachablePaneHost.hpp",
+    "src/ui/docks/git/GitPaneLayoutController.hpp",
+    "src/ui/docks/git/GitAdminMaintenancePanel.hpp",
+    "src/ui/docks/git/GitBranchesTagsRemotesTab.hpp",
+    "src/ui/docks/git/GitCommitGraphDelegate.hpp",
+    "src/ui/docks/git/GitCommitInspectorWidget.hpp",
+    "src/ui/docks/git/GitCommitGraphView.hpp",
+    "src/ui/docks/git/GitConflictResolverDialog.hpp",
+    "src/ui/docks/git/GitDiffHighlighter.hpp",
+    "src/ui/docks/git/GitHistoryBisectTab.hpp",
+    "src/ui/docks/git/GitNotesTab.hpp",
+    "src/ui/docks/git/GitPatchEmailDialog.hpp",
+    "src/ui/docks/git/GitPlumbingInspectorDialog.hpp",
+    "src/ui/docks/git/GitSetupConfigDialog.hpp",
+    "src/ui/docks/git/GitStagingTab.hpp",
+    "src/ui/docks/git/GitWorktreesMaintenanceTab.hpp",
     "src/ui/dialogs/preferences/PreferencesDialog.hpp",
     "src/ui/dialogs/preferences/AppearanceSettingsPage.hpp",
     "src/ui/dialogs/preferences/EditingBehaviorPages.hpp",
@@ -670,6 +726,7 @@ cc_library(
         "src/ui/mainwindow/MainWindowLifecycle.cpp",
         "src/ui/mainwindow/MainWindowSessionRestore.cpp",
         "src/ui/mainwindow/MainWindowWorkspace.cpp",
+        "src/ui/mainwindow/MainWindowBottomTabs.cpp",
         "src/ui/mainwindow/MainWindowLazyViews.cpp",
         "src/ui/mainwindow/MainWindowToolbar.cpp",
         "src/ui/mainwindow/MainWindowToolbarLayout.cpp",
@@ -683,6 +740,7 @@ cc_library(
         "src/ui/mainwindow/MainWindowDockHeaders.cpp",
         "src/ui/mainwindow/MainWindowDocksPanelsMenu.cpp",
         "src/ui/mainwindow/MainWindowDebugger.cpp",
+        "src/ui/mainwindow/MainWindowVcsMenu.cpp",
         "src/ui/utils/DockPanelIcons.cpp",
         "src/ui/widgets/DocksAndPanelsGridWidget.cpp",
         "src/ui/mainwindow/MainWindowExecution.cpp",
@@ -690,10 +748,12 @@ cc_library(
         "src/ui/mainwindow/MainWindowInspection.cpp",
         "src/ui/mainwindow/MainWindowBuild.cpp",
         "src/ui/mainwindow/MainWindowPlugins.cpp",
+        "src/ui/mainwindow/MainWindowPluginMenuBuilder.cpp",
         "src/ui/mainwindow/MainWindowPluginSurfaces.cpp",
         "src/ui/views/mpi/ServerRackView.cpp",
         "src/ui/views/mpi/MpiCartesianGridWidget.cpp",
         "src/ui/views/editor/SourceCodeView.cpp",
+        "src/ui/views/editor/SourceCodeViewTheme.cpp",
         "src/ui/views/editor/SourceCodeViewCodeActions.cpp",
         "src/ui/views/editor/LspCodeActionPopup.cpp",
         "src/ui/views/editor/LspDiagnosticHoverCard.cpp",
@@ -710,6 +770,7 @@ cc_library(
         "src/ui/views/editor/SourceCodeViewGutterPaint.cpp",
         "src/ui/views/editor/SourceCodeViewOverlays.cpp",
         "src/ui/views/editor/SourceCodeViewInteraction.cpp",
+        "src/ui/views/editor/SourceCodeViewInputEvents.cpp",
         "src/ui/views/editor/SourceCodeViewHover.cpp",
         "src/ui/views/editor/SourceCodeEditingHelpers.cpp",
         "src/ui/views/editor/EditorBreadcrumbBar.cpp",
@@ -754,6 +815,7 @@ cc_library(
         "src/ui/EditorTabManagerPlugins.cpp",
         "src/ui/widgets/explorer/ProjectExplorerWidget.cpp",
         "src/ui/widgets/explorer/ProjectExplorerActions.cpp",
+        "src/ui/utils/FileColorHighlightUi.cpp",
         "src/ui/widgets/explorer/FileIconProvider.cpp",
         "src/ui/widgets/ExpressionEvaluatorWidget.cpp",
         "src/ui/widgets/explorer/InlineFindBar.cpp",
@@ -777,6 +839,24 @@ cc_library(
         "src/ui/widgets/mpi/CollectiveAlignmentWidget.cpp",
         "src/ui/widgets/mpi/MpiMessageQueueWidget.cpp",
         "src/ui/widgets/OpenMpInspectorWidget.cpp",
+        "src/ui/views/threads/OsThreadsView.cpp",
+        "src/ui/docks/git/GitDockWidget.cpp",
+        "src/ui/docks/git/DetachablePaneHost.cpp",
+        "src/ui/docks/git/GitPaneLayoutController.cpp",
+        "src/ui/docks/git/GitAdminMaintenancePanel.cpp",
+        "src/ui/docks/git/GitBranchesTagsRemotesTab.cpp",
+        "src/ui/docks/git/GitCommitGraphDelegate.cpp",
+        "src/ui/docks/git/GitCommitInspectorWidget.cpp",
+        "src/ui/docks/git/GitCommitGraphView.cpp",
+        "src/ui/docks/git/GitConflictResolverDialog.cpp",
+        "src/ui/docks/git/GitDiffHighlighter.cpp",
+        "src/ui/docks/git/GitHistoryBisectTab.cpp",
+        "src/ui/docks/git/GitNotesTab.cpp",
+        "src/ui/docks/git/GitPatchEmailDialog.cpp",
+        "src/ui/docks/git/GitPlumbingInspectorDialog.cpp",
+        "src/ui/docks/git/GitSetupConfigDialog.cpp",
+        "src/ui/docks/git/GitStagingTab.cpp",
+        "src/ui/docks/git/GitWorktreesMaintenanceTab.cpp",
         "src/ui/widgets/CaliperReportWidget.cpp",
         "src/ui/widgets/caliper/CaliperProfileModel.cpp",
         "src/ui/widgets/caliper/CaliperFlamegraphWidget.cpp",
@@ -803,6 +883,7 @@ cc_library(
         "src/ui/widgets/console/GdbConsoleWidget.cpp",
         "src/ui/views/memory/MemView.cpp",
         "src/ui/views/memory/MemViewRender.cpp",
+        "src/ui/views/memory/MemoryRankDiffCoordinator.cpp",
         "src/ui/views/memory/MemoryProfilerWidget.cpp",
         "src/ui/views/memory/MemoryProfilerChart.cpp",
         "src/ui/views/memory/RegisterView.cpp",
@@ -902,6 +983,42 @@ cc_binary(
 )
 
 cc_binary(
+    name = "libgridlock_pthread.so",
+    srcs = [
+        "src/core/hpc/threads/gridlock_pthread.c",
+        "src/core/hpc/threads/GridlockPthreadTrace.h",
+    ],
+    copts = [
+        "-Wall",
+        "-Wextra",
+        "-Wpedantic",
+        "-Werror",
+    ],
+    includes = ["src"],
+    linkopts = [
+        "-ldl",
+        "-lpthread",
+    ],
+    linkshared = True,
+)
+
+cc_binary(
+    name = "pthread_contention_smoke",
+    srcs = ["tests/scripts/pthread_contention_smoke.c"],
+    linkopts = ["-lpthread"],
+)
+
+qt_moc_group(
+    name = "lua_plugin_moc_srcs",
+    headers = ["src/core/git/GitPatchEmailService.hpp"],
+)
+
+qt_moc_cpp(
+    name = "lua_bindings_colors_moc",
+    src = "plugins/gridlock_lua/LuaBindingsColors.cpp",
+)
+
+cc_binary(
     name = "libgridlock_lua.so",
     srcs = [
         "plugins/gridlock_lua/LuaPluginMain.cpp",
@@ -913,15 +1030,31 @@ cc_binary(
         "plugins/gridlock_lua/LuaBindingsDbgHelpers.cpp",
         "plugins/gridlock_lua/LuaBindingsCanvas.cpp",
         "plugins/gridlock_lua/LuaBindingsMcp.cpp",
+        "plugins/gridlock_lua/LuaBindingsGitPatchEmail.cpp",
+        "plugins/gridlock_lua/LuaBindingsColors.cpp",
+        "plugins/gridlock_lua/LuaBindingsLayout.cpp",
+        "src/core/git/GitPatchEmailService.cpp",
+        "src/core/git/GitPatchEmailService.hpp",
+        "src/core/git/GitProcessTeardown.hpp",
+        ":lua_plugin_moc_srcs",
     ] + glob(["plugins/gridlock_lua/*.hpp"]),
     copts = [
         "-Wall",
         "-Wextra",
         "-Wpedantic",
     ],
-    linkopts = ["-lluajit-5.1"],
+    includes = ["src"],
+    linkopts = [
+        "-lluajit-5.1",
+        "-lQt6Widgets",
+        "-lQt6Gui",
+        "-lQt6Core",
+    ],
     linkshared = True,
-    deps = [":plugin_api_headers"],
+    deps = [
+        ":lua_bindings_colors_moc",
+        ":plugin_api_headers",
+    ],
 )
 
 cc_binary(
@@ -1091,4 +1224,472 @@ cc_test(
     copts = QT_WIDGET_TEST_COPTS,
     linkopts = QT6_TEST_LINKOPTS,
     deps = [":gridlock_ui", ":html_doc_browser_tests_moc"],
+)
+
+qt_moc_group(
+    name = "hpc_core_suite_hdr_moc",
+    headers = [
+        "tests/core/test_stride_security.hpp",
+        "tests/hpc/test_sanitizer.hpp",
+        "tests/hpc/test_memory_export.hpp",
+    ],
+)
+
+qt_moc_cpp_group(
+    name = "hpc_core_suite_cpp_moc",
+    srcs = [
+        "tests/core/test_sysv_abi_decoder.cpp",
+        "tests/core/test_source_path_mapper.cpp",
+        "tests/core/test_debug_step_mode_controller.cpp",
+        "tests/hpc/test_memory_differ.cpp",
+        "tests/hpc/test_finalize_wait_detection.cpp",
+        "tests/hpc/test_adversarial_parsers.cpp",
+        "tests/hpc/test_ompd_hierarchy.cpp",
+        "tests/hpc/test_omp_concurrency.cpp",
+        "tests/hpc/test_omp_task_affinity.cpp",
+        "tests/hpc/test_mpi_communicator_registry.cpp",
+        "tests/hpc/test_mpi_datatype_and_collectives.cpp",
+        "tests/hpc/test_mpi_rma_and_persistent.cpp",
+        "tests/hpc/test_mpi_deterministic_replay.cpp",
+        "tests/hpc/test_hybrid_mpi_omp_analyzer.cpp",
+    ],
+)
+
+cc_test(
+    name = "test_hpc_core_suite",
+    srcs = [
+        "tests/hpc/test_hpc_core_suite_main.cpp",
+        "tests/core/test_sysv_abi_decoder.cpp",
+        "tests/core/test_source_path_mapper.cpp",
+        "tests/core/test_debug_step_mode_controller.cpp",
+        "tests/core/test_stride_security.cpp",
+        "tests/core/test_stride_security.hpp",
+        "tests/hpc/test_sanitizer.cpp",
+        "tests/hpc/test_sanitizer.hpp",
+        "tests/hpc/test_memory_export.cpp",
+        "tests/hpc/test_memory_export.hpp",
+        "tests/hpc/test_memory_differ.cpp",
+        "tests/hpc/test_finalize_wait_detection.cpp",
+        "tests/hpc/test_adversarial_parsers.cpp",
+        "tests/hpc/test_ompd_hierarchy.cpp",
+        "tests/hpc/test_omp_concurrency.cpp",
+        "tests/hpc/test_omp_task_affinity.cpp",
+        "tests/hpc/test_mpi_communicator_registry.cpp",
+        "tests/hpc/test_mpi_datatype_and_collectives.cpp",
+        "tests/hpc/test_mpi_rma_and_persistent.cpp",
+        "tests/hpc/test_mpi_deterministic_replay.cpp",
+        "tests/hpc/test_hybrid_mpi_omp_analyzer.cpp",
+        ":hpc_core_suite_hdr_moc",
+    ],
+    copts = HOST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_hpc", ":hpc_core_suite_cpp_moc"],
+)
+
+qt_moc_cpp(
+    name = "tier1_leaf_modules_tests_moc",
+    src = "tests/core/test_tier1_leaf_modules.cpp",
+)
+
+cc_test(
+    name = "tier1_leaf_modules_tests",
+    srcs = ["tests/core/test_tier1_leaf_modules.cpp"],
+    copts = HOST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_hpc", ":tier1_leaf_modules_tests_moc"],
+)
+
+qt_moc_cpp(
+    name = "calculator_engine_tests_moc",
+    src = "tests/core/test_calculator_engine.cpp",
+)
+
+cc_test(
+    name = "calculator_engine_tests",
+    srcs = ["tests/core/test_calculator_engine.cpp"],
+    copts = QT_WIDGET_TEST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_ui", ":calculator_engine_tests_moc"],
+)
+
+qt_moc_cpp(
+    name = "init_lua_loader_tests_moc",
+    src = "tests/core/test_init_lua_loader.cpp",
+)
+
+cc_test(
+    name = "init_lua_loader_tests",
+    srcs = ["tests/core/test_init_lua_loader.cpp"],
+    copts = HOST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_core", ":init_lua_loader_tests_moc"],
+)
+
+qt_moc_cpp(
+    name = "batch_lua_runner_tests_moc",
+    src = "tests/core/test_batch_lua_runner.cpp",
+)
+
+cc_test(
+    name = "batch_lua_runner_tests",
+    srcs = ["tests/core/test_batch_lua_runner.cpp"],
+    copts = HOST_COPTS,
+    data = [":gridlock"],
+    linkopts = QT6_TEST_LINKOPTS,
+    local_defines = ['GRIDLOCK_BIN_PATH=\\"./gridlock\\"'],
+    deps = [":gridlock_hpc", ":batch_lua_runner_tests_moc"],
+)
+
+qt_moc_cpp(
+    name = "slurm_and_remote_target_tests_moc",
+    src = "tests/core/test_slurm_and_remote_target.cpp",
+)
+
+cc_test(
+    name = "slurm_and_remote_target_tests",
+    srcs = ["tests/core/test_slurm_and_remote_target.cpp"],
+    copts = HOST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    tags = ["exclusive"],
+    deps = [":gridlock_hpc", ":slurm_and_remote_target_tests_moc"],
+)
+
+qt_moc_cpp(
+    name = "os_threads_and_deadlock_tests_moc",
+    src = "tests/hpc/test_os_threads_and_deadlock.cpp",
+)
+
+cc_test(
+    name = "os_threads_and_deadlock_tests",
+    srcs = ["tests/hpc/test_os_threads_and_deadlock.cpp"],
+    copts = QT_WIDGET_TEST_COPTS,
+    data = [
+        ":libgridlock_pthread.so",
+        ":pthread_contention_smoke",
+    ],
+    env = {"GRIDLOCK_PTHREAD_SO": "./libgridlock_pthread.so"},
+    linkopts = QT6_TEST_LINKOPTS,
+    local_defines = ['GRIDLOCK_PTHREAD_SMOKE_BIN=\\"./pthread_contention_smoke\\"'],
+    deps = [":gridlock_ui", ":os_threads_and_deadlock_tests_moc"],
+)
+
+qt_moc_cpp(
+    name = "test_git_notes_service_moc",
+    src = "tests/core/test_git_notes_service.cpp",
+)
+
+cc_test(
+    name = "test_git_notes_service",
+    srcs = ["tests/core/test_git_notes_service.cpp"],
+    copts = HOST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_core", ":test_git_notes_service_moc"],
+)
+
+qt_moc_cpp(
+    name = "test_git_power_ops_service_moc",
+    src = "tests/core/test_git_power_ops_service.cpp",
+)
+
+cc_test(
+    name = "test_git_power_ops_service",
+    srcs = ["tests/core/test_git_power_ops_service.cpp"],
+    copts = HOST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_core", ":test_git_power_ops_service_moc"],
+)
+
+qt_moc_cpp(
+    name = "test_git_setup_config_service_moc",
+    src = "tests/core/test_git_setup_config_service.cpp",
+)
+
+cc_test(
+    name = "test_git_setup_config_service",
+    srcs = ["tests/core/test_git_setup_config_service.cpp"],
+    copts = HOST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_core", ":test_git_setup_config_service_moc"],
+)
+
+qt_moc_cpp(
+    name = "test_git_workflow_service_moc",
+    src = "tests/core/test_git_workflow_service.cpp",
+)
+
+cc_test(
+    name = "test_git_workflow_service",
+    srcs = ["tests/core/test_git_workflow_service.cpp"],
+    copts = HOST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_core", ":test_git_workflow_service_moc"],
+)
+
+qt_moc_cpp(
+    name = "test_git_patch_email_service_moc",
+    src = "tests/core/test_git_patch_email_service.cpp",
+)
+
+cc_test(
+    name = "test_git_patch_email_service",
+    srcs = ["tests/core/test_git_patch_email_service.cpp"],
+    copts = HOST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_core", ":test_git_patch_email_service_moc"],
+)
+
+qt_moc_cpp(
+    name = "test_git_admin_service_moc",
+    src = "tests/core/test_git_admin_service.cpp",
+)
+
+cc_test(
+    name = "test_git_admin_service",
+    srcs = ["tests/core/test_git_admin_service.cpp"],
+    copts = HOST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_core", ":test_git_admin_service_moc"],
+)
+
+qt_moc_cpp(
+    name = "test_git_plumbing_service_moc",
+    src = "tests/core/test_git_plumbing_service.cpp",
+)
+
+cc_test(
+    name = "test_git_plumbing_service",
+    srcs = ["tests/core/test_git_plumbing_service.cpp"],
+    copts = HOST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_core", ":test_git_plumbing_service_moc"],
+)
+
+qt_moc_cpp(
+    name = "test_git_commit_graph_moc",
+    src = "tests/core/test_git_commit_graph.cpp",
+)
+
+cc_test(
+    name = "test_git_commit_graph",
+    srcs = ["tests/core/test_git_commit_graph.cpp"],
+    copts = HOST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_core", ":test_git_commit_graph_moc"],
+)
+
+qt_moc_cpp(
+    name = "test_refactor_validator_moc",
+    src = "tests/core/test_refactor_validator.cpp",
+)
+
+cc_test(
+    name = "test_refactor_validator",
+    srcs = ["tests/core/test_refactor_validator.cpp"],
+    copts = HOST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_core", ":test_refactor_validator_moc"],
+)
+
+qt_moc_cpp(
+    name = "test_refactor_registry_moc",
+    src = "tests/core/test_refactor_registry.cpp",
+)
+
+cc_test(
+    name = "test_refactor_registry",
+    srcs = ["tests/core/test_refactor_registry.cpp"],
+    copts = HOST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_core", ":test_refactor_registry_moc"],
+)
+
+qt_moc_cpp(
+    name = "test_file_color_highlight_moc",
+    src = "tests/core/test_file_color_highlight.cpp",
+)
+
+cc_test(
+    name = "test_file_color_highlight",
+    srcs = [
+        "tests/core/test_file_color_highlight.cpp",
+        ":gridlock_resources_cpp",
+    ],
+    copts = QT_WIDGET_TEST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_ui", ":test_file_color_highlight_moc"],
+)
+
+qt_moc_cpp(
+    name = "test_lua_git_patch_email_moc",
+    src = "tests/core/test_lua_git_patch_email.cpp",
+)
+
+cc_test(
+    name = "test_lua_git_patch_email",
+    srcs = ["tests/core/test_lua_git_patch_email.cpp"],
+    copts = QT_WIDGET_TEST_COPTS,
+    data = [":libgridlock_lua.so"],
+    linkopts = QT6_TEST_LINKOPTS,
+    local_defines = ['GRIDLOCK_LUA_PLUGIN_SO=\\"libgridlock_lua.so\\"'],
+    deps = [":gridlock_plugins", ":test_lua_git_patch_email_moc"],
+)
+
+qt_moc_cpp(
+    name = "test_lua_file_color_highlight_moc",
+    src = "tests/core/test_lua_file_color_highlight.cpp",
+)
+
+cc_test(
+    name = "test_lua_file_color_highlight",
+    srcs = ["tests/core/test_lua_file_color_highlight.cpp"],
+    copts = QT_WIDGET_TEST_COPTS,
+    data = [":libgridlock_lua.so"],
+    linkopts = QT6_TEST_LINKOPTS,
+    local_defines = ['GRIDLOCK_LUA_PLUGIN_SO=\\"libgridlock_lua.so\\"'],
+    deps = [":gridlock_plugins", ":test_lua_file_color_highlight_moc"],
+)
+
+qt_moc_cpp(
+    name = "test_git_dock_ui_moc",
+    src = "tests/ui/test_git_dock_ui.cpp",
+)
+
+cc_test(
+    name = "test_git_dock_ui",
+    srcs = [
+        "tests/ui/test_git_dock_ui.cpp",
+        ":gridlock_resources_cpp",
+    ],
+    copts = QT_WIDGET_TEST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_ui", ":test_git_dock_ui_moc"],
+)
+
+qt_moc_cpp(
+    name = "test_git_diff_and_conflicts_moc",
+    src = "tests/ui/test_git_diff_and_conflicts.cpp",
+)
+
+cc_test(
+    name = "test_git_diff_and_conflicts",
+    srcs = [
+        "tests/ui/test_git_diff_and_conflicts.cpp",
+        ":gridlock_resources_cpp",
+    ],
+    copts = QT_WIDGET_TEST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_ui", ":test_git_diff_and_conflicts_moc"],
+)
+
+qt_moc_cpp(
+    name = "test_git_detachable_panes_moc",
+    src = "tests/ui/test_git_detachable_panes.cpp",
+)
+
+cc_test(
+    name = "test_git_detachable_panes",
+    srcs = [
+        "tests/ui/test_git_detachable_panes.cpp",
+        ":gridlock_resources_cpp",
+    ],
+    copts = QT_WIDGET_TEST_COPTS,
+    data = [":libgridlock_lua.so"],
+    linkopts = QT6_TEST_LINKOPTS,
+    local_defines = ['GRIDLOCK_LUA_PLUGIN_SO=\\"libgridlock_lua.so\\"'],
+    deps = [":gridlock_ui", ":test_git_detachable_panes_moc"],
+)
+
+qt_moc_cpp(
+    name = "ui_helpers_and_dialogs_tests_moc",
+    src = "tests/ui/test_ui_helpers_and_dialogs.cpp",
+)
+
+cc_test(
+    name = "ui_helpers_and_dialogs_tests",
+    srcs = [
+        "tests/ui/test_ui_helpers_and_dialogs.cpp",
+        ":gridlock_resources_cpp",
+    ],
+    copts = QT_WIDGET_TEST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    tags = ["exclusive"],
+    deps = [":gridlock_ui", ":ui_helpers_and_dialogs_tests_moc"],
+)
+
+qt_moc_group(
+    name = "automation_runner_moc",
+    headers = ["src/automation/GridLockAutomationRunner.hpp"],
+)
+
+qt_moc_cpp(
+    name = "automation_harness_tests_moc",
+    src = "tests/ui/test_automation_harness.cpp",
+)
+
+cc_test(
+    name = "automation_harness_tests",
+    srcs = [
+        "tests/ui/test_automation_harness.cpp",
+        "src/automation/TestGenerator.cpp",
+        "src/automation/TestGenerator.hpp",
+        "src/automation/GridLockAutomationRunner.cpp",
+        "src/automation/GridLockAutomationRunner.hpp",
+        ":automation_runner_moc",
+        ":gridlock_resources_cpp",
+    ],
+    copts = QT_WIDGET_TEST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    tags = ["exclusive"],
+    deps = [":gridlock_ui", ":automation_harness_tests_moc"],
+)
+
+qt_moc_cpp(
+    name = "pointer_graph_and_decompiler_tests_moc",
+    src = "tests/ui/test_pointer_graph_and_decompiler.cpp",
+)
+
+cc_test(
+    name = "pointer_graph_and_decompiler_tests",
+    srcs = [
+        "tests/ui/test_pointer_graph_and_decompiler.cpp",
+        ":gridlock_resources_cpp",
+    ],
+    copts = QT_WIDGET_TEST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    tags = ["exclusive"],
+    deps = [":gridlock_ui", ":pointer_graph_and_decompiler_tests_moc"],
+)
+
+qt_moc_cpp(
+    name = "mem_reg_watch_hardening_tests_moc",
+    src = "tests/ui/test_mem_reg_watch_hardening.cpp",
+)
+
+cc_test(
+    name = "mem_reg_watch_hardening_tests",
+    srcs = [
+        "tests/ui/test_mem_reg_watch_hardening.cpp",
+        ":gridlock_resources_cpp",
+    ],
+    copts = QT_WIDGET_TEST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    tags = ["exclusive"],
+    deps = [":gridlock_ui", ":mem_reg_watch_hardening_tests_moc"],
+)
+
+qt_moc_cpp(
+    name = "test_theme_importer_and_prefs_rollback_moc",
+    src = "tests/ui/test_theme_importer_and_prefs_rollback.cpp",
+)
+
+cc_test(
+    name = "test_theme_importer_and_prefs_rollback",
+    srcs = [
+        "tests/ui/test_theme_importer_and_prefs_rollback.cpp",
+        ":gridlock_resources_cpp",
+    ],
+    copts = QT_WIDGET_TEST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    tags = ["exclusive"],
+    deps = [":gridlock_ui", ":test_theme_importer_and_prefs_rollback_moc"],
 )
