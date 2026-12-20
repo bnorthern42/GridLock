@@ -67,22 +67,22 @@ nav:
       - Preferences Reference: Preferences.md
   - Language, Runtime & Assembly Reference:
       - Reference Overview: reference/README.md
-      - C++ (C++17/20/23) Reference: reference/cpp.md
-      - C (C11/17/23) Reference: reference/c.md
-      - Fortran (90–2018) Reference: reference/fortran.md
-      - GDB Reference & Cheat Sheet: reference/gdb.md
-      - MPI Reference: reference/mpi.md
-      - OpenMP Reference: reference/openmp.md
-      - POSIX Threads (Pthreads) Reference: reference/pthreads.md
-      - x86-64 (AMD64) Assembly Reference: reference/asm-x86_64.md
-      - ARMv8-A (AArch64) Assembly Reference: reference/asm-armv8.md
+      - C++ (C++17/20/23) Reference: reference/CPP.md
+      - C (C11/17/23) Reference: reference/C.md
+      - Fortran (90–2018) Reference: reference/Fortran.md
+      - GDB Reference & Cheat Sheet: reference/GDB.md
+      - MPI Reference: reference/MPI.md
+      - OpenMP Reference: reference/OpenMP.md
+      - POSIX Threads (Pthreads) Reference: reference/Pthreads.md
+      - x86-64 (AMD64) Assembly Reference: reference/ASM-x86_64.md
+      - ARMv8-A (AArch64) Assembly Reference: reference/ASM-ARMv8.md
   - HPC & Parallel Analysis:
       - Server Rack View: Server-Rack-View.md
       - MPI Diagnostics & HPC Analysis: MPI-Diagnostics-and-HPC-Analysis.md
       - MPI Message Queue (MPIR / mqs_) Inspector: MPI-Message-Queue-Inspector.md
       - OpenMP Logical Region, Task & Barrier Inspector (OMPD): OpenMP-OMPD-Inspector.md
-      - LLNL Caliper Integration: caliper-integration.md
-      - "Caliper Example: Matrix Multiplication": caliper-matmul-example.md
+      - LLNL Caliper Integration: Caliper-Integration.md
+      - "Caliper Example: Matrix Multiplication": Caliper-Matmul-Example.md
   - Plugin System (ABI v2.0):
       - Using Plugins: Plugins.md
       - Plugin API v2.0 Hub: Plugin-API-Hub.md

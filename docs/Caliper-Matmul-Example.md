@@ -206,4 +206,4 @@ In the resulting table, `compute_naive` (`matmul_naive`) typically takes noticea
 - **`matmul_naive` (`i-j-k`):** The inner `k` loop traverses `b[k * kN + j]` with a stride of `kN` doubles (`4096` bytes per step), causing frequent L1/L2 cache misses.
 - **`matmul_ikj` (`i-k-j`):** The inner `j` loop streams sequentially through both `c[i * kN + j]` and `b[k * kN + j]` with unit stride, improving spatial locality and enabling auto-vectorization.
 
-See [LLNL Caliper Integration](caliper-integration) for all Execution Center presets and viewer options.
+See [LLNL Caliper Integration](Caliper-Integration) for all Execution Center presets and viewer options.

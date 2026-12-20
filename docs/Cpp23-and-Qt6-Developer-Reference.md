@@ -2,7 +2,7 @@
 
 Focused engineering handbook for contributors working on **GridLock** (`src/` and `tests/`). GridLock is built in **ISO C++23** (`-Wall -Wextra -Wpedantic`) on a pure **Qt 6 Widgets** desktop stack (no QML or Qt Quick), with a strict **C99** binary plugin boundary (`include/gridlock/plugin_*.h`).
 
-> **Related Contributor Guides:** [Developer Architecture and Testing](Developer-Architecture-and-Testing) · [C++23 Plugin Guide](Plugin-CPP23-API) · [C99 Plugin ABI v2.0](Plugin-C99-ABI) · [C++ (C++17/20/23) Language Reference](reference/cpp.md) · [C (C11/17/23) Language Reference](reference/c.md)
+> **Related Contributor Guides:** [Developer Architecture and Testing](Developer-Architecture-and-Testing) · [C++23 Plugin Guide](Plugin-CPP23-API) · [C99 Plugin ABI v2.0](Plugin-C99-ABI) · [C++ (C++17/20/23) Language Reference](reference/CPP.md) · [C (C11/17/23) Language Reference](reference/C.md)
 
 ---
 

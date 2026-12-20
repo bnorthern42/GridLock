@@ -2,7 +2,7 @@
 
 Comprehensive architecture, calling-convention, load/store, NEON SIMD, and cross-debugging reference for **64-bit ARMv8-A / ARMv9-A (`AArch64` / `A64` ISA)** on Linux (Apple Silicon Linux, AWS Graviton, NVIDIA Grace, Ampere Altra, Fujitsu A64FX), covering fixed-width 32-bit A64 syntax, `x0–x30` / `w0–w30` / `PSTATE` / `v0–v31` registers, the **AAPCS64** ABI, paired `ldp`/`stp` and `adrp` addressing, core ALU/bitfield/branch/NEON instructions, and native or QEMU-remote AArch64 debugging in GridLock.
 
-> **Companion Reference Manuals:** [Reference Index](README.md) · [GDB](gdb.md) · [x86-64 Assembly](asm-x86_64.md) · [C++ (C++17/20/23)](cpp.md) · [C (C11/17/23)](c.md) · [Fortran (90–2018)](fortran.md) · [MPI](mpi.md) · [OpenMP](openmp.md) · [POSIX Threads](pthreads.md)
+> **Companion Reference Manuals:** [Reference Index](README.md) · [GDB](GDB.md) · [x86-64 Assembly](ASM-x86_64.md) · [C++ (C++17/20/23)](CPP.md) · [C (C11/17/23)](C.md) · [Fortran (90–2018)](Fortran.md) · [MPI](MPI.md) · [OpenMP](OpenMP.md) · [POSIX Threads](Pthreads.md)
 
 ---
 

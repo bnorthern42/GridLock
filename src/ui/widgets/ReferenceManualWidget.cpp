@@ -72,8 +72,20 @@ QString resolveBundledReferenceGuideHtml(const QString& key) {
                                appDir + QStringLiteral("/../docs/reference"),
                                appDir + QStringLiteral("/../share/gridlock/docs/reference"),
                                QStringLiteral("/usr/share/doc/gridlock/reference")};
-    for (const QString& dir : roots) {
-        QFile f(dir + QLatin1Char('/') + slug + QStringLiteral(".md"));
+    const QString targetFileName = slug + QStringLiteral(".md");
+    for (const QString& dirPath : roots) {
+        const QDir dir(dirPath);
+        if (!dir.exists()) continue;
+        QString resolvedPath;
+        const QStringList mdFiles = dir.entryList({QStringLiteral("*.md")}, QDir::Files);
+        for (const QString& entry : mdFiles) {
+            if (entry.compare(targetFileName, Qt::CaseInsensitive) == 0) {
+                resolvedPath = dir.filePath(entry);
+                break;
+            }
+        }
+        if (resolvedPath.isEmpty()) continue;
+        QFile f(resolvedPath);
         if (!f.exists() || !f.open(QIODevice::ReadOnly | QIODevice::Text)) continue;
         QTextDocument mdDoc;
         mdDoc.setMarkdown(QString::fromUtf8(f.readAll()));

@@ -2,7 +2,7 @@
 
 Comprehensive HPC reference for the **Slurm Workload Manager** (Simple Linux Utility for Resource Management), covering cluster architecture and daemons, essential user commands, `#SBATCH` batch script templates for OpenMP, MPI, hybrid MPI+OpenMP, and job arrays, interactive `salloc`/`srun` workflows, MPI process-management interfaces (PMI-1, PMI-2, PMIx), and debugging Slurm jobs with GridLock.
 
-> **Companion Reference Manuals:** [Reference Index](README.md) · [GDB](gdb.md) · [MPI](mpi.md) · [OpenMP](openmp.md) · [POSIX Threads](pthreads.md) · [C++ (C++17/20/23)](cpp.md) · [C (C11/17/23)](c.md) · [Fortran (90-2018)](fortran.md) · [x86-64 Assembly](asm-x86_64.md) · [ARMv8-A Assembly](asm-armv8.md)
+> **Companion Reference Manuals:** [Reference Index](README.md) · [GDB](GDB.md) · [MPI](MPI.md) · [OpenMP](OpenMP.md) · [POSIX Threads](Pthreads.md) · [C++ (C++17/20/23)](CPP.md) · [C (C11/17/23)](C.md) · [Fortran (90-2018)](Fortran.md) · [x86-64 Assembly](ASM-x86_64.md) · [ARMv8-A Assembly](ASM-ARMv8.md)
 
 ---
 

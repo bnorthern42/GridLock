@@ -45,7 +45,7 @@ GridLock unifies editing, building, parallel debugging, memory analysis, and bin
 ### 2. Custom Native Editor Engine (`PieceTable` + `TreeSitterService`)
 - **Zero-Copy Large-File Performance:** UTF-8 byte-addressed `PieceTable` backed by `QFile::map` (`mmap`) opens and paints `64+ MiB` / `1,000,000+`-line source files, solver logs, and disassembly dumps smoothly without hidden `QTextDocument` mirrors.
 - **Modern Multi-Pane, Git Gutter & Multi-Cursor Editing:** Side-by-side and stacked `EditorSplitContainer` splits (`Ctrl+\`, `:vsp`, `:sp`, `:only`, `Ctrl+W`), cross-file cursor jump-list history (`Ctrl+O` / `Ctrl+I`), one-key Header/Source switching (`Alt+O` / `:A`), multi-cursor (`Ctrl+D`), UTF-8 rectangular column box selection (`Shift+Alt+Drag`), deterministic `clang-format` & `fprettify` formatting (`Ctrl+Shift+I` / `:Format`), **Hybrid Relative Line Numbers** (`editor.relative_line_numbers`, Preferences + `:set rnu`/`nornu`/`rnu!`/`rnu?`), **Mouse-Resizable Dynamic Gutter** with automatic event-point floor & double-click reset, synchronized multi-pane Git Blame gutter lanes (`Alt+B`) with slim diff strips and hunk revert popovers (`Alt+G`), and unified `AnchorStore` tracking for breakpoints, rank PCs, diagnostics, folds, and plugin extmarks.
-- **AST Intelligence, Full LSP 3.17 & Snippets:** `TreeSitterService`-powered `Go to Symbol` (`Ctrl+Shift+O` / Command Palette `@`), AST/preprocessor code folding (`za`/`zo`/`zc`/`zM`/`zR`), Markdown syntax highlighting, incremental AST selection (`Alt+Up` / `Alt+Down`), pinned **Sticky Scope Headers**, calm `clangd` & `fortls` completions with side-by-side preview drawer (`LspCompletionPopup`, suppressed cleanly on Vim command-mode entry and focus loss), Code Actions & Quick Fixes (`Alt+Enter` + bottom **Code Diagnostics** dock with `Quick Fix` & `Fix All`), virtual Inlay Hints, Signature Help, Call & Type Hierarchy Explorer, Semantic Token modifiers & `#if 0` dimming, `snippets.toml` live templates with multi-forge pack importer ([Snippets Guide](docs/snippets.md)), Search Everywhere (`Double Shift` / `Ctrl+P`), offline Dash/Zeal `.docset` and Unix `man` page viewer (`F1`, built on native Qt6 Widgets `QTextBrowser` HTML with Back/Forward history, `Ctrl+F` find, zoom, section selection, clickable `printf(3)` cross-references, and `man -Thtml` / plain-text fallback; no `QtWebEngine`, QML, or GPU required; see [Reference Manual Guide](docs/Reference-Manual-and-Package-Search.md)), `QtAwesome` (Font Awesome 7) vector iconography, and 19 customizable dark/light themes.
+- **AST Intelligence, Full LSP 3.17 & Snippets:** `TreeSitterService`-powered `Go to Symbol` (`Ctrl+Shift+O` / Command Palette `@`), AST/preprocessor code folding (`za`/`zo`/`zc`/`zM`/`zR`), Markdown syntax highlighting, incremental AST selection (`Alt+Up` / `Alt+Down`), pinned **Sticky Scope Headers**, calm `clangd` & `fortls` completions with side-by-side preview drawer (`LspCompletionPopup`, suppressed cleanly on Vim command-mode entry and focus loss), Code Actions & Quick Fixes (`Alt+Enter` + bottom **Code Diagnostics** dock with `Quick Fix` & `Fix All`), virtual Inlay Hints, Signature Help, Call & Type Hierarchy Explorer, Semantic Token modifiers & `#if 0` dimming, `snippets.toml` live templates with multi-forge pack importer ([Snippets Guide](docs/Snippets.md)), Search Everywhere (`Double Shift` / `Ctrl+P`), offline Dash/Zeal `.docset` and Unix `man` page viewer (`F1`, built on native Qt6 Widgets `QTextBrowser` HTML with Back/Forward history, `Ctrl+F` find, zoom, section selection, clickable `printf(3)` cross-references, and `man -Thtml` / plain-text fallback; no `QtWebEngine`, QML, or GPU required; see [Reference Manual Guide](docs/Reference-Manual-and-Package-Search.md)), `QtAwesome` (Font Awesome 7) vector iconography, and 19 customizable dark/light themes.
 - **Opt-In Vim Modal Editing & `What-Key` Chords (`editor.vim_mode`):** Full `Normal`, `Insert`, `Visual`, `VisualLine`, and `Ctrl+V` `VisualBlock` modes with Emacs/Neovim-style multi-stroke `KeyChordDispatcher` and floating `WhatKeyPopup` (`<leader>` & `Ctrl+K` chord trees), counted motions, composable `[count][operator][motion | text-object]` editing, registers (`""`, `"0`, `"a`-`"z`, `"_`, `"+`), AST text objects (`if/af`, `ic/ac`, `il/al`), `.` dot-repeat, `q`/`@`/`@@` macros, and an inline `:` Ex command bar (`:w`, `:q`, `:wq`, `:vsp`, `:sp`, `:only`, `:A`, `:AV`, `:AS`, `:Format`, `:<line>`, `:[%]s/pat/rep/[gi]`, `:noh`, `:set vim`/`novim`, `:set rnu`/`nornu`/`rnu!`/`rnu?`) with full debugger shortcut passthrough.
 
 ### 3. Unified Execution Control Center (`Ctrl+Shift+B`)
@@ -55,7 +55,7 @@ GridLock unifies editing, building, parallel debugging, memory analysis, and bin
 
 ### 4. Binary Analysis, Scientific Visualization & LuaJIT Extensibility
 - **Deterministic `SOURCE | DEBUG | BINARY` Perspectives, Editable Layout Profiles & First-Class x86/ARM Assembly Debugging:** Clean three-mode perspective switching (`SOURCE`, `DEBUG`, `BINARY`) with editable built-in and custom **Layout Profiles** (`Preferences -> Appearance -> Docks & Panels`), single-file `.s`/`.S`/`.asm` builds (`-g -no-pie`, automatic `-nostartfiles` for `_start`, GNU `as` diagnostics), automatic `Disassembly` + `Registers` + `Memory View ($rsp/$sp)` focus and instruction-level `[ASM STEP]` (`stepi`/`nexti`), synthetic `[Registers & ELF Symbols]` inspection in the `Variables` dock, 2D Control Flow Graphs (`Space`), pseudo-C decompiler, SysV AMD64 ABI argument decoding (`rdi..r9`, `xmm0..xmm7`) with one-click `Cast Address as Type...`, and validated binary patching (`Alt+P`).
-- **Optional LLNL Caliper Profiling & Array / Timing Plotter:** Zero-build-dependency runtime integration with [LLNL Caliper](docs/caliper-integration.md) via **Execution Control Center -> PROFILING -> Caliper Profiler** (`CALI_CONFIG` presets, optional `LD_PRELOAD` injection, and `.cali` output capture) paired with the **Caliper Report** dock featuring sortable `cali-query` tables, pure-`QPainter` **Flamegraph / Icicle**, **Swimlane Timeline** (`event-trace`), **Multi-Run Compare** delta views, and the **Array & Timing Plotter** (`PNG` / `SVG` / `CSV` export).
+- **Optional LLNL Caliper Profiling & Array / Timing Plotter:** Zero-build-dependency runtime integration with [LLNL Caliper](docs/Caliper-Integration.md) via **Execution Control Center -> PROFILING -> Caliper Profiler** (`CALI_CONFIG` presets, optional `LD_PRELOAD` injection, and `.cali` output capture) paired with the **Caliper Report** dock featuring sortable `cali-query` tables, pure-`QPainter` **Flamegraph / Icicle**, **Swimlane Timeline** (`event-trace`), **Multi-Run Compare** delta views, and the **Array & Timing Plotter** (`PNG` / `SVG` / `CSV` export).
 - **Memory & Scientific Visualization:** Fast `process_vm_readv` hex/ASCII diffing, DWARF struct layout & 64-byte cache-line padding inspector, `(StructType*)0x...` typed overlays, `LD_PRELOAD` heap-caller profiling, multi-rank 1D/2D/3D array & tensor plotting (`Ctrl+Alt+G`), topological pointer graphs, and a 64-bit programmer's calculator (`Ctrl+Alt+C`).
 - **Modular Plugin ABI v2.0 & LuaJIT Host:** Zero-padding LP64 pure-C99 ABI (`include/gridlock/plugin_*.h`, `0x00020000u`, PMPI SHM `v5`) with C++23 and optional Lua/LuaJIT (`libgridlock_lua.so`, `-Dlua=auto`) exposing `gl.buf` (including folds, inlay hints, snippet expansion, and async formatting), `gl.marks`, `gl.dbg` / `gl.mpi` (`eval`, `add_breakpoint`, `event_points`, `add_event_point`, `collectives`, `queues`, `send_mi_async`), `gl.editor` (`vim_mode`), `gl.ui` (split panes, `QtAwesome` `fa_icon` codes, 2D canvases), `gl.keymap` (`What-Key` chord groups & snippet bindings), `gl.autocmd` (`PaneFocusChanged`), and a live Plugin Playground (`-Dplugin_playground=true`).
 
@@ -136,7 +136,7 @@ nix develop
 | :---: | :---: |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/caliper-compare-dark.png"><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/caliper-compare-light.png"><img alt="Caliper Multi-Run Compare view contrasting -O2 and -O0 matmul runs with signed delta table" src="docs/screenshots/caliper-compare-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/timing-plotter-dark.png"><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/timing-plotter-light.png"><img alt="Pure-QPainter Array and Timing Plotter rendering Caliper region timings with PNG, SVG, and CSV export" src="docs/screenshots/timing-plotter-dark.png"></picture> |
 
-Browse the full [Screenshot Gallery](docs/Gallery.md), [LLNL Caliper Integration Guide](docs/caliper-integration.md), [Snippets Guide](docs/snippets.md), and [Preferences Reference](docs/Preferences.md) for checkpoints, signals, calculator, remote target dialogs, multi-forge snippet pack import, every Preferences tab, and all 19 themes.
+Browse the full [Screenshot Gallery](docs/Gallery.md), [LLNL Caliper Integration Guide](docs/Caliper-Integration.md), [Snippets Guide](docs/Snippets.md), and [Preferences Reference](docs/Preferences.md) for checkpoints, signals, calculator, remote target dialogs, multi-forge snippet pack import, every Preferences tab, and all 19 themes.
 
 </details>
 
@@ -176,7 +176,7 @@ All pages in `docs/` are mirrored automatically to the [GridLock GitHub Wiki](ht
 * [View Modes and Central Workspace Layout](docs/View-Modes-and-Layout.md)
 * [Vim Modal Editing](docs/Vim-Modal-Editing.md)
 * [Emacs Editing Mode](docs/Emacs-Mode.md)
-* [Snippets, Live Templates & Multi-Forge Pack Importer (`snippets.toml`)](docs/snippets.md)
+* [Snippets, Live Templates & Multi-Forge Pack Importer (`snippets.toml`)](docs/Snippets.md)
 * [Build Diagnostics and Find in Files](docs/Build-and-Find-in-Files.md)
 * [Server Rack View](docs/Server-Rack-View.md)
 * [MPI Diagnostics and HPC Analysis](docs/MPI-Diagnostics-and-HPC-Analysis.md)
@@ -191,16 +191,16 @@ All pages in `docs/` are mirrored automatically to the [GridLock GitHub Wiki](ht
 
 ### Languages, Parallel Runtimes, Debugger & Assembly Reference (`docs/reference/`)
 * [Language, Runtime & Assembly Reference Index](docs/reference/README.md)
-* [C++ (C++17 / C++20 / C++23) Systems Reference](docs/reference/cpp.md)
-* [C (C11 / C17 / C23) Systems Reference](docs/reference/c.md)
-* [Fortran (Fortran 90 / 2003 / 2008 / 2018) Reference](docs/reference/fortran.md)
-* [GDB Reference & Cheat Sheet](docs/reference/gdb.md)
-* [MPI (Message Passing Interface) Reference](docs/reference/mpi.md)
-* [OpenMP Reference](docs/reference/openmp.md)
-* [POSIX Threads (Pthreads) Reference](docs/reference/pthreads.md)
-* [Slurm Workload Manager Reference](docs/reference/slurm.md)
-* [x86-64 (AMD64) Assembly Reference](docs/reference/asm-x86_64.md)
-* [ARMv8-A (AArch64) Assembly Reference](docs/reference/asm-armv8.md)
+* [C++ (C++17 / C++20 / C++23) Systems Reference](docs/reference/CPP.md)
+* [C (C11 / C17 / C23) Systems Reference](docs/reference/C.md)
+* [Fortran (Fortran 90 / 2003 / 2008 / 2018) Reference](docs/reference/Fortran.md)
+* [GDB Reference & Cheat Sheet](docs/reference/GDB.md)
+* [MPI (Message Passing Interface) Reference](docs/reference/MPI.md)
+* [OpenMP Reference](docs/reference/OpenMP.md)
+* [POSIX Threads (Pthreads) Reference](docs/reference/Pthreads.md)
+* [Slurm Workload Manager Reference](docs/reference/Slurm.md)
+* [x86-64 (AMD64) Assembly Reference](docs/reference/ASM-x86_64.md)
+* [ARMv8-A (AArch64) Assembly Reference](docs/reference/ASM-ARMv8.md)
 
 ### Customization, Architecture & Plugins
 * [CLI Batch Mode, MCP Server & Automation](docs/CLI-and-Automation.md)

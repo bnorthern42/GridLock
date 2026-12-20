@@ -221,7 +221,7 @@ bazel test //... "${BAZEL_FLAGS[@]}" --test_env=QT_QPA_PLATFORM=offscreen --test
 <details>
 <summary><strong>Optional Integrations (LLNL Caliper, MPI/OpenMP, clangd, Meson Options)</strong></summary>
 
-* **LLNL Caliper (Optional Runtime Only):** `libcaliper` is **not** a build dependency in Meson, CMake, or Bazel. At runtime, GridLock injects `CALI_CONFIG` / `CALI_USE_OMPT` / optional `LD_PRELOAD` presets from **Execution Control Center -> PROFILING -> Caliper Profiler** and parses `.cali` files asynchronously via `cali-query` when present on `PATH`. See [LLNL Caliper Integration](caliper-integration).
+* **LLNL Caliper (Optional Runtime Only):** `libcaliper` is **not** a build dependency in Meson, CMake, or Bazel. At runtime, GridLock injects `CALI_CONFIG` / `CALI_USE_OMPT` / optional `LD_PRELOAD` presets from **Execution Control Center -> PROFILING -> Caliper Profiler** and parses `.cali` files asynchronously via `cali-query` when present on `PATH`. See [LLNL Caliper Integration](Caliper-Integration).
 * **Debuggers, MPI & OpenMP:** Uses `gdb` (`10+`, default), `lldb-dap`, `mpirun`/`mpiexec`, `mpicxx`/`mpicc`/`mpifort`, and optional `libompd.so` (with automatic GCC `libgomp` fallback).
 * **LSP & Formatting:** Uses `clangd` / `clang-format` for C/C++ and `fortls` / `fprettify` for Fortran when installed on `PATH`.
 

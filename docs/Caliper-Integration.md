@@ -178,7 +178,7 @@ cali-query -t run.cali
 cali-query -q "SELECT *,sum(time.inclusive.duration) FORMAT table" run.cali
 ```
 
-For a complete C++ walkthrough with source annotations, build commands, and cache-locality analysis, see [Caliper Example: Matrix Multiplication](caliper-matmul-example). For full Caliper documentation, visit the [LLNL Caliper Documentation](https://software.llnl.gov/Caliper/).
+For a complete C++ walkthrough with source annotations, build commands, and cache-locality analysis, see [Caliper Example: Matrix Multiplication](Caliper-Matmul-Example). For full Caliper documentation, visit the [LLNL Caliper Documentation](https://software.llnl.gov/Caliper/).
 
 ---
 

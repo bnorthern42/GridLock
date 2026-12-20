@@ -2,7 +2,7 @@
 
 Because GridLock loads `<global_config_dir>/init.lua` and exposes `<global_config_dir>/lua/` on Lua's `package.path`, you can package a complete, portable configuration repository containing settings, themes, snippet packs, keybindings, and optional plugins. Teammates or cluster users can clone your repository directly into their GridLock configuration directory just like a Doom Emacs or Neovim distribution.
 
-For the complete `gridlock.*` function reference and list of supported setting keys, see [Global `init.lua` Configuration Reference](init-lua).
+For the complete `gridlock.*` function reference and list of supported setting keys, see [Global `init.lua` Configuration Reference](Init-Lua).
 
 ## Recommended Directory Layout
 

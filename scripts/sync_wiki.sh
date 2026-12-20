@@ -41,15 +41,15 @@ done
 
 # Map nested docs/reference/*.md guides to flat GitHub Wiki pages.
 [[ -f "${DOCS_DIR}/reference/README.md" ]]     && PAGE_MAP["reference/README.md"]="Reference-Manuals-Index"
-[[ -f "${DOCS_DIR}/reference/cpp.md" ]]        && PAGE_MAP["reference/cpp.md"]="CPP-Reference"
-[[ -f "${DOCS_DIR}/reference/c.md" ]]          && PAGE_MAP["reference/c.md"]="C-Reference"
-[[ -f "${DOCS_DIR}/reference/fortran.md" ]]    && PAGE_MAP["reference/fortran.md"]="Fortran-Reference"
-[[ -f "${DOCS_DIR}/reference/gdb.md" ]]        && PAGE_MAP["reference/gdb.md"]="GDB-Reference"
-[[ -f "${DOCS_DIR}/reference/mpi.md" ]]        && PAGE_MAP["reference/mpi.md"]="MPI-Reference"
-[[ -f "${DOCS_DIR}/reference/openmp.md" ]]     && PAGE_MAP["reference/openmp.md"]="OpenMP-Reference"
-[[ -f "${DOCS_DIR}/reference/pthreads.md" ]]   && PAGE_MAP["reference/pthreads.md"]="Pthreads-Reference"
-[[ -f "${DOCS_DIR}/reference/asm-x86_64.md" ]] && PAGE_MAP["reference/asm-x86_64.md"]="x86-64-Assembly-Reference"
-[[ -f "${DOCS_DIR}/reference/asm-armv8.md" ]]  && PAGE_MAP["reference/asm-armv8.md"]="ARMv8-Assembly-Reference"
+[[ -f "${DOCS_DIR}/reference/CPP.md" ]]        && PAGE_MAP["reference/CPP.md"]="CPP-Reference"
+[[ -f "${DOCS_DIR}/reference/C.md" ]]          && PAGE_MAP["reference/C.md"]="C-Reference"
+[[ -f "${DOCS_DIR}/reference/Fortran.md" ]]    && PAGE_MAP["reference/Fortran.md"]="Fortran-Reference"
+[[ -f "${DOCS_DIR}/reference/GDB.md" ]]        && PAGE_MAP["reference/GDB.md"]="GDB-Reference"
+[[ -f "${DOCS_DIR}/reference/MPI.md" ]]        && PAGE_MAP["reference/MPI.md"]="MPI-Reference"
+[[ -f "${DOCS_DIR}/reference/OpenMP.md" ]]     && PAGE_MAP["reference/OpenMP.md"]="OpenMP-Reference"
+[[ -f "${DOCS_DIR}/reference/Pthreads.md" ]]   && PAGE_MAP["reference/Pthreads.md"]="Pthreads-Reference"
+[[ -f "${DOCS_DIR}/reference/ASM-x86_64.md" ]] && PAGE_MAP["reference/ASM-x86_64.md"]="x86-64-Assembly-Reference"
+[[ -f "${DOCS_DIR}/reference/ASM-ARMv8.md" ]]  && PAGE_MAP["reference/ASM-ARMv8.md"]="ARMv8-Assembly-Reference"
 
 rewrite_markdown_links() {
     local src_rel="$1"
@@ -65,9 +65,9 @@ rewrite_markdown_links() {
 
     # Rewrite nested docs/plugins/* and docs/reference/README.md links first before generic basename matching.
     sed -i -E 's|\((docs/)?plugins/README\.md(#[^)]*)?\)|(Plugin-API-Hub\2)|g' "${dst_file}"
-    sed -i -E 's|\((docs/)?plugins/c99-api\.md(#[^)]*)?\)|(Plugin-C99-ABI\2)|g' "${dst_file}"
-    sed -i -E 's|\((docs/)?plugins/cpp23-api\.md(#[^)]*)?\)|(Plugin-CPP23-API\2)|g' "${dst_file}"
-    sed -i -E 's|\((docs/)?plugins/lua-api\.md(#[^)]*)?\)|(Plugin-Lua-API\2)|g' "${dst_file}"
+    sed -i -E 's|\((docs/)?plugins/C99-API\.md(#[^)]*)?\)|(Plugin-C99-ABI\2)|g' "${dst_file}"
+    sed -i -E 's|\((docs/)?plugins/CPP23-API\.md(#[^)]*)?\)|(Plugin-CPP23-API\2)|g' "${dst_file}"
+    sed -i -E 's|\((docs/)?plugins/Lua-API\.md(#[^)]*)?\)|(Plugin-Lua-API\2)|g' "${dst_file}"
     sed -i -E 's|\((docs/)?reference/README\.md(#[^)]*)?\)|(Reference-Manuals-Index\2)|g' "${dst_file}"
     if [[ "${src_rel}" == reference/* ]]; then
         sed -i -E 's|\((\./)?README\.md(#[^)]*)?\)|(Reference-Manuals-Index\2)|g' "${dst_file}"

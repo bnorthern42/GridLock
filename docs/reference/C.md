@@ -2,7 +2,7 @@
 
 Authoritative systems programming reference for **ISO C11, C17, and C23** on Linux and HPC platforms, covering translation phases, integer promotions and `<stdint.h>` exact-width types, pointer/array memory models and `restrict` aliasing, struct alignment/padding and `offsetof`, dynamic allocation and safe buffer idioms, `_Generic` and static assertions, C11 `<stdatomic.h>` / POSIX `errno` conventions, and low-level C debugging inside GridLock.
 
-> **Companion Reference Manuals:** [Reference Index](README.md) · [C++ (C++17/20/23)](cpp.md) · [Fortran (90–2018)](fortran.md) · [GDB](gdb.md) · [MPI](mpi.md) · [OpenMP](openmp.md) · [POSIX Threads](pthreads.md) · [x86-64 Assembly](asm-x86_64.md) · [ARMv8-A Assembly](asm-armv8.md)
+> **Companion Reference Manuals:** [Reference Index](README.md) · [C++ (C++17/20/23)](CPP.md) · [Fortran (90–2018)](Fortran.md) · [GDB](GDB.md) · [MPI](MPI.md) · [OpenMP](OpenMP.md) · [POSIX Threads](Pthreads.md) · [x86-64 Assembly](ASM-x86_64.md) · [ARMv8-A Assembly](ASM-ARMv8.md)
 
 ---
 
@@ -331,7 +331,7 @@ static inline void atomic_update_max_u64(_Atomic uint64_t *target, uint64_t cand
 }
 ```
 
-* On Linux/HPC systems, prefer **POSIX Threads (`<pthread.h>`)** over C11 optional `<threads.h>` (`thrd_t`, `mtx_t`) because Pthreads exposes CPU affinity, barrier attributes, error-checking mutexes, and full GDB/GridLock thread-state decoding (see the [POSIX Threads Reference](pthreads.md)).
+* On Linux/HPC systems, prefer **POSIX Threads (`<pthread.h>`)** over C11 optional `<threads.h>` (`thrd_t`, `mtx_t`) because Pthreads exposes CPU affinity, barrier attributes, error-checking mutexes, and full GDB/GridLock thread-state decoding (see the [POSIX Threads Reference](Pthreads.md)).
 
 ### Thread-Safe POSIX `errno` & Low-Level File / `mmap` I/O (`<errno.h>`, `<sys/mman.h>`)
 

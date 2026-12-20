@@ -88,7 +88,7 @@ class TestPrepareMkdocsFromWiki(unittest.TestCase):
             (repo_docs / "plugins").mkdir(parents=True)
             (repo_docs / "screenshots" / "demo.png").write_bytes(b"\x89PNG\r\n\x1a\n")
             (repo_docs / "plugins" / "README.md").write_text("# Plugins\n", encoding="utf-8")
-            (repo_docs / "plugins" / "lua-api.md").write_text("# Lua API\n", encoding="utf-8")
+            (repo_docs / "plugins" / "Lua-API.md").write_text("# Lua API\n", encoding="utf-8")
 
             (wiki / "Home.md").write_text(
                 "# Home\n\n"
@@ -113,7 +113,7 @@ class TestPrepareMkdocsFromWiki(unittest.TestCase):
             self.assertFalse((out / "_Footer.md").exists())
             self.assertTrue((out / "screenshots" / "demo.png").is_file())
             self.assertTrue((out / "plugins" / "README.md").is_file())
-            self.assertTrue((out / "plugins" / "lua-api.md").is_file())
+            self.assertTrue((out / "plugins" / "Lua-API.md").is_file())
 
             idx = (out / "index.md").read_text(encoding="utf-8")
             self.assertIn("![Demo](screenshots/demo.png)", idx)
@@ -261,7 +261,7 @@ class TestPrepareMkdocsFromWiki(unittest.TestCase):
             (repo_docs / "Plugin-API-Hub.md").write_text("# Hub\n", encoding="utf-8")
             (repo_docs / "Plugin-Lua-API.md").write_text("# Lua\n", encoding="utf-8")
             (wiki / "Guide.md").write_text(
-                "- [Hub](plugins/README.md)\n- [Lua](plugins/lua-api.md#canvas)\n",
+                "- [Hub](plugins/README.md)\n- [Lua](plugins/Lua-API.md#canvas)\n",
                 encoding="utf-8",
             )
 

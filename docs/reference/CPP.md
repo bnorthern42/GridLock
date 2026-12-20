@@ -2,7 +2,7 @@
 
 Authoritative engineering reference for modern **ISO C++17, C++20, and C++23** systems and HPC development, covering translation units and the One Definition Rule (ODR), value categories and move semantics, RAII ownership and non-owning views, templates and C++20 `concepts`, STL container complexity and iterator invalidation, C++11–C++20 memory-model atomics, undefined behavior hazards, and C++ binary debugging inside GridLock.
 
-> **Companion Reference Manuals:** [Reference Index](README.md) · [C (C11/17/23)](c.md) · [Fortran (90–2018)](fortran.md) · [GDB](gdb.md) · [MPI](mpi.md) · [OpenMP](openmp.md) · [POSIX Threads](pthreads.md) · [x86-64 Assembly](asm-x86_64.md) · [ARMv8-A Assembly](asm-armv8.md)
+> **Companion Reference Manuals:** [Reference Index](README.md) · [C (C11/17/23)](C.md) · [Fortran (90–2018)](Fortran.md) · [GDB](GDB.md) · [MPI](MPI.md) · [OpenMP](OpenMP.md) · [POSIX Threads](Pthreads.md) · [x86-64 Assembly](ASM-x86_64.md) · [ARMv8-A Assembly](ASM-ARMv8.md)
 
 ---
 

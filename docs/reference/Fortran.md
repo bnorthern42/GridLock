@@ -2,7 +2,7 @@
 
 Authoritative engineering reference for modern **ISO Fortran (Fortran 90/95, 2003, 2008, and 2018)** in scientific computing and HPC, covering free-form program units and `implicit none`, portable `iso_fortran_env` kinds, **column-major** memory layout and array descriptors/slicing, `intent` and `allocatable` vs. `pointer` semantics, `do concurrent` / Coarrays / `mpi_f08`, `iso_c_binding` C/C++ interoperability, and DWARF Fortran debugging inside GridLock.
 
-> **Companion Reference Manuals:** [Reference Index](README.md) · [C++ (C++17/20/23)](cpp.md) · [C (C11/17/23)](c.md) · [GDB](gdb.md) · [MPI](mpi.md) · [OpenMP](openmp.md) · [POSIX Threads](pthreads.md) · [x86-64 Assembly](asm-x86_64.md) · [ARMv8-A Assembly](asm-armv8.md)
+> **Companion Reference Manuals:** [Reference Index](README.md) · [C++ (C++17/20/23)](CPP.md) · [C (C11/17/23)](C.md) · [GDB](GDB.md) · [MPI](MPI.md) · [OpenMP](OpenMP.md) · [POSIX Threads](Pthreads.md) · [x86-64 Assembly](ASM-x86_64.md) · [ARMv8-A Assembly](ASM-ARMv8.md)
 
 ---
 
