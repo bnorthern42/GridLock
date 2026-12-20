@@ -10,19 +10,25 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
+#include <QKeyEvent>
 #include <QProcess>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QWidget>
 #include <QtTest/QtTest>
 
 #include <cstring>
 
+#include "core/editor/BufferEngine.hpp"
 #include "core/hpc/analysis/FortranArrayDescriptorResolver.hpp"
 #include "core/lsp/FortlsLspClient.hpp"
+#include "core/lsp/WorkspaceEditApplier.hpp"
 #include "core/models/VariableTreeModel.hpp"
 #include "core/project/BuildProfileManager.hpp"
+#include "ui/dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "ui/dialogs/plotter/ArrayPlotDialog.hpp"
 #include "ui/widgets/mpi/DifferentialGrid.hpp"
 
@@ -345,6 +351,320 @@ class TestFortranToolchain : public QObject {
       QVERIFY2(out.contains(QStringLiteral("[Fortran Stencil Demo]")) && out.contains(QStringLiteral("shape=(8x7)")),
                qPrintable(out));
     }
+  }
+
+  void testFortlsMockServerCrashRecoveryAndMalformedUtf16WorkspaceEdits() {
+    // 1. Mock fortls shim verifying live handshake, crash detection, and automatic restart recovery.
+    const QString python3 = QStandardPaths::findExecutable(QStringLiteral("python3"));
+    if (!python3.isEmpty()) {
+      QTemporaryDir ws;
+      QVERIFY(ws.isValid());
+      const QString countPath = ws.filePath(QStringLiteral("launches.txt"));
+      const QString mockFortls = ws.filePath(QStringLiteral("mock_fortls.py"));
+      {
+        QFile f(mockFortls);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        const QString script = QStringLiteral(
+            "#!%1\n"
+            "import json, os, sys\n"
+            "count_file = %2\n"
+            "n = 0\n"
+            "if os.path.exists(count_file):\n"
+            "    try:\n"
+            "        n = int(open(count_file).read().strip() or '0')\n"
+            "    except Exception:\n"
+            "        n = 0\n"
+            "n += 1\n"
+            "with open(count_file, 'w') as cf:\n"
+            "    cf.write(str(n))\n"
+            "def send(obj):\n"
+            "    body = json.dumps(obj).encode('utf-8')\n"
+            "    sys.stdout.buffer.write(f'Content-Length: {len(body)}\\r\\n\\r\\n'.encode('ascii') + body)\n"
+            "    sys.stdout.buffer.flush()\n"
+            "def read_msg():\n"
+            "    headers = {}\n"
+            "    while True:\n"
+            "        line = sys.stdin.buffer.readline()\n"
+            "        if not line:\n"
+            "            return None\n"
+            "        s = line.decode('ascii', errors='ignore').strip()\n"
+            "        if s == '':\n"
+            "            break\n"
+            "        if ':' in s:\n"
+            "            k, v = s.split(':', 1)\n"
+            "            headers[k.strip().lower()] = v.strip()\n"
+            "    length = int(headers.get('content-length', '0'))\n"
+            "    if length <= 0:\n"
+            "        return None\n"
+            "    raw = sys.stdin.buffer.read(length)\n"
+            "    return json.loads(raw.decode('utf-8'))\n"
+            "while True:\n"
+            "    msg = read_msg()\n"
+            "    if msg is None:\n"
+            "        break\n"
+            "    method = msg.get('method', '')\n"
+            "    req_id = msg.get('id')\n"
+            "    if method == 'initialize':\n"
+            "        send({'jsonrpc': '2.0', 'id': req_id, 'result': {'capabilities': {'completionProvider': {}}}})\n"
+            "    elif method == 'textDocument/didChange':\n"
+            "        changes = msg.get('params', {}).get('contentChanges', [])\n"
+            "        if changes and 'CRASH_MOCK_FORTLS' in changes[0].get('text', ''):\n"
+            "            os._exit(139)\n"
+            "    elif method == 'textDocument/completion':\n"
+            "        send({'jsonrpc': '2.0', 'id': req_id, 'result': [\n"
+            "            {'label': f'mock_launch_{n}', 'kind': 2, 'detail': 'subroutine'}\n"
+            "        ]})\n"
+            "    elif method == 'textDocument/documentSymbol':\n"
+            "        send({'jsonrpc': '2.0', 'id': req_id, 'result': [\n"
+            "            {'name': f'recovered_mod_{n}', 'kind': 2,\n"
+            "             'selectionRange': {'start': {'line': 0, 'character': 7}}}\n"
+            "        ]})\n")
+            .arg(python3, QJsonDocument(QJsonArray{countPath}).toJson(QJsonDocument::Compact).mid(1).chopped(1));
+        f.write(script.toUtf8());
+        f.close();
+        QVERIFY(f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+      }
+
+      FortlsLspClient client;
+      client.setWorkspaceRoot(ws.path());
+      client.setFortlsExecutableOverride(mockFortls);
+
+      const QString f90Path = ws.filePath(QStringLiteral("kernel.f90"));
+      const QString initialSrc = QStringLiteral("module kernel_mod\nend module kernel_mod\n");
+      QSignalSpy compSpy(&client, &FortlsLspClient::completionReady);
+
+      const quint64 seq1 = client.requestDocumentCompletionAsync(f90Path, initialSrc, 0, 7);
+      QVERIFY(seq1 > 0);
+      QTRY_COMPARE_WITH_TIMEOUT(compSpy.count(), 1, 5000);
+      QVERIFY(client.isRunning());
+      const auto items1 = compSpy.takeFirst().at(1).value<QVector<FortlsLspClient::LspCompletionItem>>();
+      QCOMPARE(items1.size(), 1);
+      QCOMPARE(items1.first().label, QStringLiteral("mock_launch_1"));
+
+      // Trigger abrupt server exit and verify client marks server down cleanly.
+      client.syncDocument(f90Path, QStringLiteral("module kernel_mod\n! CRASH_MOCK_FORTLS\nend module kernel_mod\n"));
+      QTRY_VERIFY_WITH_TIMEOUT(!client.isRunning(), 5000);
+
+      // Next request must transparently respawn fortls, re-handshake, and serve fresh results.
+      const quint64 seq2 = client.requestDocumentCompletionAsync(f90Path, initialSrc, 0, 7);
+      QVERIFY(seq2 > 0);
+      QTRY_COMPARE_WITH_TIMEOUT(compSpy.count(), 1, 5000);
+      QVERIFY(client.isRunning());
+      const auto items2 = compSpy.takeFirst().at(1).value<QVector<FortlsLspClient::LspCompletionItem>>();
+      QCOMPARE(items2.size(), 1);
+      QCOMPARE(items2.first().label, QStringLiteral("mock_launch_2"));
+
+      const auto syms = client.requestDocumentSymbols(f90Path, initialSrc);
+      QCOMPARE(syms.size(), 1);
+      QCOMPARE(syms.first().name, QStringLiteral("recovered_mod_2"));
+
+      client.shutdown();
+      QVERIFY(!client.isRunning());
+    }
+
+    // 2. Malformed UTF-16 WorkspaceEdit clamping and overlapping/stale rejection via FortlsLspClient.
+    QTemporaryDir editDir;
+    QVERIFY(editDir.isValid());
+    const QString fPath = editDir.filePath(QStringLiteral("utf16_case.f90"));
+    // Line 0 has a 4-byte UTF-8 / 2 UTF-16 code-unit emoji: "! a🚀b"
+    // UTF-16 indices: 0='!', 1=' ', 2='a', 3=high-surrogate, 4=low-surrogate, 5='b'
+    const QString utf16Src = QString::fromUtf8("! a\xF0\x9F\x9A\x80""b\ninteger :: x = 1\n");
+    const QByteArray utf16Bytes = utf16Src.toUtf8();
+    editor::BufferEngine engine(
+        std::string_view(utf16Bytes.constData(), static_cast<size_t>(utf16Bytes.size())));
+
+    // Direct UTF-16 offset clamping checks (negative, out-of-bounds, and mid-surrogate-pair).
+    QCOMPARE(WorkspaceEditApplier::lspPositionToByteOffset(engine, LspPosition{-5, -3}), size_t{0});
+    QCOMPARE(WorkspaceEditApplier::lspPositionToByteOffset(engine, LspPosition{999, 50}), engine.byte_length());
+    QCOMPARE(WorkspaceEditApplier::lspPositionToByteOffset(engine, LspPosition{0, 999}),
+             engine.line_range(0).start_byte + engine.line_text(0).size());
+    const size_t beforeEmoji = WorkspaceEditApplier::lspPositionToByteOffset(engine, LspPosition{0, 3});
+    const size_t midSurrogate = WorkspaceEditApplier::lspPositionToByteOffset(engine, LspPosition{0, 4});
+    const size_t afterEmoji = WorkspaceEditApplier::lspPositionToByteOffset(engine, LspPosition{0, 5});
+    QCOMPARE(beforeEmoji, size_t{3});
+    QCOMPARE(midSurrogate, beforeEmoji);  // Must clamp to UTF-8 boundary rather than splitting 4-byte sequence.
+    QCOMPARE(afterEmoji, size_t{7});
+
+    WorkspaceEditApplier::registerOpenBuffer(fPath, &engine, []() { return std::optional<int>(2); });
+    auto unregGuard = qScopeGuard([&engine]() { WorkspaceEditApplier::unregisterOpenBuffer(&engine); });
+
+    FortlsLspClient client;
+    client.setOutboundCaptureEnabledForTest(true);
+    QSignalSpy applySpy(&client, &FortlsLspClient::workspaceEditApplied);
+
+    const QString uri = lsp_code_action::toFileUri(fPath);
+
+    // 2a. Overlapping TextEdit ranges must be rejected with zero buffer mutation and applied=false reply.
+    const QJsonObject overlapReq{
+        {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+        {QStringLiteral("id"), 701},
+        {QStringLiteral("method"), QStringLiteral("workspace/applyEdit")},
+        {QStringLiteral("params"),
+         QJsonObject{
+             {QStringLiteral("label"), QStringLiteral("Bad Overlap Edit")},
+             {QStringLiteral("edit"),
+              QJsonObject{
+                  {QStringLiteral("changes"),
+                   QJsonObject{
+                       {uri,
+                        QJsonArray{
+                            QJsonObject{
+                                {QStringLiteral("range"), LspRange{{1, 0}, {1, 10}}.toJson()},
+                                {QStringLiteral("newText"), QStringLiteral("real")},
+                            },
+                            QJsonObject{
+                                {QStringLiteral("range"), LspRange{{1, 5}, {1, 12}}.toJson()},
+                                {QStringLiteral("newText"), QStringLiteral("double")},
+                            },
+                        }},
+                   }},
+              }},
+         }},
+    };
+    client.feedRawServerOutputForTest(FortlsLspClient::encodeLspMessage(overlapReq));
+    QCOMPARE(applySpy.count(), 1);
+    QCOMPARE(applySpy.last().at(3).toBool(), false);
+    QVERIFY(applySpy.last().at(4).toString().contains(QStringLiteral("overlapping"), Qt::CaseInsensitive));
+    QCOMPARE(QString::fromStdString(engine.text()), utf16Src);
+    const auto overlapReplies = client.takeCapturedOutboundMessagesForTest();
+    QCOMPARE(overlapReplies.size(), 1);
+    QCOMPARE(overlapReplies.first().value(QStringLiteral("result")).toObject().value(QStringLiteral("applied")).toBool(), false);
+
+    // 2b. Malformed UTF-16 range (mid-surrogate + inverted bounds + past-EOL) clamps cleanly without corrupting UTF-8.
+    const QJsonObject clampedReq{
+        {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+        {QStringLiteral("id"), 702},
+        {QStringLiteral("method"), QStringLiteral("workspace/applyEdit")},
+        {QStringLiteral("params"),
+         QJsonObject{
+             {QStringLiteral("label"), QStringLiteral("Clamped UTF-16 Edit")},
+             {QStringLiteral("edit"),
+              QJsonObject{
+                  {QStringLiteral("changes"),
+                   QJsonObject{
+                       {uri,
+                        QJsonArray{
+                            // Mid-surrogate character=4 on line 0: inserts "X" cleanly before emoji.
+                            QJsonObject{
+                                {QStringLiteral("range"), LspRange{{0, 4}, {0, 4}}.toJson()},
+                                {QStringLiteral("newText"), QStringLiteral("X")},
+                            },
+                            // Inverted & past-EOL range on line 1: [1:999, 1:11) swaps & clamps to [1:11, EOL).
+                            QJsonObject{
+                                {QStringLiteral("range"), LspRange{{1, 999}, {1, 11}}.toJson()},
+                                {QStringLiteral("newText"), QStringLiteral("y = 42")},
+                            },
+                        }},
+                   }},
+              }},
+         }},
+    };
+    client.feedRawServerOutputForTest(FortlsLspClient::encodeLspMessage(clampedReq));
+    QCOMPARE(applySpy.count(), 2);
+    QVERIFY2(applySpy.last().at(3).toBool(), qPrintable(applySpy.last().at(4).toString()));
+    const QString expectedAfterClamp = QString::fromUtf8("! aX\xF0\x9F\x9A\x80""b\ninteger :: y = 42\n");
+    QCOMPARE(QString::fromStdString(engine.text()), expectedAfterClamp);
+    const auto clampedReplies = client.takeCapturedOutboundMessagesForTest();
+    QCOMPARE(clampedReplies.size(), 1);
+    QCOMPARE(clampedReplies.first().value(QStringLiteral("result")).toObject().value(QStringLiteral("applied")).toBool(), true);
+  }
+
+  void testLspCompletionPopupKeyboardNavigationAndEscapeCancel() {
+    // Hidden parent must prevent popup from showing (canShowPopup guard).
+    {
+      QWidget hiddenParent;
+      gridlock::ui::LspCompletionPopup guarded(&hiddenParent);
+      QVERIFY(!guarded.canShowPopup());
+      guarded.show();
+      QVERIFY(!guarded.isVisible());
+    }
+
+    gridlock::ui::LspCompletionPopup popup;
+    popup.setFortranContext(true);
+
+    auto makeItem = [](const QString& label, const QString& insertText, const QString& kind,
+                       const QString& detail, const QString& doc, bool isSnippet = false) {
+      ClangdLspClient::LspCompletionItem it;
+      it.label = label;
+      it.insertText = insertText;
+      it.kindLabel = kind;
+      it.detailType = detail;
+      it.documentation = doc;
+      it.isSnippet = isSnippet;
+      return it;
+    };
+    QVector<ClangdLspClient::LspCompletionItem> items;
+    items.append(makeItem(QStringLiteral("advance_step"), QStringLiteral("advance_step"),
+                          QStringLiteral("Subroutine"), QStringLiteral("subroutine advance_step(u)"),
+                          QStringLiteral("Advances one time step.")));
+    items.append(makeItem(QStringLiteral("allocate"), QStringLiteral("allocate($1)"),
+                          QStringLiteral("Keyword"), QStringLiteral("Fortran intrinsic"),
+                          QStringLiteral("Allocates an allocatable array."), true));
+    items.append(makeItem(QStringLiteral("stencil_norm"), QStringLiteral("stencil_norm"),
+                          QStringLiteral("Function"), QStringLiteral("real(8) function stencil_norm(u)"),
+                          QStringLiteral("Computes L2 norm.")));
+
+    popup.setItems(items);
+    popup.positionBelow(QPoint(40, 60), 360, 24);
+    popup.show();
+    QApplication::processEvents();
+    QVERIFY(popup.isVisible());
+    QCOMPARE(popup.indexOfTopLevelItem(popup.currentItem()), 0);
+
+    // Keyboard boundary clamping & up/down navigation.
+    popup.selectPrevious();
+    QCOMPARE(popup.indexOfTopLevelItem(popup.currentItem()), 0);
+    QTest::keyClick(&popup, Qt::Key_Down);
+    QCOMPARE(popup.indexOfTopLevelItem(popup.currentItem()), 1);
+    QTest::keyClick(&popup, Qt::Key_Down);
+    QCOMPARE(popup.indexOfTopLevelItem(popup.currentItem()), 2);
+    popup.selectNext();
+    QCOMPARE(popup.indexOfTopLevelItem(popup.currentItem()), 2);
+    QTest::keyClick(&popup, Qt::Key_Up);
+    QCOMPARE(popup.indexOfTopLevelItem(popup.currentItem()), 1);
+
+    // Ctrl+Space toggles the preview drawer state cleanly without closing the popup.
+    const bool drawerBefore = popup.isPreviewDrawerEnabled();
+    QTest::keyClick(&popup, Qt::Key_Space, Qt::ControlModifier);
+    QCOMPARE(popup.isPreviewDrawerEnabled(), !drawerBefore);
+    QVERIFY(popup.isVisible());
+    QTest::keyClick(&popup, Qt::Key_Space, Qt::ControlModifier);
+    QCOMPARE(popup.isPreviewDrawerEnabled(), drawerBefore);
+
+    // Escape cancels completion: hides popup without emitting itemChosen or completionAccepted.
+    QSignalSpy chosenSpy(&popup, &gridlock::ui::LspCompletionPopup::itemChosen);
+    QSignalSpy acceptedSpy(&popup, &gridlock::ui::LspCompletionPopup::completionAccepted);
+    QTest::keyClick(&popup, Qt::Key_Escape);
+    QApplication::processEvents();
+    QVERIFY(!popup.isVisible());
+    QCOMPARE(chosenSpy.count(), 0);
+    QCOMPARE(acceptedSpy.count(), 0);
+
+    // Re-show, navigate to item 2, and confirm with Enter.
+    popup.show();
+    QApplication::processEvents();
+    QVERIFY(popup.isVisible());
+    popup.setCurrentItem(popup.topLevelItem(0));
+    QTest::keyClick(&popup, Qt::Key_Down);
+    QTest::keyClick(&popup, Qt::Key_Down);
+    QTest::keyClick(&popup, Qt::Key_Return);
+    QApplication::processEvents();
+    QVERIFY(!popup.isVisible());
+    QCOMPARE(chosenSpy.count(), 1);
+    QCOMPARE(chosenSpy.first().at(0).toString(), QStringLiteral("stencil_norm"));
+    QCOMPARE(acceptedSpy.count(), 1);
+    QCOMPARE(acceptedSpy.first().at(0).value<ClangdLspClient::LspCompletionItem>().label,
+             QStringLiteral("stencil_norm"));
+
+    // Re-show and confirm item 0 with Tab.
+    popup.show();
+    QApplication::processEvents();
+    popup.setCurrentItem(popup.topLevelItem(0));
+    QTest::keyClick(&popup, Qt::Key_Tab);
+    QApplication::processEvents();
+    QVERIFY(!popup.isVisible());
+    QCOMPARE(chosenSpy.count(), 2);
+    QCOMPARE(chosenSpy.last().at(0).toString(), QStringLiteral("advance_step"));
   }
 };
 

@@ -87,8 +87,13 @@ size_t WorkspaceEditApplier::lspPositionToByteOffset(const editor::BufferEngine&
   const std::string lineUtf8 = engine.line_text(zeroLine);
   const QString lineUtf16 =
       QString::fromUtf8(lineUtf8.data(), static_cast<qsizetype>(lineUtf8.size()));
-  const qsizetype clampedChar =
+  qsizetype clampedChar =
       std::clamp<qsizetype>(pos.character, 0, lineUtf16.size());
+  if (clampedChar > 0 && clampedChar < lineUtf16.size() &&
+      lineUtf16.at(clampedChar - 1).isHighSurrogate() &&
+      lineUtf16.at(clampedChar).isLowSurrogate()) {
+    --clampedChar;
+  }
   const QByteArray prefixUtf8 = lineUtf16.left(clampedChar).toUtf8();
   return lr.start_byte + static_cast<size_t>(prefixUtf8.size());
 }

@@ -1,0 +1,443 @@
+/**
+ * @file test_theme_importer_and_prefs_rollback.cpp
+ * @brief Hardening tests for ThemeImporter adversarial inputs, active-imported-theme deletion
+ *        fallback, and PreferencesDialog Cancel vs Apply rollback on DebuggerSettingsPage and
+ *        ToolbarSettingsPage.
+ */
+
+#include "core/managers/ConfigManager.hpp"
+#include "core/managers/ThemeImporter.hpp"
+#include "core/managers/ThemeManager.hpp"
+#include "ui/dialogs/preferences/AppearanceSettingsPage.hpp"
+#include "ui/dialogs/preferences/DebuggerSettingsPage.hpp"
+#include "ui/dialogs/preferences/PreferencesDialog.hpp"
+#include "ui/dialogs/preferences/ToolbarSettingsPage.hpp"
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QFileInfo>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QPushButton>
+#include <QScopeGuard>
+#include <QSpinBox>
+#include <QStandardPaths>
+#include <QTableWidget>
+#include <QTemporaryDir>
+#include <QtTest/QtTest>
+
+namespace {
+
+using gridlock::core::ConfigManager;
+using gridlock::core::DebuggerSettings;
+using gridlock::core::managers::ThemeImporter;
+using gridlock::core::managers::ThemeManager;
+using gridlock::ui::AppearanceSettingsPage;
+using gridlock::ui::DebuggerSettingsPage;
+using gridlock::ui::PreferencesDialog;
+using gridlock::ui::ToolbarSettingsPage;
+
+struct ScopedIsolatedConfig {
+  QTemporaryDir cfgDir;
+  QTemporaryDir wsDir;
+  QByteArray prevEnv;
+  QString prevWs;
+
+  ScopedIsolatedConfig()
+      : prevEnv(qgetenv("GRIDLOCK_TEST_CONFIG_DIR")),
+        prevWs(ConfigManager::instance().workspacePath()) {
+    QStandardPaths::setTestModeEnabled(true);
+    if (cfgDir.isValid()) {
+      qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+    }
+    if (wsDir.isValid()) {
+      ConfigManager::instance().setWorkspace(wsDir.path());
+    }
+    ThemeImporter::invalidateCache();
+    ThemeManager::instance().clearInMemoryStyleCache();
+  }
+
+  ~ScopedIsolatedConfig() {
+    ConfigManager::instance().setWorkspace(prevWs);
+    if (prevEnv.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevEnv);
+    ThemeImporter::invalidateCache();
+    ThemeManager::instance().clearInMemoryStyleCache();
+    ThemeManager::instance().applyTheme(QStringLiteral("gridlock_slate"), false);
+  }
+};
+
+class TestThemeImporterAndPrefsRollback : public QObject {
+  Q_OBJECT
+
+ private slots:
+  void testThemeImporterAdversarialInputs() {
+    ScopedIsolatedConfig env;
+    QVERIFY(env.cfgDir.isValid() && env.wsDir.isValid());
+
+    auto writeBytes = [](const QString& path, const QByteArray& bytes) {
+      QFile f(path);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+      QCOMPARE(f.write(bytes), bytes.size());
+    };
+
+    // 1. Unbalanced Emacs parentheses and unclosed strings must fail quickly without hanging.
+    QString unbalancedEmacs = QStringLiteral("(deftheme broken-parens \"x\")\n(custom-theme-set-faces 'broken-parens\n");
+    for (int i = 0; i < 400; ++i) {
+      unbalancedEmacs.append(QStringLiteral(" `(face-%1 ((t (:foreground \"#112233\"\n").arg(i));
+    }
+    QElapsedTimer timer;
+    timer.start();
+    const auto unbalRes = ThemeImporter::parseEmacsTheme(unbalancedEmacs, QStringLiteral("broken"));
+    QVERIFY(!unbalRes.ok);
+    QVERIFY(!unbalRes.error.isEmpty());
+    QVERIFY2(timer.elapsed() < 2000, "Unbalanced Emacs input must not trigger quadratic stall");
+
+    // Unclosed string inside Emacs face spec must also fail cleanly.
+    const auto unclosedStrRes = ThemeImporter::parseEmacsTheme(
+        QStringLiteral("(custom-theme-set-faces 's `(default ((t (:foreground \"#ffffff :background \"#000000))))"),
+        QStringLiteral("unclosed"));
+    QVERIFY(!unclosedStrRes.ok);
+
+    // 2. Deeply nested Emacs (let ...) forms (200 levels) must parse safely without stack overflow.
+    QString deepLet = QStringLiteral("(deftheme deep-let)\n");
+    for (int i = 0; i < 200; ++i) {
+      deepLet.append(QStringLiteral("(let ((v%1 \"#102030\"))\n").arg(i));
+    }
+    deepLet.append(QStringLiteral(
+        "(custom-theme-set-faces 'deep-let\n"
+        " `(default ((t (:background v0 :foreground \"#e6edf3\")))))\n"));
+    deepLet.append(QString(200, QLatin1Char(')')));
+    const auto deepRes = ThemeImporter::parseEmacsTheme(deepLet, QStringLiteral("deep"));
+    QVERIFY2(deepRes.ok, qPrintable(deepRes.error));
+    QCOMPARE(deepRes.theme.swatches.value(0), QStringLiteral("#102030"));
+
+    // 3. Invalid hex codes across Base16 YAML, Vim, and Emacs must be rejected cleanly.
+    const auto badBase16 = ThemeImporter::parseBase16Yaml(
+        QStringLiteral("scheme: \"Bad Hex\"\nbase00: \"#zzzzzz\"\nbase05: \"rgb(1,2,3)\"\nbase0D: \"#12\"\n"),
+        QStringLiteral("bad_b16"));
+    QVERIFY(!badBase16.ok);
+    QVERIFY(!badBase16.warnings.isEmpty());
+
+    const auto badVim = ThemeImporter::parseVimColorScheme(
+        QStringLiteral("hi Normal guibg=#gggggg guifg=notacolor\nhi Keyword guifg=NONE guibg=bg\n"),
+        QStringLiteral("bad_vim"));
+    QVERIFY(!badVim.ok);
+
+    const auto badEmacs = ThemeImporter::parseEmacsTheme(
+        QStringLiteral("(custom-theme-set-faces 'bad `(default ((t (:foreground \"#12345g\" :background nil)))))"),
+        QStringLiteral("bad_el"));
+    QVERIFY(!badEmacs.ok);
+
+    // 4. Binary junk (ELF magic + NUL bytes + high bytes) across all supported extensions.
+    QByteArray binaryJunk("\x7F""ELF\x02\x01\x01\x00\x00\x00\x00\x00\xFF\xFE\xFD\x80\x00", 17);
+    binaryJunk.append(QByteArray(512, '\x00'));
+    for (const QString& ext : {QStringLiteral("vim"), QStringLiteral("el"),
+                               QStringLiteral("yaml"), QStringLiteral("bin")}) {
+      const QString junkPath = env.wsDir.filePath(QStringLiteral("junk.") + ext);
+      writeBytes(junkPath, binaryJunk);
+      const auto junkRes = ThemeImporter::importFromFile(junkPath);
+      QVERIFY2(!junkRes.ok, qPrintable(QStringLiteral("Binary junk .%1 should fail").arg(ext)));
+      QVERIFY(!junkRes.error.isEmpty());
+    }
+
+    // 5. Huge file (> 5 MiB, exceeding the 4 MiB read cap in importFromFile) must stay bounded and fail cleanly.
+    const QString hugePath = env.wsDir.filePath(QStringLiteral("huge_scheme.vim"));
+    QByteArray hugePayload;
+    hugePayload.reserve(5 * 1024 * 1024 + 256);
+    const QByteArray commentLine("\" padding line with no highlight rules whatsoever 0123456789abcdef\n");
+    while (hugePayload.size() < 5 * 1024 * 1024) {
+      hugePayload.append(commentLine);
+    }
+    // Valid highlight placed past the 4 MiB cap must NOT be read.
+    hugePayload.append("hi Normal guibg=#111318 guifg=#e0e6f0\n");
+    writeBytes(hugePath, hugePayload);
+
+    timer.restart();
+    const auto hugeRes = ThemeImporter::importFromFile(hugePath);
+    QVERIFY(!hugeRes.ok);
+    QVERIFY2(timer.elapsed() < 3000, "Huge file import must remain bounded by 4 MiB safety cap");
+
+    // Confirm zero invalid themes were persisted to disk.
+    ThemeImporter::invalidateCache();
+    QVERIFY(ThemeImporter::loadGlobalThemes().isEmpty());
+  }
+
+  void testDeleteActiveImportedThemeFallsBackToBuiltin() {
+    ScopedIsolatedConfig env;
+    QVERIFY(env.cfgDir.isValid() && env.wsDir.isValid());
+
+    const QString yamlPath = env.wsDir.filePath(QStringLiteral("nebula_custom.yaml"));
+    {
+      QFile f(yamlPath);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+      f.write(
+          "scheme: \"Nebula Custom\"\n"
+          "base00: \"#12161f\"\n"
+          "base01: \"#1b2230\"\n"
+          "base02: \"#2b3549\"\n"
+          "base05: \"#dbe4f3\"\n"
+          "base0D: \"#63a4ff\"\n");
+    }
+
+    // Path 1: Activate imported theme, add custom swatch override, then delete via AppearanceSettingsPage.
+    const auto imp1 = ThemeImporter::importFromFile(yamlPath);
+    QVERIFY2(imp1.ok, qPrintable(imp1.error));
+    QCOMPARE(imp1.theme.id, QStringLiteral("imported_nebula_custom"));
+
+    auto& tm = ThemeManager::instance();
+    tm.applyTheme(imp1.theme.id, true);
+    QCOMPARE(tm.activeThemeId(), imp1.theme.id);
+    QCOMPARE(ThemeManager::activePalette().canvasHex, QStringLiteral("#12161f"));
+
+    ConfigManager::instance().setCustomThemeSwatchOverrides(
+        imp1.theme.id, {QStringLiteral("#10141c"), QString(), QString(), QString(), QString()});
+
+    AppearanceSettingsPage page;
+    QCOMPARE(page.selectedTheme(), imp1.theme.id);
+    QVERIFY(page.removeThemeButton() && page.removeThemeButton()->isEnabled());
+    QVERIFY(page.removeSelectedImportedTheme());
+
+    QCOMPARE(tm.activeThemeId(), QStringLiteral("gridlock_slate"));
+    QCOMPARE(page.selectedTheme(), QStringLiteral("gridlock_slate"));
+    QVERIFY(!page.removeThemeButton()->isEnabled());
+    QVERIFY(!QFileInfo::exists(imp1.savedPath));
+    QVERIFY(!ConfigManager::instance().hasCustomThemeSwatchOverrides(imp1.theme.id));
+    QVERIFY(!tm.availableThemeIds().contains(imp1.theme.id));
+
+    // Path 2: Re-import, activate, then remove the file externally while active; ThemeManager must degrade cleanly.
+    const auto imp2 = ThemeImporter::importFromFile(yamlPath);
+    QVERIFY2(imp2.ok, qPrintable(imp2.error));
+    tm.applyTheme(imp2.theme.id, true);
+    QCOMPARE(tm.activeThemeId(), imp2.theme.id);
+    QVERIFY(ThemeImporter::removeGlobalTheme(imp2.theme.id));
+
+    QCOMPARE(ThemeManager::themeDisplayName(imp2.theme.id), QStringLiteral("GridLock Slate"));
+    const auto fallbackPal = ThemeManager::paletteForTheme(imp2.theme.id);
+    QCOMPARE(fallbackPal.canvasHex, ThemeManager::paletteForTheme(QStringLiteral("gridlock_slate")).canvasHex);
+    tm.applyTheme(imp2.theme.id, false);
+    QCOMPARE(ThemeManager::activePalette().canvasHex,
+             ThemeManager::paletteForTheme(QStringLiteral("gridlock_slate")).canvasHex);
+  }
+
+  void testDebuggerSettingsPageCancelVsApplyRollback() {
+    ScopedIsolatedConfig env;
+    QVERIFY(env.cfgDir.isValid() && env.wsDir.isValid());
+
+    auto& cfg = ConfigManager::instance();
+    cfg.setDebuggerEngine(QStringLiteral("gdb"));
+    cfg.setDefaultDisassemblyMode(QStringLiteral("cfg"));
+    cfg.setShowDecompilerWithSource(true);
+    cfg.setGlobalClangdPath(QStringLiteral("/usr/bin/clangd"));
+    cfg.setGlobalDapAdapterPath(QStringLiteral("/usr/bin/lldb-dap"));
+
+    DebuggerSettings baseDs;
+    baseDs.gdbPath = QStringLiteral("/usr/bin/gdb");
+    baseDs.mpiExecutable = QStringLiteral("mpirun");
+    baseDs.mpiLauncherFamily = QStringLiteral("openmpi");
+    baseDs.mpiArgs = QStringLiteral("--oversubscribe");
+    baseDs.defaultRanks = 4;
+    baseDs.trapFpe = false;
+    baseDs.loadUserGdbInit = false;
+    baseDs.mcpSseEnabled = false;
+    baseDs.mcpSsePort = 7331;
+    baseDs.mcpAllowWriteTools = false;
+    baseDs.sourceSubstitutions = {{QStringLiteral("/build/orig"), QStringLiteral("/src/orig")}};
+    cfg.saveDebuggerSettings(baseDs);
+
+    auto mutateDebuggerPage = [](DebuggerSettingsPage* page) {
+      QVERIFY(page != nullptr);
+      auto* engineCombo = page->findChild<QComboBox*>(QStringLiteral("debuggerEngineCombo"));
+      auto* disasmCombo = page->findChild<QComboBox*>(QStringLiteral("defaultDisassemblyModeCombo"));
+      auto* clangdEdit = page->findChild<QLineEdit*>(QStringLiteral("debuggerClangdPathEdit"));
+      auto* mpiFamCombo = page->findChild<QComboBox*>(QStringLiteral("mpiLauncherFamilyCombo"));
+      auto* rankSpin = page->findChild<QSpinBox*>(QStringLiteral("defaultRanksSpin"));
+      auto* gdbInitChk = page->findChild<QCheckBox*>(QStringLiteral("loadUserGdbInitCheck"));
+      auto* decompChk = page->findChild<QCheckBox*>(QStringLiteral("showDecompilerWithSourceCheck"));
+      auto* mcpChk = page->findChild<QCheckBox*>(QStringLiteral("mcpSseEnabledCheck"));
+      auto* mcpPort = page->findChild<QSpinBox*>(QStringLiteral("mcpSsePortSpin"));
+      auto* mcpWriteChk = page->findChild<QCheckBox*>(QStringLiteral("mcpAllowWriteCheck"));
+      auto* mapTable = page->findChild<QTableWidget*>(QStringLiteral("sourcePathMapTable"));
+      QVERIFY(engineCombo && disasmCombo && clangdEdit && mpiFamCombo && rankSpin &&
+              gdbInitChk && decompChk && mcpChk && mcpPort && mcpWriteChk && mapTable);
+
+      engineCombo->setCurrentIndex(engineCombo->findData(QStringLiteral("rocgdb")));
+      disasmCombo->setCurrentIndex(disasmCombo->findData(QStringLiteral("linear")));
+      clangdEdit->setText(QStringLiteral("/opt/llvm/bin/clangd"));
+      mpiFamCombo->setCurrentIndex(mpiFamCombo->findData(QStringLiteral("mpich")));
+      rankSpin->setValue(16);
+      gdbInitChk->setChecked(true);
+      decompChk->setChecked(false);
+      mcpChk->setChecked(true);
+      mcpPort->setValue(8442);
+      mcpWriteChk->setChecked(true);
+
+      for (QLineEdit* ed : page->findChildren<QLineEdit*>()) {
+        if (ed->placeholderText() == QStringLiteral("mpiexec")) {
+          ed->setText(QStringLiteral("/opt/mpich/bin/mpiexec"));
+        } else if (ed->placeholderText().contains(QStringLiteral("--oversubscribe"))) {
+          ed->setText(QStringLiteral("--bind-to core"));
+        } else if (ed->placeholderText() == QStringLiteral("rocgdb") ||
+                   ed->placeholderText() == QStringLiteral("gdb")) {
+          ed->setText(QStringLiteral("/opt/rocm/bin/rocgdb"));
+        }
+      }
+      for (QCheckBox* chk : page->findChildren<QCheckBox*>()) {
+        if (chk->text().contains(QStringLiteral("Trap FPE"))) {
+          chk->setChecked(true);
+        }
+      }
+
+      const int newRow = mapTable->rowCount();
+      mapTable->insertRow(newRow);
+      mapTable->setItem(newRow, 0, new QTableWidgetItem(QStringLiteral("/spack/stage")));
+      mapTable->setItem(newRow, 1, new QTableWidgetItem(QStringLiteral("/home/dev/src")));
+    };
+
+    // 1. Cancel (reject) must leave ConfigManager completely unchanged.
+    {
+      PreferencesDialog dlg(nullptr, /*lazyPages=*/false, /*initialPage=*/4);
+      auto* page = dlg.findChild<DebuggerSettingsPage*>();
+      mutateDebuggerPage(page);
+      QCOMPARE(page->defaultRanks(), 16);
+      QCOMPARE(page->sourceSubstitutions().size(), size_t{2});
+
+      dlg.reject();
+      QApplication::processEvents();
+    }
+
+    const DebuggerSettings afterCancel = cfg.debuggerSettings();
+    QCOMPARE(cfg.debuggerEngine(), QStringLiteral("gdb"));
+    QCOMPARE(cfg.defaultDisassemblyMode(), QStringLiteral("cfg"));
+    QCOMPARE(cfg.showDecompilerWithSource(), true);
+    QCOMPARE(cfg.globalClangdPath(), QStringLiteral("/usr/bin/clangd"));
+    QCOMPARE(afterCancel.gdbPath, QStringLiteral("/usr/bin/gdb"));
+    QCOMPARE(afterCancel.mpiExecutable, QStringLiteral("mpirun"));
+    QCOMPARE(afterCancel.mpiLauncherFamily, QStringLiteral("openmpi"));
+    QCOMPARE(afterCancel.mpiArgs, QStringLiteral("--oversubscribe"));
+    QCOMPARE(afterCancel.defaultRanks, 4);
+    QCOMPARE(afterCancel.trapFpe, false);
+    QCOMPARE(afterCancel.loadUserGdbInit, false);
+    QCOMPARE(afterCancel.mcpSseEnabled, false);
+    QCOMPARE(afterCancel.mcpSsePort, 7331);
+    QCOMPARE(afterCancel.mcpAllowWriteTools, false);
+    QCOMPARE(afterCancel.sourceSubstitutions.size(), size_t{1});
+
+    // 2. Re-open, verify baseline reloaded, mutate again, then Apply -> all changes persist.
+    {
+      PreferencesDialog dlg(nullptr, /*lazyPages=*/false, /*initialPage=*/4);
+      auto* page = dlg.findChild<DebuggerSettingsPage*>();
+      QVERIFY(page != nullptr);
+      QCOMPARE(page->defaultRanks(), 4);
+      QCOMPARE(page->gdbPath(), QStringLiteral("/usr/bin/gdb"));
+      mutateDebuggerPage(page);
+
+      dlg.apply();
+      QApplication::processEvents();
+    }
+
+    const DebuggerSettings afterApply = cfg.debuggerSettings();
+    QCOMPARE(cfg.debuggerEngine(), QStringLiteral("rocgdb"));
+    QCOMPARE(cfg.defaultDisassemblyMode(), QStringLiteral("linear"));
+    QCOMPARE(cfg.showDecompilerWithSource(), false);
+    QCOMPARE(cfg.globalClangdPath(), QStringLiteral("/opt/llvm/bin/clangd"));
+    QCOMPARE(afterApply.gdbPath, QStringLiteral("/opt/rocm/bin/rocgdb"));
+    QCOMPARE(afterApply.mpiExecutable, QStringLiteral("/opt/mpich/bin/mpiexec"));
+    QCOMPARE(afterApply.mpiLauncherFamily, QStringLiteral("mpich"));
+    QCOMPARE(afterApply.mpiArgs, QStringLiteral("--bind-to core"));
+    QCOMPARE(afterApply.defaultRanks, 16);
+    QCOMPARE(afterApply.trapFpe, true);
+    QCOMPARE(afterApply.loadUserGdbInit, true);
+    QCOMPARE(afterApply.mcpSseEnabled, true);
+    QCOMPARE(afterApply.mcpSsePort, 8442);
+    QCOMPARE(afterApply.mcpAllowWriteTools, true);
+    QCOMPARE(afterApply.sourceSubstitutions.size(), size_t{2});
+    QCOMPARE(afterApply.sourceSubstitutions[1].first, QStringLiteral("/spack/stage"));
+    QCOMPARE(afterApply.sourceSubstitutions[1].second, QStringLiteral("/home/dev/src"));
+  }
+
+  void testToolbarSettingsPageCancelVsApplyRollback() {
+    ScopedIsolatedConfig env;
+    QVERIFY(env.cfgDir.isValid() && env.wsDir.isValid());
+
+    auto& cfg = ConfigManager::instance();
+    const QStringList baselineLayout = {
+        QStringLiteral("target_selector"),
+        QStringLiteral("build"),
+        QStringLiteral("run"),
+        QStringLiteral("continue"),
+    };
+    cfg.setToolbarLayout(baselineLayout);
+    cfg.setShowExecutionButtonLabels(false);
+    cfg.setExecutionButtonSize(QStringLiteral("standard"));
+
+    // 1. Cancel must revert live-previewed Execution & Stepping controls and leave toolbarLayout untouched.
+    {
+      PreferencesDialog dlg(nullptr, /*lazyPages=*/false, /*initialPage=*/9);
+      auto* page = dlg.findChild<ToolbarSettingsPage*>();
+      QVERIFY(page != nullptr);
+      auto* labelsChk = page->findChild<QCheckBox*>(QStringLiteral("execToolbarShowLabelsCheck"));
+      auto* sizeCombo = page->findChild<QComboBox*>(QStringLiteral("execToolbarButtonSizeCombo"));
+      auto* addSepBtn = page->findChild<QPushButton*>(QStringLiteral("toolbarAddSeparatorBtn"));
+      auto* removeBtn = page->findChild<QPushButton*>(QStringLiteral("toolbarRemoveItemBtn"));
+      QVERIFY(labelsChk && sizeCombo && addSepBtn && removeBtn);
+
+      // Mutate live-preview controls and verify preview took effect immediately in ConfigManager.
+      labelsChk->setChecked(true);
+      sizeCombo->setCurrentIndex(sizeCombo->findData(QStringLiteral("large")));
+      QCOMPARE(cfg.showExecutionButtonLabels(), true);
+      QCOMPARE(cfg.executionButtonSize(), QStringLiteral("large"));
+
+      // Mutate staged layout list (remove an item and insert a separator).
+      page->layoutListWidget()->setCurrentRow(1);
+      removeBtn->click();
+      addSepBtn->click();
+      QVERIFY(page->pendingToolbarLayout() != baselineLayout);
+
+      // Cancel dialog -> live preview must roll back and layout must stay at baseline.
+      dlg.reject();
+      QApplication::processEvents();
+    }
+
+    QCOMPARE(cfg.showExecutionButtonLabels(), false);
+    QCOMPARE(cfg.executionButtonSize(), QStringLiteral("standard"));
+    QCOMPARE(cfg.toolbarLayout(), baselineLayout);
+
+    // 2. Apply must commit both staged toolbar layout and Execution & Stepping settings.
+    QStringList appliedLayout;
+    {
+      PreferencesDialog dlg(nullptr, /*lazyPages=*/false, /*initialPage=*/9);
+      auto* page = dlg.findChild<ToolbarSettingsPage*>();
+      QVERIFY(page != nullptr);
+      auto* labelsChk = page->findChild<QCheckBox*>(QStringLiteral("execToolbarShowLabelsCheck"));
+      auto* sizeCombo = page->findChild<QComboBox*>(QStringLiteral("execToolbarButtonSizeCombo"));
+      auto* addSpacerBtn = page->findChild<QPushButton*>(QStringLiteral("toolbarAddSpacerBtn"));
+      QVERIFY(labelsChk && sizeCombo && addSpacerBtn);
+
+      labelsChk->setChecked(true);
+      sizeCombo->setCurrentIndex(sizeCombo->findData(QStringLiteral("compact")));
+      page->layoutListWidget()->setCurrentRow(0);
+      addSpacerBtn->click();
+      appliedLayout = page->pendingToolbarLayout();
+      QVERIFY(appliedLayout.contains(QStringLiteral("spacer")));
+
+      dlg.apply();
+      QApplication::processEvents();
+      // Subsequent reject after Apply must NOT roll back already-applied values.
+      dlg.reject();
+      QApplication::processEvents();
+    }
+
+    QCOMPARE(cfg.showExecutionButtonLabels(), true);
+    QCOMPARE(cfg.executionButtonSize(), QStringLiteral("compact"));
+    QCOMPARE(cfg.toolbarLayout(), appliedLayout);
+  }
+};
+
+}  // namespace
+
+QTEST_MAIN(TestThemeImporterAndPrefsRollback)
+#include "test_theme_importer_and_prefs_rollback.moc"

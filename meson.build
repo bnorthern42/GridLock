@@ -1269,12 +1269,13 @@ gridlock_plugin_manager_tests = executable('gridlock_plugin_manager_tests',
     '-DGRIDLOCK_TEST_BAD_ABI_PLUGIN_SO="' + test_bad_abi_plugin.full_path() + '"',
     '-DGRIDLOCK_TEST_DUMMY_PLUGIN_SRC="' + meson.current_source_dir() + '/tests/core/test_dummy_plugin.c"',
     '-DGRIDLOCK_TEST_INCLUDE_DIR="' + meson.current_source_dir() + '/include"',
+    '-DGRIDLOCK_EXAMPLE_SPARSE_MATRIX_SO="' + example_sparse_matrix_viz.full_path() + '"',
   ] + (have_lua ? ['-DGRIDLOCK_LUA_PLUGIN_SO="' + gridlock_lua_plugin.full_path() + '"'] : []),
   dependencies : [gridlock_plugins_dep, qt6_test_dep],
   build_by_default : false,
 )
 test('plugin_manager_tests', gridlock_plugin_manager_tests,
-  depends : [test_dummy_plugin, test_bad_abi_plugin] + (have_lua ? [gridlock_lua_plugin] : []),
+  depends : [test_dummy_plugin, test_bad_abi_plugin, example_sparse_matrix_viz] + (have_lua ? [gridlock_lua_plugin] : []),
   env: ['QT_QPA_PLATFORM=offscreen'],
 )
 
@@ -1531,6 +1532,17 @@ test_theme_icon_search_path = executable('test_theme_icon_search_path',
   build_by_default : false,
 )
 test('test_theme_icon_search_path', test_theme_icon_search_path, env : ['QT_QPA_PLATFORM=offscreen'], is_parallel : false)
+
+test_theme_importer_and_prefs_rollback = executable('test_theme_importer_and_prefs_rollback',
+  ['tests/ui/test_theme_importer_and_prefs_rollback.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_theme_importer_and_prefs_rollback.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_theme_importer_and_prefs_rollback', test_theme_importer_and_prefs_rollback, env : ['QT_QPA_PLATFORM=offscreen'], is_parallel : false)
 
 test_appearance_and_terminal_theme = executable('test_appearance_and_terminal_theme',
   ['tests/ui/test_appearance_and_terminal_theme.cpp'],

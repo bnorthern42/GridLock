@@ -1333,9 +1333,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
     GRIDLOCK_TEST_BAD_ABI_PLUGIN_SO="$<TARGET_FILE:test_bad_abi_plugin>"
     GRIDLOCK_TEST_DUMMY_PLUGIN_SRC="${CMAKE_SOURCE_DIR}/tests/core/test_dummy_plugin.c"
     GRIDLOCK_TEST_INCLUDE_DIR="${CMAKE_SOURCE_DIR}/include"
+    GRIDLOCK_EXAMPLE_SPARSE_MATRIX_SO="$<TARGET_FILE:sparse_matrix_viz>"
   )
   target_link_libraries(gridlock_plugin_manager_tests PRIVATE gridlock_plugins Qt6::Test)
-  add_dependencies(gridlock_plugin_manager_tests test_dummy_plugin test_bad_abi_plugin)
+  add_dependencies(gridlock_plugin_manager_tests test_dummy_plugin test_bad_abi_plugin sparse_matrix_viz)
   if(HAVE_LUA)
     target_compile_definitions(gridlock_plugin_manager_tests PRIVATE
       GRIDLOCK_LUA_PLUGIN_SO="$<TARGET_FILE:gridlock_lua>"
@@ -1494,6 +1495,11 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(test_theme_icon_search_path PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_theme_icon_search_path test_theme_icon_search_path)
   set_tests_properties(test_theme_icon_search_path PROPERTIES RUN_SERIAL TRUE)
+
+  add_executable(test_theme_importer_and_prefs_rollback tests/ui/test_theme_importer_and_prefs_rollback.cpp ${GRIDLOCK_QRC_FILES})
+  target_link_libraries(test_theme_importer_and_prefs_rollback PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_theme_importer_and_prefs_rollback test_theme_importer_and_prefs_rollback)
+  set_tests_properties(test_theme_importer_and_prefs_rollback PROPERTIES RUN_SERIAL TRUE)
 
   add_executable(test_appearance_and_terminal_theme tests/ui/test_appearance_and_terminal_theme.cpp ${GRIDLOCK_QRC_FILES})
   target_link_libraries(test_appearance_and_terminal_theme PRIVATE gridlock_ui Qt6::Test)

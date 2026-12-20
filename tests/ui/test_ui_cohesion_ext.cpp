@@ -685,39 +685,4 @@ void TestMainWindowUI::testStartupBreakpointRestoreNoWriteStormAndThemeQssCache(
     const qint64 mtimeAfterUserToggle = QFileInfo(wsTomlPath).lastModified().toMSecsSinceEpoch();
     QVERIFY2(mtimeAfterUserToggle > mtimeBeforeRestore,
              "User breakpoint toggle after restore must persist to workspace.toml");
-
-    // --- Part B: ThemeManager warm QSS disk cache hit on second initialize() / setTheme() ---
-    QTemporaryDir cfgTmp;
-    QVERIFY(cfgTmp.isValid());
-    const QByteArray prevTestCfgEnv = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
-    auto restoreCfgGuard = qScopeGuard([prevTestCfgEnv]() {
-        if (prevTestCfgEnv.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
-        else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevTestCfgEnv);
-        ThemeManager::instance().clearInMemoryStyleCache();
-    });
-
-    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgTmp.path().toUtf8());
-    auto& tm = ThemeManager::instance();
-    tm.clearInMemoryStyleCache();
-    tm.setTheme(QStringLiteral("gridlock_slate"), ThemePolarity::Dark, ThemeManager::ThemePersistence::Transient);
-    QVERIFY(!tm.lastThemeLoadedFromDiskCache());
-
-    const QString qssCachePath = cfgTmp.path() + QStringLiteral("/acss/gridlock_slate-") + Version::string() + QStringLiteral(".qss");
-    QVERIFY(QFileInfo::exists(qssCachePath));
-    QVERIFY(QFileInfo::exists(cfgTmp.path() + QStringLiteral("/acss/qt_material/primary/close.svg")));
-
-    {
-        QFile qf(qssCachePath);
-        QVERIFY(qf.open(QIODevice::ReadWrite));
-        QVERIFY(qf.setFileTime(pastTime, QFileDevice::FileModificationTime));
-    }
-    const qint64 qssMtimeBefore = QFileInfo(qssCachePath).lastModified().toMSecsSinceEpoch();
-
-    // Simulate warm restart: clear in-memory QSS cache and re-apply theme.
-    tm.clearInMemoryStyleCache();
-    tm.setTheme(QStringLiteral("gridlock_slate"), ThemePolarity::Dark, ThemeManager::ThemePersistence::Transient);
-    QVERIFY2(tm.lastThemeLoadedFromDiskCache(),
-             "Second warm ThemeManager::setTheme() must hit the on-disk QSS cache");
-    QVERIFY(tm.lastThemeLoadedFromCache());
-    QCOMPARE(QFileInfo(qssCachePath).lastModified().toMSecsSinceEpoch(), qssMtimeBefore);
 }

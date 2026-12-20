@@ -6,8 +6,10 @@
 
 #include "core/managers/ConfigManager.hpp"
 #include "core/managers/ThemeManager.hpp"
+#include "core/Version.hpp"
 
 #include <QApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QDockWidget>
 #include <QFile>
@@ -119,6 +121,18 @@ class ThemeIconSearchPathTests : public QObject {
 
     // 2. Warm initialize(): clear in-memory QSS cache, qApp stylesheet, and "icon" search path
     //    to simulate a fresh process startup loading the precompiled .qss from disk cache.
+    const QString qssCachePath =
+        cfgTmp.path() + QStringLiteral("/acss/") + tm.activeThemeId() + QLatin1Char('-') +
+        gridlock::core::Version::string() + QStringLiteral(".qss");
+    QVERIFY(QFileInfo::exists(qssCachePath));
+    const QDateTime pastTime = QDateTime::currentDateTimeUtc().addSecs(-60);
+    {
+      QFile qf(qssCachePath);
+      QVERIFY(qf.open(QIODevice::ReadWrite));
+      QVERIFY(qf.setFileTime(pastTime, QFileDevice::FileModificationTime));
+    }
+    const qint64 qssMtimeBeforeWarm = QFileInfo(qssCachePath).lastModified().toMSecsSinceEpoch();
+
     tm.clearInMemoryStyleCache();
     qApp->setStyleSheet(QString());
     QDir::setSearchPaths(QStringLiteral("icon"), {});
@@ -133,6 +147,8 @@ class ThemeIconSearchPathTests : public QObject {
 
     QVERIFY2(tm.lastThemeLoadedFromDiskCache(),
              "Warm ThemeManager::initialize() must hit the on-disk QSS cache");
+    QVERIFY(tm.lastThemeLoadedFromCache());
+    QCOMPARE(QFileInfo(qssCachePath).lastModified().toMSecsSinceEpoch(), qssMtimeBeforeWarm);
     QCOMPARE(QDir::searchPaths(QStringLiteral("icon")), QStringList{expectedMaterialDir});
     const QStringList warmIconWarnings = findIconPathWarnings(warmWarnings);
     QVERIFY2(warmIconWarnings.isEmpty(), qPrintable(warmIconWarnings.join(QStringLiteral("\n"))));
@@ -180,6 +196,43 @@ class ThemeIconSearchPathTests : public QObject {
     QCOMPARE(QDir::searchPaths(QStringLiteral("icon")), QStringList{expectedMaterialDir});
     const QStringList regenIconWarnings = findIconPathWarnings(regenWarnings);
     QVERIFY2(regenIconWarnings.isEmpty(), qPrintable(regenIconWarnings.join(QStringLiteral("\n"))));
+  }
+
+  void testThemeManagerOverwritesStaleDiskQssCache() {
+    QStandardPaths::setTestModeEnabled(true);
+    QTemporaryDir cfgDir;
+    QVERIFY(cfgDir.isValid());
+    const QByteArray prevEnv = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    auto restoreGuard = qScopeGuard([prevEnv]() {
+      if (prevEnv.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+      else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevEnv);
+      ThemeManager::instance().clearInMemoryStyleCache();
+    });
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+
+    const QString acssDir = gridlock::core::ConfigManager::configDirectory() + QStringLiteral("/acss");
+    QVERIFY(QDir().mkpath(acssDir + QStringLiteral("/qt_material/dark_teal")));
+    const QString qssCacheFile =
+        acssDir + QStringLiteral("/nord-%1.qss").arg(gridlock::core::Version::string());
+    const QByteArray stalePayload =
+        QByteArrayLiteral("/* gridlock-font:StaleFont:99:StaleMono:99:v0 */\nQWidget { color: magenta; }\n");
+    {
+      QFile f(qssCacheFile);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+      QCOMPARE(f.write(stalePayload), stalePayload.size());
+    }
+
+    auto& tm = ThemeManager::instance();
+    tm.clearInMemoryStyleCache();
+    tm.applyTheme(QStringLiteral("nord"), false);
+
+    QFile updated(qssCacheFile);
+    QVERIFY(updated.open(QIODevice::ReadOnly));
+    const QByteArray rewritten = updated.readAll();
+    QVERIFY2(!rewritten.isEmpty(), "ThemeManager must write regenerated QSS cache file");
+    QVERIFY2(rewritten != stalePayload, "ThemeManager must overwrite mismatched disk QSS cache file");
+    QVERIFY2(!rewritten.contains("StaleFont"), "Rewritten QSS cache must not retain stale font tag");
+    QVERIFY2(rewritten.startsWith("/* gridlock-font:"), "Rewritten QSS cache must start with fresh font header");
   }
 };
 

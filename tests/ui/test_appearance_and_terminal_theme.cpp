@@ -372,7 +372,8 @@ void AppearanceAndTerminalThemeTests::testLazyThemeSyncAndQssCacheHit() {
   QCOMPARE(hiddenSyncCount, 1);
   QVERIFY(!ThemeManager::needsThemeSync(&hiddenWidget));
 
-  // Re-applying the exact same (themeId, swatches, font) hits the cache without incrementing generation:
+  // Re-applying the exact same (themeId, swatches, font) is a no-op without incrementing generation
+  // (on-disk QSS cache hit/mtime/stale-overwrite checks are consolidated in test_theme_icon_search_path.cpp):
   const uint64_t genAfter = tm.themeGeneration();
   QSignalSpy themeChangedSpy(&tm, &ThemeManager::themeChanged);
   tm.applyTheme(QStringLiteral("tokyo_night"), false);

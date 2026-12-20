@@ -17,10 +17,12 @@
 #include "../../src/core/managers/ConfigManager.hpp"
 #include "../../src/core/plugins/PluginHostBridge.hpp"
 #include "../../src/core/plugins/PluginInstaller.hpp"
+#include "../../src/core/plugins/PluginInstallerLua.hpp"
 #include "../../src/core/plugins/PluginVerifier.hpp"
 #include "../../src/core/plugins/autocmds/AutocmdDispatcher.hpp"
 #include "../../src/core/plugins/buffers/BufferExtensionStore.hpp"
 #include "../../src/core/plugins/core_api/CoreApiSubSystem.hpp"
+#include "../../src/core/plugins/debugger/TypeVisualizerBridge.hpp"
 #include "../../src/core/plugins/keymaps/CommandRegistry.hpp"
 #include "../../src/core/plugins/keymaps/KeymapTrieEngine.hpp"
 #include "../../src/core/plugins/loader/PluginManager.hpp"
@@ -307,6 +309,268 @@ class TestPluginManager : public QObject {
     QVERIFY(logs.contains(QStringLiteral("hello-from-remote-lua")));
     QVERIFY(logs.contains(QStringLiteral("hello-from-raw-lua")));
 #endif
+  }
+
+  void testExampleSparseMatrixVizLoadInitRenderUnload() {
+#ifndef GRIDLOCK_EXAMPLE_SPARSE_MATRIX_SO
+    QSKIP("sparse_matrix_viz example plugin target not configured");
+#else
+    const QString soPath = QStringLiteral(GRIDLOCK_EXAMPLE_SPARSE_MATRIX_SO);
+    if (!QFileInfo::exists(soPath)) {
+      QSKIP("sparse_matrix_viz shared library not built");
+    }
+
+    // 1. Conformance verifier must pass with zero leaks and clean ABI v2.0 descriptor.
+    gridlock::core::plugins::PluginVerifyReport rep;
+    QVERIFY2(gridlock::core::plugins::PluginVerifier::verifyBinary(soPath, &rep),
+             qPrintable(rep.formatSummary()));
+    QCOMPARE(rep.pluginId, QStringLiteral("org.gridlock.examples.sparse_matrix_viz"));
+    QCOMPARE(rep.abiMajor, 2u);
+    QVERIFY(rep.registeredActionCount >= 1);
+    QCOMPARE(rep.outstandingAllocCount, 0);
+    QCOMPARE(rep.outstandingBytes, size_t{0u});
+
+    // 2. Load into isolated PluginManager, evaluate type visualizer (normal + edge cases), and render summary buffer.
+    gridlock::GdbRankCoordinator coord;
+    coord.initializeMockSession(2);
+    gridlock::core::plugins::PluginManager mgr(&coord);
+    QVERIFY2(mgr.loadPluginFromPath(soPath), "sparse_matrix_viz must load via PluginManager");
+
+    auto* bridge = mgr.hostBridge();
+    QVERIFY(bridge != nullptr && bridge->typeVisualizerBridge()->hasVisualizers());
+
+    // 2a. Command before any matrix evaluation renders empty-history guidance cleanly.
+    QCOMPARE(bridge->commandRegistry()->invokeCommand(QStringLiteral("viz.matrix_summary")), GRIDLOCK_OK);
+    const uint64_t bufId = bridge->bufferStore()->findBuffer(QStringLiteral("gridlock://matrix-summary"));
+    QVERIFY(bufId != GRIDLOCK_INVALID_BUF_ID);
+    QVERIFY(bridge->bufferStore()->isVirtualBuffer(bufId));
+    QVERIFY(bridge->bufferStore()->isReadOnlyBuffer(bufId));
+    QVERIFY(bridge->bufferStore()->fullText(bufId).contains(QStringLiteral("No sparse matrices inspected yet")));
+
+    // 2b. Format standard SparseMatrix, square fallback (height/nonzeros), and zero-dimension guard.
+    const auto visNormal = bridge->typeVisualizerBridge()->evaluate(
+        0, QStringLiteral("A"), QStringLiteral("A"),
+        QStringLiteral("mfem::SparseMatrix"), QStringLiteral("{rows = 200, cols = 100, nnz = 500}"));
+    QVERIFY(visNormal.matched);
+    QCOMPARE(visNormal.summary, QStringLiteral("200 x 100, nnz=500"));
+    QCOMPARE(visNormal.children.size(), 4);
+    QCOMPARE(visNormal.children.at(3).name, QStringLiteral("density"));
+    QCOMPARE(visNormal.children.at(3).value, QStringLiteral("2.50%"));
+
+    const auto visSquare = bridge->typeVisualizerBridge()->evaluate(
+        1, QStringLiteral("B"), QStringLiteral("B"),
+        QStringLiteral("CSRMatrix"), QStringLiteral("{height: 10, nonzeros: 25}"));
+    QVERIFY(visSquare.matched);
+    QCOMPARE(visSquare.summary, QStringLiteral("10 x 10, nnz=25"));
+    QCOMPARE(visSquare.children.at(3).value, QStringLiteral("25.00%"));
+
+    const auto visZero = bridge->typeVisualizerBridge()->evaluate(
+        0, QStringLiteral("Z"), QStringLiteral("Z"),
+        QStringLiteral("Eigen::SparseMatrix"), QStringLiteral("{rows = 0, cols = 0, nnz = 0}"));
+    QVERIFY(visZero.matched);
+    QCOMPARE(visZero.summary, QStringLiteral("0 x 0, nnz=0"));
+    QCOMPARE(visZero.children.at(3).value, QStringLiteral("0.00%"));
+
+    // 2c. Re-invoke summary command and confirm rendered virtual buffer + extmark metadata.
+    QCOMPARE(bridge->commandRegistry()->invokeCommand(QStringLiteral("viz.matrix_summary")), GRIDLOCK_OK);
+    const QString rendered = bridge->bufferStore()->fullText(bufId);
+    QVERIFY2(rendered.contains(QStringLiteral("Rank 0 | A (mfem::SparseMatrix): 200 x 100, nnz=500 (density=2.50%)")),
+             qPrintable(rendered));
+    QVERIFY2(rendered.contains(QStringLiteral("Rank 1 | B (CSRMatrix): 10 x 10, nnz=25 (density=25.00%)")),
+             qPrintable(rendered));
+    const auto exts = bridge->bufferStore()->extmarksInRange(bufId, 1u, 3u);
+    QCOMPARE(exts.size(), 1);
+    QCOMPARE(exts.first().signText, QStringLiteral("MX"));
+    QCOMPARE(exts.first().virtText, QStringLiteral("[C99 ABI v2.0]"));
+
+    // 3. Unload cleanly: virtual buffer, command, visualizer, and heap allocations must all be reclaimed.
+    QVERIFY(mgr.setPluginEnabled(QStringLiteral("org.gridlock.examples.sparse_matrix_viz"), false));
+    QCOMPARE(bridge->liveAllocationCount(), 0);
+    QCOMPARE(bridge->bufferStore()->findBuffer(QStringLiteral("gridlock://matrix-summary")), GRIDLOCK_INVALID_BUF_ID);
+    QVERIFY(bridge->commandRegistry()->commands().isEmpty());
+    QVERIFY(!bridge->typeVisualizerBridge()->hasVisualizers());
+#endif
+  }
+
+  void testPluginVerifierAndInstallerLuaSecurityNegativeCases() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+
+    // 1. PluginVerifier negative security cases: missing file, directory, world-writable .so,
+    //    tampered/truncated ELF bytes, missing init symbol, and malformed descriptor fields.
+    {
+      gridlock::core::plugins::PluginVerifyReport rep;
+      QVERIFY(!gridlock::core::plugins::PluginVerifier::verifyBinary(tmp.filePath(QStringLiteral("missing.so")), &rep));
+      QVERIFY(!rep.passed && !rep.errors.isEmpty());
+
+      QVERIFY(!gridlock::core::plugins::PluginVerifier::verifyBinary(tmp.path(), &rep));
+      QVERIFY(!rep.passed);
+
+      // World-writable shared library must be rejected prior to dlopen.
+      const QString wwSo = tmp.filePath(QStringLiteral("libworld_writable.so"));
+      QVERIFY(QFile::copy(QStringLiteral(GRIDLOCK_TEST_DUMMY_PLUGIN_SO), wwSo));
+      QVERIFY(QFile::setPermissions(
+          wwSo, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner |
+                    QFileDevice::ReadGroup | QFileDevice::ReadOther | QFileDevice::WriteOther));
+      QVERIFY(!gridlock::core::plugins::PluginVerifier::verifyBinary(wwSo, &rep));
+      QVERIFY2(rep.errors.join(QLatin1Char('\n')).contains(QStringLiteral("world-writable"), Qt::CaseInsensitive),
+               qPrintable(rep.formatSummary()));
+
+      // Tampered ELF header (corrupted magic) and crafted ELF64 with out-of-bounds e_shoff/e_shnum.
+      const QString badMagicSo = tmp.filePath(QStringLiteral("libbad_magic.so"));
+      {
+        QFile f(badMagicSo);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("NOT_AN_ELF_BINARY_PAYLOAD_0123456789");
+      }
+      QVERIFY(QFile::setPermissions(badMagicSo, QFileDevice::ReadOwner | QFileDevice::WriteOwner));
+      QVERIFY(!gridlock::core::plugins::PluginVerifier::verifyBinary(badMagicSo, &rep));
+      QVERIFY(!rep.errors.isEmpty());
+
+      const QString tamperedElfSo = tmp.filePath(QStringLiteral("libtampered_elf.so"));
+      {
+        QByteArray elfBytes(128, '\0');
+        elfBytes[0] = 0x7f;
+        elfBytes[1] = 'E';
+        elfBytes[2] = 'L';
+        elfBytes[3] = 'F';
+        elfBytes[4] = 2;     // ELFCLASS64
+        elfBytes[5] = 1;     // ELFDATA2LSB
+        elfBytes[40] = 0x7f; // e_shoff beyond file length
+        elfBytes[41] = 0x7f;
+        elfBytes[58] = 64;   // e_shentsize
+        elfBytes[60] = 0x10; // e_shnum
+        QFile f(tamperedElfSo);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(elfBytes);
+      }
+      QVERIFY(QFile::setPermissions(tamperedElfSo, QFileDevice::ReadOwner | QFileDevice::WriteOwner));
+      QVERIFY(!gridlock::core::plugins::PluginVerifier::verifyBinary(tamperedElfSo, &rep));
+      QVERIFY(!rep.errors.isEmpty());
+
+      // Valid ELF .so missing gridlock_plugin_init symbol.
+      const QString noInitSo = tmp.filePath(QStringLiteral("libno_init.so"));
+      QVERIFY(compileInlineC99Plugin(noInitSo, QByteArrayLiteral("int dummy_helper(void) { return 7; }\n")));
+      QVERIFY(!gridlock::core::plugins::PluginVerifier::verifyBinary(noInitSo, &rep));
+      QVERIFY2(rep.errors.join(QLatin1Char('\n')).contains(QStringLiteral("gridlock_plugin_init")),
+               qPrintable(rep.formatSummary()));
+
+      // Malformed descriptor fields: empty plugin_id, whitespace-only name, control char in version, non-zero reserved_flags.
+      const QString badDescSo = tmp.filePath(QStringLiteral("libbad_desc.so"));
+      QVERIFY(compileInlineC99Plugin(badDescSo, QByteArrayLiteral(
+          "#include \"gridlock/plugin_api.h\"\n"
+          "GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init(\n"
+          "    const gridlock_host_api_t* h, gridlock_plugin_descriptor_t* d) {\n"
+          "  (void)h;\n"
+          "  d->api_version = GRIDLOCK_PLUGIN_API_VERSION;\n"
+          "  d->struct_size = sizeof(gridlock_plugin_descriptor_t);\n"
+          "  d->reserved_flags = 1u;\n"
+          "  d->plugin_id_utf8 = \"\";\n"
+          "  d->plugin_name_utf8 = \"   \";\n"
+          "  d->plugin_version_utf8 = \"1.0\\x07\";\n"
+          "  return GRIDLOCK_OK;\n"
+          "}\n")));
+      QVERIFY(!gridlock::core::plugins::PluginVerifier::verifyBinary(badDescSo, &rep));
+      const QString descErrs = rep.errors.join(QLatin1Char('\n'));
+      QVERIFY2(descErrs.contains(QStringLiteral("reserved_flags")), qPrintable(descErrs));
+      QVERIFY2(descErrs.contains(QStringLiteral("plugin_id_utf8")), qPrintable(descErrs));
+      QVERIFY2(descErrs.contains(QStringLiteral("plugin_name_utf8")), qPrintable(descErrs));
+      QVERIFY2(descErrs.contains(QStringLiteral("control characters")), qPrintable(descErrs));
+    }
+
+    // 2. PluginInstallerLua negative security cases: invalid URLs, missing entrypoints,
+    //    path traversal slug sanitization, and symlink escape blocking.
+    {
+      using namespace gridlock::core::plugins;
+      QVERIFY(isRawLuaFileUrl(QStringLiteral("https://example.org/tools/probe.lua")));
+      QVERIFY(isRawLuaFileUrl(QStringLiteral("file:///tmp/probe.LUA")));
+      QVERIFY(!isRawLuaFileUrl(QStringLiteral("http://example.org/insecure.lua")));
+      QVERIFY(!isRawLuaFileUrl(QStringLiteral("https://example.org/not_lua.so")));
+      QVERIFY(!isRawLuaFileUrl(QStringLiteral("ftp://example.org/probe.lua")));
+
+      const QString destPlugins = tmp.filePath(QStringLiteral("installed_plugins"));
+      QVERIFY(QDir().mkpath(destPlugins));
+
+      // Non-existent source directory and directory with zero Lua files.
+      QString initOut, shaOut, errOut;
+      QVERIFY(!installLuaPluginDirectory(tmp.filePath(QStringLiteral("no_such_dir")),
+                                         destPlugins, QStringLiteral("bad"), &initOut, &shaOut, &errOut));
+      QVERIFY(!errOut.isEmpty());
+
+      const QString emptyDir = tmp.filePath(QStringLiteral("no_lua_dir"));
+      QVERIFY(QDir().mkpath(emptyDir));
+      {
+        QFile f(QDir(emptyDir).filePath(QStringLiteral("README.md")));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("not a lua plugin\n");
+      }
+      QVERIFY(!isLuaOnlyPluginDirectory(emptyDir));
+      QVERIFY(!installLuaPluginDirectory(emptyDir, destPlugins, QStringLiteral("empty"), &initOut, &shaOut, &errOut));
+      QVERIFY(!errOut.isEmpty());
+
+      // Symlink escape + .git skip + path traversal slug sanitization.
+      const QString outsideSecret = tmp.filePath(QStringLiteral("outside_secret.txt"));
+      {
+        QFile sf(outsideSecret);
+        QVERIFY(sf.open(QIODevice::WriteOnly));
+        sf.write("TOP_SECRET_DO_NOT_COPY\n");
+      }
+      const QString sneakySrc = tmp.filePath(QStringLiteral("sneaky_lua_src"));
+      QVERIFY(QDir().mkpath(QDir(sneakySrc).filePath(QStringLiteral(".git"))));
+      {
+        QFile initF(QDir(sneakySrc).filePath(QStringLiteral("single_entry.lua")));
+        QVERIFY(initF.open(QIODevice::WriteOnly));
+        initF.write("return true\n");
+        QFile gitF(QDir(sneakySrc).filePath(QStringLiteral(".git/config")));
+        QVERIFY(gitF.open(QIODevice::WriteOnly));
+        gitF.write("[core]\n");
+      }
+      QVERIFY(QFile::link(outsideSecret, QDir(sneakySrc).filePath(QStringLiteral("leak_link.lua"))));
+
+      QVERIFY(installLuaPluginDirectory(sneakySrc, destPlugins, QStringLiteral("../../escape_slug"),
+                                        &initOut, &shaOut, &errOut));
+      const QString canonDest = QFileInfo(destPlugins).canonicalFilePath();
+      QVERIFY2(initOut.startsWith(canonDest + QLatin1Char('/')),
+               qPrintable(QStringLiteral("Traversal slug escaped dest dir: ") + initOut));
+      QVERIFY(!QFileInfo::exists(tmp.filePath(QStringLiteral("escape_slug/init.lua"))));
+      QCOMPARE(shaOut.size(), 64);
+      const QString installedDir = QFileInfo(initOut).absolutePath();
+      QVERIFY2(!QFileInfo::exists(QDir(installedDir).filePath(QStringLiteral("leak_link.lua"))),
+               "Symlink pointing outside sourceDir must never be copied");
+      QVERIFY2(!QFileInfo::exists(QDir(installedDir).filePath(QStringLiteral(".git/config"))),
+               ".git metadata must never be copied");
+
+      // installRawLuaFile must reject missing file, directory, and symlink targets.
+      QVERIFY(!installRawLuaFile(tmp.filePath(QStringLiteral("missing.lua")),
+                                 destPlugins, QStringLiteral("m"), &initOut, &shaOut, &errOut));
+      QVERIFY(!installRawLuaFile(sneakySrc, destPlugins, QStringLiteral("d"), &initOut, &shaOut, &errOut));
+      QVERIFY(!installRawLuaFile(QDir(sneakySrc).filePath(QStringLiteral("leak_link.lua")),
+                                 destPlugins, QStringLiteral("sym"), &initOut, &shaOut, &errOut));
+    }
+
+    // 3. PluginManifest & Git ref negative validation (missing/invalid manifest fields & traversal/injection).
+    {
+      using namespace gridlock::core::plugins;
+      QVector<PluginManifestEntry> entries;
+      QString err;
+      QVERIFY(!PluginManifest::parseManifestToml(
+          QStringLiteral("[[plugins]]\nbuild = \"auto\"\n"), &entries, &err));
+      QVERIFY(!err.isEmpty());
+
+      QVERIFY(!PluginManifest::parseManifestToml(
+          QStringLiteral("[[plugins]]\nrepo = \"owner/valid\"\nbuild = \"bazel\"\n"), &entries, &err));
+      QVERIFY(!err.isEmpty());
+
+      QVERIFY(!PluginManifest::normalizeGitUrl(
+          QStringLiteral("--upload-pack=sh"), GitForgeHost::GitHub, nullptr, nullptr, &err));
+      QVERIFY(!PluginManifest::normalizeGitUrl(
+          QStringLiteral("https://github.com/org/../../etc/passwd"), GitForgeHost::GitHub, nullptr, nullptr, &err));
+      QVERIFY(!PluginInstaller::validateGitRef(QStringLiteral("-evil-flag"), &err));
+      QVERIFY(!PluginInstaller::validateGitRef(QStringLiteral("main..HEAD"), &err));
+      QVERIFY(!PluginInstaller::validateGitRef(QStringLiteral("refs/heads/main.lock"), &err));
+      QVERIFY(!PluginInstaller::validateGitRef(QStringLiteral("HEAD@{1}"), &err));
+      QVERIFY(!PluginInstaller::validateGitRef(QStringLiteral("bad ref with spaces"), &err));
+    }
   }
 };
 
