@@ -281,7 +281,7 @@ All pages in `docs/` are mirrored automatically to the [GridLock GitHub Wiki](ht
 
 ## Building from Source
 
-### Quick Meson Source Build (Canonical)
+### Quick CMake Source Build (First-Class User Build)
 
 Run configure, compile, and test commands as your normal user (use `sudo` only if installing to a system prefix such as `/usr/local`):
 
@@ -294,16 +294,16 @@ cmake -S external/Qt-Advanced-Stylesheets -B external/Qt-Advanced-Stylesheets/bu
       -G Ninja -DQT_VERSION_MAJOR=6 -DCMAKE_BUILD_TYPE=Release
 ninja -C external/Qt-Advanced-Stylesheets/build
 
-# 2. Configure, compile, and launch GridLock:
-meson setup builddir
-meson compile -C builddir
-./builddir/gridlock
+# 2. Configure, compile, and launch GridLock with CMake + Ninja:
+cmake -S . -B build-cmake -G Ninja -DBUILD_TESTING=ON
+cmake --build build-cmake -j
+./build-cmake/gridlock
 
-# 3. Run all 78 headless test suites:
-QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs
+# 3. Run headless CTest suites:
+QT_QPA_PLATFORM=offscreen ctest --test-dir build-cmake --output-on-failure
 ```
 
-**Prerequisites:** GCC `13+`, Clang `17+`, or Intel `icpx` `2024+` (C++23); Meson `>= 1.3.0` and Ninja; Qt 6 Widgets (`Core`, `Gui`, `Widgets`, `Network`, `Concurrent`, optional `Svg`, optional `Sql`, `Test` for unit tests; zero QML or GPU rendering required); `Qt-Advanced-Stylesheets` submodule; GDB `>= 10.0`; OpenMPI or MPICH (`qtermwidget6` and LLNL Caliper are optional).
+**Prerequisites:** GCC `13+`, Clang `17+`, or Intel `icpx` `2024+` (C++23); CMake `>= 3.24` and Ninja (or Bazel for CI/fast developer loops, or Meson `>= 1.3.0`); Qt 6 Widgets (`Core`, `Gui`, `Widgets`, `Network`, `Concurrent`, optional `Svg`, optional `Sql`, `Test` for unit tests; zero QML or GPU rendering required); `Qt-Advanced-Stylesheets` submodule; GDB `>= 10.0`; OpenMPI or MPICH (`qtermwidget6` and LLNL Caliper are optional).
 
 <details>
 <summary><strong>Interactive TUI Source Installer (<code>./scripts/install.sh</code>)</strong></summary>
@@ -332,17 +332,17 @@ QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs
 </details>
 
 <details>
-<summary><strong>CMake &amp; Bazel Local Builds</strong></summary>
+<summary><strong>Bazel (Primary CI / Fast Developer Build) &amp; Meson (Supported)</strong></summary>
 
 ```bash
-# CMake + Ninja (77 headless CTest suites):
-cmake -S . -B build-cmake -G Ninja -DBUILD_TESTING=ON
-cmake --build build-cmake -j
-QT_QPA_PLATFORM=offscreen ctest --test-dir build-cmake --output-on-failure
-
-# Bazel (see Installation and Building for host -isystem Qt6/OpenMPI flags):
+# Bazel (primary CI and fast incremental developer loop; .bazelrc configures offscreen Qt6/OpenMPI):
 bazel build //...
-bazel test //... --test_env=QT_QPA_PLATFORM=offscreen --test_output=errors
+bazel test //... --test_output=errors
+
+# Meson + Ninja (supported build & release packaging system):
+meson setup builddir
+meson compile -C builddir
+QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs
 ```
 
 See [Installation and Building](docs/Installation-and-Building.md) for distro dependency lists, system-wide install and tutorial paths, optional LLNL Caliper runtime integration, AppImage / `.deb` packaging, and troubleshooting.

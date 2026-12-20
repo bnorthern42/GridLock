@@ -1,6 +1,6 @@
 # GridLock Agent Instructions
 
-Follow [agent.md](agent.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for all architecture (pure C++23 + Qt6 Widgets only, zero QML, zero GPU / no `QRhiWidget`), style (strictly `< 950` lines per `.h`/`.hpp`/`.cpp`/`.c` file, Google C++ Style Guide, zero em-dashes), binary-compatible C99 Plugin ABI v2.1 (`include/gridlock/plugin_api.h`, `MAJOR == 2`), and headless Meson test (`meson compile -C builddir && QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs`) requirements.
+Follow [agent.md](agent.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for all architecture (pure C++23 + Qt6 Widgets only, zero QML, zero GPU / no `QRhiWidget`), style (strictly `< 950` lines per `.h`/`.hpp`/`.cpp`/`.c` file, Google C++ Style Guide, zero em-dashes), binary-compatible C99 Plugin ABI v2.1 (`include/gridlock/plugin_api.h`, `MAJOR == 2`), three-build-system registration (`BUILD.bazel`, `CMakeLists.txt`, `meson.build`), and headless Bazel verification (`bazel build //... && bazel test //... --test_env=QT_QPA_PLATFORM=offscreen --test_output=errors`) requirements.
 
 ## Codebase Knowledge Graph (`graphify`)
 

@@ -1,6 +1,6 @@
 # GridLock Gemini Agent Instructions
 
-Follow [agent.md](agent.md), [AGENTS.md](AGENTS.md), and [CONTRIBUTING.md](CONTRIBUTING.md) for all architecture, coding standards (`< 800` lines per C++ file, C++23), frozen C99 plugin ABI rules (`include/gridlock/plugin_api.h`), and headless Meson test verification (`QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs`).
+Follow [agent.md](agent.md), [AGENTS.md](AGENTS.md), and [CONTRIBUTING.md](CONTRIBUTING.md) for all architecture, coding standards (`< 950` lines per C++ file, C++23), frozen C99 plugin ABI rules (`include/gridlock/plugin_api.h`), three-build-system registration (`BUILD.bazel`, `CMakeLists.txt`, `meson.build`), and headless Bazel test verification (`bazel build //... && bazel test //... --test_env=QT_QPA_PLATFORM=offscreen --test_output=errors`).
 
 ## Codebase Knowledge Graph (`graphify`)
 

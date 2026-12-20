@@ -2,5 +2,52 @@ build --cxxopt=-std=c++23
 build --conlyopt=-std=c11
 build --action_env=PKG_CONFIG_PATH
 build --action_env=CCACHE_DISABLE=1
+
+# Standard host Qt 6, LuaJIT, and OpenMPI include/library search paths (Fedora/Arch and Debian/Ubuntu)
+build --copt=-isystem/usr/include/qt6
+build --copt=-isystem/usr/include/qt6/QtCore
+build --copt=-isystem/usr/include/qt6/QtGui
+build --copt=-isystem/usr/include/qt6/QtWidgets
+build --copt=-isystem/usr/include/qt6/QtNetwork
+build --copt=-isystem/usr/include/qt6/QtConcurrent
+build --copt=-isystem/usr/include/qt6/QtSvg
+build --copt=-isystem/usr/include/qt6/QtSql
+build --copt=-isystem/usr/include/qt6/QtTest
+build --copt=-isystem/usr/include/x86_64-linux-gnu/qt6
+build --copt=-isystem/usr/include/x86_64-linux-gnu/qt6/QtCore
+build --copt=-isystem/usr/include/x86_64-linux-gnu/qt6/QtGui
+build --copt=-isystem/usr/include/x86_64-linux-gnu/qt6/QtWidgets
+build --copt=-isystem/usr/include/x86_64-linux-gnu/qt6/QtNetwork
+build --copt=-isystem/usr/include/x86_64-linux-gnu/qt6/QtConcurrent
+build --copt=-isystem/usr/include/x86_64-linux-gnu/qt6/QtSvg
+build --copt=-isystem/usr/include/x86_64-linux-gnu/qt6/QtSql
+build --copt=-isystem/usr/include/x86_64-linux-gnu/qt6/QtTest
+build --copt=-isystem/usr/include/aarch64-linux-gnu/qt6
+build --copt=-isystem/usr/include/aarch64-linux-gnu/qt6/QtCore
+build --copt=-isystem/usr/include/aarch64-linux-gnu/qt6/QtGui
+build --copt=-isystem/usr/include/aarch64-linux-gnu/qt6/QtWidgets
+build --copt=-isystem/usr/include/aarch64-linux-gnu/qt6/QtNetwork
+build --copt=-isystem/usr/include/aarch64-linux-gnu/qt6/QtConcurrent
+build --copt=-isystem/usr/include/aarch64-linux-gnu/qt6/QtSvg
+build --copt=-isystem/usr/include/aarch64-linux-gnu/qt6/QtSql
+build --copt=-isystem/usr/include/aarch64-linux-gnu/qt6/QtTest
+build --copt=-isystem/usr/include/luajit-2.1
+build --copt=-isystem/usr/include/openmpi-x86_64
+build --copt=-isystem/usr/include/x86_64-linux-gnu/mpi
+build --copt=-isystem/usr/include/aarch64-linux-gnu/mpi
+build --linkopt=-L/usr/lib64/openmpi/lib
+build --linkopt=-Wl,-rpath,/usr/lib64/openmpi/lib
+build --linkopt=-L/usr/lib/x86_64-linux-gnu/openmpi/lib
+build --linkopt=-Wl,-rpath,/usr/lib/x86_64-linux-gnu/openmpi/lib
+build --linkopt=-L/usr/lib/aarch64-linux-gnu/openmpi/lib
+build --linkopt=-Wl,-rpath,/usr/lib/aarch64-linux-gnu/openmpi/lib
+
 test --test_env=QT_QPA_PLATFORM=offscreen
 test --test_output=errors
+
+# Fail-fast, bounded-memory CI profile
+build:ci --nokeep_going
+build:ci --verbose_failures
+build:ci --jobs=4
+test:ci --test_env=QT_QPA_PLATFORM=offscreen
+test:ci --test_output=errors

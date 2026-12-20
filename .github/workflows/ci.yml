@@ -1,0 +1,236 @@
+name: CI (Bazel Primary, CMake First-Class)
+
+on:
+  push:
+    branches:
+      - master
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+  pull_request:
+    branches:
+      - master
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+  workflow_dispatch:
+    inputs:
+      run_meson:
+        description: 'Also run optional Meson build and core test verification'
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  bazel-build-test:
+    name: Bazel Build & Headless Tests
+    runs-on: ubuntu-24.04
+    container:
+      image: debian:trixie
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      QT_QPA_PLATFORM: "offscreen"
+      OMPI_ALLOW_RUN_AS_ROOT: "1"
+      OMPI_ALLOW_RUN_AS_ROOT_CONFIRM: "1"
+      BAZEL_DISK_CACHE: /tmp/bazel-disk-cache
+
+    steps:
+      - name: Install Bazel and Qt6/HPC build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential \
+            g++ \
+            git \
+            ca-certificates \
+            curl \
+            pkg-config \
+            qt6-base-dev \
+            qt6-base-dev-tools \
+            libqt6svg6-dev \
+            libqt6sql6-sqlite \
+            libluajit-5.1-dev \
+            libtomlplusplus-dev \
+            openmpi-bin \
+            libopenmpi-dev \
+            gdb
+          curl -fsSL "https://github.com/bazelbuild/bazelisk/releases/latest/download/bazelisk-linux-amd64" \
+            -o /usr/local/bin/bazel
+          chmod +x /usr/local/bin/bazel
+          if [ ! -e /usr/include/x86_64-linux-gnu/mpi ] && [ -d /usr/lib/x86_64-linux-gnu/openmpi/include ]; then
+            ln -s /usr/lib/x86_64-linux-gnu/openmpi/include /usr/include/x86_64-linux-gnu/mpi
+          fi
+          bazel --version
+
+      - name: Checkout repository and submodules
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Restore Bazel disk cache
+        uses: actions/cache@v6
+        with:
+          path: /tmp/bazel-disk-cache
+          key: bazel-${{ runner.os }}-${{ runner.arch }}-trixie-${{ hashFiles('MODULE.bazel', 'BUILD.bazel', 'qt_moc.bzl', '.bazelrc') }}-${{ github.sha }}
+          restore-keys: |
+            bazel-${{ runner.os }}-${{ runner.arch }}-trixie-${{ hashFiles('MODULE.bazel', 'BUILD.bazel', 'qt_moc.bzl', '.bazelrc') }}-
+            bazel-${{ runner.os }}-${{ runner.arch }}-trixie-
+
+      - name: Build all targets with Bazel (fail-fast)
+        run: |
+          mkdir -p "${BAZEL_DISK_CACHE}"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          bazel build --config=ci --disk_cache="${BAZEL_DISK_CACHE}" //...
+
+      - name: Run headless Bazel test suite
+        run: |
+          bazel test --config=ci --disk_cache="${BAZEL_DISK_CACHE}" //...
+
+  cmake-build-check:
+    name: CMake First-Class Build & Smoke Tests
+    runs-on: ubuntu-24.04
+    container:
+      image: debian:trixie
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      QT_QPA_PLATFORM: "offscreen"
+      CCACHE_DIR: /tmp/ccache-cmake
+      CCACHE_MAXSIZE: 1G
+      CCACHE_COMPRESS: "1"
+      CCACHE_BASEDIR: ${{ github.workspace }}
+
+    steps:
+      - name: Install CMake, Ninja, and Qt6 dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential \
+            g++ \
+            ccache \
+            cmake \
+            ninja-build \
+            pkg-config \
+            git \
+            ca-certificates \
+            qt6-base-dev \
+            qt6-base-dev-tools \
+            libqt6svg6-dev \
+            libqt6sql6-sqlite \
+            libluajit-5.1-dev \
+            libtomlplusplus-dev \
+            openmpi-bin \
+            libopenmpi-dev
+
+      - name: Checkout repository and submodules
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Restore ccache for CMake
+        uses: actions/cache@v6
+        with:
+          path: /tmp/ccache-cmake
+          key: ccache-cmake-${{ runner.os }}-${{ runner.arch }}-trixie-${{ hashFiles('CMakeLists.txt') }}-${{ github.sha }}
+          restore-keys: |
+            ccache-cmake-${{ runner.os }}-${{ runner.arch }}-trixie-${{ hashFiles('CMakeLists.txt') }}-
+            ccache-cmake-${{ runner.os }}-${{ runner.arch }}-trixie-
+
+      - name: Configure and build GridLock with CMake
+        run: |
+          mkdir -p "${CCACHE_DIR}"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          cmake -S external/Qt-Advanced-Stylesheets -B external/Qt-Advanced-Stylesheets/build -G Ninja \
+            -DQT_VERSION_MAJOR=6 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/usr \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DACSS_BUILD_EXAMPLES=OFF
+          cmake --build external/Qt-Advanced-Stylesheets/build -j 4
+          cmake --install external/Qt-Advanced-Stylesheets/build
+          ldconfig
+
+          cmake -S . -B build-cmake -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=ON \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build build-cmake -j 4 --target \
+            gridlock \
+            test_editor_core \
+            test_refactor_validator \
+            test_refactor_registry \
+            test_refactor_languages \
+            test_lsp_refactor_adapter
+
+      - name: Run targeted CTest verification
+        run: |
+          QT_QPA_PLATFORM=offscreen ctest --test-dir build-cmake \
+            -R "^(test_editor_core|test_refactor_validator|test_refactor_registry|test_refactor_languages|test_lsp_refactor_adapter)$" \
+            --output-on-failure
+
+  meson-optional-check:
+    name: Meson Optional Build Check
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_meson }}
+    runs-on: ubuntu-24.04
+    container:
+      image: debian:trixie
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      QT_QPA_PLATFORM: "offscreen"
+
+    steps:
+      - name: Install Meson and Qt6 dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential \
+            g++ \
+            cmake \
+            meson \
+            ninja-build \
+            pkg-config \
+            git \
+            ca-certificates \
+            qt6-base-dev \
+            qt6-base-dev-tools \
+            libqt6svg6-dev \
+            libqt6sql6-sqlite \
+            libluajit-5.1-dev \
+            libtomlplusplus-dev \
+            openmpi-bin \
+            libopenmpi-dev
+
+      - name: Checkout repository and submodules
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Build and verify with Meson
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          cmake -S external/Qt-Advanced-Stylesheets -B external/Qt-Advanced-Stylesheets/build -G Ninja \
+            -DQT_VERSION_MAJOR=6 -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DACSS_BUILD_EXAMPLES=OFF
+          ninja -C external/Qt-Advanced-Stylesheets/build
+          ninja -C external/Qt-Advanced-Stylesheets/build install
+          ldconfig
+          meson setup builddir --buildtype=release
+          meson compile -C builddir -j 4
+          QT_QPA_PLATFORM=offscreen meson test -C builddir --num-processes=4 --print-errorlogs \
+            test_editor_core test_refactor_validator test_refactor_registry test_refactor_languages test_lsp_refactor_adapter

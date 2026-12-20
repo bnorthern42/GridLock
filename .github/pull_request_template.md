@@ -33,8 +33,8 @@
 - [ ] Summary of problem and verified root cause included (no unverified/blind changes).
 - [ ] Sanitized GDB/MI trace or minimal reproducer attached (required for GDB/MPI/Slurm/cluster fixes).
 - [ ] Added or updated unit / headless UI regression test covering the change (fails before fix, passes after).
-- [ ] Built and verified locally with zero warnings (`ninja -C builddir` and `QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs`).
-- [ ] All modified and new C++ source and header files are strictly under `800` lines (`agent.md`).
+- [ ] Built and verified locally with zero warnings (`bazel build //...` and `bazel test //... --test_output=errors`).
+- [ ] All modified and new C++ source and header files are strictly under `950` lines (`agent.md`).
 - [ ] Plugin C ABI (`include/gridlock/plugin_api.h`) backward compatibility preserved (no reordered, removed, or altered callback signatures).
 - [ ] No `.gridlock/` or temporary build artifacts are staged, and no unit tests scrape `.md` documentation files.
 

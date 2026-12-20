@@ -37,9 +37,9 @@ sudo apt install ./gridlock_0.17.5_arm64.deb
 
 ---
 
-## 2. Quick Meson Source Build (Canonical)
+## 2. Quick CMake Source Build (First-Class User Build)
 
-Meson (`meson.build`) is GridLock's canonical build, test, and release system. Run all configure, compile, and test steps as your normal user (never run `sudo` on `meson setup` or `meson compile`).
+CMake (`CMakeLists.txt`) is GridLock's first-class source build system for end users and IDE integration. Bazel (`BUILD.bazel`) is the primary CI and fast incremental developer runner, and Meson (`meson.build`) remains fully supported. Run all configure, compile, and test steps as your normal user (never run `sudo` on configure or compile steps).
 
 ```bash
 git clone --recurse-submodules https://github.com/bnorthern42/GridLock.git
@@ -51,19 +51,19 @@ cmake -S external/Qt-Advanced-Stylesheets \
       -G Ninja -DQT_VERSION_MAJOR=6 -DCMAKE_BUILD_TYPE=Release
 ninja -C external/Qt-Advanced-Stylesheets/build
 
-# 2. Configure and compile GridLock (as normal user):
-meson setup builddir
-meson compile -C builddir
+# 2. Configure and compile GridLock with CMake + Ninja (as normal user):
+cmake -S . -B build-cmake -G Ninja -DBUILD_TESTING=ON
+cmake --build build-cmake -j
 
 # 3. Launch directly from the build directory:
-./builddir/gridlock
+./build-cmake/gridlock
 
-# 4. Run all 78 headless test suites:
-QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs
+# 4. Run headless CTest suites:
+QT_QPA_PLATFORM=offscreen ctest --test-dir build-cmake --output-on-failure
 ```
 
 > [!TIP]
-> On 6 GB `aarch64` single-board computers (such as Orange Pi 4 Pro or Raspberry Pi 5), pass `-j 2` or `-j 3` to `meson compile -C builddir` to stay within physical RAM.
+> On 6 GB `aarch64` single-board computers (such as Orange Pi 4 Pro or Raspberry Pi 5), pass `-j 2` or `-j 3` to `cmake --build build-cmake -j 2` (or `meson compile -C builddir -j 2`) to stay within physical RAM.
 
 ---
 
@@ -173,47 +173,41 @@ nix develop
 </details>
 
 <details>
-<summary><strong>CMake Build &amp; Test</strong></summary>
+<summary><strong>Bazel Build &amp; Test (Primary CI / Fast Developer Runner)</strong></summary>
 
-Root `CMakeLists.txt` mirrors `meson.build` (all layered static libraries, `libgridlock_pmpi.so`, optional `libgridlock_lua.so`, `gridlock`, and all 77 offscreen CTest suites) for IDE integration and local development.
+Root `MODULE.bazel`, `BUILD.bazel`, `qt_moc.bzl`, and `.bazelrc` provide GridLock's primary CI and fast incremental developer Bzlmod build graph (`gridlock`, `libgridlock_pmpi.so`, `libgridlock_pthread.so`, `libgridlock_lua.so`, static `qtadvancedcss`, and 40 headless test targets). `.bazelrc` configures standard Fedora/Arch and Debian/Ubuntu Qt 6, LuaJIT, and OpenMPI search paths plus `QT_QPA_PLATFORM=offscreen` automatically:
 
 ```bash
-cmake -S . -B build-cmake -G Ninja -DBUILD_TESTING=ON
-cmake --build build-cmake -j
-QT_QPA_PLATFORM=offscreen ctest --test-dir build-cmake --output-on-failure
+bazel build //...
+bazel test //... --test_output=errors
 
-# Run a single targeted test suite:
-QT_QPA_PLATFORM=offscreen ctest --test-dir build-cmake -R test_editor_core --output-on-failure
+# Fail-fast bounded-memory CI profile:
+bazel build --config=ci //...
+bazel test --config=ci //...
 ```
-
-Optional CMake cache toggles mirror `meson_options.txt`: `-DBUILD_TESTING=ON|OFF` (or `-DGRIDLOCK_BUILD_TESTS=ON|OFF`), `-DGRIDLOCK_ENABLE_LUA=AUTO|ON|OFF`, `-DGRIDLOCK_ENABLE_QTERMWIDGET=AUTO|ON|OFF`, `-DGRIDLOCK_ENABLE_CAPSTONE=AUTO|ON|OFF`, `-DGRIDLOCK_ENABLE_ELFUTILS=AUTO|ON|OFF`, `-DGRIDLOCK_ENABLE_TREESITTER=AUTO|ON|OFF`, and `-DGRIDLOCK_PLUGIN_PLAYGROUND=ON|OFF`.
 
 </details>
 
 <details>
-<summary><strong>Bazel Build &amp; Test</strong></summary>
+<summary><strong>CMake Options &amp; Meson Build (Supported)</strong></summary>
 
-Root `MODULE.bazel`, `BUILD.bazel`, `qt_moc.bzl`, and `.bazelrc` provide a Bzlmod build graph (`gridlock`, `libgridlock_pmpi.so`, `libgridlock_lua.so`, static `qtadvancedcss`, and 10 headless test targets). Pass host system Qt 6, LuaJIT, and OpenMPI include/library paths via `-isystem` and `-L`:
+### CMake Cache Toggles (`CMakeLists.txt`)
+
+Optional CMake cache toggles mirror `meson_options.txt`: `-DBUILD_TESTING=ON|OFF` (or `-DGRIDLOCK_BUILD_TESTS=ON|OFF`), `-DGRIDLOCK_ENABLE_LUA=AUTO|ON|OFF`, `-DGRIDLOCK_ENABLE_QTERMWIDGET=AUTO|ON|OFF`, `-DGRIDLOCK_ENABLE_CAPSTONE=AUTO|ON|OFF`, `-DGRIDLOCK_ENABLE_ELFUTILS=AUTO|ON|OFF`, `-DGRIDLOCK_ENABLE_TREESITTER=AUTO|ON|OFF`, and `-DGRIDLOCK_PLUGIN_PLAYGROUND=ON|OFF`.
 
 ```bash
-BAZEL_FLAGS=(
-  --copt=-isystem/usr/include/qt6
-  --copt=-isystem/usr/include/qt6/QtCore
-  --copt=-isystem/usr/include/qt6/QtGui
-  --copt=-isystem/usr/include/qt6/QtWidgets
-  --copt=-isystem/usr/include/qt6/QtNetwork
-  --copt=-isystem/usr/include/qt6/QtConcurrent
-  --copt=-isystem/usr/include/qt6/QtSvg
-  --copt=-isystem/usr/include/qt6/QtSql
-  --copt=-isystem/usr/include/qt6/QtTest
-  --copt=-isystem/usr/include/luajit-2.1
-  --copt=-isystem/usr/include/openmpi-x86_64
-  --linkopt=-L/usr/lib64/openmpi/lib
-  --linkopt=-Wl,-rpath,/usr/lib64/openmpi/lib
-)
+# Run a single targeted CTest suite:
+QT_QPA_PLATFORM=offscreen ctest --test-dir build-cmake -R test_editor_core --output-on-failure
+```
 
-bazel build //... "${BAZEL_FLAGS[@]}"
-bazel test //... "${BAZEL_FLAGS[@]}" --test_env=QT_QPA_PLATFORM=offscreen --test_output=errors
+### Meson + Ninja Build (Supported)
+
+Meson (`meson.build`) remains fully supported for source builds and `.deb`/AppImage release packaging:
+
+```bash
+meson setup builddir
+meson compile -C builddir
+QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs
 ```
 
 </details>

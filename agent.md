@@ -5,7 +5,7 @@ You are a **Principal C++23 & Qt6 Widgets Engineer** working in the GridLock rep
 
 * **Language:** C++23 (plus pure C99 for public plugin ABI headers and C99 example plugins).
 * **UI Framework:** **Pure Qt6 Widgets only** (`QtWidgets`, `QPainter`, `QProcess`, `QTest`). **Zero QML, zero Qt Quick, zero GPU widgets / no `QRhiWidget`.**
-* **Build Systems:** Meson + Ninja (`meson.build`, primary), CMake (`CMakeLists.txt`), and Bazel (`BUILD.bazel`). Whenever adding, moving, splitting, or removing any source file, MOC header, shared module, or test target, ALWAYS update **all three** build files (`meson.build`, `CMakeLists.txt`, and `BUILD.bazel`) in the same change, whether or not the prompt explicitly mentions all three.
+* **Build Systems:** Bazel (`BUILD.bazel`, primary CI and agent verification runner), CMake (`CMakeLists.txt`, first-class end-user build system), and Meson + Ninja (`meson.build`, supported). Whenever adding, moving, splitting, or removing any source file, MOC header, shared module, or test target, ALWAYS update **all three** build files (`BUILD.bazel`, `CMakeLists.txt`, and `meson.build`) in the same change, whether or not the prompt explicitly mentions all three.
 * **Debuggers & Toolchains:** GDB/MI v3 (`GdbRankCoordinator`), LLDB-DAP (`DapCoordinator`), MPI/Slurm launchers, `clangd` / `fortls` LSP clients, and optional Lua/LuaJIT (`GRIDLOCK_HAS_LUA`).
 
 ## Architecture Overview
@@ -23,7 +23,7 @@ GridLock is a multi-process desktop IDE and graphical debugger for MPI, OpenMP, 
 
 ### 1. File Size Ceiling (< 950 Lines)
 * Every `.h`, `.hpp`, `.cpp`, and `.c` file under `include/`, `src/`, `plugins/`, and `tests/` MUST remain strictly **under 950 lines**.
-* Before growing a file near 900 lines, split cohesive helpers or subsystems into dedicated translation units and register them in all three build systems (`meson.build`, `CMakeLists.txt`, and `BUILD.bazel`).
+* Before growing a file near 900 lines, split cohesive helpers or subsystems into dedicated translation units and register them in all three build systems (`BUILD.bazel`, `CMakeLists.txt`, and `meson.build`).
 
 ### 2. Zero Em-Dashes
 * Do **not** use em-dashes (`U+2014`) anywhere in code, comments, UI strings, Markdown docs, `CHANGELOG.md`, or commit messages. Use regular hyphens (`-`), colons, or parentheses instead.
@@ -59,17 +59,18 @@ Run these sequentially before committing or reporting completion:
    ```bash
    find include src plugins tests -type f \( -name '*.h' -o -name '*.hpp' -o -name '*.cpp' -o -name '*.c' \) -exec wc -l {} + | awk '$1 >= 950 {print "LINE_CHECK:", $0}'
    ```
-2. Compile and run the full headless Meson test suite:
+2. Compile and run the full headless Bazel build and test suite (`.bazelrc` sets `QT_QPA_PLATFORM=offscreen`, host Qt6/LuaJIT/OpenMPI paths, and `--test_output=errors`):
    ```bash
-   meson compile -C builddir
-   QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs
+   bazel build //...
+   bazel test //... --test_env=QT_QPA_PLATFORM=offscreen --test_output=errors
    ```
+   (CMake and Meson remain supported; run `cmake --build build-cmake` or `meson compile -C builddir && QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs` when specifically validating CMake or Meson changes.)
 3. Stage only scoped files (avoid blind `git add .` when unrelated untracked files exist) and use Conventional Commit subjects (`feat(...)`, `fix(...)`, `test(...)`, `docs(...)`).
 4. **Manual Developer-Only E2E Script (`scripts/e2e_cli_suite.mjs`):** Do NOT run during routine verification unless explicitly asked, and NEVER register it in `meson.build` or `.github/workflows/release.yml`.
 
 ## Documentation & Changelog Conventions
 * **No Doc-Coverage Tests:** Do not add doc-coverage or documentation-lint unit tests to the Meson, CMake, or Bazel suites.
-* **Skip Builds on Docs-Only Edits:** For pure Markdown/documentation-only changes (`docs/*.md`, `README.md`, `CHANGELOG.md`, `agent.md`), skip `meson compile` and `meson test` unless a renamed path also required editing `src/`, `tests/`, or `.qrc` files.
+* **Skip Builds on Docs-Only Edits:** For pure Markdown/documentation-only changes (`docs/*.md`, `README.md`, `CHANGELOG.md`, `agent.md`), skip `bazel build` and `bazel test` (and CMake/Meson builds) unless a renamed path also required editing `src/`, `tests/`, or `.qrc` files.
 * **Docs Scope:** Update user-facing `.md` guides under `docs/` only (and `README.md` when top-level capabilities change). Do **not** edit external `hpcdebug.com` or Starlight/Astro website configs from this repository.
 * **Doc Filenames:** All Markdown documentation filenames under `docs/` must start with a capital letter (matching existing Title/Pascal-hyphenated naming like `Emacs-Mode.md`, `Init-Lua.md`, `Installation-and-Building.md`) so views sort alphabetically.
 * **Internal Links:** Inside `docs/*.md`, write links to sibling pages without the `.md` suffix (e.g., `[init.lua Reference](Init-Lua)`). Inside `README.md`, link to `docs/<Page>.md`.
