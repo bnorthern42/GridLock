@@ -404,7 +404,10 @@ void GitPlumbingInspectorDialog::setRepositoryRoot(const QString& repoRoot) {
 }
 
 void GitPlumbingInspectorDialog::registerRepoActionButton(QPushButton* btn) {
-  if (btn) m_repoActionButtons.append(btn);
+  constexpr qsizetype kMaxRepoButtons = 64;
+  if (btn && m_repoActionButtons.size() < kMaxRepoButtons && !m_repoActionButtons.contains(btn)) {
+    m_repoActionButtons.append(btn);
+  }
 }
 
 void GitPlumbingInspectorDialog::updateRepoActionStates() {

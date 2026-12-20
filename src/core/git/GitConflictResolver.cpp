@@ -11,6 +11,8 @@
 #include <QSaveFile>
 #include <QStringList>
 
+#include <algorithm>
+
 namespace gridlock::core::git {
 
 namespace {
@@ -50,25 +52,36 @@ QStringList splitLinesPreservingStyle(const QString& text, QString* lineEndingOu
   return normalized.split(QLatin1Char('\n'));
 }
 
-QString replacementTextFor(const GitConflictBlock& blk, ConflictChoice choice, const QString& eol) {
-  QString out;
+void appendChosenBlockLines(const QStringList& lines,
+                            const GitConflictBlock& blk,
+                            ConflictChoice choice,
+                            QStringList& out) {
+  const int oursEnd = (blk.baseLine >= 0) ? blk.baseLine : blk.sepLine;
+  const int oursStart = blk.startLine + 1;
+  const int theirsStart = blk.sepLine + 1;
+  const int theirsEnd = blk.endLine;
+  const int n = static_cast<int>(lines.size());
+
+  auto appendRange = [&](int from, int to) {
+    const int clampedFrom = (std::max)(0, from);
+    const int clampedTo = (std::min)(n, to);
+    for (int idx = clampedFrom; idx < clampedTo; ++idx) {
+      out.append(lines[idx]);
+    }
+  };
+
   switch (choice) {
     case ConflictChoice::AcceptOurs:
-      out = blk.oursContent;
+      appendRange(oursStart, oursEnd);
       break;
     case ConflictChoice::AcceptTheirs:
-      out = blk.theirsContent;
+      appendRange(theirsStart, theirsEnd);
       break;
     case ConflictChoice::AcceptBoth:
-      if (blk.oursContent.isEmpty()) out = blk.theirsContent;
-      else if (blk.theirsContent.isEmpty()) out = blk.oursContent;
-      else out = blk.oursContent + QLatin1Char('\n') + blk.theirsContent;
+      appendRange(oursStart, oursEnd);
+      appendRange(theirsStart, theirsEnd);
       break;
   }
-  if (eol == QStringLiteral("\r\n")) {
-    out.replace(QLatin1Char('\n'), QStringLiteral("\r\n"));
-  }
-  return out;
 }
 
 }  // namespace
@@ -174,12 +187,13 @@ QVector<GitConflictBlock> GitConflictResolver::parseConflicts(const QString& tex
 }
 
 bool GitConflictResolver::hasConflictMarkers(const QString& text) {
-  if (!parseConflicts(text).isEmpty()) return true;
   QString eol;
   bool trailingNl = false;
   for (const QString& raw : splitLinesPreservingStyle(text, &eol, &trailingNl)) {
     const QString line = stripCr(raw);
-    if (isOursMarker(line) || isTheirsMarker(line) || isBaseMarker(line)) return true;
+    if (isOursMarker(line) || isBaseMarker(line) || isSepMarker(line) || isTheirsMarker(line)) {
+      return true;
+    }
   }
   return false;
 }
@@ -197,20 +211,16 @@ QString GitConflictResolver::resolveConflictAt(const QString& text,
 
   QStringList out;
   out.reserve(lines.size());
-  for (int i = 0; i < blk.startLine; ++i) {
+  for (int i = 0; i < blk.startLine && i < lines.size(); ++i) {
     out.append(lines[i]);
   }
-  const QString chosen = replacementTextFor(blk, choice, QStringLiteral("\n"));
-  if (!chosen.isEmpty()) {
-    out.append(chosen.split(QLatin1Char('\n')));
-  }
+  appendChosenBlockLines(lines, blk, choice, out);
   for (int i = blk.endLine + 1; i < lines.size(); ++i) {
     out.append(lines[i]);
   }
 
   QString joined = out.join(eol);
-  if (trailingNl && !joined.isEmpty()) joined.append(eol);
-  else if (trailingNl && joined.isEmpty() && !text.isEmpty()) joined.append(eol);
+  if (trailingNl && !out.isEmpty()) joined.append(eol);
   return joined;
 }
 
@@ -229,10 +239,7 @@ QString GitConflictResolver::resolveAllConflicts(const QString& text, ConflictCh
     while (cursor < blk.startLine && cursor < lines.size()) {
       out.append(lines[cursor++]);
     }
-    const QString chosen = replacementTextFor(blk, choice, QStringLiteral("\n"));
-    if (!chosen.isEmpty()) {
-      out.append(chosen.split(QLatin1Char('\n')));
-    }
+    appendChosenBlockLines(lines, blk, choice, out);
     cursor = blk.endLine + 1;
   }
   while (cursor < lines.size()) {
@@ -240,7 +247,7 @@ QString GitConflictResolver::resolveAllConflicts(const QString& text, ConflictCh
   }
 
   QString joined = out.join(eol);
-  if (trailingNl && !joined.isEmpty()) joined.append(eol);
+  if (trailingNl && !out.isEmpty()) joined.append(eol);
   return joined;
 }
 

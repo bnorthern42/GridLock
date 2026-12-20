@@ -577,6 +577,12 @@ void GitCommitInspectorWidget::fetchCommitMetadata() {
               m_metadataPane->setPlainText(QString::fromUtf8(raw).trimmed());
             }
           });
+  connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError errCode) {
+    if (errCode == QProcess::FailedToStart || proc->state() == QProcess::NotRunning) {
+      if (m_metaProc == proc) m_metaProc = nullptr;
+      proc->deleteLater();
+    }
+  });
   proc->start(QStringLiteral("git"),
               {QStringLiteral("show"), QStringLiteral("--no-patch"), QStringLiteral("--show-notes"),
                QStringLiteral("--format=Commit:    %H%nParents:   %P%nAuthor:    %an <%ae> (%ai)%nCommitter: %cn <%ce> (%ci)%n%n%B%nNotes:%n%N"),
@@ -615,6 +621,12 @@ void GitCommitInspectorWidget::fetchChangedFiles() {
             m_filesList->setCurrentRow(0);
             m_filesList->blockSignals(false);
           });
+  connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError errCode) {
+    if (errCode == QProcess::FailedToStart || proc->state() == QProcess::NotRunning) {
+      if (m_filesProc == proc) m_filesProc = nullptr;
+      proc->deleteLater();
+    }
+  });
   proc->start(QStringLiteral("git"),
               {QStringLiteral("diff-tree"), QStringLiteral("--no-commit-id"),
                QStringLiteral("--name-status"), QStringLiteral("-r"), QStringLiteral("--root"),
@@ -644,6 +656,15 @@ void GitCommitInspectorWidget::fetchDiffForFile(const QString& filePath) {
               m_diffView->setUnifiedDiff(tr("(Unable to load diff for selected commit.)"));
             }
           });
+  connect(proc, &QProcess::errorOccurred, this, [this, proc, gen](QProcess::ProcessError errCode) {
+    if (errCode == QProcess::FailedToStart || proc->state() == QProcess::NotRunning) {
+      if (m_diffProc == proc) m_diffProc = nullptr;
+      proc->deleteLater();
+      if (gen == m_generation && m_diffView) {
+        m_diffView->setUnifiedDiff(tr("(Unable to start git for diff.)"));
+      }
+    }
+  });
   QStringList args = {QStringLiteral("show"),
                       QStringLiteral("--no-color"),
                       QStringLiteral("--format="),

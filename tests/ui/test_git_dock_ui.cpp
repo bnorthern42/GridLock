@@ -714,14 +714,14 @@ class TestGitDockUi final : public QObject {
 
     // 4. GitPatchEmailDialog & GitPlumbingInspectorDialog disable repo-dependent actions when repoRoot is empty.
     {
-      gridlock::ui::GitPatchEmailDialog emptyPatchDlg{QString{}};
+      gridlock::ui::GitPatchEmailDialog emptyPatchDlg(QString(), 0);
       auto* applyBtn = emptyPatchDlg.findChild<QPushButton*>(QStringLiteral("gitPatchApplyBtn"));
       auto* fmtBtn = emptyPatchDlg.findChild<QPushButton*>(QStringLiteral("gitPatchFormatBtn"));
       QVERIFY(applyBtn && !applyBtn->isEnabled());
       QVERIFY(fmtBtn && !fmtBtn->isEnabled());
       QVERIFY(applyBtn->toolTip().contains(QStringLiteral("Git repository"), Qt::CaseInsensitive));
 
-      gridlock::ui::GitPlumbingInspectorDialog emptyPlumbingDlg{QString{}};
+      gridlock::ui::GitPlumbingInspectorDialog emptyPlumbingDlg(QString(), 0);
       auto* runBtn = emptyPlumbingDlg.findChild<QPushButton*>(QStringLiteral("gitPlumbingRunBtn"));
       QVERIFY(runBtn && !runBtn->isEnabled());
       emptyPlumbingDlg.setRepositoryRoot(repoDir.path());

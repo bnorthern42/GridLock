@@ -176,29 +176,15 @@ void GitStagingTab::setupUi() {
   m_stageFileBtn = new QPushButton(tr("Stage File"), this);
   m_stageFileBtn->setObjectName(QStringLiteral("gitStageFileBtn"));
   m_stageFileBtn->setAccessibleName(tr("Stage selected file"));
-  connect(m_stageFileBtn, &QPushButton::clicked, this, [this]() {
-    const QString path = selectedFilePath();
-    if (m_repoRoot.isEmpty() || path.isEmpty()) return;
-    runGitAsync(QStringLiteral("add"), {QStringLiteral("add"), QStringLiteral("--"), path}, {},
-                [this](bool ok, const QString&, const QString& err) {
-                  if (!ok) setStatusText(err, true);
-                  else refreshAll();
-                });
-  });
+  connect(m_stageFileBtn, &QPushButton::clicked, this,
+          [this]() { stageOrUnstageFile(selectedFilePath(), false); });
   topRow->addWidget(m_stageFileBtn);
 
   m_unstageFileBtn = new QPushButton(tr("Unstage File"), this);
   m_unstageFileBtn->setObjectName(QStringLiteral("gitUnstageFileBtn"));
   m_unstageFileBtn->setAccessibleName(tr("Unstage selected file"));
-  connect(m_unstageFileBtn, &QPushButton::clicked, this, [this]() {
-    const QString path = selectedFilePath();
-    if (m_repoRoot.isEmpty() || path.isEmpty()) return;
-    runGitAsync(QStringLiteral("reset"), {QStringLiteral("reset"), QStringLiteral("HEAD"), QStringLiteral("--"), path}, {},
-                [this](bool ok, const QString&, const QString& err) {
-                  if (!ok) setStatusText(err, true);
-                  else refreshAll();
-                });
-  });
+  connect(m_unstageFileBtn, &QPushButton::clicked, this,
+          [this]() { stageOrUnstageFile(selectedFilePath(), true); });
   topRow->addWidget(m_unstageFileBtn);
 
   m_viewUnstagedBtn = new QPushButton(tr("Unstaged Diff"), this);
@@ -501,10 +487,17 @@ void GitStagingTab::runGitAsync(const QString& op, const QStringList& args, cons
             const bool ok = (status == QProcess::NormalExit && code == 0);
             if (cb) cb(ok, out, ok ? QString() : (err.isEmpty() ? QStringLiteral("git %1 failed").arg(op) : err));
           });
-  connect(proc, &QProcess::errorOccurred, this, [this, proc, slot](QProcess::ProcessError) {
-    if (slot && *slot == proc) *slot = nullptr;
-    proc->deleteLater();
-  });
+  connect(proc, &QProcess::errorOccurred, this,
+          [this, proc, op, gen, slot](QProcess::ProcessError errCode) {
+            const QString err = proc->errorString();
+            if (errCode == QProcess::FailedToStart || proc->state() == QProcess::NotRunning) {
+              if (slot && *slot == proc) *slot = nullptr;
+              proc->deleteLater();
+              if (gen == m_generation) {
+                setStatusText(tr("Failed to start git %1: %2").arg(op, err), true);
+              }
+            }
+          });
   proc->start(QStringLiteral("git"), args);
 }
 
@@ -683,6 +676,21 @@ void GitStagingTab::loadDiffForSelectedFile(bool cached) {
   &m_diffProc);
 }
 
+void GitStagingTab::stageOrUnstageFile(const QString& relPath, bool unstage) {
+  if (m_repoRoot.isEmpty() || relPath.isEmpty()) return;
+  const QString op = unstage ? QStringLiteral("reset") : QStringLiteral("add");
+  const QStringList args = unstage
+                               ? QStringList{QStringLiteral("reset"), QStringLiteral("HEAD"),
+                                             QStringLiteral("--"), relPath}
+                               : QStringList{QStringLiteral("add"), QStringLiteral("--"), relPath};
+  runGitAsync(op, args, {},
+              [this](bool ok, const QString&, const QString& err) {
+                if (!ok) setStatusText(err, true);
+                else refreshAll();
+              },
+              &m_mutProc);
+}
+
 void GitStagingTab::stageOrUnstageSelectedHunk(bool unstage) {
   if (m_repoRoot.isEmpty() || !m_hunkCombo) return;
   const int idx = m_hunkCombo->currentIndex();
@@ -778,13 +786,15 @@ void GitStagingTab::openSelectedFileInEditor() {
 
 void GitStagingTab::openConflictResolverForFile(const QString& relativeFilePath) {
   if (m_repoRoot.isEmpty() || relativeFilePath.trimmed().isEmpty()) return;
+  const QPointer<GitStagingTab> self(this);
   GitConflictResolverDialog dlg(m_repoRoot, relativeFilePath.trimmed(), this);
   connect(&dlg, &GitConflictResolverDialog::openFileRequested, this,
           &GitStagingTab::openFileRequested);
   connect(&dlg, &GitConflictResolverDialog::fileResolvedAndStaged, this,
-          [this](const QString& rel) {
-            setStatusText(tr("Resolved and staged '%1'.").arg(rel));
-            refreshAll();
+          [self](const QString& rel) {
+            if (!self) return;
+            self->setStatusText(tr("Resolved and staged '%1'.").arg(rel));
+            self->refreshAll();
           });
   dlg.exec();
 }
@@ -822,21 +832,8 @@ void GitStagingTab::showFilesContextMenu(const QPoint& pos) {
   }
 
   menu.addSeparator();
-  menu.addAction(tr("Stage File"), this, [this, relPath]() {
-    runGitAsync(QStringLiteral("add"), {QStringLiteral("add"), QStringLiteral("--"), relPath}, {},
-                [this](bool ok, const QString&, const QString& err) {
-                  if (!ok) setStatusText(err, true);
-                  else refreshAll();
-                });
-  });
-  menu.addAction(tr("Unstage File"), this, [this, relPath]() {
-    runGitAsync(QStringLiteral("reset"),
-                {QStringLiteral("reset"), QStringLiteral("HEAD"), QStringLiteral("--"), relPath}, {},
-                [this](bool ok, const QString&, const QString& err) {
-                  if (!ok) setStatusText(err, true);
-                  else refreshAll();
-                });
-  });
+  menu.addAction(tr("Stage File"), this, [this, relPath]() { stageOrUnstageFile(relPath, false); });
+  menu.addAction(tr("Unstage File"), this, [this, relPath]() { stageOrUnstageFile(relPath, true); });
 
   menu.exec(m_filesTable->viewport()->mapToGlobal(pos));
 }

@@ -73,6 +73,7 @@ class GitStagingTab final : public QWidget {
   void refreshStatus();
   void updateMergeBannerState();
   void loadDiffForSelectedFile(bool cached);
+  void stageOrUnstageFile(const QString& relPath, bool unstage);
   void stageOrUnstageSelectedHunk(bool unstage);
   void openSelectedFileInEditor();
   void showFilesContextMenu(const QPoint& pos);

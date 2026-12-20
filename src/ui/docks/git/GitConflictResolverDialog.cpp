@@ -31,6 +31,12 @@
 
 namespace gridlock::ui {
 
+namespace {
+
+constexpr qint64 kMaxConflictFileBytes = 4 * 1024 * 1024;
+
+}  // namespace
+
 GitConflictResolverDialog::GitConflictResolverDialog(const QString& repoRoot,
                                                      const QString& relativeFilePath,
                                                      QWidget* parent)
@@ -194,11 +200,23 @@ GitConflictResolverDialog::GitConflictResolverDialog(const QString& repoRoot,
 }
 
 GitConflictResolverDialog::~GitConflictResolverDialog() {
+  ++m_stageGeneration;
   m_stageProc = nullptr;
   core::git::stopAndReapChildGitProcesses(this);
 }
 
 void GitConflictResolverDialog::reloadFromDisk() {
+  const QFileInfo fi(m_absPath);
+  if (fi.exists() && fi.size() > kMaxConflictFileBytes) {
+    m_editorView->clear();
+    m_conflicts.clear();
+    m_currentIndex = -1;
+    setStatusMessage(tr("'%1' exceeds 4 MiB preview limit. Click Open in Editor to resolve manually.")
+                         .arg(m_relPath),
+                     true);
+    refreshConflictState();
+    return;
+  }
   QFile f(m_absPath);
   if (!f.open(QIODevice::ReadOnly)) {
     m_editorView->clear();
@@ -208,7 +226,7 @@ void GitConflictResolverDialog::reloadFromDisk() {
     refreshConflictState();
     return;
   }
-  const QString content = QString::fromUtf8(f.readAll());
+  const QString content = QString::fromUtf8(f.read(kMaxConflictFileBytes));
   m_editorView->setPlainText(content);
   setStatusMessage(tr("Loaded '%1' from disk.").arg(m_relPath), false);
   refreshConflictState();
@@ -354,7 +372,7 @@ void GitConflictResolverDialog::applyChoiceToAll(core::git::ConflictChoice choic
 }
 
 void GitConflictResolverDialog::onMarkResolvedAndStage() {
-  if (m_repoRoot.isEmpty() || m_relPath.isEmpty()) return;
+  if (m_repoRoot.isEmpty() || m_relPath.isEmpty() || m_stageProc != nullptr) return;
   const QString currentText = m_editorView ? m_editorView->toPlainText() : QString();
   if (core::git::GitConflictResolver::hasConflictMarkers(currentText)) {
     const auto ans = QMessageBox::warning(
@@ -365,33 +383,42 @@ void GitConflictResolverDialog::onMarkResolvedAndStage() {
     if (ans != QMessageBox::Yes) return;
   }
 
-  core::git::cancelGitProcessAsync(m_stageProc.data());
+  ++m_stageGeneration;
+  const uint64_t gen = m_stageGeneration;
   auto* proc = new QProcess(this);
   m_stageProc = proc;
+  if (m_stageBtn) m_stageBtn->setEnabled(false);
   proc->setWorkingDirectory(m_repoRoot);
   QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
   env.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
   proc->setProcessEnvironment(env);
 
   connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
-          [this, proc](int code, QProcess::ExitStatus st) {
+          [this, proc, gen](int code, QProcess::ExitStatus st) {
             const QString err = QString::fromUtf8(proc->readAllStandardError()).trimmed();
             if (m_stageProc == proc) m_stageProc = nullptr;
             proc->deleteLater();
+            if (gen != m_stageGeneration) return;
             if (st == QProcess::NormalExit && code == 0) {
               setStatusMessage(tr("Marked '%1' as resolved and staged.").arg(m_relPath), false);
               emit fileResolvedAndStaged(m_relPath);
               accept();
             } else {
+              if (m_stageBtn) m_stageBtn->setEnabled(true);
               setStatusMessage(tr("Failed to stage '%1': %2").arg(m_relPath, err), true);
             }
           });
-  connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError) {
-    const QString err = proc->errorString();
-    if (m_stageProc == proc) m_stageProc = nullptr;
-    proc->deleteLater();
-    setStatusMessage(tr("Failed to start git add: %1").arg(err), true);
-  });
+  connect(proc, &QProcess::errorOccurred, this,
+          [this, proc, gen](QProcess::ProcessError errCode) {
+            const QString err = proc->errorString();
+            if (errCode == QProcess::FailedToStart || proc->state() == QProcess::NotRunning) {
+              if (m_stageProc == proc) m_stageProc = nullptr;
+              proc->deleteLater();
+            }
+            if (gen != m_stageGeneration) return;
+            if (m_stageBtn) m_stageBtn->setEnabled(true);
+            setStatusMessage(tr("Failed to start git add: %1").arg(err), true);
+          });
   proc->start(QStringLiteral("git"), {QStringLiteral("add"), QStringLiteral("--"), m_relPath});
   proc->closeWriteChannel();
 }

@@ -12,6 +12,8 @@
 #include <QString>
 #include <QVector>
 
+#include <cstdint>
+
 class QLabel;
 class QPlainTextEdit;
 class QProcess;
@@ -63,6 +65,7 @@ class GitConflictResolverDialog final : public QDialog {
   QString m_absPath;
   QVector<core::git::GitConflictBlock> m_conflicts;
   int m_currentIndex = -1;
+  uint64_t m_stageGeneration = 1;
   bool m_statusIsError = false;
 
   QLabel* m_fileLabel = nullptr;

@@ -13,8 +13,8 @@
 #include "ui/docks/git/GitStagingTab.hpp"
 
 #include <QApplication>
+#include <QDeadlineTimer>
 #include <QDir>
-#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QFrame>
@@ -27,6 +27,8 @@
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
+
+#include <chrono>
 
 namespace {
 
@@ -57,10 +59,10 @@ QString readTextFile(const QString& path) {
   return QString::fromUtf8(f.readAll());
 }
 
-bool waitUntil(const std::function<bool()>& pred, int timeoutMs = 4000) {
-  QElapsedTimer t;
-  t.start();
-  while (t.elapsed() < timeoutMs) {
+bool waitUntil(const std::function<bool()>& pred,
+               std::chrono::milliseconds timeout = std::chrono::milliseconds(4000)) {
+  QDeadlineTimer timer(timeout);
+  while (!timer.hasExpired()) {
     if (pred()) return true;
     QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
   }
@@ -181,10 +183,10 @@ class TestGitDiffAndConflicts : public QObject {
     QVERIFY(inspHl != nullptr);
     QVERIFY(!inspHl->paintDiffBackgrounds());
 
-    gridlock::ui::GitPatchEmailDialog patchDlg{QString{}};
+    gridlock::ui::GitPatchEmailDialog patchDlg(QString(), 0);
     QVERIFY(patchDlg.previewPane()->document()->findChild<GitDiffHighlighter*>() != nullptr);
 
-    gridlock::ui::GitPlumbingInspectorDialog plumbingDlg{QString{}};
+    gridlock::ui::GitPlumbingInspectorDialog plumbingDlg(QString(), 0);
     QVERIFY(plumbingDlg.outputView()->document()->findChild<GitDiffHighlighter*>() != nullptr);
   }
 
@@ -268,6 +270,21 @@ class TestGitDiffAndConflicts : public QObject {
              QStringLiteral("hdr\nint x = 3;\nend\n"));
     QCOMPARE(GitConflictResolver::resolveAllConflicts(diff3, ConflictChoice::AcceptBoth),
              QStringLiteral("hdr\nint x = 2;\nint x = 3;\nend\n"));
+
+    // Blank line inside ours side is preserved verbatim; stray ======= marker is detected.
+    const QString blankSide = QStringLiteral(
+        "a\n"
+        "<<<<<<< HEAD\n"
+        "\n"
+        "=======\n"
+        "b\n"
+        ">>>>>>> feat\n"
+        "c\n");
+    QCOMPARE(GitConflictResolver::resolveConflictAt(blankSide, 0, ConflictChoice::AcceptOurs),
+             QStringLiteral("a\n\nc\n"));
+    QCOMPARE(GitConflictResolver::resolveAllConflicts(blankSide, ConflictChoice::AcceptOurs),
+             QStringLiteral("a\n\nc\n"));
+    QVERIFY(GitConflictResolver::hasConflictMarkers(QStringLiteral("foo\n=======\nbar\n")));
   }
 
   void testOpenInEditorFromStagingAndCommitInspector() {
@@ -324,13 +341,13 @@ class TestGitDiffAndConflicts : public QObject {
 
     staging.filesTable()->setCurrentCell(keptRow, 2);
     emit staging.filesTable()->cellActivated(keptRow, 2);
-    QCOMPARE(stagingSpy.count(), 1);
+    QCOMPARE(stagingSpy.size(), 1);
     QCOMPARE(QFileInfo(stagingSpy.first().at(0).toString()).canonicalFilePath(),
              QFileInfo(keptPath).canonicalFilePath());
 
     staging.filesTable()->setCurrentCell(delRow, 2);
     emit staging.filesTable()->cellActivated(delRow, 2);
-    QCOMPARE(stagingSpy.count(), 1);
+    QCOMPARE(stagingSpy.size(), 1);
 
     // 2. Test GitCommitInspectorWidget activation emits openFileRequested for existing file and skips deleted.
     gridlock::ui::GitCommitInspectorWidget inspector;
@@ -349,15 +366,15 @@ class TestGitDiffAndConflicts : public QObject {
     QVERIFY(inspDelRow >= 1);
 
     emit inspector.filesList()->itemActivated(inspector.filesList()->item(0));
-    QCOMPARE(inspSpy.count(), 0);
+    QCOMPARE(inspSpy.size(), 0);
 
     emit inspector.filesList()->itemActivated(inspector.filesList()->item(inspKeptRow));
-    QCOMPARE(inspSpy.count(), 1);
+    QCOMPARE(inspSpy.size(), 1);
     QCOMPARE(QFileInfo(inspSpy.first().at(0).toString()).canonicalFilePath(),
              QFileInfo(keptPath).canonicalFilePath());
 
     emit inspector.filesList()->itemActivated(inspector.filesList()->item(inspDelRow));
-    QCOMPARE(inspSpy.count(), 1);
+    QCOMPARE(inspSpy.size(), 1);
   }
 
   void testRealGitMergeConflictDetectionAndResolverDialog() {
@@ -416,7 +433,7 @@ class TestGitDiffAndConflicts : public QObject {
     auto* openBtn = dlg.findChild<QPushButton*>(QStringLiteral("gitConflictOpenEditorBtn"));
     QVERIFY(openBtn != nullptr);
     openBtn->click();
-    QCOMPARE(openSpy.count(), 1);
+    QCOMPARE(openSpy.size(), 1);
     QCOMPARE(QFileInfo(openSpy.first().at(0).toString()).canonicalFilePath(),
              QFileInfo(conflictPath).canonicalFilePath());
 
@@ -430,7 +447,7 @@ class TestGitDiffAndConflicts : public QObject {
     auto* stageBtn = dlg.findChild<QPushButton*>(QStringLiteral("gitConflictMarkResolvedBtn"));
     QVERIFY(stageBtn != nullptr);
     stageBtn->click();
-    QVERIFY(waitUntil([&]() { return stagedSpy.count() == 1; }));
+    QVERIFY(waitUntil([&]() { return stagedSpy.size() == 1; }));
 
     const QString diskContent = readTextFile(conflictPath);
     QVERIFY(!gridlock::core::git::GitConflictResolver::hasConflictMarkers(diskContent));

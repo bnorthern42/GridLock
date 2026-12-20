@@ -196,9 +196,12 @@ void MainWindow::setupVcsMenu(QMenuBar* menuBar) {
                    const QString firstConflict = gd->stagingTab()->firstConflictedFilePath();
                    if (!firstConflict.isEmpty()) {
                      gd->stagingTab()->openConflictResolverForFile(firstConflict);
-                   } else if (statusBar()) {
-                     statusBar()->showMessage(
-                         tr("No conflicted files detected in the staging view."), 4000);
+                   } else {
+                     gd->stagingTab()->refreshAll();
+                     if (statusBar()) {
+                       statusBar()->showMessage(
+                           tr("Opened Staging view and refreshed conflict status."), 4000);
+                     }
                    }
                  }
                });
