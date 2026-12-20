@@ -41,6 +41,7 @@
 #include "../../docks/git/GitDockWidget.hpp"
 #include "../../mainwindow/MainWindow.hpp"
 #include "../../views/mpi/ServerRackView.hpp"
+#include "../../views/editor/EditorRefactorController.hpp"
 #include "../../views/editor/SourceCodeView.hpp"
 #include "../../widgets/EmptyStateItemView.hpp"
 #include "../../widgets/explorer/ProjectExplorerWidget.hpp"
@@ -774,6 +775,12 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
                           ActSpec{QStringLiteral("Git: Patches & Email..."), QStringLiteral("Apply patches, run git am, format-patch, request-pull, and preview git send-email"), QString(), [mw]() { if (mw) { mw->openGitDock(); if (auto* gd = mw->gitDockWidget()) gd->openPatchEmailDialog(0); } }},
                           ActSpec{QStringLiteral("Git: Plumbing Inspector"), QStringLiteral("Inspect low-level Git objects, trees, refs, ignore rules, and attributes"), QString(), [mw]() { if (mw) { mw->openGitDock(); if (auto* gd = mw->gitDockWidget()) gd->openPlumbingInspectorDialog(0, false); } }},
                           ActSpec{QStringLiteral("Git: Run Command..."), QStringLiteral("Browse all installed Git commands and run safe argument-array Git commands"), QString(), [mw]() { if (mw) { mw->openGitDock(); if (auto* gd = mw->gitDockWidget()) gd->openPlumbingInspectorDialog(1, true); } }}}) regAct(a.title, a.sub, a.badge, a.cb);
+
+    for (const auto& entry : EditorRefactorController::commandPaletteEntries(
+             [mw]() -> SourceCodeView* { return mw ? mw->sourceCodeView() : nullptr; },
+             mainWindow)) {
+        regAct(entry.title, entry.subtitle, entry.shortcutBadge, entry.callback);
+    }
 
     if (auto* pm = mainWindow->pluginManager(); pm && pm->hostBridge()) {
         const QPointer<gridlock::core::plugins::PluginHostBridge> bridgeGuard(pm->hostBridge());

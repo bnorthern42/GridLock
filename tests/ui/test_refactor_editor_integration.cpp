@@ -13,12 +13,19 @@
 #include <QtTest>
 
 #include "core/editor/BufferEngine.hpp"
+#include "core/lsp/WorkspaceEditApplier.hpp"
 #include "core/managers/ThemeManager.hpp"
+#include "core/refactor/ComparisonOperatorGenerator.hpp"
+#include "core/refactor/ConstructorGenerator.hpp"
+#include "core/refactor/ExtractRefactorEngine.hpp"
+#include "core/refactor/HeaderSourceMover.hpp"
 #include "core/refactor/LspRefactorAdapter.hpp"
 #include "core/refactor/RefactorService.hpp"
+#include "core/refactor/SpecialMembersGenerator.hpp"
 #include "core/refactor/WorkspaceEditTransaction.hpp"
 #include "core/refactor/languages/LineCommentAction.hpp"
 #include "ui/dialogs/RefactorPreviewDialog.hpp"
+#include "ui/dialogs/search/CommandPaletteDialog.hpp"
 #include "ui/views/editor/EditorRefactorController.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
 
@@ -35,6 +42,7 @@ class TestRefactorEditorIntegration : public QObject {
   void testTransactionAbortsOnStaleRevisionWithZeroMutation();
   void testRefactorPreviewDialogThemeRefreshAndDiagnosticsFocus();
   void testDynamicEditorRefactorMenusAndAvailability();
+  void testRefactorGenerateSubmenuAtomicUndoAndCommandPalette();
 };
 
 void TestRefactorEditorIntegration::testTransactionAppliesMultiEditAsSingleUndoStep() {
@@ -259,6 +267,156 @@ void TestRefactorEditorIntegration::testDynamicEditorRefactorMenusAndAvailabilit
   QVERIFY(sub != nullptr);
   emit sub->aboutToShow();
   QVERIFY(!sub->actions().isEmpty());
+}
+
+void TestRefactorEditorIntegration::testRefactorGenerateSubmenuAtomicUndoAndCommandPalette() {
+  QTemporaryDir tmpDir;
+  QVERIFY(tmpDir.isValid());
+  const QString hdrPath = tmpDir.filePath(QStringLiteral("Box.hpp"));
+  const QString srcPath = tmpDir.filePath(QStringLiteral("Box.cpp"));
+
+  const QString hdrContent = QStringLiteral(
+      "#pragma once\n"
+      "class Box {\n"
+      " public:\n"
+      "  int area(int scale = 1) const {\n"
+      "    int prod = m_w * m_h;\n"
+      "    return prod * scale;\n"
+      "  }\n"
+      " private:\n"
+      "  int m_w = 2;\n"
+      "  int m_h = 3;\n"
+      "};\n");
+  const QString srcContent = QStringLiteral("#include \"Box.hpp\"\n");
+
+  {
+    QFile hf(hdrPath);
+    QVERIFY(hf.open(QIODevice::WriteOnly));
+    hf.write(hdrContent.toUtf8());
+    QFile sf(srcPath);
+    QVERIFY(sf.open(QIODevice::WriteOnly));
+    sf.write(srcContent.toUtf8());
+  }
+
+  auto findAction = [](QMenu& m, const QString& objName) -> QAction* {
+    for (QAction* a : m.actions()) {
+      if (a && a->objectName() == objName) return a;
+    }
+    return nullptr;
+  };
+
+  SourceCodeView hdrView;
+  hdrView.resize(720, 320);
+  hdrView.setCurrentFile(hdrPath);
+  hdrView.setSourceCode(hdrContent);
+  // Select `int prod = m_w * m_h;` on line 5 inside `Box::area`.
+  hdrView.setSelectionRange(5, 4, 5, 25);
+
+  // 1. C++ header with paired `.cpp`: all 5 Refactor/Generate entries present and enabled.
+  QMenu cppMenu;
+  EditorRefactorController::populateRefactorMenu(&cppMenu, &hdrView);
+  QAction* extractAct = findAction(cppMenu, QStringLiteral("refactorAction_extract_function"));
+  QAction* ctorAct = findAction(cppMenu, QStringLiteral("refactorAction_generate_constructor"));
+  QAction* smAct = findAction(cppMenu, QStringLiteral("refactorAction_generate_special_members"));
+  QAction* cmpAct = findAction(cppMenu, QStringLiteral("refactorAction_generate_comparison"));
+  QAction* moveAct = findAction(cppMenu, QStringLiteral("refactorAction_move_header_source"));
+  QVERIFY(extractAct && extractAct->isEnabled());
+  QVERIFY(ctorAct && ctorAct->isEnabled());
+  QVERIFY(smAct && smAct->isEnabled());
+  QVERIFY(cmpAct && cmpAct->isEnabled());
+  QVERIFY(moveAct && moveAct->isEnabled());
+
+  // Read-only disables all 5 with explicit read-only tooltips.
+  hdrView.setReadOnly(true);
+  QMenu roMenu;
+  EditorRefactorController::populateRefactorMenu(&roMenu, &hdrView);
+  for (const QString& id : {QStringLiteral("refactorAction_extract_function"),
+                            QStringLiteral("refactorAction_generate_constructor"),
+                            QStringLiteral("refactorAction_generate_special_members"),
+                            QStringLiteral("refactorAction_generate_comparison"),
+                            QStringLiteral("refactorAction_move_header_source")}) {
+    QAction* a = findAction(roMenu, id);
+    QVERIFY2(a != nullptr && !a->isEnabled() &&
+                 a->toolTip().contains(QStringLiteral("read-only"), Qt::CaseInsensitive),
+             qPrintable(id));
+  }
+  hdrView.setReadOnly(false);
+
+  // Unsupported language (.zig) disables all 5 with non-empty tooltips.
+  SourceCodeView zigView;
+  zigView.setCurrentFile(tmpDir.filePath(QStringLiteral("sample.zig")));
+  zigView.setSourceCode(QStringLiteral("pub fn main() void {}\n"));
+  QMenu zigMenu;
+  EditorRefactorController::populateRefactorMenu(&zigMenu, &zigView);
+  for (const QString& id : {QStringLiteral("refactorAction_extract_function"),
+                            QStringLiteral("refactorAction_generate_constructor"),
+                            QStringLiteral("refactorAction_generate_special_members"),
+                            QStringLiteral("refactorAction_generate_comparison"),
+                            QStringLiteral("refactorAction_move_header_source")}) {
+    QAction* a = findAction(zigMenu, id);
+    QVERIFY2(a != nullptr && !a->isEnabled() && !a->toolTip().isEmpty(), qPrintable(id));
+  }
+
+  // 2. Generator + multi-file HeaderSourceMover apply via WorkspaceEditTransaction with 1-step undo.
+  const RefactorContext ctorCtx = EditorRefactorController::buildContext(&hdrView);
+  const PlanResult ctorPlan = ConstructorGenerator::generate(ctorCtx);
+  QVERIFY2(ctorPlan.has_value(), qPrintable(ctorPlan.has_value() ? QString() : ctorPlan.error().message));
+  QVERIFY(EditorRefactorController::applyPlanWithOptionalPreview(*ctorPlan, &hdrView, nullptr,
+                                                                 nullptr, false));
+  QVERIFY(hdrView.toPlainText().contains(QStringLiteral("Box(int w, int h)")));
+  hdrView.undo();
+  QCOMPARE(hdrView.toPlainText(), hdrContent);
+
+  // Multi-file `.hpp -> .cpp` move with both buffers open reverts cleanly in each buffer via 1 undo.
+  SourceCodeView srcView;
+  srcView.setCurrentFile(srcPath);
+  srcView.setSourceCode(srcContent);
+  gridlock::core::WorkspaceEditApplier::registerOpenBuffer(srcPath, &srcView.bufferEngine());
+  auto unreg = qScopeGuard([&]() {
+    gridlock::core::WorkspaceEditApplier::unregisterOpenBuffer(&srcView.bufferEngine());
+  });
+
+  const auto areaPos = static_cast<std::uint64_t>(hdrContent.toUtf8().indexOf("area("));
+  const RefactorContext moveCtx = EditorRefactorController::buildContext(&hdrView);
+  const DocumentSnapshot srcSnap =
+      DocumentSnapshot::fromPieceTable(DocumentId::fromPath(srcPath), srcView.bufferEngine(),
+                                       moveCtx.language);
+  const PlanResult movePlan =
+      HeaderSourceMover::moveToSource(moveCtx.document, srcSnap, ByteOffset{areaPos});
+  QVERIFY2(movePlan.has_value(), qPrintable(movePlan.has_value() ? QString() : movePlan.error().message));
+  QVERIFY(EditorRefactorController::applyPlanWithOptionalPreview(*movePlan, &hdrView, nullptr,
+                                                                 nullptr, false));
+  QVERIFY(hdrView.toPlainText().contains(QStringLiteral("  int area(int scale = 1) const;\n")));
+  QVERIFY(srcView.toPlainText().contains(QStringLiteral("int Box::area(int scale) const {")));
+  hdrView.undo();
+  srcView.undo();
+  QCOMPARE(hdrView.toPlainText(), hdrContent);
+  QCOMPARE(srcView.toPlainText(), srcContent);
+
+  // 3. Command Palette entries are registered, mount cleanly, and invoke safely offscreen.
+  const QVector<RefactorCommandEntry> entries =
+      EditorRefactorController::commandPaletteEntries([&zigView]() { return &zigView; }, &zigView);
+  QCOMPARE(entries.size(), 5);
+  QStringList titles;
+  QVector<PaletteItem> paletteItems;
+  for (const auto& entry : entries) {
+    titles.append(entry.title);
+    paletteItems.append(PaletteItem{PaletteItem::Category::Action, entry.title, entry.subtitle,
+                                    entry.shortcutBadge, entry.callback});
+  }
+  QVERIFY(titles.contains(QStringLiteral("Refactor: Extract Function / Method")));
+  QVERIFY(titles.contains(QStringLiteral("Generate: Constructor")));
+  QVERIFY(titles.contains(QStringLiteral("Generate: Rule of 5 Special Members")));
+  QVERIFY(titles.contains(QStringLiteral("Generate: Comparison Operators")));
+  QVERIFY(titles.contains(QStringLiteral("Refactor: Move Definition Between Header and Source")));
+
+  CommandPaletteDialog palette;
+  palette.setItems(paletteItems);
+  // Invoking each callback on an unsupported file reports status cleanly without crashing or blocking.
+  for (const auto& entry : entries) {
+    QVERIFY(static_cast<bool>(entry.callback));
+    entry.callback();
+  }
 }
 
 QTEST_MAIN(TestRefactorEditorIntegration)

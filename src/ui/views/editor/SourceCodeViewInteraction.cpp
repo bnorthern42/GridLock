@@ -228,7 +228,7 @@ QMenu* SourceCodeView::createEditorContextMenuAt(const QPoint& editorPos) {
         menu->addAction(tr("Refactor..."), this, &SourceCodeView::triggerRefactorAtCursor)
             ->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R));
     }
-    QMenu* refactorSub = menu->addMenu(tr("Refactor / Code Manipulation"));
+    QMenu* refactorSub = menu->addMenu(tr("Refactor / Generate"));
     refactorSub->setObjectName(QStringLiteral("editorContextRefactorMenu"));
     EditorRefactorController::populateRefactorMenu(refactorSub, this, window() ? window() : this);
     (void)populateGitContextSubmenu(menu, clickedLine, clickGlobalPos);
