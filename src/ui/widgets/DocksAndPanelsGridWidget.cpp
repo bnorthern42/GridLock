@@ -79,11 +79,12 @@ void DocksAndPanelsGridWidget::addColumn(const QString& title,
   colLayout->setContentsMargins(0, 0, 0, 0);
   colLayout->setSpacing(4);
 
-  auto* header = new QLabel(title, colWidget);
+  auto* header = new QLabel(title.toUpper(), colWidget);
   header->setObjectName(QStringLiteral("docksGridHeader_%1").arg(col));
   QFont hdrFont = core::ThemeManager::uiFont();
   hdrFont.setBold(true);
   hdrFont.setPointSizeF((std::max)(8.0, hdrFont.pointSizeF() - 0.5));
+  hdrFont.setLetterSpacing(QFont::AbsoluteSpacing, 0.4);
   header->setFont(hdrFont);
   header->setContentsMargins(4, 2, 4, 4);
   colLayout->addWidget(header);
@@ -301,11 +302,15 @@ void DocksAndPanelsGridWidget::syncStatesAndTheme() {
   if (themeChanged) {
     m_appliedStyleSheet = qss;
     setStyleSheet(qss);
-    const QString headerStyle =
-        QStringLiteral("color: %1; letter-spacing: 0.4px; text-transform: uppercase;")
-            .arg(pal.mutedTextHex);
+    const QString headerStyle = QStringLiteral("color: %1;").arg(pal.mutedTextHex);
+    QFont hdrFont = uiFont;
+    hdrFont.setBold(true);
+    hdrFont.setPointSizeF((std::max)(8.0, hdrFont.pointSizeF() - 0.5));
+    hdrFont.setLetterSpacing(QFont::AbsoluteSpacing, 0.4);
     for (QLabel* hdr : std::as_const(m_columnHeaders)) {
-      if (hdr) hdr->setStyleSheet(headerStyle);
+      if (!hdr) continue;
+      hdr->setFont(hdrFont);
+      hdr->setStyleSheet(headerStyle);
     }
     if (m_footerDivider) {
       m_footerDivider->setStyleSheet(QStringLiteral("background: %1; border: none;").arg(pal.borderHex));

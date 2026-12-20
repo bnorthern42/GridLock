@@ -71,6 +71,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Right-clicking the editor gutter now opens the context menu without toggling breakpoints on that line.
 - Kept the editor edge column line visible across the active cursor line and selection highlights, while staying behind text.
 - Fixed async debugger-backed memory diff fallbacks, moved native reads off the GUI thread using exact byte counts, and added per-rank expression resolution with specific error reporting.
+- Removed rigid global QSS height caps and fixed minimap button sizing so controls scale cleanly at high DPI and larger UI font sizes.
+- Restored visible focus indicators on checkboxes and radio buttons in light themes and replaced unsupported CSS properties in Qt stylesheets.
 
 ### Testing & Reliability
 - Added unit tests for `init.lua` loading, modular `require(...)`, sandbox/watchdog aborts, invalid setting warnings, and `--no-init-lua` safe-mode skipping.

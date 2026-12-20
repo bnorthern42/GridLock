@@ -425,11 +425,15 @@ void DisassemblyView::reloadStyle() {
   if (m_closeBtn) m_closeBtn->setFixedSize(hdrCtrlH, hdrCtrlH);
   syncModeBadge();
   if (m_minimapToggleBtn) {
+    const int minimapBtnMinH = (std::max)(18, QFontMetrics(uiF).height() + 4);
+    const QString minimapPtStr = QString::number((std::max)(8.5, uiF.pointSizeF() - 0.5), 'f', 1);
     m_minimapToggleBtn->setStyleSheet(QStringLiteral(
-        "QPushButton#cutterMinimapToggleBtn { background-color: %1; color: %3; border: 1px solid %2; border-radius: 3px; padding: 0px 6px; height: 18px; min-height: 18px; max-height: 18px; font-size: 8.5pt; font-weight: 600; text-transform: none; }"
+        "QPushButton#cutterMinimapToggleBtn { background-color: %1; color: %3; border: 1px solid %2; border-radius: 3px; padding: 1px 6px; min-height: %6px; font-size: %7pt; font-weight: 600; }"
         " QPushButton#cutterMinimapToggleBtn:hover { background-color: %2; border: 1px solid %4; color: %3; }"
         " QPushButton#cutterMinimapToggleBtn:checked { background-color: %4; color: %5; border: 1px solid %4; }")
-        .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.accentHex, pal.accentTextHex));
+        .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.accentHex, pal.accentTextHex)
+        .arg(minimapBtnMinH)
+        .arg(minimapPtStr));
   }
   for (QPushButton* btn : {m_stepiBtn, m_nextiBtn, m_splitToggleBtn, m_decompilerToggleBtn, m_modeToggleBtn}) {
     if (btn) { btn->ensurePolished(); btn->setMinimumWidth(btn->sizeHint().width()); }

@@ -137,7 +137,7 @@ void PreferencesDialog::applyDialogThemeChrome() {
             for (QTableWidget* tbl : page->findChildren<QTableWidget*>()) {
                 tbl->setPalette(dlgPal);
                 if (QHeaderView* vh = tbl->verticalHeader()) {
-                    vh->setStyleSheet(QStringLiteral("QHeaderView { min-height: 0px; max-height: 16777215px; height: auto; }"));
+                    vh->setStyleSheet(QStringLiteral("QHeaderView { min-height: 0px; max-height: 16777215px; }"));
                     vh->setMaximumHeight(QWIDGETSIZE_MAX);
                 }
                 if (tbl->viewport()) {
