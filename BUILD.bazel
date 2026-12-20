@@ -273,6 +273,12 @@ cc_library(
         "src/core/refactor/RefactorValidator.cpp",
         "src/core/refactor/RefactorRegistry.cpp",
         "src/core/refactor/RefactorService.cpp",
+        "src/core/refactor/languages/LineCommentAction.cpp",
+        "src/core/refactor/languages/CRefactorProvider.cpp",
+        "src/core/refactor/languages/CppRefactorProvider.cpp",
+        "src/core/refactor/languages/FortranRefactorProvider.cpp",
+        "src/core/refactor/languages/AsmRefactorProvider.cpp",
+        "src/core/refactor/languages/BuiltinRefactorProviders.cpp",
         "src/core/managers/ConfigManager.cpp",
         "src/core/managers/ConfigManagerPreferences.cpp",
         "src/core/managers/ConfigManagerToml.cpp",
@@ -340,6 +346,7 @@ cc_library(
         "src/core/plugins/*/*.hpp",
         "src/core/project/*.hpp",
         "src/core/refactor/*.hpp",
+        "src/core/refactor/languages/*.hpp",
         "src/core/utils/*.hpp",
     ]),
     copts = HOST_COPTS,
@@ -1501,6 +1508,19 @@ cc_test(
     copts = HOST_COPTS,
     linkopts = QT6_TEST_LINKOPTS,
     deps = [":gridlock_core", ":test_refactor_registry_moc"],
+)
+
+qt_moc_cpp(
+    name = "test_refactor_languages_moc",
+    src = "tests/core/test_refactor_languages.cpp",
+)
+
+cc_test(
+    name = "test_refactor_languages",
+    srcs = ["tests/core/test_refactor_languages.cpp"],
+    copts = HOST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_core", ":test_refactor_languages_moc"],
 )
 
 qt_moc_cpp(

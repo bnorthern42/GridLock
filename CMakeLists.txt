@@ -443,6 +443,12 @@ add_library(gridlock_core STATIC
   src/core/refactor/RefactorValidator.cpp
   src/core/refactor/RefactorRegistry.cpp
   src/core/refactor/RefactorService.cpp
+  src/core/refactor/languages/LineCommentAction.cpp
+  src/core/refactor/languages/CRefactorProvider.cpp
+  src/core/refactor/languages/CppRefactorProvider.cpp
+  src/core/refactor/languages/FortranRefactorProvider.cpp
+  src/core/refactor/languages/AsmRefactorProvider.cpp
+  src/core/refactor/languages/BuiltinRefactorProviders.cpp
   src/core/managers/ConfigManager.cpp
   src/core/managers/ConfigManagerPreferences.cpp
   src/core/managers/ConfigManagerToml.cpp
@@ -1810,6 +1816,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(test_refactor_registry tests/core/test_refactor_registry.cpp)
   target_link_libraries(test_refactor_registry PRIVATE gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(test_refactor_registry test_refactor_registry)
+
+  add_executable(test_refactor_languages tests/core/test_refactor_languages.cpp)
+  target_link_libraries(test_refactor_languages PRIVATE gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(test_refactor_languages test_refactor_languages)
 
   add_executable(test_execution_control_core tests/core/test_execution_control_core.cpp)
   target_link_libraries(test_execution_control_core PRIVATE gridlock_hpc Qt6::Test)

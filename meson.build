@@ -296,6 +296,12 @@ core_src_files = [
   'src/core/refactor/RefactorValidator.cpp',
   'src/core/refactor/RefactorRegistry.cpp',
   'src/core/refactor/RefactorService.cpp',
+  'src/core/refactor/languages/LineCommentAction.cpp',
+  'src/core/refactor/languages/CRefactorProvider.cpp',
+  'src/core/refactor/languages/CppRefactorProvider.cpp',
+  'src/core/refactor/languages/FortranRefactorProvider.cpp',
+  'src/core/refactor/languages/AsmRefactorProvider.cpp',
+  'src/core/refactor/languages/BuiltinRefactorProviders.cpp',
   'src/core/managers/ConfigManager.cpp',
   'src/core/managers/ConfigManagerPreferences.cpp',
   'src/core/managers/ConfigManagerToml.cpp',
@@ -2022,6 +2028,17 @@ test_refactor_registry = executable('test_refactor_registry',
   build_by_default : false,
 )
 test('test_refactor_registry', test_refactor_registry,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+test_refactor_languages = executable('test_refactor_languages',
+  ['tests/core/test_refactor_languages.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_refactor_languages.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_core_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('test_refactor_languages', test_refactor_languages,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 
