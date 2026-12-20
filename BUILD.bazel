@@ -280,6 +280,8 @@ cc_library(
         "src/core/refactor/ConstructorGenerator.cpp",
         "src/core/refactor/SpecialMembersGenerator.cpp",
         "src/core/refactor/ComparisonOperatorGenerator.cpp",
+        "src/core/refactor/HeaderSourceMover.cpp",
+        "src/core/refactor/HeaderSourceSyntax.cpp",
         "src/core/refactor/WorkspaceEditTransaction.cpp",
         "src/core/refactor/languages/LineCommentAction.cpp",
         "src/core/refactor/languages/CRefactorProvider.cpp",
@@ -1599,6 +1601,19 @@ cc_test(
     copts = HOST_COPTS,
     linkopts = QT6_TEST_LINKOPTS,
     deps = [":gridlock_core", ":test_comparison_operator_generator_moc"],
+)
+
+qt_moc_cpp(
+    name = "test_header_source_mover_moc",
+    src = "tests/core/test_header_source_mover.cpp",
+)
+
+cc_test(
+    name = "test_header_source_mover",
+    srcs = ["tests/core/test_header_source_mover.cpp"],
+    copts = HOST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_core", ":test_header_source_mover_moc"],
 )
 
 qt_moc_cpp(

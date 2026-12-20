@@ -302,6 +302,8 @@ core_src_files = [
   'src/core/refactor/ConstructorGenerator.cpp',
   'src/core/refactor/SpecialMembersGenerator.cpp',
   'src/core/refactor/ComparisonOperatorGenerator.cpp',
+  'src/core/refactor/HeaderSourceMover.cpp',
+  'src/core/refactor/HeaderSourceSyntax.cpp',
   'src/core/refactor/WorkspaceEditTransaction.cpp',
   'src/core/refactor/languages/LineCommentAction.cpp',
   'src/core/refactor/languages/CRefactorProvider.cpp',
@@ -2103,6 +2105,17 @@ test_comparison_operator_generator = executable('test_comparison_operator_genera
   build_by_default : false,
 )
 test('test_comparison_operator_generator', test_comparison_operator_generator,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+test_header_source_mover = executable('test_header_source_mover',
+  ['tests/core/test_header_source_mover.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_header_source_mover.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_core_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('test_header_source_mover', test_header_source_mover,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 

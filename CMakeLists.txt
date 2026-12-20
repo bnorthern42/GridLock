@@ -449,6 +449,8 @@ add_library(gridlock_core STATIC
   src/core/refactor/ConstructorGenerator.cpp
   src/core/refactor/SpecialMembersGenerator.cpp
   src/core/refactor/ComparisonOperatorGenerator.cpp
+  src/core/refactor/HeaderSourceMover.cpp
+  src/core/refactor/HeaderSourceSyntax.cpp
   src/core/refactor/WorkspaceEditTransaction.cpp
   src/core/refactor/languages/LineCommentAction.cpp
   src/core/refactor/languages/CRefactorProvider.cpp
@@ -1853,6 +1855,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(test_comparison_operator_generator tests/core/test_comparison_operator_generator.cpp)
   target_link_libraries(test_comparison_operator_generator PRIVATE gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(test_comparison_operator_generator test_comparison_operator_generator)
+
+  add_executable(test_header_source_mover tests/core/test_header_source_mover.cpp)
+  target_link_libraries(test_header_source_mover PRIVATE gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(test_header_source_mover test_header_source_mover)
 
   add_executable(test_refactor_editor_integration tests/ui/test_refactor_editor_integration.cpp ${GRIDLOCK_QRC_FILES})
   target_link_libraries(test_refactor_editor_integration PRIVATE gridlock_ui gridlock_core Qt6::Test)

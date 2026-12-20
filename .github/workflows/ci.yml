@@ -57,8 +57,10 @@ jobs:
             pkg-config \
             qt6-base-dev \
             qt6-base-dev-tools \
+            qt6-declarative-dev \
             libqt6svg6-dev \
             libqt6sql6-sqlite \
+            libxkbcommon-dev \
             libluajit-5.1-dev \
             libtomlplusplus-dev \
             openmpi-bin \
@@ -127,8 +129,10 @@ jobs:
             ca-certificates \
             qt6-base-dev \
             qt6-base-dev-tools \
+            qt6-declarative-dev \
             libqt6svg6-dev \
             libqt6sql6-sqlite \
+            libxkbcommon-dev \
             libluajit-5.1-dev \
             libtomlplusplus-dev \
             openmpi-bin \
@@ -210,8 +214,10 @@ jobs:
             ca-certificates \
             qt6-base-dev \
             qt6-base-dev-tools \
+            qt6-declarative-dev \
             libqt6svg6-dev \
             libqt6sql6-sqlite \
+            libxkbcommon-dev \
             libluajit-5.1-dev \
             libtomlplusplus-dev \
             openmpi-bin \
