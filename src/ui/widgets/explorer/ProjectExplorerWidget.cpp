@@ -12,10 +12,15 @@
 #include <QAbstractItemView>
 #include <QBrush>
 #include <QDir>
+#include <QEvent>
 #include <QFileInfo>
+#include <QFocusEvent>
+#include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
+#include <QKeyEvent>
+#include <QLabel>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPalette>
@@ -23,10 +28,12 @@
 #include <QShortcut>
 #include <QTableWidgetItem>
 #include <QTimer>
+#include <QToolTip>
 #include <QVBoxLayout>
 
 #include "../../../core/managers/ThemeManager.hpp"
 #include "FileIconProvider.hpp"
+#include "QtAwesome.h"
 
 namespace gridlock::ui {
 
@@ -285,6 +292,7 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
 }
 
 ProjectExplorerWidget::~ProjectExplorerWidget() {
+  cancelInlineCreate();
   ++m_indexGeneration;
   m_indexingInProgress = false;
   if (m_treeView) m_treeView->setModel(nullptr);
@@ -470,6 +478,189 @@ void ProjectExplorerWidget::setShowHiddenFiles(bool show) {
   if (m_explorerFilterEdit && !m_explorerFilterEdit->text().trimmed().isEmpty()) {
     applyExplorerFilter(m_explorerFilterEdit->text());
   }
+}
+
+void ProjectExplorerWidget::beginInlineCreate(const QString& parentDir, InlineCreateKind kind) {
+  if (!m_treeView || !m_fileSystemModel) return;
+  cancelInlineCreate();
+  setSymbolsMode(false);
+  if (m_explorerFilterEdit && !m_explorerFilterEdit->text().trimmed().isEmpty()) {
+    m_explorerFilterEdit->clear();
+  }
+  const QString resolvedDir = parentDir.trimmed().isEmpty()
+                                  ? (!m_rootPath.isEmpty() ? m_rootPath : QDir::currentPath())
+                                  : parentDir.trimmed();
+  m_inlineCreateParentDir = resolvedDir;
+  m_inlineCreateKind = kind;
+  m_inlineCreateFinishing = false;
+  m_inlineCreatePrevIndex = m_treeView->currentIndex();
+
+  const QModelIndex parentIdx = m_fileSystemModel->index(resolvedDir);
+  if (parentIdx.isValid() && parentIdx != m_treeView->rootIndex()) {
+    m_treeView->expand(parentIdx);
+    m_treeView->scrollTo(parentIdx);
+  }
+
+  QWidget* vp = m_treeView->viewport();
+  if (!vp) return;
+  const auto pal = gridlock::core::ThemeManager::activePalette();
+  const QFont uiF = gridlock::core::ThemeManager::uiFont();
+
+  auto* row = new QWidget(vp);
+  row->setObjectName(QStringLiteral("explorerInlineCreateRow"));
+  row->setStyleSheet(QStringLiteral(
+      "QWidget#explorerInlineCreateRow { background: %1; border: 1px solid %2; border-radius: 3px; }")
+                         .arg(pal.surfaceHex, pal.accentHex));
+  auto* rowLayout = new QHBoxLayout(row);
+  rowLayout->setContentsMargins(4, 1, 4, 1);
+  rowLayout->setSpacing(4);
+
+  auto* iconLbl = new QLabel(row);
+  iconLbl->setFixedSize(16, 16);
+  const QIcon entryIcon = (kind == InlineCreateKind::Folder)
+                              ? gridlock::core::ThemeManager::faIcon(fa::fa_solid, fa::fa_folder_plus, QColor(pal.accentHex))
+                              : gridlock::core::ThemeManager::faIcon(fa::fa_solid, fa::fa_file_circle_plus, QColor(pal.accentHex));
+  iconLbl->setPixmap(entryIcon.pixmap(14, 14));
+  rowLayout->addWidget(iconLbl);
+
+  auto* edit = new QLineEdit(row);
+  edit->setObjectName(QStringLiteral("explorerInlineCreateEdit"));
+  edit->setFont(uiF);
+  edit->setAccessibleName(kind == InlineCreateKind::Folder ? tr("New folder name") : tr("New file name"));
+  edit->setPlaceholderText(kind == InlineCreateKind::Folder ? tr("Folder name...") : tr("File name..."));
+  edit->setStyleSheet(QStringLiteral(
+      "QLineEdit#explorerInlineCreateEdit { background: %1; color: %2; border: none; padding: 1px 2px; "
+      "selection-background-color: %3; selection-color: %4; }")
+                          .arg(pal.surfaceHex, pal.textHex, pal.accentHex,
+                               pal.contrastTextFor(pal.accentHex)));
+  const QString defaultName = (kind == InlineCreateKind::Folder)
+                                  ? QStringLiteral("kernels")
+                                  : (kind == InlineCreateKind::HeaderFile ? QStringLiteral("new_kernel.hpp")
+                                                                          : QStringLiteral("new_kernel.cpp"));
+  edit->setText(defaultName);
+  const int dotIdx = defaultName.lastIndexOf(QLatin1Char('.'));
+  if (kind != InlineCreateKind::Folder && dotIdx > 0) {
+    edit->setSelection(0, dotIdx);
+  } else {
+    edit->selectAll();
+  }
+  rowLayout->addWidget(edit, 1);
+
+  m_inlineCreateRow = row;
+  m_inlineCreateEdit = edit;
+  edit->installEventFilter(this);
+  vp->installEventFilter(this);
+  connect(edit, &QLineEdit::returnPressed, this, &ProjectExplorerWidget::commitInlineCreate);
+
+  repositionInlineCreateRow();
+  row->show();
+  row->raise();
+  edit->setFocus(Qt::OtherFocusReason);
+}
+
+void ProjectExplorerWidget::repositionInlineCreateRow() {
+  if (!m_inlineCreateRow || !m_treeView || !m_treeView->viewport()) return;
+  QWidget* vp = m_treeView->viewport();
+  const int fmH = QFontMetrics(gridlock::core::ThemeManager::uiFont()).height();
+  const int rowH = (std::max)(24, fmH + 8);
+  int x = 4;
+  int y = 2;
+  if (m_fileSystemModel) {
+    const QModelIndex parentIdx = m_fileSystemModel->index(m_inlineCreateParentDir);
+    if (parentIdx.isValid() && parentIdx != m_treeView->rootIndex()) {
+      const QRect pr = m_treeView->visualRect(parentIdx);
+      if (pr.isValid()) {
+        x = (std::min)((std::max)(4, pr.left() + m_treeView->indentation()), (std::max)(4, vp->width() - 96));
+        y = (std::min)(pr.bottom() + 1, (std::max)(2, vp->height() - rowH - 2));
+      }
+    }
+  }
+  const int w = (std::max)(88, vp->width() - x - 4);
+  m_inlineCreateRow->setGeometry(x, y, w, rowH);
+}
+
+void ProjectExplorerWidget::commitInlineCreate() {
+  if (m_inlineCreateFinishing || !m_inlineCreateEdit) return;
+  const QString name = m_inlineCreateEdit->text().trimmed();
+  const auto showInlineError = [this](const QString& msg) {
+    if (!m_inlineCreateEdit) return;
+    QToolTip::showText(m_inlineCreateEdit->mapToGlobal(QPoint(0, m_inlineCreateEdit->height())), msg,
+                       m_inlineCreateEdit);
+    m_inlineCreateEdit->setFocus(Qt::OtherFocusReason);
+  };
+  if (name.isEmpty()) {
+    showInlineError(tr("Name cannot be empty."));
+    return;
+  }
+  if (name == QStringLiteral(".") || name == QStringLiteral("..") ||
+      name.contains(QLatin1Char('/')) || name.contains(QLatin1Char('\\'))) {
+    showInlineError(tr("Name cannot contain path separators or '..'."));
+    return;
+  }
+  if (QFileInfo::exists(QDir(m_inlineCreateParentDir).filePath(name))) {
+    showInlineError(tr("'%1' already exists.").arg(name));
+    return;
+  }
+
+  m_inlineCreateFinishing = true;
+  const QString targetDir = m_inlineCreateParentDir;
+  const InlineCreateKind kind = m_inlineCreateKind;
+  if (m_treeView && m_treeView->viewport()) m_treeView->viewport()->removeEventFilter(this);
+  if (m_inlineCreateEdit) m_inlineCreateEdit->removeEventFilter(this);
+  if (m_inlineCreateRow) {
+    m_inlineCreateRow->hide();
+    m_inlineCreateRow->deleteLater();
+  }
+  m_inlineCreateRow.clear();
+  m_inlineCreateEdit.clear();
+
+  const bool created = (kind == InlineCreateKind::Folder) ? createNewFolder(targetDir, name)
+                                                          : createNewFile(targetDir, name);
+  if (!created && m_treeView) {
+    QToolTip::showText(m_treeView->mapToGlobal(QPoint(12, 24)),
+                       tr("Could not create '%1'.").arg(name), m_treeView);
+  }
+  if (m_treeView) m_treeView->setFocus(Qt::OtherFocusReason);
+}
+
+void ProjectExplorerWidget::cancelInlineCreate() {
+  if (!m_inlineCreateRow && !m_inlineCreateEdit) return;
+  m_inlineCreateFinishing = true;
+  if (m_treeView && m_treeView->viewport()) m_treeView->viewport()->removeEventFilter(this);
+  if (m_inlineCreateEdit) m_inlineCreateEdit->removeEventFilter(this);
+  if (m_inlineCreateRow) {
+    m_inlineCreateRow->hide();
+    m_inlineCreateRow->deleteLater();
+  }
+  m_inlineCreateRow.clear();
+  m_inlineCreateEdit.clear();
+  if (m_treeView && m_inlineCreatePrevIndex.isValid()) {
+    m_treeView->setCurrentIndex(m_inlineCreatePrevIndex);
+  }
+  m_inlineCreatePrevIndex = QPersistentModelIndex();
+  if (m_treeView) m_treeView->setFocus(Qt::OtherFocusReason);
+}
+
+bool ProjectExplorerWidget::eventFilter(QObject* watched, QEvent* event) {
+  if (!event) return QDockWidget::eventFilter(watched, event);
+  if (watched == m_inlineCreateEdit) {
+    if (event->type() == QEvent::KeyPress) {
+      if (auto* ke = static_cast<QKeyEvent*>(event); ke->key() == Qt::Key_Escape) {
+        cancelInlineCreate();
+        return true;
+      }
+    } else if (event->type() == QEvent::FocusOut) {
+      auto* fe = static_cast<QFocusEvent*>(event);
+      if (!m_inlineCreateFinishing && fe->reason() != Qt::PopupFocusReason) {
+        cancelInlineCreate();
+      }
+    }
+  } else if (m_treeView && watched == m_treeView->viewport() && m_inlineCreateRow) {
+    if (event->type() == QEvent::Resize) {
+      repositionInlineCreateRow();
+    }
+  }
+  return QDockWidget::eventFilter(watched, event);
 }
 
 }  // namespace gridlock::ui

@@ -41,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Standardized `QDialogButtonBox` layouts and empty-state views across dialogs and docks, added Project Explorer symbol tooltips, and unified editor split tab-bar behavior.
 - Clarified in **Preferences -> Appearance** that theme import and removal file actions take effect immediately.
 - Defaulted destructive `/dev/shm` cleanup confirmation prompts to **Cancel** to prevent accidental confirmation.
+- Creating a new file or folder in Project Explorer now uses an inline tree editor instead of a popup dialog.
+- Added a "Do not show again" checkbox to the exit confirmation dialog, saving the preference before closing when confirmed.
 
 ### Fixed
 - Fixed light-mode theming in the **Find in Files** pane and corrected light color scheme palettes for consistent contrast.
@@ -62,6 +64,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Scoped container and dialog stylesheets to prevent style leaks into nested tabs and child dialogs, and added palette-backed `:disabled` states.
 - Fixed **Preferences** validation and rollback so HPC port ranges are validated before committing other pages and **Cancel** rolls back staged layout-profile and snippet edits.
 - Restored visible `:focus` borders on interactive controls, added `Escape` dismissal for plugin popups and toasts, and unified item-view `activated` handling to prevent duplicate activation.
+- Right-clicking the editor gutter now opens the context menu without toggling breakpoints on that line.
 
 ### Testing & Reliability
 - Added unit tests for `init.lua` loading, modular `require(...)`, sandbox/watchdog aborts, invalid setting warnings, and `--no-init-lua` safe-mode skipping.

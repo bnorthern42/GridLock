@@ -465,6 +465,8 @@ public:
     bool toggleTimepointOrLogpointEnabledAtLine(int lineOneBased);
     /// @brief Opens the Execution Control logpoint editor for `lineOneBased`.
     void openLogpointEditorAtLine(int lineOneBased);
+    /// @brief Opens the conditional breakpoint editor dialog for `lineOneBased` without pre-toggling.
+    void openConditionalBreakpointDialogAtLine(int lineOneBased);
     /// @brief Returns the timepoint `EventPoint` ID at `lineOneBased`, or `0` if none.
     uint64_t timepointIdAtLine(int lineOneBased) const;
     /// @brief Returns true if `lineOneBased` carries a timepoint marker.

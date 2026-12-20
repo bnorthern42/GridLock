@@ -4,15 +4,20 @@
  *        stale build process isolation (`D-009`), and `ArrayPlotDialog` teardown (`D-029`).
  */
 
+#include <QCheckBox>
+#include <QCloseEvent>
 #include <QColor>
 #include <QComboBox>
 #include <QDockWidget>
+#include <QFileInfo>
 #include <QFrame>
 #include <QGuiApplication>
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
+#include <QMessageBox>
 #include <QPalette>
 #include <QPointer>
 #include <QPushButton>
@@ -753,6 +758,127 @@ class TestUiModelsAndTeardown : public QObject {
     }
     wideCombo.hide();
     mw.hide();
+  }
+
+  void testProjectExplorerInlineNewFileAndFolder() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+
+    gridlock::ui::ProjectExplorerWidget explorer;
+    explorer.setRootPath(tmp.path());
+    explorer.resize(320, 420);
+    explorer.show();
+    QCoreApplication::processEvents();
+
+    QMenu menu;
+    explorer.populateTreeContextMenu(&menu, QModelIndex());
+    auto* newFolderAct = menu.findChild<QAction*>(QStringLiteral("explorerNewFolderAction"));
+    auto* newSourceAct = menu.findChild<QAction*>(QStringLiteral("explorerNewSourceFileAction"));
+    QVERIFY(newFolderAct != nullptr);
+    QVERIFY(newSourceAct != nullptr);
+
+    newFolderAct->trigger();
+    QCoreApplication::processEvents();
+    QVERIFY(explorer.isInlineCreateActive());
+    QVERIFY(QApplication::activeModalWidget() == nullptr);
+    QLineEdit* edit = explorer.inlineCreateLineEdit();
+    QVERIFY(edit != nullptr);
+    edit->setText(QStringLiteral("inline_dir"));
+    QTest::keyClick(edit, Qt::Key_Return);
+    QCoreApplication::processEvents();
+    QVERIFY(!explorer.isInlineCreateActive());
+    QVERIFY(QFileInfo(tmp.filePath(QStringLiteral("inline_dir"))).isDir());
+
+    newSourceAct->trigger();
+    QCoreApplication::processEvents();
+    QVERIFY(explorer.isInlineCreateActive());
+    edit = explorer.inlineCreateLineEdit();
+    QVERIFY(edit != nullptr);
+    edit->setText(QStringLiteral("inline_src.cpp"));
+    QTest::keyClick(edit, Qt::Key_Return);
+    QCoreApplication::processEvents();
+    QVERIFY(!explorer.isInlineCreateActive());
+    QVERIFY(QFileInfo(tmp.filePath(QStringLiteral("inline_src.cpp"))).isFile());
+
+    newSourceAct->trigger();
+    QCoreApplication::processEvents();
+    QVERIFY(explorer.isInlineCreateActive());
+    edit = explorer.inlineCreateLineEdit();
+    QVERIFY(edit != nullptr);
+    edit->setText(QStringLiteral("cancelled_file.cpp"));
+    QTest::keyClick(edit, Qt::Key_Escape);
+    QCoreApplication::processEvents();
+    QVERIFY(!explorer.isInlineCreateActive());
+    QVERIFY(!QFileInfo::exists(tmp.filePath(QStringLiteral("cancelled_file.cpp"))));
+  }
+
+  void testExitConfirmationDontShowAgainPersistence() {
+    QTemporaryDir tmpCfg;
+    QVERIFY(tmpCfg.isValid());
+    const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", tmpCfg.path().toUtf8());
+
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    cfg.setConfirmQuitEnabled(true);
+    QVERIFY(cfg.confirmQuitEnabled());
+
+    {
+      gridlock::ui::MainWindow mw;
+      mw.setProperty("gl_force_exit_confirm", true);
+      mw.show();
+      QCoreApplication::processEvents();
+
+      // 1. Check "Do not show again" and click No: must cancel close and NOT suppress future prompts.
+      bool sawDialog1 = false;
+      QTimer::singleShot(30, &mw, [&]() {
+        for (QWidget* w : QApplication::topLevelWidgets()) {
+          auto* box = qobject_cast<QMessageBox*>(w);
+          if (!box || box->objectName() != QStringLiteral("exitConfirmDialog")) continue;
+          sawDialog1 = true;
+          if (QCheckBox* chk = box->checkBox()) chk->setChecked(true);
+          if (QAbstractButton* noBtn = box->button(QMessageBox::No)) noBtn->click();
+          break;
+        }
+      });
+      QCloseEvent ev1;
+      QCoreApplication::sendEvent(&mw, &ev1);
+      QVERIFY(sawDialog1);
+      QVERIFY(!ev1.isAccepted());
+      QVERIFY2(cfg.confirmQuitEnabled(), "Clicking No must not persist exit prompt suppression");
+
+      // 2. Check "Do not show again" and click Yes: must persist suppression before close completes.
+      bool sawDialog2 = false;
+      QTimer::singleShot(30, &mw, [&]() {
+        for (QWidget* w : QApplication::topLevelWidgets()) {
+          auto* box = qobject_cast<QMessageBox*>(w);
+          if (!box || box->objectName() != QStringLiteral("exitConfirmDialog")) continue;
+          sawDialog2 = true;
+          if (QCheckBox* chk = box->checkBox()) chk->setChecked(true);
+          if (QAbstractButton* yesBtn = box->button(QMessageBox::Yes)) yesBtn->click();
+          break;
+        }
+      });
+      QCloseEvent ev2;
+      QCoreApplication::sendEvent(&mw, &ev2);
+      QVERIFY(sawDialog2);
+      QVERIFY(ev2.isAccepted());
+      QVERIFY2(!cfg.confirmQuitEnabled(), "Clicking Yes with Do not show again checked must persist suppression");
+    }
+
+    // 3. Subsequent close skips the dialog cleanly because confirmQuitEnabled() is now false.
+    {
+      gridlock::ui::MainWindow mw2;
+      mw2.setProperty("gl_force_exit_confirm", true);
+      mw2.show();
+      QCoreApplication::processEvents();
+      QCloseEvent ev3;
+      QCoreApplication::sendEvent(&mw2, &ev3);
+      QVERIFY(ev3.isAccepted());
+    }
+
+    cfg.setConfirmQuitEnabled(true);
+    if (prevCfg.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg);
   }
 };
 

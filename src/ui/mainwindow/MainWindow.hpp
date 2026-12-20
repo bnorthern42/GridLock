@@ -629,6 +629,7 @@ signals:
 
 protected:
     void closeEvent(QCloseEvent* event) override;
+    bool confirmExitApplication();
     void showEvent(QShowEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
 

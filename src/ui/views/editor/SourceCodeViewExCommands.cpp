@@ -838,6 +838,9 @@ QMenu* SourceCodeView::createBreakpointContextMenuAtLine(int lineOneBased, QWidg
     gMenu->addAction(en ? QStringLiteral("Disable Breakpoint") : QStringLiteral("Enable Breakpoint"),
                      this, [this, lineOneBased, en]() { setBreakpointEnabled(lineOneBased, !en); });
   }
+  gMenu->addAction(hasBreakpoint(lineOneBased) ? tr("Edit Breakpoint / Condition...")
+                                               : tr("Add Conditional Breakpoint..."),
+                   this, [this, lineOneBased]() { openConditionalBreakpointDialogAtLine(lineOneBased); });
   gMenu->addAction(tr("Insert Temporary Breakpoint (tbreak)"),
                    this, [this, lineOneBased]() { setTemporaryBreakpoint(lineOneBased, -1); });
   if (hasBreakpoint(lineOneBased)) {

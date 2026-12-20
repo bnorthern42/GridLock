@@ -575,6 +575,26 @@ void MainWindow::refreshStatusBarMemoryTelemetry() {
     m_statusTelemetryLabel->setText(base + QStringLiteral(" | ") + summary); m_statusTelemetryLabel->setToolTip(m_statusTelemetryLabel->text());
 }
 
+bool MainWindow::confirmExitApplication() {
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    if (!cfg.confirmQuitEnabled()) return true;
+    QMessageBox box(QMessageBox::Question, tr("Quit GridLock"), tr("Exit GridLock?"),
+                    QMessageBox::Yes | QMessageBox::No, this);
+    box.setObjectName(QStringLiteral("exitConfirmDialog"));
+    box.setDefaultButton(QMessageBox::Yes);
+    auto* dontShowCheck = new QCheckBox(tr("Do not show again"), &box);
+    dontShowCheck->setObjectName(QStringLiteral("exitConfirmDontShowAgainCheck"));
+    dontShowCheck->setAccessibleName(tr("Do not show exit confirmation again"));
+    box.setCheckBox(dontShowCheck);
+    if (box.exec() != QMessageBox::Yes) {
+        return false;
+    }
+    if (dontShowCheck->isChecked()) {
+        cfg.setConfirmQuitEnabled(false);
+    }
+    return true;
+}
+
 /** @brief Handles application termination, cleans up sessions, and persists layout. */
 void MainWindow::closeEvent(QCloseEvent* event) {
     if (m_zenModeActive) setZenMode(false);
@@ -584,13 +604,10 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         return;
     }
     const bool interactive = QGuiApplication::platformName() != QStringLiteral("offscreen");
-    if (!hadModified && interactive &&
-        gridlock::core::ConfigManager::instance().confirmQuitEnabled()) {
-        if (QMessageBox::question(this, QStringLiteral("Quit GridLock"), QStringLiteral("Exit GridLock?"),
-                                  QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes) != QMessageBox::Yes) {
-            if (event) event->ignore();
-            return;
-        }
+    const bool shouldConfirm = interactive || property("gl_force_exit_confirm").toBool();
+    if (!hadModified && shouldConfirm && !confirmExitApplication()) {
+        if (event) event->ignore();
+        return;
     }
     // Begin guarded teardown: set shutdown flags immediately, remove event filter, and stop all timers.
     m_isShuttingDown = true;

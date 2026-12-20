@@ -529,6 +529,7 @@ void ProjectExplorerWidget::onOpenFolder() {
 
 /** @brief Resolves any directory or `.toml` session path to its workspace directory and updates the FILES tree. */
 void ProjectExplorerWidget::setRootPath(const QString& path) {
+  cancelInlineCreate();
   const QString trimmed = path.trimmed();
   if (trimmed.isEmpty()) return;
 
@@ -776,9 +777,12 @@ void ProjectExplorerWidget::populateTreeContextMenu(QMenu* menu, const QModelInd
     });
   }
 
-  QAction* newCppAct = menu->addAction(tr("New Source File (.cpp)..."));
-  QAction* newHppAct = menu->addAction(tr("New Header File (.hpp)..."));
-  QAction* newFolderAct = menu->addAction(tr("New Folder..."));
+  QAction* newCppAct = menu->addAction(tr("New Source File (.cpp)"));
+  newCppAct->setObjectName(QStringLiteral("explorerNewSourceFileAction"));
+  QAction* newHppAct = menu->addAction(tr("New Header File (.hpp)"));
+  newHppAct->setObjectName(QStringLiteral("explorerNewHeaderFileAction"));
+  QAction* newFolderAct = menu->addAction(tr("New Folder"));
+  newFolderAct->setObjectName(QStringLiteral("explorerNewFolderAction"));
   menu->addSeparator();
   QAction* renameAct = menu->addAction(tr("Rename...\tF2"));
   QAction* deleteAct = menu->addAction(tr("Delete..."));
@@ -786,16 +790,13 @@ void ProjectExplorerWidget::populateTreeContextMenu(QMenu* menu, const QModelInd
   deleteAct->setEnabled(idx.isValid());
 
   connect(newCppAct, &QAction::triggered, this, [this, targetDir]() {
-    bool ok = false; const QString n = QInputDialog::getText(this, tr("New Source File"), tr("File name:"), QLineEdit::Normal, QStringLiteral("new_kernel.cpp"), &ok);
-    if (ok && !n.trimmed().isEmpty() && !createNewFile(targetDir, n.trimmed())) QMessageBox::warning(this, tr("Create File Failed"), tr("Could not create '%1'.").arg(n.trimmed()));
+    beginInlineCreate(targetDir, InlineCreateKind::SourceFile);
   });
   connect(newHppAct, &QAction::triggered, this, [this, targetDir]() {
-    bool ok = false; const QString n = QInputDialog::getText(this, tr("New Header File"), tr("Header name:"), QLineEdit::Normal, QStringLiteral("new_kernel.hpp"), &ok);
-    if (ok && !n.trimmed().isEmpty() && !createNewFile(targetDir, n.trimmed())) QMessageBox::warning(this, tr("Create Header Failed"), tr("Could not create '%1'.").arg(n.trimmed()));
+    beginInlineCreate(targetDir, InlineCreateKind::HeaderFile);
   });
   connect(newFolderAct, &QAction::triggered, this, [this, targetDir]() {
-    bool ok = false; const QString n = QInputDialog::getText(this, tr("New Folder"), tr("Folder name:"), QLineEdit::Normal, QStringLiteral("kernels"), &ok);
-    if (ok && !n.trimmed().isEmpty() && !createNewFolder(targetDir, n.trimmed())) QMessageBox::warning(this, tr("Create Folder Failed"), tr("Could not create folder '%1'.").arg(n.trimmed()));
+    beginInlineCreate(targetDir, InlineCreateKind::Folder);
   });
   connect(renameAct, &QAction::triggered, this, [this, selInfo]() {
     bool ok = false; const QString n = QInputDialog::getText(this, tr("Rename Entry"), tr("New name:"), QLineEdit::Normal, selInfo.fileName(), &ok);

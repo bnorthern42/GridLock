@@ -13,6 +13,8 @@
 #include <QFileSystemModel>
 #include <QIdentityProxyModel>
 #include <QLineEdit>
+#include <QPersistentModelIndex>
+#include <QPointer>
 #include <QPushButton>
 #include <QStackedWidget>
 #include <QStandardItemModel>
@@ -165,13 +167,27 @@ public:
      */
     bool createNewFile(const QString& parentDir, const QString& fileName);
 
-    /**
-     * @brief Creates a new subdirectory inside parentDir and refreshes the file tree.
+    /** @brief Creates a new subdirectory inside parentDir and refreshes the file tree.
      * @param parentDir Parent directory path on disk.
      * @param folderName Subdirectory name to create.
      * @return True if the directory was created on disk.
      */
     bool createNewFolder(const QString& parentDir, const QString& folderName);
+
+    /** @brief Kind of filesystem entry created via the inline tree editor. */
+    enum class InlineCreateKind { SourceFile, HeaderFile, Folder };
+
+    /** @brief Opens an inline editable row inside the FILES tree to create a new file or folder. */
+    void beginInlineCreate(const QString& parentDir, InlineCreateKind kind);
+
+    /** @brief Cancels and removes any active inline creation editor without touching disk. */
+    void cancelInlineCreate();
+
+    /** @brief Returns true when an inline file/folder creation editor is currently open. */
+    [[nodiscard]] bool isInlineCreateActive() const noexcept { return !m_inlineCreateRow.isNull(); }
+
+    /** @brief Returns the active inline creation QLineEdit, or nullptr if none is open. */
+    [[nodiscard]] QLineEdit* inlineCreateLineEdit() const noexcept { return m_inlineCreateEdit.data(); }
 
     /**
      * @brief Renames an existing file or folder on disk and emits fileRenamed(oldPath, newPath).
@@ -291,6 +307,9 @@ signals:
     /** @brief Emitted when "Run cali-query in Terminal" is chosen on a `.cali` file. */
     void runCaliQueryInTerminalRequested(const QString& filePath);
 
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private slots:
     void onOpenFolder();
     void onDoubleClicked(const QModelIndex& index);
@@ -311,6 +330,8 @@ private:
     void populateSymbolsTable(const QString& filterText = QString());
     void populateStringsTable(const QString& filterText = QString());
     void refreshTreeViewPath(const QString& focusPath = QString());
+    void commitInlineCreate();
+    void repositionInlineCreateRow();
 
     QString m_rootPath;
     bool m_rootPathIndexed = false;
@@ -318,6 +339,12 @@ private:
     QFileSystemModel* m_fileSystemModel = nullptr;
     QStandardItemModel* m_filteredFileModel = nullptr;
     FileIconProvider* m_iconProvider = nullptr;
+    QPointer<QWidget> m_inlineCreateRow;
+    QPointer<QLineEdit> m_inlineCreateEdit;
+    QString m_inlineCreateParentDir;
+    InlineCreateKind m_inlineCreateKind = InlineCreateKind::SourceFile;
+    QPersistentModelIndex m_inlineCreatePrevIndex;
+    bool m_inlineCreateFinishing = false;
     QVector<std::pair<QString, QString>> m_indexedFiles;
     bool m_fileIndexDirty = true;
     bool m_indexingInProgress = false;

@@ -327,50 +327,18 @@ void SourceCodeView::lineNumberAreaMousePressEvent(QMouseEvent* event) {
         tpMenu->exec(m_lineNumberArea->mapToGlobal(event->pos()));
         return;
     }
-    if (event->button() == Qt::RightButton && (event->modifiers() & Qt::ShiftModifier)) {
-        std::unique_ptr<QMenu> gMenu(createBreakpointContextMenuAtLine(lineNum, this));
-        gMenu->exec(m_lineNumberArea->mapToGlobal(event->pos()));
-        return;
-    }
     if (event->button() == Qt::RightButton && (hasTimepointAtLine(lineNum) || isLogpointForLine(lineNum))) {
         std::unique_ptr<QMenu> existingMenu(createGutterTimepointOrLogpointMenuAtLine(lineNum, this));
         existingMenu->exec(m_lineNumberArea->mapToGlobal(event->pos()));
         return;
     }
     if (event->button() == Qt::RightButton) {
-        const auto lanes = gutterLaneGeometry();
-        const int gx = static_cast<int>(event->position().x());
-        if ((lanes.blameWidth > 0 && gx < lanes.blameWidth) || gx >= lanes.diffLeft - 2) {
-            std::unique_ptr<QMenu> gMenu(createBreakpointContextMenuAtLine(lineNum, this));
-            gMenu->exec(m_lineNumberArea->mapToGlobal(event->pos()));
-            return;
-        }
-        const bool wasPreviouslySet = hasBreakpoint(lineNum);
-        if (!wasPreviouslySet) toggleBreakpoint(lineNum);
-        const QPoint iconGlobalPos = m_lineNumberArea->mapToGlobal(QPoint(gutterIconLaneWidth() / 2, top + ((std::max)(14, bottom - top) / 2) + 5));
-        const BreakpointVisualInfo curMeta = breakpointInfoForLine(lineNum);
-        ConditionalBreakpointDialog dlg(breakpointCondition(lineNum), this);
-        dlg.setTargetLineContext(lineNum, lineText(lineNum).trimmed());
-        dlg.setSourceDocumentContext(m_currentFilePath, toPlainText(), lineNum);
-        dlg.setBreakpointEnabled(curMeta.enabled); dlg.setTemporary(curMeta.temporary); dlg.setCommands(curMeta.commands);
-        dlg.setSuspendScope(breakpointSuspendScope(lineNum)); dlg.setIgnoreCount(curMeta.ignoreCount); dlg.setLogMessage(curMeta.logMessage);
-        dlg.positionNearAnchor(iconGlobalPos);
-        const bool accepted = (dlg.exec() == QDialog::Accepted);
-        handleBreakpointPopoverResult(BreakpointPopoverResult{
-            .condition = dlg.condition(),
-            .suspendScope = dlg.suspendScope(),
-            .lineOneBased = lineNum,
-            .wasPreviouslySet = wasPreviouslySet,
-            .accepted = accepted,
-            .enabledChecked = dlg.isBreakpointEnabled(),
-            .removeRequested = dlg.isRemoveRequested()});
-        if (accepted && !dlg.isRemoveRequested()) {
-            setBreakpointOptions(lineNum, dlg.condition(), dlg.ignoreCount(), dlg.logMessage());
-            if (dlg.isTemporary() != curMeta.temporary) setBreakpointTemporary(lineNum, dlg.isTemporary());
-            setBreakpointCommands(lineNum, dlg.commands());
-            if (dlg.isOpenExecutionControlRequested()) openExecutionControlForLine(lineNum);
-        }
-    } else if (m_executionLine > 0 && lineNum == m_executionLine) {
+        std::unique_ptr<QMenu> gMenu(createBreakpointContextMenuAtLine(lineNum, this));
+        gMenu->exec(m_lineNumberArea->mapToGlobal(event->pos()));
+        return;
+    }
+    if (event->button() != Qt::LeftButton) return;
+    if (m_executionLine > 0 && lineNum == m_executionLine) {
         m_pcDragCandidate = true; m_draggingExecutionPc = false; m_pcDragPressPos = event->pos(); m_dragTargetLine = m_executionLine;
     } else {
         const auto lanes = gutterLaneGeometry();
@@ -391,6 +359,42 @@ void SourceCodeView::lineNumberAreaMousePressEvent(QMouseEvent* event) {
         toggleBreakpoint(lineNum);
     }
     m_lineNumberArea->update();
+}
+
+void SourceCodeView::openConditionalBreakpointDialogAtLine(int lineOneBased) {
+    if (lineOneBased <= 0) return;
+    const bool wasPreviouslySet = hasBreakpoint(lineOneBased);
+    const BreakpointVisualInfo curMeta = breakpointInfoForLine(lineOneBased);
+    ConditionalBreakpointDialog dlg(breakpointCondition(lineOneBased), this);
+    dlg.setTargetLineContext(lineOneBased, lineText(lineOneBased).trimmed());
+    dlg.setSourceDocumentContext(m_currentFilePath, toPlainText(), lineOneBased);
+    dlg.setBreakpointEnabled(wasPreviouslySet ? curMeta.enabled : true);
+    dlg.setTemporary(curMeta.temporary);
+    dlg.setCommands(curMeta.commands);
+    dlg.setSuspendScope(breakpointSuspendScope(lineOneBased));
+    dlg.setIgnoreCount(curMeta.ignoreCount);
+    dlg.setLogMessage(curMeta.logMessage);
+    const bool accepted = (dlg.exec() == QDialog::Accepted);
+    if (!accepted) return;
+    if (dlg.isRemoveRequested()) {
+        if (wasPreviouslySet) toggleBreakpoint(lineOneBased);
+        if (m_lineNumberArea) m_lineNumberArea->update();
+        return;
+    }
+    if (!wasPreviouslySet) toggleBreakpoint(lineOneBased);
+    handleBreakpointPopoverResult(BreakpointPopoverResult{
+        .condition = dlg.condition(),
+        .suspendScope = dlg.suspendScope(),
+        .lineOneBased = lineOneBased,
+        .wasPreviouslySet = true,
+        .accepted = true,
+        .enabledChecked = dlg.isBreakpointEnabled(),
+        .removeRequested = false});
+    setBreakpointOptions(lineOneBased, dlg.condition(), dlg.ignoreCount(), dlg.logMessage());
+    if (dlg.isTemporary() != curMeta.temporary) setBreakpointTemporary(lineOneBased, dlg.isTemporary());
+    setBreakpointCommands(lineOneBased, dlg.commands());
+    if (dlg.isOpenExecutionControlRequested()) openExecutionControlForLine(lineOneBased);
+    if (m_lineNumberArea) m_lineNumberArea->update();
 }
 
 void SourceCodeView::lineNumberAreaMouseMoveEvent(QMouseEvent* event) {

@@ -541,6 +541,53 @@ class TestGitGutter : public QObject {
     if (prevCfg.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
     else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg);
   }
+
+  void testGutterRightClickOpensMenuWithoutTogglingBreakpoint() {
+    gridlock::ui::SourceCodeView view;
+    view.setPlainText(QStringLiteral("int a = 1;\nint b = 2;\nint c = 3;\nint d = 4;\nreturn a + b;\n"));
+    view.resize(600, 260);
+    view.show();
+    QCoreApplication::processEvents();
+    QVERIFY(view.breakpoints().isEmpty());
+
+    const QPointF clickPos(6.0, 22.0);
+    bool menuOpened = false;
+    bool hasExecCenter = false;
+    bool hasCondBp = false;
+    QTimer::singleShot(30, &view, [&]() {
+      if (auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget())) {
+        menuOpened = true;
+        for (QAction* act : menu->actions()) {
+          if (!act) continue;
+          if (act->text().contains(QStringLiteral("Execution Control Center"))) hasExecCenter = true;
+          if (act->text().contains(QStringLiteral("Conditional Breakpoint"))) hasCondBp = true;
+        }
+        menu->close();
+      }
+    });
+
+    QMouseEvent rightEv(QEvent::MouseButtonPress, clickPos, view.mapToGlobal(clickPos.toPoint()),
+                        Qt::RightButton, Qt::RightButton, Qt::NoModifier);
+    view.lineNumberAreaMousePressEvent(&rightEv);
+    QCoreApplication::processEvents();
+
+    QVERIFY2(menuOpened, "Right-clicking the gutter must open the gutter context menu");
+    QVERIFY(hasExecCenter);
+    QVERIFY(hasCondBp);
+    QVERIFY2(view.breakpoints().isEmpty(), "Right-clicking the gutter must not toggle or create a breakpoint");
+
+    QMouseEvent leftEv(QEvent::MouseButtonPress, clickPos, view.mapToGlobal(clickPos.toPoint()),
+                       Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    view.lineNumberAreaMousePressEvent(&leftEv);
+    QCoreApplication::processEvents();
+    QCOMPARE(view.breakpoints().size(), 1);
+
+    QMouseEvent leftEv2(QEvent::MouseButtonPress, clickPos, view.mapToGlobal(clickPos.toPoint()),
+                        Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    view.lineNumberAreaMousePressEvent(&leftEv2);
+    QCoreApplication::processEvents();
+    QVERIFY(view.breakpoints().isEmpty());
+  }
 };
 
 QTEST_MAIN(TestGitGutter)
