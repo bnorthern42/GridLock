@@ -1087,6 +1087,36 @@ gridlock_html_doc_browser_tests = executable('gridlock_html_doc_browser_tests', 
   dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
 test('html_doc_browser_tests', gridlock_html_doc_browser_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
+gridlock_ui_helpers_and_dialogs_tests = executable('gridlock_ui_helpers_and_dialogs_tests',
+  ['tests/ui/test_ui_helpers_and_dialogs.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_ui_helpers_and_dialogs.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false)
+test('ui_helpers_and_dialogs_tests', gridlock_ui_helpers_and_dialogs_tests,
+  env: ['QT_QPA_PLATFORM=offscreen'], is_parallel: false)
+
+gridlock_automation_harness_tests = executable('gridlock_automation_harness_tests',
+  [
+    'tests/ui/test_automation_harness.cpp',
+    'src/automation/TestGenerator.cpp',
+    'src/automation/GridLockAutomationRunner.cpp',
+  ],
+  qt6.compile_moc(
+    headers : ['src/automation/GridLockAutomationRunner.hpp'],
+    sources : ['tests/ui/test_automation_harness.cpp'],
+    dependencies : qt6_dep,
+  ),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false)
+test('automation_harness_tests', gridlock_automation_harness_tests,
+  env: ['QT_QPA_PLATFORM=offscreen'], is_parallel: false)
+
 gridlock_batch_mode_tests = executable('gridlock_batch_mode_tests',
   ['tests/core/test_batch_mode.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_batch_mode.cpp', dependencies : qt6_dep),

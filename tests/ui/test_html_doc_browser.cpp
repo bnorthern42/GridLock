@@ -3,18 +3,29 @@
  * @brief Unit tests for native QTextBrowser-based HtmlDocBrowser and ReferenceManualWidget.
  */
 
+#include <QComboBox>
 #include <QDir>
 #include <QFile>
+#include <QListWidget>
+#include <QPushButton>
+#include <QScopeGuard>
 #include <QSignalSpy>
+#ifdef GRIDLOCK_HAS_QT_SQL
+#include <QSqlDatabase>
+#include <QSqlQuery>
+#endif
+#include <QStackedWidget>
 #include <QTemporaryDir>
 #include <QTextBrowser>
 #include <QUrl>
 #include <QtTest/QtTest>
 
+#include "../../src/core/managers/DocsetManager.hpp"
 #include "../../src/ui/widgets/HtmlDocBrowser.hpp"
 #include "../../src/ui/widgets/ReferenceManualWidget.hpp"
 
 using gridlock::ui::HtmlDocBrowser;
+using gridlock::ui::ManPageViewerWidget;
 using gridlock::ui::ReferenceManualWidget;
 
 class TestHtmlDocBrowser : public QObject {
@@ -138,13 +149,209 @@ private slots:
         QVERIFY(viewer.browser()->toPlainText().contains(QStringLiteral("Documentation file not found")));
     }
 
-    void testReferenceManualWidgetConstructsCleanly() {
+    void testReferenceManualWidgetTabsBuiltInGuidesAndAnchors() {
+        QTemporaryDir cfgDir;
+        QVERIFY(cfgDir.isValid());
+        const bool hadPrevCfg = qEnvironmentVariableIsSet("GRIDLOCK_TEST_CONFIG_DIR");
+        const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+        qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+        auto restoreCfg = qScopeGuard([hadPrevCfg, prevCfg]() {
+            if (hadPrevCfg) qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg);
+            else qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+        });
+
         ReferenceManualWidget ref;
         QVERIFY(ref.docsetViewer() != nullptr);
         QVERIFY(ref.manPageViewer() != nullptr);
         QVERIFY(ref.manPageViewer()->sectionSelector() != nullptr);
         QVERIFY(ref.manPageViewer()->sectionSelector()->count() >= 6);
+
+        ref.ensureDocsetsInitialized();
+        QVERIFY(ref.isDocsetsInitialized());
+
+        // Verify built-in manual topics and bundled Slurm reference are registered and render non-empty content.
+        auto* quickCombo = ref.findChild<QComboBox*>(QStringLiteral("refQuickTopicCombo"));
+        auto* resultsList = ref.findChild<QListWidget*>(QStringLiteral("docsetResultsList"));
+        QVERIFY(quickCombo != nullptr && resultsList != nullptr);
+        QVERIFY(quickCombo->findText(QStringLiteral("ref:slurm")) >= 0);
+        QVERIFY(resultsList->count() >= 8);
+
         QVERIFY(ref.lookupSymbol(QStringLiteral("MPI_Init")));
+        const QString mpiText = ref.docsetViewer()->docBrowser()->browser()->toPlainText();
+        QVERIFY(!mpiText.trimmed().isEmpty());
+        QVERIFY(mpiText.contains(QStringLiteral("MPI_Init")));
+
+        QVERIFY(ref.lookupSymbol(QStringLiteral("ref:slurm")));
+        const QString slurmText = ref.docsetViewer()->docBrowser()->browser()->toPlainText();
+        QVERIFY2(!slurmText.trimmed().isEmpty(), "Bundled ref:slurm guide must render non-empty text");
+        QVERIFY2(slurmText.contains(QStringLiteral("sbatch"), Qt::CaseInsensitive) ||
+                     slurmText.contains(QStringLiteral("slurm"), Qt::CaseInsensitive),
+                 qPrintable(slurmText.left(200)));
+
+        QVERIFY(ref.lookupSymbol(QStringLiteral("x86_64-abi")));
+        QVERIFY(!ref.docsetViewer()->docBrowser()->browser()->toPlainText().trimmed().isEmpty());
+
+        // Mode tab switching between DOCSETS and MAN PAGES renders non-empty content and toggles active pane.
+        auto* docsetsBtn = ref.findChild<QPushButton*>(QStringLiteral("refDocsetsModeBtn"));
+        auto* manPagesBtn = ref.findChild<QPushButton*>(QStringLiteral("refManPagesModeBtn"));
+        auto* stack = ref.findChild<QStackedWidget*>();
+        QVERIFY(docsetsBtn != nullptr && manPagesBtn != nullptr && stack != nullptr);
+
+        manPagesBtn->click();
+        QCOMPARE(stack->currentIndex(), 1);
+        QVERIFY(manPagesBtn->isChecked() && !docsetsBtn->isChecked());
+        QVERIFY(!ref.manPageViewer()->docBrowser()->browser()->toPlainText().trimmed().isEmpty());
+
+        docsetsBtn->click();
+        QCOMPARE(stack->currentIndex(), 0);
+        QVERIFY(docsetsBtn->isChecked() && !manPagesBtn->isChecked());
+        QVERIFY(!ref.docsetViewer()->docBrowser()->browser()->toPlainText().trimmed().isEmpty());
+
+        // In-page #anchor navigation and relative local link activation in HtmlDocBrowser.
+        HtmlDocBrowser* browser = ref.docsetViewer()->docBrowser();
+        const QString anchorHtml = QStringLiteral(
+            "<html><body>"
+            "<a href=\"#target-sec\">Jump</a>"
+            "<p>Top paragraph</p>"
+            "<h2 id=\"target-sec\"><a name=\"target-sec\">Target Section</a></h2>"
+            "<p>Anchor destination content</p>"
+            "</body></html>");
+        const QString fakeBase = QStringLiteral("/opt/docsets/Test.docset/Contents/Resources/Documents/index.html");
+        browser->setDocumentHtml(anchorHtml, fakeBase, QString(), QStringLiteral("Anchor Test"));
+
+        QSignalSpy localLinkSpy(browser, &HtmlDocBrowser::localDocLinkActivated);
+        QSignalSpy manLinkSpy(browser, &HtmlDocBrowser::manCrossRefRequested);
+        emit browser->browser()->anchorClicked(QUrl(QStringLiteral("#target-sec")));
+        QCOMPARE(localLinkSpy.count(), 0);  // pure in-page #anchor handled directly without file reload
+
+        emit browser->browser()->anchorClicked(QUrl(QStringLiteral("sub/other.html#details")));
+        QCOMPARE(localLinkSpy.count(), 1);
+        const QList<QVariant> linkArgs = localLinkSpy.takeFirst();
+        QCOMPARE(linkArgs.at(0).toString(),
+                 QStringLiteral("/opt/docsets/Test.docset/Contents/Resources/Documents/sub/other.html"));
+        QCOMPARE(linkArgs.at(1).toString(), QStringLiteral("details"));
+
+        emit browser->browser()->anchorClicked(QUrl(QStringLiteral("man://printf/3")));
+        QCOMPARE(manLinkSpy.count(), 1);
+        QCOMPARE(manLinkSpy.takeFirst().at(0).toString(), QStringLiteral("printf"));
+    }
+
+    void testManPageViewerMissingManBinaryFallback() {
+        QTemporaryDir emptyPathDir;
+        QVERIFY(emptyPathDir.isValid());
+        const bool hadPrevPath = qEnvironmentVariableIsSet("PATH");
+        const QByteArray prevPath = qgetenv("PATH");
+        qputenv("PATH", emptyPathDir.path().toUtf8());
+        auto restorePath = qScopeGuard([hadPrevPath, prevPath]() {
+            if (hadPrevPath) qputenv("PATH", prevPath);
+            else qunsetenv("PATH");
+        });
+
+        ManPageViewerWidget viewer;
+        QTextBrowser* tb = viewer.docBrowser()->browser();
+        QVERIFY(tb != nullptr);
+
+        // 1. Invalid leading-dash query is rejected synchronously before launching `man`.
+        viewer.lookupManPage(QStringLiteral("-rf"));
+        QVERIFY(tb->toPlainText().contains(QStringLiteral("Invalid man page query")));
+
+        // 2. Built-in MPI topic falls back cleanly to offline built-in manual when `man` binary is absent.
+        viewer.lookupManPage(QStringLiteral("MPI_Send"));
+        QTRY_VERIFY_WITH_TIMEOUT(tb->toPlainText().contains(QStringLiteral("MPI_Send")) &&
+                                     tb->toPlainText().contains(QStringLiteral("MPI-3.1 Point-to-Point")),
+                                 3000);
+
+        // 3. Arbitrary non-built-in topic falls back cleanly to the offline generic symbol card.
+        viewer.lookupManPage(QStringLiteral("nonexistent_hardening_topic_xyz"));
+        QTRY_VERIFY_WITH_TIMEOUT(tb->toPlainText().contains(QStringLiteral("nonexistent_hardening_topic_xyz")) &&
+                                     tb->toPlainText().contains(QStringLiteral("ELF64 / C & POSIX Symbol Reference")),
+                                 3000);
+
+        // 4. Token that normalizes to empty has no offline card and renders the clean FailedToStart error state.
+        viewer.lookupManPage(QStringLiteral("<>"));
+        QTRY_VERIFY_WITH_TIMEOUT(tb->toPlainText().contains(QStringLiteral("Unable to start man utility")),
+                                 3000);
+    }
+
+    void testDocsetManagerRejectsCorruptedSqliteBundles() {
+        QTemporaryDir dsRoot;
+        QVERIFY(dsRoot.isValid());
+
+        auto makeBundleDir = [&](const QString& name) {
+            const QString resDir = dsRoot.filePath(name + QStringLiteral(".docset/Contents/Resources"));
+            QDir().mkpath(resDir + QStringLiteral("/Documents"));
+            return resDir;
+        };
+
+        // 1. Corrupt random-bytes SQLite file.
+        {
+            const QString res = makeBundleDir(QStringLiteral("Corrupt"));
+            QFile f(res + QStringLiteral("/docSet.dsidx"));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("NOT_A_VALID_SQLITE_DATABASE_HEADER\x00\xff\xfe\xfd\x01\x02\x03", 41);
+        }
+
+        // 2. Truncated SQLite magic header.
+        {
+            const QString res = makeBundleDir(QStringLiteral("Truncated"));
+            QFile f(res + QStringLiteral("/docSet.dsidx"));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("SQLite format 3\0CORRUPT", 23);
+        }
+
+        // 3. Bundle missing docSet.dsidx entirely.
+        (void)makeBundleDir(QStringLiteral("MissingDb"));
+
+        // 4. Empty 0-byte docSet.dsidx file (no schema tables).
+        {
+            const QString res = makeBundleDir(QStringLiteral("EmptySchema"));
+            QFile f(res + QStringLiteral("/docSet.dsidx"));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+        }
+
+#ifdef GRIDLOCK_HAS_QT_SQL
+        // 5. Valid SQLite docset bundle alongside corrupted ones.
+        {
+            const QString res = makeBundleDir(QStringLiteral("Good"));
+            QFile html(res + QStringLiteral("/Documents/good_fn.html"));
+            QVERIFY(html.open(QIODevice::WriteOnly | QIODevice::Text));
+            html.write("<html><body><h1>good_fn</h1><p>Valid docset entry</p></body></html>");
+
+            const QString dbPath = res + QStringLiteral("/docSet.dsidx");
+            {
+                QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("test_good_ds"));
+                db.setDatabaseName(dbPath);
+                QVERIFY(db.open());
+                QSqlQuery q(db);
+                QVERIFY(q.exec(QStringLiteral("CREATE TABLE searchIndex(id INTEGER PRIMARY KEY, name TEXT, type TEXT, path TEXT);")));
+                QVERIFY(q.exec(QStringLiteral("INSERT INTO searchIndex(name, type, path) VALUES ('good_fn', 'Function', 'good_fn.html');")));
+                db.close();
+            }
+            QSqlDatabase::removeDatabase(QStringLiteral("test_good_ds"));
+        }
+#endif
+
+        auto& dm = gridlock::core::DocsetManager::instance();
+        const QString prevDir = dm.docsetDirectory();
+        auto restoreDir = qScopeGuard([&]() { dm.setDocsetDirectory(prevDir); });
+
+        dm.setDocsetDirectory(dsRoot.path());
+        const QStringList loaded = dm.loadedDocsetNames();
+        QVERIFY(!loaded.contains(QStringLiteral("Corrupt")));
+        QVERIFY(!loaded.contains(QStringLiteral("Truncated")));
+        QVERIFY(!loaded.contains(QStringLiteral("MissingDb")));
+
+        // Searching must never crash even with an empty-schema bundle present.
+        const auto missingSearch = dm.search(QStringLiteral("nonexistent_symbol"));
+        QVERIFY(missingSearch.isEmpty());
+
+#ifdef GRIDLOCK_HAS_QT_SQL
+        QVERIFY(loaded.contains(QStringLiteral("Good")));
+        const auto goodSearch = dm.search(QStringLiteral("good_fn"), QStringLiteral("Good"));
+        QCOMPARE(goodSearch.size(), 1);
+        QCOMPARE(goodSearch.first().first, QStringLiteral("good_fn"));
+        QVERIFY(dm.entryHtmlForPath(goodSearch.first().second).contains(QStringLiteral("Valid docset entry")));
+#endif
     }
 };
 

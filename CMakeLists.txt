@@ -1210,6 +1210,25 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(gridlock_html_doc_browser_tests PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(html_doc_browser_tests gridlock_html_doc_browser_tests)
 
+  add_executable(gridlock_ui_helpers_and_dialogs_tests
+    tests/ui/test_ui_helpers_and_dialogs.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(gridlock_ui_helpers_and_dialogs_tests PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(ui_helpers_and_dialogs_tests gridlock_ui_helpers_and_dialogs_tests)
+  set_tests_properties(ui_helpers_and_dialogs_tests PROPERTIES RUN_SERIAL TRUE)
+
+  add_executable(gridlock_automation_harness_tests
+    tests/ui/test_automation_harness.cpp
+    src/automation/TestGenerator.cpp
+    src/automation/GridLockAutomationRunner.cpp
+    src/automation/GridLockAutomationRunner.hpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(gridlock_automation_harness_tests PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(automation_harness_tests gridlock_automation_harness_tests)
+  set_tests_properties(automation_harness_tests PROPERTIES RUN_SERIAL TRUE)
+
   add_executable(gridlock_batch_mode_tests tests/core/test_batch_mode.cpp)
   target_compile_definitions(gridlock_batch_mode_tests PRIVATE
     GRIDLOCK_BIN_PATH="$<TARGET_FILE:gridlock>"
