@@ -587,6 +587,12 @@ public slots:
     void openStructLayoutInspector(const QString& initialStruct = QString());
     /** @brief Opens or raises the hidden UI Control Showcase inspection dialog. */
     void openUiControlShowcase();
+    /** @brief Applies deferred startup init.lua plugin/keymap requests and surfaces diagnostics. */
+    void applyInitLuaStartupReport();
+    /** @brief Live-reloads global `<config_dir>/init.lua` and refreshes themes, snippets, and keymaps. */
+    void reloadInitLua();
+    /** @brief Opens `<config_dir>/init.lua` in the editor, creating a starter template only when requested. */
+    void openOrCreateInitLua();
     /** @brief Activates the OpenMP Inspector dock (user-driven toggle, hidden by default on fresh startup). */
     void openOpenMpInspector();
     /** @brief Explicitly shows or hides the dedicated OpenMP Inspector dock and persists visibility. */

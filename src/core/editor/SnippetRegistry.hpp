@@ -160,6 +160,15 @@ class SnippetRegistry : public QObject {
   [[nodiscard]] static QVector<SnippetPackDocument> discoverInstalledPacks(
       const QString& workspaceRoot = QString());
 
+  /// @brief Registers an additional snippet file (`.toml` / `.json`) or directory (e.g. from `init.lua`).
+  static bool registerExtraSnippetPath(const QString& fileOrDirPath);
+
+  /// @brief Clears all runtime-registered extra snippet files and directories.
+  static void clearExtraSnippetPaths();
+
+  /// @brief Returns all currently registered extra snippet files and directories.
+  [[nodiscard]] static QStringList extraSnippetPaths();
+
   /// @brief Returns enabled snippets matching `prefix` for `filePath`'s detected language.
   [[nodiscard]] static QVector<SnippetTemplate> matchingSnippetsForFile(
       const QString& filePath,

@@ -49,7 +49,9 @@
 #include "core/hpc/analysis/MpiCollectiveAnalyzer.hpp"
 #include "core/hpc/analysis/MpiQueueAnalyzer.hpp"
 #include "core/hpc/gdb/GdbRankCoordinator.hpp"
+#include "core/config/InitLuaLoader.hpp"
 #include "core/managers/ConfigManager.hpp"
+#include "core/managers/ThemeImporter.hpp"
 #include "core/managers/ThemeManager.hpp"
 #include "core/mcp/McpServerHost.hpp"
 #include "core/plugins/loader/PluginManager.hpp"
@@ -383,6 +385,19 @@ int main(int argc, char* argv[]) {
     return rc;
   }
 
+  // Load global <config_dir>/init.lua before ThemeManager initializes so theme/settings take effect immediately.
+  if (parser.isNoInitLua()) {
+    (void)gridlock::core::config::InitLuaLoader::instance().markSkipped();
+  } else {
+    gridlock::core::config::InitLuaHostHooks startupHooks;
+    startupHooks.importTheme = [](const QString& filePath, QString* errOut) {
+      const auto res = gridlock::core::managers::ThemeImporter::importFromFile(filePath);
+      if (!res.ok && errOut) *errOut = res.error;
+      return res.ok;
+    };
+    (void)gridlock::core::config::InitLuaLoader::instance().load(startupHooks);
+  }
+
   // Initialize the global workstation stylesheet and dark slate palette via ThemeManager.
   gridlock::core::managers::ThemeManager::instance().initialize();
 
@@ -400,6 +415,7 @@ int main(int argc, char* argv[]) {
 
   // Instantiate the primary workstation window (which synchronizes its live debugger coordinator internally).
   gridlock::ui::MainWindow window;
+  window.applyInitLuaStartupReport();
   onTerminationSignal = [&window, &app]() {
     window.close();
     app.quit();

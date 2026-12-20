@@ -45,6 +45,7 @@
 #include <QShortcut>
 #include <QSpinBox>
 #include <QSplitter>
+#include <QStatusBar>
 #include <QTextBlock>
 #include <QThreadPool>
 #include <QTimer>
@@ -59,9 +60,14 @@
 #include "../../core/hpc/dap/DapCoordinator.hpp"
 #include "../../core/hpc/gdb/GdbMiParser.hpp"
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
+#include "../../core/config/InitLuaLoader.hpp"
+#include "../../core/editor/SnippetRegistry.hpp"
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/ShortcutManager.hpp"
+#include "../../core/managers/ThemeImporter.hpp"
 #include "../../core/managers/ThemeManager.hpp"
+#include "../input/KeyChordDispatcher.hpp"
+#include "../widgets/explorer/SpackManager.hpp"
 #include "../../core/mcp/McpServerHost.hpp"
 #include "../../core/plugins/loader/PluginManager.hpp"
 #include "../../core/lsp/ClangdLspClient.hpp"
@@ -626,6 +632,154 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     gridlock::core::FortlsLspClient::instance().shutdown();
     QThreadPool::globalInstance()->waitForDone(500);
     if (event) QMainWindow::closeEvent(event);
+}
+
+void MainWindow::applyInitLuaStartupReport() {
+    const auto& report = gridlock::core::config::InitLuaLoader::instance().lastReport();
+    if (report.skipped || !report.found) return;
+
+    // Apply deferred global shortcuts & multi-stroke chords now that MainWindow actions exist.
+    auto& sm = gridlock::core::ShortcutManager::instance();
+    for (const auto& km : report.keymapRequests) {
+        if (km.mode == QLatin1String("global") || km.mode == QLatin1String("all")) {
+            const QKeySequence seq = QKeySequence::fromString(km.chord, QKeySequence::PortableText);
+            if (!seq.isEmpty()) {
+                (void)sm.setShortcutForAction(km.commandId, seq, /*persist=*/false);
+            }
+        }
+    }
+    if (m_keyChordDispatcher) m_keyChordDispatcher->reloadBindings();
+    if (!report.registeredSnippetPaths.isEmpty()) {
+        gridlock::core::editor::SnippetRegistry::instance().reloadAndWatch(m_activeWorkspaceDir);
+    }
+
+    // Load explicit distro-local plugin paths declared by init.lua.
+    bool hasPathPlugin = false;
+    for (const auto& req : report.pluginRequests) {
+        if (req.isPath && req.enabled && QFileInfo::exists(req.resolvedPath)) {
+            hasPathPlugin = true;
+            break;
+        }
+    }
+    if (hasPathPlugin) {
+        initializePluginSubsystem();
+        if (m_pluginManager) {
+            for (const auto& req : report.pluginRequests) {
+                if (req.isPath && req.enabled && QFileInfo::exists(req.resolvedPath)) {
+                    (void)m_pluginManager->loadPluginFromPath(req.resolvedPath);
+                }
+            }
+            rebuildToolsPluginsMenu();
+        }
+    }
+
+    for (const QString& line : report.logs) {
+        if (m_spackManager) m_spackManager->appendMessage(QStringLiteral("[init.lua] %1").arg(line), false);
+    }
+    for (const QString& warn : report.warnings) {
+        if (m_spackManager) m_spackManager->appendMessage(QStringLiteral("[init.lua] Warning: %1").arg(warn), false);
+    }
+    if (!report.ok) {
+        if (m_spackManager) m_spackManager->appendMessage(QStringLiteral("[init.lua] Error: %1").arg(report.errorMessage), true);
+        if (statusBar()) {
+            statusBar()->showMessage(
+                tr("init.lua error (see console log): %1").arg(report.errorMessage.section(QLatin1Char('\n'), 0, 0)),
+                8000);
+        }
+    }
+}
+
+void MainWindow::reloadInitLua() {
+    gridlock::core::config::InitLuaHostHooks hooks;
+    hooks.applyTheme = [](const QString& themeName, QString* warnOut) {
+        auto& tm = gridlock::core::ThemeManager::instance();
+        if (!tm.availableThemeIds().contains(themeName)) {
+            if (warnOut) *warnOut = QStringLiteral("Theme '%1' is not installed.").arg(themeName);
+            return false;
+        }
+        tm.setTheme(themeName, gridlock::core::ThemeManager::polarityForTheme(themeName),
+                    gridlock::core::ThemeManager::ThemePersistence::Persist);
+        return true;
+    };
+    hooks.importTheme = [](const QString& filePath, QString* errOut) {
+        const auto res = gridlock::core::managers::ThemeImporter::importFromFile(filePath);
+        if (!res.ok && errOut) *errOut = res.error;
+        return res.ok;
+    };
+    hooks.loadPlugin = [this](const gridlock::core::config::InitLuaPluginRequest& req, QString* warnOut) {
+        if (!req.isPath) return true;
+        if (!req.enabled) return true;
+        if (!QFileInfo::exists(req.resolvedPath)) {
+            if (warnOut) *warnOut = QStringLiteral("Plugin path does not exist: %1").arg(req.resolvedPath);
+            return false;
+        }
+        initializePluginSubsystem();
+        if (!m_pluginManager) return false;
+        const bool ok = m_pluginManager->loadPluginFromPath(req.resolvedPath);
+        if (!ok && warnOut) *warnOut = QStringLiteral("Failed to load plugin: %1").arg(req.resolvedPath);
+        rebuildToolsPluginsMenu();
+        return ok;
+    };
+    hooks.logMessage = [this](const QString& level, const QString& msg) {
+        if (m_spackManager) {
+            m_spackManager->appendMessage(QStringLiteral("[init.lua][%1] %2").arg(level, msg),
+                                          level == QLatin1String("error"));
+        }
+    };
+
+    const auto report = gridlock::core::config::InitLuaLoader::instance().load(hooks);
+    gridlock::core::editor::SnippetRegistry::instance().reloadAndWatch(m_activeWorkspaceDir);
+    if (m_keyChordDispatcher) m_keyChordDispatcher->reloadBindings();
+    if (m_editorTabManager) {
+        for (SourceCodeView* sv : m_editorTabManager->findChildren<SourceCodeView*>()) {
+            if (sv) sv->update();
+        }
+    }
+
+    for (const QString& warn : report.warnings) {
+        if (m_spackManager) m_spackManager->appendMessage(QStringLiteral("[init.lua] Warning: %1").arg(warn), false);
+    }
+
+    if (!report.found) {
+        if (statusBar()) {
+            statusBar()->showMessage(tr("No init.lua found at %1").arg(report.initFilePath), 5000);
+        }
+        return;
+    }
+    if (!report.ok) {
+        if (m_spackManager) m_spackManager->appendMessage(QStringLiteral("[init.lua] Reload error: %1").arg(report.errorMessage), true);
+        if (statusBar()) {
+            statusBar()->showMessage(
+                tr("Failed to reload init.lua: %1").arg(report.errorMessage.section(QLatin1Char('\n'), 0, 0)),
+                8000);
+        }
+        return;
+    }
+    if (statusBar()) {
+        const QString suffix = report.warnings.isEmpty()
+                                   ? QString()
+                                   : tr(" (%1 warning(s))").arg(report.warnings.size());
+        statusBar()->showMessage(tr("Reloaded %1%2").arg(report.initFilePath, suffix), 5000);
+    }
+}
+
+void MainWindow::openOrCreateInitLua() {
+    const QString path = gridlock::core::config::InitLuaLoader::initLuaFilePath();
+    const QFileInfo fi(path);
+    if (!fi.exists()) {
+        QDir().mkpath(fi.absolutePath());
+        QFile f(path);
+        if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+            if (statusBar()) {
+                statusBar()->showMessage(tr("Failed to create %1: %2").arg(path, f.errorString()), 6000);
+            }
+            return;
+        }
+        f.write(gridlock::core::config::InitLuaLoader::starterTemplateContent().toUtf8());
+        f.close();
+        if (statusBar()) statusBar()->showMessage(tr("Created starter %1").arg(path), 5000);
+    }
+    loadSourceFile(path);
 }
 
 }  // namespace gridlock::ui

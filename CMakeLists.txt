@@ -448,6 +448,8 @@ add_library(gridlock_core STATIC
   src/core/project/ProjectScaffolderTemplates.cpp
   src/core/hpc/system/CaliperEnv.cpp
   src/core/hpc/analysis/CaliperQueryParser.cpp
+  src/core/config/InitLuaLoader.cpp
+  src/core/config/InitLuaSettings.cpp
   # Headers with Q_OBJECT for AUTOMOC
   src/core/editor/SnippetRegistry.hpp
   src/core/editor/SnippetPackImporter.hpp
@@ -465,6 +467,7 @@ target_link_libraries(gridlock_core PUBLIC
   ${GRIDLOCK_TOML_DEP}
   ${GRIDLOCK_CAPSTONE_DEP}
   ${GRIDLOCK_LIBDW_DEP}
+  ${GRIDLOCK_LUA_DEP}
 )
 
 # 2. HPC library
@@ -1386,6 +1389,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(gridlock_calculator_engine_tests tests/core/test_calculator_engine.cpp)
   target_link_libraries(gridlock_calculator_engine_tests PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(calculator_engine_tests gridlock_calculator_engine_tests)
+
+  add_executable(gridlock_init_lua_loader_tests tests/core/test_init_lua_loader.cpp)
+  target_link_libraries(gridlock_init_lua_loader_tests PRIVATE gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(init_lua_loader_tests gridlock_init_lua_loader_tests)
 
   if(HAVE_LUA)
     add_executable(gridlock_lua_plugin_tests tests/core/test_lua_plugin_host.cpp)

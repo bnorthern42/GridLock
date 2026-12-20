@@ -116,6 +116,7 @@ CliParser::CliParser()
     , m_perfHudOption("perf-hud", "Display real-time frame-time and render-stats developer HUD overlay.")
     , m_capturePerfHudOption("capture-perf-hud", "Override screenshot/offscreen suppression to capture the developer Perf HUD.")
     , m_perfLogOption("perf-log", "Append frame-time CSV telemetry (timestamp_ms,frame_ms,paint_ms,backend) to <path>.", "path")
+    , m_noInitLuaOption("no-init-lua", "Skip loading global <config_dir>/init.lua on startup (safe mode).")
 {
     // Configure the CLI help banner with the current semantic version string.
     m_parser.setApplicationDescription(
@@ -157,6 +158,7 @@ CliParser::CliParser()
     m_parser.addOption(m_perfHudOption);
     m_parser.addOption(m_capturePerfHudOption);
     m_parser.addOption(m_perfLogOption);
+    m_parser.addOption(m_noInitLuaOption);
 }
 
 bool CliParser::isValidRemoteEndpoint(const QString& endpoint) {
@@ -217,6 +219,7 @@ bool CliParser::syncAndValidateOptions(const QStringList& explicitProgramArgs,
     m_options.perfHud = isPerfHudEnabled();
     m_options.capturePerfHud = isCapturePerfHudEnabled();
     m_options.perfLogPath = perfLogPath();
+    m_options.noInitLua = isNoInitLua();
 
     if (m_parser.isSet(m_targetOption)) {
         const QString flagTarget = m_parser.value(m_targetOption).trimmed();
@@ -440,6 +443,9 @@ bool CliParser::isCapturePerfHudEnabled() const { return m_parser.isSet(m_captur
 
 /** @brief Returns the optional CSV output path passed to `--perf-log <path>`. */
 QString CliParser::perfLogPath() const { return m_parser.value(m_perfLogOption).trimmed(); }
+
+/** @brief Returns `true` if `--no-init-lua` was passed. */
+bool CliParser::isNoInitLua() const { return m_parser.isSet(m_noInitLuaOption); }
 
 /**
  * @brief Inspects raw `argv` prior to `QApplication` creation for `--headless`, `--snapshot`, or `--verify-plugin`.

@@ -714,6 +714,15 @@ void MainWindow::setupMenu() {
     connect(uiShowcaseAct, &QAction::triggered, this, &MainWindow::openUiControlShowcase);
 
     toolsMenu->addSeparator();
+    QAction* reloadInitLuaAct = toolsMenu->addAction(tr("Reload &init.lua"));
+    reloadInitLuaAct->setObjectName(QStringLiteral("actionReloadInitLua"));
+    connect(reloadInitLuaAct, &QAction::triggered, this, &MainWindow::reloadInitLua);
+
+    QAction* openInitLuaAct = toolsMenu->addAction(tr("&Open / Create init.lua..."));
+    openInitLuaAct->setObjectName(QStringLiteral("actionOpenOrCreateInitLua"));
+    connect(openInitLuaAct, &QAction::triggered, this, &MainWindow::openOrCreateInitLua);
+
+    toolsMenu->addSeparator();
     m_toolsPluginsMenu = toolsMenu->addMenu(tr("Plugins"));
     m_toolsPluginsMenu->setObjectName(QStringLiteral("menuToolsPlugins"));
     connect(m_toolsPluginsMenu, &QMenu::aboutToShow, this, [this]() {

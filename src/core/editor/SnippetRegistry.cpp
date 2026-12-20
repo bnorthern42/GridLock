@@ -30,6 +30,55 @@ namespace {
 
 uint64_t g_snippetCacheEpoch = 1;
 
+QStringList& extraSnippetPathsStorage() {
+  static QStringList paths;
+  return paths;
+}
+
+void parseJsonSnippetFile(const QString& fullPath,
+                          const QString& normLang,
+                          QVector<SnippetTemplate>& out) {
+  const QString stem = QFileInfo(fullPath).completeBaseName().trimmed().toLower();
+  if (!normLang.isEmpty() && stem != normLang && stem != QLatin1String("all")) return;
+  QFile f(fullPath);
+  if (!f.open(QIODevice::ReadOnly)) return;
+  const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+  if (!doc.isObject()) return;
+  const QJsonObject root = doc.object();
+  for (auto it = root.constBegin(); it != root.constEnd(); ++it) {
+    if (!it.value().isObject()) continue;
+    const QJsonObject obj = it.value().toObject();
+    const QString prefix = obj.value(QStringLiteral("prefix")).toString().trimmed();
+    if (prefix.isEmpty()) continue;
+    QString body;
+    const QJsonValue bodyVal = obj.value(QStringLiteral("body"));
+    if (bodyVal.isString()) {
+      body = bodyVal.toString();
+    } else if (bodyVal.isArray()) {
+      QStringList lines;
+      for (const QJsonValue& lv : bodyVal.toArray()) lines.append(lv.toString());
+      body = lines.join(QLatin1Char('\n'));
+    }
+    if (body.isEmpty()) continue;
+    QString itemLang = obj.value(QStringLiteral("language")).toString(normLang.isEmpty() ? stem : normLang).trimmed().toLower();
+    if (itemLang == QLatin1String("c++") || itemLang == QLatin1String("cxx") || itemLang == QLatin1String("c")) itemLang = QStringLiteral("cpp");
+    else if (itemLang == QLatin1String("f90") || itemLang == QLatin1String("f95")) itemLang = QStringLiteral("fortran");
+    out.append(SnippetTemplate{
+        .prefix = prefix,
+        .label = it.key(),
+        .description = obj.value(QStringLiteral("description")).toString(),
+        .body = body,
+        .language = itemLang.isEmpty() ? QStringLiteral("all") : itemLang,
+        .version = QStringLiteral("1.0.0"),
+        .packSlug = QStringLiteral("legacy_json"),
+        .chord = obj.value(QStringLiteral("chord")).toString().trimmed(),
+        .sourceFilePath = fullPath,
+        .origin = SnippetOrigin::LegacyJson,
+        .enabled = obj.value(QStringLiteral("enabled")).toBool(true),
+    });
+  }
+}
+
 QString tomlStr(const toml::table& tbl, std::string_view key, const QString& fallback = {}) {
   if (const auto* node = tbl.get(key); node && node->is_string()) {
     return QString::fromStdString(node->as_string()->get());
@@ -537,50 +586,31 @@ QVector<SnippetTemplate> SnippetRegistry::loadUserSnippets(const QString& langua
   const QString normLang = normalizeLangKey(language);
   const QStringList files = dir.entryList({QStringLiteral("*.json")}, QDir::Files);
   for (const QString& fileName : files) {
-    const QString stem = normalizeLangKey(QFileInfo(fileName).completeBaseName());
-    if (!normLang.isEmpty() && stem != normLang && stem != QLatin1String("all")) {
-      continue;
-    }
-    const QString fullPath = dir.filePath(fileName);
-    QFile f(fullPath);
-    if (!f.open(QIODevice::ReadOnly)) continue;
-    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
-    if (!doc.isObject()) continue;
-    const QJsonObject root = doc.object();
-    for (auto it = root.constBegin(); it != root.constEnd(); ++it) {
-      if (!it.value().isObject()) continue;
-      const QJsonObject obj = it.value().toObject();
-      const QString prefix = obj.value(QStringLiteral("prefix")).toString().trimmed();
-      if (prefix.isEmpty()) continue;
-      QString body;
-      const QJsonValue bodyVal = obj.value(QStringLiteral("body"));
-      if (bodyVal.isString()) {
-        body = bodyVal.toString();
-      } else if (bodyVal.isArray()) {
-        QStringList lines;
-        for (const QJsonValue& lv : bodyVal.toArray()) lines.append(lv.toString());
-        body = lines.join(QLatin1Char('\n'));
-      }
-      if (body.isEmpty()) continue;
-      const QString itemLang = normalizeLangKey(
-          obj.value(QStringLiteral("language")).toString(normLang.isEmpty() ? stem : normLang));
-      out.append(SnippetTemplate{
-          .prefix = prefix,
-          .label = it.key(),
-          .description = obj.value(QStringLiteral("description")).toString(),
-          .body = body,
-          .language = itemLang.isEmpty() ? QStringLiteral("all") : itemLang,
-          .version = QStringLiteral("1.0.0"),
-          .packSlug = QStringLiteral("legacy_json"),
-          .chord = obj.value(QStringLiteral("chord")).toString().trimmed(),
-          .sourceFilePath = fullPath,
-          .origin = SnippetOrigin::LegacyJson,
-          .enabled = obj.value(QStringLiteral("enabled")).toBool(true),
-      });
-    }
+    parseJsonSnippetFile(dir.filePath(fileName), normLang, out);
   }
   return out;
 }
+
+bool SnippetRegistry::registerExtraSnippetPath(const QString& fileOrDirPath) {
+  const QString trimmed = fileOrDirPath.trimmed();
+  if (trimmed.isEmpty()) return false;
+  const QFileInfo fi(trimmed);
+  if (!fi.exists()) return false;
+  const QString abs = fi.absoluteFilePath();
+  auto& paths = extraSnippetPathsStorage();
+  if (!paths.contains(abs)) {
+    paths.append(abs);
+    ++g_snippetCacheEpoch;
+  }
+  return true;
+}
+
+void SnippetRegistry::clearExtraSnippetPaths() {
+  extraSnippetPathsStorage().clear();
+  ++g_snippetCacheEpoch;
+}
+
+QStringList SnippetRegistry::extraSnippetPaths() { return extraSnippetPathsStorage(); }
 
 QVector<SnippetPackDocument> SnippetRegistry::discoverInstalledPacks(const QString& workspaceRoot) {
   QVector<SnippetPackDocument> packs;
@@ -604,6 +634,18 @@ QVector<SnippetPackDocument> SnippetRegistry::discoverInstalledPacks(const QStri
   };
 
   scanDir(globalSnippetsPacksDir(), false);
+  for (const QString& extra : extraSnippetPathsStorage()) {
+    const QFileInfo fi(extra);
+    if (!fi.exists()) continue;
+    if (fi.isDir()) {
+      scanDir(fi.absoluteFilePath(), false);
+    } else if (fi.suffix().compare(QStringLiteral("toml"), Qt::CaseInsensitive) == 0) {
+      if (auto parsed = loadTomlFile(fi.absoluteFilePath(), SnippetOrigin::ImportedPack)) {
+        parsed->pack.isWorkspaceScoped = false;
+        packs.append(std::move(*parsed));
+      }
+    }
+  }
   const QString wsDir = workspaceSnippetsPacksDir(workspaceRoot);
   if (!wsDir.isEmpty()) scanDir(wsDir, true);
   return packs;
@@ -632,6 +674,16 @@ QVector<SnippetTemplate> SnippetRegistry::allResolvedSnippets(const QString& wor
   // Precedence: Workspace > Global > Imported Packs > Legacy JSON > Built-In
   upsertLayer(builtInSnippets());
   upsertLayer(loadUserSnippets(QString(), legacyJsonDir));
+  for (const QString& extra : extraSnippetPathsStorage()) {
+    const QFileInfo fi(extra);
+    if (fi.isDir()) {
+      upsertLayer(loadUserSnippets(QString(), fi.absoluteFilePath()));
+    } else if (fi.isFile() && fi.suffix().compare(QStringLiteral("json"), Qt::CaseInsensitive) == 0) {
+      QVector<SnippetTemplate> extraJson;
+      parseJsonSnippetFile(fi.absoluteFilePath(), QString(), extraJson);
+      upsertLayer(extraJson);
+    }
+  }
 
   for (const auto& packDoc : discoverInstalledPacks(workspaceRoot)) {
     upsertLayer(packDoc.snippets);
@@ -854,6 +906,9 @@ void SnippetRegistry::rebuildWatchList(const QString& workspaceRoot) {
   addIfExists(globalSnippetsPacksDir());
   for (const auto& pack : discoverInstalledPacks(workspaceRoot)) {
     addIfExists(pack.pack.filePath);
+  }
+  for (const QString& extra : extraSnippetPathsStorage()) {
+    addIfExists(extra);
   }
   const QString wsToml = workspaceSnippetsTomlPath(workspaceRoot);
   if (!wsToml.isEmpty()) {

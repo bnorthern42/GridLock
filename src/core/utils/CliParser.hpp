@@ -72,6 +72,8 @@ struct CliOptions {
   bool capturePerfHud = false;
   /// @brief Optional CSV telemetry output path when `--perf-log <path>` is set.
   QString perfLogPath;
+  /// @brief True when `--no-init-lua` is set to skip loading `<config_dir>/init.lua`.
+  bool noInitLua = false;
   /// @brief Validation error detail populated when `CliParser::parse()` returns false.
   QString errorMessage;
 };
@@ -146,6 +148,8 @@ class CliParser {
   bool isCapturePerfHudEnabled() const;
   /// @brief Returns the `--perf-log` CSV output path, or empty if unset.
   QString perfLogPath() const;
+  /// @brief Returns true when `--no-init-lua` was passed to skip loading `<config_dir>/init.lua`.
+  bool isNoInitLua() const;
   /// @brief Returns the last validation error message recorded by `parse()`.
   QString errorMessage() const { return m_options.errorMessage; }
 
@@ -207,6 +211,7 @@ class CliParser {
   QCommandLineOption m_perfHudOption;
   QCommandLineOption m_capturePerfHudOption;
   QCommandLineOption m_perfLogOption;
+  QCommandLineOption m_noInitLuaOption;
   CliOptions m_options;
 };
 

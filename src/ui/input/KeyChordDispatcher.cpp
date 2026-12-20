@@ -6,6 +6,7 @@
 
 #include "KeyChordDispatcher.hpp"
 
+#include "../../core/config/InitLuaLoader.hpp"
 #include "../../core/editor/SnippetRegistry.hpp"
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/plugins/PluginHostBridge.hpp"
@@ -14,6 +15,7 @@
 #include "../mainwindow/MainWindow.hpp"
 #include "../views/editor/SourceCodeView.hpp"
 
+#include <QAction>
 #include <QApplication>
 #include <QComboBox>
 #include <QKeyEvent>
@@ -86,6 +88,16 @@ void KeyChordDispatcher::reloadBindings() {
   m_trie.populateDefaults(leader, wsRoot);
   if (m_pluginBridge && m_pluginBridge->keymapEngine()) {
     m_trie.importPluginChords(m_pluginBridge->keymapEngine()->exportedPluginChords());
+  }
+  for (const auto& km : core::config::InitLuaLoader::instance().lastReport().keymapRequests) {
+    const bool leaderScoped = (km.mode == QLatin1String("leader") ||
+                               km.mode == QLatin1String("normal") ||
+                               km.mode == QLatin1String("vim"));
+    const bool emacsScoped = (km.mode == QLatin1String("emacs"));
+    if (leaderScoped || emacsScoped || km.chord.contains(QLatin1Char(' '))) {
+      m_trie.bindCommand(km.chord, km.commandId, km.commandId, QStringLiteral("init.lua"),
+                         QString(), leaderScoped, emacsScoped);
+    }
   }
 }
 
@@ -312,6 +324,8 @@ void KeyChordDispatcher::executeLeaf(const core::input::KeyChordLeaf& leaf,
         editor->editorViewport()->viewport()->update();
       }
     }
+  } else if (m_mainWindow && m_mainWindow->findChild<QAction*>(cmd) != nullptr) {
+    m_mainWindow->findChild<QAction*>(cmd)->trigger();
   } else if (m_pluginBridge && m_pluginBridge->commandRegistry()) {
     (void)m_pluginBridge->commandRegistry()->invokeCommand(cmd, leaf.args);
   }

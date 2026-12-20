@@ -306,6 +306,8 @@ core_src_files = [
   'src/core/project/ProjectScaffolderTemplates.cpp',
   'src/core/hpc/system/CaliperEnv.cpp',
   'src/core/hpc/analysis/CaliperQueryParser.cpp',
+  'src/core/config/InitLuaLoader.cpp',
+  'src/core/config/InitLuaSettings.cpp',
 ]
 
 core_moc_headers = [
@@ -324,17 +326,19 @@ core_moc_files = qt6.compile_moc(
   dependencies : qt6_app_deps,
 )
 
+core_deps = [gridlock_editor_core_dep, kitpp_dep] + qt6_app_deps + [tomlplusplus_dep] + capstone_deps + libdw_deps + (have_lua ? [lua_dep] : [])
+
 gridlock_core_lib = static_library('gridlock_core',
   core_src_files,
   core_moc_files,
   include_directories : inc,
-  dependencies : [gridlock_editor_core_dep, kitpp_dep] + qt6_app_deps + [tomlplusplus_dep] + capstone_deps + libdw_deps,
+  dependencies : core_deps,
 )
 
 gridlock_core_dep = declare_dependency(
   link_with : gridlock_core_lib,
   include_directories : inc,
-  dependencies : [gridlock_editor_core_dep, kitpp_dep] + qt6_app_deps + [tomlplusplus_dep] + capstone_deps + libdw_deps,
+  dependencies : core_deps,
 )
 
 # 2. HPC library: GDB/MI, LLDB-DAP, Slurm, /proc scanner, memory readers, deadlock, commands, variable model
@@ -1336,6 +1340,13 @@ gridlock_calculator_engine_tests = executable('gridlock_calculator_engine_tests'
   dependencies : [gridlock_ui_dep, qt6_test_dep],
   build_by_default : false)
 test('calculator_engine_tests', gridlock_calculator_engine_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_init_lua_loader_tests = executable('gridlock_init_lua_loader_tests',
+  ['tests/core/test_init_lua_loader.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_init_lua_loader.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_core_dep, qt6_test_dep],
+  build_by_default : false)
+test('init_lua_loader_tests', gridlock_init_lua_loader_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 if have_lua
   gridlock_lua_plugin_tests = executable('gridlock_lua_plugin_tests',
