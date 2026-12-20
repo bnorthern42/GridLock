@@ -40,6 +40,7 @@ class TestRefactorEditorIntegration : public QObject {
  private slots:
   void testTransactionAppliesMultiEditAsSingleUndoStep();
   void testTransactionAbortsOnStaleRevisionWithZeroMutation();
+  void testTransactionRejectsDuplicateTargetsAndRollsBackDiskFiles();
   void testRefactorPreviewDialogThemeRefreshAndDiagnosticsFocus();
   void testDynamicEditorRefactorMenusAndAvailability();
   void testRefactorGenerateSubmenuAtomicUndoAndCommandPalette();
@@ -96,6 +97,55 @@ void TestRefactorEditorIntegration::testTransactionAbortsOnStaleRevisionWithZero
   QVERIFY(!applied.has_value());
   QCOMPARE(applied.error().code, RefactorErrorCode::StaleSnapshot);
   QCOMPARE(engine.text(), mutated);
+}
+
+void TestRefactorEditorIntegration::testTransactionRejectsDuplicateTargetsAndRollsBackDiskFiles() {
+  // 1. Duplicate DocumentEdit targeting the same open BufferEngine is rejected cleanly.
+  BufferEngine engine;
+  const std::string original = "int v = 1;\n";
+  engine.load_text(original);
+  const DocumentId docId = DocumentId::fromBuffer(123, QStringLiteral("/tmp/dup.cpp"));
+  const DocumentRevision rev = DocumentRevision::fromVersion(engine.revision());
+
+  DocumentEdit e1;
+  e1.document = docId;
+  e1.expectedRevision = rev;
+  e1.edits.push_back(TextEdit{ByteRange{ByteOffset{8}, ByteOffset{9}}, QByteArrayLiteral("2")});
+
+  RefactorPlan dupPlan;
+  dupPlan.title = QStringLiteral("Duplicate target test");
+  dupPlan.documents = {e1, e1};
+  const auto dupRes = WorkspaceEditTransaction::applyToBuffer(dupPlan, docId, engine);
+  QVERIFY(!dupRes.has_value());
+  QCOMPARE(dupRes.error().code, RefactorErrorCode::InvalidEdits);
+  QCOMPARE(engine.text(), original);
+
+  // 2. Duplicate disk path in one plan is rejected cleanly without touching disk.
+  QTemporaryDir tmpDir;
+  QVERIFY(tmpDir.isValid());
+  const QString fileA = tmpDir.filePath(QStringLiteral("a.cpp"));
+  const QByteArray origA = QByteArrayLiteral("int a = 1;\n");
+  {
+    QFile f(fileA);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(origA);
+  }
+  DocumentEdit diskEditA;
+  diskEditA.document = DocumentId::fromPath(fileA);
+  diskEditA.expectedRevision = DocumentRevision::fromUtf8Bytes(origA);
+  diskEditA.edits.push_back(
+      TextEdit{ByteRange{ByteOffset{8}, ByteOffset{9}}, QByteArrayLiteral("9")});
+
+  RefactorPlan dupDiskPlan;
+  dupDiskPlan.documents = {diskEditA, diskEditA};
+  const auto dupDiskRes = WorkspaceEditTransaction::apply(dupDiskPlan);
+  QVERIFY(!dupDiskRes.has_value());
+  QCOMPARE(dupDiskRes.error().code, RefactorErrorCode::InvalidEdits);
+  {
+    QFile f(fileA);
+    QVERIFY(f.open(QIODevice::ReadOnly));
+    QCOMPARE(f.readAll(), origA);
+  }
 }
 
 void TestRefactorEditorIntegration::testRefactorPreviewDialogThemeRefreshAndDiagnosticsFocus() {

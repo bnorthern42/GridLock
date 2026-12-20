@@ -79,10 +79,18 @@ void PaneLayoutController::registerPane(DetachablePaneHost* host) {
     m_orderedIds.push_back(id);
   }
   m_hosts.insert(id, host);
+  disconnect(host, &DetachablePaneHost::locationChanged, this, nullptr);
   connect(host, &DetachablePaneHost::locationChanged, this,
           [this](const QString& paneId, PaneDockArea area) {
             emit paneLocationChanged(paneId, paneDockAreaToString(area));
           });
+  disconnect(host, &QObject::destroyed, this, nullptr);
+  connect(host, &QObject::destroyed, this, [this, id, host]() {
+    if (m_hosts.value(id).data() == host || m_hosts.value(id).isNull()) {
+      m_hosts.remove(id);
+      m_orderedIds.removeAll(id);
+    }
+  });
 }
 
 void PaneLayoutController::unregisterPane(const QString& paneId) {

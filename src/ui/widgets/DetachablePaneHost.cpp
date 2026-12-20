@@ -173,14 +173,24 @@ DetachablePaneHost::~DetachablePaneHost() {
   if (auto* dock = dynamic_cast<CloseInterceptDockWidget*>(m_externalDock.data())) {
     dock->setBypassCloseIntercept(true);
     if (m_content && dock->widget() == m_content) {
-      dock->setWidget(nullptr);
+      if (m_homeKind == HomeKind::TabSlot && m_homeTabs) {
+        m_content->setParent(m_homeTabs.data());
+      } else if (m_homeKind == HomeKind::SplitterSlot && m_homeSplitter) {
+        m_content->setParent(m_homeSplitter.data());
+      }
+      // For HomeKind::EmbeddedWrapper (or if home container is already gone), leave m_content
+      // owned by dock so deleting dock cleans it up without leaking a parentless widget.
     }
     delete dock;
   }
   if (auto* win = dynamic_cast<CloseInterceptFloatingWindow*>(m_standaloneWin.data())) {
     win->setBypassCloseIntercept(true);
     if (m_content && m_content->parentWidget() == win) {
-      m_content->setParent(nullptr);
+      if (m_homeKind == HomeKind::TabSlot && m_homeTabs) {
+        m_content->setParent(m_homeTabs.data());
+      } else if (m_homeKind == HomeKind::SplitterSlot && m_homeSplitter) {
+        m_content->setParent(m_homeSplitter.data());
+      }
     }
     delete win;
   }

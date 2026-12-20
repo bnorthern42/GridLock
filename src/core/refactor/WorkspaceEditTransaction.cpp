@@ -8,10 +8,13 @@
 #include "../lsp/WorkspaceEditApplier.hpp"
 
 #include <QCryptographicHash>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QSaveFile>
+#include <QSet>
 
+#include <set>
 #include <string_view>
 #include <vector>
 
@@ -46,6 +49,7 @@ struct StagedOpenBufferPlan {
 
 struct StagedDiskFilePlan {
   QString filePath;
+  QByteArray originalUtf8;
   QByteArray transformedUtf8;
   int editCount = 0;
 };
@@ -63,6 +67,8 @@ std::expected<TransactionResult, RefactorError> WorkspaceEditTransaction::apply(
   std::vector<StagedOpenBufferPlan> stagedBuffers;
   std::vector<StagedDiskFilePlan> stagedDiskFiles;
   stagedBuffers.reserve(plan.documents.size());
+  std::set<editor::BufferEngine*> seenEngines;
+  QSet<QString> seenDiskPaths;
 
   // Phase 1: Strictly read-only preflight validation and live revision verification across every
   // document in the plan before mutating any byte.
@@ -86,6 +92,12 @@ std::expected<TransactionResult, RefactorError> WorkspaceEditTransaction::apply(
     }
 
     if (engine != nullptr) {
+      if (!seenEngines.insert(engine).second) {
+        return std::unexpected(RefactorError{
+            RefactorErrorCode::InvalidEdits,
+            QStringLiteral("RefactorPlan contains duplicate DocumentEdits targeting '%1'.")
+                .arg(displayDocLabel(resolvedId))});
+      }
       const bool needHash = !docEdit.expectedRevision.contentHash.isEmpty();
       const DocumentSnapshot liveSnap = buildLiveEngineSnapshot(resolvedId, *engine, needHash);
       auto validated = RefactorValidator::validateDocumentEdit(docEdit, liveSnap);
@@ -107,6 +119,15 @@ std::expected<TransactionResult, RefactorError> WorkspaceEditTransaction::apply(
               .arg(displayDocLabel(docEdit.document))});
     }
 
+    const QString cleanDiskPath = QDir::cleanPath(docEdit.document.filePath);
+    if (seenDiskPaths.contains(cleanDiskPath)) {
+      return std::unexpected(RefactorError{
+          RefactorErrorCode::InvalidEdits,
+          QStringLiteral("RefactorPlan contains duplicate DocumentEdits targeting '%1'.")
+              .arg(cleanDiskPath)});
+    }
+    seenDiskPaths.insert(cleanDiskPath);
+
     QFile file(docEdit.document.filePath);
     if (!file.open(QIODevice::ReadOnly)) {
       return std::unexpected(RefactorError{
@@ -125,6 +146,7 @@ std::expected<TransactionResult, RefactorError> WorkspaceEditTransaction::apply(
     }
     stagedDiskFiles.push_back(StagedDiskFilePlan{
         .filePath = docEdit.document.filePath,
+        .originalUtf8 = diskBytes,
         .transformedUtf8 = std::move(*transformed),
         .editCount = static_cast<int>(docEdit.edits.size()),
     });
@@ -151,18 +173,33 @@ std::expected<TransactionResult, RefactorError> WorkspaceEditTransaction::apply(
     result.appliedEditCount += static_cast<int>(staged.sortedEdits.size());
   }
 
-  // Phase 3: Commit unopened disk files atomically via QSaveFile; roll back open buffers on error.
+  // Phase 3: Commit unopened disk files atomically via QSaveFile; roll back previously committed
+  // disk files and open buffers on any write/commit error.
+  std::vector<const StagedDiskFilePlan*> committedDiskFiles;
+  committedDiskFiles.reserve(stagedDiskFiles.size());
   for (const auto& disk : stagedDiskFiles) {
     QSaveFile saver(disk.filePath);
-    if (!saver.open(QIODevice::WriteOnly) ||
-        saver.write(disk.transformedUtf8) != disk.transformedUtf8.size() || !saver.commit()) {
+    const bool opened = saver.open(QIODevice::WriteOnly);
+    const bool wrote = opened && (saver.write(disk.transformedUtf8) == disk.transformedUtf8.size());
+    if (opened && !wrote) saver.cancelWriting();
+    if (!opened || !wrote || !saver.commit()) {
       const QString errMsg = QStringLiteral("Failed to write '%1': %2")
                                  .arg(disk.filePath, saver.errorString());
+      for (auto it = committedDiskFiles.rbegin(); it != committedDiskFiles.rend(); ++it) {
+        QSaveFile rollback((*it)->filePath);
+        if (rollback.open(QIODevice::WriteOnly) &&
+            rollback.write((*it)->originalUtf8) == (*it)->originalUtf8.size()) {
+          (void)rollback.commit();
+        } else {
+          rollback.cancelWriting();
+        }
+      }
       for (auto it = mutatedEngines.rbegin(); it != mutatedEngines.rend(); ++it) {
         if (*it && (*it)->can_undo()) (void)(*it)->undo();
       }
       return std::unexpected(RefactorError{RefactorErrorCode::InternalError, errMsg});
     }
+    committedDiskFiles.push_back(&disk);
     result.modifiedDiskFiles.append(disk.filePath);
     result.modifiedDocuments.append(disk.filePath);
     result.appliedEditCount += disk.editCount;

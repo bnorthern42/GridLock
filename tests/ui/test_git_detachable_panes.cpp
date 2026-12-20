@@ -303,6 +303,28 @@ class TestGitDetachablePanes final : public QObject {
 
     auto* rail = mw.findChild<QWidget*>(QStringLiteral("bottomToolWindowRail"));
     QVERIFY(rail && !rail->isHidden());
+
+    // 4. Floating teardown must delete owned EmbeddedWrapper content (no leak), and
+    //    PaneLayoutController must avoid duplicate signals on re-register and prune destroyed hosts.
+    {
+      gridlock::ui::PaneLayoutController ctrl(nullptr);
+      QPointer<QWidget> ownedContent = new QWidget();
+      auto* tempHost = new gridlock::ui::DetachablePaneHost(
+          QStringLiteral("test.temp_pane"), QStringLiteral("Temp Pane"), ownedContent.data());
+      ctrl.registerPane(tempHost);
+      ctrl.unregisterPane(QStringLiteral("test.temp_pane"));
+      ctrl.registerPane(tempHost);
+
+      int locChangedCount = 0;
+      QObject::connect(&ctrl, &gridlock::ui::PaneLayoutController::paneLocationChanged,
+                       [&locChangedCount](const QString&, const QString&) { ++locChangedCount; });
+      tempHost->popOut(false);
+      QCOMPARE(locChangedCount, 1);
+
+      delete tempHost;
+      QVERIFY(ownedContent.isNull());
+      QVERIFY(!ctrl.hasRegisteredPane(QStringLiteral("test.temp_pane")));
+    }
   }
 };
 
