@@ -435,6 +435,87 @@ class TestThemeImporterAndPrefsRollback : public QObject {
     QCOMPARE(cfg.executionButtonSize(), QStringLiteral("compact"));
     QCOMPARE(cfg.toolbarLayout(), appliedLayout);
   }
+
+  void testEditingEdgeShadowLspMinCharsRollbackAndCompactSidebar() {
+    ScopedIsolatedConfig env;
+    QVERIFY(env.cfgDir.isValid() && env.wsDir.isValid());
+
+    auto& cfg = ConfigManager::instance();
+    cfg.setShowEdgeColumn(true);
+    cfg.setEdgeColumn(80);
+    cfg.setShowEdgeColumnShadow(false);
+    cfg.setEdgeColumnShadowColor(QString());
+    cfg.setLspCompletionMinChars(3);
+
+    // 1. Cancel rollback + control enablement + compact sidebar width check.
+    {
+      PreferencesDialog dlg(nullptr, /*lazyPages=*/false, /*initialPage=*/1);
+      dlg.show();
+      QApplication::processEvents();
+
+      auto* catTree = dlg.categoryTree();
+      QVERIFY(catTree != nullptr);
+      QVERIFY(catTree->minimumWidth() < catTree->maximumWidth());
+      QFont boldSide = catTree->font();
+      boldSide.setWeight(QFont::DemiBold);
+      const QFontMetrics boldFm(boldSide);
+      const int hpcTextW = boldFm.horizontalAdvance(QStringLiteral("HPC Integration"));
+      const int neededContentW = catTree->indentation() + catTree->iconSize().width() + hpcTextW + 16;
+      QVERIFY2(catTree->viewport()->width() >= neededContentW,
+               qPrintable(QStringLiteral("Sidebar viewport (%1px) clipped 'HPC Integration' (needs >= %2px)")
+                              .arg(catTree->viewport()->width()).arg(neededContentW)));
+      QVERIFY2(catTree->width() <= neededContentW + 32,
+               qPrintable(QStringLiteral("Sidebar (%1px) still has excessive right dead space (needed ~%2px)")
+                              .arg(catTree->width()).arg(neededContentW)));
+
+      auto* page = dlg.editingPage();
+      QVERIFY(page != nullptr);
+      auto* shadowChk = page->findChild<QCheckBox*>(QStringLiteral("showEdgeColumnShadowCheck"));
+      auto* colorBtn = page->findChild<QToolButton*>(QStringLiteral("edgeColumnShadowColorBtn"));
+      auto* resetBtn = page->findChild<QPushButton*>(QStringLiteral("edgeColumnShadowResetBtn"));
+      auto* minCharsSpin = page->findChild<QSpinBox*>(QStringLiteral("lspCompletionMinCharsSpin"));
+      QVERIFY(shadowChk && colorBtn && resetBtn && minCharsSpin);
+
+      QCOMPARE(shadowChk->isChecked(), false);
+      QCOMPARE(colorBtn->isEnabled(), false);
+      QCOMPARE(resetBtn->isEnabled(), false);
+      QCOMPARE(minCharsSpin->value(), 3);
+
+      shadowChk->setChecked(true);
+      QCOMPARE(colorBtn->isEnabled(), true);
+      QCOMPARE(resetBtn->isEnabled(), false);
+      page->setEdgeColumnShadowColor(QStringLiteral("#30445566"));
+      QCOMPARE(resetBtn->isEnabled(), true);
+      minCharsSpin->setValue(6);
+
+      dlg.reject();
+      QApplication::processEvents();
+    }
+
+    QCOMPARE(cfg.showEdgeColumnShadow(), false);
+    QCOMPARE(cfg.edgeColumnShadowColor(), QString());
+    QCOMPARE(cfg.lspCompletionMinChars(), 3);
+
+    // 2. Apply commits edge column shadow, custom color, and LSP min chars.
+    {
+      PreferencesDialog dlg(nullptr, /*lazyPages=*/false, /*initialPage=*/1);
+      auto* page = dlg.editingPage();
+      QVERIFY(page != nullptr);
+      auto* shadowChk = page->findChild<QCheckBox*>(QStringLiteral("showEdgeColumnShadowCheck"));
+      auto* minCharsSpin = page->findChild<QSpinBox*>(QStringLiteral("lspCompletionMinCharsSpin"));
+      QVERIFY(shadowChk && minCharsSpin);
+      shadowChk->setChecked(true);
+      page->setEdgeColumnShadowColor(QStringLiteral("#30445566"));
+      minCharsSpin->setValue(5);
+
+      dlg.apply();
+      QApplication::processEvents();
+    }
+
+    QCOMPARE(cfg.showEdgeColumnShadow(), true);
+    QCOMPARE(cfg.edgeColumnShadowColor(), QStringLiteral("#30445566"));
+    QCOMPARE(cfg.lspCompletionMinChars(), 5);
+  }
 };
 
 }  // namespace

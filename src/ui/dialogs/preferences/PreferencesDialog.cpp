@@ -64,8 +64,8 @@ PreferencesDialog::PreferencesDialog(QWidget* parent, bool lazyPages, int initia
 
     auto* rootLayout = new QVBoxLayout(this);
     rootLayout->setContentsMargins(0, 0, 0, 0); rootLayout->setSpacing(0);
-    auto* splitter = new QSplitter(Qt::Horizontal, this);
-    splitter->setHandleWidth(1); splitter->setChildrenCollapsible(false);
+    m_splitter = new QSplitter(Qt::Horizontal, this);
+    m_splitter->setHandleWidth(1); m_splitter->setChildrenCollapsible(false);
 
     setupSidebar();
     setupPages();
@@ -96,11 +96,11 @@ PreferencesDialog::PreferencesDialog(QWidget* parent, bool lazyPages, int initia
             if (auto* hit = findByPage(m_categoryTree->topLevelItem(i))) { m_categoryTree->setCurrentItem(hit); break; }
     });
 
-    splitter->addWidget(m_categoryTree); splitter->addWidget(m_stack);
-    splitter->setStretchFactor(0, 0); splitter->setStretchFactor(1, 1);
-    const int initialSideW = m_categoryTree ? m_categoryTree->minimumWidth() + 12 : 200;
-    splitter->setSizes({initialSideW, (std::max)(720, targetW - initialSideW)});
-    rootLayout->addWidget(splitter, 1);
+    m_splitter->addWidget(m_categoryTree); m_splitter->addWidget(m_stack);
+    m_splitter->setStretchFactor(0, 0); m_splitter->setStretchFactor(1, 1);
+    const int initialSideW = m_categoryTree ? m_categoryTree->minimumWidth() : 168;
+    m_splitter->setSizes({initialSideW, (std::max)(720, targetW - initialSideW)});
+    rootLayout->addWidget(m_splitter, 1);
 
     auto* line = new QLabel(this); line->setFixedHeight(1); line->setObjectName(QStringLiteral("separator"));
     rootLayout->addWidget(line);
@@ -157,6 +157,7 @@ void PreferencesDialog::setupSidebar() {
     m_categoryTree->setIconSize(QSize(16, 16)); m_categoryTree->setFrameShape(QFrame::NoFrame);
     m_categoryTree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_categoryTree->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    m_categoryTree->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
     m_categoryTree->setProperty("role", "sidebar");
     m_categoryTree->setAttribute(Qt::WA_StyledBackground, true); m_categoryTree->setAutoFillBackground(true);
     if (m_categoryTree->viewport()) m_categoryTree->viewport()->setAutoFillBackground(true);
@@ -186,15 +187,8 @@ void PreferencesDialog::setupSidebar() {
                           TopEntry{tr("Plugins"), 10, QStringLiteral("\uf1e6")}}) {
         m_categoryTree->addTopLevelItem(makeNode(e.label, e.pageIdx, e.iconGlyph));
     }
-    int widestLabel = sideFm.horizontalAdvance(tr("HPC Integration"));
-    for (int i = 0; i < m_categoryTree->topLevelItemCount(); ++i) {
-        if (auto* it = m_categoryTree->topLevelItem(i)) {
-            widestLabel = (std::max)(widestLabel, sideFm.horizontalAdvance(it->text(0)));
-        }
-    }
-    const int minSideW = (std::max)(185, widestLabel + 64);
-    m_categoryTree->setMinimumWidth(minSideW);
-    m_categoryTree->setMaximumWidth((std::max)(minSideW + 100, 340));
+    const int snugSideW = computeSnugSidebarWidth(sideFont);
+    applySidebarWidth(snugSideW);
     m_categoryTree->expandAll(); m_categoryTree->setCurrentItem(appearanceItem);
     connect(m_categoryTree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* current, QTreeWidgetItem* previous) {
         if (current && m_stack) {
@@ -382,6 +376,11 @@ void PreferencesDialog::apply() {
         s.setValue("editing/rainbow_brackets", m_editingPage->rainbowBrackets()); s.setValue("editing/data_doc_highlighting", m_editingPage->dataDocHighlighting());
         s.setValue("editor/inline_variable_values", m_editingPage->inlineVariableValues());
         s.setValue(QStringLiteral("editor.sticky_scroll"), m_editingPage->stickyScroll());
+        cfg.setShowEdgeColumn(m_editingPage->showEdgeColumn());
+        cfg.setEdgeColumn(m_editingPage->edgeColumn());
+        cfg.setShowEdgeColumnShadow(m_editingPage->showEdgeColumnShadow());
+        cfg.setEdgeColumnShadowColor(m_editingPage->edgeColumnShadowColor());
+        cfg.setLspCompletionMinChars(m_editingPage->lspCompletionMinChars());
         cfg.setRainbowBracketsEnabled(m_editingPage->rainbowBrackets());
         cfg.setDataDocHighlightingEnabled(m_editingPage->dataDocHighlighting());
         cfg.setInlineVariableValuesEnabled(m_editingPage->inlineVariableValues());
@@ -504,6 +503,10 @@ void PreferencesDialog::acceptAndApply() {
 
 void PreferencesDialog::showEvent(QShowEvent* event) {
     QDialog::showEvent(event);
+    if (!m_appliedInitialSidebarSize && m_categoryTree) {
+        m_appliedInitialSidebarSize = true;
+        applySidebarWidth(computeSnugSidebarWidth(m_categoryTree->font()));
+    }
     if (m_docksPanelsPage) {
         m_docksPanelsPage->refreshProfilePreview();
     }
@@ -515,6 +518,38 @@ void PreferencesDialog::reject() {
     QDialog::reject();
 }
 
+int PreferencesDialog::computeSnugSidebarWidth(const QFont& sideFont) const {
+    QFont boldFont = sideFont;
+    boldFont.setWeight(QFont::DemiBold);
+    const QFontMetrics boldFm(boldFont);
+    const int indent = m_categoryTree ? m_categoryTree->indentation() : 14;
+    const int iconW = m_categoryTree ? m_categoryTree->iconSize().width() : 16;
+    constexpr int kIconGapAndPaddingPx = 30;  // 6px icon-text gap + 16px item L/R padding + 8px breathing room
+    int maxRowW = indent + iconW + boldFm.horizontalAdvance(tr("HPC Integration")) + kIconGapAndPaddingPx;
+    if (m_categoryTree) {
+        std::function<void(QTreeWidgetItem*, int)> measure = [&](QTreeWidgetItem* item, int depth) {
+            if (!item) return;
+            const int rowW = (depth + 1) * indent + iconW + boldFm.horizontalAdvance(item->text(0)) + kIconGapAndPaddingPx;
+            maxRowW = (std::max)(maxRowW, rowW);
+            for (int c = 0; c < item->childCount(); ++c) measure(item->child(c), depth + 1);
+        };
+        for (int i = 0; i < m_categoryTree->topLevelItemCount(); ++i) {
+            measure(m_categoryTree->topLevelItem(i), 0);
+        }
+    }
+    return std::clamp(maxRowW, 136, 260);
+}
+
+void PreferencesDialog::applySidebarWidth(int snugW) {
+    if (!m_categoryTree) return;
+    m_categoryTree->setMinimumWidth(snugW);
+    m_categoryTree->setMaximumWidth(snugW + 72);
+    if (m_splitter) {
+        const int totalW = (std::max)(width(), snugW + 720);
+        m_splitter->setSizes({snugW, (std::max)(720, totalW - snugW)});
+    }
+}
+
 void PreferencesDialog::syncCategoryTreeChrome() {
     const auto pal = gridlock::core::managers::ThemeManager::activePalette();
     const QColor accentCol(pal.accentHex);
@@ -524,6 +559,7 @@ void PreferencesDialog::syncCategoryTreeChrome() {
 
     if (m_toolbarPage) m_toolbarPage->syncThemeChrome(pal);
     if (m_docksPanelsPage) m_docksPanelsPage->reloadTheme();
+    if (m_editingPage) m_editingPage->refreshEdgeColumnShadowSwatch();
     if (!m_categoryTree) return;
 
     const QFont uiF = gridlock::core::ThemeManager::uiFont();
@@ -532,19 +568,15 @@ void PreferencesDialog::syncCategoryTreeChrome() {
     const int itemMinH = (std::max)(22, sideFm.height() + 8);
     const int topRowH = (std::max)(30, sideFm.height() + 14);
     const int childRowH = (std::max)(26, sideFm.height() + 10);
-    int widestLabel = sideFm.horizontalAdvance(tr("HPC Integration"));
     for (int i = 0; i < m_categoryTree->topLevelItemCount(); ++i) {
         if (auto* it = m_categoryTree->topLevelItem(i)) {
-            widestLabel = (std::max)(widestLabel, sideFm.horizontalAdvance(it->text(0)));
             it->setSizeHint(0, QSize(0, topRowH));
             for (int c = 0; c < it->childCount(); ++c) {
                 if (auto* ch = it->child(c)) ch->setSizeHint(0, QSize(0, childRowH));
             }
         }
     }
-    const int minSideW = (std::max)(185, widestLabel + 64);
-    m_categoryTree->setMinimumWidth(minSideW);
-    m_categoryTree->setMaximumWidth((std::max)(minSideW + 100, 340));
+    applySidebarWidth(computeSnugSidebarWidth(uiF));
 
     const QString uiPt = QString::number(uiF.pointSizeF(), 'g', 4);
     const QString treeCss = QStringLiteral(

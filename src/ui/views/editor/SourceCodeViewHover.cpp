@@ -110,6 +110,33 @@ void SourceCodeView::cancelPendingCompletionAndHide() {
     }
 }
 
+bool SourceCodeView::isMemberAccessCompletionPrefix(const QString& beforeIdent, bool isFortran) {
+    return beforeIdent.endsWith(QLatin1Char('.')) ||
+           beforeIdent.endsWith(QStringLiteral("->")) ||
+           beforeIdent.endsWith(QStringLiteral("::")) ||
+           (isFortran && beforeIdent.endsWith(QLatin1Char('%')));
+}
+
+bool SourceCodeView::shouldAutoTriggerCompletion(const QString& linePrefix,
+                                                 int minChars,
+                                                 bool isFortran) {
+    const int clampedMin = std::clamp(minChars, 1, 10);
+    int identStart = static_cast<int>(linePrefix.size());
+    while (identStart > 0 && (QChar::isLetterOrNumber(linePrefix.at(identStart - 1).unicode()) ||
+                              linePrefix.at(identStart - 1) == QLatin1Char('_'))) {
+        --identStart;
+    }
+    const QString beforeIdent = linePrefix.left(identStart);
+    if (isMemberAccessCompletionPrefix(beforeIdent, isFortran)) {
+        return true;
+    }
+    const QString wordPrefix = linePrefix.mid(identStart);
+    if (wordPrefix.isEmpty() || wordPrefix.at(0).isDigit()) {
+        return false;
+    }
+    return static_cast<int>(wordPrefix.size()) >= clampedMin;
+}
+
 void SourceCodeView::triggerCompletionPopupAtCursor(const QString& linePrefix,
                                                     int lineOneBased,
                                                     bool manualTrigger) {
@@ -124,6 +151,13 @@ void SourceCodeView::triggerCompletionPopupAtCursor(const QString& linePrefix,
     }
     if (!manualTrigger && isVimCommandOrNonInsertMode()) {
         cancelPendingCompletionAndHide();
+        return;
+    }
+    const bool isFortran = core::FortlsLspClient::isFortranFile(m_currentFilePath);
+    if (!manualTrigger &&
+        !shouldAutoTriggerCompletion(
+            linePrefix, core::ConfigManager::instance().lspCompletionMinChars(), isFortran)) {
+        if (m_completionPopup && m_completionPopup->isVisible()) m_completionPopup->hide();
         return;
     }
     const QString fullText = toPlainText();
@@ -158,9 +192,7 @@ void SourceCodeView::triggerCompletionPopupAtCursor(const QString& linePrefix,
         --identStart;
     }
     const QString beforeIdent = linePrefix.left(identStart);
-    const bool isMemberAccess = beforeIdent.endsWith(QLatin1Char('.')) ||
-                                beforeIdent.endsWith(QStringLiteral("->")) ||
-                                beforeIdent.endsWith(QStringLiteral("::"));
+    const bool isMemberAccess = isMemberAccessCompletionPrefix(beforeIdent, isFortran);
     const QString wordPrefix = linePrefix.mid(identStart);
     const auto snippets = isMemberAccess
                               ? QVector<core::editor::SnippetTemplate>{}
@@ -688,7 +720,7 @@ void SourceCodeView::formatSelection() {
 
 void SourceCodeView::openSnippetCompletionPicker() {
   const int ln1 = currentLineNumber();
-  triggerCompletionPopupAtCursor(lineText(ln1).left(cursorColumnZeroBased()), ln1);
+  triggerCompletionPopupAtCursor(lineText(ln1).left(cursorColumnZeroBased()), ln1, true);
 }
 
 bool SourceCodeView::expandSnippetByPrefix(const QString& snippetPrefix) {

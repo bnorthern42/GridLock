@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <string_view>
 
+#include <QColor>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
@@ -371,6 +372,132 @@ void ConfigManager::setShowCompletionPreviewDrawer(bool enabled) {
   saveGlobalConfig();
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   s.setValue(QStringLiteral("editor/completion_preview_drawer"), enabled);
+  s.sync();
+  m_cachedDebuggerIniMtimeMs = -2;
+}
+
+int ConfigManager::lspCompletionMinChars() const {
+  const QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("editor/lsp_completion_min_chars"))) {
+    return std::clamp(s.value(QStringLiteral("editor/lsp_completion_min_chars"), 3).toInt(), 1, 10);
+  }
+  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (const auto* v = ed->get("lsp_completion_min_chars"); v && v->is_integer()) {
+      return std::clamp(static_cast<int>(v->as_integer()->get()), 1, 10);
+    }
+  }
+  return 3;
+}
+
+void ConfigManager::setLspCompletionMinChars(int minChars) {
+  const int clamped = std::clamp(minChars, 1, 10);
+  toml::table edTbl;
+  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
+  edTbl.insert_or_assign("lsp_completion_min_chars", static_cast<int64_t>(clamped));
+  m_tomlState->config.insert_or_assign("editor", edTbl);
+  saveGlobalConfig();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("editor/lsp_completion_min_chars"), clamped);
+  s.sync();
+  m_cachedDebuggerIniMtimeMs = -2;
+}
+
+bool ConfigManager::showEdgeColumn() const {
+  return readEditorBoolPref(m_tomlState->config, debuggerSettingsPath(),
+                            QStringLiteral("editing/show_edge_column"), "show_edge_column", true);
+}
+
+void ConfigManager::setShowEdgeColumn(bool enabled) {
+  toml::table edTbl;
+  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
+  edTbl.insert_or_assign("show_edge_column", enabled);
+  m_tomlState->config.insert_or_assign("editor", edTbl);
+  saveGlobalConfig();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("editing/show_edge_column"), enabled);
+  s.sync();
+  m_cachedDebuggerIniMtimeMs = -2;
+}
+
+int ConfigManager::edgeColumn() const {
+  const QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("editing/edge_column"))) {
+    return std::clamp(s.value(QStringLiteral("editing/edge_column"), 80).toInt(), 1, 300);
+  }
+  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (const auto* v = ed->get("edge_column"); v && v->is_integer()) {
+      return std::clamp(static_cast<int>(v->as_integer()->get()), 1, 300);
+    }
+  }
+  return 80;
+}
+
+void ConfigManager::setEdgeColumn(int column) {
+  const int clamped = std::clamp(column, 1, 300);
+  toml::table edTbl;
+  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
+  edTbl.insert_or_assign("edge_column", static_cast<int64_t>(clamped));
+  m_tomlState->config.insert_or_assign("editor", edTbl);
+  saveGlobalConfig();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("editing/edge_column"), clamped);
+  s.sync();
+  m_cachedDebuggerIniMtimeMs = -2;
+}
+
+bool ConfigManager::showEdgeColumnShadow() const {
+  return readEditorBoolPref(m_tomlState->config, debuggerSettingsPath(),
+                            QStringLiteral("editing/show_edge_column_shadow"), "show_edge_column_shadow", false);
+}
+
+void ConfigManager::setShowEdgeColumnShadow(bool enabled) {
+  toml::table edTbl;
+  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
+  edTbl.insert_or_assign("show_edge_column_shadow", enabled);
+  m_tomlState->config.insert_or_assign("editor", edTbl);
+  saveGlobalConfig();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("editing/show_edge_column_shadow"), enabled);
+  s.sync();
+  m_cachedDebuggerIniMtimeMs = -2;
+}
+
+QString ConfigManager::edgeColumnShadowColor() const {
+  auto normalizeColor = [](const QString& raw) -> QString {
+    const QString trimmed = raw.trimmed();
+    if (trimmed.isEmpty() || !QColor::isValidColorName(trimmed)) return QString();
+    const QColor c(trimmed);
+    if (!c.isValid()) return QString();
+    return c.name(c.alpha() < 255 ? QColor::HexArgb : QColor::HexRgb).toLower();
+  };
+  const QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("editing/edge_column_shadow_color"))) {
+    return normalizeColor(s.value(QStringLiteral("editing/edge_column_shadow_color")).toString());
+  }
+  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (const auto* v = ed->get("edge_column_shadow_color"); v && v->is_string()) {
+      return normalizeColor(QString::fromStdString(v->as_string()->get()));
+    }
+  }
+  return QString();
+}
+
+void ConfigManager::setEdgeColumnShadowColor(const QString& colorHex) {
+  QString clean;
+  const QString trimmed = colorHex.trimmed();
+  if (!trimmed.isEmpty() && QColor::isValidColorName(trimmed)) {
+    const QColor c(trimmed);
+    if (c.isValid()) {
+      clean = c.name(c.alpha() < 255 ? QColor::HexArgb : QColor::HexRgb).toLower();
+    }
+  }
+  toml::table edTbl;
+  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
+  edTbl.insert_or_assign("edge_column_shadow_color", clean.toStdString());
+  m_tomlState->config.insert_or_assign("editor", edTbl);
+  saveGlobalConfig();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("editing/edge_column_shadow_color"), clean);
   s.sync();
   m_cachedDebuggerIniMtimeMs = -2;
 }

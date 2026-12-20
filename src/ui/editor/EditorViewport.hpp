@@ -115,6 +115,16 @@ class EditorViewport : public QAbstractScrollArea {
   void set_palette_colors(const EditorViewportPalette& palette);
   [[nodiscard]] const EditorViewportPalette& palette_colors() const noexcept { return m_palette; }
 
+  /** @brief Configures the right-margin edge column guide line and translucent shadow band. */
+  void set_edge_column_config(int column,
+                              bool show_line,
+                              bool show_shadow,
+                              const QColor& shadow_color = QColor());
+  [[nodiscard]] int edge_column() const noexcept { return m_edgeColumn; }
+  [[nodiscard]] bool show_edge_column_line() const noexcept { return m_showEdgeColumnLine; }
+  [[nodiscard]] bool show_edge_column_shadow() const noexcept { return m_showEdgeColumnShadow; }
+  [[nodiscard]] QColor effective_edge_column_shadow_color() const noexcept;
+
   /** @brief Configures caret blink interval (`<= 0 ms` disables blinking) and reduced-motion mode. */
   void set_caret_blink_interval(std::chrono::milliseconds interval);
   void set_reduced_motion(bool reduced);
@@ -318,6 +328,7 @@ class EditorViewport : public QAbstractScrollArea {
   void repaint_carets();
   void refresh_sticky_headers();
   void paint_sticky_headers(QPainter& painter);
+  void paint_edge_column_background(QPainter& painter, const QRect& clip_rect) const;
   void reapply_cached_semantic_tokens();
   void shift_semantic_tokens_for_change(const core::editor::BufferChangeEvent& event);
 
@@ -376,6 +387,10 @@ class EditorViewport : public QAbstractScrollArea {
   bool m_inlayHintsEnabled = true;
   bool m_inlayZenSuppressed = false;
   bool m_semanticHighlightingEnabled = true;
+  int m_edgeColumn = 80;
+  bool m_showEdgeColumnLine = false;
+  bool m_showEdgeColumnShadow = false;
+  QColor m_edgeColumnShadowColor;
 };
 
 }  // namespace gridlock::ui::editor

@@ -9,10 +9,13 @@
 #include "core/managers/ThemeManager.hpp"
 
 #include <QFont>
+#include <QPainter>
+#include <QScrollBar>
 #include <QTextCharFormat>
 #include <QTextLayout>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <utility>
 
@@ -224,6 +227,50 @@ void EditorViewport::shift_semantic_tokens_for_change(
       }
     }
     m_semanticTokensByLine = std::move(next_map);
+  }
+}
+
+void EditorViewport::set_edge_column_config(int column, bool show_line, bool show_shadow,
+                                            const QColor& shadow_color) {
+  const int clamped = std::clamp(column, 1, 300);
+  if (m_edgeColumn == clamped && m_showEdgeColumnLine == show_line &&
+      m_showEdgeColumnShadow == show_shadow && m_edgeColumnShadowColor == shadow_color) {
+    return;
+  }
+  m_edgeColumn = clamped;
+  m_showEdgeColumnLine = show_line;
+  m_showEdgeColumnShadow = show_shadow;
+  m_edgeColumnShadowColor = shadow_color;
+  if (viewport()) viewport()->update();
+}
+
+QColor EditorViewport::effective_edge_column_shadow_color() const noexcept {
+  if (m_edgeColumnShadowColor.isValid()) return m_edgeColumnShadowColor;
+  const int bg_l = m_palette.background.lightness();
+  if (bg_l < 128) return (bg_l < 26) ? QColor(255, 255, 255, 16) : QColor(0, 0, 0, 56);
+  return QColor(15, 23, 42, 20);
+}
+
+void EditorViewport::paint_edge_column_background(QPainter& painter, const QRect& clip_rect) const {
+  if ((!m_showEdgeColumnShadow && !m_showEdgeColumnLine) || m_edgeColumn <= 0) return;
+  const qreal char_w = m_layoutCache.space_advance();
+  if (char_w <= 0.0) return;
+  const int scroll_x = horizontalScrollBar() ? horizontalScrollBar()->value() : 0;
+  const qreal edge_x =
+      m_leftPaddingPx + static_cast<qreal>(m_edgeColumn) * char_w - static_cast<qreal>(scroll_x);
+  const qreal rect_l = static_cast<qreal>(clip_rect.left());
+  const qreal rect_r = static_cast<qreal>(clip_rect.right() + 1);
+  const qreal rect_t = static_cast<qreal>(clip_rect.top());
+  const qreal rect_h = static_cast<qreal>(clip_rect.height());
+  if (m_showEdgeColumnShadow && edge_x < rect_r) {
+    const qreal band_l = (std::max)(edge_x, rect_l);
+    painter.fillRect(QRectF(band_l, rect_t, rect_r - band_l, rect_h),
+                     effective_edge_column_shadow_color());
+  }
+  if (m_showEdgeColumnLine && edge_x >= rect_l - 1.0 && edge_x <= rect_r) {
+    QColor line_col = m_palette.foreground;
+    line_col.setAlpha(m_palette.background.lightness() < 128 ? 34 : 38);
+    painter.fillRect(QRectF(std::floor(edge_x), rect_t, 1.0, rect_h), line_col);
   }
 }
 

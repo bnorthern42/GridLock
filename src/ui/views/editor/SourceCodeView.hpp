@@ -290,6 +290,11 @@ public:
     QStringList editorCompletionsAtLine(int lineOneBased, const QString& linePrefix) const;
     void triggerCompletionPopupAtCursor(const QString& linePrefix, int lineOneBased,
                                         bool manualTrigger = false);
+    [[nodiscard]] static bool isMemberAccessCompletionPrefix(const QString& beforeIdent,
+                                                             bool isFortran = false);
+    [[nodiscard]] static bool shouldAutoTriggerCompletion(const QString& linePrefix,
+                                                          int minChars,
+                                                          bool isFortran = false);
     [[nodiscard]] bool isVimCommandOrNonInsertMode() const;
     void cancelPendingCompletionAndHide();
     bool saveToFile(const QString& filePath = QString());

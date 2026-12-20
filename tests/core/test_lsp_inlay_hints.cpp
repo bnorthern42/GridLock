@@ -42,6 +42,7 @@ class TestLspInlayHints : public QObject {
   void testCommentStringFilterAndTriggerSuppression();
   void testCompletionPopupWindowFlagsAndDismissal();
   void testVimCommandModeZeroBlinkCompletion();
+  void testLspCompletionStartCharThresholdAndBypass();
 };
 
 void TestLspInlayHints::testInlayHintCapabilitiesAndParsing() {
@@ -492,6 +493,71 @@ void TestLspInlayHints::testVimCommandModeZeroBlinkCompletion() {
     QCOMPARE(drawerSpy.showCount, 0);
     QVERIFY(!pop->isVisible());
   }
+}
+
+void TestLspInlayHints::testLspCompletionStartCharThresholdAndBypass() {
+  using gridlock::ui::SourceCodeView;
+
+  // 1. Pure threshold and member-access trigger rules.
+  QVERIFY(!SourceCodeView::shouldAutoTriggerCompletion(QStringLiteral(""), 3, false));
+  QVERIFY(!SourceCodeView::shouldAutoTriggerCompletion(QStringLiteral("  f"), 3, false));
+  QVERIFY(!SourceCodeView::shouldAutoTriggerCompletion(QStringLiteral("  fo"), 3, false));
+  QVERIFY(SourceCodeView::shouldAutoTriggerCompletion(QStringLiteral("  for"), 3, false));
+  QVERIFY(SourceCodeView::shouldAutoTriggerCompletion(QStringLiteral("  format"), 3, false));
+  QVERIFY(!SourceCodeView::shouldAutoTriggerCompletion(QStringLiteral("  1234"), 3, false));
+
+  QVERIFY(!SourceCodeView::shouldAutoTriggerCompletion(QStringLiteral("  form"), 5, false));
+  QVERIFY(SourceCodeView::shouldAutoTriggerCompletion(QStringLiteral("  forma"), 5, false));
+  QVERIFY(SourceCodeView::shouldAutoTriggerCompletion(QStringLiteral("  a"), 1, false));
+
+  // Member access triggers bypass any threshold.
+  QVERIFY(SourceCodeView::shouldAutoTriggerCompletion(QStringLiteral("obj."), 6, false));
+  QVERIFY(SourceCodeView::shouldAutoTriggerCompletion(QStringLiteral("obj.x"), 6, false));
+  QVERIFY(SourceCodeView::shouldAutoTriggerCompletion(QStringLiteral("ptr->"), 6, false));
+  QVERIFY(SourceCodeView::shouldAutoTriggerCompletion(QStringLiteral("ptr->a"), 6, false));
+  QVERIFY(SourceCodeView::shouldAutoTriggerCompletion(QStringLiteral("std::"), 6, false));
+  QVERIFY(SourceCodeView::shouldAutoTriggerCompletion(QStringLiteral("std::v"), 6, false));
+  QVERIFY(SourceCodeView::shouldAutoTriggerCompletion(QStringLiteral("mesh%"), 6, true));
+  QVERIFY(SourceCodeView::shouldAutoTriggerCompletion(QStringLiteral("mesh%x"), 6, true));
+  QVERIFY(!SourceCodeView::shouldAutoTriggerCompletion(QStringLiteral("a %"), 3, false));
+
+  // 2. Live SourceCodeView gating + manual Ctrl+Space bypass.
+  auto& cfg = ConfigManager::instance();
+  const int prevMinChars = cfg.lspCompletionMinChars();
+  auto restoreMin = qScopeGuard([&]() { cfg.setLspCompletionMinChars(prevMinChars); });
+
+  cfg.setLspCompletionMinChars(3);
+  SourceCodeView view;
+  view.resize(720, 320);
+  view.setSourceCode(
+      QStringLiteral("struct Box { int field; };\nint main() {\n  Box box;\n  int force_total = 0;\n  for\n}\n"));
+  view.show();
+  QCoreApplication::processEvents();
+
+  // Below threshold (2 chars): auto-trigger must NOT open popup even though force_total matches.
+  view.triggerCompletionPopupAtCursor(QStringLiteral("  fo"), 5, /*manualTrigger=*/false);
+  QVERIFY(!view.completionPopup() || !view.completionPopup()->isVisible());
+
+  // Manual trigger (Ctrl+Space) at 2 chars MUST bypass threshold and open popup.
+  view.triggerCompletionPopupAtCursor(QStringLiteral("  fo"), 5, /*manualTrigger=*/true);
+  QVERIFY(view.completionPopup() != nullptr);
+  QVERIFY(view.completionPopup()->isVisible());
+  view.completionPopup()->hide();
+
+  // At threshold (3 chars): auto-trigger MUST open popup.
+  view.triggerCompletionPopupAtCursor(QStringLiteral("  for"), 5, /*manualTrigger=*/false);
+  QVERIFY(view.completionPopup() != nullptr);
+  QVERIFY(view.completionPopup()->isVisible());
+  view.completionPopup()->hide();
+
+  // Raise threshold to 5: 3-char auto-trigger is now suppressed, while member access (`box.`) bypasses it.
+  cfg.setLspCompletionMinChars(5);
+  view.triggerCompletionPopupAtCursor(QStringLiteral("  for"), 5, /*manualTrigger=*/false);
+  QVERIFY(!view.completionPopup()->isVisible());
+
+  view.triggerCompletionPopupAtCursor(QStringLiteral("  box."), 5, /*manualTrigger=*/false);
+  QVERIFY(view.completionPopup()->isVisible());
+  view.completionPopup()->hide();
 }
 
 QTEST_MAIN(TestLspInlayHints)

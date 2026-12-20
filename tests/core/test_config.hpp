@@ -93,4 +93,9 @@ private slots:
      * @brief Verifies `ConfigManager` persists `terminalLogLevel` across reload and updates live runtime threshold.
      */
     void testTerminalLogLevelPersistenceAndRuntimeSync();
+
+    /**
+     * @brief Verifies TOML round-trip and clamping for edge column shadow, shadow color, and LSP completion start chars.
+     */
+    void testEdgeColumnShadowAndLspMinCharsTomlRoundTrip();
 };

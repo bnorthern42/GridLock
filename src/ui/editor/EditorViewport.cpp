@@ -336,6 +336,7 @@ void EditorViewport::paintEvent(QPaintEvent* event) {
   QPainter painter(viewport());
   painter.setClipRect(event->rect());
   painter.fillRect(event->rect(), m_palette.background);
+  paint_edge_column_background(painter, event->rect());
 
   if (m_buffer == nullptr || m_buffer->line_count() == 0) {
     return;

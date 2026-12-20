@@ -19,6 +19,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QListWidget>
+#include <QSplitter>
 #include <QStackedWidget>
 #include <QString>
 #include <QTreeWidget>
@@ -35,6 +36,9 @@ class PreferencesDialog : public QDialog {
 public:
     explicit PreferencesDialog(QWidget* parent = nullptr, bool lazyPages = false, int initialPage = 0);
 
+    /// Returns the Editing settings page.
+    EditingSettingsPage* editingPage() { ensurePageCreated(1); return m_editingPage; }
+    const EditingSettingsPage* editingPage() const noexcept { return m_editingPage; }
     /// Returns the editable Keybindings settings page.
     KeybindingsSettingsPage* keybindingsPage() { ensurePageCreated(3); return m_keybindingsPage; }
     const KeybindingsSettingsPage* keybindingsPage() const noexcept { return m_keybindingsPage; }
@@ -90,11 +94,15 @@ private:
     void applyDialogThemeChrome();
     void refreshSidebarIcons();
     void syncCategoryTreeChrome();
+    int computeSnugSidebarWidth(const QFont& sideFont) const;
+    void applySidebarWidth(int snugW);
     void updateCategoryItemIcon(QTreeWidgetItem* item, bool selected);
 
     bool m_lazyPages = false;
+    bool m_appliedInitialSidebarSize = false;
     int m_initialPage = 0;
 
+    QSplitter* m_splitter = nullptr;
     QListWidget* m_sidebar = nullptr;
     QTreeWidget* m_categoryTree = nullptr;
     QStackedWidget* m_stack = nullptr;

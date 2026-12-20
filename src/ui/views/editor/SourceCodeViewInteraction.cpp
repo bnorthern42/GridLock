@@ -748,16 +748,28 @@ bool SourceCodeView::interceptKeyBeforeController(QKeyEvent* event) {
 }
 
 void SourceCodeView::triggerPostKeyCompletion(const QString& txt) {
-    if (isVimCommandOrNonInsertMode()) {
-        cancelPendingCompletionAndHide();
-        return;
-    }
-    if (txt == QStringLiteral(".") || txt == QStringLiteral(">") || txt == QStringLiteral(":")) {
-        const int ln1 = currentLineNumber();
-        triggerCompletionPopupAtCursor(lineText(ln1).left(cursorColumnZeroBased()), ln1);
-    } else if (m_completionPopup && m_completionPopup->isVisible() && !txt.isEmpty() &&
-               (txt.at(0).isLetterOrNumber() || txt.at(0) == QLatin1Char('_')) && m_completionTimer) {
-        m_completionTimer->start(75);
+    if (isVimCommandOrNonInsertMode()) { cancelPendingCompletionAndHide(); return; }
+    if (txt.isEmpty()) { handlePostKeySignatureHelp(txt); return; }
+    const int ln1 = currentLineNumber();
+    const QString prefix = lineText(ln1).left(cursorColumnZeroBased());
+    const bool isFortran = core::FortlsLspClient::isFortranFile(m_currentFilePath);
+    const bool memberKey = (txt == QLatin1String(".") || txt == QLatin1String(">") ||
+                            txt == QLatin1String(":") || (isFortran && txt == QLatin1String("%"))) &&
+                           isMemberAccessCompletionPrefix(prefix, isFortran);
+    if (memberKey) {
+        triggerCompletionPopupAtCursor(prefix, ln1);
+    } else if (txt.at(0).isLetterOrNumber() || txt.at(0) == QLatin1Char('_')) {
+        if (shouldAutoTriggerCompletion(prefix, core::ConfigManager::instance().lspCompletionMinChars(), isFortran)) {
+            if (m_completionTimer) m_completionTimer->start(75);
+        } else {
+            cancelPendingCompletionAndHide();
+        }
+    } else if (m_completionPopup && m_completionPopup->isVisible()) {
+        if (!shouldAutoTriggerCompletion(prefix, core::ConfigManager::instance().lspCompletionMinChars(), isFortran)) {
+            cancelPendingCompletionAndHide();
+        } else if (m_completionTimer) {
+            m_completionTimer->start(75);
+        }
     }
     handlePostKeySignatureHelp(txt);
 }
@@ -777,7 +789,7 @@ bool SourceCodeView::eventFilter(QObject* watched, QEvent* event) {
             if (interceptKeyBeforeController(ke)) {
                 m_bubblingViewportKey = nullptr;
                 checkCursorAndSelectionSignals();
-                triggerPostKeyCompletion(ke->text());
+                if (!((ke->modifiers() & Qt::ControlModifier) && ke->key() == Qt::Key_Space)) triggerPostKeyCompletion(ke->text());
                 return true;
             }
             m_pendingCompletionText = ke->text();
@@ -860,7 +872,7 @@ void SourceCodeView::keyPressEvent(QKeyEvent* event) {
     }
     if (interceptKeyBeforeController(event)) {
         checkCursorAndSelectionSignals();
-        triggerPostKeyCompletion(event->text());
+        if (!((event->modifiers() & Qt::ControlModifier) && event->key() == Qt::Key_Space)) triggerPostKeyCompletion(event->text());
         return;
     }
     if (m_editorController && m_editorController->dispatch_key_press(event)) {
