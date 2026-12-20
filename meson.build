@@ -685,6 +685,8 @@ ui_src_files = [
   'src/ui/widgets/OpenMpInspectorWidget.cpp',
   'src/ui/views/threads/OsThreadsView.cpp',
   'src/ui/docks/git/GitDockWidget.cpp',
+  'src/ui/docks/git/DetachablePaneHost.cpp',
+  'src/ui/docks/git/GitPaneLayoutController.cpp',
   'src/ui/docks/git/GitAdminMaintenancePanel.cpp',
   'src/ui/docks/git/GitBranchesTagsRemotesTab.cpp',
   'src/ui/docks/git/GitCommitGraphDelegate.cpp',
@@ -752,7 +754,7 @@ ui_moc_headers = [
   'src/ui/docks/BuildDiagnosticsDockWidget.hpp', 'src/ui/views/CodeDiagnosticsPanel.hpp', 'src/ui/docks/BreakpointsDockWidget.hpp', 'src/ui/docks/ExecutionControlDock.hpp', 'src/ui/docks/FindInFilesDockWidget.hpp', 'src/ui/docks/TerminalDockWidget.hpp', 'src/ui/docks/TerminalSessionContainer.hpp', 'src/ui/docks/CallStackDockWidget.hpp',
   'src/ui/docks/PluginReportDockWidget.hpp', 'src/ui/docks/HierarchyExplorerWidget.hpp', 'src/ui/docks/SymbolsDockWidget.hpp', 'src/ui/docks/VariablesDockWidget.hpp',
   'src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp', 'src/ui/widgets/mpi/CollectiveAlignmentWidget.hpp', 'src/ui/widgets/mpi/MpiMessageQueueWidget.hpp', 'src/ui/widgets/mpi/MpiRmaAuditWidget.hpp', 'src/ui/widgets/OpenMpInspectorWidget.hpp', 'src/ui/widgets/CaliperReportWidget.hpp', 'src/ui/widgets/caliper/CaliperFlamegraphWidget.hpp', 'src/ui/widgets/caliper/CaliperTimelineWidget.hpp', 'src/ui/widgets/caliper/CaliperProfilerView.hpp', 'src/ui/widgets/openmp/OpenMpTaskWidget.hpp', 'src/ui/widgets/DocksAndPanelsGridWidget.hpp', 'src/ui/widgets/console/GdbConsoleWidget.hpp',
-  'src/ui/views/memory/MemView.hpp', 'src/ui/views/memory/MemoryRankDiffCoordinator.hpp', 'src/ui/views/memory/MemoryProfilerWidget.hpp', 'src/ui/views/memory/RegisterView.hpp', 'src/ui/views/threads/OsThreadsView.hpp', 'src/ui/docks/git/GitDockWidget.hpp', 'src/ui/docks/git/GitAdminMaintenancePanel.hpp', 'src/ui/docks/git/GitBranchesTagsRemotesTab.hpp', 'src/ui/docks/git/GitCommitGraphDelegate.hpp', 'src/ui/docks/git/GitCommitInspectorWidget.hpp', 'src/ui/docks/git/GitCommitGraphView.hpp', 'src/ui/docks/git/GitConflictResolverDialog.hpp', 'src/ui/docks/git/GitDiffHighlighter.hpp', 'src/ui/docks/git/GitHistoryBisectTab.hpp', 'src/ui/docks/git/GitNotesTab.hpp', 'src/ui/docks/git/GitPatchEmailDialog.hpp', 'src/ui/docks/git/GitPlumbingInspectorDialog.hpp', 'src/ui/docks/git/GitSetupConfigDialog.hpp', 'src/ui/docks/git/GitStagingTab.hpp', 'src/ui/docks/git/GitWorktreesMaintenanceTab.hpp',
+  'src/ui/views/memory/MemView.hpp', 'src/ui/views/memory/MemoryRankDiffCoordinator.hpp', 'src/ui/views/memory/MemoryProfilerWidget.hpp', 'src/ui/views/memory/RegisterView.hpp', 'src/ui/views/threads/OsThreadsView.hpp', 'src/ui/docks/git/GitDockWidget.hpp', 'src/ui/docks/git/DetachablePaneHost.hpp', 'src/ui/docks/git/GitPaneLayoutController.hpp', 'src/ui/docks/git/GitAdminMaintenancePanel.hpp', 'src/ui/docks/git/GitBranchesTagsRemotesTab.hpp', 'src/ui/docks/git/GitCommitGraphDelegate.hpp', 'src/ui/docks/git/GitCommitInspectorWidget.hpp', 'src/ui/docks/git/GitCommitGraphView.hpp', 'src/ui/docks/git/GitConflictResolverDialog.hpp', 'src/ui/docks/git/GitDiffHighlighter.hpp', 'src/ui/docks/git/GitHistoryBisectTab.hpp', 'src/ui/docks/git/GitNotesTab.hpp', 'src/ui/docks/git/GitPatchEmailDialog.hpp', 'src/ui/docks/git/GitPlumbingInspectorDialog.hpp', 'src/ui/docks/git/GitSetupConfigDialog.hpp', 'src/ui/docks/git/GitStagingTab.hpp', 'src/ui/docks/git/GitWorktreesMaintenanceTab.hpp',
   'src/ui/dialogs/preferences/PreferencesDialog.hpp', 'src/ui/dialogs/preferences/AppearanceSettingsPage.hpp',
   'src/ui/dialogs/preferences/EditingBehaviorPages.hpp', 'src/ui/dialogs/preferences/KeybindingsSettingsPage.hpp',
   'src/ui/dialogs/preferences/DebuggerSettingsPage.hpp', 'src/ui/dialogs/preferences/HpcSettingsPages.hpp',
@@ -1978,6 +1980,23 @@ test_git_diff_and_conflicts = executable('test_git_diff_and_conflicts',
   build_by_default : false,
 )
 test('test_git_diff_and_conflicts', test_git_diff_and_conflicts,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+git_detachable_lua_args = lua_dep.found() ? ['-DGRIDLOCK_LUA_PLUGIN_SO="' + gridlock_lua_plugin.full_path() + '"'] : []
+git_detachable_deps = [gridlock_ui_dep, gridlock_plugins_dep, gridlock_core_dep, qt6_test_dep]
+test_git_detachable_panes = executable('test_git_detachable_panes',
+  ['tests/ui/test_git_detachable_panes.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_git_detachable_panes.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  cpp_args : git_detachable_lua_args,
+  dependencies : git_detachable_deps,
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_git_detachable_panes', test_git_detachable_panes,
+  depends : lua_dep.found() ? [gridlock_lua_plugin] : [],
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 

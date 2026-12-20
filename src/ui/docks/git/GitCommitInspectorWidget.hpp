@@ -14,11 +14,14 @@
 
 #include <cstdint>
 
+class QFrame;
 class QLabel;
 class QListWidget;
+class QPoint;
 class QProcess;
 class QPushButton;
 class QSpinBox;
+class QToolButton;
 
 namespace gridlock::ui {
 
@@ -89,6 +92,8 @@ class GitCommitInspectorWidget final : public QWidget {
                      const QString& subject);
   void reloadStyle();
 
+  [[nodiscard]] QFrame* summaryBar() const noexcept { return m_summaryBar; }
+  [[nodiscard]] QToolButton* popOutButton() const noexcept { return m_popOutBtn; }
   [[nodiscard]] QLabel* summaryLabel() const noexcept { return m_summaryLabel; }
   [[nodiscard]] QPushButton* infoToggleButton() const noexcept { return m_infoToggleBtn; }
   [[nodiscard]] QPlainTextEdit* metadataPane() const noexcept { return m_metadataPane; }
@@ -101,6 +106,7 @@ class GitCommitInspectorWidget final : public QWidget {
 
  signals:
   void openFileRequested(const QString& absFilePath);
+  void moveMenuRequested(const QPoint& globalPos);
 
  private:
   void fetchCommitMetadata();
@@ -120,6 +126,8 @@ class GitCommitInspectorWidget final : public QWidget {
   QPointer<QProcess> m_diffProc;
   QVector<GitCommitFileChange> m_changes;
 
+  QFrame* m_summaryBar = nullptr;
+  QToolButton* m_popOutBtn = nullptr;
   QLabel* m_summaryLabel = nullptr;
   QPushButton* m_infoToggleBtn = nullptr;
   QPlainTextEdit* m_metadataPane = nullptr;

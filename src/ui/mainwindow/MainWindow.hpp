@@ -751,7 +751,7 @@ private:
     BuildDiagnosticsDockWidget* m_buildDiagnosticsDock = nullptr;
     CodeDiagnosticsPanel* m_codeDiagnosticsPanel = nullptr;
     FindInFilesDockWidget* m_findInFilesDock = nullptr;
-    GitDockWidget* m_gitDockWidget = nullptr;
+    GitDockWidget* m_gitDockWidget = nullptr; GitPaneLayoutController* m_gitPaneLayoutController = nullptr;
     GdbConsoleWidget* m_gdbConsoleWidget = nullptr; MemView* m_memView = nullptr; MemoryRankDiffCoordinator* m_memDiffCoordinator = nullptr; RegisterView* m_registerView = nullptr;
     ExpressionEvaluatorWidget* m_expressionEvaluatorWidget = nullptr;
     gridlock::VariablesDockWidget* m_variablesDockWidget = nullptr;

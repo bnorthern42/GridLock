@@ -28,6 +28,7 @@
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/FindInFilesDockWidget.hpp"
 #include "../docks/git/GitDockWidget.hpp"
+#include "../docks/git/GitPaneLayoutController.hpp"
 #include "../docks/PluginReportDockWidget.hpp"
 #include "../docks/SymbolsDockWidget.hpp"
 #include "../docks/TerminalDockWidget.hpp"
@@ -545,6 +546,10 @@ void MainWindow::setupDocks() {
                    [this]() { return buildLazyTerminalDock(); });
   addLazyBottomTab(QStringLiteral("GitDockWidget"), tr("Git"), QStringLiteral("Git"),
                    [this]() { return buildLazyGitDockWidget(); });
+  if (!m_gitPaneLayoutController) {
+    m_gitPaneLayoutController = new GitPaneLayoutController(this, this);
+    m_gitPaneLayoutController->setEnsurePanesCallback([this]() { (void)ensureGitDockWidget(); });
+  }
   addLazyBottomTab(QStringLiteral("ReferenceManualWidget"), QStringLiteral("Reference Manual"), QStringLiteral("Docs"),
                    [this]() { return buildLazyReferenceManualWidget(); });
   m_bottomTabs->setCurrentWidget(m_buildDiagnosticsDock);
@@ -760,6 +765,9 @@ QWidget* MainWindow::buildLazyGitDockWidget() {
           [this]() { openGitSetupConfigDialog(0); });
   connect(m_gitDockWidget, &GitDockWidget::cloneRepoRequested, this,
           [this]() { openGitSetupConfigDialog(0); });
+  if (m_gitPaneLayoutController) {
+    m_gitDockWidget->registerPanesWith(m_gitPaneLayoutController);
+  }
   m_gitDockWidget->reloadStyle();
   return m_gitDockWidget;
 }

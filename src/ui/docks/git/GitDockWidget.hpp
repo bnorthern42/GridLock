@@ -13,12 +13,15 @@ class QListWidget;
 class QPushButton;
 class QStackedWidget;
 class QTabWidget;
+class QToolButton;
 
 namespace gridlock::ui {
 
+class DetachablePaneHost;
 class GitBranchesTagsRemotesTab;
 class GitHistoryBisectTab;
 class GitNotesTab;
+class GitPaneLayoutController;
 class GitPlumbingInspectorDialog;
 class GitStagingTab;
 class GitWorktreesMaintenanceTab;
@@ -52,7 +55,12 @@ class GitDockWidget final : public QWidget {
   /** @brief Reapplies active ThemeManager colors and fonts across the dock and child tabs. */
   void reloadStyle();
 
+  /** @brief Registers all 6 detachable Git panes with @p controller. */
+  void registerPanesWith(GitPaneLayoutController* controller);
+
   [[nodiscard]] QTabWidget* tabWidget() const noexcept { return m_tabs; }
+  [[nodiscard]] QToolButton* popOutButton() const noexcept { return m_tabPopOutBtn; }
+  [[nodiscard]] DetachablePaneHost* paneHostForTabIndex(int index) const noexcept;
   [[nodiscard]] QStackedWidget* contentStack() const noexcept { return m_stack; }
   [[nodiscard]] QListWidget* emptyStateView() const noexcept { return m_emptyStateView; }
   [[nodiscard]] GitNotesTab* notesTab() const noexcept { return m_notesTab; }
@@ -73,6 +81,7 @@ class GitDockWidget final : public QWidget {
  private:
   void scheduleActiveTabLoad();
   void ensureTabLoaded(int index);
+  void syncActiveTabPopOutButton();
 
   QString m_repoRoot;
   uint64_t m_repoGeneration = 1;
@@ -82,11 +91,16 @@ class GitDockWidget final : public QWidget {
   QWidget* m_emptyActionsBar = nullptr;
   QPushButton* m_emptyInitRepoBtn = nullptr;
   QTabWidget* m_tabs = nullptr;
+  QToolButton* m_tabPopOutBtn = nullptr;
   GitNotesTab* m_notesTab = nullptr;
   GitStagingTab* m_stagingTab = nullptr;
   GitHistoryBisectTab* m_historyTab = nullptr;
   GitWorktreesMaintenanceTab* m_worktreesTab = nullptr;
   GitBranchesTagsRemotesTab* m_branchesTab = nullptr;
+  DetachablePaneHost* m_notesHost = nullptr;
+  DetachablePaneHost* m_stagingHost = nullptr;
+  DetachablePaneHost* m_historyHost = nullptr;
+  DetachablePaneHost* m_worktreesHost = nullptr;
   QPointer<GitPlumbingInspectorDialog> m_plumbingDialog;
 };
 

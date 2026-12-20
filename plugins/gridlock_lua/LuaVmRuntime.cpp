@@ -349,6 +349,7 @@ void LuaVmRuntime::registerGlobalGlTable() {
   registerLuaMcpBindings(m_L, glIdx);
   registerLuaGitPatchEmailBindings(m_L, this, glIdx);
   registerLuaColorsBindings(m_L, this, glIdx);
+  registerLuaLayoutBindings(m_L, this, glIdx);
   lua_setglobal(m_L, "gl");
 }
 

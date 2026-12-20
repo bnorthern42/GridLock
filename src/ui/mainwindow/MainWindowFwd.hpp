@@ -60,6 +60,7 @@ class DocksAndPanelsGridWidget;
 class ExecutionControlDock;
 class FindInFilesDockWidget;
 class GitDockWidget;
+class GitPaneLayoutController;
 class HierarchyExplorerWidget;
 class KeyChordDispatcher;
 class LazyDockHost;

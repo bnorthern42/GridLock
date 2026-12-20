@@ -4,6 +4,7 @@
  */
 
 #include "GitHistoryBisectTab.hpp"
+#include "DetachablePaneHost.hpp"
 #include "core/git/GitProcessTeardown.hpp"
 #include "GitCommitGraphView.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
@@ -20,6 +21,7 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QSplitter>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTableWidgetItem>
@@ -248,6 +250,23 @@ GitHistoryBisectTab::GitHistoryBisectTab(QWidget* parent) : QWidget(parent) {
   });
   m_subTabs->addTab(m_graphView, tr("Commit Graph"));
   m_subTabs->addTab(splitter, tr("History && Reflog"));
+  m_graphHost = new DetachablePaneHost(
+      QStringLiteral("git.graph"), tr("Commit Graph"), m_graphView, this);
+  m_graphHost->attachToTabSlot(m_subTabs, tr("Commit Graph"));
+  m_graphHost->attachToggleButton(m_graphView->popOutButton());
+  connect(m_graphView, &GitCommitGraphView::moveMenuRequested, this,
+          [this](const QPoint& globalPos) {
+            if (m_graphHost) m_graphHost->showMoveContextMenu(globalPos, m_graphView);
+          });
+  if (QTabBar* subBar = m_subTabs->tabBar()) {
+    subBar->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(subBar, &QTabBar::customContextMenuRequested, this, [this, subBar](const QPoint& pos) {
+      const int idx = subBar->tabAt(pos);
+      if (idx == 0 && m_graphHost) {
+        m_graphHost->showMoveContextMenu(subBar->mapToGlobal(pos), subBar);
+      }
+    });
+  }
   root->addWidget(m_subTabs, 1);
 
   m_statusLabel = new QLabel(this);

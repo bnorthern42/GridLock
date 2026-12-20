@@ -16,12 +16,15 @@
 
 class QLabel;
 class QLineEdit;
+class QPoint;
 class QProcess;
 class QPushButton;
 class QTableView;
+class QToolButton;
 
 namespace gridlock::ui {
 
+class DetachablePaneHost;
 class GitCommitGraphDelegate;
 class GitCommitInspectorWidget;
 
@@ -50,11 +53,15 @@ class GitCommitGraphView final : public QWidget {
   [[nodiscard]] core::git::GitCommitGraphModel* model() const noexcept { return m_model; }
   [[nodiscard]] QTableView* tableView() const noexcept { return m_tableView; }
   [[nodiscard]] GitCommitInspectorWidget* inspector() const noexcept { return m_inspector; }
+  [[nodiscard]] DetachablePaneHost* inspectorPaneHost() const noexcept { return m_inspectorHost; }
+  [[nodiscard]] QToolButton* popOutButton() const noexcept { return m_popOutBtn; }
+  [[nodiscard]] QWidget* headerBar() const noexcept { return m_headerBar; }
   [[nodiscard]] QPushButton* loadMoreButton() const noexcept { return m_loadMoreBtn; }
 
  signals:
   void openCommitNoteRequested(const QString& commitHash);
   void openFileRequested(const QString& absFilePath);
+  void moveMenuRequested(const QPoint& globalPos);
   void statusMessage(const QString& message);
 
  private:
@@ -78,12 +85,15 @@ class GitCommitGraphView final : public QWidget {
   QVector<core::git::GitCommitNode> m_allCommits;
   bool m_allHasMore = false;
 
+  QWidget* m_headerBar = nullptr;
+  QToolButton* m_popOutBtn = nullptr;
   QLineEdit* m_filterEdit = nullptr;
   QPushButton* m_refreshBtn = nullptr;
   QPushButton* m_loadMoreBtn = nullptr;
   QLabel* m_countLabel = nullptr;
   QTableView* m_tableView = nullptr;
   GitCommitInspectorWidget* m_inspector = nullptr;
+  DetachablePaneHost* m_inspectorHost = nullptr;
 };
 
 }  // namespace gridlock::ui

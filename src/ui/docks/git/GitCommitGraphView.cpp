@@ -5,6 +5,7 @@
  */
 
 #include "GitCommitGraphView.hpp"
+#include "DetachablePaneHost.hpp"
 #include "core/git/GitProcessTeardown.hpp"
 #include "GitCommitGraphDelegate.hpp"
 #include "GitCommitInspectorWidget.hpp"
@@ -28,6 +29,7 @@
 #include <QSplitter>
 #include <QTableView>
 #include <QTimer>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -60,38 +62,48 @@ GitCommitGraphView::GitCommitGraphView(QWidget* parent) : QWidget(parent) {
   root->setContentsMargins(4, 4, 4, 4);
   root->setSpacing(5);
 
-  auto* bar = new QHBoxLayout();
+  m_headerBar = new QWidget(this);
+  m_headerBar->setObjectName(QStringLiteral("gitCommitGraphHeaderBar"));
+  m_headerBar->setContextMenuPolicy(Qt::CustomContextMenu);
+  connect(m_headerBar, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
+    if (m_headerBar) emit moveMenuRequested(m_headerBar->mapToGlobal(pos));
+  });
+  auto* bar = new QHBoxLayout(m_headerBar);
   bar->setContentsMargins(0, 0, 0, 0);
   bar->setSpacing(6);
 
-  m_filterEdit = new QLineEdit(this);
+  m_popOutBtn = DetachablePaneHost::createPopOutToolButton(
+      m_headerBar, QStringLiteral("gitGraphPopOutBtn"), tr("Commit Graph"));
+
+  m_filterEdit = new QLineEdit(m_headerBar);
   m_filterEdit->setObjectName(QStringLiteral("gitCommitGraphFilterEdit"));
   m_filterEdit->setPlaceholderText(tr("Filter commits by SHA, branch, tag, subject, or author..."));
   m_filterEdit->setClearButtonEnabled(true);
   m_filterEdit->setAccessibleName(tr("Filter commit graph rows"));
   connect(m_filterEdit, &QLineEdit::textChanged, this, &GitCommitGraphView::applyFilter);
 
-  m_refreshBtn = new QPushButton(tr("Refresh"), this);
+  m_refreshBtn = new QPushButton(tr("Refresh"), m_headerBar);
   m_refreshBtn->setObjectName(QStringLiteral("gitCommitGraphRefreshBtn"));
   m_refreshBtn->setAccessibleName(tr("Refresh commit graph"));
   m_refreshBtn->setEnabled(false);
   m_refreshBtn->setToolTip(tr("Open a Git repository to refresh the commit graph."));
   connect(m_refreshBtn, &QPushButton::clicked, this, &GitCommitGraphView::refresh);
 
-  m_loadMoreBtn = new QPushButton(tr("Load More (%1)").arg(kPageSize), this);
+  m_loadMoreBtn = new QPushButton(tr("Load More (%1)").arg(kPageSize), m_headerBar);
   m_loadMoreBtn->setObjectName(QStringLiteral("gitCommitGraphLoadMoreBtn"));
   m_loadMoreBtn->setAccessibleName(tr("Load next batch of commits into the graph"));
   m_loadMoreBtn->setEnabled(false);
   connect(m_loadMoreBtn, &QPushButton::clicked, this, &GitCommitGraphView::loadMore);
 
-  m_countLabel = new QLabel(tr("0 commits"), this);
+  m_countLabel = new QLabel(tr("0 commits"), m_headerBar);
   m_countLabel->setObjectName(QStringLiteral("gitCommitGraphCountLabel"));
 
+  bar->addWidget(m_popOutBtn);
   bar->addWidget(m_filterEdit, 1);
   bar->addWidget(m_countLabel);
   bar->addWidget(m_loadMoreBtn);
   bar->addWidget(m_refreshBtn);
-  root->addLayout(bar);
+  root->addWidget(m_headerBar);
 
   auto* splitter = new QSplitter(Qt::Vertical, this);
   splitter->setObjectName(QStringLiteral("gitCommitGraphSplitter"));
@@ -134,6 +146,15 @@ GitCommitGraphView::GitCommitGraphView(QWidget* parent) : QWidget(parent) {
   splitter->setStretchFactor(0, 56);
   splitter->setStretchFactor(1, 44);
   root->addWidget(splitter, 1);
+
+  m_inspectorHost = new DetachablePaneHost(
+      QStringLiteral("git.inspector"), tr("Commit Diff Inspector"), m_inspector, this);
+  m_inspectorHost->attachToSplitterSlot(splitter, 1, 44);
+  m_inspectorHost->attachToggleButton(m_inspector->popOutButton());
+  connect(m_inspector, &GitCommitInspectorWidget::moveMenuRequested, this,
+          [this](const QPoint& globalPos) {
+            if (m_inspectorHost) m_inspectorHost->showMoveContextMenu(globalPos, m_inspector);
+          });
 
   connect(m_workflow, &core::git::GitWorkflowService::operationFinished, this,
           [this](quint64, const QString& op, const core::git::GitWorkflowOpResult& res) {

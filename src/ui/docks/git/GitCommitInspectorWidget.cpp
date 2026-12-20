@@ -4,6 +4,7 @@
  */
 
 #include "GitCommitInspectorWidget.hpp"
+#include "DetachablePaneHost.hpp"
 #include "GitDiffHighlighter.hpp"
 #include "core/git/GitProcessTeardown.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
@@ -30,6 +31,7 @@
 #include <QSplitter>
 #include <QTextBlock>
 #include <QTextOption>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -337,19 +339,26 @@ GitCommitInspectorWidget::GitCommitInspectorWidget(QWidget* parent) : QWidget(pa
   root->setContentsMargins(0, 0, 0, 0);
   root->setSpacing(4);
 
-  // Summary bar: "Commit <sha>: <subject>" + Info toggle
-  auto* summaryBar = new QFrame(this);
-  summaryBar->setObjectName(QStringLiteral("gitCommitSummaryBar"));
-  auto* sumLay = new QHBoxLayout(summaryBar);
-  sumLay->setContentsMargins(8, 4, 8, 4);
-  sumLay->setSpacing(8);
+  // Summary bar: [Left Pop Out] "Commit <sha>: <subject>" + Info toggle
+  m_summaryBar = new QFrame(this);
+  m_summaryBar->setObjectName(QStringLiteral("gitCommitSummaryBar"));
+  m_summaryBar->setContextMenuPolicy(Qt::CustomContextMenu);
+  connect(m_summaryBar, &QFrame::customContextMenuRequested, this, [this](const QPoint& pos) {
+    if (m_summaryBar) emit moveMenuRequested(m_summaryBar->mapToGlobal(pos));
+  });
+  auto* sumLay = new QHBoxLayout(m_summaryBar);
+  sumLay->setContentsMargins(6, 4, 8, 4);
+  sumLay->setSpacing(6);
 
-  m_summaryLabel = new QLabel(tr("Select a commit to inspect changed files and diffs."), summaryBar);
+  m_popOutBtn = DetachablePaneHost::createPopOutToolButton(
+      m_summaryBar, QStringLiteral("gitInspectorPopOutBtn"), tr("Commit Diff Inspector"));
+
+  m_summaryLabel = new QLabel(tr("Select a commit to inspect changed files and diffs."), m_summaryBar);
   m_summaryLabel->setObjectName(QStringLiteral("gitCommitSummaryLabel"));
   m_summaryLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
   m_summaryLabel->setAccessibleName(tr("Selected commit summary"));
 
-  m_infoToggleBtn = new QPushButton(tr("Info"), summaryBar);
+  m_infoToggleBtn = new QPushButton(tr("Info"), m_summaryBar);
   m_infoToggleBtn->setObjectName(QStringLiteral("gitCommitInfoToggleBtn"));
   m_infoToggleBtn->setCheckable(true);
   m_infoToggleBtn->setAccessibleName(tr("Toggle full commit metadata and notes"));
@@ -357,9 +366,10 @@ GitCommitInspectorWidget::GitCommitInspectorWidget(QWidget* parent) : QWidget(pa
     if (m_metadataPane) m_metadataPane->setVisible(on);
   });
 
+  sumLay->addWidget(m_popOutBtn);
   sumLay->addWidget(m_summaryLabel, 1);
   sumLay->addWidget(m_infoToggleBtn);
-  root->addWidget(summaryBar);
+  root->addWidget(m_summaryBar);
 
   m_metadataPane = new QPlainTextEdit(this);
   m_metadataPane->setObjectName(QStringLiteral("gitCommitMetadataPane"));

@@ -277,6 +277,7 @@ if(HAVE_LUA)
     plugins/gridlock_lua/LuaBindingsMcp.cpp
     plugins/gridlock_lua/LuaBindingsGitPatchEmail.cpp
     plugins/gridlock_lua/LuaBindingsColors.cpp
+    plugins/gridlock_lua/LuaBindingsLayout.cpp
     src/core/git/GitPatchEmailService.cpp
     src/core/git/GitPatchEmailService.hpp
   )
@@ -833,6 +834,8 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/widgets/OpenMpInspectorWidget.cpp
   src/ui/views/threads/OsThreadsView.cpp
   src/ui/docks/git/GitDockWidget.cpp
+  src/ui/docks/git/DetachablePaneHost.cpp
+  src/ui/docks/git/GitPaneLayoutController.cpp
   src/ui/docks/git/GitAdminMaintenancePanel.cpp
   src/ui/docks/git/GitBranchesTagsRemotesTab.cpp
   src/ui/docks/git/GitCommitGraphDelegate.cpp
@@ -972,6 +975,8 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/widgets/OpenMpInspectorWidget.hpp
   src/ui/views/threads/OsThreadsView.hpp
   src/ui/docks/git/GitDockWidget.hpp
+  src/ui/docks/git/DetachablePaneHost.hpp
+  src/ui/docks/git/GitPaneLayoutController.hpp
   src/ui/docks/git/GitAdminMaintenancePanel.hpp
   src/ui/docks/git/GitBranchesTagsRemotesTab.hpp
   src/ui/docks/git/GitCommitGraphDelegate.hpp
@@ -1784,6 +1789,16 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(test_git_diff_and_conflicts tests/ui/test_git_diff_and_conflicts.cpp ${GRIDLOCK_QRC_FILES})
   target_link_libraries(test_git_diff_and_conflicts PRIVATE gridlock_ui gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(test_git_diff_and_conflicts test_git_diff_and_conflicts)
+
+  add_executable(test_git_detachable_panes tests/ui/test_git_detachable_panes.cpp ${GRIDLOCK_QRC_FILES})
+  target_link_libraries(test_git_detachable_panes PRIVATE gridlock_ui gridlock_plugins gridlock_core Qt6::Test)
+  if(TARGET gridlock_lua)
+    target_compile_definitions(test_git_detachable_panes PRIVATE
+      GRIDLOCK_LUA_PLUGIN_SO="$<TARGET_FILE:gridlock_lua>"
+    )
+    add_dependencies(test_git_detachable_panes gridlock_lua)
+  endif()
+  gridlock_register_offscreen_test(test_git_detachable_panes test_git_detachable_panes)
 
   add_executable(test_execution_control_core tests/core/test_execution_control_core.cpp)
   target_link_libraries(test_execution_control_core PRIVATE gridlock_hpc Qt6::Test)
