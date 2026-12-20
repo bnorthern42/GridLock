@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Creating a new file or folder in Project Explorer now uses an inline tree editor instead of a popup dialog.
 - Added a "Do not show again" checkbox to the exit confirmation dialog, saving the preference before closing when confirmed.
 - Simplified the editor edge column to a single faint vertical line aligned to exact character columns, removed the shadow area toggle, and repurposed the color setting for the line itself.
+- Added missing subdirectory `README.md` guides across the source, header, and test trees.
 
 ### Fixed
 - Fixed light-mode theming in the **Find in Files** pane and corrected light color scheme palettes for consistent contrast.
