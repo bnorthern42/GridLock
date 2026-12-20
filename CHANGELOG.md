@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added async Git administration and maintenance tools for clean preview, gc, fsck, count-objects, repack, prune, commit-graph, maintenance tasks, replace refs, and sparse-checkout.
 - Added a Git Plumbing Inspector and dynamic command catalog with typed object/ref/ignore/attribute queries and a safe argument-array runner for all installed Git commands.
 - Exposed `GitPatchEmailService` (`format_patch`, `apply_patch`, `am`, `send_email`, and availability check) to the Lua plugin API with async callbacks and dry-run-by-default safety.
+- Added a colorful multi-lane Git commit graph with inline branch/tag/remote badges and a split commit inspector showing changed files and highlighted diffs.
 
 ### Changed
 - Moved the Git dock out of the Reference area onto its own dedicated bottom tool window rail button and vector icon.

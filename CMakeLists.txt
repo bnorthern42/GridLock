@@ -434,6 +434,7 @@ add_library(gridlock_core STATIC
   src/core/git/GitPatchEmailService.cpp
   src/core/git/GitAdminService.cpp
   src/core/git/GitPlumbingService.cpp
+  src/core/git/GitCommitGraph.cpp
   src/core/git/GitPowerOpsHistoryExtras.cpp
   src/core/managers/ConfigManager.cpp
   src/core/managers/ConfigManagerPreferences.cpp
@@ -496,6 +497,7 @@ add_library(gridlock_core STATIC
   src/core/git/GitPatchEmailService.hpp
   src/core/git/GitAdminService.hpp
   src/core/git/GitPlumbingService.hpp
+  src/core/git/GitCommitGraph.hpp
 )
 target_link_libraries(gridlock_core PUBLIC
   gridlock_editor_core
@@ -828,6 +830,9 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/docks/git/GitDockWidget.cpp
   src/ui/docks/git/GitAdminMaintenancePanel.cpp
   src/ui/docks/git/GitBranchesTagsRemotesTab.cpp
+  src/ui/docks/git/GitCommitGraphDelegate.cpp
+  src/ui/docks/git/GitCommitInspectorWidget.cpp
+  src/ui/docks/git/GitCommitGraphView.cpp
   src/ui/docks/git/GitHistoryBisectTab.cpp
   src/ui/docks/git/GitNotesTab.cpp
   src/ui/docks/git/GitPatchEmailDialog.cpp
@@ -961,6 +966,9 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/docks/git/GitDockWidget.hpp
   src/ui/docks/git/GitAdminMaintenancePanel.hpp
   src/ui/docks/git/GitBranchesTagsRemotesTab.hpp
+  src/ui/docks/git/GitCommitGraphDelegate.hpp
+  src/ui/docks/git/GitCommitInspectorWidget.hpp
+  src/ui/docks/git/GitCommitGraphView.hpp
   src/ui/docks/git/GitHistoryBisectTab.hpp
   src/ui/docks/git/GitNotesTab.hpp
   src/ui/docks/git/GitPatchEmailDialog.hpp
@@ -1742,6 +1750,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(test_git_plumbing_service tests/core/test_git_plumbing_service.cpp)
   target_link_libraries(test_git_plumbing_service PRIVATE gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(test_git_plumbing_service test_git_plumbing_service)
+
+  add_executable(test_git_commit_graph tests/core/test_git_commit_graph.cpp)
+  target_link_libraries(test_git_commit_graph PRIVATE gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(test_git_commit_graph test_git_commit_graph)
 
   add_executable(test_git_dock_ui tests/ui/test_git_dock_ui.cpp ${GRIDLOCK_QRC_FILES})
   target_link_libraries(test_git_dock_ui PRIVATE gridlock_ui gridlock_core Qt6::Test)

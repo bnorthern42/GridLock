@@ -1,0 +1,88 @@
+/**
+ * @file GitCommitGraphView.hpp
+ * @brief Composite Git Commit Graph view (top virtualized multi-lane table, bottom split commit inspector).
+ */
+
+#pragma once
+
+#include "../../../core/git/GitCommitGraph.hpp"
+#include "../../../core/git/GitWorkflowService.hpp"
+
+#include <QPointer>
+#include <QString>
+#include <QWidget>
+
+#include <cstdint>
+
+class QLabel;
+class QLineEdit;
+class QProcess;
+class QPushButton;
+class QTableView;
+
+namespace gridlock::ui {
+
+class GitCommitGraphDelegate;
+class GitCommitInspectorWidget;
+
+/**
+ * @class GitCommitGraphView
+ * @brief Vertical split view hosting a bounded, custom-painted multi-lane Git commit graph
+ *        above a split commit inspector (changed files + dual-gutter diff viewer).
+ */
+class GitCommitGraphView final : public QWidget {
+  Q_OBJECT
+
+ public:
+  static constexpr int kPageSize = 500;
+
+  explicit GitCommitGraphView(QWidget* parent = nullptr);
+  ~GitCommitGraphView() override;
+
+  void setRepositoryRoot(const QString& repoRoot, bool loadNow = true);
+  [[nodiscard]] QString repositoryRoot() const { return m_repoRoot; }
+
+  void refresh();
+  void scheduleRefresh();
+  void loadMore();
+  void reloadStyle();
+
+  [[nodiscard]] core::git::GitCommitGraphModel* model() const noexcept { return m_model; }
+  [[nodiscard]] QTableView* tableView() const noexcept { return m_tableView; }
+  [[nodiscard]] GitCommitInspectorWidget* inspector() const noexcept { return m_inspector; }
+  [[nodiscard]] QPushButton* loadMoreButton() const noexcept { return m_loadMoreBtn; }
+
+ signals:
+  void openCommitNoteRequested(const QString& commitHash);
+  void statusMessage(const QString& message);
+
+ private:
+  void fetchLogPage(int skipCount, bool append);
+  void applyFilter();
+  void onSelectionChanged();
+  void showContextMenu(const QPoint& pos);
+  void checkoutCommit(const QString& sha);
+  void createBranchAtCommit(const QString& sha);
+  void createTagAtCommit(const QString& sha);
+  [[nodiscard]] const core::git::GitCommitNode* selectedCommit() const;
+
+  QString m_repoRoot;
+  uint64_t m_generation = 1;
+  bool m_refreshScheduled = false;
+  int m_loadedCount = 0;
+  QPointer<QProcess> m_logProc;
+  core::git::GitWorkflowService* m_workflow = nullptr;
+  core::git::GitCommitGraphModel* m_model = nullptr;
+  GitCommitGraphDelegate* m_delegate = nullptr;
+  QVector<core::git::GitCommitNode> m_allCommits;
+  bool m_allHasMore = false;
+
+  QLineEdit* m_filterEdit = nullptr;
+  QPushButton* m_refreshBtn = nullptr;
+  QPushButton* m_loadMoreBtn = nullptr;
+  QLabel* m_countLabel = nullptr;
+  QTableView* m_tableView = nullptr;
+  GitCommitInspectorWidget* m_inspector = nullptr;
+};
+
+}  // namespace gridlock::ui

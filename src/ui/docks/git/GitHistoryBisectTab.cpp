@@ -4,6 +4,7 @@
  */
 
 #include "GitHistoryBisectTab.hpp"
+#include "GitCommitGraphView.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../widgets/EmptyStateItemView.hpp"
 
@@ -18,6 +19,7 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QSplitter>
+#include <QTabWidget>
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QTimer>
@@ -235,7 +237,20 @@ GitHistoryBisectTab::GitHistoryBisectTab(QWidget* parent) : QWidget(parent) {
   splitter->addWidget(reflogPane);
   splitter->setStretchFactor(0, 62);
   splitter->setStretchFactor(1, 38);
-  root->addWidget(splitter, 1);
+
+  m_subTabs = new QTabWidget(this);
+  m_subTabs->setObjectName(QStringLiteral("gitHistorySubTabs"));
+  m_subTabs->setDocumentMode(true);
+  m_graphView = new GitCommitGraphView(m_subTabs);
+  connect(m_graphView, &GitCommitGraphView::openCommitNoteRequested, this,
+          &GitHistoryBisectTab::openCommitNoteRequested);
+  connect(m_graphView, &GitCommitGraphView::statusMessage, this, [this](const QString& msg) {
+    if (m_statusLabel) m_statusLabel->setText(msg);
+    emit statusMessage(msg);
+  });
+  m_subTabs->addTab(m_graphView, tr("Commit Graph"));
+  m_subTabs->addTab(splitter, tr("History && Reflog"));
+  root->addWidget(m_subTabs, 1);
 
   m_statusLabel = new QLabel(this);
   m_statusLabel->setObjectName(QStringLiteral("gitHistoryStatusLabel"));
@@ -363,6 +378,7 @@ void GitHistoryBisectTab::setRepositoryRoot(const QString& repoRoot, bool loadNo
   m_notedCommits.clear();
   m_historyTable->setRowCount(0);
   m_reflogTable->setRowCount(0);
+  if (m_graphView) m_graphView->setRepositoryRoot(m_repoRoot, false);
   m_statusLabel->clear();
   updateBisectUi(core::git::GitBisectState{});
   if (loadNow && !m_repoRoot.isEmpty()) scheduleRefresh();
@@ -381,6 +397,7 @@ void GitHistoryBisectTab::scheduleRefresh() {
 
 void GitHistoryBisectTab::refresh() {
   if (m_repoRoot.isEmpty()) return;
+  if (m_graphView) m_graphView->refresh();
   refreshHistoryLog();
   refreshNotesIndex();
   refreshBisect();
@@ -393,6 +410,7 @@ void GitHistoryBisectTab::focusBisectSection() {
 }
 
 void GitHistoryBisectTab::focusReflogSection() {
+  if (m_subTabs) m_subTabs->setCurrentIndex(1);
   if (m_reflogTable) m_reflogTable->setFocus();
   if (!m_repoRoot.isEmpty()) refreshReflog();
 }
@@ -604,6 +622,7 @@ void GitHistoryBisectTab::reloadStyle() {
   const int rowH = (std::max)(22, QFontMetrics(uiF).height() + 6);
   if (m_historyTable) m_historyTable->verticalHeader()->setDefaultSectionSize(rowH);
   if (m_reflogTable) m_reflogTable->verticalHeader()->setDefaultSectionSize(rowH);
+  if (m_graphView) m_graphView->reloadStyle();
 
   setStyleSheet(QStringLiteral(
       "QFrame#gitBisectBar { background-color: %1; border: 1px solid %2; border-radius: 4px; }"

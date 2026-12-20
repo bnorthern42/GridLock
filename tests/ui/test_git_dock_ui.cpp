@@ -10,6 +10,8 @@
 #include "../../src/ui/dialogs/search/CommandPaletteDialog.hpp"
 #include "../../src/ui/docks/git/GitDockWidget.hpp"
 #include "../../src/ui/docks/git/GitBranchesTagsRemotesTab.hpp"
+#include "../../src/ui/docks/git/GitCommitGraphView.hpp"
+#include "../../src/ui/docks/git/GitCommitInspectorWidget.hpp"
 #include "../../src/ui/docks/git/GitHistoryBisectTab.hpp"
 #include "../../src/ui/docks/git/GitNotesTab.hpp"
 #include "../../src/ui/docks/git/GitPatchEmailDialog.hpp"
@@ -468,6 +470,133 @@ class TestGitDockUi final : public QObject {
       QVERIFY(fetchAct->isEnabled());
       QVERIFY(startBisectAct->isEnabled());
     }
+  }
+
+  void testCommitGraphAndSplitInspectorOffscreenRender() {
+    if (QStandardPaths::findExecutable(QStringLiteral("git")).isEmpty()) QSKIP("git not available");
+
+    QTemporaryDir cfgDir;
+    QTemporaryDir repoDir;
+    QTemporaryDir bareOrigin;
+    QVERIFY(cfgDir.isValid() && repoDir.isValid() && bareOrigin.isValid());
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+
+    QVERIFY(runGit(bareOrigin.path(), {QStringLiteral("init"), QStringLiteral("--bare")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("init"), QStringLiteral("-b"), QStringLiteral("main")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("config"), QStringLiteral("user.email"), QStringLiteral("graph@gridlock.local")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("config"), QStringLiteral("user.name"), QStringLiteral("Graph Tester")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("config"), QStringLiteral("commit.gpgsign"), QStringLiteral("false")}));
+
+    auto writeF = [&](const QString& rel, const QByteArray& body) {
+      QFile f(QDir(repoDir.path()).filePath(rel));
+      if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
+      return f.write(body) == body.size();
+    };
+    QVERIFY(writeF(QStringLiteral("solver.cpp"), "int step() {\n  return 1;\n}\n"));
+    QVERIFY(writeF(QStringLiteral("legacy.txt"), "obsolete config\n"));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("add"), QStringLiteral("solver.cpp"), QStringLiteral("legacy.txt")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("Initial linear base")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("tag"), QStringLiteral("v0.1.0")}));
+
+    QVERIFY(writeF(QStringLiteral("solver.cpp"), "int step() {\n  return 2;\n}\n"));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("commit"), QStringLiteral("-am"), QStringLiteral("Tune solver step count")}));
+
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("checkout"), QStringLiteral("-b"), QStringLiteral("feat-graph")}));
+    QVERIFY(writeF(QStringLiteral("solver.cpp"), "int step() {\n  return 42;\n}\n"));
+    QVERIFY(writeF(QStringLiteral("kernel.hpp"), "#pragma once\ninline int kernel() { return 7; }\n"));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("rm"), QStringLiteral("legacy.txt")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("add"), QStringLiteral("solver.cpp"), QStringLiteral("kernel.hpp")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("Add kernel, modify solver, remove legacy")}));
+
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("checkout"), QStringLiteral("main")}));
+    QVERIFY(writeF(QStringLiteral("README.md"), "# Demo Repo\nLine 2\n"));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("add"), QStringLiteral("README.md")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("Document build workflow")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("merge"), QStringLiteral("--no-ff"),
+                                    QStringLiteral("feat-graph"), QStringLiteral("-m"), QStringLiteral("Merge branch feat-graph into main")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("remote"), QStringLiteral("add"),
+                                    QStringLiteral("origin"), bareOrigin.path()}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("push"), QStringLiteral("origin"), QStringLiteral("main")}));
+
+    gridlock::ui::MainWindow mw;
+    mw.resize(1280, 800);
+    mw.show();
+    QApplication::processEvents();
+    mw.setWorkspacePerspective(gridlock::ui::MainWindow::WorkspacePerspective::Source);
+    (void)mw.switchWorkspaceDirectory(repoDir.path());
+    mw.openGitDock(2);
+    QApplication::processEvents();
+
+    auto* gitDock = mw.gitDockWidget();
+    QVERIFY(gitDock != nullptr);
+    auto* graphView = gitDock->historyTab()->graphView();
+    QVERIFY(graphView != nullptr);
+    auto* inspector = graphView->inspector();
+    QVERIFY(inspector != nullptr);
+
+    QTRY_VERIFY_WITH_TIMEOUT(graphView->model()->rowCount() >= 5, 5000);
+    QVERIFY(graphView->model()->maxLanes() >= 2);
+    QTRY_VERIFY_WITH_TIMEOUT(inspector->filesList()->count() >= 1, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!inspector->summaryLabel()->text().isEmpty(), 5000);
+
+    // Toggle Info metadata pane and verify offscreen painting in both Dark and Light themes.
+    inspector->infoToggleButton()->click();
+    QVERIFY(inspector->metadataPane()->isVisible());
+
+    auto& tm = gridlock::core::ThemeManager::instance();
+    const QString origTheme = tm.activeThemeId();
+    const QPixmap darkSnap = graphView->grab();
+    QVERIFY(!darkSnap.isNull());
+    tm.applyTheme(QStringLiteral("solarized_light"), false);
+    QApplication::processEvents();
+    const QPixmap lightSnap = graphView->grab();
+    QVERIFY(!lightSnap.isNull());
+    if (!origTheme.isEmpty()) tm.applyTheme(origTheme, false);
+
+    // Optional visual verification capture when GRIDLOCK_GIT_GRAPH_SNAPSHOT_DIR is provided.
+    const QString snapDir = qEnvironmentVariable("GRIDLOCK_GIT_GRAPH_SNAPSHOT_DIR").trimmed();
+    if (!snapDir.isEmpty()) {
+      QDir().mkpath(snapDir);
+      gridlock::ui::GitCommitGraphView snapView;
+      snapView.setRepositoryRoot(repoDir.path(), true);
+      snapView.resize(1280, 720);
+      snapView.show();
+      QTRY_VERIFY_WITH_TIMEOUT(snapView.model()->rowCount() >= 5, 5000);
+      // Select the multi-file M/A/D commit (feat-graph) so badges and unified diff are showcased.
+      int targetRow = 0;
+      for (int r = 0; r < snapView.model()->rowCount(); ++r) {
+        if (const auto* c = snapView.model()->commitAt(r);
+            c && c->subject.contains(QStringLiteral("Add kernel"))) {
+          targetRow = r;
+          break;
+        }
+      }
+      snapView.tableView()->selectRow(targetRow);
+      QTRY_VERIFY_WITH_TIMEOUT(snapView.inspector()->filesList()->count() >= 4, 5000);
+      QTRY_VERIFY_WITH_TIMEOUT(
+          snapView.inspector()->diffView()->toPlainText().contains(QStringLiteral("@@")), 5000);
+
+      tm.applyTheme(QStringLiteral("nord_dark"), false);
+      snapView.reloadStyle();
+      QApplication::processEvents();
+      QVERIFY(snapView.grab().save(QDir(snapDir).filePath(QStringLiteral("git_graph_dark_1280x720.png"))));
+
+      tm.applyTheme(QStringLiteral("solarized_light"), false);
+      snapView.reloadStyle();
+      QApplication::processEvents();
+      QVERIFY(snapView.grab().save(QDir(snapDir).filePath(QStringLiteral("git_graph_light_1280x720.png"))));
+
+      tm.applyTheme(QStringLiteral("nord_dark"), false);
+      snapView.reloadStyle();
+      snapView.resize(1000, 520);
+      QApplication::processEvents();
+      QVERIFY(snapView.grab().save(QDir(snapDir).filePath(QStringLiteral("git_graph_dark_compact.png"))));
+
+      if (!origTheme.isEmpty()) tm.applyTheme(origTheme, false);
+    }
+
+    // Active perspective must remain Source.
+    QCOMPARE(mw.workspacePerspectiveKind(), gridlock::ui::MainWindow::WorkspacePerspective::Source);
   }
 };
 

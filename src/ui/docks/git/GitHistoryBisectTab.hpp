@@ -20,9 +20,12 @@ class QFrame;
 class QLabel;
 class QProcess;
 class QPushButton;
+class QTabWidget;
 class QTableWidget;
 
 namespace gridlock::ui {
+
+class GitCommitGraphView;
 
 /**
  * @struct GitHistoryCommitRow
@@ -63,6 +66,8 @@ class GitHistoryBisectTab final : public QWidget {
   [[nodiscard]] QLabel* bisectStatusLabel() const noexcept { return m_bisectStatusLabel; }
   [[nodiscard]] QTableWidget* historyTable() const noexcept { return m_historyTable; }
   [[nodiscard]] QTableWidget* reflogTable() const noexcept { return m_reflogTable; }
+  [[nodiscard]] GitCommitGraphView* graphView() const noexcept { return m_graphView; }
+  [[nodiscard]] QTabWidget* subTabWidget() const noexcept { return m_subTabs; }
 
   /** @brief Pure parser for formatted `git log` output (`%H`, `%h`, `%G?`, `%GS`, `%an`, `%ad`, `%s`). */
   [[nodiscard]] static QVector<GitHistoryCommitRow> parseHistoryLogOutput(const QString& stdoutText);
@@ -111,6 +116,8 @@ class GitHistoryBisectTab final : public QWidget {
   QPushButton* m_bisectResetBtn = nullptr;
   QPushButton* m_refreshBtn = nullptr;
 
+  QTabWidget* m_subTabs = nullptr;
+  GitCommitGraphView* m_graphView = nullptr;
   QTableWidget* m_historyTable = nullptr;
   QTableWidget* m_reflogTable = nullptr;
   QPushButton* m_reflogBranchBtn = nullptr;
