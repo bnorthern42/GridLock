@@ -11,6 +11,7 @@
 #include "../../src/ui/docks/git/GitDockWidget.hpp"
 #include "../../src/ui/docks/git/GitHistoryBisectTab.hpp"
 #include "../../src/ui/docks/git/GitNotesTab.hpp"
+#include "../../src/ui/docks/git/GitSetupConfigDialog.hpp"
 #include "../../src/ui/docks/git/GitStagingTab.hpp"
 #include "../../src/ui/docks/git/GitWorktreesMaintenanceTab.hpp"
 #include "../../src/ui/mainwindow/MainWindow.hpp"
@@ -207,6 +208,9 @@ class TestGitDockUi final : public QObject {
         QStringLiteral("Git: Start Bisect"),
         QStringLiteral("Git: Manage Worktrees"),
         QStringLiteral("Git: Show Reflog"),
+        QStringLiteral("Git: Init Repository..."),
+        QStringLiteral("Git: Clone Repository..."),
+        QStringLiteral("Git: Config, Aliases & Diagnostics..."),
     };
     for (const QString& cmdTitle : expectedCommands) {
       bool found = false;
@@ -214,13 +218,21 @@ class TestGitDockUi final : public QObject {
         if (item.category == gridlock::ui::PaletteItem::Category::Action &&
             item.title == cmdTitle && item.callback) {
           found = true;
-          item.callback();
-          QApplication::processEvents();
+          if (!cmdTitle.endsWith(QStringLiteral("..."))) {
+            item.callback();
+            QApplication::processEvents();
+          }
           break;
         }
       }
       QVERIFY2(found, qPrintable(QStringLiteral("Missing Command Palette action: %1").arg(cmdTitle)));
     }
+
+    // File menu exposes Init/Clone Git Repository actions and GitSetupConfigDialog instantiates cleanly.
+    QVERIFY(mw.findChild<QAction*>(QStringLiteral("actionFileInitGitRepo")) != nullptr);
+    QVERIFY(mw.findChild<QAction*>(QStringLiteral("actionFileCloneGitRepo")) != nullptr);
+    gridlock::ui::GitSetupConfigDialog setupDlg(QString(), 0, &mw);
+    QCOMPARE(setupDlg.tabWidget()->count(), 3);
 
     auto* gitDock = mw.gitDockWidget();
     QVERIFY(gitDock != nullptr);

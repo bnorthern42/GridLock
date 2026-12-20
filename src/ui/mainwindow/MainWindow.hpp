@@ -570,6 +570,7 @@ public slots:
     /** @brief Opens and focuses the workspace Find in Files tab in BottomConsoleTabs (`Ctrl+Shift+F` / `Ctrl+Shift+H`). */
     void openFindInFilesDock(bool focusReplace = false);
     void openGitDock(int tabIndex = -1, bool focusReflog = false, bool focusBisect = false);
+    void openGitSetupConfigDialog(int initialPage = 0);
     /** @brief Activates Find in Files in BottomConsoleTabs, transfers query and match flags, and triggers search. */
     void openFindInFilesWithQuery(const QString& query,
                                   const gridlock::core::utils::SearchMatchOptions& options,

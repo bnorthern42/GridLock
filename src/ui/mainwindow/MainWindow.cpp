@@ -542,6 +542,14 @@ void MainWindow::setupMenu() {
         if (!dir.isEmpty()) switchWorkspaceDirectory(dir);
     });
 
+    QAction* fileInitGitAct = fileMenu->addAction(tr("&Init Git Repository..."));
+    fileInitGitAct->setObjectName(QStringLiteral("actionFileInitGitRepo"));
+    connect(fileInitGitAct, &QAction::triggered, this, [this]() { openGitSetupConfigDialog(0); });
+
+    QAction* fileCloneGitAct = fileMenu->addAction(tr("C&lone Git Repository..."));
+    fileCloneGitAct->setObjectName(QStringLiteral("actionFileCloneGitRepo"));
+    connect(fileCloneGitAct, &QAction::triggered, this, [this]() { openGitSetupConfigDialog(0); });
+
     QAction* openAction = fileMenu->addAction(tr("Open &Source File..."));
     openAction->setObjectName(QStringLiteral("actionOpenSourceFile"));
     openAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_O));

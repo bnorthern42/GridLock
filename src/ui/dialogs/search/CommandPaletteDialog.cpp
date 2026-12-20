@@ -747,7 +747,10 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
                           ActSpec{QStringLiteral("Git: Add Note"), QStringLiteral("Open the Git Notes tab to add or edit commit notes"), QString(), [mw]() { if (mw) mw->openGitDock(0); }},
                           ActSpec{QStringLiteral("Git: Start Bisect"), QStringLiteral("Open the Git History & Bisect tab to start or step an interactive bisect"), QString(), [mw]() { if (mw) mw->openGitDock(2, false, true); }},
                           ActSpec{QStringLiteral("Git: Manage Worktrees"), QStringLiteral("Open the Git Worktrees, Submodules & Maintenance tab"), QString(), [mw]() { if (mw) mw->openGitDock(3); }},
-                          ActSpec{QStringLiteral("Git: Show Reflog"), QStringLiteral("Open the Git Reflog viewer to recover branches or checkout detached"), QString(), [mw]() { if (mw) mw->openGitDock(2, true, false); }}}) regAct(a.title, a.sub, a.badge, a.cb);
+                          ActSpec{QStringLiteral("Git: Show Reflog"), QStringLiteral("Open the Git Reflog viewer to recover branches or checkout detached"), QString(), [mw]() { if (mw) mw->openGitDock(2, true, false); }},
+                          ActSpec{QStringLiteral("Git: Init Repository..."), QStringLiteral("Initialize a new Git repository with optional branch and bare mode"), QString(), [mw]() { if (mw) mw->openGitSetupConfigDialog(0); }},
+                          ActSpec{QStringLiteral("Git: Clone Repository..."), QStringLiteral("Clone a remote or local Git repository with live progress"), QString(), [mw]() { if (mw) mw->openGitSetupConfigDialog(0); }},
+                          ActSpec{QStringLiteral("Git: Config, Aliases & Diagnostics..."), QStringLiteral("Inspect and edit Git config, aliases, credential helpers, help, and bugreport"), QString(), [mw]() { if (mw) mw->openGitSetupConfigDialog(1); }}}) regAct(a.title, a.sub, a.badge, a.cb);
 
     if (auto* pm = mainWindow->pluginManager(); pm && pm->hostBridge()) {
         const QPointer<gridlock::core::plugins::PluginHostBridge> bridgeGuard(pm->hostBridge());

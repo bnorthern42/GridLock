@@ -8,6 +8,7 @@
 #include "../../core/git/GitPowerOpsService.hpp"
 #include "../docks/git/GitDockWidget.hpp"
 #include "../docks/git/GitNotesTab.hpp"
+#include "../docks/git/GitSetupConfigDialog.hpp"
 #include "../docks/git/GitStagingTab.hpp"
 #include "../docks/git/GitWorktreesMaintenanceTab.hpp"
 #include "../utils/FileDialogHelper.hpp"
@@ -111,39 +112,12 @@ void MainWindow::setupVcsMenu(QMenuBar* menuBar) {
   // --- Section 1: Panel & Setup ---
   addVcsAction(tr("Open &Git Dock"), QStringLiteral("actionVcsOpenGitDock"), false,
                [this]() { openGitDock(); });
-  addVcsAction(tr("&Init Repository..."), QStringLiteral("actionVcsInitRepo"), false, [this]() {
-    const QString startDir = !m_activeWorkspaceDir.isEmpty() ? m_activeWorkspaceDir : QDir::homePath();
-    const QString targetDir = FileDialogHelper::getExistingDirectory(
-        this, tr("Initialize Git Repository"), startDir);
-    if (targetDir.isEmpty()) return;
-    runAsyncVcsGit(this, targetDir, {QStringLiteral("init")}, tr("Init Repository"),
-                   [this, targetDir](bool ok, const QString&, const QString&) {
-                     if (!ok) return;
-                     (void)switchWorkspaceDirectory(targetDir);
-                     openGitDock();
-                   });
-  });
-  addVcsAction(tr("&Clone Repository..."), QStringLiteral("actionVcsCloneRepo"), false, [this]() {
-    bool ok = false;
-    const QString url = QInputDialog::getText(
-        this, tr("Clone Git Repository"), tr("Repository URL:"), QLineEdit::Normal, QString(), &ok).trimmed();
-    if (!ok || url.isEmpty() || url.startsWith(QLatin1Char('-'))) return;
-    const QString startDir = !m_activeWorkspaceDir.isEmpty() ? m_activeWorkspaceDir : QDir::homePath();
-    const QString parentDir = FileDialogHelper::getExistingDirectory(
-        this, tr("Select Destination Directory"), startDir);
-    if (parentDir.isEmpty()) return;
-    runAsyncVcsGit(this, parentDir, {QStringLiteral("clone"), QStringLiteral("--"), url},
-                   tr("Clone Repository"));
-  });
-  addVcsAction(tr("Config && &Aliases..."), QStringLiteral("actionVcsConfigAliases"), true,
-               [this, activeRepoRoot]() {
-                 const QString root = activeRepoRoot();
-                 if (root.isEmpty()) return;
-                 openGitDock(3);
-                 runAsyncVcsGit(this, root,
-                                {QStringLiteral("config"), QStringLiteral("--list"), QStringLiteral("--show-origin")},
-                                tr("Config & Aliases"));
-               });
+  addVcsAction(tr("&Init Repository..."), QStringLiteral("actionVcsInitRepo"), false,
+               [this]() { openGitSetupConfigDialog(0); });
+  addVcsAction(tr("&Clone Repository..."), QStringLiteral("actionVcsCloneRepo"), false,
+               [this]() { openGitSetupConfigDialog(0); });
+  addVcsAction(tr("Config && &Aliases..."), QStringLiteral("actionVcsConfigAliases"), false,
+               [this]() { openGitSetupConfigDialog(1); });
 
   vcsMenu->addSeparator();
 
@@ -296,6 +270,21 @@ void MainWindow::setupVcsMenu(QMenuBar* menuBar) {
       if (act) act->setEnabled(hasRepo);
     }
   });
+}
+
+void MainWindow::openGitSetupConfigDialog(int initialPage) {
+  const QString wsRoot = !m_activeWorkspaceDir.isEmpty()
+                             ? m_activeWorkspaceDir
+                             : (m_projectExplorerWidget ? m_projectExplorerWidget->rootPath() : QString());
+  const QString repoRoot = isGitRepoDirectory(wsRoot) ? wsRoot : QString();
+  GitSetupConfigDialog dlg(repoRoot, initialPage, this);
+  connect(&dlg, &GitSetupConfigDialog::repositoryReady, this, [this](const QString& newRepoPath) {
+    if (!newRepoPath.isEmpty()) {
+      (void)switchWorkspaceDirectory(newRepoPath);
+      openGitDock();
+    }
+  });
+  dlg.exec();
 }
 
 }  // namespace gridlock::ui

@@ -15,7 +15,9 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QFontMetrics>
+#include <QHBoxLayout>
 #include <QListWidget>
+#include <QPushButton>
 #include <QShowEvent>
 #include <QStackedWidget>
 #include <QTabWidget>
@@ -82,6 +84,25 @@ GitDockWidget::GitDockWidget(QWidget* parent) : QWidget(parent) {
   m_stack->setCurrentWidget(m_emptyStateView);
   root->addWidget(m_stack, 1);
 
+  m_emptyActionsBar = new QWidget(this);
+  m_emptyActionsBar->setObjectName(QStringLiteral("gitDockEmptyActionsBar"));
+  auto* emptyBarLay = new QHBoxLayout(m_emptyActionsBar);
+  emptyBarLay->setContentsMargins(8, 6, 8, 8);
+  emptyBarLay->setSpacing(8);
+  emptyBarLay->addStretch(1);
+  auto* initBtn = new QPushButton(tr("Init Repository..."), m_emptyActionsBar);
+  initBtn->setObjectName(QStringLiteral("gitEmptyInitRepoBtn"));
+  initBtn->setAccessibleName(tr("Initialize a new Git repository"));
+  connect(initBtn, &QPushButton::clicked, this, &GitDockWidget::initRepoRequested);
+  auto* cloneBtn = new QPushButton(tr("Clone Repository..."), m_emptyActionsBar);
+  cloneBtn->setObjectName(QStringLiteral("gitEmptyCloneRepoBtn"));
+  cloneBtn->setAccessibleName(tr("Clone a Git repository"));
+  connect(cloneBtn, &QPushButton::clicked, this, &GitDockWidget::cloneRepoRequested);
+  emptyBarLay->addWidget(initBtn);
+  emptyBarLay->addWidget(cloneBtn);
+  emptyBarLay->addStretch(1);
+  root->addWidget(m_emptyActionsBar, 0);
+
   reloadStyle();
   auto& tm = core::ThemeManager::instance();
   connect(&tm, &core::ThemeManager::themeChanged, this, [this](const QString&) { reloadStyle(); });
@@ -103,6 +124,7 @@ void GitDockWidget::setRepositoryRoot(const QString& repoRoot) {
     m_stack->setCurrentWidget(validRepo ? static_cast<QWidget*>(m_tabs)
                                         : static_cast<QWidget*>(m_emptyStateView));
   }
+  if (m_emptyActionsBar) m_emptyActionsBar->setVisible(!validRepo);
   if (m_notesTab) m_notesTab->setRepositoryRoot(m_repoRoot, false);
   if (m_stagingTab) m_stagingTab->setRepositoryRoot(m_repoRoot, false);
   if (m_historyTab) m_historyTab->setRepositoryRoot(m_repoRoot, false);

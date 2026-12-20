@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added History, Reflog, interactive Bisect, Worktrees, Submodules/LFS status, rerere, signature badges, and bundle/archive export tabs to the Git dock with Command Palette actions.
 - Added a top-level `VCS` menu bar dropdown grouping all Git dock tabs, repo setup, branching, notes, bisect, worktree, maintenance, patch, and plumbing actions.
 - Added horizontal separator bar support to the Lua plugin menu API, keeping separator ordering clean and removing them automatically on plugin unload.
+- Added async Git setup and config support for init, clone with progress, local/global config editing, aliases, credential helper inspection, and bugreport/diagnose export.
 
 ### Changed
 - Sized the Preferences left navigation sidebar dynamically to snugly fit `HPC Integration` and child items, removing excess trailing blank space.

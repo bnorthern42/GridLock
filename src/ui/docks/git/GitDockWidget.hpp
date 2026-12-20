@@ -9,6 +9,7 @@
 #include <QWidget>
 
 class QListWidget;
+class QPushButton;
 class QStackedWidget;
 class QTabWidget;
 
@@ -54,6 +55,8 @@ class GitDockWidget final : public QWidget {
 
  signals:
   void openWorktreeRequested(const QString& worktreePath);
+  void initRepoRequested();
+  void cloneRepoRequested();
 
  protected:
   void showEvent(QShowEvent* event) override;
@@ -67,6 +70,7 @@ class GitDockWidget final : public QWidget {
   bool m_tabLoaded[4] = {false, false, false, false};
   QStackedWidget* m_stack = nullptr;
   QListWidget* m_emptyStateView = nullptr;
+  QWidget* m_emptyActionsBar = nullptr;
   QTabWidget* m_tabs = nullptr;
   GitNotesTab* m_notesTab = nullptr;
   GitStagingTab* m_stagingTab = nullptr;

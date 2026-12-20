@@ -750,6 +750,10 @@ QWidget* MainWindow::buildLazyGitDockWidget() {
           [this](const QString& worktreePath) {
             if (!worktreePath.isEmpty()) (void)switchWorkspaceDirectory(worktreePath);
           });
+  connect(m_gitDockWidget, &GitDockWidget::initRepoRequested, this,
+          [this]() { openGitSetupConfigDialog(0); });
+  connect(m_gitDockWidget, &GitDockWidget::cloneRepoRequested, this,
+          [this]() { openGitSetupConfigDialog(0); });
   m_gitDockWidget->reloadStyle();
   return m_gitDockWidget;
 }

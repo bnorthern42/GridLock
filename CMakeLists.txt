@@ -425,6 +425,7 @@ add_library(gridlock_core STATIC
   src/core/git/GitGutterWorker.cpp
   src/core/git/GitNotesService.cpp
   src/core/git/GitPowerOpsService.cpp
+  src/core/git/GitSetupConfigService.cpp
   src/core/git/GitPowerOpsHistoryExtras.cpp
   src/core/managers/ConfigManager.cpp
   src/core/managers/ConfigManagerPreferences.cpp
@@ -482,6 +483,7 @@ add_library(gridlock_core STATIC
   src/core/utils/WorkspaceGitBranchProbe.hpp
   src/core/git/GitNotesService.hpp
   src/core/git/GitPowerOpsService.hpp
+  src/core/git/GitSetupConfigService.hpp
 )
 target_link_libraries(gridlock_core PUBLIC
   gridlock_editor_core
@@ -815,6 +817,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/docks/git/GitHistoryBisectTab.cpp
   src/ui/docks/git/GitNotesTab.cpp
   src/ui/docks/git/GitStagingTab.cpp
+  src/ui/docks/git/GitSetupConfigDialog.cpp
   src/ui/docks/git/GitWorktreesMaintenanceTab.cpp
   src/ui/widgets/CaliperReportWidget.cpp
   src/ui/widgets/caliper/CaliperProfileModel.cpp
@@ -943,6 +946,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/docks/git/GitHistoryBisectTab.hpp
   src/ui/docks/git/GitNotesTab.hpp
   src/ui/docks/git/GitStagingTab.hpp
+  src/ui/docks/git/GitSetupConfigDialog.hpp
   src/ui/docks/git/GitWorktreesMaintenanceTab.hpp
   src/ui/widgets/CaliperReportWidget.hpp
   src/ui/widgets/caliper/CaliperFlamegraphWidget.hpp
@@ -1690,6 +1694,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(test_git_power_ops_service tests/core/test_git_power_ops_service.cpp)
   target_link_libraries(test_git_power_ops_service PRIVATE gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(test_git_power_ops_service test_git_power_ops_service)
+
+  add_executable(test_git_setup_config_service tests/core/test_git_setup_config_service.cpp)
+  target_link_libraries(test_git_setup_config_service PRIVATE gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(test_git_setup_config_service test_git_setup_config_service)
 
   add_executable(test_git_dock_ui tests/ui/test_git_dock_ui.cpp ${GRIDLOCK_QRC_FILES})
   target_link_libraries(test_git_dock_ui PRIVATE gridlock_ui gridlock_core Qt6::Test)
