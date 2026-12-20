@@ -210,6 +210,7 @@ void MainWindow::activateBottomTab(QWidget* page) {
 }
 
 void MainWindow::setOpenMpInspectorDockVisible(bool visible) {
+  setBottomTabVisibleByName(QStringLiteral("OsThreadsView"), QStringLiteral("Threading"), visible);
   setBottomTabVisibleByName(QStringLiteral("OpenMpInspectorWidget"), QStringLiteral("Threading"), visible);
   QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
   s.setValue(QStringLiteral("MainWindow/OpenMpInspectorVisible"), visible);

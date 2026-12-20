@@ -169,6 +169,14 @@ LaunchConfigDialog::LaunchConfigDialog(const QString& workspacePath, QWidget* pa
          "Active Sends, and open/overwritten/orphaned MPI_Request handles in POSIX shared memory."));
   form->addRow(tr("MPI Queue Sidecar:"), m_pmpiSidecarCheck);
 
+  m_pthreadTraceCheck = new QCheckBox(
+      tr("Enable pthread contention tracing (libgridlock_pthread.so)"), rightPane);
+  m_pthreadTraceCheck->setObjectName(QStringLiteral("launchConfigPthreadTraceCheck"));
+  m_pthreadTraceCheck->setToolTip(
+      tr("Injects libgridlock_pthread.so via LD_PRELOAD to trace 1:1 OS-thread lifecycles, "
+         "mutex/condvar contention, and wait-for deadlock cycles."));
+  form->addRow(tr("OS Thread Tracing:"), m_pthreadTraceCheck);
+
   m_replayModeCombo = new QComboBox(rightPane);
   m_replayModeCombo->setObjectName(QStringLiteral("launchConfigReplayModeCombo"));
   m_replayModeCombo->addItem(tr("Off"), QStringLiteral("off"));
@@ -271,6 +279,7 @@ void LaunchConfigDialog::loadCurrentSelectionToForm() {
   m_ranksSpin->setValue((std::max)(1, cfg.mpiRanks));
   m_mpiArgsEdit->setText(cfg.mpiArgs);
   if (m_pmpiSidecarCheck) m_pmpiSidecarCheck->setChecked(cfg.enablePmpiQueueSidecar);
+  if (m_pthreadTraceCheck) m_pthreadTraceCheck->setChecked(cfg.enablePthreadTracing);
   if (m_replayModeCombo) {
     const int rIdx = m_replayModeCombo->findData(cfg.mpiReplayMode.trimmed().toLower());
     m_replayModeCombo->setCurrentIndex(rIdx >= 0 ? rIdx : 0);
@@ -292,6 +301,7 @@ void LaunchConfigDialog::commitFormToSelected() {
   cfg.mpiRanks = m_ranksSpin->value();
   cfg.mpiArgs = m_mpiArgsEdit->text().trimmed();
   cfg.enablePmpiQueueSidecar = m_pmpiSidecarCheck ? m_pmpiSidecarCheck->isChecked() : false;
+  cfg.enablePthreadTracing = m_pthreadTraceCheck ? m_pthreadTraceCheck->isChecked() : false;
   cfg.mpiReplayMode = m_replayModeCombo ? m_replayModeCombo->currentData().toString() : QStringLiteral("off");
   if (cfg.mpiReplayMode != QLatin1String("off")) {
     cfg.enablePmpiQueueSidecar = true;

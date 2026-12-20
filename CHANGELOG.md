@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added AArch64 SVE vector register recognition (`z0`-`z31`) in the Registers view.
 - Added tabbed per-rank and per-thread memory diff views inside Memory View with diff-count badges, typed rendering, and inline baseline-vs-target highlighting.
 - Implemented soft word wrap in the custom editor viewport, aligning gutter numbers, selections, hit-testing, and scrolling across wrapped lines, and re-enabled Enable Word Wrap in Preferences.
+- Added foundational 1:1 OS-thread debugging with thread lifecycle tracking, `LD_PRELOAD` mutex/condvar contention wrappers, and live wait-for deadlock cycle detection.
+- Added an OS Threads & Locks panel displaying active threads, lock contention metrics, deadlock warnings, and an opt-in launch toggle for pthread tracing.
 
 ### Changed
 - Sized the Preferences left navigation sidebar dynamically to snugly fit `HPC Integration` and child items, removing excess trailing blank space.
@@ -288,7 +290,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Unified `AnchorStore` Marker Tracking:** Consolidated breakpoints, per-rank program counters (`PC`), compiler/LSP diagnostics, Git diff hunks, and Lua plugin extmarks onto `AnchorStore` with $O(\log K)$ line tracking and automatic Undo/Redo restoration.
 - **Native `PieceTable` Search & Replace:** Rewrote `InlineFindBar` and `SourceCodeEditingHelpers` to scan UTF-8 byte slices directly, populating `SelectionSet` in one pass on **Select All Matches** and grouping **Replace All** into a single undoable transaction.
 - **Direct `gl.buf` & `gl.marks` Bindings:** Bound Lua buffer and extmark APIs directly to `BufferEngine` and `AnchorStore` in native UTF-8 byte offsets and 0-based line indices.
-- **Deterministic View-Mode, Clean `SOURCE` Left Pane & Floating Execution Control Default:** Consolidated `SOURCE`, `SPLIT`, `CFG / ASM`, `DECOMPILER`, and `BINARY` transitions into a deterministic state machine, hid binary-only `SYMBOLS` and `STRINGS` tabs on the left `PROJECT` pane in `SOURCE` perspective (with automatic fallback to `FILES` and `PROJECT / FILES` header), defaulted the **Execution Control Center** to a compact floating popup hidden on clean startup, audited `docs/` with refreshed `v0.14.0` screenshots, and repositioned `README.md` around GridLock's identity as a native, zero-license parallel-first IDE for C/C++, Fortran, and scientific computing.
+- **Deterministic View-Mode, Clean `SOURCE` Left Pane & Floating Execution Control Default:** Consolidated `SOURCE`, `SPLIT`, `CFG / ASM`, `DECOMPILER`, and `BINARY` transitions into a deterministic state machine, hid binary-only `SYMBOLS` and `STRINGS` tabs on the left `PROJECT` pane in `SOURCE` perspective (with automatic fallback to `FILES` and `PROJECT / FILES` header), defaulted the **Execution Control Center** to a compact floating popup hidden on clean startup, audited `docs/` with refreshed `v0.14.0` screenshots, and repositioned `README.md` around GridLock's identity as a native parallel-first IDE for C/C++, Fortran, and scientific computing.
 
 ### Performance
 - **Zero-Copy Large-File & Disassembly Viewing:** Backed immutable `PieceTable` source buffers with `QFile::map` memory mapping and added viewport-windowed lexical highlighting for large disassembly dumps, solver logs, and ASCII matrix files.

@@ -4,6 +4,8 @@
  */
 
 #include "GdbRankCoordinator.hpp"
+#include "../threads/GridlockPthreadTrace.h"
+#include "../threads/OsThreadTracker.hpp"
 #include "../../managers/BreakpointManager.hpp"
 #include "../../utils/ErrorLog.hpp"
 #include "../../utils/SourcePathMapper.hpp"
@@ -600,9 +602,23 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
     static std::atomic<uint32_t> s_pmpiSeq{1u};
     m_pmpiShmPrefix = QStringLiteral("/gridlock_pmpi_%1_%2_%3").arg(::getuid()).arg(QCoreApplication::applicationPid()).arg(s_pmpiSeq.fetch_add(1u));
   }
+  const QString pthreadSo = (projCfg.enablePthreadTracing || qEnvironmentVariableIntValue("GRIDLOCK_ENABLE_PTHREAD_TRACE") > 0)
+                                ? core::hpc::threads::OsThreadTracker::resolvePthreadLibraryPath()
+                                : QString();
+  if (!pthreadSo.isEmpty()) {
+    static std::atomic<uint32_t> s_ptSeq{1u};
+    m_pthreadTraceFile = QDir::temp().filePath(
+        QStringLiteral("gridlock_pthread_%1_%2_%3.trace")
+            .arg(::getuid())
+            .arg(QCoreApplication::applicationPid())
+            .arg(s_ptSeq.fetch_add(1u)));
+    QFile::remove(m_pthreadTraceFile);
+  } else {
+    m_pthreadTraceFile.clear();
+  }
 
   const uint64_t sessionGen = m_sessionGeneration;
-  const auto bootstrapRankGdb = [this, sessionGen, effectiveExecArgs, workDir, pmpiSo, pluginLdPreload](int id) {
+  const auto bootstrapRankGdb = [this, sessionGen, effectiveExecArgs, workDir, pmpiSo, pthreadSo, pluginLdPreload](int id) {
     writeCmd(id, "-gdb-set pagination off\n"); writeCmd(id, "-gdb-set confirm off\n");
     writeCmd(id, "-gdb-set non-stop off\n"); writeCmd(id, "-gdb-set breakpoint pending on\n");
     for (const char* sig : {"SIGPIPE", "SIGUSR1", "SIGUSR2", "SIG32", "SIG33", "SIG34"})
@@ -643,6 +659,14 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
         writeCmd(id, QStringLiteral("-gdb-set environment GRIDLOCK_MPI_REPLAY_MODE %1\n").arg(replayModeStr));
         writeCmd(id, QStringLiteral("-gdb-set environment GRIDLOCK_MPI_REPLAY_DIR %1\n").arg(replayDir));
       }
+    }
+    if (!pthreadSo.isEmpty() && !m_pthreadTraceFile.isEmpty()) {
+      preloads << pthreadSo;
+      writeCmd(id, QStringLiteral("-gdb-set environment %1 %2\n")
+                       .arg(QStringLiteral(GRIDLOCK_PTHREAD_TRACE_FILE_ENV), m_pthreadTraceFile));
+      writeCmd(id, QStringLiteral("-gdb-set environment %1 %2\n")
+                       .arg(QStringLiteral(GRIDLOCK_PTHREAD_RANK_ENV))
+                       .arg(id));
     }
     if (!preloads.isEmpty())
       writeCmd(id, QStringLiteral("-gdb-set environment LD_PRELOAD %1\n").arg(preloads.join(QLatin1Char(':'))));

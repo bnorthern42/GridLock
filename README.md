@@ -1,6 +1,6 @@
 # GridLock
 
-*A native, zero-license IDE for C/C++, Fortran, x86/ARM Assembly, and scientific computing - built from the ground up with parallel and distributed programming as a first-class citizen.*
+*A native IDE for C/C++, Fortran, x86/ARM Assembly, and scientific computing - built from the ground up with parallel and distributed programming as a first-class citizen.*
 
 [![release v0.17.5](https://img.shields.io/badge/release-v0.17.5-brightgreen?style=flat-square)](https://github.com/bnorthern42/GridLock/releases)
 [![docs](https://img.shields.io/badge/docs-GitHub%20Pages-0ea5e9?style=flat-square)](https://bnorthern42.github.io/GridLock/)

@@ -215,6 +215,24 @@ if have_pmpi_sidecar
   pmpi_build_cpp_args = ['-DGRIDLOCK_PMPI_BUILD_SO="' + gridlock_pmpi_sidecar.full_path() + '"']
 endif
 
+# Lightweight LD_PRELOAD pthread lifecycle & lock contention sidecar (`libgridlock_pthread.so`)
+have_pthread_sidecar = host_machine.system() == 'linux'
+pthread_build_cpp_args = []
+if have_pthread_sidecar
+  pt_dl_dep = c_compiler.find_library('dl', required: false)
+  pt_threads_dep = dependency('threads', required: true)
+  gridlock_pthread_sidecar = shared_library('gridlock_pthread',
+    ['src/core/hpc/threads/gridlock_pthread.c'],
+    include_directories : inc,
+    dependencies : [pt_dl_dep, pt_threads_dep],
+    c_args : ['-Wall', '-Wextra', '-Wpedantic', '-Werror'],
+    build_by_default : true,
+    install : true,
+    install_dir : get_option('libdir') / 'gridlock',
+  )
+  pthread_build_cpp_args = ['-DGRIDLOCK_PTHREAD_BUILD_SO="' + gridlock_pthread_sidecar.full_path() + '"']
+endif
+
 # ---------------------------------------------------------------------------
 # Layered internal static libraries (compiled and MOC'd once, shared across
 # the gridlock binary and all test suites)
@@ -370,6 +388,8 @@ hpc_src_files = [
   'src/core/hpc/DebugStepModeController.cpp',
   'src/core/hpc/dwarf/DwarfStructLayoutAnalyzer.cpp',
   'src/core/hpc/openmp/OmpdInspector.cpp',
+  'src/core/hpc/threads/DeadlockDetector.cpp',
+  'src/core/hpc/threads/OsThreadTracker.cpp',
   'src/core/hpc/openmp/OmpdHierarchyTraversal.cpp',
   'src/core/hpc/openmp/LibgompFallbackInspector.cpp',
   'src/core/hpc/openmp/OmpConcurrencyAnalyzer.cpp',
@@ -448,7 +468,7 @@ gridlock_hpc_lib = static_library('gridlock_hpc',
   hpc_src_files,
   hpc_moc_files,
   include_directories : inc,
-  cpp_args : pmpi_build_cpp_args,
+  cpp_args : pmpi_build_cpp_args + pthread_build_cpp_args,
   dependencies : hpc_deps,
 )
 
@@ -641,6 +661,7 @@ ui_src_files = [
   'src/ui/widgets/mpi/CollectiveAlignmentWidget.cpp',
   'src/ui/widgets/mpi/MpiMessageQueueWidget.cpp',
   'src/ui/widgets/OpenMpInspectorWidget.cpp',
+  'src/ui/views/threads/OsThreadsView.cpp',
   'src/ui/widgets/CaliperReportWidget.cpp',
   'src/ui/widgets/caliper/CaliperProfileModel.cpp',
   'src/ui/widgets/caliper/CaliperFlamegraphWidget.cpp',
@@ -694,7 +715,7 @@ ui_moc_headers = [
   'src/ui/docks/BuildDiagnosticsDockWidget.hpp', 'src/ui/views/CodeDiagnosticsPanel.hpp', 'src/ui/docks/BreakpointsDockWidget.hpp', 'src/ui/docks/ExecutionControlDock.hpp', 'src/ui/docks/FindInFilesDockWidget.hpp', 'src/ui/docks/TerminalDockWidget.hpp', 'src/ui/docks/TerminalSessionContainer.hpp', 'src/ui/docks/CallStackDockWidget.hpp',
   'src/ui/docks/PluginReportDockWidget.hpp', 'src/ui/docks/HierarchyExplorerWidget.hpp', 'src/ui/docks/SymbolsDockWidget.hpp', 'src/ui/docks/VariablesDockWidget.hpp',
   'src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp', 'src/ui/widgets/mpi/CollectiveAlignmentWidget.hpp', 'src/ui/widgets/mpi/MpiMessageQueueWidget.hpp', 'src/ui/widgets/mpi/MpiRmaAuditWidget.hpp', 'src/ui/widgets/OpenMpInspectorWidget.hpp', 'src/ui/widgets/CaliperReportWidget.hpp', 'src/ui/widgets/caliper/CaliperFlamegraphWidget.hpp', 'src/ui/widgets/caliper/CaliperTimelineWidget.hpp', 'src/ui/widgets/caliper/CaliperProfilerView.hpp', 'src/ui/widgets/openmp/OpenMpTaskWidget.hpp', 'src/ui/widgets/DocksAndPanelsGridWidget.hpp', 'src/ui/widgets/console/GdbConsoleWidget.hpp',
-  'src/ui/views/memory/MemView.hpp', 'src/ui/views/memory/MemoryRankDiffCoordinator.hpp', 'src/ui/views/memory/MemoryProfilerWidget.hpp', 'src/ui/views/memory/RegisterView.hpp',
+  'src/ui/views/memory/MemView.hpp', 'src/ui/views/memory/MemoryRankDiffCoordinator.hpp', 'src/ui/views/memory/MemoryProfilerWidget.hpp', 'src/ui/views/memory/RegisterView.hpp', 'src/ui/views/threads/OsThreadsView.hpp',
   'src/ui/dialogs/preferences/PreferencesDialog.hpp', 'src/ui/dialogs/preferences/AppearanceSettingsPage.hpp',
   'src/ui/dialogs/preferences/EditingBehaviorPages.hpp', 'src/ui/dialogs/preferences/KeybindingsSettingsPage.hpp',
   'src/ui/dialogs/preferences/DebuggerSettingsPage.hpp', 'src/ui/dialogs/preferences/HpcSettingsPages.hpp',
@@ -1751,6 +1772,31 @@ gridlock_mpi_queue_analyzer_tests = executable('gridlock_mpi_queue_analyzer_test
 )
 test('mpi_queue_analyzer_tests', gridlock_mpi_queue_analyzer_tests,
   depends : (have_lua ? [gridlock_lua_plugin] : []) + (have_pmpi_sidecar ? [gridlock_pmpi_sidecar] : []),
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+os_threads_test_cpp_args = pthread_build_cpp_args
+os_threads_test_depends = have_pthread_sidecar ? [gridlock_pthread_sidecar] : []
+if have_pthread_sidecar
+  pthread_contention_smoke = executable('pthread_contention_smoke',
+    ['tests/scripts/pthread_contention_smoke.c'],
+    dependencies : [pt_threads_dep],
+    build_by_default : false,
+  )
+  os_threads_test_cpp_args += ['-DGRIDLOCK_PTHREAD_SMOKE_BIN="' + pthread_contention_smoke.full_path() + '"']
+  os_threads_test_depends += [pthread_contention_smoke]
+endif
+gridlock_os_threads_and_deadlock_tests = executable('gridlock_os_threads_and_deadlock_tests',
+  ['tests/hpc/test_os_threads_and_deadlock.cpp'],
+  qt6.compile_moc(sources : 'tests/hpc/test_os_threads_and_deadlock.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  cpp_args : os_threads_test_cpp_args,
+  dependencies : [gridlock_ui_dep, gridlock_hpc_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('os_threads_and_deadlock_tests', gridlock_os_threads_and_deadlock_tests,
+  depends : os_threads_test_depends,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 

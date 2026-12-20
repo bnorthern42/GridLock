@@ -28,7 +28,9 @@
 #include "../widgets/mpi/DifferentialGrid.hpp"
 #include "../widgets/ExpressionEvaluatorWidget.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
+#include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../widgets/OpenMpInspectorWidget.hpp"
+#include "../views/threads/OsThreadsView.hpp"
 #include "../widgets/CaliperReportWidget.hpp"
 #include "../docks/TerminalDockWidget.hpp"
 #include "../../core/hpc/system/CaliperEnv.hpp"
@@ -254,6 +256,13 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
             m_openMpInspectorWidget->setTargetProcessId(hasOmpRuntime ? livePid : 0);
             m_openMpInspectorWidget->updateFromDebuggerThreads(threads, stacksByTid, hasOmpRuntime);
         }
+        if (m_osThreadsView) {
+            if (auto* gdbCoord = dynamic_cast<GdbRankCoordinator*>(m_coordinator)) {
+                const QString tf = gdbCoord->activePthreadTraceFile();
+                if (!tf.isEmpty()) m_osThreadsView->setTraceFilePath(tf);
+            }
+            m_osThreadsView->updateFromDebuggerThreads(rank, threads);
+        }
     });
 }
 
@@ -262,6 +271,27 @@ void MainWindow::openOpenMpInspector() {
         activateBottomTab(omp);
     }
     syncViewMenuCheckStates();
+}
+
+void MainWindow::openOsThreadsView() {
+    if (OsThreadsView* view = ensureOsThreadsView()) {
+        activateBottomTab(view);
+    }
+    syncViewMenuCheckStates();
+}
+
+void MainWindow::togglePthreadTracing() {
+    auto ps = gridlock::core::ConfigManager::instance().loadProjectSettings();
+    ps.enablePthreadTracing = !ps.enablePthreadTracing;
+    gridlock::core::ConfigManager::instance().saveProjectSettings(ps);
+    if (m_osThreadsView) m_osThreadsView->setTracingEnabled(ps.enablePthreadTracing);
+    if (statusBar()) {
+        statusBar()->showMessage(
+            ps.enablePthreadTracing
+                ? tr("Pthread contention tracing (LD_PRELOAD) enabled for next launch.")
+                : tr("Pthread contention tracing disabled."),
+            3000);
+    }
 }
 
 void MainWindow::openCaliperReport(const QString& filePath) {

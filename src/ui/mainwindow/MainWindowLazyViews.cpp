@@ -60,7 +60,9 @@
 #include "../views/mpi/ServerRackView.hpp"
 #include "../widgets/ExpressionEvaluatorWidget.hpp"
 #include "../widgets/LazyWidgetHost.hpp"
+#include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../widgets/OpenMpInspectorWidget.hpp"
+#include "../views/threads/OsThreadsView.hpp"
 #include "../widgets/CaliperReportWidget.hpp"
 #include "../widgets/ReferenceManualWidget.hpp"
 #include "../widgets/console/GdbConsoleWidget.hpp"
@@ -122,6 +124,7 @@ bool MainWindow::isBottomTabMaterialized(const QString& tabObjectName) const {
   if (tabObjectName == QLatin1String("HpcConsoleDock")) return m_spackManager != nullptr;
   if (tabObjectName == QLatin1String("MpiDiagnosticsWidget")) return m_mpiDiagnosticsWidget != nullptr;
   if (tabObjectName == QLatin1String("OpenMpInspectorWidget")) return m_openMpInspectorWidget != nullptr;
+  if (tabObjectName == QLatin1String("OsThreadsView")) return m_osThreadsView != nullptr;
   if (tabObjectName == QLatin1String("CaliperReportWidget")) return m_caliperReportWidget != nullptr;
   if (tabObjectName == QLatin1String("GdbConsoleWidget")) return m_gdbConsoleWidget != nullptr;
   if (tabObjectName == QLatin1String("ExpressionEvaluatorDock")) return m_expressionEvaluatorWidget != nullptr;
@@ -644,6 +647,49 @@ QWidget* MainWindow::buildLazyOpenMpInspectorWidget() {
   }
   m_openMpInspectorWidget->reloadStyle();
   return m_openMpInspectorWidget;
+}
+
+OsThreadsView* MainWindow::ensureOsThreadsView() {
+  if (m_osThreadsView) return m_osThreadsView;
+  if (auto ph = m_lazyBottomTabs.value(QStringLiteral("OsThreadsView"))) {
+    (void)ph->ensureMaterialized();
+  }
+  return m_osThreadsView;
+}
+
+QWidget* MainWindow::buildLazyOsThreadsView() {
+  if (m_osThreadsView) return m_osThreadsView;
+  m_osThreadsView = new OsThreadsView(m_bottomTabs);
+  m_osThreadsView->setObjectName(QStringLiteral("OsThreadsView"));
+  const auto ps = gridlock::core::ConfigManager::instance().loadProjectSettings();
+  m_osThreadsView->setTracingEnabled(ps.enablePthreadTracing);
+  connect(m_osThreadsView, &OsThreadsView::tracingToggled, this, [this](bool enabled) {
+    auto proj = gridlock::core::ConfigManager::instance().loadProjectSettings();
+    proj.enablePthreadTracing = enabled;
+    gridlock::core::ConfigManager::instance().saveProjectSettings(proj);
+    if (statusBar()) {
+      statusBar()->showMessage(
+          enabled ? tr("Pthread contention tracing (LD_PRELOAD) enabled for next launch.")
+                  : tr("Pthread contention tracing disabled."),
+          3000);
+    }
+  });
+  connect(m_osThreadsView, &OsThreadsView::focusThreadRequested, this,
+          [this](int rank, qint64, int debuggerThreadId) {
+            if (m_coordinator && debuggerThreadId > 0) {
+              m_coordinator->selectStackFrame(rank, debuggerThreadId, 0);
+            }
+          });
+  if (auto* gdbCoord = dynamic_cast<GdbRankCoordinator*>(m_coordinator)) {
+    if (!gdbCoord->activePthreadTraceFile().isEmpty()) {
+      m_osThreadsView->setTraceFilePath(gdbCoord->activePthreadTraceFile());
+    }
+  }
+  for (auto it = m_cachedThreads.cbegin(); it != m_cachedThreads.cend(); ++it) {
+    m_osThreadsView->updateFromDebuggerThreads(it.key(), it.value());
+  }
+  m_osThreadsView->reloadStyle();
+  return m_osThreadsView;
 }
 
 // ---------------------------------------------------------------------------

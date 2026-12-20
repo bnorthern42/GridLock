@@ -438,6 +438,7 @@ ProjectSettings ConfigManager::loadProjectSettings() const {
     ps.mpiRanks = (std::max)(1, s.value("project/mpiRanks", ds.defaultRanks).toInt());
     ps.mpiArgs = s.value("project/mpiArgs", ds.mpiArgs).toString();
     ps.enablePmpiQueueSidecar = s.value("project/enablePmpiQueueSidecar", false).toBool();
+    ps.enablePthreadTracing = s.value("project/enablePthreadTracing", false).toBool();
     ps.mpiReplayMode = s.value("project/mpiReplayMode", QStringLiteral("off")).toString();
     return ps;
   }
@@ -467,6 +468,7 @@ ProjectSettings ConfigManager::loadProjectSettings() const {
     ps.mpiRanks = (std::max)(1, (*proj)["mpiRanks"].value_or(ds.defaultRanks));
     if (proj->contains("mpiArgs")) ps.mpiArgs = QString::fromStdString((*proj)["mpiArgs"].value_or(""));
     ps.enablePmpiQueueSidecar = (*proj)["enablePmpiQueueSidecar"].value_or(false);
+    ps.enablePthreadTracing = (*proj)["enablePthreadTracing"].value_or(false);
     ps.mpiReplayMode = QString::fromStdString((*proj)["mpiReplayMode"].value_or("off"));
     if (proj->contains("build_profile")) ps.buildProfile = QString::fromStdString((*proj)["build_profile"].value_or("Debug"));
     if (proj->contains("build_directory")) ps.buildDirectory = QString::fromStdString((*proj)["build_directory"].value_or(""));
@@ -500,6 +502,7 @@ void ConfigManager::saveProjectSettings(const ProjectSettings& ps) const {
   s.setValue("project/mpiRanks", ps.mpiRanks > 0 ? ps.mpiRanks : defaultRanks());
   s.setValue("project/mpiArgs", ps.mpiArgs);
   s.setValue("project/enablePmpiQueueSidecar", ps.enablePmpiQueueSidecar);
+  s.setValue("project/enablePthreadTracing", ps.enablePthreadTracing);
   s.setValue("project/mpiReplayMode", ps.mpiReplayMode);
   if (m_workspacePath.isEmpty()) { s.sync(); return; }
   QDir dir(m_workspacePath);
@@ -525,6 +528,7 @@ void ConfigManager::saveProjectSettings(const ProjectSettings& ps) const {
   projTbl.insert_or_assign("environmentVariables", ps.environmentVariables.empty() ? "" : ps.environmentVariables);
   projTbl.insert_or_assign("workingDirectory", ps.workingDirectory.empty() ? "" : ps.workingDirectory);
   projTbl.insert_or_assign("enablePmpiQueueSidecar", ps.enablePmpiQueueSidecar);
+  projTbl.insert_or_assign("enablePthreadTracing", ps.enablePthreadTracing);
   projTbl.insert_or_assign("mpiReplayMode", ps.mpiReplayMode.toStdString());
   projTbl.insert_or_assign("customGdbPath", ps.customGdbPath.empty() ? "gdb" : ps.customGdbPath);
   projTbl.insert_or_assign("mpiRanks", ps.mpiRanks > 0 ? ps.mpiRanks : defaultRanks());

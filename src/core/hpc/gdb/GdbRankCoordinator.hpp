@@ -200,6 +200,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
   QString lastLaunchCommandSummary() const override { return m_lastLaunchCommandSummary; }
   /// @brief Returns the active `/dev/shm` prefix created for PMPI telemetry injection.
   QString activePmpiShmPrefix() const { return m_pmpiShmPrefix; }
+  QString activePthreadTraceFile() const { return m_pthreadTraceFile; }
   /// @brief Inserts a raw location breakpoint across all active ranks.
   void insertBreakpoint(const QString& location);
   /// @brief Sets or removes `file:line` across every rank (with optional `condition`).
@@ -756,7 +757,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
   QHash<int, QHash<int, uint64_t>> m_rankBreakpointAddresses;
   QHash<int, QHash<QString, QSet<int>>> m_rankSlidBreakpointIds;
   std::vector<PendingWatchpoint> m_pendingWatchpoints;
-  QString m_fifoTempDir, m_currentBinaryPath, m_lastLaunchCommandSummary, m_pmpiShmPrefix;
+  QString m_fifoTempDir, m_currentBinaryPath, m_lastLaunchCommandSummary, m_pmpiShmPrefix, m_pthreadTraceFile;
   QHash<int, QHash<QString, QString>> m_varNameMap, m_varNameRevMap;
   QHash<int, qint64> m_rankPids;
   QHash<int, QVector<StackFrameEntry>> m_rankFrames;

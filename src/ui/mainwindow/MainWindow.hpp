@@ -21,6 +21,7 @@
 
 namespace gridlock::ui {
 class MemoryRankDiffCoordinator;
+class OsThreadsView;
 
 /**
  * @class MainWindow
@@ -596,6 +597,8 @@ public slots:
     void openOrCreateInitLua();
     /** @brief Activates the OpenMP Inspector dock (user-driven toggle, hidden by default on fresh startup). */
     void openOpenMpInspector();
+    void openOsThreadsView();
+    void togglePthreadTracing();
     /** @brief Explicitly shows or hides the dedicated OpenMP Inspector dock and persists visibility. */
     void setOpenMpInspectorDockVisible(bool visible);
     /** @brief Opens or focuses the Caliper Report (`cali-query`) viewer dock, optionally loading @p filePath. */
@@ -702,6 +705,8 @@ private:
     QWidget* buildLazyServerRackContainer();
     OpenMpInspectorWidget* ensureOpenMpInspectorWidget();
     QWidget* buildLazyOpenMpInspectorWidget();
+    OsThreadsView* ensureOsThreadsView();
+    QWidget* buildLazyOsThreadsView();
     CaliperReportWidget* ensureCaliperReportWidget();
     QWidget* buildLazyCaliperReportWidget();
     DisassemblyView* ensureDisassemblyView();
@@ -746,6 +751,7 @@ private:
     ExecutionControlDock* m_executionControlDock = nullptr;
     MpiDiagnosticsWidget* m_mpiDiagnosticsWidget = nullptr;
     OpenMpInspectorWidget* m_openMpInspectorWidget = nullptr;
+    OsThreadsView* m_osThreadsView = nullptr;
     CaliperReportWidget* m_caliperReportWidget = nullptr;
     gridlock::core::mpi::MpiCommunicatorRegistry* m_commRegistry = nullptr;
     QComboBox* m_serverRackCommCombo = nullptr;

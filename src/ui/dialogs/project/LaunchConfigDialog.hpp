@@ -67,6 +67,7 @@ class LaunchConfigDialog : public QDialog {
   QSpinBox* m_ranksSpin = nullptr;
   QLineEdit* m_mpiArgsEdit = nullptr;
   QCheckBox* m_pmpiSidecarCheck = nullptr;
+  QCheckBox* m_pthreadTraceCheck = nullptr;
   QComboBox* m_replayModeCombo = nullptr;
   QComboBox* m_buildProfileCombo = nullptr;
   EnvVarsEditorWidget* m_envEditor = nullptr;

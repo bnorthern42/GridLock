@@ -36,6 +36,8 @@ struct LaunchConfiguration {
   QString mpiArgs;
   /// @brief Preloads `libgridlock_pmpi.so` for MPI message-queue inspection when true.
   bool enablePmpiQueueSidecar = false;
+  /// @brief Preloads `libgridlock_pthread.so` for OS-thread and lock contention tracing when true.
+  bool enablePthreadTracing = false;
   /// @brief Deterministic MPI wildcard record/replay mode (`"off"`, `"record"`, `"replay"`).
   QString mpiReplayMode = QStringLiteral("off");
   /// @brief Active build profile (`Debug`, `Release`, `RelWithDebInfo`, or `Sanitizers`).

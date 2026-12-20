@@ -352,6 +352,24 @@ if(HAVE_PMPI_SIDECAR)
   target_link_libraries(gridlock_pmpi PRIVATE ${GRIDLOCK_MPI_C_DEP} ${CMAKE_DL_LIBS} rt)
 endif()
 
+# Lightweight LD_PRELOAD pthread lifecycle & lock contention sidecar (`libgridlock_pthread.so`)
+set(HAVE_PTHREAD_SIDECAR OFF)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  find_package(Threads REQUIRED)
+  set(HAVE_PTHREAD_SIDECAR ON)
+  add_library(gridlock_pthread SHARED src/core/hpc/threads/gridlock_pthread.c)
+  set_target_properties(gridlock_pthread PROPERTIES
+    PREFIX "lib"
+    OUTPUT_NAME "gridlock_pthread"
+  )
+  target_include_directories(gridlock_pthread PRIVATE
+    "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/include"
+  )
+  target_compile_options(gridlock_pthread PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  target_link_libraries(gridlock_pthread PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+endif()
+
 # Vendored Kitpp logging & systems utilities
 add_library(kitpp STATIC
   third_party/kitpp/src/kitpp.cpp
@@ -499,6 +517,8 @@ add_library(gridlock_hpc STATIC
   src/core/hpc/DebugStepModeController.cpp
   src/core/hpc/dwarf/DwarfStructLayoutAnalyzer.cpp
   src/core/hpc/openmp/OmpdInspector.cpp
+  src/core/hpc/threads/DeadlockDetector.cpp
+  src/core/hpc/threads/OsThreadTracker.cpp
   src/core/hpc/openmp/OmpdHierarchyTraversal.cpp
   src/core/hpc/openmp/LibgompFallbackInspector.cpp
   src/core/hpc/openmp/OmpConcurrencyAnalyzer.cpp
@@ -570,6 +590,11 @@ target_link_libraries(gridlock_hpc PUBLIC
 if(HAVE_PMPI_SIDECAR)
   target_compile_definitions(gridlock_hpc PRIVATE
     GRIDLOCK_PMPI_BUILD_SO="$<TARGET_FILE:gridlock_pmpi>"
+  )
+endif()
+if(HAVE_PTHREAD_SIDECAR)
+  target_compile_definitions(gridlock_hpc PRIVATE
+    GRIDLOCK_PTHREAD_BUILD_SO="$<TARGET_FILE:gridlock_pthread>"
   )
 endif()
 
@@ -778,6 +803,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/widgets/mpi/CollectiveAlignmentWidget.cpp
   src/ui/widgets/mpi/MpiMessageQueueWidget.cpp
   src/ui/widgets/OpenMpInspectorWidget.cpp
+  src/ui/views/threads/OsThreadsView.cpp
   src/ui/widgets/CaliperReportWidget.cpp
   src/ui/widgets/caliper/CaliperProfileModel.cpp
   src/ui/widgets/caliper/CaliperFlamegraphWidget.cpp
@@ -900,6 +926,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/widgets/mpi/MpiMessageQueueWidget.hpp
   src/ui/widgets/mpi/MpiRmaAuditWidget.hpp
   src/ui/widgets/OpenMpInspectorWidget.hpp
+  src/ui/views/threads/OsThreadsView.hpp
   src/ui/widgets/CaliperReportWidget.hpp
   src/ui/widgets/caliper/CaliperFlamegraphWidget.hpp
   src/ui/widgets/caliper/CaliperTimelineWidget.hpp
@@ -1625,6 +1652,19 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
     add_dependencies(gridlock_mpi_queue_analyzer_tests gridlock_pmpi)
   endif()
   gridlock_register_offscreen_test(mpi_queue_analyzer_tests gridlock_mpi_queue_analyzer_tests)
+
+  add_executable(gridlock_os_threads_and_deadlock_tests tests/hpc/test_os_threads_and_deadlock.cpp)
+  target_link_libraries(gridlock_os_threads_and_deadlock_tests PRIVATE gridlock_ui gridlock_hpc Qt6::Test)
+  if(HAVE_PTHREAD_SIDECAR)
+    add_executable(pthread_contention_smoke tests/scripts/pthread_contention_smoke.c)
+    target_link_libraries(pthread_contention_smoke PRIVATE Threads::Threads)
+    target_compile_definitions(gridlock_os_threads_and_deadlock_tests PRIVATE
+      GRIDLOCK_PTHREAD_BUILD_SO="$<TARGET_FILE:gridlock_pthread>"
+      GRIDLOCK_PTHREAD_SMOKE_BIN="$<TARGET_FILE:pthread_contention_smoke>"
+    )
+    add_dependencies(gridlock_os_threads_and_deadlock_tests gridlock_pthread pthread_contention_smoke)
+  endif()
+  gridlock_register_offscreen_test(os_threads_and_deadlock_tests gridlock_os_threads_and_deadlock_tests)
 
   add_executable(test_execution_control_core tests/core/test_execution_control_core.cpp)
   target_link_libraries(test_execution_control_core PRIVATE gridlock_hpc Qt6::Test)

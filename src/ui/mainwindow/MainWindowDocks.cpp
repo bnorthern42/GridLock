@@ -27,6 +27,7 @@
 #include "../widgets/LazyWidgetHost.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
 #include "../widgets/OpenMpInspectorWidget.hpp"
+#include "../views/threads/OsThreadsView.hpp"
 #include "../widgets/explorer/ProjectExplorerWidget.hpp"
 #include "../widgets/ReferenceManualWidget.hpp"
 #include "../widgets/console/GdbConsoleWidget.hpp"
@@ -696,7 +697,7 @@ QString MainWindow::bottomToolGroupForTabIndex(int tabIndex) const {
   if (const QString lazyGroup = effectiveTabToolGroup(page); !lazyGroup.isEmpty()) return lazyGroup;
   if (page == m_terminalDock) return QStringLiteral("Terminal");
   if (page == m_referenceManualWidget || page == m_spackManager) return QStringLiteral("Docs");
-  if (page == m_openMpInspectorWidget) return QStringLiteral("Threading");
+  if (page == m_openMpInspectorWidget || page == m_osThreadsView) return QStringLiteral("Threading");
   if (page == m_mpiDiagnosticsWidget) return QStringLiteral("MPI");
   if (page == m_buildDiagnosticsDock || page == m_codeDiagnosticsPanel || page == m_findInFilesDock ||
       (page && (page->objectName() == QStringLiteral("BuildDiagnosticsDock") ||

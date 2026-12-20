@@ -34,6 +34,7 @@
 #include "../docks/FindInFilesDockWidget.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
 #include "../widgets/OpenMpInspectorWidget.hpp"
+#include "../views/threads/OsThreadsView.hpp"
 #include "../widgets/CaliperReportWidget.hpp"
 #include "../widgets/explorer/ProjectExplorerWidget.hpp"
 #include "../docks/SymbolsDockWidget.hpp"
@@ -334,6 +335,7 @@ void MainWindow::propagateThemeToAllWidgets() {
     deferOrReload(m_expressionEvaluatorWidget);
     deferOrReload(m_mpiDiagnosticsWidget);
     deferOrReload(m_openMpInspectorWidget);
+    deferOrReload(m_osThreadsView);
     deferOrReload(m_caliperReportWidget);
     deferOrReload(m_referenceManualWidget);
     deferOrReload(m_terminalDock);

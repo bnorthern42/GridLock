@@ -4,6 +4,9 @@
  */
 
 #include "MainWindow.hpp"
+#include "../../core/hpc/threads/GridlockPthreadTrace.h"
+#include "../../core/hpc/threads/OsThreadTracker.hpp"
+#include "../views/threads/OsThreadsView.hpp"
 
 #include <algorithm>
 
@@ -266,6 +269,26 @@ bool MainWindow::runTargetWithoutDebuggerWorkflow() {
             replayMode, gridlock::core::ConfigManager::instance().workspacePath());
         for (auto it = replayEnv.constBegin(); it != replayEnv.constEnd(); ++it) {
             env.insert(it.key(), it.value());
+        }
+    }
+    if (ps.enablePthreadTracing) {
+        const QString pthreadSo = gridlock::core::hpc::threads::OsThreadTracker::resolvePthreadLibraryPath();
+        if (!pthreadSo.isEmpty()) {
+            const QString prevPreload = env.value(QStringLiteral("LD_PRELOAD")).trimmed();
+            env.insert(QStringLiteral("LD_PRELOAD"),
+                       prevPreload.isEmpty() ? pthreadSo : (prevPreload + QLatin1Char(':') + pthreadSo));
+            static std::atomic<uint32_t> s_runPtSeq{1u};
+            const QString traceFile = QDir::temp().filePath(
+                QStringLiteral("gridlock_pthread_run_%1_%2.trace")
+                    .arg(QCoreApplication::applicationPid())
+                    .arg(s_runPtSeq.fetch_add(1u)));
+            QFile::remove(traceFile);
+            env.insert(QStringLiteral(GRIDLOCK_PTHREAD_TRACE_FILE_ENV), traceFile);
+            env.insert(QStringLiteral(GRIDLOCK_PTHREAD_RANK_ENV), QStringLiteral("0"));
+            if (m_osThreadsView) {
+                m_osThreadsView->clearData();
+                m_osThreadsView->setTraceFilePath(traceFile);
+            }
         }
     }
     gridlock::core::applyCaliperEnv(env, gridlock::core::ConfigManager::instance().caliperConfig());

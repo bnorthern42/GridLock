@@ -536,6 +536,8 @@ void MainWindow::setupDocks() {
                    [this]() { return buildLazyCaliperReportWidget(); });
   addLazyBottomTab(QStringLiteral("OpenMpInspectorWidget"), tr("OpenMP Inspector"), QStringLiteral("Threading"),
                    [this]() { return buildLazyOpenMpInspectorWidget(); });
+  addLazyBottomTab(QStringLiteral("OsThreadsView"), tr("OS Threads & Locks"), QStringLiteral("Threading"),
+                   [this]() { return buildLazyOsThreadsView(); });
   addLazyBottomTab(QStringLiteral("HpcConsoleDock"), QStringLiteral("Package Manager"), QStringLiteral("Docs"),
                    [this]() { return buildLazyHpcConsoleWidget(); });
   addLazyBottomTab(QStringLiteral("TerminalDock"), QStringLiteral("Terminal"), QStringLiteral("Terminal"),

@@ -130,6 +130,7 @@ QList<LaunchConfiguration> LaunchConfigManager::loadForWorkspace(const QString& 
           cfg.mpiRanks = (std::max)(1, (*entry)["mpiRanks"].value_or(1));
           cfg.mpiArgs = QString::fromStdString((*entry)["mpiArgs"].value_or(""));
           cfg.enablePmpiQueueSidecar = (*entry)["enablePmpiQueueSidecar"].value_or(false);
+          cfg.enablePthreadTracing = (*entry)["enablePthreadTracing"].value_or(false);
           cfg.mpiReplayMode = QString::fromStdString((*entry)["mpiReplayMode"].value_or("off"));
           cfg.buildProfile = QString::fromStdString((*entry)["buildProfile"].value_or("Debug"));
           if (cfg.buildProfile.trimmed().isEmpty()) cfg.buildProfile = QStringLiteral("Debug");
@@ -167,6 +168,7 @@ QList<LaunchConfiguration> LaunchConfigManager::loadForWorkspace(const QString& 
     defCfg.mpiRanks = (std::max)(1, ps.mpiRanks);
     defCfg.mpiArgs = ps.mpiArgs;
     defCfg.enablePmpiQueueSidecar = ps.enablePmpiQueueSidecar;
+    defCfg.enablePthreadTracing = ps.enablePthreadTracing;
     defCfg.mpiReplayMode = ps.mpiReplayMode;
     defCfg.buildProfile = QStringLiteral("Debug");
     out.append(std::move(defCfg));
@@ -206,6 +208,7 @@ bool LaunchConfigManager::saveForWorkspace(const QString& workspacePath,
     entry.insert("mpiRanks", cfg.mpiRanks);
     entry.insert("mpiArgs", cfg.mpiArgs.trimmed().toStdString());
     entry.insert("enablePmpiQueueSidecar", cfg.enablePmpiQueueSidecar);
+    entry.insert("enablePthreadTracing", cfg.enablePthreadTracing);
     entry.insert("mpiReplayMode", cfg.mpiReplayMode.trimmed().toStdString());
     entry.insert("buildProfile", cfg.buildProfile.trimmed().toStdString());
 
@@ -307,6 +310,7 @@ void LaunchConfigManager::syncProjectSettingsFromConfig(const QString& workspace
   ps.mpiRanks = (std::max)(1, cfg.mpiRanks);
   ps.mpiArgs = cfg.mpiArgs.trimmed();
   ps.enablePmpiQueueSidecar = cfg.enablePmpiQueueSidecar;
+  ps.enablePthreadTracing = cfg.enablePthreadTracing;
   ps.mpiReplayMode = cfg.mpiReplayMode.trimmed().isEmpty() ? QStringLiteral("off") : cfg.mpiReplayMode.trimmed();
   cm.saveProjectSettings(ps);
   if (!cfg.targetBinary.trimmed().isEmpty()) {
