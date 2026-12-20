@@ -32,6 +32,7 @@
 #include <QToolTip>
 #include <QVBoxLayout>
 
+#include "../../../core/FileColorHighlightService.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "FileIconProvider.hpp"
 #include "QtAwesome.h"
@@ -178,6 +179,17 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
   public:
     using QFileSystemModel::QFileSystemModel;
     QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override {
+      if (role == Qt::BackgroundRole && index.isValid()) {
+        const auto& hl = gridlock::core::FileColorHighlightService::instance();
+        if (hl.isEnabled()) {
+          const QColor accent = hl.effectiveColorForPath(filePath(index));
+          if (accent.isValid()) {
+            const auto pal = gridlock::core::ThemeManager::activePalette();
+            return QBrush(gridlock::core::FileColorHighlightService::subtleTintBackground(
+                QColor(pal.canvasHex), accent, pal.isDark));
+          }
+        }
+      }
       if (role == Qt::ForegroundRole && index.isValid() && FileIconProvider::isBuildArtifactFile(fileInfo(index))) {
         auto& tm = gridlock::core::managers::ThemeManager::instance();
         QColor muted(tm.paletteForTheme(tm.activeThemeId()).textHex);
@@ -279,6 +291,33 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
 
   connect(&gridlock::core::managers::ThemeManager::instance(), &gridlock::core::managers::ThemeManager::themeModeChanged,
           this, [this](bool) { reloadStyle(); });
+  connect(&gridlock::core::FileColorHighlightService::instance(),
+          &gridlock::core::FileColorHighlightService::colorsChanged,
+          this, [this]() {
+            if (m_filteredFileModel && m_treeView && m_treeView->model() == m_filteredFileModel) {
+              const auto& hl = gridlock::core::FileColorHighlightService::instance();
+              const auto pal = gridlock::core::ThemeManager::activePalette();
+              const QColor baseBg(pal.canvasHex);
+              QList<QStandardItem*> stack{m_filteredFileModel->invisibleRootItem()};
+              while (!stack.isEmpty()) {
+                QStandardItem* cur = stack.takeFirst();
+                if (!cur) continue;
+                for (int r = 0; r < cur->rowCount(); ++r) {
+                  QStandardItem* child = cur->child(r, 0);
+                  if (!child) continue;
+                  const QColor accent = hl.effectiveColorForPath(child->data(Qt::UserRole).toString());
+                  if (accent.isValid()) {
+                    child->setBackground(QBrush(gridlock::core::FileColorHighlightService::subtleTintBackground(
+                        baseBg, accent, pal.isDark)));
+                  } else {
+                    child->setData(QVariant(), Qt::BackgroundRole);
+                  }
+                  if (child->hasChildren()) stack.append(child);
+                }
+              }
+            }
+            if (m_treeView && m_treeView->viewport()) m_treeView->viewport()->update();
+          });
 
   // Defer initial QFileSystemModel directory indexing until after MainWindow::show() paints the shell.
   const QPointer<ProjectExplorerWidget> self(this);

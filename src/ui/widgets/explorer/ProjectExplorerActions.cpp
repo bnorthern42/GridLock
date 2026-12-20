@@ -35,8 +35,10 @@
 #include <QStandardItem>
 #include <QtConcurrent/QtConcurrentRun>
 
+#include "../../../core/FileColorHighlightService.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
+#include "../../utils/FileColorHighlightUi.hpp"
 #include "../../utils/FileDialogHelper.hpp"
 #include "FileIconProvider.hpp"
 
@@ -359,7 +361,10 @@ void ProjectExplorerWidget::applyExplorerFilter(const QString& filterText) {
   QHash<QString, QStandardItem*> folderItems;
 
   auto& tm = gridlock::core::managers::ThemeManager::instance();
-  QColor mutedColor(tm.paletteForTheme(tm.activeThemeId()).textHex);
+  const auto pal = tm.paletteForTheme(tm.activeThemeId());
+  const QColor baseBg(pal.canvasHex);
+  const auto& hl = gridlock::core::FileColorHighlightService::instance();
+  QColor mutedColor(pal.textHex);
   mutedColor.setAlpha(128);
   const QBrush mutedBrush(mutedColor);
 
@@ -379,6 +384,10 @@ void ProjectExplorerWidget::applyExplorerFilter(const QString& filterText) {
         folderNode->setEditable(false);
         folderNode->setData(absFolder, Qt::UserRole);
         if (m_iconProvider) folderNode->setIcon(m_iconProvider->icon(QFileInfo(absFolder)));
+        if (const QColor accent = hl.effectiveColorForPath(absFolder); accent.isValid()) {
+          folderNode->setBackground(QBrush(gridlock::core::FileColorHighlightService::subtleTintBackground(
+              baseBg, accent, pal.isDark)));
+        }
         parentItem->appendRow(folderNode);
         folderItems.insert(curRel, folderNode);
       }
@@ -392,6 +401,10 @@ void ProjectExplorerWidget::applyExplorerFilter(const QString& filterText) {
     fileItem->setToolTip(m.relPath);
     if (m_iconProvider) fileItem->setIcon(m_iconProvider->icon(fi));
     if (FileIconProvider::isBuildArtifactFile(fi)) fileItem->setForeground(mutedBrush);
+    if (const QColor accent = hl.effectiveColorForPath(m.absPath); accent.isValid()) {
+      fileItem->setBackground(QBrush(gridlock::core::FileColorHighlightService::subtleTintBackground(
+          baseBg, accent, pal.isDark)));
+    }
     parentItem->appendRow(fileItem);
   }
 
@@ -545,6 +558,7 @@ void ProjectExplorerWidget::setRootPath(const QString& path) {
   const QString resolvedDir =
       !dirInfo.canonicalFilePath().isEmpty() ? dirInfo.canonicalFilePath() : QDir::cleanPath(dirInfo.absoluteFilePath());
   m_rootPath = resolvedDir;
+  gridlock::core::FileColorHighlightService::instance().setProjectRoot(resolvedDir);
   ++m_indexGeneration;
   m_indexingInProgress = false;
   m_fileIndexDirty = true;
@@ -808,6 +822,11 @@ void ProjectExplorerWidget::populateTreeContextMenu(QMenu* menu, const QModelInd
       QMessageBox::warning(this, tr("Delete Failed"), tr("Could not delete '%1'.").arg(selInfo.fileName()));
     }
   });
+
+  if (idx.isValid() && selInfo.exists()) {
+    (void)populateHighlightColorMenu(menu, selInfo.absoluteFilePath(), this,
+                                     [this](const QString& cfgPath) { emit openFileRequested(cfgPath); });
+  }
 
   menu->addSeparator();
   QAction* showHiddenAct = menu->addAction(tr("Show Hidden Files"));

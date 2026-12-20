@@ -291,6 +291,7 @@ core_src_files = [
   'src/core/git/GitPlumbingService.cpp',
   'src/core/git/GitCommitGraph.cpp',
   'src/core/git/GitPowerOpsHistoryExtras.cpp',
+  'src/core/FileColorHighlightService.cpp',
   'src/core/managers/ConfigManager.cpp',
   'src/core/managers/ConfigManagerPreferences.cpp',
   'src/core/managers/ConfigManagerToml.cpp',
@@ -347,6 +348,7 @@ core_moc_headers = [
   'src/core/lsp/ClangdLspClient.hpp',
   'src/core/lsp/FortlsLspClient.hpp',
   'src/core/utils/WorkspaceGitBranchProbe.hpp',
+  'src/core/FileColorHighlightService.hpp',
   'src/core/git/GitNotesService.hpp',
   'src/core/git/GitPowerOpsService.hpp',
   'src/core/git/GitSetupConfigService.hpp',
@@ -668,6 +670,7 @@ ui_src_files = [
   'src/ui/dialogs/search/CommandPaletteDialog.cpp', 'src/ui/dialogs/search/CommandPaletteMatcher.cpp', 'src/ui/dialogs/search/CommandPaletteRender.cpp',
   'src/ui/EditorTabManager.cpp', 'src/ui/EditorTabManagerSplits.cpp', 'src/ui/EditorTabManagerPlugins.cpp',
   'src/ui/widgets/explorer/ProjectExplorerWidget.cpp', 'src/ui/widgets/explorer/ProjectExplorerActions.cpp',
+  'src/ui/utils/FileColorHighlightUi.cpp',
   'src/ui/widgets/explorer/FileIconProvider.cpp', 'src/ui/widgets/ExpressionEvaluatorWidget.cpp',
   'src/ui/widgets/explorer/InlineFindBar.cpp', 'src/ui/widgets/explorer/InlineFindBarSearch.cpp', 'src/ui/widgets/console/HpcConsoleWidget.cpp', 'src/ui/widgets/console/HpcConsoleFormatting.cpp', 'src/ui/widgets/explorer/SpackManager.cpp',
   'src/ui/views/disassembly/DisassemblyView.cpp', 'src/ui/views/disassembly/DisassemblyViewActions.cpp', 'src/ui/views/disassembly/DisassemblyAnalysis.cpp', 'src/ui/views/disassembly/DisassemblyCfgBuilder.cpp',
@@ -738,7 +741,7 @@ ui_moc_headers = [
   'src/ui/dialogs/project/ProjectSettingsDialog.hpp', 'src/ui/dialogs/project/LaunchConfigDialog.hpp', 'src/ui/dialogs/project/EnvVarsEditorWidget.hpp', 'src/ui/dialogs/project/ProjectWizard.hpp',
   'src/ui/style/WorkstationProxyStyle.hpp',
   'src/ui/dialogs/search/CommandPaletteDialog.hpp',
-  'src/ui/EditorTabManager.hpp', 'src/ui/utils/FileDialogHelper.hpp', 'src/ui/views/editor/SourceCodeTypes.hpp',
+  'src/ui/EditorTabManager.hpp', 'src/ui/utils/FileColorHighlightUi.hpp', 'src/ui/utils/FileDialogHelper.hpp', 'src/ui/views/editor/SourceCodeTypes.hpp',
   'src/ui/widgets/console/HpcConsoleWidget.hpp', 'src/ui/widgets/explorer/ProjectExplorerWidget.hpp',
   'src/ui/widgets/ExpressionEvaluatorWidget.hpp', 'src/ui/widgets/explorer/InlineFindBar.hpp',
   'src/ui/views/disassembly/DisassemblyView.hpp', 'src/ui/widgets/HtmlDocBrowser.hpp', 'src/ui/widgets/ReferenceManualWidget.hpp',
@@ -1945,6 +1948,19 @@ test_git_dock_ui = executable('test_git_dock_ui',
   build_by_default : false,
 )
 test('test_git_dock_ui', test_git_dock_ui,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+test_file_color_highlight = executable('test_file_color_highlight',
+  ['tests/core/test_file_color_highlight.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_file_color_highlight.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, gridlock_core_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_file_color_highlight', test_file_color_highlight,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 

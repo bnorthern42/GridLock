@@ -160,6 +160,13 @@ AppearanceSettingsPage::AppearanceSettingsPage(QWidget* parent)
     m_colorizeIconsCheck = new QCheckBox(tr("Enable Colorful File Icons"), this);
     form->addRow(QString(), m_colorizeIconsCheck);
 
+    m_fileColorHighlightCheck = new QCheckBox(tr("Enable file and tab color highlighting"), this);
+    m_fileColorHighlightCheck->setObjectName(QStringLiteral("fileColorHighlightCheck"));
+    m_fileColorHighlightCheck->setAccessibleName(tr("Enable file and tab color highlighting"));
+    m_fileColorHighlightCheck->setToolTip(
+        tr("Allow per-project color tinting for files and folders in the Project Explorer and editor tabs."));
+    form->addRow(QString(), m_fileColorHighlightCheck);
+
     m_uiFontFamilyCombo = new QComboBox(this);
     m_uiFontFamilyCombo->setObjectName(QStringLiteral("uiFontFamilyCombo"));
     m_uiFontFamilyCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -524,6 +531,9 @@ bool AppearanceSettingsPage::isDarkMode() const {
 }
 QString AppearanceSettingsPage::fileTreeStyle() const { return m_fileTreeStyleCombo->currentText(); }
 bool AppearanceSettingsPage::colorizeIcons() const { return m_colorizeIconsCheck->isChecked(); }
+bool AppearanceSettingsPage::fileColorHighlightEnabled() const {
+    return m_fileColorHighlightCheck && m_fileColorHighlightCheck->isChecked();
+}
 QString AppearanceSettingsPage::uiFontFamily() const { return m_uiFontFamilyCombo->currentText(); }
 int AppearanceSettingsPage::uiFontSize() const { return m_uiFontSizeBox->value(); }
 QString AppearanceSettingsPage::codeFontFamily() const { return m_codeFontFamilyCombo->currentText(); }
@@ -544,8 +554,9 @@ void AppearanceSettingsPage::loadFromSettings() {
                               ? activeId
                               : s.value(QStringLiteral("appearance/theme"), QStringLiteral("gridlock_slate")).toString();
     const QVector<QWidget*> ctrls = {m_darkModeCheck, m_themeCombo, m_fileTreeStyleCombo, m_colorizeIconsCheck,
-                                     m_uiFontFamilyCombo, m_uiFontSizeBox, m_codeFontFamilyCombo, m_codeFontSizeBox,
-                                     m_memoryMapColorSchemeCombo, m_reducedMotionCheck};
+                                     m_fileColorHighlightCheck, m_uiFontFamilyCombo, m_uiFontSizeBox,
+                                     m_codeFontFamilyCombo, m_codeFontSizeBox, m_memoryMapColorSchemeCombo,
+                                     m_reducedMotionCheck};
     for (QWidget* w : ctrls) if (w) w->blockSignals(true);
 
     reloadThemeList(theme);
@@ -566,6 +577,10 @@ void AppearanceSettingsPage::loadFromSettings() {
         s.value(QStringLiteral("appearance/file_tree_style"), QStringLiteral("Comfortable")).toString());
     if (ftsIdx >= 0) m_fileTreeStyleCombo->setCurrentIndex(ftsIdx);
     m_colorizeIconsCheck->setChecked(s.value(QStringLiteral("appearance/colorize_icons"), true).toBool());
+    if (m_fileColorHighlightCheck) {
+        m_fileColorHighlightCheck->setChecked(
+            s.value(QStringLiteral("appearance/file_color_highlight"), false).toBool());
+    }
 
     const QString savedUiFam =
         s.value(QStringLiteral("appearance/ui_font_family"),

@@ -6,6 +6,7 @@
 #include "PreferencesDialog.hpp"
 #include "../../input/KeyChordDispatcher.hpp"
 #include "../../mainwindow/MainWindow.hpp"
+#include "../../../core/FileColorHighlightService.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/DocsetManager.hpp"
@@ -344,6 +345,8 @@ void PreferencesDialog::apply() {
     if (m_appearancePage) {
         s.setValue("appearance/theme", m_appearancePage->selectedTheme()); s.setValue("appearance/dark_mode", m_appearancePage->isDarkMode());
         s.setValue("appearance/file_tree_style", m_appearancePage->fileTreeStyle()); s.setValue("appearance/colorize_icons", m_appearancePage->colorizeIcons());
+        gridlock::core::FileColorHighlightService::instance().setEnabled(
+            m_appearancePage->fileColorHighlightEnabled(), true);
         s.setValue("appearance/ui_font_family", m_appearancePage->uiFontFamily()); s.setValue("appearance/ui_font_size", m_appearancePage->uiFontSize());
         s.setValue("appearance/code_font_family", m_appearancePage->codeFontFamily()); s.setValue("appearance/code_font_size", m_appearancePage->codeFontSize());
         s.sync();

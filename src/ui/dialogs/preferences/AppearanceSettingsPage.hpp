@@ -40,6 +40,8 @@ public:
     QString fileTreeStyle() const;
     /// @brief Returns true if file-type icon colorization is enabled.
     bool colorizeIcons() const;
+    /// @brief Returns true if optional file and editor tab color highlighting is enabled.
+    bool fileColorHighlightEnabled() const;
     /// @brief Returns the selected UI font family name.
     QString uiFontFamily() const;
     /// @brief Returns the selected UI font point size.
@@ -118,6 +120,7 @@ private:
     QCheckBox* m_darkModeCheck = nullptr;
     QComboBox* m_fileTreeStyleCombo = nullptr;
     QCheckBox* m_colorizeIconsCheck = nullptr;
+    QCheckBox* m_fileColorHighlightCheck = nullptr;
     QComboBox* m_uiFontFamilyCombo = nullptr;
     QSpinBox* m_uiFontSizeBox = nullptr;
     QComboBox* m_codeFontFamilyCombo = nullptr;

@@ -26,6 +26,7 @@
 #include "../core/managers/ThemeManager.hpp"
 #include "../core/utils/SafeFileLoader.hpp"
 #include "../core/utils/SourcePathMapper.hpp"
+#include "utils/FileColorHighlightUi.hpp"
 #include "views/editor/CsvTablePreviewWidget.hpp"
 #include "views/editor/SourceCodeView.hpp"
 
@@ -79,10 +80,10 @@ EditorTabManager::EditorTabManager(QWidget* parent)
         }
     };
 
-    m_primaryTabWidget = new QTabWidget(m_splitter);
+    m_primaryTabWidget = new TintedEditorTabWidget(m_splitter);
     configureEditorTabWidget(m_primaryTabWidget, QStringLiteral("PrimaryEditorTabs"));
 
-    m_secondaryTabWidget = new QTabWidget(m_splitter);
+    m_secondaryTabWidget = new TintedEditorTabWidget(m_splitter);
     configureEditorTabWidget(m_secondaryTabWidget, QStringLiteral("SecondaryEditorTabs"));
     m_secondaryTabWidget->hide();
 

@@ -436,6 +436,7 @@ add_library(gridlock_core STATIC
   src/core/git/GitPlumbingService.cpp
   src/core/git/GitCommitGraph.cpp
   src/core/git/GitPowerOpsHistoryExtras.cpp
+  src/core/FileColorHighlightService.cpp
   src/core/managers/ConfigManager.cpp
   src/core/managers/ConfigManagerPreferences.cpp
   src/core/managers/ConfigManagerToml.cpp
@@ -490,6 +491,7 @@ add_library(gridlock_core STATIC
   src/core/lsp/ClangdLspClient.hpp
   src/core/lsp/FortlsLspClient.hpp
   src/core/utils/WorkspaceGitBranchProbe.hpp
+  src/core/FileColorHighlightService.hpp
   src/core/git/GitNotesService.hpp
   src/core/git/GitPowerOpsService.hpp
   src/core/git/GitSetupConfigService.hpp
@@ -803,6 +805,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/EditorTabManagerPlugins.cpp
   src/ui/widgets/explorer/ProjectExplorerWidget.cpp
   src/ui/widgets/explorer/ProjectExplorerActions.cpp
+  src/ui/utils/FileColorHighlightUi.cpp
   src/ui/widgets/explorer/FileIconProvider.cpp
   src/ui/widgets/ExpressionEvaluatorWidget.cpp
   src/ui/widgets/explorer/InlineFindBar.cpp
@@ -934,6 +937,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/style/WorkstationProxyStyle.hpp
   src/ui/dialogs/search/CommandPaletteDialog.hpp
   src/ui/EditorTabManager.hpp
+  src/ui/utils/FileColorHighlightUi.hpp
   src/ui/utils/FileDialogHelper.hpp
   src/ui/views/editor/SourceCodeTypes.hpp
   src/ui/widgets/console/HpcConsoleWidget.hpp
@@ -1726,6 +1730,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(test_git_notes_service tests/core/test_git_notes_service.cpp)
   target_link_libraries(test_git_notes_service PRIVATE gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(test_git_notes_service test_git_notes_service)
+
+  add_executable(test_file_color_highlight tests/core/test_file_color_highlight.cpp)
+  target_link_libraries(test_file_color_highlight PRIVATE gridlock_ui gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(test_file_color_highlight test_file_color_highlight)
 
   add_executable(test_git_power_ops_service tests/core/test_git_power_ops_service.cpp)
   target_link_libraries(test_git_power_ops_service PRIVATE gridlock_core Qt6::Test)

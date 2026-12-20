@@ -26,6 +26,7 @@
 #include "../core/utils/BufferRecoveryJournal.hpp"
 #include "../core/utils/SafeFileLoader.hpp"
 #include "../core/utils/SourcePathMapper.hpp"
+#include "utils/FileColorHighlightUi.hpp"
 #include "views/editor/EditorBreadcrumbBar.hpp"
 #include "views/editor/SourceCodeView.hpp"
 
@@ -713,6 +714,13 @@ void EditorTabManager::populateTabBarContextMenu(QMenu* menu, QTabWidget* tabWid
     openDisasmDownAct->setObjectName(QStringLiteral("tabActionOpenDisassemblySplitDown"));
     menu->addSeparator();
     menu->addAction(tr("Switch to Header/Source (Alt+O)"), this, [this]() { (void)switchHeaderSource(); });
+    if (hasValidTab) {
+        if (QWidget* tabPage = tabWidget->widget(effectiveIdx)) {
+            const QString tabPath = tabPage->property("absolutePath").toString();
+            (void)populateHighlightColorMenu(menu, tabPath, this,
+                                             [this](const QString& cfgPath) { (void)openFile(cfgPath); });
+        }
+    }
 }
 
 void EditorTabManager::showTabBarContextMenu(QTabWidget* tabWidget, const QPoint& pos) {
