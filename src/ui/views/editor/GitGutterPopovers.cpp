@@ -5,6 +5,7 @@
 
 #include "GitGutterPopovers.hpp"
 
+#include "../../../core/git/GitNotesService.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 
 #include <QApplication>
@@ -77,6 +78,17 @@ GitBlameCommitCard::GitBlameCommitCard(QWidget* parent) : QFrame(parent) {
   hf.setBold(true);
   m_hashLabel->setFont(hf);
 
+  m_noteBadgeBtn = new QPushButton(tr("Note"), this);
+  m_noteBadgeBtn->setObjectName(QStringLiteral("gitBlameNoteBadgeBtn"));
+  m_noteBadgeBtn->setCursor(Qt::PointingHandCursor);
+  m_noteBadgeBtn->setAccessibleName(tr("Open Git note for this commit"));
+  m_noteBadgeBtn->setVisible(false);
+  connect(m_noteBadgeBtn, &QPushButton::clicked, this, [this]() {
+    const QString hash = m_fullHash;
+    hide();
+    if (!hash.isEmpty()) emit openCommitNoteRequested(hash);
+  });
+
   m_copyBtn = new QPushButton(tr("Copy Commit Hash"), this);
   m_copyBtn->setCursor(Qt::PointingHandCursor);
   connect(m_copyBtn, &QPushButton::clicked, this, [this]() {
@@ -85,6 +97,7 @@ GitBlameCommitCard::GitBlameCommitCard(QWidget* parent) : QFrame(parent) {
   });
 
   header->addWidget(m_hashLabel, 1);
+  header->addWidget(m_noteBadgeBtn, 0);
   header->addWidget(m_copyBtn, 0);
   layout->addLayout(header);
 
@@ -95,10 +108,47 @@ GitBlameCommitCard::GitBlameCommitCard(QWidget* parent) : QFrame(parent) {
   m_summaryLabel = new QLabel(this);
   m_summaryLabel->setWordWrap(true);
   layout->addWidget(m_summaryLabel);
+
+  m_notesService = new core::git::GitNotesService(this);
+  connect(m_notesService, &core::git::GitNotesService::noteShown, this,
+          [this](quint64, const QString& commitHash, const QString& noteText,
+                 const core::git::GitNotesOpResult& res) {
+            if (commitHash != m_fullHash) return;
+            setCommitNotePreview(res.ok ? noteText : QString());
+          });
 }
 
-void GitBlameCommitCard::showCommit(const core::git::GitBlameLine& info, const QPoint& globalPos) {
+void GitBlameCommitCard::setCommitNotePreview(const QString& noteText) {
+  if (!m_noteBadgeBtn) return;
+  const QString clean = noteText.trimmed();
+  if (clean.isEmpty()) {
+    m_noteBadgeBtn->setVisible(false);
+    m_noteBadgeBtn->setToolTip(QString());
+    return;
+  }
+  const auto pal = core::managers::ThemeManager::activePalette();
+  const QFont uiF = core::managers::ThemeManager::uiFont();
+  const QString ptStr = QString::number((std::max)(8.0, (uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.0) - 0.5), 'f', 1);
+  m_noteBadgeBtn->setStyleSheet(QStringLiteral(
+      "QPushButton#gitBlameNoteBadgeBtn { background-color: %1; color: %2; border: 1px solid %1; "
+      "  border-radius: 3px; padding: 1px 6px; font-size: %3pt; font-weight: 700; }"
+      "QPushButton#gitBlameNoteBadgeBtn:focus { border: 1.5px solid %4; outline: none; }")
+                                    .arg(pal.accentHex, pal.contrastTextFor(pal.accentHex), ptStr, pal.textHex));
+  const QString preview = clean.size() > 240 ? (clean.left(240) + QStringLiteral("...")) : clean;
+  m_noteBadgeBtn->setToolTip(tr("Git Note (click to open in Notes tab):\n%1").arg(preview));
+  m_noteBadgeBtn->setVisible(true);
+}
+
+void GitBlameCommitCard::showCommit(const core::git::GitBlameLine& info, const QPoint& globalPos,
+                                    const QString& repoRoot) {
   m_fullHash = info.fullHash;
+  setCommitNotePreview(QString());
+  if (m_notesService) {
+    m_notesService->cancelAll();
+    if (!repoRoot.trimmed().isEmpty() && !m_fullHash.isEmpty()) {
+      m_notesService->showNote(repoRoot.trimmed(), m_fullHash);
+    }
+  }
   const QString ts = info.authorTime > 0
                          ? QDateTime::fromSecsSinceEpoch(info.authorTime, QTimeZone::utc())
                                .toLocalTime()

@@ -809,6 +809,9 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/widgets/mpi/MpiMessageQueueWidget.cpp
   src/ui/widgets/OpenMpInspectorWidget.cpp
   src/ui/views/threads/OsThreadsView.cpp
+  src/ui/docks/git/GitDockWidget.cpp
+  src/ui/docks/git/GitNotesTab.cpp
+  src/ui/docks/git/GitStagingTab.cpp
   src/ui/widgets/CaliperReportWidget.cpp
   src/ui/widgets/caliper/CaliperProfileModel.cpp
   src/ui/widgets/caliper/CaliperFlamegraphWidget.cpp
@@ -932,6 +935,9 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/widgets/mpi/MpiRmaAuditWidget.hpp
   src/ui/widgets/OpenMpInspectorWidget.hpp
   src/ui/views/threads/OsThreadsView.hpp
+  src/ui/docks/git/GitDockWidget.hpp
+  src/ui/docks/git/GitNotesTab.hpp
+  src/ui/docks/git/GitStagingTab.hpp
   src/ui/widgets/CaliperReportWidget.hpp
   src/ui/widgets/caliper/CaliperFlamegraphWidget.hpp
   src/ui/widgets/caliper/CaliperTimelineWidget.hpp
@@ -1678,6 +1684,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(test_git_power_ops_service tests/core/test_git_power_ops_service.cpp)
   target_link_libraries(test_git_power_ops_service PRIVATE gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(test_git_power_ops_service test_git_power_ops_service)
+
+  add_executable(test_git_dock_ui tests/ui/test_git_dock_ui.cpp)
+  target_link_libraries(test_git_dock_ui PRIVATE gridlock_ui gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(test_git_dock_ui test_git_dock_ui)
 
   add_executable(test_execution_control_core tests/core/test_execution_control_core.cpp)
   target_link_libraries(test_execution_control_core PRIVATE gridlock_hpc Qt6::Test)

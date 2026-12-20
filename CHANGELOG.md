@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added an OS Threads & Locks panel displaying active threads, lock contention metrics, deadlock warnings, and an opt-in launch toggle for pthread tracing.
 - Added an async `git notes` service supporting custom namespaces, add/append/copy/remove/prune, and notes ref fetch/push.
 - Added an async Git operations service for bisect, worktrees, reflog, stash, rerere, commit/history ops, blame ignore-revs, signature status, and bundle/archive export.
+- Added a Git dock with Notes (custom namespaces, inline editing, fetch/push) and Staging/Hunks tabs plus stash controls and blame popover note indicators.
 
 ### Changed
 - Sized the Preferences left navigation sidebar dynamically to snugly fit `HPC Integration` and child items, removing excess trailing blank space.
