@@ -275,6 +275,7 @@ cc_library(
         "src/core/refactor/RefactorRegistry.cpp",
         "src/core/refactor/RefactorService.cpp",
         "src/core/refactor/LspRefactorAdapter.cpp",
+        "src/core/refactor/WorkspaceEditTransaction.cpp",
         "src/core/refactor/languages/LineCommentAction.cpp",
         "src/core/refactor/languages/CRefactorProvider.cpp",
         "src/core/refactor/languages/CppRefactorProvider.cpp",
@@ -632,6 +633,7 @@ UI_MOC_HEADERS = [
     "src/ui/dialogs/memory/StructLayoutDialog.hpp",
     "src/ui/dialogs/debugger/AttachProcessDialog.hpp",
     "src/ui/dialogs/debugger/CheckpointDialog.hpp",
+    "src/ui/dialogs/RefactorPreviewDialog.hpp",
     "src/ui/dialogs/debugger/ConditionalBreakpointDialog.hpp",
     "src/ui/dialogs/debugger/EventPointEditorDialog.hpp",
     "src/ui/widgets/debugger/ActionPipelineEditorWidget.hpp",
@@ -778,6 +780,8 @@ cc_library(
         "src/ui/views/editor/SourceCodeViewGutter.cpp",
         "src/ui/views/editor/SourceCodeViewGutterPaint.cpp",
         "src/ui/views/editor/SourceCodeViewOverlays.cpp",
+        "src/ui/views/editor/EditorRefactorController.cpp",
+        "src/ui/dialogs/RefactorPreviewDialog.cpp",
         "src/ui/views/editor/SourceCodeViewInteraction.cpp",
         "src/ui/views/editor/SourceCodeViewInputEvents.cpp",
         "src/ui/views/editor/SourceCodeViewHover.cpp",
@@ -1746,4 +1750,21 @@ cc_test(
     linkopts = QT6_TEST_LINKOPTS,
     tags = ["exclusive"],
     deps = [":gridlock_ui", ":test_lsp_inlay_hints_moc"],
+)
+
+qt_moc_cpp(
+    name = "test_refactor_editor_integration_moc",
+    src = "tests/ui/test_refactor_editor_integration.cpp",
+)
+
+cc_test(
+    name = "test_refactor_editor_integration",
+    srcs = [
+        "tests/ui/test_refactor_editor_integration.cpp",
+        ":gridlock_resources_cpp",
+    ],
+    copts = QT_WIDGET_TEST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    tags = ["exclusive"],
+    deps = [":gridlock_ui", ":test_refactor_editor_integration_moc"],
 )

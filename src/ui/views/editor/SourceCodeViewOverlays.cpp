@@ -5,6 +5,7 @@
  */
 
 #include "SourceCodeView.hpp"
+#include "EditorRefactorController.hpp"
 #include "GitGutterPopovers.hpp"
 #include "../../../core/lsp/FortlsLspClient.hpp"
 #include "SourceCodeEditingHelpers.hpp"
@@ -827,16 +828,7 @@ int SourceCodeView::currentLineNumber() const {
 }
 
 void SourceCodeView::toggleLineComment() {
-    if (m_readOnly) return;
-    const auto& sels = m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
-    const size_t ln = m_engine.offset_to_point(sels.primary().active_byte).line;
-    const auto lr = m_engine.line_range(ln);
-    const std::string lineTxt = m_engine.line_text(ln);
-    size_t ws = 0;
-    while (ws < lineTxt.size() && (lineTxt[ws] == ' ' || lineTxt[ws] == '\t')) ++ws;
-    if (lineTxt.compare(ws, 3, "// ") == 0) m_engine.replace_range(lr.start_byte + ws, 3, "");
-    else if (lineTxt.compare(ws, 2, "//") == 0) m_engine.replace_range(lr.start_byte + ws, 2, "");
-    else m_engine.replace_range(lr.start_byte + ws, 0, "// ");
+    (void)EditorRefactorController::toggleLineComment(this);
 }
 
 void SourceCodeView::setExecutionLineOnly(int lineOneBased) {

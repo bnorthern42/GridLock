@@ -5,6 +5,7 @@
  */
 
 #include "SourceCodeView.hpp"
+#include "EditorRefactorController.hpp"
 #include "GitGutterPopovers.hpp"
 #include "SnippetHoverCard.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
@@ -227,6 +228,9 @@ QMenu* SourceCodeView::createEditorContextMenuAt(const QPoint& editorPos) {
         menu->addAction(tr("Refactor..."), this, &SourceCodeView::triggerRefactorAtCursor)
             ->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R));
     }
+    QMenu* refactorSub = menu->addMenu(tr("Refactor / Code Manipulation"));
+    refactorSub->setObjectName(QStringLiteral("editorContextRefactorMenu"));
+    EditorRefactorController::populateRefactorMenu(refactorSub, this, window() ? window() : this);
     (void)populateGitContextSubmenu(menu, clickedLine, clickGlobalPos);
     menu->addSeparator();
     menu->addAction(tr("Go to Definition"), this, &SourceCodeView::triggerGoToDefinition)->setShortcut(QKeySequence(Qt::Key_F12));

@@ -63,6 +63,7 @@
 #include "../views/memory/RegisterView.hpp"
 #include "../views/mpi/ServerRackView.hpp"
 #include "../views/editor/SourceCodeView.hpp"
+#include "../views/editor/EditorRefactorController.hpp"
 #include "../widgets/ExpressionEvaluatorWidget.hpp"
 #include "../widgets/LazyWidgetHost.hpp"
 #include "../widgets/console/HpcConsoleWidget.hpp"
@@ -647,6 +648,8 @@ void MainWindow::setupMenu() {
     connect(fmtSelAct, &QAction::triggered, this, [this]() {
         if (auto* sv = sourceCodeView()) sv->formatSelection();
     });
+    EditorRefactorController::attachEditMenuRefactorSubmenu(
+        editMenu, [this]() { return sourceCodeView(); }, this);
     registerEditMenuBinaryPatchActions(editMenu);
     editMenu->addSeparator();
     QAction* prefAction = editMenu->addAction(tr("Pre&ferences..."));
