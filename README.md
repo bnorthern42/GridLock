@@ -36,28 +36,88 @@ GridLock unifies editing, building, parallel debugging, memory analysis, and bin
 
 ## Core Pillars
 
-### 1. Parallel & Distributed Debugging First
-- **Simultaneous Multi-Rank Control:** Coordinate 1 to 256 MPI ranks via `mpirun`/`mpiexec`, switch across dynamic rank sub-groups (`All Ranks`, `Root`, `Workers`, `Stopped`, `Diverged`, custom ranges), attach to running `/proc` OpenMPI, MPICH, PMIx, and Slurm jobs (`Ctrl+Alt+P`), or connect to remote `gdbserver` / QEMU / SSH targets via [`remote.toml`](examples/remote.toml).
-- **`[MPI WAIT]` Collective Alignment, Semantic Validation & Late-Rank Skew:** Automatically unwinds MPI/OpenMPI-PAL/UCX/Libfabric progress loops to the exact user solver callsite, presents a **Collective Alignment Matrix** (`Caller Location`, `MPI Collective`, `Rank Set`, `Status`), validates cross-rank `MPI_Op`, datatype signature, element count, `root`, `MPI_IN_PLACE` aliasing, and non-blocking collective (`MPI_Ibcast`/`MPI_Iallreduce`) ordering with a `"Jump to Late Rank"` skew action, and guards against single-rank collective resume deadlocks.
-- **Point-to-Point Message Queue, Derived `MPI_Datatype` Decoding & `MPI_Request` Inspector:** Inspects per-rank **Posted Receives**, **Unexpected Messages**, **Active Sends**, and **Open `MPI_Request` Handles** (`MPIR` queues + optional `LD_PRELOAD` `libgridlock_pmpi.so` POSIX SHM sidecar), decodes leading payload elements for derived `contiguous`/`vector`/`indexed`/`struct`/`subarray` datatypes, and flags datatype-signature, tag, or partner mismatches plus overwritten or orphaned requests before `MPI_Finalize`.
-- **Rank-Aware Editor, Sub-Communicator Filtering, Cartesian Grid, OpenMP Inspector & Server Rack:** Inline per-rank value lenses directly at end-of-line, automatic cross-rank control-flow and numerical divergence (`NaN`/`Inf`/outlier) highlights, STAT-style Merged Parallel Stack Trees, sub-communicator filtering (`MPI_Comm_split`/`dup`/`create*`) across **Server Rack**, **Differential Grid**, and **Call Stack** with a 2D/3D `MPI_Cart_create` topology overlay, nested OpenMP OMPD/`libgomp` team & multi-scope ICV inspection, `.omp_data_*` variable unpacking, barrier straggler jump, lock/critical deadlock detection, `depend(in|out|inout)` task DAG, and single-host `/proc` CPU/NUMA pinning.
+### 1. Parallel & Distributed Debugging
 
-### 2. Custom Native Editor Engine (`PieceTable` + `TreeSitterService`)
-- **Zero-Copy Large-File Performance:** UTF-8 byte-addressed `PieceTable` backed by `QFile::map` (`mmap`) opens and paints `64+ MiB` / `1,000,000+`-line source files, solver logs, and disassembly dumps smoothly without hidden `QTextDocument` mirrors.
-- **Modern Multi-Pane, Git Gutter & Multi-Cursor Editing:** Side-by-side and stacked `EditorSplitContainer` splits (`Ctrl+\`, `:vsp`, `:sp`, `:only`, `Ctrl+W`), cross-file cursor jump-list history (`Ctrl+O` / `Ctrl+I`), one-key Header/Source switching (`Alt+O` / `:A`), multi-cursor (`Ctrl+D`), UTF-8 rectangular column box selection (`Shift+Alt+Drag`), deterministic `clang-format` & `fprettify` formatting (`Ctrl+Shift+I` / `:Format`), **Hybrid Relative Line Numbers** (`editor.relative_line_numbers`, Preferences + `:set rnu`/`nornu`/`rnu!`/`rnu?`), **Mouse-Resizable Dynamic Gutter** with automatic event-point floor & double-click reset, synchronized multi-pane Git Blame gutter lanes (`Alt+B`) with slim diff strips and hunk revert popovers (`Alt+G`), and unified `AnchorStore` tracking for breakpoints, rank PCs, diagnostics, folds, and plugin extmarks.
-- **AST Intelligence, Full LSP 3.17 & Snippets:** `TreeSitterService`-powered `Go to Symbol` (`Ctrl+Shift+O` / Command Palette `@`), AST/preprocessor code folding (`za`/`zo`/`zc`/`zM`/`zR`), Markdown syntax highlighting, incremental AST selection (`Alt+Up` / `Alt+Down`), pinned **Sticky Scope Headers**, calm `clangd` & `fortls` completions with side-by-side preview drawer (`LspCompletionPopup`, suppressed cleanly on Vim command-mode entry and focus loss), Code Actions & Quick Fixes (`Alt+Enter` + bottom **Code Diagnostics** dock with `Quick Fix` & `Fix All`), virtual Inlay Hints, Signature Help, Call & Type Hierarchy Explorer, Semantic Token modifiers & `#if 0` dimming, `snippets.toml` live templates with multi-forge pack importer ([Snippets Guide](docs/Snippets.md)), Search Everywhere (`Double Shift` / `Ctrl+P`), offline Dash/Zeal `.docset` and Unix `man` page viewer (`F1`, built on native Qt6 Widgets `QTextBrowser` HTML with Back/Forward history, `Ctrl+F` find, zoom, section selection, clickable `printf(3)` cross-references, and `man -Thtml` / plain-text fallback; no `QtWebEngine`, QML, or GPU required; see [Reference Manual Guide](docs/Reference-Manual-and-Package-Search.md)), `QtAwesome` (Font Awesome 7) vector iconography, and 19 customizable dark/light themes.
-- **Opt-In Vim Modal Editing & `What-Key` Chords (`editor.vim_mode`):** Full `Normal`, `Insert`, `Visual`, `VisualLine`, and `Ctrl+V` `VisualBlock` modes with Emacs/Neovim-style multi-stroke `KeyChordDispatcher` and floating `WhatKeyPopup` (`<leader>` & `Ctrl+K` chord trees), counted motions, composable `[count][operator][motion | text-object]` editing, registers (`""`, `"0`, `"a`-`"z`, `"_`, `"+`), AST text objects (`if/af`, `ic/ac`, `il/al`), `.` dot-repeat, `q`/`@`/`@@` macros, and an inline `:` Ex command bar (`:w`, `:q`, `:wq`, `:vsp`, `:sp`, `:only`, `:A`, `:AV`, `:AS`, `:Format`, `:<line>`, `:[%]s/pat/rep/[gi]`, `:noh`, `:set vim`/`novim`, `:set rnu`/`nornu`/`rnu!`/`rnu?`) with full debugger shortcut passthrough.
+| Capability | Features |
+| :--- | :--- |
+| MPI Debugging | Synchronized control of up to 256 ranks, dynamic rank groups, live process attachment, OpenMPI, MPICH, PMIx and Slurm |
+| Collective Analysis | Collective alignment matrix, semantic validation, late-rank detection and collective deadlock prevention |
+| Message Inspection | Posted receives, unexpected messages, active sends, MPI requests and derived datatype decoding |
+| Parallel State | Inline rank values, control-flow divergence, NaN/Inf detection and merged parallel stack trees |
+| Process Topology | Sub-communicators, Cartesian grids, server rack visualization and CPU/NUMA affinity |
+| OpenMP | Nested teams, ICV inspection, barrier analysis, lock deadlocks and task dependency graphs |
+| OS Threads & Locks | `LD_PRELOAD` pthread contention tracking, wait-for deadlock cycle detection and AB-BA lock-order warnings |
+| Remote Debugging | SSH, gdbserver and QEMU targets |
 
-### 3. Unified Execution Control Center (`Ctrl+Shift+B`)
-- **Consolidated Event Points:** Manage source breakpoints, pending symbolic `-f` function breakpoints, hardware data watchpoints (`Write`, `Read`, `Read/Write`), runtime catchpoints (`C++ throw`/`catch`, `syscall`, `fork`, `exec`), zero-recompile non-stopping tracepoints/logpoints, and MPI event points in one dockable **Execution Control Center** (`ExecutionControlDock`) and **Universal Create Event Point Dialog** (`EventPointEditorDialog`), while keeping the lightweight gutter popover (`ConditionalBreakpointDialog`) one right-click away.
-- **Composable Action Pipelines & Capabilities:** Attach ordered on-hit actions (`Suspend`, `Log message`, `Capture stack`, `Create checkpoint`, `Capture memory`, `Execute Lua script`, `Run debugger commands`, `Enable/Disable event point`, `Notify user`) with `depends_on_id` activation chaining, hit-count policies (`Always`, `EveryNthHit`, `AfterNthHit`, `Once`), `HitHistoryStore`, TOML/JSON preset export, and pre-execution `GDB/MI3` vs. `LLDB` capability validation.
-- **Signal Disposition, Execution Scope & Per-Rank CoW Checkpoints:** Configure POSIX `Stop`/`Print`/`Pass` matrices, GDB `scheduler-locking`, and per-rank Copy-on-Write `fork` checkpoints with honest `Not Evaluated` pre-attach safety checks, `/proc/[pid]/fd` + `/proc/[pid]/maps` hazard scanning, and bounded rolling retention caps for periodic event-triggered snapshots.
+<details>
+<summary><b>MPI collective analysis: technical details</b></summary>
 
-### 4. Binary Analysis, Scientific Visualization & LuaJIT Extensibility
-- **Deterministic `SOURCE | DEBUG | BINARY` Perspectives, Editable Layout Profiles & First-Class x86/ARM Assembly Debugging:** Clean three-mode perspective switching (`SOURCE`, `DEBUG`, `BINARY`) with editable built-in and custom **Layout Profiles** (`Preferences -> Appearance -> Docks & Panels`), single-file `.s`/`.S`/`.asm` builds (`-g -no-pie`, automatic `-nostartfiles` for `_start`, GNU `as` diagnostics), automatic `Disassembly` + `Registers` + `Memory View ($rsp/$sp)` focus and instruction-level `[ASM STEP]` (`stepi`/`nexti`), synthetic `[Registers & ELF Symbols]` inspection in the `Variables` dock, 2D Control Flow Graphs (`Space`), pseudo-C decompiler, SysV AMD64 ABI argument decoding (`rdi..r9`, `xmm0..xmm7`) with one-click `Cast Address as Type...`, and validated binary patching (`Alt+P`).
-- **Optional LLNL Caliper Profiling & Array / Timing Plotter:** Zero-build-dependency runtime integration with [LLNL Caliper](docs/Caliper-Integration.md) via **Execution Control Center -> PROFILING -> Caliper Profiler** (`CALI_CONFIG` presets, optional `LD_PRELOAD` injection, and `.cali` output capture) paired with the **Caliper Report** dock featuring sortable `cali-query` tables, pure-`QPainter` **Flamegraph / Icicle**, **Swimlane Timeline** (`event-trace`), **Multi-Run Compare** delta views, and the **Array & Timing Plotter** (`PNG` / `SVG` / `CSV` export).
-- **Memory & Scientific Visualization:** Fast `process_vm_readv` hex/ASCII diffing, DWARF struct layout & 64-byte cache-line padding inspector, `(StructType*)0x...` typed overlays, `LD_PRELOAD` heap-caller profiling, multi-rank 1D/2D/3D array & tensor plotting (`Ctrl+Alt+G`), topological pointer graphs, and a 64-bit programmer's calculator (`Ctrl+Alt+C`).
-- **Modular Plugin ABI v2.0 & LuaJIT Host:** Zero-padding LP64 pure-C99 ABI (`include/gridlock/plugin_*.h`, `0x00020000u`, PMPI SHM `v5`) with C++23 and optional Lua/LuaJIT (`libgridlock_lua.so`, `-Dlua=auto`) exposing `gl.buf` (including folds, inlay hints, snippet expansion, and async formatting), `gl.marks`, `gl.dbg` / `gl.mpi` (`eval`, `add_breakpoint`, `event_points`, `add_event_point`, `collectives`, `queues`, `send_mi_async`), `gl.editor` (`vim_mode`), `gl.ui` (split panes, `QtAwesome` `fa_icon` codes, 2D canvases), `gl.keymap` (`What-Key` chord groups & snippet bindings), `gl.autocmd` (`PaneFocusChanged`), and a live Plugin Playground (`-Dplugin_playground=true`).
+- `MPI_Op` and datatype signature validation
+- Element count and root consistency
+- `MPI_IN_PLACE` aliasing detection
+- Non-blocking collective ordering
+- OpenMPI, UCX and Libfabric progress-loop unwinding
+- Late-rank identification and navigation
+
+</details>
+
+### 2. Native Editor Engine
+
+Powered by a custom C++23 Piece Table and Tree-sitter architecture, independent of `QTextDocument`.
+
+| Capability | Features |
+| :--- | :--- |
+| Large Files | Memory-mapped, UTF-8-aware editing of 64+ MiB and million-line files |
+| Editing | Split panes, multi-cursor, rectangular selection, soft word wrap, formatting and navigation history |
+| Code Intelligence | LSP 3.17, completions, diagnostics, quick fixes, inlay hints, signature help and type/call hierarchies |
+| AST Navigation | Symbol search, structural selection, code folding and sticky scope headers |
+| Git & VCS | Top-level VCS menu, standalone Git dock, multi-lane commit graph, split diff inspector, inline blame, diff gutters, hunk staging/reversion, notes, bisect, worktrees and reflog |
+| Modal Editing | Vim modes, optional Emacs mode, macros, registers, text objects, Ex commands and What-Key chords |
+| Documentation | Offline Dash/Zeal docsets, Unix man pages and reference navigation |
+| Customization | Themes, theme importer, global `init.lua`, snippets, configurable gutters, keybindings and optional file/tab color highlighting |
+
+<details>
+<summary><b>Editor engine & tooling: technical details</b></summary>
+
+- Zero-copy `QFile::map` (`mmap`) UTF-8 byte-addressed `PieceTable` with unified `AnchorStore` tracking for breakpoints, rank PCs, diagnostics, folds and plugin extmarks
+- `clangd` and `fortls` LSP integration with `clang-format` / `fprettify` formatting (`Ctrl+Shift+I`), hybrid relative line numbers, mouse-resizable gutters and `snippets.toml` multi-forge pack import ([Snippets Guide](docs/Snippets.md))
+- Offline Dash/Zeal `.docset` and Unix `man` page viewer (`F1`) built on native Qt 6 Widgets `QTextBrowser` HTML with zero `QtWebEngine`, QML or GPU dependencies ([Reference Manual Guide](docs/Reference-Manual-and-Package-Search.md))
+
+</details>
+
+### 3. Unified Execution Control
+
+A centralized interface for managing debugger events, execution policies and runtime state across debugging sessions.
+
+| Capability | Features |
+| :--- | :--- |
+| Event Points | Breakpoints, watchpoints, catchpoints, tracepoints, logpoints and MPI events |
+| Action Pipelines | Ordered on-hit actions, conditional activation and hit-count policies |
+| Runtime Control | POSIX signal disposition, scheduler locking and execution scopes |
+| Checkpoints | Per-rank copy-on-write snapshots, hazard detection and rolling retention |
+| Debugger Backends | GDB/MI3 and LLDB-DAP with capability-aware validation |
+| Automation | Lua scripting, debugger commands, notifications and TOML/JSON presets |
+
+### 4. Binary Analysis, Visualization & Extensibility
+
+| Capability | Features |
+| :--- | :--- |
+| Assembly Debugging | Native x86/ARM assembly builds, instruction stepping and register inspection |
+| Binary Analysis | Disassembly, control-flow graphs, pseudo-C decompilation, ABI decoding and binary patching |
+| Memory Analysis | Live per-rank/thread memory diffing, DWARF layouts, cache-line inspection, typed overlays and pointer graphs |
+| Scientific Visualization | Multi-rank 1D/2D/3D array and tensor plotting with PNG, SVG and CSV export |
+| Performance Profiling | LLNL Caliper integration, flamegraphs, timelines and multi-run comparison |
+| Workspace Profiles | Dedicated Source, Debug and Binary perspectives with customizable layouts |
+| Plugin System | C99 ABI v2.1, C++23 and LuaJIT/Lua 5.4 extensions, custom panels, menu separators, patch/email hooks, file color highlights, canvases and debugger automation |
+
+<details>
+<summary><b>Plugin ABI v2.1 & LuaJIT host: technical details</b></summary>
+
+- Zero-padding LP64 pure-C99 ABI (`include/gridlock/plugin_*.h`, `0x00020001u`, PMPI SHM `v5`) with pre-launch env/arg hooks, `focus_rank`, file diagnostics and profile dataset sinks
+- Optional Lua/LuaJIT host (`libgridlock_lua.so`, `-Dlua=auto`) exposing `gl.buf`, `gl.marks`, `gl.dbg`/`gl.mpi`, `gl.editor`, `gl.ui`, `gl.keymap`, `gl.autocmd`, `gl.git` and `gl.colors`, plus live Plugin Playground (`-Dplugin_playground=true`)
+- First-class single-file `.s`/`.S`/`.asm` builds (`-g -no-pie`, automatic `-nostartfiles` for `_start`), SysV AMD64 ABI decoding and optional [LLNL Caliper](docs/Caliper-Integration.md) runtime capture
+
+</details>
 
 ---
 
