@@ -4,6 +4,7 @@
  */
 
 #include "GitWorktreesMaintenanceTab.hpp"
+#include "GitAdminMaintenancePanel.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../utils/FileDialogHelper.hpp"
 #include "../../widgets/EmptyStateItemView.hpp"
@@ -208,10 +209,22 @@ GitWorktreesMaintenanceTab::GitWorktreesMaintenanceTab(QWidget* parent) : QWidge
   maintBar1->addWidget(m_exportArchiveBtn);
   bottomLayout->addLayout(maintBar1);
 
+  m_adminPanel = new GitAdminMaintenancePanel(bottomPane);
+  connect(m_adminPanel, &GitAdminMaintenancePanel::outputProduced, this,
+          [this](const QString& text) {
+            if (m_rerereOutput) m_rerereOutput->setPlainText(text);
+          });
+  connect(m_adminPanel, &GitAdminMaintenancePanel::statusMessage, this,
+          [this](const QString& msg) {
+            if (m_statusLabel) m_statusLabel->setText(msg);
+            emit statusMessage(msg);
+          });
+  bottomLayout->addWidget(m_adminPanel);
+
   m_rerereOutput = new QPlainTextEdit(bottomPane);
   m_rerereOutput->setObjectName(QStringLiteral("gitRerereOutput"));
   m_rerereOutput->setReadOnly(true);
-  m_rerereOutput->setPlaceholderText(tr("Rerere and bundle/archive output will appear here."));
+  m_rerereOutput->setPlaceholderText(tr("Rerere, bundle/archive, and repository maintenance output will appear here."));
   m_rerereOutput->setAccessibleName(tr("Git maintenance command output"));
   bottomLayout->addWidget(m_rerereOutput, 1);
 
@@ -352,6 +365,7 @@ void GitWorktreesMaintenanceTab::setRepositoryRoot(const QString& repoRoot, bool
   m_submodulesTable->setRowCount(0);
   m_rerereOutput->clear();
   m_statusLabel->clear();
+  if (m_adminPanel) m_adminPanel->setRepositoryRoot(m_repoRoot);
   m_lfsStatusLabel->setText(tr("Git LFS: Unknown"));
   updateBlameIgnoreIndicator();
   if (loadNow && !m_repoRoot.isEmpty()) scheduleRefresh();

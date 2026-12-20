@@ -18,6 +18,8 @@ class QTableWidget;
 
 namespace gridlock::ui {
 
+class GitAdminMaintenancePanel;
+
 /**
  * @class GitWorktreesMaintenanceTab
  * @brief Manages Git worktrees, read-only submodule and LFS status, rerere cache inspection/GC,
@@ -42,6 +44,7 @@ class GitWorktreesMaintenanceTab final : public QWidget {
   [[nodiscard]] QLabel* lfsStatusLabel() const noexcept { return m_lfsStatusLabel; }
   [[nodiscard]] QLabel* blameIgnoreRevsLabel() const noexcept { return m_blameIgnoreRevsLabel; }
   [[nodiscard]] QPlainTextEdit* rerereOutput() const noexcept { return m_rerereOutput; }
+  [[nodiscard]] GitAdminMaintenancePanel* adminPanel() const noexcept { return m_adminPanel; }
 
  signals:
   void openWorktreeRequested(const QString& worktreePath);
@@ -85,6 +88,7 @@ class GitWorktreesMaintenanceTab final : public QWidget {
   QPushButton* m_exportBundleBtn = nullptr;
   QPushButton* m_verifyBundleBtn = nullptr;
   QPushButton* m_exportArchiveBtn = nullptr;
+  GitAdminMaintenancePanel* m_adminPanel = nullptr;
   QPlainTextEdit* m_rerereOutput = nullptr;
   QLabel* m_statusLabel = nullptr;
 };

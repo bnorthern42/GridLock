@@ -75,6 +75,7 @@ class TestGitDockUi final : public QObject {
     QVERIFY(dock.stagingTab() != nullptr);
     QVERIFY(dock.historyTab() != nullptr);
     QVERIFY(dock.worktreesTab() != nullptr);
+    QVERIFY(dock.worktreesTab()->adminPanel() != nullptr);
     QVERIFY(dock.branchesTab() != nullptr);
 
     // Initially no repo is open: EmptyStateItemView must be the active page, tables empty.
