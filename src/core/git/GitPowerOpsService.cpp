@@ -4,6 +4,7 @@
  */
 
 #include "GitPowerOpsService.hpp"
+#include "GitProcessTeardown.hpp"
 
 #include <QDir>
 #include <QFile>
@@ -51,7 +52,9 @@ QString readTrimmedFirstLine(const QString& path) {
 GitPowerOpsService::GitPowerOpsService(QObject* parent) : QObject(parent) {}
 
 GitPowerOpsService::~GitPowerOpsService() {
-  cancelAll();
+  ++m_generation;
+  m_activeProcesses.clear();
+  stopAndReapChildGitProcesses(this);
 }
 
 void GitPowerOpsService::cancelAll() {
@@ -59,10 +62,7 @@ void GitPowerOpsService::cancelAll() {
   const auto active = m_activeProcesses.values();
   m_activeProcesses.clear();
   for (const QPointer<QProcess>& proc : active) {
-    if (!proc) continue;
-    proc->disconnect(this);
-    if (proc->state() != QProcess::NotRunning) proc->kill();
-    proc->deleteLater();
+    cancelGitProcessAsync(proc.data());
   }
 }
 
@@ -71,11 +71,7 @@ void GitPowerOpsService::cancelRequest(uint64_t requestId) {
   if (it == m_activeProcesses.end()) return;
   const QPointer<QProcess> proc = it.value();
   m_activeProcesses.erase(it);
-  if (proc) {
-    proc->disconnect(this);
-    if (proc->state() != QProcess::NotRunning) proc->kill();
-    proc->deleteLater();
-  }
+  cancelGitProcessAsync(proc.data());
 }
 
 bool GitPowerOpsService::isSafeRevisionToken(const QString& token) {

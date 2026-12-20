@@ -4,6 +4,7 @@
  */
 
 #include "GitCommitInspectorWidget.hpp"
+#include "core/git/GitProcessTeardown.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../widgets/EmptyStateItemView.hpp"
 
@@ -48,10 +49,7 @@ class DiffGutterArea final : public QWidget {
 };
 
 void stopProcess(QPointer<QProcess>& proc) {
-  if (!proc) return;
-  proc->disconnect();
-  if (proc->state() != QProcess::NotRunning) proc->kill();
-  proc->deleteLater();
+  core::git::cancelGitProcessAsync(proc.data());
   proc = nullptr;
 }
 
@@ -441,7 +439,13 @@ GitCommitInspectorWidget::GitCommitInspectorWidget(QWidget* parent) : QWidget(pa
   reloadStyle();
 }
 
-GitCommitInspectorWidget::~GitCommitInspectorWidget() { cancelAllProcesses(); }
+GitCommitInspectorWidget::~GitCommitInspectorWidget() {
+  ++m_generation;
+  m_metaProc = nullptr;
+  m_filesProc = nullptr;
+  m_diffProc = nullptr;
+  core::git::stopAndReapChildGitProcesses(this);
+}
 
 void GitCommitInspectorWidget::cancelAllProcesses() {
   stopProcess(m_metaProc);

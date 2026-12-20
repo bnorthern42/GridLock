@@ -5,6 +5,7 @@
  */
 
 #include "GitCommitGraphView.hpp"
+#include "core/git/GitProcessTeardown.hpp"
 #include "GitCommitGraphDelegate.hpp"
 #include "GitCommitInspectorWidget.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
@@ -38,10 +39,7 @@ namespace {
 constexpr qsizetype kMaxGraphLogBytes = 4 * 1024 * 1024;
 
 void cancelLogProc(QPointer<QProcess>& proc) {
-  if (!proc) return;
-  proc->disconnect();
-  if (proc->state() != QProcess::NotRunning) proc->kill();
-  proc->deleteLater();
+  core::git::cancelGitProcessAsync(proc.data());
   proc = nullptr;
 }
 
@@ -145,7 +143,11 @@ GitCommitGraphView::GitCommitGraphView(QWidget* parent) : QWidget(parent) {
   reloadStyle();
 }
 
-GitCommitGraphView::~GitCommitGraphView() { cancelLogProc(m_logProc); }
+GitCommitGraphView::~GitCommitGraphView() {
+  ++m_generation;
+  m_logProc = nullptr;
+  core::git::stopAndReapChildGitProcesses(this);
+}
 
 void GitCommitGraphView::setRepositoryRoot(const QString& repoRoot, bool loadNow) {
   ++m_generation;

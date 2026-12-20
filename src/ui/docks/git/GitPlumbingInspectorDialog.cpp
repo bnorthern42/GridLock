@@ -476,25 +476,25 @@ void GitPlumbingInspectorDialog::reloadStyle() {
   if (m_catalogTable) m_catalogTable->verticalHeader()->setDefaultSectionSize(ctrlH);
 
   setStyleSheet(QStringLiteral(
-      "QDialog#GitPlumbingInspectorDialog { background-color: %1; color: %2; font-family: %8; font-size: %10pt; }"
+      "QDialog#GitPlumbingInspectorDialog { background-color: %1; color: %2; font-family: %7; font-size: %9pt; }"
       "QDialog#GitPlumbingInspectorDialog QGroupBox { border: 1px solid %4; border-radius: 3px; margin-top: 8px; padding-top: 6px; font-weight: 600; }"
       "QDialog#GitPlumbingInspectorDialog QGroupBox::title { subcontrol-origin: margin; left: 8px; padding: 0 4px; }"
       "QDialog#GitPlumbingInspectorDialog QPushButton { background-color: %3; color: %2; border: 1px solid %4; "
-      "  border-radius: 3px; padding: 2px 9px; min-height: %12px; font-family: %8; font-size: %10pt; font-weight: 600; }"
+      "  border-radius: 3px; padding: 2px 9px; min-height: %11px; font-family: %7; font-size: %9pt; font-weight: 600; }"
       "QDialog#GitPlumbingInspectorDialog QPushButton:hover { background-color: %5; border-color: %6; }"
       "QDialog#GitPlumbingInspectorDialog QPushButton:focus { border: 1.5px solid %6; outline: none; }"
-      "QDialog#GitPlumbingInspectorDialog QPushButton:disabled { background-color: %13; color: %14; border-color: %4; }"
-      "QDialog#GitPlumbingInspectorDialog QLineEdit { background-color: %15; color: %2; "
-      "  border: 1px solid %4; border-radius: 3px; padding: 2px 6px; min-height: %12px; font-family: %8; font-size: %10pt; }"
+      "QDialog#GitPlumbingInspectorDialog QPushButton:disabled { background-color: %12; color: %13; border-color: %4; }"
+      "QDialog#GitPlumbingInspectorDialog QLineEdit { background-color: %14; color: %2; "
+      "  border: 1px solid %4; border-radius: 3px; padding: 2px 6px; min-height: %11px; font-family: %7; font-size: %9pt; }"
       "QDialog#GitPlumbingInspectorDialog QLineEdit:focus { border: 1.5px solid %6; }"
       "QTableWidget#gitCommandCatalogTable { background-color: %1; alternate-background-color: %3; color: %2; "
-      "  border: 1px solid %4; font-family: %9; font-size: %11pt; }"
-      "QPlainTextEdit#gitPlumbingOutputView { background-color: %15; color: %2; border: 1px solid %4; "
-      "  border-radius: 3px; font-family: %9; font-size: %11pt; }"
-      "QLabel#gitPlumbingStatusLabel { color: %16; }")
+      "  border: 1px solid %4; font-family: %8; font-size: %10pt; }"
+      "QPlainTextEdit#gitPlumbingOutputView { background-color: %14; color: %2; border: 1px solid %4; "
+      "  border-radius: 3px; font-family: %8; font-size: %10pt; }"
+      "QLabel#gitPlumbingStatusLabel { color: %15; }")
                     .arg(pal.canvasHex, pal.textHex, pal.surfaceHex, pal.borderHex,
-                         pal.hoverHex, pal.accentHex, pal.accentTextHex, uiStack, codeStack)
-                    .arg(uiPt, codePt)
+                         pal.hoverHex, pal.accentHex, uiStack, codeStack, uiPt)
+                    .arg(codePt)
                     .arg(ctrlH)
                     .arg(pal.disabledBgHex, pal.disabledTextHex, pal.inputHex, pal.mutedTextHex));
 }

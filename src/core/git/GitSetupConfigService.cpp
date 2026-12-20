@@ -4,6 +4,7 @@
  */
 
 #include "GitSetupConfigService.hpp"
+#include "GitProcessTeardown.hpp"
 
 #include <QDir>
 #include <QFileInfo>
@@ -58,7 +59,9 @@ QSet<QString> listBugReportFiles(const QString& outDir) {
 GitSetupConfigService::GitSetupConfigService(QObject* parent) : QObject(parent) {}
 
 GitSetupConfigService::~GitSetupConfigService() {
-  cancelAll();
+  ++m_generation;
+  m_activeProcesses.clear();
+  stopAndReapChildGitProcesses(this);
 }
 
 void GitSetupConfigService::cancelAll() {
@@ -66,10 +69,7 @@ void GitSetupConfigService::cancelAll() {
   const auto active = m_activeProcesses.values();
   m_activeProcesses.clear();
   for (const QPointer<QProcess>& proc : active) {
-    if (!proc) continue;
-    proc->disconnect(this);
-    if (proc->state() != QProcess::NotRunning) proc->kill();
-    proc->deleteLater();
+    cancelGitProcessAsync(proc.data());
   }
 }
 
@@ -78,11 +78,7 @@ void GitSetupConfigService::cancelRequest(uint64_t requestId) {
   if (it == m_activeProcesses.end()) return;
   QPointer<QProcess> proc = it.value();
   m_activeProcesses.erase(it);
-  if (proc) {
-    proc->disconnect(this);
-    if (proc->state() != QProcess::NotRunning) proc->kill();
-    proc->deleteLater();
-  }
+  cancelGitProcessAsync(proc.data());
 }
 
 bool GitSetupConfigService::isSafeConfigKey(const QString& key) {

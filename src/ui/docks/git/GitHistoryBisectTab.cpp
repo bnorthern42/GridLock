@@ -4,6 +4,7 @@
  */
 
 #include "GitHistoryBisectTab.hpp"
+#include "core/git/GitProcessTeardown.hpp"
 #include "GitCommitGraphView.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../widgets/EmptyStateItemView.hpp"
@@ -80,12 +81,7 @@ QColor signatureBadgeColor(QChar code, const core::ThemeManager::ThemePalette& p
 }
 
 void cancelProcess(QPointer<QProcess>& proc) {
-  if (!proc) return;
-  proc->disconnect();
-  if (proc->state() != QProcess::NotRunning) {
-    proc->kill();
-  }
-  proc->deleteLater();
+  core::git::cancelGitProcessAsync(proc.data());
   proc = nullptr;
 }
 
@@ -358,8 +354,9 @@ GitHistoryBisectTab::GitHistoryBisectTab(QWidget* parent) : QWidget(parent) {
 
 GitHistoryBisectTab::~GitHistoryBisectTab() {
   ++m_generation;
-  cancelProcess(m_logProc);
-  cancelProcess(m_auxProc);
+  m_logProc = nullptr;
+  m_auxProc = nullptr;
+  core::git::stopAndReapChildGitProcesses(this);
 }
 
 void GitHistoryBisectTab::setRepositoryRoot(const QString& repoRoot, bool loadNow) {

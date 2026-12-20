@@ -4,6 +4,7 @@
  */
 
 #include "GitStagingTab.hpp"
+#include "core/git/GitProcessTeardown.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../widgets/EmptyStateItemView.hpp"
 
@@ -38,10 +39,7 @@ bool isMutatingStagingPowerOp(const QString& op) {
 }
 
 void cancelProc(QPointer<QProcess>& p) {
-  if (!p) return;
-  p->disconnect();
-  if (p->state() != QProcess::NotRunning) p->kill();
-  p->deleteLater();
+  core::git::cancelGitProcessAsync(p.data());
   p = nullptr;
 }
 
@@ -133,9 +131,10 @@ GitStagingTab::GitStagingTab(QWidget* parent)
 
 GitStagingTab::~GitStagingTab() {
   ++m_generation;
-  cancelProc(m_statusProc);
-  cancelProc(m_diffProc);
-  cancelProc(m_mutProc);
+  m_statusProc = nullptr;
+  m_diffProc = nullptr;
+  m_mutProc = nullptr;
+  core::git::stopAndReapChildGitProcesses(this);
 }
 
 void GitStagingTab::setupUi() {

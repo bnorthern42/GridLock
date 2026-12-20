@@ -4,6 +4,7 @@
  */
 
 #include "GitNotesService.hpp"
+#include "GitProcessTeardown.hpp"
 
 #include <QDir>
 #include <QFileInfo>
@@ -70,7 +71,9 @@ QVector<GitNoteEntry> parseNotesListOutput(const QString& stdoutText) {
 GitNotesService::GitNotesService(QObject* parent) : QObject(parent) {}
 
 GitNotesService::~GitNotesService() {
-  cancelAll();
+  ++m_generation;
+  m_activeProcesses.clear();
+  stopAndReapChildGitProcesses(this);
 }
 
 QString GitNotesService::normalizeNotesRef(const QString& ref) {
@@ -117,12 +120,7 @@ void GitNotesService::cancelAll() {
   const auto active = m_activeProcesses.values();
   m_activeProcesses.clear();
   for (const QPointer<QProcess>& proc : active) {
-    if (!proc) continue;
-    proc->disconnect(this);
-    if (proc->state() != QProcess::NotRunning) {
-      proc->kill();
-    }
-    proc->deleteLater();
+    cancelGitProcessAsync(proc.data());
   }
 }
 
@@ -131,13 +129,7 @@ void GitNotesService::cancelRequest(uint64_t requestId) {
   if (it == m_activeProcesses.end()) return;
   const QPointer<QProcess> proc = it.value();
   m_activeProcesses.erase(it);
-  if (proc) {
-    proc->disconnect(this);
-    if (proc->state() != QProcess::NotRunning) {
-      proc->kill();
-    }
-    proc->deleteLater();
-  }
+  cancelGitProcessAsync(proc.data());
 }
 
 uint64_t GitNotesService::failAsync(const QString& op,

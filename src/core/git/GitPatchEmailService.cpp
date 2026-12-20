@@ -4,6 +4,7 @@
  */
 
 #include "GitPatchEmailService.hpp"
+#include "GitProcessTeardown.hpp"
 
 #include <QDir>
 #include <QFile>
@@ -38,17 +39,18 @@ QString firstNonEmptyLine(const QString& text) {
 
 GitPatchEmailService::GitPatchEmailService(QObject* parent) : QObject(parent) {}
 
-GitPatchEmailService::~GitPatchEmailService() { cancelAll(); }
+GitPatchEmailService::~GitPatchEmailService() {
+  ++m_generation;
+  m_activeProcesses.clear();
+  stopAndReapChildGitProcesses(this);
+}
 
 void GitPatchEmailService::cancelAll() {
   ++m_generation;
   const auto active = m_activeProcesses.values();
   m_activeProcesses.clear();
   for (const QPointer<QProcess>& proc : active) {
-    if (!proc) continue;
-    proc->disconnect(this);
-    if (proc->state() != QProcess::NotRunning) proc->kill();
-    proc->deleteLater();
+    cancelGitProcessAsync(proc.data());
   }
 }
 
@@ -57,11 +59,7 @@ void GitPatchEmailService::cancelRequest(uint64_t requestId) {
   if (it == m_activeProcesses.end()) return;
   QPointer<QProcess> proc = it.value();
   m_activeProcesses.erase(it);
-  if (proc) {
-    proc->disconnect(this);
-    if (proc->state() != QProcess::NotRunning) proc->kill();
-    proc->deleteLater();
-  }
+  cancelGitProcessAsync(proc.data());
 }
 
 bool GitPatchEmailService::isSafeRefSpec(const QString& ref) {

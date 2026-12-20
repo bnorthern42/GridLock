@@ -4,6 +4,7 @@
  */
 
 #include "GitPlumbingService.hpp"
+#include "GitProcessTeardown.hpp"
 
 #include <QFileInfo>
 #include <QProcess>
@@ -31,17 +32,18 @@ bool hasControlChars(const QString& s) {
 
 GitPlumbingService::GitPlumbingService(QObject* parent) : QObject(parent) {}
 
-GitPlumbingService::~GitPlumbingService() { cancelAll(); }
+GitPlumbingService::~GitPlumbingService() {
+  ++m_generation;
+  m_activeProcesses.clear();
+  stopAndReapChildGitProcesses(this);
+}
 
 void GitPlumbingService::cancelAll() {
   ++m_generation;
   const auto active = m_activeProcesses.values();
   m_activeProcesses.clear();
   for (const QPointer<QProcess>& proc : active) {
-    if (!proc) continue;
-    proc->disconnect(this);
-    if (proc->state() != QProcess::NotRunning) proc->kill();
-    proc->deleteLater();
+    cancelGitProcessAsync(proc.data());
   }
 }
 
@@ -50,11 +52,7 @@ void GitPlumbingService::cancelRequest(uint64_t requestId) {
   if (it == m_activeProcesses.end()) return;
   QPointer<QProcess> proc = it.value();
   m_activeProcesses.erase(it);
-  if (proc) {
-    proc->disconnect(this);
-    if (proc->state() != QProcess::NotRunning) proc->kill();
-    proc->deleteLater();
-  }
+  cancelGitProcessAsync(proc.data());
 }
 
 bool GitPlumbingService::isSafeRefOrObject(const QString& rev) {

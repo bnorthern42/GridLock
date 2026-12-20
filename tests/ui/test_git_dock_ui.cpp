@@ -35,6 +35,8 @@
 #include <QToolButton>
 #include <QProcess>
 #include <QPushButton>
+#include <QRegularExpression>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStackedWidget>
 #include <QStandardPaths>
@@ -597,6 +599,81 @@ class TestGitDockUi final : public QObject {
 
     // Active perspective must remain Source.
     QCOMPARE(mw.workspacePerspectiveKind(), gridlock::ui::MainWindow::WorkspacePerspective::Source);
+  }
+
+  void testGitDialogsQssAndProcessTeardownWarnings() {
+    static QStringList s_capturedWarnings;
+    s_capturedWarnings.clear();
+    static QtMessageHandler s_prevHandler = nullptr;
+    s_prevHandler = qInstallMessageHandler([](QtMsgType type, const QMessageLogContext& ctx, const QString& msg) {
+      if (type == QtWarningMsg || type == QtCriticalMsg) {
+        s_capturedWarnings.append(msg);
+      }
+      if (s_prevHandler) s_prevHandler(type, ctx, msg);
+    });
+    auto restoreMsgHandler = qScopeGuard([]() {
+      qInstallMessageHandler(s_prevHandler);
+      s_prevHandler = nullptr;
+    });
+
+    QTemporaryDir repoDir;
+    QVERIFY(repoDir.isValid());
+    const bool hasGit = !QStandardPaths::findExecutable(QStringLiteral("git")).isEmpty();
+    if (hasGit) {
+      QVERIFY(runGit(repoDir.path(), {QStringLiteral("init")}));
+      QVERIFY(runGit(repoDir.path(), {QStringLiteral("config"), QStringLiteral("user.name"), QStringLiteral("Tester")}));
+      QVERIFY(runGit(repoDir.path(), {QStringLiteral("config"), QStringLiteral("user.email"), QStringLiteral("t@gridlock.local")}));
+      QFile f(QDir(repoDir.path()).filePath(QStringLiteral("a.txt")));
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+      f.write("hello\n");
+      f.close();
+      QVERIFY(runGit(repoDir.path(), {QStringLiteral("add"), QStringLiteral("a.txt")}));
+      QVERIFY(runGit(repoDir.path(), {QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("init")}));
+    }
+
+    // 1. Constructing GitPlumbingInspectorDialog & GitPatchEmailDialog must have zero unreplaced %N tokens
+    //    and emit zero QString::arg warnings.
+    {
+      gridlock::ui::GitPlumbingInspectorDialog plumbingDlg(repoDir.path());
+      gridlock::ui::GitPatchEmailDialog patchDlg(repoDir.path());
+      plumbingDlg.reloadStyle();
+      patchDlg.reloadStyle();
+
+      const QRegularExpression unreplacedRe(QStringLiteral("%[0-9]+"));
+      QVERIFY2(!unreplacedRe.match(plumbingDlg.styleSheet()).hasMatch(),
+               qPrintable(QStringLiteral("Unreplaced placeholder in GitPlumbingInspectorDialog QSS: %1")
+                              .arg(plumbingDlg.styleSheet())));
+      QVERIFY2(!unreplacedRe.match(patchDlg.styleSheet()).hasMatch(),
+               qPrintable(QStringLiteral("Unreplaced placeholder in GitPatchEmailDialog QSS: %1")
+                              .arg(patchDlg.styleSheet())));
+    }
+
+    // 2. Destroying GitDockWidget and Git services while git processes are actively running
+    //    must reap cleanly with zero "QProcess: Destroyed while process" warnings.
+    if (hasGit) {
+      auto dock = std::make_unique<gridlock::ui::GitDockWidget>();
+      dock->setRepositoryRoot(repoDir.path());
+      dock->openNotesTab();
+      dock->tabWidget()->setCurrentIndex(1);
+      dock->openHistoryTab();
+      dock->openWorktreesTab();
+      dock->openBranchesTab();
+      if (dock->historyTab() && dock->historyTab()->graphView()) dock->historyTab()->graphView()->refresh();
+      if (dock->stagingTab()) dock->stagingTab()->refreshAll();
+      if (dock->historyTab()) dock->historyTab()->refresh();
+      if (dock->notesTab()) dock->notesTab()->refreshAll();
+      if (dock->branchesTab()) dock->branchesTab()->refresh();
+      // Destroy immediately while async git processes are in flight.
+      dock.reset();
+      QCoreApplication::processEvents();
+    }
+
+    for (const QString& w : s_capturedWarnings) {
+      QVERIFY2(!w.contains(QStringLiteral("QString::arg"), Qt::CaseInsensitive),
+               qPrintable(QStringLiteral("Unexpected QString::arg warning: %1").arg(w)));
+      QVERIFY2(!w.contains(QStringLiteral("QProcess: Destroyed while process"), Qt::CaseInsensitive),
+               qPrintable(QStringLiteral("Unexpected QProcess teardown warning: %1").arg(w)));
+    }
   }
 };
 

@@ -4,6 +4,7 @@
  */
 
 #include "GitWorkflowService.hpp"
+#include "GitProcessTeardown.hpp"
 
 #include <QDir>
 #include <QFileInfo>
@@ -32,7 +33,9 @@ bool hasControlChars(const QString& s) {
 GitWorkflowService::GitWorkflowService(QObject* parent) : QObject(parent) {}
 
 GitWorkflowService::~GitWorkflowService() {
-  cancelAll();
+  ++m_generation;
+  m_activeProcesses.clear();
+  stopAndReapChildGitProcesses(this);
 }
 
 void GitWorkflowService::cancelAll() {
@@ -40,10 +43,7 @@ void GitWorkflowService::cancelAll() {
   const auto active = m_activeProcesses.values();
   m_activeProcesses.clear();
   for (const QPointer<QProcess>& proc : active) {
-    if (!proc) continue;
-    proc->disconnect(this);
-    if (proc->state() != QProcess::NotRunning) proc->kill();
-    proc->deleteLater();
+    cancelGitProcessAsync(proc.data());
   }
 }
 
@@ -52,11 +52,7 @@ void GitWorkflowService::cancelRequest(uint64_t requestId) {
   if (it == m_activeProcesses.end()) return;
   QPointer<QProcess> proc = it.value();
   m_activeProcesses.erase(it);
-  if (proc) {
-    proc->disconnect(this);
-    if (proc->state() != QProcess::NotRunning) proc->kill();
-    proc->deleteLater();
-  }
+  cancelGitProcessAsync(proc.data());
 }
 
 bool GitWorkflowService::isSafeRefName(const QString& ref) {
