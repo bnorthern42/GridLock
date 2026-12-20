@@ -548,8 +548,11 @@ void GitSetupConfigDialog::reloadStyle() {
   if (m_diagOutput) m_diagOutput->setFont(codeF);
   setStyleSheet(QStringLiteral(
       "QDialog#GitSetupConfigDialog { background-color: %1; color: %2; }"
-      "QDialog#GitSetupConfigDialog QLabel#gitSetupStatusLabel { color: %3; }")
-                    .arg(pal.canvasHex, pal.textHex, pal.mutedTextHex));
+      "QDialog#GitSetupConfigDialog QLabel#gitSetupStatusLabel { color: %3; }"
+      "QDialog#GitSetupConfigDialog QLineEdit:focus, QDialog#GitSetupConfigDialog QComboBox:focus, "
+      "QDialog#GitSetupConfigDialog QSpinBox:focus, QDialog#GitSetupConfigDialog QPushButton:focus, "
+      "QDialog#GitSetupConfigDialog QTableWidget:focus { border: 1px solid %4; }")
+                    .arg(pal.canvasHex, pal.textHex, pal.mutedTextHex, pal.accentHex));
 }
 
 }  // namespace gridlock::ui

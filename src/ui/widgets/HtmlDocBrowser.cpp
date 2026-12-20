@@ -80,28 +80,34 @@ HtmlDocBrowser::HtmlDocBrowser(QWidget* parent) : QWidget(parent) {
 
     m_backBtn = new QPushButton(tr("Back"), m_navBar);
     m_backBtn->setObjectName(QStringLiteral("htmlDocBackBtn"));
+    m_backBtn->setAccessibleName(tr("Navigate back in documentation history"));
     m_backBtn->setToolTip(tr("Navigate back in documentation history (Alt+Left)"));
     m_backBtn->setEnabled(false);
 
     m_forwardBtn = new QPushButton(tr("Forward"), m_navBar);
     m_forwardBtn->setObjectName(QStringLiteral("htmlDocForwardBtn"));
+    m_forwardBtn->setAccessibleName(tr("Navigate forward in documentation history"));
     m_forwardBtn->setToolTip(tr("Navigate forward in documentation history (Alt+Right)"));
     m_forwardBtn->setEnabled(false);
 
     m_findBtn = new QPushButton(tr("Find"), m_navBar);
     m_findBtn->setObjectName(QStringLiteral("htmlDocFindBtn"));
+    m_findBtn->setAccessibleName(tr("Find in documentation page"));
     m_findBtn->setToolTip(tr("Find text in current page (Ctrl+F)"));
 
     m_zoomOutBtn = new QPushButton(QStringLiteral("A-"), m_navBar);
     m_zoomOutBtn->setObjectName(QStringLiteral("htmlDocZoomOutBtn"));
+    m_zoomOutBtn->setAccessibleName(tr("Zoom out documentation"));
     m_zoomOutBtn->setToolTip(tr("Zoom out (Ctrl+-)"));
 
     m_zoomResetBtn = new QPushButton(QStringLiteral("100%"), m_navBar);
     m_zoomResetBtn->setObjectName(QStringLiteral("htmlDocZoomResetBtn"));
+    m_zoomResetBtn->setAccessibleName(tr("Reset documentation zoom"));
     m_zoomResetBtn->setToolTip(tr("Reset zoom (Ctrl+0)"));
 
     m_zoomInBtn = new QPushButton(QStringLiteral("A+"), m_navBar);
     m_zoomInBtn->setObjectName(QStringLiteral("htmlDocZoomInBtn"));
+    m_zoomInBtn->setAccessibleName(tr("Zoom in documentation"));
     m_zoomInBtn->setToolTip(tr("Zoom in (Ctrl++)"));
 
     m_statusLabel = new QLabel(m_navBar);
@@ -128,15 +134,19 @@ HtmlDocBrowser::HtmlDocBrowser(QWidget* parent) : QWidget(parent) {
 
     m_findEdit = new QLineEdit(m_findBar);
     m_findEdit->setObjectName(QStringLiteral("htmlDocFindEdit"));
+    m_findEdit->setAccessibleName(tr("Find text in documentation"));
     m_findEdit->setPlaceholderText(tr("Find in page..."));
     m_findEdit->setClearButtonEnabled(true);
 
     m_findPrevBtn = new QPushButton(tr("Prev"), m_findBar);
     m_findPrevBtn->setObjectName(QStringLiteral("htmlDocFindPrevBtn"));
+    m_findPrevBtn->setAccessibleName(tr("Find previous match"));
     m_findNextBtn = new QPushButton(tr("Next"), m_findBar);
     m_findNextBtn->setObjectName(QStringLiteral("htmlDocFindNextBtn"));
+    m_findNextBtn->setAccessibleName(tr("Find next match"));
     m_findCloseBtn = new QPushButton(QStringLiteral("x"), m_findBar);
     m_findCloseBtn->setObjectName(QStringLiteral("htmlDocFindCloseBtn"));
+    m_findCloseBtn->setAccessibleName(tr("Close find bar"));
     m_findCloseBtn->setToolTip(tr("Close find bar (Esc)"));
     m_findStatusLabel = new QLabel(m_findBar);
     m_findStatusLabel->setObjectName(QStringLiteral("htmlDocFindStatusLabel"));

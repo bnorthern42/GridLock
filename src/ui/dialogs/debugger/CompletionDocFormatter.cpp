@@ -595,7 +595,8 @@ LspCompletionPreviewDrawer::LspCompletionPreviewDrawer(QWidget* parent) : QFrame
   setAttribute(Qt::WA_TranslucentBackground, true);
   setAttribute(Qt::WA_ShowWithoutActivating, true);
   setFocusPolicy(Qt::NoFocus);
-  setFixedWidth(360);
+  const int charW = (std::max)(7, QFontMetrics(core::managers::ThemeManager::uiFont()).averageCharWidth());
+  setFixedWidth(std::clamp(charW * 48, 320, 480));
 
   auto* root = new QVBoxLayout(this);
   root->setContentsMargins(12, 10, 12, 10);
@@ -641,6 +642,8 @@ void LspCompletionPreviewDrawer::reloadChrome() {
   const auto pal = core::managers::ThemeManager::activePalette();
   const QFont uiF = core::managers::ThemeManager::uiFont();
   const QFont codeF = core::managers::ThemeManager::codeFont();
+  const int charW = (std::max)(7, QFontMetrics(uiF).averageCharWidth());
+  setFixedWidth(std::clamp(charW * 48, 320, 480));
   QFont titleF = uiF;
   titleF.setBold(true);
   m_titleLabel->setFont(titleF);

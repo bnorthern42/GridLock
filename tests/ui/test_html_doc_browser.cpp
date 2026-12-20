@@ -300,6 +300,17 @@ private slots:
         // 5. Unknown ref: key fails cleanly with an error card rather than running `man ref:...`.
         QVERIFY(!ref.lookupSymbol(QStringLiteral("ref:does-not-exist")));
         QVERIFY(browser->browser()->toPlainText().contains(QStringLiteral("Reference guide not found")));
+
+        // 6. Accessibility names on glyph/abbreviated controls in HtmlDocBrowser & ReferenceManualWidget.
+        for (const QString& btnName : {QStringLiteral("htmlDocZoomOutBtn"),
+                                       QStringLiteral("htmlDocZoomResetBtn"),
+                                       QStringLiteral("htmlDocZoomInBtn"),
+                                       QStringLiteral("htmlDocFindCloseBtn"),
+                                       QStringLiteral("refDocsetsModeBtn"),
+                                       QStringLiteral("refManPagesModeBtn")}) {
+            auto* btn = ref.findChild<QPushButton*>(btnName);
+            QVERIFY2(btn != nullptr && !btn->accessibleName().trimmed().isEmpty(), qPrintable(btnName));
+        }
     }
 
     void testManPageViewerMissingManBinaryFallback() {

@@ -391,11 +391,26 @@ void RefactorPreviewDialog::reloadStyle() {
   qss += QStringLiteral("QDialog#refactorPreviewDialog QListWidget#refactorPreviewFilesList { background-color: ") +
          pal.headerHex + QStringLiteral("; color: ") + textFg +
          QStringLiteral("; border: 1px solid ") + pal.borderHex + QStringLiteral("; border-radius: 4px; }\n");
+  qss += QStringLiteral("QDialog#refactorPreviewDialog QListWidget#refactorPreviewFilesList:focus { border: 1px solid ") +
+         pal.accentHex + QStringLiteral("; }\n");
   qss += QStringLiteral("QDialog#refactorPreviewDialog QListWidget#refactorPreviewFilesList::item:selected { background-color: ") +
          selBg + QStringLiteral("; color: ") + textFg + QStringLiteral("; }\n");
   qss += QStringLiteral("QDialog#refactorPreviewDialog QTextEdit#refactorPreviewDiffView { background-color: ") +
          pal.canvasHex + QStringLiteral("; color: ") + textFg +
          QStringLiteral("; border: 1px solid ") + pal.borderHex + QStringLiteral("; border-radius: 4px; }\n");
+  qss += QStringLiteral("QDialog#refactorPreviewDialog QTextEdit#refactorPreviewDiffView:focus { border: 1px solid ") +
+         pal.accentHex + QStringLiteral("; }\n");
+  const QString btnHover = blendedHex(pal.headerHex, pal.accentHex, pal.isDark ? 0.16 : 0.10);
+  const QString btnFg = legibleHexOn(pal.textHex, pal.headerHex, pal);
+  qss += QStringLiteral("QDialog#refactorPreviewDialog QPushButton { background-color: ") + pal.headerHex +
+         QStringLiteral("; color: ") + btnFg + QStringLiteral("; border: 1px solid ") +
+         pal.borderHex + QStringLiteral("; border-radius: 4px; padding: 4px 12px; }\n");
+  qss += QStringLiteral("QDialog#refactorPreviewDialog QPushButton:hover { background-color: ") +
+         btnHover + QStringLiteral("; }\n");
+  qss += QStringLiteral("QDialog#refactorPreviewDialog QPushButton:focus { border: 1px solid ") +
+         pal.accentHex + QStringLiteral("; }\n");
+  qss += QStringLiteral("QDialog#refactorPreviewDialog QPushButton:disabled { color: ") + mutedFg +
+         QStringLiteral("; }\n");
   setStyleSheet(qss);
 
   renderSelectedDiff(m_filesList ? m_filesList->currentRow() : -1);

@@ -101,7 +101,9 @@ LspCompletionPopup::LspCompletionPopup(QWidget* parent)
   m_drawerToggleBtn->setObjectName(QStringLiteral("lspPreviewDrawerToggleBtn"));
   m_drawerToggleBtn->setFocusPolicy(Qt::NoFocus);
   m_drawerToggleBtn->setCursor(Qt::PointingHandCursor);
-  m_drawerToggleBtn->setFixedSize(20, 20);
+  const int toggleBtnDim =
+      (std::max)(20, QFontMetrics(core::managers::ThemeManager::uiFont()).height() + 4);
+  m_drawerToggleBtn->setFixedSize(toggleBtnDim, toggleBtnDim);
   m_drawerToggleBtn->setToolTip(tr("Toggle Detail & Snippet Preview Drawer (Ctrl+Space / Ctrl+Q)"));
   m_drawerToggleBtn->setAccessibleName(tr("Toggle Completion Preview Drawer"));
   m_drawerToggleBtn->installEventFilter(this);

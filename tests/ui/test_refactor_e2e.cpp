@@ -337,6 +337,8 @@ void TestRefactorE2E::testRefactorDialogsDarkAndLightThemeSmoke() {
   QVERIFY(extractDark != extractLight);
   QVERIFY(previewDark != previewLight);
   QVERIFY(previewHtmlDark != previewHtmlLight);
+  QVERIFY(previewDark.contains(QStringLiteral(":focus")));
+  QVERIFY(previewLight.contains(QStringLiteral(":focus")));
 }
 
 QTEST_MAIN(TestRefactorE2E)

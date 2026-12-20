@@ -253,15 +253,18 @@ DocsetViewerWidget::DocsetViewerWidget(QWidget* parent) : QWidget(parent) {
 
     m_docsetSelector = new QComboBox(this);
     m_docsetSelector->setObjectName(QStringLiteral("docsetBundleSelector"));
+    m_docsetSelector->setAccessibleName(tr("Documentation bundle filter"));
     m_docsetSelector->setMinimumWidth(112);
 
     m_searchEdit = new QLineEdit(this);
     m_searchEdit->setObjectName(QStringLiteral("docsetSearchEdit"));
+    m_searchEdit->setAccessibleName(tr("Search reference manual symbols"));
     m_searchEdit->setPlaceholderText(tr("Search Zeal / MPI / C / C++ symbols..."));
     m_searchEdit->setClearButtonEnabled(true);
 
     m_resultsList = new QListWidget(leftWidget);
     m_resultsList->setObjectName(QStringLiteral("docsetResultsList"));
+    m_resultsList->setAccessibleName(tr("Reference manual search results"));
     m_resultsList->setFrameShape(QFrame::NoFrame);
     leftLayout->addWidget(m_resultsList, 1);
 
@@ -722,6 +725,7 @@ ReferenceManualWidget::ReferenceManualWidget(QWidget* parent) : QWidget(parent) 
 
     m_docsetsModeBtn = new QPushButton(tr("DOCSETS"), m_headerBar);
     m_docsetsModeBtn->setObjectName(QStringLiteral("refDocsetsModeBtn"));
+    m_docsetsModeBtn->setAccessibleName(tr("Show offline docsets and built-in guides"));
     m_docsetsModeBtn->setToolTip(tr("Browse offline Zeal/Dash docsets and built-in MPI/ABI cards"));
     m_docsetsModeBtn->setCheckable(true);
     m_docsetsModeBtn->setChecked(true);
@@ -729,6 +733,7 @@ ReferenceManualWidget::ReferenceManualWidget(QWidget* parent) : QWidget(parent) 
 
     m_manPagesModeBtn = new QPushButton(tr("MAN PAGES"), m_headerBar);
     m_manPagesModeBtn->setObjectName(QStringLiteral("refManPagesModeBtn"));
+    m_manPagesModeBtn->setAccessibleName(tr("Show system man pages"));
     m_manPagesModeBtn->setToolTip(tr("Search local system man pages asynchronously"));
     m_manPagesModeBtn->setCheckable(true);
     m_manPagesModeBtn->setChecked(false);
@@ -741,6 +746,7 @@ ReferenceManualWidget::ReferenceManualWidget(QWidget* parent) : QWidget(parent) 
 
     m_quickTopicCombo = new QComboBox(m_headerBar);
     m_quickTopicCombo->setObjectName(QStringLiteral("refQuickTopicCombo"));
+    m_quickTopicCombo->setAccessibleName(tr("Quick reference topic selector"));
     m_quickTopicCombo->setToolTip(tr("Jump directly to a built-in MPI or ABI reference card"));
     m_quickTopicCombo->setMinimumWidth(132);
     m_quickTopicCombo->addItems({
@@ -828,6 +834,7 @@ void ReferenceManualWidget::reloadStyle() {
             "background-color: %4; color: %3; border: 1px solid %2; border-radius: 2px; "
             "font-family: %6; font-size: %7pt; font-weight: 600; }"
             "#refManualHeaderBar QPushButton:hover { background-color: %2; border: 1px solid %5; color: %3; }"
+            "#refManualHeaderBar QPushButton:focus { border: 1.5px solid %5; outline: none; }"
             "#refManualHeaderBar QPushButton:checked { background-color: %4; border: 1px solid %5; color: %5; }")
                                        .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex,
                                             uiStack, uiPt)
