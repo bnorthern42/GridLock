@@ -19,6 +19,7 @@ class QTableWidget;
 namespace gridlock::ui {
 
 class GitAdminMaintenancePanel;
+class GitDiffHighlighter;
 
 /**
  * @class GitWorktreesMaintenanceTab
@@ -52,6 +53,7 @@ class GitWorktreesMaintenanceTab final : public QWidget {
 
  private:
   void updateBlameIgnoreIndicator();
+  void updateMaintenanceButtonStates();
   void onAddWorktree();
   void onToggleLockWorktree();
   void onRemoveWorktree();
@@ -82,13 +84,10 @@ class GitWorktreesMaintenanceTab final : public QWidget {
   QLabel* m_lfsStatusLabel = nullptr;
   QLabel* m_blameIgnoreRevsLabel = nullptr;
 
-  QPushButton* m_rerereStatusBtn = nullptr;
-  QPushButton* m_rerereDiffBtn = nullptr;
-  QPushButton* m_rerereGcBtn = nullptr;
-  QPushButton* m_exportBundleBtn = nullptr;
-  QPushButton* m_verifyBundleBtn = nullptr;
-  QPushButton* m_exportArchiveBtn = nullptr;
+  QPushButton* m_rerereMenuBtn = nullptr;
+  QPushButton* m_exportMenuBtn = nullptr;
   GitAdminMaintenancePanel* m_adminPanel = nullptr;
+  GitDiffHighlighter* m_outputHighlighter = nullptr;
   QPlainTextEdit* m_rerereOutput = nullptr;
   QLabel* m_statusLabel = nullptr;
 };

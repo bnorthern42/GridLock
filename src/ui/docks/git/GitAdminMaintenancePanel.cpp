@@ -5,13 +5,11 @@
 
 #include "GitAdminMaintenancePanel.hpp"
 
-#include <QComboBox>
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
-#include <QVBoxLayout>
 
 namespace gridlock::ui {
 
@@ -29,152 +27,84 @@ GitAdminMaintenancePanel::GitAdminMaintenancePanel(QWidget* parent) : QWidget(pa
   setObjectName(QStringLiteral("GitAdminMaintenancePanel"));
   m_admin = new core::git::GitAdminService(this);
 
-  auto* root = new QVBoxLayout(this);
-  root->setContentsMargins(0, 0, 0, 0);
-  root->setSpacing(4);
+  auto* row = new QHBoxLayout(this);
+  row->setContentsMargins(0, 0, 0, 0);
+  row->setSpacing(6);
 
-  // Row 1a/1b: Clean, Object Stats, Fsck, GC, Repack, Prune (split into two compact rows)
-  auto* row1a = new QHBoxLayout();
-  row1a->setContentsMargins(0, 0, 0, 0);
-  row1a->setSpacing(6);
-  auto* row1b = new QHBoxLayout();
-  row1b->setContentsMargins(0, 0, 0, 0);
-  row1b->setSpacing(6);
-
-  auto* cleanPrevBtn = new QPushButton(tr("Clean Preview"), this);
-  cleanPrevBtn->setObjectName(QStringLiteral("gitAdminCleanPreviewBtn"));
-  cleanPrevBtn->setAccessibleName(tr("Preview untracked files with git clean -nd"));
-  connect(cleanPrevBtn, &QPushButton::clicked, this, [this]() {
+  // 1. Cleanup & Storage menu (clean, gc, repack, prune)
+  auto* cleanupBtn = new QPushButton(tr("Cleanup && Storage"), this);
+  cleanupBtn->setObjectName(QStringLiteral("gitAdminCleanupMenuBtn"));
+  cleanupBtn->setAccessibleName(tr("Repository cleanup and object storage actions"));
+  auto* cleanupMenu = new QMenu(cleanupBtn);
+  cleanupMenu->addAction(tr("Preview Untracked Files (git clean -nd)"), this, [this]() {
     if (m_repoRoot.isEmpty()) return;
     m_pendingCleanConfirmReq = 0;
     m_admin->previewClean(m_repoRoot, true, false);
   });
-
-  auto* cleanRunBtn = new QPushButton(tr("Clean..."), this);
-  cleanRunBtn->setObjectName(QStringLiteral("gitAdminCleanRunBtn"));
-  cleanRunBtn->setAccessibleName(tr("Preview and remove untracked files with confirmation"));
-  connect(cleanRunBtn, &QPushButton::clicked, this, &GitAdminMaintenancePanel::onRunCleanWithPreview);
-
-  auto* countBtn = new QPushButton(tr("Count Objects"), this);
-  countBtn->setObjectName(QStringLiteral("gitAdminCountObjectsBtn"));
-  countBtn->setAccessibleName(tr("Inspect repository object storage via git count-objects"));
-  connect(countBtn, &QPushButton::clicked, this, [this]() {
-    if (!m_repoRoot.isEmpty()) m_admin->countObjects(m_repoRoot);
-  });
-
-  auto* fsckBtn = new QPushButton(tr("Fsck"), this);
-  fsckBtn->setObjectName(QStringLiteral("gitAdminFsckBtn"));
-  fsckBtn->setAccessibleName(tr("Verify object database integrity with git fsck"));
-  connect(fsckBtn, &QPushButton::clicked, this, [this]() {
-    if (!m_repoRoot.isEmpty()) m_admin->runFsck(m_repoRoot, true, true);
-  });
-
-  auto* gcBtn = new QPushButton(tr("GC"), this);
-  gcBtn->setObjectName(QStringLiteral("gitAdminGcBtn"));
-  gcBtn->setAccessibleName(tr("Run git gc garbage collection"));
-  connect(gcBtn, &QPushButton::clicked, this, [this]() {
+  cleanupMenu->addAction(tr("Clean Untracked Files..."), this,
+                         &GitAdminMaintenancePanel::onRunCleanWithPreview);
+  cleanupMenu->addSeparator();
+  cleanupMenu->addAction(tr("Garbage Collect (git gc)"), this, [this]() {
     if (!m_repoRoot.isEmpty()) m_admin->runGc(m_repoRoot, false);
   });
-
-  auto* repackBtn = new QPushButton(tr("Repack"), this);
-  repackBtn->setObjectName(QStringLiteral("gitAdminRepackBtn"));
-  repackBtn->setAccessibleName(tr("Repack unpacked objects with git repack -ad"));
-  connect(repackBtn, &QPushButton::clicked, this, [this]() {
+  cleanupMenu->addAction(tr("Repack Objects (git repack -ad)"), this, [this]() {
     if (!m_repoRoot.isEmpty()) m_admin->runRepack(m_repoRoot, true, true);
   });
-
-  auto* prunePrevBtn = new QPushButton(tr("Prune Preview"), this);
-  prunePrevBtn->setObjectName(QStringLiteral("gitAdminPrunePreviewBtn"));
-  prunePrevBtn->setAccessibleName(tr("Preview unreachable objects with git prune -n"));
-  connect(prunePrevBtn, &QPushButton::clicked, this, [this]() {
+  cleanupMenu->addSeparator();
+  cleanupMenu->addAction(tr("Preview Unreachable Objects (git prune -n)"), this, [this]() {
     if (!m_repoRoot.isEmpty()) m_admin->runPrune(m_repoRoot, true);
   });
+  cleanupMenu->addAction(tr("Prune Unreachable Objects..."), this,
+                         &GitAdminMaintenancePanel::onRunPruneConfirmed);
+  cleanupBtn->setMenu(cleanupMenu);
+  m_menuButtons.push_back(cleanupBtn);
+  row->addWidget(cleanupBtn);
 
-  auto* pruneRunBtn = new QPushButton(tr("Prune..."), this);
-  pruneRunBtn->setObjectName(QStringLiteral("gitAdminPruneRunBtn"));
-  pruneRunBtn->setAccessibleName(tr("Prune unreachable objects after confirmation"));
-  connect(pruneRunBtn, &QPushButton::clicked, this, &GitAdminMaintenancePanel::onRunPruneConfirmed);
-
-  row1a->addWidget(cleanPrevBtn);
-  row1a->addWidget(cleanRunBtn);
-  row1a->addWidget(countBtn);
-  row1a->addWidget(fsckBtn);
-  row1a->addStretch(1);
-  root->addLayout(row1a);
-
-  row1b->addWidget(gcBtn);
-  row1b->addWidget(repackBtn);
-  row1b->addWidget(prunePrevBtn);
-  row1b->addWidget(pruneRunBtn);
-  row1b->addStretch(1);
-  root->addLayout(row1b);
-
-  // Row 2a/2b: Maintenance, Commit-Graph, Replace Refs, Sparse-Checkout, Filter-Branch Notice
-  auto* row2a = new QHBoxLayout();
-  row2a->setContentsMargins(0, 0, 0, 0);
-  row2a->setSpacing(6);
-  auto* row2b = new QHBoxLayout();
-  row2b->setContentsMargins(0, 0, 0, 0);
-  row2b->setSpacing(6);
-
-  m_maintTaskCombo = new QComboBox(this);
-  m_maintTaskCombo->setObjectName(QStringLiteral("gitAdminMaintTaskCombo"));
-  m_maintTaskCombo->setAccessibleName(tr("Git maintenance task selector"));
-  m_maintTaskCombo->addItem(tr("All tasks"), QString());
-  m_maintTaskCombo->addItem(QStringLiteral("commit-graph"), QStringLiteral("commit-graph"));
-  m_maintTaskCombo->addItem(QStringLiteral("gc"), QStringLiteral("gc"));
-  m_maintTaskCombo->addItem(QStringLiteral("loose-objects"), QStringLiteral("loose-objects"));
-  m_maintTaskCombo->addItem(QStringLiteral("incremental-repack"), QStringLiteral("incremental-repack"));
-  m_maintTaskCombo->addItem(QStringLiteral("pack-refs"), QStringLiteral("pack-refs"));
-  m_maintTaskCombo->addItem(QStringLiteral("prefetch"), QStringLiteral("prefetch"));
-
-  auto* maintRunBtn = new QPushButton(tr("Maint Run"), this);
-  maintRunBtn->setObjectName(QStringLiteral("gitAdminMaintRunBtn"));
-  maintRunBtn->setAccessibleName(tr("Run git maintenance task"));
-  connect(maintRunBtn, &QPushButton::clicked, this, [this]() {
-    if (!m_repoRoot.isEmpty()) {
-      m_admin->maintenanceRun(m_repoRoot, m_maintTaskCombo->currentData().toString());
-    }
+  // 2. Integrity & Maintenance menu (count-objects, fsck, maintenance, commit-graph)
+  auto* maintBtn = new QPushButton(tr("Integrity && Maintenance"), this);
+  maintBtn->setObjectName(QStringLiteral("gitAdminMaintMenuBtn"));
+  maintBtn->setAccessibleName(tr("Repository integrity verification and scheduled maintenance actions"));
+  auto* maintMenu = new QMenu(maintBtn);
+  maintMenu->addAction(tr("Count Objects (git count-objects)"), this, [this]() {
+    if (!m_repoRoot.isEmpty()) m_admin->countObjects(m_repoRoot);
   });
-
-  auto* maintRegBtn = new QPushButton(tr("Register Maint"), this);
-  maintRegBtn->setObjectName(QStringLiteral("gitAdminMaintRegisterBtn"));
-  maintRegBtn->setAccessibleName(tr("Register repository for background git maintenance"));
-  connect(maintRegBtn, &QPushButton::clicked, this, [this]() {
+  maintMenu->addAction(tr("Verify Repository (git fsck)"), this, [this]() {
+    if (!m_repoRoot.isEmpty()) m_admin->runFsck(m_repoRoot, true, true);
+  });
+  maintMenu->addSeparator();
+  maintMenu->addAction(tr("Run Maintenance (All Tasks)"), this, [this]() {
+    if (!m_repoRoot.isEmpty()) m_admin->maintenanceRun(m_repoRoot, QString());
+  });
+  auto* taskSubMenu = maintMenu->addMenu(tr("Run Specific Maintenance Task"));
+  const QStringList tasks = {QStringLiteral("commit-graph"), QStringLiteral("gc"),
+                             QStringLiteral("loose-objects"), QStringLiteral("incremental-repack"),
+                             QStringLiteral("pack-refs"), QStringLiteral("prefetch")};
+  for (const QString& task : tasks) {
+    taskSubMenu->addAction(task, this, [this, task]() {
+      if (!m_repoRoot.isEmpty()) m_admin->maintenanceRun(m_repoRoot, task);
+    });
+  }
+  maintMenu->addAction(tr("Register Background Maintenance"), this, [this]() {
     if (!m_repoRoot.isEmpty()) m_admin->maintenanceRegister(m_repoRoot);
   });
-
-  auto* cgWriteBtn = new QPushButton(tr("Graph Write"), this);
-  cgWriteBtn->setObjectName(QStringLiteral("gitAdminCommitGraphWriteBtn"));
-  cgWriteBtn->setAccessibleName(tr("Write git commit-graph"));
-  connect(cgWriteBtn, &QPushButton::clicked, this, [this]() {
+  maintMenu->addSeparator();
+  maintMenu->addAction(tr("Write Commit-Graph"), this, [this]() {
     if (!m_repoRoot.isEmpty()) m_admin->commitGraphWrite(m_repoRoot, true);
   });
-
-  auto* cgVerifyBtn = new QPushButton(tr("Graph Verify"), this);
-  cgVerifyBtn->setObjectName(QStringLiteral("gitAdminCommitGraphVerifyBtn"));
-  cgVerifyBtn->setAccessibleName(tr("Verify git commit-graph"));
-  connect(cgVerifyBtn, &QPushButton::clicked, this, [this]() {
+  maintMenu->addAction(tr("Verify Commit-Graph"), this, [this]() {
     if (!m_repoRoot.isEmpty()) m_admin->commitGraphVerify(m_repoRoot);
   });
+  maintBtn->setMenu(maintMenu);
+  m_menuButtons.push_back(maintBtn);
+  row->addWidget(maintBtn);
 
-  auto* replaceBtn = new QPushButton(tr("Replace Refs"), this);
-  replaceBtn->setObjectName(QStringLiteral("gitAdminReplaceMenuBtn"));
-  replaceBtn->setAccessibleName(tr("Manage git replace references"));
-  auto* replaceMenu = new QMenu(replaceBtn);
-  replaceMenu->addAction(tr("List Replace Refs"), this, [this]() {
-    if (!m_repoRoot.isEmpty()) m_admin->listReplaceRefs(m_repoRoot);
-  });
-  replaceMenu->addAction(tr("Create Replace Ref..."), this,
-                         &GitAdminMaintenancePanel::onCreateReplacePrompt);
-  replaceMenu->addAction(tr("Delete Replace Ref..."), this,
-                         &GitAdminMaintenancePanel::onDeleteReplacePrompt);
-  replaceBtn->setMenu(replaceMenu);
+  // 3. Advanced menu (sparse-checkout, replace refs, filter-branch advisory)
+  auto* advBtn = new QPushButton(tr("Advanced"), this);
+  advBtn->setObjectName(QStringLiteral("gitAdminAdvancedMenuBtn"));
+  advBtn->setAccessibleName(tr("Advanced Git repository tools: sparse checkout, replace refs, and history rewrite guidance"));
+  auto* advMenu = new QMenu(advBtn);
 
-  auto* sparseBtn = new QPushButton(tr("Sparse Checkout"), this);
-  sparseBtn->setObjectName(QStringLiteral("gitAdminSparseMenuBtn"));
-  sparseBtn->setAccessibleName(tr("Manage git sparse-checkout"));
-  auto* sparseMenu = new QMenu(sparseBtn);
+  auto* sparseMenu = advMenu->addMenu(tr("Sparse Checkout"));
   sparseMenu->addAction(tr("List Sparse Patterns"), this, [this]() {
     if (!m_repoRoot.isEmpty()) m_admin->sparseCheckoutList(m_repoRoot);
   });
@@ -186,28 +116,25 @@ GitAdminMaintenancePanel::GitAdminMaintenancePanel(QWidget* parent) : QWidget(pa
   sparseMenu->addAction(tr("Disable Sparse Checkout"), this, [this]() {
     if (!m_repoRoot.isEmpty()) m_admin->sparseCheckoutDisable(m_repoRoot);
   });
-  sparseBtn->setMenu(sparseMenu);
 
-  auto* filterNoticeBtn = new QPushButton(tr("Filter-Branch Notice"), this);
-  filterNoticeBtn->setObjectName(QStringLiteral("gitAdminFilterBranchNoticeBtn"));
-  filterNoticeBtn->setAccessibleName(tr("Show read-only deprecation notice for git filter-branch"));
-  connect(filterNoticeBtn, &QPushButton::clicked, this, [this]() {
+  auto* replaceMenu = advMenu->addMenu(tr("Replace Refs"));
+  replaceMenu->addAction(tr("List Replace Refs"), this, [this]() {
+    if (!m_repoRoot.isEmpty()) m_admin->listReplaceRefs(m_repoRoot);
+  });
+  replaceMenu->addAction(tr("Create Replace Ref..."), this,
+                         &GitAdminMaintenancePanel::onCreateReplacePrompt);
+  replaceMenu->addAction(tr("Delete Replace Ref..."), this,
+                         &GitAdminMaintenancePanel::onDeleteReplacePrompt);
+
+  advMenu->addSeparator();
+  advMenu->addAction(tr("History Rewrite Info (filter-branch / filter-repo)"), this, [this]() {
     if (!m_repoRoot.isEmpty()) m_admin->filterBranchAdvisory(m_repoRoot);
   });
+  advBtn->setMenu(advMenu);
+  m_menuButtons.push_back(advBtn);
+  row->addWidget(advBtn);
 
-  row2a->addWidget(m_maintTaskCombo);
-  row2a->addWidget(maintRunBtn);
-  row2a->addWidget(maintRegBtn);
-  row2a->addWidget(cgWriteBtn);
-  row2a->addWidget(cgVerifyBtn);
-  row2a->addStretch(1);
-  root->addLayout(row2a);
-
-  row2b->addWidget(replaceBtn);
-  row2b->addWidget(sparseBtn);
-  row2b->addWidget(filterNoticeBtn);
-  row2b->addStretch(1);
-  root->addLayout(row2b);
+  updateRepoButtonStates();
 
   connect(m_admin, &core::git::GitAdminService::cleanPreviewReady, this,
           [this](quint64 reqId, const QStringList& paths,
@@ -312,6 +239,17 @@ void GitAdminMaintenancePanel::setRepositoryRoot(const QString& repoRoot) {
   m_admin->cancelAll();
   m_pendingCleanConfirmReq = 0;
   m_repoRoot = repoRoot.trimmed();
+  updateRepoButtonStates();
+}
+
+void GitAdminMaintenancePanel::updateRepoButtonStates() {
+  const bool hasRepo = !m_repoRoot.isEmpty();
+  for (QPushButton* btn : m_menuButtons) {
+    if (!btn) continue;
+    btn->setEnabled(hasRepo);
+    btn->setToolTip(hasRepo ? QString()
+                            : tr("Open a Git repository to run repository maintenance actions."));
+  }
 }
 
 void GitAdminMaintenancePanel::onRunCleanWithPreview() {

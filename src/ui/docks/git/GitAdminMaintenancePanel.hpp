@@ -8,9 +8,9 @@
 #include "../../../core/git/GitAdminService.hpp"
 
 #include <QString>
+#include <QVector>
 #include <QWidget>
 
-class QComboBox;
 class QPushButton;
 
 namespace gridlock::ui {
@@ -18,7 +18,7 @@ namespace gridlock::ui {
 /**
  * @class GitAdminMaintenancePanel
  * @brief Exposes async Git clean, gc, repack, prune, fsck, count-objects, maintenance,
- *        commit-graph, replace refs, sparse-checkout, and filter-branch notice controls.
+ *        commit-graph, replace refs, sparse-checkout, and history-rewrite info via compact grouped menus.
  */
 class GitAdminMaintenancePanel final : public QWidget {
   Q_OBJECT
@@ -35,6 +35,7 @@ class GitAdminMaintenancePanel final : public QWidget {
   void statusMessage(const QString& message);
 
  private:
+  void updateRepoButtonStates();
   void onRunCleanWithPreview();
   void onRunPruneConfirmed();
   void onCreateReplacePrompt();
@@ -45,7 +46,7 @@ class GitAdminMaintenancePanel final : public QWidget {
   QString m_repoRoot;
   uint64_t m_pendingCleanConfirmReq = 0;
   core::git::GitAdminService* m_admin = nullptr;
-  QComboBox* m_maintTaskCombo = nullptr;
+  QVector<QPushButton*> m_menuButtons;
 };
 
 }  // namespace gridlock::ui

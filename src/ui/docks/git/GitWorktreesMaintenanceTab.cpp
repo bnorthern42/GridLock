@@ -5,6 +5,7 @@
 
 #include "GitWorktreesMaintenanceTab.hpp"
 #include "GitAdminMaintenancePanel.hpp"
+#include "GitDiffHighlighter.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../utils/FileDialogHelper.hpp"
 #include "../../widgets/EmptyStateItemView.hpp"
@@ -18,6 +19,7 @@
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QLabel>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -178,36 +180,14 @@ GitWorktreesMaintenanceTab::GitWorktreesMaintenanceTab(QWidget* parent) : QWidge
   infoLayout->addWidget(m_blameIgnoreRevsLabel, 1);
   bottomLayout->addWidget(infoBar);
 
-  auto* maintBar1 = new QHBoxLayout();
-  maintBar1->setContentsMargins(0, 0, 0, 0);
-  maintBar1->setSpacing(6);
-  m_rerereStatusBtn = new QPushButton(tr("Rerere Status"), bottomPane);
-  m_rerereStatusBtn->setObjectName(QStringLiteral("gitRerereStatusBtn"));
-  m_rerereStatusBtn->setAccessibleName(tr("Show git rerere recorded conflict status"));
-  m_rerereDiffBtn = new QPushButton(tr("Rerere Diff"), bottomPane);
-  m_rerereDiffBtn->setObjectName(QStringLiteral("gitRerereDiffBtn"));
-  m_rerereDiffBtn->setAccessibleName(tr("Show git rerere diff"));
-  m_rerereGcBtn = new QPushButton(tr("Clear Rerere"), bottomPane);
-  m_rerereGcBtn->setObjectName(QStringLiteral("gitRerereGcBtn"));
-  m_rerereGcBtn->setAccessibleName(tr("Prune old git rerere entries"));
-  m_exportBundleBtn = new QPushButton(tr("Export Bundle..."), bottomPane);
-  m_exportBundleBtn->setObjectName(QStringLiteral("gitExportBundleBtn"));
-  m_exportBundleBtn->setAccessibleName(tr("Create a git bundle archive file"));
-  m_verifyBundleBtn = new QPushButton(tr("Verify Bundle..."), bottomPane);
-  m_verifyBundleBtn->setObjectName(QStringLiteral("gitVerifyBundleBtn"));
-  m_verifyBundleBtn->setAccessibleName(tr("Verify an existing git bundle file"));
-  m_exportArchiveBtn = new QPushButton(tr("Export Archive..."), bottomPane);
-  m_exportArchiveBtn->setObjectName(QStringLiteral("gitExportArchiveBtn"));
-  m_exportArchiveBtn->setAccessibleName(tr("Export HEAD snapshot via git archive"));
+  // Single compact maintenance toolbar: Maintenance label + grouped dropdown menus
+  auto* maintBar = new QHBoxLayout();
+  maintBar->setContentsMargins(0, 0, 0, 0);
+  maintBar->setSpacing(6);
 
-  maintBar1->addWidget(m_rerereStatusBtn);
-  maintBar1->addWidget(m_rerereDiffBtn);
-  maintBar1->addWidget(m_rerereGcBtn);
-  maintBar1->addStretch(1);
-  maintBar1->addWidget(m_exportBundleBtn);
-  maintBar1->addWidget(m_verifyBundleBtn);
-  maintBar1->addWidget(m_exportArchiveBtn);
-  bottomLayout->addLayout(maintBar1);
+  auto* maintLbl = new QLabel(tr("Maintenance:"), bottomPane);
+  maintLbl->setObjectName(QStringLiteral("gitMaintenanceToolbarLabel"));
+  maintBar->addWidget(maintLbl);
 
   m_adminPanel = new GitAdminMaintenancePanel(bottomPane);
   connect(m_adminPanel, &GitAdminMaintenancePanel::outputProduced, this,
@@ -219,13 +199,44 @@ GitWorktreesMaintenanceTab::GitWorktreesMaintenanceTab(QWidget* parent) : QWidge
             if (m_statusLabel) m_statusLabel->setText(msg);
             emit statusMessage(msg);
           });
-  bottomLayout->addWidget(m_adminPanel);
+  maintBar->addWidget(m_adminPanel);
+
+  m_exportMenuBtn = new QPushButton(tr("Export && Bundle"), bottomPane);
+  m_exportMenuBtn->setObjectName(QStringLiteral("gitExportMenuBtn"));
+  m_exportMenuBtn->setAccessibleName(tr("Export and verify Git bundles or snapshot archives"));
+  auto* exportMenu = new QMenu(m_exportMenuBtn);
+  exportMenu->addAction(tr("Export Git Bundle..."), this, &GitWorktreesMaintenanceTab::onExportBundle);
+  exportMenu->addAction(tr("Verify Git Bundle..."), this, &GitWorktreesMaintenanceTab::onVerifyBundle);
+  exportMenu->addSeparator();
+  exportMenu->addAction(tr("Export Archive Snapshot..."), this, &GitWorktreesMaintenanceTab::onExportArchive);
+  m_exportMenuBtn->setMenu(exportMenu);
+  maintBar->addWidget(m_exportMenuBtn);
+
+  m_rerereMenuBtn = new QPushButton(tr("Rerere Cache"), bottomPane);
+  m_rerereMenuBtn->setObjectName(QStringLiteral("gitRerereMenuBtn"));
+  m_rerereMenuBtn->setAccessibleName(tr("Inspect or clear Git rerere recorded conflict resolutions"));
+  auto* rerereMenu = new QMenu(m_rerereMenuBtn);
+  rerereMenu->addAction(tr("Show Recorded Resolutions (Status)"), this, [this]() {
+    if (!m_repoRoot.isEmpty()) m_powerOps->rerereStatus(m_repoRoot);
+  });
+  rerereMenu->addAction(tr("Show Recorded Resolution Diff"), this, [this]() {
+    if (!m_repoRoot.isEmpty()) m_powerOps->rerereDiff(m_repoRoot);
+  });
+  rerereMenu->addSeparator();
+  rerereMenu->addAction(tr("Clear Rerere Cache..."), this, &GitWorktreesMaintenanceTab::onClearRerere);
+  m_rerereMenuBtn->setMenu(rerereMenu);
+  maintBar->addWidget(m_rerereMenuBtn);
+
+  maintBar->addStretch(1);
+  bottomLayout->addLayout(maintBar);
+  updateMaintenanceButtonStates();
 
   m_rerereOutput = new QPlainTextEdit(bottomPane);
   m_rerereOutput->setObjectName(QStringLiteral("gitRerereOutput"));
   m_rerereOutput->setReadOnly(true);
   m_rerereOutput->setPlaceholderText(tr("Rerere, bundle/archive, and repository maintenance output will appear here."));
   m_rerereOutput->setAccessibleName(tr("Git maintenance command output"));
+  m_outputHighlighter = new GitDiffHighlighter(m_rerereOutput->document());
   bottomLayout->addWidget(m_rerereOutput, 1);
 
   splitter->addWidget(wtPane);
@@ -253,17 +264,6 @@ GitWorktreesMaintenanceTab::GitWorktreesMaintenanceTab(QWidget* parent) : QWidge
   connect(m_pruneWtBtn, &QPushButton::clicked, this, [this]() {
     if (!m_repoRoot.isEmpty()) m_powerOps->worktreePrune(m_repoRoot);
   });
-
-  connect(m_rerereStatusBtn, &QPushButton::clicked, this, [this]() {
-    if (!m_repoRoot.isEmpty()) m_powerOps->rerereStatus(m_repoRoot);
-  });
-  connect(m_rerereDiffBtn, &QPushButton::clicked, this, [this]() {
-    if (!m_repoRoot.isEmpty()) m_powerOps->rerereDiff(m_repoRoot);
-  });
-  connect(m_rerereGcBtn, &QPushButton::clicked, this, &GitWorktreesMaintenanceTab::onClearRerere);
-  connect(m_exportBundleBtn, &QPushButton::clicked, this, &GitWorktreesMaintenanceTab::onExportBundle);
-  connect(m_verifyBundleBtn, &QPushButton::clicked, this, &GitWorktreesMaintenanceTab::onVerifyBundle);
-  connect(m_exportArchiveBtn, &QPushButton::clicked, this, &GitWorktreesMaintenanceTab::onExportArchive);
 
   // Wire service signals
   connect(m_powerOps, &core::git::GitPowerOpsService::worktreesListed, this,
@@ -366,6 +366,7 @@ void GitWorktreesMaintenanceTab::setRepositoryRoot(const QString& repoRoot, bool
   m_rerereOutput->clear();
   m_statusLabel->clear();
   if (m_adminPanel) m_adminPanel->setRepositoryRoot(m_repoRoot);
+  updateMaintenanceButtonStates();
   m_lfsStatusLabel->setText(tr("Git LFS: Unknown"));
   updateBlameIgnoreIndicator();
   if (loadNow && !m_repoRoot.isEmpty()) scheduleRefresh();
@@ -396,6 +397,19 @@ void GitWorktreesMaintenanceTab::refresh() {
   if (!m_lfsInFlight) {
     m_lfsInFlight = true;
     m_powerOps->lfsStatus(m_repoRoot);
+  }
+}
+
+void GitWorktreesMaintenanceTab::updateMaintenanceButtonStates() {
+  const bool hasRepo = !m_repoRoot.isEmpty();
+  const QString tip = hasRepo ? QString() : tr("Open a Git repository to use this action.");
+  if (m_exportMenuBtn) {
+    m_exportMenuBtn->setEnabled(hasRepo);
+    m_exportMenuBtn->setToolTip(tip);
+  }
+  if (m_rerereMenuBtn) {
+    m_rerereMenuBtn->setEnabled(hasRepo);
+    m_rerereMenuBtn->setToolTip(tip);
   }
 }
 
@@ -502,10 +516,12 @@ void GitWorktreesMaintenanceTab::reloadStyle() {
   const int rowH = (std::max)(22, QFontMetrics(uiF).height() + 6);
   if (m_worktreesTable) m_worktreesTable->verticalHeader()->setDefaultSectionSize(rowH);
   if (m_submodulesTable) m_submodulesTable->verticalHeader()->setDefaultSectionSize(rowH);
+  if (m_outputHighlighter) m_outputHighlighter->reloadStyle();
 
   setStyleSheet(QStringLiteral(
       "QFrame#gitMaintenanceInfoBar { background-color: %1; border: 1px solid %2; border-radius: 4px; }"
-      "QLabel#gitWorktreesSectionLabel, QLabel#gitSubmodulesSectionLabel { color: %3; font-weight: 600; }"
+      "QLabel#gitWorktreesSectionLabel, QLabel#gitSubmodulesSectionLabel, "
+      "QLabel#gitMaintenanceToolbarLabel { color: %3; font-weight: 600; }"
       "QLabel#gitLfsStatusLabel, QLabel#gitBlameIgnoreRevsLabel { color: %3; }"
       "QLabel#gitMaintenanceStatusLabel { color: %4; }")
                     .arg(pal.surfaceHex, pal.borderHex, pal.textHex, pal.mutedTextHex));
