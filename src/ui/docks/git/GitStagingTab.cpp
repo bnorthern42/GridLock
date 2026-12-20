@@ -628,9 +628,30 @@ void GitStagingTab::updateMergeBannerState() {
     m_mergeBannerLabel->setText(
         tr("Merge in progress: all conflicts resolved. Ready to continue merge."));
   }
-  if (m_resolveConflictBtn) m_resolveConflictBtn->setEnabled(m_conflictCount > 0);
-  if (m_continueMergeBtn) m_continueMergeBtn->setEnabled(mergeInProgress && m_conflictCount == 0);
-  if (m_abortMergeBtn) m_abortMergeBtn->setEnabled(mergeInProgress);
+  if (m_resolveConflictBtn) {
+    m_resolveConflictBtn->setEnabled(m_conflictCount > 0);
+    m_resolveConflictBtn->setToolTip(
+        m_conflictCount > 0 ? tr("Open interactive conflict resolver for a conflicted file")
+                            : tr("All conflicted files have been resolved."));
+  }
+  if (m_continueMergeBtn) {
+    const bool canContinue = mergeInProgress && m_conflictCount == 0;
+    m_continueMergeBtn->setEnabled(canContinue);
+    m_continueMergeBtn->setToolTip(
+        canContinue ? tr("Finalize the merge commit now that all conflicts are staged")
+                    : tr("Resolve and stage all conflicted files before continuing the merge."));
+  }
+  if (m_abortMergeBtn) {
+    m_abortMergeBtn->setEnabled(mergeInProgress);
+    m_abortMergeBtn->setToolTip(
+        mergeInProgress ? tr("Abort the active merge and restore the pre-merge state")
+                        : tr("No active merge in progress."));
+  }
+  const auto pal = core::ThemeManager::activePalette();
+  m_mergeBanner->setStyleSheet(QStringLiteral(
+      "QFrame#gitStagingMergeBanner { background-color: %1; border: 1px solid %2; border-radius: 4px; }"
+      "QLabel#gitStagingMergeBannerLabel { color: %3; font-weight: 600; }")
+                                   .arg(pal.surfaceHex, m_conflictCount > 0 ? pal.errorHex : pal.warningHex, pal.textHex));
 }
 
 void GitStagingTab::loadDiffForSelectedFile(bool cached) {
@@ -869,6 +890,7 @@ QString GitStagingTab::selectedStashSelector() const {
 }
 
 void GitStagingTab::setStatusText(const QString& text, bool isError) {
+  m_statusIsError = isError;
   if (!m_statusLabel) return;
   const auto pal = core::ThemeManager::activePalette();
   m_statusLabel->setText(text);
@@ -880,16 +902,27 @@ void GitStagingTab::reloadStyle() {
   const auto pal = core::ThemeManager::activePalette();
   const QFont uiF = core::ThemeManager::uiFont();
   const QFont codeF = core::ThemeManager::codeFont();
-  if (m_filesTable) m_filesTable->setFont(codeF);
+  if (m_filesTable) {
+    m_filesTable->setFont(codeF);
+    const QColor errColor(pal.errorHex);
+    QFont boldCodeF = codeF;
+    boldCodeF.setBold(true);
+    for (int row = 0; row < m_filesTable->rowCount(); ++row) {
+      QTableWidgetItem* pathIt = m_filesTable->item(row, 2);
+      if (pathIt && pathIt->data(Qt::UserRole + 1).toBool()) {
+        for (int col = 0; col < 3; ++col) {
+          if (QTableWidgetItem* cell = m_filesTable->item(row, col)) {
+            cell->setForeground(errColor);
+            cell->setFont(boldCodeF);
+          }
+        }
+      }
+    }
+  }
   if (m_stashesTable) m_stashesTable->setFont(codeF);
   if (m_hunkPreview) m_hunkPreview->setFont(codeF);
   if (m_diffHighlighter) m_diffHighlighter->reloadStyle();
-  if (m_mergeBanner) {
-    m_mergeBanner->setStyleSheet(QStringLiteral(
-        "QFrame#gitStagingMergeBanner { background-color: %1; border: 1px solid %2; border-radius: 4px; }"
-        "QLabel#gitStagingMergeBannerLabel { color: %3; font-weight: 600; }")
-                                     .arg(pal.surfaceHex, pal.warningHex, pal.textHex));
-  }
+  updateMergeBannerState();
   if (m_commitMsgEdit) {
     m_commitMsgEdit->setFont(uiF);
     m_commitMsgEdit->setMaximumHeight((std::max)(84, QFontMetrics(uiF).lineSpacing() * 5 + 14));
@@ -897,7 +930,8 @@ void GitStagingTab::reloadStyle() {
   if (m_statusLabel) {
     m_statusLabel->setFont(uiF);
     m_statusLabel->setStyleSheet(
-        QStringLiteral("QLabel#gitStagingStatusLabel { color: %1; }").arg(pal.mutedTextHex));
+        QStringLiteral("QLabel#gitStagingStatusLabel { color: %1; }")
+            .arg(m_statusIsError ? pal.errorHex : pal.mutedTextHex));
   }
 }
 

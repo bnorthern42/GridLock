@@ -25,6 +25,28 @@ QColor alphaTint(const QString& hex, int alpha) {
   return c;
 }
 
+QColor blendOver(const QColor& bg, const QColor& fg) {
+  const qreal a = fg.alphaF();
+  const int r = qRound(fg.red() * a + bg.red() * (1.0 - a));
+  const int g = qRound(fg.green() * a + bg.green() * (1.0 - a));
+  const int b = qRound(fg.blue() * a + bg.blue() * (1.0 - a));
+  return QColor(r, g, b);
+}
+
+QColor ensureWcagContrast(const QColor& fg,
+                          const QColor& effectiveBg,
+                          bool dark,
+                          double minRatio = 4.5) {
+  using Pal = core::ThemeManager::ThemePalette;
+  QColor c = fg;
+  if (Pal::wcagContrastRatio(c, effectiveBg) >= minRatio) return c;
+  for (int step = 0; step < 18; ++step) {
+    c = dark ? c.lighter(108) : c.darker(108);
+    if (Pal::wcagContrastRatio(c, effectiveBg) >= minRatio) return c;
+  }
+  return c;
+}
+
 }  // namespace
 
 GitDiffHighlighter::GitDiffHighlighter(QTextDocument* parent) : QSyntaxHighlighter(parent) {
@@ -32,6 +54,12 @@ GitDiffHighlighter::GitDiffHighlighter(QTextDocument* parent) : QSyntaxHighlight
   auto& tm = core::ThemeManager::instance();
   connect(&tm, &core::ThemeManager::themeChanged, this, [this](const QString&) { reloadStyle(); });
   connect(&tm, &core::ThemeManager::themeModeChanged, this, [this](bool) { reloadStyle(); });
+}
+
+void GitDiffHighlighter::setPaintDiffBackgrounds(bool enabled) {
+  if (m_paintDiffBackgrounds == enabled) return;
+  m_paintDiffBackgrounds = enabled;
+  reloadStyle();
 }
 
 void GitDiffHighlighter::reloadStyle() {
@@ -42,29 +70,40 @@ void GitDiffHighlighter::reloadStyle() {
 void GitDiffHighlighter::rebuildFormats() {
   const auto pal = core::ThemeManager::activePalette();
   const bool dark = pal.isDark;
+  const QColor baseBg(pal.inputHex.isEmpty() ? pal.canvasHex : pal.inputHex);
+  const QColor surfaceBg(pal.surfaceHex);
+
+  const QColor hunkBg = alphaTint(pal.infoHex, dark ? 44 : 28);
+  const QColor addBg = alphaTint(pal.successHex, dark ? 42 : 28);
+  const QColor delBg = alphaTint(pal.errorHex, dark ? 46 : 28);
 
   m_metaFmt = QTextCharFormat();
-  m_metaFmt.setForeground(QColor(pal.mutedTextHex));
-  m_metaFmt.setBackground(QColor(pal.surfaceHex));
+  m_metaFmt.setForeground(
+      ensureWcagContrast(QColor(pal.mutedTextHex), m_paintDiffBackgrounds ? surfaceBg : baseBg, dark));
+  if (m_paintDiffBackgrounds) m_metaFmt.setBackground(surfaceBg);
   m_metaFmt.setFontWeight(QFont::DemiBold);
 
   m_fileHdrFmt = QTextCharFormat();
-  m_fileHdrFmt.setForeground(QColor(pal.accentHex));
-  m_fileHdrFmt.setBackground(QColor(pal.surfaceHex));
+  m_fileHdrFmt.setForeground(
+      ensureWcagContrast(QColor(pal.accentHex), m_paintDiffBackgrounds ? surfaceBg : baseBg, dark));
+  if (m_paintDiffBackgrounds) m_fileHdrFmt.setBackground(surfaceBg);
   m_fileHdrFmt.setFontWeight(QFont::Bold);
 
   m_hunkFmt = QTextCharFormat();
-  m_hunkFmt.setForeground(QColor(pal.infoHex));
-  m_hunkFmt.setBackground(alphaTint(pal.infoHex, dark ? 44 : 28));
+  m_hunkFmt.setForeground(
+      ensureWcagContrast(QColor(pal.infoHex), blendOver(baseBg, hunkBg), dark));
+  if (m_paintDiffBackgrounds) m_hunkFmt.setBackground(hunkBg);
   m_hunkFmt.setFontWeight(QFont::Bold);
 
   m_addedFmt = QTextCharFormat();
-  m_addedFmt.setForeground(QColor(pal.successHex));
-  m_addedFmt.setBackground(alphaTint(pal.successHex, dark ? 42 : 28));
+  m_addedFmt.setForeground(
+      ensureWcagContrast(QColor(pal.successHex), blendOver(baseBg, addBg), dark));
+  if (m_paintDiffBackgrounds) m_addedFmt.setBackground(addBg);
 
   m_removedFmt = QTextCharFormat();
-  m_removedFmt.setForeground(QColor(pal.errorHex));
-  m_removedFmt.setBackground(alphaTint(pal.errorHex, dark ? 46 : 28));
+  m_removedFmt.setForeground(
+      ensureWcagContrast(QColor(pal.errorHex), blendOver(baseBg, delBg), dark));
+  if (m_paintDiffBackgrounds) m_removedFmt.setBackground(delBg);
 
   m_oursMarkerFmt = QTextCharFormat();
   m_oursMarkerFmt.setForeground(QColor(pal.contrastTextFor(pal.successHex)));
@@ -72,8 +111,8 @@ void GitDiffHighlighter::rebuildFormats() {
   m_oursMarkerFmt.setFontWeight(QFont::Bold);
 
   m_baseMarkerFmt = QTextCharFormat();
-  m_baseMarkerFmt.setForeground(QColor(pal.textHex));
-  m_baseMarkerFmt.setBackground(QColor(pal.surfaceHex));
+  m_baseMarkerFmt.setForeground(ensureWcagContrast(QColor(pal.textHex), surfaceBg, dark));
+  m_baseMarkerFmt.setBackground(surfaceBg);
   m_baseMarkerFmt.setFontWeight(QFont::Bold);
 
   m_sepMarkerFmt = QTextCharFormat();
@@ -86,14 +125,21 @@ void GitDiffHighlighter::rebuildFormats() {
   m_theirsMarkerFmt.setBackground(QColor(pal.infoHex));
   m_theirsMarkerFmt.setFontWeight(QFont::Bold);
 
+  const QColor oursBodyBg = alphaTint(pal.successHex, dark ? 34 : 22);
+  const QColor baseBodyBg = alphaTint(pal.mutedTextHex, dark ? 30 : 20);
+  const QColor theirsBodyBg = alphaTint(pal.infoHex, dark ? 34 : 22);
+
   m_oursBodyFmt = QTextCharFormat();
-  m_oursBodyFmt.setBackground(alphaTint(pal.successHex, dark ? 34 : 22));
+  m_oursBodyFmt.setForeground(ensureWcagContrast(QColor(pal.textHex), blendOver(baseBg, oursBodyBg), dark));
+  m_oursBodyFmt.setBackground(oursBodyBg);
 
   m_baseBodyFmt = QTextCharFormat();
-  m_baseBodyFmt.setBackground(alphaTint(pal.mutedTextHex, dark ? 30 : 20));
+  m_baseBodyFmt.setForeground(ensureWcagContrast(QColor(pal.textHex), blendOver(baseBg, baseBodyBg), dark));
+  m_baseBodyFmt.setBackground(baseBodyBg);
 
   m_theirsBodyFmt = QTextCharFormat();
-  m_theirsBodyFmt.setBackground(alphaTint(pal.infoHex, dark ? 34 : 22));
+  m_theirsBodyFmt.setForeground(ensureWcagContrast(QColor(pal.textHex), blendOver(baseBg, theirsBodyBg), dark));
+  m_theirsBodyFmt.setBackground(theirsBodyBg);
 }
 
 GitDiffLineKind GitDiffHighlighter::classifyLine(const QString& text,

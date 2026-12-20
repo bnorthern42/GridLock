@@ -118,6 +118,7 @@ GitDiffCodeView::GitDiffCodeView(QWidget* parent) : QPlainTextEdit(parent) {
   setAccessibleName(tr("Commit unified diff viewer"));
   m_gutter = new DiffGutterArea(this);
   m_highlighter = new GitDiffHighlighter(document());
+  m_highlighter->setPaintDiffBackgrounds(false);
 
   connect(this, &QPlainTextEdit::blockCountChanged, this,
           [this](int) { updateGutterWidth(); });
@@ -286,10 +287,8 @@ void GitDiffCodeView::applyDiffHighlighting() {
         sel.format.setBackground(delBg);
       } else if (kind == QLatin1Char('@')) {
         sel.format.setBackground(hunkBg);
-        sel.format.setForeground(QColor(pal.infoHex));
       } else {
         sel.format.setBackground(hdrBg);
-        sel.format.setForeground(QColor(pal.mutedTextHex));
       }
       sels.append(sel);
     }

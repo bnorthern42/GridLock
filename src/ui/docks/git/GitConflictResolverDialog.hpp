@@ -53,6 +53,9 @@ class GitConflictResolverDialog final : public QDialog {
   void refreshConflictState();
   void navigateConflict(int delta);
   void scrollToConflict(int index);
+  void updateActiveConflictHighlight();
+  void setStatusMessage(const QString& text, bool isError = false);
+  void updateDynamicLabelColors();
   void onMarkResolvedAndStage();
 
   QString m_repoRoot;
@@ -60,6 +63,7 @@ class GitConflictResolverDialog final : public QDialog {
   QString m_absPath;
   QVector<core::git::GitConflictBlock> m_conflicts;
   int m_currentIndex = -1;
+  bool m_statusIsError = false;
 
   QLabel* m_fileLabel = nullptr;
   QLabel* m_counterLabel = nullptr;

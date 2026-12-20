@@ -132,6 +132,14 @@ class TestGitDiffAndConflicts : public QObject {
         ">>>>>>> feature\n"));
 
     auto verifyPaletteFormats = [&]() {
+      const auto pal = gridlock::core::ThemeManager::activePalette();
+      const QColor baseBg(pal.inputHex.isEmpty() ? pal.canvasHex : pal.inputHex);
+      auto blend = [&](const QColor& tint) {
+        const qreal a = tint.alphaF();
+        return QColor(qRound(tint.red() * a + baseBg.red() * (1.0 - a)),
+                      qRound(tint.green() * a + baseBg.green() * (1.0 - a)),
+                      qRound(tint.blue() * a + baseBg.blue() * (1.0 - a)));
+      };
       const QTextCharFormat addF = hl->formatForKind(GitDiffLineKind::Added);
       const QTextCharFormat delF = hl->formatForKind(GitDiffLineKind::Removed);
       const QTextCharFormat hunkF = hl->formatForKind(GitDiffLineKind::HunkHeader);
@@ -146,6 +154,13 @@ class TestGitDiffAndConflicts : public QObject {
       QVERIFY(oursF.background().color() != sepF.background().color());
       QVERIFY(oursF.background().color().alpha() > 0);
       QVERIFY(theirsF.background().color().alpha() > 0);
+      // WCAG AA contrast (>= 4.5:1) for diff foregrounds over their tinted backgrounds.
+      QVERIFY(gridlock::core::ThemeManager::ThemePalette::wcagContrastRatio(
+                  addF.foreground().color(), blend(addF.background().color())) >= 4.5);
+      QVERIFY(gridlock::core::ThemeManager::ThemePalette::wcagContrastRatio(
+                  delF.foreground().color(), blend(delF.background().color())) >= 4.5);
+      QVERIFY(gridlock::core::ThemeManager::ThemePalette::wcagContrastRatio(
+                  hunkF.foreground().color(), blend(hunkF.background().color())) >= 4.5);
     };
 
     auto& tm = gridlock::core::ThemeManager::instance();
@@ -162,7 +177,9 @@ class TestGitDiffAndConflicts : public QObject {
     QVERIFY(staging.hunkPreview()->document()->findChild<GitDiffHighlighter*>() != nullptr);
 
     gridlock::ui::GitCommitInspectorWidget inspector;
-    QVERIFY(inspector.diffView()->document()->findChild<GitDiffHighlighter*>() != nullptr);
+    auto* inspHl = inspector.diffView()->document()->findChild<GitDiffHighlighter*>();
+    QVERIFY(inspHl != nullptr);
+    QVERIFY(!inspHl->paintDiffBackgrounds());
 
     gridlock::ui::GitPatchEmailDialog patchDlg{QString{}};
     QVERIFY(patchDlg.previewPane()->document()->findChild<GitDiffHighlighter*>() != nullptr);
@@ -390,6 +407,10 @@ class TestGitDiffAndConflicts : public QObject {
     QCOMPARE(dlg.conflictCount(), 1);
     QCOMPARE(dlg.activeConflictIndex(), 0);
     QVERIFY(dlg.editorView()->toPlainText().contains(QStringLiteral("<<<<<<<")));
+    QVERIFY(!dlg.editorView()->extraSelections().isEmpty());
+    // Single-conflict file disables prev/next navigation with explanatory tooltips.
+    auto* prevBtn = dlg.findChild<QPushButton*>(QStringLiteral("gitConflictPrevBtn"));
+    QVERIFY(prevBtn && !prevBtn->isEnabled() && !prevBtn->toolTip().isEmpty());
 
     QSignalSpy openSpy(&dlg, &gridlock::ui::GitConflictResolverDialog::openFileRequested);
     auto* openBtn = dlg.findChild<QPushButton*>(QStringLiteral("gitConflictOpenEditorBtn"));

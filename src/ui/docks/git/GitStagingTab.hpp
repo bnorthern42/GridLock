@@ -94,6 +94,7 @@ class GitStagingTab final : public QWidget {
   QPointer<QProcess> m_mutProc;
   QVector<ParsedPatchHunk> m_currentHunks;
   bool m_showingCachedDiff = false;
+  bool m_statusIsError = false;
   int m_conflictCount = 0;
 
   QFrame* m_mergeBanner = nullptr;

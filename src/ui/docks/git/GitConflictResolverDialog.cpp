@@ -11,6 +11,7 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -22,6 +23,8 @@
 #include <QScreen>
 #include <QTextBlock>
 #include <QTextCursor>
+#include <QTextEdit>
+#include <QTextFormat>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -54,10 +57,12 @@ GitConflictResolverDialog::GitConflictResolverDialog(const QString& repoRoot,
   hdrRow->setSpacing(6);
   m_fileLabel = new QLabel(m_relPath, this);
   m_fileLabel->setObjectName(QStringLiteral("gitConflictFileLabel"));
+  m_fileLabel->setAccessibleName(tr("Conflicted file path"));
   m_fileLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
 
   m_counterLabel = new QLabel(tr("0 conflicts"), this);
   m_counterLabel->setObjectName(QStringLiteral("gitConflictCounterLabel"));
+  m_counterLabel->setAccessibleName(tr("Remaining conflict counter"));
 
   m_prevBtn = new QPushButton(tr("Previous Conflict"), this);
   m_prevBtn->setObjectName(QStringLiteral("gitConflictPrevBtn"));
@@ -171,6 +176,7 @@ GitConflictResolverDialog::GitConflictResolverDialog(const QString& repoRoot,
 
   m_statusLabel = new QLabel(tr("Review conflict blocks or open the file in the editor."), this);
   m_statusLabel->setObjectName(QStringLiteral("gitConflictStatusLabel"));
+  m_statusLabel->setAccessibleName(tr("Conflict resolver status message"));
   m_statusLabel->setWordWrap(true);
   root->addWidget(m_statusLabel);
 
@@ -198,12 +204,13 @@ void GitConflictResolverDialog::reloadFromDisk() {
     m_editorView->clear();
     m_conflicts.clear();
     m_currentIndex = -1;
-    m_statusLabel->setText(tr("Could not read '%1': %2").arg(m_relPath, f.errorString()));
+    setStatusMessage(tr("Could not read '%1': %2").arg(m_relPath, f.errorString()), true);
     refreshConflictState();
     return;
   }
   const QString content = QString::fromUtf8(f.readAll());
   m_editorView->setPlainText(content);
+  setStatusMessage(tr("Loaded '%1' from disk.").arg(m_relPath), false);
   refreshConflictState();
 }
 
@@ -214,6 +221,7 @@ void GitConflictResolverDialog::refreshConflictState() {
   if (total == 0) {
     m_currentIndex = -1;
     m_counterLabel->setText(tr("All conflicts resolved"));
+    updateActiveConflictHighlight();
   } else {
     if (m_currentIndex < 0 || m_currentIndex >= total) m_currentIndex = 0;
     m_counterLabel->setText(tr("Conflict %1 / %2").arg(m_currentIndex + 1).arg(total));
@@ -221,15 +229,38 @@ void GitConflictResolverDialog::refreshConflictState() {
   }
 
   const bool hasConflicts = total > 0;
-  m_prevBtn->setEnabled(total > 1);
-  m_nextBtn->setEnabled(total > 1);
+  const bool multiConflicts = total > 1;
+  const bool fileExists = !m_absPath.isEmpty() && QFileInfo::exists(m_absPath);
+  const bool canStage = !m_repoRoot.isEmpty() && !m_relPath.isEmpty();
+
+  m_prevBtn->setEnabled(multiConflicts);
+  m_prevBtn->setToolTip(multiConflicts ? tr("Jump to previous conflict block")
+                                       : tr("Multiple conflicts are required to jump between blocks."));
+  m_nextBtn->setEnabled(multiConflicts);
+  m_nextBtn->setToolTip(multiConflicts ? tr("Jump to next conflict block")
+                                       : tr("Multiple conflicts are required to jump between blocks."));
+
+  const QString noConflictsTip = tr("No unresolved conflict blocks remain.");
   m_oursBtn->setEnabled(hasConflicts);
+  m_oursBtn->setToolTip(hasConflicts ? tr("Keep current branch changes for the active conflict block") : noConflictsTip);
   m_theirsBtn->setEnabled(hasConflicts);
+  m_theirsBtn->setToolTip(hasConflicts ? tr("Keep incoming branch changes for the active conflict block") : noConflictsTip);
   m_bothBtn->setEnabled(hasConflicts);
+  m_bothBtn->setToolTip(hasConflicts ? tr("Keep both sides for the active conflict block") : noConflictsTip);
   m_allOursBtn->setEnabled(hasConflicts);
+  m_allOursBtn->setToolTip(hasConflicts ? tr("Accept current branch changes for every conflict in this file") : noConflictsTip);
   m_allTheirsBtn->setEnabled(hasConflicts);
+  m_allTheirsBtn->setToolTip(hasConflicts ? tr("Accept incoming branch changes for every conflict in this file") : noConflictsTip);
   m_allBothBtn->setEnabled(hasConflicts);
-  m_stageBtn->setEnabled(!m_repoRoot.isEmpty() && !m_relPath.isEmpty());
+  m_allBothBtn->setToolTip(hasConflicts ? tr("Keep both sides for every conflict in this file") : noConflictsTip);
+
+  m_openEditorBtn->setEnabled(fileExists);
+  m_openEditorBtn->setToolTip(fileExists ? tr("Open file in the main editor for manual edits")
+                                         : tr("Conflicted file does not exist on disk."));
+  m_stageBtn->setEnabled(canStage);
+  m_stageBtn->setToolTip(canStage ? tr("Save and stage this file with git add")
+                                  : tr("Open a Git repository to stage resolved files."));
+  updateDynamicLabelColors();
 }
 
 void GitConflictResolverDialog::navigateConflict(int delta) {
@@ -247,6 +278,51 @@ void GitConflictResolverDialog::scrollToConflict(int index) {
   QTextCursor cur(block);
   m_editorView->setTextCursor(cur);
   m_editorView->centerCursor();
+  updateActiveConflictHighlight();
+}
+
+void GitConflictResolverDialog::updateActiveConflictHighlight() {
+  if (!m_editorView) return;
+  if (m_currentIndex < 0 || m_currentIndex >= m_conflicts.size()) {
+    m_editorView->setExtraSelections({});
+    return;
+  }
+  const auto pal = core::ThemeManager::activePalette();
+  QColor activeBand(pal.accentHex);
+  activeBand.setAlpha(pal.isDark ? 42 : 28);
+  const auto& blk = m_conflicts.at(m_currentIndex);
+  QList<QTextEdit::ExtraSelection> sels;
+  for (int ln = blk.startLine; ln <= blk.endLine; ++ln) {
+    const QTextBlock tb = m_editorView->document()->findBlockByNumber(ln);
+    if (!tb.isValid()) continue;
+    QTextEdit::ExtraSelection sel;
+    sel.cursor = QTextCursor(tb);
+    sel.format.setProperty(QTextFormat::FullWidthSelection, true);
+    sel.format.setBackground(activeBand);
+    sels.append(sel);
+  }
+  m_editorView->setExtraSelections(sels);
+}
+
+void GitConflictResolverDialog::setStatusMessage(const QString& text, bool isError) {
+  m_statusIsError = isError;
+  if (m_statusLabel) m_statusLabel->setText(text);
+  updateDynamicLabelColors();
+}
+
+void GitConflictResolverDialog::updateDynamicLabelColors() {
+  const auto pal = core::ThemeManager::activePalette();
+  if (m_counterLabel) {
+    const QString counterHex = m_conflicts.isEmpty() ? pal.successHex : pal.warningHex;
+    m_counterLabel->setStyleSheet(
+        QStringLiteral("QLabel#gitConflictCounterLabel { color: %1; font-weight: 700; }")
+            .arg(counterHex));
+  }
+  if (m_statusLabel) {
+    m_statusLabel->setStyleSheet(
+        QStringLiteral("QLabel#gitConflictStatusLabel { color: %1; }")
+            .arg(m_statusIsError ? pal.errorHex : pal.mutedTextHex));
+  }
 }
 
 void GitConflictResolverDialog::applyChoiceToCurrent(core::git::ConflictChoice choice) {
@@ -255,11 +331,11 @@ void GitConflictResolverDialog::applyChoiceToCurrent(core::git::ConflictChoice c
       m_editorView->toPlainText(), m_currentIndex, choice);
   QString err;
   if (!core::git::GitConflictResolver::writeResolvedFile(m_absPath, updated, &err)) {
-    m_statusLabel->setText(tr("Failed to save '%1': %2").arg(m_relPath, err));
+    setStatusMessage(tr("Failed to save '%1': %2").arg(m_relPath, err), true);
     return;
   }
   m_editorView->setPlainText(updated);
-  m_statusLabel->setText(tr("Applied resolution to conflict hunk and saved file."));
+  setStatusMessage(tr("Applied resolution to conflict hunk and saved file."), false);
   refreshConflictState();
 }
 
@@ -269,11 +345,11 @@ void GitConflictResolverDialog::applyChoiceToAll(core::git::ConflictChoice choic
       m_editorView->toPlainText(), choice);
   QString err;
   if (!core::git::GitConflictResolver::writeResolvedFile(m_absPath, updated, &err)) {
-    m_statusLabel->setText(tr("Failed to save '%1': %2").arg(m_relPath, err));
+    setStatusMessage(tr("Failed to save '%1': %2").arg(m_relPath, err), true);
     return;
   }
   m_editorView->setPlainText(updated);
-  m_statusLabel->setText(tr("Resolved all conflicts in '%1' and saved file.").arg(m_relPath));
+  setStatusMessage(tr("Resolved all conflicts in '%1' and saved file.").arg(m_relPath), false);
   refreshConflictState();
 }
 
@@ -303,18 +379,18 @@ void GitConflictResolverDialog::onMarkResolvedAndStage() {
             if (m_stageProc == proc) m_stageProc = nullptr;
             proc->deleteLater();
             if (st == QProcess::NormalExit && code == 0) {
-              m_statusLabel->setText(tr("Marked '%1' as resolved and staged.").arg(m_relPath));
+              setStatusMessage(tr("Marked '%1' as resolved and staged.").arg(m_relPath), false);
               emit fileResolvedAndStaged(m_relPath);
               accept();
             } else {
-              m_statusLabel->setText(tr("Failed to stage '%1': %2").arg(m_relPath, err));
+              setStatusMessage(tr("Failed to stage '%1': %2").arg(m_relPath, err), true);
             }
           });
   connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError) {
     const QString err = proc->errorString();
     if (m_stageProc == proc) m_stageProc = nullptr;
     proc->deleteLater();
-    m_statusLabel->setText(tr("Failed to start git add: %1").arg(err));
+    setStatusMessage(tr("Failed to start git add: %1").arg(err), true);
   });
   proc->start(QStringLiteral("git"), {QStringLiteral("add"), QStringLiteral("--"), m_relPath});
   proc->closeWriteChannel();
@@ -337,23 +413,28 @@ void GitConflictResolverDialog::reloadStyle() {
 
   setStyleSheet(QStringLiteral(
       "QDialog#GitConflictResolverDialog { background-color: %1; color: %2; font-family: %7; font-size: %9pt; }"
-      "QDialog#GitConflictResolverDialog QPushButton { background-color: %3; color: %2; border: 1px solid %4; "
+      "QDialog#GitConflictResolverDialog > QPushButton, "
+      "QDialogButtonBox#gitConflictButtonBox QPushButton { background-color: %3; color: %2; border: 1px solid %4; "
       "  border-radius: 3px; padding: 2px 9px; min-height: %11px; font-family: %7; font-size: %9pt; font-weight: 600; }"
-      "QDialog#GitConflictResolverDialog QPushButton:hover { background-color: %5; border-color: %6; }"
-      "QDialog#GitConflictResolverDialog QPushButton:pressed { background-color: %4; border-color: %6; }"
-      "QDialog#GitConflictResolverDialog QPushButton:focus { border: 1.5px solid %6; outline: none; }"
-      "QDialog#GitConflictResolverDialog QPushButton:disabled { background-color: %12; color: %13; border-color: %4; }"
+      "QDialog#GitConflictResolverDialog > QPushButton:hover, "
+      "QDialogButtonBox#gitConflictButtonBox QPushButton:hover { background-color: %5; border-color: %6; }"
+      "QDialog#GitConflictResolverDialog > QPushButton:pressed, "
+      "QDialogButtonBox#gitConflictButtonBox QPushButton:pressed { background-color: %4; border-color: %6; }"
+      "QDialog#GitConflictResolverDialog > QPushButton:focus, "
+      "QDialogButtonBox#gitConflictButtonBox QPushButton:focus { border: 1.5px solid %6; outline: none; }"
+      "QDialog#GitConflictResolverDialog > QPushButton:disabled, "
+      "QDialogButtonBox#gitConflictButtonBox QPushButton:disabled { background-color: %12; color: %13; border-color: %4; }"
       "QPlainTextEdit#gitConflictEditorView { background-color: %14; color: %2; border: 1px solid %4; "
       "  border-radius: 3px; font-family: %8; font-size: %10pt; }"
       "QPlainTextEdit#gitConflictEditorView:focus { border: 1.5px solid %6; }"
-      "QLabel#gitConflictFileLabel { color: %2; font-weight: 700; }"
-      "QLabel#gitConflictCounterLabel { color: %6; font-weight: 700; }"
-      "QLabel#gitConflictStatusLabel { color: %15; }")
+      "QLabel#gitConflictFileLabel { color: %2; font-weight: 700; }")
                     .arg(pal.canvasHex, pal.textHex, pal.surfaceHex, pal.borderHex,
                          pal.hoverHex, pal.accentHex, uiStack, codeStack, uiPt)
                     .arg(codePt)
                     .arg(ctrlH)
-                    .arg(pal.disabledBgHex, pal.disabledTextHex, pal.inputHex, pal.mutedTextHex));
+                    .arg(pal.disabledBgHex, pal.disabledTextHex, pal.inputHex));
+  updateDynamicLabelColors();
+  updateActiveConflictHighlight();
 }
 
 }  // namespace gridlock::ui

@@ -45,6 +45,11 @@ class GitDiffHighlighter final : public QSyntaxHighlighter {
   /** @brief Rebuilds cached QTextCharFormats from ThemeManager::activePalette() and rehighlights. */
   void reloadStyle();
 
+  /** @brief Controls whether diff lines (+, -, @@, headers) paint character backgrounds.
+   *  Disable when the host editor already paints full-width diff bands via ExtraSelections. */
+  void setPaintDiffBackgrounds(bool enabled);
+  [[nodiscard]] bool paintDiffBackgrounds() const noexcept { return m_paintDiffBackgrounds; }
+
   /** @brief Classifies a single line given the previous block's conflict state (0..3). */
   [[nodiscard]] static GitDiffLineKind classifyLine(const QString& text,
                                                     int prevBlockState = 0,
@@ -59,6 +64,7 @@ class GitDiffHighlighter final : public QSyntaxHighlighter {
  private:
   void rebuildFormats();
 
+  bool m_paintDiffBackgrounds = true;
   QTextCharFormat m_metaFmt;
   QTextCharFormat m_fileHdrFmt;
   QTextCharFormat m_hunkFmt;
