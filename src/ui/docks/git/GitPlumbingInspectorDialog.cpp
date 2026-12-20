@@ -4,6 +4,7 @@
  */
 
 #include "GitPlumbingInspectorDialog.hpp"
+#include "GitDiffHighlighter.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../widgets/EmptyStateItemView.hpp"
 
@@ -102,6 +103,7 @@ GitPlumbingInspectorDialog::GitPlumbingInspectorDialog(const QString& repoRoot,
   m_outputView->setPlaceholderText(
       tr("Typed plumbing inspection output, command help, and safe argument-array execution transcripts appear here."));
   m_outputView->setAccessibleName(tr("Git plumbing command output"));
+  new GitDiffHighlighter(m_outputView->document());
   root->addWidget(m_outputView, 1);
 
   m_statusLabel = new QLabel(tr("Ready (zero-shell argument-array execution)."), this);

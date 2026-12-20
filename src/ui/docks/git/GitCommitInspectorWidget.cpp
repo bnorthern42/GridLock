@@ -4,17 +4,21 @@
  */
 
 #include "GitCommitInspectorWidget.hpp"
+#include "GitDiffHighlighter.hpp"
 #include "core/git/GitProcessTeardown.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../widgets/EmptyStateItemView.hpp"
 
 #include <QAbstractItemView>
+#include <QDir>
+#include <QFileInfo>
 #include <QFontMetrics>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
 #include <QListWidgetItem>
+#include <QMenu>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QProcess>
@@ -113,6 +117,7 @@ GitDiffCodeView::GitDiffCodeView(QWidget* parent) : QPlainTextEdit(parent) {
   setLineWrapMode(QPlainTextEdit::NoWrap);
   setAccessibleName(tr("Commit unified diff viewer"));
   m_gutter = new DiffGutterArea(this);
+  m_highlighter = new GitDiffHighlighter(document());
 
   connect(this, &QPlainTextEdit::blockCountChanged, this,
           [this](int) { updateGutterWidth(); });
@@ -296,6 +301,7 @@ void GitDiffCodeView::applyDiffHighlighting() {
 
 void GitDiffCodeView::reloadStyle() {
   setFont(core::ThemeManager::codeFont());
+  if (m_highlighter) m_highlighter->reloadStyle();
   updateGutterWidth();
   applyDiffHighlighting();
   if (m_gutter) m_gutter->update();
@@ -383,6 +389,7 @@ GitCommitInspectorWidget::GitCommitInspectorWidget(QWidget* parent) : QWidget(pa
       []() { return QObject::tr("No changed files."); }, leftPane);
   m_filesList->setObjectName(QStringLiteral("gitCommitFilesList"));
   m_filesList->setSelectionMode(QAbstractItemView::SingleSelection);
+  m_filesList->setContextMenuPolicy(Qt::CustomContextMenu);
   const int initBadgePx = statusBadgeBoxPx();
   m_filesList->setIconSize(QSize(initBadgePx, initBadgePx));
   m_filesList->setAccessibleName(tr("Changed files in selected commit"));
@@ -396,6 +403,11 @@ GitCommitInspectorWidget::GitCommitInspectorWidget(QWidget* parent) : QWidget(pa
       fetchDiffForFile(m_selectedFile);
     }
   });
+  connect(m_filesList, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
+    if (item && m_filesList) openChangedFileAtRow(m_filesList->row(item));
+  });
+  connect(m_filesList, &QListWidget::customContextMenuRequested, this,
+          &GitCommitInspectorWidget::showFilesContextMenu);
   leftLay->addWidget(m_filesList, 1);
 
   auto* rightPane = new QWidget(split);
@@ -460,6 +472,56 @@ void GitCommitInspectorWidget::cancelAllProcesses() {
   stopProcess(m_metaProc);
   stopProcess(m_filesProc);
   stopProcess(m_diffProc);
+}
+
+QString GitCommitInspectorWidget::resolveWorkingTreeFilePath(int row, bool* isDeletedOut) const {
+  if (isDeletedOut) *isDeletedOut = false;
+  if (m_repoRoot.isEmpty() || row <= 0 || (row - 1) >= m_changes.size()) return {};
+  const auto& ch = m_changes.at(row - 1);
+  if (ch.status == QLatin1Char('D')) {
+    if (isDeletedOut) *isDeletedOut = true;
+    return {};
+  }
+  const QString absPath = QDir(m_repoRoot).filePath(ch.path);
+  if (!QFileInfo::exists(absPath)) {
+    if (isDeletedOut) *isDeletedOut = true;
+    return {};
+  }
+  return absPath;
+}
+
+void GitCommitInspectorWidget::openChangedFileAtRow(int row) {
+  bool isDeleted = false;
+  const QString absPath = resolveWorkingTreeFilePath(row, &isDeleted);
+  if (!absPath.isEmpty() && !isDeleted) {
+    emit openFileRequested(absPath);
+  }
+}
+
+void GitCommitInspectorWidget::showFilesContextMenu(const QPoint& pos) {
+  if (!m_filesList) return;
+  QListWidgetItem* item = m_filesList->itemAt(pos);
+  if (!item) return;
+  const int row = m_filesList->row(item);
+  if (row <= 0 || (row - 1) >= m_changes.size()) return;
+  m_filesList->setCurrentRow(row);
+
+  bool isDeleted = false;
+  const QString absPath = resolveWorkingTreeFilePath(row, &isDeleted);
+
+  QMenu menu(this);
+  menu.setToolTipsVisible(true);
+  QAction* openAct = menu.addAction(tr("Open in Editor"));
+  openAct->setObjectName(QStringLiteral("gitCommitInspectorOpenInEditorAction"));
+  if (!absPath.isEmpty() && !isDeleted) {
+    connect(openAct, &QAction::triggered, this, [this, absPath]() {
+      emit openFileRequested(absPath);
+    });
+  } else {
+    openAct->setEnabled(false);
+    openAct->setToolTip(tr("File was deleted or does not exist in the working tree."));
+  }
+  menu.exec(m_filesList->viewport()->mapToGlobal(pos));
 }
 
 void GitCommitInspectorWidget::clear() {

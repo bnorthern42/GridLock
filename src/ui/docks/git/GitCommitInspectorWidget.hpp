@@ -22,6 +22,8 @@ class QSpinBox;
 
 namespace gridlock::ui {
 
+class GitDiffHighlighter;
+
 /** @brief Changed file entry parsed from `git diff-tree --name-status`. */
 struct GitCommitFileChange {
   QChar status = QLatin1Char('M');
@@ -64,6 +66,7 @@ class GitDiffCodeView final : public QPlainTextEdit {
   void applyDiffHighlighting();
 
   QWidget* m_gutter = nullptr;
+  GitDiffHighlighter* m_highlighter = nullptr;
   QVector<DiffLineNumbers> m_lineNumbers;
 };
 
@@ -96,11 +99,17 @@ class GitCommitInspectorWidget final : public QWidget {
   [[nodiscard]] static QVector<GitCommitFileChange> parseNameStatusOutput(
       const QString& stdoutText);
 
+ signals:
+  void openFileRequested(const QString& absFilePath);
+
  private:
   void fetchCommitMetadata();
   void fetchChangedFiles();
   void fetchDiffForFile(const QString& filePath);
   void cancelAllProcesses();
+  void openChangedFileAtRow(int row);
+  void showFilesContextMenu(const QPoint& pos);
+  [[nodiscard]] QString resolveWorkingTreeFilePath(int row, bool* isDeletedOut = nullptr) const;
 
   QString m_repoRoot;
   QString m_currentSha;

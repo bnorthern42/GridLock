@@ -4,6 +4,7 @@
  */
 
 #include "GitPatchEmailDialog.hpp"
+#include "GitDiffHighlighter.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../utils/FileDialogHelper.hpp"
 
@@ -100,6 +101,7 @@ GitPatchEmailDialog::GitPatchEmailDialog(const QString& repoRoot, int initialTab
   m_previewPane->setReadOnly(true);
   m_previewPane->setPlaceholderText(tr("Patch previews, format-patch paths, request-pull summaries, and dry-run email transcripts appear here."));
   m_previewPane->setAccessibleName(tr("Patch and email output preview"));
+  new GitDiffHighlighter(m_previewPane->document());
   root->addWidget(m_previewPane, 1);
 
   m_statusLabel = new QLabel(tr("Ready (send-email defaults to dry-run preview)."), this);

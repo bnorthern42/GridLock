@@ -92,8 +92,12 @@ GitDockWidget::GitDockWidget(QWidget* parent) : QWidget(parent) {
   cornerLay->addWidget(plumbingBtn);
   m_tabs->setCornerWidget(cornerWrap, Qt::TopRightCorner);
 
+  connect(m_stagingTab, &GitStagingTab::openFileRequested, this,
+          &GitDockWidget::openFileRequested);
   connect(m_historyTab, &GitHistoryBisectTab::openCommitNoteRequested, this,
           [this](const QString& commitHash) { openCommitNotes(commitHash); });
+  connect(m_historyTab, &GitHistoryBisectTab::openFileRequested, this,
+          &GitDockWidget::openFileRequested);
   connect(m_worktreesTab, &GitWorktreesMaintenanceTab::openWorktreeRequested, this,
           &GitDockWidget::openWorktreeRequested);
   connect(m_tabs, &QTabWidget::currentChanged, this, [this](int idx) {

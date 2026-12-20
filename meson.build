@@ -290,6 +290,7 @@ core_src_files = [
   'src/core/git/GitAdminService.cpp',
   'src/core/git/GitPlumbingService.cpp',
   'src/core/git/GitCommitGraph.cpp',
+  'src/core/git/GitConflictResolver.cpp',
   'src/core/git/GitPowerOpsHistoryExtras.cpp',
   'src/core/FileColorHighlightService.cpp',
   'src/core/managers/ConfigManager.cpp',
@@ -689,6 +690,8 @@ ui_src_files = [
   'src/ui/docks/git/GitCommitGraphDelegate.cpp',
   'src/ui/docks/git/GitCommitInspectorWidget.cpp',
   'src/ui/docks/git/GitCommitGraphView.cpp',
+  'src/ui/docks/git/GitConflictResolverDialog.cpp',
+  'src/ui/docks/git/GitDiffHighlighter.cpp',
   'src/ui/docks/git/GitHistoryBisectTab.cpp',
   'src/ui/docks/git/GitNotesTab.cpp',
   'src/ui/docks/git/GitPatchEmailDialog.cpp',
@@ -749,7 +752,7 @@ ui_moc_headers = [
   'src/ui/docks/BuildDiagnosticsDockWidget.hpp', 'src/ui/views/CodeDiagnosticsPanel.hpp', 'src/ui/docks/BreakpointsDockWidget.hpp', 'src/ui/docks/ExecutionControlDock.hpp', 'src/ui/docks/FindInFilesDockWidget.hpp', 'src/ui/docks/TerminalDockWidget.hpp', 'src/ui/docks/TerminalSessionContainer.hpp', 'src/ui/docks/CallStackDockWidget.hpp',
   'src/ui/docks/PluginReportDockWidget.hpp', 'src/ui/docks/HierarchyExplorerWidget.hpp', 'src/ui/docks/SymbolsDockWidget.hpp', 'src/ui/docks/VariablesDockWidget.hpp',
   'src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp', 'src/ui/widgets/mpi/CollectiveAlignmentWidget.hpp', 'src/ui/widgets/mpi/MpiMessageQueueWidget.hpp', 'src/ui/widgets/mpi/MpiRmaAuditWidget.hpp', 'src/ui/widgets/OpenMpInspectorWidget.hpp', 'src/ui/widgets/CaliperReportWidget.hpp', 'src/ui/widgets/caliper/CaliperFlamegraphWidget.hpp', 'src/ui/widgets/caliper/CaliperTimelineWidget.hpp', 'src/ui/widgets/caliper/CaliperProfilerView.hpp', 'src/ui/widgets/openmp/OpenMpTaskWidget.hpp', 'src/ui/widgets/DocksAndPanelsGridWidget.hpp', 'src/ui/widgets/console/GdbConsoleWidget.hpp',
-  'src/ui/views/memory/MemView.hpp', 'src/ui/views/memory/MemoryRankDiffCoordinator.hpp', 'src/ui/views/memory/MemoryProfilerWidget.hpp', 'src/ui/views/memory/RegisterView.hpp', 'src/ui/views/threads/OsThreadsView.hpp', 'src/ui/docks/git/GitDockWidget.hpp', 'src/ui/docks/git/GitAdminMaintenancePanel.hpp', 'src/ui/docks/git/GitBranchesTagsRemotesTab.hpp', 'src/ui/docks/git/GitCommitGraphDelegate.hpp', 'src/ui/docks/git/GitCommitInspectorWidget.hpp', 'src/ui/docks/git/GitCommitGraphView.hpp', 'src/ui/docks/git/GitHistoryBisectTab.hpp', 'src/ui/docks/git/GitNotesTab.hpp', 'src/ui/docks/git/GitPatchEmailDialog.hpp', 'src/ui/docks/git/GitPlumbingInspectorDialog.hpp', 'src/ui/docks/git/GitSetupConfigDialog.hpp', 'src/ui/docks/git/GitStagingTab.hpp', 'src/ui/docks/git/GitWorktreesMaintenanceTab.hpp',
+  'src/ui/views/memory/MemView.hpp', 'src/ui/views/memory/MemoryRankDiffCoordinator.hpp', 'src/ui/views/memory/MemoryProfilerWidget.hpp', 'src/ui/views/memory/RegisterView.hpp', 'src/ui/views/threads/OsThreadsView.hpp', 'src/ui/docks/git/GitDockWidget.hpp', 'src/ui/docks/git/GitAdminMaintenancePanel.hpp', 'src/ui/docks/git/GitBranchesTagsRemotesTab.hpp', 'src/ui/docks/git/GitCommitGraphDelegate.hpp', 'src/ui/docks/git/GitCommitInspectorWidget.hpp', 'src/ui/docks/git/GitCommitGraphView.hpp', 'src/ui/docks/git/GitConflictResolverDialog.hpp', 'src/ui/docks/git/GitDiffHighlighter.hpp', 'src/ui/docks/git/GitHistoryBisectTab.hpp', 'src/ui/docks/git/GitNotesTab.hpp', 'src/ui/docks/git/GitPatchEmailDialog.hpp', 'src/ui/docks/git/GitPlumbingInspectorDialog.hpp', 'src/ui/docks/git/GitSetupConfigDialog.hpp', 'src/ui/docks/git/GitStagingTab.hpp', 'src/ui/docks/git/GitWorktreesMaintenanceTab.hpp',
   'src/ui/dialogs/preferences/PreferencesDialog.hpp', 'src/ui/dialogs/preferences/AppearanceSettingsPage.hpp',
   'src/ui/dialogs/preferences/EditingBehaviorPages.hpp', 'src/ui/dialogs/preferences/KeybindingsSettingsPage.hpp',
   'src/ui/dialogs/preferences/DebuggerSettingsPage.hpp', 'src/ui/dialogs/preferences/HpcSettingsPages.hpp',
@@ -1962,6 +1965,19 @@ test_git_dock_ui = executable('test_git_dock_ui',
   build_by_default : false,
 )
 test('test_git_dock_ui', test_git_dock_ui,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+test_git_diff_and_conflicts = executable('test_git_diff_and_conflicts',
+  ['tests/ui/test_git_diff_and_conflicts.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_git_diff_and_conflicts.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, gridlock_core_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_git_diff_and_conflicts', test_git_diff_and_conflicts,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 

@@ -746,6 +746,12 @@ QWidget* MainWindow::buildLazyGitDockWidget() {
                              ? m_activeWorkspaceDir
                              : (m_projectExplorerWidget ? m_projectExplorerWidget->rootPath() : QString());
   if (!wsRoot.isEmpty()) m_gitDockWidget->setRepositoryRoot(wsRoot);
+  connect(m_gitDockWidget, &GitDockWidget::openFileRequested, this,
+          [this](const QString& absFilePath) {
+            if (!absFilePath.isEmpty() && QFileInfo::exists(absFilePath)) {
+              loadSourceFile(absFilePath);
+            }
+          });
   connect(m_gitDockWidget, &GitDockWidget::openWorktreeRequested, this,
           [this](const QString& worktreePath) {
             if (!worktreePath.isEmpty()) (void)switchWorkspaceDirectory(worktreePath);

@@ -240,6 +240,8 @@ GitHistoryBisectTab::GitHistoryBisectTab(QWidget* parent) : QWidget(parent) {
   m_graphView = new GitCommitGraphView(m_subTabs);
   connect(m_graphView, &GitCommitGraphView::openCommitNoteRequested, this,
           &GitHistoryBisectTab::openCommitNoteRequested);
+  connect(m_graphView, &GitCommitGraphView::openFileRequested, this,
+          &GitHistoryBisectTab::openFileRequested);
   connect(m_graphView, &GitCommitGraphView::statusMessage, this, [this](const QString& msg) {
     if (m_statusLabel) m_statusLabel->setText(msg);
     emit statusMessage(msg);

@@ -1,0 +1,427 @@
+/**
+ * @file test_git_diff_and_conflicts.cpp
+ * @brief Headless unit and UI tests for GitDiffHighlighter, Open-in-Editor, and Merge Conflict Resolution.
+ */
+
+#include "core/git/GitConflictResolver.hpp"
+#include "core/managers/ThemeManager.hpp"
+#include "ui/docks/git/GitCommitInspectorWidget.hpp"
+#include "ui/docks/git/GitConflictResolverDialog.hpp"
+#include "ui/docks/git/GitDiffHighlighter.hpp"
+#include "ui/docks/git/GitPatchEmailDialog.hpp"
+#include "ui/docks/git/GitPlumbingInspectorDialog.hpp"
+#include "ui/docks/git/GitStagingTab.hpp"
+
+#include <QApplication>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QFileInfo>
+#include <QFrame>
+#include <QListWidget>
+#include <QPlainTextEdit>
+#include <QProcess>
+#include <QPushButton>
+#include <QSignalSpy>
+#include <QStandardPaths>
+#include <QTableWidget>
+#include <QTemporaryDir>
+#include <QtTest/QtTest>
+
+namespace {
+
+bool runGit(const QString& dir, const QStringList& args, QString* out = nullptr, int* exitCodeOut = nullptr) {
+  QProcess p;
+  p.setWorkingDirectory(dir);
+  QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+  env.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
+  p.setProcessEnvironment(env);
+  p.start(QStringLiteral("git"), args);
+  if (!p.waitForFinished(10000)) return false;
+  if (out) *out = QString::fromUtf8(p.readAllStandardOutput());
+  if (exitCodeOut) *exitCodeOut = p.exitCode();
+  return p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0;
+}
+
+bool writeTextFile(const QString& path, const QString& text) {
+  QFile f(path);
+  if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
+  f.write(text.toUtf8());
+  f.close();
+  return true;
+}
+
+QString readTextFile(const QString& path) {
+  QFile f(path);
+  if (!f.open(QIODevice::ReadOnly)) return {};
+  return QString::fromUtf8(f.readAll());
+}
+
+bool waitUntil(const std::function<bool()>& pred, int timeoutMs = 4000) {
+  QElapsedTimer t;
+  t.start();
+  while (t.elapsed() < timeoutMs) {
+    if (pred()) return true;
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+  }
+  return pred();
+}
+
+}  // namespace
+
+class TestGitDiffAndConflicts : public QObject {
+  Q_OBJECT
+
+ private slots:
+  void testDiffHighlighterClassifiesAndThemesDarkAndLight() {
+    using gridlock::ui::GitDiffHighlighter;
+    using gridlock::ui::GitDiffLineKind;
+
+    int state = 0;
+    QCOMPARE(GitDiffHighlighter::classifyLine(QStringLiteral("diff --git a/a.cpp b/a.cpp"), 0, &state),
+             GitDiffLineKind::MetaHeader);
+    QCOMPARE(GitDiffHighlighter::classifyLine(QStringLiteral("index 111..222 100644"), 0, &state),
+             GitDiffLineKind::MetaHeader);
+    QCOMPARE(GitDiffHighlighter::classifyLine(QStringLiteral("--- a/a.cpp"), 0, &state),
+             GitDiffLineKind::FileHeader);
+    QCOMPARE(GitDiffHighlighter::classifyLine(QStringLiteral("+++ b/a.cpp"), 0, &state),
+             GitDiffLineKind::FileHeader);
+    QCOMPARE(GitDiffHighlighter::classifyLine(QStringLiteral("@@ -1,3 +1,4 @@ int main()"), 0, &state),
+             GitDiffLineKind::HunkHeader);
+    QCOMPARE(GitDiffHighlighter::classifyLine(QStringLiteral("+  return 1;"), 0, &state),
+             GitDiffLineKind::Added);
+    QCOMPARE(GitDiffHighlighter::classifyLine(QStringLiteral("-  return 0;"), 0, &state),
+             GitDiffLineKind::Removed);
+    QCOMPARE(GitDiffHighlighter::classifyLine(QStringLiteral("   int x = 0;"), 0, &state),
+             GitDiffLineKind::Context);
+
+    // Stateful diff3 conflict block progression.
+    int s = 0;
+    QCOMPARE(GitDiffHighlighter::classifyLine(QStringLiteral("<<<<<<< HEAD"), s, &s),
+             GitDiffLineKind::ConflictOursMarker);
+    QCOMPARE(s, 1);
+    QCOMPARE(GitDiffHighlighter::classifyLine(QStringLiteral("ours line"), s, &s),
+             GitDiffLineKind::ConflictOursBody);
+    QCOMPARE(GitDiffHighlighter::classifyLine(QStringLiteral("||||||| base"), s, &s),
+             GitDiffLineKind::ConflictBaseMarker);
+    QCOMPARE(s, 2);
+    QCOMPARE(GitDiffHighlighter::classifyLine(QStringLiteral("base line"), s, &s),
+             GitDiffLineKind::ConflictBaseBody);
+    QCOMPARE(GitDiffHighlighter::classifyLine(QStringLiteral("======="), s, &s),
+             GitDiffLineKind::ConflictSepMarker);
+    QCOMPARE(s, 3);
+    QCOMPARE(GitDiffHighlighter::classifyLine(QStringLiteral("theirs line"), s, &s),
+             GitDiffLineKind::ConflictTheirsBody);
+    QCOMPARE(GitDiffHighlighter::classifyLine(QStringLiteral(">>>>>>> feature"), s, &s),
+             GitDiffLineKind::ConflictTheirsMarker);
+    QCOMPARE(s, 0);
+
+    QPlainTextEdit edit;
+    auto* hl = new GitDiffHighlighter(edit.document());
+    edit.setPlainText(QStringLiteral(
+        "diff --git a/a.cpp b/a.cpp\n"
+        "--- a/a.cpp\n"
+        "+++ b/a.cpp\n"
+        "@@ -1,2 +1,2 @@\n"
+        "-old\n"
+        "+new\n"
+        "<<<<<<< HEAD\n"
+        "ours\n"
+        "=======\n"
+        "theirs\n"
+        ">>>>>>> feature\n"));
+
+    auto verifyPaletteFormats = [&]() {
+      const QTextCharFormat addF = hl->formatForKind(GitDiffLineKind::Added);
+      const QTextCharFormat delF = hl->formatForKind(GitDiffLineKind::Removed);
+      const QTextCharFormat hunkF = hl->formatForKind(GitDiffLineKind::HunkHeader);
+      const QTextCharFormat metaF = hl->formatForKind(GitDiffLineKind::MetaHeader);
+      const QTextCharFormat oursF = hl->formatForKind(GitDiffLineKind::ConflictOursMarker);
+      const QTextCharFormat sepF = hl->formatForKind(GitDiffLineKind::ConflictSepMarker);
+      const QTextCharFormat theirsF = hl->formatForKind(GitDiffLineKind::ConflictTheirsMarker);
+      QVERIFY(addF.foreground().color() != delF.foreground().color());
+      QVERIFY(hunkF.foreground().color() != addF.foreground().color());
+      QVERIFY(metaF.foreground().color() != addF.foreground().color());
+      QVERIFY(oursF.background().color() != theirsF.background().color());
+      QVERIFY(oursF.background().color() != sepF.background().color());
+      QVERIFY(oursF.background().color().alpha() > 0);
+      QVERIFY(theirsF.background().color().alpha() > 0);
+    };
+
+    auto& tm = gridlock::core::ThemeManager::instance();
+    tm.applyTheme(QStringLiteral("nord_dark"));
+    hl->reloadStyle();
+    verifyPaletteFormats();
+
+    tm.applyTheme(QStringLiteral("solarized_light"));
+    hl->reloadStyle();
+    verifyPaletteFormats();
+
+    // Verify all Git diff/output viewers instantiate a GitDiffHighlighter on their document.
+    gridlock::ui::GitStagingTab staging;
+    QVERIFY(staging.hunkPreview()->document()->findChild<GitDiffHighlighter*>() != nullptr);
+
+    gridlock::ui::GitCommitInspectorWidget inspector;
+    QVERIFY(inspector.diffView()->document()->findChild<GitDiffHighlighter*>() != nullptr);
+
+    gridlock::ui::GitPatchEmailDialog patchDlg{QString{}};
+    QVERIFY(patchDlg.previewPane()->document()->findChild<GitDiffHighlighter*>() != nullptr);
+
+    gridlock::ui::GitPlumbingInspectorDialog plumbingDlg{QString{}};
+    QVERIFY(plumbingDlg.outputView()->document()->findChild<GitDiffHighlighter*>() != nullptr);
+  }
+
+  void testConflictResolverUnit2WayAndDiff3() {
+    using gridlock::core::git::ConflictChoice;
+    using gridlock::core::git::GitConflictResolver;
+
+    QVERIFY(GitConflictResolver::isConflictedPorcelainCode(QStringLiteral("UU")));
+    QVERIFY(GitConflictResolver::isConflictedPorcelainCode(QStringLiteral("AA")));
+    QVERIFY(GitConflictResolver::isConflictedPorcelainCode(QStringLiteral("DD")));
+    QVERIFY(GitConflictResolver::isConflictedPorcelainCode(QStringLiteral("AU")));
+    QVERIFY(GitConflictResolver::isConflictedPorcelainCode(QStringLiteral("UA")));
+    QVERIFY(GitConflictResolver::isConflictedPorcelainCode(QStringLiteral("DU")));
+    QVERIFY(GitConflictResolver::isConflictedPorcelainCode(QStringLiteral("UD")));
+    QVERIFY(!GitConflictResolver::isConflictedPorcelainCode(QStringLiteral("M ")));
+    QVERIFY(!GitConflictResolver::isConflictedPorcelainCode(QStringLiteral(" M")));
+    QVERIFY(!GitConflictResolver::isConflictedPorcelainCode(QStringLiteral("??")));
+
+    // 2-way conflict with two blocks.
+    const QString twoWay = QStringLiteral(
+        "top\n"
+        "<<<<<<< HEAD\n"
+        "ours1\n"
+        "=======\n"
+        "theirs1\n"
+        ">>>>>>> feature\n"
+        "middle\n"
+        "<<<<<<< HEAD\n"
+        "ours2\n"
+        "=======\n"
+        "theirs2\n"
+        ">>>>>>> feature\n"
+        "bottom\n");
+    const auto blocks = GitConflictResolver::parseConflicts(twoWay);
+    QCOMPARE(blocks.size(), 2);
+    QCOMPARE(blocks[0].oursLabel, QStringLiteral("HEAD"));
+    QCOMPARE(blocks[0].theirsLabel, QStringLiteral("feature"));
+    QCOMPARE(blocks[0].oursContent, QStringLiteral("ours1"));
+    QCOMPARE(blocks[0].theirsContent, QStringLiteral("theirs1"));
+    QCOMPARE(blocks[1].oursContent, QStringLiteral("ours2"));
+    QCOMPARE(blocks[1].theirsContent, QStringLiteral("theirs2"));
+
+    // Resolve single block leaves second block untouched.
+    const QString partial = GitConflictResolver::resolveConflictAt(twoWay, 0, ConflictChoice::AcceptOurs);
+    QCOMPARE(GitConflictResolver::parseConflicts(partial).size(), 1);
+    QVERIFY(partial.contains(QStringLiteral("ours1\nmiddle\n")));
+    QVERIFY(GitConflictResolver::hasConflictMarkers(partial));
+
+    // Resolve all blocks with Ours, Theirs, and Both.
+    const QString allOurs = GitConflictResolver::resolveAllConflicts(twoWay, ConflictChoice::AcceptOurs);
+    QVERIFY(!GitConflictResolver::hasConflictMarkers(allOurs));
+    QCOMPARE(allOurs, QStringLiteral("top\nours1\nmiddle\nours2\nbottom\n"));
+
+    const QString allTheirs = GitConflictResolver::resolveAllConflicts(twoWay, ConflictChoice::AcceptTheirs);
+    QVERIFY(!GitConflictResolver::hasConflictMarkers(allTheirs));
+    QCOMPARE(allTheirs, QStringLiteral("top\ntheirs1\nmiddle\ntheirs2\nbottom\n"));
+
+    const QString allBoth = GitConflictResolver::resolveAllConflicts(twoWay, ConflictChoice::AcceptBoth);
+    QVERIFY(!GitConflictResolver::hasConflictMarkers(allBoth));
+    QCOMPARE(allBoth, QStringLiteral("top\nours1\ntheirs1\nmiddle\nours2\ntheirs2\nbottom\n"));
+
+    // diff3 conflict with ||||||| base section.
+    const QString diff3 = QStringLiteral(
+        "hdr\n"
+        "<<<<<<< HEAD\n"
+        "int x = 2;\n"
+        "||||||| parent\n"
+        "int x = 1;\n"
+        "=======\n"
+        "int x = 3;\n"
+        ">>>>>>> branch\n"
+        "end\n");
+    const auto d3Blocks = GitConflictResolver::parseConflicts(diff3);
+    QCOMPARE(d3Blocks.size(), 1);
+    QVERIFY(d3Blocks[0].baseLine > d3Blocks[0].startLine);
+    QCOMPARE(d3Blocks[0].baseLabel, QStringLiteral("parent"));
+    QCOMPARE(d3Blocks[0].baseContent, QStringLiteral("int x = 1;"));
+    QCOMPARE(GitConflictResolver::resolveAllConflicts(diff3, ConflictChoice::AcceptOurs),
+             QStringLiteral("hdr\nint x = 2;\nend\n"));
+    QCOMPARE(GitConflictResolver::resolveAllConflicts(diff3, ConflictChoice::AcceptTheirs),
+             QStringLiteral("hdr\nint x = 3;\nend\n"));
+    QCOMPARE(GitConflictResolver::resolveAllConflicts(diff3, ConflictChoice::AcceptBoth),
+             QStringLiteral("hdr\nint x = 2;\nint x = 3;\nend\n"));
+  }
+
+  void testOpenInEditorFromStagingAndCommitInspector() {
+    if (QStandardPaths::findExecutable(QStringLiteral("git")).isEmpty()) {
+      QSKIP("git executable not available");
+    }
+    QTemporaryDir repoDir;
+    QVERIFY(repoDir.isValid());
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("init")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("config"), QStringLiteral("user.email"), QStringLiteral("t@gridlock.local")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("config"), QStringLiteral("user.name"), QStringLiteral("Tester")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("config"), QStringLiteral("commit.gpgsign"), QStringLiteral("false")}));
+
+    const QString keptPath = QDir(repoDir.path()).filePath(QStringLiteral("kept.cpp"));
+    const QString deletedPath = QDir(repoDir.path()).filePath(QStringLiteral("deleted.cpp"));
+    QVERIFY(writeTextFile(keptPath, QStringLiteral("int kept() { return 1; }\n")));
+    QVERIFY(writeTextFile(deletedPath, QStringLiteral("int gone() { return 0; }\n")));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("add"), QStringLiteral("kept.cpp"), QStringLiteral("deleted.cpp")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("initial")}));
+
+    // Commit 2 modifies kept.cpp and deletes deleted.cpp.
+    QVERIFY(writeTextFile(keptPath, QStringLiteral("int kept() { return 2; }\n")));
+    QVERIFY(QFile::remove(deletedPath));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("add"), QStringLiteral("-A")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("modify and delete")}));
+
+    QString headSha;
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("rev-parse"), QStringLiteral("HEAD")}, &headSha));
+    headSha = headSha.trimmed();
+
+    // Create a working-tree modification on kept.cpp and a deleted tracked file to test Staging tab.
+    const QString wtDeleted = QDir(repoDir.path()).filePath(QStringLiteral("wt_removed.cpp"));
+    QVERIFY(writeTextFile(wtDeleted, QStringLiteral("int removed() { return 0; }\n")));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("add"), QStringLiteral("wt_removed.cpp")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("add wt_removed")}));
+    QVERIFY(QFile::remove(wtDeleted));
+    QVERIFY(writeTextFile(keptPath, QStringLiteral("int kept() { return 3; }\n")));
+
+    // 1. Test GitStagingTab activation emits openFileRequested for existing file and skips deleted.
+    gridlock::ui::GitStagingTab staging;
+    staging.setRepositoryRoot(repoDir.path(), true);
+    QVERIFY(waitUntil([&]() { return staging.filesTable()->rowCount() >= 2; }));
+
+    QSignalSpy stagingSpy(&staging, &gridlock::ui::GitStagingTab::openFileRequested);
+    int keptRow = -1;
+    int delRow = -1;
+    for (int r = 0; r < staging.filesTable()->rowCount(); ++r) {
+      const QString rel = staging.filesTable()->item(r, 2)->data(Qt::UserRole).toString();
+      if (rel == QLatin1String("kept.cpp")) keptRow = r;
+      if (rel == QLatin1String("wt_removed.cpp")) delRow = r;
+    }
+    QVERIFY(keptRow >= 0);
+    QVERIFY(delRow >= 0);
+
+    staging.filesTable()->setCurrentCell(keptRow, 2);
+    emit staging.filesTable()->cellActivated(keptRow, 2);
+    QCOMPARE(stagingSpy.count(), 1);
+    QCOMPARE(QFileInfo(stagingSpy.first().at(0).toString()).canonicalFilePath(),
+             QFileInfo(keptPath).canonicalFilePath());
+
+    staging.filesTable()->setCurrentCell(delRow, 2);
+    emit staging.filesTable()->cellActivated(delRow, 2);
+    QCOMPARE(stagingSpy.count(), 1);
+
+    // 2. Test GitCommitInspectorWidget activation emits openFileRequested for existing file and skips deleted.
+    gridlock::ui::GitCommitInspectorWidget inspector;
+    inspector.inspectCommit(repoDir.path(), headSha, headSha.left(8), QStringLiteral("modify and delete"));
+    QVERIFY(waitUntil([&]() { return inspector.filesList()->count() >= 3; }));
+
+    QSignalSpy inspSpy(&inspector, &gridlock::ui::GitCommitInspectorWidget::openFileRequested);
+    int inspKeptRow = -1;
+    int inspDelRow = -1;
+    for (int r = 1; r < inspector.filesList()->count(); ++r) {
+      const QString txt = inspector.filesList()->item(r)->text();
+      if (txt == QLatin1String("kept.cpp")) inspKeptRow = r;
+      if (txt == QLatin1String("deleted.cpp")) inspDelRow = r;
+    }
+    QVERIFY(inspKeptRow >= 1);
+    QVERIFY(inspDelRow >= 1);
+
+    emit inspector.filesList()->itemActivated(inspector.filesList()->item(0));
+    QCOMPARE(inspSpy.count(), 0);
+
+    emit inspector.filesList()->itemActivated(inspector.filesList()->item(inspKeptRow));
+    QCOMPARE(inspSpy.count(), 1);
+    QCOMPARE(QFileInfo(inspSpy.first().at(0).toString()).canonicalFilePath(),
+             QFileInfo(keptPath).canonicalFilePath());
+
+    emit inspector.filesList()->itemActivated(inspector.filesList()->item(inspDelRow));
+    QCOMPARE(inspSpy.count(), 1);
+  }
+
+  void testRealGitMergeConflictDetectionAndResolverDialog() {
+    if (QStandardPaths::findExecutable(QStringLiteral("git")).isEmpty()) {
+      QSKIP("git executable not available");
+    }
+    QTemporaryDir repoDir;
+    QVERIFY(repoDir.isValid());
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("init"), QStringLiteral("-b"), QStringLiteral("main")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("config"), QStringLiteral("user.email"), QStringLiteral("t@gridlock.local")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("config"), QStringLiteral("user.name"), QStringLiteral("Tester")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("config"), QStringLiteral("commit.gpgsign"), QStringLiteral("false")}));
+
+    const QString conflictPath = QDir(repoDir.path()).filePath(QStringLiteral("conflict.txt"));
+    QVERIFY(writeTextFile(conflictPath, QStringLiteral("header\nbase line\nfooter\n")));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("add"), QStringLiteral("conflict.txt")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("base")}));
+
+    // Create diverging feature branch.
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("checkout"), QStringLiteral("-b"), QStringLiteral("feature")}));
+    QVERIFY(writeTextFile(conflictPath, QStringLiteral("header\nfeature value\nfooter\n")));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("add"), QStringLiteral("conflict.txt")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("feature change")}));
+
+    // Diverge on main and trigger a real merge conflict.
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("checkout"), QStringLiteral("main")}));
+    QVERIFY(writeTextFile(conflictPath, QStringLiteral("header\nmain value\nfooter\n")));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("add"), QStringLiteral("conflict.txt")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("main change")}));
+
+    int mergeExit = 0;
+    const bool mergedCleanly = runGit(repoDir.path(), {QStringLiteral("merge"), QStringLiteral("feature")}, nullptr, &mergeExit);
+    QVERIFY(!mergedCleanly);
+    QVERIFY(mergeExit != 0);
+    QVERIFY(gridlock::core::git::GitConflictResolver::isMergeInProgress(repoDir.path()));
+
+    // 1. GitStagingTab detects UU conflict and shows merge banner.
+    gridlock::ui::GitStagingTab staging;
+    staging.setRepositoryRoot(repoDir.path(), true);
+    QVERIFY(waitUntil([&]() { return staging.conflictCount() == 1; }));
+    QCOMPARE(staging.firstConflictedFilePath(), QStringLiteral("conflict.txt"));
+    QVERIFY(staging.mergeBanner() != nullptr);
+    QVERIFY(!staging.mergeBanner()->isHidden());
+
+    // 2. GitConflictResolverDialog loads conflict, emits openFileRequested, resolves, and stages.
+    gridlock::ui::GitConflictResolverDialog dlg(repoDir.path(), QStringLiteral("conflict.txt"));
+    QCOMPARE(dlg.conflictCount(), 1);
+    QCOMPARE(dlg.activeConflictIndex(), 0);
+    QVERIFY(dlg.editorView()->toPlainText().contains(QStringLiteral("<<<<<<<")));
+
+    QSignalSpy openSpy(&dlg, &gridlock::ui::GitConflictResolverDialog::openFileRequested);
+    auto* openBtn = dlg.findChild<QPushButton*>(QStringLiteral("gitConflictOpenEditorBtn"));
+    QVERIFY(openBtn != nullptr);
+    openBtn->click();
+    QCOMPARE(openSpy.count(), 1);
+    QCOMPARE(QFileInfo(openSpy.first().at(0).toString()).canonicalFilePath(),
+             QFileInfo(conflictPath).canonicalFilePath());
+
+    dlg.applyChoiceToAll(gridlock::core::git::ConflictChoice::AcceptBoth);
+    QCOMPARE(dlg.conflictCount(), 0);
+    QVERIFY(!gridlock::core::git::GitConflictResolver::hasConflictMarkers(dlg.editorView()->toPlainText()));
+    QVERIFY(dlg.editorView()->toPlainText().contains(QStringLiteral("main value")));
+    QVERIFY(dlg.editorView()->toPlainText().contains(QStringLiteral("feature value")));
+
+    QSignalSpy stagedSpy(&dlg, &gridlock::ui::GitConflictResolverDialog::fileResolvedAndStaged);
+    auto* stageBtn = dlg.findChild<QPushButton*>(QStringLiteral("gitConflictMarkResolvedBtn"));
+    QVERIFY(stageBtn != nullptr);
+    stageBtn->click();
+    QVERIFY(waitUntil([&]() { return stagedSpy.count() == 1; }));
+
+    const QString diskContent = readTextFile(conflictPath);
+    QVERIFY(!gridlock::core::git::GitConflictResolver::hasConflictMarkers(diskContent));
+    QVERIFY(diskContent.contains(QStringLiteral("main value")));
+    QVERIFY(diskContent.contains(QStringLiteral("feature value")));
+
+    QString porcelain;
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("status"), QStringLiteral("--porcelain=v1")}, &porcelain));
+    QVERIFY2(!porcelain.contains(QStringLiteral("UU ")), qPrintable(porcelain));
+    QVERIFY2(porcelain.contains(QStringLiteral("M  conflict.txt")), qPrintable(porcelain));
+  }
+};
+
+QTEST_MAIN(TestGitDiffAndConflicts)
+#include "test_git_diff_and_conflicts.moc"

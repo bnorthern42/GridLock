@@ -4,18 +4,25 @@
  */
 
 #include "GitStagingTab.hpp"
+#include "GitConflictResolverDialog.hpp"
+#include "GitDiffHighlighter.hpp"
+#include "../../../core/git/GitConflictResolver.hpp"
 #include "core/git/GitProcessTeardown.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../widgets/EmptyStateItemView.hpp"
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDir>
+#include <QFileInfo>
 #include <QFontMetrics>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QProcess>
@@ -42,6 +49,18 @@ bool isMutatingStagingPowerOp(const QString& op) {
 void cancelProc(QPointer<QProcess>& p) {
   core::git::cancelGitProcessAsync(p.data());
   p = nullptr;
+}
+
+QString normalizePorcelainPath(const QString& rawPath) {
+  QString p = rawPath.trimmed();
+  const int arrowIdx = p.indexOf(QStringLiteral(" -> "));
+  if (arrowIdx >= 0) {
+    p = p.mid(arrowIdx + 4).trimmed();
+  }
+  if (p.size() >= 2 && p.startsWith(QLatin1Char('"')) && p.endsWith(QLatin1Char('"'))) {
+    p = p.mid(1, p.size() - 2);
+  }
+  return p;
 }
 
 QVector<QPair<QString, QString>> splitPatchIntoHunks(const QString& diffText) {
@@ -208,6 +227,43 @@ void GitStagingTab::setupUi() {
   topRow->addStretch(1);
   root->addLayout(topRow);
 
+  // Merge / conflict resolution banner (shown only when conflicts or MERGE_HEAD exist).
+  m_mergeBanner = new QFrame(this);
+  m_mergeBanner->setObjectName(QStringLiteral("gitStagingMergeBanner"));
+  m_mergeBanner->setVisible(false);
+  auto* bannerLay = new QHBoxLayout(m_mergeBanner);
+  bannerLay->setContentsMargins(8, 4, 8, 4);
+  bannerLay->setSpacing(6);
+
+  m_mergeBannerLabel = new QLabel(this);
+  m_mergeBannerLabel->setObjectName(QStringLiteral("gitStagingMergeBannerLabel"));
+  m_mergeBannerLabel->setAccessibleName(tr("Active Git merge and conflict summary"));
+
+  m_resolveConflictBtn = new QPushButton(tr("Resolve Conflict..."), m_mergeBanner);
+  m_resolveConflictBtn->setObjectName(QStringLiteral("gitStagingResolveConflictBtn"));
+  m_resolveConflictBtn->setAccessibleName(tr("Open interactive merge conflict resolver"));
+  connect(m_resolveConflictBtn, &QPushButton::clicked, this, [this]() {
+    const QString target =
+        selectedFileIsConflicted() ? selectedFilePath() : firstConflictedFilePath();
+    if (!target.isEmpty()) openConflictResolverForFile(target);
+  });
+
+  m_continueMergeBtn = new QPushButton(tr("Continue Merge"), m_mergeBanner);
+  m_continueMergeBtn->setObjectName(QStringLiteral("gitStagingContinueMergeBtn"));
+  m_continueMergeBtn->setAccessibleName(tr("Continue active Git merge after resolving conflicts"));
+  connect(m_continueMergeBtn, &QPushButton::clicked, this, &GitStagingTab::onContinueMergeClicked);
+
+  m_abortMergeBtn = new QPushButton(tr("Abort Merge..."), m_mergeBanner);
+  m_abortMergeBtn->setObjectName(QStringLiteral("gitStagingAbortMergeBtn"));
+  m_abortMergeBtn->setAccessibleName(tr("Abort active Git merge"));
+  connect(m_abortMergeBtn, &QPushButton::clicked, this, &GitStagingTab::onAbortMergeClicked);
+
+  bannerLay->addWidget(m_mergeBannerLabel, 1);
+  bannerLay->addWidget(m_resolveConflictBtn);
+  bannerLay->addWidget(m_continueMergeBtn);
+  bannerLay->addWidget(m_abortMergeBtn);
+  root->addWidget(m_mergeBanner);
+
   // Main splitter: left = changed files, right = hunk diff + commit composer.
   auto* mainSplit = new QSplitter(Qt::Horizontal, this);
 
@@ -221,13 +277,16 @@ void GitStagingTab::setupUi() {
   m_filesTable->setSelectionMode(QAbstractItemView::SingleSelection);
   m_filesTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
   m_filesTable->setAlternatingRowColors(true);
+  m_filesTable->setContextMenuPolicy(Qt::CustomContextMenu);
   m_filesTable->horizontalHeader()->setStretchLastSection(true);
   connect(m_filesTable, &QTableWidget::cellClicked, this, [this](int, int) {
     loadDiffForSelectedFile(m_showingCachedDiff);
   });
   connect(m_filesTable, &QTableWidget::cellActivated, this, [this](int, int) {
-    loadDiffForSelectedFile(m_showingCachedDiff);
+    openSelectedFileInEditor();
   });
+  connect(m_filesTable, &QTableWidget::customContextMenuRequested, this,
+          &GitStagingTab::showFilesContextMenu);
   mainSplit->addWidget(m_filesTable);
 
   auto* rightPane = new QWidget(mainSplit);
@@ -268,6 +327,7 @@ void GitStagingTab::setupUi() {
   m_hunkPreview->setAccessibleName(tr("Diff hunk preview"));
   m_hunkPreview->setReadOnly(true);
   m_hunkPreview->setPlaceholderText(tr("Select a modified file or stash entry to inspect its patch..."));
+  m_diffHighlighter = new GitDiffHighlighter(m_hunkPreview->document());
   rightLay->addWidget(m_hunkPreview, 2);
 
   // Commit composer.
@@ -457,11 +517,13 @@ void GitStagingTab::setRepositoryRoot(const QString& repoRoot, bool loadNow) {
   m_powerOps->cancelAll();
   m_refreshScheduled = false;
   m_stashListInFlight = false;
+  m_conflictCount = 0;
   m_currentHunks.clear();
   if (m_filesTable) m_filesTable->setRowCount(0);
   if (m_stashesTable) m_stashesTable->setRowCount(0);
   if (m_hunkCombo) m_hunkCombo->clear();
   if (m_hunkPreview) m_hunkPreview->clear();
+  updateMergeBannerState();
   if (m_repoRoot.isEmpty()) {
     setStatusText(tr("No Git repository open"));
     return;
@@ -495,24 +557,80 @@ void GitStagingTab::refreshStatus() {
               [this](bool ok, const QString& out, const QString& err) {
                 if (!m_filesTable) return;
                 m_filesTable->setRowCount(0);
+                m_conflictCount = 0;
                 if (!ok) {
+                  updateMergeBannerState();
                   setStatusText(err, true);
                   return;
                 }
+                const auto pal = core::ThemeManager::activePalette();
                 for (const QString& line : out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
                   if (line.size() < 4) continue;
                   const QString idxCol = line.mid(0, 1);
                   const QString wtCol = line.mid(1, 1);
-                  const QString path = line.mid(3).trimmed();
+                  const QString rawPath = line.mid(3).trimmed();
+                  const QString relPath = normalizePorcelainPath(rawPath);
+                  const bool conflicted =
+                      core::git::GitConflictResolver::isConflictedPorcelainCode(idxCol + wtCol);
                   const int row = m_filesTable->rowCount();
                   m_filesTable->insertRow(row);
-                  m_filesTable->setItem(row, 0, new QTableWidgetItem(idxCol));
-                  m_filesTable->setItem(row, 1, new QTableWidgetItem(wtCol));
-                  m_filesTable->setItem(row, 2, new QTableWidgetItem(path));
+                  auto* idxItem = new QTableWidgetItem(idxCol);
+                  auto* wtItem = new QTableWidgetItem(wtCol);
+                  auto* pathItem = new QTableWidgetItem(
+                      conflicted ? tr("[CONFLICT] %1").arg(rawPath) : rawPath);
+                  pathItem->setData(Qt::UserRole, relPath);
+                  pathItem->setData(Qt::UserRole + 1, conflicted);
+                  if (conflicted) {
+                    ++m_conflictCount;
+                    const QColor errColor(pal.errorHex);
+                    QFont boldF = m_filesTable->font();
+                    boldF.setBold(true);
+                    const QString tip = tr("Unmerged conflict (%1%2). Right-click or click Resolve Conflict.")
+                                            .arg(idxCol, wtCol);
+                    for (QTableWidgetItem* it : {idxItem, wtItem, pathItem}) {
+                      it->setForeground(errColor);
+                      it->setFont(boldF);
+                      it->setToolTip(tip);
+                    }
+                  }
+                  m_filesTable->setItem(row, 0, idxItem);
+                  m_filesTable->setItem(row, 1, wtItem);
+                  m_filesTable->setItem(row, 2, pathItem);
                 }
-                setStatusText(tr("%1 changed file(s)").arg(m_filesTable->rowCount()));
+                updateMergeBannerState();
+                if (m_conflictCount > 0) {
+                  setStatusText(
+                      tr("%1 changed file(s) (%2 conflicted)")
+                          .arg(m_filesTable->rowCount())
+                          .arg(m_conflictCount),
+                      true);
+                } else {
+                  setStatusText(tr("%1 changed file(s)").arg(m_filesTable->rowCount()));
+                }
               },
               &m_statusProc);
+}
+
+void GitStagingTab::updateMergeBannerState() {
+  if (!m_mergeBanner) return;
+  const bool mergeInProgress =
+      !m_repoRoot.isEmpty() && core::git::GitConflictResolver::isMergeInProgress(m_repoRoot);
+  const bool showBanner = (m_conflictCount > 0 || mergeInProgress);
+  m_mergeBanner->setVisible(showBanner);
+  if (!showBanner) return;
+
+  if (m_conflictCount > 0 && mergeInProgress) {
+    m_mergeBannerLabel->setText(
+        tr("Merge in progress: %1 conflicted file(s) remaining.").arg(m_conflictCount));
+  } else if (m_conflictCount > 0) {
+    m_mergeBannerLabel->setText(tr("%1 conflicted file(s) detected.").arg(m_conflictCount));
+  } else {
+    m_mergeBannerLabel->setText(
+        tr("Merge in progress: all conflicts resolved. Ready to continue merge."));
+  }
+  if (m_resolveConflictBtn) m_resolveConflictBtn->setEnabled(m_conflictCount > 0);
+  if (m_continueMergeBtn) m_continueMergeBtn->setEnabled(mergeInProgress && m_conflictCount == 0);
+  if (m_abortMergeBtn) m_abortMergeBtn->setEnabled(mergeInProgress);
 }
 
 void GitStagingTab::loadDiffForSelectedFile(bool cached) {
@@ -601,7 +719,142 @@ QString GitStagingTab::selectedFilePath() const {
   const int row = m_filesTable->currentRow();
   if (row < 0) return QString();
   QTableWidgetItem* it = m_filesTable->item(row, 2);
-  return it ? it->text().trimmed() : QString();
+  if (!it) return QString();
+  const QString stored = it->data(Qt::UserRole).toString().trimmed();
+  return stored.isEmpty() ? normalizePorcelainPath(it->text()) : stored;
+}
+
+bool GitStagingTab::selectedFileIsConflicted() const {
+  if (!m_filesTable) return false;
+  const int row = m_filesTable->currentRow();
+  if (row < 0) return false;
+  QTableWidgetItem* it = m_filesTable->item(row, 2);
+  return it ? it->data(Qt::UserRole + 1).toBool() : false;
+}
+
+QString GitStagingTab::firstConflictedFilePath() const {
+  if (!m_filesTable) return QString();
+  for (int row = 0; row < m_filesTable->rowCount(); ++row) {
+    if (QTableWidgetItem* it = m_filesTable->item(row, 2);
+        it && it->data(Qt::UserRole + 1).toBool()) {
+      const QString stored = it->data(Qt::UserRole).toString().trimmed();
+      return stored.isEmpty() ? normalizePorcelainPath(it->text()) : stored;
+    }
+  }
+  return QString();
+}
+
+void GitStagingTab::openSelectedFileInEditor() {
+  const QString relPath = selectedFilePath();
+  if (m_repoRoot.isEmpty() || relPath.isEmpty()) return;
+  const QString absPath = QDir(m_repoRoot).filePath(relPath);
+  if (!QFileInfo::exists(absPath)) {
+    setStatusText(tr("File '%1' does not exist in the working tree.").arg(relPath), true);
+    return;
+  }
+  emit openFileRequested(absPath);
+}
+
+void GitStagingTab::openConflictResolverForFile(const QString& relativeFilePath) {
+  if (m_repoRoot.isEmpty() || relativeFilePath.trimmed().isEmpty()) return;
+  GitConflictResolverDialog dlg(m_repoRoot, relativeFilePath.trimmed(), this);
+  connect(&dlg, &GitConflictResolverDialog::openFileRequested, this,
+          &GitStagingTab::openFileRequested);
+  connect(&dlg, &GitConflictResolverDialog::fileResolvedAndStaged, this,
+          [this](const QString& rel) {
+            setStatusText(tr("Resolved and staged '%1'.").arg(rel));
+            refreshAll();
+          });
+  dlg.exec();
+}
+
+void GitStagingTab::showFilesContextMenu(const QPoint& pos) {
+  if (!m_filesTable || m_repoRoot.isEmpty()) return;
+  QTableWidgetItem* clicked = m_filesTable->itemAt(pos);
+  if (!clicked) return;
+  m_filesTable->setCurrentCell(clicked->row(), 2);
+
+  const QString relPath = selectedFilePath();
+  if (relPath.isEmpty()) return;
+  const bool conflicted = selectedFileIsConflicted();
+  const QString absPath = QDir(m_repoRoot).filePath(relPath);
+  const bool existsOnDisk = QFileInfo::exists(absPath);
+
+  QMenu menu(this);
+  menu.setToolTipsVisible(true);
+  QAction* openAct = menu.addAction(tr("Open in Editor"));
+  openAct->setObjectName(QStringLiteral("gitStagingOpenInEditorAction"));
+  if (existsOnDisk) {
+    connect(openAct, &QAction::triggered, this, [this, absPath]() {
+      emit openFileRequested(absPath);
+    });
+  } else {
+    openAct->setEnabled(false);
+    openAct->setToolTip(tr("File does not exist in the working tree."));
+  }
+
+  if (conflicted) {
+    QAction* resolveAct = menu.addAction(tr("Resolve Conflicts..."));
+    resolveAct->setObjectName(QStringLiteral("gitStagingResolveAction"));
+    connect(resolveAct, &QAction::triggered, this,
+            [this, relPath]() { openConflictResolverForFile(relPath); });
+  }
+
+  menu.addSeparator();
+  menu.addAction(tr("Stage File"), this, [this, relPath]() {
+    runGitAsync(QStringLiteral("add"), {QStringLiteral("add"), QStringLiteral("--"), relPath}, {},
+                [this](bool ok, const QString&, const QString& err) {
+                  if (!ok) setStatusText(err, true);
+                  else refreshAll();
+                });
+  });
+  menu.addAction(tr("Unstage File"), this, [this, relPath]() {
+    runGitAsync(QStringLiteral("reset"),
+                {QStringLiteral("reset"), QStringLiteral("HEAD"), QStringLiteral("--"), relPath}, {},
+                [this](bool ok, const QString&, const QString& err) {
+                  if (!ok) setStatusText(err, true);
+                  else refreshAll();
+                });
+  });
+
+  menu.exec(m_filesTable->viewport()->mapToGlobal(pos));
+}
+
+void GitStagingTab::onContinueMergeClicked() {
+  if (m_repoRoot.isEmpty()) return;
+  runGitAsync(QStringLiteral("merge-continue"),
+              {QStringLiteral("-c"), QStringLiteral("core.editor=true"), QStringLiteral("merge"),
+               QStringLiteral("--continue")},
+              {},
+              [this](bool ok, const QString&, const QString& err) {
+                if (!ok) {
+                  setStatusText(err, true);
+                  return;
+                }
+                setStatusText(tr("Merge completed."));
+                refreshAll();
+              },
+              &m_mutProc);
+}
+
+void GitStagingTab::onAbortMergeClicked() {
+  if (m_repoRoot.isEmpty()) return;
+  const auto ans = QMessageBox::warning(
+      this, tr("Abort Merge"),
+      tr("Abort the active merge and discard uncommitted merge state?"),
+      QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+  if (ans != QMessageBox::Yes) return;
+  runGitAsync(QStringLiteral("merge-abort"),
+              {QStringLiteral("merge"), QStringLiteral("--abort")}, {},
+              [this](bool ok, const QString&, const QString& err) {
+                if (!ok) {
+                  setStatusText(err, true);
+                  return;
+                }
+                setStatusText(tr("Merge aborted."));
+                refreshAll();
+              },
+              &m_mutProc);
 }
 
 QString GitStagingTab::selectedStashSelector() const {
@@ -630,6 +883,13 @@ void GitStagingTab::reloadStyle() {
   if (m_filesTable) m_filesTable->setFont(codeF);
   if (m_stashesTable) m_stashesTable->setFont(codeF);
   if (m_hunkPreview) m_hunkPreview->setFont(codeF);
+  if (m_diffHighlighter) m_diffHighlighter->reloadStyle();
+  if (m_mergeBanner) {
+    m_mergeBanner->setStyleSheet(QStringLiteral(
+        "QFrame#gitStagingMergeBanner { background-color: %1; border: 1px solid %2; border-radius: 4px; }"
+        "QLabel#gitStagingMergeBannerLabel { color: %3; font-weight: 600; }")
+                                     .arg(pal.surfaceHex, pal.warningHex, pal.textHex));
+  }
   if (m_commitMsgEdit) {
     m_commitMsgEdit->setFont(uiF);
     m_commitMsgEdit->setMaximumHeight((std::max)(84, QFontMetrics(uiF).lineSpacing() * 5 + 14));

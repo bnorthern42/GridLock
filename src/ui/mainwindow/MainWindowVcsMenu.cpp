@@ -189,6 +189,19 @@ void MainWindow::setupVcsMenu(QMenuBar* menuBar) {
   // --- Section 2: Staging & Stash ---
   addVcsAction(tr("Open &Staging && Hunks"), QStringLiteral("actionVcsOpenStaging"), false,
                [this]() { openGitDock(1); });
+  addVcsAction(tr("Resolve &Merge Conflicts..."), QStringLiteral("actionVcsResolveConflicts"), true,
+               [this]() {
+                 openGitDock(1);
+                 if (auto* gd = gitDockWidget(); gd && gd->stagingTab()) {
+                   const QString firstConflict = gd->stagingTab()->firstConflictedFilePath();
+                   if (!firstConflict.isEmpty()) {
+                     gd->stagingTab()->openConflictResolverForFile(firstConflict);
+                   } else if (statusBar()) {
+                     statusBar()->showMessage(
+                         tr("No conflicted files detected in the staging view."), 4000);
+                   }
+                 }
+               });
   addVcsAction(tr("Stash &Changes..."), QStringLiteral("actionVcsStashChanges"), true,
                [this, activeRepoRoot]() {
                  const QString root = activeRepoRoot();

@@ -74,6 +74,7 @@ class GitHistoryBisectTab final : public QWidget {
 
  signals:
   void openCommitNoteRequested(const QString& commitHash);
+  void openFileRequested(const QString& absFilePath);
   void statusMessage(const QString& message);
 
  private:

@@ -62,6 +62,7 @@ class GitDockWidget final : public QWidget {
   [[nodiscard]] GitBranchesTagsRemotesTab* branchesTab() const noexcept { return m_branchesTab; }
 
  signals:
+  void openFileRequested(const QString& absFilePath);
   void openWorktreeRequested(const QString& worktreePath);
   void initRepoRequested();
   void cloneRepoRequested();

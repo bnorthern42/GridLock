@@ -436,6 +436,7 @@ add_library(gridlock_core STATIC
   src/core/git/GitAdminService.cpp
   src/core/git/GitPlumbingService.cpp
   src/core/git/GitCommitGraph.cpp
+  src/core/git/GitConflictResolver.cpp
   src/core/git/GitPowerOpsHistoryExtras.cpp
   src/core/FileColorHighlightService.cpp
   src/core/managers/ConfigManager.cpp
@@ -837,6 +838,8 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/docks/git/GitCommitGraphDelegate.cpp
   src/ui/docks/git/GitCommitInspectorWidget.cpp
   src/ui/docks/git/GitCommitGraphView.cpp
+  src/ui/docks/git/GitConflictResolverDialog.cpp
+  src/ui/docks/git/GitDiffHighlighter.cpp
   src/ui/docks/git/GitHistoryBisectTab.cpp
   src/ui/docks/git/GitNotesTab.cpp
   src/ui/docks/git/GitPatchEmailDialog.cpp
@@ -974,6 +977,8 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/docks/git/GitCommitGraphDelegate.hpp
   src/ui/docks/git/GitCommitInspectorWidget.hpp
   src/ui/docks/git/GitCommitGraphView.hpp
+  src/ui/docks/git/GitConflictResolverDialog.hpp
+  src/ui/docks/git/GitDiffHighlighter.hpp
   src/ui/docks/git/GitHistoryBisectTab.hpp
   src/ui/docks/git/GitNotesTab.hpp
   src/ui/docks/git/GitPatchEmailDialog.hpp
@@ -1775,6 +1780,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(test_git_dock_ui tests/ui/test_git_dock_ui.cpp ${GRIDLOCK_QRC_FILES})
   target_link_libraries(test_git_dock_ui PRIVATE gridlock_ui gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(test_git_dock_ui test_git_dock_ui)
+
+  add_executable(test_git_diff_and_conflicts tests/ui/test_git_diff_and_conflicts.cpp ${GRIDLOCK_QRC_FILES})
+  target_link_libraries(test_git_diff_and_conflicts PRIVATE gridlock_ui gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(test_git_diff_and_conflicts test_git_diff_and_conflicts)
 
   add_executable(test_execution_control_core tests/core/test_execution_control_core.cpp)
   target_link_libraries(test_execution_control_core PRIVATE gridlock_hpc Qt6::Test)

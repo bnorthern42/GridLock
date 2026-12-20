@@ -17,6 +17,7 @@
 
 class QCheckBox;
 class QComboBox;
+class QFrame;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
@@ -25,6 +26,8 @@ class QPushButton;
 class QTableWidget;
 
 namespace gridlock::ui {
+
+class GitDiffHighlighter;
 
 /**
  * @class GitStagingTab
@@ -49,6 +52,13 @@ class GitStagingTab final : public QWidget {
   [[nodiscard]] QTableWidget* stashesTable() const noexcept { return m_stashesTable; }
   [[nodiscard]] QPlainTextEdit* hunkPreview() const noexcept { return m_hunkPreview; }
   [[nodiscard]] core::git::GitPowerOpsService* powerOps() const noexcept { return m_powerOps; }
+  [[nodiscard]] QFrame* mergeBanner() const noexcept { return m_mergeBanner; }
+  [[nodiscard]] int conflictCount() const noexcept { return m_conflictCount; }
+  [[nodiscard]] QString firstConflictedFilePath() const;
+  void openConflictResolverForFile(const QString& relativeFilePath);
+
+ signals:
+  void openFileRequested(const QString& absFilePath);
 
  private:
   struct ParsedPatchHunk {
@@ -61,11 +71,17 @@ class GitStagingTab final : public QWidget {
                    std::function<void(bool, const QString&, const QString&)> onDone,
                    QPointer<QProcess>* slot = nullptr);
   void refreshStatus();
+  void updateMergeBannerState();
   void loadDiffForSelectedFile(bool cached);
   void stageOrUnstageSelectedHunk(bool unstage);
+  void openSelectedFileInEditor();
+  void showFilesContextMenu(const QPoint& pos);
+  void onContinueMergeClicked();
+  void onAbortMergeClicked();
   void onCommitClicked();
   void setStatusText(const QString& text, bool isError = false);
   [[nodiscard]] QString selectedFilePath() const;
+  [[nodiscard]] bool selectedFileIsConflicted() const;
   [[nodiscard]] QString selectedStashSelector() const;
 
   core::git::GitPowerOpsService* m_powerOps = nullptr;
@@ -78,6 +94,14 @@ class GitStagingTab final : public QWidget {
   QPointer<QProcess> m_mutProc;
   QVector<ParsedPatchHunk> m_currentHunks;
   bool m_showingCachedDiff = false;
+  int m_conflictCount = 0;
+
+  QFrame* m_mergeBanner = nullptr;
+  QLabel* m_mergeBannerLabel = nullptr;
+  QPushButton* m_resolveConflictBtn = nullptr;
+  QPushButton* m_continueMergeBtn = nullptr;
+  QPushButton* m_abortMergeBtn = nullptr;
+  GitDiffHighlighter* m_diffHighlighter = nullptr;
 
   QTableWidget* m_filesTable = nullptr;
   QPushButton* m_refreshBtn = nullptr;

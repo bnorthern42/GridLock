@@ -126,6 +126,8 @@ GitCommitGraphView::GitCommitGraphView(QWidget* parent) : QWidget(parent) {
   });
 
   m_inspector = new GitCommitInspectorWidget(splitter);
+  connect(m_inspector, &GitCommitInspectorWidget::openFileRequested, this,
+          &GitCommitGraphView::openFileRequested);
 
   splitter->addWidget(m_tableView);
   splitter->addWidget(m_inspector);
