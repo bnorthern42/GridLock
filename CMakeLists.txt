@@ -1253,6 +1253,11 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_dependencies(gridlock_batch_mode_tests gridlock)
   gridlock_register_offscreen_test(batch_mode_tests gridlock_batch_mode_tests)
 
+  add_executable(gridlock_slurm_and_remote_target_tests tests/core/test_slurm_and_remote_target.cpp)
+  target_link_libraries(gridlock_slurm_and_remote_target_tests PRIVATE gridlock_hpc Qt6::Test)
+  gridlock_register_offscreen_test(slurm_and_remote_target_tests gridlock_slurm_and_remote_target_tests)
+  set_tests_properties(slurm_and_remote_target_tests PROPERTIES RUN_SERIAL TRUE)
+
   add_executable(gridlock_mcp_tests tests/mcp/test_mcp_server.cpp)
   target_compile_definitions(gridlock_mcp_tests PRIVATE
     GRIDLOCK_BIN_PATH="$<TARGET_FILE:gridlock>"
@@ -1578,6 +1583,9 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   gridlock_register_offscreen_test(mpi_collective_analyzer_tests gridlock_mpi_collective_analyzer_tests)
 
   add_executable(gridlock_mpi_queue_analyzer_tests tests/core/test_mpi_queue_analyzer.cpp)
+  target_compile_definitions(gridlock_mpi_queue_analyzer_tests PRIVATE
+    GRIDLOCK_MPI_PINGPONG_SRC="${CMAKE_SOURCE_DIR}/tests/scripts/mpi_pingpong.cpp"
+  )
   target_link_libraries(gridlock_mpi_queue_analyzer_tests PRIVATE gridlock_ui gridlock_plugins gridlock_hpc Qt6::Test)
   if(HAVE_LUA)
     target_compile_definitions(gridlock_mpi_queue_analyzer_tests PRIVATE

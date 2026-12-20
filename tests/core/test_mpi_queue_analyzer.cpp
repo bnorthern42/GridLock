@@ -7,12 +7,19 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
+#include <cstring>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
 #include "core/hpc/analysis/MpiQueueAnalyzer.hpp"
+#include "core/hpc/pmpi/GridlockPmpiShm.h"
 #include "core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "core/managers/ConfigManager.hpp"
 #include "core/managers/LaunchConfigManager.hpp"
@@ -445,6 +452,136 @@ int main(int argc, char** argv) {
     QCOMPARE(snap.unexpectedMessages[0].bytes, 256ULL);
     QVERIFY(!snap.diagnostics.isEmpty());
     QCOMPARE(snap.diagnostics[0].kind, gridlock::core::MpiQueueDiagnosticKind::TagMismatch);
+  }
+
+  void testLivePmpiPreloadWithMpiPingPong() {
+    const QString pmpiSo = gridlock::core::MpiQueueAnalyzer::resolvePmpiLibraryPath();
+    if (pmpiSo.isEmpty() || !QFileInfo::exists(pmpiSo)) {
+      QSKIP("libgridlock_pmpi.so not built in this configuration");
+    }
+
+#ifdef GRIDLOCK_MPI_PINGPONG_SRC
+    const QString pingPongSrc = QStringLiteral(GRIDLOCK_MPI_PINGPONG_SRC);
+#else
+    const QString pingPongSrc = QStringLiteral("tests/scripts/mpi_pingpong.cpp");
+#endif
+    if (!QFileInfo::exists(pingPongSrc)) {
+      QSKIP("tests/scripts/mpi_pingpong.cpp not found");
+    }
+
+    const QStringList searchPaths = {
+        QStringLiteral("/usr/lib64/openmpi/bin"),
+        QStringLiteral("/usr/lib/x86_64-linux-gnu/openmpi/bin"),
+        QStringLiteral("/usr/lib64/mpich/bin"),
+        QStringLiteral("/usr/bin"),
+    };
+    QString mpicxx = QStandardPaths::findExecutable(QStringLiteral("mpicxx"));
+    if (mpicxx.isEmpty()) mpicxx = QStandardPaths::findExecutable(QStringLiteral("mpicxx"), searchPaths);
+    QString mpirun = QStandardPaths::findExecutable(QStringLiteral("mpirun"));
+    if (mpirun.isEmpty()) mpirun = QStandardPaths::findExecutable(QStringLiteral("mpirun"), searchPaths);
+    if (mpicxx.isEmpty() || mpirun.isEmpty()) {
+      QSKIP("mpicxx/mpirun toolchain not available on host");
+    }
+
+    QTemporaryDir tmpDir;
+    QVERIFY(tmpDir.isValid());
+    const QString binPath = tmpDir.filePath(QStringLiteral("mpi_pingpong"));
+    QProcess cc;
+    cc.start(mpicxx, {QStringLiteral("-g"), QStringLiteral("-O0"), pingPongSrc, QStringLiteral("-o"), binPath});
+    if (!cc.waitForFinished(20000) || cc.exitStatus() != QProcess::NormalExit || cc.exitCode() != 0) {
+      QSKIP("Unable to compile mpi_pingpong.cpp with host mpicxx");
+    }
+
+    gridlock::core::MpiQueueAnalyzer analyzer;
+    const QString shmPrefix = analyzer.beginSharedMemorySession();
+    QVERIFY(!shmPrefix.isEmpty());
+    const auto cleanupShm = qScopeGuard([&]() {
+      gridlock::core::MpiQueueAnalyzer::cleanupSharedMemorySession(shmPrefix);
+    });
+
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("LD_LIBRARY_PATH"),
+               QStringLiteral("/usr/lib64/openmpi/lib:") + env.value(QStringLiteral("LD_LIBRARY_PATH")));
+    env.insert(QStringLiteral("OMPI_ALLOW_RUN_AS_ROOT"), QStringLiteral("1"));
+    env.insert(QStringLiteral("OMPI_ALLOW_RUN_AS_ROOT_CONFIRM"), QStringLiteral("1"));
+
+    QStringList args;
+    if (mpirun.contains(QStringLiteral("openmpi"), Qt::CaseInsensitive)) {
+      args << QStringLiteral("--oversubscribe");
+    }
+    args << QStringLiteral("-np") << QStringLiteral("2")
+         << QStringLiteral("/bin/sh") << QStringLiteral("-c")
+         << QStringLiteral("GRIDLOCK_PMPI_HOST_MANAGED=1 GRIDLOCK_PMPI_SHM_PREFIX=\"%1\" LD_PRELOAD=\"%2\" exec \"%3\"")
+                .arg(shmPrefix, pmpiSo, binPath);
+
+    QProcess run;
+    run.setProcessEnvironment(env);
+    run.start(mpirun, args);
+    // mpi_pingpong returns 0 on multi-host clusters or 3 on single-host (after completing full ping-pong + MPI_Finalize).
+    if (!run.waitForFinished(15000) || run.exitStatus() != QProcess::NormalExit ||
+        (run.exitCode() != 0 && run.exitCode() != 3)) {
+      QSKIP("2-rank OpenMPI runtime restricted in this environment");
+    }
+    const QString stdoutText = QString::fromUtf8(run.readAllStandardOutput());
+    const QString stderrText = QString::fromUtf8(run.readAllStandardError());
+    QVERIFY(stdoutText.contains(QStringLiteral("rank=0")));
+    QVERIFY(stdoutText.contains(QStringLiteral("rank=1")));
+    QVERIFY(!stderrText.contains(QStringLiteral("token mismatch")));
+
+    // 1. Ingest live SHM session via MpiQueueAnalyzer and inspect both rank SHM segments directly.
+    QVERIFY(analyzer.ingestSharedMemorySession(shmPrefix, 2));
+    for (int rank = 0; rank < 2; ++rank) {
+      const QString segName = QStringLiteral("%1_r%2").arg(shmPrefix).arg(rank);
+      const int fd = ::shm_open(segName.toUtf8().constData(), O_RDONLY, 0);
+      QVERIFY2(fd >= 0, qPrintable(QStringLiteral("Missing PMPI SHM segment %1").arg(segName)));
+      void* mapped = ::mmap(nullptr, sizeof(gridlock_pmpi_rank_shm_t), PROT_READ, MAP_SHARED, fd, 0);
+      ::close(fd);
+      QVERIFY(mapped != MAP_FAILED);
+      const auto unmapGuard = qScopeGuard([&]() { ::munmap(mapped, sizeof(gridlock_pmpi_rank_shm_t)); });
+
+      const auto* shm = static_cast<const gridlock_pmpi_rank_shm_t*>(mapped);
+      QCOMPARE(shm->magic, static_cast<uint32_t>(GRIDLOCK_PMPI_SHM_MAGIC));
+      QCOMPARE(shm->version, static_cast<uint32_t>(GRIDLOCK_PMPI_SHM_VERSION));
+      QCOMPARE(shm->rank, rank);
+      QCOMPARE(shm->world_size, 2);
+      QCOMPARE(shm->in_finalize, 1u);
+      QVERIFY(shm->comm_count >= 1u);
+      QVERIFY(shm->slot_count >= 1u);
+      QCOMPARE(QString::fromUtf8(shm->comms[0].label_utf8), QStringLiteral("MPI_COMM_WORLD"));
+      QCOMPARE(shm->entries[0].state, static_cast<uint32_t>(GRIDLOCK_PMPI_SLOT_COMPLETED));
+      QCOMPARE(shm->entries[0].bytes, uint64_t{8});
+      QCOMPARE(shm->entries[0].tag, 101);
+      if (rank == 1) {
+        constexpr uint64_t kExpectedReply = 0x475249444C4F434BULL ^ 0x5A5A5A5A5A5A5A5AULL;
+        QCOMPARE(shm->entries[0].op_kind, static_cast<uint32_t>(GRIDLOCK_PMPI_OP_SEND));
+        QCOMPARE(shm->entries[0].preview_len, 8u);
+        uint64_t capturedReply = 0;
+        std::memcpy(&capturedReply, shm->entries[0].preview_bytes, sizeof(capturedReply));
+        QCOMPARE(capturedReply, kExpectedReply);
+      }
+    }
+
+    // 2. Host-managed SHM teardown removes all /dev/shm segments cleanly.
+    gridlock::core::MpiQueueAnalyzer::cleanupSharedMemorySession(shmPrefix);
+    const QString shmBase = shmPrefix.startsWith(QLatin1Char('/')) ? shmPrefix.mid(1) : shmPrefix;
+    QVERIFY(QDir(QStringLiteral("/dev/shm")).entryList({shmBase + QStringLiteral("_r*")}, QDir::Files).isEmpty());
+
+    // 3. Unmanaged LD_PRELOAD run auto-unlinks SHM segments in libgridlock_pmpi destructor on process exit.
+    const QString autoPrefix = QStringLiteral("%1_auto").arg(shmPrefix);
+    QStringList autoArgs;
+    if (mpirun.contains(QStringLiteral("openmpi"), Qt::CaseInsensitive)) {
+      autoArgs << QStringLiteral("--oversubscribe");
+    }
+    autoArgs << QStringLiteral("-np") << QStringLiteral("2")
+             << QStringLiteral("/bin/sh") << QStringLiteral("-c")
+             << QStringLiteral("GRIDLOCK_PMPI_SHM_PREFIX=\"%1\" LD_PRELOAD=\"%2\" exec \"%3\"")
+                    .arg(autoPrefix, pmpiSo, binPath);
+    QProcess autoRun;
+    autoRun.setProcessEnvironment(env);
+    autoRun.start(mpirun, autoArgs);
+    QVERIFY(autoRun.waitForFinished(15000));
+    const QString autoBase = autoPrefix.startsWith(QLatin1Char('/')) ? autoPrefix.mid(1) : autoPrefix;
+    QVERIFY(QDir(QStringLiteral("/dev/shm")).entryList({autoBase + QStringLiteral("_r*")}, QDir::Files).isEmpty());
   }
 };
 

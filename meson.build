@@ -1153,6 +1153,18 @@ test('batch_mode_tests', gridlock_batch_mode_tests,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 
+gridlock_slurm_and_remote_target_tests = executable('gridlock_slurm_and_remote_target_tests',
+  ['tests/core/test_slurm_and_remote_target.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_slurm_and_remote_target.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_hpc_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('slurm_and_remote_target_tests', gridlock_slurm_and_remote_target_tests,
+  env : ['QT_QPA_PLATFORM=offscreen'], is_parallel : false,
+)
+
 gridlock_mcp_tests = executable('gridlock_mcp_tests',
   ['tests/mcp/test_mcp_server.cpp'],
   qt6.compile_moc(sources : 'tests/mcp/test_mcp_server.cpp', dependencies : qt6_dep),
@@ -1699,7 +1711,9 @@ gridlock_mpi_queue_analyzer_tests = executable('gridlock_mpi_queue_analyzer_test
   ['tests/core/test_mpi_queue_analyzer.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_mpi_queue_analyzer.cpp', dependencies : qt6_dep),
   include_directories : inc,
-  cpp_args : (have_lua ? ['-DGRIDLOCK_LUA_PLUGIN_SO="' + gridlock_lua_plugin.full_path() + '"'] : []) + pmpi_build_cpp_args,
+  cpp_args : (have_lua ? ['-DGRIDLOCK_LUA_PLUGIN_SO="' + gridlock_lua_plugin.full_path() + '"'] : [])
+    + ['-DGRIDLOCK_MPI_PINGPONG_SRC="' + meson.current_source_dir() + '/tests/scripts/mpi_pingpong.cpp"']
+    + pmpi_build_cpp_args,
   dependencies : [gridlock_ui_dep, gridlock_plugins_dep, gridlock_hpc_dep, qt6_test_dep],
   build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
   build_by_default : false,

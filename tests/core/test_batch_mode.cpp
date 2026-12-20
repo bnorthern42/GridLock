@@ -8,8 +8,10 @@
 #include "cli/BatchRunner.hpp"
 #include "core/execution_control/EventPointRegistry.hpp"
 #include "core/execution_control/EventPointTypes.hpp"
+#include "core/managers/ConfigManager.hpp"
 
 #include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -17,11 +19,18 @@
 #include <QJsonObject>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QScopeGuard>
 #include <QSet>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QXmlStreamReader>
 #include <QtTest/QtTest>
+
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -423,6 +432,236 @@ class TestBatchMode : public QObject {
                  qPrintable(QStringLiteral("Expected mpi/deadlock failure or container ptrace fallback; report:\n") +
                             QString::fromUtf8(doc.toJson(QJsonDocument::Compact))));
       }
+    }
+  }
+
+  void testEmptyReportAndSpecialCharEscapingInJsonSarifAndJunitXml() {
+    // 1. Format parser edge cases.
+    QCOMPARE(BatchReportExporter::parseFormat(u"json"), BatchReportFormat::Json);
+    QCOMPARE(BatchReportExporter::parseFormat(u"SARIF"), BatchReportFormat::Sarif);
+    QCOMPARE(BatchReportExporter::parseFormat(u"junit-xml"), BatchReportFormat::Junit);
+    QVERIFY(!BatchReportExporter::parseFormat(u"yaml").has_value());
+
+    // 2. Empty default BatchReport produces valid parseable JSON, SARIF v2.1.0, and JUnit XML.
+    BatchReport emptyRep;
+    {
+      QJsonParseError err{};
+      const QJsonDocument jDoc = QJsonDocument::fromJson(BatchReportExporter::toJson(emptyRep), &err);
+      QVERIFY2(err.error == QJsonParseError::NoError && jDoc.isObject(), qPrintable(err.errorString()));
+      QVERIFY(jDoc.object().value(QStringLiteral("findings")).toArray().isEmpty());
+
+      const QJsonDocument sDoc = QJsonDocument::fromJson(BatchReportExporter::toSarif(emptyRep), &err);
+      QVERIFY2(err.error == QJsonParseError::NoError && sDoc.isObject(), qPrintable(err.errorString()));
+      QCOMPARE(sDoc.object().value(QStringLiteral("version")).toString(), QStringLiteral("2.1.0"));
+      QVERIFY(sDoc.object().value(QStringLiteral("runs")).toArray().at(0).toObject()
+                  .value(QStringLiteral("results")).toArray().isEmpty());
+
+      QXmlStreamReader xr(BatchReportExporter::toJunitXml(emptyRep));
+      while (!xr.atEnd()) xr.readNext();
+      QVERIFY2(!xr.hasError(), qPrintable(xr.errorString()));
+    }
+
+    // 3. Special characters (quotes, backslashes, XML/HTML tags, ampersands, newlines, XML-illegal ctrl chars).
+    BatchReport escRep;
+    escRep.toolVersion = QStringLiteral("0.17.5");
+    escRep.targetPath = QStringLiteral("/tmp/dir \"quoted\"/<bin>&test\\app");
+    escRep.targetArgs = {QStringLiteral("--msg=\"a&b<c>\"")};
+    escRep.enabledChecks = {QStringLiteral("deadlock")};
+    escRep.exitCode = 1;
+    escRep.summaryStatus = QStringLiteral("failed");
+    escRep.stdoutText = QStringLiteral("line1 <script>alert(\"x&y\")</script>\x01\x07\nline2\\path");
+    escRep.stderrText = QStringLiteral("err: ]]> & <tag attr=\"v\">\x02");
+
+    BatchFinding f;
+    f.ruleId = QStringLiteral("GL-ESC-001");
+    f.ruleName = QStringLiteral("EscapeTest");
+    f.category = BatchCheckKind::Deadlock;
+    f.severity = BatchSeverity::Error;
+    f.message = QStringLiteral("Crash in <foo>&\"bar\"\\baz");
+    f.detail = QStringLiteral("Detail line 1\n\"quoted\" & <script>alert(1)</script>");
+    f.file = QStringLiteral("/src/a&b/\"file\".cpp");
+    f.line = 17;
+    f.function = QStringLiteral("ns::fn<int, double>(const char*)");
+    f.rank = 0;
+    f.involvedRanks = {0};
+    f.failure = true;
+    escRep.findings.append(f);
+
+    QJsonParseError jsonErr{};
+    const QJsonDocument jDoc = QJsonDocument::fromJson(BatchReportExporter::toJson(escRep), &jsonErr);
+    QVERIFY2(jsonErr.error == QJsonParseError::NoError, qPrintable(jsonErr.errorString()));
+    QCOMPARE(jDoc.object().value(QStringLiteral("findings")).toArray().at(0).toObject()
+                 .value(QStringLiteral("message")).toString(),
+             f.message);
+
+    QJsonParseError sarifErr{};
+    const QJsonDocument sDoc = QJsonDocument::fromJson(BatchReportExporter::toSarif(escRep), &sarifErr);
+    QVERIFY2(sarifErr.error == QJsonParseError::NoError, qPrintable(sarifErr.errorString()));
+    const QJsonObject res0 = sDoc.object().value(QStringLiteral("runs")).toArray().at(0).toObject()
+                                 .value(QStringLiteral("results")).toArray().at(0).toObject();
+    QVERIFY(res0.value(QStringLiteral("message")).toObject().value(QStringLiteral("text")).toString()
+                .contains(QStringLiteral("<script>alert(1)</script>")));
+
+    const QByteArray junitBytes = BatchReportExporter::toJunitXml(escRep);
+    QVERIFY(!junitBytes.contains('\x01'));
+    QVERIFY(!junitBytes.contains('\x07'));
+    QVERIFY(!junitBytes.contains('\x02'));
+    QVERIFY(junitBytes.contains("&lt;script&gt;"));
+    QXmlStreamReader xml(junitBytes);
+    bool sawFailureText = false;
+    while (!xml.atEnd()) {
+      xml.readNext();
+      if (xml.isStartElement() && xml.name() == QLatin1String("failure")) {
+        QCOMPARE(xml.attributes().value(QStringLiteral("message")).toString(), f.message);
+        sawFailureText = xml.readElementText().contains(QStringLiteral("<script>alert(1)</script>"));
+      }
+    }
+    QVERIFY2(!xml.hasError(), qPrintable(xml.errorString()));
+    QVERIFY(sawFailureText);
+
+    // 4. Unwritable output path returns false with diagnostic error (non-root only).
+#ifndef _WIN32
+    if (::geteuid() != 0) {
+      QTemporaryDir roDir;
+      QVERIFY(roDir.isValid());
+      QVERIFY(QFile::setPermissions(roDir.path(), QFileDevice::ReadOwner | QFileDevice::ExeOwner));
+      const auto restoreDir = qScopeGuard([&]() {
+        QFile::setPermissions(roDir.path(), QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+      });
+      QString writeErr;
+      QVERIFY(!BatchReportExporter::writeToFileOrStdout(
+          escRep, BatchReportFormat::Json, roDir.filePath(QStringLiteral("out.json")), &writeErr));
+      QVERIFY(!writeErr.isEmpty());
+    }
+#endif
+  }
+
+  void testBatchRunnerNonZeroExitSimulatedGdbCrashAndCancelCleanup() {
+    QTemporaryDir tmpDir;
+    QVERIFY(tmpDir.isValid());
+    const QString cfgDir = tmpDir.filePath(QStringLiteral("cfg"));
+    QVERIFY(QDir().mkpath(cfgDir));
+
+    // 1. Validation error paths in BatchRunner::run (invalid check, invalid rank count, missing binary).
+    {
+      BatchRunner runner;
+      gridlock::cli::BatchRunConfig cfg;
+      cfg.checks = {QStringLiteral("not_a_real_check")};
+      const BatchReport r1 = runner.run(cfg);
+      QVERIFY(!r1.launchSucceeded);
+      QCOMPARE(r1.exitCode, 1);
+      QCOMPARE(r1.findings.first().ruleId, QStringLiteral("GL-CFG-001"));
+
+      cfg.checks = {QStringLiteral("deadlock")};
+      cfg.ranks = 0;
+      const BatchReport r2 = runner.run(cfg);
+      QVERIFY(!r2.launchSucceeded);
+      QCOMPARE(r2.findings.first().ruleId, QStringLiteral("GL-CFG-002"));
+
+      cfg.ranks = 1;
+      cfg.targetPath = tmpDir.filePath(QStringLiteral("nonexistent_bin"));
+      const BatchReport r3 = runner.run(cfg);
+      QVERIFY(!r3.launchSucceeded);
+      QCOMPARE(r3.findings.first().ruleId, QStringLiteral("GL-CFG-003"));
+    }
+
+    // 2. Non-zero target exit code (exit 42) fails batch verification cleanly.
+    const QString failSrc = tmpDir.filePath(QStringLiteral("nonzero_exit.cpp"));
+    const QString failBin = tmpDir.filePath(QStringLiteral("nonzero_exit"));
+    {
+      QFile f(failSrc);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+      f.write("int main() { return 42; }\n");
+    }
+    QVERIFY(compileCpp(QStringLiteral("g++"), failSrc, failBin));
+
+    QByteArray nzOut;
+    const int nzRc = runGridlockBatchCli(
+        {QStringLiteral("--config-dir"), cfgDir, QStringLiteral("--batch"),
+         QStringLiteral("--target"), failBin, QStringLiteral("--ranks"), QStringLiteral("1"),
+         QStringLiteral("--timeout"), QStringLiteral("10"), QStringLiteral("--checks"), QStringLiteral("deadlock"),
+         QStringLiteral("--format"), QStringLiteral("json")},
+        &nzOut);
+    QVERIFY(nzRc != 0);
+    {
+      QJsonParseError err{};
+      const QJsonDocument doc = QJsonDocument::fromJson(nzOut, &err);
+      QVERIFY2(err.error == QJsonParseError::NoError && doc.isObject(), qPrintable(err.errorString()));
+      QVERIFY(doc.object().value(QStringLiteral("exit_code")).toInt() != 0);
+      QCOMPARE(doc.object().value(QStringLiteral("status")).toString(), QStringLiteral("failed"));
+    }
+
+    // 3. Simulated GDB crash mid-batch via crashing fake-gdb shim configured in isolated GRIDLOCK_TEST_CONFIG_DIR.
+    const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    const bool hadPrevCfg = qEnvironmentVariableIsSet("GRIDLOCK_TEST_CONFIG_DIR");
+    const auto prevDbgSettings = gridlock::core::ConfigManager::instance().debuggerSettings();
+    const auto restoreCfg = qScopeGuard([&]() {
+      gridlock::core::ConfigManager::instance().saveDebuggerSettings(prevDbgSettings);
+      if (hadPrevCfg) qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg);
+      else qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+      gridlock::core::ConfigManager::s_configDirOverride().clear();
+    });
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.toUtf8());
+    gridlock::core::ConfigManager::s_configDirOverride().clear();
+
+    const QString crashGdb = tmpDir.filePath(QStringLiteral("fake_crash_gdb.sh"));
+    {
+      QFile f(crashGdb);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate));
+      f.write("#!/bin/sh\n"
+              "echo '=thread-group-added,id=\"i1\"'\n"
+              "echo '(gdb)'\n"
+              "sleep 0.05\n"
+              "kill -SEGV $$\n");
+      f.close();
+      QVERIFY(QFile::setPermissions(crashGdb, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+    }
+    auto dbg = gridlock::core::ConfigManager::instance().debuggerSettings();
+    dbg.gdbPath = crashGdb;
+    gridlock::core::ConfigManager::instance().saveDebuggerSettings(dbg);
+
+    {
+      BatchRunner runner;
+      gridlock::cli::BatchRunConfig cfg;
+      cfg.targetPath = failBin;
+      cfg.ranks = 1;
+      cfg.timeoutSeconds = 5;
+      cfg.checks = {QStringLiteral("deadlock")};
+      QElapsedTimer timer;
+      timer.start();
+      const BatchReport crashRep = runner.run(cfg);
+      QVERIFY2(timer.elapsed() < 4500, qPrintable(QStringLiteral("GDB crash took %1ms").arg(timer.elapsed())));
+      QVERIFY(crashRep.exitCode != 0);
+      QVERIFY(!crashRep.findings.isEmpty());
+    }
+
+    // 4. Mid-run cancellation (requestCancel) aborts cleanly without waiting for full timeout.
+    const QString hangGdb = tmpDir.filePath(QStringLiteral("fake_hang_gdb.sh"));
+    {
+      QFile f(hangGdb);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate));
+      f.write("#!/bin/sh\n"
+              "echo '(gdb)'\n"
+              "exec sleep 15\n");
+      f.close();
+      QVERIFY(QFile::setPermissions(hangGdb, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+    }
+    dbg.gdbPath = hangGdb;
+    gridlock::core::ConfigManager::instance().saveDebuggerSettings(dbg);
+
+    {
+      BatchRunner runner;
+      gridlock::cli::BatchRunConfig cfg;
+      cfg.targetPath = failBin;
+      cfg.ranks = 1;
+      cfg.timeoutSeconds = 10;
+      cfg.checks = {QStringLiteral("deadlock")};
+      QTimer::singleShot(250, &runner, &BatchRunner::requestCancel);
+      QElapsedTimer timer;
+      timer.start();
+      const BatchReport cancelRep = runner.run(cfg);
+      QVERIFY2(timer.elapsed() < 4000, qPrintable(QStringLiteral("Cancel took %1ms").arg(timer.elapsed())));
+      QVERIFY(cancelRep.exitCode != 0);
     }
   }
 };
