@@ -296,6 +296,7 @@ core_src_files = [
   'src/core/refactor/RefactorValidator.cpp',
   'src/core/refactor/RefactorRegistry.cpp',
   'src/core/refactor/RefactorService.cpp',
+  'src/core/refactor/LspRefactorAdapter.cpp',
   'src/core/refactor/languages/LineCommentAction.cpp',
   'src/core/refactor/languages/CRefactorProvider.cpp',
   'src/core/refactor/languages/CppRefactorProvider.cpp',
@@ -367,6 +368,7 @@ core_moc_headers = [
   'src/core/git/GitAdminService.hpp',
   'src/core/git/GitPlumbingService.hpp',
   'src/core/git/GitCommitGraph.hpp',
+  'src/core/refactor/LspRefactorAdapter.hpp',
 ]
 
 core_moc_files = qt6.compile_moc(
@@ -2039,6 +2041,17 @@ test_refactor_languages = executable('test_refactor_languages',
   build_by_default : false,
 )
 test('test_refactor_languages', test_refactor_languages,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+test_lsp_refactor_adapter = executable('test_lsp_refactor_adapter',
+  ['tests/core/test_lsp_refactor_adapter.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_lsp_refactor_adapter.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_core_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('test_lsp_refactor_adapter', test_lsp_refactor_adapter,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 

@@ -119,6 +119,12 @@ class FortlsLspClient : public QObject {
   /// @brief Returns the synchronized LSP document version for `filePath`, or 0 if not open.
   int documentVersion(const QString& filePath) const;
 
+  /// @brief Returns true after the fortls `initialize` capabilities reply has been received.
+  bool isInitialized() const { return m_serverInitialized; }
+
+  /// @brief Returns the raw negotiated fortls `initialize` `result.capabilities` JSON object.
+  const QJsonObject& serverCapabilities() const { return m_serverCapabilities; }
+
   /// @brief Returns the LSP `initialize` client capabilities advertised by `FortlsLspClient` (including `codeAction`).
   static QJsonObject buildInitializeCapabilitiesJson();
 
@@ -276,6 +282,7 @@ class FortlsLspClient : public QObject {
   QString m_executableOverride;
   bool m_handshakeSent = false;
   bool m_serverInitialized = false;
+  QJsonObject m_serverCapabilities;
   bool m_captureOutboundForTest = false;
   int m_initializeRequestId = -1;
   int m_nextRequestId = 1;

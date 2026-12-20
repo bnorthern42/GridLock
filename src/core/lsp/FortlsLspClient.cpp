@@ -412,6 +412,7 @@ bool FortlsLspClient::ensureServerInitialized(const QString& rootDir) {
             if (!self) return;
             self->m_handshakeSent = false;
             self->m_serverInitialized = false;
+            self->m_serverCapabilities = QJsonObject{};
             glLogInfo("lsp", QStringLiteral("fortls server process exited"),
                       QStringLiteral("exitCode=%1 root=%2").arg(exitCode).arg(self->m_activeRootDir));
           });
@@ -457,6 +458,7 @@ void FortlsLspClient::stopServerProcess() {
   m_framer.clear();
   m_handshakeSent = false;
   m_serverInitialized = false;
+  m_serverCapabilities = QJsonObject{};
   m_initializeRequestId = -1;
   m_pendingOutboundFrames.clear();
   m_pendingCompletions.clear();
@@ -751,6 +753,8 @@ void FortlsLspClient::handleIncomingMessage(const QJsonObject& msg) {
 
   if (id == m_initializeRequestId && !m_serverInitialized) {
     m_serverInitialized = true;
+    m_serverCapabilities =
+        msg.value(QStringLiteral("result")).toObject().value(QStringLiteral("capabilities")).toObject();
     const QJsonObject initializedNotif{
         {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
         {QStringLiteral("method"), QStringLiteral("initialized")},

@@ -534,6 +534,8 @@ public:
     bool isRunning() const { return m_process && m_process->state() != QProcess::NotRunning; }
     /// Returns true after the LSP server's `initialize` capabilities response has been received.
     bool isInitialized() const { return m_serverInitialized; }
+    /// Returns the raw negotiated LSP `initialize` `result.capabilities` JSON object.
+    const QJsonObject& serverCapabilities() const { return m_serverCapabilities; }
     /// Returns current unconsumed byte count inside the bounded incoming JSON-RPC stream framer.
     qsizetype bufferedBytes() const { return m_framer.bufferedBytes(); }
     /// Returns OS process ID of the active clangd subprocess, or 0 when not running.
@@ -824,6 +826,7 @@ private:
     QVector<QByteArray> m_pendingOutboundFrames;          ///< Outbound LSP frames queued while clangd is starting.
     bool m_handshakeSent = false;                         ///< True after initialize/initialized handshake is queued or sent.
     bool m_serverInitialized = false;                     ///< True after server capabilities reply to `initialize` arrives.
+    QJsonObject m_serverCapabilities;                     ///< Negotiated server capabilities from `initialize` reply.
     bool m_stoppingProcess = false;                       ///< Guards intentional shutdown from triggering unexpected-exit signals.
     int m_initializeRequestId = -1;                       ///< JSON-RPC `id` of the active `initialize` request.
     int m_nextRequestId = 1;                              ///< Monotonically increasing JSON-RPC request identifier.

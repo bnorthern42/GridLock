@@ -242,6 +242,7 @@ CORE_MOC_HEADERS = [
     "src/core/git/GitAdminService.hpp",
     "src/core/git/GitPlumbingService.hpp",
     "src/core/git/GitCommitGraph.hpp",
+    "src/core/refactor/LspRefactorAdapter.hpp",
 ]
 
 qt_moc_group(
@@ -273,6 +274,7 @@ cc_library(
         "src/core/refactor/RefactorValidator.cpp",
         "src/core/refactor/RefactorRegistry.cpp",
         "src/core/refactor/RefactorService.cpp",
+        "src/core/refactor/LspRefactorAdapter.cpp",
         "src/core/refactor/languages/LineCommentAction.cpp",
         "src/core/refactor/languages/CRefactorProvider.cpp",
         "src/core/refactor/languages/CppRefactorProvider.cpp",
@@ -1521,6 +1523,19 @@ cc_test(
     copts = HOST_COPTS,
     linkopts = QT6_TEST_LINKOPTS,
     deps = [":gridlock_core", ":test_refactor_languages_moc"],
+)
+
+qt_moc_cpp(
+    name = "test_lsp_refactor_adapter_moc",
+    src = "tests/core/test_lsp_refactor_adapter.cpp",
+)
+
+cc_test(
+    name = "test_lsp_refactor_adapter",
+    srcs = ["tests/core/test_lsp_refactor_adapter.cpp"],
+    copts = HOST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_core", ":test_lsp_refactor_adapter_moc"],
 )
 
 qt_moc_cpp(

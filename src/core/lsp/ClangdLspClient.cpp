@@ -147,6 +147,7 @@ ClangdLspClient::~ClangdLspClient() {
 void ClangdLspClient::resetSessionState(bool clearDocumentTexts) {
     m_handshakeSent = false;
     m_serverInitialized = false;
+    m_serverCapabilities = QJsonObject{};
     m_initializeRequestId = -1;
     m_framer.clear();
     m_pendingOutboundFrames.clear();
@@ -525,8 +526,8 @@ void ClangdLspClient::processRawOutput(const QByteArray& data) {
             const QJsonObject resultObj = obj.value(QStringLiteral("result")).toObject();
             if (!m_serverInitialized && (id == m_initializeRequestId || resultObj.contains(QStringLiteral("capabilities")))) {
                 m_serverInitialized = true;
-                updateSemanticTokensLegendFromCapabilities(
-                    resultObj.value(QStringLiteral("capabilities")).toObject());
+                m_serverCapabilities = resultObj.value(QStringLiteral("capabilities")).toObject();
+                updateSemanticTokensLegendFromCapabilities(m_serverCapabilities);
                 if (!m_handshakeSent) {
                     sendJsonRpc(QJsonObject{
                         {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},

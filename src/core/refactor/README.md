@@ -10,4 +10,5 @@ Pure C++23 multi-language refactoring core: immutable coordinate types, optimist
 - `ILanguageRefactorProvider.hpp`: Language provider interface composing `IRefactorAction` instances.
 - `RefactorRegistry.{hpp,cpp}`: Language-agnostic registry resolving providers by language ID or file extension.
 - `RefactorService.{hpp,cpp}`: High-level discovery, read-only guard, cancellation, and preflight-validated planning service.
+- `LspRefactorAdapter.{hpp,cpp}`: Async LSP 3.17 adapter mapping negotiated capabilities, UTF-8/UTF-16 positions, and multi-file `WorkspaceEdit` results into versioned `RefactorPlan` values with stale-revision rejection.
 - `languages/`: Built-in composition-based providers (`c`, `cpp`, `fortran`, `asm`) and shared `LineCommentAction`.
