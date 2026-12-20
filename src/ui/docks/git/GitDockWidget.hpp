@@ -79,6 +79,7 @@ class GitDockWidget final : public QWidget {
   QStackedWidget* m_stack = nullptr;
   QListWidget* m_emptyStateView = nullptr;
   QWidget* m_emptyActionsBar = nullptr;
+  QPushButton* m_emptyInitRepoBtn = nullptr;
   QTabWidget* m_tabs = nullptr;
   GitNotesTab* m_notesTab = nullptr;
   GitStagingTab* m_stagingTab = nullptr;

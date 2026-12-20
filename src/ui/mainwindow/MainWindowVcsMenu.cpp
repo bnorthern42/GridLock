@@ -93,6 +93,7 @@ void MainWindow::setupVcsMenu(QMenuBar* menuBar) {
   if (!menuBar) return;
   QMenu* vcsMenu = menuBar->addMenu(tr("&VCS"));
   vcsMenu->setObjectName(QStringLiteral("vcsMenu"));
+  vcsMenu->setToolTipsVisible(true);
 
   auto activeRepoRoot = [this]() -> QString {
     const QString candidate = !m_activeWorkspaceDir.isEmpty()
@@ -101,13 +102,12 @@ void MainWindow::setupVcsMenu(QMenuBar* menuBar) {
     return isGitRepoDirectory(candidate) ? candidate : QString();
   };
 
-  QVector<QPointer<QAction>> repoDependentActions;
   auto addVcsAction = [&](const QString& text, const QString& objName, bool requiresRepo,
                           std::function<void()> onTrigger) -> QAction* {
     QAction* act = vcsMenu->addAction(text);
     act->setObjectName(objName);
+    act->setProperty("vcsRequiresRepo", requiresRepo);
     connect(act, &QAction::triggered, this, std::move(onTrigger));
-    if (requiresRepo) repoDependentActions.append(act);
     return act;
   };
 
@@ -236,12 +236,34 @@ void MainWindow::setupVcsMenu(QMenuBar* menuBar) {
                  if (auto* gd = gitDockWidget()) gd->openPlumbingInspectorDialog(1, true);
                });
 
-  connect(vcsMenu, &QMenu::aboutToShow, this, [activeRepoRoot, repoDependentActions]() {
-    const bool hasRepo = !activeRepoRoot().isEmpty();
-    for (const QPointer<QAction>& act : repoDependentActions) {
-      if (act) act->setEnabled(hasRepo);
+  connect(vcsMenu, &QMenu::aboutToShow, this, [this]() { refreshVcsMenuActionStates(); });
+  refreshVcsMenuActionStates();
+}
+
+bool MainWindow::hasActiveGitRepository() const {
+  const QString candidate = !m_activeWorkspaceDir.isEmpty()
+                                ? m_activeWorkspaceDir
+                                : (m_projectExplorerWidget ? m_projectExplorerWidget->rootPath() : QString());
+  return isGitRepoDirectory(candidate);
+}
+
+void MainWindow::refreshVcsMenuActionStates() {
+  const bool hasRepo = hasActiveGitRepository();
+  QMenu* vcsMenu = findChild<QMenu*>(QStringLiteral("vcsMenu"));
+  if (!vcsMenu) return;
+  for (QAction* act : vcsMenu->actions()) {
+    if (!act || act->isSeparator()) continue;
+    if (act->objectName() == QLatin1String("actionVcsInitRepo")) {
+      act->setVisible(true);
+      act->setEnabled(!hasRepo);
+      const QString tip = hasRepo ? tr("A Git repository already exists in this folder.")
+                                  : tr("Initialize a new Git repository in the current folder.");
+      act->setToolTip(tip);
+      act->setStatusTip(tip);
+    } else if (act->property("vcsRequiresRepo").toBool()) {
+      act->setEnabled(hasRepo);
     }
-  });
+  }
 }
 
 void MainWindow::openGitSetupConfigDialog(int initialPage) {
@@ -249,14 +271,16 @@ void MainWindow::openGitSetupConfigDialog(int initialPage) {
                              ? m_activeWorkspaceDir
                              : (m_projectExplorerWidget ? m_projectExplorerWidget->rootPath() : QString());
   const QString repoRoot = isGitRepoDirectory(wsRoot) ? wsRoot : QString();
-  GitSetupConfigDialog dlg(repoRoot, initialPage, this);
+  GitSetupConfigDialog dlg(repoRoot.isEmpty() ? wsRoot : repoRoot, initialPage, this);
   connect(&dlg, &GitSetupConfigDialog::repositoryReady, this, [this](const QString& newRepoPath) {
     if (!newRepoPath.isEmpty()) {
       (void)switchWorkspaceDirectory(newRepoPath);
       openGitDock();
     }
+    refreshVcsMenuActionStates();
   });
   dlg.exec();
+  refreshVcsMenuActionStates();
 }
 
 }  // namespace gridlock::ui

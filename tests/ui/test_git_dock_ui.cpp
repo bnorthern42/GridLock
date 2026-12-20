@@ -454,23 +454,55 @@ class TestGitDockUi final : public QObject {
     QVERIFY2(separatorCount >= 5, "VCS menu must group Git actions with horizontal separators");
     QVERIFY2(actionCount >= 18, "VCS menu must expose grouped Git dock, setup, staging, branch, history, worktree, and plumbing actions");
 
-    // Non-git workspace disables repo-dependent actions on aboutToShow.
+    // Non-git workspace disables repo-dependent actions and enables Init Repository.
     (void)mw.switchWorkspaceDirectory(nonRepoDir.path());
     emit vcsMenu->aboutToShow();
     auto* openDockAct = mw.findChild<QAction*>(QStringLiteral("actionVcsOpenGitDock"));
+    auto* initRepoAct = mw.findChild<QAction*>(QStringLiteral("actionVcsInitRepo"));
     auto* fetchAct = mw.findChild<QAction*>(QStringLiteral("actionVcsFetch"));
     auto* startBisectAct = mw.findChild<QAction*>(QStringLiteral("actionVcsStartBisect"));
-    QVERIFY(openDockAct && fetchAct && startBisectAct);
+    QVERIFY(openDockAct && initRepoAct && fetchAct && startBisectAct);
     QVERIFY(openDockAct->isEnabled());
+    QVERIFY(initRepoAct->isVisible());
+    QVERIFY(initRepoAct->isEnabled());
     QVERIFY(!fetchAct->isEnabled());
     QVERIFY(!startBisectAct->isEnabled());
 
-    // Git repository workspace enables repo-dependent actions cleanly.
+    mw.openGitDock();
+    auto* gitDock = mw.gitDockWidget();
+    QVERIFY(gitDock != nullptr);
+    auto* dockInitBtn = gitDock->findChild<QPushButton*>(QStringLiteral("gitEmptyInitRepoBtn"));
+    QVERIFY(dockInitBtn != nullptr);
+    QVERIFY(dockInitBtn->isEnabled());
+
+    {
+      gridlock::ui::GitSetupConfigDialog nonRepoSetupDlg(nonRepoDir.path());
+      auto* dlgInitBtn = nonRepoSetupDlg.findChild<QPushButton*>(QStringLiteral("gitInitRunBtn"));
+      QVERIFY(dlgInitBtn && dlgInitBtn->isEnabled());
+    }
+
+    // Git repository workspace enables repo-dependent actions and greys out Init Repository.
     if (!QStandardPaths::findExecutable(QStringLiteral("git")).isEmpty()) {
       (void)mw.switchWorkspaceDirectory(repoDir.path());
       emit vcsMenu->aboutToShow();
       QVERIFY(fetchAct->isEnabled());
       QVERIFY(startBisectAct->isEnabled());
+      QVERIFY(initRepoAct->isVisible());
+      QVERIFY(!initRepoAct->isEnabled());
+      QVERIFY(initRepoAct->toolTip().contains(QStringLiteral("already exists"), Qt::CaseInsensitive));
+      QVERIFY(!dockInitBtn->isEnabled());
+      QVERIFY(dockInitBtn->toolTip().contains(QStringLiteral("already exists"), Qt::CaseInsensitive));
+
+      gridlock::ui::GitSetupConfigDialog repoSetupDlg(repoDir.path());
+      auto* dlgInitBtn = repoSetupDlg.findChild<QPushButton*>(QStringLiteral("gitInitRunBtn"));
+      QVERIFY(dlgInitBtn && !dlgInitBtn->isEnabled());
+
+      // Switching back to a non-Git folder re-enables Init Repository cleanly.
+      (void)mw.switchWorkspaceDirectory(nonRepoDir.path());
+      emit vcsMenu->aboutToShow();
+      QVERIFY(initRepoAct->isVisible());
+      QVERIFY(initRepoAct->isEnabled());
+      QVERIFY(dockInitBtn->isEnabled());
     }
   }
 

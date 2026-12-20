@@ -111,15 +111,16 @@ GitDockWidget::GitDockWidget(QWidget* parent) : QWidget(parent) {
   emptyBarLay->setContentsMargins(8, 6, 8, 8);
   emptyBarLay->setSpacing(8);
   emptyBarLay->addStretch(1);
-  auto* initBtn = new QPushButton(tr("Init Repository..."), m_emptyActionsBar);
-  initBtn->setObjectName(QStringLiteral("gitEmptyInitRepoBtn"));
-  initBtn->setAccessibleName(tr("Initialize a new Git repository"));
-  connect(initBtn, &QPushButton::clicked, this, &GitDockWidget::initRepoRequested);
+  m_emptyInitRepoBtn = new QPushButton(tr("Init Repository..."), m_emptyActionsBar);
+  m_emptyInitRepoBtn->setObjectName(QStringLiteral("gitEmptyInitRepoBtn"));
+  m_emptyInitRepoBtn->setAccessibleName(tr("Initialize a new Git repository"));
+  m_emptyInitRepoBtn->setToolTip(tr("Initialize a new Git repository in the current folder."));
+  connect(m_emptyInitRepoBtn, &QPushButton::clicked, this, &GitDockWidget::initRepoRequested);
   auto* cloneBtn = new QPushButton(tr("Clone Repository..."), m_emptyActionsBar);
   cloneBtn->setObjectName(QStringLiteral("gitEmptyCloneRepoBtn"));
   cloneBtn->setAccessibleName(tr("Clone a Git repository"));
   connect(cloneBtn, &QPushButton::clicked, this, &GitDockWidget::cloneRepoRequested);
-  emptyBarLay->addWidget(initBtn);
+  emptyBarLay->addWidget(m_emptyInitRepoBtn);
   emptyBarLay->addWidget(cloneBtn);
   emptyBarLay->addStretch(1);
   root->addWidget(m_emptyActionsBar, 0);
@@ -133,6 +134,12 @@ GitDockWidget::GitDockWidget(QWidget* parent) : QWidget(parent) {
 void GitDockWidget::setRepositoryRoot(const QString& repoRoot) {
   const QString clean = repoRoot.trimmed();
   const bool validRepo = isGitRepositoryDir(clean);
+  if (m_emptyInitRepoBtn) {
+    m_emptyInitRepoBtn->setEnabled(!validRepo);
+    m_emptyInitRepoBtn->setToolTip(
+        validRepo ? tr("A Git repository already exists in this folder.")
+                  : tr("Initialize a new Git repository in the current folder."));
+  }
   const QString nextRoot = validRepo ? clean : QString();
   if (nextRoot == m_repoRoot && (!m_repoRoot.isEmpty() || !validRepo)) {
     return;

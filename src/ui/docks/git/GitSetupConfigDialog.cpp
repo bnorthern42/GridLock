@@ -4,6 +4,7 @@
  */
 
 #include "GitSetupConfigDialog.hpp"
+#include "core/git/GitGutterWorker.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../utils/FileDialogHelper.hpp"
 #include "../../widgets/EmptyStateItemView.hpp"
@@ -151,6 +152,7 @@ GitSetupConfigDialog::GitSetupConfigDialog(const QString& repoRoot,
               if (m_progressLog) m_progressLog->appendPlainText(msg);
               if (res.ok && !res.artifactPath.isEmpty()) {
                 m_repoRoot = res.artifactPath;
+                updateInitButtonState();
                 emit repositoryReady(res.artifactPath);
               }
             } else if (op == QLatin1String("config-set") || op == QLatin1String("config-unset") ||
@@ -203,18 +205,22 @@ void GitSetupConfigDialog::buildInitClonePage(QWidget* page) {
   m_initBranchEdit->setPlaceholderText(tr("Initial branch (e.g. main)"));
   m_initBareCheck = new QCheckBox(tr("Bare repository (--bare)"), initBox);
   m_initBareCheck->setObjectName(QStringLiteral("gitInitBareCheck"));
-  auto* initRunBtn = new QPushButton(tr("Initialize"), initBox);
-  initRunBtn->setObjectName(QStringLiteral("gitInitRunBtn"));
-  initRunBtn->setAccessibleName(tr("Run git init"));
-  connect(initRunBtn, &QPushButton::clicked, this, [this]() {
+  m_initRunBtn = new QPushButton(tr("Initialize"), initBox);
+  m_initRunBtn->setObjectName(QStringLiteral("gitInitRunBtn"));
+  m_initRunBtn->setAccessibleName(tr("Run git init"));
+  connect(m_initRunBtn, &QPushButton::clicked, this, [this]() {
     m_service->initRepo(m_initPathEdit->text().trimmed(), m_initBareCheck->isChecked(),
                         m_initBranchEdit->text().trimmed());
   });
+  connect(m_initPathEdit, &QLineEdit::textChanged, this, [this](const QString&) {
+    updateInitButtonState();
+  });
   initOptsRow->addWidget(m_initBranchEdit, 1);
   initOptsRow->addWidget(m_initBareCheck);
-  initOptsRow->addWidget(initRunBtn);
+  initOptsRow->addWidget(m_initRunBtn);
   initForm->addRow(tr("Initial Branch:"), initOptsRow);
   lay->addWidget(initBox);
+  updateInitButtonState();
 
   // Clone Repository box
   auto* cloneBox = new QGroupBox(tr("Clone Repository (git clone)"), page);
@@ -465,6 +471,20 @@ void GitSetupConfigDialog::setRepositoryRoot(const QString& repoRoot) {
   if (m_initPathEdit && m_initPathEdit->text().trimmed().isEmpty()) {
     m_initPathEdit->setText(m_repoRoot);
   }
+  updateInitButtonState();
+}
+
+void GitSetupConfigDialog::updateInitButtonState() {
+  if (!m_initRunBtn) return;
+  const QString candidate = m_initPathEdit ? m_initPathEdit->text().trimmed() : m_repoRoot;
+  const bool alreadyRepo =
+      !candidate.isEmpty() && QFileInfo(candidate).isDir() &&
+      (QFileInfo::exists(QDir(candidate).filePath(QStringLiteral(".git"))) ||
+       core::git::GitGutterWorker::isFileInGitRepo(QDir(candidate).filePath(QStringLiteral("HEAD"))));
+  m_initRunBtn->setEnabled(!alreadyRepo);
+  m_initRunBtn->setToolTip(
+      alreadyRepo ? tr("A Git repository already exists in this folder.")
+                  : tr("Initialize a new Git repository in the selected folder."));
 }
 
 void GitSetupConfigDialog::selectPage(int index) {

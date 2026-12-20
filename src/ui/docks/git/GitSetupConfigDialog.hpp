@@ -52,6 +52,7 @@ class GitSetupConfigDialog final : public QDialog {
   void buildCredentialsDiagPage(QWidget* page);
   void refreshConfigAndAliases();
   void refreshCredentials();
+  void updateInitButtonState();
   [[nodiscard]] core::git::GitConfigScope selectedScope() const;
 
   QString m_repoRoot;
@@ -63,6 +64,7 @@ class GitSetupConfigDialog final : public QDialog {
   QLineEdit* m_initPathEdit = nullptr;
   QLineEdit* m_initBranchEdit = nullptr;
   QCheckBox* m_initBareCheck = nullptr;
+  QPushButton* m_initRunBtn = nullptr;
   QLineEdit* m_cloneUrlEdit = nullptr;
   QLineEdit* m_cloneDestEdit = nullptr;
   QLineEdit* m_cloneBranchEdit = nullptr;

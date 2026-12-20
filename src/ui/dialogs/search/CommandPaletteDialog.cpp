@@ -28,6 +28,7 @@
 #include <QPointer>
 #include <QSet>
 #include <QShortcut>
+#include <QStatusBar>
 #include <QStyle>
 #include <QTextBlock>
 #include <QTextCursor>
@@ -620,6 +621,7 @@ void CommandPaletteDialog::refreshFilteredResults(TextSearchMode textSearchMode)
 
 void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
     if (!mainWindow) return;
+    mainWindow->refreshVcsMenuActionStates();
     m_boundMainWindow = mainWindow;
     QVector<PaletteItem> catalog; catalog.reserve(512);
     QSet<QString> recentActSet(m_recentActions.begin(), m_recentActions.end());
@@ -751,7 +753,22 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
                           ActSpec{QStringLiteral("Git: Branches, Tags & Remotes"), QStringLiteral("Open the Git Branches, Merges, Tags, Remotes, Restore, Reset & Inspection tab"), QString(), [mw]() { if (mw) mw->openGitDock(4); }},
                           ActSpec{QStringLiteral("Git: Grep Repository"), QStringLiteral("Open the Git workbench and search tracked repository files with git grep"), QString(), [mw]() { if (mw) { mw->openGitDock(4); if (auto* gd = mw->gitDockWidget()) gd->openBranchesTab(true); } }},
                           ActSpec{QStringLiteral("Git: Show Reflog"), QStringLiteral("Open the Git Reflog viewer to recover branches or checkout detached"), QString(), [mw]() { if (mw) mw->openGitDock(2, true, false); }},
-                          ActSpec{QStringLiteral("Git: Init Repository..."), QStringLiteral("Initialize a new Git repository with optional branch and bare mode"), QString(), [mw]() { if (mw) mw->openGitSetupConfigDialog(0); }},
+                          ActSpec{QStringLiteral("Git: Init Repository..."),
+                                  (mw && mw->hasActiveGitRepository())
+                                      ? QStringLiteral("Disabled: A Git repository already exists in this folder.")
+                                      : QStringLiteral("Initialize a new Git repository in the current folder."),
+                                  QString(),
+                                  [mw]() {
+                                      if (!mw) return;
+                                      if (mw->hasActiveGitRepository()) {
+                                          if (mw->statusBar()) {
+                                              mw->statusBar()->showMessage(
+                                                  QObject::tr("A Git repository already exists in this folder."), 4000);
+                                          }
+                                          return;
+                                      }
+                                      mw->openGitSetupConfigDialog(0);
+                                  }},
                           ActSpec{QStringLiteral("Git: Clone Repository..."), QStringLiteral("Clone a remote or local Git repository with live progress"), QString(), [mw]() { if (mw) mw->openGitSetupConfigDialog(0); }},
                           ActSpec{QStringLiteral("Git: Config, Aliases & Diagnostics..."), QStringLiteral("Inspect and edit Git config, aliases, credential helpers, help, and bugreport"), QString(), [mw]() { if (mw) mw->openGitSetupConfigDialog(1); }},
                           ActSpec{QStringLiteral("Git: Patches & Email..."), QStringLiteral("Apply patches, run git am, format-patch, request-pull, and preview git send-email"), QString(), [mw]() { if (mw) { mw->openGitDock(); if (auto* gd = mw->gitDockWidget()) gd->openPatchEmailDialog(0); } }},

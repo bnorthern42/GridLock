@@ -571,6 +571,8 @@ public slots:
     void openFindInFilesDock(bool focusReplace = false);
     void openGitDock(int tabIndex = -1, bool focusReflog = false, bool focusBisect = false);
     void openGitSetupConfigDialog(int initialPage = 0);
+    [[nodiscard]] bool hasActiveGitRepository() const;
+    void refreshVcsMenuActionStates();
     /** @brief Activates Find in Files in BottomConsoleTabs, transfers query and match flags, and triggers search. */
     void openFindInFilesWithQuery(const QString& query,
                                   const gridlock::core::utils::SearchMatchOptions& options,
