@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added async Git patch and email-series workflows for `apply`, `format-patch`, `am`, `request-pull`, and `send-email` with dry-run previews.
 - Added async Git administration and maintenance tools for clean preview, gc, fsck, count-objects, repack, prune, commit-graph, maintenance tasks, replace refs, and sparse-checkout.
 - Added a Git Plumbing Inspector and dynamic command catalog with typed object/ref/ignore/attribute queries and a safe argument-array runner for all installed Git commands.
+- Exposed `GitPatchEmailService` (`format_patch`, `apply_patch`, `am`, `send_email`, and availability check) to the Lua plugin API with async callbacks and dry-run-by-default safety.
 
 ### Changed
 - Sized the Preferences left navigation sidebar dynamically to snugly fit `HPC Integration` and child items, removing excess trailing blank space.

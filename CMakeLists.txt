@@ -275,15 +275,18 @@ if(HAVE_LUA)
     plugins/gridlock_lua/LuaBindingsDbgHelpers.cpp
     plugins/gridlock_lua/LuaBindingsCanvas.cpp
     plugins/gridlock_lua/LuaBindingsMcp.cpp
+    plugins/gridlock_lua/LuaBindingsGitPatchEmail.cpp
+    src/core/git/GitPatchEmailService.cpp
+    src/core/git/GitPatchEmailService.hpp
   )
   set_target_properties(gridlock_lua PROPERTIES
     PREFIX "lib"
     OUTPUT_NAME "gridlock_lua"
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins/gridlock_lua"
   )
-  target_include_directories(gridlock_lua PRIVATE "${CMAKE_SOURCE_DIR}/include")
+  target_include_directories(gridlock_lua PRIVATE "${CMAKE_SOURCE_DIR}/include" "${CMAKE_SOURCE_DIR}/src")
   target_compile_options(gridlock_lua PRIVATE -Wall -Wextra -Wpedantic)
-  target_link_libraries(gridlock_lua PRIVATE ${GRIDLOCK_LUA_DEP})
+  target_link_libraries(gridlock_lua PRIVATE ${GRIDLOCK_LUA_DEP} Qt6::Core Qt6::Widgets)
 endif()
 
 if(GRIDLOCK_PLUGIN_PLAYGROUND)
@@ -1486,6 +1489,14 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
     target_link_libraries(gridlock_lua_plugin_tests PRIVATE gridlock_plugins Qt6::Test)
     add_dependencies(gridlock_lua_plugin_tests gridlock_lua)
     gridlock_register_offscreen_test(lua_plugin_tests gridlock_lua_plugin_tests)
+
+    add_executable(test_lua_git_patch_email tests/core/test_lua_git_patch_email.cpp)
+    target_compile_definitions(test_lua_git_patch_email PRIVATE
+      GRIDLOCK_LUA_PLUGIN_SO="$<TARGET_FILE:gridlock_lua>"
+    )
+    target_link_libraries(test_lua_git_patch_email PRIVATE gridlock_plugins Qt6::Test)
+    add_dependencies(test_lua_git_patch_email gridlock_lua)
+    gridlock_register_offscreen_test(test_lua_git_patch_email test_lua_git_patch_email)
 
     add_executable(gridlock_lua_vm_lifetimes_tests tests/core/test_lua_vm_lifetimes.cpp)
     target_include_directories(gridlock_lua_vm_lifetimes_tests PRIVATE "${CMAKE_SOURCE_DIR}/include")

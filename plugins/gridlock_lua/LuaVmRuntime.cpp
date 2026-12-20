@@ -347,6 +347,7 @@ void LuaVmRuntime::registerGlobalGlTable() {
   registerLuaEditorBindings(m_L, this, glIdx);
   registerLuaDbgUiBindings(m_L, this, glIdx);
   registerLuaMcpBindings(m_L, glIdx);
+  registerLuaGitPatchEmailBindings(m_L, this, glIdx);
   lua_setglobal(m_L, "gl");
 }
 
@@ -371,6 +372,7 @@ void LuaVmRuntime::createVmState() {
 }
 
 void LuaVmRuntime::destroyVmState() {
+  cancelLuaGitPatchEmailOps(this);
   ++m_vmGeneration;
   {
     auto& reg = handleRegistry();
