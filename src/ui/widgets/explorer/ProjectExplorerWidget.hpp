@@ -12,6 +12,7 @@
 #include <QFileInfo>
 #include <QFileSystemModel>
 #include <QIdentityProxyModel>
+#include <QLabel>
 #include <QLineEdit>
 #include <QPersistentModelIndex>
 #include <QPointer>
@@ -332,6 +333,7 @@ private:
     void refreshTreeViewPath(const QString& focusPath = QString());
     void commitInlineCreate();
     void repositionInlineCreateRow();
+    void applyInlineCreateStyle();
 
     QString m_rootPath;
     bool m_rootPathIndexed = false;
@@ -340,6 +342,7 @@ private:
     QStandardItemModel* m_filteredFileModel = nullptr;
     FileIconProvider* m_iconProvider = nullptr;
     QPointer<QWidget> m_inlineCreateRow;
+    QPointer<QLabel> m_inlineCreateIcon;
     QPointer<QLineEdit> m_inlineCreateEdit;
     QString m_inlineCreateParentDir;
     InlineCreateKind m_inlineCreateKind = InlineCreateKind::SourceFile;

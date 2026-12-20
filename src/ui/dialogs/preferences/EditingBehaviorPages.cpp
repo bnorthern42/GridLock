@@ -85,8 +85,9 @@ EditingSettingsPage::EditingSettingsPage(QWidget* parent)
     m_edgeColumnLineColorBtn->setAccessibleName(tr("Edge column line color"));
     m_edgeColumnLineColorBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
     m_edgeColumnLineColorBtn->setCursor(Qt::PointingHandCursor);
-    m_edgeColumnLineColorBtn->setMinimumHeight(26);
-    m_edgeColumnLineColorBtn->setMinimumWidth(116);
+    const QFontMetrics swatchFm(gridlock::core::managers::ThemeManager::uiFont());
+    m_edgeColumnLineColorBtn->setMinimumHeight((std::max)(26, swatchFm.height() + 10));
+    m_edgeColumnLineColorBtn->setMinimumWidth((std::max)(116, swatchFm.horizontalAdvance(tr("Theme Default")) + 28));
     connect(m_edgeColumnLineColorBtn, &QToolButton::clicked, this, [this]() {
         const auto pal = gridlock::core::managers::ThemeManager::activePalette();
         QColor fallback(pal.textHex);
@@ -335,8 +336,12 @@ void EditingSettingsPage::refreshEdgeColumnLineSwatch() {
     const QString fgHex = (lum >= 145.0) ? pal.contrastDarkTextHex : pal.contrastLightTextHex;
 
     if (m_edgeColumnLineColorBtn) {
+        const QFontMetrics swatchFm(gridlock::core::managers::ThemeManager::uiFont());
         m_edgeColumnLineColorBtn->setEnabled(enabled);
         m_edgeColumnLineColorBtn->setText(isCustom ? m_edgeColumnLineColor : tr("Theme Default"));
+        m_edgeColumnLineColorBtn->setMinimumHeight((std::max)(26, swatchFm.height() + 10));
+        m_edgeColumnLineColorBtn->setMinimumWidth(
+            (std::max)(116, swatchFm.horizontalAdvance(m_edgeColumnLineColorBtn->text()) + 28));
         m_edgeColumnLineColorBtn->setToolTip(
             isCustom ? tr("Edge column line color: %1 (click to change)").arg(m_edgeColumnLineColor)
                      : tr("Using subtle theme-aware default line color (click to pick custom color)"));
@@ -344,6 +349,7 @@ void EditingSettingsPage::refreshEdgeColumnLineSwatch() {
             QStringLiteral("QToolButton#edgeColumnLineColorBtn { background-color: %1; color: %2; "
                            "border: 1px solid %3; border-radius: 5px; padding: 3px 10px; font-weight: 600; }"
                            "QToolButton#edgeColumnLineColorBtn:hover { border: 1.5px solid %4; }"
+                           "QToolButton#edgeColumnLineColorBtn:focus { border: 1.5px solid %4; outline: none; }"
                            "QToolButton#edgeColumnLineColorBtn:disabled { background-color: %5; color: %6; border: 1px solid %3; }")
                 .arg(blended.name(), fgHex, pal.borderHex, pal.accentHex, pal.disabledBgHex, pal.disabledTextHex));
     }

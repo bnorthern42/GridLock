@@ -591,14 +591,16 @@ void CodeDiagnosticsPanel::rebuildTree() {
       child->setData(0, kRoleColZeroBased, colZeroBased);
       child->setData(0, kRoleEndColZeroBased, endColZeroBased);
 
+      const QFontMetrics uiFm(core::ThemeManager::uiFont());
+      const int iconPx = (std::max)(12, uiFm.height() - 2);
       auto* fixBtn = new QPushButton(tr("Quick Fix"), m_tree);
       fixBtn->setObjectName(QStringLiteral("codeDiagRowQuickFixBtn"));
       fixBtn->setIcon(fixIcon);
-      fixBtn->setIconSize(QSize(12, 12));
+      fixBtn->setIconSize(QSize(iconPx, iconPx));
       fixBtn->setCursor(Qt::PointingHandCursor);
-      fixBtn->setFocusPolicy(Qt::NoFocus);
-      fixBtn->setMinimumWidth(92);
-      fixBtn->setMinimumHeight((std::max)(22, QFontMetrics(core::ThemeManager::uiFont()).height() + 6));
+      fixBtn->setFocusPolicy(Qt::StrongFocus);
+      fixBtn->setMinimumWidth((std::max)(84, uiFm.horizontalAdvance(tr("Quick Fix")) + iconPx + 24));
+      fixBtn->setMinimumHeight((std::max)(22, uiFm.height() + 6));
       fixBtn->setToolTip(tr("Jump to %1:%2 and show Quick Fix / Code Actions")
                              .arg(baseName)
                              .arg(lineOneBased));
@@ -687,7 +689,8 @@ void CodeDiagnosticsPanel::reloadStyle() {
       "  color: %2; border: 1px solid %5; }\n"
       "QWidget#CodeDiagnosticsDock QPushButton#codeDiagRowQuickFixBtn { background-color: %1; color: %2; "
       "  border: 1px solid %4; border-radius: 3px; padding: 1px 8px; font-size: %9pt; font-weight: 600; }\n"
-      "QWidget#CodeDiagnosticsDock QPushButton#codeDiagRowQuickFixBtn:hover { background-color: %6; border-color: %5; }\n")
+      "QWidget#CodeDiagnosticsDock QPushButton#codeDiagRowQuickFixBtn:hover { background-color: %6; border-color: %5; }\n"
+      "QWidget#CodeDiagnosticsDock QPushButton#codeDiagRowQuickFixBtn:focus { border: 1.5px solid %5; outline: none; }\n")
                     .arg(pal.headerHex, pal.textHex, pal.canvasHex, pal.borderHex,
                          pal.accentHex, pal.surfaceHex, pal.contrastTextFor(pal.accentHex),
                          uiFamily)

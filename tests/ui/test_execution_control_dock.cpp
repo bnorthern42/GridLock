@@ -540,6 +540,15 @@ class TestExecutionControlDock : public QObject {
 
     dock.selectCategory(SidebarCategory::Timepoints);
     QCoreApplication::processEvents();
+    QCOMPARE(dock.activePageHeading(), QStringLiteral("Event Points: Timepoints"));
+    dock.selectCategory(SidebarCategory::Catchpoints);
+    QCoreApplication::processEvents();
+    QCOMPARE(dock.activePageHeading(), QStringLiteral("Event Points: Catchpoints"));
+    dock.selectCategory(SidebarCategory::Watchpoints);
+    QCoreApplication::processEvents();
+    QCOMPARE(dock.activePageHeading(), QStringLiteral("Event Points: Watchpoints"));
+    dock.selectCategory(SidebarCategory::Timepoints);
+    QCoreApplication::processEvents();
     QTableWidget* table = dock.eventPointsTable();
     QVERIFY(table != nullptr);
     QCOMPARE(table->rowCount(), 5);

@@ -174,48 +174,56 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
     configureToolbarButton(m_exportBtn); row1Layout->addWidget(m_exportBtn);
     hexVBox->addWidget(row1);
 
-    auto* row2 = new QWidget(hexBar);
-    row2->setObjectName(QStringLiteral("cutterMemHexRow2"));
-    auto* row2Layout = new QHBoxLayout(row2);
-    row2Layout->setContentsMargins(0, 0, 0, 0);
-    row2Layout->setSpacing(4);
+    auto* row2a = new QWidget(hexBar);
+    row2a->setObjectName(QStringLiteral("cutterMemHexRow2"));
+    auto* row2aLayout = new QHBoxLayout(row2a);
+    row2aLayout->setContentsMargins(0, 0, 0, 0);
+    row2aLayout->setSpacing(4);
 
-    row2Layout->addWidget(new QLabel("Scope:", row2));
-    m_diffScopeCombo = new QComboBox(row2);
+    row2aLayout->addWidget(new QLabel(tr("Scope:"), row2a));
+    m_diffScopeCombo = new QComboBox(row2a);
     m_diffScopeCombo->setObjectName(QStringLiteral("memDiffScopeCombo"));
     m_diffScopeCombo->addItems({tr("Ranks"), tr("Threads")});
     m_diffScopeCombo->setToolTip(tr("Compare memory across MPI ranks or across threads within the Base rank"));
-    row2Layout->addWidget(m_diffScopeCombo);
+    row2aLayout->addWidget(m_diffScopeCombo);
 
-    row2Layout->addWidget(new QLabel("Base:", row2));
-    m_baselineRankBox = new QSpinBox(row2); m_baselineRankBox->setObjectName(QStringLiteral("memBaselineRankSpin"));
+    row2aLayout->addWidget(new QLabel(tr("Base:"), row2a));
+    m_baselineRankBox = new QSpinBox(row2a); m_baselineRankBox->setObjectName(QStringLiteral("memBaselineRankSpin"));
     m_baselineRankBox->setRange(0, gridlock::core::mpi::kMaxMpiRanks - 1); m_baselineRankBox->setMinimumWidth(56);
     m_baselineRankBox->setToolTip(tr("Base MPI rank for memory reads and rank-to-rank diffs"));
-    row2Layout->addWidget(m_baselineRankBox);
-    m_pinRankBtn = new QPushButton(tr("Pin Rank"), row2); m_pinRankBtn->setObjectName(QStringLiteral("memPinRankBtn"));
+    row2aLayout->addWidget(m_baselineRankBox);
+    m_pinRankBtn = new QPushButton(tr("Pin Rank"), row2a); m_pinRankBtn->setObjectName(QStringLiteral("memPinRankBtn"));
     m_pinRankBtn->setCheckable(true); m_pinRankBtn->setChecked(false);
     m_pinRankBtn->setToolTip(tr("Pin MemView to the selected Base rank instead of following global rank focus"));
-    configureToolbarButton(m_pinRankBtn); row2Layout->addWidget(m_pinRankBtn);
+    configureToolbarButton(m_pinRankBtn); row2aLayout->addWidget(m_pinRankBtn);
+    row2aLayout->addStretch(1);
+    hexVBox->addWidget(row2a);
 
-    row2Layout->addWidget(new QLabel("Target:", row2));
-    m_targetRankBox = new QSpinBox(row2);
+    auto* row2b = new QWidget(hexBar);
+    row2b->setObjectName(QStringLiteral("cutterMemHexRow2Targets"));
+    auto* row2bLayout = new QHBoxLayout(row2b);
+    row2bLayout->setContentsMargins(0, 0, 0, 0);
+    row2bLayout->setSpacing(4);
+
+    row2bLayout->addWidget(new QLabel(tr("Target:"), row2b));
+    m_targetRankBox = new QSpinBox(row2b);
     m_targetRankBox->setObjectName(QStringLiteral("memTargetRankSpin"));
     m_targetRankBox->setRange(0, gridlock::core::mpi::kMaxMpiRanks - 1); m_targetRankBox->setMinimumWidth(56);
     m_targetRankBox->setToolTip(tr("Comparison MPI rank (or thread ID in Threads mode)"));
-    row2Layout->addWidget(m_targetRankBox);
+    row2bLayout->addWidget(m_targetRankBox);
 
-    m_diffTargetsEdit = new QLineEdit(row2);
+    m_diffTargetsEdit = new QLineEdit(row2b);
     m_diffTargetsEdit->setObjectName(QStringLiteral("memDiffTargetsEdit"));
     m_diffTargetsEdit->setPlaceholderText(tr("Targets: 1,2,3 or 1-4 or all"));
     m_diffTargetsEdit->setToolTip(tr("Optional comma/range list of ranks or threads to compare (max 16 tabs; empty uses Target)"));
-    m_diffTargetsEdit->setMinimumWidth(120);
-    row2Layout->addWidget(m_diffTargetsEdit, 1);
+    m_diffTargetsEdit->setMinimumWidth(96);
+    row2bLayout->addWidget(m_diffTargetsEdit, 1);
 
-    m_diffBtn = new QPushButton("Diff Ranks", row2);
+    m_diffBtn = new QPushButton(tr("Diff Ranks"), row2b);
     m_diffBtn->setObjectName(QStringLiteral("memDiffBtn"));
     m_diffBtn->setToolTip(tr("Compare memory bytes between Base and Target ranks or threads in tabs"));
-    configureToolbarButton(m_diffBtn); row2Layout->addWidget(m_diffBtn);
-    hexVBox->addWidget(row2);
+    configureToolbarButton(m_diffBtn); row2bLayout->addWidget(m_diffBtn);
+    hexVBox->addWidget(row2b);
     containerLayout->addWidget(hexBar);
 
     m_viewStack = new QStackedWidget(m_contentContainer);
@@ -302,6 +310,7 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
         if (m_hexModeBtn) m_hexModeBtn->setChecked(false);
         if (m_mapModeBtn) m_mapModeBtn->setChecked(false);
         setHexControlsVisible(true);
+        if (!m_hasDiffBatch) ensureDiffEmptyStateTab();
         if (m_viewStack) m_viewStack->setCurrentIndex(2);
     });
     connect(m_typeBox, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {

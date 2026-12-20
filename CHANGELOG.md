@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Creating a new file or folder in Project Explorer now uses an inline tree editor instead of a popup dialog.
 - Added a "Do not show again" checkbox to the exit confirmation dialog, saving the preference before closing when confirmed.
 - Simplified the editor edge column to a single faint vertical line aligned to exact character columns, removed the shadow area toggle, and repurposed the color setting for the line itself.
+- Updated the Execution Control Center header to display the active category name (for example, "Event Points: Catchpoints").
 - Added missing subdirectory `README.md` guides across the source, header, and test trees.
 
 ### Fixed
@@ -75,6 +76,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Restored visible focus indicators on checkboxes and radio buttons in light themes and replaced unsupported CSS properties in Qt stylesheets.
 - Scoped remaining dialog and panel stylesheets to prevent leaking into child popups and added missing disabled, pressed, and focus states.
 - Updated Command Palette, disassembly, register, plugin surface, and LSP popup stylesheets to follow Preferences font settings and scale cleanly on HiDPI displays.
+- Split the Memory View rank diff controls into two compact rows, added an empty-state message and theme styling for diff tabs, and localized labels.
+- Synced the Project Explorer inline file creation row with tree scrolling and live theme switches, improved Caliper toolbar spacing, and made Quick Fix buttons keyboard-focusable.
 
 ### Testing & Reliability
 - Added unit tests for `init.lua` loading, modular `require(...)`, sandbox/watchdog aborts, invalid setting warnings, and `--no-init-lua` safe-mode skipping.

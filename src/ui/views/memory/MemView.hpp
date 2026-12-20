@@ -175,6 +175,7 @@ private:
                               const MemoryDiffTargetEntry& target,
                               int* diffCountOut) const;
     void rerenderTabbedDiff();
+    void ensureDiffEmptyStateTab();
     void setHexControlsVisible(bool visible);
     static uint64_t parseHexAddress(const QString& address, bool* okOut = nullptr);
 

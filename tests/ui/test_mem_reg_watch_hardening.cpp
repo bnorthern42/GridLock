@@ -578,7 +578,17 @@ class TestMemRegWatchHardening : public QObject {
     auto* baseSpin = view.findChild<QSpinBox*>(QStringLiteral("memBaselineRankSpin"));
     auto* targetSpin = view.findChild<QSpinBox*>(QStringLiteral("memTargetRankSpin"));
     auto* typeCombo = view.findChild<QComboBox*>(QStringLiteral("memTypeCombo"));
-    QVERIFY(baseSpin && targetSpin && typeCombo);
+    auto* diffModeBtn = view.findChild<QPushButton*>(QStringLiteral("memDiffModeBtn"));
+    auto* diffTabs = view.findChild<QTabWidget*>(QStringLiteral("memDiffTabWidget"));
+    QVERIFY(baseSpin && targetSpin && typeCombo && diffModeBtn && diffTabs);
+
+    // Clicking RANK DIFF before any comparison runs displays a themed empty-state prompt.
+    diffModeBtn->click();
+    QApplication::processEvents();
+    QVERIFY(diffTabs->count() == 1);
+    auto* emptyLbl = diffTabs->findChild<QLabel*>(QStringLiteral("memDiffEmptyStateLabel"));
+    QVERIFY(emptyLbl != nullptr);
+    QVERIFY(emptyLbl->text().contains(QStringLiteral("Diff Ranks")));
 
     QCOMPARE(baseSpin->maximum(), gridlock::core::mpi::kMaxMpiRanks - 1);
     QCOMPARE(targetSpin->maximum(), gridlock::core::mpi::kMaxMpiRanks - 1);

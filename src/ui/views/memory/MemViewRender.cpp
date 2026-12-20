@@ -331,6 +331,29 @@ void MemView::rerenderTabbedDiff() {
     }
 }
 
+void MemView::ensureDiffEmptyStateTab() {
+    if (!m_diffTabWidget || m_hasDiffBatch) return;
+    while (m_diffTabWidget->count() > 0) {
+        QWidget* page = m_diffTabWidget->widget(0);
+        m_diffTabWidget->removeTab(0);
+        if (page) page->deleteLater();
+    }
+    const auto pal = gridlock::core::ThemeManager::activePalette();
+    const QFont uiF = gridlock::core::ThemeManager::uiFont();
+    const QString uiPt = QString::number((std::max)(8.5, uiF.pointSizeF()), 'f', 1);
+    auto* emptyLabel = new QLabel(
+        tr("No rank or thread comparison yet.\nEnter an address and click Diff Ranks to compare memory across ranks or threads."),
+        m_diffTabWidget);
+    emptyLabel->setObjectName(QStringLiteral("memDiffEmptyStateLabel"));
+    emptyLabel->setAlignment(Qt::AlignCenter);
+    emptyLabel->setWordWrap(true);
+    emptyLabel->setFont(uiF);
+    emptyLabel->setStyleSheet(QStringLiteral(
+        "QLabel#memDiffEmptyStateLabel { background-color: %1; color: %2; padding: 16px; font-size: %3pt; }")
+                                  .arg(pal.canvasHex, pal.mutedTextHex, uiPt));
+    m_diffTabWidget->addTab(emptyLabel, tr("Rank Diff"));
+}
+
 /** @brief Generates HTML-formatted hex dump with offset headers, syntax colors, patches, and mutation diffs. */
 QString MemView::formatHexDumpHtml(uint64_t startAddress, const QByteArray& currentData, const QByteArray& prevData) {
     const auto pal = gridlock::core::ThemeManager::activePalette();
@@ -575,13 +598,21 @@ void MemView::reloadStyle() {
         "#cutterMemHexToolbar QLineEdit, #cutterMemHexToolbar QSpinBox, #cutterMemHexToolbar QComboBox { "
         "min-height: %7px; padding: 1px 4px; margin: 0px; background-color: %4; color: %3; "
         "border: 1px solid %2; border-radius: 2px; font-size: %8pt; } "
+        "#cutterMemHeader QLineEdit:focus, #cutterMemHeader QSpinBox:focus, #cutterMemHeader QComboBox:focus, "
+        "#cutterMemHexToolbar QLineEdit:focus, #cutterMemHexToolbar QSpinBox:focus, #cutterMemHexToolbar QComboBox:focus { "
+        "border: 1.5px solid %5; } "
+        "#cutterMemHeader QLineEdit:disabled, #cutterMemHeader QSpinBox:disabled, #cutterMemHeader QComboBox:disabled, "
+        "#cutterMemHexToolbar QLineEdit:disabled, #cutterMemHexToolbar QSpinBox:disabled, #cutterMemHexToolbar QComboBox:disabled { "
+        "background-color: %10; color: %11; border: 1px solid %2; } "
         "#cutterMemHeader QPushButton, #cutterMemHexToolbar QPushButton { padding: 1px 8px; min-height: %7px; "
         "background-color: %1; color: %3; border: 1px solid %2; border-radius: 2px; font-size: %8pt; font-weight: 600; } "
         "#cutterMemHeader QPushButton:hover, #cutterMemHexToolbar QPushButton:hover { background-color: %9; color: %3; } "
-        "#cutterMemHeader QPushButton:checked, #cutterMemHexToolbar QPushButton:checked { background-color: %5; color: %6; border: 1px solid %5; }")
+        "#cutterMemHeader QPushButton:focus, #cutterMemHexToolbar QPushButton:focus { border: 1.5px solid %5; outline: none; } "
+        "#cutterMemHeader QPushButton:checked, #cutterMemHexToolbar QPushButton:checked { background-color: %5; color: %6; border: 1px solid %5; } "
+        "#cutterMemHeader QPushButton:disabled, #cutterMemHexToolbar QPushButton:disabled { background-color: %10; color: %11; border: 1px solid %2; }")
         .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex, pal.accentTextHex)
         .arg(ctrlH - 2)
-        .arg(uiPtStr, pal.hoverHex);
+        .arg(uiPtStr, pal.hoverHex, pal.disabledBgHex, pal.disabledTextHex);
     if (QWidget* headerBar = m_headerBar ? m_headerBar : findChild<QWidget*>(QStringLiteral("cutterMemHeader"))) {
         headerBar->setMinimumHeight(ctrlH + 6);
         headerBar->setMaximumHeight(QWIDGETSIZE_MAX);
@@ -589,6 +620,19 @@ void MemView::reloadStyle() {
     }
     if (QWidget* hexBar = findChild<QWidget*>(QStringLiteral("cutterMemHexToolbar"))) {
         hexBar->setStyleSheet(barQss);
+    }
+    if (m_diffTabWidget) {
+        m_diffTabWidget->setStyleSheet(QStringLiteral(
+            "QTabWidget#memDiffTabWidget::pane { background-color: %1; border: none; border-top: 1px solid %2; } "
+            "QTabWidget#memDiffTabWidget QTabBar { background-color: %3; } "
+            "QTabWidget#memDiffTabWidget QTabBar::tab { background-color: %3; color: %4; border: none; "
+            "border-right: 1px solid %2; padding: 4px 10px; min-height: %7px; font-size: %8pt; font-weight: 600; } "
+            "QTabWidget#memDiffTabWidget QTabBar::tab:selected { background-color: %1; color: %5; border-bottom: 2px solid %6; } "
+            "QTabWidget#memDiffTabWidget QTabBar::tab:hover:!selected { background-color: %9; color: %5; } "
+            "QTabWidget#memDiffTabWidget QTabBar::tab:focus { border: 1.5px solid %6; outline: none; }")
+            .arg(pal.canvasHex, pal.borderHex, pal.headerHex, pal.mutedTextHex, pal.textHex, pal.accentHex)
+            .arg(ctrlH)
+            .arg(uiPtStr, pal.hoverHex));
     }
     QFont boldUiFont = uiF;
     boldUiFont.setBold(true);
@@ -606,7 +650,11 @@ void MemView::reloadStyle() {
         setSourceModeLabel(m_sourceBadge->text());
     }
     if (m_profilerWidget) m_profilerWidget->reloadStyle();
-    if (m_hasDiffBatch) rerenderTabbedDiff();
+    if (m_hasDiffBatch) {
+        rerenderTabbedDiff();
+    } else {
+        ensureDiffEmptyStateTab();
+    }
     update();
 }
 

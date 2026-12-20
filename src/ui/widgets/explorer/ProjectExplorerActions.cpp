@@ -489,6 +489,7 @@ void ProjectExplorerWidget::reloadStyle() {
               .arg(filterBar->objectName(), pal.headerHex, pal.borderHex));
     }
   }
+  applyInlineCreateStyle();
 
   const QString tableStyle = QStringLiteral(
       "QTableWidget { background-color: %1; color: %2; gridline-color: %3; border: none; "

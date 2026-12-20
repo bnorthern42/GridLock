@@ -7,23 +7,28 @@
 
 #include "../../core/managers/ThemeManager.hpp"
 
+#include <QFontMetrics>
 #include <QString>
 
 #include <algorithm>
 
 namespace gridlock::ui::chrome_styles {
 
-inline QString bottomToolRailStyle(const core::ThemeManager::ThemePalette& pal) {
+inline QString bottomToolRailStyle(const core::ThemeManager::ThemePalette& pal, int railBtnPx = 0) {
+  const int btnPx = (railBtnPx > 0)
+                        ? railBtnPx
+                        : (std::max)(28, QFontMetrics(core::ThemeManager::uiFont()).height() + 12);
   return QStringLiteral(
              "#bottomToolWindowRail { background-color: %1; border-right: 1px solid %2; } "
              "#bottomToolWindowRail QToolButton { background-color: transparent; color: %3; "
-             "border: 1px solid transparent; border-radius: 4px; min-width: 28px; max-width: 28px; "
-             "min-height: 28px; max-height: 28px; padding: 2px; margin: 0px; } "
+             "border: 1px solid transparent; border-radius: 4px; min-width: %7px; max-width: %7px; "
+             "min-height: %7px; max-height: %7px; padding: 2px; margin: 0px; } "
              "#bottomToolWindowRail QToolButton:hover { background-color: %4; color: %5; border: 1px solid %2; } "
              "#bottomToolWindowRail QToolButton:checked { background-color: %4; color: %6; "
              "border: 1px solid %6; border-left: 2px solid %6; } "
              "#bottomToolWindowRail QToolButton:focus { border: 1.5px solid %6; outline: none; }")
-      .arg(pal.headerHex, pal.borderHex, pal.mutedTextHex, pal.canvasHex, pal.textHex, pal.accentHex);
+      .arg(pal.headerHex, pal.borderHex, pal.mutedTextHex, pal.canvasHex, pal.textHex, pal.accentHex)
+      .arg(btnPx);
 }
 
 inline QString toolbarLaunchOptionsPanelStyle(const core::ThemeManager::ThemePalette& pal,

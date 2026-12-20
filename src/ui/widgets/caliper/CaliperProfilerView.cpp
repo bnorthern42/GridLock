@@ -97,19 +97,6 @@ CaliperProfilerView::CaliperProfilerView(QWidget* parent) : QWidget(parent) {
   m_compareTabBtn->setCheckable(true);
   toolbarRow1->addWidget(m_compareTabBtn);
 
-  toolbarRow1->addSpacing(6);
-  m_icicleToggleBtn = new QPushButton(tr("Icicle"), this);
-  m_icicleToggleBtn->setObjectName(QStringLiteral("caliperProfIcicleBtn"));
-  m_icicleToggleBtn->setCheckable(true);
-  m_icicleToggleBtn->setToolTip(tr("Toggle top-down Icicle layout vs bottom-up Flamegraph layout."));
-  toolbarRow1->addWidget(m_icicleToggleBtn);
-
-  m_deltaColorBtn = new QPushButton(tr("Color by Delta"), this);
-  m_deltaColorBtn->setObjectName(QStringLiteral("caliperProfDeltaColorBtn"));
-  m_deltaColorBtn->setCheckable(true);
-  m_deltaColorBtn->setEnabled(false);
-  m_deltaColorBtn->setToolTip(tr("Color frames by regression (+) / speedup (-) when comparing 2+ runs."));
-  toolbarRow1->addWidget(m_deltaColorBtn);
   toolbarRow1->addStretch(1);
   root->addLayout(toolbarRow1);
 
@@ -157,6 +144,24 @@ CaliperProfilerView::CaliperProfilerView(QWidget* parent) : QWidget(parent) {
   toolbarRow2->addWidget(m_inspectorToggleBtn);
 
   root->addLayout(toolbarRow2);
+
+  auto* toolbarRow3 = new QHBoxLayout();
+  toolbarRow3->setContentsMargins(0, 0, 0, 0);
+  toolbarRow3->setSpacing(5);
+  m_icicleToggleBtn = new QPushButton(tr("Icicle"), this);
+  m_icicleToggleBtn->setObjectName(QStringLiteral("caliperProfIcicleBtn"));
+  m_icicleToggleBtn->setCheckable(true);
+  m_icicleToggleBtn->setToolTip(tr("Toggle top-down Icicle layout vs bottom-up Flamegraph layout."));
+  toolbarRow3->addWidget(m_icicleToggleBtn);
+
+  m_deltaColorBtn = new QPushButton(tr("Color by Delta"), this);
+  m_deltaColorBtn->setObjectName(QStringLiteral("caliperProfDeltaColorBtn"));
+  m_deltaColorBtn->setCheckable(true);
+  m_deltaColorBtn->setEnabled(false);
+  m_deltaColorBtn->setToolTip(tr("Color frames by regression (+) / speedup (-) when comparing 2+ runs."));
+  toolbarRow3->addWidget(m_deltaColorBtn);
+  toolbarRow3->addStretch(1);
+  root->addLayout(toolbarRow3);
 
   // Flamegraph zoom breadcrumb bar.
   m_breadcrumbBar = new QWidget(this);
@@ -596,20 +601,22 @@ void CaliperProfilerView::exportCurrentCsv() {
 void CaliperProfilerView::reloadStyle() {
   const auto pal = core::ThemeManager::activePalette();
   const QFont uiFont = core::ThemeManager::uiFont();
+  const QString uiPtStr = QString::number((std::max)(8.0, uiFont.pointSizeF() > 0.0 ? uiFont.pointSizeF() : 9.0), 'f', 1);
   setStyleSheet(QStringLiteral(
                     "QWidget#CaliperProfilerView { background: %1; color: %2; font-family: '%3'; font-size: %4pt; } "
                     "QLabel#caliperProfInspectorHeading { font-weight: 700; color: %2; padding: 2px 0; } "
                     "QWidget#CaliperProfilerView QPushButton { background: %5; color: %2; border: 1px solid %6; border-radius: 4px; padding: 3px 8px; } "
                     "QWidget#CaliperProfilerView QPushButton:checked { background: %7; color: %8; border-color: %7; font-weight: 600; } "
                     "QWidget#CaliperProfilerView QPushButton:hover { border-color: %7; } "
+                    "QWidget#CaliperProfilerView QPushButton:focus { border: 1.5px solid %7; outline: none; } "
                     "QWidget#CaliperProfilerView QPushButton:disabled { background: %10; color: %11; border-color: %6; } "
                     "QWidget#CaliperProfilerView QLineEdit { background: %9; color: %2; border: 1px solid %6; border-radius: 4px; padding: 3px 6px; } "
+                    "QWidget#CaliperProfilerView QLineEdit:focus { border: 1.5px solid %7; } "
                     "QWidget#CaliperProfilerView QTableWidget { background: %1; alternate-background-color: %5; color: %2; border: 1px solid %6; }")
-                    .arg(pal.canvasHex, pal.textHex, uiFont.family())
-                    .arg(uiFont.pointSize())
-                    .arg(pal.surfaceHex, pal.borderHex, pal.accentHex,
-                         pal.contrastTextFor(pal.accentHex), pal.inputHex,
-                         pal.disabledBgHex, pal.disabledTextHex));
+                    .arg(pal.canvasHex, pal.textHex, uiFont.family(), uiPtStr,
+                         pal.surfaceHex, pal.borderHex, pal.accentHex,
+                         pal.contrastTextFor(pal.accentHex), pal.inputHex)
+                    .arg(pal.disabledBgHex, pal.disabledTextHex));
   if (m_flamegraph) m_flamegraph->update();
   if (m_timeline) m_timeline->update();
   if (m_compareCanvas) m_compareCanvas->update();

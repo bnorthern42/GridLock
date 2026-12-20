@@ -25,6 +25,7 @@
 #include <QPainter>
 #include <QPalette>
 #include <QPointer>
+#include <QScrollBar>
 #include <QShortcut>
 #include <QTableWidgetItem>
 #include <QTimer>
@@ -503,36 +504,20 @@ void ProjectExplorerWidget::beginInlineCreate(const QString& parentDir, InlineCr
 
   QWidget* vp = m_treeView->viewport();
   if (!vp) return;
-  const auto pal = gridlock::core::ThemeManager::activePalette();
-  const QFont uiF = gridlock::core::ThemeManager::uiFont();
-
   auto* row = new QWidget(vp);
   row->setObjectName(QStringLiteral("explorerInlineCreateRow"));
-  row->setStyleSheet(QStringLiteral(
-      "QWidget#explorerInlineCreateRow { background: %1; border: 1px solid %2; border-radius: 3px; }")
-                         .arg(pal.surfaceHex, pal.accentHex));
   auto* rowLayout = new QHBoxLayout(row);
   rowLayout->setContentsMargins(4, 1, 4, 1);
   rowLayout->setSpacing(4);
 
   auto* iconLbl = new QLabel(row);
-  iconLbl->setFixedSize(16, 16);
-  const QIcon entryIcon = (kind == InlineCreateKind::Folder)
-                              ? gridlock::core::ThemeManager::faIcon(fa::fa_solid, fa::fa_folder_plus, QColor(pal.accentHex))
-                              : gridlock::core::ThemeManager::faIcon(fa::fa_solid, fa::fa_file_circle_plus, QColor(pal.accentHex));
-  iconLbl->setPixmap(entryIcon.pixmap(14, 14));
+  iconLbl->setAlignment(Qt::AlignCenter);
   rowLayout->addWidget(iconLbl);
 
   auto* edit = new QLineEdit(row);
   edit->setObjectName(QStringLiteral("explorerInlineCreateEdit"));
-  edit->setFont(uiF);
   edit->setAccessibleName(kind == InlineCreateKind::Folder ? tr("New folder name") : tr("New file name"));
   edit->setPlaceholderText(kind == InlineCreateKind::Folder ? tr("Folder name...") : tr("File name..."));
-  edit->setStyleSheet(QStringLiteral(
-      "QLineEdit#explorerInlineCreateEdit { background: %1; color: %2; border: none; padding: 1px 2px; "
-      "selection-background-color: %3; selection-color: %4; }")
-                          .arg(pal.surfaceHex, pal.textHex, pal.accentHex,
-                               pal.contrastTextFor(pal.accentHex)));
   const QString defaultName = (kind == InlineCreateKind::Folder)
                                   ? QStringLiteral("kernels")
                                   : (kind == InlineCreateKind::HeaderFile ? QStringLiteral("new_kernel.hpp")
@@ -547,15 +532,49 @@ void ProjectExplorerWidget::beginInlineCreate(const QString& parentDir, InlineCr
   rowLayout->addWidget(edit, 1);
 
   m_inlineCreateRow = row;
+  m_inlineCreateIcon = iconLbl;
   m_inlineCreateEdit = edit;
+  applyInlineCreateStyle();
   edit->installEventFilter(this);
   vp->installEventFilter(this);
+  if (QScrollBar* vbar = m_treeView->verticalScrollBar()) {
+    connect(vbar, &QScrollBar::valueChanged, this, &ProjectExplorerWidget::repositionInlineCreateRow,
+            Qt::UniqueConnection);
+  }
   connect(edit, &QLineEdit::returnPressed, this, &ProjectExplorerWidget::commitInlineCreate);
 
   repositionInlineCreateRow();
   row->show();
   row->raise();
   edit->setFocus(Qt::OtherFocusReason);
+}
+
+void ProjectExplorerWidget::applyInlineCreateStyle() {
+  if (!m_inlineCreateRow) return;
+  const auto pal = gridlock::core::ThemeManager::activePalette();
+  const QFont uiF = gridlock::core::ThemeManager::uiFont();
+  const int fmH = QFontMetrics(uiF).height();
+  const int iconBoxPx = (std::max)(16, fmH);
+  const int iconPx = (std::max)(14, iconBoxPx - 2);
+  m_inlineCreateRow->setStyleSheet(QStringLiteral(
+      "QWidget#explorerInlineCreateRow { background: %1; border: 1px solid %2; border-radius: 3px; }")
+                                       .arg(pal.surfaceHex, pal.accentHex));
+  if (m_inlineCreateIcon) {
+    m_inlineCreateIcon->setFixedSize(iconBoxPx, iconBoxPx);
+    const QIcon entryIcon = (m_inlineCreateKind == InlineCreateKind::Folder)
+                                ? gridlock::core::ThemeManager::faIcon(fa::fa_solid, fa::fa_folder_plus, QColor(pal.accentHex))
+                                : gridlock::core::ThemeManager::faIcon(fa::fa_solid, fa::fa_file_circle_plus, QColor(pal.accentHex));
+    m_inlineCreateIcon->setPixmap(entryIcon.pixmap(iconPx, iconPx));
+  }
+  if (m_inlineCreateEdit) {
+    m_inlineCreateEdit->setFont(uiF);
+    m_inlineCreateEdit->setStyleSheet(QStringLiteral(
+        "QLineEdit#explorerInlineCreateEdit { background: %1; color: %2; border: none; padding: 1px 2px; "
+        "selection-background-color: %3; selection-color: %4; }")
+                                          .arg(pal.surfaceHex, pal.textHex, pal.accentHex,
+                                               pal.contrastTextFor(pal.accentHex)));
+  }
+  repositionInlineCreateRow();
 }
 
 void ProjectExplorerWidget::repositionInlineCreateRow() {
@@ -612,6 +631,7 @@ void ProjectExplorerWidget::commitInlineCreate() {
     m_inlineCreateRow->deleteLater();
   }
   m_inlineCreateRow.clear();
+  m_inlineCreateIcon.clear();
   m_inlineCreateEdit.clear();
 
   const bool created = (kind == InlineCreateKind::Folder) ? createNewFolder(targetDir, name)
@@ -633,6 +653,7 @@ void ProjectExplorerWidget::cancelInlineCreate() {
     m_inlineCreateRow->deleteLater();
   }
   m_inlineCreateRow.clear();
+  m_inlineCreateIcon.clear();
   m_inlineCreateEdit.clear();
   if (m_treeView && m_inlineCreatePrevIndex.isValid()) {
     m_treeView->setCurrentIndex(m_inlineCreatePrevIndex);

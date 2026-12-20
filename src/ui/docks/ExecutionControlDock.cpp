@@ -270,8 +270,11 @@ QWidget* ExecutionControlDock::buildEventPointsPage(QWidget* parent) {
 
   auto* headerRow = new QHBoxLayout();
   headerRow->setContentsMargins(0, 0, 0, 0);
-  m_pageTitleLabel = new QLabel(tr("Event Points"), page);
+  const QString initialHeading = tr("Event Points: %1").arg(categoryTitle(m_activeCategory));
+  m_pageTitleLabel = new QLabel(initialHeading, page);
   m_pageTitleLabel->setObjectName(QStringLiteral("execPageHeading"));
+  m_pageTitleLabel->setToolTip(initialHeading);
+  m_pageTitleLabel->setMinimumWidth(0);
 
   m_plotTimepointsBtn = new QPushButton(tr("Plot Timepoints..."), page);
   m_plotTimepointsBtn->setObjectName(QStringLiteral("plotTimepointsBtn"));
@@ -444,7 +447,11 @@ void ExecutionControlDock::selectCategory(SidebarCategory category) {
 
   if (isEventPointsCategory(category)) {
     if (m_contentStack && m_eventPointsPage) m_contentStack->setCurrentWidget(m_eventPointsPage);
-    if (m_pageTitleLabel) m_pageTitleLabel->setText(tr("Event Points"));
+    if (m_pageTitleLabel) {
+      const QString heading = tr("Event Points: %1").arg(categoryTitle(category));
+      m_pageTitleLabel->setText(heading);
+      m_pageTitleLabel->setToolTip(heading);
+    }
     if (m_plotTimepointsBtn) {
       m_plotTimepointsBtn->setVisible(category == SidebarCategory::Timepoints);
     }
@@ -783,7 +790,8 @@ void ExecutionControlDock::updateFooterLabels() {
 QString ExecutionControlDock::activePageHeading() const {
   ensureUiBuilt();
   if (isEventPointsCategory(m_activeCategory)) {
-    return m_pageTitleLabel ? m_pageTitleLabel->text() : QStringLiteral("Event Points");
+    return m_pageTitleLabel ? m_pageTitleLabel->text()
+                            : tr("Event Points: %1").arg(categoryTitle(m_activeCategory));
   }
   if (QWidget* page = m_secondaryPages.value(static_cast<int>(m_activeCategory), nullptr)) {
     if (auto* lbl = page->findChild<QLabel*>(QStringLiteral("secondaryPageHeading"))) {

@@ -359,6 +359,9 @@ class SourceCodeViewCutoverTests : public QObject {
     QTreeWidgetItem* firstFileItem = tree->topLevelItem(0);
     QVERIFY(firstFileItem != nullptr && firstFileItem->childCount() >= 1);
     QTreeWidgetItem* diagRow = firstFileItem->child(0);
+    auto* quickFixBtn = qobject_cast<QPushButton*>(tree->itemWidget(diagRow, 4));
+    QVERIFY(quickFixBtn != nullptr);
+    QVERIFY(quickFixBtn->focusPolicy() != Qt::NoFocus);
     emit tree->itemActivated(diagRow, 0);
     QCOMPARE(navSpy.count(), 1);
     QCOMPARE(navSpy.first().at(0).toString(), QFileInfo(f90Path).canonicalFilePath());
