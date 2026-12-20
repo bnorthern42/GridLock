@@ -88,6 +88,82 @@ void SourceCodeView::ensureCompletionPopup() {
             &SourceCodeView::acceptCompletionItem);
 }
 
+bool SourceCodeView::computeGlobalCursorPopupAnchor(QPoint* outBelowGlobal,
+                                                    int* outAnchorHeight) const {
+    if (!outBelowGlobal || !outAnchorHeight || !m_editorViewport) return false;
+    QWidget* vp = m_editorViewport->viewport();
+    if (!isVisible() || !vp || !vp->isVisible() || vp->width() <= 0 || vp->height() <= 0) return false;
+    QRect vpCaret;
+    if (m_completionPopupLine >= 1 && m_completionPopupLine != currentLineNumber()) {
+        const QRect lineRect = lineCursorRect(m_completionPopupLine);
+        vpCaret = QRect(vp->mapFrom(this, lineRect.topLeft()), lineRect.size());
+    } else {
+        vpCaret = m_editorViewport->byte_to_cursor_rect(
+            m_editorViewport->active_selections().primary().active_byte);
+    }
+    if (!vpCaret.isValid() || vpCaret.height() <= 0) return false;
+    if (!vp->rect().adjusted(-4, -vpCaret.height(), 4, vpCaret.height()).intersects(vpCaret)) return false;
+    const int clampedX = std::clamp(vpCaret.left(), 0, (std::max)(0, vp->width() - 2));
+    *outBelowGlobal = vp->mapToGlobal(QPoint(clampedX, vpCaret.top() + vpCaret.height() + 2));
+    *outAnchorHeight = vpCaret.height() + 2;
+    return true;
+}
+
+void SourceCodeView::presentCompletionPopup(
+    const QVector<core::ClangdLspClient::LspCompletionItem>& items) {
+    if (items.isEmpty()) return;
+    ensureCompletionPopup();
+    if (!m_completionPopup->canShowPopup()) return;
+    QPoint globalBelow;
+    int anchorHeight = 0;
+    if (!computeGlobalCursorPopupAnchor(&globalBelow, &anchorHeight)) {
+        if (m_completionPopup->isVisible()) m_completionPopup->hide();
+        return;
+    }
+    dismissSnippetHoverCard();
+    if (m_diagnosticHoverCard && m_diagnosticHoverCard->isVisible()) m_diagnosticHoverCard->hide();
+    m_completionPopup->setFortranContext(core::FortlsLspClient::isFortranFile(m_currentFilePath));
+    m_completionPopup->setItems(items);
+    m_completionPopup->positionBelow(globalBelow, m_completionPopup->preferredPopupWidth(), anchorHeight);
+    m_completionPopup->show();
+    if (m_signaturePopup && m_signaturePopup->isVisible() &&
+        m_completionPopup->frameGeometry().intersects(m_signaturePopup->frameGeometry())) {
+        positionAndShowSignaturePopup(m_signaturePopup->signatureHelp());
+    }
+}
+
+void SourceCodeView::updateCompletionPopupForCursorMove() {
+    if (!m_completionPopup || !m_completionPopup->isVisible()) return;
+    if (isVimCommandOrNonInsertMode()) { cancelPendingCompletionAndHide(); return; }
+    const int curLine = currentLineNumber();
+    const int curCol = cursorColumnZeroBased();
+    const QString line = (curLine == m_completionPopupLine) ? lineText(curLine) : QString();
+    if (curLine != m_completionPopupLine || curCol < m_completionPopupIdentStartCol || curCol > line.size()) {
+        cancelPendingCompletionAndHide();
+        return;
+    }
+    for (int i = m_completionPopupIdentStartCol; i < curCol; ++i) {
+        if (!line.at(i).isLetterOrNumber() && line.at(i) != QLatin1Char('_')) {
+            cancelPendingCompletionAndHide();
+            return;
+        }
+    }
+    if (!m_completionPopupManualOrMember &&
+        !shouldAutoTriggerCompletion(line.left(curCol),
+                                     core::ConfigManager::instance().lspCompletionMinChars(),
+                                     core::FortlsLspClient::isFortranFile(m_currentFilePath))) {
+        cancelPendingCompletionAndHide();
+        return;
+    }
+    QPoint globalBelow;
+    int anchorHeight = 0;
+    if (computeGlobalCursorPopupAnchor(&globalBelow, &anchorHeight)) {
+        m_completionPopup->positionBelow(globalBelow, m_completionPopup->preferredPopupWidth(), anchorHeight);
+    } else {
+        m_completionPopup->hide();
+    }
+}
+
 bool SourceCodeView::isVimCommandOrNonInsertMode() const {
     if (m_exCommandBar && m_exCommandBar->isVisible()) return true;
     if (QWidget* fw = QApplication::focusWidget()) {
@@ -104,6 +180,7 @@ bool SourceCodeView::isVimCommandOrNonInsertMode() const {
 void SourceCodeView::cancelPendingCompletionAndHide() {
     if (m_completionTimer) m_completionTimer->stop();
     m_pendingCompletionText.clear();
+    m_latestLocalCompletionItems.clear();
     ++m_latestCompletionSeq;
     if (m_completionPopup && m_completionPopup->isVisible()) {
         m_completionPopup->hide();
@@ -217,32 +294,39 @@ void SourceCodeView::triggerCompletionPopupAtCursor(const QString& linePrefix,
                                                                 : QStringLiteral("Global");
         items.append(std::move(ci));
     }
+    m_completionPopupLine = lineOneBased;
+    m_completionPopupIdentStartCol = identStart;
+    m_completionPopupManualOrMember = manualTrigger || isMemberAccess;
+    m_latestLocalCompletionItems = items;
     if (!items.isEmpty()) {
-        ensureCompletionPopup();
-        dismissSnippetHoverCard();
-        if (m_diagnosticHoverCard && m_diagnosticHoverCard->isVisible()) m_diagnosticHoverCard->hide();
-        m_completionPopup->setFortranContext(core::FortlsLspClient::isFortranFile(m_currentFilePath));
-        m_completionPopup->setItems(items);
-        if (m_completionPopup->canShowPopup()) {
-            m_completionPopup->positionBelow(mapToGlobal(cursorRect().bottomLeft() + QPoint(0, 4)), m_completionPopup->preferredPopupWidth());
-            m_completionPopup->show();
-        }
-        if (m_signaturePopup && m_signaturePopup->isVisible() &&
-            m_completionPopup->frameGeometry().intersects(m_signaturePopup->frameGeometry())) {
-            positionAndShowSignaturePopup(m_signaturePopup->signatureHelp());
-        }
-    } else if (m_currentFilePath.isEmpty() && m_completionPopup) {
-        m_completionPopup->hide();
+        presentCompletionPopup(items);
     }
+    quint64 reqSeq = 0;
     if (!m_currentFilePath.isEmpty()) {
-        const int zeroCol = (currentLineNumber() == lineOneBased) ? cursorColumnZeroBased() : linePrefix.size();
-        if (core::FortlsLspClient::isFortranFile(m_currentFilePath)) {
-            m_latestCompletionSeq = core::FortlsLspClient::instance().requestDocumentCompletionAsync(
-                m_currentFilePath, toPlainText(), (std::max)(0, lineOneBased - 1), (std::max)(0, zeroCol), linePrefix.right(1));
+        const int zeroCol = (currentLineNumber() == lineOneBased)
+                                ? cursorColumnZeroBased()
+                                : static_cast<int>(linePrefix.size());
+        m_inSyncCompletionDispatch = true;
+        if (isFortran) {
+            reqSeq = core::FortlsLspClient::instance().requestDocumentCompletionAsync(
+                m_currentFilePath, fullText, (std::max)(0, lineOneBased - 1),
+                (std::max)(0, zeroCol), linePrefix.right(1));
         } else {
-            m_latestCompletionSeq = core::ClangdLspClient::instance().requestDocumentCompletionAsync(
-                m_currentFilePath, toPlainText(), (std::max)(0, lineOneBased - 1), (std::max)(0, zeroCol), linePrefix.right(1));
+            reqSeq = core::ClangdLspClient::instance().requestDocumentCompletionAsync(
+                m_currentFilePath, fullText, (std::max)(0, lineOneBased - 1),
+                (std::max)(0, zeroCol), linePrefix.right(1));
         }
+        m_inSyncCompletionDispatch = false;
+        if (reqSeq > 0) {
+            m_latestCompletionSeq = reqSeq;
+        } else {
+            ++m_latestCompletionSeq;
+        }
+    } else {
+        ++m_latestCompletionSeq;
+    }
+    if (items.isEmpty() && reqSeq == 0 && m_completionPopup && m_completionPopup->isVisible()) {
+        m_completionPopup->hide();
     }
 }
 

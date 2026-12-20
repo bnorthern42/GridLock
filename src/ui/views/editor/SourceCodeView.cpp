@@ -363,28 +363,31 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
             &core::execution::TimepointTracker::pendingStartChanged, this, refreshGutterGeometry);
 
     connect(m_editorController, &editor::EditorController::interactionApplied, this, [this]() {
+        const QString txt = std::move(m_pendingCompletionText);
+        m_pendingCompletionText.clear();
         checkCursorAndSelectionSignals();
-        if (!m_pendingCompletionText.isEmpty()) {
-            const QString txt = std::move(m_pendingCompletionText);
-            m_pendingCompletionText.clear();
+        if (!txt.isEmpty()) {
             triggerPostKeyCompletion(txt);
         }
     });
     connect(m_editorViewport->verticalScrollBar(), &QScrollBar::valueChanged, this, [this](int) {
         dismissDiagnosticHoverCard();
         if (m_codeActionPopup && m_codeActionPopup->isVisible()) m_codeActionPopup->hide();
+        if (m_completionPopup && m_completionPopup->isVisible()) updateCompletionPopupForCursorMove();
         if (m_lineNumberArea) m_lineNumberArea->update();
         if (m_inlayHintTimer && !m_currentFilePath.isEmpty()) m_inlayHintTimer->start(120);
     });
     connect(m_editorViewport->horizontalScrollBar(), &QScrollBar::valueChanged, this, [this](int) {
         dismissDiagnosticHoverCard();
         if (m_codeActionPopup && m_codeActionPopup->isVisible()) m_codeActionPopup->hide();
+        if (m_completionPopup && m_completionPopup->isVisible()) updateCompletionPopupForCursorMove();
     });
     connect(this, &SourceCodeView::selectionChanged, this, &SourceCodeView::syncCursorAndSelectionToPluginStore);
     connect(this, &SourceCodeView::cursorPositionChanged, this, [this]() {
         syncCursorAndSelectionToPluginStore();
         highlightCurrentLine();
         if (m_lineNumberArea && m_lineNumberArea->relativeLineNumbers()) m_lineNumberArea->update();
+        updateCompletionPopupForCursorMove();
         updateSignaturePopupForCursorMove();
         if (m_pluginBridge && m_bufferId != 0u && !m_suppressPluginBufferSync) {
             const auto ln = static_cast<uint32_t>(currentLineNumber());
@@ -404,24 +407,40 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
                 const QString msgCanon = QFileInfo::exists(filePath) ? QFileInfo(filePath).canonicalFilePath() : QFileInfo(filePath).absoluteFilePath();
                 if (!curCanon.isEmpty() && curCanon == msgCanon) setDiagnostics(diags);
             });
+    auto mergeAndPresentAsyncCompletions =
+        [this](quint64 seq, const QVector<core::ClangdLspClient::LspCompletionItem>& lspItems) {
+            if (m_inSyncCompletionDispatch) {
+                m_latestCompletionSeq = seq;
+            } else if (seq == 0 || seq != m_latestCompletionSeq) {
+                return;
+            }
+            if (isVimCommandOrNonInsertMode()) return;
+            if (lspItems.isEmpty()) {
+                if (m_latestLocalCompletionItems.isEmpty() && m_completionPopup &&
+                    m_completionPopup->isVisible()) {
+                    m_completionPopup->hide();
+                }
+                return;
+            }
+            QVector<core::ClangdLspClient::LspCompletionItem> merged = lspItems;
+            for (const auto& localIt : std::as_const(m_latestLocalCompletionItems)) {
+                if (!localIt.isSnippet) continue;
+                const bool exists = std::any_of(
+                    merged.cbegin(), merged.cend(),
+                    [&](const auto& existing) { return existing.label == localIt.label; });
+                if (!exists) merged.append(localIt);
+            }
+            presentCompletionPopup(merged);
+        };
     connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::completionReady,
-            this, [this](quint64 seq, const QString& filePath, const QVector<core::ClangdLspClient::LspCompletionItem>& items) {
-                if (seq != m_latestCompletionSeq || m_currentFilePath.isEmpty() || items.isEmpty()) return;
-                if (isVimCommandOrNonInsertMode()) return;
+            this, [this, mergeAndPresentAsyncCompletions](
+                      quint64 seq, const QString& filePath,
+                      const QVector<core::ClangdLspClient::LspCompletionItem>& items) {
+                if (m_currentFilePath.isEmpty()) return;
                 const QString curCanon = QFileInfo::exists(m_currentFilePath) ? QFileInfo(m_currentFilePath).canonicalFilePath() : QFileInfo(m_currentFilePath).absoluteFilePath();
                 const QString msgCanon = QFileInfo::exists(filePath) ? QFileInfo(filePath).canonicalFilePath() : QFileInfo(filePath).absoluteFilePath();
                 if (curCanon != msgCanon) return;
-                ensureCompletionPopup();
-                if (!m_completionPopup->canShowPopup()) return;
-                dismissSnippetHoverCard();
-                if (m_diagnosticHoverCard && m_diagnosticHoverCard->isVisible()) m_diagnosticHoverCard->hide();
-                m_completionPopup->setItems(items);
-                m_completionPopup->positionBelow(mapToGlobal(cursorRect().bottomLeft() + QPoint(0, 4)), m_completionPopup->preferredPopupWidth());
-                m_completionPopup->show();
-                if (m_signaturePopup && m_signaturePopup->isVisible() &&
-                    m_completionPopup->frameGeometry().intersects(m_signaturePopup->frameGeometry())) {
-                    positionAndShowSignaturePopup(m_signaturePopup->signatureHelp());
-                }
+                mergeAndPresentAsyncCompletions(seq, items);
             });
     connect(&core::FortlsLspClient::instance(), &core::FortlsLspClient::diagnosticsPublished,
             this, [this](const QString& filePath, const QVector<core::LspDiagnostic>& diags) {
@@ -431,21 +450,14 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
                 if (!curCanon.isEmpty() && curCanon == msgCanon) setDiagnostics(diags);
             });
     connect(&core::FortlsLspClient::instance(), &core::FortlsLspClient::completionReady,
-            this, [this](quint64 seq, const QVector<core::ClangdLspClient::LspCompletionItem>& items) {
-                if (seq != m_latestCompletionSeq || m_currentFilePath.isEmpty() || items.isEmpty()) return;
-                if (isVimCommandOrNonInsertMode()) return;
-                if (!core::FortlsLspClient::isFortranFile(m_currentFilePath)) return;
-                ensureCompletionPopup();
-                if (!m_completionPopup->canShowPopup()) return;
-                dismissSnippetHoverCard();
-                if (m_diagnosticHoverCard && m_diagnosticHoverCard->isVisible()) m_diagnosticHoverCard->hide();
-                m_completionPopup->setItems(items);
-                m_completionPopup->positionBelow(mapToGlobal(cursorRect().bottomLeft() + QPoint(0, 4)), m_completionPopup->preferredPopupWidth());
-                m_completionPopup->show();
-                if (m_signaturePopup && m_signaturePopup->isVisible() &&
-                    m_completionPopup->frameGeometry().intersects(m_signaturePopup->frameGeometry())) {
-                    positionAndShowSignaturePopup(m_signaturePopup->signatureHelp());
+            this, [this, mergeAndPresentAsyncCompletions](
+                      quint64 seq,
+                      const QVector<core::ClangdLspClient::LspCompletionItem>& items) {
+                if (m_currentFilePath.isEmpty() ||
+                    !core::FortlsLspClient::isFortranFile(m_currentFilePath)) {
+                    return;
                 }
+                mergeAndPresentAsyncCompletions(seq, items);
             });
 
     reloadStyle();

@@ -89,6 +89,7 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+    void bindTransientParent(QWidget* popupWidget) const;
     void updateColumnWidths();
     void updatePreviewForIndex(int index);
     void syncPreviewDrawerGeometry();
@@ -98,6 +99,7 @@ private:
     LspCompletionPreviewDrawer* m_previewDrawer = nullptr;
     QToolButton* m_drawerToggleBtn = nullptr;
     QTimer* m_resolveTimer = nullptr;
+    QRect m_lastClampedRect;
     int m_activePreviewIndex = -1;
     int m_pendingResolveReqId = 0;
     int m_pendingResolveIndex = -1;
@@ -105,6 +107,9 @@ private:
     int m_maxDetailWidth = 0;
     bool m_previewDrawerEnabled = true;
     bool m_isFortranContext = false;
+    bool m_hasExplicitPosition = false;
+    bool m_flippedAboveCursor = false;
+    bool m_inShowTransition = false;
 };
 
 /**

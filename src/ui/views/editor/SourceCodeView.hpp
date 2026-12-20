@@ -615,6 +615,11 @@ private:
                                            int* outColUtf16 = nullptr) const;
 
     void ensureCompletionPopup();
+    [[nodiscard]] bool computeGlobalCursorPopupAnchor(QPoint* outBelowGlobal,
+                                                      int* outAnchorHeight) const;
+    void presentCompletionPopup(
+        const QVector<core::ClangdLspClient::LspCompletionItem>& items);
+    void updateCompletionPopupForCursorMove();
     void ensureCodeActionPopup();
     void ensureDiagnosticHoverCard();
     void ensureSignaturePopup();
@@ -704,6 +709,11 @@ private:
     QTimer* m_completionTimer = nullptr;
     QTimer* m_inlayHintTimer = nullptr;
     quint64 m_latestCompletionSeq = 0;
+    QVector<core::ClangdLspClient::LspCompletionItem> m_latestLocalCompletionItems;
+    int m_completionPopupLine = -1;
+    int m_completionPopupIdentStartCol = 0;
+    bool m_completionPopupManualOrMember = false;
+    bool m_inSyncCompletionDispatch = false;
     quint64 m_latestCodeActionSeq = 0;
     QHash<int, ProbedLineCodeActions> m_probedCodeActionsByZeroLine;
     QHash<quint64, int> m_pendingProbeZeroLineBySeq;

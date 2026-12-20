@@ -26,6 +26,7 @@
 #include <QHideEvent>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QMouseEvent>
 #include <QMoveEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -38,6 +39,7 @@
 #include <QToolButton>
 #include <QTreeWidgetItem>
 #include <QVBoxLayout>
+#include <QWindow>
 
 #include <algorithm>
 
@@ -70,15 +72,30 @@ QString formatExpandedSnippetPreview(const QString& rawBody) {
   return text;
 }
 
+constexpr Qt::WindowFlags kCompletionPopupWindowFlags =
+    (Qt::ToolTip | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus |
+     Qt::NoDropShadowWindowHint) &
+    ~Qt::WindowStaysOnTopHint;
+
+struct ScopedBoolGuard final {
+  bool& flag;
+  bool previous;
+  explicit ScopedBoolGuard(bool& target) noexcept : flag(target), previous(target) {
+    flag = true;
+  }
+  ~ScopedBoolGuard() { flag = previous; }
+};
+
 }  // namespace
 
 class LspCompletionPreviewDrawer final : public QFrame {
  public:
   explicit LspCompletionPreviewDrawer(QWidget* parent = nullptr) : QFrame(parent) {
     setObjectName(QStringLiteral("lspCompletionPreviewDrawer"));
-    setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
+    setWindowFlags(kCompletionPopupWindowFlags);
     setAttribute(Qt::WA_TranslucentBackground, true);
     setAttribute(Qt::WA_ShowWithoutActivating, true);
+    setFocusPolicy(Qt::NoFocus);
     setFixedWidth(360);
 
     auto* root = new QVBoxLayout(this);
@@ -106,6 +123,8 @@ class LspCompletionPreviewDrawer final : public QFrame {
 
     m_bodyView = new QTextEdit(this);
     m_bodyView->setReadOnly(true);
+    m_bodyView->setFocusPolicy(Qt::NoFocus);
+    if (m_bodyView->viewport()) m_bodyView->viewport()->setFocusPolicy(Qt::NoFocus);
     m_bodyView->setFrameShape(QFrame::NoFrame);
     m_bodyView->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_syntaxHighlighter = new SnippetSyntaxHighlighter(m_bodyView->document());
@@ -215,9 +234,10 @@ LspCompletionPopup::LspCompletionPopup(QWidget* parent)
       m_previewDrawer(new LspCompletionPreviewDrawer(parent ? parent->window() : nullptr)),
       m_resolveTimer(new QTimer(this)) {
   setObjectName(QStringLiteral("lspCompletionPopup"));
-  setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
+  setWindowFlags(kCompletionPopupWindowFlags);
   setAttribute(Qt::WA_ShowWithoutActivating, true);
   setAttribute(Qt::WA_StyledBackground, true);
+  setFocusPolicy(Qt::NoFocus);
   if (qApp) qApp->installEventFilter(this);
   if (parent) {
     parent->installEventFilter(this);
@@ -226,7 +246,10 @@ LspCompletionPopup::LspCompletionPopup(QWidget* parent)
     }
   }
   setAutoFillBackground(true);
-  if (viewport()) viewport()->setAutoFillBackground(true);
+  if (viewport()) {
+    viewport()->setAutoFillBackground(true);
+    viewport()->setFocusPolicy(Qt::NoFocus);
+  }
   setMouseTracking(true);
   setColumnCount(3);
   setHeaderHidden(true);
@@ -339,7 +362,9 @@ void LspCompletionPopup::setPreviewDrawerEnabled(bool enabled, bool persist) {
   if (!enabled && m_previewDrawer) {
     m_previewDrawer->hide();
   } else if (enabled && isVisible() && m_activePreviewIndex >= 0 && canShowPopup()) {
+    ScopedBoolGuard guard(m_inShowTransition);
     updatePreviewForIndex(m_activePreviewIndex);
+    bindTransientParent(m_previewDrawer);
     syncPreviewDrawerGeometry();
     m_previewDrawer->show();
   }
@@ -529,6 +554,8 @@ void LspCompletionPopup::updatePreviewForIndex(int index) {
     }
   }
   if (isVisible() && m_previewDrawerEnabled && canShowPopup()) {
+    ScopedBoolGuard guard(m_inShowTransition);
+    bindTransientParent(m_previewDrawer);
     syncPreviewDrawerGeometry();
     m_previewDrawer->show();
   }
@@ -565,9 +592,23 @@ void LspCompletionPopup::applyResolvedDocumentation(int itemIndex,
   }
 }
 
+void LspCompletionPopup::bindTransientParent(QWidget* popupWidget) const {
+  if (!popupWidget) return;
+  QWidget* p = parentWidget();
+  QWidget* hostWin = p ? p->window() : nullptr;
+  if (!hostWin || !hostWin->isVisible() || !hostWin->windowHandle()) return;
+  if (!popupWidget->windowHandle()) (void)popupWidget->winId();
+  if (QWindow* wh = popupWidget->windowHandle();
+      wh && wh != hostWin->windowHandle() && wh->transientParent() != hostWin->windowHandle()) {
+    wh->setTransientParent(hostWin->windowHandle());
+  }
+}
+
 void LspCompletionPopup::syncPreviewDrawerGeometry() {
   if (!m_previewDrawer) return;
-  const QRect popupRect = frameGeometry();
+  if (canShowPopup()) bindTransientParent(m_previewDrawer);
+  const QRect popupRect =
+      (m_hasExplicitPosition && m_lastClampedRect.isValid()) ? m_lastClampedRect : frameGeometry();
   const QScreen* scr = QGuiApplication::screenAt(popupRect.topLeft());
   if (!scr) scr = screen() ? screen() : QGuiApplication::primaryScreen();
   QRect avail =
@@ -580,7 +621,9 @@ void LspCompletionPopup::syncPreviewDrawerGeometry() {
   const int drawerW = (std::min)(m_previewDrawer->width(), (std::max)(260, avail.width() - 12));
   const int drawerH = (std::max)(popupRect.height(), 170);
   int x = popupRect.right() + 5;
-  int y = popupRect.top();
+  int y = (m_flippedAboveCursor && drawerH > popupRect.height())
+              ? (std::max)(avail.top() + 6, popupRect.bottom() + 1 - drawerH)
+              : popupRect.top();
   if (x + drawerW <= avail.right() - 6) {
     // Fits cleanly to the right of LspCompletionPopup.
   } else if (popupRect.left() - drawerW - 5 >= avail.left() + 6) {
@@ -598,12 +641,14 @@ void LspCompletionPopup::syncPreviewDrawerGeometry() {
       y = popupRect.bottom() + 5;
     }
     m_previewDrawer->setGeometry(x, y, drawerW, drawerH);
+    if (m_previewDrawer->windowHandle()) m_previewDrawer->windowHandle()->setPosition(x, y);
     return;
   }
   if (y + drawerH > avail.bottom() - 6) {
     y = (std::max)(avail.top() + 6, avail.bottom() - drawerH - 6);
   }
   m_previewDrawer->setGeometry(x, y, drawerW, drawerH);
+  if (m_previewDrawer->windowHandle()) m_previewDrawer->windowHandle()->setPosition(x, y);
 }
 
 void LspCompletionPopup::updateColumnWidths() {
@@ -656,11 +701,16 @@ bool LspCompletionPopup::eventFilter(QObject* watched, QEvent* event) {
   if (isVisible() && event) {
     switch (event->type()) {
       case QEvent::ApplicationDeactivate:
-        hide();
+        if (!m_inShowTransition) hide();
         break;
       case QEvent::WindowDeactivate:
-        if (parentWidget() && watched == parentWidget()->window()) {
-          hide();
+        if (!m_inShowTransition && parentWidget() && watched == parentWidget()->window()) {
+          QWindow* fw = QGuiApplication::focusWindow();
+          const bool onPopupSurface =
+              fw && ((windowHandle() && fw == windowHandle()) ||
+                     (m_previewDrawer && m_previewDrawer->windowHandle() &&
+                      fw == m_previewDrawer->windowHandle()));
+          if (!onPopupSurface) hide();
         }
         break;
       case QEvent::WindowStateChange:
@@ -675,13 +725,38 @@ bool LspCompletionPopup::eventFilter(QObject* watched, QEvent* event) {
           hide();
         }
         break;
+      case QEvent::MouseButtonPress: {
+        auto* me = static_cast<QMouseEvent*>(event);
+        const QPoint gp = me->globalPosition().toPoint();
+        auto* ww = qobject_cast<QWidget*>(watched);
+        const bool inSelf =
+            frameGeometry().contains(gp) || (ww && (ww == this || isAncestorOf(ww)));
+        const bool inDrawer =
+            m_previewDrawer && m_previewDrawer->isVisible() &&
+            (m_previewDrawer->frameGeometry().contains(gp) ||
+             (ww && (ww == m_previewDrawer || m_previewDrawer->isAncestorOf(ww))));
+        if (!inSelf && !inDrawer) hide();
+        break;
+      }
       case QEvent::FocusOut:
-        if (watched == parentWidget()) {
-          QWidget* fw = QApplication::focusWidget();
-          const bool inPopup = fw && (fw == this || isAncestorOf(fw) ||
-                                      (m_previewDrawer &&
-                                       (fw == m_previewDrawer || m_previewDrawer->isAncestorOf(fw))));
-          if (!inPopup) hide();
+        if (!m_inShowTransition && parentWidget()) {
+          auto* ww = qobject_cast<QWidget*>(watched);
+          QWidget* proxy = parentWidget()->focusProxy();
+          const bool fromHostInput =
+              ww && (ww == parentWidget() ||
+                     (proxy ? (ww == proxy || proxy->isAncestorOf(ww))
+                            : parentWidget()->isAncestorOf(ww)));
+          if (fromHostInput) {
+            QWidget* fw = QApplication::focusWidget();
+            const bool inPopup =
+                fw && (fw == this || isAncestorOf(fw) ||
+                       (m_previewDrawer &&
+                        (fw == m_previewDrawer || m_previewDrawer->isAncestorOf(fw))));
+            const bool stillInHostInput =
+                fw && (fw == parentWidget() ||
+                       (proxy ? (fw == proxy || proxy->isAncestorOf(fw)) : (fw == ww)));
+            if (!inPopup && !stillInHostInput) hide();
+          }
         }
         break;
       default:
@@ -696,13 +771,30 @@ void LspCompletionPopup::setVisible(bool visible) {
     if (m_previewDrawer && m_previewDrawer->isVisible()) m_previewDrawer->hide();
     return;
   }
-  QTreeWidget::setVisible(visible);
+  if (visible) {
+    ScopedBoolGuard guard(m_inShowTransition);
+    bindTransientParent(this);
+    if (m_hasExplicitPosition && m_lastClampedRect.isValid()) setGeometry(m_lastClampedRect);
+    QTreeWidget::setVisible(true);
+    if (m_hasExplicitPosition && m_lastClampedRect.isValid()) {
+      if (pos() != m_lastClampedRect.topLeft()) move(m_lastClampedRect.topLeft());
+      if (windowHandle()) windowHandle()->setPosition(m_lastClampedRect.topLeft());
+    }
+    return;
+  }
+  QTreeWidget::setVisible(false);
 }
 
 void LspCompletionPopup::showEvent(QShowEvent* event) {
+  ScopedBoolGuard guard(m_inShowTransition);
   QTreeWidget::showEvent(event);
+  if (m_hasExplicitPosition && m_lastClampedRect.isValid()) {
+    if (pos() != m_lastClampedRect.topLeft()) move(m_lastClampedRect.topLeft());
+    if (windowHandle()) windowHandle()->setPosition(m_lastClampedRect.topLeft());
+  }
   updateColumnWidths();
   if (m_previewDrawerEnabled && m_previewDrawer && !m_items.isEmpty() && canShowPopup()) {
+    bindTransientParent(m_previewDrawer);
     syncPreviewDrawerGeometry();
     m_previewDrawer->show();
   }
@@ -751,8 +843,12 @@ void LspCompletionPopup::positionBelow(const QPoint& globalTopLeft, int preferre
   const int targetW =
       (preferredWidth > 0) ? (std::max)(preferredWidth, m_preferredWidth) : m_preferredWidth;
   const QRect clamped = clampGeometryToScreen(globalTopLeft, targetW, avail, anchorHeight);
-  resize(clamped.size());
-  move(clamped.topLeft());
+  m_flippedAboveCursor = (clamped.top() < globalTopLeft.y() - 4);
+  m_lastClampedRect = clamped;
+  m_hasExplicitPosition = true;
+  if (canShowPopup()) bindTransientParent(this);
+  setGeometry(clamped);
+  if (windowHandle()) windowHandle()->setPosition(clamped.topLeft());
   updateColumnWidths();
   if (isVisible() && m_previewDrawerEnabled) syncPreviewDrawerGeometry();
 }

@@ -5,13 +5,18 @@
  *        cancellation, `workspace/inlayHint/refresh`, and ZEN / debugger-lens suppression.
  */
 
+#include <QFile>
+#include <QHBoxLayout>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLineEdit>
 #include <QPainter>
+#include <QScreen>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QWindow>
 #include <QtTest>
 
 #include "core/editor/BufferEngine.hpp"
@@ -43,6 +48,7 @@ class TestLspInlayHints : public QObject {
   void testCompletionPopupWindowFlagsAndDismissal();
   void testVimCommandModeZeroBlinkCompletion();
   void testLspCompletionStartCharThresholdAndBypass();
+  void testTypedThreeCharCursorAnchoringFocusAndDismissal();
 };
 
 void TestLspInlayHints::testInlayHintCapabilitiesAndParsing() {
@@ -558,6 +564,199 @@ void TestLspInlayHints::testLspCompletionStartCharThresholdAndBypass() {
   view.triggerCompletionPopupAtCursor(QStringLiteral("  box."), 5, /*manualTrigger=*/false);
   QVERIFY(view.completionPopup()->isVisible());
   view.completionPopup()->hide();
+}
+
+void TestLspInlayHints::testTypedThreeCharCursorAnchoringFocusAndDismissal() {
+  using gridlock::ui::SourceCodeView;
+
+  auto& cfg = ConfigManager::instance();
+  const int prevMinChars = cfg.lspCompletionMinChars();
+  const bool prevVim = cfg.vimModeEnabled();
+  auto restoreCfg = qScopeGuard([&]() {
+    cfg.setLspCompletionMinChars(prevMinChars);
+    cfg.setVimModeEnabled(prevVim);
+  });
+  cfg.setLspCompletionMinChars(3);
+  cfg.setVimModeEnabled(false);
+
+  QTemporaryDir tmpDir;
+  QVERIFY(tmpDir.isValid());
+  const QString cppPath = tmpDir.filePath(QStringLiteral("anchor_demo.cpp"));
+  const QString initialCode = QStringLiteral(
+      "struct Particle {\n"
+      "  double velocity_x;\n"
+      "  double velocity_y;\n"
+      "};\n"
+      "\n"
+      "int main() {\n"
+      "  Particle part{};\n"
+      "  int force_accum = 0;\n"
+      "  \n"
+      "  return force_accum;\n"
+      "}\n");
+  {
+    QFile f(cppPath);
+    QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+    f.write(initialCode.toUtf8());
+  }
+
+  // Host window with a 240px left sidebar so the editor cursor is distinctly away from (0, 0)
+  // and distinctly away from the window/screen center.
+  QWidget hostWindow;
+  hostWindow.setGeometry(40, 30, 1280, 800);
+  auto* layout = new QHBoxLayout(&hostWindow);
+  layout->setContentsMargins(0, 0, 0, 0);
+  layout->setSpacing(0);
+
+  auto* sidebarInput = new QLineEdit(&hostWindow);
+  sidebarInput->setFixedWidth(240);
+  layout->addWidget(sidebarInput);
+
+  auto* editor = new SourceCodeView(&hostWindow);
+  editor->setVimModeEnabled(false);
+  editor->setCurrentFile(cppPath);
+  editor->setSourceCode(initialCode);
+  layout->addWidget(editor, 1);
+
+  hostWindow.show();
+  hostWindow.activateWindow();
+  editor->setCursorPosition(9, 2);
+  editor->editorViewport()->setFocus();
+  QCoreApplication::processEvents();
+  QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(editor->editorViewport()));
+
+  // 1. Typing 2 characters ('f', 'o') must NOT open the popup (threshold = 3).
+  QTest::keyClicks(editor->editorViewport(), QStringLiteral("fo"));
+  QTest::qWait(110);
+  QVERIFY(!editor->completionPopup() || !editor->completionPopup()->isVisible());
+
+  // 2. Typing the 3rd character ('r' -> "for") auto-opens the popup anchored under the cursor.
+  QTest::keyClicks(editor->editorViewport(), QStringLiteral("r"));
+  QTRY_VERIFY_WITH_TIMEOUT(editor->completionPopup() && editor->completionPopup()->isVisible(), 600);
+  auto* popup = editor->completionPopup();
+
+  // Wait past all debounce/resolve timers to verify zero premature self-dismissal.
+  QTest::qWait(220);
+  QVERIFY2(popup->isVisible(), "Completion popup closed prematurely after appearing");
+  QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(editor->editorViewport()));
+  QCOMPARE(popup->focusPolicy(), Qt::NoFocus);
+  QVERIFY((popup->windowFlags() & Qt::ToolTip) == Qt::ToolTip);
+  QVERIFY(!(popup->windowFlags() & Qt::WindowStaysOnTopHint));
+  if (hostWindow.windowHandle() && popup->windowHandle()) {
+    QCOMPARE(popup->windowHandle()->transientParent(), hostWindow.windowHandle());
+  }
+
+  // Verify cursor-anchored global placement (not screen-centered and not at (0, 0)).
+  QWidget* vp = editor->editorViewport()->viewport();
+  QVERIFY(vp != nullptr);
+  const QRect vpCaret = editor->editorViewport()->byte_to_cursor_rect(
+      editor->editorViewport()->active_selections().primary().active_byte);
+  const QPoint expectedGlobalBelow =
+      vp->mapToGlobal(QPoint(vpCaret.left(), vpCaret.top() + vpCaret.height() + 2));
+  const QRect popFrame = popup->frameGeometry();
+  QVERIFY2(std::abs(popFrame.left() - expectedGlobalBelow.x()) <= 8,
+           qPrintable(QStringLiteral("Popup X=%1 expected near cursor X=%2")
+                          .arg(popFrame.left())
+                          .arg(expectedGlobalBelow.x())));
+  QVERIFY2(std::abs(popFrame.top() - expectedGlobalBelow.y()) <= 8,
+           qPrintable(QStringLiteral("Popup Y=%1 expected near cursor Y=%2")
+                          .arg(popFrame.top())
+                          .arg(expectedGlobalBelow.y())));
+  const QPoint winCenter = hostWindow.frameGeometry().center();
+  QVERIFY(std::abs(popFrame.center().y() - winCenter.y()) > 40 ||
+          std::abs(popFrame.left() - (winCenter.x() - popFrame.width() / 2)) > 40);
+
+  // 3. Typing a 4th character ('c' -> "forc") keeps focus in the editor and updates popup items.
+  QTest::keyClicks(editor->editorViewport(), QStringLiteral("c"));
+  QTest::qWait(120);
+  QCOMPARE(editor->lineText(9), QStringLiteral("  forc"));
+  QVERIFY(popup->isVisible());
+  QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(editor->editorViewport()));
+  bool foundForceAccum = false;
+  for (int i = 0; i < popup->topLevelItemCount(); ++i) {
+    if (popup->topLevelItem(i)->text(1) == QStringLiteral("force_accum")) foundForceAccum = true;
+  }
+  QVERIFY(foundForceAccum);
+
+  // 4. Stale/older LSP completion responses must never dismiss or overwrite the active popup.
+  ClangdLspClient::LspCompletionItem staleItem;
+  staleItem.label = QStringLiteral("stale_ghost_symbol");
+  staleItem.insertText = QStringLiteral("stale_ghost_symbol");
+  emit ClangdLspClient::instance().completionReady(1, cppPath, {});
+  emit ClangdLspClient::instance().completionReady(1, cppPath, {staleItem});
+  QCoreApplication::processEvents();
+  QVERIFY(popup->isVisible());
+  for (int i = 0; i < popup->topLevelItemCount(); ++i) {
+    QVERIFY(popup->topLevelItem(i)->text(1) != QStringLiteral("stale_ghost_symbol"));
+  }
+
+  // 5. Backspacing below threshold ("forc" -> "for" stays open; "for" -> "fo" dismisses).
+  QTest::keyClick(editor->editorViewport(), Qt::Key_Backspace);
+  QTest::qWait(100);
+  QVERIFY(popup->isVisible());
+  QTest::keyClick(editor->editorViewport(), Qt::Key_Backspace);
+  QCoreApplication::processEvents();
+  QVERIFY(!popup->isVisible());
+
+  // 6. Escape dismisses cleanly.
+  QTest::keyClicks(editor->editorViewport(), QStringLiteral("r"));
+  QTRY_VERIFY_WITH_TIMEOUT(popup->isVisible(), 600);
+  QTest::keyClick(editor->editorViewport(), Qt::Key_Escape);
+  QCoreApplication::processEvents();
+  QVERIFY(!popup->isVisible());
+
+  // 7. Moving cursor off the active identifier dismisses cleanly.
+  QTest::keyClicks(editor->editorViewport(), QStringLiteral("c"));
+  QTRY_VERIFY_WITH_TIMEOUT(popup->isVisible(), 600);
+  QTest::keyClick(editor->editorViewport(), Qt::Key_Home);
+  QCoreApplication::processEvents();
+  QVERIFY(!popup->isVisible());
+
+  // 8. Clicking outside the popup dismisses cleanly.
+  QTest::keyClick(editor->editorViewport(), Qt::Key_End);
+  editor->triggerCompletionPopupAtCursor(editor->lineText(9), 9, /*manualTrigger=*/true);
+  QVERIFY(popup->isVisible());
+  QTest::mouseClick(vp, Qt::LeftButton, Qt::NoModifier, QPoint(12, 12));
+  QCoreApplication::processEvents();
+  QVERIFY(!popup->isVisible());
+
+  // 9. Focus leaving the editor to another widget dismisses cleanly.
+  editor->setCursorPosition(9, static_cast<int>(editor->lineText(9).size()));
+  editor->editorViewport()->setFocus();
+  QCoreApplication::processEvents();
+  editor->triggerCompletionPopupAtCursor(editor->lineText(9), 9, /*manualTrigger=*/true);
+  QVERIFY(popup->isVisible());
+  sidebarInput->setFocus();
+  QCoreApplication::processEvents();
+  QVERIFY(!popup->isVisible());
+
+  // 10. Near bottom screen edge: popup and preview drawer flip cleanly above the cursor line.
+  const QScreen* scr = QGuiApplication::primaryScreen();
+  const QRect avail = (scr && scr->availableGeometry().isValid()) ? scr->availableGeometry()
+                                                                  : QRect(0, 0, 1366, 768);
+  const QPoint lowCursorBelow(avail.left() + 300, avail.bottom() - 24);
+  const QRect flipped = popup->clampGeometryToScreen(lowCursorBelow, 420, avail, 24);
+  QVERIFY(flipped.bottom() <= lowCursorBelow.y() - 24);
+  QVERIFY(avail.contains(flipped));
+
+  QString tallCode = QStringLiteral("int main() {\n  int force_bottom = 0;\n");
+  for (int i = 0; i < 31; ++i) tallCode += QStringLiteral("  int pad_%1 = %1;\n").arg(i);
+  tallCode += QStringLiteral("  \n  return force_bottom;\n}\n");
+  hostWindow.setGeometry(0, avail.bottom() - 780, 1280, 780);
+  editor->setSourceCode(tallCode);
+  editor->setCursorPosition(34, 2);
+  editor->ensureCursorVisible();
+  editor->editorViewport()->setFocus();
+  QCoreApplication::processEvents();
+  QTest::keyClicks(editor->editorViewport(), QStringLiteral("for"));
+  QTRY_VERIFY_WITH_TIMEOUT(popup->isVisible(), 600);
+  const QRect lowCaret = editor->editorViewport()->byte_to_cursor_rect(
+      editor->editorViewport()->active_selections().primary().active_byte);
+  const int lowCaretGlobalTop = vp->mapToGlobal(lowCaret.topLeft()).y();
+  QVERIFY(popup->frameGeometry().bottom() <= lowCaretGlobalTop);
+  if (QWidget* drawer = popup->previewDrawerWidget(); drawer && drawer->isVisible()) {
+    QVERIFY(drawer->frameGeometry().bottom() <= lowCaretGlobalTop);
+  }
 }
 
 QTEST_MAIN(TestLspInlayHints)
