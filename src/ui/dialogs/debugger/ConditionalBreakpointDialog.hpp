@@ -17,6 +17,7 @@
 #include <QTreeWidget>
 #include <QVector>
 #include "../../../core/lsp/ClangdLspClient.hpp"
+#include "../../../core/managers/ConfigManager.hpp"
 
 class QCheckBox;
 class QComboBox;
@@ -62,14 +63,21 @@ public:
     void selectPrevious();
 
     [[nodiscard]] bool isPreviewDrawerEnabled() const noexcept { return m_previewDrawerEnabled; }
+    [[nodiscard]] core::ConfigManager::CompletionPreviewMode completionPreviewMode() const noexcept {
+        return m_previewMode;
+    }
+    void setCompletionPreviewMode(core::ConfigManager::CompletionPreviewMode mode,
+                                  bool persist = false);
     [[nodiscard]] bool canShowPopup() const;
     void setVisible(bool visible) override;
     void setPreviewDrawerEnabled(bool enabled, bool persist = true);
     void togglePreviewDrawer();
     [[nodiscard]] QWidget* previewDrawerWidget() const noexcept;
+    [[nodiscard]] QToolButton* previewDrawerToggleButton() const noexcept { return m_drawerToggleBtn; }
     [[nodiscard]] QString previewDrawerTitleText() const;
     [[nodiscard]] QString previewDrawerMetaText() const;
     [[nodiscard]] QString previewDrawerBodyText() const;
+    [[nodiscard]] QString previewDrawerBodyHtml() const;
     void applyResolvedDocumentation(int itemIndex, const QString& documentation,
                                     const QString& detail = QString());
 
@@ -90,6 +98,9 @@ protected:
 
 private:
     void bindTransientParent(QWidget* popupWidget) const;
+    [[nodiscard]] bool shouldShowPreviewDrawer() const;
+    void showPreviewDrawerIfReady();
+    void scheduleHoverDrawerHide();
     void updateColumnWidths();
     void updatePreviewForIndex(int index);
     void syncPreviewDrawerGeometry();
@@ -99,13 +110,20 @@ private:
     LspCompletionPreviewDrawer* m_previewDrawer = nullptr;
     QToolButton* m_drawerToggleBtn = nullptr;
     QTimer* m_resolveTimer = nullptr;
+    QTimer* m_hoverHideTimer = nullptr;
     QRect m_lastClampedRect;
+    core::ConfigManager::CompletionPreviewMode m_previewMode =
+        core::ConfigManager::CompletionPreviewMode::Always;
     int m_activePreviewIndex = -1;
     int m_pendingResolveReqId = 0;
     int m_pendingResolveIndex = -1;
     int m_preferredWidth = 360;
     int m_maxDetailWidth = 0;
     bool m_previewDrawerEnabled = true;
+    bool m_manualDrawerOverride = false;
+    bool m_infoBtnHovered = false;
+    bool m_itemHovered = false;
+    bool m_drawerHovered = false;
     bool m_isFortranContext = false;
     bool m_hasExplicitPosition = false;
     bool m_flippedAboveCursor = false;

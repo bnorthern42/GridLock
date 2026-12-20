@@ -196,6 +196,18 @@ EditingSettingsPage::EditingSettingsPage(QWidget* parent)
            "Ctrl+Space and member access triggers (., ->, ::, %) always trigger immediately."));
     form->addRow(tr("LSP completion start characters:"), m_lspCompletionMinCharsBox);
 
+    m_completionPreviewModeCombo = new QComboBox(this);
+    m_completionPreviewModeCombo->setObjectName(QStringLiteral("lspCompletionPreviewModeCombo"));
+    m_completionPreviewModeCombo->setAccessibleName(
+        tr("LSP completion documentation preview mode"));
+    m_completionPreviewModeCombo->addItem(tr("Always shown"), QStringLiteral("always"));
+    m_completionPreviewModeCombo->addItem(tr("Only on hover"), QStringLiteral("hover_only"));
+    m_completionPreviewModeCombo->setToolTip(
+        tr("Choose whether the completion documentation drawer opens automatically alongside "
+           "the completion list (Always shown) or stays hidden until you hover a completion "
+           "item or the info icon (Only on hover)."));
+    form->addRow(tr("Completion documentation preview:"), m_completionPreviewModeCombo);
+
     m_formatOnSaveCheck = new QCheckBox(
         tr("Format on Save (clang-format for C/C++, fprettify for Fortran)"), this);
     m_formatOnSaveCheck->setObjectName(QStringLiteral("formatOnSaveCheck"));
@@ -318,6 +330,13 @@ void EditingSettingsPage::setEdgeColumnLineColor(const QString& colorHex) {
 int EditingSettingsPage::lspCompletionMinChars() const {
     return m_lspCompletionMinCharsBox ? m_lspCompletionMinCharsBox->value() : 3;
 }
+core::ConfigManager::CompletionPreviewMode EditingSettingsPage::completionPreviewMode() const {
+    if (m_completionPreviewModeCombo &&
+        m_completionPreviewModeCombo->currentData().toString() == QLatin1String("hover_only")) {
+        return core::ConfigManager::CompletionPreviewMode::HoverOnly;
+    }
+    return core::ConfigManager::CompletionPreviewMode::Always;
+}
 
 void EditingSettingsPage::refreshEdgeColumnLineSwatch() {
     const bool enabled = showEdgeColumn();
@@ -422,6 +441,14 @@ void EditingSettingsPage::loadFromSettings() {
     if (m_inlayTypeNameLimitBox) m_inlayTypeNameLimitBox->setValue(cfg.inlayHintTypeNameLimit());
     if (m_semanticHighlightingCheck) m_semanticHighlightingCheck->setChecked(cfg.semanticHighlightingEnabled());
     if (m_lspCompletionMinCharsBox) m_lspCompletionMinCharsBox->setValue(cfg.lspCompletionMinChars());
+    if (m_completionPreviewModeCombo) {
+        const QString previewKey =
+            (cfg.completionPreviewMode() == core::ConfigManager::CompletionPreviewMode::HoverOnly)
+                ? QStringLiteral("hover_only")
+                : QStringLiteral("always");
+        const int idx = m_completionPreviewModeCombo->findData(previewKey);
+        m_completionPreviewModeCombo->setCurrentIndex(idx >= 0 ? idx : 0);
+    }
     m_stickyScrollCheck->setChecked(s.value(QStringLiteral("editor.sticky_scroll"), true).toBool());
     const bool vimOn = cfg.vimModeEnabled();
     const bool emacsOn = !vimOn && cfg.emacsModeEnabled();

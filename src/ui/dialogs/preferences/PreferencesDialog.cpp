@@ -383,6 +383,7 @@ void PreferencesDialog::apply() {
         cfg.setEdgeColumn(m_editingPage->edgeColumn());
         cfg.setEdgeColumnLineColor(m_editingPage->edgeColumnLineColor());
         cfg.setLspCompletionMinChars(m_editingPage->lspCompletionMinChars());
+        cfg.setCompletionPreviewMode(m_editingPage->completionPreviewMode());
         cfg.setRainbowBracketsEnabled(m_editingPage->rainbowBrackets());
         cfg.setDataDocHighlightingEnabled(m_editingPage->dataDocHighlighting());
         cfg.setInlineVariableValuesEnabled(m_editingPage->inlineVariableValues());

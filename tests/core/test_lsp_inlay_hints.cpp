@@ -13,6 +13,7 @@
 #include <QJsonObject>
 #include <QLineEdit>
 #include <QPainter>
+#include <QRegularExpression>
 #include <QScreen>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -25,6 +26,8 @@
 #include "core/lsp/FortlsLspClient.hpp"
 #include "core/lsp/LspInlayHintTypes.hpp"
 #include "core/managers/ConfigManager.hpp"
+#include "core/managers/ThemeManager.hpp"
+#include "ui/dialogs/debugger/CompletionDocFormatter.hpp"
 #include "ui/dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "ui/dialogs/preferences/EditingBehaviorPages.hpp"
 #include "ui/editor/EditorViewport.hpp"
@@ -49,6 +52,8 @@ class TestLspInlayHints : public QObject {
   void testVimCommandModeZeroBlinkCompletion();
   void testLspCompletionStartCharThresholdAndBypass();
   void testTypedThreeCharCursorAnchoringFocusAndDismissal();
+  void testDoxygenFormattingAndThemePaletteSafety();
+  void testCompletionPreviewModeAlwaysVsHoverOnlyAndPreferences();
 };
 
 void TestLspInlayHints::testInlayHintCapabilitiesAndParsing() {
@@ -757,6 +762,182 @@ void TestLspInlayHints::testTypedThreeCharCursorAnchoringFocusAndDismissal() {
   if (QWidget* drawer = popup->previewDrawerWidget(); drawer && drawer->isVisible()) {
     QVERIFY(drawer->frameGeometry().bottom() <= lowCaretGlobalTop);
   }
+}
+
+void TestLspInlayHints::testDoxygenFormattingAndThemePaletteSafety() {
+  using gridlock::core::managers::ThemeManager;
+  using gridlock::ui::LspCompletionPopup;
+  using gridlock::ui::formatCompletionDocHtml;
+
+  const QString rawDoc = QStringLiteral(
+      "@brief Template class basic_iostream.\n"
+      "@ingroup io\n\n"
+      "@tparam _CharT  Type of character stream.\n"
+      "@tparam _Traits  Traits for character type, defaults to\n"
+      "                 `char_traits<_CharT>`.\n"
+      "@param [in] sb Pointer to stream buffer.\n"
+      "\\param [out] status Optional status code for @c open calls.\n"
+      "@return Reference to the stream.\n"
+      "\\throws std::ios_base::failure On unrecoverable I/O failure.\n"
+      "@note Supports both input and output via %1-style formatting.\n"
+      "\\warning Do not share across threads without locking.\n"
+      "@deprecated Use modern stream adapters where available.\n"
+      "@see basic_istream\n\n"
+      "```cpp\nstd::basic_iostream<char> io(buf);\n```\n");
+
+  const QFont uiF = ThemeManager::uiFont();
+  const QFont codeF = ThemeManager::codeFont();
+  const auto darkPal = ThemeManager::paletteForTheme(QStringLiteral("dark"));
+  const auto lightPal = ThemeManager::paletteForTheme(QStringLiteral("light"));
+  const QString darkHtml = formatCompletionDocHtml(rawDoc, darkPal, uiF, codeF);
+  const QString lightHtml = formatCompletionDocHtml(rawDoc, lightPal, uiF, codeF);
+
+  const QStringList rawTags = {QStringLiteral("@brief"), QStringLiteral("@ingroup"),
+                               QStringLiteral("@tparam"), QStringLiteral("@param"),
+                               QStringLiteral("\\param"), QStringLiteral("@return"),
+                               QStringLiteral("\\throws"), QStringLiteral("@note"),
+                               QStringLiteral("\\warning"), QStringLiteral("@deprecated"),
+                               QStringLiteral("@see"), QStringLiteral("@c ")};
+  const QStringList expectedFragments = {
+      QStringLiteral("Template class basic_iostream."), QStringLiteral("Group:"),
+      QStringLiteral("Template Parameters"), QStringLiteral("Parameters"),
+      QStringLiteral("Returns"), QStringLiteral("Throws"), QStringLiteral("Note:"),
+      QStringLiteral("Warning:"), QStringLiteral("Deprecated:"), QStringLiteral("See Also"),
+      QStringLiteral("Traits for character type, defaults to"),
+      QStringLiteral("char_traits&lt;_CharT&gt;"),
+      QStringLiteral("std::basic_iostream&lt;char&gt; io(buf);")};
+  for (const QString& html : {darkHtml, lightHtml}) {
+    for (const QString& tag : rawTags) QVERIFY2(!html.contains(tag), qPrintable(tag));
+    for (const QString& frag : expectedFragments) QVERIFY2(html.contains(frag), qPrintable(frag));
+  }
+  QVERIFY(darkHtml != lightHtml);
+  QVERIFY(darkHtml.contains(darkPal.canvasHex, Qt::CaseInsensitive));
+  QVERIFY(lightHtml.contains(lightPal.canvasHex, Qt::CaseInsensitive));
+
+  const QRegularExpression unreplacedArgRe(QStringLiteral("%[0-9]+"));
+  const QString cleanDoc = QStringLiteral("@brief Template class basic_iostream.\n@ingroup io\n");
+  QVERIFY(!unreplacedArgRe.match(formatCompletionDocHtml(cleanDoc, darkPal, uiF, codeF)).hasMatch());
+  QVERIFY(!unreplacedArgRe.match(formatCompletionDocHtml(cleanDoc, lightPal, uiF, codeF)).hasMatch());
+
+  const QString origTheme = ThemeManager::instance().activeThemeId();
+  auto restoreTheme = qScopeGuard([&]() { ThemeManager::instance().setTheme(origTheme); });
+  ThemeManager::instance().setTheme(QStringLiteral("dark"));
+
+  QWidget hostWin;
+  hostWin.resize(800, 480);
+  hostWin.show();
+  QCoreApplication::processEvents();
+
+  LspCompletionPopup popup(&hostWin);
+  popup.setCompletionPreviewMode(ConfigManager::CompletionPreviewMode::Always, false);
+  popup.setPreviewDrawerEnabled(true, false);
+  ClangdLspClient::LspCompletionItem item;
+  item.label = QStringLiteral("basic_iostream");
+  item.insertText = QStringLiteral("basic_iostream");
+  item.kindLabel = QStringLiteral("Class");
+  item.detailType = QStringLiteral("template<class _CharT, class _Traits>");
+  item.documentation = rawDoc;
+  popup.setItems({item});
+  popup.positionBelow(hostWin.mapToGlobal(QPoint(80, 80)));
+  popup.show();
+  QCoreApplication::processEvents();
+
+  QVERIFY(popup.previewDrawerWidget() && popup.previewDrawerWidget()->isVisible());
+  const QString plain = popup.previewDrawerBodyText();
+  QVERIFY(plain.contains(QStringLiteral("Template class basic_iostream.")));
+  QVERIFY(!plain.contains(QStringLiteral("@brief")) && !plain.contains(QStringLiteral("@tparam")) &&
+          !plain.contains(QStringLiteral("@ingroup")));
+
+  const QString drawerDarkHtml = popup.previewDrawerBodyHtml();
+  ThemeManager::instance().setTheme(QStringLiteral("light"));
+  QCoreApplication::processEvents();
+  QVERIFY(drawerDarkHtml != popup.previewDrawerBodyHtml());
+  popup.hide();
+}
+
+void TestLspInlayHints::testCompletionPreviewModeAlwaysVsHoverOnlyAndPreferences() {
+  using gridlock::ui::EditingSettingsPage;
+  using gridlock::ui::LspCompletionPopup;
+
+  auto& cfg = ConfigManager::instance();
+  const auto prevMode = cfg.completionPreviewMode();
+  const bool prevDrawer = cfg.showCompletionPreviewDrawer();
+  auto restoreCfg = qScopeGuard([&]() {
+    cfg.setCompletionPreviewMode(prevMode);
+    cfg.setShowCompletionPreviewDrawer(prevDrawer);
+  });
+
+  cfg.setShowCompletionPreviewDrawer(true);
+  cfg.setCompletionPreviewMode(ConfigManager::CompletionPreviewMode::Always);
+  QCOMPARE(cfg.completionPreviewMode(), ConfigManager::CompletionPreviewMode::Always);
+  cfg.setCompletionPreviewMode(ConfigManager::CompletionPreviewMode::HoverOnly);
+  QCOMPARE(cfg.completionPreviewMode(), ConfigManager::CompletionPreviewMode::HoverOnly);
+
+  EditingSettingsPage page;
+  page.loadFromSettings();
+  auto* combo = page.findChild<QComboBox*>(QStringLiteral("lspCompletionPreviewModeCombo"));
+  QVERIFY(combo && !combo->accessibleName().isEmpty());
+  QCOMPARE(page.completionPreviewMode(), ConfigManager::CompletionPreviewMode::HoverOnly);
+  combo->setCurrentIndex(combo->findData(QStringLiteral("always")));
+  QCOMPARE(page.completionPreviewMode(), ConfigManager::CompletionPreviewMode::Always);
+
+  QWidget hostWin;
+  hostWin.resize(840, 480);
+  hostWin.show();
+  QCoreApplication::processEvents();
+
+  cfg.setCompletionPreviewMode(ConfigManager::CompletionPreviewMode::Always);
+  LspCompletionPopup popup(&hostWin);
+  auto makeItem = [](const QString& lbl, const QString& doc) {
+    ClangdLspClient::LspCompletionItem it;
+    it.label = lbl;
+    it.insertText = lbl;
+    it.kindLabel = QStringLiteral("Class");
+    it.documentation = doc;
+    return it;
+  };
+  popup.setItems({makeItem(QStringLiteral("basic_iostream"), QStringLiteral("@brief Stream class.")),
+                  makeItem(QStringLiteral("basic_fstream"), QStringLiteral("@brief File stream class."))});
+  popup.positionBelow(hostWin.mapToGlobal(QPoint(60, 80)));
+  popup.show();
+  QCoreApplication::processEvents();
+  QVERIFY(popup.previewDrawerWidget() && popup.previewDrawerWidget()->isVisible());
+
+  // Switch live to HoverOnly: drawer hides and stays hidden across keyboard navigation.
+  cfg.setCompletionPreviewMode(ConfigManager::CompletionPreviewMode::HoverOnly);
+  QCoreApplication::processEvents();
+  QVERIFY(!popup.previewDrawerWidget()->isVisible());
+  popup.selectNext();
+  QCoreApplication::processEvents();
+  QVERIFY(!popup.previewDrawerWidget()->isVisible());
+
+  // Hovering the (i) info button opens the drawer; leaving hides it cleanly.
+  QToolButton* infoBtn = popup.previewDrawerToggleButton();
+  QVERIFY(infoBtn != nullptr);
+  QEnterEvent enterBtn(QPointF(5, 5), QPointF(5, 5), QPointF(100, 100));
+  QCoreApplication::sendEvent(infoBtn, &enterBtn);
+  QCoreApplication::processEvents();
+  QVERIFY(popup.previewDrawerWidget()->isVisible());
+  QEvent leaveBtn(QEvent::Leave);
+  QCoreApplication::sendEvent(infoBtn, &leaveBtn);
+  QTRY_VERIFY_WITH_TIMEOUT(!popup.previewDrawerWidget()->isVisible(), 400);
+
+  // Hovering a completion row opens the drawer with that item's docs; leaving dismisses it.
+  emit popup.itemEntered(popup.topLevelItem(0), 1);
+  QCoreApplication::processEvents();
+  QVERIFY(popup.previewDrawerWidget()->isVisible());
+  QCOMPARE(popup.previewDrawerTitleText(), QStringLiteral("basic_iostream"));
+  QEvent leaveVp(QEvent::Leave);
+  QCoreApplication::sendEvent(popup.viewport(), &leaveVp);
+  QTRY_VERIFY_WITH_TIMEOUT(!popup.previewDrawerWidget()->isVisible(), 400);
+
+  // Clicking (i) still toggles manually in HoverOnly mode, and hiding popup closes the drawer.
+  popup.togglePreviewDrawer();
+  QCoreApplication::processEvents();
+  QVERIFY(popup.previewDrawerWidget()->isVisible());
+  popup.hide();
+  QCoreApplication::processEvents();
+  QVERIFY(!popup.previewDrawerWidget()->isVisible());
 }
 
 QTEST_MAIN(TestLspInlayHints)

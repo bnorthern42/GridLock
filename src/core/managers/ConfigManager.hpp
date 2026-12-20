@@ -468,10 +468,23 @@ class ConfigManager {
   int whatKeyDelayMs() const;
   /** @brief Sets and persists `editor.what_key_delay_ms`. */
   void setWhatKeyDelayMs(int delayMs);
+  /** @brief Display mode for `LspCompletionPopup`'s side-by-side documentation drawer. */
+  enum class CompletionPreviewMode : int {
+    Always = 0,     ///< Auto-open alongside the completion list (default).
+    HoverOnly = 1,  ///< Stay hidden until hovering an item or the info button.
+  };
+
   /** @brief Returns whether `LspCompletionPopup`'s side-by-side preview drawer (`editor.completion_preview_drawer`) is shown (default: true). */
   bool showCompletionPreviewDrawer() const;
   /** @brief Sets and persists `editor.completion_preview_drawer`. */
   void setShowCompletionPreviewDrawer(bool enabled);
+  /** @brief Returns the completion documentation preview display mode (`editor.completion_preview_mode`, default: Always). */
+  CompletionPreviewMode completionPreviewMode() const;
+  /** @brief Sets and persists `editor.completion_preview_mode` and notifies live observers. */
+  void setCompletionPreviewMode(CompletionPreviewMode mode);
+  /** @brief Registers a `QPointer`-guarded listener invoked whenever `completionPreviewMode()` changes. */
+  void registerCompletionPreviewModeListener(
+      QObject* context, std::function<void(CompletionPreviewMode)> callback);
   /** @brief Returns the minimum typed identifier characters before auto-triggering LSP completion (`editor.lsp_completion_min_chars`, default: 3, clamped 1..10). */
   int lspCompletionMinChars() const;
   /** @brief Sets and persists `editor.lsp_completion_min_chars` clamped to 1..10. */
@@ -699,6 +712,7 @@ class ConfigManager {
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_semanticHighlightingListeners; ///< Live LSP semantic-highlighting & inactive-dimming observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_gitBlameGutterListeners; ///< Live multi-pane Git Blame gutter visibility observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_relativeLineNumbersListeners; ///< Live hybrid relative line number observers.
+  std::vector<std::pair<QPointer<QObject>, std::function<void(CompletionPreviewMode)>>> m_completionPreviewModeListeners; ///< Live completion documentation preview mode observers.
 
   static constexpr const char* kOrg = "gridlock"; ///< QSettings organization identifier.
   static constexpr const char* kApp = "debugger"; ///< QSettings application identifier.

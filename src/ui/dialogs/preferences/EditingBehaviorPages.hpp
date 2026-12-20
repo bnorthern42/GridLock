@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include "../../../core/managers/ConfigManager.hpp"
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QLineEdit>
@@ -45,6 +47,8 @@ public:
     void setEdgeColumnLineColor(const QString& colorHex);
     /// @brief Returns the minimum typed identifier length before auto-triggering LSP completion.
     int lspCompletionMinChars() const;
+    /// @brief Returns the configured completion documentation preview mode (`Always` or `HoverOnly`).
+    core::ConfigManager::CompletionPreviewMode completionPreviewMode() const;
     /// @brief Returns true if rainbow bracket matching is enabled.
     bool rainbowBrackets() const;
     /// @brief Returns true if data-document (JSON/TOML/YAML) highlighting is enabled.
@@ -96,6 +100,7 @@ private:
     QPushButton* m_edgeColumnLineResetBtn = nullptr;
     QString m_edgeColumnLineColor;
     QSpinBox* m_lspCompletionMinCharsBox = nullptr;
+    QComboBox* m_completionPreviewModeCombo = nullptr;
     QCheckBox* m_rainbowBracketsCheck = nullptr;
     QCheckBox* m_dataDocHighlightingCheck = nullptr;
     QCheckBox* m_inlineVarValuesCheck = nullptr;

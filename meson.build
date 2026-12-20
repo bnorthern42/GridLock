@@ -672,7 +672,7 @@ ui_src_files = [
   'src/ui/dialogs/calculator/CalculatorEngine.cpp', 'src/ui/dialogs/calculator/ProgrammerCalculatorDialog.cpp',
   'src/ui/dialogs/memory/StructLayoutDialog.cpp',
   'src/ui/dialogs/debugger/AttachProcessDialog.cpp', 'src/ui/dialogs/debugger/CheckpointDialog.cpp',
-  'src/ui/dialogs/debugger/ConditionalBreakpointDialog.cpp', 'src/ui/dialogs/debugger/LspCompletionPopup.cpp',
+  'src/ui/dialogs/debugger/ConditionalBreakpointDialog.cpp', 'src/ui/dialogs/debugger/CompletionDocFormatter.cpp', 'src/ui/dialogs/debugger/LspCompletionPopup.cpp',
   'src/ui/dialogs/debugger/SignalCatchpointDialog.cpp',
   'src/ui/dialogs/debugger/EventPointEditorDialog.cpp', 'src/ui/dialogs/debugger/EventPointEditorDialogSync.cpp',
   'src/ui/widgets/debugger/ActionPipelineEditorWidget.cpp',

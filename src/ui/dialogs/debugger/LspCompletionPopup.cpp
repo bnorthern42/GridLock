@@ -5,10 +5,8 @@
  */
 
 #include "ConditionalBreakpointDialog.hpp"
+#include "CompletionDocFormatter.hpp"
 
-#include "../../views/editor/SnippetSyntaxHighlighter.hpp"
-#include "../../../core/editor/SnippetEngine.hpp"
-#include "../../../core/editor/SnippetRegistry.hpp"
 #include "../../../core/lsp/FortlsLspClient.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
@@ -19,26 +17,19 @@
 #include <QApplication>
 #include <QColor>
 #include <QFont>
-#include <QFrame>
 #include <QGuiApplication>
-#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QHideEvent>
 #include <QKeyEvent>
-#include <QLabel>
 #include <QMouseEvent>
 #include <QMoveEvent>
 #include <QPainter>
-#include <QPainterPath>
-#include <QRegularExpression>
 #include <QResizeEvent>
 #include <QScreen>
 #include <QShowEvent>
-#include <QTextEdit>
 #include <QTimer>
 #include <QToolButton>
 #include <QTreeWidgetItem>
-#include <QVBoxLayout>
 #include <QWindow>
 
 #include <algorithm>
@@ -46,36 +37,6 @@
 namespace gridlock::ui {
 
 namespace {
-
-QString formatExpandedSnippetPreview(const QString& rawBody) {
-  const auto parsed = core::editor::SnippetEngine::parse(rawBody.toStdString());
-  QString text = QString::fromStdString(parsed.expandedText);
-
-  QStringList stopLabels;
-  for (const auto& ts : parsed.tabStops) {
-    if (ts.index > 0 && !ts.spans.empty()) {
-      const auto sp = ts.spans.front();
-      const std::string defVal =
-          (sp.end >= sp.start && sp.end <= parsed.expandedText.size())
-              ? parsed.expandedText.substr(sp.start, sp.end - sp.start)
-              : std::string{};
-      stopLabels.append(defVal.empty()
-                            ? QStringLiteral("$%1").arg(ts.index)
-                            : QStringLiteral("$%1=%2")
-                                  .arg(ts.index)
-                                  .arg(QString::fromStdString(defVal)));
-    }
-  }
-  if (!stopLabels.isEmpty()) {
-    text += QStringLiteral("\n// Tab-stops: ") + stopLabels.join(QStringLiteral(" -> "));
-  }
-  return text;
-}
-
-constexpr Qt::WindowFlags kCompletionPopupWindowFlags =
-    (Qt::ToolTip | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus |
-     Qt::NoDropShadowWindowHint) &
-    ~Qt::WindowStaysOnTopHint;
 
 struct ScopedBoolGuard final {
   bool& flag;
@@ -88,151 +49,11 @@ struct ScopedBoolGuard final {
 
 }  // namespace
 
-class LspCompletionPreviewDrawer final : public QFrame {
- public:
-  explicit LspCompletionPreviewDrawer(QWidget* parent = nullptr) : QFrame(parent) {
-    setObjectName(QStringLiteral("lspCompletionPreviewDrawer"));
-    setWindowFlags(kCompletionPopupWindowFlags);
-    setAttribute(Qt::WA_TranslucentBackground, true);
-    setAttribute(Qt::WA_ShowWithoutActivating, true);
-    setFocusPolicy(Qt::NoFocus);
-    setFixedWidth(360);
-
-    auto* root = new QVBoxLayout(this);
-    root->setContentsMargins(12, 10, 12, 10);
-    root->setSpacing(6);
-
-    m_titleLabel = new QLabel(this);
-    QFont tf = m_titleLabel->font();
-    tf.setBold(true);
-    m_titleLabel->setFont(tf);
-    m_titleLabel->setWordWrap(true);
-    root->addWidget(m_titleLabel);
-
-    m_metaLabel = new QLabel(this);
-    m_metaLabel->setWordWrap(true);
-    root->addWidget(m_metaLabel);
-
-    m_divider = new QFrame(this);
-    m_divider->setFixedHeight(1);
-    root->addWidget(m_divider);
-
-    m_descLabel = new QLabel(this);
-    m_descLabel->setWordWrap(true);
-    root->addWidget(m_descLabel);
-
-    m_bodyView = new QTextEdit(this);
-    m_bodyView->setReadOnly(true);
-    m_bodyView->setFocusPolicy(Qt::NoFocus);
-    if (m_bodyView->viewport()) m_bodyView->viewport()->setFocusPolicy(Qt::NoFocus);
-    m_bodyView->setFrameShape(QFrame::NoFrame);
-    m_bodyView->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_syntaxHighlighter = new SnippetSyntaxHighlighter(m_bodyView->document());
-    root->addWidget(m_bodyView, 1);
-
-    reloadChrome();
-  }
-
-  void reloadChrome() {
-    const auto pal = core::managers::ThemeManager::activePalette();
-    m_titleLabel->setStyleSheet(QStringLiteral("color: %1;").arg(pal.textHex));
-    m_metaLabel->setStyleSheet(QStringLiteral("color: %1;").arg(pal.accentHex));
-    m_descLabel->setStyleSheet(QStringLiteral("color: %1;").arg(pal.mutedTextHex));
-    m_divider->setStyleSheet(
-        QStringLiteral("background-color: %1; border: none;").arg(pal.borderHex));
-    m_bodyView->setFont(core::managers::ThemeManager::codeFont());
-    m_bodyView->setStyleSheet(
-        QStringLiteral("QTextEdit { background: %1; color: %2; border-radius: 5px; padding: 5px; }")
-            .arg(pal.headerHex, pal.textHex));
-    if (m_syntaxHighlighter) m_syntaxHighlighter->refreshColors();
-    update();
-  }
-
-  void setSnippetContent(const core::ClangdLspClient::LspCompletionItem& item) {
-    QString name = item.snippetName;
-    QString lang = item.snippetLanguage;
-    QString ver = item.snippetVersion;
-    QString origin = item.snippetPackOrigin;
-    QString desc = item.documentation.isEmpty() ? item.detailType : item.documentation;
-
-    if (name.isEmpty() || lang.isEmpty() || origin.isEmpty()) {
-      for (const auto& sn : core::editor::SnippetRegistry::allResolvedSnippets()) {
-        if (sn.prefix == item.label) {
-          if (name.isEmpty()) name = sn.label;
-          if (lang.isEmpty()) lang = sn.language;
-          if (ver.isEmpty()) ver = sn.version;
-          if (desc.isEmpty()) desc = sn.description;
-          if (origin.isEmpty()) {
-            origin = (sn.origin == core::editor::SnippetOrigin::Workspace)
-                         ? QStringLiteral("Workspace")
-                     : (sn.origin == core::editor::SnippetOrigin::ImportedPack)
-                         ? QStringLiteral("snippets-%1.toml").arg(sn.packSlug)
-                         : QStringLiteral("Global");
-          }
-          break;
-        }
-      }
-    }
-    if (name.isEmpty()) name = item.label;
-    if (ver.isEmpty()) ver = QStringLiteral("1.0.0");
-    if (lang.isEmpty()) lang = QStringLiteral("CODE");
-    if (origin.isEmpty()) origin = QStringLiteral("Global");
-
-    m_titleLabel->setText(QStringLiteral("%1  [%2]").arg(name, item.label));
-    m_metaLabel->setText(QStringLiteral("Snippet • %1 • v%2 • %3")
-                             .arg(lang.toUpper(), ver, origin));
-    m_descLabel->setText(desc);
-    m_descLabel->setVisible(!desc.trimmed().isEmpty());
-    const QString body = item.insertText.isEmpty() ? item.label : item.insertText;
-    if (m_syntaxHighlighter) m_syntaxHighlighter->setLanguage(lang);
-    m_bodyView->setPlainText(formatExpandedSnippetPreview(body));
-  }
-
-  void setSymbolContent(const core::ClangdLspClient::LspCompletionItem& item, bool resolving) {
-    m_titleLabel->setText(item.label);
-    m_metaLabel->setText(QStringLiteral("%1  •  %2")
-                             .arg(item.kindLabel.isEmpty() ? QStringLiteral("Symbol") : item.kindLabel,
-                                  item.detailType.isEmpty() ? QStringLiteral("auto") : item.detailType));
-    m_descLabel->setVisible(false);
-
-    const QString doc =
-        !item.documentation.trimmed().isEmpty()
-            ? item.documentation.trimmed()
-            : (resolving ? QObject::tr("Resolving documentation...")
-                         : QStringLiteral("Signature: %1 %2").arg(item.detailType, item.label));
-    if (m_syntaxHighlighter) m_syntaxHighlighter->setLanguage(QStringLiteral("cpp"));
-    m_bodyView->setPlainText(doc);
-  }
-
-  [[nodiscard]] QString titleText() const { return m_titleLabel->text(); }
-  [[nodiscard]] QString metaText() const { return m_metaLabel->text(); }
-  [[nodiscard]] QString bodyText() const { return m_bodyView->toPlainText(); }
-
- protected:
-  void paintEvent(QPaintEvent*) override {
-    const auto pal = core::managers::ThemeManager::activePalette();
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing, true);
-    QPainterPath path;
-    path.addRoundedRect(QRectF(rect()).adjusted(0.75, 0.75, -0.75, -0.75), 8.0, 8.0);
-    p.fillPath(path, QColor(pal.canvasHex));
-    p.setPen(QPen(QColor(pal.accentHex), 1.0));
-    p.drawPath(path);
-  }
-
- private:
-  QLabel* m_titleLabel = nullptr;
-  QLabel* m_metaLabel = nullptr;
-  QFrame* m_divider = nullptr;
-  QLabel* m_descLabel = nullptr;
-  QTextEdit* m_bodyView = nullptr;
-  SnippetSyntaxHighlighter* m_syntaxHighlighter = nullptr;
-};
-
 LspCompletionPopup::LspCompletionPopup(QWidget* parent)
     : QTreeWidget(parent),
       m_previewDrawer(new LspCompletionPreviewDrawer(parent ? parent->window() : nullptr)),
-      m_resolveTimer(new QTimer(this)) {
+      m_resolveTimer(new QTimer(this)),
+      m_hoverHideTimer(new QTimer(this)) {
   setObjectName(QStringLiteral("lspCompletionPopup"));
   setWindowFlags(kCompletionPopupWindowFlags);
   setAttribute(Qt::WA_ShowWithoutActivating, true);
@@ -270,6 +91,11 @@ LspCompletionPopup::LspCompletionPopup(QWidget* parent)
   setColumnWidth(2, 0);
 
   m_previewDrawerEnabled = core::ConfigManager::instance().showCompletionPreviewDrawer();
+  m_previewMode = core::ConfigManager::instance().completionPreviewMode();
+  core::ConfigManager::instance().registerCompletionPreviewModeListener(
+      this, [this](core::ConfigManager::CompletionPreviewMode mode) {
+        setCompletionPreviewMode(mode, false);
+      });
 
   m_drawerToggleBtn = new QToolButton(this);
   m_drawerToggleBtn->setObjectName(QStringLiteral("lspPreviewDrawerToggleBtn"));
@@ -278,13 +104,26 @@ LspCompletionPopup::LspCompletionPopup(QWidget* parent)
   m_drawerToggleBtn->setFixedSize(20, 20);
   m_drawerToggleBtn->setToolTip(tr("Toggle Detail & Snippet Preview Drawer (Ctrl+Space / Ctrl+Q)"));
   m_drawerToggleBtn->setAccessibleName(tr("Toggle Completion Preview Drawer"));
+  m_drawerToggleBtn->installEventFilter(this);
   connect(m_drawerToggleBtn, &QToolButton::clicked, this,
           &LspCompletionPopup::togglePreviewDrawer);
+  if (viewport()) viewport()->installEventFilter(this);
+  if (m_previewDrawer) m_previewDrawer->installEventFilter(this);
 
   m_resolveTimer->setSingleShot(true);
   m_resolveTimer->setInterval(80);
   connect(m_resolveTimer, &QTimer::timeout, this,
           &LspCompletionPopup::requestDeferredResolveForCurrent);
+
+  m_hoverHideTimer->setSingleShot(true);
+  m_hoverHideTimer->setInterval(60);
+  connect(m_hoverHideTimer, &QTimer::timeout, this, [this]() {
+    if (m_previewMode == core::ConfigManager::CompletionPreviewMode::HoverOnly &&
+        !m_manualDrawerOverride && !m_infoBtnHovered && !m_itemHovered && !m_drawerHovered &&
+        m_previewDrawer) {
+      m_previewDrawer->hide();
+    }
+  });
 
   connect(&core::ClangdLspClient::instance(), &core::ClangdLspClient::completionItemResolved,
           this, [this](int reqId, const QString& doc, const QString& det) {
@@ -303,6 +142,9 @@ LspCompletionPopup::LspCompletionPopup(QWidget* parent)
   connect(&core::managers::ThemeManager::instance(),
           &core::managers::ThemeManager::themeChanged, this,
           [this](const QString&) { reloadStyle(); });
+  connect(&core::managers::ThemeManager::instance(),
+          &core::managers::ThemeManager::themeModeChanged, this,
+          [this](bool) { reloadStyle(); });
 
   connect(this, &QTreeWidget::currentItemChanged, this,
           [this](QTreeWidgetItem* current, QTreeWidgetItem*) {
@@ -315,7 +157,10 @@ LspCompletionPopup::LspCompletionPopup(QWidget* parent)
     if (!hovered) return;
     bool ok = false;
     const int idx = hovered->data(1, Qt::UserRole + 1).toInt(&ok);
-    if (ok) updatePreviewForIndex(idx);
+    if (!ok) return;
+    m_itemHovered = true;
+    m_hoverHideTimer->stop();
+    updatePreviewForIndex(idx);
   });
 
   connect(this, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* item) {
@@ -356,22 +201,75 @@ QString LspCompletionPopup::previewDrawerBodyText() const {
   return m_previewDrawer ? m_previewDrawer->bodyText() : QString();
 }
 
+QString LspCompletionPopup::previewDrawerBodyHtml() const {
+  return m_previewDrawer ? m_previewDrawer->bodyHtml() : QString();
+}
+
+bool LspCompletionPopup::shouldShowPreviewDrawer() const {
+  if (!m_previewDrawer || m_items.isEmpty() || !canShowPopup()) return false;
+  if (m_previewMode == core::ConfigManager::CompletionPreviewMode::HoverOnly) {
+    return m_manualDrawerOverride || m_infoBtnHovered || m_itemHovered || m_drawerHovered;
+  }
+  return m_previewDrawerEnabled;
+}
+
+void LspCompletionPopup::showPreviewDrawerIfReady() {
+  if (!isVisible() || !shouldShowPreviewDrawer()) return;
+  ScopedBoolGuard guard(m_inShowTransition);
+  bindTransientParent(m_previewDrawer);
+  syncPreviewDrawerGeometry();
+  m_previewDrawer->show();
+}
+
+void LspCompletionPopup::scheduleHoverDrawerHide() {
+  if (m_previewMode == core::ConfigManager::CompletionPreviewMode::HoverOnly &&
+      !m_manualDrawerOverride && !m_infoBtnHovered && !m_itemHovered && !m_drawerHovered) {
+    m_hoverHideTimer->start();
+  }
+}
+
+void LspCompletionPopup::setCompletionPreviewMode(
+    core::ConfigManager::CompletionPreviewMode mode, bool persist) {
+  m_previewMode = mode;
+  if (persist) core::ConfigManager::instance().setCompletionPreviewMode(mode);
+  if (mode == core::ConfigManager::CompletionPreviewMode::HoverOnly) {
+    if (!shouldShowPreviewDrawer() && m_previewDrawer) m_previewDrawer->hide();
+  } else if (isVisible() && m_activePreviewIndex >= 0 && shouldShowPreviewDrawer()) {
+    updatePreviewForIndex(m_activePreviewIndex);
+  }
+  reloadStyle();
+}
+
 void LspCompletionPopup::setPreviewDrawerEnabled(bool enabled, bool persist) {
   m_previewDrawerEnabled = enabled;
   if (persist) core::ConfigManager::instance().setShowCompletionPreviewDrawer(enabled);
   if (!enabled && m_previewDrawer) {
+    m_manualDrawerOverride = false;
     m_previewDrawer->hide();
   } else if (enabled && isVisible() && m_activePreviewIndex >= 0 && canShowPopup()) {
-    ScopedBoolGuard guard(m_inShowTransition);
+    if (m_previewMode == core::ConfigManager::CompletionPreviewMode::HoverOnly) {
+      m_manualDrawerOverride = true;
+    }
     updatePreviewForIndex(m_activePreviewIndex);
-    bindTransientParent(m_previewDrawer);
-    syncPreviewDrawerGeometry();
-    m_previewDrawer->show();
   }
   reloadStyle();
 }
 
 void LspCompletionPopup::togglePreviewDrawer() {
+  if (m_previewMode == core::ConfigManager::CompletionPreviewMode::HoverOnly) {
+    const bool currentlyShown = m_previewDrawer && m_previewDrawer->isVisible();
+    m_manualDrawerOverride = !currentlyShown;
+    if (!m_manualDrawerOverride) {
+      m_infoBtnHovered = false;
+      m_itemHovered = false;
+      m_drawerHovered = false;
+      if (m_previewDrawer) m_previewDrawer->hide();
+    } else if (isVisible() && m_activePreviewIndex >= 0) {
+      updatePreviewForIndex(m_activePreviewIndex);
+    }
+    reloadStyle();
+    return;
+  }
   setPreviewDrawerEnabled(!m_previewDrawerEnabled, true);
 }
 
@@ -439,7 +337,11 @@ void LspCompletionPopup::reloadStyle() {
     }
   }
   if (m_drawerToggleBtn) {
-    const QColor btnCol(m_previewDrawerEnabled ? pal.accentHex : pal.mutedTextHex);
+    const bool activeBtn =
+        (m_previewMode == core::ConfigManager::CompletionPreviewMode::HoverOnly)
+            ? (m_manualDrawerOverride || (m_previewDrawer && m_previewDrawer->isVisible()))
+            : m_previewDrawerEnabled;
+    const QColor btnCol(activeBtn ? pal.accentHex : pal.mutedTextHex);
     m_drawerToggleBtn->setIcon(core::managers::ThemeManager::faIcon(fa::fa_solid, fa::fa_circle_info, btnCol));
     m_drawerToggleBtn->setIconSize(QSize(13, 13));
     m_drawerToggleBtn->setStyleSheet(
@@ -549,16 +451,11 @@ void LspCompletionPopup::updatePreviewForIndex(int index) {
     const bool needsResolve =
         item.documentation.trimmed().isEmpty() && !item.rawLspItem.isEmpty();
     m_previewDrawer->setSymbolContent(item, needsResolve);
-    if (needsResolve && m_previewDrawerEnabled) {
+    if (needsResolve && shouldShowPreviewDrawer()) {
       m_resolveTimer->start();
     }
   }
-  if (isVisible() && m_previewDrawerEnabled && canShowPopup()) {
-    ScopedBoolGuard guard(m_inShowTransition);
-    bindTransientParent(m_previewDrawer);
-    syncPreviewDrawerGeometry();
-    m_previewDrawer->show();
-  }
+  showPreviewDrawerIfReady();
 }
 
 void LspCompletionPopup::requestDeferredResolveForCurrent() {
@@ -679,12 +576,12 @@ void LspCompletionPopup::paintEvent(QPaintEvent* event) {
 void LspCompletionPopup::resizeEvent(QResizeEvent* event) {
   QTreeWidget::resizeEvent(event);
   updateColumnWidths();
-  if (isVisible() && m_previewDrawerEnabled && m_previewDrawer) syncPreviewDrawerGeometry();
+  if (isVisible() && m_previewDrawer && m_previewDrawer->isVisible()) syncPreviewDrawerGeometry();
 }
 
 void LspCompletionPopup::moveEvent(QMoveEvent* event) {
   QTreeWidget::moveEvent(event);
-  if (isVisible() && m_previewDrawerEnabled && m_previewDrawer) syncPreviewDrawerGeometry();
+  if (isVisible() && m_previewDrawer && m_previewDrawer->isVisible()) syncPreviewDrawerGeometry();
 }
 
 bool LspCompletionPopup::canShowPopup() const {
@@ -700,6 +597,31 @@ bool LspCompletionPopup::canShowPopup() const {
 bool LspCompletionPopup::eventFilter(QObject* watched, QEvent* event) {
   if (isVisible() && event) {
     switch (event->type()) {
+      case QEvent::Enter:
+        if (watched == m_drawerToggleBtn) {
+          m_infoBtnHovered = true;
+          m_hoverHideTimer->stop();
+          if (m_previewMode == core::ConfigManager::CompletionPreviewMode::HoverOnly) {
+            const int idx = (m_activePreviewIndex >= 0) ? m_activePreviewIndex : 0;
+            if (idx < m_items.size()) updatePreviewForIndex(idx);
+          }
+        } else if (m_previewDrawer && watched == m_previewDrawer) {
+          m_drawerHovered = true;
+          m_hoverHideTimer->stop();
+        }
+        break;
+      case QEvent::Leave:
+        if (watched == m_drawerToggleBtn) {
+          m_infoBtnHovered = false;
+          scheduleHoverDrawerHide();
+        } else if (watched == viewport() || watched == this) {
+          m_itemHovered = false;
+          scheduleHoverDrawerHide();
+        } else if (m_previewDrawer && watched == m_previewDrawer) {
+          m_drawerHovered = false;
+          scheduleHoverDrawerHide();
+        }
+        break;
       case QEvent::ApplicationDeactivate:
         if (!m_inShowTransition) hide();
         break;
@@ -793,15 +715,22 @@ void LspCompletionPopup::showEvent(QShowEvent* event) {
     if (windowHandle()) windowHandle()->setPosition(m_lastClampedRect.topLeft());
   }
   updateColumnWidths();
-  if (m_previewDrawerEnabled && m_previewDrawer && !m_items.isEmpty() && canShowPopup()) {
+  if (shouldShowPreviewDrawer()) {
     bindTransientParent(m_previewDrawer);
     syncPreviewDrawerGeometry();
     m_previewDrawer->show();
+  } else if (m_previewDrawer && m_previewDrawer->isVisible()) {
+    m_previewDrawer->hide();
   }
 }
 
 void LspCompletionPopup::hideEvent(QHideEvent* event) {
   m_resolveTimer->stop();
+  m_hoverHideTimer->stop();
+  m_manualDrawerOverride = false;
+  m_infoBtnHovered = false;
+  m_itemHovered = false;
+  m_drawerHovered = false;
   if (m_previewDrawer) m_previewDrawer->hide();
   QTreeWidget::hideEvent(event);
 }
@@ -850,7 +779,7 @@ void LspCompletionPopup::positionBelow(const QPoint& globalTopLeft, int preferre
   setGeometry(clamped);
   if (windowHandle()) windowHandle()->setPosition(clamped.topLeft());
   updateColumnWidths();
-  if (isVisible() && m_previewDrawerEnabled) syncPreviewDrawerGeometry();
+  if (isVisible() && m_previewDrawer && m_previewDrawer->isVisible()) syncPreviewDrawerGeometry();
 }
 
 bool LspCompletionPopup::selectCurrent() {

@@ -376,6 +376,57 @@ void ConfigManager::setShowCompletionPreviewDrawer(bool enabled) {
   m_cachedDebuggerIniMtimeMs = -2;
 }
 
+ConfigManager::CompletionPreviewMode ConfigManager::completionPreviewMode() const {
+  auto parseMode = [](const QString& raw) -> CompletionPreviewMode {
+    const QString norm = raw.trimmed().toLower();
+    if (norm == QLatin1String("hover_only") || norm == QLatin1String("hover") ||
+        norm == QLatin1String("on_hover")) {
+      return CompletionPreviewMode::HoverOnly;
+    }
+    return CompletionPreviewMode::Always;
+  };
+  const QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("editor/completion_preview_mode"))) {
+    return parseMode(s.value(QStringLiteral("editor/completion_preview_mode"),
+                             QStringLiteral("always")).toString());
+  }
+  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (const auto* v = ed->get("completion_preview_mode"); v && v->is_string()) {
+      return parseMode(QString::fromStdString(v->as_string()->get()));
+    }
+  }
+  return CompletionPreviewMode::Always;
+}
+
+void ConfigManager::setCompletionPreviewMode(CompletionPreviewMode mode) {
+  const char* keyVal =
+      (mode == CompletionPreviewMode::HoverOnly) ? "hover_only" : "always";
+  toml::table edTbl;
+  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
+  edTbl.insert_or_assign("completion_preview_mode", std::string(keyVal));
+  m_tomlState->config.insert_or_assign("editor", edTbl);
+  saveGlobalConfig();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("editor/completion_preview_mode"), QString::fromLatin1(keyVal));
+  s.sync();
+  m_cachedDebuggerIniMtimeMs = -2;
+  const auto snap = m_completionPreviewModeListeners;
+  for (const auto& [ctx, cb] : snap) {
+    if (ctx && cb) cb(mode);
+  }
+}
+
+void ConfigManager::registerCompletionPreviewModeListener(
+    QObject* context, std::function<void(CompletionPreviewMode)> callback) {
+  if (!context || !callback) return;
+  m_completionPreviewModeListeners.erase(
+      std::remove_if(m_completionPreviewModeListeners.begin(),
+                     m_completionPreviewModeListeners.end(),
+                     [](const auto& entry) { return entry.first.isNull(); }),
+      m_completionPreviewModeListeners.end());
+  m_completionPreviewModeListeners.emplace_back(QPointer<QObject>(context), std::move(callback));
+}
+
 int ConfigManager::lspCompletionMinChars() const {
   const QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   if (s.contains(QStringLiteral("editor/lsp_completion_min_chars"))) {
