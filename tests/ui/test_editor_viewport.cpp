@@ -302,6 +302,22 @@ class EditorViewportTests : public QObject {
     QCOMPARE(viewport.buffer_line_to_visual_row(1), static_cast<size_t>(1));
     QVERIFY(viewport.horizontalScrollBar()->maximum() > 0);
   }
+
+  void testTopInsetBreathingRoomAboveLineOne() {
+    gridlock::core::editor::BufferEngine engine("#include <iostream>\nint main() { return 0; }\n");
+    gridlock::ui::editor::EditorViewport viewport;
+    viewport.set_editor_font(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    viewport.set_buffer(&engine);
+    viewport.resize(400, 200);
+    viewport.show();
+    QCoreApplication::processEvents();
+
+    QVERIFY2(viewport.top_padding_px() >= 6.0,
+             "EditorViewport top inset must provide clear vertical breathing room above line 1");
+    const QRect line1Caret = viewport.byte_to_cursor_rect(0);
+    QVERIFY2(line1Caret.top() >= 6,
+             qPrintable(QStringLiteral("Expected line 1 caret top >= 6px, got %1").arg(line1Caret.top())));
+  }
 };
 
 }  // namespace

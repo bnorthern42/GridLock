@@ -135,7 +135,7 @@ void LineNumberArea::contextMenuEvent(QContextMenuEvent* event) { if (event) eve
 QPointF SourceCodeView::contentOffset() const {
     const qreal sx = horizontalScrollBar() ? static_cast<qreal>(horizontalScrollBar()->value()) : 0.0;
     const qreal sy = verticalScrollBar() ? static_cast<qreal>(verticalScrollBar()->value()) : 0.0;
-    const qreal topPad = m_editorViewport ? m_editorViewport->top_padding_px() : 4.0;
+    const qreal topPad = m_editorViewport ? m_editorViewport->top_padding_px() : 7.0;
     return QPointF(-sx, topPad - sy);
 }
 

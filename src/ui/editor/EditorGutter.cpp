@@ -619,7 +619,7 @@ qreal EditorGutter::line_height_px() const {
 }
 
 qreal EditorGutter::top_padding_px() const {
-  return (m_viewport != nullptr) ? m_viewport->top_padding_px() : 4.0;
+  return (m_viewport != nullptr) ? m_viewport->top_padding_px() : 7.0;
 }
 
 int EditorGutter::scroll_y_px() const {

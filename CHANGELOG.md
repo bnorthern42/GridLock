@@ -66,6 +66,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added missing subdirectory `README.md` guides across the source, header, and test trees.
 
 ### Fixed
+- Tightened editor tab height and borders and added vertical breathing room below the tab bar so top lines of code no longer appear crowded or overlapped.
 - Fixed a freeze/crash (runaway memory/refresh loop) and unintended switch to the Debug perspective when enabling the Git dock from Preferences, keeping sibling bottom docks and the bottom tool window rail visible.
 - Fixed light-mode theming in the **Find in Files** pane and corrected light color scheme palettes for consistent contrast.
 - Fixed **Watch** dock header styling in light themes and prevented narrow toolbar layouts from wrapping awkwardly.

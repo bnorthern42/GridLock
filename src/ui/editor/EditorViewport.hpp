@@ -386,7 +386,7 @@ class EditorViewport : public QAbstractScrollArea {
   bool m_stickyCacheValid = false;
   qreal m_leftPaddingPx = 6.0;
   qreal m_rightPaddingPx = 24.0;
-  qreal m_topPaddingPx = 4.0;
+  qreal m_topPaddingPx = 7.0;
   qreal m_bottomPaddingPx = 12.0;
   mutable qreal m_maxKnownWidthPx = 0.0;
   OverlayPainter m_overlayPainter;

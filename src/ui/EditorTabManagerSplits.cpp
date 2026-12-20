@@ -12,6 +12,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFontMetrics>
 #include <QGuiApplication>
 #include <QMenu>
 #include <QSettings>
@@ -147,9 +148,13 @@ void EditorTabManager::updateSplitFocusStyles() {
     const QString surfaceHex = pal.canvasHex.isEmpty() ? fallbackPal.canvasHex : pal.canvasHex;
     const QString bgHex = pal.headerHex.isEmpty() ? fallbackPal.headerHex : pal.headerHex;
     const QString textHex = pal.textHex.isEmpty() ? fallbackPal.textHex : pal.textHex;
+    const QString hoverHex = pal.hoverHex.isEmpty() ? fallbackPal.hoverHex : pal.hoverHex;
+    const QFont uiF = core::managers::ThemeManager::uiFont();
+    const int uiFmH = QFontMetrics(uiF).height();
+    const int slimTabMinH = (std::max)(18, uiFmH + 2);
 
     QColor mutedText(textHex);
-    mutedText.setAlpha(155);
+    mutedText.setAlpha(165);
     const QString mutedRgba = QStringLiteral("rgba(%1,%2,%3,%4)")
                                   .arg(mutedText.red())
                                   .arg(mutedText.green())
@@ -161,20 +166,32 @@ void EditorTabManager::updateSplitFocusStyles() {
         tabs->setProperty("activeSplitPane", isActivePane);
         const QString selIndicator = isActivePane ? accentHex : borderHex;
         const QString selText = isActivePane ? textHex : mutedRgba;
-        const QString topBarAccent = (m_splitActive && isActivePane)
-                                         ? QStringLiteral("border-top: 2px solid %1;").arg(accentHex)
-                                         : QStringLiteral("border-top: 2px solid transparent;");
+        const QString topBarAccent =
+            m_splitActive
+                ? (isActivePane ? QStringLiteral("border-top: 2px solid %1;").arg(accentHex)
+                                : QStringLiteral("border-top: 2px solid transparent;"))
+                : QStringLiteral("border-top: none;");
         const QString qss = QStringLiteral(
-            "QTabWidget#%1 { %2 }"
-            "QTabWidget#%1 > QTabBar { background-color: %3; border-bottom: 1px solid %4; }"
+            "QTabWidget#%1 { %2 border-left: none; border-right: none; border-bottom: none; }"
+            "QTabWidget#%1::pane { border: none; border-top: 1px solid %4; margin: 0px; padding: 0px; background-color: %6; }"
+            "QTabWidget#%1 > QTabBar { background-color: %3; border: none; qproperty-drawBase: 0; }"
             "QTabWidget#%1 > QTabBar::tab {"
-            "  background-color: %3; color: %5; padding: 4px 10px;"
-            "  border-right: 1px solid %4; border-bottom: 2px solid transparent;"
+            "  background-color: %3; color: %5; padding: 2px 9px; margin: 0px; min-height: %9px;"
+            "  border: none; border-right: 1px solid %4; border-bottom: 2px solid transparent;"
+            "}"
+            "QTabWidget#%1 > QTabBar::tab:hover {"
+            "  background-color: %10; color: %7;"
             "}"
             "QTabWidget#%1 > QTabBar::tab:selected {"
             "  background-color: %6; color: %7; border-bottom: 2px solid %8; font-weight: 600;"
+            "}"
+            "QTabWidget#%1 > QTabBar::close-button {"
+            "  subcontrol-origin: padding; subcontrol-position: right;"
+            "  margin: 0px 2px 0px 4px; padding: 1px;"
             "}")
-            .arg(tabs->objectName(), topBarAccent, bgHex, borderHex, mutedRgba, surfaceHex, selText, selIndicator);
+            .arg(tabs->objectName(), topBarAccent, bgHex, borderHex, mutedRgba, surfaceHex, selText, selIndicator)
+            .arg(slimTabMinH)
+            .arg(hoverHex);
         if (tabs->styleSheet() != qss) {
             tabs->setStyleSheet(qss);
         }

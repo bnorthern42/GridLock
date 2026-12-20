@@ -7,6 +7,9 @@
 
 #include "core/editor/BufferEngine.hpp"
 #include "core/managers/ConfigManager.hpp"
+#include <QFontMetrics>
+#include <QTabBar>
+#include "core/managers/ThemeManager.hpp"
 #include "ui/EditorTabManager.hpp"
 #include "ui/dialogs/preferences/EditingBehaviorPages.hpp"
 #include "ui/editor/EditorController.hpp"
@@ -362,6 +365,23 @@ void EmacsModeTests::testEditorTabManagerSplitsRapidOpenCloseTeardown() {
       if (SourceCodeView* v = tabMgr.openFile(p)) trackedViews.append(v);
     }
     QCOMPARE(tabMgr.primaryTabWidget()->count(), paths.size());
+
+    // Slim font-metric editor tabs and positive top viewport inset above line 1.
+    if (round == 0) {
+      QApplication::processEvents();
+      QTabBar* bar = tabMgr.primaryTabWidget()->tabBar();
+      QVERIFY(bar != nullptr);
+      const int uiFmH = QFontMetrics(gridlock::core::ThemeManager::uiFont()).height();
+      const int tabH = bar->tabRect(0).height();
+      QVERIFY2(tabH >= uiFmH + 4 && tabH <= uiFmH + 18,
+               qPrintable(QStringLiteral("Expected slim font-metric tab height near %1+8, got %2")
+                              .arg(uiFmH)
+                              .arg(tabH)));
+      auto* curView = tabMgr.currentSourceCodeView();
+      QVERIFY(curView != nullptr && curView->editorViewport() != nullptr);
+      QVERIFY2(curView->editorViewport()->top_padding_px() >= 6.0,
+               "EditorViewport top inset must be positive for top-line breathing room");
+    }
 
     SourceCodeView* splitV = tabMgr.openFileInSplit(paths[1], Qt::Horizontal);
     QVERIFY(splitV != nullptr);
