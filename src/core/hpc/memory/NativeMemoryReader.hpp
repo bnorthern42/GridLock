@@ -28,6 +28,16 @@ class NativeMemoryReader {
                                          uintptr_t baseAddress,
                                          size_t count);
 
+  /// @brief Detailed outcome of a local `process_vm_readv` exact byte read.
+  struct NativeReadResult {
+    std::vector<uint8_t> bytes;
+    int errorCode = 0;
+    bool partialRead = false;
+    size_t bytesRead = 0;
+    std::string errorDetail;
+    [[nodiscard]] bool ok() const noexcept { return errorCode == 0 && !partialRead && !bytes.empty(); }
+  };
+
   /// @brief Reads exactly `byteCount` raw bytes starting at `baseAddress` from local process `targetPid`.
   /// @param targetPid Target OS process ID.
   /// @param baseAddress Target virtual start address.
@@ -36,4 +46,9 @@ class NativeMemoryReader {
   static std::vector<uint8_t> readBytes(pid_t targetPid,
                                         uintptr_t baseAddress,
                                         size_t byteCount);
+
+  /// @brief Reads exactly `byteCount` raw bytes and returns structured `errno` / partial-read diagnostics.
+  static NativeReadResult readBytesDetailed(pid_t targetPid,
+                                            uintptr_t baseAddress,
+                                            size_t byteCount);
 };

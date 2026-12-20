@@ -13,11 +13,16 @@
 #include <cstring>
 #include <limits>
 
+#include <QComboBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPalette>
+#include <QPushButton>
 #include <QShowEvent>
+#include <QSpinBox>
+#include <QStackedWidget>
+#include <QTabWidget>
 #include <QTextCursor>
 #include <QTextEdit>
 
@@ -79,72 +84,251 @@ void MemView::setMemoryData(const QString& address, const QByteArray& data) {
     setMemoryData(static_cast<qint64>(startAddr), QString::fromLatin1(data.toHex()));
 }
 
-/** @brief Renders the visual diff output between two MPI ranks into the hex editor. */
+/** @brief Renders the visual diff output between two MPI ranks into the tabbed diff view. */
 void MemView::displayMemoryDiff(const gridlock::core::hpc::CompareResult& result, void* remoteAddr) {
+    MemoryDiffBatchResult batch;
+    batch.scope = MemoryCompareScope::Ranks;
+    batch.expression = QStringLiteral("0x%1").arg(reinterpret_cast<uintptr_t>(remoteAddr), 0, 16);
+    batch.requestedLength = static_cast<int>(result.baselineBuffer.size());
+    batch.baseline.rank = m_baselineRankBox ? m_baselineRankBox->value() : 0;
+    batch.baseline.label = QStringLiteral("Rank %1").arg(batch.baseline.rank);
+    batch.baseline.resolvedAddress = reinterpret_cast<uintptr_t>(remoteAddr);
+    batch.baseline.isBaseline = true;
+
+    MemoryDiffTargetEntry tgt;
+    tgt.rank = m_targetRankBox ? m_targetRankBox->value() : 1;
+    tgt.label = QStringLiteral("Rank %1").arg(tgt.rank);
+    tgt.resolvedAddress = reinterpret_cast<uintptr_t>(remoteAddr);
     if (!result.success) {
-        QMessageBox::warning(this, "Diff Failed", "Failed to read memory from one or both PIDs.");
-        return;
+        batch.baseline.error = QStringLiteral("Failed to read baseline memory");
+        tgt.error = QStringLiteral("Failed to read target memory");
+    } else {
+        batch.baseline.bytes = QByteArray(reinterpret_cast<const char*>(result.baselineBuffer.data()),
+                                          static_cast<qsizetype>(result.baselineBuffer.size()));
+        tgt.bytes = QByteArray(reinterpret_cast<const char*>(result.targetBuffer.data()),
+                               static_cast<qsizetype>(result.targetBuffer.size()));
+    }
+    batch.targets.append(std::move(tgt));
+    displayTabbedMemoryDiff(batch);
+}
+
+QString MemView::formatDiffTabHtml(const MemoryDiffTargetEntry& baseline,
+                                   const MemoryDiffTargetEntry& target,
+                                   int* diffCountOut) const {
+    if (diffCountOut) *diffCountOut = 0;
+    const auto pal = gridlock::core::ThemeManager::activePalette();
+    const QFont codeF = gridlock::core::ThemeManager::codeFont();
+    const double codePt = (std::max)(8.5, codeF.pointSizeF() > 0.0 ? codeF.pointSizeF() : 10.0);
+    const QString codeStack = gridlock::core::ThemeManager::codeFontCssStack();
+    const QString diffBg = pal.errorHex;
+    const QString diffFg = pal.contrastTextFor(diffBg);
+    const QString offsetHex = pal.isDark ? pal.successHex : pal.infoHex;
+
+    if (!target.error.isEmpty()) {
+        return QStringLiteral(
+            "<div style=\"font-family: %1; font-size: %2pt; padding: 10px; color: %3; "
+            "border: 1px solid %4; border-radius: 4px; background: %5;\">"
+            "<b>%6</b>: %7</div>")
+            .arg(codeStack, QString::number(codePt, 'f', 1), pal.errorHex, pal.errorHex,
+                 pal.surfaceHex, target.label.toHtmlEscaped(), target.error.toHtmlEscaped());
     }
 
-    const QFont diffCodeFont = gridlock::core::ThemeManager::codeFont();
-    const double diffPt = diffCodeFont.pointSizeF() > 0.0 ? diffCodeFont.pointSizeF() : 10.0;
-    QString html = QStringLiteral("<pre style=\"font-family: %1; font-size: %2pt; margin: 0;\">")
-                       .arg(gridlock::core::ThemeManager::codeFontCssStack(),
-                            QString::number(diffPt, 'f', 1));
-    const qint64 startAddress = reinterpret_cast<qint64>(remoteAddr);
+    const int typeIdx = m_typeBox ? m_typeBox->currentIndex() : 4;
+    const QByteArray& baseBytes = baseline.bytes;
+    const QByteArray& tgtBytes = target.bytes;
+    const int n = tgtBytes.size();
 
-    const auto pal = gridlock::core::ThemeManager::activePalette();
-    const QString offsetHex = pal.isDark ? pal.successHex : pal.infoHex;
-    const QString zeroHex = pal.disabledTextHex;
-    const QString nonZeroHex = pal.textHex;
-    const QString asciiHex = pal.isDark ? pal.successHex : pal.textHex;
+    QString html = QStringLiteral("<pre style=\"font-family: %1; font-size: %2pt; margin: 4px;\">")
+                       .arg(codeStack, QString::number(codePt, 'f', 1));
+    html += QStringLiteral("<span style=\"color: %1;\">%2 @ 0x%3 (%4 bytes)</span>\n")
+                .arg(pal.mutedTextHex, target.label.toHtmlEscaped())
+                .arg(target.resolvedAddress, 0, 16)
+                .arg(n);
 
-    const int byteCount = static_cast<int>(result.baselineBuffer.size());
-    m_changedByteCount = 0;
-    for (int i = 0; i < byteCount; i += 16) {
-        html += QString("<span style=\"color: %1;\">0x%2</span>  ")
-                    .arg(offsetHex, QString::number(static_cast<quint64>(startAddress + i), 16).rightJustified(16, '0').toUpper());
-
-        QString asciiPart = "| ";
-        for (int j = 0; j < 16; ++j) {
-            if (i + j < byteCount) {
-                const uint8_t baseByte = result.baselineBuffer[i + j];
-                const uint8_t targetByte = result.targetBuffer[i + j];
-                const bool diff = result.diffMask[i + j];
-                if (diff) m_changedByteCount++;
-
-                const QString byteStr = QString::number(targetByte, 16).rightJustified(2, '0').toUpper();
-                if (diff) {
-                    const QString tooltip = QString("Baseline: 0x%1 | Target: 0x%2")
-                                                .arg(QString::number(baseByte, 16).rightJustified(2, '0').toUpper(), byteStr);
-                    html += QString("<span style=\"color: %1; font-weight: bold;\" title=\"%2\">%3</span> ").arg(pal.errorHex, tooltip, byteStr);
-                } else if (targetByte == 0) {
-                    html += QString("<span style=\"color: %1;\">%2</span> ").arg(zeroHex, byteStr);
+    if (target.isBaseline) {
+        if (typeIdx == 0 || typeIdx == 1 || typeIdx == 2 || typeIdx == 3) {
+            const int stride = (typeIdx == 0 || typeIdx == 1) ? 4 : 8;
+            html += QStringLiteral("<span style=\"color: %1;\">OFFSET       VALUE (%2)</span>\n")
+                        .arg(pal.mutedTextHex, m_typeBox ? m_typeBox->currentText().toHtmlEscaped() : QStringLiteral("Bytes"));
+            for (int off = 0; off + stride <= n; off += stride) {
+                QString valStr;
+                if (typeIdx == 0) {
+                    int32_t v = 0; std::memcpy(&v, tgtBytes.constData() + off, sizeof(v));
+                    valStr = QString::number(v);
+                } else if (typeIdx == 1) {
+                    float v = 0.0f; std::memcpy(&v, tgtBytes.constData() + off, sizeof(v));
+                    valStr = QString::number(v, 'g', 7);
+                } else if (typeIdx == 2) {
+                    double v = 0.0; std::memcpy(&v, tgtBytes.constData() + off, sizeof(v));
+                    valStr = QString::number(v, 'g', 12);
                 } else {
-                    html += QString("<span style=\"color: %1; font-weight: 500;\">%2</span> ").arg(nonZeroHex, byteStr);
+                    uint64_t v = 0; std::memcpy(&v, tgtBytes.constData() + off, sizeof(v));
+                    valStr = QStringLiteral("0x%1").arg(v, 16, 16, QChar('0')).toUpper();
                 }
-
-                const char c = static_cast<char>(targetByte);
-                if (c >= 32 && c <= 126) {
-                    asciiPart += diff ? QString("<span style=\"color: %1; font-weight: bold;\">%2</span>").arg(pal.errorHex, QString(c).toHtmlEscaped())
-                                      : QString("<span style=\"color: %1;\">%2</span>").arg(asciiHex, QString(c).toHtmlEscaped());
-                } else {
-                    asciiPart += QString("<span style=\"color: %1;\">.</span>").arg(zeroHex);
+                html += QStringLiteral("<span style=\"color: %1;\">+0x%2</span>  <span style=\"color: %3;\">%4</span>\n")
+                            .arg(offsetHex)
+                            .arg(off, 4, 16, QChar('0')).toUpper()
+                            .arg(pal.textHex, valStr.toHtmlEscaped());
+            }
+        } else {
+            html += QStringLiteral("<span style=\"color: %1;\">OFFSET       BYTES</span>\n").arg(pal.mutedTextHex);
+            for (int off = 0; off < n; off += 16) {
+                html += QStringLiteral("<span style=\"color: %1;\">+0x%2</span>  ")
+                            .arg(offsetHex).arg(off, 4, 16, QChar('0')).toUpper();
+                for (int j = 0; j < 16 && off + j < n; ++j) {
+                    const uint8_t b = static_cast<uint8_t>(tgtBytes[off + j]);
+                    html += QStringLiteral("<span style=\"color: %1;\">%2</span> ")
+                                .arg(b == 0 ? pal.disabledTextHex : pal.textHex)
+                                .arg(b, 2, 16, QChar('0')).toUpper();
                 }
-            } else {
-                html += "   ";
+                html += QLatin1Char('\n');
             }
         }
-        html += " " + asciiPart + " |<br>";
+        html += QStringLiteral("</pre>");
+        return html;
     }
-    html += "</pre>";
 
-    m_dumpEdit->setHtml(html);
-    m_currentBaseAddress = static_cast<uint64_t>(startAddress);
-    m_previousBaseAddress = m_currentBaseAddress;
-    m_previousRawData = QByteArray(reinterpret_cast<const char*>(result.baselineBuffer.data()),
-                                   static_cast<qsizetype>(result.baselineBuffer.size()));
-    m_lastRawData = QByteArray(reinterpret_cast<const char*>(result.targetBuffer.data()), static_cast<qsizetype>(result.targetBuffer.size()));
+    int diffCount = 0;
+    const bool hasBase = baseline.ok();
+    if (typeIdx == 0 || typeIdx == 1 || typeIdx == 2 || typeIdx == 3) {
+        const int stride = (typeIdx == 0 || typeIdx == 1) ? 4 : 8;
+        const QString typeLabel = m_typeBox ? m_typeBox->currentText().toHtmlEscaped() : QStringLiteral("Word");
+        html += QStringLiteral("<span style=\"color: %1;\">OFFSET       BASELINE (%2)            TARGET (%2)</span>\n")
+                    .arg(pal.mutedTextHex, typeLabel);
+        for (int off = 0; off + stride <= n; off += stride) {
+            const bool baseAvail = hasBase && off + stride <= baseBytes.size();
+            const bool differs = baseAvail && (std::memcmp(baseBytes.constData() + off, tgtBytes.constData() + off, static_cast<size_t>(stride)) != 0);
+            if (differs) ++diffCount;
+            auto fmtElem = [typeIdx](const char* ptr) -> QString {
+                if (typeIdx == 0) { int32_t v = 0; std::memcpy(&v, ptr, sizeof(v)); return QString::number(v); }
+                if (typeIdx == 1) { float v = 0.0f; std::memcpy(&v, ptr, sizeof(v)); return QString::number(v, 'g', 7); }
+                if (typeIdx == 2) { double v = 0.0; std::memcpy(&v, ptr, sizeof(v)); return QString::number(v, 'g', 12); }
+                uint64_t v = 0; std::memcpy(&v, ptr, sizeof(v));
+                return QStringLiteral("0x%1").arg(v, 16, 16, QChar('0')).toUpper();
+            };
+            const QString bStr = baseAvail ? fmtElem(baseBytes.constData() + off).leftJustified(24) : QStringLiteral("(n/a)").leftJustified(24);
+            const QString tStr = fmtElem(tgtBytes.constData() + off);
+            html += QStringLiteral("<span style=\"color: %1;\">+0x%2</span>  ").arg(offsetHex).arg(off, 4, 16, QChar('0')).toUpper();
+            if (differs) {
+                html += QStringLiteral("<span style=\"color: %1;\">%2</span> <span style=\"background: %3; color: %4; font-weight: bold; padding: 0 3px;\">%5</span>\n")
+                            .arg(pal.mutedTextHex, bStr.toHtmlEscaped(), diffBg, diffFg, tStr.toHtmlEscaped());
+            } else {
+                html += QStringLiteral("<span style=\"color: %1;\">%2</span> <span style=\"color: %3;\">%4</span>\n")
+                            .arg(pal.mutedTextHex, bStr.toHtmlEscaped(), pal.textHex, tStr.toHtmlEscaped());
+            }
+        }
+    } else {
+        html += QStringLiteral("<span style=\"color: %1;\">OFFSET       BASELINE (8B)              | TARGET (8B)</span>\n")
+                    .arg(pal.mutedTextHex);
+        for (int off = 0; off < n; off += 8) {
+            html += QStringLiteral("<span style=\"color: %1;\">+0x%2</span>  ")
+                        .arg(offsetHex).arg(off, 4, 16, QChar('0')).toUpper();
+            QString basePart;
+            QString tgtPart;
+            for (int j = 0; j < 8; ++j) {
+                if (off + j < n) {
+                    const uint8_t tb = static_cast<uint8_t>(tgtBytes[off + j]);
+                    const bool baseAvail = hasBase && (off + j < baseBytes.size());
+                    const uint8_t bb = baseAvail ? static_cast<uint8_t>(baseBytes[off + j]) : 0;
+                    const bool differs = baseAvail && (bb != tb);
+                    if (differs) ++diffCount;
+                    const QString bHex = baseAvail ? QStringLiteral("%1").arg(bb, 2, 16, QChar('0')).toUpper() : QStringLiteral("--");
+                    const QString tHex = QStringLiteral("%1").arg(tb, 2, 16, QChar('0')).toUpper();
+                    basePart += QStringLiteral("<span style=\"color: %1;\">%2</span> ")
+                                    .arg(differs ? pal.textHex : pal.mutedTextHex, bHex);
+                    if (differs) {
+                        tgtPart += QStringLiteral("<span style=\"background: %1; color: %2; font-weight: bold;\">%3</span> ")
+                                       .arg(diffBg, diffFg, tHex);
+                    } else {
+                        tgtPart += QStringLiteral("<span style=\"color: %1;\">%2</span> ")
+                                       .arg(tb == 0 ? pal.disabledTextHex : pal.textHex, tHex);
+                    }
+                } else {
+                    basePart += QStringLiteral("   ");
+                    tgtPart += QStringLiteral("   ");
+                }
+            }
+            html += basePart + QStringLiteral(" | ") + tgtPart + QLatin1Char('\n');
+        }
+    }
+    html += QStringLiteral("</pre>");
+    if (diffCountOut) *diffCountOut = diffCount;
+    return html;
+}
+
+void MemView::displayTabbedMemoryDiff(const MemoryDiffBatchResult& batch) {
+    m_lastDiffBatch = batch;
+    m_hasDiffBatch = true;
+    if (batch.baseline.resolvedAddress != 0ULL) {
+        m_currentBaseAddress = batch.baseline.resolvedAddress;
+    }
+    if (batch.baseline.ok()) {
+        m_previousRawData = batch.baseline.bytes;
+    }
+    if (!batch.targets.isEmpty() && batch.targets.first().ok()) {
+        m_lastRawData = batch.targets.first().bytes;
+    }
+    if (m_diffModeBtn) m_diffModeBtn->setChecked(true);
+    if (m_hexModeBtn) m_hexModeBtn->setChecked(false);
+    if (m_mapModeBtn) m_mapModeBtn->setChecked(false);
+    setHexControlsVisible(true);
+    if (m_viewStack) m_viewStack->setCurrentIndex(2);
+    rerenderTabbedDiff();
+}
+
+void MemView::rerenderTabbedDiff() {
+    if (!m_diffTabWidget || !m_hasDiffBatch) return;
+    const int prevTabIdx = m_diffTabWidget->currentIndex();
+    while (m_diffTabWidget->count() > 0) {
+        QWidget* page = m_diffTabWidget->widget(0);
+        m_diffTabWidget->removeTab(0);
+        if (page) page->deleteLater();
+    }
+
+    const auto pal = gridlock::core::ThemeManager::activePalette();
+    auto makeTabEdit = [&]() {
+        auto* edit = new QTextEdit(m_diffTabWidget);
+        edit->setReadOnly(true);
+        edit->setFrameShape(QFrame::NoFrame);
+        edit->setFont(gridlock::core::ThemeManager::codeFont());
+        QPalette ep = edit->palette();
+        ep.setColor(QPalette::Base, QColor(pal.canvasHex));
+        ep.setColor(QPalette::Text, QColor(pal.textHex));
+        edit->setPalette(ep);
+        return edit;
+    };
+
+    // Pinned Baseline tab (index 0).
+    QTextEdit* baseEdit = makeTabEdit();
+    baseEdit->setHtml(formatDiffTabHtml(m_lastDiffBatch.baseline, m_lastDiffBatch.baseline, nullptr));
+    const QString baseTitle = m_lastDiffBatch.baseline.error.isEmpty()
+                                  ? QStringLiteral("Baseline: %1").arg(m_lastDiffBatch.baseline.label)
+                                  : QStringLiteral("Baseline: %1 (%2)").arg(m_lastDiffBatch.baseline.label, m_lastDiffBatch.baseline.error);
+    m_diffTabWidget->addTab(baseEdit, baseTitle);
+
+    int totalDiffs = 0;
+    for (const auto& target : m_lastDiffBatch.targets) {
+        int diffCount = 0;
+        QTextEdit* tgtEdit = makeTabEdit();
+        tgtEdit->setHtml(formatDiffTabHtml(m_lastDiffBatch.baseline, target, &diffCount));
+        totalDiffs += diffCount;
+        QString title;
+        if (!target.error.isEmpty()) {
+            title = QStringLiteral("%1 (%2)").arg(target.label, target.error);
+        } else if (diffCount == 0) {
+            title = QStringLiteral("%1 (identical)").arg(target.label);
+        } else {
+            title = QStringLiteral("%1 (%2 diffs)").arg(target.label).arg(diffCount);
+        }
+        m_diffTabWidget->addTab(tgtEdit, title);
+    }
+    m_changedByteCount = totalDiffs;
+
+    if (prevTabIdx >= 0 && prevTabIdx < m_diffTabWidget->count()) {
+        m_diffTabWidget->setCurrentIndex(prevTabIdx);
+    } else if (m_diffTabWidget->count() > 1) {
+        m_diffTabWidget->setCurrentIndex(1);
+    }
 }
 
 /** @brief Generates HTML-formatted hex dump with offset headers, syntax colors, patches, and mutation diffs. */
@@ -409,7 +593,7 @@ void MemView::reloadStyle() {
     QFont boldUiFont = uiF;
     boldUiFont.setBold(true);
     const QFontMetrics boldFm(boldUiFont);
-    for (QPushButton* btn : {m_hexModeBtn, m_mapModeBtn, m_popOutBtn, m_readBtn, m_exportBtn, m_pinRankBtn, m_diffBtn}) {
+    for (QPushButton* btn : {m_hexModeBtn, m_mapModeBtn, m_diffModeBtn, m_popOutBtn, m_readBtn, m_exportBtn, m_pinRankBtn, m_diffBtn}) {
         if (!btn) continue;
         const int textW = (std::max)(boldFm.horizontalAdvance(btn->text()), boldFm.horizontalAdvance(btn->text().toUpper()));
         btn->setMinimumWidth(textW + 20);
@@ -422,6 +606,7 @@ void MemView::reloadStyle() {
         setSourceModeLabel(m_sourceBadge->text());
     }
     if (m_profilerWidget) m_profilerWidget->reloadStyle();
+    if (m_hasDiffBatch) rerenderTabbedDiff();
     update();
 }
 

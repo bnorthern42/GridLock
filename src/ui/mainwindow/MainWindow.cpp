@@ -682,6 +682,13 @@ void MainWindow::setupMenu() {
     QAction* arrayPlotAct = toolsMenu->addAction(tr("&Array && Field Plotter..."), this, [this]() { openArrayPlotter(); });
     arrayPlotAct->setObjectName(QStringLiteral("actionArrayPlotter"));
     arrayPlotAct->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_G));
+    QAction* compareRanksMemAct = toolsMenu->addAction(tr("Compare Ranks in &Memory..."), this, [this]() {
+        if (MemView* mv = ensureMemView()) {
+            activateBottomTab(mv);
+            mv->openRankDiffMode();
+        }
+    });
+    compareRanksMemAct->setObjectName(QStringLiteral("actionCompareRanksInMemory"));
     QAction* structLayoutAct = toolsMenu->addAction(tr("&Struct Layout && Cache-Line Inspector..."));
     structLayoutAct->setObjectName(QStringLiteral("actionStructLayoutInspector"));
     connect(structLayoutAct, &QAction::triggered, this, [this]() { openStructLayoutInspector(); });

@@ -35,6 +35,7 @@
 #include "../views/CodeDiagnosticsPanel.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
 #include "../views/memory/MemView.hpp"
+#include "../views/memory/MemoryRankDiffCoordinator.hpp"
 #include "../views/memory/RegisterView.hpp"
 #include "../views/mpi/ServerRackView.hpp"
 #include "../views/editor/SourceCodeView.hpp"
@@ -677,27 +678,40 @@ QWidget* MainWindow::buildLazyMemView() {
       m_coordinator->writeMemory(activeSteppingRank(), addr, bytes);
     }
   });
-  connect(m_memView, &MemView::requestMemoryDiff, this,
-          [this](int baseRank, int targetRank, const QString& addrStr, int length) {
-            if (!m_coordinator) return;
-            const pid_t basePid = m_coordinator->pidForRank(baseRank);
-            const pid_t targetPid = m_coordinator->pidForRank(targetRank);
-            bool ok = false;
-            const quint64 addrInt = addrStr.toULongLong(&ok, 16);
-            if (!ok) return;
-            void* remoteAddr = reinterpret_cast<void*>(addrInt);
-            QPointer<MainWindow> weakThis(this);
-            (void)QtConcurrent::run([weakThis, basePid, targetPid, remoteAddr, length]() {
-              auto result = gridlock::core::hpc::MemoryDiffer::compareMemory(basePid, targetPid, remoteAddr, length);
-              if (QCoreApplication* app = QCoreApplication::instance()) {
-                QMetaObject::invokeMethod(
-                    app,
-                    [weakThis, result, remoteAddr]() {
-                      if (weakThis && weakThis->m_memView) weakThis->m_memView->displayMemoryDiff(result, remoteAddr);
-                    },
-                    Qt::QueuedConnection);
-              }
-            });
+  if (!m_memDiffCoordinator) {
+    m_memDiffCoordinator = new MemoryRankDiffCoordinator(this);
+    m_memDiffCoordinator->setRegisterResolver([this](int rank, const QString& rawExpr, bool* okOut) -> uint64_t {
+      if (okOut) *okOut = false;
+      const QString expr = rawExpr.trimmed();
+      if (!expr.startsWith(QLatin1Char('$')) || !m_latestStates.count(rank)) return 0ULL;
+      static const QHash<QString, int> kRegSlots = {
+          {QStringLiteral("rax"), 0}, {QStringLiteral("rbx"), 1}, {QStringLiteral("rcx"), 2}, {QStringLiteral("rdx"), 3},
+          {QStringLiteral("rsi"), 4}, {QStringLiteral("rdi"), 5}, {QStringLiteral("rbp"), 6}, {QStringLiteral("fp"), 6},
+          {QStringLiteral("rsp"), 7}, {QStringLiteral("sp"), 7},  {QStringLiteral("rip"), 16}, {QStringLiteral("pc"), 16}};
+      const int slot = kRegSlots.value(expr.mid(1).toLower(), -1);
+      if (slot < 0) return 0ULL;
+      const QString tok = m_latestStates[rank].registers.value(slot).section(QLatin1Char(' '), 0, 0);
+      bool regOk = false;
+      const uint64_t rv = tok.mid(tok.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive) ? 2 : 0).toULongLong(&regOk, 16);
+      if (regOk && rv != 0ULL) {
+        if (okOut) *okOut = true;
+        return rv;
+      }
+      return 0ULL;
+    });
+    m_memDiffCoordinator->setRankStoppedCheck([this](int rank) -> bool {
+      const auto it = m_latestStates.find(rank);
+      return it != m_latestStates.end() && it->second.isStopped();
+    });
+    connect(m_memDiffCoordinator, &MemoryRankDiffCoordinator::diffCompleted,
+            m_memView, &MemView::displayTabbedMemoryDiff);
+  }
+  m_memDiffCoordinator->setBackendCoordinator(m_coordinator);
+  connect(m_memView, &MemView::requestTabbedMemoryDiff, this,
+          [this](const MemoryDiffRequest& req) {
+            if (!m_memDiffCoordinator) return;
+            m_memDiffCoordinator->setBackendCoordinator(m_coordinator);
+            (void)m_memDiffCoordinator->startComparison(req);
           });
   connect(m_memView, &MemView::sendToCalculatorRequested, this,
           &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);

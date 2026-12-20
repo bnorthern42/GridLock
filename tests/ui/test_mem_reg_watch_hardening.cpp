@@ -13,24 +13,32 @@
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QSignalSpy>
+#include <QSpinBox>
+#include <QTabWidget>
 #include <QTableWidget>
 #include <QTemporaryDir>
+#include <QTextEdit>
 #include <QTreeView>
 #include <QTreeWidget>
 #include <QtTest/QtTest>
 
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <thread>
 #include <vector>
 
 #include "core/hpc/analysis/RegisterCatalog.hpp"
 #include "core/managers/ConfigManager.hpp"
 #include "core/managers/ThemeManager.hpp"
 #include "core/models/VariableTreeModel.hpp"
+#include "core/mpi/MpiLimits.hpp"
 #include "ui/docks/SymbolsDockWidget.hpp"
 #include "ui/docks/VariablesDockWidget.hpp"
 #include "ui/views/memory/MemView.hpp"
+#include "ui/views/memory/MemoryRankDiffCoordinator.hpp"
 #include "ui/views/memory/RegisterView.hpp"
 #include "ui/widgets/ExpressionEvaluatorWidget.hpp"
 
@@ -505,6 +513,143 @@ class TestMemRegWatchHardening : public QObject {
                                 .arg(nameItem->text(), fg.name(), expectedCanvas.name())));
       }
     }
+  }
+
+  void testMemoryRankDiffCoordinatorGenerationGuardAndExactBytes() {
+    using namespace gridlock::ui;
+
+    const QVector<int> parsed = MemoryRankDiffCoordinator::parseTargetSpec(QStringLiteral("1, 2, 2, 3-5, 0"), 0, 8);
+    QCOMPARE(parsed, (QVector<int>{1, 2, 3, 4, 5}));
+    const QVector<int> capped = MemoryRankDiffCoordinator::parseTargetSpec(QStringLiteral("all"), 0, 64);
+    QCOMPARE(capped.size(), MemoryRankDiffCoordinator::kMaxDiffTabs);
+
+    MemoryRankDiffCoordinator coord;
+    coord.setPidResolver([](int rank) -> qint64 { return static_cast<qint64>(1000 + rank); });
+
+    std::atomic<size_t> observedLen{0};
+    std::atomic<int> callNum{0};
+    coord.setNativeByteReader([&](pid_t pid, uintptr_t, size_t byteCount) {
+      observedLen.store(byteCount);
+      const int n = callNum.fetch_add(1);
+      if (n < 2) {
+        // Delay generation 1 so generation 2 supersedes it before completion.
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+      }
+      NativeMemoryReader::NativeReadResult r;
+      r.bytes.assign(byteCount, static_cast<uint8_t>((pid == 1000) ? 0x11 : 0x22));
+      r.bytesRead = byteCount;
+      return r;
+    });
+
+    QVector<MemoryDiffBatchResult> completed;
+    QObject::connect(&coord, &MemoryRankDiffCoordinator::diffCompleted, &coord,
+                     [&](const MemoryDiffBatchResult& batch) { completed.append(batch); });
+
+    MemoryDiffRequest req1;
+    req1.baselineRank = 0;
+    req1.targetIds = {1};
+    req1.addressExpression = QStringLiteral("0x00401000");
+    req1.length = 5;  // Non-multiple of 8 to verify exact byte read (no 8-byte rounding).
+    const uint64_t gen1 = coord.startComparison(req1);
+
+    MemoryDiffRequest req2 = req1;
+    const uint64_t gen2 = coord.startComparison(req2);
+    QVERIFY(gen2 > gen1);
+
+    QTRY_COMPARE_WITH_TIMEOUT(completed.size(), 1, 2000);
+    // Allow delayed gen1 worker thread to finish and verify it was dropped.
+    QTest::qWait(100);
+    QCOMPARE(completed.size(), 1);
+    QCOMPARE(completed.first().generation, gen2);
+    QCOMPARE(observedLen.load(), static_cast<size_t>(5));
+    QCOMPARE(completed.first().baseline.bytes.size(), 5);
+    QCOMPARE(completed.first().targets.size(), 1);
+    QCOMPARE(completed.first().targets.first().bytes.size(), 5);
+  }
+
+  void testMemViewTabbedDiffBadgesTypedViewErrorsAndRankCap() {
+    using namespace gridlock::ui;
+
+    MemView view;
+    view.resize(760, 420);
+    view.show();
+    QApplication::processEvents();
+
+    auto* baseSpin = view.findChild<QSpinBox*>(QStringLiteral("memBaselineRankSpin"));
+    auto* targetSpin = view.findChild<QSpinBox*>(QStringLiteral("memTargetRankSpin"));
+    auto* typeCombo = view.findChild<QComboBox*>(QStringLiteral("memTypeCombo"));
+    QVERIFY(baseSpin && targetSpin && typeCombo);
+
+    QCOMPARE(baseSpin->maximum(), gridlock::core::mpi::kMaxMpiRanks - 1);
+    QCOMPARE(targetSpin->maximum(), gridlock::core::mpi::kMaxMpiRanks - 1);
+    view.setFocusedRank(0, 8);
+    QCOMPARE(baseSpin->maximum(), 7);
+    QCOMPARE(targetSpin->maximum(), 7);
+
+    auto makeFloatBytes = [](float a, float b) {
+      QByteArray raw(8, '\0');
+      std::memcpy(raw.data(), &a, sizeof(float));
+      std::memcpy(raw.data() + sizeof(float), &b, sizeof(float));
+      return raw;
+    };
+
+    MemoryDiffBatchResult batch;
+    batch.generation = 1;
+    batch.scope = MemoryCompareScope::Ranks;
+    batch.expression = QStringLiteral("0x00402000");
+    batch.requestedLength = 8;
+    batch.baseline.rank = 0;
+    batch.baseline.label = QStringLiteral("Rank 0");
+    batch.baseline.resolvedAddress = 0x00402000ULL;
+    batch.baseline.isBaseline = true;
+    batch.baseline.bytes = makeFloatBytes(1.0f, 2.0f);
+
+    MemoryDiffTargetEntry r1;
+    r1.rank = 1;
+    r1.label = QStringLiteral("Rank 1");
+    r1.resolvedAddress = 0x00402000ULL;
+    r1.bytes = makeFloatBytes(1.0f, 9.5f);
+
+    MemoryDiffTargetEntry r2;
+    r2.rank = 2;
+    r2.label = QStringLiteral("Rank 2");
+    r2.resolvedAddress = 0x00402000ULL;
+    r2.bytes = makeFloatBytes(1.0f, 2.0f);
+
+    MemoryDiffTargetEntry r3;
+    r3.rank = 3;
+    r3.label = QStringLiteral("Rank 3");
+    r3.resolvedAddress = 0x00402000ULL;
+    r3.error = QStringLiteral("EPERM");
+
+    batch.targets = {r1, r2, r3};
+
+    typeCombo->setCurrentText(QStringLiteral("Bytes"));
+    view.displayTabbedMemoryDiff(batch);
+    QApplication::processEvents();
+
+    QVERIFY(view.isRankDiffMode());
+    QTabWidget* tabs = view.diffTabWidget();
+    QVERIFY(tabs != nullptr);
+    QCOMPARE(tabs->count(), 4);
+    QCOMPARE(tabs->tabText(0), QStringLiteral("Baseline: Rank 0"));
+    QVERIFY(tabs->tabText(1).contains(QStringLiteral("Rank 1")) &&
+            tabs->tabText(1).contains(QStringLiteral("diffs")));
+    QCOMPARE(tabs->tabText(2), QStringLiteral("Rank 2 (identical)"));
+    QCOMPARE(tabs->tabText(3), QStringLiteral("Rank 3 (EPERM)"));
+
+    auto* errEdit = qobject_cast<QTextEdit*>(tabs->widget(3));
+    QVERIFY(errEdit != nullptr);
+    QVERIFY(errEdit->toPlainText().contains(QStringLiteral("EPERM")));
+
+    // Switching Type combo to Float re-renders typed Baseline vs Target values and element diff count.
+    typeCombo->setCurrentText(QStringLiteral("Float"));
+    QApplication::processEvents();
+    QCOMPARE(tabs->tabText(1), QStringLiteral("Rank 1 (1 diffs)"));
+    auto* r1Edit = qobject_cast<QTextEdit*>(tabs->widget(1));
+    QVERIFY(r1Edit != nullptr);
+    QVERIFY(r1Edit->toPlainText().contains(QStringLiteral("9.5")));
+    QVERIFY(r1Edit->toPlainText().contains(QStringLiteral("2")));
   }
 
  private:

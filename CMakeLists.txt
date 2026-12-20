@@ -804,6 +804,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/widgets/console/GdbConsoleWidget.cpp
   src/ui/views/memory/MemView.cpp
   src/ui/views/memory/MemViewRender.cpp
+  src/ui/views/memory/MemoryRankDiffCoordinator.cpp
   src/ui/views/memory/MemoryProfilerWidget.cpp
   src/ui/views/memory/MemoryProfilerChart.cpp
   src/ui/views/memory/RegisterView.cpp
@@ -907,6 +908,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/widgets/DocksAndPanelsGridWidget.hpp
   src/ui/widgets/console/GdbConsoleWidget.hpp
   src/ui/views/memory/MemView.hpp
+  src/ui/views/memory/MemoryRankDiffCoordinator.hpp
   src/ui/views/memory/MemoryProfilerWidget.hpp
   src/ui/views/memory/RegisterView.hpp
   src/ui/dialogs/preferences/PreferencesDialog.hpp

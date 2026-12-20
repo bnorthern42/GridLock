@@ -15,10 +15,12 @@
 #include <functional>
 #include "../../../core/hpc/dwarf/DwarfStructLayoutAnalyzer.hpp"
 #include "../../../core/hpc/memory/MemoryDiffer.hpp"
+#include "MemoryRankDiffCoordinator.hpp"
 
 class QLineEdit;
 class QSpinBox;
 class QPushButton;
+class QTabWidget;
 class QTextEdit;
 class QComboBox;
 class QLabel;
@@ -93,6 +95,14 @@ public:
     void setMemoryData(const QString& address, const QByteArray& data);
     /// Highlights memory differences between two MPI ranks.
     void displayMemoryDiff(const gridlock::core::hpc::CompareResult& result, void* remoteAddr);
+    /// Renders a multi-rank or multi-thread comparison batch into per-target tabs inside MemView.
+    void displayTabbedMemoryDiff(const MemoryDiffBatchResult& batch);
+    /// Switches MemView into the tabbed Rank Diff view and focuses the address/expression input.
+    void openRankDiffMode();
+    /// Returns true when the tabbed Rank Diff view is currently active.
+    [[nodiscard]] bool isRankDiffMode() const;
+    /// Returns the embedded QTabWidget hosting per-rank/per-thread diff tabs.
+    [[nodiscard]] QTabWidget* diffTabWidget() const noexcept { return m_diffTabWidget; }
 
     /// Seeks memory dump viewport to 64-bit target address.
     bool seekToAddress(uint64_t address);
@@ -146,6 +156,8 @@ signals:
     void requestMemory(const QString& address, int length);
     /// Emitted when user requests cross-rank memory difference comparison.
     void requestMemoryDiff(int baseRank, int targetRank, const QString& address, int length);
+    /// Emitted when user requests an asynchronous tabbed rank or thread memory comparison.
+    void requestTabbedMemoryDiff(const gridlock::ui::MemoryDiffRequest& request);
     /// Emitted when user selects "Open Address / Word in Programmer's Calculator" from the hex dump context menu.
     void sendToCalculatorRequested(const QString& text);
     /// Emitted when the user changes MemView's Base rank while unpinned.
@@ -159,6 +171,10 @@ private slots:
 private:
     QString formatHexDump(qint64 startAddress, const QString& hexData);
     QString formatHexDumpHtml(uint64_t startAddress, const QByteArray& currentData, const QByteArray& prevData);
+    QString formatDiffTabHtml(const MemoryDiffTargetEntry& baseline,
+                              const MemoryDiffTargetEntry& target,
+                              int* diffCountOut) const;
+    void rerenderTabbedDiff();
     void setHexControlsVisible(bool visible);
     static uint64_t parseHexAddress(const QString& address, bool* okOut = nullptr);
 
@@ -171,17 +187,23 @@ private:
     QPushButton* m_readBtn = nullptr;
     QPushButton* m_exportBtn = nullptr;
     QComboBox* m_typeBox = nullptr;
+    QComboBox* m_diffScopeCombo = nullptr;
     QSpinBox* m_baselineRankBox = nullptr;
     QSpinBox* m_targetRankBox = nullptr;
+    QLineEdit* m_diffTargetsEdit = nullptr;
     QPushButton* m_pinRankBtn = nullptr;
     QPushButton* m_diffBtn = nullptr;
     QPushButton* m_hexModeBtn = nullptr;
     QPushButton* m_mapModeBtn = nullptr;
+    QPushButton* m_diffModeBtn = nullptr;
     QPushButton* m_popOutBtn = nullptr;
     QLabel* m_sourceBadge = nullptr;
     QList<QWidget*> m_hexOnlyWidgets;
     QStackedWidget* m_viewStack = nullptr;
     QTextEdit* m_dumpEdit = nullptr;
+    QTabWidget* m_diffTabWidget = nullptr;
+    MemoryDiffBatchResult m_lastDiffBatch;
+    bool m_hasDiffBatch = false;
     QWidget* m_profilerPlaceholder = nullptr;
     MemoryProfilerWidget* m_profilerWidget = nullptr;
     int m_lastProfilerRankCount = 1;

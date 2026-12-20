@@ -72,45 +72,73 @@ std::vector<double> NativeMemoryReader::readDoubles(pid_t targetPid,
   return result;
 }
 
-std::vector<uint8_t> NativeMemoryReader::readBytes(pid_t targetPid,
-                                                   uintptr_t baseAddress,
-                                                   size_t byteCount) {
-  std::vector<uint8_t> result;
+NativeMemoryReader::NativeReadResult NativeMemoryReader::readBytesDetailed(pid_t targetPid,
+                                                                           uintptr_t baseAddress,
+                                                                           size_t byteCount) {
+  NativeReadResult out;
   if (byteCount == 0 || targetPid <= 0) {
-    return result;
+    out.errorCode = EINVAL;
+    out.errorDetail = (targetPid <= 0) ? "Invalid PID" : "Zero byte length";
+    return out;
   }
   std::string boundsErr;
   if (!gridlock::hpc::MemoryBoundsValidator::validateBounds(
           baseAddress, gridlock::hpc::MemoryBoundsValidator::MAX_SAFE_IPC_BYTES,
           0, byteCount, boundsErr)) {
-    return result;
+    out.errorCode = EINVAL;
+    out.errorDetail = boundsErr.empty() ? "Invalid address" : boundsErr;
+    return out;
   }
 
-  result.resize(byteCount);
+  out.bytes.resize(byteCount);
 
 #ifdef __linux__
   struct iovec local[1];
-  local[0].iov_base = result.data();
+  local[0].iov_base = out.bytes.data();
   local[0].iov_len = byteCount;
 
   struct iovec remote[1];
   remote[0].iov_base = reinterpret_cast<void*>(baseAddress);
   remote[0].iov_len = byteCount;
 
+  errno = 0;
   const ssize_t bytesRead = process_vm_readv(targetPid, local, 1, remote, 1, 0);
   if (bytesRead < 0) {
-    qDebug() << "[NativeMemory] process_vm_readv (bytes) failed. Errno:" << errno << "-"
-             << strerror(errno);
-    return {};
+    out.errorCode = errno;
+    out.bytes.clear();
+    switch (out.errorCode) {
+      case EPERM: out.errorDetail = "EPERM"; break;
+      case ESRCH: out.errorDetail = "ESRCH"; break;
+      case EFAULT: out.errorDetail = "EFAULT"; break;
+      case EINVAL: out.errorDetail = "EINVAL"; break;
+      default:
+        out.errorDetail = std::string("errno=") + std::to_string(out.errorCode) + " (" + strerror(out.errorCode) + ")";
+        break;
+    }
+    return out;
   }
-  if (static_cast<size_t>(bytesRead) != byteCount) {
-    qDebug() << "[NativeMemory] process_vm_readv partial byte read. Expected:"
-             << byteCount << "Got:" << bytesRead;
-    return {};
+  out.bytesRead = static_cast<size_t>(bytesRead);
+  if (out.bytesRead != byteCount) {
+    out.partialRead = true;
+    out.bytes.resize(out.bytesRead);
+    out.errorDetail = "Partial read (" + std::to_string(out.bytesRead) + "/" + std::to_string(byteCount) + ")";
+    return out;
   }
 #else
-  throw std::runtime_error("NativeMemoryReader is only supported on Linux");
+  out.errorCode = ENOSYS;
+  out.bytes.clear();
+  out.errorDetail = "process_vm_readv unsupported on this platform";
 #endif
+  return out;
+}
 
-  return result;
+std::vector<uint8_t> NativeMemoryReader::readBytes(pid_t targetPid,
+                                                   uintptr_t baseAddress,
+                                                   size_t byteCount) {
+  NativeReadResult res = readBytesDetailed(targetPid, baseAddress, byteCount);
+  if (!res.ok()) {
+    qDebug() << "[NativeMemory] process_vm_readv (bytes) failed:" << QString::fromStdString(res.errorDetail);
+    return {};
+  }
+  return std::move(res.bytes);
 }

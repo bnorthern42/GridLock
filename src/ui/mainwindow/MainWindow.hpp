@@ -20,6 +20,7 @@
 #include "MainWindowInternal.hpp"
 
 namespace gridlock::ui {
+class MemoryRankDiffCoordinator;
 
 /**
  * @class MainWindow
@@ -738,7 +739,7 @@ private:
     BuildDiagnosticsDockWidget* m_buildDiagnosticsDock = nullptr;
     CodeDiagnosticsPanel* m_codeDiagnosticsPanel = nullptr;
     FindInFilesDockWidget* m_findInFilesDock = nullptr;
-    GdbConsoleWidget* m_gdbConsoleWidget = nullptr; MemView* m_memView = nullptr; RegisterView* m_registerView = nullptr;
+    GdbConsoleWidget* m_gdbConsoleWidget = nullptr; MemView* m_memView = nullptr; MemoryRankDiffCoordinator* m_memDiffCoordinator = nullptr; RegisterView* m_registerView = nullptr;
     ExpressionEvaluatorWidget* m_expressionEvaluatorWidget = nullptr;
     gridlock::VariablesDockWidget* m_variablesDockWidget = nullptr;
     CallStackDockWidget* m_callStackDockWidget = nullptr; BreakpointsDockWidget* m_breakpointsDockWidget = nullptr;

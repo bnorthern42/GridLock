@@ -10,6 +10,7 @@
 #include "MemView.hpp"
 #include "../../../core/hpc/memory/MemoryDiffer.hpp"
 #include "../../../core/hpc/memory/MemoryExporter.hpp"
+#include "../../../core/mpi/MpiLimits.hpp"
 
 #include <QComboBox>
 #include <QEvent>
@@ -27,6 +28,7 @@
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStackedWidget>
+#include <QTabWidget>
 #include <QTextEdit>
 #include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrent>
@@ -101,6 +103,13 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
     configureToolbarButton(m_mapModeBtn);
     topLayout->addWidget(m_mapModeBtn);
 
+    m_diffModeBtn = new QPushButton(tr("RANK DIFF"), headerBar);
+    m_diffModeBtn->setObjectName(QStringLiteral("memDiffModeBtn"));
+    m_diffModeBtn->setToolTip(tr("Show tabbed per-rank and per-thread memory differences"));
+    m_diffModeBtn->setCheckable(true);
+    configureToolbarButton(m_diffModeBtn);
+    topLayout->addWidget(m_diffModeBtn);
+
     topLayout->addStretch(1);
 
     m_sourceBadge = new QLabel(tr("IDLE (NO BINARY)"), headerBar);
@@ -171,9 +180,16 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
     row2Layout->setContentsMargins(0, 0, 0, 0);
     row2Layout->setSpacing(4);
 
+    row2Layout->addWidget(new QLabel("Scope:", row2));
+    m_diffScopeCombo = new QComboBox(row2);
+    m_diffScopeCombo->setObjectName(QStringLiteral("memDiffScopeCombo"));
+    m_diffScopeCombo->addItems({tr("Ranks"), tr("Threads")});
+    m_diffScopeCombo->setToolTip(tr("Compare memory across MPI ranks or across threads within the Base rank"));
+    row2Layout->addWidget(m_diffScopeCombo);
+
     row2Layout->addWidget(new QLabel("Base:", row2));
     m_baselineRankBox = new QSpinBox(row2); m_baselineRankBox->setObjectName(QStringLiteral("memBaselineRankSpin"));
-    m_baselineRankBox->setRange(0, 1000); m_baselineRankBox->setMinimumWidth(56);
+    m_baselineRankBox->setRange(0, gridlock::core::mpi::kMaxMpiRanks - 1); m_baselineRankBox->setMinimumWidth(56);
     m_baselineRankBox->setToolTip(tr("Base MPI rank for memory reads and rank-to-rank diffs"));
     row2Layout->addWidget(m_baselineRankBox);
     m_pinRankBtn = new QPushButton(tr("Pin Rank"), row2); m_pinRankBtn->setObjectName(QStringLiteral("memPinRankBtn"));
@@ -184,15 +200,21 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
     row2Layout->addWidget(new QLabel("Target:", row2));
     m_targetRankBox = new QSpinBox(row2);
     m_targetRankBox->setObjectName(QStringLiteral("memTargetRankSpin"));
-    m_targetRankBox->setRange(0, 1000); m_targetRankBox->setMinimumWidth(56);
-    m_targetRankBox->setToolTip(tr("Comparison MPI rank for side-by-side memory diff"));
+    m_targetRankBox->setRange(0, gridlock::core::mpi::kMaxMpiRanks - 1); m_targetRankBox->setMinimumWidth(56);
+    m_targetRankBox->setToolTip(tr("Comparison MPI rank (or thread ID in Threads mode)"));
     row2Layout->addWidget(m_targetRankBox);
+
+    m_diffTargetsEdit = new QLineEdit(row2);
+    m_diffTargetsEdit->setObjectName(QStringLiteral("memDiffTargetsEdit"));
+    m_diffTargetsEdit->setPlaceholderText(tr("Targets: 1,2,3 or 1-4 or all"));
+    m_diffTargetsEdit->setToolTip(tr("Optional comma/range list of ranks or threads to compare (max 16 tabs; empty uses Target)"));
+    m_diffTargetsEdit->setMinimumWidth(120);
+    row2Layout->addWidget(m_diffTargetsEdit, 1);
 
     m_diffBtn = new QPushButton("Diff Ranks", row2);
     m_diffBtn->setObjectName(QStringLiteral("memDiffBtn"));
-    m_diffBtn->setToolTip(tr("Compare memory bytes between Base and Target MPI ranks"));
+    m_diffBtn->setToolTip(tr("Compare memory bytes between Base and Target ranks or threads in tabs"));
     configureToolbarButton(m_diffBtn); row2Layout->addWidget(m_diffBtn);
-    row2Layout->addStretch(1);
     hexVBox->addWidget(row2);
     containerLayout->addWidget(hexBar);
 
@@ -230,8 +252,13 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
 
     m_profilerPlaceholder = new QWidget(m_viewStack);
     m_profilerPlaceholder->setObjectName(QStringLiteral("LazyMemoryProfilerPlaceholder"));
+    m_diffTabWidget = new QTabWidget(m_viewStack);
+    m_diffTabWidget->setObjectName(QStringLiteral("memDiffTabWidget"));
+    m_diffTabWidget->setDocumentMode(true);
+    m_diffTabWidget->setElideMode(Qt::ElideRight);
     m_viewStack->addWidget(m_dumpEdit);
     m_viewStack->addWidget(m_profilerPlaceholder);
+    m_viewStack->addWidget(m_diffTabWidget);
     containerLayout->addWidget(m_viewStack, 1);
     mainLayout->addWidget(m_contentContainer, 1);
 
@@ -254,17 +281,31 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
     });
 
     connect(m_hexModeBtn, &QPushButton::clicked, this, [this]() {
-        m_hexModeBtn->setChecked(true); if (m_mapModeBtn) m_mapModeBtn->setChecked(false);
+        m_hexModeBtn->setChecked(true);
+        if (m_mapModeBtn) m_mapModeBtn->setChecked(false);
+        if (m_diffModeBtn) m_diffModeBtn->setChecked(false);
         setHexControlsVisible(true); if (m_viewStack) m_viewStack->setCurrentIndex(0);
     });
     connect(m_mapModeBtn, &QPushButton::clicked, this, [this]() {
-        m_mapModeBtn->setChecked(true); if (m_hexModeBtn) m_hexModeBtn->setChecked(false);
+        m_mapModeBtn->setChecked(true);
+        if (m_hexModeBtn) m_hexModeBtn->setChecked(false);
+        if (m_diffModeBtn) m_diffModeBtn->setChecked(false);
         setHexControlsVisible(false);
         MemoryProfilerWidget* prof = ensureMemoryProfiler();
         if (m_viewStack) m_viewStack->setCurrentIndex(1);
         const int rank = focusedRank();
         const qint64 pid = m_pidGetter ? m_pidGetter(rank) : 0LL;
         if (pid > 0 && prof) prof->refreshForPid(pid);
+    });
+    connect(m_diffModeBtn, &QPushButton::clicked, this, [this]() {
+        if (m_diffModeBtn) m_diffModeBtn->setChecked(true);
+        if (m_hexModeBtn) m_hexModeBtn->setChecked(false);
+        if (m_mapModeBtn) m_mapModeBtn->setChecked(false);
+        setHexControlsVisible(true);
+        if (m_viewStack) m_viewStack->setCurrentIndex(2);
+    });
+    connect(m_typeBox, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
+        if (m_hasDiffBatch) rerenderTabbedDiff();
     });
 
     clear(); reloadStyle();
@@ -318,6 +359,19 @@ void MemView::setLiveMemoryCallbacks(RankAddressResolver resolver, RankBytesFetc
 }
 
 bool MemView::isMemoryMapMode() const { return m_viewStack && m_viewStack->currentIndex() == 1; }
+bool MemView::isRankDiffMode() const { return m_viewStack && m_viewStack->currentIndex() == 2; }
+
+void MemView::openRankDiffMode() {
+    if (m_diffModeBtn) m_diffModeBtn->setChecked(true);
+    if (m_hexModeBtn) m_hexModeBtn->setChecked(false);
+    if (m_mapModeBtn) m_mapModeBtn->setChecked(false);
+    setHexControlsVisible(true);
+    if (m_viewStack) m_viewStack->setCurrentIndex(2);
+    if (m_addressEdit) {
+        m_addressEdit->setFocus(Qt::OtherFocusReason);
+        m_addressEdit->selectAll();
+    }
+}
 
 bool MemView::applyExamineFormat(uint64_t address, const QString& xFormat) {
     const QString fmt = xFormat.trimmed().toLower();
@@ -360,17 +414,19 @@ bool MemView::isRankPinned() const { return m_pinRankBtn && m_pinRankBtn->isChec
 void MemView::setRankPinned(bool pinned) { if (m_pinRankBtn) m_pinRankBtn->setChecked(pinned); }
 
 void MemView::setFocusedRank(int rank, int rankCount) {
-    const int target = (std::max)(0, rank);
+    const int cappedCount = (rankCount > 0)
+                                ? std::clamp(rankCount, 1, gridlock::core::mpi::kMaxMpiRanks)
+                                : (std::max)(1, (std::min)(m_lastProfilerRankCount, gridlock::core::mpi::kMaxMpiRanks));
+    const int maxRank = (std::max)(0, cappedCount - 1);
     if (rankCount > 0) {
-        const int maxRank = (std::max)(1000, rankCount - 1);
-        if (m_baselineRankBox && m_baselineRankBox->maximum() < maxRank) m_baselineRankBox->setMaximum(maxRank);
-        if (m_targetRankBox && m_targetRankBox->maximum() < maxRank) m_targetRankBox->setMaximum(maxRank);
+        if (m_baselineRankBox) m_baselineRankBox->setMaximum(maxRank);
+        if (m_targetRankBox) m_targetRankBox->setMaximum(maxRank);
     }
+    const int target = std::clamp(rank, 0, m_baselineRankBox ? m_baselineRankBox->maximum() : maxRank);
     if (isRankPinned()) return;
     m_focusedRank = target;
     if (m_baselineRankBox && m_baselineRankBox->value() != target) {
         QSignalBlocker sb(m_baselineRankBox);
-        if (target > m_baselineRankBox->maximum()) m_baselineRankBox->setMaximum(target);
         m_baselineRankBox->setValue(target);
     }
     const qint64 pid = m_pidGetter ? m_pidGetter(target) : 0LL;
@@ -585,48 +641,42 @@ void MemView::onExportMatrixClicked() {
 }
 
 void MemView::onDiffClicked() {
-    const int baselineRank = m_baselineRankBox->value();
-    const int targetRank = m_targetRankBox->value();
-    const QString addrStr = m_addressEdit->text().trimmed();
-    const int length = m_lengthBox->value();
-
-    bool okA = false, okB = false;
-    uint64_t addrA = m_addressResolver ? m_addressResolver(baselineRank, addrStr, &okA) : 0ULL;
-    uint64_t addrB = m_addressResolver ? m_addressResolver(targetRank, addrStr, &okB) : 0ULL;
-    if (!okA || addrA == 0ULL) addrA = parseHexAddress(addrStr, &okA);
-    if (!okB || addrB == 0ULL) addrB = parseHexAddress(addrStr, &okB);
-    if (!okA || !okB) {
-        QMessageBox::warning(this, "Invalid Address", "Please enter a valid hex address or register expression.");
+    const int baselineRank = m_baselineRankBox ? m_baselineRankBox->value() : 0;
+    const int targetVal = m_targetRankBox ? m_targetRankBox->value() : 0;
+    const QString addrStr = m_addressEdit ? m_addressEdit->text().trimmed() : QString();
+    const int length = m_lengthBox ? std::clamp(m_lengthBox->value(), 1, MemoryRankDiffCoordinator::kMaxDiffBytes) : 256;
+    if (addrStr.isEmpty()) {
+        QMessageBox::warning(this, tr("Invalid Address"), tr("Please enter a valid hex address, register, or symbol expression."));
         return;
     }
 
-    const qint64 pidA = m_pidGetter ? m_pidGetter(baselineRank) : 0;
-    const qint64 pidB = m_pidGetter ? m_pidGetter(targetRank) : 0;
-    if ((pidA > 0 || pidB > 0) && m_bytesFetcher) {
-        gridlock::core::hpc::CompareResult res;
-        if (pidA > 0 && pidB > 0 && addrA == addrB) {
-            res = gridlock::core::hpc::MemoryDiffer::compareMemory(
-                static_cast<pid_t>(pidA), static_cast<pid_t>(pidB), reinterpret_cast<void*>(addrA), static_cast<size_t>(length));
-        }
-        if (!res.success) {
-            const QByteArray bytesA = m_bytesFetcher(baselineRank, addrA, length);
-            const QByteArray bytesB = m_bytesFetcher(targetRank, addrB, length);
-            const int n = (std::min)(bytesA.size(), bytesB.size());
-            if (n > 0) {
-                res.baselineBuffer.assign(bytesA.constBegin(), bytesA.constBegin() + n);
-                res.targetBuffer.assign(bytesB.constBegin(), bytesB.constBegin() + n);
-                res.diffMask.resize(static_cast<size_t>(n), false);
-                for (int i = 0; i < n; ++i) res.diffMask[static_cast<size_t>(i)] = (bytesA[i] != bytesB[i]);
-                res.success = true;
-            }
-        }
-        if (res.success) {
-            m_currentBaseAddress = addrA;
-            displayMemoryDiff(res, reinterpret_cast<void*>(addrA));
-            return;
-        }
+    const MemoryCompareScope scope =
+        (m_diffScopeCombo && m_diffScopeCombo->currentIndex() == 1)
+            ? MemoryCompareScope::Threads
+            : MemoryCompareScope::Ranks;
+    const int maxCount = (scope == MemoryCompareScope::Threads)
+                             ? gridlock::core::mpi::kMaxMpiRanks
+                             : (std::max)(1, (std::min)(m_lastProfilerRankCount, gridlock::core::mpi::kMaxMpiRanks));
+    QVector<int> targets;
+    const QString spec = m_diffTargetsEdit ? m_diffTargetsEdit->text().trimmed() : QString();
+    if (!spec.isEmpty()) {
+        targets = MemoryRankDiffCoordinator::parseTargetSpec(
+            spec, scope == MemoryCompareScope::Threads ? 0 : baselineRank, maxCount);
     }
-    emit requestMemoryDiff(baselineRank, targetRank, addrStr, length);
+    if (targets.isEmpty()) {
+        targets.append(targetVal);
+    }
+
+    MemoryDiffRequest req;
+    req.scope = scope;
+    req.baselineRank = baselineRank;
+    req.baselineThreadId = 0;
+    req.targetIds = std::move(targets);
+    req.addressExpression = addrStr;
+    req.length = length;
+
+    emit requestTabbedMemoryDiff(req);
+    emit requestMemoryDiff(baselineRank, req.targetIds.first(), addrStr, length);
 }
 
 }  // namespace gridlock::ui

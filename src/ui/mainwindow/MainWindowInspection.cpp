@@ -424,12 +424,11 @@ void MainWindow::bindLiveMemViewHandlers() {
         if (!m_debugSessionActive || !m_coordinator || addr == 0ULL || length <= 0) return {};
         if (const qint64 pid = m_coordinator->pidForRank(rank); pid > 0) {
             try {
-                const std::vector<double> words = NativeMemoryReader::readDoubles(
-                    static_cast<pid_t>(pid), static_cast<uintptr_t>(addr), static_cast<size_t>((length + 7) / 8));
-                if (!words.empty()) {
-                    QByteArray out(length, Qt::Uninitialized);
-                    std::memcpy(out.data(), words.data(), static_cast<size_t>(length));
-                    return out;
+                const std::vector<uint8_t> raw = NativeMemoryReader::readBytes(
+                    static_cast<pid_t>(pid), static_cast<uintptr_t>(addr), static_cast<size_t>(length));
+                if (raw.size() == static_cast<size_t>(length)) {
+                    return QByteArray(reinterpret_cast<const char*>(raw.data()),
+                                      static_cast<qsizetype>(raw.size()));
                 }
             } catch (...) {}
         }
