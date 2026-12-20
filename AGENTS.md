@@ -1,6 +1,6 @@
 # GridLock Agent Instructions
 
-Follow [agent.md](agent.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for all architecture, style (`< 800` lines per C++ file, C++23, Google C++ Style Guide), C ABI (`include/gridlock/plugin_api.h`), and headless Meson test (`QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs`) requirements.
+Follow [agent.md](agent.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for all architecture (pure C++23 + Qt6 Widgets only, zero QML, zero GPU / no `QRhiWidget`), style (strictly `< 950` lines per `.h`/`.hpp`/`.cpp`/`.c` file, Google C++ Style Guide, zero em-dashes), binary-compatible C99 Plugin ABI v2.1 (`include/gridlock/plugin_api.h`, `MAJOR == 2`), and headless Meson test (`meson compile -C builddir && QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs`) requirements.
 
 ## Codebase Knowledge Graph (`graphify`)
 
@@ -16,17 +16,15 @@ When `graphify` and `graphify-out/graph.json` are available in this workspace, *
 4. If `graphify` or `graphify-out/graph.json` is unavailable, fall back normally to standard search tools.
 5. Never commit `graphify-out/`; it is ignored in `.gitignore` as a local cache.
 
-## Documentation & GitHub Wiki Synchronization
+## Documentation & Changelog Scope
 
-Whenever you add, rename, or remove user-facing UI views, docks, dialogs, themes, preference tabs, or workflow features, update the documentation in the same commit:
-
-1. **Feature Guides (`docs/`):** Add or update the corresponding guide under `docs/` (keeping each feature domain in its own focused page rather than bundling unrelated panels together) and update `README.md` if top-level capabilities changed.
-2. **Wiki Navigation (`docs/Home.md` & `docs/_Sidebar.md`):** Register every new or renamed guide in both `docs/Home.md` and `docs/_Sidebar.md` under the appropriate category.
-3. **Wiki Link Formatting:** Inside `docs/*.md`, write internal wiki page links **without** the `.md` suffix (for example, `[Server Rack View](Server-Rack-View)` rather than `[Server Rack View](Server-Rack-View.md)`), because GitHub Wiki resolves slug URLs without `.md` extensions. Inside `README.md`, link to `docs/<Page>.md`.
-4. **Screenshots (`docs/screenshots/`):** Capture crisp `1600x960` offscreen renders under `QT_QPA_PLATFORM=offscreen` (using an isolated `GRIDLOCK_TEST_CONFIG_DIR`) whenever a new theme, dock, or dialog is introduced, embed them via `screenshots/<name>.png`, and verify zero broken image paths before committing.
+1. **Feature Guides (`docs/`):** Add or update focused `.md` guides under `docs/` (and `README.md` if top-level capabilities changed). Do not edit external `hpcdebug.com` or Starlight site configs here, and do not modify `GridLock.wiki` or `tutorial/inspection_demo.cpp` unless explicitly requested.
+2. **Link Formatting:** Inside `docs/*.md`, write links to sibling guides without the `.md` suffix (for example, `[Server Rack View](Server-Rack-View)`). Inside `README.md`, link to `docs/<Page>.md`.
+3. **`CHANGELOG.md` Style:** Keep `[Unreleased]` entries to short 1-2 line user-facing bullets with zero em-dashes and zero internal `#xyz`, row, or audit references.
+4. **Screenshots (`docs/screenshots/`):** Capture crisp `1600x960` offscreen renders under `QT_QPA_PLATFORM=offscreen` (using an isolated `GRIDLOCK_TEST_CONFIG_DIR`) whenever a new theme, dock, or dialog is introduced, embed via `screenshots/<name>.png`, and verify zero broken image paths.
 
 ## UI Testing Scope Policy (`tests/ui/`)
 
-1. **Test Substantive Features & Safety Only:** Write tests only for substantive features, multi-component workflows (debugger/MPI stepping, breakpoints, build/launch, split views, find/replace, editor ergonomics, session persistence), and crash, data-loss, or security regressions.
+1. **Test Substantive Features & Safety Only:** Write tests for substantive features, multi-component workflows (debugger/MPI stepping, breakpoints, build/launch, split views, find/replace, editor ergonomics, session persistence), and crash, data-loss, or security regressions. Never weaken or delete existing assertions to force green.
 2. **No Trivial Micro-UI Tests:** Do **not** add UI or unit tests for version-number bumps (`AboutDialog` version strings), static labels, individual button widths/margins, or minor cosmetic tweaks.
 3. **Keep `ui_tests` Fast (`< 35s` Headless):** Test cohesive workflows and prefer targeted widget fixtures or `acquireSharedMainWindow()` rather than booting a full `MainWindow` per minor UI adjustment.

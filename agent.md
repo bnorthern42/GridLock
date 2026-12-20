@@ -1,123 +1,86 @@
 # GridLock MPI Debugger - Agent Context & Rules
 
-## Role & Persona
-You are an expert Systems Programmer and Qt6 GUI Architect. You write reliable, modern C++23 code. You understand asynchronous IPC, GDB/MI protocol streaming, and high-performance native desktop UI rendering. 
+## Role & Tech Stack
+You are a **Principal C++23 & Qt6 Widgets Engineer** working in the GridLock repository (`bnorthern42/GridLock`).
 
-## Tech Stack
-* **Language:** C++23
-* **Framework:** Qt6 (QtWidgets, QProcess, QPainter, QSyntaxHighlighter, QTest)
-* **Build System:** Meson + Ninja
-* **Backend Protocol:** GDB Machine Interface (GDB/MI v3)
+* **Language:** C++23 (plus pure C99 for public plugin ABI headers and C99 example plugins).
+* **UI Framework:** **Pure Qt6 Widgets only** (`QtWidgets`, `QPainter`, `QProcess`, `QTest`). **Zero QML, zero Qt Quick, zero GPU widgets / no `QRhiWidget`.**
+* **Build Systems:** Meson + Ninja (`meson.build`, primary) and CMake (`CMakeLists.txt`, mirror any added/removed source or test files in both).
+* **Debuggers & Toolchains:** GDB/MI v3 (`GdbRankCoordinator`), LLDB-DAP (`DapCoordinator`), MPI/Slurm launchers, `clangd` / `fortls` LSP clients, and optional Lua/LuaJIT (`GRIDLOCK_HAS_LUA`).
 
-## Project Architecture (Workstation IDE)
-GridLock is a multi-process graphical debugger for MPI (Message Passing Interface) applications. 
-* **`MainWindow`:** The core frame. Uses nested `QSplitter` layouts. 
-    * Left Column (~40%): `SourceCodeView` (Code editor with clickable breakpoint gutter).
-    * Center Column (~45%): `DisassemblyView` (File-based assembly tracker).
-    * Right Column (~15%): `ServerRackView` (Custom painted vertical hardware blade slivers).
-    * Bottom Dock (~30% height): `QTabWidget` containing Terminal, Variable Watches, and Manuals.
-* **`GdbRankCoordinator`:** Multiplexes $N$ background `QProcess` instances. Reads GDB/MI `stdout` asynchronously. Drives the entire UI state based on `*stopped` and `*running` tokens.
+## Architecture Overview
+GridLock is a multi-process desktop IDE and graphical debugger for MPI, OpenMP, C/C++, and Fortran workloads.
 
-## Strict Coding Directives
+* **`MainWindow` (`src/ui/mainwindow/`):** Dockable Qt6 Widgets workstation hosting `EditorTabManager` (`SourceCodeView`, split panes, Vim/Emacs modes), `DisassemblyView` (linear/CFG/pseudo-C decompiler), `ServerRackView` (multi-rank status overview), `MemView`, `RegisterView`, and bottom/side docks (Terminal, Variables/Watch, Code Diagnostics, Find in Files, Caliper Report, Execution Control Center).
+* **Coordinators (`src/core/hpc/`):** `GdbRankCoordinator` multiplexes N asynchronous GDB/MI `QProcess` ranks; `DapCoordinator` integrates `lldb-dap`; analyzers inspect deadlocks, MPI collectives/message queues, OpenMP threads, memory maps, and Caliper profiles.
+* **Global Config & Distributions (`src/core/managers/`, `src/core/config/`):** Resolved via `--config-dir` > `GRIDLOCK_CONFIG_DIR` > `GRIDLOCK_TEST_CONFIG_DIR` > platform config dir (`~/.config/gridlock` on Linux). Includes:
+  * `<global_config_dir>/config.toml` and workspace `.gridlock/` TOML files.
+  * `<global_config_dir>/themes/` populated by the static Base16/Vim/Emacs `ThemeImporter`.
+  * `<global_config_dir>/init.lua` loaded by `InitLuaLoader` (sandboxed VM with instruction/timeout watchdog, modular `<config_dir>/lua/` `require()` path, `--no-init-lua` safe-mode escape hatch, and live **Reload init.lua**).
+* **Plugin System (`include/gridlock/plugin_*.h`, `src/core/plugins/`):** Pure C99 ABI currently at **v2.1** (`GRIDLOCK_PLUGIN_ABI_MAJOR == 2u`, `GRIDLOCK_PLUGIN_ABI_MINOR == 1u`, `GRIDLOCK_PLUGIN_API_VERSION == 0x00020001u`). Host loaders (`PluginManager`, `PluginVerifier`, `PluginPlaygroundRunner`) accept any `MAJOR == 2` descriptor; all extensions must preserve existing struct sizes and field offsets, treat `NULL` callbacks as no-ops, and remain pure C99.
 
-### 1. Zero GUI Hallucination (The Boilerplate Rule)
-* NEVER stub out Qt signal/slot connections. If you create a `QAction`, a button, or a custom signal, you MUST write the explicit `QObject::connect(...)` boilerplate in the parent widget.
-* Do not leave menus or buttons "dead." 
+## Hard Guardrails
 
-### 2. Strict QPainter Geometry
-* When modifying a `paintEvent` (e.g., in `ServerRackView` or `LineNumberArea`), use precise, calculated `QRect` math.
-* Do not let `QBrush` or `QPen` states leak between loop iterations. Always reset the brush color explicitly at the top of a drawing loop.
+### 1. File Size Ceiling (< 950 Lines)
+* Every `.h`, `.hpp`, `.cpp`, and `.c` file under `include/`, `src/`, `plugins/`, and `tests/` MUST remain strictly **under 950 lines**.
+* Before growing a file near 900 lines, split cohesive helpers or subsystems into dedicated translation units and register them in both `meson.build` and `CMakeLists.txt`.
 
-### 3. GDB/MI Synchronization 
-* Target execution commands (`-exec-run`, `-exec-continue`) and data queries (`-data-disassemble`) must NEVER be fired blindly.
-* Disassembly and register queries must ONLY be sent immediately after successfully parsing a `*stopped` asynchronous record containing a valid thread and frame context. 
+### 2. Zero Em-Dashes
+* Do **not** use em-dashes (`U+2014`) anywhere in code, comments, UI strings, Markdown docs, `CHANGELOG.md`, or commit messages. Use regular hyphens (`-`), colons, or parentheses instead.
 
-### 4. No Inline Test Generation
-* Do not generate C++ test code via inline string streams (`QTextStream`). 
-* Automated simulation runners must rely on external physical files (e.g., `tests/matrix_multiply.cpp`).
+### 3. Protected Paths
+* Do **not** modify `GridLock.wiki` or `tutorial/inspection_demo.cpp` unless explicitly requested.
+* Treat `include/gridlock/plugin_*.h` as **ABI-frozen / binary-compatible only**: never break `MAJOR == 2` struct sizes, field offsets, or pure C99 compatibility unless explicitly tasked with an ABI extension.
 
-### 5. File Size & Modularity Ceiling (< 950 / 1,000 Lines)
-* Every `.cpp` and `.hpp` file in `src/` and `tests/` MUST remain strictly under 1,000 lines (project convention keeps files under 950 lines).
-* Before adding code to a file approaching 900+ lines, decompose cohesive subsystems, dock builders, or view helpers into dedicated `.hpp`/`.cpp` translation units.
+### 4. Coding & Qt6 Standards
+* **Google C++ Style Guide:** `#pragma once`, clean include ordering, `const` correctness, `override` without `virtual`, `PascalCase` types, `camelCase` methods, `m_camelCase` members, in-class member initialization, and RAII / Qt parent-child ownership (no raw owning pointers).
+* **Zero Dead UI / Signal Stubs:** Every `QAction`, button, or signal you add must have real `QObject::connect(...)` wiring.
+* **Clean `QPainter` Geometry:** Use explicit `QRect` math and reset `QPen`/`QBrush` state inside paint loops so state never leaks across iterations.
+* **GDB/MI Synchronization:** Never fire `-exec-run`, `-exec-continue`, or `-data-disassemble` blindly; issue frame/register/disassembly queries only after parsing a valid `*stopped` context.
+* **No Bulk Regex/Script Edits:** Never use `python -c`, `sed`, `awk`, or `perl` to bulk-modify C/C++ source files. Make deliberate, scoped file edits using native editing tools.
+* **Native Domain Terminology:** Avoid referencing competitor product names in source comments, identifiers, tests, or commit messages.
+* **Per-Directory READMEs:** Read a subdirectory's `README.md` (if present) before editing, and update it when adding, moving, splitting, or removing files there.
 
-### 6. Native Domain Terminology
-* Never reference external third-party tool names in source comments, identifiers, test names, or git commit messages.
+## Engineering Workflow & Testing
 
-### 7. Google C++ Style Guide Compliance
-* All C++ headers and implementation files MUST follow the **Google C++ Style Guide**:
-  * Use `#pragma once` at the top of every header file.
-  * Order `#include` blocks cleanly: corresponding header first, C system headers, C++ standard library headers, Qt/third-party library headers, and project headers.
-  * Enforce strict `const` correctness on methods, references, and local variables.
-  * Annotate all virtual method overrides with `override` (and never combine `virtual` with `override`).
-  * Use clear, self-documenting identifier names (`PascalCase` for types/classes/structs/enums, `camelCase` for functions/methods, `m_camelCase` for private class data members, and named constants instead of magic numbers).
-  * Initialize all scalar members in-class (`int m_selectedRank = 0;`, `Widget* m_view = nullptr;`) and avoid raw owning pointers (use Qt parent-child ownership or `std::unique_ptr`).
-  * Keep every file strictly under 1,000 lines (targeting `< 900` lines).
+### 1. Red-Green TDD & Test Immutability
+* Write meaningful unit or offscreen UI tests covering normal paths, edge cases, and failure/error handling. Avoid trivial construct-only smoke checks, version-string assertions, or micro-cosmetic widget checks.
+* **Test Immutability:** Never weaken, skip, or delete existing test assertions just to make a build pass. Fix the underlying bug or explain why a behavior change was explicitly requested.
+* **Blast-Radius Lock:** Keep diffs minimal and strictly scoped to the task. Do not perform unrelated refactors or touch unrelated files.
+* **Physical Fixtures:** Prefer physical test fixtures (for example `tests/scripts/mpi_pingpong.cpp`) or isolated `QTemporaryDir` fixtures over brittle host-environment dependencies.
 
-### 8. Architectural & Inline Documentation
-* Every `.hpp` and `.cpp` file MUST be thoroughly documented so a systems engineer can understand the architecture, data flow, and invariants immediately:
-  * **File Header Block (`/** @file ... */`)**: Every header and implementation file must begin with a concise file-level Doxygen comment explaining the module's responsibility, architectural role, and threading/ownership model.
-  * **Type Documentation (`/** ... */`)**: Every class, struct, and enum must have a Doxygen block describing its purpose, invariants, and collaboration with other components.
-  * **Method, Signal, & Slot Documentation (`/** ... */`)**: Every public, protected, and private method, signal, and slot must document what it does, its `@param` inputs, `@return` value, and any side effects or preconditions.
-  * **Algorithmic & UI Layout Inline Comments (`// ...`)**: Non-trivial control-flow graph layouts, GDB/MI parsers, coordinate transformations, memory diffing routines, and `QPainter` rendering loops must include clear step-by-step inline comments explaining *why* each calculation or state transition occurs.
+### 2. UI Testing Scope (`tests/ui/`)
+* Test substantive workflows and crash, data-loss, contrast, or security regressions.
+* Keep `ui_tests` fast (`< 35s` headless) by using targeted widget fixtures or `acquireSharedMainWindow()` rather than booting a new `MainWindow` per minor check.
 
-### 9. Strict Ban on Python/Sed/Regex Bulk Modification Scripts
-* **NEVER** use `python`, `python3 -c`, `sed`, `awk`, `perl`, or any automated regex/AST script to bulk-insert comments, reformat code, or modify C++ source files (`*.hpp`, `*.cpp`).
-* Every code edit and documentation pass MUST be performed deliberately and file-by-file using the native file-editing tools (`replace_file_content` / `write_to_file`) after reading and understanding the target file.
+### 3. Build & Verification Commands
+Run these sequentially before committing or reporting completion:
+1. Check line-count ceiling and em-dashes:
+   ```bash
+   find include src plugins tests -type f \( -name '*.h' -o -name '*.hpp' -o -name '*.cpp' -o -name '*.c' \) -exec wc -l {} + | awk '$1 >= 950 {print "LINE_CHECK:", $0}'
+   ```
+2. Compile and run the full headless Meson test suite:
+   ```bash
+   meson compile -C builddir
+   QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs
+   ```
+3. Stage only scoped files (avoid blind `git add .` when unrelated untracked files exist) and use Conventional Commit subjects (`feat(...)`, `fix(...)`, `test(...)`, `docs(...)`).
+4. **Manual Developer-Only E2E Script (`scripts/e2e_cli_suite.mjs`):** Do NOT run during routine verification unless explicitly asked, and NEVER register it in `meson.build` or `.github/workflows/release.yml`.
 
-### 10. Per-Directory README Architectural Guides
-* Before modifying files in any `src/` or `tests/` subdirectory, read that directory's `README.md` (if present) for local ownership, invariants, and maintainer notes.
-* Whenever adding, moving, splitting, or removing files in a subdirectory, update that directory's `README.md` in the same commit.
+## Documentation & Changelog Conventions
+* **Docs Scope:** Update user-facing `.md` guides under `docs/` only (and `README.md` when top-level capabilities change). Do **not** edit external `hpcdebug.com` or Starlight/Astro website configs from this repository.
+* **Internal Links:** Inside `docs/*.md`, write links to sibling pages without the `.md` suffix (e.g., `[init.lua Reference](init-lua)`). Inside `README.md`, link to `docs/<Page>.md`.
+* **`CHANGELOG.md` Style:** Under `## [Unreleased]`, write short 1-2 line user-facing bullets (one feature, fix, or improvement per bullet; no clumped paragraphs or C++ class dumps). Strictly omit internal `#xyz` ticket IDs, audit row numbers, and hardening queue references.
 
 ## Codebase Knowledge Graph (`graphify`)
-* Whenever `graphify` and `graphify-out/graph.json` are available in the workspace, **use them first** for architecture questions, multi-file refactors, cross-module dependency tracing, and symbol relationship lookups instead of scanning the full file tree blindly:
-  * Read `graphify-out/GRAPH_REPORT.md` first for community structure, god nodes, and cross-module bridges.
-  * `graphify query "<question>"` (BFS context traversal; add `--dfs` for call/path tracing and `--budget N` to cap tokens)
-  * `graphify path "<SourceNode>" "<TargetNode>"` (shortest dependency path between symbols or modules)
-  * `graphify explain "<SymbolOrNode>"` (plain-language node summary and neighbors)
-* Load the `graphify` skill (`~/.gemini/config/skills/graphify/SKILL.md`, `~/.gemini/skills/graphify/SKILL.md`, or `~/.agents/skills/graphify/SKILL.md`) when performing full graph builds or semantic doc extraction.
-* Refresh the local graph cache whenever source files are created, moved, split, or removed:
-  * `graphify update . --force` (fast AST-only incremental code update; no external LLM API key required)
-* If `graphify` or `graphify-out/graph.json` is not available in the current environment, fall back cleanly to standard code search (`grep` / `read_file`).
-* Never commit `graphify-out/`; it is ignored in `.gitignore` as a local workspace cache.
+When `graphify` and `graphify-out/graph.json` are available in the workspace, prefer them first for architecture questions, multi-file refactors, and dependency tracing:
+* Read `graphify-out/GRAPH_REPORT.md` for community structure and key bridges.
+* Query via `graphify query "<question>"`, `graphify path "<SourceNode>" "<TargetNode>"`, and `graphify explain "<SymbolOrNode>"`.
+* Refresh after adding, moving, splitting, or removing source files via `graphify update . --force` (fast AST-only update; no API key required).
+* Fall back to standard search tools if `graphify` is unavailable. Never commit `graphify-out/` (gitignored).
 
-## Automated Execution Workflow (MANDATORY)
-After generating and applying any code changes, you MUST execute the following shell commands sequentially to verify your work before responding to the user:
-1. `ninja -C builddir`
-2. `meson test -C builddir --print-errorlogs`
-3. If both succeed: `git add . && git commit -m "Auto-commit: <concise summary of technical changes>"`
-4. Test-Driven Development (TDD) Requirement (`tests/`):
-   - You must write thorough unit tests for this feature using our standard testing framework before finalizing the core logic.
-   - Ensure the tests cover standard use cases, edge cases, and expected failures (e.g., invalid memory access, malformed MI strings).
-   - Provide the test source file and the updated `meson.build` diff showing the new test integration.
-If the compilation or tests fail, you must analyze the compiler error and attempt to fix your own code before halting.
-5. do not put code blocks into chat of files or diffs unless explicitly asked to.
-6. Manual Developer-Only E2E Script (`scripts/e2e_cli_suite.mjs`):
-   - Do NOT run `scripts/e2e_cli_suite.mjs` during routine per-change verification unless the user explicitly asks to run E2E tests.
-   - NEVER register `scripts/e2e_cli_suite.mjs` in `meson.build` (`meson test`) and NEVER invoke it inside `.github/workflows/release.yml` or any GitHub Actions / release pipeline. It is strictly a manual, local developer-run suite.
-
-[Section: AppImage Packaging & CI]
-<Description>
-GridLock relies on CQtDeployer for Linux deployment due to its reliable parsing of Qt6 and native Wayland modules.
-</Description>
-
-<Directives>
-- When modifying the deployment pipeline, `CQtDeployer` MUST be used instead of `linuxdeploy`.
-- Wayland and Vulkan plugins MUST be forcefully bundled via `-ext "wayland,xcb,vulkan"`.
-- Never add `scripts/e2e_cli_suite.mjs` to `.github/workflows/release.yml` or any automated release step.
-</Directives>
-
-
-## Documentation & GitHub Wiki Synchronization
-
-Whenever you add, rename, or remove user-facing UI views, docks, dialogs, themes, preference tabs, or workflow features, update the documentation in the same commit:
-
-1. **Feature Guides (`docs/`):** Add or update the corresponding guide under `docs/` (keeping each feature domain in its own focused page rather than bundling unrelated panels together) and update `README.md` if top-level capabilities changed.
-2. **Wiki Navigation (`docs/Home.md` & `docs/_Sidebar.md`):** Register every new or renamed guide in both `docs/Home.md` and `docs/_Sidebar.md` under the appropriate category.
-3. **Wiki Link Formatting:** Inside `docs/*.md`, write internal wiki page links **without** the `.md` suffix (for example, `[Server Rack View](Server-Rack-View)` rather than `[Server Rack View](Server-Rack-View.md)`), because GitHub Wiki resolves slug URLs without `.md` extensions. Inside `README.md`, link to `docs/<Page>.md`.
-4. **Screenshots (`docs/screenshots/`):** Capture crisp `1600x960` offscreen renders under `QT_QPA_PLATFORM=offscreen` (using an isolated `GRIDLOCK_TEST_CONFIG_DIR`) whenever a new theme, dock, or dialog is introduced, embed them via `screenshots/<name>.png`, and verify zero broken image paths before committing.
-
-## UI Testing Scope Policy (`tests/ui/`)
-
-* **Test Substantive Features & Safety Only:** Only write tests for substantive features, multi-component workflows (multi-rank GDB/MPI stepping, breakpoints, build/launch profiles, split Source + Disassembly sync, find/replace, editor ergonomics, session persistence), and crash, data-loss, or security regressions.
-* **No Trivial Micro-UI or Version-String Tests:** Do **not** add UI or unit tests for version-number bumps (`AboutDialog` version strings), static labels, individual button widths/margins, or minor cosmetic tweaks.
-* **Keep `ui_tests` Fast (`< 35s` Headless):** Test cohesive workflows using targeted widget fixtures or `acquireSharedMainWindow()` rather than booting a full `MainWindow` per minor UI adjustment.
+## Agent Handoff Summary
+Keep final replies concise and scannable:
+* Summarize what changed with clickable file links.
+* Report exact verification results (build status, headless test counts, guardrail checks) and commit hash when pushed.
+* Do not paste raw file dumps or diffs into chat unless explicitly requested.
