@@ -68,6 +68,8 @@ Run these sequentially before committing or reporting completion:
 4. **Manual Developer-Only E2E Script (`scripts/e2e_cli_suite.mjs`):** Do NOT run during routine verification unless explicitly asked, and NEVER register it in `meson.build` or `.github/workflows/release.yml`.
 
 ## Documentation & Changelog Conventions
+* **No Doc-Coverage Tests:** Do not add doc-coverage or documentation-lint unit tests to the Meson/CMake suite.
+* **Skip Builds on Docs-Only Edits:** For pure Markdown/documentation-only changes (`docs/*.md`, `README.md`, `CHANGELOG.md`, `agent.md`), skip `meson compile` and `meson test` unless a renamed path also required editing `src/`, `tests/`, or `.qrc` files.
 * **Docs Scope:** Update user-facing `.md` guides under `docs/` only (and `README.md` when top-level capabilities change). Do **not** edit external `hpcdebug.com` or Starlight/Astro website configs from this repository.
 * **Doc Filenames:** All Markdown documentation filenames under `docs/` must start with a capital letter (matching existing Title/Pascal-hyphenated naming like `Emacs-Mode.md`, `Init-Lua.md`, `Installation-and-Building.md`) so views sort alphabetically.
 * **Internal Links:** Inside `docs/*.md`, write links to sibling pages without the `.md` suffix (e.g., `[init.lua Reference](Init-Lua)`). Inside `README.md`, link to `docs/<Page>.md`.

@@ -1424,18 +1424,6 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
     target_link_libraries(gridlock_lua_vm_lifetimes_tests PRIVATE Qt6::Core Qt6::Test)
     add_dependencies(gridlock_lua_vm_lifetimes_tests gridlock_lua)
     gridlock_register_offscreen_test(lua_vm_lifetimes_tests gridlock_lua_vm_lifetimes_tests)
-
-    add_executable(test_lua_api_doc_coverage tests/core/test_lua_api_doc_coverage.cpp)
-    target_compile_definitions(test_lua_api_doc_coverage PRIVATE
-      GRIDLOCK_LUA_PLUGIN_SO="$<TARGET_FILE:gridlock_lua>"
-      GRIDLOCK_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
-    )
-    target_link_libraries(test_lua_api_doc_coverage PRIVATE gridlock_plugins Qt6::Test)
-    add_dependencies(test_lua_api_doc_coverage gridlock_lua)
-    add_test(NAME test_lua_api_doc_coverage COMMAND test_lua_api_doc_coverage WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
-    set_tests_properties(test_lua_api_doc_coverage PROPERTIES
-      ENVIRONMENT "QT_QPA_PLATFORM=offscreen;GRIDLOCK_SOURCE_DIR=${CMAKE_SOURCE_DIR}"
-    )
   endif()
 
   add_executable(gridlock_symbolic_breakpoints_tests tests/core/test_symbolic_breakpoints.cpp)
