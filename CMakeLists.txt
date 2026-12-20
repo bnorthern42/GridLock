@@ -276,6 +276,7 @@ if(HAVE_LUA)
     plugins/gridlock_lua/LuaBindingsCanvas.cpp
     plugins/gridlock_lua/LuaBindingsMcp.cpp
     plugins/gridlock_lua/LuaBindingsGitPatchEmail.cpp
+    plugins/gridlock_lua/LuaBindingsColors.cpp
     src/core/git/GitPatchEmailService.cpp
     src/core/git/GitPatchEmailService.hpp
   )
@@ -1509,6 +1510,14 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
     target_link_libraries(test_lua_git_patch_email PRIVATE gridlock_plugins Qt6::Test)
     add_dependencies(test_lua_git_patch_email gridlock_lua)
     gridlock_register_offscreen_test(test_lua_git_patch_email test_lua_git_patch_email)
+
+    add_executable(test_lua_file_color_highlight tests/core/test_lua_file_color_highlight.cpp)
+    target_compile_definitions(test_lua_file_color_highlight PRIVATE
+      GRIDLOCK_LUA_PLUGIN_SO="$<TARGET_FILE:gridlock_lua>"
+    )
+    target_link_libraries(test_lua_file_color_highlight PRIVATE gridlock_plugins Qt6::Test)
+    add_dependencies(test_lua_file_color_highlight gridlock_lua)
+    gridlock_register_offscreen_test(test_lua_file_color_highlight test_lua_file_color_highlight)
 
     add_executable(gridlock_lua_vm_lifetimes_tests tests/core/test_lua_vm_lifetimes.cpp)
     target_include_directories(gridlock_lua_vm_lifetimes_tests PRIVATE "${CMAKE_SOURCE_DIR}/include")

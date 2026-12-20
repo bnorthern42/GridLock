@@ -6,6 +6,7 @@
 #include "PluginManager.hpp"
 
 #include "PluginManifestParser.hpp"
+#include "../../FileColorHighlightService.hpp"
 #include "../../utils/ErrorLog.hpp"
 
 #ifdef __linux__
@@ -526,6 +527,7 @@ bool PluginManager::loadPluginFromPath(const QString& libraryPath) {
 }
 
 bool PluginManager::loadPluginInternal(const QString& libraryPath, PluginScope scope) {
+  (void)FileColorHighlightService::instance();
   const QFileInfo fi(libraryPath);
   const QString canonical = fi.canonicalFilePath().isEmpty() ? fi.absoluteFilePath() : fi.canonicalFilePath();
   auto upsertInfo = [this](LoadedPluginInfo info) {

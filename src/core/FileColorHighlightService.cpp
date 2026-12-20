@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -26,12 +27,22 @@ constexpr const char* kSettingsKeyEnabled = "appearance/file_color_highlight";
 
 FileColorHighlightService& FileColorHighlightService::instance() {
     static FileColorHighlightService s_instance;
+    s_instance.ensureAppRegistration();
     return s_instance;
 }
 
 FileColorHighlightService::FileColorHighlightService(QObject* parent)
     : QObject(parent) {
     reloadEnabledFromSettings();
+    ensureAppRegistration();
+}
+
+void FileColorHighlightService::ensureAppRegistration() {
+    if (QCoreApplication* app = QCoreApplication::instance()) {
+        if (app->property("_gridlock_file_color_highlight_service").value<QObject*>() != this) {
+            app->setProperty("_gridlock_file_color_highlight_service", QVariant::fromValue<QObject*>(this));
+        }
+    }
 }
 
 QVector<FileColorPreset> FileColorHighlightService::presetPalette() {
@@ -200,8 +211,8 @@ QColor FileColorHighlightService::exactColorForPath(const QString& path) const {
     return (it != m_rules.constEnd()) ? it.value() : QColor();
 }
 
-QColor FileColorHighlightService::effectiveColorForPath(const QString& path) const {
-    if (!m_enabled || m_rules.isEmpty()) return QColor();
+QColor FileColorHighlightService::resolvedColorForPath(const QString& path) const {
+    if (m_rules.isEmpty()) return QColor();
     QString key = normalizePathKey(path);
     if (key.isEmpty()) return QColor();
 
@@ -215,6 +226,11 @@ QColor FileColorHighlightService::effectiveColorForPath(const QString& path) con
         key.truncate(slashIdx);
     }
     return QColor();
+}
+
+QColor FileColorHighlightService::effectiveColorForPath(const QString& path) const {
+    if (!m_enabled || m_rules.isEmpty()) return QColor();
+    return resolvedColorForPath(path);
 }
 
 void FileColorHighlightService::setColor(const QString& path, const QColor& color, bool persist) {
@@ -266,6 +282,58 @@ void FileColorHighlightService::resetAll(bool persist) {
     m_rules.clear();
     if (persist) (void)saveToDisk();
     emit colorsChanged();
+}
+
+bool FileColorHighlightService::luaIsValidColor(const QString& colorStr) const {
+    const QString trimmed = colorStr.trimmed();
+    if (trimmed.isEmpty()) return false;
+    return QColor::isValidColorName(trimmed) && QColor(trimmed).isValid();
+}
+
+bool FileColorHighlightService::luaIsValidPath(const QString& path) const {
+    const QString trimmed = path.trimmed();
+    if (trimmed.isEmpty() || trimmed == QStringLiteral(".")) return false;
+    const QString unified = QDir::fromNativeSeparators(trimmed);
+    const QStringList segs = unified.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    for (const QString& seg : segs) {
+        if (seg == QStringLiteral("..")) return false;
+    }
+    const QString key = normalizePathKey(trimmed);
+    return !key.isEmpty() && key != QStringLiteral("..") && !key.startsWith(QStringLiteral("../"));
+}
+
+QString FileColorHighlightService::luaGetColorHex(const QString& path) const {
+    if (m_projectRoot.isEmpty()) return QString();
+    const QColor c = resolvedColorForPath(path);
+    return c.isValid() ? c.name(QColor::HexRgb) : QString();
+}
+
+bool FileColorHighlightService::luaSetColorHex(const QString& path, const QString& colorStr) {
+    if (m_projectRoot.isEmpty() || !luaIsValidPath(path) || !luaIsValidColor(colorStr)) return false;
+    setColor(path, QColor(colorStr.trimmed()), true);
+    return true;
+}
+
+bool FileColorHighlightService::luaClearColor(const QString& path) {
+    if (m_projectRoot.isEmpty() || !luaIsValidPath(path)) return false;
+    return clearColor(path, true);
+}
+
+bool FileColorHighlightService::luaResetAll() {
+    if (m_projectRoot.isEmpty()) return false;
+    resetAll(true);
+    return true;
+}
+
+QVariantMap FileColorHighlightService::luaListRules() const {
+    QVariantMap out;
+    if (m_projectRoot.isEmpty()) return out;
+    for (auto it = m_rules.constBegin(); it != m_rules.constEnd(); ++it) {
+        if (!it.key().isEmpty() && it.value().isValid()) {
+            out.insert(it.key(), it.value().name(QColor::HexRgb));
+        }
+    }
+    return out;
 }
 
 }  // namespace gridlock::core

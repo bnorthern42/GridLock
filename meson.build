@@ -1452,6 +1452,20 @@ if have_lua
     env : ['QT_QPA_PLATFORM=offscreen'],
   )
 
+  test_lua_file_color_highlight = executable('test_lua_file_color_highlight',
+    ['tests/core/test_lua_file_color_highlight.cpp'],
+    qt6.compile_moc(sources : 'tests/core/test_lua_file_color_highlight.cpp', dependencies : qt6_dep),
+    cpp_args : [
+      '-DGRIDLOCK_LUA_PLUGIN_SO="' + gridlock_lua_plugin.full_path() + '"',
+    ],
+    dependencies : [gridlock_plugins_dep, qt6_test_dep],
+    build_by_default : false,
+  )
+  test('test_lua_file_color_highlight', test_lua_file_color_highlight,
+    depends : [gridlock_lua_plugin],
+    env : ['QT_QPA_PLATFORM=offscreen'],
+  )
+
   gridlock_lua_vm_lifetimes_tests = executable('gridlock_lua_vm_lifetimes_tests',
     ['tests/core/test_lua_vm_lifetimes.cpp'],
     qt6.compile_moc(sources : 'tests/core/test_lua_vm_lifetimes.cpp', dependencies : qt6_dep),

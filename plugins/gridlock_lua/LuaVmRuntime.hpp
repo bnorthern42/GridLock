@@ -231,5 +231,7 @@ void registerLuaCanvasBindings(lua_State* L, int uiTableIdx);
 void registerLuaMcpBindings(lua_State* L, int glTableIdx);
 void registerLuaGitPatchEmailBindings(lua_State* L, LuaVmRuntime* rt, int glTableIdx);
 void cancelLuaGitPatchEmailOps(LuaVmRuntime* rt) noexcept;
+void registerLuaColorsBindings(lua_State* L, LuaVmRuntime* rt, int glTableIdx);
+void cleanupLuaColorsBindings(LuaVmRuntime* rt) noexcept;
 
 }  // namespace gridlock::lua_host

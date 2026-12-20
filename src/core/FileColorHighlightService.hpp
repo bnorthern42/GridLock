@@ -9,6 +9,7 @@
 #include <QMap>
 #include <QObject>
 #include <QString>
+#include <QVariantMap>
 #include <QVector>
 
 namespace gridlock::core {
@@ -67,6 +68,9 @@ public:
     /// @brief Returns the exact stored color for `path`, or an invalid QColor if none is assigned.
     [[nodiscard]] QColor exactColorForPath(const QString& path) const;
 
+    /// @brief Returns the resolved color for `path` (exact file overrides parent folder), ignoring master toggle.
+    [[nodiscard]] QColor resolvedColorForPath(const QString& path) const;
+
     /// @brief Returns the effective color for `path` (exact file overrides parent folder), or invalid if disabled.
     [[nodiscard]] QColor effectiveColorForPath(const QString& path) const;
 
@@ -88,6 +92,17 @@ public:
     /// @brief Returns a copy of all stored relative-path -> QColor rules.
     [[nodiscard]] QMap<QString, QColor> allRules() const { return m_rules; }
 
+    /// @brief Cross-module invokable bridge helpers used by the embedded Lua plugin host (`gl.colors.*`).
+    Q_INVOKABLE bool luaIsEnabled() const { return m_enabled; }
+    Q_INVOKABLE bool luaHasProjectRoot() const { return !m_projectRoot.isEmpty(); }
+    Q_INVOKABLE bool luaIsValidColor(const QString& colorStr) const;
+    Q_INVOKABLE bool luaIsValidPath(const QString& path) const;
+    Q_INVOKABLE QString luaGetColorHex(const QString& path) const;
+    Q_INVOKABLE bool luaSetColorHex(const QString& path, const QString& colorStr);
+    Q_INVOKABLE bool luaClearColor(const QString& path);
+    Q_INVOKABLE bool luaResetAll();
+    Q_INVOKABLE QVariantMap luaListRules() const;
+
 signals:
     /// @brief Emitted whenever effective colors change (rule edit, preview, clear, reset, project switch, or toggle).
     void colorsChanged();
@@ -98,6 +113,7 @@ signals:
 private:
     explicit FileColorHighlightService(QObject* parent = nullptr);
 
+    void ensureAppRegistration();
     static QString cleanDirPath(const QString& dirPath);
 
     bool m_enabled = false;

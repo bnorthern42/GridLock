@@ -5,6 +5,7 @@ lua_plugin_inc = include_directories('../../include', '../../src')
 
 lua_git_patch_moc = qt6.compile_moc(
   headers : ['../../src/core/git/GitPatchEmailService.hpp'],
+  sources : ['LuaBindingsColors.cpp'],
   dependencies : [qt6_core_dep],
 )
 
@@ -20,6 +21,7 @@ gridlock_lua_plugin = shared_module('gridlock_lua',
     'LuaBindingsCanvas.cpp',
     'LuaBindingsMcp.cpp',
     'LuaBindingsGitPatchEmail.cpp',
+    'LuaBindingsColors.cpp',
     '../../src/core/git/GitPatchEmailService.cpp',
   ],
   lua_git_patch_moc,
